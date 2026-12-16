@@ -320,6 +320,15 @@ struct hkTagfileReader {
     ~hkTagfileReader();
 };
 
+// hkBinaryTagfileReader: a reference-counted reader with no state of its own; the
+// constructor only starts the reference count at one (the size field is set by
+// operator new).
+struct hkBinaryTagfileReader : hkTagfileReader {
+    hkBinaryTagfileReader();
+    std::uint16_t m_memSizeAndFlags;       // +0x04 (left as operator new set it)
+    std::int16_t m_referenceCount = 0;     // +0x06
+};
+
 struct hkWorldMemoryAvailableWatchDog {
     ~hkWorldMemoryAvailableWatchDog();
 };

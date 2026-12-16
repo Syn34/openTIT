@@ -163,6 +163,8 @@ struct SystemParts : r23::ComponentSet {
 // Creates the (empty) component set and installs it as System().parts_8 and
 // r23::g_systemComponents, once.
 SystemParts& InitSystemComponents();
+// Public API: attaches NavPower to a SPURS instance (no-op beyond logging on PC).
+void SetSpursData(const replay::SpursData* data);
 // Asynchronous (threaded) simulation driver (system +0x40).
 struct AsyncSimulator {
     virtual ~AsyncSimulator() = default;
@@ -295,16 +297,23 @@ void DestroyRepulsor(Repulsor* repulsor);
 // One follower attached to a leader mover (0x18 bytes in the original).
 struct FollowerEntry {
     refs::RefBlock* follower_0 = nullptr;  // counted reference to the follower mover
-    Vec3 offset_4{};                        // formation offset relative to the leader
-    uint32_t field_10 = 0;
-    float field_14 = 0;
+    // The follower's slot: the world point it walks to (Mover::UpdateFollowerSlots).
+    Vec3 offset_4{};
+    // Flocking state of the slot: 0 new, 1 near the leader, 2 straggling (pulled back
+    // within the flock radius), 3 lined up behind a leader near its start.
+    uint32_t flockState_10 = 0;
+    float circulateTimer_14 = 0;  // seconds until the slot is re-drawn (FollowerTune circulate)
 };
 struct FollowerList {
     FollowerEntry* data_0 = nullptr;
     int32_t count_4 = 0;
     int32_t capacity_8 = 0;
     uint32_t category_C = 0;      // allocation category of data_0
-    uint32_t speedSettings_10[3] = {};  // NOTE: an r8::SpeedSettings handed to FollowLeader (unused there)
+    // Formation of the followers, from the first follower's FollowMoverSpec: formation 0
+    // places them on rings behind the leader (first ring at `followDistance`, each ring
+    // spanning `arcSpread` degrees), formation 1 lets them flock around the leader within
+    // `followDistance`.
+    replay::FollowMoverSpec formation_10{0, 0, 0};
     // The leader is in walker mode near its start (Mover::IsNearStartInModeOne), refreshed
     // by the leader's PrepareStep.
     bool leaderNearStart_1C = false;

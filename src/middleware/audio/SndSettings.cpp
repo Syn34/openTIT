@@ -14,8 +14,10 @@ namespace snd::settings {
 
 namespace {
 uint32_t RawValue(const RecordHeader* group) {
-    const auto* p = reinterpret_cast<const uint8_t*>(small2::FirstChildType4(group)) + 4;
-    return uint32_t(p[0]) << 24 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 8 | p[3];
+    // NOTE: record words are read in host order, like the rest of the BXL2 walker.
+    uint32_t value;
+    std::memcpy(&value, reinterpret_cast<const uint8_t*>(small2::FirstChildType4(group)) + 4, sizeof value);
+    return value;
 }
 
 // Walks the sibling value groups of a settings group in order.
@@ -196,7 +198,7 @@ int32_t ApplyLr1Preset(const RecordHeader* group, int32_t apiBus, const char* na
     filter.value_4 = t.Gain();
     filter.value_8 = t.Float();
     filter.value_C = t.Float();
-    const uint8_t channels = static_cast<uint8_t>(RawValue(t.Next()) >> 24);  // first byte: 'M', 'S'
+    const uint8_t channels = *(reinterpret_cast<const uint8_t*>(small2::FirstChildType4(t.Next())) + 4);  // 'M', 'S'
     const uint32_t channelMode = channels == 'M' ? 2 : channels == 'S' ? 3 : 1;
 
     r16::Lr1Settings settings;

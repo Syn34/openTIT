@@ -12,7 +12,7 @@
 namespace snd { struct GrainList; }
 
 namespace snd::hand { struct SoundInstance; }
-namespace snd::r16 { struct SamplerEnvelope; struct VoiceEffectRecord; struct BrbSource; }
+namespace snd::r16 { struct SamplerEnvelope; struct VoiceEffectRecord; struct BrbSource; struct PoolVoice; }
 
 namespace snd::valloc {
 
@@ -224,10 +224,31 @@ int32_t SynthQueueVoiceBuffer(SynthVoiceContext* ctx, const void* buffer, uint32
 // reached 0.2, is cut (voices already stopping are left alone); then records the removal
 // callback, its argument and the time the stop began, and raises the unit's stop request
 // (with `waiting`: also the "stopping" bit).
+// brbRackUnit::AllocVoice: takes a free voice of the rack unit at `priority` (clamped to
+// 100); a full unit created stealable (tag bit 0) gives up its lowest-priority voice that is
+// neither paused nor sync-starting if it ranks below. Unless `untracked`, a later steal sets
+// *out back to null. 0, or -1 when no voice could be had.
+// Whether the hardware voice still produces sound: playing, or releasing below the 0.2 level.
+bool HwVoiceIsSounding(const HwVoice* voice);
+// Asks the mixer to start the voice (control bit 0x40).
+void HwVoiceRequestStart(HwVoice* voice);
+// Whether the mixer has taken the voice's current start (play and control generations match).
+bool HwVoiceStarted(const HwVoice* voice);
+// Port: the mixer side of a start request (the SPU kernel's job on the console): the play
+// block takes the control's generation and starts playing. False when none was pending.
+bool HwVoiceAcknowledgeStart(HwVoice* voice);
+int32_t AllocRackVoice(r16::BrbSource* unit, uint8_t priority, r16::PoolVoice** out, bool untracked);
 void StopRack(void* rack, r16::BrbSource* unit, bool waiting, void (*onRemoved)(void*), void* arg, uint32_t now);
 
 // Empties the free synth-context pools (static initialisation).
 void InitVoiceContextPools();
+// Frees the free-context pools' item arrays (through the external free hook) and empties them.
+void FreeVoiceContextPools();
+// Gives each of the five free-context pools room for `counts[type]` contexts (empty).
+// false when an allocation fails.
+bool CreateVoiceContextPools(const uint32_t counts[5]);
+// Mutex pool slot guarding the context pools (NOTE: 0x011D890C, created by the synth init).
+extern int32_t g_contextPoolMutex;
 
 // Puts a voice slot back into its idle state and clears every pending request bit.
 void ResetVoice(int32_t voice);
@@ -350,5 +371,14 @@ void SilenceInstanceVoices(hand::SoundInstance* instance);
 // Moves every voice the instance owns to playing group `group`, keeping the per-group
 // playing counts in step.
 void MoveInstanceVoicesToGroup(hand::SoundInstance* instance, int8_t group);
+
+// Per-tick refresh of the voices with pending volume/pan/pitch/parameter requests.
+void UpdateVoiceOutputs();
+extern uint32_t g_pitchUpdateAll;  // NOTE: 0x011D86A0
+extern float g_masterPitch;        // NOTE: 0x00F8E5EC
+
+// Runs the queued per-voice requests (pause/unpause, key-on, silence, key-off) and clears
+// the request bitmaps (valloc tick).
+void FlushVoiceRequests();
 
 }  // namespace snd::valloc

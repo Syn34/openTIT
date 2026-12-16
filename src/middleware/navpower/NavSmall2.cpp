@@ -194,12 +194,6 @@ void ByteSwapWordInPlace(uint32_t* word) {
 // @func 0x0069DBE0 WeightedLink::IsActive
 bool WeightedLink::IsActive() const { return link_18 && *link_18 && weight_0 > 0.0f; }
 
-// @func 0x006A6068 StateLatch::LatchState
-bool StateLatch::LatchState() {
-    if (state_2F4 == 3) reached3_408 = 1;
-    if (state_2F4 == 4) reached4_409 = 1;
-    return state_2F4 == 3 || state_2F4 == 4;
-}
 
 // @func 0x006C2554 GetPositionOrDefault
 Vec3 GetPositionOrDefault(const Positioned14* p) { return p ? p->pos_14 : small::g_defaultVector; }

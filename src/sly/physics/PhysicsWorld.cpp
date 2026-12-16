@@ -456,7 +456,7 @@ Phantom::Phantom(const Shape& shape, const ape::Matrix34& transform)
 }
 
 // Listeners hear of the deletion, newest first, before the phantom's lists go.
-// The port's one Phantom class stands for the console's AABB, shape and simple
+// The port's one Phantom class stands for the console's AABB, shape, caching and simple
 // shape phantoms, whose destructors all end in the base one.
 // @func 0x00929950 hkpPhantom::~hkpPhantom
 // @func 0x009296F8 hkpPhantom::~hkpPhantom (vtable copy)
@@ -467,6 +467,8 @@ Phantom::Phantom(const Shape& shape, const ape::Matrix34& transform)
 // @func 0x0092A318 hkpShapePhantom::~hkpShapePhantom (deleting)
 // @func 0x0092B300 hkpSimpleShapePhantom::~hkpSimpleShapePhantom
 // @func 0x0092B3B8 hkpSimpleShapePhantom::~hkpSimpleShapePhantom (deleting)
+// @func 0x009286D8 hkpCachingShapePhantom::~hkpCachingShapePhantom
+// @func 0x00928548 hkpCachingShapePhantom::~hkpCachingShapePhantom (deleting)
 Phantom::~Phantom()
 {
     // Listeners may remove themselves from the callback; work on a copy.

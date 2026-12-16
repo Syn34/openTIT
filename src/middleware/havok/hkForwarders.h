@@ -739,7 +739,12 @@ struct LinkedCollidable {
         void* agentEntry = nullptr;
         const LinkedCollidable* partner = nullptr;
     };
+    std::uint32_t m_broadPhaseId = 0;                 // +0x14 broad-phase handle id
     std::vector<CollisionEntry> m_collisionEntries;   // +0x50
+
+    // hkpLinkedCollidable::sortEntries' ordering: by the partner's broad-phase id, which
+    // makes the entry order independent of the order pairs were found in.
+    static bool entryLess(const CollisionEntry& a, const CollisionEntry& b);
 
     // The console has a checked and an unchecked ("non-deterministic order") copy.
     // @func 0x0086704C hkpLinkedCollidable::getCollisionEntries

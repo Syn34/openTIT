@@ -63,6 +63,7 @@ uint32_t SndPlaySoundByIndexEx(SoundBank* bank, int16_t index, const hand::Sound
 int32_t FindSoundByName(SoundBank* bank, const char* name, uint32_t hash, SoundBank** outBank);
 int32_t FindSoundByNameHashed(SoundBank* bank, const char* name, SoundBank** outBank);
 // Ramps a playing sound's volume to `target` over `seconds` (see SndAutoVolume flags).
+uint32_t SndAutoPan(uint32_t handle, uint32_t targetDeg, float seconds, uint32_t flags);
 uint32_t SndAutoVolume(uint32_t handle, float target, float seconds, uint32_t flags);
 // Stops every playing instance of every sound in the bank.
 // snd_UnloadBank: unloads a bank (waiting for a deferred unload when `wait` is set); 1 on success.
@@ -94,5 +95,10 @@ bool SoundHasGrain2D(SoundBank* bank, int16_t sound);
 
 uint32_t SndGetStreamCount(uint32_t handle);
 uint32_t SndGetStreamHandle(uint32_t handle, int16_t index);
+
+// snd_SetSpeakerMode: checks the mode (0..4) and the custom speaker azimuths 1..6 (< 360)
+// and sets the synth's speaker mode. Returns the mode in effect.
+int32_t SndSetSpeakerMode(int32_t mode, const uint32_t* customAnglesDeg);
+extern int32_t g_apiSpeakerMode;  // NOTE: 0x011AEF48
 
 }  // namespace snd::api

@@ -752,6 +752,7 @@ struct WalkerBehavior : navpower::MoverBehaviour {
     static void operator delete(void* p);
     // `start` carries the start position at +0x30.
     WalkerBehavior(const uint8_t* start, BehaviourAgent* agent);
+    void SyncPosition() override;  // startPos_8 = the agent's probed position
 
     BehaviourAgent* agent_4;
     Vec3 startPos_8;
@@ -1531,6 +1532,14 @@ struct AxisContextOwner {
 };
 
 }  // namespace navpower::r23
+namespace navpower::mem { struct UserAllocator; }
+namespace navpower {
+// Creates the NavPower system object (g_navSystem) with its memory manager, component set
+// and unit/axis context. NOTE: the port's heap is host backed; `arena` only selects the
+// non-allocator setup.
+small::NavSystem* CreateSystem(void* arena, uint32_t arenaSize, const r23::AxisContext& context,
+                               mem::UserAllocator* allocator);
+}  // namespace navpower
 namespace navpower::sap { struct Body; }
 namespace navpower::r22 { struct PositionTrail; }
 namespace navpower::r23 {
@@ -1776,6 +1785,8 @@ struct DeferringBehaviorObject : navpower::MoverBehaviour {
     // which becomes its tether point, drifting with `velocity`.
     void ResumeAt(const small3::Mat44& transform, const small::Vec3& velocity, const area::Area* area) override;
     void SetTargetPoint(const Vec3& point, WeakTarget* area) override;
+    // Slot 17: the returning walker's goal, else the turn-in-place goal.
+    bool GetGoal(small3::GoalInfo* out) override;
 
     // Tether states (tune tetherDist_BC > 0): 0 settled (anchored at startPosition_30),
     // 1 pushed away (drifting), 2 walking back to position_24 with the walker in returner_14.
@@ -1817,6 +1828,11 @@ struct DeferringBehaviorObject : navpower::MoverBehaviour {
     void RecordContacts();  // the bodies overlapping now go into list_5C
     void PruneContacts();   // drops list_5C bodies that no longer overlap
 };
+// Goal of a behaviour that turns in place: while the agent (nearly) stands still (below 1% of
+// its tune speed) and its contact turns towards a facing point or direction at no less than
+// 5% of the tune's turn speed, fills `out` (when given) and returns true.
+bool TurnInPlaceGoal(navpower::MoverBehaviour& behaviour, small3::GoalInfo* out, const BehaviourAgent& agent,
+                     const Vec3& velocity);
 DeferringBehaviorObject* NewDeferringBehavior(const small3::Mat44& start, area::Area* area,
                                               BehaviourAgent* agent, bool snapToStart);
 
@@ -1834,6 +1850,7 @@ struct MoveInDirectionBehaviorObject : navpower::MoverBehaviour {
     void Update(float dt) override;
     // Slot 20: the agent targets `point` on `area`.
     void SetTargetPoint(const Vec3& point, WeakTarget* area) override;
+    bool GetGoal(small3::GoalInfo* out) override;  // slot 17: the turn-in-place goal
 
     BehaviourAgent* agent_4;
     Vec3 direction_8;  // unit direction in the plane of the agent's area

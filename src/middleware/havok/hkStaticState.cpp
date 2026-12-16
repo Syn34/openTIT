@@ -67,6 +67,7 @@ bool gskSwitch4 = false;
 // @func 0x009BE970 _GLOBAL__I_ (static init: static compound shape file-local hkBool switch)
 bool staticCompoundSwitch = false;
 // @func 0x0090B7AC _GLOBAL__I_ (static init: constraint data file-local hkBool switch)
+// @func 0x0090B780 __static_initialization_and_destruction_0 (clears the switch on the init pass, priority 0xFFFF; its first word is an empty debug hook the contact constraint setup calls)
 bool constraintDataSwitch = false;
 // @func 0x009CE850 _GLOBAL__I_ (static init: character controller file-local hkBool switch)
 bool characterControllerSwitch = false;

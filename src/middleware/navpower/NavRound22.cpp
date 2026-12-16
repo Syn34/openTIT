@@ -595,6 +595,24 @@ bool PlayMoverTurnToEnd(RecordReader& r) {
     return true;
 }
 
+// @func 0x006B1954 PlayMoverFollowMover
+bool PlayMoverFollowMover(RecordReader& r) {
+    const uint32_t id = ReadReplayId(r);
+    const uint32_t targetId = ReadReplayId(r, "targetMoverReplayID");
+    Mover* leader = FindObject<Mover>(g_moverReplayIds, targetId);
+    FollowMoverSpec spec{0, small2::GetCurrentContextValue() * 4.0f, 135.0f};
+    r.BeginStruct("FollowMoverSpec");
+    int32_t formation = 0;
+    r.ReadInt("m_formation", &formation);
+    spec.formation = static_cast<uint32_t>(formation);
+    r.ReadFloat("m_followDistance", &spec.followDistance);
+    r.ReadFloat("m_arcSpread", &spec.arcSpread);
+    r.EndStruct();
+    // NOTE: the original calls the mover API even when the id is unknown (null mover).
+    if (Mover* mover = FindObject<Mover>(g_moverReplayIds, id)) mover->FollowMover(leader, spec);
+    return true;
+}
+
 // @func 0x006B154C PlayMoverStop
 bool PlayMoverStop(RecordReader& r) {
     const uint32_t id = ReadReplayId(r);
@@ -633,6 +651,37 @@ bool PlayMoverGetClosestReachablePos(RecordReader& r) {
     ReadAreaHandle(r, start);
     if (Mover* mover = FindObject<Mover>(g_moverReplayIds, id)) mover->GetClosestReachablePosFrom(pos, &start);
     start.Clear();
+    return true;
+}
+
+// @func 0x006B2198 PlayMoverTeleport
+bool PlayMoverTeleport(RecordReader& r) {
+    const uint32_t id = ReadReplayId(r);
+    Vec3 pos{}, vel{};
+    Rotation rot{};
+    r.ReadVec3("newPos", &pos);
+    r.ReadRotation("newRot", &rot);
+    r.ReadVec3("newVel", &vel);
+    spaces::AreaRef area;
+    ReadAreaHandle(r, area);
+    if (Mover* mover = FindObject<Mover>(g_moverReplayIds, id)) MoverTeleport(mover, pos, rot, vel, &area);
+    area.Clear();
+    return true;
+}
+
+// @func 0x006B1F3C PlayMoverCalculateNextNCorners
+bool PlayMoverCalculateNextNCorners(RecordReader& r) {
+    const uint32_t id = ReadReplayId(r);
+    int32_t maxNumCorners = 0;
+    r.ReadInt("maxNumCorners", &maxNumCorners);
+    std::vector<r26::WorldCorner> corners(size_t(std::max(maxNumCorners, 0)));
+    // NOTE: the original runs the query with a null mover when the id is unknown.
+    if (Mover* mover = FindObject<Mover>(g_moverReplayIds, id))
+        MoverCalculateNextNCorners(mover, maxNumCorners, corners.data());
+    for (r26::WorldCorner& c : corners) {
+        c.link_14.Release();
+        c.area_18.Clear();
+    }
     return true;
 }
 

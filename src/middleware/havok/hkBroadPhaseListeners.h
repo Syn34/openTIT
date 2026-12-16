@@ -30,6 +30,11 @@ struct BroadPhaseHandlePair {
     TypedBroadPhaseHandle* b;
 };
 
+// hkpMultiThreadedSimulation's pair ordering: pairs sorted by the uids of the objects
+// owning their two handles (first, then second), so pairs found by parallel jobs are
+// processed in a deterministic order.
+bool broadPhasePairOwnerUidLess(const BroadPhaseHandlePair& lhs, const BroadPhaseHandlePair& rhs);
+
 // The part of hkpPhantom the listeners talk to.
 class OverlapTracker {
 public:

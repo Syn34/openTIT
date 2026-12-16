@@ -11,7 +11,7 @@ namespace snd::settings {
 
 using small2::RecordHeader;
 
-// A value record's payload (big-endian word at +4) read as integer, float or flag.
+// A value record's payload (word at +4) read as integer, float or flag.
 int32_t IntValue(const RecordHeader* group);
 float FloatValue(const RecordHeader* group);
 bool FlagValue(const RecordHeader* group);

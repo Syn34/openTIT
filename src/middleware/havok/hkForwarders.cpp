@@ -572,6 +572,12 @@ CdPoint flippedPoint(const CdPoint& point, const Vector4& position)
 }
 } // namespace
 
+// @func 0x00867064 hkpLinkedCollidable collision entry sort predicate (partner broad-phase id less)
+bool LinkedCollidable::entryLess(const CollisionEntry& a, const CollisionEntry& b)
+{
+    return a.partner->m_broadPhaseId < b.partner->m_broadPhaseId;
+}
+
 // @func 0x00866E4C hkpSymmetricAgentFlipCollector::addCdPoint
 void SymmetricAgentFlipCollector::addCdPoint(const CdPoint& point)
 {

@@ -7,6 +7,9 @@
 namespace hk {
 
 // Files written before a member existed store 0 / -1 there; those get the defaults.
+// @func 0x0093FB34 hkpWorldCinfo::hkpWorldCinfo
+WorldCinfo::WorldCinfo() = default;
+
 // @func 0x0093FA88 hkpWorldCinfo::hkpWorldCinfo(hkFinishLoadedObjectFlag)
 WorldCinfo::WorldCinfo(FinishLoading, bool finishing)
 {

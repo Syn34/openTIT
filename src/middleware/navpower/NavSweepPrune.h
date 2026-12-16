@@ -9,7 +9,6 @@
 #include "middleware/navpower/NavSpatial.h"
 
 namespace navpower { struct Space; }
-namespace navpower::r8 { struct QuadRecordOwner; }
 namespace navpower::r23 { struct NavigatorGoal; struct OwnedObject; struct WeakProxy; }
 
 namespace navpower::sap {
@@ -38,6 +37,7 @@ struct Box {
 // The three sorted axis lists.
 struct Axes {
     spatial::PodArray<Endpoint> axis[3];
+    void Release();  // frees the three lists
 };
 
 // Swaps two neighbouring endpoints (`lower` directly before `upper` in its list). When one
@@ -136,6 +136,20 @@ struct Contact {
 // The navigators of one space (vtable 0x00F2C9D0), registered with the navigator module
 // while it exists: its navigators, objects it owns (destroyed through their virtual
 // destructor) and its contact record store.
+// The navigator module's broadphase and the timer that rebalances the bodies' reach four
+// times a second.
+struct CrowdingBalancer {
+    Axes* axes_0 = nullptr;  // the space's broadphase
+    float elapsed_4 = 0.0f;
+    // Creates the (empty) broadphase.
+    void Init();
+    // Frees the broadphase.
+    void Destroy();
+    // Accumulates `dt`; past a quarter second, regrows the uncrowded bodies and relieves the
+    // crowded ones (20 overlaps either way) and starts over.
+    void Update(float dt);
+};
+
 struct SpaceNavigators {
     explicit SpaceNavigators(Space* space);
     virtual ~SpaceNavigators();
@@ -146,7 +160,15 @@ struct SpaceNavigators {
     spatial::PodArray<Body*> bodies_18{};  // live bodies of the space (destroyed with it)
     void RegisterBody(Body* body);
     void UnregisterBody(Body* body);
-    r8::QuadRecordOwner* contacts_28 = nullptr;
+    CrowdingBalancer* broadphase_28 = nullptr;
+    // Vtable slot 5: rebalances the bodies' reach. NOTE: not virtual in the port.
+    // @func 0x006CA328 SpaceNavigators::Update
+    void Update(float dt) { broadphase_28->Update(dt); }
+
+    // Debug drawing of the space's bodies: radius and cushion circles of every body (when
+    // the navigator module's draw-repulsors flag is set) and the broadphase boxes (when
+    // debugdraw::g_drawBroadphaseBoxes is set).
+    void DrawBodies() const;
 };
 
 // Keeps the body of `side` within `maxDistance` of the side's position, pulling it in
@@ -160,6 +182,12 @@ namespace navpower::sap {
 // `maxCount`, the one whose broadphase reach (radius_4C) exceeds its extent the most
 // gives up a tenth of its base radius of reach (never below its extent).
 void RelieveCrowding(int32_t maxCount, Body* body);
+// Bodies whose broadphase box overlaps at most `maxOverlaps` others grow their box half
+// extent back by a tenth of the full radius per call (up to radius_48). `axis` is one axis
+// list of the broadphase: each box is visited through its min endpoint.
+void RegrowUncrowdedBodies(int32_t maxOverlaps, const spatial::PodArray<Endpoint>& axis);
+// RelieveCrowding for every body whose box overlaps more than `maxOverlaps` others.
+void RelieveCrowdedBodies(int32_t maxOverlaps, const spatial::PodArray<Endpoint>& axis);
 // Tangents from `from` to the circle of `radius` around `centre` (projected onto the plane
 // through `from` with unit `normal`): 0 when `from` is inside; 1 when on the circle
 // (*a = from); else 2 with the tangent points in *a and *b.

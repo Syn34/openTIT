@@ -513,6 +513,13 @@ void* hkpRigidBody::getMotion()
     return &m_motion;
 }
 
+// @func 0x0091D668 hkpEntity::getStoredDynamicMotion
+void* hkpRigidBody::getStoredDynamicMotion() const
+{
+    constexpr std::uint8_t kKeyframed = 4, kFixed = 5;
+    return (m_motionType == kKeyframed || m_motionType == kFixed) ? m_savedMotion : nullptr;
+}
+
 // (also hkpCachingShapePhantom)
 // @func 0x00929E38 hkpShapePhantom::getMotionState
 void* hkpShapePhantom::getMotionState()

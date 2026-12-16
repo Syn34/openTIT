@@ -356,6 +356,7 @@ std::unordered_map<const World*, std::unique_ptr<IslandManager>>& Registry()
 } // namespace
 
 // @func 0x0096AB18 hkpWorldOperationUtil island sort predicate (first entity uid less)
+// @func 0x00956018 hkpMultiThreadedSimulation island sort predicate (same comparison, hkBool result; that copy skips the null checks)
 bool SimulationIsland::UidLess(const SimulationIsland* a, const SimulationIsland* b)
 {
     if (!b)

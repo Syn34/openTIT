@@ -14,7 +14,8 @@ public:
     enum Type : std::uint8_t {
         TYPE_VOID = 0, TYPE_BOOL, TYPE_CHAR, TYPE_INT8, TYPE_UINT8, TYPE_INT16, TYPE_UINT16,
         TYPE_INT32, TYPE_UINT32, TYPE_INT64, TYPE_UINT64,
-        TYPE_ENUM = 24, TYPE_STRUCT = 25, TYPE_ULONG = 30, TYPE_FLAGS = 31,
+        TYPE_POINTER = 20, TYPE_ENUM = 24, TYPE_STRUCT = 25, TYPE_CSTRING = 29, TYPE_ULONG = 30,
+        TYPE_FLAGS = 31,
     };
 
     const char* getName() const { return m_name; }
@@ -36,6 +37,9 @@ public:
     int getSizeInBytes() const;
     // Element size of an array / pointer member (-1 for enum and flags elements).
     int getArrayMemberSize() const;
+    // Class data written before c-strings were their own member type describes them as
+    // pointers to char; this turns such a member into a TYPE_CSTRING one.
+    void upgradeCharPointerToCString();
 
 private:
     const char* m_name;

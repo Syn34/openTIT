@@ -5,11 +5,16 @@
 #include <cstdint>
 
 #include "middleware/havok/hkArray.h"
+#include "middleware/havok/hkBroadPhaseBase.h"
 
 namespace hk {
 
-class ThreeAxisSweep {
+class ThreeAxisSweep : public BroadPhaseBase {
 public:
+    // hkpBroadPhase part as the console's constructor (0x008752D8) sets it up:
+    // type 0 (sweep and prune), 0xE0, capabilities 0x101B.
+    ThreeAxisSweep() : BroadPhaseBase(0, 0xE0, 0x101B) {}
+
     // hkpBroadPhaseHandle: the node index of an object.
     struct Handle {
         std::uint32_t id;

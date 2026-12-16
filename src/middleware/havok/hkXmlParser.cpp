@@ -272,7 +272,16 @@ XmlParser::XmlParser(StreamReader* reader)
 {
 }
 
+// The spans, the lexer (and its buffer), the name storage and the attribute index
+// are released by their own destructors.
+// @func 0x0083E0D4 hkXmlStreamParser::~hkXmlStreamParser
+// @func 0x0083DF00 hkXmlStreamParser::~hkXmlStreamParser (deleting)
 XmlParser::~XmlParser() = default;
+
+// Releases the parser buffer (and with it the stream reader).
+// @func 0x0083DE8C hkXmlLexAnalyzer::~hkXmlLexAnalyzer
+// @func 0x0083DDF8 hkXmlLexAnalyzer::~hkXmlLexAnalyzer (deleting)
+XmlLexer::~XmlLexer() = default;
 
 void XmlParser::pushLexeme()
 {

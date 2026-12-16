@@ -1,11 +1,44 @@
 // hkpSimpleConstraintContactMgr; see hkSimpleContactMgr.h.
 #include "middleware/havok/hkSimpleContactMgr.h"
 
+#include "middleware/havok/hkConstraintAtoms.h"
 #include "middleware/havok/hkConstraintInstance.h"
+#include "middleware/havok/hkMemory.h"
+
+#include <memory>
 #include "middleware/havok/hkReportContactMgr.h"
 #include "middleware/havok/hkResponseModifier.h"
 
 namespace hk {
+
+// @func 0x0097AED4 hkpSimpleConstraintContactMgr::~hkpSimpleConstraintContactMgr
+void SimpleConstraintContactMgr::destroy(WorldLink* world, ConstraintInstanceImpl& contactConstraint)
+{
+    if (m_atom->numContactPoints != 0)
+        removeConstraintImmediately(world, &contactConstraint, true);
+    contactConstraint.forgetUncountedMembers();
+    std::destroy_at(&contactConstraint);
+
+    MemoryAllocator& heap = MemoryRouter::getInstance().heap();
+    if (m_atom)
+        heap.blockFree(m_atom, atoms::roundUpToAllocatorBlockSize(m_atom->sizeOfAllAtoms));
+    m_atom = nullptr;
+    constexpr std::uint32_t kDontDeallocate = 0x80000000u;
+    if (!(m_idCapacityAndFlags & kDontDeallocate) && m_idToSlot)
+        heap.blockFree(const_cast<std::uint8_t*>(m_idToSlot), int(m_idCapacityAndFlags & 0x3FFFFFFFu));
+    m_idToSlot = nullptr;
+    m_numIds = 0;
+    m_idCapacityAndFlags = kDontDeallocate;
+}
+
+// @func 0x0097AD04 hkpSimpleConstraintContactMgr::~hkpSimpleConstraintContactMgr (deleting)
+void SimpleConstraintContactMgr::destroyAndFree(SimpleConstraintContactMgr* mgr, WorldLink* world,
+                                                ConstraintInstanceImpl& contactConstraint)
+{
+    const int size = mgr->m_memSizeAndFlags;
+    mgr->destroy(world, contactConstraint);
+    MemoryRouter::getInstance().heap().blockFree(mgr, size);
+}
 
 // @func 0x009797C8 hkpSimpleConstraintContactMgr::reserveContactPoints
 SimpleConstraintContactMgr::Result SimpleConstraintContactMgr::reserveContactPoints(int numPoints)

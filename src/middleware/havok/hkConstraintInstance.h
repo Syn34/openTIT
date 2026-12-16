@@ -116,6 +116,14 @@ public:
     // `newAtom`, of `newSize` bytes.
     void updateFatherOfMovedAtom(const void* oldAtom, void* newAtom, std::uint16_t newSize);
 
+    // A contact constraint borrows its data and entities from its contact manager
+    // without counting them; the manager clears them before the instance goes.
+    void forgetUncountedMembers()
+    {
+        m_data = nullptr;
+        m_entities[0] = m_entities[1] = nullptr;
+    }
+
     ConstrainedEntity* entityA() const { return m_entities[0]; }
     ConstrainedEntity* entityB() const { return m_entities[1]; }
     const ReferencedObject* getData() const { return m_data; }

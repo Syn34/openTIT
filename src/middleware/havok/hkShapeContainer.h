@@ -3,6 +3,8 @@
 // ported functions need are modelled; each concrete shape implements its own.
 #pragma once
 #include <cstdint>
+#include <memory>
+#include <vector>
 
 namespace hk {
 
@@ -121,11 +123,13 @@ public:
         std::uint16_t materialIndexStriding = 0;
         const std::uint8_t* materialIndexBase = nullptr;
         const std::uint8_t* materialBase = nullptr;   // each material starts with its filter info
+        std::uint16_t numMaterials = 0;
     };
     enum IndexStridingType : std::uint8_t { Indices8 = 1, Indices16 = 2, Indices32 = 3 };
     struct TrianglesSubpart : Subpart {
         int numTriangleShapes = 0;
         const std::uint8_t* vertexBase = nullptr;   // float x, y, z per vertex
+        int numVertices = 0;
         std::uint16_t vertexStriding = 0;
         const std::uint8_t* indexBase = nullptr;
         std::uint16_t indexStriding = 0;
@@ -158,6 +162,23 @@ public:
     // a shape child is returned as it is, or wrapped in a translate / transform
     // shape built in `buffer`.
     const Shape* getChildShape(ShapeKey key, ShapeBuffer& buffer) const override;
+    // Bytes needed on an SPU: a fixed 0xF0, provided every shape-subpart child fits
+    // in the buffer left after its transform wrapper; -1 otherwise.
+    int calcSizeForSpu(const CalcSizeForSpuInput& input, int spuBufferSizeLeft) const override;
+
+    // --- Building a mesh at runtime (the shape then owns its subpart arrays) ----------
+    // Appends a default triangles subpart / shapes subpart and returns it for filling.
+    TrianglesSubpart& addTrianglesSubpart();
+    ShapesSubpart& addShapesSubpart();
+    // Selects the welding model. Any model but "none" gets one welding entry per
+    // triangle (numbered through each triangles subpart's triangleOffset); "none"
+    // drops them.
+    void setWeldingType(std::uint8_t weldingType);
+    // Stores the welding code of one triangle (keys of shape children are ignored).
+    void setWeldingInfo(ShapeKey key, std::uint16_t weldingInfo);
+    int getNumChildShapesInSubpart(const ShapesSubpart& part) const;
+    // Bounds of a shapes subpart's children, placed by the subpart's transform.
+    static void calcShapesSubpartAabb(const ShapesSubpart& part, Aabb& out);
 
     int m_numBitsForSubpartIndex = 12;                     // +0xB4
     const TrianglesSubpart* m_trianglesSubparts = nullptr; // +0xB8 (a lone one is embedded at +0x20)
@@ -175,6 +196,14 @@ private:
     bool isValidChild(ShapeKey key) const;
 
     mutable std::int32_t m_cachedNumChildShapes = -1;   // +0xE4, negative until counted
+
+    // Owned copies of the subpart / welding arrays once the shape is edited; the
+    // pointers above then point into these.
+    void ownTrianglesSubparts();
+    void assignTriangleOffsets();
+    std::vector<TrianglesSubpart> m_ownedTrianglesSubparts;
+    std::vector<ShapesSubpart> m_ownedShapesSubparts;
+    std::vector<std::uint16_t> m_ownedWeldingInfo;
 };
 
 // hkpConvexPieceShape: a convex piece standing for a set of triangles of a display

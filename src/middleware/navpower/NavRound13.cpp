@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <new>
 
@@ -204,12 +205,6 @@ void ChildChainOwner::Delete(ChildChainOwner* owner) {
     r8::Memory().Free(owner);
 }
 
-// @func 0x0070902C HeapBufferTriple::Release
-void HeapBufferTriple::Release() {
-    third_20.Release();
-    second_10.Release();
-    first_0.Release();
-}
 
 // @func 0x0066D81C AxisDirection
 Vec3 AxisDirection(uint32_t index) {
@@ -343,6 +338,46 @@ OwnedBlockArray::~OwnedBlockArray() {
     entries_4.Release();
 }
 
+namespace {
+char* DuplicateText(const char* text) {
+    if (!text) return nullptr;
+    const size_t size = std::strlen(text) + 1;
+    auto* copy = static_cast<char*>(r8::Memory().Allocate(static_cast<uint32_t>(size), small2::g_defaultTag));
+    std::memcpy(copy, text, size);
+    return copy;
+}
+}  // namespace
+
+// @func 0x00A76D40 OwnedBlockArray::Reserve
+void OwnedBlockArray::Reserve(uint32_t capacity) {
+    auto* grown = static_cast<Entry*>(r8::Memory().Allocate(capacity * sizeof(Entry), small2::g_defaultTag));
+    auto* entries = static_cast<Entry*>(entries_4.data);
+    for (uint32_t i = 0; i < entries_4.count; ++i) {
+        grown[i] = {DuplicateText(static_cast<const char*>(entries[i].block)), entries[i].time};
+        if (entries[i].block) r8::Memory().Free(entries[i].block);
+    }
+    r8::Memory().Free(entries_4.data);
+    entries_4.data = grown;
+    entries_4.capacity = capacity;
+}
+
+// @func 0x00A76FE0 OwnedBlockArray::PushBack
+void OwnedBlockArray::PushBack(const Entry& entry) {
+    const Entry copy{DuplicateText(static_cast<const char*>(entry.block)), entry.time};
+    if (entries_4.count == entries_4.capacity) Reserve(entries_4.capacity ? entries_4.capacity * 2 : 1);
+    static_cast<Entry*>(entries_4.data)[entries_4.count++] = copy;
+}
+
+// @func 0x0067B970 OwnedBlockArray::Warn
+void OwnedBlockArray::Warn(const char* text) {
+    std::printf("NavPower Warning: %s", text);
+    if (entries_4.count >= 20) return;
+    const float time = small::g_navSystem ? small::g_navSystem->timeScale_1C : 0.0f;
+    char* copy = DuplicateText(text);
+    PushBack({copy, time});
+    if (copy) r8::Memory().Free(copy);
+}
+
 // @func 0x00657A80 AreaPolygon::FarthestVertexFromLine
 int32_t AreaPolygon::FarthestVertexFromLine() const {
     const int32_t count = Count();
@@ -364,14 +399,6 @@ bool IsSupportedResourceVersion(bool foreignOrder, const r8::SwappableHeader2& h
     return copy.field_4 == 0x25 || copy.field_4 == 0x26;
 }
 
-// @func 0x006CBBDC DestroyHeapBufferTriple
-void DestroyHeapBufferTriple(HeapBufferTriple** slot) {
-    if (HeapBufferTriple* triple = *slot) {
-        triple->Release();
-        r8::Memory().Free(triple);
-    }
-    *slot = nullptr;
-}
 
 // @func 0x00A78CBC VirtualOriginBehavior::TransformAtOrigin
 // @func 0x00A79140 VirtualOriginBehavior::TransformAtOrigin

@@ -268,11 +268,6 @@ struct BoxVolume {
 
 // Owner of one heap-allocated 0x30-byte quad record (category g_quadCategory).
 extern uint32_t g_quadCategory;  // 0x011AED74
-struct QuadRecordOwner {
-    void* record_0;
-    uint32_t field_4;
-    void Init();
-};
 
 // Two-word variant of SwappableHeader.
 struct SwappableHeader2 {

@@ -171,10 +171,15 @@ public:
     std::vector<bool> m_doesWheelSteer;
 };
 
+class VehicleInstance;
+
 // hkpVehicleDefaultVelocityDamper: spin damping of the chassis.
 class DefaultVelocityDamper : public ReferencedObject {
 public:
     DefaultVelocityDamper();
+    // Damps the chassis spin over `deltaTime`: by the collision rate while it spins
+    // faster than the threshold, by the normal rate otherwise (wakes the chassis).
+    void applyVelocityDamping(float deltaTime, VehicleInstance& vehicle) const;
 
     float m_normalSpinDamping = 0.0f;
     float m_collisionSpinDamping = 0.0f;
@@ -656,6 +661,10 @@ public:
     virtual void removeVehicle(VehicleInstance* vehicle);
     // Steps every registered vehicle whose chassis is awake.
     void stepVehicles(const StepInfo& stepInfo);
+    // Appends the registered vehicles whose chassis is awake.
+    void getActiveVehicles(std::vector<VehicleInstance*>& activeOut) const;
+    // Prepares the wheel queries of each of `vehicles` for the coming collision step.
+    static void updateBeforeCollisionDetection(const std::vector<VehicleInstance*>& vehicles);
 
     std::vector<VehicleInstance*> m_registeredVehicles;   // +0x08
 };

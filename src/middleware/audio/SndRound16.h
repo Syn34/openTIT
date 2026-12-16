@@ -209,6 +209,9 @@ struct PoolVoice {  // 0x30 bytes in the original
     uint32_t field_1C;
     void* slotWords_20 = nullptr;  // NOTE: params +8 / states +0x1C in the original (32-bit pointers)
     void* extra_24 = nullptr;
+    // Port: the caller's handle AllocVoice handed this voice to (cleared when stolen;
+    // NOTE: field_1C in the original).
+    PoolVoice** owner = nullptr;
 };
 struct BrbSource;
 using VoicePool = BrbSource;  // a rack unit's voice pool is the rack unit itself
@@ -321,7 +324,9 @@ struct PanSource {
     uint32_t angleB_90[3];
 };
 struct PanVoice {
-    uint8_t pad_0[0x20];
+    float distance_0;        // own pan slot: distance and spread
+    float spread_4;
+    uint8_t pad_8[0x18];
     uint32_t flags_20;
     uint32_t param_24;   // forced to 0 when flags bit 31 is set
     uint8_t pad_28[4];
@@ -348,6 +353,20 @@ extern PanDefaults g_panDefaults;
 // Writes the output mixer pan module (iSampler::kMID_OUTMIXER_PAN): slot 0 from the four
 // given values, then one slot per voice channel from the voice's pan state.
 void WriteOutMixerPan(PanVoice* voice, float distance0, float spread0, float angle0, float elevation0);
+// The synth's voice contexts (0x74 bytes each; NOTE: 0x00F8E91C / count 0x00F8E914, created
+// by the synth init).
+extern PanVoice* g_synthContexts;
+extern uint32_t g_synthContextCount;
+// Synth tick with output upkeep: applies the LR1 instances' pending pause / resume, runs
+// voice::SynthTick, then re-sends the output pan of every context whose pan changed and
+// that is playing or whose level word is below 0.2. Returns `ticks`.
+int32_t SynthTickWithOutputs(uint32_t ticks);
+// snd_SynthSetSpeakerMode: 0..2 stereo-type modes (2 also routes voices through the
+// surround bit 0x10), 3 and 4 the two surround layouts; `customAnglesDeg` (8 speaker
+// azimuths, optional) overrides the layout. Re-sends every voice's and LR1 instance's
+// output mixer setup and the master pan. Returns the mode now in effect.
+int32_t SynthSetSpeakerMode(int32_t mode, const uint32_t* customAnglesDeg);
+extern int32_t g_speakerMode;  // NOTE: 0x011D8860
 
 // ---- LR1 effect instances (snd_synth_interface.cpp) -----------------------------------------
 // The synth's 8 LR1 slots share r13::g_voiceHandles; the port keeps each slot's module
@@ -375,6 +394,12 @@ void SynthLr1DetachApi(uint32_t handle);  // public forwarder
 // snd_SynthLR1Destroy: detaches the LR1 instance and destroys its rack unit. Asynchronous
 // destroys (needs the voice-handle release callback) free the handle once the mixer let go.
 void SynthLr1Destroy(uint32_t handle, bool synchronous);
+// snd_SynthLR1Create: creates an LR1 reverb rack unit in a free slot, inserts it last in its
+// rack, takes its voice and loads the default settings and taps (four diagonal taps when
+// `surround`). The instance handle, or 0 when no slot is free or the unit cannot be made.
+uint32_t SynthLr1Create(bool surround);
+uint32_t SynthLr1CreateApi(bool surround);  // public forwarder
+extern uint32_t g_synthInitFlags;  // NOTE: 0x011D8868
 void SynthLr1DestroyApi(uint32_t handle, bool synchronous);  // public forwarder
 // LR1 rack units by slot (NOTE: the original keeps them in the voice-handle entry, +4).
 extern BrbSource* g_lr1Units[8];
@@ -454,6 +479,8 @@ struct BrbSource {
     // NOTE: in the original the unit's first 0x3C bytes are the mod::ModuleVoice its voice
     // slots point at (keyHi_10 = channel_10, layout_18, name_1C); the port keeps a copy.
     mod::ModuleVoice moduleVoice;
+    // Port: the job-setup view of the unit (class, SID, prepared CPU job) for brb::Proc.
+    brb::PluginInstance plugin{};
     // brb voice pool init: carves `memory` (ComputeVoicePoolSize bytes) into the voice
     // bitmap, per-voice bytes, params/states blocks, slot words, extra areas and the voice
     // slots, wires every slot to this unit and resets the unit: key = class SID + FNV-1

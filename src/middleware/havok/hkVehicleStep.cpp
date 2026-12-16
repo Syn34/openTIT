@@ -497,13 +497,38 @@ void VehicleInstance::stepVehicle(const StepInfo& stepInfo)
     applyForcesFromStep(results);
 }
 
+// @func 0x009FA7B8 hkpVehicleManager::getActiveVehicles
+void VehicleManager::getActiveVehicles(std::vector<VehicleInstance*>& activeOut) const
+{
+    for (VehicleInstance* vehicle : m_registeredVehicles)
+        if (vehicle->m_chassis && vehicle->m_chassis->IsActive())
+            activeOut.push_back(vehicle);
+}
+
+// @func 0x009FA2D8 hkpVehicleManager::updateBeforeCollisionDetection
+void VehicleManager::updateBeforeCollisionDetection(const std::vector<VehicleInstance*>& vehicles)
+{
+    for (VehicleInstance* vehicle : vehicles)
+        vehicle->updateBeforeCollisionDetection();
+}
+
+// @func 0x009FEF30 hkpVehicleDefaultVelocityDamper::applyVelocityDamping
+void DefaultVelocityDamper::applyVelocityDamping(float deltaTime, VehicleInstance& vehicle) const
+{
+    sly::physics::Body& chassis = *vehicle.m_chassis;
+    const ape::Vec3 spin = chassis.AngularVelocity();
+    const float spinSq = spin.x * spin.x + spin.y * spin.y + spin.z * spin.z;
+    const float damping =
+        spinSq > m_collisionThreshold * m_collisionThreshold ? m_collisionSpinDamping : m_normalSpinDamping;
+    const float factor = std::max(1.0f - deltaTime * damping, 0.0f);
+    chassis.SetAngularVelocity(scale(spin, factor));
+}
+
 // @func 0x009FB440 hkpVehicleManager::stepVehicles
 void VehicleManager::stepVehicles(const StepInfo& stepInfo)
 {
     std::vector<VehicleInstance*> active;
-    for (VehicleInstance* vehicle : m_registeredVehicles)
-        if (vehicle->m_chassis && vehicle->m_chassis->IsActive())
-            active.push_back(vehicle);
+    getActiveVehicles(active);
     for (VehicleInstance* vehicle : active)
         vehicle->stepVehicle(stepInfo);
 }

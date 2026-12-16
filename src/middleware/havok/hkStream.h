@@ -66,6 +66,11 @@ public:
     bool isOk() const override;
     int read(void* buf, int numBytes) override;
     int skip(int numBytes) override;
+    // The vtable slot between skip and setMark (hkStreamReader::markSupported): a
+    // memory reader supports marks whenever it has a buffer to go back into.
+    // NOTE: name from the slot position; the console tests the size field only.
+    // @func 0x00A7E9F8 hkMemoryStreamReader::markSupported
+    bool markSupported() const { return m_size != 0; }
     bool setMark() override;
     bool rewindToMark() override;
     bool seek(int offset, SeekWhence whence) override;

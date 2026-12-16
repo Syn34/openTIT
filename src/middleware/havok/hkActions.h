@@ -1,6 +1,8 @@
 // hkpAction and its one- and two-body forms (the world steps them every frame and keeps
 // the bodies they act on alive), plus hkpProjectileGun's reload handling.
 #pragma once
+#include <deque>
+#include <memory>
 #include <vector>
 
 #include "middleware/havok/hkMath.h"
@@ -13,6 +15,33 @@ class Phantom;
 } // namespace sly::physics
 
 namespace hk {
+
+class Action;
+
+// The world an action is stepped in, as the action sees it: when one of its bodies
+// leaves the world the action asks the world to drop it (hkpWorld::removeAction).
+class ActionWorld {
+public:
+    // hkpActionListener: told about every action the world drops.
+    class Listener {
+    public:
+        virtual ~Listener() = default;
+        virtual void actionRemovedCallback(Action* action) = 0;
+    };
+
+    virtual ~ActionWorld() = default;
+    // Adds `action` (referenced) and links it to this world.
+    void addAction(Action* action);
+    // Takes `action` out right away: listeners are told, its world link cleared and
+    // the world's reference released.
+    virtual void removeActionImmediately(Action* action);
+    const std::vector<Action*>& actions() const { return m_actions; }
+
+    std::vector<Listener*> m_actionListeners;
+
+private:
+    std::vector<Action*> m_actions;
+};
 
 class Action : public ReferencedObject {
 public:
@@ -27,7 +56,7 @@ public:
     virtual void getEntities(std::vector<ReferencedObject*>& entitiesOut) = 0;
 
     void* m_userData = nullptr;   // +0x08
-    void* m_world = nullptr;      // +0x0C
+    ActionWorld* m_world = nullptr;   // +0x0C
     void* m_island = nullptr;     // +0x10
     StringPtr m_name;             // +0x14
 
@@ -46,6 +75,9 @@ public:
     ~UnaryAction() override;
     static void destroyAndFree(UnaryAction* action);
     void getEntities(std::vector<ReferencedObject*>& entitiesOut) override;
+    // hkpEntityListener::entityRemovedCallback: the body left the world, so the
+    // action leaves it too.
+    virtual void entityRemovedCallback(ReferencedObject* entity);
 
     ReferencedObject* m_entity = nullptr;   // +0x18
 };
@@ -53,9 +85,14 @@ public:
 // hkpBinaryAction: acts between two bodies, holding a reference on each.
 class BinaryAction : public Action {
 public:
+    BinaryAction() = default;
+    // Acts between `entityA` and `entityB` (each referenced when not null).
+    BinaryAction(ReferencedObject* entityA, ReferencedObject* entityB, void* userData = nullptr);
     ~BinaryAction() override;
     static void destroyAndFree(BinaryAction* action);
     void getEntities(std::vector<ReferencedObject*>& entitiesOut) override;
+    // Either body leaving the world takes the action out of it.
+    virtual void entityRemovedCallback(ReferencedObject* entity);
 
     ReferencedObject* m_entityA = nullptr;   // +0x18
     ReferencedObject* m_entityB = nullptr;   // +0x1C
@@ -64,20 +101,49 @@ public:
 // The binary actions of the dynamics utilities; their destructors only run the base
 // one. NOTE: the three are told apart by link order (hkpAngularDashpotAction,
 // hkpDashpotAction, hkpSpringAction source files), not by a recorded name.
+// Each clone() is hkpAction::clone: a copy with the same settings acting between the
+// two bodies in `newEntities` (no phantoms allowed); null when the lists do not fit.
 class AngularDashpotAction : public BinaryAction {
 public:
+    using BinaryAction::BinaryAction;
     ~AngularDashpotAction() override;
     static void destroyAndFree(AngularDashpotAction* action);
+    AngularDashpotAction* clone(const std::vector<ReferencedObject*>& newEntities,
+                                const std::vector<sly::physics::Phantom*>& newPhantoms) const;
+
+    Quaternion m_rotation;      // +0x20 target relative orientation
+    float m_strength = 0.1f;    // +0x30
+    float m_damping = 0.01f;    // +0x34
 };
 class DashpotAction : public BinaryAction {
 public:
+    using BinaryAction::BinaryAction;
     ~DashpotAction() override;
     static void destroyAndFree(DashpotAction* action);
+    DashpotAction* clone(const std::vector<ReferencedObject*>& newEntities,
+                         const std::vector<sly::physics::Phantom*>& newPhantoms) const;
+
+    Vector4 m_point[2];         // +0x20 / +0x30 attachment points in each body's frame
+    float m_strength = 0.1f;    // +0x40
+    float m_damping = 0.01f;    // +0x44
+    Vector4 m_impulse;          // +0x50 last applied
 };
 class SpringAction : public BinaryAction {
 public:
+    using BinaryAction::BinaryAction;
     ~SpringAction() override;
     static void destroyAndFree(SpringAction* action);
+    SpringAction* clone(const std::vector<ReferencedObject*>& newEntities,
+                        const std::vector<sly::physics::Phantom*>& newPhantoms) const;
+
+    Vector4 m_lastForce;             // +0x20
+    Vector4 m_positionAinA;          // +0x30
+    Vector4 m_positionBinB;          // +0x40
+    float m_restLength = 1.0f;       // +0x50
+    float m_strength = 1000.0f;      // +0x54
+    float m_damping = 0.1f;          // +0x58
+    bool m_onCompression = true;     // +0x5C
+    bool m_onExtension = true;       // +0x5D
 };
 
 // Unary actions of the dynamics utilities whose destructors only run the base one.
@@ -133,6 +199,73 @@ public:
 
 private:
     sly::physics::Body* m_body = nullptr;
+};
+
+// hkpMouseSpringAction: drags a picked point of a body towards the mouse position
+// with a damped spring. Its applyAction callbacks are kept in a list it owns.
+class MouseSpringAction : public UnaryAction {
+public:
+    using ApplyCallback = void (*)(MouseSpringAction* action, float deltaTime);
+
+    using UnaryAction::UnaryAction;
+    ~MouseSpringAction() override;
+    static void destroyAndFree(MouseSpringAction* action);
+    // hkpAction::clone: a copy (settings, picked point and callbacks) acting on the
+    // single body in `newEntities` (no phantoms allowed); null when the lists do not fit.
+    MouseSpringAction* clone(const std::vector<ReferencedObject*>& newEntities,
+                             const std::vector<sly::physics::Phantom*>& newPhantoms) const;
+    // Leaves the world like any unary action and forgets the dragged body.
+    void entityRemovedCallback(ReferencedObject* entity) override;
+
+    Vector4 m_positionInRbLocal;          // +0x20
+    Vector4 m_mousePositionInWorld;       // +0x30
+    float m_springDamping = 0.5f;         // +0x40
+    float m_springElasticity = 0.3f;      // +0x44
+    float m_maxRelativeForce = 250.0f;    // +0x48
+    float m_objectDamping = 0.95f;        // +0x4C
+    std::uint32_t m_shapeKey = 0xFFFFFFFFu;   // +0x50
+    std::vector<ApplyCallback> m_applyCallbacks;   // +0x54
+};
+
+// hkpGravityGun's hold on the bodies it picked up: a grabbed body is made a hundred
+// times lighter (its inverse mass scaled up) and referenced while held.
+class GravityGunGrab {
+public:
+    // Lets go of every grabbed body, oldest first: its mass is restored and the
+    // gun's reference released.
+    void releaseAll();
+
+    std::vector<sly::physics::Body*> m_grabbedBodies;   // +0x20
+};
+
+// hkpBallGun's projectile bookkeeping: every ball it fired stays in a queue (oldest
+// first) until the gun goes, and the gun's bullet listeners hear about each removal.
+class BallGun {
+public:
+    // hkpFirstPersonGunBulletListener (the slot the ball gun calls on teardown).
+    // NOTE: callback name inferred from its use.
+    class Listener {
+    public:
+        virtual ~Listener() = default;
+        virtual void projectileRemovedCallback(sly::physics::Body* projectile) = 0;
+    };
+
+    BallGun();
+    BallGun(const BallGun&) = delete;
+    BallGun& operator=(const BallGun&) = delete;
+    // Removes every fired ball, oldest first: listeners are told (last added first),
+    // the ball leaves its world and the gun's reference is released.
+    virtual ~BallGun();
+
+    std::vector<Listener*> m_listeners;                         // +0x14
+    std::unique_ptr<std::deque<sly::physics::Body*>> m_addedBodies;   // +0x50
+};
+
+// hkpMountedBallGun: a ball gun fired from a fixed mount; its teardown is the ball gun's.
+class MountedBallGun : public BallGun {
+public:
+    ~MountedBallGun() override;
+    static void destroyAndFree(MountedBallGun* gun);
 };
 
 // hkpProjectileGun: a gun that has to reload between shots.

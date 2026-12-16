@@ -34,6 +34,75 @@ int Driver::Start(RenderFn render, void* renderUser, ClientFn client, void* clie
     return 0;
 }
 
+namespace {
+// Stand-in for the audio hardware when no device ring is attached: the play position
+// advances with the wall clock in 256-frame blocks at 48 kHz.
+class ClockRing : public OutputRing {
+public:
+    uint64_t ReadPosition() override {
+        const auto elapsed = std::chrono::steady_clock::now() - start_;
+        const double seconds = std::chrono::duration<double>(elapsed).count();
+        return static_cast<uint64_t>(seconds * 48000.0 / 256.0);
+    }
+private:
+    std::chrono::steady_clock::time_point start_ = std::chrono::steady_clock::now();
+};
+constexpr uint32_t kHardwareBlockFrames = 256;
+constexpr uint32_t kSampleRate = 48000;
+
+uint32_t NearestPowerOfTwo(uint32_t v) {
+    uint32_t p = 1;
+    while (p && p <= v) p <<= 1;    // first power above v
+    if (p - v > (p >> 2)) p >>= 1;  // closer to the one below
+    return p;
+}
+}  // namespace
+
+// @func 0x00711F10 Driver::Initialize
+int Driver::Initialize(DriverSettings& settings) {
+    // NOTE: the console loads the audio system module here.
+    const uint32_t available = ConfigureAudioOutput(settings.flags_1C & 1, settings.flags_1C, settings.forcedChannels_4);
+    if (available == 0) mod::BrbLog(2, "brbDriver_Initialize(): YOUR RECEIVER MIGHT CURRENTLY BE OFF!");
+    if (settings.channels_0 < 2) {
+        mod::BrbLog(1, "brbDriver_Initialize() INSUFFICIENT NUM CHANNELS ( %d )!.", settings.channels_0);
+        return -1;
+    }
+    if (available != 0 && settings.channels_0 > available) {
+        mod::BrbLog(2, "brbDriver_Initialize(): NUM CHANNELS ( %d ) CLAMPED TO %d.", settings.channels_0, available);
+        settings.channels_0 = available;
+    }
+    if (settings.sampleRate_10 != kSampleRate) {
+        mod::BrbLog(2, "brbDriver_Initialize(): HARD CODED SAMPLERATE ( %d Hz ).", kSampleRate);
+        settings.sampleRate_10 = kSampleRate;
+    }
+    uint32_t frames = settings.blockFrames_C;
+    if ((frames & (0u - frames)) != frames) frames = NearestPowerOfTwo(frames);
+    frames = frames < 128 ? 128 : (frames > 512 ? 512 : frames);
+    settings.blockFrames_C = frames;
+
+    // The hardware ring: 8 blocks of 256 frames, or 32 when the latency would not fit.
+    const float hwPerBlock = static_cast<float>(frames) / kHardwareBlockFrames;
+    const uint32_t hwBlocks =
+        static_cast<uint32_t>(static_cast<float>(settings.latencyBlocks_8) * hwPerBlock) > 8 ? 32 : 8;
+    ringBlocks = static_cast<uint32_t>(static_cast<float>(hwBlocks) / hwPerBlock);
+    blockSamples = frames;
+    channels = settings.channels_0;
+    leadBlocks = settings.latencyBlocks_8 < 1 ? 1 : settings.latencyBlocks_8;
+    if (leadBlocks > ringBlocks - 1) leadBlocks = ringBlocks - 1;
+    blockPeriodUs = static_cast<double>(frames) * 1e6 / static_cast<double>(settings.sampleRate_10);
+    positionScale = 1.0f / hwPerBlock;
+
+    if (!ring) {
+        ownedRing_ = std::make_unique<ClockRing>();
+        ring = ownedRing_.get();
+    }
+    if (!buffer) {
+        ownedBuffer_.assign(size_t(ringBlocks) * blockSamples * channels, 0.0f);
+        buffer = ownedBuffer_.data();
+    }
+    return 0;
+}
+
 // @func 0x007125E4 Driver::Stop
 int Driver::Stop() {
     if (!running_) return 0;
@@ -56,6 +125,8 @@ int Driver::Shutdown() {
     systemOwnedElsewhere = false;
     ring = nullptr;
     buffer = nullptr;
+    ownedRing_.reset();
+    ownedBuffer_.clear();
     secondary = nullptr;
     render_ = nullptr;
     client_ = nullptr;

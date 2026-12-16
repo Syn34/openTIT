@@ -560,6 +560,8 @@ void HkSkeletonControlDeleted(HkaAnimatedSkeleton* skeleton, HkaAnimationControl
 // console stops listening to each and drops its reference; the port owns them).
 // @func 0x00A45888 hkaAnimatedSkeleton::~hkaAnimatedSkeleton
 // @func 0x00A4587C hkaAnimatedSkeleton::~hkaAnimatedSkeleton (thunk from the control-listener base)
+// @func 0x00A45AB0 hkaAnimatedSkeleton::~hkaAnimatedSkeleton (deleting)
+// @func 0x00A45AA4 hkaAnimatedSkeleton::~hkaAnimatedSkeleton (deleting, thunk from the control-listener base)
 void HkDeleteAnimatedSkeleton(HkaAnimatedSkeleton* skeleton)
 {
     if (!skeleton)

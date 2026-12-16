@@ -17,6 +17,11 @@ void destroyAndFreeRegistry(Registry* registry, int size)
 // --- hkDefaultClassNameRegistry ------------------------------------------------------
 
 // The map holds no references; it only frees its table.
+// NOTE: the console singleton is an hkDynamicClassNameRegistry (the same registry
+// carrying the version name "hk_2011.3.0-r1"); the port does not keep the name.
+// @func 0x00A7D9F8 hkDynamicClassNameRegistry::create
+DefaultClassNameRegistry* DefaultClassNameRegistry::create() { return new DefaultClassNameRegistry(); }
+
 // @func 0x00802A5C hkDefaultClassNameRegistry::~hkDefaultClassNameRegistry
 DefaultClassNameRegistry::~DefaultClassNameRegistry() = default;
 
@@ -62,6 +67,9 @@ void DefaultClassNameRegistry::merge(const DefaultClassNameRegistry& other)
 }
 
 // --- hkTypeInfoRegistry -------------------------------------------------------------
+
+// @func 0x00A7DAF4 hkTypeInfoRegistry::create
+TypeInfoRegistry* TypeInfoRegistry::create() { return new TypeInfoRegistry(); }
 
 // @func 0x008023E4 hkTypeInfoRegistry::~hkTypeInfoRegistry
 TypeInfoRegistry::~TypeInfoRegistry() = default;

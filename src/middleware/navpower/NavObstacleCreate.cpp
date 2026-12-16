@@ -6,6 +6,7 @@
 
 #include "middleware/navpower/NavArea.h"
 #include "middleware/navpower/NavAsync.h"
+#include "middleware/navpower/NavDebugDraw.h"
 #include "middleware/navpower/NavLocked.h"
 #include "middleware/navpower/NavObstacleCarve.h"
 #include "middleware/navpower/NavObstacles.h"
@@ -45,6 +46,32 @@ small2::Box BoxObstacle::BoundingBox() const {
 void BoxObstacle::Planes(const r30::ClipPlane** planes, int32_t* count) const {
     *planes = planes_DC;
     *count = 6;
+}
+
+// @func 0x0062477C BoxObstacle::DebugDraw
+void BoxObstacle::DebugDraw(const small3::Mat44& frame, const float* colour, float margin) const {
+    const small3::Segment box{{bounds_C4.min.x - margin, bounds_C4.min.y - margin, bounds_C4.min.z - margin},
+                              {bounds_C4.max.x + margin, bounds_C4.max.y + margin, bounds_C4.max.z + margin}};
+    debugdraw::DrawBox(frame, toWorld_44, box, {colour[0], colour[1], colour[2], colour[3]});
+    debugdraw::DrawSolidBox(frame, toWorld_44, box, {colour[0], colour[1], colour[2], 0.3f});
+}
+
+float g_obstacleDebugColour[4] = {1, 0, 0, 1};
+
+// @func 0x00624554 ObstacleTable::DebugDraw
+void ObstacleTable::DebugDraw() const {
+    const api::PlannerSettings::Flags& flags = api::System().parts_8->Planner()->flags_24;
+    const small3::Mat44& frame = space_0->toWorld_3C;
+    if (flags.flags[4])
+        for (const Obstacle* o = newest_14; o; o = o->prev_14) o->DebugDraw(frame, g_obstacleDebugColour, 0.0f);
+    if (flags.flags[5]) {
+        for (const Obstacle* o = newest_14; o; o = o->prev_14) {
+            const small2::Box box = o->BoundingBox();
+            const small::Vec3 centre{(box.min.x + box.max.x) * 0.5f, (box.min.y + box.max.y) * 0.5f,
+                                     (box.min.z + box.max.z) * 0.5f};
+            debugdraw::DrawText(frame, centre, "ObstacleFlags=%04x", o->data_20.blockageFlags);
+        }
+    }
 }
 
 namespace {

@@ -175,6 +175,32 @@ std::int32_t hkStorageSkinnedMeshShape::slot4() const { return fieldC; }
 std::int32_t hkStorageSkinnedMeshShape::slot6() const { return field18; }
 
 // returns the member at +0x30
+// @func 0x00A43E60 hkaDefaultAnimatedReferenceFrame::getReferenceFrame
+void hkaDefaultAnimatedReferenceFrame::getReferenceFrame(float time, hk::QsTransform& motionOut) const
+{
+    const float duration = field30;
+    const int last = m_numReferenceFrameSamples - 1;
+    hk::Vector4 sample;
+    if (time >= duration) {
+        sample = m_referenceFrameSamples[last];
+    } else if (time < 0.0f) {
+        sample = m_referenceFrameSamples[0];
+    } else {
+        const float sampleTime = duration / float(last);
+        const float position = time / sampleTime;
+        int index = int(position);
+        if (index > last - 1)
+            index = last - 1;
+        const float frac = position - float(index);
+        const hk::Vector4& a = m_referenceFrameSamples[index];
+        const hk::Vector4& b = m_referenceFrameSamples[index + 1];
+        sample = a + (b - a) * frac;
+    }
+    motionOut.translation = sample;
+    motionOut.rotation.setAxisAngle(m_up, sample.w);
+    motionOut.scale = hk::Vector4{1.0f, 1.0f, 1.0f, 1.0f};
+}
+
 // @func 0x00A43E58 hkaDefaultAnimatedReferenceFrame::slot6
 float hkaDefaultAnimatedReferenceFrame::slot6() const { return field30; }
 

@@ -182,14 +182,6 @@ struct ChildChainOwner {
 };
 
 // Three heap arrays released together (last first).
-struct HeapBufferTriple {
-    r8::HeapBuffer first_0;
-    uint32_t pad_C;
-    r8::HeapBuffer second_10;
-    uint32_t pad_1C;
-    r8::HeapBuffer third_20;
-    void Release();
-};
 
 // Unit vector of an axis direction: 0 +X, 1 +Y, 2 +Z, 3 -X, 4 -Y, 5 -Z (others: +Z).
 small::Vec3 AxisDirection(uint32_t index);
@@ -214,17 +206,23 @@ struct CopiedWordArray : r8::BufferOwnerF2C2C0 {
     int32_t Count() const { return static_cast<int32_t>(buffer_4.count); }
 };
 
-// Array of {heap block, value} pairs that owns the blocks (derived from empty base F2C440).
+// Collector of NavPower warnings (vtable 0x00F2C428, derived from empty base F2C440): each
+// warning is printed and the first 20 are kept as {heap copy of the text, time} entries.
 struct EmptyBaseF2C440 {
     virtual ~EmptyBaseF2C440() = default;
 };
 struct OwnedBlockArray : EmptyBaseF2C440 {
     struct Entry {
-        void* block;
-        uint32_t value;
+        void* block;  // heap copy of the warning text (char*)
+        float time;   // NOTE: NavSystem +0x1C when the warning came in
     };
     r8::HeapBuffer entries_4;  // Entry elements
     ~OwnedBlockArray() override;
+    virtual void Warn(const char* text);  // slot 0 (the destructor follows it in the original)
+    // Grows the storage to `capacity` entries (texts move along).
+    void Reserve(uint32_t capacity);
+    // Appends a copy of `entry` (its text is duplicated).
+    void PushBack(const Entry& entry);
 };
 
 // Index (>= 2) of the point farthest from the line through points[0] and points[1];
@@ -249,8 +247,6 @@ struct MoverReplayMaps : EmptyBaseF2C750 {
 // a supported format version (0x25 or 0x26).
 bool IsSupportedResourceVersion(bool foreignOrder, const r8::SwappableHeader2& header);
 
-// Releases and frees an owned buffer triple, clearing the slot.
-void DestroyHeapBufferTriple(HeapBufferTriple** slot);
 
 // Behaviour whose origin comes from a virtual query (slot 7) instead of a stored field.
 struct VirtualOriginBehavior {

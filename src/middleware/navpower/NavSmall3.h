@@ -196,12 +196,6 @@ struct Placed {
     Attachment* attachment_14C;
     Vec3 WorldPosition() const;  // pos + attachment offset (zero without one)
 };
-struct PlacedRef4 {  // holder with the object at +4, cached position at +8
-    uint32_t field_0;
-    Placed* object_4;
-    Vec3 position_8;
-    void UpdatePosition();
-};
 struct PlacedHolder4 {
     uint32_t field_0;
     Placed* object_4;
@@ -338,9 +332,12 @@ struct DeferringBehaviour {
 };
 
 // Goal reported by a mover behaviour (see navpower::MoverBehaviour::GetGoal).
+// What a behaviour is heading for (behaviour slot 17). A behaviour turning in place reports
+// the turn still to do (degrees, signed), the time it takes at the tune's turn speed and the
+// world direction it turns to.
 struct GoalInfo {
-    uint32_t field_0;
-    uint32_t field_4;
+    float turnDegrees;
+    float turnSeconds;
     Vec3 point;
 };
 

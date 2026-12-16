@@ -58,29 +58,7 @@ extern int32_t g_streamVoicesReleased;  // NOTE: synth state (0x00F8E958) +0x30
 // Callback types 1, 2 and 4 release the owner's voice id; 3 and 5 are ignored.
 void StreamVoiceCallback(void* unused, StreamVoiceSink* sink, int32_t type);
 
-// Decoder/channel state block reset (0x15C bytes on PS3).
-struct DecodeState {
-    uint32_t field_0;
-    int32_t field_4;
-    uint32_t words_8[13];       // 0x08..0x38
-    uint32_t field_3C;
-    uint8_t pad_40[8];          // left alone by Reset
-    uint32_t words_48[10];      // 0x48..0x6C
-    uint8_t pad_70[0x100 - 0x70];
-    uint32_t field_100, field_104;
-    int32_t field_108, field_10C;
-    uint32_t field_110;
-    uint8_t pad_114[0x124 - 0x114];
-    uint32_t field_124;
-    uint8_t pad_128[0x138 - 0x128];
-    uint32_t field_138;
-    uint8_t pad_13C[0x14C - 0x13C];
-    uint32_t field_14C;
-    uint32_t pad_150;
-    uint32_t activeVoices_154;  // voices of all rack units (brb globals +0x154)
-    uint32_t field_158;
-    void Reset();
-};
+// NOTE: the former DecodeState view of the brb globals is brb::Proc (SndBrb.h).
 
 // MultiStream stream handlers (snd_stream.cpp): an array of 0x58C-byte records that begin
 // with the sound instance of the stream (handle type 4, slot in bits 16..23).
@@ -121,8 +99,9 @@ struct StreamHandler {
     uint8_t flag_588, flag_589, flag_58A, pad_58B;
 };
 // Stream description (file, format) and the stream that plays it.
+constexpr uint32_t kStreamDescMagic = 0x5AFE2B46;
 struct StreamDesc {
-    uint8_t pad_0[4];
+    uint32_t magic_0;  // kStreamDescMagic once set up from a file token
     int32_t fd_4;                          // open file, -1 when closed
     const file::FileInterface* fileOps_8;  // file callbacks
     int32_t userContext_C;
@@ -153,11 +132,15 @@ struct StreamDesc {
     const char* path_190;
     uint8_t pad_194[4];
     char pathBuffer_198[0x100];  // the path of a queued request (path_190 points here)
-    uint8_t pad_298[0x2A8 - 0x298];
+    // The file token a queued request was made from: path, file callbacks, flags byte.
+    const char* tokenPath_298;
+    const file::FileInterface* tokenFileOps_29C;
+    uint32_t tokenFlags_2A0;
     int64_t startOffset_2A8;  // file position the data starts from
-    uint8_t pad_2B0[0x2B8 - 0x2B0];
+    int32_t tokenContext_2B0; // client context of the token
+    uint32_t pad_2B4;
     struct Stream* stream_2B8;  // stream the queued file is for
-    int32_t result_2BC;
+    int32_t result_2BC;  // queued: parse-queue slot + 1 (port; the original kept the slot's address)
     uint8_t pad_2C0[0x2C8 - 0x2C0];
     uint32_t samplesPlayed_2C8;
     uint32_t field_2CC;  // NOTE: reported by SndStreamExGetBufferInfo

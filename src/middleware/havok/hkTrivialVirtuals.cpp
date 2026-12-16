@@ -677,6 +677,9 @@ hkStreamWriter::~hkStreamWriter() {}
 // @func 0x00802D70 hkTagfileReader::~hkTagfileReader
 hkTagfileReader::~hkTagfileReader() {}
 
+// @func 0x0082AAD8 hkBinaryTagfileReader::hkBinaryTagfileReader
+hkBinaryTagfileReader::hkBinaryTagfileReader() { m_referenceCount = 1; }
+
 // destructor: only resets the vtable (then the hkBaseObject base vtable); nothing to release
 // @func 0x0090291C hkWorldMemoryAvailableWatchDog::~hkWorldMemoryAvailableWatchDog
 hkWorldMemoryAvailableWatchDog::~hkWorldMemoryAvailableWatchDog() {}

@@ -16,12 +16,58 @@
 
 namespace navpower::r23 {
 
+// @func 0x00687708 TurnInPlaceGoal
+bool TurnInPlaceGoal(navpower::MoverBehaviour& behaviour, small3::GoalInfo* out, const BehaviourAgent& agent,
+                     const Vec3& velocity) {
+    const SurfaceContact& contact = agent.contact_7C;
+    if (contact.facingMode_8 != 2 && contact.facingMode_8 != 3) return false;
+    constexpr float kRadToDeg = 57.29578f;
+    const Vec3 spin = contact.ScaledEffectiveUp();
+    const float turnRate = std::sqrt(spin.x * spin.x + spin.y * spin.y + spin.z * spin.z) * kRadToDeg;
+    const float speed = std::sqrt(velocity.x * velocity.x + velocity.y * velocity.y + velocity.z * velocity.z);
+    const replay::MoverTune& tune = *agent.tune_4;
+    if (speed != 0.0f && tune.speed_0 * 0.01f <= speed) return false;
+    if (!(tune.turnSpeed_CC * 0.05f <= turnRate)) return false;
+    if (!out) return true;
+
+    const Vec3 pos = behaviour.Position();
+    const Vec3 noGoal{0, 0, 0};
+    const Vec3 facing = contact.FacingTarget(pos, velocity, noGoal);
+    const float angle = contact.AngleToFacingTarget(pos, velocity, noGoal);
+    const float reach = small2::GetCurrentContextValue() * 10.0f;
+    const Vec3 ahead{facing.x * reach + pos.x, facing.y * reach + pos.y, facing.z * reach + pos.z};
+    out->turnDegrees = -(angle * kRadToDeg);
+    out->turnSeconds = std::fabs(angle / (tune.turnSpeed_CC * 0.017453292f));
+    const Vec3& from = agent.point_10.position_4;
+    Vec3 dir{ahead.x - from.x, ahead.y - from.y, ahead.z - from.z};
+    const float length = std::sqrt(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);
+    const float inv = length >= 1.0842022e-19f ? 1.0f / length : 0.0f;
+    dir = {dir.x * inv, dir.y * inv, dir.z * inv};
+    out->point = small3::TransformByRows(agent.space_0->ToWorldRotation(), dir);
+    return true;
+}
+
+// @func 0x006BA9B4 DeferringBehaviorObject::GetGoal
+bool DeferringBehaviorObject::GetGoal(small3::GoalInfo* out) {
+    if (returner_14) return returner_14->GetGoal(out);
+    return TurnInPlaceGoal(*this, out, *agent_8, velocity_18);
+}
+
+// @func 0x00A790D0 MoveInDirectionBehaviorObject::GetGoal
+bool MoveInDirectionBehaviorObject::GetGoal(small3::GoalInfo* out) {
+    return TurnInPlaceGoal(*this, out, *agent_4, vector_18);
+}
+
+
 Vec3 BehaviourAgent::ProbedPosition() const {
     const Vec3& p = point_10.position_4;
     if (!probe_14C) return p;
     const Vec3& o = probe_14C->offset_10;
     return {p.x + o.x, p.y + o.y, p.z + o.z};
 }
+
+// @func 0x0068F5EC WalkerBehavior::SyncPosition
+void WalkerBehavior::SyncPosition() { startPos_8 = agent_4->ProbedPosition(); }
 
 // @func 0x00686F08 BehaviourAgent::UpdateGroundProbe
 void BehaviourAgent::UpdateGroundProbe(float dt) {

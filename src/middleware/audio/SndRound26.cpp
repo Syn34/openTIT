@@ -750,6 +750,78 @@ void ReleaseHandler(r13::StreamHandler* handler) {
 }
 }  // namespace
 
+// @func 0x006F88DC QueueStreamFile
+int32_t QueueStreamFile(r13::StreamHandler* handler, const FileToken* token, const StreamTiming* timing,
+                        const r13::StreamDesc* source, r13::StreamDesc* desc, bool advance) {
+    constexpr const char* kStreamFile = "src/common/snd_stream.cpp";
+    r13::Stream* stream = handler->stream_57C;
+    if (timing) {
+        desc->field_2CC = timing->field_0;
+        desc->timeOffset_2D8 = timing->timeOffset_4;
+    } else if (token) {
+        desc->field_2CC = token->field_C;
+        desc->timeOffset_2D8 = token->timeOffset_18;
+    }
+    if (advance) stream->subStreamSet_6B8.ring_0.AdvanceRead();
+
+    if (source) {
+        // Already parsed: take its description, with a private copy of its MIDI buffer.
+        std::memcpy(desc, source, offsetof(r13::StreamDesc, pathBuffer_198));
+        if (source->midiBuffer_78) {
+            small3::BitmapPool& pool = small3::SoundBlockPool();
+            desc->midiBuffer_78 = static_cast<uint8_t*>(pool.Allocate());
+            if (!desc->midiBuffer_78) {
+                ErrorPrintf("%s(%d) : ERROR Allocating MIDI buffer for copy of file token.\n", kStreamFile, 0x4FF);
+                return -1;
+            }
+            std::memcpy(desc->midiBuffer_78, source->midiBuffer_78, pool.stride);
+        }
+        std::snprintf(desc->pathBuffer_198, sizeof desc->pathBuffer_198, "%s", source->path_190);
+        desc->path_190 = desc->pathBuffer_198;
+        stream->AdvanceState10To11();
+        return 0;
+    }
+
+    // From the token: a fresh description the parse thread opens and parses.
+    desc->tokenPath_298 = token->path_0;
+    desc->tokenFileOps_29C = token->fileOps_4;
+    desc->tokenFlags_2A0 = token->flags_8;
+    desc->tokenContext_2B0 = token->context_1C;
+    std::memset(desc, 0, offsetof(r13::StreamDesc, pathBuffer_198));
+    desc->magic_0 = r13::kStreamDescMagic;
+    desc->pathBuffer_198[0] = '\0';
+    desc->path_190 = desc->pathBuffer_198;
+    desc->flags_11 |= 8;  // the path lives in the description's own buffer
+    desc->valid_12 = 0;
+    if (!r8::g_streamThreadA.running) {
+        ErrorPrintf("%s(%d) ERROR Background parsing thread has died!\n", kStreamFile, 0x648);
+        return -1;
+    }
+    if (desc->magic_0 != r13::kStreamDescMagic) {
+        ErrorPrintf("%s(%d) : sndsi_SetupFileInfoFromParseParams failed! FileToken not allocated.\n",
+                    "src/common/snd_file.cpp", 0x190);
+        return -1;
+    }
+    if (desc->flags_11 & 8)
+        std::snprintf(desc->pathBuffer_198, sizeof desc->pathBuffer_198, "%s", desc->tokenPath_298);
+    else
+        desc->path_190 = desc->tokenPath_298;
+    desc->fileOps_8 = desc->tokenFileOps_29C ? desc->tokenFileOps_29C : file::g_fileInterface;
+    desc->userContext_C = desc->tokenContext_2B0;
+    desc->flags_10 = static_cast<uint8_t>(desc->tokenFlags_2A0);
+
+    if (g_parseQueue.IsFull()) {
+        ErrorPrintf("%s(%d) : ERROR Parsing queue is full.\n", kStreamFile, 0x517);
+        return -1;
+    }
+    const int32_t slot = g_parseQueue.ReadSlot();
+    g_parseQueueSlots[slot] = desc;
+    desc->result_2BC = slot + 1;
+    g_parseQueue.AdvanceRead();
+    r8::g_streamThreadA.Signal();
+    return 0;
+}
+
 // @func 0x006F8248 AllocateStream
 // Takes a stream handler and a free stream for `params` and gives the stream a channel pair
 // (buffer memory). With every pair in use, the lowest-priority stream that does not keep its

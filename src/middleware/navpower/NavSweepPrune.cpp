@@ -4,7 +4,9 @@
 #include <cmath>
 #include <limits>
 #include <new>
+#include <vector>
 
+#include "middleware/navpower/NavDebugDraw.h"
 #include "middleware/navpower/NavLocked.h"
 #include "middleware/navpower/NavSmall2.h"
 #include "middleware/navpower/NavSmall3.h"
@@ -123,8 +125,8 @@ void Body::Advance(const small::Vec3& velocity, float dt) {
 // @func 0x006CB2E0 SpaceNavigators::SpaceNavigators
 SpaceNavigators::SpaceNavigators(Space* space) : space_4(space) {
     navigators_8.category = bodies_18.category = r8::g_quadCategory;
-    contacts_28 = static_cast<r8::QuadRecordOwner*>(r8::Memory().Allocate(sizeof(r8::QuadRecordOwner), r8::g_quadCategory));
-    contacts_28->Init();
+    broadphase_28 = static_cast<CrowdingBalancer*>(r8::Memory().Allocate(sizeof(CrowdingBalancer), r8::g_quadCategory));
+    broadphase_28->Init();
     api::System().parts_8->Navigators()->spaces_4.PushBack(this);
 }
 
@@ -142,11 +144,11 @@ SpaceNavigators::~SpaceNavigators() {
         Body* body = bodies_18.data[--bodies_18.count];
         delete body;
     }
-    if (contacts_28) {
-        r13::DestroyHeapBufferTriple(reinterpret_cast<r13::HeapBufferTriple**>(contacts_28));  // NOTE: frees its record
-        r8::Memory().Free(contacts_28);
+    if (broadphase_28) {
+        broadphase_28->Destroy();
+        r8::Memory().Free(broadphase_28);
     }
-    contacts_28 = nullptr;
+    broadphase_28 = nullptr;
     bodies_18.Release();
     navigators_8.Release();
 }
@@ -172,6 +174,43 @@ SpaceNavigators* NavigatorModuleOf(Space* space) {
 }
 }  // namespace
 
+// @func 0x006CCB50 SpaceNavigators::DrawBodies
+void SpaceNavigators::DrawBodies() const {
+    const Axes& axes = *broadphase_28->axes_0;
+    const small3::Mat44& frame = space_4->toWorld_3C;
+    if (api::System().parts_8->Navigators()->featureFlags_30[3]) {
+        small3::Mat44 placement = r23::AxisFrame(small2::GetCurrentContextWord());
+        // Each box has one x-min endpoint on axis list 0: visit every body once.
+        const spatial::PodArray<Endpoint>& list = axes.axis[0];
+        for (int32_t i = 0; i < list.count; ++i) {
+            if (!list.data[i].IsMin()) continue;
+            const Body& body = *list.data[i].box->owner_28;
+            // NOTE: the original skips bodies whose client handle's word +4 is 1; the port's
+            // handle is the owning mover, which draws its own radii.
+            if (body.handle_58) continue;
+            placement.m[3][0] = body.position_10.x;
+            placement.m[3][1] = body.position_10.y;
+            placement.m[3][2] = body.position_10.z;
+            debugdraw::DrawRadiusCircles(frame, placement, body.radius_28, body.outerCushion_2C, body.innerCushion_30);
+        }
+    }
+    if (debugdraw::g_drawBroadphaseBoxes) {
+        // NOTE: the original hands the axis-0 endpoint list to DrawBoundBoxes (0x00708ED0),
+        // which reads each endpoint as (value, box, code) and draws every box from its min
+        // endpoint; drawn directly here.
+        small3::Mat44 identity{};
+        for (int k = 0; k < 4; ++k) identity.m[k][k] = 1.0f;
+        const spatial::PodArray<Endpoint>& list = axes.axis[0];
+        for (int32_t i = 0; i < list.count; ++i) {
+            if (i > 0 && !list.data[i].IsMin()) continue;
+            const Box& box = *list.data[i].box;
+            const small3::Segment bounds{{box.ends[0]->value, box.ends[2]->value, box.ends[4]->value},
+                                         {box.ends[1]->value, box.ends[3]->value, box.ends[5]->value}};
+            debugdraw::DrawBox(frame, identity, bounds, debugdraw::g_radiusColours[1]);
+        }
+    }
+}
+
 // @func 0x006CBC48 Body::Body
 // Creates a body at `position` with box half extent `radius`, adds its box to the space's
 // broadphase, gives it the next serial number and registers it with the navigator module.
@@ -192,7 +231,7 @@ Body::Body(Space* space, const small::Vec3& position, const small::Vec3& velocit
     const float bounds[6] = {position.x - radius, position.y - radius, position.z - radius,
                              position.x + radius, position.y + radius, position.z + radius};
     SpaceNavigators* module = NavigatorModuleOf(space);
-    axes_C = static_cast<Axes*>(module->contacts_28->record_0);
+    axes_C = module->broadphase_28->axes_0;
     box_54 = AddBox(*axes_C, bounds, this);
     id_74 = api::System().parts_8->Navigators()->field_1C++;
     module->RegisterBody(this);
@@ -487,6 +526,67 @@ void RelieveCrowding(int32_t maxCount, Body* body) {
     }
     cluster.Release();
 }
+namespace {
+// The boxes of an axis list (each once, through its min endpoint) passing `keep`.
+// NOTE: as in the original the list's first endpoint is taken whatever its kind.
+template <typename Keep>
+std::vector<Box*> SelectBoxes(const spatial::PodArray<Endpoint>& axis, Keep keep) {
+    std::vector<Box*> boxes;
+    for (int32_t i = 0; i < axis.count; ++i) {
+        if (i > 0 && !axis.data[i].IsMin()) continue;
+        if (keep(*axis.data[i].box)) boxes.push_back(axis.data[i].box);
+    }
+    return boxes;
+}
+}  // namespace
+
+// @func 0x006CC828 RegrowUncrowdedBodies
+void RegrowUncrowdedBodies(int32_t maxOverlaps, const spatial::PodArray<Endpoint>& axis) {
+    for (Box* box : SelectBoxes(axis, [&](const Box& b) { return b.overlaps_18.count <= maxOverlaps; })) {
+        Body& body = *box->owner_28;
+        body.radius_4C = std::min(body.radius_48, body.radius_4C + body.radius_48 / 10.0f);
+    }
+}
+
+// @func 0x006CD530 RelieveCrowdedBodies
+void RelieveCrowdedBodies(int32_t maxOverlaps, const spatial::PodArray<Endpoint>& axis) {
+    for (Box* box : SelectBoxes(axis, [&](const Box& b) { return b.overlaps_18.count > maxOverlaps; }))
+        if (box->overlaps_18.count > maxOverlaps) RelieveCrowding(maxOverlaps, box->owner_28);
+}
+
+// @func 0x006CBB6C CrowdingBalancer::Init
+void CrowdingBalancer::Init() {
+    elapsed_4 = 0.0f;
+    // NOTE: the axis lists get the allocation category of 0x011D8BDC (see TriQuad::Init).
+    axes_0 = new (r8::Memory().Allocate(sizeof(Axes), r8::g_quadCategory)) Axes();
+}
+
+// @func 0x006CBBDC CrowdingBalancer::Destroy
+void CrowdingBalancer::Destroy() {
+    if (axes_0) {
+        axes_0->Release();
+        r8::Memory().Free(axes_0);
+    }
+    axes_0 = nullptr;
+}
+
+// @func 0x0070902C Axes::Release
+void Axes::Release() {
+    axis[2].Release();
+    axis[1].Release();
+    axis[0].Release();
+}
+
+// @func 0x006CD850 CrowdingBalancer::Update
+void CrowdingBalancer::Update(float dt) {
+    constexpr int32_t kMaxOverlaps = 20;
+    elapsed_4 += dt;
+    if (elapsed_4 <= 0.25f) return;
+    RegrowUncrowdedBodies(kMaxOverlaps, axes_0->axis[0]);
+    RelieveCrowdedBodies(kMaxOverlaps, axes_0->axis[0]);
+    elapsed_4 = 0.0f;
+}
+
 // @func 0x006CD9A4 CircleTangentPoints
 int32_t CircleTangentPoints(const small::Vec3& from, const small::Vec3& centre, float radius,
                             const small::Vec3& normal, small::Vec3* a, small::Vec3* b) {

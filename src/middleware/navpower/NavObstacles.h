@@ -31,6 +31,10 @@ struct Obstacle {
     virtual void Slot5() {}
     // Slot 6: the convex shape as outward planes (normal, offset).
     virtual void Planes(const r30::ClipPlane** planes, int32_t* count) const = 0;
+    // Slot 7: debug draw of the shape (placed by `frame`, grown by `margin`).
+    virtual void DebugDraw(const small3::Mat44& frame, const float* colour, float margin) const {
+        (void)frame, (void)colour, (void)margin;
+    }
     refs::RefBlock* block_4 = nullptr;  // handle block (created on demand by RefPtr::InitFromObject)
     area::PlanLayerTable* planner_8;  // planner module of the obstacle's space
     uint32_t id_C;          // 1..0xFFF: slot in the space's obstacle table
@@ -58,6 +62,8 @@ struct BoxObstacle : Obstacle {
     r30::BoundingSphere Bounds() const override;
     small2::Box BoundingBox() const override;
     void Planes(const r30::ClipPlane** planes, int32_t* count) const override;
+    // The box as wire edges in `colour` and solid faces in the same colour at 30% opacity.
+    void DebugDraw(const small3::Mat44& frame, const float* colour, float margin) const override;
 };
 
 // Settings handed to CreateObstacle: the replay's ObstacleData plus one trailing word.
@@ -86,7 +92,12 @@ struct ObstacleTable {
     const Space* space_0;
     HeapArray<Obstacle*> slots_4;  // [id_C]; slot 0 unused, ids 1..0xFFF
     Obstacle* newest_14;
+    // Debug draw of every obstacle (planner debug flag 4) and of its blockage flags as a
+    // label at its centre (flag 5).
+    void DebugDraw() const;
 };
+// NOTE: runtime-initialised obstacle debug colour (0x011AD01C); the port uses red.
+extern float g_obstacleDebugColour[4];
 
 // Creates a box obstacle in the planner and carves it into every affected plan layer
 // (position/rotation in the space's frame). On a carving failure the obstacle is removed

@@ -284,6 +284,134 @@ const Shape* ExtendedMeshShape::getChildShape(ShapeKey key, ShapeBuffer& buffer)
     return triangle;
 }
 
+// @func 0x0088FAC4 hkpExtendedMeshShape::calcSizeForSpu
+int ExtendedMeshShape::calcSizeForSpu(const CalcSizeForSpuInput& input, int spuBufferSizeLeft) const
+{
+    (void)spuBufferSizeLeft;
+    // Meshes only go to the SPU for the midphase agent on moving bodies, or when no
+    // midphase agent is in use at all.
+    const bool usable = !input.midphaseAgent3Registered || (input.isFixedOrKeyframed && !input.hasDynamicMotionSaved);
+    if (!usable)
+        return -1;
+    constexpr int kChildBufferSize = 0x100;
+    for (int p = 0; p < m_numShapesSubparts; ++p) {
+        const ShapesSubpart& part = m_shapesSubparts[p];
+        // A wrapper built around the child eats into the child buffer.
+        const int room = part.transformType == TransformNone      ? kChildBufferSize
+                         : part.transformType == TransformTranslate ? 0xD0
+                                                                    : 0xA0;
+        for (int i = 0; i < part.numChildShapes; ++i) {
+            const int size = part.childShapes[i]->calcSizeForSpu(input, kChildBufferSize);
+            if (size < 0 || size > room)
+                return -1;
+        }
+    }
+    return 0xF0;
+}
+
+// @func 0x0088F5D0 hkpExtendedMeshShape::getNumChildShapesInSubpart (shapes subpart)
+int ExtendedMeshShape::getNumChildShapesInSubpart(const ShapesSubpart& part) const
+{
+    return part.numChildShapes;
+}
+
+// @func 0x0088FC68 hkpExtendedMeshShape::calcAabbExtents (shapes subpart)
+void ExtendedMeshShape::calcShapesSubpartAabb(const ShapesSubpart& part, Aabb& out)
+{
+    const float big = 3.40282e38f;
+    out.min = {big, big, big, big};
+    out.max = {-big, -big, -big, -big};
+    Transform placement;
+    Quaternion q;
+    q.vec = {part.rotation[0], part.rotation[1], part.rotation[2], part.rotation[3]};
+    placement.rotation.set(q);
+    placement.translation = {part.translation[0], part.translation[1], part.translation[2], part.translation[3]};
+    for (int i = 0; i < part.numChildShapes; ++i) {
+        Aabb child;
+        part.childShapes[i]->getAabb(placement, 0.0f, child);
+        out.min = {std::min(out.min.x, child.min.x), std::min(out.min.y, child.min.y),
+                   std::min(out.min.z, child.min.z), std::min(out.min.w, child.min.w)};
+        out.max = {std::max(out.max.x, child.max.x), std::max(out.max.y, child.max.y),
+                   std::max(out.max.z, child.max.z), std::max(out.max.w, child.max.w)};
+    }
+}
+
+void ExtendedMeshShape::ownTrianglesSubparts()
+{
+    if (m_trianglesSubparts == m_ownedTrianglesSubparts.data() &&
+        int(m_ownedTrianglesSubparts.size()) == m_numTrianglesSubparts)
+        return;
+    m_ownedTrianglesSubparts.assign(m_trianglesSubparts, m_trianglesSubparts + m_numTrianglesSubparts);
+    m_trianglesSubparts = m_ownedTrianglesSubparts.data();
+}
+
+// Numbers the welding entries: each triangles subpart starts after the previous one.
+void ExtendedMeshShape::assignTriangleOffsets()
+{
+    ownTrianglesSubparts();
+    int total = 0;
+    for (TrianglesSubpart& part : m_ownedTrianglesSubparts) {
+        part.triangleOffset = total;
+        total += part.numTriangleShapes;
+    }
+    if (m_weldingInfo != m_ownedWeldingInfo.data())
+        m_ownedWeldingInfo.assign(m_weldingInfo, m_weldingInfo + m_numWeldingInfo);
+    m_ownedWeldingInfo.resize(std::size_t(total));
+    m_weldingInfo = m_ownedWeldingInfo.data();
+    m_numWeldingInfo = total;
+}
+
+// @func 0x0088FF60 hkpExtendedMeshShape::addTrianglesSubpart (expandOne)
+ExtendedMeshShape::TrianglesSubpart& ExtendedMeshShape::addTrianglesSubpart()
+{
+    ownTrianglesSubparts();
+    m_ownedTrianglesSubparts.emplace_back();
+    m_trianglesSubparts = m_ownedTrianglesSubparts.data();
+    m_numTrianglesSubparts = int(m_ownedTrianglesSubparts.size());
+    m_cachedNumChildShapes = -1;
+    return m_ownedTrianglesSubparts.back();
+}
+
+// @func 0x0088F5DC hkpExtendedMeshShape::addShapesSubpart (expandOne)
+ExtendedMeshShape::ShapesSubpart& ExtendedMeshShape::addShapesSubpart()
+{
+    if (m_shapesSubparts != m_ownedShapesSubparts.data() || int(m_ownedShapesSubparts.size()) != m_numShapesSubparts)
+        m_ownedShapesSubparts.assign(m_shapesSubparts, m_shapesSubparts + m_numShapesSubparts);
+    m_ownedShapesSubparts.emplace_back();
+    m_shapesSubparts = m_ownedShapesSubparts.data();
+    m_numShapesSubparts = int(m_ownedShapesSubparts.size());
+    m_cachedNumChildShapes = -1;
+    return m_ownedShapesSubparts.back();
+}
+
+// @func 0x0088FDB8 hkpExtendedMeshShape::setWeldingType
+void ExtendedMeshShape::setWeldingType(std::uint8_t weldingType)
+{
+    m_weldingType = weldingType;
+    if (weldingType == kWeldingTypeNone) {
+        m_ownedWeldingInfo.clear();
+        m_ownedWeldingInfo.shrink_to_fit();
+        m_weldingInfo = nullptr;
+        m_numWeldingInfo = 0;
+        return;
+    }
+    assignTriangleOffsets();
+}
+
+// @func 0x0088F800 hkpExtendedMeshShape::setWeldingInfo
+void ExtendedMeshShape::setWeldingInfo(ShapeKey key, std::uint16_t weldingInfo)
+{
+    if (m_numWeldingInfo == 0)
+        assignTriangleOffsets();
+    else if (m_weldingInfo != m_ownedWeldingInfo.data())
+        assignTriangleOffsets();   // loaded data: take a writable copy first
+    if (key & kShapesSubpartBit)
+        return;
+    const int subpart = int(key >> (32 - m_numBitsForSubpartIndex));
+    const int triangle = int(key & (0xFFFFFFFFu >> m_numBitsForSubpartIndex));
+    m_ownedWeldingInfo[std::size_t(m_trianglesSubparts[subpart].triangleOffset + triangle)] = weldingInfo;
+}
+
 // Triangle subparts come first; with none, the first key is in the shape subparts.
 // @func 0x0088F9A0 hkpExtendedMeshShape::getFirstKey
 // @func 0x0088F998 hkpExtendedMeshShape::getFirstKey (thunk via hkpShapeContainer)

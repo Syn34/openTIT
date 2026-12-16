@@ -179,12 +179,6 @@ struct WeightedLink {
     bool IsActive() const;
 };
 
-// Remembers that the mover reached state 3 or 4 (bytes +0x408 / +0x409).
-struct StateLatch {
-    int32_t state_2F4;
-    uint8_t reached3_408, reached4_409;
-    bool LatchState();
-};
 
 struct Positioned14 {
     Vec3 pos_14;

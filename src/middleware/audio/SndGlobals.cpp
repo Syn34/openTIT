@@ -1,4 +1,5 @@
 #include "SndGlobals.h"
+#include "middleware/audio/SndSpeakers.h"
 
 namespace snd {
 
@@ -9,7 +10,6 @@ int32_t gLastBankLoadError = 0;
 SoundHandler* gFirstHandler = nullptr;
 void* gVoiceOwners[kMaxVoices] = {};
 int32_t gVoiceLockDepth = 0;
-uint32_t gStreamChannels = 2;
 
 bool ValidVoice(int voice) { return voice >= 0 && voice < kMaxVoices; }
 }  // namespace
@@ -52,8 +52,9 @@ void UnlockVoiceAllocation() {
 int32_t VoiceAllocationLockDepth() { return gVoiceLockDepth; }
 
 // @func 0x0070CF24 GetStreamChannelCount
-uint32_t GetStreamChannelCount() { return gStreamChannels; }
+// The speaker count of the output (spk::g_maxSpeakers, set when the brb speakers start).
+uint32_t GetStreamChannelCount() { return spk::g_maxSpeakers; }
 
-void SetStreamChannelCount(uint32_t channels) { gStreamChannels = channels; }
+void SetStreamChannelCount(uint32_t channels) { spk::g_maxSpeakers = channels; }
 
 }  // namespace snd

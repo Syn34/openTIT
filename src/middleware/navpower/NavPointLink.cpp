@@ -201,3 +201,42 @@ void PendingLinkCreation::Create() {
 }
 
 }  // namespace navpower::api
+
+namespace navpower::api {
+
+refs::RefBlock* NewEmptyRefBlock() {
+    auto* block = static_cast<refs::RefBlock*>(r8::Memory().Allocate(sizeof(refs::RefBlock), small2::g_defaultTag));
+    block->object_0 = nullptr;
+    block->refsAndFlags_4 = 0;  // NOTE: the original keeps two stale low bits of the new block
+    return block;
+}
+
+// @func 0x0060F61C CreateLinkAsync
+refs::RefPtr CreateLinkAsync(const small3::SharedRef& space, const small::Vec3& start, const small::Vec3& end,
+                             const replay::LinkData& data) {
+    NavLock lock;
+    AsyncSimulator* async = System().asyncSim_40;
+    refs::RefBlock* block = NewEmptyRefBlock();
+    if (async && async->IsSimulating()) {
+        auto* pending = new (r8::Memory().Allocate(sizeof(PendingLinkCreation), small2::g_defaultTag))
+            PendingLinkCreation(block);
+        reinterpret_cast<small3::SharedRef&>(pending->ref_8).Assign(space);  // same one-word slot
+        pending->start_C = start;
+        pending->end_18 = end;
+        pending->data_28 = data;
+        // NOTE: the simulator runs the handle (slot 2, Create) once the step has finished.
+        async->DeferDestroy(pending);
+    } else {
+        reinterpret_cast<async::TrackedState*>(block)->Link(
+            reinterpret_cast<async::LinkPartner*>(CreateLink(space, start, end, data)));
+    }
+    block->refsAndFlags_4 += refs::RefBlock::kCountUnit;
+    return refs::RefPtr{block};
+}
+
+// @func 0x0060F9E0 CreateLinkAsync
+refs::RefPtr CreateLinkAsync(const small::Vec3& start, const small::Vec3& end, const replay::LinkData& data) {
+    return CreateLinkAsync(spaces::DefaultSpaceFor("CreateLinkAsync"), start, end, data);
+}
+
+}  // namespace navpower::api

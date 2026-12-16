@@ -6,6 +6,7 @@
 #include <new>
 
 #include "middleware/navpower/NavArea.h"
+#include "middleware/navpower/NavAsync.h"
 #include "middleware/navpower/NavIslands.h"
 #include "middleware/navpower/NavLocked.h"
 #include "middleware/navpower/NavPointLink.h"
@@ -270,6 +271,48 @@ r23::LinkType* CreateLinkStrip(const small3::SharedRef& space, const small::Vec3
                                    small3::TransformPoint(spaceObj->transform_7C, end[1])};
     auto* planner = const_cast<area::PlanLayerTable*>(spaceObj->PlanLayers());
     return r23::CreateStripLinkType(*planner, localStart, localEnd, data, replayId);
+}
+
+}  // namespace navpower::api
+
+namespace navpower::api {
+
+// @func 0x0060EBBC PendingStripLinkCreation::Create
+void PendingStripLinkCreation::Create() {
+    NavLock lock;
+    const auto& space = reinterpret_cast<const small3::SharedRef&>(ref_8);  // same one-word slot
+    r23::LinkType* link = CreateLinkStrip(space, start_C, end_24, data_40);
+    reinterpret_cast<async::TrackedState*>(block_4)->Link(reinterpret_cast<async::LinkPartner*>(link));
+}
+
+// @func 0x0060FA88 CreateLinkStripAsync
+refs::RefPtr CreateLinkStripAsync(const small3::SharedRef& space, const small::Vec3 start[2],
+                                  const small::Vec3 end[2], const replay::LinkData& data) {
+    NavLock lock;
+    AsyncSimulator* async = System().asyncSim_40;
+    refs::RefBlock* block = NewEmptyRefBlock();
+    if (async && async->IsSimulating()) {
+        auto* pending = new (r8::Memory().Allocate(sizeof(PendingStripLinkCreation), small2::g_defaultTag))
+            PendingStripLinkCreation(block);
+        reinterpret_cast<small3::SharedRef&>(pending->ref_8).Assign(space);
+        pending->start_C[0] = start[0];
+        pending->start_C[1] = start[1];
+        pending->end_24[0] = end[0];
+        pending->end_24[1] = end[1];
+        pending->data_40 = data;
+        // NOTE: the simulator runs the handle (slot 2, Create) once the step has finished.
+        async->DeferDestroy(pending);
+    } else {
+        reinterpret_cast<async::TrackedState*>(block)->Link(
+            reinterpret_cast<async::LinkPartner*>(CreateLinkStrip(space, start, end, data)));
+    }
+    block->refsAndFlags_4 += refs::RefBlock::kCountUnit;
+    return refs::RefPtr{block};
+}
+
+// @func 0x0060FE80 CreateLinkStripAsync
+refs::RefPtr CreateLinkStripAsync(const small::Vec3 start[2], const small::Vec3 end[2], const replay::LinkData& data) {
+    return CreateLinkStripAsync(spaces::DefaultSpaceFor("CreateLinkStripAsync"), start, end, data);
 }
 
 }  // namespace navpower::api

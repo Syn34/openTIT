@@ -199,8 +199,6 @@ Vec3 Placed::WorldPosition() const {
     const Vec3& off = attachment_14C ? attachment_14C->offset_10 : kZeroVec3;
     return {pos_14.x + off.x, pos_14.y + off.y, pos_14.z + off.z};
 }
-// @func 0x0068F5EC PlacedRef4::UpdatePosition
-void PlacedRef4::UpdatePosition() { position_8 = object_4->WorldPosition(); }
 // @func 0x00A78FFC WorldPositionOf
 Vec3 WorldPositionOf(const PlacedHolder4& h) { return h.object_4->WorldPosition(); }
 // @func 0x00A78C0C WorldPositionOf
@@ -355,8 +353,8 @@ void Mover::SyncTimerWhenOverlapping(Mover& other) {
 // @func 0x006A6164 Mover::GetGoal
 bool Mover::GetGoal(small3::GoalInfo* out) const {
     if (out) {
-        out->field_0 = 0;
-        out->field_4 = 0;
+        out->turnDegrees = 0;
+        out->turnSeconds = 0;
         out->point = kNoGoalPoint;
     }
     return behaviours_2F4.active_18 ? behaviours_2F4.active_18->GetGoal(out) : false;

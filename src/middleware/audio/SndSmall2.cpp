@@ -8,6 +8,7 @@
 
 #include "middleware/audio/SndHandles.h"
 #include "middleware/audio/SndModules.h"
+#include "middleware/audio/SndSettings.h"
 #include "platform/Platform.h"
 
 namespace snd::small2 {
@@ -23,8 +24,91 @@ uint32_t GetGlobal11D8D54() { return g_global11D8D54; }
 // @func 0x006D9E14 ResetPairF8DB38
 void ResetPairF8DB38() { g_pairF8DB38[0] = g_pairF8DB38[1] = 0; }
 
-BussPreset g_bussPresets[64] = {};  // NOTE: capacity not known
-BussPresetType g_bussPresetTypes[4] = {};
+BussPreset g_bussPresets[256] = {};
+namespace {
+int32_t ApplyMasterPreset(const void* data, uint32_t, const char*) {
+    return settings::ApplyMasterSettings(static_cast<const RecordHeader*>(data));
+}
+int32_t ApplyBusPreset(const void* data, uint32_t arg, const char*) {
+    return settings::ApplyBusSettings(static_cast<const RecordHeader*>(data), static_cast<int32_t>(arg));
+}
+int32_t ApplyReverbPreset(const void* data, uint32_t arg, const char* name) {
+    return settings::ApplyLr1Preset(static_cast<const RecordHeader*>(data), static_cast<int32_t>(arg), name);
+}
+uint32_t g_bfgVersion = 0;  // NOTE: 0x00F8DB40
+}  // namespace
+BussPresetType g_bussPresetTypes[4] = {
+    {0, "MasterSpeakerBuss", 0, ApplyMasterPreset},
+    {1, "MasterHeadsetBuss", 0, ApplyHeadsetMasterPreset},
+    {2, "PreMasterSubmixBuss", 0, ApplyBusPreset},
+    {3, "ReverbBuss", 0, ApplyReverbPreset},
+};
+
+// @func 0x006D99EC BfgInitialize
+int32_t BfgInitialize(const uint8_t* data, uint32_t size) {
+    constexpr uint32_t kVersion = 3;
+    g_pairF8DB38[1] = 0;
+    const uint32_t versionHash = Crc32OfString("Version");
+    const uint32_t presetsHash = Crc32OfString("BussPresets");
+    const uint32_t presetHash = Crc32OfString("Preset");
+    const uint32_t nameHash = Crc32OfString("Name");
+    const uint32_t brbHash = Crc32OfString("BRB");
+    (void)Crc32OfString("NGS");  // the other platform's data group
+    for (BussPresetType& type : g_bussPresetTypes) type.nameHash_8 = Crc32OfString(type.name_4);
+
+    auto recordName = [](const RecordHeader* r) {
+        uint32_t v;
+        std::memcpy(&v, reinterpret_cast<const uint8_t*>(r) + 4, sizeof v);
+        return v;
+    };
+    const uint8_t* block = data ? ValidateBxl2Block(data, size) : nullptr;
+    if (!block) {
+        ErrorPrintf("snd_bfgInitialize(): Failed to process DOM tree. Invalid buss config data file.\n");
+        return 0;
+    }
+    const RecordHeader* root = FindRecordType1(block);
+    if (!root || recordName(root) != presetsHash) return 0;
+    const RecordHeader* version = FirstChildType3(root);
+    if (!version || recordName(version) != versionHash) return 0;
+    std::memcpy(&g_bfgVersion, reinterpret_cast<const uint8_t*>(version) + 8, sizeof g_bfgVersion);
+    if (g_bfgVersion > kVersion) {
+        ErrorPrintf("Buss configuration data is version %d, but this version of the runtime only supports version %d "
+                    "through %d!\nPlease update runtimes, or re-export buss config data with a previous version.\n",
+                    g_bfgVersion, kVersion, kVersion);
+        return 0;
+    }
+    if (g_bfgVersion < kVersion) {
+        ErrorPrintf("Buss configuration data is version %d, but this version of the runtime only supports version %d "
+                    "through %d!\nPlease re-export buss config data with a newer tool version.\n",
+                    g_bfgVersion, kVersion, kVersion);
+        return 0;
+    }
+
+    for (const RecordHeader* group = FirstChildGroup(root); group; group = NextSiblingGroup(group)) {
+        if (g_pairF8DB38[1] >= 256 || recordName(group) != presetHash) break;
+        const RecordHeader* nameGroup = FirstChildGroup(group);
+        if (!nameGroup || recordName(nameGroup) != nameHash) break;
+        const RecordHeader* nameValue = FirstChildType4(nameGroup);
+        if (!nameValue) break;
+        const char* name = reinterpret_cast<const char*>(nameValue) + 4;
+        const RecordHeader* platform = NextSiblingGroup(nameGroup);
+        while (platform && recordName(platform) != brbHash) platform = NextSiblingGroup(platform);
+        if (!platform) continue;
+        BussPreset& preset = g_bussPresets[g_pairF8DB38[1]];
+        preset.data_0 = FirstChildGroup(platform);
+        preset.name_8 = name;
+        preset.nameHash_4 = Crc32OfString(name);
+        preset.type_C = 0xFFFFFFFFu;
+        if (preset.data_0) {
+            const uint32_t typeHash = recordName(static_cast<const RecordHeader*>(preset.data_0));
+            for (const BussPresetType& type : g_bussPresetTypes)
+                if (type.nameHash_8 == typeHash) preset.type_C = type.typeId_0;
+        }
+        ++g_pairF8DB38[1];
+    }
+    g_pairF8DB38[0] = 1;
+    return 1;
+}
 
 // @func 0x006D9E30 ApplyBussPreset
 int32_t ApplyBussPreset(const char* name, uint32_t arg) {

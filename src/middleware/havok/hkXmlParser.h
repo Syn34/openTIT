@@ -88,6 +88,7 @@ public:
     };
 
     explicit XmlLexer(StreamReader* reader);
+    ~XmlLexer() override;
     Token lex();
     SubString lexeme() const { return m_buffer.lexeme(); }
     ParserBuffer& buffer() { return m_buffer; }

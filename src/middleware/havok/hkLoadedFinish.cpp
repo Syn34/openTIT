@@ -301,6 +301,7 @@ void finishCollisionFilterList(void* obj, int finishing) { setFilterType(obj, fi
 // @func 0x0085E4C8 hkAlignSceneToNodeOptions::hkAlignSceneToNodeOptions(hkFinishLoadedObjectFlag)
 // @func 0x00A086F0 hkMemoryMeshMaterial::hkMemoryMeshMaterial(hkFinishLoadedObjectFlag)
 // @func 0x00A0D458 hkStorageSkinnedMeshShape::hkStorageSkinnedMeshShape(hkFinishLoadedObjectFlag)
+// @func 0x00A0E4C8 hkSkinnedRefMeshShape::hkSkinnedRefMeshShape(hkFinishLoadedObjectFlag)
 // @func 0x00A07FC0 hkMemoryMeshBody::hkMemoryMeshBody(hkFinishLoadedObjectFlag)
 // @func 0x00A3A6D0 hkaBoneAttachment::hkaBoneAttachment(hkFinishLoadedObjectFlag)
 // @func 0x00A3C6C8 hkaMeshBinding::hkaMeshBinding(hkFinishLoadedObjectFlag)

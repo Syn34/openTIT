@@ -89,6 +89,10 @@ struct Mover {
     // preparation, then the movement itself, each for `dt` seconds.
     void PrepareStep(float dt);
     void Step(float dt);
+    // After the step (mover vtable slot 4): repulsor sync, velocity, follower slots.
+    void PostStep(float dt);
+    // Places the slot points of this (leader) mover's followers (followers_4B8).
+    void UpdateFollowerSlots(float dt);
     static void operator delete(void* p);
     // ---- header ----------------------------------------------------------------------
     uint32_t field_4 = 0;
@@ -110,6 +114,7 @@ struct Mover {
     // Follow-the-leader state (reset by StopFollowing).
     float followFrame_288[4] = {0, 0, 1, 0};
     int32_t followSlot_298 = -1;
+    int32_t followRing_29C = 0;  // NOTE: ring of the slot (shown as a letter); never set in the port
     refs::RefBlock* leader_2A0 = nullptr;    // counted reference to the leader mover
     float followWeight_2A4 = 1.0f;
     small::Vec3 followOffset_2A8{};
@@ -224,6 +229,18 @@ struct Mover {
 
     // Stops the mover (immediately when the spec says so).
     void Stop(const replay::StopSpec& spec);
+    // Follows `leader` in the formation of `spec` (locked API, replay logged).
+    void FollowMover(Mover* leader, const replay::FollowMoverSpec& spec);
+    void ApplyFollowMover(Mover* leader, const replay::FollowMoverSpec& spec);
+    void StartFollowing(const MoverGoal& goal);
+    // Debug label of this follower's formation rank ("rank <ring letter>-<slot>") half a unit
+    // above `pos`, while its leader keeps a ring formation.
+    void DrawFollowRank(const small3::Mat44& frame, const small::Vec3& pos) const;
+    // Leader side: adds `follower` to followers_4B8 (created on first use).
+    void AddFollower(Mover* follower, const replay::FollowMoverSpec& formation);
+    // In custom-link or puppet mode a new goal waits until the mode ends: remembers that one
+    // is pending and returns true.
+    bool DeferGoalWhileBusy();
     void MoveInDirection(const small::Vec3& worldDir, float speed, const replay::MoveInDirectionSpec& spec);
     void OrientInDirectionOfTravel();
     void OrientStrictlyInDirectionOfTravel();
@@ -324,6 +341,10 @@ struct Mover {
     bool UpdateRestState();
     // Remaining path length to the current goal (the route state's PathLength).
     float PathDistanceToGoal();
+    // Copies up to `maxCorners` upcoming path corners (space local) into `out`. While
+    // jumping the start point is included and marked as a link corner of the current
+    // custom link. False (out emptied) without a path.
+    bool NextCorners(spatial::PodArray<r26::LocalCorner>& out, int32_t maxCorners);
     // How a walking mover stands towards the custom link it is heading for.
     enum LinkApproach : int32_t {
         kLinkNone = 0,          // not walking to a link, or not in reach yet
@@ -352,6 +373,12 @@ struct Mover {
     void ApplyGotoPos(const small::Vec3& goal, const r8::RangeSettings& range, bool force);
     // The jump of a custom link is over: carry on from the landing transform.
     void FinishCustomLink();
+    // Puts the mover at `pos` / `rot` (space local, rotation words in the client's order)
+    // moving at `velocity`: a puppet just takes the transform; otherwise the mover re-attaches
+    // to the graph there (on `area` when given), keeping its height unless snapping to the
+    // graph is forced.
+    void Teleport(const small::Vec3& pos, const small3::QuatWxyz& rot, const small::Vec3& velocity,
+                  const area::Area* area);
     void ResumeAfterLink(const small3::Mat44& transform, const area::Area* area, const small::Vec3& velocity,
                          bool anyArea, bool keepHeight);
     // Destroys the held obstacle (or cancels its queued creation) and forgets the space; the
@@ -368,8 +395,37 @@ void DestroyMover(Mover* mover);
 // (Mover::UpdateRestState), logged for replay.
 bool MoverReachedGoal(Mover* mover);
 float MoverCalculatePathDistanceToGoal(Mover* mover);
+// Public API (mover CalculateNextNCorners): up to `maxNumCorners` upcoming corners of the
+// mover's path in world space (with counted link / area references); returns their count.
+// Public API (mover Teleport): moves the mover to the world pose `pos` / `rot` with velocity
+// `vel`, re-attaching on `area` when it names one.
+void MoverTeleport(Mover* mover, const small::Vec3& pos, const replay::Rotation& rot, const small::Vec3& vel,
+                   const spaces::AreaRef* area);
+// Follow-the-leader helpers: a random point near the leader (each call advances the
+// leader's random seed, replayIdCopy_2EC). `towards` is the leader's position minus
+// `anchor`, normalised; the distance is drawn from [minDist, maxDist).
+// Point `follower`'s position + distance along `towards` (reversed when the follower is
+// closing in on the leader).
+small::Vec3 FollowPointAlongLeaderAxis(refs::RefBlock* const& leader, const small::Vec3& anchor, Mover* follower,
+                                       float maxDist, float minDist);
+// Point `base` + distance along `towards` turned by up to 20 degrees either way about the
+// world up vector.
+small::Vec3 FollowPointInLeaderCone(refs::RefBlock* const& leader, const small::Vec3& anchor, const small::Vec3& base,
+                                    float maxDist, float minDist);
+namespace sap { struct Body; }
+// Centre of the bounding box of `mover` and those of the `count` neighbour bodies whose
+// movers follow the same leader (or, like `mover`, none); `members` receives how many
+// movers the box covers (at least 1, the mover itself).
+small::Vec3 FlockCentre(const Mover& mover, sap::Body* const* bodies, uint32_t count, uint32_t* members);
+int32_t MoverCalculateNextNCorners(Mover* mover, int32_t maxNumCorners, r26::WorldCorner* outCorners);
 // Sends the mover to the world position `goalPos` with the stop/orientation options of `spec`.
 void MoverGotoPos(Mover* mover, const small::Vec3* goalPos, const replay::GotoPosSpec* spec, bool forceUpdate);
+// Public API: creates a mover in `space` at the world pose `pos` / `rot`; null when the space
+// is gone.
+Mover* CreateMover(const small3::SharedRef& space, const small::Vec3& pos, const replay::Rotation& rot,
+                   const replay::MoverTune& tune, uint32_t flockId);
+// As MoverGotoPos; while an asynchronous step runs it only arms the arrival watch.
+void MoverGotoPosAsync(Mover* mover, const small::Vec3* goalPos, const replay::GotoPosSpec* spec, bool forceUpdate);
 // Public API (mover EnableRepulsor): turns the mover's repulsor body on or off.
 void MoverEnableRepulsor(Mover* mover, bool enable);
 

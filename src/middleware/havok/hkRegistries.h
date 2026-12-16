@@ -14,6 +14,8 @@ namespace hk {
 
 class DefaultClassNameRegistry : public ReferencedObject {
 public:
+    // The singleton's create function: a new, empty registry.
+    static DefaultClassNameRegistry* create();
     ~DefaultClassNameRegistry() override;
     static void destroyAndFree(DefaultClassNameRegistry* registry);
 
@@ -33,6 +35,8 @@ private:
 
 class TypeInfoRegistry : public ReferencedObject {
 public:
+    // The singleton's create function: a new, empty registry.
+    static TypeInfoRegistry* create();
     ~TypeInfoRegistry() override;
     static void destroyAndFree(TypeInfoRegistry* registry);
 

@@ -4,6 +4,7 @@
 #include <cstdint>
 
 #include "middleware/audio/MsRing.h"
+#include "middleware/audio/SndFile.h"
 #include "middleware/audio/SndHandles.h"
 
 namespace snd::r26 {
@@ -139,6 +140,27 @@ int32_t OpenStreamFile(r13::StreamDesc* desc, int64_t startOffset, uint32_t owne
 void ApplyMidiSyncedAction(r13::Stream* stream);
 // Starts the queued stream sound at its boundary (see Stream::transition fields).
 void RunQueuedTransition(r13::Stream* stream, bool onMidiEvent);
+// A client's file token (SndFileParams): the file to stream and how to open it.
+struct FileToken {
+    const char* path_0;
+    const file::FileInterface* fileOps_4;  // null = the current file interface
+    uint32_t flags_8;                      // low byte -> StreamDesc::flags_10
+    uint32_t field_C;                      // -> StreamDesc::field_2CC
+    uint32_t pad_10[2];
+    float timeOffset_18;                   // seconds -> StreamDesc::timeOffset_2D8
+    int32_t context_1C;                    // client context, reported with the parse result
+};
+// Explicit start position of a queued file (overrides the token's).
+struct StreamTiming {
+    uint32_t field_0;
+    float timeOffset_4;
+};
+// Sets the sub-stream record `desc` of the handler's stream up for a file and hands it to
+// the parse thread; or, given an already parsed `source`, copies its description (and a
+// private copy of its MIDI buffer) and reopens the stream. `advance` first claims the
+// sub-stream slot. 0, or -1 (parse thread dead, queue full, out of MIDI buffers).
+int32_t QueueStreamFile(r13::StreamHandler* handler, const FileToken* token, const StreamTiming* timing,
+                        const r13::StreamDesc* source, r13::StreamDesc* desc, bool advance);
 // Takes and initialises a free stream handler for `params`; null when all are busy.
 r13::StreamHandler* AllocateStreamHandler(const r13::StreamParams& params);
 extern int32_t g_streamHandlersAllocated;  // NOTE: synth state (0x00F8E958) +0x44

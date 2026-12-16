@@ -3,6 +3,7 @@
 
 #include "middleware/havok/hkMemory.h"
 
+#include <algorithm>
 #include <cmath>
 #include <new>
 
@@ -31,6 +32,38 @@ void Action::freeAction(T* action)
 // @func 0x0090000C hkpAction::~hkpAction (deleting)
 void Action::destroyAndFree(Action* action) { freeAction(action); }
 
+void ActionWorld::addAction(Action* action)
+{
+    action->addReference();
+    action->m_world = this;
+    m_actions.push_back(action);
+}
+
+// @func 0x00932DF8 hkpWorld::removeActionImmediately
+// NOTE: the console also unlinks the action from each body's action list and from its
+// simulation island; port bodies keep no such lists.
+void ActionWorld::removeActionImmediately(Action* action)
+{
+    auto it = std::find(m_actions.begin(), m_actions.end(), action);
+    if (it == m_actions.end())
+        return;
+    action->addReference();   // keep it alive through the callbacks
+    for (Listener* listener : m_actionListeners)
+        listener->actionRemovedCallback(action);
+    m_actions.erase(it);
+    action->m_world = nullptr;
+    action->m_island = nullptr;
+    action->removeReference();   // the world's reference
+    action->removeReference();
+}
+
+// @func 0x008FFE68 hkpUnaryAction::entityRemovedCallback
+void UnaryAction::entityRemovedCallback(ReferencedObject*)
+{
+    if (m_world)
+        m_world->removeActionImmediately(this);
+}
+
 // @func 0x008FFEA0 hkpUnaryAction::hkpUnaryAction
 UnaryAction::UnaryAction(ReferencedObject* entity, void* userData) : m_entity(entity)
 {
@@ -49,6 +82,24 @@ void UnaryAction::destroyAndFree(UnaryAction* action) { freeAction(action); }
 // @func 0x008FFDA8 hkpUnaryAction::getEntities
 void UnaryAction::getEntities(std::vector<ReferencedObject*>& entitiesOut) { entitiesOut.push_back(m_entity); }
 
+// @func 0x00AB804C hkpBinaryAction::hkpBinaryAction
+BinaryAction::BinaryAction(ReferencedObject* entityA, ReferencedObject* entityB, void* userData)
+    : m_entityA(entityA), m_entityB(entityB)
+{
+    m_userData = userData;
+    if (m_entityA)
+        m_entityA->addReference();
+    if (m_entityB)
+        m_entityB->addReference();
+}
+
+// @func 0x00AB7E88 hkpBinaryAction::entityRemovedCallback
+void BinaryAction::entityRemovedCallback(ReferencedObject*)
+{
+    if (m_world)
+        m_world->removeActionImmediately(this);
+}
+
 // @func 0x00AB7FA4 hkpBinaryAction::~hkpBinaryAction
 // @func 0x00AB8120 hkpBinaryAction::~hkpBinaryAction (base object copy)
 BinaryAction::~BinaryAction()
@@ -65,6 +116,143 @@ void BinaryAction::getEntities(std::vector<ReferencedObject*>& entitiesOut)
 {
     entitiesOut.push_back(m_entityA);
     entitiesOut.push_back(m_entityB);
+}
+
+// The callback list goes with the object; the base releases the body.
+// @func 0x009E45D0 hkpMouseSpringAction::~hkpMouseSpringAction
+MouseSpringAction::~MouseSpringAction() = default;
+// @func 0x009E4674 hkpMouseSpringAction::~hkpMouseSpringAction (deleting)
+void MouseSpringAction::destroyAndFree(MouseSpringAction* action) { freeAction(action); }
+
+// @func 0x009E15F0 hkpGravityGun::reset (release the grabbed bodies)
+void GravityGunGrab::releaseAll()
+{
+    constexpr float kHeldInvMassScale = 100.0f;   // the grab scaled 1/m up by this
+    while (!m_grabbedBodies.empty()) {
+        sly::physics::Body* body = m_grabbedBodies.front();
+        m_grabbedBodies.erase(m_grabbedBodies.begin());
+        const float mass = body->Mass();
+        const float heldInvMass = mass > 0.0f ? 1.0f / mass : 0.0f;
+        body->SetMassInv(heldInvMass / kHeldInvMassScale);
+        body->RemoveReference();
+    }
+}
+
+BallGun::BallGun() : m_addedBodies(std::make_unique<std::deque<sly::physics::Body*>>()) {}
+
+// @func 0x009DFF88 hkpBallGun::~hkpBallGun
+BallGun::~BallGun()
+{
+    if (!m_addedBodies)
+        return;
+    while (!m_addedBodies->empty()) {
+        sly::physics::Body* ball = m_addedBodies->front();
+        m_addedBodies->pop_front();
+        for (auto it = m_listeners.rbegin(); it != m_listeners.rend(); ++it)
+            (*it)->projectileRemovedCallback(ball);
+        if (sly::physics::World* world = ball->GetWorld())
+            world->Remove(ball);
+        ball->RemoveReference();
+    }
+}
+
+// @func 0x009E2508 hkpMountedBallGun::~hkpMountedBallGun
+MountedBallGun::~MountedBallGun() = default;
+
+// @func 0x009E2430 hkpMountedBallGun::~hkpMountedBallGun (deleting)
+void MountedBallGun::destroyAndFree(MountedBallGun* gun) { delete gun; }
+
+// @func 0x009E40A4 hkpMouseSpringAction::entityRemovedCallback
+// NOTE: like the console, the body pointer is dropped without releasing its reference
+// (the picked body is being torn down by the world anyway).
+void MouseSpringAction::entityRemovedCallback(ReferencedObject* entity)
+{
+    UnaryAction::entityRemovedCallback(entity);
+    m_entity = nullptr;
+}
+
+// @func 0x009E4770 hkpMouseSpringAction::clone
+MouseSpringAction* MouseSpringAction::clone(const std::vector<ReferencedObject*>& newEntities,
+                                            const std::vector<sly::physics::Phantom*>& newPhantoms) const
+{
+    if (newEntities.size() != 1 || !newPhantoms.empty())
+        return nullptr;
+    void* memory = MemoryRouter::getInstance().heap().blockAlloc(int(sizeof(MouseSpringAction)));
+    auto* copy = new (memory) MouseSpringAction(newEntities[0], m_userData);
+    copy->m_memSizeAndFlags = std::uint16_t(sizeof(MouseSpringAction));
+    copy->m_name = "hkpMouseSpringAction";
+    copy->m_positionInRbLocal = m_positionInRbLocal;
+    copy->m_mousePositionInWorld = m_mousePositionInWorld;
+    copy->m_springDamping = m_springDamping;
+    copy->m_springElasticity = m_springElasticity;
+    copy->m_maxRelativeForce = m_maxRelativeForce;
+    copy->m_objectDamping = m_objectDamping;
+    copy->m_shapeKey = m_shapeKey;
+    copy->m_applyCallbacks = m_applyCallbacks;
+    return copy;
+}
+
+namespace {
+// A clone of a two-body action, allocated like the console objects (the caller records
+// the size so the deleting destructor can return it); the new bodies are referenced.
+template <class T>
+T* cloneBinaryAction(const T& source, const std::vector<ReferencedObject*>& newEntities,
+                     const std::vector<sly::physics::Phantom*>& newPhantoms)
+{
+    if (newEntities.size() != 2 || !newPhantoms.empty())
+        return nullptr;
+    void* memory = MemoryRouter::getInstance().heap().blockAlloc(int(sizeof(T)));
+    return new (memory) T(newEntities[0], newEntities[1], source.m_userData);
+}
+} // namespace
+
+// @func 0x009E343C hkpAngularDashpotAction::clone
+AngularDashpotAction* AngularDashpotAction::clone(const std::vector<ReferencedObject*>& newEntities,
+                                                  const std::vector<sly::physics::Phantom*>& newPhantoms) const
+{
+    AngularDashpotAction* copy = cloneBinaryAction(*this, newEntities, newPhantoms);
+    if (copy) {
+        copy->m_memSizeAndFlags = std::uint16_t(sizeof(AngularDashpotAction));
+        copy->m_rotation = m_rotation;
+        copy->m_strength = m_strength;
+        copy->m_damping = m_damping;
+    }
+    return copy;
+}
+
+// @func 0x009E3B48 hkpDashpotAction::clone
+DashpotAction* DashpotAction::clone(const std::vector<ReferencedObject*>& newEntities,
+                                    const std::vector<sly::physics::Phantom*>& newPhantoms) const
+{
+    DashpotAction* copy = cloneBinaryAction(*this, newEntities, newPhantoms);
+    if (copy) {
+        copy->m_memSizeAndFlags = std::uint16_t(sizeof(DashpotAction));
+        copy->m_point[0] = m_point[0];
+        copy->m_point[1] = m_point[1];
+        copy->m_impulse = m_impulse;
+        copy->m_strength = m_strength;
+        copy->m_damping = m_damping;
+    }
+    return copy;
+}
+
+// NOTE: the last force is not carried over (the clone starts from zero).
+// @func 0x009E4E14 hkpSpringAction::clone
+SpringAction* SpringAction::clone(const std::vector<ReferencedObject*>& newEntities,
+                                  const std::vector<sly::physics::Phantom*>& newPhantoms) const
+{
+    SpringAction* copy = cloneBinaryAction(*this, newEntities, newPhantoms);
+    if (copy) {
+        copy->m_memSizeAndFlags = std::uint16_t(sizeof(SpringAction));
+        copy->m_positionAinA = m_positionAinA;
+        copy->m_positionBinB = m_positionBinB;
+        copy->m_restLength = m_restLength;
+        copy->m_strength = m_strength;
+        copy->m_damping = m_damping;
+        copy->m_onCompression = m_onCompression;
+        copy->m_onExtension = m_onExtension;
+    }
+    return copy;
 }
 
 // @func 0x009E3388 hkpAngularDashpotAction::~hkpAngularDashpotAction

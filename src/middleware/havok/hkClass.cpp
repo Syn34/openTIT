@@ -219,6 +219,15 @@ int ClassMember::getSizeInBytes() const
     return -1;
 }
 
+// @func 0x00A7CB6C hkVersionUtil member fix-up (char pointer -> c-string)
+void ClassMember::upgradeCharPointerToCString()
+{
+    if (m_type == TYPE_POINTER && m_subtype == TYPE_CHAR) {
+        m_type = TYPE_CSTRING;
+        m_subtype = TYPE_VOID;
+    }
+}
+
 // @func 0x007D69E4 hkClassMember::getArrayMemberSize
 int ClassMember::getArrayMemberSize() const
 {

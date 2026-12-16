@@ -70,6 +70,9 @@ struct MoverBehaviour {
     virtual void OnClientMotion() {}                               // slot 16
     virtual bool GetGoal(small3::GoalInfo*) { return false; }      // slot 17
     virtual void QueryMode(int32_t*) {}                            // slot 18
+    // Slot 19: re-reads the behaviour's cached position from its agent (the mover's post
+    // step, before it moves the repulsor body). Only the walker caches one.
+    virtual void SyncPosition() {}
     // Slot 20: the behaviour's agent targets `point` on `area` (the jump ignores it).
     virtual void SetTargetPoint(const small::Vec3&, r23::WeakTarget*) {}
     // Puppet behaviour: the client's transform.

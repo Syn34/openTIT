@@ -74,4 +74,12 @@ public:
     small::Vec3 end_18{};
     replay::LinkData data_28{};
 };
+// A new, empty reference block (no object, no references yet).
+refs::RefBlock* NewEmptyRefBlock();
+// Creates a link like CreateLink, or, while an asynchronous step runs, queues its creation
+// for after the step; either way returns a counted handle whose block receives the link.
+refs::RefPtr CreateLinkAsync(const small3::SharedRef& space, const small::Vec3& start, const small::Vec3& end,
+                             const replay::LinkData& data);
+// The same in the default space.
+refs::RefPtr CreateLinkAsync(const small::Vec3& start, const small::Vec3& end, const replay::LinkData& data);
 }  // namespace navpower::api

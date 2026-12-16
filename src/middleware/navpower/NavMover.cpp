@@ -234,11 +234,121 @@ bool MoverReachedGoal(Mover* mover) {
 // @func 0x006A64E8 Mover::PathDistanceToGoal
 float Mover::PathDistanceToGoal() { return agent_138.targets_64->PathLength(); }
 
+// @func 0x006A68E0 Mover::NextCorners
+bool Mover::NextCorners(spatial::PodArray<r26::LocalCorner>& out, int32_t maxCorners) {
+    const bool jumping = behaviours_2F4.mode_0 == r23::BehaviourSlots::kJumping;
+    r23::CornerRequest request{};
+    request.maxCorners_0 = maxCorners;
+    request.maxDistance_4 = r13::g_maxDefaultJumpSpeed;  // no distance limit
+    request.everyAreaBoundary_8 = 0;
+    request.includeStart_9 = jumping ? 1 : 0;
+    const spatial::PodArray<r26::LocalCorner>* corners = agent_138.targets_64->NextCorners(request);
+    if (!corners) {
+        out.count = 0;
+        return false;
+    }
+    if (corners != &out) {
+        out.Release();
+        out.Reserve(corners->count);
+        for (int32_t i = 0; i < corners->count; ++i) out.PushBack(corners->data[i]);
+    }
+    if (jumping) {
+        // The start corner is where the mover left the graph on its link.
+        out.data[0].kind_10 = 2;
+        out.data[0].link_14 =
+            linkRef_318 ? reinterpret_cast<const r26::CornerLink*>(linkRef_318->object_0) : nullptr;
+    }
+    return true;
+}
+
+// @func 0x006AF174 Mover::Teleport
+// NOTE: with profiling enabled the original also times this call into a profiler slot.
+void Mover::Teleport(const small::Vec3& pos, const small3::QuatWxyz& rot, const small::Vec3& velocity,
+                     const area::Area* area) {
+    velocity_440 = velocity;
+    if (behaviours_2F4.mode_0 == kMoverModePuppet) {
+        behaviours_2F4.puppet_14->SetPuppetPos(pos);
+        // The same four rotation words as the puppet's (x, y, z, w) quaternion.
+        behaviours_2F4.puppet_14->SetPuppetRot(small::Vec4{rot.w, rot.x, rot.y, rot.z});
+        lastGraphPos_434 = pos;
+        return;
+    }
+    small3::Mat44 transform;
+    small3::BuildTransform(transform, rot, pos);
+    // Unless snapping is forced the ground probe keeps the teleported height.
+    const bool keepHeight = !api::System().parts_8->Movers()->forceSnapToNavgraph_29;
+    ResumeAfterLink(transform, area, velocity, false, keepHeight);
+}
+
+// @func 0x006A3130 MoverTeleport
+void MoverTeleport(Mover* mover, const small::Vec3& pos, const replay::Rotation& rot, const small::Vec3& vel,
+                   const spaces::AreaRef* area) {
+    api::NavLock lock;
+    replay::LogMoverTeleport(mover->replayId_140, &pos, &rot, &vel, reinterpret_cast<const area::AreaHandle*>(area));
+    const api::Space& space = *mover->space_10;
+    const small::Vec3 localPos = small3::TransformPoint(space.transform_7C, pos);
+    // NOTE: the rotation's four words are taken in order as (w, x, y, z), as the original does.
+    small3::QuatWxyz q{rot.x, rot.y, rot.z, rot.w};
+    small3::QuatNormalize(q);
+    const small3::QuatWxyz localRot = small3::QuatMultiply(space.rotation_28, q);
+    const small::Vec3 localVel = small3::TransformByRows(space.Rotation(), vel);
+    const auto* target = area && area->proxy ? static_cast<const area::Area*>(area->proxy->target) : nullptr;
+    mover->Teleport(localPos, localRot, localVel, target);
+}
+
+// @func 0x006A33FC MoverCalculateNextNCorners
+int32_t MoverCalculateNextNCorners(Mover* mover, int32_t maxNumCorners, r26::WorldCorner* outCorners) {
+    api::NavLock lock;
+    replay::LogMoverCalculateNextNCorners(mover->replayId_140, maxNumCorners);
+    spatial::PodArray<r26::LocalCorner> corners;
+    corners.category = r23::g_behaviourCategory;
+    int32_t count = 0;
+    if (mover->NextCorners(corners, maxNumCorners)) {
+        for (; count < corners.count; ++count) r26::CornerToWorld(&outCorners[count], corners.data[count], *mover->space_10);
+    }
+    corners.Release();
+    return count;
+}
+
 // @func 0x006A3318 MoverCalculatePathDistanceToGoal
 float MoverCalculatePathDistanceToGoal(Mover* mover) {
     api::NavLock lock;
     replay::LogMoverCalculatePathDistanceToGoal(mover->replayId_140);
     return mover->PathDistanceToGoal();
+}
+
+namespace {
+// The goto request of a GotoPosSpec as arrival settings (orientation turned into the space).
+r8::RangeSettings GotoRange(const api::Space& space, const replay::GotoPosSpec& spec) {
+    r8::RangeSettings range{};
+    range.range_0 = spec.allowedToStopDist;
+    range.arriveRadius_4 = spec.desiredStopDist;
+    range.enabled_8 = spec.stopAtGoal;
+    range.flag_9 = spec.pushThroughCrowdAtGoal;
+    range.checkFacing_A = spec.orientAtGoalEnable;
+    small::Vec3 dir = small3::TransformByRows(space.Rotation(), spec.orientAtGoalDir);
+    const float length = std::sqrt(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);
+    const float inv = length >= 1.0842022e-19f ? 1.0f / length : 0.0f;
+    range.vector_C = {dir.x * inv, dir.y * inv, dir.z * inv};
+    range.flag_18 = 0;
+    return range;
+}
+}  // namespace
+
+// @func 0x006A4EE4 MoverGotoPosAsync
+// As MoverGotoPos, but while an asynchronous step runs the goal only arms the arrival watch
+// (it is taken up after the step).
+void MoverGotoPosAsync(Mover* mover, const small::Vec3* goalPos, const replay::GotoPosSpec* spec, bool forceUpdate) {
+    api::NavLock lock;
+    replay::LogMoverGotoPosOnArea(mover->replayId_140, goalPos, spec, forceUpdate);
+    const api::Space* space = mover->space_10;
+    const r8::RangeSettings range = GotoRange(*space, *spec);
+    const small::Vec3 goal = small3::TransformPoint(space->transform_7C, *goalPos);
+    api::AsyncSimulator* async = api::System().asyncSim_40;
+    if (async && async->IsSimulating())
+        mover->WatchArrival(goal, range, forceUpdate);
+    else
+        mover->ApplyGotoPos(goal, range, forceUpdate);
 }
 
 // @func 0x006A515C MoverGotoPos
@@ -258,6 +368,27 @@ void MoverGotoPos(Mover* mover, const small::Vec3* goalPos, const replay::GotoPo
     range.vector_C = {dir.x * inv, dir.y * inv, dir.z * inv};
     range.flag_18 = 0;
     mover->ApplyGotoPos(small3::TransformPoint(space->transform_7C, *goalPos), range, forceUpdate);
+}
+
+// @func 0x006A2C4C CreateMover
+// Public API: creates a mover in `space` at the world pose `pos` / `rot` (logged for replay;
+// the replay id is taken even when the space is gone, which gives null).
+// NOTE: with profiling enabled the original also times this call into a profiler slot.
+Mover* CreateMover(const small3::SharedRef& space, const small::Vec3& pos, const replay::Rotation& rot,
+                   const replay::MoverTune& tune, uint32_t flockId) {
+    api::NavLock lock;
+    api::MoverSettings& settings = *api::System().parts_8->Movers();
+    const uint32_t replayId = settings.field_14++;
+    replay::LogCreateMover(reinterpret_cast<replay::SpaceHandle>(&space), replayId, &pos, &rot, &tune, flockId);
+    const auto* spaceObj = spaces::SpaceOf(space);
+    if (!spaceObj) return nullptr;
+    const small::Vec3 localPos = small3::TransformPoint(spaceObj->transform_7C, pos);
+    // NOTE: the rotation's four words are taken in order as (w, x, y, z), as the original does.
+    small3::QuatWxyz q{rot.x, rot.y, rot.z, rot.w};
+    small3::QuatNormalize(q);
+    const small3::QuatWxyz localRot = small3::QuatMultiply(spaceObj->rotation_28, q);
+    void* memory = r8::Memory().Allocate(sizeof(Mover), small2::g_defaultTag);
+    return new (memory) Mover(const_cast<api::Space*>(spaceObj), localPos, localRot, tune, flockId, replayId);
 }
 
 // @func 0x006A2AC8 DestroyMover
@@ -630,6 +761,14 @@ void Mover::ApplyMoveInDirection(const Vec3& dir, float speed, const replay::Mov
     ApplyMoveInDirectionGoal();
     StopFollowing();
     flags_388 &= ~(1ull << 60);
+}
+
+// @func 0x006A6068 Mover::DeferGoalWhileBusy
+bool Mover::DeferGoalWhileBusy() {
+    const int32_t mode = behaviours_2F4.mode_0;
+    if (mode == r23::BehaviourSlots::kJumping) goalPendingInCustomLink_408 = true;
+    if (mode == r23::BehaviourSlots::kPuppet) goalPendingInPuppet_409 = true;
+    return mode == r23::BehaviourSlots::kJumping || mode == r23::BehaviourSlots::kPuppet;
 }
 
 // @func 0x006A4CD0 Mover::MoveInDirection

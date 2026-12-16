@@ -95,7 +95,8 @@ struct Proc {
     uint32_t jobCapacity_4C;
     uint32_t field_50;
     uint32_t frame_54;
-    uint32_t field_58, field_5C;
+    uint32_t field_58;
+    uint32_t clock_5C;               // session clock (rack unit timeouts)
     uint32_t currentList_60;
     uint32_t pad_64;
     uint32_t frameArg_68;
@@ -105,10 +106,12 @@ struct Proc {
     wws::JobManager manager_100;
     wws::JobList lists_124[2];
     void* rackUnits_14C;             // 8 bytes per job slot when profiling
-    uint32_t jobsPerVoice_150;
-    uint32_t field_154;
+    uint32_t jobsPerVoice_150;       // also the system polyphony limit of brb_CreateRackUnit
+    uint32_t rackVoices_154;         // voices of all rack units
     uint8_t* userData_158;           // 1 kB
 
+    // brbProc constructor: no workload, no buffers, SPU -1.
+    void Reset();
     // brbProc::Initialize. 0, or -6 when an allocation fails.
     int32_t Initialize(ProcSettings& settings, r16::Allocator* allocator, prof::ModuleCounterList* buses,
                        r16::SampleRegistry* registry, uint32_t codeAddress, const ProcVoiceConfig* voices,
@@ -207,43 +210,6 @@ int32_t CheckPluginClassProcFootprint(const ProcConfig* proc, const PluginClass*
 uint32_t ResolveWorkAreaSize(const PluginClass* plugin, const char* rackUnitName, uint32_t requested);
 
 
-// Boomrang library globals (one block at 0x011D8D00, built by its TU static initializer).
-// Only the parts the initializer touches are named; the rest keep their offsets.
-struct UnitSlot {               // 0x2C bytes, 32 of them at +0x68C
-    uint32_t field_0, field_4, field_8;
-    uint8_t inUse_C;
-    uint8_t pad_D[0x2C - 0xD];
-};
-struct RackSlot {               // 0x230 bytes, 4 of them at +0x1580
-    uint32_t field_0, field_4, field_8;
-    uint8_t pad_C[0x1C - 0xC];
-    uint8_t active_1C;
-    uint8_t pad_1D[3];
-    uint32_t refCount_20;       // starts at 1
-    uint32_t field_24, field_28, field_2C;
-    uint8_t pad_30[0x230 - 0x30];
-};
-struct BrbGlobals {
-    r13::DecodeState decode;                   // +0x000
-    uint64_t maskA_1C0 = 0xFFFFFFFFull;        // NOTE: all-ones 32-bit masks
-    uint64_t maskB_1C8 = 0xFFFFFFFFull;
-    int32_t field_1E0 = -1, field_1E4 = -1;
-    uint32_t field_1E8 = 0, field_1EC = 0, field_1F0 = 0, field_1F4 = 0;
-    uint8_t flag_21C = 0;
-    uint32_t field_280 = 0, field_284 = 0;
-    UnitSlot units_68C[32] = {};
-    uint32_t field_1510 = 0, field_1514 = 0;
-    RackSlot racks_1580[4] = {};
-    uint32_t field_1E40 = 0;
-    uint32_t field_2980 = 0, field_2984 = 0, field_2988 = 0;
-    uint32_t field_2A88 = 0, field_2ADC = 0;
-    std::atomic<uint32_t> signals_2AE8[8] = {};  // 8-byte records; the original stores word +4 with a barrier
-    r16::Allocator* allocator_2B30 = nullptr;  // allocator rack units are freed through
-    uint32_t field_2B34 = 0, field_2B38 = 0, field_2B3C = 0;
-    uint32_t field_2B40 = 0, field_2B44 = 0, field_2B48 = 0;
-    // +0x2B4C is r13::g_brbReportFlags, kept as its own global.
-    void Reset();
-};
-extern BrbGlobals g_brb;
+// The session block (brb library globals) is snd::brb::Session, SndSession.h.
 
 }  // namespace snd::brb

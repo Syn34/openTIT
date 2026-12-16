@@ -29,7 +29,9 @@ struct WorldCinfo {
     // Finishing a loaded description fills in members that older files lack.
     struct FinishLoading {};
     WorldCinfo(FinishLoading, bool finishing);
-    WorldCinfo() = default;
+    // Havok's defaults (the member initialisers below); the console also fills the
+    // solver, collision and multithreading settings the port does not keep.
+    WorldCinfo();
 
     // Sets the solver's tau, damping and iteration count for one of the presets.
     void setupSolverInfo(SolverType type);

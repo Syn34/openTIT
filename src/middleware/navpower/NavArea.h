@@ -233,6 +233,8 @@ struct Graph {
     Graph(const Graph&) = delete;
     Graph& operator=(const Graph&) = delete;
 
+    // Appends the graph's dynamic areas, then its seam areas, to `out`.
+    void AppendDynamicAreas(HeapArray<const Area*>& out) const;
     // The area (static or dynamic) whose sub-area list contains `subArea`, or null.
     const Area* FindSubAreaOwner(const Area* subArea) const;
     // End of the native static area records (see ConvertStaticAreas).

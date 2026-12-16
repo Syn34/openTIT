@@ -71,6 +71,8 @@ struct Space : refs::DetachingHolder {
     void UpdateTransforms();
     // Moves the space by `delta`; rotation_28 is refreshed from the world -> space transform.
     void Translate(const small::Vec3& delta);
+    // Turns the space to `orientation` (normalised); transforms and rotation_28 follow.
+    void SetOrientation(const small3::QuatWxyz& orientation);
     // Graph `graphIndex` of plan layer `layer` (null when the layer is out of range or empty).
     const area::Graph* FindGraph(uint32_t layer, uint32_t graphIndex) const;
     // The planner module (slot 1): the space's plan layers.
@@ -117,3 +119,9 @@ void CreateSpaceRegistry();
 void SystemStart();
 
 }  // namespace navpower
+
+namespace navpower::replay { struct Rotation; }
+namespace navpower::api {
+// Public API: sets the world orientation of `space` (ignored for a dead handle).
+void SpaceHandleSetRot(const small3::SharedRef& space, const replay::Rotation& rot);
+}  // namespace navpower::api

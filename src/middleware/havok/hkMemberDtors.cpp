@@ -810,6 +810,51 @@ void destroyFirstPersonGun(void* obj) { destroyImage<FirstPersonGunImage>(obj); 
 // @func 0x009E0F18 hkpFirstPersonGun::~hkpFirstPersonGun (deleting)
 void destroyAndFreeFirstPersonGun(void* obj) { destroyAndFreeImage<FirstPersonGunImage>(obj); }
 
+// hkaRagdollInstance: its rigid bodies and constraints (referenced), the bone to body
+// map and the ragdoll skeleton (referenced).
+namespace {
+struct RagdollInstanceImage {
+    ObjectHeader header;
+    Array<OptionalRef> rigidBodies;             // +0x08
+    Array<OptionalRef> constraints;             // +0x14
+    Array<std::int32_t> boneToRigidBodyMap;     // +0x20
+    OptionalRef skeleton;                       // +0x2C
+};
+} // namespace
+// @func 0x00A697D0 hkaRagdollInstance::~hkaRagdollInstance
+void destroyRagdollInstance(void* obj) { destroyImage<RagdollInstanceImage>(obj); }
+// @func 0x00A69598 hkaRagdollInstance::~hkaRagdollInstance (deleting)
+void destroyAndFreeRagdollInstance(void* obj) { destroyAndFreeImage<RagdollInstanceImage>(obj); }
+
+// hkpGravityGun: the gun plus its list of grabbed bodies (not referenced).
+namespace {
+struct GravityGunImage : FirstPersonGunImage {
+    Array<std::uint32_t> grabbedBodies;   // +0x20
+};
+} // namespace
+// @func 0x009E13D4 hkpGravityGun::~hkpGravityGun
+void destroyGravityGun(void* obj) { destroyImage<GravityGunImage>(obj); }
+// @func 0x009E14F0 hkpGravityGun::~hkpGravityGun (deleting)
+void destroyAndFreeGravityGun(void* obj) { destroyAndFreeImage<GravityGunImage>(obj); }
+
+// hkRefCountedProperties: (object reference, key, flags) entries; each reference is
+// released.
+namespace {
+struct RefCountedPropertyImage {
+    OptionalRef object;
+    std::uint16_t key;
+    std::uint16_t flags;
+};
+struct RefCountedPropertiesImage {
+    ObjectHeader header;
+    Array<RefCountedPropertyImage> entries;   // +0x08
+};
+} // namespace
+// @func 0x007EED30 hkRefCountedProperties::~hkRefCountedProperties
+void destroyRefCountedProperties(void* obj) { destroyImage<RefCountedPropertiesImage>(obj); }
+// @func 0x007EEBD8 hkRefCountedProperties::~hkRefCountedProperties (deleting)
+void destroyAndFreeRefCountedProperties(void* obj) { destroyAndFreeImage<RefCountedPropertiesImage>(obj); }
+
 namespace {
 // hkMonitorStreamColorTable: named colours.
 struct ColorPairImage {
@@ -1688,6 +1733,9 @@ struct SimpleMeshShapeImage {
 } // namespace
 // @func 0x008A75A8 hkpStorageMeshShape::~hkpStorageMeshShape (deleting)
 void destroyAndFreeStorageMeshShape(void* obj) { destroyAndFreeImage<StorageMeshShapeImage>(obj); }
+// @func 0x008A77B0 hkpStorageMeshShape::~hkpStorageMeshShape
+// @func 0x008A77A8 hkpStorageMeshShape::~hkpStorageMeshShape (thunk via hkpShapeContainer)
+void destroyStorageMeshShape(void* obj) { destroyImage<StorageMeshShapeImage>(obj); }
 // @func 0x00895164 hkpSimpleMeshShape::~hkpSimpleMeshShape (deleting)
 void destroyAndFreeSimpleMeshShape(void* obj) { destroyAndFreeImage<SimpleMeshShapeImage>(obj); }
 
@@ -1710,6 +1758,56 @@ struct ExtendedMeshShapeImage {
 // @func 0x00891270 hkpExtendedMeshShape::~hkpExtendedMeshShape
 // @func 0x00891518 hkpExtendedMeshShape::~hkpExtendedMeshShape (base object copy)
 void destroyExtendedMeshShape(void* obj) { destroyImage<ExtendedMeshShapeImage>(obj); }
+// @func 0x00890AD8 hkpExtendedMeshShape::~hkpExtendedMeshShape (deleting)
+// @func 0x00890ACC hkpExtendedMeshShape::~hkpExtendedMeshShape (deleting, thunk via hkpShapeContainer)
+void destroyAndFreeExtendedMeshShape(void* obj) { destroyAndFreeImage<ExtendedMeshShapeImage>(obj); }
+
+// hkpStorageExtendedMeshShape: the extended mesh plus the storage objects its subparts
+// point into (both arrays hold references).
+namespace {
+struct StorageExtendedMeshShapeImage : ExtendedMeshShapeImage {
+    std::uint8_t padDC[0xF0 - 0xDC];
+    Array<OptionalRef> meshStorage;    // +0xF0
+    Array<OptionalRef> shapeStorage;   // +0xFC
+};
+} // namespace
+// hkpBvCompressedMeshShape: material palettes, the static mesh tree (packed nodes and
+// 0x60-byte sections that each own a node array), the primitive / shared-vertex /
+// data-run arrays and the user-data and collision-filter tables.
+namespace {
+struct BvMeshSectionImage {
+    Array<std::uint32_t> nodes;
+    std::uint8_t rest[0x60 - 0x0C];
+};
+struct BvCompressedMeshShapeImage {
+    ObjectHeader header;
+    std::uint8_t pad8[0x20 - 0x08];
+    Array<std::uint32_t> collisionFilterInfoPalette;   // +0x20
+    Array<std::uint32_t> userStringPalette;            // +0x2C (string pointers, not owned)
+    std::uint8_t pad38[0x40 - 0x38];
+    Array<Record<5>> treeNodes;                        // +0x40
+    std::uint8_t pad4C[0x7C - 0x4C];
+    Array<BvMeshSectionImage> sections;                // +0x7C
+    Array<std::uint32_t> primitives;                   // +0x88
+    Array<std::uint16_t> sharedVerticesIndex;          // +0x94
+    Array<std::uint32_t> packedVertices;               // +0xA0
+    Array<Record<8>> sharedVertices;                   // +0xAC
+    Array<Record<8>> primitiveDataRuns;                // +0xB8
+};
+} // namespace
+// @func 0x0099E6E8 hkpBvCompressedMeshShape::~hkpBvCompressedMeshShape
+// @func 0x0099E6E0 hkpBvCompressedMeshShape::~hkpBvCompressedMeshShape (thunk via hkpShapeContainer)
+void destroyBvCompressedMeshShape(void* obj) { destroyImage<BvCompressedMeshShapeImage>(obj); }
+// @func 0x0099E268 hkpBvCompressedMeshShape::~hkpBvCompressedMeshShape (deleting)
+// @func 0x0099E260 hkpBvCompressedMeshShape::~hkpBvCompressedMeshShape (deleting, thunk via hkpShapeContainer)
+void destroyAndFreeBvCompressedMeshShape(void* obj) { destroyAndFreeImage<BvCompressedMeshShapeImage>(obj); }
+
+// @func 0x00896DD8 hkpStorageExtendedMeshShape::~hkpStorageExtendedMeshShape
+// @func 0x00896DD0 hkpStorageExtendedMeshShape::~hkpStorageExtendedMeshShape (thunk via hkpShapeContainer)
+void destroyStorageExtendedMeshShape(void* obj) { destroyImage<StorageExtendedMeshShapeImage>(obj); }
+// @func 0x00896BA0 hkpStorageExtendedMeshShape::~hkpStorageExtendedMeshShape (deleting)
+// @func 0x00896B98 hkpStorageExtendedMeshShape::~hkpStorageExtendedMeshShape (deleting, thunk via hkpShapeContainer)
+void destroyAndFreeStorageExtendedMeshShape(void* obj) { destroyAndFreeImage<StorageExtendedMeshShapeImage>(obj); }
 
 namespace {
 // hkMemoryMeshShape: its sections (each holding its vertex buffer and, optionally, its

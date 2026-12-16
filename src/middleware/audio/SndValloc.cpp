@@ -68,13 +68,13 @@ struct VoiceSlot {
     SoundInstance* owner_28;
     VoiceCallback callback_2C;
     float pitchBase_30;      // NOTE: set from the play request (+0x1E0)
-    uint8_t pad_34[4];
+    float mixVolume_34;      // last effective volume sent to the mixer
     int32_t pan_38;          // degrees, or a speaker code (bit 31 set)
-    uint8_t pad_3C[4];
+    int32_t panFlags_3C;     // resolved pan sent to the mixer (ResolveVoicePan)
     int32_t width_40;        // pan spread (degrees)
-    uint8_t pad_44[4];
+    int32_t panParam_44;
     float pitch_48;          // base pitch ratio
-    uint8_t pad_4C[4];
+    float pitchRatio_4C;     // last pitch sent to the sampler
     float gain_50[3];        // reset to 1.0
     void* bank_5C;           // bank of the tone that started the voice
     SynthVoiceContext* context_60;
@@ -144,6 +144,29 @@ void InitVoiceContextPools() {
     for (int i = 0; i < 5; ++i) g_contextPools[i] = ContextPool{};
 }
 
+int32_t g_contextPoolMutex = -1;
+
+bool CreateVoiceContextPools(const uint32_t counts[5]) {
+    for (int i = 0; i < 5; ++i) {
+        if (counts[i] == 0) continue;
+        ContextPool& pool = g_contextPools[i];
+        pool.capacity = static_cast<int32_t>(counts[i]);
+        pool.count = 0;
+        pool.items = static_cast<SynthVoiceContext**>(g_externalAlloc(counts[i] * sizeof(SynthVoiceContext*)));
+        if (!pool.items) return false;
+    }
+    return true;
+}
+
+void FreeVoiceContextPools() {
+    for (int i = 0; i < 5; ++i) {
+        ContextPool& pool = g_contextPools[i];
+        if (pool.items) g_externalFree(pool.items);
+        // NOTE: the original leaves the freed pointer in place.
+        pool = ContextPool{};
+    }
+}
+
 // @func 0x007106BC HwVoiceRequestStop
 void HwVoiceRequestStop(HwVoice* voice, bool immediate) {
     constexpr uint64_t kKeyOff = 0x4;
@@ -164,6 +187,25 @@ void HwVoiceRequestStop(HwVoice* voice, bool immediate) {
     } while (!control->state_0.compare_exchange_weak(old, next));
 }
 
+bool HwVoiceIsSounding(const HwVoice* voice) {
+    return (voice->play_14->flags_0.load(std::memory_order_acquire) & 1) || voice->control_10->level_C < 0.2f;
+}
+
+namespace {
+constexpr uint64_t kCtrlStartRequest = 0x40;
+}  // namespace
+
+void HwVoiceRequestStart(HwVoice* voice) { voice->control_10->state_0.fetch_or(kCtrlStartRequest); }
+
+bool HwVoiceStarted(const HwVoice* voice) { return voice->play_14->generation_24 == voice->control_10->generation_10; }
+
+bool HwVoiceAcknowledgeStart(HwVoice* voice) {
+    if (!(voice->control_10->state_0.fetch_and(~kCtrlStartRequest) & kCtrlStartRequest)) return false;
+    voice->play_14->generation_24 = voice->control_10->generation_10;
+    voice->play_14->flags_0.fetch_or(1, std::memory_order_release);
+    return true;
+}
+
 // @func 0x0070DFA4 StopRack
 void StopRack(void*, r16::BrbSource* unit, bool waiting, void (*onRemoved)(void*), void* arg, uint32_t now) {
     for (uint32_t i = 0; i < unit->count_98; ++i) {
@@ -178,6 +220,88 @@ void StopRack(void*, r16::BrbSource* unit, bool waiting, void (*onRemoved)(void*
     unit->onRemovedArg_48 = arg;
     unit->timeout_4C.start_4C = static_cast<int32_t>(now);
     unit->state_80.fetch_or(waiting ? 6u : 2u);
+}
+
+namespace {
+// Voice state bits the allocator looks at.
+constexpr uint32_t kPlayPlaying = 0x1, kPlayPaused = 0x4;          // play (states) word
+constexpr uint64_t kCtrlSyncStart = 0x2, kCtrlPauseRequest = 0x8;   // control (params) word
+constexpr uint8_t kMaxVoicePriority = 100;
+
+HwVoice* AsHwVoice(r16::PoolVoice& voice) { return reinterpret_cast<HwVoice*>(&voice); }
+bool IsPaused(HwVoice* v) {
+    return (v->play_14->flags_0.load(std::memory_order_acquire) & kPlayPaused) ||
+           (v->control_10->state_0.load(std::memory_order_acquire) & kCtrlPauseRequest);
+}
+// A voice that may be taken from its owner: neither paused nor waiting for a synced start.
+bool IsStealable(HwVoice* v) {
+    return !IsPaused(v) && !(v->control_10->state_0.load(std::memory_order_acquire) & kCtrlSyncStart);
+}
+// Claims a free voice of the unit; -1 when every voice is in use.
+int32_t ClaimFreeVoice(r16::BrbSource* unit) {
+    for (uint32_t i = 0; i < unit->count_98; ++i) {
+        uint32_t& word = unit->inUse_A4[i / 32];
+        const uint32_t bit = 1u << (i % 32);
+        if (!(word & bit)) {
+            word |= bit;
+            return static_cast<int32_t>(i);
+        }
+    }
+    return -1;
+}
+}  // namespace
+
+// @func 0x0070E788 brbRackUnit::AllocVoice
+int32_t AllocRackVoice(r16::BrbSource* unit, uint8_t priority, r16::PoolVoice** out, bool untracked) {
+    if (priority > kMaxVoicePriority) {
+        mod::BrbLog(2, "brbRackUnit::AllocVoice(): Attempting to allocate a voice with priority %d. Clamping to max "
+                       "priority (%d)!", priority, kMaxVoicePriority);
+        priority = kMaxVoicePriority;
+    }
+    *out = nullptr;
+    int32_t index = ClaimFreeVoice(unit);
+    if (index < 0) {
+        // Units created with tag bit 0 may steal: the lowest-priority voice that is neither
+        // paused nor sync-starting, if it ranks below the request.
+        if (!(unit->tag_74 & 1)) return -1;
+        int32_t victim = -1;
+        for (uint32_t i = 0; i < unit->count_98; ++i) {
+            if (!IsStealable(AsHwVoice(unit->voices_90[i]))) continue;
+            if (victim < 0 || unit->voiceBytes_94[i] < unit->voiceBytes_94[victim]) victim = static_cast<int32_t>(i);
+        }
+        const char* className = unit->layout_18->name_8;
+        if (victim < 0) {
+            mod::BrbLog(2, "AllocVoice()[%s (%s)]: WARNING: No non-paused or non-sync-start voices available!",
+                        className, unit->moduleVoice.name_1C);
+            return -1;
+        }
+        const uint8_t lowest = unit->voiceBytes_94[victim];
+        if (lowest >= priority) {
+            mod::BrbLog(2, "AllocVoice()[%s (%s)]: WARNING: No non-paused voices available with priority < %d. Lowest "
+                           "available prio = %d (voice %d which %s paused).",
+                        className, unit->moduleVoice.name_1C, priority, lowest, victim,
+                        IsPaused(AsHwVoice(unit->voices_90[victim])) ? "is" : "is NOT");
+            return -1;
+        }
+        // Take it: the previous owner's handle is cleared, the voice cut and unlinked.
+        r16::PoolVoice& stolen = unit->voices_90[victim];
+        if (stolen.owner) {
+            *stolen.owner = nullptr;
+            stolen.owner = nullptr;
+        }
+        HwVoice* v = AsHwVoice(stolen);
+        const bool playing = v->play_14->flags_0.load(std::memory_order_acquire) & kPlayPlaying;
+        const float level = v->control_10->level_C;
+        if ((playing || level < 0.2f) && level != 1.0e6f) HwVoiceRequestStop(v, true);
+        r16::UnlinkAllInstances(reinterpret_cast<mod::ModuleHost*>(&stolen));
+        index = victim;
+    }
+    r16::PoolVoice& voice = unit->voices_90[index];
+    // Unless told otherwise the voice remembers the caller's handle so a steal can clear it.
+    voice.owner = untracked ? nullptr : out;
+    unit->voiceBytes_94[index] = priority;  // SetVoicePriority
+    *out = &voice;
+    return 0;
 }
 
 // @func 0x006F1BD0 SynthGetVoicePlaybackLength
@@ -1056,6 +1180,139 @@ void ReapplyStreamGrain(uint32_t handle, SoundInstance* owner, const snd::GrainL
                                            &params.channels_38, stream->numChannels_1E79);
     ApplyStreamPlayParams(&handler->instance_0, params, envelope);
     ApplyStreamPlayParamsToChildren(&handler->instance_0, params, envelope);
+}
+
+uint32_t g_pitchUpdateAll = 0;  // NOTE: 0x011D86A0, refresh every voice's pitch once
+
+// Per-tick voice refresh: marks the voices of sounds in groups whose volume changed, then
+// for every in-use voice with a pending request re-sends its volume/mix, pan, pitch and
+// parameter block, and clears the request bitmaps.
+// @func 0x006EBFD8 UpdateVoiceOutputs
+void UpdateVoiceOutputs() {
+    r8::ApiSynthLock();
+    const int words = voice::VoiceMaskWords();
+    if (voice::g_groupVolumeDirty) {
+        for (auto* s = reinterpret_cast<hand::SoundInstance*>(GetFirstHandler()); s; s = s->nextActive_224) {
+            if (!(voice::g_groupVolumeDirty & ((1u << s->group_10) | 0x80000000u))) continue;
+            r8::ApiSynthLock();
+            for (int w = 0; w < words; ++w) voice::g_updateMaskA[w] |= s->voiceBits_14[w];
+            r8::ApiSynthUnlock();
+        }
+        voice::g_groupVolumeDirty = 0;
+    }
+    VoiceSlot* slots = Slots();
+    auto mixOf = [](const VoiceSlot& slot) {
+        return slot.owner_28 ? reinterpret_cast<const VoiceMixParams*>(&slot.owner_28->positional_168) : nullptr;
+    };
+    for (int w = 0; w < words; ++w) {
+        const int first = w * 32;
+        const int last = std::min(first + 32, static_cast<int>(voice::g_voiceCount));
+        auto pending = [&](const uint32_t* mask, int v) {
+            return slots[v].inUse_10 && (mask[w] & (1u << (v - first)));
+        };
+        if (voice::g_updateMaskA[w]) {
+            for (int v = first; v < last; ++v) {
+                if (!pending(voice::g_updateMaskA, v)) continue;
+                VoiceSlot& slot = slots[v];
+                slot.mixVolume_34 = voice::VoiceEffectiveVolume(v);
+                SynthSetVoiceMix(slot.context_60, slot.mixVolume_34, slot.gain_50[0], slot.gain_50[1], slot.gain_50[2],
+                                 mixOf(slot), static_cast<uint32_t>(slot.field_18));
+            }
+        }
+        if (voice::g_updateMaskB[w]) {
+            for (int v = first; v < last; ++v) {
+                if (!pending(voice::g_updateMaskB, v)) continue;
+                VoiceSlot& slot = slots[v];
+                ResolveVoicePan(v, &slot.panFlags_3C, &slot.panParam_44);
+                const auto* source =
+                    slot.owner_28 ? reinterpret_cast<const r16::PanSource*>(&slot.owner_28->positional_168) : nullptr;
+                r16::SetVoicePan(reinterpret_cast<r16::PanVoice*>(slot.context_60),
+                                 static_cast<uint32_t>(slot.panFlags_3C), static_cast<uint32_t>(slot.panParam_44),
+                                 source);
+            }
+        }
+        if (voice::g_pitchUpdateMask[w] || g_pitchUpdateAll) {
+            for (int v = first; v < last; ++v) {
+                if (!slots[v].inUse_10) continue;
+                if (!(voice::g_pitchUpdateMask[w] & (1u << (v - first))) && !g_pitchUpdateAll) continue;
+                VoiceSlot& slot = slots[v];
+                slot.pitchRatio_4C = VoicePitchRatio(v);
+                r16::SetSamplerPitch(reinterpret_cast<r16::SamplerVoice*>(slot.context_60), slot.pitchRatio_4C);
+            }
+        }
+        if (voice::g_updateMaskD[w]) {
+            for (int v = first; v < last; ++v) {
+                if (!pending(voice::g_updateMaskD, v)) continue;
+                VoiceSlot& slot = slots[v];
+                SynthSetVoiceParams(slot.context_60, slot.mixVolume_34, slot.gain_50[0], slot.gain_50[1],
+                                    slot.gain_50[2], mixOf(slot), static_cast<uint32_t>(slot.field_18));
+            }
+        }
+        voice::g_updateMaskA[w] = voice::g_updateMaskB[w] = voice::g_pitchUpdateMask[w] = voice::g_updateMaskD[w] = 0;
+    }
+    g_pitchUpdateAll = 0;
+    r8::ApiSynthUnlock();
+}
+
+// Runs the voice requests queued since the last tick: pause/unpause, then key-on,
+// silence and key-off per voice, and clears the request bitmaps. Conflicting requests
+// (pause + unpause, or key-on + silence + key-off) are reported first.
+// @func 0x006EC6B4 FlushVoiceRequests
+void FlushVoiceRequests() {
+    r8::ApiSynthLock();
+    const int words = voice::VoiceMaskWords();
+    for (int w = 0; w < words; ++w) {
+        if (voice::g_pauseVoiceMask[w] & voice::g_resumeVoiceMask[w]) {
+            Report("%s(%d) : Invalid voice channel pending pause states.\n", 0xADF);
+            Report("%s(%d) : Invalid parameter.\n", 0xAE0);
+        }
+        if (g_silenceMask[w] & g_waitingMask[w] & g_keyOffMask[w]) {
+            Report("%s(%d) : Invalid voice channel pending key states.\n", 0xAE5);
+            Report("%s(%d) : Invalid parameter.\n", 0xAE6);
+        }
+    }
+    // NOTE: the synth contexts double as the r8 pause/unpause view.
+    auto pauseView = [](SynthVoiceContext* ctx) { return reinterpret_cast<r8::VoiceContext*>(ctx); };
+    VoiceSlot* slots = Slots();
+    for (int w = 0; w < words; ++w) {
+        const int first = w * 32;
+        const int last = std::min(first + 32, static_cast<int>(voice::g_voiceCount));
+        if (voice::g_pauseVoiceMask[w] || voice::g_resumeVoiceMask[w]) {
+            for (int v = first; v < last; ++v) {
+                const uint32_t bit = 1u << (v - first);
+                if (voice::g_pauseVoiceMask[w] & bit) r8::SynthPauseVoice(pauseView(slots[v].context_60));
+                else if (voice::g_resumeVoiceMask[w] & bit) r8::SynthUnpauseVoice(pauseView(slots[v].context_60));
+            }
+        }
+        if (g_silenceMask[w] || g_waitingMask[w] || g_keyOffMask[w]) {
+            for (int v = first; v < last; ++v) {
+                const uint32_t bit = 1u << (v - first);
+                VoiceSlot& slot = slots[v];
+                if (g_waitingMask[w] & bit) {
+                    if (!slot.inUse_10) {
+                        Report("%s(%d) : Invalid voice channel.\n", 0xB0E);
+                        Report("%s(%d) : Invalid parameter.\n", 0xB0F);
+                    }
+                    SynthKeyOnVoice(slot.context_60);
+                    g_startedMask[w] &= ~bit;
+                    g_playingMask[w] |= bit;
+                } else if (g_silenceMask[w] & bit) {
+                    if (slot.context_60) SynthSilenceVoice(slot.context_60);
+                } else if (g_keyOffMask[w] & bit) {
+                    if (!slot.inUse_10) {
+                        Report("%s(%d) : Invalid voice channel.\n", 0xB20);
+                        Report("%s(%d) : Invalid parameter.\n", 0xB21);
+                    }
+                    SynthKeyOffVoice(slot.context_60);
+                    g_playingMask[w] &= ~bit;
+                    g_startedMask[w] |= bit;
+                }
+            }
+        }
+        voice::g_pauseVoiceMask[w] = voice::g_resumeVoiceMask[w] = 0;
+        g_silenceMask[w] = g_waitingMask[w] = g_keyOffMask[w] = 0;
+    }
+    r8::ApiSynthUnlock();
 }
 
 }  // namespace snd::valloc

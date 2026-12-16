@@ -11,6 +11,7 @@
 #include "middleware/navpower/NavSpaces.h"
 #include "middleware/navpower/NavLocked.h"
 #include "middleware/navpower/NavReplay.h"
+#include "middleware/navpower/NavReplaySpecs.h"
 
 namespace navpower {
 
@@ -76,6 +77,25 @@ void Space::Translate(const Vec3& delta) {
     UpdateTransforms();
     rotation_28 = r23::QuatFromMatrix(transform_7C);
 }
+void Space::SetOrientation(const small3::QuatWxyz& orientation) {
+    orientation_18 = orientation;
+    small3::QuatNormalize(orientation_18);
+    UpdateTransforms();
+    rotation_28 = r23::QuatFromMatrix(transform_7C);
+}
+
+namespace api {
+// @func 0x00679894 SpaceHandleSetRot
+// Public API: sets the world orientation of the space (the rotation's four words are taken
+// in order as (w, x, y, z), as the original does). Ignored for a dead handle.
+void SpaceHandleSetRot(const small3::SharedRef& space, const replay::Rotation& rot) {
+    NavLock lock;
+    replay::LogSpaceHandleSetRot(reinterpret_cast<replay::SpaceHandle>(&space), &rot);
+    if (const auto* target = spaces::SpaceOf(space))
+        const_cast<Space*>(target)->SetOrientation({rot.x, rot.y, rot.z, rot.w});
+}
+}  // namespace api
+
 const area::PlanLayerTable* Space::PlanLayers() const {
     return static_cast<const area::PlanLayerTable*>(Module(kPlannerModule));
 }

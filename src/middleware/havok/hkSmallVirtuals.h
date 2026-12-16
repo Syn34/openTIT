@@ -499,10 +499,17 @@ struct hkpMotion {
 };
 
 struct hkpRigidBody {
-    std::uint8_t pad0[0xF0];
+    std::uint8_t pad0[0xE8];
+    std::uint8_t m_motionType;   // +0xE8 hkpMotion::MotionType
+    std::uint8_t pad1[0xF0 - 0xE9];
     std::uint32_t m_motion;   // +0xF0
+    std::uint8_t pad2[0x1F8 - 0xF4];
+    void* m_savedMotion = nullptr;   // +0x1F8 the dynamic motion kept while keyframed / fixed
 
     void* getMotion();
+    // hkpEntity::getStoredDynamicMotion: the dynamic motion put aside while the body
+    // is keyframed or fixed; null for a body that is dynamic.
+    void* getStoredDynamicMotion() const;
 };
 
 struct hkpShapePhantom {

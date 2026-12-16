@@ -9,6 +9,8 @@ namespace hk {
 
 struct ModifierLink;
 struct ToiEvent;
+struct WorldLink;
+class ConstraintInstanceImpl;
 struct WorldListenerLists;
 class EntityCallbackTarget;
 class ConstraintOwner;
@@ -43,13 +45,22 @@ public:
     // and both entities' contact listeners.
     void removeToi(ConstraintOwner& owner, ContactPointProperties& properties);
 
+    // ~hkpSimpleConstraintContactMgr: a contact constraint still holding points is taken
+    // out of `world` first; then the embedded `contactConstraint` is destroyed (its
+    // borrowed data and entities forgotten), the contact atom freed and the id table
+    // released. The deleting form also returns the manager's own bytes.
+    void destroy(WorldLink* world, ConstraintInstanceImpl& contactConstraint);
+    static void destroyAndFree(SimpleConstraintContactMgr* mgr, WorldLink* world,
+                               ConstraintInstanceImpl& contactConstraint);
+
     // The listener lists of the pair's world (the console reaches them through entity A).
     WorldListenerLists* m_worldListeners = nullptr;
 
 private:
     // hkpSimpleContactConstraintAtom header and its point properties.
     struct ContactAtom {
-        std::uint8_t pad00[4];
+        std::uint8_t pad00[2];
+        std::uint16_t sizeOfAllAtoms;            // +0x02
         std::uint16_t numContactPoints;          // +0x04
         std::uint16_t numReservedContactPoints;  // +0x06
         std::uint8_t numUserDatasForBodyA;       // +0x08
@@ -61,13 +72,16 @@ private:
         ContactPoint points[1];                  // +0x30, then the properties
     };
 
-    std::uint8_t pad00[0x10];
+    std::uint8_t pad00[4];
+    std::uint16_t m_memSizeAndFlags = 0;        // +0x04
+    std::uint8_t pad06[0x10 - 0x06];
     std::uint8_t m_reservedContactPoints = 0;   // +0x10
     std::uint8_t pad11[0x20 - 0x11];
     static constexpr std::uint8_t kFreeSlot = 0xFF;
     const std::uint8_t* m_idToSlot = nullptr;   // +0x20 hkpDynamicsCpIdMgr: point id -> atom slot
     int m_numIds = 0;                           // +0x24 size of the id table
-    std::uint8_t pad28[0x3C - 0x28];
+    std::uint32_t m_idCapacityAndFlags = 0;     // +0x28 (top bit: storage not owned)
+    std::uint8_t pad2C[0x3C - 0x2C];
     ContactAtom* m_atom = nullptr;              // +0x3C
     std::uint8_t pad40[0x54 - 0x40];
     const ModifierLink* m_constraintModifiers = nullptr;   // +0x54 the contact constraint's modifier chain

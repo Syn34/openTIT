@@ -14,7 +14,9 @@ namespace snd::capture {
 
 Capture g_capture{};
 
-char g_captureMountPoint[32] = {};
+char g_captureMountPoint[12] = {};
+char g_captureDirectory[0x180] = {};
+char g_captureFilePrefix[32] = {};
 
 namespace {
 constexpr uint32_t kCaptureStatesId = 0x0E01F347;  // capture plugin's states module
@@ -65,6 +67,82 @@ void WaitForTrack(const r16::AioRequest& track) {
 uint32_t NextIndex(uint32_t i, uint32_t count) { return i + 1 < count ? i + 1 : 0; }
 }  // namespace
 
+// @func 0x007164E8 Capture::Initialize
+int32_t Capture::Initialize(const r16::OutputRouting* routing, uint32_t routingIndex, uint32_t blockCount,
+                            uint32_t framesPerBlock, uint32_t sampleBytes, uint32_t flags, float a, float b,
+                            int32_t seconds, r16::Allocator* allocator) {
+    constexpr uint32_t kInterleaved = 4, kShortSamples = 2;
+    constexpr uint32_t kRequestBytes = 0x38;  // write request size in the original
+    if (buffer_8 || seconds == 0) {
+        Shutdown();
+        if (seconds == 0) return 0;
+    }
+    if (routingIndex == 0) flags &= ~kInterleaved;
+    const uint32_t index = routingIndex == 0xFF ? routing->currentRouting_0 : routingIndex;
+    const r16::RoutingEntry& entry = routing->routings_820[index];
+    uint32_t files = 0;
+    if (flags & kInterleaved) {
+        files = 1;
+    } else {
+        for (uint32_t ch = 0; ch < 8; ++ch)
+            if (entry.field_8 & (1u << ch)) ++files;
+    }
+    nextTrack_58 = 0;
+    trackCount_54 = files * blockCount - files;
+
+    const uint32_t channels = entry.field_0;
+    uint32_t frameChannels = channels;
+    if (channels > 2 && (flags & kInterleaved)) frameChannels = (channels + 3) & ~3u;
+    const uint32_t sampleSize = sampleBytes * ((flags & kShortSamples) ? 2 : 4);
+    const uint32_t frameBytes = sampleSize * frameChannels * framesPerBlock;
+    const uint32_t bufferBytes = frameBytes * blockCount;
+    void* memory = allocator->Alloc(bufferBytes + trackCount_54 * kRequestBytes, kAllocTag, 0, 0);
+    if (!memory) {
+        mod::BrbLog(1, "brbCapture::Initialize(): FAILED TO ALLOCATE CAPTURE MEM BUFFER (%d kB)!", bufferBytes >> 10);
+        return -1;
+    }
+    allocator_0 = allocator;
+    routing_4 = routing;
+    buffer_8 = static_cast<uint8_t*>(memory);
+    bufferEnd_C = buffer_8 + bufferBytes;
+    blockBytes_10 = sampleSize * framesPerBlock;
+    frameBytes_14 = frameBytes;
+    bufferBytes_18 = bufferBytes;
+    writeBlock_1C = readBlock_20 = 0;
+    routingIndex_24 = routingIndex;
+    blockCount_28 = blockCount;
+    blocksPerFile_2C = seconds == -1 ? 0xFFFFFFFFu
+                                     : static_cast<uint32_t>(seconds) * 48000u / (sampleBytes * framesPerBlock);
+    blockInFile_30 = 0;
+    fields_34[0] = channels;
+    fields_34[1] = frameChannels;
+    fields_34[2] = framesPerBlock;
+    fields_34[3] = sampleBytes;
+    flags_44 = flags;
+    field_48 = a;
+    field_4C = b;
+    recording_50 = blockPending_51 = 0;
+    host_5C = nullptr;
+    // NOTE: the port's write requests are native structs, allocated separately.
+    delete[] tracks_A8;
+    tracks_A8 = trackCount_54 ? new r16::AioRequest[trackCount_54] : nullptr;
+    for (uint32_t i = 0; i < trackCount_54; ++i) {
+        r16::AioRequest& r = tracks_A8[i];
+        r = r16::AioRequest{};
+        r.fd_0 = -1;
+        r.buffer_10 = nullptr;
+        r.error_28 = 0;
+        r.id_2C = -1;
+        r.bytesDone_30 = 0;
+        r.done_34 = 1;
+    }
+    for (r16::AioOwner& file : files_68) file.fd_0 = -1;
+    std::strcpy(g_captureMountPoint, "/app_home");
+    std::strcpy(g_captureDirectory, "SCEA_SHARED");
+    std::strcpy(g_captureFilePrefix, "brb_output_capture");
+    return file::AioInit(g_captureMountPoint);
+}
+
 // @func 0x00716298 Capture::Shutdown
 void Capture::Shutdown() {
     if (host_5C) {
@@ -87,10 +165,12 @@ void Capture::Shutdown() {
     allocator_0 = nullptr;
     routing_4 = nullptr;
     buffer_8 = nullptr;
-    field_C = blockBytes_10 = frameBytes_14 = field_18 = 0;
+    bufferEnd_C = nullptr;
+    blockBytes_10 = frameBytes_14 = bufferBytes_18 = 0;
     writeBlock_1C = readBlock_20 = routingIndex_24 = blockCount_28 = blocksPerFile_2C = blockInFile_30 = 0;
     for (uint32_t& f : fields_34) f = 0;
-    flags_44 = field_48 = field_4C = 0;
+    flags_44 = 0;
+    field_48 = field_4C = 0.0f;
     recording_50 = blockPending_51 = 0;
     host_5C = nullptr;
 }

@@ -10,6 +10,8 @@
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
+#include <memory>
+#include <vector>
 #include <mutex>
 #include <thread>
 
@@ -41,6 +43,18 @@ using RenderFn = void (*)(float* block, float* secondary, uint32_t channels,
 // Per-block work on the client thread.
 using ClientFn = void (*)(uint32_t channels, void* user);
 
+// The driver part of the brb init parameters (brb_Initialize params +0x00..+0x1F).
+struct DriverSettings {
+    uint32_t channels_0;       // wanted output channels (>= 2); clamped to what the device has
+    int32_t forcedChannels_4;  // 2/6/8 skip device detection
+    uint32_t latencyBlocks_8;  // blocks kept between the hardware and the writer
+    uint32_t blockFrames_C;    // frames per block: a power of two, 128..512
+    uint32_t sampleRate_10;    // must be 48000
+    uint32_t field_14;
+    uint32_t field_18;
+    uint32_t flags_1C;         // OutputFlags; bit 0 quiet override, bit 4 a secondary ring
+};
+
 class Driver {
 public:
     // Configuration, set before Start.
@@ -58,6 +72,13 @@ public:
 
     ~Driver() { Shutdown(); }
 
+    // brbDriver::Initialize: configures the output device (ConfigureAudioOutput), fixes up
+    // `settings` (channels clamped to the device, 48 kHz, block size a power of two in
+    // 128..512) and sizes the ring: 8 hardware blocks of 256 frames, or 32 when the latency
+    // asks for more. Without a hardware ring (`ring` unset) a clock-driven one is used.
+    // 0, or -1 when fewer than two channels are asked for.
+    int Initialize(DriverSettings& settings);
+
     // Starts the timer-driven driver thread and, when `client` is set, the client thread.
     // 0, or -9 when a thread could not be started.
     int Start(RenderFn render, void* renderUser, ClientFn client, void* clientUser);
@@ -74,6 +95,8 @@ private:
     void ClientLoop();
     bool PostBlocks(uint32_t count, uint64_t batchTimeUs);
 
+    std::unique_ptr<OutputRing> ownedRing_;
+    std::vector<float> ownedBuffer_;
     RenderFn render_ = nullptr;
     ClientFn client_ = nullptr;
     void* renderUser_ = nullptr;

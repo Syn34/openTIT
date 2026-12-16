@@ -13,6 +13,7 @@
 #include "middleware/audio/SndGlobals.h"
 #include "middleware/audio/SndVoices.h"
 #include "middleware/audio/SndRound13.h"
+#include "middleware/audio/SndRound16.h"
 #include "middleware/audio/SndRound26.h"
 #include "middleware/audio/SndBank.h"
 #include "middleware/audio/SndThreads.h"
@@ -156,6 +157,89 @@ uint32_t SetLocalRegister(uint32_t handle, int32_t bus, int8_t level) {
     }
     r8::ApiSynthUnlock();
     return result;
+}
+
+// @func 0x006D68B8 SndAutoPan
+// Pans a playing sound (bit 5 of `flags`: the tree pan) to `targetDeg` (0..359) over
+// `seconds`, clockwise unless flag bit 2 (or, with bit 3, whichever way is shorter). Zero
+// time applies it at once; flag bit 0 then also stops the sound. With a pan already
+// running, flag bit 1 sends it back to where it started. Returns the handle, 0 when it no
+// longer resolves or for bad arguments.
+uint32_t SndAutoPan(uint32_t handle, uint32_t targetDeg, float seconds, uint32_t flags) {
+    constexpr uint32_t kShortestWay = 1u << 3;
+    if (targetDeg > 359 || ((flags & kEffectReverse) && (flags & kShortestWay))) {
+        InvalidParameter(0x1683);
+        InvalidParameter(0x1684);
+        return 0;
+    }
+    r8::ApiSynthLock();
+    hand::SoundInstance* instance = hand::GetSoundInstance(handle);
+    if (!instance) {
+        r8::ApiSynthUnlock();
+        return 0;
+    }
+    if (instance->field_12C & 0x80000000) {
+        ErrorPrintf("%s(%d) : Unable to pan from SND_PAN_TO_SPEAKER.\n", "src/common/api.cpp", 0x1697);
+        r8::ApiSynthUnlock();
+        return handle;
+    }
+    const bool tree = (flags & kEffectWholeTree) != 0;
+    auto applyNow = [&] {
+        if (tree) {
+            hand::SetTreeField138(instance, static_cast<int32_t>(targetDeg));
+            hand::QueueTreeUpdate(instance);
+        } else {
+            hand::SoundParams params{};
+            params.field_0 = 0xDC;  // size member
+            params.mask = hand::SoundParams::kField12C;
+            params.field_14 = static_cast<int32_t>(targetDeg);
+            SndSetSoundParams(handle, &params);
+        }
+        if (flags & kEffectDoneResult) {
+            r8::ApiSynthLock();
+            if (hand::SoundInstance* again = hand::GetSoundInstance(handle)) r26::StopInstance(again, 1, 0, 0);
+            r8::ApiSynthUnlock();
+        }
+    };
+    if (seconds <= 0.0f) {
+        applyNow();
+        r8::ApiSynthUnlock();
+        return handle;
+    }
+    auto* pan = reinterpret_cast<AutoPanEffect*>(hand::FindAttachment(instance, 4));
+    if (pan && (flags & 2)) {
+        // Send the running pan back to its start.
+        const float start = pan->start_18;
+        pan->target_1C = start;
+        pan->start_18 = pan->current_20;
+        pan->step_14 = -pan->step_14;
+        pan->flags_24 ^= kEffectReverse;
+        r8::ApiSynthUnlock();
+        return handle;
+    }
+    if (!pan) {
+        pan = static_cast<AutoPanEffect*>(hand::ClaimFreeRecord(g_effectPoolA, 64, sizeof(AutoPanEffect)));
+        if (!pan) {
+            applyNow();
+            ErrorPrintf("%s(%d) : Insufficient effect resources.\n", "src/common/api.cpp", 0x16CF);
+            r8::ApiSynthUnlock();
+            return handle;
+        }
+        hand::AppendAttachment(instance, reinterpret_cast<hand::Attachment*>(pan));
+    }
+    const uint32_t from = static_cast<uint32_t>(tree ? instance->field_138 : instance->field_12C);
+    const uint32_t clockwise = from > targetDeg ? 360 - (from - targetDeg) : targetDeg - from;
+    const uint32_t counter = from < targetDeg ? 360 - (targetDeg - from) : from - targetDeg;
+    if ((flags & kShortestWay) && counter < clockwise) flags |= kEffectReverse;
+    pan->kindBits_0 |= 4;
+    pan->start_18 = static_cast<float>(from);
+    pan->current_20 = static_cast<float>(from);
+    pan->target_1C = static_cast<float>(targetDeg);
+    pan->flags_24 = flags;
+    const float distance = (flags & kEffectReverse) ? -static_cast<float>(counter) : static_cast<float>(clockwise);
+    pan->step_14 = distance / (seconds * 240.0f);  // 240 updates per second
+    r8::ApiSynthUnlock();
+    return handle;
 }
 
 // @func 0x006D6DB8 SndAutoVolume
@@ -732,6 +816,31 @@ bool SoundHasGrain2D(SoundBank* bank, int16_t sound) {
     if (header->magic_0 != kBankMagic || sound >= header->soundCount_16) return false;
     const auto* entries = static_cast<const uint8_t*>(BankSoundTable(bank));
     return FindGrainType2D(bank, reinterpret_cast<const GrainList*>(entries + sound * 12)) >= 0;
+}
+
+int32_t g_apiSpeakerMode = 0;  // NOTE: 0x011AEF48
+
+// @func 0x006D45E8 SndSetSpeakerMode
+int32_t SndSetSpeakerMode(int32_t mode, const uint32_t* customAnglesDeg) {
+    auto invalid = [](int line) { ErrorPrintf("%s(%d) : Invalid parameter.\n", "src/common/api.cpp", line); };
+    if (mode == 6) {
+        invalid(0x3B7);
+        return g_apiSpeakerMode;
+    }
+    if (mode < 0 || mode > 4) {
+        invalid(0x3BF);
+        return g_apiSpeakerMode;
+    }
+    if (customAnglesDeg) {
+        for (int i = 1; i <= 6; ++i) {
+            if (customAnglesDeg[i] >= 360) {
+                invalid(0x3CB);
+                return g_apiSpeakerMode;
+            }
+        }
+    }
+    g_apiSpeakerMode = r16::SynthSetSpeakerMode(mode, customAnglesDeg);
+    return g_apiSpeakerMode;
 }
 
 }  // namespace snd::api

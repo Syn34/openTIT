@@ -142,6 +142,14 @@ Graph::Graph(const Space* space, spatial::SpaceGraphs* layer, uint8_t* data, uin
     status_C0 = islands::BuildGraphIslands(*layer_4->regions_14, *this) ? 0 : 1;
 }
 
+// @func 0x00618364 Graph::AppendDynamicAreas
+void Graph::AppendDynamicAreas(HeapArray<const Area*>& out) const {
+    out.Reserve(out.count + dynamicAreas_64.count_68);
+    for (int32_t i = 0; i < dynamicAreas_64.count_68; ++i) out.PushBack(static_cast<const Area*>(dynamicAreas_64.data_64[i]));
+    out.Reserve(out.count + seamAreas_74.count);
+    for (int32_t i = 0; i < seamAreas_74.count; ++i) out.PushBack(seamAreas_74.data[i]);
+}
+
 // @func 0x0061AE88 Graph::~Graph
 Graph::~Graph() {
     islands::RemoveGraphIslands(*layer_4->regions_14, *this);

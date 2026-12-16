@@ -89,18 +89,6 @@ void StreamVoiceCallback(void*, StreamVoiceSink* sink, int32_t type) {
     }
 }
 
-// @func 0x00713C30 DecodeState::Reset
-void DecodeState::Reset() {
-    field_0 = 0;
-    field_4 = -1;
-    for (uint32_t& w : words_8) w = 0;
-    field_3C = 0;
-    for (uint32_t& w : words_48) w = 0;
-    field_100 = field_104 = 0;
-    field_108 = field_10C = -1;
-    field_110 = 0;
-    field_124 = field_138 = field_14C = field_158 = 0;
-}
 
 StreamHandler* g_streamHandlers = nullptr;
 uint32_t g_streamHandlerCount = 0;

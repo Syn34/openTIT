@@ -25,7 +25,8 @@ struct BussPreset {
 };
 struct BussPresetType {
     uint32_t typeId_0;
-    uint32_t pad_4[2];
+    const char* name_4;   // record name of the preset's BRB data group
+    uint32_t nameHash_8;  // Crc32OfString(name_4), set by snd_bfgInitialize
     int32_t (*apply_C)(const void* data, uint32_t arg, const char* name);
 };
 extern BussPreset g_bussPresets[];         // NOTE: 0x011D60A0, g_pairF8DB38[1] entries
@@ -35,6 +36,10 @@ extern BussPresetType g_bussPresetTypes[4]; // NOTE: 0x00F8DAE0
 int32_t ApplyBussPreset(const char* name, uint32_t arg);
 // Public API (snd_bfgApplyBussPreset): logs an invalid parameter for a null name.
 int32_t SndBfgApplyBussPreset(const char* name, uint32_t arg);
+// snd_bfgInitialize: indexes the presets of a version-3 "BussPresets" BXL2 block (at most
+// 256 "Preset" groups with a "Name" and a "BRB" data group typed by its record name). 1 on
+// success, 0 for invalid or wrong-version data.
+int32_t BfgInitialize(const uint8_t* data, uint32_t size);
 // Buss preset handler that configures the headset master chain from a record tree.
 int32_t ApplyHeadsetMasterPreset(const void* data, uint32_t arg, const char* name);
 bool IsReadyAndNotBusy();     // byte 0x011D88F0 set and byte 0x011D88F1 clear

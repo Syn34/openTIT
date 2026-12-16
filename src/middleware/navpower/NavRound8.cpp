@@ -273,16 +273,6 @@ float BoxVolume::DistanceTo(const Vec3& p) const { return small3::DistanceToBox(
 
 uint32_t g_quadCategory = 0;
 
-// NOTE: the record initialiser lives next to the Sony audio code in the binary
-// (snd::small2::TriQuad::Init); it is shared here.
-// @func 0x006CBB6C QuadRecordOwner::Init
-void QuadRecordOwner::Init() {
-    field_4 = 0;
-    auto* quad = static_cast<snd::small2::TriQuad*>(Memory().Allocate(sizeof(snd::small2::TriQuad), g_quadCategory));
-    quad->Init();
-    record_0 = quad;
-}
-
 // @func 0x00615594 SwappableHeader2::ToggleByteOrder
 void SwappableHeader2::ToggleByteOrder() {
     nativeOrder_0 = nativeOrder_0 ? 0 : -1;

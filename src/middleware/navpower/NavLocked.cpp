@@ -582,8 +582,8 @@ void Mover::RemoveFollower(const Mover* follower) {
             if (e->follower_0) e->follower_0->refsAndFlags_4 += refs::RefBlock::kCountUnit;
         }
         e->offset_4 = next.offset_4;
-        e->field_10 = next.field_10;
-        e->field_14 = next.field_14;
+        e->flockState_10 = next.flockState_10;
+        e->circulateTimer_14 = next.circulateTimer_14;
     }
     FollowerEntry& last = end[-1];
     if (last.follower_0) {

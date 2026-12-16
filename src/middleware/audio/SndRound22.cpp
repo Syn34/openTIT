@@ -57,7 +57,7 @@ int32_t ServiceStreamRequest() {
         if (request->stream_2B8) owner = HandleOf(OwnerHandler(request->stream_2B8));
         // Work on a private copy (header and path) while the lock is released.
         r13::StreamDesc parsed;
-        std::memcpy(&parsed, request, offsetof(r13::StreamDesc, pad_298));
+        std::memcpy(&parsed, request, offsetof(r13::StreamDesc, tokenPath_298));
         const int64_t startOffset = request->startOffset_2A8;
         MySynthUnlock();
         rc = r26::OpenStreamFile(&parsed, startOffset, owner);

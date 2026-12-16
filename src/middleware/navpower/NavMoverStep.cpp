@@ -11,13 +11,16 @@
 #include "middleware/navpower/NavTune.h"
 #include "middleware/navpower/NavLocked.h"
 #include "middleware/navpower/NavEdgeWalk.h"
+#include "middleware/navpower/NavDebugDraw.h"
 #include "middleware/navpower/NavAsync.h"
 #include "middleware/navpower/NavObstacleCarve.h"
 #include "middleware/audio/SndRound16.h"
 
 #include <algorithm>
+#include <new>
 #include <cmath>
 #include <cstdio>
+#include <vector>
 
 namespace navpower {
 using small::Vec3;
@@ -407,7 +410,7 @@ void PushFollower(api::FollowerList& list, const api::FollowerEntry& entry) {
 
 // @func 0x006A0748 FollowerList::Add
 // Adds `follower` to a leader's list with an empty slot and returns its entry.
-api::FollowerEntry* AddFollower(api::FollowerList& list, Mover* follower) {
+api::FollowerEntry* AppendFollower(api::FollowerList& list, Mover* follower) {
     refs::RefPtr ref{nullptr};
     ref.InitFromObject(reinterpret_cast<refs::ObjectWithBlock*>(follower));  // block at +4
     api::FollowerEntry entry;
@@ -418,13 +421,91 @@ api::FollowerEntry* AddFollower(api::FollowerList& list, Mover* follower) {
 }
 }  // namespace
 
+namespace {
+uint32_t g_followerListCategory = 0;  // NOTE: allocation category 0x011AE8BC (runtime value)
+}  // namespace
+
+// @func 0x006A0D64 Mover::AddFollower
+// Adds `follower` to this (leader) mover's follower list, creating the list on first use;
+// the first follower of an empty list sets its formation.
+void Mover::AddFollower(Mover* follower, const replay::FollowMoverSpec& formation) {
+    if (follower == this) return;
+    if (!followers_4B8) {
+        void* memory = r8::Memory().Allocate(sizeof(api::FollowerList), g_followerListCategory);
+        auto* list = new (memory) api::FollowerList();
+        list->category_C = g_followerListCategory;
+        list->formation_10 = {0, small2::GetCurrentContextValue() * 4.0f, 135.0f};
+        refs::RefPtr self{nullptr};
+        self.InitFromObject(reinterpret_cast<refs::ObjectWithBlock*>(this));  // block at +4
+        list->ref_20 = self.block;
+        followers_4B8 = list;
+    }
+    api::FollowerList& list = *followers_4B8;
+    for (int32_t i = 0; i < list.count_4; ++i) {
+        const refs::RefBlock* ref = list.data_0[i].follower_0;
+        if (ref && ref->object_0 && static_cast<const void*>(ref->object_0) == follower) return;
+    }
+    if (list.count_4 == 0) list.formation_10 = formation;
+    AppendFollower(list, follower);
+}
+
+// @func 0x006A1A24 Mover::StartFollowing
+// Starts following the goal's target mover: keeps a counted reference to it as the leader,
+// joins its follower list with the goal's formation and walks to the slot.
+void Mover::StartFollowing(const MoverGoal& goal) {
+    Mover* leader = goal.target_18.block ? reinterpret_cast<Mover*>(goal.target_18.block->object_0) : nullptr;
+    if (!leader) return;
+    const replay::FollowMoverSpec formation{goal.speed_40.field_0, goal.speed_40.speed_4, goal.speed_40.angle_8};
+    refs::RefPtr ref{leader_2A0};
+    ref.SetObject(reinterpret_cast<refs::ObjectWithBlock*>(leader));
+    leader_2A0 = ref.block;
+    leader->AddFollower(this, formation);
+    FollowLeader(leader, false);
+    flags_388 &= ~kFlagTranslationFrozen;
+}
+
+// @func 0x006A1C20 Mover::ApplyFollowMover
+// Makes `leader` the goal (kind kTarget). A goal given during a custom link or in puppet mode
+// waits; a walker that was stopping and has come to rest goes back to deferring first.
+void Mover::ApplyFollowMover(Mover* leader, const replay::FollowMoverSpec& spec) {
+    const bool wasStopping = goal_3BC.kind_0 == MoverGoal::kStop;
+    r8::SpeedSettings speed{};
+    speed.field_0 = spec.formation;
+    speed.speed_4 = spec.followDistance;
+    speed.angle_8 = spec.arcSpread;
+    goal_3BC.SetTarget(reinterpret_cast<refs::ObjectWithBlock*>(leader), speed);
+    if (DeferGoalWhileBusy()) return;
+    if (wasStopping && behaviours_2F4.mode_0 == r23::BehaviourSlots::kWalker && behaviours_2F4.walker_4->IsIdle())
+        SwitchToDeferring();
+    StartFollowing(goal_3BC);
+}
+
+// @func 0x006A4BAC Mover::FollowMover
+void Mover::FollowMover(Mover* leader, const replay::FollowMoverSpec& spec) {
+    api::NavLock lock;
+    replay::LogMoverFollowMover(replayId_140, leader ? leader->replayId_140 : 0, &spec);
+    ApplyFollowMover(leader, spec);
+}
+
+// @func 0x0069DC88 Mover::DrawFollowRank
+void Mover::DrawFollowRank(const small3::Mat44& frame, const Vec3& pos) const {
+    const Mover* leader = leader_2A0 ? reinterpret_cast<const Mover*>(leader_2A0->object_0) : nullptr;
+    if (!leader || !leader->followers_4B8) return;
+    Vec3 up;
+    r22::GetSystemReferenceVector(&up);
+    const Vec3 lift = Scale(up, small2::GetCurrentContextValue() * 0.5f);
+    const Vec3 at{pos.x + lift.x, pos.y + lift.y, pos.z + lift.z};
+    if (leader->followers_4B8->formation_10.formation != 0) return;
+    debugdraw::DrawText(frame, at, "rank %c-%d", static_cast<char>('A' + followRing_29C), followSlot_298);
+}
+
 // @func 0x006A1034 Mover::FollowLeader
 // Follow-the-leader goal update. The follower walks to its slot in the leader's follower
 // list (the slot's point; the leader's position when it has no list), restarting the walk
 // only when needed (`force` skips the "already there" and "leader at rest" shortcuts).
 // The slot point is pulled back to what is reachable along the floor from the leader, and
 // the mover keeps track of the leader in prevPos_338 like a goto goal.
-// NOTE: the original also takes a SpeedSettings pointer (the leader list's speedSettings_10)
+// NOTE: the original also takes a SpeedSettings pointer (the leader list's formation_10)
 // that it never reads.
 void Mover::FollowLeader(Mover* leader, bool force) {
     if (behaviours_2F4.mode_0 == r23::BehaviourSlots::kJumping || !leader) return;
@@ -457,7 +538,7 @@ void Mover::FollowLeader(Mover* leader, bool force) {
             const refs::RefBlock* ref = list->data_0[i].follower_0;
             if (ref && ref->object_0 && static_cast<const void*>(ref->object_0) == this) entry = &list->data_0[i];
         }
-        if (!entry) entry = AddFollower(*list, this);
+        if (!entry) entry = AppendFollower(*list, this);
         if (entry) goal = entry->offset_4;
     }
 
@@ -989,6 +1070,259 @@ void Mover::Step(float dtIn) {
         std::fprintf(g_moverStepLog, "moverID=%d, state=%d, pos.m_x=%.15f, pos.m_y=%.15f, pos.m_z=%.15f\n",
                      static_cast<int>(replayId_140), static_cast<int>(behaviours_2F4.mode_0), p.x, p.y, p.z);
     }
+}
+
+namespace {
+Vec3 Added(const Vec3& a, const Vec3& b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
+Mover& LeaderOf(refs::RefBlock* const& leader) { return *reinterpret_cast<Mover*>(leader->object_0); }
+// Next random value in [0, 1) from the leader's seed.
+float NextLeaderRandom(Mover& leader) {
+    leader.replayIdCopy_2EC = small::HashId16(leader.replayIdCopy_2EC);
+    return static_cast<float>(leader.replayIdCopy_2EC) * (1.0f / 65536.0f);
+}
+Vec3 TowardsLeader(Mover& leader, const Vec3& anchor) {
+    const Vec3 d = Sub(leader.behaviours_2F4.active_18->Position(), anchor);
+    const float len = std::sqrt(Dot(d, d));
+    return len >= 1.0842022e-19f ? Scale(d, 1.0f / len) : Vec3{0, 0, 0};
+}
+}  // namespace
+
+// @func 0x0069EED0 FollowPointAlongLeaderAxis
+Vec3 FollowPointAlongLeaderAxis(refs::RefBlock* const& leaderRef, const Vec3& anchor, Mover* follower, float maxDist,
+                                float minDist) {
+    Mover& leader = LeaderOf(leaderRef);
+    const Vec3 selfPos = follower->behaviours_2F4.active_18->Position();
+    const Vec3 leaderPos = leader.behaviours_2F4.active_18->Position();
+    Vec3 dir = TowardsLeader(leader, anchor);
+    const float dist = std::fabs(NextLeaderRandom(leader)) * (maxDist - minDist) + minDist;
+    const Vec3 velocity = Scale(follower->velocity_440, follower->slowTime_2BC);
+    if (Dot(Sub(selfPos, leaderPos), velocity) < 0.0f) dir = Scale(dir, -1.0f);
+    return Added(follower->behaviours_2F4.active_18->Position(), Scale(dir, dist));
+}
+
+// @func 0x0069F1AC FollowPointInLeaderCone
+Vec3 FollowPointInLeaderCone(refs::RefBlock* const& leaderRef, const Vec3& anchor, const Vec3& base, float maxDist,
+                             float minDist) {
+    Mover& leader = LeaderOf(leaderRef);
+    const Vec3 dir = TowardsLeader(leader, anchor);
+    const float random = NextLeaderRandom(leader);
+    const float dist = std::fabs(random) * (maxDist - minDist) + minDist;
+    const float angleDegrees = random * 40.0f - 20.0f;
+    Vec3 up;
+    r22::GetSystemReferenceVector(&up);
+    const small3::QuatWxyz q = r23::QuatFromAxisAngle(angleDegrees * 0.017453292f, up);
+    const small3::QuatWxyz conj{q.w, -q.x, -q.y, -q.z};
+    const small3::QuatWxyz turned = small3::QuatMultiply(small3::QuatMultiply(q, {0.0f, dir.x, dir.y, dir.z}), conj);
+    return Added(base, Scale({turned.x, turned.y, turned.z}, dist));
+}
+
+// @func 0x0069DE80 FlockCentre
+Vec3 FlockCentre(const Mover& mover, sap::Body* const* bodies, uint32_t count, uint32_t* members) {
+    const Mover* const leader = mover.leader_2A0 ? reinterpret_cast<const Mover*>(mover.leader_2A0->object_0) : nullptr;
+    Vec3 lo = mover.behaviours_2F4.active_18->Position();
+    Vec3 hi = lo;
+    *members = 1;
+    for (uint32_t i = 0; i < count; ++i) {
+        // NOTE: the port's body handle is its mover (null for bodies without one).
+        const auto* other = static_cast<const Mover*>(bodies[i]->handle_58);
+        if (!other) continue;
+        const Mover* otherLeader =
+            other->leader_2A0 ? reinterpret_cast<const Mover*>(other->leader_2A0->object_0) : nullptr;
+        if (otherLeader != leader) continue;
+        const Vec3 p = other->behaviours_2F4.active_18->Position();
+        lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+        hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+        ++*members;
+    }
+    return {lo.x + (hi.x - lo.x) * 0.5f, lo.y + (hi.y - lo.y) * 0.5f, lo.z + (hi.z - lo.z) * 0.5f};
+}
+
+namespace {
+// Rotates `v` by `angle` radians about `axis` (q v q*).
+Vec3 RotateAbout(const Vec3& v, float angle, const Vec3& axis) {
+    const small3::QuatWxyz q = r23::QuatFromAxisAngle(angle, axis);
+    const small3::QuatWxyz conj{q.w, -q.x, -q.y, -q.z};
+    const small3::QuatWxyz r = small3::QuatMultiply(small3::QuatMultiply(q, {0.0f, v.x, v.y, v.z}), conj);
+    return {r.x, r.y, r.z};
+}
+Mover* FollowerOf(const api::FollowerEntry& e) {
+    return e.follower_0 && e.follower_0->object_0 ? reinterpret_cast<Mover*>(e.follower_0->object_0) : nullptr;
+}
+// A fresh circulate time for the follower's slot (advances the follower's random seed).
+float DrawCirculateTime(Mover& follower, const replay::FollowerTune& tune) {
+    follower.replayIdCopy_2EC = small::HashId16(follower.replayIdCopy_2EC);
+    const float random = static_cast<float>(follower.replayIdCopy_2EC) * (1.0f / 65536.0f);
+    return random * (tune.circulateMaxTime - tune.circulateMinTime) + tune.circulateMinTime;
+}
+}  // namespace
+
+// @func 0x0069F458 Mover::UpdateFollowerSlots
+// Leader side of follow-the-leader: places the slot points of the movers following this one.
+// Formation mode 0 lines them up on rings behind the leader (nearest followers on the inner
+// ring, each ring ordered by bearing); mode 1 lets them flock around the leader, drifting
+// with it and re-drawing their slot from time to time.
+void Mover::UpdateFollowerSlots(float dt) {
+    api::FollowerList* list = followers_4B8;
+    if (!list) return;
+    const Vec3 leaderPos = behaviours_2F4.active_18->Position();
+    const replay::FollowMoverSpec& formation = list->formation_10;
+    const Vec3 velocity = Scale(velocity_440, slowTime_2BC);
+
+    if (formation.formation == 0) {
+        // Direction behind the leader: against its motion, or against its facing at rest.
+        Vec3 back;
+        if (Dot(velocity, velocity) > kTinyLength) back = Scale(Normalized(velocity), -1.0f);
+        else back = Scale(agent_138.contact_7C.DirectionAtAngle(), -1.0f);
+
+        struct Candidate {
+            float bearingDegrees;
+            float distance;
+            api::FollowerEntry* entry;
+        };
+        std::vector<Candidate> candidates;
+        for (int32_t i = 0; i < list->count_4; ++i) {
+            api::FollowerEntry& entry = list->data_0[i];
+            Mover* follower = FollowerOf(entry);
+            if (!follower) continue;
+            const Vec3 offset = Sub(follower->behaviours_2F4.active_18->Position(), leaderPos);
+            const float distance = Length(offset);
+            if (distance < kTinyLength) continue;
+            const Vec3 dir = Scale(offset, 1.0f / distance);
+            Vec3 up;
+            r22::GetSystemReferenceVector(&up);
+            const float bearing = std::atan2(Dot(dir, Cross(up, back)), Dot(back, dir)) * 57.29578f;
+            candidates.push_back({bearing, distance, &entry});
+        }
+        if (candidates.empty()) return;
+        std::sort(candidates.begin(), candidates.end(),
+                  [](const Candidate& a, const Candidate& b) { return a.distance < b.distance; });
+
+        const replay::MoverTune& tune = *agent_138.tune_4;
+        const float spacing = 2.0f * (tune.radius_8.radius + tune.follower_100.packingPadding);
+        float ringRadius = formation.followDistance;
+        size_t next = 0;
+        while (next < candidates.size()) {
+            // Followers that fit on this ring's arc.
+            int32_t fit = static_cast<int32_t>(formation.arcSpread * kDegToRad * ringRadius / spacing);
+            if (fit <= 0) fit = 1;
+            const size_t count = std::min(static_cast<size_t>(fit), candidates.size() - next);
+            std::vector<Candidate> ring(candidates.begin() + next, candidates.begin() + next + count);
+            next += count;
+            std::sort(ring.begin(), ring.end(),
+                      [](const Candidate& a, const Candidate& b) { return a.bearingDegrees < b.bearingDegrees; });
+
+            const float step = spacing / ringRadius;  // angle between neighbours on the ring
+            Vec3 ringBack;
+            if (Dot(velocity, velocity) > 0.0009765625f) {
+                ringBack = Scale(Normalized(velocity), -1.0f);
+            } else {
+                small3::Mat44 frame;
+                behaviours_2F4.active_18->GetTransform(&frame);
+                ringBack = Scale(Row(frame, 0), -1.0f);
+            }
+            // Centre the arc on the back direction.
+            const Vec3 first = RotateAbout(ringBack, static_cast<float>(ring.size() - 1) * step * -0.5f,
+                                           agent_138.contact_7C.EffectiveUp());
+            for (size_t k = 0; k < ring.size(); ++k) {
+                const Vec3 dir = RotateAbout(first, static_cast<float>(k) * step, agent_138.contact_7C.EffectiveUp());
+                ring[k].entry->offset_4 = {leaderPos.x + ringRadius * dir.x, leaderPos.y + ringRadius * dir.y,
+                                           leaderPos.z + ringRadius * dir.z};
+            }
+            ringRadius += spacing;
+        }
+        return;
+    }
+    if (formation.formation != 1) return;
+
+    // ---- flocking ----
+    const Vec3 drift = Scale(velocity, dt);
+    spatial::PodArray<sap::Body*> neighbours;
+    agent_138.repulsor_60->CollectOverlaps(neighbours, true);
+    uint32_t members = 0;
+    const Vec3 centre = FlockCentre(*this, neighbours.data, static_cast<uint32_t>(neighbours.count), &members);
+    neighbours.Release();
+
+    list->leaderNearStart_1C = IsNearStartInModeOne();
+    const float radius = formation.followDistance;
+    const float minDistance = 2.0f * agent_138.tune_4->radius_8.radius;
+
+    // New followers get a slot near the leader.
+    for (int32_t i = 0; i < list->count_4; ++i) {
+        api::FollowerEntry& entry = list->data_0[i];
+        if (!FollowerOf(entry) || entry.flockState_10 != 0) continue;
+        entry.flockState_10 = 1;
+        entry.offset_4 = FollowPointInLeaderCone(entry.follower_0, centre, leaderPos, radius, minDistance);
+        Mover* follower = FollowerOf(entry);
+        if (!follower) continue;
+        const replay::FollowerTune& ftune = follower->agent_138.tune_4->follower_100;
+        if (!ftune.circulateEnable) continue;
+        entry.circulateTimer_14 = DrawCirculateTime(*follower, ftune);
+        entry.offset_4 = FollowPointInLeaderCone(entry.follower_0, centre, leaderPos, radius, minDistance);
+    }
+
+    for (int32_t i = 0; i < list->count_4; ++i) {
+        api::FollowerEntry& entry = list->data_0[i];
+        Mover* follower = FollowerOf(entry);
+        if (!follower) continue;
+        const float distance = Length(Sub(leaderPos, follower->behaviours_2F4.active_18->Position()));
+        bool addDrift = true;
+        if (list->leaderNearStart_1C) {
+            // Line up behind a leader that has not got going yet.
+            if (entry.flockState_10 != 3) {
+                entry.offset_4 = FollowPointAlongLeaderAxis(entry.follower_0, centre, this, radius, minDistance);
+                entry.flockState_10 = 3;
+                entry.circulateTimer_14 = 0;
+            }
+        } else {
+            if (entry.flockState_10 == 3) entry.flockState_10 = 1;
+            if (entry.circulateTimer_14 > 0.0f) {
+                entry.circulateTimer_14 -= dt;
+                if (entry.circulateTimer_14 <= 0.0f) entry.circulateTimer_14 = 0.0f;
+            }
+            const replay::FollowerTune& ftune = follower->agent_138.tune_4->follower_100;
+            if (entry.flockState_10 == 1) {
+                if (radius * 1.1f < distance) {
+                    // Fell behind: new slot, pulled back from now on.
+                    entry.circulateTimer_14 = 0;
+                    entry.flockState_10 = 2;
+                    entry.offset_4 = FollowPointInLeaderCone(entry.follower_0, centre, leaderPos, radius, minDistance);
+                    addDrift = false;
+                } else if (ftune.circulateEnable && entry.circulateTimer_14 == 0.0f) {
+                    entry.circulateTimer_14 = DrawCirculateTime(*follower, ftune);
+                    entry.offset_4 = FollowPointInLeaderCone(entry.follower_0, centre, leaderPos, radius, minDistance);
+                }
+            } else if (entry.flockState_10 == 2) {
+                if (radius >= distance) entry.flockState_10 = 1;
+                // Keep the slot within the flock radius.
+                const Vec3 offset = Sub(entry.offset_4, leaderPos);
+                if (radius * radius < Dot(offset, offset)) {
+                    const Vec3 dir = Normalized(offset);
+                    entry.offset_4 = {leaderPos.x + dir.x * radius, leaderPos.y + dir.y * radius,
+                                      leaderPos.z + dir.z * radius};
+                }
+            } else {
+                addDrift = false;
+            }
+        }
+        if (addDrift) entry.offset_4 = {entry.offset_4.x + drift.x, entry.offset_4.y + drift.y, entry.offset_4.z + drift.z};
+    }
+}
+
+// @func 0x006A8620 Mover::PostStep
+// After the step: syncs the repulsor body with the behaviour's position (when the body
+// follows the mover), derives the velocity from the distance moved and updates the slots of
+// the mover's followers.
+void Mover::PostStep(float dtIn) {
+    if (dtIn == 0.0f) return;
+    const float dt = dtIn * slowTime_2BC;
+    if (sap::Body* body = agent_138.repulsor_60; body && body->flag_5C) {
+        behaviours_2F4.active_18->SyncPosition();
+        body->SetPosition(behaviours_2F4.active_18->Position());
+    }
+    const Vec3 pos = behaviours_2F4.active_18->Position();
+    velocity_440 = dt > kTinyLength ? Scale(Sub(pos, lastGraphPos_434), 1.0f / dt) : Vec3{0, 0, 0};
+    lastGraphPos_434 = pos;
+    UpdateFollowerSlots(dt);
 }
 
 }  // namespace navpower

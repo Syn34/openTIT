@@ -4,6 +4,7 @@
 // and the state they keep are modelled; the stepping itself lives in sly::physics::World.
 #pragma once
 #include <functional>
+#include <mutex>
 #include <vector>
 
 #include "middleware/havok/hkBroadPhaseListeners.h"
@@ -197,6 +198,59 @@ public:
     DefaultToiResourceMgr* m_toiResourceMgr = nullptr;       // +0x48
     bool m_toiResourceMgrOwned = true;                       // NOTE: +0x4C counter on the console
 };
+
+// hkpMultiThreadedSimulation: the continuous simulation whose collide and solve stages
+// run as jobs. Its job queues' bookkeeping is guarded by four critical sections, and it
+// keeps the pairs added/removed by the broad phase while jobs run.
+// NOTE: the PC port steps on one thread; the class exists so the console's teardown
+// has its counterpart (the job scheduling is not modelled).
+class MultiThreadedSimulation : public ContinuousSimulation {
+public:
+    using ContinuousSimulation::ContinuousSimulation;
+    ~MultiThreadedSimulation() override;
+    static void destroyAndFree(MultiThreadedSimulation* simulation);
+
+    struct PendingPair {
+        void* a = nullptr;
+        void* b = nullptr;
+    };
+    std::vector<PendingPair> m_addedBroadPhasePairs;     // +0x6C
+    std::mutex m_addCollisionCriticalSection;            // +0x88
+    std::vector<PendingPair> m_removedBroadPhasePairs;   // +0xA8
+    std::mutex m_removeCollisionCriticalSection;         // +0xC8
+    std::mutex m_toiQueueCriticalSection;                // +0x110
+    std::mutex m_phantomCriticalSection;                 // +0x150
+};
+
+// Orderings the world operation code sorts its pending requests with, so the results do
+// not depend on the order the requests were queued in.
+struct IslandStorageView {
+    std::uint8_t pad[0x20];
+    std::uint16_t storageIndex;   // +0x20 the island's slot in the world's island list
+};
+struct EntityIslandView {
+    std::uint8_t pad[0xC8];
+    IslandStorageView* island;    // +0xC8
+};
+struct EntityUidView {
+    std::uint8_t pad[0xD0];
+    std::uint32_t uid;            // +0xD0
+};
+// A pending island merge: the two entities whose islands are to be joined.
+struct IslandMergeRequest {
+    std::uint32_t type;
+    EntityIslandView* entities[2];   // +0x04
+};
+// NOTE: role inferred: a request on one entity with an ordering key (later keys first).
+struct EntityRequest {
+    EntityUidView* entity;
+    std::uint32_t pad;
+    std::uint32_t key;               // +0x08
+};
+// By the storage index of the first entity's island, then the second's.
+bool islandMergeRequestLess(const IslandMergeRequest& a, const IslandMergeRequest& b);
+// By entity uid; requests on the same entity by descending key.
+bool entityRequestLess(const EntityRequest& a, const EntityRequest& b);
 
 // hkpSimpleConstraintContactMgr::Factory / hkpReportContactMgr::Factory: create the
 // contact managers of new collision pairs for their world.

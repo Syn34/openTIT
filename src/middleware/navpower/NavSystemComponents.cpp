@@ -198,9 +198,8 @@ void MoverRegistry::RecordPositions(float dt) {
 // @func 0x00686AFC MoverRegistry::Simulate
 // After the movement steps: every mover's post-step, then the queued obstacle creations and
 // the periodic position recording.
-// NOTE: the mover post-step 0x006A8620 is not ported (it needs the 4.8 KB 0x0069F458), so
-// movers are not visited here yet.
 void MoverRegistry::Simulate(float dt) {
+    for (int32_t i = 0; i < movers_8.count; ++i) movers_8.data[i]->PostStep(dt);
     CreateQueuedObstacles(dt);
     RecordPositions(dt);
 }

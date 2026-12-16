@@ -88,41 +88,36 @@ int32_t RegisterPluginClass(PluginRegistry* reg, const PluginClass* cls, int32_t
     return 0;
 }
 
-// Static initializer of the brb globals: resets the decoder state and every unit and rack
-// slot, and clears the pending signals and report flags.
-// @func 0x0070D74C BrbGlobals::Reset
-void BrbGlobals::Reset() {
-    decode.Reset();
-    maskA_1C0 = maskB_1C8 = 0xFFFFFFFFull;
-    field_1E0 = field_1E4 = -1;
-    field_1E8 = field_1EC = field_1F0 = field_1F4 = 0;
-    flag_21C = 0;
-    field_280 = field_284 = 0;
-    for (UnitSlot& u : units_68C) {
-        u.field_0 = u.field_4 = u.field_8 = 0;
-        u.inUse_C = 0;
-    }
-    field_1510 = field_1514 = 0;
-    for (RackSlot& r : racks_1580) {
-        r.field_0 = r.field_4 = r.field_8 = 0;
-        r.active_1C = 0;
-        r.refCount_20 = 1;
-        r.field_24 = r.field_28 = r.field_2C = 0;
-    }
-    field_1E40 = 0;
-    field_2980 = field_2984 = field_2988 = 0;
-    field_2A88 = field_2ADC = 0;
-    for (auto& sig : signals_2AE8) sig.store(0, std::memory_order_release);
-    allocator_2B30 = nullptr;
-    field_2B34 = field_2B38 = field_2B3C = 0;
-    field_2B40 = field_2B44 = field_2B48 = 0;
-    r13::g_brbReportFlags = 0;
+// brbProc constructor (the library's static initializer runs it on the session's proc).
+// @func 0x00713C30 Proc::Reset
+void Proc::Reset() {
+    jobEntries_0 = nullptr;
+    spu_4 = -1;
+    allocator_8 = nullptr;
+    registry_C = nullptr;
+    field_10 = 0;
+    voices_14 = nullptr;
+    field_18 = field_1C = 0;
+    profile_20 = nullptr;
+    audits_24 = nullptr;
+    frameDone_28 = nullptr;
+    oneShot_2C = nullptr;
+    oneShotArg_30 = nullptr;
+    oneShotDelay_34 = 0;
+    buses_38 = nullptr;
+    procContext_3C = nullptr;
+    dmaList_48 = nullptr;
+    jobCapacity_4C = field_50 = frame_54 = field_58 = clock_5C = currentList_60 = 0;
+    pad_64 = frameArg_68 = debugFlags_6C = 0;
+    manager_100.shared_0 = nullptr;
+    manager_100.spurs_4 = nullptr;
+    manager_100.workloadId_8 = -1;
+    manager_100.maxContention_C = -1;
+    manager_100.auditsEnabled_10 = 0;
+    lists_124[0].entries_0 = lists_124[1].entries_0 = nullptr;
+    rackUnits_14C = nullptr;
+    userData_158 = nullptr;
 }
-
-BrbGlobals g_brb;
-namespace {
-const bool g_brbInit = (g_brb.Reset(), true);
-}  // namespace
 
 }  // namespace snd::brb
 
@@ -433,8 +428,8 @@ int32_t Proc::Initialize(ProcSettings& settings, r16::Allocator* allocator, prof
     jobCapacity_4C = jobsPerVoice_150 * voiceCount;
     procContextA_40 = procContext_3C;
     procContextB_44 = procContext_3C + voiceCount * (kProcContextBytes / 2);
-    field_154 = 0;
-    field_50 = frame_54 = field_58 = field_5C = currentList_60 = 0;
+    rackVoices_154 = 0;
+    field_50 = frame_54 = field_58 = clock_5C = currentList_60 = 0;
     frameArg_68 = 0;
     oneShot_2C = nullptr;
     oneShotArg_30 = nullptr;
@@ -468,7 +463,7 @@ void Proc::Shutdown() {
     frameDone_28 = nullptr;
     procContextA_40 = procContextB_44 = nullptr;
     rackUnits_14C = nullptr;
-    jobCapacity_4C = field_50 = frame_54 = field_58 = field_5C = currentList_60 = 0;
+    jobCapacity_4C = field_50 = frame_54 = field_58 = clock_5C = currentList_60 = 0;
     frameArg_68 = 0;
     debugFlags_6C = 0;
 }

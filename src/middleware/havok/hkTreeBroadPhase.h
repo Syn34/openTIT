@@ -1,6 +1,7 @@
 // hkpTreeBroadPhase: Havok's AABB-tree broad phase. In the console build it keeps a
 // child broad phase (the 3-axis sweep) and hands the AABB cache queries to it.
 #pragma once
+#include "middleware/havok/hkBroadPhaseBase.h"
 #include <cstdint>
 #include <vector>
 
@@ -39,8 +40,12 @@ public:
     virtual void set32BitOffsetAndScale(const Vector4& offsetLow, const Vector4& offsetHigh, const Vector4& scale) {}
 };
 
-class TreeBroadPhase : public BroadPhaseAabbCacheQueries {
+class TreeBroadPhase : public BroadPhaseBase, public BroadPhaseAabbCacheQueries {
 public:
+    // hkpBroadPhase part as the console's constructor (0x00988C40) sets it up:
+    // type 2 (tree), 0xE0-byte handles' owner size, capabilities 7.
+    TreeBroadPhase() : BroadPhaseBase(2, 0xE0, 7) {}
+
     const BroadPhaseAabbCacheQueries* getCapabilityDelegate(std::uint32_t capability) const override;
     // The child's extents when there is one, else the tree's own.
     void getExtents(Vector4& worldMinOut, Vector4& worldMaxOut) const override;

@@ -18,16 +18,17 @@ class NavPowerWorld final : public NavPowerInterface {
 public:
     void StartWorld(void* arena, size_t arenaSize) override
     {
-        (void)arena;
-        (void)arenaSize;
-        // The planner, navigator and mover modules go into the system's
-        // component slots, then the system starts every component.
+        // The system is created in the AI arena first (unit scale 1, up axis Y, no
+        // category tracking: the values the AI manager constructor 0x000186CC passes);
+        // then the planner, navigator and mover modules go into the system's component
+        // slots, and the system starts every component.
+        if (!navpower::small::g_navSystem) {
+            const navpower::r23::AxisContext context{1.0f, 1, 0};
+            navpower::CreateSystem(arena, static_cast<uint32_t>(arenaSize), context, nullptr);
+        }
         navpower::api::RegisterPlannerModule();
         navpower::api::RegisterNavigatorModule();
         navpower::api::RegisterMoverModule();
-        // NOTE: the console first creates the system in the arena
-        // (0x0067B670) and sets its options (0x0067D190); until the port's
-        // NavPower creates its system object, starting has nothing to run on.
         if (navpower::small::g_navSystem) {
             navpower::SystemStart();
             running = true;

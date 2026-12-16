@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "middleware/navpower/NavRefs.h"
 #include "middleware/navpower/NavReplaySpecs.h"
 #include "middleware/navpower/NavRound23.h"
 #include "middleware/navpower/NavSmall3.h"
@@ -61,4 +62,23 @@ namespace navpower::api {
 // space is gone.
 r23::LinkType* CreateLinkStrip(const small3::SharedRef& space, const small::Vec3 start[2], const small::Vec3 end[2],
                                const replay::LinkData& data);
+// A strip link creation deferred while an asynchronous step runs (vtable 0x00F2C018;
+// destructors on refs::RefTrackedHandle): ref_8 holds the space, the handle block (+4)
+// receives the link once Create runs.
+class PendingStripLinkCreation : public refs::RefTrackedHandle {
+public:
+    using RefTrackedHandle::RefTrackedHandle;
+    // Vtable slot 2: creates the link now (under the system lock) and links the handle block.
+    virtual void Create();
+
+    small::Vec3 start_C[2]{};
+    small::Vec3 end_24[2]{};
+    replay::LinkData data_40{};
+};
+// CreateLinkStrip, or while an asynchronous step runs a queued creation; returns a counted
+// handle whose block receives the link.
+refs::RefPtr CreateLinkStripAsync(const small3::SharedRef& space, const small::Vec3 start[2],
+                                  const small::Vec3 end[2], const replay::LinkData& data);
+// The same in the default space.
+refs::RefPtr CreateLinkStripAsync(const small::Vec3 start[2], const small::Vec3 end[2], const replay::LinkData& data);
 }  // namespace navpower::api

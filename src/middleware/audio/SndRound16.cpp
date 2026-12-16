@@ -1,5 +1,7 @@
 // See SndRound16.h.
 #include "middleware/audio/SndRound16.h"
+#include "middleware/audio/SndSession.h"
+#include "middleware/audio/SndRackProcs.h"
 #include "middleware/audio/SndAdsr.h"
 #include "middleware/audio/SndRound26.h"
 
@@ -15,6 +17,8 @@
 #include "middleware/audio/WwsJob.h"
 #include "middleware/audio/SndRound13.h"
 #include "middleware/audio/SndValloc.h"
+#include "middleware/audio/SndSpeakers.h"
+#include "middleware/audio/SndVoices.h"
 #include "middleware/audio/SndCapture.h"
 #include <chrono>
 #include <thread>
@@ -897,6 +901,133 @@ void WriteOutMixerPan(PanVoice* voice, float distance0, float spread0, float ang
     mod::MarkModuleChanged(host, kOutMixerPanId);
 }
 
+PanVoice* g_synthContexts = nullptr;
+uint32_t g_synthContextCount = 0;
+
+// @func 0x006ED718 SynthTickWithOutputs
+int32_t SynthTickWithOutputs(uint32_t ticks) {
+    constexpr float kDegToRad = 0.0174533f;
+    constexpr uint32_t kSpeakerCode = 0x80000000u, kLfeCode = 0x80000006u;
+    for (uint32_t i = 0; i < g_synthContextCount; ++i) g_synthContexts[i].dirty_6A = 0;
+    // LR1 instances: byte +0xC of the handle entry requests a pause, byte +0xD a resume.
+    for (int slot = 0; slot < 8; ++slot) {
+        r13::VoiceHandleEntry& entry = r13::g_voiceHandles[slot];
+        mod::ModuleHost* host = g_lr1Hosts[slot];
+        if (!g_lr1Units[slot] || !host) continue;
+        auto* requests = reinterpret_cast<uint8_t*>(&entry.field_C);
+        if (requests[0]) {
+            small::FlagOwner{reinterpret_cast<small::AtomicFlags64*>(host->params_10)}.RaiseFlag3();
+            requests[0] = 0;
+        }
+        if (requests[1]) {
+            small2::AtomicFlags10{host->params_10}.Acknowledge();
+            requests[1] = 0;
+        }
+    }
+    voice::SynthTick(ticks);
+    for (uint32_t i = 0; i < g_synthContextCount; ++i) {
+        PanVoice& v = g_synthContexts[i];
+        const mod::ModuleHost* host = v.host_6C;
+        const bool playing = host->states_14->load() & 1;
+        if (!playing) {
+            float level;
+            std::memcpy(&level, reinterpret_cast<const uint8_t*>(host->params_10) + 0xC, sizeof level);
+            if (level >= 0.2f) continue;  // NOTE: kept as in the original (quiet released voices are refreshed)
+        }
+        if (!v.dirty_6A) continue;
+        const float elevation = static_cast<float>(v.param_24) * kDegToRad;
+        const float angle = r26::PanPositionAngle(v.flags_20);
+        float distance = v.distance_0, spread = v.spread_4;
+        if (v.flags_20 & kSpeakerCode) {
+            distance = v.flags_20 == kLfeCode ? 0.0f : v.distance_0;
+            spread = v.flags_20 == kLfeCode ? v.distance_0 : 0.0f;
+        }
+        WriteOutMixerPan(&v, distance, spread, angle, elevation);
+    }
+    return static_cast<int32_t>(ticks);
+}
+
+int32_t g_speakerMode = 0;
+
+// @func 0x006F40D0 SynthSetSpeakerMode
+int32_t SynthSetSpeakerMode(int32_t mode, const uint32_t* customAnglesDeg) {
+    constexpr float kDegToRad = 0.0174533f, kTwoPi = 6.28319f;
+    constexpr uint32_t kOutMixerSetupId = 0x0C01D43C;  // iSampler::kMID_OUTMIXER_SETUP
+    constexpr uint32_t kOutMixerPanId = 0x0D013992;    // iSampler::kMID_OUTMIXER_PAN
+    constexpr uint32_t kSurroundRouting = 0x10;
+    float angles[8];
+    const float* custom = nullptr;
+    if (customAnglesDeg) {
+        for (int i = 0; i < 8; ++i) {
+            float a = kTwoPi - static_cast<float>(customAnglesDeg[i]) * kDegToRad;
+            while (a >= kTwoPi) a -= kTwoPi;
+            angles[i] = a;
+        }
+        custom = angles;
+    }
+    uint32_t code;
+    if (mode >= 0 && mode <= 2) code = 1;
+    else if (mode == 3) code = 0xB;
+    else if (mode == 4) code = 0xD;
+    else {
+        ErrorPrintf("snd_SynthSetSpeakerMode(): %s(%d) : Invalid speaker mode.\n",
+                    "src\\common\\boomrang\\snd_synth_interface.cpp", 0x136A);
+        return g_speakerMode;
+    }
+    if (spk::SetSpeakerModeByCode(code, custom) < 0) return g_speakerMode;
+    r26::g_currentPanRouting = code;
+    valloc::g_voiceRoutingMode = mode == 2;
+    if (g_speakerMode == mode) return mode;
+
+    auto applyRouting = [](uint32_t& word) {
+        if (valloc::g_voiceRoutingMode) word |= kSurroundRouting;
+        else word &= ~kSurroundRouting;
+    };
+    for (uint32_t i = 0; i < g_synthContextCount; ++i) {
+        PanVoice& v = g_synthContexts[i];
+        const bool playing = v.host_6C->states_14->load() & 1;
+        if (!playing) {
+            float level;
+            std::memcpy(&level, reinterpret_cast<const uint8_t*>(v.host_6C->params_10) + 0xC, sizeof level);
+            if (level >= 0.2f) continue;
+        }
+        mod::ModuleHost* host = v.hostOverride_70 ? v.hostOverride_70 : v.host_6C;
+        void* data = nullptr;
+        int32_t rc = mod::ReserveModuleParams(host, &kOutMixerSetupId, &data);
+        if (rc != 0)
+            std::printf("voice->LockModuleParams( iSampler::kMID_OUTMIXER_SETUP, &pParams ) failed (returned %i)\n", rc);
+        if (data) {
+            applyRouting(static_cast<uint32_t*>(data)[3]);
+            mod::MarkModuleChanged(host, kOutMixerSetupId);
+        }
+        data = nullptr;
+        rc = mod::ReserveModuleParams(host, &kOutMixerPanId, &data);
+        if (rc != 0)
+            std::printf("voice->LockModuleParams( iSampler::kMID_OUTMIXER_PAN, &pParams ) failed (returned %i)\n", rc);
+        if (data) mod::MarkModuleChanged(host, kOutMixerPanId);
+    }
+    for (int slot = 0; slot < 8; ++slot) {  // the LR1 instances (the original looks each up by handle)
+        if (!r13::g_voiceHandles[slot].handle_0 || !g_lr1Hosts[slot]) continue;
+        mod::ModuleHost* host = g_lr1Hosts[slot];
+        void* data = nullptr;
+        ReserveAllModuleParams(host, &data);
+        if (!data) continue;
+        applyRouting(static_cast<uint32_t*>(data)[0x70 / 4]);
+        small2::AtomicFlags10{host->params_10}.MarkChannels(0x180);
+    }
+    g_speakerMode = mode;
+    void* data = nullptr;
+    int32_t rc = ReserveAllModuleParams(mod::g_masterHost, &data);
+    if (rc != 0) std::printf("s_masterVoicePrimary->LockPluginParams( &pparams ) failed (returned %i)\n", rc);
+    if (data) {
+        rc = small2::AtomicFlags10{mod::g_masterHost->params_10}.MarkChannels(0x2000);
+        if (rc != 0)
+            std::printf("s_masterVoicePrimary->UnlockPluginParams( 1L << iMasterStandard::kIndex_outMixer_pan ) failed "
+                        "(returned %i)\n", rc);
+    }
+    return mode;
+}
+
 // @func 0x006F2F88 SetVoicePan
 void SetVoicePan(PanVoice* voice, uint32_t flags, uint32_t param, const PanSource* source) {
     if (!voice) {
@@ -1209,6 +1340,95 @@ void SynthLr1Destroy(uint32_t handle, bool synchronous) {
     if (synchronous) --r13::g_voiceHandleCount;
 }
 
+uint32_t g_synthInitFlags = 0;  // NOTE: 0x011D8868, the synth init's flags word
+
+namespace {
+// Default reverb settings of a new LR1 instance (0x00B0025C).
+constexpr Lr1Settings kLr1DefaultSettings = {
+    0, {1.0f, 0.021f, 0.0f, 0.783f, 0.0f, 1.0f, 0.629f, 1.0f, 0.818f, 1.0f, 1.0f, 0.0f}};
+constexpr float kPi = 3.14159265f;
+}  // namespace
+
+// @func 0x006F3268 SynthLr1Create
+uint32_t SynthLr1Create(bool surround) {
+    int slot = -1;
+    for (int i = 0; i < 8; ++i) {
+        if (r13::g_voiceHandles[i].handle_0 == 0) {
+            slot = i;
+            break;
+        }
+    }
+    if (slot < 0) {
+        ErrorPrintf("%s(%d) : snd_SynthLR1Create(BOOMRANG): Too many LR1 instances!\n",
+                    "src\\common\\boomrang\\snd_synth_interface.cpp", 0x1015);
+        return 0;
+    }
+    r13::VoiceHandleEntry& entry = r13::g_voiceHandles[slot];
+    char name[16];
+    std::snprintf(name, sizeof name, "LR1:%d", slot);
+    // NOTE: the original sets the word at 0x011D8858 to 2 around the call; nothing reads it.
+    const uint32_t sid = brb::kSidLr1;
+    if (brb::CreateRackUnit(&sid, 1, 0, nullptr, nullptr, nullptr, &g_lr1Units[slot], name, 0) < 0) {
+        ErrorPrintf("snd_SynthLR1Create(BRB): Failed to create LR1 instance!\n");
+        return 0;
+    }
+    BrbSource* unit = g_lr1Units[slot];
+    int32_t rc = InsertRackUnit(unit, nullptr, 0);
+    if (rc != 0) std::printf("brb_InsertRackUnitLast( g_effectList[slot].pRackUnit ) failed (returned %i)\n", rc);
+    // NOTE: untracked: the unit is not stealable, so the handle can never be taken back.
+    PoolVoice* voice = nullptr;
+    rc = valloc::AllocRackVoice(unit, 100, &voice, true);
+    if (rc != 0)
+        std::printf("g_effectList[slot].pRackUnit->AllocVoice( brbVoice::MaxPriority, &g_effectList[slot].pVoice) "
+                    "failed (returned %i)\n", rc);
+    auto* host = reinterpret_cast<mod::ModuleHost*>(voice);  // a pool voice is a module host
+    g_lr1Hosts[slot] = host;
+
+    void* data = nullptr;
+    if (host) {
+        rc = ReserveAllModuleParams(host, &data);
+        if (rc != 0) std::printf("pReverbVoice->LockPluginParams(&pParams) failed (returned %i)\n", rc);
+    }
+    if (data) {
+        auto* p = static_cast<Lr1Params*>(data);
+        auto words = [p](uint32_t offset) -> uint32_t& {
+            return *reinterpret_cast<uint32_t*>(reinterpret_cast<uint8_t*>(p) + offset);
+        };
+        // Header: wet level 1.0, then two block counts (10 / 20).
+        *reinterpret_cast<float*>(p) = 1.0f;
+        words(4) = 10;
+        words(8) = 20;
+        words(0x40) = 1;
+        words(0x44) = 15;
+        words(0x48) = words(0x4C) = words(0x50) = 0;
+        p->filter_54 = FilterParams{0, 1.0f, 0.0f, 1.0f};
+        words(0x68) = 4;
+        words(0x6C) = 0;
+        // Taps: stereo uses one tap all round; surround spreads four taps at the diagonals.
+        const uint32_t extraFlag = (g_synthInitFlags & 0x10) ? 0x100 : 0;
+        if (surround) {
+            p->tapFlags_70 = extraFlag | 0xC43;
+            p->taps_74[0] = {kPi / 4, 0.0f, 1.0f, 1.0f};
+            p->taps_74[1] = {3 * kPi / 4, 0.0f, 1.0f, 1.0f};
+            p->taps_74[2] = {5 * kPi / 4, 0.0f, 1.0f, 1.0f};
+            p->taps_74[3] = {7 * kPi / 4, 0.0f, 1.0f, 1.0f};
+        } else {
+            p->tapFlags_70 = extraFlag | 0x443;
+            p->taps_74[0] = {0.0f, 2 * kPi, 1.0f, 1.0f};
+        }
+        p->settings_C = kLr1DefaultSettings;
+        MarkChannels(host, -1);
+    }
+    entry.index_8 = -1;
+    ++r13::g_voiceHandleCount;
+    // Port: handles are slot tags; the original returned the voice pointer.
+    entry.handle_0 = 0x4C520000u | static_cast<uint32_t>(slot + 1);
+    return entry.handle_0;
+}
+
+// @func 0x006ECCC0 SynthLr1CreateApi
+uint32_t SynthLr1CreateApi(bool surround) { return SynthLr1Create(surround); }
+
 // @func 0x006ECCE8 SynthLr1DestroyApi
 void SynthLr1DestroyApi(uint32_t handle, bool synchronous) { SynthLr1Destroy(handle, synchronous); }
 
@@ -1354,8 +1574,8 @@ int32_t RemoveRackUnit(BrbSource* unit, bool wait, void (*onRemoved)(void*), voi
     capture::Capture& capture = capture::g_capture;
     if (capture.host_5C && static_cast<const void*>(capture.host_5C->voice_18) == unit) capture.Shutdown();
     // NOTE: brb globals +0x5C is the session clock.
-    valloc::StopRack(&rack, unit, wait, onRemoved, arg, brb::g_brb.decode.words_48[5]);
-    brb::g_brb.decode.activeVoices_154 -= unit->count_98;
+    valloc::StopRack(&rack, unit, wait, onRemoved, arg, brb::g_brb.proc.clock_5C);
+    brb::g_brb.proc.rackVoices_154 -= unit->count_98;
     if (wait) {
         while (r13::g_brbReportFlags & 2) {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));

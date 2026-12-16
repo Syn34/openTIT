@@ -161,6 +161,26 @@ struct LinkedCollidableImage {
     Array<CollisionEntry> collisionEntries;   // +0x50
 };
 
+// hkaAnnotationTrack: the track name, then its annotations (time and text).
+struct AnnotationTrackImage {
+    StringPtr trackName;
+    Array<ValueAndStringImage> annotations;
+};
+
+// hkMonitorStreamStringMap: its (id, string) entries.
+struct MonitorStreamStringMapImage {
+    Array<IdAndStringImage> map;
+};
+
+// hkGeometry: vertices and triangles (16 bytes each, plain data).
+struct GeometryImage {
+    struct Record16 {
+        std::uint8_t bytes[16];
+    };
+    Array<Record16> vertices;
+    Array<Record16> triangles;
+};
+
 template <class Image>
 void destroyImage(void* obj)
 {
@@ -168,6 +188,15 @@ void destroyImage(void* obj)
 }
 
 } // namespace
+
+// @func 0x00A3A388 hkaAnnotationTrack::cleanupLoadedObject
+void cleanupAnnotationTrack(void* obj) { destroyImage<AnnotationTrackImage>(obj); }
+
+// @func 0x007CB168 hkMonitorStreamStringMap::cleanupLoadedObject
+void cleanupMonitorStreamStringMap(void* obj) { destroyImage<MonitorStreamStringMapImage>(obj); }
+
+// @func 0x007CAA94 hkGeometry::cleanupLoadedObject
+void cleanupGeometry(void* obj) { destroyImage<GeometryImage>(obj); }
 
 // @func 0x007CB240 hkMonitorStreamColorTable::ColorPair::cleanupLoadedObject
 // @func 0x007CB264 hkMonitorStreamFrameInfo::cleanupLoadedObject

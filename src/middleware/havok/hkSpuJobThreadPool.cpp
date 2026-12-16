@@ -1,0 +1,36 @@
+// hkSpuJobThreadPool setup and timer buffers; see hkSpuJobThreadPool.h.
+#include "middleware/havok/hkSpuJobThreadPool.h"
+
+#include <cstring>
+
+#include "middleware/havok/hkMemory.h"
+
+namespace hk {
+
+// @func 0x007E2080 hkSpuJobThreadPoolCinfo::hkSpuJobThreadPoolCinfo
+SpuJobThreadPoolCinfo::SpuJobThreadPoolCinfo() : m_spursTasksetName("HavokSpursTaskset")
+{
+    std::memset(m_priorities, 1, sizeof(m_priorities));
+}
+
+// @func 0x007FA3C8 hkSpuMonitorCache::reset (free region back to the whole buffer)
+void SpuMonitorBuffer::reset()
+{
+    m_free = m_buffer;
+    m_hasSamples = false;
+}
+
+// @func 0x007FA6F0 hkSpuMonitorCache::freeBuffer
+void SpuMonitorBuffer::freeStorage()
+{
+    alignedFree(MemoryRouter::getInstance().heap(), m_buffer.start);
+}
+
+// @func 0x007E1AC4 hkSpuJobThreadPool::clearTimerData
+void SpuJobThreadPoolTimers::clearTimerData()
+{
+    for (SpuMonitorBuffer* buffer : m_monitorBuffers)
+        buffer->reset();
+}
+
+} // namespace hk

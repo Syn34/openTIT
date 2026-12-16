@@ -5,6 +5,8 @@
 #pragma once
 #include <cstdint>
 
+#include "middleware/havok/hkMath.h"
+
 namespace hk::accessors {
 
 struct hkDataClassDict {
@@ -210,11 +212,20 @@ struct hkStorageSkinnedMeshShape {
     std::int32_t slot6() const;
 };
 
+// hkaDefaultAnimatedReferenceFrame: extracted root motion sampled at even intervals;
+// each sample is a translation with the turn about the up axis in w.
 struct hkaDefaultAnimatedReferenceFrame {
-    std::uint8_t pad0[0x30];
-    float field30;
+    std::uint8_t pad0[0x10];
+    hk::Vector4 m_up;                     // +0x10
+    hk::Vector4 m_forward;                // +0x20
+    float field30;                        // +0x30 duration
+    const hk::Vector4* m_referenceFrameSamples = nullptr;   // +0x34
+    std::int32_t m_numReferenceFrameSamples = 0;            // +0x38
 
     float slot6() const;
+    // hkaAnimatedReferenceFrame::getReferenceFrame: the motion at `time`, the samples
+    // linearly interpolated (clamped to the first / last sample outside the clip).
+    void getReferenceFrame(float time, hk::QsTransform& motionOut) const;
 };
 
 struct hkaPredictiveCompressedAnimation {

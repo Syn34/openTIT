@@ -163,6 +163,36 @@ void ContinuousSimulation::destroyAndFree(ContinuousSimulation* simulation)
     MemoryRouter::getInstance().heap().blockFree(simulation, size);
 }
 
+// @func 0x00967908 hkpWorldOperationUtil island merge request sort predicate
+bool islandMergeRequestLess(const IslandMergeRequest& a, const IslandMergeRequest& b)
+{
+    const std::uint16_t a0 = a.entities[0]->island->storageIndex, b0 = b.entities[0]->island->storageIndex;
+    if (a0 != b0)
+        return a0 < b0;
+    return a.entities[1]->island->storageIndex < b.entities[1]->island->storageIndex;
+}
+
+// @func 0x009679B4 hkpWorldOperationQueue entity request sort predicate
+bool entityRequestLess(const EntityRequest& a, const EntityRequest& b)
+{
+    if (a.entity != b.entity)
+        return a.entity->uid < b.entity->uid;
+    return a.key > b.key;
+}
+
+// @func 0x00957E60 hkpMultiThreadedSimulation::~hkpMultiThreadedSimulation
+// The critical sections and pair lists go with the members; the continuous simulation
+// base releases the TOI resources.
+MultiThreadedSimulation::~MultiThreadedSimulation() = default;
+
+// @func 0x00957690 hkpMultiThreadedSimulation::~hkpMultiThreadedSimulation (deleting)
+void MultiThreadedSimulation::destroyAndFree(MultiThreadedSimulation* simulation)
+{
+    const int size = simulation->m_memSizeAndFlags;
+    simulation->~MultiThreadedSimulation();
+    MemoryRouter::getInstance().heap().blockFree(simulation, size);
+}
+
 // @func 0x0094A658 hkpContinuousSimulation::removeToiEventsOfAgent
 void ContinuousSimulation::removeToiEventsOfAgent(const void* contactMgr)
 {

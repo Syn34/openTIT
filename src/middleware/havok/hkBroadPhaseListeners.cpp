@@ -1,6 +1,10 @@
 // Broad-phase listeners; see hkBroadPhaseListeners.h.
 #include "middleware/havok/hkBroadPhaseListeners.h"
 
+#include <cstring>
+
+#include "middleware/havok/hkCollidable.h"
+
 namespace hk {
 
 // Each phantom side of the pair learns about the other side.
@@ -68,5 +72,29 @@ void MtPhantomBroadPhaseListener::destroyAndFree(MtPhantomBroadPhaseListener* li
 void MtBroadPhaseBorderListener::destroyAndFree(MtBroadPhaseBorderListener* listener) { delete listener; }
 // @func 0x009562F8 hkpMultiThreadedSimulation::MtEntityEntityBroadPhaseListener::~MtEntityEntityBroadPhaseListener (deleting)
 void MtEntityEntityBroadPhaseListener::destroyAndFree(MtEntityEntityBroadPhaseListener* listener) { delete listener; }
+
+namespace {
+// hkpWorldObject / hkpEntity: the uid kept at +0xD0 of the collidable's owner.
+struct OwnerWithUid {
+    std::uint8_t pad[0xD0];
+    std::uint32_t uid;
+};
+std::int32_t ownerUid(const TypedBroadPhaseHandle* handle)
+{
+    const Collidable* collidable = handle->collidable();
+    const auto* owner = reinterpret_cast<const OwnerWithUid*>(reinterpret_cast<const std::uint8_t*>(collidable) +
+                                                             std::int8_t(collidable->m_ownerOffset));
+    return std::int32_t(owner->uid);
+}
+} // namespace
+
+// @func 0x00955DC4 hkpMultiThreadedSimulation broad-phase pair sort predicate (owner uids)
+bool broadPhasePairOwnerUidLess(const BroadPhaseHandlePair& lhs, const BroadPhaseHandlePair& rhs)
+{
+    const std::int32_t lhsFirst = ownerUid(lhs.a), rhsFirst = ownerUid(rhs.a);
+    if (lhsFirst != rhsFirst)
+        return lhsFirst < rhsFirst;
+    return ownerUid(lhs.b) < ownerUid(rhs.b);
+}
 
 } // namespace hk

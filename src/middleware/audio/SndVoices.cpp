@@ -6,6 +6,12 @@
 #include <cstring>
 #include <iterator>
 
+#include "middleware/audio/SndDucker.h"
+#include "middleware/audio/SndBank.h"
+#include "middleware/audio/SndLfo.h"
+#include "middleware/audio/SndRound26.h"
+#include "middleware/audio/SndSynth.h"
+#include "middleware/audio/SndValloc.h"
 #include "middleware/audio/SndHandles.h"
 #include "middleware/audio/SndLog.h"
 #include "middleware/audio/SndRound8.h"
@@ -388,5 +394,91 @@ void UnpauseGroups(uint32_t groupMask) {
 
 float GroupVolume(int32_t group) { return g_groupVolumes[group]; }
 int32_t GroupParam(int32_t group) { return g_groupParams[group]; }
+
+uint32_t g_silenceFlaggedSounds = 0;
+uint32_t g_onlyFlaggedSounds = 0;
+
+// @func 0x006EAF50 VoiceEffectiveVolume
+float VoiceEffectiveVolume(int32_t voice) {
+    constexpr uint32_t kSilencedFlag = 0x100000, kAudibleFlag = 0x80000;
+    constexpr uint32_t kGroupSolo = 0x10, kGroupMute = 0x20;
+    if (voice < 0 || voice >= static_cast<int32_t>(g_voiceCount)) {
+        InvalidParameter(0x891);
+        return 0.0f;
+    }
+    VoiceAlloc& slot = g_voiceAllocs[voice];
+    auto chainHas = [](const hand::SoundInstance* s, uint32_t flag) {
+        for (; s; s = s->parent_228)
+            if (s->flags_4 & flag) return true;
+        return false;
+    };
+    if (g_silenceFlaggedSounds && chainHas(slot.owner_28, kSilencedFlag)) return 0.0f;
+    if (g_onlyFlaggedSounds && !chainHas(slot.owner_28, kAudibleFlag)) return 0.0f;
+
+    hand::SoundInstance* owner = slot.owner_28;
+    if (owner) {
+        int32_t priority = slot.priority_8;
+        float volume = slot.volume_30;
+        const float velocity = slot.velocity_C;
+        if (priority < 0 || volume < 0.0f || volume > 1.0f || velocity < 0.0f || velocity > 1.0f) {
+            InvalidParameter(0x807);
+            priority = 0;
+        } else if (priority < 0x7E && velocity != 0.0f) {
+            constexpr float kFullLevel = 0.9f;
+            const float level = volume * g_groupVolumes[owner->group_10] *
+                                (owner->baseVolume_11C * owner->volume_120 * owner->field_128);
+            if (level < kFullLevel)
+                priority -= static_cast<int32_t>(static_cast<float>(priority) * ((kFullLevel - level / kFullLevel) * velocity));
+        }
+        slot.livePriority_9 = static_cast<int8_t>(priority);
+    }
+
+    const int32_t group = slot.group_A;
+    bool anySolo = false;
+    for (uint32_t flags : g_groupFlags)
+        if (flags & kGroupSolo) anySolo = true;
+    float gain = g_groupVolumes[group];
+    if ((g_groupFlags[group] & kGroupMute) || anySolo) gain = 0.0f;
+    if ((g_groupFlags[group] & kGroupSolo) && !(g_groupFlags[group] & kGroupMute)) gain = g_groupVolumes[group];
+
+    float result = slot.volume_30 * gain * duck::g_groupDuckLevels[group] * g_groupFadeCurrent[group] * g_masterVolume *
+                   g_masterFadeCurrent;
+    if (owner) result *= owner->baseVolume_11C * owner->volume_120 * owner->lfoVolume_124 * owner->field_128;
+    return result;
+}
+
+uint32_t g_pendingSynthTicks = 0;
+uint32_t g_synthTickCount = 0;
+void (*g_synthTickHook)(uint32_t tickBase, int32_t step) = nullptr;
+
+// @func 0x006E7B00 SynthTick
+int32_t SynthTick(uint32_t ticks) {
+    g_pendingSynthTicks += ticks;
+    if (!r8::ApiSynthTryLock()) return 0;
+
+    uint32_t finished[8] = {};
+    for (uint32_t v = 0; v < g_voiceCount; ++v) {
+        void* ctx = g_voiceAllocs[v].context_60;
+        if (ctx && synth::IsVoiceContextFinished(static_cast<r8::VoiceContext*>(ctx))) finished[v / 32] |= 1u << (v % 32);
+    }
+    valloc::ReleaseFinishedVoices(finished);
+    r26::StopFinishedInstances();
+
+    auto step = [] { return static_cast<float>(r26::g_tickBase) / (valloc::g_masterPitch * 240.0f); };
+    while (static_cast<float>(g_pendingSynthTicks) > step()) {
+        ++g_synthTickCount;
+        if (g_synthTickHook) g_synthTickHook(r26::g_tickBase, static_cast<int32_t>(step()));
+        r26::TickInstances(g_pendingSynthTicks);
+        if (lfo::g_lfoTickScale && g_synthTickCount % static_cast<uint32_t>(lfo::g_lfoTickScale) == 0) lfo::UpdateLfos();
+        if (duck::g_duckerTickDivisor && g_synthTickCount % duck::g_duckerTickDivisor == 0) duck::UpdateDuckers();
+        if (g_gmxTickDivisor && g_synthTickCount % g_gmxTickDivisor == 0) UpdateVolumeFades();
+        g_pendingSynthTicks -= static_cast<uint32_t>(static_cast<int64_t>(step()));
+    }
+    valloc::UpdateVoiceOutputs();
+    valloc::FlushVoiceRequests();
+    FreeUnloadedBanks();
+    r8::ApiSynthUnlock();
+    return 0;
+}
 
 }  // namespace snd::voice
