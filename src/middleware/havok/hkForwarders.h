@@ -707,13 +707,24 @@ public:
     std::recursive_mutex m_lock;
 };
 
+struct OptionalComponent;
+
 class RegisterCheckUtil : public ReferencedObject {
 public:
     // The singleton's create function: a new instance with its own lock.
     static RegisterCheckUtil* create();
     ~RegisterCheckUtil() override;
     static void destroyAndFree(RegisterCheckUtil* util);
+
+    // The process-wide instance (created on first use). It keeps the list of the
+    // optional components the application linked in.
+    static RegisterCheckUtil& getInstance();
+    // Links `component` into the list unless it already is (thread safe).
+    void registerComponent(OptionalComponent& component);
+    OptionalComponent* firstComponent() const { return m_head; }
+
     std::mutex m_lock;
+    OptionalComponent* m_head = nullptr;   // +0x38
 };
 
 // hkAgentNnMachine_FindAgent: the agent two linked collidables share, looked up in the

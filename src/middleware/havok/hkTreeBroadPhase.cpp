@@ -3,6 +3,8 @@
 
 #include <cstdio>
 
+#include "middleware/havok/hkBroadPhaseListeners.h"
+#include "middleware/havok/hkConvexShape.h"
 #include "middleware/havok/hkMath.h"
 
 namespace hk {
@@ -44,6 +46,43 @@ void TreeBroadPhase::calcAabbCache(const Array<Collidable*>& overlapping, BroadP
 {
     if (m_childBroadPhase)
         m_childBroadPhase->calcAabbCache(overlapping, cacheOut);
+}
+
+void BroadPhaseAabbCacheQueries::getAabb(const TypedBroadPhaseHandle&, Aabb& aabbOut) const
+{
+    aabbOut = Aabb{};
+}
+
+// @func 0x00987A08 hkpTreeBroadPhase::getNumObjects
+int TreeBroadPhase::getNumObjects() const
+{
+    if (m_childBroadPhase)
+        return m_childBroadPhase->getNumObjects();
+    int count = 0;
+    for (const Tree& tree : m_trees)
+        count += tree.numLeaves;
+    return count;
+}
+
+// @func 0x00987FE8 hkpTreeBroadPhase::getAabb
+void TreeBroadPhase::getAabb(const TypedBroadPhaseHandle& object, Aabb& aabbOut) const
+{
+    const std::int32_t id = std::int32_t(object.id);
+    if (m_childBroadPhase && id >= 0) {
+        m_childBroadPhase->getAabb(object, aabbOut);
+        return;
+    }
+    const std::vector<Leaf>& table = id >= 0 ? m_leaves : m_negativeLeaves;
+    const std::int64_t index = id >= 0 ? id : std::int64_t(table.size()) + id;
+    if (index < 0 || index >= std::int64_t(table.size())) {
+        aabbOut = Aabb{};
+        return;
+    }
+    const Leaf& leaf = table[std::size_t(index)];
+    const Node& node = m_trees[leaf.tree()].nodes[std::size_t(leaf.node())];
+    aabbOut.min = node.min;
+    aabbOut.max = node.max;
+    aabbOut.max.w = 0.0f;   // the node keeps child links in w
 }
 
 // @func 0x009882E0 hkpTreeBroadPhase::shiftBroadPhase

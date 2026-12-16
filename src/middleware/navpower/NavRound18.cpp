@@ -81,20 +81,6 @@ void RecordTable::Clear() {
     FreeArray(records_4);
 }
 
-// @func 0x0062871C BufferedList::~BufferedList
-BufferedList::~BufferedList() {
-    if (buffer_24) {
-        r8::Memory().Free(buffer_24);
-        buffer_24 = nullptr;
-    }
-    items_4.count = 0;
-    if (items_4.data) {
-        r8::Memory().Free(items_4.data);
-        items_4.data = nullptr;
-    }
-    items_4.capacity = 0;
-}
-
 // @func 0x006111E4 QuadOutsideRegion
 bool QuadOutsideRegion(const SweptSphere& s, const r13::PlaneRegion& region) {
     if (!region.enabled_0) return false;
@@ -555,6 +541,20 @@ void SearchWorkspace::OnLinkHalfRemoved(r23::LinkHalf* half) {
     if (node->prev_4) node->prev_4->next_0 = node->next_0;
     if (node->next_0) node->next_0->prev_4 = node->prev_4;
     ReleaseLinkNode(node);
+}
+
+// NOTE: 0x00651FA4 not tagged: the original registers the half in the cache (0x006518A4).
+void SearchWorkspace::OnLinkHalfAdded(r23::LinkHalf* half) {
+    if (!cacheDisabled_8 && !half->registered_38) InvalidateCache();
+}
+
+// @func 0x0064E7FC SearchWorkspace::OnLinkTypeBitsChanged
+void SearchWorkspace::OnLinkTypeBitsChanged(r23::LinkHalf* half, uint32_t bits) {
+    if (!api::System().parts_8->planner_4->lazyEdgeCosts_14) {
+        InvalidateCache();
+        return;
+    }
+    if (half->registered_38) half->registered_38->typeBits_24 = bits;
 }
 
 namespace {

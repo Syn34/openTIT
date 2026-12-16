@@ -10,6 +10,7 @@
 
 #include "ape/file/FiosCache.h"
 #include "ape/file/FiosDearchiver.h"
+#include "ape/file/FiosDiskCache.h"
 #include "ape/file/FiosOverlay.h"
 #include "ape/file/FiosPlatform.h"
 #include "ape/file/FiosStatics.h"
@@ -18,6 +19,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <condition_variable>
 #include <cstring>
 #include <mutex>
@@ -31,6 +33,14 @@ namespace {
 constexpr size_t kMaxPathLength = 1024;          // FIOS path limit
 constexpr int8_t kPrefetchPriority = -128;       // prefetches yield to everything
 constexpr size_t kPrefetchChunk = 64 * 1024;
+// Deadline given to an op queued without one: far enough away that it never
+// pushes anything else out (the console uses 300 s).
+constexpr uint64_t kNoDeadlineUsec = 300ull * 1000 * 1000;
+
+// Service-time model variables: a fixed cost per operation, a cost per path
+// lookup (open/stat/... and path reads) and a cost per KiB transferred.
+enum ModelVariable { kVar_Op, kVar_Path, kVar_KiB, kVar_Count };
+const char* const kVariableNames[kVar_Count] = { "op", "path", "kib" };
 
 // Serial numbers of operations, shared by every scheduler.
 std::atomic<uint32_t> s_nextOpId{0};
@@ -113,7 +123,155 @@ struct Scheduler::State {
     uint32_t peakHandles = 0;
 
     std::shared_ptr<cache::BlockCache> cache;   // replaced only on the I/O thread
+    std::shared_ptr<cache::DiskCache> diskCache;   // likewise
+
+    // Service-time model (microseconds per unit of each variable), learnt
+    // from measured operations.
+    double weights[kVar_Count] = { 200.0, 2000.0, 30.0 };
+    uint32_t samples = 0;
+    uint64_t maxErrorUsec = 0;     // "Emax"
+    uint32_t completedOps = 0;
+    uint32_t completedByOverlap = 0;
 };
+
+void Scheduler::ModelInputs(const Op* op, double* x)
+{
+    x[kVar_Op] = 1.0;
+    x[kVar_Path] = (IsPathOp(op->m_kind) || (!op->m_path.empty() && !op->m_handle)) ? 1.0 : 0.0;
+    const uint64_t bytes = op->m_requested > op->m_sharedFront + op->m_sharedBack
+                               ? op->m_requested - op->m_sharedFront - op->m_sharedBack
+                               : 0;
+    x[kVar_KiB] = double(bytes) / 1024.0;
+}
+
+uint64_t Scheduler::EstimateServiceUsec(const Op* op) const
+{
+    // Data ops with nothing left to transfer cost nothing.
+    if ((IsReadOp(op->m_kind) || op->m_kind == OpKind::Write || op->m_kind == OpKind::WriteBlocks ||
+         op->m_kind == OpKind::Prefetch) &&
+        op->m_requested == 0 && op->m_path.empty())
+        return 0;
+    double x[kVar_Count];
+    ModelInputs(op, x);
+    double total = 0.0;
+    for (int i = 0; i < kVar_Count; ++i)
+        total += x[i] * m_state->weights[i];
+    return uint64_t(std::max(0.0, total));
+}
+
+// @func 0x005FC920 fios::scheduler::updateEstimator
+// The prediction error, damped by 10, is shared out over the variables in
+// proportion to how much each contributed; weights never go negative. After
+// the first 1000 samples the largest error is kept for the statistics.
+void Scheduler::LearnServiceTime(const Op* op, uint64_t measuredUsec)
+{
+    std::lock_guard<std::mutex> guard(m_state->lock);
+    ++m_state->samples;
+    double x[kVar_Count];
+    ModelInputs(op, x);
+    double predicted = 0.0, inputs = 0.0;
+    for (int i = 0; i < kVar_Count; ++i) {
+        predicted += x[i] * m_state->weights[i];
+        inputs += x[i];
+    }
+    if (inputs <= 0.0)
+        return;
+    const double error = (double(measuredUsec) - predicted) / 10.0;
+    for (int i = 0; i < kVar_Count; ++i)
+        m_state->weights[i] = std::max(0.0, m_state->weights[i] + error * x[i] / inputs);
+    if (m_state->samples > 1000)
+        m_state->maxErrorUsec = std::max(m_state->maxErrorUsec, uint64_t(std::fabs(error)));
+}
+
+// @func 0x005FCF84 fios::scheduler::simulateOp
+uint64_t Scheduler::SimulateOp(const Op* op, uint64_t startUsec, int8_t& worstMissed, uint32_t& missCount) const
+{
+    const uint64_t finish = startUsec + EstimateServiceUsec(op);
+    if (op->m_attr.deadline != 0 && finish > op->m_attr.deadline) {
+        if (op->m_attr.priority > worstMissed) {
+            worstMissed = op->m_attr.priority;
+            missCount = 1;
+        } else if (op->m_attr.priority == worstMissed) {
+            ++missCount;
+        }
+    }
+    return finish;
+}
+
+// @func 0x005FD1D0 fios::scheduler::insertOp
+// Every insertion point is tried: the queue is simulated from now with the
+// op at that point and scored by the highest priority that misses its
+// deadline, then by how many miss at that priority. The best point wins;
+// among equal points the one the priority / deadline order gives is kept,
+// else the latest (first come, first served). An op without a deadline gets
+// one far in the future first.
+void Scheduler::InsertOp(Op* op)
+{
+    if (op->m_attr.deadline == 0)
+        op->m_attr.deadline = plat::GetSystemTimeUsec() + kNoDeadlineUsec;
+    std::vector<Op*>& queue = m_state->queue;
+    const uint64_t now = plat::GetSystemTimeUsec();
+    size_t natural = queue.size();
+    for (size_t i = 0; i < queue.size(); ++i) {
+        if (ServeBefore(op, queue[i])) {
+            natural = i;
+            break;
+        }
+    }
+    size_t best = queue.size();
+    int8_t bestWorst = 127;
+    uint32_t bestCount = UINT32_MAX;
+    bool bestIsNatural = false;
+    for (size_t position = 0; position <= queue.size(); ++position) {
+        int8_t worst = -128;
+        uint32_t count = 0;
+        uint64_t clock = now;
+        for (size_t i = 0; i <= queue.size(); ++i) {
+            const Op* current = i == position ? op : queue[i < position ? i : i - 1];
+            clock = SimulateOp(current, clock, worst, count);
+        }
+        const bool better = worst < bestWorst || (worst == bestWorst && count < bestCount);
+        const bool tie = worst == bestWorst && count == bestCount;
+        if (better || (tie && !bestIsNatural)) {
+            best = position;
+            bestWorst = worst;
+            bestCount = count;
+            bestIsNatural = position == natural;
+        }
+    }
+    queue.insert(queue.begin() + std::ptrdiff_t(best), op);
+}
+
+// @func 0x00601190 fios::scheduler::cancelOpList
+// Each op is marked cancelled and completed (its callback runs); waiters
+// see it done.
+void Scheduler::CancelQueuedOps()
+{
+    std::vector<Op*> cancelled;
+    {
+        std::lock_guard<std::mutex> guard(m_state->lock);
+        cancelled.swap(m_state->queue);
+        for (Op* op : cancelled) {
+            op->m_cancelled = true;
+            op->m_error = kError_Cancelled;
+        }
+    }
+    for (Op* op : cancelled) {
+        RetireOp(op, op->m_path);
+        Complete(op);
+    }
+}
+
+// @func 0x00600B20 fios::scheduler::retireOp
+void Scheduler::RetireOp(Op* op, const std::string& path)
+{
+    if (op->m_kind == OpKind::Close && op->m_cancelled && op->m_handle) {
+        ReleaseHandle(op->m_handle);
+        op->m_handle = nullptr;
+    }
+    if (trace::IsEnabled())
+        trace::OpCompleted(int32_t(op->m_id), op->m_error, path.c_str());
+}
 
 // @func 0x005FC90C fios::Scheduler::GetDefault
 Scheduler* Scheduler::GetDefault()
@@ -149,18 +307,19 @@ Scheduler::Scheduler(Media* media) : m_state(std::make_unique<State>())
     m_state->worker = std::thread([this] { Run(); });
 }
 
+// @func 0x00601E58 fios::scheduler::~scheduler
+// Stops accepting ops, cancels what is still queued, stops the I/O thread,
+// takes the media stack down and prints the statistics.
 Scheduler::~Scheduler()
 {
     {
         std::lock_guard<std::mutex> guard(m_state->lock);
         m_state->accepting = false;
+    }
+    CancelQueuedOps();
+    {
+        std::lock_guard<std::mutex> guard(m_state->lock);
         m_state->quit = true;
-        for (Op* op : m_state->queue) {
-            op->m_cancelled = true;
-            op->m_done = true;
-            op->m_error = kError_Cancelled;
-        }
-        m_state->queue.clear();
     }
     m_state->wake.notify_all();
     m_state->finished.notify_all();
@@ -176,6 +335,15 @@ Scheduler::~Scheduler()
         delete handle;
     for (Op* op : m_state->freeOps)
         delete op;
+    if (m_state->completedOps != 0) {
+        platform::Log("Scheduler shutting down\n");
+        platform::Log("  Total ops completed: %d\n", int(m_state->completedOps));
+        platform::Log("  Ops completed by overlap: %d\n", int(m_state->completedByOverlap));
+        platform::Log("  Emax = %lld ms\n", (long long)(m_state->maxErrorUsec / 1000));
+        platform::Log("  Variables:\n");
+        for (int i = 0; i < kVar_Count; ++i)
+            platform::Log("  %s = %lld us\n", kVariableNames[i], (long long)m_state->weights[i]);
+    }
 }
 
 // @func 0x005FE29C fios::scheduler::createSchedulerForMedia
@@ -310,7 +478,7 @@ Op* Scheduler::Submit(Op* op)
     {
         std::lock_guard<std::mutex> guard(m_state->lock);
         op->m_sequence = m_state->nextSequence++;
-        m_state->queue.push_back(op);
+        InsertOp(op);
     }
     m_state->wake.notify_one();
     return op;
@@ -761,12 +929,22 @@ void Scheduler::Run()
             m_state->wake.wait(guard, [this] { return HasWork(); });
             if (m_state->quit)
                 return;
-            auto best = std::min_element(m_state->queue.begin(), m_state->queue.end(), &Scheduler::ServeBefore);
-            op = *best;
-            m_state->queue.erase(best);
+            op = m_state->queue.front();
+            m_state->queue.erase(m_state->queue.begin());
             m_state->running = op;
         }
+        const bool coveredByOverlap = IsReadOp(op->m_kind) && op->m_requested != 0 &&
+                                      op->m_sharedFront + op->m_sharedBack >= op->m_requested;
+        const uint64_t started = plat::GetSystemTimeUsec();
         Execute(op);
+        if (op->m_kind != OpKind::Task && !op->m_cancelled)
+            LearnServiceTime(op, plat::GetSystemTimeUsec() - started);
+        {
+            std::lock_guard<std::mutex> guard(m_state->lock);
+            ++m_state->completedOps;
+            if (coveredByOverlap)
+                ++m_state->completedByOverlap;
+        }
         if (IsReadOp(op->m_kind) && op->m_error == kError_None) {
             std::lock_guard<std::mutex> guard(m_state->lock);
             for (Op* queued : m_state->queue)
@@ -788,16 +966,12 @@ void Scheduler::Execute(Op* op)
         trace::OpPhase(trace::PhaseExecute(), int32_t(op->m_id), kind, op->m_offset, int64_t(op->m_requested),
                        op->m_path.c_str());
     }
-    struct CompletionTrace {
-        const Op* op; std::string path;
-        ~CompletionTrace()
-        {
-            if (trace::IsEnabled())
-                trace::OpCompleted(int32_t(op->m_id), op->m_error, path.c_str());
-        }
+    struct Retire {
+        Scheduler* scheduler; Op* op; std::string path;
+        ~Retire() { scheduler->RetireOp(op, path); }
     };
     // The handle (and its path) is gone after a close completes.
-    CompletionTrace completionTrace{ op, op->m_path };
+    Retire retire{ this, op, op->m_handle && op->m_path.empty() ? op->m_handle->Path() : op->m_path };
     if (op->m_cancelRequested) {
         op->m_cancelled = true;
         op->m_error = kError_Cancelled;
@@ -814,6 +988,14 @@ void Scheduler::Execute(Op* op)
             return file->Read(out, bytes);
         };
         // Only the I/O thread reads, so the cache cannot change under us.
+        if (cache::DiskCache* diskCache = m_state->diskCache.get();
+            diskCache && !(op->m_attr.opFlags & kOpFlag_NoCache)) {
+            StatInfo stat;
+            const bool statOk = GetMedia()->Stat(path, stat) == kError_None;
+            return diskCache->Read(path.c_str(), statOk ? int64_t(stat.modifiedTime) : -1,
+                                   statOk ? int64_t(stat.size) : -1, offset, dst, length,
+                                   uint16_t(op->m_attr.opFlags), fill, int32_t(op->m_id));
+        }
         cache::BlockCache* blockCache = m_state->cache.get();
         if (blockCache && !(op->m_attr.opFlags & kOpFlag_NoCache))
             return blockCache->Read(path.c_str(), 0, file->Size(), offset, dst, length, uint16_t(op->m_attr.opFlags),
@@ -861,7 +1043,7 @@ void Scheduler::Execute(Op* op)
         const uint64_t end = op->m_requested - op->m_sharedBack;
         uint64_t got = 0;
         if (end > begin)
-            got = readRange(file, op->m_path, op->m_offset + begin, static_cast<uint8_t*>(op->m_dst) + begin,
+            got = readRange(file, op->m_handle ? op->m_handle->Path() : op->m_path, op->m_offset + begin, static_cast<uint8_t*>(op->m_dst) + begin,
                             end - begin);
         const uint64_t total = (got == end - begin) ? op->m_requested : begin + got;
         {
@@ -881,6 +1063,8 @@ void Scheduler::Execute(Op* op)
                                                                      : 0;
         if (m_state->cache)
             m_state->cache->Flush(op->m_path.c_str());
+        if (m_state->diskCache)
+            m_state->diskCache->Flush(op->m_path.c_str());
         {
             std::lock_guard<std::mutex> guard(m_state->lock);
             op->m_fulfilled = written;
@@ -912,6 +1096,8 @@ void Scheduler::Execute(Op* op)
     case OpKind::Unlink:
         if (m_state->cache)
             m_state->cache->Flush(op->m_path.c_str());
+        if (m_state->diskCache)
+            m_state->diskCache->Flush(op->m_path.c_str());
         op->m_error = media->Unlink(op->m_path);
         return;
     case OpKind::Resolve:
@@ -924,7 +1110,7 @@ void Scheduler::Execute(Op* op)
             op->m_error = kError_BadPath;
             return;
         }
-        if (m_state->cache) {
+        if (m_state->cache || m_state->diskCache) {
             const uint64_t fileSize = uint64_t(std::max<int64_t>(0, file->Size()));
             const uint64_t end = op->m_requested ? std::min(fileSize, op->m_offset + op->m_requested) : fileSize;
             std::vector<uint8_t> scratch(kPrefetchChunk);
@@ -955,6 +1141,20 @@ void Scheduler::SetCache(uint32_t blockSize, int blockCount)
         blockCount > 0 && blockSize > 0 ? new cache::BlockCache(blockSize, blockCount) : nullptr);
     WaitAndDelete(RunTask(nullptr, [this, replacement]() -> uint32_t {
         m_state->cache = replacement;
+        return kError_None;
+    }));
+}
+
+void Scheduler::SetDiskCache(const char* directory, uint32_t blockSize, int blockCount)
+{
+    std::shared_ptr<cache::DiskCache> replacement;
+    if (directory && *directory && blockSize > 0 && blockCount > 0) {
+        replacement = std::make_shared<cache::DiskCache>(directory, blockSize, blockCount);
+        if (!replacement->IsValid())
+            replacement.reset();
+    }
+    WaitAndDelete(RunTask(nullptr, [this, replacement]() -> uint32_t {
+        m_state->diskCache = replacement;
         return kError_None;
     }));
 }

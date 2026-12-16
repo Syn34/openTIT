@@ -77,13 +77,6 @@ struct StreamRequestOwner {
     void Configure(int32_t mode, int32_t, int32_t param);
 };
 
-struct ChainLink {
-    ChainLink* next;
-};
-struct ChainOwner {
-    ChainLink* last_0;
-    bool IsTail(ChainLink* chain) const;
-};
 
 // Atomic state word at +0x20 whose low two bits hold a state (0 or 1 here).
 struct AtomicState20 {

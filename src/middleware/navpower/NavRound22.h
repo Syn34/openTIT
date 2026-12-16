@@ -52,25 +52,6 @@ r18::SearchWorkspace* CreateSearchWorkspace(void* owner);
 extern Vec3 g_systemReferenceVector;
 Vec3* GetSystemReferenceVector(Vec3* out);
 
-// Value assignment that the "direct" configuration (system parts +4 -> +0x14) writes straight
-// into the target object (+0x38 -> +0x24) and otherwise routes through the receiver's vtable
-// slot 2.
-struct ValueTarget {
-    uint8_t pad_0[0x24];
-    uint32_t value_24;
-};
-struct ValueCarrier {
-    uint8_t pad_0[0x38];
-    ValueTarget* target_38;
-};
-struct ValueRouter {
-    virtual void Slot0() {}
-    virtual void Slot1() {}
-    virtual void Route(ValueCarrier* carrier, uint32_t value) = 0;
-    void Assign(ValueCarrier* carrier, uint32_t value);
-};
-extern bool g_directValueAssign;  // NOTE: system->+8->+4->+0x14
-
 // Object (vtable 0x00F2C548) owning one heap block and an optional list table.
 struct ListTableHolder {
     virtual ~ListTableHolder();

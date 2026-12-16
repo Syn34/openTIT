@@ -1,0 +1,173 @@
+// Point-to-point custom links: link half creation, the point link type and its API.
+#include "middleware/navpower/NavPointLink.h"
+
+#include <cmath>
+#include <new>
+
+#include "middleware/navpower/NavLocked.h"
+#include "middleware/navpower/NavRound18.h"
+#include "middleware/navpower/NavRound8.h"
+#include "middleware/navpower/NavSmall2.h"
+#include "middleware/navpower/NavSmall3.h"
+#include "middleware/navpower/NavSpace.h"
+#include "middleware/navpower/NavSpaces.h"
+#include "middleware/navpower/NavSpatial.h"
+
+namespace navpower::r23 {
+
+namespace {
+float Distance(const Vec3& a, const Vec3& b) {
+    const float dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
+    return std::sqrt(dx * dx + dy * dy + dz * dz);
+}
+
+CustomLinkHalf* NewHalf(LinkType& type, area::Area& owner, const small3::Segment& segment,
+                        spatial::SpaceGraphs& layer, uint32_t extraFlags) {
+    void* memory = r8::Memory().Allocate(sizeof(CustomLinkHalf), r8::g_listCategory);
+    auto* half = new (memory) CustomLinkHalf();
+    half->entry_8 = segment;
+    half->owner_20 = &owner;
+    half->partner_24 = nullptr;
+    half->next_28 = nullptr;
+    half->flags_2C = kLinkHalfEnabled | extraFlags;
+    half->type_30 = &type;
+    half->layer_34 = &layer;
+    half->registered_38 = nullptr;
+    return half;
+}
+}  // namespace
+
+void CustomLinkHalf::Destroy() {
+    this->~CustomLinkHalf();
+    r8::Memory().Free(this);
+}
+
+// @func 0x0060F154 CreateLinkHalves
+LinkHalf* CreateLinkHalves(LinkType& type, area::Area& from, area::Area& to, const small3::Segment& entry,
+                           const small3::Segment& exit, spatial::SpaceGraphs& layer,
+                           islands::IslandRefreshList& pending) {
+    CustomLinkHalf* in = NewHalf(type, from, entry, layer, 0);
+    CustomLinkHalf* out = NewHalf(type, to, exit, layer, kLinkHalfExit);
+    if (!type.bidirectional_28) out->flags_2C |= kLinkHalfOneWayBlocked;
+    if (&from == &to) {
+        in->flags_2C |= kLinkHalfSameArea;
+        out->flags_2C |= kLinkHalfSameArea;
+    }
+    in->partner_24 = out;
+    out->partner_24 = in;
+    in->next_28 = from.links_8;
+    from.links_8 = in;
+    out->next_28 = to.links_8;
+    to.links_8 = out;
+    if (!type.enabled_58) {
+        in->flags_2C &= ~kLinkHalfEnabled;
+        out->flags_2C &= ~kLinkHalfEnabled;
+    }
+    type.links_C.PushBack(in);
+
+    const uint32_t fromIsland = islands::IslandOf(from), toIsland = islands::IslandOf(to);
+    if (fromIsland != toIsland) {
+        islands::QueueIslandRefresh(pending, fromIsland, &from);
+        islands::QueueIslandRefresh(pending, toIsland, &to);
+    }
+    LinkListener& listener = *layer.searchWorkspace_4020;
+    if (api::System().parts_8->planner_4->lazyEdgeCosts_14) {
+        listener.OnLinkHalfAdded(in);
+        listener.OnLinkHalfAdded(out);
+    } else {
+        listener.InvalidateCache();
+    }
+    return in;
+}
+
+// @func 0x00610410 PointLinkType::GenerateLinks
+void PointLinkType::GenerateLinks(spatial::SpaceGraphs& layer, void* pending) {
+    const spatial::AreaFilter anyArea{0, 0, 0xFFFFFFFFu};
+    const area::Area* from = spatial::FindClosestArea(layer, start_64, &anyArea, maxSnapDist_34);
+    const area::Area* to = spatial::FindClosestArea(layer, end_70, &anyArea, maxSnapDist_34);
+    if (!from || !to) return;
+    const Vec3 entry = spatial::ClosestPointOnArea(*from, start_64, nullptr);
+    const Vec3 exit = spatial::ClosestPointOnArea(*to, end_70, nullptr);
+    if (Distance(entry, start_64) >= maxSnapDist_34 || Distance(exit, end_70) >= maxSnapDist_34) return;
+
+    // The halves of a point link enter and leave through single points.
+    const small3::Segment entrySegment{entry, entry};
+    const small3::Segment exitSegment{exit, exit};
+    auto& fromArea = const_cast<area::Area&>(*from);
+    auto& toArea = const_cast<area::Area&>(*to);
+    if (pending) {
+        CreateLinkHalves(*this, fromArea, toArea, entrySegment, exitSegment, layer,
+                         *static_cast<islands::IslandRefreshList*>(pending));
+        return;
+    }
+    islands::IslandRefreshList refresh;
+    CreateLinkHalves(*this, fromArea, toArea, entrySegment, exitSegment, layer, refresh);
+    if (layer.regions_14) islands::RefreshLinkData(*layer.regions_14, refresh);
+    // NOTE: the original then calls an empty layer hook (0x006150D0).
+}
+
+// Same rule as FartherEndpoint (0x00610094, vtable slot 3).
+Vec3 PointLinkType::ExitPoint(const Vec3& entry) const {
+    return Distance(start_64, entry) < Distance(end_70, entry) ? end_70 : start_64;
+}
+
+// @func 0x00A6A418 PointLinkType::EntryEdge
+void PointLinkType::EntryEdge(Vec3 out[2]) const { out[0] = out[1] = start_64; }
+
+// Slot 5 (0x00A6A5CC, tagged as PointBounds::FromPosition).
+void PointLinkType::ExitEdge(Vec3 out[2]) const { out[0] = out[1] = end_70; }
+
+void StoreLinkData(LinkType& type, const replay::LinkData& data) {
+    type.layers_20 = data.layerMask;
+    type.entryMode_24 = static_cast<int32_t>(data.type);  // NOTE: LinkData::type
+    type.bidirectional_28 = data.bidirectional;
+    type.typeBits_2C = data.linkUsageFlags;
+    type.cost_30 = data.penaltyMult;
+    type.maxSnapDist_34 = data.maxSnapDist;
+    type.approachRange_38 = data.mayUseDist;
+    type.jumpReach_3C = data.mustUseDist;
+    type.exactApproach_40 = data.stopToUseLink;
+    type.userData_48 = data.userData;
+    type.maxSimultaneous_50 = data.flowTune.maxSimultaneous;
+}
+
+// @func 0x0061233C CreatePointLinkType
+PointLinkType* CreatePointLinkType(area::PlanLayerTable& planner, const Vec3& start, const Vec3& end,
+                                   const replay::LinkData& data, uint32_t replayId) {
+    replay::LinkData validated = data;
+    api::ValidateLinkData(&validated);
+    void* memory = r8::Memory().Allocate(sizeof(PointLinkType), r8::g_listCategory);
+    auto* type = new (memory) PointLinkType();
+    type->planner_8 = &planner;
+    type->start_64 = start;
+    type->end_70 = end;
+    StoreLinkData(*type, validated);
+    type->replayId_5C = replayId;
+    type->enabled_58 = true;
+    planner.linkTypes_88.PushBack(type);
+    // Links on every plan layer the type covers that exists already.
+    for (int bit = 0; bit < 32; ++bit)
+        if ((type->layers_20 & (1u << bit)) && planner.layers_8[bit]) type->GenerateLinks(*planner.layers_8[bit], nullptr);
+    return type;
+}
+
+}  // namespace navpower::r23
+
+namespace navpower::api {
+
+// NOTE: no lock is taken here in the original; with profiling enabled it also times the call.
+// @func 0x0062C33C CreateLink
+r23::LinkType* CreateLink(const small3::SharedRef& space, const small::Vec3& start, const small::Vec3& end,
+                          const replay::LinkData& data) {
+    PlannerSettings& settings = *System().parts_8->planner_4;
+    const uint32_t replayId = ++settings.nextLinkId_30;
+    replay::LogCreateLink(reinterpret_cast<replay::SpaceHandle>(&space), replayId, &start, &end, &data);
+    const area::Space* spaceObj = spaces::SpaceOf(space);
+    if (!spaceObj) return nullptr;
+    const small::Vec3 localStart = small3::TransformPoint(spaceObj->transform_7C, start);
+    const small::Vec3 localEnd = small3::TransformPoint(spaceObj->transform_7C, end);
+    auto* planner = const_cast<area::PlanLayerTable*>(spaceObj->PlanLayers());
+    return r23::CreatePointLinkType(*planner, localStart, localEnd, data, replayId);
+}
+
+}  // namespace navpower::api

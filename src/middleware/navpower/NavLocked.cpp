@@ -50,6 +50,20 @@ void LinkSetLayerMask(r23::LinkType* link, uint32_t layerMask) {
     link->SetLayers(layerMask);
 }
 
+// @func 0x0062E4AC LinkEnable
+void LinkEnable(r23::LinkType* link, bool enable) {
+    NavLock lock;
+    replay::LogLinkEnable(link->replayId_5C, enable);
+    link->Enable(enable);
+}
+
+// @func 0x0062E2B4 LinkSetData
+void LinkSetData(r23::LinkType* link, const replay::LinkData& data) {
+    NavLock lock;
+    replay::LogLinkSetLinkData(link->replayId_5C, &data);
+    link->SetLinkData(data);
+}
+
 // NOTE: no lock is taken here in the original (the caller holds it).
 // @func 0x00629F20 DestroyLink
 void DestroyLink(r23::LinkType* link) {

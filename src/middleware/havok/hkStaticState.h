@@ -8,13 +8,14 @@ namespace hk {
 
 // hkOptionalComponent: a component the application may link in or leave out (a
 // simulation type, a broad phase, a collision agent...). Start-up clears both flags;
-// linking the component sets isLinked, using it sets isUsed.
+// registering it (hk::RegisterCheckUtil::registerComponent) links it into the list of
+// linked components and sets isRegistered; using it sets isUsed.
 // NOTE: the type name is not in the binary; it follows Havok's convention.
 struct OptionalComponent {
     const char* name;
-    void (*hook)() = nullptr;
-    bool isLinked = false;
-    bool isUsed = false;
+    OptionalComponent* next = nullptr;   // +0x04
+    bool isUsed = false;                 // +0x08
+    bool isRegistered = false;           // +0x09
 };
 
 extern OptionalComponent hkpSimulationComponent;

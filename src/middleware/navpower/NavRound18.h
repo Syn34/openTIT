@@ -52,16 +52,6 @@ struct RecordTable {
 };
 
 
-// Object with a heap array of entries and a scratch buffer (vtable 0x00F2C138).
-class BufferedList : public small::Base00F2C190 {
-public:
-    ~BufferedList() override;
-
-private:
-    HeapArray<uint32_t> items_4;
-    uint8_t pad_14[0x24 - 0x14];
-    void* buffer_24 = nullptr;
-};
 
 // Distance along the 2D ray (origin, unit dir; x/y only) at which it enters the circle,
 // or g_rayMissDistance when the ray's line misses it.
@@ -363,6 +353,7 @@ struct LinkNode {
     CacheEnd* ends_8[2];
     HeapArray<CacheEntry*> entries_10;
     r23::LinkHalf* half_20;  // the half whose registered_38 is this node
+    uint32_t typeBits_24;    // type bits of the half's link
 };
 
 // Search workspace (vtable 0x00F2C248): two arrays and three node pools
@@ -394,6 +385,12 @@ struct SearchWorkspace : r23::LinkListener {
     void ReleaseLinkNode(LinkNode* node);
     // Slot 6: takes the half's node off the node list and releases it.
     void OnLinkHalfRemoved(r23::LinkHalf* half) override;
+    // Slot 5: with the cache maintained, a newly usable half would get its crossing records.
+    // NOTE: the original fills the cache through the planner 0x006518A4 (not ported); the
+    // port drops the cache instead, so it is rebuilt from scratch.
+    void OnLinkHalfAdded(r23::LinkHalf* half) override;
+    // Slot 7: lazily kept costs update the half's cache node; otherwise the cache is dropped.
+    void OnLinkTypeBitsChanged(r23::LinkHalf* half, uint32_t bits) override;
     // Slot 2 (0x0064E1A0, tagged in NavUtil.h): the cache is no longer maintained.
     void InvalidateCache() override { cacheDisabled_8 = 1; }
     // Slot 3: the transitions through the replaced areas are dropped: pairs naming them in

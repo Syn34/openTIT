@@ -6,7 +6,11 @@
 
 #include "middleware/navpower/NavAsync.h"
 #include "middleware/navpower/NavEdgeWalk.h"
+#include "middleware/navpower/NavLocked.h"
+#include "middleware/navpower/NavPointLink.h"
+#include "middleware/navpower/NavReplaySpecs.h"
 #include "middleware/navpower/NavRound13.h"
+#include "middleware/navpower/NavRound18.h"
 #include "middleware/navpower/NavRound23.h"
 #include "middleware/navpower/NavRound8.h"
 
@@ -175,6 +179,41 @@ void ConnectThroughLink(RegionGraph& graph, const r23::LinkHalf& half) {
     RegionNode* b = to <= spatial::kMaxRegion ? graph.NodeFor(to) : nullptr;
     if (!a || !b || a == b) return;
     Connection(*a, *b).mask_8 |= half.type_30->typeBits_2C;
+}
+
+// @func 0x0066276C OnLinkLinkHalfEnabled
+void OnLinkLinkHalfEnabled(RegionGraph& graph, const r23::LinkHalf& half) {
+    ConnectThroughLink(graph, half);
+    ConnectThroughLink(graph, *half.partner_24);
+}
+
+// @func 0x0066302C OnLinkHalfDisabled
+void OnLinkHalfDisabled(RegionGraph& graph, const r23::LinkHalf& half) {
+    const Area* here = half.owner_20;
+    const Area* there = half.partner_24 ? half.partner_24->owner_20 : nullptr;
+    const uint32_t hereId = IslandOf(*here);
+    const uint32_t thereId = there ? IslandOf(*there) : kNoIsland;
+    if (hereId == thereId) return;
+    IslandRefreshList list;
+    QueueIslandRefresh(list, hereId, here);
+    QueueIslandRefresh(list, thereId, there);
+    RefreshLinkData(graph, list);
+}
+
+// @func 0x0060E7A8 OnLinkHalfUsableChanged
+void OnLinkHalfUsableChanged(r23::LinkHalf* half, bool usable) {
+    spatial::SpaceGraphs& layer = *half->layer_34;
+    r23::LinkListener& listener = *layer.searchWorkspace_4020;
+    if (usable) {
+        OnLinkLinkHalfEnabled(*layer.regions_14, *half);
+        if (api::System().parts_8->planner_4->lazyEdgeCosts_14)
+            listener.OnLinkHalfAdded(half);
+        else
+            listener.InvalidateCache();
+        return;
+    }
+    OnLinkHalfDisabled(*layer.regions_14, *half);
+    if (half->registered_38) listener.OnLinkHalfRemoved(half);
 }
 
 // @func 0x00660A04 BuildIsland
@@ -455,6 +494,52 @@ void LinkType::SetLayers(uint32_t mask) {
     for (int bit = 0; bit < 32; ++bit)
         if ((added & (1u << bit)) && planner_8->layers_8[bit]) GenerateLinks(*planner_8->layers_8[bit], nullptr);
     layers_20 = mask;
+}
+
+namespace {
+// Sets or clears `bit` in a half's flags and reports a change of its usability.
+void SetHalfFlag(LinkHalf* half, uint32_t bit, bool set) {
+    const bool wasUsable = half->Usable();
+    half->flags_2C = set ? (half->flags_2C | bit) : (half->flags_2C & ~bit);
+    if (half->Usable() != wasUsable) islands::OnLinkHalfUsableChanged(half, half->Usable());
+}
+}  // namespace
+
+// @func 0x006106FC LinkType::Enable
+void LinkType::Enable(bool enable) {
+    enabled_58 = enable;
+    for (int32_t i = 0; i < links_C.count; ++i) {
+        LinkHalf* half = links_C.data[i];
+        LinkHalf* partner = half->partner_24;
+        // Both flags change first, then each half reports its own change.
+        const bool halfWas = half->Usable(), partnerWas = partner->Usable();
+        half->flags_2C = enable ? (half->flags_2C | kLinkHalfEnabled) : (half->flags_2C & ~kLinkHalfEnabled);
+        partner->flags_2C = enable ? (partner->flags_2C | kLinkHalfEnabled) : (partner->flags_2C & ~kLinkHalfEnabled);
+        if (half->Usable() != halfWas) islands::OnLinkHalfUsableChanged(half, enable);
+        if (partner->Usable() != partnerWas) islands::OnLinkHalfUsableChanged(partner, enable);
+    }
+}
+
+// @func 0x00612D2C LinkType::SetLinkData
+void LinkType::SetLinkData(const replay::LinkData& data) {
+    if (data.layerMask != layers_20) SetLayers(data.layerMask);
+    if (data.bidirectional != bidirectional_28) {
+        bidirectional_28 = data.bidirectional;
+        // The reverse direction of each link is its partner half.
+        for (int32_t i = 0; i < links_C.count; ++i)
+            SetHalfFlag(links_C.data[i]->partner_24, kLinkHalfOneWayBlocked, !data.bidirectional);
+    }
+    if (data.linkUsageFlags != typeBits_2C) {
+        typeBits_2C = data.linkUsageFlags;
+        for (int32_t i = 0; i < links_C.count; ++i) {
+            LinkHalf* half = links_C.data[i];
+            spatial::SpaceGraphs& layer = *half->layer_34;
+            islands::OnLinkHalfDisabled(*layer.regions_14, *half);
+            layer.searchWorkspace_4020->OnLinkTypeBitsChanged(half, data.linkUsageFlags);
+            layer.searchWorkspace_4020->OnLinkTypeBitsChanged(half->partner_24, data.linkUsageFlags);
+        }
+    }
+    StoreLinkData(*this, data);
 }
 
 }  // namespace navpower::r23

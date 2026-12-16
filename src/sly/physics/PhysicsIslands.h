@@ -13,11 +13,13 @@
 // Fixed and keyframed bodies never join an island (they do not carry motion across).
 #pragma once
 #include <memory>
+#include <mutex>
 #include <utility>
 #include <vector>
 
 namespace sly::physics {
 
+class Action;
 class Body;
 class World;
 
@@ -41,6 +43,9 @@ using IslandEdge = std::pair<const Body*, const Body*>;
 class SimulationIsland {
 public:
     explicit SimulationIsland(World* world);
+    ~SimulationIsland();
+    SimulationIsland(const SimulationIsland&) = delete;
+    SimulationIsland& operator=(const SimulationIsland&) = delete;
 
     World* GetWorld() const { return m_world; }
     const std::vector<Body*>& Entities() const { return m_entities; }
@@ -50,6 +55,15 @@ public:
     void AddEntity(Body* body);
     // Takes `body` out (the last entity fills its slot).
     void RemoveEntity(Body* body);
+
+    // Actions whose bodies live in this island. Removing an action only clears its
+    // slot (an action may be removed while the list is being walked); the list is
+    // compacted later by CleanUpActionList().
+    const std::vector<Action*>& Actions() const { return m_actions; }
+    void AddAction(Action* action);
+    void RemoveAction(Action* action);
+    bool ActionListCleanupNeeded() const { return m_actionListCleanupNeeded; }
+    void CleanUpActionList();
 
     // Joins the island's entities that `edges` connect in `groups` (indexed like
     // Entities()). Returns true as soon as they form one group.
@@ -61,7 +75,12 @@ private:
 
     World* m_world;
     std::vector<Body*> m_entities;
+    std::vector<Action*> m_actions;           // +0x3C
     bool m_active = true;
+    bool m_actionListCleanupNeeded = false;
+    bool m_dirty = false;                     // island needs re-checking
+    bool m_splitCheckRequested = false;
+    int m_dirtyListIndex = -1;                // +0x22: slot in the manager's dirty list
 };
 
 class IslandManager {
@@ -76,6 +95,18 @@ public:
 
     // The island of `body` (null for fixed / keyframed bodies and bodies not seen yet).
     SimulationIsland* IslandOf(const Body* body) const;
+
+    // Takes `body` out of its island; an island left empty is destroyed (and dropped
+    // from the dirty list).
+    void RemoveEntityFromIsland(Body* body);
+
+    // Queues `island` for the end-of-step check (split / clean-up), once.
+    void PutIslandOnDirtyList(SimulationIsland* island);
+    // The same from a worker thread (under the manager's lock).
+    void PutIslandOnDirtyListLocked(SimulationIsland* island);
+    // Asks for `island` to be checked for falling apart at the end of the step.
+    void RequestSplitCheck(SimulationIsland* island);
+    const std::vector<SimulationIsland*>& DirtyIslands() const { return m_dirtyIslands; }
     const std::vector<std::unique_ptr<SimulationIsland>>& Islands() const { return m_islands; }
 
 private:
@@ -86,6 +117,8 @@ private:
 
     World* m_world;
     std::vector<std::unique_ptr<SimulationIsland>> m_islands;
+    std::vector<SimulationIsland*> m_dirtyIslands;   // world +0x40
+    std::mutex m_dirtyListLock;                      // world +0xBC
 };
 
 // The islands of `world` (created on first use) and their release when the world goes.

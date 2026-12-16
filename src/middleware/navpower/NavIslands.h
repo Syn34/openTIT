@@ -39,6 +39,15 @@ void RemoveGraphIslands(RegionGraph& graph, const area::Graph& navGraph);
 // missing) and adds the link's type bits to the connection. No-op when either end has no
 // island or both ends lie in the same island.
 void ConnectThroughLink(RegionGraph& graph, const r23::LinkHalf& half);
+// A link half became usable: ConnectThroughLink for it and for its partner.
+void OnLinkHalfEnabled(RegionGraph& graph, const r23::LinkHalf& half);
+// A link half stopped being usable (or its type bits changed): when it joins two islands,
+// both have their link connections recomputed.
+void OnLinkHalfDisabled(RegionGraph& graph, const r23::LinkHalf& half);
+// Keeps the islands and the layer's search cache in step with a half whose usability
+// changed to `usable`.
+void OnLinkHalfUsableChanged(r23::LinkHalf* half, bool usable);
+
 // Builds a new island from `seed` (which must not belong to one): takes a recycled or fresh id,
 // floods every edge-connected area with the same graph, exclusion bits and inclusion bits,
 // opens connections to every island touched along the way and joins islands across the

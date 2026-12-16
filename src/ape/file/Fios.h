@@ -366,6 +366,10 @@ public:
     // front of reads (the console's scheduler cache); 0 blocks removes it.
     // Reads with OpAttributes::opFlags kOpFlag_NoCache bypass it.
     void SetCache(uint32_t blockSize, int blockCount);
+    // Puts a disk block cache (the console's HDD cache) in host directory
+    // `directory` in front of reads; an empty directory removes it. Blocks
+    // persist between runs. Takes precedence over the RAM cache.
+    void SetDiskCache(const char* directory, uint32_t blockSize, int blockCount);
 
     // Overlays: paths below `logicalPath` are looked up on `media` under
     // `physicalPath` first (newest overlay first), then on the default
@@ -388,6 +392,22 @@ private:
     FileHandle* AllocateHandle(const std::string& path, uint32_t openFlags);
     void ReleaseHandle(FileHandle* handle);
     static bool ShareReadData(const Op* source, Op* target);
+    // Service-time model (see FiosScheduler.cpp).
+    static void ModelInputs(const Op* op, double* inputs);
+    uint64_t EstimateServiceUsec(const Op* op) const;
+    void LearnServiceTime(const Op* op, uint64_t measuredUsec);
+    // Simulates serving `op` from `startUsec`: returns its finish time and,
+    // when it misses its deadline, records its priority in
+    // worstMissed / missCount (highest priority missed, how many at it).
+    uint64_t SimulateOp(const Op* op, uint64_t startUsec, int8_t& worstMissed, uint32_t& missCount) const;
+    // Queues `op` where it causes the fewest (highest priority) deadline
+    // misses. Called with the lock held.
+    void InsertOp(Op* op);
+    // Completes every queued op as cancelled (shutdown).
+    void CancelQueuedOps();
+    // Last step of every op: a cancelled close still releases its handle,
+    // and the completion is traced (`path`: the op's path before it ran).
+    void RetireOp(Op* op, const std::string& path);
     bool HasWork() const;
     void Run();
     void Execute(Op* op);

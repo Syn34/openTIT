@@ -24,9 +24,11 @@ struct LinkListener {
     }
     // Slot 4: `areas` were created by re-carving.
     virtual void OnAreasAdded(const spatial::PodArray<area::Area*>& areas) { (void)areas; }
-    virtual void Slot5() {}
+    // Slot 5: `half` became usable (only called while edge costs are kept lazily).
+    virtual void OnLinkHalfAdded(LinkHalf* half) { (void)half; }
     virtual void OnLinkHalfRemoved(LinkHalf* half) = 0;
-    virtual void Slot7() {}
+    // Slot 7: the type bits of the link `half` belongs to changed to `bits`.
+    virtual void OnLinkTypeBitsChanged(LinkHalf* half, uint32_t bits) { (void)half, (void)bits; }
     // Slot 8: optional custom area planner consulted by PlanAreaPath when the stamp registry
     // asks for it; returns its own area path or null to fall back to the A* search.
     virtual r13::CopiedWordArray* PlanAreaPath(const small::Vec3& from, const area::Area* start,

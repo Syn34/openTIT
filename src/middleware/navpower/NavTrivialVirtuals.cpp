@@ -35,11 +35,7 @@ void Vtbl00F2C190::slot4() {}
 // @func 0x00A6D76C Vtbl00F2C190::slot5
 void Vtbl00F2C190::slot5() {}
 
-// @func 0x00A6D764 Vtbl00F2C138::slot3
-void Vtbl00F2C138::slot3() {}
 
-// @func 0x00A6D770 Vtbl00F2C138::slot6
-void Vtbl00F2C138::slot6() {}
 
 // @func 0x00A6D774 Vtbl00F2C1C8::slot2
 void Vtbl00F2C1C8::slot2() {}

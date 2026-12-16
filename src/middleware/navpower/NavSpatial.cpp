@@ -1573,6 +1573,7 @@ template struct PodArray<edgewalk::WalkRecord>;
 template struct PodArray<const area::Area*>;
 template struct PodArray<area::Area*>;  // island / obstacle area lists
 template struct PodArray<r23::LinkType*>;  // link types touched by an obstacle
+template struct PodArray<r23::LinkHalf*>;  // LinkType::links_C
 template struct PodArray<r30::ClipPlane>;  // obstacle carving regions
 template struct PodArray<r23::DeferringBehaviorObject::HeldRef>;
 template struct PodArray<Mover*>;

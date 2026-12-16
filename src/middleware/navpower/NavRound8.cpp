@@ -57,8 +57,6 @@ ListHeader* NewListHeader() {
 }
 
 
-// @func 0x00627C94 ChildHolder20::ReleaseChild
-void ChildHolder20::ReleaseChild() { small3::CallSlot1IfPresent(child_20); }
 
 // @func 0x00684288 ChildHolder1C::ReleaseAndClear
 void ChildHolder1C::ReleaseAndClear() {

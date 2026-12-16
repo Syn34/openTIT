@@ -14,6 +14,9 @@
 #include "middleware/audio/WwsJob.h"
 #include "middleware/audio/SndRound13.h"
 #include "middleware/audio/SndValloc.h"
+#include "middleware/audio/SndCapture.h"
+#include <chrono>
+#include <thread>
 #include "platform/Platform.h"
 
 namespace snd::r16 {
@@ -1184,6 +1187,33 @@ int32_t InsertRackUnit(BrbSource* unit, BrbSource* anchor, int32_t after) {
                 "same type (SID) within the same rack MUST have unique names.",
                 unit->layout_18->name_8, unit->name_1C);
     return -1;
+}
+
+// @func 0x0070D3D0 RemoveRackUnit
+int32_t RemoveRackUnit(BrbSource* unit, bool wait, void (*onRemoved)(void*), void* arg) {
+    const uint32_t rackIndex = unit->keyHi_10 >> 24;
+    BrbChannel& rack = g_brbChannels[rackIndex];
+    if (!rack.list_0.Contains(&unit->node_0)) return -1;
+    auto unitOf = [](small3::ListNode* n) { return reinterpret_cast<BrbSource*>(n); };  // node_0 is first
+    // Units of this and the earlier racks may feed it: drop their links to its voices.
+    if (rackIndex != 0) {
+        for (uint32_t i = 0; i <= rackIndex; ++i)
+            for (small3::ListNode* n = g_brbChannels[i].list_0.head; n; n = n->next)
+                if (unitOf(n) != unit) UnlinkPoolVoices(unitOf(n), unit);
+    }
+    capture::Capture& capture = capture::g_capture;
+    if (capture.host_5C && static_cast<const void*>(capture.host_5C->voice_18) == unit) capture.Shutdown();
+    // NOTE: brb globals +0x5C is the session clock.
+    valloc::StopRack(&rack, unit, wait, onRemoved, arg, brb::g_brb.decode.words_48[5]);
+    brb::g_brb.decode.activeVoices_154 -= unit->count_98;
+    if (wait) {
+        while (r13::g_brbReportFlags & 2) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            if (!(r13::g_brbReportFlags & 2) || unit->timeout_4C.Expired()) break;
+        }
+    }
+    rack.Remove(unit, brb::g_brb.allocator_2B30);
+    return 0;
 }
 
 // @func 0x0070DE54 BrbChannel::Add

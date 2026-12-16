@@ -165,18 +165,19 @@ void HwVoiceRequestStop(HwVoice* voice, bool immediate) {
 }
 
 // @func 0x0070DFA4 StopRack
-void StopRack(void*, HwVoiceRack* rack, bool flag, uint32_t a, uint32_t b, uint32_t c) {
-    for (uint32_t i = 0; i < rack->count_98; ++i) {
-        if (!(rack->inUse_A4[i / 32] & (1u << (i % 32)))) continue;
-        HwVoice* v = &rack->voices_90[i].voice;
+void StopRack(void*, r16::BrbSource* unit, bool waiting, void (*onRemoved)(void*), void* arg, uint32_t now) {
+    for (uint32_t i = 0; i < unit->count_98; ++i) {
+        if (!(unit->inUse_A4[i / 32] & (1u << (i % 32)))) continue;
+        // NOTE: a pool voice slot starts with the hardware voice (control / play blocks).
+        HwVoice* v = reinterpret_cast<HwVoice*>(&unit->voices_90[i]);
         const bool playing = v->play_14->flags_0.load(std::memory_order_acquire) & 1;
         const float level = v->control_10->level_C;
         if ((playing || level < 0.2f) && level != 1.0e6f) HwVoiceRequestStop(v, true);
     }
-    rack->field_44 = a;
-    rack->field_4C = c;
-    rack->field_48 = b;
-    rack->flags_80.fetch_or(flag ? 6u : 2u);
+    unit->onRemoved_44 = onRemoved;
+    unit->onRemovedArg_48 = arg;
+    unit->timeout_4C.start_4C = static_cast<int32_t>(now);
+    unit->state_80.fetch_or(waiting ? 6u : 2u);
 }
 
 // @func 0x006F1BD0 SynthGetVoicePlaybackLength

@@ -307,15 +307,6 @@ BufferPairF2C740::~BufferPairF2C740() {
 }
 
 
-// @func 0x00628640 BufferAndBlockF2C138::~BufferAndBlockF2C138  (deleting destructor)
-BufferAndBlockF2C138::~BufferAndBlockF2C138() {
-    if (block_24) {
-        r8::Memory().Free(block_24);
-        block_24 = nullptr;
-    }
-    buffer_4.Release();
-}
-
 // @func 0x00684634 BufferAndBlockF2C568::~BufferAndBlockF2C568  (deleting destructor)
 BufferAndBlockF2C568::~BufferAndBlockF2C568() {
     if (block_20) {

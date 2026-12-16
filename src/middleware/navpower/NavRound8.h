@@ -76,11 +76,6 @@ ListHeader* NewListHeader();
 
 
 // ---- batch 2 ----
-struct ChildHolder20 {
-    uint8_t pad[0x20];
-    small3::VirtualObject* child_20;
-    void ReleaseChild();
-};
 struct ChildHolder1C {
     uint8_t pad[0x1C];
     small3::VirtualObject* child_1C;

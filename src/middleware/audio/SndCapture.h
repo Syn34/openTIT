@@ -47,4 +47,7 @@ struct Capture {
 // Mount point async I/O was started on (empty when none).
 extern char g_captureMountPoint[32];  // NOTE: 0x00F8EDE4, length unknown
 
+// The session's capture unit (brb globals +0x2A80). NOTE: kept as its own global.
+extern Capture g_capture;
+
 }  // namespace snd::capture

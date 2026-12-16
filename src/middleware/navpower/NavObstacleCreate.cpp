@@ -9,6 +9,7 @@
 #include "middleware/navpower/NavLocked.h"
 #include "middleware/navpower/NavObstacleCarve.h"
 #include "middleware/navpower/NavObstacles.h"
+#include "middleware/navpower/NavReplayObjects.h"
 #include "middleware/navpower/NavReplaySpecs.h"
 #include "middleware/navpower/NavRound23.h"
 #include "middleware/navpower/NavSmall2.h"
@@ -271,9 +272,53 @@ void PlanLayerTable::PreSimulate(float) {
 namespace navpower::api {
 
 // @func 0x0062AA48 PlannerSettings::Notify
-void PlannerSettings::Notify(Space* space) {
+void PlannerSettings::Notify(void* arg) {
+    auto* space = static_cast<Space*>(arg);
     void* memory = r8::Memory().Allocate(sizeof(area::PlanLayerTable), r8::g_listCategory);
     space->modules_BC.data[kPlannerModule] = new (memory) area::PlanLayerTable(space);
+}
+
+}  // namespace navpower::api
+
+namespace navpower::api {
+
+// @func 0x0062871C PlannerSettings::~PlannerSettings
+PlannerSettings::~PlannerSettings() {
+    spaceTables_4.count = 0;
+    if (spaceTables_4.data) r8::Memory().Free(spaceTables_4.data);
+    spaceTables_4.data = nullptr;
+    spaceTables_4.capacity = 0;
+}
+
+void PlannerSettings::operator delete(void* p) { r8::Memory().Free(p); }
+
+// @func 0x00628640 PlannerSettings::~PlannerSettings  (deleting destructor)
+void PlannerSettings::Destroy() { delete this; }
+
+// @func 0x00A6D764 PlannerSettings::Slot3
+void PlannerSettings::Slot3() {}
+
+// @func 0x00A6D770 PlannerSettings::Update
+void PlannerSettings::Update() {}
+
+// @func 0x00627C94 PlannerSettings::Stop
+void PlannerSettings::Stop() {
+    if (replayPlayer_20) replayPlayer_20->Slot1();  // deleting destructor
+    replayPlayer_20 = nullptr;
+}
+
+// NOTE: the original also registers the NavGraph resource handler with the system's resource
+// manager here (0x00676C64, handler 0x00627E64); the port's resource manager is reached
+// through NavResources.
+// @func 0x0062CAB4 RegisterPlannerModule
+void RegisterPlannerModule() {
+    NavLock lock;
+    void* memory = r8::Memory().Allocate(sizeof(PlannerSettings), r8::g_listCategory);
+    auto* module = new (memory) PlannerSettings();
+    module->spaceTables_4.category = r8::g_listCategory;
+    if (r23::g_systemComponents && !r23::g_systemComponents->slots_0[1])
+        r23::g_systemComponents->slots_0[1] = module;
+    if (System().parts_8 && !System().parts_8->planner_4) System().parts_8->planner_4 = module;
 }
 
 }  // namespace navpower::api

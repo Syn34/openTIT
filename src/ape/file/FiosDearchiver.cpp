@@ -79,6 +79,7 @@ void DearchiverLayer::CloseAllArchives()
 {
     std::unique_lock<std::shared_mutex> guard(m_archiveLock);
     m_archives.clear();
+    file::psarc::BlockBufferPool::Get().FreeAll();
 }
 
 // @func 0x005EFF8C fios::dearchiver::hasArchiveSuffix
@@ -291,6 +292,36 @@ bool DearchiverLayer::IsDirectChild(const Archive& archive, size_t index, const 
     return parentLength == directory.size() && path.compare(0, parentLength, directory) == 0;
 }
 
+// @func 0x005EF428 fios::dearchiver::getChildComponent
+bool DearchiverLayer::ChildComponent(const Archive& archive, size_t index, const std::string& directory,
+                                     std::string* child)
+{
+    const std::string& path = ManifestPath(archive, index);
+    const std::string lead = (directory.empty() || directory == "/") ? std::string() : directory + "/";
+    if (path.compare(0, lead.size(), lead) != 0 || path.size() <= lead.size())
+        return false;
+    if (child) {
+        const size_t end = path.find('/', lead.size());
+        *child = path.substr(lead.size(), end == std::string::npos ? std::string::npos : end - lead.size());
+    }
+    return true;
+}
+
+// @func 0x005F0D8C fios::dearchiver::releaseArchiveMemory
+// NOTE: the console frees each archive's cached TOC buffer here; the PC
+// keeps the TOC parsed and frees the path tables instead.
+void DearchiverLayer::ReleaseArchiveTables()
+{
+    std::shared_lock<std::shared_mutex> guard(m_archiveLock);
+    std::lock_guard<std::mutex> manifestGuard(m_manifestLock);
+    for (auto& archive : m_archives) {
+        archive->pathTable.clear();
+        archive->pathTable.shrink_to_fit();
+        archive->pathIndex.clear();
+        archive->pathIndex.shrink_to_fit();
+    }
+}
+
 // @func 0x005F4F90 fios::dearchiver::executeReadDirectory
 // The entries of a directory inside an archive (addressed through the mount
 // prefix): files directly in it, then its subdirectories, each once.
@@ -316,19 +347,17 @@ uint32_t DearchiverLayer::ReadDirEntry(const std::string& path, uint32_t index, 
         // Children: files directly inside, and the first path component of
         // anything deeper (sorted order keeps each subdirectory together).
         std::vector<DirEntry> children;
-        const std::string lead = directory.empty() ? std::string() : directory + "/";
         for (size_t i = 0; i < archive.pathTable.size(); ++i) {
-            const std::string& entryPath = ManifestPath(archive, i);
-            if (entryPath.compare(0, lead.size(), lead) != 0)
+            std::string sub;
+            if (!ChildComponent(archive, i, directory, &sub))
                 continue;
             if (IsDirectChild(archive, i, directory)) {
                 DirEntry entry;
-                entry.name = entryPath.substr(lead.size());
+                entry.name = sub;
                 entry.size = archive.psarc->EntrySize(archive.pathIndex[i]);
                 children.push_back(std::move(entry));
                 continue;
             }
-            const std::string sub = entryPath.substr(lead.size(), entryPath.find('/', lead.size()) - lead.size());
             if (children.empty() || !children.back().isDirectory || children.back().name != sub) {
                 DirEntry entry;
                 entry.name = sub;

@@ -76,7 +76,8 @@ struct DecodeState {
     uint32_t field_138;
     uint8_t pad_13C[0x14C - 0x13C];
     uint32_t field_14C;
-    uint8_t pad_150[0x158 - 0x150];
+    uint32_t pad_150;
+    uint32_t activeVoices_154;  // voices of all rack units (brb globals +0x154)
     uint32_t field_158;
     void Reset();
 };

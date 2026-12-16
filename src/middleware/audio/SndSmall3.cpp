@@ -97,6 +97,13 @@ void NodeList::InsertBefore(ListNode* node, ListNode* pos) {
     }
 }
 
+// @func 0x0070DB90 NodeList::Contains
+bool NodeList::Contains(const ListNode* node) const {
+    if (!node) return false;
+    while (node->prev) node = node->prev;
+    return node == head;
+}
+
 // @func 0x0070D940 NodeList::InsertAfter
 void NodeList::InsertAfter(ListNode* node, ListNode* pos) {
     ++count;

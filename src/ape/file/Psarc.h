@@ -18,6 +18,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <condition_variable>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -126,6 +127,66 @@ bool IsRangeStored(const BlockTableView& table, const TocEntryView& entry, uint6
 
 } // namespace psarc
 
+namespace psarc {
+
+// The dearchiver's three shared block buffers (decoded blocks and the raw
+// bytes of compressed ones), so streams reading the same block of an
+// archive decode it once. A buffer being filled is waited for; a filled one
+// is shared by any number of readers. At most two buffers hold decoded
+// blocks so the raw read of a compressed block always finds one.
+class BlockBufferPool {
+public:
+    static constexpr int kSlots = 3;
+    struct Key {
+        const void* archive = nullptr;
+        uint64_t block = 0;           // archive block index
+        bool compressed = false;      // raw bytes rather than decoded data
+        bool operator==(const Key& o) const
+        {
+            return archive == o.archive && block == o.block && compressed == o.compressed;
+        }
+    };
+
+    static BlockBufferPool& Get();
+
+    // A filled buffer holding `key` (now shared by the caller), else -1.
+    int Find(const Key& key);
+    // A buffer for `key` of at least `size` bytes. With `lookupFirst`, a
+    // filled buffer already holding `key` is returned instead (*found =
+    // true, shared); otherwise the buffer comes back for filling.
+    int Acquire(const Key& key, size_t size, bool lookupFirst, bool* found);
+    // The filler is done: waiters can read the buffer.
+    void Publish(int slot);
+    // Drops the caller's use; `keep` = the contents stay valid for lookups.
+    void Release(int slot, bool keep);
+    void ReleasePair(int (&slots)[2], bool keep);
+    // Forgets every buffer holding a block of `archive`.
+    void Invalidate(const void* archive);
+    // Frees the buffers (the dearchiver going away).
+    void FreeAll();
+
+    uint8_t* Data(int slot) { return m_slots[slot].buffer.data(); }
+    size_t& Length(int slot) { return m_slots[slot].length; }
+
+private:
+    struct Slot {
+        std::vector<uint8_t> buffer;
+        size_t length = 0;
+        Key key;
+        bool keyValid = false;
+        int readers = 0;
+        int fillers = 0;
+    };
+    bool AllocateBuffer(Slot& slot, size_t size);
+    int FindLocked(const Key& key, std::unique_lock<std::mutex>& guard);
+
+    std::mutex m_lock;
+    std::condition_variable m_changed;
+    Slot m_slots[kSlots];
+};
+
+} // namespace psarc
+
 class PsarcArchive {
 public:
     enum Flags : uint32_t {
@@ -164,6 +225,8 @@ private:
     bool ReadRaw(uint64_t offset, void* dst, size_t bytes);
     // Decodes block `block` of `entry`, whose uncompressed length is `length`.
     bool DecodeBlock(const Entry& entry, uint32_t block, uint8_t* dst, size_t length);
+    // The decoding itself, without the shared buffers.
+    bool DecodeBlockDirect(const Entry& entry, uint32_t block, uint8_t* dst, size_t length);
     std::vector<uint8_t> ReadWholeEntry(const Entry& entry);
 
     std::unique_ptr<plat::File> m_file;

@@ -50,6 +50,8 @@ struct NodeList {
     void InsertBefore(ListNode* node, ListNode* pos);
     void InsertAfter(ListNode* node, ListNode* pos);
     void Remove(ListNode* node);
+    // Whether `node` is linked into this list (its chain of predecessors starts at head).
+    bool Contains(const ListNode* node) const;
 };
 
 // Triangle wave over a 2048-step phase, amplitude +-32767 (0 at phase 0).

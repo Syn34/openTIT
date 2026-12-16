@@ -10,6 +10,7 @@
 #include <mutex>
 
 #include "middleware/navpower/NavArray.h"
+#include "middleware/navpower/NavComponent.h"
 #include "middleware/navpower/NavMoverTypes.h"
 #include "middleware/navpower/NavRefs.h"
 #include "middleware/navpower/NavReplay.h"
@@ -44,7 +45,7 @@ private:
 };
 
 // ---- global settings blocks reached from the system object ---------------------------
-struct PlannerSettings {
+struct PlannerSettings final : r23::Component {
     // Planner modules of every live space (appended by Notify).
     HeapArray<area::PlanLayerTable*> spaceTables_4{};
     // NOTE: also the EnableHighQualityPathing flag: switching it rescales every layer's
@@ -52,20 +53,39 @@ struct PlannerSettings {
     // Set: edge costs are not kept up to date (loaded graphs drop them, carving leaves them
     // unknown) and carving an obstacle also refreshes its neighbours' links. NOTE: name guessed.
     bool lazyEdgeCosts_14 = false;
-    // Replay player of planner records (created by Start, deleted through ChildHolder20).
+    uint32_t field_18 = 0;
+    bool field_1C = false;
+    // Replay player of planner records (created by Start, deleted by Stop).
     replay::Player* replayPlayer_20 = nullptr;
+    // Heap block of the original (+0x24): twelve flags and a word that starts at -1.
+    struct Flags {
+        uint8_t flags[12] = {};
+        uint8_t field_C = 0;
+        int32_t field_10 = -1;
+    } flags_24;
+    float navgraphConnectionDist_28 = -1.0f;
+    uint32_t field_2C = 0;
+    uint32_t nextLinkId_30 = 0;      // replay id of the last link created
     uint32_t nextObstacleId_34 = 0;  // replay id of the next obstacle
-    uint32_t field_3C = 0;           // NOTE: cleared by Start; meaning unknown
     bool aggressiveLinkSnapping_38 = false;
     bool multiNavGraphStreamConnections_39 = false;
-    float navgraphConnectionDist_28 = 0;
+    uint8_t field_3A = 0, field_3B = 0;
+    uint32_t field_3C = 0;           // NOTE: cleared by Start; meaning unknown
 
+    ~PlannerSettings();
+    static void operator delete(void* p);
+    void Slot0() override {}  // see ~PlannerSettings
+    void Destroy() override;
     // Module start: creates the planner replay player (registered as the planner record
     // decoder).
-    void Start();
-    // Component notification for a new space: creates its planner module (module slot 1)
-    // and adds it to spaceTables_4.
-    void Notify(Space* space);
+    void Start() override;
+    void Slot3() override;
+    // Module stop: deletes the replay player.
+    void Stop() override;
+    // Component notification for a new space (Space*): creates its planner module (module
+    // slot 1).
+    void Notify(void* space) override;
+    void Update() override;
 };
 // Heap array of (replay id, object) pairs kept by a module.
 struct IdObjectMap {
@@ -156,12 +176,19 @@ SystemView& System();
 // (component 3 / 4) unless a module is already there. Both run under the system lock.
 void RegisterNavigatorModule();
 void RegisterMoverModule();
+// Creates the planner module and installs it as system component 1 (planner_4) unless a
+// module is already there; runs under the system lock.
+void RegisterPlannerModule();
 
 void EnableAggressiveLinkSnapping(bool enable);
 void EnableMultiNavGraphStreamConnections(bool enable);
 void EnableHighQualityPathing(bool enable);
 // Public link API: moves the link onto the plan layers in `layerMask`.
 void LinkSetLayerMask(r23::LinkType* link, uint32_t layerMask);
+// Enables or disables every link of `link` (logged for replay).
+void LinkEnable(r23::LinkType* link, bool enable);
+// Applies new settings to `link` (logged for replay).
+void LinkSetData(r23::LinkType* link, const replay::LinkData& data);
 // Public link API: destroys the link (null is ignored).
 void DestroyLink(r23::LinkType* link);
 // Public link API: the link's entry and exit edges in world coordinates. False (edges set

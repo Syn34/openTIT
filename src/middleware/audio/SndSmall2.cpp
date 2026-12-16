@@ -178,13 +178,6 @@ void StreamRequestOwner::Configure(int32_t mode, int32_t, int32_t param) {
     r->field_28 = -1;
 }
 
-// @func 0x0070DB90 ChainOwner::IsTail
-bool ChainOwner::IsTail(ChainLink* chain) const {
-    if (!chain) return false;
-    while (chain->next) chain = chain->next;
-    return chain == last_0;
-}
-
 // @func 0x0070DC88 AtomicState20::SetActive
 void AtomicState20::SetActive(bool active) {
     uint32_t cur = word_20.load();

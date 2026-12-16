@@ -1190,8 +1190,13 @@ void ObjectDict::setInt64(const MemberDecl* member, std::int64_t value)
 
 void WorldDict::Tracker::trackObject(ObjectDict* object)
 {
+    trackObject(object, object->getClass());
+}
+
+void WorldDict::Tracker::trackObject(ObjectDict* object, const ClassDict* cls)
+{
     hk::MemoryAllocator& alloc = hk::ContainerHeapAllocator::s_alloc;
-    const auto classKey = std::uint64_t(reinterpret_cast<std::uintptr_t>(object->getClass()));
+    const auto classKey = std::uint64_t(reinterpret_cast<std::uintptr_t>(cls));
     const int previous = int(std::int64_t(lastObjectOfClass.getWithDefault(classKey, std::uint64_t(-1))));
 
     int slot = firstFreeSlot;
@@ -1207,7 +1212,7 @@ void WorldDict::Tracker::trackObject(ObjectDict* object)
         firstObject = object;
 }
 
-void WorldDict::Tracker::untrackObject(ObjectDict* object, const ClassDict* cls)
+bool WorldDict::Tracker::untrackObject(ObjectDict* object, const ClassDict* cls)
 {
     hk::MemoryAllocator& alloc = hk::ContainerHeapAllocator::s_alloc;
     const auto classKey = std::uint64_t(reinterpret_cast<std::uintptr_t>(cls));
@@ -1218,7 +1223,7 @@ void WorldDict::Tracker::untrackObject(ObjectDict* object, const ClassDict* cls)
         slot = objects[slot].previous;
     }
     if (slot == -1)
-        return;
+        return false;
     const int previous = objects[slot].previous;
     if (newer != -1) {
         objects[newer].previous = previous;
@@ -1229,6 +1234,7 @@ void WorldDict::Tracker::untrackObject(ObjectDict* object, const ClassDict* cls)
     }
     objects[slot] = TrackedObject{nullptr, firstFreeSlot};
     firstFreeSlot = slot;
+    return true;
 }
 
 void ObjectDict::setClass(const ClassDict* cls)
@@ -1251,6 +1257,16 @@ void WorldDict::castObject(ObjectDict* object, const ClassDict* newClass)
         m_tracker->untrackObject(object, oldClass);
     if (newClass)
         m_tracker->trackObject(object);
+}
+
+// @func 0x00812910 hkDataWorldDict::refileObject (NOTE: name guessed; vtable slot 21)
+void WorldDict::refileObject(ObjectDict* object, const ClassDict* newClass)
+{
+    const ClassDict* oldClass = object->getClass();
+    if (!oldClass)
+        return;
+    if (m_tracker->untrackObject(object, oldClass))
+        m_tracker->trackObject(object, newClass);
 }
 
 // @func 0x00811134 hkDataWorldDict::newObject

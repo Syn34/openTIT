@@ -33,6 +33,9 @@ public:
     // Drops one reference; the archive goes when the last one does.
     uint32_t UnmountArchive(const std::string& path);
     size_t MountedCount() const;
+    // Frees what the archives build on demand (the sorted path tables); it
+    // is rebuilt when next needed.
+    void ReleaseArchiveTables();
 
     // Archive file suffixes the layer recognises (".psarc" by default).
     bool HasArchiveSuffix(const std::string& path) const;
@@ -60,6 +63,10 @@ private:
     static void BuildPathTable(Archive& archive);
     static const std::string& ManifestPath(const Archive& archive, size_t index);
     static bool IsDirectChild(const Archive& archive, size_t index, const std::string& directory);
+    // Whether manifest path `index` lies below `directory` ("" = root); the
+    // first path component under it goes to *child when given.
+    static bool ChildComponent(const Archive& archive, size_t index, const std::string& directory,
+                               std::string* child);
     void CloseAllArchives();
     friend class ArchiveEntryFile;
     void ReleaseFile(Archive* archive);

@@ -53,17 +53,6 @@ Vec3* GetSystemReferenceVector(Vec3* out) {
     return out;
 }
 
-bool g_directValueAssign = false;
-
-// @func 0x0064E7FC ValueRouter::Assign
-void ValueRouter::Assign(ValueCarrier* carrier, uint32_t value) {
-    if (!g_directValueAssign) {
-        Route(carrier, value);
-        return;
-    }
-    if (carrier->target_38) carrier->target_38->value_24 = value;
-}
-
 // @func 0x00A77BD0 ListTableHolder::Table
 r18::ListTableOwner* ListTableHolder::Table() const { return table_10; }
 

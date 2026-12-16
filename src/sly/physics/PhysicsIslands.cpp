@@ -59,6 +59,38 @@ SimulationIsland::SimulationIsland(World* world)
     m_entities.reserve(4);
 }
 
+// The console frees its entity, action and constraint arrays here; the vectors do it.
+// @func 0x009868FC hkpSimulationIsland::~hkpSimulationIsland
+SimulationIsland::~SimulationIsland()
+{
+    m_actions.clear();
+    m_entities.clear();
+}
+
+// @func 0x00986614 hkpSimulationIsland::addAction
+void SimulationIsland::AddAction(Action* action)
+{
+    // NOTE: the console also stores the island in the action; the port's actions
+    // carry no island pointer.
+    m_actions.push_back(action);
+}
+
+// @func 0x0098682C hkpSimulationIsland::removeAction
+void SimulationIsland::RemoveAction(Action* action)
+{
+    const auto it = std::find(m_actions.begin(), m_actions.end(), action);
+    if (it != m_actions.end())
+        *it = nullptr;
+    m_actionListCleanupNeeded = true;
+    m_dirty = true;
+}
+
+void SimulationIsland::CleanUpActionList()
+{
+    m_actions.erase(std::remove(m_actions.begin(), m_actions.end(), nullptr), m_actions.end());
+    m_actionListCleanupNeeded = false;
+}
+
 int SimulationIsland::IndexOf(const Body* body) const
 {
     const auto it = std::find(m_entities.begin(), m_entities.end(), body);
@@ -121,6 +153,52 @@ SimulationIsland* IslandManager::NewIsland()
     return m_islands.back().get();
 }
 
+// @func 0x0096B338 hkpWorldOperationUtil::removeEntityFromIsland
+void IslandManager::RemoveEntityFromIsland(Body* body)
+{
+    SimulationIsland* island = IslandOf(body);
+    if (!island)
+        return;
+    island->RemoveEntity(body);
+    if (!island->m_entities.empty())
+        return;
+    if (island->m_dirtyListIndex != -1) {
+        m_dirtyIslands[size_t(island->m_dirtyListIndex)] = nullptr;
+        island->m_dirtyListIndex = -1;
+    }
+    const auto it = std::find_if(m_islands.begin(), m_islands.end(),
+                                 [island](const auto& owned) { return owned.get() == island; });
+    if (it != m_islands.end()) {
+        *it = std::move(m_islands.back());
+        m_islands.pop_back();
+    }
+}
+
+// NOTE: the console also clears one of the island's flag bits here.
+// @func 0x0096AED8 hkpWorldOperationUtil::putIslandOnDirtyList
+void IslandManager::PutIslandOnDirtyList(SimulationIsland* island)
+{
+    if (island->m_dirtyListIndex != -1)
+        return;
+    island->m_dirtyListIndex = int(m_dirtyIslands.size());
+    m_dirtyIslands.push_back(island);
+}
+
+// @func 0x0096AC00 hkpWorldOperationUtil::putIslandOnDirtyList (locked)
+void IslandManager::PutIslandOnDirtyListLocked(SimulationIsland* island)
+{
+    std::lock_guard<std::mutex> lock(m_dirtyListLock);
+    PutIslandOnDirtyList(island);
+}
+
+// NOTE: name guessed; the console sets the island's split-check bits and queues it.
+// @func 0x0096ADB8 hkpWorldOperationUtil::markIslandForSplitCheck
+void IslandManager::RequestSplitCheck(SimulationIsland* island)
+{
+    island->m_splitCheckRequested = true;
+    PutIslandOnDirtyList(island);
+}
+
 SimulationIsland* IslandManager::IslandOf(const Body* body) const
 {
     for (const auto& island : m_islands) {
@@ -139,6 +217,11 @@ void IslandManager::MergeInto(SimulationIsland* target, SimulationIsland* source
         return;
     target->m_entities.insert(target->m_entities.end(), source->m_entities.begin(), source->m_entities.end());
     source->m_entities.clear();
+    for (Action* action : source->m_actions) {
+        if (action)
+            target->AddAction(action);
+    }
+    source->m_actions.clear();
     target->m_active = target->m_active || source->m_active;
 }
 
@@ -179,6 +262,18 @@ void IslandManager::RemoveEmptyIslands()
 
 void IslandManager::Update(const std::vector<Body*>& bodies, const std::vector<IslandEdge>& edges)
 {
+    // Islands touched since the last step get their action lists compacted.
+    for (SimulationIsland* island : m_dirtyIslands) {
+        if (!island)
+            continue;   // destroyed since it was queued
+        if (island->m_actionListCleanupNeeded)
+            island->CleanUpActionList();
+        island->m_dirty = false;
+        island->m_splitCheckRequested = false;   // Update re-checks every active island
+        island->m_dirtyListIndex = -1;
+    }
+    m_dirtyIslands.clear();
+
     // Membership follows the world: departed or no-longer-dynamic bodies drop out.
     std::unordered_set<const Body*> inWorld;
     for (const Body* body : bodies) {

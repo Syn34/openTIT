@@ -610,8 +610,11 @@ private:
 
         // Records `object` as the newest object of its class.
         void trackObject(ObjectDict* object);
+        // Records `object` as the newest object of `cls` (whatever class it reports).
+        void trackObject(ObjectDict* object, const ClassDict* cls);
         // Takes `object` out of the chain of `cls` (its slot goes to the free list).
-        void untrackObject(ObjectDict* object, const ClassDict* cls);
+        // Returns false when `object` was not filed under `cls`.
+        bool untrackObject(ObjectDict* object, const ClassDict* cls);
     };
 
 public:
@@ -623,6 +626,9 @@ public:
     // Gives `object` the class `newClass` (versioning changes an object's class) and
     // files it with the objects of its new class.
     void castObject(ObjectDict* object, const ClassDict* newClass);
+    // Files `object` with the objects of `newClass` without touching its class (used
+    // while classes are being patched).
+    void refileObject(ObjectDict* object, const ClassDict* newClass);
 
     // Class edits. newClass registers a class built from `cinfo` (the world owns it);
     // an existing class of that name is returned instead.

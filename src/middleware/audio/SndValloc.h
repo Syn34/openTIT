@@ -217,22 +217,12 @@ int32_t SynthGetFreeVoiceBufferId(SynthVoiceContext* ctx);
 // snd_SynthQueueVoiceBuffer: queues the next data buffer on the voice's sampler.
 int32_t SynthQueueVoiceBuffer(SynthVoiceContext* ctx, const void* buffer, uint32_t size, uint32_t mp3A, uint32_t mp3B);
 
-// Hardware voice rack of a synth bus: 0x30-byte voice slots with an in-use bitmap.
-struct HwVoiceSlot {
-    HwVoice voice;
-    uint8_t pad[0x30 - sizeof(HwVoice) > 0 ? 0x30 - sizeof(HwVoice) : 1];
-};
-struct HwVoiceRack {
-    uint32_t field_44, field_48, field_4C;
-    std::atomic<uint32_t> flags_80;  // bit 1: stop requested, bit 2: with flag
-    HwVoiceSlot* voices_90;
-    uint32_t count_98;
-    uint32_t inUse_A4[8];
-};
-// Stops the rack: every voice in use that is playing, or whose release has not yet
-// reached 0.2, is cut (voices already stopping are left alone); then records the three
-// values and raises the rack's stop request.
-void StopRack(void* unused, HwVoiceRack* rack, bool flag, uint32_t a, uint32_t b, uint32_t c);
+
+// Stops a rack unit: every voice in use that is playing, or whose release has not yet
+// reached 0.2, is cut (voices already stopping are left alone); then records the removal
+// callback, its argument and the time the stop began, and raises the unit's stop request
+// (with `waiting`: also the "stopping" bit).
+void StopRack(void* rack, r16::BrbSource* unit, bool waiting, void (*onRemoved)(void*), void* arg, uint32_t now);
 
 // Empties the free synth-context pools (static initialisation).
 void InitVoiceContextPools();

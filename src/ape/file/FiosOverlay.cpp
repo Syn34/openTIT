@@ -79,9 +79,21 @@ OverlayLayer::~OverlayLayer()
     m_overlays.clear();
 }
 
-uint32_t OverlayLayer::Add(const char* logicalPath, Media* media, const char* physicalPath, int32_t* outId)
+// @func 0x005F90BC fios::overlay::isValidOverlayType
+bool OverlayLayer::IsValidType(uint32_t type)
 {
-    if (!logicalPath || !media || !physicalPath)
+    switch (type & ~1u) {
+    case 0x00: case 0x04: case 0x08: case 0x10: case 0x20:
+        return true;
+    default:
+        return false;
+    }
+}
+
+uint32_t OverlayLayer::Add(const char* logicalPath, Media* media, const char* physicalPath, int32_t* outId,
+                           uint32_t type)
+{
+    if (!logicalPath || !media || !physicalPath || !IsValidType(type))
         return kError_BadParam;
     Scheduler* target = media->GetScheduler();
     const bool created = target == nullptr;
@@ -97,9 +109,12 @@ uint32_t OverlayLayer::Add(const char* logicalPath, Media* media, const char* ph
     overlay.media = media;
     overlay.scheduler = target;
     overlay.ownsScheduler = created;   // torn down with the overlay
+    overlay.type = type;
     m_overlays.push_back(std::move(overlay));
     if (outId)
         *outId = m_overlays.back().id;
+    guard.unlock();
+    ReleaseDirectoryListings(false);
     return kError_None;
 }
 
@@ -200,26 +215,77 @@ uint32_t OverlayLayer::Forward(const Overlay& overlay, MediaRequest& request)
     return request.error;
 }
 
-uint32_t OverlayLayer::ExecuteBelow(MediaRequest& request)
+// @func 0x005F9D44 fios::overlay::executeOnMedia
+// The console wraps an open in a file record of its own before handing the
+// request to the media; here the media's plat::File is that record.
+uint32_t OverlayLayer::ExecuteOnMedia(Media* media, MediaRequest& request, const OpAttributes* attr)
 {
-    Media* lower = Lower();
-    if (!lower)
+    if (!media)
         return request.error = kError_BadPath;
+    const OpAttributes saved = request.attr;
+    if (attr)
+        request.attr = *attr;
     switch (request.kind) {
     case OpKind::Open: {
-        std::unique_ptr<plat::File> file = lower->Open(request.path, request.openFlags);
+        std::unique_ptr<plat::File> file = media->Open(request.path, request.openFlags);
         request.error = file ? kError_None : kError_BadPath;
         if (file && request.outFile)
             *request.outFile = std::move(file);
         break;
     }
-    case OpKind::Stat: request.error = lower->Stat(request.path, *request.outStat); break;
-    case OpKind::ReadDir: request.error = lower->ReadDirEntry(request.path, request.index, *request.outEntry); break;
-    case OpKind::CreateDir: request.error = lower->MakeDirectory(request.path); break;
-    case OpKind::Unlink: request.error = lower->Unlink(request.path); break;
+    case OpKind::Stat: request.error = media->Stat(request.path, *request.outStat); break;
+    case OpKind::ReadDir: request.error = media->ReadDirEntry(request.path, request.index, *request.outEntry); break;
+    case OpKind::CreateDir: request.error = media->MakeDirectory(request.path); break;
+    case OpKind::Unlink: request.error = media->Unlink(request.path); break;
     default: request.error = kError_BadParam; break;
     }
+    request.attr = saved;
     return request.error;
+}
+
+uint32_t OverlayLayer::ExecuteBelow(MediaRequest& request)
+{
+    return ExecuteOnMedia(Lower(), request);
+}
+
+// @func 0x005FA0D8 fios::overlay::execute
+uint32_t OverlayLayer::Execute(MediaRequest& request, Scheduler* scheduler, Media* media)
+{
+    if (scheduler) {
+        Overlay target;
+        target.scheduler = scheduler;
+        target.media = media;
+        return Forward(target, request);
+    }
+    if (media)
+        return ExecuteOnMedia(media, request);
+    return ExecuteBelow(request);
+}
+
+// @func 0x005FA1C8 fios::overlay::statOnTarget
+uint32_t OverlayLayer::StatOnTarget(Scheduler* scheduler, Media* media, const std::string& physicalPath, StatInfo& out)
+{
+    MediaRequest request;
+    request.kind = OpKind::Stat;
+    request.path = physicalPath;
+    request.outStat = &out;
+    return Execute(request, scheduler, media);
+}
+
+// @func 0x005FA77C fios::overlay::executeBroadcast
+// Path requests go through Dispatch; only path-less ones reach every overlay.
+uint32_t OverlayLayer::Broadcast(MediaRequest& request)
+{
+    if (!request.path.empty())
+        return Dispatch(request, -1);
+    {
+        std::shared_lock<std::shared_mutex> guard(m_overlayLock);
+        for (const Overlay& overlay : m_overlays) {
+            MediaRequest copy = request;
+            Execute(copy, nullptr, overlay.media);
+        }
+    }
+    return ExecuteBelow(request);
 }
 
 // @func 0x005FA300 fios::overlay::resolveAndExecute
@@ -278,17 +344,104 @@ uint32_t OverlayLayer::Stat(const std::string& path, StatInfo& out)
     return Dispatch(request, -1);
 }
 
-// NOTE: the console merges the listings of every overlay that has the
-// directory (under readdir_rwlock); here the first one that has it answers.
 uint32_t OverlayLayer::ReadDirEntry(const std::string& path, uint32_t index, DirEntry& out)
 {
-    std::shared_lock<std::shared_mutex> guard(m_readdirLock);
     MediaRequest request;
     request.kind = OpKind::ReadDir;
     request.path = path;
     request.index = index;
     request.outEntry = &out;
-    return Dispatch(request, -1);
+    return ExecuteRequest(request, -1);
+}
+
+// @func 0x005FBE10 fios::overlay::executeIOP
+uint32_t OverlayLayer::ExecuteRequest(MediaRequest& request, int32_t opId)
+{
+    if (request.path.empty())
+        return Broadcast(request);
+    if (request.kind == OpKind::ReadDir && request.outEntry)
+        return request.error = ReadMergedDirEntry(request.path, request.index, *request.outEntry, opId);
+    return Dispatch(request, opId);
+}
+
+// @func 0x005FAB4C fios::overlay::readMergedDirectory
+// Index 0 builds the listing (overlays newest first, then the media below;
+// a name already seen is skipped); later indices read the stored one.
+uint32_t OverlayLayer::ReadMergedDirEntry(const std::string& path, uint32_t index, DirEntry& out, int32_t opId)
+{
+    std::unique_lock<std::shared_mutex> guard(m_readdirLock);
+    auto found = std::find_if(m_listings.begin(), m_listings.end(), [&](const Listing& l) { return l.path == path; });
+    if (index == 0 || found == m_listings.end()) {
+        Listing listing;
+        listing.path = path;
+        bool any = false;
+        auto collect = [&](auto&& readEntry) {
+            for (uint32_t i = 0;; ++i) {
+                DirEntry entry;
+                const uint32_t error = readEntry(i, entry);
+                if (error == kError_EOF)
+                    any = true;   // the directory exists, it just ended
+                if (error != kError_None)
+                    break;
+                any = true;
+                const bool seen = std::any_of(listing.entries.begin(), listing.entries.end(),
+                                              [&](const DirEntry& e) { return e.name == entry.name; });
+                if (!seen)
+                    listing.entries.push_back(std::move(entry));
+            }
+        };
+        {
+            std::shared_lock<std::shared_mutex> overlays(m_overlayLock);
+            for (auto it = m_overlays.rbegin(); it != m_overlays.rend(); ++it) {
+                std::string physical;
+                if (!TranslatePath(*it, path, physical))
+                    continue;
+                if (trace::IsEnabled())
+                    trace::Event(opId, "overlay-search", it->media->Name().c_str(), physical.c_str());
+                const Overlay& overlay = *it;
+                collect([&](uint32_t i, DirEntry& entry) {
+                    MediaRequest request;
+                    request.kind = OpKind::ReadDir;
+                    request.path = physical;
+                    request.index = i;
+                    request.outEntry = &entry;
+                    return Forward(overlay, request);
+                });
+            }
+        }
+        collect([&](uint32_t i, DirEntry& entry) {
+            MediaRequest request;
+            request.kind = OpKind::ReadDir;
+            request.path = path;
+            request.index = i;
+            request.outEntry = &entry;
+            return ExecuteBelow(request);
+        });
+        if (!any)
+            return kError_BadPath;
+        if (found != m_listings.end())
+            *found = std::move(listing);
+        else
+            found = m_listings.insert(m_listings.end(), std::move(listing));
+    }
+    if (index >= found->entries.size()) {
+        // Past the end: the listing is no longer needed.
+        m_listings.erase(found);
+        return kError_EOF;
+    }
+    out = found->entries[index];
+    return kError_None;
+}
+
+// @func 0x005FA9BC fios::overlay::releaseDirectoryCache
+void OverlayLayer::ReleaseDirectoryListings(bool locked)
+{
+    if (locked) {
+        m_listings.clear();
+        return;
+    }
+    std::unique_lock<std::shared_mutex> guard(m_readdirLock);
+    m_listings.clear();
 }
 
 uint32_t OverlayLayer::MakeDirectory(const std::string& path)
@@ -315,11 +468,7 @@ std::string OverlayLayer::ResolveName(const std::string& path, int32_t opId)
         if (!TranslatePath(*it, path, physical))
             continue;
         StatInfo stat;
-        MediaRequest request;
-        request.kind = OpKind::Stat;
-        request.path = physical;
-        request.outStat = &stat;
-        if (Forward(*it, request) == kError_None) {
+        if (StatOnTarget(it->scheduler, it->media, physical, stat) == kError_None) {
             if (trace::IsEnabled())
                 trace::Event(opId, "overlay-found", it->media->Name().c_str(), physical.c_str());
             return it->media->Name() + ":" + physical;

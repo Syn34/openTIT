@@ -1,5 +1,6 @@
 // Forwarding and table-reading virtuals (see hkForwarders.h).
 #include "middleware/havok/hkForwarders.h"
+#include "middleware/havok/hkStaticState.h"
 #include "middleware/havok/hkMeshShapes.h"
 #include "middleware/havok/hkVertexFormat.h"
 
@@ -901,6 +902,25 @@ void ReferencedObjectLock::destroyAndFree(ReferencedObjectLock* lock)
 
 // @func 0x00A7E1C8 hkRegisterCheckUtil::create
 RegisterCheckUtil* RegisterCheckUtil::create() { return new RegisterCheckUtil(); }
+
+RegisterCheckUtil& RegisterCheckUtil::getInstance()
+{
+    static RegisterCheckUtil* instance = create();
+    return *instance;
+}
+
+// hkOptionalComponent::_register: each component's registration function links its
+// record in before installing its hooks.
+// @func 0x00A7E2C0 hkOptionalComponent::_register
+void RegisterCheckUtil::registerComponent(OptionalComponent& component)
+{
+    if (component.isRegistered)
+        return;
+    std::lock_guard<std::mutex> lock(m_lock);
+    component.isRegistered = true;
+    component.next = m_head;
+    m_head = &component;
+}
 
 // @func 0x00A7E0E8 hkRegisterCheckUtil::~hkRegisterCheckUtil
 RegisterCheckUtil::~RegisterCheckUtil() = default;

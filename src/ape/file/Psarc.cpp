@@ -2,6 +2,9 @@
 #include "ape/file/Psarc.h"
 
 #include "ape/file/FiosDecompressor.h"
+#include "ape/file/Fios.h"
+#include "ape/file/FiosPlatform.h"
+#include "ape/file/FiosTrace.h"
 #include "ape/file/Inflate.h"
 #include "ape/file/Md5.h"
 #include "platform/Platform.h"
@@ -10,6 +13,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <new>
 
 namespace ape::file {
 
@@ -321,9 +325,164 @@ private:
 };
 
 // ---------------------------------------------------------------------------
+// Shared block buffers
+// ---------------------------------------------------------------------------
+namespace psarc {
+
+BlockBufferPool& BlockBufferPool::Get()
+{
+    static BlockBufferPool s_pool;
+    return s_pool;
+}
+
+// @func 0x005EF07C fios::dearchiver::allocateBlockBuffer
+bool BlockBufferPool::AllocateBuffer(Slot& slot, size_t size)
+{
+    try {
+        slot.buffer.assign(size, 0);
+    } catch (const std::bad_alloc&) {
+        fios::platform::Log("fios dearchiver: allocator did not return a buffer\n");
+        slot.buffer.clear();
+        return false;
+    }
+    return true;
+}
+
+// @func 0x005EFC8C fios::dearchiver::findBlockBuffer
+// Lock held. A buffer still being filled is waited for.
+int BlockBufferPool::FindLocked(const Key& key, std::unique_lock<std::mutex>& guard)
+{
+    for (;;) {
+        int match = -1;
+        for (int i = 0; i < kSlots; ++i) {
+            if (m_slots[i].keyValid && m_slots[i].key == key && !m_slots[i].buffer.empty()) {
+                match = i;
+                break;
+            }
+        }
+        if (match < 0)
+            return -1;
+        if (m_slots[match].fillers == 0) {
+            ++m_slots[match].readers;
+            return match;
+        }
+        m_changed.wait(guard);
+    }
+}
+
+// @func 0x005F097C fios::dearchiver::lookupBlockBuffer
+int BlockBufferPool::Find(const Key& key)
+{
+    std::unique_lock<std::mutex> guard(m_lock);
+    return FindLocked(key, guard);
+}
+
+// @func 0x005F0718 fios::dearchiver::acquireBlockBuffer
+int BlockBufferPool::Acquire(const Key& key, size_t size, bool lookupFirst, bool* found)
+{
+    std::unique_lock<std::mutex> guard(m_lock);
+    if (found)
+        *found = false;
+    for (;;) {
+        if (lookupFirst) {
+            const int existing = FindLocked(key, guard);
+            if (existing >= 0) {
+                if (found)
+                    *found = true;
+                return existing;
+            }
+        }
+        int busy = 0, idle = -1;
+        for (int i = 0; i < kSlots; ++i) {
+            if (m_slots[i].readers + m_slots[i].fillers > 0)
+                ++busy;
+            else if (idle < 0)
+                idle = i;
+        }
+        // Decoded blocks leave one buffer for the raw read they may need.
+        if (idle >= 0 && (key.compressed || busy < kSlots - 1)) {
+            Slot& slot = m_slots[idle];
+            if (slot.buffer.size() < size && !AllocateBuffer(slot, size))
+                return -1;
+            slot.key = key;
+            slot.keyValid = true;
+            slot.length = 0;
+            slot.readers = 0;
+            slot.fillers = 1;
+            return idle;
+        }
+        m_changed.wait(guard);
+    }
+}
+
+// @func 0x005F061C fios::dearchiver::publishBlockBuffer
+void BlockBufferPool::Publish(int slot)
+{
+    if (slot < 0)
+        return;
+    std::lock_guard<std::mutex> guard(m_lock);
+    m_slots[slot].readers = 1;
+    m_slots[slot].fillers = 0;
+    m_changed.notify_all();
+}
+
+// @func 0x005F0460 fios::dearchiver::releaseBlockBuffer
+void BlockBufferPool::Release(int slot, bool keep)
+{
+    if (slot < 0)
+        return;
+    std::lock_guard<std::mutex> guard(m_lock);
+    Slot& s = m_slots[slot];
+    if (s.fillers > 0)
+        --s.fillers;
+    else if (s.readers > 0)
+        --s.readers;
+    if (!keep)
+        s.keyValid = false;
+    m_changed.notify_all();
+}
+
+// @func 0x005F05A0 fios::dearchiver::releaseBlockBufferPair
+void BlockBufferPool::ReleasePair(int (&slots)[2], bool keep)
+{
+    Release(slots[0], keep);
+    slots[0] = -1;
+    Release(slots[1], keep);
+    slots[1] = -1;
+}
+
+// @func 0x005F038C fios::dearchiver::invalidateBlockBuffers
+void BlockBufferPool::Invalidate(const void* archive)
+{
+    std::lock_guard<std::mutex> guard(m_lock);
+    for (Slot& slot : m_slots) {
+        if (slot.key.archive == archive)
+            slot.keyValid = false;
+    }
+}
+
+// @func 0x005F0A2C fios::dearchiver::freeBlockBuffers
+void BlockBufferPool::FreeAll()
+{
+    std::lock_guard<std::mutex> guard(m_lock);
+    for (Slot& slot : m_slots) {
+        if (slot.readers + slot.fillers > 0)
+            continue;   // still in use: freed when the pool is next emptied
+        slot.buffer.clear();
+        slot.buffer.shrink_to_fit();
+        slot.keyValid = false;
+    }
+}
+
+} // namespace psarc
+
+// ---------------------------------------------------------------------------
 // Archive
 // ---------------------------------------------------------------------------
-PsarcArchive::~PsarcArchive() = default;
+PsarcArchive::~PsarcArchive()
+{
+    psarc::BlockBufferPool::Get().Invalidate(this);
+}
 
 std::unique_ptr<PsarcArchive> PsarcArchive::Open(std::unique_ptr<plat::File> file, const char* path)
 {
@@ -343,6 +502,8 @@ bool PsarcArchive::ReadRaw(uint64_t offset, void* dst, size_t bytes)
     return m_file->Seek((int64_t)offset, SEEK_SET) && m_file->Read(dst, bytes) == bytes;
 }
 
+// @func 0x005F16F4 fios::dearchiver::loadArchiveTOC
+// Header check, then the entry table and the block size table.
 bool PsarcArchive::ReadToc()
 {
     uint8_t bytes[psarc::Header::kSize];
@@ -366,9 +527,17 @@ bool PsarcArchive::ReadToc()
     if (entryCount == 0 || tocLength < 32 || (uint64_t)entrySize * entryCount > tocLength - 32)
         return false;
 
-    std::vector<uint8_t> toc(tocLength - 32);
-    if (!ReadRaw(32, toc.data(), toc.size()))
+    std::vector<uint8_t> toc;
+    try {
+        toc.resize(tocLength - 32);
+    } catch (const std::bad_alloc&) {
+        fios::platform::Log("Allocation of %lu bytes for archive TOC failed!\n", (unsigned long)(tocLength - 32));
         return false;
+    }
+    if (!ReadRaw(32, toc.data(), toc.size())) {
+        fios::platform::Log("Reading TOC of '%s' failed! err = %d\n", m_path.c_str(), int(fios::kError_EOF));
+        return false;
+    }
 
     m_entries.resize(entryCount);
     for (uint32_t i = 0; i < entryCount; ++i) {
@@ -396,7 +565,38 @@ bool PsarcArchive::ReadToc()
     return true;
 }
 
+// @func 0x005F1B54 fios::dearchiver::readArchiveBlock
+// A block another stream decoded recently is copied from the shared
+// buffers; otherwise it is decoded into one (stored blocks are read as they
+// are, compressed ones inflated) and shared.
 bool PsarcArchive::DecodeBlock(const Entry& entry, uint32_t block, uint8_t* dst, size_t length)
+{
+    psarc::BlockBufferPool& pool = psarc::BlockBufferPool::Get();
+    const psarc::BlockBufferPool::Key key{ this, uint64_t(entry.firstBlock) + block, false };
+    bool found = false;
+    const int slot = pool.Acquire(key, length, true, &found);
+    if (slot < 0)
+        return DecodeBlockDirect(entry, block, dst, length);
+    if (found) {
+        const bool ok = pool.Length(slot) == length;
+        if (ok)
+            std::memcpy(dst, pool.Data(slot), length);
+        if (ok && fios::trace::IsEnabled())
+            fios::trace::PsarcDecompressedCacheHit(-1, key.block * m_blockSize, length, m_path.c_str());
+        pool.Release(slot, ok);
+        return ok || DecodeBlockDirect(entry, block, dst, length);
+    }
+    const bool ok = DecodeBlockDirect(entry, block, pool.Data(slot), length);
+    if (ok) {
+        pool.Length(slot) = length;
+        std::memcpy(dst, pool.Data(slot), length);
+    }
+    pool.Publish(slot);
+    pool.Release(slot, ok);
+    return ok;
+}
+
+bool PsarcArchive::DecodeBlockDirect(const Entry& entry, uint32_t block, uint8_t* dst, size_t length)
 {
     const size_t index = (size_t)entry.firstBlock + block;
     if (index >= m_blockSizes.size())
@@ -405,12 +605,46 @@ bool PsarcArchive::DecodeBlock(const Entry& entry, uint32_t block, uint8_t* dst,
     const uint64_t offset = entry.offset + (m_blockStart[index] - m_blockStart[entry.firstBlock]);
 
     const uint32_t stored = m_blockSizes[index] ? m_blockSizes[index] : m_blockSize;
-    if (stored == length && m_blockSizes[index] == 0)
+    if (stored == length && m_blockSizes[index] == 0) {
+        if (fios::trace::IsEnabled())
+            fios::trace::PsarcUncompressedRead(-1, offset, length, m_path.c_str());
         return ReadRaw(offset, dst, length);
+    }
 
+    // The raw bytes go through a shared buffer too, so a block decoded twice
+    // is only read once.
+    psarc::BlockBufferPool& pool = psarc::BlockBufferPool::Get();
+    bool rawCached = false;
+    const int rawSlot = pool.Acquire({ this, index, true }, stored, true, &rawCached);
     std::vector<uint8_t> raw(stored);
-    if (!ReadRaw(offset, raw.data(), raw.size()))
-        return false;
+    if (rawSlot >= 0 && rawCached) {
+        std::memcpy(raw.data(), pool.Data(rawSlot), stored);
+        pool.Release(rawSlot, true);
+        if (fios::trace::IsEnabled())
+            fios::trace::PsarcCompressedCacheHit(-1, offset, stored, m_path.c_str());
+    } else {
+        if (fios::trace::IsEnabled())
+            fios::trace::PsarcCompressedRead(-1, offset, stored, m_path.c_str());
+        const bool ok = ReadRaw(offset, raw.data(), raw.size());
+        if (rawSlot >= 0) {
+            if (ok)
+                std::memcpy(pool.Data(rawSlot), raw.data(), stored);
+            pool.Publish(rawSlot);
+            pool.Release(rawSlot, ok);
+        }
+        if (!ok)
+            return false;
+    }
+    if (fios::trace::IsEnabled())
+        fios::trace::PsarcDecompressStart(-1, offset, stored, m_path.c_str());
+    struct DecompressTrace {
+        const std::string& path;
+        ~DecompressTrace()
+        {
+            if (fios::trace::IsEnabled())
+                fios::trace::PsarcDecompressEnd(-1, path.c_str());
+        }
+    } decompressTrace{ m_path };
     // A block that did not shrink is kept uncompressed. Compressed blocks are
     // zlib streams (0x78 header byte).
     if (stored == length && !(raw.size() >= 2 && raw[0] == 0x78 && ((raw[0] << 8) | raw[1]) % 31 == 0)) {
@@ -457,11 +691,16 @@ std::vector<uint8_t> PsarcArchive::ReadWholeEntry(const Entry& entry)
     return data;
 }
 
+// @func 0x005F2B7C fios::dearchiver::loadArchiveManifest
+// Entry 0 lists the entry paths; each is matched to its entry by digest.
 bool PsarcArchive::ReadManifest()
 {
     std::vector<uint8_t> manifest = ReadWholeEntry(m_entries[0]);
-    if (manifest.empty() && m_entries[0].size != 0)
+    if (manifest.empty() && m_entries[0].size != 0) {
+        fios::platform::Log("Reading manifest of '%s' failed! err = %d\n", m_path.c_str(),
+                            int(fios::kError_Decompression));
         return false;
+    }
     m_entries[0].name = "<manifest>";
 
     std::vector<std::string> names;

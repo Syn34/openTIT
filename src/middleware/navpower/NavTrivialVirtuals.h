@@ -34,11 +34,6 @@ struct Vtbl00F2C190 {
     void slot5();
 };
 
-// vtable at 0x00F2C138
-struct Vtbl00F2C138 {
-    void slot3();
-    void slot6();
-};
 
 // vtable at 0x00F2C1C8
 struct Vtbl00F2C1C8 {

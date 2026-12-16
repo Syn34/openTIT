@@ -12,6 +12,8 @@
 
 namespace snd::capture {
 
+Capture g_capture{};
+
 char g_captureMountPoint[32] = {};
 
 namespace {

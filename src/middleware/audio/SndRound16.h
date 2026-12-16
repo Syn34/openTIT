@@ -221,12 +221,8 @@ struct PoolVoice {  // 0x30 bytes
     mod::ModuleVoice* voice_18;
     uint8_t pad_1C[0x14];
 };
-struct VoicePool {  // a rack unit's voice pool
-    mod::ModuleLayout* layout_18;  // plugin class (name at +8)
-    char name_1C[0x20];            // NOTE: rack unit name; length unknown
-    PoolVoice* voices_90;
-    uint32_t count_98;
-};
+struct BrbSource;
+using VoicePool = BrbSource;  // a rack unit's voice pool is the rack unit itself
 // Logs and clears each fault the voice's DSP job reported (bad parameter, scratchpad or
 // work area exhausted, output deadline missed).
 void ReportVoiceFaults(VoicePool* pool, PoolVoice* voice);
@@ -440,6 +436,9 @@ struct BrbSource {
     uint32_t carry_60;   // ticks consumed past the last target
     uint32_t field_64;
     std::atomic<uint32_t> state_80;  // bit 1: stop requested, bit 2: stopping
+    PoolVoice* voices_90 = nullptr;  // the unit's voices (0x30-byte slots)
+    uint32_t count_98 = 0;
+    uint32_t inUse_A4[8] = {};       // bitmap of voices in use
     // Feeds ticks to the consumer until `target` is reached, keeping the overshoot, then
     // fires the optional notify callback.
     void Advance(uint32_t target);
@@ -477,6 +476,11 @@ void TickRacks(uint32_t ticks);
 void ReapRackUnits(BrbChannel* rack, uint32_t now, struct Allocator* allocator);
 // brb_InsertRackUnit: adds a unit to its rack next to `anchor` (same rack). 0 or -1.
 int32_t InsertRackUnit(BrbSource* unit, BrbSource* anchor, int32_t after);
+// brb_RemoveRackUnit: stops the unit's voices, unlinks other units' voices from it and takes
+// it out of its rack; with `wait`, first gives the mixer up to the unit's timeout to let the
+// voices finish. `onRemoved(arg)` runs once it is gone. 0, or -1 when the unit is not in
+// its rack.
+int32_t RemoveRackUnit(BrbSource* unit, bool wait, void (*onRemoved)(void*), void* arg);
 
 // ---- per-channel parameter inheritance -------------------------------------------------------
 // One channel's volume (flag 0x4), azimuth (0x8; bit 31 = leave unchanged) and elevation

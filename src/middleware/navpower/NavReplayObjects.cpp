@@ -47,8 +47,10 @@ void ObjectMap::Clear() {
 #include "middleware/navpower/NavObstacleCarve.h"
 #include "middleware/navpower/NavObstacles.h"
 #include "middleware/navpower/NavPlayback.h"
+#include "middleware/navpower/NavPointLink.h"
 #include "middleware/navpower/NavReplayRead.h"
 #include "middleware/navpower/NavRound23.h"
+#include "middleware/navpower/NavSmall2.h"
 #include "middleware/navpower/NavSpaces.h"
 #include "middleware/navpower/NavUtil.h"
 
@@ -92,14 +94,8 @@ void StopPlannerReplay() {
 }
 
 // ---- record handlers not ported yet --------------------------------------------------
-// TODO(0x006411C0 PlayCreateLink)
-bool PlayCreateLink(ReplaySource&) { return false; }
 // TODO(0x00640D80 PlayCreateLinkWithEdges)
 bool PlayCreateLinkWithEdges(ReplaySource&) { return false; }
-// TODO(0x00640434 PlayLinkEnable)
-bool PlayLinkEnable(ReplaySource&) { return false; }
-// TODO(0x006401D8 PlayLinkSetData)
-bool PlayLinkSetData(ReplaySource&) { return false; }
 // TODO(0x0063F230 PlayProbe)
 bool PlayProbe(ReplaySource&) { return false; }
 // TODO(0x0063EF94 PlayProbeFromArea)
@@ -182,6 +178,57 @@ bool PlayLinkSetLayerMask(RecordReader& r) {
     uint32_t layerMask = 0;
     r.ReadU32("layerMask", &layerMask, 1);
     api::LinkSetLayerMask(ObjectAs<r23::LinkType>(ThePlayer().links_14, linkId), layerMask);
+    return true;
+}
+
+// Link settings before the recorded values are read (same defaults as GetLinkData).
+LinkData DefaultLinkData() {
+    LinkData data{};
+    data.layerMask = 0xFFFFFFFFu;
+    data.bidirectional = true;
+    data.linkUsageFlags = 0xFFFFFFFFu;
+    data.penaltyMult = 1.0f;
+    data.maxSnapDist = small2::GetCurrentContextValue() * 4.0f;
+    data.mayUseDist = small2::GetCurrentContextValue();
+    return data;
+}
+
+// Records `link` as the replayed object `linkId`.
+void RememberLink(uint32_t linkId, r23::LinkType* link) {
+    if (!link) return;
+    refs::RefPtr handle{nullptr};
+    handle.InitFromObject(reinterpret_cast<refs::ObjectWithBlock*>(link));
+    ThePlayer().links_14.Set(linkId, handle);
+    handle.Release();
+}
+
+// @func 0x006411C0 PlayCreateLink
+bool PlayCreateLink(RecordReader& r) {
+    uint32_t spaceId = 0;
+    r.ReadU32("spaceID", &spaceId, 0);
+    const uint32_t linkId = ReadId(r, "linkID");
+    Vec3 start{}, end{};
+    r.ReadVec3("start", &start);
+    r.ReadVec3("end", &end);
+    LinkData data = DefaultLinkData();
+    ReadLinkData(r, data);
+    RememberLink(linkId, api::CreateLink(spaces::FindSpaceRef(static_cast<int32_t>(spaceId)), start, end, data));
+    return true;
+}
+
+// @func 0x00640434 PlayLinkEnable
+bool PlayLinkEnable(RecordReader& r) {
+    const uint32_t linkId = ReadId(r, "linkID");
+    api::LinkEnable(ObjectAs<r23::LinkType>(ThePlayer().links_14, linkId), ReadEnable(r));
+    return true;
+}
+
+// @func 0x006401D8 PlayLinkSetData
+bool PlayLinkSetData(RecordReader& r) {
+    const uint32_t linkId = ReadId(r, "linkID");
+    LinkData data = DefaultLinkData();
+    ReadLinkData(r, data);
+    api::LinkSetData(ObjectAs<r23::LinkType>(ThePlayer().links_14, linkId), data);
     return true;
 }
 

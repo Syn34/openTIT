@@ -7,6 +7,7 @@
 #include "middleware/navpower/NavSmall.h"
 #include "middleware/navpower/NavSmall3.h"
 #include "middleware/navpower/NavArea.h"
+#include "middleware/navpower/NavComponent.h"
 #include "middleware/navpower/NavLinkListener.h"
 
 namespace navpower { struct Space; }
@@ -18,6 +19,8 @@ namespace navpower::r22 { struct LinkUsage; }
 namespace navpower::r13 { struct CopiedWordArray; }
 namespace navpower::r18 { struct LinkNode; }
 namespace navpower::r23 { struct PathCostSample; }
+namespace navpower::replay { struct LinkData; }
+namespace navpower::refs { struct RefBlock; }
 namespace navpower::r23 {
 
 using small::Vec3;
@@ -193,6 +196,12 @@ struct LinkType {
     // Changes the plan layers the type has links on: links on layers dropped from `mask` are
     // destroyed, layers added get their links generated; layers_20 becomes `mask`.
     void SetLayers(uint32_t mask);
+    // Enables or disables every link of the type (LinkHalf::flags_2C bit 31 on both halves);
+    // halves whose usability changes update the islands and the search cache.
+    void Enable(bool enable);
+    // Applies new link settings: plan layers (links regenerated), direction (the reverse halves
+    // blocked through bit 30), type bits (islands and cache refreshed); stores all of `data`.
+    void SetLinkData(const replay::LinkData& data);
     // Creates this type's links on plan layer `layer` (bit index `layerIndex`); islands the new
     // links join are queued in `pending` (an islands::IslandRefreshList).
     // NOTE: no link type is modelled in the port yet, so the default creates nothing.
@@ -206,7 +215,7 @@ struct LinkType {
     // slots 4/5 of the original; no concrete link type is modelled, so they are empty here.
     virtual void EntryEdge(Vec3 out[2]) const { out[0] = out[1] = Vec3{}; }
     virtual void ExitEdge(Vec3 out[2]) const { out[0] = out[1] = Vec3{}; }
-    uint32_t field_4 = 0;
+    refs::RefBlock* block_4 = nullptr;  // handle block (created on demand by RefPtr::InitFromObject)
     const area::PlanLayerTable* planner_8 = nullptr;  // planner the type belongs to
     spatial::PodArray<LinkHalf*> links_C;  // link halves of this type
     uint32_t layers_20 = 0;  // plan layers (bit n = layer n) the type creates links on
@@ -222,6 +231,12 @@ struct LinkType {
     // NOTE: the link object is the same one r22::ReservableLink views (usage record at +0x60).
     const r22::LinkUsage* usage_60 = nullptr;
     uint32_t replayId_5C = 0;  // id the replay recorder knows the link by
+    // Remaining fields of the type's LinkData (+0x20..+0x54 in the original).
+    bool bidirectional_28 = true;
+    float maxSnapDist_34 = 0;
+    uint64_t userData_48 = 0;
+    uint32_t maxSimultaneous_50 = 0;
+    bool enabled_58 = true;
 };
 // One end of a custom link, chained (next_28) into the list its area keeps at +8.
 struct LinkHalf {
@@ -584,15 +599,7 @@ struct KeyValueList {
 
 // Up to eight components run together (slots filled by SetSlotIfFree), with a run state:
 // 0 never started, 1 running, 2 stopped.
-struct Component {
-    virtual void Slot0() {}
-    virtual void Destroy() = 0;
-    virtual void Start() = 0;
-    virtual void Slot3() {}
-    virtual void Stop() = 0;
-    virtual void Notify(void* arg) = 0;
-    virtual void Update() = 0;
-};
+// Component: NavComponent.h.
 struct ComponentSet {
     Component* slots_0[8];
     int32_t state_20;

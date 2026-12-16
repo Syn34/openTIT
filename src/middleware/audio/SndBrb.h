@@ -238,7 +238,8 @@ struct BrbGlobals {
     uint32_t field_2980 = 0, field_2984 = 0, field_2988 = 0;
     uint32_t field_2A88 = 0, field_2ADC = 0;
     std::atomic<uint32_t> signals_2AE8[8] = {};  // 8-byte records; the original stores word +4 with a barrier
-    uint32_t field_2B30 = 0, field_2B34 = 0, field_2B38 = 0, field_2B3C = 0;
+    r16::Allocator* allocator_2B30 = nullptr;  // allocator rack units are freed through
+    uint32_t field_2B34 = 0, field_2B38 = 0, field_2B3C = 0;
     uint32_t field_2B40 = 0, field_2B44 = 0, field_2B48 = 0;
     // +0x2B4C is r13::g_brbReportFlags, kept as its own global.
     void Reset();

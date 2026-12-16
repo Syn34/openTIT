@@ -113,7 +113,8 @@ void BrbGlobals::Reset() {
     field_2980 = field_2984 = field_2988 = 0;
     field_2A88 = field_2ADC = 0;
     for (auto& sig : signals_2AE8) sig.store(0, std::memory_order_release);
-    field_2B30 = field_2B34 = field_2B38 = field_2B3C = 0;
+    allocator_2B30 = nullptr;
+    field_2B34 = field_2B38 = field_2B3C = 0;
     field_2B40 = field_2B44 = field_2B48 = 0;
     r13::g_brbReportFlags = 0;
 }
