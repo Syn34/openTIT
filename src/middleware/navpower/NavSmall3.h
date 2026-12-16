@@ -57,36 +57,6 @@ struct ReplaceableNode {
     void ReplaceIn(NodeRefArray& refs);
 };
 
-// Doubly linked node {next, prev}; when unlinked it is pushed on its pool's free list.
-struct PoolNode {
-    PoolNode* next;
-    PoolNode* prev;
-};
-struct NodePool {
-    PoolNode* freeList_10;
-};
-// List whose head sits at +0 and pool at +0xC (nodes flag "free" in word +0x18, bit 26).
-struct NodeListA {
-    PoolNode* head;
-    NodePool* pool_C;
-    void Release(PoolNode* node, uint32_t* nodeFlags);
-};
-// List whose head sits at +4 and pool at +0x10 (nodes flag "free" in word +0x48, bit 4).
-struct NodeListB {
-    PoolNode* head_4;
-    NodePool* pool_10;
-    void Release(PoolNode* node, uint32_t* nodeFlags);
-};
-
-// Singly linked chain through +0x28, head at owner+8.
-struct ChainItem {
-    ChainItem* next_28;
-};
-struct ChainOwner {
-    ChainItem* head_8;
-    void Remove(ChainItem* item);
-};
-
 // Navigation polygon record: vertex count in the low 7 bits of +0x28, then 24-byte
 // vertex entries from +0x38 holding a neighbour id and an edge flag word.
 // NOTE: same record as small2::EdgeSet, which views the entries from their flag word.
@@ -101,7 +71,7 @@ struct Polygon {
     };
     void* proxy_0;
     void* subAreas_4;
-    uint32_t field_8;
+    void* links_8;  // same as Area::links_8
     const void* searchParent_C;
     Vec3 centre_10;
     float radius_1C;

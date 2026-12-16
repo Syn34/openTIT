@@ -206,6 +206,30 @@ int WcToB(wint_t wc)
     return std::wctob(wc);
 }
 
+// @func 0x0072EB00 MbToWc
+// mbtowc(): converts the multibyte character at 's' (at most 'n' bytes)
+// with the library's own shift state (the console keeps it per thread).
+// Returns the bytes used, 0 for the null character, -1 with errno EILSEQ
+// for an invalid or incomplete sequence; a null 's' resets the state.
+int MbToWc(wchar_t* dst, const char* s, size_t n)
+{
+    static thread_local std::mbstate_t state{};
+    if (!s) {
+        state = std::mbstate_t{};
+        return 0;
+    }
+    wchar_t wc = 0;
+    const size_t count = std::mbrtowc(&wc, s, n, &state);
+    if (count == (size_t)-1 || count == (size_t)-2) {
+        state = std::mbstate_t{};
+        errno = EILSEQ;
+        return -1;
+    }
+    if (dst)
+        *dst = wc;
+    return (int)count;
+}
+
 // @func 0x00723518 WcToMb
 // _Wctomb(): converts one wide character into its multibyte sequence in the
 // current locale (the original walks the locale's conversion state tables and

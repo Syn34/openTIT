@@ -90,4 +90,7 @@ private:
     uint64_t m_totalOut = 0;
 };
 
+// Adler-32 checksum of zlib streams; start with adler = 1.
+uint32_t Adler32(uint32_t adler, const uint8_t* data, size_t length);
+
 } // namespace ape::file

@@ -17,9 +17,6 @@ namespace {
 
 using area::Area;
 
-// The heap and the path lists keep the original's 32-bit area words.
-uint32_t AreaWord(const Area* a) { return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(a)); }
-Area* WordArea(uint32_t w) { return reinterpret_cast<Area*>(static_cast<uintptr_t>(w)); }
 Area& Mutable(const Area* a) { return *const_cast<Area*>(a); }
 
 float Distance(const Vec3& a, const Vec3& b) {
@@ -61,7 +58,7 @@ void Relax(const Area* from, const Area* next, uint32_t g, PathSearchJob& job, K
     if (edgewalk::VisitStamp(*next) != stamp) {
         SearchCost(next) = g;
         Mutable(next).searchParent_C = from;
-        open.Push(AreaWord(next), g + Heuristic(next, job));
+        open.Push(next, g + Heuristic(next, job));
         edgewalk::SetVisitStamp(Mutable(next), stamp);
         return;
     }
@@ -69,31 +66,31 @@ void Relax(const Area* from, const Area* next, uint32_t g, PathSearchJob& job, K
     SearchCost(next) = g;
     Mutable(next).searchParent_C = from;
     for (int32_t i = 1; i < open.slots.count; ++i) {
-        if (open.slots.data[i].w[0] != AreaWord(next)) continue;
+        if (open.slots.data[i].area != next) continue;
         open.UpdateKey(&open.slots.data[i], g + Heuristic(next, job));
         break;
     }
 }
 
 const LinkHalf* FirstLink(const Area* a) {
-    return reinterpret_cast<const LinkHalf*>(static_cast<uintptr_t>(a->field_8));
+    return a->links_8;
 }
 
 // Removes and returns the cheapest open area (slot 0 is the unused root sentinel).
 const Area* PopCheapest(KeyedMinHeap& open) {
     auto* d = open.slots.data;
-    const uint32_t top = d[1].w[0];
+    const Area* top = d[1].area;
     d[1] = d[open.slots.count - 1];
     const auto n = static_cast<uint32_t>(--open.slots.count);
     for (uint32_t i = 1;;) {
         uint32_t child = 2 * i;
         if (child >= n) break;
-        if (child + 1 < n && !(d[child].w[1] < d[child + 1].w[1])) child += 1;
-        if (d[child].w[1] > d[i].w[1]) break;
+        if (child + 1 < n && !(d[child].key < d[child + 1].key)) child += 1;
+        if (d[child].key > d[i].key) break;
         std::swap(d[i], d[child]);
         i = child;
     }
-    return WordArea(top);
+    return top;
 }
 
 }  // namespace
@@ -118,7 +115,7 @@ void ExpandSearchArea(const Area* area, PathSearchJob& job, KeyedMinHeap& open) 
     for (const LinkHalf* link = FirstLink(area); link; link = link->next_28) {
         if (!link->Usable() || (link->type_30->typeBits_2C & params.w[3]) == 0) continue;
         if (!link->partner_24 || !link->partner_24->owner_20) continue;
-        const auto* next = reinterpret_cast<const Area*>(link->partner_24->owner_20);
+        const auto* next = link->partner_24->owner_20;
         if (!MayEnter(area, next, params)) continue;
         const uint32_t g = here + AreaStepCost(&graph, area, next, params, link->type_30, job.integerCost_18 != 0);
         if (job.maxCost_3C < g) continue;
@@ -131,9 +128,9 @@ void RunPathSearchOnPpu(PathSearchJob& job) {
     KeyedMinHeap open;
     open.slots.category = small2::g_defaultTag;
     open.slots.Reserve(100);
-    open.slots.PushBack({{0, 0}});  // root sentinel: the heap is 1-based
+    open.slots.PushBack({nullptr, 0});  // root sentinel: the heap is 1-based
 
-    open.Push(AreaWord(job.start_0), 0);
+    open.Push(job.start_0, 0);
     Mutable(job.start_0).searchParent_C = nullptr;
     edgewalk::SetVisitStamp(Mutable(job.start_0), static_cast<uint16_t>(job.stamp_14));
     SearchCost(job.start_0) = 0;
@@ -204,10 +201,8 @@ r13::CopiedWordArray* FindAreaPath(const Vec3& from, const Area* start, const Ve
     r13::CopiedWordArray* result = nullptr;
     if (path.count != 0) {
         std::reverse(path.data, path.data + path.count);  // traced goal first
-        std::vector<uint32_t> words(static_cast<size_t>(path.count));
-        for (int32_t i = 0; i < path.count; ++i) words[static_cast<size_t>(i)] = AreaWord(path.data[i]);
         void* block = r8::Memory().Allocate(sizeof(r13::CopiedWordArray), g_corridorRecordCategory);
-        result = new (block) r13::CopiedWordArray(r13::WordArray{words.data(), path.count});
+        result = new (block) r13::CopiedWordArray(r13::WordArray{path.data, path.count});
     }
     if (path.data) r8::Memory().Free(path.data);
     registry->stampTaken_1C = 0;
@@ -218,20 +213,19 @@ namespace {
 
 // Total step cost of an area chain (distance costs, no links).
 uint32_t ChainCost(const r13::CopiedWordArray& chain, const small3::SampleOut& params) {
-    const auto* words = static_cast<const uint32_t*>(chain.buffer_4.data);
-    const auto n = static_cast<int32_t>(chain.buffer_4.count);
+    const Area* const* areas = chain.Areas();
+    const int32_t n = chain.Count();
     uint32_t total = 0;
     for (int32_t i = 0; i + 1 < n; ++i)
-        total += AreaStepCost(nullptr, WordArea(words[i]), WordArea(words[i + 1]), params, nullptr, false);
+        total += AreaStepCost(nullptr, areas[i], areas[i + 1], params, nullptr, false);
     return total;
 }
 
 // A corridor is only kept when every area on it is plain: traversal class at most 1, no
 // higher penalty class that applies, and no crowding when the search penalises it.
 bool CorridorIsPlain(const r13::CopiedWordArray& corridor, const small3::SampleIn& sample) {
-    const auto* words = static_cast<const uint32_t*>(corridor.buffer_4.data);
-    for (uint32_t i = 0; i < corridor.buffer_4.count; ++i) {
-        const Area* a = WordArea(words[i]);
+    for (int32_t i = 0; i < corridor.Count(); ++i) {
+        const Area* a = corridor.Areas()[i];
         if (((a->shape_2C >> 20) & 0xF) > 1) return false;
         if (((a->shape_2C >> 16) & 0xF) > 1) {
             const uint32_t bits = a->ExcludeBits();
@@ -246,7 +240,7 @@ bool CorridorIsPlain(const r13::CopiedWordArray& corridor, const small3::SampleI
 }  // namespace
 
 // @func 0x0062B38C PlanAreaPath
-r13::CopiedWordArray* PlanAreaPath(LinkSystem* system, const Vec3& from, const Area* start, const Vec3& to,
+r13::CopiedWordArray* PlanAreaPath(spatial::SpaceGraphs& layer, const Vec3& from, const Area* start, const Vec3& to,
                                    const Area* goal, const PathCostSample& cost, const bool& tryCorridor) {
     r13::CopiedWordArray* corridor = nullptr;
     if (tryCorridor) {
@@ -257,7 +251,7 @@ r13::CopiedWordArray* PlanAreaPath(LinkSystem* system, const Vec3& from, const A
 
     r13::CopiedWordArray* searched = nullptr;
     if (edgewalk::CurrentStampRegistry()->customPlanner_14) {
-        searched = system->listener_4020->PlanAreaPath(from, start, to, goal, cost);
+        searched = layer.searchWorkspace_4020->PlanAreaPath(from, start, to, goal, cost);
         if (!searched) searched = FindAreaPath(from, start, to, goal, cost, false);
     } else {
         searched = FindAreaPath(from, start, to, goal, cost, true);

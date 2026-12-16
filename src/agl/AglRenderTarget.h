@@ -293,6 +293,26 @@ AglRenderTarget* GetPrimaryRenderTarget();
 // The back buffer render surface (0x00F66FBC).
 AglRenderSurface* GetBackBuffer();
 void SetBackBuffer(AglRenderSurface* surface);
+// What the draw and cull jobs read about the view being drawn (one record
+// per started view, see RecordJobView; 0x80 bytes on the console).
+struct AglJobView {
+    uint16_t clip[4] = {};          // x, y, width, height of the view's scissor
+    float reserved = 0.0f;
+    float one = 1.0f;
+    ape::Matrix44 viewProjT;        // transposed view-projection
+    float screenScale[4] = {};      // clip space -> pixels
+    float screenOffset[4] = {};
+    uint8_t depthFlags = 0;
+};
+// The record of the most recently started view (null before the first).
+const AglJobView* GetCurrentJobView();
+// Switches the double-buffered job view records to the next frame.
+void AdvanceJobViewFrame();
+// Resets the job view records and sizes the geometry job output ring
+// (display set-up).
+void InitJobViewContext();
+uint8_t* GetJobOutputRing(size_t* size);
+
 // Binds the surface and viewport of the view being drawn.
 void ApplyRenderingViewport();
 // Starts drawing 'target' (its render copy's BeginRender).

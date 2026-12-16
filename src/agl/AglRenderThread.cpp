@@ -299,10 +299,11 @@ bool AglUpdate()
 // @func 0x005325D8 BeginGpuFrame
 void BeginGpuFrame(bool clearBackBuffer)
 {
-    // NOTE: the console first waits for the previous flip, recycles the
-    // command ring and the shader constant patch buffer (reporting its free
-    // space); the PC device does that itself.
+    // NOTE: the console also waits for the previous flip and recycles the
+    // shader constant patch buffer (reporting its free space); the PC device
+    // does that itself. Recording moves to the other command list half.
 
+    SwapFrameCommandBuffers();
     // Gamma may have been set out of range; re-applying clamps and sends it.
     SetDisplayGamma(GetDisplayGamma());
     ResetRenderState();
@@ -635,6 +636,8 @@ void SubmitGpuFrame()
 {
     gpu::Flush(Cmd());
     g_display.frameSubmitted = true;
+    // The next frame's views record into the other job view slots.
+    AdvanceJobViewFrame();
 }
 
 // @func 0x005DBC18 SetGpuContextOwner

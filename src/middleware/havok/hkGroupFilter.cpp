@@ -4,6 +4,20 @@
 
 namespace hk {
 
+// NOTE: the console constructor also stores the filter type (hkpFilterType 2, group) in
+// the base; the port's filters carry no type field.
+// @func 0x00885060 hkpGroupFilter::hkpGroupFilter
+GroupFilter::GroupFilter()
+{
+    for (std::uint32_t& layers : m_collisionLookupTable)
+        layers = ~0u;
+    m_nextFreeSystemGroup = 0;
+}
+
+} // namespace hk
+
+namespace hk {
+
 namespace {
 constexpr std::uint32_t layerOf(std::uint32_t info) { return info & 0x1F; }
 constexpr std::uint32_t subSystemIdOf(std::uint32_t info) { return (info >> 5) & 0x1F; }

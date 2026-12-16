@@ -38,7 +38,7 @@ void NotifyTick(TickReceiver* receiver) { receiver->OnTick(g_systemTick); }
 
 // @func 0x0064EEB4 CreateSearchWorkspace
 r18::SearchWorkspace* CreateSearchWorkspace(void* owner) {
-    auto* ws = static_cast<r18::SearchWorkspace*>(r8::Memory().Allocate(sizeof(r18::SearchWorkspace), r18::g_searchCategory));
+    auto* ws = new (r8::Memory().Allocate(sizeof(r18::SearchWorkspace), r18::g_searchCategory)) r18::SearchWorkspace();
     ws->Init(owner);
     return ws;
 }
@@ -124,16 +124,17 @@ Vec3 ClosestPointOnTrackedArea(const AreaTracker& tracker, const Vec3& entry) {
 
 void NodeStorage::Release() {
     if (chain_4) {
-        chain_4->FreeAll();
+        chain_4->FreeChunks();
         r8::Memory().Free(chain_4);
         return;
     }
     PooledNode* node = nodes_8;
     if (!node) return;
     node->owner_8->node_4 = nullptr;
-    for (; node; node = node->next_4) {
-        node->freeNext_0 = pool_0->free_10;
-        pool_0->free_10 = node;
+    while (node) {
+        PooledNode* next = node->next_4;  // read before Give overwrites the first word
+        pool_0->Give(node);
+        node = next;
     }
 }
 
@@ -146,7 +147,7 @@ void RecordNodeOwner::Release() {
 // @func 0x006689C0 ChainAndNodesOwner::Release
 void ChainAndNodesOwner::Release() {
     if (chain_C) {
-        chain_C->FreeAll();
+        chain_C->FreeChunks();
         r8::Memory().Free(chain_C);
     }
     chain_C = nullptr;

@@ -1,0 +1,32 @@
+// Listener a plan layer notifies about its custom links (the layer's search workspace
+// implements it; vtable 0x00F2C248).
+#pragma once
+
+#include "middleware/navpower/NavSmall.h"
+
+namespace navpower::area { struct Area; }
+namespace navpower::r13 { struct CopiedWordArray; }
+namespace navpower::r23 {
+
+struct LinkHalf;
+struct PathCostSample;
+
+struct LinkListener {
+    virtual ~LinkListener() = default;  // NOTE: slots 0/1 in the original
+    virtual void Slot2() {}
+    virtual void Slot3() {}
+    virtual void Slot4() {}
+    virtual void Slot5() {}
+    virtual void OnLinkHalfRemoved(LinkHalf* half) = 0;
+    virtual void Slot7() {}
+    // Slot 8: optional custom area planner consulted by PlanAreaPath when the stamp registry
+    // asks for it; returns its own area path or null to fall back to the A* search.
+    virtual r13::CopiedWordArray* PlanAreaPath(const small::Vec3& from, const area::Area* start,
+                                               const small::Vec3& to, const area::Area* goal,
+                                               const PathCostSample& cost) {
+        (void)from, (void)start, (void)to, (void)goal, (void)cost;
+        return nullptr;
+    }
+};
+
+}  // namespace navpower::r23

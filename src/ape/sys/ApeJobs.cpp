@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <initializer_list>
 #include <mutex>
 
 namespace ape {
@@ -92,6 +93,168 @@ void JobChain::Kick()
     m_commands[slot] = kCommandSync;
     ClearCommands();
     m_needsRestart = true;
+}
+
+// --- CPU jobs ---------------------------------------------------------------
+
+namespace {
+
+JobKernel g_kernels[size_t(JobProgram::Count)] = {};
+
+// Context block sizes the SPU programs DMA in (from the starters' DMA lists).
+constexpr uint32_t kOutlineEdgeContextSize = 0x10;
+constexpr uint32_t kOutlineDrawContextSize = 0xE0;
+constexpr uint32_t kVisibilityCullContextSize = 0xD90;
+constexpr uint32_t kLevelDrawContextSize = 0x90;
+constexpr uint32_t kParticleContextSize = 0xA0;
+constexpr uint32_t kProcAnimParamsSize = 0x70;
+constexpr uint32_t kShadowCasterParamsSize = 0x1D0;
+
+void BuildArrayJob(JobDescriptor& job, JobProgram program, const ArrayJobArgs& args, uint32_t contextSize)
+{
+    job = JobDescriptor();
+    job.program = program;
+    const uint32_t bytes = (args.count && args.stride) ? *args.count * *args.stride : 0;
+    job.AddBuffer(args.elements, bytes);
+    job.AddBuffer(args.count, sizeof(uint32_t));
+    job.AddBuffer(args.stride, sizeof(uint32_t));
+    job.AddBuffer(args.context, contextSize);
+}
+
+// Runs a built job the way the chain would: under the queue lock, with the
+// completion counter raised while it is outstanding.
+void RunJob(JobDescriptor& job, std::atomic<uint32_t>* completion)
+{
+    std::lock_guard<plat::Mutex> guard(JobQueueLock());
+    job.completion = completion;
+    if (completion)
+        completion->fetch_add(1);
+    if (JobKernel kernel = g_kernels[size_t(job.program)])
+        kernel(job);
+    if (completion)
+        completion->fetch_sub(1);
+}
+
+void StartArrayJob(JobProgram program, const ArrayJobArgs& args, uint32_t contextSize,
+                   std::atomic<uint32_t>* completion)
+{
+    JobDescriptor job;
+    BuildArrayJob(job, program, args, contextSize);
+    RunJob(job, completion);
+}
+
+void StartBlockJob(JobProgram program, std::initializer_list<JobBuffer> buffers,
+                   std::atomic<uint32_t>* completion)
+{
+    JobDescriptor job;
+    job.program = program;
+    for (const JobBuffer& buffer : buffers)
+        job.AddBuffer(buffer.data, buffer.size);
+    RunJob(job, completion);
+}
+
+} // namespace
+
+void JobDescriptor::AddBuffer(const void* data, uint32_t size)
+{
+    if (bufferCount < kMaxBuffers)
+        buffers[bufferCount++] = JobBuffer{data, size};
+}
+
+void RegisterJobKernel(JobProgram program, JobKernel kernel)
+{
+    if (program < JobProgram::Count)
+        g_kernels[size_t(program)] = kernel;
+}
+
+ArrayJobArgs GetArrayJobArgs(const JobDescriptor& job)
+{
+    return ArrayJobArgs{job.buffers[0].data, static_cast<const uint32_t*>(job.buffers[1].data),
+                        static_cast<const uint32_t*>(job.buffers[2].data), job.buffers[3].data};
+}
+
+// @func 0x0056E4C0 BuildOutlineEdgeJob
+void BuildOutlineEdgeJob(JobDescriptor& job, const ArrayJobArgs& args)
+{
+    BuildArrayJob(job, JobProgram::OutlineEdges, args, kOutlineEdgeContextSize);
+}
+
+// @func 0x0056E610 StartOutlineEdgeJob
+// NOTE: the console's caller raises the counter itself before starting.
+void StartOutlineEdgeJob(const ArrayJobArgs& args, std::atomic<uint32_t>* completion)
+{
+    StartArrayJob(JobProgram::OutlineEdges, args, kOutlineEdgeContextSize, completion);
+}
+
+// @func 0x0056E710 BuildOutlineDrawJob
+void BuildOutlineDrawJob(JobDescriptor& job, const ArrayJobArgs& args)
+{
+    BuildArrayJob(job, JobProgram::OutlineDraw, args, kOutlineDrawContextSize);
+}
+
+// @func 0x0056E854 StartOutlineDrawJob
+// The console counts the job on the context's pending counter (+0xD0).
+void StartOutlineDrawJob(const ArrayJobArgs& args, std::atomic<uint32_t>* completion)
+{
+    StartArrayJob(JobProgram::OutlineDraw, args, kOutlineDrawContextSize, completion);
+}
+
+// @func 0x0056E970 BuildVisibilityCullJob
+void BuildVisibilityCullJob(JobDescriptor& job, const ArrayJobArgs& args)
+{
+    BuildArrayJob(job, JobProgram::VisibilityCull, args, kVisibilityCullContextSize);
+}
+
+// @func 0x0056EA8C StartVisibilityCullJob
+void StartVisibilityCullJob(const ArrayJobArgs& args, std::atomic<uint32_t>* completion)
+{
+    StartArrayJob(JobProgram::VisibilityCull, args, kVisibilityCullContextSize, completion);
+}
+
+// @func 0x0056EBB8 BuildLevelDrawJob
+void BuildLevelDrawJob(JobDescriptor& job, const ArrayJobArgs& args)
+{
+    BuildArrayJob(job, JobProgram::LevelDraw, args, kLevelDrawContextSize);
+}
+
+// @func 0x0056EC80 StartLevelDrawJob
+void StartLevelDrawJob(const ArrayJobArgs& args, std::atomic<uint32_t>* completion)
+{
+    StartArrayJob(JobProgram::LevelDraw, args, kLevelDrawContextSize, completion);
+}
+
+// @func 0x0056ED88 StartSceneDrawJob
+// No DMA list: the two arguments travel in the descriptor itself.
+void StartSceneDrawJob(const void* records, const void* params, std::atomic<uint32_t>* completion)
+{
+    StartBlockJob(JobProgram::SceneDraw, {JobBuffer{records, 0}, JobBuffer{params, 0}}, completion);
+}
+
+// @func 0x0056EEF0 BuildParticleJob
+void BuildParticleJob(JobDescriptor& job, const ArrayJobArgs& args)
+{
+    BuildArrayJob(job, JobProgram::Particles, args, kParticleContextSize);
+}
+
+// @func 0x0056F050 StartParticleJob
+void StartParticleJob(const ArrayJobArgs& args, std::atomic<uint32_t>* completion)
+{
+    StartArrayJob(JobProgram::Particles, args, kParticleContextSize, completion);
+}
+
+// @func 0x0056F158 StartProcAnimJob
+// The manager's first 0x70 bytes go to the SPU; its pending counter
+// (+0x50 on the console) tracks the job.
+void StartProcAnimJob(const void* manager, std::atomic<uint32_t>* completion)
+{
+    StartBlockJob(JobProgram::ProcAnim, {JobBuffer{manager, kProcAnimParamsSize}}, completion);
+}
+
+// @func 0x0056F430 StartShadowCasterJob
+void StartShadowCasterJob(const void* records, const void* params, std::atomic<uint32_t>* completion)
+{
+    StartBlockJob(JobProgram::ShadowCasters,
+                  {JobBuffer{records, 0}, JobBuffer{params, kShadowCasterParamsSize}}, completion);
 }
 
 } // namespace ape

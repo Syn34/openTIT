@@ -1,5 +1,7 @@
 // Child-forwarding collision agents and contact managers; see hkCollisionAgents.h.
 #include "middleware/havok/hkCollisionAgents.h"
+
+#include <algorithm>
 #include "middleware/havok/hkConvexListShape.h"
 #include "middleware/havok/hkGsk.h"
 #include "middleware/havok/hkPairCollisionFilter.h"
@@ -18,13 +20,23 @@ void TransformAgent::cleanup(CollisionConstraintOwner& owner)
 
 // Collide the child shape as if it were body A: its world transform is A's transform
 // followed by the transform shape's own.
-// @func 0x008D9A30 hkpTransformAgent::processCollision
+// NOTE: the console wraps the step in a "TtTransform" monitor timer.
+// @func 0x008DB0A4 hkpTransformAgent::processCollision
 void TransformAgent::processCollision(const CdBody& a, const CdBody& b, const ProcessCollisionInput& input,
                                       ProcessCollisionOutput& output)
 {
     ChildBody child;
     makeChildBody(a, child);
     m_childAgent->processCollision(child.body, b, input, output);
+}
+
+// @func 0x008D9A30 hkpTransformAgent::updateShapeCollectionFilter
+void TransformAgent::updateShapeCollectionFilter(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                                 CollisionConstraintOwner& owner)
+{
+    ChildBody child;
+    makeChildBody(a, child);
+    m_childAgent->updateShapeCollectionFilter(child.body, b, input, owner);
 }
 
 void TransformAgent::makeChildBody(const CdBody& a, ChildBody& out)
@@ -83,13 +95,42 @@ void SymmetricTransformAgent::getPenetrations(const CdBody& a, const CdBody& b, 
 
 // The transform shape is body B: collide A against B's child, bodies swapped; the
 // contact manager of a symmetric pair expects them in this order.
-// @func 0x008DAA88 hkpSymmetricAgent<hkpTransformAgent>::processCollision
+// @func 0x008DB3B8 hkpSymmetricAgent<hkpTransformAgent>::processCollision
 void SymmetricTransformAgent::processCollision(const CdBody& a, const CdBody& b, const ProcessCollisionInput& input,
                                                ProcessCollisionOutput& output)
 {
     ChildBody child;
     makeChildBody(b, child);
     childAgent().processCollision(child.body, a, input, output);
+}
+
+// @func 0x008DAA88 hkpSymmetricAgent<hkpTransformAgent>::updateShapeCollectionFilter
+void SymmetricTransformAgent::updateShapeCollectionFilter(const CdBody& a, const CdBody& b,
+                                                          const CollisionInput& input,
+                                                          CollisionConstraintOwner& owner)
+{
+    ChildBody child;
+    makeChildBody(b, child);
+    childAgent().updateShapeCollectionFilter(child.body, a, input, owner);
+}
+
+// The agent's own cast: B's child cast along the reversed path against A through the
+// child agent, the points turned back round.
+// @func 0x008DADFC hkpSymmetricAgent<hkpTransformAgent>::linearCast
+void SymmetricTransformAgent::linearCast(const CdBody& a, const CdBody& b, const LinearCastCollisionInput& input,
+                                         CdPointCollector& collector, CdPointCollector* startCollector)
+{
+    ChildBody child;
+    makeChildBody(b, child);
+    LinearCastCollisionInput reversed = input;
+    reversed.m_path = Vector4{} - input.m_path;
+    SymmetricAgentFlipCastCollector flippedCast(input.m_path, collector);
+    if (startCollector) {
+        SymmetricAgentFlipCollector flippedStart(*startCollector);
+        childAgent().linearCast(child.body, a, reversed, flippedCast, &flippedStart);
+    } else {
+        childAgent().linearCast(child.body, a, reversed, flippedCast, nullptr);
+    }
 }
 
 // Closest points with the bodies swapped; the flip collector turns each point back
@@ -685,6 +726,25 @@ void ShapeCollectionAgent::forEachChild(const CdBody& a, Fn&& fn) const
     }
 }
 
+namespace {
+// Runs `fn(child)` for each child key of A's container that the filter lets collide
+// with B (stopping when it returns false).
+template <class Fn>
+void forEachFilteredChild(const CdBody& a, const CdBody& b, const CollisionInput& input, Fn&& fn)
+{
+    const ShapeContainer* container = static_cast<const Shape*>(a.m_shape)->getContainer();
+    ShapeBuffer buffer;
+    for (ShapeKey key = container->getFirstKey(); key != kInvalidShapeKey; key = container->getNextKey(key)) {
+        if (input.m_filter && !input.m_filter->isCollisionEnabled(input, b, a, *container, key))
+            continue;
+        const CdBody child{container->getChildShape(key, buffer), key, a.m_motion, &a};
+        if (!fn(child))
+            break;
+    }
+}
+std::uint8_t childType(const CdBody& body) { return static_cast<const Shape*>(body.m_shape)->m_type; }
+} // namespace
+
 // Stops at the first child once the collector asks for an early out.
 // @func 0x008C5548 hkpShapeCollectionAgent::getPenetrations
 void ShapeCollectionAgent::getPenetrations(const CdBody& a, const CdBody& b, const CollisionInput& input,
@@ -716,24 +776,6 @@ void ShapeCollectionAgent::linearCast(const CdBody& a, const CdBody& b, const Li
     });
 }
 
-namespace {
-// Runs `fn(child)` for each child key of A's container that the filter lets collide
-// with B (stopping when it returns false).
-template <class Fn>
-void forEachFilteredChild(const CdBody& a, const CdBody& b, const CollisionInput& input, Fn&& fn)
-{
-    const ShapeContainer* container = static_cast<const Shape*>(a.m_shape)->getContainer();
-    ShapeBuffer buffer;
-    for (ShapeKey key = container->getFirstKey(); key != kInvalidShapeKey; key = container->getNextKey(key)) {
-        if (input.m_filter && !input.m_filter->isCollisionEnabled(input, b, a, *container, key))
-            continue;
-        const CdBody child{container->getChildShape(key, buffer), key, a.m_motion, &a};
-        if (!fn(child))
-            break;
-    }
-}
-std::uint8_t childType(const CdBody& body) { return static_cast<const Shape*>(body.m_shape)->m_type; }
-} // namespace
 
 // @func 0x008C5740 hkpShapeCollectionAgent::staticGetPenetrations
 void ShapeCollectionAgent::staticGetPenetrations(const CdBody& a, const CdBody& b, const CollisionInput& input,
@@ -766,15 +808,106 @@ void ShapeCollectionAgent::staticLinearCast(const CdBody& a, const CdBody& b, co
     });
 }
 
-// @func 0x008C49A8 hkpShapeCollectionAgent::updateShapeCollectionFilter
+
+// @func 0x008C49A8 hkpShapeCollectionAgent::processCollision
+void ShapeCollectionAgent::processCollision(const CdBody& a, const CdBody& b, const ProcessCollisionInput& input,
+                                            ProcessCollisionOutput& output)
+{
+    forEachChild(a, [&](const CdBody& child, CollisionAgent& agent) {
+        agent.processCollision(child, b, input, output);
+        return true;
+    });
+}
+
+CollisionAgent* ShapeCollectionAgent::createChildAgent(const CdBody& child, const CdBody& b,
+                                                       const CollisionInput& input, ContactMgr* mgr)
+{
+    const auto create = input.m_dispatcher->getCreateFunc(childType(child), childType(b), input.m_createPredictiveAgents);
+    return create(child, b, input, mgr);
+}
+
+// The constructors' work: hkpSymmetricAgent<hkpShapeCollectionAgent>'s runs it with the
+// bodies swapped (collection as B).
+// @func 0x008C6490 hkpShapeCollectionAgent::hkpShapeCollectionAgent
+// @func 0x008C5A10 hkpSymmetricAgent<hkpShapeCollectionAgent>::hkpSymmetricAgent
+void ShapeCollectionAgent::createChildAgents(const CdBody& a, const CdBody& b, const CollisionInput& input)
+{
+    const ShapeContainer* container = static_cast<const Shape*>(a.m_shape)->getContainer();
+    m_agents.reserve(std::size_t(container->getNumChildShapes()));
+    forEachFilteredChild(a, b, input, [&](const CdBody& child) {
+        m_agents.push_back({child.m_shapeKey, createChildAgent(child, b, input, static_cast<ContactMgr*>(m_contactMgr))});
+        return true;
+    });
+}
+
+// @func 0x008C6D74 hkpShapeCollectionAgent::createListAAgent
+CollisionAgent* ShapeCollectionAgent::create(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                             ContactMgr* mgr)
+{
+    auto* agent = new ShapeCollectionAgent();
+    agent->m_contactMgr = mgr;
+    agent->createChildAgents(a, b, input);
+    return agent;
+}
+
+// @func 0x008C699C hkpSymmetricAgent<hkpShapeCollectionAgent>::createListBAgent
+CollisionAgent* SymmetricShapeCollectionAgent::create(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                                      ContactMgr* mgr)
+{
+    auto* agent = new SymmetricShapeCollectionAgent();
+    agent->m_contactMgr = mgr;
+    agent->createChildAgents(b, a, input);
+    return agent;
+}
+
+// @func 0x008C60A0 hkpShapeCollectionAgent::updateShapeCollectionFilter
 void ShapeCollectionAgent::updateShapeCollectionFilter(const CdBody& a, const CdBody& b,
                                                        const CollisionInput& input,
                                                        CollisionConstraintOwner& owner)
 {
-    forEachChild(a, [&](const CdBody& child, CollisionAgent& agent) {
-        agent.updateShapeCollectionFilter(child, b, input, owner);
-        return true;
-    });
+    const ShapeContainer* container = static_cast<const Shape*>(a.m_shape)->getContainer();
+    ShapeBuffer buffer;
+    for (ShapeKey key = container->getFirstKey(); key != kInvalidShapeKey; key = container->getNextKey(key)) {
+        auto it = std::find_if(m_agents.begin(), m_agents.end(), [&](const KeyAgentPair& p) { return p.key == key; });
+        const CdBody child{container->getChildShape(key, buffer), key, a.m_motion, &a};
+        const bool enabled = !input.m_filter || input.m_filter->isCollisionEnabled(input, b, a, *container, key);
+        if (!enabled) {
+            if (it != m_agents.end()) {
+                it->agent->cleanup(owner);
+                *it = m_agents.back();   // order does not matter
+                m_agents.pop_back();
+            }
+        } else if (it == m_agents.end()) {
+            m_agents.push_back({key, createChildAgent(child, b, input, static_cast<ContactMgr*>(m_contactMgr))});
+        } else {
+            it->agent->updateShapeCollectionFilter(child, b, input, owner);
+        }
+    }
+}
+
+// @func 0x008C5FA8 hkpShapeCollectionAgent::registerAgent
+void ShapeCollectionAgent::registerAgent(CollisionDispatcher& dispatcher)
+{
+    constexpr int kCollection = 0x12;              // hkcdShapeType::COLLECTION
+    constexpr int kTriSampledHeightField = 0x06;   // hkcdShapeType::TRI_SAMPLED_HEIGHT_FIELD_COLLECTION
+    CollisionDispatcher::AgentFuncs flipped;
+    flipped.create = &SymmetricShapeCollectionAgent::create;
+    flipped.getPenetrations = &SymmetricShapeCollectionAgent::staticGetPenetrations;
+    flipped.getClosestPoints = &SymmetricShapeCollectionAgent::staticGetClosestPoints;
+    flipped.linearCast = &SymmetricShapeCollectionAgent::staticLinearCast;
+    flipped.isFlipped = true;
+    flipped.isPredictive = true;
+    dispatcher.registerCollisionAgent(flipped, CollisionDispatcher::kAllShapeTypes, kCollection);
+    dispatcher.registerCollisionAgent(flipped, CollisionDispatcher::kAllShapeTypes, kTriSampledHeightField);
+
+    CollisionDispatcher::AgentFuncs direct;
+    direct.create = &ShapeCollectionAgent::create;
+    direct.getPenetrations = &ShapeCollectionAgent::staticGetPenetrations;
+    direct.getClosestPoints = &ShapeCollectionAgent::staticGetClosestPoints;
+    direct.linearCast = &ShapeCollectionAgent::staticLinearCast;
+    direct.isPredictive = true;
+    dispatcher.registerCollisionAgent(direct, kCollection, CollisionDispatcher::kAllShapeTypes);
+    dispatcher.registerCollisionAgent(direct, kTriSampledHeightField, CollisionDispatcher::kAllShapeTypes);
 }
 
 // hkpMultiSphereAgent keeps its per-sphere agents in the same key/agent list and
@@ -831,7 +964,16 @@ void phantomAgentGetPenetrations(const CdBody& a, const CdBody& b, const Collisi
     collector.addCdBodyPair(a, b);
 }
 
-// @func 0x008C0CA8 hkpSymmetricAgent<hkpShapeCollectionAgent>::updateShapeCollectionFilter
+// @func 0x008C0CA8 hkpSymmetricAgent<hkpShapeCollectionAgent>::processCollision
+void SymmetricShapeCollectionAgent::processCollision(const CdBody& a, const CdBody& b,
+                                                     const ProcessCollisionInput& input,
+                                                     ProcessCollisionOutput& output)
+{
+    // The child agents were created for (B's children, A).
+    ShapeCollectionAgent::processCollision(b, a, input, output);
+}
+
+// @func 0x008C0C78 hkpSymmetricAgent<hkpShapeCollectionAgent>::updateShapeCollectionFilter
 void SymmetricShapeCollectionAgent::updateShapeCollectionFilter(const CdBody& a, const CdBody& b,
                                                                 const CollisionInput& input,
                                                                 CollisionConstraintOwner& owner)
@@ -861,76 +1003,6 @@ void SymmetricShapeCollectionAgent::staticLinearCast(const CdBody& a, const CdBo
                 });
 }
 
-namespace BvTreeAgent {
-namespace {
-// Runs `fn(child)` for every candidate child of tree body A against body B.
-template <class Fn>
-void forEachCandidateChild(const CdBody& a, const CdBody& b, const CollisionInput& input, Fn&& fn)
-{
-    Transform bInA;
-    bInA.setMulInverseMul(bodyTransform(a), bodyTransform(b));
-    Aabb box;
-    static_cast<const Shape*>(b.m_shape)->getAabb(bInA, input.m_tolerance, box);
-
-    const auto* tree = static_cast<const BvTreeShape*>(a.m_shape);
-    std::vector<ShapeKey> hits;
-    tree->queryAabb(box, hits);
-
-    const ShapeContainer* container = tree->getContainer();
-    ShapeBuffer buffer;
-    for (ShapeKey key : hits) {
-        if (input.m_filter && !input.m_filter->isCollisionEnabled(input, b, a, *container, key))
-            continue;
-        const CdBody child{container->getChildShape(key, buffer), key, a.m_motion, &a};
-        if (!fn(child))
-            break;
-    }
-}
-} // namespace
-
-// @func 0x008B9758 hkpBvTreeAgent::staticGetPenetrations
-void staticGetPenetrations(const CdBody& a, const CdBody& b, const CollisionInput& input,
-                           CdBodyPairCollector& collector)
-{
-    forEachCandidateChild(a, b, input, [&](const CdBody& child) {
-        input.m_dispatcher->funcsFor(shapeTypeOf(child), shapeTypeOf(b)).getPenetrations(child, b, input, collector);
-        return !collector.m_earlyOut;
-    });
-}
-
-// @func 0x008B9B30 hkpBvTreeAgent::staticGetClosestPoints
-void staticGetClosestPoints(const CdBody& a, const CdBody& b, const CollisionInput& input,
-                            CdPointCollector& collector)
-{
-    forEachCandidateChild(a, b, input, [&](const CdBody& child) {
-        input.m_dispatcher->funcsFor(shapeTypeOf(child), shapeTypeOf(b)).getClosestPoints(child, b, input, collector);
-        return true;
-    });
-}
-
-// The symmetric bv-tree agents' queries are these static ones too.
-// @func 0x008C0034 hkpSymmetricAgent<hkpBvTreeAgent>::staticGetPenetrations
-// @func 0x008B593C hkpSymmetricAgent<hkpBvCompressedMeshAgent>::staticGetPenetrations
-// @func 0x008BF28C hkpSymmetricAgent<hkpMoppAgent>::staticGetPenetrations
-// @func 0x008C1028 hkpSymmetricAgent<hkpBvTreeAgent>::getPenetrations
-void symmetricStaticGetPenetrations(const CdBody& a, const CdBody& b, const CollisionInput& input,
-                                    CdBodyPairCollector& collector)
-{
-    SymmetricAgentFlipBodyCollector flipped(collector);
-    staticGetPenetrations(b, a, input, flipped);
-}
-
-// @func 0x008C01A8 hkpSymmetricAgent<hkpBvTreeAgent>::staticGetClosestPoints
-// @func 0x008B58E0 hkpSymmetricAgent<hkpBvCompressedMeshAgent>::staticGetClosestPoints
-// @func 0x008BF230 hkpSymmetricAgent<hkpMoppAgent>::staticGetClosestPoints
-// @func 0x008C10DC hkpSymmetricAgent<hkpBvTreeAgent>::getClosestPoints
-void symmetricStaticGetClosestPoints(const CdBody& a, const CdBody& b, const CollisionInput& input,
-                                     CdPointCollector& collector)
-{
-    SymmetricAgentFlipCollector flipped(collector);
-    staticGetClosestPoints(b, a, input, flipped);
-}
-} // namespace BvTreeAgent
 
 // hkpListAgent's own queries are the collection's static ones, so its symmetric
 // variants (plain and linear-cast) are these same two routines.

@@ -1,0 +1,41 @@
+// NavPower graph loading: placing a loaded navigation graph resource in a plan layer.
+#pragma once
+
+#include <cstdint>
+
+#include "middleware/navpower/NavArea.h"
+#include "middleware/navpower/NavSmall3.h"
+
+namespace navpower::spatial { struct SpaceGraphs; }
+
+namespace navpower::area {
+
+// Where a graph resource goes: position and rotation in its space, and the shift applied to
+// the plan layer of every area.
+struct GraphPlacement {
+    small::Vec3 position_0;
+    small3::QuatWxyz rotation_C;
+    uint32_t layerOffset_1C;
+};
+
+// Creates a graph for the resource `data` in the first free slot of `layer`, placed in the
+// layer's space, registers it with the layer's graph index and connects it to its
+// neighbours. Null (with an error report) when the layer is full or the graph could not be
+// set up.
+Graph* AddNavGraph(spatial::SpaceGraphs& layer, uint8_t* data, const GraphPlacement& placement);
+
+// Adds every graph of a nav graph resource to the planner's plan layers (creating layers as
+// needed). `resource`: order mark word, version (0x25 or 0x26), graph count, then one block
+// per graph (GraphHeader, static areas, area tree; GraphHeader::blockBytes_C apart). A block
+// in the other byte order is converted in place first. Returns the number of bytes the
+// resource spans, 0 when its version is not supported.
+uint32_t AddNavGraphResource(PlanLayerTable& planner, uint8_t* resource, const GraphPlacement& placement);
+
+// Joins the edges of a newly added graph to the graphs overlapping its box (within the
+// planner's connection distance).
+void ConnectToNeighbourGraphs(Graph& graph);
+
+// Drops the native static area records ConvertStaticAreas made for the resource `areaBase`.
+void ReleaseStaticAreas(const uint8_t* areaBase);
+
+}  // namespace navpower::area

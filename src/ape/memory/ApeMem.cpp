@@ -246,6 +246,17 @@ int64_t GetCategoryTotal(int category)
     return state.categoryTotal[ClampCategory(category)];
 }
 
+// @func 0x0046458C SysMemoryInUse
+int32_t SysMemoryInUse()
+{
+    MemState& state = State();
+    plat::ScopedLock guard(state.lock);
+    int64_t used = 0;
+    for (const MemPoolStats& pool : state.pools)
+        used += pool.used;
+    return static_cast<int32_t>(used);
+}
+
 // @func 0x007A3DD8 ApeMemObject::operator new
 // The console inlines the memory system bring-up (MemSystemInit, global
 // scratch stack) in front of the allocation; MemAlloc does the same here.

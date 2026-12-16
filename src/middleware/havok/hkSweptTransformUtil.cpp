@@ -52,4 +52,63 @@ void approxTransformAt(const SweptTransform& swept, float time, float deltaTimeA
     transformAtFraction(swept, (deltaTimeAddOn + (time - swept.startTime())) * swept.invDeltaTime(), out);
 }
 
+namespace {
+
+// The pose at step fraction t from a plain normalised blend of the two rotations.
+void lerpTransformAtFraction(const SweptTransform& swept, float t, Transform& out)
+{
+    Quaternion q;
+    q.vec = lerp(swept.rotation0.vec, swept.rotation1.vec, t);
+    q.vec = q.vec * (1.0f / std::sqrt(q.vec.dot4(q.vec)));
+    out.rotation.set(q);
+    out.translation = lerp(swept.centerOfMass0, swept.centerOfMass1, t);
+    out.translation = out.translation - out.rotation.multiply(swept.centerOfMassLocal);
+}
+
+} // namespace
+
+// The rotation over the step is motionState.deltaAngle.w. Up to pi/8 one sample at the
+// start pose covers it, up to pi/4 one sample half-way; beyond, samples at the odd
+// multiples of the step fraction 1/n (n = angle/(pi/8) + 1), each standing for pi/8.
+// NOTE: the console has room for four samples and does not check the count; the port
+// stops at four.
+// @func 0x00A7F1C0 hkSweptTransformSamples::compute
+void SweptTransformSamples::compute(const MotionState& state)
+{
+    constexpr float kEighthPi = 0.392699093f;
+    constexpr float kQuarterPi = 0.785398185f;
+    constexpr float kInvCosEighthPi = 1.08239222f;
+
+    motionState = &state;
+    inverseTransform.setInverse(state.transform);
+    const SweptTransform& swept = state.sweptTransform;
+    lerpTransformAtFraction(swept, 0.0f, startTransform);
+
+    numSamples = 0;
+    if (swept.invDeltaTime() == 0.0f)
+        return;
+
+    const float angle = state.deltaAngle.w;
+    if (angle <= kEighthPi) {
+        samples[0].transform = startTransform;
+        samples[0].radiusScale = 1.0f / (1.0f - 0.5f * angle * angle);
+        numSamples = 1;
+        return;
+    }
+    if (angle <= kQuarterPi) {
+        const float half = 0.5f * angle;
+        lerpTransformAtFraction(swept, 0.5f, samples[0].transform);
+        samples[0].radiusScale = 1.0f / (1.0f - 0.5f * half * half);
+        numSamples = 1;
+        return;
+    }
+    const float segments = (angle + kEighthPi) / kEighthPi;
+    const float step = 1.0f / segments;
+    for (float i = 1.0f; i < segments && numSamples < kMaxSamples; i += 2.0f) {
+        Sample& sample = samples[numSamples++];
+        lerpTransformAtFraction(swept, step * i, sample.transform);
+        sample.radiusScale = kInvCosEighthPi;
+    }
+}
+
 } // namespace hk

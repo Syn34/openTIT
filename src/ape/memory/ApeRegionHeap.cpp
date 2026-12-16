@@ -36,6 +36,9 @@ void ApeRegionHeap::Init(void* base, size_t size, bool /*forget*/)
     // NOTE: `forget` only clears the old handle, which is overwritten below
     // anyway; an older heap is never torn down.
     m_valid = size > kMinRegionSize;
+    m_allocator.Reset();
+    if (m_valid && base)
+        m_valid = m_allocator.Create(base, size);
     m_base = base;
     m_size = size;
     m_used = 0;
@@ -46,6 +49,7 @@ void ApeRegionHeap::Init(void* base, size_t size, bool /*forget*/)
 void ApeRegionHeap::Destroy()
 {
     m_valid = false;
+    m_allocator.Reset();
 }
 
 // @func 0x00565BD0 ApeRegionHeap::Alloc
@@ -53,6 +57,16 @@ void* ApeRegionHeap::Alloc(size_t align, size_t size)
 {
     if (!m_valid)
         return nullptr;
+    if (m_allocator.IsValid()) {
+        void* ptr = m_allocator.AllocateAligned(size, align);
+        if (ptr) {
+            const size_t charged = RegionAllocator::BlockSize(ptr);
+            m_used += charged;
+            m_available -= std::min(charged, m_available);
+            m_peak = std::max(m_peak, m_used);
+        }
+        return ptr;
+    }
     align = std::max<size_t>(align, 16);
     while (align & (align - 1))
         align += align & (~align + 1);
@@ -79,6 +93,13 @@ void ApeRegionHeap::Free(void* ptr)
 {
     if (!ptr)
         return;
+    if (m_allocator.IsValid()) {
+        const size_t charged = RegionAllocator::BlockSize(ptr);
+        m_used -= std::min(charged, m_used);
+        m_available += charged;
+        m_allocator.Free(ptr);
+        return;
+    }
     BlockHeader* header = HeaderOf(ptr);
     m_used -= header->size;
     m_available += header->size;

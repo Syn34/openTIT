@@ -278,7 +278,7 @@ bool TargetPair::RebuildAreaPath() {
     pathLinks_C8.count = 0;
 
     if (layer_C >= 32) return false;
-    const area::PlanLayer* layer = graphs_8->layers_8[layer_C];
+    area::PlanLayer* layer = graphs_8->layers_8[layer_C];
     if (!layer) return false;
     WeakTarget* const start = TargetOf(resolvedArea_74);
     if (!start) return false;
@@ -307,10 +307,10 @@ bool TargetPair::RebuildAreaPath() {
         }
     }
 
-    // NOTE: the plan layer record is the link system the planner consults (+0x4020).
+    // The plan layer's link listener may supply its own plan.
     const bool tryCorridor = flags_38[0] != 0;
     r13::CopiedWordArray* path = PlanAreaPath(
-        reinterpret_cast<LinkSystem*>(const_cast<area::PlanLayer*>(layer)), resolvedPoint_68,
+        *layer, resolvedPoint_68,
         reinterpret_cast<const area::Area*>(start), resolvedSecondPoint_84, reinterpret_cast<const area::Area*>(goal),
         cost, tryCorridor);
 
@@ -322,13 +322,13 @@ bool TargetPair::RebuildAreaPath() {
     }
     if (!path) return false;
 
-    const auto n = static_cast<int32_t>(path->buffer_4.count);
-    const auto* words = static_cast<const uint32_t*>(path->buffer_4.data);
+    const int32_t n = path->Count();
+    const area::Area* const* areas = path->Areas();
     list_98.Reserve(n);
     if (pathAreas_A8.capacity < n) ReservePathAreas(pathAreas_A8, n);
     for (int32_t i = 0; i < n; ++i) {
-        list_98.PushBack(words[i]);
-        auto* area = reinterpret_cast<WeakTarget*>(static_cast<uintptr_t>(words[i]));
+        list_98.PushBack(areas[i]);
+        auto* area = reinterpret_cast<WeakTarget*>(const_cast<area::Area*>(areas[i]));  // areas are weak targets
         WeakProxy* held = area ? AcquireWeakProxy(area) : nullptr;
         if (held && held->target_0) reinterpret_cast<PathAreaRecord*>(held->target_0)->users_28.Increment();
         PushPathArea(pathAreas_A8, held);
@@ -474,26 +474,13 @@ namespace navpower::r23 {
 
 namespace {
 
-// list_98 keeps 32-bit area words; the step builders take an area list.
-struct AreaListCopy {
-    std::vector<const area::Area*> storage;
-    spatial::PodArray<const area::Area*> list;
-    explicit AreaListCopy(const spatial::PodArray<uint32_t>& words) {
-        for (int32_t i = 0; i < words.count; ++i)
-            storage.push_back(reinterpret_cast<const area::Area*>(static_cast<uintptr_t>(words.data[i])));
-        list.data = storage.data();
-        list.count = static_cast<int32_t>(storage.size());
-        list.capacity = list.count;
-    }
-};
-
-uint32_t AreaWordOf(const WeakProxy* proxy) {
-    return proxy ? static_cast<uint32_t>(reinterpret_cast<uintptr_t>(proxy->target_0)) : 0;
+const area::Area* AreaOfProxy(const WeakProxy* proxy) {
+    return proxy ? reinterpret_cast<const area::Area*>(proxy->target_0) : nullptr;  // areas are weak targets
 }
 
 uint64_t LayerGraphVersion(const spatial::SpaceGraphs& layer) {
     uint64_t version;
-    std::memcpy(&version, layer.index_4024.pad_1C, sizeof(version));  // layer +0x4040
+    std::memcpy(&version, layer.index_4024.version_1C, sizeof(version));  // layer +0x4040
     return version;
 }
 
@@ -525,7 +512,7 @@ bool TargetPair::UpdatePath() {
     bool advanced = false;      // the agent moved on to the second path area
     bool markersDropped = false;
     if (!rebuild) {
-        const uint32_t here = AreaWordOf(resolvedArea_74);
+        const area::Area* here = AreaOfProxy(resolvedArea_74);
         if (list_98.count > 0 && list_98.data[0] == here) {
             // still in the first area
         } else if (list_98.count > 1 && list_98.data[1] == here) {
@@ -539,15 +526,14 @@ bool TargetPair::UpdatePath() {
 
     if (!ResolveSecond()) return false;
     if (!rebuild && secondStamp_94 > pathStamp_D8) {
-        const uint32_t goal = AreaWordOf(resolvedSecondArea_90);
+        const area::Area* goal = AreaOfProxy(resolvedSecondArea_90);
         const int32_t n = list_98.count;
         if (n > 0 && list_98.data[n - 1] == goal) {
             // The goal moved within the last area: move the final step.
             PathStep& last = pathSteps_B8.data[pathSteps_B8.count - 1];
             last.entry_0 = resolvedSecondPoint_84;
             last.exit_C = resolvedSecondPoint_84;
-            AreaListCopy areas(list_98);
-            UnfoldPathStep(pathSteps_B8.count - 1, areas.list, pathSteps_B8);
+            UnfoldPathStep(pathSteps_B8.count - 1, list_98, pathSteps_B8);
             advanced = true;
         } else if (n > 1 && list_98.data[n - 2] == goal) {
             // The goal moved back into the second-to-last area: drop the last area and its
@@ -573,8 +559,7 @@ bool TargetPair::UpdatePath() {
             last.entry_0 = resolvedSecondPoint_84;
             last.exit_C = resolvedSecondPoint_84;
             last.kind_24 = 2;
-            AreaListCopy areas(list_98);
-            UnfoldPathStep(pathSteps_B8.count - 1, areas.list, pathSteps_B8);
+            UnfoldPathStep(pathSteps_B8.count - 1, list_98, pathSteps_B8);
             advanced = true;
         } else {
             rebuild = true;
@@ -610,8 +595,7 @@ bool TargetPair::UpdatePath() {
         filter.exclusion_4 = pathSpec_14.obstacleBlockageFlags;
         filter.inclusion_8 = pathSpec_14.areaUsageFlags;
         filter.linkTypes_C = pathSpec_14.linkUsageFlags;
-        AreaListCopy areas(list_98);
-        if (!BuildPathSteps(resolvedPoint_68, resolvedSecondPoint_84, areas.list, filter, pathSteps_B8, pathLinks_C8))
+        if (!BuildPathSteps(resolvedPoint_68, resolvedSecondPoint_84, list_98, filter, pathSteps_B8, pathLinks_C8))
             return false;
         pathStamp_D8 = ++version_0;
     }
@@ -634,7 +618,7 @@ LinkHalf* TargetPair::NextPathLink() {
 }
 
 // @func 0x0064C65C TargetPair::UpdatedAreaPath
-const spatial::PodArray<uint32_t>* TargetPair::UpdatedAreaPath(int32_t* count) {
+const spatial::PodArray<const area::Area*>* TargetPair::UpdatedAreaPath(int32_t* count) {
     *count = 0;
     if (!UpdatePath()) return nullptr;
     *count = pathLinks_C8.count == 0 ? list_98.count : pathLinks_C8.data[0].step_4 + 1;

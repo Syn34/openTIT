@@ -30,7 +30,7 @@ void CornerToWorld(WorldCorner* out, const LocalCorner& in, const navpower::Spac
 
 // @func 0x00644BB8 AppendCorner
 void AppendCorner(const r23::PathMarker& marker, float* distance, const small::Vec3& start,
-                  const spatial::PodArray<uint32_t>& areas, const spatial::PodArray<r23::PathStep>& steps,
+                  const spatial::PodArray<const area::Area*>& areas, const spatial::PodArray<r23::PathStep>& steps,
                   spatial::PodArray<LocalCorner>& out) {
     LocalCorner corner{};
     corner.position_0 = marker.point_0;
@@ -38,7 +38,7 @@ void AppendCorner(const r23::PathMarker& marker, float* distance, const small::V
     corner.kind_10 = marker.word_1C == r23::kMarkerLinkEntry ? 1 : (marker.word_1C == r23::kMarkerLinkExit ? 2 : 0);
     const refs::RefBlock* link = steps.data[marker.step_18].link_28;
     corner.link_14 = link ? reinterpret_cast<const CornerLink*>(link->object_0) : nullptr;
-    corner.area_18 = reinterpret_cast<spaces::Trackable*>(static_cast<uintptr_t>(areas.data[marker.step_18]));
+    corner.area_18 = reinterpret_cast<spaces::Trackable*>(const_cast<area::Area*>(areas.data[marker.step_18]));
     out.PushBack(corner);
     auto length = [](const small::Vec3& a, const small::Vec3& b) {
         const float dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;

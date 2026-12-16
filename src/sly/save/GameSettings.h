@@ -49,6 +49,9 @@ void SaveSystemInit();
 // Save system shut-down (0x000AE660): frees the icon.
 void SaveSystemShutdown();
 bool SaveSystemAvailable();
+// The save icon loaded by SaveSystemInit (null if missing); written next to
+// every game save as ICON0.PNG.
+const void* SaveIcon(uint32_t* size);
 // Development path that wrote the progress block to a loose file
 // ("save.dat"); compiled out, so it always reports kSave_Failed (0x000AE784).
 int32_t SaveToLooseFile(const char* path, const void* data, uint32_t size);

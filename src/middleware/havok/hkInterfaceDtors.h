@@ -97,10 +97,21 @@ public:
     static void destroyAndFree(HeightFieldRotateNormalHitCollector* collector);
 };
 
+struct CdBody;
+struct ShapeRayCastCollectorOutput;
+struct ShapeRayCastOutput;
+// hkpSampledHeightFieldShape's NearestHitCollector: keeps the nearest hit of a
+// castRayWithCollector query in the caller's ray-cast output.
 class HeightFieldNearestHitCollector {
 public:
     virtual ~HeightFieldNearestHitCollector();
     static void destroyAndFree(HeightFieldNearestHitCollector* collector);
+    // A hit nearer than the best so far replaces it (its key slot is left open).
+    virtual void addRayHit(const CdBody& cdBody, const ShapeRayCastCollectorOutput& hitInfo);
+
+    float m_earlyOutHitFraction = 1.0f;     // +0x04
+    bool m_hasHit = false;                  // +0x08
+    ShapeRayCastOutput* m_output = nullptr; // +0x0C
 };
 
 class StaticCompoundRayHitCollectorWrapper : public HeapAllocated {

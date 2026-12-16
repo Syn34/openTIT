@@ -1,5 +1,6 @@
 // openTIT - The visibility walks and the scene's per-view draw (see
 // ApeVisibility.h).
+#include "ape/sys/ApeJobs.h"
 #include "ape/world/ApeVisibility.h"
 
 #include "agl/AglPostProc.h"
@@ -662,22 +663,54 @@ void ApeScene::UpdateGeometryLights()
 
 // --- level scene ------------------------------------------------------------------
 
+namespace {
+
+// Context block of a level scene cull job: the scene and which record list
+// it walks.
+struct LevelCullJobContext {
+    ApeLevelScene* scene;
+    bool emitters;
+};
+
+void LevelCullKernel(const JobDescriptor& job)
+{
+    const ArrayJobArgs args = GetArrayJobArgs(job);
+    const auto& context = *static_cast<const LevelCullJobContext*>(args.context);
+    if (context.emitters)
+        context.scene->ApeScene::CullEmitters();
+    else
+        context.scene->ApeScene::CullGeometry();
+}
+
+// Runs one cull job over the whole record list of 'scene'.
+void RunLevelCullJob(ApeLevelScene* scene, bool emitters)
+{
+    static const bool registered = (RegisterJobKernel(JobProgram::VisibilityCull, LevelCullKernel), true);
+    (void)registered;
+    static const uint32_t kNoElements = 0;
+    const LevelCullJobContext context{ scene, emitters };
+    StartVisibilityCullJob(ArrayJobArgs{ nullptr, &kNoElements, &kNoElements, &context }, nullptr);
+}
+
+} // namespace
+
 // @func 0x005996BC ApeLevelScene::CullGeometry
 // The console hands the walk to SPU jobs (128 to 512 records each) when
 // jobs are enabled (0x00F88944) and there are at least 512 geometry
-// records; the PC has no jobs and always runs the base walk.
+// records, and runs the base walk otherwise. The PC runs the base walk as
+// one CPU job; the per-record job lists are not used (s_geometryJobsUsed).
 void ApeLevelScene::CullGeometry()
 {
     s_geometryJobsUsed = false;
-    ApeScene::CullGeometry();
+    RunLevelCullJob(this, false);
 }
 
 // @func 0x00599E40 ApeLevelScene::CullEmitters
-// Jobs from 64 emitter records on; the PC always runs the base walk.
+// Jobs from 64 emitter records on; the PC runs the base walk as one job.
 void ApeLevelScene::CullEmitters()
 {
     s_emitterJobsUsed = false;
-    ApeScene::CullEmitters();
+    RunLevelCullJob(this, true);
 }
 
 // @func 0x00599D14 ApeLevelScene::UpdateGeometryLights

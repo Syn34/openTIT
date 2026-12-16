@@ -43,6 +43,8 @@ private:
 
 // ---- global settings blocks reached from the system object ---------------------------
 struct PlannerSettings {
+    // Set: loaded graphs drop their built edge costs (recomputed on demand). NOTE: name guessed.
+    bool invalidateGraphEdgeCosts_14 = false;
     bool aggressiveLinkSnapping_38 = false;
     bool multiNavGraphStreamConnections_39 = false;
     float navgraphConnectionDist_28 = 0;

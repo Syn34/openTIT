@@ -88,6 +88,8 @@ AglSubMesh::AglSubMesh()
 // @func 0x004FD008 AglSubMesh::~AglSubMesh
 // @func 0x004FD198 AglSubMesh::~AglSubMesh (base object copy)
 // @func 0x004FD150 AglSubMesh::~AglSubMesh (deleting)
+// @func 0x00538724 AglSubMesh::~AglSubMesh (platform class: frees the MEDG segments)
+// @func 0x00538908 AglSubMesh::~AglSubMesh (platform class, deleting)
 AglSubMesh::~AglSubMesh()
 {
     MemBlockFree(&vertices);
@@ -101,6 +103,8 @@ AglSubMesh::~AglSubMesh()
         ape::MemFree(skinMatrices);
         skinMatrices = nullptr;
     }
+    delete static_cast<AglMeshEdgeSet*>(platformData);
+    platformData = nullptr;
     if (owner)
         owner->Release();
 }
@@ -116,12 +120,34 @@ constexpr uint32_t kMaxMeshBones = 64;
 // (0x00F674FC). NOTE: the console sets it outside this module.
 bool g_usePlatformMeshPath = false;
 
-// TODO(0x005382C0 AglSubMesh::DrawPlatform) draw of meshes whose vertices
-// are skinned into the GPU side buffers (platformData). 'flags' is
-// kPlatformDraw_DepthOnly for the depth pre-pass.
+// @func 0x005382C0 AglSubMesh::DrawPlatform
+// Meshes whose parts carry "MEDG" segment data (platformData). The console
+// hands each segment to an SPU job that decompresses, skins and culls its
+// triangles into a ring buffer and draws the result, binding the segment's
+// GPU side block as attributes 3 and 8 for the colour pass ('flags' without
+// kPlatformDraw_DepthOnly). The PC keeps every part's plain vertex and index
+// buffers, so the job's output is exactly the part's own geometry: the
+// stale stream bindings are dropped and the part is drawn directly.
 constexpr uint32_t kPlatformDraw_DepthOnly = 0x40000000;
-void DrawPlatformMesh(const AglSubMesh& /*mesh*/, const AglRenderItem* /*item*/, uint32_t /*flags*/)
+void DrawPlatformMesh(const AglSubMesh& mesh, const AglRenderItem* /*item*/, uint32_t /*flags*/)
 {
+    gpu::CommandList& cmd = Cmd();
+    CommitFragmentProgram();
+    // The job's vertices feed attribute 0 only; everything else is reset.
+    for (uint8_t attribute = 1; attribute < gpu::kMaxVertexAttributes; ++attribute)
+        cmd.DisableVertexAttribute(attribute);
+    GetRenderState().vertexLayoutDirty = true;
+
+    const auto* segments = static_cast<const AglMeshEdgeSet*>(mesh.platformData);
+    if (!segments || segments->records.empty())
+        return;
+
+    BindVertexArrays(mesh.vertexDecl, mesh.vertices.Ptr());
+    const auto prim = static_cast<gpu::PrimitiveType>(mesh.primitive);
+    if (mesh.indexCount == 0)
+        cmd.DrawArrays(prim, 0, mesh.vertexCount);
+    else
+        cmd.DrawIndexArray(prim, mesh.indexCount, static_cast<gpu::IndexType>(mesh.field_3C), mesh.indices.Ptr());
 }
 
 } // namespace

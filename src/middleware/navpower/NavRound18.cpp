@@ -404,8 +404,7 @@ void PooledList::Init() {
     sentinel_8 = nullptr;
     pool_0 = poolAlias_4 = nullptr;
     auto* pool = static_cast<spatial::NodePool*>(r8::Memory().Allocate(sizeof(spatial::NodePool), 0));
-    // Same initialisation as RangeRecord::Init (element size, chunk length, category).
-    *pool = spatial::NodePool{sizeof(Node), 100, r8::g_rangeCategory, nullptr, nullptr, 0};
+    pool->Init(sizeof(Node), 100, r8::g_rangeCategory);
     pool_0 = poolAlias_4 = pool;
     Node* sentinel = static_cast<Node*>(pool->Take());
     count_C = 0;
@@ -479,7 +478,6 @@ uint32_t g_searchCategory = 0;
 
 // @func 0x0064ED6C SearchWorkspace::Init
 void SearchWorkspace::Init(void* owner) {
-    vtable_0 = nullptr;  // NOTE: vtable 0x00F2C248 not modelled
     owner_4 = owner;
     first_C = ListHeader{nullptr, 0, 0, g_searchCategory};
     second_20 = ListHeader{nullptr, 0, 0, g_searchCategory};
@@ -490,7 +488,8 @@ void SearchWorkspace::Init(void* owner) {
     static constexpr uint32_t kPerChunk[3] = {200, 500, 1000};
     for (int i = 0; i < 3; ++i) {
         auto* pool = static_cast<spatial::NodePool*>(r8::Memory().Allocate(sizeof(spatial::NodePool), 0));
-        *pool = spatial::NodePool{kNodeSizes[i], kPerChunk[i], g_searchCategory, nullptr, nullptr, 0};
+        // NOTE: PS3 node sizes; these pools are not drawn from in the port.
+        pool->Init(kNodeSizes[i], kPerChunk[i], g_searchCategory);
         pools_44[i] = pool;
     }
 }

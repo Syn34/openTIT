@@ -116,14 +116,6 @@ void TripleBytes::CopyFrom(const TripleBytes& o) {
     c = o.c;
 }
 
-// @func 0x0067A8A4 RangeRecord::Init
-void RangeRecord::Init(uint32_t first, uint32_t second, uint32_t third) {
-    a = first;
-    b = second;
-    c = third;
-    field_C = field_10 = field_14 = 0;
-}
-
 // @func 0x0067FF50 Stopwatch::Start
 void Stopwatch::Start() {
     uint64_t now;

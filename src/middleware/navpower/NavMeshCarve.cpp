@@ -34,13 +34,13 @@ constexpr uint32_t kFaceRemoved = 0x40000000u;    // OwnedRecord::flags_34
 NodePool* NewPool(uint32_t elementSize, uint32_t perChunk) {
     void* mem = r8::Memory().Allocate(sizeof(NodePool), r13::g_wordArrayCategory);
     auto* pool = static_cast<NodePool*>(mem);
-    reinterpret_cast<small::RangeRecord*>(pool)->Init(elementSize, perChunk, r13::g_wordArrayCategory);
+    pool->Init(elementSize, perChunk, r13::g_wordArrayCategory);
     return pool;
 }
 
 void FreePool(NodePool* pool) {
     if (!pool) return;
-    reinterpret_cast<r8::HeapChain*>(pool)->FreeAll();
+    pool->FreeChunks();
     r8::Memory().Free(pool);
 }
 
@@ -103,33 +103,32 @@ void HalfEdgeMesh::Destroy() {
 
 // @func 0x0065BE5C HalfEdgeMesh::BuildFaces
 void HalfEdgeMesh::BuildFaces() {
-    auto& faces = *reinterpret_cast<OwnedRecordList*>(this);
-    for (TrackingRecord* edge = edges_4; edge; edge = edge->next_0) {
+        for (TrackingRecord* edge = edges_4; edge; edge = edge->next_0) {
         if ((edge->flags_48 & kEdgeNoFace) || edge->face_10) continue;
-        OwnedRecord* face = faces.Add(edge);
+        OwnedRecord* face = AddFace(edge);
         TrackingRecord* e = edge;
         do {
             e->face_10 = face;
             e = e->prev_14;
         } while (e != edge);
 
-        face->field_C = 0;
+        face->sourceArea_C = nullptr;
         face->vector_10 = {0, 0, 0};
         e = edge;
         do {
             if (e->face_1C) {
-                face->field_C = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(e->face_1C));
+                face->sourceArea_C = static_cast<area::Area*>(e->face_1C);
                 std::memcpy(&face->vector_10, e->vector_20, sizeof face->vector_10);
                 break;
             }
             e = e->prev_14;
         } while (e != edge);
 
-        face->field_20 = 0;
+        face->sourceObstacles_20 = nullptr;
         e = edge;
         do {
-            if (e->field_44) {
-                face->field_20 = e->field_44;
+            if (e->sourceObstacles_44) {
+                face->sourceObstacles_20 = e->sourceObstacles_44;
                 break;
             }
             e = e->prev_14;
@@ -165,7 +164,7 @@ void HalfEdgeMesh::ConnectCycles(const PodArray<EdgePair>& pairs, PodArray<Track
 
         TrackingRecord* outA = nullptr;
         TrackingRecord* outB = nullptr;
-        r23::InsertDiagonal(EdgeList(), from, to, &outA, &outB);
+        r23::InsertDiagonal(*this, from, to, &outA, &outB);
         for (TrackingRecord* e : {outA, outB}) {
             e->flags_48 |= kEdgeStitch;
             e->face_1C = b->face_1C;
@@ -280,7 +279,7 @@ bool HalfEdgeMesh::SplitIntoConvex(OwnedRecord* face, const Vec3& normal, PodArr
                     if (TrackingRecord* partner = r23::FindDiagonalPartner(corner, normal)) {
                         TrackingRecord* outA = nullptr;
                         TrackingRecord* outB = nullptr;
-                        OwnedRecord* piece = r23::SplitFace(EdgeList(), corner, partner, &outA, &outB);
+                        OwnedRecord* piece = r23::SplitFace(*this, corner, partner, &outA, &outB);
                         pending.push_back(current);
                         pending.push_back(piece);
                         added.PushBack(outA);
@@ -323,13 +322,12 @@ bool IsReflex(const Vec3& before, const Vec3& vertex, const Vec3& after, const V
 
 // @func 0x006646D0 HalfEdgeMesh::MergeRedundantDiagonals
 void HalfEdgeMesh::MergeRedundantDiagonals(const PodArray<TrackingRecord*>& diagonals) {
-    auto& faces = *reinterpret_cast<OwnedRecordList*>(this);
-    for (int32_t i = 0; i < diagonals.count; ++i) {
+        for (int32_t i = 0; i < diagonals.count; ++i) {
         TrackingRecord* const edge = diagonals.data[i];
         TrackingRecord* const twin = edge->twin_C;
         OwnedRecord* const keep = edge->face_10;
         OwnedRecord* const drop = twin->face_10;
-        if (!drop || keep->field_C != drop->field_C) continue;
+        if (!drop || keep->sourceArea_C != drop->sourceArea_C) continue;
 
         const Vec3& normal = keep->vector_10;
         auto* const v = static_cast<PointNode*>(edge->head_8);
@@ -354,7 +352,7 @@ void HalfEdgeMesh::MergeRedundantDiagonals(const PodArray<TrackingRecord*>& diag
             ReturnToPool(e, edgePool_10);
         }
         SetCycleFace(static_cast<TrackingRecord*>(keep->owner_8), keep);
-        faces.Remove(drop);
+        RemoveFace(drop);
     }
 }
 
@@ -401,11 +399,10 @@ void HalfEdgeMesh::DropCutFaces(PodArray<OwnedRecord*>& removed) {
         } while (e != first);
         if (static_cast<TrackingRecord*>(face->owner_8)->flags_48 & kEdgeCut) cutFaces.push_back(face);
     }
-    auto& faces = *reinterpret_cast<OwnedRecordList*>(this);
-    for (OwnedRecord* face : cutFaces) {
+        for (OwnedRecord* face : cutFaces) {
         SetCycleFace(static_cast<TrackingRecord*>(face->owner_8), nullptr);
         removed.PushBack(face);
-        faces.Remove(face);
+        RemoveFace(face);
     }
 }
 
@@ -848,7 +845,7 @@ constexpr uint32_t kSplitCopiedFlags = 0xFFFFCE00u;
 
 void CopySplitAttributes(TrackingRecord* to, const TrackingRecord* from) {
     to->field_3C = from->field_3C;
-    to->field_44 = from->field_44;
+    to->sourceObstacles_44 = from->sourceObstacles_44;
     to->flags_48 = (to->flags_48 & ~kSplitCopiedFlags) | (from->flags_48 & kSplitCopiedFlags);
     std::memcpy(to->vector_20, from->vector_20, sizeof to->vector_20);
     to->face_1C = from->face_1C;
@@ -859,9 +856,9 @@ void CopySplitAttributes(TrackingRecord* to, const TrackingRecord* from) {
 // @func 0x00653E3C HalfEdgeMesh::SplitEdge
 void HalfEdgeMesh::SplitEdge(TrackingRecord* edge, const Vec3& point) {
     TrackingRecord* const twin = edge->twin_C;
-    TrackingRecord* const before = EdgeList().Add();
-    TrackingRecord* const after = EdgeList().Add();
-    PointNode* const vertex = reinterpret_cast<PointList*>(this)->Add(point, twin);
+    TrackingRecord* const before = AddEdge();
+    TrackingRecord* const after = AddEdge();
+    PointNode* const vertex = AddVertex(point, twin);
     if (edge->flags_48 & kEdgeStitch) vertex->flags_18 |= kVertexPinned;
 
     before->next_18 = edge;
@@ -875,7 +872,7 @@ void HalfEdgeMesh::SplitEdge(TrackingRecord* edge, const Vec3& point) {
     before->twin_C = after;
     after->twin_C = before;
     CopySplitAttributes(before, edge);
-    before->field_30 = edge->field_30;
+    before->outsideArea_30 = edge->outsideArea_30;
     before->id_34 = edge->id_34;
     CopySplitAttributes(after, twin);
 
@@ -884,7 +881,7 @@ void HalfEdgeMesh::SplitEdge(TrackingRecord* edge, const Vec3& point) {
     edge->prev_14 = before;
     TrackingRecord* const twinNext = twin->next_18;
     twin->next_18 = after;
-    after->field_30 = twin->field_30;
+    after->outsideArea_30 = twin->outsideArea_30;
     after->id_34 = twin->id_34;
     twinNext->prev_14 = after;
     auto* const far = static_cast<PointNode*>(after->head_8);
@@ -912,15 +909,15 @@ TrackingRecord* HalfEdgeMesh::ConnectPoints(TrackingRecord* edgeA, TrackingRecor
     }
     TrackingRecord* toB = nullptr;
     TrackingRecord* toA = nullptr;
-    r23::InsertDiagonal(EdgeList(), a, b, &toB, &toA);
+    r23::InsertDiagonal(*this, a, b, &toB, &toA);
     const uint32_t kindBits = (kind << 15) & 0x78000u;
     for (TrackingRecord* e : {toB, toA}) e->flags_48 = (e->flags_48 & ~0x78000u) | kEdgeConnector | kindBits;
     toB->face_1C = b->face_1C;
-    toB->field_44 = b->field_44;
+    toB->sourceObstacles_44 = b->sourceObstacles_44;
     std::memcpy(toB->vector_20, b->vector_20, sizeof toB->vector_20);
     toA->face_1C = a->face_1C;
     std::memcpy(toA->vector_20, a->vector_20, sizeof toA->vector_20);
-    toA->field_44 = a->field_44;
+    toA->sourceObstacles_44 = a->sourceObstacles_44;
     toA->flags_48 = (toA->flags_48 & 0x000FFFFFu) | (region << 20);
     return toA;
 }
@@ -1132,7 +1129,7 @@ float ShortestEdge(const HalfEdgeMesh& mesh, bool onlyAcrossBoundary) {
 // @func 0x00656BF4 CarveConvexShape
 int32_t CarveConvexShape(HalfEdgeMesh& mesh, const r23::ShapeSnapshot& shape) {
     NodePool pool{};
-    reinterpret_cast<small::RangeRecord*>(&pool)->Init(sizeof(PlaneCrossing), 100, r13::g_wordArrayCategory);
+    pool.Init(sizeof(PlaneCrossing), 100, r13::g_wordArrayCategory);
     Vec4 planes[12];
     const int32_t count = shape.count_CC;
     for (int32_t i = 0; i < count; ++i) {
@@ -1141,11 +1138,11 @@ int32_t CarveConvexShape(HalfEdgeMesh& mesh, const r23::ShapeSnapshot& shape) {
     }
     for (int32_t i = 0; i < count; ++i) {
         if (!CutByPlane(mesh, planes, i, shape.sourceId_0, pool)) {
-            reinterpret_cast<r8::HeapChain*>(&pool)->FreeAll();
+            pool.FreeChunks();
             return 1;
         }
     }
-    reinterpret_cast<r8::HeapChain*>(&pool)->FreeAll();
+    pool.FreeChunks();
 
     // A cut that leaves a vertex too close to the shape's boundary is rejected.
     if (ShortestEdge(mesh, true) < shape.tolerance_4) return 1;

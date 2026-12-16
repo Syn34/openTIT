@@ -11,6 +11,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <climits>
+#include <cwchar>
 #include <cerrno>
 #include <cstdarg>
 #include <cstdint>
@@ -546,6 +548,71 @@ void FormatFloat(const PrintSpec& spec, long double value, std::string& out)
         AppendFormatted(out, SpecFormat(spec, ""), (double)value);
 }
 
+// @func 0x0072E54C FormatInteger
+// _Litob: renders an integer conversion (%d %i %o %u %x %X) of `value`,
+// first narrowed to the conversion's length modifier.
+void FormatInteger(const PrintSpec& spec, long long value, std::string& out)
+{
+    const bool isSigned = spec.conversion == 'd' || spec.conversion == 'i';
+    if (spec.length == 'H')
+        value = isSigned ? (long long)(signed char)value : (long long)(unsigned char)value;
+    else if (spec.length == 'h')
+        value = isSigned ? (long long)(short)value : (long long)(unsigned short)value;
+    else if (!spec.length)
+        value = isSigned ? (long long)(int)value : (long long)(unsigned int)value;
+    else if (spec.length == 'l' && !isSigned)
+        value = (long long)(unsigned long)value;
+    if (isSigned)
+        AppendFormatted(out, SpecFormat(spec, "ll"), value);
+    else
+        AppendFormatted(out, SpecFormat(spec, "ll"), (unsigned long long)value);
+}
+
+// @func 0x0072ED30 EmitPaddedField
+// _Putfld's output step: a field is its prefix (sign, "0x"), leading zeros
+// and body text. Up to the field width, spaces go in front, or after it
+// with the '-' flag; the '0' flag (numeric fields) pads with zeros between
+// prefix and body instead.
+void EmitPaddedField(const PrintSpec& spec, const std::string& prefix, size_t zeros, const std::string& body,
+                     bool numeric, std::string& out)
+{
+    const size_t length = prefix.size() + zeros + body.size();
+    const size_t width = spec.width > 0 ? size_t(spec.width) : 0;
+    const size_t pad = width > length ? width - length : 0;
+    const bool left = std::strchr(spec.flags, '-') != nullptr;
+    const bool zeroPad = numeric && !left && std::strchr(spec.flags, '0') != nullptr;
+    if (!left && !zeroPad)
+        out.append(pad, ' ');
+    out += prefix;
+    out.append(zeros + (zeroPad ? pad : 0), '0');
+    out += body;
+    if (left)
+        out.append(pad, ' ');
+}
+
+// @func 0x0072EB0C FormatWideString
+// The %ls / %lc field: the wide text (one character for %lc) is converted
+// to multibyte characters, stopping before a character that would exceed
+// the precision in bytes, then padded like a %s field. An unconvertible
+// character makes the field fail (-1 from printf, errno EILSEQ).
+bool FormatWideString(const PrintSpec& spec, const wchar_t* text, size_t length, std::string& out)
+{
+    std::string converted;
+    std::mbstate_t state{};
+    const size_t limit = spec.precision >= 0 ? size_t(spec.precision) : SIZE_MAX;
+    for (size_t i = 0; i < length && text[i] != L'\0'; ++i) {
+        char bytes[MB_LEN_MAX];
+        const int count = WcToMb(bytes, text[i], &state);
+        if (count < 0)
+            return false;
+        if (converted.size() + size_t(count) > limit)
+            break;
+        converted.append(bytes, size_t(count));
+    }
+    EmitPaddedField(spec, std::string(), 0, converted, false, out);
+    return true;
+}
+
 // @func 0x00724CE4 FormatField
 // _Putfld: fetches the argument of one conversion and renders its field text
 // into `out`. `written` is the count so far (for %n). Returns false for an
@@ -557,11 +624,27 @@ bool FormatField(const PrintSpec& spec, va_list* args, int written, std::string&
         out += '%';
         return true;
     case 'c':
+        if (spec.length == 'l') {
+            const wchar_t wc = wchar_t(va_arg(*args, wint_t));
+            PrintSpec whole = spec;
+            whole.precision = -1;
+            return FormatWideString(whole, &wc, 1, out);
+        }
         AppendFormatted(out, SpecFormat(spec, ""), va_arg(*args, int));
         return true;
     case 's': {
+        if (spec.length == 'l') {
+            const wchar_t* wide = va_arg(*args, const wchar_t*);
+            if (wide)
+                return FormatWideString(spec, wide, SIZE_MAX, out);
+            AppendFormatted(out, SpecFormat(spec, ""), "(null)");
+            return true;
+        }
         const char* text = va_arg(*args, const char*);
-        AppendFormatted(out, SpecFormat(spec, ""), text ? text : "(null)");
+        if (!text)
+            text = "(null)";
+        const size_t length = spec.precision >= 0 ? strnlen(text, size_t(spec.precision)) : std::strlen(text);
+        EmitPaddedField(spec, std::string(), 0, std::string(text, length), false, out);
         return true;
     }
     case 'p':
@@ -577,7 +660,6 @@ bool FormatField(const PrintSpec& spec, va_list* args, int written, std::string&
         }
         return true;
     case 'd': case 'i': case 'o': case 'u': case 'x': case 'X': {
-        const bool isSigned = spec.conversion == 'd' || spec.conversion == 'i';
         // Every integer is widened to 64 bits and narrowed back by the length.
         long long value;
         switch (spec.length) {
@@ -588,18 +670,7 @@ bool FormatField(const PrintSpec& spec, va_list* args, int written, std::string&
         case 't': value = (long long)va_arg(*args, ptrdiff_t); break;
         default: value = va_arg(*args, int); break;
         }
-        if (spec.length == 'H')
-            value = isSigned ? (long long)(signed char)value : (long long)(unsigned char)value;
-        else if (spec.length == 'h')
-            value = isSigned ? (long long)(short)value : (long long)(unsigned short)value;
-        else if (!spec.length)
-            value = isSigned ? (long long)(int)value : (long long)(unsigned int)value;
-        else if (spec.length == 'l' && !isSigned)
-            value = (long long)(unsigned long)value;
-        if (isSigned)
-            AppendFormatted(out, SpecFormat(spec, "ll"), value);
-        else
-            AppendFormatted(out, SpecFormat(spec, "ll"), (unsigned long long)value);
+        FormatInteger(spec, value, out);
         return true;
     }
     case 'a': case 'A': case 'e': case 'E': case 'f': case 'F': case 'g': case 'G':

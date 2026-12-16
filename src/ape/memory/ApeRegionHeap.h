@@ -3,12 +3,15 @@
 // On the console this wraps a dlmalloc mspace built inside [base, base+size)
 // and keeps byte statistics; the audio system uses it for its sample banks,
 // and the two engine heaps of memory classes 4/5 are built the same way.
-// The PC version keeps the interface and the statistics but serves blocks
-// from the host allocator (the region itself is only remembered).
+// The PC version carves the blocks out of the region with RegionAllocator
+// (the dlmalloc replacement); a heap set up without memory (base null)
+// serves blocks from the host allocator under the same size budget.
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
+
+#include "ape/memory/ApeRegionAllocator.h"
 
 namespace ape {
 
@@ -39,6 +42,7 @@ private:
     size_t m_used = 0;            // +0x0C
     size_t m_available = 0;       // +0x10
     size_t m_peak = 0;            // +0x14 high-water mark of m_used
+    RegionAllocator m_allocator;  // the mspace over the region (when it has memory)
 };
 
 } // namespace ape

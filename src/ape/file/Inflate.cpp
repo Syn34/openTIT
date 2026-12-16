@@ -362,6 +362,32 @@ size_t Inflater::Read(uint8_t* dst, size_t bytes)
     return produced;
 }
 
+// @func 0x005DEEDC adler32 (zlib 1.2.3)
+// Adler-32 of 'length' bytes continuing from 'adler' (1 for a new stream).
+// The sums are reduced modulo 65521 every 5552 bytes, the most that cannot
+// overflow 32 bits.
+uint32_t Adler32(uint32_t adler, const uint8_t* data, size_t length)
+{
+    constexpr uint32_t kBase = 65521;
+    constexpr size_t kMaxRun = 5552;
+    uint32_t a = adler & 0xFFFF;
+    uint32_t b = adler >> 16;
+    if (!data)
+        return 1;
+    while (length > 0) {
+        const size_t run = std::min(length, kMaxRun);
+        for (size_t i = 0; i < run; ++i) {
+            a += data[i];
+            b += a;
+        }
+        a %= kBase;
+        b %= kBase;
+        data += run;
+        length -= run;
+    }
+    return (b << 16) | a;
+}
+
 size_t Inflater::InflateBuffer(const uint8_t* src, size_t srcLen, uint8_t* dst, size_t dstLen,
                                bool zlibHeader)
 {
@@ -384,6 +410,15 @@ size_t Inflater::InflateBuffer(const uint8_t* src, size_t srcLen, uint8_t* dst, 
     size_t n = inflater.Read(dst, dstLen);
     if (inflater.Failed())
         return SIZE_MAX;
+    // A complete zlib stream ends with the big-endian Adler-32 of the data
+    // (zlib reports "incorrect data check" when it differs).
+    if (zlibHeader && inflater.Finished() && srcLen >= 4) {
+        const uint8_t* trailer = src + srcLen - 4;
+        const uint32_t expected = (uint32_t(trailer[0]) << 24) | (uint32_t(trailer[1]) << 16) |
+                                  (uint32_t(trailer[2]) << 8) | trailer[3];
+        if (Adler32(1, dst, n) != expected)
+            return SIZE_MAX;
+    }
     return n;
 }
 

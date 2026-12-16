@@ -165,6 +165,25 @@ float maxApproachDuringStep(const CdBody& bodyA, const CdBody& bodyB, const Proc
     return linear + angular;
 }
 
+void initAgent3Input(Agent3ProcessInput& out, const CdBody& bodyA, const CdBody& bodyB,
+                     const ProcessCollisionInput& input, ContactMgr* contactMgr)
+{
+    out = Agent3ProcessInput{};
+    out.bodyA = &bodyA;
+    out.bodyB = &bodyB;
+    out.input = &input;
+    out.contactMgr = contactMgr;
+    out.aTb.setMulInverseMul(bodyTransform(bodyA), bodyTransform(bodyB));
+    const MotionState& a = motionStateOf(bodyA.root());
+    const MotionState& b = motionStateOf(bodyB.root());
+    const float scaleA = input.m_stepInfo.deltaTime * a.sweptTransform.invDeltaTime();
+    const float scaleB = input.m_stepInfo.deltaTime * b.sweptTransform.invDeltaTime();
+    const Vector4 travelA = (a.sweptTransform.centerOfMass1 - a.sweptTransform.centerOfMass0) * scaleA;
+    const Vector4 travelB = (b.sweptTransform.centerOfMass1 - b.sweptTransform.centerOfMass0) * scaleB;
+    out.linearTimInfo = travelA - travelB;
+    out.linearTimInfo.w = scaleA * a.deltaAngle.w * a.objectRadius + scaleB * b.deltaAngle.w * b.objectRadius;
+}
+
 // NOTE: the console also predicts each manifold vertex's path separately (a cheaper bound
 // for points already in contact) and works in 4D (time as a fourth coordinate of the GSK
 // simplex); the port advances on the closest-feature distance alone, which finds the same

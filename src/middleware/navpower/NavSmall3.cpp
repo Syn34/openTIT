@@ -62,43 +62,6 @@ void ReplaceableNode::ReplaceIn(NodeRefArray& refs) {
     }
 }
 
-static void Unlink(PoolNode*& head, PoolNode* node) {
-    if (head == node) head = node->next;
-    if (node->prev) node->prev->next = node->next;
-    if (node->next) node->next->prev = node->prev;
-}
-
-// @func 0x0065AFC0 NodeListA::Release
-void NodeListA::Release(PoolNode* node, uint32_t* nodeFlags) {
-    Unlink(head, node);
-    *nodeFlags |= 0x04000000u;
-    node->next = pool_C->freeList_10;
-    pool_C->freeList_10 = node;
-}
-
-// @func 0x0065B028 NodeListB::Release
-void NodeListB::Release(PoolNode* node, uint32_t* nodeFlags) {
-    Unlink(head_4, node);
-    *nodeFlags |= 0x10u;
-    node->next = pool_10->freeList_10;
-    pool_10->freeList_10 = node;
-}
-
-// @func 0x006576C0 ChainOwner::Remove
-void ChainOwner::Remove(ChainItem* item) {
-    if (!head_8 || !item) return;
-    if (head_8 == item) {
-        head_8 = item->next_28;
-        return;
-    }
-    for (ChainItem* it = head_8; it->next_28; it = it->next_28) {
-        if (it->next_28 == item) {
-            it->next_28 = item->next_28;
-            return;
-        }
-    }
-}
-
 // @func 0x006570D4 Polygon::IndexOfNeighbour
 int Polygon::IndexOfNeighbour(const Polygon* other) const {
     for (int i = 0; i < Count(); ++i)

@@ -76,10 +76,13 @@ void Space::Translate(const Vec3& delta) {
     UpdateTransforms();
     rotation_28 = r23::QuatFromMatrix(transform_7C);
 }
+const area::PlanLayerTable* Space::PlanLayers() const {
+    return static_cast<const area::PlanLayerTable*>(Module(kPlannerModule));
+}
 const area::Graph* Space::FindGraph(uint32_t layer, uint32_t graphIndex) const {
     if (layer >= 32) return nullptr;  // NOTE: the original reads through a null layer here
-    const area::PlanLayer* planLayer = Graphs()->table_4->layers_8[layer];
-    return planLayer ? planLayer->graphs_20[graphIndex] : nullptr;
+    const area::PlanLayer* planLayer = PlanLayers()->layers_8[layer];
+    return planLayer ? planLayer->slots_20[graphIndex] : nullptr;
 }
 
 void SpaceList::PushBack(Space* space) {

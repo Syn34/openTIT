@@ -5,6 +5,7 @@
 // is known run synchronously on the calling thread.
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -62,5 +63,77 @@ private:
 
 // The engine-wide job chain.
 JobChain& GetJobChain();
+
+// --- CPU jobs ---------------------------------------------------------------
+//
+// The console's job starters (0x0056E4C0-0x0056F5BC) each fill a SPURS job
+// descriptor for one SPU program: the program image, the DMA list of the
+// input buffers (an element array, its count and stride words, a context
+// block of fixed size) and the completion counter the SPU decrements when it
+// is done. On the PC the same descriptor names a CPU kernel that the owning
+// system registers; starting the job runs the kernel at once and then
+// releases the completion counter, so waiting code sees a finished job.
+
+enum class JobProgram : uint8_t {
+    OutlineEdges,     // SPU image 0x00CE4C80: outline edge extraction
+    OutlineDraw,      // 0x00DCDC80: outline line draw commands
+    VisibilityCull,   // 0x00CFF580: level scene geometry/emitter culling
+    LevelDraw,        // 0x00D43B00: level scene draw commands
+    SceneDraw,        // 0x00E25000: scene draw record walk
+    Particles,        // 0x00DA0980: particle emitter build
+    ProcAnim,         // 0x00D73D80: procedural matrix animation advance
+    ShadowCasters,    // 0x00D1xxxx: shadow caster gather
+    Count
+};
+
+// One input buffer of a job.
+struct JobBuffer {
+    const void* data = nullptr;
+    uint32_t size = 0;
+};
+
+struct JobDescriptor {
+    static constexpr uint32_t kMaxBuffers = 4;
+    JobProgram program = JobProgram::Count;
+    JobBuffer buffers[kMaxBuffers];
+    uint32_t bufferCount = 0;
+    // Decremented once the job has run (incremented when it is started).
+    std::atomic<uint32_t>* completion = nullptr;
+
+    void AddBuffer(const void* data, uint32_t size);
+};
+
+using JobKernel = void (*)(const JobDescriptor& job);
+// Installs the CPU implementation of a job program (null removes it).
+void RegisterJobKernel(JobProgram program, JobKernel kernel);
+
+// Array job: `count` elements of `stride` bytes at `elements`, plus a context
+// block. (The count and stride are passed by address, as the SPU DMAs them.)
+struct ArrayJobArgs {
+    const void* elements;
+    const uint32_t* count;
+    const uint32_t* stride;
+    const void* context;
+};
+// Reads the arguments back out of an array job descriptor.
+ArrayJobArgs GetArrayJobArgs(const JobDescriptor& job);
+
+void BuildOutlineEdgeJob(JobDescriptor& job, const ArrayJobArgs& args);
+void BuildOutlineDrawJob(JobDescriptor& job, const ArrayJobArgs& args);
+void BuildVisibilityCullJob(JobDescriptor& job, const ArrayJobArgs& args);
+void BuildLevelDrawJob(JobDescriptor& job, const ArrayJobArgs& args);
+void BuildParticleJob(JobDescriptor& job, const ArrayJobArgs& args);
+
+// Starters: build the job under the job queue lock and run it. `completion`
+// is the counter the waiting side polls (may be null).
+void StartOutlineEdgeJob(const ArrayJobArgs& args, std::atomic<uint32_t>* completion);
+void StartOutlineDrawJob(const ArrayJobArgs& args, std::atomic<uint32_t>* completion);
+void StartVisibilityCullJob(const ArrayJobArgs& args, std::atomic<uint32_t>* completion);
+void StartLevelDrawJob(const ArrayJobArgs& args, std::atomic<uint32_t>* completion);
+void StartParticleJob(const ArrayJobArgs& args, std::atomic<uint32_t>* completion);
+// Single-block jobs: one parameter block of the program's size.
+void StartSceneDrawJob(const void* records, const void* params, std::atomic<uint32_t>* completion);
+void StartProcAnimJob(const void* manager, std::atomic<uint32_t>* completion);
+void StartShadowCasterJob(const void* records, const void* params, std::atomic<uint32_t>* completion);
 
 } // namespace ape

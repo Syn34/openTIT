@@ -18,6 +18,7 @@
 #include "agl/AglTexture.h"
 
 #include "ape/core/ApeString.h"
+#include "ape/core/ApeSystem.h"
 #include "ape/math/ApeMath.h"
 #include "ape/memory/ApeDebugPrim.h"
 #include "ape/memory/ApeMem.h"
@@ -29,6 +30,7 @@
 #include <cstring>
 #include <mutex>
 #include <thread>
+#include <unordered_map>
 
 namespace agl {
 
@@ -940,15 +942,110 @@ void AglRenderTarget::BeginRender()
 
 namespace {
 
-// TODO(0x005380D0 RecordJobView): stores the view's viewport, transposed
-// view-projection matrix and screen scale/offset in the next slot of the
-// view table the SPU jobs read (0x01151A80); the PC has no such jobs.
+// Job view records, double buffered by frame per view (the console keeps
+// them inside the view, +0x570/+0x5F0, and +0x670 for views drawn to the
+// display surface).
+struct JobViewSlots {
+    AglJobView frames[2];
+    AglJobView display;
+};
+std::mutex g_jobViewLock;
+std::unordered_map<const AglRenderTarget*, JobViewSlots> g_jobViews;
+const AglJobView* g_currentJobView = nullptr;
+uint32_t g_jobViewFrame = 0;
+
+// @func 0x005380D0 RecordJobView
+// Captures what the draw/cull jobs need to know about the view being
+// started: its clip rectangle, the transposed view-projection matrix and the
+// clip-space to pixel mapping (scale (w/2, -h/2), offset (x + w/2, y + h/2)).
+// The record becomes the current job view.
 void RecordJobView(const AglRenderTarget* view)
 {
-    (void)view;
+    std::lock_guard<std::mutex> guard(g_jobViewLock);
+    JobViewSlots& slots = g_jobViews[view];
+    // NOTE: bit 0x40 of the surface's field_94 selects the third record.
+    const bool displaySurface = view->surface && (uint8_t(view->surface->field_94) & 0x40) != 0;
+    AglJobView& record = displaySurface ? slots.display : slots.frames[g_jobViewFrame & 1];
+
+    for (int i = 0; i < 4; ++i)
+        record.clip[i] = view->scissor[i];
+    record.reserved = 0.0f;
+    record.one = 1.0f;
+    record.viewProjT = view->viewProjT;
+
+    const float x = float(view->viewport[0]);
+    const float y = float(view->viewport[1]);
+    const float w = float(view->viewport[2]);
+    const float h = float(view->viewport[3]);
+    record.screenScale[0] = w * 0.5f;
+    record.screenScale[1] = h * -0.5f;
+    record.screenScale[2] = 1.0f;
+    record.screenScale[3] = 0.0f;
+    record.screenOffset[0] = x + w * 0.5f;
+    record.screenOffset[1] = y + h * 0.5f;
+    record.screenOffset[2] = 0.0f;
+    record.screenOffset[3] = 0.0f;
+    // NOTE: the console takes this byte from the depth surface of the
+    // current display layout (+0x14 of the 2D or 3D one); the PC records
+    // whether the view has a depth surface at all.
+    record.depthFlags = (view->surface && view->surface->depth) ? 1 : 0;
+
+    g_currentJobView = &record;
 }
 
 } // namespace
+
+namespace {
+// Output ring of the SPU geometry jobs (the console's 0x380-byte ring
+// header at +0x12080 of the job context, with its memory). On the PC the
+// geometry is drawn straight from the mesh buffers (DrawPlatformMesh), so
+// the ring is only sized and kept for the job layer.
+struct JobOutputRing {
+    std::vector<uint8_t> memory;
+    size_t put = 0;
+};
+JobOutputRing g_jobOutputRing;
+} // namespace
+
+// @func 0x00537F28 InitJobViewContext
+// Display set-up of the render job context: the frame counter of the job
+// view records starts over, recorded views are forgotten and the geometry
+// output ring gets its memory (engine config +0x1CC bytes; 0 means 2 MiB,
+// a negative size none).
+void InitJobViewContext()
+{
+    {
+        std::lock_guard<std::mutex> guard(g_jobViewLock);
+        g_jobViewFrame = 0;
+        g_jobViews.clear();
+        g_currentJobView = nullptr;
+    }
+    const int32_t configured = int32_t(ape::g_engineConfig.field_1CC);
+    const size_t size = configured == 0 ? 0x200000 : (configured > 0 ? size_t(configured) : 0);
+    g_jobOutputRing.memory.assign(size, 0);
+    g_jobOutputRing.put = 0;
+}
+
+// @func 0x005382A8 GetJobOutputRingMemory
+// The geometry output ring of the job context (its size in *size).
+uint8_t* GetJobOutputRing(size_t* size)
+{
+    if (size)
+        *size = g_jobOutputRing.memory.size();
+    return g_jobOutputRing.memory.data();
+}
+
+const AglJobView* GetCurrentJobView()
+{
+    return g_currentJobView;
+}
+
+void AdvanceJobViewFrame()
+{
+    std::lock_guard<std::mutex> guard(g_jobViewLock);
+    ++g_jobViewFrame;
+    g_jobOutputRing.put = 0;
+}
 
 // @func 0x00548508 StartView
 void StartView(AglRenderTarget* target)

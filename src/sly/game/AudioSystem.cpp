@@ -1009,14 +1009,13 @@ void* AudioAlloc(uint32_t size)
 }
 
 // @func 0x0044DCC0 AudioFree
-// The console measures the heap before and after the free; the block's
-// size is the same difference.
+// The audio memory figure drops by what the free gave back to the heap.
 void AudioFree(void* data)
 {
-    if (!data)
-        return;
-    g_audioMemoryUsed -= static_cast<uint32_t>(ape::SysBlockSize(data));
-    ape::MemFree(data);
+    const int32_t before = ape::SysMemoryInUse();
+    if (data)
+        ape::MemFree(data);
+    g_audioMemoryUsed += static_cast<uint32_t>(ape::SysMemoryInUse() - before);
 }
 
 uint32_t AudioMemoryUsed()

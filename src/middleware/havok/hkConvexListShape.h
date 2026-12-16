@@ -7,8 +7,19 @@
 
 namespace hk {
 
-class ConvexListShape : public ConvexShape {
+class ConvexListShape : public ConvexShape, public ShapeContainer {
 public:
+    // hkpShapeContainer: the children are keyed by their index and are not filtered.
+    const ShapeContainer* getContainer() const override { return this; }
+    int getNumChildShapes() const override { return m_childShapes.size(); }
+    ShapeKey getFirstKey() const override { return m_childShapes.size() ? 0 : kInvalidShapeKey; }
+    ShapeKey getNextKey(ShapeKey key) const override
+    {
+        return int(key) + 1 < m_childShapes.size() ? key + 1 : kInvalidShapeKey;
+    }
+    std::uint32_t getCollisionFilterInfo(ShapeKey) const override { return 0; }
+    const Shape* getChildShape(ShapeKey key, ShapeBuffer&) const override { return m_childShapes[int(key)]; }
+
     // The cached box (grown by radius and tolerance) when enabled, otherwise the union
     // of the children's boxes.
     void getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const override;

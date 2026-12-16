@@ -88,6 +88,10 @@ struct AglRenderState {
 
 AglRenderState& GetRenderState();
 gpu::CommandList& Cmd();
+// The double-buffered frame command lists: created with the display, then
+// swapped at the start of every GPU frame.
+void InitFrameCommandBuffers(size_t bytes);
+void SwapFrameCommandBuffers();
 
 // Resets the state shadow and the GPU to Agl's defaults (start of frame).
 void ResetRenderState();

@@ -1511,6 +1511,13 @@ bool hkpShape::slot6() const { return false; }
 // @func 0x0088C920 hkpShape::slot7
 void hkpShape::slot7() {}
 
+// @func 0x0088C948 hkpShape::slot8
+void hkpShape::slot8(float out[4]) const
+{
+    for (int i = 0; i < 4; ++i)
+        out[i] = 0.0f;
+}
+
 // no-op override (slot shared with: hkpShapeBase)
 // @func 0x0088C924 hkpShape::slot9
 void hkpShape::slot9() {}

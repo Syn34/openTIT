@@ -60,8 +60,8 @@ StampRegistry* CurrentStampRegistry() {
 
 // @func 0x00616230 ClearVisitStamps
 void ClearVisitStamps(const area::PlanLayer& layer) {
-    for (int32_t g = 0; g < layer.graphCount_1C; ++g) {
-        const area::Graph* graph = layer.graphs_20[g];
+    for (int32_t g = 0; g < layer.slotCount_1C; ++g) {
+        const area::Graph* graph = layer.slots_20[g];
         if (!graph) continue;
         const Area* end = graph->StaticAreasEnd();
         for (const Area* a = graph->staticAreas_14; a && a < end; a = a->NextStatic())
@@ -81,7 +81,7 @@ static void NextStamp(StampRegistry* reg) {
     for (int32_t t = 0; t < reg->tableCount_8; ++t) {
         const area::PlanLayerTable* table = reg->tables_4[t];
         for (const area::PlanLayer* layer : table->layers_8) {
-            if (layer && layer->field_18 != 0) ClearVisitStamps(*layer);
+            if (layer && layer->graphCount_18 != 0) ClearVisitStamps(*layer);
         }
     }
     reg->stamp_18 = 1;
@@ -492,19 +492,15 @@ r13::CopiedWordArray* FindCorridorPathCopy(const Vec3& from, const Area* startAr
     scratch.Reserve(20);
     r13::CopiedWordArray* result = nullptr;
     if (FindCorridorPath(from, startArea, to, goalArea, filter, &scratch)) {
-        // NOTE: the word array keeps the original's 32-bit area pointer words.
-        std::vector<uint32_t> words(static_cast<size_t>(scratch.count));
-        for (int32_t i = 0; i < scratch.count; ++i)
-            words[static_cast<size_t>(i)] = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(scratch.data[i]));
         void* storage = r8::Memory().Allocate(sizeof(r13::CopiedWordArray), r23::g_corridorRecordCategory);
-        result = new (storage) r13::CopiedWordArray(r13::WordArray{words.data(), scratch.count});
+        result = new (storage) r13::CopiedWordArray(r13::WordArray{scratch.data, scratch.count});
     }
     scratch.Release();
     return result;
 }
 
 // @func 0x0065876C FindNearestWall
-// NOTE: the original queues the areas in a pooled linked list (RangeRecord, 100 nodes per
+// NOTE: the original queues the areas in a pooled linked list (NodePool, 100 nodes per
 // chunk); a vector-backed queue does the same job here.
 bool FindNearestWall(const Area* area, const Vec3& point, const spatial::AreaFilter& filter, Vec3& wallPoint,
                      float maxDistance) {

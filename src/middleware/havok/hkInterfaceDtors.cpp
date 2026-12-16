@@ -1,6 +1,7 @@
 // Destructors of the helper interfaces; see hkInterfaceDtors.h.
 #include "middleware/havok/hkInterfaceDtors.h"
 
+#include "middleware/havok/hkConvexShape.h"
 #include "middleware/havok/hkMemory.h"
 
 namespace hk {
@@ -75,6 +76,17 @@ void HeightFieldRotateNormalHitCollector::destroyAndFree(HeightFieldRotateNormal
 HeightFieldNearestHitCollector::~HeightFieldNearestHitCollector() = default;
 // @func 0x008A8BC8 hkpSampledHeightFieldShape NearestHitCollector::~NearestHitCollector (deleting)
 void HeightFieldNearestHitCollector::destroyAndFree(HeightFieldNearestHitCollector* collector) { delete collector; }
+
+// @func 0x008A8AB0 hkpSampledHeightFieldShape NearestHitCollector::addRayHit
+void HeightFieldNearestHitCollector::addRayHit(const CdBody&, const ShapeRayCastCollectorOutput& hitInfo)
+{
+    if (hitInfo.hitFraction >= m_earlyOutHitFraction)
+        return;
+    m_earlyOutHitFraction = hitInfo.hitFraction;
+    static_cast<ShapeRayCastCollectorOutput&>(*m_output) = hitInfo;
+    m_output->setKey(kInvalidShapeKey);
+    m_hasHit = true;
+}
 
 // @func 0x009BF768 hkpStaticCompoundShape RayHitCollectorWrapper::~RayHitCollectorWrapper
 StaticCompoundRayHitCollectorWrapper::~StaticCompoundRayHitCollectorWrapper() = default;

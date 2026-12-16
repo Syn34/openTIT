@@ -1,4 +1,5 @@
 // openTIT - The world's shadow casters (see ApeShadowCasters.h).
+#include "ape/sys/ApeJobs.h"
 #include "ape/world/ApeShadowCasters.h"
 
 #include "agl/AglRenderTarget.h"
@@ -253,17 +254,37 @@ void ApeLevelScene::GatherShadowCasters(ApeRenderObj* const* objects, uint32_t c
 // @func 0x0059A6DC ApeLevelScene::GatherShadowCasters (records)
 // One caster test per cascade. NOTE: the console clears the settings' job
 // counter and splits each cascade's records into SPU jobs of 128 to 192
-// records; here every cascade tests all records at once.
+// records; here one CPU job per cascade tests all records.
+namespace {
+
+// Parameters of one shadow caster job: the cascade's job and the records.
+struct ShadowCasterJobParams {
+    const ApeShadowCasterJob* job;
+    uint32_t count;
+};
+
+void ShadowCasterKernel(const JobDescriptor& job)
+{
+    const auto* records = static_cast<const ApeVisRecord*>(job.buffers[0].data);
+    const auto& params = *static_cast<const ShadowCasterJobParams*>(job.buffers[1].data);
+    for (uint32_t r = 0; r < params.count; ++r)
+        AddShadowCaster(&records[r], *params.job);
+}
+
+} // namespace
+
 void ApeLevelScene::GatherShadowCasters(const ApeVisRecord* records, uint32_t count)
 {
+    static const bool registered = (RegisterJobKernel(JobProgram::ShadowCasters, ShadowCasterKernel), true);
+    (void)registered;
     agl::AglShadowSettings* settings = s_shadowState.settings;
     if (settings)
         settings->field_80.store(0);
     const uint8_t cascadeCount = uint8_t(s_shadowState.cascadeCount);
     for (uint8_t i = 0; i < cascadeCount; ++i) {
         const ApeShadowCasterJob job = BeginShadowCasterJob(1, i);
-        for (uint32_t r = 0; r < count; ++r)
-            AddShadowCaster(&records[r], job);
+        const ShadowCasterJobParams params{ &job, count };
+        StartShadowCasterJob(records, &params, nullptr);
     }
 }
 

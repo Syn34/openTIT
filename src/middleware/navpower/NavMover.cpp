@@ -68,7 +68,7 @@ Mover::Mover(api::Space* space, const Vec3& pos, const small3::QuatWxyz& rot,
     // Start on the closest area of the plan layer, unless there is none or it is too far.
     spatial::AreaFilter filter{tune.obstacleMode_48, 0, tune.areaUsageFlags_F8};
     const area::Area* found =
-        spatial::FindClosestAreaInLayer(*space_10->Graphs()->table_4, pos, tune.planLayer_3C, &filter);
+        spatial::FindClosestAreaInLayer(*space_10->PlanLayers(), pos, tune.planLayer_3C, &filter);
     Vec3 start = pos;
     area::Area* area = nullptr;
     if (!found) {
@@ -263,7 +263,7 @@ bool Mover::EnsureOnGraph() {
     spatial::AreaFilter filter{tune.obstacleMode_48, 0, tune.areaUsageFlags_F8};
     const Vec3 pos = behaviours_2F4.active_18->Position();
     const area::Area* area =
-        spatial::FindClosestAreaInLayer(*space_10->Graphs()->table_4, pos, tune.planLayer_3C, &filter);
+        spatial::FindClosestAreaInLayer(*space_10->PlanLayers(), pos, tune.planLayer_3C, &filter);
     if (area) {
         const Vec3 closest = spatial::ClosestPointOnArea(*area, pos, nullptr);
         const Vec3 d{closest.x - pos.x, closest.y - pos.y, closest.z - pos.z};
@@ -320,7 +320,7 @@ small::Vec3 Mover::ApplyGetClosestReachablePos(const small::Vec3& pos) {
             const replay::MoverTune& tune = *activeTune_2F0;
             const spatial::RegionFilter filter{tune.obstacleMode_48, tune.obstacleBlockageFlags_4C,
                                                tune.areaUsageFlags_F8, tune.linkUsageFlags_80};
-            if (const area::Area* area = spatial::FindClosestReachableArea(*space_10->Graphs()->table_4, pos, current, &filter))
+            if (const area::Area* area = spatial::FindClosestReachableArea(*space_10->PlanLayers(), pos, current, &filter))
                 return spatial::ClosestPointOnArea(*area, pos, nullptr);
         }
     }
@@ -335,7 +335,7 @@ small::Vec3 Mover::ApplyGetClosestReachablePosFrom(const small::Vec3& pos, const
         const replay::MoverTune& tune = *activeTune_2F0;
         const spatial::RegionFilter filter{tune.obstacleMode_48, tune.obstacleBlockageFlags_4C, tune.areaUsageFlags_F8,
                                            tune.linkUsageFlags_80};
-        if (const area::Area* area = spatial::FindClosestReachableArea(*space_10->Graphs()->table_4, pos, start, &filter))
+        if (const area::Area* area = spatial::FindClosestReachableArea(*space_10->PlanLayers(), pos, start, &filter))
             return spatial::ClosestPointOnArea(*area, pos, nullptr);
     } else {
         async::ReportError("Mover::GetClosestReachablePos called with invalid AreaHandle\n");
@@ -608,7 +608,7 @@ void Mover::LeaveCustomLinkMovingInDirection() {
         const spatial::AreaFilter filter{tune.obstacleMode_48, 0, tune.areaUsageFlags_F8};
         const Vec3 pos{start.m[3][0], start.m[3][1], start.m[3][2]};
         area = const_cast<area::Area*>(
-            spatial::FindClosestAreaInLayer(*space_10->Graphs()->table_4, pos, tune.planLayer_3C, &filter));
+            spatial::FindClosestAreaInLayer(*space_10->PlanLayers(), pos, tune.planLayer_3C, &filter));
         if (area) {  // NOTE: the original does not check for a missing area here
             const Vec3 snapped = spatial::ClosestPointOnArea(*area, pos, nullptr);
             start.m[3][0] = snapped.x;

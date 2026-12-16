@@ -42,7 +42,9 @@ constexpr uint16_t kStereoFramePackedHeight = 1470;
 constexpr uint32_t kStereoRightEyeViewRow = 744;
 constexpr uint16_t kStereoRightEyeYOffset = 6;
 
-// The video output record (console 0x010F0E20).
+// The video output record (the console keeps it in the display globals; note
+// 0x010F0E20 itself is the SysAlloc memory statistics block, whose +0xBC/+0xC0/
+// +0xDC totals are ape::SysMemoryInUse, not video state).
 struct AglVideoOutput {
     uint8_t resolutionId = kVideoRes_720;     // +0x08 mode the display is configured for
     uint8_t aspect = kVideoAspect_16_9;       // +0x0B

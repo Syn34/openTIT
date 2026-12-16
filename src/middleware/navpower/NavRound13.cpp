@@ -38,15 +38,6 @@ void DestroyIfSet(Destroyable* object) {
     if (object) object->Destroy();
 }
 
-// @func 0x0065C958 RingOwner::AllEntriesNonNegative
-bool RingOwner::AllEntriesNonNegative() const {
-    const RingNode* node = head_8;
-    do {
-        if (node->entry_8->state_18 < 0) return false;
-        node = node->next_14;
-    } while (node != head_8);
-    return true;
-}
 
 // @func 0x0066B524 Sub2COwner::Payload
 uint8_t* Sub2COwner::Payload() const { return sub_2C->payload_24; }
@@ -260,10 +251,11 @@ uint32_t g_wordArrayCategory = 0;
 // @func 0x00665B98 CopiedWordArray::CopiedWordArray
 CopiedWordArray::CopiedWordArray(const WordArray& src) : category_10(g_wordArrayCategory), flag_14(0) {
     buffer_4 = {};
-    auto* words = static_cast<uint32_t*>(r8::Memory().Allocate(static_cast<uint32_t>(src.count) * 4, category_10));
-    buffer_4.data = words;
+    auto* areas = static_cast<const area::Area**>(
+        r8::Memory().Allocate(static_cast<uint32_t>(src.count) * sizeof(const area::Area*), category_10));
+    buffer_4.data = areas;
     buffer_4.count = buffer_4.capacity = static_cast<uint32_t>(src.count);
-    for (int32_t i = 0; i < src.count; ++i) words[i] = src.words[i];
+    for (int32_t i = 0; i < src.count; ++i) areas[i] = src.areas[i];
 }
 
 // @func 0x00669D14 FarthestPointFromLine

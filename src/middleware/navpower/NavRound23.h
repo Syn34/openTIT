@@ -7,6 +7,7 @@
 #include "middleware/navpower/NavSmall.h"
 #include "middleware/navpower/NavSmall3.h"
 #include "middleware/navpower/NavArea.h"
+#include "middleware/navpower/NavLinkListener.h"
 
 namespace navpower { struct Space; }
 namespace navpower::sap { struct Body; }
@@ -178,34 +179,27 @@ void BuildTransformFromEuler(small3::Mat44& out, const Vec3& euler, const Vec3& 
 using HalfEdge = spatial::TrackingRecord;
 // Splits a face with a new edge pair: `outA` runs from the head of `from` to the head of
 // `to` (following `from`), `outB` the other way (following `to`).
-void InsertDiagonal(spatial::TrackingRecordList& list, HalfEdge* from, HalfEdge* to, HalfEdge** outA,
+void InsertDiagonal(spatial::HalfEdgeMesh& list, HalfEdge* from, HalfEdge* to, HalfEdge** outA,
                     HalfEdge** outB);
 
 // Link with two halves (one per connected area); each half is registered with the link
 // system's listener and chained into its owner's list.
-struct LinkListener {
-    virtual void Slot0() {}
-    virtual void Slot1() {}
-    virtual void Slot2() {}
-    virtual void Slot3() {}
-    virtual void Slot4() {}
-    virtual void Slot5() {}
-    virtual void OnLinkHalfRemoved(struct LinkHalf* half) = 0;
-    virtual void Slot7() {}
-    // Slot 8: optional custom area planner consulted by PlanAreaPath when the stamp registry
-    // asks for it; returns its own area path or null to fall back to the A* search.
-    virtual r13::CopiedWordArray* PlanAreaPath(const Vec3& from, const area::Area* start, const Vec3& to,
-                                               const area::Area* goal, const PathCostSample& cost) {
-        return nullptr;
-    }
-};
 // Type object of a custom link (behaviour shared by its links).
+struct LinkHalf;
 struct LinkType {
     virtual void Slot0() {}
     virtual void Slot1() {}
-    virtual void Slot2() {}
+    // Creates this type's links on plan layer `layer` (bit index `layerIndex`); islands the new
+    // links join are queued in `pending` (an islands::IslandRefreshList).
+    // NOTE: no link type is modelled in the port yet, so the default creates nothing.
+    virtual void GenerateLinks(spatial::SpaceGraphs& layer, void* pending) {
+        (void)layer;
+        (void)pending;
+    }
     // Where a mover entering the link at `entry` comes out.
     virtual Vec3 ExitPoint(const Vec3& entry) const = 0;
+    spatial::PodArray<LinkHalf*> links_C;  // link halves of this type
+    uint32_t layers_20 = 0;  // plan layers (bit n = layer n) the type creates links on
     // NOTE: 1 makes the jump start in its waiting state (the client drives the link).
     int32_t entryMode_24 = 0;
     uint32_t typeBits_2C = 0;  // matched against a search's link type mask
@@ -223,16 +217,18 @@ struct LinkHalf {
     virtual void Slot0() {}
     virtual void Destroy() = 0;
     small3::Segment entry_8;      // where the link can be entered
-    small3::ChainOwner* owner_20;  // the area this end lies in
+    area::Area* owner_20;  // the area this end lies in (its links_8 chain holds this half)
     LinkHalf* partner_24;
     LinkHalf* next_28;
     uint32_t flags_2C;  // bit 31 enabled, bits 29/30 block it
     const LinkType* type_30;
-    uint8_t pad_34[0x38 - 0x34];
+    spatial::SpaceGraphs* layer_34;  // plan-layer record the link was registered in (its search workspace is the link listener)
     int32_t registered_38;
 
     bool Usable() const { return (flags_2C & 0x80000000u) && !(flags_2C & 0x60000000u); }
 };
+// Takes `half` out of its area's link chain (no-op when absent).
+void UnchainLinkHalf(area::Area& area, LinkHalf* half);
 // Planner state read by AreaStepCost (only its per-step base cost).
 struct PathCostGraph {
     uint8_t pad_0[0x14];
@@ -268,12 +264,9 @@ const LinkHalf* FindCheapestLinkTo(const area::Area* area, const area::Area* tar
 // straight distance; null when none does.
 const LinkHalf* FindShortcutLink(const area::Area* area, const area::Area* target, const Vec3& from,
                                  const Vec3& to, const LinkSearchFilter& filter);
-struct LinkSystem {
-    uint8_t pad_0[0x4020];
-    LinkListener* listener_4020;
-    // Unregisters and destroys both halves of the link `half` belongs to.
-    void DestroyLink(LinkHalf* half);
-};
+// Unregisters both halves of the link `half` belongs to from the layer's link listener and
+// destroys them.
+void DestroyLink(spatial::SpaceGraphs& layer, LinkHalf* half);
 
 // Cursor over a serialized block that starts with a SwappableHeader-style header.
 struct BlockReader {
@@ -336,12 +329,16 @@ struct ResourceRefTables : small::Base00F2C538 {
 
 // Binary min-heap of {value, key} pairs ordered by unsigned key; 1-based (the caller puts
 // a sentinel in slot 0).
+struct KeyedMinHeapSlot {
+    const area::Area* area;  // NOTE: a 32-bit area word in the original 8-byte slot
+    uint32_t key;
+};
 struct KeyedMinHeap {
-    spatial::PodArray<spatial::PodWords<2>> slots;  // w[0] value, w[1] key
-    void Push(uint32_t value, uint32_t key);
+    spatial::PodArray<KeyedMinHeapSlot> slots;
+    void Push(const area::Area* area, uint32_t key);
     // Changes the key of `entry` (an element of slots) and restores the heap order by
     // moving it up or down.
-    void UpdateKey(spatial::PodWords<2>* entry, uint32_t key);
+    void UpdateKey(KeyedMinHeapSlot* entry, uint32_t key);
 };
 
 // Weak reference: objects keep a shared proxy at +0 that holders count; when the last
@@ -427,7 +424,7 @@ struct TargetPair {
 
     uint32_t version_0;  // bumped on every change
     navpower::Space* space_4;
-    const area::PlanLayerTable* graphs_8;  // space->Graphs()->table_4: plan-layer table searched when resolving
+    const area::PlanLayerTable* graphs_8;  // space->PlanLayers(): plan-layer table searched when resolving
     uint32_t layer_C;                   // plan layer searched
     uint32_t graphStamp_10;             // NOTE: version of the graph data; newer forces a re-resolve
     // The path spec; its first three words double as the area filter (and linkUsageFlags
@@ -451,7 +448,7 @@ struct TargetPair {
     Vec3 resolvedSecondPoint_84;
     WeakProxy* resolvedSecondArea_90;
     uint32_t secondStamp_94;
-    spatial::PodArray<uint32_t> list_98;  // NOTE: plain words, purpose unknown
+    spatial::PodArray<const area::Area*> list_98;  // areas of the planned path (32-bit words in the original)
     // Path found between the two resolved areas (filled by the planner): the areas it
     // crosses, its steps, and the links it takes, valid while the stamps below hold.
     spatial::PodArray<WeakProxy*> pathAreas_A8;
@@ -522,7 +519,7 @@ struct TargetPair {
     bool UpdatePath();
     // UpdatePath, then the path areas (list_98) and in *count how many of them lead up to the
     // first custom link (all when there is none); null (count 0) when there is no path.
-    const spatial::PodArray<uint32_t>* UpdatedAreaPath(int32_t* count);
+    const spatial::PodArray<const area::Area*>* UpdatedAreaPath(int32_t* count);
     // UpdatePath as a 0/1 result.
     int32_t HasPath();
     // UpdatePath, then the first link the path takes (null when it takes none).
@@ -1243,15 +1240,7 @@ extern UpdateGroups* g_spaceGroups;
 // NOTE: with profiling enabled the original also times the update into a profiler slot.
 void CoreSystemSimulate(float simTime);
 
-// 0x40-byte header of a serialized nav graph: four words, five floats, a bounding box and
-// a trailing word. Converted in place between byte orders.
-struct GraphFileHeader {
-    uint32_t words_0[4];
-    float values_10[5];
-    uint32_t bounds_24[6];  // min and max corners
-    uint32_t field_3C;
-    void SwapByteOrder();
-};
+// The 0x40-byte header of a serialized nav graph is area::GraphHeader.
 
 // Custom link description as the client passes it (world space, handles) and as the space
 // keeps it (space frame, counted/weak references).
@@ -1485,9 +1474,9 @@ small3::Mat44 AxisFrame(uint32_t index);
 
 // Splits the face of `from` with a new edge pair (see InsertDiagonal): `outA` keeps the old
 // face, the edges around `outB` get a new face copied from it. Both new edges are marked
-// (flag bit 14). The mesh object keeps its edges (TrackingRecordList view) and its faces
-// (OwnedRecordList view). Returns the new face.
-spatial::OwnedRecord* SplitFace(spatial::TrackingRecordList& mesh, HalfEdge* from, HalfEdge* to, HalfEdge** outA,
+// (flag bit 14). The mesh object keeps its edges  and its faces
+// . Returns the new face.
+spatial::OwnedRecord* SplitFace(spatial::HalfEdgeMesh& mesh, HalfEdge* from, HalfEdge* to, HalfEdge** outA,
                                 HalfEdge** outB);
 
 // Diagonals of a face of the half-edge mesh (vertex positions in PointNode::point_8; the

@@ -9,6 +9,7 @@
 #include "agl/AglResources.h"
 #include "agl/AglState.h"
 #include "agl/AglTypes.h"
+#include "agl/AglPostProcShaders.h"
 #include "agl/gpu/Device.h"
 
 #include "platform/Platform.h"
@@ -542,14 +543,124 @@ uint32_t SurfaceAntialias(const AglRenderSurface& surface)
     return (surface.flags >> 22) & 7;
 }
 
-// TODO(0x005358A8 ResolveBackBuffer): for a multisampled back buffer
-// (field_89 set, field_8A clear) the console draws the samples into the
-// resolve surfaces with the resolve shaders (0x00534F80, 0x00534BAC,
-// 0x00534DB4) and resets the cached render state; the PC back buffer has
-// one sample, so nothing is done.
+namespace {
+
+// Sample offsets of the resolve programs (vertex constant 1): the 2x
+// patterns sample left/right of the pixel centre, the 4x patterns rely on
+// the doubled texture size and only nudge w.
+constexpr float kResolveOffsets2x[4] = { 1.0e-4f, 0.0f, -1.0e-4f, 0.0f };
+constexpr float kResolveOffsets4x[4] = { 0.0f, 0.0f, 0.0f, -1.0e-4f };
+
+// The back buffer's multisampled surfaces (the per-eye ones in stereo).
+const AglSurface* MsaaColorSurface()
+{
+    const AglBackBufferViews& views = GetBackBufferViews();
+    return IsStereoEnabled() ? views.stereoMsaaColor : views.msaaColor;
+}
+const AglSurface* MsaaDepthSurface()
+{
+    const AglBackBufferViews& views = GetBackBufferViews();
+    return IsStereoEnabled() ? views.stereoMsaaDepth : views.msaaDepth;
+}
+
+// A multisampled surface read as a linear texture holding every sample:
+// 2x doubles the width, 4x doubles both dimensions.
+gpu::TextureDesc SampleTexture(const AglSurface& surface, gpu::TextureFormat format, uint32_t antialias)
+{
+    gpu::TextureDesc desc;
+    desc.format = static_cast<uint8_t>(static_cast<uint8_t>(format) | gpu::kTexFmt_Linear);
+    desc.mipmaps = 1;
+    desc.width = static_cast<uint16_t>(surface.width * 2);
+    desc.height = antialias == 2 ? surface.height : static_cast<uint16_t>(surface.height * 2);
+    desc.pitch = surface.pitch;
+    desc.memory = surface.Ptr();
+    return desc;
+}
+
+// Point sampled, clamped binding of a sample texture to 'unit'. The state
+// shadow's texture of the unit is forgotten (it no longer matches).
+void BindSampleTexture(uint8_t unit, const gpu::TextureDesc& desc)
+{
+    gpu::CommandList& cmd = Cmd();
+    cmd.SetTextureFilter(unit, 0, gpu::TextureMinFilter::Nearest, gpu::TextureMagFilter::Nearest, 1);
+    cmd.SetTextureControl(unit, true, 0, 0, 0);
+    cmd.SetTextureAddress(unit, gpu::TextureWrap::ClampToEdge, gpu::TextureWrap::ClampToEdge,
+                          gpu::TextureWrap::ClampToEdge, 0, 0, 0);
+    cmd.SetTexture(unit, desc);
+    GetRenderState().textures[unit] = nullptr;
+}
+
+} // namespace
+
+// @func 0x00534F80 BindResolvePrograms
+// Picks the resolve programs for the back buffer's sample count: 'mask' 3
+// resolves colour (and depth), bit 1 alone resolves depth only; otherwise
+// the bound programs stay. The sample offsets go to vertex constant 1.
+void BindResolvePrograms(const AglRenderSurface& backBuffer, uint32_t mask)
+{
+    const AglPassShaders& shaders = GetPassShaders();
+    const bool twoSamples = SurfaceAntialias(backBuffer) == 2;
+    if ((mask & 3) == 3)
+        BindPassPrograms(twoSamples ? shaders.resolve2x : shaders.resolve4x);
+    else if (mask & 2)
+        BindPassPrograms(twoSamples ? shaders.resolveDepth2x : shaders.resolveDepth4x);
+    Cmd().SetVertexProgramConstants(1, 4, twoSamples ? kResolveOffsets2x : kResolveOffsets4x);
+}
+
+// @func 0x00534BAC BindResolveColorSamples
+void BindResolveColorSamples(const AglRenderSurface& backBuffer, uint8_t unit)
+{
+    if (const AglSurface* color = MsaaColorSurface())
+        BindSampleTexture(unit, SampleTexture(*color, gpu::TextureFormat::A8R8G8B8, SurfaceAntialias(backBuffer)));
+}
+
+// @func 0x00534DB4 BindResolveDepthSamples
+void BindResolveDepthSamples(const AglRenderSurface& backBuffer, uint8_t unit)
+{
+    if (const AglSurface* depth = MsaaDepthSurface())
+        BindSampleTexture(unit, SampleTexture(*depth, gpu::TextureFormat::D8R8G8B8, SurfaceAntialias(backBuffer)));
+}
+
+// @func 0x005358A8 ResolveBackBuffer
+// Averages the samples of a multisampled back buffer into the resolve
+// surfaces with a full screen pass: colour samples on unit 0, depth samples
+// (read as colour) on unit 1, the depth written through the program when
+// depth is enabled. The pass drives the GPU behind the state shadow, so the
+// shadow is reset afterwards.
 void ResolveBackBuffer(uint32_t mask)
 {
-    (void)mask;
+    AglRenderSurface* backBuffer = GetBackBuffer();
+    if (!backBuffer || SurfaceAntialias(*backBuffer) <= 1 || !backBuffer->field_89 || backBuffer->field_8A)
+        return;
+
+    LoadResolveShaders();
+    gpu::CommandList& cmd = Cmd();
+    cmd.SetAntiAliasingControl(false, false, false, 0xFFFF);
+
+    AglSurface* color = nullptr;
+    AglSurface* depth = nullptr;
+    GetBackBufferTargets(&color, &depth);
+    SetRenderTargets(depth, color, 0);
+
+    BindResolvePrograms(*backBuffer, mask);
+    Begin2DPass(true, 0);
+    BindResolveColorSamples(*backBuffer, 0);
+    BindResolveDepthSamples(*backBuffer, 1);
+
+    const bool depthEnabled = GetRenderState().depthEnabled;
+    cmd.SetDepthTestEnable(false);
+    cmd.SetAlphaTestEnable(false);
+    cmd.SetDepthMask(depthEnabled);
+    cmd.SetDepthTestEnable(depthEnabled);
+    cmd.SetDepthFunc(gpu::CompareFunc::Always);
+    cmd.SetStencilTestEnable(false);
+    cmd.SetCullFaceEnable(false);
+    CommitDrawState();
+
+    SetDefault3DState();
+    cmd.SetDepthTestEnable(depthEnabled);
+    cmd.SetDepthFunc(gpu::CompareFunc::LEqual);
+    InvalidateRenderState();
 }
 
 // @func 0x00535C84 FinishBackBufferResolve

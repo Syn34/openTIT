@@ -109,11 +109,6 @@ struct TripleBytes {
     void CopyFrom(const TripleBytes& o);
 };
 
-struct RangeRecord {
-    uint32_t a, b, c, field_C, field_10, field_14;
-    void Init(uint32_t a, uint32_t b, uint32_t c);
-};
-
 struct Stopwatch {
     bool running = false;
     uint64_t start = 0;

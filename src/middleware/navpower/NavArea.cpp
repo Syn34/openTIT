@@ -1,5 +1,6 @@
 // NavPower navigation-graph area lookups.
 #include "middleware/navpower/NavArea.h"
+#include "middleware/navpower/NavGraphLoad.h"
 
 #include <algorithm>
 #include <cassert>
@@ -83,7 +84,7 @@ void ConvertStaticAreas(Graph& graph) {
         auto* a = reinterpret_cast<Area*>(out);
         a->proxy_0 = nullptr;
         a->subAreas_4 = nullptr;
-        a->field_8 = d->field_8;
+        a->links_8 = nullptr;  // links are attached at run time (disk word is 0)
         a->searchParent_C = nullptr;
         a->center_10 = {d->center_10[0], d->center_10[1], d->center_10[2]};
         a->radius_1C = d->radius_1C;
@@ -124,6 +125,8 @@ void ConvertStaticAreas(Graph& graph) {
     graph.staticAreas_14 = count ? reinterpret_cast<const Area*>(table->storage.data()) : nullptr;
     Tables()[graph.areaBase_8] = std::move(table);
 }
+
+void ReleaseStaticAreas(const uint8_t* areaBase) { Tables().erase(areaBase); }
 
 const Area* StaticAreaAt(const uint8_t* areaBase, uint32_t diskOffset) {
     const StaticAreaTable* table = TableFor(areaBase);
@@ -196,7 +199,7 @@ void InitAreaHeader(Area& a, const small::Vec3& center, float radius, uint32_t e
                     uint32_t includeBits, uint32_t normalVertex) {
     a.proxy_0 = nullptr;
     a.subAreas_4 = nullptr;
-    a.field_8 = 0;
+    a.links_8 = nullptr;
     a.center_10 = center;
     a.radius_1C = radius;
     a.pad_20 = 0xFFFFFFFFu;

@@ -287,11 +287,11 @@ void BuildTransformFromEuler(small3::Mat44& out, const Vec3& euler, const Vec3& 
 }
 
 // @func 0x00663380 InsertDiagonal
-void InsertDiagonal(spatial::TrackingRecordList& list, HalfEdge* from, HalfEdge* to, HalfEdge** outA,
+void InsertDiagonal(spatial::HalfEdgeMesh& list, HalfEdge* from, HalfEdge* to, HalfEdge** outA,
                     HalfEdge** outB) {
-    HalfEdge* a = list.Add();
+    HalfEdge* a = list.AddEdge();
     *outA = a;
-    HalfEdge* b = list.Add();
+    HalfEdge* b = list.AddEdge();
     *outB = b;
     a->twin_C = b;
     a->head_8 = to->head_8;
@@ -311,13 +311,29 @@ void InsertDiagonal(spatial::TrackingRecordList& list, HalfEdge* from, HalfEdge*
     b->next_18->prev_14 = b;
 }
 
-// @func 0x0060E684 LinkSystem::DestroyLink
-void LinkSystem::DestroyLink(LinkHalf* half) {
+// @func 0x006576C0 UnchainLinkHalf
+void UnchainLinkHalf(area::Area& area, LinkHalf* half) {
+    if (!area.links_8 || !half) return;
+    if (area.links_8 == half) {
+        area.links_8 = half->next_28;
+        return;
+    }
+    for (LinkHalf* it = area.links_8; it->next_28; it = it->next_28) {
+        if (it->next_28 == half) {
+            it->next_28 = half->next_28;
+            return;
+        }
+    }
+}
+
+// @func 0x0060E684 DestroyLink
+void DestroyLink(spatial::SpaceGraphs& layer, LinkHalf* half) {
+    r23::LinkListener* listener = layer.searchWorkspace_4020;
     LinkHalf* partner = half->partner_24;
-    if (half->registered_38) listener_4020->OnLinkHalfRemoved(half);
-    if (partner->registered_38) listener_4020->OnLinkHalfRemoved(partner);
-    half->owner_20->Remove(reinterpret_cast<small3::ChainItem*>(half));
-    partner->owner_20->Remove(reinterpret_cast<small3::ChainItem*>(partner));
+    if (half->registered_38) listener->OnLinkHalfRemoved(half);
+    if (partner->registered_38) listener->OnLinkHalfRemoved(partner);
+    UnchainLinkHalf(*half->owner_20, half);
+    UnchainLinkHalf(*partner->owner_20, partner);
     half->Destroy();
     partner->Destroy();
 }
@@ -343,10 +359,10 @@ ResourceRefTables::~ResourceRefTables() {
 }
 
 // @func 0x00A71550 KeyedMinHeap::Push
-void KeyedMinHeap::Push(uint32_t value, uint32_t key) {
-    slots.PushBack({{value, key}});
+void KeyedMinHeap::Push(const area::Area* area, uint32_t key) {
+    slots.PushBack({area, key});
     for (int32_t i = slots.count - 1, parent = i / 2; parent != 0; i = parent, parent = i / 2) {
-        if (!(slots.data[parent].w[1] > slots.data[i].w[1])) break;
+        if (!(slots.data[parent].key > slots.data[i].key)) break;
         std::swap(slots.data[parent], slots.data[i]);
     }
 }
@@ -380,7 +396,7 @@ const uint8_t g_defaultTargetFlags[3] = {0, 0, 0};
 TargetPair::TargetPair(navpower::Space* space, uint32_t layer, const replay::PathSpec& spec, const uint8_t flags[3])
     : version_0(g_staleTargetStamp),
       space_4(space),
-      graphs_8(space->Graphs()->table_4),
+      graphs_8(space->PlanLayers()),
       layer_C(layer),
       graphStamp_10(g_staleTargetStamp),
       pathSpec_14(spec),
@@ -827,10 +843,9 @@ float FirstObstacleAlongRay(const Vec3& origin, const Vec3& dir, float radius, c
 // @func 0x0068E220 WalkerBehavior::CanEnterArea
 bool WalkerBehavior::CanEnterArea(const area::Area* area) {
     int32_t count = 0;
-    const spatial::PodArray<uint32_t>* path = agent_4->targets_64->UpdatedAreaPath(&count);
+    const spatial::PodArray<const area::Area*>* path = agent_4->targets_64->UpdatedAreaPath(&count);
     if (!path) return false;
-    const auto word = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(area));  // path keeps 32-bit area words
-    if (count > 1 && path->data[1] == word) {
+    if (count > 1 && path->data[1] == area) {
         if (!frames_58) return true;
         return frames_58->cursorIndex_1370 + 1 < static_cast<int32_t>(frames_58->cursorList_136C->buffer_4.count);
     }
@@ -840,8 +855,8 @@ bool WalkerBehavior::CanEnterArea(const area::Area* area) {
                               *reinterpret_cast<const small3::QueryAgent*>(&tune)))
         return false;
     const spatial::RegionFilter filter{tune.obstacleMode_48, tune.obstacleBlockageFlags_4C, tune.areaUsageFlags_F8, 0};
-    const auto* goal = reinterpret_cast<const area::Area*>(static_cast<uintptr_t>(path->data[count - 1]));
-    return spatial::IsAreaReachableFromArea(*agent_4->space_0->Graphs()->table_4, area, goal, &filter);
+    const area::Area* goal = path->data[count - 1];
+    return spatial::IsAreaReachableFromArea(*agent_4->space_0->PlanLayers(), area, goal, &filter);
 }
 
 // @func 0x00690414 WalkerBehavior::OnEdgeBlocked
@@ -862,7 +877,7 @@ void WalkerBehavior::OnEdgeBlocked(const Vec3& outward) {
 void WalkerBehavior::RefreshFrames(bool force) {
     TargetPair* route = agent_4->targets_64;
     int32_t count = 0;
-    const spatial::PodArray<uint32_t>* path = route->UpdatedAreaPath(&count);
+    const spatial::PodArray<const area::Area*>* path = route->UpdatedAreaPath(&count);
     const uint32_t pathStamp = route->pathStamp_D8;
     if (!path) {
         delete frames_58;
@@ -872,15 +887,7 @@ void WalkerBehavior::RefreshFrames(bool force) {
     }
     if (!force && field_11C >= pathStamp) return;
     delete frames_58;
-    // The path keeps 32-bit area words; the frame builder takes an area list.
-    std::vector<const area::Area*> storage;
-    for (int32_t i = 0; i < path->count; ++i)
-        storage.push_back(reinterpret_cast<const area::Area*>(static_cast<uintptr_t>(path->data[i])));
-    spatial::PodArray<const area::Area*> areas;
-    areas.data = storage.data();
-    areas.count = path->count;
-    areas.capacity = path->count;
-    frames_58 = new FrameHistory(areas, 0, count - 1);
+    frames_58 = new FrameHistory(*path, 0, count - 1);
     field_11C = pathStamp;
 }
 
@@ -1184,10 +1191,10 @@ bool SpaceRaycast(const navpower::Space& space, const ProbeClient* client, const
 bool ProbeGroundHeight(const area::PlanLayer* layer, const area::Area* area, const ProbeClient* client,
                        const Vec3& pos, const Vec3& up, float* height) {
     if (!g_groundProbesEnabled) return false;
-    const float reach = layer ? layer->probeHeight_10 : small2::GetCurrentContextValue();
+    const float reach = layer ? layer->height_10 : small2::GetCurrentContextValue();
     float graphExtent = 0.0f;
     if (layer && area)
-        if (const area::Graph* graph = layer->graphs_20[area->GraphIndex()]) graphExtent = graph->header_10->height_14 * 4.0f;
+        if (const area::Graph* graph = layer->slots_20[area->GraphIndex()]) graphExtent = graph->header_10->height_14 * 4.0f;
     const navpower::Space& space = *layer->space_0;  // NOTE: the original also assumes a layer here
 
     auto along = [&](float d) { return Vec3{pos.x + up.x * d, pos.y + up.y * d, pos.z + up.z * d}; };
@@ -1246,7 +1253,7 @@ void GroundProbe::UpdateAsync(float dt, const area::PlanLayer* layer, const Vec3
         if (timer_8 > 0.0f) return;
         if (!item_1C) {
             // Ray through the agent, the layer's probe height above and below it.
-            const float reach = layer ? layer->probeHeight_10 : small2::GetCurrentContextValue();
+            const float reach = layer ? layer->height_10 : small2::GetCurrentContextValue();
             const Vec3 from{pos.x + up.x * reach, pos.y + up.y * reach, pos.z + up.z * reach};
             const Vec3 to{pos.x - up.x * reach, pos.y - up.y * reach, pos.z - up.z * reach};
             auto* owner = layer ? reinterpret_cast<refs::ObjectWithBlock*>(const_cast<Space*>(layer->space_0)) : nullptr;
@@ -1317,7 +1324,7 @@ void GroundProbe::ReleaseIfHeld() {
 
 const area::PlanLayer* BehaviourAgent::PlanLayer() const {
     const uint32_t layer = tune_4->planLayer_3C;
-    return layer < 32 ? space_0->Graphs()->table_4->layers_8[layer] : nullptr;
+    return layer < 32 ? space_0->PlanLayers()->layers_8[layer] : nullptr;
 }
 
 void BehaviourAgent::PlaceAt(const Vec3& pos, const Vec3& forward, area::Area* area) {
@@ -1581,13 +1588,18 @@ void SwapAreaByteOrder(area::DiskArea* a) {
     }
 }
 
-// @func 0x0061562C GraphFileHeader::SwapByteOrder
-void GraphFileHeader::SwapByteOrder() {
-    for (uint32_t& w : words_0) small2::ByteSwapWordInPlace(&w);
-    for (float& f : values_10) small2::ByteSwap32InPlace(reinterpret_cast<uint8_t*>(&f));
-    ByteSwapBox(bounds_24);
-    small2::ByteSwapWordInPlace(&field_3C);
+}  // namespace navpower::r23
+
+// @func 0x0061562C GraphHeader::SwapByteOrder
+void navpower::area::GraphHeader::SwapByteOrder() {
+    for (uint32_t* w : {&version_0, &planLayer_4, &staticAreaBytes_8, &blockBytes_C, &field_3C})
+        small2::ByteSwapWordInPlace(w);
+    for (float* f : {&buildScale_10, &height_14, &radius_18, &stepHeight_1C, &agentHeight_20, &boundsMin_24.x,
+                     &boundsMin_24.y, &boundsMin_24.z, &boundsMax_30.x, &boundsMax_30.y, &boundsMax_30.z})
+        small2::ByteSwap32InPlace(reinterpret_cast<uint8_t*>(f));
 }
+
+namespace navpower::r23 {
 
 // @func 0x006A6AF0 ToLocalLinkSpec
 void ToLocalLinkSpec(const api::Space& space, const ClientLinkSpec& in, LocalLinkSpec* out) {
@@ -1689,7 +1701,7 @@ void JumpingBehavior::StartJump(const small3::Mat44& from, const small3::Mat44& 
         // of the landing point; Update moves the target onto the hit.
         const area::PlanLayer* layer = agent_8->PlanLayer();
         float reach = small2::GetCurrentContextValue();
-        if (layer) reach = layer->probeHeight_10;
+        if (layer) reach = layer->height_10;
         const Vec3 axis = Scaled(Row(to, 2), reach);
         landingProbe_AC = NewTrackedItem(reinterpret_cast<refs::ObjectWithBlock*>(const_cast<navpower::Space*>(agent_8->space_0)),
                                          Added(targetPos_6C, axis), Minus(targetPos_6C, axis), targetPos_6C,
@@ -2054,20 +2066,20 @@ void SurfacePoint::Slide(const Vec3& velocity, float dt) {
 
 // @func 0x00A71360 KeyedMinHeap::UpdateKey
 // @func 0x00A73380 KeyedMinHeap::UpdateKey
-void KeyedMinHeap::UpdateKey(spatial::PodWords<2>* entry, uint32_t key) {
-    entry->w[1] = key;
+void KeyedMinHeap::UpdateKey(KeyedMinHeapSlot* entry, uint32_t key) {
+    entry->key = key;
     auto* d = slots.data;
     const uint32_t n = static_cast<uint32_t>(slots.count);
     uint32_t i = static_cast<uint32_t>(entry - d);
-    if (i > 1 && key < d[i / 2].w[1]) {
-        for (; i / 2 != 0 && d[i].w[1] < d[i / 2].w[1]; i /= 2) std::swap(d[i], d[i / 2]);
+    if (i > 1 && key < d[i / 2].key) {
+        for (; i / 2 != 0 && d[i].key < d[i / 2].key; i /= 2) std::swap(d[i], d[i / 2]);
         return;
     }
     for (;;) {
         uint32_t child = 2 * i;
         if (child >= n) return;
-        if (child + 1 < n && !(d[child].w[1] < d[child + 1].w[1])) child += 1;
-        if (!(d[child].w[1] < d[i].w[1])) return;
+        if (child + 1 < n && !(d[child].key < d[child + 1].key)) child += 1;
+        if (!(d[child].key < d[i].key)) return;
         std::swap(d[i], d[child]);
         i = child;
     }
@@ -2309,7 +2321,7 @@ small3::Mat44 AxisFrame(uint32_t index) {
 }
 
 // @func 0x006634AC SplitFace
-spatial::OwnedRecord* SplitFace(spatial::TrackingRecordList& mesh, HalfEdge* from, HalfEdge* to, HalfEdge** outA,
+spatial::OwnedRecord* SplitFace(spatial::HalfEdgeMesh& mesh, HalfEdge* from, HalfEdge* to, HalfEdge** outA,
                                 HalfEdge** outB) {
     spatial::OwnedRecord* oldFace = from->face_10;
     oldFace->owner_8 = from;  // the old face now starts at `from`
@@ -2317,11 +2329,10 @@ spatial::OwnedRecord* SplitFace(spatial::TrackingRecordList& mesh, HalfEdge* fro
     (*outA)->flags_48 |= 0x4000u;
     (*outB)->flags_48 |= 0x4000u;
     (*outA)->face_10 = oldFace;
-    // NOTE: the same mesh object also holds the face list.
-    spatial::OwnedRecord* face = reinterpret_cast<spatial::OwnedRecordList&>(mesh).Add(*outB);
+    spatial::OwnedRecord* face = mesh.AddFace(*outB);
     face->vector_10 = oldFace->vector_10;
-    face->field_20 = oldFace->field_20;
-    face->field_C = oldFace->field_C;
+    face->sourceObstacles_20 = oldFace->sourceObstacles_20;
+    face->sourceArea_C = oldFace->sourceArea_C;
     HalfEdge* e = *outB;
     do {
         e->face_10 = face;
@@ -2510,7 +2521,7 @@ bool TargetPair::CachedPathValid(const area::Area* firstArea, const area::Area* 
     // The layer's graph set must not have changed since the path was built.
     const spatial::SpaceGraphs* layer = spatial::GraphsOfLayer(*graphs_8, layer_C);
     uint64_t version;
-    std::memcpy(&version, layer->index_4024.pad_1C, sizeof(version));
+    std::memcpy(&version, layer->index_4024.version_1C, sizeof(version));
     if (pathGraphVersion_110 != version) return false;
     // Every link taken must still be enabled (bit 31), not disabled (bits 28/29), and of a
     // kind the filter allows. NOTE: link object view (+0x2C flags, +0x30 owner).

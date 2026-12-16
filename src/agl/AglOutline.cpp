@@ -1,4 +1,5 @@
 // openTIT - Ink outlines of the cel-shaded meshes (see AglOutline.h).
+#include "ape/sys/ApeJobs.h"
 #include "agl/AglOutline.h"
 
 #include "agl/AglRenderQueue.h"
@@ -252,6 +253,18 @@ void AglOutlineSystem::Queue(const AglOutline* outline, const ape::world::ApeDra
         QueueBatches(*data, request);
 }
 
+namespace {
+// CPU kernel of the outline edge job: generates the geometry of each job
+// record of the element array.
+void OutlineEdgeKernel(const ape::JobDescriptor& descriptor)
+{
+    const ape::ArrayJobArgs args = ape::GetArrayJobArgs(descriptor);
+    auto* jobs = static_cast<AglOutlineJob*>(const_cast<void*>(args.elements));
+    for (uint32_t i = 0; i < *args.count; ++i)
+        GenerateOutlineGeometry(jobs[i]);
+}
+} // namespace
+
 // @func 0x004FD2E0 AglOutlineSystem::QueueBatches
 void AglOutlineSystem::QueueBatches(const AglOutlineData& data, const AglOutlineRequest& request)
 {
@@ -300,7 +313,12 @@ void AglOutlineSystem::QueueBatches(const AglOutlineData& data, const AglOutline
 
         if (jobs.Count() < kMaxJobs)
             jobs.PushBack(job);
-        GenerateOutlineGeometry(*job);
+        // One edge extraction job per batch; Draw waits for pendingJobs.
+        static const bool registered = (ape::RegisterJobKernel(ape::JobProgram::OutlineEdges, OutlineEdgeKernel), true);
+        (void)registered;
+        static const uint32_t kOneJob = 1;
+        static const uint32_t kJobStride = sizeof(AglOutlineJob);
+        ape::StartOutlineEdgeJob(ape::ArrayJobArgs{ job, &kOneJob, &kJobStride, nullptr }, &pendingJobs);
     }
 }
 

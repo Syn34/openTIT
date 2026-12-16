@@ -563,6 +563,15 @@ void FixedBufferCdPointCollector::addCdPoint(const CdPoint& point)
         s_addCdPointImplementation(point, *this);
 }
 
+FixedBufferRayHitCollector::AddRayHitFunc FixedBufferRayHitCollector::s_addRayHitImplementation = nullptr;
+
+// @func 0x0088A188 hkpFixedBufferRayHitCollector::addRayHit
+void FixedBufferRayHitCollector::addRayHit(const CdBody& cdBody, const ShapeRayCastCollectorOutput& hitInfo)
+{
+    if (s_addRayHitImplementation)
+        s_addRayHitImplementation(cdBody, hitInfo, *this);
+}
+
 // @func 0x008F11FC hkpGskBaseAgent::warpTime
 void GskBaseAgentTim::warpTime(float oldTime, float newTime)
 {

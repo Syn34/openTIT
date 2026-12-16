@@ -61,7 +61,7 @@ struct WorldCorner {
 // from the marker's step) and adds the length of the new leg (from `start` for the first
 // corner) to *distance.
 void AppendCorner(const r23::PathMarker& marker, float* distance, const small::Vec3& start,
-                  const spatial::PodArray<uint32_t>& areas, const spatial::PodArray<r23::PathStep>& steps,
+                  const spatial::PodArray<const area::Area*>& areas, const spatial::PodArray<r23::PathStep>& steps,
                   spatial::PodArray<LocalCorner>& out);
 
 // Converts a corner of `space` to world space for the client.

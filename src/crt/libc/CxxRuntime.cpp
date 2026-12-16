@@ -108,6 +108,23 @@ public:
     virtual void Slot3() {}
 };
 
+// std::bad_alloc of the library (vtable 0x00F2D1B8): the allocation failure
+// report names it.
+class BadAlloc : public Exception {
+public:
+    // @func 0x00731750 BadAlloc::~BadAlloc (exit-time destructor of the static object)
+    // The console registers this for its preallocated object: the vtable goes
+    // back to the base class and the base destructor runs.
+    ~BadAlloc() override = default;
+    const char* what() const override { return "bad allocation"; }
+};
+
+namespace {
+// The library's preallocated bad_alloc object (0x011DE088), constructed at
+// start-up and destroyed at exit.
+[[maybe_unused]] BadAlloc g_badAlloc;
+} // namespace
+
 // @func 0x007318A4 PureVirtualCalled
 // Target of every pure virtual slot (__cxa_pure_virtual).
 [[noreturn]] void PureVirtualCalled()

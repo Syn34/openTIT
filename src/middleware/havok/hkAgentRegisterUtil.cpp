@@ -2,6 +2,13 @@
 #include "middleware/havok/hkAgentRegisterUtil.h"
 
 #include "middleware/havok/hkAgent3Bridge.h"
+#include "middleware/havok/hkBvTreeAgent.h"
+#include "middleware/havok/hkConvexListAgent.h"
+#include "middleware/havok/hkIterativeLinearCast.h"
+#include "middleware/havok/hkListAgent.h"
+#include "middleware/havok/hkMultiSphereAgent.h"
+#include "middleware/havok/hkPhantomAgent.h"
+#include "middleware/havok/hkPrimitiveAgents.h"
 #include "middleware/havok/hkCollisionAgents.h"
 #include "middleware/havok/hkListAgent3.h"
 #include "middleware/havok/hkPredGskAgent3.h"
@@ -34,7 +41,7 @@ enum ShapeType : int {
     kBvTree = 0x16,
     kConvex = 0x17,
     kConvexPiece = 0x18,
-    kMultiSphere = 0x1B,
+    kTriangleCollection = 0x1B,
     kHeightField = 0x1C,
     kSphereRep = 0x1D,
     kPlane = 0x1F,
@@ -52,7 +59,7 @@ void registerAlternateShapeTypes(CollisionDispatcher& dispatcher)
                      kConvexTransform, kConvexPiece})
         dispatcher.registerAlternateShapeType(type, kConvex);
     // Shape containers that hand out children one by one are collections.
-    for (int type : {kMultiSphere, kList, kExtendedMesh, kCompressedMesh, kTriSampledHeightFieldCollection})
+    for (int type : {kTriangleCollection, kList, kExtendedMesh, kCompressedMesh, kTriSampledHeightFieldCollection})
         dispatcher.registerAlternateShapeType(type, kCollection);
     // Containers with their own bounding-volume hierarchy are bv trees.
     for (int type : {kMopp, kStaticCompound, kBvCompressedMesh, kTriSampledHeightFieldBvTree})
@@ -62,39 +69,48 @@ void registerAlternateShapeTypes(CollisionDispatcher& dispatcher)
         dispatcher.registerAlternateShapeType(type, kHeightField);
 }
 
-// NOTE: the console registers, in this order, the shape hierarchy, bv agent,
-// 0x008D2B90 (agents for type 0x19 against anything), the bv-tree / MOPP /
-// bv-compressed-mesh / static-compound agent2 families (0x008B6E10, 0x008BF118,
-// 0x008C0E38, 0x008C3158, 0x008B57C8, 0x008C0090), the bv-tree agent3, the shape
-// collection agents (0x008C5FA8, 0x008C368C), the collection-vs-convex agent3
-// (0x008DD688), the collection-collection agent3, the convex-list agents (0x008CE568),
-// the convex-list agent3, the optional hook, the transform agent, the phantom agent
-// (0x008D9510), the GSK convex-convex agent (0x008CAD28), the predictive GSK agent3
-// for convex/convex and the primitive-specific agents (0x008CB930, 0x008C7354). The
-// registrations whose agents the port has not reimplemented are left out; the pairs they
-// would serve fall back to the more general agents registered here (or to the null agent).
-// Checks are switched off around the registrations that knowingly override others.
+// The order matters: later registrations override earlier ones for the pairs they cover,
+// so the general agents come first. Checks are switched off around the registrations
+// that knowingly override others.
 // @func 0x008807E8 hkpAgentRegisterUtil::registerAllAgents
 void registerAllAgents(CollisionDispatcher& dispatcher)
 {
     registerAlternateShapeTypes(dispatcher);
     BvAgent::registerAgent(dispatcher);
+    MultiSphereAgent::registerAgent(dispatcher);
 
     dispatcher.setEnableChecks(false);
+    BvTreeAgent::registerAgent(dispatcher);
+    BvTreeAgent::registerMoppAgent(dispatcher);
+    BvTreeStreamAgent::registerAgent(dispatcher);
+    BvTreeStreamAgent::registerMoppAgent(dispatcher);
+    BvTreeAgent::registerBvCompressedMeshAgent(dispatcher);
+    BvTreeAgent::registerStaticCompoundAgent(dispatcher);
     BvTreeAgent3::registerAgent3(dispatcher);
     dispatcher.setEnableChecks(true);
 
     dispatcher.setEnableChecks(false);
+    ShapeCollectionAgent::registerAgent(dispatcher);
+    dispatcher.setEnableChecks(true);
+    ListAgent::registerAgent(dispatcher);
+
+    dispatcher.setEnableChecks(false);
+    ConvexCollectionAgent3::registerAgent3(dispatcher);
     CollectionCollectionAgent3::registerAgent3(dispatcher);
     dispatcher.setEnableChecks(true);
 
+    ConvexListAgent::registerAgent(dispatcher);
     ConvexListAgent3::registerAgent3(dispatcher);
 
     if (g_registerOptionalAgents)
         g_registerOptionalAgents(dispatcher);
 
     TransformAgent::registerAgent(dispatcher);
+    PhantomAgent::registerAgent(dispatcher);
+    GskConvexConvexRegistration::registerAgent(dispatcher);
     PredGskAgent3::registerAgent3(dispatcher, kConvex, kConvex);
+    SphereTriangleAgent::registerAgent(dispatcher);
+    CapsuleTriangleAgent::registerAgent(dispatcher);
 }
 
 // NOTE: the console constructor also stores the collision-quality table (referenced

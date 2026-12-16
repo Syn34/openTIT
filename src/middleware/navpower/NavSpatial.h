@@ -9,14 +9,18 @@
 // NOTE: original names are not in the binary; names describe the role.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 #include "middleware/navpower/NavArea.h"
 #include "middleware/navpower/NavArray.h"
+#include "middleware/navpower/NavNodePool.h"
 #include "middleware/navpower/NavSmall.h"
 #include "middleware/navpower/NavSmall3.h"
 
 namespace navpower::obstacles { struct Obstacle; }
+
+namespace navpower::r18 { struct SearchWorkspace; }
 
 namespace navpower::spatial {
 
@@ -25,18 +29,7 @@ using area::Area;
 
 // ---- containers on the NavPower heap ---------------------------------------------------
 
-// Growable array of plain records; storage grows to one element first, then doubles.
-template <typename T>
-struct PodArray {
-    T* data = nullptr;
-    int32_t count = 0;
-    int32_t capacity = 0;
-    uint32_t category = 0;
-
-    void Reserve(int32_t n);
-    void PushBack(const T& value);
-    void Release();  // frees the storage (count/capacity reset)
-};
+// PodArray: NavArray.h.
 // Plain records of N words, for PodArray copies whose element type is not modelled yet.
 template <int N>
 struct PodWords {
@@ -100,7 +93,7 @@ struct AreaFilter {
     uint32_t inclusion_8;
 };
 
-struct Graph;  // navigation graph (see below)
+using area::Graph;  // navigation graph (NavArea.h)
 struct ReachableNearestQuery;
 
 struct NearestAreaQuery {
@@ -111,37 +104,6 @@ struct NearestAreaQuery {
 
     // Considers one area: bounding-sphere reject, filter, exact distance, insertion.
     void Visit(const Area& area, const Vec3& p);
-};
-
-// kd-tree of a graph's static areas, in the graph's local frame.
-struct AreaTreeNode {
-    // bit 31: leaf (low 31 bits = byte offset of the area from the graph's area base);
-    // otherwise bits 28..30 split axis, bits 0..27 byte offset of the second child.
-    uint32_t word_0;
-    float firstMax_4;   // upper bound of the first child (which follows this node)
-    float secondMin_8;  // lower bound of the second child
-};
-struct AreaTree {
-    uint32_t pad_0;
-    const AreaTreeNode* root_4;
-    uint32_t pad_8;
-    small3::Mat44 toLocal_C;
-
-    void FindNearest(const Vec3& p, NearestAreaQuery& query) const;
-    void FindNearest(const Vec3& p, ReachableNearestQuery& query) const;
-};
-
-// NOTE: same object as area::Graph, seen with its area tree.
-struct Graph {
-    uint32_t pad_0[2];
-    const uint8_t* areaBase_8;
-    uint8_t pad_C[0x18 - 0xC];
-    AreaTree tree_18;  // ends at +0x64
-    small2::BoundedPtrList dynamicAreas_64;
-
-    // Feeds the static areas (through the tree) and the dynamic areas' sub-areas.
-    void CollectNearestAreas(const Vec3& p, NearestAreaQuery& query) const;
-    void CollectNearestAreas(const Vec3& p, ReachableNearestQuery& query) const;
 };
 
 // ---- bounding-volume hierarchy over graphs ---------------------------------------------
@@ -161,27 +123,14 @@ struct BvhItem {
     BvhNode* leaf_1C;
 };
 
-// Pool of fixed-size nodes (element size, chunk length, category, chunks, free list).
-struct NodePool {
-    uint32_t elementSize_0;
-    uint32_t perChunk_4;
-    uint32_t category_8;
-    void* chunks_C;
-    void* freeList_10;
-    uint32_t chunkCount_14;
-
-    void* Take();
-    // Appends raw chunks until the pool owns `chunks` of them.
-    // NOTE: as in the original, the new chunks' elements are not put on the free list.
-    void ReserveChunks(int32_t chunks);
-};
-// One chunk: a link word followed by `count` elements threaded into a free list.
-void* AllocatePoolChunk(uint32_t elementSize, uint32_t count, uint32_t category);
-
 struct Bvh {  // 0x1C bytes
     BvhNode* root_0;
     NodePool pool_4;
 
+    // Empty tree with a node pool of 100 nodes per chunk.
+    void Init();
+    // Frees every node chunk.
+    void Clear();
     // Top-down build: split at the median along the longest axis of the union box.
     void Build(const PodArray<BvhItem>& items);
     // Grows `node` and its ancestors until they contain `box` (stops at the first one that
@@ -211,29 +160,14 @@ struct BvhCursor {
     void Next();
 };
 
-// The part of a graph the space index reads and writes.
-struct GraphParams {
-    uint8_t pad_0[0x14];
-    float size_14;
-};
-struct GraphBounds {
-    uint8_t pad_0[0x10];
-    const GraphParams* params_10;
-    uint8_t pad_14[0xA4 - 0x14];
-    small2::Box bounds_A4;
-    BvhNode* leaf_BC;  // leaf of the space BVH holding this graph
-};
-
 struct SpaceGraphs;
 // Spatial index of a space's graphs (space +0x4024).
 struct GraphIndex {
     SpaceGraphs* owner_0;
     Bvh* tree_4;
-    small2::BoundedPtrList unindexed_8;  // graphs not in the tree (checked by box)
-    int32_t dirty_C;
-    uint32_t pad_10[2];
-    int32_t pending_18;
-    uint32_t pad_1C[2];
+    HeapArray<Graph*> unindexed_8;  // graphs added since the last rebuild (checked by box)
+    int32_t pending_18;             // > 0: rebuild the tree before the next query
+    uint32_t version_1C[2];         // NOTE: graph-set version
 
     // Rebuilds the tree over every graph of the owner, boxes grown by a margin.
     void Rebuild();
@@ -244,14 +178,17 @@ struct GraphIndex {
 // NOTE: view of a plan layer (area::PlanLayer): its graph slots and the index over them.
 struct RegionGraph;
 struct SpaceGraphs {
-    const void* space_0;   // owning space
-    uint32_t field_4;
-    uint32_t field_8, field_C, field_10;
+    const navpower::Space* space_0;  // owning space
+    uint32_t field_4;  // plan layer index
+    // Agent dimensions of the layer (taken from its first graph).
+    float radius_8, stepHeight_C, height_10;
     RegionGraph* regions_14;  // connectivity of the areas' regions (null: none built)
     int32_t graphCount_18;
     int32_t slotCount_1C;
-    GraphBounds* slots_20[0x1000];  // null = free slot
-    void* searchWorkspace_4020;     // r18::SearchWorkspace owned by the layer
+    Graph* slots_20[0x1000];  // null = free slot
+    // Search workspace owned by the layer; it is also the layer's link listener (vtable
+    // 0x00F2C248 slots 6 and 8), see r23::DestroyLink.
+    r18::SearchWorkspace* searchWorkspace_4020;
     GraphIndex index_4024;
     bool indexFrozen_4048;  // set: queries use the tree as it is
 };
@@ -349,7 +286,7 @@ void FindClosestReachableAreas(SpaceGraphs& space, const Vec3& p, const Area& st
 // unindexed list.
 struct GraphCursor {
     BvhCursor tree_0;
-    const small2::BoundedPtrList* extra_28;
+    const HeapArray<Graph*>* extra_28;
     int32_t extraIndex_2C;
     Vec3 point_30;
     float radius_3C;
@@ -444,34 +381,22 @@ struct PointNode {
     TrackingRecord* edge_14;  // an incoming half-edge (head_8 == this)
     uint32_t flags_18;  // bit 30 set, bits 16..25 set (0x3FF), low 16 bits kept; bit 26 = removed
 };
-struct PointList {
-    PointNode* head_0;
-    uint32_t pad_4[2];
-    NodePool* pool_C;
-    PointNode* Add(const Vec3& p, TrackingRecord* edge);
-};
 
 // Pool-allocated record list (head at +8, pool at +0x14), newest first.
 struct OwnedRecord {
     OwnedRecord* next_0;
     OwnedRecord* prev_4;
     void* owner_8;
-    uint32_t field_C;
+    area::Area* sourceArea_C;  // area the face was cut from (null: none)
     Vec3 vector_10;
     area::Area* subArea_1C;  // sub-area built from the face (BuildSubAreas)
-    uint32_t field_20;
+    const area::SubAreaPrefix* sourceObstacles_20;  // list to copy into obstacles_24 (null: done)
     PodArray<obstacles::Obstacle*> obstacles_24;  // obstacles covering the face
     uint32_t flags_34;  // top two bits cleared on creation
-};
-struct OwnedRecordList {
-    uint32_t pad_0[2];
-    OwnedRecord* head_8;
-    uint32_t pad_C[2];
-    NodePool* pool_14;
-    OwnedRecord* Add(void* owner);
-    // Unlinks the record, marks it removed (flag bit 30), frees its items and returns it to
-    // the pool.
-    void Remove(OwnedRecord* record);
+
+    // Whether no corner of the face is marked outside (vertex flag bit 31). The face's +8
+    // word is one of its half-edges; the cycle is walked through prev_14.
+    bool CornersInside() const;
 };
 
 // Pool-allocated tracking record list (head at +4, pool at +0x10), newest first.
@@ -485,26 +410,24 @@ struct TrackingRecord {
     TrackingRecord* prev_14;
     TrackingRecord* next_18;
     void* face_1C;
-    uint32_t vector_20[3];
-    uint32_t field_2C;
-    uint32_t field_30;
+    uint32_t vector_20[3];  // plane normal of the source area (floats)
+    const area::Area::Edge* sourceEdge_2C;  // area edge the half-edge was imported from
+
+    // Area outside the mesh across this boundary half-edge and the index of the matching
+    // edge in it (-1: none); its sub-area link is redirected when sub-areas are rebuilt.
+    area::Area* outsideArea_30;
     int32_t id_34;  // -1 on creation
-    uint32_t field_38;
+    const area::Area* sourceArea_38;  // area (or sub-area) the half-edge was imported from
     uint32_t field_3C;  // low two bits go to the sub-area edge's flags (bits 13..14)
     area::Area::Edge* areaEdge_40;  // sub-area edge built from this half-edge (BuildSubAreas)
-    uint32_t field_44;
+    // Obstacle list of the area the edge was imported from (null: none); faces built from
+    // the edge inherit it (OwnedRecord::sourceObstacles_20).
+    const area::SubAreaPrefix* sourceObstacles_44;
     uint32_t flags_48;  // bits 0..2 and 9 kept, bit 9 set
 };
-struct TrackingRecordList {
-    uint32_t pad_0;
-    TrackingRecord* head_4;
-    uint32_t pad_8[2];
-    NodePool* pool_10;
-    TrackingRecord* Add();
-};
 
-// The half-edge mesh the three pooled lists above make up (PointList, TrackingRecordList and
-// OwnedRecordList are views of it): vertices, half-edges and faces, each with its pool.
+// Half-edge mesh: vertices, half-edges and faces in pooled lists, newest first, each with
+// its pool.
 struct HalfEdgeMesh {
     PointNode* vertices_0;
     TrackingRecord* edges_4;
@@ -615,7 +538,16 @@ struct HalfEdgeMesh {
                                   const Vec3& pointB, uint32_t kind, uint32_t region, bool* splitA, bool* splitB,
                                   PodArray<PointNode*>& newVertices);
 
-    TrackingRecordList& EdgeList() { return *reinterpret_cast<TrackingRecordList*>(this); }
+    PointNode* AddVertex(const Vec3& p, TrackingRecord* edge);
+    TrackingRecord* AddEdge();
+    OwnedRecord* AddFace(void* owner);
+    // Unlinks the face, marks it removed (flag bit 30), frees its obstacle list and returns
+    // it to the pool.
+    void RemoveFace(OwnedRecord* face);
+    // Unlink a vertex / half-edge, mark it removed (vertex flag bit 26, edge flag 0x10) and
+    // return it to its pool.
+    void ReleaseVertex(PointNode* vertex);
+    void ReleaseEdge(TrackingRecord* edge);
 };
 
 // One link between two vertex regions: the regions (lower first) and a non-blocking edge
@@ -705,7 +637,7 @@ bool IsAreaReachableFromArea(const area::PlanLayerTable& graphs, const Area* fro
                              const RegionFilter* filter);
 // Sets up a plan layer's graph store: no graphs, an empty index with its tree, the region
 // graph and the layer's search workspace.
-void InitLayerGraphs(SpaceGraphs* layer, const void* space, uint32_t field4);
+void InitLayerGraphs(SpaceGraphs* layer, const navpower::Space* space, uint32_t field4);
 // The single closest area of one plan layer, or null.
 const Area* FindClosestArea(SpaceGraphs& layer, const Vec3& p, const AreaFilter* filter, float radius);
 

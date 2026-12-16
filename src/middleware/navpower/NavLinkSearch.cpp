@@ -19,14 +19,14 @@ float Distance(const Vec3& a, const Vec3& b) {
 
 // The links whose entry lies in `area` (the area record doubles as the chain owner).
 const LinkHalf* FirstLink(const area::Area* area) {
-    return reinterpret_cast<const LinkHalf*>(reinterpret_cast<const small3::ChainOwner*>(area)->head_8);
+    return area->links_8;
 }
 
 // A usable link out of the area that lands in `target` and whose type the filter allows.
 bool LeadsTo(const LinkHalf& link, const area::Area* target, const LinkSearchFilter& filter) {
     if (!link.Usable()) return false;
     const LinkHalf* far = link.partner_24;
-    if (!far || reinterpret_cast<const void*>(far->owner_20) != target) return false;
+    if (!far || far->owner_20 != target) return false;
     return (link.type_30->typeBits_2C & filter.linkTypes_C) != 0;
 }
 

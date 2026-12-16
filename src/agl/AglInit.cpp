@@ -81,10 +81,52 @@ const AglVertexStream kParticleStreams[] = {
 };
 constexpr uint32_t kParticleStride = 24;
 
-// TODO(0x0054A490 ShadowEdgeChunkHandler): stencil shadow edge data of a
-// mesh. Skipped until the shadow volume builder is ported.
-int ShadowEdgeChunkHandler(ape::iff::IffReader* /*reader*/, void* /*arg*/)
+// @func 0x0054A490 ShadowEdgeChunkHandler
+// "MEDG": the geometry segments of the submesh being loaded (its
+// platformData): header, section counts, the CPU sections (read as one
+// block and split at 16-byte aligned boundaries) and an optional GPU side
+// block per segment.
+int ShadowEdgeChunkHandler(ape::iff::IffReader* reader, void* arg)
 {
+    auto* mesh = static_cast<AglSubMesh*>(arg);
+    uint32_t count = 0;
+    reader->ReadU32(&count);
+    delete static_cast<AglMeshEdgeSet*>(mesh->platformData);
+    auto* set = new AglMeshEdgeSet;
+    mesh->platformData = set;
+    set->records.resize(count);
+
+    const auto align16 = [](uint32_t size) { return (size + 15u) & ~15u; };
+    for (AglMeshEdgeRecord& record : set->records) {
+        // Counts at +0x14, +0x16 and +0x20..+0x36.
+        reader->ReadU16(&record.counts[0]);
+        reader->ReadU16(&record.counts[1]);
+        for (int i = 6; i < 18; ++i)
+            reader->ReadU16(&record.counts[i]);
+        uint32_t gpuSize = 0;
+        reader->ReadU32(&gpuSize);
+        reader->ReadU32(&record.field_3C);
+        reader->ReadU32(&record.field_40);
+        reader->Read(record.header, sizeof(record.header));
+
+        const uint16_t* c = record.counts;
+        const uint32_t size0 = align16(uint32_t(c[0]) + c[1]);
+        const uint32_t size1 = align16(uint32_t(c[6]) + c[7] + c[8]);
+        const uint32_t size2 = align16(uint32_t(c[9]) + c[10] + c[11]);
+        const uint32_t size3 = uint32_t(c[16]) + c[17];
+        record.data.resize(size0 + size1 + size2 + size3);
+        if (!record.data.empty())
+            reader->Read(record.data.data(), uint32_t(record.data.size()));
+        record.sectionOffset[0] = 0;
+        record.sectionOffset[1] = size0;
+        record.sectionOffset[2] = size0 + size1;
+        record.sectionOffset[3] = size0 + size1 + size2;
+
+        if (gpuSize != 0) {
+            record.gpuData.resize(gpuSize);
+            reader->Read(record.gpuData.data(), gpuSize);
+        }
+    }
     return 1;
 }
 
@@ -345,6 +387,8 @@ bool InitDisplay()
     // 3D off ("cellVideoOutGetScreenSize: Failed - Not set in UI?") when the
     // user never entered it; the PC display offers no 3D mode.
 
+    InitFrameCommandBuffers(0x01000000);
+    InitJobViewContext();
     CreateDisplaySurfaces();
     ConfigureVideoOut(out.resolutionId, false, true);
     CreateDisplayImages();

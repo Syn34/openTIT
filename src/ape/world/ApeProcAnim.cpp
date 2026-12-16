@@ -1,5 +1,6 @@
 // openTIT - Procedural matrix animations (see ApeProcAnim.h).
 #include "ape/world/ApeProcAnim.h"
+#include "ape/sys/ApeJobs.h"
 
 #include "ape/core/ApeString.h"
 #include "ape/math/ApeMatrixOps.h"
@@ -1045,26 +1046,23 @@ void DestroyProcAnimManager()
     }
 }
 
-// @func 0x0059845C ApeProceduralMatrixAnimMgr::Advance
-// The console hands the table to SPU jobs in slices of 64 nodes (extended
-// to the next group start) with the camera position and near plane; the job
-// program is not part of the PPU binary. Here every group is checked on the
-// CPU and queued for Apply with its time step: paused groups rest; unless
-// they update off screen, groups out of their link radius or behind the
-// near plane rest, and in the last 5 units of the radius they slow down
-// (the rule the animated lights use with the same radius fields).
-void AdvanceProcAnims(float dt)
-{
-    ApeProceduralMatrixAnimMgr& mgr = s_manager;
-    if (!(GetUpdateMasks().render & (1u << mgr.updateMaskBit)))
-        return;
-    ApeRenderNodeTable* nodes = mgr.table;
-    if (!nodes)
-        return;
-    mgr.stepPending = true;
-    mgr.pending.clear();
+namespace {
 
-    const agl::AglRenderTarget* view = agl::GetCurrentView();
+// What the advance job reads: the manager, the frame's time step and the
+// view (the console job gets the camera position and near plane).
+struct ProcAnimAdvanceParams {
+    ApeProceduralMatrixAnimMgr* manager;
+    float dt;
+    const agl::AglRenderTarget* view;
+};
+
+void AdvanceProcAnimKernel(const JobDescriptor& job)
+{
+    const auto& params = *static_cast<const ProcAnimAdvanceParams*>(job.buffers[0].data);
+    ApeProceduralMatrixAnimMgr& mgr = *params.manager;
+    ApeRenderNodeTable* nodes = mgr.table;
+    const float dt = params.dt;
+    const agl::AglRenderTarget* view = params.view;
     for (uint32_t i = 0; i < nodes->count;) {
         ApeRenderNode& head = nodes->nodes[i];
         const ApeRenderNodeBounds& bounds = nodes->bounds[i];
@@ -1090,6 +1088,32 @@ void AdvanceProcAnims(float dt)
         }
         mgr.pending.push_back({ &head, step, extra });
     }
+}
+
+} // namespace
+
+// @func 0x0059845C ApeProceduralMatrixAnimMgr::Advance
+// The console hands the table to SPU jobs in slices of 64 nodes (extended
+// to the next group start) with the camera position and near plane; the job
+// program is not part of the PPU binary. Here the CPU job kernel checks every
+// group and queues it for Apply with its time step: paused groups rest; unless
+// they update off screen, groups out of their link radius or behind the
+// near plane rest, and in the last 5 units of the radius they slow down
+// (the rule the animated lights use with the same radius fields).
+void AdvanceProcAnims(float dt)
+{
+    ApeProceduralMatrixAnimMgr& mgr = s_manager;
+    if (!(GetUpdateMasks().render & (1u << mgr.updateMaskBit)))
+        return;
+    if (!mgr.table)
+        return;
+    mgr.stepPending = true;
+    mgr.pending.clear();
+
+    static const bool registered = (RegisterJobKernel(JobProgram::ProcAnim, AdvanceProcAnimKernel), true);
+    (void)registered;
+    const ProcAnimAdvanceParams params{ &mgr, dt, agl::GetCurrentView() };
+    StartProcAnimJob(&params, nullptr);
 }
 
 namespace {

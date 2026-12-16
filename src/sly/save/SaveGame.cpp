@@ -9,9 +9,11 @@
 #include "sly/save/GameSettings.h"
 #include "sly/trophy/TrophyManager.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <string>
@@ -177,34 +179,232 @@ void BuildSaveDescription(const PlayerProgress* progress)
                    safes);
 }
 
-// Newest folder whose name starts with `prefix`, or "" if none.
-std::string NewestSaveFolder(const char* prefix)
+// -- save-data utility steps ---------------------------------------------------
+//
+// The console drives each operation through the system save-data utility,
+// which calls back into the game three times: a list step (pick the folder
+// from the saves on the media), a status step (check the folder and fill
+// its browser description) and a file step (read or write the data file,
+// then the icon). The PC workers run the same steps against folders under
+// <data>/savedata/.
+
+struct SaveFolderEntry {
+    std::string name;
+    fs::file_time_type modified;
+    uint64_t bytes = 0;  // total size of the folder's files
+};
+
+// Save folders of this game, newest first (the order the console lists them).
+std::vector<SaveFolderEntry> ListSaveFolders()
 {
+    std::vector<SaveFolderEntry> list;
     std::error_code ec;
-    std::string best;
-    fs::file_time_type bestTime{};
     for (const fs::directory_entry& e : fs::directory_iterator(SaveRoot(), ec)) {
-        const std::string name = e.path().filename().string();
-        if (!e.is_directory(ec) || name.compare(0, std::strlen(prefix), prefix) != 0)
+        if (!e.is_directory(ec))
             continue;
-        const fs::file_time_type t = e.last_write_time(ec);
-        if (best.empty() || t > bestTime) {
-            best = name;
-            bestTime = t;
-        }
+        SaveFolderEntry entry;
+        entry.name = e.path().filename().string();
+        if (entry.name.compare(0, std::strlen(kSavePrefix), kSavePrefix) != 0 &&
+            entry.name != kSettingsDir)
+            continue;
+        entry.modified = e.last_write_time(ec);
+        for (const fs::directory_entry& f : fs::directory_iterator(e.path(), ec))
+            if (f.is_regular_file(ec))
+                entry.bytes += f.file_size(ec);
+        list.push_back(std::move(entry));
     }
-    return best;
+    std::sort(list.begin(), list.end(),
+              [](const SaveFolderEntry& a, const SaveFolderEntry& b) { return a.modified > b.modified; });
+    return list;
 }
 
-// First unused "BCUS98247_SAVE_SLOT_<n>" folder name.
-std::string NewSlotFolder()
+// State shared by the steps of one operation (the console keeps it in the
+// worker's stack block, 0x00F64584).
+struct SaveStepState {
+    std::string folder;        // folder chosen by the list step
+    size_t fileSize = 0;       // size of the data file
+    bool corrupt = false;      // the status step found a damaged folder
+    int newSlotNumber = 0;     // slot number a new folder gets
+};
+SaveStepState g_step;
+
+// @func 0x000B1310 SelectLoadFolder
+// List step of "load": the newest game save. Also records whether the
+// player has any save at all.
+bool SelectLoadFolder(const std::vector<SaveFolderEntry>& list)
+{
+    for (const SaveFolderEntry& entry : list) {
+        if (entry.name.compare(0, std::strlen(kSavePrefix), kSavePrefix) == 0) {
+            g_step.folder = entry.name;
+            g_savedThisSession = true;
+            return true;
+        }
+    }
+    g_step.folder.clear();
+    g_savedThisSession = false;
+    return false;
+}
+
+// Status step shared by the loads: remembers the folder and the expected
+// data size, and flags a folder whose data file is missing or the wrong
+// size (the console's "broken data" status bits).
+bool CheckLoadFolder(const std::string& folder, const char* fileName, size_t size)
+{
+    ape::StrCopyBounded(g_currentFolder, folder.c_str(), sizeof(g_currentFolder));
+    g_step.fileSize = size;
+    std::error_code ec;
+    const fs::path file = SaveRoot() / folder / fileName;
+    g_step.corrupt = fs::exists(file, ec) && fs::file_size(file, ec) != size;
+    if (g_step.corrupt)
+        g_failReason = kSaveFail_Corrupt;
+    return !g_step.corrupt;
+}
+
+// @func 0x000B1440 CheckGameLoadStatus
+bool CheckGameLoadStatus(const std::string& folder)
+{
+    return CheckLoadFolder(folder, kGameFile, kSaveGameSize);
+}
+
+// @func 0x000B1518 CheckSettingsLoadStatus
+bool CheckSettingsLoadStatus(const std::string& folder)
+{
+    return CheckLoadFolder(folder, kSettingsFile, kSettingsSize);
+}
+
+// @func 0x000B15F4 LoadFileStep
+// File step of every load: reads the data file into the shared buffer.
+bool LoadFileStep(const char* fileName)
+{
+    std::memset(g_buffer, 0, sizeof(g_buffer));
+    return ReadFile(SaveRoot() / g_step.folder / fileName, g_buffer, g_step.fileSize);
+}
+
+// @func 0x000B16E0 SelectContinueFolder
+// List step of "continue": the folder used last, which must still exist.
+bool SelectContinueFolder(const std::vector<SaveFolderEntry>& list)
+{
+    for (const SaveFolderEntry& entry : list) {
+        if (entry.name == g_currentFolder) {
+            g_step.folder = entry.name;
+            return true;
+        }
+    }
+    g_failReason = kSaveFail_NoData;
+    return false;
+}
+
+int SlotNumber(const std::string& folder)
+{
+    const size_t prefix = std::strlen(kSaveSlotName);
+    if (folder.compare(0, prefix, kSaveSlotName) != 0)
+        return -1;
+    return static_cast<int>(std::strtoul(folder.c_str() + prefix, nullptr, 10));
+}
+
+// @func 0x000B17C8 SelectSaveFolder
+// List step of "save": the current folder, or a new slot numbered one past
+// the highest existing slot ("BCUS98247_SAVE_SLOT_00003").
+void SelectSaveFolder(const std::vector<SaveFolderEntry>& list)
+{
+    int highest = -1;
+    for (const SaveFolderEntry& entry : list)
+        highest = std::max(highest, SlotNumber(entry.name));
+    g_step.newSlotNumber = highest + 1;
+    if (g_currentFolder[0]) {
+        g_step.folder = g_currentFolder;
+        return;
+    }
+    char name[0x40];
+    ape::StrPrintf(name, sizeof(name), "%s%05d", kSaveSlotName, g_step.newSlotNumber);
+    g_step.folder = name;
+}
+
+// @func 0x000B1A88 PrepareSaveFolder
+// Status step of the saves: checks there is room for `size` bytes and
+// fills the browser description (game saves get " - <slot>" appended to
+// the subtitle so the slots can be told apart).
+bool PrepareSaveFolder(size_t size, bool numbered)
 {
     std::error_code ec;
-    for (int i = 0;; ++i) {
-        std::string name = kSaveSlotName + std::to_string(i);
-        if (!fs::exists(SaveRoot() / name, ec))
-            return name;
+    fs::create_directories(SaveRoot(), ec);
+    const fs::space_info space = fs::space(SaveRoot(), ec);
+    if (!ec && space.available < size + 0x10000) {
+        g_failReason = kSaveFail_None;
+        return false;
     }
+    g_step.fileSize = size;
+    if (numbered) {
+        int slot = SlotNumber(g_step.folder);
+        if (slot < 0)
+            slot = g_step.newSlotNumber;
+        char subtitle[sizeof(g_subtitle)];
+        ape::StrPrintf(subtitle, sizeof(subtitle), "%s - %d", g_subtitle, slot + 1);
+        ape::StrCopyBounded(g_subtitle, subtitle, sizeof(g_subtitle));
+    }
+    return true;
+}
+
+// @func 0x000B1C94 PrepareGameSave
+bool PrepareGameSave()
+{
+    return PrepareSaveFolder(kSaveGameSize, true);
+}
+
+// @func 0x000B1CC4 PrepareSettingsSave
+bool PrepareSettingsSave()
+{
+    return PrepareSaveFolder(kSettingsSize, false);
+}
+
+// @func 0x000B1CF4 SaveFileStep
+// File step of every save: the data file and its description, then the icon.
+bool SaveFileStep(const char* fileName)
+{
+    if (!WriteSave(g_step.folder.c_str(), fileName, g_buffer, g_step.fileSize))
+        return false;
+    uint32_t iconSize = 0;
+    if (const void* icon = SaveIcon(&iconSize))
+        WriteFile(SaveRoot() / g_step.folder / "ICON0.PNG", icon, iconSize);
+    ape::StrCopyBounded(g_currentFolder, g_step.folder.c_str(), sizeof(g_currentFolder));
+    return true;
+}
+
+// Space (KiB) one game save and the settings save take, measured by the
+// status step of the space query (console 0x00F645B8 / 0x00F645BC).
+int32_t g_settingsKiB = 0;
+int32_t g_gameKiB = 0;
+constexpr int kMaxGameSaves = 8;
+
+int32_t KiB(uint64_t bytes)
+{
+    return static_cast<int32_t>((bytes + 1023) / 1024);
+}
+
+// @func 0x000B1E44 MeasureSaveSizes
+// Status step of the space query: the size of each kind of save, data file
+// plus description and icon.
+void MeasureSaveSizes()
+{
+    uint32_t iconSize = 0;
+    SaveIcon(&iconSize);
+    const uint64_t overhead = iconSize + 0x800;
+    g_settingsKiB = KiB(kSettingsSize + overhead);
+    g_gameKiB = KiB(kSaveGameSize + overhead);
+}
+
+// @func 0x000B1E6C ComputeRequiredSpace
+// List step of the space query: what the settings save plus eight game
+// saves need, minus the saves that already exist (never below zero).
+int32_t ComputeRequiredSpace(const std::vector<SaveFolderEntry>& list)
+{
+    int32_t needed = g_settingsKiB + kMaxGameSaves * g_gameKiB;
+    for (const SaveFolderEntry& entry : list) {
+        if (needed <= 0)
+            break;
+        needed -= entry.name == kSettingsDir ? g_settingsKiB : g_gameKiB;
+    }
+    return std::max(needed, 0);
 }
 
 // -- workers -------------------------------------------------------------------
@@ -215,24 +415,21 @@ std::string NewSlotFolder()
 void ListLoadWorker()
 {
     std::memset(g_buffer, 0, sizeof(g_buffer));
-    const std::string folder = NewestSaveFolder(kSavePrefix);
-    if (!folder.empty() && ReadFile(SaveRoot() / folder / kGameFile, g_buffer, kSaveGameSize)) {
-        ape::StrCopyBounded(g_currentFolder, folder.c_str(), sizeof(g_currentFolder));
-        g_state = kSave_Success;
+    if (!SelectLoadFolder(ListSaveFolders())) {
+        g_failReason = kSaveFail_NoData;
+        g_state = kSave_Failed;
         return;
     }
-    if (folder.empty())
-        g_failReason = kSaveFail_NoData;
-    g_state = kSave_Failed;
+    const bool ok = CheckGameLoadStatus(g_step.folder) && LoadFileStep(kGameFile);
+    g_state = ok ? kSave_Success : kSave_Failed;
 }
 
 // @func 0x000B0828 ListSaveWorker
 // Saves into the current folder, or a new slot if nothing was loaded/saved yet.
 void ListSaveWorker()
 {
-    const std::string folder = g_currentFolder[0] ? std::string(g_currentFolder) : NewSlotFolder();
-    if (WriteSave(folder.c_str(), kGameFile, g_buffer, kSaveGameSize)) {
-        ape::StrCopyBounded(g_currentFolder, folder.c_str(), sizeof(g_currentFolder));
+    SelectSaveFolder(ListSaveFolders());
+    if (PrepareGameSave() && SaveFileStep(kGameFile)) {
         g_savedThisSession = true;
         g_state = kSave_Success;
     } else {
@@ -243,7 +440,11 @@ void ListSaveWorker()
 // @func 0x000B0A04 AutoSaveWorker
 void AutoSaveWorker()
 {
-    const bool ok = g_currentFolder[0] && WriteSave(g_currentFolder, kGameFile, g_buffer, kSaveGameSize);
+    bool ok = false;
+    if (g_currentFolder[0]) {
+        g_step.folder = g_currentFolder;
+        ok = PrepareGameSave() && SaveFileStep(kGameFile);
+    }
     g_state = ok ? kSave_Success : kSave_Failed;
 }
 
@@ -263,8 +464,8 @@ void DeleteWorker()
 void ContinueWorker()
 {
     std::memset(g_buffer, 0, sizeof(g_buffer));
-    const bool ok = g_currentFolder[0] &&
-                    ReadFile(SaveRoot() / g_currentFolder / kGameFile, g_buffer, kSaveGameSize);
+    const bool ok = g_currentFolder[0] && SelectContinueFolder(ListSaveFolders()) &&
+                    CheckGameLoadStatus(g_step.folder) && LoadFileStep(kGameFile);
     g_state = ok ? kSave_Success : kSave_Failed;
 }
 
@@ -278,24 +479,27 @@ void SettingsLoadWorker()
     while (g_spaceQueryRunning && std::chrono::steady_clock::now() < deadline)
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
 
-    const bool ok = ReadFile(SaveRoot() / kSettingsDir / kSettingsFile, g_buffer, kSettingsSize);
+    g_step.folder = kSettingsDir;
+    const bool ok = CheckSettingsLoadStatus(g_step.folder) && LoadFileStep(kSettingsFile);
     g_state = ok ? kSave_Success : kSave_Failed;
 }
 
 // @func 0x000B06A0 SettingsSaveWorker
 void SettingsSaveWorker()
 {
-    const bool ok = WriteSave(kSettingsDir, kSettingsFile, g_buffer, kSettingsSize);
+    g_step.folder = kSettingsDir;
+    const bool ok = PrepareSettingsSave() && SaveFileStep(kSettingsFile);
     g_state = ok ? kSave_Success : kSave_Failed;
 }
 
 // @func 0x000B1F74 RequiredSpaceWorker
-// The console probes the save utility for the space a first save needs.
-// Disk space is not a constraint on PC, so nothing extra is required.
+// The space a full set of saves still needs on top of the existing ones.
 void RequiredSpaceWorker()
 {
     g_spaceQueryRunning = true;
-    g_requiredSpace = 0;
+    g_requiredSpace = -1;
+    MeasureSaveSizes();
+    g_requiredSpace = ComputeRequiredSpace(ListSaveFolders());
     g_spaceQueryRunning = false;
 }
 

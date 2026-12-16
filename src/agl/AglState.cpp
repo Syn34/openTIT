@@ -3,6 +3,7 @@
 #include "agl/AglTexture.h"
 
 #include "agl/AglDisplay.h"
+#include "agl/gpu/Device.h"
 #include "agl/AglDrawList.h"
 #include "agl/AglPrimitives.h"
 #include "agl/AglResources.h"
@@ -70,6 +71,57 @@ void FillDepthTarget(const AglSurface* depth)
 AglRenderState& GetRenderState()
 {
     return g_state;
+}
+
+namespace {
+
+// The frame's command memory: two halves used on alternate frames, so one
+// can be recorded while the GPU still reads the other (AglPs3CmndBuf,
+// 0x010F0E08: buffers at +0x10C/+0x110, current half at +0x11C).
+struct FrameCommandBuffers {
+    gpu::CommandList lists[2] = { gpu::CommandList("AglFrame0"), gpu::CommandList("AglFrame1") };
+    uint32_t current = 0;
+    size_t budget = 0;
+    bool created = false;
+};
+FrameCommandBuffers g_frameBuffers;
+
+// Commands of one console command word pair (method header + argument).
+constexpr size_t kBytesPerCommand = 8;
+
+} // namespace
+
+// @func 0x0052F670 AglPs3CmndBuf::Init
+// Sets up both halves with room for 'bytes' of commands (rounded up to a
+// word, plus 4 KiB slack) and makes the first one current. Anything
+// recorded before the display existed is handed to the GPU first.
+void InitFrameCommandBuffers(size_t bytes)
+{
+    gpu::Flush(g_fallbackList);
+    g_frameBuffers.budget = (((bytes + 3) & ~size_t(3)) + 0x1000) / kBytesPerCommand;
+    for (gpu::CommandList& list : g_frameBuffers.lists)
+        list.Reset(g_frameBuffers.budget, OnFrameCommandOverflow);
+    g_frameBuffers.current = 0;
+    g_frameBuffers.created = true;
+    g_state.cmd = &g_frameBuffers.lists[0];
+}
+
+// @func 0x0052F780 AglPs3CmndBuf::Swap
+// Start of a GPU frame: recording moves to the other half, emptied for the
+// new frame (the console jumps from the old half's end into the new one and
+// points the libgcm context at it).
+void SwapFrameCommandBuffers()
+{
+    if (!g_frameBuffers.created)
+        return;
+    // Whatever the old half still holds goes to the GPU first.
+    gpu::CommandList& previous = g_frameBuffers.lists[g_frameBuffers.current];
+    if (previous.GetCommandCount() != 0)
+        gpu::Flush(previous);
+    g_frameBuffers.current ^= 1;
+    gpu::CommandList& list = g_frameBuffers.lists[g_frameBuffers.current];
+    list.Reset(g_frameBuffers.budget, OnFrameCommandOverflow);
+    g_state.cmd = &list;
 }
 
 gpu::CommandList& Cmd()

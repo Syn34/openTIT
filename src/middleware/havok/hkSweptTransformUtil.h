@@ -41,4 +41,24 @@ void approxTransformAt(const SweptTransform& swept, float time, Transform& out);
 // taken off (keeps precision for a small offset to a large absolute time).
 void approxTransformAt(const SweptTransform& swept, float time, float deltaTimeAddOn, Transform& out);
 
+// The poses a body passes through during the step, spaced so that consecutive samples are
+// no more than pi/4 apart in rotation; a box built around each sample's pose and grown by
+// its radius scale (1 / cos of the half-angle it stands for) covers the rotating body.
+// Used to build swept bounding boxes of shape-collection children.
+struct SweptTransformSamples {
+    struct Sample {
+        Transform transform;
+        float radiusScale = 1.0f;
+    };
+    static constexpr int kMaxSamples = 4;
+
+    const MotionState* motionState = nullptr;
+    Sample samples[kMaxSamples];
+    int numSamples = 0;
+    Transform startTransform;     // the pose at the start of the step
+    Transform inverseTransform;   // the inverse of the motion state's current transform
+
+    void compute(const MotionState& motionState);
+};
+
 } // namespace hk

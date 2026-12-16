@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include "middleware/navpower/NavMemory.h"
+#include "middleware/navpower/NavNodePool.h"
 #include "middleware/navpower/NavSmall2.h"
 #include "middleware/navpower/NavSmall3.h"
 
@@ -128,11 +129,6 @@ struct ScaledField30 {
 int32_t ClampRepulsorType(int32_t type);  // valid 0..15
 
 extern uint32_t g_rangeCategory;  // 0x011ADD84
-struct RangeHolder {
-    uint32_t field_0;
-    small::RangeRecord range_4;
-    void Init();
-};
 
 // Small heap objects created by factories (vtables 0x00F2C410 / 0x00F2C470 derive from
 // the 0x00F2C440 base).
@@ -241,17 +237,6 @@ struct NestedBufferOwner {
 };
 
 
-// Singly linked chain of heap nodes (link in the first word) with a node count.
-struct HeapChain {
-    struct Node {
-        Node* next;
-    };
-    uint8_t pad[0xC];
-    Node* head_C;
-    uint32_t field_10;
-    uint32_t count_14;
-    void FreeAll();
-};
 
 // Behaviour with its agent at +4 and a local origin at +8.
 struct OriginBehavior {
@@ -288,11 +273,6 @@ struct AgentFilter {
 };
 
 
-struct ChainOwner {
-    uint32_t field_0;
-    HeapChain chain_4;
-    void Clear();
-};
 
 // Box volume with its own transform (+0x84) and local bounds (+0xC4).
 struct BoxVolume {

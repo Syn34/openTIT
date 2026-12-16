@@ -358,6 +358,17 @@ public:
     virtual void addCdPoint(const CdPoint& point);
 };
 
+// hkpFixedBufferRayHitCollector: the same for ray hits.
+class FixedBufferRayHitCollector {
+public:
+    using AddRayHitFunc = void (*)(const CdBody& cdBody, const ShapeRayCastCollectorOutput& hitInfo,
+                                   FixedBufferRayHitCollector& collector);
+    static AddRayHitFunc s_addRayHitImplementation;   // 0x011E6738
+
+    virtual ~FixedBufferRayHitCollector() = default;
+    virtual void addRayHit(const CdBody& cdBody, const ShapeRayCastCollectorOutput& hitInfo);
+};
+
 // hkpGskBaseAgent's time-of-impact bookkeeping: the separating normal is only valid
 // for the time it was computed at.
 class GskBaseAgentTim {

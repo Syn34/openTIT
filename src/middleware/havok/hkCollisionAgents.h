@@ -174,6 +174,8 @@ public:
     void cleanup(CollisionConstraintOwner& owner) override;
     void processCollision(const CdBody& a, const CdBody& b, const ProcessCollisionInput& input,
                           ProcessCollisionOutput& output) override;
+    void updateShapeCollectionFilter(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                     CollisionConstraintOwner& owner) override;
     void invalidateTim(const CollisionInput& input) override;
     void warpTime(float oldTime, float newTime, const CollisionInput& input) override;
     void removePoint(ContactPointId id) override;
@@ -303,11 +305,23 @@ public:
                           CdPointCollector& collector) override;
     void linearCast(const CdBody& a, const CdBody& b, const LinearCastCollisionInput& input,
                     CdPointCollector& collector, CdPointCollector* startCollector) override;
+    // Each child agent collides its child against B.
+    void processCollision(const CdBody& a, const CdBody& b, const ProcessCollisionInput& input,
+                          ProcessCollisionOutput& output) override;
+    // Re-asks the filter about every child: newly disabled children lose their agent,
+    // newly enabled ones get one, the rest pass the update on.
     void updateShapeCollectionFilter(const CdBody& a, const CdBody& b, const CollisionInput& input,
                                      CollisionConstraintOwner& owner) override;
     void cleanup(CollisionConstraintOwner& owner) override;
     void invalidateTim(const CollisionInput& input) override;
     void warpTime(float oldTime, float newTime, const CollisionInput& input) override;
+
+    // The dispatcher's create function: one child agent per child key the filter lets
+    // collide with B.
+    static CollisionAgent* create(const CdBody& a, const CdBody& b, const CollisionInput& input, ContactMgr* mgr);
+    // Registers the collection agents: (collection / tri-sampled height field, any) and,
+    // flipped, (any, collection / height field).
+    static void registerAgent(CollisionDispatcher& dispatcher);
 
     // The dispatcher's agent-less versions: every child key of A the input's filter
     // lets collide with B is queried through the dispatcher's static function for
@@ -320,6 +334,13 @@ public:
                                  CdPointCollector& collector, CdPointCollector* startCollector);
 
     std::vector<KeyAgentPair> m_agents;   // +0x0C
+
+protected:
+    // Fills m_agents for (A's children, B).
+    void createChildAgents(const CdBody& a, const CdBody& b, const CollisionInput& input);
+    // Child agent for (child, B), from the dispatcher's predictive or normal table.
+    static CollisionAgent* createChildAgent(const CdBody& child, const CdBody& b, const CollisionInput& input,
+                                            ContactMgr* mgr);
 
 private:
     // Runs `fn(childBody, agent)` for each child agent (stopping when it returns false).
@@ -340,20 +361,6 @@ public:
     virtual void queryAabb(const Aabb& aabb, std::vector<ShapeKey>& hits) const = 0;
 };
 
-// hkpBvTreeAgent's agent-less queries: B's box (moved into A's frame, grown by the
-// input's tolerance) picks A's candidate children from the tree; each one the filter
-// lets collide with B is queried through the dispatcher.
-namespace BvTreeAgent {
-void staticGetPenetrations(const CdBody& a, const CdBody& b, const CollisionInput& input,
-                           CdBodyPairCollector& collector);
-void staticGetClosestPoints(const CdBody& a, const CdBody& b, const CollisionInput& input,
-                            CdPointCollector& collector);
-// The same with the tree as body B (results turned back round).
-void symmetricStaticGetPenetrations(const CdBody& a, const CdBody& b, const CollisionInput& input,
-                                    CdBodyPairCollector& collector);
-void symmetricStaticGetClosestPoints(const CdBody& a, const CdBody& b, const CollisionInput& input,
-                                     CdPointCollector& collector);
-} // namespace BvTreeAgent
 
 // hkpSymmetricAgentFlipBodyCollector: for agents run with the bodies swapped, reports
 // each pair the right way round to the real collector and adopts its early-out.
@@ -372,6 +379,10 @@ class SymmetricTransformAgent : public TransformAgent {
 public:
     void processCollision(const CdBody& a, const CdBody& b, const ProcessCollisionInput& input,
                           ProcessCollisionOutput& output) override;
+    void updateShapeCollectionFilter(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                     CollisionConstraintOwner& owner) override;
+    void linearCast(const CdBody& a, const CdBody& b, const LinearCastCollisionInput& input,
+                    CdPointCollector& collector, CdPointCollector* startCollector) override;
     void getClosestPoints(const CdBody& a, const CdBody& b, const CollisionInput& input,
                           CdPointCollector& collector) override;
     void getPenetrations(const CdBody& a, const CdBody& b, const CollisionInput& input,
@@ -394,6 +405,10 @@ public:
 // agent runs with the bodies swapped and the results are turned back round.
 class SymmetricShapeCollectionAgent : public ShapeCollectionAgent {
 public:
+    void processCollision(const CdBody& a, const CdBody& b, const ProcessCollisionInput& input,
+                          ProcessCollisionOutput& output) override;
+    // The collection is B: child agents for (A, B's children).
+    static CollisionAgent* create(const CdBody& a, const CdBody& b, const CollisionInput& input, ContactMgr* mgr);
     void linearCast(const CdBody& a, const CdBody& b, const LinearCastCollisionInput& input,
                     CdPointCollector& collector, CdPointCollector* startCollector) override;
     void updateShapeCollectionFilter(const CdBody& a, const CdBody& b, const CollisionInput& input,

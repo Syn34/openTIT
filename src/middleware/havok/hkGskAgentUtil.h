@@ -25,6 +25,13 @@ void processGskCollisionNoTim(const Agent3ProcessInput& input, AgentEntry* entry
 float maxApproachDuringStep(const CdBody& bodyA, const CdBody& bodyB, const ProcessCollisionInput& input,
                             const Vector4& normal);
 
+// Fills the agent3 input an agent2 hands to a stream machine for (A, B): the bodies, the
+// collision input, the contact manager, B's frame in A's and the relative linear motion of
+// A against B over the step (w: what the rotations add at the objects' radii), from the
+// bodies' root motion states.
+void initAgent3Input(Agent3ProcessInput& out, const CdBody& bodyA, const CdBody& bodyB,
+                     const ProcessCollisionInput& input, ContactMgr* contactMgr);
+
 // hk4dGskCollideCalcToi: the predictive step. Walks the pair forward through the step
 // along the bodies' swept transforms (conservative advancement) from the current separating
 // normal, until the surfaces come within `toiSeparation`. When they do before the step's

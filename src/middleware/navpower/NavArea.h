@@ -13,6 +13,9 @@
 #include "middleware/navpower/NavSmall2.h"
 #include "middleware/navpower/NavSmall3.h"
 #include "middleware/navpower/NavSpace.h"
+#include "middleware/navpower/NavArray.h"
+
+namespace navpower::r23 { struct LinkHalf; struct LinkType; }
 
 namespace navpower::area {
 
@@ -21,7 +24,7 @@ struct AreaList;
 struct Area {
     struct WeakSlot* proxy_0;  // weak proxy of the area (null until first referenced)
     AreaList* subAreas_4;  // dynamic areas carved out of this one (may be null)
-    uint32_t field_8;
+    r23::LinkHalf* links_8;  // custom link halves lying in this area (chained by next_28)
     const Area* searchParent_C;  // area a breadth-first search reached this one from
     small::Vec3 center_10;   // bounding sphere of the polygon
     float radius_1C;
@@ -142,26 +145,101 @@ struct AreaList {
     int IndexOf(const Area* area) const;
 };
 
+// Header of a loaded graph resource (host byte order after AddNavGraphResource); the static
+// area records start right after it (+0x13C), the area tree right after them.
 struct GraphHeader {
-    uint32_t pad_0[2];
+    uint32_t version_0;       // <= 0x25: old region numbering (no region = 0x1FFFF)
+    uint32_t planLayer_4;     // plan layer the graph was built for (shifted by the load offset)
     uint32_t staticAreaBytes_8;
-    uint32_t pad_C[2];
-    float height_14;  // NOTE: vertical extent used by ground probes (scaled by 4)
-};
+    uint32_t blockBytes_C;    // size of this graph's block in the resource (header to next header)
+    float buildScale_10;      // world scale the graph was built with
+    float height_14;          // NOTE: vertical extent used by ground probes (scaled by 4)
+    float radius_18;          // agent dimensions the graph was built for
+    float stepHeight_1C;
+    float agentHeight_20;
+    small::Vec3 boundsMin_24;  // bounds of the graph in its own frame
+    small::Vec3 boundsMax_30;
+    uint32_t field_3C;
 
+    // Converts the header in place between byte orders (0x0061562C).
+    void SwapByteOrder();
+};
+constexpr uint32_t kGraphAreasOffset = 0x13C;  // first static area record (from the header)
+
+}  // namespace navpower::area
+
+namespace navpower::spatial {
+struct NearestAreaQuery;
+struct ReachableNearestQuery;
+struct SpaceGraphs;
+struct BvhNode;
+
+// kd-tree of a graph's static areas, in the graph's local frame. The nodes are part of the
+// graph resource (they follow the static area records).
+struct AreaTreeNode {
+    // bit 31: leaf (low 31 bits = PS3 byte offset of the area from the graph's area base,
+    // see area::StaticAreaAt); otherwise bits 28..30 split axis, bits 0..27 byte offset of
+    // the second child.
+    uint32_t word_0;
+    float firstMax_4;   // upper bound of the first child (which follows this node)
+    float secondMin_8;  // lower bound of the second child
+};
+struct AreaTree {
+    const uint8_t* data_0;       // tree block of the resource
+    const AreaTreeNode* root_4;  // data_0 + 0x1C
+    bool ownsData_8;
+    small3::Mat44 toLocal_C;     // world -> graph frame
+
+    // Points the tree at its resource block and stores the inverse of the graph placement.
+    void Init(const uint8_t* data, bool ownsData, const small3::Mat44& placement);
+    void FindNearest(const small::Vec3& p, NearestAreaQuery& query) const;
+    void FindNearest(const small::Vec3& p, ReachableNearestQuery& query) const;
+};
+}  // namespace navpower::spatial
+
+namespace navpower::area {
+
+// A navigation graph placed in a plan layer: the loaded resource (header, static areas, area
+// tree), the dynamic areas created at run time and the graph's world box (0xC4 bytes on PS3).
 struct Graph {
-    uint32_t pad_0[2];
-    const uint8_t* areaBase_8;   // static area offsets are relative to this
-    uint32_t pad_C;
-    const GraphHeader* header_10;
-    const Area* staticAreas_14;  // first static area
-    uint8_t pad_18[0x64 - 0x18];
-    small2::BoundedPtrList dynamicAreas_64;
+    const Space* space_0;
+    spatial::SpaceGraphs* layer_4;    // plan layer holding the graph
+    const uint8_t* areaBase_8;        // resource base; static area ids are offsets from it
+    uint32_t index_C;                 // slot of the graph in its layer (Area::GraphIndex)
+    GraphHeader* header_10;           // == areaBase_8
+    const Area* staticAreas_14;       // first static area (native records once converted)
+    spatial::AreaTree tree_18;
+    small2::BoundedPtrList dynamicAreas_64;  // HeapArray<Area*> on the NavPower heap
+    int32_t dynamicCapacity_6C;
+    uint32_t dynamicCategory_70;
+    HeapArray<Area*> list_74;          // NOTE: purpose unknown (always empty after loading)
+    HeapArray<Area*> list_84;          // NOTE: purpose unknown (always empty after loading)
+    HeapArray<Area*> flaggedAreas_94;  // static areas with shape_2C bit 31 set
+    small2::Box bounds_A4;             // world box
+    spatial::BvhNode* leaf_BC;         // leaf of the layer's graph BVH holding this graph
+    int32_t status_C0;                 // 2 while constructing, 0 ready, 1 island setup failed
+
+    // Places the graph resource `data` (already in host byte order) in `layer` at `position`
+    // / `rotation`, as graph `index`; `layerOffset` shifts the plan layer of every area, and
+    // `agentDims` (radius, step height, height; may be null) overrides the built dimensions.
+    Graph(const Space* space, spatial::SpaceGraphs* layer, uint8_t* data, uint32_t index,
+          const small::Vec3& position, const float rotation[4], uint32_t layerOffset,
+          const small::Vec3* agentDims);
+    // Releases every area (and its sub-areas), the area islands and the native static records.
+    ~Graph();
+    Graph(const Graph&) = delete;
+    Graph& operator=(const Graph&) = delete;
 
     // The area (static or dynamic) whose sub-area list contains `subArea`, or null.
     const Area* FindSubAreaOwner(const Area* subArea) const;
     // End of the native static area records (see ConvertStaticAreas).
     const Area* StaticAreasEnd() const;
+    // Feeds the static areas (through the tree) and the dynamic areas' sub-areas.
+    void CollectNearestAreas(const small::Vec3& p, spatial::NearestAreaQuery& query) const;
+    void CollectNearestAreas(const small::Vec3& p, spatial::ReachableNearestQuery& query) const;
+    // Recomputes every edge's integer crossing cost for the current world scale, or (with
+    // `invalidate`) marks every cost unknown (0xFFFFFF) so it is computed on demand.
+    void RescaleEdgeCosts(bool invalidate);
 };
 
 // Load-time conversion: replaces the graph's loaded PS3 static area records (staticAreas_14,
@@ -175,24 +253,17 @@ const Area* StaticAreaAt(const uint8_t* areaBase, uint32_t diskOffset);
 // PS3 byte offset of a converted static area (inverse of StaticAreaAt); 0xFFFFFFFF if unknown.
 uint32_t StaticAreaOffset(const uint8_t* areaBase, const Area* area);
 
-struct PlanLayer {
-    const Space* space_0;  // NOTE: owning space (ground probes)
-    uint8_t pad_4[0x10 - 0x4];
-    float probeHeight_10;  // agent height of the layer (ground probe reach)
-    uint8_t pad_14[0x18 - 0x14];
-    uint32_t field_18;  // non-zero once the layer holds graphs (NOTE: exact meaning unknown)
-    int32_t graphCount_1C;
-    const Graph* graphs_20[1];  // NOTE: real length unknown
-};
+// A plan layer is the spatial::SpaceGraphs record (graph slots, agent dimensions, index).
+using PlanLayer = spatial::SpaceGraphs;
 
-struct PlanLayerTable {
-    uint32_t pad_0[2];
-    const PlanLayer* layers_8[32];
-};
-
-struct SpaceGraphs {
-    uint32_t pad_0;
-    const PlanLayerTable* table_4;
+// The planner module of a space (Space module slot 1): its 32 plan layers and the custom
+// link types registered with them.
+// NOTE: the module's PreSimulate/Simulate (vtable slots 2/3) are not ported; nothing in the
+// port creates the module yet.
+struct PlanLayerTable : SpaceModule {
+    const Space* space_4;
+    PlanLayer* layers_8[32];  // null: layer not created yet
+    spatial::PodArray<r23::LinkType*> linkTypes_88;
 };
 
 using navpower::Space;  // NavSpace.h

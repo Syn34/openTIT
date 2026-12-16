@@ -37,6 +37,12 @@ TriangleShape* newTriangle(ShapeBuffer& buffer)
 
 // --- hkpSimpleMeshShape ------------------------------------------------------------------
 
+// @func 0x00894DE4 hkpSimpleMeshShape::hkpSimpleMeshShape
+SimpleMeshShape::SimpleMeshShape(float radius)
+    : ShapeCollection(0x1B /* hkcdShapeType::TRIANGLE_COLLECTION */, CollectionType::SimpleMesh), m_radius(radius)
+{
+}
+
 ShapeKey SimpleMeshShape::firstValidFrom(int index) const
 {
     for (int i = index; i < m_numTriangles; ++i) {

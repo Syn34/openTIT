@@ -2,6 +2,7 @@
 #include "middleware/navpower/NavShapeCarve.h"
 #include "middleware/navpower/NavSpatial.h"
 #include "middleware/navpower/NavRound26.h"
+#include "middleware/navpower/NavRound30.h"
 #include "middleware/navpower/NavMoverTypes.h"
 #include "middleware/navpower/NavRound23.h"
 
@@ -370,30 +371,47 @@ void CollectNearestIn(const Graph& graph, const Vec3& p, Query& query) {
 void AreaTree::FindNearest(const Vec3& p, NearestAreaQuery& query) const { FindNearestIn(*this, p, query); }
 // @func 0x00A6B770 AreaTree::FindNearest
 void AreaTree::FindNearest(const Vec3& p, ReachableNearestQuery& query) const { FindNearestIn(*this, p, query); }
-// @func 0x00618584 Graph::CollectNearestAreas
-void Graph::CollectNearestAreas(const Vec3& p, NearestAreaQuery& query) const { CollectNearestIn(*this, p, query); }
-// @func 0x006178D4 Graph::CollectNearestAreas
-void Graph::CollectNearestAreas(const Vec3& p, ReachableNearestQuery& query) const { CollectNearestIn(*this, p, query); }
+// Graph::CollectNearestAreas (0x00618584 / 0x006178D4) is defined after this namespace.
 
 // ---- BVH ---------------------------------------------------------------------------------
 
+namespace {
+uint32_t PoolStride(uint32_t elementSize) {
+    const uint32_t align = alignof(void*);
+    const uint32_t size = elementSize < sizeof(void*) ? uint32_t(sizeof(void*)) : elementSize;
+    return (size + align - 1) & ~(align - 1);
+}
+}  // namespace
+
+uint32_t NodePool::Stride() const { return PoolStride(elementSize_0); }
+
 // @func 0x0067A5B8 AllocatePoolChunk
-void* AllocatePoolChunk(uint32_t elementSize, uint32_t count, uint32_t category) {
-    auto* chunk = static_cast<uint8_t*>(Heap().Allocate(elementSize * count + 4, category));
-    *reinterpret_cast<void**>(chunk) = nullptr;  // link to the next chunk
-    uint8_t* first = chunk + 4;
-    for (uint32_t i = 0; i + 1 < count; ++i)
-        *reinterpret_cast<void**>(first + i * elementSize) = first + (i + 1) * elementSize;
-    *reinterpret_cast<void**>(first + (count - 1) * elementSize) = nullptr;
+NodePool::ChunkHeader* AllocatePoolChunk(uint32_t elementSize, uint32_t count, uint32_t category) {
+    const uint32_t stride = PoolStride(elementSize);
+    void* mem = Heap().Allocate(sizeof(NodePool::ChunkHeader) + size_t(stride) * count, category);
+    auto* chunk = new (mem) NodePool::ChunkHeader{nullptr};
+    auto* first = reinterpret_cast<uint8_t*>(chunk + 1);
+    for (uint32_t i = 0; i < count; ++i)
+        *reinterpret_cast<void**>(first + size_t(i) * stride) = i + 1 < count ? first + size_t(i + 1) * stride : nullptr;
     return chunk;
+}
+
+// @func 0x0067A8A4 NodePool::Init
+void NodePool::Init(uint32_t elementSize, uint32_t perChunk, uint32_t category) {
+    elementSize_0 = elementSize;
+    perChunk_4 = perChunk;
+    category_8 = category;
+    chunks_C = nullptr;
+    freeList_10 = nullptr;
+    chunkCount_14 = 0;
 }
 
 void* NodePool::Take() {
     if (!freeList_10) {
-        auto* chunk = static_cast<uint8_t*>(AllocatePoolChunk(elementSize_0, perChunk_4, category_8));
-        *reinterpret_cast<void**>(chunk) = chunks_C;
+        ChunkHeader* chunk = AllocatePoolChunk(elementSize_0, perChunk_4, category_8);
+        chunk->next = chunks_C;
         chunks_C = chunk;
-        freeList_10 = chunk + 4;
+        freeList_10 = chunk + 1;
         ++chunkCount_14;
     }
     void* node = freeList_10;
@@ -401,15 +419,28 @@ void* NodePool::Take() {
     return node;
 }
 
+// @func 0x0067A68C NodePool::FreeChunks
+void NodePool::FreeChunks() {
+    for (ChunkHeader* c = chunks_C; c;) {
+        ChunkHeader* next = c->next;
+        Heap().Free(c);
+        --chunkCount_14;
+        c = next;
+    }
+    chunks_C = nullptr;
+    // NOTE: the original leaves the free list dangling; cleared here so the pool can be reused.
+    freeList_10 = nullptr;
+}
+
 // @func 0x0067A4A4 NodePool::ReserveChunks
 void NodePool::ReserveChunks(int32_t chunks) {
-    void** tail = nullptr;  // link word of the last chunk
-    for (void* c = chunks_C; c; c = *static_cast<void**>(c)) tail = static_cast<void**>(c);
+    ChunkHeader* tail = nullptr;
+    for (ChunkHeader* c = chunks_C; c; c = c->next) tail = c;
     for (int32_t i = static_cast<int32_t>(chunkCount_14); i < chunks; ++i) {
-        auto* chunk = static_cast<void**>(Heap().Allocate(elementSize_0 * perChunk_4 + 4, category_8));
-        *chunk = nullptr;
+        void* mem = Heap().Allocate(sizeof(ChunkHeader) + size_t(Stride()) * perChunk_4, category_8);
+        auto* chunk = new (mem) ChunkHeader{nullptr};
         if (tail)
-            *tail = chunk;
+            tail->next = chunk;
         else
             chunks_C = chunk;
         tail = chunk;
@@ -417,20 +448,49 @@ void NodePool::ReserveChunks(int32_t chunks) {
     }
 }
 
-// @func 0x0065B320 PointList::Add
-PointNode* PointList::Add(const Vec3& p, TrackingRecord* edge) {
-    auto* node = static_cast<PointNode*>(pool_C->Take());
+// @func 0x0065B320 HalfEdgeMesh::AddVertex
+PointNode* HalfEdgeMesh::AddVertex(const Vec3& p, TrackingRecord* edge) {
+    auto* node = static_cast<PointNode*>(vertexPool_C->Take());
     node->point_8 = p;
     node->prev_4 = nullptr;
     node->next_0 = nullptr;
     node->edge_14 = edge;
     node->flags_18 = (node->flags_18 & 0x2000FFFFu) | 0x43FF0000u;
-    if (head_0) {
-        node->next_0 = head_0;
-        head_0->prev_4 = node;
+    if (vertices_0) {
+        node->next_0 = vertices_0;
+        vertices_0->prev_4 = node;
     }
-    head_0 = node;
+    vertices_0 = node;
     return node;
+}
+
+// @func 0x0065AFC0 HalfEdgeMesh::ReleaseVertex
+void HalfEdgeMesh::ReleaseVertex(PointNode* vertex) {
+    if (vertices_0 == vertex) vertices_0 = vertex->next_0;
+    if (vertex->prev_4) vertex->prev_4->next_0 = vertex->next_0;
+    if (vertex->next_0) vertex->next_0->prev_4 = vertex->prev_4;
+    vertex->flags_18 |= 0x04000000u;
+    vertexPool_C->Give(vertex);
+}
+
+// @func 0x0065B028 HalfEdgeMesh::ReleaseEdge
+void HalfEdgeMesh::ReleaseEdge(TrackingRecord* edge) {
+    if (edges_4 == edge) edges_4 = edge->next_0;
+    if (edge->prev_4) edge->prev_4->next_0 = edge->next_0;
+    if (edge->next_0) edge->next_0->prev_4 = edge->prev_4;
+    edge->flags_48 |= 0x10u;
+    edgePool_10->Give(edge);
+}
+
+// @func 0x0065C958 OwnedRecord::CornersInside
+bool OwnedRecord::CornersInside() const {
+    const auto* start = static_cast<const TrackingRecord*>(owner_8);
+    const TrackingRecord* edge = start;
+    do {
+        if (static_cast<const PointNode*>(edge->head_8)->flags_18 & 0x80000000u) return false;
+        edge = edge->prev_14;
+    } while (edge != start);
+    return true;
 }
 
 // @func 0x0065B42C HalfEdgeMesh::CollapseEdge
@@ -464,25 +524,14 @@ void HalfEdgeMesh::CollapseEdge(PointNode* vertex, TrackingRecord* edge) {
     }
 
     // Out of the mesh, back to the pools.
-    for (TrackingRecord* half : {edge, twin}) {
-        if (edges_4 == half) edges_4 = half->next_0;
-        if (half->prev_4) half->prev_4->next_0 = half->next_0;
-        if (half->next_0) half->next_0->prev_4 = half->prev_4;
-        half->flags_48 |= 0x10u;
-        *reinterpret_cast<void**>(half) = edgePool_10->freeList_10;  // free-list link in the first word
-        edgePool_10->freeList_10 = half;
-    }
-    if (vertices_0 == vertex) vertices_0 = vertex->next_0;
-    if (vertex->prev_4) vertex->prev_4->next_0 = vertex->next_0;
-    if (vertex->next_0) vertex->next_0->prev_4 = vertex->prev_4;
-    vertex->flags_18 |= 0x04000000u;
-    *reinterpret_cast<void**>(vertex) = vertexPool_C->freeList_10;
-    vertexPool_C->freeList_10 = vertex;
+    ReleaseEdge(edge);
+    ReleaseEdge(twin);
+    ReleaseVertex(vertex);
 }
 
-// @func 0x0065B864 OwnedRecordList::Add
-OwnedRecord* OwnedRecordList::Add(void* owner) {
-    auto* rec = static_cast<OwnedRecord*>(pool_14->Take());
+// @func 0x0065B864 HalfEdgeMesh::AddFace
+OwnedRecord* HalfEdgeMesh::AddFace(void* owner) {
+    auto* rec = static_cast<OwnedRecord*>(facePool_14->Take());
     rec->obstacles_24 = PodArray<obstacles::Obstacle*>{};
     rec->obstacles_24.category = r13::g_wordArrayCategory;
     rec->vector_10 = {0.0f, 0.0f, 0.0f};
@@ -490,52 +539,52 @@ OwnedRecord* OwnedRecordList::Add(void* owner) {
     rec->prev_4 = nullptr;
     rec->flags_34 &= 0x3FFFFFFFu;
     rec->owner_8 = owner;
-    rec->field_C = 0;
+    rec->sourceArea_C = nullptr;
     rec->subArea_1C = nullptr;
-    rec->field_20 = 0;
-    if (head_8) {
-        rec->next_0 = head_8;
-        head_8->prev_4 = rec;
+    rec->sourceObstacles_20 = nullptr;
+    if (faces_8) {
+        rec->next_0 = faces_8;
+        faces_8->prev_4 = rec;
     }
-    head_8 = rec;
+    faces_8 = rec;
     return rec;
 }
 
-// @func 0x0065B128 OwnedRecordList::Remove
-void OwnedRecordList::Remove(OwnedRecord* record) {
-    if (head_8 == record) head_8 = record->next_0;
+// @func 0x0065B128 HalfEdgeMesh::RemoveFace
+void HalfEdgeMesh::RemoveFace(OwnedRecord* record) {
+    if (faces_8 == record) faces_8 = record->next_0;
     if (record->prev_4) record->prev_4->next_0 = record->next_0;
     if (record->next_0) record->next_0->prev_4 = record->prev_4;
     record->flags_34 |= 0x40000000u;
     record->obstacles_24.Release();
-    *reinterpret_cast<void**>(record) = pool_14->freeList_10;  // free-list link in the first word
-    pool_14->freeList_10 = record;
+    facePool_14->Give(record);
 }
 
-// @func 0x0065B980 TrackingRecordList::Add
-TrackingRecord* TrackingRecordList::Add() {
-    auto* rec = static_cast<TrackingRecord*>(pool_10->Take());
+// @func 0x0065B980 HalfEdgeMesh::AddEdge
+TrackingRecord* HalfEdgeMesh::AddEdge() {
+    auto* rec = static_cast<TrackingRecord*>(edgePool_10->Take());
     for (uint32_t& v : rec->vector_20) v = 0;
     rec->id_34 = -1;
-    rec->field_30 = 0;
+    rec->outsideArea_30 = nullptr;
     rec->face_1C = nullptr;
     rec->flags_48 = (rec->flags_48 & 0x207u) | 0x200u;
     rec->next_0 = nullptr;
     rec->prev_4 = nullptr;
-    rec->field_44 = 0;
+    rec->sourceObstacles_44 = nullptr;
     rec->head_8 = nullptr;
     rec->twin_C = nullptr;
     rec->face_10 = nullptr;
     rec->prev_14 = nullptr;
     rec->next_18 = nullptr;
-    rec->field_2C = 0;
-    rec->field_38 = rec->field_3C = 0;
+    rec->sourceEdge_2C = nullptr;
+    rec->sourceArea_38 = nullptr;
+    rec->field_3C = 0;
     rec->areaEdge_40 = nullptr;
-    if (head_4) {
-        rec->next_0 = head_4;
-        head_4->prev_4 = rec;
+    if (edges_4) {
+        rec->next_0 = edges_4;
+        edges_4->prev_4 = rec;
     }
-    head_4 = rec;
+    edges_4 = rec;
     return rec;
 }
 
@@ -546,6 +595,15 @@ struct BuildTask {
     BvhNode* node;
 };
 }  // namespace
+
+// @func 0x0066BFAC Bvh::Init
+void Bvh::Init() {
+    root_0 = nullptr;
+    pool_4.Init(sizeof(BvhNode), 100, r8::g_rangeCategory);
+}
+
+// @func 0x0066BF7C Bvh::Clear
+void Bvh::Clear() { pool_4.FreeChunks(); }
 
 // @func 0x0066C628 Bvh::Build
 void Bvh::Build(const PodArray<BvhItem>& input) {
@@ -745,36 +803,36 @@ void GraphIndex::Rebuild() {
     if (space.graphCount_18 > 0) items.Reserve(space.graphCount_18);
 
     for (int32_t i = 0; i < space.slotCount_1C; ++i) {
-        GraphBounds* graph = space.slots_20[i];
+        Graph* graph = space.slots_20[i];
         if (!graph) continue;
         // Boxes are grown by the planner's connection distance, or when that is negative
         // by max(2 * context value, 5 * graph size).
         float margin = api::System().parts_8->planner_4->navgraphConnectionDist_28;
         if (!(margin >= 0.0f))
-            margin = std::max(small2::GetCurrentContextValue() * 2.0f, graph->params_10->size_14 * 5.0f);
+            margin = std::max(small2::GetCurrentContextValue() * 2.0f, graph->header_10->height_14 * 5.0f);
         small2::Box box = small2::ExpandBox(margin, graph->bounds_A4);
         items.PushBack({box, graph, nullptr});
     }
 
     if (tree_4) {
-        reinterpret_cast<r8::ChainOwner*>(tree_4)->Clear();
+        tree_4->Clear();
         Heap().Free(tree_4);
     }
-    auto* tree = static_cast<Bvh*>(Heap().Allocate(0x1C, r8::g_rangeCategory));
-    reinterpret_cast<r8::RangeHolder*>(tree)->Init();
+    auto* tree = static_cast<Bvh*>(Heap().Allocate(sizeof(Bvh), r8::g_rangeCategory));
+    tree->Init();
     tree_4 = tree;
     tree->Build(items);
 
     for (int32_t i = 0; i < items.count; ++i)
-        static_cast<GraphBounds*>(items.data[i].payload_18)->leaf_BC = items.data[i].leaf_1C;
+        static_cast<Graph*>(items.data[i].payload_18)->leaf_BC = items.data[i].leaf_1C;
     items.Release();
 }
 
 // @func 0x00617520 GraphCursor::Begin
 void GraphCursor::Begin(const Vec3& p, GraphIndex& index, float radius) {
-    if (!index.owner_0->indexFrozen_4048 && (index.pending_18 > 0 || index.dirty_C != 0)) {
+    if (!index.owner_0->indexFrozen_4048 && index.pending_18 > 0) {
         index.pending_18 = 0;
-        index.dirty_C = 0;
+        index.unindexed_8.count = 0;
         index.Rebuild();
     }
     tree_0.Begin(p, index.tree_4, radius);
@@ -786,8 +844,8 @@ void GraphCursor::Begin(const Vec3& p, GraphIndex& index, float radius) {
 }
 
 void GraphCursor::SkipFarExtras() {
-    while (extraIndex_2C < extra_28->count_68) {
-        const auto* graph = static_cast<const GraphBounds*>(extra_28->data_64[extraIndex_2C]);
+    while (extraIndex_2C < extra_28->count) {
+        const Graph* graph = extra_28->data[extraIndex_2C];
         if (radius_3C >= small3::DistanceToBox(point_30,
                                                reinterpret_cast<const small3::Aabb&>(graph->bounds_A4)))
             return;
@@ -795,12 +853,11 @@ void GraphCursor::SkipFarExtras() {
     }
 }
 
-bool GraphCursor::AtEnd() const { return tree_0.done_24 && extraIndex_2C >= extra_28->count_68; }
+bool GraphCursor::AtEnd() const { return tree_0.done_24 && extraIndex_2C >= extra_28->count; }
 
 const Graph* GraphCursor::Current() const {
-    // NOTE: graphs are stored as GraphBounds in the index; Graph is the same object.
     if (!tree_0.done_24) return static_cast<const Graph*>(tree_0.current_20->first_4);
-    return static_cast<const Graph*>(extra_28->data_64[extraIndex_2C]);
+    return extra_28->data[extraIndex_2C];
 }
 
 void GraphCursor::SetRadius(float radius) {
@@ -1057,8 +1114,7 @@ small2::Box GraphIndex::Bounds() const {
     // NOTE: seeded from the runtime "empty box" globals 0x011ADAB0 / 0x011ADAA4.
     small2::Box out{{FLT_MAX, FLT_MAX, FLT_MAX}, {-FLT_MAX, -FLT_MAX, -FLT_MAX}};
     if (tree_4->root_0) GrowBox(out, tree_4->root_0->box_10);
-    for (int32_t i = 0; i < unindexed_8.count_68; ++i)
-        GrowBox(out, static_cast<const GraphBounds*>(unindexed_8.data_64[i])->bounds_A4);
+    for (int32_t i = 0; i < unindexed_8.count; ++i) GrowBox(out, unindexed_8.data[i]->bounds_A4);
     return out;
 }
 
@@ -1070,7 +1126,7 @@ void CollectGraphsInBox(SpaceGraphs& space, const small2::Box& box, HeapArray<co
                            box.max.x > all.max.x && box.max.y > all.max.y && box.max.z > all.max.z;
     if (coversAll) {
         for (int32_t i = 0; i < space.slotCount_1C; ++i)
-            if (space.slots_20[i]) out.PushBack(reinterpret_cast<const Graph*>(space.slots_20[i]));
+            if (space.slots_20[i]) out.PushBack(space.slots_20[i]);
         return;
     }
     // Query the index with the box's bounding sphere, then test the boxes exactly.
@@ -1081,7 +1137,7 @@ void CollectGraphsInBox(SpaceGraphs& space, const small2::Box& box, HeapArray<co
     cursor.Begin(center, space.index_4024, std::sqrt(dx * dx + dy * dy + dz * dz) * 0.5f);
     while (!cursor.AtEnd()) {
         const Graph* graph = cursor.Current();
-        if (BoxesOverlap(reinterpret_cast<const GraphBounds*>(graph)->bounds_A4, box)) out.PushBack(graph);
+        if (BoxesOverlap(graph->bounds_A4, box)) out.PushBack(graph);
         cursor.Advance();
     }
     cursor.tree_0.heap_C.slots.Release();
@@ -1401,8 +1457,7 @@ float MaxDistanceFrom(const Vec3* points, int32_t count, const Vec3& center) {
 namespace {
 SpaceGraphs* LayerGraphs(const area::PlanLayerTable& graphs, uint32_t layer) {
     if (layer > 31) return nullptr;
-    // NOTE: the plan layer object doubles as the graph index owner (SpaceGraphs view).
-    return reinterpret_cast<SpaceGraphs*>(const_cast<area::PlanLayer*>(graphs.layers_8[layer]));
+    return graphs.layers_8[layer];
 }
 }  // namespace
 
@@ -1442,29 +1497,26 @@ void FindClosestReachableAreasInLayer(const area::PlanLayerTable& graphs, const 
 }
 
 // @func 0x00616C30 InitLayerGraphs
-void InitLayerGraphs(SpaceGraphs* layer, const void* space, uint32_t field4) {
+void InitLayerGraphs(SpaceGraphs* layer, const navpower::Space* space, uint32_t field4) {
     layer->space_0 = space;
     layer->field_4 = field4;
-    layer->field_8 = layer->field_C = layer->field_10 = 0;
+    layer->radius_8 = layer->stepHeight_C = layer->height_10 = 0.0f;
     layer->graphCount_18 = 0;
     layer->slotCount_1C = 0;
     layer->searchWorkspace_4020 = nullptr;
     GraphIndex& index = layer->index_4024;
     index.owner_0 = nullptr;
     index.unindexed_8 = {};
-    index.dirty_C = 0;
-    index.pad_10[0] = r13::g_wordArrayCategory;  // NOTE: category of the unindexed list
-    index.pad_10[1] = 0;
+    index.unindexed_8.category = r13::g_wordArrayCategory;
     index.pending_18 = 0;
-    index.pad_1C[0] = index.pad_1C[1] = 0;     // graph-set version
+    index.version_1C[0] = index.version_1C[1] = 0;
     layer->indexFrozen_4048 = false;
-    // NOTE: the tree is the 0x1C-byte range holder of the original.
-    auto* tree = static_cast<r8::RangeHolder*>(Heap().Allocate(sizeof(Bvh), r13::g_wordArrayCategory));
+    auto* tree = static_cast<Bvh*>(Heap().Allocate(sizeof(Bvh), r13::g_wordArrayCategory));
     tree->Init();
-    index.tree_4 = reinterpret_cast<Bvh*>(tree);
+    index.tree_4 = tree;
     void* regions = Heap().Allocate(sizeof(RegionGraph), r8::g_listCategory);  // NOTE: category 0x011AD254
     layer->regions_14 = new (regions) RegionGraph();
-    for (GraphBounds*& slot : layer->slots_20) slot = nullptr;
+    for (Graph*& slot : layer->slots_20) slot = nullptr;
     index.owner_0 = layer;
     layer->searchWorkspace_4020 = r22::CreateSearchWorkspace(layer);
 }
@@ -1507,6 +1559,7 @@ template struct PodArray<r23::RvoConeRecord>;
 template struct PodArray<r23::RvoProbeRecord>;
 template struct PodArray<small::Vec3>;
 template struct PodArray<PodWords<2>>;
+template struct PodArray<r23::KeyedMinHeapSlot>;  // A* open list
 template struct PodArray<PodWords<3>>;
 template struct PodArray<PodWords<4>>;
 template struct PodArray<PodWords<6>>;
@@ -1518,6 +1571,9 @@ template struct PodArray<navpower::ArrivalRecord>;  // Mover::arrivals_474
 template struct PodArray<NearestEntry>;
 template struct PodArray<edgewalk::WalkRecord>;
 template struct PodArray<const area::Area*>;
+template struct PodArray<area::Area*>;  // island / obstacle area lists
+template struct PodArray<r23::LinkType*>;  // link types touched by an obstacle
+template struct PodArray<r30::ClipPlane>;  // obstacle carving regions
 template struct PodArray<r23::DeferringBehaviorObject::HeldRef>;
 template struct PodArray<Mover*>;
 template struct PodArray<r26::LocalCorner>;
@@ -1538,9 +1594,23 @@ template struct PodArray<r23::PathMarker>;
 template struct PodArray<r23::SteeringObstacle>;
 template struct PodArray<r23::OwnedObject*>;
 template struct PodArray<TrackingRecord*>;
+template struct PodArray<area::Area::Edge*>;  // ImportAreasIntoMesh
 template struct PodArray<EdgePair>;
 template struct PodArray<OwnedRecord*>;
 template struct PodArray<PointNode*>;
 template struct PodArray<RegionBridge>;
 
 }  // namespace navpower::spatial
+
+namespace navpower::area {
+
+// @func 0x00618584 Graph::CollectNearestAreas
+void Graph::CollectNearestAreas(const small::Vec3& p, spatial::NearestAreaQuery& query) const {
+    spatial::CollectNearestIn(*this, p, query);
+}
+// @func 0x006178D4 Graph::CollectNearestAreas
+void Graph::CollectNearestAreas(const small::Vec3& p, spatial::ReachableNearestQuery& query) const {
+    spatial::CollectNearestIn(*this, p, query);
+}
+
+}  // namespace navpower::area

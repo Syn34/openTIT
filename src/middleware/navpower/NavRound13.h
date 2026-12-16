@@ -8,6 +8,8 @@
 #include "middleware/navpower/NavSmall.h"
 #include "middleware/navpower/NavSmall2.h"
 
+namespace navpower::area { struct Area; }
+
 namespace navpower::r13 {
 
 // Heap block that may or may not be owned by its holder.
@@ -37,21 +39,6 @@ void DestroyIfSet(Destroyable* object);
 
 // Ring of nodes linked through next_14, each pointing at an entry whose field_18 is a
 // signed state: true when every entry of the ring is non-negative.
-struct RingEntry {
-    uint8_t pad_0[0x18];
-    int32_t state_18;
-};
-struct RingNode {
-    uint8_t pad_0[8];
-    RingEntry* entry_8;
-    uint8_t pad_C[8];
-    RingNode* next_14;
-};
-struct RingOwner {
-    uint8_t pad_0[8];
-    RingNode* head_8;
-    bool AllEntriesNonNegative() const;
-};
 
 // Accessor of an owner's sub-object payload (+0x24 of the object at +0x2C).
 struct Sub2C {
@@ -226,9 +213,10 @@ small::Vec3 AxisDirection(uint32_t index);
 bool SegmentInsidePlanes(const small::Vec3& a, const small::Vec3& b, const Plane* planes, int32_t count,
                          int32_t skipIndex);
 
-// Word array owner built as a copy of another word array.
+// Area-chain owner built as a copy of an area list (the original stores 32-bit area
+// pointer words; the port stores real pointers).
 struct WordArray {
-    const uint32_t* words;
+    const area::Area* const* areas;
     int32_t count;
 };
 extern uint32_t g_wordArrayCategory;  // NOTE: 0x011AD23C, default allocation category
@@ -236,6 +224,8 @@ struct CopiedWordArray : r8::BufferOwnerF2C2C0 {
     uint32_t category_10;
     uint8_t flag_14;
     explicit CopiedWordArray(const WordArray& src);
+    const area::Area* const* Areas() const { return static_cast<const area::Area* const*>(buffer_4.data); }
+    int32_t Count() const { return static_cast<int32_t>(buffer_4.count); }
 };
 
 // Array of {heap block, value} pairs that owns the blocks (derived from empty base F2C440).

@@ -116,6 +116,10 @@ public:
         std::uint16_t weldingInfo;
     };
 
+    SimpleMeshShape() = default;
+    // An empty mesh (triangle collection) whose triangles are rounded by `radius`.
+    explicit SimpleMeshShape(float radius);
+
     ShapeKey getFirstKey() const override;
     ShapeKey getNextKey(ShapeKey key) const override;
     std::uint32_t getCollisionFilterInfo(ShapeKey) const override { return 0; }
@@ -284,6 +288,9 @@ public:
     void getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const override;
     int calcSizeForSpu(const CalcSizeForSpuInput& input, int spuBufferSizeLeft) const override;
     void setWeldingInfo(ShapeKey key, std::int16_t weldingInfo);
+    // The wrapped height field.
+    // @func 0x008B37C4 hkpTriSampledHeightFieldCollection::getHeightFieldShape
+    const Shape* getHeightFieldShape() const { return m_heightfield; }
 
     const Shape* m_heightfield = nullptr;        // +0x18
     mutable int m_heightfieldSizeForSpu = 0;     // +0x1C

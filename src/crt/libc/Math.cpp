@@ -90,4 +90,34 @@ short FloatUnscale(short* exponent, float* value)
     return kFloat_Finite;
 }
 
+// @func 0x0072F7D8 DoubleUnscale
+// _Dunscale(): the double precision version of FloatUnscale.
+short DoubleUnscale(short* exponent, double* value)
+{
+    switch (std::fpclassify(*value)) {
+    case FP_NAN:
+        *exponent = 0;
+        return kFloat_NaN;
+    case FP_INFINITE:
+        *exponent = 0;
+        return kFloat_Inf;
+    case FP_ZERO:
+        *exponent = 0;
+        return kFloat_Zero;
+    default:
+        break;
+    }
+    int e = 0;
+    *value = std::frexp(*value, &e);
+    *exponent = (short)e;
+    return kFloat_Finite;
+}
+
+// @func 0x0072E524 LongDoubleUnscale
+// _LDunscale(): long double is double on the console.
+short LongDoubleUnscale(short* exponent, double* value)
+{
+    return DoubleUnscale(exponent, value);
+}
+
 } // namespace crt

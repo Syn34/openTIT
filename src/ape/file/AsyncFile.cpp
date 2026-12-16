@@ -242,20 +242,36 @@ const char* CommandName(int cmd)
     return TempFormat("Unknown:0x%x", (unsigned)cmd);
 }
 
+// @func 0x0056D0E0 MakeFiosOpAttributes
+// Urgent requests get the top priority and an immediate deadline, the rest
+// the lowest priority and no deadline. The request's hint flags map onto FIOS
+// op flags. NOTE: the console also sets op flag 0x20 when the destination
+// buffer lies in RSX / SPU mapped memory; PC buffers never do.
+fios::OpAttributes MakeOpAttributes(const AsyncFileParams& params, AsyncFileOp* op)
+{
+    static const struct { uint32_t request, fios; } kFlagMap[] = {
+        { kAsyncFileFlag_Hint1, 0x0C }, { kAsyncFileFlag_Hint2, 0x10 }, { kAsyncFileFlag_Hint4, 0x0E },
+        { kAsyncFileFlag_Hint8, 0x40 },
+    };
+    fios::OpAttributes attr;
+    attr.priority = params.urgent ? 127 : -128;
+    attr.deadline = params.urgent ? 1 : params.deadline;
+    for (const auto& entry : kFlagMap)
+        if ((params.flags & entry.request) == entry.request)
+            attr.opFlags |= entry.fios;
+    if (params.callback) {
+        attr.callback = &Scheduler::DispatchEvent;
+        attr.callbackContext = op;
+    }
+    return attr;
+}
+
 AsyncFileOp* NewOp(AsyncFileRequest* request, AsyncFileCmd cmd, const AsyncFileParams& params)
 {
     AsyncFileOp* op = new AsyncFileOp();
     op->cmd = cmd;
     op->request = request;
-    // NOTE: urgent requests get a raised FIOS priority; the console's exact
-    // priority values are not used by the PC scheduler beyond ordering.
-    op->attr.priority = params.urgent ? 1 : 0;
-    op->attr.deadline = params.deadline;
-    op->attr.opFlags = params.flags;
-    if (params.callback) {
-        op->attr.callback = &Scheduler::DispatchEvent;
-        op->attr.callbackContext = op;
-    }
+    op->attr = MakeOpAttributes(params, op);
     return op;
 }
 

@@ -114,11 +114,6 @@ int32_t ClampRepulsorType(int32_t type) {
 
 uint32_t g_rangeCategory = 0;
 
-// @func 0x0066BFAC RangeHolder::Init
-void RangeHolder::Init() {
-    field_0 = 0;
-    range_4.Init(0x28, 100, g_rangeCategory);
-}
 
 // @func 0x0067B490 NewObjectF2C410
 NavObjectF2C410* NewObjectF2C410() { return new (Memory().Allocate(sizeof(NavObjectF2C410), 1)) NavObjectF2C410(); }
@@ -266,17 +261,6 @@ BufferOwnerF2C340* NewBufferOwner() {
     return new (Memory().Allocate(sizeof(BufferOwnerF2C340), category)) BufferOwnerF2C340(category);
 }
 
-// @func 0x0067A68C HeapChain::FreeAll
-void HeapChain::FreeAll() {
-    for (Node* n = head_C; n;) {
-        Node* next = n->next;
-        Memory().Free(n);
-        --count_14;
-        n = next;
-    }
-    head_C = nullptr;
-}
-
 // @func 0x00A77F24 OriginBehavior::TransformAtOrigin
 void OriginBehavior::TransformAtOrigin(small3::Mat44& out) const { agent_4->contact_7C.TransformAt(origin_8, out); }
 
@@ -287,8 +271,6 @@ bool AgentFilter::Accepts(const small3::Filterable& o) const {
 }
 
 
-// @func 0x0066BF7C ChainOwner::Clear
-void ChainOwner::Clear() { chain_4.FreeAll(); }
 
 // @func 0x0062486C BoxVolume::Contains
 bool BoxVolume::Contains(const Vec3& p, float margin) const {

@@ -312,8 +312,8 @@ void WalkerBehavior::SetWalkGoal(const navpower::WalkGoal& goal, const r8::Range
     cornerRefresh_218 = 0.5f;
     agent.targets_64->NextCorners(CornerRequest{1, g_walkerSettings.cornerDistance_4, 0, 0});
     int32_t areaCount = 0;
-    const spatial::PodArray<uint32_t>* areas = agent.targets_64->UpdatedAreaPath(&areaCount);
-    const auto* lastArea = reinterpret_cast<const area::Area*>(static_cast<uintptr_t>(areas->data[areaCount - 1]));
+    const spatial::PodArray<const area::Area*>* areas = agent.targets_64->UpdatedAreaPath(&areaCount);
+    const area::Area* lastArea = areas->data[areaCount - 1];
 
     // The goal segment (kept on the path's last area), final facing and arrival settings.
     flag_84 = goal.face_18;

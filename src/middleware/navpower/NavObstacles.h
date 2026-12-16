@@ -8,6 +8,7 @@
 #include "middleware/navpower/NavRefs.h"
 #include "middleware/navpower/NavReplay.h"
 #include "middleware/navpower/NavReplaySpecs.h"
+#include "middleware/navpower/NavRound30.h"
 #include "middleware/navpower/NavSpatial.h"
 
 namespace navpower::obstacles {
@@ -18,7 +19,15 @@ using replay::Rotation;
 // An obstacle registered with a space (polymorphic: deleted through its vtable). Only the
 // fields the carving code reads are modelled.
 struct Obstacle {
-    virtual ~Obstacle() = default;
+    virtual ~Obstacle() = default;  // slots 0/1
+    // Slot 2: bounding sphere of the obstacle shape.
+    virtual r30::BoundingSphere Bounds() const = 0;
+    // Slot 3: world box around the obstacle shape.
+    virtual small2::Box BoundingBox() const = 0;
+    virtual void Slot4() {}  // NOTE: not used by the carving code
+    virtual void Slot5() {}
+    // Slot 6: the convex shape as outward planes (normal, offset).
+    virtual void Planes(const r30::ClipPlane** planes, int32_t* count) const = 0;
     uint32_t pad_4[2];
     uint32_t id_C;          // 1..0xFFF: slot in the space's obstacle table
     uint32_t pad_10;

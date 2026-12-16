@@ -221,7 +221,15 @@ struct CollisionInput {
 
 // hkpLinearCastCollisionInput: the cast path of body A (world space).
 struct LinearCastCollisionInput : CollisionInput {
-    Vector4 m_path;
+    Vector4 m_path;                         // +0xB0
+    float m_maxExtraPenetration = 0.0f;     // +0xC0 how far a hit may sink before it counts
+    float m_cachedPathLength = 0.0f;        // +0xC4 |m_path|
+    // hkpCollisionAgentConfig's iterative linear cast settings (console m_config, +0xC8).
+    struct CastConfig {
+        float earlyOutDistance = 0.01f;     // +0x00 closer than this counts as a hit
+        int maxIterations = 20;             // +0x04
+    };
+    const CastConfig* m_castConfig = nullptr;   // null: defaults
 };
 
 } // namespace hk

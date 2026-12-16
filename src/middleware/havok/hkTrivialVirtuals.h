@@ -792,6 +792,8 @@ struct hkpShape {
     void slot5();
     bool slot6() const;
     void slot7();
+    // A zero vector (the default for shapes without one).
+    void slot8(float out[4]) const;
     void slot9();
     void slot10();
     void slot11();

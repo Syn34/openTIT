@@ -48,10 +48,7 @@ Vec3 Row(const small3::Mat44& m, int i) { return {m.m[i][0], m.m[i][1], m.m[i][2
 const area::Area* AreaOf(const r23::WeakProxy* proxy) {
     return proxy ? reinterpret_cast<const area::Area*>(proxy->target_0) : nullptr;  // areas are weak targets
 }
-// Path areas are kept as 32-bit area words.
-const area::Area* PathArea(const spatial::PodArray<uint32_t>& path, int32_t i) {
-    return reinterpret_cast<const area::Area*>(static_cast<uintptr_t>(path.data[i]));
-}
+const area::Area* PathArea(const spatial::PodArray<const area::Area*>& path, int32_t i) { return path.data[i]; }
 r23::WeakTarget* AsWeakTarget(const area::Area* area) {
     return reinterpret_cast<r23::WeakTarget*>(const_cast<area::Area*>(area));
 }
@@ -143,7 +140,7 @@ void Mover::StartCustomLinkJump(bool waiting) {
     const r23::LinkHalf* link = HeldLink(linkRef_318);
     // The path areas on both sides of the link.
     int32_t count = 0;
-    const spatial::PodArray<uint32_t>* path = agent_138.targets_64->UpdatedAreaPath(&count);
+    const spatial::PodArray<const area::Area*>* path = agent_138.targets_64->UpdatedAreaPath(&count);
     const area::Area* landingArea = PathArea(*path, count);
     const area::Area* startArea = PathArea(*path, count - 1);
 
@@ -244,7 +241,7 @@ void Mover::StartWalking(const r8::RangeSettings& rangeIn) {
             // Already within the approach range: when the entry lies behind and the mover
             // already stands in the link's start area, it walks to where it stands.
             int32_t count = 0;
-            const spatial::PodArray<uint32_t>* path = agent_138.targets_64->UpdatedAreaPath(&count);
+            const spatial::PodArray<const area::Area*>* path = agent_138.targets_64->UpdatedAreaPath(&count);
             const area::Area* linkArea = PathArea(*path, count - 1);
             if (Dot(offset, faceDir) < 0 && linkArea == AreaOf(agent_138.point_10.area_10)) {
                 goal.atLinkAlready_2C = true;
@@ -288,7 +285,7 @@ void Mover::MoveToGoal(const Vec3& goal, const r8::RangeSettings& rangeIn, bool 
                                        tune.linkUsageFlags_80};
     const area::Area* area = CurrentArea();
     if (!area) return;
-    const area::Area* goalArea = spatial::FindClosestReachableArea(*space_10->Graphs()->table_4, goal, area, &filter);
+    const area::Area* goalArea = spatial::FindClosestReachableArea(*space_10->PlanLayers(), goal, area, &filter);
     if (!goalArea) return;
     Vec3 reachable = spatial::ClosestPointOnArea(*goalArea, goal, nullptr);
     if (!force && IsGoalReached(startPos_320, reachable, range, small2::GetCurrentContextValue() * 0.25f)) return;
@@ -299,7 +296,7 @@ void Mover::MoveToGoal(const Vec3& goal, const r8::RangeSettings& rangeIn, bool 
         EnsureOnGraph();
         area = CurrentArea();
         if (!area) return;
-        goalArea = spatial::FindClosestReachableArea(*space_10->Graphs()->table_4, goal, area, &filter);
+        goalArea = spatial::FindClosestReachableArea(*space_10->PlanLayers(), goal, area, &filter);
         if (!goalArea) return;
         reachable = spatial::ClosestPointOnArea(*goalArea, goal, nullptr);
     }
@@ -421,7 +418,7 @@ void Mover::FollowLeader(Mover* leader, bool force) {
     const replay::MoverTune& tune = *activeTune_2F0;
     const spatial::RegionFilter filter{tune.obstacleMode_48, tune.obstacleBlockageFlags_4C, tune.areaUsageFlags_F8,
                                        tune.linkUsageFlags_80};
-    const area::PlanLayerTable& graphs = *space_10->Graphs()->table_4;
+    const area::PlanLayerTable& graphs = *space_10->PlanLayers();
 
     // Where the slot is: walk from the leader towards it on the floor when we can reach the
     // leader's area, else the closest area reachable from ours.
@@ -544,7 +541,7 @@ void Mover::ResumeAfterLink(const small3::Mat44& transform, const area::Area* ar
     if (!area) {
         spatial::AreaFilter filter{tune.obstacleMode_48, tune.obstacleBlockageFlags_4C, tune.areaUsageFlags_F8};
         if (anyArea) filter.exclusion_4 = 0;
-        area = spatial::FindClosestAreaInLayer(*space_10->Graphs()->table_4, pos, tune.planLayer_3C, &filter);
+        area = spatial::FindClosestAreaInLayer(*space_10->PlanLayers(), pos, tune.planLayer_3C, &filter);
         if (!area) return;
     }
     r23::BehaviourAgent& agent = agent_138;

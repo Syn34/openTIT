@@ -6,6 +6,7 @@
 //    mode"); once they get close it switches to a 1n track with one agent per child.
 #pragma once
 #include <cstdint>
+#include <vector>
 
 #include "middleware/havok/hkAgent1nMachine.h"
 #include "middleware/havok/hkPredGskAgent3.h"
@@ -99,6 +100,13 @@ void* process(const Agent3ProcessInput& input, AgentEntry* entry, void* data, Ve
               ProcessCollisionOutput& output);
 // hkcdShapeType of a bounding-volume tree. NOTE: name from the registration's use.
 constexpr int kBvTreeShapeType = 0x16;
+// A's box in the tree's (B's) frame, `bTa` placing A there, grown for the step; returns -1
+// when `cachedAabb` (if given) still contains it, else refreshes the cache, fills `hits`
+// with the overlapping children (at most maxHits - 1, then kInvalidShapeKey) and returns
+// their count.
+int calcAabbAndQueryTree(const CdBody& bodyA, const CdBody& bodyB, const Transform& bTa, const Vector4& linearTimInfo,
+                         const ProcessCollisionInput& input, Aabb* cachedAabb, std::vector<ShapeKey>& hits,
+                         int maxHits);
 // Registers the agent for (any shape, bv tree).
 void registerAgent3(CollisionDispatcher& dispatcher);
 } // namespace BvTreeAgent3
@@ -114,5 +122,13 @@ void* process(const Agent3ProcessInput& input, AgentEntry* entry, void* data, Ve
               ProcessCollisionOutput& output);
 void registerAgent3(CollisionDispatcher& dispatcher);
 } // namespace CollectionCollectionAgent3
+
+// A convex body (A) against a shape collection: the convex shape is wrapped in a
+// one-child list and the pair runs through the collection-collection agent.
+namespace ConvexCollectionAgent3 {
+void* process(const Agent3ProcessInput& input, AgentEntry* entry, void* data, Vector4* separatingNormal,
+              ProcessCollisionOutput& output);
+void registerAgent3(CollisionDispatcher& dispatcher);
+} // namespace ConvexCollectionAgent3
 
 } // namespace hk

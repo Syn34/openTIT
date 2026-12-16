@@ -46,8 +46,8 @@ r13::CopiedWordArray* FindAreaPath(const Vec3& from, const area::Area* start, co
                                    const area::Area* goal, const PathCostSample& cost, bool integerCost);
 // Area path for a mover: with `tryCorridor` a straight corridor is tried first and kept when
 // it only crosses plain areas; otherwise (or when it is dearer than a full search) the
-// search result is used. The link system's listener may supply its own plan.
-r13::CopiedWordArray* PlanAreaPath(LinkSystem* system, const Vec3& from, const area::Area* start, const Vec3& to,
+// search result is used. The layer's link listener may supply its own plan.
+r13::CopiedWordArray* PlanAreaPath(spatial::SpaceGraphs& layer, const Vec3& from, const area::Area* start, const Vec3& to,
                                    const area::Area* goal, const PathCostSample& cost, const bool& tryCorridor);
 
 }  // namespace navpower::r23

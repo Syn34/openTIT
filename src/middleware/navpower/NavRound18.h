@@ -7,6 +7,7 @@
 
 #include "middleware/navpower/NavArea.h"
 #include "middleware/navpower/NavArray.h"
+#include "middleware/navpower/NavLinkListener.h"
 #include "middleware/navpower/NavReplaySpecs.h"
 #include "middleware/navpower/NavRound13.h"
 #include "middleware/navpower/NavRound8.h"
@@ -315,8 +316,9 @@ struct EdgeContact {
 
 // Search workspace (vtable 0x00F2C248): two arrays and three node pools
 // (0x28-byte nodes x200, 0x2C x500, 0x14 x1000).
-struct SearchWorkspace {
-    void* vtable_0;
+// NOTE: only the link-listener slots are modelled; slot 8 (custom area planner, 0x006535F0)
+// keeps the interface default (no plan, the A* search runs).
+struct SearchWorkspace : r23::LinkListener {
     void* owner_4;
     uint8_t active_8;
     ListHeader first_C;
@@ -326,6 +328,9 @@ struct SearchWorkspace {
     spatial::NodePool* pools_44[3];
 
     void Init(void* owner);
+    // TODO(0x0064E880 SearchWorkspace::OnLinkHalfRemoved) drops the half's search node
+    // (half->registered_38) from the workspace's node list and releases it (0x0064E1AC).
+    void OnLinkHalfRemoved(r23::LinkHalf* half) override { (void)half; }
 };
 extern uint32_t g_searchCategory;  // NOTE: NavPower global 0x011AD258
 

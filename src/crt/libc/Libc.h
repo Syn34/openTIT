@@ -81,6 +81,7 @@ char* StrError(int errnum);
 char* StrErrorToBuffer(int errnum, char* buffer);
 int WcToB(wint_t wc);
 int WcToMb(char* dst, wchar_t wc, std::mbstate_t* state);
+int MbToWc(wchar_t* dst, const char* s, size_t n);
 
 // ---------------------------------------------------------------------------
 // <stdlib.h>
@@ -224,6 +225,10 @@ short FloatScale(float* value, long exponent);
 short FloatUnscale(short* exponent, float* value);
 short DoubleScale(double* value, long exponent);
 short LongDoubleScale(double* value, long exponent);
+short DoubleUnscale(short* exponent, double* value);
+short LongDoubleUnscale(short* exponent, double* value);
+// _Dnorm(): double version of FloatNormalize.
+short DoubleNormalize(double* value);
 // _FDint(): drops the fraction bits of *value below 2^-fractionBits (towards
 // zero). Returns kFloat_Finite if bits were dropped, kFloat_Zero if the value
 // was already exact (or zero), kFloat_Inf / kFloat_NaN for those values.

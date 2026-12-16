@@ -271,6 +271,8 @@ struct EntityListener { virtual ~EntityListener() = default; };
 // otherwise the layer table decides.
 class GroupFilter : public CollisionFilter {
 public:
+    // Every layer collides with every layer; no system groups handed out yet.
+    GroupFilter();
     ~GroupFilter() override = default;
     HK_TRIVIAL_FILTER_DTORS(GroupFilter)
 

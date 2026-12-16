@@ -122,14 +122,10 @@ struct PooledNode {
         PooledNode* node_4;
     }* owner_8;
 };
-struct NodeFreePool {
-    uint8_t pad_0[0x10];
-    PooledNode* free_10;
-};
 // Node storage: either a heap chain or a list of nodes borrowed from a pool.
 struct NodeStorage {
-    NodeFreePool* pool_0;
-    r8::HeapChain* chain_4;
+    spatial::NodePool* pool_0;
+    spatial::NodePool* chain_4;
     PooledNode* nodes_8;
     // Frees the heap chain (with its nodes) or hands the node list back to the pool.
     void Release();
@@ -137,7 +133,7 @@ struct NodeStorage {
 // Owner of a heap chain (+0xC) and a heap allocated node storage (+0x10).
 struct ChainAndNodesOwner {
     uint8_t pad_0[0xC];
-    r8::HeapChain* chain_C;
+    spatial::NodePool* chain_C;
     NodeStorage* nodes_10;
     void Release();  // frees both and clears the slots
 };

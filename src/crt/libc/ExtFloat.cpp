@@ -96,6 +96,29 @@ short FloatNormalize(float* value)
     return exponent;
 }
 
+// @func 0x0072F614 DoubleNormalize
+// _Dnorm(): the double precision version of FloatNormalize.
+short DoubleNormalize(double* value)
+{
+    uint64_t bits;
+    std::memcpy(&bits, value, sizeof(bits));
+    const uint64_t sign = bits & 0x8000000000000000ull;
+    constexpr uint64_t kHiddenBit = 0x0010000000000000ull;
+    uint64_t fraction = bits & (kHiddenBit - 1);
+
+    short exponent = 1;
+    if (fraction != 0) {
+        while (fraction < kHiddenBit) {
+            fraction <<= 1;
+            --exponent;
+        }
+        fraction &= kHiddenBit - 1;
+    }
+    bits = sign | fraction;
+    std::memcpy(value, &bits, sizeof(bits));
+    return exponent;
+}
+
 // @func 0x0072B198 ExtFromDouble
 // The magnitude of 'value' in extended format (subnormals are normalised).
 // NOTE: the original turns zero into the smallest power of two instead of
@@ -210,6 +233,7 @@ double ExtToDouble(ExtFloat value, int* flags)
 }
 
 // @func 0x0072AFE4 ScaleByPowerOfTen
+// @func 0x0072FF44 ScaleByPowerOfTen (copy linked with the long double conversions)
 // |value| * 10^power through the extended format (value itself when the
 // power or the value is zero). Range errors as ExtToDouble.
 // NOTE: the sign of 'value' is dropped; the callers pass magnitudes.

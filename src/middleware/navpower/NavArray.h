@@ -54,3 +54,20 @@ private:
 };
 
 }  // namespace navpower
+
+namespace navpower::spatial {
+
+// Growable array of plain records; storage grows to one element first, then doubles.
+template <typename T>
+struct PodArray {
+    T* data = nullptr;
+    int32_t count = 0;
+    int32_t capacity = 0;
+    uint32_t category = 0;
+
+    void Reserve(int32_t n);
+    void PushBack(const T& value);
+    void Release();  // frees the storage (count/capacity reset)
+};
+
+}  // namespace navpower::spatial

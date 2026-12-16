@@ -6,6 +6,7 @@
 
 #include "ape/math/ApeMatrixOps.h"
 #include "ape/tuning/ApeTuning.h"
+#include "sly/game/PhysicsJobQueue.h"
 
 #include <algorithm>
 #include <cmath>
@@ -780,9 +781,12 @@ void World::Step(float dt)
     for (auto& action : m_actions)
         action->Apply(*this, dt);
 
-    for (Body* body : m_bodies) {
+    // Integration touches only the body itself, so with a level's physics job queue the
+    // bodies are integrated in parallel chunks (the console runs its integrate jobs on
+    // the SPUs the same way); contacts and callbacks below stay on this thread.
+    auto integrate = [this, dt](Body* body) {
         if (body->IsStatic() || !body->m_active)
-            continue;
+            return;
         if (body->IsDynamic()) {
             body->m_linearVelocity.y += m_gravity * body->m_gravityFactor * dt;
             body->m_linearVelocity = Scale(body->m_linearVelocity, 1.0f / (1.0f + dt * body->m_linearDamping));
@@ -799,6 +803,23 @@ void World::Step(float dt)
         body->m_transform.translation = VAdd(body->m_transform.translation, Scale(body->m_linearVelocity, dt));
         body->m_transform.translation.pad = 0.0f;
         IntegrateRotation(body->m_transform, body->m_angularVelocity, dt);
+    };
+    constexpr size_t kMinBodiesPerJob = 32;
+    sly::PhysicsJobQueue* jobs = sly::GetPhysicsJobQueue();
+    if (jobs && jobs->WorkerCount() > 1 && m_bodies.size() >= 2 * kMinBodiesPerJob) {
+        const size_t chunks = std::min<size_t>(size_t(jobs->WorkerCount()), m_bodies.size() / kMinBodiesPerJob);
+        const size_t perChunk = (m_bodies.size() + chunks - 1) / chunks;
+        for (size_t first = 0; first < m_bodies.size(); first += perChunk) {
+            const size_t last = std::min(first + perChunk, m_bodies.size());
+            jobs->Push([this, &integrate, first, last] {
+                for (size_t i = first; i < last; ++i)
+                    integrate(m_bodies[i]);
+            });
+        }
+        jobs->WaitIdle();
+    } else {
+        for (Body* body : m_bodies)
+            integrate(body);
     }
 
     // Constraints pull their pivots together before the contacts push.

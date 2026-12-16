@@ -16,7 +16,7 @@
 
 namespace navpower::area {
 struct Graph;
-struct SpaceGraphs;
+struct PlanLayerTable;
 }  // namespace navpower::area
 
 namespace navpower {
@@ -73,8 +73,8 @@ struct Space : refs::DetachingHolder {
     void Translate(const small::Vec3& delta);
     // Graph `graphIndex` of plan layer `layer` (null when the layer is out of range or empty).
     const area::Graph* FindGraph(uint32_t layer, uint32_t graphIndex) const;
-    // NOTE: view of the module slots used by the planner lookups (slot 1 = plan layer table).
-    const area::SpaceGraphs* Graphs() const { return reinterpret_cast<const area::SpaceGraphs*>(modules_BC.data); }
+    // The planner module (slot 1): the space's plan layers.
+    const area::PlanLayerTable* PlanLayers() const;
 };
 
 // Growable list of spaces kept by the system (grows to one entry, then doubles).

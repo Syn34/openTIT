@@ -92,6 +92,10 @@ void SetPoolBudget(MemPool pool, int64_t bytes);
 MemPoolStats GetPoolStats(MemPool pool);
 // Total bytes in use per category across all pools.
 int64_t GetCategoryTotal(int category);
+// Bytes currently allocated through SysAlloc, all pools together (the
+// console's running total at 0x010F0EDC); callers diff it around an
+// operation to see what it cost.
+int32_t SysMemoryInUse();
 
 // One-time memory system bring-up (idempotent). MemAlloc calls it lazily.
 void MemSystemInit();

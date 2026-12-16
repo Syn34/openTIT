@@ -82,4 +82,11 @@ int32_t SaveToLooseFile(const char* /*path*/, const void* /*data*/, uint32_t /*s
     return kSave_Failed;
 }
 
+const void* SaveIcon(uint32_t* size)
+{
+    if (size)
+        *size = g_saveIconSize;
+    return g_saveIcon;
+}
+
 } // namespace sly

@@ -1,4 +1,5 @@
 // Small name queries of Havok's resource and runtime-support classes.
+#include <new>
 
 namespace hk {
 
@@ -16,5 +17,12 @@ const char* NativeResource::getName() const { return "hkNativeResource"; }
 // provides std::bad_alloc, this returns the same text.
 // @func 0x00ABD4C0 std::bad_alloc::what
 const char* badAllocWhat() { return "bad allocation"; }
+
+// std::bad_alloc's destructors in the statically linked runtime (the complete one only
+// restores the std::exception vtable before the base destructor runs).
+// @func 0x00ABD530 std::bad_alloc::~bad_alloc
+void destroyBadAlloc(std::bad_alloc* exception) { exception->~bad_alloc(); }
+// @func 0x00ABD4EC std::bad_alloc::~bad_alloc (deleting)
+void deleteBadAlloc(std::bad_alloc* exception) { delete exception; }
 
 } // namespace hk

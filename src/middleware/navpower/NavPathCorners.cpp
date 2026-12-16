@@ -37,8 +37,8 @@ float Cross2(const Vec3& o, const Vec3& a, const Vec3& b) {
     return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
 }
 
-const area::Area* AreaAt(const spatial::PodArray<uint32_t>& areas, int32_t i) {
-    return reinterpret_cast<const area::Area*>(static_cast<uintptr_t>(areas.data[i]));
+const area::Area* AreaAt(const spatial::PodArray<const area::Area*>& areas, int32_t i) {
+    return areas.data[i];
 }
 
 // Steps whose corner on the given side is shared with the previous step (the path turns
@@ -60,10 +60,10 @@ Vec3 CrossingPoint(const PathStep& step, const Vec3& unfolded) {
     return Add(step.entry_0, Scale(step.direction_18, Length(Sub(unfolded, step.unfoldedEntry_30))));
 }
 
-r26::LocalCorner PlainCorner(const Vec3& position, uint32_t area) {
+r26::LocalCorner PlainCorner(const Vec3& position, const area::Area* area) {
     r26::LocalCorner c{};
     c.position_0 = position;
-    c.area_18 = reinterpret_cast<spaces::Trackable*>(static_cast<uintptr_t>(area));
+    c.area_18 = reinterpret_cast<spaces::Trackable*>(const_cast<area::Area*>(area));  // areas are trackables
     return c;
 }
 
@@ -192,7 +192,7 @@ void FunnelCorner(const Vec3& from, int32_t first, spatial::PodArray<PathStep>& 
 // between fromStep and toStep (area: the step's area), stopping once the request's corner
 // count or (exceeded) distance is reached.
 void AppendCrossingCorners(const Vec3& from, const Vec3& to, int32_t fromStep, int32_t toStep, const Vec3& start,
-                           const spatial::PodArray<uint32_t>& areas, const spatial::PodArray<PathStep>& steps,
+                           const spatial::PodArray<const area::Area*>& areas, const spatial::PodArray<PathStep>& steps,
                            const CornerRequest& request, float* distance, spatial::PodArray<r26::LocalCorner>& out) {
     for (int32_t k = fromStep + 1; k < toStep; ++k) {
         const PathStep& step = steps.data[k];
@@ -208,7 +208,7 @@ void AppendCrossingCorners(const Vec3& from, const Vec3& to, int32_t fromStep, i
 // point first, optionally a corner at every area crossing between markers, then the
 // markers, until maxCorners corners or maxDistance of path. `tolerance` 0 lets a leg after
 // a corner start past the steps that share that corner.
-void CollectCorners(const Vec3& start, const spatial::PodArray<uint32_t>& areas, const spatial::PodArray<PathStep>& steps,
+void CollectCorners(const Vec3& start, const spatial::PodArray<const area::Area*>& areas, const spatial::PodArray<PathStep>& steps,
                     const spatial::PodArray<PathMarker>& markers, const CornerRequest& request, float tolerance,
                     spatial::PodArray<r26::LocalCorner>& out) {
     out.count = 0;
@@ -255,7 +255,9 @@ struct MarkerStop {
 };
 // A corner already detoured around: the crossing (from area, to area) and its kind.
 struct VisitedCorner {
-    uint32_t from, to, kind;
+    const area::Area* from;
+    const area::Area* to;
+    uint32_t kind;
 };
 
 // @func 0x006469D8 ComputePathMarkers
@@ -265,7 +267,7 @@ struct VisitedCorner {
 // side), until the goal, maxCount markers or maxDistance of path. With `stop` enabled, a
 // corner around a vertex surrounded by areas that `visited` does not list yet ends the
 // computation and is reported in `stop` instead.
-void ComputePathMarkers(const Vec3& start, const spatial::PodArray<uint32_t>& areas, spatial::PodArray<PathStep>& steps,
+void ComputePathMarkers(const Vec3& start, const spatial::PodArray<const area::Area*>& areas, spatial::PodArray<PathStep>& steps,
                         int32_t maxCount, float maxDistance, MarkerStop& stop, const std::vector<VisitedCorner>* visited,
                         spatial::PodArray<PathMarker>& markers) {
     markers.count = 0;
@@ -320,8 +322,8 @@ void ComputePathMarkers(const Vec3& start, const spatial::PodArray<uint32_t>& ar
 // first one off the path back to areas[index] are returned in path order in `out`, and
 // *lastOnPath is the index of the last path area passed before leaving it. False (out
 // emptied, *lastOnPath -1) when the walk reaches the mesh border or never leaves the path.
-bool WalkAroundCorner(int32_t index, const spatial::PodArray<uint32_t>& areas, bool exitSide, int32_t* lastOnPath,
-                      std::vector<uint32_t>& out) {
+bool WalkAroundCorner(int32_t index, const spatial::PodArray<const area::Area*>& areas, bool exitSide, int32_t* lastOnPath,
+                      std::vector<const area::Area*>& out) {
     using small3::Polygon;
     using small3::PolygonEdgeRef;
     *lastOnPath = -1;
@@ -337,7 +339,7 @@ bool WalkAroundCorner(int32_t index, const spatial::PodArray<uint32_t>& areas, b
         edge.index = exitSide ? (across.index > 0 ? across.index - 1 : edgeCount - 1)
                               : (across.index + 1 < edgeCount ? across.index + 1 : 0);
         ++pathIndex;
-        const auto word = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(edge.polygon));
+        const auto* word = reinterpret_cast<const area::Area*>(edge.polygon);  // same record
         if (!leftPath) {
             if (pathIndex <= areas.count - 1 && areas.data[pathIndex] == word) {
                 if (edge.polygon == home) break;
@@ -360,13 +362,13 @@ bool WalkAroundCorner(int32_t index, const spatial::PodArray<uint32_t>& areas, b
 
 // @func 0x006456FC ReplaceAreaRange
 // Replaces areas[first..last] (inclusive) with `replacement`.
-void ReplaceAreaRange(const std::vector<uint32_t>& replacement, int32_t first, int32_t last,
-                      spatial::PodArray<uint32_t>& areas) {
-    std::vector<uint32_t> all(areas.data, areas.data + areas.count);
+void ReplaceAreaRange(const std::vector<const area::Area*>& replacement, int32_t first, int32_t last,
+                      spatial::PodArray<const area::Area*>& areas) {
+    std::vector<const area::Area*> all(areas.data, areas.data + areas.count);
     all.erase(all.begin() + first, all.begin() + last + 1);
     all.insert(all.begin() + first, replacement.begin(), replacement.end());
     areas.count = 0;
-    for (uint32_t a : all) areas.PushBack(a);
+    for (const area::Area* a : all) areas.PushBack(a);
 }
 
 // @func 0x0064C794 PlanPathMarkers
@@ -375,7 +377,7 @@ void ReplaceAreaRange(const std::vector<uint32_t>& replacement, int32_t first, i
 // by areas, the chain is rerouted the other way round that vertex if that does not need a
 // worse traversal class (dropping any loop the reroute creates within 15 areas) and the
 // steps and links are rebuilt (*chainChanged set). False when a rebuild fails.
-bool PlanPathMarkers(const Vec3& start, const Vec3& goal, spatial::PodArray<uint32_t>& areas,
+bool PlanPathMarkers(const Vec3& start, const Vec3& goal, spatial::PodArray<const area::Area*>& areas,
                      spatial::PodArray<PathStep>& steps, spatial::PodArray<PathLink>& links, int32_t maxCount,
                      float maxDistance, const replay::PathSpec& spec, bool detour, bool* chainChanged,
                      spatial::PodArray<PathMarker>& markers) {
@@ -395,14 +397,12 @@ bool PlanPathMarkers(const Vec3& start, const Vec3& goal, spatial::PodArray<uint
         if (at == -1) return true;
         if (at < areas.count - 1) visited.push_back({areas.data[at], areas.data[at + 1], stop.kind_8});
 
-        std::vector<uint32_t> around;
+        std::vector<const area::Area*> around;
         int32_t lastOnPath = -1;
         if (!WalkAroundCorner(at, areas, stop.kind_8 == kMarkerExitCorner, &lastOnPath, around)) continue;
         uint32_t pathClass = 1, aroundClass = 1;
         for (int32_t i = at; i <= lastOnPath; ++i) pathClass = std::max(pathClass, spatial::AreaTraversalClass(*AreaAt(areas, i), filter));
-        for (uint32_t a : around)
-            aroundClass = std::max(aroundClass, spatial::AreaTraversalClass(
-                                                    *reinterpret_cast<const area::Area*>(static_cast<uintptr_t>(a)), filter));
+        for (const area::Area* a : around) aroundClass = std::max(aroundClass, spatial::AreaTraversalClass(*a, filter));
         if (pathClass < aroundClass) continue;
 
         ReplaceAreaRange(around, at, lastOnPath, areas);
@@ -438,11 +438,7 @@ bool PlanPathMarkers(const Vec3& start, const Vec3& goal, spatial::PodArray<uint
         linkFilter.inclusion_8 = spec.areaUsageFlags;
         linkFilter.linkTypes_C = spec.linkUsageFlags;
         std::vector<const area::Area*> chain;
-        for (int32_t i = 0; i < areas.count; ++i) chain.push_back(AreaAt(areas, i));
-        spatial::PodArray<const area::Area*> chainView;
-        chainView.data = chain.data();
-        chainView.count = chainView.capacity = static_cast<int32_t>(chain.size());
-        if (!BuildPathSteps(start, goal, chainView, linkFilter, steps, links)) return false;
+        if (!BuildPathSteps(start, goal, areas, linkFilter, steps, links)) return false;
     }
     return true;
 }
@@ -461,7 +457,7 @@ void TargetPair::SyncPathAreas() {
         pathAreas_A8.count = list_98.count;
     }
     for (int32_t i = 0; i < list_98.count; ++i) {
-        auto* area = reinterpret_cast<WeakTarget*>(static_cast<uintptr_t>(list_98.data[i]));
+        auto* area = reinterpret_cast<WeakTarget*>(const_cast<area::Area*>(list_98.data[i]));  // areas are weak targets
         WeakProxy* proxy = nullptr;
         if (area) {
             proxy = AcquireWeakProxy(area);  // temporary hold
