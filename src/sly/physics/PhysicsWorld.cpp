@@ -138,6 +138,9 @@ void WorldObject::RemoveProperty(uint32_t key)
 // Body
 // ===========================================================================
 
+// @func 0x0091E100 hkpRigidBody::hkpRigidBody(const hkpRigidBodyCinfo&)
+// @func 0x0091A92C hkpEntity::hkpEntity (the entity base part: default material,
+// motion and deactivation state)
 Body::Body(const BodyInfo& info)
     : WorldObject(ObjectType::Body),
       m_transform(info.transform),
@@ -168,6 +171,7 @@ Body::~Body()
     hk::forgetCallbackTarget(this);
 }
 
+// @func 0x0091D208 hkpRigidBody::getCinfo
 BodyInfo Body::Info() const
 {
     BodyInfo info;
@@ -185,9 +189,34 @@ BodyInfo Body::Info() const
     return info;
 }
 
+// @func 0x0091EAB8 hkpRigidBody::setTransform
 void Body::SetTransform(const ape::Matrix34& transform)
 {
     m_transform = transform;
+    Activate();
+}
+
+// @func 0x0091E8C8 hkpRigidBody::setPosition
+void Body::SetPosition(const ape::Vec3& position)
+{
+    m_transform.translation = position;
+    Activate();
+}
+
+// @func 0x0091ECA8 hkpRigidBody::setPositionAndRotation
+void Body::SetPositionAndRotation(const ape::Vec3& position, const ape::Vec4& rotation)
+{
+    ape::Matrix34FromQuat(m_transform, rotation, position);
+    Activate();
+}
+
+// The console version also refreshes the motion's swept-radius estimate and fires
+// the world's and the entity's shape-set callbacks; the PC world derives bounds
+// and radius from the shape on demand, so only the shape and wake-up remain.
+// @func 0x0091D9DC hkpRigidBody::setShape
+void Body::ReplaceShape(const Shape& shape)
+{
+    m_shape = shape;
     Activate();
 }
 
@@ -282,6 +311,65 @@ void Body::AddContactListener(const void* key, std::unique_ptr<ContactListener> 
     m_contactListeners.emplace_back(key, std::move(listener));
 }
 
+// NOTE: the console queues the request while the world is locked; the PC world is
+// only changed between steps.
+// @func 0x0092E618 hkpWorld::reenableCollisionBetweenEntityPair
+void World::ReenableCollisionBetween(Body* a, Body* b)
+{
+    if (CriticalOperationsLocked()) {
+        QueueOperation([this, a, b] { ReenableCollisionBetween(a, b); });
+        return;
+    }
+    // Nothing persistent to rebuild: pairs are not cached between steps.
+    (void)a;
+    (void)b;
+}
+
+// @func 0x0092E780 hkpWorld::activateRegion
+void World::ActivateRegion(const ape::Aabb& region)
+{
+    for (Body* body : m_bodies) {
+        if (ape::AabbOverlaps(region, body->WorldBounds()))
+            body->Activate();
+    }
+}
+
+// NOTE: Havok name inferred from what it computes.
+// @func 0x009155FC hkpSimpleContactConstraintUtil::calculateSeparatingVelocity
+float Body::SeparatingVelocity(const Body& a, const Body& b, const ape::Vec3& comA, const ape::Vec3& comB,
+                               const ape::Vec3& contactPosition, const ape::Vec3& contactNormal)
+{
+    const ape::Vec3 velocityA = VAdd(a.m_linearVelocity, Cross(a.m_angularVelocity, VSub(contactPosition, comA)));
+    const ape::Vec3 velocityB = VAdd(b.m_linearVelocity, Cross(b.m_angularVelocity, VSub(contactPosition, comB)));
+    return Dot(contactNormal, VSub(velocityA, velocityB));
+}
+
+// @func 0x0091A3F8 hkpEntity::requestDeactivation
+// NOTE: Havok resets the motion's deactivation reference frames and counters; the
+// PC world's equivalent is the rest timer.
+void Body::RequestDeactivation()
+{
+    if (!m_world || !m_active || !IsDynamic())
+        return;
+    m_sleepTime = kSleepDelay;
+}
+
+// @func 0x0091A2E0 hkpEntity::deactivate
+// NOTE: the console first settles pending island merges / splits (0x0096EB18) with
+// the world's deactivation callback suspended; the PC islands are rebuilt every step.
+void Body::Deactivate()
+{
+    if (!m_world)
+        return;
+    IslandManager& islands = IslandsOf(*m_world);
+    SimulationIsland* island = islands.IslandOf(this);
+    if (!island || !island->IsActive())
+        return;
+    for (Body* body : island->Entities())
+        body->m_sleepTime = kSleepDelay;
+    islands.PutIslandOnDirtyList(island);
+}
+
 // @func 0x0091A228 hkpEntity::removeContactListener
 void Body::RemoveContactListener(const void* key)
 {
@@ -356,6 +444,11 @@ void Body::FireContact(ContactPointEvent& event)
 Phantom::Phantom(const ape::Aabb& box) : WorldObject(ObjectType::Phantom), m_kind(PhantomKind::Aabb), m_box(box) {}
 
 // @func 0x0092A718 hkpSimpleShapePhantom::hkpSimpleShapePhantom
+// @func 0x0092A08C hkpShapePhantom::hkpShapePhantom (the shape-phantom base part)
+// @func 0x00926564 hkpCachingShapePhantom::hkpCachingShapePhantom
+// @func 0x009265D4 hkpCachingShapePhantom::hkpCachingShapePhantom (second copy)
+// NOTE: the PC build has one shape phantom kind; caching vs simple only changed how
+// the console kept its per-overlap collision details.
 Phantom::Phantom(const Shape& shape, const ape::Matrix34& transform)
     : WorldObject(ObjectType::Phantom), m_kind(PhantomKind::Shape), m_transform(transform)
 {
@@ -476,9 +569,24 @@ bool Phantom::CastRay(const ape::Vec3& from, const ape::Vec3& to, uint32_t filte
     return true;
 }
 
+// @func 0x009263D8 hkpAabbPhantom::ensureDeterministicOrder
+// @func 0x00927B38 hkpCachingShapePhantom::ensureDeterministicOrder
+// @func 0x0092BAF8 hkpSimpleShapePhantom::ensureDeterministicOrder
+void Phantom::EnsureDeterministicOrder()
+{
+    auto key = [](WorldObject* object) {
+        const Body* body = object->AsBody();
+        return body ? body->uid : 0xFFFFFFFFu;
+    };
+    std::stable_sort(m_overlaps.begin(), m_overlaps.end(),
+                     [&](WorldObject* a, WorldObject* b) { return key(a) < key(b); });
+}
+
 // @func 0x00928AF8 hkpPhantom::deallocateInternalArrays
 // @func 0x00929E74 hkpShapePhantom::deallocateInternalArrays (only the base part)
 // @func 0x00924FA8 hkpAabbPhantom::deallocateInternalArrays (base part, then its overlap list)
+// @func 0x00926F60 hkpCachingShapePhantom::deallocateInternalArrays (its collision details, then the base)
+// @func 0x0092ABE4 hkpSimpleShapePhantom::deallocateInternalArrays (its collision details, then the base)
 void Phantom::DeallocateInternalArrays()
 {
     if (m_listeners.empty())
@@ -516,6 +624,9 @@ bool Phantom::IsOverlapping(const WorldObject* object) const
 
 // @func 0x00924810 hkpAabbPhantom::addOverlappingCollidable
 // @func 0x0092A788 hkpSimpleShapePhantom::addOverlappingCollidable
+// @func 0x009268B0 hkpCachingShapePhantom::addOverlappingCollidable
+// NOTE: the caching phantom also builds a collision agent per overlap (its cached
+// details); the PC phantoms re-test shapes in UpdateOverlaps instead.
 void Phantom::AddOverlap(WorldObject* object)
 {
     m_overlaps.push_back(object);
@@ -524,6 +635,8 @@ void Phantom::AddOverlap(WorldObject* object)
 }
 
 // @func 0x009249D8 hkpAabbPhantom::removeOverlappingCollidable
+// @func 0x0092AC88 hkpSimpleShapePhantom::removeOverlappingCollidable
+// @func 0x00928258 hkpCachingShapePhantom::removeOverlappingCollidable (also drops its agent)
 void Phantom::DropOverlap(WorldObject* object)
 {
     auto it = std::find(m_overlaps.begin(), m_overlaps.end(), object);

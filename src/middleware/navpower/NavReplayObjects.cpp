@@ -56,6 +56,7 @@ void ObjectMap::Clear() {
 #include "middleware/navpower/NavRound23.h"
 #include "middleware/navpower/NavSmall2.h"
 #include "middleware/navpower/NavSpaces.h"
+#include "middleware/navpower/NavStripLink.h"
 #include "middleware/navpower/NavUtil.h"
 
 namespace navpower::replay {
@@ -98,8 +99,6 @@ void StopPlannerReplay() {
 }
 
 // ---- record handlers not ported yet --------------------------------------------------
-// TODO(0x00640D80 PlayCreateLinkWithEdges)
-bool PlayCreateLinkWithEdges(ReplaySource&) { return false; }
 
 Player& ThePlayer() { return *api::System().parts_8->Planner()->replayPlayer_20; }
 
@@ -201,6 +200,23 @@ bool PlayCreateLink(RecordReader& r) {
     LinkData data = DefaultLinkData();
     ReadLinkData(r, data);
     RememberLink(linkId, api::CreateLink(spaces::FindSpaceRef(static_cast<int32_t>(spaceId)), start, end, data));
+    return true;
+}
+
+// @func 0x00640D80 PlayCreateLinkStrip
+bool PlayCreateLinkStrip(RecordReader& r) {
+    uint32_t spaceId = 0;
+    r.ReadU32("spaceID", &spaceId, 0);
+    const uint32_t linkId = ReadId(r, "linkID");
+    Vec3 start[2]{}, end[2]{};
+    r.ReadVec3("start0", &start[0]);
+    r.ReadVec3("start1", &start[1]);
+    r.ReadVec3("end0", &end[0]);
+    r.ReadVec3("end1", &end[1]);
+    LinkData data = DefaultLinkData();
+    ReadLinkData(r, data);
+    RememberLink(linkId,
+                 api::CreateLinkStrip(spaces::FindSpaceRef(static_cast<int32_t>(spaceId)), start, end, data));
     return true;
 }
 
@@ -439,7 +455,7 @@ bool DecodePlannerRecord(uint16_t type, uint32_t, ReplaySource* source, void*) {
     case 0: return PlayCreateObstacle(r);
     case 1: return PlayDestroyObstacle(r);
     case 2: return PlayCreateLink(r);
-    case 3: return PlayCreateLinkWithEdges(r);
+    case 3: return PlayCreateLinkStrip(r);
     case 4: return PlayDestroyLink(r);
     case 5: return PlayLinkEnable(r);
     case 6: return PlayLinkSetLayerMask(r);

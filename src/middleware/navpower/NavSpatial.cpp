@@ -1620,3 +1620,4 @@ void Graph::CollectNearestAreas(const small::Vec3& p, spatial::ReachableNearestQ
 }
 
 }  // namespace navpower::area
+namespace navpower::spatial { template struct PodArray<r23::FreeWedge>; }

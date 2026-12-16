@@ -2,6 +2,7 @@
 #include "middleware/navpower/NavRound22.h"
 #include "middleware/navpower/NavMover.h"
 
+#include <vector>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -486,7 +487,7 @@ void SearchWorkspace::ReleaseLinkNode(LinkNode* node) {
     node->half_20->registered_38 = nullptr;
     for (int32_t i = 0; i < node->entries_10.count; ++i) {
         CacheEntry* entry = node->entries_10.data[i];
-        CacheEnd* end = entry->end_0;
+        TransitionHeader* end = entry->end_0;
         if (end->entries_14 == entry) {
             end->entries_14 = entry->next_8;
         } else {
@@ -533,10 +534,11 @@ void SearchWorkspace::OnLinkHalfRemoved(r23::LinkHalf* half) {
     ReleaseLinkNode(node);
 }
 
-// NOTE: 0x00651FA4 not tagged: the original registers the half in the cache (0x006518A4).
+// @func 0x00651FA4 SearchWorkspace::OnLinkHalfAdded
 void SearchWorkspace::OnLinkHalfAdded(r23::LinkHalf* half) {
-    if (!cacheDisabled_8 && !half->registered_38) InvalidateCache();
+    if (!cacheDisabled_8 && !half->registered_38) AddLinkNode(half);
 }
+
 
 // @func 0x0064E7FC SearchWorkspace::OnLinkTypeBitsChanged
 void SearchWorkspace::OnLinkTypeBitsChanged(r23::LinkHalf* half, uint32_t bits) {
@@ -730,7 +732,8 @@ void SearchWorkspace::BuildEdgeRecords(area::Area& area) {
             record->area_0 = &area;
             record->neighbour_4 = &neighbour;
             record->bits_8 = 0;
-            record->field_C = record->field_10 = record->field_14 = 0;
+            record->field_C = record->field_10 = 0;
+            record->entries_14 = nullptr;
             record->edges_18 = (e << 25) | (uint32_t(back) << 18) | (k << 15) | (dynamic ? 1u << 14 : 0u);
             record->areaFlags_1C = static_cast<uint16_t>(area.ExcludeBits() | neighbour.ExcludeBits());
             table_C.PushBack(record);
@@ -740,6 +743,161 @@ void SearchWorkspace::BuildEdgeRecords(area::Area& area) {
         edge.pad_10[1] |= kRecordsBuilt;
         neighbour.MutableEdges()[back].pad_10[1] |= kRecordsBuilt;
     }
+}
+
+small::Vec3 TransitionHeader::Point() const {
+    if (edges_18 & kRecordIsLinkEnd) return static_cast<const CacheEnd*>(this)->point_20;
+    const uint32_t e = edges_18 >> 25, back = (edges_18 >> 18) & 0x7F, k = (edges_18 >> 15) & 7;
+    // The edge runs from area_0's corner e to the neighbour's corner `back` (the shared end).
+    const small::Vec3& a = area_0->Corner(e);
+    const small::Vec3& b = neighbour_4->Corner(back);
+    const uint32_t n = CrossingCount(area_0->Edges()[e].pad_10[1]);
+    if (n == 1) return {(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f, (a.z + b.z) * 0.5f};
+    const float t = float(int32_t(k)) / float(int32_t(n - 1)) * 0.9f + 0.05f;
+    return {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t};
+}
+
+namespace {
+float DistSq(const small::Vec3& a, const small::Vec3& b) {
+    const float dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
+    return dx * dx + dy * dy + dz * dz;
+}
+// Cost word of a transition `distance` long (cost + 1; 0xFFFFFFFF when it does not fit).
+uint32_t TransitionCost(float scaledDistance) {
+    if (scaledDistance >= 4294967296.0f) return 0xFFFFFFFFu;
+    return uint32_t(int64_t(scaledDistance)) + 1;
+}
+}  // namespace
+
+CacheEnd* SearchWorkspace::NewCacheEnd(const area::Area* from, const area::Area* to, const small::Vec3& point) {
+    auto* end = static_cast<CacheEnd*>(pools_44[1]->Take());
+    end->area_0 = from;
+    end->neighbour_4 = to;
+    end->bits_8 = end->field_C = end->field_10 = 0;
+    end->entries_14 = nullptr;
+    const bool dynamic = from->IsDynamic() || (to && to->IsDynamic());
+    end->edges_18 = (dynamic ? 1u << 14 : 0u) | kRecordIsLinkEnd;
+    end->areaFlags_1C = static_cast<uint16_t>(from->ExcludeBits() | (to ? to->ExcludeBits() : 0));
+    end->point_20 = point;
+    return end;
+}
+
+// @func 0x00650BEC SearchWorkspace::ConnectToNearestCrossings
+void SearchWorkspace::ConnectToNearestCrossings(CacheEnd& end, const area::Area& area, bool leaving,
+                                                LinkNode& node) {
+    const small::Vec3 point = end.Point();
+    // The three crossing records of the area closest to the point.
+    struct Candidate {
+        TransitionRecord* record;
+        float distSq;
+    };
+    constexpr size_t kNearest = 3;
+    std::vector<Candidate> nearest;
+    const area::Area::Edge* edges = area.Edges();
+    const uint32_t edgeCount = area.EdgeCount();
+    for (uint32_t e = 0; e < edgeCount; ++e) {
+        if (!edges[e].link_0) continue;
+        const uint32_t word = edges[e].pad_10[1];
+        const uint32_t n = CrossingCount(word);
+        const small::Vec3& a = area.Corner(e);
+        const small::Vec3& b = area.Corner((e + 1) % edgeCount);
+        for (uint32_t i = 0; i < n; ++i) {
+            const float t = n == 1 ? 0.5f : float(int32_t(i)) / float(int32_t(n - 1)) * 0.9f + 0.05f;
+            const small::Vec3 p{a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t};
+            const uint32_t index = (word & 0xFFFFFF) + ((word & kCrossingsForward) ? i : n - 1 - i);
+            const Candidate c{Table()[index], DistSq(p, point)};
+            if (nearest.size() < kNearest) {
+                nearest.push_back(c);
+                continue;
+            }
+            auto worst = std::max_element(nearest.begin(), nearest.end(),
+                                          [](const Candidate& x, const Candidate& y) { return x.distSq < y.distSq; });
+            if (c.distSq < worst->distSq) *worst = c;
+        }
+    }
+
+    for (const Candidate& c : nearest) {
+        TransitionRecord& record = *c.record;
+        const float distance = std::sqrt(DistSq(point, record.Point()));
+        auto* entry = static_cast<CacheEntry*>(pools_44[2]->Take());
+        TransitionHeader& start = leaving ? static_cast<TransitionHeader&>(end) : record;
+        entry->end_0 = &start;
+        entry->to_4 = leaving ? static_cast<TransitionHeader*>(&record) : &end;
+        entry->next_8 = start.entries_14;
+        entry->cost_C = TransitionCost(distance * costScale_40);
+        entry->node_10 = &node;
+        start.entries_14 = entry;
+        node.entries_10.PushBack(entry);
+    }
+}
+
+// @func 0x0064F228 SearchWorkspace::CollectAreaRecords
+void SearchWorkspace::CollectAreaRecords(const area::Area& area, HeapArray<TransitionHeader*>& out) {
+    const area::Area::Edge* edges = area.Edges();
+    for (uint32_t e = 0; e < area.EdgeCount(); ++e) {
+        if (!edges[e].link_0) continue;
+        const uint32_t word = edges[e].pad_10[1];
+        const uint32_t n = CrossingCount(word);
+        for (uint32_t i = 0; i < n; ++i) {
+            TransitionRecord* record = Table()[(word & 0xFFFFFF) + ((word & kCrossingsForward) ? i : n - 1 - i)];
+            record->edges_18 |= kRecordCollected;
+            out.PushBack(record);
+        }
+    }
+    constexpr uint32_t kEnabled = 0x80000000u, kOneWayBlocked = 0x40000000u, kSameArea = 0x20000000u;
+    for (const r23::LinkHalf* half = area.links_8; half; half = half->next_28) {
+        const r23::LinkHalf* arriving = half->partner_24;
+        if (!(arriving->flags_2C & kEnabled) || (arriving->flags_2C & (kOneWayBlocked | kSameArea))) continue;
+        if (!arriving->registered_38) continue;
+        CacheEnd* exit = arriving->registered_38->ends_8[1];
+        exit->edges_18 |= kRecordCollected;
+        out.PushBack(exit);
+    }
+}
+
+// @func 0x006518A4 SearchWorkspace::AddLinkNode
+void SearchWorkspace::AddLinkNode(r23::LinkHalf* half) {
+    // Only enabled halves that may be taken in their direction and join two areas.
+    constexpr uint32_t kEnabled = 0x80000000u, kOneWayBlocked = 0x40000000u, kSameArea = 0x20000000u;
+    if (!(half->flags_2C & kEnabled) || (half->flags_2C & (kOneWayBlocked | kSameArea))) return;
+    const r23::LinkHalf* partner = half->partner_24;
+    const area::Area* from = half->owner_20;
+    const area::Area* to = partner ? partner->owner_20 : nullptr;
+    auto mid = [](const small3::Segment& s) {
+        return small::Vec3{(s.p0.x + s.p1.x) * 0.5f, (s.p0.y + s.p1.y) * 0.5f, (s.p0.z + s.p1.z) * 0.5f};
+    };
+    const small::Vec3 entryPoint = mid(half->entry_8);
+    const small::Vec3 exitPoint = mid(partner->entry_8);
+
+    auto* node = static_cast<LinkNode*>(pools_44[0]->Take());
+    node->next_0 = node->prev_4 = nullptr;
+    node->entries_10 = HeapArray<CacheEntry*>{};
+    node->entries_10.category = g_searchCategory;
+    node->half_20 = half;
+    node->typeBits_24 = half->type_30->typeBits_2C;
+    CacheEnd* entryEnd = NewCacheEnd(from, to, entryPoint);
+    CacheEnd* exitEnd = NewCacheEnd(from, to, exitPoint);
+    node->ends_8[0] = entryEnd;
+    node->ends_8[1] = exitEnd;
+
+    // The link itself: entry end to exit end, costed by length times the type's cost factor.
+    const float length = std::sqrt(DistSq(entryPoint, exitPoint));
+    auto* link = static_cast<CacheEntry*>(pools_44[2]->Take());
+    link->end_0 = entryEnd;
+    link->to_4 = exitEnd;
+    link->next_8 = entryEnd->entries_14;
+    link->cost_C = TransitionCost(length * half->type_30->cost_30 * costScale_40);
+    link->node_10 = node;
+    entryEnd->entries_14 = link;
+    node->entries_10.PushBack(link);
+
+    ConnectToNearestCrossings(*entryEnd, *from, false, *node);
+    ConnectToNearestCrossings(*exitEnd, *to, true, *node);
+
+    half->registered_38 = node;
+    node->next_0 = linkNodes_1C;
+    if (linkNodes_1C) linkNodes_1C->prev_4 = node;
+    linkNodes_1C = node;
 }
 
 // @func 0x0065005C SearchWorkspace::OnAreasAdded

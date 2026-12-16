@@ -182,8 +182,8 @@ Body::Body(Space* space, const small::Vec3& position, const small::Vec3& velocit
       position_10(position),
       velocity_1C(velocity),
       radius_28(extent.x),
-      field_2C(extent.y),
-      field_30(extent.z),
+      outerCushion_2C(extent.y),
+      innerCushion_30(extent.z),
       identityFlags_40(identityFlags),
       blockageFlags_44(blockageFlags),
       radius_48(radius),
@@ -473,7 +473,7 @@ void RelieveCrowding(int32_t maxCount, Body* body) {
     body->CollectOverlaps(cluster, true);
     cluster.PushBack(body);
     if (cluster.count > maxCount) {
-        auto extent = [](const Body* b) { return b->radius_28 + b->field_2C + b->field_30; };
+        auto extent = [](const Body* b) { return b->radius_28 + b->outerCushion_2C + b->innerCushion_30; };
         Body* loosest = nullptr;
         float slack = 0.0f;
         for (int32_t i = 0; i < cluster.count; ++i) {

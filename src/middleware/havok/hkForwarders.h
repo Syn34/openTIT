@@ -683,8 +683,13 @@ public:
     };
     // Copies section `index` into `sectionOut`, moving its buffer reference over.
     void getMeshSection(int index, MeshSection& sectionOut) const;
+    // Appends a section drawing `count` entries from `first` of `meshBuffer` (the shape
+    // takes a reference on it).
+    void addMeshSection(ReferencedObject* meshBuffer, std::uint16_t first, std::uint16_t count);
+    // Orders the bone sections by their first bone (stable).
+    void sortBoneSections();
 
-    const MeshSection* m_meshSections = nullptr;   // +0x08
+    std::vector<MeshSection> m_meshSections;   // +0x08
     std::vector<BoneSection> m_boneSections;   // +0x14
 };
 

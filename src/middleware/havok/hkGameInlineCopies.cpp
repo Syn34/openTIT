@@ -6,7 +6,11 @@
 // 0x00B13974), and the deleting destructor additionally returns m_memSizeAndFlags
 // bytes to the thread heap. On PC each copy is one of the wrappers below, which run
 // the real hk::BaseObject / hk::ReferencedObject destructors.
+#include "middleware/havok/hkDefaultError.h"
 #include "middleware/havok/hkInertiaTensorComputer.h"
+#include "middleware/havok/hkMeshShapes.h"
+#include "middleware/havok/hkStaticState.h"
+#include "middleware/havok/hkForwarders.h"
 #include "middleware/havok/hkReferencedObject.h"
 
 namespace hk::game_copies {
@@ -108,6 +112,80 @@ PhantomOverlapListener::~PhantomOverlapListener() = default;
 void InitMassProperties(MassProperties& properties)
 {
     properties = MassProperties();
+}
+
+// hkpSimpleMeshShape's complete-object destructor, emitted for the game's mesh
+// colliders (vtable 0x00F1E2B0, container interface 0x00F1E318): frees the
+// material-index, triangle and vertex arrays, then rewinds to hkBaseObject.
+// On PC the shape's own destructor releases its storage.
+// @func 0x0074B0A0 hkpSimpleMeshShape::~hkpSimpleMeshShape (copy)
+void DestroySimpleMeshShape(SimpleMeshShape* shape)
+{
+    shape->~SimpleMeshShape();
+}
+
+// hkDefaultError's destructor as the game emitted it for its own error reporter
+// (vtables 0x00F18D98 and 0x00B21B00): frees the section-id stack and the
+// disabled-id map, then rewinds to hkBaseObject.
+// @func 0x00786F88 hkDefaultError::~hkDefaultError (copy, vtable 0x00F18D98)
+// @func 0x007876C8 hkDefaultError::~hkDefaultError (copy, vtable 0x00B21B00)
+void DestroyDefaultError(DefaultError* error)
+{
+    error->~DefaultError();
+}
+
+// The deleting variant: destroys, then returns m_memSizeAndFlags bytes to the
+// thread heap (null-safe).
+// @func 0x0078885C hkDefaultError::~hkDefaultError (deleting copy)
+void DeleteDefaultError(DefaultError* error)
+{
+    if (error)
+        delete error;
+}
+
+// hkProductFeatures registrations of the optional components the game links in
+// besides the two simulations (see sly::HavokProductFeaturesInit). Each links its
+// component into hkRegisterCheckUtil's list and installs the component's factory
+// function pointer. The port's physics creates its broad phase, agents and
+// simulation directly, so only the registration (the record of what the product
+// uses) carries over; the factories they install are noted per function.
+namespace {
+void linkComponent(OptionalComponent& component)
+{
+    RegisterCheckUtil::getInstance().registerComponent(component);
+}
+} // namespace
+
+// Installs hkpHeightFieldAgent's agent registration (0x0085F670).
+// @func 0x0085F3C0 hkpHeightFieldAgent::registerSelf
+void registerHeightFieldAgent() { linkComponent(hkpHeightFieldAgentComponent); }
+
+// Installs the multi-threaded simulation's world factories (0x0094BA28 / 0x00959B48);
+// the PC world steps single-threaded, so the continuous simulation serves both.
+// @func 0x00955694 hkpMultiThreadedSimulation::registerSelf
+void registerMultiThreadedSimulation() { linkComponent(hkpMultiThreadedSimulationComponent); }
+
+// Installs the accurate inertia tensor computer (0x009DD120) in place of the
+// approximate one; hk::InertiaTensorComputer is the exact computer on PC already.
+// @func 0x009DD0EC hkpAccurateInertiaTensorComputer::registerSelf
+void registerAccurateInertiaTensorComputer() { linkComponent(hkpAccurateInertiaTensorComputerComponent); }
+
+// Installs hkp3AxisSweep's broad-phase factory (0x008752D8).
+// @func 0x008680E0 hkp3AxisSweep::registerSelf
+void register3AxisSweep() { linkComponent(hkp3AxisSweepComponent); }
+
+// Installs the tree broad phase's factories (0x00988C40 / 0x009939D8).
+// @func 0x00987BA4 hkpTreeBroadPhase::registerSelf
+void registerTreeBroadPhase() { linkComponent(hkpTreeBroadPhaseComponent); }
+
+// The five registrations above in hkProductFeatures::initialize's order.
+void registerGameProductFeatures()
+{
+    registerHeightFieldAgent();
+    registerMultiThreadedSimulation();
+    registerAccurateInertiaTensorComputer();
+    register3AxisSweep();
+    registerTreeBroadPhase();
 }
 
 } // namespace hk::game_copies

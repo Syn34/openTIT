@@ -80,10 +80,10 @@ struct Body : refs::DetachingHolder {
     small::Vec3 position_10;
     small::Vec3 velocity_1C;
     float radius_28;               // NOTE: first component of the extent vector given at creation
-    float field_2C, field_30;
+    float outerCushion_2C, innerCushion_30;  // rest of the radius data
     float bulk_34 = 1.0f;          // share of a push: the lighter body gives way more
-    uint32_t field_38 = 0;
-    float field_3C = 1.0f;
+    uint32_t type_38 = 0;          // repulsor type (0..15)
+    float multiplier_3C = 1.0f;    // repulsion strength multiplier
     uint32_t identityFlags_40;     // what the body is
     uint32_t blockageFlags_44;     // what pushes it
     float radius_48;

@@ -5,9 +5,15 @@
 // (extended mesh).
 #pragma once
 #include <cstdint>
+#include <functional>
 
 #include "middleware/havok/hkArray.h"
 #include "middleware/havok/hkReferencedObject.h"
+
+namespace hk {
+class StaticCompoundShape;
+class ShapeContainer;
+}
 
 namespace hk::breakable {
 
@@ -48,18 +54,41 @@ struct ExtendedMeshShapeView : ShapeHeader {
     struct TrianglesSubpart {   // 0x70 bytes
         std::uint8_t pad00[2];
         MaterialIndex materialIndex;   // +0x02
-        std::uint8_t pad04[0x70 - 4];
+        std::uint8_t pad04[0x14 - 4];
+        // Key count of the subpart; which field holds it depends on bit 0 of the
+        // leading halfword (NOTE: field meaning inferred from use only).
+        int numKeys;                   // +0x14
+        int numKeysIfFlagged;          // +0x18
+        std::uint8_t pad1C[0x70 - 0x1C];
     };
     struct ShapesSubpart {      // 0x40 bytes
         std::uint8_t pad00[2];
         MaterialIndex materialIndex;
-        std::uint8_t pad04[0x40 - 4];
+        std::uint8_t pad04[0x14 - 4];
+        int numKeys;                   // +0x14
+        int numKeysIfFlagged;          // +0x18
+        std::uint8_t pad1C[0x40 - 0x1C];
     };
     std::uint8_t pad09[0xB4 - 0x09];
     int numBitsForSubpartIndex;           // +0xB4
     const TrianglesSubpart* trianglesSubparts;   // +0xB8
     std::uint8_t padBC[0xC4 - 0xBC];
     const ShapesSubpart* shapesSubparts;  // +0xC4
+};
+
+// hkpBreakableMaterial::ShapeKeyCollector: receives the shape keys of sub-shapes.
+class ShapeKeyCollector {
+public:
+    virtual ~ShapeKeyCollector() = default;
+    virtual void addShapeKey(ShapeKey key) = 0;
+    // `count` consecutive keys starting at `firstKey`.
+    virtual void addContiguousShapeKeys(ShapeKey firstKey, int count) = 0;
+    // A batch of keys.
+    virtual void addShapeKeys(const ShapeKey* keys, int count)
+    {
+        for (int i = 0; i < count; ++i)
+            addShapeKey(keys[i]);
+    }
 };
 
 // hkpBreakableMaterial: strength plus a type/flags word, and an optional
@@ -127,6 +156,12 @@ protected:
     void copyFrom(const MultiMaterial& other);
 
     Material* subMaterial(MaterialIndex index) const { return m_subMaterials[index]; }
+    // Rebuilds the inverse mapping from the keys of `container`: each key's material
+    // (`materialOf(key)`) gets the key's sub-shape id (`subShapeIdOf(key)`) once.
+    // Keys whose material is not one of the sub-materials are skipped.
+    void createInverseMapping(const hk::ShapeContainer* container,
+                              const std::function<std::uint32_t(ShapeKey)>& subShapeIdOf,
+                              const std::function<const Material*(ShapeKey)>& materialOf);
     // Appends one index per key, found by `indexOf`.
     template <typename IndexOf>
     static void appendIndices(const Array<ShapeKey>& keys, Array<MaterialIndex>& out, IndexOf indexOf);
@@ -146,6 +181,14 @@ public:
     Material* getShapeKeyMaterial(const StaticCompoundShapeView& shape, ShapeKey key) const;
     void getSubShapeMaterialIndices(const StaticCompoundShapeView& shape, const Array<std::uint32_t>& subShapeIds,
                                     Array<MaterialIndex>& out) const;
+    // Every shape key of the given instances: the instance key alone for a plain child
+    // shape, otherwise one key per key of the child container.
+    void getShapeKeysForSubShapes(const hk::StaticCompoundShape& shape, const std::uint32_t* subShapeIds,
+                                  int numSubShapeIds, ShapeKeyCollector& collector) const;
+    // Switches off every instance that uses one of the given sub-materials (found
+    // through the inverse mapping), e.g. once those materials have broken off.
+    void disableSubShapesOfMaterials(hk::StaticCompoundShape& shape, const MaterialIndex* materialIndices,
+                                     int numMaterialIndices) const;
 };
 
 class ListShapeMaterial : public MultiMaterial {
@@ -156,6 +199,13 @@ public:
     Material* getShapeKeyMaterial(const ShapeHeader& shape, ShapeKey key) const;
     void getSubShapeMaterialIndices(const ShapeHeader& shape, const Array<ShapeKey>& keys,
                                     Array<MaterialIndex>& out) const;
+    // A list shape's sub-shape ids are its shape keys: they are reported as they are.
+    void getShapeKeysForSubShapes(const std::uint32_t* subShapeIds, int numSubShapeIds,
+                                  ShapeKeyCollector& collector) const;
+    // Disables every child that uses one of the given sub-materials (found through
+    // the inverse mapping).
+    void disableSubShapesOfMaterials(ShapeHeader& shape, const MaterialIndex* materialIndices,
+                                     int numMaterialIndices) const;
 };
 
 class ExtendedMeshMaterial : public MultiMaterial {
@@ -164,8 +214,16 @@ public:
     ExtendedMeshMaterial* duplicate() const;
     // Shape keys keep only their subpart bits.
     void convertShapeKeysToSubpartKeys(Array<ShapeKey>& keys) const;
+    // A sub-shape id is a subpart key whose low (per-subpart) bits hold the index of the
+    // subpart's last key: every key of the subpart is reported as one run.
+    void getShapeKeysForSubShapes(const std::uint32_t* subShapeIds, int numSubShapeIds,
+                                  ShapeKeyCollector& collector) const;
     MaterialIndex getSubShapeMaterialIndex(const ShapeHeader& shape, ShapeKey key) const;
     Material* getShapeKeyMaterial(const ShapeHeader& shape, ShapeKey key) const;
+    // Builds the inverse mapping (sub-shape ids = subpart keys), then stores in the
+    // low bits of each id the index of the subpart's last key, as
+    // getShapeKeysForSubShapes expects. `container` is the shape's key container.
+    void createInverseMapping(const ShapeHeader& shape, const hk::ShapeContainer* container);
 };
 
 } // namespace hk::breakable

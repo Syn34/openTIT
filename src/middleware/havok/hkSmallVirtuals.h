@@ -81,16 +81,58 @@ struct hkMemoryMeshMaterial {
     std::uint8_t pad0[0x8];
     StringPtr m_name;   // +0x8
     void** m_textures;   // +0xC
+    std::int32_t m_numTextures;   // +0x10
+    std::uint8_t pad14[0xC];
+    float m_colors[4][4];   // +0x20 diffuse, ambient, specular, emissive
 
+    // Same name, the very same textures in the same order and equal colours.
+    // `other` is null when the other material is not an hkMemoryMeshMaterial (the
+    // console checks its class type).
+    bool equals(const hkMemoryMeshMaterial* other) const;
     const char* getName() const;
     void* getTexture(int i) const;
     void setName(const char* name);
 };
 
+// hkMeshSectionCinfo: one section of a mesh shape as it is stored (0x20 bytes).
+struct hkMeshSectionCinfo {
+    const void* m_vertexBuffer;      // +0x00 hkMeshVertexBuffer
+    const void* m_material;          // +0x04 hkMeshMaterial
+    std::uint8_t m_primitiveType;    // +0x08 MeshPrimitiveUtil::PrimitiveType
+    std::int32_t m_numPrimitives;    // +0x0C
+    std::uint8_t m_indexType;        // +0x10 0: no index buffer
+    const void* m_indices;           // +0x14
+    std::int32_t m_vertexStartIndex; // +0x18
+    std::int32_t m_transformIndex;   // +0x1C
+};
+
+// hkMeshSection: a locked section, as handed to the caller.
+struct hkMeshSection {
+    std::uint8_t m_primitiveType;
+    std::int32_t m_numPrimitives;
+    std::int32_t m_numIndices;
+    std::int32_t m_vertexStartIndex;
+    std::int32_t m_transformIndex;
+    std::uint8_t m_indexType;
+    const void* m_indices;           // only with kAccessIndices
+    const void* m_vertexBuffer;      // only with kAccessVertexBuffer
+    const void* m_material;
+    std::int32_t m_sectionIndex;
+};
+
 struct hkMemoryMeshShape {
-    std::uint8_t pad0[0x2C];
+    // hkMeshShape::AccessFlags
+    static constexpr std::uint8_t kAccessIndices = 1;
+    static constexpr std::uint8_t kAccessVertexBuffer = 2;
+
+    std::uint8_t pad0[0x8];
+    const hkMeshSectionCinfo* m_sections;   // +0x08 (hkArray data)
+    std::uint8_t padC[0x2C - 0xC];
     StringPtr m_name;   // +0x2C
 
+    // Describes section `sectionIndex`; the index and vertex buffers are handed out
+    // only when `accessFlags` asks for them (indices only if the section has some).
+    void lockSection(int sectionIndex, std::uint8_t accessFlags, hkMeshSection& sectionOut) const;
     const char* getName() const;
     void setName(const char* name);
 };

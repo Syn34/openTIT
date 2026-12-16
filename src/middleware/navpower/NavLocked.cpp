@@ -172,42 +172,68 @@ void SpaceSetPos(SpaceRef* const* handle, const Vec3& pos) {
 }
 
 // ---- repulsors ------------------------------------------------------------------------
+// @func 0x006CC1E0 CreateRepulsor
+Repulsor* CreateRepulsor(const small3::SharedRef& spaceRef, const Vec3& pos, const Vec3& vel,
+                         const replay::RadiusData& radius, int32_t type, float multiplier,
+                         uint32_t identityFlags) {
+    NavLock lock;
+    NavigatorSettings* navigators = System().parts_8->Navigators();
+    replay::LogCreateRepulsor(reinterpret_cast<replay::SpaceHandle>(&spaceRef), navigators->field_1C, &pos,
+                              &vel, &radius, static_cast<uint32_t>(type), multiplier, identityFlags);
+    auto* space = const_cast<Space*>(spaces::SpaceOf(spaceRef));
+    if (!space) {
+        ++navigators->field_1C;  // keep the replay serials in step with a recorded run
+        return nullptr;
+    }
+    const Vec3 localPos = small3::TransformPoint(space->transform_7C, pos);
+    const Vec3 localVel = small3::TransformByRows(space->Rotation(), vel);
+    const Vec3 extent{radius.radius, radius.outerCushion, radius.innerCushion};
+    const float boxRadius = radius.radius + radius.outerCushion + radius.innerCushion;
+    // A repulsor blocks what it is: its blockage flags equal its identity flags.
+    auto* repulsor = new Repulsor(space, localPos, localVel, extent, boxRadius, identityFlags, identityFlags, nullptr);
+    repulsor->type_38 = static_cast<uint32_t>(type);
+    repulsor->bulk_34 = tune::g_limits.maxBulk;
+    repulsor->multiplier_3C = multiplier;
+    return repulsor;
+}
+
 // @func 0x006CC11C DestroyRepulsor
 void DestroyRepulsor(Repulsor* repulsor) {
     NavLock lock;
     if (!repulsor) return;
-    replay::LogDestroyRepulsor(repulsor->replayId_74);
+    replay::LogDestroyRepulsor(repulsor->id_74);
     delete repulsor;
 }
 
 // @func 0x006CC510 Repulsor::SetVel
 void Repulsor::SetVel(const Vec3& worldVel) {
     NavLock lock;
-    replay::LogRepulsorSetVel(replayId_74, &worldVel);
-    vel_1C = small3::TransformByRows(space_8->Rotation(), worldVel);
+    replay::LogRepulsorSetVel(id_74, &worldVel);
+    velocity_1C = small3::TransformByRows(space_8->Rotation(), worldVel);
 }
 
 // @func 0x006CD060 Repulsor::SetPos
 void Repulsor::SetPos(const Vec3& worldPos) {
     NavLock lock;
-    replay::LogRepulsorSetPos(replayId_74, &worldPos);
-    pos_10 = small3::TransformPoint(space_8->transform_7C, worldPos);
-    const float r = boxRadius_4C;
-    const float bounds[6] = {pos_10.x - r, pos_10.y - r, pos_10.z - r, pos_10.x + r, pos_10.y + r, pos_10.z + r};
-    sap::UpdateBox(*broadphase_C, box_54->ends, bounds);
+    replay::LogRepulsorSetPos(id_74, &worldPos);
+    position_10 = small3::TransformPoint(space_8->transform_7C, worldPos);
+    const Vec3& p = position_10;
+    const float r = radius_4C;
+    const float bounds[6] = {p.x - r, p.y - r, p.z - r, p.x + r, p.y + r, p.z + r};
+    sap::UpdateBox(*axes_C, box_54->ends, bounds);
 }
 
 // @func 0x006CC778 Repulsor::SetBulk
 void Repulsor::SetBulk(float bulk) {
     NavLock lock;
-    replay::LogRepulsorSetBulk(replayId_74, bulk);
+    replay::LogRepulsorSetBulk(id_74, bulk);
     bulk_34 = bulk;
 }
 
 // @func 0x006CC018 Repulsor::SetRadiusData
 void Repulsor::SetRadiusData(const replay::RadiusData* data) {
     NavLock lock;
-    replay::LogRepulsorSetRadiusData(replayId_74, data);
+    replay::LogRepulsorSetRadiusData(id_74, data);
     replay::RadiusData valid;
     tune::ValidateRadiusData(&valid, data);
     radius_28 = valid.radius;
@@ -218,7 +244,7 @@ void Repulsor::SetRadiusData(const replay::RadiusData* data) {
 // @func 0x006CC6AC Repulsor::SetRepulsorType
 void Repulsor::SetRepulsorType(int32_t type) {
     NavLock lock;
-    replay::LogRepulsorSetRepulsorType(replayId_74, static_cast<uint32_t>(type));
+    replay::LogRepulsorSetRepulsorType(id_74, static_cast<uint32_t>(type));
     if (static_cast<uint32_t>(type) > 15) {
         async::ReportError("RepulsorType value of %d outside of valid range from %d to %d\n", type, 0,
                            15);
@@ -230,14 +256,14 @@ void Repulsor::SetRepulsorType(int32_t type) {
 // @func 0x006CC5FC Repulsor::SetMultiplier
 void Repulsor::SetMultiplier(float multiplier) {
     NavLock lock;
-    replay::LogRepulsorSetMultiplier(replayId_74, multiplier);
+    replay::LogRepulsorSetMultiplier(id_74, multiplier);
     multiplier_3C = multiplier;
 }
 
 // @func 0x006CC44C Repulsor::SetIdentityFlags
 void Repulsor::SetIdentityFlags(uint32_t flags) {
     NavLock lock;
-    replay::LogRepulsorSetIdentityFlags(replayId_74, flags);
+    replay::LogRepulsorSetIdentityFlags(id_74, flags);
     identityFlags_40 = flags;
 }
 

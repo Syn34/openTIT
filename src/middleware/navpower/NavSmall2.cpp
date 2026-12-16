@@ -18,7 +18,7 @@ struct SystemConfig {
     uint8_t sub38Byte8 = 0;   // original: system->sub_38->byte_8
     uint32_t sub38Word0 = 0;  // original: system->sub_38->field_0
     int32_t sub38Word4 = 0;   // original: system->sub_38->field_4
-    Context* current = nullptr;
+    const Context* current = nullptr;
     uint32_t recordSerial = 0;  // original: system->sub_8->sub_10->field_18
 };
 static SystemConfig g_config;
@@ -107,6 +107,7 @@ void SubIdBlock::AssignIds() {
     id_64 = ++counter_0;
 }
 
+void SetCurrentContext(const Context* context) { g_config.current = context; }
 const Context& CurrentContext() { return g_config.current ? *g_config.current : g_defaultContext; }
 // @func 0x0067A224 GetCurrentContextWord
 uint32_t GetCurrentContextWord() { return CurrentContext().word_4; }

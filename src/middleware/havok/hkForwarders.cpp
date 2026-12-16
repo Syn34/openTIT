@@ -959,6 +959,22 @@ void StorageSkinnedMeshShape::getMeshSection(int index, MeshSection& sectionOut)
     sectionOut.count = section.count;
 }
 
+// @func 0x00A0D50C hkStorageSkinnedMeshShape::addMeshSection
+void StorageSkinnedMeshShape::addMeshSection(ReferencedObject* meshBuffer, std::uint16_t first, std::uint16_t count)
+{
+    if (meshBuffer)
+        meshBuffer->addReference();
+    m_meshSections.push_back(MeshSection{meshBuffer, first, count});
+}
+
+// The console bubble-sorts in place; a stable sort gives the same order.
+// @func 0x00A0D2F0 hkStorageSkinnedMeshShape::sortBoneSections
+void StorageSkinnedMeshShape::sortBoneSections()
+{
+    std::stable_sort(m_boneSections.begin(), m_boneSections.end(),
+                     [](const BoneSection& a, const BoneSection& b) { return a.firstBone < b.firstBone; });
+}
+
 // @func 0x00A0D1A8 hkStorageSkinnedMeshShape::addBoneSection
 void StorageSkinnedMeshShape::addBoneSection(const BoneSection& section)
 {

@@ -1,6 +1,7 @@
 // NavPower helpers ported in round 13: owned heap blocks, resizable record buffers,
 // optional-object release and small accessors.
 #pragma once
+#include "middleware/navpower/NavReplayIdMap.h"
 
 #include <cstdint>
 
@@ -81,6 +82,7 @@ struct Segment {
     small::Vec3 a, b;
 };
 float SqDistancePointToSegment(const small::Vec3& p, const Segment& seg);
+float DistancePointToSegment(const small::Vec3& p, const Segment& seg);
 float DistancePointToSegment(const small::Vec3& p, const Segment& seg);
 // Closest point of segment a-b to p. Returns 8 when it is the start point, 4 when it is the
 // end point, 0 when it lies inside the segment.
@@ -234,12 +236,11 @@ int32_t FarthestPointFromLine(const small::Vec3* points, int32_t count);
 struct EmptyBaseF2C750 {
     virtual ~EmptyBaseF2C750() = default;
 };
-struct BufferPairF2C740 : EmptyBaseF2C750 {
-    r8::HeapBuffer first_4;
-    uint32_t category_10 = 0;
-    r8::HeapBuffer second_14;
-    uint32_t category_20 = 0;
-    ~BufferPairF2C740() override;
+// Replay maps of the mover module (vtable 0x00F2C740): replay id -> mover / repulsor.
+struct MoverReplayMaps : EmptyBaseF2C750 {
+    replay::ReplayIdMap movers_4;
+    replay::ReplayIdMap repulsors_14;
+    ~MoverReplayMaps() override;
     static void operator delete(void* p) { small::FreeNavObject(p); }
 };
 // (TwinBufferOwners is r23::FrameHistory.)

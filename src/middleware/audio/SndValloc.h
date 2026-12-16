@@ -12,7 +12,7 @@
 namespace snd { struct GrainList; }
 
 namespace snd::hand { struct SoundInstance; }
-namespace snd::r16 { struct SamplerEnvelope; struct VoiceEffectRecord; }
+namespace snd::r16 { struct SamplerEnvelope; struct VoiceEffectRecord; struct BrbSource; }
 
 namespace snd::valloc {
 
@@ -167,7 +167,9 @@ struct Mp3VoiceParams {
     VoiceOutputParams output_7C;  // used when the voice has no separate filter host
 };
 extern uint32_t g_voiceDataBase;               // NOTE: 0x011D8910, base of voice data offsets
-extern const void* g_voiceTypeClasses[5];      // NOTE: 0x00F8E890, plugin class per voice type
+// The synth's rack units (s_rackUnits, NOTE: 0x00F8E890): the sampler units by voice type
+// (0..4), then the bus/master units; index 9 is the primary mastering unit.
+extern r16::BrbSource* g_rackUnits[10];
 extern uint8_t g_voiceRoutingMode;             // NOTE: 0x011D8864, sets routing bits 0x30
 // snd_SynthSetVoiceData: points a voice at its data (`dataOffset`/`size` in voice data
 // memory, `loopAddress` absolute or 0) and fills the plugin parameter blocks for its type:

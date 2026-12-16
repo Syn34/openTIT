@@ -106,6 +106,8 @@ void EdgeSegment::CollectSplitPoints(float tolerance, float maxDistance, const B
 }  // namespace navpower::spatial
 
 namespace navpower::area {
+// Shortest distance between the segments a0-a1 and b0-b1 (defined below; also used by strip links).
+float SegmentDistance(const small::Vec3& a0, const small::Vec3& a1, const small::Vec3& b0, const small::Vec3& b1);
 
 using obstacles::Obstacle;
 using small::Vec3;
@@ -491,25 +493,6 @@ void SplitAgainst(const AreaPtrList& areas, const AreaPtrList& others, float tol
 
 // ---- bridging facing seam edges ------------------------------------------------------------
 
-// @func 0x0066A514 SegmentDistance
-// Shortest distance between the segments a0-a1 and b0-b1: the closest points of the two
-// lines when both fall inside the segments, otherwise the closest end-to-segment distance.
-float SegmentDistance(const Vec3& a0, const Vec3& a1, const Vec3& b0, const Vec3& b1) {
-    const Vec3 u = Sub(a1, a0), v = Sub(b1, b0), w = Sub(a0, b0);
-    const float uu = Dot(u, u), uv = Dot(u, v), vv = Dot(v, v), uw = Dot(u, w), vw = Dot(v, w);
-    const float denominator = uu * vv - uv * uv;
-    if (denominator > kTinyLength) {
-        const float s = (uv * vw - vv * uw) / denominator;
-        const float t = (uu * vw - uv * uw) / denominator;
-        if (s >= 0.0f && s <= 1.0f && t >= 0.0f && t <= 1.0f)
-            return std::sqrt(DistSq(Lerp(a0, u, s), Lerp(b0, v, t)));
-    }
-    const float best = std::min(std::min(r13::SqDistancePointToSegment(a0, {b0, b1}),
-                                         r13::SqDistancePointToSegment(a1, {b0, b1})),
-                                std::min(r13::SqDistancePointToSegment(b0, {a0, a1}),
-                                         r13::SqDistancePointToSegment(b1, {a0, a1})));
-    return std::sqrt(best);
-}
 
 // Two seam edges that face each other across a gap, and how well they match.
 struct SeamMatch {  // 0x14 bytes
@@ -857,6 +840,26 @@ void StitchSeams(Graph& graph, PlanLayerTable& planner, AreaPtrList& ownSeams, A
 }
 
 }  // namespace
+
+// @func 0x0066A514 SegmentDistance
+// Shortest distance between the segments a0-a1 and b0-b1: the closest points of the two
+// lines when both fall inside the segments, otherwise the closest end-to-segment distance.
+float SegmentDistance(const small::Vec3& a0, const small::Vec3& a1, const small::Vec3& b0, const small::Vec3& b1) {
+    const Vec3 u = Sub(a1, a0), v = Sub(b1, b0), w = Sub(a0, b0);
+    const float uu = Dot(u, u), uv = Dot(u, v), vv = Dot(v, v), uw = Dot(u, w), vw = Dot(v, w);
+    const float denominator = uu * vv - uv * uv;
+    if (denominator > kTinyLength) {
+        const float s = (uv * vw - vv * uw) / denominator;
+        const float t = (uu * vw - uv * uw) / denominator;
+        if (s >= 0.0f && s <= 1.0f && t >= 0.0f && t <= 1.0f)
+            return std::sqrt(DistSq(Lerp(a0, u, s), Lerp(b0, v, t)));
+    }
+    const float best = std::min(std::min(r13::SqDistancePointToSegment(a0, {b0, b1}),
+                                         r13::SqDistancePointToSegment(a1, {b0, b1})),
+                                std::min(r13::SqDistancePointToSegment(b0, {a0, a1}),
+                                         r13::SqDistancePointToSegment(b1, {a0, a1})));
+    return std::sqrt(best);
+}
 
 // @func 0x00622740 ConnectToNeighbourGraphs
 // Joins the graph to the graphs within the planner's connection distance (by default the

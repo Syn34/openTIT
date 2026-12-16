@@ -113,4 +113,9 @@ void updateShapeCollectionFilter(AgentNnEntry& entry, const CollisionInput& inpu
 void processTrackContinuous(AgentNnTrack& track, const ProcessCollisionInput& input, ProcessCollisionOutput& output,
                             const std::function<void(AgentNnEntry&, const ProcessCollisionOutput&)>& onToi);
 
+// hkpSimulation::processAgentCollideDiscrete: runs one pair's agent for the step and
+// hands any contacts it produced to the pair's contact manager.
+void processAgentCollideDiscrete(AgentNnEntry& entry, const ProcessCollisionInput& input,
+                                 ProcessCollisionOutput& output);
+
 } // namespace hk

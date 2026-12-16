@@ -313,7 +313,7 @@ void Mover::EnableRepulsor(bool enable) {
                                        radius, tune.repulsorBlockageFlags_78, tune.repulsorIdentityFlags_7C,
                                        this);  // NOTE: the original passes the handle base (mover + 8)
     agent_138.repulsor_60 = body;
-    body->field_38 = static_cast<uint32_t>(tune.repulsorType_20);
+    body->type_38 = static_cast<uint32_t>(tune.repulsorType_20);
     body->bulk_34 = tune.bulk_14;
 
     // The body tracks the mover's area through a weak reference.

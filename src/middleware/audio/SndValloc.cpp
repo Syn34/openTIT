@@ -1063,7 +1063,7 @@ void ReapplyStreamGrain(uint32_t handle, SoundInstance* owner, const snd::GrainL
 namespace snd::valloc {
 
 uint32_t g_voiceDataBase = 0;
-const void* g_voiceTypeClasses[5] = {};
+r16::BrbSource* g_rackUnits[10] = {};
 uint8_t g_voiceRoutingMode = 0;
 
 namespace {
@@ -1168,7 +1168,7 @@ int32_t SynthSetVoiceData(SynthVoiceContext* ctx, uint32_t dataOffset, uint32_t 
         ErrorPrintf("SCREAM ERROR: THIS SYSTEM ONLY SUPPORTS ADPCM, MP3, AND PCMI16 VOICE DATA! (NOT %d)\n", type);
         return 0;
     }
-    if (!g_voiceTypeClasses[pluginType]) {
+    if (!g_rackUnits[pluginType]) {
         ErrorPrintf("snd_SynthSetVoiceData(): Synth not initialized to play voices of type %d!\n", pluginType);
         return 0;
     }

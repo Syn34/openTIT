@@ -175,8 +175,7 @@ void ConstraintCollisionFilter::constraintRemovedCallback(sly::physics::Constrai
         return;
     if (childFilter() && !world->FilterAccepts(a->FilterInfo(), b->FilterInfo()))
         return;
-    world->LockCriticalOperations();
-    world->UnlockCriticalOperations();
+    world->ReenableCollisionBetween(a, b);
 }
 
 // @func 0x009081A8 hkpConstraintCollisionFilter::constraintBreakingCallback

@@ -1,6 +1,8 @@
 #include "middleware/havok/hkSmallVirtuals.h"
+#include "middleware/havok/hkVertexFormat.h"
 #include "middleware/havok/hkShapeContainer.h"
 #include <cstddef>
+#include <cstring>
 
 #include <cfloat>
 
@@ -80,6 +82,49 @@ const char* hkMemoryMeshMaterial::getName() const
 void* hkMemoryMeshMaterial::getTexture(int i) const
 {
     return m_textures[i];
+}
+
+// @func 0x00A08500 hkMemoryMeshMaterial::equals
+bool hkMemoryMeshMaterial::equals(const hkMemoryMeshMaterial* other) const
+{
+    if (!other)
+        return false;
+    const char* name = m_name.cString();
+    const char* otherName = other->m_name.cString();
+    if ((name == nullptr) != (otherName == nullptr))
+        return false;
+    if (name && std::strcmp(name, otherName) != 0)
+        return false;
+    if (m_numTextures != other->m_numTextures)
+        return false;
+    for (int i = m_numTextures - 1; i >= 0; --i) {
+        if (m_textures[i] != other->m_textures[i])
+            return false;
+    }
+    for (int c = 0; c < 4; ++c) {
+        for (int k = 0; k < 4; ++k) {
+            if (m_colors[c][k] != other->m_colors[c][k])
+                return false;
+        }
+    }
+    return true;
+}
+
+// @func 0x00A08B94 hkMemoryMeshShape::lockSection
+void hkMemoryMeshShape::lockSection(int sectionIndex, std::uint8_t accessFlags, hkMeshSection& sectionOut) const
+{
+    const hkMeshSectionCinfo& section = m_sections[sectionIndex];
+    sectionOut.m_primitiveType = section.m_primitiveType;
+    sectionOut.m_numPrimitives = section.m_numPrimitives;
+    sectionOut.m_numIndices = hk::MeshPrimitiveUtil::calculateNumIndices(
+        hk::MeshPrimitiveUtil::PrimitiveType(section.m_primitiveType), section.m_numPrimitives);
+    sectionOut.m_vertexStartIndex = section.m_vertexStartIndex;
+    sectionOut.m_indexType = section.m_indexType;
+    sectionOut.m_transformIndex = section.m_transformIndex;
+    sectionOut.m_vertexBuffer = (accessFlags & kAccessVertexBuffer) ? section.m_vertexBuffer : nullptr;
+    sectionOut.m_indices = ((accessFlags & kAccessIndices) && section.m_indexType != 0) ? section.m_indices : nullptr;
+    sectionOut.m_material = section.m_material;
+    sectionOut.m_sectionIndex = sectionIndex;
 }
 
 // @func 0x00A08B58 hkMemoryMeshShape::getName

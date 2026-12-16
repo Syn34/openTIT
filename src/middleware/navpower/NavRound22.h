@@ -10,6 +10,7 @@ namespace navpower::debugdraw { struct Colour; }
 #include "middleware/navpower/NavAsync.h"
 #include "middleware/navpower/NavRound18.h"
 #include "middleware/navpower/NavSpatial.h"
+#include "middleware/navpower/NavReplayIdMap.h"
 #include "middleware/navpower/NavReplaySpecs.h"
 #include "middleware/navpower/NavRefs.h"
 #include "middleware/navpower/NavSmall3.h"
@@ -342,18 +343,11 @@ class RecordReader;
 bool PlayMoverSystemParams(RecordReader& r);
 
 // Replay id -> live object maps kept by the mover / navigator modules.
-struct ReplayIdMap {
-    struct Entry {
-        uint32_t replayId;
-        void* object;
-    };
-    Entry* data = nullptr;
-    int32_t count = 0;
-    void* Find(uint32_t replayId) const;  // null when the id is unknown
-};
-extern ReplayIdMap* g_moverReplayIds;      // NOTE: system->+8->+0x10->+0x1C->+4
-extern ReplayIdMap* g_navigatorReplayIds;  // NOTE: system->+8->+0xC->+0x34
-extern ReplayIdMap* g_repulsorReplayIds;   // NOTE: system->+8->+0xC->+0x44
+// Set while the owning module is started (MoverSettings / NavigatorSettings::Start).
+extern ReplayIdMap* g_moverReplayIds;      // system->+8->+0x10->+0x1C->+4
+extern ReplayIdMap* g_navigatorReplayIds;  // NavigatorSettings::navigators_34
+extern ReplayIdMap* g_repulsorReplayIds;   // NavigatorSettings::repulsors_44
+extern ReplayIdMap* g_linkReservationReplayIds;  // NavigatorSettings::ownedObjects_54
 
 // Playback of logged API calls: read the arguments, find the object by its replay id and
 // repeat the call. All return true. NOTE: the original makes the call even for an unknown
@@ -361,6 +355,10 @@ extern ReplayIdMap* g_repulsorReplayIds;   // NOTE: system->+8->+0xC->+0x44
 bool PlayMoverSetDebugName(RecordReader& r);
 bool PlayNavigatorSetDebugName(RecordReader& r);
 bool PlayNavigatorSetPos(RecordReader& r);
+bool PlayNavigatorGetPosAlongPath(RecordReader& r);
+bool PlayCreateNavigator(RecordReader& r);
+bool PlayNavigatorCalculateNextNCorners(RecordReader& r);
+bool PlayCreateLinkReservation(RecordReader& r);
 bool PlayMoverApplyClientMotion(RecordReader& r);
 bool PlayMoverGetDesiredMotion(RecordReader& r);
 bool PlayMoverTurnToEnd(RecordReader& r);

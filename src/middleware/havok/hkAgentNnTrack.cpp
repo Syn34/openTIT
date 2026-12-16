@@ -275,6 +275,21 @@ void processTrackContinuous(AgentNnTrack& track, const ProcessCollisionInput& in
     });
 }
 
+// @func 0x00943AF4 hkpSimulation::processAgentCollideDiscrete
+// NOTE: the console also points the input at the dispatcher's collision-quality info
+// for the entry's quality and skips the contact manager while a global "no contact
+// processing" switch is set; the port's input carries one quality.
+void processAgentCollideDiscrete(AgentNnEntry& entry, const ProcessCollisionInput& input,
+                                 ProcessCollisionOutput& output)
+{
+    output.reset();
+    if (!entry.agent || !entry.body[0] || !entry.body[1])
+        return;
+    entry.agent->processCollision(*entry.body[0], *entry.body[1], input, output);
+    if (output.numContactPoints() > 0 && entry.contactMgr)
+        static_cast<ContactMgr*>(entry.contactMgr)->processContact(entry.body[0], entry.body[1], input, &output);
+}
+
 // @func 0x009791F0 hkpEntityEntityBroadPhaseListener::addCollisionPair
 // @func 0x009791E8 hkpEntityEntityBroadPhaseListener::addCollisionPair (thunk)
 void EntityEntityBroadPhaseListener::addCollisionPair(const BroadPhaseHandlePair& pair)

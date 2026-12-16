@@ -315,6 +315,23 @@ public:
     void getPhantoms(std::vector<sly::physics::Phantom*>& phantomsOut) override;
     void addToWorld(sly::physics::World* world) override;
     void removeFromWorld() override;
+    // One wheel ray of the multithreaded vehicle job (hkpShapeRayCastCommand): the
+    // ray, the wheel filter word, the bodies it is cast against (the phantom's
+    // overlaps) and where its single closest result goes.
+    struct RayCastCommand {
+        ape::Vec3 from{};
+        ape::Vec3 to{};
+        std::uint32_t filterInfo = 0;
+        const void* collisionFilter = nullptr;   // the world's filter, when one is used
+        const std::vector<sly::physics::WorldObject*>* targets = nullptr;
+        WorldRayCastOutput* result = nullptr;
+        int resultsCapacity = 1;
+        int numResultsOut = 0;
+    };
+    // Fills one command per wheel into `commands` (outputs[i] receives wheel i's
+    // hit). Returns the number of commands, 0 when the phantom overlaps nothing.
+    int buildRayCastCommands(const VehicleInstance& vehicle, const void* collisionFilter,
+                             RayCastCommand* commands, WorldRayCastOutput* outputs) const;
     // A collide for a copy of the vehicle: it shares the phantom given (the first of
     // `phantoms`, as getPhantoms lists them), keeps this one's filter word and ignores
     // the new chassis.

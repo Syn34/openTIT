@@ -277,7 +277,8 @@ struct MoverPosRecordList {
     const MoverPosRecord* records;
     int32_t count;
 };
-void LogMoverReplayPosRecords(const small::SimpleFields* space, const MoverPosRecordList* list);
+// `spaceId`: id of the space (-1: none).
+void LogMoverReplayPosRecords(int32_t spaceId, const MoverPosRecordList* list);
 
 void LogCheckTriangleFit(SpaceHandle space, const Triangle* tri, float height, uint32_t layer, const PathSpec* spec);
 

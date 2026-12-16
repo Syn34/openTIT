@@ -200,32 +200,6 @@ Vec4 QuatBlend::Evaluate(float t) const {
     return {q.x / len, q.y / len, q.z / len, q.w / len};
 }
 
-// @func 0x0060FF28 EdgeCrossing::MapToOppositeEdge
-Vec3 EdgeCrossing::MapToOppositeEdge(const Vec3& p) const {
-    auto distToSegment = [](const Vec3& q, const Vec3& a, const Vec3& b) {
-        const Vec3 d = {b.x - a.x, b.y - a.y, b.z - a.z};
-        const float len2 = Dot(d, d);
-        float t = len2 > 0.0f ? ((q.x - a.x) * d.x + (q.y - a.y) * d.y + (q.z - a.z) * d.z) / len2 : 0.0f;
-        t = std::fmax(0.0f, std::fmin(1.0f, t));
-        const Vec3 c = {a.x + d.x * t - q.x, a.y + d.y * t - q.y, a.z + d.z * t - q.z};
-        return std::sqrt(Dot(c, c));
-    };
-    const bool nearFirst = distToSegment(p, nearA_64, nearB_70) < distToSegment(p, farA_7C, farB_88);
-    const Vec3& srcA = nearFirst ? nearA_64 : farA_7C;
-    const Vec3& srcB = nearFirst ? nearB_70 : farB_88;
-    const Vec3& dstA = nearFirst ? farA_7C : nearA_64;
-    const Vec3& dstB = nearFirst ? farB_88 : nearB_70;
-    // Fraction along the source edge (unclamped; 0 for a degenerate edge).
-    const Vec3 d = {srcB.x - srcA.x, srcB.y - srcA.y, srcB.z - srcA.z};
-    const float len = std::sqrt(Dot(d, d));
-    float t = 0.0f;
-    if (len > 1.0842022e-19f) {
-        const Vec3 rel = {p.x - srcA.x, p.y - srcA.y, p.z - srcA.z};
-        t = Dot(d, rel) / (len * len);
-    }
-    return {dstA.x + t * (dstB.x - dstA.x), dstA.y + t * (dstB.y - dstA.y), dstA.z + t * (dstB.z - dstA.z)};
-}
-
 // @func 0x0067A9F0 ByteSwapBox
 void ByteSwapBox(uint32_t (&words)[6]) {
     for (uint32_t& w : words)
@@ -1439,22 +1413,14 @@ MoveInDirectionBehaviorObject* NewMoveInDirectionBehavior(const small3::Mat44& s
 
 // TODO(0x006B55E0 DecodeMoverRecord)
 bool DecodeMoverRecord(uint16_t, uint32_t, replay::ReplaySource*, void*) { return false; }
-// TODO(0x006C91F4 DecodeNavigatorRecord)
-bool DecodeNavigatorRecord(uint16_t, uint32_t, replay::ReplaySource*, void*) { return false; }
 
 // @func 0x006B3C48 DestroyMoverReplayObjects
-void DestroyMoverReplayObjects(r13::BufferPairF2C740& maps) {
-    struct Entry {
-        uint32_t replayId;
-        void* object;
-    };
-    const auto* movers = static_cast<const Entry*>(maps.first_4.data);
-    for (uint32_t i = 0; i < maps.first_4.count; ++i) DestroyMover(static_cast<Mover*>(movers[i].object));
-    maps.first_4.Release();
-    const auto* repulsors = static_cast<const Entry*>(maps.second_14.data);
-    for (uint32_t i = 0; i < maps.second_14.count; ++i)
-        api::DestroyRepulsor(static_cast<api::Repulsor*>(repulsors[i].object));
-    maps.second_14.Release();
+void DestroyMoverReplayObjects(r13::MoverReplayMaps& maps) {
+    for (int32_t i = 0; i < maps.movers_4.count; ++i) DestroyMover(static_cast<Mover*>(maps.movers_4.data[i].object));
+    maps.movers_4.Clear();
+    for (int32_t i = 0; i < maps.repulsors_14.count; ++i)
+        api::DestroyRepulsor(static_cast<api::Repulsor*>(maps.repulsors_14.data[i].object));
+    maps.repulsors_14.Clear();
 }
 
 namespace {
@@ -1466,12 +1432,10 @@ void StopNavigatorReplay() { api::System().parts_8->Navigators()->DestroyAll(); 
 }  // namespace
 
 // @func 0x006B4D6C CreateMoverReplayModule
-r13::BufferPairF2C740* CreateMoverReplayModule(ShutdownCallbacks* player) {
-    void* mem = r8::Memory().Allocate(sizeof(r13::BufferPairF2C740), r8::g_listCategory);
-    auto* maps = new (mem) r13::BufferPairF2C740();
-    maps->first_4 = {};
-    maps->second_14 = {};
-    maps->category_10 = maps->category_20 = r8::g_listCategory;
+r13::MoverReplayMaps* CreateMoverReplayModule(ShutdownCallbacks* player) {
+    void* mem = r8::Memory().Allocate(sizeof(r13::MoverReplayMaps), r8::g_listCategory);
+    auto* maps = new (mem) r13::MoverReplayMaps();
+    maps->movers_4.category = maps->repulsors_14.category = r8::g_listCategory;
     player->RegisterDecoder(replay::kCategoryMover, DecodeMoverRecord, StopMoverReplay, small::GetMoverCommandName,
                             1.0f);
     return maps;
@@ -1492,11 +1456,15 @@ void NavigatorSettings::Start() {
     constraintSolver_2C = false;
     field_14 = nextNavigatorId_18 = field_1C = field_20 = 0;
     navigatorCount_24 = repulsorCount_28 = 0;
+    replay::g_navigatorReplayIds = &navigators_34;
+    replay::g_repulsorReplayIds = &repulsors_44;
+    replay::g_linkReservationReplayIds = &ownedObjects_54;
 }
 
 // @func 0x006842C4 MoverSettings::Start
 void MoverSettings::Start() {
     replayObjects_1C = r23::CreateMoverReplayModule(r23::g_shutdownCallbacks);
+    replay::g_moverReplayIds = &replayObjects_1C->movers_4;
     field_2C = field_14 = field_18 = 0;
     moverCount_24 = 0;
     distributedSteeringUpdates_28 = false;
@@ -1958,6 +1926,10 @@ void SurfacePoint::EnterArea(const area::Area* area, const Vec3& edgeDir) {
 
 bool SurfacePoint::CanCross(const area::Area* neighbour) {
     if (!neighbour || Contains(first_2C, neighbour)) return false;
+    if (areaFilter) {
+        return small3::PassesFilter(*reinterpret_cast<const small3::Filterable*>(neighbour), areaFilter->obstacleMode,
+                                    areaFilter->obstacleBlockageFlags, areaFilter->areaUsageFlags);
+    }
     return owner_4C && static_cast<Mover*>(owner_4C)->CanEnterArea(neighbour);
 }
 
@@ -2669,7 +2641,7 @@ NavigatorGoal::NavigatorGoal(navpower::Space* space, const Vec3& pos, const repl
       body_A8(nullptr),
       targets_B0(space, tune.planLayer, tune.pathSpec, g_defaultTargetFlags) {
     space_8 = space;
-    list_1C8.category = r8::g_quadCategory;
+    wedges_1C8.category = r8::g_quadCategory;
     replayId_C = api::System().parts_8->Navigators()->nextNavigatorId_18++;
     tune::ValidateNavigatorTune(&tune_5C);
     const uint8_t flags[3] = {1, 1, 0};
@@ -2686,7 +2658,7 @@ NavigatorGoal::~NavigatorGoal() {
     SetBodyEnabled(false);
     if (trail_1E4) r8::Memory().Free(trail_1E4);
     trail_1E4 = nullptr;
-    list_1C8.Release();
+    wedges_1C8.Release();
     // targets_B0 is destroyed by the member destructor.
     if (buffer_10) r8::Memory().Free(buffer_10);
 }
@@ -2848,6 +2820,178 @@ void NavigatorSetGoalPos(NavigatorGoal* navigator, const Vec3& worldPos, const s
         target = nullptr;
     }
     navigator->SetTargetPos(small3::TransformPoint(space->transform_7C, worldPos), static_cast<WeakTarget*>(target));
+}
+
+// @func 0x006C4510 NavigatorGoal::PosInDirection
+bool NavigatorGoal::PosInDirection(const Vec3& localDir, float distance, Vec3* outPos, bool* outBlocked,
+                                   const void** outArea) {
+    SurfacePoint point;
+    point.areaFilter = &tune_5C.pathSpec;
+    point.first_2C.category = point.second_3C.category = r8::g_quadCategory;
+    point.Set(position_14, static_cast<area::Area*>(const_cast<void*>(targets_B0.ResolvedFirstArea())));
+    const bool onArea = point.area_10 && point.area_10->target_0;
+    if (onArea) {
+        const float len = std::sqrt(Dot(localDir, localDir));
+        const float inv = len > 1.0842022e-19f ? 1.0f / len : 0.0f;
+        point.Slide(Scaled(localDir, inv), distance);
+        *outPos = point.position_4;
+        *outBlocked = point.edgeMode_28 == 1;
+        *outArea = point.area_10 ? point.area_10->target_0 : nullptr;
+    }
+    ClearArray(point.second_3C);
+    ClearArray(point.first_2C);
+    if (point.area_10) ReleaseWeakProxy(point.area_10);
+    return onArea;
+}
+
+// @func 0x006C35B0 NavigatorGoal::SteeringUp
+Vec3 NavigatorGoal::SteeringUp(const area::Area* area) const {
+    Vec3 worldUp;
+    r22::GetSystemReferenceVector(&worldUp);
+    if (!area) return worldUp;
+    // NOTE: ids_30's sign bit marks the area kind that tune field_44 keeps on world up.
+    if (static_cast<int32_t>(area->ids_30) >= 0 && tune_5C.field_44) return worldUp;
+    const Vec3& c0 = area->Corner(0);
+    const Vec3& c1 = area->Corner(1);
+    const Vec3& cn = area->Corner(area->NormalVertex());
+    const Vec3 normal = NormalizedOrZero(Cross(Sub(c1, c0), Sub(cn, c0)));
+    const float cosLimit = std::cos(tune_5C.field_40 * 0.017453292f);
+    return Dot(normal, worldUp) > cosLimit ? worldUp : normal;
+}
+
+namespace {
+// Wraps an angle in degrees into [-180, 180].
+float WrapDegrees(float deg) {
+    if (deg < -180.0f) return deg + 360.0f;
+    if (deg > 180.0f) return deg - 360.0f;
+    return deg;
+}
+FreeWedge NormalizedWedge(FreeWedge w) {
+    w.fromDegrees = WrapDegrees(w.fromDegrees);
+    w.toDegrees = WrapDegrees(w.toDegrees);
+    if (w.fromDegrees > w.toDegrees) w.toDegrees += 360.0f;
+    return w;
+}
+}  // namespace
+
+// @func 0x006C39D4 NavigatorGoal::CollisionFreeWedges
+int32_t NavigatorGoal::CollisionFreeWedges(float speed, const Vec3& zeroDir, int32_t maxWedges, FreeWedge* wedges,
+                                           bool ignoreGoalCampers) {
+    if (maxWedges == 0 || !body_A8) return 0;
+    const auto* area = static_cast<const area::Area*>(targets_B0.ResolvedFirstArea());
+    if (!area) return 0;
+    constexpr FreeWedge kAllAround{-180.0f, 180.0f};
+
+    const Vec3 up = SteeringUp(area);
+    zeroAngleDir_1D8 = NormalizedOrZero(Sub(zeroDir, Scaled(up, Dot(zeroDir, up))));
+
+    RvoBody self{};
+    self.position_0 = position_14;
+    self.velocity_C = {speed, 0.0f, 0.0f};  // NOTE: the original passes the speed this way
+    self.radii_18[0] = tune_5C.radius;
+    self.radii_18[1] = self.radii_18[2] = tune_5C.radiusCushion * 0.5f;
+    self.moverId_24 = static_cast<int32_t>(replayId_C);
+
+    // Bodies overlapping ours that block us.
+    const Vec3 toGoal = Sub(resolvedTarget_2C, position_14);
+    const float goalDistSq = Dot(toGoal, toGoal);
+    std::vector<RvoBody> bodies;
+    const spatial::PodArray<sap::Box*>& overlaps = body_A8->box_54->overlaps_18;
+    for (int32_t i = 0; i < overlaps.count; ++i) {
+        const sap::Body& other = *overlaps.data[i]->owner_28;
+        if ((body_A8->identityFlags_40 & other.blockageFlags_44) == 0 || &other == body_A8) continue;
+        if (ignoreGoalCampers) {
+            const Vec3 d = Sub(position_14, other.position_10);
+            if (Dot(d, d) > goalDistSq) continue;
+            const Vec3 g = Sub(other.position_10, resolvedTarget_2C);
+            const float camp = other.radius_28 * 0.5f;
+            if (Dot(g, g) <= camp * camp) continue;
+        }
+        if (tune_5C.ignoreUpsideDownNeighbors && other.handle_58) {
+            // NOTE: the port's body handle is its mover.
+            Vec3 otherUp;
+            if (static_cast<const Mover*>(other.handle_58)->TryGetLinkedPosition(&otherUp) &&
+                Dot(up, otherUp) < -0.70710677f)
+                continue;
+        }
+        bodies.push_back(RvoBody{other.position_10, other.velocity_1C,
+                                 {other.radius_28, other.outerCushion_2C, other.innerCushion_30},
+                                 static_cast<int32_t>(other.id_74)});
+    }
+    if (bodies.empty()) {
+        wedges[0] = kAllAround;
+        return 1;
+    }
+
+    spatial::PodArray<HeadingArc> blocked;
+    blocked.category = r8::g_quadCategory;
+    const RvoBodyList others{bodies.data(), static_cast<int32_t>(bodies.size())};
+    BuildVelocityObstacles(self, up, zeroAngleDir_1D8, tune_5C.detectionRadius, tune_5C.detectionHeight, others,
+                           blocked, nullptr);
+    const int32_t arcCount = blocked.count;
+    int32_t result;
+    if (arcCount == 0) {
+        wedges[0] = kAllAround;
+        result = 1;
+    } else if (arcCount == 1 && blocked.data[0].to_0 - blocked.data[0].from_4 >= 6.2831855f) {
+        result = 0;  // every heading is blocked
+    } else if (arcCount == 1 && blocked.data[0].to_0 - blocked.data[0].from_4 <= 0.0009765625f) {
+        wedges[0] = kAllAround;
+        result = 1;
+    } else {
+        // The free wedges are the gaps between consecutive blocked arcs; the first wraps
+        // from the last arc round to the first.
+        constexpr float kRadToDeg = 57.29578f;
+        std::vector<FreeWedge> gaps(static_cast<size_t>(arcCount));
+        for (int32_t i = 0; i < arcCount; ++i) {
+            const HeadingArc& before = blocked.data[(i + arcCount - 1) % arcCount];
+            gaps[size_t(i)] = {before.to_0 * kRadToDeg, blocked.data[i].from_4 * kRadToDeg};
+        }
+        gaps[0] = NormalizedWedge(gaps[0]);
+        if (arcCount > 1) gaps[1] = NormalizedWedge(gaps[1]);
+        result = std::min(arcCount, maxWedges);
+        if (arcCount > 1 && result > 1 && gaps[0].fromDegrees > gaps[1].fromDegrees) {
+            // Keep the wedges sorted: the wrapping one goes last.
+            for (int32_t i = 0; i < result - 1; ++i) wedges[i] = gaps[size_t(i + 1)];
+            wedges[result - 1] = gaps[0];
+        } else {
+            for (int32_t i = 0; i < result; ++i) wedges[i] = gaps[size_t(i)];
+        }
+    }
+    blocked.Release();
+    return result;
+}
+
+// @func 0x006C1230 NavigatorCalculateCollisionFreeWedges
+int32_t NavigatorCalculateCollisionFreeWedges(NavigatorGoal* navigator, float speed, const Vec3& dirOfZeroAngle,
+                                              int32_t maxNumWedges, FreeWedge* wedges,
+                                              const replay::NavWedgeSpec* spec) {
+    api::NavLock lock;
+    replay::LogCalculateCollisionFreeWedges(navigator->replayId_C, speed, &dirOfZeroAngle, maxNumWedges, spec);
+    const Vec3 localDir = small3::TransformByRows(navigator->space_8->Rotation(), dirOfZeroAngle);
+    const int32_t count =
+        navigator->CollisionFreeWedges(speed, localDir, maxNumWedges, wedges, spec->ignoreGoalCampers);
+    spatial::PodArray<FreeWedge>& kept = navigator->wedges_1C8;
+    kept.count = 0;
+    kept.Reserve(count);
+    for (int32_t i = 0; i < count; ++i) kept.PushBack(wedges[i]);
+    return count;
+}
+
+// @func 0x006C15AC NavigatorGetPosInDirection
+bool NavigatorGetPosInDirection(NavigatorGoal* navigator, const Vec3& dir, float distance, PosInDirectionResult* out) {
+    api::NavLock lock;
+    replay::LogNavigatorGetPosInDirection(navigator->replayId_C, &dir, distance);
+    const area::Space* space = navigator->space_8;
+    const Vec3 localDir = small3::TransformByRows(space->Rotation(), dir);
+    Vec3 pos;
+    bool blocked = false;
+    const void* area = nullptr;
+    if (!navigator->PosInDirection(localDir, distance, &pos, &blocked, &area)) return false;
+    out->position_0 = small3::TransformPoint(space->toWorld_3C, pos);
+    out->blocked_C = blocked;
+    out->area_10.Set(space, static_cast<spaces::Trackable*>(const_cast<void*>(area)));
+    return true;
 }
 
 // @func 0x006C1E14 NavigatorGetArea

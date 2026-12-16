@@ -90,6 +90,18 @@ void ConstraintInstanceImpl::entityRemovedCallback(ConstrainedEntity* entity)
         removeConstraintImmediately(entity->world, this, true);
 }
 
+// @func 0x009110E8 hkpConstraintChainInstance::entityRemovedCallback
+void ConstraintChainInstanceImpl::entityRemovedCallback(ConstrainedEntity* entity)
+{
+    WorldLink* world = entity->world;
+    ++world->criticalOperationsLockCount;
+    if (world->removeAction && m_action)
+        world->removeAction(world, m_action);
+    removeConstraintFromCriticalLockedIsland(world, this);
+    if (--world->criticalOperationsLockCount == 0 && world->executePendingOperations)
+        world->executePendingOperations(world);
+}
+
 // @func 0x0090AC20 hkpConstraintInstance::setPriority
 void ConstraintInstanceImpl::setPriority(Priority priority)
 {
@@ -303,4 +315,24 @@ void IslandConstraintOwner::removeConstraintFromCriticalLockedIsland(ConstraintI
     hk::removeConstraintFromCriticalLockedIsland(constraint->entityA()->world, constraint);
 }
 
+// @func 0x009878CC hkPhysicsCommandMachineProcess
+void processPhysicsCommands(WorldLink* world, const PhysicsCommand* commands, int count)
+{
+    for (const PhysicsCommand* command = commands; command != commands + count; ++command) {
+        switch (command->type) {
+        case PhysicsCommand::AddConstraintToLockedIsland:
+            addConstraintToCriticalLockedIsland(world, command->constraint);
+            if (command->constraint->m_internal)
+                command->constraint->m_internal->callbackRequest |= command->callbackRequest;
+            break;
+        case PhysicsCommand::RemoveConstraintFromLockedIsland:
+            removeConstraintFromCriticalLockedIsland(world, command->constraint);
+            break;
+        default:
+            return;
+        }
+    }
+}
+
 } // namespace hk
+

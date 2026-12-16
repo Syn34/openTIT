@@ -5,6 +5,8 @@
 #include "middleware/havok/hkBaseSystem.h"
 #include "middleware/havok/hkMemory.h"
 #include "middleware/havok/hkWorldComponents.h"
+
+namespace hk::game_copies { void registerGameProductFeatures(); }
 #include "sly/save/SaveGame.h"
 #include "sly/physics/PhysicsWorld.h"
 #include "sly/components/Binocucom.h"
@@ -333,15 +335,17 @@ public:
 } // namespace
 
 // The game's hkProductFeatures selection: the optional physics components the
-// game links in. Of the seven registrations only the plain and continuous
-// simulations exist in the port; the others (0x0085F3C0, 0x00955694,
-// 0x009DD0EC, 0x008680E0, 0x00987BA4) register agents/serialisation features
-// the port's physics does not have.
+// game links in, in the original order: plain and continuous simulation, then
+// the five game-linked registrations (height-field agent 0x0085F3C0,
+// multithreaded simulation 0x00955694, accurate inertia tensors 0x009DD0EC,
+// 3-axis sweep 0x008680E0, tree broadphase 0x00987BA4) which
+// hk::game_copies::registerGameProductFeatures() runs.
 // @func 0x00491678 hkProductFeatures::initialize
 void HavokProductFeaturesInit()
 {
     hk::registerSimulation();
     hk::registerContinuousSimulation();
+    hk::game_copies::registerGameProductFeatures();
 }
 
 // A 1 MB solver buffer, the default memory system on the game's router, and the

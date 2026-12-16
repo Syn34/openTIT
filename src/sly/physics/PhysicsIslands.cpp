@@ -62,6 +62,7 @@ SimulationIsland::SimulationIsland(World* world)
 
 // The console frees its entity, action and constraint arrays here; the vectors do it.
 // @func 0x009868FC hkpSimulationIsland::~hkpSimulationIsland
+// @func 0x00987164 hkpSimulationIsland::~hkpSimulationIsland (deleting; the PC build deletes through unique_ptr)
 SimulationIsland::~SimulationIsland()
 {
     m_actions.clear();
@@ -233,8 +234,13 @@ void IslandManager::MergeInto(SimulationIsland* target, SimulationIsland* source
     target->m_active = target->m_active || source->m_active;
 }
 
-// Splits an island whose entities no longer form one connected group: each group
-// becomes its own island with the activation state of the original.
+// Splits an island whose entities no longer form one connected group: the biggest
+// group stays in the island (hkUnionFind::moveBiggestGroupToIndexZero), every other
+// group becomes a new island with the activation state of the original.
+// NOTE: the console also moves each group's agent entries into the new island's track
+// (the PC world keeps one track) and its actions and constraints (the PC actions are
+// not tied to islands for stepping); entity order inside a group is kept.
+// @func 0x00971608 hkpWorldOperationUtil::splitSimulationIsland
 void IslandManager::SplitIsland(SimulationIsland* island, const std::vector<IslandEdge>& edges)
 {
     IslandUnionFind groups(int(island->m_entities.size()));
@@ -243,7 +249,11 @@ void IslandManager::SplitIsland(SimulationIsland* island, const std::vector<Isla
 
     std::map<int, SimulationIsland*> islandOfGroup;
     std::vector<Body*> keep;
-    const int first = groups.Find(0);
+    int first = groups.Find(0);
+    for (int i = 1; i < groups.Count(); ++i) {
+        if (groups.GroupSize(i) > groups.GroupSize(first))
+            first = groups.Find(i);
+    }
     for (size_t i = 0; i < island->m_entities.size(); ++i) {
         Body* body = island->m_entities[i];
         const int group = groups.Find(int(i));
@@ -399,6 +409,34 @@ void WorldMemoryWatchDog::FreeHeapMemoryTillRequestedAmountIsAvailable(World& wo
                 if ((*it)->IsActive() == active)
                     order.push_back(it->get());
         level = nextLevel;
+    }
+}
+
+// @func 0x00982C38 hkpSimulationIsland::getRequiredSolverBufferSize
+int SimulationIsland::RequiredSolverBufferSize() const
+{
+    constexpr int kHeaderBytes = 0x90;
+    constexpr int kBytesPerEntity = 128;
+    return kHeaderBytes + kBytesPerEntity * int(m_entities.size());
+}
+
+// NOTE: on a multithreaded world the console also takes the broad phase's own buffer
+// need as a lower bound for the maximum.
+// @func 0x0092E168 hkpWorld::calcRequiredSolverBufferSize
+void WorldMemoryWatchDog::CalcRequiredSolverBufferSize(World& world, MemUsageInfo& infoOut)
+{
+    infoOut = MemUsageInfo{};
+    const auto& islands = IslandsOf(world).Islands();
+    for (auto it = islands.rbegin(); it != islands.rend(); ++it) {
+        SimulationIsland* island = it->get();
+        if (!island->IsActive())
+            continue;
+        const int size = island->RequiredSolverBufferSize();
+        infoOut.sumRuntimeBlockSize += size;
+        if (infoOut.maxRuntimeBlockSize < size) {
+            infoOut.maxRuntimeBlockSize = size;
+            infoOut.largestSimulationIsland = island;
+        }
     }
 }
 

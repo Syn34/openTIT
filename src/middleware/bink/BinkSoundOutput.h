@@ -19,6 +19,17 @@ SoundOutput* OpenPcSoundOutput(void* param);
 // Installs the PC output (bink::SetSoundSystem(OpenPcSoundOutput, nullptr)).
 bool InstallPcSoundOutput();
 
+// BinkOpenLibAudio: sets the output speaker layout (<= 2 -> that many, else 8) and
+// returns the open function for SetSoundSystem.
+SoundSystemOpen OpenLibAudio(uint32_t speakers);
+
+// Channel controls of the PC output (trackId ~0u = every track of the movie).
+// Pan runs 0..0x10000 (0x8000 centre); speaker volumes are linear, 1.0 = unity.
+void SetMovieSoundPan(const void* movie, uint32_t trackId, int32_t pan);
+bool SetMovieSoundOn(const void* movie, uint32_t trackId, bool on);
+bool PauseMovieSound(const void* movie, bool paused);
+void SetMovieSoundSpeakerVolumes(const void* movie, uint32_t trackId, const float* volumes, uint32_t count);
+
 // Mixes up to `frames` stereo frames of queued movie sound at `sampleRate` into `out`
 // (interleaved L/R, int16) and consumes them. Missing data is written as silence.
 // Returns the number of frames that carried movie sound.

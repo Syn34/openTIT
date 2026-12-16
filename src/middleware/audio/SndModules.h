@@ -24,7 +24,9 @@ struct ModuleLayout {
     uint32_t paramOffsets_28[32];  // byte offset of each slot's data (+1 sentinel)
     uint32_t stateOffsets_A8[32];
     uint32_t paramIds_128[31];
-    uint32_t stateIds_1A4[40];
+    uint32_t stateIds_1A4[31];
+    uint32_t sid_220;  // class id (top byte: class kind)
+    uint8_t pad_224[0x20];
     uint32_t instance_244;
     // Per link slot: index of its link pair in the params prefix and the value stored there.
     // NOTE: entry 0 is this instance's own pair; slot count unknown.

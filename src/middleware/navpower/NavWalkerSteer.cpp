@@ -281,7 +281,7 @@ Vec3 WalkerBehavior::RepulsionAcceleration(const SteeringObstacleList& obstacles
         const float closing = Dot3(dir, Minus(o.velocity_C, velocity));
         const float push = share * (outerPush + accel[0] + innerPush + damping * 0.7f * closing);
         // NOTE: the multiplier scales the running sum, as in the original.
-        acc = Times(Plus(acc, Times(dir, push)), o.body_24->field_3C);
+        acc = Times(Plus(acc, Times(dir, push)), o.body_24->multiplier_3C);
 
         if (!findDodge || !(push > strongest)) continue;
         // Dodge only a pusher ahead of us that is not getting out of the way.

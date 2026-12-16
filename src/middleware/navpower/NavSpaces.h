@@ -28,13 +28,12 @@ struct SpaceTable {
 // Spaces are destroyed through their virtual (deleting) destructor.
 using SpaceObject = navpower::Space;
 using SpaceState = navpower::SpaceRegistry;
-// NOTE: view of the NavPower system object (0x011AD9B8) as far as the space registry needs it.
+// The NavPower system object's (0x011AD9B8) space registry (+0x2C), space table (+0x50) and
+// resource manager (+0x54).
 struct SpaceSystem {
-    uint8_t pad_0[0x2C];
-    SpaceState* state_2C;
-    uint8_t pad_30[0x50 - 0x30];
-    SpaceTable* table_50;
-    navpower::ResourceManager* resources_54;  // NavResources.h
+    SpaceState* state_2C = nullptr;
+    SpaceTable* table_50 = nullptr;
+    navpower::ResourceManager* resources_54 = nullptr;  // NavResources.h
 };
 // The NavPower system object seen through SpaceSystem.
 SpaceSystem* System();

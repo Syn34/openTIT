@@ -27,6 +27,7 @@
 #include "sly/levels/ai/AIController.h"
 #include "sly/components/Components.h"
 #include "sly/components/PhysicsComponent.h"
+#include "sly/physics/PhysicsWorld.h"
 #include "sly/entity/Character.h"
 #include "sly/entity/TunableBlocks.h"
 #include "ape/world/ApeDrawObject.h"
@@ -173,9 +174,13 @@ void SkinWeaponMuzzle(entity::EntityComponent* skin, ape::Matrix34& muzzle, uint
     static_cast<WeaponComponent*>(skin)->MuzzleFrame(shot, slot, nullptr);
     muzzle = shot.frame;
 }
-// TODO(0x0091E100 hkpRigidBody transform): Havok bodies are not ported.
-ape::Matrix34 AttachPointTransform(const void*)
+// The attach point is a body of the entity's physics world; its frame is the
+// rigid body's transform (identity when the entity handed out nothing).
+ape::Matrix34 AttachPointTransform(const void* attachPoint)
 {
+    const auto* object = static_cast<const physics::WorldObject*>(attachPoint);
+    if (const physics::Body* body = object ? const_cast<physics::WorldObject*>(object)->AsBody() : nullptr)
+        return body->Transform();
     return ape::Matrix34{{1.0f, 0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f, 0.0f},
                          {0.0f, 0.0f, 0.0f, 1.0f}};
 }
@@ -199,16 +204,48 @@ const ape::Matrix34& PointInstanceTransform(void*)
 void TurretAimAt(entity::Entity*, const ape::Vec3&) {}
 bool TurretIsAimed(entity::Entity*) { return true; }
 
-// TODO(0x0089FE70 / 0x0091E100 / 0x0093FE00 / 0x0092F2A8): Havok bodies are
-// not ported; the interaction component works without its proximity body.
-void* CreateInteractionBody(const char*, const ape::Vec3&, entity::Entity*) { return nullptr; }
-// TODO(0x0092FFC8 / 0x0093FED8 / 0x007D4EA8)
-void ReleaseInteractionBody(void*) {}
+namespace {
+constexpr uint32_t kProp_OwnerType = 0xA734004Du;     // "OwnerType"
+constexpr uint32_t kProp_OwnerPtr = 0x91C7CF5Bu;      // "OwnerPtr"
+constexpr uint32_t kOwnerType_Entity = 0x7A30D7E3u;   // "Entity"
+constexpr uint32_t kInteractionLayer = 0x19;
+} // namespace
+
+void* CreateInteractionBody(const char* name, const ape::Vec3& position, entity::Entity* owner)
+{
+    physics::BodyInfo info;
+    info.shape = physics::Shape::MakeSphere(0.5f);
+    info.motionType = physics::MotionType::Fixed;
+    info.transform.translation = position;
+    info.filterInfo = physics::MakeFilterInfo(kInteractionLayer, 0);
+    auto* body = new physics::Body(info);
+    body->SetName(name);
+    body->SetProperty(kProp_OwnerType, kOwnerType_Entity);
+    body->SetProperty(kProp_OwnerPtr, reinterpret_cast<uintptr_t>(owner));
+    physics::EnsureWorld().Add(body);
+    return static_cast<physics::WorldObject*>(body);
+}
+
+void ReleaseInteractionBody(void* object)
+{
+    auto* body = static_cast<physics::WorldObject*>(object);
+    if (!body)
+        return;
+    if (physics::World* world = body->GetWorld())
+        world->Remove(body);
+    body->RemoveProperty(kProp_OwnerType);
+    body->RemoveProperty(kProp_OwnerPtr);
+    body->RemoveReference();
+}
 
 // TODO(Havok contact events): the buoyancy listener never receives events.
 void* ContactRemovedEventBody(const void*, int) { return nullptr; }
-// TODO(0x0091ECA8)
-void RigidBodySetPositionAndRotation(void*, const ape::Vec3&, const ape::Vec4&) {}
+void RigidBodySetPositionAndRotation(void* object, const ape::Vec3& position, const ape::Vec4& rotation)
+{
+    auto* body = object ? static_cast<physics::WorldObject*>(object)->AsBody() : nullptr;
+    if (body)
+        body->SetPositionAndRotation(position, rotation);
+}
 // The engine's procedural animation (ape/world/ApeProcAnim.h, 0x0057C408).
 void RenderNodeAnimate(float dt, void* renderNode, ape::Matrix34& out)
 {

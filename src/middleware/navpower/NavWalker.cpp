@@ -113,7 +113,7 @@ void WalkerBehavior::GatherObstacles(spatial::PodArray<SteeringObstacle>& out) {
         if (!toLocal) {
             const Vec3 d{selfPos.x - other.position_10.x, selfPos.y - other.position_10.y, selfPos.z - other.position_10.z};
             const float across = std::fabs(RotateByRows(currentToLocal, d).z);
-            if (!(across < selfReach + other.radius_28 + other.field_2C + other.field_30)) continue;
+            if (!(across < selfReach + other.radius_28 + other.outerCushion_2C + other.innerCushion_30)) continue;
             if (tune.ignoreUpsideDownMovers_118 && otherMover) {
                 small::Vec3 otherUp;
                 if (otherMover->TryGetLinkedPosition(&otherUp)) {
@@ -127,11 +127,11 @@ void WalkerBehavior::GatherObstacles(spatial::PodArray<SteeringObstacle>& out) {
         entry.position_0 = small3::TransformPoint(*toLocal, other.position_10);
         entry.velocity_C = RotateByRows(*toLocal, other.velocity_1C);
         entry.radii_18[0] = other.radius_28;
-        entry.radii_18[1] = other.field_2C;
-        entry.radii_18[2] = other.field_30;
+        entry.radii_18[1] = other.outerCushion_2C;
+        entry.radii_18[2] = other.innerCushion_30;
         entry.body_24 = &other;
         entry.flockId_28 = flockId;
-        entry.field_2C = other.field_38;
+        entry.field_2C = other.type_38;
         out.data[out.count++] = entry;
     }
 }

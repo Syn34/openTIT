@@ -12,7 +12,12 @@
 
 namespace navpower::spaces {
 
-SpaceSystem* System() { return reinterpret_cast<SpaceSystem*>(small::g_navSystem); }
+SpaceSystem* System() {
+    // Port: the space registry, space table and resource manager pointers of the system
+    // object live in their own singleton instead of at fixed offsets of g_navSystem.
+    static SpaceSystem system;
+    return &system;
+}
 
 namespace {
 // The counted object behind a space reference holds the space as its first member.

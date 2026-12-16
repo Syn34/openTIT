@@ -3,6 +3,7 @@
 #include "sly/entity/PhysicalEntity.h"
 #include "sly/entity/Character.h"
 #include "sly/components/PhysicsComponent.h"
+#include "sly/physics/PhysicsWorld.h"
 
 namespace sly {
 namespace entity {
@@ -14,19 +15,42 @@ void CharacterSetDefaultControl(Entity* character, bool enabled)
     (void)enabled;
 }
 
-// TODO(0x000B8028 Havok box body: hkpBoxShape 0x00899720, hkpRigidBody 0x0091E100)
+namespace {
+constexpr uint32_t kProp_OwnerType = 0xA734004Du;     // "OwnerType"
+constexpr uint32_t kProp_OwnerPtr = 0x91C7CF5Bu;      // "OwnerPtr"
+constexpr uint32_t kOwnerType_Entity = 0x7A30D7E3u;   // "Entity"
+constexpr uint32_t kBossBodyLayer = 3;
+constexpr uint8_t kBossBodyQuality = 9;
+} // namespace
+
 void* WestBossCreateBody(const ape::Vec3& halfExtents, const ape::Matrix34& transform, const char* name,
                          Entity* owner)
 {
-    (void)halfExtents;
-    (void)transform;
-    (void)name;
-    (void)owner;
-    return nullptr;
+    physics::BodyInfo info;
+    info.shape = physics::Shape::MakeBox(halfExtents);
+    info.motionType = physics::MotionType::Keyframed;
+    info.qualityType = kBossBodyQuality;
+    info.filterInfo = physics::MakeFilterInfo(kBossBodyLayer, 0);
+    auto* body = new physics::Body(info);
+    body->SetName(name);
+    body->SetProperty(kProp_OwnerType, kOwnerType_Entity);
+    body->SetProperty(kProp_OwnerPtr, reinterpret_cast<uintptr_t>(owner));
+    body->SetTransform(transform);
+    physics::EnsureWorld().Add(body);
+    return static_cast<physics::WorldObject*>(body);
 }
 
-// TODO(0x0092FFC8 / 0x0093FED8 / 0x007D4EA8 Havok world removal and release)
-void WestBossDestroyBody(void* body) { (void)body; }
+void WestBossDestroyBody(void* object)
+{
+    auto* body = static_cast<physics::WorldObject*>(object);
+    if (!body)
+        return;
+    if (physics::World* world = body->GetWorld())
+        world->Remove(body);
+    body->RemoveProperty(kProp_OwnerType);
+    body->RemoveProperty(kProp_OwnerPtr);
+    body->RemoveReference();
+}
 
 // Projectile spawn (SpawnProjectile, 0x000EDE30).
 Entity* SpawnBossProjectile(float speed, EntityDef* def, Entity* owner, const ape::Matrix34& frame,

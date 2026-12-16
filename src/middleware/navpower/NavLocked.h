@@ -14,6 +14,7 @@
 #include "middleware/navpower/NavMoverTypes.h"
 #include "middleware/navpower/NavRefs.h"
 #include "middleware/navpower/NavReplay.h"
+#include "middleware/navpower/NavReplayIdMap.h"
 #include "middleware/navpower/NavReplaySpecs.h"
 #include "middleware/navpower/NavRound13.h"
 #include "middleware/navpower/NavRound8.h"
@@ -88,17 +89,7 @@ struct PlannerSettings final : r23::Component {
     void Update() override;
 };
 // Heap array of (replay id, object) pairs kept by a module.
-struct IdObjectMap {
-    struct Entry {
-        uint32_t replayId;
-        void* object;
-    };
-    Entry* data = nullptr;
-    int32_t count = 0;
-    int32_t capacity = 0;
-    uint32_t category = 0;
-    void Clear();  // frees the storage
-};
+using IdObjectMap = replay::ReplayIdMap;
 struct NavigatorSettings final : r23::Component {
     // Navigator module object (vtable 0x00F2C9A8, 0x64 bytes); fields not listed start zeroed.
     spatial::PodArray<sap::SpaceNavigators*> spaces_4{};  // one per space with navigators
@@ -136,7 +127,7 @@ struct MoverSettings final : r23::Component {
     spatial::PodArray<r23::MoverRegistry*> registries_4{};  // mover module of every space
     uint8_t featureFlags_20[9] = {};  // heap block of 9 flags in the original
     uint32_t field_14 = 0, field_18 = 0;
-    r13::BufferPairF2C740* replayObjects_1C = nullptr;  // replay id -> mover / repulsor maps
+    r13::MoverReplayMaps* replayObjects_1C = nullptr;  // replay id -> mover / repulsor maps
     uint32_t field_2C = 0;
     int32_t moverCount_24 = 0;
     bool distributedSteeringUpdates_28 = false;
@@ -276,22 +267,11 @@ void SpaceSimulate(SpaceRef* const* handle, float simTime);
 extern bool g_simulating;  // NOTE: system +0x2C -> +0x10
 
 // ---- repulsors ------------------------------------------------------------------------
-struct Repulsor {
-    virtual ~Repulsor() = default;
-    Space* space_8 = nullptr;
-    sap::Axes* broadphase_C = nullptr;  // broadphase the repulsor's box lives in
-    Vec3 pos_10{};                      // space local
-    Vec3 vel_1C{};
-    float radius_28 = 0;        // RadiusData, validated
-    float outerCushion_2C = 0;
-    float innerCushion_30 = 0;
-    float bulk_34 = 0;
-    int32_t type_38 = 0;
-    float multiplier_3C = 0;
-    uint32_t identityFlags_40 = 0;
-    float boxRadius_4C = 0;              // half extent of the broadphase box
-    sap::Box* box_54 = nullptr;
-    uint32_t replayId_74 = 0;
+// A repulsor is a broadphase body that other bodies steer around (the merged view of the
+// original's repulsor object and sap::Body): radius data in radius_28/outerCushion_2C/
+// innerCushion_30, type_38, multiplier_3C, replay id = id_74.
+struct Repulsor : sap::Body {
+    using sap::Body::Body;
 
     // Locked API entry: moves the repulsor to a world position.
     void SetPos(const Vec3& worldPos);
@@ -303,6 +283,12 @@ struct Repulsor {
     void SetMultiplier(float multiplier);
     void SetIdentityFlags(uint32_t flags);
 };
+// Public API: creates a repulsor in a space at world `pos` moving at `vel`. Its broadphase
+// box half extent is the sum of the three radius values; it starts at the maximum bulk.
+// Returns null for a dead space handle (the repulsor serial is still consumed).
+Repulsor* CreateRepulsor(const small3::SharedRef& space, const Vec3& pos, const Vec3& vel,
+                         const replay::RadiusData& radius, int32_t type, float multiplier,
+                         uint32_t identityFlags);
 void DestroyRepulsor(Repulsor* repulsor);
 
 // ---- movers ---------------------------------------------------------------------------

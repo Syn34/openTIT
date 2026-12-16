@@ -706,9 +706,9 @@ void LogNavProbe(SpaceHandle space, const Vec3* startPos, const Vec3* dir, float
 }
 
 // @func 0x006B75A0 LogMoverReplayPosRecords
-void LogMoverReplayPosRecords(const small::SimpleFields* space, const MoverPosRecordList* list) {
+void LogMoverReplayPosRecords(int32_t spaceId, const MoverPosRecordList* list) {
     if (Recorder* rec = BeginSpec(kCategoryMover, 0x2E, small::GetMoverCommandName(0x2E))) {
-        rec->WriteU32("spaceID", static_cast<uint32_t>(small::GetIdOrInvalid(space)), 0);
+        rec->WriteU32("spaceID", static_cast<uint32_t>(spaceId), 0);
         rec->WriteU32("numRecords", static_cast<uint32_t>(list->count), 0);
         for (int32_t i = 0; i < list->count; ++i) {
             const MoverPosRecord& r = list->records[i];

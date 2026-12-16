@@ -45,6 +45,8 @@ struct WorldLink {
     // Asks the world to merge the islands of two entities a new constraint joins
     // (hkpWorldOperationUtil::mergeIslands, run once the critical section ends).
     void (*requestIslandMerge)(WorldLink*, ConstrainedEntity*, ConstrainedEntity*) = nullptr;
+    // Takes an action out of the world (hkpWorld::removeActionImmediately).
+    void (*removeAction)(WorldLink*, ReferencedObject*) = nullptr;
 };
 
 // hkpConstraintListener.
@@ -78,6 +80,7 @@ struct ModifierLink {
 struct ConstraintInternal {
     void* atoms = nullptr;                // +0x0C: the first atom the solver runs
     std::uint16_t atomsSize = 0;          // +0x10
+    std::uint8_t callbackRequest = 0;     // +0x12 solver callbacks asked for (bit set)
     std::uint8_t priority = 0;            // +0x13
 };
 
@@ -141,6 +144,7 @@ private:
     friend void removeConstraintFromOwner(WorldLink*, ConstraintInstanceImpl*);
     friend void addConstraintToCriticalLockedIsland(WorldLink*, ConstraintInstanceImpl*);
     friend void removeConstraintFromCriticalLockedIsland(WorldLink*, ConstraintInstanceImpl*);
+    friend void processPhysicsCommands(WorldLink*, const struct PhysicsCommand*, int);
 };
 
 // hkpConstraintChainInstance: a constraint over a chain of entities, stepped by an
@@ -150,6 +154,9 @@ class ConstraintChainInstanceImpl : public ConstraintInstanceImpl {
 public:
     using ConstraintInstanceImpl::ConstraintInstanceImpl;
     ~ConstraintChainInstanceImpl() override;
+    // Losing an entity takes the chain's action and the chain itself out of the world,
+    // in one critical section.
+    void entityRemovedCallback(ConstrainedEntity* entity) override;
 
     std::vector<ConstrainedEntity*> m_chainedEntities;         // +0x38 (each referenced)
     ReferencedObject* m_action = nullptr;                      // +0x44
@@ -195,6 +202,21 @@ ConstraintInstanceImpl* addConstraintImmediately(WorldLink* world, ConstraintIns
 // world's and the constraint's own added / removed callbacks.
 void addConstraintToCriticalLockedIsland(WorldLink* world, ConstraintInstanceImpl* constraint);
 void removeConstraintFromCriticalLockedIsland(WorldLink* world, ConstraintInstanceImpl* constraint);
+
+// hkpPhysicsCommand: work a solver job could not do itself (it may not change the
+// island's constraint lists), queued for the main thread.
+struct PhysicsCommand {
+    enum Type : std::uint8_t {
+        AddConstraintToLockedIsland = 0,     // + callback request bits to add
+        RemoveConstraintFromLockedIsland = 1,
+    };
+    Type type;
+    ConstraintInstanceImpl* constraint;
+    std::uint8_t callbackRequest = 0;
+};
+
+// hkPhysicsCommandMachineProcess: runs the commands in order (stops at an unknown one).
+void processPhysicsCommands(WorldLink* world, const PhysicsCommand* commands, int count);
 
 // hkpSimulationIsland's hkpConstraintOwner side: an island adds and removes constraints
 // through the world of the constraint's first entity.

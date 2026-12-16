@@ -296,6 +296,14 @@ public:
 
     const ape::Matrix34& Transform() const { return m_transform; }
     void SetTransform(const ape::Matrix34& transform);
+    // Moves the body, keeping its rotation (wakes it, like SetTransform).
+    void SetPosition(const ape::Vec3& position);
+    // Moves and turns the body in one go (rotation as a quaternion); wakes it.
+    void SetPositionAndRotation(const ape::Vec3& position, const ape::Vec4& rotation);
+    // Replaces the body's collision shape (hkpRigidBody::setShape). The world sees
+    // the new bounds at its next broad-phase update; the body is woken so its
+    // contacts are rebuilt against the new shape.
+    void ReplaceShape(const Shape& shape);
     const ape::Vec3& Position() const { return m_transform.translation; }
 
     MotionType GetMotionType() const { return m_motionType; }
@@ -319,8 +327,20 @@ public:
     // (hkpKeyFrameUtility::applyHardKeyFrame).
     void ApplyHardKeyFrame(const ape::Vec3& position, const ape::Vec4& rotation, float invDt);
 
-    // Wakes a sleeping body.
+    // Wakes a sleeping body (its island wakes with it at the next island check).
+    // @func 0x0091A4C8 hkpEntity::activate
     void Activate() { m_sleepTime = 0.0f; m_active = true; }
+    // Closing speed of two bodies at a contact: the normal component of A's point
+    // velocity minus B's (each body's linear velocity plus its spin about its centre of
+    // mass `comA` / `comB`). Negative when the bodies approach along the normal.
+    static float SeparatingVelocity(const Body& a, const Body& b, const ape::Vec3& comA, const ape::Vec3& comB,
+                                    const ape::Vec3& contactPosition, const ape::Vec3& contactNormal);
+    // Marks the body as rested, so its island may go to sleep at the next check
+    // (it still stays awake if it is moving or another body of the island is awake).
+    void RequestDeactivation();
+    // Marks every body of the body's (active) island as rested and queues the island
+    // for the end-of-step check, so the whole island goes to sleep together.
+    void Deactivate();
     // @func 0x0091A2A0 hkpEntity::isActive
     bool IsActive() const { return m_active; }
 
@@ -455,6 +475,10 @@ public:
     const ape::Matrix34& Transform() const { return m_transform; }
     // @func 0x00929E98 hkpShapePhantom::setTransform
     void SetTransform(const ape::Matrix34& transform) { m_transform = transform; }
+    // Moves a shape phantom, keeping its rotation (the overlaps follow at the next step;
+    // the console's extra AABB tolerance has no use here).
+    // @func 0x00929FDC hkpShapePhantom::setPosition
+    void SetPosition(const ape::Vec3& position) { m_transform.translation = position; }
 
     ape::Aabb WorldBounds() const override;
 
@@ -493,6 +517,9 @@ public:
 
     // Releases the storage of empty listener / overlap lists.
     void DeallocateInternalArrays();
+    // Sorts the overlap list into an order that does not depend on memory addresses
+    // (bodies by uid; the console sorts by broad-phase handle id).
+    void EnsureDeterministicOrder();
 
     void SetListener(const void* key, std::unique_ptr<PhantomListener> listener);
     void RemoveListener(const void* key);
@@ -588,6 +615,14 @@ public:
 
     const std::vector<Body*>& Bodies() const { return m_bodies; }
     const std::vector<Phantom*>& Phantoms() const { return m_phantoms; }
+    // Wakes every body whose bounds overlap `region` (hkpWorld::activateRegion).
+    void ActivateRegion(const ape::Aabb& region);
+    // Lets two bodies collide again after a filter stopped them
+    // (hkpWorld::reenableCollisionBetweenEntityPair). Queued while the world is
+    // locked. The console re-adds the broad-phase pair and agent at once; the PC
+    // world pairs overlapping bodies each step, so the pair is picked up by the
+    // next Step once the filter accepts it.
+    void ReenableCollisionBetween(Body* a, Body* b);
     // Re-runs a phantom's overlap query now (after its filter word changed),
     // firing its enter/leave listeners for objects it gained or lost.
     void RefreshPhantom(Phantom* phantom);

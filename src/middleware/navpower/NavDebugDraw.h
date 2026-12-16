@@ -56,6 +56,17 @@ void DrawAxes(const small3::Mat44& frame, const Vec3& origin);
 // port uses red, green and blue.
 extern Colour g_axisColours[3];
 
+// Draws a circle of `radius` around `centre` in the plane facing `normal`.
+void DrawCircleAt(const small3::Mat44& frame, const Vec3& centre, const Vec3& normal, float radius,
+                  const Colour& colour);
+// Draws an agent's radius and the outer edges of its two cushions as circles in the x/y
+// plane of `transform` (radius, radius + inner cushion, radius + both cushions).
+void DrawRadiusCircles(const small3::Mat44& frame, const small3::Mat44& transform, float radius,
+                       float outerCushion, float innerCushion);
+// NOTE: NavPower settings block 0x011AED78 (+0x00 / +0x10 / +0x20), written at runtime by code
+// not ported; the port uses white, yellow and orange.
+extern Colour g_radiusColours[3];
+
 // A box whose six bounds live elsewhere (e.g. tuning values): min x, y, z then max x, y, z.
 struct BoundRefs {
     const float* bounds[6];

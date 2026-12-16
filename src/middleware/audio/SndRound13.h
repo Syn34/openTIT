@@ -358,17 +358,6 @@ float PowF(float x, float y);
 // raise inexact) and sets errno to EDOM (invalid, divide by zero) or ERANGE.
 void MathRaise(uint32_t mask);
 
-// Note-length token ("<x>Q4", "<x>E2", "<x>M3", "<x>-1", ...): sets either a tick count
-// derived from the ticks-per-quarter value or a measure count.
-struct NoteLengthState {
-    uint8_t pad_0[0x58];
-    uint32_t ticks_58;
-    uint32_t measures_5C;
-    uint8_t pad_60[4];
-    uint16_t ticksPerQuarter_64;
-    void Parse(const char* token, uint8_t length);
-};
-
 // 989snd copy of the BRB report, printed through the installed print callback (muted
 // while g_brbMuted is set).
 using PrintFn = void (*)(const char* text);
@@ -377,12 +366,9 @@ extern uint32_t g_brbMuted;  // NOTE: 0x011D73C0
 void SndBrbReport(const char* message, int32_t severity);
 
 // Register command token "<G|L><index><op><value>" from a MIDI text event: G/g addresses
-// global register 0..63, L/l local register 0..3 of the owning sound; op is '=', '+' or '-'.
-struct RegisterCommandOwner {
-    uint8_t pad_0[0x60];
-    uint32_t soundHandle_60;
-};
-void ApplyRegisterCommand(RegisterCommandOwner* owner, const char* token, uint8_t length);
+// global register 0..63, L/l local register 0..3 of the sound `soundHandle`; op is '=',
+// '+' or '-'.
+void ApplyRegisterCommand(uint32_t soundHandle, const char* token, uint8_t length);
 
 // Bytes needed for a decode buffer: `frames` rounded up to the channel block, scaled by
 // the sample count per block, with optional 15% head room and per-channel headers.

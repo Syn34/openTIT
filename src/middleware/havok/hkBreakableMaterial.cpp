@@ -1,6 +1,12 @@
 // Breakable materials; see hkBreakableMaterial.h.
 #include "middleware/havok/hkBreakableMaterial.h"
 
+#include "middleware/havok/hkStaticCompoundShape.h"
+#include "middleware/havok/hkShapeContainer.h"
+#include "middleware/havok/hkSmallVirtuals.h"
+
+#include <cstring>
+
 #include "middleware/havok/hkMemory.h"
 #include "middleware/havok/hkReferencedObject.h"
 
@@ -180,6 +186,38 @@ void StaticCompoundMaterial::getSubShapeMaterialIndices(const StaticCompoundShap
     appendIndices(subShapeIds, out, [&](std::uint32_t id) { return shape.instanceMaterialIndices[id]; });
 }
 
+// @func 0x009188C8 hkpStaticCompoundShapeBreakableMaterial::getShapeKeysForSubShapes
+void StaticCompoundMaterial::getShapeKeysForSubShapes(const hk::StaticCompoundShape& shape,
+                                                      const std::uint32_t* subShapeIds, int numSubShapeIds,
+                                                      ShapeKeyCollector& collector) const
+{
+    for (int i = 0; i < numSubShapeIds; ++i) {
+        const std::uint32_t instanceIndex = subShapeIds[i];
+        const ShapeKey instanceKey = instanceIndex << m_numBitsPerSubpart;
+        const hk::ShapeContainer* container = shape.m_instances[instanceIndex].shape->getContainer();
+        if (!container) {
+            collector.addShapeKey(instanceKey);
+            continue;
+        }
+        for (ShapeKey key = container->getFirstKey(); key != hk::kInvalidShapeKey; key = container->getNextKey(key))
+            collector.addShapeKey(instanceKey | key);
+    }
+}
+
+// @func 0x00918C58 hkpStaticCompoundShapeBreakableMaterial::disableSubShapes
+void StaticCompoundMaterial::disableSubShapesOfMaterials(hk::StaticCompoundShape& shape,
+                                                         const MaterialIndex* materialIndices,
+                                                         int numMaterialIndices) const
+{
+    for (int i = numMaterialIndices - 1; i >= 0; --i) {
+        const InverseMapping::Descriptor& range = m_inverseMapping->m_descriptors[materialIndices[i]];
+        for (int k = range.numSubShapes - 1; k >= 0; --k) {
+            const std::uint32_t instanceIndex = m_inverseMapping->m_subShapeIds[range.firstSubShapeIndex + k];
+            shape.m_instances[instanceIndex].flags |= hk::StaticCompoundShape::kFlagInstanceDisabled;
+        }
+    }
+}
+
 // --- list shape --------------------------------------------------------------------
 
 // @func 0x00919AD0 hkpListShapeBreakableMaterial::getSubShapeMaterialIndex
@@ -202,6 +240,28 @@ void ListShapeMaterial::getSubShapeMaterialIndices(const ShapeHeader& shape, con
     appendIndices(keys, out, [&](ShapeKey key) { return list.childInfo[key].materialIndex; });
 }
 
+// @func 0x009198E0 hkpListShapeBreakableMaterial::getShapeKeysForSubShapes
+void ListShapeMaterial::getShapeKeysForSubShapes(const std::uint32_t* subShapeIds, int numSubShapeIds,
+                                                 ShapeKeyCollector& collector) const
+{
+    collector.addShapeKeys(subShapeIds, numSubShapeIds);
+}
+
+// @func 0x00919C98 hkpListShapeBreakableMaterial::disableSubShapes
+void ListShapeMaterial::disableSubShapesOfMaterials(ShapeHeader& shape, const MaterialIndex* materialIndices,
+                                                    int numMaterialIndices) const
+{
+    ShapeHeader* real = &shape;
+    if (real->type == kWrapperShapeType)
+        real = const_cast<ShapeHeader*>(static_cast<WrapperShapeView*>(real)->child);
+    auto& list = *reinterpret_cast<hk::small::hkpListShape*>(real);   // same console layout
+    for (int i = numMaterialIndices - 1; i >= 0; --i) {
+        const InverseMapping::Descriptor& range = m_inverseMapping->m_descriptors[materialIndices[i]];
+        for (int k = range.numSubShapes - 1; k >= 0; --k)
+            list.disableChild(int(m_inverseMapping->m_subShapeIds[range.firstSubShapeIndex + k]));
+    }
+}
+
 // --- extended mesh -----------------------------------------------------------------
 
 // @func 0x00919268 hkpExtendedMeshShapeBreakableMaterial::convertShapeKeysToSubpartKeys
@@ -210,6 +270,17 @@ void ExtendedMeshMaterial::convertShapeKeysToSubpartKeys(Array<ShapeKey>& keys) 
     const ShapeKey mask = 0xFFFFFFFFu << m_numBitsPerSubpart;
     for (int i = keys.size() - 1; i >= 0; --i)
         keys[i] &= mask;
+}
+
+// @func 0x00918FF0 hkpExtendedMeshShapeBreakableMaterial::getShapeKeysForSubShapes
+void ExtendedMeshMaterial::getShapeKeysForSubShapes(const std::uint32_t* subShapeIds, int numSubShapeIds,
+                                                    ShapeKeyCollector& collector) const
+{
+    const ShapeKey subpartMask = 0xFFFFFFFFu << m_numBitsPerSubpart;
+    for (int i = 0; i < numSubShapeIds; ++i) {
+        const std::uint32_t id = subShapeIds[i];
+        collector.addContiguousShapeKeys(id & subpartMask, int(id & ~subpartMask) + 1);
+    }
 }
 
 // The top bit of a key tells a shapes subpart (set) from a triangles subpart; the
@@ -228,6 +299,82 @@ MaterialIndex ExtendedMeshMaterial::getSubShapeMaterialIndex(const ShapeHeader& 
 Material* ExtendedMeshMaterial::getShapeKeyMaterial(const ShapeHeader& shape, ShapeKey key) const
 {
     return subMaterial(getSubShapeMaterialIndex(shape, key));
+}
+
+// --- inverse mapping ---------------------------------------------------------------
+
+// @func 0x00918050 hkpBreakableMultiMaterial::createInverseMapping
+void MultiMaterial::createInverseMapping(const hk::ShapeContainer* container,
+                                         const std::function<std::uint32_t(ShapeKey)>& subShapeIdOf,
+                                         const std::function<const Material*(ShapeKey)>& materialOf)
+{
+    if (!container)
+        return;
+    auto* mapping = new InverseMapping();
+    if (m_inverseMapping && m_inverseMapping != mapping)
+        m_inverseMapping->removeReference();
+    m_inverseMapping = mapping;
+
+    const int numMaterials = m_subMaterials.size();
+    for (int i = 0; i < numMaterials; ++i)
+        mapping->m_descriptors.pushBack(InverseMapping::Descriptor{0, 0});
+
+    for (ShapeKey key = container->getFirstKey(); key != hk::kInvalidShapeKey; key = container->getNextKey(key)) {
+        const std::uint32_t subShapeId = subShapeIdOf(key);
+        const Material* material = materialOf(key);
+        int materialIndex = numMaterials - 1;
+        while (materialIndex >= 0 && m_subMaterials[materialIndex] != material)
+            --materialIndex;
+        if (materialIndex < 0)
+            continue;
+
+        InverseMapping::Descriptor& range = mapping->m_descriptors[materialIndex];
+        Array<std::uint32_t>& ids = mapping->m_subShapeIds;
+        bool known = false;
+        for (int k = 0; k < range.numSubShapes && !known; ++k)
+            known = ids[range.firstSubShapeIndex + k] == subShapeId;
+        if (known)
+            continue;
+
+        // Insert at the end of this material's run; later runs move up by one.
+        const int at = range.firstSubShapeIndex + range.numSubShapes;
+        ids.pushBack(0);
+        for (int k = ids.size() - 1; k > at; --k)
+            ids[k] = ids[k - 1];
+        ids[at] = subShapeId;
+        ++range.numSubShapes;
+        for (int m = materialIndex + 1; m < numMaterials; ++m)
+            ++mapping->m_descriptors[m].firstSubShapeIndex;
+    }
+}
+
+// @func 0x009190C8 hkpExtendedMeshShapeBreakableMaterial::createInverseMapping
+void ExtendedMeshMaterial::createInverseMapping(const ShapeHeader& shape, const hk::ShapeContainer* container)
+{
+    const ShapeKey subpartMask = 0xFFFFFFFFu << m_numBitsPerSubpart;
+    MultiMaterial::createInverseMapping(
+        container, [&](ShapeKey key) { return key & subpartMask; },
+        [&](ShapeKey key) { return getShapeKeyMaterial(shape, key); });
+    if (!m_inverseMapping)
+        return;
+
+    const ExtendedMeshShapeView& mesh = lookThrough<ExtendedMeshShapeView>(shape);
+    Array<std::uint32_t>& ids = m_inverseMapping->m_subShapeIds;
+    for (int m = 0; m < m_inverseMapping->m_descriptors.size(); ++m) {
+        const InverseMapping::Descriptor& range = m_inverseMapping->m_descriptors[m];
+        for (int k = range.numSubShapes - 1; k >= 0; --k) {
+            std::uint32_t& id = ids[range.firstSubShapeIndex + k];
+            const std::uint32_t subpart = (id & 0x7FFFFFFFu) >> (32 - mesh.numBitsForSubpartIndex);
+            auto lastKeyOf = [](const auto& part) {
+                std::uint16_t lead;
+                std::memcpy(&lead, &part, sizeof lead);
+                return (lead & 1) ? part.numKeysIfFlagged - 1 : part.numKeys - 1;
+            };
+            const int lastKey = (id & 0x80000000u) ? lastKeyOf(mesh.shapesSubparts[subpart])
+                                                   : lastKeyOf(mesh.trianglesSubparts[subpart]);
+            id |= std::uint32_t(lastKey);
+        }
+    }
 }
 
 } // namespace hk::breakable

@@ -762,6 +762,30 @@ void RayCastWheelCollide::castSingleWheel(const VehicleInstance& vehicle, int wh
     worldCastRay(*world, input, collector);
 }
 
+// The console first puts the phantom's overlap list in deterministic order; the
+// PC phantom keeps its overlaps in world order already.
+// @func 0x00A01738 hkpVehicleRayCastWheelCollide::buildRayCastCommands
+int RayCastWheelCollide::buildRayCastCommands(const VehicleInstance& vehicle, const void* collisionFilter,
+                                              RayCastCommand* commands, WorldRayCastOutput* outputs) const
+{
+    if (!m_phantom || m_phantom->Overlaps().empty())
+        return 0;
+    const int numWheels = vehicle.m_numWheels;
+    for (int wheel = 0; wheel < numWheels; ++wheel) {
+        const VehicleInstance::WheelInfo& info = vehicle.m_wheelsInfo[wheel];
+        RayCastCommand& command = commands[wheel];
+        command.from = info.hardPointWs;
+        command.to = info.rayEndPointWs;
+        command.filterInfo = m_wheelCollisionFilterInfo;
+        command.collisionFilter = collisionFilter;
+        command.targets = &m_phantom->Overlaps();
+        command.result = &outputs[wheel];
+        command.resultsCapacity = 1;
+        command.numResultsOut = 0;
+    }
+    return numWheels;
+}
+
 // @func 0x00A013F0 hkpVehicleRayCastWheelCollide::collideWheels
 void RayCastWheelCollide::collideWheels(float deltaTime, const VehicleInstance& vehicle,
                                         CollisionDetectionWheelOutput* outputs) const

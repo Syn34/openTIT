@@ -345,33 +345,6 @@ void MathRaise(uint32_t mask) {
     else if (rangeError) errno = ERANGE;
 }
 
-// @func 0x007043AC NoteLengthState::Parse
-void NoteLengthState::Parse(const char* token, uint8_t length) {
-    const char kind = token[1];
-    if (kind == '-') {
-        if (token[2] == '1') ticks_58 = measures_5C = 0;
-        return;
-    }
-    if (kind == '0') {
-        if (length == 2) {
-            measures_5C = 0;
-            ticks_58 = 1;
-        }
-        return;
-    }
-    uint32_t n = 0;
-    for (uint32_t i = 2; i < length && token[i] >= '0' && token[i] <= '9'; ++i) n = n * 10 + (token[i] - '0');
-    measures_5C = 0;
-    switch (kind) {
-    case 'T': case 't': ticks_58 = (ticksPerQuarter_64 >> 4) * n; break;
-    case 'S': case 's': ticks_58 = (ticksPerQuarter_64 >> 2) * n; break;
-    case 'E': case 'e': ticks_58 = (ticksPerQuarter_64 >> 1) * n; break;
-    case 'Q': case 'q': ticks_58 = ticksPerQuarter_64 * n; break;
-    case 'M': case 'm': ticks_58 = 0; measures_5C = n; break;
-    default: ticks_58 = 1; break;
-    }
-}
-
 PrintFn g_sndPrint = nullptr;
 uint32_t g_brbMuted = 0;
 
@@ -390,7 +363,7 @@ void SndBrbReport(const char* message, int32_t severity) {
 }
 
 // @func 0x007041C0 ApplyRegisterCommand
-void ApplyRegisterCommand(RegisterCommandOwner* owner, const char* token, uint8_t length) {
+void ApplyRegisterCommand(uint32_t soundHandle, const char* token, uint8_t length) {
     auto isDigit = [](char c) { return c >= '0' && c <= '9'; };
     uint32_t pos = 2;
     uint32_t index = 0;
@@ -409,7 +382,7 @@ void ApplyRegisterCommand(RegisterCommandOwner* owner, const char* token, uint8_
         value = static_cast<int8_t>(api::GetGlobalRegister(static_cast<int32_t>(index)));
     } else if (local) {
         if (index >= 4) return;
-        sound = hand::GetSoundInstance(owner->soundHandle_60);
+        sound = hand::GetSoundInstance(soundHandle);
         if (!sound) return;
         value = sound->registers_164[index];
     } else {

@@ -148,6 +148,7 @@ ContinuousSimulation::ContinuousSimulation(sly::physics::World* world, int toiEv
 }
 
 // @func 0x00949CA8 hkpContinuousSimulation::~hkpContinuousSimulation
+// @func 0x00949F28 hkpContinuousSimulation::~hkpContinuousSimulation (base object copy, called by the multithreaded simulation)
 ContinuousSimulation::~ContinuousSimulation()
 {
     if (m_toiResourceMgr)
@@ -160,6 +161,18 @@ void ContinuousSimulation::destroyAndFree(ContinuousSimulation* simulation)
     const int size = simulation->m_memSizeAndFlags;
     simulation->~ContinuousSimulation();
     MemoryRouter::getInstance().heap().blockFree(simulation, size);
+}
+
+// @func 0x0094A658 hkpContinuousSimulation::removeToiEventsOfAgent
+void ContinuousSimulation::removeToiEventsOfAgent(const void* contactMgr)
+{
+    // Back to front; the last event fills each hole (order is not kept).
+    for (int i = int(m_toiEvents.size()) - 1; i >= 0; --i) {
+        if (m_toiEvents[std::size_t(i)].contactMgr != contactMgr)
+            continue;
+        m_toiEvents[std::size_t(i)] = m_toiEvents.back();
+        m_toiEvents.pop_back();
+    }
 }
 
 // @func 0x00949C48 hkpContinuousSimulation::warpTime

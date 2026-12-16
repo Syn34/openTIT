@@ -161,13 +161,6 @@ struct QuatBlend {
 
 // Link crossing between two parallel edges: maps a point near one edge to the matching
 // position on the other edge (same fraction along it).
-struct EdgeCrossing {
-    uint8_t pad_0[0x64];
-    Vec3 nearA_64, nearB_70;  // first edge
-    Vec3 farA_7C, farB_88;    // second edge
-    Vec3 MapToOppositeEdge(const Vec3& p) const;
-};
-
 // Converts six consecutive 32-bit values (a box: min and max corners) between big- and
 // little-endian byte order in place.
 void ByteSwapBox(uint32_t (&words)[6]);
@@ -1326,6 +1319,10 @@ struct SurfacePoint {
     Array first_2C{};   // areas visited during the current slide
     Array second_3C{};  // edges slid along during the current slide
     void* owner_4C = nullptr;  // the mover (Mover::self_194)
+    // Port: a navigator's surface point (vtable 0x00F2C970) has no mover; it lets the point
+    // enter only the areas its path spec accepts (FilterOwner::Accepts) and ignores the
+    // notifications. Set instead of owner_4C.
+    const replay::PathSpec* areaFilter = nullptr;
     // With an area: moves to the area's closest point, projected onto its plane, and
     // references the area. Without one only the position is stored.
     void Set(const Vec3& point, area::Area* area);
@@ -1539,6 +1536,13 @@ namespace navpower::r22 { struct PositionTrail; }
 namespace navpower::r23 {
 // Debug switch: navigators record their recent positions (settings block 0x011AEC18 +0).
 extern bool g_recordNavigatorTrails;
+// An arc of headings (degrees, measured from a zero-angle direction) a navigator can take
+// without running into its neighbours.
+struct FreeWedge {
+    float fromDegrees;
+    float toDegrees;
+};
+
 // The navigator (NOTE: still named after its goal part): position (+0x14, resolved onto the
 // graph from the requested +0x20), goal (+0x2C / +0x38), velocity from the last step, its
 // broadphase body and a target pair at +0xB0 (first = position, second = goal).
@@ -1564,8 +1568,9 @@ struct NavigatorGoal : spaces::NavigatorObject {
     sap::Body* body_A8;
     uint32_t pad_AC;
     TargetPair targets_B0;
-    spatial::PodArray<uint32_t> list_1C8;  // NOTE: purpose unknown
-    Vec3 vector_1D8{};                    // NOTE: purpose unknown
+    // Collision-free wedges of the last CalculateCollisionFreeWedges call (debug drawing).
+    spatial::PodArray<FreeWedge> wedges_1C8;
+    Vec3 zeroAngleDir_1D8{};  // their zero-angle direction (in the navigator's plane)
     r22::PositionTrail* trail_1E4 = nullptr;  // only while trails are recorded
 
     // Creates (or with `enable` false, destroys) the navigator's repulsion body: a sphere of
@@ -1584,6 +1589,22 @@ struct NavigatorGoal : spaces::NavigatorObject {
     bool GoalAreaNormal(Vec3* out);  // plane normal of the goal area; false without one
     // The point `spec` names along the navigator's path (TargetPair::PointAlongPath).
     bool PointAlongPath(const replay::PosAlongPathSpec& spec, TargetPair::PathSample& out);
+    // Up direction the navigator steers in on `area`: the world reference vector when the
+    // area's plane is within tune field_40 degrees of it (or the area is a link area while
+    // tune field_44 is set), else the area's normal.
+    Vec3 SteeringUp(const area::Area* area) const;
+    // Fills `wedges` (at most maxWedges) with the headings, as degree arcs from
+    // `zeroDir` (space local), in which moving at `speed` stays clear of the blocking
+    // bodies around the navigator; returns their count (0 when fully blocked or the
+    // navigator has no body / area). With `ignoreGoalCampers`, bodies farther away than the
+    // goal or standing on it are ignored.
+    int32_t CollisionFreeWedges(float speed, const Vec3& zeroDir, int32_t maxWedges, FreeWedge* wedges,
+                                bool ignoreGoalCampers);
+    // Slides a point from the navigator's resolved position `distance` along `localDir`
+    // (normalised) over the nav surface, entering only areas its path spec allows. Fills
+    // the end point, whether it was stopped sliding along an edge, and its area. False when
+    // the navigator is not on an area.
+    bool PosInDirection(const Vec3& localDir, float distance, Vec3* outPos, bool* outBlocked, const void** outArea);
     // Sets the second target (requested at +0x38) and returns with the resolved point
     // stored at +0x2C. NOTE: field names of the navigator body are not modelled.
     void SetTargetPos(const Vec3& pos, WeakTarget* object);
@@ -1591,6 +1612,20 @@ struct NavigatorGoal : spaces::NavigatorObject {
 // Public API (navigator SetPos): moves the navigator to the world position `worldPos`. An area
 // from another space is reported; the area is otherwise only checked, not used.
 void NavigatorSetPos(NavigatorGoal* navigator, const Vec3& worldPos, const spaces::AreaRef* area);
+// Result of NavigatorGetPosInDirection (world space).
+struct PosInDirectionResult {
+    Vec3 position_0;
+    bool blocked_C;            // stopped against an edge it slid along
+    spaces::AreaRef area_10;   // area of the end point
+};
+// Public API (navigator GetPosInDirection): where the navigator would end up sliding
+// `distance` along the world direction `dir`. False (result untouched) off the graph.
+bool NavigatorGetPosInDirection(NavigatorGoal* navigator, const Vec3& dir, float distance, PosInDirectionResult* out);
+// Public API (navigator CalculateCollisionFreeWedges): CollisionFreeWedges for a world
+// direction; the result is also kept on the navigator for debug drawing.
+int32_t NavigatorCalculateCollisionFreeWedges(NavigatorGoal* navigator, float speed, const Vec3& dirOfZeroAngle,
+                                              int32_t maxNumWedges, FreeWedge* wedges,
+                                              const replay::NavWedgeSpec* spec);
 // Public API (navigator EnableRepulsor): creates or destroys the navigator's repulsion body.
 void NavigatorEnableRepulsor(NavigatorGoal* navigator, bool enable);
 // Public API (navigator GetPos): the navigator's resolved position in world space.
@@ -1833,9 +1868,9 @@ struct BehaviourSlots {
 // ---- replay decoders of the modules ----------------------------------------------------
 // Destroys every mover and repulsor created by replay playback and empties both maps
 // (first_4: movers, second_14: repulsors; entries are {replay id, object}).
-void DestroyMoverReplayObjects(r13::BufferPairF2C740& maps);
+void DestroyMoverReplayObjects(r13::MoverReplayMaps& maps);
 // The mover module's replay maps, with the mover decoder registered with `player`.
-r13::BufferPairF2C740* CreateMoverReplayModule(ShutdownCallbacks* player);
+r13::MoverReplayMaps* CreateMoverReplayModule(ShutdownCallbacks* player);
 // Registers the navigator decoder with the system's replay player.
 bool RegisterNavigatorReplayDecoder();
 bool DecodeMoverRecord(uint16_t type, uint32_t data, replay::ReplaySource* source, void* out);
@@ -1889,6 +1924,9 @@ struct MoverRegistry final : SpaceModule {
     void Simulate(float dt) override;
     // Creates the oldest queued obstacle (nothing when `dt` is zero).
     void CreateQueuedObstacles(float dt);
+    // While a replay records or plays: once a second, records (or checks off) every mover's
+    // replay id and position.
+    void RecordPositions(float dt);
 
     Space* space_4;
     spatial::PodArray<Mover*> movers_8{};
@@ -1896,7 +1934,7 @@ struct MoverRegistry final : SpaceModule {
     float pending_1C = 0;  // seconds still to simulate
     MoverLists* lists_20 = nullptr;
     obstacles::ObstacleQueue obstacleQueue_24{};  // obstacles waiting to be created
-    uint32_t field_30 = 0;
+    float recordTimer_30 = 0;  // seconds since the movers' positions were last recorded
     float maxDeviation_34 = 0;  // largest distance between a recorded position and the mover's now
     // Adds `mover` to the module and to the smaller half; counts it in the mover component.
     void AddMover(Mover* mover);

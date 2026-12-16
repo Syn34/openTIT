@@ -299,11 +299,11 @@ void CooldownState::Tick(float dt) {
     speed_C = std::sqrt(Dot(v, v));
 }
 
-// @func 0x006B4BC0 BufferPairF2C740::~BufferPairF2C740
-// @func 0x006B4C80 BufferPairF2C740::~BufferPairF2C740  (deleting destructor)
-BufferPairF2C740::~BufferPairF2C740() {
-    second_14.Release();
-    first_4.Release();
+// @func 0x006B4BC0 MoverReplayMaps::~MoverReplayMaps
+// @func 0x006B4C80 MoverReplayMaps::~MoverReplayMaps  (deleting destructor)
+MoverReplayMaps::~MoverReplayMaps() {
+    repulsors_14.Clear();
+    movers_4.Clear();
 }
 
 

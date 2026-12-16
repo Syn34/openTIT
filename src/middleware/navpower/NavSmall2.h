@@ -112,6 +112,8 @@ struct Context {
     uint32_t word_4;
 };
 const Context& CurrentContext();
+// Installs the system's unit/axis context (null = defaults).
+void SetCurrentContext(const Context* context);
 uint32_t GetCurrentContextWord();
 float GetCurrentContextValue();
 

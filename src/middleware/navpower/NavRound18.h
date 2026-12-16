@@ -295,14 +295,25 @@ struct EdgeContact {
 // by both sides of the edge) holds bits 0..23 first table slot, bits 24..26 crossing count,
 // bit 27 slots assigned, bit 28 slots in this side's edge order (else reversed), bit 29
 // records built.
-struct TransitionRecord {
+struct CacheEntry;
+// Header shared by the crossing records and the link ends of the cache.
+struct TransitionHeader {
     const area::Area* area_0;       // the side the record was built from
-    const area::Area* neighbour_4;  // the area across the edge
+    const area::Area* neighbour_4;  // the area across the edge (link ends: the far area)
     uint32_t bits_8;                // bits 20..31: number of slots
-    uint32_t field_C, field_10, field_14;
+    uint32_t field_C, field_10;
+    CacheEntry* entries_14;         // chain of the link entries leaving this record
     uint32_t edges_18;  // bits 25..31 edge of area_0, 18..24 edge of neighbour_4,
-                        // 15..17 crossing index, bit 14 either area has flags_28 bit 29
+                        // 15..17 crossing index, bit 14 either area has flags_28 bit 29,
+                        // bit 12 a link end (CacheEnd: the point is stored)
     uint16_t areaFlags_1C;          // flags_2E of both areas
+    // Where the record lies: a link end's stored point, else its crossing point on the edge.
+    small::Vec3 Point() const;
+};
+constexpr uint32_t kRecordIsLinkEnd = 0x1000u;
+constexpr uint32_t kRecordCollected = 0x2000u;  // edges_18: gathered as a search start/goal
+
+struct TransitionRecord : TransitionHeader {
     struct Slot {
         const TransitionRecord* target;  // null: dropped
         uint32_t targetIndex;            // table slot of target while the records are built
@@ -311,25 +322,26 @@ struct TransitionRecord {
     Slot slots_20[1];
     int32_t SlotCount() const { return int32_t(bits_8 >> 20); }
     static uint32_t BytesFor(int32_t slots) {
-        return uint32_t(offsetof(TransitionRecord, slots_20) + size_t(slots) * sizeof(Slot));
+        return uint32_t(sizeof(TransitionHeader) + size_t(slots) * sizeof(Slot));  // slots follow the header
     }
     uint32_t Bytes() const { return BytesFor(SlotCount()); }
 };
 constexpr uint32_t kUnknownEdgeCost = 0xFFFFFF;  // cost word: no cost and no records
 
-struct CacheEnd;
-// One cached use of a link end (pool 2, 0x14 bytes); chained per end through next_8.
-struct CacheEntry {
-    CacheEnd* end_0;
-    uint32_t pad_4;
-    CacheEntry* next_8;
-    uint32_t pad_C[2];
+struct LinkNode;
+// One end of a cached link half (pool 1, 0x2C bytes): the midpoint of the half's entry or
+// exit segment.
+struct CacheEnd : TransitionHeader {
+    small::Vec3 point_20;
 };
-// One end of a cached link (pool 1, 0x2C bytes).
-struct CacheEnd {
-    uint8_t pad_0[0x14];
-    CacheEntry* entries_14;  // chain of the entries that use this end
-    uint8_t pad_18[0x2C - 0x18];
+// One cached transition (pool 2, 0x14 bytes) from a record or link end to another, chained
+// on its start's entries_14.
+struct CacheEntry {
+    TransitionHeader* end_0;  // start (the chain owner)
+    TransitionHeader* to_4;
+    CacheEntry* next_8;
+    uint32_t cost_C;          // cost + 1 (0xFFFFFFFF: too far)
+    LinkNode* node_10;        // link node that owns the entry
 };
 // Cache node of a custom link half (pool 0, 0x28 bytes), on the workspace's node list.
 struct LinkNode {
@@ -370,10 +382,15 @@ struct SearchWorkspace : r23::LinkListener {
     void ReleaseLinkNode(LinkNode* node);
     // Slot 6: takes the half's node off the node list and releases it.
     void OnLinkHalfRemoved(r23::LinkHalf* half) override;
-    // Slot 5: with the cache maintained, a newly usable half would get its crossing records.
-    // NOTE: the original fills the cache through the planner 0x006518A4 (not ported); the
-    // port drops the cache instead, so it is rebuilt from scratch.
+    // Slot 5: with the cache maintained, an unregistered half gets its link node.
     void OnLinkHalfAdded(r23::LinkHalf* half) override;
+    // Registers a usable link half in the cache: a node with the two ends (midpoints of its
+    // entry and exit segments), the entry between them and the entries joining each end to
+    // the nearest crossing records of its area.
+    void AddLinkNode(r23::LinkHalf* half);
+    // Gathers the records leaving `area` (marked kRecordCollected): every crossing record of
+    // its edges and the exit end of every usable link half arriving in it.
+    void CollectAreaRecords(const area::Area& area, HeapArray<TransitionHeader*>& out);
     // Slot 7: lazily kept costs update the half's cache node; otherwise the cache is dropped.
     void OnLinkTypeBitsChanged(r23::LinkHalf* half, uint32_t bits) override;
     // Slot 2 (0x0064E1A0, tagged in NavUtil.h): the cache is no longer maintained.
@@ -390,6 +407,10 @@ struct SearchWorkspace : r23::LinkListener {
 private:
     TransitionRecord** Table() const { return table_C.data; }
     void BuildEdgeRecords(area::Area& area);
+    CacheEnd* NewCacheEnd(const area::Area* from, const area::Area* to, const small::Vec3& point);
+    // Joins link end `end` (in `area`) and the (up to) three crossing records of `area` nearest
+    // to it: towards the end when `leaving` is false, away from it when true.
+    void ConnectToNearestCrossings(CacheEnd& end, const area::Area& area, bool leaving, LinkNode& node);
     void AddCrossingSlots(const area::Area& area, int32_t entryEdge, int32_t crossing,
                           TransitionRecord& record);
 };

@@ -51,6 +51,15 @@ public:
     const std::vector<Body*>& Entities() const { return m_entities; }
     bool IsActive() const { return m_active; }
     void SetActive(bool active) { m_active = active; }
+    // Multithreading access check before the island is changed; compiled out (empty)
+    // in the shipped build. NOTE: name inferred: called on the island at the start of
+    // merges, entity moves and splits.
+    // @func 0x00986548 hkpSimulationIsland::markForWrite
+    void MarkForWrite() const {}
+    // Bytes the solver needs to step the island: a fixed header plus 128 bytes per
+    // entity. NOTE: the console adds the island's constraint schema / Jacobian sizes
+    // and solver results; the PC island keeps no constraint info, so those are absent.
+    int RequiredSolverBufferSize() const;
     int IndexOf(const Body* body) const;
     // Island order used when islands are sorted for determinism: by the uid of their
     // first entity, with missing islands first.
@@ -145,6 +154,9 @@ public:
     // Shrinks the constraint count of the largest island; the default simply takes the
     // island's first body out of its world.
     void ReduceConstraintsInIsland(const MemUsageInfo& info, int numIterations) const;
+    // The solver memory the world's active islands need: the largest single island's
+    // and the sum over all of them, and which island is the largest.
+    static void CalcRequiredSolverBufferSize(World& world, MemUsageInfo& infoOut);
 
 private:
     int m_minHeapMemoryRequired;   // +0x08

@@ -94,8 +94,21 @@ struct ProcessCollisionOutput {
         ContactPointProperties properties = {};          // +0x50 filled by the contact manager
     };
 
+    static constexpr int kMaxContactPoints = 64;
+
     ProcessCdPoint* firstFreeContactPoint = nullptr;     // +0x00
     CollisionConstraintOwner* constraintOwner = nullptr; // +0x10
+    ProcessCdPoint contactPoints[kMaxContactPoints] = {};   // +0x20
+
+    // hkpProcessCollisionOutput::reset: no contacts, no time of impact, no potential
+    // contact info.
+    void reset()
+    {
+        firstFreeContactPoint = contactPoints;
+        toi.time = 3.40282e38f;
+        potentialContacts = nullptr;
+    }
+    int numContactPoints() const { return firstFreeContactPoint ? int(firstFreeContactPoint - contactPoints) : 0; }
     ToiInfo toi;                                         // +0xC20
     PotentialInfo* potentialContacts = nullptr;          // +0xCA0
 };

@@ -35,10 +35,7 @@ int32_t CommitModuleParams(mod::ModuleHost* host, bool keepRunning, uint32_t unc
 // Returns the previous word.
 uint64_t ConsumeModuleState(std::atomic<uint64_t>* word, bool keepArmed, bool keepActive);
 
-// Wires a module host to its voice and blocks. When `ownerFlag` is non-zero the params
-// block keeps `owner2` at +8 and the states block `ownerFlag` at +0x1C. If the layout has
-// slots, the host's instance pair (layout +0x248) is written into the params prefix as
-// {value, layout word +0x24C}.
+// Header words of a voice's params block (magic at +0xC) and states block.
 struct ParamBlockHeader {
     uint8_t pad_0[8];
     uint32_t owner_8;
@@ -49,25 +46,15 @@ struct StateBlockHeader {
     uint32_t user_4;
     StateBlockHeader* self_8;
     uint32_t field_C;
-    uint8_t pad_10[0xC];
-    uint32_t ownerFlag_1C;
 };
-struct HostLayoutExtra {           // members of the voice layout used here
-    uint32_t slotInfo_220;         // top byte: number of slots
-    int32_t instanceIndex_248;
-    uint32_t instanceValue_24C;
-};
-struct HostVoice {
-    HostLayoutExtra* layout_18;
-};
-struct HostRecord {
-    ParamBlockHeader* params_10;
-    StateBlockHeader* states_14;
-    HostVoice* voice_18;
-    uint32_t field_1C;
-};
-int32_t InitModuleHost(HostRecord* host, HostVoice* voice, ParamBlockHeader* params, StateBlockHeader* states,
-                       uint32_t value, uint32_t owner2, uint32_t ownerFlag, uint32_t user);
+struct PoolVoice;
+// Wires a voice slot (module host) to its owning voice and its blocks: params magic,
+// states self link, `extraBytes` (states +4). With an extra area the slot also keeps the
+// voice's slot words and extra area (the original stores them in params +8 / states +0x1C).
+// If the layout has link slots, the instance pair (links_248[0]) is written into the params
+// prefix as {linkValue, links_248[0].value}. Always 0.
+int32_t InitModuleHost(PoolVoice* host, mod::ModuleVoice* voice, uint8_t* params, uint8_t* states,
+                       uint32_t linkValue, void* slotWords, void* extra, uint32_t extraBytes);
 
 // Size of the work area of a voice pool: `count` voices of the layout, each with its
 // params and states blocks, `extraPerVoice` bytes and `slots * wordsPerSlot` words, plus
@@ -214,12 +201,14 @@ struct VoiceFaultStatus {
     uint32_t pad_14;
     uint32_t value_18;   // atom index, allocation size or time base ticks missed
 };
-struct PoolVoice {  // 0x30 bytes
+struct PoolVoice {  // 0x30 bytes in the original
     uint8_t pad_0[0x10];
     uint8_t* params_10;
-    VoiceFaultStatus* faults_14;
+    VoiceFaultStatus* faults_14;  // start of the states block
     mod::ModuleVoice* voice_18;
-    uint8_t pad_1C[0x14];
+    uint32_t field_1C;
+    void* slotWords_20 = nullptr;  // NOTE: params +8 / states +0x1C in the original (32-bit pointers)
+    void* extra_24 = nullptr;
 };
 struct BrbSource;
 using VoicePool = BrbSource;  // a rack unit's voice pool is the rack unit itself
@@ -383,6 +372,18 @@ extern mod::ModuleHost* g_lr1BusHosts[16];
 // Detaches an LR1 instance from the bus it feeds: stops both voices and drops their links.
 void SynthLr1Detach(uint32_t handle);
 void SynthLr1DetachApi(uint32_t handle);  // public forwarder
+// snd_SynthLR1Destroy: detaches the LR1 instance and destroys its rack unit. Asynchronous
+// destroys (needs the voice-handle release callback) free the handle once the mixer let go.
+void SynthLr1Destroy(uint32_t handle, bool synchronous);
+void SynthLr1DestroyApi(uint32_t handle, bool synchronous);  // public forwarder
+// LR1 rack units by slot (NOTE: the original keeps them in the voice-handle entry, +4).
+extern BrbSource* g_lr1Units[8];
+// Synth shutdown: stops the session, destroys every LR1 instance and rack unit, forgets the
+// bus/master hosts and unregisters the synth's plugin packs.
+void SynthShutdown();
+// Plugin pack images the synth registered (mp3 sampler surround, aux/master, synth
+// submix, mp3); null when not registered. NOTE: the original uses the embedded images.
+extern const uint32_t* g_synthPluginPacks[4];
 // Attaches an LR1 instance to bus voice `bus` (0..7, one instance per bus): the bus feeds
 // the LR1 at full level and the LR1 feeds the master voice.
 void SynthLr1Insert(uint32_t handle, uint32_t bus);
@@ -433,12 +434,32 @@ struct BrbSource {
     void* onRemovedArg_48;
     small2::Timeout4C timeout_4C;  // idle timeout (start, limit and current time)
     void* user_50;
+    uint32_t field_54 = 0;
     uint32_t carry_60;   // ticks consumed past the last target
     uint32_t field_64;
+    uint64_t field_68 = 0;
+    uint32_t field_70 = 0;
+    uint32_t tag_74 = 0;             // creator's value (InitRackUnit argument)
+    uint32_t field_78 = 0;
+    uint32_t extraBytes_7C = 0;      // per-voice extra area size
     std::atomic<uint32_t> state_80;  // bit 1: stop requested, bit 2: stopping
+    uint32_t field_84 = 0;
+    uint64_t field_88 = 0;
     PoolVoice* voices_90 = nullptr;  // the unit's voices (0x30-byte slots)
-    uint32_t count_98 = 0;
+    uint8_t* voiceBytes_94 = nullptr;  // one byte per voice
+    uint32_t count_98 = 0;           // BitSet over the voices (count, words, field_A0, bits)
+    uint32_t words_9C = 0;
+    uint32_t field_A0 = 0;
     uint32_t inUse_A4[8] = {};       // bitmap of voices in use
+    // NOTE: in the original the unit's first 0x3C bytes are the mod::ModuleVoice its voice
+    // slots point at (keyHi_10 = channel_10, layout_18, name_1C); the port keeps a copy.
+    mod::ModuleVoice moduleVoice;
+    // brb voice pool init: carves `memory` (ComputeVoicePoolSize bytes) into the voice
+    // bitmap, per-voice bytes, params/states blocks, slot words, extra areas and the voice
+    // slots, wires every slot to this unit and resets the unit: key = class SID + FNV-1
+    // hash of `name`, idle timeout `timeout`. Returns 0.
+    int32_t Init(void* memory, const mod::ModuleLayout* layout, uint32_t count, uint32_t slots,
+                 uint32_t wordsPerSlot, uint32_t timeout, uint32_t tag, const char* name, uint32_t extraBytes);
     // Feeds ticks to the consumer until `target` is reached, keeping the overshoot, then
     // fires the optional notify callback.
     void Advance(uint32_t target);

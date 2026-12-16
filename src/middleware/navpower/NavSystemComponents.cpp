@@ -1,7 +1,9 @@
 // The NavPower system's component set and the navigator / mover module components.
 #include <new>
+#include <vector>
 
 #include "middleware/navpower/NavLocked.h"
+#include "middleware/navpower/NavRound22.h"
 #include "middleware/navpower/NavRound8.h"
 #include "middleware/navpower/NavRound13.h"
 #include "middleware/navpower/NavRound23.h"
@@ -9,6 +11,8 @@
 #include "middleware/navpower/NavObstacles.h"
 #include "middleware/navpower/NavAsync.h"
 #include "middleware/navpower/NavSpace.h"
+#include "middleware/navpower/NavReplaySpecs.h"
+#include "middleware/navpower/NavSmall3.h"
 
 namespace navpower::api {
 
@@ -27,6 +31,9 @@ SystemParts& InitSystemComponents() {
 // ---- navigator module ---------------------------------------------------------------------
 // @func 0x006CA820 NavigatorSettings::~NavigatorSettings
 NavigatorSettings::~NavigatorSettings() {
+    if (replay::g_navigatorReplayIds == &navigators_34) {
+        replay::g_navigatorReplayIds = replay::g_repulsorReplayIds = replay::g_linkReservationReplayIds = nullptr;
+    }
     ownedObjects_54.Clear();
     repulsors_44.Clear();
     navigators_34.Clear();
@@ -53,6 +60,7 @@ void MoverSettings::Destroy() { delete this; }
 
 // @func 0x00684288 MoverSettings::Stop
 void MoverSettings::Stop() {
+    replay::g_moverReplayIds = nullptr;
     delete replayObjects_1C;
     replayObjects_1C = nullptr;
 }
@@ -164,13 +172,37 @@ void MoverRegistry::CreateQueuedObstacles(float dt) {
     }
 }
 
+// @func 0x006847BC MoverRegistry::RecordPositions
+void MoverRegistry::RecordPositions(float dt) {
+    const bool recording =
+        g_systemObjects && reinterpret_cast<const small3::PendingList*>(g_systemObjects)->AnyPending();
+    const bool playing = g_shutdownCallbacks && g_shutdownCallbacks->owner_10;
+    if (!recording && !playing) return;
+    if (movers_8.count == 0) return;
+    recordTimer_30 += dt;
+    if (recordTimer_30 < 1.0f) return;
+    recordTimer_30 = 0;
+    std::vector<replay::MoverPosRecord> records;
+    records.reserve(size_t(movers_8.count));
+    for (int32_t i = 0; i < movers_8.count; ++i) {
+        Mover* mover = movers_8.data[i];
+        records.push_back({mover->replayId_140, mover->behaviours_2F4.active_18->Position()});
+    }
+    if (recording) {
+        const replay::MoverPosRecordList list{records.data(), int32_t(records.size())};
+        replay::LogMoverReplayPosRecords(space_4 ? space_4->id_8 : -1, &list);
+    }
+    if (playing) PlayMoverReplayPosRecords();
+}
+
 // @func 0x00686AFC MoverRegistry::Simulate
-// After the movement steps: every mover's post-step, then the queued obstacle creations.
-// NOTE: the original then tail-calls 0x006847BC (periodic mover position recording for the
-// deviation measure), which is not ported; the mover post-step 0x006A8620 is not ported
-// either (it needs the 4.8 KB 0x0069F458), so movers are not visited here yet.
+// After the movement steps: every mover's post-step, then the queued obstacle creations and
+// the periodic position recording.
+// NOTE: the mover post-step 0x006A8620 is not ported (it needs the 4.8 KB 0x0069F458), so
+// movers are not visited here yet.
 void MoverRegistry::Simulate(float dt) {
     CreateQueuedObstacles(dt);
+    RecordPositions(dt);
 }
 
 }  // namespace navpower::r23

@@ -5,6 +5,7 @@
 
 #include "middleware/navpower/NavDebugDraw.h"
 #include <new>
+#include <vector>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -18,6 +19,7 @@
 #include "middleware/navpower/NavPlayback.h"
 #include "middleware/navpower/NavSpaces.h"
 #include "middleware/navpower/NavTune.h"
+#include "middleware/navpower/NavRound26.h"
 
 namespace navpower::r22 {
 
@@ -441,12 +443,6 @@ void RegisterMoverModule() {
         module->Destroy();
 }
 
-void IdObjectMap::Clear() {
-    count = 0;
-    r8::Memory().Free(data);
-    capacity = 0;
-    data = nullptr;
-}
 
 // @func 0x006C7704 NavigatorSettings::DestroyAll
 void NavigatorSettings::DestroyAll() {
@@ -498,9 +494,43 @@ void* ReplayIdMap::Find(uint32_t replayId) const {
     return nullptr;
 }
 
+void ReplayIdMap::Set(uint32_t replayId, void* object) {
+    for (int32_t i = 0; i < count; ++i)
+        if (data[i].replayId == replayId) {
+            data[i].object = object;
+            return;
+        }
+    if (count == capacity) {
+        const int32_t grown = capacity ? capacity * 2 : 1;
+        auto* bigger = static_cast<Entry*>(r8::Memory().Allocate(uint32_t(grown * sizeof(Entry)), category));
+        for (int32_t i = 0; i < count; ++i) bigger[i] = data[i];
+        if (data) r8::Memory().Free(data);
+        data = bigger;
+        capacity = grown;
+    }
+    data[count++] = Entry{replayId, object};
+}
+
+void ReplayIdMap::Remove(uint32_t replayId) {
+    for (int32_t i = 0; i < count; ++i) {
+        if (data[i].replayId != replayId) continue;
+        for (int32_t j = i + 1; j < count; ++j) data[j - 1] = data[j];
+        --count;
+        return;
+    }
+}
+
+void ReplayIdMap::Clear() {
+    count = 0;
+    if (data) r8::Memory().Free(data);
+    capacity = 0;
+    data = nullptr;
+}
+
 ReplayIdMap* g_moverReplayIds = nullptr;
 ReplayIdMap* g_navigatorReplayIds = nullptr;
 ReplayIdMap* g_repulsorReplayIds = nullptr;
+ReplayIdMap* g_linkReservationReplayIds = nullptr;
 
 namespace {
 template <typename T>
@@ -658,6 +688,138 @@ bool PlayNavigatorSetPos(RecordReader& r) {
     return true;
 }
 
+// @func 0x006C7EC4 PlayCreateNavigator
+bool PlayCreateNavigator(RecordReader& r) {
+    uint32_t spaceId = 0;
+    r.ReadU32("spaceID", &spaceId, 0);
+    int32_t id = -1;
+    r.ReadInt("replayID", &id);
+    Vec3 pos{};
+    r.ReadVec3("pos", &pos);
+    NavigatorTune tune;
+    r18::InitNavigatorTune(&tune);
+    ReadNavigatorTune(r, tune);
+    r23::NavigatorGoal* nav = r23::CreateNavigator(spaces::FindSpaceRef(int32_t(spaceId)), pos, &tune);
+    if (g_navigatorReplayIds) g_navigatorReplayIds->Set(uint32_t(id), nav);
+    return true;
+}
+
+// @func 0x006C563C PlayNavigatorGetPosInDirection
+bool PlayNavigatorGetPosInDirection(RecordReader& r) {
+    int32_t id = -1;
+    r.ReadInt("replayID", &id);
+    Vec3 direction{};
+    r.ReadVec3("direction", &direction);
+    float distance = 0;
+    r.ReadFloat("distance", &distance);
+    r23::PosInDirectionResult result{};
+    if (auto* nav = FindObject<r23::NavigatorGoal>(g_navigatorReplayIds, uint32_t(id)))
+        r23::NavigatorGetPosInDirection(nav, direction, distance, &result);
+    result.area_10.Clear();
+    return true;
+}
+
+// @func 0x006C7A4C PlayNavigatorCalculateWedges
+bool PlayNavigatorCalculateWedges(RecordReader& r) {
+    int32_t id = -1;
+    r.ReadInt("replayID", &id);
+    float speed = 0;
+    r.ReadFloat("speed", &speed);
+    Vec3 dirOfZeroAngle{};
+    r.ReadVec3("dirOfZeroAngle", &dirOfZeroAngle);
+    int32_t maxNumWedges = 0;
+    r.ReadInt("maxNumWedges", &maxNumWedges);
+    replay::NavWedgeSpec spec{false};
+    r.BeginStruct("NavWedgeSpec");
+    r.ReadBool("m_ignoreGoalCampers", &spec.ignoreGoalCampers);
+    r.EndStruct();
+    std::vector<r23::FreeWedge> wedges(size_t(std::max(maxNumWedges, 0)));
+    // NOTE: the original runs the query with a null navigator when the id is unknown.
+    if (auto* nav = FindObject<r23::NavigatorGoal>(g_navigatorReplayIds, uint32_t(id)))
+        r23::NavigatorCalculateCollisionFreeWedges(nav, speed, dirOfZeroAngle, maxNumWedges, wedges.data(), &spec);
+    return true;
+}
+
+// @func 0x006C81EC PlayCreateRepulsor
+bool PlayCreateRepulsor(RecordReader& r) {
+    uint32_t spaceId = 0;
+    r.ReadU32("spaceID", &spaceId, 0);
+    int32_t id = -1;
+    r.ReadInt("repulsorID", &id);
+    Vec3 pos{}, vel{};
+    r.ReadVec3("pos", &pos);
+    r.ReadVec3("vel", &vel);
+    // Defaults before reading: a quarter of the world scale, cushions a fifth of that.
+    replay::RadiusData radius;
+    radius.radius = small2::GetCurrentContextValue() * 0.25f;
+    radius.outerCushion = radius.innerCushion = radius.radius / 5.0f;
+    ReadRadiusData(r, radius);
+    uint32_t type = 0;
+    r.ReadU32("type", &type, 0);
+    float multiplier = 0;
+    r.ReadFloat("multiplier", &multiplier);
+    uint32_t identityFlags = 0;
+    r.ReadU32("identityFlags", &identityFlags, 0);
+    api::Repulsor* repulsor = api::CreateRepulsor(spaces::FindSpaceRef(int32_t(spaceId)),
+                                                  pos, vel, radius, int32_t(type), multiplier, identityFlags);
+    if (g_repulsorReplayIds) g_repulsorReplayIds->Set(uint32_t(id), repulsor);
+    return true;
+}
+
+// @func 0x006C8A94 PlayNavigatorCalculateNextNCorners
+bool PlayNavigatorCalculateNextNCorners(RecordReader& r) {
+    int32_t id = -1;
+    r.ReadInt("replayID", &id);
+    replay::CalculateCornersSpec spec{false, small::g_defaultValue};
+    r.BeginStruct("CalculateCornersSpec");
+    r.ReadBool("m_addCornersAtEveryAreaBoundary", &spec.addCornersAtEveryAreaBoundary);
+    r.ReadFloat("m_pathDistThreshold", &spec.pathDistThreshold);
+    r.EndStruct();
+    int32_t maxNumCorners = 0;
+    r.ReadInt("maxNumCorners", &maxNumCorners);
+    std::vector<r26::WorldCorner> corners(size_t(std::max(maxNumCorners, 0)));
+    // NOTE: the original runs the query with a null navigator when the id is unknown.
+    if (auto* nav = FindObject<tune::Navigator>(g_navigatorReplayIds, uint32_t(id)))
+        r23::NavigatorCalculateNextNCorners(reinterpret_cast<r23::NavigatorGoal*>(nav), &spec, maxNumCorners,
+                                            corners.data());
+    for (r26::WorldCorner& c : corners) {
+        c.link_14.Release();
+        c.area_18.Clear();
+    }
+    return true;
+}
+
+// @func 0x006C8600 PlayCreateLinkReservation
+bool PlayCreateLinkReservation(RecordReader& r) {
+    int32_t linkId = -1, reservationId = -1;
+    r.ReadInt("linkID", &linkId);
+    r.ReadInt("linkReservationID", &reservationId);
+    refs::RefTarget* link = r23::FindReplayObject(linkId);
+    if (!link) return true;
+    void* storage = r8::Memory().Allocate(sizeof(r22::LinkReservation), r8::g_quadCategory);
+    auto* reservation = new (storage) r22::LinkReservation(reinterpret_cast<refs::ObjectWithBlock*>(link), true);
+    if (g_linkReservationReplayIds) g_linkReservationReplayIds->Set(uint32_t(reservationId), reservation);
+    return true;
+}
+
+// @func 0x006C8FCC PlayNavigatorGetPosAlongPath
+bool PlayNavigatorGetPosAlongPath(RecordReader& r) {
+    int32_t id = -1;
+    r.ReadInt("replayID", &id);
+    replay::PosAlongPathSpec spec{};
+    r.BeginStruct("PosAlongPathSpec");
+    r.ReadFloat("m_distAlongPath", &spec.distAlongPath);
+    r.ReadBool("m_stopAtLink", &spec.stopAtLink);
+    r.EndStruct();
+    r23::PosAlongPathResult result{};
+    // NOTE: the original runs the query with a null navigator when the id is unknown.
+    if (auto* nav = FindObject<tune::Navigator>(g_navigatorReplayIds, uint32_t(id)))
+        r23::NavigatorGetPosAlongPath(reinterpret_cast<r23::NavigatorGoal*>(nav), &spec, &result);
+    result.link_1C.Release();
+    result.area_10.Clear();
+    return true;
+}
+
 // @func 0x006C5D38 PlayNavigatorSetTune
 bool PlayNavigatorSetTune(RecordReader& r) {
     int32_t id = -1;
@@ -670,3 +832,136 @@ bool PlayNavigatorSetTune(RecordReader& r) {
 }
 
 }  // namespace navpower::replay
+
+namespace navpower::replay {
+namespace {
+// ---- navigator record handlers not ported yet ----------------------------------------
+
+int32_t ReadIntId(RecordReader& r, const char* field) {
+    int32_t id = -1;
+    r.ReadInt(field, &id);
+    return id;
+}
+r23::NavigatorGoal* FindNavigator(int32_t id) {
+    return static_cast<r23::NavigatorGoal*>(g_navigatorReplayIds ? g_navigatorReplayIds->Find(uint32_t(id)) : nullptr);
+}
+api::Repulsor* FindRepulsor(int32_t id) {
+    return static_cast<api::Repulsor*>(g_repulsorReplayIds ? g_repulsorReplayIds->Find(uint32_t(id)) : nullptr);
+}
+}  // namespace
+}  // namespace navpower::replay
+
+namespace navpower::r23 {
+
+// Replays one navigator-category record: navigator creation, queries and settings,
+// repulsors and link reservations. NOTE: the original makes each call even when the replay id
+// is unknown (with a null object); the port skips it.
+// @func 0x006C91F4 DecodeNavigatorRecord
+bool DecodeNavigatorRecord(uint16_t type, uint32_t, replay::ReplaySource* source, void*) {
+    using namespace navpower::replay;
+    RecordReader& r = *source;
+    switch (type) {
+    case 0: return PlayCreateNavigator(r);
+    case 1: {
+        const int32_t id = ReadIntId(r, "replayID");
+        if (NavigatorGoal* nav = FindNavigator(id)) spaces::DestroyNavigator(reinterpret_cast<spaces::NavigatorObject*>(nav));
+        if (g_navigatorReplayIds) g_navigatorReplayIds->Remove(uint32_t(id));
+        return true;
+    }
+    case 2: return PlayNavigatorSetPos(r);
+    case 3:
+    case 4:
+        if (NavigatorGoal* nav = FindNavigator(ReadIntId(r, "replayID"))) NavigatorGetPos(nav);
+        return true;
+    case 5: return PlayNavigatorSetGoalPos(r);
+    case 6: return PlayNavigatorSetTune(r);
+    case 7: return PlayNavigatorCalculateNextNCorners(r);
+    case 8:
+        if (NavigatorGoal* nav = FindNavigator(ReadIntId(r, "replayID"))) NavigatorCalculatePathDistanceToGoal(nav);
+        return true;
+    case 9: return PlayNavigatorGetPosAlongPath(r);
+    case 10: return PlayNavigatorGetPosInDirection(r);
+    case 11:
+        if (NavigatorGoal* nav = FindNavigator(ReadIntId(r, "replayID")))
+            tune::NavigatorClearCachedData(reinterpret_cast<tune::Navigator*>(nav));
+        return true;
+    case 12: return PlayNavigatorCalculateWedges(r);
+    case 13: return PlayNavigatorSetDebugName(r);
+    case 14: {
+        uint32_t id = 0;
+        r.ReadU32("replayID", &id, 0);
+        bool enable = false;
+        r.ReadBool("enable", &enable);
+        if (NavigatorGoal* nav = FindNavigator(int32_t(id))) NavigatorEnableRepulsor(nav, enable);
+        return true;
+    }
+    case 15: return PlayCreateRepulsor(r);
+    case 16: {
+        const int32_t id = ReadIntId(r, "repulsorID");
+        if (api::Repulsor* rep = FindRepulsor(id)) api::DestroyRepulsor(rep);
+        if (g_repulsorReplayIds) g_repulsorReplayIds->Remove(uint32_t(id));
+        return true;
+    }
+    case 17: {
+        const int32_t id = ReadIntId(r, "repulsorID");
+        Vec3 pos{};
+        r.ReadVec3("pos", &pos);
+        if (api::Repulsor* rep = FindRepulsor(id)) rep->SetPos(pos);
+        return true;
+    }
+    case 18: {
+        const int32_t id = ReadIntId(r, "repulsorID");
+        Vec3 vel{};
+        r.ReadVec3("vel", &vel);
+        if (api::Repulsor* rep = FindRepulsor(id)) rep->SetVel(vel);
+        return true;
+    }
+    case 19: return PlayRepulsorSetRadiusData(r);
+    case 20: {
+        const int32_t id = ReadIntId(r, "repulsorID");
+        float bulk = 0;
+        r.ReadFloat("bulk", &bulk);
+        if (api::Repulsor* rep = FindRepulsor(id)) rep->SetBulk(bulk);
+        return true;
+    }
+    case 21: {
+        const int32_t id = ReadIntId(r, "repulsorID");
+        uint32_t repulsorType = 0;
+        r.ReadU32("repulsorType", &repulsorType, 0);
+        if (api::Repulsor* rep = FindRepulsor(id)) rep->SetRepulsorType(int32_t(repulsorType));
+        return true;
+    }
+    case 22: {
+        const int32_t id = ReadIntId(r, "repulsorID");
+        float multiplier = 0;
+        r.ReadFloat("multiplier", &multiplier);
+        if (api::Repulsor* rep = FindRepulsor(id)) rep->SetMultiplier(multiplier);
+        return true;
+    }
+    case 23: {
+        const int32_t id = ReadIntId(r, "repulsorID");
+        uint32_t flags = 0;
+        r.ReadU32("identityFlags", &flags, 0);
+        if (api::Repulsor* rep = FindRepulsor(id)) rep->SetIdentityFlags(flags);
+        return true;
+    }
+    case 24: return PlayCreateLinkReservation(r);
+    case 25: {
+        const int32_t id = ReadIntId(r, "linkReservationID");
+        if (g_linkReservationReplayIds) {
+            delete static_cast<r22::LinkReservation*>(g_linkReservationReplayIds->Find(uint32_t(id)));
+            g_linkReservationReplayIds->Remove(uint32_t(id));
+        }
+        return true;
+    }
+    case 26: {
+        bool enable = false;
+        r.ReadBool("enable", &enable);
+        api::NavigatorEnableConstraintSolver(enable);
+        return true;
+    }
+    default: return false;
+    }
+}
+
+}  // namespace navpower::r23

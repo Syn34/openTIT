@@ -61,7 +61,7 @@ Vec3 Mul3(const Vec3& a, float k) { return {a.x * k, a.y * k, a.z * k}; }
 float Dot3(const Vec3& a, const Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 // Radius plus both cushions.
 float FullExtent(const replay::MoverTune& t) { return t.radius_8.radius + t.radius_8.outerCushion + t.radius_8.innerCushion; }
-float FullExtent(const sap::Body& b) { return b.radius_28 + b.field_2C + b.field_30; }
+float FullExtent(const sap::Body& b) { return b.radius_28 + b.outerCushion_2C + b.innerCushion_30; }
 // Top speed of the agent's mover (tune speed x speed scale x further scale x follow weight).
 float MaxSpeed(const BehaviourAgent& agent) {
     return agent.tune_4->speed_0 * agent.SpeedScale() * agent.FollowSpeedScale();
@@ -145,10 +145,10 @@ Vec3 DeferringBehaviorObject::RepulsionAcceleration(float dt) {
         if (known) continue;
 
         const float ownAccel[3] = {tune.initialAcc_DC, tune.outerCushionAcc_E0, tune.innerCushionAcc_E4};
-        const float* accel = row ? row[other.field_38] : ownAccel;  // initial, outer, inner
+        const float* accel = row ? row[other.type_38] : ownAccel;  // initial, outer, inner
         const Vec3 dir = Mul3(d, 1.0f / dist);
         const float outerPush = small2::RampValue(penetration, 0.0f, tune.radius_8.outerCushion, accel[1]);
-        const float innerStart = reach - (tune.radius_8.outerCushion + other.field_2C);
+        const float innerStart = reach - (tune.radius_8.outerCushion + other.outerCushion_2C);
         const float innerPush = small2::RampValue(innerStart - dist, 0.0f, tune.radius_8.innerCushion, accel[2]);
         // Damping from the stiffness of the cushion we are in.
         const float stiffness = dist > innerStart
@@ -159,7 +159,7 @@ Vec3 DeferringBehaviorObject::RepulsionAcceleration(float dt) {
         const float closing = Dot3(dir, Sub3(other.velocity_1C, velocity_18));
         const float push = share * (outerPush + accel[0] + innerPush + damping * 0.7f * closing);
         // NOTE: the multiplier scales the running sum, as in the original.
-        acc = Mul3(Add3(acc, Mul3(dir, push)), other.field_3C);
+        acc = Mul3(Add3(acc, Mul3(dir, push)), other.multiplier_3C);
         pushed = true;
     }
     if (pushed)
@@ -386,7 +386,7 @@ bool MoveInDirectionBehaviorObject::IsBlockedAhead() {
         const float dist = Length(d);
         const float reach = flags_24.b ? tune.radius_8.radius + other.radius_28
                                        : tune.radius_8.radius + tune.radius_8.outerCushion + tune.radius_8.innerCushion +
-                                             other.radius_28 + other.field_2C + other.field_30;
+                                             other.radius_28 + other.outerCushion_2C + other.innerCushion_30;
         blocked = dist > 0.0f && reach > dist;
     }
     others.Release();

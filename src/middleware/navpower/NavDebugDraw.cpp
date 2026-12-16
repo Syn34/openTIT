@@ -2,6 +2,7 @@
 
 #include <cmath>
 
+#include "middleware/navpower/NavRound18.h"
 #include "middleware/navpower/NavSmall2.h"
 
 namespace navpower::debugdraw {
@@ -116,6 +117,24 @@ void DrawBoundBoxes(const BoundBoxList& list, const small3::Mat44& frame, const 
         const small3::Segment box{{*b.bounds[0], *b.bounds[1], *b.bounds[2]}, {*b.bounds[3], *b.bounds[4], *b.bounds[5]}};
         DrawBox(frame, kIdentity, box, colour);
     }
+}
+
+Colour g_radiusColours[3] = {{1, 1, 1, 1}, {1, 1, 0, 1}, {1, 0.5f, 0, 1}};
+
+// @func 0x00674280 DrawCircleAt
+void DrawCircleAt(const small3::Mat44& frame, const Vec3& centre, const Vec3& normal, float radius,
+                  const Colour& colour) {
+    small3::Mat44 placement;
+    r18::BuildFrameFromForward(placement, normal, centre);
+    DrawCircle(frame, placement, radius, colour);
+}
+
+// @func 0x006CB6A8 DrawRadiusCircles
+void DrawRadiusCircles(const small3::Mat44& frame, const small3::Mat44& transform, float radius,
+                       float outerCushion, float innerCushion) {
+    DrawCircle(frame, transform, radius, g_radiusColours[0]);
+    DrawCircle(frame, transform, radius + innerCushion, g_radiusColours[1]);
+    DrawCircle(frame, transform, radius + outerCushion + innerCushion, g_radiusColours[2]);
 }
 
 }  // namespace navpower::debugdraw

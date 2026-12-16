@@ -1711,4 +1711,58 @@ struct ExtendedMeshShapeImage {
 // @func 0x00891518 hkpExtendedMeshShape::~hkpExtendedMeshShape (base object copy)
 void destroyExtendedMeshShape(void* obj) { destroyImage<ExtendedMeshShapeImage>(obj); }
 
+namespace {
+// hkMemoryMeshShape: its sections (each holding its vertex buffer and, optionally, its
+// material), the 16- and 32-bit index pools and the name.
+struct MemoryMeshSectionImage {
+    RequiredRef vertexBuffer;
+    OptionalRef material;
+    Record<0x18> description;   // primitive type, counts, index type and pointer
+};
+struct MemoryMeshShapeImage {
+    ObjectHeader header;
+    Array<MemoryMeshSectionImage> sections;   // +0x08
+    Array<std::uint16_t> indices16;           // +0x14
+    Array<std::uint32_t> indices32;           // +0x20
+    StringPtr name;                           // +0x2C
+};
+
+// hkSkinnedRefMeshShape: the shared skinned mesh, the bones it uses, their
+// local-from-root transforms and the name.
+struct SkinnedRefMeshShapeImage {
+    ObjectHeader header;
+    OptionalRef skinnedMeshShape;             // +0x08
+    Array<std::int16_t> bones;                // +0x0C
+    Array<Record<0x20>> localFromRootTransforms;   // +0x18
+    StringPtr name;                           // +0x24
+};
+
+// hkMultipleVertexBuffer: the lock bookkeeping, the locked vertices, the element map
+// and the vertex buffers it combines.
+struct MultipleVertexBufferInfoImage {
+    OptionalRef vertexBuffer;
+    Record<8> lockState;
+};
+struct MultipleVertexBufferImage {
+    ObjectHeader header;
+    std::uint8_t format[0x10C - 0x08];        // hkVertexFormat (no owned memory)
+    Array<Record<7>> lockedElements;          // +0x10C
+    OptionalRef lockedBuffer;                 // +0x118
+    Array<Record<2>> elementInfos;            // +0x11C
+    Array<MultipleVertexBufferInfoImage> vertexBufferInfos;   // +0x128
+};
+} // namespace
+// @func 0x00A08FE0 hkMemoryMeshShape::~hkMemoryMeshShape
+void destroyMemoryMeshShape(void* obj) { destroyImage<MemoryMeshShapeImage>(obj); }
+// @func 0x00A08DE0 hkMemoryMeshShape::~hkMemoryMeshShape (deleting)
+void destroyAndFreeMemoryMeshShape(void* obj) { destroyAndFreeImage<MemoryMeshShapeImage>(obj); }
+// @func 0x00A0E510 hkSkinnedRefMeshShape::~hkSkinnedRefMeshShape
+void destroySkinnedRefMeshShape(void* obj) { destroyImage<SkinnedRefMeshShapeImage>(obj); }
+// @func 0x00A0E6C0 hkSkinnedRefMeshShape::~hkSkinnedRefMeshShape (deleting)
+void destroyAndFreeSkinnedRefMeshShape(void* obj) { destroyAndFreeImage<SkinnedRefMeshShapeImage>(obj); }
+// @func 0x00A0A348 hkMultipleVertexBuffer::~hkMultipleVertexBuffer
+void destroyMultipleVertexBuffer(void* obj) { destroyImage<MultipleVertexBufferImage>(obj); }
+// @func 0x00A0A550 hkMultipleVertexBuffer::~hkMultipleVertexBuffer (deleting)
+void destroyAndFreeMultipleVertexBuffer(void* obj) { destroyAndFreeImage<MultipleVertexBufferImage>(obj); }
+
 } // namespace hk

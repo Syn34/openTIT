@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <new>
 
 #include "middleware/audio/SndLog.h"
 #include "middleware/audio/SndSmall.h"
@@ -89,26 +90,26 @@ uint64_t ConsumeModuleState(std::atomic<uint64_t>* word, bool keepArmed, bool ke
 }
 
 // @func 0x00710D44 InitModuleHost
-int32_t InitModuleHost(HostRecord* host, HostVoice* voice, ParamBlockHeader* params, StateBlockHeader* states,
-                       uint32_t value, uint32_t owner2, uint32_t ownerFlag, uint32_t user) {
+int32_t InitModuleHost(PoolVoice* host, mod::ModuleVoice* voice, uint8_t* params, uint8_t* states,
+                       uint32_t linkValue, void* slotWords, void* extra, uint32_t extraBytes) {
     host->voice_18 = voice;
     host->params_10 = params;
-    host->states_14 = states;
+    host->faults_14 = reinterpret_cast<VoiceFaultStatus*>(states);
     host->field_1C = 0;
-    HostLayoutExtra* layout = voice->layout_18;
-    if (ownerFlag) {
-        params->owner_8 = owner2;
-        states->ownerFlag_1C = ownerFlag;
+    const mod::ModuleLayout* layout = voice->layout_18;
+    if (extra) {
+        host->slotWords_20 = slotWords;
+        host->extra_24 = extra;
     }
-    states->self_8 = states;
-    states->user_4 = user;
-    states->field_C = 0;
-    params->magic_C = 0x49742400;
-    if (layout->slotInfo_220 >> 24) {
-        auto* prefix = reinterpret_cast<uint32_t*>(reinterpret_cast<uint8_t*>(params) + 0x18 +
-                                                   layout->instanceIndex_248 * 8);
-        prefix[0] = value;
-        prefix[1] = layout->instanceValue_24C;
+    auto* stateHeader = reinterpret_cast<StateBlockHeader*>(states);
+    stateHeader->self_8 = stateHeader;
+    stateHeader->user_4 = extraBytes;
+    stateHeader->field_C = 0;
+    reinterpret_cast<ParamBlockHeader*>(params)->magic_C = 0x49742400;
+    if (layout->sid_220 >> 24) {
+        auto* pair = reinterpret_cast<uint32_t*>(params + 0x18 + layout->links_248[0].index * 8);
+        pair[0] = linkValue;
+        pair[1] = layout->links_248[0].value;
     }
     return 0;
 }
@@ -123,6 +124,75 @@ uint32_t ComputeVoicePoolSize(const mod::ModuleLayout* layout, uint32_t count, u
     const uint32_t perVoice = paramsBytes + statesBytes + extraPerVoice + slots * 4 * wordsPerSlot;
     const uint32_t total = align(small::BitmapAllocSize(count) + 0xA8) + align(count) + perVoice * count + count * 48;
     return align(total);
+}
+
+// @func 0x0070ECC8 BrbSource::Init
+int32_t BrbSource::Init(void* memory, const mod::ModuleLayout* layout, uint32_t count, uint32_t slots,
+                        uint32_t wordsPerSlot, uint32_t timeout, uint32_t tag, const char* name,
+                        uint32_t extraBytes) {
+    auto align = [](uint32_t v) { return (v + 0x7F) & ~0x7Fu; };
+    const uint32_t prefix = (layout->instance_244 | 1) * 8;
+    const uint32_t paramsBytes = (layout->paramOffsets_28[31] + prefix + 0x97) & ~0x7Fu;
+    const uint32_t statesBytes = (layout->stateOffsets_A8[31] + prefix + 0xA7) & ~0x7Fu;
+    const uint32_t slotBytes = wordsPerSlot * slots * 4;
+    if (count > 32 * 8) count = 32 * 8;  // NOTE: the port's voice bitmap is inline (256 voices)
+
+    uint8_t* cursor = static_cast<uint8_t*>(memory) + align(small::BitmapAllocSize(count) + 0xA8);
+    uint8_t* voiceBytes = cursor;
+    uint8_t* params = cursor + align(count);
+    uint8_t* states = params + paramsBytes * count;
+    cursor = states + statesBytes * count;
+    uint8_t* words = nullptr;
+    if (slotBytes != 0 && count != 0) {
+        words = cursor;
+        cursor += slotBytes * count;
+    }
+    uint8_t* extra = nullptr;
+    if (extraBytes != 0 && count != 0) {
+        extra = cursor;
+        cursor += extraBytes * count;
+    }
+    auto* voices = reinterpret_cast<PoolVoice*>(cursor);
+
+    layout_18 = layout;
+    moduleVoice.channel_10 = layout->sid_220;
+    moduleVoice.layout_18 = const_cast<mod::ModuleLayout*>(layout);
+    std::snprintf(moduleVoice.name_1C, sizeof(moduleVoice.name_1C), "%s", name);
+    for (uint32_t i = 0; i < count; ++i) {
+        new (&voices[i]) PoolVoice();
+        if (InitModuleHost(&voices[i], &moduleVoice, params + i * paramsBytes, states + i * statesBytes, slots,
+                           words ? words + i * slotBytes : nullptr, extra ? extra + i * extraBytes : nullptr,
+                           extraBytes) < 0)
+            return -1;
+    }
+
+    voiceBytes_94 = voiceBytes;
+    keyHi_10 = layout->sid_220;
+    keyLo_14 = small3::HashNameFnv1(name, 0x811C9DC5u);
+    voices_90 = voices;
+    field_64 = 0;
+    consume_3C = nullptr;
+    notify_40 = nullptr;
+    user_50 = nullptr;
+    onRemoved_44 = nullptr;
+    onRemovedArg_48 = nullptr;
+    timeout_4C.start_4C = -1;
+    field_54 = 0;
+    timeout_4C.limit_58 = timeout;
+    carry_60 = 0;
+    field_68 = 0;
+    field_70 = 0;
+    tag_74 = tag;
+    field_78 = 0;
+    extraBytes_7C = extraBytes;
+    field_84 = 0;
+    std::snprintf(name_1C, sizeof(name_1C), "%s", name);
+    field_88 = ~0ull >> 32;
+    count_98 = count;
+    words_9C = (count + 31) / 32;
+    field_A0 = 0;
+    std::memset(inUse_A4, 0, sizeof(inUse_A4));
+    return 0;
 }
 
 // @func 0x0070EFEC BrbSource::Advance
@@ -1095,6 +1165,86 @@ void SynthLr1InsertApi(uint32_t handle, uint32_t bus) { SynthLr1Insert(handle, b
 
 // @func 0x006ECD34 SynthLr1DetachApi
 void SynthLr1DetachApi(uint32_t handle) { SynthLr1Detach(handle); }
+
+BrbSource* g_lr1Units[8] = {};
+const uint32_t* g_synthPluginPacks[4] = {};
+
+// @func 0x006EF66C SynthLr1Destroy
+void SynthLr1Destroy(uint32_t handle, bool synchronous) {
+    if (!handle) {
+        InvalidSynthParameter(0x10A9);
+        return;
+    }
+    if (!synchronous && !r13::g_voiceHandleRelease) {
+        ErrorPrintf("snd_SynthLR1Destroy(): ERROR: A SndEventCallback must be set in order to use asynchronous "
+                    "destroy!\n");
+        return;
+    }
+    // Take it off its bus first (stops both voices and drops their links).
+    const int busSlot = FindLr1Slot(handle);
+    if (busSlot >= 0 && r13::g_voiceHandles[busSlot].index_8 >= 0) SynthLr1Detach(handle);
+
+    const int slot = FindLr1Slot(handle);
+    if (slot < 0) return;
+    r13::VoiceHandleEntry& entry = r13::g_voiceHandles[slot];
+    BrbSource* unit = g_lr1Units[slot];
+    g_lr1Units[slot] = nullptr;
+    entry.field_4 = 0;
+    entry.field_C = 0;
+    entry.index_8 = -1;
+    uint32_t releaseHandle = entry.handle_0;
+    if (synchronous) {
+        entry.handle_0 = 0;
+        releaseHandle = 0;
+        g_lr1Hosts[slot] = nullptr;
+    }
+    // Asynchronous destroys release the handle from the removal callback (LR1DestroyedCB).
+    auto destroyed = [](void* arg) { r13::ReleaseVoiceHandle(static_cast<uint32_t>(reinterpret_cast<uintptr_t>(arg))); };
+    const int32_t rc = unit ? RemoveRackUnit(unit, synchronous, synchronous ? nullptr : +destroyed,
+                                             reinterpret_cast<void*>(static_cast<uintptr_t>(releaseHandle)))
+                            : 0;
+    if (rc != 0)
+        std::printf("brb_DestroyRackUnit( pru, synchronous, synchronous ? NULL : LR1DestroyedCB, "
+                    "g_effectList[slot].pVoice ) failed (returned %i)\n", rc);
+    if (synchronous) --r13::g_voiceHandleCount;
+}
+
+// @func 0x006ECCE8 SynthLr1DestroyApi
+void SynthLr1DestroyApi(uint32_t handle, bool synchronous) { SynthLr1Destroy(handle, synchronous); }
+
+// @func 0x006EF96C SynthShutdown
+void SynthShutdown() {
+    int32_t rc = StopSession();
+    if (rc != 0) std::printf("brb_StopSession(NULL) failed (returned %i)\n", rc);
+    if (r13::g_voiceHandleCount != 0) {
+        for (const r13::VoiceHandleEntry& e : r13::g_voiceHandles)
+            if (e.handle_0) SynthLr1Destroy(e.handle_0, true);
+    }
+    constexpr int kMasteringPrimary = 9;
+    for (int i = 0; i < 10; ++i) {
+        BrbSource*& unit = valloc::g_rackUnits[i];
+        if (!unit) continue;
+        rc = RemoveRackUnit(unit, i == kMasteringPrimary, nullptr, nullptr);
+        if (rc != 0)
+            std::printf("brb_DestroyRackUnit( s_rackUnits[i], i == kRackUnit_MasteringPrimary) failed (returned %i)\n",
+                        rc);
+        unit = nullptr;
+    }
+    for (mod::ModuleHost*& bus : mod::g_busHosts) bus = nullptr;
+    mod::g_masterHost = nullptr;
+    mod::g_headsetHost = nullptr;
+    static const char* const kPackNames[4] = {"brb_spu_mp3_sampler_surround", "scream_spu_plugin_pack_aux_master",
+                                              "scream_spu_plugin_pack_synth_submix",
+                                              "scream_spu_plugin_pack_mp3"};
+    for (int i = 0; i < 4; ++i) {
+        if (!g_synthPluginPacks[i]) continue;
+        rc = SessionUnregisterPluginPack(g_synthPluginPacks[i]);
+        if (rc != 0)
+            std::printf("brb_UnregisterPluginPackFromMem(_binary_%s_file_start) failed (returned %i)\n", kPackNames[i],
+                        rc);
+        g_synthPluginPacks[i] = nullptr;
+    }
+}
 
 // @func 0x006D73DC SynthLr1SetSettings
 void SynthLr1SetSettings(uint32_t handle, const Lr1Settings* settings) {

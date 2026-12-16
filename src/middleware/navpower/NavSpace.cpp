@@ -145,7 +145,7 @@ SpaceRegistry::~SpaceRegistry() {
 // @func 0x0066B588 CreateSpaceRegistry
 void CreateSpaceRegistry() {
     void* storage = r8::Memory().Allocate(sizeof(SpaceRegistry), small2::g_defaultTag);
-    reinterpret_cast<spaces::SpaceSystem*>(small::g_navSystem)->state_2C = new (storage) SpaceRegistry();
+    spaces::System()->state_2C = new (storage) SpaceRegistry();
 }
 
 // @func 0x0067BF74 SystemStart
@@ -160,7 +160,7 @@ void SystemStart() {
 // @func 0x00679608 NewSpace
 refs::RefPtr NewSpace() {
     api::NavLock lock;
-    SpaceRegistry* registry = reinterpret_cast<spaces::SpaceSystem*>(small::g_navSystem)->state_2C;
+    SpaceRegistry* registry = spaces::System()->state_2C;
     const int32_t id = registry->nextSpaceId_14++;
     replay::LogCreateSpace(id);
     Space* space = CreateSpace(registry->spaces_0, id);

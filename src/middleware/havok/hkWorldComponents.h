@@ -187,6 +187,9 @@ public:
     static Simulation* create(sly::physics::World* world, int toiEventQueueSize);
     // Shifts the pending TOI events by `warpDeltaTime` when the world rebases its clock.
     void warpTime(float warpDeltaTime);
+    // Drops the pending TOI events of the pair whose contact manager is `contactMgr`
+    // (its agent is going away).
+    void removeToiEventsOfAgent(const void* contactMgr);
 
     std::vector<ToiEvent> m_toiEvents;                       // +0x30
     // NOTE: an hkPointerMap on the console; only membership matters.
