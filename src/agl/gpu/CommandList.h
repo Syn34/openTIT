@@ -117,6 +117,30 @@ struct CopyImage         { GpuPtr dst; uint32_t dstPitch; uint16_t dstX, dstY;
 struct ScaleImage        { GpuPtr dst; uint32_t dstPitch; uint16_t dstWidth, dstHeight;
                            GpuPtr src; uint32_t srcPitch; uint16_t srcWidth, srcHeight;
                            uint8_t bytesPerPixel; bool filter; };
+// Conditional rendering: with 'conditional' set, draws only take effect when
+// the z-pass pixel count report 'reportIndex' is non-zero; otherwise always.
+struct RenderEnable      { bool conditional; uint32_t reportIndex; };
+// Memory the following inline transfers write to.
+struct TransferLocation  { MemoryLocation dst; };
+// Source/destination memory and destination layout of the following
+// TransferScaleSurface commands.
+struct TransferScaleMode { MemoryLocation src, dst; bool swizzledDst; };
+// A scaled, clipped, optionally filtered blit described the way the console's
+// scaled-image engine took it: the clip and output rectangles on the
+// destination, the source size and the fixed-point (12.20) step through the
+// source per destination pixel.
+struct TransferScaleSurface {
+    uint32_t conversion, format, operation;
+    int16_t clipX, clipY; uint16_t clipW, clipH;
+    int16_t outX, outY; uint16_t outW, outH;
+    int32_t ratioX, ratioY;            // source step per destination pixel (1.0 = 1 << 20)
+    uint16_t inW, inH;
+    uint16_t inPitch; uint8_t inOrigin, inInterp;
+    GpuPtr src;
+    uint16_t inX, inY;                 // 12.4 fixed-point start point
+    uint32_t dstFormat; uint16_t dstPitch;
+    GpuPtr dst;
+};
 
 } // namespace cmd
 
@@ -135,7 +159,8 @@ using Command = std::variant<
     cmd::VertexAttribute, cmd::InlineVertexFormat, cmd::InvalidateVertexCache, cmd::DrawArrays, cmd::DrawIndexed, cmd::DrawInline,
     cmd::Reference, cmd::WaitLabel, cmd::WriteLabel, cmd::TimeStamp, cmd::ZPassPixelCountEnable,
     cmd::ClearReport, cmd::GetReport, cmd::ReportLocation, cmd::Call, cmd::Return, cmd::Jump, cmd::Nop,
-    cmd::Flip, cmd::InlineTransfer, cmd::CopyImage, cmd::ScaleImage>;
+    cmd::Flip, cmd::InlineTransfer, cmd::CopyImage, cmd::ScaleImage,
+    cmd::RenderEnable, cmd::TransferLocation, cmd::TransferScaleMode, cmd::TransferScaleSurface>;
 
 class CommandList {
 public:
@@ -256,6 +281,12 @@ public:
     void InlineTransfer(GpuPtr dst, const uint32_t* data, uint32_t dwordCount);
     void CopyImage(const cmd::CopyImage& copy);
     void ScaleImage(const cmd::ScaleImage& scale);
+    // Conditional rendering on a z-pass report (see cmd::RenderEnable).
+    void SetRenderEnable(bool conditional, uint32_t reportIndex);
+    void SetTransferLocation(MemoryLocation dst);
+    // 'mode' is 0 local->local, 1 main->local, 2 local->main, 3 main->main.
+    void SetTransferScaleMode(uint32_t mode, bool swizzledDst);
+    void TransferScaleSurface(const cmd::TransferScaleSurface& transfer);
 
 private:
     bool Push(const Command& command);

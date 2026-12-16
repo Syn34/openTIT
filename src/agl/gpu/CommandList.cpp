@@ -429,15 +429,29 @@ void CommandList::SetTransformBranchBits(uint32_t bits)
     Push(cmd::TransformBranchBits{bits});
 }
 
+namespace {
+
+// @func 0x005E0940 SetFragmentProgramLoad body (libgcm internal)
+// Program binding as the hardware takes it: at least two registers, and a
+// texture coordinate control word (2D / centroid bits) only for the
+// coordinates the program actually reads; the others are left cleared.
+FragmentProgramDesc HardwareFragmentProgram(const FragmentProgramDesc& program)
+{
+    FragmentProgramDesc desc = program;
+    if (desc.registerCount < 2)
+        desc.registerCount = 2;
+    desc.texCoords2D &= desc.texCoordsInputMask;
+    desc.texCoordsCentroid &= desc.texCoordsInputMask;
+    return desc;
+}
+
+} // namespace
+
 // @func 0x005E42A0 cellGcmSetFragmentProgram
 // @func 0x005E0E5C cellGcmSetFragmentProgramLoad
 void CommandList::SetFragmentProgram(const FragmentProgramDesc& program)
 {
-    FragmentProgramDesc desc = program;
-    // The hardware needs at least two registers.
-    if (desc.registerCount < 2)
-        desc.registerCount = 2;
-    Push(cmd::FragmentProgram{desc});
+    Push(cmd::FragmentProgram{HardwareFragmentProgram(program)});
 }
 
 // @func 0x005E073C cellGcmSetFragmentProgramOffset
@@ -619,6 +633,36 @@ void CommandList::ScaleImage(const cmd::ScaleImage& scale)
     if (scale.dstWidth == 0 || scale.dstHeight == 0 || scale.srcWidth == 0 || scale.srcHeight == 0)
         return;
     Push(scale);
+}
+
+// @func 0x005E3FA4 cellGcmSetRenderEnable
+void CommandList::SetRenderEnable(bool conditional, uint32_t reportIndex)
+{
+    Push(cmd::RenderEnable{conditional, conditional ? reportIndex : 0});
+}
+
+// @func 0x005E4014 cellGcmSetTransferLocation
+void CommandList::SetTransferLocation(MemoryLocation dst)
+{
+    Push(cmd::TransferLocation{dst});
+}
+
+// @func 0x005E4B24 cellGcmSetTransferScaleMode
+void CommandList::SetTransferScaleMode(uint32_t mode, bool swizzledDst)
+{
+    if (mode > 3)
+        return;
+    const MemoryLocation src = (mode & 1) ? MemoryLocation::Main : MemoryLocation::Local;
+    const MemoryLocation dst = (mode & 2) ? MemoryLocation::Main : MemoryLocation::Local;
+    Push(cmd::TransferScaleMode{src, dst, swizzledDst});
+}
+
+// @func 0x005E4C2C cellGcmSetTransferScaleSurface
+void CommandList::TransferScaleSurface(const cmd::TransferScaleSurface& transfer)
+{
+    if (transfer.outW == 0 || transfer.outH == 0 || transfer.inW == 0 || transfer.inH == 0)
+        return;
+    Push(transfer);
 }
 
 } // namespace agl::gpu

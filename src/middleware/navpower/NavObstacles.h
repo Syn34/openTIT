@@ -51,23 +51,36 @@ struct ObstacleRequest {
     small::Vec3 extents_1C;
     ObstacleSettings settings_28;
     uint32_t pad_44;
-    refs::RefBlock* handle_48;  // filled with the obstacle once it exists
+    refs::RefPtr handle_48;  // filled with the obstacle once it exists
     uint32_t pad_4C;
     ObstacleRequest* next_50;
     ObstacleRequest* prev_54;
 };
 
-// The part of a navigation space that holds the creation queue.
+// The obstacles of a space: a table indexed by obstacle id and a list (newest first, linked
+// through Obstacle::prev_14 / next_18).
+// NOTE: only the fields DestroyObstacle uses are modelled; nothing in the port creates it yet.
+struct ObstacleTable {
+    uint32_t pad_0;
+    Obstacle** slots_4;  // [id_C], 0x1000 entries
+    uint32_t pad_8[3];
+    Obstacle* newest_14;
+};
+
+// Creation queue of a space's obstacles, kept by the mover module (r23::MoverRegistry
+// +0x24): pooled requests on a ring through a sentinel.
 struct ObstacleQueue {
-    uint8_t header_0[0x24];
-    spatial::NodePool* pool_24;
-    uint32_t pad_28;
-    ObstacleRequest* sentinel_2C;  // ring head
+    spatial::NodePool* pool_0;
+    uint32_t pad_4;
+    ObstacleRequest* sentinel_8;  // ring head
 
     // Queues a box obstacle and returns a counted handle that receives the obstacle once
     // the space creates it.
     refs::RefPtr QueueCreate(const small::Vec3& position, const Rotation& rotation,
                              const small::Vec3& extents, const ObstacleSettings& settings);
+    // Cancels the first request whose handle is `handle`'s block (its reference is
+    // released and the request goes back to the pool).
+    void Cancel(const refs::RefPtr& handle);
 };
 
 }  // namespace navpower::obstacles

@@ -253,46 +253,75 @@ void HkControlSamplePartialTracks(const HkaAnimationControl* control, uint32_t m
                                    transformsOut, maxFloatTracks, floatsOut);
 }
 
+// Time first: the local time runs over the cropped period of the clip, wrapping
+// (and counting overflows / underflows) until the control's cycle limit stops it
+// at an end with the speed set to 0. Then the ease: easeT advances by the
+// absolute step, and the weight is the ease curve's value times the master
+// weight. Listeners hear about wraps (once per update) and finished eases.
+// @func 0x00A4C090 hkaDefaultAnimationControl::update
 void HkControlUpdate(HkaAnimationControl* control, float dt)
 {
-    // Ease.
-    if (control->easeStatus == HkaAnimationControl::kEase_EasingIn ||
-        control->easeStatus == HkaAnimationControl::kEase_EasingOut) {
-        control->easeT += dt * control->easeInvDuration;
-        if (control->easeT >= 1.0f) {
-            control->easeT = 1.0f;
-            control->easeStatus = control->easeStatus == HkaAnimationControl::kEase_EasingIn
-                                      ? HkaAnimationControl::kEase_EasedIn
-                                      : HkaAnimationControl::kEase_EasedOut;
-        }
-    }
-    control->weight = ControlWeight(*control);
-
-    // Time.
-    const float duration = control->Duration();
-    if (duration <= 0.0f) {
-        control->localTime = 0.0f;
+    HkaAnimationControl& c = *control;
+    const bool hasClip = c.binding && c.binding->animation;
+    const float period = hasClip ? std::max(c.Duration() - c.cropEndAmount - c.cropStartAmount, 0.0f)
+                                 : 3.40282e38f;
+    c.localTime = std::max(c.localTime - c.cropStartAmount, 0.0f);
+    if (period == 0.0f) {
+        c.localTime += c.cropStartAmount;
         return;
     }
-    control->localTime += dt * control->playbackSpeed;
-    while (control->localTime >= duration) {
-        ++control->overflowCount;
-        const bool last = control->maxCycles >= 0 && control->overflowCount >= uint32_t(control->maxCycles);
-        control->localTime = last ? duration : control->localTime - duration;
-        for (int32_t i = 0; i < control->controlListenerCount; ++i)
-            static_cast<AnimControlListener*>(control->controlListeners[i])->OnOverflow(*control);
-        if (last || control->localTime >= duration)
-            break;
+
+    int loops = 0;   // > 0 forward wraps, < 0 backward wraps
+    c.localTime += dt * c.playbackSpeed;
+    if (c.localTime > period) {
+        loops = int(c.localTime / period);
+        c.overflowCount += uint32_t(loops);
+        c.localTime = std::max(c.localTime - period * float(loops), 0.0f);
+    } else if (c.localTime < 0.0f) {
+        const int wraps = int(-c.localTime / period) + 1;
+        c.underflowCount += uint32_t(wraps);
+        loops = -wraps;
+        c.localTime = std::min(c.localTime + period * float(wraps), period);
     }
-    while (control->localTime < 0.0f) {
-        ++control->underflowCount;
-        const bool last = control->maxCycles >= 0 && control->underflowCount >= uint32_t(control->maxCycles);
-        control->localTime = last ? 0.0f : control->localTime + duration;
-        for (int32_t i = 0; i < control->controlListenerCount; ++i)
-            static_cast<AnimControlListener*>(control->controlListeners[i])->OnUnderflow(*control);
-        if (last)
-            break;
+    if (c.maxCycles > 0) {
+        if (c.overflowCount >= uint32_t(c.maxCycles)) {
+            c.localTime = period;
+            c.playbackSpeed = 0.0f;
+        } else if (c.underflowCount >= uint32_t(c.maxCycles) + 1) {
+            c.localTime = 0.0f;
+            c.playbackSpeed = 0.0f;
+        }
     }
+
+    bool easeFinished = false;
+    if (c.easeT < 1.0f) {
+        c.easeT += std::fabs(dt) * c.easeInvDuration;
+        if (c.easeT >= 1.0f) {
+            c.easeT = 1.0f;
+            c.easeStatus = c.easeStatus == HkaAnimationControl::kEase_EasingIn ? HkaAnimationControl::kEase_EasedIn
+                                                                                : HkaAnimationControl::kEase_EasedOut;
+            easeFinished = true;
+        }
+    }
+    const bool easingIn = c.easeStatus == HkaAnimationControl::kEase_EasingIn ||
+                          c.easeStatus == HkaAnimationControl::kEase_EasedIn;
+    c.weight = EvalEaseCurve(easingIn ? c.easeInCurve : c.easeOutCurve, c.easeT) * c.masterWeight;
+
+    for (int32_t i = 0; loops != 0 && i < c.controlListenerCount; ++i) {
+        auto* listener = static_cast<AnimControlListener*>(c.controlListeners[i]);
+        if (loops > 0)
+            listener->OnOverflow(c);
+        else
+            listener->OnUnderflow(c);
+    }
+    for (int32_t i = 0; easeFinished && i < c.controlListenerCount; ++i) {
+        auto* listener = static_cast<AnimControlListener*>(c.controlListeners[i]);
+        if (easingIn)
+            listener->OnEasedIn(c);
+        else
+            listener->OnEasedOut(c);
+    }
+    c.localTime += c.cropStartAmount;
 }
 
 namespace {
@@ -721,7 +750,11 @@ HkaAnimationControl* HkNewDefaultControl(HkaAnimationBinding* binding, int32_t m
         EnsureTrackWeights(control, binding->animation->transformTrackCount);
     return control;
 }
-// Mapper data of a control (0x00A4CC64).
+// Attaches a skeleton mapper to the control (releasing the previous one).
+// NOTE: the console wraps the mapper in an hkaDefaultAnimationControlMapperData
+// (0x30 bytes) holding the binding's tracks precomputed through the mapper
+// (0x00A41E60); the port keeps the mapper itself and maps when it samples.
+// @func 0x00A4CC64 hkaDefaultAnimationControl::setSkeletonMapper
 void HkControlSetSkeletonMapper(HkaAnimationControl* control, HkaSkeletonMapper* mapper)
 {
     if (!control)

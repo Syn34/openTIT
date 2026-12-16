@@ -4,6 +4,7 @@
 #include "middleware/havok/hkRegistries.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 
 namespace hk {
@@ -166,6 +167,36 @@ MemoryResourceContainer* MemoryResourceContainer::findContainerByName(const char
     for (std::size_t i = start; i < m_children.size(); ++i)
         if (!name || m_children[i]->m_name == name)
             return m_children[i];
+    return nullptr;
+}
+
+// @func 0x007FFFE8 hkResourceContainer::findResourceByName
+MemoryResourceHandle* MemoryResourceContainer::findResourceByName(const char* name, const Class* klass,
+                                                                  const MemoryResourceHandle* previous) const
+{
+    std::size_t start = 0;
+    if (previous) {
+        auto it = std::find(m_resourceHandles.begin(), m_resourceHandles.end(), previous);
+        if (it == m_resourceHandles.end())
+            return nullptr;
+        start = std::size_t(it - m_resourceHandles.begin()) + 1;
+    }
+    for (std::size_t i = start; i < m_resourceHandles.size(); ++i) {
+        MemoryResourceHandle* handle = m_resourceHandles[i];
+        if (name && std::strcmp(handle->getName(), name) != 0)
+            continue;
+        if (!klass)
+            return handle;
+        const Class* objectClass = handle->getObjectClass();
+        if (objectClass == klass || (objectClass && klass->isSuperClass(*objectClass)))
+            return handle;
+        if (name) {
+            // Error 0xF034ED22 (ResourceDatabase/hkResourceHandle.cpp line 312).
+            std::fprintf(stderr, "Class mismatch, cannot resolve %s != %s\n", klass->getName(),
+                         objectClass ? objectClass->getName() : "null");
+            return nullptr;
+        }
+    }
     return nullptr;
 }
 

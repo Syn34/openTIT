@@ -51,6 +51,9 @@ bool BuildGraphIslands(RegionGraph& graph, const area::Graph& navGraph);
 // Builds islands until every listed area belongs to one (areas found behind deferred
 // boundaries are given islands of their own).
 void AssignIslands(RegionGraph& graph, const spatial::PodArray<area::Area*>& areas);
+// Builds the island of `seed`, then islands for every area found behind its deferred
+// boundaries (and theirs) that has none yet.
+void AssignIslandsFrom(RegionGraph& graph, area::Area& seed);
 
 // Recomputes the custom-link connections of `island` by flooding its areas from `area`: every
 // usable link into another island adds (or extends) a connection carrying the link's type

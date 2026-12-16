@@ -6,7 +6,8 @@
 
 #include "middleware/navpower/NavSpatial.h"
 
-namespace navpower::r23 { struct ShapeSource; struct ShapeSnapshot; }
+namespace navpower::r23 { struct ShapeSnapshot; }
+namespace navpower::obstacles { struct Obstacle; }
 
 namespace navpower::spatial {
 
@@ -33,7 +34,7 @@ int32_t CarveConvexShape(HalfEdgeMesh& mesh, const r23::ShapeSnapshot& shape);
 // Captures `source` (with `value` as the plane offset) and carves it: on an SPU when one is
 // available, otherwise with CarveConvexShape. Returns the SPU task's exit code or the
 // CarveConvexShape result.
-int32_t CarveShapeAnywhere(HalfEdgeMesh& mesh, r23::ShapeSource& source, float value);
+int32_t CarveShapeAnywhere(HalfEdgeMesh& mesh, const obstacles::Obstacle& source, float value);
 
 // Builds the sub-area list of `parent` from the faces of a carved mesh: one sub-area per
 // face (its polygon, bounding sphere, the parent's base traversal class, a penalty class from

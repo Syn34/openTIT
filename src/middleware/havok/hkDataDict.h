@@ -464,6 +464,8 @@ public:
 
     // The class registered under `name` (null for no name or an unknown one).
     ClassDict* findClass(const char* name) const;
+    // Appends every class of the world to `classesOut`.
+    void findAllClasses(hk::Array<ClassDict*>& classesOut) const;
 
     // A new, empty array for elements of `type` holding `size` elements (null for the
     // void type, or a class / pointer type naming an unknown class).

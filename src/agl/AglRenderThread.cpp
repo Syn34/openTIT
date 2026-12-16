@@ -626,6 +626,17 @@ void ReportGpuStall(uint32_t swapLabel)
     }
 }
 
+// @func 0x00532A60 EndLoadingScreenFrame
+// Frame end of the loading screen thread, which draws without the game's
+// render loop: waits for the GPU to reach the flip queued last (reporting
+// stalls), takes the GPU frame time and flips the frame it drew.
+void EndLoadingScreenFrame()
+{
+    WaitForQueuedFlip();
+    MeasureGpuFrameTime();
+    FlipDisplayBuffer();
+}
+
 // @func 0x0053BE94 SubmitGpuFrame
 // Closes the frame's command list and hands it to the GPU; the display
 // side (EndDisplayFrame) flips it.

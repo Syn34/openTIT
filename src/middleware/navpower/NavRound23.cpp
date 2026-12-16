@@ -244,8 +244,8 @@ void InvertRigidTransform(small3::Mat44& m) {
 void BlockReader::Open(uint32_t* header, bool assumeNative) {
     header_0 = header;
     cursor_C = reinterpret_cast<uint8_t*>(header);
-    fields_10[0] = fields_10[1] = fields_10[2] = 0;
-    category_1C = small2::g_defaultTag;
+    blocks_10 = {};
+    blocks_10.category = small2::g_defaultTag;
     if (!assumeNative && header[0] == 0) {
         nativeOrder_8 = 0;
         header[0] = 0xFFFFFFFFu;  // now native
@@ -261,6 +261,33 @@ void BlockReader::Open(uint32_t* header, bool assumeNative) {
     }
     cursor_C += 0xC;
     end_4 = reinterpret_cast<uint8_t*>(header) + header[2] + 0x18;
+}
+
+// @func 0x00683DE0 BlockReader::PushBlock
+BlockReader::BlockHeader* BlockReader::PushBlock() {
+    auto* header = reinterpret_cast<BlockHeader*>(cursor_C);
+    for (uint32_t* word : {&header->type_0, &header->size_4, &header->pointers64_8}) {
+        if (nativeOrder_8 != 1) small2::ByteSwapWordInPlace(word);
+        cursor_C += 4;
+    }
+    if (blocks_10.count == blocks_10.capacity) {
+        const int32_t capacity = blocks_10.capacity ? blocks_10.capacity * 2 : 1;
+        auto* grown = static_cast<BlockHeader**>(
+            r8::Memory().Allocate(sizeof(BlockHeader*) * uint32_t(capacity), blocks_10.category));
+        for (int32_t i = 0; i < blocks_10.count; ++i) grown[i] = blocks_10.data[i];
+        if (blocks_10.data) r8::Memory().Free(blocks_10.data);
+        blocks_10.data = grown;
+        blocks_10.capacity = capacity;
+    }
+    blocks_10.data[blocks_10.count++] = header;
+    return header;
+}
+
+// @func 0x00683AC8 BlockReader::Pop
+void BlockReader::Pop() {
+    if (blocks_10.count == 0) return;
+    const BlockHeader* top = blocks_10.data[--blocks_10.count];
+    cursor_C = reinterpret_cast<uint8_t*>(const_cast<BlockHeader*>(top)) + sizeof(BlockHeader) + top->size_4;
 }
 
 // @func 0x006791C8 UpdateGroups::Update
@@ -2085,21 +2112,6 @@ void KeyedMinHeap::UpdateKey(KeyedMinHeapSlot* entry, uint32_t key) {
     }
 }
 
-// @func 0x0068535C RefNodeRingOwner::Remove
-void RefNodeRingOwner::Remove(const refs::RefPtr& ref) {
-    RefNode* const sentinel = ring_24.sentinel_8;
-    for (RefNode* node = sentinel->next_50; node != sentinel; node = node->next_50) {
-        if (node->ref_48.block != ref.block) continue;
-        if (node->ref_48.block) refs::DropReference(node->ref_48.block);
-        node->ref_48.block = nullptr;
-        node->prev_54->next_50 = node->next_50;
-        node->next_50->prev_54 = node->prev_54;
-        *reinterpret_cast<void**>(node) = ring_24.pool_0->freeList_10;  // free-list link
-        ring_24.pool_0->freeList_10 = node;
-        return;
-    }
-}
-
 IdBlockTable* g_replayObjects = nullptr;
 
 // @func 0x006419F4 FindReplayObject
@@ -3034,17 +3046,18 @@ Vec3 BrakingBody::BrakingAcceleration(float dt) const {
 }
 
 // @func 0x0065CF64 ShapeSnapshot::Capture
-void ShapeSnapshot::Capture(ShapeSource& source, float value) {
+void ShapeSnapshot::Capture(const obstacles::Obstacle& source, float value) {
     count_CC = 0;
     sourceId_0 = source.id_C;
     const float tolerance = r18::SmallTolerance();
-    const Vec3 extent = source.Extent();
-    tolerance_4 = std::fmax(tolerance, util::TicksToSeconds(std::sqrt(Dot(extent, extent))));
+    const Vec3 centre = source.Bounds().centre;
+    tolerance_4 = std::fmax(tolerance, util::TicksToSeconds(std::sqrt(Dot(centre, centre))));
     value_8 = value;
-    const Vec4* points = nullptr;
+    const r30::ClipPlane* planes = nullptr;
     int32_t count = 0;
-    source.GetPoints(&points, &count);
-    for (int32_t i = 0; i < count; ++i) points_C[count_CC++] = points[i];  // NOTE: no bound check, as in the original
+    source.Planes(&planes, &count);
+    for (int32_t i = 0; i < count && count_CC < 12; ++i)
+        points_C[count_CC++] = {planes[i].normal.x, planes[i].normal.y, planes[i].normal.z, planes[i].offset};
 }
 
 // @func 0x006C0E54 CreateNavigator

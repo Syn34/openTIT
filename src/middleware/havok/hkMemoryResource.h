@@ -72,6 +72,11 @@ public:
     // The next child after `previous` (from the start when null) named `name`;
     // a null name matches any child.
     MemoryResourceContainer* findContainerByName(const char* name, const MemoryResourceContainer* previous) const;
+    // The next handle after `previous` (from the start when null) named `name` (any
+    // name when null) whose object is a `klass` (any class when null). A handle of
+    // the right name but an unrelated class is reported and ends the search.
+    MemoryResourceHandle* findResourceByName(const char* name, const Class* klass,
+                                             const MemoryResourceHandle* previous) const;
 
 private:
     std::string m_name;

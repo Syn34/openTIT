@@ -112,12 +112,17 @@ public:
     ArrayOfTuples(WorldDict* world, const Type* type, ArrayImpl* impl, int tupleSize);
     ~ArrayOfTuples() override;
 
+    // NOTE: the console asks the world's type manager for the tuple of the backing
+    // array's element type each time; the port keeps the type it was built with.
+    // @func 0x0081009C ArrayOfTuplesImplementation::getType
     const Type* getType() const override { return m_type; }
     WorldDict* getWorld() const override;
     void clear() override;
     void reserve(int numTuples) override;
     void setSize(int numTuples) override;
     int getSize() const override;
+    // The class of the tuples' elements (null unless they are structs).
+    const ClassDict* getClass() const override;
     // A new view of tuple `index` (owned by the caller's reference).
     ArrayImpl* asArray(int index) const override;
 
@@ -143,7 +148,8 @@ public:
     // NOTE: a tuple has a fixed width; resizing a view does nothing.
     void reserve(int) override {}
     void setSize(int) override {}
-    int getSize() const override { return m_owner->tupleSize(); }
+    int getSize() const override;
+    const ClassDict* getClass() const override;
     WorldDict* getWorld() const override;
 
     const float* asVec(int i) const override;

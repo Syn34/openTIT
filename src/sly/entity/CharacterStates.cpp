@@ -33,6 +33,7 @@
 #include "ape/anim/ApeAnimScriptVars.h"
 #include "ape/world/ApeDefTypes.h"
 #include "agl/AglParticleProps.h"
+#include "ape/sys/ApeJobs.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -537,14 +538,77 @@ void PickAimTarget(ClimbHighlightCandidate* list, const HighlightSearch& search)
 } // namespace
 
 // @func 0x0012D3B0 SearchClimbHighlights
+namespace {
+
+// Input block of the climb highlight search job.
+struct ClimbHighlightScan {
+    HighlightSearch search;
+    ape::Vec3 centre;                  // character body centre
+    ClimbHighlightCandidate* list;     // table half to fill
+};
+
+// The search job: lists the splines within range and keeps the nearest.
+void RunClimbHighlightScan(const ape::JobDescriptor& job)
+{
+    const ClimbHighlightScan& scan = *static_cast<const ClimbHighlightScan*>(job.buffers[0].data);
+    const HighlightSearch& search = scan.search;
+    const ape::Vec3& centre = scan.centre;
+    ClimbHighlightCandidate* list = scan.list;
+
+    // The world aim modes list splines out to the aim range.
+    float range = search.distance;
+    if (search.aim == kAim_SuperSpireWorld || search.aim == kAim_SuperSpring)
+        range = std::max(range, search.aimDistance);
+
+    // Broad phase: visible splines of an allowed kind whose bounds reach the range.
+    const ape::world::ApeSplineProperty* nearby[kMaxSearchSplines];
+    int nearbyCount = 0;
+    ape::ApeTArray<ape::world::ApeSplineProperty>& table = ape::world::GetSplinePropertyTable();
+    for (uint32_t i = 0; i < table.Count() && nearbyCount < kMaxSearchSplines; ++i) {
+        const ape::world::ApeSplineProperty& prop = table[i];
+        if (!(search.kindMask & (1u << prop.kind)) || prop.owner == search.exclude || !(prop.flags & 0x80))
+            continue;
+        const float dx = prop.bounds.x - centre.x;
+        const float dy = prop.bounds.y - centre.y;
+        const float dz = prop.bounds.z - centre.z;
+        if (std::sqrt(dx * dx + dy * dy + dz * dz) - prop.bounds.w <= range)
+            nearby[nearbyCount++] = &prop;
+    }
+    if (nearbyCount == 0)
+        return;
+
+    for (int n = 0; n < nearbyCount; ++n) {
+        const ape::world::ApeSplineProperty& prop = *nearby[n];
+        ape::Vec3 local;
+        ape::Matrix34InvTransformPoint(local, centre, prop.world);
+        float t = 0.0f;
+        float distance = 0.0f;
+        if (KindUsesClosestPoint(prop.kind)) {
+            t = prop.spline->FindClosestParam(local, nullptr, &distance);
+        } else {
+            ape::Vec3 start;
+            const_cast<ape::ApeSpline*>(prop.spline)->EvaluatePosition(0.0f, start);
+            const float dx = start.x - local.x, dy = start.y - local.y, dz = start.z - local.z;
+            distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+        }
+        if (distance <= range)
+            InsertCandidate(list, search, prop, t, distance);
+    }
+    PickAimTarget(list, search);
+}
+
+const bool g_climbHighlightKernel = (ape::RegisterJobKernel(ape::JobProgram::ClimbHighlights, RunClimbHighlightScan), true);
+
+} // namespace
+
 // Fills the next half of the highlight table with the (up to) eight attach
 // splines nearest to the character that its abilities let it grab: visible
 // splines of an allowed kind whose bounds come within range, sorted by the
 // distance from the body centre to the spline (closest point, or the start
 // for single point kinds). On a point with SuperPoint or a spring with
 // SuperSpring the range grows to the super move's and the best target is
-// flagged. The console can run the scan as an SPU job
-// (ClimbHighlights.UseSPU); the port always scans here.
+// flagged. The scan runs as a job (an SPU job on the console when
+// ClimbHighlights.UseSPU is set); g_climbHighlightSearchBusy counts it.
 void SearchClimbHighlights(Character* c)
 {
     g_climbHighlightBuffer = (g_climbHighlightBuffer + 1) & 1;
@@ -601,46 +665,8 @@ void SearchClimbHighlights(Character* c)
         search.aimWeighting = objects::g_characterClimbHighlightsSSpringHLWeighting.Get();
     }
 
-    // The world aim modes list splines out to the aim range.
-    float range = search.distance;
-    if (search.aim == kAim_SuperSpireWorld || search.aim == kAim_SuperSpring)
-        range = std::max(range, search.aimDistance);
-
-    // Broad phase: visible splines of an allowed kind whose bounds reach the range.
-    const ape::world::ApeSplineProperty* nearby[kMaxSearchSplines];
-    int nearbyCount = 0;
-    ape::ApeTArray<ape::world::ApeSplineProperty>& table = ape::world::GetSplinePropertyTable();
-    for (uint32_t i = 0; i < table.Count() && nearbyCount < kMaxSearchSplines; ++i) {
-        const ape::world::ApeSplineProperty& prop = table[i];
-        if (!(search.kindMask & (1u << prop.kind)) || prop.owner == search.exclude || !(prop.flags & 0x80))
-            continue;
-        const float dx = prop.bounds.x - centre.x;
-        const float dy = prop.bounds.y - centre.y;
-        const float dz = prop.bounds.z - centre.z;
-        if (std::sqrt(dx * dx + dy * dy + dz * dz) - prop.bounds.w <= range)
-            nearby[nearbyCount++] = &prop;
-    }
-    if (nearbyCount == 0)
-        return;
-
-    for (int n = 0; n < nearbyCount; ++n) {
-        const ape::world::ApeSplineProperty& prop = *nearby[n];
-        ape::Vec3 local;
-        ape::Matrix34InvTransformPoint(local, centre, prop.world);
-        float t = 0.0f;
-        float distance = 0.0f;
-        if (KindUsesClosestPoint(prop.kind)) {
-            t = prop.spline->FindClosestParam(local, nullptr, &distance);
-        } else {
-            ape::Vec3 start;
-            const_cast<ape::ApeSpline*>(prop.spline)->EvaluatePosition(0.0f, start);
-            const float dx = start.x - local.x, dy = start.y - local.y, dz = start.z - local.z;
-            distance = std::sqrt(dx * dx + dy * dy + dz * dz);
-        }
-        if (distance <= range)
-            InsertCandidate(list, search, prop, t, distance);
-    }
-    PickAimTarget(list, search);
+    ClimbHighlightScan scan{search, centre, list};
+    ape::StartClimbHighlightJob(&scan, &g_climbHighlightSearchBusy);
 }
 
 namespace {

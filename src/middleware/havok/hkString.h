@@ -92,6 +92,8 @@ public:
     const ClassMember& getMember(int index) const;
     const ClassMember& getDeclaredMember(int index) const;
     const ClassMember* getMemberByName(const char* name) const;
+    // Whether this class is `other` or one of its ancestors (compared by name).
+    bool isSuperClass(const Class& other) const;
     bool hasDeclaredDefault(int index) const;
     const void* getDeclaredDefault(int index) const;
     // The value of the named custom attribute (an hkVariant), or null.

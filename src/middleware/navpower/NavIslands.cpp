@@ -242,17 +242,20 @@ bool BuildGraphIslands(RegionGraph& graph, const area::Graph& navGraph) {
 
 // @func 0x0066169C AssignIslands
 void AssignIslands(RegionGraph& graph, const spatial::PodArray<Area*>& areas) {
-    for (int32_t i = 0; i < areas.count; ++i) {
-        if (IslandOf(*areas.data[i]) != kNoIsland) continue;
-        auto pending = spatial::PodArray<Area*>{};
-        pending.category = 2;
-        pending.PushBack(areas.data[i]);
-        while (pending.count > 0) {
-            Area* a = pending.data[--pending.count];
-            if (IslandOf(*a) == kNoIsland) BuildIsland(graph, *a, &pending);
-        }
-        pending.Release();
+    for (int32_t i = 0; i < areas.count; ++i)
+        if (IslandOf(*areas.data[i]) == kNoIsland) AssignIslandsFrom(graph, *areas.data[i]);
+}
+
+// @func 0x00661428 AssignIslandsFrom
+void AssignIslandsFrom(RegionGraph& graph, Area& seed) {
+    auto pending = spatial::PodArray<Area*>{};
+    pending.category = 2;
+    pending.PushBack(&seed);
+    while (pending.count > 0) {
+        Area* a = pending.data[--pending.count];
+        if (IslandOf(*a) == kNoIsland) BuildIsland(graph, *a, &pending);
     }
+    pending.Release();
 }
 
 // @func 0x0066185C RefreshIslandLinks

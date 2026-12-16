@@ -12,5 +12,7 @@ bool SysUtilUnregisterCallback(int slot);
 
 // Pumps pending system events into the registered handlers.
 void SysUtilCheckCallbacks();
+// Creates the sysutil lock ("cellSysutilCheckCallback() wrapper").
+void SysUtilInitLock();
 
 } // namespace ape

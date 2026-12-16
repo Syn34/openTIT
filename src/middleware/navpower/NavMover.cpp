@@ -53,11 +53,11 @@ Mover::Mover(api::Space* space, const Vec3& pos, const small3::QuatWxyz& rot,
 
     desiredVel_484 = small::g_defaultVector;
     clientVel_490 = small::g_defaultVector;
-    field_49C = 0;
+    restTime_49C = 0;
     heldObstacle_4A0 = nullptr;
-    field_4A4 = {};
-    field_4B0 = false;
-    holdOwner_4B4 = nullptr;
+    restPosition_4A4 = {};
+    restPositionValid_4B0 = false;
+    holdSpace_4B4 = nullptr;
     arrivals_474 = {};
     arrivals_474.category = r23::g_behaviourCategory;
     customLink_410.object_0 = nullptr;
@@ -96,7 +96,7 @@ Mover::Mover(api::Space* space, const Vec3& pos, const small3::QuatWxyz& rot,
     replayIdCopy_2EC = replayId_140;
     tune::ValidateMoverTune(&tune_18);
     activeTune_2F0 = &tune_18;
-    field_314 = 0;
+    owned_314 = nullptr;
 
     // Route state follows the (validated) tune: path spec, flags and plan layer.
     r23::TargetPair& route = *agent_138.targets_64;
@@ -149,9 +149,69 @@ Mover::Mover(api::Space* space, const Vec3& pos, const small3::QuatWxyz& rot,
     reinterpret_cast<r26::MoverGroup*>(space_10->Module(kMoverModule))->AddMover(this);
 }
 
-// TODO(0x006AB3C8 Mover::~Mover)
+namespace {
+void DropRef(refs::RefBlock*& block) {
+    if (block) refs::DropReference(block);
+    block = nullptr;
+}
+void DropWeakHandle(spaces::Trackable* const*& slot) {
+    if (slot) r23::ReleaseWeakProxy(reinterpret_cast<r23::WeakProxy*>(const_cast<spaces::Trackable**>(slot)));
+    slot = nullptr;
+}
+}  // namespace
+
+// @func 0x006AB3C8 Mover::~Mover
 // TODO(0x006B0538 Mover::~Mover)  (deleting destructor)
-Mover::~Mover() {}
+// Takes the mover out of the space: repulsor off, behaviour destroyed, followers list,
+// trail and helper freed, registry entry and held obstacle dropped, then every counted and
+// weak reference released before the agent part is torn down.
+// NOTE: the original then runs the DetachingHolder base destructor (handles detach) and
+// frees the memory itself; the port's Mover has no such base and is freed by operator delete.
+Mover::~Mover() {
+    EnableRepulsor(false);
+    if (MoverBehaviour* behaviour = behaviours_2F4.active_18) {  // virtual destructor, NavPower heap
+        behaviour->~MoverBehaviour();
+        r8::Memory().Free(behaviour);
+    }
+    behaviours_2F4 = {};
+
+    if (api::FollowerList* list = followers_4B8) {
+        DropRef(list->ref_20);
+        for (int32_t i = list->count_4 - 1; i >= 0; --i) DropRef(list->data_0[i].follower_0);
+        list->count_4 = 0;
+        if (list->data_0) r8::Memory().Free(list->data_0);
+        list->data_0 = nullptr;
+        list->capacity_8 = 0;
+        r8::Memory().Free(list);
+        followers_4B8 = nullptr;
+    }
+    r8::Memory().Free(trail_46C);
+    trail_46C = nullptr;
+    if (owned_314) owned_314->Destroy();
+    owned_314 = nullptr;
+
+    reinterpret_cast<r23::MoverRegistry*>(space_10->Module(kMoverModule))->RemoveMover(this);
+    DropHeldObstacle();
+    arrivals_474.count = 0;
+    if (arrivals_474.data) r8::Memory().Free(arrivals_474.data);
+    arrivals_474.data = nullptr;
+    arrivals_474.capacity = 0;
+
+    DropWeakHandle(customLink_410.endArea_20);
+    DropWeakHandle(customLink_410.startArea_1C);
+    DropRef(reinterpret_cast<refs::RefPtr&>(customLink_410.object_0).block);
+    DropRef(goal_3BC.target_18.block);
+    if (pathRef_31C && pathRef_31C->object_0) {
+        // One follower fewer on the path.
+        MoverPath::Usage* usage = static_cast<MoverPath*>(pathRef_31C->object_0)->usage_60;
+        if (usage && usage->users_4 > 0) --usage->users_4;
+    }
+    DropRef(pathRef_31C);
+    DropRef(linkRef_318);
+    if (debugName_310) r8::Memory().Free(debugName_310);
+    debugName_310 = nullptr;
+    DestroyAgent();
+}
 
 void Mover::operator delete(void* p) { r8::Memory().Free(p); }
 

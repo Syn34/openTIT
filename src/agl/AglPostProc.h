@@ -459,6 +459,8 @@ public:
     // Draws the blur once it is strong enough to see (0x0053EC58).
     void Apply() override;
     void Render() override;
+    // Blends the blurred image over the bound target by 'amount'.
+    void Compose(const AglTextureImage* blurred);
 };
 class AglDofEffect : public AglDofBase {
 public:

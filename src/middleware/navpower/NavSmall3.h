@@ -144,19 +144,6 @@ struct PolygonEdgeRef {
 PolygonEdgeRef FindEdgeTo(const Polygon* polygon, const Polygon* neighbour);
 PolygonEdgeRef OppositeEdge(const PolygonEdgeRef& edge);  // same edge seen from the neighbour
 
-// Stack of variable-sized blocks {header, size, payload...}; popping one moves the
-// write cursor to the end of the new top block.
-struct SizedBlock {
-    uint32_t field_0;
-    uint32_t size;
-};
-struct BlockStack {
-    uint8_t* cursor_C;
-    SizedBlock** blocks_10;
-    uint32_t depth_14;
-    void Pop();
-};
-
 // Affine 4x4 built from three axes and a translation (w = 0,0,0,1).
 struct Mat44 {
     float m[4][4];

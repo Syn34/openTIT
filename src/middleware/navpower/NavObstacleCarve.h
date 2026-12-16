@@ -62,10 +62,10 @@ void RebuildCarvedSubAreas(spatial::HalfEdgeMesh& mesh, const AreaList& areas);
 // imported (those carrying the visit `stamp`); the area then carries the stamp. The half-edges
 // remember `owner` (the area, or the parent of a sub-area), the plane `normal` and the
 // obstacles that carved the area (null: none).
-void ImportAreaEdges(spatial::HalfEdgeMesh& mesh, Area& area, Area* owner, const small::Vec3& normal,
+void ImportAreaEdges(spatial::HalfEdgeMesh& mesh, area::Area& area, area::Area* owner, const small::Vec3& normal,
                      const area::SubAreaPrefix* obstacles, uint16_t stamp,
                      spatial::PodArray<spatial::TrackingRecord*>& meshEdges,
-                     spatial::PodArray<Area::Edge*>& areaEdges);
+                     spatial::PodArray<area::Area::Edge*>& areaEdges);
 // Gives every unpaired half-edge of the mesh a twin: each open boundary chain gets a reversed
 // chain of new half-edges (no face, appended to `newEdges`) that remember the area outside
 // and its matching edge.
@@ -73,5 +73,23 @@ void StitchOpenBoundaries(spatial::HalfEdgeMesh& mesh, spatial::PodArray<spatial
 // Builds the half-edge mesh of `areas` (and of their sub-areas, which replace them): edges,
 // twins, open-boundary twins and one vertex per corner.
 void ImportAreasIntoMesh(spatial::HalfEdgeMesh& mesh, const AreaList& areas);
+// When the only sub-area left in `area` is a plain one (traversal class 1, no exclusion bits)
+// with the same outline, folds it back into the area: the area takes its centre, edges
+// (links, corners, kinds; with `copyCosts` also the edge costs), region and normal vertex, and
+// the sub-area list is freed. An outline that only differs by a split boundary (one kind-1
+// edge in the area against an unlinked run of them in the sub-area) also qualifies.
+void CollapseLoneSubArea(area::Area& area, bool copyCosts);
+
+// Carves `obstacle` into (or, with `removing`, back out of) the areas of `layer` under it
+// (graph `skip` excluded): the areas are rebuilt as a mesh, cut, and their sub-areas, islands,
+// custom links and obstacle lists are brought up to date; the obstacle's carved-layer bit
+// follows. Returns 0 when the areas were re-carved, 1 when the carve left them as they were,
+// 2 when it failed.
+// Carves the obstacle back out of every plan layer it is carved into, then (when all of them
+// succeeded) unlinks it from the space's obstacle table and deletes it. An obstacle with an
+// id outside 1..0xFFF is reported and left alone.
+void DestroyObstacle(area::PlanLayerTable& planner, Obstacle* obstacle);
+int32_t CarveObstacleIntoLayer(area::PlanLayerTable& planner, Obstacle& obstacle, spatial::SpaceGraphs& layer,
+                               bool removing, const spatial::Graph* skip);
 
 }  // namespace navpower::obstacles

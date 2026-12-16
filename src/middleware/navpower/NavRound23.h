@@ -137,6 +137,7 @@ private:
 #include "middleware/navpower/NavRound18.h"
 #include "middleware/navpower/NavReplayRead.h"
 #include "middleware/navpower/NavReplaySpecs.h"
+#include "middleware/navpower/NavObstacles.h"
 
 namespace navpower::r23 {
 
@@ -269,16 +270,26 @@ const LinkHalf* FindShortcutLink(const area::Area* area, const area::Area* targe
 void DestroyLink(spatial::SpaceGraphs& layer, LinkHalf* half);
 
 // Cursor over a serialized block that starts with a SwappableHeader-style header.
+// The payload is a sequence of nested blocks, each led by a BlockHeader.
 struct BlockReader {
+    struct BlockHeader {
+        uint32_t type_0;            // resource key (component << 16 | type)
+        uint32_t size_4;            // payload bytes after the header
+        uint32_t pointers64_8;      // non-zero: written for 64-bit pointers
+    };
     uint32_t* header_0;
     uint8_t* end_4;          // header + base + 0x18
     int32_t nativeOrder_8;   // 1 when the block was already in native order
     uint8_t* cursor_C;
-    uint32_t fields_10[3];
-    uint32_t category_1C;
+    spatial::PodArray<BlockHeader*> blocks_10;  // blocks entered (innermost last)
     // Opens `header`; unless `assumeNative`, a byte-swapped header is converted in place
     // (its three words after the order mark) and marked native. The cursor starts at +0x18.
     void Open(uint32_t* header, bool assumeNative);
+    // Enters the block at the cursor: its header is brought into native order and the
+    // cursor moves to the payload.
+    BlockHeader* PushBlock();
+    // Leaves the innermost block: the cursor moves past its payload.
+    void Pop();
 };
 
 // Two-phase update over groups of updatables (each group keeps its members at +0xBC):
@@ -1328,27 +1339,6 @@ private:
     float TurnCorner(Vec3& velocity, float dt, const Vec3& edgeDir, float along, float toCorner, bool forward);
 };
 
-// Ring of pool-allocated nodes, each holding a counted reference (+0x48), kept at +0x24
-// of its owner.
-struct RefNode {
-    uint8_t pad_0[0x48];
-    refs::RefPtr ref_48;
-    RefNode* next_50;
-    RefNode* prev_54;
-};
-struct RefNodeRing {
-    spatial::NodePool* pool_0;
-    uint32_t pad_4;
-    RefNode* sentinel_8;
-};
-struct RefNodeRingOwner {
-    uint8_t pad_0[0x24];
-    RefNodeRing ring_24;
-    // Drops the first node that references the same block as `ref` (its reference is
-    // released and the node goes back to the pool).
-    void Remove(const refs::RefPtr& ref);
-};
-
 // Table of {id, reference block} pairs of the live replay objects. NOTE: reached in the
 // original as system(0x011AD9B8)->+8->+4->+0x20, table at +0x14.
 struct IdBlockTable {
@@ -1852,7 +1842,7 @@ struct MoverRegistry {
     float lastDt_18;
     float pending_1C;  // seconds still to simulate
     MoverLists* lists_20;
-    uint8_t pad_24[0x34 - 0x24];
+    obstacles::ObstacleQueue obstacleQueue_24;  // obstacles waiting to be created
     float maxDeviation_34;
     // Drops every entry of `mover` from the module's lists (keeping their order) and
     // decrements the system's mover count.
@@ -1938,27 +1928,16 @@ struct BrakingBody {
     Vec3 BrakingAcceleration(float dt) const;
 };
 
-// Shape source queried through its vtable (slot 2: extent vector, slot 6: point list).
-struct ShapeSource {
-    virtual void Slot0() {}
-    virtual void Slot1() {}
-    virtual Vec3 Extent() = 0;                                   // slot 2
-    virtual void Slot3() {}
-    virtual void Slot4() {}
-    virtual void Slot5() {}
-    virtual void GetPoints(const Vec4** points, int32_t* count) = 0;  // slot 6
-    uint8_t pad_4[0xC - 0x4];
-    uint32_t id_C;
-};
-// Snapshot of a shape: its id, a tolerance (at least SmallTolerance, else the extent's length
-// converted by TicksToSeconds), a caller value and up to twelve points.
+// Snapshot of an obstacle's convex shape: its id, a tolerance (at least SmallTolerance, else
+// the bounding centre's distance from the origin converted by TicksToSeconds), a caller value
+// and up to twelve planes (normal, offset).
 struct ShapeSnapshot {
     uint32_t sourceId_0;
     float tolerance_4;
     float value_8;
     Vec4 points_C[12];
     int32_t count_CC;
-    void Capture(ShapeSource& source, float value);
+    void Capture(const obstacles::Obstacle& source, float value);
 };
 
 }  // namespace navpower::r23

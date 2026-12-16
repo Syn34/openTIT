@@ -95,10 +95,13 @@ void BvTreeAgent::staticGetClosestPoints(const CdBody& a, const CdBody& b, const
     });
 }
 
-// NOTE: the console casts A's box through the tree (an hkpBvTreeShape::castAabb with a
+// The console casts A's box through the tree (an hkpBvTreeShape::castAabb with a
 // LinearCastAabbCastCollector; MOPP, bv-compressed-mesh and static-compound trees each
-// with their own cast). The port's trees answer box queries, so the box A sweeps along
-// the path picks the children instead; each is then cast against through the dispatcher.
+// with their own cast): children are visited in the order the moving box reaches them,
+// and a child the box only reaches beyond the collector's early-out fraction is not
+// cast against. The port's trees answer box queries, so the children under the swept
+// box are collected first, ordered by the fraction of the path at which the moving box
+// enters each child's box, and cast in that order with the same early out.
 // (hkpBvTreeAgent::LinearCastAabbCastCollector::addLeaf's per-child cast is the loop body.)
 // @func 0x008B6F70 hkpBvTreeAgent::LinearCastAabbCastCollector::addLeaf
 // @func 0x008B9FB0 hkpBvTreeAgent::staticLinearCast
@@ -112,11 +115,58 @@ void BvTreeAgent::staticLinearCast(const CdBody& a, const CdBody& b, const Linea
                                    CdPointCollector& collector, CdPointCollector* startCollector)
 {
     const Vector4 pathInTree = bodyTransform(b).rotation.multiplyTransposed(input.m_path);
-    const Aabb box = boxOfAInTree(a, b, input.m_tolerance, &pathInTree);
-    forEachChildInBox(a, b, box, input, [&](const CdBody& child) {
-        input.m_dispatcher->funcsFor(typeOf(a), typeOf(child)).linearCast(a, child, input, collector, startCollector);
+    const Aabb startBox = boxOfAInTree(a, b, input.m_tolerance, nullptr);
+    const Aabb sweptBox = boxOfAInTree(a, b, input.m_tolerance, &pathInTree);
+
+    struct Candidate {
+        float entry;   // path fraction at which A's box first touches the child's box
+        ShapeKey key;
+    };
+    std::vector<Candidate> candidates;
+    Transform identity;
+    identity.rotation.col[0] = Vector4{1.0f, 0.0f, 0.0f, 0.0f};
+    identity.rotation.col[1] = Vector4{0.0f, 1.0f, 0.0f, 0.0f};
+    identity.rotation.col[2] = Vector4{0.0f, 0.0f, 1.0f, 0.0f};
+    identity.translation = Vector4{0.0f, 0.0f, 0.0f, 0.0f};
+    forEachChildInBox(a, b, sweptBox, input, [&](const CdBody& child) {
+        Aabb childBox;
+        static_cast<const Shape*>(child.m_shape)->getAabb(identity, 0.0f, childBox);
+        // Slab test of the moving box against the child's box (Minkowski sum).
+        float enter = 0.0f, leave = 1.0f;
+        const float boxMin[3] = {startBox.min.x, startBox.min.y, startBox.min.z};
+        const float boxMax[3] = {startBox.max.x, startBox.max.y, startBox.max.z};
+        const float childMin[3] = {childBox.min.x, childBox.min.y, childBox.min.z};
+        const float childMax[3] = {childBox.max.x, childBox.max.y, childBox.max.z};
+        const float path[3] = {pathInTree.x, pathInTree.y, pathInTree.z};
+        for (int axis = 0; axis < 3 && enter <= leave; ++axis) {
+            const float lo = childMin[axis] - boxMax[axis];   // offsets of A at which the boxes touch
+            const float hi = childMax[axis] - boxMin[axis];
+            if (path[axis] == 0.0f) {
+                if (lo > 0.0f || hi < 0.0f)
+                    enter = 2.0f;   // never overlaps on this axis
+                continue;
+            }
+            float t0 = lo / path[axis], t1 = hi / path[axis];
+            if (t0 > t1)
+                std::swap(t0, t1);
+            enter = std::max(enter, t0);
+            leave = std::min(leave, t1);
+        }
+        if (enter <= leave)
+            candidates.push_back({enter, child.m_shapeKey});
         return true;
     });
+    std::stable_sort(candidates.begin(), candidates.end(),
+                     [](const Candidate& l, const Candidate& r) { return l.entry < r.entry; });
+
+    const ShapeContainer& container = containerOf(b);
+    ShapeBuffer buffer;
+    for (const Candidate& candidate : candidates) {
+        if (candidate.entry >= collector.m_earlyOutDistance)
+            break;
+        const CdBody child{container.getChildShape(candidate.key, buffer), candidate.key, b.m_motion, &b};
+        input.m_dispatcher->funcsFor(typeOf(a), typeOf(child)).linearCast(a, child, input, collector, startCollector);
+    }
 }
 
 // The symmetric agents' own queries are these too.

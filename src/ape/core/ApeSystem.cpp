@@ -19,6 +19,7 @@ bool SystemInit(uint32_t flags)
 {
     if (flags & kInit_Core) {
         RegisterMainThread();
+        InitPlatformStatics();
         if (!PlatformSystemInit() || !CoreSystemInit())
             return false;
     }
@@ -57,8 +58,11 @@ bool SystemShutdown()
         delete clock.scratchStack;
         clock.scratchStack = nullptr;
     }
-    return ApeDebug::Shutdown() && world::ShutdownWorld() && agl::AglShutdown() && CoreSystemShutdown() &&
-           PlatformSystemShutdown();
+    if (!(ApeDebug::Shutdown() && world::ShutdownWorld() && agl::AglShutdown() && CoreSystemShutdown() &&
+          PlatformSystemShutdown()))
+        return false;
+    ShutdownPlatformStatics();
+    return true;
 }
 
 // @func 0x004A8AC0 PreGameInitHook

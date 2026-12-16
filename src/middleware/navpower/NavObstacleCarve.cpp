@@ -5,10 +5,14 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <vector>
 
 #include "middleware/navpower/NavArray.h"
+#include "middleware/navpower/NavAsync.h"
 #include "middleware/navpower/NavEdgeWalk.h"
 #include "middleware/navpower/NavIslands.h"
+#include "middleware/navpower/NavLocked.h"
+#include "middleware/navpower/NavRound18.h"
 #include "middleware/navpower/NavMemory.h"
 #include "middleware/navpower/NavRound13.h"
 #include "middleware/navpower/NavRound23.h"
@@ -447,6 +451,185 @@ void ImportAreasIntoMesh(spatial::HalfEdgeMesh& mesh, const AreaList& areas) {
     areaEdges.Release();
     meshEdges.Release();
     stamps->stampTaken_1C = 0;
+}
+
+// @func 0x00625B58 CollapseLoneSubArea
+void CollapseLoneSubArea(Area& area, bool copyCosts) {
+    const area::AreaList* list = area.subAreas_4;
+    if (!list || list->count_0 != 1) return;
+    const Area& sub = *list->First();
+    if (((sub.shape_2C >> 16) & 0xF) != 1 || (sub.shape_2C & 0xFFFF) != 0) return;
+
+    auto kind = [](const Area::Edge& e) { return (e.pad_10[0] >> 13) & 3; };
+    auto countKind1 = [&](const Area& a) {
+        int32_t n = 0;
+        for (uint32_t i = 0; i < a.EdgeCount(); ++i) n += kind(a.Edges()[i]) == 1;
+        return n;
+    };
+    const uint32_t subCount = sub.EdgeCount();
+    const Area::Edge* subEdges = sub.Edges();
+    // A run of split boundary edges in the sub-area stands for the area's single one.
+    bool mergeSplitRuns = false;
+    if (area.EdgeCount() != subCount) {
+        if (countKind1(area) != 1 || countKind1(sub) <= 1 || AsPolygon(&sub)->CountLinkedKind1() != 0) return;
+        mergeSplitRuns = true;
+    }
+    uint32_t cursor = 0;
+    if (mergeSplitRuns) {
+        // Start at the first edge of a split run (after any run the outline starts with).
+        while (cursor < subCount && kind(subEdges[cursor]) == 1) ++cursor;
+        while (cursor < subCount && kind(subEdges[cursor]) != 1) ++cursor;
+        if (cursor >= subCount) cursor = 0;
+    }
+
+    area.center_10 = sub.center_10;
+    Area::Edge* edges = area.MutableEdges();
+    for (uint32_t i = 0; i < area.EdgeCount(); ++i) {
+        const Area::Edge& from = subEdges[cursor];
+        if (from.link_0) {
+            // The neighbour now borders the area itself.
+            const small3::PolygonEdgeRef back = small3::OppositeEdge({AsPolygon(&sub), int32_t(cursor)});
+            if (back.polygon) {
+                auto* neighbour = const_cast<Area*>(reinterpret_cast<const Area*>(back.polygon));
+                neighbour->MutableEdges()[back.index].link_0 = &area;
+            }
+        }
+        Area::Edge& to = edges[i];
+        to.link_0 = from.link_0;
+        to.corner_4 = from.corner_4;
+        uint32_t flags = (to.pad_10[0] & ~0x6000u) | (from.pad_10[0] & 0x6000u);  // edge kind
+        flags = (from.pad_10[0] & 0x8000u) ? flags | 0x8000u : flags & ~0x8000u;
+        to.pad_10[0] = flags;
+        if (copyCosts) to.pad_10[1] = from.pad_10[1];
+
+        cursor = cursor + 1 < subCount ? cursor + 1 : 0;
+        if (mergeSplitRuns)
+            while (kind(subEdges[cursor]) == 1) cursor = cursor + 1 < subCount ? cursor + 1 : 0;
+    }
+    area.flags_28 = (area.flags_28 & ~0x01FFFF80u) | (sub.flags_28 & 0x01FFFF80u);  // region
+    const uint32_t normalVertex = mergeSplitRuns
+                                      ? uint32_t(reinterpret_cast<const r13::AreaPolygon&>(area).FarthestVertexFromLine())
+                                      : sub.NormalVertex();
+    area.shape_2C = (area.shape_2C & ~0x7F000000u) | ((normalVertex & 0x7F) << 24);
+    area::FreeSubAreaList(&area.subAreas_4);
+}
+
+namespace {
+
+// Every listed area, or its sub-areas in its place.
+void CollectCarvedAreas(const AreaList& areas, AreaList& out) {
+    for (int32_t i = 0; i < areas.count; ++i) {
+        Area* area = areas.data[i];
+        const area::AreaList* subAreas = area->subAreas_4;
+        if (!subAreas || subAreas->count_0 == 0) {
+            out.PushBack(area);
+            continue;
+        }
+        Area* sub = const_cast<Area*>(subAreas->First());
+        for (uint32_t s = 0; s < subAreas->count_0; ++s, sub = const_cast<Area*>(sub->NextSubArea())) out.PushBack(sub);
+    }
+}
+
+}  // namespace
+
+// @func 0x006263AC CarveObstacleIntoLayer
+int32_t CarveObstacleIntoLayer(area::PlanLayerTable& planner, Obstacle& obstacle, spatial::SpaceGraphs& layer,
+                               bool removing, const spatial::Graph* skip) {
+    const uint32_t layerBit = 1u << layer.field_4;
+    AreaList areas;
+    areas.category = r13::g_wordArrayCategory;
+    areas.Reserve(32);
+    CollectAreasUnderObstacle(obstacle, layer, skip, areas);
+
+    auto* mesh = static_cast<spatial::HalfEdgeMesh*>(r8::Memory().Allocate(sizeof(spatial::HalfEdgeMesh), r13::g_wordArrayCategory));
+    mesh->Init();
+    ImportAreasIntoMesh(*mesh, areas);
+    auto freeMesh = [&] {
+        mesh->Destroy();
+        r8::Memory().Free(mesh);
+    };
+
+    int32_t carve;
+    if (!removing) {
+        carve = spatial::CarveShapeAnywhere(*mesh, obstacle, layer.radius_8);
+    } else {
+        carve = mesh->CarveRegionAnywhere(obstacle.id_C);
+    }
+    if (carve != 0) {
+        freeMesh();
+        areas.Release();
+        return carve == 1 || carve == 2 ? 1 : 2;
+    }
+
+    // The areas the old carving produced, and the custom links running through them.
+    AreaList oldAreas;
+    oldAreas.category = r13::g_wordArrayCategory;
+    oldAreas.Reserve(32);
+    CollectCarvedAreas(areas, oldAreas);
+    spatial::PodArray<r23::LinkType*> types;
+    types.category = r13::g_wordArrayCategory;
+    CollectLinkTypes(oldAreas, types);
+    const bool lazyCosts = api::System().parts_8->planner_4->lazyEdgeCosts_14;
+    AreaList neighbours;
+    neighbours.category = r13::g_wordArrayCategory;
+    if (lazyCosts) {
+        CollectNeighbourAreas(oldAreas, neighbours);
+        CollectLinkTypes(neighbours, types);
+    }
+    islands::DestroyTypeLinksOnLayers(planner, types, layerBit);
+    islands::RemoveIslands(*layer.regions_14, oldAreas);
+    if (lazyCosts) layer.searchWorkspace_4020->OnAreasReplaced(oldAreas, neighbours);
+
+    const bool adding = !removing;
+    UpdateFaceObstacles(*mesh, &obstacle, adding);
+    RebuildCarvedSubAreas(*mesh, areas);
+    AssignFaceIslands(*mesh, layer);
+    for (int32_t i = 0; i < areas.count; ++i) CollapseLoneSubArea(*areas.data[i], !lazyCosts);
+    if (adding)
+        obstacle.carvedLayers_40 |= layerBit;
+    else
+        obstacle.carvedLayers_40 &= ~layerBit;
+
+    if (lazyCosts) {
+        AreaList newAreas;
+        newAreas.category = r13::g_wordArrayCategory;
+        newAreas.Reserve(areas.count * 5);
+        CollectCarvedAreas(areas, newAreas);
+        layer.searchWorkspace_4020->OnAreasAdded(newAreas);
+        newAreas.Release();
+    }
+    islands::RegenerateTypeLinks(planner, types, layerBit);
+    // NOTE: the original then calls an empty layer hook (0x006150D0).
+    freeMesh();
+    neighbours.Release();
+    types.Release();
+    oldAreas.Release();
+    areas.Release();
+    return 0;
+}
+
+// @func 0x00626D00 DestroyObstacle
+void DestroyObstacle(area::PlanLayerTable& planner, Obstacle* obstacle) {
+    if (!obstacle) return;
+    if (obstacle->id_C - 1 > 0xFFE) {
+        async::ReportError("DestroyObstacle() called with an invalid obstacle pointer.\n");
+        return;
+    }
+    int32_t failure = 0;
+    for (uint32_t i = 0; i < 32; ++i) {
+        if (!(obstacle->carvedLayers_40 & (1u << i))) continue;
+        spatial::SpaceGraphs* layer = planner.layers_8[i];
+        if (!layer || layer->graphCount_18 == 0) continue;
+        if (const int32_t result = CarveObstacleIntoLayer(planner, *obstacle, *layer, true, nullptr)) failure = result;
+    }
+    if (failure != 0) return;
+
+    ObstacleTable& table = *planner.obstacles_98;
+    if (table.newest_14 == obstacle) table.newest_14 = obstacle->prev_14;
+    if (obstacle->prev_14) obstacle->prev_14->next_18 = obstacle->next_18;
+    if (obstacle->next_18) obstacle->next_18->prev_14 = obstacle->prev_14;
+    table.slots_4[obstacle->id_C] = nullptr;
+    delete obstacle;  // NOTE: virtual deleting destructor (slot 1) in the original
 }
 
 }  // namespace navpower::obstacles

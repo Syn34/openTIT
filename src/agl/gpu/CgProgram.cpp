@@ -1,5 +1,6 @@
 // openTIT - Compiled Cg program images (.vpo / .fpo files).
 #include "agl/gpu/CgProgram.h"
+#include "agl/gpu/CommandList.h"
 
 #include <cstring>
 
@@ -370,6 +371,63 @@ bool GetVertexProgramDesc(const CgProgram* program, VertexProgramDesc* desc)
     desc->inputMask = vp->attributeInputMask;
     desc->outputMask = vp->attributeOutputMask;
     return true;
+}
+
+namespace {
+
+// Shape of a numeric Cg parameter type: rows (1 for vectors) and columns.
+// The float and half families have the same shapes (half 0x45A.. mirrors
+// float 0x415..). NOTE: taken from the console's dispatch table; 0x442 and
+// 0x45B are scalar types whose names were not recovered.
+bool FragmentParameterShape(uint32_t type, uint32_t* rows, uint32_t* cols)
+{
+    switch (type) {
+    case 0x415: case 0x442: case 0x45A: case 0x45B: *rows = 1; *cols = 1; return true;
+    case 0x416: case 0x45C: *rows = 1; *cols = 2; return true;
+    case 0x417: case 0x45D: *rows = 1; *cols = 3; return true;
+    case 0x418: case 0x45E: *rows = 1; *cols = 4; return true;
+    case 0x423: case 0x469: *rows = 3; *cols = 3; return true;
+    case 0x424: case 0x46A: *rows = 3; *cols = 4; return true;
+    case 0x427: case 0x46D: *rows = 4; *cols = 3; return true;
+    case 0x428: case 0x46E: *rows = 4; *cols = 4; return true;
+    default: return false;
+    }
+}
+
+void PatchEmbeddedCopies(CommandList& list, const CgProgram* program, const CgParameter* param,
+                         const float* row, uint32_t cols, GpuPtr ucode)
+{
+    const CgEmbeddedConst* table = GetEmbeddedConsts(program, param);
+    if (!table)
+        return;
+    float value[4] = {};
+    for (uint32_t c = 0; c < cols; ++c)
+        value[c] = row[c];
+    uint32_t words[4];
+    StoreFragmentConstant(words, value); // microcode layout, copied as is
+    for (uint32_t i = 0; i < table->count; ++i) {
+        GpuPtr slot = ucode;
+        slot.data = static_cast<const uint8_t*>(ucode.data) + table->ucodeOffset[i];
+        list.InlineTransfer(slot, words, cols);
+    }
+}
+
+} // namespace
+
+// @func 0x005E34A4 cellGcmSetFragmentProgramParameter
+void SetFragmentProgramParameter(CommandList& list, const CgProgram* program, const CgParameter* param,
+                                 const float* values, GpuPtr ucode)
+{
+    uint32_t rows = 0, cols = 0;
+    if (!FragmentParameterShape(param->type, &rows, &cols))
+        return;
+    if (rows == 1) {
+        PatchEmbeddedCopies(list, program, param, values, cols, ucode);
+        return;
+    }
+    // A matrix parameter is followed by one parameter record per row.
+    for (uint32_t r = 0; r < rows; ++r)
+        PatchEmbeddedCopies(list, program, param + 1 + r, values + r * cols, cols, ucode);
 }
 
 } // namespace agl::gpu

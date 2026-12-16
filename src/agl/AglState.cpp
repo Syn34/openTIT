@@ -106,6 +106,14 @@ void InitFrameCommandBuffers(size_t bytes)
     g_state.cmd = &g_frameBuffers.lists[0];
 }
 
+// @func 0x005DF950 CurrentCommandPosition
+// Write position of the active command buffer (libgcm's current context
+// pointer); here the number of commands recorded into it so far.
+size_t CurrentCommandPosition()
+{
+    return Cmd().GetCommandCount();
+}
+
 // @func 0x0052F780 AglPs3CmndBuf::Swap
 // Start of a GPU frame: recording moves to the other half, emptied for the
 // new frame (the console jumps from the old half's end into the new one and
@@ -116,7 +124,7 @@ void SwapFrameCommandBuffers()
         return;
     // Whatever the old half still holds goes to the GPU first.
     gpu::CommandList& previous = g_frameBuffers.lists[g_frameBuffers.current];
-    if (previous.GetCommandCount() != 0)
+    if (CurrentCommandPosition() != 0)
         gpu::Flush(previous);
     g_frameBuffers.current ^= 1;
     gpu::CommandList& list = g_frameBuffers.lists[g_frameBuffers.current];
@@ -146,8 +154,7 @@ void ResetRenderState()
     cmd.SetDepthTestEnable(false);
     cmd.SetAlphaTestEnable(false);
     cmd.SetBlendEnable(false);
-    // NOTE: the console also wrote an unidentified state method here
-    // (0x1E98 with value 0x01000000); it has no equivalent in the abstraction.
+    cmd.SetRenderEnable(false, 0); // unconditional rendering
 
     g_state.vertexLayoutDirty = true;
     g_state.streamCount = 0;

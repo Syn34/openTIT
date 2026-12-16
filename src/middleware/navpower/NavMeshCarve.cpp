@@ -1166,7 +1166,7 @@ int32_t CarveConvexShape(HalfEdgeMesh& mesh, const r23::ShapeSnapshot& shape) {
 }
 
 // @func 0x0065D0DC CarveShapeAnywhere
-int32_t CarveShapeAnywhere(HalfEdgeMesh& mesh, r23::ShapeSource& source, float value) {
+int32_t CarveShapeAnywhere(HalfEdgeMesh& mesh, const obstacles::Obstacle& source, float value) {
     auto* shape = new (r8::Memory().Allocate(sizeof(r23::ShapeSnapshot), r13::g_wordArrayCategory)) r23::ShapeSnapshot;
     shape->Capture(source, value);
     int32_t result = TryCarveRegionOnSpu(&mesh, &shape->sourceId_0, nullptr);

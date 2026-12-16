@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cctype>
 #include <climits>
+#include <cmath>
 #include <cwchar>
 #include <cerrno>
 #include <cstdarg>
@@ -537,15 +538,253 @@ void AppendFormatted(std::string& out, const std::string& format, T value)
     out.append(large.data(), (size_t)n);
 }
 
+void EmitPaddedField(const PrintSpec& spec, const std::string& prefix, size_t zeros, const std::string& body,
+                     bool numeric, std::string& out);
+
+// Exact decimal expansion of a finite, positive double: fills `digits` with
+// its significant decimal digits (no leading zeros) and returns the decimal
+// exponent of the first digit (value = 0.d1d2d3... * 10^(exp+1)).
+int ExactDecimalDigits(double value, std::string& digits)
+{
+    int binaryExp = 0;
+    const double fraction = std::frexp(value, &binaryExp);
+    uint64_t mantissa = (uint64_t)std::ldexp(fraction, 53);
+    binaryExp -= 53;
+    // Little-endian base 1e9 big integer holding mantissa * 2^e or
+    // mantissa * 5^-e (then the decimal point sits -e places from the right).
+    std::vector<uint32_t> big;
+    big.push_back(uint32_t(mantissa % 1000000000u));
+    big.push_back(uint32_t(mantissa / 1000000000u % 1000000000u));
+    big.push_back(uint32_t(mantissa / 1000000000000000000ull));
+    auto multiply = [&big](uint32_t factor) {
+        uint64_t carry = 0;
+        for (uint32_t& limb : big) {
+            const uint64_t product = (uint64_t)limb * factor + carry;
+            limb = uint32_t(product % 1000000000u);
+            carry = product / 1000000000u;
+        }
+        while (carry) {
+            big.push_back(uint32_t(carry % 1000000000u));
+            carry /= 1000000000u;
+        }
+    };
+    int pointShift = 0;
+    for (int e = binaryExp; e > 0; e -= 16)
+        multiply(1u << std::min(e, 16));
+    for (int e = -binaryExp; e > 0; e -= 13) {
+        uint32_t factor = 1;
+        for (int i = 0; i < std::min(e, 13); ++i)
+            factor *= 5;
+        multiply(factor);
+    }
+    if (binaryExp < 0)
+        pointShift = -binaryExp;
+    while (big.size() > 1 && big.back() == 0)
+        big.pop_back();
+    std::string text = std::to_string(big.back());
+    for (size_t i = big.size() - 1; i-- > 0;) {
+        const std::string limb = std::to_string(big[i]);
+        text.append(9 - limb.size(), '0');
+        text += limb;
+    }
+    const size_t trailing = text.find_last_not_of('0');
+    digits = text.substr(0, trailing + 1);
+    return int(text.size()) - 1 - pointShift;
+}
+
+// Rounds the digit string to `keep` digits (round half to even on exact
+// ties, like the console's default rounding mode). A carry out of the first
+// digit bumps the exponent.
+void RoundDigits(std::string& digits, int& exponent, int keep)
+{
+    if (keep < 0) {
+        digits.clear();
+        return;
+    }
+    if ((size_t)keep >= digits.size())
+        return;
+    const char next = digits[(size_t)keep];
+    const bool tail = digits.find_first_not_of('0', (size_t)keep + 1) != std::string::npos;
+    bool up = next > '5' || (next == '5' && (tail || (keep > 0 && (digits[(size_t)keep - 1] - '0') % 2 == 1)));
+    digits.resize((size_t)keep);
+    if (!up)
+        return;
+    int i = keep - 1;
+    while (i >= 0 && digits[(size_t)i] == '9')
+        digits[(size_t)i--] = '0';
+    if (i >= 0) {
+        ++digits[(size_t)i];
+    } else {
+        digits.insert(digits.begin(), '1');
+        digits.pop_back();
+        ++exponent;
+        if (digits.empty())
+            digits = "1";
+    }
+}
+
+// @func 0x0072F8F8 GenerateFloatBody
+// _Genld: lays out an already rounded decimal digit string as the body of a
+// %e, %f or %g field. `digits` are significant digits, `exponent` the decimal
+// exponent of the first one; missing digits are zeros. %g picks %e or %f
+// from the exponent and drops trailing zeros unless '#' is given; '#' also
+// keeps the decimal point when no fraction digits follow.
+std::string GenerateFloatBody(char conversion, const std::string& digits, int exponent, int precision, bool alternate)
+{
+    auto digitAt = [&digits](int i) { return i >= 0 && (size_t)i < digits.size() ? digits[(size_t)i] : '0'; };
+    const bool upper = conversion == 'E' || conversion == 'G' || conversion == 'F';
+    char style = char(std::tolower((unsigned char)conversion));
+    bool trimZeros = false;
+    if (style == 'g') {
+        const int significant = precision == 0 ? 1 : precision;
+        trimZeros = !alternate;
+        if (exponent < -4 || exponent >= significant) {
+            style = 'e';
+            precision = significant - 1;
+        } else {
+            style = 'f';
+            precision = significant - 1 - exponent;
+        }
+    }
+    std::string body;
+    std::string fraction;
+    if (style == 'f') {
+        if (exponent < 0) {
+            body = "0";
+        } else {
+            for (int i = 0; i <= exponent; ++i)
+                body += digitAt(i);
+        }
+        for (int i = 0; i < precision; ++i)
+            fraction += digitAt(exponent + 1 + i);
+    } else {
+        body = digitAt(0);
+        for (int i = 0; i < precision; ++i)
+            fraction += digitAt(1 + i);
+    }
+    if (trimZeros) {
+        const size_t last = fraction.find_last_not_of('0');
+        fraction.resize(last == std::string::npos ? 0 : last + 1);
+    }
+    if (!fraction.empty() || alternate)
+        body += '.';
+    body += fraction;
+    if (style == 'e') {
+        body += upper ? 'E' : 'e';
+        body += exponent < 0 ? '-' : '+';
+        const int magnitude = exponent < 0 ? -exponent : exponent;
+        if (magnitude < 10)
+            body += '0';
+        body += std::to_string(magnitude);
+    }
+    return body;
+}
+
+// Hexadecimal %a body: "1.hhhp+d" with the mantissa rounded to the
+// precision (all significant nibbles when none is given).
+std::string HexFloatBody(double value, int precision, bool upper, bool alternate)
+{
+    const char* hex = upper ? "0123456789ABCDEF" : "0123456789abcdef";
+    std::string body = upper ? "0X" : "0x";
+    if (value == 0.0) {
+        body += '0';
+        if (precision > 0 || alternate)
+            body += '.';
+        body.append(precision > 0 ? (size_t)precision : 0, '0');
+        body += upper ? "P+0" : "p+0";
+        return body;
+    }
+    int exponent = 0;
+    double fraction = std::frexp(value, &exponent);   // [0.5, 1)
+    uint64_t bits = (uint64_t)std::ldexp(fraction, 53); // 53 significant bits, top bit set
+    exponent -= 1;
+    uint64_t lead = 1;
+    uint64_t nibbles = (bits & ((1ull << 52) - 1)) ;    // 13 nibbles after the point
+    int count = 13;
+    if (precision >= 0 && precision < 13) {
+        const int drop = (13 - precision) * 4;
+        const uint64_t half = 1ull << (drop - 1);
+        const uint64_t rest = nibbles & ((1ull << drop) - 1);
+        nibbles >>= drop;
+        if (rest > half || (rest == half && (nibbles & 1)))
+            ++nibbles;
+        if (nibbles >> (precision * 4)) {
+            nibbles &= (1ull << (precision * 4)) - 1;
+            ++lead;
+        }
+        count = precision;
+    } else if (precision < 0) {
+        while (count > 0 && (nibbles & 0xF) == 0) {
+            nibbles >>= 4;
+            --count;
+        }
+    }
+    body += hex[lead];
+    std::string fractionText;
+    for (int i = count - 1; i >= 0; --i)
+        fractionText += hex[(nibbles >> (i * 4)) & 0xF];
+    if (precision > 13)
+        fractionText.append((size_t)precision - 13, '0');
+    if (!fractionText.empty() || alternate)
+        body += '.';
+    body += fractionText;
+    body += upper ? 'P' : 'p';
+    body += exponent < 0 ? '-' : '+';
+    body += std::to_string(exponent < 0 ? -exponent : exponent);
+    return body;
+}
+
 // @func 0x0072DB70 FormatFloat
 // _Ldtob: renders a floating-point conversion (%e %f %g %a and their capital
-// forms, "inf"/"nan" included) into `out`.
-void FormatFloat(const PrintSpec& spec, long double value, std::string& out)
+// forms, "inf"/"nan" included) into `out`: the sign prefix, then the digits
+// from the exact decimal expansion rounded to the precision and laid out by
+// GenerateFloatBody, padded to the field width.
+void FormatFloat(const PrintSpec& spec, long double longValue, std::string& out)
 {
-    if (spec.length == 'L')
-        AppendFormatted(out, SpecFormat(spec, "L"), value);
+    const double value = (double)longValue;
+    const char conversion = spec.conversion;
+    const bool upper = std::isupper((unsigned char)conversion) != 0;
+    const bool alternate = std::strchr(spec.flags, '#') != nullptr;
+    std::string prefix;
+    if (std::signbit(value))
+        prefix = "-";
+    else if (std::strchr(spec.flags, '+'))
+        prefix = "+";
+    else if (std::strchr(spec.flags, ' '))
+        prefix = " ";
+    const double magnitude = std::fabs(value);
+    if (std::isnan(value) || std::isinf(value)) {
+        const char* text = std::isnan(value) ? (upper ? "NAN" : "nan") : (upper ? "INF" : "inf");
+        EmitPaddedField(spec, prefix, 0, text, false, out);
+        return;
+    }
+    const char style = char(std::tolower((unsigned char)conversion));
+    if (style == 'a') {
+        EmitPaddedField(spec, prefix, 0, HexFloatBody(magnitude, spec.precision, upper, alternate), true, out);
+        return;
+    }
+    const int precision = spec.precision >= 0 ? spec.precision : 6;
+    std::string digits;
+    int exponent = 0;
+    if (magnitude != 0.0)
+        exponent = ExactDecimalDigits(magnitude, digits);
+    // Number of significant digits the layout will show.
+    int keep;
+    if (style == 'f')
+        keep = exponent + 1 + precision;
+    else if (style == 'e')
+        keep = 1 + precision;
     else
-        AppendFormatted(out, SpecFormat(spec, ""), (double)value);
+        keep = precision == 0 ? 1 : precision;
+    if (!digits.empty()) {
+        RoundDigits(digits, exponent, keep);
+        if (digits.empty())
+            exponent = 0; // rounded below the last shown place
+    } else {
+        exponent = 0;
+    }
+    // A carry may have moved the exponent; %f keeps its precision anyway.
+    EmitPaddedField(spec, prefix, 0, GenerateFloatBody(conversion, digits, exponent, precision, alternate), true, out);
 }
 
 // @func 0x0072E54C FormatInteger

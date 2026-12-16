@@ -1,0 +1,102 @@
+#include "middleware/navpower/NavResources.h"
+
+#include <new>
+
+#include "middleware/navpower/NavAsync.h"
+#include "middleware/navpower/NavRound13.h"
+#include "middleware/navpower/NavRound23.h"
+#include "middleware/navpower/NavSmall2.h"
+
+namespace navpower {
+
+namespace {
+
+constexpr uint32_t kGetPtrMark = 0xBADBADBAu;  // order mark of an image wrapper object
+constexpr uint32_t kHeaderVersion = 2;
+constexpr uint32_t kUsedFlag = 1;
+
+// Sum of the 32-bit words of the image body (as stored).
+uint32_t BodyChecksum(const uint32_t* image, uint32_t bytes) {
+    const uint32_t* word = image + 6;  // body starts after the 0x18-byte header
+    uint32_t sum = 0;
+    for (uint32_t i = 0; i < bytes / 4; ++i) sum += word[i];
+    return sum;
+}
+
+// NOTE: allocation category of the resource records (0x011ADD84), not modelled.
+uint32_t g_resourceCategory = 0;
+
+}  // namespace
+
+// @func 0x0067754C ResourceManager::AddResource
+LoadedResource* ResourceManager::AddResource(void* owner, uint32_t* image, void* user) {
+    if (reinterpret_cast<uintptr_t>(image) & 3) {
+        async::ReportError("Binary image must have at least four byte alignment. AddResource aborted.\n");
+        return nullptr;
+    }
+    for (int32_t i = 0; i < resources_10.count; ++i) {
+        if (resources_10.data[i]->image_8 == image) {
+            async::ReportError(
+                "AddResource() was called on a resource which was already in use. AddResource aborted.\n");
+            return nullptr;
+        }
+    }
+    uint32_t mark = image[0];
+    small2::ByteSwapWordInPlace(&mark);
+    if (image[0] == kGetPtrMark || mark == kGetPtrMark) {
+        async::ReportError(
+            "AddResource called with NavGraphImage instead of NavGraphImage->GetPtr(). AddResource aborted.\n");
+        return nullptr;
+    }
+
+    // The 0x18-byte header: order mark, version, body size, checksum, flags.
+    r13::SwappableRecord18 header;
+    r13::CopyInNativeOrder(reinterpret_cast<const r13::SwappableRecord18*>(image), &header);
+    if (header.header.field_4 != kHeaderVersion) {
+        async::ReportError(header.header.field_4 <= 0xFF
+                               ? "ResourceHeader version is out of date. AddResource aborted.\n"
+                               : "The binary image header is corrupted. AddResource aborted.\n");
+        return nullptr;
+    }
+    if (header.extra_10[0] & kUsedFlag) {
+        async::ReportError(
+            "This resource has been used previously and cannot be added again. AddResource aborted.\n");
+        return nullptr;
+    }
+    if (BodyChecksum(image, header.header.base_8) != header.header.field_C) {
+        async::ReportError("Checksum error. AddResource aborted.\n");
+        return nullptr;
+    }
+    image[4] |= kUsedFlag;  // in the image's own byte order, as the original does
+
+    r23::BlockReader reader;
+    reader.Open(image, false);
+    while (reader.cursor_C < reader.end_4) {
+        const r23::BlockReader::BlockHeader* block = reader.PushBlock();
+        if (block->pointers64_8 != 0)
+            async::ReportError(
+                "Resource created using %s bit pointers is being loaded on a %s bit pointer machine. "
+                "AddResource aborted.\n",
+                "64", "32");
+        else if (block->size_4 != 0)
+            handlers_0.AddResource(owner, block->type_0, &reader, user);
+        reader.Pop();
+    }
+
+    auto* record = new (r8::Memory().Allocate(sizeof(LoadedResource), g_resourceCategory)) LoadedResource;
+    record->image_8 = image;
+    if (resources_10.count == resources_10.capacity) {
+        const int32_t capacity = resources_10.capacity ? resources_10.capacity * 2 : 1;
+        auto* grown = static_cast<LoadedResource**>(
+            r8::Memory().Allocate(sizeof(LoadedResource*) * uint32_t(capacity), resources_10.category));
+        for (int32_t i = 0; i < resources_10.count; ++i) grown[i] = resources_10.data[i];
+        if (resources_10.data) r8::Memory().Free(resources_10.data);
+        resources_10.data = grown;
+        resources_10.capacity = capacity;
+    }
+    resources_10.data[resources_10.count++] = record;
+    if (reader.blocks_10.data) r8::Memory().Free(reader.blocks_10.data);
+    return record;
+}
+
+}  // namespace navpower

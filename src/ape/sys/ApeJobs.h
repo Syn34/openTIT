@@ -31,23 +31,41 @@ void JobMemcpy(const void* src, void* dst, size_t size, uint32_t flags);
 // bookkeeping so descriptors and command slots behave alike, but nothing
 // consumes the commands: work whose meaning is known is done in place by
 // the submitting code instead.
-class JobChain {
+// Interface of the engine's job queues (console vtable 0x00B24458).
+class JobQueue {
+public:
+    // @func 0x007A5D3C JobQueue::~JobQueue
+    // @func 0x007A5D4C JobQueue::~JobQueue (deleting)
+    virtual ~JobQueue() = default;
+    // Creates the queue's memory (and on the console its SPURS workload).
+    virtual bool Init() = 0;
+    virtual void Shutdown() = 0;
+    virtual void* AllocDescriptor() = 0;
+    virtual void Submit(const void* descriptor) = 0;
+};
+
+class JobChain : public JobQueue {
 public:
     static constexpr uint32_t kDescriptorSize = 128;
     static constexpr uint32_t kDescriptorCount = 0x800;
     static constexpr uint32_t kCommandCount = 0x800;
     static constexpr uint64_t kCommandSync = 0x7F;   // idle / end-of-list marker
 
-    JobChain();
+    JobChain() = default;
+    ~JobChain() override;
 
+    // Allocates the descriptor pool and the command list (sync markers).
+    bool Init() override;
     // Hands out the next descriptor of the pool; once the pool is used up
     // the last descriptor is returned again.
-    void* AllocDescriptor();
+    void* AllocDescriptor() override;
     // Appends a run-job command for `descriptor` (16-byte aligned address).
     // The first command of a frame clears the list to sync markers first.
-    void Submit(const void* descriptor);
+    void Submit(const void* descriptor) override;
     // Ends the frame: terminates the list and resets the command cursor.
     void Kick();
+    // Stops the chain and releases its descriptor pool and command list.
+    void Shutdown() override;
 
     uint32_t CommandCount() const { return m_commandCursor; }
 
@@ -83,6 +101,7 @@ enum class JobProgram : uint8_t {
     Particles,        // 0x00DA0980: particle emitter build
     ProcAnim,         // 0x00D73D80: procedural matrix animation advance
     ShadowCasters,    // 0x00D1xxxx: shadow caster gather
+    ClimbHighlights,  // 0x00C36700: climb highlight spline search
     Count
 };
 
@@ -135,5 +154,8 @@ void StartParticleJob(const ArrayJobArgs& args, std::atomic<uint32_t>* completio
 void StartSceneDrawJob(const void* records, const void* params, std::atomic<uint32_t>* completion);
 void StartProcAnimJob(const void* manager, std::atomic<uint32_t>* completion);
 void StartShadowCasterJob(const void* records, const void* params, std::atomic<uint32_t>* completion);
+// Climb highlight search: one 0xB0-byte search block.
+void BuildClimbHighlightJob(JobDescriptor& job, const void* search, std::atomic<uint32_t>* completion);
+void StartClimbHighlightJob(const void* search, std::atomic<uint32_t>* completion);
 
 } // namespace ape

@@ -1,4 +1,5 @@
 // hkClass / hkClassMember reflection queries.
+#include <cstring>
 #include "middleware/havok/hkClass.h"
 #include "middleware/havok/hkStaticInit.h"
 
@@ -33,6 +34,15 @@ const char* Class::getName() const { return m_name; }
 // @func 0x007D53B4 hkClass::getParent
 // @func 0x007D53BC hkClass::getParent
 const Class* Class::getParent() const { return m_parent; }
+
+// @func 0x007D5B00 hkClass::isSuperClass
+bool Class::isSuperClass(const Class& other) const
+{
+    for (const Class* c = &other; c; c = c->m_parent)
+        if (std::strcmp(c->m_name, m_name) == 0)
+            return true;
+    return false;
+}
 
 // @func 0x007D54E8 hkClass::getObjectSize
 int Class::getObjectSize() const { return m_objectSize; }

@@ -893,6 +893,16 @@ ClassDict* WorldDict::findClass(const char* name) const
     return reinterpret_cast<ClassDict*>(m_tracker->classesByName->getWithDefault(name, 0));
 }
 
+// @func 0x00810FB0 hkDataWorldDict::findAllClasses
+void WorldDict::findAllClasses(hk::Array<ClassDict*>& classesOut) const
+{
+    const hk::CachedStringMap& classes = *m_tracker->classesByName;
+    classesOut.reserve(hk::ContainerHeapAllocator::s_alloc, classesOut.size() + classes.getSize(),
+                       int(sizeof(ClassDict*)));
+    for (auto it = classes.getIterator(); classes.isValid(it); it = classes.getNext(it))
+        classesOut.pushBack(reinterpret_cast<ClassDict*>(classes.getValue(it)));
+}
+
 const Type* WorldDict::intType() const
 {
     static Type s_int{hk::TypeManager::Int};

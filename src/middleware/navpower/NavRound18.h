@@ -331,6 +331,8 @@ struct SearchWorkspace : r23::LinkListener {
     // TODO(0x0064E880 SearchWorkspace::OnLinkHalfRemoved) drops the half's search node
     // (half->registered_38) from the workspace's node list and releases it (0x0064E1AC).
     void OnLinkHalfRemoved(r23::LinkHalf* half) override { (void)half; }
+    // TODO(0x0064E8E8 SearchWorkspace::OnAreasReplaced) drops search state of the areas.
+    // TODO(0x0065005C SearchWorkspace::OnAreasAdded)
 };
 extern uint32_t g_searchCategory;  // NOTE: NavPower global 0x011AD258
 

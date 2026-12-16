@@ -1,6 +1,8 @@
 // Tuple-array adaptor and per-tuple view over hkDataArrayImpl (see hkDataArray.h).
 #include "middleware/havok/hkDataArray.h"
 
+#include "middleware/havok/hkDataDict.h"
+
 namespace hk::data {
 
 ArrayOfTuples::ArrayOfTuples(WorldDict* world, const Type* type, ArrayImpl* impl, int tupleSize)
@@ -30,6 +32,22 @@ void ArrayOfTuples::setSize(int numTuples) { m_impl->setSize(numTuples * m_tuple
 
 // @func 0x0080F958 ArrayOfTuplesImplementation::getSize
 int ArrayOfTuples::getSize() const { return m_impl->getSize() / m_tupleSize; }
+
+// Elements that are structs belong to the class the world knows by the type's name.
+static const ClassDict* classOfType(const Type* type, const WorldDict* world)
+{
+    return type->subType == hk::TypeManager::Class ? world->findClass(type->getTypeName()) : nullptr;
+}
+
+// @func 0x008103C4 ArrayOfTuplesImplementation::getClass
+const ClassDict* ArrayOfTuples::getClass() const { return classOfType(getType(), m_world); }
+
+// A view is exactly one tuple wide.
+// @func 0x00810018 ArrayOfTuplesImplementation::View::getSize
+int TupleView::getSize() const { return m_owner->getType()->getTupleSize(); }
+
+// @func 0x00810468 ArrayOfTuplesImplementation::View::getClass
+const ClassDict* TupleView::getClass() const { return classOfType(getType(), m_owner->getWorld()); }
 
 // @func 0x00810338 ArrayOfTuplesImplementation::View::getType
 const Type* TupleView::getType() const { return m_owner->getType()->parent; }

@@ -123,7 +123,8 @@ struct HkaAnimationControl {
     float easeInvDuration = 0.0f;       // +0x70 m_easeInvDuration
     float easeT = 0.0f;                 // +0x74 m_easeT
     int32_t easeStatus = kEase_EasedIn; // +0x78 m_easeStatus (EaseStatus)
-    uint8_t field_7C[8] = {};           // +0x7C crop amounts
+    float cropStartAmount = 0.0f;       // +0x7C m_cropStartAmount: clip time skipped at the start
+    float cropEndAmount = 0.0f;         // +0x80 m_cropEndAmount: clip time skipped at the end
     void** controlListeners = nullptr;  // +0x84 m_defaultListeners (data)
     int32_t controlListenerCount = 0;   // +0x88 (size)
     uint32_t controlListenerCapacity = 0; // +0x8C (capacity | flags)

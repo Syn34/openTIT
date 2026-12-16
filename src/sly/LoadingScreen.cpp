@@ -4,6 +4,7 @@
 // music. The GPU context is handed to that thread for as long as it runs.
 #include "sly/LoadingScreen.h"
 
+#include "agl/AglDisplay.h"
 #include "agl/AglRenderThread.h"
 #include "ape/core/ApeString.h"
 #include "ape/core/ApeSystem.h"
@@ -339,9 +340,16 @@ void LoadingScreenThread()
         // NOTE: the console first updates the game's AR debug server
         // (game world +0x1286A4) from this thread; the port leaves it to the
         // main thread, which may be building the game world meanwhile.
-        // The console then begins a GPU frame here, binds the back buffer,
-        // draws (both eyes in stereo) and ends the frame (0x00532A60).
+        // Each frame: begin it, bind the back buffer, draw (both eyes in
+        // stereo) and flip.
+        agl::BeginGpuFrame(false);
+        agl::BindBackBufferTargets();
         DrawLoadingScreen(now);
+        if (agl::GetDisplaySettings().stereoOutput) {
+            agl::BeginSecondEye();
+            DrawLoadingScreen(now);
+        }
+        agl::EndLoadingScreenFrame();
         plat::SleepUsec(kFrameSleepUsec);
         now = plat::GetTimeBase();
 

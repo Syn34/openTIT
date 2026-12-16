@@ -2,6 +2,7 @@
 #include "ape/file/Inflate.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 
 namespace ape::file {
@@ -85,13 +86,27 @@ bool Inflater::Huffman::Build(const uint8_t* lengths, int num)
     return true;
 }
 
-Inflater::Inflater() : m_window(kWindowSize) {}
+// @func 0x005DEEAC zcalloc
+// Allocation callback handed to zlib: items * size bytes from the CRT heap.
+void* Inflater::Allocate(void* /*opaque*/, unsigned items, unsigned size)
+{
+    return std::malloc(size_t(items) * size);
+}
+
+// @func 0x005DEE84 zcfree
+void Inflater::Release(void* /*opaque*/, void* block)
+{
+    std::free(block);
+}
+
+Inflater::Inflater() : m_window(static_cast<uint8_t*>(Allocate(nullptr, kWindowSize, 1))) {}
 
 // @func 0x005DC7C0 inflateEnd (zlib 1.2.3)
-// zlib frees the window and the inflate state here; ours are owned members.
+// zlib frees the window and the inflate state here.
 Inflater::~Inflater()
 {
     m_source = nullptr;
+    Release(nullptr, m_window);
 }
 
 // @func 0x005DC638 inflateInit2_ (zlib 1.2.3)
@@ -284,8 +299,44 @@ size_t Inflater::Drain(uint8_t* dst, size_t bytes)
     return n;
 }
 
-// zlib 1.2.3 inflate (the stream state machine; zlib's separate fast path
-// inflate_fast 0x005DF294 has no own counterpart: its work is done in this loop).
+// @func 0x005DF294 inflate_fast
+// The literal/length decode loop of a Huffman block: emits literals and sets
+// up back-reference copies until `want` bytes are pending, a copy is due,
+// the block ends or the data turns out to be corrupt.
+void Inflater::DecodeCodes(size_t want)
+{
+    while (m_state == State::Huffman && m_pending < want && !m_copyLen) {
+        int sym = Decode(m_lit);
+        if (sym < 0) {
+            m_state = State::Error;
+        } else if (sym < 256) {
+            Emit((uint8_t)sym);
+        } else if (sym == 256) {
+            m_state = m_lastBlock ? State::Done : State::BlockHeader;
+        } else {
+            sym -= 257;
+            if (sym >= 29 || !NeedBits(kLengthExtra[sym])) {
+                m_state = State::Error;
+                return;
+            }
+            uint32_t len = kLengthBase[sym] + TakeBits(kLengthExtra[sym]);
+            int dsym = Decode(m_dist);
+            if (dsym < 0 || dsym >= 30 || !NeedBits(kDistExtra[dsym])) {
+                m_state = State::Error;
+                return;
+            }
+            uint32_t dist = kDistBase[dsym] + TakeBits(kDistExtra[dsym]);
+            if (dist > m_totalOut) {
+                m_state = State::Error;
+                return;
+            }
+            m_copyLen = len;
+            m_copyDist = dist;
+        }
+    }
+}
+
+// zlib 1.2.3 inflate: the stream state machine.
 // @func 0x005DCAC8 inflate
 size_t Inflater::Read(uint8_t* dst, size_t bytes)
 {
@@ -328,33 +379,7 @@ size_t Inflater::Read(uint8_t* dst, size_t bytes)
             if (m_state != State::Huffman)
                 break;
 
-            int sym = Decode(m_lit);
-            if (sym < 0) {
-                m_state = State::Error;
-            } else if (sym < 256) {
-                Emit((uint8_t)sym);
-            } else if (sym == 256) {
-                m_state = m_lastBlock ? State::Done : State::BlockHeader;
-            } else {
-                sym -= 257;
-                if (sym >= 29 || !NeedBits(kLengthExtra[sym])) {
-                    m_state = State::Error;
-                    continue;
-                }
-                uint32_t len = kLengthBase[sym] + TakeBits(kLengthExtra[sym]);
-                int dsym = Decode(m_dist);
-                if (dsym < 0 || dsym >= 30 || !NeedBits(kDistExtra[dsym])) {
-                    m_state = State::Error;
-                    continue;
-                }
-                uint32_t dist = kDistBase[dsym] + TakeBits(kDistExtra[dsym]);
-                if (dist > m_totalOut) {
-                    m_state = State::Error;
-                    continue;
-                }
-                m_copyLen = len;
-                m_copyDist = dist;
-            }
+            DecodeCodes(want);
         }
         if (m_pending == 0)
             break; // finished or failed with nothing left to hand out

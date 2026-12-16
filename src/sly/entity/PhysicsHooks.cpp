@@ -1059,6 +1059,12 @@ struct BodyForceState {
 class BodyForceStep : public physics::Action {
 public:
     explicit BodyForceStep(std::shared_ptr<BodyForceState> state) : m_state(std::move(state)) {}
+    // The console's two action classes (gravity, vtable 0x00B13888; steering,
+    // vtable 0x00B138B4) had trivial destructors over hkpUnaryAction's.
+    // @func 0x00746B2C PhysicalEntityGravityAction::~PhysicalEntityGravityAction
+    // @func 0x007487D8 PhysicalEntityGravityAction::~PhysicalEntityGravityAction (deleting)
+    // @func 0x00746B5C PhysicalEntitySteeringAction::~PhysicalEntitySteeringAction
+    // @func 0x00748978 PhysicalEntitySteeringAction::~PhysicalEntitySteeringAction (deleting)
     ~BodyForceStep() override
     {
         m_state->world = nullptr;
@@ -1072,6 +1078,14 @@ public:
         RigidBodyActivate(m_state->body);
         RigidBodyApplyForce(m_state->body, dt, m_state->force());
     }
+
+    // hkpAction::getPhantoms: these actions touch no phantoms.
+    // @func 0x00746CE8 PhysicalEntityAction::getPhantoms
+    void GetPhantoms() const {}
+    // hkpAction::clone: the actions are tied to their entity and not cloned.
+    // @func 0x007487D0 PhysicalEntityGravityAction::clone
+    // @func 0x00748970 PhysicalEntitySteeringAction::clone
+    BodyForceStep* Clone() const { return nullptr; }
 
 private:
     std::shared_ptr<BodyForceState> m_state;

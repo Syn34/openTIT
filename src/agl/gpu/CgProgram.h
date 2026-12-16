@@ -163,4 +163,11 @@ bool GetVertexProgramDesc(const CgProgram* program, VertexProgramDesc* desc);
 // (big-endian words with their 16-bit halves exchanged).
 void StoreFragmentConstant(void* ucodeSlot, const float value[4]);
 
+// Records the transfers that patch a uniform fragment parameter's value into
+// every embedded copy of it in the program's microcode at 'ucode' (on the
+// GPU). Matrix parameters take one row per following row parameter; 'values'
+// holds the rows packed (rows * columns floats). Non-numeric types are ignored.
+void SetFragmentProgramParameter(class CommandList& list, const CgProgram* program,
+                                 const CgParameter* param, const float* values, GpuPtr ucode);
+
 } // namespace agl::gpu

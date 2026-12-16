@@ -32,4 +32,9 @@ void SysUtilCheckCallbacks()
     plat::DispatchSystemCallbacks();
 }
 
+void SysUtilInitLock()
+{
+    (void)SysUtilLock();
+}
+
 } // namespace ape

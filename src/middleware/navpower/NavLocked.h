@@ -43,8 +43,9 @@ private:
 
 // ---- global settings blocks reached from the system object ---------------------------
 struct PlannerSettings {
-    // Set: loaded graphs drop their built edge costs (recomputed on demand). NOTE: name guessed.
-    bool invalidateGraphEdgeCosts_14 = false;
+    // Set: edge costs are not kept up to date (loaded graphs drop them, carving leaves them
+    // unknown) and carving an obstacle also refreshes its neighbours' links. NOTE: name guessed.
+    bool lazyEdgeCosts_14 = false;
     bool aggressiveLinkSnapping_38 = false;
     bool multiNavGraphStreamConnections_39 = false;
     float navgraphConnectionDist_28 = 0;
@@ -232,6 +233,7 @@ struct FollowerList {
     // The leader is in walker mode near its start (Mover::IsNearStartInModeOne), refreshed
     // by the leader's PrepareStep.
     bool leaderNearStart_1C = false;
+    refs::RefBlock* ref_20 = nullptr;  // NOTE: counted reference released with the list; purpose unknown
 };
 
 // The mover itself (navpower::Mover, NavMover.h); its locked API is defined in NavLocked.cpp.

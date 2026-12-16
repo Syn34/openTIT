@@ -198,8 +198,8 @@ void EdgeSegment::Init(const AreaEdgeRef& ref) {
     // NOTE: the original reads the corners even without an area; the port requires one.
     const Area& area = *ref.area;
     edge_0 = &area.Edges()[ref.edge];
-    items_2C = PodArray<uint32_t>{};
-    items_2C.category = r13::g_wordArrayCategory;
+    splits_2C = PodArray<SplitPoint>{};
+    splits_2C.category = r13::g_wordArrayCategory;
     start_4 = area.Corner(static_cast<uint32_t>(ref.edge));
     end_10 = area.Corner(static_cast<uint32_t>((ref.edge + 1) % static_cast<int32_t>(area.EdgeCount())));
     const Vec3 d = Sub(end_10, start_4);
@@ -1585,6 +1585,7 @@ template struct PodArray<sap::SpaceNavigators*>;
 template struct PodArray<r23::NavigatorGoal*>;
 template struct PodArray<r23::PathStep>;
 template struct PodArray<uint32_t>;
+template struct PodArray<SplitPoint>;  // EdgeSegment::splits_2C
 template struct PodArray<r23::WeakProxy*>;
 template struct PodArray<PlaneCrossing*>;
 template struct PodArray<obstacles::Obstacle*>;  // OwnedRecord::obstacles_24  // CutByPlane

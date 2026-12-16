@@ -1,8 +1,10 @@
 // openTIT - Ape engine platform bring-up.
+#include "ape/sys/ApeJobs.h"
 #include "ape/sys/ApePlatform.h"
 
 #include "agl/AglRenderThread.h"
 #include "ape/memory/ApeMem.h"
+#include "ape/core/ApeSysUtil.h"
 #include "platform/Platform.h"
 
 namespace ape {
@@ -92,6 +94,7 @@ bool PlatformSystemInit()
     for (uint16_t id : kStartupModules)
         LoadSysModule(id);
     g_gameLanguage = GetGameLanguage();
+    GetJobChain().Init();
     return true;
 }
 
@@ -100,6 +103,7 @@ bool PlatformSystemInit()
 // @func 0x0056DCEC PlatformSystemShutdown
 bool PlatformSystemShutdown()
 {
+    GetJobChain().Shutdown();
     plat::Log(plat::LogLevel::Info, "## libgplatformGlobals.pSpurs : ApeSpurs SUCCEEDED ##\n");
     for (uint16_t id : kShutdownModules)
         (void)id;   // nothing to unload on PC
@@ -154,6 +158,27 @@ void InitHeapA(void* /*base*/, size_t size)
 void InitHeapB(void* /*base*/, size_t size)
 {
     SetPoolBudget(kMemPool_HeapB, (int64_t)size);
+}
+
+// @func 0x00572228 PlatformStatics (static constructors)
+void InitPlatformStatics()
+{
+    SysUtilInitLock();
+    // The two system heaps start empty until InitHeapA/InitHeapB give them a region.
+    SetPoolBudget(kMemPool_HeapA, 0);
+    SetPoolBudget(kMemPool_HeapB, 0);
+    LockJobQueue();   // creates the "SpursJob" lock
+    UnlockJobQueue();
+    (void)GetJobChain();
+}
+
+// @func 0x005721C4 PlatformStatics (static destructors)
+void ShutdownPlatformStatics()
+{
+    // The job chain's storage goes first, then the heaps are forgotten.
+    GetJobChain().Shutdown();
+    SetPoolBudget(kMemPool_HeapB, 0);
+    SetPoolBudget(kMemPool_HeapA, 0);
 }
 
 // @func 0x0056C8A4 FreeMappedMemory

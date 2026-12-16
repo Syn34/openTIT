@@ -51,15 +51,32 @@ struct AreaEdgeRef {
 float ClosestPointOnAreaBoundary(const Area& area, const Vec3& p, Vec3* out, AreaEdgeRef* outEdge);
 
 // One boundary edge of an area as a segment with its length and direction.
+// A point where an edge of another graph starts or ends along an open edge (see
+// EdgeSegment::AddSplitPoint).
+struct SplitPoint {  // 0x18 bytes
+    enum Kind : int32_t { kOtherEnd = 0, kOtherStart = 1, kBoth = 2 };
+    Vec3 point_0;         // on the segment
+    float along_C;        // distance from the segment start
+    float distanceSq_10;  // squared distance of the other edge's corner from the segment
+    int32_t kind_14;
+};
+struct Bvh;
 struct EdgeSegment {
     const Area::Edge* edge_0;  // null without an area
     Vec3 start_4;
     Vec3 end_10;
     float length_1C;
     Vec3 direction_20;  // unit, or the default vector for a degenerate edge
-    PodArray<uint32_t> items_2C;
+    PodArray<SplitPoint> splits_2C;  // sorted by along_C once collected
 
     void Init(const AreaEdgeRef& ref);
+    // Records where the corner `p` of another edge lies along this segment: only strictly
+    // inside it (more than `tolerance` from both ends) and within `maxDistance` of it. A
+    // point already recorded within `tolerance` turns into kBoth when the other kind arrives.
+    void AddSplitPoint(const Vec3& p, float tolerance, float maxDistance, int32_t kind);
+    // Records the corners of every open edge in `edges` (payload: AreaEdgeRef) near this
+    // segment that runs opposite to it, then sorts the points along the segment.
+    void CollectSplitPoints(float tolerance, float maxDistance, const Bvh& edges);
 };
 
 // True when `p` lies inside the prism swept by the area polygon along `normal`, with

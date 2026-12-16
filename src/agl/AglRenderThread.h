@@ -43,6 +43,8 @@ void BeginSecondEye();
 // GPU side of the frame start: gamma, render state reset, stereo eye and
 // (with 'clearBackBuffer') a full clear of the back buffer.
 void BeginGpuFrame(bool clearBackBuffer);
+// Ends a frame drawn by the loading screen thread and flips it.
+void EndLoadingScreenFrame();
 // BeginGpuFrame without the clear, then the back buffer bound (and
 // cleared with its own clear settings).
 void BeginBackBufferFrame();

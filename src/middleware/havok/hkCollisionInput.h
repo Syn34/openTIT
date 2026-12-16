@@ -17,6 +17,7 @@ struct CollisionInput;
 class CollisionAgent;
 class ContactMgr;
 class CollisionFilter;
+class DefaultConvexListFilter;
 struct ProcessCollisionInput;
 struct ProcessCollisionOutput;
 struct CollisionConstraintOwner;
@@ -216,6 +217,8 @@ struct CollisionInput {
     // The world's filter; its shape-collection part decides which children collide.
     const CollisionFilter* m_filter = nullptr;
     float m_tolerance = 0.0f;                  // +0x40 the distance closest points look within
+    // +0x60 decides how convex list shapes collide (null: the default filter).
+    const DefaultConvexListFilter* m_convexListFilter = nullptr;
     bool m_createPredictiveAgents = false;   // +0x70
 };
 

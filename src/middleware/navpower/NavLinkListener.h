@@ -6,6 +6,7 @@
 
 namespace navpower::area { struct Area; }
 namespace navpower::r13 { struct CopiedWordArray; }
+namespace navpower::spatial { template <typename T> struct PodArray; }
 namespace navpower::r23 {
 
 struct LinkHalf;
@@ -14,8 +15,14 @@ struct PathCostSample;
 struct LinkListener {
     virtual ~LinkListener() = default;  // NOTE: slots 0/1 in the original
     virtual void Slot2() {}
-    virtual void Slot3() {}
-    virtual void Slot4() {}
+    // Slot 3: `areas` are about to be replaced by re-carved sub-areas (`neighbours`: the areas
+    // around them, when collected).
+    virtual void OnAreasReplaced(const spatial::PodArray<area::Area*>& areas,
+                                 const spatial::PodArray<area::Area*>& neighbours) {
+        (void)areas, (void)neighbours;
+    }
+    // Slot 4: `areas` were created by re-carving.
+    virtual void OnAreasAdded(const spatial::PodArray<area::Area*>& areas) { (void)areas; }
     virtual void Slot5() {}
     virtual void OnLinkHalfRemoved(LinkHalf* half) = 0;
     virtual void Slot7() {}

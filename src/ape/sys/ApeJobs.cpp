@@ -40,10 +40,23 @@ void JobMemcpy(const void* src, void* dst, size_t size, uint32_t flags)
     std::memcpy(dst, src, size);
 }
 
-JobChain::JobChain()
-    : m_descriptors(size_t(kDescriptorCount) * kDescriptorSize), m_commands(kCommandCount, kCommandSync)
+// @func 0x0056D3B0 JobChain::Init
+// The console also creates the chain's SPURS workload and its two DMA
+// buffers here.
+bool JobChain::Init()
 {
+    std::lock_guard<plat::Mutex> guard(JobQueueLock());
+    m_descriptors.assign(size_t(kDescriptorCount) * kDescriptorSize, 0);
+    m_commands.assign(kCommandCount, kCommandSync);
+    m_commandCursor = 0;
+    m_descriptorCursor = 0;
+    m_needsRestart = true;
+    return true;
 }
+
+// @func 0x007A5340 JobChain::~JobChain
+// @func 0x007A5D90 JobChain::~JobChain (deleting)
+JobChain::~JobChain() = default;
 
 // @func 0x0056E038 GetJobChain
 JobChain& GetJobChain()
@@ -55,6 +68,8 @@ JobChain& GetJobChain()
 // @func 0x0056E048 JobChain::AllocDescriptor
 void* JobChain::AllocDescriptor()
 {
+    if (m_descriptors.empty())
+        return nullptr; // shut down
     const uint32_t index = m_descriptorCursor;
     if (m_descriptorCursor != kDescriptorCount - 1)
         ++m_descriptorCursor;
@@ -73,6 +88,8 @@ void JobChain::ClearCommands()
 void JobChain::Submit(const void* descriptor)
 {
     std::lock_guard<plat::Mutex> guard(JobQueueLock());
+    if (m_commands.empty())
+        return;
     const uint32_t slot = m_commandCursor;
     if (m_commandCursor != kCommandCount - 5)
         ++m_commandCursor;
@@ -86,12 +103,29 @@ void JobChain::Submit(const void* descriptor)
 // @func 0x0056E1F0 JobChain::Kick
 void JobChain::Kick()
 {
+    if (m_commands.empty())
+        return;
     const uint32_t slot = m_commandCursor;
     m_commandCursor = 0;
     // The console writes a "next" jump (command type 3) back to the list
     // head here, then signals the chain; on PC the list is just reset.
     m_commands[slot] = kCommandSync;
     ClearCommands();
+    m_needsRestart = true;
+}
+
+// @func 0x0056DC64 JobChain::Shutdown
+// The console joins the chain's SPURS workload and frees the descriptor
+// pool, command list and its two DMA buffers.
+void JobChain::Shutdown()
+{
+    std::lock_guard<plat::Mutex> guard(JobQueueLock());
+    m_descriptors.clear();
+    m_descriptors.shrink_to_fit();
+    m_commands.clear();
+    m_commands.shrink_to_fit();
+    m_commandCursor = 0;
+    m_descriptorCursor = 0;
     m_needsRestart = true;
 }
 
@@ -109,6 +143,7 @@ constexpr uint32_t kLevelDrawContextSize = 0x90;
 constexpr uint32_t kParticleContextSize = 0xA0;
 constexpr uint32_t kProcAnimParamsSize = 0x70;
 constexpr uint32_t kShadowCasterParamsSize = 0x1D0;
+constexpr uint32_t kClimbHighlightSearchSize = 0xB0;
 
 void BuildArrayJob(JobDescriptor& job, JobProgram program, const ArrayJobArgs& args, uint32_t contextSize)
 {
@@ -255,6 +290,25 @@ void StartShadowCasterJob(const void* records, const void* params, std::atomic<u
 {
     StartBlockJob(JobProgram::ShadowCasters,
                   {JobBuffer{records, 0}, JobBuffer{params, kShadowCasterParamsSize}}, completion);
+}
+
+// @func 0x004567A8 BuildClimbHighlightJob
+// The search block is the job's one input; the completion counter (when
+// there is one) travels with it so the job can release it.
+void BuildClimbHighlightJob(JobDescriptor& job, const void* search, std::atomic<uint32_t>* completion)
+{
+    job = JobDescriptor();
+    job.program = JobProgram::ClimbHighlights;
+    job.AddBuffer(search, kClimbHighlightSearchSize);
+    job.completion = completion;
+}
+
+// @func 0x0045685C StartClimbHighlightJob
+void StartClimbHighlightJob(const void* search, std::atomic<uint32_t>* completion)
+{
+    JobDescriptor job;
+    BuildClimbHighlightJob(job, search, completion);
+    RunJob(job, completion);
 }
 
 } // namespace ape

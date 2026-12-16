@@ -504,10 +504,11 @@ public:
     virtual void OnOverflow(HkaAnimationControl& control) { (void)control; }
     // @func 0x007706CC AnimControlListener::OnUnderflow
     virtual void OnUnderflow(HkaAnimationControl& control) { (void)control; }
-    // @func 0x007706D0 AnimControlListener::OnControlAdded
-    virtual void OnControlAdded() {}
-    // @func 0x007706D4 AnimControlListener::OnControlRemoved
-    virtual void OnControlRemoved() {}
+    // Havok's easedInCallback / easedOutCallback slots: a control finished easing.
+    // @func 0x007706D0 AnimControlListener::OnEasedIn
+    virtual void OnEasedIn(HkaAnimationControl& control) { (void)control; }
+    // @func 0x007706D4 AnimControlListener::OnEasedOut
+    virtual void OnEasedOut(HkaAnimationControl& control) { (void)control; }
 };
 
 class AnimHoldListener : public AnimControlListener {

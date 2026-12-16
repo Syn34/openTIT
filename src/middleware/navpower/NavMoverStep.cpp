@@ -12,6 +12,7 @@
 #include "middleware/navpower/NavLocked.h"
 #include "middleware/navpower/NavEdgeWalk.h"
 #include "middleware/navpower/NavAsync.h"
+#include "middleware/navpower/NavObstacleCarve.h"
 #include "middleware/audio/SndRound16.h"
 
 #include <algorithm>
@@ -322,8 +323,65 @@ void Mover::MoveToGoal(const Vec3& goal, const r8::RangeSettings& rangeIn, bool 
     flags_388 &= ~kFlagTurningToLink;
 }
 
-// TODO(0x006A99BC Mover::ResolveObstacles)  steering around obstacles / carving (0x6263AC chain)
-void Mover::ResolveObstacles(float) {}
+// @func 0x006A99BC Mover::ResolveObstacles
+// Auto-obstacles (tune autoCreateObstacle_50): a mover that has been at rest for the tune's
+// delay turns into a box obstacle (queued with the mover module) until it moves again.
+// At rest means frozen, or a puppet that stays near the spot where it was last seen, or
+// a deferring mover (created on the graph) without a tether or speed.
+void Mover::ResolveObstacles(float dt) {
+    const replay::MoverTune& tune = *activeTune_2F0;
+    if (!tune.autoCreateObstacle_50) return;
+    const float delay = std::max(tune.autoObstacleDelay_54, 0.25f);
+
+    // A puppet counts as still while it stays within a fifth of a unit times the delay of
+    // the spot recorded when it last moved.
+    bool still = false;
+    const Vec3 position = behaviours_2F4.active_18->Position();
+    if (behaviours_2F4.mode_0 == r23::BehaviourSlots::kPuppet && restPositionValid_4B0) {
+        const float tolerance = small2::GetCurrentContextValue() * 0.2f * delay;
+        const Vec3 d = Sub(position, restPosition_4A4);
+        still = Dot(d, d) < tolerance * tolerance;
+        if (!still) restPosition_4A4 = position;
+    } else {
+        restPositionValid_4B0 = behaviours_2F4.mode_0 == r23::BehaviourSlots::kPuppet;
+        restPosition_4A4 = position;
+    }
+
+    constexpr uint64_t kFrozen = 1ull << 62, kTranslationFrozen = 1ull << 61;
+    bool resting = (flags_388 & (kFrozen | kTranslationFrozen)) != 0;
+    // NOTE: the original also asks the deferring behaviour (vtable slot 22, answering true).
+    if (!resting && !createdOffGraph_14 && behaviours_2F4.deferring_10)
+        resting = tune.tetherDist_BC < tune.radius_8.radius * 0.25f || tune.speed_0 == 0.0f;
+    if (!resting && !still) {
+        if (heldObstacle_4A0) ReleaseHeldObstacle();
+        restTime_49C = 0;
+        return;
+    }
+    restTime_49C += dt;
+    const float limit = still ? delay : tune.autoObstacleDelay_54;
+    if (limit > restTime_49C || holdSpace_4B4) return;
+
+    // Become an obstacle: a box twice the radius wide and as tall as the plan layer's
+    // height (three radii without a layer), at the mover's transform.
+    holdSpace_4B4 = space_10;
+    Vec3 extents{tune.radius_8.radius * 2.0f, tune.radius_8.radius * 2.0f, tune.radius_8.radius * 3.0f};
+    const auto* planner = static_cast<const area::PlanLayerTable*>(space_10->Module(kPlannerModule));
+    if (planner && tune.planLayer_3C < 32 && planner->layers_8[tune.planLayer_3C])
+        extents.z = planner->layers_8[tune.planLayer_3C]->height_10;
+    auto* movers = reinterpret_cast<r23::MoverRegistry*>(space_10->Module(kMoverModule));
+    small3::Mat44 transform;
+    behaviours_2F4.active_18->GetTransform(&transform);
+    const small3::QuatWxyz q = r23::QuatFromMatrix(transform);
+    const replay::Rotation rotation{q.x, q.y, q.z, q.w};
+    const obstacles::ObstacleSettings settings{tune.obstacle_58, tune.pad_70[0]};
+    refs::RefPtr created = movers->obstacleQueue_24.QueueCreate(position, rotation, extents, settings);
+    if (heldObstacle_4A0 != created.block) {
+        if (heldObstacle_4A0) refs::DropReference(heldObstacle_4A0);
+        heldObstacle_4A0 = created.block;
+        if (heldObstacle_4A0) heldObstacle_4A0->refsAndFlags_4 += refs::RefBlock::kCountUnit;
+    }
+    if (created.block) refs::DropReference(created.block);
+}
 namespace {
 // @func 0x00A781F0 FollowerList::Push
 // Appends a copy of `entry` (adding a reference to its follower), growing the storage
@@ -527,13 +585,13 @@ void Mover::ResumeAfterLink(const small3::Mat44& transform, const area::Area* ar
             r23::WeakProxy* hold = r23::AcquireWeakProxy(AsWeakTarget(area));
             ++hold->holders_4;
             ReleaseHeldObstacle();
-            field_49C = 0;
+            restTime_49C = 0;
             --hold->holders_4;
             if (!hold->target_0) area = nullptr;
             r23::ReleaseWeakProxy(hold);
         } else {
             ReleaseHeldObstacle();
-            field_49C = 0;
+            restTime_49C = 0;
         }
     }
 
@@ -613,8 +671,34 @@ void Mover::FinishCustomLink() {
     ResumeAfterLink(transform, area, velocity, true, false);
     if (goalPendingInCustomLink_408 && goal_3BC.kind_0 == 1) MoveToGoal(goal_3BC.direction_4, goal_3BC.range_1C, true);
 }
-// TODO(0x006A2074 Mover::ReleaseHeldObstacle)  needs 0x626D00 (obstacle removal)
-void Mover::ReleaseHeldObstacle() {}
+// @func 0x006A2074 Mover::ReleaseHeldObstacle
+void Mover::ReleaseHeldObstacle() {
+    if (!holdSpace_4B4) return;
+    if (refs::RefBlock* handle = heldObstacle_4A0) {
+        if (handle->object_0) {
+            // NOTE: the handle's target is the obstacle.
+            auto* planner = static_cast<area::PlanLayerTable*>(holdSpace_4B4->Module(kPlannerModule));
+            obstacles::DestroyObstacle(*planner, reinterpret_cast<obstacles::Obstacle*>(handle->object_0));
+        } else {
+            // Not created yet: take the request off the mover module's creation queue.
+            refs::RefPtr ref{nullptr};
+            const refs::RefPtr held{handle};
+            ref.Assign(held);
+            const auto* movers = reinterpret_cast<const r23::MoverRegistry*>(holdSpace_4B4->Module(kMoverModule));
+            const_cast<r23::MoverRegistry*>(movers)->obstacleQueue_24.Cancel(ref);
+            ref.Release();
+        }
+    }
+    restTime_49C = 0;
+    holdSpace_4B4 = nullptr;
+}
+
+// @func 0x006A23AC Mover::DropHeldObstacle
+void Mover::DropHeldObstacle() {
+    ReleaseHeldObstacle();
+    if (heldObstacle_4A0) refs::DropReference(heldObstacle_4A0);
+    heldObstacle_4A0 = nullptr;
+}
 
 namespace {
 Vec3 SafeNormal(const Vec3& v, float length) {

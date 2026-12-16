@@ -1,0 +1,34 @@
+// openTIT - hkaQuantizedAnimation decoding.
+//
+// A quantized clip keeps one data block (HkaAnimation::data, the console's
+// big-endian bytes). Every bone transform is 12 scalars (translation, rotation,
+// scale, each 4 wide) and every degree of freedom is either static (one value
+// for the whole clip) or dynamic (one 16-bit sample per frame, scaled and
+// offset per DOF). Rotations are 48-bit "smallest three" quaternions. Bones
+// and float slots whose weight byte is zero are not tracks of the clip.
+#pragma once
+#include <cstdint>
+
+namespace sly::anim {
+
+struct HkaAnimation;
+struct HkaSkeleton;
+struct HkQsTransform;
+
+// The pose at `time`: the two frames around it, blended (rotations by
+// normalized lerp). Bones without a weight are skipped, so the output is the
+// clip's track list; at most `maxTransformTracks` / `maxFloatTracks` are
+// written. Values the clip does not animate come from the skeleton's reference
+// pose (identity / zero without a skeleton).
+void QuantizedSamplePartialTracks(const HkaAnimation& animation, const HkaSkeleton* skeleton, float time,
+                                  uint32_t maxTransformTracks, HkQsTransform* transformsOut,
+                                  uint32_t maxFloatTracks, float* floatsOut);
+void QuantizedSampleTracks(const HkaAnimation& animation, const HkaSkeleton* skeleton, float time,
+                           HkQsTransform* transformsOut, float* floatsOut);
+
+// Expands every frame of a quantized clip into `frames` / `floatFrames` (and
+// sets frameCount and the track counts), so the clip samples like an
+// uncompressed one. False when the block is not a valid quantized clip.
+bool DecodeQuantizedAnimation(HkaAnimation& animation, const HkaSkeleton* skeleton);
+
+} // namespace sly::anim

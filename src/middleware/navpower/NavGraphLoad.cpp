@@ -68,7 +68,7 @@ Graph::Graph(const Space* space, spatial::SpaceGraphs* layer, uint8_t* data, uin
     tree_18.root_4 = nullptr;
     tree_18.ownsData_8 = false;
     tree_18.toLocal_C = small3::Mat44{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
-    list_74.category = list_84.category = flaggedAreas_94.category = r13::g_wordArrayCategory;
+    seamAreas_74.category = neighbours_84.category = flaggedAreas_94.category = r13::g_wordArrayCategory;
 
     // The area tree block follows the PS3 static area records; the records themselves are
     // replaced by native ones (neighbour offsets become pointers).
@@ -117,7 +117,7 @@ Graph::Graph(const Space* space, spatial::SpaceGraphs* layer, uint8_t* data, uin
             double(runtimeScale), double(header_10->buildScale_10));
         rescale = true;
     }
-    const bool invalidate = api::System().parts_8->planner_4->invalidateGraphEdgeCosts_14;
+    const bool invalidate = api::System().parts_8->planner_4->lazyEdgeCosts_14;
     if (invalidate || rescale) RescaleEdgeCosts(invalidate);
 
     header_10->planLayer_4 += layerOffset;
@@ -151,8 +151,8 @@ Graph::~Graph() {
     staticAreas_14 = nullptr;
     areaBase_8 = nullptr;
     FreeArray(flaggedAreas_94);
-    FreeArray(list_84);
-    FreeArray(list_74);
+    FreeArray(neighbours_84);
+    FreeArray(seamAreas_74);
     r8::Memory().Free(dynamicAreas_64.data_64);
     dynamicAreas_64 = {nullptr, 0};
     dynamicCapacity_6C = 0;

@@ -47,10 +47,11 @@ float allowedPenetrationOf(const CdBody& body)
     return static_cast<const Collidable&>(body.root()).m_allowedPenetrationDepth;
 }
 
-const DefaultConvexListFilter& convexListFilter()
+// The input's convex list filter, or the default one when the world set none.
+const DefaultConvexListFilter& convexListFilter(const CollisionInput& input)
 {
     static const DefaultConvexListFilter filter;
-    return filter;
+    return input.m_convexListFilter ? *input.m_convexListFilter : filter;
 }
 
 } // namespace
@@ -310,15 +311,14 @@ void ConvexListAgent::warpTime(float oldTime, float newTime, const CollisionInpu
 
 // --- create -----------------------------------------------------------------------------------
 
-// NOTE: the console asks the convex list filter stored in the collision input (+0x60); the
-// port's input carries none, so the default filter decides.
+// The convex list filter of the collision input decides how the pair is handled.
 // @func 0x008CFBC4 hkpConvexListAgent::createConvexConvexListAgent
 CollisionAgent* ConvexListAgent::create(const CdBody& a, const CdBody& b, const CollisionInput& input,
                                         ContactMgr* mgr)
 {
     if (!mgr)
         return SymmetricShapeCollectionAgent::create(a, b, input, mgr);
-    switch (convexListFilter().getConvexListCollisionType(b, a, input)) {
+    switch (convexListFilter(input).getConvexListCollisionType(b, a, input)) {
     case DefaultConvexListFilter::TreatAsNormal:
         return new ConvexListAgent(a, b, input, mgr);
     case DefaultConvexListFilter::TreatAsList:
@@ -335,7 +335,7 @@ CollisionAgent* ConvexListAgent::createSymmetric(const CdBody& a, const CdBody& 
 {
     if (!mgr)
         return ShapeCollectionAgent::create(a, b, input, mgr);
-    switch (convexListFilter().getConvexListCollisionType(a, b, input)) {
+    switch (convexListFilter(input).getConvexListCollisionType(a, b, input)) {
     case DefaultConvexListFilter::TreatAsNormal:
         return new SymmetricConvexListAgent(b, a, input, mgr);
     case DefaultConvexListFilter::TreatAsList:
@@ -354,7 +354,7 @@ CollisionAgent* ConvexListAgent::createListList(const CdBody& a, const CdBody& b
 {
     if (!mgr)
         return ShapeCollectionAgent::create(a, b, input, mgr);
-    switch (convexListFilter().getConvexListCollisionType(a, b, input)) {
+    switch (convexListFilter(input).getConvexListCollisionType(a, b, input)) {
     case DefaultConvexListFilter::TreatAsList:
         return ShapeCollectionAgent::create(a, b, input, mgr);
     case DefaultConvexListFilter::TreatAsConvex:

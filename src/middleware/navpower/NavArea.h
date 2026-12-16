@@ -16,6 +16,7 @@
 #include "middleware/navpower/NavArray.h"
 
 namespace navpower::r23 { struct LinkHalf; struct LinkType; }
+namespace navpower::obstacles { struct ObstacleTable; }
 
 namespace navpower::area {
 
@@ -212,8 +213,9 @@ struct Graph {
     small2::BoundedPtrList dynamicAreas_64;  // HeapArray<Area*> on the NavPower heap
     int32_t dynamicCapacity_6C;
     uint32_t dynamicCategory_70;
-    HeapArray<Area*> list_74;          // NOTE: purpose unknown (always empty after loading)
-    HeapArray<Area*> list_84;          // NOTE: purpose unknown (always empty after loading)
+    // Dynamic areas other graphs created to join this one (ConnectToNeighbourGraphs).
+    HeapArray<Area*> seamAreas_74;
+    HeapArray<Graph*> neighbours_84;   // graphs joined to this one by seam areas
     HeapArray<Area*> flaggedAreas_94;  // static areas with shape_2C bit 31 set
     small2::Box bounds_A4;             // world box
     spatial::BvhNode* leaf_BC;         // leaf of the layer's graph BVH holding this graph
@@ -240,6 +242,11 @@ struct Graph {
     // Recomputes every edge's integer crossing cost for the current world scale, or (with
     // `invalidate`) marks every cost unknown (0xFFFFFF) so it is computed on demand.
     void RescaleEdgeCosts(bool invalidate);
+    // Appends a new dynamic area and grows the graph's box (and its leaf in the layer's
+    // graph tree) around it.
+    void AddDynamicArea(Area* area);
+    // Records `other` as a neighbour (once).
+    void AddNeighbour(Graph* other);
 };
 
 // Load-time conversion: replaces the graph's loaded PS3 static area records (staticAreas_14,
@@ -264,6 +271,7 @@ struct PlanLayerTable : SpaceModule {
     const Space* space_4;
     PlanLayer* layers_8[32];  // null: layer not created yet
     spatial::PodArray<r23::LinkType*> linkTypes_88;
+    obstacles::ObstacleTable* obstacles_98;  // the space's obstacles
 };
 
 using navpower::Space;  // NavSpace.h

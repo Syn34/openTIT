@@ -133,7 +133,7 @@ struct Mover {
     // +0x300, deferring +0x304, puppet +0x308) and the active one (+0x30C).
     r23::BehaviourSlots behaviours_2F4{};
     char* debugName_310 = nullptr;           // heap copy of the client's debug name
-    uint32_t field_314 = 0;
+    r23::OwnedObject* owned_314 = nullptr;  // NOTE: helper object owned by the mover (never set in the port)
     refs::RefBlock* linkRef_318 = nullptr;   // NOTE: counted reference dropped when a custom link ends
     refs::RefBlock* pathRef_31C = nullptr;   // counted reference to the path being followed (MoverPath)
 
@@ -163,11 +163,11 @@ struct Mover {
     small::Vec3 desiredVel_484{};  // last desired velocity handed out (space local)
     small::Vec3 clientVel_490{};   // last client motion velocity (space local)
     // Obstacle the mover holds (+0x49C..+0x4B4; see ReleaseHeldObstacle).
-    float field_49C = 0;
-    refs::RefBlock* heldObstacle_4A0 = nullptr;
-    small::Vec3 field_4A4{};
-    bool field_4B0 = false;
-    Mover* holdOwner_4B4 = nullptr;  // NOTE: set while an obstacle is held
+    float restTime_49C = 0;                      // time at rest (see ResolveObstacles)
+    refs::RefBlock* heldObstacle_4A0 = nullptr;  // handle; its target stays null while queued
+    small::Vec3 restPosition_4A4{};              // where a puppet was last seen moving
+    bool restPositionValid_4B0 = false;
+    const navpower::Space* holdSpace_4B4 = nullptr;  // space the obstacle was created in
     api::FollowerList* followers_4B8 = nullptr;  // movers following this one (leader side)
 
     // ---- locked public API (NavLocked.cpp) ---------------------------------------------
@@ -352,7 +352,11 @@ struct Mover {
     void FinishCustomLink();
     void ResumeAfterLink(const small3::Mat44& transform, const area::Area* area, const small::Vec3& velocity,
                          bool anyArea, bool keepHeight);
+    // Destroys the held obstacle (or cancels its queued creation) and forgets the space; the
+    // handle itself is kept.
     void ReleaseHeldObstacle();
+    // ReleaseHeldObstacle, then drops the handle.
+    void DropHeldObstacle();
 };
 
 // Locked API entry: logs the destruction for replay and destroys the mover.

@@ -92,6 +92,7 @@ gpu::CommandList& Cmd();
 // swapped at the start of every GPU frame.
 void InitFrameCommandBuffers(size_t bytes);
 void SwapFrameCommandBuffers();
+size_t CurrentCommandPosition();
 
 // Resets the state shadow and the GPU to Agl's defaults (start of frame).
 void ResetRenderState();

@@ -10,6 +10,7 @@
 #include "sly/anim/AnimController.h"
 #include "sly/anim/AnimHavok.h"
 #include "sly/anim/AnimLayer.h"
+#include "sly/anim/AnimQuantized.h"
 
 #include "ape/core/ApeString.h"
 #include "ape/file/ApeFile.h"
@@ -589,8 +590,16 @@ bool RegisterAnimAnimations(const char*, uint32_t nameHash, void* resource, uint
 
     for (int32_t i = 0; i < container->numAnimations; ++i) {
         auto* animation = static_cast<HkaAnimation*>(container->animations[i]);
-        if (animation->type == HkaAnimation::kType_Special)
+        if (animation->type == HkaAnimation::kType_Special) {
             RestoreQuantizedStatics(animation);
+            // PC: expand the clip into key frames for the port's sampler. The
+            // block's bones are the skeleton's when the file carries it.
+            const HkaSkeleton* reference = container->numSkeletons > 0 ? container->skeletons[0] : nullptr;
+            if (reference && animation->data.size() >= 4 &&
+                reference->boneCount != (animation->data[2] << 8 | animation->data[3]))
+                reference = nullptr;
+            DecodeQuantizedAnimation(*animation, reference);
+        }
     }
 
     // The file's skeleton is registered under its own name; camera rigs all

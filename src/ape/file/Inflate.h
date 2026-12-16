@@ -23,6 +23,12 @@ public:
 
     Inflater();
     ~Inflater();
+    Inflater(const Inflater&) = delete;
+    Inflater& operator=(const Inflater&) = delete;
+
+    // zlib's zalloc/zfree callbacks: the window comes from the CRT heap.
+    static void* Allocate(void* opaque, unsigned items, unsigned size);
+    static void Release(void* opaque, void* block);
 
     // Starts a new raw deflate stream (no zlib/gzip header).
     void Reset(Source source);
@@ -61,6 +67,7 @@ private:
     bool BeginBlock();
     bool ReadDynamicTables();
     void Emit(uint8_t byte);
+    void DecodeCodes(size_t want);
     size_t Drain(uint8_t* dst, size_t bytes);
 
     Source m_source;
@@ -82,7 +89,7 @@ private:
     // 32 KiB history window. Decoded bytes land here first; Drain() copies
     // the not yet delivered tail out to the caller.
     static constexpr size_t kWindowSize = 1 << 15;
-    std::vector<uint8_t> m_window;
+    uint8_t* m_window = nullptr;
     size_t m_windowPos = 0;   // next write position (mod window size)
     size_t m_pending = 0;     // bytes written to the window but not yet read
     uint32_t m_copyLen = 0;   // remaining length of an interrupted match

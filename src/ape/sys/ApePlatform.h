@@ -79,6 +79,12 @@ uint64_t GetModuleLoadTimeUsec();
 
 // Platform layer bring-up / teardown / per-frame hook (called by the engine
 // system init, shutdown and update).
+// Builds / tears down the platform layer's global objects: the sysutil lock,
+// the two system heaps, the job queue lock and the job chain. The console ran
+// these as static constructors/destructors; here they are called explicitly
+// around PlatformSystemInit/PlatformSystemShutdown.
+void InitPlatformStatics();
+void ShutdownPlatformStatics();
 bool PlatformSystemInit();
 bool PlatformSystemShutdown();
 bool PlatformSystemUpdate();

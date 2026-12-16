@@ -142,13 +142,6 @@ PolygonEdgeRef OppositeEdge(const PolygonEdgeRef& edge) {
 }
 
 // NOTE: the item also holds the static initializer of an empty ListHead at 0x011AE1F4.
-// @func 0x00683AC8 BlockStack::Pop
-void BlockStack::Pop() {
-    if (depth_14 == 0) return;
-    --depth_14;
-    SizedBlock* top = blocks_10[depth_14];
-    cursor_C = reinterpret_cast<uint8_t*>(top) + top->size + 0xC;
-}
 
 // @func 0x0066D3D0 BuildAffine
 void BuildAffine(Mat44& out, const Vec3& x, const Vec3& y, const Vec3& z, const Vec3& t) {

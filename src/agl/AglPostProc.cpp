@@ -675,6 +675,22 @@ void DrawPostQuad(const AglTextureImage* source, int sampler, bool disableBlend)
 // horizontal blur into buffer 0 and the vertical one back into buffer 1,
 // then the result is scaled up over the frame with 'amount' as its alpha.
 // The depth target is unbound while the passes run and restored after.
+// @func 0x0053E190 AglBlurEffect::Compose
+// Blends the blurred image over the bound target with 'amount' as its
+// alpha (src alpha / one minus src alpha, additive equation). NOTE: on the
+// console this is a virtual of the blur classes (vtable slot 7).
+void AglBlurEffect::Compose(const AglTextureImage* blurred)
+{
+    const float blend[4] = { 1.0f, 1.0f, 1.0f, amount };
+    SetShaderConstant(0, blend);
+    gpu::CommandList& cmd = Cmd();
+    cmd.SetBlendEnable(true);
+    cmd.SetBlendFunc(gpu::BlendFactor::SrcAlpha, gpu::BlendFactor::OneMinusSrcAlpha, gpu::BlendFactor::SrcAlpha,
+                     gpu::BlendFactor::OneMinusSrcAlpha);
+    cmd.SetBlendEquation(gpu::BlendEquation::Add, gpu::BlendEquation::Add);
+    DrawPostQuad(blurred, 1, false);
+}
+
 void AglBlurEffect::Render()
 {
     SetDepthTarget(nullptr);
@@ -696,14 +712,7 @@ void AglBlurEffect::Render()
     DrawPostQuad(&buffers.quarterImages[0], 0, true);
 
     BeginPostPass(frame->surface, shaders.upSample4x);
-    const float blend[4] = { 1.0f, 1.0f, 1.0f, amount };
-    SetShaderConstant(0, blend);
-    gpu::CommandList& cmd = Cmd();
-    cmd.SetBlendEnable(true);
-    cmd.SetBlendFunc(gpu::BlendFactor::SrcAlpha, gpu::BlendFactor::OneMinusSrcAlpha, gpu::BlendFactor::SrcAlpha,
-                     gpu::BlendFactor::OneMinusSrcAlpha);
-    cmd.SetBlendEquation(gpu::BlendEquation::Add, gpu::BlendEquation::Add);
-    DrawPostQuad(&buffers.quarterImages[1], 1, false);
+    Compose(&buffers.quarterImages[1]);
 
     SetDepthTarget(GetFrameDepth());
     SetColorTarget(frame->surface, 0);
