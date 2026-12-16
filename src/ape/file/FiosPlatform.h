@@ -38,6 +38,13 @@ int CompareDigest(const void* a, const void* b);
 // "KiB", "MiB", ...), keeping the sign.
 void ScaleByteCount(int64_t bytes, float* value, const char** unit);
 
+// 16-byte path digest (MD5 of the path as written).
+struct Digest {
+    uint8_t bytes[16];
+};
+// All zero for a null path.
+Digest PathDigest(const char* path);
+
 // A path copy together with its HashString value.
 struct HashedPath {
     std::string path;

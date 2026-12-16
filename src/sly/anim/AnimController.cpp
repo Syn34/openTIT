@@ -900,6 +900,28 @@ constexpr uint32_t kTrack_DofIntensity = 0x94D887AD;
 // prefix).
 constexpr uint32_t kCameraBone = 0x760CB725;
 
+} // namespace
+
+// @func 0x0076EE48 AnimController::LayerCount
+uint32_t AnimController::LayerCount() const
+{
+    return layers ? uint32_t(layers->Count()) : 0;
+}
+
+// @func 0x0076EE64 AnimController::Layer
+AnimLayer*& AnimController::Layer(uint32_t i)
+{
+    return (*layers)[i];
+}
+
+// @func 0x0076FFF0 hkStringPtr::cString (game copy)
+const char* HkaBone::Name() const
+{
+    return reinterpret_cast<const char*>(reinterpret_cast<uintptr_t>(name) & ~uintptr_t(1));
+}
+
+namespace {
+
 const char* SlotName(const char* const* slots, int32_t i)
 {
     // The game clears bit 0 of the name pointers (a flag in Havok strings).
@@ -909,8 +931,7 @@ const char* SlotName(const char* const* slots, int32_t i)
 int32_t FindCameraBone(const HkaSkeleton* skeleton)
 {
     for (int32_t i = 0; i < skeleton->boneCount; ++i) {
-        const char* name = reinterpret_cast<const char*>(reinterpret_cast<uintptr_t>(skeleton->bones[i].name) &
-                                                         ~uintptr_t(1));
+        const char* name = skeleton->bones[i].Name();
         if (name && ape::HashNameNoCase(StripBonePrefix(name)) == kCameraBone)
             return i;
     }
@@ -934,7 +955,7 @@ void AnimController::ApplyPose()
 {
     if (!pose || !IsAnimatedThisFrame())
         return;
-    HkaPose* source = (layers && layers->Count() == 1) ? (*layers)[0]->pose : pose;
+    HkaPose* source = LayerCount() == 1 ? Layer(0)->pose : pose;
     if (!source)
         source = pose;
 

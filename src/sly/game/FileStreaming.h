@@ -231,6 +231,7 @@ public:
         uint32_t size;
         uint64_t offset;
     };
+    static int CompareEntryOffsets(const Entry* a, const Entry* b);
 
     State state = kIdle;                             // +0x20
     std::string path;                                // +0x24 cached "Streaming/<name>.ftd"

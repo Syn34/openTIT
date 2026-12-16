@@ -149,6 +149,7 @@ public:
     static int rotationAlignment(int quantization);
 
     // Compressor side: packs a unit quaternion (x, y, z, w) into the format.
+    static void packPolar32(const float q[4], bool bigEndian, std::uint8_t out[4]);
     static void packThreeComp24(const float q[4], std::uint8_t out[3]);
     static void packStraight16(const float q[4], std::uint8_t out[2]);
     static void packThreeComp40(const float q[4], std::uint8_t out[5]);

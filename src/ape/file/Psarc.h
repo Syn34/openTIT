@@ -27,6 +27,70 @@ namespace plat { class File; }
 
 namespace ape::file {
 
+// Table-of-contents primitives shared with FIOS's PSARC dearchiver.
+namespace psarc {
+
+// Big-endian unsigned integer of `bytes` bytes (up to 8).
+uint64_t ReadBigEndian(const uint8_t* p, int bytes);
+
+// The fixed archive header, decoded.
+struct Header {
+    uint8_t magic[4] = {};         // "PSAR"
+    uint16_t major = 0;
+    uint16_t minor = 0;
+    uint8_t compression[4] = {};   // "zlib"; all zero = nothing compressed
+    uint32_t tocLength = 0;
+    uint32_t entrySize = 0;
+    uint32_t entryCount = 0;
+    uint32_t blockSize = 0;
+    uint32_t flags = 0;
+
+    static constexpr size_t kSize = 32;
+    void Decode(const uint8_t* bytes);
+    // Sanity check before the TOC is trusted: magic, version, an entry size
+    // big enough for the fields, a TOC that holds the entries, and blocks of
+    // more than 255 bytes.
+    bool IsValid() const;
+    bool IsCompressed() const;
+};
+
+// One raw TOC entry: md5[16], u32 firstBlock, u40 size, u40 offset.
+struct TocEntryView {
+    const uint8_t* bytes = nullptr;
+    const uint8_t* Digest() const { return bytes; }
+    // -1 (all ones) = the entry has no blocks in the block-size table.
+    int32_t FirstBlock() const;
+    uint64_t UncompressedSize() const;
+    uint64_t FileOffset() const;
+};
+
+// Whether the data of `entry` is stored as is (archive not compressed, or an
+// entry without block-size table slots).
+bool IsEntryStored(const Header& header, const TocEntryView& entry);
+
+// The TOC as loaded, for lookups by digest.
+struct TocView {
+    const uint8_t* entries = nullptr;
+    uint32_t entrySize = 0;
+    uint32_t entryCount = 0;
+    bool sortedByDigest = false;   // the dearchiver sorts the table when mounting
+    bool ignoreCase = false;       // header flag 1: digests over upper-case paths
+
+    TocEntryView Entry(uint32_t index) const { return { entries + size_t(index) * entrySize }; }
+    // Entry whose digest is `digest` (bsearch when sorted, else a scan); null
+    // bytes when none.
+    TocEntryView FindByDigest(const uint8_t digest[16]) const;
+    // The manifest: the entry with the all-zero digest.
+    TocEntryView FindManifest() const;
+    // Entry for an archive path (hashed as the archive was built).
+    TocEntryView FindByPath(const char* path) const;
+};
+
+// bsearch/qsort order of two digests.
+int CompareDigests(const void* a, const void* b);
+
+} // namespace psarc
+
 class PsarcArchive {
 public:
     enum Flags : uint32_t {

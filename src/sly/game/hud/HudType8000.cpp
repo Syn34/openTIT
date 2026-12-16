@@ -756,7 +756,7 @@ void HudType8000::UpdateBlips(SlyGame& game, entity::Entity* player, components:
     }
 
     // AI characters in range, unless the radar ignores entities.
-    if (!radar->ignoreEntities) {
+    if (!radar->IgnoresEntities()) {
         uint32_t enemyBlips = 0;
         const uint32_t entityCount = entity::EntityCount(entity::kList_All);
         for (uint32_t n = 0; n < entityCount && enemyBlips < 12; ++n) {

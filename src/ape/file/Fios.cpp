@@ -1,6 +1,8 @@
 // openTIT - PC file I/O scheduler (stands in for Sony's FIOS). See Fios.h.
 #include "ape/file/Fios.h"
 
+#include "ape/file/FiosCache.h"
+#include "ape/file/FiosStatics.h"
 #include "ape/file/FiosTrace.h"
 #include "platform/Platform.h"
 
@@ -43,10 +45,143 @@ void Free(void* memory)
 // Media
 // ---------------------------------------------------------------------------
 
+// @func 0x005F716C fios::media::media
+Media::Media(const char* name) : m_name(name ? name : "")
+{
+}
+
+// @func 0x005F7BC4 fios::media::~media
+// @func 0x005F7D3C fios::media::~media
+// @func 0x005F7A2C fios::media::~media (deleting)
+Media::~Media()
+{
+    Unregister();
+}
+
+// @func 0x007B04E4 fios::media::mount
+void Media::Mount()
+{
+    if (m_lower)
+        m_lower->Mount();
+    Register();
+}
+
+// @func 0x005F7880 fios::media::getScheduler
+Scheduler* Media::GetScheduler() const
+{
+    for (const Media* layer = this; layer; layer = layer->m_upper) {
+        std::lock_guard<std::mutex> guard(layer->m_objectLock);
+        if (layer->m_scheduler)
+            return layer->m_scheduler;
+    }
+    return nullptr;
+}
+
+void Media::SetScheduler(Scheduler* scheduler)
+{
+    std::lock_guard<std::mutex> guard(m_objectLock);
+    m_scheduler = scheduler;
+}
+
+// @func 0x005F8040 fios::media::setCallback
+void Media::SetCallback(MediaCallback callback, void* context, MediaCallback* oldCallback, void** oldContext)
+{
+    std::lock_guard<std::mutex> guard(m_objectLock);
+    if (oldCallback)
+        *oldCallback = m_callback;
+    if (oldContext)
+        *oldContext = m_callbackContext;
+    m_callback = callback;
+    m_callbackContext = context;
+}
+
+// @func 0x005F775C fios::media::getCallback
+MediaCallback Media::GetCallback(void** context) const
+{
+    std::lock_guard<std::mutex> guard(m_objectLock);
+    if (context)
+        *context = m_callbackContext;
+    return m_callback;
+}
+
+// @func 0x005F77E4 fios::media::invokeCallback
+int32_t Media::InvokeCallback(uint8_t event, void* param)
+{
+    void* context = nullptr;
+    const MediaCallback callback = GetCallback(&context);
+    if (!callback)
+        return int32_t(kError_BadCallback);
+    return callback(context, this, event, param);
+}
+
+// @func 0x005F7F68 fios::media::addToMediaList
+void Media::Register()
+{
+    RegisterMedia(this);
+}
+
+// @func 0x005F7928 fios::media::removeFromMediaList
+void Media::Unregister()
+{
+    UnregisterMedia(this);
+}
+
+// @func 0x005F76F4 fios::media::getFirstMedia
+Media* Media::FirstRegistered()
+{
+    Statics& s = GetStatics();
+    std::lock_guard<std::mutex> guard(s.mediaListLock);
+    return s.mediaList.empty() ? nullptr : s.mediaList.front();
+}
+
+Media* Media::NextRegistered() const
+{
+    Statics& s = GetStatics();
+    std::lock_guard<std::mutex> guard(s.mediaListLock);
+    auto it = std::find(s.mediaList.begin(), s.mediaList.end(), this);
+    if (it == s.mediaList.end() || ++it == s.mediaList.end())
+        return nullptr;
+    return *it;
+}
+
+void Media::AttachLower(Media* lower)
+{
+    m_lower = lower;
+    if (lower)
+        lower->m_upper = this;
+}
+
+void Media::DetachLower()
+{
+    if (m_lower)
+        m_lower->m_upper = nullptr;
+    m_lower = nullptr;
+}
+
+// @func 0x005F7354 fios::mediafilter::mediafilter
+MediaLayer::MediaLayer(const char* name, Media* lower) : Media(name)
+{
+    AttachLower(lower);
+}
+
+// @func 0x005F7F18 fios::mediafilter::~mediafilter
+// @func 0x005F7F40 fios::mediafilter::~mediafilter
+// @func 0x005F7EB4 fios::mediafilter::~mediafilter (deleting)
+MediaLayer::~MediaLayer()
+{
+    DetachLower();
+}
+
+std::unique_ptr<plat::File> MediaLayer::Open(const std::string& path, uint32_t openFlags)
+{
+    return Lower() ? Lower()->Open(path, openFlags) : nullptr;
+}
+
 // @func 0x00606834 fios::HostMedia::HostMedia
 // The console's ps3media: a cellFs file system rooted at a mount directory
 // (its locks and descriptor tables have no PC counterpart).
-HostMedia::HostMedia(const char* root) : m_root(root ? root : "")
+// The console also installs the ps3media event callback here.
+HostMedia::HostMedia(const char* root) : Media("ps3media"), m_root(root ? root : "")
 {
     while (!m_root.empty() && (m_root.back() == '/' || m_root.back() == '\\'))
         m_root.pop_back();
@@ -113,8 +248,8 @@ struct Scheduler::State {
 
     std::mutex overlayLock;
     std::vector<Overlay> overlays;
-    int32_t nextOverlayId = 1;
     PlatformMedia defaultMedia;
+    std::shared_ptr<cache::BlockCache> cache;   // replaced only on the I/O thread
 
 };
 
@@ -122,7 +257,10 @@ struct Scheduler::State {
 Scheduler* Scheduler::GetDefault()
 {
     static Scheduler s_scheduler;
-    return &s_scheduler;
+    Scheduler*& slot = GetStatics().schedulers[0];
+    if (!slot)
+        slot = &s_scheduler;
+    return slot;
 }
 
 Scheduler::Scheduler() : m_state(std::make_unique<State>())
@@ -318,11 +456,18 @@ void Scheduler::Execute(Op* op)
             op->m_error = kError_BadHandle;
             return;
         }
-        if (!handle->m_file->Seek(int64_t(op->m_offset), 0)) {
-            op->m_error = kError_EOF;
-            return;
-        }
-        const size_t got = handle->m_file->Read(op->m_dst, size_t(op->m_requested));
+        plat::File* file = handle->m_file.get();
+        auto fill = [file](uint64_t offset, void* dst, size_t length) -> size_t {
+            if (!file->Seek(int64_t(offset), 0))
+                return 0;
+            return file->Read(dst, length);
+        };
+        // Only the I/O thread reads, so the cache cannot change under us.
+        cache::BlockCache* blockCache = m_state->cache.get();
+        const size_t got = blockCache
+            ? blockCache->Read(handle->m_path.c_str(), 0, file->Size(), op->m_offset, op->m_dst, op->m_requested,
+                               uint16_t(op->m_attr.opFlags), fill)
+            : fill(op->m_offset, op->m_dst, size_t(op->m_requested));
         {
             std::lock_guard<std::mutex> guard(m_state->lock);
             op->m_fulfilled = got;
@@ -343,6 +488,19 @@ void Scheduler::Execute(Op* op)
         op->m_error = op->m_task ? op->m_task() : kError_BadParam;
         return;
     }
+}
+
+void Scheduler::SetCache(uint32_t blockSize, int blockCount)
+{
+    // Swapped on the I/O thread so no read is using the old cache.
+    auto replacement = std::shared_ptr<cache::BlockCache>(
+        blockCount > 0 && blockSize > 0 ? new cache::BlockCache(blockSize, blockCount) : nullptr);
+    Op* op = RunTask(nullptr, [this, replacement]() -> uint32_t {
+        m_state->cache = replacement;
+        return kError_None;
+    });
+    WaitOp(op);
+    DeleteOp(op);
 }
 
 std::unique_ptr<plat::File> Scheduler::Resolve(const std::string& path, uint32_t openFlags)
@@ -369,7 +527,7 @@ uint32_t Scheduler::AddOverlay(const char* logicalPath, Media* media, const char
     if (!logicalPath || !media || !physicalPath)
         return kError_BadParam;
     std::lock_guard<std::mutex> guard(m_state->overlayLock);
-    Overlay overlay{ m_state->nextOverlayId++, logicalPath, physicalPath, media };
+    Overlay overlay{ ++GetStatics().lastOverlayId, logicalPath, physicalPath, media };
     m_state->overlays.push_back(overlay);
     if (outId)
         *outId = overlay.id;

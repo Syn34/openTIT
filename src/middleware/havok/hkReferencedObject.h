@@ -1,6 +1,9 @@
 // hkReferencedObject: intrusive reference counting for Havok objects.
 #pragma once
+#include <cstddef>
 #include <cstdint>
+#include <new>
+#include <utility>
 
 #include "middleware/havok/hkTypeInfo.h"
 
@@ -32,6 +35,20 @@ public:
     static void deleteWithTrivialDestructor(ReferencedObject* object);
     // The complete-object destructor of such a subclass (no storage released).
     static void destroyWithTrivialDestructor(ReferencedObject* object);
+
+    // hkReferencedObject::operator new: `size` bytes from the calling thread's heap
+    // allocator (the matching release is deleteWithTrivialDestructor / a deleting dtor,
+    // which hand back m_memSizeAndFlags bytes).
+    static void* allocate(std::size_t size);
+    // allocate + construct; records the allocation size in m_memSizeAndFlags afterwards
+    // (the console's operator new stores it before the constructor runs).
+    template <class T, class... Args>
+    static T* create(Args&&... args)
+    {
+        T* object = new (allocate(sizeof(T))) T(std::forward<Args>(args)...);
+        object->m_memSizeAndFlags = static_cast<std::uint16_t>(sizeof(T));
+        return object;
+    }
 
 protected:
     std::uint16_t m_memSizeAndFlags = 0xffff;

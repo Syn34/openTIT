@@ -22,6 +22,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
 
 namespace plat { class File; }
@@ -38,6 +39,7 @@ enum Error : uint32_t {
     kError_Cancelled  = 0x80010708,
     kError_EOF        = 0x80010709,
     kError_NoMem      = 0x8001070A,
+    kError_BadCallback = 0x8001070C,
     kError_NoPath     = 0x80010712,
 };
 
@@ -75,12 +77,74 @@ uint64_t DeadlineIn(uint64_t milliseconds);
 void* Allocate(size_t size, uint32_t flags, size_t alignment);
 void Free(void* memory);
 
-// Where paths are resolved.
+class Media;
+class Scheduler;
+
+// Media event callback (FIOS mediacallback_t): `event` is a media event code,
+// `param` its argument. Returns an error code.
+using MediaCallback = int32_t (*)(void* context, Media* media, uint8_t event, void* param);
+
+// Where paths are resolved. Media stack: a layer (cache, dearchiver,
+// overlay) sits on top of the media below it; the top of a stack belongs to
+// a scheduler. Live media are kept in the library's media list once mounted.
 class Media {
 public:
-    virtual ~Media() = default;
+    explicit Media(const char* name = nullptr);
+    virtual ~Media();
+    Media(const Media&) = delete;
+    Media& operator=(const Media&) = delete;
+
     // Opens `path` (relative to the media's root). Null if it does not exist.
     virtual std::unique_ptr<plat::File> Open(const std::string& path, uint32_t openFlags) = 0;
+    // Brings the stack up from the bottom and adds this media to the media
+    // list.
+    virtual void Mount();
+
+    const std::string& Name() const { return m_name; }
+    Media* Lower() const { return m_lower; }
+    Media* Upper() const { return m_upper; }
+
+    // The scheduler that owns this stack: the first layer, going up, that has
+    // one.
+    Scheduler* GetScheduler() const;
+    void SetScheduler(Scheduler* scheduler);
+
+    // Installs the event callback; the previous one is returned through the
+    // optional out pointers.
+    void SetCallback(MediaCallback callback, void* context, MediaCallback* oldCallback = nullptr,
+                     void** oldContext = nullptr);
+    MediaCallback GetCallback(void** context) const;
+    // Calls the callback; kError_BadCallback when none is installed.
+    int32_t InvokeCallback(uint8_t event, void* param);
+
+    // Media list.
+    void Register();
+    void Unregister();
+    static Media* FirstRegistered();
+    Media* NextRegistered() const;
+
+protected:
+    // Stacks `this` on `lower` (the FIOS mediafilter constructor).
+    void AttachLower(Media* lower);
+    void DetachLower();
+
+private:
+    std::string m_name;
+    mutable std::mutex m_objectLock;          // "media.m_objectLock"
+    Media* m_upper = nullptr;                 // +0x3C
+    Media* m_lower = nullptr;                 // +0x40
+    Scheduler* m_scheduler = nullptr;         // +0x44
+    MediaCallback m_callback = nullptr;       // +0x5C
+    void* m_callbackContext = nullptr;        // +0x60
+};
+
+// A media layer that forwards to the media below it unless it overrides an
+// operation (FIOS mediafilter).
+class MediaLayer : public Media {
+public:
+    MediaLayer(const char* name, Media* lower);
+    ~MediaLayer() override;
+    std::unique_ptr<plat::File> Open(const std::string& path, uint32_t openFlags) override;
 };
 
 // Files of the platform file system under a root directory (the console's
@@ -178,6 +242,11 @@ public:
     // Opens `path` the way an open operation does (overlays first, newest
     // first, then the default media), synchronously.
     std::unique_ptr<plat::File> Resolve(const std::string& path, uint32_t openFlags);
+
+    // Puts a RAM block cache of `blockCount` blocks of `blockSize` bytes in
+    // front of reads (the console's scheduler cache); 0 blocks removes it.
+    // Reads with OpAttributes::opFlags kOpFlag_NoCache bypass it.
+    void SetCache(uint32_t blockSize, int blockCount);
 
     // Overlays: paths below `logicalPath` are looked up on `media` under
     // `physicalPath` first (newest overlay first), then on the default

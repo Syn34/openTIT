@@ -27,6 +27,7 @@
 #include "sly/physics/PhysicsWorld.h"
 #include "middleware/havok/hkPairCollisionFilter.h"
 #include "middleware/havok/hkAgentRegisterUtil.h"
+#include "middleware/havok/hkWeldingUtility.h"
 #include "ape/math/ApeMatrixOps.h"
 #include "ape/core/ApeString.h"
 #include "ape/world/ApeInstances.h"
@@ -422,6 +423,10 @@ ResourceManager::ResourceManager(bool createWorld)
 void ResourceManager::CreateWorld()
 {
     hk::getDefaultCollisionDispatcher();
+    // The hkpWorld constructor sets up the triangle welding table from the cinfo's snap
+    // angles (left at Havok's defaults by the game).
+    hk::WeldingUtility::initWeldingTable(hk::WeldingUtility::kDefaultEdgeSnapAngle,
+                                         hk::WeldingUtility::kDefaultTriangleSnapAngle);
     m_world = &EnsureWorld();
     m_world->SetGravity(m_gravity.y);
 }

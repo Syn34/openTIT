@@ -480,13 +480,14 @@ uint32_t g_searchCategory = 0;
 // @func 0x0064ED6C SearchWorkspace::Init
 void SearchWorkspace::Init(void* owner) {
     owner_4 = owner;
-    table_C = ListHeader{nullptr, 0, 0, g_searchCategory};
-    chunks_20 = ListHeader{nullptr, 0, 0, g_searchCategory};
+    table_C = HeapArray<TransitionRecord*>{nullptr, 0, 0, g_searchCategory};
+    chunks_20 = HeapArray<uint8_t*>{nullptr, 0, 0, g_searchCategory};
     cacheDisabled_8 = 1;
     linkNodes_1C = nullptr;
-    chunkCursor_30[0] = chunkCursor_30[1] = 0;
+    chunkCursor_30 = chunkEnd_34 = nullptr;
     garbageBytes_38 = 0;
     field_3C = 0;
+    costScale_40 = 1.0f;
     static constexpr uint32_t kNodeSizes[3] = {0x28, 0x2C, 0x14};
     static constexpr uint32_t kPerChunk[3] = {200, 500, 1000};
     for (int i = 0; i < 3; ++i) {
@@ -509,9 +510,9 @@ SearchWorkspace::~SearchWorkspace() {
         pool = nullptr;
     }
     r8::Memory().Free(chunks_20.data);
-    chunks_20 = ListHeader{nullptr, 0, 0, chunks_20.category};
+    chunks_20 = HeapArray<uint8_t*>{nullptr, 0, 0, chunks_20.category};
     r8::Memory().Free(table_C.data);
-    table_C = ListHeader{nullptr, 0, 0, table_C.category};
+    table_C = HeapArray<TransitionRecord*>{nullptr, 0, 0, table_C.category};
 }
 
 void SearchWorkspace::operator delete(void* p) { r8::Memory().Free(p); }
@@ -551,9 +552,8 @@ void SearchWorkspace::ClearCache() {
     table_C.data = nullptr;
     table_C.count = table_C.capacity = 0;
     garbageBytes_38 = 0;
-    chunkCursor_30[0] = chunkCursor_30[1] = 0;
-    auto** chunks = static_cast<void**>(chunks_20.data);
-    for (int32_t i = 0; i < chunks_20.count; ++i) r8::Memory().Free(chunks[i]);
+    chunkCursor_30 = chunkEnd_34 = nullptr;
+    for (int32_t i = 0; i < chunks_20.count; ++i) r8::Memory().Free(chunks_20.data[i]);
     r8::Memory().Free(chunks_20.data);
     chunks_20.data = nullptr;
     chunks_20.count = chunks_20.capacity = 0;
@@ -607,9 +607,10 @@ void SearchWorkspace::OnAreasReplaced(const spatial::PodArray<area::Area*>& area
             ForEachEdgeRecordSlot(edge.pad_10[1], table, [&](TransitionRecord* record) {
                 for (int32_t p = 0; p < record->SlotCount(); ++p) {
                     TransitionRecord::Slot& slot = record->slots_20[p];
-                    if (!slot.pair) continue;
-                    if (edgewalk::VisitStamp(*slot.pair->from) == stamp || edgewalk::VisitStamp(*slot.pair->to) == stamp)
-                        slot.pair = nullptr;
+                    if (!slot.target) continue;
+                    if (edgewalk::VisitStamp(*slot.target->area_0) == stamp ||
+                        edgewalk::VisitStamp(*slot.target->neighbour_4) == stamp)
+                        slot.target = nullptr;
                 }
             });
             if (edgewalk::VisitStamp(*edge.link_0) == stamp) edge.pad_10[1] = kUnknownEdgeCost;
@@ -635,6 +636,183 @@ void SearchWorkspace::OnAreasReplaced(const spatial::PodArray<area::Area*>& area
         }
     }
     registry->stampTaken_1C = 0;
+}
+
+namespace {
+constexpr uint32_t kCrossingsAssigned = 0x08000000u;
+constexpr uint32_t kCrossingsForward = 0x10000000u;
+constexpr uint32_t kRecordsBuilt = 0x20000000u;
+constexpr uint32_t kChunkBytes = 25000;
+
+uint32_t CrossingCount(uint32_t word) { return (word >> 24) & 7; }
+
+// Index of the edge of `area` that leads to `neighbour` (-1: none).
+int32_t EdgeLeadingTo(const area::Area& area, const area::Area* neighbour) {
+    const area::Area::Edge* edges = area.Edges();
+    for (uint32_t e = 0; e < area.EdgeCount(); ++e)
+        if (edges[e].link_0 == neighbour) return int32_t(e);
+    return -1;
+}
+
+// Crossing point `index` (table order) of edge `e`: spread over the middle 90% of the
+// edge, or its midpoint when the edge has a single crossing.
+small::Vec3 CrossingPoint(const area::Area& area, uint32_t e, uint32_t index) {
+    const small::Vec3& a = area.Corner(e);
+    const small::Vec3& b = area.Corner((e + 1) % area.EdgeCount());
+    const uint32_t word = area.Edges()[e].pad_10[1];
+    const uint32_t n = CrossingCount(word);
+    if (n == 1) return {(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f, (a.z + b.z) * 0.5f};
+    const uint32_t along = (word & kCrossingsForward) ? index : n - 1 - index;
+    const float t = float(int32_t(along)) / float(int32_t(n - 1)) * 0.9f + 0.05f;
+    return {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t};
+}
+
+// Gives every edge of `area` that has a neighbour and no crossings yet 1, 2 or 3
+// crossings by its length (shorter than limits[0], limits[1], or longer), on both sides
+// of the edge, and reserves their table slots from `nextSlot`.
+// @func 0x0064E4A0 AssignEdgeCrossings
+void AssignEdgeCrossings(area::Area& area, const float (&squaredLimits)[2], uint32_t& nextSlot) {
+    area::Area::Edge* edges = area.MutableEdges();
+    for (uint32_t e = 0; e < area.EdgeCount(); ++e) {
+        area::Area::Edge& edge = edges[e];
+        if (!edge.link_0 || (edge.pad_10[1] & kCrossingsAssigned)) continue;
+        auto& neighbour = const_cast<area::Area&>(*edge.link_0);
+        const int32_t back = EdgeLeadingTo(neighbour, &area);
+        if (back < 0) continue;
+        area::Area::Edge& twin = neighbour.MutableEdges()[back];
+
+        const small::Vec3& a = area.Corner(e);
+        const small::Vec3& b = area.Corner((e + 1) % area.EdgeCount());
+        const float dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+        const float length2 = dx * dx + dy * dy + dz * dz;
+        const uint32_t count = squaredLimits[0] > length2 ? 1 : squaredLimits[1] > length2 ? 2 : 3;
+
+        const uint32_t slot = nextSlot & 0xFFFFFF;
+        edge.pad_10[1] = (edge.pad_10[1] & 0xE0000000u) | kCrossingsForward | kCrossingsAssigned |
+                         (count << 24) | slot;
+        twin.pad_10[1] = (twin.pad_10[1] & 0xF0000000u) | kCrossingsAssigned | (count << 24) | slot;
+        nextSlot += count;
+    }
+}
+}  // namespace
+
+// Appends to `record` one slot per crossing point of `area` other than those of the entry
+// edge: the target record and the cost of walking straight from the entry crossing to it.
+// @func 0x0064F708 SearchWorkspace::AddCrossingSlots
+void SearchWorkspace::AddCrossingSlots(const area::Area& area, int32_t entryEdge, int32_t crossing,
+                                       TransitionRecord& record) {
+    const small::Vec3 from = CrossingPoint(area, uint32_t(entryEdge), uint32_t(crossing));
+    const uint32_t areaClass = (area.shape_2C >> 16) & 0xF;
+    const area::Area::Edge* edges = area.Edges();
+    for (uint32_t e = 0; e < area.EdgeCount(); ++e) {
+        if (int32_t(e) == entryEdge || !edges[e].link_0) continue;
+        const uint32_t word = edges[e].pad_10[1];
+        const uint32_t count = CrossingCount(word);
+        for (uint32_t m = 0; m < count; ++m) {
+            const small::Vec3 to = CrossingPoint(area, e, m);
+            const float dx = from.x - to.x, dy = from.y - to.y, dz = from.z - to.z;
+            const auto cost = uint32_t(int64_t(std::sqrt(dx * dx + dy * dy + dz * dz) * costScale_40)) + 1;
+            TransitionRecord::Slot& slot = record.slots_20[record.SlotCount()];
+            slot.target = nullptr;
+            slot.targetIndex = (word & 0xFFFFFF) + m;
+            slot.extra = (areaClass << 8) | (cost << 12);
+            record.bits_8 += 1u << 20;
+        }
+    }
+    chunkCursor_30 = reinterpret_cast<uint8_t*>(&record) + record.Bytes();
+}
+
+// Builds the records of every crossing of the area's edges that have none yet (both sides
+// of the edge share them).
+// @func 0x0064FB44 SearchWorkspace::BuildEdgeRecords
+void SearchWorkspace::BuildEdgeRecords(area::Area& area) {
+    area::Area::Edge* edges = area.MutableEdges();
+    for (uint32_t e = 0; e < area.EdgeCount(); ++e) {
+        area::Area::Edge& edge = edges[e];
+        if (!edge.link_0 || (edge.pad_10[1] & kRecordsBuilt)) continue;
+        auto& neighbour = const_cast<area::Area&>(*edge.link_0);
+        const int32_t back = EdgeLeadingTo(neighbour, &area);
+        if (back < 0) continue;
+        const uint32_t count = CrossingCount(edge.pad_10[1]);
+
+        // Room for `count` records, each with up to three crossings per edge of both areas.
+        const uint32_t worst =
+            TransitionRecord::BytesFor(int32_t((area.EdgeCount() + neighbour.EdgeCount()) * 3)) * count;
+        if (!chunkCursor_30 || uint32_t(chunkEnd_34 - chunkCursor_30) < worst) {
+            const uint32_t bytes = worst > kChunkBytes ? worst : kChunkBytes;
+            auto* chunk = static_cast<uint8_t*>(r8::Memory().Allocate(bytes, g_searchCategory));
+            chunks_20.PushBack(chunk);
+            chunkCursor_30 = chunk;
+            chunkEnd_34 = chunk + bytes;
+        }
+
+        const bool dynamic = area.IsDynamic() || neighbour.IsDynamic();
+        for (uint32_t k = 0; k < count; ++k) {
+            auto* record = reinterpret_cast<TransitionRecord*>(chunkCursor_30);
+            record->area_0 = &area;
+            record->neighbour_4 = &neighbour;
+            record->bits_8 = 0;
+            record->field_C = record->field_10 = record->field_14 = 0;
+            record->edges_18 = (e << 25) | (uint32_t(back) << 18) | (k << 15) | (dynamic ? 1u << 14 : 0u);
+            record->areaFlags_1C = static_cast<uint16_t>(area.ExcludeBits() | neighbour.ExcludeBits());
+            table_C.PushBack(record);
+            AddCrossingSlots(area, int32_t(e), int32_t(k), *record);
+            AddCrossingSlots(neighbour, back, int32_t(k), *record);
+        }
+        edge.pad_10[1] |= kRecordsBuilt;
+        neighbour.MutableEdges()[back].pad_10[1] |= kRecordsBuilt;
+    }
+}
+
+// @func 0x0065005C SearchWorkspace::OnAreasAdded
+void SearchWorkspace::OnAreasAdded(const spatial::PodArray<area::Area*>& areas) {
+    if (cacheDisabled_8) return;
+    for (int32_t i = 0; i < areas.count; ++i) {
+        area::Area& area = *areas.data[i];
+        area::Area::Edge* edges = area.MutableEdges();
+        for (uint32_t e = 0; e < area.EdgeCount(); ++e)
+            if (edges[e].link_0) edges[e].pad_10[1] = kUnknownEdgeCost;
+    }
+
+    // Crossing counts by edge length, relative to the layer's agent radius.
+    const float radius = static_cast<const spatial::SpaceGraphs*>(owner_4)->radius_8;
+    const float limits[2] = {(radius * 10.0f) * (radius * 10.0f), (radius * 100.0f) * (radius * 100.0f)};
+    const int32_t firstNew = table_C.count;
+    uint32_t nextSlot = uint32_t(firstNew);
+    for (int32_t i = 0; i < areas.count; ++i) AssignEdgeCrossings(*areas.data[i], limits, nextSlot);
+    for (int32_t i = 0; i < areas.count; ++i) BuildEdgeRecords(*areas.data[i]);
+    const int32_t end = int32_t(nextSlot);
+    if (firstNew >= end) return;
+
+    // Resolve the new records' slot indices.
+    TransitionRecord** table = Table();
+    for (int32_t r = firstNew; r < end; ++r) {
+        TransitionRecord& record = *table[r];
+        for (int32_t s = 0; s < record.SlotCount(); ++s)
+            record.slots_20[s].target = table[record.slots_20[s].targetIndex];
+    }
+    // Make every link two-way: a target that has no slot back to the new record takes it
+    // in its first free (dropped) slot, with the same cost and class.
+    for (int32_t r = firstNew; r < end; ++r) {
+        TransitionRecord* record = table[r];
+        for (int32_t s = 0; s < record->SlotCount(); ++s) {
+            const TransitionRecord::Slot& link = record->slots_20[s];
+            auto* target = const_cast<TransitionRecord*>(link.target);
+            if (!target) continue;
+            TransitionRecord::Slot* free = nullptr;
+            bool linked = false;
+            for (int32_t t = 0; t < target->SlotCount() && !linked; ++t) {
+                TransitionRecord::Slot& back = target->slots_20[t];
+                if (back.target == record) linked = true;
+                else if (!back.target && !free) free = &back;
+            }
+            if (linked || !free) continue;
+            uint32_t cost = link.extra >> 12;
+            if (cost > 0xFFFFE) cost = 0xFFFFF;
+            free->target = record;
+            free->extra = (free->extra & 0xFF) | (link.extra & 0xF00) | (cost << 12);
+        }
+    }
 }
 
 void AssignHeapString(char** slot, const char* name) {

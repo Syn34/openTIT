@@ -8,6 +8,8 @@
 
 #include "middleware/navpower/NavSmall.h"
 
+namespace navpower::area { struct Area; }
+
 namespace navpower::small2 {
 
 using small::Vec3;
@@ -195,16 +197,10 @@ struct LinkedPosition {
 
 uint32_t ElapsedMicroseconds(const small::Stopwatch& sw);
 
-struct EdgeSet {
-    struct Edge {  // 24 bytes
-        uint32_t flags;
-        uint32_t rest[5];
-    };
-    uint32_t header_28;  // low 7 bits: edge count
-    Edge edges_48[1];    // NOTE: inline array in the original
-    int CountKind1() const;
-    void Adjacency(int a, int b, bool* isNext, bool* isPrev) const;
-};
+// Number of the area's edges of kind 1 (edge flag bits 13..14).
+int CountKind1Edges(const area::Area& area);
+// Whether polygon corner b directly follows / precedes corner a.
+void EdgeAdjacency(const area::Area& area, int a, int b, bool* isNext, bool* isPrev);
 
 extern void (*g_navFree)(void* block);  // installed NavPower free callback
 void AlignedFree(void* allocator, void* p);

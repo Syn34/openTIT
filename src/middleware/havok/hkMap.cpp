@@ -79,6 +79,8 @@ void HashMap<Key>::clearAndDeallocate(MemoryAllocator& alloc)
 
 // @func 0x007CD668 hkMap<hkUint32,hkUint32>::resizeTable
 // @func 0x007CDE08 hkMap<hkUint64,hkUint64>::resizeTable
+// @func 0x00A7B3B0 hkMap<int,int>::resizeTable (copy on the NavPower side's allocator; it
+// does not enforce the 8-slot minimum, which its only caller never goes below)
 template <typename Key>
 bool HashMap<Key>::resizeTable(MemoryAllocator& alloc, int newCapacity)
 {
@@ -139,6 +141,20 @@ bool HashMap<Key>::insert(MemoryAllocator& alloc, Key key, Key value)
     m_elem[slot].key = key;
     m_elem[slot].value = value;
     return isNew;
+}
+
+// @func 0x00A7B578 hkMap<int,int>::insertNew
+template <typename Key>
+void HashMap<Key>::insertNew(MemoryAllocator& alloc, Key key, Key value)
+{
+    if (needsGrow())
+        resizeTable(alloc, capacity() * 2);
+    std::uint32_t slot = hashSlot(key);
+    while (m_elem[slot].key != kEmptyKey)
+        slot = (slot + 1) & std::uint32_t(m_hashMod);
+    ++m_numElems;
+    m_elem[slot].key = key;
+    m_elem[slot].value = value;
 }
 
 // @func 0x007CD898 hkMap<hkUint32,hkUint32>::findOrInsertKey

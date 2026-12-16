@@ -23,14 +23,38 @@ struct Constants {
 
 uint32_t Rotl(uint32_t v, int s) { return (v << s) | (v >> (32 - s)); }
 
-void ProcessBlock(uint32_t state[4], const uint8_t* block, const uint32_t* k)
+// @func 0x0060B7C8 fios::md5::Encode
+// Words to little-endian bytes (`length` is a multiple of 4).
+void EncodeWords(uint8_t* out, const uint32_t* in, size_t length)
 {
-    uint32_t m[16];
-    for (int i = 0; i < 16; ++i)
-        m[i] = (uint32_t)block[i * 4] | ((uint32_t)block[i * 4 + 1] << 8) |
-               ((uint32_t)block[i * 4 + 2] << 16) | ((uint32_t)block[i * 4 + 3] << 24);
+    for (size_t i = 0; i < length; i += 4) {
+        const uint32_t v = in[i / 4];
+        out[i] = uint8_t(v);
+        out[i + 1] = uint8_t(v >> 8);
+        out[i + 2] = uint8_t(v >> 16);
+        out[i + 3] = uint8_t(v >> 24);
+    }
+}
 
-    uint32_t a = state[0], b = state[1], c = state[2], d = state[3];
+// @func 0x0060B818 fios::md5::Decode
+// Little-endian bytes to words.
+void DecodeWords(uint32_t* out, const uint8_t* in, size_t length)
+{
+    for (size_t i = 0; i < length; i += 4)
+        out[i / 4] = uint32_t(in[i]) | (uint32_t(in[i + 1]) << 8) | (uint32_t(in[i + 2]) << 16) |
+                     (uint32_t(in[i + 3]) << 24);
+}
+
+} // namespace
+
+// @func 0x0060B870 fios::md5::Transform
+void Md5Context::Transform(const uint8_t block[64])
+{
+    static const Constants constants;
+    uint32_t m[16];
+    DecodeWords(m, block, 64);
+
+    uint32_t a = m_state[0], b = m_state[1], c = m_state[2], d = m_state[3];
     for (int i = 0; i < 64; ++i) {
         const int round = i / 16;
         uint32_t f;
@@ -41,49 +65,102 @@ void ProcessBlock(uint32_t state[4], const uint8_t* block, const uint32_t* k)
         case 2: f = b ^ c ^ d; g = (3 * i + 5) & 15; break;
         default: f = c ^ (b | ~d); g = (7 * i) & 15; break;
         }
-        uint32_t next = b + Rotl(a + f + k[i] + m[g], kShift[round][i & 3]);
+        uint32_t next = b + Rotl(a + f + constants.k[i] + m[g], kShift[round][i & 3]);
         a = d;
         d = c;
         c = b;
         b = next;
     }
-    state[0] += a;
-    state[1] += b;
-    state[2] += c;
-    state[3] += d;
+    m_state[0] += a;
+    m_state[1] += b;
+    m_state[2] += c;
+    m_state[3] += d;
 }
 
-} // namespace
+// @func 0x0060C3BC fios::md5::Init
+void Md5Context::Init()
+{
+    m_state[0] = 0x67452301u;
+    m_state[1] = 0xEFCDAB89u;
+    m_state[2] = 0x98BADCFEu;
+    m_state[3] = 0x10325476u;
+    m_bitCount[0] = m_bitCount[1] = 0;
+    std::memset(m_digest.bytes, 0, sizeof(m_digest.bytes));
+    m_finished = false;
+}
+
+// @func 0x0060C448 fios::md5::Update
+void Md5Context::Update(const void* data, size_t length)
+{
+    if (m_finished)
+        return;
+    const uint8_t* input = static_cast<const uint8_t*>(data);
+    size_t index = (m_bitCount[0] >> 3) & 0x3F;
+    const uint32_t bits = uint32_t(length << 3);
+    m_bitCount[0] += bits;
+    if (m_bitCount[0] < bits)
+        ++m_bitCount[1];
+    m_bitCount[1] += uint32_t(length >> 29);
+
+    const size_t room = 64 - index;
+    size_t i = 0;
+    if (length >= room) {
+        std::memcpy(m_buffer + index, input, room);
+        Transform(m_buffer);
+        for (i = room; i + 63 < length; i += 64)
+            Transform(input + i);
+        index = 0;
+    }
+    std::memcpy(m_buffer + index, input + i, length - i);
+}
+
+// @func 0x0060C5B8 fios::md5::Final
+void Md5Context::Final()
+{
+    if (m_finished)
+        return;
+    static const uint8_t kPadding[64] = { 0x80 };
+    uint8_t lengthBytes[8];
+    EncodeWords(lengthBytes, m_bitCount, 8);
+    const size_t index = (m_bitCount[0] >> 3) & 0x3F;
+    const size_t padLength = index < 56 ? 56 - index : 120 - index;
+    Update(kPadding, padLength);
+    Update(lengthBytes, 8);
+    EncodeWords(m_digest.bytes, m_state, 16);
+    m_finished = true;
+}
+
+// @func 0x0060C698 fios::md5::HashPath
+void Md5Context::HashPath(const char* path, bool upperCase)
+{
+    if (!upperCase) {
+        Update(path, std::strlen(path));
+    } else {
+        for (const char* p = path; *p; ++p) {
+            char c = *p;
+            if (c >= 'a' && c <= 'z')
+                c = char(c - 'a' + 'A');
+            Update(&c, 1);
+        }
+    }
+    Final();
+}
+
+// @func 0x0060C778 fios::md5::DigestPath
+Md5Digest Md5Path(const char* path, bool upperCase)
+{
+    Md5Context context;
+    context.HashPath(path, upperCase);
+    context.Final();
+    return context.Digest();
+}
 
 Md5Digest Md5(const void* data, size_t length)
 {
-    static const Constants constants;
-    uint32_t state[4] = { 0x67452301u, 0xEFCDAB89u, 0x98BADCFEu, 0x10325476u };
-
-    const uint8_t* p = static_cast<const uint8_t*>(data);
-    size_t remaining = length;
-    while (remaining >= 64) {
-        ProcessBlock(state, p, constants.k);
-        p += 64;
-        remaining -= 64;
-    }
-
-    // Final block(s): 0x80 terminator, zero padding, 64-bit bit length.
-    uint8_t tail[128] = {};
-    std::memcpy(tail, p, remaining);
-    tail[remaining] = 0x80;
-    const size_t tailLen = remaining < 56 ? 64 : 128;
-    const uint64_t bits = (uint64_t)length * 8;
-    for (int i = 0; i < 8; ++i)
-        tail[tailLen - 8 + i] = (uint8_t)(bits >> (8 * i));
-    for (size_t off = 0; off < tailLen; off += 64)
-        ProcessBlock(state, tail + off, constants.k);
-
-    Md5Digest out;
-    for (int i = 0; i < 4; ++i)
-        for (int j = 0; j < 4; ++j)
-            out.bytes[i * 4 + j] = (uint8_t)(state[i] >> (8 * j));
-    return out;
+    Md5Context context;
+    context.Update(data, length);
+    context.Final();
+    return context.Digest();
 }
 
 } // namespace ape::file

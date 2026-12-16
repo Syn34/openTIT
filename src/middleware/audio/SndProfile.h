@@ -11,6 +11,8 @@
 
 #include "middleware/audio/WwsJob.h"
 
+namespace snd::r16 { struct Allocator; }
+
 namespace snd::prof {
 
 // One trace event's payload. NOTE: the original packs these into 16 bytes (name at +0
@@ -38,9 +40,35 @@ bool TraceEvent(TraceKind kind, int16_t value, const TraceRecord& record);
 extern bool g_traceEnabled;  // NOTE: 0x011DBA08
 
 // Per-module time counter.
+// Per-module state ring: two halves of bytes_0 / 2 the module writes alternately.
+struct ModuleCounterStats {
+    uint32_t bytes_0;
+    uint32_t field_4;
+    uint8_t* cursor_8;
+    uint32_t count_C;
+    uint32_t count_10;
+    alignas(128) uint8_t data_80[1];
+
+    // Moves the cursor to the other half and empties it.
+    void Flip() {
+        count_C = 0;
+        cursor_8 += bytes_0 / 2;
+        if (cursor_8 >= data_80 + bytes_0) cursor_8 = data_80;
+    }
+};
 struct ModuleCounter {
-    uint8_t pad_0[0x68];
+    uint8_t pad_0[4];
+    ModuleCounter* next_4;
+    uint8_t pad_8[0x60];
     uint64_t ticks_68;
+    float loadPercent_70;           // share of the core over the last report period
+    uint8_t pad_74[0x10];
+    ModuleCounterStats* stats_84;
+};
+// One bus of the mixer: the module counters chained from its head.
+struct ModuleCounterList {
+    ModuleCounter* first_0;
+    uint8_t pad_4[0x22C];
 };
 struct ModuleCounterTable {
     uint8_t pad_0[0x14C];
@@ -48,7 +76,11 @@ struct ModuleCounterTable {
 };
 struct ProfileOwner {
     uint32_t eventBase_0;                // first event id of this owner's trace events
-    uint8_t pad_4[0x14];
+    uint32_t timeBase_4;                 // time-base ticks per `ticksPerSecond_8`
+    uint32_t ticksPerSecond_8;
+    uint32_t reportTicks_C;              // report period (ticksPerSecond_8 / timeBase_4)
+    ModuleCounterList* buses_10;         // 4 buses
+    uint32_t field_14;
     const ModuleCounterTable* table_18;
 };
 struct ProfileContext {
@@ -83,5 +115,17 @@ private:
     void Charge(uint32_t time);
 };
 extern Profiler g_profiler;  // NOTE: 0x011DBA10
+extern float g_totalLoadPercent;  // NOTE: 0x011DC8B4
+
+// Starts profiling for `owner`: allocates the audit buffer (at least 64 KB) through
+// `allocator`, sets up the audit manager and enables tracing. 0 or -6 when out of memory.
+int32_t StartProfiling(ProfileOwner* owner, snd::r16::Allocator* allocator, uint32_t bufferBytes,
+                       uint32_t timeBase, uint32_t ticksPerSecond, ModuleCounterList* buses,
+                       uint32_t field14, const ModuleCounterTable* table, bool autoReport,
+                       uint8_t spuCount);
+void StopProfiling(ProfileOwner* owner, snd::r16::Allocator* allocator);
+// Replays audit set `set` through the profiler, then every report period turns the module
+// counters into load percentages.
+void ProfileFrame(ProfileOwner* owner, uint32_t set, uint32_t elapsed);
 
 }  // namespace snd::prof

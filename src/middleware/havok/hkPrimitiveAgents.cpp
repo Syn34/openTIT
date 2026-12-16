@@ -40,33 +40,60 @@ WorldTriangle worldTriangle(const CdBody& body)
     return out;
 }
 
+// The triangle feature a closest point lies on: 1 id = a corner, 2 = an edge, 3 = the face.
+struct TriangleFeature {
+    std::uint16_t ids[3] = {0, 1, 2};
+    std::uint8_t count = 3;
+    void set(std::uint8_t n, std::uint16_t a, std::uint16_t b = 0)
+    {
+        count = n;
+        ids[0] = a;
+        ids[1] = b;
+    }
+};
+
 // Closest point of the triangle to p (Ericson, Real-Time Collision Detection 5.1.5).
-Vector4 closestPointOnTriangle(const Vector4& p, const WorldTriangle& tri)
+Vector4 closestPointOnTriangle(const Vector4& p, const WorldTriangle& tri, TriangleFeature* feature = nullptr)
 {
+    TriangleFeature scratch;
+    TriangleFeature& f = feature ? *feature : scratch;
     const Vector4& a = tri.v[0];
     const Vector4& b = tri.v[1];
     const Vector4& c = tri.v[2];
     const Vector4 ab = sub(b, a), ac = sub(c, a), ap = sub(p, a);
     const float d1 = dot(ab, ap), d2 = dot(ac, ap);
-    if (d1 <= 0.0f && d2 <= 0.0f)
+    if (d1 <= 0.0f && d2 <= 0.0f) {
+        f.set(1, 0);
         return a;
+    }
     const Vector4 bp = sub(p, b);
     const float d3 = dot(ab, bp), d4 = dot(ac, bp);
-    if (d3 >= 0.0f && d4 <= d3)
+    if (d3 >= 0.0f && d4 <= d3) {
+        f.set(1, 1);
         return b;
+    }
     const float vc = d1 * d4 - d3 * d2;
-    if (vc <= 0.0f && d1 >= 0.0f && d3 <= 0.0f)
+    if (vc <= 0.0f && d1 >= 0.0f && d3 <= 0.0f) {
+        f.set(2, 0, 1);
         return add(a, scale(ab, d1 / (d1 - d3)));
+    }
     const Vector4 cp = sub(p, c);
     const float d5 = dot(ab, cp), d6 = dot(ac, cp);
-    if (d6 >= 0.0f && d5 <= d6)
+    if (d6 >= 0.0f && d5 <= d6) {
+        f.set(1, 2);
         return c;
+    }
     const float vb = d5 * d2 - d1 * d6;
-    if (vb <= 0.0f && d2 >= 0.0f && d6 <= 0.0f)
+    if (vb <= 0.0f && d2 >= 0.0f && d6 <= 0.0f) {
+        f.set(2, 2, 0);
         return add(a, scale(ac, d2 / (d2 - d6)));
+    }
     const float va = d3 * d6 - d5 * d4;
-    if (va <= 0.0f && (d4 - d3) >= 0.0f && (d5 - d6) >= 0.0f)
+    if (va <= 0.0f && (d4 - d3) >= 0.0f && (d5 - d6) >= 0.0f) {
+        f.set(2, 1, 2);
         return add(b, scale(sub(c, b), (d4 - d3) / ((d4 - d3) + (d5 - d6))));
+    }
+    f = TriangleFeature{};
     const float denom = 1.0f / (va + vb + vc);
     return add(a, add(scale(ab, vb * denom), scale(ac, vc * denom)));
 }
@@ -79,10 +106,14 @@ Vector4 triangleNormal(const WorldTriangle& tri)
 }
 
 // The contact of a sphere (centre, radius) with the triangle: position on the triangle's
-// surface, normal from the triangle to the sphere, w the surface distance.
-ContactPoint sphereTriangleContact(const Vector4& centre, float radius, const WorldTriangle& tri)
+// surface, normal from the triangle to the sphere, w the surface distance. With
+// `triangle` given, contacts on corners and edges are welded against the triangle's
+// welding info; a rejected contact gets an infinite distance.
+ContactPoint sphereTriangleContact(const Vector4& centre, float radius, const WorldTriangle& tri,
+                                   const CdBody* triangle = nullptr)
 {
-    const Vector4 onTriangle = closestPointOnTriangle(centre, tri);
+    TriangleFeature feature;
+    const Vector4 onTriangle = closestPointOnTriangle(centre, tri, &feature);
     Vector4 normal = sub(centre, onTriangle);
     const float distance = std::sqrt(normal.lengthSquared3());
     if (distance > 1e-6f) {
@@ -95,6 +126,15 @@ ContactPoint sphereTriangleContact(const Vector4& centre, float radius, const Wo
     contact.position = add(onTriangle, scale(normal, tri.radius));
     contact.separatingNormal = normal;
     contact.separatingNormal.w = distance - radius - tri.radius;
+
+    if (triangle && feature.count < 3) {
+        const auto& shape = *static_cast<const TriangleShape*>(triangle->m_shape);
+        const auto result = shape.weldContactPoint(feature.ids, feature.count, contact.position,
+                                                   bodyTransform(*triangle), nullptr, nullptr,
+                                                   contact.separatingNormal);
+        if (result == TriangleShape::WeldResult::Reject)
+            contact.separatingNormal.w = 3.40282e38f;
+    }
     return contact;
 }
 
@@ -178,12 +218,15 @@ CapsuleWorld worldCapsule(const CdBody& body)
 
 // The capsule's candidate contacts: its two end spheres and the sphere at the segment's
 // point closest to the triangle.
-int capsuleTriangleContacts(const CapsuleWorld& capsule, const WorldTriangle& tri, ContactPoint* out)
+// With `triangle` given the contacts are welded (see sphereTriangleContact).
+int capsuleTriangleContacts(const CapsuleWorld& capsule, const WorldTriangle& tri, ContactPoint* out,
+                            const CdBody* triangle = nullptr)
 {
-    out[0] = sphereTriangleContact(capsule.a, capsule.radius, tri);
-    out[1] = sphereTriangleContact(capsule.b, capsule.radius, tri);
+    out[0] = sphereTriangleContact(capsule.a, capsule.radius, tri, triangle);
+    out[1] = sphereTriangleContact(capsule.b, capsule.radius, tri, triangle);
     const float s = closestSegmentParameterToTriangle(capsule.a, capsule.b, tri);
-    out[2] = sphereTriangleContact(add(capsule.a, scale(sub(capsule.b, capsule.a), s)), capsule.radius, tri);
+    out[2] = sphereTriangleContact(add(capsule.a, scale(sub(capsule.b, capsule.a), s)), capsule.radius, tri,
+                                   triangle);
     return 3;
 }
 
@@ -258,7 +301,7 @@ namespace {
 ContactPoint sphereContact(const CdBody& sphere, const CdBody& triangle)
 {
     const float radius = static_cast<const ConvexShape*>(sphere.m_shape)->m_radius;
-    return sphereTriangleContact(bodyTransform(sphere).translation, radius, worldTriangle(triangle));
+    return sphereTriangleContact(bodyTransform(sphere).translation, radius, worldTriangle(triangle), &triangle);
 }
 } // namespace
 
@@ -292,8 +335,8 @@ void SphereTriangleAgent::getClosestPoints(const CdBody& a, const CdBody& b, con
     staticGetClosestPoints(a, b, input, collector);
 }
 
-// NOTE: the console welds the normal with the triangle's welding info and caches the
-// triangle's edge data (0x008F0EEC); the port uses the plain closest point.
+// Contacts on corners and edges are welded with the triangle's welding info.
+// NOTE: the console also caches the triangle's edge data (0x008F0EEC).
 void SphereTriangleAgent::process(const CdBody& sphere, const CdBody& triangle, const ProcessCollisionInput& input,
                                   ProcessCollisionOutput& output, bool flipped)
 {
@@ -443,13 +486,13 @@ void CapsuleTriangleAgent::getClosestPoints(const CdBody& a, const CdBody& b, co
 
 // Slot i keeps the contact of end A, end B and the segment's closest point.
 // NOTE: the console drops the middle point when it lies on one of the end points' features
-// and welds the normals (edge-length info from hkcdTriangleUtil::calcEdgeLengthInfo); the
-// port keeps all three candidates within the tolerance.
+// (edge-length info from hkcdTriangleUtil::calcEdgeLengthInfo); the port keeps all three
+// candidates within the tolerance. Normals are welded as for the sphere agent.
 void CapsuleTriangleAgent::process(const CdBody& capsule, const CdBody& triangle, const ProcessCollisionInput& input,
                                    ProcessCollisionOutput& output, bool flipped)
 {
     ContactPoint points[kMaxPoints];
-    capsuleTriangleContacts(worldCapsule(capsule), worldTriangle(triangle), points);
+    capsuleTriangleContacts(worldCapsule(capsule), worldTriangle(triangle), points, &triangle);
     // The middle point only counts when it is not one of the ends.
     const Vector4 mid = points[2].position;
     if (sub(mid, points[0].position).lengthSquared3() < 1e-8f || sub(mid, points[1].position).lengthSquared3() < 1e-8f)

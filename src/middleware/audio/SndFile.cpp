@@ -73,6 +73,15 @@ int32_t Read(int32_t fd, void* dst, uint64_t bytes, uint32_t* outRead) {
     return 0;
 }
 
+// Port helper (the capture writer used cellFsAioWrite directly): writes `bytes`, storing the
+// count written in *outWritten when non-null. 0 or -1.
+int32_t Write(int32_t fd, const void* src, uint64_t bytes, uint32_t* outWritten) {
+    plat::File* f = Lookup(fd);
+    const size_t n = f ? f->Write(src, static_cast<size_t>(bytes)) : 0;
+    if (outWritten) *outWritten = static_cast<uint32_t>(n);
+    return f && n == bytes ? 0 : -1;
+}
+
 // @func 0x0070391C snd::file::Close
 // @func 0x00703C7C snd::file::Close
 int32_t Close(int32_t fd) {

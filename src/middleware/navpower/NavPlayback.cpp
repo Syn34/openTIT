@@ -1,6 +1,7 @@
 #include "middleware/navpower/NavPlayback.h"
 
 #include "middleware/navpower/NavArea.h"
+#include "middleware/navpower/NavAreaReplay.h"
 #include "middleware/navpower/NavAsync.h"
 #include "middleware/navpower/NavEdgeWalk.h"
 #include "middleware/navpower/NavLocked.h"
@@ -190,6 +191,38 @@ bool PlayCheckBoxFit(RecordReader& r) {
     return true;
 }
 
+// @func 0x0063D3F4 PlayCheckTriangleFitOnArea
+bool PlayCheckTriangleFitOnArea(RecordReader& r) {
+    spaces::AreaRef area;
+    Triangle tri{};
+    float height = 0;
+    PathSpec spec = DefaultPathSpec();
+    ReadAreaHandle(r, area);
+    ReadTriangle(r, tri);
+    r.ReadFloat("height", &height);
+    ReadPathSpec(r, spec);
+    api::CheckTriangleFitOnArea(area, &tri, height, &spec, nullptr);
+    area.Clear();
+    return true;
+}
+
+// @func 0x0063D50C PlayCheckBoxFitOnArea
+bool PlayCheckBoxFitOnArea(RecordReader& r) {
+    spaces::AreaRef area;
+    Vec3 pos{};
+    Rotation rot{};
+    Slot14Value extents{};
+    PathSpec spec = DefaultPathSpec();
+    ReadAreaHandle(r, area);
+    r.ReadVec3("pos", &pos);
+    r.ReadRotation("rot", &rot);
+    r.ReadSlot14("extents", &extents);
+    ReadPathSpec(r, spec);
+    api::CheckBoxFitOnArea(area, &pos, &rot, &extents, &spec, nullptr);
+    area.Clear();
+    return true;
+}
+
 }  // namespace navpower::replay
 
 namespace navpower::api {
@@ -365,6 +398,89 @@ bool CheckBoxFit(const SharedRef& space, const Vec3* pos, const replay::Rotation
     const Vec3 size{extents->x, extents->y, extents->z};
     if (result) result->position_4 = small3::TransformPoint(spaceObj->toWorld_3C, onMesh);
     const bool fits = spatial::IsBoxClearOfWalls(*graphs, onMesh, localRotation, size, filter);
+    if (result) result->fits_0 = fits;
+    return fits;
+}
+
+}  // namespace navpower::api
+
+namespace navpower::api {
+
+namespace {
+const area::Area* AreaOf(const spaces::AreaRef& ref) {
+    return ref.proxy ? static_cast<const area::Area*>(ref.proxy->target) : nullptr;
+}
+// The wall graphs of the area's plan layer in its space, or null.
+spatial::SpaceGraphs* GraphsOfArea(const spaces::AreaRef& ref, const area::Area& a) {
+    if (!ref.space || a.PlanLayer() > 31) return nullptr;
+    return spatial::GraphsOfLayer(*ref.space->PlanLayers(), a.PlanLayer());
+}
+}  // namespace
+
+// @func 0x0062F7B4 CheckTriangleFitOnArea
+bool CheckTriangleFitOnArea(const spaces::AreaRef& areaRef, const replay::Triangle* tri, float height,
+                            const PathSpec* spec, TriangleFitResult* result) {
+    NavLock lock;
+    const area::AreaHandle handle{AreaOf(areaRef), areaRef.space};
+    replay::LogCheckTriangleFit(&handle, tri, height, spec);
+    if (result) {
+        result->triangle_4 = *tri;
+        result->fits_0 = 0;
+    }
+    const area::Area* area = handle.area;
+    const area::Space* spaceObj = areaRef.space;
+    const spatial::AreaFilter filter = FilterOf(spec);
+    if (!area || !spaceObj || !AreaAllowed(*area, filter)) return false;
+
+    Vec3 local[3] = {small3::TransformPoint(spaceObj->transform_7C, tri->v0),
+                     small3::TransformPoint(spaceObj->transform_7C, tri->v1),
+                     small3::TransformPoint(spaceObj->transform_7C, tri->v2)};
+    const Vec3 centroid{(local[0].x + local[1].x + local[2].x) / 3.0f,
+                        (local[0].y + local[1].y + local[2].y) / 3.0f,
+                        (local[0].z + local[1].z + local[2].z) / 3.0f};
+    // Drop the triangle onto the given area.
+    const Vec3 onArea = spatial::ClosestPointOnArea(*area, centroid, nullptr);
+    const Vec3 shift{onArea.x - centroid.x, onArea.y - centroid.y, onArea.z - centroid.z};
+    for (Vec3& v : local) v = {v.x + shift.x, v.y + shift.y, v.z + shift.z};
+
+    spatial::SpaceGraphs* graphs = GraphsOfArea(areaRef, *area);
+    if (!graphs) return false;
+    const bool fits = spatial::IsPrismClearOfWalls(*graphs, local, height, filter);
+    if (result) {
+        result->triangle_4 = {small3::TransformPoint(spaceObj->toWorld_3C, local[0]),
+                              small3::TransformPoint(spaceObj->toWorld_3C, local[1]),
+                              small3::TransformPoint(spaceObj->toWorld_3C, local[2])};
+        result->fits_0 = fits;
+    }
+    return fits;
+}
+
+// @func 0x0062EB00 CheckBoxFitOnArea
+bool CheckBoxFitOnArea(const spaces::AreaRef& areaRef, const Vec3* pos, const replay::Rotation* rot,
+                       const replay::Slot14Value* extents, const PathSpec* spec, BoxFitResult* result) {
+    NavLock lock;
+    const area::AreaHandle handle{AreaOf(areaRef), areaRef.space};
+    replay::LogCheckBoxFitOnArea(&handle, pos, rot, extents, spec);
+    if (result) {
+        result->position_4 = *pos;
+        result->fits_0 = 0;
+    }
+    const area::Area* area = handle.area;
+    const area::Space* spaceObj = areaRef.space;
+    const spatial::AreaFilter filter = FilterOf(spec);
+    if (!area || !spaceObj || !AreaAllowed(*area, filter)) return false;
+    spatial::SpaceGraphs* graphs = GraphsOfArea(areaRef, *area);
+    if (!graphs) return false;
+
+    const Vec3 local = small3::TransformPoint(spaceObj->transform_7C, *pos);
+    const Vec3 onArea = spatial::ClosestPointOnArea(*area, local, nullptr);
+    // NOTE: same scalar-first quaternion reading as CheckBoxFit.
+    small3::QuatWxyz q{rot->x, rot->y, rot->z, rot->w};
+    small3::QuatNormalize(q);
+    const small3::QuatWxyz localRotation = small3::QuatMultiply(spaceObj->rotation_28, q);
+    const Vec3 size{extents->x, extents->y, extents->z};
+    if (result) result->position_4 = small3::TransformPoint(spaceObj->toWorld_3C, onArea);
+    const bool fits = spatial::IsBoxClearOfWalls(*graphs, onArea, localRotation, size, filter);
     if (result) result->fits_0 = fits;
     return fits;
 }

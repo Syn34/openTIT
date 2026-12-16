@@ -23,6 +23,8 @@ int32_t OpenStreamFile(const char* path, int32_t* outFd);
 int64_t Seek(int32_t fd, int64_t offset, int32_t whence);
 // Reads up to `bytes`; stores the count read (0 on error) in *outRead when non-null.
 int32_t Read(int32_t fd, void* dst, uint64_t bytes, uint32_t* outRead);
+// Writes `bytes` from `src`; stores the count written in *outWritten when non-null. 0 or -1.
+int32_t Write(int32_t fd, const void* src, uint64_t bytes, uint32_t* outWritten);
 // Closes a descriptor: 0 or kErrClose.
 int32_t Close(int32_t fd);
 // Closes the descriptor held in *fd: 0 or -1.

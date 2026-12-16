@@ -5,6 +5,9 @@
 #include <cstring>
 #include <string>
 
+#include "middleware/audio/SndModules.h"
+#include "middleware/audio/SndRound16.h"
+
 
 namespace snd::prof {
 
@@ -163,6 +166,111 @@ bool Profiler::Event(uint16_t op, uint32_t time, uint16_t arg, const TraceRecord
             return TraceEvent(static_cast<TraceKind>(op - context.owner->eventBase_0),
                               static_cast<int16_t>(arg), record);
     }
+}
+
+float g_totalLoadPercent = 0.0f;
+
+namespace {
+constexpr uint32_t kMinAuditBytes = 0x10000;
+constexpr uint32_t kAllocTag = 0x0FFF0147;
+constexpr float kCoreHz = 3.2e9f;
+constexpr int kBusCount = 4;
+
+wws::AuditBuffer* g_auditBuffer = nullptr;  // NOTE: 0x00F8EC88
+uint32_t g_elapsedTicks = 0;           // NOTE: 0x00F8EC8C
+bool g_autoReport = false;             // NOTE: 0x011DC8B0
+
+// Audit records are replayed into Profiler::Event.
+void ProfileAuditCallback(wws::AuditManager*, uint32_t, uint32_t id, uint32_t time, bool,
+                          uint16_t extended, uint32_t, const uint64_t* data, void* user) {
+    TraceRecord record{};
+    if (data) std::memcpy(&record, data, sizeof record);
+    g_profiler.Event(static_cast<uint16_t>(id), time, extended, record,
+                     *static_cast<const ProfileContext*>(user));
+}
+const wws::AuditCallback g_profileCallback = ProfileAuditCallback;
+}  // namespace
+
+// @func 0x00710DD8 StartProfiling
+int32_t StartProfiling(ProfileOwner* owner, snd::r16::Allocator* allocator, uint32_t bufferBytes,
+                       uint32_t timeBase, uint32_t ticksPerSecond, ModuleCounterList* buses,
+                       uint32_t field14, const ModuleCounterTable* table, bool autoReport,
+                       uint8_t spuCount) {
+    if (bufferBytes == 0) return 0;
+    if (bufferBytes < kMinAuditBytes) {
+        snd::mod::BrbLog(3, "brbAudits::Initialize(): Rounding requested auditBufferSize (%d bytes) to %d bytes!\n",
+               bufferBytes, kMinAuditBytes);
+        bufferBytes = kMinAuditBytes;
+    }
+    owner->buses_10 = buses;
+    owner->field_14 = field14;
+    owner->table_18 = table;
+    owner->timeBase_4 = timeBase;
+    owner->ticksPerSecond_8 = ticksPerSecond;
+    owner->reportTicks_C = ticksPerSecond / timeBase;
+    g_autoReport = autoReport;
+
+    g_auditBuffer = static_cast<wws::AuditBuffer*>(allocator->Alloc(bufferBytes, kAllocTag, 0, 0));
+    if (!g_auditBuffer) return -6;
+    std::memset(g_auditBuffer, 0, bufferBytes);
+
+    wws::AuditManager& audits = g_profiler.audits_48;
+    audits.InitBuffers(g_auditBuffer, bufferBytes, spuCount, 2);
+    audits.SetEnabled(autoReport);
+    audits.SetMode(1);
+    owner->eventBase_0 = audits.AllocateIds(7);
+    audits.SetActiveSet(0);
+    g_traceEnabled = true;
+    return 0;
+}
+
+// @func 0x00710FCC StopProfiling
+void StopProfiling(ProfileOwner* owner, snd::r16::Allocator* allocator) {
+    if (!g_traceEnabled) return;
+    wws::AuditManager& audits = g_profiler.audits_48;
+    audits.SetEnabled(0);
+    audits.SetMode(0);
+    audits.ClearSet(0);
+    audits.ClearSet(1);
+    wws::AuditManagerConstructDefault(&audits);
+    allocator->Free(g_auditBuffer, kAllocTag, 0, 0);
+    g_auditBuffer = nullptr;
+    owner->buses_10 = nullptr;
+    g_traceEnabled = false;
+}
+
+// @func 0x007110D8 ProfileFrame
+void ProfileFrame(ProfileOwner* owner, uint32_t set, uint32_t elapsed) {
+    if (!g_traceEnabled) return;
+    const ProfileContext context{owner, set};
+    wws::AuditManager& audits = g_profiler.audits_48;
+    audits.PrintSet(set, &g_profileCallback, false, const_cast<ProfileContext*>(&context));
+    audits.ClearSet(set);
+
+    g_elapsedTicks += elapsed;
+    if (!g_autoReport || g_elapsedTicks < owner->reportTicks_C) return;
+
+    // Length of the report period in core cycles.
+    const float periodCycles = static_cast<float>(g_elapsedTicks) *
+        (static_cast<float>(owner->timeBase_4) / static_cast<float>(owner->ticksPerSecond_8));
+    g_profiler.stage_0 = g_profiler.savedStage_4 = 0;
+    for (uint64_t& ticks : g_profiler.stageTicks_8) ticks = 0;
+    g_profiler.field_2C = g_profiler.field_30 = g_profiler.field_34 = 0;
+    g_profiler.modulesEntered_38 = 0;
+
+    float total = 0.0f;
+    for (int bus = 0; bus < kBusCount; ++bus) {
+        for (ModuleCounter* m = owner->buses_10[bus].first_0; m; m = m->next_4) {
+            const uint64_t cycles = m->ticks_68 * g_profiler.cyclesPerTick_3C;
+            m->ticks_68 = 0;
+            const float share = static_cast<float>(cycles) / periodCycles;
+            m->loadPercent_70 = share * 100.0f / kCoreHz;
+            total += share;
+            m->stats_84->count_10 = 0;
+        }
+    }
+    g_elapsedTicks = 0;
+    g_totalLoadPercent = total * 100.0f / kCoreHz;
 }
 
 namespace {

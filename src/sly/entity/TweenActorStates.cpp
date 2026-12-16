@@ -688,11 +688,11 @@ void TweenActor::LaunchFlightArrow()
         field_338 = SpawnRopePiece(field_328, uint32_t(int(g_tgtRangeFlightDanglingSegments)), transform,
                                    field_32C->object, nullptr, tweenDef->field_160, tweenDef->field_170);
         if (auto* rope = static_cast<RopeEntity*>(field_338)) {
-            rope->ropeFlags &= ~RopeEntity::kRope_NoGravity;
+            rope->SetNoGravity(false);
             rope->SetRopeObjectVisible(false);
-            rope->ropeFlags &= ~RopeEntity::kRope_StartPinned;
+            rope->SetStartPinned(false);
             rope->SetSegmentsSlot13(uint8_t(int(g_tgtRangeFlightRopeAlpha)), true);
-            rope->ropeFlags |= RopeEntity::kRope_SharedObject;
+            rope->SetSharedObject(true);
         }
     }
     field_358->SetVisible(false, true, true, true);
@@ -810,7 +810,7 @@ bool TweenActor::LandArrow()
     else
         SetTimeScale(kEvent_ArrowLanded, true);
 
-    const bool onTarget = stage != 0 && field_348 && arrow->hitEntity && arrow->hitEntity->nameHash == field_348;
+    const bool onTarget = stage != 0 && field_348 && arrow->HitEntityName() == field_348;
     if (onTarget) {
         StringRopeToArrow(*arrow);
         GetAppRuntime().players[field_358->PlayerSlot()].Rumble(float(g_tgtRangeSuccessRumbleStrength),
@@ -910,9 +910,9 @@ void TweenActor::StringRopeToArrow(PhysicalEntity& arrow)
     field_334 = SpawnRopePiece(field_324, ropeSegmentCount, transform, field_330->object, object,
                                tweenDef->field_160, endOffset);
     if (auto* rope = static_cast<RopeEntity*>(field_334)) {
-        rope->ropeFlags &= ~RopeEntity::kRope_NoGravity;
+        rope->SetNoGravity(false);
         rope->SetRopeObjectVisible(true);
-        rope->ropeFlags |= RopeEntity::kRope_SharedObject;
+        rope->SetSharedObject(true);
     }
     tweenFlags |= kTween_RopeShown;
     if (field_390[0])

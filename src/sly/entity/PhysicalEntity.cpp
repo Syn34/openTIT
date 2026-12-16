@@ -1428,5 +1428,11 @@ void PhysicalEntity::Shove(const ape::Vec3& force)
         script->SetStateAndUpdate(kState_Shoved);
 }
 
+// @func 0x00755E30 PhysicalEntity::HitEntityName
+uint32_t PhysicalEntity::HitEntityName() const
+{
+    return hitEntity ? hitEntity->nameHash : 0;
+}
+
 } // namespace entity
 } // namespace sly

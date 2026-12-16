@@ -204,6 +204,23 @@ void CompressedMeshWelding::setWeldingType(std::uint8_t weldingType)
         chunk.weldingInfo.resize(std::size_t(chunk.numTriangles));
 }
 
+// @func 0x008A4EE8 hkpMeshShape::initWeldingInfo
+void MeshWeldingInit::initWeldingInfo(std::uint8_t weldingType)
+{
+    m_weldingType = weldingType;
+    if (weldingType == kWeldingTypeNone) {
+        m_weldingInfo.clear();
+        m_weldingInfo.shrink_to_fit();
+        return;
+    }
+    int total = 0;
+    for (Subpart& part : m_subparts) {
+        part.triangleOffset = total;
+        total += part.numTriangles;
+    }
+    m_weldingInfo.resize(std::size_t(total));
+}
+
 // @func 0x009BEFF8 hkpStaticCompoundShape::calcSizeForSpu
 int StaticCompoundSpuSize::calcSizeForSpu(const CalcSizeForSpuInput& input, int spuBufferSizeLeft) const
 {

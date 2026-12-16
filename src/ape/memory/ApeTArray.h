@@ -89,6 +89,7 @@ public:
     // @func 0x00735860 ApeTArray<T>::operator[] (copy 15, 0x20-byte elements)
     // @func 0x00735B84 ApeTArray<T>::operator[] (copy 16, 0x70-byte elements)
     // @func 0x0077B100 ApeTArray<T>::operator[] (copy 17, 0x80-byte elements)
+    // @func 0x00760F00 ApeTArray<T>::operator[] (copy 18, 0x80-byte elements)
     T& operator[](size_t i) { return Data()[i]; }
     const T& operator[](size_t i) const { return Data()[i]; }
     T* begin() { return Data(); }

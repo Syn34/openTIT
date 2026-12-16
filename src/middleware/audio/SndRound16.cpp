@@ -11,6 +11,7 @@
 #include "middleware/audio/SndLog.h"
 #include "middleware/audio/SndSmall.h"
 #include "middleware/audio/SndSmall2.h"
+#include "middleware/audio/WwsJob.h"
 #include "middleware/audio/SndRound13.h"
 #include "middleware/audio/SndValloc.h"
 #include "platform/Platform.h"
@@ -217,24 +218,24 @@ int32_t StreamReader::Read(void* dst, uint32_t bytes, uint32_t* outRead, uint32_
     return 0;
 }
 
-// @func 0x00716DF8 StartAsyncRead
-int32_t StartAsyncRead(AioOwner* owner, AioRequest* req, void* buffer, uint64_t offset, uint64_t size) {
+// @func 0x00716DF8 StartAsyncWrite
+int32_t StartAsyncWrite(AioOwner* owner, AioRequest* req, const void* buffer, uint64_t size, uint64_t offset) {
     req->fd_0 = owner->fd_0;
     req->offset_8 = offset;
-    req->buffer_10 = buffer;
+    req->buffer_10 = const_cast<void*>(buffer);
     req->size_18 = size;
     req->owner_20 = owner;
     req->error_28 = 0;
-    req->bytesRead_30 = 0;
+    req->bytesDone_30 = 0;
     req->done_34 = 0;
     owner->pending_4.fetch_add(1);
-    // Port: the read runs synchronously, then completes like the async callback.
-    uint32_t got = 0;
+    // Port: the write runs synchronously, then completes like the async callback.
+    uint32_t written = 0;
     const bool ok = file::Seek(req->fd_0, static_cast<int64_t>(offset), 0) >= 0 &&
-                    file::Read(req->fd_0, buffer, size, &got) >= 0;
+                    file::Write(req->fd_0, buffer, size, &written) >= 0;
     owner->pending_4.fetch_sub(1);
     req->error_28 = ok ? 0 : -1;
-    req->bytesRead_30 = got;
+    req->bytesDone_30 = written;
     req->done_34 = 1;
     return ok ? 0 : -1;
 }
@@ -281,6 +282,14 @@ float GetChannelGain(uint32_t channel, uint32_t routing) {
 
 bool g_sampleRegistryReady = false;
 
+// @func 0x0071309C SampleRegistry::Init
+int32_t SampleRegistry::Init(Allocator* allocator, const brb::ProcConfig* proc, uint32_t field408) {
+    classes_0.Init(proc, field408);
+    allocator_1290 = allocator;
+    g_sampleRegistryReady = true;
+    return 0;
+}
+
 // @func 0x007130EC ShutdownSampleRegistry
 void ShutdownSampleRegistry(SampleRegistry* reg) {
     if (g_sampleRegistryReady) {
@@ -289,22 +298,161 @@ void ShutdownSampleRegistry(SampleRegistry* reg) {
             reg->allocator_1290->Free(a.ptr_0, 0x0FFF0107, 0, 0);
             a.ptr_0 = nullptr;
             a.owned_10 = 0;
-            a.size_8 = 0;
+            a.guid_8 = 0;
         }
         g_sampleRegistryReady = false;
     }
-    reinterpret_cast<small2::StateBlock40C*>(reg->keys_0)->Clear();
+    reg->classes_0.Clear();
+    for (PluginPackSlot& pack : reg->packs_40C) pack = PluginPackSlot{};
+}
+
+namespace {
+PluginPackSlot* FindPack(PluginPackSlot (&packs)[32], uint64_t guid) {
+    for (PluginPackSlot& pack : packs)
+        if (pack.image_0 && wws::ModuleGuid(pack.image_0) == guid) return &pack;
+    return nullptr;
+}
+
+void ReleasePack(PluginPackSlot (&packs)[32], const uint32_t* image) {
+    if (!image) return;
+    PluginPackSlot* pack = FindPack(packs, wws::ModuleGuid(image));
+    if (pack && --pack->refs_8 == 0) pack->image_0 = nullptr;
+}
+
+// Plugin classes are found after an 8-byte "BRBPLUG\0" tag on an 8-byte boundary.
+bool PluginTagAt(const uint32_t* image, uint32_t word) {
+    return std::memcmp(reinterpret_cast<const uint8_t*>(image) + word * 8, "BRBPLUG", 8) == 0;
+}
+}  // namespace
+
+// @func 0x00713714 UnregisterPluginPack
+int32_t UnregisterPluginPack(SampleRegistry* reg, const uint32_t* image) {
+    if (!g_sampleRegistryReady) return -8;
+    if (std::memcmp(image, "\x7F" "ELF", 4) == 0) image += 0x80 / sizeof(uint32_t);
+    const uint64_t guid = wws::ModuleGuid(image);
+    if (!FindPack(reg->packs_40C, guid)) return -7;
+    ReleasePack(reg->packs_40C, image);
+    if (FindPack(reg->packs_40C, guid)) return 0;  // still referenced
+
+    for (RegistryAllocation& a : reg->allocations_990) {
+        if (a.guid_8 != guid) continue;
+        if (a.owned_10) reg->allocator_1290->Free(a.ptr_0, 0x0FFF0107, 0, 0);
+        a.ptr_0 = nullptr;
+        a.owned_10 = 0;
+    }
+    for (int slot = 0; slot < 128; ++slot) {
+        if (reg->packImage_C90[slot] != image) continue;
+        reg->classes_0.Release(slot);
+        reg->packImage_C90[slot] = nullptr;
+        reg->classOffset_1090[slot] = 0;
+        reg->packBytes_E90[slot] = 0;
+    }
+    return 0;
 }
 
 // @func 0x00713A9C LookupSample
-int32_t LookupSample(SampleRegistry* reg, const uint32_t* key, uint32_t* attrA, uint32_t* attrB, uint32_t* attrC) {
+int32_t LookupSample(SampleRegistry* reg, const uint32_t* key, const uint32_t** packImage, uint32_t* packBytes,
+                     uint32_t* classOffset) {
     if (!g_sampleRegistryReady) return -8;
-    const uint32_t k = *key;
-    const int slot = reinterpret_cast<const small2::SlotPairTable*>(reg->keys_0)->Find(&k);
+    const int slot = reg->classes_0.Find(*key);
     if (slot == -1) return -1;
-    *attrB = reg->attrB_E90[slot];
-    *attrA = reg->attrA_C90[slot];
-    *attrC = reg->attrC_1090[slot];
+    *packBytes = reg->packBytes_E90[slot];
+    *packImage = reg->packImage_C90[slot];
+    *classOffset = reg->classOffset_1090[slot];
+    return 0;
+}
+
+
+// @func 0x00712E50 RegisterPackModule
+bool RegisterPackModule(PluginPackSlot (&packs)[32], const uint32_t* image, const char* name, uint32_t bytes) {
+    // Registered as an SPU module only to validate the image.
+    wws::SpuModuleRef module{};
+    wws::RegisterSpuModule(&module, image, bytes, name);
+    bool ok = false;
+    if (!wws::IsValidSpuModule(module)) {
+        wws::SpuModuleRegistryHook();
+        if (name)
+            mod::BrbLog(0, "[brbPluginPackMgr::RegisterPluginPack]: \"%s\" is not a valid SPU module", name);
+        else
+            mod::BrbLog(0, "[brbPluginPackMgr::RegisterPluginPack]: module at 0x%08X is not a valid SPU module",
+                        static_cast<uint32_t>(reinterpret_cast<uintptr_t>(image)));
+    } else if (PluginPackSlot* existing = FindPack(packs, wws::ModuleGuid(image))) {
+        ++existing->refs_8;
+        ok = true;
+    } else {
+        for (PluginPackSlot& pack : packs) {
+            if (pack.image_0) continue;
+            pack.refs_8 = 1;
+            pack.image_0 = image;
+            pack.bytes_4 = bytes;
+            std::strncpy(pack.name_C, name ? name : "No name", sizeof pack.name_C);
+            ok = true;
+            break;
+        }
+        if (!ok) {
+            if (name)
+                mod::BrbLog(1, "[brbPluginPackMgr::RegisterPluginPack] Unable to register module: %s.  No remaining slots!!",
+                            name);
+            else
+                mod::BrbLog(1,
+                            "[brbPluginPackMgr::RegisterPluginPack] Unable to register module at 0x%08X.  No remaining "
+                            "slots!!",
+                            static_cast<uint32_t>(reinterpret_cast<uintptr_t>(image)));
+        }
+    }
+    wws::UnregisterSpuModule(&module);
+    return ok;
+}
+
+// @func 0x007131E0 RegisterPluginPack
+int32_t RegisterPluginPack(SampleRegistry* reg, const uint32_t* image, uint32_t bytes, const char* name) {
+    if (!g_sampleRegistryReady) return -8;
+    // Skip the ELF header of a pack given as a whole SPU ELF file.
+    if (std::memcmp(image, "\x7F" "ELF", 4) == 0) {
+        image += 0x80 / sizeof(uint32_t);
+        bytes -= 0x80;
+    }
+    const bool alreadyRegistered = FindPack(reg->packs_40C, wws::ModuleGuid(image)) != nullptr;
+    if (!RegisterPackModule(reg->packs_40C, image, name, bytes)) return -1;
+    if (alreadyRegistered) return 0;
+
+    int32_t slots[16] = {};
+    int registered = 0;
+    int found = 0;
+    int32_t result = 0;
+    const uint32_t words = bytes / 8;
+    for (uint32_t word = 0; word < words; ++word) {
+        if (!PluginTagAt(image, word)) continue;
+        ++found;
+        const auto* cls = reinterpret_cast<const brb::PluginClass*>(reinterpret_cast<const uint8_t*>(image) + word * 8);
+        const uint32_t classOffset = static_cast<uint32_t>(word * 8) + 0x4000;
+        result = -8;
+        if (g_sampleRegistryReady) {
+            result = brb::CheckPluginClass(cls);
+            if (result >= 0) result = brb::CheckPluginClassProcFootprint(reg->classes_0.proc_4, cls, image, bytes);
+        }
+        int32_t slot = 0;
+        if (result >= 0) result = brb::RegisterPluginClass(&reg->classes_0, cls, &slot);
+        if (result < 0) {
+            mod::BrbLog(1,
+                        "[brbPluginRegistry::RegisterPluginPackFromMem]: Failed to register plugin class '%s' in "
+                        "plugin pack '%s'!",
+                        cls->name_8, name);
+            for (int i = 0; i < registered; ++i)
+                reg->classes_0.Release(slots[i]);
+            ReleasePack(reg->packs_40C, image);
+            return result;
+        }
+        slots[registered++] = slot;  // NOTE: the original keeps 16 slots without a bound check
+        reg->classOffset_1090[slot] = classOffset;
+        reg->packImage_C90[slot] = image;
+        reg->packBytes_E90[slot] = bytes;
+    }
+    if (found == 0) {
+        mod::BrbLog(1, "brbPluginRegistry: No plugin classes found in '%s'", name);
+        ReleasePack(reg->packs_40C, image);
+        return -1;
+    }
     return 0;
 }
 

@@ -632,4 +632,11 @@ void DestroyObstacle(area::PlanLayerTable& planner, Obstacle* obstacle) {
     delete obstacle;  // NOTE: virtual deleting destructor (slot 1) in the original
 }
 
+// @func 0x0062A048 DestroyObstacleApi
+void DestroyObstacleApi(Obstacle* obstacle) {
+    if (!obstacle) return;
+    replay::LogDestroyObstacle(obstacle->replayId_10);
+    DestroyObstacle(*obstacle->planner_8, obstacle);
+}
+
 }  // namespace navpower::obstacles

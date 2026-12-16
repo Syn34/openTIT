@@ -301,6 +301,54 @@ void TriangleShape::convertVertexIdsToVertices(const std::uint16_t* ids, int num
     }
 }
 
+// Two-sided ray / triangle test per ray: the hit point must lie inside all three edges
+// (with a small tolerance relative to the triangle's size); the reported normal is the
+// unit face normal turned towards the ray's start, and the hit's key slot is cleared.
+// @func 0x008A18D0 hkpTriangleShape::castRayBundle
+int TriangleShape::castRayBundle(const ShapeRayBundleCastInput& input, ShapeRayBundleCastOutput& output,
+                                 int activeMask) const
+{
+    const Vector4 edge0 = m_vertices[1] - m_vertices[0];
+    const Vector4 edge1 = m_vertices[2] - m_vertices[1];
+    const Vector4 edge2 = m_vertices[0] - m_vertices[2];
+    Vector4 normal = edge0.cross(m_vertices[2] - m_vertices[0]);
+    const float normalLengthSquared = normal.lengthSquared3();
+    if (normalLengthSquared <= 0.0f)
+        return 0;
+    normal = normal * (1.0f / std::sqrt(normalLengthSquared));
+    const float planeDistance = normal.dot3(m_vertices[0]);
+    const float edgeTolerance = -1e-5f * normalLengthSquared;
+
+    int hits = 0;
+    for (int i = 0; i < 4; ++i) {
+        if (!(activeMask & (1 << i)))
+            continue;
+        const float startDistance = normal.dot3(input.from[i]) - planeDistance;
+        const float endDistance = normal.dot3(input.to[i]) - planeDistance;
+        if (startDistance * endDistance > 0.0f || startDistance == endDistance)
+            continue;   // both ends on the same side
+        const float fraction = startDistance / (startDistance - endDistance);
+        ShapeRayCastOutput& out = output.outputs[i];
+        if (!(fraction < out.hitFraction))
+            continue;
+
+        const Vector4 point = input.from[i] + (input.to[i] - input.from[i]) * fraction;
+        const Vector4 unitNormalScaled = normal * std::sqrt(normalLengthSquared);
+        const bool inside = edge0.cross(point - m_vertices[0]).dot3(unitNormalScaled) >= edgeTolerance
+                         && edge1.cross(point - m_vertices[1]).dot3(unitNormalScaled) >= edgeTolerance
+                         && edge2.cross(point - m_vertices[2]).dot3(unitNormalScaled) >= edgeTolerance;
+        if (!inside)
+            continue;
+
+        out.normal = startDistance >= 0.0f ? normal : normal * -1.0f;
+        out.normal.w = 0.0f;
+        out.hitFraction = fraction;
+        out.setKey(kInvalidShapeKey);
+        hits |= 1 << i;
+    }
+    return hits;
+}
+
 // @func 0x008A08C8 hkpTriangleShape::getCentre
 void TriangleShape::getCentre(Vector4& centreOut) const
 {

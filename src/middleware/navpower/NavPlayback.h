@@ -31,6 +31,8 @@ bool PlayIsStraightLineReachable(RecordReader& r);
 bool PlayGetClosestArea(RecordReader& r);
 bool PlayCheckTriangleFit(RecordReader& r);
 bool PlayCheckBoxFit(RecordReader& r);
+bool PlayCheckTriangleFitOnArea(RecordReader& r);
+bool PlayCheckBoxFitOnArea(RecordReader& r);
 
 }  // namespace navpower::replay
 
@@ -60,4 +62,10 @@ bool CheckTriangleFit(const SharedRef& space, const replay::Triangle* tri, float
                       const PathSpec* spec, void* outResult);
 bool CheckBoxFit(const SharedRef& space, const Vec3* pos, const replay::Rotation* rot,
                  const replay::Slot14Value* extents, uint32_t layer, const PathSpec* spec, void* outResult);
+// Fit queries placed on an explicit area: the shape is dropped onto that area (no closest-
+// area search) and checked against the walls of the area's plan layer.
+bool CheckTriangleFitOnArea(const spaces::AreaRef& area, const replay::Triangle* tri, float height,
+                            const PathSpec* spec, TriangleFitResult* outResult);
+bool CheckBoxFitOnArea(const spaces::AreaRef& area, const Vec3* pos, const replay::Rotation* rot,
+                       const replay::Slot14Value* extents, const PathSpec* spec, BoxFitResult* outResult);
 }  // namespace navpower::api

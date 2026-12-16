@@ -3,6 +3,7 @@
 // NOTE: original names are not in the binary; names describe the role.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 #include "middleware/navpower/NavArea.h"
@@ -320,24 +321,32 @@ struct EdgeContact {
 // ported (slot 8 keeps the A* fallback), so in the port the cache stays empty; its upkeep on
 // re-carving and link removal is.
 
-// Cached transitions of one area edge: a block of slots naming {from, to} area pairs, sub-allocated from
-// the workspace's chunks (header 0x20 bytes on the PS3). An edge's cost word (Area::Edge
-// pad_10[1]) addresses its records: bits 0..23 first table slot, bits 24..26 record count,
-// bit 28 set: slots in forward order.
+// One crossing point of an area edge (an edge with a neighbour carries 1..3 of them,
+// spread along it by its length) and the cached costs from it to every other crossing
+// point of the two areas the edge joins. Records are carved from the workspace's 25000-byte
+// chunks and addressed through the table: an edge's cost word (Area::Edge pad_10[1], shared
+// by both sides of the edge) holds bits 0..23 first table slot, bits 24..26 crossing count,
+// bit 27 slots assigned, bit 28 slots in this side's edge order (else reversed), bit 29
+// records built.
 struct TransitionRecord {
-    uint32_t pad_0[2];
-    uint32_t bits_8;  // bits 17..28: number of slots
-    uint32_t pad_C[5];
-    struct Pair {
-        const area::Area* from;
-        const area::Area* to;
+    const area::Area* area_0;       // the side the record was built from
+    const area::Area* neighbour_4;  // the area across the edge
+    uint32_t bits_8;                // bits 20..31: number of slots
+    uint32_t field_C, field_10, field_14;
+    uint32_t edges_18;  // bits 25..31 edge of area_0, 18..24 edge of neighbour_4,
+                        // 15..17 crossing index, bit 14 either area has flags_28 bit 29
+    uint16_t areaFlags_1C;          // flags_2E of both areas
+    struct Slot {
+        const TransitionRecord* target;  // null: dropped
+        uint32_t targetIndex;            // table slot of target while the records are built
+        uint32_t extra;                  // bits 12..31 cost + 1, bits 8..11 area class
     };
-    struct Slot {  // 8 bytes on the PS3
-        const Pair* pair;  // null: dropped
-        uint32_t extra;
-    } slots_20[1];
-    int32_t SlotCount() const { return int32_t((bits_8 >> 17) & 0xFFF); }
-    uint32_t Bytes() const { return 0x20 + uint32_t(SlotCount()) * 8; }  // PS3 block size
+    Slot slots_20[1];
+    int32_t SlotCount() const { return int32_t(bits_8 >> 20); }
+    static uint32_t BytesFor(int32_t slots) {
+        return uint32_t(offsetof(TransitionRecord, slots_20) + size_t(slots) * sizeof(Slot));
+    }
+    uint32_t Bytes() const { return BytesFor(SlotCount()); }
 };
 constexpr uint32_t kUnknownEdgeCost = 0xFFFFFF;  // cost word: no cost and no records
 
@@ -371,12 +380,14 @@ struct LinkNode {
 struct SearchWorkspace : r23::LinkListener {
     void* owner_4;
     uint8_t cacheDisabled_8;     // set: the cache is not maintained (rebuilt from scratch)
-    ListHeader table_C;          // TransitionRecord* slots addressed by the edges
+    HeapArray<TransitionRecord*> table_C;  // records addressed by the edges' cost words
     LinkNode* linkNodes_1C;
-    ListHeader chunks_20;        // 25000-byte blocks the records are carved from
-    uint32_t chunkCursor_30[2];  // NOTE: current chunk position (not used by the port)
+    HeapArray<uint8_t*> chunks_20;  // 25000-byte blocks the records are carved from
+    uint8_t* chunkCursor_30 = nullptr;  // free space of the newest chunk
+    uint8_t* chunkEnd_34 = nullptr;
     uint32_t garbageBytes_38;    // bytes of records dropped since the last rebuild
     uint32_t field_3C;
+    float costScale_40 = 1.0f;   // distance -> slot cost. NOTE: not set by Init; source unknown
     spatial::NodePool* pools_44[3];
 
     void Init(void* owner);
@@ -398,11 +409,15 @@ struct SearchWorkspace : r23::LinkListener {
     // the chunk memory is garbage the cache is disabled instead.
     void OnAreasReplaced(const spatial::PodArray<area::Area*>& areas,
                          const spatial::PodArray<area::Area*>& neighbours) override;
-    // TODO(0x0065005C SearchWorkspace::OnAreasAdded) needs the record builders 0x0064E4A0 /
-    // 0x0064FB44 (-> 0x0064F708) of the unported planner.
+    // Slot 4: gives the new areas' edges crossing points and records, links the records'
+    // slots and adds the back-links into the neighbours' existing records.
+    void OnAreasAdded(const spatial::PodArray<area::Area*>& areas) override;
 
 private:
-    TransitionRecord** Table() const { return static_cast<TransitionRecord**>(table_C.data); }
+    TransitionRecord** Table() const { return table_C.data; }
+    void BuildEdgeRecords(area::Area& area);
+    void AddCrossingSlots(const area::Area& area, int32_t entryEdge, int32_t crossing,
+                          TransitionRecord& record);
 };
 extern uint32_t g_searchCategory;  // NOTE: NavPower global 0x011AD258
 

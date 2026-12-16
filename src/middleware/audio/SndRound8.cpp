@@ -44,15 +44,6 @@ int32_t CheckInterleaveSize(const StreamLayout* layout) {
     return -0x6D;
 }
 
-bool g_voiceStateDirty = false;
-
-// @func 0x0071309C VoiceRecord::Init
-int VoiceRecord::Init(uint32_t owner, uint32_t a, uint32_t b) {
-    state.Init(owner, a, b);
-    owner_1290 = owner;
-    g_voiceStateDirty = true;
-    return 0;
-}
 
 
 // @func 0x006ED984 GetGlobalWord

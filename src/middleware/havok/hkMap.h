@@ -38,6 +38,8 @@ public:
 
     // Sets key -> value. Returns true if the key was not present before.
     bool insert(MemoryAllocator& alloc, Key key, Key value);
+    // Adds key -> value for a key known to be absent (no search for an existing pair).
+    void insertNew(MemoryAllocator& alloc, Key key, Key value);
     // Slot of `key`, inserting it with `value` first if absent (an existing value is kept).
     int findOrInsertKey(MemoryAllocator& alloc, Key key, Key value);
     // Removes the pair in slot `index`, shifting later colliding keys back so every

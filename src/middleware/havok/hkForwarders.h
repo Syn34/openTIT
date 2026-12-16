@@ -132,6 +132,24 @@ public:
     std::vector<Chunk> m_chunks;              // +0x78
 };
 
+// hkpMeshShape welding set-up: welding entries are numbered across the subparts, each
+// subpart starting where the previous one's triangles end.
+class MeshWeldingInit {
+public:
+    static constexpr std::uint8_t kWeldingTypeNone = 6;
+    struct Subpart {
+        int numTriangles = 0;     // +0x1C
+        int triangleOffset = 0;   // +0x34
+    };
+    // "None" drops the welding table; any other type numbers the subparts' triangles and
+    // sizes the table to one entry per triangle.
+    void initWeldingInfo(std::uint8_t weldingType);
+
+    std::vector<Subpart> m_subparts;          // +0x34
+    std::vector<std::uint16_t> m_weldingInfo; // +0x40
+    std::uint8_t m_weldingType = kWeldingTypeNone;   // +0x4C
+};
+
 // hkpStaticCompoundShape on an SPU: only static (fixed or keyframed) bodies go there,
 // and every instance's shape must fit the 256-byte child buffer. Each instance keeps
 // its shape's size (in 16-byte units, from bit 7) in the flag word stored in the w of

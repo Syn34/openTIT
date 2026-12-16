@@ -9,6 +9,7 @@
 #include "ape/memory/ApeDebugPrim.h"
 #include "ape/memory/ApeMemStack.h"
 #include "agl/AglInit.h"
+#include "ape/file/FiosStatics.h"
 
 namespace ape {
 
@@ -21,6 +22,7 @@ bool SystemInit(uint32_t flags)
     if (flags & kInit_Core) {
         RegisterMainThread();
         InitPlatformStatics();
+        fios::InitStatics();
         InitApeStatics();
         if (!PlatformSystemInit() || !CoreSystemInit())
             return false;
@@ -65,6 +67,7 @@ bool SystemShutdown()
         return false;
     ShutdownApeStatics();
     ShutdownPlatformStatics();
+    fios::ShutdownStatics();
     return true;
 }
 

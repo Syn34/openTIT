@@ -342,6 +342,9 @@ public:
     HkaPose* pose2 = nullptr;                 // +0x54 NOTE: second pose, use unknown
     HkaAnimatedSkeleton* rig2 = nullptr;      // +0x58 (holds a reference)
     ape::ApeTArray<AnimLayer*>* layers = nullptr;   // +0x5C created on demand
+    // Number of layers (0 before the list exists) and layer `i`.
+    uint32_t LayerCount() const;
+    AnimLayer*& Layer(uint32_t i);
     // Helper arrays released by the destructor. NOTE: element roles unknown;
     // nothing in the port fills them yet.
     ape::ApeTArray<AnimRecordE0>* records60 = nullptr;     // +0x60 0xE0-byte records
@@ -499,6 +502,7 @@ BoneWeightList* FindBoneWeightList(uint32_t name);   // 0x003489B0
 class AnimControlListener {
 public:
     // @func 0x007706D8 AnimControlListener::~AnimControlListener
+    // @func 0x007706E8 AnimControlListener::~AnimControlListener (deleting)
     virtual ~AnimControlListener() = default;
     // @func 0x007706C8 AnimControlListener::OnOverflow
     virtual void OnOverflow(HkaAnimationControl& control) { (void)control; }
@@ -511,7 +515,17 @@ public:
     virtual void OnEasedOut(HkaAnimationControl& control) { (void)control; }
 };
 
-class AnimHoldListener : public AnimControlListener {
+// Havok animation (event) listener interface, vtable 0x00B1F4D8: its
+// destructors only reset the vtable (and free).
+class AnimEventListener {
+public:
+    // @func 0x00770730 AnimEventListener::~AnimEventListener
+    // @func 0x00770740 AnimEventListener::~AnimEventListener (deleting)
+    virtual ~AnimEventListener() = default;
+    virtual void OnAnimationEvent() = 0;
+};
+
+class AnimHoldListener : public AnimControlListener, public AnimEventListener {
 public:
     // @func 0x0076EB78 AnimHoldListener::~AnimHoldListener
     // @func 0x00771AEC AnimHoldListener::~AnimHoldListener (control listener thunk)
@@ -525,7 +539,7 @@ public:
     void OnUnderflow(HkaAnimationControl& control) override;
     // Animation listener slot: nothing.
     // @func 0x0077072C AnimHoldListener::OnAnimationEvent
-    virtual void OnAnimationEvent() {}
+    void OnAnimationEvent() override {}
 };
 // The module's hold listener (null outside InitAnimModule..ShutDownAnimModule).
 AnimHoldListener* HoldListener();

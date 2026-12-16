@@ -1,5 +1,6 @@
 #include "middleware/havok/hkReferencedObject.h"
 #include "middleware/havok/hkReferenceBatch.h"
+#include "middleware/havok/hkMemory.h"
 
 #include <mutex>
 
@@ -97,6 +98,11 @@ void assignReference(const ReferencedObject*& slot, const ReferencedObject* valu
     if (slot)
         slot->removeReference();
     slot = value;
+}
+
+void* ReferencedObject::allocate(std::size_t size)
+{
+    return MemoryRouter::getInstance().heap().blockAlloc(static_cast<int>(size));
 }
 
 } // namespace hk

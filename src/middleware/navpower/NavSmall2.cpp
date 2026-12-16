@@ -1,4 +1,5 @@
 #include "middleware/navpower/NavSmall2.h"
+#include "middleware/navpower/NavArea.h"
 #include "middleware/navpower/NavSmall3.h"
 #include "middleware/navpower/NavMover.h"
 
@@ -223,12 +224,12 @@ uint32_t ElapsedMicroseconds(const small::Stopwatch& sw) {
     return static_cast<uint32_t>(total / 80);
 }
 
-// @func 0x0065713C EdgeSet::CountKind1
-int EdgeSet::CountKind1() const {
+// @func 0x0065713C CountKind1Edges
+int CountKind1Edges(const area::Area& area) {
     int n = 0;
-    int count = header_28 & 0x7F;
-    for (int i = 0; i < count; ++i)
-        if (((edges_48[i].flags >> 13) & 3) == 1) ++n;
+    const area::Area::Edge* edges = area.Edges();
+    for (uint32_t i = 0; i < area.EdgeCount(); ++i)
+        if (((edges[i].pad_10[0] >> 13) & 3) == 1) ++n;
     return n;
 }
 
@@ -358,9 +359,9 @@ KeyedArray::Entry* KeyedArray::Find(uint32_t key) const {
     return nullptr;
 }
 
-// @func 0x0065725C EdgeSet::Adjacency
-void EdgeSet::Adjacency(int a, int b, bool* isNext, bool* isPrev) const {
-    int n = header_28 & 0x7F;
+// @func 0x0065725C EdgeAdjacency
+void EdgeAdjacency(const area::Area& area, int a, int b, bool* isNext, bool* isPrev) {
+    const int n = static_cast<int>(area.EdgeCount());
     int d = ((b - a) + n) % n;
     *isNext = d == 1;
     *isPrev = d == n - 1;

@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 namespace ape::file {
@@ -43,18 +44,118 @@ private:
 
 uint32_t ReadBE(const uint8_t* p, int bytes)
 {
-    uint32_t v = 0;
+    return uint32_t(psarc::ReadBigEndian(p, bytes));
+}
+
+} // namespace
+
+// ---------------------------------------------------------------------------
+// TOC primitives
+// ---------------------------------------------------------------------------
+namespace psarc {
+
+// @func 0x0060C7D0 fios::psarc::ReadBigEndian
+uint64_t ReadBigEndian(const uint8_t* p, int bytes)
+{
+    uint64_t v = 0;
     for (int i = 0; i < bytes; ++i)
         v = (v << 8) | p[i];
     return v;
 }
 
-uint64_t ReadBE40(const uint8_t* p)
+void Header::Decode(const uint8_t* b)
 {
-    return ((uint64_t)p[0] << 32) | ReadBE(p + 1, 4);
+    std::memcpy(magic, b, 4);
+    major = uint16_t(ReadBigEndian(b + 4, 2));
+    minor = uint16_t(ReadBigEndian(b + 6, 2));
+    std::memcpy(compression, b + 8, 4);
+    tocLength = uint32_t(ReadBigEndian(b + 12, 4));
+    entrySize = uint32_t(ReadBigEndian(b + 16, 4));
+    entryCount = uint32_t(ReadBigEndian(b + 20, 4));
+    blockSize = uint32_t(ReadBigEndian(b + 24, 4));
+    flags = uint32_t(ReadBigEndian(b + 28, 4));
 }
 
-} // namespace
+// @func 0x0060C830 fios::psarc::Header::IsValid
+bool Header::IsValid() const
+{
+    const bool knownVersion = major == 1 || major == 3;
+    const bool tocHoldsEntries = tocLength != 0 && uint64_t(tocLength) >= uint64_t(entrySize) * entryCount;
+    return std::memcmp(magic, "PSAR", 4) == 0 && knownVersion && tocHoldsEntries && entrySize >= 30 &&
+           blockSize > 0xFF;
+}
+
+bool Header::IsCompressed() const
+{
+    static const uint8_t kNone[4] = {};
+    return std::memcmp(compression, kNone, 4) != 0;
+}
+
+// @func 0x0060C800 fios::psarc::TocEntry::FirstBlock
+int32_t TocEntryView::FirstBlock() const
+{
+    return int32_t(ReadBigEndian(bytes + 16, 4));
+}
+
+// @func 0x0060C8E4 fios::psarc::TocEntry::UncompressedSize
+uint64_t TocEntryView::UncompressedSize() const
+{
+    return ReadBigEndian(bytes + 20, 5);
+}
+
+// @func 0x0060C914 fios::psarc::TocEntry::FileOffset
+uint64_t TocEntryView::FileOffset() const
+{
+    return ReadBigEndian(bytes + 25, 5);
+}
+
+// @func 0x0060C944 fios::psarc::IsEntryStored
+bool IsEntryStored(const Header& header, const TocEntryView& entry)
+{
+    return !header.IsCompressed() || entry.FirstBlock() == -1;
+}
+
+// @func 0x0060D01C fios::psarc::CompareDigests
+int CompareDigests(const void* a, const void* b)
+{
+    return std::memcmp(a, b, 16);
+}
+
+// @func 0x0060CE54 fios::psarc::FindEntryByDigest
+TocEntryView TocView::FindByDigest(const uint8_t digest[16]) const
+{
+    if (!entries)
+        return {};
+    if (sortedByDigest) {
+        // Each entry starts with its digest, so the digest is the bsearch key.
+        uint8_t key[16];
+        std::memcpy(key, digest, 16);
+        const void* hit = std::bsearch(key, entries, entryCount, entrySize, CompareDigests);
+        return { static_cast<const uint8_t*>(hit) };
+    }
+    for (uint32_t i = 0; i < entryCount; ++i) {
+        TocEntryView e = Entry(i);
+        if (std::memcmp(e.Digest(), digest, 16) == 0)
+            return e;
+    }
+    return {};
+}
+
+// @func 0x0060CFE8 fios::psarc::FindManifestEntry
+TocEntryView TocView::FindManifest() const
+{
+    const uint8_t zero[16] = {};
+    return FindByDigest(zero);
+}
+
+// @func 0x0060D048 fios::psarc::FindEntryByPath
+TocEntryView TocView::FindByPath(const char* path) const
+{
+    const Md5Digest digest = Md5Path(path, ignoreCase);
+    return FindByDigest(digest.bytes);
+}
+
+} // namespace psarc
 
 std::unique_ptr<FileStream> MakeHostStream(std::unique_ptr<plat::File> file, const char* path)
 {
@@ -168,23 +269,25 @@ bool PsarcArchive::ReadRaw(uint64_t offset, void* dst, size_t bytes)
 
 bool PsarcArchive::ReadToc()
 {
-    uint8_t header[32];
-    if (!ReadRaw(0, header, sizeof(header)) || std::memcmp(header, "PSAR", 4) != 0) {
+    uint8_t bytes[psarc::Header::kSize];
+    psarc::Header header;
+    if (ReadRaw(0, bytes, sizeof(bytes)))
+        header.Decode(bytes);
+    if (!header.IsValid()) {
         plat::Log(plat::LogLevel::Error, "%s: not a PSARC archive\n", m_path.c_str());
         return false;
     }
-    if (std::memcmp(header + 8, "zlib", 4) != 0) {
+    if (std::memcmp(header.compression, "zlib", 4) != 0) {
         plat::Log(plat::LogLevel::Error, "%s: unsupported compression '%.4s'\n", m_path.c_str(),
-                  (const char*)header + 8);
+                  (const char*)header.compression);
         return false;
     }
-    const uint32_t tocLength = ReadBE(header + 12, 4);
-    const uint32_t entrySize = ReadBE(header + 16, 4);
-    const uint32_t entryCount = ReadBE(header + 20, 4);
-    m_blockSize = ReadBE(header + 24, 4);
-    m_flags = ReadBE(header + 28, 4);
-    if (entrySize < 30 || entryCount == 0 || m_blockSize == 0 || tocLength < 32 ||
-        (uint64_t)entrySize * entryCount > tocLength - 32)
+    const uint32_t tocLength = header.tocLength;
+    const uint32_t entrySize = header.entrySize;
+    const uint32_t entryCount = header.entryCount;
+    m_blockSize = header.blockSize;
+    m_flags = header.flags;
+    if (entryCount == 0 || tocLength < 32 || (uint64_t)entrySize * entryCount > tocLength - 32)
         return false;
 
     std::vector<uint8_t> toc(tocLength - 32);
@@ -193,12 +296,12 @@ bool PsarcArchive::ReadToc()
 
     m_entries.resize(entryCount);
     for (uint32_t i = 0; i < entryCount; ++i) {
-        const uint8_t* e = toc.data() + (size_t)i * entrySize;
+        const psarc::TocEntryView e{ toc.data() + (size_t)i * entrySize };
         Entry& entry = m_entries[i];
-        std::memcpy(entry.md5, e, 16);
-        entry.firstBlock = ReadBE(e + 16, 4);
-        entry.size = ReadBE40(e + 20);
-        entry.offset = ReadBE40(e + 25);
+        std::memcpy(entry.md5, e.Digest(), 16);
+        entry.firstBlock = (uint32_t)e.FirstBlock();
+        entry.size = e.UncompressedSize();
+        entry.offset = e.FileOffset();
     }
 
     // Width of a block size field: enough bytes for blockSize - 1.
@@ -307,12 +410,7 @@ bool PsarcArchive::ReadManifest()
         byHash.emplace(std::string((const char*)m_entries[i].md5, 16), (int)i);
 
     for (size_t n = 0; n < names.size(); ++n) {
-        std::string hashed = names[n];
-        if (m_flags & kFlag_IgnoreCase)
-            for (char& c : hashed)
-                if (c >= 'a' && c <= 'z')
-                    c = (char)(c - 'a' + 'A');
-        const Md5Digest digest = Md5(hashed.data(), hashed.size());
+        const Md5Digest digest = Md5Path(names[n].c_str(), (m_flags & kFlag_IgnoreCase) != 0);
         int index = (int)n + 1;
         auto it = byHash.find(std::string((const char*)digest.bytes, 16));
         if (it != byHash.end())

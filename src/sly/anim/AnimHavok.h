@@ -141,8 +141,12 @@ struct HkaAnimationControl {
 
 // hkaSkeleton: only the bone table is used (bone names for weight lists).
 struct HkaBone {
-    const char* name = nullptr;         // +0x00 (the game masks bit 0 of the pointer)
+    const char* name = nullptr;         // +0x00 hkStringPtr: bit 0 flags an owned copy
     uint32_t lockTranslation = 0;       // +0x04
+
+    // The name without the ownership flag (the game's copy of
+    // hkStringPtr::cString).
+    const char* Name() const;
 };
 struct HkaSkeleton {
     uint8_t field_00[0x08] = {};        // +0x00 vtable, reference count

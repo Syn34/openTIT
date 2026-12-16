@@ -28,9 +28,10 @@ struct Obstacle {
     virtual void Slot5() {}
     // Slot 6: the convex shape as outward planes (normal, offset).
     virtual void Planes(const r30::ClipPlane** planes, int32_t* count) const = 0;
-    uint32_t pad_4[2];
+    uint32_t pad_4;
+    area::PlanLayerTable* planner_8;  // planner module of the obstacle's space
     uint32_t id_C;          // 1..0xFFF: slot in the space's obstacle table
-    uint32_t pad_10;
+    uint32_t replayId_10;
     Obstacle* prev_14;
     Obstacle* next_18;
     uint32_t pad_1C;

@@ -367,6 +367,8 @@ struct WeakTarget {
     WeakProxy* proxy_0;
 };
 void ReleaseWeakProxy(WeakProxy* proxy);
+// Appends a held copy of `proxy` (null allowed; it may live in the list itself).
+void PushWeakProxy(spatial::PodArray<WeakProxy*>& list, WeakProxy* const& proxy);
 // Path area lists (TargetPair::pathAreas_A8): each entry holds its area's weak proxy and
 // counts one user of the area record. Reserve keeps the entries (re-counted into the new
 // storage); PushBack appends a counted copy of `area` (which may live in the list itself).

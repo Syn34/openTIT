@@ -404,6 +404,13 @@ void ReleaseWeakProxy(WeakProxy* proxy) {
     r8::Memory().Free(proxy);
 }
 
+// @func 0x00A74E48 PushWeakProxy
+void PushWeakProxy(spatial::PodArray<WeakProxy*>& list, WeakProxy* const& proxy) {
+    WeakProxy* held = proxy;  // taken before the storage can move
+    if (held) ++held->holders_4;
+    list.PushBack(held);
+}
+
 WeakProxy* AcquireWeakProxy(WeakTarget* target) {
     WeakProxy* proxy = target->proxy_0;
     if (!proxy) {

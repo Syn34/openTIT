@@ -7,6 +7,7 @@
 #include <cstdint>
 
 #include "middleware/audio/MsRing.h"
+#include "middleware/audio/SndBrb.h"
 #include "middleware/audio/SndFile.h"
 #include "middleware/audio/SndModules.h"
 #include "middleware/audio/SndSmall2.h"
@@ -93,7 +94,7 @@ struct StreamReader {
     int32_t Read(void* dst, uint32_t bytes, uint32_t* outRead, uint32_t a, int8_t b, void* ctx);
 };
 
-// ---- async reads --------------------------------------------------------------------------
+// ---- async file writes ----------------------------------------------------------------------
 // Request block laid out like the PS3 CellFsAio record plus completion fields; the owner
 // counts requests in flight.
 struct AioOwner {
@@ -108,12 +109,13 @@ struct AioRequest {
     AioOwner* owner_20;
     int32_t error_28;
     int32_t id_2C;
-    uint32_t bytesRead_30;
+    uint32_t bytesDone_30;
     uint32_t done_34;
 };
-// Starts reading `size` bytes at `offset` into `buffer`. The host completes the read
-// immediately (the original queued it with the cellFs async reader). 0 or -1.
-int32_t StartAsyncRead(AioOwner* owner, AioRequest* req, void* buffer, uint64_t offset, uint64_t size);
+// Starts writing `size` bytes from `buffer` at file offset `offset` (brbCapture's file
+// output). The host completes the write immediately (the original queued it with the cellFs
+// async writer). 0 or -1.
+int32_t StartAsyncWrite(AioOwner* owner, AioRequest* req, const void* buffer, uint64_t size, uint64_t offset);
 
 // ---- stream buffer relocation ---------------------------------------------------------------
 // After a block of stream memory [start, start+size) moved by `delta` bytes, fixes the
@@ -144,28 +146,57 @@ float GetChannelGain(uint32_t channel, uint32_t routing);
 // Loaded sample blocks keyed by id: the key table, three per-slot attribute arrays and up
 // to 32 allocations owned through the game's allocator interface.
 struct Allocator {
-    virtual void Alloc() = 0;  // NOTE: slot 0 unused here
+    virtual void* Alloc(uint32_t bytes, uint32_t tag, uint32_t a, uint32_t b) = 0;
     virtual void Free(void* ptr, uint32_t tag, uint32_t a, uint32_t b) = 0;
 };
 struct RegistryAllocation {
     void* ptr_0;
     uint32_t pad_4;
-    uint64_t size_8;
+    uint64_t guid_8;  // GUID of the pack the allocation belongs to
     uint8_t owned_10;
 };
+// One registered plugin pack (an SPU module image holding plugin classes), keyed by the
+// image's GUID and reference counted by RegisterPluginPack.
+struct PluginPackSlot {
+    const uint32_t* image_0;
+    uint32_t bytes_4;
+    int32_t refs_8;
+    char name_C[0x20];
+};
+// brbPluginRegistry: the plugin-class registry, the packs the classes came from and, per
+// class slot, the pack image, its size and the class's local-store offset.
 struct SampleRegistry {
-    uint8_t keys_0[0x40C];  // small2::SlotPairTable followed by bookkeeping
+    brb::PluginRegistry classes_0;
+    PluginPackSlot packs_40C[32];
     RegistryAllocation allocations_990[32];
-    uint32_t attrA_C90[128];
-    uint32_t attrB_E90[128];
-    uint32_t attrC_1090[128];
+    const uint32_t* packImage_C90[128];
+    uint32_t packBytes_E90[128];
+    uint32_t classOffset_1090[128];  // class descriptor offset in its pack + 0x4000
     Allocator* allocator_1290;
+
+    // Clears the registry, binds it to the allocator and processing settings and marks the
+    // plugin system ready. Always 0.
+    int32_t Init(Allocator* allocator, const brb::ProcConfig* proc, uint32_t field408);
 };
 extern bool g_sampleRegistryReady;  // NOTE: 0x00F8EDE0
 // Frees every owned allocation and clears the key table.
 void ShutdownSampleRegistry(SampleRegistry* reg);
-// Attributes of the slot keyed by *key: 0, -1 when unknown, -8 before init.
-int32_t LookupSample(SampleRegistry* reg, const uint32_t* key, uint32_t* attrA, uint32_t* attrB, uint32_t* attrC);
+// Adds a reference to the pack (registering it in a free slot first). false when the
+// image is no valid SPU module or no slot is free.
+bool RegisterPackModule(PluginPackSlot (&packs)[32], const uint32_t* image, const char* name,
+                        uint32_t bytes);
+// brbPluginRegistry::RegisterPluginPackFromMem: registers the pack and every plugin class
+// in it (each found after a "BRBPLUG" tag). A pack already registered only gains a
+// reference. 0, -1 or the failing class's error (classes registered so far are released).
+int32_t RegisterPluginPack(SampleRegistry* reg, const uint32_t* image, uint32_t bytes, const char* name);
+// brbPluginRegistry::UnregisterPluginPack: drops one reference to the pack; the last one
+// also frees the pack's owned allocations and releases its plugin classes. 0, -7 when the
+// pack is not registered, -8 before init.
+int32_t UnregisterPluginPack(SampleRegistry* reg, const uint32_t* image);
+// Attributes of the class slot with this SID: pack image, pack bytes and class offset.
+// 0, -1 when unknown, -8 before init.
+int32_t LookupSample(SampleRegistry* reg, const uint32_t* key, const uint32_t** packImage, uint32_t* packBytes,
+                     uint32_t* classOffset);
 
 // ---- voice pools --------------------------------------------------------------------------
 // Fault report a voice's DSP job leaves for the PPU (flags are set by the SPU side).

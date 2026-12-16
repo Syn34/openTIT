@@ -61,12 +61,6 @@ struct StateBlockAE0 {
     uint8_t bytes[0xAE0];
     void Clear();
 };
-struct StateBlock40C {
-    uint8_t bytes[0x40C];
-    void Clear();
-    int Init(uint32_t, uint32_t a, uint32_t b);  // a at +4, b at +0x408
-};
-
 // Parent chain of sound instances (SoundInstance::parent_228). An instance whose handle
 // type is 5 ends the chain.
 constexpr uint32_t kChainKindTerminator = 5;
@@ -74,15 +68,6 @@ constexpr uint32_t kChainKindTerminator = 5;
 hand::SoundInstance* FindTerminatorOrTail(hand::SoundInstance* first);
 // The last instance before the terminator (the outermost owner), or null.
 hand::SoundInstance* FindLastBeforeTerminator(hand::SoundInstance* first);
-
-// Two parallel 128-entry slot tables with a usage count.
-struct SlotPairTable {
-    int32_t count_0;
-    uint32_t slotA_8[128];
-    uint32_t slotB_208[128];
-    void Release(int index);
-    int Find(const uint32_t* key) const;  // -1 when absent
-};
 
 struct StreamRequest {
     int32_t field_28, field_2C, field_34, field_38;

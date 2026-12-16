@@ -52,6 +52,10 @@ void quickSort(std::uint32_t* items, int lo, int hi);
 void quickSort(ShapeKeyPair* items, int lo, int hi);
 void quickSort(SortKeyRecord32* items, int lo, int hi);
 
+// Stable sort of `items` by their top 16 bits (two 8-bit counting passes through `buffer`,
+// which must hold `count` entries). The result ends up back in `items`.
+void radixSort16(std::uint32_t* items, int count, std::uint32_t* buffer);
+
 // A float's bits mapped so that unsigned order matches float order.
 inline std::uint32_t orderedFloatBits(float value)
 {

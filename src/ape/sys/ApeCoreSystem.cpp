@@ -1,6 +1,7 @@
 // openTIT - Ape engine core system start-up and shutdown.
 #include "ape/sys/ApeCoreSystem.h"
 #include "ape/file/FiosDecompressor.h"
+#include "ape/file/FiosStatics.h"
 
 #include "ape/file/ApeFile.h"
 #include "ape/file/ZipArchive.h"
@@ -86,6 +87,9 @@ int ProfileNameChunkHandler(iff::IffReader* reader, void*)
 // @func 0x00570E08 FileSchedulerInit
 bool FileSchedulerInit()
 {
+    fios::InitParams params;
+    if (!fios::Initialize(params))
+        return false;
     fios::CreateArchiveDecompressor();
     return fios::ArchiveDecompressor() != nullptr;
 }

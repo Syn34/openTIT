@@ -73,6 +73,12 @@ public:
     // `impulse` across it (0x001BD370). NOTE: the console takes a record
     // holding the impulse at +0x10 and the position along the rope at +0x24.
     void PushSegment(const ape::Vec3& impulse, float along);
+    // @func 0x00755D58 RopeEntity::SetNoGravity
+    void SetNoGravity(bool on) { ropeFlags = on ? (ropeFlags | kRope_NoGravity) : (ropeFlags & ~kRope_NoGravity); }
+    // @func 0x00755D68 RopeEntity::SetStartPinned
+    void SetStartPinned(bool on) { ropeFlags = on ? (ropeFlags | kRope_StartPinned) : (ropeFlags & ~kRope_StartPinned); }
+    // @func 0x00755D78 RopeEntity::SetSharedObject
+    void SetSharedObject(bool on) { ropeFlags = on ? (ropeFlags | kRope_SharedObject) : (ropeFlags & ~kRope_SharedObject); }
     // @func 0x001BD440 RopeEntity::RequestUpdate
     void RequestUpdate() { ropeFlags |= kRope_Pending; }
     void SetRopeObjectVisible(bool visible);

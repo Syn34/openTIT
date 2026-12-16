@@ -12,7 +12,21 @@
 
 namespace hk {
 
+class CollisionFilter;
+
 enum : std::uint8_t { kShapeTypeTriangle = 2 };   // hkcdShapeType::TRIANGLE
+
+// hkpShapeRayBundleCastInput / Output: four rays cast together (the console works on
+// them as transposed SIMD lanes); each ray has its own output.
+struct ShapeRayBundleCastInput {
+    Vector4 from[4];
+    Vector4 to[4];
+    std::uint32_t filterInfo = 0;
+    const CollisionFilter* rayShapeCollectionFilter = nullptr;
+};
+struct ShapeRayBundleCastOutput {
+    ShapeRayCastOutput outputs[4];
+};
 
 // hkpTriangleShape (as built for a mesh child).
 // Vertices 0-2 are the corners; 3-5 the same corners moved by the extrusion.
@@ -27,6 +41,20 @@ public:
     // The corners (and their extruded copies), w = radius.
     const Vector4* getCollisionSpheres(Vector4* buffer) const override;
     void getFirstVertex(Vector4& vertexOut) const override { vertexOut = m_vertices[0]; }
+    // hkpShape vslot 8: casts the rays selected by `activeMask` (bit i = ray i) and
+    // returns the mask of rays that hit closer than their output's fraction.
+    int castRayBundle(const ShapeRayBundleCastInput& input, ShapeRayBundleCastOutput& output,
+                      int activeMask) const;
+
+    // hkpTriangleShape vslot 14 (hkpWeldingUtility): checks a contact on one of the
+    // triangle's corners / edges against the welding code of that edge. The normal
+    // points from the triangle towards the other shape (w = distance); a modified
+    // result has the snapped normal and distance written back. featureIds may be
+    // reordered along the winding. collidingShape / collidingToWorld may be null.
+    enum class WeldResult { Reject = 0, AcceptModified = 1, AcceptUnmodified = 2 };
+    WeldResult weldContactPoint(std::uint16_t* featureIds, std::uint8_t& numFeatures, const Vector4& contactPointWs,
+                                const Transform& triangleToWorld, const ConvexShape* collidingShape,
+                                const Transform* collidingToWorld, Vector4& separatingNormal) const;
 
     std::uint16_t m_weldingInfo = 0;
     std::uint8_t m_weldingType = 0;
@@ -247,6 +275,9 @@ public:
     ShapeKey getNextKey(ShapeKey key) const override;
     std::uint32_t getCollisionFilterInfo(ShapeKey key) const override;
     const Shape* getChildShape(ShapeKey key, ShapeBuffer& buffer) const override;
+    // Goes to the SPU (its own 0xE0 bytes) unless the body is dynamic and the agent3
+    // mid-phase is in use.
+    int calcSizeForSpu(const CalcSizeForSpuInput& input, int spuBufferSizeLeft) const override;
 
     std::uint32_t m_bitsPerWIndex = 16;              // +0x18 (shift of the winding bit)
     int m_bitsPerIndex = 17;                         // +0x1C (key bits below the chunk id)

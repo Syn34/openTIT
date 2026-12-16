@@ -175,6 +175,8 @@ struct SpuModuleRef {
     uint32_t bytes;
 };
 
+// GUID that an SPU module image carries in the immediates of its first four instructions.
+uint64_t ModuleGuid(const uint32_t* image);
 bool IsValidSpuModule(const SpuModuleRef& module);
 void RegisterSpuModule(SpuModuleRef* module, const uint32_t* image, uint32_t bytes,
                        const char* name);

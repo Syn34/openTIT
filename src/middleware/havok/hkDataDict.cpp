@@ -673,6 +673,15 @@ StructArray::Object* StructArray::asObject(int index) const
     return new Object(const_cast<StructArray*>(this), index);
 }
 
+// @func 0x00813630 StructArrayImplementation::setObject
+void StructArray::setObject(int index, ObjectImpl* object)
+{
+    object->addReference();
+    for (int i = 0; i < m_columns.size(); ++i)
+        copyValue(*m_columns[i].array, index, MemberValue{object, m_columns[i].member});
+    object->removeReference();
+}
+
 // @func 0x0081053C StructArrayImplementation::Object::hasMember
 bool StructArray::Object::hasMember(const MemberDecl* const& member) const
 {
@@ -995,5 +1004,230 @@ public:
 // @func 0x008128FC _GLOBAL__I_hkDataObjectDict (static init: the empty interned string)
 // @func 0x008128EC _GLOBAL__D_hkDataObjectDict (static destruction: the empty interned string)
 InternedStringRefCounted g_emptyInternedString;
+
+// --- bulk stores (hkDataArrayImpl::setAll overloads) --------------------------------
+
+// @func 0x00811FAC ByteArrayImplementation::setAll(const hkUint8*, int)
+void ByteArray::setAll(const std::uint8_t* values, int n)
+{
+    reserve(n);
+    m_elements.setSizeUnchecked(n);
+    std::memcpy(m_elements.data(), values, std::size_t(n));
+}
+
+// @func 0x00812530 RealArrayImplementation::setAll(const hkReal*, int)
+void RealArray::setAll(const float* values, int n)
+{
+    setSize(n);
+    std::memcpy(m_elements.data(), values, std::size_t(n) * sizeof(float));
+}
+
+// @func 0x00812CC0 VecArrayImplementation::setAll(const hkReal*, int)
+void VecArray::setAll(const float* values, int numTuples)
+{
+    const int count = numTuples * tupleSize();
+    StoredArray<float>::setSize(count);
+    std::memcpy(m_elements.data(), values, std::size_t(count) * sizeof(float));
+}
+
+// @func 0x00812650 VariableIntArrayImplementation::setAll(const hkInt32*, int)
+void VariableIntArray::setAll(const std::int32_t* values, int n)
+{
+    if (m_width == kWide) {
+        m_width = kNarrow;
+        m_wideInts.release(allocator());
+    }
+    m_ints.setSize(allocator(), n);
+    std::memcpy(m_ints.data(), values, std::size_t(n) * sizeof(std::int32_t));
+}
+
+// @func 0x0080FAF8 StructArrayImplementation::Object::getClass
+const ClassDict* StructArray::Object::getClass() const
+{
+    return m_array->getClass();
+}
+
+// --- hkDataObjectDict ----------------------------------------------------------------
+
+const MemberDecl* ClassDict::findMemberByName(std::uint32_t name) const
+{
+    for (const ClassDict* cls = this; cls; cls = cls->m_parent)
+        for (int i = 0; i < cls->m_numMembers; ++i)
+            if (cls->m_members[i].name == name)
+                return &cls->m_members[i];
+    return nullptr;
+}
+
+ObjectDict::ObjectDict(const ClassDict* cls, bool createdDuringPatching)
+    : m_class(cls), m_createdDuringPatching(createdDuringPatching)
+{
+    if (m_class)
+        const_cast<ClassDict*>(m_class)->addReference();
+}
+
+void ObjectDict::releaseValue(const Type* type, Value& value)
+{
+    switch (type->subType) {
+    case hk::TypeManager::CString:
+        hk::String::strFree(value.s);
+        value.s = nullptr;
+        break;
+    case hk::TypeManager::Class:
+    case hk::TypeManager::Pointer:
+    case hk::TypeManager::Array:
+    case hk::TypeManager::Tuple:
+        if (value.ref)
+            value.ref->removeReference();
+        value.ref = nullptr;
+        break;
+    default:
+        break;
+    }
+}
+
+// @func 0x00816600 hkDataObjectDict::~hkDataObjectDict
+// @func 0x008147C4 hkDataObjectDict::~hkDataObjectDict (deleting)
+ObjectDict::~ObjectDict()
+{
+    for (int i = 0; i < m_values.size(); ++i) {
+        const MemberDecl* member = m_class ? m_class->findMemberByName(m_values[i].name) : nullptr;
+        if (member)
+            releaseValue(member->type, m_values[i].value);
+    }
+    m_values.clearAndDeallocate();
+    if (m_class)
+        const_cast<ClassDict*>(m_class)->removeReference();
+    m_class = nullptr;
+}
+
+ObjectDict::Value& ObjectDict::resetValue(const MemberDecl* member)
+{
+    for (int i = 0; i < m_values.size(); ++i) {
+        if (m_values[i].name == member->name) {
+            releaseValue(member->type, m_values[i].value);
+            return m_values[i].value;
+        }
+    }
+    Record record;
+    record.name = member->name;
+    record.value.i = 0;
+    m_values.pushBack(record);
+    return m_values[m_values.size() - 1].value;
+}
+
+// @func 0x00815510 hkDataObjectDict::assign(MemberHandle, hkDataArrayImpl*)
+void ObjectDict::setArray(const MemberDecl* member, ArrayImpl* value)
+{
+    if (value)
+        value->addReference();
+    resetValue(member).ref = value;
+}
+
+// @func 0x00815200 hkDataObjectDict::assign(MemberHandle, hkDataObjectImpl*)
+void ObjectDict::setObject(const MemberDecl* member, ObjectImpl* value)
+{
+    if (value)
+        value->addReference();
+    resetValue(member).ref = value;
+}
+
+// @func 0x00814564 hkDataObjectDict::assign(MemberHandle, const char*)
+void ObjectDict::setString(const MemberDecl* member, const char* value)
+{
+    resetValue(member).s = hk::String::strDup(value);
+}
+
+// @func 0x0081607C hkDataObjectDict::assign(MemberHandle, hkReal)
+void ObjectDict::setReal(const MemberDecl* member, float value)
+{
+    Value& slot = resetValue(member);
+    slot.i = 0;
+    slot.r = value;
+}
+
+// @func 0x00815DF4 hkDataObjectDict::assign(MemberHandle, hkHalf)
+void ObjectDict::setHalf(const MemberDecl* member, Half value)
+{
+    const std::uint32_t bits = std::uint32_t(value) << 16;
+    float real;
+    std::memcpy(&real, &bits, sizeof(real));
+    Value& slot = resetValue(member);
+    slot.i = 0;
+    slot.r = real;
+}
+
+// @func 0x008157A8 hkDataObjectDict::assign(MemberHandle, int)
+void ObjectDict::setInt(const MemberDecl* member, int value)
+{
+    setInt64(member, value);
+}
+
+// @func 0x00815AB4 hkDataObjectDict::assign(MemberHandle, hkInt64)
+void ObjectDict::setInt64(const MemberDecl* member, std::int64_t value)
+{
+    Value& slot = resetValue(member);
+    slot.i = 0;
+    switch (member->type->subType) {
+    case hk::TypeManager::Real:
+        slot.r = float(value);
+        break;
+    case hk::TypeManager::Byte:
+    case hk::TypeManager::Int:
+        slot.i = value;
+        break;
+    default:
+        break;
+    }
+}
+
+// --- hkDataWorldDict objects -----------------------------------------------------------
+
+void WorldDict::Tracker::trackObject(ObjectDict* object)
+{
+    hk::MemoryAllocator& alloc = hk::ContainerHeapAllocator::s_alloc;
+    const auto classKey = std::uint64_t(reinterpret_cast<std::uintptr_t>(object->getClass()));
+    const int previous = int(std::int64_t(lastObjectOfClass.getWithDefault(classKey, std::uint64_t(-1))));
+
+    int slot = firstFreeSlot;
+    if (slot != -1) {
+        firstFreeSlot = objects[slot].previous;
+        objects[slot] = TrackedObject{object, previous};
+    } else {
+        slot = objects.size();
+        objects.pushBack(TrackedObject{object, previous});
+    }
+    lastObjectOfClass.insert(alloc, classKey, std::uint64_t(std::int64_t(slot)));
+    if (!firstObject)
+        firstObject = object;
+}
+
+// @func 0x00811134 hkDataWorldDict::newObject
+ObjectDict* WorldDict::newObject(const ClassDict* cls, bool createdDuringPatching)
+{
+    auto* object = new ObjectDict(cls, createdDuringPatching);
+    object->addReference();
+    m_tracker->trackObject(object);
+    return object;
+}
+
+hk::CachedStringMap& ClassDict::namePool() const
+{
+    return m_owner->m_tracker->names;
+}
+
+// @func 0x00816944 hkDataWorldDict::hkDataWorldDict(hkMemoryAllocator*)
+WorldDict::WorldDict(hk::MemoryAllocator& allocator) : m_tracker(new Tracker()), m_allocator(&allocator) {}
+
+// NOTE: the console's default constructor takes the allocator from the thread's
+// memory router; the port uses the container heap.
+// @func 0x00816AD4 hkDataWorldDict::hkDataWorldDict()
+WorldDict::WorldDict() : WorldDict(hk::ContainerHeapAllocator::s_alloc) {}
+
+// NOTE: the objects tracked by the world are owned by their handles; the world only
+// forgets them here.
+WorldDict::~WorldDict()
+{
+    delete m_tracker;
+}
 
 } // namespace hk::data

@@ -1,5 +1,8 @@
 // hkpWorldCinfo (see hkWorldCinfo.h).
 #include "middleware/havok/hkWorldCinfo.h"
+#include "middleware/havok/hkReferencedObject.h"
+
+#include <initializer_list>
 
 namespace hk {
 
@@ -54,6 +57,15 @@ void WorldCinfo::setBroadPhaseWorldSize(float size)
     const float half = size * 0.5f;
     m_broadPhaseWorldAabbMin = {-half, -half, -half, -half};
     m_broadPhaseWorldAabbMax = {half, half, half, half};
+}
+
+void WorldCinfo::releaseReferencedMembers()
+{
+    for (ReferencedObject** member : { &m_memoryWatchDog, &m_convexListFilter, &m_collisionFilter }) {
+        if (*member)
+            (*member)->removeReference();
+        *member = nullptr;
+    }
 }
 
 } // namespace hk

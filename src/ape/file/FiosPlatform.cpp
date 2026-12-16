@@ -1,6 +1,8 @@
 // openTIT - FIOS support layer. See FiosPlatform.h.
 #include "ape/file/FiosPlatform.h"
 
+#include "ape/file/Md5.h"
+
 #include "platform/Platform.h"
 
 #include <chrono>
@@ -96,6 +98,17 @@ void ScaleByteCount(int64_t bytes, float* value, const char** unit)
     }
     *value = negative ? -scaled : scaled;
     *unit = kUnits[index];
+}
+
+// @func 0x005FC6B8 fios::platform::PathDigest
+Digest PathDigest(const char* path)
+{
+    Digest digest{};
+    if (path) {
+        const file::Md5Digest md5 = file::Md5Path(path, false);
+        std::memcpy(digest.bytes, md5.bytes, 16);
+    }
+    return digest;
 }
 
 // @func 0x005FC7C8 fios::platform::HashedPath::Set

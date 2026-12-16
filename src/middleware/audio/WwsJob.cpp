@@ -67,14 +67,14 @@ struct SpuModuleSlot {
 // 0x011DCAB8: 32 registered SPU job modules.
 SpuModuleSlot g_spuModules[32];
 
+} // namespace
+
 // GUID that the SPU module carries in the immediates of its first four instructions.
 uint64_t ModuleGuid(const uint32_t* image) {
     uint32_t hi = ((image[0] << 7) & 0xFFFF0000u) | ((image[1] >> 9) & 0xFFFFu);
     uint32_t lo = ((image[2] << 7) & 0xFFFF0000u) | ((image[3] >> 9) & 0xFFFFu);
     return (uint64_t(hi) << 32) | lo;
 }
-
-} // namespace
 
 // @func 0x00719D58 Log
 void Log(const char* fmt, ...) {

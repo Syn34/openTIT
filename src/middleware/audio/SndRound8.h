@@ -36,14 +36,6 @@ struct StreamLayout {
 };
 int32_t CheckInterleaveSize(const StreamLayout* layout);  // 0 or -0x6D
 
-// Voice record: state block at +0 plus the owner word at +0x1290.
-extern bool g_voiceStateDirty;  // 0x00F8EDE0
-struct VoiceRecord {
-    small2::StateBlock40C state;
-    uint8_t pad[0x1290 - sizeof(small2::StateBlock40C)];
-    uint32_t owner_1290;
-    int Init(uint32_t owner, uint32_t a, uint32_t b);
-};
 
 
 // Public API forwards.

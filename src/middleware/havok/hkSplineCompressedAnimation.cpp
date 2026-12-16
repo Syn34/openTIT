@@ -206,6 +206,44 @@ int SplineCompressedAnimation::rotationAlignment(int quantization)
     return quantization >= 0 && quantization < 6 ? kAlignments[quantization] : 4;
 }
 
+// The compressor's side of POLAR32: component signs, the radius sqrt(1 - |w|) on
+// ten bits, and the direction of (|x|, |y|, |z|) as a point on the quarter-sphere
+// grid (row from the polar angle, column from the azimuth within the row).
+// @func 0x00ABA508 hkaSplineCompressedAnimation pack POLAR32
+void SplineCompressedAnimation::packPolar32(const float q[4], bool bigEndian, std::uint8_t out[4])
+{
+    std::uint32_t packed = 0;
+    for (int i = 0; i < 4; ++i)
+        if (q[i] < 0.0f)
+            packed |= 0x10000000u << i;
+
+    const float x = std::fabs(q[0]), y = std::fabs(q[1]), z = std::fabs(q[2]), w = std::fabs(q[3]);
+    if (x != 0.0f || y != 0.0f || z != 0.0f) {
+        const float length = std::sqrt(x * x + y * y + z * z);
+        const float nx = x / length, ny = y / length, nz = z / length;
+        const float halfPi = 1.57079633f;
+
+        // The pole is a row of its own (row 0, one column).
+        int rowStart = 0;
+        float columns = 0.0f;
+        if (nz < 1.0f) {
+            const int row = int(std::acos(nz) / halfPi * 511.0f + 0.5f);
+            rowStart = row * row;
+            columns = float(2 * row);
+        }
+        const float azimuth = std::atan2(ny, nx);
+        const int column = int(azimuth / halfPi * columns + 0.5f);
+        const int radius = int(std::sqrt(std::max(0.0f, 1.0f - w)) * 1023.0f + 0.5f);
+        packed |= std::uint32_t(radius) << 18;
+        packed |= std::uint32_t(rowStart + column);
+    }
+
+    for (int i = 0; i < 4; ++i) {
+        const int shift = bigEndian ? 24 - 8 * i : 8 * i;
+        out[i] = std::uint8_t(packed >> shift);
+    }
+}
+
 // The compressor's side of THREECOMP24: drop the largest component.
 // @func 0x00AB9E44 hkaSplineCompressedAnimation pack THREECOMP24
 void SplineCompressedAnimation::packThreeComp24(const float q[4], std::uint8_t out[3])

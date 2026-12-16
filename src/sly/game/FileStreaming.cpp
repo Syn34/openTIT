@@ -527,6 +527,20 @@ void FtdGroup::ReadEntriesFrom()
     Finish();
 }
 
+// @func 0x00767418 FtdGroup::CompareEntryOffsets
+// Sort order of two entries by file offset (null entries order by address).
+int FtdGroup::CompareEntryOffsets(const Entry* a, const Entry* b)
+{
+    if (!a || !b) {
+        if (a == b)
+            return 0;
+        return a < b ? -1 : 1;
+    }
+    if (a->offset < b->offset)
+        return -1;
+    return a->offset > b->offset ? 1 : 0;
+}
+
 // Entry sizes, in table order; the entries are then read in file order into
 // one buffer as large as the largest entry.
 // @func 0x002EAE24 FtdGroup::OnSizeTableRead
@@ -541,7 +555,7 @@ void FtdGroup::OnSizeTableRead()
         largest = std::max(largest, size);
     }
     std::sort(entries.begin(), entries.end(),
-              [](const Entry& a, const Entry& b) { return a.offset < b.offset; });
+              [](const Entry& a, const Entry& b) { return CompareEntryOffsets(&a, &b) < 0; });
     if (bufferCapacity != largest) {
         if (buffer) {
             ape::MemFree(buffer);

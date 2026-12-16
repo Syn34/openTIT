@@ -292,6 +292,8 @@ public:
     uint32_t impactReaction = 0;             // 0x250 hash of the last impact's outcome
     int32_t contactStage = kContact_None;    // 0x254 ContactStage
     Entity* hitEntity = nullptr;             // 0x258 scripted entity hit last (not referenced)
+    // Name hash of the entity hit last (0 when none).
+    uint32_t HitEntityName() const;
     uint32_t ignoredTypeBit = 0;             // 0x25C entities of this type bit are passed through (0: none)
     float fuseTime = 0.0f;                   // 0x260 proximity fuse running time (0: not armed)
     float lifetime = 0.0f;                   // 0x264 description +0xF8; 0: unlimited

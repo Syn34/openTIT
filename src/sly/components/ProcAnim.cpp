@@ -24,7 +24,19 @@ namespace components {
 namespace {
 
 // Jobs in flight (console 0x0105CB80, decremented by the SPU job).
-std::atomic<int32_t> g_procAnimJobsPending{0};
+std::atomic<int32_t> g_procAnimJobsPending;
+
+// @func 0x0074E97C AtomicClear
+// Atomic store of 0 (lwarx/stwcx. loop on the console); the module's static
+// initialiser clears the job counter with it.
+void AtomicClear(std::atomic<int32_t>& word)
+{
+    word.store(0);
+}
+
+struct ProcAnimStatics {
+    ProcAnimStatics() { AtomicClear(g_procAnimJobsPending); }
+} s_procAnimStatics;
 
 ape::Vec3 Add(const ape::Vec3& a, const ape::Vec3& b) { return {a.x + b.x, a.y + b.y, a.z + b.z, 0.0f}; }
 ape::Vec3 Sub(const ape::Vec3& a, const ape::Vec3& b) { return {a.x - b.x, a.y - b.y, a.z - b.z, 0.0f}; }

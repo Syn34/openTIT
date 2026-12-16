@@ -129,6 +129,7 @@ public:
         kHelp_Shoot = 4,
     };
     VehicleHelpText() : StateMachine(1, 4, kHelp_Idle) {}
+    // @func 0x0075D348 VehicleHelpText::~VehicleHelpText
     // @func 0x0075DBBC VehicleHelpText::~VehicleHelpText (deleting)
     ~VehicleHelpText() override = default;
     bool OnMessage(const Message& message) override;   // slot 9

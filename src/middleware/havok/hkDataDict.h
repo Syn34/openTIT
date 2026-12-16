@@ -85,23 +85,21 @@ public:
     const MemberDecl* getMemberHandle(int index) const;
 
     void addReference() { ++m_refCount; }
+    // NOTE: the console deletes the class through its vtable when the count reaches
+    // zero; classes belong to the world for their whole life in the port.
+    void removeReference() { --m_refCount; }
+    // The declaration of the member called `name` (interned) in this class or its
+    // parents, or null.
+    const MemberDecl* findMemberByName(std::uint32_t name) const;
 
     // The world's string pool: names are interned there so member handles compare by
-    // pointer (hkDataWorldDict's hkCachedHashMap<hkStringMapOperations> at +0x50).
-    hk::CachedStringMap& namePool() const { return m_owner->world->m_names; }
+    // pointer (hkDataWorldDict's hkCachedHashMap<hkStringMapOperations>).
+    hk::CachedStringMap& namePool() const;
 
 private:
-    struct World {
-        std::uint8_t pad00[0x50];
-        hk::CachedStringMap m_names;   // +0x50
-    };
-    struct Owner {
-        std::uint8_t pad00[8];
-        World* world;   // +0x08
-    };
     std::uint8_t pad00[8];
     int m_refCount;              // +0x08
-    const Owner* m_owner;        // +0x0C
+    WorldDict* m_owner;          // +0x0C
     std::uint8_t pad10[8];
     const ClassDict* m_parent;   // +0x18
     std::uint8_t pad1C[0xC];
@@ -109,16 +107,56 @@ private:
     int m_numMembers;            // +0x2C
 };
 
-// hkDataObjectDict: an object whose members follow its class.
-class ObjectDict {
+// hkDataObjectDict: an object whose members follow its class. Only members that were
+// set have a value record; the rest read as the class's defaults. Values are typed by
+// the member's declaration: strings are owned copies, objects and arrays referenced.
+class ObjectDict : public ObjectImpl {
 public:
+    // Holds a reference on `cls`.
+    ObjectDict(const ClassDict* cls, bool createdDuringPatching);
+    // Releases every value as its member's type says, then the class.
+    ~ObjectDict() override;
+
+    const ClassDict* getClass() const { return m_class; }
+    bool createdDuringPatching() const { return m_createdDuringPatching; }
     void getAllMemberHandles(OutRange<const MemberDecl*> out) const;
 
-private:
-    std::uint8_t pad00[0xC];
-    const ClassDict* m_class;   // +0x0C
-};
+    // Member stores (hkDataObjectImpl::assign overloads). Each finds or adds the
+    // member's record and drops the value it held before.
+    void setArray(const MemberDecl* member, ArrayImpl* value);
+    // NOTE: the console only stores an object whose type equals the member's pointee
+    // type (or any class object for a member of generic class type); the port's data
+    // objects carry no type, so the object is stored as given.
+    void setObject(const MemberDecl* member, ObjectImpl* value);
+    void setString(const MemberDecl* member, const char* value);
+    void setReal(const MemberDecl* member, float value);
+    // Stored as the float whose upper 16 bits are the half.
+    void setHalf(const MemberDecl* member, Half value);
+    // Integers go in as reals for real members and as 64-bit integers for byte / int
+    // members; other members keep their record untouched.
+    void setInt(const MemberDecl* member, int value);
+    void setInt64(const MemberDecl* member, std::int64_t value);
 
+private:
+    union Value {
+        std::int64_t i;
+        float r;
+        char* s;
+        DataRefCounted* ref;
+    };
+    struct Record {
+        std::uint32_t name;   // the member's interned name
+        Value value;
+    };
+    // The record of `member` with its old value released (a new zero record if absent).
+    Value& resetValue(const MemberDecl* member);
+    // Frees / releases `value` as a value of `type`.
+    static void releaseValue(const Type* type, Value& value);
+
+    const ClassDict* m_class;              // +0x0C
+    hk::Array<Record> m_values;            // +0x10 (world allocator on the console)
+    bool m_createdDuringPatching;          // +0x1C
+};
 
 // --- element arrays ------------------------------------------------------------------
 
@@ -170,6 +208,9 @@ public:
     int asInt(int index) const override;
     void setInt(int index, int value) override;
     void setInt64(int index, std::int64_t value) override;
+    // Bulk store (the hkUint8 overload of hkDataArrayImpl::setAll): the array becomes
+    // a copy of values[0 .. n).
+    void setAll(const std::uint8_t* values, int n);
 };
 
 class RealArray : public StoredArray<float> {
@@ -179,6 +220,8 @@ public:
     int getUnderlyingStorage(Storage& out) const;
     float asReal(int index) const override;
     void setReal(int index, float value) override;
+    // Bulk store: the array becomes a copy of values[0 .. n).
+    void setAll(const float* values, int n);
 };
 
 // An array of strings; each element is the array's own copy.
@@ -235,6 +278,8 @@ public:
     int getUnderlyingStorage(Storage& out) const;
     const float* asVec(int index) const override;
     void setVec(int index, const float* value) override;
+    // Bulk store of n tuples given as n * tupleSize reals.
+    void setAll(const float* values, int numTuples);
     // A real-array view of tuple `index` (owned by the caller's reference).
     ArrayImpl* asArray(int index) const override;
 
@@ -338,6 +383,9 @@ public:
     void setInt64(int index, std::int64_t value) override;
 
     int getUnderlyingStorage(Storage& out) const;
+    // Bulk store of 32-bit values: drops any 64-bit storage and goes back to the
+    // narrow width.
+    void setAll(const std::int32_t* values, int n);
     // Bytes per stored element.
     int getUnderlyingIntegerSize() const;
     Width width() const;
@@ -379,6 +427,8 @@ public:
         Value getMemberValue(int iterator) const;
         static void getMemberInfo(const MemberDecl* member, MemberInfo& infoOut);
         void getAllMemberHandles(OutRange<const MemberDecl*> out) const;
+        // The class of the struct: the element class of its array.
+        const ClassDict* getClass() const;
 
         // Typed member access: each goes to this struct's slot of the member's column
         // (the column is added on first use).
@@ -423,6 +473,8 @@ public:
     WorldDict* getWorld() const override;
     // A new element object for struct `index` (owned by the caller's reference).
     Object* asObject(int index) const override;
+    // Copies every column's member of `object` into struct `index`.
+    void setObject(int index, ObjectImpl* object) override;
 
     // The column of `member`, added (sized to the array) when there is none yet.
     int findOrAddColumn(const MemberDecl* const& member);
@@ -448,6 +500,14 @@ struct Handle {
 
 class WorldDict {
 public:
+    // A world whose arrays and objects take their memory from `allocator`.
+    explicit WorldDict(hk::MemoryAllocator& allocator);
+    // The same on the container heap.
+    WorldDict();
+    ~WorldDict();
+    WorldDict(const WorldDict&) = delete;
+    WorldDict& operator=(const WorldDict&) = delete;
+
     // A handle to `impl` (an external reference is added when it is not null).
     static Handle<RefCounted> wrapClass(RefCounted* impl);
     // The class of an object, as a handle. NOTE: name inferred from the access path
@@ -481,15 +541,42 @@ public:
     void trackStructArray(StructArray* array);
 
 private:
+    // The world's object tracker (hkDataWorldDict::ObjectTracker).
     struct Tracker {
-        std::uint8_t pad00[4];
-        hk::CachedStringMap* classesByName;   // NOTE: embedded at +0x04 on the console
-        std::uint8_t pad08[0x68];
+        hk::CachedStringMap classesByNameStorage;            // +0x04
+        hk::CachedStringMap* classesByName = &classesByNameStorage;
+        hk::CachedStringMap names;                           // +0x50: interned member names
         // class -> set of the struct arrays of that class (a map used as a set).
         hk::HashMap<std::uint64_t> structArraysByClass;   // +0x70
+
+        // Every object made by the world. Slots are chained per class through
+        // `previous` (the class's earlier object); free slots are chained through it too.
+        struct TrackedObject {
+            ObjectDict* object;
+            int previous;
+        };
+        ObjectDict* firstObject = nullptr;                // +0x30: the top level object
+        hk::Array<TrackedObject> objects;                 // +0x34
+        hk::HashMap<std::uint64_t> lastObjectOfClass;     // +0x40: class -> slot
+        int firstFreeSlot = -1;                           // +0x4C
+
+        // Records `object` as the newest object of its class.
+        void trackObject(ObjectDict* object);
     };
-    std::uint8_t pad00[8];
-    Tracker* m_tracker;                     // +0x08
+
+public:
+    // A new object of `cls` (holding a reference for the caller), tracked by the world.
+    // The first object made becomes the world's top level object.
+    ObjectDict* newObject(const ClassDict* cls, bool createdDuringPatching);
+    // The world's first (top level) object, or null.
+    ObjectDict* getContents() const { return m_tracker->firstObject; }
+
+private:
+    friend class ClassDict;
+    // NOTE: the console also keeps its hkTypeManager at +0x10 and a second tracked
+    // list (tracker +0x14 .. +0x2C) used when objects change class; the port's terminal
+    // types are shared statics.
+    Tracker* m_tracker = nullptr;           // +0x08
     hk::MemoryAllocator* m_allocator;       // +0x0C
 };
 

@@ -13,6 +13,8 @@ namespace components {
 
 class CharacterContactListener : public hk::CharacterRigidBodyListener {
 public:
+    // A fresh hkReferencedObject: reference count 1.
+    CharacterContactListener();
     ~CharacterContactListener() override;
 
     // Slot 7: the slope pass, skipped against other characters.

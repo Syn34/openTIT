@@ -89,6 +89,9 @@ void CollapseLoneSubArea(area::Area& area, bool copyCosts);
 // succeeded) unlinks it from the space's obstacle table and deletes it. An obstacle with an
 // id outside 1..0xFFF is reported and left alone.
 void DestroyObstacle(area::PlanLayerTable& planner, Obstacle* obstacle);
+// API entry: records the call for replay and destroys the obstacle (null: no-op).
+// NOTE: with profiling enabled the original also times the call into a profiler slot.
+void DestroyObstacleApi(Obstacle* obstacle);
 int32_t CarveObstacleIntoLayer(area::PlanLayerTable& planner, Obstacle& obstacle, spatial::SpaceGraphs& layer,
                                bool removing, const spatial::Graph* skip);
 

@@ -1,6 +1,7 @@
 // hkpListAgent3 helpers and hkpConvexListAgent3; see hkListAgent3.h.
 #include "middleware/havok/hkListAgent3.h"
 #include "middleware/havok/hkAlgorithm.h"
+#include "middleware/havok/hk1AxisSweep.h"
 #include "middleware/havok/hkSweptTransformUtil.h"
 #include "middleware/havok/hkConstraintOwner.h"
 #include "middleware/havok/hkListShape.h"
@@ -509,12 +510,6 @@ std::vector<ChildBox> childBoxes(const ShapeContainer& container, const Transfor
     return boxes;
 }
 
-bool overlaps(const Aabb& a, const Aabb& b)
-{
-    return a.min.x <= b.max.x && b.min.x <= a.max.x && a.min.y <= b.max.y && b.min.y <= a.max.y &&
-           a.min.z <= b.max.z && b.min.z <= a.max.z;
-}
-
 // The shape collection under a bounding-volume tree of one of the two kinds that have one
 // (MOPP 0x09, sampled height-field tree 0x07), else null: such trees are queried directly
 // instead of being sorted child by child.
@@ -568,48 +563,28 @@ void* process(const Agent3ProcessInput& input, AgentEntry*, void* data, Vector4*
                 pairs.push_back({keyB, a.key});
         }
     } else {
-        // Sweep along x: every box ordered by its min.x, each tested against the boxes of the
-        // other container that are still open (max.x not yet passed).
-        std::vector<SortKeyRecord32> records;
-        records.reserve(boxesA.size() + boxesB.size());
-        auto addRecords = [&records](const std::vector<ChildBox>& boxes, std::uint32_t side) {
-            for (std::size_t i = 0; i < boxes.size(); ++i) {
-                SortKeyRecord32 record{};
-                record.sortKey = orderedFloatBits(boxes[i].aabb.min.x);
-                record.payload[0] = side;
-                record.payload[1] = static_cast<std::uint32_t>(i);
-                records.push_back(record);
-            }
+        // Sweep along x: both lists sorted by min.x, then the one-axis sweep.
+        auto sortedBoxes = [](const std::vector<ChildBox>& boxes) {
+            std::vector<OneAxisSweep::AabbInt> sorted;
+            sorted.reserve(boxes.size() + 4);
+            for (const ChildBox& box : boxes)
+                sorted.push_back(OneAxisSweep::makeAabbInt(box.aabb, box.key));
+            std::sort(sorted.begin(), sorted.end(),
+                      [](const auto& x, const auto& y) { return x.min[0] < y.min[0]; });
+            for (int i = 0; i < 4; ++i)
+                sorted.push_back(OneAxisSweep::sentinel());
+            return sorted;
         };
-        addRecords(boxesA, 0);
-        addRecords(boxesB, 1);
-        if (records.size() > 1)
-            quickSort(records.data(), 0, static_cast<int>(records.size()) - 1);
-
-        // Overlapping pairs as (keyB, keyA), sorted: B's key first, then A's.
-        std::vector<std::uint32_t> open[2];
-        for (const SortKeyRecord32& record : records) {
-            const std::uint32_t side = record.payload[0];
-            const std::vector<ChildBox>& own = side == 0 ? boxesA : boxesB;
-            const std::vector<ChildBox>& other = side == 0 ? boxesB : boxesA;
-            const ChildBox& box = own[record.payload[1]];
-            std::vector<std::uint32_t>& others = open[1 - side];
-            for (std::size_t i = 0; i < others.size();) {
-                const ChildBox& candidate = other[others[i]];
-                if (candidate.aabb.max.x < box.aabb.min.x) {
-                    others[i] = others.back();
-                    others.pop_back();
-                    continue;
-                }
-                if (overlaps(box.aabb, candidate.aabb)) {
-                    const ShapeKey keyA = side == 0 ? box.key : candidate.key;
-                    const ShapeKey keyB = side == 0 ? candidate.key : box.key;
-                    pairs.push_back({keyB, keyA});
-                }
-                ++i;
-            }
-            open[side].push_back(record.payload[1]);
-        }
+        const auto sortedA = sortedBoxes(boxesA);
+        const auto sortedB = sortedBoxes(boxesB);
+        std::vector<OneAxisSweep::KeyPair> found(boxesA.size() * boxesB.size());
+        int skipped = 0;
+        const int count = OneAxisSweep::collide(sortedA.data(), static_cast<int>(boxesA.size()), sortedB.data(),
+                                                static_cast<int>(boxesB.size()), found.data(),
+                                                static_cast<int>(found.size()), skipped);
+        // Pairs as (keyB, keyA), so the sort orders by B's key first.
+        for (int i = 0; i < count; ++i)
+            pairs.push_back({found[i].keyB, found[i].keyA});
     }
     if (pairs.size() > 1)
         quickSort(pairs.data(), 0, static_cast<int>(pairs.size()) - 1);

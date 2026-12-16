@@ -150,9 +150,6 @@ int SleepMicroseconds(uint32_t usec) {
 
 // @func 0x0070FEC4 StateBlockAE0::Clear
 void StateBlockAE0::Clear() { std::memset(bytes, 0, sizeof bytes); }
-// @func 0x007155FC StateBlock40C::Clear
-void StateBlock40C::Clear() { std::memset(bytes, 0, sizeof bytes); }
-
 // @func 0x007036B0 FindTerminatorOrTail
 hand::SoundInstance* FindTerminatorOrTail(hand::SoundInstance* first) {
     hand::SoundInstance* last = nullptr;
@@ -170,13 +167,6 @@ hand::SoundInstance* FindLastBeforeTerminator(hand::SoundInstance* first) {
          o = o->parent_228)
         last = o;
     return last;
-}
-
-// @func 0x0071587C SlotPairTable::Release
-void SlotPairTable::Release(int index) {
-    slotA_8[index] = 0;
-    slotB_208[index] = 0;
-    --count_0;
 }
 
 // @func 0x00703CB8 StreamRequestOwner::Configure
@@ -520,22 +510,6 @@ int32_t FixedCos(int32_t /*unused*/, int32_t angle) {
     if (angle <= 0x400) return -t[0x400 - angle];
     if (angle <= 0x600) return -t[angle - 0x400];
     return t[0x800 - angle];
-}
-
-// @func 0x007155A0 StateBlock40C::Init
-int StateBlock40C::Init(uint32_t, uint32_t a, uint32_t b) {
-    Clear();
-    std::memcpy(bytes + 4, &a, 4);
-    std::memcpy(bytes + 0x408, &b, 4);
-    return 0;
-}
-
-// @func 0x00715628 SlotPairTable::Find
-int SlotPairTable::Find(const uint32_t* key) const {
-    if (count_0 == 0) return -1;
-    for (int i = 0; i < 128; ++i)
-        if (slotB_208[i] == *key) return i;
-    return -1;
 }
 
 // Additive lagged generator over 250 16-bit words (taps 250/103, R250 style).

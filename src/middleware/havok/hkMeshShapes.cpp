@@ -524,6 +524,15 @@ ShapeKey CompressedMeshShape::getNextKey(ShapeKey key) const
 // Builds the child in `buffer`: a triangle for big-triangle and chunk keys (chunk
 // vertices dequantised, winding restored, both placed by their optional transform),
 // or a convex vertices shape for a convex piece.
+// @func 0x0088D12C hkpCompressedMeshShape::calcSizeForSpu
+int CompressedMeshShape::calcSizeForSpu(const CalcSizeForSpuInput& input, int) const
+{
+    constexpr int kSpuSize = 0xE0;
+    if (input.midphaseAgent3Registered && !input.isFixedOrKeyframed)
+        return -1;
+    return kSpuSize;
+}
+
 // @func 0x0088E940 hkpCompressedMeshShape::getChildShape
 // @func 0x0088E938 hkpCompressedMeshShape::getChildShape (thunk via hkpShapeContainer)
 const Shape* CompressedMeshShape::getChildShape(ShapeKey key, ShapeBuffer& buffer) const

@@ -193,6 +193,20 @@ void gameBorderWorldDeletedFromBase(WorldDeletionListener* base, sly::physics::W
     static_cast<GameBroadPhaseBorder*>(static_cast<BroadPhaseBorder*>(base))->worldDeleted(world);
 }
 
+// The listener slots the border leaves at the interfaces' empty defaults (the
+// game's own copies in its listener vtables 0x00B1F434 / 0x00B1F468).
+// The border does not react to a world being emptied.
+// @func 0x0077068C GameBroadPhaseBorder::worldRemoveAllCallback
+void gameBorderWorldRemoveAll(BroadPhaseBorder* /*border*/, sly::physics::World* /*world*/)
+{
+}
+
+// ...nor to sleeping bodies being moved.
+// @func 0x00770690 GameBroadPhaseBorder::inactiveEntityMovedCallback
+void gameBorderInactiveEntityMoved(BroadPhaseBorder* /*border*/, sly::physics::Body* /*entity*/)
+{
+}
+
 // The subclass adds nothing to destroy: its destructors are the base border's,
 // entered from the full object or from one of the three listener bases.
 // The complete-object destructor: rewinds the listener vtables and runs

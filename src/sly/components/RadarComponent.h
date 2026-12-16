@@ -178,6 +178,8 @@ public:
     bool buttonHeld = false;       // +0x922 bit 0 the radar button is down
     bool flag922_1 = false;        // +0x922 bit 1. NOTE: set outside the ported code
     bool ignoreEntities = false;   // +0x922 bit 2 desc +0x5C
+    // @func 0x00772874 RadarComponent::IgnoresEntities
+    bool IgnoresEntities() const { return ignoreEntities; }
     bool flag922_3 = false;        // +0x922 bit 3. NOTE: set outside the ported code
     bool activatePending = false;  // +0x922 bit 4
     bool deactivatePending = false;// +0x922 bit 5

@@ -8,6 +8,8 @@
 
 namespace hk {
 
+class ReferencedObject;
+
 struct WorldCinfo {
     // hkpWorldCinfo::SolverType: iterations and stiffness of the constraint solver.
     enum SolverType : int {
@@ -33,12 +35,19 @@ struct WorldCinfo {
     void setupSolverInfo(SolverType type);
     // A cube of the given edge length centred on the origin.
     void setBroadPhaseWorldSize(float size);
+    // Drops the references on the filter / watchdog members in reverse member order,
+    // as hkpWorldCinfo's destructor does (0x00770524, emitted in the game region).
+    void releaseReferencedMembers();
 
     Vector4 m_gravity{0.0f, -9.8f, 0.0f, 0.0f};        // +0x10
     std::int32_t m_broadPhaseQuerySize = 1024;          // +0x20
     float m_contactRestingVelocity = 1.0f;              // +0x24
     Vector4 m_broadPhaseWorldAabbMin{-500.0f, -500.0f, -500.0f, 0.0f};   // +0x30
     Vector4 m_broadPhaseWorldAabbMax{500.0f, 500.0f, 500.0f, 0.0f};      // +0x40
+    // Reference-counted members (hkpWorldCinfo holds a reference on each).
+    ReferencedObject* m_collisionFilter = nullptr;      // +0x54
+    ReferencedObject* m_convexListFilter = nullptr;     // +0x58
+    ReferencedObject* m_memoryWatchDog = nullptr;       // +0x68
     float m_solverTau = 0.6f;                           // +0x74
     float m_solverDamp = 1.0f;                          // +0x78
     std::int32_t m_solverIterations = 4;                // +0x7C

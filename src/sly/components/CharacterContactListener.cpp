@@ -6,6 +6,9 @@
 namespace sly {
 namespace components {
 
+// @func 0x00765E7C CharacterContactListener::CharacterContactListener
+CharacterContactListener::CharacterContactListener() = default;
+
 // @func 0x0075DC14 CharacterContactListener::~CharacterContactListener
 // @func 0x00765E94 CharacterContactListener::~CharacterContactListener (deleting)
 CharacterContactListener::~CharacterContactListener() = default;

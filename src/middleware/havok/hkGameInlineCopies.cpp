@@ -34,6 +34,15 @@ void DestroyTrivial(BaseObject* object)
     object->BaseObject::~BaseObject();
 }
 
+// Complete-object destructor of a game hkpShapeCollection subclass (vtable
+// 0x00F202B8): the shape and its hkpShapeContainer interface (+0x10) both
+// have trivial destructors, so only the vtables are reset.
+// @func 0x00749D24 hkpShapeCollection subclass ~dtor (trivial copy)
+void DestroyTrivialShapeCollection(BaseObject* object)
+{
+    object->BaseObject::~BaseObject();
+}
+
 // Deleting destructor of a non-heap hkBaseObject: destroys, frees nothing.
 // @func 0x00749074 hkBaseObject::~hkBaseObject (deleting copy, no free)
 void DestroyTrivialIfPresent(BaseObject* object)
