@@ -185,6 +185,8 @@ void RunListPass(SlyGame& game, RenderPass& pass, agl::AglRenderTarget* view, in
     QueuePassFlip(pass);
 }
 
+} // namespace
+
 // The fixed camera of the 3D HUD views ("UI.3D.*"): stereo depth and
 // strength, field of view and a view from the HUD camera position at the
 // HUD target.
@@ -207,6 +209,8 @@ void SetHudCamera(SlyGame& game, agl::AglRenderTarget& view)
     view.SetViewMatrix(viewMatrix);
     view.UpdateMatrices(false);
 }
+
+namespace {
 
 // One of the binocucom's two views: its render target looks through the
 // gadget's camera object (the camera's axes with X and Z turned around), a

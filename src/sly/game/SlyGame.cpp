@@ -28,25 +28,204 @@
 #include "sly/levels/ai/AIController.h"
 #include "sly/save/GameSettings.h"
 #include "sly/trophy/TrophyManager.h"
+#include "agl/AglDrawList.h"
+#include "ape/anim/ApeAnimScript.h"
+#include "ape/sys/ApeIff.h"
+#include "sly/anim/AnimController.h"
+#include "sly/anim/AnimStream.h"
+#include "sly/game/FileStreaming.h"
+#include "sly/game/GameMessages.h"
+#include "sly/game/IffChunkHandlers.h"
+#include "sly/game/LevelEditorPieces.h"
+#include "sly/game/LevelFiles.h"
+#include "sly/game/SAISettings.h"
+#include "sly/game/SlyGameRender.h"
+#include "sly/game/goals/JobManager.h"
+#include "sly/levels/script/ScriptCommands.h"
+#include "sly/tuning/GameTuning.h"
+
+#include <cstdio>
 
 namespace sly {
 
 SlyGame* g_game = nullptr;
 
-// TODO(0x0045CC18 SlyGame::SlyGame): besides the members (default
-// initialisers here), the console constructor creates the render targets
-// ("SplitRender%d", "HUD_3D", "PostHUD_3D", "PostHUD_2D"), registers the
-// script variables and commands (sly::levels::RegisterLevelScriptCommands),
-// the level definition loaders and IFF chunk handlers (GOAF/GOAH/GOAD,
-// ENTF/ENTH/ENTD, LVLF/LVLH/LVLD), the stream types, and creates the job,
-// effect, GUI and AI managers.
+// sly/entity/EntityUpdateJobs.cpp (0x000CE0A8).
+namespace entity { bool EntityModuleLevelStart(); }
+
+namespace {
+
+// IFF chunk handlers of the level files (GOAx goals, ENTx entities, LVLx
+// level data) in the reader's handler shape.
+template <bool (*Handler)(ape::iff::IffReader*)>
+int ChunkAdapter(ape::iff::IffReader* reader, void* /*arg*/)
+{
+    return Handler(reader) ? 1 : 0;
+}
+
+constexpr uint32_t ChunkId(char a, char b, char c, char d)
+{
+    return (uint32_t(uint8_t(a)) << 24) | (uint32_t(uint8_t(b)) << 16) | (uint32_t(uint8_t(c)) << 8) | uint8_t(d);
+}
+
+// Stream types of the streamed files: animations, sound banks and the
+// audio streams (which have their own file class).
+constexpr uint32_t kStream_Animation = 0x63D1FAAAu;
+constexpr uint32_t kStream_SoundBank = 0x3A15BFABu;
+constexpr uint32_t kStream_Audio = 0x29B4652Fu;
+
+void OnAnimationStreamed(uint32_t id, const char* name, const void* data, uint32_t size, void* /*user*/)
+{
+    anim::LoadAnimationFromMemory(id, name, data, int(size), false);
+}
+void OnAnimationDropped(uint32_t id, const char*, const void*, uint32_t, void*) { anim::UnloadAnimation(id); }
+void OnSoundBankStreamed(uint32_t id, const char* name, const void* data, uint32_t size, void* /*user*/)
+{
+    audio::LoadSoundBank(id, name, const_cast<void*>(data), size);
+}
+void OnSoundBankDropped(uint32_t id, const char*, const void*, uint32_t, void*) { audio::UnloadSoundBank(id); }
+
+void DrawPostProcessOverlaysCallback(void*) { DrawPostProcessOverlays(); }
+
+// Draw list sizes of the frame ring.
+constexpr size_t kFrameListBytes = 0x20000;
+constexpr uint32_t kFrameListVertices = 0xC000;
+
+} // namespace
+
+// @func 0x0045CC18 SlyGame::SlyGame
+// The game world: the members start out as declared (players, view
+// pointers, fades and ramps, callback lists; the autosave timer at
+// Game.AutoSaveTimeMin), then the render targets, the anim script
+// prototypes, the level definition loaders and chunk handlers, the stream
+// types, the game managers and the frame ring are set up.
 SlyGame::SlyGame(uint8_t initialState)
     : gameplay::StateMachine(4, 0x80, initialState),
       previousMainState(initialState),
       requestedMainState(initialState)
 {
+    autoSaveTimer = float(g_gameAutoSaveTimeMin);
     listener = ape::world::kWorldIdentity;
     cutsceneQueue.Init(4, nullptr, true);
+
+    CreateRenderTargets();
+    RegisterScriptPrototypes();
+    RegisterLevelLoaders();
+    CreateManagers();
+
+    frameRing = new FrameRing;
+    for (agl::AglDrawList*& list : frameRing->lists)
+        list = new agl::AglDrawList(kFrameListBytes, kFrameListVertices, 1, true);
+    frameRing->current = frameRing->lists[0];
+}
+
+// The main view (scene, then the post-process overlays), the four split
+// screen views ("SplitRender0".."3", no camera yet), and the three HUD
+// views: "HUD_3D" (the HUD camera, also the GUI's 3D projection),
+// "PostHUD_3D" (the full scene) and "PostHUD_2D" (the HUD camera).
+void SlyGame::CreateRenderTargets()
+{
+    mainView = agl::AglRenderTarget::CreatePrimary(0, true);
+    mainView->drawScene = DrawRendererScene;
+    mainView->AddRenderCallback(1, DrawPostProcessOverlaysCallback, nullptr, 0);
+    // NOTE: the console also sets bit 4 of the main view's stereo flags
+    // (+0x6F0); its meaning is not known and the port has no such flag.
+
+    for (int i = 0; i < kSplitViews; ++i) {
+        splitViews[i] = agl::AglRenderTarget::CreatePrimary(0, false);
+        splitViews[i]->drawScene = DrawRendererScene;
+        std::snprintf(splitViews[i]->name, sizeof(splitViews[i]->name), "SplitRender%d", i);
+        splitCameras[i] = nullptr;
+    }
+    for (agl::AglTexture*& texture : gadgetTextures)
+        texture = nullptr;
+    const float* cameraPos = g_uI3DCameraPos.Get();
+    hudCameraPos = {cameraPos[0], cameraPos[1], cameraPos[2], 0.0f};
+
+    hud3dView = agl::AglRenderTarget::CreatePrimary(2, false);
+    std::snprintf(hud3dView->name, sizeof(hud3dView->name), "%s", "HUD_3D");
+    hud3dView->drawScene = HudViewDrawScene;
+    SetHudCamera(*this, *hud3dView);
+    hud3dView->lodGroup = 1;
+    ape::SetGui3dRenderTarget(hud3dView);
+
+    postHud3dView = agl::AglRenderTarget::CreatePrimary(2, false);
+    std::snprintf(postHud3dView->name, sizeof(postHud3dView->name), "%s", "PostHUD_3D");
+    postHud3dView->drawScene = DrawFullScene;
+
+    postHud2dView = agl::AglRenderTarget::CreatePrimary(2, false);
+    std::snprintf(postHud2dView->name, sizeof(postHud2dView->name), "%s", "PostHUD_2D");
+    postHud2dView->drawScene = HudViewDrawScene;
+    SetHudCamera(*this, *postHud2dView);
+    postHud2dView->lodGroup = 1;
+
+    pendingLevelHash = 0;
+    pendingLevel = 0;
+    pendingLevelName[0] = '\0';
+    field_128160 = 0;
+}
+
+// The engine's anim script built-ins and director chunks, then the game's
+// script variables and commands (the console adds the 8 variables and 269
+// command prototypes inline here).
+void SlyGame::RegisterScriptPrototypes()
+{
+    ape::RegisterBuiltins();
+    ape::RegisterDirectorChunkHandlers();
+    levels::RegisterLevelScriptCommands();
+}
+
+// Level definitions: the engine's loaders and the game's per-level file
+// lists (the string arena starts empty), the AR debug socket, the streamed
+// file types, a clean game message registry, the entity module, the level
+// editor pieces, the IFF chunks of goal, entity and level files, the
+// stream/physics/animation chunks and the AI settings.
+void SlyGame::RegisterLevelLoaders()
+{
+    ape::RegisterLevelDefXMLLoaders();
+    GetLevelFileLists().ResetArena();
+    ape::RegisterLevelDefXMLLoader("LevelData.Level.HavokFile", LoadLevelHavokFile, false);
+    ape::RegisterLevelDefXMLLoader("LevelData.Level.HavokSkeletonFile", LoadLevelHavokSkeletonFile, false);
+    ape::RegisterLevelDefXMLLoader("LevelData.Level.HavokAnimFile", LoadLevelHavokAnimFile, false);
+    ape::RegisterLevelDefXMLLoader("LevelData.Level.HavokSkelMapFile", LoadLevelHavokSkelMapFile, false);
+    ape::RegisterLevelDefXMLLoader("LevelData.Level.EntityFile", LoadLevelEntityFile, false);
+    ape::RegisterLevelDefXMLLoader("LevelData.Level.GoalFile", LoadLevelGoalFile, false);
+    ape::RegisterLevelDefXMLLoader("LevelData.Level.LevelParamsFile", LoadLevelParamsFile, false);
+
+    gameplay::CreateBroadcastSocket();
+    game::RegisterStreamType(kStream_Animation, OnAnimationStreamed, OnAnimationDropped, nullptr);
+    game::RegisterStreamType(kStream_SoundBank, OnSoundBankStreamed, OnSoundBankDropped, nullptr);
+    game::RegisterStreamType(kStream_Audio, nullptr, nullptr, game::AudioStreamFile::Create);
+    ResetGameMessages();
+    entity::EntityModuleLevelStart();
+    ape::RegisterLevelDefXMLLoader("LevelData.Level.LevelEditor", ParseLevelEditorPieces, false);
+
+    using ape::iff::RegisterChunkHandler;
+    RegisterChunkHandler(ChunkId('G', 'O', 'A', 'F'), ChunkAdapter<ParseNestedChunk>, 0, nullptr, 0);
+    RegisterChunkHandler(ChunkId('G', 'O', 'A', 'H'), ChunkAdapter<ReadGoalHeaderChunk>, 0, nullptr, 0);
+    RegisterChunkHandler(ChunkId('G', 'O', 'A', 'D'), ChunkAdapter<IgnoreChunk>, 0, nullptr, 0);
+    RegisterChunkHandler(ChunkId('E', 'N', 'T', 'F'), ChunkAdapter<ParseGuiChunkA>, 0, nullptr, 0);
+    RegisterChunkHandler(ChunkId('E', 'N', 'T', 'H'), ChunkAdapter<ReadEntityHeaderChunk>, 0, nullptr, 0);
+    RegisterChunkHandler(ChunkId('E', 'N', 'T', 'D'), ChunkAdapter<ReadEntityDataChunk>, 0, nullptr, 0);
+    RegisterChunkHandler(ChunkId('L', 'V', 'L', 'F'), ChunkAdapter<ParseGuiChunkB>, 0, nullptr, 0);
+    RegisterChunkHandler(ChunkId('L', 'V', 'L', 'H'), ChunkAdapter<ReadLevelHeaderChunk>, 0, nullptr, 0);
+    RegisterChunkHandler(ChunkId('L', 'V', 'L', 'D'), ChunkAdapter<ReadLevelDataChunk>, 0, nullptr, 0);
+    game::RegisterStreamChunkHandlers();
+    new SAISettingManager(false);   // registers itself (g_saiSettingManager)
+    anim::RegisterPhysicsChunkHandlers();
+    anim::RegisterAnimChunkHandlers();
+}
+
+// The managers register themselves as the game's single instances.
+void SlyGame::CreateManagers()
+{
+    new levels::ai::AIManager();
+    new SpawnManager();
+    new game::FxManager();
+    new LaserManager();
+    new game::JobManager();
+    for (entity::Entity*& entity : pausedEntities)
+        entity = nullptr;
 }
 
 // @func 0x00466860 SlyGame::~SlyGame

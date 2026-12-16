@@ -7,6 +7,11 @@
 #include "middleware/havok/hkReferencedObject.h"
 #include "middleware/havok/hkString.h"
 
+namespace sly::physics {
+class Body;
+class Phantom;
+} // namespace sly::physics
+
 namespace hk {
 
 class Action : public ReferencedObject {
@@ -73,10 +78,33 @@ public:
 };
 
 // Unary actions of the dynamics utilities whose destructors only run the base one.
+// hkpReorientAction: turns a body so that its local `upAxis` swings back to the world
+// up direction about its local `rotationAxis` (a spring with damping).
+// NOTE: the port keeps the body as a sly::physics::Body of its own (counted); the
+// hkpUnaryAction entity slot stays empty.
 class ReorientAction : public UnaryAction {
 public:
+    ReorientAction(sly::physics::Body* body, const Vector4& rotationAxis, const Vector4& upAxis,
+                   float strength, float damping);
     ~ReorientAction() override;
     static void destroyAndFree(ReorientAction* action);
+
+    // hkpAction::applyAction: one step's correcting angular impulse.
+    void applyAction(float invDeltaTime);
+    // hkpAction::clone: a copy acting on the single body in `newEntities` (no phantoms
+    // allowed); null when the lists do not fit.
+    ReorientAction* clone(const std::vector<sly::physics::Body*>& newEntities,
+                          const std::vector<sly::physics::Phantom*>& newPhantoms) const;
+
+    sly::physics::Body* body() const { return m_body; }
+
+    Vector4 m_rotationAxis;   // +0x20 body space
+    Vector4 m_upAxis;         // +0x30 the world up the body's local up is pulled to
+    float m_strength;         // +0x40
+    float m_damping;          // +0x44
+
+private:
+    sly::physics::Body* m_body = nullptr;
 };
 class MotorAction : public UnaryAction {
 public:

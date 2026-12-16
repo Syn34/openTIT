@@ -31,7 +31,7 @@ namespace navpower {
 struct MoverGoal {
     enum Kind : int32_t { kNone = 0, kStop = 2, kMoveInDirection = 3, kTarget = 4 };
     int32_t kind_0 = kNone;
-    small::Vec3 direction_4{};               // move-in-direction request
+    small::Vec3 direction_4{};               // move-in-direction request (goto: the goal position)
     float speed_10 = 0;
     bool field_14 = false;
     refs::RefPtr target_18{nullptr};         // counted reference to the goal object
@@ -69,6 +69,10 @@ struct MoverPath : refs::RefTarget {
 
 struct Mover {
     ~Mover();
+    // Per-step updates driven by the mover registry (vtable slots 2 and 3): steering
+    // preparation, then the movement itself, each for `dt` seconds.
+    void PrepareStep(float dt);
+    void Step(float dt);
     static void operator delete(void* p);
     // ---- header ----------------------------------------------------------------------
     uint32_t field_4 = 0;
@@ -135,16 +139,17 @@ struct Mover {
     small::Vec3 velocity_440{};
     float overrideColor_44C[4] = {};
     float rotation_45C[4] = {};              // creation rotation (w, x, y, z)
-    uint32_t field_46C = 0;
-    bool field_470 = false;
-    uint32_t field_474 = 0, field_478 = 0, field_47C = 0, field_480 = 0;
+    r22::PositionTrail* trail_46C = nullptr;  // debug trail of step positions (optional)
+    bool atRest_470 = false;                  // last UpdateRestState result
+    spatial::PodArray<ArrivalRecord> arrivals_474{};  // debug arrival history
     small::Vec3 desiredVel_484{};  // last desired velocity handed out (space local)
     small::Vec3 clientVel_490{};   // last client motion velocity (space local)
+    // Obstacle the mover holds (+0x49C..+0x4B4; see ReleaseHeldObstacle).
     float field_49C = 0;
-    uint32_t field_4A0 = 0;
+    refs::RefBlock* heldObstacle_4A0 = nullptr;
     small::Vec3 field_4A4{};
     bool field_4B0 = false;
-    uint32_t field_4B4 = 0;
+    Mover* holdOwner_4B4 = nullptr;  // NOTE: set while an obstacle is held
     api::FollowerList* followers_4B8 = nullptr;  // movers following this one (leader side)
 
     // ---- locked public API (NavLocked.cpp) ---------------------------------------------
@@ -289,6 +294,47 @@ struct Mover {
     // and `out` (may be null) gets the link in space coordinates plus whether the mover is
     // in the link now.
     bool GetCustomLinkInfo(r23::LocalLinkSpec* out);
+
+    // ---- stepping (NavMoverStep.cpp) ----------------------------------------------------
+    static constexpr uint64_t kFlagFrozen = 1ull << 62;
+    static constexpr uint64_t kFlagTranslationFrozen = 1ull << 61;
+    static constexpr uint64_t kFlagHasGotoGoal = 1ull << 63;  // NOTE: set by ApplyGotoPos; never read here
+    static constexpr uint64_t kFlagTurningToLink = 1ull << 60;  // stopped to face a custom link
+    // Whether the mover is at rest (deferring, or a walker that stopped with its target in
+    // its own area). Becoming at rest is added to the arrival history when the debug
+    // option (or the mover's own flag, field_2B4 bit 1) records it.
+    bool UpdateRestState();
+    // How a walking mover stands towards the custom link it is heading for.
+    enum LinkApproach : int32_t {
+        kLinkNone = 0,          // not walking to a link, or not in reach yet
+        kLinkFull = 1,          // stopped at the link but it has no room left
+        kLinkWaiting = 2,       // stopped at the link
+        kLinkReady = 3,         // in reach and facing the jump (or off the graph)
+        kLinkMustTurn = 4,      // in reach but facing too far off the jump direction
+    };
+    LinkApproach LinkApproachState();
+    // Takes the custom link the path reaches next: the jump goes from the walker's transform
+    // at the link entry to the landing point on the area after the link (snapped to the
+    // ground when the ground probe can measure it), facing along the jump.
+    void StartCustomLinkJump(bool waiting);
+    // Hands the walker its walk to the goal (or to the next custom link's entry).
+    void StartWalking(const r8::RangeSettings& range);
+    // Walks to `goal` within `range` (unless already there and not `force`d).
+    void MoveToGoal(const small::Vec3& goal, const r8::RangeSettings& range, bool force);
+    // Pieces of the step not ported yet (TODO stubs, see NavMoverStep.cpp).
+    void ResolveObstacles(float dt);
+    // Walks to this follower's slot next to `leader` (see FollowLeader in NavMoverStep.cpp).
+    void FollowLeader(Mover* leader, bool force = false);
+    // Goes to `goal` (clamped to sane coordinates) within `range`: records it as the goal
+    // (kind 1), then walks there unless a custom link or puppet mode is in charge (the goal
+    // then waits). A walk is restarted (forced) when the arrival settings got stricter.
+    // Following stops; translation is unfrozen.
+    void ApplyGotoPos(const small::Vec3& goal, const r8::RangeSettings& range, bool force);
+    // The jump of a custom link is over: carry on from the landing transform.
+    void FinishCustomLink();
+    void ResumeAfterLink(const small3::Mat44& transform, const area::Area* area, const small::Vec3& velocity,
+                         bool anyArea, bool keepHeight);
+    void ReleaseHeldObstacle();
 };
 
 // Locked API entry: logs the destruction for replay and destroys the mover.
@@ -302,5 +348,10 @@ void QueryMoverMode(const Mover* mover, int32_t* out);
 
 // Current position of a mover (the default vector for no mover).
 small::Vec3 MoverGetPos(const Mover* mover);
+
+// The mover around an agent (the agent is Mover::agent_138). NOTE: inlined pointer
+// arithmetic in the original.
+Mover& MoverOf(r23::BehaviourAgent& agent);
+const Mover& MoverOf(const r23::BehaviourAgent& agent);
 
 }  // namespace navpower

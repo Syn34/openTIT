@@ -853,7 +853,7 @@ void TargetableA::UpdateDrawing(float dt)
             ++i;
         }
         if (trails.Count() == 0)
-            s_trailWord = 0;
+            s_trailClock = 0.0f;
     }
 }
 
@@ -1343,8 +1343,8 @@ bool TargetableA::Update(float dt)
         if (!game || !game->playing)
             break;
         SetVisible(true, true, true, true);
-        if (health > 0.0f && field_699)
-            field_69C += dt;
+        if (health > 0.0f && flashing)
+            flashTime += dt;
         UpdateControl(dt);
         UpdateDrawing(dt);
         if (environmentCooldown > 0.0f)

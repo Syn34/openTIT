@@ -1,6 +1,7 @@
 // openTIT - <Physics> component (see PhysicsComponent.h).
 #include "sly/components/PhysicsComponent.h"
 
+#include "sly/components/CharacterContactListener.h"
 #include "sly/components/ComponentDescs.h"
 #include "sly/components/ComponentTuning.h"
 #include "sly/entity/PhysicsHooks.h"
@@ -57,10 +58,9 @@ constexpr uint32_t kCollisionTypeLayers[] = {8, 9, 0, 0, 0, 0, 0};
 } // namespace
 
 // @func 0x00261FE0 PhysicsComponent::PhysicsComponent
-// NOTE: the Havok part (one capsule shape per movement mode sized from the
-// collision tuning, the hkpCharacterRigidBody, the ground phantom, the
-// contact listener and the initial placement through slot 4) is not
-// ported: the component starts without a body.
+// Tuning copy, collision filter (layer from the collision type, the
+// owner's collision group), then the three character rigid bodies
+// (CreateBodies) and the reset into the starting mode.
 PhysicsComponent::PhysicsComponent(const PhysicsComponentDesc* desc)
     : EntityComponent(desc)
 {
@@ -105,36 +105,94 @@ PhysicsComponent::PhysicsComponent(const PhysicsComponentDesc* desc)
     ResetState();
 }
 
-// PC: the console builds one capsule per collision size (standing from the
-// description, crawling and playing dead from the Entity.Character.Move
-// tunings) as hkpCharacterRigidBody bodies. Here they are keyframed capsule
-// bodies moved by the character model; the body origin is the capsule
-// centre, one collision height above the feet (see BodyCenter).
-// NOTE: the console's capsule proportions are not decoded: the radius is
-// taken as half the width (x) and the height (y) as the half height.
+namespace {
+
+// User properties marking a body as an entity's (see objects/ObjectsHooks.h).
+constexpr uint32_t kProp_OwnerType = 0xA734004Du;       // "OwnerType"
+constexpr uint32_t kProp_OwnerPtr = 0x91C7CF5Bu;        // "OwnerPtr"
+constexpr uint32_t kOwnerType_Entity = 0x7A30D7E3u;     // "Entity"
+// Debug display colour of the character bodies (hkpCharacterRigidBodyCinfo::m_vdbColor).
+constexpr int32_t kCharacterVdbColor = int32_t(0xA0FF0000u);
+
+// The one character listener all physics components share (0x0105C8E0).
+CharacterContactListener& SharedCharacterListener()
+{
+    static CharacterContactListener* listener = new CharacterContactListener();
+    return *listener;
+}
+
+// Hands the contact points of a character body to its component (the
+// component's listener base at +0x18).
+class PhysicsComponentContactAdapter : public physics::ContactListener {
+public:
+    explicit PhysicsComponentContactAdapter(PhysicsComponent* component) : m_component(component) {}
+    void ContactPointAdded(physics::ContactPointEvent& event) override { m_component->OnBodyContact(event); }
+
+private:
+    PhysicsComponent* m_component;
+};
+
+} // namespace
+
+// The three character rigid bodies, one per collision size: standing (from
+// the description), crawling and playing dead (from the
+// Entity.Character.Move tunings), each a capsule around the collision
+// offset at the component's frame. Every body carries the owner (name and
+// OwnerType/OwnerPtr properties), the physics restitution, the shared
+// character listener and this component as contact listener.
+// PC: the bodies stay keyframed without gravity and are moved by the
+// physics::CharacterBody model (see MoveCharacter).
+// NOTE: the console builds each shape as a list of capsule and sphere
+// parts whose proportions are not decoded: the radius is taken as half the
+// width (x) and the height (y) as the half height.
 void PhysicsComponent::CreateBodies()
 {
-    const auto makeBody = [this](const ape::Vec3& size, const ape::Vec3& offset) {
+    hk::CharacterRigidBodyCinfo info;
+    info.collisionFilterInfo = filterInfo;
+    info.position = position;
+    info.rotation = rotation;
+    info.mass = mass;
+    info.friction = g_physicsFriction;
+    info.maxLinearVelocity = FLT_MAX;
+    info.allowedPenetrationDepth = g_physicsPenetrationDepth;
+    info.up = kWorldUp;
+    info.maxSlope = 1.5707964f;            // any slope: the component judges slopes itself
+    info.maxForce = FLT_MAX;
+    info.unweldingHeightOffsetFactor = 0.5f;
+    info.maxSpeedForSimplexSolver = 10.0f;
+    info.supportDistance = 0.1f;
+    info.hardSupportDistance = 0.0f;
+    info.vdbColor = kCharacterVdbColor;
+
+    const auto makeCharacter = [&](int index, const ape::Vec3& size, const ape::Vec3& offset) {
         const float halfHeight = size.y > 0.0f ? size.y : 0.5f;
         const float radius = std::min(size.x > 0.0f ? size.x * 0.5f : 0.3f, halfHeight);
         const float segment = halfHeight - radius;
-        physics::BodyInfo info;
-        info.shape = physics::Shape::MakeCapsule({offset.x, offset.y - segment, offset.z, 0.0f},
-                                                 {offset.x, offset.y + segment, offset.z, 0.0f}, radius);
-        info.motionType = physics::MotionType::Keyframed;
-        info.mass = mass;
-        info.friction = 0.0f;
-        info.restitution = 0.0f;
-        info.gravityFactor = 0.0f;
-        info.filterInfo = filterInfo;
-        physics::Body* newBody = new physics::Body(info);
-        newBody->SetMaxAngularVelocity(0.0f);
-        return newBody;
+        const physics::Shape shape =
+            physics::Shape::MakeCapsule({offset.x, offset.y - segment, offset.z, 0.0f},
+                                        {offset.x, offset.y + segment, offset.z, 0.0f}, radius);
+        info.shape = &shape;
+        auto* characterBody = new hk::CharacterRigidBody(info);
+        physics::Body* rigidBody = characterBody->getRigidBody();
+        if (owner)
+            rigidBody->SetName(owner->GetDebugName());
+        rigidBody->SetRestitution(g_physicsRestitution);
+        rigidBody->SetProperty(kProp_OwnerType, kOwnerType_Entity);
+        rigidBody->SetProperty(kProp_OwnerPtr, reinterpret_cast<uintptr_t>(owner));
+        characterBody->setListener(&SharedCharacterListener());
+        rigidBody->AddContactListener(this, std::make_unique<PhysicsComponentContactAdapter>(this));
+
+        rigidBody->SetMotionType(physics::MotionType::Keyframed);
+        rigidBody->SetGravityFactor(0.0f);
+        rigidBody->SetMaxAngularVelocity(0.0f);
+        rigidBody->AddReference();
+        characters[index] = characterBody;
+        extraBodies[index] = rigidBody;
     };
-    extraBodies[0] = makeBody(colSize, colOffset);
-    extraBodies[1] = makeBody(ToVec3(g_characterMoveGroundCrawlColSize.Get()),
-                              ToVec3(g_characterMoveGroundCrawlColOffset.Get()));
-    extraBodies[2] = makeBody(ToVec3(g_characterMoveGroundPlayDeadColSize.Get()), colOffset);
+    makeCharacter(0, colSize, colOffset);
+    makeCharacter(1, ToVec3(g_characterMoveGroundCrawlColSize.Get()),
+                  ToVec3(g_characterMoveGroundCrawlColOffset.Get()));
+    makeCharacter(2, ToVec3(g_characterMoveGroundPlayDeadColSize.Get()), colOffset);
 
     physics::CharacterSettings& settings = character.Settings();
     settings.maxSlopeCos = std::cos(input.groundSlopeMax * 0.017453292f);
@@ -768,6 +826,12 @@ PhysicsComponent::~PhysicsComponent()
         extra->RemoveContactListener(this);
         extra->RemoveReference();
         extra = nullptr;
+    }
+    for (hk::CharacterRigidBody*& characterBody : characters) {
+        if (!characterBody)
+            continue;
+        characterBody->removeReference();
+        characterBody = nullptr;
     }
     if (groundPhantom) {
         groundPhantom->RemoveReference();

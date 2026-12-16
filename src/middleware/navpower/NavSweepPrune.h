@@ -154,3 +154,15 @@ struct SpaceNavigators {
 void ApplyLeash(ContactSide& side, float maxDistance);
 
 }  // namespace navpower::sap
+
+namespace navpower::sap {
+// Crowding relief: when `body` and the blocking bodies it overlaps number more than
+// `maxCount`, the one whose broadphase reach (radius_4C) exceeds its extent the most
+// gives up a tenth of its base radius of reach (never below its extent).
+void RelieveCrowding(int32_t maxCount, Body* body);
+// Tangents from `from` to the circle of `radius` around `centre` (projected onto the plane
+// through `from` with unit `normal`): 0 when `from` is inside; 1 when on the circle
+// (*a = from); else 2 with the tangent points in *a and *b.
+int32_t CircleTangentPoints(const small::Vec3& from, const small::Vec3& centre, float radius,
+                            const small::Vec3& normal, small::Vec3* a, small::Vec3* b);
+}  // namespace navpower::sap

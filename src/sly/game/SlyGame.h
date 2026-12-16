@@ -845,6 +845,11 @@ public:
     void CollectPickup(uint32_t player, entity::Entity* pickup, bool silent);
     // Lays the split screen views out for 2-4 players (1 switches it off).
     void SetSplitScreen(uint32_t views);
+    // Constructor parts (0x0045CC18).
+    void CreateRenderTargets();
+    void RegisterScriptPrototypes();
+    void RegisterLevelLoaders();
+    void CreateManagers();
 
     // -- data ------------------------------------------------------------------
     uint8_t flags1C = 0;                        // +0x1C bit 5: autosave allowed
@@ -1001,8 +1006,7 @@ public:
     ape::GuiPadInput menuInput;                 // +0x1285CC the last pad input the GUI got
     // +0x1285E4: the three draw lists the frames rotate through (the
     // current one records the frame's views); +0x1285E8: the call buffers
-    // while a render pass is open. NOTE: nothing creates the ring yet (the
-    // constructor is not ported).
+    // while a render pass is open. Created by the constructor.
     struct FrameRing {
         agl::AglDrawList* lists[3] = {};
         agl::AglDrawList* current = nullptr;    // +0x0C

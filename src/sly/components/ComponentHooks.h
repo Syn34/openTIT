@@ -51,7 +51,7 @@ agl::AglMaterial* GeomFindMaterial(ape::world::ApeObj* geom, uint32_t name);
 void QueueWorldCallback(int list, void* callback, void* context, entity::Entity* owner);
 // 0x0046B7A4 on the game world: takes `callback(owner, context)` off list `list`.
 void DequeueWorldCallback(int list, void* callback, void* context, entity::Entity* owner);
-// IK component update (0x002934E0) and vortex pull (0x002B0B10) are not ported.
+// IK component update (0x002934E0) is not ported.
 
 // -- HUD markers ---------------------------------------------------------------------
 // 0x00367900: instance of the HUD template `templateName` registered as

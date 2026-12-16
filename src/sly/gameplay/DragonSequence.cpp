@@ -35,6 +35,11 @@
 #include "sly/gameplay/Sequencer.h"
 #include "sly/game/SlyGame.h"
 #include "sly/game/Upgrades.h"
+#include "sly/physics/PhysicsQuery.h"
+#include "sly/components/ShootingComponent.h"
+#include "sly/components/PhysicsComponent.h"
+#include "sly/components/ComponentHooks.h"
+#include "sly/game/GameEvent.h"
 
 #include <algorithm>
 #include <cmath>
@@ -805,6 +810,416 @@ DragonBoss::~DragonBoss()
     laser.script = nullptr;
     delete root.script;
     root.script = nullptr;
+}
+
+// @func 0x002FFD68 DragonBoss::UpdateHomingSource
+void DragonBoss::UpdateHomingSource()
+{
+    constexpr float kProbeLift = 2.0f;
+    constexpr float kProbeDepth = 20.0f;
+    constexpr uint32_t kGroundFilter = 0x0D;   // collision layer 13
+    constexpr float kEpsilon = 1e-5f;
+
+    entity::Entity* player = g_game ? g_game->PlayerCharacter(0) : nullptr;
+    if (!player || !player->HasTypeBit(3)) {
+        homingSource = {0.0f, 0.0f, 0.0f, 0.0f};
+        return;
+    }
+    ape::Vec3 pos = player->Position();
+    if (player->GetComponent00()) {
+        pos.y += kProbeLift;
+        const ape::Vec3 to = {pos.x, pos.y - kProbeDepth, pos.z, 0.0f};
+        physics::RayHit hit;
+        if (physics::CastRayClosest(pos, to, kGroundFilter, hit))
+            pos.y -= hit.fraction * kProbeDepth;
+    }
+    const bool unset = homingSource.x == 0.0f && homingSource.y == 0.0f && homingSource.z == 0.0f;
+    if (!unset)
+        pos.y = homingSource.y;
+    if (std::fabs(pos.x - homingSource.x) < kEpsilon && std::fabs(pos.y - homingSource.y) < kEpsilon &&
+        std::fabs(pos.z - homingSource.z) < kEpsilon)
+        return;
+    homingSource = {pos.x, pos.y, pos.z, 0.0f};
+}
+
+namespace {
+// Stages of the fight (DragonBoss::field_210).
+enum DragonStage : int32_t {
+    kStage_Idle = 1,
+    kStage_FinishCutscene = 2,   // the coup de grace cut-scene plays
+    kStage_FinishFailed = 3,     // the player missed: back to the fight
+    kStage_HeadDown = 4,         // the finished head goes down
+    kStage_RootReact = 5,        // the root reacts, then the fight resumes
+    kStage_PauseToMode1 = 6,
+    kStage_PauseDefeated = 7,
+    kStage_Mode2Intro = 8,
+    kStage_FightA = 9,
+    kStage_Fight = 10,
+    kStage_Defeated = 11,
+};
+
+constexpr uint32_t kClip_FinishIdle = 0x1E9C9280u;
+constexpr uint32_t kPartState_Finish = 0x50232A3Cu;
+constexpr uint32_t kPartState_Back = 0x002237D4u;          // also given to the head models when a mode starts
+constexpr uint32_t kPartState_DownMode1 = 0x1D69E19Bu;
+constexpr uint32_t kPartState_DownMode2 = 0x1D69E19Cu;
+constexpr uint32_t kRootState_HeadLost = 0x5AB22C79u;
+constexpr uint32_t kModelState_Released = 0x2D15D466u;
+constexpr uint32_t kModelState_B1BC9747 = 0xB1BC9747u;      // NOTE: name unknown; such a model is kept
+constexpr uint32_t kDragonState_Defeated = 0x8CB2B324u;     // script state of the dragon (slot 32)
+constexpr uint32_t kDragonState_Reset = 0x8CB23EC5u;
+constexpr uint32_t kEvent_DragonDefeated = 0x242223F8u;
+constexpr uint32_t kEvent_DragonMode1Done = 0x2421AF99u;
+constexpr uint32_t kResumeScript = 0x4CBF9462u;
+constexpr uint32_t kFinisherSequence = 0xE1625EB6u;
+// Cut-scene variables of the finisher (see StartCoupDeGrace).
+constexpr uint32_t kVar_FinishTarget = 0x59F75E35u;          // +1, +2: the other two targets
+constexpr uint32_t kFinishTargetMode1 = 0x9BD43F65u;         // + head index (+3, +6)
+constexpr uint32_t kFinishTargetMode2 = 0x9BD43F84u;
+constexpr uint32_t kVar_ShotCamera = 0x9D7DF6DDu;            // six variables, Shot1..Shot6
+constexpr uint32_t kVar_ShotValue = 0xC6191199u;             // six variables
+constexpr uint32_t kShotValueMode1 = 0xC7143B26u;
+constexpr uint32_t kShotValueMode2 = 0xFBFA7667u;
+constexpr uint32_t kVar_Eye = 0xE64EEEBBu;
+constexpr uint32_t kPhysMode_Ground = 1;                     // physics component movement mode
+
+// The dragon's own and each available living head's idle loop (except `skip`).
+void PlayFinishIdle(DragonBoss& dragon, float blend, const DragonBodyPart* skip)
+{
+    AnimOfDragon(&dragon)->PlayAnim(1.0f, blend, 0.0f, 0.0f, kClip_FinishIdle, 0, true, -1);
+    for (DragonBodyPart* head : dragon.heads) {
+        if (head->alive && head->available && head != skip)
+            AnimOfDragon(&dragon)->PlayAnim(1.0f, blend, 0.0f, 0.0f, kClip_FinishIdle, head->field_28, true, -1);
+    }
+}
+
+// While a finish plays, the head actors keep their flame flag and the head
+// scripts run on.
+void StepHeadsDuringFinish(DragonBoss& dragon, float dt)
+{
+    for (entity::ActorEntity* head : dragon.headEntities)
+        DragonHeadSetFlag30(head, true);
+    for (DragonBodyPart* head : dragon.heads) {
+        if (head->script && !head->script->IsFinished(true))
+            head->script->Update(dt);
+    }
+}
+
+// The game camera and the player are switched back on after a cut-scene
+// (their slot 44).
+void ReleaseFinishControl()
+{
+    if (entity::Entity* camera = components::GameCameraEntity())
+        camera->SetActive(false);
+    if (entity::Entity* player = PlayerCharacterOrNull())
+        player->SetActive(false);
+}
+
+bool CutscenePending(const DragonBoss& dragon)
+{
+    return g_game->cutsceneQueue.Count() != 0 || g_game->IsSequenceQueued(dragon.field_448);
+}
+
+void PostDragonEvent(DragonBoss& dragon, uint32_t eventName)
+{
+    GameEvent event;
+    InitEvent1C(event, eventName, 0, dragon.nameHash);
+    g_game->RecordEvent(0, event);
+}
+
+// Clears the fight state that follows the mode (+0x1B4 .. +0x20F).
+void ClearFightState(DragonBoss& dragon)
+{
+    const int32_t mode = dragon.mode;
+    const uint32_t sequence = dragon.field_448;
+    ClearPhaseState(dragon);
+    dragon.mode = mode;
+    dragon.field_448 = sequence;
+    dragon.finishingHead = nullptr;
+}
+} // namespace
+
+// @func 0x002FF9B8 DragonBoss::TryStartCoupDeGrace
+bool DragonBoss::TryStartCoupDeGrace()
+{
+    entity::Entity* player = PlayerCharacterOrNull();
+    const ape::Vec3 playerPos = player ? player->Position() : ape::Vec3{};
+
+    DragonBodyPart* chosen = nullptr;
+    bool inReach = false;
+    const float radius = g_dragonBossFinishMoveRadius.Get();
+    for (int i = 0; i < kHeadCount; ++i) {
+        if (!heads[i]->field_47 || field_430.Count() <= uint32_t(i))
+            continue;
+        const ape::Vec3 point = static_cast<ape::world::ApeObj*>(field_430[i])->GetWorld().translation;
+        const float dx = point.x - playerPos.x, dy = point.y - playerPos.y, dz = point.z - playerPos.z;
+        if (std::sqrt(dx * dx + dy * dy + dz * dz) <= radius) {
+            chosen = heads[i];
+            inReach = true;
+            field_444 = true;
+        }
+    }
+    if (!inReach)
+        field_444 = false;
+
+    // Only from the ground, and only in normal play (game state 1, sub-state 2).
+    auto* physics = player ? player->GetComponent00() : nullptr;
+    if (physics && PhysicsCompMovementMode(physics) != int(kPhysMode_Ground))
+        field_444 = false;
+    if (field_444 && (g_game->GetState(0) != 1 || g_game->GetState(1) != 2))
+        field_444 = false;
+    if (!field_444)
+        return false;
+
+    // NOTE: the console also calls slot 3 of the player's controller
+    // (Character +0x17C) here and drops the result.
+    field_444 = false;
+    StartCoupDeGrace(chosen);
+    return true;
+}
+
+// @func 0x002FF1E8 DragonBoss::StartCoupDeGrace
+void DragonBoss::StartCoupDeGrace(DragonBodyPart* head)
+{
+    for (void* entry : field_408) {
+        auto* spawner = static_cast<Spawner*>(entry);
+        spawner->DespawnAll(true);
+        spawner->Deactivate(false);
+    }
+    // The player's aim is dropped and its cool-down restarted.
+    if (entity::Entity* player = PlayerCharacterOrNull()) {
+        if (auto* shooting = static_cast<components::ShootingComponent*>(entity::EntityComponent25(player))) {
+            shooting->cooldownTimer = 0.0f;
+            shooting->cooldownRunning = true;
+            shooting->Update(0.0f);
+        }
+    }
+    if (currentPhase)
+        currentPhase->Reset(false);
+
+    std::vector<DragonBodyPart*> others;
+    for (DragonBodyPart* part : heads)
+        if (part->alive && part != head)
+            others.push_back(part);
+    PlayFinishIdle(*this, 0.0f, head);
+    ResetEncounter();
+
+    // The other heads come back: a head that was burning or still had hit
+    // points is revived with one.
+    for (DragonBodyPart* part : others) {
+        if (part->field_47 || part->field_3C == 0) {
+            part->field_3C = 1;
+            part->field_40 = 1;
+            part->alive = true;
+            part->available = true;
+            part->busy = false;
+        }
+    }
+    for (DragonBodyPart* part : heads) {
+        part->field_47 = false;
+        part->busy = false;
+        if (part != head)
+            part->available = true;
+    }
+
+    field_390 = head;
+    head->SetStateAndStep(kPartState_Finish);
+    field_448 = kFinisherSequence;
+
+    std::vector<TextField> bindings;
+    bindings.reserve(0x20);
+    AddEntityBinding(bindings, kVar_Player, reinterpret_cast<WorldObject*>(PlayerCharacterOrNull()));
+    const int index = HeadIndex(head);
+    if (index >= 0) {
+        const bool mode1 = mode == 1;
+        const uint32_t target = uint32_t(index) + (mode1 ? kFinishTargetMode1 : kFinishTargetMode2);
+        AddUIntBinding(bindings, kVar_FinishTarget, target);
+        AddUIntBinding(bindings, kVar_FinishTarget + 1, target + 3);
+        AddUIntBinding(bindings, kVar_FinishTarget + 2, target + 6);
+        // Six shots: "..._Shot1" hashes one below "..._Shot2" and so on.
+        const uint32_t shot = ape::HashNameNoCase(
+            ape::TempFormat("Camera_CoupDeGrace_Phase%i_Pos%i_Shot1", mode1 ? 1 : 2, index + 1));
+        const uint32_t value = mode1 ? kShotValueMode1 : kShotValueMode2;
+        for (uint32_t k = 0; k < 6; ++k) {
+            AddUIntBinding(bindings, kVar_ShotCamera + k, shot + k);
+            AddUIntBinding(bindings, kVar_ShotValue + k, value + k);
+        }
+        static const char kEyeLetter[kHeadCount] = {'A', 'B', 'C'};
+        AddUIntBinding(bindings, kVar_Eye,
+                       ape::HashNameNoCase(ape::TempFormat("DragonEye%c_%c", kEyeLetter[index], mode1 ? 'L' : 'R')));
+    }
+    g_game->QueueCutscene(field_448, 0, false, bindings.data(), bindings.size(), 0, nullptr, false, false, false);
+
+    head->available = false;
+    head->field_3C = 0;
+    head->alive = false;
+    ClearFightState(*this);
+    finishingHead = head;
+    resumeStage = field_210;
+    field_210 = kStage_FinishCutscene;
+}
+
+// @func 0x00300078 DragonBoss::Update
+// After the actor update (only for the level's dragon): the mode-start hold
+// counts down (then the head models get state 0x2237D4), the mode 2 head
+// models are released after their delay, the player is put into the wind
+// field when it is on and has a body, the wind and the homing source follow,
+// and the fight's stage runs.
+bool DragonBoss::Update(float dt)
+{
+    if (!ActorEntity::Update(dt))
+        return false;
+    if (nameHash != kDragonEntityName)
+        return false;
+
+    if (field_200 && --field_200 == 0) {
+        for (int i = 0; i < kHeadCount; ++i) {
+            if (headModelA[i])
+                static_cast<entity::Entity*>(headModelA[i])->SetTimeScale(kPartState_Back, true);
+            if (headModelB[i])
+                static_cast<entity::Entity*>(headModelB[i])->SetTimeScale(kPartState_Back, true);
+        }
+    }
+    if (field_1F8) {
+        field_1F4 -= dt;
+        if (field_1F4 <= 0.0f) {
+            field_1F8 = false;
+            field_1F4 = 0.0f;
+            for (void*& model : headModelA) {
+                if (!model)
+                    continue;
+                auto* entity = static_cast<entity::Entity*>(model);
+                const uint32_t state = entity->GetScriptStateHash();
+                if (state == kModelState_B1BC9747 || state == kModelState_Released)
+                    continue;
+                entity->SetTimeScale(kModelState_Released, true);
+                model = nullptr;
+            }
+        }
+    }
+
+    entity::Entity* player = PlayerCharacterOrNull();
+    if (!player || !player->GetComponent00())
+        return true;
+    if (wind) {
+        if (wind->enabled && !wind->HasSourceFor(player)) {
+            auto* physics = static_cast<components::PhysicsComponent*>(player->GetComponent00());
+            ape::world::ApeObj* object = physics && physics->IsBodyEnabled() ? player->GetRenderObject() : nullptr;
+            // NOTE: the console checks the word at +8 of the object.
+            if (object && object->GetUniqueId() != 0)
+                objects::WindFieldAddEntity(wind, player);
+        }
+        wind->Update(dt);
+    }
+    UpdateHomingSource();
+
+    const float blend = g_dragonBossDefaultAnimBlend.Get();
+    switch (field_210) {
+    case kStage_FinishCutscene:
+        StepHeadsDuringFinish(*this, dt);
+        if (CutscenePending(*this))
+            return true;
+        ReleaseFinishControl();
+        PlayFinishIdle(*this, blend, field_390);
+        field_390->SetState(mode == 1 ? kPartState_DownMode1 : kPartState_DownMode2);
+        field_210 = kStage_HeadDown;
+        return true;
+
+    case kStage_FinishFailed:
+        StepHeadsDuringFinish(*this, dt);
+        if (CutscenePending(*this))
+            return true;
+        PlayFinishIdle(*this, blend, nullptr);
+        ReleaseFinishControl();
+        field_390->SetStateAndStep(kPartState_Back);
+        field_390 = nullptr;
+        field_210 = resumeStage;
+        return true;
+
+    case kStage_HeadDown: {
+        StepHeadsDuringFinish(*this, dt);
+        if (field_390 && !field_390->script->IsFinished(true))
+            return true;
+        if (CutscenePending(*this))
+            return true;
+        field_390 = nullptr;
+        int alive = 0;
+        for (DragonBodyPart* head : heads)
+            alive += head->alive ? 1 : 0;
+        if (alive > 0) {
+            SetHealthFromHeads(*this, mode == 1 ? 3 : 0);
+            root.SetState(kRootState_HeadLost);
+            field_210 = kStage_RootReact;
+        } else if (mode == 1) {
+            field_1B8 = 2.0f;
+            field_210 = kStage_PauseDefeated;
+        } else if (mode == 2) {
+            UnregisterListener(this, true);
+            hud::SetContext(nullptr, 0);
+            hud::UpdateMeterA();
+            ResetEncounter();
+            mode = 0;
+            field_210 = kStage_Defeated;
+            SetTimeScale(kDragonState_Defeated, true);
+            PostDragonEvent(*this, kEvent_DragonDefeated);
+        }
+        return true;
+    }
+
+    case kStage_RootReact:
+        if (root.script && !root.script->IsFinished(true))
+            root.script->Update(dt);
+        if (!root.script || root.script->IsFinished(false))
+            field_210 = resumeStage;
+        return true;
+
+    case kStage_PauseToMode1:
+        field_1B8 -= dt;
+        if (field_1B8 <= 0.0f) {
+            ClearFightState(*this);
+            mode = 1;
+            field_210 = kStage_FightA;
+        }
+        return true;
+
+    case kStage_PauseDefeated:
+        field_1B8 -= dt;
+        if (field_1B8 <= 0.0f) {
+            ResetEncounter();
+            mode = 0;
+            field_210 = kStage_Idle;
+            SetTimeScale(kDragonState_Reset, true);
+            PostDragonEvent(*this, kEvent_DragonMode1Done);
+        }
+        return true;
+
+    case kStage_Mode2Intro: {
+        auto* anim = AnimOfDragon(this);
+        if (!anim || anim->IsDone(0, false)) {
+            PlayClip(blend, kClip_FinishIdle, true);
+            field_210 = kStage_Fight;
+        }
+        return true;
+    }
+
+    case kStage_FightA:
+    case kStage_Fight:
+        if (field_460 & 0xFF00000000000000ull) {
+            // NOTE: the console tests the first (big-endian) byte only.
+            StartObjectScript(kResumeScript, nullptr, 0, true);
+            field_460 = 0;
+        }
+        if (TryStartCoupDeGrace())
+            return true;
+        UpdatePhase(dt);
+        return true;
+
+    case kStage_Defeated:
+        return false;
+
+    default:
+        return true;
+    }
 }
 
 // @func 0x003011B8 DragonBoss::PostUpdate
@@ -2080,10 +2495,12 @@ void DragonHeadSetFlag30(entity::ActorEntity* head, bool on)
         head->actorFlags &= ~0x40000000u;
 }
 
+// The model's script state (entity slot 32, which ScriptedEntity uses to
+// set its anim script's state).
 void DragonModelSetState(void* model, uint32_t state)
 {
-    (void)model;
-    (void)state;
+    if (model)
+        static_cast<entity::Entity*>(model)->SetTimeScale(state, true);
 }
 
 void DragonSetScriptBodyVar(ape::ApeAnimScriptInstance* script, uint32_t var, void* body)

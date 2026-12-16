@@ -14,6 +14,7 @@
 #include "middleware/audio/SndRound13.h"
 
 namespace snd::valloc { struct HwVoice; }
+namespace snd::hand { struct SoundInstance; }
 
 namespace snd::r16 {
 
@@ -451,13 +452,10 @@ struct ChannelParamSource {
     uint32_t azimuth_44[16];
     uint32_t elevation_84[16];
 };
-struct ChannelParamTarget {
-    float volume_11C;
-    uint32_t azimuth_130;
-    uint32_t elevation_140;
-};
-void ApplyChannelParams(ChannelParamTarget* target, const ChannelParamSource* source, int32_t channel,
-                        const ChannelParamTarget* parent);
+// Writes channel `channel` of `source` into a stream channel's sound instance (volume
+// baseVolume_11C, azimuth userData_130, elevation elevation_140), relative to `parent`.
+void ApplyChannelParams(hand::SoundInstance* target, const ChannelParamSource* source, int32_t channel,
+                        const hand::SoundInstance* parent);
 
 // ---- math -------------------------------------------------------------------------------------
 float ACos(float x);

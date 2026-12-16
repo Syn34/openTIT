@@ -661,24 +661,27 @@ void Stream::Reset() {
     for (SubStream& sub : subStreamSet_6B8.subStreams_10) {
         sub = SubStream{};
         sub.desc.stream_2B8 = this;
-        sub.field_2DC = 30;
+        sub.state_2DC = 30;
     }
-    for (StreamChannel*& c : channels_1DC8) c = nullptr;
-    field_1E08 = -1;
+    for (Stream*& c : channels_1DC8) c = nullptr;
+    request_1E08 = -1;
     std::memset(pad_1E0C, 0, sizeof(pad_1E0C));
     field_1E4C = 1.0f;
     std::memset(pad_1E50, 0, sizeof(pad_1E50));
     desc_1E54 = desc_1E58 = desc_1E5C = desc_1E60 = nullptr;
-    std::memset(pad_1E64, 0, sizeof(pad_1E64));
+    outstanding_1E64 = 0;
     state_1E68 = 10;
-    std::memset(pad_1E6C, 0, sizeof(pad_1E6C));
+    opened_1E6C = 0;
+    pad_1E70 = 0;
+    field_1E74 = 0;
+    flag_1E78 = 0;
     numChannels_1E79 = 0;
     std::memset(pad_1E7A, 0, sizeof(pad_1E7A));
 
     std::memset(midiPlayer_1EE8, 0, sizeof(midiPlayer_1EE8));
     ticksPerQuarter_1F24 = pad_1F28 = tick_1F2C = beat_1F30 = measure_1F34 = field_1F38 = events_1F3C = 0;
     std::memset(midiPlayerTail_1F40, 0, sizeof(midiPlayerTail_1F40));
-    flag_6B1 = flag_6B2 = flag_6B4 = 0;
+    flag_6B1 = flag_6B2 = readPending_6B4 = 0;
     field_1E88 = 0;
     field_1E90 = 0;
     field_1ED8 = field_1EDC = field_1EE0 = field_1EE4 = 0;
@@ -834,7 +837,7 @@ int32_t AddSubStreams(r13::Stream* root, r13::Stream* stream, uint8_t count, uin
             return -1;
         }
         // NOTE: the root's channel table lists the sibling streams.
-        root->channels_1DC8[root->numChannels_1E79++] = reinterpret_cast<r13::StreamChannel*>(sub);
+        root->channels_1DC8[root->numChannels_1E79++] = sub;
         r13::StreamHandler* subHandler = sub->handlers_6A8;
         subHandler->topOfTree_245 = 0;
         sub->Init(params, stream->handlers_6A8->instance_0.streamUserData_21C);

@@ -8,8 +8,8 @@
 // "<prefixB>_<move>".
 //
 // Vtables: BvpFighter 0x00B202F0, BvpBentley 0x00B20398, BvpPenelope
-// 0x00B203E0. The big per-state handlers of both fighters (0x003AD270,
-// 0x003AECB0) are not reconstructed yet.
+// 0x00B203E0. The per-state handlers are BvpBentley::OnMessage (0x003AD270)
+// and BvpPenelope::OnMessage (0x003AECB0).
 #pragma once
 
 #include "sly/game/Tween.h"
@@ -199,8 +199,10 @@ public:
     bool healthCapped = false;         // +0xA2
     bool nonLethal = false;            // +0xA3
     bool clipDone = false;             // +0xA4
-    float power = 0.0f;                // +0xA8
+    float power = 0.0f;                // +0xA8 Penelope: idle time before she attacks
     float stateTimer = 0.0f;           // +0xAC
+    float voTimer = 0.0f;              // +0xB0 Penelope: time since her last taunt
+    bool hockeyPending = false;        // +0xB4 Penelope: hit at capped health, the hockey fight follows her dodge
     bool dodged = false;               // +0xB5
 };
 
@@ -239,6 +241,16 @@ class BvpPenelope : public BvpFighter {
 public:
     using BvpFighter::BvpFighter;
     ~BvpPenelope() override;
+
+    // Penelope's states (layer 0). NOTE: names from what the states do.
+    enum State : int {
+        kState_None = 0, kState_Idle = 1, kState_Chase = 2,
+        kState_Attack1 = 3, kState_Attack2 = 4, kState_Attack3 = 5, kState_SuperAttack = 6,
+        kState_HitReact = 7, kState_Dodge = 8, kState_HockeyShot = 9, kState_HockeySuccess = 10,
+        kState_HockeyFailure = 11,
+    };
+    // Slot 9 (0x003AECB0).
+    bool OnMessage(const Message& message) override;
 
     void StartChase();
     // Slot 10.

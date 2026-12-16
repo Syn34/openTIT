@@ -842,37 +842,6 @@ void AxisSweep3::getExtents(Vector4& worldMin, Vector4& worldMax) const
     worldMax = m_aabbMax;
 }
 
-// @func 0x00810C78 VariableIntArrayImplementation::getSize
-int VariableIntArray::getSize() const
-{
-    switch (m_width) {
-    case Width::Int32: return m_numInt32s;
-    case Width::Int64: return m_numInt64s;
-    }
-    return 0;
-}
-
-// A 64-bit value read as an int keeps its low word.
-// @func 0x0080FCA4 VariableIntArrayImplementation::asInt
-int VariableIntArray::asInt(int index) const
-{
-    switch (m_width) {
-    case Width::Int32: return m_int32s[index];
-    case Width::Int64: return int(std::int32_t(std::uint32_t(m_int64s[index])));
-    }
-    return 0;
-}
-
-// @func 0x00810CF0 VariableIntArrayImplementation::asInt64
-std::int64_t VariableIntArray::asInt64(int index) const
-{
-    switch (m_width) {
-    case Width::Int32: return m_int32s[index];
-    case Width::Int64: return m_int64s[index];
-    }
-    return 0;
-}
-
 // Destroying the lock is all these destructors do.
 // @func 0x007D4878 hkReferencedObjectLock::~hkReferencedObjectLock
 ReferencedObjectLock::~ReferencedObjectLock() = default;

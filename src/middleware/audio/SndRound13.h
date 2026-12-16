@@ -164,21 +164,6 @@ struct StreamDesc {
     uint32_t field_2D4;  // NOTE: reported by SndStreamExGetBufferInfo
     float timeOffset_2D8;  // seconds added to the played time (start offset)
 };
-// Per-channel stream buffer (only what the SndStreamEx queries read).
-struct StreamVoiceInfo {
-    uint8_t pad_0[0x11C];
-    float volume_11C;  // NOTE: names of the three reported values are guesses
-    uint8_t pad_120[0x130 - 0x120];
-    uint32_t field_130;
-    uint8_t pad_134[0x140 - 0x134];
-    uint32_t field_140;
-};
-struct StreamChannel {
-    uint8_t pad_0[0x6A8];
-    StreamVoiceInfo* voice_6A8;
-    uint8_t pad_6AC[0x6B2 - 0x6AC];
-    uint8_t ready_6B2;  // buffer primed
-};
 // Client settings block applied with SndStreamExSetSettings (0x2C bytes).
 struct StreamSettings {
     uint32_t words[11];
@@ -187,15 +172,21 @@ struct StreamSettings {
 // Each one is a file descriptor record (stream_2B8 = the owning stream).
 struct SubStream {
     StreamDesc desc;
-    uint8_t field_2DC;  // NOTE: starts at 30
+    uint8_t state_2DC;  // 30 initially, 0x1F running, 0x20 stop event sent
     uint8_t pad_2DD[3];
 };
+// The sub-stream record a stream's descriptor pointer refers to.
+inline SubStream* SubStreamOf(StreamDesc* desc) { return reinterpret_cast<SubStream*>(desc); }
 struct SubStreamSet {
     ms::RingIndex ring_0;
     SubStream subStreams_10[8];
 };
+// A stream: the root stream of a sound and each of its channels are Stream records. The root
+// keeps the channel table, the file player (descriptor) in use and the read bookkeeping;
+// every channel buffers its data in the ring at +8.
 struct Stream {
-    uint8_t pad_0[8];
+    uint32_t field_0;
+    int32_t id_4;  // channel id passed to the file player
     StreamChannelTable channelTable_8;
     uint8_t pad_11C[0x6A8 - 0x11C];
     StreamHandler* handlers_6A8;  // chain of the stream's handlers (sound instances)
@@ -204,24 +195,27 @@ struct Stream {
     uint8_t flag_6B1;
     uint8_t flag_6B2;
     int8_t priority_6B3;
-    uint8_t flag_6B4;
+    uint8_t readPending_6B4;  // a read for this channel is queued in the file player
     uint8_t paramFlag8_6B5;       // start parameter flag 8
     uint8_t pad_6B6[2];
     SubStreamSet subStreamSet_6B8;  // sub-stream bookkeeping (0x6F852C)
-    StreamChannel* channels_1DC8[16];
-    int32_t field_1E08;           // NOTE: -1 when idle
+    Stream* channels_1DC8[16];    // channel streams (root only)
+    int32_t request_1E08;         // file-player request stream, -1 when closed
     uint8_t pad_1E0C[0x1E20 - 0x1E0C];
     StreamSettings settings_1E20;   // envelope times (adsr::AdsrTimes)
     float field_1E4C;               // NOTE: starts at 1.0
     uint8_t pad_1E50[0x1E54 - 0x1E50];
     // File descriptor records the stream holds (each may own a MIDI buffer).
-    StreamDesc* desc_1E54;
-    StreamDesc* desc_1E58;
-    StreamDesc* desc_1E5C;
+    StreamDesc* desc_1E54;  // file player in use
+    StreamDesc* desc_1E58;  // first player attached since the last reset
+    StreamDesc* desc_1E5C;  // first player ever attached
     StreamDesc* desc_1E60;
-    uint8_t pad_1E64[0x1E68 - 0x1E64];
-    int32_t state_1E68;  // 10: waiting for the parse of a queued file, then 11
-    uint8_t pad_1E6C[0x1E79 - 0x1E6C];
+    int32_t outstanding_1E64;  // reads still queued
+    int32_t state_1E68;  // 10: closed / waiting for the parse of a queued file, then 11 ...
+    int32_t opened_1E6C;  // number of times a player was attached
+    uint32_t pad_1E70;
+    int32_t field_1E74;
+    uint8_t flag_1E78;
     uint8_t numChannels_1E79;
     uint8_t pad_1E7A[0x1E88 - 0x1E7A];
     uint64_t field_1E88;
@@ -255,6 +249,11 @@ struct Stream {
     uint32_t events_1F3C;  // units crossed this update: 1 tick, 2 beat, 4 measure, 0x100 unit 4, 0x40 any
     uint8_t midiPlayerTail_1F40[0x1F50 - 0x1F40];
     uint32_t field_1F50, field_1F54;
+
+    void AdvanceState10To11();  // closed (10) -> reopened (11)
+    // Makes `player` current (and first / base player where those are still unset).
+    void SetDefaultTargets(StreamDesc* player);
+    hand::SoundInstance* Owner() const;
 
     // Resets the stream for a new sound started with `params` by `handler` chain (the
     // handler's +0x21C word is set to `userData`).

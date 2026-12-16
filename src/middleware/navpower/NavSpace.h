@@ -32,6 +32,7 @@ struct SpaceModule {
 enum SpaceModuleSlot : int32_t {
     kPlannerModule = 1,    // plan layers / navigation graphs
     kNavigatorModule = 3,  // navigator registry
+    kMoverModule = 4,      // mover registry (r23::MoverRegistry)
     kSpaceModuleCount = 8,
 };
 

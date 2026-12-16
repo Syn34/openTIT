@@ -89,7 +89,8 @@ struct PositionSource {
     virtual void Slot0() {}
     virtual void Slot1() {}
     virtual void Slot2() {}
-    virtual Vec3 Position() = 0;
+    // Slot 3: where a mover entering the link at `entry` comes out (r23::LinkType::ExitPoint).
+    virtual Vec3 ExitPoint(const Vec3& entry) = 0;
 };
 struct AreaHolder {
     uint8_t pad_0[0x20];
@@ -103,8 +104,11 @@ struct AreaTracker {
     uint8_t pad_28[8];
     PositionSource* source_30;
 };
-// The tracked position moved onto its area (unchanged when there is no area).
-Vec3 ClosestPointOnTrackedArea(const AreaTracker& tracker);
+// NOTE: AreaTracker is a view of a custom link end (r23::LinkHalf): segment_8 its entry,
+// areaRef_24 the partner end (its area at +0x20), source_30 the link type.
+// The link's exit point for `entry`, moved onto the partner end's area (unchanged when
+// there is no area).
+Vec3 ClosestPointOnTrackedArea(const AreaTracker& tracker, const Vec3& entry);
 // `q` brought onto the tracked area: with `snapOnly` the area's closest point to the
 // tracked position, otherwise that point offset by q's distance from the tracked segment.
 Vec3 ProjectOntoTrackedArea(const AreaTracker& tracker, const Vec3& q, bool snapOnly);

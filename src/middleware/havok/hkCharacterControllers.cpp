@@ -8,8 +8,11 @@
 #include "middleware/havok/hkWorldExtension.h"
 
 #include "middleware/havok/hkMemory.h"
+#include "sly/physics/CharacterContacts.h"
 #include "sly/physics/PhysicsWorld.h"
 
+#include <cmath>
+#include <memory>
 #include <unordered_map>
 
 namespace hk {
@@ -386,14 +389,325 @@ void CharacterProxy::destroyAndFreeFromBase(EntityListener* base) { destroyAndFr
 // @func 0x009CF610 hkpCharacterProxy::~hkpCharacterProxy (deleting, thunk via phantom listener)
 void CharacterProxy::destroyAndFreeFromBase(PhantomListener* base) { destroyAndFree(static_cast<CharacterProxy*>(base)); }
 
+namespace {
+Vector4 asVector4(const ape::Vec3& v) { return {v.x, v.y, v.z, 0.0f}; }
+ape::Vec3 asVec3(const Vector4& v) { return {v.x, v.y, v.z, 0.0f}; }
+
+// Velocity of `body` at the world point `position`.
+Vector4 pointVelocity(const sly::physics::Body& body, const Vector4& position)
+{
+    const Vector4 arm = position - asVector4(body.CenterOfMass());
+    return asVector4(body.AngularVelocity()).cross(arm) + asVector4(body.LinearVelocity());
+}
+
+// Forwards the port body's deletion to the proxy (hkpEntityListener).
+class ProxyBodyListener : public sly::physics::EntityListener {
+public:
+    explicit ProxyBodyListener(CharacterProxy* proxy) : m_proxy(proxy) {}
+    void BodyDeleted(sly::physics::Body& body) override { m_proxy->onEntityRemoved(&body); }
+
+private:
+    CharacterProxy* m_proxy;
+};
+
+// Forwards the port phantom's deletion to the proxy (hkpPhantomListener).
+class ProxyPhantomListener : public sly::physics::PhantomListener {
+public:
+    explicit ProxyPhantomListener(CharacterProxy* proxy) : m_proxy(proxy) {}
+    void OverlapAdded(sly::physics::Phantom&, sly::physics::WorldObject&) override {}
+    void OverlapRemoved(sly::physics::Phantom&, sly::physics::WorldObject&) override {}
+    void PhantomDeleted(sly::physics::Phantom& phantom) override { m_proxy->onPhantomRemoved(&phantom); }
+
+private:
+    CharacterProxy* m_proxy;
+};
+
+template <typename T>
+bool contains(Array<T*>& array, const T* value)
+{
+    for (T* entry : array)
+        if (entry == value)
+            return true;
+    return false;
+}
+} // namespace
+
+// @func 0x009D14B8 hkpCharacterProxy::hkpCharacterProxy
+CharacterProxy::CharacterProxy(const CharacterProxyCinfo& info) { updateFromCinfo(info); }
+
+// hkpCharacterProxy::updateFromCinfo (inlined into the constructor): takes the shape
+// phantom (counted) and the settings, normalises up, keeps the slope limit as a cosine,
+// places the phantom if it is in a world, forgets every contact and marks the phantom
+// with the proxy property.
+void CharacterProxy::updateFromCinfo(const CharacterProxyCinfo& info)
+{
+    info.shapePhantom->AddReference();
+    if (m_shapePhantom)
+        m_shapePhantom->RemoveReference();
+
+    m_velocity = info.velocity;
+    m_dynamicFriction = info.dynamicFriction;
+    m_staticFriction = info.staticFriction;
+    m_keepContactTolerance = info.keepContactTolerance;
+    m_extraUpStaticFriction = info.extraUpStaticFriction;
+    m_extraDownStaticFriction = info.extraDownStaticFriction;
+    m_keepDistance = info.keepDistance;
+    m_shapePhantom = info.shapePhantom;
+    m_contactAngleSensitivity = info.contactAngleSensitivity;
+    m_userPlanes = info.userPlanes;
+    m_maxCharacterSpeedForSolver = info.maxCharacterSpeedForSolver;
+    m_characterStrength = info.characterStrength;
+    m_characterMass = info.characterMass;
+    m_maxSlopeCosine = ape::FastCos(info.maxSlope);
+    m_penetrationRecoverySpeed = info.penetrationRecoverySpeed;
+    m_maxCastIterations = info.maxCastIterations;
+    m_refreshManifoldInCheckSupport = info.refreshManifoldInCheckSupport;
+
+    const Vector4 up = asVector4(info.up);
+    const float lengthSq = up.lengthSquared3();
+    m_up = lengthSq > 0.0f ? asVec3(up * (1.0f / std::sqrt(lengthSq))) : ape::Vec3{};
+
+    if (m_shapePhantom->InWorld())
+        setPosition(info.position);
+    m_oldDisplacement = {};
+
+    stopListeningToAll(m_bodies, m_phantoms);
+    m_manifold.reserve(ContainerHeapAllocator::s_alloc, 10, int(sizeof(RootCdPoint)));
+    m_manifold.clearAndDeallocate();
+
+    if (!m_shapePhantom->HasProperty(kPropertyCharacterProxy))
+        m_shapePhantom->SetProperty(kPropertyCharacterProxy, reinterpret_cast<std::uintptr_t>(this));
+}
+
+// NOTE: the console also refreshes the phantom's broad-phase box, widened by the keep
+// distance plus the keep-contact tolerance; the port's phantom works its overlaps out
+// from its transform on the world step.
+// @func 0x009CEF60 hkpCharacterProxy::setPosition
+void CharacterProxy::setPosition(const ape::Vec3& position)
+{
+    ape::Matrix34 transform = m_shapePhantom->Transform();
+    transform.translation = position;
+    m_shapePhantom->SetTransform(transform);
+}
+
+void CharacterProxy::stopListeningToAll(Array<sly::physics::Body*>& bodies, Array<sly::physics::Phantom*>& phantoms)
+{
+    const EntityListener* entityKey = this;
+    const PhantomListener* phantomKey = this;
+    for (sly::physics::Body* body : bodies)
+        body->RemoveEntityListener(entityKey);
+    bodies.clearAndDeallocate();
+    for (sly::physics::Phantom* phantom : phantoms)
+        phantom->RemoveListener(phantomKey);
+    phantoms.clearAndDeallocate();
+}
+
+void CharacterProxy::listenTo(sly::physics::Body* body, Array<sly::physics::Body*>& bodies)
+{
+    if (contains(bodies, body))
+        return;
+    bodies.pushBack(body);
+    body->AddEntityListener(static_cast<const EntityListener*>(this), std::make_unique<ProxyBodyListener>(this));
+}
+
+void CharacterProxy::listenTo(sly::physics::Phantom* phantom, Array<sly::physics::Phantom*>& phantoms)
+{
+    if (contains(phantoms, phantom))
+        return;
+    phantoms.pushBack(phantom);
+    phantom->SetListener(static_cast<const PhantomListener*>(this), std::make_unique<ProxyPhantomListener>(this));
+}
+
+// NOTE: the console reads dynamic bodies' velocities from their motion state
+// (interpolated to the step's time); the port's bodies give their current velocities.
+// @func 0x009CF3B0 hkpCharacterProxy::extractSurfaceConstraintInfo
+void CharacterProxy::extractSurfaceConstraintInfo(const RootCdPoint& point, SurfaceConstraintInfo& surface,
+                                                  float timeTravelled) const
+{
+    surface.plane = point.separatingNormal;
+    surface.plane.w -= m_keepDistance;
+    surface.staticFriction = m_staticFriction;
+    surface.dynamicFriction = m_dynamicFriction;
+    surface.extraUpStaticFriction = m_extraUpStaticFriction;
+    surface.extraDownStaticFriction = m_extraDownStaticFriction;
+    surface.velocity = {};
+    surface.priority = 0;
+
+    sly::physics::Body* body = point.rootCollidableB ? point.rootCollidableB->AsBody() : nullptr;
+    if (body) {
+        surface.velocity = pointVelocity(*body, point.position);
+        // Move the plane to where the surface will be after the time already travelled.
+        surface.plane.w -= surface.velocity.dot3(surface.plane) * timeTravelled;
+        if (body->IsStatic())
+            surface.priority = 2;
+        else if (body->IsKeyframed())
+            surface.priority = 1;
+    }
+
+    // Penetrating: push out at the recovery speed instead.
+    if (surface.plane.w < -1.1920929e-7f) {
+        surface.velocity = surface.velocity + surface.plane * (-surface.plane.w * m_penetrationRecoverySpeed);
+        surface.velocity.w = 0.0f;
+        surface.plane.w = 0.0f;
+    }
+}
+
+Vector4 CharacterProxy::surfaceVelocity(const RootCdPoint& point)
+{
+    sly::physics::Body* body = point.rootCollidableB ? point.rootCollidableB->AsBody() : nullptr;
+    return body ? pointVelocity(*body, point.position) : Vector4{};
+}
+
+float CharacterProxy::matchScore(const RootCdPoint& a, const RootCdPoint& b) const
+{
+    const float angleTerm = (1.0f - a.separatingNormal.dot3(b.separatingNormal)) * m_contactAngleSensitivity *
+                            m_contactAngleSensitivity * 10.0f;
+    const float velocityTerm = (surfaceVelocity(a) - surfaceVelocity(b)).lengthSquared3() * 0.1f;
+    const float distanceDelta = a.separatingNormal.w - b.separatingNormal.w;
+    return angleTerm + velocityTerm + distanceDelta * distanceDelta;
+}
+
+int CharacterProxy::findBestMatch(const RootCdPoint& point, const RootCdPoint* candidates, int count,
+                                  float limit) const
+{
+    int best = -1;
+    float bestScore = limit;
+    for (int i = 0; i < count; ++i) {
+        const float score = matchScore(point, candidates[i]);
+        if (score < bestScore) {
+            bestScore = score;
+            best = i;
+        }
+    }
+    return best;
+}
+
+// Listeners are told newest first.
+void CharacterProxy::fireContactAdded(const RootCdPoint& point)
+{
+    for (int i = m_listeners.size() - 1; i >= 0; --i)
+        m_listeners[i]->contactPointAddedCallback(this, &point);
+}
+
+void CharacterProxy::fireContactRemoved(const RootCdPoint& point)
+{
+    for (int i = m_listeners.size() - 1; i >= 0; --i)
+        m_listeners[i]->contactPointRemovedCallback(this, &point);
+}
+
+void CharacterProxy::replaceContact(Array<RootCdPoint>& manifold, int index, const RootCdPoint& point)
+{
+    if (manifold[index].rootCollidableB != point.rootCollidableB) {
+        fireContactRemoved(manifold[index]);
+        fireContactAdded(point);
+    }
+    manifold[index] = point;
+}
+
+void CharacterProxy::addContact(Array<RootCdPoint>& manifold, const RootCdPoint& point)
+{
+    manifold.pushBack(point);
+    fireContactAdded(point);
+}
+
+void CharacterProxy::removeContact(Array<RootCdPoint>& manifold, int index)
+{
+    fireContactRemoved(manifold[index]);
+    removeAtSwap(manifold, index);
+}
+
+void CharacterProxy::mergeContact(Array<RootCdPoint>& manifold, const RootCdPoint& point)
+{
+    const int match = findBestMatch(point, manifold.begin(), manifold.size(), 0.1f);
+    if (match >= 0)
+        replaceContact(manifold, match, point);
+    else
+        addContact(manifold, point);
+}
+
+// @func 0x009CFED8 hkpCharacterProxy::updateManifold
+void CharacterProxy::updateManifold(const Array<RootCdPoint>& startPoints, const Array<RootCdPoint>& castHits,
+                                    Array<RootCdPoint>& manifold, Array<sly::physics::Body*>& bodies,
+                                    Array<sly::physics::Phantom*>& phantoms, bool isTemporary)
+{
+    if (!isTemporary)
+        stopListeningToAll(bodies, phantoms);
+
+    // Work on a copy of the start points; note the closest distance among them.
+    std::vector<RootCdPoint> unmatched;
+    float closestDistance = 3.4028e38f;
+    for (int i = 0; i < startPoints.size(); ++i) {
+        unmatched.push_back(startPoints[i]);
+        closestDistance = std::min(closestDistance, startPoints[i].separatingNormal.w);
+    }
+
+    // 1. Each old contact follows the start point that matches it best (or goes).
+    for (int i = manifold.size() - 1; i >= 0; --i) {
+        const int match = findBestMatch(manifold[i], unmatched.data(), int(unmatched.size()), 1.1f);
+        if (match < 0) {
+            removeContact(manifold, i);
+            continue;
+        }
+        replaceContact(manifold, i, unmatched[match]);
+        unmatched[match] = unmatched.back();
+        unmatched.pop_back();
+    }
+
+    // 2. The closest of the remaining start points join (or refresh a near-identical contact).
+    for (const RootCdPoint& point : unmatched)
+        if (point.separatingNormal.w == closestDistance)
+            mergeContact(manifold, point);
+
+    // 3. So does the first surface the cast would run into.
+    if (castHits.size() > 0)
+        mergeContact(manifold, castHits[0]);
+
+    // 4. Drop contacts that duplicate an earlier one.
+    for (int i = manifold.size() - 1; i > 0; --i) {
+        for (int j = i - 1; j >= 0; --j) {
+            if (matchScore(manifold[i], manifold[j]) < 0.1f) {
+                removeContact(manifold, i);
+                break;
+            }
+        }
+    }
+
+    // 5. Listen to whatever the manifold touches.
+    if (isTemporary)
+        return;
+    for (int i = 0; i < manifold.size(); ++i) {
+        sly::physics::WorldObject* object = manifold[i].rootCollidableB;
+        if (!object)
+            continue;
+        if (sly::physics::Body* body = object->AsBody())
+            listenTo(body, bodies);
+        else if (sly::physics::Phantom* phantom = object->AsPhantom())
+            listenTo(phantom, phantoms);
+    }
+}
+
 // --- hkpCharacterRigidBody -------------------------------------------------------------
 
 // @func 0x009D1A48 hkpCharacterRigidBody::entityAddedCallback
 void CharacterRigidBody::entityAddedCallback(sly::physics::Body* entity)
 {
     addReference();
-    if (m_listener)
+    if (m_listener) {
         addWorldPostSimulationListener(entity->GetWorld(), this);
+        installSolverHook(entity->GetWorld());
+    }
+}
+
+// The port's stand-in for the console listener editing the contact managers: the
+// listener sees each of the character's contacts before the world solves it.
+void CharacterRigidBody::installSolverHook(sly::physics::World* world)
+{
+    if (!world)
+        return;
+    world->SetContactSolverHook(m_character, [this](sly::physics::World& w, int self, sly::physics::SolverContact& contact) {
+        if (m_listener)
+            m_listener->processActualPoints(&w, this, self, contact);
+    });
 }
 
 // @func 0x009D1AD0 hkpCharacterRigidBody::setListener
@@ -401,15 +715,20 @@ void CharacterRigidBody::setListener(CharacterRigidBodyListener* listener)
 {
     m_listener = listener;
     listener->addReference();
-    if (sly::physics::World* world = m_character->GetWorld())
+    if (sly::physics::World* world = m_character->GetWorld()) {
         addWorldPostSimulationListener(world, this);
+        installSolverHook(world);
+    }
 }
 
 // @func 0x009D19E8 hkpCharacterRigidBody::entityRemovedCallback
 void CharacterRigidBody::entityRemovedCallback(sly::physics::Body* entity)
 {
-    if (m_listener)
+    if (m_listener) {
         removeWorldPostSimulationListener(entity->GetWorld(), this);
+        if (sly::physics::World* world = entity->GetWorld())
+            world->SetContactSolverHook(m_character, nullptr);
+    }
     removeReference();
 }
 
@@ -432,6 +751,8 @@ CharacterRigidBody::~CharacterRigidBody()
 {
     if (m_listener)
         m_listener->removeReference();
+    if (sly::physics::World* world = m_character->GetWorld())
+        world->SetContactSolverHook(m_character, nullptr);
     m_character->RemoveEntityListener(static_cast<const EntityListener*>(this));
     m_character->RemoveProperty(kPropertyCharacterRigidBody);
     m_character->RemoveReference();
@@ -488,6 +809,329 @@ void CharacterRigidBody::checkSupport(float stepDeltaTime, SurfaceInfo& ground)
     if (ground.supportedState != SurfaceInfo::Unsupported)
         getGround(supportInfo, false, ground);
     supportInfo.clearAndDeallocate();
+}
+
+namespace {
+Vector4 rbVector4(const ape::Vec3& v) { return {v.x, v.y, v.z, 0.0f}; }
+ape::Vec3 rbVec3(const Vector4& v) { return {v.x, v.y, v.z, 0.0f}; }
+
+// Velocity of `body` at the world point `position`.
+Vector4 bodyPointVelocity(const sly::physics::Body& body, const Vector4& position)
+{
+    const Vector4 arm = position - rbVector4(body.CenterOfMass());
+    return rbVector4(body.AngularVelocity()).cross(arm) + rbVector4(body.LinearVelocity());
+}
+
+// True when some axis of `a` and `b` differs by more than `epsilon`.
+bool differs(const ape::Vec3& a, const ape::Vec3& b, float epsilon)
+{
+    return std::fabs(a.x - b.x) > epsilon || std::fabs(a.y - b.y) > epsilon || std::fabs(a.z - b.z) > epsilon;
+}
+
+// The character only registers to get the body's added / removed callbacks; the port's
+// bodies report deletion alone, which the character does not need.
+class CharacterBodyListener : public sly::physics::EntityListener {
+public:
+    void BodyDeleted(sly::physics::Body&) override {}
+};
+} // namespace
+
+// NOTE: the console body uses the character motion type (MOTION_CHARACTER) with zero
+// restitution; the port makes a dynamic body of the character quality and locks its
+// rotation with a zero inverse inertia, as the console does. allowedPenetrationDepth
+// has no port counterpart.
+// @func 0x009D32E0 hkpCharacterRigidBody::hkpCharacterRigidBody
+CharacterRigidBody::CharacterRigidBody(const CharacterRigidBodyCinfo& info)
+{
+    constexpr std::uint8_t kCollidableQualityCharacter = 7;
+
+    sly::physics::BodyInfo body;
+    if (info.shape)
+        body.shape = *info.shape;
+    Quaternion rotation;
+    rotation.vec = {info.rotation.x, info.rotation.y, info.rotation.z, info.rotation.w};
+    Rotation frame;
+    frame.set(rotation);
+    body.transform.xAxis = rbVec3(frame.col[0]);
+    body.transform.yAxis = rbVec3(frame.col[1]);
+    body.transform.zAxis = rbVec3(frame.col[2]);
+    body.transform.translation = info.position;
+    body.filterInfo = info.collisionFilterInfo;
+    body.mass = info.mass;
+    body.friction = info.friction;
+    body.restitution = 0.0f;
+    body.qualityType = kCollidableQualityCharacter;
+
+    m_character = new sly::physics::Body(body);
+    m_character->SetMaxLinearVelocity(info.maxLinearVelocity);
+    m_character->SetInertiaInvLocal(ape::Matrix34{});
+    m_character->SetProperty(kPropertyCharacterRigidBody, std::uint64_t(std::int64_t(info.vdbColor)));
+
+    m_up = info.up;
+    m_maxSlopeCosine = ape::FastCos(info.maxSlope);
+    m_supportDistance = info.supportDistance;
+    m_hardSupportDistance = info.hardSupportDistance;
+    m_maxSpeedForSimplexSolver = info.maxSpeedForSimplexSolver;
+    m_unweldingHeightOffsetFactor = info.unweldingHeightOffsetFactor;
+    m_acceleration = {};
+    m_maxForce = info.maxForce;
+
+    m_character->AddEntityListener(static_cast<const EntityListener*>(this), std::make_unique<CharacterBodyListener>());
+    m_listener = nullptr;
+}
+
+// @func 0x009D2378 hkpCharacterRigidBody::setAngularVelocity
+void CharacterRigidBody::setAngularVelocity(const ape::Vec3& velocity)
+{
+    if (!differs(velocity, m_character->AngularVelocity(), 1e-3f))
+        return;
+    m_character->SetAngularVelocity(velocity);
+}
+
+// @func 0x009D2460 hkpCharacterRigidBody::setLinearVelocity
+void CharacterRigidBody::setLinearVelocity(const ape::Vec3& velocity, float timestep)
+{
+    const ape::Vec3& current = m_character->LinearVelocity();
+    if (!differs(velocity, current, 1e-3f))
+        return;
+    m_acceleration = rbVec3((rbVector4(velocity) - rbVector4(current)) * (1.0f / timestep));
+    m_character->SetLinearVelocity(velocity);
+}
+
+// NOTE: the console builds the surface planes from the contact points of the body's
+// contact managers and runs Havok's simplex solver on them; the port takes the
+// character contacts the port's physics reports (CollectCharacterContacts, which gives
+// no separation, so the distances are zero) and pushes the downward velocity off the
+// planes it runs into until none blocks it. The console wraps this in a
+// "TtgetSupportInfo" monitor timer.
+// @func 0x009D2580 hkpCharacterRigidBody::getSupportInfo
+SurfaceInfo::SupportedState CharacterRigidBody::getSupportInfo(float stepDeltaTime, Array<SupportInfo>& supportInfo)
+{
+    std::vector<sly::physics::CharacterContact> contacts;
+    sly::physics::CollectCharacterContacts(*m_character, m_up, m_supportDistance, contacts);
+
+    struct Plane {
+        SupportInfo support;
+        bool touched = false;
+    };
+    std::vector<Plane> planes;
+    for (const sly::physics::CharacterContact& contact : contacts) {
+        Plane plane;
+        plane.support.position = rbVector4(contact.position);
+        plane.support.normal = rbVector4(contact.normal);
+        plane.support.body = contact.other;
+        if (contact.other && !contact.other->IsStatic())
+            plane.support.surfaceVelocity = bodyPointVelocity(*contact.other, plane.support.position);
+        planes.push_back(plane);
+    }
+
+    // The push down that would cover the support distance this step.
+    const Vector4 down = rbVector4(m_up) * (-m_supportDistance / stepDeltaTime);
+    Vector4 velocity = down;
+    for (size_t pass = 0; pass < planes.size(); ++pass) {
+        bool blocked = false;
+        for (Plane& plane : planes) {
+            const Vector4& normal = plane.support.normal;
+            const float approach = (velocity - plane.support.surfaceVelocity).dot3(normal);
+            if (approach < 0.0f) {
+                velocity = velocity - normal * approach;
+                plane.touched = true;
+                blocked = true;
+            }
+        }
+        if (!blocked)
+            break;
+    }
+
+    const Vector4 change = velocity - down;
+    if (std::fabs(change.x) <= 1e-3f && std::fabs(change.y) <= 1e-3f && std::fabs(change.z) <= 1e-3f)
+        return SurfaceInfo::Unsupported;
+
+    const SurfaceInfo::SupportedState state =
+        velocity.lengthSquared3() < 1e-3f ? SurfaceInfo::Supported : SurfaceInfo::Sliding;
+
+    // Surfaces that stopped the push and face up hold the character.
+    int supports = 0;
+    for (const Plane& plane : planes) {
+        if (!plane.touched || plane.support.normal.dot3(rbVector4(m_up)) <= 0.08f)
+            continue;
+        supportInfo.pushBack(plane.support);
+        ++supports;
+    }
+    return supports > 0 ? state : SurfaceInfo::Unsupported;
+}
+
+// NOTE: the console wraps this in a "TtgetGround" monitor timer.
+// @func 0x009D1B38 hkpCharacterRigidBody::getGround
+void CharacterRigidBody::getGround(const Array<SupportInfo>& supportInfo, bool useDynamicBodyVelocities,
+                                   SurfaceInfo& ground) const
+{
+    Vector4 normal;
+    Vector4 velocity;
+    float distance = 0.0f;
+    ground.surfaceIsDynamic = false;
+
+    const int count = supportInfo.size();
+    for (int i = 0; i < count; ++i) {
+        const SupportInfo& support = supportInfo[i];
+        velocity = velocity + support.surfaceVelocity;
+        normal = normal + support.normal;
+        distance += support.normal.w;
+
+        const sly::physics::Body* body = support.body;
+        if (body->IsKeyframed()) {
+            velocity = velocity + bodyPointVelocity(*body, support.position);
+        } else if (!body->IsStatic()) {
+            ground.surfaceIsDynamic = true;
+            if (useDynamicBodyVelocities)
+                velocity = velocity + bodyPointVelocity(*body, support.position);
+        }
+    }
+
+    const float lengthSq = normal.lengthSquared3();
+    normal = lengthSq > 0.0f ? normal * (1.0f / std::sqrt(lengthSq)) : Vector4{};
+    const float share = 1.0f / float(count);
+    ground.surfaceNormal = rbVec3(normal);
+    ground.surfaceVelocity = rbVec3(velocity * share);
+    distance *= share;
+    // A dynamic ground may move under the character: claim a small fixed gap.
+    ground.surfaceDistanceExcess = ground.surfaceIsDynamic ? 0.01f : distance - m_hardSupportDistance;
+}
+
+// --- hkpCharacterRigidBodyListener ---------------------------------------------------
+
+namespace {
+float dot3(const ape::Vec3& a, const ape::Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+ape::Vec3 sub3(const ape::Vec3& a, const ape::Vec3& b) { return {a.x - b.x, a.y - b.y, a.z - b.z, 0.0f}; }
+ape::Vec3 madd3(const ape::Vec3& a, const ape::Vec3& b, float s) { return {a.x + b.x * s, a.y + b.y * s, a.z + b.z * s, 0.0f}; }
+ape::Vec3 normalized3(const ape::Vec3& v)
+{
+    const float lenSq = dot3(v, v);
+    if (lenSq <= 0.0f)
+        return v;
+    const float inv = 1.0f / std::sqrt(lenSq);
+    return {v.x * inv, v.y * inv, v.z * inv, 0.0f};
+}
+// The solver's normals point from bodies[1] to bodies[0]; seen from the character
+// they point away from the surface when the character is bodies[0].
+float characterSign(int self) { return self == 0 ? 1.0f : -1.0f; }
+} // namespace
+
+// @func 0x009D43D8 hkpCharacterRigidBodyListener::characterCallback
+// NOTE: on the console this also walks the body's collision entries and calls
+// processActualPoints for each contact manager; the port does that from the world's
+// contact solver hook, during the solve, so only the vertical-point discard is left.
+void CharacterRigidBodyListener::characterCallback(void* /*world*/, CharacterRigidBody* character)
+{
+    character->verticalContactPoints().clearAndDeallocate();
+}
+
+// @func 0x009D3614 hkpCharacterRigidBodyListener::processActualPoints
+void CharacterRigidBodyListener::processActualPoints(sly::physics::World* world, CharacterRigidBody* character,
+                                                     int self, sly::physics::SolverContact& contact)
+{
+    unweldContactPoints(character, self, contact);
+    considerCollisionEntryForSlope(world, character, self, contact);
+    considerCollisionEntryForMassModification(world, character, self, contact);
+}
+
+// Only capsule characters are unwelded. A point within the band around the capsule's
+// cylindrical part (half the axis plus radius x unweldingHeightOffsetFactor, measured
+// along up from the capsule centre) whose surface is closer than the radius gets the
+// direction from the nearest axis point to the contact as its normal.
+// @func 0x009D3728 hkpCharacterRigidBodyListener::unweldContactPoints
+void CharacterRigidBodyListener::unweldContactPoints(CharacterRigidBody* character, int self,
+                                                     sly::physics::SolverContact& contact)
+{
+    const sly::physics::Body* body = character->getRigidBody();
+    const sly::physics::Shape& shape = body->GetShape();
+    if (shape.kind != sly::physics::ShapeKind::Capsule)
+        return;
+    const ape::Matrix34 frame = shape.hasOffset ? sly::physics::Concatenate(body->Transform(), shape.offset)
+                                                : body->Transform();
+    const ape::Vec3 top = sly::physics::TransformPoint(frame, {0.0f, shape.halfExtents.y, 0.0f, 0.0f});
+    const ape::Vec3 centre = sly::physics::TransformPoint(frame, {0.0f, 0.0f, 0.0f, 0.0f});
+    const ape::Vec3 halfAxis = sub3(top, centre);
+    const float halfLength = std::sqrt(dot3(halfAxis, halfAxis));
+    if (halfLength <= 0.0f)
+        return;
+    const ape::Vec3 axis = {halfAxis.x / halfLength, halfAxis.y / halfLength, halfAxis.z / halfLength, 0.0f};
+    const ape::Vec3& up = character->up();
+    const float band = shape.radius * character->unweldingHeightOffsetFactor() + std::fabs(dot3(up, halfAxis));
+    const float sign = characterSign(self);
+
+    for (sly::physics::SolverPoint& point : contact.points) {
+        if (point.added || point.distance <= -shape.radius)
+            continue;
+        const ape::Vec3 offset = sub3(point.position, centre);
+        if (std::fabs(dot3(up, offset)) >= band)
+            continue;
+        const float along = std::clamp(dot3(offset, axis), -halfLength, halfLength);
+        const ape::Vec3 fromAxis = sub3(madd3(centre, axis, along), point.position);
+        if (dot3(fromAxis, fromAxis) <= 0.0f)
+            continue;
+        const ape::Vec3 n = normalized3(fromAxis);
+        point.normal = {n.x * sign, n.y * sign, n.z * sign, 0.0f};
+    }
+}
+
+// A point on a surface that faces up (cosine above 0.01) but more steeply than the
+// max slope gets a companion point with the normal's horizontal part, never apart
+// from the surface (distance clamped to <= 0); the companion is recorded in the
+// character's vertical contact points.
+// @func 0x009D3F98 hkpCharacterRigidBodyListener::considerCollisionEntryForSlope
+void CharacterRigidBodyListener::considerCollisionEntryForSlope(sly::physics::World* /*world*/,
+                                                                CharacterRigidBody* character, int self,
+                                                                sly::physics::SolverContact& contact)
+{
+    const ape::Vec3& up = character->up();
+    const float sign = characterSign(self);
+    const size_t count = contact.points.size();
+    for (size_t i = 0; i < count; ++i) {
+        const sly::physics::SolverPoint point = contact.points[i];
+        if (point.added)
+            continue;
+        const float cosine = sign * dot3(point.normal, up);
+        if (cosine <= 0.01f || cosine >= character->maxSlopeCosine())
+            continue;
+        sly::physics::SolverPoint wall = point;
+        wall.normal = normalized3(madd3(point.normal, up, -dot3(point.normal, up)));
+        wall.distance = std::min(point.distance, 0.0f);
+        wall.added = true;
+        contact.points.push_back(wall);
+
+        CharacterRigidBody::VerticalContactPoint record;
+        record.position = wall.position;
+        record.normal = wall.normal;
+        record.other = contact.bodies[1 - self];
+        character->verticalContactPoints().pushBack(record);
+    }
+}
+
+// With a max force set, the push the character's acceleration asks for along the
+// summed contact normal n (mass x acceleration . n / |n|^2) beyond maxForce makes the
+// character lighter for this contact by the same factor; otherwise its mass counts
+// in full.
+// @func 0x009D3C48 hkpCharacterRigidBodyListener::considerCollisionEntryForMassModification
+void CharacterRigidBodyListener::considerCollisionEntryForMassModification(sly::physics::World* /*world*/,
+                                                                           CharacterRigidBody* character, int self,
+                                                                           sly::physics::SolverContact& contact)
+{
+    float scale = 1.0f;
+    const float maxForce = character->maxForce();
+    if (maxForce > 0.0f && !contact.points.empty()) {
+        const float sign = characterSign(self);
+        ape::Vec3 mean{};   // the sum of the normals, seen from the character
+        for (const sly::physics::SolverPoint& point : contact.points)
+            mean = madd3(mean, point.normal, sign);
+        const float lenSq = dot3(mean, mean);
+        if (lenSq > 0.0f) {
+            const float force = character->getRigidBody()->Mass() * dot3(character->acceleration(), mean) / lenSq;
+            if (force > maxForce)
+                scale = force / maxForce;
+        }
+    }
+    contact.invMassScale[self] = scale;
 }
 
 } // namespace hk

@@ -464,3 +464,53 @@ void NavigatorSettings::AttachToSpace(navpower::Space* space) {
 }
 
 }  // namespace navpower::api
+
+namespace navpower::sap {
+// @func 0x006CD274 RelieveCrowding
+void RelieveCrowding(int32_t maxCount, Body* body) {
+    spatial::PodArray<Body*> cluster;
+    cluster.category = 2;  // NOTE: allocation category 2, as in the original
+    body->CollectOverlaps(cluster, true);
+    cluster.PushBack(body);
+    if (cluster.count > maxCount) {
+        auto extent = [](const Body* b) { return b->radius_28 + b->field_2C + b->field_30; };
+        Body* loosest = nullptr;
+        float slack = 0.0f;
+        for (int32_t i = 0; i < cluster.count; ++i) {
+            const float s = cluster.data[i]->radius_4C - extent(cluster.data[i]);
+            if (s > slack) {
+                slack = s;
+                loosest = cluster.data[i];
+            }
+        }
+        if (loosest) loosest->radius_4C = std::max(extent(loosest), loosest->radius_4C - loosest->radius_48 / 10.0f);
+    }
+    cluster.Release();
+}
+// @func 0x006CD9A4 CircleTangentPoints
+int32_t CircleTangentPoints(const small::Vec3& from, const small::Vec3& centre, float radius,
+                            const small::Vec3& normal, small::Vec3* a, small::Vec3* b) {
+    using small::Vec3;
+    auto dot = [](const Vec3& u, const Vec3& v) { return u.x * v.x + u.y * v.y + u.z * v.z; };
+    const float h = dot({centre.x - from.x, centre.y - from.y, centre.z - from.z}, normal);
+    const Vec3 c{centre.x - normal.x * h, centre.y - normal.y * h, centre.z - normal.z * h};
+    const Vec3 fc{from.x - c.x, from.y - c.y, from.z - c.z};
+    const float d2 = dot(fc, fc);
+    const float r2 = radius * radius;
+    if (d2 < r2) return 0;
+    if (d2 - r2 <= 9.536743e-7f) {
+        *a = from;
+        return 1;
+    }
+    const float d = std::sqrt(d2);
+    const Vec3 u{(c.x - from.x) / d, (c.y - from.y) / d, (c.z - from.z) / d};
+    const float tangent = std::sqrt(d2 - r2);
+    const float halfChord = radius / d * tangent;
+    const Vec3 side{u.y * normal.z - u.z * normal.y, u.z * normal.x - u.x * normal.z, u.x * normal.y - u.y * normal.x};
+    const float back = r2 / d;
+    const Vec3 foot{c.x - u.x * back, c.y - u.y * back, c.z - u.z * back};
+    *a = {foot.x - side.x * halfChord, foot.y - side.y * halfChord, foot.z - side.z * halfChord};
+    *b = {foot.x + side.x * halfChord, foot.y + side.y * halfChord, foot.z + side.z * halfChord};
+    return 2;
+}
+}  // namespace navpower::sap

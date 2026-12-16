@@ -489,6 +489,79 @@ float DefaultTransmission::calculatePrimaryTransmissionRatio(float vehicleTopSpe
 // @func 0x009EBFF0 hkpVehicleData::hkpVehicleData
 VehicleData::VehicleData() = default;
 
+namespace {
+ape::Vec3 absVec(const float (&v)[4]) { return ape::Vec3{std::fabs(v[0]), std::fabs(v[1]), std::fabs(v[2]), 0.0f}; }
+} // namespace
+
+// @func 0x009EC320 hkpVehicleData::init
+void VehicleData::init(const std::vector<SuspensionWheelParameters>& suspensionWheelParams,
+                       const sly::physics::Body& chassis)
+{
+    alreadyInitialised = true;
+
+    int numAxles = 0;
+    for (const WheelComponentParams& wheel : wheelParams)
+        numAxles = std::max(numAxles, wheel.axle + 1);
+    numWheelsPerAxle.assign(std::size_t(numAxles), 0);
+    for (const WheelComponentParams& wheel : wheelParams)
+        ++numWheelsPerAxle[std::size_t(wheel.axle)];
+
+    // The chassis orientation's columns are up (yaw axis), forward (roll) and right
+    // (pitch). The friction inertia scales each axis by its torque factor over its
+    // unit inertia, then by the inverse mass.
+    const ape::Vec3 up = absVec(chassisOrientation[0]);
+    const ape::Vec3 front = absVec(chassisOrientation[1]);
+    const ape::Vec3 right = absVec(chassisOrientation[2]);
+    const float yaw = torqueYawFactor / chassisUnitInertiaYaw;
+    const float roll = torqueRollFactor / chassisUnitInertiaRoll;
+    const float pitch = torquePitchFactor / chassisUnitInertiaPitch;
+    const float mass = chassis.Mass();
+    const float massInv = mass == 0.0f ? 0.0f : 1.0f / mass;
+    chassisFrictionInertiaInvDiag[0] = (up.x * yaw + front.x * roll + right.x * pitch) * massInv;
+    chassisFrictionInertiaInvDiag[1] = (up.y * yaw + front.y * roll + right.y * pitch) * massInv;
+    chassisFrictionInertiaInvDiag[2] = (up.z * yaw + front.z * roll + right.z * pitch) * massInv;
+    chassisFrictionInertiaInvDiag[3] = massInv;
+
+    FrictionDescription::Cinfo ci;
+    // The diagonal turned into the chassis's current frame: R * diag * R^T, with the
+    // chassis axes as the columns of R.
+    const ape::Matrix34& frame = chassis.Transform();
+    const ape::Vec3* axes[3] = {&frame.xAxis, &frame.yAxis, &frame.zAxis};
+    ape::Vec3* rows[3] = {&ci.chassisFrictionInertiaInv.xAxis, &ci.chassisFrictionInertiaInv.yAxis,
+                          &ci.chassisFrictionInertiaInv.zAxis};
+    for (int i = 0; i < 3; ++i) {
+        float row[3] = {};
+        for (int k = 0; k < 3; ++k) {
+            const float* a = &axes[k]->x;
+            for (int j = 0; j < 3; ++j)
+                row[j] += a[i] * chassisFrictionInertiaInvDiag[k] * a[j];
+        }
+        *rows[i] = ape::Vec3{row[0], row[1], row[2], 0.0f};
+    }
+    // NOTE: the console reads the chassis's swept-transform vector at rigid body +0x160;
+    // the positions and directions here are all chassis space, so the local centre of
+    // mass is what it stands for.
+    ci.chassisCenterOfMass = chassis.LocalCenterOfMass();
+    // NOTE: the console takes absolute values of the orientation columns here too.
+    ci.directionRight = right;
+    ci.directionFront = front;
+    ci.directionUp = up;
+    ci.chassisMassInv = massInv;
+    ci.frictionEqualizer = frictionEqualizer;
+    for (std::size_t i = 0; i < wheelParams.size() && i < suspensionWheelParams.size(); ++i) {
+        const WheelComponentParams& wheel = wheelParams[i];
+        const SuspensionWheelParameters& suspension = suspensionWheelParams[i];
+        const int axle = wheel.axle;
+        ci.wheelRadius[axle] = wheel.radius;
+        ci.wheelPosition[axle] = ape::Vec3{
+            suspension.hardpointChassisSpace.x + suspension.directionChassisSpace.x * suspension.length,
+            suspension.hardpointChassisSpace.y + suspension.directionChassisSpace.y * suspension.length,
+            suspension.hardpointChassisSpace.z + suspension.directionChassisSpace.z * suspension.length, 0.0f};
+        ci.wheelAxleAngularInertia[axle] += wheel.radius * wheel.mass;
+    }
+    FrictionDescription::init(ci, frictionDescription);
+}
+
 // ---- vehicle manager -----------------------------------------------------------------
 
 // @func 0x009FAA38 hkpVehicleManager::~hkpVehicleManager
@@ -855,6 +928,39 @@ void VehicleInstance::handleFixedGroundAccum(const sly::physics::Body* ground, V
     accum.coreFromWorld.yAxis = {0.0f, 1.0f, 0.0f, 0.0f};
     accum.coreFromWorld.zAxis = {0.0f, 0.0f, 1.0f, 0.0f};
     accum.centerOfMassInWorld = {};
+}
+
+// @func 0x009ED460 hkpVehicleInstance::clone
+VehicleInstance* VehicleInstance::clone(sly::physics::Body* newChassis,
+                                        const std::vector<sly::physics::Phantom*>& newPhantoms) const
+{
+    auto* copy = new VehicleInstance();
+    copy->m_chassis = newChassis;
+    copy->m_data = m_data;
+    copy->m_numWheels = m_numWheels;
+    copy->m_suspensionLengths = m_suspensionLengths;
+    copy->m_wheelRadii = m_wheelRadii;
+    copy->m_hardpointsCs = m_hardpointsCs;
+    copy->m_suspensionDirectionsCs = m_suspensionDirectionsCs;
+    copy->m_normalClippingAngleCos = m_normalClippingAngleCos;
+    copy->m_wheelsInfo = m_wheelsInfo;
+    copy->m_isFixed = m_isFixed;
+    copy->m_wheelsTimeSinceMaxPedalInput = m_wheelsTimeSinceMaxPedalInput;
+    copy->m_torque = m_torque;
+    copy->m_rpm = m_rpm;
+    copy->m_mainSteeringAngle = m_mainSteeringAngle;
+    copy->m_mainSteeringAngleAssumingNoReduction = m_mainSteeringAngleAssumingNoReduction;
+    copy->m_wheelsSteeringAngle = m_wheelsSteeringAngle;
+    copy->m_isReversing = m_isReversing;
+    copy->m_currentGear = m_currentGear;
+    copy->m_delayed = m_delayed;
+    copy->m_clutchDelayCountdown = m_clutchDelayCountdown;
+    if (m_wheelCollide && newChassis) {
+        copy->m_wheelCollide = m_wheelCollide->clone(*newChassis, newPhantoms);
+        if (copy->m_wheelCollide)
+            copy->m_wheelCollide->m_alreadyUsed = true;
+    }
+    return copy;
 }
 
 } // namespace hk::vehicle

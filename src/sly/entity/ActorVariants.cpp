@@ -16,6 +16,9 @@
 #include "sly/entity/ActorHooks.h"
 #include "sly/entity/Character.h"
 #include "sly/game/GameMath.h"
+#include "sly/game/AppRuntime.h"
+#include "sly/components/PhysicsComponent.h"
+#include "sly/entity/PhysicsHooks.h"
 #include "sly/game/SlyGame.h"
 #include "sly/objects/ObjectsHooks.h"
 #include "ape/math/ApeMatrixOps.h"
@@ -321,7 +324,7 @@ SignalActor::SignalActor(const objects::SignalActorInstanceDesc& desc)
         partBody = (*parts)[index].body;
     // NOTE: the console reads the definition part without checking the index.
     if (signalDef->parts && index < signalDef->parts->Count())
-        field_1BC = (*signalDef->parts)[index].field_60[2];
+        maxWeight = (*signalDef->parts)[index].field_60[2];
     EntitySetState(this, 0, 0);
 }
 
@@ -376,7 +379,7 @@ bool SignalActor::Update(float dt)
     case 0:
         if (animScript) {
             progressVar = ClearedFloatVar(animScript, kVar_SignalProgress);
-            field_1B0 = ClearedFloatVar(animScript, kVar_Signal1B0);
+            tiltVar = ClearedFloatVar(animScript, kVar_Signal1B0);
             animScript->SetStateAndUpdate(kState_SignalReady);
         }
         EntitySetState(this, 0, 1);
@@ -409,6 +412,158 @@ bool SignalActor::Update(float dt)
         break;
     default:
         break;
+    }
+    return true;
+}
+
+namespace {
+constexpr uint32_t kState_SignalFilling = 0xDDA43EB4u;   // weight came on. NOTE: name unknown
+constexpr uint32_t kState_SignalDraining = 0x9DAA73ADu;  // weight went off. NOTE: name unknown
+constexpr uint32_t kState_SignalEmpty = 0x30786A80u;     // progress ran out. NOTE: name unknown
+constexpr uint32_t kSignalDef_PushOff = 0x00100000u;     // players short of the lever are pushed outwards
+constexpr uint32_t kSignalDef_Reverse = 0x00200000u;     // turns back (and drains faster) without weight
+constexpr uint32_t kSignal_NoDrain = 0x40000000u;        // placement: progress never drains
+constexpr uint32_t kSignal_Loaded = 0x20000000u;         // weight was on the part last frame
+constexpr ape::Vec3 kSignalUp = {0.0f, 1.0f, 0.0f, 0.0f};   // 0x01164B60
+} // namespace
+
+// @func 0x001B0AC0 SignalActor::PostUpdate
+// A wheel/scale part: the definition's direction (in the body's frame) is the
+// spin axis, and the horizontal lever at right angles to it measures how far
+// each player standing on the body is from the axis. The largest lever
+// (divided by the definition's lever scale, capped at the part's max weight)
+// is the weight: the turning speed approaches it, and while the signal waits
+// (state 1) the weight also fills the progress the update turns into the
+// signal.
+bool SignalActor::PostUpdate(float dt)
+{
+    if (!ActorEntity::PostUpdate(dt))
+        return false;
+    if (!partBody || !RigidBodyInWorld(partBody))
+        return true;
+    const auto* signalDef = static_cast<const SignalActorDef*>(def);
+    const ape::Matrix34 bodyFrame = RigidBodyTransform(partBody);
+    const physics::Body* body = RigidBodyAsBody(partBody);
+
+    // Lever direction: the spin axis crossed with up, normalised.
+    ape::Vec3 axis = signalDef->direction;
+    ape::Matrix34RotateVectorInPlace(axis, bodyFrame);
+    ape::Vec3 lever{};
+    ape::Vec3Cross(lever, axis, kSignalUp);
+    ape::Vec3Normalize(lever);
+
+    // The heaviest player on the body.
+    const float leverScale = signalDef->field_140[0];
+    const float threshold = leverScale * tilt;
+    float weight = 0.0f;
+    for (int i = 0; i < PlayerCount(); ++i) {
+        Entity* player = PlayerEntity(i);
+        if (!player)
+            continue;
+        auto* physics = static_cast<components::PhysicsComponent*>(player->GetComponent00());
+        if (!physics || !physics->IsBodyEnabled() || !physics->hasGround || physics->groundBody != body)
+            continue;
+        // NOTE: the console measures the player's world position, not its
+        // offset from the body.
+        const ape::Vec3& p = player->transform.translation;
+        const float along = -(p.x * lever.x + p.y * lever.y + p.z * lever.z);
+        if (along >= threshold) {
+            weight = std::max(weight, along / leverScale);
+        } else if (signalDef->flags_174 & kSignalDef_PushOff) {
+            const float push = threshold - along;
+            physics->field_2A0.x += push * lever.x;
+            physics->field_2A0.y += push * lever.y;
+            physics->field_2A0.z += push * lever.z;
+        }
+    }
+    if (maxWeight > 1e-5f && weight > maxWeight)
+        weight = maxWeight;
+
+    if (EntityGetState(this, 0) == 1) {
+        const float before = progress;
+        float target = before;
+        if (!(signalFlags & kSignal_NoDrain) && weight <= 0.0f && before > 0.0f) {
+            float drain = field_1C8;
+            if (signalDef->flags_174 & kSignalDef_Reverse)
+                drain *= -tilt / maxWeight;
+            target = std::max(before - drain * dt, 0.0f);
+        }
+        if (weight > 0.0f)
+            target += weight * dt;
+        if (std::fabs(target - before) >= 1e-5f) {
+            const ApproachProfile profile{signalDef->field_140[5], 0.0f, signalDef->field_140[6]};
+            target = ApproachWithProfile(before, target, dt, profile, nullptr);
+        }
+        progress = target;
+
+        const bool loaded = weight > 0.0f;
+        const bool wasLoaded = (signalFlags & kSignal_Loaded) != 0;
+        signalFlags = loaded ? (signalFlags | kSignal_Loaded) : (signalFlags & ~kSignal_Loaded);
+        if (animScript && loaded && !wasLoaded)
+            animScript->SetStateAndUpdate(kState_SignalFilling);
+        else if (animScript && !loaded && wasLoaded)
+            animScript->SetStateAndUpdate(kState_SignalDraining);
+
+        if (loaded) {
+            const float fraction = field_1C4 > 0.0f ? std::min(progress / field_1C4, 1.0f) : 0.0f;
+            if (fraction > 0.0f && signalDef->field_16C != 0.0f && signalDef->field_170 != 0.0f) {
+                for (int i = 0; i < PlayerCount() && i < kLocalPlayerCount; ++i)
+                    GetAppRuntime().players[i].Rumble(signalDef->field_16C, signalDef->field_170);
+            }
+        }
+        if (before > 0.0f && progress <= 0.0f && animScript)
+            animScript->SetStateAndUpdate(kState_SignalEmpty);
+    }
+
+    // The turning speed follows the weight (or winds back without it).
+    if (weight == 0.0f) {
+        const float rest = (signalDef->flags_174 & kSignalDef_Reverse) ? -maxWeight : 0.0f;
+        const ApproachProfile profile{signalDef->field_140[3], 0.0f, signalDef->field_140[4]};
+        tilt = ApproachWithProfile(tilt, rest, dt, profile, nullptr);
+    } else {
+        const ApproachProfile profile{signalDef->field_140[1], 0.0f, signalDef->field_140[2]};
+        tilt = ApproachWithProfile(tilt, weight, dt, profile, nullptr);
+    }
+    float speed = tilt;
+    if ((signalDef->flags_174 & kSignalDef_Reverse) && progress == 0.0f) {
+        speed = 0.0f;
+        tilt = 0.0f;
+    }
+    spinAngle += speed * dt;
+
+    // Pose the part: the body's frame turned by spinAngle about the
+    // definition's direction (in the body's frame).
+    const uint32_t index = signalDef->flags_174 >> 24;
+    if (parts && index < parts->Count()) {
+        ape::Vec3 spinAxis = signalDef->direction;
+        ape::Vec3Normalize(spinAxis);
+        const float half = spinAngle * 0.5f;
+        const float s = ape::FastSin(half);
+        const ape::Quat spin = {spinAxis.x * s, spinAxis.y * s, spinAxis.z * s, ape::FastCos(half)};
+        ape::Matrix34 frame;
+        ape::Matrix34FromQuat(frame, spin, ape::Vec3{0.0f, 0.0f, 0.0f, 0.0f});
+        ape::Matrix34 posed = bodyFrame;
+        ape::Matrix34PreMultiply(posed, frame);
+        if (ape::world::ApeObj* locator = (*parts)[index].locator) {
+            ape::Matrix34 local = posed;
+            if (ape::world::ApeObj* parent = locator->GetParent()) {
+                ape::Matrix34 parentInverse;
+                ape::Matrix34InverseRigid(parentInverse, parent->GetWorld());
+                ape::Matrix34PreMultiply(local, parentInverse);
+                // NOTE: the console also stores `posed` as the locator's world
+                // matrix and clears its world-valid flag here.
+            }
+            locator->SetLocalTransform(local);
+        }
+        if (object) {
+            object->UpdateWorld(false, false);
+            object->MarkDirty();
+        }
+    }
+
+    if (tiltVar) {
+        const float value = maxWeight > 0.0f ? tilt / maxWeight : 0.0f;
+        static_cast<ape::ApeAnimScriptFloatVar*>(tiltVar)->SetFloat(value);
     }
     return true;
 }

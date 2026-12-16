@@ -8,6 +8,7 @@
 #include "middleware/havok/hkAgent3Bridge.h"
 #include "middleware/havok/hkArray.h"
 #include "middleware/havok/hkCollisionInput.h"
+#include "middleware/havok/hkSweptTransformUtil.h"
 
 namespace hk {
 
@@ -66,6 +67,24 @@ void agent1nMachineWarpTime(Agent1nTrack& track, float oldTime, float newTime, c
 // Forgets all TIMs (time -1, zero separating normal) and tells each agent.
 void agent1nMachineInvalidateTim(Agent1nTrack& track, const CollisionInput& input);
 // The input with the two bodies swapped: aTb inverted, the relative linear motion negated.
+// Storage for the bodies of an input re-evaluated at another time: each body copy points
+// at its transform below and has the original body as parent.
+struct Agent1nBodiesAtTime {
+    CdBody bodyA;
+    CdBody bodyB;
+    Transform transformA;
+    Transform transformB;
+};
+// The input with both bodies moved to the start of the step (their swept transforms
+// evaluated at the step's start time); aTb is recomputed from the two poses.
+void agent1nMachineInitInputAtTime(const Agent3ProcessInput& in, Agent1nBodiesAtTime& bodies,
+                                   Agent3ProcessInput& out);
+// hkAgent1nMachine_processTransformedShapes: while `body`'s shape is a transform shape,
+// steps down to its child with a body copy (from `bodies`) whose motion (from `motions`)
+// is the parent motion combined with the shape's transform; sets *transformFlag to
+// kStreamTransformFlag when it unwrapped anything. Returns the innermost body.
+const CdBody* agent1nMachineProcessTransformedShapes(const CdBody* body, CdBody* bodies, MotionState* motions,
+                                                     std::uint8_t* transformFlag);
 void agent1nMachineFlipInput(const Agent3ProcessInput& in, Agent3ProcessInput& out);
 
 } // namespace hk

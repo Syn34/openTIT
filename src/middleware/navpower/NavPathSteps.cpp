@@ -622,6 +622,16 @@ bool TargetPair::UpdatePath() {
 
 namespace navpower::r23 {
 
+// @func 0x0064C6EC TargetPair::HasPath
+int32_t TargetPair::HasPath() { return UpdatePath() ? 1 : 0; }
+
+// @func 0x0064C724 TargetPair::NextPathLink
+LinkHalf* TargetPair::NextPathLink() {
+    if (!UpdatePath() || pathLinks_C8.count == 0) return nullptr;
+    const refs::RefBlock* block = pathLinks_C8.data[0].link_0;
+    return block ? reinterpret_cast<LinkHalf*>(block->object_0) : nullptr;
+}
+
 // @func 0x0064C65C TargetPair::UpdatedAreaPath
 const spatial::PodArray<uint32_t>* TargetPair::UpdatedAreaPath(int32_t* count) {
     *count = 0;

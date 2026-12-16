@@ -17,6 +17,22 @@ struct FollowerList;
 
 namespace navpower::area { struct Area; }
 namespace navpower::replay { struct StopSpec; struct MoveInDirectionSpec; }
+namespace navpower::r8 { struct RangeSettings; }
+namespace navpower::r23 { struct WeakTarget; }
+
+namespace navpower {
+// Goal handed to the walker when the mover starts walking (walker vtable slot 23; built by
+// Mover::StartWalking). The walker heads for the segment (a point when both ends agree),
+// optionally turning to `faceDir` once there.
+struct WalkGoal {
+    small::Vec3 from_0{}, to_C{};          // segment to reach (custom link entry, or the goal point)
+    bool face_18 = false;                  // turn to faceDir_1C at the end
+    small::Vec3 faceDir_1C{};
+    float faceToleranceDegrees_28 = 180.0f;  // facing accepted within this angle
+    bool atLinkAlready_2C = false;         // NOTE: copy of the range's flag_18, or set when the
+                                           // mover already stands in the link's start area
+};
+}  // namespace navpower
 
 namespace navpower {
 
@@ -29,10 +45,14 @@ struct MoverBehaviour {
     // Facing requests (slots 3..6); the mover stores the request at +0x1A4 first.
     virtual void OrientInDirectionOfTravel() {}                    // slot 3
     virtual void OrientStrictlyInDirectionOfTravel() {}            // slot 4
-    virtual void OrientTowardsTargetPos() {}                       // slot 5
-    virtual void OrientInDirection() {}                            // slot 6
+    virtual void OrientTowardsTargetPos(const small::Vec3&) {}     // slot 5 (world point)
+    virtual void OrientInDirection(const small::Vec3&) {}          // slot 6 (world direction)
     virtual small::Vec3 Position() { return {}; }                  // slot 7
     virtual void GetTransform(small3::Mat44* out) { *out = {}; }   // slot 8
+    // Slot 9: carry on from `transform` with `velocity` on `area` (after a custom link).
+    // NOTE: the deferring behaviour's version (0x006BB3E8) is not ported; the walker's,
+    // move-in-direction's and jumping behaviour's are empty.
+    virtual void ResumeAt(const small3::Mat44&, const small::Vec3&, const area::Area*) {}
     // Surface-slide notifications (slots 10..13), reached from SurfacePoint::SlideStep
     // through the agent's forwarder.
     // Slot 10: may the sliding point cross into `area`?
@@ -45,10 +65,14 @@ struct MoverBehaviour {
     virtual void OnEdgeBlocked(const small::Vec3&) {}
     // Slot 13: sliding along the border stopped in a corner between edge directions a and b.
     virtual void OnCornerStop(const small::Vec3&, const small::Vec3&) {}
+    // Slot 14: advances the behaviour by `dt` seconds (Mover::Step).
+    virtual void Update(float) {}
     virtual small::Vec3 DesiredVelocity() { return {}; }           // slot 15 (space local)
     virtual void OnClientMotion() {}                               // slot 16
     virtual bool GetGoal(small3::GoalInfo*) { return false; }      // slot 17
     virtual void QueryMode(int32_t*) {}                            // slot 18
+    // Slot 20: the behaviour's agent targets `point` on `area` (the jump ignores it).
+    virtual void SetTargetPoint(const small::Vec3&, r23::WeakTarget*) {}
     // Puppet behaviour: the client's transform.
     virtual void SetPuppetPos(const small::Vec3&) {}               // slot 22
     virtual void SetPuppetRot(const small::Vec4&) {}               // slot 23
@@ -57,11 +81,21 @@ struct MoverBehaviour {
     virtual bool IsFast() { return false; }                        // slot 23
     // Walker behaviour:
     virtual void Stop(const replay::StopSpec&) {}                  // slot 24
+    // Slot 23: start walking to `goal` with `range` as the arrival settings.
+    virtual void SetWalkGoal(const WalkGoal&, const r8::RangeSettings&) {}
+    // Slot 25: the walker came to rest at the end of its walk (NOTE: name inferred from the
+    // custom link approach, which waits for it).
+    virtual bool HasStopped() { return false; }
+    // Slot 26: the walker has no walk going on (state 0).
+    virtual bool IsIdle() { return false; }
+    // Slot 28: steering preparation before the step (Mover::PrepareStep).
+    virtual void PrepareStep(float) {}
     // Puppet behaviour: the mover's repulsor body was pushed (velocity, time step).
     virtual void OnRepulsorMove(const small::Vec3&, float) {}      // slot 24
     virtual void SetTarget(void*) {}                               // slot 27
     // Jumping behaviour (custom links):
     virtual bool HasLinkInfo() { return false; }                   // slot 25 (NOTE: name inferred)
+    virtual bool HasLanded() { return false; }                     // slot 23: the flight is over
     virtual void SetCustomLinkPos(const small::Vec3&) {}           // slot 26
     virtual void SetCustomLinkRot(const small::Vec4&) {}           // slot 27
     virtual bool IsInCustomLink() { return false; }                // slot 29
@@ -76,6 +110,15 @@ enum MoverFacing : int32_t {
     kFaceStrictlyDirectionOfTravel = 1,
     kFaceTargetPos = 2,
     kFaceDirection = 3,
+};
+
+// Arrival history record (Mover +0x474, debug only): where the mover came to rest, where it
+// started from, whether it was stopping, and how long ago (seconds, grown every step).
+struct ArrivalRecord {
+    small::Vec3 position_0{};
+    small::Vec3 start_C{};
+    bool wasStopping_18 = false;
+    float age_1C = 0;
 };
 
 // Movement modes stored at +0x2F4.

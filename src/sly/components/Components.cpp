@@ -29,6 +29,12 @@
 #include "sly/entity/Character.h"
 #include "sly/entity/EntityTuning.h"
 #include "sly/entity/SpawnDefs.h"
+#include "sly/entity/PhysicalEntity.h"
+#include "sly/entity/PropEntities.h"
+#include "sly/entity/PhysicsHooks.h"
+#include "sly/entity/EntityHits.h"
+#include "sly/physics/PhysicsQuery.h"
+#include "ape/anim/ApeAnimScript.h"
 
 #include <algorithm>
 #include <cmath>
@@ -430,9 +436,112 @@ VortexComponent::VortexComponent(const VortexComponentDesc* desc)
 // @func 0x002B098C VortexComponent::~VortexComponent (deleting)
 VortexComponent::~VortexComponent() = default;
 
-// TODO(0x002B0B10 VortexComponent::Update): pulls nearby physics bodies and
-// characters towards the owner.
-void VortexComponent::Update(float dt) { (void)dt; }
+namespace {
+constexpr uint32_t kTargetState_InVortex = 200;          // TargetableA state while held in the eye
+constexpr uint32_t kVortexHitReaction = 0x0020EE36u;
+constexpr uint32_t kVortexOwnerState_Caught = 0x1B0EEB27u;
+constexpr float kVortexEyeKnockback = 5.0f;
+constexpr float kVortexHeight = 4.0f;                    // the box reaches this far above the owner
+constexpr float kVortexMinDistance = 0.01f;
+constexpr float kVortexEyeRadius = 1.0f;
+constexpr float kVortexSwirl = 0.2f;
+constexpr int kVortexMaxEntities = 64;
+
+// Entity type bits the vortex looks at.
+constexpr uint32_t kType_Scripted = 1u << 1;
+constexpr uint32_t kType_Immune = 1u << 6;
+constexpr uint32_t kType_TargetableA = 1u << 8;
+constexpr uint32_t kType_Team9 = 1u << 9;
+constexpr uint32_t kType_NoDamage = 1u << 10;
+constexpr uint32_t kType_Physical = 1u << 13;
+
+bool VortexIgnores(const entity::Entity* owner, const entity::Entity* e)
+{
+    const uint32_t bits = e->typeBits[0];
+    if (bits & kType_Immune)
+        return true;
+    // Team 9 does not pull team 9, nor projectiles that pass through team 9.
+    if ((bits & kType_Team9) && owner && (owner->typeBits[0] & kType_Team9))
+        return true;
+    if ((bits & kType_Physical) && static_cast<const entity::PhysicalEntity*>(e)->ignoredTypeBit == 9)
+        return true;
+    return !(bits & kType_Scripted);
+}
+} // namespace
+
+// @func 0x002B0B10 VortexComponent::Update
+// Scripted entities inside the vortex (a box `radius` around the owner,
+// reaching 4 units up) are pulled in: the closer they are (t = 1 - distance
+// / radius) the harder, t^2 * strength towards the owner plus a swirl of
+// 0.2 * strength * t * (1 - t) about it in the outer half (t^2 * strength^2
+// inward in the inner half). A TargetableA already caught (state 200)
+// only swirls. In the eye (within one unit) a TargetableA is caught (state
+// 200, stopped, a knockback from the owner, whose script enters
+// 0x1B0EEB27); other entities not of type bit 10 are destroyed.
+void VortexComponent::Update(float dt)
+{
+    (void)dt;
+    if (radius <= 0.0f)
+        return;
+    const ape::Vec3 center = owner->transform.translation;
+    const ape::Vec3 boxMin = {center.x - radius, center.y, center.z - radius, 0.0f};
+    const ape::Vec3 boxMax = {center.x + radius, center.y + kVortexHeight, center.z + radius, 0.0f};
+    entity::Entity* found[kVortexMaxEntities];
+    const int count = physics::QueryAabbEntities(boxMin, boxMax, found, kVortexMaxEntities, false);
+
+    for (int i = 0; i < count; ++i) {
+        entity::Entity* e = found[i];
+        if (!e || VortexIgnores(owner, e))
+            continue;
+        auto* scripted = static_cast<entity::ScriptedEntity*>(e);
+        const float dx = center.x - e->transform.translation.x;
+        const float dz = center.z - e->transform.translation.z;
+        const float distance = std::sqrt(dx * dx + dz * dz);
+        const bool targetable = (e->typeBits[0] & kType_TargetableA) != 0;
+
+        if (distance < radius && distance > kVortexMinDistance) {
+            const float t = (radius - distance) / radius;
+            const ape::Vec3 inward = {dx / distance, 0.0f, dz / distance, 0.0f};
+            const ape::Vec3 around = {-inward.z, 0.0f, inward.x, 0.0f};
+            ape::Vec3 pull;
+            if (t < 0.5f) {
+                const float in = t * t * strength;
+                const float swirl = kVortexSwirl * strength * t * (1.0f - t);
+                pull = {inward.x * in + around.x * swirl, 0.0f, inward.z * in + around.z * swirl, 0.0f};
+            } else {
+                const float in = t * t * strength * strength;
+                pull = {inward.x * in, 0.0f, inward.z * in, 0.0f};
+            }
+            void* body = e->GetRenderObject();   // slot 36 hands out the rigid body
+            if (targetable && static_cast<entity::TargetableA*>(e)->GetTargetState() == int(kTargetState_InVortex)) {
+                const float swirl = kVortexSwirl * t * t * strength * strength;
+                pull = {around.x * swirl, 0.0f, around.z * swirl, 0.0f};
+            }
+            if (body)
+                entity::RigidBodyApplyImpulse(body, pull);
+        }
+
+        if (distance >= kVortexEyeRadius || scripted->IsDead())
+            continue;
+        if (targetable) {
+            auto* target = static_cast<entity::TargetableA*>(e);
+            if (target->GetTargetState() == int(kTargetState_InVortex))
+                continue;
+            target->SetTargetState(kTargetState_InVortex);
+            if (void* body = e->GetRenderObject())
+                entity::RigidBodySetLinearVelocity(body, {0.0f, 0.0f, 0.0f, 0.0f});
+            if (!owner->GetAnimScript())
+                continue;
+            entity::EntityHitRecord hit;
+            hit.SetKnockback(owner, kVortexHitReaction, 0, false, {0.0f, 0.0f, 0.0f, 0.0f}, kVortexEyeKnockback, 0.0f);
+            scripted->OnHitCategory3(hit);
+            if (auto* script = static_cast<ape::ApeAnimScriptInstance*>(owner->GetAnimScript()))
+                script->SetStateAndUpdate(kVortexOwnerState_Caught);
+        } else if (!(e->typeBits[0] & kType_NoDamage)) {
+            scripted->Damage(scripted->maxHealth, nullptr, 0);
+        }
+    }
+}
 
 // ===========================================================================
 // Scoring

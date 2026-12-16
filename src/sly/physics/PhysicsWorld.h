@@ -238,6 +238,9 @@ struct ContactPointEvent {
     // bodies' combined values are used.
     float friction = -1.0f;
     float restitution = -1.0f;
+    // Signed distance between the two surfaces at the contact point
+    // (hkContactPoint::getDistance): negative while the shapes penetrate.
+    float distance = 0.0f;
 };
 
 class ContactListener {
@@ -540,6 +543,24 @@ struct BodyContact {
     Body* other = nullptr;
 };
 
+// The contact points the solver is about to work on for one touching pair
+// (the points of an hkpSimpleConstraintContactMgr on the console). A solver
+// hook installed for one of the bodies may move, re-aim or add points and
+// scale how heavy each body appears to this contact before they are solved.
+struct SolverPoint {
+    ape::Vec3 position{ 0.0f, 0.0f, 0.0f, 0.0f };
+    ape::Vec3 normal{ 0.0f, 1.0f, 0.0f, 0.0f };   // from bodies[1] towards bodies[0]
+    float distance = 0.0f;                        // signed, negative while penetrating
+    bool added = false;                           // made by a hook, not by the collision
+};
+struct SolverContact {
+    Body* bodies[2] = { nullptr, nullptr };
+    std::vector<SolverPoint> points;
+    // Inverse-mass factors (hkpResponseModifier::setInvMassScalingForContact):
+    // above 1 a body yields more readily to this contact.
+    float invMassScale[2] = { 1.0f, 1.0f };
+};
+
 // -- the world ---------------------------------------------------------------------------
 
 class World {
@@ -582,6 +603,13 @@ public:
     bool HasPairFilter() const { return static_cast<bool>(m_pairFilter); }
     // FilterAccepts on the objects' filter words, then the pair filter.
     bool PairAccepts(const WorldObject& a, const WorldObject& b) const;
+
+    // Per-body contact solver hook: called during Step for every contact of
+    // `body` that is about to be solved, before any impulse is applied
+    // (`self` is the hooked body's index in contact.bodies). An empty hook
+    // removes it; a body leaving the world loses its hook.
+    using ContactSolverHook = std::function<void(World& world, int self, SolverContact& contact)>;
+    void SetContactSolverHook(Body* body, ContactSolverHook hook);
 
     // A fresh system group (the group filter's counter).
     uint32_t NewCollisionGroup() { return ++m_lastGroup; }
@@ -708,6 +736,7 @@ private:
     uint32_t m_lastGroup = 0;
     uint32_t m_layerMask[32];
     PairFilter m_pairFilter;
+    std::vector<std::pair<Body*, ContactSolverHook>> m_solverHooks;
     bool m_stepping = false;
 };
 

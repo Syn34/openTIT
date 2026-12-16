@@ -373,7 +373,9 @@ Phantom::Phantom(const Shape& shape, const ape::Matrix34& transform)
 // @func 0x0092B3B8 hkpSimpleShapePhantom::~hkpSimpleShapePhantom (deleting)
 Phantom::~Phantom()
 {
-    for (auto it = m_listeners.rbegin(); it != m_listeners.rend(); ++it)
+    // Listeners may remove themselves from the callback; work on a copy.
+    auto listeners = std::move(m_listeners);
+    for (auto it = listeners.rbegin(); it != listeners.rend(); ++it)
         if (it->second)
             it->second->PhantomDeleted(*this);
 }
@@ -600,6 +602,7 @@ void World::Remove(WorldObject* object)
             if (i < m_constraints.size() && m_constraints[i]->Involves(body))
                 RemoveConstraint(m_constraints[i]);
         m_bodies.erase(std::find(m_bodies.begin(), m_bodies.end(), body));
+        SetContactSolverHook(body, nullptr);
         m_touching.erase(std::remove_if(m_touching.begin(), m_touching.end(),
                                         [body](const auto& pair) { return pair.first == body || pair.second == body; }),
                          m_touching.end());
@@ -694,6 +697,7 @@ bool World::ResolveContact(Body& a, Body& b, std::vector<std::pair<const Body*, 
     event.bodies[0] = &a;
     event.bodies[1] = &b;
     event.normal = normal;
+    event.distance = -depth;
     event.position = VSub(a.CenterOfMass(), Scale(normal, a.m_shape.BoundingRadius()));
     ape::Vec3 relative = VSub(a.m_linearVelocity, b.m_linearVelocity);
     event.separatingVelocity = Dot(relative, normal);
@@ -702,36 +706,65 @@ bool World::ResolveContact(Body& a, Body& b, std::vector<std::pair<const Body*, 
     if (event.disabled)
         return true;
 
-    // Push the dynamic side(s) apart in proportion to their inverse masses.
-    float invA = a.IsDynamic() ? 1.0f / a.m_mass : 0.0f;
-    float invB = b.IsDynamic() ? 1.0f / b.m_mass : 0.0f;
-    float invSum = invA + invB;
+    // The pair's solver points: the collision's one point, then whatever the
+    // bodies' solver hooks make of it.
+    SolverContact contact;
+    contact.bodies[0] = &a;
+    contact.bodies[1] = &b;
+    SolverPoint point;
+    point.position = event.position;
+    point.normal = normal;
+    point.distance = -depth;
+    contact.points.push_back(point);
+    for (int self = 0; self < 2; ++self)
+        for (auto& hook : m_solverHooks)
+            if (hook.first == contact.bodies[self])
+                hook.second(*this, self, contact);
+
+    const float invA = a.IsDynamic() ? contact.invMassScale[0] / a.m_mass : 0.0f;
+    const float invB = b.IsDynamic() ? contact.invMassScale[1] / b.m_mass : 0.0f;
+    const float invSum = invA + invB;
     if (invSum <= 0.0f)
         return true;
-    a.m_transform.translation = VAdd(a.m_transform.translation, Scale(normal, depth * invA / invSum));
-    b.m_transform.translation = VSub(b.m_transform.translation, Scale(normal, depth * invB / invSum));
+    for (const SolverPoint& p : contact.points) {
+        // Push the dynamic side(s) apart in proportion to their inverse masses.
+        const float pointDepth = std::max(-p.distance, 0.0f);
+        a.m_transform.translation = VAdd(a.m_transform.translation, Scale(p.normal, pointDepth * invA / invSum));
+        b.m_transform.translation = VSub(b.m_transform.translation, Scale(p.normal, pointDepth * invB / invSum));
 
-    if (event.separatingVelocity >= 0.0f)
-        return true;   // already separating
-    float restitution = event.restitution >= 0.0f ? event.restitution : std::max(a.m_restitution, b.m_restitution);
-    float impulse = -(1.0f + restitution) * event.separatingVelocity / invSum;
-    ape::Vec3 normalImpulse = Scale(normal, impulse);
-    // Coulomb friction on the tangential part, limited by the normal impulse.
-    ape::Vec3 tangent = VSub(relative, Scale(normal, event.separatingVelocity));
-    float tangentSpeed = std::sqrt(Dot(tangent, tangent));
-    ape::Vec3 frictionImpulse = V(0.0f, 0.0f, 0.0f);
-    if (tangentSpeed > 1e-6f) {
-        float friction = event.friction >= 0.0f ? event.friction
-                                                : std::sqrt(std::max(a.m_friction, 0.0f) * std::max(b.m_friction, 0.0f));
-        float magnitude = std::min(friction * impulse, tangentSpeed / invSum);
-        frictionImpulse = Scale(tangent, -magnitude / tangentSpeed);
+        const ape::Vec3 relative = VSub(a.m_linearVelocity, b.m_linearVelocity);
+        const float approach = Dot(relative, p.normal);
+        if (approach >= 0.0f)
+            continue;   // already separating
+        float restitution = event.restitution >= 0.0f ? event.restitution : std::max(a.m_restitution, b.m_restitution);
+        float impulse = -(1.0f + restitution) * approach / invSum;
+        ape::Vec3 normalImpulse = Scale(p.normal, impulse);
+        // Coulomb friction on the tangential part, limited by the normal impulse.
+        ape::Vec3 tangent = VSub(relative, Scale(p.normal, approach));
+        float tangentSpeed = std::sqrt(Dot(tangent, tangent));
+        ape::Vec3 frictionImpulse = V(0.0f, 0.0f, 0.0f);
+        if (tangentSpeed > 1e-6f) {
+            float friction = event.friction >= 0.0f ? event.friction
+                                                    : std::sqrt(std::max(a.m_friction, 0.0f) * std::max(b.m_friction, 0.0f));
+            float magnitude = std::min(friction * impulse, tangentSpeed / invSum);
+            frictionImpulse = Scale(tangent, -magnitude / tangentSpeed);
+        }
+        ape::Vec3 total = VAdd(normalImpulse, frictionImpulse);
+        a.m_linearVelocity = VAdd(a.m_linearVelocity, Scale(total, invA));
+        b.m_linearVelocity = VSub(b.m_linearVelocity, Scale(total, invB));
+        a.Activate();
+        b.Activate();
     }
-    ape::Vec3 total = VAdd(normalImpulse, frictionImpulse);
-    a.m_linearVelocity = VAdd(a.m_linearVelocity, Scale(total, invA));
-    b.m_linearVelocity = VSub(b.m_linearVelocity, Scale(total, invB));
-    a.Activate();
-    b.Activate();
     return true;
+}
+
+void World::SetContactSolverHook(Body* body, ContactSolverHook hook)
+{
+    m_solverHooks.erase(std::remove_if(m_solverHooks.begin(), m_solverHooks.end(),
+                                       [body](const auto& entry) { return entry.first == body; }),
+                        m_solverHooks.end());
+    if (hook)
+        m_solverHooks.emplace_back(body, std::move(hook));
 }
 
 void World::Step(float dt)

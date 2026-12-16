@@ -386,4 +386,7 @@ void UnpauseGroups(uint32_t groupMask) {
     r8::ApiSynthUnlock();
 }
 
+float GroupVolume(int32_t group) { return g_groupVolumes[group]; }
+int32_t GroupParam(int32_t group) { return g_groupParams[group]; }
+
 }  // namespace snd::voice

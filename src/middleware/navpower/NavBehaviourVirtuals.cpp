@@ -1,0 +1,441 @@
+// Virtual methods of the mover behaviours (walker, deferring, move-in-direction, puppet)
+// that the mover's step drives through navpower::MoverBehaviour. Several of these are
+// tagged on the per-slot views elsewhere (AgentBehaviour4/8::SetTarget, AgentState
+// getters, OriginBehavior / VirtualOriginBehavior::TransformAtOrigin, StoredPose::ToMatrix);
+// the overrides here are the same jobs on the real behaviour classes.
+#include "middleware/navpower/NavRound23.h"
+#include "middleware/navpower/NavMoverTypes.h"
+#include "middleware/navpower/NavSweepPrune.h"
+#include "middleware/navpower/NavSmall2.h"
+#include "middleware/navpower/NavReplaySpecs.h"
+#include "middleware/navpower/NavMover.h"
+#include "middleware/navpower/NavSmall.h"
+#include "middleware/navpower/NavRound8.h"
+
+#include <cmath>
+
+namespace navpower::r23 {
+
+Vec3 BehaviourAgent::ProbedPosition() const {
+    const Vec3& p = point_10.position_4;
+    if (!probe_14C) return p;
+    const Vec3& o = probe_14C->offset_10;
+    return {p.x + o.x, p.y + o.y, p.z + o.z};
+}
+
+// @func 0x00686F08 BehaviourAgent::UpdateGroundProbe
+void BehaviourAgent::UpdateGroundProbe(float dt) {
+    if (!probe_14C) return;
+    const area::Area* area = point_10.area_10 ? reinterpret_cast<const area::Area*>(point_10.area_10->target_0) : nullptr;
+    probe_14C->Step(dt, PlanLayer(), area, point_10.position_4, contact_7C.EffectiveUp());
+}
+
+// ---- walker ------------------------------------------------------------------------------
+void WalkerBehavior::GetTransform(small3::Mat44* out) { agent_4->contact_7C.TransformAt(startPos_8, *out); }
+
+void WalkerBehavior::SetTargetPoint(const Vec3& point, WeakTarget* area) { agent_4->targets_64->SetFirst(point, area); }
+
+// TODO(0x0069C748 WalkerBehavior::Update)  needs 0x6927B8, 0x694BD8, 0x64D818
+void WalkerBehavior::Update(float) {}
+
+// TODO(0x006987B8 WalkerBehavior::SetWalkGoal)
+void WalkerBehavior::SetWalkGoal(const navpower::WalkGoal&, const r8::RangeSettings&) {}
+
+// TODO(0x0069B4B8 WalkerBehavior::PrepareStep)  steering; 14 callees still to port
+void WalkerBehavior::PrepareStep(float) {}
+
+// ---- deferring ---------------------------------------------------------------------------
+Vec3 DeferringBehaviorObject::Position() { return agent_8->ProbedPosition(); }
+
+void DeferringBehaviorObject::GetTransform(small3::Mat44* out) {
+    agent_8->contact_7C.TransformAt(agent_8->ProbedPosition(), *out);
+}
+
+void DeferringBehaviorObject::SetTargetPoint(const Vec3& point, WeakTarget* area) {
+    agent_8->targets_64->SetFirst(point, area);
+}
+
+// Per-pair repulsion accelerations (RepulsionAccelerationTune: initial, outer cushion,
+// inner cushion) indexed by [own repulsor type][other repulsor type].
+// NOTE: a table owned by the NavPower system object (+8 -> +0x10 -> +0x2C) in the original;
+// not set up in the port, so the tune's own values and the bulk share are used.
+const float (*g_repulsionAccelTable)[16][3] = nullptr;
+
+namespace {
+Vec3 Add3(const Vec3& a, const Vec3& b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
+Vec3 Sub3(const Vec3& a, const Vec3& b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+Vec3 Mul3(const Vec3& a, float k) { return {a.x * k, a.y * k, a.z * k}; }
+float Dot3(const Vec3& a, const Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+// Radius plus both cushions.
+float FullExtent(const replay::MoverTune& t) { return t.radius_8.radius + t.radius_8.outerCushion + t.radius_8.innerCushion; }
+float FullExtent(const sap::Body& b) { return b.radius_28 + b.field_2C + b.field_30; }
+// Top speed of the agent's mover (tune speed x speed scale x further scale x follow weight).
+float MaxSpeed(const BehaviourAgent& agent) {
+    return agent.tune_4->speed_0 * agent.SpeedScale() * agent.FollowSpeedScale();
+}
+// The mover owning a body. NOTE: in the port a body's handle is its mover (or null).
+navpower::Mover* MoverOfBody(const sap::Body& body) {
+    return static_cast<navpower::Mover*>(const_cast<void*>(body.handle_58));
+}
+}  // namespace
+
+// @func 0x006BAA50 DeferringBehaviorObject::ReturnTo
+bool DeferringBehaviorObject::ReturnTo(const Vec3& point) {
+    agent_8->targets_64->SetSecond(point, nullptr);
+    if (!agent_8->targets_64->HasPath()) return false;
+    const Vec3 end = *agent_8->targets_64->ResolvedSecondPoint();
+    navpower::WalkGoal goal;
+    goal.from_0 = end;
+    goal.to_C = end;
+    goal.face_18 = false;
+    goal.faceDir_1C = {};
+    goal.faceToleranceDegrees_28 = 180.0f;
+    goal.atLinkAlready_2C = false;
+    r8::RangeSettings range;
+    range.Init();
+    range.range_0 = tune_C->tetherDist_BC;
+    returner_14->SetWalkGoal(goal, range);
+    return true;
+}
+
+// @func 0x006BAB68 DeferringBehaviorObject::SetState
+void DeferringBehaviorObject::SetState(int32_t state) {
+    if (state == state_4) return;
+    if (state >= 2) {
+        small3::Mat44 here;
+        GetTransform(&here);
+        auto* walker = NewWalkerBehavior(reinterpret_cast<const uint8_t*>(&here), agent_8);
+        returner_14 = walker;
+        walker->TakeClientMotion(velocity_18, {here.m[0][0], here.m[0][1], here.m[0][2]});
+        if (ReturnTo(position_24)) state_4 = 2;
+        return;
+    }
+    velocity_18 = small::g_defaultVector;
+    delete returner_14;
+    returner_14 = nullptr;
+    if (owned_10) owned_10->Destroy();
+    owned_10 = nullptr;
+    state_4 = state;
+    if (state == 0) startPosition_30 = Position();
+}
+
+// @func 0x006BB4D4 DeferringBehaviorObject::RepulsionAcceleration
+Vec3 DeferringBehaviorObject::RepulsionAcceleration(float dt) {
+    sap::Body* self = agent_8->repulsor_60;
+    if (!self) return small::g_defaultVector;
+    spatial::PodArray<sap::Body*> others;
+    others.category = g_behaviourCategory;
+    self->CollectOverlaps(others, true);
+    const replay::MoverTune& tune = *tune_C;
+    const float (*row)[3] = g_repulsionAccelTable ? g_repulsionAccelTable[tune.repulsorType_20] : nullptr;
+    const Vec3 pos = Position();
+
+    Vec3 acc{0, 0, 0};
+    bool pushed = false;
+    for (int32_t i = 0; i < others.count; ++i) {
+        const sap::Body& other = *others.data[i];
+        const Vec3 d = Sub3(pos, other.position_10);
+        const float dist = std::sqrt(Dot3(d, d));
+        if (!(dist > 0.0f)) continue;
+        const float reach = FullExtent(tune) + FullExtent(other);
+        if (dist >= reach) continue;
+        const float penetration = reach - dist;
+        // A body that was already there only counts once it presses in deeper.
+        bool known = false;
+        for (int32_t k = 0; k < list_5C.count; ++k) {
+            const refs::RefBlock* ref = list_5C.data[k].ref.block;
+            if (ref && ref->object_0 && static_cast<const void*>(ref->object_0) == &other) {
+                known = list_5C.data[k].penetration * 1.01f >= penetration;
+                break;
+            }
+        }
+        if (known) continue;
+
+        const float ownAccel[3] = {tune.initialAcc_DC, tune.outerCushionAcc_E0, tune.innerCushionAcc_E4};
+        const float* accel = row ? row[other.field_38] : ownAccel;  // initial, outer, inner
+        const Vec3 dir = Mul3(d, 1.0f / dist);
+        const float outerPush = small2::RampValue(penetration, 0.0f, tune.radius_8.outerCushion, accel[1]);
+        const float innerStart = reach - (tune.radius_8.outerCushion + other.field_2C);
+        const float innerPush = small2::RampValue(innerStart - dist, 0.0f, tune.radius_8.innerCushion, accel[2]);
+        // Damping from the stiffness of the cushion we are in.
+        const float stiffness = dist > innerStart
+                                    ? accel[1] / std::max(tune.radius_8.outerCushion, 1.0842022e-19f)
+                                    : accel[2] / std::max(tune.radius_8.innerCushion, 1.0842022e-19f);
+        const float damping = std::sqrt(stiffness);
+        const float share = row ? 1.0f : other.bulk_34 / (self->bulk_34 + other.bulk_34);
+        const float closing = Dot3(dir, Sub3(other.velocity_1C, velocity_18));
+        const float push = share * (outerPush + accel[0] + innerPush + damping * 0.7f * closing);
+        // NOTE: the multiplier scales the running sum, as in the original.
+        acc = Mul3(Add3(acc, Mul3(dir, push)), other.field_3C);
+        pushed = true;
+    }
+    if (pushed)
+        timeSincePushed_3C = 0;
+    else
+        timeSincePushed_3C += dt;
+    others.Release();
+    return acc;
+}
+
+// @func 0x006BB9D0 DeferringBehaviorObject::BrakeAcceleration
+Vec3 DeferringBehaviorObject::BrakeAcceleration() const {
+    const float maxSpeed = MaxSpeed(*agent_8);
+    if (!(maxSpeed > 0.0f)) return small::g_defaultVector;
+    const float speed = std::sqrt(Dot3(velocity_18, velocity_18));
+    const Vec3 dir = Mul3(velocity_18, speed > 1.0842022e-19f ? 1.0f / speed : 0.0f);
+    // Gentle unless over speed, recently pushed or just started.
+    float strength = speed > maxSpeed ? 1.0f : 0.1f;
+    if (timeSincePushed_3C > 0.1f) strength = 1.0f;
+    if (age_44 < 1.0f) strength = 1.0f;
+    return Mul3(dir, -strength * tune_C->cruiseAcc_18 * (speed / maxSpeed));
+}
+
+// @func 0x006BC290 DeferringBehaviorObject::Drift
+void DeferringBehaviorObject::Drift(float dt) {
+    BehaviourAgent& agent = *agent_8;
+    const replay::MoverTune& tune = *tune_C;
+    const navpower::Mover& mover = navpower::MoverOf(agent);
+    const Vec3 push = Add3(Add3(RepulsionAcceleration(dt), mover.externalForce_2CC), mover.followOffset_2A8);
+    velocity_18 = Add3(velocity_18, Mul3(push, dt));
+
+    const float speed = std::sqrt(Dot3(velocity_18, velocity_18));
+    if (speed > 1.0842022e-19f) {
+        Vec3 decel = BrakeAcceleration();
+        if (timeSincePushed_3C > 0.1f || age_44 < 1.0f)
+            decel = Add3(decel, Mul3(velocity_18, -tune.startStopAcc_1C / speed));
+        // Never brake past standstill.
+        const float limit = speed / dt;
+        const float size = std::sqrt(Dot3(decel, decel));
+        if (limit < size) decel = Mul3(decel, limit / size);
+        velocity_18 = Add3(velocity_18, Mul3(decel, dt));
+    } else {
+        velocity_18 = {0, 0, 0};
+    }
+
+    // Beyond the tether distance: no more drifting away.
+    const Vec3& normal = agent.point_10.normal_14;
+    Vec3 toTether = Sub3(position_24, Position());
+    toTether = Sub3(toTether, Mul3(normal, Dot3(toTether, normal)));
+    const float away = std::sqrt(Dot3(toTether, toTether));
+    if (tune.tetherDist_BC < away) {
+        const Vec3 back = Mul3(toTether, away > 1.0842022e-19f ? 1.0f / away : 0.0f);
+        const float along = Dot3(back, velocity_18);
+        if (along < 0.0f) velocity_18 = Sub3(velocity_18, Mul3(back, along));
+    }
+    const float newSpeed = std::sqrt(Dot3(velocity_18, velocity_18));
+    const float maxSpeed = MaxSpeed(agent) * tune.maxSpeedFraction_4;
+    if (newSpeed > maxSpeed && newSpeed > 1.0842022e-19f) velocity_18 = Mul3(velocity_18, maxSpeed / newSpeed);
+
+    agent.point_10.Slide(tune.clientMotion_FC ? vector_48 : velocity_18, dt);
+    agent.targets_64->SetFirst(position_24, nullptr);
+    small3::Mat44 here;
+    GetTransform(&here);
+    const Vec3 pos{here.m[3][0], here.m[3][1], here.m[3][2]};
+    const Vec3 ahead{pos.x + here.m[0][0] * 100.0f, pos.y + here.m[0][1] * 100.0f, pos.z + here.m[0][2] * 100.0f};
+    agent.contact_7C.TurnTowardsFacing(pos, velocity_18, dt, ahead, agent.ForceClientMotion());
+    agent.UpdateGroundProbe(dt);
+}
+
+// @func 0x006BCC44 DeferringBehaviorObject::RecordContacts
+void DeferringBehaviorObject::RecordContacts() {
+    sap::Body* self = agent_8->repulsor_60;
+    if (!self) return;
+    spatial::PodArray<sap::Body*> others;
+    others.category = g_behaviourCategory;
+    self->CollectOverlaps(others, true);
+    for (int32_t i = 0; i < others.count; ++i) {
+        sap::Body* other = others.data[i];
+        const float penetration = FullExtent(*tune_C) + FullExtent(*other) -
+                                  std::sqrt(Dot3(Sub3(self->position_10, other->position_10),
+                                                 Sub3(self->position_10, other->position_10)));
+        if (!(penetration > 0.0f)) continue;
+        HeldRef entry{};
+        entry.ref.InitFromObject(reinterpret_cast<refs::ObjectWithBlock*>(other));  // block at +4
+        entry.penetration = penetration;
+        list_5C.PushBack(entry);  // the entry's reference moves into the list
+    }
+    others.Release();
+}
+
+// @func 0x006BBE80 DeferringBehaviorObject::PruneContacts
+void DeferringBehaviorObject::PruneContacts() {
+    sap::Body* self = agent_8->repulsor_60;
+    if (!self) return;
+    spatial::PodArray<sap::Body*> others;
+    others.category = g_behaviourCategory;
+    self->CollectOverlaps(others, true);
+    int32_t i = 0;
+    while (i < list_5C.count) {
+        HeldRef& entry = list_5C.data[i];
+        const refs::RefBlock* ref = entry.ref.block;
+        const sap::Body* body = nullptr;
+        if (ref && ref->object_0) {
+            for (int32_t k = 0; k < others.count && !body; ++k)
+                if (static_cast<const void*>(others.data[k]) == static_cast<const void*>(ref->object_0)) body = others.data[k];
+        }
+        if (body) {
+            const Vec3 d = Sub3(self->position_10, body->position_10);
+            const float penetration = FullExtent(*tune_C) + FullExtent(*body) - std::sqrt(Dot3(d, d));
+            if (entry.penetration > penetration) entry.penetration = penetration;
+            if (penetration > 0.0f) {
+                ++i;
+                continue;
+            }
+        }
+        // Gone or no longer touching: remove the entry, shifting the rest down.
+        entry.ref.Release();
+        for (int32_t k = i; k + 1 < list_5C.count; ++k) list_5C.data[k] = list_5C.data[k + 1];
+        list_5C.data[list_5C.count - 1].ref.block = nullptr;
+        --list_5C.count;
+    }
+    others.Release();
+}
+
+// @func 0x006BD3F4 DeferringBehaviorObject::Update
+// Without a tether distance the agent just turns and probes the ground. With one it is
+// pushed around by repulsors (drifting, state 1) and, after the tune's return delay,
+// walks back to its tether point (state 2), giving up the walk when it is done or keeps
+// running into other movers.
+void DeferringBehaviorObject::Update(float dt) {
+    BehaviourAgent& agent = *agent_8;
+    const replay::MoverTune& tune = *tune_C;
+    if (tune.tetherDist_BC == 0.0f) {
+        small3::Mat44 here;
+        GetTransform(&here);
+        const Vec3 pos{here.m[3][0], here.m[3][1], here.m[3][2]};
+        const Vec3 ahead{pos.x + here.m[0][0] * 100.0f, pos.y + here.m[0][1] * 100.0f, pos.z + here.m[0][2] * 100.0f};
+        agent.contact_7C.TurnTowardsFacing(pos, velocity_18, dt, ahead, agent.ForceClientMotion());
+        agent.UpdateGroundProbe(dt);
+        return;
+    }
+
+    if (sap::Body* self = agent.repulsor_60) {
+        // Movers we overlap share our "bumped" timer.
+        navpower::Mover* me = MoverOfBody(*self);
+        spatial::PodArray<sap::Body*> others;
+        others.category = g_behaviourCategory;
+        self->CollectOverlaps(others, true);
+        for (int32_t i = 0; i < others.count; ++i)
+            if (navpower::Mover* other = MoverOfBody(*others.data[i]); other && me) me->SyncTimerWhenOverlapping(*other);
+        others.Release();
+    }
+
+    if (state_4 == 0) {
+        Vec3 moved = Sub3(Position(), startPosition_30);
+        const Vec3& normal = agent.point_10.normal_14;
+        moved = Sub3(moved, Mul3(normal, Dot3(moved, normal)));
+        if (FullExtent(tune) < std::sqrt(Dot3(moved, moved))) SetState(1);
+    } else if (state_4 == 1) {
+        if (idleTime_40 > tune.returnDelay_C0) SetState(2);
+    } else {
+        if (returner_14->IsIdle() ||
+            small::GetSystemTimeScale() - navpower::MoverOf(agent).timer_2C8 < 0.25f)
+            SetState(0);
+    }
+
+    idleTime_40 += dt;
+    age_44 += dt;
+    pruneTimer_58 += dt;
+    if (age_44 > 1.0f && !contactsRecorded_54) {
+        RecordContacts();
+        contactsRecorded_54 = 1;
+    }
+    if (pruneTimer_58 > 2.0f) {
+        PruneContacts();
+        pruneTimer_58 = 0;
+    }
+    if (state_4 <= 1) {
+        Drift(dt);
+        const float speed = std::sqrt(Dot3(velocity_18, velocity_18));
+        if (MaxSpeed(agent) * 0.01f < speed) idleTime_40 = 0;
+        return;
+    }
+    returner_14->PrepareStep(dt);
+    returner_14->Update(dt);
+    idleTime_40 = 0;
+}
+
+// ---- move in direction -------------------------------------------------------------------
+Vec3 MoveInDirectionBehaviorObject::Position() { return agent_4->ProbedPosition(); }
+
+void MoveInDirectionBehaviorObject::GetTransform(small3::Mat44* out) {
+    agent_4->contact_7C.TransformAt(agent_4->ProbedPosition(), *out);
+}
+
+void MoveInDirectionBehaviorObject::SetTargetPoint(const Vec3& point, WeakTarget* area) {
+    agent_4->targets_64->SetFirst(point, area);
+}
+
+namespace {
+Vec3 Normalized(const Vec3& v) {
+    const float len = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+    const float k = len > 1.0842022e-19f ? 1.0f / len : 0.0f;
+    return {v.x * k, v.y * k, v.z * k};
+}
+float Length(const Vec3& v) { return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z); }
+}  // namespace
+
+// @func 0x006BF63C MoveInDirectionBehaviorObject::IsBlockedAhead
+bool MoveInDirectionBehaviorObject::IsBlockedAhead() {
+    sap::Body* self = agent_4->repulsor_60;
+    if (!self) return false;
+    spatial::PodArray<sap::Body*> others;
+    others.category = g_behaviourCategory;
+    self->CollectOverlaps(others, true);
+    const Vec3 pos = Position();
+    const replay::MoverTune& tune = *agent_4->tune_4;
+    const Vec3 dir = tune.clientMotion_FC ? Normalized(vector_2C) : direction_8;
+    bool blocked = false;
+    for (int32_t i = 0; i < others.count && !blocked; ++i) {
+        const sap::Body& other = *others.data[i];
+        const Vec3 d{pos.x - other.position_10.x, pos.y - other.position_10.y, pos.z - other.position_10.z};
+        if (-(d.x * dir.x + d.y * dir.y + d.z * dir.z) <= 0.0f) continue;  // not in front
+        const float dist = Length(d);
+        const float reach = flags_24.b ? tune.radius_8.radius + other.radius_28
+                                       : tune.radius_8.radius + tune.radius_8.outerCushion + tune.radius_8.innerCushion +
+                                             other.radius_28 + other.field_2C + other.field_30;
+        blocked = dist > 0.0f && reach > dist;
+    }
+    others.Release();
+    return blocked;
+}
+
+// @func 0x006BF8A8 MoveInDirectionBehaviorObject::Update
+// Slides the agent along its direction (client velocity with client motion) unless it is
+// set to stop when blocked and something is in the way; keeps the velocity, turns the
+// contact towards a point far ahead and steps the ground probe.
+void MoveInDirectionBehaviorObject::Update(float dt) {
+    BehaviourAgent& agent = *agent_4;
+    Vec3 dir = direction_8;
+    const Vec3 before = agent.point_10.position_4;
+    if (flags_24.a && IsBlockedAhead()) {
+        blockedTime_28 += dt;
+    } else {
+        float distance = dt * speed_14;
+        if (agent.tune_4->clientMotion_FC) {
+            distance = dt * Length(vector_2C);
+            dir = Normalized(vector_2C);
+        }
+        blockedTime_28 = 0;
+        agent.point_10.Slide(dir, distance);
+    }
+    agent.targets_64->SetFirst(agent.point_10.position_4, nullptr);
+    const Vec3& after = agent.point_10.position_4;
+    vector_18 = {(after.x - before.x) / dt, (after.y - before.y) / dt, (after.z - before.z) / dt};
+
+    const Vec3 pos = Position();
+    const float far = 100.0f * small2::GetCurrentContextValue();
+    const Vec3 ahead{pos.x + dir.x * far, pos.y + dir.y * far, pos.z + dir.z * far};
+    agent.contact_7C.TurnTowardsFacing(pos, vector_18, dt, ahead, agent.ForceClientMotion());
+    agent.UpdateGroundProbe(dt);
+}
+
+// ---- puppet ------------------------------------------------------------------------------
+void PuppetBehavior::GetTransform(small3::Mat44* out) { small3::BuildTransform(*out, rotation_18, position_C); }
+
+void PuppetBehavior::SetTargetPoint(const Vec3& point, WeakTarget* area) {
+    // NOTE: the puppet's agent block is the mover's agent part (BehaviourAgent).
+    reinterpret_cast<BehaviourAgent*>(agent_8)->targets_64->SetFirst(point, area);
+}
+
+}  // namespace navpower::r23

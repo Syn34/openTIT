@@ -113,8 +113,11 @@ struct EntityHitRecord {
         uint32_t group;                  // +0x64 collision group of the blast's owner
     };
     struct Projectile {                  // category 4
-        uint32_t field_20[5];
+        ape::Vec3 direction;             // +0x20 contact normal towards the projectile
+        float impactSpeed;               // +0x30 closing speed along the normal
         float damage;                    // +0x34
+        const void* otherCollidable;     // +0x38 the receiver's collidable that was hit
+        bool flag3C;                     // +0x3C PhysicalEntityDef::kDefFlag_HitFlag3C
     };
     union {
         Knockback knock;

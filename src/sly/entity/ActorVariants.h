@@ -132,13 +132,18 @@ public:
     explicit SignalActor(const objects::SignalActorInstanceDesc& desc);
 
     bool Update(float dt) override;                          // slot 4
+    // Slot 5: the players standing on the part's body weigh it down; their
+    // weight turns the part about the definition's direction and fills the
+    // signal's progress (0x001B0AC0).
+    bool PostUpdate(float dt) override;
 
     void* partBody = nullptr;            // 0x1A8
     // 0x1AC/0x1B0 the script's float variables, looked up on the first update.
     ape::ApeAnimScriptVar* progressVar = nullptr;   // 0x1AC
-    ape::ApeAnimScriptVar* field_1B0 = nullptr;     // 0x1B0 NOTE: only cleared here
-    uint32_t field_1B4 = 0, field_1B8 = 0;
-    float field_1BC = 3.4028235e38f;     // 0x1BC the part's field_60[2]
+    ape::ApeAnimScriptVar* tiltVar = nullptr;       // 0x1B0 tilt / maxWeight
+    float spinAngle = 0.0f;              // 0x1B4 radians the part has turned
+    float tilt = 0.0f;                   // 0x1B8 turning speed, follows the weight
+    float maxWeight = 3.4028235e38f;     // 0x1BC the part's field_60[2]
     float progress = 0.0f;               // 0x1C0 NOTE: compared against field_1C4
     float field_1C4 = 0.0f;              // 0x1C4 placement field_F0[0] (radians)
     float field_1C8 = 0.0f;              // 0x1C8 placement field_F0[1] (radians)

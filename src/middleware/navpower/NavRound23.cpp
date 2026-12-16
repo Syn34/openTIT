@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <new>
 #include <utility>
 #include <vector>
@@ -28,6 +29,8 @@ namespace navpower::r23 {
 namespace {
 constexpr float kDegToRad = 3.14159265f / 180.0f;
 float Dot(const Vec3& a, const Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+Vec3 NormalizedOrZero(const Vec3& v);
+Vec3 Cross(const Vec3& a, const Vec3& b);
 }  // namespace
 
 // @func 0x0066E2C8 QuatFromAxisAngle
@@ -566,6 +569,37 @@ WalkerBehavior::WalkerBehavior(const uint8_t* start, BehaviourAgent* agent) : ag
     if (agent_4->repulsor_60) agent_4->repulsor_60->field_70 = 0;
 }
 
+// @func 0x00690A80 WalkerBehavior::~WalkerBehavior
+// @func 0x00690F34 WalkerBehavior::~WalkerBehavior (deleting destructor)
+WalkerBehavior::~WalkerBehavior() {
+    BehaviourAgent& agent = *agent_4;
+    if (agent.repulsor_60) agent.repulsor_60->field_70 = 0;
+    SurfaceContact& contact = agent.contact_7C;
+    switch (agent.facing_6C) {
+        case kFaceDirectionOfTravel: contact.FaceDirectionOfTravel(); break;
+        case kFaceStrictlyDirectionOfTravel: contact.FaceStrictlyDirectionOfTravel(); break;
+        case kFaceTargetPos: contact.FacePoint(agent.facingPoint_70); break;
+        case kFaceDirection: contact.FaceFixedDirection(agent.facingPoint_70); break;
+        default: break;
+    }
+    delete frames_58;
+    frames_58 = nullptr;
+    list_5C.Release();
+    if (buffer_264) r8::Memory().Free(buffer_264);
+    buffer_264 = nullptr;
+    list_2C4.Release();
+    list_2B4.Release();
+    list_254.Release();
+    list_244.Release();
+    if (buffer_110) r8::Memory().Free(buffer_110);
+    for (WalkerSlot* slot : {&slotB_E0, &slotA_B8}) {
+        if (slot->proxy_20) ReleaseWeakProxy(slot->proxy_20);
+        slot->proxy_20 = nullptr;
+        if (slot->ref_1C.block) slot->ref_1C.Release();
+    }
+}
+void WalkerBehavior::operator delete(void* p) { r8::Memory().Free(p); }
+
 // @func 0x0068DDCC WalkerBehavior::SetState
 void WalkerBehavior::SetState(int32_t state) {
     BehaviourAgent& agent = *agent_4;
@@ -632,6 +666,196 @@ void WalkerBehavior::BeginArrival() {
     flags_128[1] = 0;
     flag_164 = 1;
     SetState(3);
+}
+
+bool WalkerBehavior::FacingNeedsArrival(const Vec3& heading) const {
+    const BehaviourAgent& agent = *agent_4;
+    const float speed = std::sqrt(Dot(velocity_14, velocity_14));
+    const float slow = agent.tune_4->speed_0 * agent.SpeedScale() * agent.FollowSpeedScale() * 0.1f;
+    if (slow >= speed) return false;
+    const Vec3 forward = agent.contact_7C.DirectionAtAngle();
+    const float cosine = std::clamp(Dot(heading, forward), -1.0f, 1.0f);
+    return std::acos(cosine) > agent.tune_4->whenMovingAngle_C4 * kDegToRad;
+}
+void WalkerBehavior::QueueFacingAfterTurn(int32_t kind, const Vec3& value) {
+    flags_13C[0] = 0;
+    flags_13C[1] = 1;
+    facingAfterTurn_140 = kind;
+    facingAfterTurnValue_144 = value;
+}
+void WalkerBehavior::DeferFacingUntilArrived(int32_t kind, const Vec3& value) {
+    flags_128[0] = flags_128[1] = 1;
+    facingAfterArrival_12C = kind;
+    facingAfterArrivalValue_130 = value;
+    if (state_120 != 3) SetState(3);
+}
+
+void WalkerBehavior::OrientAlongTravel(bool strict) {
+    const int32_t kind = strict ? kFaceStrictlyDirectionOfTravel : kFaceDirectionOfTravel;
+    if (state_120 == 4) {
+        flags_13C[0] = 0;
+        flags_13C[1] = 1;
+        facingAfterTurn_140 = kind;
+        return;
+    }
+    // Heading towards the walker's local target (field_30, placed through its frame).
+    static const small3::Mat44 kIdentity{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
+    const small3::Mat44& frame = frames_58 ? frames_58->frames_BE8[frames_58->current_1368] : kIdentity;
+    const Vec3 target = small3::TransformPoint(frame, field_30);
+    const Vec3 pos = Position();
+    Vec3 d{target.x - pos.x, target.y - pos.y, target.z - pos.z};
+    const float len = std::sqrt(Dot(d, d));
+    const float inv = len >= 1.0842022e-19f ? 1.0f / len : 0.0f;
+    d = {d.x * inv, d.y * inv, d.z * inv};
+    if (state_120 == 2 && FacingNeedsArrival(d)) {
+        flags_128[0] = flags_128[1] = 1;
+        facingAfterArrival_12C = kind;
+        SetState(3);
+        return;
+    }
+    SurfaceContact& contact = agent_4->contact_7C;
+    if (strict)
+        contact.FaceStrictlyDirectionOfTravel();
+    else
+        contact.FaceDirectionOfTravel();
+}
+
+// @func 0x00698F58 WalkerBehavior::OrientInDirectionOfTravel
+void WalkerBehavior::OrientInDirectionOfTravel() { OrientAlongTravel(false); }
+
+// @func 0x00699A34 WalkerBehavior::OrientStrictlyInDirectionOfTravel
+void WalkerBehavior::OrientStrictlyInDirectionOfTravel() { OrientAlongTravel(true); }
+
+// @func 0x00699718 WalkerBehavior::OrientTowardsTargetPos
+void WalkerBehavior::OrientTowardsTargetPos(const Vec3& point) {
+    if (state_120 == 4) return QueueFacingAfterTurn(kFaceTargetPos, point);
+    const Vec3 pos = Position();
+    Vec3 d{point.x - pos.x, point.y - pos.y, point.z - pos.z};
+    const float len = std::sqrt(Dot(d, d));
+    const float inv = len >= 1.0842022e-19f ? 1.0f / len : 0.0f;
+    d = {d.x * inv, d.y * inv, d.z * inv};
+    if (state_120 == 2 && FacingNeedsArrival(d)) return DeferFacingUntilArrived(kFaceTargetPos, point);
+    agent_4->contact_7C.FacePoint(point);
+}
+
+// @func 0x006913F8 WalkerBehavior::OrientInDirection
+void WalkerBehavior::OrientInDirection(const Vec3& dir) {
+    if (state_120 == 4) return QueueFacingAfterTurn(kFaceDirection, dir);
+    if (state_120 == 2 && FacingNeedsArrival(dir)) return DeferFacingUntilArrived(kFaceDirection, dir);
+    agent_4->contact_7C.FaceFixedDirection(dir);
+}
+
+// @func 0x006906F4 WalkerBehavior::TakeClientMotion
+void WalkerBehavior::TakeClientMotion(const Vec3& velocity, const Vec3& heading) {
+    BehaviourAgent& agent = *agent_4;
+    velocity_14 = velocity;
+    agent.contact_7C.FaceDirectionCopy(heading);
+    startPos_8 = agent.point_10.position_4;
+    if (agent.tune_4->startStopAcc_1C * (1.0f / 30.0f) >= std::sqrt(Dot(velocity_14, velocity_14)))
+        velocity_14 = {0, 0, 0};
+    Vec3 offset = small::g_defaultVector;
+    if (GroundProbe* probe = agent.probe_14C) {
+        const WeakProxy* area = agent.point_10.area_10;
+        probe->Probe(agent.PlanLayer(), area ? reinterpret_cast<const area::Area*>(area->target_0) : nullptr,
+                     agent.point_10.position_4, agent.contact_7C.EffectiveUp());
+        if (agent_4->probe_14C) offset = agent_4->probe_14C->offset_10;
+    }
+    const Vec3& pos = agent_4->point_10.position_4;
+    startPos_8 = {pos.x + offset.x, pos.y + offset.y, pos.z + offset.z};
+
+    delete frames_58;
+    frames_58 = nullptr;
+    list_5C.Release();
+    field_6C = field_78 = pos;
+    // NOTE: the original stores uninitialised values as the pending facings here.
+    flags_128[0] = flags_128[1] = 0;
+    facingAfterArrival_12C = facingAfterTurn_140 = 0;
+    facingAfterArrivalValue_130 = facingAfterTurnValue_144 = {0, 0, 0};
+    flags_13C[0] = flags_13C[1] = 0;
+    SetState(std::sqrt(Dot(velocity_14, velocity_14)) == 0.0f ? 0 : 3);
+}
+
+// @func 0x00696724 WalkerBehavior::TargetFrame
+// NOTE: the original also evaluates the contact transform first and discards it.
+void WalkerBehavior::TargetFrame(small3::Mat44& out) const {
+    const FrameHistory& window = *frames_58;
+    const int32_t last = static_cast<int32_t>(window.records_BB8.buffer_4.count) - 1;
+    const auto* area = static_cast<const area::Area* const*>(window.records_BB8.buffer_4.data)[last];
+    const Vec3& v0 = area->Corner(0);
+    const Vec3& v1 = area->Corner(1);
+    const Vec3& vk = area->Corner(area->NormalVertex());
+    const Vec3 normal = NormalizedOrZero(Cross({v1.x - v0.x, v1.y - v0.y, v1.z - v0.z},
+                                               {vk.x - v0.x, vk.y - v0.y, vk.z - v0.z}));
+    // Arrival direction in the window's unfolded space of that area, flattened.
+    const small3::Mat44& toLocal = window.frames_FA8[last];
+    small3::Mat34 rows;
+    for (int r = 0; r < 3; ++r)
+        for (int c = 0; c < 4; ++c) rows.m[r][c] = toLocal.m[r][c];
+    Vec3 forward = small3::TransformByRows(rows, NormalizedOrZero(field_88));
+    const float along = Dot(forward, normal);
+    forward = NormalizedOrZero({forward.x - normal.x * along, forward.y - normal.y * along,
+                                forward.z - normal.z * along});
+    const Vec3 side = NormalizedOrZero(Cross(normal, forward));
+    small3::BuildAffine(out, forward, side, normal, field_30);
+}
+
+// @func 0x00694764 FirstObstacleAlongRay
+// NOTE: the "no hit" distance is a NavPower runtime global (0x011AE4F0 + 4); the port uses
+// the same value as RayCircleEntry's miss distance.
+float FirstObstacleAlongRay(const Vec3& origin, const Vec3& dir, float radius, const SteeringObstacleList& list) {
+    const float length = std::sqrt(Dot(dir, dir));
+    const Vec3 d = NormalizedOrZero(dir);
+    const float start = Dot(d, origin);
+    float best = r18::g_rayMissDistance;
+    for (int32_t i = 0; i < list.count_4; ++i) {
+        const SteeringObstacle& o = list.data_0[i];
+        if (!(Dot(d, o.position_0) > start)) continue;  // behind
+        const float reach = o.radii_18[0] + o.radii_18[1] + o.radii_18[2] + radius;
+        const float t = r18::RayCircleEntry(origin, d, o.position_0, reach);
+        if (!(t < best)) continue;
+        if (length * 0.25f > std::sqrt(Dot(o.velocity_C, o.velocity_C))) {
+            best = t;
+            continue;
+        }
+        const Vec3 hit{origin.x + d.x * t, origin.y + d.y * t, origin.z + d.z * t};
+        const Vec3 toCentre = NormalizedOrZero({o.position_0.x - hit.x, o.position_0.y - hit.y, o.position_0.z - hit.z});
+        if (Dot(d, toCentre) > 0.7f) best = t;
+    }
+    return best;
+}
+
+// @func 0x0068E220 WalkerBehavior::CanEnterArea
+bool WalkerBehavior::CanEnterArea(const area::Area* area) {
+    int32_t count = 0;
+    const spatial::PodArray<uint32_t>* path = agent_4->targets_64->UpdatedAreaPath(&count);
+    if (!path) return false;
+    const auto word = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(area));  // path keeps 32-bit area words
+    if (count > 1 && path->data[1] == word) {
+        if (!frames_58) return true;
+        return frames_58->cursorIndex_1370 + 1 < static_cast<int32_t>(frames_58->cursorList_136C->buffer_4.count);
+    }
+    const replay::MoverTune& tune = *agent_4->tune_4;
+    if (!tune.allowDetour_B0) return false;
+    if (!small3::AgentAccepts(*reinterpret_cast<const small3::Filterable*>(area),
+                              *reinterpret_cast<const small3::QueryAgent*>(&tune)))
+        return false;
+    const spatial::RegionFilter filter{tune.obstacleMode_48, tune.obstacleBlockageFlags_4C, tune.areaUsageFlags_F8, 0};
+    const auto* goal = reinterpret_cast<const area::Area*>(static_cast<uintptr_t>(path->data[count - 1]));
+    return spatial::IsAreaReachableFromArea(*agent_4->space_0->Graphs()->table_4, area, goal, &filter);
+}
+
+// @func 0x00690414 WalkerBehavior::OnEdgeBlocked
+void WalkerBehavior::OnEdgeBlocked(const Vec3& outward) {
+    const float into = Dot(outward, velocity_14);
+    if (!(into > 0.0f)) return;
+    velocity_14 = {velocity_14.x - outward.x * into, velocity_14.y - outward.y * into,
+                   velocity_14.z - outward.z * into};
+    if (!agent_4->tune_4->enableUTurn_D8) return;
+    const float speed = std::sqrt(Dot(velocity_14, velocity_14));
+    if (small2::GetCurrentContextValue() * 0.001f > speed && state_120 == 2) {
+        RefreshFrames(false);
+        BeginArrival();
+    }
 }
 
 // @func 0x0068E3BC WalkerBehavior::RefreshFrames
@@ -769,6 +993,18 @@ Vec3 Cross(const Vec3& a, const Vec3& b) {
 }
 }  // namespace
 
+// @func 0x0068B5D0 SurfaceContact::HeadingAngleFrom
+float SurfaceContact::HeadingAngleFrom(const Vec3& dir) const {
+    const Vec3 up = EffectiveUp();
+    const Vec3 side = NormalizedOrZero(Cross(up, dir));
+    const Vec3 inPlane = NormalizedOrZero(Cross(side, Row(2)));
+    const float dirAngle = std::atan2(Dot(inPlane, Row(1)), Dot(inPlane, Row(0)));
+    constexpr float kTwoPi = 6.2831855f, kPi = 3.1415927f;
+    float d = (angle_C - dirAngle) / kTwoPi;
+    d = (d - std::floor(d)) * kTwoPi;
+    return d <= kPi ? d : d - kTwoPi;
+}
+
 // @func 0x0068B848 SurfaceContact::UpdateOrientation
 void SurfaceContact::UpdateOrientation() {
     const Vec3 dir = DirectionAtAngle();
@@ -818,14 +1054,14 @@ void SurfaceContact::FaceStrictlyDirectionOfTravel() { facingMode_8 = kFaceStric
 
 // @func 0x0068A7F8 SurfaceContact::FacePoint
 void SurfaceContact::FacePoint(const Vec3& point) {
-    field_14 = 0;
+    settled_14 = 0;
     facingMode_8 = kFaceTargetPos;
     facingPoint_5C = point;
 }
 
 // @func 0x0068A9EC SurfaceContact::FaceFixedDirection
 void SurfaceContact::FaceFixedDirection(const Vec3& dir) {
-    field_14 = 0;
+    settled_14 = 0;
     facingMode_8 = kFaceDirection;
     facingDir_68 = dir;
 }
@@ -1001,6 +1237,61 @@ void GroundProbe::Update(float dt, const area::PlanLayer* layer, const area::Are
     }
 }
 
+// @func 0x0068D0B8 GroundProbe::UpdateAsync
+void GroundProbe::UpdateAsync(float dt, const area::PlanLayer* layer, const Vec3& pos, const Vec3& up) {
+    if (!g_groundProbesEnabled) return;
+    auto dot = [](const Vec3& a, const Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; };
+    if (mode_0 == 0) {
+        timer_8 -= dt;
+        if (timer_8 > 0.0f) return;
+        if (!item_1C) {
+            // Ray through the agent, the layer's probe height above and below it.
+            const float reach = layer ? layer->probeHeight_10 : small2::GetCurrentContextValue();
+            const Vec3 from{pos.x + up.x * reach, pos.y + up.y * reach, pos.z + up.z * reach};
+            const Vec3 to{pos.x - up.x * reach, pos.y - up.y * reach, pos.z - up.z * reach};
+            auto* owner = layer ? reinterpret_cast<refs::ObjectWithBlock*>(const_cast<Space*>(layer->space_0)) : nullptr;
+            item_1C = NewTrackedItem(owner, from, to, pos, (uint64_t(client_28.word_0) << 32) | client_28.word_4);
+        }
+        verticalSpeed_C = 0;
+        mode_0 = 1;
+        return;
+    }
+    if (mode_0 != 1) return;
+    TrackedItem* item = item_1C;
+    if (!item || !item->done_30) return;
+    timer_8 = interval_4 + interval_4 * 0.2f * (static_cast<float>(replayId_20 % 10) / 10.0f);
+    if (item->hit_31) {
+        const Vec3 current{item->anchor_1C.x + offset_10.x, item->anchor_1C.y + offset_10.y, item->anchor_1C.z + offset_10.z};
+        const Vec3 d{item->hit_34.x - current.x, item->hit_34.y - current.y, item->hit_34.z - current.z};
+        verticalSpeed_C = dot(d, up) / timer_8;
+    } else {
+        verticalSpeed_C = dot(offset_10, up) / -10.0f;  // nothing below: drift back to the agent
+    }
+    FreeTrackedItem(item);
+    mode_0 = 0;
+    item_1C = nullptr;
+}
+
+// @func 0x0068D774 GroundProbe::Step
+void GroundProbe::Step(float dt, const area::PlanLayer* layer, const area::Area* area, const Vec3& pos,
+                       const Vec3& up) {
+    if (small2::GetSystemSub38Byte8())
+        UpdateAsync(dt, layer, pos, up);
+    else
+        Update(dt, layer, area, pos, up);
+    // (The upper bound is a static-init copy of FLT_MAX, 0x011AE414 + 0xC.)
+    const float moveTime = std::clamp(std::min(dt, timer_8), 0.0f, std::numeric_limits<float>::max());
+    const float rise = moveTime * verticalSpeed_C;
+    offset_10 = {offset_10.x + up.x * rise, offset_10.y + up.y * rise, offset_10.z + up.z * rise};
+    // Sideways part of the offset: pull it back towards the vertical.
+    const float along = offset_10.x * up.x + offset_10.y * up.y + offset_10.z * up.z;
+    const Vec3 side{offset_10.x - up.x * along, offset_10.y - up.y * along, offset_10.z - up.z * along};
+    const float sideLength = std::sqrt(side.x * side.x + side.y * side.y + side.z * side.z);
+    const float pull = std::clamp(dt * small2::GetCurrentContextValue(), -sideLength, sideLength);
+    const float k = sideLength > 1.0842022e-19f ? -pull / sideLength : 0.0f;
+    offset_10 = {offset_10.x + side.x * k, offset_10.y + side.y * k, offset_10.z + side.z * k};
+}
+
 // @func 0x0068CC70 GroundProbe::MeasureHeight
 bool GroundProbe::MeasureHeight(const area::PlanLayer* layer, const area::Area* area, const Vec3& pos, const Vec3& up,
                                 float* height) {
@@ -1048,10 +1339,10 @@ DeferringBehaviorObject::DeferringBehaviorObject(const small3::Mat44& start, are
                                                  BehaviourAgent* agent, bool snapToStart)
     : agent_8(agent),
       tune_C(agent->tune_4),
-      vector_18(small::g_defaultVector),
+      velocity_18(small::g_defaultVector),
       position_24(StartPosition(start)),
       startPosition_30(StartPosition(start)),
-      field_3C(g_deferringDefault),
+      timeSincePushed_3C(g_deferringDefault),
       vector_48(small::g_defaultVector) {
     list_5C.category = g_behaviourCategory;
     agent->PlaceAt(position_24, StartForward(start), area);
@@ -1068,8 +1359,8 @@ DeferringBehaviorObject::DeferringBehaviorObject(const small3::Mat44& start, are
 // @func 0x006BC808 DeferringBehaviorObject::~DeferringBehaviorObject
 // @func 0x006BCA1C DeferringBehaviorObject::~DeferringBehaviorObject  (deleting destructor)
 DeferringBehaviorObject::~DeferringBehaviorObject() {
-    if (override_14) override_14->Destroy();
-    override_14 = nullptr;
+    delete returner_14;  // virtual destructor
+    returner_14 = nullptr;
     if (owned_10) owned_10->Destroy();
     owned_10 = nullptr;
     for (int32_t i = list_5C.count - 1; i >= 0; --i)
@@ -2495,6 +2786,78 @@ void MoverRegistry::RemoveMover(const Mover* mover) {
     removeAll(lists_20->first_4.data, lists_20->first_4.count);
     removeAll(lists_20->second_18.data, lists_20->second_18.count);
     --api::System().parts_8->movers_10->moverCount_24;
+}
+
+namespace {
+// NOTE: debug switch at 0x011AE200 +0x2C (writers not ported): colour movers by replay id.
+bool g_colorMoversByReplayId = false;
+constexpr float kMinMoverStep = 0.0033333334f;  // 1/300 s
+constexpr float kMaxMoverStep = 0.05f;
+
+template <typename Fn>
+void ForEachMover(Mover** data, int32_t count, Fn fn) {
+    for (int32_t i = 0; i < count; ++i) fn(*data[i]);
+}
+void ColorMoversByReplayId(Mover** data, int32_t count) {
+    if (!g_colorMoversByReplayId) return;
+    ForEachMover(data, count, [](Mover& m) {
+        const small3::Rgba c = small3::DebugColorFromFlags(m.replayId_140);
+        m.overrideColor_44C[0] = c.r;
+        m.overrideColor_44C[1] = c.g;
+        m.overrideColor_44C[2] = c.b;
+        m.overrideColor_44C[3] = c.a;
+    });
+}
+}  // namespace
+
+// @func 0x00684D68 MoverRegistry::StepAll
+void MoverRegistry::StepAll(float dt) {
+    ColorMoversByReplayId(movers_8, moverCount_C);
+    if (dt == 0.0f) ForEachMover(movers_8, moverCount_C, [dt](Mover& m) { m.PrepareStep(dt); });
+    pending_1C += dt;
+    while (pending_1C >= kMinMoverStep) {
+        const float step = std::min(pending_1C, kMaxMoverStep);
+        ForEachMover(movers_8, moverCount_C, [step](Mover& m) { m.PrepareStep(step); });
+        ForEachMover(movers_8, moverCount_C, [step](Mover& m) { m.Step(step); });
+        pending_1C -= step;
+    }
+}
+
+// @func 0x00684FF0 MoverRegistry::StepDistributed
+void MoverRegistry::StepDistributed(float dt) {
+    if (moverCount_C == 0) return;
+    ColorMoversByReplayId(movers_8, moverCount_C);
+    if (dt == 0.0f) ForEachMover(movers_8, moverCount_C, [dt](Mover& m) { m.PrepareStep(dt); });
+    pending_1C += dt;
+    lists_20->first_4.pending += dt;
+    lists_20->second_18.pending += dt;
+    if (pending_1C < kMinMoverStep) return;
+
+    MoverList& half = lists_20->Turn();
+    for (;;) {
+        if (half.pending >= kMinMoverStep) {
+            const float step = std::min(half.pending, kMaxMoverStep);
+            ForEachMover(half.data, half.count, [step](Mover& m) { m.PrepareStep(step); });
+            half.pending -= step;
+            if (pending_1C >= kMinMoverStep) continue;
+            // NOTE: falls through to one more movement step with the remainder.
+        } else if (pending_1C < kMinMoverStep) {
+            break;
+        }
+        const float step = std::min(pending_1C, kMaxMoverStep);
+        ForEachMover(movers_8, moverCount_C, [step](Mover& m) { m.Step(step); });
+        pending_1C -= step;
+    }
+    lists_20->turn_0 = lists_20->turn_0 + 1 > 1 ? 0 : lists_20->turn_0 + 1;
+}
+
+// @func 0x0068532C MoverRegistry::Update
+void MoverRegistry::Update(float dt) {
+    lastDt_18 = dt;
+    if (api::System().parts_8->movers_10->distributedSteeringUpdates_28)
+        StepDistributed(dt);
+    else
+        StepAll(dt);
 }
 
 // @func 0x006844BC MoverRegistry::MeasureDeviation

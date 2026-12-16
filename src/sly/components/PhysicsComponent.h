@@ -21,6 +21,7 @@
 #include <cstdint>
 
 namespace sly::physics { class Body; class Phantom; struct ContactPointEvent; }
+namespace hk { class CharacterRigidBody; }
 
 namespace sly {
 namespace components {
@@ -189,9 +190,11 @@ public:
     void* listenerBase = nullptr;          // 0x18 Havok listener vtable (not modelled)
     void* physicsWorldOwner = nullptr;     // 0x1C NOTE: object whose +0x04 is the Havok world
     physics::Body* body = nullptr;         // 0x20 the character rigid body's body
-    // 0x24: further bodies of the component (released with it).
-    // NOTE: their role is not known; the Havok construction fills them.
+    // 0x24: the standing, crawling and playing-dead character rigid bodies
+    // (hkpCharacterRigidBody); `body` is the rigid body of the current one.
+    // PC: their rigid bodies are kept here, the characters below.
     physics::Body* extraBodies[3] = {};
+    hk::CharacterRigidBody* characters[3] = {};
     physics::Phantom* groundPhantom = nullptr;   // 0x30
     ape::Vec3 velocity = {0.0f, 0.0f, 0.0f, 0.0f};   // 0x40
     ape::Vec4 field_50 = {0.0f, 0.0f, 0.0f, 1.0f};   // 0x50 NOTE: an orientation (identity quaternion)

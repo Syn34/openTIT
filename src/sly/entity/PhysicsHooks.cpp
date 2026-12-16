@@ -379,26 +379,8 @@ void RigidBodyApplyPointImpulse(void* body, const ape::Vec3& impulse, const ape:
 // @func 0x007580B4 RigidBodyApplyAngularImpulse
 void RigidBodyApplyAngularImpulse(void* body, const ape::Vec3& impulse)
 {
-    physics::Body* b = ToBody(body);
-    if (!b)
-        return;
-    const float length = std::sqrt(impulse.x * impulse.x + impulse.y * impulse.y + impulse.z * impulse.z);
-    if (length <= 0.0f)
-        return;
-    // The PC body has no angular impulse of its own: a couple (equal and
-    // opposite impulses half a unit either side of the centre of mass)
-    // gives the same turn without moving the body.
-    const ape::Vec3 n{impulse.x / length, impulse.y / length, impulse.z / length, 0.0f};
-    const ape::Vec3 u = std::fabs(n.x) < 0.9f ? ape::Vec3{0.0f, n.z, -n.y, 0.0f} : ape::Vec3{-n.z, 0.0f, n.x, 0.0f};
-    const float ul = std::sqrt(u.x * u.x + u.y * u.y + u.z * u.z);
-    const ape::Vec3 r{0.5f * u.x / ul, 0.5f * u.y / ul, 0.5f * u.z / ul, 0.0f};
-    // p = |L| (n x u): with arm r = u / 2 on both sides, r x p summed twice is L.
-    const ape::Vec3 un{u.x / ul, u.y / ul, u.z / ul, 0.0f};
-    const ape::Vec3 p{length * (n.y * un.z - n.z * un.y), length * (n.z * un.x - n.x * un.z),
-                      length * (n.x * un.y - n.y * un.x), 0.0f};
-    const ape::Vec3 c = RigidBodyCenterOfMass(body);
-    b->ApplyPointImpulse(p, {c.x + r.x, c.y + r.y, c.z + r.z, 0.0f});
-    b->ApplyPointImpulse({-p.x, -p.y, -p.z, 0.0f}, {c.x - r.x, c.y - r.y, c.z - r.z, 0.0f});
+    if (physics::Body* b = ToBody(body))
+        b->ApplyAngularImpulse(impulse);
 }
 
 void RigidBodySetLinearVelocity(void* body, const ape::Vec3& velocity)
@@ -571,6 +553,19 @@ void ContactEventDisable(const void* event)
 {
     if (event)
         const_cast<physics::ContactPointEvent*>(static_cast<const physics::ContactPointEvent*>(event))->disabled = true;
+}
+
+void ContactEventEnable(const void* event)
+{
+    if (event)
+        const_cast<physics::ContactPointEvent*>(static_cast<const physics::ContactPointEvent*>(event))->disabled = false;
+}
+
+// Signed surface distance of the contact (negative while penetrating).
+float ContactEventDistance(const void* event)
+{
+    const auto* e = static_cast<const physics::ContactPointEvent*>(event);
+    return e ? e->distance : 0.0f;
 }
 
 // Per-contact material overrides, read by the solver for this contact only.
@@ -919,6 +914,26 @@ void* CompoundShipCreateBody(uint32_t filterInfo, const char* name)
     info.gravityFactor = 0.0f;
     info.filterInfo = filterInfo;
     info.qualityType = kShipQuality;
+    auto* body = new physics::Body(info);
+    body->SetName(name);
+    return body;
+}
+
+void* TargetableAFigureCreateBody(uint32_t filterInfo, float gravityFactor, const char* name)
+{
+    constexpr float kRadius = 1.5f;
+    constexpr uint8_t kFigureQuality = 8;   // NOTE: Havok quality type, meaning not checked
+    physics::BodyInfo info;
+    info.shape = physics::Shape::MakeCapsule({0.0f, 0.5f, 0.0f, 0.0f}, {0.0f, 4.0f, 0.0f, 0.0f}, kRadius);
+    info.motionType = physics::MotionType::Dynamic;
+    info.mass = 1.0f;
+    info.linearDamping = 0.0f;
+    info.angularDamping = 0.0f;
+    info.gravityFactor = gravityFactor;
+    info.friction = 0.1f;
+    info.restitution = 0.4f;
+    info.filterInfo = filterInfo;
+    info.qualityType = kFigureQuality;
     auto* body = new physics::Body(info);
     body->SetName(name);
     return body;

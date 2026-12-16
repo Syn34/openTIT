@@ -18,9 +18,16 @@ namespace hk {
 
 // Opaque narrow-phase context types (only passed through).
 struct CollisionConstraintOwner;
-// hkpProcessCollisionInput: the collision input plus the step data the agents only
-// pass on (not modelled).
-struct ProcessCollisionInput : CollisionInput {};
+// hkpProcessCollisionInput: the collision input plus the step being simulated.
+struct ProcessCollisionInput : CollisionInput {
+    // hkStepInfo (console +0xB0)
+    struct StepInfo {
+        float startTime = 0.0f;
+        float endTime = 0.0f;
+        float deltaTime = 0.0f;
+        float invDeltaTime = 0.0f;
+    } m_stepInfo;
+};
 // hkpProcessCollisionOutput as the agents see it.
 struct ProcessCollisionOutput {
     CollisionConstraintOwner* constraintOwner = nullptr;
@@ -50,9 +57,13 @@ inline const Transform& bodyTransform(const CdBody& body)
 
 // hkpTransformShape members the agent reads.
 struct TransformShapeView {
-    std::uint8_t shapeHeader[0x14];
+    static constexpr std::uint8_t kShapeType = 0x0E;  // hkcdShapeType::TRANSFORM
+    std::uint8_t shapeHeader[0x08];
+    std::uint8_t type;          // +0x08 hkcdShapeType
+    std::uint8_t pad09[0x14 - 0x09];
     const void* childShape;     // +0x14 (single-shape container)
-    std::uint8_t pad18[0x30 - 0x18];
+    std::uint8_t pad18[0x20 - 0x18];
+    Quaternion rotation;        // +0x20 the transform's rotation as a quaternion
     Transform transform;        // +0x30
 };
 

@@ -3,6 +3,22 @@
 
 namespace hk::data {
 
+ArrayOfTuples::ArrayOfTuples(WorldDict* world, const Type* type, ArrayImpl* impl, int tupleSize)
+    : m_world(world), m_impl(impl), m_tupleSize(tupleSize), m_type(type)
+{
+    if (m_impl)
+        m_impl->addReference();
+}
+
+ArrayOfTuples::~ArrayOfTuples()
+{
+    if (m_impl)
+        m_impl->removeReference();
+}
+
+// @func 0x0080F86C ArrayOfTuplesImplementation::getWorld
+WorldDict* ArrayOfTuples::getWorld() const { return m_world; }
+
 // @func 0x0080F874 ArrayOfTuplesImplementation::clear
 void ArrayOfTuples::clear() { m_impl->clear(); }
 
@@ -23,7 +39,7 @@ const Type* TupleView::getType() const { return m_owner->getType()->parent; }
 void TupleView::clear() { backing()->clear(); }
 
 // @func 0x0080F11C ArrayOfTuplesImplementation::View::getWorld
-World* TupleView::getWorld() const { return m_owner->getWorld(); }
+WorldDict* TupleView::getWorld() const { return m_owner->getWorld(); }
 
 // @func 0x0080F3C0 ArrayOfTuplesImplementation::View::asVec
 const float* TupleView::asVec(int i) const { return backing()->asVec(backingIndex(i)); }
@@ -97,7 +113,7 @@ void ArrayImpl::setAll(const std::int64_t* values, int n)
 }
 
 // @func 0x00812F38 ArrayOfTuplesImplementation::asArray
-TupleView* ArrayOfTuples::asArray(int index)
+ArrayImpl* ArrayOfTuples::asArray(int index) const
 {
     return new TupleView(this, index * m_tupleSize);
 }

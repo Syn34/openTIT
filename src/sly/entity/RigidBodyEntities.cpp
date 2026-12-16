@@ -48,6 +48,10 @@
 #include "ape/world/ApeObj.h"
 #include "sly/entity/CharacterHooks.h"
 #include "sly/entity/PhysicsHooks.h"
+#include "sly/components/WeaponComponent.h"
+#include "sly/game/hud/HudMeter.h"
+#include "ape/math/ApeMatrixOps.h"
+#include "sly/physics/PhysicsWorld.h"
 #include "sly/physics/PhysicsWorld.h"
 #include "sly/physics/PhysicsQuery.h"
 #include "sly/game/goals/JobManager.h"
@@ -1444,8 +1448,202 @@ void TargetableA::SetTargetState(int state)
     OnTargetStateChanged();
 }
 
-// TODO(0x00188388 TargetableA::OnTargetStateChanged)
-void TargetableA::OnTargetStateChanged() {}
+// @func 0x00188388 TargetableA::OnTargetStateChanged
+// Entry work of the figure's states: 1 builds the body, 4 starts play (and
+// moves on to 3), 3 puts the follow points back on their anchors, 2 and 7
+// stop the body, 200 picks a random push direction and hides the figure.
+void TargetableA::OnTargetStateChanged()
+{
+    enum : int {
+        kState_Spawn = 1, kState_Follow = 2, kState_Play = 3, kState_Start = 4, kState_Intro = 7,
+        kState_Appear = 200,
+    };
+    constexpr float kAppearTime = 0.4f;
+    static const ape::Vec3 kZero = {0.0f, 0.0f, 0.0f, 0.0f};   // console global 0x01164B40
+
+    switch (GetTargetState()) {
+    case kState_Spawn:
+        field_6A4 = false;
+        historyIndex = 0;
+        MinigameFlagFigureHit();
+        if (!rigidBody)
+            CreateFigureBody();
+        break;
+    case kState_Start:
+        StartPlay();
+        break;
+    case kState_Play:
+        ResetFollowPoints();
+        break;
+    case kState_Follow:
+        if (rigidBody) {
+            RigidBodyActivate(rigidBody);
+            RigidBodySetLinearVelocity(rigidBody, kZero);
+        }
+        break;
+    case kState_Intro:
+        if (rigidBody) {
+            RigidBodyActivate(rigidBody);
+            RigidBodySetLinearVelocity(rigidBody, kZero);
+            introStart = transform.translation;
+        }
+        introTime = 0.0f;
+        break;
+    case kState_Appear: {
+        // teleportTarget doubles as the push direction (see Push).
+        const float angle = ape::RandomUnit(ape::g_gameRandom) * 6.2831855f;
+        teleportTarget.x = ape::FastCos(angle);
+        teleportTarget.y = 0.0f;
+        teleportTarget.z = ape::FastSin(angle);
+        SetVisible(false, true, false, true);
+        appearTime = kAppearTime;
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+// State 1: the figure's capsule body (see TargetableAFigureCreateBody) in
+// its own collision group, owned by this entity (contacts and entity events
+// come here), placed one unit above where the world object stands, at rest,
+// in the world; the skin's shots ignore the group. field_1A0 becomes the
+// figure's extent (1.5, 7, 1.5).
+void TargetableA::CreateFigureBody()
+{
+    constexpr uint32_t kBodyOwnerTypeKey = 0xA734004Du;   // "OwnerType"
+    constexpr uint32_t kBodyOwnerPtrKey = 0x91C7CF5Bu;    // "OwnerPtr"
+    constexpr uint32_t kBodyOwner_Entity = 0x7A30D7E3u;   // "Entity"
+    constexpr uint32_t kFigureLayer = 8;
+    static const ape::Vec3 kZero = {0.0f, 0.0f, 0.0f, 0.0f};
+
+    field_1A0 = {1.5f, 7.0f, 1.5f, 0.0f};
+    if (collisionGroup == 0 || collisionGroup == ~0u)
+        collisionGroup = PhysicsWorldNewCollisionGroup();
+    rigidBody = TargetableAFigureCreateBody(physics::CalcFilterInfo(kFigureLayer, collisionGroup, 0, 0),
+                                            bodyGravityFactor, GetDebugName());
+    RigidBodySetProperty(rigidBody, kBodyOwnerTypeKey, kBodyOwner_Entity);
+    RigidBodySetProperty(rigidBody, kBodyOwnerPtrKey, reinterpret_cast<uintptr_t>(this));
+    RigidBodyAddContactListener(rigidBody, static_cast<EntityInterface17C*>(this));
+    RigidBodyAddEntityListener(rigidBody, static_cast<EntityInterface180*>(this));
+
+    // Lift the figure a unit off where it was placed.
+    ape::Matrix34 frame = object->GetWorld();
+    frame.translation.y += 1.0f;
+    object->SetPosition(frame.translation);
+    SetRestoreTransform(frame);
+    SetTransform(frame);
+    SetRestoreTransform(object->GetWorld());
+
+    RigidBodySetTransform(rigidBody, objectRestoreTransform);
+    RigidBodySetLinearVelocity(rigidBody, kZero);
+    RigidBodySetAngularVelocity(rigidBody, kZero);
+    RigidBodyAddToWorld(rigidBody, ~0u);
+    if (auto* weapon = static_cast<components::WeaponComponent*>(EntitySkin(this)))
+        weapon->ownerGroup = collisionGroup;
+}
+
+// State 3: every follow point starts at rest on its anchor (in the figure's
+// frame), and the tail on the model part.
+void TargetableA::ResetFollowPoints()
+{
+    for (FollowPoint& point : followPoints) {
+        ape::Matrix34TransformPoint(point.anchor, point.offset, transform);
+        point.rest = point.anchor;
+        point.position = point.anchor;
+        point.velocity = {0.0f, 0.0f, 0.0f, 0.0f};
+        point.force = {0.0f, 0.0f, 0.0f, 0.0f};
+    }
+    SnapTailToModelPart();
+}
+
+// The tail at rest on its anchor on the model part (nothing without one).
+void TargetableA::SnapTailToModelPart()
+{
+    if (!model || !model->GetFirstChild())
+        return;
+    ape::world::ApeObj* part = FindModelPart();
+    if (!part)
+        return;
+    ape::Matrix34TransformPoint(followTail.anchor, followTail.offset, part->GetWorld());
+    followTail.rest = followTail.anchor;
+    followTail.position = followTail.anchor;
+    followTail.velocity = {0.0f, 0.0f, 0.0f, 0.0f};
+    followTail.force = {0.0f, 0.0f, 0.0f, 0.0f};
+}
+
+// State 4: the figure finds its player slot (with two local players the
+// other player's character becomes the health source), plays the slot's
+// start state once, fills that player's power meter (and both HUD bars),
+// puts the body back at the placement and sets up the follow springs: the
+// root on the figure (stiff, height only), four feet at (+-1, 0, +-1) and
+// the tail on the model part. Then play (state 3); the beam starts at the
+// figure.
+void TargetableA::StartPlay()
+{
+    constexpr uint32_t kScript_StartPlayer1 = 0x063Fu;     // NOTE: small ids, names unknown
+    constexpr uint32_t kScript_StartPlayer2 = 0x065Eu;
+    constexpr uint32_t kScript_StartSingle = 0x26E3B129u;
+    constexpr float kStiffness = 200.0f;
+    constexpr float kRootDamping = 10.0f;
+    constexpr float kFootDamping = 5.0f;
+
+    field_6A4 = false;
+    historyIndex = 0;
+    MinigameFlagFigureHit();
+
+    if (rigidBody) {
+        const int players = g_game->localPlayerCount;
+        int slot = 0;
+        for (int i = 0; i < players; ++i) {
+            if (g_game->players[i].character != this)
+                continue;
+            slot = i;
+            healthMode = i;
+            if (players == 2)
+                healthSource = static_cast<ScriptedEntity*>(g_game->players[1 - i].character);
+            if (!startScriptPlayed) {
+                auto* script = static_cast<ape::ApeAnimScriptInstance*>(GetAnimScript());
+                if (players != 2)
+                    script->SetStateAndUpdate(kScript_StartSingle);
+                else
+                    script->SetStateAndUpdate(i == 0 ? kScript_StartPlayer1 : kScript_StartPlayer2);
+                startScriptPlayed = true;
+            }
+        }
+        GamePlayer& player = g_game->players[slot];
+        player.HoldMeter(player.meterMax);
+        hud::SetMeterBSecondFill(1.0f);
+
+        SetTransform(objectRestoreTransform);
+        RigidBodySetTransform(rigidBody, objectRestoreTransform);
+
+        FollowPoint& root = followPoints[0];
+        root.offset = {0.0f, 0.0f, 0.0f, 0.0f};
+        root.stiffness = kStiffness;
+        root.damping = kRootDamping;
+        root.mass = 1.0f;
+        root.flat = 1;
+        for (int x = 0; x < 2; ++x) {
+            for (int z = 0; z < 2; ++z) {
+                FollowPoint& foot = followPoints[1 + x * 2 + z];
+                foot.offset = {float(x * 2 - 1), 0.0f, float(z * 2 - 1), 0.0f};
+                foot.stiffness = kStiffness;
+                foot.damping = kFootDamping;
+                foot.mass = 1.0f;
+            }
+        }
+        if (model && model->GetFirstChild() && FindModelPart()) {
+            followTail.offset = {0.0f, 0.0f, 0.0f, 0.0f};
+            followTail.stiffness = kStiffness;
+            followTail.damping = kRootDamping;
+            followTail.mass = 1.0f;
+        }
+        // The anchors are placed by state 3's ResetFollowPoints.
+    }
+    SetTargetState(3);
+    beamPosition = transform.translation;
+}
 
 // @func 0x00184934 TargetableA::SetFlag80
 void TargetableA::SetFlag80(bool on, int part)

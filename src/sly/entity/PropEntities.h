@@ -16,9 +16,10 @@
 namespace ape::world { class ApeObj; class ApeSplineDef; }
 
 namespace ape::xml { class XmlElement; }
+namespace agl { class AglMaterial; }
 namespace sly::hud { class HudObject; }
 namespace sly::components { class WeaponComponent; }
-namespace sly::objects { struct RigidPropInstanceDesc; struct AlterEgoInstanceDesc; struct TargetableCInstanceDesc; struct TargetableBInstanceDesc; struct TargetableCLinkedInstanceDesc; struct CompoundEntityInstanceDesc; struct ChainInstanceDesc; struct InstanceDescB16088; }
+namespace sly::objects { struct RigidPropInstanceDesc; struct AlterEgoInstanceDesc; struct TargetableCInstanceDesc; struct TargetableBInstanceDesc; struct TargetableCLinkedInstanceDesc; struct TargetableAInstanceDesc; struct CompoundEntityInstanceDesc; struct ChainInstanceDesc; struct InstanceDescB16088; }
 
 namespace sly {
 namespace entity {
@@ -491,6 +492,8 @@ public:
     // without one.
     void GetBounds(ape::Aabb& out) const override;
     ~TargetableDefA() override;
+    // Slot 7: a TargetableA for the placement (0x0017ED58).
+    Entity* Spawn(EntityPlacement* placement) override;
     float field_C0 = -1.0f;            // 0xC0
     PropDamageSettings damage;         // 0xC4
     float field_EC = 1.0f;             // 0xEC
@@ -1444,10 +1447,17 @@ public:
     // while nothing is held; refused when such a state exists.
     bool AddWatcher(void* watcher) override;
     static constexpr int kSharedObjects = 6;
-    // Shared world objects, counted by every instance; cleared when the last
-    // instance goes.
-    static ape::world::ApeObj* s_sharedObjects[kSharedObjects];
+    // Shared materials, counted by every instance; cleared when the last
+    // instance goes: 0-3 the path ribbon (one per pulse frame), 4 the
+    // captured area, 5 the figure's tail.
+    static agl::AglMaterial* s_sharedObjects[kSharedObjects];
 
+    // 0x0017DD90: the description's and then the definition's tuning, the
+    // body (a dynamic copy of the definition's template), target state 0,
+    // the model child and the aim beam, the shared materials (created by
+    // the first figure, counted by every one), the listener groups and the
+    // health the System Cracker remembered for this model.
+    explicit TargetableA(const objects::TargetableAInstanceDesc& desc);
     ~TargetableA() override;
     bool Release(bool kill) override;                 // slot 10
     // Slot 21: the body follows the new transform.
@@ -1471,7 +1481,7 @@ public:
     float ProjectileDamageScale() const override;     // slot 89
     // Slot 94: enters a state of layer 0 and records it.
     virtual void SetTargetState(int state);
-    // Slot 96: called after a state change (not ported).
+    // Slot 96: entry work of the new state (0x00188388).
     virtual void OnTargetStateChanged();
     // The body leaves the world with the flag and returns in state 3.
     void SetFlag80(bool on, int part = -1) override;                 // slot 23
@@ -1580,6 +1590,11 @@ public:
         // 0x63E2E1DC of the entity named by its var 0x92F6B529 (which then
         // goes to state 0xB700D707); others are killed as in CastAlong.
         void CaptureInside(TargetableA* owner);
+        // 0x00181DDC: draws the path by state: whole (0 and 3, the loop
+        // also fills the captured area while blinking on), or split at the
+        // step into the part before and the part after it (2 and 4 as
+        // electric bands, 1 with flared ends).
+        void Draw() const;
         float hitFraction = 0.0f;            // +0x40 fraction along the step where CastAlong hit
     };
 
@@ -1613,9 +1628,20 @@ public:
     ape::ApeTArray<Trail*> trails;           // 0x678 paths drawn by the figure
     bool drawMode = false;                   // 0x628 the player draws paths with the figure
     bool drawing = false;                    // 0x641 a path is being drawn (the last of `trails`)
-    // NOTE: global next to s_sharedObjects (0x00F649A4), cleared when the
-    // last path is gone; nothing else known.
-    static int32_t s_trailWord;
+    // Clock of the path ribbons' wobble (0x00F649A4): every ribbon drawn
+    // advances it by about 1/30 s; cleared when the last path is gone.
+    static float s_trailClock;
+    // Slot 14 (0x0018D200): the hit fade (unless blinking off), then the
+    // paths and the glowing tail from the model through the model part to
+    // the tail follow point while a target is held.
+    void UpdateFade() override;
+    // The tail ribbon (part of 0x0018D200).
+    void DrawTail();
+    // Ribbons along a list of path points (0x00180150 the electric band,
+    // 0x00180E50 the same with flared ends); `flashStart`/`flashEnd` flash
+    // the first/last segments in random colours.
+    static void DrawPathRibbon(const Trail& trail, const ape::ApeTArray<ape::Vec3>& points, bool flashStart,
+                               bool flashEnd, bool flared);
     // 0x0018A570: draw-mode update. Starts the figure's script 0x058837CF
     // once. In draw mode, pressing R1 or R2 (of the player controlling the
     // figure) starts a new path at the figure; while held, the path follows
@@ -1631,6 +1657,15 @@ public:
     uint32_t combo = 0;                      // 0x670 kills in a row, cleared by damage
     int32_t comboScore = 0;                  // 0x674 NOTE: read on the player 0 entity
     bool field_6A4 = false;                  // 0x6A4 set and cleared by messages
+    bool startScriptPlayed = false;          // 0x6A5 the player-slot start state (0x63F / 0x65E / 0x26E3B129) went to the script
+    // NOTE: written by code not ported yet (constructor / definition); read as
+    // the gravity factor of the body built in state 1.
+    float bodyGravityFactor = 1.0f;          // 0x5A4
+    // Slot 96 pieces (0x00188388): each state's entry work.
+    void CreateFigureBody();                 // state 1
+    void ResetFollowPoints();                // state 3
+    void StartPlay();                        // state 4
+    void SnapTailToModelPart();
     Entity* lastThrown = nullptr;            // 0x6B0 entity of type bit 13 this figure fired
     float impactCooldown = 0.0f;             // 0x64C
     float environmentCooldown = 0.0f;        // 0x650
@@ -1669,7 +1704,9 @@ public:
     // eased into beamPosition.
     ape::Vec3 beamPosition{};                // 0x600
     float beamShowTime = 0.0f;               // 0x610 the beam stays shown while positive (1 s after firing)
+    uint32_t beamGeometry = 0;               // 0x614 geometry instance cloned as the beam
     float beamLength = 0.0f;                 // 0x618
+    uint32_t field_620 = 0;                  // 0x620 the description's field_114
     bool beamOnGround = false;               // 0x61C the beam end drops onto the ground and tilts with it
     // 0x001867D8: places and shows the aim beam (see above).
     void UpdateBeam(float dt);
@@ -1707,8 +1744,10 @@ public:
     float appearTime = 0.0f;                 // 0x644 state 200: time left before play (state 3)
     float introTime = 0.0f;                  // 0x648 state 7: runs at twice the frame time
     ape::Vec3 introStart{};                  // 0x660 state 7: where the flight towards the camera starts
-    bool field_699 = false;                  // 0x699 NOTE: while set (and alive) field_69C counts the play time
-    float field_69C = 0.0f;                  // 0x69C
+    bool flashVisible = false;               // 0x698 visibility before the flash pass
+    bool flashing = false;                   // 0x699 while set (and alive) flashTime runs
+    float flashTime = 0.0f;                  // 0x69C
+    uint8_t flashFade[4] = {};               // 0x6A0 fade record
     // Slot 4 (0x0018BC90): per-frame state handling before the scripted
     // update: 0 -> 1 -> 4 -> 3; state 2 walks to teleportTarget; state 3
     // plays while the System Cracker game runs (control, drawing,

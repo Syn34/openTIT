@@ -81,6 +81,8 @@ void DrawSceneView(SlyGame& game, agl::AglRenderTarget* target);
 void DrawFullScene();
 // The renderer's own full scene draw (0x0048C874).
 void DrawRendererScene();
+// The fixed camera of the 3D HUD views ("UI.3D.*" stereo, FOV and look-at).
+void SetHudCamera(SlyGame& game, agl::AglRenderTarget& view);
 // HUD layer: cleared, the draw list and the UI bucket (0x0048C8A0).
 void DrawHudLayerScene();
 // The binocucom halves and window silhouettes (0x0049B008).

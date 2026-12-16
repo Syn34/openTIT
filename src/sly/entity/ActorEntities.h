@@ -19,11 +19,14 @@ namespace sly::objects { struct ActorInstanceDesc; struct InteractivePropBInstan
                          struct TweenActorInstanceDesc;
                          struct TriggerVolume; }
 namespace sly::hud { class HudObject; }
+namespace sly { struct GamePlayer; }
+namespace sly::components { class AnimComponent; }
 namespace agl { class AglMaterial; }
 namespace ape { class ApeAnimScriptInstance; class ApeAnimScriptFloatVar; }
 
 namespace sly {
 namespace entity {
+class PhysicalEntity;
 class GameCamera;
 
 // The fields an actor definition part shares with its description (the
@@ -1551,7 +1554,12 @@ public:
     float aimAngleMin[2] = {};                // 0x210 yaw/pitch limits in degrees
     float aimAngleMax[2] = {};                // 0x218
     ape::Vec4 rotation_250{0.0f, 0.0f, 0.0f, 1.0f};   // 0x250
-    uint32_t field_260[7] = {};               // 0x260..0x278
+    // Flight steering (state 9): bend speed of the arrow (side, up), this
+    // frame's change, and the flight clock (starts at flightDuration).
+    float flightAimVelocity[2] = {};          // 0x260
+    float flightAimAccel[2] = {};             // 0x268
+    uint32_t field_270[2] = {};               // 0x270 cleared at launch
+    float flightTimeLeft = 0.0f;              // 0x278
     float flightDuration = 0.0f;              // 0x27C
     ape::Matrix34 homeFrame{};                // 0x2A0 the placement transform
     // 0x2E0 the aim frame (starts as the placement transform); its forward
@@ -1563,8 +1571,8 @@ public:
     // set); 0x324 must be set for interactions. NOTE: roles unknown.
     EntityDef* field_324 = nullptr;
     EntityDef* field_328 = nullptr;
-    // 0x344 segments of the rope (field_334). NOTE: set by the actor's
-    // state update (0x001F08C0, not ported).
+    // 0x344 segments of the rope (field_334): enough to reach the stuck
+    // arrow (set by StringRopeToArrow).
     uint32_t ropeSegmentCount = 0;
     // Spawns a rope from definition field_324 (named "<actor>_Rope", cull
     // distance 4 x Entity.CullDistDefault): `segments` segments laid from
@@ -1625,10 +1633,10 @@ public:
     // 0x3B4 material 0x9F2A3C90 of the first reticle part (its UV offsets
     // are reset to Entity.TgtRange.MatOffset when the parts are shown).
     agl::AglMaterial* reticleMaterial = nullptr;
-    float field_3B8 = 0.0f;                   // 0x3B8
+    float field_3B8 = 0.0f;                   // 0x3B8 time into the draw when it was let go
     float chargeTime = 0.0f;                  // 0x3BC description field_108
-    float field_3C0 = 0.0f;                   // 0x3C0
-    float field_3C4 = 0.0f;                   // 0x3C4
+    float field_3C0 = 0.0f;                   // 0x3C0 rumble strength when the draw was let go (fades in state 4)
+    float field_3C4 = 0.0f;                   // 0x3C4 field of view to ease back from
     float field_3D0 = 0.0f;                   // 0x3D0 description field_110
     // Shows or hides the four reticle parts; shown, the material's UV
     // offsets restart at Entity.TgtRange.MatOffset (0x001EFA5C).
@@ -1652,6 +1660,53 @@ public:
     Entity* field_33C[2] = {};                // 0x33C
     IntTween tween_36C;                       // 0x36C
     ape::ApeTArray<ape::world::ApeObj*> reticleParts;   // 0x3A0 parts 0x2C33A9C1..C4 of the reticle HUD
+
+    // -- the range's state machine (layer 0; sly/entity/TweenActorStates.cpp) --
+    enum RangeState : int {
+        kTween_Idle = 0,         // waiting for a user
+        kTween_Attach = 1,       // the user steps up, the camera comes in
+        kTween_Aim = 2,
+        kTween_Draw = 3,         // fire held: drawing
+        kTween_Rearm = 4,        // back to aiming (draw relaxed, shot done or failed)
+        kTween_Hold = 5,         // full draw held
+        kTween_Shoot = 6,
+        kTween_CameraPause = 8,  // after a missed flight
+        kTween_Flight = 9,       // the player steers the arrow
+        kTween_Finish = 10,      // the session ends
+    };
+    // Slot 9: enter/exit and update messages of the states (0x001F08C0).
+    bool OnMessage(const Message& message) override;
+    // Per-state data (the console's layer-0 state data block).
+    struct RangeStateData {
+        ApproachFloat aimPitch;          // +0x00 states 3-5: eased pitch of the user's bones
+        float savedMeter = 0.0f;         // +0x0C state 3: the user's power meter when drawing began
+        float savedMeterRate = 0.0f;     // +0x10 state 3: its recharge rate (zero while drawing)
+        bool propShown = false;          // +0x00 state 1 (byte): the arrow prop script started
+    } stateData;
+    void OnStateChange();
+    void UpdateRangeHousekeeping(float dt);
+    bool UpdateRangeState(float dt);
+    bool UpdateRangeCommon(float dt);
+    bool UpdateAttach();
+    bool UpdateDraw(float dt);
+    bool UpdateRearm(float dt);
+    bool UpdateHold(float dt);
+    bool UpdateShoot();
+    bool UpdateCameraPause(float dt);
+    void LaunchFlightArrow();
+    bool UpdateFlight(float dt);
+    bool LandArrow();
+    bool UpdateFinish();
+    void StringRopeToArrow(PhysicalEntity& arrow);
+    void FailShot();
+    void ResetFov();
+    float RestingFov() const;
+    bool FireHeld() const;
+    void PlayUserClip(uint32_t clip, float speed, float blend, bool loop);
+    bool UserClipDone() const;
+    components::AnimComponent* UserAnim() const;
+    GamePlayer& UserPlayer() const;
+    static void SetScriptMatrix(ape::ApeAnimScriptInstance* script, uint32_t var, const ape::Matrix34& value);
 };
 
 // Safe (vtable 0x00B18038, 0x270 bytes; destructor 0x00756CD4; the

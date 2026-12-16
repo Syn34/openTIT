@@ -176,7 +176,7 @@ bool SystemCrackerPairFilter(const physics::WorldObject& objectA, const physics:
     // Projectiles tagged 9 pass through everything.
     auto ignoredProjectile = [&](entity::Entity* e, uint32_t def) {
         return def == kDef_Projectile && e->HasTypeBit(kTypeBit_Physical) &&
-               static_cast<entity::PhysicalEntity*>(e)->field_250[3] == kProjectileTag_Ignored;
+               static_cast<entity::PhysicalEntity*>(e)->ignoredTypeBit == kProjectileTag_Ignored;
     };
     if (defB == kDef_Projectile)
         return !ignoredProjectile(b, defB);

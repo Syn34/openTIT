@@ -1410,6 +1410,305 @@ bool BvpBentley::OnMessage(const Message& message)
 // @func 0x003AEBEC BvpPenelope::~BvpPenelope (deleting)
 BvpPenelope::~BvpPenelope() = default;
 
+namespace {
+
+constexpr uint32_t kScript_PenelopeTaunt = 0x0AF62CE4u;
+// Hit scripts of Penelope's attacks: state + kScript_PenAttackHitBase (states 3-5).
+constexpr uint32_t kScript_PenAttackHitBase = 0x63FC0E37u;
+constexpr uint32_t kScript_PenSuperHit = 0x63FC0E3Cu;
+constexpr uint32_t kScript_PenHeavyHit = 0x7EDD198Bu;   // extra script of the third attack
+constexpr float kPenAnyRange = 999.0f;
+constexpr float kPenSuperTurnSpeed = 100.0f;
+
+// Timing of one of Penelope's combo attacks, in fractions of its clip. The last
+// attack cannot be chained (input window 0..1, break at the end).
+struct PenelopeAttackTiming {
+    float window;
+    float damage;
+    float inputStart;
+    float inputEnd;
+    float breakAt;
+};
+
+PenelopeAttackTiming PenAttackTiming(int state)
+{
+    switch (state) {
+    case BvpPenelope::kState_Attack1:
+        return {g_bvpPenWindowAttack1, g_bvpPenAttackDamage1, g_bvpPenInputStartAttack1, g_bvpPenInputEndAttack1,
+                g_bvpPenBreakAttack1};
+    case BvpPenelope::kState_Attack2:
+        return {g_bvpPenWindowAttack2, g_bvpPenAttackDamage2, g_bvpPenInputStartAttack2, g_bvpPenInputEndAttack2,
+                g_bvpPenBreakAttack2};
+    default:
+        return {g_bvpPenWindowAttack3, g_bvpPenAttackDamage3, 0.0f, 1.0f, 1.0f};
+    }
+}
+
+} // namespace
+
+// @func 0x003AECB0 BvpPenelope::OnMessage
+// Penelope's fight states. Entering a state clears the dodge flag; updates run
+// the state: idle waits a random delay and attacks when Bentley is in her
+// damage angle (or chases him when he is too far), the chase walks to him.
+// The three combo attacks hit Bentley once when the clip passes the window;
+// how far she chains them depends on Bentley's health (the healthier he is, the
+// longer the combo); after a combo that landed she dodges away. The super
+// move, hit reacts (a light hit makes her dodge, a heavy hit she was warned
+// about makes her counter), the dodge (backwards when there is room behind
+// her in the arena, otherwise sideways away from the centre; it may chain into
+// the super move or, after a hit at capped health, start the hockey fight)
+// and the hockey fight clips. Every update ends with root motion, the turn
+// towards Bentley, staying inside the arena and running over battle enemies.
+bool BvpPenelope::OnMessage(const Message& message)
+{
+    if (!BvpFighter::OnMessage(message))
+        return false;
+    reach = g_bvpPenelopeCollisionRadius;
+    if (message.type == kMsg_Enter) {
+        dodged = false;
+        return true;
+    }
+    if (message.type != kMsg_Update)
+        return true;
+    const float dt = message.dt;
+
+    stateTimer += dt;
+    voTimer += dt;
+    if (voTimer >= g_bvpPenelopeVOTimer) {
+        // NOTE: the console asks for a state below 3 and above 7 at once, so the
+        // taunt never plays.
+        const int current = GetState(0);
+        if (current < kState_Attack1 && current > kState_HitReact) {
+            StartObjectScript(kScript_PenelopeTaunt, nullptr, 0, true);
+            voTimer = 0.0f;
+        }
+    }
+
+    const float distance = DistanceToOpponent();
+    auto go = [this](int state) {
+        SetState(0, state);
+        return false;
+    };
+    auto clipFinished = [this]() {
+        UpdateClipDone();
+        return clipDone;
+    };
+    auto releaseOpponent = [this]() {
+        opponent->heavyHit = false;
+        opponent->field_A0 = false;
+    };
+
+    float moveScale = 1.0f;
+    const int state = GetState(0);
+    switch (state) {
+    case kState_Idle:
+        if (FramesInState(0) == 0) {
+            PlayIdle();
+            power = g_bvpPenelopeAttackDelayBase +
+                    ape::RandomRange(0.0f, g_bvpPenelopeAttackDelayRandom, ape::g_gameRandom);
+            break;
+        }
+        if (distance > g_bvpChaseDistMax)
+            return go(kState_Chase);
+        if (TimeInState(0) >= power && CanHitOpponent(kPenAnyRange, g_bvpPenelopeDamageAngle))
+            return go(kState_Attack1);
+        break;
+
+    case kState_Chase:
+        // Walks straight ahead (the walk clip reads the stick).
+        stick[0] = 0.0f;
+        stick[1] = -1.0f;
+        PlayWalk();
+        if (distance <= g_bvpChaseDistMin)
+            return go(kState_Idle);
+        moveScale = g_bvpPenelopeMoveScale;
+        break;
+
+    case kState_Attack1:
+    case kState_Attack2:
+    case kState_Attack3: {
+        if (FramesInState(0) == 0) {
+            PlayAttack(uint32_t(state - kState_Attack1));
+            if (state != kState_Attack1)
+                field_A1 = false;
+        }
+        prevProgress = progress;
+        progress = EntityAnimTime(actor) / EntityAnimLength(actor);
+        const float health = VictimHealthFraction();
+        const float previous = prevProgress;
+        const float current = progress;
+        const PenelopeAttackTiming timing = PenAttackTiming(state);
+
+        if (previous <= timing.window && current >= timing.window && !field_9D &&
+            CanHitOpponent(g_bvpPenelopeDamageRadius, g_bvpPenelopeDamageAngle)) {
+            if (opponent->TakeHit(timing.damage, true, state - kState_Attack1)) {
+                StartObjectScript(uint32_t(state) + kScript_PenAttackHitBase, ActorScriptObject(actor), 0, true);
+                if (state == kState_Attack3)
+                    StartObjectScript(kScript_PenHeavyHit, nullptr, 0, true);
+            }
+            field_9D = true;
+        }
+        if (!field_9E && state < kState_Attack3 && current >= timing.inputStart && current <= timing.inputEnd)
+            field_9E = true;
+        if (field_9E && current >= timing.breakAt) {
+            // Whether to chain into the next attack.
+            bool chain = false;
+            if (field_9D && state != kState_Attack3)
+                chain = true;
+            else if (health >= 0.66f)
+                chain = state <= kState_Attack2;
+            else if (health >= 0.33f)
+                chain = state == kState_Attack1;
+            if (chain)
+                field_99 = true;
+        }
+        if (field_99) {
+            if (field_9D)
+                FaceOpponent();
+            if (state == kState_Attack1)
+                return go(kState_Attack2);
+            if (state == kState_Attack2)
+                return go(kState_Attack3);
+            releaseOpponent();
+            return go(kState_Idle);
+        }
+        if (clipFinished()) {
+            releaseOpponent();
+            stateTimer = 0.0f;
+            if (field_9D)
+                return go(kState_Dodge);
+            ChooseMove();
+            return false;
+        }
+        if (state == kState_Attack3 && current >= g_bvpPenRecoveryAttack3)
+            releaseOpponent();
+        moveScale = state == kState_Attack1   ? g_bvpPenLAttack1MoveScale
+                  : state == kState_Attack2   ? g_bvpPenLAttack2MoveScale
+                                              : g_bvpPenHAttack1MoveScale;
+        break;
+    }
+
+    case kState_SuperAttack: {
+        if (FramesInState(0) == 0)
+            PlaySuperAttack();
+        prevProgress = progress;
+        progress = EntityAnimTime(actor) / EntityAnimLength(actor);
+        const float window = g_bvpPenWindowSuperAttack1;
+        if (prevProgress <= window && progress >= window && !field_9D &&
+            CanHitOpponent(g_bvpPenelopeDamageRadius, g_bvpPenelopeDamageAngle) &&
+            opponent->TakeHit(g_bvpPenSuperAttackDamage1, true, 2)) {
+            StartObjectScript(kScript_PenSuperHit, ActorScriptObject(actor), 0, true);
+            field_9D = true;
+        }
+        if (clipFinished()) {
+            ChooseMove();
+            releaseOpponent();
+            return false;
+        }
+        break;
+    }
+
+    case kState_HitReact:
+        if (FramesInState(0) == 0) {
+            if (g_bvpEnablePenelopeDmg)
+                DamageVictim(reactTime);
+            if (healthCapped) {
+                // Beaten down: after the dodge the hockey fight starts.
+                hockeyPending = true;
+                battle->field_1D4 = true;
+            }
+            PlayHitReact();
+            const ape::Vec3 at = EntityPosition(actor);
+            MoveActorTo(actor, {at.x, 0.0f, at.z, 0.0f});
+        }
+        if (clipFinished()) {
+            if (!heavyHit)
+                return go(kState_Dodge);
+            if (field_A0) {
+                // Warned of the heavy hit: counter-attack.
+                field_A0 = false;
+                return go(kState_Attack1);
+            }
+        }
+        break;
+
+    case kState_Dodge:
+        if (FramesInState(0) == 0) {
+            const ape::Matrix34 frame = EntityTransform(actor);
+            const ape::Vec3& position = frame.translation;
+            const ape::Vec3& centre = battle->centre;
+            stick[0] = 0.0f;
+            stick[1] = 0.0f;
+            ape::Vec3 away = {position.x - centre.x, position.y - centre.y, position.z - centre.z, 0.0f};
+            if (away.x != 0.0f || away.y != 0.0f || away.z != 0.0f)
+                ape::Vec3Normalize(away);
+            const float back = g_bvpBattlefieldDodgeDist;
+            const ape::Vec3 behind = {position.x - frame.zAxis.x * back, position.y - frame.zAxis.y * back,
+                                      position.z - frame.zAxis.z * back, 0.0f};
+            const ape::Vec3 behindFromCentre = {behind.x - centre.x, behind.y - centre.y, behind.z - centre.z, 0.0f};
+            if (!dodged &&
+                ape::Vec3Length(behindFromCentre) < g_bvpBattlefieldRadius * g_bvpBattlefieldDodgeBackOK) {
+                stick[1] = 1.0f;   // backwards
+            } else {
+                const float side = away.x * frame.xAxis.x + away.y * frame.xAxis.y + away.z * frame.xAxis.z;
+                stick[0] = side > 0.0f ? 1.0f : -1.0f;
+            }
+            PlayDodge();
+        }
+        if (clipFinished()) {
+            if (hockeyPending) {
+                SetState(0, kState_Idle);
+                battle->SetState(0, BvpBattle::kPhase_HockeyFight);
+                hockeyPending = false;
+                return false;
+            }
+            if (dodged && CanHitOpponent(g_bvpBentleyTelegraphRadius, 360.0f))
+                return go(kState_SuperAttack);
+            ChooseMove();
+            return false;
+        }
+        break;
+
+    case kState_HockeyShot:
+        if (FramesInState(0) == 0)
+            PlayHockeyFightShot();
+        break;
+
+    case kState_HockeySuccess:
+    case kState_HockeyFailure:
+        if (FramesInState(0) == 0) {
+            if (state == kState_HockeySuccess)
+                PlayHockeyFightSuccess();
+            else
+                PlayHockeyFightFailure();
+        }
+        if (clipFinished()) {
+            ChooseMove();
+            return false;
+        }
+        break;
+
+    default:
+        break;
+    }
+
+    // -- movement shared by every state ----------------------------------------
+    ApplyRootMotion(dt, moveScale);
+    if (field_A1) {
+        const int current = GetState(0);
+        float turnSpeed = g_bvpPenelopeTurnSpeed;
+        if (current == kState_Attack1)
+            turnSpeed = g_bvpPenelopeTurnSpeedAttack1;
+        else if (current == kState_SuperAttack)
+            turnSpeed = kPenSuperTurnSpeed;
+        TurnToOpponent(dt, turnSpeed);
+    }
+    if (GetState(0) != kState_HockeyShot)
+        KeepInArena(g_bvpBattlefieldRadius, battle->centre);
+    DamageNearbyEnemies(g_bvpPenelopeCollisionRadius);
+    return true;
+}
+
 // @func 0x003AEC4C BvpPenelope::StartChase
 void BvpPenelope::StartChase()
 {

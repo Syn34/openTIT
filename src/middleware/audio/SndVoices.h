@@ -46,6 +46,9 @@ void* GetPendingFadeRequest();
 void FreeVoiceTable();
 
 void SetGroupParam(int32_t group, int32_t value);
+// Current volume (0..1) of group 0..30 and its parameter (default output of its voices).
+float GroupVolume(int32_t group);
+int32_t GroupParam(int32_t group);
 // Group volume 0..1 for groups 0..30, or the master volume for group 32.
 void SetGroupVolume(int32_t group, float volume);
 void PauseGroups(uint32_t groupMask);

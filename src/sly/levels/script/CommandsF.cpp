@@ -1051,10 +1051,8 @@ void FireProjectileCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScri
                                 nullptr, hasAim ? &aim : nullptr, true);
     if (spawned) {
         auto* projectile = static_cast<entity::PhysicalEntity*>(spawned);
-        if (m_hasLifetimeMax) {
-            // NOTE: the word at +0x264 holds the lifetime as a float here.
-            std::memcpy(&projectile->field_264, &m_lifetimeMax, sizeof(m_lifetimeMax));
-        }
+        if (m_hasLifetimeMax)
+            projectile->lifetime = m_lifetimeMax;
         if (spawned->HasTypeBit(kTypeBit_ProjectileB)) {
             auto* curved = static_cast<entity::ProjectileB*>(spawned);
             if (m_hasField7C)

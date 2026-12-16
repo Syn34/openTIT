@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstring>
 
+#include "middleware/audio/SndAdsr.h"
 #include "middleware/audio/SndApi.h"
 #include "middleware/audio/SndDucker.h"
 #include "middleware/audio/SndRound16.h"
@@ -859,6 +860,229 @@ void BuildStreamPlayParams(Instance* s, const GrainList* list, const uint8_t* gr
     if (!out->streamChild_200) out->field_1DC &= ~0xEu;
 }
 
+namespace {
+
+// Tone record a Tone grain points at (24-bit operand into bank section 0x34).
+struct ToneRecord {
+    int8_t priority_0;
+    int8_t volume_1;      // 0..127 or a register / random selector
+    int8_t centerNote_2;  // sign ignored
+    int8_t centerFine_3;  // 1/128 semitones (shifts the centre note when outside 0..126)
+    int16_t pan_4;        // see r26::PanSource
+    uint8_t pad_6[2];
+    int8_t bendDown_8, bendUp_9;  // semitones
+    uint16_t adsr1_A, adsr2_C;
+    // 0x1: no flag 8, 0x6: steal weight curve, 0x8: noise, 0x10/0x20/0x200: voice flags,
+    // 0x40: loop from the data header, 0x80: PCM16 (else ADPCM / 0x1000 MP3),
+    // 0x100: effect records follow, 0x800: compressed data with an inline header,
+    // 0x2000: looping, 0x4000: own level +0x18, 0x8000: own levels +0x1C/+0x20
+    uint16_t flags_E;
+    uint32_t dataOffset_10;  // BankSection24Item
+    uint32_t size_14;
+    float level_18, level_1C, level_20;
+};
+struct QualityRecord : r16::VoiceEffectRecord {  // type 7
+    int8_t quality_8;
+};
+struct EnvelopeRecord : r16::VoiceEffectRecord {  // type 4
+    float attackTime_8;
+    int32_t attackCurve_C;
+    float decayTime_10;
+    int32_t decayCurve_14;
+    float sustainLevel_18;
+    float sustainTime_1C;  // kForever: held
+    int32_t sustainCurve_20;
+    float releaseTime_24;
+    int32_t releaseCurve_28;
+};
+struct EnvelopeRecordEx : r16::VoiceEffectRecord {  // type 10
+    float attackTime_8;
+    int32_t attackCurve_C;
+    float decayTime_10;
+    int32_t decayCurve_14;
+    float sustainLevel_18;
+    float sustainTarget_1C;
+    float sustainTime_20;
+    int32_t sustainCurve_24;
+    uint32_t sustainHolds_28;
+    float releaseTime_2C;
+    int32_t releaseCurve_30;
+};
+constexpr float kForever = 4294967296.0f;
+
+// Semitone and 1/128-semitone ratios (Q15) of the SPU pitch tables (0x00F8DB48 / 0x00F8DB78).
+constexpr uint16_t kSemitoneRatio[12] = {0x8000, 0x879C, 0x8FAC, 0x9837, 0xA145, 0xAADC,
+                                         0xB504, 0xBFC8, 0xCB2F, 0xD744, 0xE411, 0xF1A1};
+constexpr uint16_t kFineRatio[128] = {
+    0x8000, 0x800E, 0x801D, 0x802C, 0x803B, 0x804A, 0x8058, 0x8067, 0x8076, 0x8085, 0x8094, 0x80A3,
+    0x80B1, 0x80C0, 0x80CF, 0x80DE, 0x80ED, 0x80FC, 0x810B, 0x811A, 0x8129, 0x8138, 0x8146, 0x8155,
+    0x8164, 0x8173, 0x8182, 0x8191, 0x81A0, 0x81AF, 0x81BE, 0x81CD, 0x81DC, 0x81EB, 0x81FA, 0x8209,
+    0x8218, 0x8227, 0x8236, 0x8245, 0x8254, 0x8263, 0x8272, 0x8282, 0x8291, 0x82A0, 0x82AF, 0x82BE,
+    0x82CD, 0x82DC, 0x82EB, 0x82FA, 0x830A, 0x8319, 0x8328, 0x8337, 0x8346, 0x8355, 0x8364, 0x8374,
+    0x8383, 0x8392, 0x83A1, 0x83B0, 0x83C0, 0x83CF, 0x83DE, 0x83ED, 0x83FD, 0x840C, 0x841B, 0x842A,
+    0x843A, 0x8449, 0x8458, 0x8468, 0x8477, 0x8486, 0x8495, 0x84A5, 0x84B4, 0x84C3, 0x84D3, 0x84E2,
+    0x84F1, 0x8501, 0x8510, 0x8520, 0x852F, 0x853E, 0x854E, 0x855D, 0x856D, 0x857C, 0x858B, 0x859B,
+    0x85AA, 0x85BA, 0x85C9, 0x85D9, 0x85E8, 0x85F8, 0x8607, 0x8617, 0x8626, 0x8636, 0x8645, 0x8655,
+    0x8664, 0x8674, 0x8683, 0x8693, 0x86A2, 0x86B2, 0x86C1, 0x86D1, 0x86E0, 0x86F0, 0x8700, 0x870F,
+    0x871F, 0x872E, 0x873E, 0x874E, 0x875D, 0x876D, 0x877D, 0x878C};
+
+// SPU pitch word (0x1000 = the sample's own rate) for playing the tone's centre note at
+// note 60.
+int32_t TonePitchWord(int8_t centerNote, int8_t centerFine) {
+    int32_t fine = centerFine - 127;
+    int32_t root = 60;
+    while (fine < 0) {
+        fine += 127;
+        --root;
+    }
+    const int32_t semis = root - std::abs(int32_t(centerNote));
+    int32_t octaves = semis / 12;
+    int32_t semitone = semis % 12;
+    if (semitone < 0) {
+        semitone += 12;
+        --octaves;
+    }
+    const int32_t base = octaves >= 0 ? (0x1000 << octaves) : (0x1000 >> -octaves);
+    return (((base * kSemitoneRatio[semitone]) >> 15) * kFineRatio[fine & 0x7F]) >> 15;
+}
+
+int32_t ToneParam(const Instance* s, int8_t value) {
+    return r8::ResolveParam(reinterpret_cast<const r8::ParamOwner*>(s), value);
+}
+
+}  // namespace
+
+// @func 0x006DC458 PlayTone
+// Tone grain (opcodes 1 and 9): allocates a voice for the tone record the grain names and
+// starts it. The record gives the sample data (ADPCM, PCM16 or MP3; compressed data with
+// an inline header), loop, priority, volume, pan, pitch from its centre note, bend ranges,
+// voice flags, optional per-voice levels and effect records (quality 7, envelope 4 / 10,
+// filters ...). Noise tones are not supported. Always returns 0.
+int32_t PlayTone(Instance* s, const GrainList*, uint8_t* data) {
+    auto* bank = static_cast<SoundBank*>(s->bank_240);
+    const uint32_t offset = (uint32_t(data[1]) << 16) | (uint32_t(data[2]) << 8) | data[3];
+    const auto* tone = reinterpret_cast<const ToneRecord*>(static_cast<const uint8_t*>(BankSection34(bank)) + offset);
+    const uint16_t flags = tone->flags_E;
+    if (flags & 8) {
+        if (r8::g_traceGrains)
+            ErrorPrintf("%d: handle %x, grain %i: %s\n", GetTick(), s->handle_0, s->grain_236,
+                        "Noise voices are not currently supported.");
+        return 0;
+    }
+    Trace(s, "Start tone grain");
+    if (s->flags_4 & 0x20) return 0;
+
+    // Sample data and format.
+    uint32_t size = tone->size_14;
+    auto* sample = static_cast<uint8_t*>(BankSection24Item(bank, reinterpret_cast<const BankItem10*>(tone)));
+    uintptr_t loopStart = 0;
+    const valloc::CompressedVoiceHeader* header = nullptr;
+    uint32_t format;
+    if (flags & 0x800) {
+        uint32_t words[2];
+        std::memcpy(words, sample, sizeof(words));
+        format = words[0];
+        header = reinterpret_cast<const valloc::CompressedVoiceHeader*>(sample + 8);
+        sample += 8 + words[1];
+        size -= 8 + words[1];
+        if (flags & 0x2000) loopStart = reinterpret_cast<uintptr_t>(sample);
+    } else {
+        format = (flags & 0x80) ? 0x80000000u : (flags & 0x1000) ? 0x80000002u : 0x80000001u;
+    }
+    if (format == 0x80000002u) {  // MP3 data starts with its 0x80-byte header
+        header = reinterpret_cast<const valloc::CompressedVoiceHeader*>(sample);
+        sample += 0x80;
+        size -= 0x80;
+    }
+    r26::ResolveSampleLoop((flags & 0x40) != 0, (flags & 0x2000) != 0, format, &sample, &size, &loopStart);
+
+    uint32_t voiceFlags = (flags & 0x20) ? 1 : 0;
+    if (flags & 0x10) voiceFlags |= 4;
+    if (!(flags & 1)) voiceFlags |= 8;
+    if (flags & 0x200) voiceFlags |= 0x10;
+
+    const r16::VoiceEffectRecord* effects = nullptr;
+    if (flags & 0x100) {
+        uint32_t headerSize = 0x18;
+        if (flags & 0x4000) headerSize += 4;
+        if (flags & 0x8000) headerSize += 8;
+        effects = reinterpret_cast<const r16::VoiceEffectRecord*>(reinterpret_cast<const uint8_t*>(tone) + headerSize);
+    }
+    const auto* quality = static_cast<const QualityRecord*>(FindRecord(effects, 7));
+
+    const float volume = float(std::clamp(ToneParam(s, tone->volume_1), 0, 127)) / 127.0f;
+    const uint32_t pan = r26::ResolvePanAngle(s, reinterpret_cast<const r26::PanSource*>(tone));
+    static constexpr float kStealWeight[4] = {0.0f, 0.2f, 0.5f, 1.0f};
+
+    valloc::VoiceRequest req;
+    req.group = s->group_10;
+    req.priority = tone->priority_0;
+    req.weight = kStealWeight[(flags >> 1) & 3];
+    req.level = volume;
+    req.pan = static_cast<int32_t>(pan);
+    req.bendUp = uint32_t(tone->bendUp_9) << 7;
+    req.bendDown = uint32_t(tone->bendDown_8) << 7;
+    req.flags = voiceFlags;
+    req.outputDest = static_cast<int32_t>(s->streamUserData_21C);
+    req.dataOffset = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(sample));
+    req.loopAddress = static_cast<uint32_t>(loopStart);
+    req.quality = quality ? static_cast<int8_t>(ToneParam(s, quality->quality_8)) : 0;
+    req.size = size;
+    req.dataType = static_cast<int32_t>(format);
+    req.header = header;
+    req.owner = s;
+    req.callback = r26::BlockSoundVoiceCallback;
+    // NOTE: the PS3 passes 32-bit data addresses; the port keeps the same truncation as
+    // the other voice-data paths.
+    const int32_t voice = valloc::AllocateVoice(req);
+    if (voice < 0) return 0;
+
+    valloc::SetVoiceSource(voice, s->bank_240, data);
+    valloc::SetVoiceGains(voice, (flags & 0x4000) ? tone->level_18 : 1.0f, (flags & 0x8000) ? tone->level_1C : 1.0f,
+                          (flags & 0x8000) ? tone->level_20 : 1.0f);
+    if (effects) valloc::ApplyVoiceEffectsApi(voice, effects, s);
+
+    const float rate = float(TonePitchWord(tone->centerNote_2, tone->centerFine_3)) * 69450.0f / 65536.0f / 4096.0f *
+                       48000.0f;
+    GrainTracePrintf(" volume: %f pan: %d, sample rate: %f\n", double(volume), int(pan), double(rate));
+
+    r16::SamplerEnvelope envelope{};
+    const auto* basic = static_cast<const EnvelopeRecord*>(FindRecord(effects, 4));
+    if (const auto* ex = static_cast<const EnvelopeRecordEx*>(FindRecord(effects, 10))) {
+        envelope.attackTime_0 = ex->attackTime_8;
+        envelope.attackCurve_4 = ex->attackCurve_C;
+        envelope.decayTime_8 = ex->decayTime_10;
+        envelope.decayCurve_C = ex->decayCurve_14;
+        envelope.sustainLevel_10 = ex->sustainLevel_18;
+        envelope.sustainTarget_14 = ex->sustainTarget_1C;
+        envelope.sustainTime_18 = ex->sustainTime_20;
+        envelope.sustainCurve_1C = ex->sustainCurve_24;
+        envelope.sustainHolds_20 = ex->sustainHolds_28 != 0;
+        envelope.releaseTime_24 = ex->releaseTime_2C;
+        envelope.releaseCurve_28 = ex->releaseCurve_30;
+    } else if (basic) {
+        const bool forever = basic->sustainTime_1C == kForever;
+        envelope.attackTime_0 = basic->attackTime_8;
+        envelope.attackCurve_4 = basic->attackCurve_C;
+        envelope.decayTime_8 = basic->decayTime_10;
+        envelope.decayCurve_C = basic->decayCurve_14;
+        envelope.sustainLevel_10 = basic->sustainLevel_18;
+        envelope.sustainTarget_14 = forever ? basic->sustainLevel_18 : 0.0f;
+        envelope.sustainTime_18 = forever ? 1.0f : basic->sustainTime_1C;
+        envelope.sustainCurve_1C = basic->sustainCurve_20;
+        // NOTE: the original tests the sustain level (not the time) against "forever" here.
+        envelope.sustainHolds_20 = basic->sustainLevel_18 == kForever;
+        envelope.releaseTime_24 = basic->releaseTime_24;
+        envelope.releaseCurve_28 = basic->releaseCurve_28;
+    } else {
+        static_assert(sizeof(adsr::AdsrTimes) == sizeof(r16::SamplerEnvelope), "same envelope layout");
+        adsr::AdsrToTimes(tone->adsr1_A, tone->adsr2_C, reinterpret_cast<adsr::AdsrTimes*>(&envelope));
+    }
+    valloc::StartVoiceWithEnvelope(voice, &envelope, rate, s);
+    s->flags_4 |= 0x10;
+    return 0;
+}
+
 // @func 0x006E05D8 Stream
 // Starts the stream sound the grain names as a child of the instance (once per instance).
 // A sound started paused pauses its whole tree from the root.
@@ -1077,9 +1301,9 @@ int32_t Unsupported(Instance* s, const GrainList*, uint8_t* data) { return Unsup
 // Grain handlers by opcode (table at 0x00F8DD78). Null entries are opcodes whose handler is
 // not ported yet; they are reported as invalid.
 constexpr Handler kHandlers[0x34] = {
-    NullTrace, nullptr, XrefTrace, XrefNum,                                   // 0x00
+    NullTrace, PlayTone, XrefTrace, XrefNum,                                   // 0x00
     Lfo, PlayChildSound, StopChildSound, Plugin,                // 0x04
-    BranchToChildSound, nullptr, Ducker, Reverb,                              // 0x08
+    BranchToChildSound, PlayTone, Ducker, Reverb,                              // 0x08
     Unsupported, Unsupported, Unsupported, Unsupported,                       // 0x0C
     Unsupported, Unsupported, Unsupported, Unsupported,                       // 0x10
     Null, LoopStart, LoopEnd, LoopContinue,                                   // 0x14

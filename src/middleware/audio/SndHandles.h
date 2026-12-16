@@ -49,7 +49,7 @@ struct SoundInstance {
     int32_t lfoPan_134;   // pan from the instance LFOs (degrees)
     int32_t field_138;  // NOTE: per-instance value propagated down the child tree
     int32_t field_13C;  // NOTE: 0..360
-    uint8_t pad_140[4];
+    uint32_t elevation_140;  // stream channel elevation (degrees)
     int32_t field_144;  // NOTE: -7680..7680 (pitch offset in cents?)
     int32_t pitchOffset_148;  // NOTE: pitch offset (1/128 semitones), summed into the voice pitch
     int32_t lfoPitch_14C;  // pitch offset from the instance LFOs

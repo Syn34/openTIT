@@ -8,6 +8,7 @@
 #include "middleware/navpower/NavSmall3.h"
 #include "middleware/navpower/NavArea.h"
 
+namespace navpower { struct Space; }
 namespace navpower::r22 { struct LinkUsage; }
 namespace navpower::r13 { struct CopiedWordArray; }
 namespace navpower::r23 { struct PathCostSample; }
@@ -29,14 +30,15 @@ struct SlopeSettings {
 // of the current area (rows 0 and 1 span the heading plane; row 2 is compared with "up"),
 // and the resulting orientation frame, optionally blended from the previous rotation.
 struct SurfaceContact {
-    uint32_t pad_0;
+    const navpower::Space* space_0;  // space of the agent (its mover module's last step time is read)
+    // NOTE: really the agent's replay::MoverTune; this view only names the slope fields.
     const SlopeSettings* settings_4;
     // Facing rule (values of navpower::MoverFacing): 0 direction of travel, 1 strictly the
     // direction of travel, 2 towards facingPoint_5C, 3 along facingDir_68.
     int32_t facingMode_8;
     float angle_C;           // heading angle (radians) in the area frame
     float scale_10;          // NOTE: the mover reads this as its current turn rate (rad/s)
-    float field_14;
+    uint32_t settled_14;     // 1 once the heading is lined up and the turn has stopped
     float targetTurnRate_18; // turn rate (rad/s) requested by client motion
     small3::Mat44 frame_1C;  // area frame (see BuildAreaFrame)
     Vec3 facingPoint_5C;
@@ -57,6 +59,9 @@ struct SurfaceContact {
     // otherwise frame row 2.
     Vec3 EffectiveUp() const;
     Vec3 ScaledEffectiveUp() const;  // EffectiveUp() * scale_10
+    // Signed angle (radians, -pi..pi) from the direction `dir` (taken in the surface plane
+    // of the effective up vector) to the current heading.
+    float HeadingAngleFrom(const Vec3& dir) const;
     // Rebuilds orientation_90 from the heading and the effective up vector; while blending,
     // the result is slerped from previousRotation_74 by blendTime / blendDuration.
     void UpdateOrientation();
@@ -68,14 +73,29 @@ struct SurfaceContact {
     // The slope override follows the area's bit 31 of ids_30.
     void SetArea(const area::Area* area);
 
-    // Facing rules (see facingMode_8); point and direction requests also clear field_14.
+    // Facing rules (see facingMode_8); point and direction requests also clear settled_14.
     void FaceDirectionOfTravel();
     void FaceStrictlyDirectionOfTravel();
     void FacePoint(const Vec3& point);
     void FaceFixedDirection(const Vec3& dir);
     // The contact orientation with its origin moved to `origin`.
     void TransformAt(const Vec3& origin, small3::Mat44& out) const;
+
+    // Direction the agent at `pos` moving with `velocity` wants to face under the facing
+    // rule; `goal` is where it is heading (used by the direction-of-travel rule, which
+    // allows backpedalling and sidestepping at low speed).
+    Vec3 FacingTarget(const Vec3& pos, const Vec3& velocity, const Vec3& goal) const;
+    // Angle between the current heading and FacingTarget() (see HeadingAngleFrom).
+    float AngleToFacingTarget(const Vec3& pos, const Vec3& velocity, const Vec3& goal) const;
+    // One turning step of `dt` seconds towards FacingTarget(): the turn rate (scale_10)
+    // accelerates within the tune's turn speed and acceleration angle; with client motion
+    // the rate requested by the client (targetTurnRate_18) may drive the heading instead.
+    void TurnTowardsFacing(const Vec3& pos, const Vec3& velocity, float dt, const Vec3& goal, bool clientMotion);
 };
+
+// Turn controller: acceleration (rad/s^2, within +-maxAccel) to apply this step so that an
+// angle `current` turning at `rate` reaches `target` without overshooting.
+float SolveTurnAcceleration(float current, float target, float rate, float maxAccel, float dt);
 
 // Rigid-body motion state: transform plus the swept (start/end of step) transform.
 struct alignas(16) MotionState {
@@ -182,7 +202,12 @@ struct LinkType {
     virtual void Slot2() {}
     // Where a mover entering the link at `entry` comes out.
     virtual Vec3 ExitPoint(const Vec3& entry) const = 0;
+    // NOTE: 1 makes the jump start in its waiting state (the client drives the link).
+    int32_t entryMode_24 = 0;
     uint32_t typeBits_2C = 0;  // matched against a search's link type mask
+    float approachRange_38 = 0;  // arrival range used when walking to the link's entry
+    float jumpReach_3C = 0;      // the jump may start this close to the entry segment
+    bool exactApproach_40 = false;  // NOTE: copied into the approach range's enabled_8
     // NOTE: used as an additive cost by FindCheapestLinkTo and as a length factor by
     // FindShortcutLink.
     float cost_30 = 0.0f;
@@ -459,6 +484,10 @@ struct TargetPair {
     // UpdatePath, then the path areas (list_98) and in *count how many of them lead up to the
     // first custom link (all when there is none); null (count 0) when there is no path.
     const spatial::PodArray<uint32_t>* UpdatedAreaPath(int32_t* count);
+    // UpdatePath as a 0/1 result.
+    int32_t HasPath();
+    // UpdatePath, then the first link the path takes (null when it takes none).
+    struct LinkHalf* NextPathLink();
 private:
     bool CachedPathValid(const area::Area* firstArea, const area::Area* secondArea) const;
     void Set(TrackedTarget& target, const Vec3& point, WeakTarget* object);
@@ -539,12 +568,17 @@ struct WalkerSlot {           // two of these at +0xB8 and +0xE0
     int32_t field_C = 4;
     int32_t field_10 = -1;
     uint8_t flag_14 = 0;
-    uint32_t field_18 = 0, field_1C = 0, field_20 = 0;
+    uint32_t field_18 = 0;
+    refs::RefPtr ref_1C{};          // counted reference (released by the walker's destructor)
+    WeakProxy* proxy_20 = nullptr;  // weak proxy (released by the walker's destructor)
     uint8_t flag_24 = 0;
 };
 extern uint32_t g_behaviourCategory;  // NOTE: allocation category at 0x011AE8BC
 struct WalkerBehavior : navpower::MoverBehaviour {
-    ~WalkerBehavior() override = default;
+    // Restores the contact's facing from the agent's request (the walker may have
+    // overridden it) and frees the walker's frames, lists and slot references.
+    ~WalkerBehavior() override;
+    static void operator delete(void* p);
     // `start` carries the start position at +0x30.
     WalkerBehavior(const uint8_t* start, BehaviourAgent* agent);
 
@@ -564,12 +598,19 @@ struct WalkerBehavior : navpower::MoverBehaviour {
     WalkerSlot slotA_B8, slotB_E0;
     uint8_t flag_10C = 1;
     uint32_t field_108 = 0;
-    uint32_t field_110 = 0, field_114 = 0, field_118 = 0, field_11C = 0;
+    void* buffer_110 = nullptr;  // heap block (freed by the destructor)
+    uint32_t field_114 = 0, field_118 = 0, field_11C = 0;
     // Walker state: 1 heading for field_30, 2 following the path, 3 arriving, 4 turning to
     // field_88 (NOTE: names inferred from the facing each state sets).
     int32_t state_120 = 0;
     uint8_t flag_124 = 0;
     uint8_t flags_128[2] = {0, 0}, flags_13C[2] = {0, 0};
+    // Facing request (navpower::MoverFacing and its point or direction) applied once the
+    // arrival (state 3) or the turn in place (state 4) is over.
+    int32_t facingAfterArrival_12C = 0;
+    Vec3 facingAfterArrivalValue_130{};
+    int32_t facingAfterTurn_140 = 0;
+    Vec3 facingAfterTurnValue_144{};
     uint8_t flag_150 = 1, flag_151 = 0, flag_152 = 0;
     float field_154 = 0.0f;
     Vec3 field_158;
@@ -586,7 +627,7 @@ struct WalkerBehavior : navpower::MoverBehaviour {
     float field_234 = 0.0f, field_238 = 0.0f, field_23C = -1.0f;
     uint8_t flag_240 = 0;
     spatial::PodArray<uint32_t> list_244, list_254;
-    uint32_t field_264 = 0;
+    void* buffer_264 = nullptr;  // heap block (freed by the destructor)
     uint8_t block_268[0x4C] = {};
     spatial::PodArray<uint32_t> list_2B4, list_2C4;
     // Enters walker state `state`. With a travel facing request (agent facing_6C 0 or 1) the
@@ -599,6 +640,14 @@ struct WalkerBehavior : navpower::MoverBehaviour {
     // Vtable slot 33: starts the arrival (state 3) with the arrival flags set.
     // NOTE: name inferred from the state it enters.
     void BeginArrival();
+    // The client-motion velocity: with flag_16C set the average of field_170 and field_17C
+    // becomes field_188 (and the flag is cleared).
+    Vec3 ClientVelocity();
+    // States 1 and 4 (turning before walking / turning at the end): turns the contact
+    // towards field_30 (through the current frame) and, once within 5 degrees, starts
+    // following the path (state 1 -> 2) or, for state 4, applies the pending facing
+    // (facingAfterTurn_140) and goes idle (state 0). The mover's speed reads 0 meanwhile.
+    void TurnInPlace(float dt);
     // Rebuilds the moving frame (frames_58) along the agent's current path up to its first
     // link when the path changed since the frame was built (or always with `force`); drops
     // the frame when there is no path. frameStamp is field_11C.
@@ -606,8 +655,77 @@ struct WalkerBehavior : navpower::MoverBehaviour {
     // Vtable slot 24: stops the walker, at once (zero velocity, facing frozen, state 0) or
     // by arriving (states 1/2 -> 3; a pending final turn is cancelled).
     void Stop(const replay::StopSpec& spec) override;
+    // Vtable slot 12: the walker ran into a blocking edge (`outward` its normal): the part
+    // of its velocity heading into the edge is removed. With U-turns enabled, a walker that
+    // is nearly stopped while following its path rebuilds its frames and arrives.
+    void OnEdgeBlocked(const Vec3& outward) override;
+    // Vtable slot 10: the walker may slide into the next area of its path (unless its
+    // moving frame has no further area); with detours allowed, into any area it accepts
+    // from which the path's last area is reachable.
+    bool CanEnterArea(const area::Area* area) override;
+    // Facing requests (slots 3..6). While turning in place (state 4) the request waits for
+    // the turn to end. While following the path at speed, a request that needs more turning
+    // than the tune's "when moving" angle is deferred: the walker arrives (state 3) and
+    // applies it afterwards. Otherwise the surface contact faces as asked at once.
+    void OrientInDirectionOfTravel() override;
+    void OrientStrictlyInDirectionOfTravel() override;
+    void OrientTowardsTargetPos(const Vec3& point) override;
+    void OrientInDirection(const Vec3& dir) override;
+
+    // Vtable slot 22: takes over the motion the client imposed: `velocity` (dropped below
+    // the start/stop acceleration's 1/30 s step) and `heading`; the walker restarts from the
+    // agent position (plus the ground probe offset), forgets its moving frame and pending
+    // facings, and arrives (state 3), or stops (state 0) without velocity.
+    // NOTE: the PS3 base declares other slot-22 signatures for other behaviours.
+    void TakeClientMotion(const Vec3& velocity, const Vec3& heading);
+    // Frame of the walker's target in the unfolded space of the moving frame's last area:
+    // origin field_30, up the area's plane normal, forward the arrival direction field_88
+    // (taken into that space and flattened onto the plane). Needs frames_58.
+    void TargetFrame(small3::Mat44& out) const;
+
+    // Slots 7/8: position (startPos_8) and transform (the contact's orientation there).
+    Vec3 Position() override { return startPos_8; }
+    void GetTransform(small3::Mat44* out) override;
+    bool IsInCustomLink() override { return flag_48 != 0; }  // slot 29
+    // Slot 14: one walking step of `dt` seconds.
+    void Update(float dt) override;
+    // Slot 20: the agent targets `point` on `area`.
+    void SetTargetPoint(const Vec3& point, WeakTarget* area) override;
+    // Slot 23: starts walking to `goal` (arrival settings `range`).
+    void SetWalkGoal(const navpower::WalkGoal& goal, const r8::RangeSettings& range) override;
+    bool HasStopped() override { return flag_124 != 0; }  // slot 25
+    bool IsIdle() override { return state_120 == 0; }     // slot 26
+    // Slot 28: steering preparation before the step.
+    void PrepareStep(float dt) override;
+
+  private:
+    // Does a request whose wanted heading is `heading` need too large a turn while moving?
+    bool FacingNeedsArrival(const Vec3& heading) const;
+    void QueueFacingAfterTurn(int32_t kind, const Vec3& value);
+    void DeferFacingUntilArrived(int32_t kind, const Vec3& value);
+    void OrientAlongTravel(bool strict);
+
+  public:
 };
 WalkerBehavior* NewWalkerBehavior(const uint8_t* start, BehaviourAgent* agent);
+
+// Moving obstacle the walker steers around (0x30 bytes): position, velocity and three
+// radius terms that add up to its reach.
+struct SteeringObstacle {
+    Vec3 position_0;
+    Vec3 velocity_C;
+    float radii_18[3];
+    uint32_t pad_24[3];
+};
+struct SteeringObstacleList {
+    const SteeringObstacle* data_0;
+    int32_t count_4;
+};
+// Distance along the ray (origin, dir; tested in x/y) to the first obstacle ahead whose
+// reach plus `radius` it enters, counting slow obstacles (speed below a quarter of |dir|)
+// and those whose centre lies well ahead of the entry point (cos > 0.7); "no hit"
+// otherwise.
+float FirstObstacleAlongRay(const Vec3& origin, const Vec3& dir, float radius, const SteeringObstacleList& list);
 
 // Rotation of a matrix (upper 3x3, rows = rotated axes) as a unit quaternion; a degenerate
 // result falls back to the identity.
@@ -634,6 +752,10 @@ struct PuppetBehavior : navpower::MoverBehaviour {
     small3::QuatWxyz rotation_18;    // from the start transform
     Vec3 linkedPos_28;               // agent's nav-graph position, or zero when off the graph
     void SetTransform(const small3::Mat44& m);  // position and rotation from a transform
+    // Slot 20: the agent targets `point` on `area`.
+    void SetTargetPoint(const Vec3& point, WeakTarget* area) override;
+    Vec3 Position() override { return position_C; }   // slot 7
+    void GetTransform(small3::Mat44* out) override;    // slot 8: rotation_18 at position_C
 };
 extern float g_jumpDefaultDuration;  // flight time used when the jump speed is zero
 // Jumping behaviour (vtable 0x00F2C848, 0xB0 bytes).
@@ -695,7 +817,13 @@ struct JumpingBehavior : small::Base00F2C668, navpower::MoverBehaviour {
     // Restarts the jump from the current transform to the stored target (vtable slot 30).
     void Restart(const float* speed);
     // Advances the jump by `dt` seconds (vtable slot 14).
-    void Update(float dt);
+    void Update(float dt) override;
+    Vec3 Position() override { return position_60; }                          // slot 7
+    void GetTransform(small3::Mat44* out) override { CurrentTransform(out); }  // slot 8
+    // Vtable slot 23: the flight is over (landed).
+    bool HasLanded() override { return phase_98 == 2; }
+    bool HasLinkInfo() override { return waiting_9D != 0; }     // slot 25
+    bool IsInCustomLink() override { return flag_9E != 0; }     // slot 29
 };
 // `start` is the start transform (rows = axes, row 3 = position).
 PuppetBehavior* NewPuppetBehavior(const small3::Mat44& start, BehaviourContext* context);
@@ -781,6 +909,15 @@ struct GroundProbe {
     // Counts down the probe timer by `dt`; when it runs out re-probes the ground (the
     // next interval is jittered by the mover's replay id) and updates verticalSpeed_C.
     void Update(float dt, const area::PlanLayer* layer, const area::Area* area, const Vec3& pos, const Vec3& up);
+    // Same job through an asynchronous tracked ray (mode 1 while it is in flight): starts a
+    // ray of the layer's probe height either side of `pos` when the timer runs out and
+    // takes its answer on a later call. Nothing happens unless ground probes are enabled.
+    void UpdateAsync(float dt, const area::PlanLayer* layer, const Vec3& pos, const Vec3& up);
+    // Per-step update: refreshes the vertical speed (Update, or UpdateAsync when the system
+    // asks for asynchronous probes), moves the offset along `up` by it (for at most the time
+    // to the next probe) and pulls any sideways part of the offset back at one system unit
+    // per second.
+    void Step(float dt, const area::PlanLayer* layer, const area::Area* area, const Vec3& pos, const Vec3& up);
     bool MeasureHeight(const area::PlanLayer* layer, const area::Area* area, const Vec3& pos, const Vec3& up,
                        float* height);
     // Stores the component of (p - origin) along `axis` (as axis * distance) and releases
@@ -1198,9 +1335,18 @@ struct BehaviourAgent {
     GroundProbe* probe_14C;           // optional
 
     float SpeedScale() const;         // the mover's speed multiplier (Mover +0x2B8 = agent +0x180)
+    // Further speed factor of the mover (agent +0x188), times the follow weight while it
+    // follows a live leader.
+    float FollowSpeedScale() const;
 
     // The plan layer of the agent's space it walks on (null when out of range).
     const area::PlanLayer* PlanLayer() const;
+    // Agent position plus the ground probe's offset (when there is a probe).
+    Vec3 ProbedPosition() const;
+    // Steps the ground probe (if any) for `dt` seconds at the agent's position.
+    void UpdateGroundProbe(float dt);
+    // The mover's "force client motion" switch (Mover +0x2E8 = agent +0x1B0).
+    bool ForceClientMotion() const;
     // Puts the agent at `pos` on `area`, heading along `forward`, and targets that spot.
     void PlaceAt(const Vec3& pos, const Vec3& forward, area::Area* area);
 };
@@ -1212,26 +1358,55 @@ struct DeferringBehaviorObject : navpower::MoverBehaviour {
     // Places the agent at the start transform's position on `area` and either probes the
     // ground there or, with `snapToStart`, keeps the start height.
     DeferringBehaviorObject(const small3::Mat44& start, area::Area* area, BehaviourAgent* agent, bool snapToStart);
+    // Slots 7/8: the agent's position (plus the ground probe offset) and the contact's
+    // orientation there.
+    Vec3 Position() override;
+    void GetTransform(small3::Mat44* out) override;
+    // Slot 14: holds the agent in place for `dt` seconds.
+    void Update(float dt) override;
+    // Slot 20: the agent targets `point` on `area`.
+    void SetTargetPoint(const Vec3& point, WeakTarget* area) override;
 
-    uint32_t field_4 = 0;
+    // Tether states (tune tetherDist_BC > 0): 0 settled (anchored at startPosition_30),
+    // 1 pushed away (drifting), 2 walking back to position_24 with the walker in returner_14.
+    int32_t state_4 = 0;
     BehaviourAgent* agent_8;
     const replay::MoverTune* tune_C;
     // Two owned helper objects (deleted through their virtual destructor slot).
     OwnedObject* owned_10 = nullptr;
-    OwnedObject* override_14 = nullptr;
-    Vec3 vector_18;
-    Vec3 position_24;
-    Vec3 startPosition_30;
-    float field_3C;
-    uint32_t field_40 = 0, field_44 = 0;
-    Vec3 vector_48;
-    uint8_t flag_54 = 0;
-    uint32_t field_58 = 0;
+    navpower::MoverBehaviour* returner_14 = nullptr;  // walker used in state 2
+    Vec3 velocity_18;                  // drift velocity
+    Vec3 position_24;                  // tether point
+    Vec3 startPosition_30;             // where the agent last settled
+    float timeSincePushed_3C;          // time since a repulsor last pushed the agent
+    float idleTime_40 = 0;             // time spent (nearly) still / away from the tether
+    float age_44 = 0;                  // time since creation
+    Vec3 vector_48;                    // client velocity (used with the tune's client motion)
+    uint8_t contactsRecorded_54 = 0;   // the initial contacts (list_5C) were recorded
+    float pruneTimer_58 = 0;           // time since list_5C was last pruned
+    // Bodies already overlapping when the behaviour started, with the smallest penetration
+    // seen: they only push once they press in deeper than that.
     struct HeldRef {  // counted reference plus one word
         refs::RefPtr ref;
-        uint32_t value;
+        float penetration;
     };
     spatial::PodArray<HeldRef> list_5C;
+
+    // Vtable slot 9 (0x006BB3E8 not ported).
+    // Changes tether state (see state_4).
+    void SetState(int32_t state);
+    // Walks back to `point` with the returner walker; false when there is no path.
+    bool ReturnTo(const Vec3& point);
+    // Repulsion from the overlapping bodies (springs on the cushions, damped by the relative
+    // velocity); resets timeSincePushed_3C when something pushes.
+    Vec3 RepulsionAcceleration(float dt);
+    // Braking against the drift velocity.
+    Vec3 BrakeAcceleration() const;
+    // Integrates the drift (repulsion, external force, braking) and keeps the agent within
+    // the tether distance, then slides, turns and probes.
+    void Drift(float dt);
+    void RecordContacts();  // the bodies overlapping now go into list_5C
+    void PruneContacts();   // drops list_5C bodies that no longer overlap
 };
 DeferringBehaviorObject* NewDeferringBehavior(const small3::Mat44& start, area::Area* area,
                                               BehaviourAgent* agent, bool snapToStart);
@@ -1243,14 +1418,24 @@ struct MoveInDirectionBehaviorObject : navpower::MoverBehaviour {
     MoveInDirectionBehaviorObject(const small3::Mat44& start, area::Area* area, BehaviourAgent* agent);
     // New request: the direction is projected into the plane of the agent's area.
     void MoveInDirection(const small::Vec3& dir, float speed, const replay::MoveInDirectionSpec& spec) override;
+    // Slots 7/8: as the deferring behaviour.
+    Vec3 Position() override;
+    void GetTransform(small3::Mat44* out) override;
+    // Slot 14: moves the agent along its direction for `dt` seconds.
+    void Update(float dt) override;
+    // Slot 20: the agent targets `point` on `area`.
+    void SetTargetPoint(const Vec3& point, WeakTarget* area) override;
 
     BehaviourAgent* agent_4;
     Vec3 direction_8;  // unit direction in the plane of the agent's area
     float speed_14 = 0;
     Vec3 vector_18;
-    small::TripleBytes flags_24;
-    uint32_t field_28 = 0;
-    Vec3 vector_2C;
+    small::TripleBytes flags_24;  // a: stop when blocked, b: blocking ignores cushions, c: pushable
+    float blockedTime_28 = 0;     // time spent blocked (flags_24.a)
+    Vec3 vector_2C;               // client velocity (used with the tune's client motion)
+
+    // Is another body (that blocks us) touching us in front, along the travel direction?
+    bool IsBlockedAhead();
 };
 MoveInDirectionBehaviorObject* NewMoveInDirectionBehavior(const small3::Mat44& start, area::Area* area,
                                                           BehaviourAgent* agent);
@@ -1310,18 +1495,25 @@ struct MoverRegistry {
     struct MoverList {
         Mover** data;
         int32_t count;
+        int32_t capacity;
+        uint32_t pad;
+        float pending;  // seconds of steering preparation still to run for this half
     };
-    // Two further mover lists the module keeps (NOTE: purpose unknown).
+    // With distributed steering updates the movers are split in two halves that take
+    // turns preparing their steering.
     struct MoverLists {
-        uint32_t pad_0;
+        int32_t turn_0;  // half whose turn it is (0 / 1)
         MoverList first_4;
-        uint8_t pad_C[0x18 - 0xC];
         MoverList second_18;
+        MoverList& Turn() { return turn_0 == 0 ? first_4 : second_18; }
     };
     uint32_t pad_0[2];
     Mover** movers_8;
     int32_t moverCount_C;
-    uint8_t pad_10[0x20 - 0x10];
+    uint32_t pad_10;
+    uint32_t pad_14;
+    float lastDt_18;
+    float pending_1C;  // seconds still to simulate
     MoverLists* lists_20;
     uint8_t pad_24[0x34 - 0x24];
     float maxDeviation_34;
@@ -1330,6 +1522,13 @@ struct MoverRegistry {
     void RemoveMover(const Mover* mover);
     // Sets maxDeviation_34 from the records (movers that are not found are skipped).
     void MeasureDeviation(const MoverPositionList& records);
+    // Advances every mover by `dt` in fixed sub-steps (at most 0.05 s; remainders below
+    // 1/300 s carry over), each mover preparing its steering then moving.
+    void StepAll(float dt);
+    // As StepAll, but only the half whose turn it is prepares its steering (on its own
+    // clock); the halves alternate each call.
+    void StepDistributed(float dt);
+    void Update(float dt);
 };
 
 // Graph node with a visit stamp (+4) and its links (+0x18): {node, two words} each.

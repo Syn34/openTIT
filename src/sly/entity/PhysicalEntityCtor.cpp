@@ -33,7 +33,7 @@ PhysicalEntity::PhysicalEntity(const objects::PhysicalInstanceDesc& desc)
     owner = desc.owner;
     carriedTransform = ape::world::kWorldIdentity;
     field_220 = desc.renderId;
-    field_264 = desc.field_F8;
+    lifetime = desc.lifetime;
     field_268 = desc.field_FC;
     field_270 &= 0x3FFFF;
 

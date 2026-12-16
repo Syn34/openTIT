@@ -19,6 +19,7 @@
 #include "middleware/audio/SndGrains.h"
 #include "middleware/audio/SndRound13.h"
 #include "middleware/audio/SndStreamInst.h"
+#include "middleware/audio/SndSynth.h"
 #include <cstring>
 
 #include <algorithm>
@@ -49,7 +50,7 @@ constexpr int32_t kVoiceKeyedOff = 3;
 
 // Full voice slot (0x68 bytes on PS3).
 struct VoiceSlot;
-using VoiceCallback = void (*)(VoiceSlot* slot, SoundInstance* owner, int32_t reason);
+using VoiceCallback = VoiceEventCallback;
 struct VoiceSlot {
     VoiceSlot* next_0;       // active-voice list link
     int32_t index_4;         // own index in the table
@@ -75,9 +76,9 @@ struct VoiceSlot {
     float pitch_48;          // base pitch ratio
     uint8_t pad_4C[4];
     float gain_50[3];        // reset to 1.0
-    int32_t field_5C;
+    void* bank_5C;           // bank of the tone that started the voice
     SynthVoiceContext* context_60;
-    int32_t field_64;
+    const uint8_t* grain_64; // the tone grain
 };
 static_assert(sizeof(void*) != 4 || sizeof(VoiceSlot) == 0x68, "PS3 layout");
 
@@ -794,6 +795,150 @@ int32_t InitVoiceAllocator(const VoiceAllocatorConfig& config) {
     voice::ApplyDefaultSnapshotToGroups();
     voice::g_voiceTableState = 1;
     return 1;
+}
+
+namespace {
+constexpr int32_t kVoiceStolen = 1;
+constexpr uint32_t kMinStealAgeTicks = 0xF0;  // 0x00F8E888: younger playing voices are never stolen
+constexpr uint32_t kVoiceUnstealable = 1;     // allocation flag bit 0
+
+// Pops a free synth context of the pool (0x006EFE44 does the same on its own copy).
+SynthVoiceContext* PopFreeContext(int32_t pool) {
+    ContextPool& p = g_contextPools[pool];
+    return p.count ? p.items[--p.count] : nullptr;
+}
+
+// Priority used when competing for a voice: unless the request is near the top priority
+// (126+), a quiet request loses up to `weight` of its priority as its effective volume
+// (group, owner and request volume) falls below 0.9.
+int8_t EffectivePriority(int8_t priority, float weight, float level, const SoundInstance* owner) {
+    if (priority >= 0x7E || weight == 0.0f) return priority;
+    const float loudness = level * voice::GroupVolume(owner->group_10) *
+                           (owner->baseVolume_11C * owner->volume_120 * owner->field_128);
+    constexpr float kFull = 0.9f;
+    if (loudness >= kFull) return priority;
+    const float cut = (kFull - loudness / kFull) * weight * static_cast<float>(priority);
+    return static_cast<int8_t>(priority - static_cast<int32_t>(cut));
+}
+}  // namespace
+
+// @func 0x006E8A78 AllocateVoice
+// Finds a voice for a new sound in the group's voice range and sets it up. A free slot is
+// used when a free synth context of the data type exists; otherwise (for owned requests)
+// the weakest stealable voice is taken: lowest priority, then oldest, never one of the same
+// owner, an unstealable one or one younger than the minimum age, and only of the same data
+// type when its context must be reused. The stolen voice's owner hears "stolen". The new
+// voice records the request and gets its data through SynthSetVoiceData. Returns the voice
+// index or -1.
+// NOTE: the slot fields set from `weight` / `level` are named volume_C / pitchBase_30.
+int32_t AllocateVoice(const VoiceRequest& req) {
+    if (req.group < 0 || req.group >= 31 || req.priority < 0) {
+        Report("%s(%d) : Invalid parameter.\n", 0x297);
+        return -1;
+    }
+    r8::ApiSynthLock();
+    const int32_t first = g_groupVoiceRanges[req.group].first;
+    const int32_t end = g_groupVoiceRanges[req.group].last + 1;
+    const uint32_t now = GetTick();
+
+    int8_t priority = req.priority;
+    if (req.owner) {
+        const bool valid = req.level >= 0.0f && req.level <= 1.0f && req.weight >= 0.0f && req.weight <= 1.0f;
+        if (!valid) Report("%s(%d) : Invalid parameter.\n", 0x807);
+        priority = valid ? EffectivePriority(req.priority, req.weight, req.level, req.owner) : 0;
+    }
+
+    const int32_t type = synth::GetVoiceType(req.dataType);
+    if (type == -1) {
+        r8::ApiSynthUnlock();
+        return -1;
+    }
+    SynthVoiceContext* ctx = g_freeVoicesByType[type] ? PopFreeContext(type) : nullptr;
+
+    // A free slot can only be used with a free context.
+    int32_t voice = -1;
+    for (int32_t v = first; ctx && v < end && voice < 0; ++v)
+        if (Slots()[v].inUse_10 == 0) voice = v;
+    if (voice < 0) {
+        // Look for a victim.
+        int32_t victim = -1;
+        for (int32_t v = first; v < end; ++v) {
+            const VoiceSlot& slot = Slots()[v];
+            if (slot.inUse_10 == 0) continue;
+            if (slot.inUse_10 == 1 && now - slot.startTick_14 < kMinStealAgeTicks) continue;
+            if (!req.owner || slot.owner_28 == req.owner || (slot.field_18 & kVoiceUnstealable)) continue;
+            if (!ctx && slot.dataType_B != type) continue;  // its context will be reused
+            if (victim < 0) {
+                if (slot.field_9 <= priority) victim = v;
+                continue;
+            }
+            const VoiceSlot& best = Slots()[victim];
+            if (slot.field_9 < best.field_9 || (slot.field_9 == best.field_9 && slot.startTick_14 < best.startTick_14))
+                victim = v;
+        }
+        if (victim < 0) {
+            if (ctx) ReleaseVoiceContext(ctx);
+            r8::ApiSynthUnlock();
+            return -1;
+        }
+        VoiceSlot& slot = Slots()[victim];
+        if (!slot.owner_28 || !slot.callback_2C) {
+            Report("%s(%d) : Stealing unowned voice channel.\n", 0x303);
+            Report("%s(%d) : Invalid parameter.\n", 0x304);
+        }
+        if (slot.owner_28) slot.owner_28->voiceBits_14[victim / 32] &= ~(1u << (victim & 31));
+        if (slot.callback_2C) slot.callback_2C(&slot, slot.owner_28, kVoiceStolen);
+        const bool keepContext = !ctx;
+        if (!ctx) ctx = slot.context_60;
+        FreeVoice(victim, keepContext);
+        voice = victim;
+    }
+
+    if (g_freeVoicesByType[type] == 0) {
+        Report("%s(%d) : Mismanaged voice type count.\n", 0x32F);
+        Report("%s(%d) : Invalid parameter.\n", 0x330);
+    }
+    --g_freeVoicesByType[type];
+
+    VoiceSlot& slot = Slots()[voice];
+    slot.inUse_10 = 2;  // allocated, not started
+    slot.startTick_14 = GetTick();
+    slot.field_8 = req.priority;
+    slot.field_9 = priority;
+    slot.volume_C = req.weight;
+    slot.group_A = static_cast<int8_t>(req.group);
+    slot.owner_28 = req.owner;
+    slot.callback_2C = req.callback;
+    slot.dataType_B = static_cast<int8_t>(type);
+    const uint32_t groupFlags = voice::g_groupFlags[req.group];
+    slot.field_18 = static_cast<int32_t>(req.flags | ((groupFlags & 1) ? 0x20 : 0) | ((groupFlags & 4) ? 0x40 : 0));
+    slot.field_1C = req.outputDest == -2 ? voice::GroupParam(req.group) : req.outputDest;
+    slot.pitchBase_30 = req.level;
+    slot.pan_38 = req.pan;
+    slot.width_40 = req.width;
+    slot.gain_50[0] = slot.gain_50[1] = slot.gain_50[2] = 1.0f;
+    slot.bendUpRange_20 = req.bendUp;
+    slot.bendDownRange_24 = req.bendDown;
+    slot.context_60 = ctx;
+    if (req.owner) req.owner->voiceBits_14[voice / 32] |= 1u << (voice & 31);
+
+    const auto* taps = req.owner ? reinterpret_cast<const VoiceTapSource*>(&req.owner->positional_168) : nullptr;
+    SynthSetVoiceData(ctx, req.dataOffset, req.size, static_cast<uint32_t>(type), req.header, req.loopAddress,
+                      req.quality, static_cast<uint32_t>(slot.field_18), static_cast<int8_t>(slot.field_1C), taps,
+                      req.surround, req.speakerCodes);
+    r8::ApiSynthUnlock();
+    return voice;
+}
+
+void SetVoiceSource(int32_t voice, void* bank, const uint8_t* grain) {
+    Slots()[voice].bank_5C = bank;
+    Slots()[voice].grain_64 = grain;
+}
+void SetVoiceGains(int32_t voice, float a, float b, float c) {
+    float* g = Slots()[voice].gain_50;
+    g[0] = a;
+    g[1] = b;
+    g[2] = c;
 }
 
 // @func 0x006F0598 SynthSetVoiceParams

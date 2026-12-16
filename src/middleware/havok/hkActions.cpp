@@ -3,6 +3,11 @@
 
 #include "middleware/havok/hkMemory.h"
 
+#include <cmath>
+#include <new>
+
+#include "sly/physics/PhysicsWorld.h"
+
 namespace hk {
 
 namespace {
@@ -64,8 +69,86 @@ DashpotAction::~DashpotAction() = default;
 // @func 0x009E3884 hkpDashpotAction::~hkpDashpotAction (deleting)
 void DashpotAction::destroyAndFree(DashpotAction* action) { freeAction(action); }
 
+// --- hkpReorientAction ------------------------------------------------------------------
+
+namespace {
+Vector4 toVector4(const ape::Vec3& v) { return {v.x, v.y, v.z, 0.0f}; }
+ape::Vec3 toVec3(const Vector4& v) { return {v.x, v.y, v.z, 0.0f}; }
+
+// A body-space direction in world space.
+Vector4 bodyToWorld(const sly::physics::Body& body, const Vector4& local)
+{
+    const ape::Matrix34& frame = body.Transform();
+    return toVector4(frame.xAxis) * local.x + toVector4(frame.yAxis) * local.y + toVector4(frame.zAxis) * local.z;
+}
+
+Vector4 normalized3(const Vector4& v)
+{
+    const float lengthSq = v.lengthSquared3();
+    if (lengthSq <= 0.0f)
+        return {};
+    return v * (1.0f / std::sqrt(lengthSq));
+}
+} // namespace
+
+// @func 0x009CE8A0 hkpReorientAction::hkpReorientAction
+ReorientAction::ReorientAction(sly::physics::Body* body, const Vector4& rotationAxis, const Vector4& upAxis,
+                               float strength, float damping)
+    : m_rotationAxis(rotationAxis), m_upAxis(upAxis), m_strength(strength), m_damping(damping), m_body(body)
+{
+    if (m_body)
+        m_body->AddReference();
+}
+
+// The body's up (its local m_upAxis in world space) is compared with the world up
+// flattened onto the plane the rotation axis allows; the angle between them, signed by
+// which way round the axis it lies, drives a spring impulse about the axis, less a
+// damping share of the current spin.
+// @func 0x009CE92C hkpReorientAction::applyAction
+void ReorientAction::applyAction(float invDeltaTime)
+{
+    sly::physics::Body& body = *m_body;
+    const Vector4 currentUp = bodyToWorld(body, m_upAxis);
+    const Vector4 axis = bodyToWorld(body, m_rotationAxis);
+
+    const Vector4 targetUp = normalized3(m_upAxis - axis * axis.dot3(m_upAxis));
+    const float cosine = currentUp.dot3(targetUp);
+    float angle;
+    if (std::fabs(cosine) < 1.0f)
+        angle = std::acos(cosine);
+    else
+        angle = cosine > 0.0f ? 0.0f : 3.14159265f;
+    // currentUp x targetUp is parallel to the axis: its direction gives the turn's sense.
+    if (currentUp.cross(targetUp).dot3(axis) < 0.0f)
+        angle = -angle;
+
+    // NOTE: the step value read is hkStepInfo::m_invDeltaTime (+0x30).
+    const Vector4 spring = axis * (angle * m_strength * invDeltaTime);
+    const Vector4 damping = toVector4(body.AngularVelocity()) * (m_damping * invDeltaTime);
+    body.Activate();
+    body.ApplyAngularImpulse(toVec3(spring - damping));
+}
+
+// NOTE: hkpAction::m_userData is copied as the console copies its word at +0x10.
+// @func 0x009CED7C hkpReorientAction::clone
+ReorientAction* ReorientAction::clone(const std::vector<sly::physics::Body*>& newEntities,
+                                      const std::vector<sly::physics::Phantom*>& newPhantoms) const
+{
+    if (newEntities.size() != 1 || !newPhantoms.empty())
+        return nullptr;
+    void* memory = MemoryRouter::getInstance().heap().blockAlloc(int(sizeof(ReorientAction)));
+    auto* copy = new (memory) ReorientAction(newEntities[0], m_rotationAxis, m_upAxis, m_strength, m_damping);
+    copy->m_memSizeAndFlags = std::uint16_t(sizeof(ReorientAction));
+    copy->m_userData = m_userData;
+    return copy;
+}
+
 // @func 0x009CE870 hkpReorientAction::~hkpReorientAction
-ReorientAction::~ReorientAction() = default;
+ReorientAction::~ReorientAction()
+{
+    if (m_body)
+        m_body->RemoveReference();
+}
 // @func 0x009CECF8 hkpReorientAction::~hkpReorientAction (deleting)
 void ReorientAction::destroyAndFree(ReorientAction* action) { freeAction(action); }
 

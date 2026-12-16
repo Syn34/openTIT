@@ -180,6 +180,33 @@ int32_t SynthSetVoiceData(SynthVoiceContext* ctx, uint32_t dataOffset, uint32_t 
                           uint32_t voiceFlags, int8_t outputDest, const VoiceTapSource* taps, bool surround,
                           const uint32_t* speakerCodes);
 
+// Voice event callback (event 1 stolen, 2 released, 3 keyed off, ...).
+using VoiceEventCallback = void (*)(void* voiceSlot, hand::SoundInstance* owner, int32_t event);
+// Arguments of a voice allocation request (snd_AllocateVoice).
+struct VoiceRequest {
+    int32_t group = 0;           // voice group 0..30
+    int8_t priority = 0;
+    float weight = 0.0f;         // how much a quiet request loses priority (0..1)
+    float level = 0.0f;          // request volume (0..1)
+    int32_t pan = 0, width = 0;
+    bool surround = false;
+    const uint32_t* speakerCodes = nullptr;
+    uint32_t bendUp = 0, bendDown = 0;  // 1/128 semitones
+    uint32_t flags = 0;          // bit 0: never stolen
+    int32_t outputDest = -1;     // -2: the group's default output
+    uint32_t dataOffset = 0, loopAddress = 0;
+    int8_t quality = 0;
+    uint32_t size = 0;
+    int32_t dataType = 0;
+    const CompressedVoiceHeader* header = nullptr;
+    hand::SoundInstance* owner = nullptr;
+    VoiceEventCallback callback = nullptr;
+};
+int32_t AllocateVoice(const VoiceRequest& request);
+// Records the bank and grain that started a tone voice, and its three output gains.
+void SetVoiceSource(int32_t voice, void* bank, const uint8_t* grain);
+void SetVoiceGains(int32_t voice, float a, float b, float c);
+
 // snd_SynthGetVoicePlaybackLength: length reported by the voice's sampler module (MP3,
 // MP3 stream or ADPCM by pool type); 0 when the voice was reused or has finished.
 uint32_t SynthGetVoicePlaybackLength(SynthVoiceContext* ctx);

@@ -7,7 +7,6 @@
 // from its definition. Its definition (vtable 0x00B12C88, destructor
 // 0x000E9820) owns the collision shape and the damage scales.
 //
-// The per-frame update (0x000EC5B8) is not ported.
 #pragma once
 
 #include "sly/entity/Entity.h"
@@ -109,8 +108,22 @@ public:
         kDefFlag_HighQuality        = 1u << 11,   // the body gets Havok quality type 6
         kDefFlag_NoInteraction      = 1u << 15,
         kDefFlag_Field164           = 1u << 18,   // child element 0x1DD0B478 given
-        kDefFlag_SecondAction       = 1u << 28,   // the body gets the second action (vtable 0x00B138B8)
+        kDefFlag_SecondAction       = 1u << 28,   // the body gets the second action (vtable 0x00B138B8); it steers to the target
+        kDefFlag_TurnFlat           = 1u << 27,   // steering only turns in the ground plane
+        kDefFlag_KeepTarget         = 1u << 19,   // an unsteered entity keeps its target outside the cone
+        kDefFlag_DestroyFarFromOwner = 1u << 20,  // too far from the owner: destroyed (else removed)
         kDefFlag_FaceMotion         = 1u << 22,   // NOTE: name from use (SweepTo)
+        // Contact handling of the main body (HandleBodyContact).
+        kDefFlag_HitFlag3C          = 1u << 12,   // copied to byte +0x3C of the projectile hit. NOTE: meaning unknown
+        kDefFlag_DropTargetOnHit    = 1u << 13,   // hitting an entity forgets the target
+        kDefFlag_IgnoreOwner        = 1u << 14,   // passes through the entity that launched it
+        kDefFlag_DestroyOnPhysical  = 1u << 16,   // touching another physical entity destroys it outright
+        kDefFlag_PassTypeBit6       = 1u << 17,   // passes through entities of type bit 6
+        kDefFlag_StickToHit         = 1u << 21,   // attaches its object to the object (bone) it hit
+        kDefFlag_KeepOnScreen       = 1u << 23,   // an undamaging contact only ends it off screen
+        kDefFlag_SurviveContact     = 1u << 24,   // contacts never end it
+        kDefFlag_Bounce             = 1u << 25,   // bounces off the first surface it meets
+        kDefFlag_Reflectable        = 1u << 26,   // entities that reflect projectiles (slot 90) send it back
     };
 
     ape::Vec3 offset{};                      // 0x180 PhysicalEntityDefDesc::offset
@@ -131,6 +144,7 @@ public:
         kPhys_None    = 0,
         kPhys_Enter   = 1,
         kPhys_InWorld = 2,
+        kPhys_Deflected = 3,   // bounced or reflected: field_210 is the new velocity
         kPhys_Dead    = 4,
         kPhys_Removed = 6,
     };
@@ -144,8 +158,24 @@ public:
     // the offscreen marker component.
     explicit PhysicalEntity(const objects::PhysicalInstanceDesc& desc);
     ~PhysicalEntity() override;
-    // Minimal version of 0x000EC5B8 (not ported).
+    // Slot 5 (0x000EC5B8): the flight. In the world: lifetime, distance
+    // from the owner, off-screen loss and the proximity fuse end it; a
+    // renewed speed after a bounce, ground following, the body's frame,
+    // spin, the fly-by sound, the trigger body, homing and the arrival
+    // state run. Deflected: the stored velocity is applied and it re-enters
+    // the world. Dying: the definition's blast goes off.
     bool PostUpdate(float dt) override;
+    // 0x000EB978: acquires a target in the definition's cone (field_10C:
+    // range, angle) and drops a dead one; with flag 28 the velocity turns
+    // towards it (flag 27: only in the ground plane) at field_124 rad/s,
+    // otherwise the target is dropped once it leaves the field_11C cone
+    // (unless flag 19).
+    void UpdateHoming(float dt);
+    // 0x000EBEF8: definitions with flag 18 hug the ground: a ray cast down
+    // ahead of the entity (field_164: lead, depth, max slope in degrees)
+    // finds level geometry, and the velocity is turned along that surface
+    // when that makes it climb. Not while the target is in sight.
+    void FollowGround();
     bool Release(bool kill) override;                                   // slot 10
     void SetTransform(const ape::Matrix34& m) override;                 // slot 21
     void SetVelocity(const ape::Vec3& velocity) override;              // slot 34
@@ -202,7 +232,7 @@ public:
     // Slot 96 / contact listener slot 0: a contact point of the main body or
     // the trigger body, while in the world; otherwise contacts are disabled.
     void OnStep(const void* event) override;
-    // Main body contact (0x000F0E48, not ported) and trigger body contact:
+    // Main body contact (impacts, reflection, sticking) and trigger body contact:
     // two physical entities touching with their trigger bodies destroy each
     // other. False when the event is not about `ownBody`.
     bool HandleBodyContact(const void* event, void* ownBody);
@@ -217,6 +247,9 @@ public:
     // `angle`. False (angle untouched) unless all five rays hit level geometry.
     bool ProbeSurfaceAngle(float& angle, const ape::Vec3& from, const ape::Vec3& normal);
     bool HandleTriggerContact(const void* event, void* ownBody);
+    bool HandleScriptedContact(const void* event, ScriptedEntity* other, void* otherBody, const ape::Vec3& normal,
+                               const ape::Vec3& contactPos, float closingSpeed);
+    void StickTo(Entity* other, void* otherBody);
     // Entity the object is aimed at (counted reference, shared with the
     // offscreen marker when there is one).
     void SetTarget(Entity* target);
@@ -229,7 +262,7 @@ public:
     void* action = nullptr;                  // 0x188 Havok actions added with the body
     void* action2 = nullptr;                 // 0x18C
     int32_t physState = kPhys_None;          // 0x190 PhysState
-    uint32_t field_194 = 0;                  // 0x194
+    float age = 0.0f;                        // 0x194 seconds in the world
     ape::Vec3 field_1A0{};                   // 0x1A0 the description's second physical vector
     // NOTE: entities with type bit 13 keep the one that threw or fired them
     // here (the figures and targets compare it with themselves).
@@ -244,13 +277,32 @@ public:
     uint32_t field_220 = 0;                  // 0x220 the description's render id
     void* triggerBody = nullptr;             // 0x224 second body, on collision layer 7
     float flightTime = -1.0f;                // 0x228 seconds to the aim point (UpdateFlightTime)
-    uint32_t field_22C = 0;                  // 0x22C
+    float flightClock = 0.0f;                // 0x22C seconds since launch (compared with flightTime)
     audio::SoundName* impactSound = nullptr; // 0x230 NOTE: name from use
-    uint32_t field_250[4] = {};              // 0x250..0x25C
-    uint32_t field_260 = 0;                  // 0x260
-    uint32_t field_264 = 0;                  // 0x264 description +0xF8
+    // Contact stages (+0x254).
+    enum ContactStage : int32_t {
+        kContact_None      = 0,
+        kContact_Touching  = 1,   // the main body touched something this step
+        kContact_Destroyed = 2,   // the contact destroyed it
+        kContact_HitEntity = 3,   // a scripted entity took the projectile hit
+    };
+    uint32_t impactReaction = 0;             // 0x250 hash of the last impact's outcome
+    int32_t contactStage = kContact_None;    // 0x254 ContactStage
+    Entity* hitEntity = nullptr;             // 0x258 scripted entity hit last (not referenced)
+    uint32_t ignoredTypeBit = 0;             // 0x25C entities of this type bit are passed through (0: none)
+    float fuseTime = 0.0f;                   // 0x260 proximity fuse running time (0: not armed)
+    float lifetime = 0.0f;                   // 0x264 description +0xF8; 0: unlimited
     float field_268 = 0.0f;                  // 0x268 description +0xFC
-    uint32_t field_270 = 0;                  // 0x270 bit 20 cleared on construction
+    // 0x270 PhysFlags270 (bit 20 cleared on construction; the top byte
+    // makes contacts ignored).
+    uint32_t field_270 = 0;
+    enum PhysFlags270 : uint32_t {
+        kPhys270_Reflected   = 0x00040000u,   // bit 18: bounced back; the speed is renewed next update
+        kPhys270_NoGroundFollow = 0x00080000u, // bit 19
+        kPhys270_FlybySound  = 0x00100000u,   // bit 20: the fly-by sound has played
+        kPhys270_Arriving    = 0x00400000u,   // bit 22: the script entered the arrival state
+        kPhys270_HitFlag9    = 0x00800000u,   // bit 23: its hits carry damage bit 9 (set when deflected)
+    };
     components::OffscreenMarkerComponent* marker = nullptr;  // 0x26C first component of type 0x1E
 };
 

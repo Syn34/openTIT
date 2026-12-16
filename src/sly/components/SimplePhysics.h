@@ -2,19 +2,22 @@
 // bytes): a capsule character proxy (radius, height, mass from the
 // description) that keeps the owner out of the world geometry.
 //
-// The constructor (0x00256FD0) builds the Havok capsule shape, phantom and
-// proxy (vector code and Havok calls); it is not ported, so the factory does
-// not create the component yet.
+// The constructor (0x00256FD0) builds the capsule shape phantom and the
+// hk::CharacterProxy around it.
 #pragma once
 
 #include "sly/components/ComponentDescs.h"
 #include "sly/entity/Entity.h"
+
+namespace hk { class CharacterProxy; }
+namespace sly { namespace physics { class World; class Phantom; } }
 
 namespace sly {
 namespace components {
 
 class SimplePhysicsComponent : public entity::EntityComponent {
 public:
+    explicit SimplePhysicsComponent(const SimplePhysicsComponentDesc* desc);
     ~SimplePhysicsComponent() override;
     // Slot 4: puts the proxy's phantom in the physics world or takes it out
     // to match the enabled bit.
@@ -34,28 +37,14 @@ public:
         kFlag_Enabled = 0x40000000u,      // "startEnabled"
     };
 
-    void* physicsWorld = nullptr;         // 0x18 NOTE: object whose +0x04 is the Havok world
-    void* proxy = nullptr;                // 0x1C hkpCharacterProxy
+    physics::World* world = nullptr;      // 0x18 the level's physics world
+    hk::CharacterProxy* proxy = nullptr;  // 0x1C
     uint32_t flags = 0;                   // 0x20 Flags
     ape::Vec3 position{};                 // 0x30 owner position at the last update
     float radius = 0.5f;                  // 0x50
     float height = 1.0f;                  // 0x54
     float mass = 0.0f;                    // 0x58
 };
-
-// Hooks into the physics module: the proxy's shape phantom (0x009CEEAC),
-// whether a physics world is set (+0x04 of the world object), and the
-// phantom's world add/remove (0x00931D10 / 0x00931F00) and reference drop
-// (0x007D4EA8).
-void* ProxyShapePhantom(void* proxy);
-bool PhysicsWorldPresent(void* physicsWorld);
-void PhysicsWorldAddPhantom(void* physicsWorld, void* phantom);
-void PhysicsWorldRemovePhantom(void* physicsWorld, void* phantom);
-void HavokRelease(void* object);
-// hkpCharacterProxy position (0x009CEF60) and shape phantom transform
-// (0x00929E98) setters.
-void ProxySetPosition(void* proxy, const ape::Vec3& position);
-void PhantomSetTransform(void* phantom, const ape::Matrix34& transform);
 
 } // namespace components
 } // namespace sly

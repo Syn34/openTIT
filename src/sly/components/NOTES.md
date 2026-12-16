@@ -55,7 +55,7 @@ hashing the executable's strings and word pairs. Hashes with no match keep a
 ## Not done
 * BossGrizz description (0x00063D54 parser, 0x00062824 ctor, 0x000632A8 body, 0x00062E20
   action list helper): a pattern-boss action table (types from 0x00F557FC).
-* The component factory 0x002635E8 (needs every component class) and the remaining
+* The component factory 0x002635E8 (done, round 7) and the remaining
   component classes (Physics 0x00261FE0, Targeting, Anim, Combat, ContextualMarker, ProcAnim,
   ProcEyes, FX, FacePlayer, CustomModel, Projector, Weapon, Inventory runtime 0x0026621C..
   0x00267FE0, Radar, Binocucom, Interact, Receptacle, Wheelchair, AeSpline, JumpRope,
@@ -126,7 +126,7 @@ hashing the executable's strings and word pairs. Hashes with no match keep a
   hit reaction being played. Update 0x002794F0 and the attack's hit test 0x00278830 (Havok
   shape casts through 0x00277C90) are TODO. The deferred-switch global 0x0105BC20 has no known
   writer.
-* `SimplePhysics.*` (type 0x1F): destructor, state (phantom in/out of the world), centre
+* `SimplePhysics.*` (type 0x1F): constructor (capsule phantom + hk::CharacterProxy), destructor, state, centre
   offset; the constructor 0x00256FD0 builds Havok objects and is not ported, so the factory
   still returns null for the type.
 * `InteractionComponent::Stop` (0x002B7704): user at +0x40.

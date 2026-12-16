@@ -153,59 +153,6 @@ struct hkMultipleVertexBuffer {
     bool isSharable() const;
 };
 
-struct RealArrayView {
-    std::uint8_t pad0[0x10];
-    float* m_data;   // +0x10
-
-    float asReal(int i) const;
-    void setReal(int i, float v);
-};
-
-struct RealArrayImplementation {
-    std::uint8_t pad0[0xC];
-    float* m_data;   // +0xC
-
-    float asReal(int i) const;
-    void setReal(int i, float v);
-};
-
-struct PointerArrayImplementation {
-    std::uint8_t pad0[0xC];
-    void** m_data;   // +0xC
-
-    void* asObject(int i) const;
-};
-
-struct CstringArrayImplementation {
-    std::uint8_t pad0[0xC];
-    const char** m_data;   // +0xC
-
-    const char* asString(int i) const;
-};
-
-struct ByteArrayImplementation {
-    std::uint8_t pad0[0xC];
-    std::uint8_t* m_data;   // +0xC
-
-    int asInt(int i) const;
-    void setInt(int i, int v);
-    void setInt64(int i, long long v);
-};
-
-// Object VariableIntArrayImplementation refers to at +0x0C (its world / type holder).
-struct DataTypeOwner {
-    std::uint8_t pad0[0x2C];
-    std::uint32_t m_type;   // +0x2C
-
-};
-
-struct VariableIntArrayImplementation {
-    std::uint8_t pad0[0xC];
-    DataTypeOwner* m_owner;   // +0xC
-
-    std::uint32_t getType() const;
-};
-
 struct DataClassInfo {
     std::uint8_t pad0[0x8];
     std::uint32_t m_name;   // +0x8

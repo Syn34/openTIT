@@ -33,6 +33,12 @@ float ClampTuneValue(float value, float min, float max, const char* name) {
     return value;
 }
 
+// @func 0x0067ACFC ClampTuneVector
+small::Vec3 ClampTuneVector(const small::Vec3& v, float min, float max, const char* name) {
+    return {ClampTuneValue(v.x, min, max, name), ClampTuneValue(v.y, min, max, name),
+            ClampTuneValue(v.z, min, max, name)};
+}
+
 // @func 0x006CB8D0 ValidateBulk
 float ValidateBulk(float bulk, const char* name) {
     return ClampTuneValue(bulk, 0.001f, g_limits.maxBulk, name ? name : "bulk");

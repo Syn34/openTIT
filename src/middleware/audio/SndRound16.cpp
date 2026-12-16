@@ -823,22 +823,22 @@ int32_t BrbChannel::InsertSorted(BrbSource* record) {
 }
 
 // @func 0x006F7A50 ApplyChannelParams
-void ApplyChannelParams(ChannelParamTarget* target, const ChannelParamSource* source, int32_t channel,
-                        const ChannelParamTarget* parent) {
+void ApplyChannelParams(hand::SoundInstance* target, const ChannelParamSource* source, int32_t channel,
+                        const hand::SoundInstance* parent) {
     const uint32_t flags = source->flags_0;
     if (flags & 0x4) {
         float v = source->volume_4[channel];
-        if (parent) v *= parent->volume_11C;
+        if (parent) v *= parent->baseVolume_11C;
         if (static_cast<int32_t>(v) < 0) v = 0.0f;  // NOTE: truncating test, as in the original
         else if (v > 1.0f) v = 1.0f;
-        target->volume_11C = v;
+        target->baseVolume_11C = v;
     }
     if (flags & 0x8) {
         uint32_t a = source->azimuth_44[channel];
-        target->azimuth_130 = a;
+        target->userData_130 = a;
         if (!(a & 0x80000000u)) {
-            if (parent) a += parent->azimuth_130;
-            target->azimuth_130 = a % 360;
+            if (parent) a += parent->userData_130;
+            target->userData_130 = a % 360;
         }
     }
     if (flags & 0x10) {

@@ -676,26 +676,6 @@ public:
     Vector4 m_aabbMax;   // +0x80
 };
 
-// VariableIntArrayImplementation (hkDataObject tagfile arrays): integers kept as 32-bit
-// values until a value needs 64 bits, then as 64-bit values.
-class VariableIntArray {
-public:
-    enum class Width : std::int32_t { Int32 = 0, Int64 = 1 };
-
-    // Bytes per stored element.
-    // @func 0x0080F014 VariableIntArrayImplementation::getUnderlyingIntegerSize
-    int getUnderlyingIntegerSize() const { return m_width == Width::Int64 ? 8 : 4; }
-    int getSize() const;
-    int asInt(int index) const;
-    std::int64_t asInt64(int index) const;
-
-    Width m_width = Width::Int32;                    // +0x10
-    const std::int32_t* m_int32s = nullptr;          // +0x14
-    int m_numInt32s = 0;                             // +0x18
-    const std::int64_t* m_int64s = nullptr;          // +0x20
-    int m_numInt64s = 0;                             // +0x24
-};
-
 // Objects that only own a lock: hkReferencedObjectLock (the global reference count
 // lock) and hkRegisterCheckUtil.
 class ReferencedObjectLock : public ReferencedObject {

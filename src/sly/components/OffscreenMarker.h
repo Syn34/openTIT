@@ -37,8 +37,9 @@ public:
     ape::xml::Color8 offscreenColor{}; // 0x39
     MarkerColorOverride onscreenOverride;   // 0x40
     MarkerColorOverride offscreenOverride;  // 0x48
-    // Flag word 0x34 bit 30: keeps the off-screen marker away. NOTE: cleared
-    // by the constructor; no ported code sets it.
+    // Flag word 0x34 bit 30: keeps the off-screen marker away; a physical
+    // entity sets it while its proximity fuse runs (cleared by the
+    // constructor).
     bool offscreenSuppressed = false;
 
 private:

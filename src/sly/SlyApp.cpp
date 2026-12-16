@@ -60,8 +60,8 @@ bool AppInit(SlyApp& app)
     for (bool& flag : GetSystemOverlay().showsPopup)
         flag = true;
 
-    // TODO(0x0045CC18 SlyGame::SlyGame): the real constructor builds the
-    // whole game world.
+    // The game world (SlyGame::SlyGame builds the views, registrations and
+    // managers).
     g_game = new SlyGame;
     app.game = g_game;
     g_game->Begin();

@@ -118,7 +118,7 @@ uint32_t GetFormat(uint32_t handle, int32_t* ready, int32_t* frameBytes, int32_t
     if (!stream) return 0;
     // The format is only known once every channel has primed its buffer.
     for (uint32_t i = 0; i < stream->numChannels_1E79; ++i)
-        if (!stream->channels_1DC8[i]->ready_6B2) return handle;
+        if (!stream->channels_1DC8[i]->flag_6B2) return handle;
     *ready = 1;
     if (const StreamDesc* desc = stream->desc_1E5C) {
         if (frameBytes) *frameBytes = desc->bytesPerSample_15 * desc->field_16;
@@ -138,11 +138,11 @@ uint32_t GetChannelInfo(uint32_t handle, StreamChannelInfo* info, int32_t* numCh
     if (!stream) return 0;
     const uint32_t count = stream->numChannels_1E79;
     for (uint32_t i = 0; i < count; ++i) {
-        const r13::StreamVoiceInfo* voice = stream->channels_1DC8[i]->voice_6A8;
+        const hand::SoundInstance& voice = stream->channels_1DC8[i]->handlers_6A8->instance_0;
         info->structSize = 0x1C;
-        info->volume[i] = voice->volume_11C;
-        info->field130[i] = voice->field_130;
-        info->field140[i] = voice->field_140;
+        info->volume[i] = voice.baseVolume_11C;
+        info->field130[i] = voice.userData_130;    // azimuth
+        info->field140[i] = voice.elevation_140;
     }
     if (numChannels) *numChannels = static_cast<int32_t>(count);
     return handle;

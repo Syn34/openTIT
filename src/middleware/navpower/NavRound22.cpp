@@ -108,14 +108,14 @@ async::AsyncSimThread* CreateAsyncSimThread(const async::AsyncSimThread::Config&
 // @func 0x00686D8C ProjectOntoTrackedArea
 Vec3 ProjectOntoTrackedArea(const AreaTracker& tracker, const Vec3& q, bool snapOnly) {
     const Vec3 onSegment = small3::ClosestPointOnSegment(tracker.segment_8, q);
-    const Vec3 onArea = ClosestPointOnTrackedArea(tracker);
+    const Vec3 onArea = ClosestPointOnTrackedArea(tracker, onSegment);
     if (snapOnly) return onArea;
     return {onArea.x + (q.x - onSegment.x), onArea.y + (q.y - onSegment.y), onArea.z + (q.z - onSegment.z)};
 }
 
 // @func 0x0060EA04 ClosestPointOnTrackedArea
-Vec3 ClosestPointOnTrackedArea(const AreaTracker& tracker) {
-    const Vec3 pos = tracker.source_30->Position();
+Vec3 ClosestPointOnTrackedArea(const AreaTracker& tracker, const Vec3& entry) {
+    const Vec3 pos = tracker.source_30->ExitPoint(entry);
     const area::Area* area = tracker.areaRef_24 ? tracker.areaRef_24->area_20 : nullptr;
     // NOTE: the original passes a null area straight on; the port keeps the position then.
     if (!area) return pos;

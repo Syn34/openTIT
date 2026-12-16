@@ -7,6 +7,10 @@
 #include "sly/entity/EntityHits.h"
 #include "sly/entity/EntityHooks.h"
 #include "sly/entity/PhysicsHooks.h"
+#include "sly/game/GameMessages.h"
+#include "sly/game/SlyGame.h"
+#include "agl/AglRenderTarget.h"
+#include "ape/world/ApeObj.h"
 #include "sly/physics/PhysicsQuery.h"
 #include "sly/objects/EntityPlacements.h"
 #include "ape/core/ApeString.h"
@@ -17,6 +21,11 @@
 #include "ape/math/ApeMatrixOps.h"
 #include "sly/entity/EntityTuning.h"
 #include "sly/game/GameMath.h"
+#include "sly/camera/CameraModes.h"
+#include "sly/levels/ai/AIController.h"
+#include "sly/objects/VehicleTargetMarker.h"
+#include "ape/math/ApeMath.h"
+#include "agl/AglRenderTarget.h"
 #include "ape/anim/ApeAnimScriptVars.h"
 
 #include <cmath>
@@ -96,11 +105,278 @@ PhysicalEntity::~PhysicalEntity()
     audio::SoundNameRelease(impactSound);
 }
 
+namespace {
+constexpr uint32_t kState_Arriving = 0x94180B0Bu;     // script state close to the aim point
+constexpr uint32_t kState_FuseLit = 0xB4B59824u;      // the proximity fuse started
+constexpr uint32_t kState_Redirected = 0x6B7B629Du;   // deflected and back in the world
+constexpr float kMinBounceSpeedSq = 0.1f;
+constexpr float kScreenMargin = 0.05f;                // off screen beyond [-0.05, 1.05]
+
+// Contact stages the update records (contactStage) besides ContactStage.
+constexpr int32_t kStage_Expired = 0;
+constexpr int32_t kStage_OffScreen = 5;
+constexpr int32_t kStage_SelfDestroyed = 6;
+constexpr int32_t kStage_Timeout = 7;
+
+float DistanceSq(const ape::Vec3& a, const ape::Vec3& b)
+{
+    const float dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
+    return dx * dx + dy * dy + dz * dz;
+}
+
+ape::Vec3 Normalized(const ape::Vec3& v)
+{
+    const float length = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+    return {v.x / length, v.y / length, v.z / length, 0.0f};
+}
+} // namespace
+
+// @func 0x000EB978 PhysicalEntity::UpdateHoming
+void PhysicalEntity::UpdateHoming(float dt)
+{
+    const PhysicalEntityDef* d = Def();
+    constexpr float kEpsilon = 1e-5f;
+    const float coneRange = d->field_10C[0];
+    const float coneAngle = d->field_10C[1];
+    if (!target && coneRange >= kEpsilon && coneAngle >= kEpsilon) {
+        levels::ai::AIManager* ai = levels::ai::GetAIManager();
+        Entity* found = ai->FindEnemyInCone(transform.translation, coneRange, transform.zAxis, coneAngle);
+        if (found && (found->typeBits[0] & 1u) && found != target)
+            SetTarget(found);
+    }
+    if (!target)
+        return;
+    if (!target->IsAlive()) {
+        SetTarget(nullptr);
+        return;
+    }
+
+    if (d->defFlags & PhysicalEntityDef::kDefFlag_SecondAction) {
+        // Steered: the velocity turns towards the target's aim point.
+        const ape::Vec3 velocity = GetVelocity();
+        const ape::Vec3 aim = target->GetAimPoint();
+        ape::Vec3 toTarget = {aim.x - transform.translation.x, aim.y - transform.translation.y,
+                              aim.z - transform.translation.z, 0.0f};
+        const float maxTurn = d->field_124 * dt;
+        ape::Vec3 heading;
+        if (d->defFlags & PhysicalEntityDef::kDefFlag_TurnFlat) {
+            ape::Vec3 flat = velocity;
+            flat.y = 0.0f;
+            toTarget.y = 0.0f;
+            heading = ClampHeadingToward(maxTurn, flat, toTarget);
+        } else {
+            camera::RotateTowards(maxTurn, heading, velocity, toTarget);
+        }
+        SetVelocity({heading.x * field_268, heading.y * field_268, heading.z * field_268, 0.0f});
+        return;
+    }
+    if (d->defFlags & PhysicalEntityDef::kDefFlag_KeepTarget)
+        return;
+    // Unsteered: the target is forgotten once it leaves the forward cone.
+    const ape::Vec3 aim = target->GetAimPoint();
+    const ape::Vec3 dir = Normalized({aim.x - transform.translation.x, aim.y - transform.translation.y,
+                                      aim.z - transform.translation.z, 0.0f});
+    const ape::Vec3& forward = transform.zAxis;
+    if (d->field_11C > dir.x * forward.x + dir.y * forward.y + dir.z * forward.z)
+        SetTarget(nullptr);
+}
+
+// @func 0x000EBEF8 PhysicalEntity::FollowGround
+void PhysicalEntity::FollowGround()
+{
+    constexpr float kDegToRad = 0.0174533f;
+    const PhysicalEntityDef* d = Def();
+    if (!(d->defFlags & PhysicalEntityDef::kDefFlag_Field164) || (field_270 & kPhys270_NoGroundFollow))
+        return;
+    if (target && objects::TargetInSight(transform.translation, target->GetAimPoint(), this, target))
+        return;
+
+    const float lead = d->field_164[0];
+    const float depth = d->field_164[1];
+    const ape::Vec3& pos = transform.translation;
+    const ape::Vec3& forward = transform.zAxis;
+    const ape::Vec3 from = {pos.x + forward.x * lead, pos.y + forward.y * lead, pos.z + forward.z * lead, 0.0f};
+    const ape::Vec3 to = {from.x, from.y - depth, from.z, 0.0f};
+    constexpr int kMaxHits = 16;
+    physics::RayHit hits[kMaxHits];
+    const int count = physics::CastRayAll(from, to, hits, kMaxHits, 0);
+    for (int i = 0; i < count; ++i) {
+        if (hits[i].entity)
+            continue;   // only level geometry is followed
+        const ape::Vec3& n = hits[i].normal;
+        if (!(ape::FastCos(d->field_164[2] * kDegToRad) < n.y))
+            return;     // too steep
+        const ape::Vec3 velocity = GetVelocity();
+        const float speed = std::sqrt(velocity.x * velocity.x + velocity.y * velocity.y + velocity.z * velocity.z);
+        const ape::Vec3 dir = {velocity.x / speed, velocity.y / speed, velocity.z / speed, 0.0f};
+        const float along = dir.x * n.x + dir.y * n.y + dir.z * n.z;
+        const ape::Vec3 slide = Normalized({dir.x - n.x * along, dir.y - n.y * along, dir.z - n.z * along, 0.0f});
+        // Only ever turned upwards.
+        if (slide.y > 0.0f || dir.y < slide.y)
+            SetVelocity({slide.x * speed, slide.y * speed, slide.z * speed, 0.0f});
+        return;
+    }
+}
+
+// @func 0x000EC5B8 PhysicalEntity::PostUpdate
 bool PhysicalEntity::PostUpdate(float dt)
 {
-    // TODO(0x000EC5B8 PhysicalEntity::PostUpdate): body/transform sync,
-    // impact sounds and the carried entity.
-    return ScriptedEntity::PostUpdate(dt);
+    if (owner && !owner->IsAlive()) {
+        owner->Release(false);
+        owner = nullptr;
+    }
+    const PhysicalEntityDef* d = Def();
+    if ((stateFlags & kState_Killed) && object)
+        object->UpdateWorld(false, false);
+    if (!ScriptedEntity::PostUpdate(dt))
+        return false;
+    flightClock += dt;
+
+    switch (physState) {
+    case kPhys_InWorld:
+        break;
+    case kPhys_Deflected:
+        // Sent back: the new velocity, the entity's own collision group, the
+        // redirected state, and back into the world.
+        if (body) {
+            RigidBodySetLinearVelocity(body, field_210);
+            RigidBodySetFilterInfo(body, (field_220 << 16) | (RigidBodyFilterInfo(body) & kFilterLayerMask));
+            if (animScript)
+                animScript->SetState(kState_Redirected);
+            field_270 |= kPhys270_HitFlag9;
+            SetPhysState(kPhys_InWorld);
+        }
+        return true;
+    case kPhys_Dead:
+        if (d->hasField150) {
+            EntityHitRecord blast;
+            const ape::Vec3 zero{0.0f, 0.0f, 0.0f, 0.0f};
+            blast.SetBlast(this, 0, 0, false, transform.translation, zero, d->field_150[3], d->field_150[2],
+                           d->field_150[0], d->field_150[1], renderId, uint8_t(d->field_160));
+            BroadcastBlast(blast);
+        }
+        SetPhysState(5);
+        return true;
+    case 5:
+        SetPhysState(kPhys_Removed);
+        return false;
+    default:
+        return true;
+    }
+
+    // In the world.
+    if (body && !RigidBodyInWorld(body)) {
+        // The body was taken out from elsewhere.
+        SetPhysState(5);
+        contactStage = kStage_SelfDestroyed;
+    } else {
+        age += dt;
+        if (lifetime > 0.0f && age >= lifetime) {
+            if (d->defFlags & PhysicalEntityDef::kDefFlag_SurviveContact) {
+                SetPhysState(kPhys_Dead);
+                contactStage = kStage_Timeout;
+            } else {
+                SetPhysState(5);
+                contactStage = kStage_Expired;
+            }
+        } else if (owner && d->field_130 > 0.0f && DistanceSq(owner->transform.translation, transform.translation) > d->field_130) {
+            // Too far from the one that launched it.
+            if (d->defFlags & PhysicalEntityDef::kDefFlag_DestroyFarFromOwner) {
+                Damage(maxHealth, nullptr, 0);
+                contactStage = kStage_SelfDestroyed;
+            } else {
+                SetPhysState(5);
+                contactStage = kStage_Expired;
+            }
+        } else if (d->defFlags & PhysicalEntityDef::kDefFlag_KeepOnScreen) {
+            float screen[4] = {};
+            g_game->mainView->WorldToScreen(screen, transform.translation);
+            const bool onScreen = screen[0] >= -kScreenMargin && screen[0] <= 1.0f + kScreenMargin &&
+                                  screen[1] >= -kScreenMargin && screen[1] <= 1.0f + kScreenMargin;
+            if (!onScreen) {
+                SetPhysState(5);
+                contactStage = kStage_OffScreen;
+                if (object)
+                    object->SetVisible(false, true);
+            }
+        }
+
+        // Proximity fuse: armed within sqrt(field_134) of the target, it
+        // destroys the entity after field_138 seconds.
+        if (d->field_134 > 0.0f && d->field_138 > 0.0f) {
+            const bool armed = fuseTime > 0.0f ||
+                               (target && DistanceSq(target->transform.translation, transform.translation) < d->field_134);
+            if (armed) {
+                if (fuseTime == 0.0f && animScript)
+                    animScript->SetStateAndUpdate(kState_FuseLit);
+                fuseTime += dt;
+            }
+            if (d->field_138 < fuseTime) {
+                Damage(maxHealth, nullptr, 0);
+                contactStage = kStage_SelfDestroyed;
+            }
+        }
+    }
+
+    // After a bounce the speed is renewed (too slow: it breaks).
+    if (field_270 & kPhys270_Reflected) {
+        field_270 &= ~kPhys270_Reflected;
+        const ape::Vec3 velocity = GetVelocity();
+        const float speedSq = velocity.x * velocity.x + velocity.y * velocity.y + velocity.z * velocity.z;
+        if (speedSq < kMinBounceSpeedSq) {
+            Damage(maxHealth, nullptr, 0);
+            contactStage = kStage_SelfDestroyed;
+        } else if (d->field_DC > 1.0f) {
+            const float scale = d->field_DC / std::sqrt(speedSq);
+            SetVelocity({velocity.x * scale, velocity.y * scale, velocity.z * scale, 0.0f});
+        }
+    }
+
+    FollowGround();
+    UpdateFromBody(dt);
+
+    // Spin about the up axis (field_104 rad/s).
+    if (d->field_104 > 0.0f) {
+        ape::Matrix34 spin;
+        ape::Matrix34RotationY(d->field_104 * dt, spin);
+        ape::Matrix34 local = object ? object->GetLocal() : kIdentityFrame;
+        ape::Matrix34PreMultiply(local, spin);
+        local.translation = {transform.translation.x, transform.translation.y, transform.translation.z, 0.0f};
+        SetLocalTransform(local);
+    }
+
+    // The fly-by sound, once, when the listener comes within its range.
+    if (!(field_270 & kPhys270_FlybySound) && audio::SoundNameHasDef(impactSound)) {
+        const audio::SoundDef* sound = audio::SoundNameDef(impactSound);
+        const ape::Vec3& listener = g_game->listener.translation;
+        if (DistanceSq(listener, transform.translation) < sound->cullDistance * sound->cullDistance) {
+            audio::SoundParams params;
+            PlaySound(impactSound, &params, d->field_140, 0, false, false, 0);
+            audio::SetRequestBusA(params, nullptr);
+            audio::SetRequestBusB(params, nullptr);
+            field_270 |= kPhys270_FlybySound;
+        }
+    }
+
+    if (body && triggerBody && RigidBodyInWorld(triggerBody))
+        RigidBodySetTransform(triggerBody, RigidBodyTransform(body));
+
+    UpdateHoming(dt);
+
+    if (animScript) {
+        if (!(field_270 & kPhys270_Arriving) && !(stateFlags & kState_SpawnPending) &&
+            flightClock > flightTime - d->launchValue) {
+            field_270 |= kPhys270_Arriving;
+            animScript->SetState(kState_Arriving);
+        }
+        if (impactReaction) {
+            animScript->SetState(impactReaction);
+            impactReaction = 0;
+        }
+    }
+    if (marker)
+        marker->offscreenSuppressed = fuseTime > 0.0f;
+    return true;
 }
 
 // @func 0x000E9BA0 PhysicalEntity::SetPhysState
@@ -245,12 +521,228 @@ bool PhysicalEntity::ProbeSurfaceAngle(float& angle, const ape::Vec3& from, cons
     return true;
 }
 
-// TODO(0x000F0E48 PhysicalEntity::HandleBodyContact): impacts of the main
-// body (owner/target filtering, reflection, damage, impact sounds).
+// @func 0x000F0E48 PhysicalEntity::HandleBodyContact
+// What the main body (a thrown or fired object) does when it touches
+// something: pass through what it must ignore, hand a projectile hit to a
+// scripted entity, get reflected by entities that reflect projectiles,
+// bounce, stick into what it hit, and end (be destroyed) unless the
+// definition keeps it going. False when the event is not about `ownBody`.
 bool PhysicalEntity::HandleBodyContact(const void* event, void* ownBody)
 {
-    (void)event;
-    return ownBody != nullptr;
+    constexpr uint32_t kTopByteMask = 0xFF000000u;   // field_270 bits 24-31: contacts are ignored
+    constexpr uint32_t kImpact_Survived = 0x80F43146u;   // NOTE: hash name unknown
+    constexpr uint32_t kDamage_Destroy = 0xA77EB5E9u;
+    constexpr float kScreenMargin = 0.05f;
+
+    if (!ownBody)
+        return false;
+    if (field_270 & kTopByteMask) {
+        ContactEventDisable(event);
+        return true;
+    }
+
+    // Normal pointing from our body to the other one.
+    ape::Vec3 normal = ContactEventNormal(event);
+    void* otherBody;
+    if (ContactEventBody(event, 0) == ownBody) {
+        otherBody = ContactEventBody(event, 1);
+    } else if (ContactEventBody(event, 1) == ownBody) {
+        otherBody = ContactEventBody(event, 0);
+        normal = {-normal.x, -normal.y, -normal.z, 0.0f};
+    } else {
+        return false;
+    }
+    const float closingSpeed = -ContactEventProjectedVelocity(event);
+    const ape::Vec3 contactPos = ContactEventPosition(event);
+    const PhysicalEntityDef* d = Def();
+    const uint32_t defFlags = d->defFlags;
+    contactStage = kContact_Touching;
+
+    auto* other = static_cast<Entity*>(RigidBodyOwner(otherBody));
+    const bool otherScripted = other && other->HasTypeBit(1);
+    bool otherPhysical = false;
+    if (otherScripted) {
+        if ((defFlags & PhysicalEntityDef::kDefFlag_IgnoreOwner) && other == owner) {
+            ContactEventDisable(event);
+            return true;
+        }
+        otherPhysical = other->HasTypeBit(13);
+        if ((otherPhysical && other == this) || (ignoredTypeBit != 0 && other->HasTypeBit(ignoredTypeBit)) ||
+            ((defFlags & PhysicalEntityDef::kDefFlag_PassTypeBit6) && other->HasTypeBit(6))) {
+            ContactEventDisable(event);
+            return true;
+        }
+        if (HandleScriptedContact(event, static_cast<ScriptedEntity*>(other), otherBody, normal, contactPos,
+                                  closingSpeed))
+            return true;
+    }
+
+    SetContactScriptVars(other, normal, contactPos);
+
+    // Bouncing: the first surface reflects the velocity about its normal.
+    if ((defFlags & PhysicalEntityDef::kDefFlag_Bounce) && !hitEntity) {
+        // NOTE: slot 25 gives the value kept in field_220 (as the reflected
+        // case keeps the reflector's collision group there).
+        const uint32_t group = GetRenderId();
+        const ape::Vec3 v = RigidBodyLinearVelocity(ownBody);
+        const float twiceDot = 2.0f * (normal.x * v.x + normal.y * v.y + normal.z * v.z);
+        SetPhysState(kPhys_Deflected);
+        field_210 = {v.x - normal.x * twiceDot, v.y - normal.y * twiceDot, v.z - normal.z * twiceDot, 0.0f};
+        field_220 = group;
+        ContactEventEnable(event);
+        return true;
+    }
+
+    // A physical entity that does no damage simply passes through others.
+    if (otherPhysical && ProjectileDamageScale() <= 0.0f)
+        ContactEventDisable(event);
+
+    if ((defFlags & PhysicalEntityDef::kDefFlag_DropTargetOnHit) && hitEntity) {
+        if (target && hitEntity == target)
+            SetTarget(nullptr);
+        ContactEventDisable(event);
+        hitEntity = nullptr;
+        contactStage = kContact_None;
+        return true;
+    }
+
+    if (defFlags & PhysicalEntityDef::kDefFlag_SurviveContact) {
+        impactReaction = kImpact_Survived;
+        return true;
+    }
+    if (otherPhysical && ProjectileDamageScale() <= 0.0f) {
+        if (!(defFlags & PhysicalEntityDef::kDefFlag_KeepOnScreen))
+            return true;
+        // Kept while it can be seen.
+        if (g_game && g_game->mainView) {
+            float screen[4];
+            g_game->mainView->WorldToScreen(screen, Position());
+            const bool onScreen = screen[0] >= -kScreenMargin && screen[0] <= 1.0f + kScreenMargin &&
+                                  screen[1] >= -kScreenMargin && screen[1] <= 1.0f + kScreenMargin;
+            if (onScreen)
+                return true;
+        }
+    }
+
+    // The contact ends the object: move it back out of the surface ...
+    const float distance = ContactEventDistance(event);
+    transform.translation = {transform.translation.x + normal.x * distance,
+                             transform.translation.y + normal.y * distance,
+                             transform.translation.z + normal.z * distance, transform.translation.pad};
+    // ... optionally leave it stuck in what it hit ...
+    if ((defFlags & PhysicalEntityDef::kDefFlag_StickToHit) && other && object)
+        StickTo(other, otherBody);
+    // ... and destroy it (and a physical entity it ran into, if asked).
+    if (otherPhysical) {
+        if (defFlags & PhysicalEntityDef::kDefFlag_DestroyOnPhysical)
+            Damage(maxHealth, nullptr, kDamage_Destroy);
+        else
+            contactStage = kContact_None;
+    } else {
+        Damage(maxHealth, nullptr, 0);
+    }
+    ContactEventDisable(event);
+    if (contactStage == kContact_Touching)
+        contactStage = kContact_Destroyed;
+    return true;
+}
+
+// Part of 0x000F0E48: the projectile hit on a scripted entity, and its
+// reflection. True when the contact is fully handled.
+bool PhysicalEntity::HandleScriptedContact(const void* event, ScriptedEntity* other, void* otherBody,
+                                           const ape::Vec3& normal, const ape::Vec3& contactPos,
+                                           float closingSpeed)
+{
+    constexpr uint32_t kImpact_ReflectedRandomly = 0x6B7B629Du;
+    constexpr uint32_t kListen_ProjectileContact = 0x5924BAFAu;
+    constexpr uint32_t kMsg_ProjectileContact = 0xC6678E85u;
+    constexpr uint64_t kClass_Player = 0x01;
+    constexpr uint16_t kDefDamage_PostContact = 1u << 10;
+    constexpr float kDegToRad = 0.0174533f;
+
+    const PhysicalEntityDef* d = Def();
+    EntityHitRecord hit;
+    hit.source = owner ? owner : this;
+    hit.reaction = d->field_14C;
+    hit.damageBits = uint16_t(d->damageTypes | ((field_270 & kPhys270_HitFlag9) ? 0x200u : 0u));
+    hit.flags = uint16_t((4u << 13) | EntityHitRecord::kHit_Deferrable);   // category 4: projectile
+    if (hit.source->classBits & kClass_Player)
+        hit.flags |= EntityHitRecord::kHit_FromPlayer;
+    hit.vec10 = contactPos;
+    hit.data.projectile.direction = {-normal.x, -normal.y, -normal.z, 0.0f};
+    hit.data.projectile.impactSpeed = closingSpeed;
+    hit.data.projectile.damage = d->field_C8;
+    hit.data.projectile.otherCollidable = otherBody;
+    hit.data.projectile.flag3C = (d->defFlags & PhysicalEntityDef::kDefFlag_HitFlag3C) != 0;
+
+    const auto* otherDef = static_cast<const ScriptedEntityDef*>(other->def);
+    if (otherDef && (otherDef->damageFlags & kDefDamage_PostContact)) {
+        // NOTE: the console passes the other body as the argument; a body
+        // pointer does not fit the 32-bit message argument here.
+        PostToListeners(this, kListen_ProjectileContact, kMsg_ProjectileContact, 0);
+    }
+    if (!(hit.source->flags & kEnt_Alive))
+        hit.source = this;
+
+    const bool reflectable = (d->defFlags & PhysicalEntityDef::kDefFlag_Reflectable) != 0;
+    if (!reflectable || !other->ReflectsProjectiles()) {
+        // An ordinary hit.
+        other->OnHitCategory4(hit);
+        hitEntity = other;
+        contactStage = kContact_HitEntity;
+        return false;
+    }
+
+    if (other->ReflectsProjectilesRandomly()) {
+        impactReaction = kImpact_ReflectedRandomly;
+        ContactEventEnable(event);
+        field_270 |= kPhys270_Reflected;
+        return true;
+    }
+
+    // Sent straight back when it comes in within the reflector's cone
+    // (around its forward axis).
+    const float halfCone = other->ProjectileReflectAngle() * 0.5f * kDegToRad;
+    const ape::Vec3 v = RigidBodyLinearVelocity(body);
+    const float speed = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+    if (speed <= 0.0f) {
+        ContactEventEnable(event);
+        return true;
+    }
+    const float newSpeed = speed * other->ProjectileReflectVelScalar();
+    const uint32_t group = RigidBodyCollisionGroup(otherBody);
+    const ape::Vec3 back = {-v.x / speed * newSpeed, -v.y / speed * newSpeed, -v.z / speed * newSpeed, 0.0f};
+    const float backLen = std::sqrt(back.x * back.x + back.y * back.y + back.z * back.z);
+    const ape::Vec3& forward = other->transform.zAxis;
+    float cosAngle = backLen > 0.0f ? (back.x * forward.x + back.y * forward.y + back.z * forward.z) / backLen : 1.0f;
+    cosAngle = std::fmax(-1.0f, std::fmin(1.0f, cosAngle));
+    if (std::acos(cosAngle) <= halfCone || other->ReflectsProjectilesRandomly()) {
+        SetPhysState(kPhys_Deflected);
+        field_210 = back;
+        field_220 = group;
+    }
+    ContactEventEnable(event);
+    return true;
+}
+
+// Part of 0x000F0E48: attaches the object to the object (or bone) of
+// `other` that owns `otherBody`, keeping its current world placement.
+void PhysicalEntity::StickTo(Entity* other, void* otherBody)
+{
+    int32_t bone = -1;
+    ape::world::ApeObj* parent = other->ObjectForCollidable(otherBody, &bone);
+    if (!parent)
+        return;
+    ape::Matrix34 local;
+    if (bone >= 0)
+        local = other->BoneTransform(bone, true, true);
+    else
+        local = parent->GetWorld();
+    ape::Matrix34InvertRigid(local);
+    ape::Matrix34PreMultiply(local, transform);   // our world transform, then into the parent's space
+    parent->AttachChild(object, int16_t(bone));
+    object->SetLocal(local);
+    object->MarkDirty();
 }
 
 // @func 0x000EFFE4 PhysicalEntity::HandleTriggerContact

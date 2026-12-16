@@ -1,5 +1,10 @@
 // openTIT - Entity classes built from a definition's collision object (see PropEntities.h).
 #include "sly/entity/PropEntities.h"
+#include "agl/AglResources.h"
+#include <cstring>
+#include "sly/gameplay/MinigameClasses.h"
+#include "agl/gpu/GpuTypes.h"
+#include "agl/AglTexture.h"
 
 #include "sly/entity/AlterEgoBentley.h"
 
@@ -659,14 +664,157 @@ TargetableB::~TargetableB()
     }
 }
 
-ape::world::ApeObj* TargetableA::s_sharedObjects[TargetableA::kSharedObjects] = {};
-int32_t TargetableA::s_trailWord = 0;
+agl::AglMaterial* TargetableA::s_sharedObjects[TargetableA::kSharedObjects] = {};
+float TargetableA::s_trailClock = 0.0f;
 
 namespace {
 // Script message sent when a held entity is let go. NOTE: names unknown.
 constexpr uint32_t kMsgKey_Dropped = 0x0C8B8AB8u;
 constexpr uint32_t kMsg_Dropped = 0x00531BA0u;
 } // namespace
+
+namespace {
+// Listener groups every figure joins. NOTE: names unknown.
+constexpr uint32_t kListenerGroup_FigureDropped = 0x0C8B8AB8u;
+constexpr uint32_t kListenerGroup_Targets = 0x93BE1B3Fu;
+constexpr uint32_t kListenerGroup_ABB250AE = 0xABB250AEu;
+// Textures of the path ribbon's four pulse frames and of the captured area.
+constexpr uint32_t kTex_PathPulse[4] = {0x3D7BD876u, 0x726213B7u, 0xA7484EF8u, 0xDC2E8A39u};
+constexpr uint32_t kTex_CapturedArea = 0x1B7DB8C2u;
+constexpr uint32_t kBeamCloneFlags = 5;
+
+// An alpha blended, double sided sprite material drawn with a strict depth test.
+agl::AglMaterial* MakeFigureMaterial(agl::AglTexture* texture)
+{
+    if (!texture)
+        return nullptr;
+    agl::AglMaterial* material = agl::CreateSpriteMaterial(texture);
+    material->SetBlendMode(agl::AglMaterial::kBlend_Alpha);
+    material->cullFrontFace = 0;
+    material->depthFunc = agl::gpu::CompareFunc::Less;
+    material->depthTest = true;
+    return material;
+}
+} // namespace
+
+// @func 0x0017DD90 TargetableA::TargetableA
+TargetableA::TargetableA(const objects::TargetableAInstanceDesc& desc) : RigidBodyEntity(desc)
+{
+    collisionGroup = desc.field_120;
+    for (FollowPoint* point : {&followPoints[0], &followPoints[1], &followPoints[2], &followPoints[3],
+                               &followPoints[4], &followTail}) {
+        point->stiffness = 0.0f;
+        point->damping = 0.0f;
+        point->mass = 0.0f;
+    }
+    aimFrame = ape::world::kWorldIdentity;
+    std::memcpy(flashFade, ape::world::g_defaultObjectColor, sizeof(flashFade));
+    field_620 = desc.field_114;
+
+    // The definition's tuning replaces the description's.
+    const TargetableDefA* figureDef = Def();
+    bodyGravityFactor = figureDef->field_EC;
+    moveForce = figureDef->field_F0;
+    moveDamping = figureDef->field_F4;
+    brakeDamping = figureDef->field_F8;
+    turnDamping = figureDef->field_FC;
+    turnStiffness = figureDef->field_100;
+    modelName = figureDef->field_114;
+    drawMode = figureDef->field_118;
+    beamGeometry = figureDef->field_104;
+    beamLength = figureDef->field_108;
+    beamOnGround = figureDef->field_10C;
+    held = nullptr;
+
+    if (figureDef->collisionShape) {
+        const char* name = object ? object->GetName() : "<unknown>";
+        rigidBody = RigidBodyClone(figureDef->collisionShape, name);
+        RigidBodySetTransform(rigidBody, desc.transform);
+        const uint8_t motion = RigidBodyMotionType(rigidBody);
+        if (motion != kMotionType_Fixed && motion != kMotionType_Keyframed) {
+            RigidBodySetLinearVelocity(rigidBody, desc.settings.field_00);
+            RigidBodySetAngularVelocity(rigidBody, desc.settings.rotation);
+        }
+        RigidBodySetProperty(rigidBody, kBodyOwnerTypeKey, kBodyOwner_Entity);
+        RigidBodySetProperty(rigidBody, kBodyOwnerPtrKey, reinterpret_cast<uintptr_t>(this));
+        RigidBodyAddContactListener(rigidBody, static_cast<EntityInterface17C*>(this));
+        RigidBodyAddEntityListener(rigidBody, static_cast<EntityInterface180*>(this));
+        RigidBodySetMotionType(rigidBody, 1);   // always dynamic
+        // Slot 72 hands back half the diagonal of the shape's bounds.
+        ape::Aabb bounds;
+        HavokShapeLocalAabb(RigidBodyShape(rigidBody), bounds);
+        const float dx = bounds.max.x - bounds.min.x, dy = bounds.max.y - bounds.min.y, dz = bounds.max.z - bounds.min.z;
+        const float radius = std::sqrt(dx * dx + dy * dy + dz * dz) * 0.5f;
+        field_1A0 = {radius, radius, radius, 0.0f};
+    }
+    // NOTE: the console copies the description word +0xC8 into the pointer.
+    refusedPartner = reinterpret_cast<Entity*>(static_cast<uintptr_t>(desc.field_C8));
+    SetTargetState(0);
+
+    // The model: the child of the object whose model is the definition's.
+    if (object) {
+        for (ape::world::ApeObj* child = object->GetFirstChild(); child; child = child->GetNextSibling()) {
+            if (child->GetDef() && child->GetDef()->GetAnimHash() == figureDef->field_110) {
+                model = child;
+                break;
+            }
+        }
+    }
+    // The aim beam: a hidden copy of the named geometry.
+    if (beamGeometry && !object_530) {
+        if (ape::world::ApeObj* geometry = ape::world::FindGeomInstance(beamGeometry)) {
+            object_530 = geometry->Clone(kBeamCloneFlags);
+            if (object_530)
+                object_530->SetVisible(false, true);
+            beamShowTime = 1.0f;
+        }
+    }
+
+    // The first figure makes the shared materials; every figure counts them.
+    if (!s_sharedObjects[0]) {
+        s_sharedObjects[5] = MakeFigureMaterial(agl::GetDefaultTexture(agl::kAglTex_White2));
+        for (int i = 0; i < 4; ++i)
+            s_sharedObjects[i] = MakeFigureMaterial(agl::FindTexture(kTex_PathPulse[i]));
+        s_sharedObjects[4] = MakeFigureMaterial(agl::FindTexture(kTex_CapturedArea));
+    } else {
+        for (agl::AglMaterial* material : s_sharedObjects) {
+            if (material)
+                material->AddRef();
+        }
+    }
+
+    EntityJoinListenerGroup(this, kListenerGroup_FigureDropped, true);
+    EntityJoinListenerGroup(this, kListenerGroup_Targets, true);
+    EntityJoinListenerGroup(this, kListenerGroup_ABB250AE, true);
+
+    // A figure of a model that left the System Cracker alive comes back
+    // with the health it had.
+    auto* cracker = dynamic_cast<gameplay::MinigameB20630*>(g_game ? g_game->minigame : nullptr);
+    if (cracker) {
+        comboScore = int32_t(cracker->field_64);
+        if (object && object->GetDef()) {
+            const float remembered = cracker->RememberedFigure(object->GetDef()->GetAnimHash());
+            if (remembered != 0.0f) {
+                const float restored = std::min(remembered, maxHealth);
+                if (restored > 0.0f)
+                    health = restored;
+            }
+        }
+    }
+}
+
+// @func 0x0017ED58 TargetableDefA::Spawn
+Entity* TargetableDefA::Spawn(EntityPlacement* placement)
+{
+    const ape::Vec3 zero{0.0f, 0.0f, 0.0f, 0.0f};
+    objects::TargetableAInstanceDesc desc(InstanceName(placement), this, nullptr, ape::world::kWorldIdentity,
+                                          ape::world::kWorldUnitScale, zero, zero, 1.0f, 0.0f, 0.5f, 0.5f, 0.0f,
+                                          0.0f, 0, 0.0f, false, 0, 0, false, 0, 0, true, false, false, 0, 0xFF);
+    placement->FillInstanceDesc(desc);
+    auto* figure = new TargetableA(desc);
+    figure->OnSpawn();
+    return figure;
+}
 
 // @func 0x00184280 TargetableA::~TargetableA
 // @func 0x00184700 TargetableA::~TargetableA (deleting)
@@ -700,7 +848,7 @@ TargetableA::~TargetableA()
     // first object still had a single reference) forgets them.
     bool last = false;
     if (s_sharedObjects[0]) {
-        last = s_sharedObjects[0]->GetRefCount() == 1;
+        last = s_sharedObjects[0]->refCount == 1;
         s_sharedObjects[0]->Release();
     }
     for (int i = 1; i < kSharedObjects; ++i) {
@@ -708,7 +856,7 @@ TargetableA::~TargetableA()
             s_sharedObjects[i]->Release();
     }
     if (last) {
-        for (ape::world::ApeObj*& shared : s_sharedObjects)
+        for (agl::AglMaterial*& shared : s_sharedObjects)
             shared = nullptr;
     }
 

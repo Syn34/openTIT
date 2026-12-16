@@ -7,8 +7,8 @@
 // start the next collection). Commands drive "actions" on the dragon's body
 // parts (the three heads, the root and the laser).
 //
-// The dragon entity itself (vtable 0x00B1D7C0, 0x470 bytes) is not ported;
-// DragonBoss models the members the sequencer uses.
+// The dragon entity itself (vtable 0x00B1D7C0, 0x470 bytes) is DragonBoss;
+// only the members its code uses are modelled.
 #pragma once
 
 #include "ape/memory/ApeTArray.h"
@@ -58,8 +58,8 @@ struct DragonBodyPart {
     void SetStateAndStep(uint32_t state);
 };
 
-// The dragon entity (vtable 0x00B1D7C0, 0x470 bytes; an actor entity). Its
-// update is not ported; the members the sequencer uses are modelled.
+// The dragon entity (vtable 0x00B1D7C0, 0x470 bytes; an actor entity).
+// The members the sequencer and the update use are modelled.
 class DragonBoss : public entity::ActorEntity {
 public:
     static constexpr int kHeadCount = 3;
@@ -78,6 +78,21 @@ public:
     // 0xCBA9012D) (0x00301C48).
     void HandleMessage(const entity::EntityMessage& msg) override;
     void PlayCoupDeGrace();
+    // Per-frame part of the update (Update): homingSource
+    // follows the player (dropped to the ground below when the player has a
+    // physics component); its height is only taken the first time.
+    void UpdateHomingSource();
+    // Slot 4 (0x00300078): the fight's stage machine (field_210), see the
+    // definition.
+    bool Update(float dt) override;
+    // 0x002FF9B8: when a finishable head's finisher point is within
+    // FinishMoveRadius of the player (who stands on the ground in normal
+    // play), starts its coup de grace. True when it started.
+    bool TryStartCoupDeGrace();
+    // 0x002FF1E8: the coup de grace on `head`: the encounter stops, the other
+    // living heads idle, the finished head plays its finish state and the
+    // finisher cut-scene is queued with the head's eye, cameras and targets.
+    void StartCoupDeGrace(DragonBodyPart* head);
     // Slot 10: on a kill the encounter is reset (spawners, objects, heads,
     // phases), the HUD context dropped and the dragon stops listening.
     bool Release(bool kill) override;
@@ -101,9 +116,13 @@ public:
     bool field_1F0 = false;                   // +0x1F0 NOTE: while set the held fireballs are destroyed
     float field_1F4 = 0.0f;                   // +0x1F4 1 when mode 2 starts without the mode 1 intro
     bool field_1F8 = false;                   // +0x1F8 set with field_1F4
+    DragonBodyPart* finishingHead = nullptr;  // +0x1FC head of the running coup de grace
     int32_t field_200 = 0;                    // +0x200 NOTE: while set no phase runs (3 when a mode starts)
-    int32_t field_210 = 0;                    // +0x210 6 in mode 1, 8 in mode 2
-    void* field_214 = nullptr;                // +0x214
+    // +0x210 stage of the fight (see Update): 1 idle, 2 coup de grace
+    // cut-scene, 3 failed finish, 4 head going down, 5 root reacting, 6/7
+    // pauses, 8 mode 2 intro, 9/10 fighting, 11 defeated.
+    int32_t field_210 = 0;
+    int32_t resumeStage = 0;                  // +0x214 stage to go back to after a finish
     // +0x218 cleared once the contextual help line (0xCC1574B5) has played
     // for an interrupted flame. NOTE: the constructor clears it as well, so
     // the line only plays once something else sets it.

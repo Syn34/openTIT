@@ -6,6 +6,7 @@
 #include "middleware/havok/hkCachedHashMap.h"
 #include "middleware/havok/hkString.h"
 
+#include <cstdio>
 #include <cstring>
 
 namespace hk::data {
@@ -80,6 +81,17 @@ void ClassDict::getAllMemberHandles(OutRange<const MemberDecl*> out) const
     }
 }
 
+const MemberDecl* ClassDict::getMemberHandle(int index) const
+{
+    int local = index - getNumMembers();
+    for (const ClassDict* cls = this; cls; cls = cls->m_parent) {
+        local += cls->m_numMembers;
+        if (local >= 0)
+            return &cls->m_members[local];
+    }
+    return nullptr;
+}
+
 // @func 0x0080FBB0 hkDataObjectDict::getAllMemberHandles
 void ObjectDict::getAllMemberHandles(OutRange<const MemberDecl*> out) const
 {
@@ -90,12 +102,65 @@ void ObjectDict::getAllMemberHandles(OutRange<const MemberDecl*> out) const
 // --- element arrays ------------------------------------------------------------------
 
 template <typename T>
+hk::MemoryAllocator& StoredArray<T>::allocator() const
+{
+    return m_world->allocator();
+}
+
+template <typename T>
 StoredArray<T>::~StoredArray()
 {
     m_elements.setSizeUnchecked(0);
     if (m_elements.ownsStorage())
         allocator().bufFree(m_elements.data(), int(m_elements.capacity() * sizeof(T)));
     m_elements.forget();
+}
+
+// @func 0x0080FEE8 ByteArrayImplementation::getType
+// @func 0x0080FED0 RealArrayImplementation::getType
+// @func 0x0080FE7C CstringArrayImplementation::getType
+// @func 0x0080FEA0 PointerArrayImplementation::getType
+// @func 0x0080FE58 ArrayArrayImplementation::getType
+// @func 0x0080FA94 VecArrayImplementation::getType
+template <typename T>
+const Type* StoredArray<T>::getType() const
+{
+    return m_type;
+}
+
+// @func 0x0080FEF0 ByteArrayImplementation::clear
+// @func 0x00810D50 RealArrayImplementation::clear
+// @func 0x0080FE84 CstringArrayImplementation::clear
+// @func 0x0080FEA8 PointerArrayImplementation::clear
+// @func 0x0080FE70 BasicArrayImplementation<hkDataArrayImpl*>::clear
+// @func 0x0080FE08 VecArrayImplementation::clear
+template <typename T>
+void StoredArray<T>::clear()
+{
+    m_elements.setSizeUnchecked(0);
+}
+
+// @func 0x00810C6C ByteArrayImplementation::getSize
+// @func 0x008107EC RealArrayImplementation::getSize
+// @func 0x00810BCC CstringArrayImplementation::getSize
+// @func 0x0080FEB4 PointerArrayImplementation::getSize
+// @func 0x008107B0 ArrayArrayImplementation::getSize
+template <typename T>
+int StoredArray<T>::getSize() const
+{
+    return m_elements.size();
+}
+
+// @func 0x0080FF04 ByteArrayImplementation::getWorld
+// @func 0x0080FEE0 RealArrayImplementation::getWorld
+// @func 0x0080FE98 CstringArrayImplementation::getWorld
+// @func 0x0080FEC8 PointerArrayImplementation::getWorld
+// @func 0x0080FE68 ArrayArrayImplementation::getWorld
+// @func 0x0080FA9C VecArrayImplementation::getWorld
+template <typename T>
+WorldDict* StoredArray<T>::getWorld() const
+{
+    return m_world;
 }
 
 // @func 0x008106A8 ByteArrayImplementation::reserve
@@ -127,8 +192,8 @@ void StoredArray<T>::setSize(int n)
 }
 
 // Each destructor has a complete and a deleting (memory-returning) entry point.
-// @func 0x008139D0 ArrayArrayImplementation::releaseElements
-void ArrayArray::releaseElements()
+// @func 0x008139D0 ArrayArrayImplementation::clear
+void ArrayArray::clear()
 {
     DataRefCounted** data = m_elements.data();
     for (int i = 0; i < m_elements.size(); ++i) {
@@ -183,7 +248,7 @@ BasicArrayOfArrays::~BasicArrayOfArrays() = default;
 // @func 0x0081CAD8 ArrayArrayImplementation::~ArrayArrayImplementation (deleting)
 ArrayArray::~ArrayArray()
 {
-    releaseElements();
+    ArrayArray::clear();
 }
 
 namespace {
@@ -198,20 +263,120 @@ void replaceReferenced(DataRefCounted*& slot, DataRefCounted* value)
 } // namespace
 
 // @func 0x008138E8 ArrayArrayImplementation::setArray
-void ArrayArray::setArray(int index, DataRefCounted* array)
+void ArrayArray::setArray(int index, ArrayImpl* array)
 {
     replaceReferenced(m_elements.data()[index], array);
 }
 
+// @func 0x0080FE14 PointerArrayImplementation::asObject
+ObjectImpl* PointerArray::asObject(int index) const
+{
+    return static_cast<ObjectImpl*>(m_elements.data()[index]);
+}
+
 // @func 0x00813A90 PointerArrayImplementation::setObject
-void PointerArray::setObject(int index, DataRefCounted* object)
+void PointerArray::setObject(int index, ObjectImpl* object)
 {
     replaceReferenced(m_elements.data()[index], object);
+}
+
+// @func 0x0080FD98 ByteArrayImplementation::asInt
+int ByteArray::asInt(int index) const
+{
+    return m_elements.data()[index];
+}
+
+// Bytes keep the low 8 bits of what is stored.
+// @func 0x0080FDAC ByteArrayImplementation::setInt
+void ByteArray::setInt(int index, int value)
+{
+    m_elements.data()[index] = std::uint8_t(value);
+}
+
+// @func 0x00810C58 ByteArrayImplementation::setInt64
+void ByteArray::setInt64(int index, std::int64_t value)
+{
+    m_elements.data()[index] = std::uint8_t(value);
+}
+
+// @func 0x0080FDF0 RealArrayImplementation::asReal
+float RealArray::asReal(int index) const
+{
+    return m_elements.data()[index];
+}
+
+// @func 0x00810CD8 RealArrayImplementation::setReal
+void RealArray::setReal(int index, float value)
+{
+    m_elements.data()[index] = value;
+}
+
+// @func 0x0080FE2C CstringArrayImplementation::asString
+const char* CstringArray::asString(int index) const
+{
+    return m_elements.data()[index];
+}
+
+// @func 0x00810A98 CstringArrayImplementation::setString
+void CstringArray::setString(int index, const char* value)
+{
+    char*& slot = m_elements.data()[index];
+    hk::String::strFree(slot);
+    slot = value ? hk::String::strDup(value) : nullptr;
 }
 
 // @func 0x0081B9BC VecArrayImplementation::~VecArrayImplementation
 // @func 0x0081B568 VecArrayImplementation::~VecArrayImplementation (deleting)
 VecArray::~VecArray() = default;
+
+// @func 0x00810EFC VecArrayImplementation::reserve
+void VecArray::reserve(int n)
+{
+    StoredArray::reserve(n * tupleSize());
+}
+
+// @func 0x00812448 VecArrayImplementation::setSize
+void VecArray::setSize(int n)
+{
+    StoredArray::setSize(n * tupleSize());
+}
+
+// @func 0x00810DD8 VecArrayImplementation::getSize
+int VecArray::getSize() const
+{
+    return m_elements.size() / tupleSize();
+}
+
+// @func 0x00810E18 VecArrayImplementation::getUnderlyingStorage
+int VecArray::getUnderlyingStorage(Storage& out) const
+{
+    out.type = StorageType::Real;
+    out.tupleCount = tupleSize();
+    out.data = m_elements.data();
+    out.size = getSize();
+    out.stride = tupleSize() * int(sizeof(float));
+    return 0;
+}
+
+// @func 0x00810EA8 VecArrayImplementation::asVec
+const float* VecArray::asVec(int index) const
+{
+    return m_elements.data() + index * tupleSize();
+}
+
+// @func 0x0080FF88 VecArrayImplementation::setVec
+void VecArray::setVec(int index, const float* value)
+{
+    float* tuple = m_elements.data() + index * tupleSize();
+    for (int i = 0; i < tupleSize(); ++i)
+        tuple[i] = value[i];
+}
+
+// @func 0x00812E70 VecArrayImplementation::asArray
+ArrayImpl* VecArray::asArray(int index) const
+{
+    return new RealArrayView(m_world, m_elements.data() + index * tupleSize(), tupleSize());
+}
 
 // @func 0x0081AE30 RealArrayImplementation-derived array destructor
 // @func 0x0081C8D8 RealArrayImplementation-derived array destructor (deleting)
@@ -240,6 +405,23 @@ int RealArray::getUnderlyingStorage(Storage& out) const
     return kSuccess;
 }
 
+// --- real array views ----------------------------------------------------------------
+
+// @func 0x0080F9EC RealArrayView::getType
+const Type* RealArrayView::getType() const { return m_world->realType(); }
+
+// @func 0x0080FA40 RealArrayView::getSize
+int RealArrayView::getSize() const { return m_size; }
+
+// @func 0x0080FA38 RealArrayView::getWorld
+WorldDict* RealArrayView::getWorld() const { return m_world; }
+
+// @func 0x0080F9BC RealArrayView::asReal
+float RealArrayView::asReal(int index) const { return m_data[index]; }
+
+// @func 0x0080F9D4 RealArrayView::setReal
+void RealArrayView::setReal(int index, float value) { m_data[index] = value; }
+
 // @func 0x0080FA60 RealArrayView::getUnderlyingStorage
 int RealArrayView::getUnderlyingStorage(Storage& out) const
 {
@@ -253,12 +435,63 @@ void RealArrayView::setAll(const float* values, int n)
     std::memcpy(m_data, values, std::size_t(n) * sizeof(float));
 }
 
+// --- variable-width integers ---------------------------------------------------------
+
+hk::MemoryAllocator& VariableIntArray::allocator() const
+{
+    return m_world->allocator();
+}
+
 // @func 0x0081B654 VariableIntArrayImplementation::~VariableIntArrayImplementation
 // @func 0x0081B860 VariableIntArrayImplementation::~VariableIntArrayImplementation (deleting)
 VariableIntArray::~VariableIntArray()
 {
     m_ints.release(allocator());
     m_wideInts.release(allocator());
+}
+
+// @func 0x00810C44 VariableIntArrayImplementation::getType
+const Type* VariableIntArray::getType() const { return m_world->intType(); }
+
+// @func 0x0080F034 VariableIntArrayImplementation::getWorld
+WorldDict* VariableIntArray::getWorld() const { return m_world; }
+
+// @func 0x0080F110 VariableIntArrayImplementation::getUnderlyingIntegerType
+VariableIntArray::Width VariableIntArray::width() const { return m_width; }
+
+// @func 0x0080F014 VariableIntArrayImplementation::getUnderlyingIntegerSize
+int VariableIntArray::getUnderlyingIntegerSize() const { return m_width == kWide ? 8 : 4; }
+
+// @func 0x008127D8 VariableIntArrayImplementation::clear
+void VariableIntArray::clear()
+{
+    m_ints.setSizeUnchecked(0);
+    m_wideInts.release(allocator());
+    m_modified = false;
+    m_width = kNarrow;
+}
+
+// @func 0x00810C78 VariableIntArrayImplementation::getSize
+int VariableIntArray::getSize() const
+{
+    return m_width == kWide ? m_wideInts.size() : m_ints.size();
+}
+
+// A 64-bit value read as an int keeps its low word.
+// @func 0x0080FCA4 VariableIntArrayImplementation::asInt
+int VariableIntArray::asInt(int index) const
+{
+    if (m_width == kWide)
+        return int(std::int32_t(std::uint32_t(m_wideInts.data()[index])));
+    return m_ints.data()[index];
+}
+
+// @func 0x00810CF0 VariableIntArrayImplementation::asInt64
+std::int64_t VariableIntArray::asInt64(int index) const
+{
+    if (m_width == kWide)
+        return m_wideInts.data()[index];
+    return m_ints.data()[index];
 }
 
 // @func 0x0080FC30 VariableIntArrayImplementation::getUnderlyingStorage
@@ -281,10 +514,25 @@ void VariableIntArray::setInt(int index, int value)
     m_modified = true;
 }
 
+// Widening copies every 32-bit value into the 64-bit storage and frees the 32-bit
+// one. Widening an array that already holds written values is reported, since files
+// written from it change format.
+// @func 0x008130A8 VariableIntArrayImplementation::setInt64
 void VariableIntArray::setInt64(int index, std::int64_t value)
 {
-    // Only reached once the array is wide (the 32-to-64-bit widening is not modelled).
+    if (m_width != kWide) {
+        if (m_modified)
+            std::fprintf(stderr, "Converting DataObjectArray from 32-bit to 64-bit. If this is intended, always use 64-bit values\n");
+        const int n = m_ints.size();
+        m_wideInts.reserve(allocator(), n);
+        m_wideInts.setSizeUnchecked(n);
+        for (int i = 0; i < n; ++i)
+            m_wideInts.data()[i] = m_ints.data()[i];
+        m_ints.release(allocator());
+        m_width = kWide;
+    }
     m_wideInts.data()[index] = value;
+    m_modified = true;
 }
 
 // @func 0x008113FC VariableIntArrayImplementation::reserve
@@ -309,10 +557,96 @@ void VariableIntArray::setSize(int n)
 
 // --- struct arrays -------------------------------------------------------------------
 
+StructArray::StructArray(WorldDict* world, const Type* type, ClassDict* cls, int size)
+    : m_class(cls), m_type(type), m_size(size), m_world(world)
+{
+    if (m_class)
+        m_class->addReference();
+}
+
+StructArray::~StructArray()
+{
+    for (int i = 0; i < m_columns.size(); ++i) {
+        if (m_columns[i].array)
+            m_columns[i].array->removeReference();
+    }
+}
+
+// @func 0x0080FB7C StructArrayImplementation::getType
+const Type* StructArray::getType() const { return m_type; }
+
+// @func 0x0080FB8C StructArrayImplementation::getSize
+int StructArray::getSize() const { return m_size; }
+
+// @func 0x0080FC28 StructArrayImplementation::getClass
+const ClassDict* StructArray::getClass() const { return m_class; }
+
+// @func 0x0080FB84 StructArrayImplementation::getWorld
+WorldDict* StructArray::getWorld() const { return m_world; }
+
+// @func 0x00821EF8 StructArrayImplementation::findOrAddColumn
+int StructArray::findOrAddColumn(const MemberDecl* const& member)
+{
+    for (int i = 0; i < m_columns.size(); ++i) {
+        if (m_columns[i].member == member)
+            return i;
+    }
+    return addColumn(member, getSize());
+}
+
+namespace {
+// Stores a member's default value in every element of its new column.
+void fillWithDefault(ArrayImpl& column, const Type* type, const void* value, int size)
+{
+    for (int i = 0; i < size; ++i) {
+        switch (type->subType) {
+        case hk::TypeManager::Byte:
+        case hk::TypeManager::Int:
+            column.setInt64(i, *static_cast<const std::int64_t*>(value));
+            break;
+        case hk::TypeManager::Real:
+            column.setReal(i, *static_cast<const float*>(value));
+            break;
+        case hk::TypeManager::CString:
+            column.setString(i, static_cast<const char*>(value));
+            break;
+        case hk::TypeManager::Tuple:
+            if (type->parent->subType == hk::TypeManager::Real)
+                column.setVec(i, static_cast<const float*>(value));
+            break;
+        default:
+            break;
+        }
+    }
+}
+} // namespace
+
+// NOTE: for members of a class type the console also fills every element with a new
+// object of that class (hkDataWorldDict::newObject, then the struct column's setObject);
+// the port does not create data objects, so those elements stay empty.
+// @func 0x00820B10 StructArrayImplementation::addColumn
+int StructArray::addColumn(const MemberDecl* member, int size)
+{
+    if (member->type->subType == hk::TypeManager::Void)
+        return -1;
+
+    m_columns.pushBack(Column{member, nullptr});
+    const int index = m_columns.size() - 1;
+    ArrayImpl* array = m_world->newArray(member->type, 0);
+    m_columns[index].array = array;
+    if (array) {
+        array->addReference();
+        array->setSize(size);
+        if (member->defaultValue)
+            fillWithDefault(*array, member->type, member->defaultValue, size);
+    }
+    return index;
+}
+
 // @func 0x00810278 StructArrayImplementation::clear
 void StructArray::clear()
 {
-    for (int i = 0; i < m_numColumns; ++i)
+    for (int i = 0; i < m_columns.size(); ++i)
         m_columns[i].array->clear();
     m_size = 0;
 }
@@ -320,7 +654,7 @@ void StructArray::clear()
 // @func 0x008101E0 StructArrayImplementation::reserve
 void StructArray::reserve(int n)
 {
-    for (int i = 0; i < m_numColumns; ++i)
+    for (int i = 0; i < m_columns.size(); ++i)
         m_columns[i].array->reserve(n);
 }
 
@@ -328,20 +662,21 @@ void StructArray::reserve(int n)
 void StructArray::setSize(int n)
 {
     m_size = n;
-    for (int i = 0; i < m_numColumns; ++i)
+    for (int i = 0; i < m_columns.size(); ++i)
         m_columns[i].array->setSize(n);
 }
 
 // @func 0x00812DD8 StructArrayImplementation::asObject
-StructArray::Object* StructArray::asObject(int index)
+StructArray::Object* StructArray::asObject(int index) const
 {
-    return new Object(this, index);
+    // The element object writes through to this array's columns.
+    return new Object(const_cast<StructArray*>(this), index);
 }
 
 // @func 0x0081053C StructArrayImplementation::Object::hasMember
 bool StructArray::Object::hasMember(const MemberDecl* const& member) const
 {
-    for (int i = 0; i < m_array->m_numColumns; ++i) {
+    for (int i = 0; i < m_array->m_columns.size(); ++i) {
         if (m_array->m_columns[i].member == member)
             return true;
     }
@@ -375,7 +710,7 @@ const MemberDecl* StructArray::Object::getMemberHandle(const char* name) const
 // @func 0x00810318 StructArrayImplementation::Object::isValid
 bool StructArray::Object::isValid(int iterator) const
 {
-    return iterator < m_array->m_numColumns;
+    return iterator < m_array->m_columns.size();
 }
 
 // @func 0x00810390 StructArrayImplementation::Object::getMemberHandle
@@ -406,6 +741,134 @@ void StructArray::Object::getAllMemberHandles(OutRange<const MemberDecl*> out) c
         m_array->m_class->getAllMemberHandles(out);
 }
 
+// --- struct element member access ------------------------------------------------------
+
+ArrayImpl& StructArray::Object::column(const MemberDecl* const& member) const
+{
+    const int index = m_array->findOrAddColumn(member);
+    return *m_array->m_columns[index].array;
+}
+
+// @func 0x00822920 StructArrayImplementation::Object::asVec
+const float* StructArray::Object::asVec(const MemberDecl* const& member) const { return column(member).asVec(m_index); }
+
+// @func 0x008228A4 StructArrayImplementation::Object::asString
+const char* StructArray::Object::asString(const MemberDecl* const& member) const { return column(member).asString(m_index); }
+
+// @func 0x008226BC StructArrayImplementation::Object::asReal
+float StructArray::Object::asReal(const MemberDecl* const& member) const { return column(member).asReal(m_index); }
+
+// @func 0x00822624 StructArrayImplementation::Object::asHalf
+Half StructArray::Object::asHalf(const MemberDecl* const& member) const { return column(member).asHalf(m_index); }
+
+// @func 0x008227AC StructArrayImplementation::Object::asInt
+int StructArray::Object::asInt(const MemberDecl* const& member) const { return column(member).asInt(m_index); }
+
+// @func 0x00822734 StructArrayImplementation::Object::asInt64
+std::int64_t StructArray::Object::asInt64(const MemberDecl* const& member) const { return column(member).asInt64(m_index); }
+
+// @func 0x008225A8 StructArrayImplementation::Object::asObject
+ObjectImpl* StructArray::Object::asObject(const MemberDecl* const& member) const { return column(member).asObject(m_index); }
+
+// @func 0x00822828 StructArrayImplementation::Object::asArray
+ArrayImpl* StructArray::Object::asArray(const MemberDecl* const& member) const { return column(member).asArray(m_index); }
+
+// @func 0x0082220C StructArrayImplementation::Object::assign(MemberHandle, const hkReal*, int)
+void StructArray::Object::setVec(const MemberDecl* const& member, const float* value) { column(member).setVec(m_index, value); }
+
+// @func 0x008223A4 StructArrayImplementation::Object::assign(MemberHandle, const char*)
+void StructArray::Object::setString(const MemberDecl* const& member, const char* value) { column(member).setString(m_index, value); }
+
+// @func 0x0082231C StructArrayImplementation::Object::assign(MemberHandle, hkReal)
+void StructArray::Object::setReal(const MemberDecl* const& member, float value) { column(member).setReal(m_index, value); }
+
+// @func 0x00822294 StructArrayImplementation::Object::assign(MemberHandle, hkHalf)
+void StructArray::Object::setHalf(const MemberDecl* const& member, Half value) { column(member).setHalf(m_index, value); }
+
+// @func 0x00822074 StructArrayImplementation::Object::assign(MemberHandle, int)
+void StructArray::Object::setInt(const MemberDecl* const& member, int value) { column(member).setInt(m_index, value); }
+
+// @func 0x008220FC StructArrayImplementation::Object::assign(MemberHandle, hkInt16)
+void StructArray::Object::setInt(const MemberDecl* const& member, std::int16_t value) { column(member).setInt(m_index, value); }
+
+// @func 0x00822184 StructArrayImplementation::Object::assign(MemberHandle, hkInt8)
+void StructArray::Object::setInt(const MemberDecl* const& member, std::int8_t value) { column(member).setInt(m_index, value); }
+
+// @func 0x00821FEC StructArrayImplementation::Object::assign(MemberHandle, hkInt64)
+void StructArray::Object::setInt64(const MemberDecl* const& member, std::int64_t value) { column(member).setInt64(m_index, value); }
+
+// @func 0x008224B4 StructArrayImplementation::Object::assign(MemberHandle, hkDataObjectImpl*)
+void StructArray::Object::setObject(const MemberDecl* const& member, ObjectImpl* value) { column(member).setObject(m_index, value); }
+
+// @func 0x0082242C StructArrayImplementation::Object::assign(MemberHandle, hkDataArrayImpl*)
+void StructArray::Object::setArray(const MemberDecl* const& member, ArrayImpl* value) { column(member).setArray(m_index, value); }
+
+// @func 0x0082253C StructArrayImplementation::Object::assign(MemberHandle, const hkDataObject::Value&)
+void StructArray::Object::setValue(const MemberDecl* const& member, const MemberValue& value)
+{
+    copyValue(column(member), m_index, value);
+}
+
+namespace {
+
+// Holds an external reference on a data object or array while it is stored, so a
+// value whose only owner is the source survives the copy.
+template <class T>
+void storeHeld(T* value, void (*store)(ArrayImpl&, int, T*), ArrayImpl& dest, int index)
+{
+    if (!value) {
+        store(dest, index, nullptr);
+        return;
+    }
+    value->addExternalReference();
+    store(dest, index, value);
+    value->removeExternalReference();
+}
+
+} // namespace
+
+// @func 0x0084D040 hkDataArray_setValue (generic value copy into an array element)
+void copyValue(ArrayImpl& dest, int index, const MemberValue& source)
+{
+    const Type* type = dest.getType();
+    const ObjectImpl& from = *source.object;
+    const MemberDecl* const& member = source.member;
+
+    // Tuples of reals are vectors; any other tuple is copied as an array.
+    if (type->subType == hk::TypeManager::Tuple && type->parent->subType != hk::TypeManager::Real) {
+        storeHeld<ArrayImpl>(from.asArray(member),
+            [](ArrayImpl& d, int i, ArrayImpl* a) { d.setArray(i, a); }, dest, index);
+        return;
+    }
+
+    switch (type->subType) {
+    case hk::TypeManager::Byte:
+    case hk::TypeManager::Int:
+        dest.setInt(index, from.asInt(member));
+        break;
+    case hk::TypeManager::Real:
+        dest.setReal(index, from.asReal(member));
+        break;
+    case hk::TypeManager::CString:
+        dest.setString(index, from.asString(member));
+        break;
+    case hk::TypeManager::Class:
+    case hk::TypeManager::Pointer:
+        storeHeld<ObjectImpl>(from.asObject(member),
+            [](ArrayImpl& d, int i, ObjectImpl* o) { d.setObject(i, o); }, dest, index);
+        break;
+    case hk::TypeManager::Array:
+        storeHeld<ArrayImpl>(from.asArray(member),
+            [](ArrayImpl& d, int i, ArrayImpl* a) { d.setArray(i, a); }, dest, index);
+        break;
+    case hk::TypeManager::Tuple:   // of reals (see above)
+        dest.setVec(index, from.asVec(member));
+        break;
+    default:   // invalid / void: nothing to copy
+        break;
+    }
+}
+
 // --- world ---------------------------------------------------------------------------
 
 // @func 0x00810BD8 hkDataWorldDict::wrapClass
@@ -423,11 +886,87 @@ Handle<RefCounted> WorldDict::findObjectClass(const ObjectRef& object)
 }
 
 // @func 0x00812604 hkDataWorldDict::findClass
-const void* WorldDict::findClass(const char* name) const
+ClassDict* WorldDict::findClass(const char* name) const
 {
     if (!name)
         return nullptr;
-    return reinterpret_cast<const void*>(m_tracker->classesByName->getWithDefault(name, 0));
+    return reinterpret_cast<ClassDict*>(m_tracker->classesByName->getWithDefault(name, 0));
+}
+
+const Type* WorldDict::intType() const
+{
+    static Type s_int{hk::TypeManager::Int};
+    return &s_int;
+}
+
+const Type* WorldDict::realType() const
+{
+    static Type s_real{hk::TypeManager::Real};
+    return &s_real;
+}
+
+void WorldDict::trackStructArray(StructArray* array)
+{
+    using Set = hk::HashMap<std::uint64_t>;
+    hk::MemoryAllocator& alloc = hk::ContainerHeapAllocator::s_alloc;
+    const auto key = std::uint64_t(reinterpret_cast<std::uintptr_t>(array->getClass()));
+    auto* arrays = reinterpret_cast<Set*>(std::uintptr_t(m_tracker->structArraysByClass.getWithDefault(key, 0)));
+    if (!arrays) {
+        arrays = new Set();
+        m_tracker->structArraysByClass.insert(alloc, key, std::uint64_t(reinterpret_cast<std::uintptr_t>(arrays)));
+    }
+    arrays->insert(alloc, std::uint64_t(reinterpret_cast<std::uintptr_t>(array)), 0);
+}
+
+// Simple element kinds start empty whatever `size` is; arrays of arrays and struct
+// arrays are created with `size` elements (nested arrays each get a new empty array).
+// @func 0x008216C0 hkDataWorldDict::newArray
+ArrayImpl* WorldDict::newArray(const Type* type, int size)
+{
+    using TM = hk::TypeManager;
+    switch (type->subType) {
+    case TM::Byte:
+        return new DerivedByteArray(this, type);
+    case TM::Real:
+        return new DerivedRealArray(this, type);
+    case TM::Int:
+        return new VariableIntArray(this);
+    case TM::CString:
+        return new CstringArray(this, type);
+    case TM::Pointer: {
+        // A pointer to a named class needs the class to be known.
+        const char* name = type->parent->getTypeName();
+        if (name && !findClass(name))
+            return nullptr;
+        return new PointerArray(this, type);
+    }
+    case TM::Array: {
+        auto* arrays = new ArrayArray(this, type);
+        arrays->setSize(size);
+        for (int i = 0; i < size; ++i)
+            arrays->setArray(i, newArray(type->parent, 0));
+        return arrays;
+    }
+    case TM::Tuple: {
+        if (type->parent->subType == TM::Real)
+            return new VecArray(this, type);
+        ArrayImpl* elements = newArray(type->parent, 0);
+        return new ArrayOfTuples(this, type, elements, type->getTupleSize());
+    }
+    case TM::Class: {
+        ClassDict* cls = findClass(type->getTypeName());
+        if (!cls)
+            return nullptr;
+        auto* structs = new StructArray(this, type, cls, size);
+        const int numMembers = cls->getNumMembers();
+        for (int i = 0; i < numMembers; ++i)
+            structs->addColumn(cls->getMemberHandle(i), size);
+        trackStructArray(structs);
+        return structs;
+    }
+    default:
+        return nullptr;
+    }
 }
 
 } // namespace hk::data

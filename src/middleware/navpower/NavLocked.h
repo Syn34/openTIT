@@ -225,6 +225,11 @@ struct FollowerList {
     FollowerEntry* data_0 = nullptr;
     int32_t count_4 = 0;
     int32_t capacity_8 = 0;
+    uint32_t category_C = 0;      // allocation category of data_0
+    uint32_t speedSettings_10[3] = {};  // NOTE: an r8::SpeedSettings handed to FollowLeader (unused there)
+    // The leader is in walker mode near its start (Mover::IsNearStartInModeOne), refreshed
+    // by the leader's PrepareStep.
+    bool leaderNearStart_1C = false;
 };
 
 // The mover itself (navpower::Mover, NavMover.h); its locked API is defined in NavLocked.cpp.

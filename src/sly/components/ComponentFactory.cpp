@@ -26,6 +26,7 @@
 #include "sly/components/SplineFollower.h"
 #include "sly/components/ReceptacleComponent.h"
 #include "sly/components/ShootingComponent.h"
+#include "sly/components/SimplePhysics.h"
 #include "sly/components/PulseField.h"
 #include "sly/components/SystemCracker.h"
 #include "sly/components/JumpRope.h"
@@ -58,9 +59,9 @@ FactoryAIComponent::~FactoryAIComponent() = default;
 
 } // namespace
 
-// TODO(0x002635E8 CreateComponent): the console switch covers every
-// component type (0x00-0x2F, AI components through the AI factory); the
-// port builds the classes ported so far and returns null for the others.
+// @func 0x002635E8 CreateComponent
+// A switch over the description type (0x00-0x30; AI components go through
+// the AI factory). Unknown types give null.
 EntityComponent* CreateComponent(ComponentDesc* desc)
 {
     if (!desc)
@@ -126,6 +127,8 @@ EntityComponent* CreateComponent(ComponentDesc* desc)
         return new MoverComponent(static_cast<MoverComponentDesc*>(desc));
     case kCompDesc_OffscreenMarker:
         return new OffscreenMarkerComponent(static_cast<OffscreenMarkerComponentDesc*>(desc));
+    case kCompDesc_SimplePhysics:
+        return new SimplePhysicsComponent(static_cast<SimplePhysicsComponentDesc*>(desc));
     case kCompDesc_AeSpline:
         return new SplineFollowerComponent(desc);
     case 0x23:

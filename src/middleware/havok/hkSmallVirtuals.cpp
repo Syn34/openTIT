@@ -142,67 +142,6 @@ bool hkMultipleVertexBuffer::isSharable() const
     return m_isSharable != 0;
 }
 
-// @func 0x0080F9BC RealArrayView::asReal
-float RealArrayView::asReal(int i) const
-{
-    return m_data[i];
-}
-
-// @func 0x0080F9D4 RealArrayView::setReal
-void RealArrayView::setReal(int i, float v)
-{
-    m_data[i] = v;
-}
-
-// @func 0x0080FDF0 RealArrayImplementation::asReal
-float RealArrayImplementation::asReal(int i) const
-{
-    return m_data[i];
-}
-
-// @func 0x00810CD8 RealArrayImplementation::setReal
-void RealArrayImplementation::setReal(int i, float v)
-{
-    m_data[i] = v;
-}
-
-// @func 0x0080FE14 PointerArrayImplementation::asObject
-void* PointerArrayImplementation::asObject(int i) const
-{
-    return m_data[i];
-}
-
-// @func 0x0080FE2C CstringArrayImplementation::asString
-const char* CstringArrayImplementation::asString(int i) const
-{
-    return m_data[i];
-}
-
-// @func 0x0080FD98 ByteArrayImplementation::asInt
-int ByteArrayImplementation::asInt(int i) const
-{
-    return m_data[i];
-}
-
-// @func 0x0080FDAC ByteArrayImplementation::setInt
-void ByteArrayImplementation::setInt(int i, int v)
-{
-    m_data[i] = static_cast<std::uint8_t>(v);
-}
-
-// 64-bit setter variant; bytes keep the low 8 bits too
-// @func 0x00810C58 ByteArrayImplementation::setInt64
-void ByteArrayImplementation::setInt64(int i, long long v)
-{
-    m_data[i] = static_cast<std::uint8_t>(v);
-}
-
-// @func 0x00810C44 VariableIntArrayImplementation::getType
-std::uint32_t VariableIntArrayImplementation::getType() const
-{
-    return m_owner->m_type;
-}
-
 // returns the name stored in the class implementation it wraps
 // @func 0x0080EFC8 hkDataClassDict::getName
 std::uint32_t hkDataClassDict::getName() const

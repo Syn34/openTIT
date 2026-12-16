@@ -1,6 +1,7 @@
 #include "middleware/navpower/NavSweepPrune.h"
 #include "middleware/navpower/NavSpatial.h"
 #include "middleware/navpower/NavRound26.h"
+#include "middleware/navpower/NavMoverTypes.h"
 
 #include <new>
 
@@ -1459,6 +1460,7 @@ template struct PodArray<PodWords<7>>;
 template struct PodArray<PodWords<9>>;
 template struct PodArray<PodWords<10>>;
 template struct PodArray<PodWords<13>>;
+template struct PodArray<navpower::ArrivalRecord>;  // Mover::arrivals_474
 template struct PodArray<NearestEntry>;
 template struct PodArray<edgewalk::WalkRecord>;
 template struct PodArray<const area::Area*>;

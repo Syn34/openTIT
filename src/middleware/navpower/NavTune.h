@@ -25,6 +25,8 @@ extern Limits g_limits;
 
 // Clamps `value` to [min, max]; warns (naming the tune field) when it had to change it.
 float ClampTuneValue(float value, float min, float max, const char* name);
+// ClampTuneValue on each component of `v` (the same name in every report).
+small::Vec3 ClampTuneVector(const small::Vec3& v, float min, float max, const char* name);
 // Bulk must be in [0.001, maxBulk]. `name` defaults to "bulk".
 float ValidateBulk(float bulk, const char* name);
 // Fills defaults (negative = unset) and clamps; writes the result to `out` (may alias `in`).

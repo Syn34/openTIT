@@ -3,7 +3,10 @@
 
 #include <cstring>
 
+#include "middleware/havok/hkCollidable.h"
+#include "middleware/havok/hkCollisionAgents.h"
 #include "middleware/havok/hkMemory.h"
+#include "middleware/havok/hkSweptTransformUtil.h"
 
 namespace hk {
 
@@ -163,6 +166,78 @@ void agent1nMachineFlipInput(const Agent3ProcessInput& in, Agent3ProcessInput& o
     std::memcpy(out.pad44, in.pad44, sizeof(out.pad44));
     out.linearTimInfo = Vector4{-in.linearTimInfo.x, -in.linearTimInfo.y, -in.linearTimInfo.z, in.linearTimInfo.w};
     out.aTb.setInverse(in.aTb);
+}
+
+namespace {
+
+void bodyAtTime(const CdBody& body, float time, CdBody& copy, Transform& transform)
+{
+    const auto& motion = *static_cast<const MotionState*>(body.m_motion);
+    approxTransformAt(motion.sweptTransform, time, transform);
+    copy.m_shape = body.m_shape;
+    copy.m_shapeKey = body.m_shapeKey;
+    copy.m_motion = &transform;
+    copy.m_parent = &body;
+}
+
+// Hamilton product a * b.
+Quaternion quaternionMul(const Quaternion& a, const Quaternion& b)
+{
+    Quaternion q;
+    q.vec = a.vec.cross(b.vec) + b.vec * a.vec.w + a.vec * b.vec.w;
+    q.vec.w = a.vec.w * b.vec.w - a.vec.dot3(b.vec);
+    return q;
+}
+
+} // namespace
+
+// @func 0x008E82A8 hkAgent1nMachine_processTransformedShapes
+const CdBody* agent1nMachineProcessTransformedShapes(const CdBody* body, CdBody* bodies, MotionState* motions,
+                                                     std::uint8_t* transformFlag)
+{
+    while (static_cast<const TransformShapeView*>(body->m_shape)->type == TransformShapeView::kShapeType) {
+        const auto& shape = *static_cast<const TransformShapeView*>(body->m_shape);
+        const auto& parent = *static_cast<const MotionState*>(body->m_motion);
+        MotionState& motion = *motions++;
+
+        // The child's frame is the parent's frame followed by the shape's transform; the
+        // swept state rotates the same way and keeps the centre of mass where it was.
+        motion.transform.setMul(parent.transform, shape.transform);
+        motion.sweptTransform.centerOfMass0 = parent.sweptTransform.centerOfMass0;
+        motion.sweptTransform.centerOfMass1 = parent.sweptTransform.centerOfMass1;
+        motion.sweptTransform.rotation0 = quaternionMul(parent.sweptTransform.rotation0, shape.rotation);
+        motion.sweptTransform.rotation1 = quaternionMul(parent.sweptTransform.rotation1, shape.rotation);
+        motion.sweptTransform.centerOfMassLocal = shape.transform.rotation.multiplyTransposed(
+            parent.sweptTransform.centerOfMassLocal - shape.transform.translation);
+        motion.deltaAngle = parent.deltaAngle;
+        motion.objectRadius = parent.objectRadius;
+
+        CdBody& child = *bodies++;
+        child.m_shape = shape.childShape;
+        child.m_shapeKey = 0;
+        child.m_motion = &motion;
+        child.m_parent = body;
+        *transformFlag = kStreamTransformFlag;
+        body = &child;
+    }
+    return body;
+}
+
+// @func 0x008E2710 hkAgent1nMachine_initInputAtTime
+void agent1nMachineInitInputAtTime(const Agent3ProcessInput& in, Agent1nBodiesAtTime& bodies,
+                                   Agent3ProcessInput& out)
+{
+    const float time = in.input->m_stepInfo.startTime;
+    bodyAtTime(*in.bodyA, time, bodies.bodyA, bodies.transformA);
+    bodyAtTime(*in.bodyB, time, bodies.bodyB, bodies.transformB);
+
+    out.input = in.input;
+    std::memcpy(out.pad34, in.pad34, sizeof(out.pad34));
+    out.contactMgr = in.contactMgr;
+    std::memcpy(out.pad44, in.pad44, sizeof(out.pad44));
+    out.bodyA = &bodies.bodyA;
+    out.bodyB = &bodies.bodyB;
+    out.aTb.setMulInverseMul(bodies.transformA, bodies.transformB);
 }
 
 } // namespace hk

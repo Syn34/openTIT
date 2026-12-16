@@ -128,6 +128,13 @@ void* BentleyRemoteDefCreateBody(float radius, float mass, float restitution, fl
 // NOTE: the cinfo fields (+0x9C gravity factor, +0xA8 restitution) are
 // mapped from the Havok 2011 layout as best understood.
 void* CompoundShipCreateBody(uint32_t filterInfo, const char* name);
+// Body of the System Cracker figure (TargetableA state 1, 0x00188388): an
+// upright capsule of radius 1.5 from 0.5 to 4 units above the origin
+// (hkpCapsuleShape 0x00899B24), mass 1 with the inertia of a unit sphere
+// (0x00A03958), no damping, friction 0.1, restitution 0.4, the given gravity
+// factor and filter word. NOTE: quality type 8 and the cinfo byte 2 at +0xB4
+// are taken over as read; the PC body has no use for them.
+void* TargetableAFigureCreateBody(uint32_t filterInfo, float gravityFactor, const char* name);
 // Radius of a body's sphere shape (0 for other shapes).
 float RigidBodySphereRadius(void* body);
 // Phantoms (hkpSimpleShapePhantom 0x0092A718 with a sphere shape at the
@@ -316,6 +323,11 @@ float ContactEventProjectedVelocity(const void* event);
 // the point).
 ape::Vec3 ContactEventPosition(const void* event);
 void ContactEventDisable(const void* event);
+// Lets the contact act again (clears flag 8 of the contact properties).
+void ContactEventEnable(const void* event);
+// Penetration distance of the contact point (hkContactPoint +0x1C,
+// negative while the bodies overlap).
+float ContactEventDistance(const void* event);
 // A listener disabled the contact (hkpContactPointEvent +0x20).
 bool ContactEventIsDisabled(const void* event);
 // Material of the contact (hkpContactPointProperties): friction (hkUFloat8

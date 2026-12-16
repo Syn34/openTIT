@@ -181,7 +181,7 @@ void Mover::ApplyOrientTowardsTargetPos(const Vec3& pos) {
     if (!EnsureOnGraph()) return;
     agent_138.facing_6C = kFaceTargetPos;
     agent_138.facingPoint_70 = pos;
-    behaviours_2F4.active_18->OrientTowardsTargetPos();
+    behaviours_2F4.active_18->OrientTowardsTargetPos(pos);
 }
 
 // @func 0x006A8180 Mover::ApplyGetClosestReachablePos
@@ -221,7 +221,7 @@ void Mover::ApplyOrientInDirection(const Vec3& dir) {
     if (!EnsureOnGraph()) return;
     agent_138.facing_6C = kFaceDirection;
     agent_138.facingPoint_70 = dir;
-    behaviours_2F4.active_18->OrientInDirection();
+    behaviours_2F4.active_18->OrientInDirection(dir);
 }
 
 // ---- locked public API --------------------------------------------------------------------
@@ -500,6 +500,38 @@ void Mover::LeaveCustomLinkMovingInDirection() {
 
 namespace navpower::r23 {
 // The agent block is embedded in the mover (Mover::agent_138).
+}  // namespace navpower::r23
+namespace navpower {
+Mover& MoverOf(r23::BehaviourAgent& agent) {
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Winvalid-offsetof"
+    constexpr size_t kAgentOffset = offsetof(Mover, agent_138);
+#pragma GCC diagnostic pop
+    return *reinterpret_cast<Mover*>(reinterpret_cast<uint8_t*>(&agent) - kAgentOffset);
+}
+const Mover& MoverOf(const r23::BehaviourAgent& agent) { return MoverOf(const_cast<r23::BehaviourAgent&>(agent)); }
+}  // namespace navpower
+namespace navpower::r23 {
+
+// NOTE: inlined in the original (agent +0x1B0).
+bool BehaviourAgent::ForceClientMotion() const {
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Winvalid-offsetof"
+    constexpr size_t kAgentOffset = offsetof(Mover, agent_138);
+#pragma GCC diagnostic pop
+    return reinterpret_cast<const Mover*>(reinterpret_cast<const uint8_t*>(this) - kAgentOffset)->forceClientMotion_2E8;
+}
+
+float BehaviourAgent::FollowSpeedScale() const {
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Winvalid-offsetof"
+    constexpr size_t kAgentOffset = offsetof(Mover, agent_138);
+#pragma GCC diagnostic pop
+    const auto* mover = reinterpret_cast<const Mover*>(reinterpret_cast<const uint8_t*>(this) - kAgentOffset);
+    const bool following = mover->leader_2A0 && mover->leader_2A0->object_0;
+    return mover->field_2C0 * (following ? mover->followWeight_2A4 : 1.0f);
+}
+
 float BehaviourAgent::SpeedScale() const {
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Winvalid-offsetof"
@@ -540,6 +572,7 @@ void Mover::ConstructAgent(api::Space* space, const replay::MoverTune* tune, uin
     // Surface contact: heading 0, identity area frame and rotation, 0.25 s rotation blends.
     r23::SurfaceContact& contact = agent.contact_7C;
     contact = {};
+    contact.space_0 = space;
     contact.settings_4 = reinterpret_cast<const r23::SlopeSettings*>(tune);  // NOTE: the tune starts with its slope settings
     contact.frame_1C = small3::Mat44{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
     contact.previousRotation_74 = small3::QuatWxyz{1, 0, 0, 0};
@@ -575,5 +608,6 @@ void Mover::ConstructAgent(api::Space* space, const replay::MoverTune* tune, uin
         agent.probe_14C = reinterpret_cast<r23::GroundProbe*>(probe);  // NOTE: TimedRecord = GroundProbe
     }
 }
+
 
 }  // namespace navpower

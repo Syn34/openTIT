@@ -1,0 +1,911 @@
+// NavPower mover (bfxMover): the per-step update and the walking / custom-link decisions it
+// makes. Split from NavMover.cpp.
+#include "middleware/navpower/NavMover.h"
+
+#include "middleware/navpower/NavRound13.h"
+#include "middleware/navpower/NavRound18.h"
+#include "middleware/navpower/NavRound22.h"
+#include "middleware/navpower/NavSmall2.h"
+#include "middleware/navpower/NavSpatial.h"
+#include "middleware/navpower/NavSweepPrune.h"
+#include "middleware/navpower/NavTune.h"
+#include "middleware/navpower/NavLocked.h"
+#include "middleware/navpower/NavEdgeWalk.h"
+#include "middleware/navpower/NavAsync.h"
+#include "middleware/audio/SndRound16.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+namespace navpower {
+using small::Vec3;
+
+// Debug options of the mover module. NOTE: the original reads them through the system
+// object: system->+8->+0x10->+0x20 (byte 2) and system->+8->+4->+0x3C.
+bool g_recordMoverArrivals = false;   // keep an arrival history on every mover
+std::FILE* g_moverStepLog = nullptr;  // per-step position log
+
+namespace {
+
+constexpr float kDegToRad = 0.017453292f;
+constexpr float kTinyLength = 1.0842022e-19f;  // below this a vector counts as zero length
+
+Vec3 Sub(const Vec3& a, const Vec3& b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+Vec3 Scale(const Vec3& v, float s) { return {v.x * s, v.y * s, v.z * s}; }
+float Dot(const Vec3& a, const Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+Vec3 Cross(const Vec3& a, const Vec3& b) {
+    return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+}
+float Length(const Vec3& v) { return std::sqrt(Dot(v, v)); }
+// v / |v|, or zero for a vanishing vector.
+Vec3 Normalized(const Vec3& v) {
+    const float len = Length(v);
+    return len >= kTinyLength ? Scale(v, 1.0f / len) : Vec3{0, 0, 0};
+}
+Vec3 Row(const small3::Mat44& m, int i) { return {m.m[i][0], m.m[i][1], m.m[i][2]}; }
+
+const area::Area* AreaOf(const r23::WeakProxy* proxy) {
+    return proxy ? reinterpret_cast<const area::Area*>(proxy->target_0) : nullptr;  // areas are weak targets
+}
+// Path areas are kept as 32-bit area words.
+const area::Area* PathArea(const spatial::PodArray<uint32_t>& path, int32_t i) {
+    return reinterpret_cast<const area::Area*>(static_cast<uintptr_t>(path.data[i]));
+}
+r23::WeakTarget* AsWeakTarget(const area::Area* area) {
+    return reinterpret_cast<r23::WeakTarget*>(const_cast<area::Area*>(area));
+}
+// Points a weak slot at `target` (counted; the old proxy is let go).
+void SetWeak(r23::WeakProxy*& slot, r23::WeakTarget* target) {
+    r23::WeakProxy* next = target ? r23::AcquireWeakProxy(target) : nullptr;
+    if (slot) r23::ReleaseWeakProxy(slot);
+    slot = next;
+}
+
+// Same for a client-handle field that holds a weak proxy in the mover's own copy.
+void SetWeakHandle(spaces::Trackable* const*& slot, r23::WeakTarget* target) {
+    auto* proxy = reinterpret_cast<r23::WeakProxy*>(const_cast<spaces::Trackable**>(slot));
+    SetWeak(proxy, target);
+    slot = reinterpret_cast<spaces::Trackable* const*>(proxy);
+}
+
+// The custom link half a mover is using (linkRef_318), or null.
+const r23::LinkHalf* HeldLink(const refs::RefBlock* ref) {
+    return ref ? reinterpret_cast<const r23::LinkHalf*>(ref->object_0) : nullptr;
+}
+
+}  // namespace
+
+// @func 0x006A766C Mover::UpdateRestState
+bool Mover::UpdateRestState() {
+    bool atRest = false;
+    if (!createdOffGraph_14) {
+        if (arrivalPending_38C) return false;  // an arrival check is still due
+        const int32_t mode = behaviours_2F4.mode_0;
+        if (mode == r23::BehaviourSlots::kDeferring) {
+            atRest = true;
+        } else if (mode == r23::BehaviourSlots::kWalker) {
+            r23::TargetPair& targets = *agent_138.targets_64;
+            atRest = targets.ResolvedFirstArea() == targets.ResolvedSecondArea() &&
+                     behaviours_2F4.walker_4->HasStopped();
+        }
+    }
+    if (atRest != atRest_470 && atRest && (g_recordMoverArrivals || (field_2B4 & 2))) {
+        ArrivalRecord record;
+        record.position_0 = behaviours_2F4.active_18->Position();
+        record.start_C = startPos_320;
+        record.wasStopping_18 = goal_3BC.kind_0 == MoverGoal::kStop;
+        record.age_1C = 0;
+        arrivals_474.PushBack(record);
+    }
+    atRest_470 = atRest;
+    return atRest;
+}
+
+// @func 0x006A8B50 Mover::LinkApproachState
+Mover::LinkApproach Mover::LinkApproachState() {
+    if (goal_3BC.kind_0 == MoverGoal::kStop || behaviours_2F4.mode_0 != r23::BehaviourSlots::kWalker)
+        return kLinkNone;
+    const r23::LinkHalf* link = HeldLink(linkRef_318);
+    if (!link) return kLinkNone;
+    r23::WalkerBehavior* walker = behaviours_2F4.walker_4;
+    if (walker->HasStopped()) {
+        const auto* holder = reinterpret_cast<r18::LimitedHolder* const*>(&linkRef_318);
+        return r18::IsLimitReached(&holder) ? kLinkFull : kLinkWaiting;
+    }
+    if (!walker->IsInCustomLink()) return kLinkNone;  // NOTE: walker slot 29 (flag_48)
+
+    // Close enough to the entry segment for the link's jump?
+    const Vec3 pos = agent_138.point_10.position_4;
+    if (r13::DistancePointToSegment(pos, link->entry_8.p0, link->entry_8.p1) > link->type_30->jumpReach_3C)
+        return kLinkNone;
+    const area::Area* area = AreaOf(agent_138.point_10.area_10);
+    if (!area) return kLinkReady;
+
+    // Direction of the jump: from the mover to where the link comes out, flattened onto the
+    // plane of the mover's area (a jump steeply along the normal needs no turning).
+    const Vec3 entry = small3::ClosestPointOnSegment(link->entry_8, pos);
+    const Vec3 exit = r22::ClosestPointOnTrackedArea(*reinterpret_cast<const r22::AreaTracker*>(link), entry);
+    const Vec3 dir = Normalized(Sub(exit, pos));
+    const Vec3 normal = spatial::AreaNormal(*area);
+    const float along = Dot(dir, normal);
+    if (along > 0.94f) return kLinkReady;
+    const Vec3 flat = Normalized(Sub(dir, Scale(normal, along)));
+    const Vec3 facing = agent_138.contact_7C.DirectionAtAngle();
+    float c = Dot(flat, facing);
+    c = c > 1.0f ? 1.0f : (c < -1.0f ? -1.0f : c);
+    const float angle = snd::r16::ACos(c);
+    return activeTune_2F0->turnBeforeJumpAngle_90 * kDegToRad < angle ? kLinkMustTurn : kLinkReady;
+}
+
+// @func 0x006AA71C Mover::StartCustomLinkJump
+void Mover::StartCustomLinkJump(bool waiting) {
+    const r23::LinkHalf* link = HeldLink(linkRef_318);
+    // The path areas on both sides of the link.
+    int32_t count = 0;
+    const spatial::PodArray<uint32_t>* path = agent_138.targets_64->UpdatedAreaPath(&count);
+    const area::Area* landingArea = PathArea(*path, count);
+    const area::Area* startArea = PathArea(*path, count - 1);
+
+    small3::Mat44 from;
+    behaviours_2F4.walker_4->GetTransform(&from);
+    const auto& tracker = *reinterpret_cast<const r22::AreaTracker*>(link);
+    const Vec3 entry = r22::ProjectOntoTrackedArea(tracker, Row(from, 3), activeTune_2F0->onlyJumpToEndPoint_95);
+    agent_138.contact_7C.scale_10 = 0;  // no turning carried into the jump
+
+    // Landing point on the area after the link, lifted to the ground when it can be measured.
+    Vec3 landing = spatial::ClosestPointOnArea(*landingArea, entry, nullptr);
+    const Vec3 normal = spatial::AreaNormal(*landingArea);
+    bool groundFound = false;
+    if (r23::GroundProbe* probe = agent_138.probe_14C) {
+        if (!small2::GetSystemSub38Byte8() || small2::IsSystemSub38Active()) {
+            float height = 0;
+            if (probe->MeasureHeight(agent_138.PlanLayer(), landingArea, landing, normal, &height)) {
+                landing = {landing.x + normal.x * height, landing.y + normal.y * height, landing.z + normal.z * height};
+                groundFound = true;
+            }
+        }
+    }
+    // Land facing along the jump: y = normal x jump, x = y x normal.
+    const Vec3 side = Normalized(Cross(normal, Sub(landing, entry)));
+    small3::Mat44 to;
+    small3::BuildAffine(to, Cross(side, normal), side, normal, landing);
+
+    // Remember the link (in client form: link object, entry, landing and both areas).
+    auto* linkObject = reinterpret_cast<refs::ObjectWithBlock*>(const_cast<r23::LinkType*>(link->type_30));
+    reinterpret_cast<refs::RefPtr&>(customLink_410.object_0).SetObject(linkObject);
+    customLink_410.start_4 = entry;
+    customLink_410.end_10 = landing;
+    // NOTE: the mover's own copy holds weak area proxies where the client form has handles.
+    SetWeakHandle(customLink_410.startArea_1C, AsWeakTarget(startArea));
+    SetWeakHandle(customLink_410.endArea_20, AsWeakTarget(landingArea));
+
+    behaviours_2F4.SetMode(r23::BehaviourSlots::kJumping, from, nullptr, &agent_138);
+    behaviours_2F4.jumping_C->StartJump(from, to, waiting, linkObject, AsWeakTarget(landingArea), nullptr,
+                                        !groundFound);
+    goalPendingInCustomLink_408 = false;
+}
+
+// @func 0x006AC390 Mover::StartWalking
+void Mover::StartWalking(const r8::RangeSettings& rangeIn) {
+    const Vec3 pos = behaviours_2F4.active_18->Position();
+    const r23::LinkHalf* link = agent_138.targets_64->NextPathLink();
+
+    // What the walk watches for (field_350): 0 the goal point, 1 a link entry, 2 the spot
+    // the mover stands on.
+    small3::Segment target;
+    if (link) {
+        field_350 = 1;
+        target = link->entry_8;
+    } else {
+        field_350 = 0;
+        target = {startPos_320, startPos_320};
+    }
+    r8::RangeSettings range = rangeIn;
+
+    // Follow the link's type (as the "path") and hold the link itself.
+    ReleasePath();
+    if (HeldLink(linkRef_318) != link) {
+        if (linkRef_318) refs::DropReference(linkRef_318);
+        linkRef_318 = nullptr;
+    }
+    WalkGoal goal;
+    goal.atLinkAlready_2C = rangeIn.flag_18;
+    if (link) {
+        auto* linkObject = reinterpret_cast<refs::ObjectWithBlock*>(const_cast<r23::LinkHalf*>(link));
+        reinterpret_cast<refs::RefPtr&>(linkRef_318).SetObject(linkObject);
+        r22::UseCustomLink(reinterpret_cast<refs::RefPtr&>(pathRef_31C),
+                           reinterpret_cast<refs::ObjectWithBlock*>(const_cast<r23::LinkType*>(link->type_30)));
+        const r23::LinkType& type = *link->type_30;
+        range.enabled_8 = type.exactApproach_40;
+        range.arriveRadius_4 = 0;
+        range.range_0 = type.approachRange_38;
+        range.flag_9 = 1;
+    }
+    goal.from_0 = target.p0;
+    goal.to_C = target.p1;
+
+    if (link) {
+        range.arriveRadius_4 = 0;
+        // Face across the link: towards the partner end's entry, without the part along
+        // this end's entry segment.
+        const Vec3 along = Sub(link->entry_8.p1, link->entry_8.p0);
+        const Vec3 across = Sub(link->partner_24->entry_8.p0, link->entry_8.p0);
+        const float len = Length(along);
+        Vec3 faceDir;
+        if (len < kTinyLength) {
+            faceDir = Normalized(across);
+        } else {
+            const Vec3 unit = Scale(along, 1.0f / len);
+            faceDir = Normalized(Sub(across, Scale(unit, Dot(across, unit))));
+        }
+        const Vec3 offset = Sub(small3::ClosestPointOnSegment(target, pos), pos);
+        if (link->type_30->approachRange_38 > Length(offset)) {
+            // Already within the approach range: when the entry lies behind and the mover
+            // already stands in the link's start area, it walks to where it stands.
+            int32_t count = 0;
+            const spatial::PodArray<uint32_t>* path = agent_138.targets_64->UpdatedAreaPath(&count);
+            const area::Area* linkArea = PathArea(*path, count - 1);
+            if (Dot(offset, faceDir) < 0 && linkArea == AreaOf(agent_138.point_10.area_10)) {
+                goal.atLinkAlready_2C = true;
+                goal.from_0 = goal.to_C = agent_138.point_10.position_4;
+                field_350 = 2;
+            }
+        }
+        goal.face_18 = true;
+        goal.faceDir_1C = faceDir;
+        goal.faceToleranceDegrees_28 = activeTune_2F0->turnBeforeJumpAngle_90;
+    } else if (rangeIn.checkFacing_A) {
+        goal.face_18 = true;
+        goal.faceDir_1C = rangeIn.vector_C;
+        goal.faceToleranceDegrees_28 = rangeIn.enabled_8 ? 5.0f : 45.0f;
+    }
+    field_354 = goal.from_0;
+    field_360 = goal.to_C;
+    behaviours_2F4.walker_4->SetWalkGoal(goal, range);
+    flags_388 &= ~kFlagTurningToLink;
+}
+
+// @func 0x006ACB48 Mover::MoveToGoal
+void Mover::MoveToGoal(const Vec3& goal, const r8::RangeSettings& rangeIn, bool force) {
+    if (behaviours_2F4.mode_0 == r23::BehaviourSlots::kJumping || !EnsureOnGraph()) return;
+
+    r8::RangeSettings range = rangeIn;
+    if (range.range_0 < 0) {
+        r8::RangeSettings defaults;
+        defaults.Init();
+        range.range_0 = defaults.range_0;
+    }
+    range.arriveRadius_4 = tune::ClampTuneValue(range.arriveRadius_4, 0, r13::g_maxDefaultJumpSpeed, "m_desiredStopDist");
+    range.range_0 = tune::ClampTuneValue(range.range_0, activeTune_2F0->radius_8.radius * 0.25f, r13::g_maxDefaultJumpSpeed,
+                                   "m_allowedToStopDist");
+    if (behaviours_2F4.mode_0 == r23::BehaviourSlots::kMoveInDirection) force = true;
+    if (!force && IsGoalReached(prevPos_338, goal, range, small2::GetCurrentContextValue() / 10.0f)) return;
+
+    // The reachable point closest to the goal.
+    const replay::MoverTune& tune = *activeTune_2F0;
+    const spatial::RegionFilter filter{tune.obstacleMode_48, tune.obstacleBlockageFlags_4C, tune.areaUsageFlags_F8,
+                                       tune.linkUsageFlags_80};
+    const area::Area* area = CurrentArea();
+    if (!area) return;
+    const area::Area* goalArea = spatial::FindClosestReachableArea(*space_10->Graphs()->table_4, goal, area, &filter);
+    if (!goalArea) return;
+    Vec3 reachable = spatial::ClosestPointOnArea(*goalArea, goal, nullptr);
+    if (!force && IsGoalReached(startPos_320, reachable, range, small2::GetCurrentContextValue() * 0.25f)) return;
+
+    if (heldObstacle_4A0) {
+        // Let go of the held obstacle and look again (the graph may have changed).
+        ReleaseHeldObstacle();
+        EnsureOnGraph();
+        area = CurrentArea();
+        if (!area) return;
+        goalArea = spatial::FindClosestReachableArea(*space_10->Graphs()->table_4, goal, area, &filter);
+        if (!goalArea) return;
+        reachable = spatial::ClosestPointOnArea(*goalArea, goal, nullptr);
+    }
+    agent_138.targets_64->SetSecond(goal, AsWeakTarget(goalArea));
+
+    const Vec3 pos = agent_138.point_10.position_4;
+    const float unit = small2::GetCurrentContextValue();
+    const int32_t mode = behaviours_2F4.mode_0;
+    if (mode == r23::BehaviourSlots::kDeferring || mode == r23::BehaviourSlots::kMoveInDirection) {
+        // Start the walker from where the current behaviour is, keeping the motion.
+        small3::Mat44 start;
+        behaviours_2F4.active_18->GetTransform(&start);
+        behaviours_2F4.SetMode(r23::BehaviourSlots::kWalker, start, const_cast<area::Area*>(area), &agent_138);
+        behaviours_2F4.walker_4->TakeClientMotion(velocity_440, Row(start, 0));
+    }
+    startPos_320 = reachable;
+    const Vec3 d = Sub(pos, reachable);
+    range.flag_18 = Dot(d, d) < (unit / 10.0f) * (unit / 10.0f);
+    StartWalking(range);
+    prevPos_338 = goal;
+    field_344 = range.checkFacing_A ? range.vector_C : small::g_defaultVector;
+    behaviours_2F4.mode_0 = r23::BehaviourSlots::kWalker;
+    flags_388 &= ~kFlagTurningToLink;
+}
+
+// TODO(0x006A99BC Mover::ResolveObstacles)  steering around obstacles / carving (0x6263AC chain)
+void Mover::ResolveObstacles(float) {}
+namespace {
+// @func 0x00A781F0 FollowerList::Push
+// Appends a copy of `entry` (adding a reference to its follower), growing the storage
+// (1, then doubling) under the list's allocation category.
+void PushFollower(api::FollowerList& list, const api::FollowerEntry& entry) {
+    if (list.count_4 == list.capacity_8) {
+        const int32_t capacity = list.capacity_8 ? list.capacity_8 * 2 : 1;
+        auto* grown = static_cast<api::FollowerEntry*>(
+            r8::Memory().Allocate(sizeof(api::FollowerEntry) * static_cast<uint32_t>(capacity), list.category_C));
+        for (int32_t i = 0; i < list.count_4; ++i) {
+            grown[i] = list.data_0[i];  // the reference moves with the entry
+        }
+        if (list.data_0) r8::Memory().Free(list.data_0);
+        list.data_0 = grown;
+        list.capacity_8 = capacity;
+    }
+    api::FollowerEntry& slot = list.data_0[list.count_4++];
+    slot = entry;
+    if (slot.follower_0) slot.follower_0->refsAndFlags_4 += refs::RefBlock::kCountUnit;
+}
+
+// @func 0x006A0748 FollowerList::Add
+// Adds `follower` to a leader's list with an empty slot and returns its entry.
+api::FollowerEntry* AddFollower(api::FollowerList& list, Mover* follower) {
+    refs::RefPtr ref{nullptr};
+    ref.InitFromObject(reinterpret_cast<refs::ObjectWithBlock*>(follower));  // block at +4
+    api::FollowerEntry entry;
+    entry.follower_0 = ref.block;
+    PushFollower(list, entry);
+    ref.Release();
+    return &list.data_0[list.count_4 - 1];
+}
+}  // namespace
+
+// @func 0x006A1034 Mover::FollowLeader
+// Follow-the-leader goal update. The follower walks to its slot in the leader's follower
+// list (the slot's point; the leader's position when it has no list), restarting the walk
+// only when needed (`force` skips the "already there" and "leader at rest" shortcuts).
+// The slot point is pulled back to what is reachable along the floor from the leader, and
+// the mover keeps track of the leader in prevPos_338 like a goto goal.
+// NOTE: the original also takes a SpeedSettings pointer (the leader list's speedSettings_10)
+// that it never reads.
+void Mover::FollowLeader(Mover* leader, bool force) {
+    if (behaviours_2F4.mode_0 == r23::BehaviourSlots::kJumping || !leader) return;
+    if (space_10 != leader->space_10) {
+        async::ReportError("Follower named \"%s\" cannot follow the leader the leader named \"%s\" who is in different space.\n",
+                           debugName_310, leader->debugName_310);
+        StopFollowing();
+        return;
+    }
+    if (!EnsureOnGraph()) return;
+    if (agent_138.targets_64->NextPathLink() && LinkApproachState() != kLinkNone) {
+        StartCustomLinkJump(HeldLink(linkRef_318)->type_30->entryMode_24 == 1);
+        return;
+    }
+    const area::Area* area = CurrentArea();
+    if (!area) return;
+
+    const Vec3& leaderVelocity = leader->velocity_440;
+    if (!force) {
+        if (leader->UpdateRestState()) return;
+        if (leader->followers_4B8 && Length(Scale(leaderVelocity, leader->slowTime_2BC)) == 0.0f) return;
+    }
+
+    // Our slot next to the leader.
+    const Vec3 leaderPos = leader->behaviours_2F4.active_18->Position();
+    Vec3 goal = leaderPos;
+    if (api::FollowerList* list = leader->followers_4B8) {
+        api::FollowerEntry* entry = nullptr;
+        for (int32_t i = 0; i < list->count_4 && !entry; ++i) {
+            const refs::RefBlock* ref = list->data_0[i].follower_0;
+            if (ref && ref->object_0 && static_cast<const void*>(ref->object_0) == this) entry = &list->data_0[i];
+        }
+        if (!entry) entry = AddFollower(*list, this);
+        if (entry) goal = entry->offset_4;
+    }
+
+    // Arrival settings: three radii around the slot; keep moving while the leader slows
+    // down unless it is clearly slower than us.
+    const float leaderSpeed = Length(leaderVelocity);
+    const bool leaderSlowing = followFrame_288[3] > leaderSpeed || leaderSpeed < 0.0009765625f;
+    r8::RangeSettings range;
+    range.Init();
+    range.range_0 = activeTune_2F0->radius_8.radius * 3.0f;
+    range.arriveRadius_4 = 0;
+    range.enabled_8 = agent_138.tune_4->speed_0 * 0.85f > leaderSpeed ? leaderSlowing : false;
+    range.flag_9 = 0;
+    range.checkFacing_A = 0;
+    range.vector_C = small::g_defaultVector;
+    if (!force && IsGoalReached(prevPos_338, goal, range, small2::GetCurrentContextValue() / 10.0f)) return;
+
+    const replay::MoverTune& tune = *activeTune_2F0;
+    const spatial::RegionFilter filter{tune.obstacleMode_48, tune.obstacleBlockageFlags_4C, tune.areaUsageFlags_F8,
+                                       tune.linkUsageFlags_80};
+    const area::PlanLayerTable& graphs = *space_10->Graphs()->table_4;
+
+    // Where the slot is: walk from the leader towards it on the floor when we can reach the
+    // leader's area, else the closest area reachable from ours.
+    const area::Area* goalArea = nullptr;
+    const area::Area* leaderArea = leader->CurrentArea();
+    if (leader->behaviours_2F4.mode_0 != r23::BehaviourSlots::kPuppet && leader_2A0 && leader_2A0->object_0 && leaderArea &&
+        leaderArea->PlanLayer() == area->PlanLayer() &&
+        spatial::IsAreaReachableFromArea(graphs, area, leaderArea, &filter)) {
+        const Vec3 from = leader->behaviours_2F4.active_18->Position();
+        const Vec3 toSlot = Sub(goal, from);
+        const float dist = Length(toSlot);
+        edgewalk::PlaneWalk walk{};
+        walk.position_0 = from;
+        walk.area_C = nullptr;
+        walk.done_10 = 0;
+        walk.edge_14 = -1;
+        walk.travelled_18 = 0;
+        const edgewalk::WalkMode mode{0};  // NOTE: a zero-initialised global in the original (0x011AD1D0)
+        const spatial::AreaFilter areaFilter{filter.mode_0, filter.exclusion_4, filter.inclusion_8};
+        edgewalk::Walk(leaderArea, from, Scale(toSlot, 1.0f / dist), 0, areaFilter, mode, walk, nullptr, dist);
+        if (walk.done_10) goal = walk.position_0;
+        goalArea = walk.area_C;
+    }
+    if (!goalArea) goalArea = spatial::FindClosestReachableArea(graphs, goal, area, &filter);
+    if (!goalArea) return;
+
+    const int32_t mode = behaviours_2F4.mode_0;
+    if (mode == r23::BehaviourSlots::kDeferring || mode == r23::BehaviourSlots::kMoveInDirection) {
+        small3::Mat44 start;
+        behaviours_2F4.active_18->GetTransform(&start);
+        behaviours_2F4.SetMode(r23::BehaviourSlots::kWalker, start, const_cast<area::Area*>(area), &agent_138);
+        behaviours_2F4.walker_4->TakeClientMotion(velocity_440, Row(start, 0));
+    }
+
+    // A slow leader with us close to it: hold back a moment (followFrame_288[0] counts down).
+    const replay::MoverTune leaderTune = *leader->activeTune_2F0;
+    const float slowSpeed = leaderTune.speed_0 * 0.25f;
+    const Vec3 leaderMotion = Scale(leaderVelocity, leader->slowTime_2BC);
+    if (Dot(leaderMotion, leaderMotion) < slowSpeed * slowSpeed) {
+        const float keepOff = agent_138.tune_4->radius_8.radius * 2.0f;
+        const Vec3 d = Sub(goal, leader->behaviours_2F4.active_18->Position());
+        if (Dot(d, d) < keepOff * keepOff) followFrame_288[0] = 1.5f;
+    }
+
+    startPos_320 = spatial::ClosestPointOnArea(*goalArea, goal, nullptr);
+    agent_138.targets_64->SetSecond(goal, AsWeakTarget(goalArea));
+    if (!agent_138.targets_64->HasPath()) {
+        SwitchToDeferring();
+        return;
+    }
+    range_36C = range;
+    flags_388 |= kFlagHasGotoGoal;
+    StartWalking(range);
+    behaviours_2F4.mode_0 = r23::BehaviourSlots::kWalker;
+    prevPos_338 = goal;
+}
+// @func 0x006AD034 Mover::ApplyGotoPos
+// NOTE: with profiling enabled the original also times this call into a profiler slot.
+void Mover::ApplyGotoPos(const Vec3& goalIn, const r8::RangeSettings& rangeIn, bool force) {
+    const Vec3 goal = tune::ClampTuneVector(goalIn, -1.8446742e19f, 1.8446742e19f, "Mover::GotoPos goalPos");
+    if (goal_3BC.kind_0 == MoverGoal::kStop) force = true;
+    goal_3BC.DropTarget();
+    goal_3BC.field_14 = force;
+    goal_3BC.direction_4 = goal;
+    goal_3BC.range_1C = rangeIn;
+    arrivalPending_38C = false;
+    goal_3BC.kind_0 = 1;  // go to a position
+
+    const int32_t mode = behaviours_2F4.mode_0;
+    if (mode == r23::BehaviourSlots::kJumping) goalPendingInCustomLink_408 = true;
+    if (mode == r23::BehaviourSlots::kPuppet) goalPendingInPuppet_409 = true;
+    if (mode == r23::BehaviourSlots::kJumping || mode == r23::BehaviourSlots::kPuppet) return;
+
+    const r8::RangeSettings range = goal_3BC.range_1C;
+    bool restart = goal_3BC.field_14;
+    if (!restart && mode < r23::BehaviourSlots::kJumping) {
+        if (mode == r23::BehaviourSlots::kWalker) {
+            // Any change of the arrival settings restarts the walk.
+            restart = range.range_0 != range_36C.range_0 || range.arriveRadius_4 != range_36C.arriveRadius_4 ||
+                      range.enabled_8 != range_36C.enabled_8 || range.flag_9 != range_36C.flag_9 ||
+                      range.checkFacing_A != range_36C.checkFacing_A;
+        } else {
+            restart = range.range_0 < range_36C.range_0 || range.arriveRadius_4 < range_36C.arriveRadius_4;
+        }
+    }
+    MoveToGoal(goal_3BC.direction_4, range, restart);
+    lastPos_32C = goal_3BC.direction_4;
+    range_36C = range;
+    flags_388 = (flags_388 | kFlagHasGotoGoal) & ~kFlagTranslationFrozen;
+    StopFollowing();
+    flags_388 &= ~kFlagTurningToLink;
+}
+// @func 0x006AD4D8 Mover::ResumeAfterLink
+// Puts the mover back on the graph at `transform` (on `area`, or the closest area of its
+// plan layer when null) after a custom link, then resumes its goal: a pending stop holds it
+// in place (deferring), a target goal follows the leader again, anything else walks back to
+// the goto goal. Behaviours other than the walker and jumper just carry on from there.
+// `anyArea` widens the closest-area search (no exclusion mask); `keepHeight` keeps the
+// height of the transform instead of probing the ground (when the system allows it).
+void Mover::ResumeAfterLink(const small3::Mat44& transform, const area::Area* area, const Vec3& velocity,
+                            bool anyArea, bool keepHeight) {
+    const replay::MoverTune& tune = *activeTune_2F0;
+    if (tune.autoCreateObstacle_50) {
+        // Let go of the mover's own obstacle (the graph may be re-carved: hold the area weakly).
+        if (area) {
+            r23::WeakProxy* hold = r23::AcquireWeakProxy(AsWeakTarget(area));
+            ++hold->holders_4;
+            ReleaseHeldObstacle();
+            field_49C = 0;
+            --hold->holders_4;
+            if (!hold->target_0) area = nullptr;
+            r23::ReleaseWeakProxy(hold);
+        } else {
+            ReleaseHeldObstacle();
+            field_49C = 0;
+        }
+    }
+
+    Vec3 pos = Row(transform, 3);
+    if (!area) {
+        spatial::AreaFilter filter{tune.obstacleMode_48, tune.obstacleBlockageFlags_4C, tune.areaUsageFlags_F8};
+        if (anyArea) filter.exclusion_4 = 0;
+        area = spatial::FindClosestAreaInLayer(*space_10->Graphs()->table_4, pos, tune.planLayer_3C, &filter);
+        if (!area) return;
+    }
+    r23::BehaviourAgent& agent = agent_138;
+    agent.point_10.Set(pos, const_cast<area::Area*>(area));
+    agent.targets_64->SetFirst(pos, AsWeakTarget(area));
+    if (r23::GroundProbe* probe = agent.probe_14C) {
+        const Vec3 up = r23::EffectiveUpForArea(*area, *agent.contact_7C.settings_4);
+        if (!small2::IsSystemSub38Active() && small2::GetSystemSub38Byte8() && keepHeight)
+            probe->SetOffsetAlong(pos, agent.point_10.position_4, up);
+        else
+            probe->Probe(agent.PlanLayer(), area, agent.point_10.position_4, up);
+    }
+
+    // The link's orientation at the behaviour's (re-placed) position.
+    small3::Mat44 placed = transform;
+    const Vec3 at = behaviours_2F4.active_18->Position();
+    placed.m[3][0] = at.x;
+    placed.m[3][1] = at.y;
+    placed.m[3][2] = at.z;
+    agent.contact_7C.blendTime_84 = 0;
+    agent.contact_7C.blending_8C = 0;
+    agent.contact_7C.SetArea(area);
+    agent.contact_7C.FaceDirectionCopy(Row(placed, 0));
+
+    const int32_t mode = behaviours_2F4.mode_0;
+    if (mode == r23::BehaviourSlots::kJumping || mode == r23::BehaviourSlots::kWalker) {
+        auto startWalker = [&] {
+            behaviours_2F4.SetMode(r23::BehaviourSlots::kWalker, placed, const_cast<area::Area*>(area), &agent);
+            behaviours_2F4.walker_4->TakeClientMotion(velocity, Row(placed, 0));
+        };
+        if (goal_3BC.kind_0 == MoverGoal::kStop) {
+            small3::Mat44 here;
+            agent.contact_7C.TransformAt(agent.point_10.position_4, here);
+            behaviours_2F4.SetMode(r23::BehaviourSlots::kDeferring, here, CurrentArea(), &agent);
+            ReleasePath();
+            StopFollowing();
+        } else if (goal_3BC.kind_0 == MoverGoal::kTarget) {
+            startWalker();
+            Mover* leader = leader_2A0 && leader_2A0->object_0 ? reinterpret_cast<Mover*>(leader_2A0->object_0) : nullptr;
+            FollowLeader(leader, true);
+        } else {
+            startWalker();
+            MoveToGoal(startPos_320, range_36C, true);
+            StopFollowing();
+        }
+    } else {
+        behaviours_2F4.active_18->ResumeAt(placed, velocity, area);
+    }
+    lastGraphPos_434 = behaviours_2F4.active_18->Position();
+    // NOTE: speed_2D8/field_2DC are one CountAndVec (count, vector) in the original.
+    speed_2D8 = 0;
+    field_2DC = lastGraphPos_434;
+    flags_388 &= ~kFlagTurningToLink;
+}
+
+// @func 0x006ADCC0 Mover::FinishCustomLink
+void Mover::FinishCustomLink() {
+    small3::Mat44 transform;
+    behaviours_2F4.jumping_C->GetTransform(&transform);
+    // Carry on along the landing heading with the forward part of the velocity (capped at
+    // the mover's current top speed).
+    const Vec3 forward = Row(transform, 0);
+    const float maxSpeed = agent_138.tune_4->speed_0 * agent_138.SpeedScale() * agent_138.FollowSpeedScale();
+    const float speed = std::min(maxSpeed, std::max(0.0f, Dot(forward, velocity_440)));
+    const Vec3 velocity = Scale(forward, speed);
+    const area::Area* area = nullptr;
+    if (!behaviours_2F4.jumping_C->IsInCustomLink())
+        area = static_cast<const area::Area*>(agent_138.targets_64->ResolvedFirstArea());
+    ResumeAfterLink(transform, area, velocity, true, false);
+    if (goalPendingInCustomLink_408 && goal_3BC.kind_0 == 1) MoveToGoal(goal_3BC.direction_4, goal_3BC.range_1C, true);
+}
+// TODO(0x006A2074 Mover::ReleaseHeldObstacle)  needs 0x626D00 (obstacle removal)
+void Mover::ReleaseHeldObstacle() {}
+
+namespace {
+Vec3 SafeNormal(const Vec3& v, float length) {
+    return Scale(v, length > 1.0842022e-19f ? 1.0f / length : 0.0f);
+}
+}  // namespace
+
+// @func 0x0069E4C4 BehaviourAgent::SteerFollowing
+// Follow-the-leader spacing for a follower `self` of `leader`. `target` is the follower's
+// own follow goal, `ownVelocity` its velocity. Sets the follower's speed weight
+// (followWeight_2A4: slows down while it is in the leader's way, speeds up to catch up) and
+// sideways offset (followOffset_2A8: pushes it off the leader's line when the leader is
+// coming through), arms a short yield timer (followFrame_288[1]) when the leader is about
+// to run into it, and gives the repulsor the tune's startup bulk.
+// `blend` (0..1) moves the "behind the leader" weight from the startup slowness to 1.
+// NOTE: the original takes the agent (mover + 0x138) and reaches the mover around it.
+static void SteerFollowing(Mover& self, const Vec3& target, Mover& leader, const Vec3& ownVelocity, float blend,
+                           const r8::SpeedSettings& speed) {
+    constexpr float kMoving = 0.0009765625f;  // 2^-10
+    r23::BehaviourAgent& agent = self.agent_138;
+    const replay::MoverTune& tune = *agent.tune_4;
+    const replay::FollowerTune& follower = tune.follower_100;
+
+    const Vec3 leaderVel = Scale(leader.velocity_440, leader.slowTime_2BC);
+    const float leaderSpeed = Length(leaderVel);
+    const float ownSpeed = Length(ownVelocity);
+    const Vec3 pos = agent.ProbedPosition();
+    const float toTarget = Length(Sub(target, pos));
+    const float radius = tune.radius_8.radius;
+    const Vec3 leaderPos = leader.behaviours_2F4.active_18->Position();
+    const replay::MoverTune leaderTune = *leader.activeTune_2F0;
+    const bool leaderMoving = leaderSpeed > kMoving;
+    const Vec3 fromLeader = Sub(pos, leaderPos);
+
+    // Is the follower in the leader's way?
+    bool inTheWay = false;
+    if (leaderMoving && Dot(leaderVel, fromLeader) > 0.0f) {
+        const float reach = leaderTune.radius_8.radius + leaderTune.radius_8.outerCushion +
+                            leaderTune.radius_8.innerCushion + radius;
+        const float dist = Length(fromLeader);
+        if (reach * 1.1f >= dist) {
+            inTheWay = true;
+        } else if (speed.speed_4 * 1.5f >= dist) {
+            if (tune.speed_0 * 0.85f > leaderSpeed) {
+                inTheWay = true;
+            } else {
+                // Does the leader's motion relative to us cross our circle soon?
+                const Vec3 rel = Sub(leaderVel, ownVelocity);
+                const Vec3 dir = SafeNormal(rel, Length(rel));
+                const Vec3 origin = leader.behaviours_2F4.active_18->Position();
+                // NOTE: the miss sentinel is a FLT_MAX-style global (0x011AE6B8 + 0xBC).
+                const float t = r18::RayCircleEntry(origin, dir, pos, reach * 0.99f);
+                inTheWay = t < r18::g_rayMissDistance && t >= 0.0f;
+            }
+        }
+        if (inTheWay) self.followFrame_288[1] = 0.2f;
+    }
+
+    const bool leaderNearStart = leader.followers_4B8 && leader.followers_4B8->leaderNearStart_1C;
+    if (leaderNearStart || inTheWay) {
+        const Vec3 leaderDir = SafeNormal(leaderVel, leaderSpeed);
+        const float along = Dot(fromLeader, leaderDir);
+        if (!(along >= 0.0f)) {
+            // Behind the leader: plain startup weight.
+            self.followWeight_2A4 = follower.startupSlowness + (1.0f - follower.startupSlowness) * blend;
+        } else {
+            // Ahead of the leader: step aside, harder the closer and the more in front.
+            Vec3 lateral = Sub(fromLeader, Scale(leaderDir, along));
+            if (Dot(lateral, lateral) < kMoving) {
+                Vec3 up;
+                r22::GetSystemReferenceVector(&up);
+                lateral = Cross(up, leaderDir);
+            }
+            const float dist = Length(fromLeader);
+            const float near = 2.0f * small2::GetCurrentContextValue();
+            const float span = std::max(near - (radius + leaderTune.radius_8.radius), 1.0842022e-19f);
+            const float closeness = std::clamp((near - dist) / span, 0.0f, 1.0f);
+            const float cosAngle = std::clamp(Dot(leaderDir, SafeNormal(fromLeader, dist)), -1.0f, 1.0f);
+            const float angle = std::acos(cosAngle) * 57.29578f;
+            const float inFront = std::clamp((90.0f - angle) / 90.0f, 0.0f, 1.0f);
+            self.followOffset_2A8 = Scale(SafeNormal(lateral, Length(lateral)), closeness + inFront);
+        }
+    } else {
+        const float slack = radius * 0.75f;
+        bool weighted = false;
+        if (toTarget >= slack && ownSpeed > kMoving && leaderMoving) {
+            // Heading the leader's way but behind the goal: catch up (weight 1..4).
+            const Vec3 ownDir = SafeNormal(ownVelocity, ownSpeed);
+            const Vec3 leaderDir = SafeNormal(leaderVel, leaderSpeed);
+            if (Dot(leaderDir, ownDir) > std::cos(0.7853982f)) {
+                const float t = std::clamp((toTarget - slack) / (radius * 10.0f - slack), 0.0f, 1.0f);
+                self.followWeight_2A4 = t * 3.0f + 1.0f;
+                weighted = true;
+            }
+        }
+        if (!weighted) {
+            const float cruise = tune.speed_0 * 0.9f;
+            if (leaderSpeed < cruise && ownSpeed > leaderSpeed && ownSpeed > kMoving && toTarget < slack) {
+                // At the goal behind a slow leader: match its pace.
+                self.followWeight_2A4 = 1.0f - std::clamp((cruise - leaderSpeed) / cruise, 0.0f, 1.0f);
+            } else {
+                self.followWeight_2A4 = 1.0f;
+            }
+        }
+        self.followOffset_2A8 = small::g_defaultVector;
+    }
+
+    self.followFrame_288[2] = follower.startupBulk;
+    if (agent.repulsor_60) agent.repulsor_60->bulk_34 = follower.startupBulk * tune.bulk_14;
+}
+
+// @func 0x006A8028 Mover::PrepareStep
+void Mover::PrepareStep(float dt) {
+    if (!EnsureOnGraph()) return;
+    if (leader_2A0 && leader_2A0->object_0) {
+        const r8::SpeedSettings speed = goal_3BC.speed_40;
+        SteerFollowing(*this, prevPos_338, *reinterpret_cast<Mover*>(leader_2A0->object_0), velocity_440, 0.0f, speed);
+    }
+    const float scaled = dt * slowTime_2BC;
+    if (behaviours_2F4.mode_0 == r23::BehaviourSlots::kWalker && scaled != 0.0f)
+        behaviours_2F4.walker_4->PrepareStep(scaled);
+    // Tell the followers whether this (leader) mover is still near its start.
+    if (followers_4B8) followers_4B8->leaderNearStart_1C = IsNearStartInModeOne();
+}
+
+// @func 0x006AF770 Mover::Step
+void Mover::Step(float dtIn) {
+    const float dt = dtIn * slowTime_2BC;
+    if (g_recordMoverArrivals || (field_2B4 & 2)) {
+        for (int32_t i = 0; i < arrivals_474.count; ++i) arrivals_474.data[i].age_1C += dt;
+    }
+    ResolveObstacles(dt);
+    if (arrivalPending_38C) {
+        ApplyGotoPos(arrivalGoal_390, arrivalRange_39C, arrivalForced_3B8);
+        arrivalPending_38C = false;
+    }
+
+    sap::Body* repulsor = agent_138.repulsor_60;
+    const auto syncRepulsor = [&] {
+        if (!repulsor) return;
+        repulsor->SetPosition(behaviours_2F4.active_18->Position());
+        repulsor->velocity_1C = velocity_440;
+    };
+    if ((flags_388 & kFlagFrozen) || behaviours_2F4.mode_0 == kMoverModePuppet) {
+        syncRepulsor();
+        return;
+    }
+    if (!EnsureOnGraph()) return;
+    if (flags_388 & kFlagTranslationFrozen) {
+        // Only turning: the contact moves with the client while the position stays.
+        if (behaviours_2F4.mode_0 == r23::BehaviourSlots::kJumping) return;
+        const Vec3 pos = behaviours_2F4.active_18->Position();
+        agent_138.contact_7C.TurnTowardsFacing(pos, velocity_440, dt, pos, forceClientMotion_2E8);
+        return;
+    }
+
+    const auto leader = [&]() -> Mover* {
+        return leader_2A0 && leader_2A0->object_0 ? reinterpret_cast<Mover*>(leader_2A0->object_0) : nullptr;
+    };
+    // Walker: has the target moved away from what the walk was started for?
+    if (behaviours_2F4.mode_0 == r23::BehaviourSlots::kWalker) {
+        bool restart = true;
+        if (agent_138.targets_64->HasPath()) {
+            const r23::LinkHalf* held = HeldLink(linkRef_318);
+            // Compare against the watched goal unless the next link differs from a usable
+            // held one.
+            if (!agent_138.targets_64->NextPathLink() || (held && held->Usable())) {
+                const float tolerance = activeTune_2F0->radius_8.radius * 0.01f;
+                if (field_350 == 0) {
+                    const Vec3 d = Sub(field_354, *agent_138.targets_64->ResolvedSecondPoint());
+                    restart = Dot(d, d) > tolerance * tolerance;
+                } else if (field_350 == 1) {
+                    const r23::LinkHalf* next = agent_138.targets_64->NextPathLink();
+                    restart = !next || !small3::SegmentsCoincide(next->entry_8, {field_354, field_360}, tolerance);
+                } else {
+                    restart = false;
+                }
+            }
+        }
+        if (restart) {
+            if (Mover* lead = leader()) {
+                FollowLeader(lead);
+            } else {
+                MoveToGoal(prevPos_338, range_36C, true);
+                if (goal_3BC.kind_0 == MoverGoal::kStop) {
+                    replay::StopSpec spec{goal_3BC.stop_3B.a != 0};
+                    spec.stopRequested = goal_3BC.stop_3B.b != 0;
+                    behaviours_2F4.walker_4->Stop(spec);
+                }
+            }
+        }
+    }
+
+    // NOTE: the follower list's per-step hook (0x0069D9E8) does nothing.
+    behaviours_2F4.active_18->Update(dt);
+
+    const auto handleLanding = [&] {
+        if (!behaviours_2F4.jumping_C->HasLanded()) return;
+        if (!goalPendingInCustomLink_408) {
+            FinishCustomLink();
+        } else {
+            switch (goal_3BC.kind_0) {
+                case 1: FinishCustomLink(); break;
+                case MoverGoal::kStop: LeaveCustomLink(); break;
+                case MoverGoal::kMoveInDirection: LeaveCustomLinkMovingInDirection(); break;
+                default: break;
+            }
+        }
+        goalPendingInCustomLink_408 = false;
+    };
+    if (Mover* lead = leader()) {
+        if (behaviours_2F4.mode_0 == r23::BehaviourSlots::kJumping)
+            handleLanding();
+        else
+            FollowLeader(lead);
+    } else if (behaviours_2F4.mode_0 == r23::BehaviourSlots::kWalker) {
+        // Walking along the path: custom links on the way, and coming to rest.
+        r23::WalkerBehavior* walker = behaviours_2F4.walker_4;
+        const r23::LinkHalf* next = agent_138.targets_64->NextPathLink();
+        if (goal_3BC.kind_0 == MoverGoal::kStop && walker->IsIdle()) {
+            SwitchToDeferring();
+        } else if (!next) {
+            if (walker->IsIdle()) SwitchToDeferring();
+        } else {
+            const LinkApproach state = LinkApproachState();
+            bool enter = false;
+            if (flags_388 & kFlagTurningToLink) {
+                // Stopped to turn towards the link: jump once the walker has come to rest.
+                if (walker->HasStopped()) {
+                    flags_388 &= ~kFlagTurningToLink;
+                    enter = true;
+                } else {
+                    enter = state == kLinkWaiting;
+                }
+            } else if (state == kLinkMustTurn) {
+                flags_388 |= kFlagTurningToLink;
+                walker->Stop(replay::StopSpec{false});
+            } else {
+                enter = state == kLinkReady || state == kLinkWaiting;
+            }
+            if (enter) StartCustomLinkJump(HeldLink(linkRef_318)->type_30->entryMode_24 == 1);
+        }
+    } else if (behaviours_2F4.mode_0 == r23::BehaviourSlots::kJumping) {
+        handleLanding();
+    }
+
+    // Follow state (the r13::CooldownState view of +0x288): two count-down timers, and the
+    // leader's current speed.
+    for (int i = 0; i < 2; ++i)
+        if (followFrame_288[i] > 0) followFrame_288[i] = std::max(0.0f, followFrame_288[i] - dt);
+    if (Mover* lead = leader()) followFrame_288[3] = Length(Scale(lead->velocity_440, lead->slowTime_2BC));
+
+    // How long the mover has been (nearly) standing still while walking (r22::StayTimer
+    // over +0x2D8: time and anchor point).
+    if (behaviours_2F4.walker_4 && !behaviours_2F4.walker_4->IsIdle()) {
+        r22::StayTimer stay{speed_2D8, field_2DC};
+        const float speed = agent_138.tune_4->speed_0 * agent_138.SpeedScale() * agent_138.FollowSpeedScale();
+        stay.Update(behaviours_2F4.active_18->Position(), speed, activeTune_2F0->radius_8.radius, dt);
+        speed_2D8 = stay.time_0;
+        field_2DC = stay.anchor_4;
+    } else {
+        speed_2D8 = 0;
+    }
+
+    // Publish the new state: repulsor body, target, rotation, trail and rest state.
+    const Vec3 pos = behaviours_2F4.active_18->Position();
+    const area::Area* area = CurrentArea();
+    if (repulsor) {
+        repulsor->SetPosition(pos);
+        repulsor->velocity_1C = velocity_440;
+        SetWeak(repulsor->area_50, AsWeakTarget(area));
+    }
+    behaviours_2F4.active_18->SetTargetPoint(pos, AsWeakTarget(area));
+    small3::Mat44 transform;
+    behaviours_2F4.active_18->GetTransform(&transform);
+    const small3::QuatWxyz rotation = r23::QuatFromMatrix(transform);
+    rotation_45C[0] = rotation.w;
+    rotation_45C[1] = rotation.x;
+    rotation_45C[2] = rotation.y;
+    rotation_45C[3] = rotation.z;
+    if (trail_46C) trail_46C->Add(behaviours_2F4.active_18->Position());
+    UpdateRestState();
+
+    if (g_moverStepLog) {
+        const Vec3 p = behaviours_2F4.active_18->Position();
+        std::fprintf(g_moverStepLog, "moverID=%d, state=%d, pos.m_x=%.15f, pos.m_y=%.15f, pos.m_z=%.15f\n",
+                     static_cast<int>(replayId_140), static_cast<int>(behaviours_2F4.mode_0), p.x, p.y, p.z);
+    }
+}
+
+}  // namespace navpower

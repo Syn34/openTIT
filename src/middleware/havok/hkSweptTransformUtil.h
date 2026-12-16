@@ -1,0 +1,41 @@
+// hkSweptTransform / hkMotionState as the collision agents see them, and the
+// hkSweptTransformUtil helpers that evaluate a body's pose inside the current step.
+#pragma once
+
+#include <cstdint>
+
+#include "middleware/havok/hkMath.h"
+
+namespace hk {
+
+// hkSweptTransform: the centre of mass and orientation at the start and end of the step.
+struct SweptTransform {
+    Vector4 centerOfMass0;      // w: time at the start of the step
+    Vector4 centerOfMass1;      // w: 1 / step length
+    Quaternion rotation0;
+    Quaternion rotation1;
+    Vector4 centerOfMassLocal;  // centre of mass in body space
+
+    float startTime() const { return centerOfMass0.w; }
+    float invDeltaTime() const { return centerOfMass1.w; }
+    // Fraction of the step at `time` (0 = start, 1 = end).
+    float interpolationValue(float time) const { return (time - startTime()) * invDeltaTime(); }
+};
+
+// hkMotionState: the current transform followed by the swept transform. A root
+// collidable's motion points at one of these (the transform comes first, so the agents'
+// bodyTransform() view stays valid).
+struct MotionState {
+    Transform transform;
+    SweptTransform sweptTransform;
+    Vector4 deltaAngle;
+    float objectRadius = 0.0f;
+    std::uint8_t tail[0xB0 - 0xA4];   // packed dampings, max velocities, deactivation class
+};
+static_assert(sizeof(MotionState) == 0xB0);
+
+// hkSweptTransformUtil::approxTransformAt: the body's transform at `time`, from a cheap
+// two-segment quaternion blend through the normalised mid rotation (no slerp).
+void approxTransformAt(const SweptTransform& swept, float time, Transform& out);
+
+} // namespace hk

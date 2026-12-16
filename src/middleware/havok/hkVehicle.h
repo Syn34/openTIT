@@ -9,6 +9,7 @@
 #include <cstdint>
 
 #include "ape/math/ApeBounds.h"
+#include "middleware/havok/hkVehicleFriction.h"
 #include <vector>
 
 namespace sly::physics {
@@ -179,10 +180,21 @@ public:
     float m_collisionThreshold = 1.0f;
 };
 
+class VehicleInstance;
+
+// hkpVehicleAerodynamics::AerodynamicsDragOutput (world space).
+struct AerodynamicsDragOutput {
+    ape::Vec3 aerodynamicsForce{};
+    ape::Vec3 aerodynamicsTorque{};
+};
+
 // hkpVehicleDefaultAerodynamics
 class DefaultAerodynamics : public ReferencedObject {
 public:
     DefaultAerodynamics();
+    // Drag along the chassis forward axis and lift along its up axis for the current
+    // forward speed, plus the extra gravity on the chassis mass; no torque.
+    void calcAerodynamics(float deltaTime, const VehicleInstance& vehicle, AerodynamicsDragOutput& out) const;
 
     float m_airDensity = 0.0f;
     float m_frontalArea = 0.0f;
@@ -252,6 +264,23 @@ public:
     virtual void updateBeforeCollisionDetection(const VehicleInstance& vehicle) { (void)vehicle; }
     // Sets the collide up for `vehicle` (called once, from VehicleInstance::init).
     virtual void init(const VehicleInstance& vehicle) { (void)vehicle; }
+    // A collide for a copy of the vehicle driving `chassis`, sharing `phantoms`.
+    // NOTE: only the ray-cast collide is ported; others give none.
+    // Finds the ground under every wheel (`outputs` has one per wheel).
+    virtual void collideWheels(float deltaTime, const VehicleInstance& vehicle,
+                               CollisionDetectionWheelOutput* outputs) const
+    {
+        (void)deltaTime;
+        (void)vehicle;
+        (void)outputs;
+    }
+    virtual WheelCollide* clone(const sly::physics::Body& chassis,
+                                const std::vector<sly::physics::Phantom*>& phantoms) const
+    {
+        (void)chassis;
+        (void)phantoms;
+        return nullptr;
+    }
 
     bool m_alreadyUsed = false;   // +0x08 set once a vehicle has initialised the collide
 };
@@ -280,7 +309,8 @@ public:
     // chassis that the wheel filter word lets through; closest hit.
     void castSingleWheel(const VehicleInstance& vehicle, int wheel, WorldRayCastOutput& output) const;
     // Every wheel cast, turned into its collision output (`outputs` has one per wheel).
-    void collideWheels(float deltaTime, const VehicleInstance& vehicle, CollisionDetectionWheelOutput* outputs) const;
+    void collideWheels(float deltaTime, const VehicleInstance& vehicle,
+                       CollisionDetectionWheelOutput* outputs) const override;
     void getPhantoms(std::vector<sly::physics::Phantom*>& phantomsOut) override;
     void addToWorld(sly::physics::World* world) override;
     void removeFromWorld() override;
@@ -288,7 +318,7 @@ public:
     // `phantoms`, as getPhantoms lists them), keeps this one's filter word and ignores
     // the new chassis.
     RayCastWheelCollide* clone(const sly::physics::Body& chassis,
-                               const std::vector<sly::physics::Phantom*>& phantoms) const;
+                               const std::vector<sly::physics::Phantom*>& phantoms) const override;
 
     Type m_type = Type::RayCast;
     std::uint32_t m_wheelCollisionFilterInfo = 0;
@@ -347,7 +377,58 @@ public:
     std::vector<std::int8_t> numWheelsPerAxle;   // +0x98
     float chassisFrictionInertiaInvDiag[4] = {}; // +0x180
     bool alreadyInitialised = false;             // +0x190
+
+    // hkpVehicleData::WheelComponentParams (0x28 bytes on the console, at +0x8C).
+    struct WheelComponentParams {
+        float radius = 0.0f;
+        float mass = 0.0f;
+        float width = 0.0f;
+        float friction = 0.0f;
+        float viscosityFriction = 0.0f;
+        float maxFriction = 0.0f;
+        float slipAngle = 0.0f;
+        float forceFeedbackMultiplier = 0.0f;
+        float maxContactBodyAcceleration = 0.0f;
+        std::int8_t axle = 0;   // +0x24
+    };
+    std::vector<WheelComponentParams> wheelParams;
+    // The friction solver's set-up, built by init() (console +0xA4).
+    FrictionDescription frictionDescription;
+
+    // hkpVehicleSuspension::SuspensionWheelParameters: where a wheel's suspension sits.
+    struct SuspensionWheelParameters {
+        ape::Vec3 hardpointChassisSpace{};
+        ape::Vec3 directionChassisSpace{};
+        float length = 0.0f;
+    };
+
+    // Completes the set-up once the wheels are known: counts the wheels of every axle,
+    // derives the chassis's friction inertia from the torque factors and the unit
+    // inertias, and builds the friction description (one wheel per axle stands for the
+    // axle: its suspension end point and radius; the axle's angular inertia sums
+    // mass x radius over its wheels).
+    void init(const std::vector<SuspensionWheelParameters>& suspensionWheelParams, const sly::physics::Body& chassis);
 };
+
+// hkpVehicleJobResults: the velocities a vehicle step computed, applied afterwards.
+struct VehicleJobResults {
+    ape::Vec3 chassisLinearVel{};                 // +0x00
+    ape::Vec3 chassisAngularVel{};                // +0x10
+    ape::Vec3 groundBodyLinearVel[2]{};           // +0x20
+    ape::Vec3 groundBodyAngularVel[2]{};          // +0x40
+    sly::physics::Body* groundBodyPtr[2] = {};    // +0x60 grounds whose velocity changes
+    std::vector<ape::Vec3> groundBodyImpulses;    // +0x70 per wheel, at its hard point
+};
+
+class DefaultAnalogDriverInput;
+class DriverInputAnalogStatus;
+class DefaultSteering;
+class DefaultEngine;
+class DefaultTransmission;
+class DefaultBrake;
+class DefaultSuspension;
+class DefaultAerodynamics;
+class DefaultVelocityDamper;
 
 // hkpVehicleInstance as a world action: the chassis body plus the wheel collision.
 class VehicleInstance : public ReferencedObject {
@@ -370,23 +451,56 @@ public:
     // every wheel's state and the drivetrain state, then initialises the wheel collide.
     void init();
 
-    // hkpVelocityAccumulator as the vehicle's friction solver uses it for the ground.
-    struct VelocityAccumulator {
-        std::uint8_t type = 0;                 // +0x00 (1: a rigid body)
-        std::uint8_t context = 0;              // +0x01
-        std::uint32_t deactivationClass = 0;   // +0x08
-        ape::Vec3 linearVelocity{};            // +0x10
-        ape::Vec3 angularVelocity{};           // +0x20
-        ape::Vec3 invMasses{};                 // +0x30
-        ape::Matrix34 coreFromWorld{};         // +0x40 rotation rows (translation unused)
-        ape::Vec3 centerOfMassInWorld{};       // +0x70
-    };
+    // A copy of the vehicle for a cloned chassis: shares the set-up and the components,
+    // copies every wheel's and the drivetrain's state, and gets a wheel collide of its
+    // own (marked used) that works with the cloned phantoms.
+    // NOTE: the console clone also takes references on its shared components; the port
+    // instance does not own references.
+    VehicleInstance* clone(sly::physics::Body* newChassis, const std::vector<sly::physics::Phantom*>& newPhantoms) const;
+
+    // hkpVelocityAccumulator as the vehicle's friction solver uses it (hkVehicleFriction.h).
+    using VelocityAccumulator = hk::vehicle::VelocityAccumulator;
     // The ground accumulator for a wheel standing on a fixed body: at rest, infinitely
     // heavy, identity frame. `ground` is not looked at.
     virtual void handleFixedGroundAccum(const sly::physics::Body* ground, VelocityAccumulator& accum) const;
 
+    // One simulation step (hkpVehicleInstance::stepVehicle): wheel rays, ground
+    // queries, components, friction, then the new velocities go onto the bodies.
+    void stepVehicle(const StepInfo& stepInfo);
+    // Feeds the step's wheel contacts to every component in turn (driver input,
+    // steering, transmission, engine, brakes, suspension, aerodynamics) and sums each
+    // wheel's driving and braking torque into a force at the tyre.
+    void updateComponents(const StepInfo& stepInfo, const CollisionDetectionWheelOutput* cdInfo,
+                          AerodynamicsDragOutput& aerodynamicsDragInfo, std::vector<float>& suspensionForceAtWheel,
+                          std::vector<float>& totalLinearForceAtWheel);
+    // Turns the component outputs into new chassis and ground velocities: suspension
+    // and aerodynamic impulses, spin damping, the friction solver, then each wheel's
+    // spin from the chassis motion over the ground.
+    void simulateVehicle(const StepInfo& stepInfo, const AerodynamicsDragOutput& aerodynamicsDragInfo,
+                         const std::vector<float>& suspensionForceAtWheel,
+                         const std::vector<float>& totalLinearForceAtWheel, VehicleJobResults& results);
+    // Sets the step's velocities on the chassis and grounds and applies the
+    // suspension's push on dynamic grounds.
+    void applyForcesFromStep(const VehicleJobResults& results);
+
+    // The vehicle as the components see it.
+    VehicleState buildVehicleState() const;
+
     sly::physics::Body* m_chassis = nullptr;
     WheelCollide* m_wheelCollide = nullptr;
+    // The components (console +0x20..+0x44, +0x9C), shared with clones.
+    DefaultAnalogDriverInput* m_driverInput = nullptr;
+    DriverInputAnalogStatus* m_deviceStatus = nullptr;
+    DefaultSteering* m_steering = nullptr;
+    DefaultEngine* m_engine = nullptr;
+    DefaultTransmission* m_transmission = nullptr;
+    DefaultBrake* m_brake = nullptr;
+    DefaultSuspension* m_suspension = nullptr;
+    DefaultAerodynamics* m_aerodynamics = nullptr;
+    DefaultVelocityDamper* m_velocityDamper = nullptr;
+    // The friction solver's per-axle memory (console +0x54).
+    FrictionStatus m_frictionStatus;
+    bool m_tryingToReverse = false;   // +0xB0
     int m_numWheels = 0;   // console: m_data->m_numWheels
 
     // hkpVehicleInstance::WheelInfo: the world-space ends of each wheel's suspension ray.
@@ -396,7 +510,20 @@ public:
         ape::Vec3 suspensionDirectionWs;
         ape::Vec3 contactPosition{};      // +0x00 where the wheel touches the ground
         ape::Vec3 contactNormal{};        // +0x10
+        float contactFriction = 0.0f;     // +0x20
+        sly::physics::Body* contactBody = nullptr;   // +0x24
+        std::uint32_t contactShapeKeys[8] = {0xFFFFFFFFu};   // +0x28
+        float currentSuspensionLength = 0.0f;   // +0x70
+        ape::Vec3 spinAxisCs{};           // +0x90
+        ape::Vec3 spinAxisWs{};           // +0xA0
+        ape::Vec4 steeringOrientationCs{0.0f, 0.0f, 0.0f, 1.0f};   // +0xB0 quaternion
+        float spinVelocity = 0.0f;        // +0xC0 rad/s
+        float noSlipIdealSpinVelocity = 0.0f;   // +0xC4
+        float spinAngle = 0.0f;           // +0xC8
         float skidEnergyDensity = 0.0f;   // +0xCC how hard the tyre is skidding
+        float sideForce = 0.0f;           // +0xD0
+        float forwardSlipVelocity = 0.0f; // +0xD4
+        float sideSlipVelocity = 0.0f;    // +0xD8
     };
     // The vehicle's set-up (console: m_data).
     const VehicleData* m_data = nullptr;
@@ -470,6 +597,8 @@ public:
     virtual void addVehicle(VehicleInstance* vehicle);
     // Unregisters the vehicle (the last one takes its slot) and drops the reference.
     virtual void removeVehicle(VehicleInstance* vehicle);
+    // Steps every registered vehicle whose chassis is awake.
+    void stepVehicles(const StepInfo& stepInfo);
 
     std::vector<VehicleInstance*> m_registeredVehicles;   // +0x08
 };

@@ -414,10 +414,10 @@ entity::Entity* SpawnHomingProjectile(float speed, entity::EntityDef* def, entit
 {
     return entity::SpawnProjectile(speed, def, owner, transform, velocity, group, target, aim, true);
 }
-// The word +0x25C of the physical entity (the last of its field_250 words).
+// The type bit the projectile passes through (PhysicalEntity +0x25C).
 void ProjectileSetTag(entity::Entity* projectile, uint32_t tag)
 {
-    static_cast<entity::PhysicalEntity*>(projectile)->field_250[3] = tag;
+    static_cast<entity::PhysicalEntity*>(projectile)->ignoredTypeBit = tag;
 }
 
 // The shoulder settings block of the character's definition (CharacterDef +0x510).
