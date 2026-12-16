@@ -13,7 +13,7 @@
 namespace ape::world { class ApeObj; class ApeSplineInstance; struct ApeSkeletonBone; }
 namespace ape::setting { class Setting; }
 namespace sly::camera { class CameraMode; }
-namespace sly::objects { struct ActorInstanceDesc; struct InteractivePropBInstanceDesc; struct ObjectActorInstanceDesc; struct SafeInstanceDesc; struct SoundActorInstanceDesc; struct SoundActorB16678InstanceDesc; struct SoundActorB168E0InstanceDesc;
+namespace sly::objects { struct ActorInstanceDesc; struct InteractivePropBInstanceDesc; struct ObjectActorInstanceDesc; struct SafeInstanceDesc; struct InteractivePropAInstanceDesc; struct SoundActorInstanceDesc; struct SoundActorB16678InstanceDesc; struct SoundActorB168E0InstanceDesc;
                          struct SoundActorB16B48InstanceDesc; struct SoundActorB17728InstanceDesc;
                          struct SoundActorB17270InstanceDesc; struct SoundActorB16DB0InstanceDesc;
                          struct TweenActorInstanceDesc;
@@ -207,6 +207,9 @@ public:
     bool bools268[3] = {};              // 0x268 attributes 0x8F16DBE7, 0x3FF0E768, 0xF29E7002
     float floats26C[3] = {-1.0f, -1.0f, -1.0f};   // 0x26C phantom sizes (attributes 0x1F8A5F77, 0x17C27FD0, 0x81A11BFE)
     float field_278[2] = {};            // 0x278 placement default (radians)
+    // Slot 7: an InteractivePropC (the turret) aimed at the placement's
+    // pitch and yaw (the definition's defaults otherwise) (0x001DD20C).
+    Entity* Spawn(EntityPlacement* placement) override;
 };
 
 // The definition InteractivePropA actually uses (vtable 0x00B17B88).
@@ -558,6 +561,11 @@ public:
 // 0x00B17DB0, which ActorEntities.h calls InteractivePropADef.
 class InteractivePropC : public ActorEntity {
 public:
+    // Finds the gun, seat and frame objects of the definition, takes the
+    // base frame and aim angles, hooks the shot callback into the weapon,
+    // builds the two range phantoms (definition floats204[12..14] and
+    // floats26C) and finds the HUD elements (0x001DCBA0).
+    explicit InteractivePropC(const objects::InteractivePropAInstanceDesc& desc);
     // @func 0x00756758 InteractivePropC::~InteractivePropC
     // @func 0x00756810 InteractivePropC::~InteractivePropC (deleting)
     // @func 0x00756B44 InteractivePropC::~InteractivePropC (thunk, +0x17C)
@@ -600,7 +608,7 @@ public:
     void ReleaseCamera();
 
     // 0x1A8 object the crosshair is projected from (the prop's object
-    // without one). NOTE: its writer is not ported.
+    // without one). Set by the constructor from the definition's frameObjectName.
     ape::world::ApeObj* gunObject = nullptr;
     ape::world::ApeObj* frameObject = nullptr; // 0x1AC
     Entity* keyObject = nullptr;              // 0x1B0
@@ -1763,6 +1771,9 @@ public:
     int32_t DrawControl();
     // The cracking state (1) of Update; false once the time ran out.
     bool UpdateCracking(float dt);
+    // Per-frame callback queued by Update while a user cracks the safe: the
+    // safe camera follows the safe and the on-screen pad follows the tilt.
+    void UpdateViewAndTilt();
 
     ape::ApeTArray<int32_t> controlBag{3, nullptr, true};   // 0x1A8 controls not drawn yet
     ape::world::ApeObj* dials[3] = {};        // 0x1BC

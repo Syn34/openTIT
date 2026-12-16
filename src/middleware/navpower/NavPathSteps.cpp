@@ -38,6 +38,8 @@ struct PathAreaRecord {
     util::SequenceWord users_28;
 };
 
+}  // namespace
+
 // Takes / gives back one counted hold of a path area entry.
 void HoldPathArea(WeakProxy* area) {
     if (!area) return;
@@ -50,7 +52,6 @@ void DropPathArea(WeakProxy* area) {
     ReleaseWeakProxy(area);
 }
 
-}  // namespace
 
 // Copies a step into fresh storage, taking a reference on its link.
 // NOTE: the original copies only the top four bits of flags_2C (the step flags).
@@ -175,14 +176,14 @@ void UnfoldPathStep(int32_t index, const spatial::PodArray<const area::Area*>& a
     const Vec3 dir = NormalizedOrZero(Sub(prev.unfoldedExit_3C, prev.unfoldedEntry_30));
     const Vec3& c0 = area.Corner(0);
     const Vec3 normal = NormalizedOrZero(Cross(Sub(area.Corner(1), c0), Sub(area.Corner(area.NormalVertex()), c0)));
-    const Vec3 fold = Cross(prev.normal_18, normal);
+    const Vec3 fold = Cross(prev.direction_18, normal);
 
     // Coordinates of a point relative to the previous step's entry: along the previous
     // normal and along the fold axis, placed back along the unfolded direction.
     // NOTE: the placement axes (dir, (dir.y, -dir.x, dir.z)) are as in the original.
     auto place = [&](const Vec3& p) {
         const Vec3 rel = Sub(p, prev.entry_0);
-        const float along = Dot(prev.normal_18, rel);
+        const float along = Dot(prev.direction_18, rel);
         const float across = Dot(fold, rel);
         const Vec3& base = prev.unfoldedEntry_30;
         return Vec3{base.x + dir.x * along + dir.y * across,
@@ -372,7 +373,7 @@ void PushLinkStep(const LinkHalf& link, spatial::PodArray<PathStep>& steps, spat
     PathStep step{};
     step.entry_0 = link.entry_8.p0;
     step.exit_C = link.entry_8.p1;
-    step.normal_18 = DirectionOrZero(step.entry_0, step.exit_C);
+    step.direction_18 = DirectionOrZero(step.entry_0, step.exit_C);
     step.kind_24 = 1;
     step.link_28 = ref.block;
     step.flags_2C = 0;
@@ -445,7 +446,7 @@ bool BuildPathSteps(const Vec3& from, const Vec3& to, const spatial::PodArray<co
         PathStep step{};
         step.entry_0 = edge.polygon->vertices_38[edge.index].position;
         step.exit_C = edge.polygon->vertices_38[(edge.index + 1) % n].position;
-        step.normal_18 = DirectionOrZero(step.entry_0, step.exit_C);
+        step.direction_18 = DirectionOrZero(step.entry_0, step.exit_C);
         step.kind_24 = 0;
         step.link_28 = nullptr;
         if (CornerSurrounded(edge, false)) flags |= kStepExitCornerInner;
@@ -528,7 +529,7 @@ bool TargetPair::UpdatePath() {
         if (list_98.count > 0 && list_98.data[0] == here) {
             // still in the first area
         } else if (list_98.count > 1 && list_98.data[1] == here) {
-            markersDropped = field_EC >= pathStamp_D8;
+            markersDropped = markersStamp_EC >= pathStamp_D8;
             PopFrontStep(markersDropped);
             advanced = true;
         } else {
@@ -581,7 +582,7 @@ bool TargetPair::UpdatePath() {
     }
 
     if (advanced) pathStamp_D8 = ++version_0;
-    if (markersDropped) field_EC = ++version_0;
+    if (markersDropped) markersStamp_EC = ++version_0;
 
     if (rebuild) {
         list_98.count = 0;

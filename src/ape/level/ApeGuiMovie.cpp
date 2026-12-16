@@ -23,6 +23,10 @@ namespace {
 MovieDecoderFactory g_decoderFactory = nullptr;
 int g_audioChannels = 2;
 bool g_movieSystemReady = false;   // 0x00F66848
+MovieFramePresenter g_framePresenter = nullptr;
+// The display the movie is drawn on, in pixels (set up with the movie system).
+float g_displayWidth = 1280.0f;
+float g_displayHeight = 720.0f;
 
 // Sound tracks of a movie file: music/effects 100-103 and the voice-over
 // track numbered by language.
@@ -37,8 +41,8 @@ constexpr int32_t kFullLevel = 0x8000;
 // vertex data once). Nothing to set up without a decoder.
 bool InitMovieSystem(uint32_t displayWidth, uint32_t displayHeight)
 {
-    (void)displayWidth;
-    (void)displayHeight;
+    g_displayWidth = float(displayWidth);
+    g_displayHeight = float(displayHeight);
     return true;
 }
 
@@ -49,12 +53,25 @@ bool CreateFrameTextures(FrameTextures* frames, MovieDecoder& decoder)
     return frames->planes != nullptr;
 }
 
-// TODO(0x004D15C0): draws the frame textures as a quad at (x, y) scaled by
-// (sx, sy) with the YUV conversion program.
+// Draws the frame textures as a quad with its top-left corner at pixel
+// (x, y) of the display, the frame scaled by (sx, sy), with the movie's
+// opacity; no depth test, culling or blending.
+// @func 0x004D15C0 DrawFrame
 void DrawFrame(float x, float y, float sx, float sy, float alpha, FrameTextures* frames, uint32_t width,
                uint32_t height)
 {
-    (void)x; (void)y; (void)sx; (void)sy; (void)alpha; (void)frames; (void)width; (void)height;
+    if (!g_framePresenter || !frames)
+        return;
+    MovieFrameQuad quad;
+    quad.left = x / g_displayWidth * 2.0f - 1.0f;
+    quad.top = y / g_displayHeight * 2.0f - 1.0f;
+    quad.width = sx * 2.0f * float(width) / g_displayWidth;
+    quad.height = sy * 2.0f * float(height) / g_displayHeight;
+    quad.color[3] = alpha;
+    quad.planes = frames->planes;
+    quad.frameWidth = width;
+    quad.frameHeight = height;
+    g_framePresenter(quad);
 }
 
 // The console waits here until the GPU has finished reading the frame
@@ -74,6 +91,11 @@ void SetMovieDecoderFactory(MovieDecoderFactory factory)
 void SetMovieAudioChannels(int channels)
 {
     g_audioChannels = channels;
+}
+
+void SetMovieFramePresenter(MovieFramePresenter presenter)
+{
+    g_framePresenter = presenter;
 }
 
 // @func 0x004D2128 GuiMovieResource::~GuiMovieResource

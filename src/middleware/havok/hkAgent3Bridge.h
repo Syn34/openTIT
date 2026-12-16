@@ -28,7 +28,8 @@ struct Agent3InputT {
     ContactMgr* contactMgr;                // +0x40
     std::uint8_t pad44[0x50 - 0x44];
     Transform aTb;                         // +0x50 body B's frame in body A's
-    std::uint8_t pad90[0xA0 - 0x90];
+    float distAtT1;                        // +0x90 estimated distance at the step's end (process only)
+    std::uint8_t pad94[0xA0 - 0x94];
     Vector4 linearTimInfo;                 // +0xA0 relative linear motion used by the TIMs
 };
 using Agent3Input = Agent3InputT<CollisionInput>;

@@ -1,0 +1,49 @@
+// NavPower debug line drawing: lines go through the client's line renderer, either at once,
+// batched per frame (flushed beyond 1000 lines), or kept in a deferred list.
+#pragma once
+
+#include <cstdint>
+#include <vector>
+
+#include "middleware/navpower/NavSmall3.h"
+
+namespace navpower::debugdraw {
+
+using small3::Vec3;
+
+struct Colour {
+    float r, g, b, a;
+    bool operator==(const Colour& o) const { return r == o.r && g == o.g && b == o.b && a == o.a; }
+};
+// One queued line (0x28 bytes).
+struct LineRecord {
+    small3::Segment line;
+    Colour colour;
+};
+
+// The client's line renderer (vtable slot 0).
+struct LineRenderer {
+    virtual void DrawLines(const small3::Segment* lines, int32_t count, const Colour& colour) = 0;
+};
+
+// Debug draw state (NavPower system +0x34).
+struct DebugDrawState {
+    LineRenderer* renderer_0 = nullptr;
+    uint8_t batchPerFrame_44 = 0;  // queue the lines and flush them in batches
+    void* immediate_58 = nullptr;  // non-null: draw every call at once
+    std::vector<LineRecord> frameLines_70;     // NOTE: a PodArray behind a pointer in the original
+    std::vector<LineRecord> deferredLines_90;  // the original's second list (+0x20 of that block)
+    bool linesEnabled_70 = false;              // NOTE: the original tests the block pointer
+};
+// NOTE: reached through the NavPower system (0x011AD9B8 -> +0x34) in the original.
+extern DebugDrawState* g_debugDraw;
+
+// Hands `lines` to the renderer, one call per run of equal colour (at most 512 lines each).
+void FlushLines(const std::vector<LineRecord>& lines);
+// Draws `pointCount / 2` lines (point pairs) placed by `frame`, in `colour`.
+void DrawLines(const small3::Mat44& frame, const Vec3* points, int32_t pointCount, const Colour& colour);
+// Draws the twelve edges of `box` (min, max) placed by `transform` and then `frame`.
+void DrawBox(const small3::Mat44& frame, const small3::Mat44& transform, const small3::Segment& box,
+             const Colour& colour);
+
+}  // namespace navpower::debugdraw

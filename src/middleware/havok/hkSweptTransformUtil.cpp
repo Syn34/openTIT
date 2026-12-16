@@ -17,12 +17,9 @@ float approxInvSqrtNear4(float x)
 
 Vector4 lerp(const Vector4& a, const Vector4& b, float t) { return a + (b - a) * t; }
 
-} // namespace
-
-// @func 0x00A7BF30 hkSweptTransformUtil::approxTransformAt
-void approxTransformAt(const SweptTransform& swept, float time, Transform& out)
+// The pose at step fraction t.
+void transformAtFraction(const SweptTransform& swept, float t, Transform& out)
 {
-    const float t = swept.interpolationValue(time);
 
     // The mid rotation, then a linear blend over whichever half of the step t falls in.
     const Vector4 sum = swept.rotation0.vec + swept.rotation1.vec;
@@ -39,6 +36,20 @@ void approxTransformAt(const SweptTransform& swept, float time, Transform& out)
     // Interpolated centre of mass, moved back to the body origin.
     out.translation = lerp(swept.centerOfMass0, swept.centerOfMass1, t);
     out.translation = out.translation - out.rotation.multiply(swept.centerOfMassLocal);
+}
+
+} // namespace
+
+// @func 0x00A7BF30 hkSweptTransformUtil::approxTransformAt
+void approxTransformAt(const SweptTransform& swept, float time, Transform& out)
+{
+    transformAtFraction(swept, swept.interpolationValue(time), out);
+}
+
+// @func 0x00A7C5C8 hkSweptTransformUtil::approxTransformAt (with deltaTimeAddOn)
+void approxTransformAt(const SweptTransform& swept, float time, float deltaTimeAddOn, Transform& out)
+{
+    transformAtFraction(swept, (deltaTimeAddOn + (time - swept.startTime())) * swept.invDeltaTime(), out);
 }
 
 } // namespace hk

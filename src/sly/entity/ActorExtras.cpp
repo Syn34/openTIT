@@ -8,6 +8,8 @@
 #include "ape/world/ApeSkeleton.h"
 #include "sly/camera/CameraMode.h"
 #include "sly/camera/CameraModes.h"
+#include "sly/camera/CameraHooks.h"
+#include "sly/objects/EntityPlacements.h"
 #include "sly/entity/ActorDefs.h"
 #include "sly/entity/ActorHooks.h"
 #include "sly/entity/CharacterHooks.h"
@@ -1251,6 +1253,72 @@ void TweenActor::ShowHud(bool show, bool timedOrHideObject, bool flag)
     hudElement->Show(true, timedOrHideObject, false);
     if (timedOrHideObject)
         hudElement->object->SetVisible(false, true);
+}
+
+} // namespace entity
+} // namespace sly
+
+namespace sly {
+namespace entity {
+
+// @func 0x001DCBA0 InteractivePropC::InteractivePropC
+// A range phantom is a sphere of `radius` around the turret whose
+// collision filter carries the turret's render id (so the turret's own
+// bodies are skipped); it is only built when the radius is positive and
+// the near/far pair of the probe along the aim is a valid range.
+InteractivePropC::InteractivePropC(const objects::InteractivePropAInstanceDesc& desc) : ActorEntity(desc)
+{
+    propFlags &= ~0x80u;
+    pitch = desc.field_D0[0];
+    yaw = desc.field_D0[1];
+    // Seconds since the last shot: starts as a day (no shot yet).
+    shotTimer = 86400.0f;
+    turretFlags &= ~(kTurret_EjectUser | kTurret_KeepCamera | kTurret_Comp0DWasOn);
+
+    const auto* propDef = static_cast<const InteractivePropADef*>(def);
+    if (propDef->frameObjectName)
+        gunObject = EntityFindObject(this, propDef->frameObjectName);
+    if (propDef->field_17C) {
+        seatBone = FindBone(propDef->field_17C);
+        if (seatBone == -1)
+            seatObject = EntityFindObject(this, propDef->field_17C);
+    }
+    if (propDef->field_150)
+        frameObject = EntityFindObject(this, propDef->field_150);
+    baseFrame = gunObject ? gunObject->GetLocal() : transform;
+    UpdateAimFrame();
+
+    if (auto* weapon = static_cast<components::WeaponComponent*>(EntitySkin(this))) {
+        weapon->ownerGroup = GetRenderId();
+        weapon->preShotCallback = &InteractivePropC::OnWeaponShot;
+    }
+
+    const auto rangePhantom = [this](float radius, float nearDist, float farDist) -> void* {
+        if (!(radius > 0.0f) || !(nearDist >= 0.0f) || !(farDist >= 0.0f) || !(farDist > nearDist))
+            return nullptr;
+        return camera::CreateSpherePhantom(radius, (GetRenderId() << 16) | 0xFu);
+    };
+    phantomA = rangePhantom(propDef->floats204[12], propDef->floats204[13], propDef->floats204[14]);
+    phantomB = rangePhantom(propDef->floats26C[0], propDef->floats26C[1], propDef->floats26C[2]);
+
+    FirstBodyCollisionLayer(savedCollisionFilter);
+    hudPrompt = hud::Find(propDef->hudNames[0]);
+    hudTextA = hud::Find(propDef->hudNames[1]);
+    hudTextB = hud::Find(propDef->hudNames[2]);
+    overheatState = propDef->bools268[0] ? (propDef->bools268[1] ? 2 : 1) : 0;
+}
+
+// @func 0x001DD20C InteractivePropADef::Spawn
+Entity* InteractivePropADef::Spawn(EntityPlacement* placement)
+{
+    objects::InteractivePropAInstanceDesc desc(InstanceName(placement), this);
+    desc.field_D0[0] = field_278[0];
+    desc.field_D0[1] = field_278[1];
+    desc.typeBits[1] |= 0x40000000u;
+    placement->FillInstanceDesc(desc);
+    auto* turret = new InteractivePropC(desc);
+    turret->OnSpawn();
+    return turret;
 }
 
 } // namespace entity

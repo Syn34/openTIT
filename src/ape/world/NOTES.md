@@ -43,7 +43,7 @@
 ## Requests for other modules
 * `ApeBase` (0x00558A48/0x00558B84/0x00558CE8 dtors, 0x00558F34 empty Release, 0x00558E24 tag
   share) releases its tag block; tags live in `ApeTags.h/.cpp` (TAG2 chunks, ApeTagData,
-  ApeTagBlock, the tag cache). The older 'ATAG' form (0x00563808/0x00563368) is not ported.
+  ApeTagBlock, the tag cache). The older 'ATAG' form (0x00563808/0x00563368) is read by AtagChunkHandler.
 * `ApeRegionSet` is now an ApeBase class (type 0x12, 0x0057711C..0x00577520) with the object
   mask and camera visibility queries; `BuildRegionVolume`/`BuildBoxPlanes` (0x00576F28/
   0x00576BD8) build oriented regions (plane order of the vector routine is a guess).

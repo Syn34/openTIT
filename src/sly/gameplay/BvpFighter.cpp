@@ -192,6 +192,50 @@ void PlaceAtPoint(BvpFighter* fighter, uint32_t pointName)
 
 } // namespace
 
+// @func 0x003B07E0 BvpBattle::Slot21
+void BvpBattle::Slot21()
+{
+    SetState(0, kPhase_Intro);
+    // NOTE: the console requests the screen named by the string at
+    // 0x00ADF374 (not readable in the reference); taken as empty here.
+    hud::RequestScreen(false, "");
+    hud::UpdateMeterB();
+
+    entity::Entity* bentleyActor = bentley ? AsBattleEntity(bentley->actor) : nullptr;
+    for (uint32_t name : {kEntity_WatcherA, kEntity_WatcherB}) {
+        if (entity::Entity* watcher = entity::FindEntity(name)) {
+            auto* trigger = static_cast<objects::TriggerBase*>(watcher);
+            trigger->OnExit(bentleyActor);
+            trigger->SetEnabled(false);
+        }
+    }
+    if (bentleyActor && bentleyActor->HasTypeBit(1))
+        hud::RemoveMeterOf(bentleyActor);
+
+    SlyGame* world = GetGame();
+    entity::GameCamera* gameCamera = world->camera;
+    if (battleCamera && gameCamera && gameCamera->HasMode(battleCamera)) {
+        gameCamera->RemoveMode(-1.0f, battleCamera);
+        delete battleCamera;
+    }
+    // NOTE: the console leaves the pointer as it is; the port clears it.
+    battleCamera = nullptr;
+    delete bentley;
+    bentley = nullptr;
+    delete penelope;
+    penelope = nullptr;
+    enemies.clear();
+
+    if (entity::Entity* player = world->players[0].character) {
+        if (entity::EntityComponent* targeting = entity::EntityTargeting(player))
+            targeting->SetOption(true);
+        player->SetActive(false);
+        player->Release(false);   // the reference the intro took
+        if (auto* body = static_cast<components::PhysicsComponent*>(player->GetComponent00()))
+            body->SetBodyEnabled(true);
+    }
+}
+
 // @func 0x003B0BA8 BvpBattle::UpdateIntro
 // Builds the fight on the first update: the arena points, both mechs
 // (each with a hidden twin as the damage victim) and their fighters facing

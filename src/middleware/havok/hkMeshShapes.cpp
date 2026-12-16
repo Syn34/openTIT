@@ -600,10 +600,10 @@ ShapeKey TriSampledHeightFieldCollection::getNextKey(ShapeKey key) const
         return key | 1;
     int x = int((key >> 1) & 0x7FFF) + 1;
     int z = int(key >> 16);
-    if (x == m_heightfieldResolution->xRes - 1) {
+    if (x == m_xRes - 1) {
         x = 0;
         ++z;
-        if (z == m_heightfieldResolution->zRes - 1)
+        if (z == m_zRes - 1)
             return ShapeKey(0xFFFFFFFFu);
     }
     return (ShapeKey(z) << 16) | (ShapeKey(x) << 1);

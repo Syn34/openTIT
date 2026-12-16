@@ -55,6 +55,12 @@ public:
     void SetHudHidden(bool hidden) override;
     // Slot 20: back to the intro.
     void Reset() override;
+    // Slot 21 (run by Stop): tears the fight down: back to the intro
+    // phase, the HUD screen and Bentley's meter go, the arena watchers let
+    // Bentley go and switch off, the battle camera leaves the camera stack,
+    // both fighters are deleted and the player character gets its
+    // targeting, body and reference back (0x003B07E0).
+    void Slot21() override;
 
     // Blends the camera to the default framing (snap: jump straight there).
     void SetDefaultCamera(bool snap);

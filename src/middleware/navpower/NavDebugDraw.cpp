@@ -1,0 +1,63 @@
+#include "middleware/navpower/NavDebugDraw.h"
+
+namespace navpower::debugdraw {
+
+DebugDrawState* g_debugDraw = nullptr;
+
+// @func 0x00670A70 FlushLines
+void FlushLines(const std::vector<LineRecord>& lines) {
+    if (lines.empty()) return;
+    constexpr int32_t kBatch = 512;
+    small3::Segment batch[kBatch];
+    int32_t count = 0;
+    Colour colour = lines.front().colour;
+    for (const LineRecord& record : lines) {
+        if (count == kBatch || !(record.colour == colour)) {
+            g_debugDraw->renderer_0->DrawLines(batch, count, colour);
+            count = 0;
+            colour = record.colour;
+        }
+        batch[count++] = record.line;
+    }
+    g_debugDraw->renderer_0->DrawLines(batch, count, colour);
+}
+
+// @func 0x00672690 DrawLines
+// NOTE: the original reads `frame` from +0x3C of the drawing owner it is given.
+void DrawLines(const small3::Mat44& frame, const Vec3* points, int32_t pointCount, const Colour& colour) {
+    DebugDrawState* state = g_debugDraw;
+    if (!state || !state->renderer_0 || !state->linesEnabled_70) return;
+    const bool deferred = !state->immediate_58 && !state->batchPerFrame_44;
+    std::vector<LineRecord>& queue = deferred ? state->deferredLines_90 : state->frameLines_70;
+    for (int32_t i = 0; i < pointCount / 2; ++i) {
+        const small3::Segment line{small3::TransformPoint(frame, points[2 * i]),
+                                   small3::TransformPoint(frame, points[2 * i + 1])};
+        queue.push_back({line, colour});
+    }
+    if (state->immediate_58) {
+        FlushLines(queue);
+        std::vector<LineRecord>().swap(queue);  // the original frees the storage too
+    } else if (!deferred && queue.size() > 1000) {
+        FlushLines(queue);
+        queue.clear();
+    }
+}
+
+// @func 0x006742FC DrawBox
+void DrawBox(const small3::Mat44& frame, const small3::Mat44& transform, const small3::Segment& box,
+             const Colour& colour) {
+    // Corner i takes max x for i >= 4, max y for bit 1, max z for bit 0.
+    Vec3 c[8];
+    for (int i = 0; i < 8; ++i) {
+        const Vec3 local{(i >= 4 ? box.p1 : box.p0).x, ((i & 2) ? box.p1 : box.p0).y, ((i & 1) ? box.p1 : box.p0).z};
+        c[i] = small3::TransformPoint(transform, local);
+    }
+    static const int kEdges[12][2] = {{0, 4}, {4, 6}, {6, 2}, {2, 0}, {0, 1}, {4, 5},
+                                      {6, 7}, {2, 3}, {1, 5}, {5, 7}, {7, 3}, {3, 1}};
+    for (const auto& e : kEdges) {
+        const Vec3 pair[2] = {c[e[0]], c[e[1]]};
+        DrawLines(frame, pair, 2, colour);
+    }
+}
+
+}  // namespace navpower::debugdraw

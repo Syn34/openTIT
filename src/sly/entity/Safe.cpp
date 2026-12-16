@@ -7,6 +7,8 @@
 
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/math/ApeMath.h"
+#include "ape/math/ApeMatrixOps.h"
+#include "ape/world/ApeBase.h"
 #include "ape/sys/ApeGeometry.h"
 #include "ape/world/ApeObj.h"
 #include "sly/entity/Character.h"
@@ -494,6 +496,137 @@ bool Safe::InteractionBegin(Entity* /*user*/)
     SetAiEntitiesVisible(false);
     EntitySetState(this, 0, 1);
     return true;
+}
+
+} // namespace entity
+} // namespace sly
+
+namespace sly {
+namespace entity {
+
+namespace {
+
+// Rotation that turns unit vector `from` onto unit vector `to` (half-vector
+// form). Opposite vectors turn half a circle about an axis perpendicular to
+// `from`.
+ape::Quat RotationBetween(const ape::Vec3& from, const ape::Vec3& to)
+{
+    ape::Vec3 half = {from.x + to.x, from.y + to.y, from.z + to.z, 0.0f};
+    const float halfLength = std::sqrt(half.x * half.x + half.y * half.y + half.z * half.z);
+    const float dot = halfLength > 0.0f ? (half.x * from.x + half.y * from.y + half.z * from.z) / halfLength : 0.0f;
+    if (std::fabs(dot) <= 0.001f) {
+        ape::Quat q = {0.0f, 0.0f, 0.0f, 0.0f};
+        if (from.x > from.y) {
+            const float l = std::sqrt(from.x * from.x + from.z * from.z);
+            if (l < 0.0001f)
+                return {0.0f, 0.0f, 0.0f, 1.0f};
+            q.x = -from.z / l;
+            q.z = from.x / l;
+        } else {
+            const float l = std::sqrt(from.y * from.y + from.z * from.z);
+            if (l < 0.0001f)
+                return {0.0f, 0.0f, 0.0f, 1.0f};
+            q.y = from.z / l;
+            q.z = -from.y / l;
+        }
+        return q;
+    }
+    half.x /= halfLength;
+    half.y /= halfLength;
+    half.z /= halfLength;
+    ape::Quat q = {from.y * half.z - from.z * half.y, from.z * half.x - from.x * half.z,
+                   from.x * half.y - from.y * half.x, dot};
+    const float l = std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
+    q.x /= l;
+    q.y /= l;
+    q.z /= l;
+    q.w /= l;
+    return q;
+}
+
+ape::Vec3 Normalized(float x, float y, float z)
+{
+    const float l = std::sqrt(x * x + y * y + z * z);
+    return {x / l, y / l, z / l, 0.0f};
+}
+
+// Scene object tilted with the pad while the tilt control is shown.
+constexpr uint32_t kObj_SafeTiltPad = 0x45A6A51Au;
+// HudObject::stateFlags bit tested before the tilt object follows the pad.
+// NOTE: meaning of the bit not decoded; it is set while the element is shown.
+constexpr uint32_t kHudState_TiltShown = 0x40000000u;
+
+} // namespace
+
+// @func 0x001E9228 Safe::UpdateViewAndTilt
+// Per-frame callback while the safe is being cracked: the safe camera
+// follows the safe (looking along its -z, standing at the camera offset in
+// that frame), and while the tilt HUD is up, the pad model on screen
+// (0x45A6A51A) tilts like the pad: the average motion sample of the last
+// quarter second, split into a roll (x) and a pitch (z) away from up.
+void Safe::UpdateViewAndTilt()
+{
+    if (cameraMode) {
+        auto* mode = static_cast<camera::FixedCameraMode*>(cameraMode);
+        const ape::Vec3 x = {-transform.xAxis.x, -transform.xAxis.y, -transform.xAxis.z, 0.0f};
+        const ape::Vec3 y = transform.yAxis;
+        const ape::Vec3 z = {-transform.zAxis.x, -transform.zAxis.y, -transform.zAxis.z, 0.0f};
+        const ape::Vec3& offset = Def()->cameraOffset;
+        mode->transform.xAxis = x;
+        mode->transform.yAxis = y;
+        mode->transform.zAxis = z;
+        mode->transform.translation = {transform.translation.x + x.x * offset.x + y.x * offset.y + z.x * offset.z,
+                                       transform.translation.y + x.y * offset.x + y.y * offset.y + z.y * offset.z,
+                                       transform.translation.z + x.z * offset.x + y.z * offset.y + z.z * offset.z,
+                                       0.0f};
+    }
+    if (!tiltHud || !(tiltHud->stateFlags & kHudState_TiltShown))
+        return;
+
+    // NOTE: the console reads the first local player's pad here, not the user's.
+    float tiltX = 0.0f, tiltZ = 0.0f;
+    static constexpr int kMaxSamples = 360;
+    static ape::Vec3 samples[kMaxSamples];
+    int count = 0;
+    if (AppPlayerMotionSamples(FirstAppPlayer(), 0.25f, samples, kMaxSamples, count) && count > 0) {
+        ape::Vec3 sum = {0.0f, 0.0f, 0.0f, 0.0f};
+        for (int i = 0; i < count; ++i) {
+            sum.x += samples[i].x;
+            sum.y += samples[i].y;
+            sum.z += samples[i].z;
+        }
+        const float n = float(count);
+        tiltX = sum.x / n;
+        const float avgY = sum.y / n;
+        tiltZ = sum.z / n;
+        const float length = std::sqrt(tiltX * tiltX + avgY * avgY + tiltZ * tiltZ);
+        if (length > 1e-05f) {
+            tiltX /= length;
+            tiltZ /= length;
+        }
+    }
+    const ape::Vec3 up = {0.0f, 1.0f, 0.0f, 0.0f};
+    const ape::Quat roll = RotationBetween(up, Normalized(tiltX, 1.0f, 0.0f));
+    const ape::Quat pitch = RotationBetween(up, Normalized(0.0f, 1.0f, -tiltZ));
+    ape::Quat tilt;
+    ape::QuatMul(tilt, pitch, roll);
+
+    ape::world::ApeObj* padObject = ape::world::FindInstance(kObj_SafeTiltPad, 0);
+    if (!padObject || padObject->m_pivot == &ape::world::kWorldIdentity)
+        return;
+    ape::Matrix34 rotation;
+    ape::Matrix34FromQuat(rotation, tilt, {0.0f, 0.0f, 0.0f, 0.0f});
+    // The tilt goes into the object's own pivot matrix, before its local transform.
+    auto* pivot = const_cast<ape::Matrix34*>(padObject->m_pivot);
+    ape::Matrix34 tilted;
+    ape::world::Matrix34Mul(tilted, rotation, *pivot);
+    *pivot = tilted;
+    ape::world::ApeObj* top = padObject;
+    for (ape::world::ApeObj* o = padObject; o; o = o->GetParent()) {
+        o->MarkDirty();
+        top = o;
+    }
+    top->UpdateWorld(false, false);
 }
 
 } // namespace entity

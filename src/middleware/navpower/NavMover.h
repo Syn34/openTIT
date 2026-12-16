@@ -100,7 +100,9 @@ struct Mover {
     uint32_t field_2B4 = 0;
     float speedX_2B8 = 0;
     float slowTime_2BC = 0;
-    float field_2C0 = 1.0f, field_2C4 = 0;   // NOTE: agent +0x188/+0x18C, purpose unknown
+    // Caution slow-down (agent +0x188/+0x18C): speed factor and the stopping distance that
+    // triggered it (WalkerBehavior::CheckCaution).
+    float cautionSpeedScale_2C0 = 1.0f, cautionDistance_2C4 = 0;
     float timer_2C8 = 0;  // NOTE: kept in step between overlapping movers; purpose unknown
     small::Vec3 externalForce_2CC{};
     float speed_2D8 = 0;

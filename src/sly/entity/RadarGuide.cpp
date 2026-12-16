@@ -16,6 +16,12 @@
 #include "ape/world/ApeWorldMath.h"
 #include "ape/xml/ApeXml.h"
 
+#include <algorithm>
+#include <cmath>
+#include "agl/AglRenderTarget.h"
+#include "ape/world/ApeProcAnim.h"
+#include "sly/tuning/ScoreMarkerTuning.h"
+
 namespace sly {
 namespace entity {
 
@@ -217,6 +223,85 @@ bool ScriptedObjectB193C8::Update(float dt)
 
     spin += dt * static_cast<const EntityDefB19378*>(def)->spinRate;
     return true;
+}
+
+// @func 0x0020B060 ScriptedObjectB193C8::UpdateFade
+void ScriptedObjectB193C8::UpdateFade()
+{
+    constexpr uint8_t kGameState_Play = 2;
+    if (projector) {
+        const bool shown = (guideFlags & kGuide_Shown) != 0;
+        projector->SetVisible(shown, true);
+        if (!shown)
+            ProjectorSetAlpha(projector, 0.0f);
+    }
+    Entity::UpdateFade();
+
+    if ((flags & kEnt_Visible) && object) {
+        // The marker at its offset from the anchor, in the anchor's frame.
+        const auto* guideDef = static_cast<const EntityDefB19378*>(def);
+        const float* tuned = guideDef->field_B2 ? g_markerTriggerJobOffset.Get() : g_markerOffset.Get();
+        const ape::Vec3 offset{tuned[0], tuned[1], tuned[2], 0.0f};
+        ape::Matrix34 frame = field_160;
+        ape::Matrix34TransformPoint(frame.translation, offset, field_160);
+
+        ape::Matrix34 animated = ape::world::kWorldIdentity;
+        if (ape::world::ApeRenderNode* node = object->GetRenderNode())
+            ape::world::AnimateProcAnim(*node, g_game->FrameTime(), animated);
+        ape::Matrix34PostMultiply(animated, frame);
+        object->SetLocal(animated);
+        object->MarkDirty();
+
+        if (!guideDef->noScale) {
+            // Bigger further away, between the definition's limits.
+            const ape::Vec3& eye = g_game->mainView->camera.translation;
+            const float dx = animated.translation.x - eye.x;
+            const float dy = animated.translation.y - eye.y;
+            const float dz = animated.translation.z - eye.z;
+            const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+            float scale = guideDef->scaleMin;
+            if (distance > guideDef->scaleDistMin)
+                scale += (guideDef->scaleMax - guideDef->scaleMin) * (distance - guideDef->scaleDistMin) /
+                         (guideDef->scaleDistMax - guideDef->scaleDistMin);
+            scale = std::min(scale, guideDef->scaleMax);
+            const ape::Vec3& current = object->m_scale;
+            constexpr float kSame = 1e-05f;
+            if (!(std::fabs(current.x - scale) < kSame && std::fabs(current.y - scale) < kSame &&
+                  std::fabs(current.z - scale) < kSame))
+                object->SetScale({scale, scale, scale, 0.0f}, false);
+        }
+        object->UpdateWorld(false, false);
+    }
+
+    if (!field_1B0)
+        return;
+    const bool labelWanted = object && (flags & kEnt_Visible) && !g_game->menu &&
+                             g_game->GetState(1) == kGameState_Play;
+    if (!labelWanted) {
+        field_1B0->SetVisible(false);
+        return;
+    }
+    // Over the label object, the label bone or the entity.
+    ape::Vec3 anchor = transform.translation;
+    if (labelObject)
+        anchor = labelObject->GetWorld().translation;
+    else if (labelBone != -1)
+        anchor = BoneTransform(labelBone, true, true).translation;
+    float size[2];
+    ape::GetGuiScreenSize(size);
+    float screen[4];
+    g_game->mainView->WorldToScreen(screen, anchor);
+    if (!(screen[2] >= 0.0f)) {
+        field_1B0->SetVisible(false);   // behind the camera
+        return;
+    }
+    ape::xml::Color8 color = field_1B0->GetColor();
+    if (object->GetType() == ape::world::kObjType_GeomInstance)
+        color.a = object->m_byteA8;   // NOTE: the object's opacity byte
+    field_1B0->SetColor(color);
+    field_1B0->SetPosition({screen[0] * size[0] - size[0] * 0.5f, screen[1] * size[1] - size[1] * 0.5f, 0.0f, 0.0f});
+    field_1B0->SetVisible(true);
+    g_game->AddCallback(kCallbackList_Guide, reinterpret_cast<void*>(&HideLabelCallback), this, nullptr);
 }
 
 // @func 0x0020B9D0 ScriptedObjectB193C8::SetVisible

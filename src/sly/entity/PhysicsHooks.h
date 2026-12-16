@@ -135,6 +135,16 @@ void* CompoundShipCreateBody(uint32_t filterInfo, const char* name);
 // factor and filter word. NOTE: quality type 8 and the cinfo byte 2 at +0xB4
 // are taken over as read; the PC body has no use for them.
 void* TargetableAFigureCreateBody(uint32_t filterInfo, float gravityFactor, const char* name);
+// Body of a stackable minigame target (TargetableB state 1, 0x001947B0): an
+// upright capsule of `radius` from `bottom` to 4 units above the origin
+// (hkpCapsuleShape 0x00899B24), mass 1 with the inertia of a unit sphere,
+// no damping, friction 0.1, the given gravity factor and filter word. A
+// `keyframed` body (motion type 4) bounces fully (restitution 1), a dynamic
+// one (sphere inertia, motion type 2) has restitution 0.2. NOTE: quality
+// type 8 and the cinfo floats 1.0 at +0x90 and 0.05 at +0xB8 are not used by
+// the PC body.
+void* TargetableBCreateBody(uint32_t filterInfo, float radius, float bottom, float gravityFactor, bool keyframed,
+                            const char* name);
 // Radius of a body's sphere shape (0 for other shapes).
 float RigidBodySphereRadius(void* body);
 // Phantoms (hkpSimpleShapePhantom 0x0092A718 with a sphere shape at the

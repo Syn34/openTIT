@@ -29,6 +29,11 @@
 #include "sly/game/SlyGame.h"
 #include "sly/levels/nav/NavGraph.h"
 #include "sly/tuning/LaserFieldTuning.h"
+#include "sly/objects/ObjectsHooks.h"
+#include "sly/objects/TriggerEnv.h"
+#include "sly/objects/TriggerFx.h"
+#include "sly/physics/PhysicsWorld.h"
+#include <memory>
 
 #include <cfloat>
 #include <algorithm>
@@ -1084,10 +1089,11 @@ void AssociateLaserField(ape::setting::Setting* setting, const char* objectName,
 // ===========================================================================
 // Hooks (modules not ported yet)
 
+// The field's damage and FX triggers are switched with the field.
 void LaserPhantomSetEnabled(void* phantom, bool enabled)
 {
-    (void)phantom;
-    (void)enabled;
+    if (phantom)
+        static_cast<objects::TriggerBase*>(phantom)->SetEnabled(enabled);
 }
 
 // @func 0x003A09C0 LaserTestCharacter
@@ -1582,10 +1588,123 @@ void LaserFieldSetup(LaserField& field)
     field.SetEnabled(field.trigger != nullptr || setting->Value(FieldStartEnabled).b, true, false);
 }
 
-// TODO(0x0039E6F8 LaserFieldBuildPhantoms)
+namespace {
+
+constexpr float kFieldMeshRadius = 0.05f;         // 0x00F9203C
+constexpr float kFieldFxHeight = 1.5f;            // the FX volume sits this far above the damage volume
+// DamagePhantomLayer values and the "ColFlags" layer they give the volume.
+constexpr uint32_t kPhantomLayer_OnlyPlayer = 0x5739358Du;
+constexpr uint32_t kPhantomLayer_730C66AB = 0x730C66ABu;   // NOTE: name unknown
+constexpr uint32_t kElectricReaction = 0x2DA0A51Du;
+
+// A volume of the field's triangles (as a thin mesh around `centre`) at `centre`.
+objects::TriggerVolume* MakeFieldVolume(const LaserField& field, const ape::Vec3& centre,
+                                        const ape::Vec3& position)
+{
+    auto mesh = std::make_shared<physics::TriangleMesh>();
+    const uint32_t count = field.triangles.Count();
+    for (uint32_t i = 0; i < count; ++i) {
+        const ape::Vec3& p = field.triangles[i];
+        mesh->vertices.push_back({p.x - centre.x, p.y - centre.y, p.z - centre.z, 0.0f});
+    }
+    for (uint32_t t = 0; t + 2 < count; t += 3) {
+        physics::TriangleMesh::Triangle triangle;
+        triangle.v[0] = t;
+        triangle.v[1] = t + 1;
+        triangle.v[2] = t + 2;
+        triangle.key = t / 3;
+        mesh->triangles.push_back(triangle);
+    }
+    mesh->Finish();
+    physics::Shape shape = physics::Shape::MakeMesh(mesh);
+    shape.radius = kFieldMeshRadius;
+    ape::Matrix34 frame = ape::world::kWorldIdentity;
+    frame.translation = {position.x, position.y, position.z, 0.0f};
+    return objects::VolumeHandle(new physics::Phantom(shape, frame));
+}
+
+} // namespace
+
+// @func 0x0039E6F8 LaserFieldBuildPhantoms
+// Two trigger volumes of the field's surface, both off until the field is
+// enabled: a damage trigger (DamageAmount on entering, DamageAmountPerSec
+// while inside, the field's damage type or electric when forced, the layer
+// from DamagePhantomLayer) and, 1.5 higher, a players-only FX trigger running
+// the TriggerFXDirScript (or the default) script.
 void LaserFieldBuildPhantoms(LaserField& field)
 {
-    (void)field;
+    const uint32_t count = field.triangles.Count();
+    if (count == 0)
+        return;
+    ape::Vec3 centre{0.0f, 0.0f, 0.0f, 0.0f};
+    for (uint32_t i = 0; i < count; ++i) {
+        centre.x += field.triangles[i].x;
+        centre.y += field.triangles[i].y;
+        centre.z += field.triangles[i].z;
+    }
+    const float inv = 1.0f / float(count);
+    centre = {centre.x * inv, centre.y * inv, centre.z * inv, 0.0f};
+    const ape::setting::Setting* setting = field.setting;
+    ape::Matrix34 placed = ape::world::kWorldIdentity;
+    placed.translation = centre;
+
+    // The damage trigger.
+    objects::TriggerVolume* damageVolume = MakeFieldVolume(field, centre, centre);
+    const uint32_t layer = setting->Value(sai_params::DamagePhantomLayer).u;
+    if (layer == kPhantomLayer_OnlyPlayer)
+        objects::VolumeAddProperty(damageVolume, objects::kVolumeProp_ColFlags, 0);
+    else if (layer == kPhantomLayer_730C66AB)
+        objects::VolumeAddProperty(damageVolume, objects::kVolumeProp_ColFlags, 3);
+    objects::DamageTriggerInstanceDesc damageDesc("LaserField_DamagePhantom", nullptr);
+    damageDesc.typeBits[0] |= 0x08400000u;
+    damageDesc.volume = damageVolume;
+    damageDesc.aabbVolume = false;
+    damageDesc.ownsVolume = false;
+    damageDesc.startEnabled = false;
+    damageDesc.playersOnly = false;
+    damageDesc.allEvents = false;
+    damageDesc.navObstacle = false;
+    damageDesc.rotation = {0.0f, 0.0f, 0.0f, 0.0f};
+    damageDesc.reactType = g_gadgetLaserForceElectricDamage.Get() ? kElectricReaction
+                                                                  : setting->Value(sai_params::FieldDamageType).u;
+    damageDesc.amount = setting->Value(sai_params::DamageAmount).f;
+    damageDesc.value2 = setting->Value(sai_params::DamageAmountPerSec).f;
+    damageDesc.knockback = 0.0f;
+    for (bool& flag : damageDesc.flags)
+        flag = false;
+    auto* damage = new objects::DamageTrigger(damageDesc);
+    field.damagePhantom = damage;
+    damage->OnSpawn();
+    damage->SetTransform(placed);
+    objects::VolumeAddToWorld(damageVolume);
+    LaserPhantomSetEnabled(damage, false);
+
+    // The FX trigger, 1.5 above.
+    const ape::Vec3 raised{centre.x, centre.y + kFieldFxHeight, centre.z, 0.0f};
+    objects::TriggerVolume* fxVolume = MakeFieldVolume(field, centre, raised);
+    objects::VolumeAddProperty(fxVolume, objects::kVolumeProp_ColFlags, 0);
+    objects::FxTriggerInstanceDesc fxDesc("LaserField_FxPhantom", nullptr);
+    fxDesc.typeBits[0] |= objects::kDefClass_FxTrigger | 0x00400000u;
+    fxDesc.volume = fxVolume;
+    fxDesc.aabbVolume = false;
+    fxDesc.ownsVolume = false;
+    fxDesc.startEnabled = false;
+    fxDesc.allEvents = false;
+    fxDesc.navObstacle = false;
+    fxDesc.params = objects::FxTriggerParams{};
+    const char* script = setting->Value(sai_params::TriggerFXDirScript).str;
+    if (!script || !script[0])
+        script = g_laserFieldDefaultTrigFXDirScript.Get();
+    fxDesc.params.script = ape::HashNameNoCase(script);
+    fxDesc.playersOnly = true;
+    auto* fx = new objects::ScriptedFxTrigger(fxDesc);
+    field.fxPhantom = fx;
+    fx->OnSpawn();
+    ape::Matrix34 raisedFrame = placed;
+    raisedFrame.translation = raised;
+    fx->SetTransform(raisedFrame);
+    objects::VolumeAddToWorld(fxVolume);
+    LaserPhantomSetEnabled(fx, false);
 }
 
 namespace {

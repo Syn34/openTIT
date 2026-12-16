@@ -50,8 +50,7 @@ struct MoverBehaviour {
     virtual small::Vec3 Position() { return {}; }                  // slot 7
     virtual void GetTransform(small3::Mat44* out) { *out = {}; }   // slot 8
     // Slot 9: carry on from `transform` with `velocity` on `area` (after a custom link).
-    // NOTE: the deferring behaviour's version (0x006BB3E8) is not ported; the walker's,
-    // move-in-direction's and jumping behaviour's are empty.
+    // The walker's, move-in-direction's and jumping behaviour's are empty.
     virtual void ResumeAt(const small3::Mat44&, const small::Vec3&, const area::Area*) {}
     // Surface-slide notifications (slots 10..13), reached from SurfacePoint::SlideStep
     // through the agent's forwarder.

@@ -164,6 +164,15 @@ int CompareSortedMapKeys(const void* a, const void* b)
     return ka > kb ? 1 : (ka < kb ? -1 : 0);
 }
 
+// The same comparison for maps keyed by signed integers.
+// @func 0x00771B4C CompareSortedMapKeysSigned
+int CompareSortedMapKeysSigned(const void* a, const void* b)
+{
+    const int32_t ka = static_cast<int32_t>(static_cast<const ApeSortedMapKey*>(a)->key);
+    const int32_t kb = static_cast<int32_t>(static_cast<const ApeSortedMapKey*>(b)->key);
+    return ka > kb ? 1 : (ka < kb ? -1 : 0);
+}
+
 // Every 4-byte-value instantiation of Find/Remove compiles to the same code
 // (only the address of its private comparator differs), so one
 // instantiation covers all the copies below.

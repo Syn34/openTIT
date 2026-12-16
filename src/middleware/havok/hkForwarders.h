@@ -263,23 +263,7 @@ public:
     const float* m_storage = nullptr;
 };
 
-// hkpTriSampledHeightFieldCollection: two triangles per height-field quad. A key holds
-// the quad's z in the top 16 bits, its x in bits 1..15 and the triangle in bit 0.
-// Its box is the height field's box, grown by the triangle radius and swept along the
-// triangle extrusion; on an SPU the height field travels with it when it fits.
-class TriSampledHeightFieldCollection {
-public:
-    void setWeldingInfo(ShapeKey key, std::int16_t weldingInfo);
-    void getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const;
-    int calcSizeForSpu(const CalcSizeForSpuInput& input, int spuBufferSizeLeft) const;
-
-    const Shape* m_heightfield = nullptr;        // +0x18
-    mutable int m_heightfieldSizeForSpu = 0;     // +0x1C
-    float m_radius = 0.0f;                       // +0x20
-    Vector4 m_triangleExtrusion;                 // +0x30
-    int m_xRes = 0;                              // of the height field
-    std::int16_t* m_weldingInfo = nullptr;       // one entry per triangle
-};
+// hkpTriSampledHeightFieldCollection is defined in hkMeshShapes.h.
 
 // hkpMeshShape (and its fast / storage variants): welding info per triangle, stored
 // for all subparts in one array; a key holds the subpart in its top bits.
@@ -386,12 +370,12 @@ public:
     Vector4 m_separatingNormal;               // +0x20
 };
 
-// hkpGskCache: the contact manifold of a convex pair. It keeps up to four contact
+// hkpGskManifold: the contact manifold of a convex pair. It keeps up to four contact
 // points and the list of feature vertices they use (the first numVertsA from body A,
 // then numVertsB from body B). Each point names its feature (dimA vertices of A plus
 // dimB of B, at most four in total) by index into that list, and carries the contact
 // point id given to it by the contact manager.
-class GskCache {
+class GskManifold {
 public:
     using ContactPointId = std::uint16_t;
     using VertexId = std::uint16_t;
@@ -416,12 +400,12 @@ public:
     VertexId m_vertices[kMaxVertices] = {};
 };
 
-// hkpGskBaseAgent's contact points as kept in its hkpGskCache. A potential point
+// hkpGskBaseAgent's contact points as kept in its hkpGskManifold. A potential point
 // waits with the id 0xFFFF until the contact manager commits it; a zombie keeps its
 // id but no longer has features.
 class GskBaseAgentPoints {
 public:
-    using ContactPointId = GskCache::ContactPointId;
+    using ContactPointId = GskManifold::ContactPointId;
     static constexpr ContactPointId kPotentialId = 0xFFFF;
 
     // Gives the pending (potential) point its committed id.
@@ -432,13 +416,13 @@ public:
     void removePoint(ContactPointId id);
 
 private:
-    GskCache::CachePoint* findPoint(ContactPointId id);
+    GskManifold::CachePoint* findPoint(ContactPointId id);
 
-    GskCache m_cache;   // +0x30
+    GskManifold m_cache;   // +0x30
 };
 
 // hkpConvexListAgent: while the pair is near enough it runs as an hkpGskBaseAgent on
-// the list's hull and owns the contact points in its GSK cache; otherwise the child
+// the list's hull and owns the contact points in its GSK manifold; otherwise the child
 // agents of its list own them and these calls have nothing to do.
 class ConvexListAgentPoints : public GskBaseAgentPoints {
 public:

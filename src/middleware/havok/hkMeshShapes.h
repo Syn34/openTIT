@@ -276,17 +276,22 @@ private:
 // hkpTriSampledHeightFieldCollection: a sampled height field seen as a collection of
 // triangles. Key layout: bit 0 picks one of the two triangles of a grid cell, bits
 // 1-15 the cell's x and bits 16-31 its z.
+// Its box is the height field's box, grown by the triangle radius and swept along the
+// triangle extrusion; on an SPU the height field travels with it when it fits.
 class TriSampledHeightFieldCollection : public ShapeCollection {
 public:
-    // The resolution fields of the wrapped hkpSampledHeightFieldShape.
-    struct HeightFieldResolution {
-        int xRes;
-        int zRes;
-    };
-
     ShapeKey getNextKey(ShapeKey key) const override;
+    void getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const override;
+    int calcSizeForSpu(const CalcSizeForSpuInput& input, int spuBufferSizeLeft) const override;
+    void setWeldingInfo(ShapeKey key, std::int16_t weldingInfo);
 
-    const HeightFieldResolution* m_heightfieldResolution = nullptr;   // from m_heightfield (+0x18)
+    const Shape* m_heightfield = nullptr;        // +0x18
+    mutable int m_heightfieldSizeForSpu = 0;     // +0x1C
+    float m_radius = 0.0f;                       // +0x20
+    Vector4 m_triangleExtrusion;                 // +0x30
+    int m_xRes = 0;                              // resolution of the wrapped height field
+    int m_zRes = 0;
+    std::int16_t* m_weldingInfo = nullptr;       // one entry per triangle
 };
 
 } // namespace hk

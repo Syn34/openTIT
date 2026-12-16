@@ -16,6 +16,8 @@ namespace sly::audio { struct SoundName; }
 namespace sly {
 namespace entity {
 
+class Character;
+
 // Description of a Bentley remote definition (XML class "BentleyRemote",
 // element 0x0E5B671D; class bit 0x1000).
 struct BentleyRemoteDefDesc : ScriptedEntityDefDesc {
@@ -78,11 +80,12 @@ public:
     // placement's three flags).
     enum RemoteFlags : uint32_t {
         kRemote_GroupMask = 0x00FFFFFFu,
-        kRemote_Flag25    = 1u << 25,   // the script plays state 0x00233246 once (cleared by the update). NOTE: set elsewhere
-        kRemote_Stuck     = 1u << 27,   // the remote stuck to something (see stick)
-        kRemote_Seeking   = 1u << 28,   // flies at the nearest enemy; blasts do not push it
-        kRemote_Flag29    = 1u << 29,   // the script's "SEEKER" variable. NOTE: meaning from the name
-        kRemote_Flag30    = 1u << 30,
+        kRemote_Kicked    = 1u << 24,   // kicked by its user: it sticks to any enemy it hits
+        kRemote_Flag25    = 1u << 25,   // the script plays state 0x00233246 once (cleared by the update); set by a kick
+        kRemote_StickPending = 1u << 27,   // hit something to stick to (see stick); PostUpdate attaches it
+        kRemote_Stuck     = 1u << 28,   // attached: follows `stick`; blasts do not push it
+        kRemote_Seeker    = 1u << 29,   // the script's "SEEKER" variable: pulled towards the nearest enemy
+        kRemote_NoLifetime = 1u << 30,  // never goes off at the end of its lifetime
         kRemote_Flag31    = 1u << 31,
     };
     // The body cloned from the definition's template at the description's
@@ -121,6 +124,15 @@ public:
     void OnHitCategory2(EntityHitRecord& hit) override;
     void OnHitCategory3(EntityHitRecord& hit) override;
     void OnHitCategory4(EntityHitRecord& hit) override;
+    // Slot 83: a physics collision. An armed remote sticks to the enemy it
+    // hits (when that one can be stuck to) or to a fixed / keyframed surface
+    // steep enough (Entity.BRemote.StickySlopeMin); hard enough collisions
+    // hurt it (Entity.BRemote.Damage.Impact*) (0x00207290).
+    void OnHitCategory0(EntityHitRecord& hit) override;
+    // Slot 84: a melee hit. Its user with the kick upgrade kicks it away
+    // (towards the next target with the second upgrade); anyone else pushes
+    // and hurts it (Entity.BRemote.Damage.Melee*) (0x00207C58).
+    void OnHitCategory1(EntityHitRecord& hit) override;
     // Sets the body's angular velocity (bodies in the world that are neither
     // fixed nor keyframed) (0x00206FF0).
     void SetBodyAngularVelocity(const ape::Vec3& velocity);
@@ -148,17 +160,24 @@ public:
         // Nothing stuck: zero point, identity rotation, no entity, no bone.
         // @func 0x007614B4 RigidEntityB19198::StickInfo::StickInfo
         StickInfo() = default;
-        ape::Vec3 point{};                         // +0x00 NOTE: stick point (frame assumed: the stuck entity's)
+        ape::Vec3 point{};                         // +0x00 stick point in the frame of the bone, object or body below
         ape::Vec4 rotation{0.0f, 0.0f, 0.0f, 1.0f};   // +0x10
         Entity* entity = nullptr;                  // +0x20 entity the remote stuck to
-        uint32_t field_24 = 0;                     // +0x24
-        uint32_t field_28 = 0;                     // +0x28
-        int16_t bone = -1;                         // +0x2C NOTE: bone of the stuck entity (assumed from the -1 default)
+        void* body = nullptr;                      // +0x24 fixed / keyframed body stuck to (point and rotation in its frame)
+        ape::world::ApeObj* object = nullptr;      // +0x28 world object of the entity stuck to (point and rotation in its frame)
+        int16_t bone = -1;                         // +0x2C bone of the stuck entity (point and rotation then in its frame), -1: none
     };
     // Slot 9: state 0 enters play their script state; updates of state 1
     // (lifetime, seeking, pods), 2 (trigger), 3 (blast) and 4 (gone)
     // (0x00204DD0).
     bool OnMessage(const Message& message) override;
+    // Slot 5: a remote that just stuck to something takes the collision
+    // group of what it stuck to, plays its "stuck" script state and tells
+    // the entity; a stuck remote then rides along with the body, the bone
+    // or the world object (0x00206580). False once it has no health left
+    // (unless kState_Killed is set), the entity it stuck to is gone or its
+    // body has left the world.
+    bool PostUpdate(float dt) override;
     // Copies the stick record; true while the remote is stuck
     // (kRemote_Stuck) (0x00761518).
     bool GetStick(StickInfo& out) const;
@@ -172,6 +191,11 @@ public:
 private:
     // Parts of OnMessage (inline on the console).
     bool UpdateArmed(float dt);
+    // Parts of OnHitCategory0 / OnHitCategory1 (inline on the console).
+    bool CanStickTo(Entity* enemy) const;
+    void StickToEntity(Entity* enemy);
+    void StickToBody(void* body, const ape::Vec3& normal);
+    void Kick(Character* user);
     bool UpdatePod(float dt, RemoteStateData& data);
     void Explode(uint8_t type);
 };
@@ -245,6 +269,14 @@ public:
     // Slot 22: showing the guide brings the projector to full opacity; the
     // projector is shown too while the guide is shown (0x0020B9D0).
     void SetVisible(bool visible, bool immediate, bool children, bool components) override;
+    // Slot 14: the projector shows with the guide (and fades out when it is
+    // not to be shown); the marker object sits at the anchor moved by
+    // Entity.Marker.Offset (TriggerJobOffset for field_B2 guides), turned by
+    // its procedural animation and, unless noScale, scaled with the camera
+    // distance between the definition's limits; in gameplay the label is
+    // placed on screen over the label object, bone or entity (hidden behind
+    // the camera, and taken down again by a frame callback) (0x0020B060).
+    void UpdateFade() override;
     // Console slot 71 (0x0020B8DC): the entity's opacity (Entity::SetAlpha)
     // and the projector's. NOTE: the port's Entity slot 71 is GetAimPoint;
     // this class gives the slot a setter of its own.
@@ -313,12 +345,40 @@ public:
     ~EntityB15028() override;
     // Slot 10: a kill drops the spline definition and instance first.
     bool Release(bool kill) override;
+    // Slot 4: runs the pieces' break cycle. Each piece goes intact (0) ->
+    // cracking (1) -> broken (2) -> regrowing (3) -> intact, each state
+    // lasting the piece's value for it (`values`). A piece that breaks cuts
+    // the chain spline above it and drops the characters riding below the
+    // cut; a broken piece under an intact one comes back (the spline grows
+    // by one link) (0x001A61BC).
+    bool Update(float dt) override;
+    // Slot 7: a character riding the chain cracks the piece it holds and
+    // the pieces below it; one marked piece at a time regrows once the top
+    // piece's animation can be stopped (0x001A6B48).
+    bool PostUpdate(float dt) override;
+
+    // Piece states (layer 0).
+    enum PieceState : int {
+        kPiece_Intact   = 0,
+        kPiece_Cracking = 1,
+        kPiece_Broken   = 2,
+        kPiece_Regrow   = 3,
+    };
+    static constexpr uint32_t kPiece_Marked = 0x80000000u;   // Piece::flags: waiting to regrow
 
     ape::ApeTArray<Piece> pieces{16, nullptr, true};       // +0x158
     float pieceLength = 0.0f;                              // +0x16C height of the first piece's bounds
     ape::world::ApeSplineDef* splineDef = nullptr;         // +0x170 counted reference
     ape::world::ApeSplineInstance* spline = nullptr;       // +0x174 counted reference
     uint32_t splinePieceCount = 0;                         // +0x178
+
+private:
+    // Piece `index` enters `state`: the script float variable takes `value`
+    // and the anim script the state's script state.
+    void EnterPieceState(Piece& piece, int state, float value);
+    // Lays the chain spline out with `links` links (points past the last
+    // link sit at its end) and scales the riders' positions to match.
+    void ResizeSpline(uint32_t links);
 };
 
 } // namespace entity

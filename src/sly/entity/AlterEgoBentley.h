@@ -104,6 +104,13 @@ public:
     const char* Name2() const override { return ""; }
     void Enter(void* owner) override;
     void Exit(void* owner) override;
+    // Slot 4: a point circles the owner (radius `strength`, one turn per
+    // `period`, direction by field_18) in the owner's frame (at bone
+    // 0x8C73DFA9 when it has one); the script's matrix follows it, and every
+    // damageable entity whose body overlaps a small box at the point is
+    // knocked back
+    // (0x0016DDC0).
+    void Update(void* owner, float dt) override;
     uint32_t savedLevel = 0;     // +0x08
     float strength = 0.0f;       // +0x0C
     float period = 0.0f;         // +0x10

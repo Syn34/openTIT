@@ -4,6 +4,7 @@
 #include "middleware/navpower/NavRound13.h"
 #include "middleware/navpower/NavRound23.h"
 
+#include <algorithm>
 #include <cfloat>
 #include <cmath>
 #include <new>
@@ -504,4 +505,47 @@ r13::CopiedWordArray* FindCorridorPathCopy(const Vec3& from, const Area* startAr
     return result;
 }
 
+// @func 0x0065876C FindNearestWall
+// NOTE: the original queues the areas in a pooled linked list (RangeRecord, 100 nodes per
+// chunk); a vector-backed queue does the same job here.
+bool FindNearestWall(const Area* area, const Vec3& point, const spatial::AreaFilter& filter, Vec3& wallPoint,
+                     float maxDistance) {
+    if (!area || ExclusionBlocked(*area, filter) || InclusionBlocked(*area, filter)) return false;
+    StampRegistry* stamps = nullptr;
+    AcquireVisitStamp(&stamps);
+    const uint16_t stamp = static_cast<uint16_t>(stamps->stamp_18);
+
+    const float reach = std::min(maxDistance, FLT_MAX);
+    float best = reach * reach;
+    bool clear = true;
+    std::vector<const Area*> queue{area};
+    SetVisitStamp(Mutable(*area), stamp);
+    for (size_t head = 0; head < queue.size(); ++head) {
+        const Area* current = queue[head];
+        const uint32_t n = current->EdgeCount();
+        for (uint32_t i = 0; i < n; ++i) {
+            const Vec3& a = current->Corner(i);
+            const Vec3 ab = Sub(current->Corner((i + 1) % n), a);
+            float t = Dot(Sub(point, a), ab) / (Dot(ab, ab) + kTinyDenominator);
+            t = std::min(std::max(t, 0.0f), 1.0f);
+            const Vec3 onEdge{a.x + ab.x * t, a.y + ab.y * t, a.z + ab.z * t};
+            const Vec3 d = Sub(onEdge, point);
+            const float dist2 = Dot(d, d);
+            if (dist2 >= best) continue;
+            const Area* next = reinterpret_cast<const Area*>(static_cast<uintptr_t>(current->Edges()[i].link_0));
+            if (!next || ExclusionBlocked(*next, filter) || InclusionBlocked(*next, filter)) {
+                best = dist2;
+                clear = false;
+                wallPoint = onEdge;
+            } else if (VisitStamp(*next) != stamp) {
+                queue.push_back(next);
+                SetVisitStamp(Mutable(*next), stamp);
+            }
+        }
+    }
+    stamps->stampTaken_1C = 0;
+    return clear;
+}
+
 }  // namespace navpower::edgewalk
+

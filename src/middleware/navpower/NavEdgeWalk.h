@@ -164,4 +164,12 @@ void Walk(const Area* area, const Vec3& start, const Vec3& direction, uint32_t u
           const spatial::AreaFilter& filter, const WalkMode& mode, PlaneWalk& walk,
           spatial::PodArray<WalkRecord>* records, float maxLength);
 
+// Flood fill from `area` (which must itself pass `filter`) through enterable neighbours,
+// looking for the nearest wall within `maxDistance` of `point`: an edge without a
+// neighbour, or into an area the filter rejects. Returns true when there is none; otherwise
+// `wallPoint` receives the nearest point on such an edge. False as well when `area` is
+// null or rejected.
+bool FindNearestWall(const Area* area, const Vec3& point, const spatial::AreaFilter& filter, Vec3& wallPoint,
+                     float maxDistance);
+
 }  // namespace navpower::edgewalk

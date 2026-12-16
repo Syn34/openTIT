@@ -3,6 +3,8 @@
 
 #include <algorithm>
 
+#include "middleware/havok/hkCollisionAgents.h"
+#include "middleware/havok/hkConstraintOwner.h"
 #include "middleware/havok/hkEntityTargets.h"
 #include "middleware/havok/hkWorldQueries.h"
 #include "sly/physics/PhysicsWorld.h"
@@ -120,6 +122,42 @@ void ReportContactMgr::removeToi(ConstraintOwner& owner, ContactPointProperties&
     event.m_contactPointProperties = &properties;
     event.m_constraintOwner = &owner;
     fireRemoved(event);
+}
+
+// @func 0x0097DD90 hkpReportContactMgr::addToi
+int ReportContactMgr::addToi(const CdBody& a, const CdBody& b, const ProcessCollisionInput& input,
+                             ProcessCollisionOutput& output, float toi, ContactPoint& point, const void* gskCache,
+                             float& projectedVelocity, ContactPointProperties& propertiesOut)
+{
+    // A fresh point: only the "new" flag set in the material flags.
+    std::fill(std::begin(propertiesOut.pad0) + 0xC, std::end(propertiesOut.pad0), std::uint8_t(0));
+    propertiesOut.m_flags = 1;
+
+    ContactPointAddedEvent event;
+    event.m_bodyA = &a;
+    event.m_bodyB = &b;
+    event.m_type = ContactPointAddedEvent::TypeToi;
+    event.m_contactPoint = &point;
+    event.m_gskCache = gskCache;
+    event.m_contactPointProperties = &propertiesOut;
+    event.m_projectedVelocity = projectedVelocity;
+    event.m_internalContactMgr = this;
+    event.m_collisionInput = &input;
+    event.m_collisionOutput = &output;
+    event.m_toiTime = toi;
+
+    WorldCallbackUtil::fireContactPointAdded(*m_world, event);
+    if (hasContactListeners(m_entityA))
+        EntityCallbackUtil::fireContactPointAdded(m_entityA, event);
+    if (hasContactListeners(m_entityB))
+        EntityCallbackUtil::fireContactPointAdded(m_entityB, event);
+
+    if (event.m_status == ContactPointAddedEvent::Reject) {
+        removeToi(*output.constraintOwner, propertiesOut);
+        return event.m_status;
+    }
+    projectedVelocity = event.m_projectedVelocity;
+    return event.m_status;
 }
 
 } // namespace hk

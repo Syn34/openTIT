@@ -398,20 +398,20 @@ TargetPair::TargetPair(navpower::Space* space, uint32_t layer, const replay::Pat
       resolvedSecondArea_90(nullptr),
       secondStamp_94(g_staleTargetStamp),
       pathStamp_D8(g_staleTargetStamp),
-      field_EC(0),
-      field_100(0),
-      mode_104(2),
-      value_108(g_targetPairDefault),
-      flag_10C(0),
-      flag_10D(0),
+      markersStamp_EC(0),
+      cornersStamp_100(0),
+      cornerMax_104(2),
+      cornerDistance_108(g_targetPairDefault),
+      cornerEveryBoundary_10C(0),
+      cornerIncludeStart_10D(0),
       pathGraphVersion_110(0) {
     list_98.category = pathAreas_A8.category = pathSteps_B8.category = r13::g_wordArrayCategory;
-    pathLinks_C8.category = markers_DC.category = list_F0.category = r13::g_wordArrayCategory;
+    pathLinks_C8.category = markers_DC.category = corners_F0.category = r13::g_wordArrayCategory;
 }
 
 // @func 0x00649004 TargetPair::~TargetPair
 TargetPair::~TargetPair() {
-    list_F0.Release();
+    corners_F0.Release();
     markers_DC.Release();
     // Path links and steps hold counted link references (dropped last entry first).
     for (int32_t i = pathLinks_C8.count - 1; i >= 0; --i) {
@@ -563,8 +563,8 @@ WalkerBehavior::WalkerBehavior(const uint8_t* start, BehaviourAgent* agent) : ag
     const Vec3 def = small::g_defaultVector;
     field_20 = field_30 = field_3C = field_4C = def;
     field_158 = field_170 = field_17C = field_188 = def;
-    list_5C.category = list_244.category = list_254.category = g_behaviourCategory;
-    list_2B4.category = list_2C4.category = g_behaviourCategory;
+    list_5C.category = blockedHeadings_244.category = headingSamples_254.category = g_behaviourCategory;
+    coneRecords_2B4.category = probeRecords_2C4.category = g_behaviourCategory;
     range_9C.Init();
     if (agent_4->repulsor_60) agent_4->repulsor_60->field_70 = 0;
 }
@@ -587,10 +587,10 @@ WalkerBehavior::~WalkerBehavior() {
     list_5C.Release();
     if (buffer_264) r8::Memory().Free(buffer_264);
     buffer_264 = nullptr;
-    list_2C4.Release();
-    list_2B4.Release();
-    list_254.Release();
-    list_244.Release();
+    probeRecords_2C4.Release();
+    coneRecords_2B4.Release();
+    headingSamples_254.Release();
+    blockedHeadings_244.Release();
     if (buffer_110) r8::Memory().Free(buffer_110);
     for (WalkerSlot* slot : {&slotB_E0, &slotA_B8}) {
         if (slot->proxy_20) ReleaseWeakProxy(slot->proxy_20);
@@ -646,7 +646,7 @@ void WalkerBehavior::SetState(int32_t state) {
         field_154 = 0.0f;
         if (state_120 != 2 && state_120 != 3) {
             flag_150 = 1;
-            field_214 = 0.0f;
+            travelled_214 = 0.0f;
         }
     }
     field_21C = 0.0f;

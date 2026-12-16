@@ -342,6 +342,12 @@ public:
     void OnHitCategory2(EntityHitRecord& hit) override;
     void OnHitCategory3(EntityHitRecord& hit) override;
     void OnHitCategory4(EntityHitRecord& hit) override;
+    // Slot 88 (0x00179460): the scripted damage. An alter ego of definition
+    // 0xAA3315A3 killed by the Bentley ship (type bit 10) drops a pickup at
+    // a free spot near it that the camera sees ("AlterEgoBit" for ship part
+    // levels 2-6, "AlterEgoMegabit" below); any other death fades it out
+    // (alterFlags bit 15). True while health is left.
+    bool Damage(float amount, Entity* source, uint32_t type) override;
     float ProjectileDamageScale() const override;     // slot 89
     // Slot 76: only in alter state 1; kind 4 needs a body with mass.
     bool CanInteractWith(Entity* other, int kind, float* priority = nullptr) override;   // slot 76
@@ -1170,6 +1176,18 @@ public:
     // Starts the return-treasure microgame with `carrier` holding the
     // treasure at its definition's carry point (0x002025B0).
     void BeginReturnTreasure(Entity* carrier);
+    // Slot 99 (0x00202810): the item's own target states, then the base.
+    // 5 (fly to the holder): the body leaves the world, field_240 keeps the
+    // squared distance to the holder's carry point and field_244 the square
+    // of the holder's smallest slot 72 extent (the collect radius); the
+    // flight starts towards the carry point, lifted by the definition's
+    // field_1A4 and turned by random Euler angles between field_130 and
+    // field_140. 7 (blend onto the holder): the item is attached to the
+    // holder (bone or object of definition field_190) where it is now, and
+    // the link then blends to the definition's rotation and carry point
+    // along a Bezier lifted by field_180. 6: the body leaves the world.
+    // States below 5 let go of the linked entity.
+    void SetTargetState(int32_t state, uint32_t arg) override;
     // "Yes" answer of the prompt (0x002027B0).
     static void OnReturnPromptYes(void* treasure);
 
@@ -1272,13 +1290,41 @@ public:
     // Slot 95: the state of layer 0; slot 97 asks slot 95.
     virtual int GetTargetState();
     virtual int GetTargetState97();
-    // Slot 96: called after a state change (0x001947B0, not ported).
+    // Slot 96: called after a state change (0x001947B0). Entering state 1
+    // without a body builds the target's capsule (see TargetableBCreateBody;
+    // radius field_208, bottom field_208 - field_20C + 0.3, keyframed when
+    // field_1EC is zero) in its own collision group on layer 9, owned by
+    // this entity, lifts the world object by field_20C, places entity and
+    // body there at rest, puts the body into the world, tells the skin's
+    // shots the group and layer, and remembers the spot in field_230. State
+    // 3 puts the body back on the restore transform and turns the heading
+    // (and the wanted heading) to the entity's facing, then state 2 follows
+    // (at once without a body). States 1 and 3 clear the state history.
     virtual void OnTargetStateChanged();
     // Slot 4: a target flagged to blow up kills itself (credited to the
     // player); dead targets in state 2 move on to 6. While the race HUD is
     // not holding everyone, states 0 -> 1, 3 -> 2, and state 2 drives (with
     // the grow-in scale running); then the scripted entity update.
     bool Update(float dt) override;
+    // Slot 5 (0x001936E8): the scripted post-update, then (unless the race
+    // HUD holds everyone, which only counts pausedTime) by target state:
+    // 3 -> 2, 4 -> 3, 7 ends the update. State 2: a stacked target shows up
+    // 0.1 s after entering the state; one that fell 50 units below its
+    // spawn height for over a second dies (credited to player 0); after 4 s
+    // a body that fell below -200 or (unstacked) rose a unit above the
+    // camera stops updating, hidden; the body leaves the world beyond 15
+    // units from the minigame's height and comes back within; the pending
+    // "active" script state (0x80F43146) plays; after the definition's
+    // lifetime (field_C0) state 4 follows, else the target sits on its
+    // stack, aims its turret (unless a child forbids it, record field_34)
+    // and keeps full health while a child shields it. State 8 (dead): the
+    // entity takes its object's local transform, enters state 6 and tells
+    // its AI (command 0x001FF464). State 6 stays hidden while the script's
+    // "Destroy" state (0x879F2BDA) plays, then state 7.
+    bool PostUpdate(float dt) override;
+    float pausedTime = 0.0f;                 // 0x190 time the race HUD held the target
+    float aliveTime = 0.0f;                  // 0x194 time in state 2 (against the definition's lifetime)
+    bool activeScriptPending = false;        // 0x1B0 the script still has to enter 0x80F43146
     // State 2: drives the body toward the wanted heading at the throttle
     // (0x00195440).
     void UpdateDriving(float dt);

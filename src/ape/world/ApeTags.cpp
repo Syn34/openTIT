@@ -16,6 +16,7 @@ namespace {
 
 constexpr uint32_t kTag2Chunk = iff::MakeId('T', 'A', 'G', '2');
 constexpr uint32_t kTaggChunk = iff::MakeId('T', 'A', 'G', 'G');
+constexpr uint32_t kAtagChunk = iff::MakeId('A', 'T', 'A', 'G');
 
 // Shared cache of tables (0x01164DE8): groups of (key, table) pairs, both
 // levels kept as arrays. NOTE: the code that fills it is not ported; only
@@ -194,11 +195,127 @@ int Tag2ChunkHandler(iff::IffReader* reader, void* arg)
     return 1;
 }
 
-// NOTE: 'ATAG' (0x00563808, older packed form built through 0x00563368)
-// is not ported yet; it is left unregistered.
+namespace {
+
+// The older 'ATAG' chunk holds several tables in one directory form
+// (little-endian words):
+//   [table count] [per table: id, offset of the table]
+//   table: [entry count] [per entry: key, offset of the value, type]
+// and the values of each table after its entries, running up to the next
+// table's first value (the last table's up to the end of the chunk).
+class AtagChunk {
+public:
+    explicit AtagChunk(std::vector<uint8_t> bytes) : m_bytes(std::move(bytes)) {}
+
+    uint32_t TableCount() const { return Word(0); }
+    uint32_t TableId(uint32_t table) const { return Word(4 + table * 8); }
+    uint32_t EntryCount(uint32_t table) const { return Word(TableOffset(table)); }
+    uint32_t Key(uint32_t table, uint32_t entry) const { return Word(EntryAt(table, entry)); }
+    uint32_t ValueOffset(uint32_t table, uint32_t entry) const { return Word(EntryAt(table, entry) + 4); }
+
+    // The value bytes of a table.
+    // @func 0x007A4874 AtagChunk::Values
+    const uint8_t* Values(uint32_t table, uint32_t& size) const
+    {
+        size = 0;
+        if (EntryCount(table) == 0)
+            return nullptr;
+        const uint32_t first = ValueOffset(table, 0);
+        const uint32_t end = table + 1 == TableCount() ? uint32_t(m_bytes.size()) : ValueOffset(table + 1, 0);
+        size = end - first;
+        return m_bytes.data() + first;
+    }
+
+private:
+    uint32_t TableOffset(uint32_t table) const { return Word(8 + table * 8); }
+    uint32_t EntryAt(uint32_t table, uint32_t entry) const { return TableOffset(table) + 4 + entry * 12; }
+    uint32_t Word(uint32_t at) const
+    {
+        if (at + 4 > m_bytes.size())
+            return 0;
+        return uint32_t(m_bytes[at]) | (uint32_t(m_bytes[at + 1]) << 8) | (uint32_t(m_bytes[at + 2]) << 16) |
+               (uint32_t(m_bytes[at + 3]) << 24);
+    }
+
+    std::vector<uint8_t> m_bytes;
+};
+
+// Packs one table of an 'ATAG' chunk the way TAG2 tables are stored: keys,
+// value offsets (relative to the table's first value), values, each part
+// 4-byte aligned; the packed bytes are taken from the memory stack.
+// @func 0x00563368 PackAtagTable
+void PackAtagTable(const AtagChunk& chunk, uint32_t table, ApeTagHeader& header, uint32_t& packedSize,
+                   void*& packed)
+{
+    const uint32_t count = chunk.EntryCount(table);
+    uint32_t valuesSize = 0;
+    const uint8_t* values = chunk.Values(table, valuesSize);
+    std::vector<uint32_t> keys(count);
+    std::vector<uint16_t> offsets(count);
+    const uint32_t firstValue = count ? chunk.ValueOffset(table, 0) : 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        keys[i] = chunk.Key(table, i);
+        offsets[i] = uint16_t(chunk.ValueOffset(table, i) - firstValue);
+    }
+
+    const uint32_t keysSize = (count * 4 + 3) & ~3u;
+    const uint32_t offsetsSize = (count * 2 + 3) & ~3u;
+    header = ApeTagHeader{};
+    header.id = chunk.TableId(table);
+    header.field_04 = 0;
+    header.count = uint16_t(count);
+    header.keysOffset = 0;
+    header.valueOffsetsOffset = uint16_t(keysSize);
+    header.valuesOffset = uint16_t(keysSize + offsetsSize);
+    packedSize = keysSize + offsetsSize + valuesSize;
+    packed = nullptr;
+    if (packedSize == 0)
+        return;
+    auto* bytes = static_cast<uint8_t*>(GetMemStack()->Alloc(packedSize));
+    std::memset(bytes, 0, keysSize + offsetsSize);
+    std::memcpy(bytes + header.keysOffset, keys.data(), count * 4);
+    std::memcpy(bytes + header.valueOffsetsOffset, offsets.data(), count * 2);
+    if (valuesSize)
+        std::memcpy(bytes + header.valuesOffset, values, valuesSize);
+    packed = bytes;
+}
+
+} // namespace
+
+// Every table of the chunk, last first, is packed and appended to the
+// object's tag block (created on first use).
+// @func 0x00563808 AtagChunkHandler
+int AtagChunkHandler(iff::IffReader* reader, void* arg)
+{
+    auto* object = static_cast<ApeBase*>(arg);
+    std::vector<uint8_t> bytes(reader->GetChunkRemaining());
+    reader->Read(bytes.data(), uint32_t(bytes.size()));
+    const AtagChunk chunk(std::move(bytes));
+
+    for (uint32_t table = chunk.TableCount(); table-- > 0;) {
+        ApeTagHeader header;
+        uint32_t packedSize = 0;
+        void* packed = nullptr;
+        PackAtagTable(chunk, table, header, packedSize, packed);
+        auto* tagData = new ApeTagData();
+        tagData->Init(header, packed, packedSize);
+        if (packed)
+            GetMemStack()->Free(packed);
+        if (!object->GetTags()) {
+            auto* block = new ApeTagBlock();
+            object->SetTags(block);
+            block->Release();
+        }
+        object->GetTags()->Add(tagData);
+        tagData->Release();
+    }
+    return 1;
+}
+
 // @func 0x00559310 InitTagSystem
 bool InitTagSystem()
 {
+    iff::RegisterChunkHandler(kAtagChunk, AtagChunkHandler, 0, nullptr, 0);
     iff::RegisterChunkHandler(kTag2Chunk, Tag2ChunkHandler, 0, nullptr, 0);
     iff::RegisterChunkHandler(kTaggChunk, iff::TaggChunkHandler, 0, nullptr, 0);
     s_tagCache = std::make_unique<std::vector<std::pair<uint32_t, TagCacheGroup*>>>();

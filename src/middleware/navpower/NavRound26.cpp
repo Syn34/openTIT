@@ -29,16 +29,16 @@ void CornerToWorld(WorldCorner* out, const LocalCorner& in, const navpower::Spac
 }
 
 // @func 0x00644BB8 AppendCorner
-void AppendCorner(const PathPoint& point, float* distance, const small::Vec3& start,
-                  const spatial::PodArray<spaces::Trackable*>& stepAreas,
-                  const spatial::PodArray<PathStepLink>& stepLinks, spatial::PodArray<LocalCorner>& out) {
+void AppendCorner(const r23::PathMarker& marker, float* distance, const small::Vec3& start,
+                  const spatial::PodArray<uint32_t>& areas, const spatial::PodArray<r23::PathStep>& steps,
+                  spatial::PodArray<LocalCorner>& out) {
     LocalCorner corner{};
-    corner.position_0 = point.position_0;
-    corner.flag_C = point.type_1C == 4;
-    corner.kind_10 = point.type_1C == 2 ? 1 : (point.type_1C == 3 ? 2 : 0);
-    const CornerLink* const* link = stepLinks.data[point.step_18].link_28;
-    corner.link_14 = link ? *link : nullptr;
-    corner.area_18 = stepAreas.data[point.step_18];
+    corner.position_0 = marker.point_0;
+    corner.flag_C = marker.word_1C == r23::kMarkerEnd;
+    corner.kind_10 = marker.word_1C == r23::kMarkerLinkEntry ? 1 : (marker.word_1C == r23::kMarkerLinkExit ? 2 : 0);
+    const refs::RefBlock* link = steps.data[marker.step_18].link_28;
+    corner.link_14 = link ? reinterpret_cast<const CornerLink*>(link->object_0) : nullptr;
+    corner.area_18 = reinterpret_cast<spaces::Trackable*>(static_cast<uintptr_t>(areas.data[marker.step_18]));
     out.PushBack(corner);
     auto length = [](const small::Vec3& a, const small::Vec3& b) {
         const float dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;

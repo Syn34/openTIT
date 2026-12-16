@@ -10,6 +10,7 @@
 #include "middleware/navpower/NavSpace.h"
 
 namespace navpower { struct Mover; }
+namespace navpower::r23 { struct PathMarker; struct PathStep; }
 
 namespace navpower::r26 {
 
@@ -56,23 +57,12 @@ struct WorldCorner {
     spaces::AreaRef area_18;
     bool oneWayLink_20 = false;
 };
-// A point of a planned path (planner output) and the per-step link record it indexes.
-struct PathPoint {
-    small::Vec3 position_0;
-    uint8_t pad_C[0x18 - 0xC];
-    int32_t step_18;     // index into the step arrays
-    int32_t type_1C;     // 2 / 3: link entry / exit, 4: flagged corner
-};
-struct PathStepLink {    // 0x48 bytes
-    uint8_t pad_0[0x28];
-    const CornerLink* const* link_28;  // weak reference to the link crossed (or null)
-    uint8_t pad_2C[0x48 - 0x2C];
-};
-// Appends `point` as a corner (area and link from its step) and adds the length of the new
-// leg (from `start` for the first corner) to *distance.
-void AppendCorner(const PathPoint& point, float* distance, const small::Vec3& start,
-                  const spatial::PodArray<spaces::Trackable*>& stepAreas,
-                  const spatial::PodArray<PathStepLink>& stepLinks, spatial::PodArray<LocalCorner>& out);
+// Appends path marker `marker` as a corner (its area from the path's area chain, its link
+// from the marker's step) and adds the length of the new leg (from `start` for the first
+// corner) to *distance.
+void AppendCorner(const r23::PathMarker& marker, float* distance, const small::Vec3& start,
+                  const spatial::PodArray<uint32_t>& areas, const spatial::PodArray<r23::PathStep>& steps,
+                  spatial::PodArray<LocalCorner>& out);
 
 // Converts a corner of `space` to world space for the client.
 void CornerToWorld(WorldCorner* out, const LocalCorner& in, const navpower::Space& space);

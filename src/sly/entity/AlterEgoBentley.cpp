@@ -6,6 +6,15 @@
 #include "sly/entity/CharacterHooks.h"
 #include "sly/entity/PropEntities.h"
 #include "sly/entity/GameEntityHooks.h"
+#include "sly/entity/EntityHits.h"
+#include "sly/entity/PhysicalEntity.h"
+#include "sly/entity/ScriptedEntity.h"
+#include "sly/game/SlyGame.h"
+#include "sly/physics/PhysicsQuery.h"
+#include "sly/physics/PhysicsWorld.h"
+#include "ape/world/ApeObj.h"
+#include "ape/world/ApeSkeleton.h"
+#include <cmath>
 
 namespace sly {
 namespace entity {
@@ -191,6 +200,100 @@ void AlterEgoBentleyScriptStateA::Exit(void* owner)
     SetAnimScriptKeepAlive(instance, false);
     instance->SetStateAndUpdate(kState_Destroy);
     script = nullptr;
+}
+
+namespace {
+constexpr uint32_t kBone_Orbit = 0x8C73DFA9u;        // NOTE: bone name unknown
+constexpr uint32_t kVar_OrbitMatrix = 0x001E8ECCu;   // matrix variable following the point
+constexpr uint32_t kVar_OrbitObject = 0x000132BFu;   // object shown while the owner has flag 0x80
+constexpr uint32_t kReaction_Orbit = 0x0020EE36u;
+// Definition whose entities take the knockback without damage.
+constexpr uint32_t kDef_OrbitImmune = 0x659234F5u;
+constexpr float kOrbitHitDamage = 100.0f;
+// The broadphase box around the point (half size) and the squared distance
+// a body's centre may be from the point.
+constexpr float kOrbitBoxHalf = 1.0f;
+constexpr float kOrbitReachSq = 100.0f;
+constexpr int kMaxOrbitBodies = 64;
+} // namespace
+
+// @func 0x0016DDC0 AlterEgoBentleyScriptStateA::Update
+void AlterEgoBentleyScriptStateA::Update(void* owner, float dt)
+{
+    CompoundEntity* bentley = OwnerOf(owner);
+    time += dt;
+    if (time > period)
+        time -= period;
+
+    // The owner's frame, placed at the bone when there is one.
+    ape::Matrix34 frame = bentley->transform;
+    if (ape::world::ApeSkeletonBone* bone = bentley->GetBoneByName(kBone_Orbit)) {
+        ape::Matrix34 boneWorld;
+        ape::world::Matrix34Mul(boneWorld, *bone->model, bentley->transform);
+        frame.translation = boneWorld.translation;
+    }
+    const float angle = 6.283f * time * field_18 / period;
+    ape::Vec3 point = frame.translation;
+    point.x += std::cos(angle) * strength;
+    point.y += std::sin(angle) * strength;
+
+    auto* instance = static_cast<ape::ApeAnimScriptInstance*>(script);
+    if (!instance) {
+        Enter(owner);
+        return;
+    }
+    if (ape::ApeAnimScriptVar* var = instance->FindVar(kVar_OrbitMatrix)) {
+        if (var->GetType() == ape::AnimScriptVarType::Matrix) {
+            ape::Matrix34 placed = frame;
+            placed.translation = {point.x, point.y, point.z, frame.translation.pad};
+            static_cast<ape::ApeAnimScriptMatrixVar*>(var)->SetMatrix(placed);
+        }
+    }
+    ape::world::ApeObj* marker = nullptr;
+    if (ape::ApeAnimScriptVar* var = instance->FindVar(kVar_OrbitObject)) {
+        if (var->GetType() == ape::AnimScriptVarType::Object)
+            marker = static_cast<ape::ApeAnimScriptObjectVar*>(var)->GetSceneObject();
+    }
+    if (marker)
+        marker->SetVisible(bentley->IsFlag80Set(), true);
+
+    entity::EntityHitRecord hit;
+    hit.SetKnockback(bentley, kReaction_Orbit, 0, false, ape::Vec3{0.0f, 1.0f, 0.0f, 0.0f}, kOrbitHitDamage, 0.0f);
+
+    // The other player's Bentley (two players) is spared and forgets the
+    // bodies of killed entities too.
+    CompoundEntity* partner = nullptr;
+    if (g_game->localPlayerCount != 1)
+        partner = static_cast<CompoundEntity*>(g_game->Player(1 - bentley->playerIndex).character);
+
+    const ape::Vec3 reach = {point.x - kOrbitBoxHalf, point.y - kOrbitBoxHalf, point.z - kOrbitBoxHalf, 0.0f};
+    const ape::Vec3 reachMax = {point.x + kOrbitBoxHalf, point.y + kOrbitBoxHalf, point.z + kOrbitBoxHalf, 0.0f};
+    physics::WorldObject* bodies[kMaxOrbitBodies];
+    const int count = physics::QueryAabbObjects(reach, reachMax, bodies, kMaxOrbitBodies, false);
+    for (int i = 0; i < count; ++i) {
+        physics::Body* body = bodies[i]->AsBody();
+        if (!body)
+            continue;
+        Entity* other = reinterpret_cast<Entity*>(uintptr_t(body->GetProperty(physics::kProp_OwnerPtr)));
+        if (!other || !other->HasTypeBit(1) || other == bentley || other == partner)
+            continue;
+        // Physical entities thrown by this Bentley are not hit.
+        if (other->HasTypeBit(13) && static_cast<PhysicalEntity*>(other)->owner == bentley)
+            continue;
+        const ape::Vec3& at = body->Position();
+        const float dx = at.x - point.x, dy = at.y - point.y, dz = at.z - point.z;
+        const float distSq = dx * dx + dy * dy + dz * dz;
+        if (!(distSq > 0.0f) || !(distSq < kOrbitReachSq))
+            continue;
+        auto* target = static_cast<ScriptedEntity*>(other);
+        hit.data.knock.amount = (target->def && target->def->nameHash == kDef_OrbitImmune) ? 0.0f : kOrbitHitDamage;
+        target->OnHitCategory3(hit);
+        if (target->health <= 0.0f) {
+            bentley->ForgetHavokObject(bodies[i]);
+            if (partner)
+                partner->ForgetHavokObject(bodies[i]);
+        }
+    }
 }
 
 // @func 0x0016E908 AlterEgoBentleyScriptStateB::Enter

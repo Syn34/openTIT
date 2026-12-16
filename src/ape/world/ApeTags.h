@@ -88,6 +88,8 @@ void AssignTagBlock(ApeTagBlock*& slot, ApeTagBlock* value);
 
 // Chunk handler for "TAG2": `arg` is the object (ApeBase) being loaded.
 int Tag2ChunkHandler(iff::IffReader* reader, void* arg);
+// Handler of the older 'ATAG' chunks (several tables in one chunk).
+int AtagChunkHandler(iff::IffReader* reader, void* arg);
 
 // Typed reads of parameter 'key' from table 'set' of a block (set < 0:
 // none). Each returns true and fills 'out' when the key is present.

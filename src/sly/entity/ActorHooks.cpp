@@ -1,5 +1,6 @@
 // openTIT - Stubs for the calls out of the actor classes (see ActorHooks.h).
 #include "sly/entity/ActorHooks.h"
+#include "sly/entity/ActorEntities.h"
 #include "sly/components/WeaponComponent.h"
 #include "sly/components/BallRoll.h"
 #include "sly/components/ProjectorComponent.h"
@@ -61,8 +62,14 @@ bool SkinLaunchDirection(EntityComponent* skin, ape::Vec3& direction)
     return static_cast<components::WeaponComponent*>(skin)->LaunchDirection(direction, nullptr);
 }
 
-// TODO(0x0046B5F8 SlyGame::QueueCallback list 3, callback 0x001E9C64)
-void GameWorldQueueSafeCallback(Entity* safe) { (void)safe; }
+// NOTE: the console queues the callback (0x001E9C64 -> Safe::UpdateViewAndTilt)
+// on the game world's list 3 (0x0046B5F8), run after the entity updates; the
+// port has no such list yet and runs it at once.
+void GameWorldQueueSafeCallback(Entity* safe)
+{
+    if (safe)
+        static_cast<Safe*>(safe)->UpdateViewAndTilt();
+}
 
 // Phantoms of the PC physics world (hkpAabbPhantom / hkpSimpleShapePhantom
 // with an hkpBoxShape on the console).

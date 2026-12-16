@@ -27,6 +27,30 @@ struct ContactPointRemovedEvent {
     ConstraintOwner* m_constraintOwner = nullptr;                 // +0x18
 };
 
+struct CdBody;
+struct ProcessCollisionInput;
+struct ProcessCollisionOutput;
+
+// hkpContactPointAddedEvent: a new contact point (here a time of impact) offered to the
+// listeners, which may change its projected velocity or reject it.
+struct ContactPointAddedEvent {
+    enum Type : std::int32_t { TypeToi = 0, TypeManifold = 1 };
+    enum Status : std::int32_t { Accept = 0, Reject = 1 };
+
+    const CdBody* m_bodyA = nullptr;                              // +0x00
+    const CdBody* m_bodyB = nullptr;                              // +0x04
+    Type m_type = TypeToi;                                        // +0x08
+    ContactPoint* m_contactPoint = nullptr;                       // +0x10
+    const void* m_gskCache = nullptr;                             // +0x14
+    ContactPointProperties* m_contactPointProperties = nullptr;   // +0x18
+    float m_projectedVelocity = 0.0f;                             // +0x1C
+    Status m_status = Accept;                                     // +0x20
+    const void* m_internalContactMgr = nullptr;                   // +0x24
+    const ProcessCollisionInput* m_collisionInput = nullptr;      // +0x28
+    ProcessCollisionOutput* m_collisionOutput = nullptr;          // +0x2C
+    float m_toiTime = 0.0f;                                       // +0x30 TOI events only
+};
+
 // hkpToiEvent: the earliest time of impact of a step, as the contact manager is told.
 struct ToiEvent {
     float m_time = 0.0f;                                  // +0x00
@@ -71,6 +95,11 @@ public:
 
     void removeContactPoint(std::uint16_t id, ConstraintOwner& owner);
     void removeToi(ConstraintOwner& owner, ContactPointProperties& properties);
+    // Offers a time of impact to the world's and the entities' listeners: 0 when they keep
+    // it (projectedVelocity takes their value), 1 when one rejected it (it is removed again).
+    int addToi(const CdBody& a, const CdBody& b, const ProcessCollisionInput& input, ProcessCollisionOutput& output,
+               float toi, ContactPoint& point, const void* gskCache, float& projectedVelocity,
+               ContactPointProperties& propertiesOut);
     // Reports the pair's points of this step, unless the entities' callback delay says
     // to skip it.
     void processContact(const Collidable& collA, const Collidable& collB, ProcessCollisionData& data);

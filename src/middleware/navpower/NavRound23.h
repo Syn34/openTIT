@@ -9,6 +9,10 @@
 #include "middleware/navpower/NavArea.h"
 
 namespace navpower { struct Space; }
+namespace navpower::sap { struct Body; }
+namespace navpower::r26 { struct LocalCorner; struct CornerLink; }
+namespace navpower::spaces { struct Trackable; }
+namespace navpower::edgewalk { struct EdgeRef; }
 namespace navpower::r22 { struct LinkUsage; }
 namespace navpower::r13 { struct CopiedWordArray; }
 namespace navpower::r23 { struct PathCostSample; }
@@ -355,10 +359,21 @@ void ReleaseWeakProxy(WeakProxy* proxy);
 // storage); PushBack appends a counted copy of `area` (which may live in the list itself).
 void ReservePathAreas(spatial::PodArray<WeakProxy*>& list, int32_t capacity);
 void PushPathArea(spatial::PodArray<WeakProxy*>& list, WeakProxy* const& area);
+// Takes / gives back one counted hold of a path area entry (the proxy's holder count and
+// the area's user count).
+void HoldPathArea(WeakProxy* area);
+void DropPathArea(WeakProxy* area);
 WeakProxy* AcquireWeakProxy(WeakTarget* target);  // creates the proxy on first use
 
 // A target point plus the object it belongs to, with the owner's change counter value at
 // the time it was last set.
+// What NextCorners is asked for (the client's CalculateNextNCorners arguments).
+struct CornerRequest {
+    int32_t maxCorners_0;
+    float maxDistance_4;              // corners stop once the path is this long
+    uint8_t everyAreaBoundary_8;      // add a corner where the path crosses each area edge
+    uint8_t includeStart_9;           // the start point is the first corner
+};
 struct TrackedTarget {
     Vec3 point_0;
     WeakProxy* object_C;
@@ -372,7 +387,7 @@ extern const uint8_t g_defaultTargetFlags[3];  // NOTE: NavPower global 0x011AD1
 struct PathStep {
     Vec3 entry_0;               // where the step starts
     Vec3 exit_C;                // where it ends
-    Vec3 normal_18;             // plane normal of the step's area
+    Vec3 direction_18;          // unit direction from entry_0 to exit_C (zero when they meet)
     int32_t kind_24;            // NOTE: 1 restarts the unfolded frame (see UnfoldPathStep)
     refs::RefBlock* link_28;    // link taken by the step (counted), or null
     uint32_t flags_2C;          // top four bits: step flags (copied when steps shift)
@@ -383,11 +398,15 @@ struct PathStep {
 void ReservePathSteps(spatial::PodArray<PathStep>& list, int32_t capacity);
 void PushPathStep(spatial::PodArray<PathStep>& list, const PathStep& step);
 // A point of interest on the planned path, owned by the step `step_18` steps ahead.
+// Marker kinds (word_1C): the corner at a step's exit end / entry end that the path turns
+// around, a custom link's entry and exit, and the end of the funnel (the goal or the
+// closest point of a link step's crossing).
+enum : uint32_t { kMarkerExitCorner = 0, kMarkerEntryCorner = 1, kMarkerLinkEntry = 2, kMarkerLinkExit = 3, kMarkerEnd = 4 };
 struct PathMarker {
-    Vec3 point_0;
-    Vec3 vector_C;
+    Vec3 point_0;     // world (space-local) position
+    Vec3 vector_C;    // position in the unfolded path frame
     int32_t step_18;
-    uint32_t word_1C;
+    uint32_t word_1C; // marker kind (kMarker*)
 };
 // A link taken by the planned path (counted) and a per-link word.
 struct PathLink {
@@ -440,12 +459,14 @@ struct TargetPair {
     spatial::PodArray<PathLink> pathLinks_C8;
     uint32_t pathStamp_D8;
     spatial::PodArray<PathMarker> markers_DC;
-    uint32_t field_EC;
-    spatial::PodArray<uint32_t> list_F0;  // NOTE: plain words, purpose unknown
-    uint32_t field_100;
-    int32_t mode_104;                   // starts at 2
-    float value_108;
-    uint8_t flag_10C, flag_10D;
+    uint32_t markersStamp_EC;           // version markers_DC were built at
+    // Corners handed out by NextCorners, the version they were made at and the request
+    // they answer (maxCorners/maxDistance/everyAreaBoundary/includeStart).
+    spatial::PodArray<r26::LocalCorner> corners_F0;
+    uint32_t cornersStamp_100;
+    int32_t cornerMax_104;              // starts at 2
+    float cornerDistance_108;
+    uint8_t cornerEveryBoundary_10C, cornerIncludeStart_10D;
     uint64_t pathGraphVersion_110;  // layer graph-set version the path was built against
 
     // Sets the three option flags; a change bumps the version (stamp_3C).
@@ -488,6 +509,25 @@ struct TargetPair {
     int32_t HasPath();
     // UpdatePath, then the first link the path takes (null when it takes none).
     struct LinkHalf* NextPathLink();
+    // The next corners of the path (space local) for `request`: rebuilds the path markers
+    // (markers_DC) when the path changed or they no longer reach far enough, shifts them
+    // when only the start moved, and caches the corners per request. Null without a path.
+    const spatial::PodArray<r26::LocalCorner>* NextCorners(const CornerRequest& request);
+    // The point `distance` along the corner path from the agent (direction_1C: of the path
+    // segment it lies on). It stops early at a link corner (kind 1) with `stopAtLink`, and
+    // at the path's end (kind 2). False when there is no corner path.
+    struct PathSample {
+        Vec3 position_0;
+        int32_t kind_C;                 // 0 on the path, 1 at a link, 2 at the end
+        spaces::Trackable* area_10;     // area of the corner after the point (or the end)
+        const r26::CornerLink* link_14; // the link reached
+        float distance_18;              // path length to the point
+        Vec3 direction_1C;
+    };
+    bool PointAlongPath(float distance, bool stopAtLink, PathSample& out);
+    // Brings pathAreas_A8 in line with list_98 (one weak, counted hold per area) after the
+    // area chain was edited in place.
+    void SyncPathAreas();
 private:
     bool CachedPathValid(const area::Area* firstArea, const area::Area* secondArea) const;
     void Set(TrackedTarget& target, const Vec3& point, WeakTarget* object);
@@ -563,6 +603,90 @@ void FindPlaneExitEdge(const area::Area& area, const Plane& plane, spatial::Area
 // methods ported so far live on the bfxWalkerBehavior view in NavTrivialVirtuals.h.
 // Field names keep their offsets; most purposes are not known yet.
 struct BehaviourAgent;
+// Walker globals (NavPower data at 0x011AE4F0): how far ahead the walker asks for path
+// corners, and the debug drawing of its steering targets.
+// NOTE: +0 and +4 read like "no bound" sentinels (-FLT_MAX / FLT_MAX): +4 is the corner
+// request's distance, the upper end of the free-heading scan and the "no distance" value
+// the caution check compares against; +0 the lower end of the scan. Runtime values.
+struct WalkerSettings {
+    float lowest_0;
+    float cornerDistance_4;      // NOTE: runtime value; the port uses FLT_MAX
+    float approachColour_14[4];  // box around the approach point
+    float cornerColour_64[4];    // box around the funnel corner
+    Vec3 up_C4;                  // reference up axis for the braking side test (NOTE: runtime value)
+    uint8_t drawTargets_120;
+};
+extern WalkerSettings g_walkerSettings;
+// NOTE: a debug switch of the NavPower system (system +8 -> +0x10 -> +0x20, byte 5) in the
+// original: draws a line from the walker to each flock mate it is drawn towards.
+extern bool g_drawFlockingLines;
+// A blocked range of headings (radians, relative to the current heading) as the free-heading
+// scan reads it: the free gap before entry i runs from entry i-1's `to_0` to entry i's
+// `from_4` (entries in increasing order).
+// A window of headings {upper, lower} (radians).
+struct AngleWindow {
+    float upper;
+    float lower;
+};
+struct HeadingArc {
+    float to_0;
+    float from_4;
+};
+// One sampled heading of the walker's RVO self-check (CheckVelocityObstacles): the
+// heading's angle (radians) and whether a velocity along it stays clear of every obstacle.
+struct HeadingSample {
+    float angle_0;
+    uint32_t free_4;
+};
+// A body as the reciprocal-velocity-obstacle (RVO) step sees it: position, velocity, the
+// three radii it adds up to its reach and the owning mover's id.
+struct RvoBody {
+    Vec3 position_0;
+    Vec3 velocity_C;
+    float radii_18[3];
+    int32_t moverId_24;
+    float Reach() const { return radii_18[0] + radii_18[1] + radii_18[2]; }
+};
+static_assert(sizeof(RvoBody) == 0x28, "RvoBody layout");
+struct RvoBodyList {
+    const RvoBody* data_0;
+    int32_t count_4;
+};
+// Debug record of one obstacle's velocity cone (BuildVelocityObstacles / VelocityConeWindows).
+struct RvoConeRecord {
+    int32_t moverId_0 = -1;
+    uint8_t touched_4 = 0;
+    uint8_t pad_5[3] = {};
+    Vec3 tangentA_8{}, tangentB_14{};  // the cone's tangent points on the obstacle's disc
+    Vec3 apex_20{};                    // the walker's position
+    Vec3 origin_2C{};                  // walker position minus the obstacle's ground velocity
+    float speed_38 = 0.0f;             // the walker's speed (radius of the velocity circle)
+    int32_t windowCount_3C = 0;
+    Vec3 hitStart_40{}, hitEnd_4C{};   // the last window's ends on the cone's edges
+    uint8_t pad_58[0x18] = {};
+    uint8_t flags_70[4] = {};          // [0] a window was found, [1] its ends were recorded
+};
+static_assert(sizeof(RvoConeRecord) == 0x74, "RvoConeRecord layout");
+// Debug record of one heading probe of CheckVelocityObstacles.
+struct RvoProbeRecord {
+    float angleDegrees_0;
+    uint8_t blocked_4, inArc_5;
+    uint8_t pad_6[2];
+    Vec3 obstacle_8;   // last obstacle tested (x, y) at the walker's height
+    Vec3 direction_14; // relative velocity direction (x, y)
+    Vec3 origin_20;    // the walker's position
+    float reach_2C;    // combined reach of walker and obstacle
+};
+static_assert(sizeof(RvoProbeRecord) == 0x30, "RvoProbeRecord layout");
+// A turning circle beside the walker's goal (centre, radius, plane normal).
+struct TurnCircle {
+    Vec3 centre_0;
+    float radius_C;
+    Vec3 normal_10;
+};
+// Radius of the free circle ahead of `point` along `direction` on `area`: half of how far a
+// walk of 2 * `radius` gets (or `radius`), shrunk to the nearest wall around its centre.
+float FreeTurnRadius(const Vec3& point, const Vec3& direction, const area::Area* area, float radius);
 struct WalkerSlot {           // two of these at +0xB8 and +0xE0
     Vec3 vector_0{0, 0, 0};
     int32_t field_C = 4;
@@ -574,6 +698,7 @@ struct WalkerSlot {           // two of these at +0xB8 and +0xE0
     uint8_t flag_24 = 0;
 };
 extern uint32_t g_behaviourCategory;  // NOTE: allocation category at 0x011AE8BC
+struct SteeringObstacleList;
 struct WalkerBehavior : navpower::MoverBehaviour {
     // Restores the contact's facing from the agent's request (the walker may have
     // overridden it) and frees the walker's frames, lists and slot references.
@@ -618,18 +743,29 @@ struct WalkerBehavior : navpower::MoverBehaviour {
     uint32_t field_168 = 0;
     uint8_t flag_16C = 0;
     Vec3 field_170, field_17C, field_188;
-    uint8_t block_194[0x78] = {};
-    int32_t field_20C = -1;
-    uint32_t field_210 = 0;
-    float field_214 = 0.0f, field_218 = 0.5f, field_21C = 0.0f, field_220 = 0.0f;
+    // The last ten positions (ring buffer: newest at recentIndex_20C), used to notice an
+    // agent stuck against an edge while arriving.
+    Vec3 recentPositions_194[10] = {};
+    int32_t recentIndex_20C = -1;
+    int32_t recentCount_210 = 0;
+    float travelled_214 = 0.0f;       // distance walked since the walker (re)started
+    float cornerRefresh_218 = 0.5f;   // seconds until the next corner refresh
+    float field_21C = 0.0f, field_220 = 0.0f;
     float field_224 = -1.0f;
     Vec3 field_228{0, 0, 0};
     float field_234 = 0.0f, field_238 = 0.0f, field_23C = -1.0f;
     uint8_t flag_240 = 0;
-    spatial::PodArray<uint32_t> list_244, list_254;
+    spatial::PodArray<HeadingArc> blockedHeadings_244;
+    spatial::PodArray<HeadingSample> headingSamples_254;  // RVO self-check samples (debug)
     void* buffer_264 = nullptr;  // heap block (freed by the destructor)
-    uint8_t block_268[0x4C] = {};
-    spatial::PodArray<uint32_t> list_2B4, list_2C4;
+    uint8_t cautious_268 = 0;  // an obstacle lies within the stopping distance ahead (CheckCaution)
+    uint8_t block_269[0x17] = {};
+    // The two tangent points of the last approach circle (ApproachPoint): the circle centre
+    // is field_228 and its radius field_234.
+    Vec3 approachTangentA_280{0, 0, 0}, approachTangentB_28C{0, 0, 0};
+    uint8_t block_298[0x1C] = {};
+    spatial::PodArray<RvoConeRecord> coneRecords_2B4;    // debug: per obstacle velocity cones
+    spatial::PodArray<RvoProbeRecord> probeRecords_2C4;  // debug: RVO self-check probes
     // Enters walker state `state`. With a travel facing request (agent facing_6C 0 or 1) the
     // contact's facing follows the state first: state 1 faces field_30 (placed through the
     // current frame when there is one), state 2 the direction of travel, state 3 the arrival
@@ -648,6 +784,20 @@ struct WalkerBehavior : navpower::MoverBehaviour {
     // following the path (state 1 -> 2) or, for state 4, applies the pending facing
     // (facingAfterTurn_140) and goes idle (state 0). The mover's speed reads 0 meanwhile.
     void TurnInPlace(float dt);
+    // Fills `out` with the bodies overlapping the agent's repulsor whose blockage flags
+    // the repulsor's identity triggers, in the unfolded space of the moving frame: bodies
+    // on an area of the frame through that area's transform, others through the current
+    // area's (and only when within reach across the frame's up axis; with the tune's
+    // ignoreUpsideDownMovers, movers whose up points away from ours are left out).
+    // Needs frames_58.
+    void GatherObstacles(spatial::PodArray<struct SteeringObstacle>& out);
+    // While following the path (state 2), decides whether to start arriving (state 3):
+    // within the arrival radius (plus the stopping distance when range_9C.enabled_8) of the
+    // goal field_4C when that is the path's end; or, with `checkProgress`, once within
+    // range_0 of field_30: lined up with the arrival direction field_88 (within 1 degree, or
+    // 5 degrees while turning away from it) or nearly stopped / moving away / (with
+    // `allowStop`) slow. Arrived without a final facing to turn to sets flag_124.
+    void UpdateArrival(bool checkProgress, bool allowStop);
     // Rebuilds the moving frame (frames_58) along the agent's current path up to its first
     // link when the path changed since the frame was built (or always with `force`); drops
     // the frame when there is no path. frameStamp is field_11C.
@@ -682,12 +832,103 @@ struct WalkerBehavior : navpower::MoverBehaviour {
     // origin field_30, up the area's plane normal, forward the arrival direction field_88
     // (taken into that space and flattened onto the plane). Needs frames_58.
     void TargetFrame(small3::Mat44& out) const;
+    // The corner cache (slotA_B8/slotB_E0, count field_108, dirty flag_10C): when dirty,
+    // the next `maxCorners` funnel corners from `position` (window space) through the window
+    // towards `goal` (world), portals inset by a tenth of `clearance`. Returns the count.
+    int32_t UpdateCorners(int32_t maxCorners, const FrameHistory& window, const small3::Segment& goal,
+                          const Vec3& position, float clearance);
+    // The two turning circles of the circular approach to `goal` (window space): left and
+    // right of the target frame's forward axis, each as large as the tune's preferred turning
+    // radius allows without touching a wall.
+    void TurnCircles(const Vec3& goal, TurnCircle& left, TurnCircle& right) const;
+    // Where to head for to reach `goal` (window space). Without the circular approach (or
+    // while the range check runs): `goal` pulled back against the arrival direction by the
+    // stopping distance. Otherwise: the tangent point, from the agent, of the turning circle
+    // on the side the agent comes from (remembered in field_228/field_234 and the tangents).
+    Vec3 ApproachPoint(const Vec3& goal);
+    // The next point to steer for: the first funnel corner (refreshed when dirty), replaced
+    // by the approach point when it is the goal (with flag_152), or when the second corner is
+    // the goal, the first lies inside its turning circle and the tangent point is on the
+    // other side of the line to the corner. `corner` / `cornerIsGoal` (optional) receive
+    // the first corner. Returns true when `out` is an approach point.
+    bool NextWaypoint(Vec3& out, Vec3* corner, bool* cornerIsGoal, float clearance);
+    // Whether to give up the approach point `waypoint` and head for the funnel `corner`
+    // instead: the agent is inside the approach circle (field_228, radius field_234) or the
+    // circle is too small for the agent (unless the preferred turning radius is smaller than
+    // the agent), the two directions differ by more than 70 degrees (`lenient`: only while
+    // approaching), the waypoint lies almost on the line through the corner seen from the
+    // agent (not `lenient`), or it is within a tenth of the agent radius of the corner.
+    bool ShouldDropApproach(const Vec3& corner, const Vec3& waypoint, bool lenient) const;
+    // Picks the steering target field_30 (flag_2C: it is the goal), the next path corner
+    // field_4C (flag_48 its link flag) and the funnel corner field_3C: the approach point
+    // when it is usable (else the stand-off point; failing that the corner, which also clears
+    // flag_152). Optionally draws both as small boxes.
+    void RefreshSteeringTarget(float clearance);
+    // With `check` (and unless range_9C.flag_9): while the target field_30 is within
+    // range_9C.range_0, whether the walker could not stop (at the tune's start/stop
+    // acceleration) before the first of `obstacles` along its velocity.
+    bool CannotStopBeforeObstacle(bool check, const SteeringObstacleList& obstacles) const;
+    // Sideways push (across the current heading, the tune's path acceleration x 3, eased in
+    // within 5 degrees) towards the free heading gap (blockedHeadings_244; gaps narrower than
+    // 30 degrees are skipped, inner gaps lose 15 degrees at each side) nearest the heading.
+    // Zero without blocked headings.
+    Vec3 SidestepTowardsFreeHeading() const;
+    // With a caution speed factor (tune cautionSpeedX_30 other than 1): when one of
+    // `obstacles` ahead comes within twice the combined radii of the walker's path over its
+    // stopping distance (relative motion), the mover slows to the caution factor
+    // (cautionSpeedScale_2C0 / cautionDistance_2C4) and cautious_268 is set.
+    void CheckCaution(const SteeringObstacleList& obstacles);
+    // Flocking: the average pull (flockAcc_24, scaled by distance / maxFlockAccDist_28)
+    // towards the obstacles of the walker's own flock within maxFlockAccDist_28. Zero for
+    // an agent without a flock.
+    Vec3 FlockingAcceleration(const SteeringObstacleList& obstacles);
+    // Braking (opposite the velocity) to stop at the end of the cached corner path (or at
+    // field_30 when the corners are dirty), needed when the stopping distance exceeds the
+    // remaining path and the walker arrives with a range check or a large final turn;
+    // full braking when the target lies sideways inside the turn ahead. Only with a
+    // flagged corner cached, or with `force`. Zero otherwise.
+    Vec3 ArrivalBraking(float dt, bool force);
+    // Repulsion from the overlapping `obstacles` (outer and inner cushion springs, initial
+    // push and damping, shared by bulk unless the system table applies), in frame space
+    // (x/y only). With `findDodge`, `dodge` receives a sideways direction (scaled by the
+    // repulsion so far x 0.7) away from the strongest pusher that lies ahead and is not
+    // moving out of the way.
+    Vec3 RepulsionAcceleration(const SteeringObstacleList& obstacles, bool findDodge, Vec3* dodge);
+    // A predicted contact with an obstacle: which one and in how many seconds.
+    struct ObstacleContact {
+        const SteeringObstacle* obstacle_0 = nullptr;
+        float time_4 = 0.0f;
+    };
+    // Sideways push (path acceleration x 3, x the obstacle's bulk share) to pass `contact`'s
+    // obstacle (x/y in frame space): head-on, away from the side it is on (a near-centred
+    // one keeps the side its body last chose, sap::Body field_70: 1 left, 2 right);
+    // overtaking, away from its line of travel; crossing, away from the side it comes
+    // from, unless we are at least as bulky and faster (no push).
+    Vec3 AvoidancePush(const ObstacleContact& contact);
+    // The obstacle (moving relative to us, not already overlapping, nearer than the funnel
+    // corner field_3C and not sitting on it or inside the arrival radius around it) that
+    // reaches us first within 3 seconds; its AvoidancePush, or zero.
+    Vec3 AvoidOncoming(const SteeringObstacleList& obstacles);
+    // Walks `displacement` from `start` (window space) through the window's area copies from
+    // its cursor on, carrying the remaining move across each crossed edge into the next
+    // area's plane. Returns true when the walk leaves the window or hits an edge that is not
+    // the way to the next area (`exit` names it, `travelled` the distance walked); false when
+    // it ends inside an area (`travelled` = the full length). When the first crossing is
+    // close to an end of its edge (a fifth of the context value or a quarter of the edge),
+    // `nearCornerDistance` receives the straight distance to it.
+    static bool WalkThroughWindow(const Vec3& start, const Vec3& displacement, const FrameHistory& window,
+                                  edgewalk::EdgeRef& exit, float& travelled, float& nearCornerDistance);
 
     // Slots 7/8: position (startPos_8) and transform (the contact's orientation there).
     Vec3 Position() override { return startPos_8; }
     void GetTransform(small3::Mat44* out) override;
     bool IsInCustomLink() override { return flag_48 != 0; }  // slot 29
-    // Slot 14: one walking step of `dt` seconds.
+    // Slot 14: one walking step of `dt` seconds: integrates the acceleration field_20 (and
+    // the braking when arriving) into the velocity, kept on the area plane and under the
+    // top speed; slides the agent; tracks the arrival (UpdateArrival) and, once an
+    // arriving walker has stopped (or is stuck sliding along an edge), applies the pending
+    // facing and restarts (pending path), turns to the final facing (state 4) or goes idle;
+    // turns in place, steps the ground probe and refreshes the corners every half second.
     void Update(float dt) override;
     // Slot 20: the agent targets `point` on `area`.
     void SetTargetPoint(const Vec3& point, WeakTarget* area) override;
@@ -715,7 +956,9 @@ struct SteeringObstacle {
     Vec3 position_0;
     Vec3 velocity_C;
     float radii_18[3];
-    uint32_t pad_24[3];
+    const sap::Body* body_24;  // the broadphase body it was taken from
+    uint32_t flockId_28;       // the owning mover's flock id (0 when not a mover)
+    uint32_t field_2C;         // body field_38
 };
 struct SteeringObstacleList {
     const SteeringObstacle* data_0;
@@ -1117,16 +1360,48 @@ float FastAtan2(float y, float x);
 // Angle window seen from `origin` towards `point` in the plane of axes (a, -b): writes
 // {angle + pi, angle} to out; a point on the origin gives the full window {pi, -pi}.
 // `touched` (optional) gets its byte at +4 set. Always returns true.
-struct AngleWindow {
-    float upper;
-    float lower;
-};
 struct TouchFlag {
     uint8_t pad_0[4];
     uint8_t touched_4;
 };
 bool AngleWindowTowards(AngleWindow* out, const Vec3& point, const Vec3& a, const Vec3& b, const Vec3& origin,
                         TouchFlag* touched);
+// Inserts the blocked arc `window` (from `lower` to `upper`; an upper below the lower wraps
+// once round, +2 pi) into `arcs`, kept sorted by their start (after any equal starts).
+void InsertHeadingArc(spatial::PodArray<HeadingArc>& arcs, const AngleWindow& window);
+// Merges the overlapping arcs of the sorted list; then, when the last arc reaches past pi,
+// folds the leading arcs it covers once wrapped round (start + 2 pi) into it.
+void MergeHeadingArcs(spatial::PodArray<HeadingArc>& arcs);
+
+// Reciprocal velocity obstacles (NavVelocityObstacles.cpp).
+//
+// The headings (as AnglesOfSegment pseudo-angles in the plane of axisA, axisB, seen from
+// `origin`) at which a velocity of length `speed` from `origin` ends inside the cone that
+// runs from `apex` past tangentA and tangentB (up = the plane's normal). Returns 0 (no
+// heading), 1 (window in *first; the full turn {pi, -pi} when origin lies deep inside
+// the cone) or 2 (the circle crosses both edges beyond the apex: two windows). `record`
+// (optional) gets the inputs and the ends of the last window.
+int32_t VelocityConeWindows(AngleWindow* first, AngleWindow* second, const Vec3& tangentA, const Vec3& tangentB,
+                            const Vec3& apex, const Vec3& up, const Vec3& axisA, const Vec3& axisB,
+                            const Vec3& origin, float speed, RvoConeRecord* record);
+// Builds the walker's blocked headings: for every body of `others` within `range` (less
+// its first radius) across and `maxHeight` along `up`, the headings whose velocity (at the
+// walker's speed) would run into the body's velocity cone (or, when the walker overlaps
+// it, the half turn facing it) are inserted into `arcs`, which are then merged and turned
+// from pseudo-angles into radians. Headings are measured from `forward` (towards
+// up x forward). `records` (optional) gets one RvoConeRecord per body tested.
+void BuildVelocityObstacles(const RvoBody& self, const Vec3& up, const Vec3& forward, float range, float maxHeight,
+                            const RvoBodyList& others, spatial::PodArray<HeadingArc>& arcs,
+                            spatial::PodArray<RvoConeRecord>* records);
+// Debug self-check of the blocked headings: probes 72 headings (5 degree steps from
+// `heading`, an x/y direction) at the walker's speed against every body by ray casting,
+// appends each probe to `samples` (and, for blocked ones and the first, a record to
+// `probes`) and returns whether any probe disagrees with `arcs`.
+bool VelocityObstaclesMismatch(const RvoBody& self, const Vec3& up, const float heading[2], const RvoBodyList& others,
+                               const spatial::PodArray<HeadingArc>& arcs, spatial::PodArray<HeadingSample>& samples,
+                               spatial::PodArray<RvoProbeRecord>& probes);
+// Number of cone tests run by the current BuildVelocityObstacles call (statistics).
+extern int32_t g_velocityConeTests;
 
 // Polar angles (FastAtan2 in the plane of axes a, b, seen from `origin`) of two points.
 AngleWindow AnglesOfSegment(const Vec3& p, const Vec3& q, const Vec3& origin, const Vec3& a, const Vec3& b);
@@ -1365,6 +1640,9 @@ struct DeferringBehaviorObject : navpower::MoverBehaviour {
     // Slot 14: holds the agent in place for `dt` seconds.
     void Update(float dt) override;
     // Slot 20: the agent targets `point` on `area`.
+    // Slot 9: after a custom link the agent settles (state 0) at the transform's position,
+    // which becomes its tether point, drifting with `velocity`.
+    void ResumeAt(const small3::Mat44& transform, const small::Vec3& velocity, const area::Area* area) override;
     void SetTargetPoint(const Vec3& point, WeakTarget* area) override;
 
     // Tether states (tune tetherDist_BC > 0): 0 settled (anchored at startPosition_30),
@@ -1392,7 +1670,6 @@ struct DeferringBehaviorObject : navpower::MoverBehaviour {
     };
     spatial::PodArray<HeldRef> list_5C;
 
-    // Vtable slot 9 (0x006BB3E8 not ported).
     // Changes tether state (see state_4).
     void SetState(int32_t state);
     // Walks back to `point` with the returner walker; false when there is no path.

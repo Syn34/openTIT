@@ -57,6 +57,7 @@ struct ApeSortedMapKey {
     uint32_t key;
 };
 int CompareSortedMapKeys(const void* a, const void* b);
+int CompareSortedMapKeysSigned(const void* a, const void* b);
 
 template <class V>
 class ApeTSortedMap : public ApeCompactArrayBase {

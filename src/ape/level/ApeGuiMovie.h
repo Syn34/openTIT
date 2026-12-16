@@ -50,6 +50,25 @@ void SetMovieDecoderFactory(MovieDecoderFactory factory);
 // 0x00F66844): more than two routes the tracks to the surround speakers.
 void SetMovieAudioChannels(int channels);
 
+// One movie frame to draw: a screen-aligned quad in clip space (left/top
+// corner and extent, x right and y up from -1..1), tinted white with the
+// movie's opacity, sampling the decoder's frame planes (frameWidth x
+// frameHeight pixels) through the YUV conversion. The console drew it with
+// its own vertex and fragment programs; the port hands it to whatever
+// presents movie frames (nothing is drawn without one).
+struct MovieFrameQuad {
+    float left = -1.0f;
+    float top = -1.0f;
+    float width = 0.0f;
+    float height = 0.0f;
+    float color[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+    void* planes = nullptr;
+    uint32_t frameWidth = 0;
+    uint32_t frameHeight = 0;
+};
+using MovieFramePresenter = void (*)(const MovieFrameQuad& quad);
+void SetMovieFramePresenter(MovieFramePresenter presenter);
+
 // Base of the movie object (vtable 0x00B22598): an unnamed resource.
 class GuiMovieResource : public agl::AglResource {
 public:

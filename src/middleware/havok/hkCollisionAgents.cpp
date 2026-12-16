@@ -1,5 +1,7 @@
 // Child-forwarding collision agents and contact managers; see hkCollisionAgents.h.
 #include "middleware/havok/hkCollisionAgents.h"
+#include "middleware/havok/hkConvexListShape.h"
+#include "middleware/havok/hkGsk.h"
 #include "middleware/havok/hkPairCollisionFilter.h"
 #include "middleware/havok/hkShapeFinish.h"
 
@@ -568,6 +570,67 @@ void BvAgent::createZombie(ContactPointId id)
 }
 
 // --- hkpMapPointsToSubShapeContactMgr ---------------------------------------------------
+
+namespace {
+
+// A convex-list body as the child its part of the GSK feature lies on: list vertex ids
+// carry the child index in their high byte. False when the vertices span several children.
+bool mapToSubShape(const CdBody& body, const std::uint16_t* vertexIds, int numIds, CdBody& childOut)
+{
+    const auto* shape = static_cast<const Shape*>(body.m_shape);
+    if (shape->m_type != std::uint8_t(ShapeType::ConvexList)) {
+        childOut = body;
+        return true;
+    }
+    const int child = vertexIds[0] >> 8;
+    for (int i = 1; i < numIds; ++i)
+        if ((vertexIds[i] >> 8) != child)
+            return false;
+    const auto& list = *static_cast<const ConvexListShape*>(shape);
+    childOut.m_shape = static_cast<const Shape*>(list.m_childShapes[child]);
+    childOut.m_shapeKey = std::uint32_t(child);
+    childOut.m_motion = body.m_motion;
+    childOut.m_parent = &body;
+    return true;
+}
+
+bool mapBothToSubShapes(const CdBody& a, const CdBody& b, const void* gskCache, CdBody& childA, CdBody& childB)
+{
+    const auto& feature = *static_cast<const GskFeatureCache*>(gskCache);
+    return mapToSubShape(a, feature.vertices, feature.dimA, childA) &&
+           mapToSubShape(b, feature.vertices + feature.dimA, feature.dimB, childB);
+}
+
+} // namespace
+
+// @func 0x008CE18C hkpMapPointsToSubShapeContactMgr::addContactPoint
+ContactPointId MapPointsToSubShapeContactMgr::addContactPoint(const CdBody& a, const CdBody& b,
+                                                              const ProcessCollisionInput& input,
+                                                              ProcessCollisionOutput& output, const void* gskCache,
+                                                              ContactPoint& point)
+{
+    CdBody childA, childB;
+    if (!mapBothToSubShapes(a, b, gskCache, childA, childB)) {
+        m_invalidPointHit = true;
+        return ContactPointId(0xFFFF);
+    }
+    return m_contactMgr->addContactPoint(childA, childB, input, output, gskCache, point);
+}
+
+// @func 0x008CDED4 hkpMapPointsToSubShapeContactMgr::addToi
+Result MapPointsToSubShapeContactMgr::addToi(const CdBody& a, const CdBody& b, const ProcessCollisionInput& input,
+                                             ProcessCollisionOutput& output, float toi, ContactPoint& point,
+                                             const void* gskCache, float& projectedVelocity,
+                                             ContactPointProperties& propertiesOut)
+{
+    CdBody childA, childB;
+    if (!mapBothToSubShapes(a, b, gskCache, childA, childB)) {
+        m_invalidPointHit = true;
+        return 1;
+    }
+    return m_contactMgr->addToi(childA, childB, input, output, toi, point, gskCache, projectedVelocity,
+                                propertiesOut);
+}
 
 // @func 0x008CDC24 hkpMapPointsToSubShapeContactMgr::reserveContactPoints
 Result MapPointsToSubShapeContactMgr::reserveContactPoints(int numPoints)

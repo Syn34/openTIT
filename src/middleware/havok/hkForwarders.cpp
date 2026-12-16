@@ -1,5 +1,6 @@
 // Forwarding and table-reading virtuals (see hkForwarders.h).
 #include "middleware/havok/hkForwarders.h"
+#include "middleware/havok/hkMeshShapes.h"
 #include "middleware/havok/hkVertexFormat.h"
 
 #include <algorithm>
@@ -573,7 +574,7 @@ void GskBaseAgentTim::warpTime(float oldTime, float newTime)
     m_separatingNormal = Vector4{};
 }
 
-GskCache::CachePoint* GskBaseAgentPoints::findPoint(ContactPointId id)
+GskManifold::CachePoint* GskBaseAgentPoints::findPoint(ContactPointId id)
 {
     for (int i = 0; i < m_cache.m_numContactPoints; ++i) {
         if (m_cache.m_points[i].id == id)
@@ -585,12 +586,12 @@ GskCache::CachePoint* GskBaseAgentPoints::findPoint(ContactPointId id)
 // @func 0x008F2490 hkpGskBaseAgent::removePoint
 void GskBaseAgentPoints::removePoint(ContactPointId id)
 {
-    if (GskCache::CachePoint* point = findPoint(id))
+    if (GskManifold::CachePoint* point = findPoint(id))
         m_cache.removePoint(int(point - m_cache.m_points));
 }
 
-// @func 0x009AAE90 hkpGskCache::removePoint
-void GskCache::removePoint(int index)
+// @func 0x009AAE90 hkpGskManifold_removePoint
+void GskManifold::removePoint(int index)
 {
     --m_numContactPoints;
     m_points[index] = m_points[m_numContactPoints];
@@ -629,14 +630,14 @@ void GskCache::removePoint(int index)
 // @func 0x008F22EC hkpGskBaseAgent::commitPotential
 void GskBaseAgentPoints::commitPotential(ContactPointId newId)
 {
-    if (GskCache::CachePoint* point = findPoint(kPotentialId))
+    if (GskManifold::CachePoint* point = findPoint(kPotentialId))
         point->id = newId;
 }
 
 // @func 0x008F2368 hkpGskBaseAgent::createZombie
 void GskBaseAgentPoints::createZombie(ContactPointId id)
 {
-    if (GskCache::CachePoint* point = findPoint(id)) {
+    if (GskManifold::CachePoint* point = findPoint(id)) {
         point->dimA = 0;
         point->dimB = 0;
     }

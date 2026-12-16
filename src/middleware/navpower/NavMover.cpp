@@ -529,7 +529,7 @@ float BehaviourAgent::FollowSpeedScale() const {
 #pragma GCC diagnostic pop
     const auto* mover = reinterpret_cast<const Mover*>(reinterpret_cast<const uint8_t*>(this) - kAgentOffset);
     const bool following = mover->leader_2A0 && mover->leader_2A0->object_0;
-    return mover->field_2C0 * (following ? mover->followWeight_2A4 : 1.0f);
+    return mover->cautionSpeedScale_2C0 * (following ? mover->followWeight_2A4 : 1.0f);
 }
 
 float BehaviourAgent::SpeedScale() const {
@@ -583,8 +583,8 @@ void Mover::ConstructAgent(api::Space* space, const replay::MoverTune* tune, uin
     field_2B4 = 0;
     speedX_2B8 = 1.0f;
     slowTime_2BC = 1.0f;
-    field_2C0 = 1.0f;
-    field_2C4 = 0;
+    cautionSpeedScale_2C0 = 1.0f;
+    cautionDistance_2C4 = 0;
     timer_2C8 = tune::g_moverLimits.initialAgentTimer;
     externalForce_2CC = small::g_defaultVector;
     speed_2D8 = 0;

@@ -35,13 +35,9 @@ void WalkerBehavior::GetTransform(small3::Mat44* out) { agent_4->contact_7C.Tran
 
 void WalkerBehavior::SetTargetPoint(const Vec3& point, WeakTarget* area) { agent_4->targets_64->SetFirst(point, area); }
 
-// TODO(0x0069C748 WalkerBehavior::Update)  needs 0x6927B8, 0x694BD8, 0x64D818
-void WalkerBehavior::Update(float) {}
 
-// TODO(0x006987B8 WalkerBehavior::SetWalkGoal)
-void WalkerBehavior::SetWalkGoal(const navpower::WalkGoal&, const r8::RangeSettings&) {}
-
-// TODO(0x0069B4B8 WalkerBehavior::PrepareStep)  steering; 14 callees still to port
+// TODO(0x0069B4B8 WalkerBehavior::PrepareStep)  steering; still needs 0x68DA1C, 0x691638, 0x691ABC,
+//   0x6923B4, 0x6953D0, 0x695990, 0x6969F8, 0x69A574, 0x6CDC20, 0x6CFC98
 void WalkerBehavior::PrepareStep(float) {}
 
 // ---- deferring ---------------------------------------------------------------------------
@@ -438,4 +434,15 @@ void PuppetBehavior::SetTargetPoint(const Vec3& point, WeakTarget* area) {
     reinterpret_cast<BehaviourAgent*>(agent_8)->targets_64->SetFirst(point, area);
 }
 
+}  // namespace navpower::r23
+
+namespace navpower::r23 {
+// @func 0x006BB3E8 DeferringBehaviorObject::ResumeAt
+void DeferringBehaviorObject::ResumeAt(const small3::Mat44& transform, const small::Vec3& velocity, const area::Area*) {
+    SetState(0);
+    const Vec3 position{transform.m[3][0], transform.m[3][1], transform.m[3][2]};
+    startPosition_30 = position;
+    position_24 = position;
+    velocity_18 = velocity;
+}
 }  // namespace navpower::r23

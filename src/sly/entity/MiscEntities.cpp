@@ -10,6 +10,9 @@
 #include "ape/world/ApeInstances.h"
 #include "ape/world/ApeTags.h"
 #include "sly/entity/MiscEntities.h"
+#include "sly/entity/Character.h"
+#include "sly/components/PhysicsComponent.h"
+#include <algorithm>
 #include "ape/world/ApeObj.h"
 
 #include "sly/entity/CharacterHooks.h"
@@ -349,6 +352,191 @@ bool EntityB15028::Release(bool kill)
         }
     }
     return Entity::Release(kill);
+}
+
+namespace {
+// Script state each piece state starts in its anim script (console table
+// 0x00F64A00).
+constexpr uint32_t kPieceScriptStates[4] = {0x002237D4u, 0x8FA5922Du, 0xCE7C29A3u, 0x3C8207B4u};
+// Script state a cracking piece below the held one restarts in.
+constexpr uint32_t kScript_CrackAgain = 0xFD59E757u;
+// Script state of the top piece while a piece regrows.
+constexpr uint32_t kScript_TopRegrow = 0x8FDB3CC6u;
+// Character type bit of player characters and their state on a spline.
+constexpr uint32_t kTypeBit_Character = 3;
+constexpr int kCharState_OnSpline = 3;
+
+ape::ApeAnimScriptInstance* PieceScript(Entity* entity)
+{
+    return static_cast<ape::ApeAnimScriptInstance*>(entity->GetAnimScript());
+}
+} // namespace
+
+void EntityB15028::EnterPieceState(Piece& piece, int state, float value)
+{
+    piece.entity->SetState(0, state);
+    if (ape::ApeAnimScriptInstance* script = PieceScript(piece.entity)) {
+        if (piece.var)
+            static_cast<ape::ApeAnimScriptFloatVar*>(piece.var)->SetFloat(value);
+        script->SetStateAndUpdate(kPieceScriptStates[state]);
+    }
+}
+
+// Spline point k of `links` links sits k piece lengths down the chain's
+// axis with parameter k / links; points past the end keep parameter 1.
+// Riders keep their place on the chain; riders below a cut fall off.
+void EntityB15028::ResizeSpline(uint32_t links)
+{
+    const uint32_t oldLinks = splinePieceCount;
+    const ape::Vec3& down = transform.yAxis;
+    ape::Vec3 position = transform.translation;
+    ape::ApeSpline& path = splineDef->m_spline;
+    for (uint32_t k = 0; k < path.GetNumPoints(); ++k) {
+        ape::SplinePoint& point = path.GetPoint(k);
+        point.position.x = position.x;
+        point.position.y = position.y;
+        point.position.z = position.z;
+        if (k < links) {
+            point.param = float(k) / float(links);
+            position.x -= pieceLength * down.x;
+            position.y -= pieceLength * down.y;
+            position.z -= pieceLength * down.z;
+        } else {
+            point.param = 1.0f;
+        }
+    }
+    splineDef->UpdateBounds(false);
+
+    for (int p = 0; p < g_game->localPlayerCount; ++p) {
+        auto* character = static_cast<Character*>(g_game->Player(p).character);
+        if (!character || !character->HasTypeBit(kTypeBit_Character) || character->GetState(0) != kCharState_OnSpline)
+            continue;
+        float t = 0.0f;
+        if (character->AttachedSpline(&t, nullptr, nullptr) != spline)
+            continue;
+        const uint32_t link = std::min(uint32_t(t * float(oldLinks)), oldLinks - 1);
+        if (link >= links) {
+            // The link the character held is gone: it falls.
+            static_cast<components::PhysicsComponent*>(character->GetComponent00())
+                ->SetMovementMode(components::kPhysMode_Air);
+            character->SetState(0, 1);
+        } else {
+            character->RetargetSplineT(t * (float(oldLinks) / float(links)), false);
+        }
+    }
+    splinePieceCount = links;
+}
+
+// @func 0x001A61BC EntityB15028::Update
+bool EntityB15028::Update(float dt)
+{
+    if (!Entity::Update(dt))
+        return false;
+    for (uint32_t i = 0; i < pieces.Count(); ++i) {
+        Piece& piece = pieces[i];
+        if (!piece.entity)
+            continue;
+        const int state = piece.entity->GetState(0);
+        if (state < kPiece_Cracking || state > kPiece_Regrow)
+            continue;
+        if (piece.entity->TimeInState(0) < piece.values[state - 1])
+            continue;
+        switch (state) {
+        case kPiece_Cracking:
+            // The piece breaks, and with it every piece below.
+            EnterPieceState(piece, kPiece_Broken, piece.values[1]);
+            for (uint32_t j = i + 1; j < pieces.Count(); ++j) {
+                Piece& below = pieces[j];
+                if (!below.entity)
+                    continue;
+                const bool shown = below.entity->object && (below.entity->object->m_flags & ape::world::kObjFlag_4000);
+                below.entity->SetState(0, kPiece_Broken);
+                if (shown && PieceScript(below.entity)) {
+                    if (below.var)
+                        static_cast<ape::ApeAnimScriptFloatVar*>(below.var)->SetFloat(below.values[1]);
+                    PieceScript(below.entity)->SetStateAndUpdate(kPieceScriptStates[kPiece_Broken]);
+                }
+            }
+            ResizeSpline(i);
+            return true;
+        case kPiece_Broken: {
+            if (piece.flags & kPiece_Marked)
+                continue;
+            Entity* above = i > 0 ? pieces[i - 1].entity : nullptr;
+            if (above && above->GetState(0) != kPiece_Intact) {
+                // NOTE: the piece above is not whole yet: this piece and
+                // the ones below go back to intact without regrowing.
+                piece.entity->SetState(0, kPiece_Intact);
+                for (uint32_t j = i + 1; j < pieces.Count(); ++j)
+                    if (pieces[j].entity)
+                        pieces[j].entity->SetState(0, kPiece_Intact);
+                continue;
+            }
+            // Hanging from a whole piece: this one and the ones below are
+            // marked to regrow and the spline grows by a link.
+            piece.flags |= kPiece_Marked;
+            for (uint32_t j = i + 1; j < pieces.Count(); ++j)
+                if (pieces[j].entity)
+                    pieces[j].flags |= kPiece_Marked;
+            ResizeSpline(splinePieceCount + 1);
+            return true;
+        }
+        case kPiece_Regrow:
+            EnterPieceState(piece, kPiece_Intact, piece.field_0C);
+            return true;
+        default:
+            break;
+        }
+    }
+    return true;
+}
+
+// @func 0x001A6B48 EntityB15028::PostUpdate
+bool EntityB15028::PostUpdate(float dt)
+{
+    if (!Entity::PostUpdate(dt))
+        return false;
+    for (int p = 0; p < g_game->localPlayerCount; ++p) {
+        auto* character = static_cast<Character*>(g_game->Player(p).character);
+        if (!character || !(character->flags & kEnt_Alive) || !character->HasTypeBit(kTypeBit_Character) ||
+            character->GetState(0) != kCharState_OnSpline)
+            continue;
+        float t = 0.0f;
+        ape::Matrix34 frame;
+        if (!spline || splinePieceCount == 0 || character->AttachedSpline(&t, &frame, nullptr) != spline)
+            continue;
+        const uint32_t held = std::min(uint32_t(t * float(splinePieceCount)), splinePieceCount - 1);
+        Piece& piece = pieces[held];
+        if (!piece.entity || piece.entity->GetState(0) == kPiece_Cracking)
+            continue;
+        EnterPieceState(piece, kPiece_Cracking, piece.values[0]);
+        for (uint32_t j = held + 1; j < pieces.Count(); ++j) {
+            Piece& below = pieces[j];
+            below.flags &= ~kPiece_Marked;
+            if (!below.entity)
+                continue;
+            if (below.entity->GetState(0) != kPiece_Cracking)
+                below.entity->SetState(0, kPiece_Cracking);
+            else if (ape::ApeAnimScriptInstance* script = PieceScript(below.entity))
+                script->SetStateAndUpdate(kScript_CrackAgain);
+        }
+    }
+
+    // One marked piece regrows, once the top piece's animation stops.
+    Entity* top = pieces.Count() ? pieces[0].entity : nullptr;
+    for (uint32_t i = 0; i < pieces.Count(); ++i) {
+        Piece& piece = pieces[i];
+        if (!(piece.flags & kPiece_Marked) || !piece.entity || !top)
+            continue;
+        if (!top->StopAnim(0, false))
+            continue;
+        piece.flags &= ~kPiece_Marked;
+        EnterPieceState(piece, kPiece_Regrow, piece.values[2]);
+        if (ape::ApeAnimScriptInstance* script = PieceScript(top))
+            script->SetStateAndUpdate(kScript_TopRegrow);
+        break;
+    }
+    return true;
 }
 
 } // namespace entity

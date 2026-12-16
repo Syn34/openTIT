@@ -2,6 +2,7 @@
 #include "middleware/navpower/NavSpatial.h"
 #include "middleware/navpower/NavRound26.h"
 #include "middleware/navpower/NavMoverTypes.h"
+#include "middleware/navpower/NavRound23.h"
 
 #include <new>
 
@@ -1452,6 +1453,10 @@ const Area* FindClosestReachableArea(const area::PlanLayerTable& graphs, const V
 }
 
 template struct PodArray<BvhItem>;
+template struct PodArray<r23::HeadingArc>;
+template struct PodArray<r23::HeadingSample>;
+template struct PodArray<r23::RvoConeRecord>;
+template struct PodArray<r23::RvoProbeRecord>;
 template struct PodArray<PodWords<2>>;
 template struct PodArray<PodWords<3>>;
 template struct PodArray<PodWords<4>>;
@@ -1467,7 +1472,6 @@ template struct PodArray<const area::Area*>;
 template struct PodArray<r23::DeferringBehaviorObject::HeldRef>;
 template struct PodArray<Mover*>;
 template struct PodArray<r26::LocalCorner>;
-template struct PodArray<r26::PathStepLink>;
 template struct PodArray<spaces::Trackable*>;
 template struct PodArray<sap::Box*>;
 template struct PodArray<sap::Endpoint>;
@@ -1479,6 +1483,7 @@ template struct PodArray<uint32_t>;
 template struct PodArray<r23::WeakProxy*>;
 template struct PodArray<r23::PathLink>;
 template struct PodArray<r23::PathMarker>;
+template struct PodArray<r23::SteeringObstacle>;
 template struct PodArray<r23::OwnedObject*>;
 
 }  // namespace navpower::spatial

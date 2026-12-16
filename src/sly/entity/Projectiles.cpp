@@ -7,6 +7,9 @@
 #include "sly/entity/EntityHits.h"
 
 #include "ape/sys/ApeGeometry.h"
+#include "sly/entity/PhysicsHooks.h"
+#include "ape/math/ApeMatrixOps.h"
+#include "ape/world/ApeInstances.h"
 
 #include <cmath>
 
@@ -87,6 +90,113 @@ void EntityProjectileMine::SetState(int newState)
 {
     armed = newState == 1 && Def()->armOnApproach;
     state = newState;
+}
+
+// @func 0x000F5518 EntityProjectileMine::Update
+bool EntityProjectileMine::Update(float dt)
+{
+    if (!ScriptedEntity::Update(dt))
+        return false;
+    const ProjectileMineDef* mineDef = Def();
+    const ape::Vec3 position = transform.translation;
+    ape::Matrix34 moved = transform;
+
+    switch (state) {
+    case 0:
+        age = 0.0f;
+        break;
+
+    case 1: {
+        // Straight at the target point, at the description's speed.
+        age = 0.0f;
+        const float step = dt * field_268;
+        const ape::Vec3 toTarget{targetPoint.x - position.x, targetPoint.y - position.y,
+                                 targetPoint.z - position.z, 0.0f};
+        const float distance = std::sqrt(toTarget.x * toTarget.x + toTarget.y * toTarget.y +
+                                         toTarget.z * toTarget.z);
+        ape::Vec3 to = targetPoint;
+        if (distance > step) {
+            const float s = step / distance;
+            to = {position.x + toTarget.x * s, position.y + toTarget.y * s, position.z + toTarget.z * s, 0.0f};
+        }
+        if (mineDef->armOnApproach)
+            SweepTo(transform, to, moved, true);
+        else
+            moved.translation = to;
+        SetTransform(moved);
+        constexpr float kArrived = 1e-05f;
+        if (std::fabs(targetPoint.x - transform.translation.x) < kArrived &&
+            std::fabs(targetPoint.y - transform.translation.y) < kArrived &&
+            std::fabs(targetPoint.z - transform.translation.z) < kArrived)
+            SetState(0);
+        break;
+    }
+
+    case 2: {
+        // Along the spline (definition field_198 long); at the ends the mine
+        // turns back (definition field_19C) or starts over.
+        age = 0.0f;
+        const float length = mineDef->field_198;
+        float travelled = splineDistance + (forward ? dt : -dt);
+        if (travelled >= length) {
+            travelled -= length;
+            if (mineDef->field_19C) {
+                travelled = length - travelled;
+                forward = !forward;
+            }
+        } else if (travelled <= 0.0f && mineDef->field_19C) {
+            travelled = -travelled;
+            forward = !forward;
+        }
+        splineDistance = travelled;
+        ape::Vec3 to{0.0f, 0.0f, 0.0f, 0.0f};
+        if (spline)
+            static_cast<ape::world::ApeSplineInstance*>(spline)->EvaluatePosition(travelled / length, to, false);
+        SweepTo(transform, to, moved, true);
+        SetTransform(moved);
+        break;
+    }
+
+    case 3: {
+        if (!target) {
+            SetState(0);
+            return true;
+        }
+        // Speed and turn rate ease in with the two tweens.
+        tween_284.Update(dt);
+        const float speed = mineDef->field_1A4 > 0.0f ? tween_284.value : field_268;
+        tween_2A8.Update(dt);
+        const float turnRate = tween_2A8.value;   // degrees per update
+
+        const auto normalized = [](const ape::Vec3& v) {
+            const float inv = 1.0f / std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+            return ape::Vec3{v.x * inv, v.y * inv, v.z * inv, 0.0f};
+        };
+        const ape::Vec3 heading = normalized(field_2D0);
+        const ape::Vec3& goal = target->transform.translation;
+        const ape::Vec3 toTarget = normalized({goal.x - position.x, goal.y - position.y, goal.z - position.z, 0.0f});
+        const float cosAngle = heading.x * toTarget.x + heading.y * toTarget.y + heading.z * toTarget.z;
+        const float angle = std::acos(std::clamp(cosAngle, -1.0f, 1.0f)) * 57.29578f;
+        float turn = 0.0f;
+        if (turnRate > 0.0f)
+            turn = angle <= turnRate ? 1.0f : turnRate / angle;
+        const ape::Vec3 direction{heading.x * (1.0f - turn) + toTarget.x * turn,
+                                  heading.y * (1.0f - turn) + toTarget.y * turn,
+                                  heading.z * (1.0f - turn) + toTarget.z * turn, 0.0f};
+        const float step = speed * dt;
+        const ape::Vec3 to{position.x + direction.x * step, position.y + direction.y * step,
+                           position.z + direction.z * step, 0.0f};
+        SweepTo(transform, to, moved, true);
+        SetTransform(moved);
+        field_2D0 = {direction.x, direction.y, direction.z, field_2D0.pad};
+        return true;
+    }
+
+    default:
+        return true;
+    }
+    AcquireTarget();
+    return true;
 }
 
 // @func 0x000F5200 EntityProjectileMine::AcquireTarget
@@ -246,6 +356,68 @@ void ProjectileB::UpdateFromBody(float dt)
         frame.translation = {next.x, next.y, next.z, frame.translation.pad};
     }
     SetTransform(frame);
+}
+
+// @func 0x000F30B8 Projectile::UpdateFromBody
+void Projectile::UpdateFromBody(float dt)
+{
+    if (!body)
+        return;
+    const ProjectileDef* projDef = Def();
+
+    // The flight line: the launch frame moves with the launch velocity,
+    // which the arc bends down.
+    launchVelocity.y -= arc * dt;
+    ape::Vec3& along = launchTransform.translation;
+    along = {along.x + launchVelocity.x * dt, along.y + launchVelocity.y * dt, along.z + launchVelocity.z * dt,
+             along.pad};
+    const ape::Vec3& aim = carriedTransform.translation;
+    const auto distance = [](const ape::Vec3& a, const ape::Vec3& b) {
+        const float dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
+        return std::sqrt(dx * dx + dy * dy + dz * dz);
+    };
+    const float remaining = distance(along, aim);
+    const float total = distance(launchPoint, aim);
+
+    // Spin, wrapped into [-pi, pi) the way the console does it.
+    constexpr float kPi = 3.1415927f;
+    constexpr float kTwoPi = 6.2831855f;
+    const float spun = roll + side * projDef->field_1A0 * dt;
+    const float offset = spun >= 0.0f ? kPi : -kPi;
+    roll = (spun + offset - std::trunc((spun + offset) / kTwoPi) * kTwoPi) - offset;
+
+    float angle = 0.0f;
+    if (projDef->field_1A8 == 0) {
+        angle = roll;
+    } else if (projDef->field_1A8 == 1) {
+        const float mid = (projDef->field_1B0 + projDef->field_1AC) * 0.5f;
+        const float half = (projDef->field_1B0 - projDef->field_1AC) * 0.5f;
+        angle = mid + half * ape::FastSin(roll);
+    }
+
+    // The distance off the line eases towards field_2C4 and shrinks as the
+    // projectile closes in.
+    const float rate = projDef->field_19C > 0.0f ? projDef->field_19C : projDef->field_1A0;
+    field_2C8 += (field_2C4 - field_2C8) * (rate * dt);
+    ape::Matrix34 turn;
+    ape::Matrix34RotationZ(angle, turn);
+    const float reach = remaining / total * field_2C8;
+    ape::Matrix34 shift = {{1.0f, 0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f, 0.0f},
+                           {turn.xAxis.x * reach, turn.xAxis.y * reach, turn.xAxis.z * reach, 0.0f}};
+    ape::Matrix34PostMultiply(shift, launchTransform);
+    ape::Matrix34NormalizeAxes(shift);
+
+    if (RigidBodyInWorld(body)) {
+        RigidBodySetTransform(body, shift);
+        RigidBodyActivate(body);
+        RigidBodySetLinearVelocity(body, {0.0f, 0.0f, 0.0f, 0.0f});
+    }
+    const ape::Matrix34 bodyFrame = RigidBodyTransform(body);
+    transform.xAxis = {bodyFrame.xAxis.x, bodyFrame.xAxis.y, bodyFrame.xAxis.z, transform.xAxis.pad};
+    transform.yAxis = {bodyFrame.yAxis.x, bodyFrame.yAxis.y, bodyFrame.yAxis.z, transform.yAxis.pad};
+    transform.zAxis = {bodyFrame.zAxis.x, bodyFrame.zAxis.y, bodyFrame.zAxis.z, transform.zAxis.pad};
+    transform.translation = {bodyFrame.translation.x, bodyFrame.translation.y, bodyFrame.translation.z,
+                             transform.translation.pad};
 }
 
 // @func 0x000F2D88 Projectile::AimAt

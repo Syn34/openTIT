@@ -79,6 +79,14 @@ public:
     // point; without a target it is level, 150 units ahead of the
     // projectile.
     void AimAt(Entity* target) override;
+    // Slot 101: flies the launch frame along the launch velocity (bent down
+    // by the arc), spins `roll` at the definition's rate (times `side`) and
+    // places the body off the flight line: field_2C8 (eased towards
+    // field_2C4) scaled by the share of the way still to go, along the x
+    // axis turned by the roll (definition mode 0), by a weave between
+    // field_1AC and field_1B0 (mode 1) or not at all. The entity takes the
+    // body's frame (0x000F30B8).
+    void UpdateFromBody(float dt) override;
     const ProjectileDef* Def() const { return static_cast<const ProjectileDef*>(def); }
 
     ape::Matrix34 launchTransform{};  // 0x280
@@ -134,6 +142,12 @@ public:
     explicit EntityProjectileMine(const objects::PhysicalInstanceDesc& desc);
     ~EntityProjectileMine() override;
     bool Release(bool kill) override;
+    // Slot 4: the script update, then the mine's state: 0 waits for a
+    // player, 1 heads for targetPoint, 2 travels its spline path back and
+    // forth (or round), 3 chases its target, turning by at most the second
+    // tween's degrees per update (0x000F5518). In every state it keeps
+    // looking for a player within reach.
+    bool Update(float dt) override;
     // Mine states (0x000F498C); state 1 arms it when the definition says so.
     void SetState(int newState);
     // Heads for `point` and switches to state 1 (0x000F5E28).
@@ -150,8 +164,8 @@ public:
     bool armed = false;       // 0x270
     int32_t state = 0;        // 0x274
     void* spline = nullptr;   // 0x278 spline path (ProjectileMineDef::field_194)
-    uint32_t field_27C = 0;   // 0x27C
-    bool field_280 = true;    // 0x280
+    float splineDistance = 0.0f;   // 0x27C distance travelled along the spline path
+    bool forward = true;           // 0x280 travelling the spline forwards
     ape::Vec3 field_2D0{};    // 0x2D0
     ape::Vec3 targetPoint{};  // 0x2E0
 

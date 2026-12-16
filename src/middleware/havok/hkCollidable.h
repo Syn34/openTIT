@@ -32,6 +32,9 @@ struct Collidable : CdBody {
     std::uint8_t m_objectQualityType;
     std::uint8_t m_pad1B;
     std::uint32_t m_collisionFilterInfo;   // +0x1C
+    // +0x4C (the bounding-volume data in between is not modelled): how deep the body may
+    // sink into others before the predictive agents step in.
+    float m_allowedPenetrationDepth;
 };
 
 // hkpCollidable::getOwner for entities: the collidable is embedded in its hkpEntity at the

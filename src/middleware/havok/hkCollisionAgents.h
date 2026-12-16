@@ -10,6 +10,7 @@
 
 #include "middleware/havok/hkCollidable.h"
 #include "middleware/havok/hkCollisionInput.h"
+#include "middleware/havok/hkContactEvents.h"
 #include "middleware/havok/hkForwarders.h"
 #include "middleware/havok/hkMath.h"
 #include "middleware/havok/hkReferencedObject.h"
@@ -27,10 +28,66 @@ struct ProcessCollisionInput : CollisionInput {
         float deltaTime = 0.0f;
         float invDeltaTime = 0.0f;
     } m_stepInfo;
+    // hkpCollisionAgentConfig (console m_config at +0xF0).
+    // NOTE: the member names are the port's, from how the GSK agents use them.
+    struct AgentConfig {
+        float keepManifoldDistance = 0.0f;         // +0x00 predictive agents drop their points beyond it (and beyond half the allowed penetration)
+        float manifoldAddDistanceFullFeature = 0.0f;   // +0x04 feature with four vertices
+        float manifoldAddDistance = 0.0f;          // +0x08 any other feature
+        float maxDistanceForTim = 0.0f;            // +0x0C beyond it a predictive GSK agent only refreshes its manifold
+        std::int32_t enablePredictive = 0;         // +0x10 time-of-impact handling in the predictive agents
+        float reserved14[4] = {};                  // +0x14
+        float toiPenetrationFactor = 0.0f;         // +0x24 x allowed penetration: the predictive limit
+        float toiDistanceFactor = 0.0f;            // +0x28 x allowed penetration, plus the current distance
+        float toiAccuracyFactor = 0.0f;            // +0x2C x allowed penetration: how close the predictive step must get
+        float minToiAccuracy = 0.0f;               // +0x30 lower bound of that accuracy
+        float toiTargetPenetrationFactor = 0.0f;   // +0x34 x allowed penetration: the predictive step's target
+        float toiTargetDistanceFactor = 0.0f;      // +0x38 x allowed penetration, plus the current distance
+    };
+    const AgentConfig* m_config = nullptr;
+    // Console +0x118: new GSK points may wait as potential contacts (id 0xFFFF) instead of
+    // going to the contact manager at once. NOTE: name is the port's.
+    bool m_allowPotentialContacts = false;
 };
+
+// hkpProcessCdPoint: a contact point as the agents write it into the process output,
+// with the id the contact manager gave it.
+struct ProcessCdPoint {
+    ContactPoint contact;                 // +0x00
+    std::uint32_t contactPointId = 0;     // +0x20
+    std::uint32_t reserved[3] = {};       // +0x24
+};
+static_assert(sizeof(ProcessCdPoint) == 0x30, "hkpProcessCdPoint is 0x30 bytes");
+
 // hkpProcessCollisionOutput as the agents see it.
 struct ProcessCollisionOutput {
-    CollisionConstraintOwner* constraintOwner = nullptr;
+    // A contact that still waits for its id (potential contact): the point and the agent
+    // that owns it, so the id can be committed later.
+    struct PotentialContact {
+        ProcessCdPoint* contactPoint;
+        AgentEntry* agentEntry;
+        void* agentData;
+    };
+    // hkpProcessCollisionOutput::PotentialInfo (console +0xCA0, optional).
+    struct PotentialInfo {
+        PotentialContact* firstFreePotentialContact = nullptr;    // +0x00
+        ProcessCdPoint** firstFreeRepresentativeContact = nullptr;   // +0x04 one per agent
+    };
+
+    // hkpProcessCollisionOutput::ToiInfo (console +0xC20): the earliest time of impact
+    // the agents found this step.
+    struct ToiInfo {
+        ContactPoint contactPoint;                       // +0x00 on B's surface, normal B to A
+        float time = 3.40282e38f;                        // +0x20 FLT_MAX: none
+        float separatingVelocity = 0.0f;                 // +0x30 along the normal (negative: closing)
+        std::uint8_t gskCache[0x10] = {};                // +0x40 the pair's hkpGskCache at the impact
+        ContactPointProperties properties = {};          // +0x50 filled by the contact manager
+    };
+
+    ProcessCdPoint* firstFreeContactPoint = nullptr;     // +0x00
+    CollisionConstraintOwner* constraintOwner = nullptr; // +0x10
+    ToiInfo toi;                                         // +0xC20
+    PotentialInfo* potentialContacts = nullptr;          // +0xCA0
 };
 struct ContactPoint;
 struct ContactPointProperties;
@@ -368,6 +425,11 @@ public:
     virtual void removeContactPoint(ContactPointId id, ConstraintOwner& owner) = 0;
     virtual void processContact(const void* collidableA, const void* collidableB,
                                 const ProcessCollisionInput& input, void* collisionData) = 0;
+    // A time of impact found by a predictive agent; success (0) when the manager takes
+    // it, filling the point's properties.
+    virtual Result addToi(const CdBody& a, const CdBody& b, const ProcessCollisionInput& input,
+                          ProcessCollisionOutput& output, float toi, ContactPoint& point, const void* gskCache,
+                          float& projectedVelocity, ContactPointProperties& propertiesOut) = 0;
     virtual void removeToi(ConstraintOwner& owner, ContactPointProperties& properties) = 0;
     // NOTE: name uncertain (slot after removeToi).
     virtual void cleanup() = 0;
@@ -380,6 +442,13 @@ protected:
 // agent reports, then hands them to the real contact manager.
 class MapPointsToSubShapeContactMgr : public ContactMgr {
 public:
+    // Both forward with each convex-list body replaced by the child its feature lies on.
+    ContactPointId addContactPoint(const CdBody& a, const CdBody& b, const ProcessCollisionInput& input,
+                                   ProcessCollisionOutput& output, const void* gskCache,
+                                   ContactPoint& point) override;
+    Result addToi(const CdBody& a, const CdBody& b, const ProcessCollisionInput& input,
+                  ProcessCollisionOutput& output, float toi, ContactPoint& point, const void* gskCache,
+                  float& projectedVelocity, ContactPointProperties& propertiesOut) override;
     Result reserveContactPoints(int numPoints) override;
     void removeContactPoint(ContactPointId id, ConstraintOwner& owner) override;
     void processContact(const void* collidableA, const void* collidableB, const ProcessCollisionInput& input,
@@ -388,7 +457,8 @@ public:
     void cleanup() override;
 
 private:
-    ContactMgr* m_contactMgr = nullptr;
+    ContactMgr* m_contactMgr = nullptr;   // +0x0C
+    bool m_invalidPointHit = false;       // +0x10 a feature spanned several children
 };
 
 } // namespace hk

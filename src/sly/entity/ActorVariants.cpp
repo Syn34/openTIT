@@ -268,6 +268,90 @@ bool HitCounterActor::Damage(float amount, Entity* source, uint32_t type)
     return alive;
 }
 
+// @func 0x001ABB30 HitCounterActor::PostUpdate
+bool HitCounterActor::PostUpdate(float dt)
+{
+    constexpr uint32_t kScript_Started = 0xFF9E2141u;     // NOTE: names unknown
+    constexpr uint32_t kScript_Emptied = 0xA1089B95u;
+    constexpr uint32_t kScript_Turned = 0xB7FE9E32u;
+    constexpr uint32_t kScript_Full = 0x42CAAF85u;
+    constexpr uint32_t kScript_Filled = 0x217D75A4u;
+    constexpr uint32_t kScript_Done = 0xDF44A69Du;
+    constexpr uint32_t kCounter_StopWhenFull = 1u << 31;
+    constexpr uint32_t kCounter_ShieldedHit = 1u << 29;
+
+    if (!ActorEntity::PostUpdate(dt))
+        return false;
+    const float maxCount = field_1A8[0];
+    const float perHit = field_1A8[1];
+    const float fillRate = field_1A8[2];
+    const float decayRate = field_1A8[3];
+    const float holdTime = field_1A8[4];
+    const auto showRatio = [&]() {
+        if (var1C0)
+            GroupVarSetValue(var1C0, maxCount > 0.0f ? count / maxCount : 1.0f);
+    };
+    const auto play = [this](uint32_t state) {
+        if (animScript)
+            animScript->SetStateAndUpdate(state);
+    };
+    const auto sign = [](float a, float b) { return a > b ? 1.0f : (a < b ? -1.0f : 0.0f); };
+
+    switch (GetState(0)) {
+    case 0: {
+        const bool wasCounting = count > 0.0f;
+        const float oldDirection = sign(targetCount, count);
+        if (counterFlags & kCounter_ShieldedHit) {
+            if (hits != 0)
+                targetCount = std::min(targetCount + perHit * float(hits), maxCount);
+            else
+                targetCount = std::max(targetCount - decayRate * dt, 0.0f);
+        } else {
+            targetCount = maxCount;
+        }
+        const float direction = sign(targetCount, count);
+        count = std::max(std::min(count + fillRate * dt * direction, targetCount), 0.0f);
+        showRatio();
+        const bool counting = count > 0.0f;
+        if (counting && !wasCounting)
+            play(kScript_Started);
+        else if (!counting && wasCounting)
+            play(kScript_Emptied);
+        if (direction != oldDirection)
+            play(kScript_Turned);
+        if ((counterFlags & kCounter_StopWhenFull) && targetCount >= maxCount) {
+            play(kScript_Full);
+            SetState(0, 1);
+        }
+        break;
+    }
+    case 1:
+        count = std::min(count + fillRate * dt, targetCount);
+        showRatio();
+        if (count >= maxCount) {
+            if (var1BC)
+                GroupVarSetValue(var1BC, holdTime);
+            play(kScript_Filled);
+            SetState(0, 2);
+            GameEvent event{};
+            InitEvent18(event, reinterpret_cast<WorldObject*>(this), 0, 0, 0);
+            g_game->RecordEvent(0, event);
+        }
+        break;
+    case 2:
+        if (TimeInState(0) >= holdTime) {
+            play(kScript_Done);
+            SetState(0, 3);
+        }
+        break;
+    default:
+        break;
+    }
+    hits = 0;
+    counterFlags &= ~kCounter_ShieldedHit;
+    return true;
+}
+
 // -- WatchActor --------------------------------------------------------------------------
 
 // @func 0x001AC1E8 WatchActor::WatchActor
@@ -297,6 +381,53 @@ Entity* WatchActorDef::Spawn(EntityPlacement* placement)
     auto* actor = new WatchActor(desc);
     actor->OnSpawn();
     return actor;
+}
+
+// @func 0x001ACAA8 WatchActor::Update
+bool WatchActor::Update(float dt)
+{
+    constexpr uint32_t kScript_Spawned = 0xCF24AC3Cu;   // NOTE: names unknown
+    constexpr uint32_t kScript_TimeUp = 0x7CA826FFu;
+    constexpr uint64_t kClass_Watched = 1ull << 16;
+    constexpr uint64_t kClass_WatchedB = 1ull << 17;
+    constexpr uint32_t kWatch_KeepAttached = 0x80000000u;   // flags_13C bit 31
+    constexpr uint32_t kWatch_NoBit17 = 0x40000000u;        // flags_13C bit 30
+
+    if (!ActorEntity::Update(dt))
+        return false;
+    if (GetState(0) != 1)
+        return true;
+    const auto* watchDef = static_cast<const WatchActorDef*>(def);
+    const int phase = GetState(1);
+    if (phase == 0) {
+        EntityPlacement placement("", watchedDef, nullptr, transform, ape::world::kWorldUnitScale, true, false, 0);
+        watched = watchedDef ? SpawnFromDef(watchedDef, placement) : nullptr;
+        if (watched) {
+            EntityChildLink link(watched);
+            link.partName = watchDef->field_130;
+            link.flags |= kChild_RestoreState;
+            AttachChild(link);
+            watched->classBits |= kClass_Watched;
+            if (!(watchDef->flags_13C & kWatch_NoBit17))
+                watched->classBits |= kClass_WatchedB;
+        }
+        if (animScript) {
+            if (var1B0)
+                GroupVarSetValue(var1B0, watchDef->field_138);
+            animScript->SetStateAndUpdate(kScript_Spawned);
+        }
+        SetState(1, 1);
+    } else if (phase == 1 && TimeInState(1) >= watchDef->field_138) {
+        if (animScript)
+            animScript->SetStateAndUpdate(kScript_TimeUp);
+        if (watched && (watched->flags & kEnt_Alive)) {
+            watched->classBits &= ~kClass_Watched;
+            if (!(watchDef->flags_13C & kWatch_KeepAttached))
+                DetachChild(watched);
+        }
+        SetState(0, 0);
+    }
+    return true;
 }
 
 // @func 0x001AD044 WatchActor::HandleMessage
@@ -639,7 +770,7 @@ void ActorB17990::SetPoints(float value, bool scaled)
     points = value;
     const float ratio = MaxPoints() > 0.0f ? value / MaxPoints() : 0.0f;
     if (meter)
-        meter->ratio = ratio;
+        meter->SetFloat(ratio);
 }
 
 // @func 0x001DBA44 ActorB17990::SetPressButtons
@@ -655,7 +786,7 @@ void ActorB17990::ResetState()
     points = 0.0f;
     EntitySetState(this, 0, 1);
     InteractionSetOffer(EntityInteraction(this), 0);
-    field_260 = 0;
+    pressTimer = 0.0f;
 }
 
 // @func 0x001D5C14 ActorB17990::ActorB17990

@@ -939,6 +939,26 @@ void* TargetableAFigureCreateBody(uint32_t filterInfo, float gravityFactor, cons
     return body;
 }
 
+void* TargetableBCreateBody(uint32_t filterInfo, float radius, float bottom, float gravityFactor, bool keyframed,
+                            const char* name)
+{
+    constexpr uint8_t kTargetQuality = 8;   // NOTE: Havok quality type, meaning not checked
+    physics::BodyInfo info;
+    info.shape = physics::Shape::MakeCapsule({0.0f, bottom, 0.0f, 0.0f}, {0.0f, 4.0f, 0.0f, 0.0f}, radius);
+    info.motionType = keyframed ? physics::MotionType::Keyframed : physics::MotionType::Dynamic;
+    info.mass = 1.0f;
+    info.linearDamping = 0.0f;
+    info.angularDamping = 0.0f;
+    info.gravityFactor = gravityFactor;
+    info.friction = 0.1f;
+    info.restitution = keyframed ? 1.0f : 0.2f;
+    info.filterInfo = filterInfo;
+    info.qualityType = kTargetQuality;
+    auto* body = new physics::Body(info);
+    body->SetName(name);
+    return body;
+}
+
 void* CreateSpherePhantom(float radius, uint32_t filterInfo)
 {
     auto* phantom = new physics::Phantom(physics::Shape::MakeSphere(radius), physics::IdentityFrame());

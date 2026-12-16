@@ -835,8 +835,67 @@ int TargetableB::GetTargetState() { return EntityGetState(this, 0); }
 // @func 0x001962A8 TargetableB::GetTargetState97
 int TargetableB::GetTargetState97() { return GetTargetState(); }
 
-// TODO(0x001947B0 TargetableB::OnTargetStateChanged)
-void TargetableB::OnTargetStateChanged() {}
+// @func 0x001947B0 TargetableB::OnTargetStateChanged
+void TargetableB::OnTargetStateChanged()
+{
+    constexpr uint32_t kBodyOwnerTypeKey = 0xA734004Du;   // "OwnerType"
+    constexpr uint32_t kBodyOwnerPtrKey = 0x91C7CF5Bu;    // "OwnerPtr"
+    constexpr uint32_t kBodyOwner_Entity = 0x7A30D7E3u;   // "Entity"
+    constexpr uint32_t kTargetLayer = 9;
+    constexpr float kCapsuleClearance = 0.3f;
+    static const ape::Vec3 kZero = {0.0f, 0.0f, 0.0f, 0.0f};
+
+    const int state = GetTargetState();
+    if (state == 1) {
+        historyIndex = 0;
+        if (rigidBody)
+            return;
+        field_1A0 = {field_208, 7.0f, field_208, 0.0f};
+        if (collisionGroup == 0 || collisionGroup == ~0u)
+            collisionGroup = PhysicsWorldNewCollisionGroup();
+        // NOTE: the console stores the owner pointer property by address of
+        // a zero vector; the port stores the entity as the other bodies do.
+        rigidBody = TargetableBCreateBody(physics::CalcFilterInfo(kTargetLayer, collisionGroup, 0, 0), field_208,
+                                          field_208 - field_20C + kCapsuleClearance, field_220, field_1EC == 0.0f,
+                                          GetDebugName());
+
+        // The world object is lifted by field_20C.
+        ape::Matrix34 frame = object->GetWorld();
+        frame.translation.y += field_20C;
+        object->SetPosition(frame.translation);
+        SetRestoreTransform(frame);
+        SetTransform(frame);
+
+        RigidBodySetTransform(rigidBody, objectRestoreTransform);
+        RigidBodySetLinearVelocity(rigidBody, kZero);
+        RigidBodySetAngularVelocity(rigidBody, kZero);
+        RigidBodySetProperty(rigidBody, kBodyOwnerTypeKey, kBodyOwner_Entity);
+        RigidBodySetProperty(rigidBody, kBodyOwnerPtrKey, reinterpret_cast<uintptr_t>(this));
+        RigidBodyAddContactListener(rigidBody, static_cast<EntityInterface17C*>(this));
+        RigidBodyAddEntityListener(rigidBody, static_cast<EntityInterface180*>(this));
+        RigidBodyAddToWorld(rigidBody, ~0u);
+        if (auto* weapon = static_cast<components::WeaponComponent*>(EntitySkin(this))) {
+            weapon->ownerGroup = collisionGroup;
+            weapon->projectileTag = kTargetLayer;
+        }
+        field_230 = objectRestoreTransform.translation;
+    } else if (state == 3) {
+        historyIndex = 0;
+        if (rigidBody) {
+            SetTransform(objectRestoreTransform);
+            RigidBodySetTransform(rigidBody, objectRestoreTransform);
+            // Face where the entity faces (heading about the up axis).
+            const ape::Vec3& facing = transform.zAxis;
+            const float len = std::sqrt(facing.x * facing.x + facing.z * facing.z);
+            if (len > 0.001f) {
+                const float heading = std::atan2(facing.x / len, facing.z / len);
+                wantedHeading = heading;
+                field_1E8 = heading;
+            }
+        }
+        SetTargetState(2);
+    }
+}
 
 // @func 0x00192220 TargetableB::SetFlag80
 void TargetableB::SetFlag80(bool on, int part)
@@ -994,6 +1053,126 @@ bool TargetableB::Update(float dt)
         }
     }
     return ScriptedEntity::Update(dt);
+}
+
+// @func 0x001936E8 TargetableB::PostUpdate
+bool TargetableB::PostUpdate(float dt)
+{
+    enum : int { kState_Active = 2, kState_Ready = 3, kState_Expired = 4, kState_Gone = 6, kState_Finished = 7,
+                 kState_Dead = 8 };
+    constexpr uint32_t kHud_Race = 0x2508CAD1u;
+    constexpr uint32_t kScript_Active = 0x80F43146u;     // NOTE: name unknown
+    constexpr uint32_t kScript_Destroy = 0x879F2BDAu;    // "Destroy"
+    constexpr uint32_t kAiCommand_Rank = 0x001FF464u;    // racer AI: update the race ranking
+    constexpr float kAppearDelay = 0.1f;
+
+    if (!ScriptedEntity::PostUpdate(dt))
+        return false;
+    if (levels::ai::HudObjectPausesAI(hud::Find(kHud_Race))) {
+        pausedTime += dt;
+        return true;
+    }
+    const auto showAll = [this](bool on) { SetVisible(on, true, true, true); };
+    const auto stopUpdating = [&]() {
+        flags2 |= kEnt2_NoUpdate;
+        showAll(false);
+    };
+
+    switch (GetTargetState()) {
+    case kState_Ready:
+        SetTargetState(kState_Active);
+        return true;
+    case kState_Expired:
+        SetTargetState(kState_Ready);
+        return true;
+    case kState_Finished:
+        return false;
+    case kState_Dead:
+        if (health <= 0.0f) {
+            if (object) {
+                transform = object->GetLocal();
+                objectRestoreTransform = transform;
+            }
+            SetTargetState(kState_Gone);
+            if (listener)
+                static_cast<levels::ai::AIController*>(listener)->OnScriptCommand(kAiCommand_Rank, 0, 0, 0.0f);
+        }
+        return true;
+    case kState_Gone: {
+        auto* script = static_cast<ape::ApeAnimScriptInstance*>(GetAnimScript());
+        if (script && script->FindScriptState(kScript_Destroy) && !script->IsFinished(false))
+            showAll(false);
+        else
+            SetTargetState(kState_Finished);
+        return true;
+    }
+    case kState_Active:
+        break;
+    default:
+        return true;
+    }
+
+    // State 2.
+    const float timeInState = TimeInState(0);
+    if (health > 0.0f) {
+        if (parent && timeInState < kAppearDelay)
+            showAll(false);
+        else if (timeInState > kAppearDelay && timeInState - dt <= kAppearDelay)
+            showAll(true);
+        // Fell well below where it was placed: it dies.
+        if (transform.translation.y - objectRestoreTransform.translation.y < -50.0f && timeInState > 1.0f)
+            Damage(maxHealth, g_game->players[0].character, 0);
+    }
+    const bool hasBody = rigidBody != nullptr;
+    if (hasBody && transform.translation.y < -200.0f && timeInState > 4.0f) {
+        stopUpdating();
+        return true;
+    }
+    if (GameCamera* camera = MainGameCamera()) {
+        if (transform.translation.y - camera->transform.translation.y > 1.0f && timeInState > 4.0f && !parent) {
+            stopUpdating();
+            return true;
+        }
+    }
+    // Only targets near the minigame's height keep their body in the world.
+    const bool outOfPlay = std::fabs(MinigameField174() - transform.translation.y) > 15.0f;
+    if (hasBody && outOfPlay && !(flags & kEnt_80)) {
+        SetFlag80(true, -1);
+        showAll(false);
+    } else if (hasBody && !outOfPlay && (flags & kEnt_80)) {
+        SetFlag80(false, -1);
+        showAll(true);
+    }
+
+    if (activeScriptPending) {
+        if (animScript)
+            animScript->SetState(kScript_Active);
+        activeScriptPending = false;
+    }
+    aliveTime += dt;
+    const float lifetime = static_cast<const TargetableDefB*>(def)->field_C0;
+    if (lifetime >= 0.0f && aliveTime >= lifetime) {
+        SetTargetState(kState_Expired);
+        return true;
+    }
+    if (!rigidBody)
+        return true;
+    bool turretBlocked = false;
+    bool shielded = false;
+    for (size_t i = 0; i < children.Count(); ++i) {
+        if (const TargetStackInfo* info = children[i]->stackInfo) {
+            turretBlocked |= info->field_34;
+            shielded |= info->shieldsParent;
+        }
+    }
+    PlaceOnStack();
+    if (!turretBlocked)
+        UpdateTurret();
+    if (shielded) {
+        health = std::max(maxHealth, 0.0f);
+        flashing = false;
+    }
+    return true;
 }
 
 // @func 0x0019521C TargetableB::FarthestPoint
@@ -4170,6 +4349,105 @@ ape::Vec3 TargetableCLinked::HoldPoint() const
     return {o.x * frame.xAxis.x + o.y * frame.yAxis.x + o.z * frame.zAxis.x + frame.translation.x,
             o.x * frame.xAxis.y + o.y * frame.yAxis.y + o.z * frame.zAxis.y + frame.translation.y,
             o.x * frame.xAxis.z + o.y * frame.yAxis.z + o.z * frame.zAxis.z + frame.translation.z, 0.0f};
+}
+
+// @func 0x00202810 TargetableCLinked::SetTargetState
+void TargetableCLinked::SetTargetState(int32_t state, uint32_t arg)
+{
+    const auto unit = [](float x, float y, float z) {
+        const float inv = 1.0f / std::sqrt(x * x + y * y + z * z);
+        return ape::Vec3{x * inv, y * inv, z * inv, 0.0f};
+    };
+    const auto takeBodyOut = [this]() {
+        if (rigidBody && RigidBodyInWorld(rigidBody))
+            RigidBodyRemoveFromWorld(rigidBody);
+    };
+    if ((targetFlags >> 12) != uint32_t(state)) {
+        const TargetableCLinkedDef* linkDef = LinkedDef();
+        if (state == 5) {
+            if (!rigidBody) {
+                // NOTE: console global 0x01164B70, assumed to be the z axis.
+                field_1C0 = {0.0f, 0.0f, 1.0f, 0.0f};
+                field_240 = 2.0f;
+                field_244 = 1.0f;
+            } else {
+                takeBodyOut();
+                const ape::Vec3 goal = HoldPoint();
+                ape::Vec3 dir = {goal.x - transform.translation.x, goal.y - transform.translation.y,
+                                 goal.z - transform.translation.z, 0.0f};
+                const float distSq = dir.x * dir.x + dir.y * dir.y + dir.z * dir.z;
+                // The collect radius: the holder's smallest extent (slot 72).
+                const ape::Vec3 extent = linked->GetUpVector();
+                const float ax = std::fabs(extent.x), ay = std::fabs(extent.y), az = std::fabs(extent.z);
+                const float smallest = (ax <= ay && ax <= az) ? extent.x : (ay <= ax && ay <= az) ? extent.y : extent.z;
+                field_244 = smallest > 0.0f ? smallest * smallest : 1.0f;
+                field_240 = distSq;
+                if (distSq >= 1e-5f) {
+                    const float inv = 1.0f / std::sqrt(distSq);
+                    dir = {dir.x * inv, dir.y * inv, dir.z * inv, 0.0f};
+                }
+                dir.y += linkDef->field_1A4;
+                dir = unit(dir.x, dir.y, dir.z);
+                // A random turn of the start direction.
+                const auto lerp = [](float a, float b, float t) { return a + (b - a) * t; };
+                const float rx = lerp(linkDef->field_130.x, linkDef->field_140.x, ape::RandomUnit(ape::g_gameRandom));
+                const float ry = lerp(linkDef->field_130.y, linkDef->field_140.y, ape::RandomUnit(ape::g_gameRandom));
+                const float rz = lerp(linkDef->field_130.z, linkDef->field_140.z, ape::RandomUnit(ape::g_gameRandom));
+                ape::Quat turn;
+                ape::QuatFromEuler(rx, ry, rz, turn);
+                const ape::Quat inverse = {-turn.x, -turn.y, -turn.z, turn.w};
+                ape::Quat rotated;
+                ape::QuatMul(rotated, turn, {dir.x, dir.y, dir.z, 0.0f});
+                ape::QuatMul(rotated, ape::Quat(rotated), inverse);
+                field_1C0 = unit(rotated.x, rotated.y, rotated.z);
+            }
+        } else if (state == 7) {
+            if (!rigidBody) {
+                TargetableCBase::SetTargetState(state, 0);
+                return;
+            }
+            takeBodyOut();
+            // The holder's frame: its bone or object named by the
+            // definition, else the holder itself.
+            ape::Matrix34 frame = linked->transform;
+            if (linkDef->field_190) {
+                const int bone = linked->FindBone(linkDef->field_190);
+                if (bone != -1)
+                    frame = linked->BoneTransform(bone, true, true);
+                else if (ape::world::ApeObj* part = EntityFindObject(linked, linkDef->field_190))
+                    frame = part->GetWorld();
+            }
+            ape::Matrix34 frameInverse;
+            ape::Matrix34InverseRigid(frameInverse, frame);
+            ape::Matrix34 relative = transform;
+            ape::Matrix34PostMultiply(relative, frameInverse);
+
+            EntityChildLink link(this);
+            link.partName = linkDef->field_190;
+            link.flags |= kChild_KeepScale;
+            ape::QuatFromMatrix34(link.rotation, relative);
+            link.offset = relative.translation;
+            linked->AttachChild(link);
+
+            // The link blends from here to the carry point (see PostUpdate).
+            field_1D0 = link.rotation;
+            field_1E0 = linkDef->rotation;
+            const ape::Vec3& lift = linkDef->field_180;
+            const ape::Vec3& end = linkDef->field_160;
+            hudPath[0] = link.offset;
+            hudPath[1] = {link.offset.x + lift.x, link.offset.y + lift.y, link.offset.z + lift.z, 0.0f};
+            hudPath[2] = {end.x + lift.x, end.y + lift.y, end.z + lift.z, 0.0f};
+            hudPath[3] = end;
+            hudFlightTime = 0.0f;
+        } else if (state == 6) {
+            takeBodyOut();
+        } else if (uint32_t(state) < 5 && linked) {
+            linked->Release(false);
+            linked = nullptr;
+        }
+    }
+    (void)arg;
+    TargetableCBase::SetTargetState(state, 0);
 }
 
 // @func 0x00200D98 TargetableCLinked::PostUpdate

@@ -37,5 +37,8 @@ static_assert(sizeof(MotionState) == 0xB0);
 // hkSweptTransformUtil::approxTransformAt: the body's transform at `time`, from a cheap
 // two-segment quaternion blend through the normalised mid rotation (no slerp).
 void approxTransformAt(const SweptTransform& swept, float time, Transform& out);
+// As above at `time + deltaTimeAddOn`, with the offset added after the start time is
+// taken off (keeps precision for a small offset to a large absolute time).
+void approxTransformAt(const SweptTransform& swept, float time, float deltaTimeAddOn, Transform& out);
 
 } // namespace hk

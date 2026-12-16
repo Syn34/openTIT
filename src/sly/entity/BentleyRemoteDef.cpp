@@ -15,6 +15,10 @@
 #include <algorithm>
 #include <cmath>
 
+#include "sly/entity/BoneAttach.h"
+#include "ape/world/ApeSkeleton.h"
+#include "sly/game/GameMessages.h"
+#include "sly/components/PhysicsComponent.h"
 #include "sly/entity/Character.h"
 #include "sly/entity/CharacterHooks.h"
 #include "sly/entity/EntityHits.h"
@@ -24,6 +28,7 @@
 #include "sly/game/AudioSystem.h"
 #include "sly/objects/EntityPlacements.h"
 #include "sly/physics/PhysicsQuery.h"
+#include "sly/physics/PhysicsWorld.h"
 #include "sly/tuning/RemoteItemTuning.h"
 
 #include "ape/anim/ApeAnimScript.h"
@@ -171,8 +176,8 @@ void SetScriptInt(ape::ApeAnimScriptInstance* script, uint32_t name, int32_t val
 RigidEntityB19198::RigidEntityB19198(const objects::RigidEntityB19198InstanceDesc& desc)
     : RigidBodyEntity(desc)
 {
-    groupBits = (desc.field_F8[0] ? kRemote_Flag31 : 0u) | (desc.field_F8[1] ? kRemote_Flag30 : 0u) |
-                (desc.field_F8[2] ? kRemote_Flag29 : 0u) |
+    groupBits = (desc.field_F8[0] ? kRemote_Flag31 : 0u) | (desc.field_F8[1] ? kRemote_NoLifetime : 0u) |
+                (desc.field_F8[2] ? kRemote_Seeker : 0u) |
                 (static_cast<uint32_t>(desc.settings.field_20) & kRemote_GroupMask);
     field_D0 = 0.0f;
 
@@ -194,7 +199,7 @@ RigidEntityB19198::RigidEntityB19198(const objects::RigidEntityB19198InstanceDes
         linkedA->AddRef();
 
     if (animScript) {
-        SetScriptInt(animScript, kVar_Seeker, (groupBits & kRemote_Flag29) ? 1 : 0);
+        SetScriptInt(animScript, kVar_Seeker, (groupBits & kRemote_Seeker) ? 1 : 0);
         if (animScript->FindVar(kVar_Power) && linkedA && linkedA->HasTypeBit(3)) {
             const auto* user = static_cast<const Character*>(linkedA);
             SetScriptInt(animScript, kVar_Power, user->abilities.IsUsable(kAbility_RemotePower) ? 1 : 0);
@@ -239,7 +244,7 @@ void RigidEntityB19198::OnHitCategory2(EntityHitRecord& hit)
     if (blast.innerRadius < blast.outerRadius && blast.innerRadius < blast.distance)
         falloff = (blast.outerRadius - blast.distance) / (blast.outerRadius - blast.innerRadius);
     const float push = blast.force * g_bRemoteDamageBlastImp * falloff;
-    if (BodyMovable(rigidBody) && !(groupBits & kRemote_Seeking) && push != 0.0f)
+    if (BodyMovable(rigidBody) && !(groupBits & kRemote_Stuck) && push != 0.0f)
         RigidBodyApplyImpulse(rigidBody, Scaled(blast.pushDirection, push));
     const float amount = blast.damage * falloff * g_bRemoteDamageBlastDmg;
     if (amount > 0.0f)
@@ -275,6 +280,258 @@ void RigidEntityB19198::OnHitCategory4(EntityHitRecord& hit)
     const float amount = hit.data.projectile.damage * g_bRemoteDamageProjDmg;
     if (amount > 0.0f)
         MarkFatal(hit, Damage(amount, hit.source, kType_Projectile));
+}
+
+namespace {
+constexpr uint32_t kType_Impact = 0x80F43146u;      // NOTE: damage type of collisions (name unknown)
+constexpr uint32_t kType_Melee = 0x045D9554u;       // NOTE: damage type of melee hits (name unknown)
+constexpr uint32_t kLayer_NoStick = 16;             // collision layer the remote ignores
+constexpr uint32_t kTypeBit_Stickable = 1;          // entities the remote can stick to...
+constexpr uint32_t kTypeBit_NotStickable = 12;      // ...unless they are remotes themselves
+constexpr uint32_t kTypeBit_Character = 3;          // has a skeleton to stick to / a user that can kick
+constexpr uint32_t kEnt_StickTargetMask = 0x3u << 22;   // NOTE: entity flag bits 22-23 (meaning unknown)
+constexpr uint64_t kClass_KickTargeting = 0x8000;   // NOTE: user class bit 15 while its targeting looks for a kick target
+constexpr int kAbility_RemoteKick = 94;             // NOTE: entry 94 ("CombatUp4")
+constexpr int kAbility_RemoteKickAtTarget = 95;     // NOTE: entry 95 ("CombatUp5")
+constexpr uint32_t kTargetKind_Kick = 2;
+constexpr float kDegToRad = 0.017453292f;
+constexpr uint8_t kRemoteType_Pod = 5;
+
+ape::Vec3 V3Sub(const ape::Vec3& a, const ape::Vec3& b) { return {a.x - b.x, a.y - b.y, a.z - b.z, 0.0f}; }
+
+// Direction `horizontal` (only its x and z are used) raised by the kick angle.
+ape::Vec3 KickDirection(const ape::Vec3& horizontal)
+{
+    const float angle = float(g_bRemoteKickAngle) * kDegToRad;
+    const float length = std::sqrt(horizontal.x * horizontal.x + horizontal.z * horizontal.z);
+    const float flat = std::cos(angle) / length;
+    return {horizontal.x * flat, std::sin(angle), horizontal.z * flat, 0.0f};
+}
+} // namespace
+
+// Characters can be stuck to unless an AI drives their transform or (for a
+// remote that was not kicked) they are neither helpless nor unaware of the
+// player.
+bool RigidEntityB19198::CanStickTo(Entity* enemy) const
+{
+    if (enemy == linkedA || !(enemy->flags & kEnt_StickTargetMask))
+        return false;
+    auto* controller = dynamic_cast<levels::ai::AIController*>(enemy->listener);
+    if (!controller)
+        return true;
+    if (controller->WritesEntityTransform())
+        return false;
+    if ((groupBits & kRemote_Kicked) || controller->IsHelpless())
+        return true;
+    return !controller->IsCalm() && !controller->IsEngaged();
+}
+
+// The remote keeps its place relative to the enemy's world object or, for
+// characters, to the nearest limb.
+void RigidEntityB19198::StickToEntity(Entity* enemy)
+{
+    ape::world::ApeObj* object = enemy->object;
+    ape::Matrix34 toObject;
+    ape::Matrix34InverseRigid(toObject, object->GetWorld());
+    ape::Matrix34 local = transform;
+    ape::Matrix34PostMultiply(local, toObject);
+    stick.entity = enemy;
+    stick.body = nullptr;
+    stick.object = object;
+    stick.bone = -1;
+    stick.point = local.translation;
+    ape::QuatFromMatrix34(stick.rotation, local);
+    if (enemy->HasTypeBit(kTypeBit_Character))
+        AttachToNearestLimb(*enemy, transform, RigidBodySphereRadius(rigidBody), stick.bone, stick.point,
+                            stick.rotation);
+    groupBits |= kRemote_StickPending;
+}
+
+// The remote lies flat on the surface (its up along the contact normal),
+// kept relative to the body it hit.
+void RigidEntityB19198::StickToBody(void* body, const ape::Vec3& normal)
+{
+    const ape::Matrix34 onSurface = FrameFromUpAndForward(normal, transform.zAxis, transform.translation);
+    ape::Matrix34 toBody;
+    ape::Matrix34InverseRigid(toBody, RigidBodyTransform(body));
+    ape::Matrix34 local = onSurface;
+    ape::Matrix34PostMultiply(local, toBody);
+    stick.entity = static_cast<Entity*>(RigidBodyOwner(body));
+    stick.body = body;
+    stick.object = nullptr;
+    stick.bone = -1;
+    stick.point = local.translation;
+    ape::QuatFromMatrix34(stick.rotation, local);
+    groupBits |= kRemote_StickPending;
+}
+
+// @func 0x00207290 RigidEntityB19198::OnHitCategory0
+void RigidEntityB19198::OnHitCategory0(EntityHitRecord& hit)
+{
+    void* other = const_cast<void*>(hit.data.collision.otherCollidable);
+    if (other && (RigidBodyFilterInfo(other) & 0x1Fu) == kLayer_NoStick)
+        return;
+    if (!ReceiveHit(hit))
+        return;
+
+    const auto armed = [this] {
+        return (groupBits & kRemote_Flag31) && !(groupBits & (kRemote_StickPending | kRemote_Stuck));
+    };
+    Entity* enemy = hit.source;
+    if (enemy && enemy->HasTypeBit(kTypeBit_Stickable) && !enemy->HasTypeBit(kTypeBit_NotStickable) &&
+        CanStickTo(enemy) && armed())
+        StickToEntity(enemy);
+
+    // Fixed and keyframed surfaces steeper than the minimum slope, unless the
+    // collision came from something an AI or another listener drives.
+    if (armed() && other && !BodyMovable(other) && !(enemy && enemy->listener)) {
+        const ape::Vec3 normal{hit.data.collision.normalX, hit.data.collision.normalUp, hit.data.collision.normalZ,
+                               0.0f};
+        const float slope = std::acos(std::clamp(std::fabs(normal.y), -1.0f, 1.0f));
+        if (slope >= float(g_bRemoteStickySlopeMin) * kDegToRad)
+            StickToBody(other, normal);
+    }
+
+    const float excess = std::max(hit.data.collision.speed - float(g_bRemoteDamageImpactVelMin), 0.0f);
+    const float amount = std::min(excess * float(g_bRemoteDamageImpactDmg), float(g_bRemoteDamageImpactDmgMax));
+    if (amount > 0.0f)
+        MarkFatal(hit, Damage(amount, hit.source, kType_Impact));
+}
+
+// The kick sends the remote along the user's facing, raised by the kick
+// angle, or with the second upgrade on a launch arc at the next target the
+// user's targeting finds in the direction of the remote.
+void RigidEntityB19198::Kick(Character* user)
+{
+    ape::Vec3 direction = KickDirection(user->transform.zAxis);
+    auto* targeting = user->AbilityUsable(kAbility_RemoteKickAtTarget)
+                          ? static_cast<components::TargetingComponent*>(user->GetComponent194())
+                          : nullptr;
+    if (targeting) {
+        // Aim from the user's aim frame turned towards the remote.
+        ape::Matrix34 aim = targeting->AimFrame();
+        const ape::Vec3 toRemote = V3Sub(transform.translation, aim.translation);
+        ape::Vec3Cross(aim.xAxis, aim.yAxis, toRemote);
+        ape::Vec3Normalize(aim.xAxis);
+        ape::Vec3Cross(aim.zAxis, aim.xAxis, aim.yAxis);
+        targeting->frame = &aim;
+        user->classBits |= kClass_KickTargeting;
+        targeting->Update(0.0f);
+        user->classBits &= ~kClass_KickTargeting;
+        targeting->frame = nullptr;
+
+        if (Entity* target = targeting->NextTarget(kTargetKind_Kick, nullptr)) {
+            const ape::Vec3 targetPoint = target->GetAimPoint();
+            const ape::Vec3 kZero{0.0f, 0.0f, 0.0f, 0.0f};
+            const LaunchAtSpeedQuery launch(transform.translation, kZero, targetPoint, kZero,
+                                            float(g_bRemoteKickSpeed), GetGravityFactor() * PhysicsWorldGravity(),
+                                            7, false);
+            float flightTime = 0.0f;
+            if (!LaunchAtSpeed(launch, direction, flightTime))
+                direction = KickDirection(V3Sub(target->GetAimPoint(), user->transform.translation));
+        }
+    }
+
+    // The impulse that gives the remote the kick velocity.
+    const float speed = float(g_bRemoteKickSpeed);
+    const ape::Vec3 velocity = RigidBodyLinearVelocity(rigidBody);
+    const ape::Vec3 change{direction.x * speed - velocity.x, direction.y * speed - velocity.y,
+                           direction.z * speed - velocity.z, 0.0f};
+    const float mass = RigidBodyAsBody(rigidBody)->Mass();
+    RigidBodyActivate(rigidBody);
+    RigidBodyApplyImpulse(rigidBody, Scaled(change, mass));
+    groupBits |= kRemote_Kicked | kRemote_Flag25;
+}
+
+// @func 0x00207C58 RigidEntityB19198::OnHitCategory1
+void RigidEntityB19198::OnHitCategory1(EntityHitRecord& hit)
+{
+    if (!ReceiveHit(hit))
+        return;
+    const auto* remoteDef = static_cast<const BentleyRemoteDef*>(def);
+    if (hit.source == linkedA && BodyMovable(rigidBody) && remoteDef->remoteType != kRemoteType_Pod && linkedA &&
+        linkedA->HasTypeBit(kTypeBit_Character)) {
+        auto* user = static_cast<Character*>(linkedA);
+        if (user->AbilityUsable(kAbility_RemoteKick) || user->AbilityUsable(kAbility_RemoteKickAtTarget)) {
+            Kick(user);
+            hit.flags &= ~EntityHitRecord::kHit_Fatal;
+            return;
+        }
+    }
+
+    const float push = hit.data.impact.push * float(g_bRemoteDamageMeleeImp);
+    if (BodyMovable(rigidBody) && push != 0.0f) {
+        const ape::Vec3 away{-hit.data.impact.direction.x, -hit.data.impact.direction.y,
+                             -hit.data.impact.direction.z, 0.0f};
+        RigidBodyActivate(rigidBody);
+        RigidBodyApplyPointImpulse(rigidBody, Scaled(away, push), hit.vec10);
+    }
+    const float amount = hit.data.impact.damage * float(g_bRemoteDamageMeleeDmg);
+    if (amount > 0.0f)
+        MarkFatal(hit, Damage(amount, hit.source, kType_Melee));
+}
+
+// @func 0x00206580 RigidEntityB19198::PostUpdate
+bool RigidEntityB19198::PostUpdate(float dt)
+{
+    constexpr uint32_t kScriptState_Stuck = 0x73B1E245u;   // NOTE: state name unknown
+    constexpr uint32_t kMsg_RemoteStuck = 0xF0DDDE46u;      // NOTE: message name unknown
+    if (!ScriptedEntity::PostUpdate(dt))
+        return false;
+    if (health <= 0.0f && !(stateFlags & kState_Killed))
+        return false;
+    if ((groupBits & kRemote_Stuck) && stick.entity && !(stick.entity->flags & kEnt_Alive))
+        return false;
+    if (!RigidBodyInWorld(rigidBody))
+        return false;
+
+    if (groupBits & kRemote_StickPending) {
+        // Collide like what it stuck to.
+        uint32_t group = groupBits & kRemote_GroupMask;
+        if (stick.entity) {
+            if (auto* physics = static_cast<components::PhysicsComponent*>(stick.entity->GetComponent00()))
+                group = physics->filterInfo >> 16;
+            else if (stick.body)
+                group = RigidBodyFilterInfo(stick.body) >> 16;
+        } else if (stick.body) {
+            group = RigidBodyFilterInfo(stick.body) >> 16;
+        }
+        RigidBodyStoreFilterInfo(rigidBody, (RigidBodyFilterInfo(rigidBody) & 0x1Fu) | (group << 16));
+        if (auto* script = static_cast<ape::ApeAnimScriptInstance*>(GetAnimScript()))
+            script->SetState(kScriptState_Stuck);
+        groupBits = (groupBits | kRemote_Stuck) & ~kRemote_StickPending;
+        if (stick.entity)
+            PostGameMessage(this, stick.entity, kMsg_RemoteStuck, 0, true);
+    }
+
+    if (groupBits & kRemote_Stuck) {
+        // The frame the stick record is relative to.
+        ape::Matrix34 base;
+        if (stick.body) {
+            base = RigidBodyTransform(stick.body);
+        } else if (stick.bone >= 0) {
+            base = stick.object->GetSkeleton()->model[stick.bone];
+            ape::Matrix34PostMultiply(base, stick.object->GetWorld());
+        } else {
+            base = stick.object->GetWorld();
+        }
+        ape::Vec3 point;
+        ape::Matrix34TransformPoint(point, stick.point, base);
+        base.translation = point;
+        ape::Matrix34 rotation;
+        ape::Matrix34FromQuat(rotation, stick.rotation, {0.0f, 0.0f, 0.0f, 0.0f});
+        ape::Matrix34PreMultiply(base, rotation);
+        ape::Matrix34NormalizeAxes(base);
+        RigidBodySetTransform(rigidBody, base);
+    }
+
+    const ape::Matrix34 bodyFrame = RigidBodyTransform(rigidBody);
+    transform.xAxis = {bodyFrame.xAxis.x, bodyFrame.xAxis.y, bodyFrame.xAxis.z, transform.xAxis.pad};
+    transform.yAxis = {bodyFrame.yAxis.x, bodyFrame.yAxis.y, bodyFrame.yAxis.z, transform.yAxis.pad};
+    transform.zAxis = {bodyFrame.zAxis.x, bodyFrame.zAxis.y, bodyFrame.zAxis.z, transform.zAxis.pad};
+    transform.translation = {bodyFrame.translation.x, bodyFrame.translation.y, bodyFrame.translation.z,
+                             transform.translation.pad};
+    return true;
 }
 
 // @func 0x00206FF0 RigidEntityB19198::SetBodyAngularVelocity
@@ -368,16 +625,13 @@ enum PodState : uint8_t {
     kPod_Follow = 0,   // flies in formation around the user
     kPod_Attack = 1,   // hovers near linkedB and fires rockets at it
 };
-constexpr uint8_t kRemoteType_Pod = 5;
 constexpr uint32_t kTypeBit_Remote = 12;   // entity type bit of the remotes
 constexpr uint32_t kComp_Wheelchair = 0x24;
 constexpr float kTwoPi = 6.2831855f;
-constexpr float kDegToRad = 0.017453292f;
 const ape::Vec3 kUp{0.0f, 1.0f, 0.0f, 0.0f};
 const ape::Matrix34 kIdentityFrame = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}};
 
 ape::Vec3 V3Add(const ape::Vec3& a, const ape::Vec3& b) { return {a.x + b.x, a.y + b.y, a.z + b.z, 0.0f}; }
-ape::Vec3 V3Sub(const ape::Vec3& a, const ape::Vec3& b) { return {a.x - b.x, a.y - b.y, a.z - b.z, 0.0f}; }
 ape::Vec3 V3Scale(const ape::Vec3& v, float s) { return {v.x * s, v.y * s, v.z * s, 0.0f}; }
 float V3Dot(const ape::Vec3& a, const ape::Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 float V3Length(const ape::Vec3& v) { return std::sqrt(V3Dot(v, v)); }
@@ -449,7 +703,7 @@ bool RigidEntityB19198::OnMessage(const Message& msg)
         Damage(maxHealth, nullptr, 0);
         SetVisible(false, true, true, true);
         SetLinkedB(nullptr);
-        groupBits &= ~(kRemote_Seeking | kRemote_Flag31);
+        groupBits &= ~(kRemote_Stuck | kRemote_Flag31);
         return true;
 
     default:
@@ -506,7 +760,7 @@ bool RigidEntityB19198::UpdateArmed(float dt)
     }
 
     // Plain remotes go off at the end of their lifetime.
-    if (!(groupBits & kRemote_Flag29) && remoteDef->lifetime >= 0.0f && TimeInState(0) >= remoteDef->lifetime) {
+    if (!(groupBits & kRemote_NoLifetime) && remoteDef->lifetime >= 0.0f && TimeInState(0) >= remoteDef->lifetime) {
         SetState(0, kRemote_Trigger);
         return false;
     }
@@ -519,7 +773,7 @@ bool RigidEntityB19198::UpdateArmed(float dt)
     if (remoteDef->remoteType == kRemoteType_Pod)
         return UpdatePod(dt, *data);
 
-    if (groupBits & kRemote_Seeking) {
+    if (groupBits & kRemote_Seeker) {
         const ape::Vec3 at = transform.translation;
         levels::ai::AIManager* ai = levels::ai::GetAIManager();
         Entity* enemy = ai ? ai->FindNearestEnemy(float(g_bRemoteSeekRadiusMax), at, false) : nullptr;
