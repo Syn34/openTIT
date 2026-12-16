@@ -18,6 +18,8 @@
 // with ape/file/AsyncFile.h).
 #pragma once
 
+#include "ape/file/FiosPlatform.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -25,6 +27,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace plat { class File; }
 
@@ -51,6 +54,9 @@ enum Error : uint32_t {
 enum OpenFlags : uint32_t {
     kOpen_Read  = 0x1,
     kOpen_Write = 0x2,
+    // The caller reads the data in place (the console's special loads of
+    // SPU / PRX images): a file inside an archive must be stored as is.
+    kOpen_Direct = 0x100,
 };
 
 class Op;
@@ -80,6 +86,32 @@ uint64_t DeadlineIn(uint64_t milliseconds);
 // `alignment` follow the console call (alignment in bytes, >= 1).
 void* Allocate(size_t size, uint32_t flags, size_t alignment);
 void Free(void* memory);
+
+// An allocator object a scheduler can be given (the console's
+// fios::allocator); schedulers without one use the library default, which
+// routes to Allocate / Free above.
+class Allocator {
+public:
+    virtual ~Allocator() = default;
+    virtual void* Allocate(size_t size, uint32_t flags, size_t alignment) { return fios::Allocate(size, flags, alignment); }
+    virtual void Free(void* memory, uint32_t flags, size_t alignment)
+    {
+        (void)flags;
+        (void)alignment;
+        fios::Free(memory);
+    }
+};
+Allocator& DefaultAllocator();
+
+// A fixed-size path record: an id / handle word followed by a 256-byte
+// path (the console embeds these in its cache index and archive records).
+struct PathRecord {
+    static constexpr size_t kPathCapacity = 256;
+    int32_t id = 0;
+    char path[kPathCapacity] = {};
+    // Copies `source` into the record, truncated and terminated.
+    void SetPath(const char* source);
+};
 
 class Media;
 class Scheduler;
@@ -125,6 +157,12 @@ public:
     // Brings the stack up from the bottom and adds this media to the media
     // list.
     virtual void Mount();
+    // Name of memory purpose `purpose` (the allocation label a layer uses
+    // for its buffers); null when no layer of the stack knows it.
+    virtual const char* MemoryPurposeName(uint32_t purpose) const;
+    // Whether the media can serve requests now (the device or root is
+    // present). Media without a device of their own are always available.
+    virtual bool IsAvailable() const;
 
     const std::string& Name() const { return m_name; }
     Media* Lower() const { return m_lower; }
@@ -143,6 +181,9 @@ public:
     // Calls the callback; kError_BadCallback when none is installed.
     int32_t InvokeCallback(uint8_t event, void* param);
 
+    // Null-safe check that `media` is a live media object.
+    static bool IsValid(const Media* media);
+
     // Media list.
     void Register();
     void Unregister();
@@ -160,6 +201,7 @@ private:
     Media* m_upper = nullptr;                 // +0x3C
     Media* m_lower = nullptr;                 // +0x40
     Scheduler* m_scheduler = nullptr;         // +0x44
+    platform::Object m_stamp;                 // "FIOS" at +0x04
     MediaCallback m_callback = nullptr;       // +0x5C
     void* m_callbackContext = nullptr;        // +0x60
 };
@@ -175,6 +217,8 @@ public:
     uint32_t ReadDirEntry(const std::string& path, uint32_t index, DirEntry& out) override;
     uint32_t MakeDirectory(const std::string& path) override;
     uint32_t Unlink(const std::string& path) override;
+    const char* MemoryPurposeName(uint32_t purpose) const override;
+    bool IsAvailable() const override;
 };
 
 // Files of the platform file system under a root directory (the console's
@@ -188,6 +232,7 @@ public:
     uint32_t ReadDirEntry(const std::string& path, uint32_t index, DirEntry& out) override;
     uint32_t MakeDirectory(const std::string& path) override;
     uint32_t Unlink(const std::string& path) override;
+    bool IsAvailable() const override;
     const std::string& Root() const { return m_root; }
 
 private:
@@ -232,6 +277,7 @@ public:
     uint64_t Size() const;
     uint32_t OpenFlags() const { return m_openFlags; }
     Scheduler* Owner() const { return m_owner; }
+    static bool IsValid(const FileHandle* handle);
 
 private:
     friend class Scheduler;
@@ -239,6 +285,8 @@ private:
     uint32_t m_openFlags = 0;
     Scheduler* m_owner = nullptr;
     bool m_prefetch = false;      // opened by PrefetchFile: closed once its read is done
+    uint32_t m_inFlight = 0;
+    platform::Object m_stamp;      // ops on this handle being served now (a close waits for 0)
     std::unique_ptr<plat::File> m_file;
 };
 
@@ -253,6 +301,7 @@ public:
     uint64_t RequestedSize() const { return m_requested; }
     // Bytes transferred so far.
     uint64_t FulfilledSize() const;
+    static bool IsValid(const Op* op);
 
 private:
     friend class Scheduler;
@@ -293,6 +342,7 @@ private:
     // range: at the front and at the end of the request.
     uint64_t m_sharedFront = 0;
     uint64_t m_sharedBack = 0;
+    platform::Object m_stamp;
 };
 
 class Scheduler {
@@ -307,6 +357,8 @@ public:
     static Scheduler* CreateForMedia(Media* media);
     // Tears down a scheduler made by CreateForMedia.
     static void Destroy(Scheduler* scheduler);
+    // Null-safe check that `scheduler` is a live scheduler.
+    static bool IsValid(const Scheduler* scheduler);
 
     ~Scheduler();
 
@@ -377,8 +429,14 @@ public:
     uint32_t AddOverlay(const char* logicalPath, Media* media, const char* physicalPath, int32_t* outId);
     uint32_t RemoveOverlay(int32_t id);
 
+    // The allocator for this scheduler's memory (DefaultAllocator() when
+    // none was given).
+    Allocator* GetAllocator() const;
+    void SetAllocator(Allocator* allocator);
+
     // Internal state; defined in FiosScheduler.cpp.
     struct State;
+    struct IoSlot;
 
 private:
     friend class Op;
@@ -405,6 +463,23 @@ private:
     void InsertOp(Op* op);
     // Completes every queued op as cancelled (shutdown).
     void CancelQueuedOps();
+    // Completes each op of `ops` as cancelled.
+    void CancelOpList(std::vector<Op*>& ops);
+    // Reorders the queue against the clock (lock held): ops whose cancel was
+    // requested are taken out into `cancelled`, and the op placed worst for
+    // the deadlines is queued again where it does least harm.
+    void RescheduleQueue(std::vector<Op*>& cancelled);
+    // True when a read can be served entirely from the disk cache.
+    bool IsOpCached(const Op* op) const;
+    // Hands queued ops to idle I/O slots (lock held). True when one started.
+    bool DispatchOps();
+    // Gives `op` (already off the queue) to `slot` (lock held).
+    void StartOp(Op* op, IoSlot& slot);
+    // An I/O slot's thread: serves the ops the dispatcher gives it.
+    void IoSlotMain(IoSlot& slot);
+    static void IoSlotEntry(IoSlot* slot, Scheduler* scheduler);
+    // Runs one op on the calling slot thread and completes it.
+    void ServeOp(Op* op);
     // Last step of every op: a cancelled close still releases its handle,
     // and the completion is traced (`path`: the op's path before it ran).
     void RetireOp(Op* op, const std::string& path);
@@ -412,6 +487,7 @@ private:
     void Run();
     void Execute(Op* op);
 
+    platform::Object m_stamp;
     std::unique_ptr<State> m_state;
 };
 

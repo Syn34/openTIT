@@ -4,6 +4,7 @@
 #include <cmath>
 #include <new>
 
+#include "middleware/navpower/NavAsync.h"
 #include "middleware/navpower/NavLocked.h"
 #include "middleware/navpower/NavRound18.h"
 #include "middleware/navpower/NavRound8.h"
@@ -71,7 +72,7 @@ LinkHalf* CreateLinkHalves(LinkType& type, area::Area& from, area::Area& to, con
         islands::QueueIslandRefresh(pending, toIsland, &to);
     }
     LinkListener& listener = *layer.searchWorkspace_4020;
-    if (api::System().parts_8->planner_4->lazyEdgeCosts_14) {
+    if (api::System().parts_8->Planner()->lazyEdgeCosts_14) {
         listener.OnLinkHalfAdded(in);
         listener.OnLinkHalfAdded(out);
     } else {
@@ -131,6 +132,22 @@ void StoreLinkData(LinkType& type, const replay::LinkData& data) {
     type.maxSimultaneous_50 = data.flowTune.maxSimultaneous;
 }
 
+replay::LinkData LoadLinkData(const LinkType& type) {
+    replay::LinkData data{};
+    data.layerMask = type.layers_20;
+    data.type = static_cast<uint32_t>(type.entryMode_24);
+    data.bidirectional = type.bidirectional_28;
+    data.linkUsageFlags = type.typeBits_2C;
+    data.penaltyMult = type.cost_30;
+    data.maxSnapDist = type.maxSnapDist_34;
+    data.mayUseDist = type.approachRange_38;
+    data.mustUseDist = type.jumpReach_3C;
+    data.stopToUseLink = type.exactApproach_40;
+    data.userData = type.userData_48;
+    data.flowTune.maxSimultaneous = type.maxSimultaneous_50;
+    return data;
+}
+
 // @func 0x0061233C CreatePointLinkType
 PointLinkType* CreatePointLinkType(area::PlanLayerTable& planner, const Vec3& start, const Vec3& end,
                                    const replay::LinkData& data, uint32_t replayId) {
@@ -159,7 +176,7 @@ namespace navpower::api {
 // @func 0x0062C33C CreateLink
 r23::LinkType* CreateLink(const small3::SharedRef& space, const small::Vec3& start, const small::Vec3& end,
                           const replay::LinkData& data) {
-    PlannerSettings& settings = *System().parts_8->planner_4;
+    PlannerSettings& settings = *System().parts_8->Planner();
     const uint32_t replayId = ++settings.nextLinkId_30;
     replay::LogCreateLink(reinterpret_cast<replay::SpaceHandle>(&space), replayId, &start, &end, &data);
     const area::Space* spaceObj = spaces::SpaceOf(space);
@@ -168,6 +185,19 @@ r23::LinkType* CreateLink(const small3::SharedRef& space, const small::Vec3& sta
     const small::Vec3 localEnd = small3::TransformPoint(spaceObj->transform_7C, end);
     auto* planner = const_cast<area::PlanLayerTable*>(spaceObj->PlanLayers());
     return r23::CreatePointLinkType(*planner, localStart, localEnd, data, replayId);
+}
+
+}  // namespace navpower::api
+
+namespace navpower::api {
+
+// @func 0x0060E588 PendingLinkCreation::Create
+void PendingLinkCreation::Create() {
+    NavLock lock;
+    // NOTE: RefPtr and SharedRef are the same one-word reference to the space's block.
+    const auto& space = reinterpret_cast<const small3::SharedRef&>(ref_8);
+    r23::LinkType* link = CreateLink(space, start_C, end_18, data_28);
+    reinterpret_cast<async::TrackedState*>(block_4)->Link(reinterpret_cast<async::LinkPartner*>(link));
 }
 
 }  // namespace navpower::api

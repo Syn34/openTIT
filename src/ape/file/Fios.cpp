@@ -2,6 +2,8 @@
 #include "ape/file/Fios.h"
 
 #include "ape/file/FiosCache.h"
+#include "ape/file/FiosHostMedia.h"
+#include "ape/file/FiosPlatform.h"
 #include "ape/file/FiosStatics.h"
 #include "ape/file/FiosTrace.h"
 #include "platform/Platform.h"
@@ -41,6 +43,18 @@ void* Allocate(size_t size, uint32_t flags, size_t alignment)
 void Free(void* memory)
 {
     std::free(memory);
+}
+
+Allocator& DefaultAllocator()
+{
+    static Allocator s_allocator;
+    return s_allocator;
+}
+
+// @func 0x005FC798 fios::pathRecord::setPath
+void PathRecord::SetPath(const char* source)
+{
+    platform::StrLCopy(path, source ? source : "", kPathCapacity);
 }
 
 // ---------------------------------------------------------------------------
@@ -116,6 +130,12 @@ int32_t Media::InvokeCallback(uint8_t event, void* param)
     return callback(context, this, event, param);
 }
 
+// @func 0x007B059C fios::media::isValid
+bool Media::IsValid(const Media* media)
+{
+    return media && media->m_stamp.IsValid();
+}
+
 // @func 0x005F7F68 fios::media::addToMediaList
 void Media::Register()
 {
@@ -158,6 +178,29 @@ void Media::DetachLower()
     if (m_lower)
         m_lower->m_upper = nullptr;
     m_lower = nullptr;
+}
+
+const char* Media::MemoryPurposeName(uint32_t) const
+{
+    return nullptr;
+}
+
+bool Media::IsAvailable() const
+{
+    return true;
+}
+
+// @func 0x007B0418 fios::mediafilter::isAvailable
+// A layer is available when the media below it is.
+bool MediaLayer::IsAvailable() const
+{
+    return Lower() ? Lower()->IsAvailable() : false;
+}
+
+// @func 0x007B03B8 fios::mediafilter::getMemoryPurposeName
+const char* MediaLayer::MemoryPurposeName(uint32_t purpose) const
+{
+    return Lower() ? Lower()->MemoryPurposeName(purpose) : nullptr;
 }
 
 // @func 0x005F7354 fios::mediafilter::mediafilter
@@ -274,6 +317,13 @@ uint32_t HostMedia::MakeDirectory(const std::string& path)
 uint32_t HostMedia::Unlink(const std::string& path)
 {
     return UnlinkHostPath(plat::ToHostPath(JoinRoot(m_root, path).c_str()));
+}
+
+// The console's ps3media checks its mount root with cellFsStat
+// (hostmedia::RootExists, 0x006062F4).
+bool HostMedia::IsAvailable() const
+{
+    return hostmedia::RootExists(m_root);
 }
 
 // ---------------------------------------------------------------------------

@@ -388,6 +388,7 @@ int VSPrintf(char* dst, const char* fmt, va_list args)
 }
 
 // @func 0x0071F36C VSNPrintf
+// @func 0x0072F500 VSNPrintf (copy used by the SPU printf server)
 // vsnprintf().
 int VSNPrintf(char* dst, size_t size, const char* fmt, va_list args)
 {

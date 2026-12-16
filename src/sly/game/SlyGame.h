@@ -901,6 +901,9 @@ public:
     // its pending counters.
     game::PlayerProgress progress;              // +0x50
     uint8_t pendingCounts[8] = {};              // +0x1028
+    // Fresh save data: a new progress record, its pending counter cleared
+    // and its notification pair reset.
+    void ResetSaveData();
     GameSettings settings;                      // +0x1030 the options block
     uint8_t field_1054[4] = {};                 // +0x1054
     uint8_t field_1058 = 0;                     // +0x1058

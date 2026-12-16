@@ -48,6 +48,7 @@ void ObjectMap::Clear() {
 #include "middleware/navpower/NavObstacles.h"
 #include "middleware/navpower/NavPlayback.h"
 #include "middleware/navpower/NavPointLink.h"
+#include "middleware/navpower/NavPolylinePath.h"
 #include "middleware/navpower/NavReplayRead.h"
 #include "middleware/navpower/NavRound23.h"
 #include "middleware/navpower/NavSmall2.h"
@@ -90,7 +91,7 @@ namespace {
 
 // @func 0x00640A18 StopPlannerReplay
 void StopPlannerReplay() {
-    if (Player* player = api::System().parts_8->planner_4->replayPlayer_20) player->DestroyAll();
+    if (Player* player = api::System().parts_8->Planner()->replayPlayer_20) player->DestroyAll();
 }
 
 // ---- record handlers not ported yet --------------------------------------------------
@@ -102,18 +103,12 @@ bool PlayProbe(ReplaySource&) { return false; }
 bool PlayProbeFromArea(ReplaySource&) { return false; }
 // TODO(0x0063D7CC PlayProbeFromAreaSimple)
 bool PlayProbeFromAreaSimple(ReplaySource&) { return false; }
-// TODO(0x0063E8CC PlayCreatePolylinePath)
-bool PlayCreatePolylinePath(ReplaySource&) { return false; }
-// TODO(0x0063E6BC PlayCreatePolylinePathFromArea)
-bool PlayCreatePolylinePathFromArea(ReplaySource&) { return false; }
-// TODO(0x0063E474 PlayCreatePolylinePathBetweenAreas)
-bool PlayCreatePolylinePathBetweenAreas(ReplaySource&) { return false; }
 // TODO(0x0063FB94 PlayCreateMultiPath)
 bool PlayCreateMultiPath(ReplaySource&) { return false; }
 // TODO(0x0063F8DC PlayCreateMultiPathFromArea)
 bool PlayCreateMultiPathFromArea(ReplaySource&) { return false; }
 
-Player& ThePlayer() { return *api::System().parts_8->planner_4->replayPlayer_20; }
+Player& ThePlayer() { return *api::System().parts_8->Planner()->replayPlayer_20; }
 
 uint32_t ReadId(RecordReader& r, const char* name) {
     int32_t id = -1;
@@ -229,6 +224,77 @@ bool PlayLinkSetData(RecordReader& r) {
     LinkData data = DefaultLinkData();
     ReadLinkData(r, data);
     api::LinkSetData(ObjectAs<r23::LinkType>(ThePlayer().links_14, linkId), data);
+    return true;
+}
+
+// ---- polyline paths ----------------------------------------------------------------------
+PathSpec DefaultPathSpec() {
+    PathSpec spec{};
+    spec.obstacleBlockageFlags = 0xFFFF;
+    spec.areaUsageFlags = 0xFFFFFFFFu;
+    spec.linkUsageFlags = 0xFFFFFFFFu;
+    return spec;
+}
+
+void RememberPath(uint32_t pathId, refs::RefPtr handle) {
+    ThePlayer().paths_24.Set(pathId, handle);
+    handle.Release();
+}
+
+// @func 0x0063E8CC PlayCreatePolylinePath
+bool PlayCreatePolylinePath(RecordReader& r) {
+    uint32_t spaceId = 0, pathId = 0, layer = 0;
+    Vec3 startPos{}, goalPos{};
+    PathSpec spec = DefaultPathSpec();
+    PathCreationOptions options{true, false, false};
+    r.ReadU32("spaceID", &spaceId, 0);
+    r.ReadU32("pathID", &pathId, 0);
+    r.ReadVec3("startPos", &startPos);
+    r.ReadVec3("goalPos", &goalPos);
+    r.ReadU32("layer", &layer, 0);
+    ReadPathSpec(r, spec);
+    ReadPathCreationOptions(r, options);
+    RememberPath(pathId, api::CreatePolylinePath(spaces::FindSpaceRef(static_cast<int32_t>(spaceId)), &startPos,
+                                                 &goalPos, layer, &spec, &options));
+    return true;
+}
+
+// @func 0x0063E6BC PlayCreatePolylinePathFromArea
+bool PlayCreatePolylinePathFromArea(RecordReader& r) {
+    uint32_t pathId = 0;
+    spaces::AreaRef area;
+    Vec3 startPos{}, goalPos{};
+    PathSpec spec = DefaultPathSpec();
+    PathCreationOptions options{true, false, false};
+    r.ReadU32("pathID", &pathId, 0);
+    ReadAreaHandle(r, area);
+    r.ReadVec3("startPos", &startPos);
+    r.ReadVec3("goalPos", &goalPos);
+    ReadPathSpec(r, spec);
+    ReadPathCreationOptions(r, options);
+    RememberPath(pathId, api::CreatePolylinePathFromArea(area, &startPos, &goalPos, &spec, &options));
+    area.Clear();
+    return true;
+}
+
+// @func 0x0063E474 PlayCreatePolylinePathBetweenAreas
+bool PlayCreatePolylinePathBetweenAreas(RecordReader& r) {
+    uint32_t pathId = 0;
+    spaces::AreaRef startArea, goalArea;
+    Vec3 startPos{}, goalPos{};
+    PathSpec spec = DefaultPathSpec();
+    PathCreationOptions options{true, false, false};
+    r.ReadU32("pathID", &pathId, 0);
+    ReadAreaHandle(r, startArea);
+    r.ReadVec3("startPos", &startPos);
+    ReadAreaHandle(r, goalArea);
+    r.ReadVec3("goalPos", &goalPos);
+    ReadPathSpec(r, spec);
+    ReadPathCreationOptions(r, options);
+    RememberPath(pathId,
+                 api::CreatePolylinePathBetweenAreas(startArea, &startPos, goalArea, &goalPos, &spec, &options));
+    goalArea.Clear();
+    startArea.Clear();
     return true;
 }
 

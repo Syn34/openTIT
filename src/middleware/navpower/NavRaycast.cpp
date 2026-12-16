@@ -242,7 +242,7 @@ bool CollideLineSegmentAndNavGraphInAllSpaces(const small::Vec3* startPos, const
                                               uint32_t layer, raycast::SegmentHit* result) {
     NavLock lock;
     replay::LogCollideLineSegmentAndNavGraphInAllSpaces(startPos, endPos, layer);
-    const PlannerSettings& planner = *System().parts_8->planner_4;
+    const PlannerSettings& planner = *System().parts_8->Planner();
     return raycast::CollideSegmentWithSpaces(*startPos, *endPos, layer, planner.spaceTables_4.data,
                                              planner.spaceTables_4.count, *result);
 }

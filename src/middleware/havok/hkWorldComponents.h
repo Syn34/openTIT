@@ -103,9 +103,10 @@ public:
 class EntityEntityBroadPhaseListener : public ReferencedObject, public BroadPhaseListener {
 public:
     explicit EntityEntityBroadPhaseListener(sly::physics::World* world);
-    // NOTE: the port's world manages body pairs itself; the pair callbacks are not routed here.
-    void addCollisionPair(const BroadPhaseHandlePair&) override {}
-    void removeCollisionPair(const BroadPhaseHandlePair&) override {}
+    // New and vanished overlaps create and destroy agent entries in the world's agent
+    // track (hkAgentNnTrack.h).
+    void addCollisionPair(const BroadPhaseHandlePair& pair) override;
+    void removeCollisionPair(const BroadPhaseHandlePair& pair) override;
 
     sly::physics::World* m_world;
 };

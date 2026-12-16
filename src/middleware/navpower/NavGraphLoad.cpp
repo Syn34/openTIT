@@ -117,7 +117,7 @@ Graph::Graph(const Space* space, spatial::SpaceGraphs* layer, uint8_t* data, uin
             double(runtimeScale), double(header_10->buildScale_10));
         rescale = true;
     }
-    const bool invalidate = api::System().parts_8->planner_4->lazyEdgeCosts_14;
+    const bool invalidate = api::System().parts_8->Planner()->lazyEdgeCosts_14;
     if (invalidate || rescale) RescaleEdgeCosts(invalidate);
 
     header_10->planLayer_4 += layerOffset;

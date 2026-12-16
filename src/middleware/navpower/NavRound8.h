@@ -76,11 +76,6 @@ ListHeader* NewListHeader();
 
 
 // ---- batch 2 ----
-struct ChildHolder1C {
-    uint8_t pad[0x1C];
-    small3::VirtualObject* child_1C;
-    void ReleaseAndClear();
-};
 struct IdOwner {
     uint8_t pad[0xB0];
     small2::SubIdBlock ids_B0;
@@ -108,11 +103,6 @@ struct BehaviorB {
     void ClearFlag8();
 };
 
-struct ScaledField30 {
-    uint8_t pad[0x30];
-    float value_30;
-    void Refresh();
-};
 
 int32_t ClampRepulsorType(int32_t type);  // valid 0..15
 

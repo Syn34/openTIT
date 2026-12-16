@@ -1,0 +1,137 @@
+// hkpBvCompressedMeshShape: a triangle mesh stored as an hkcdStaticMeshTree. The mesh is
+// cut into sections of up to 128 primitives; each primitive is four 8-bit vertex
+// indices into its section and is a triangle (indices c == d), a quad (two triangles)
+// or a degenerate entry with no triangles. Per-primitive data (collision filter and
+// user data palette indices) is stored run-length encoded per section.
+//
+// Shape keys: bits 8+ section, bits 1..7 primitive within the section, bit 0 the
+// triangle of a quad.
+#pragma once
+#include <cstdint>
+#include <vector>
+
+#include "middleware/havok/hkArray.h"
+#include "middleware/havok/hkConvexShape.h"
+#include "middleware/havok/hkMath.h"
+#include "middleware/havok/hkShapeContainer.h"
+
+namespace hk {
+
+class AabbCastCollector;
+
+// hkAabbUtil::calcAabb: the bounding box of `local` placed by `localToWorld`, grown by
+// `extraRadius` on each axis.
+Aabb calcAabb(const Transform& localToWorld, const Aabb& local, const Vector4& extraRadius);
+// hkAabbUtil::transformAabb: the bounding box of `local` placed by `localToWorld`.
+Aabb transformAabb(const Transform& localToWorld, const Aabb& local);
+
+struct BvMeshPrimitive {
+    std::uint8_t indices[4];
+
+    enum class Type { Degenerate, Triangle, Quad };
+    Type type() const
+    {
+        if (indices[2] != indices[3])
+            return Type::Quad;
+        return indices[1] == indices[3] ? Type::Degenerate : Type::Triangle;
+    }
+    int numTriangles() const
+    {
+        switch (type()) {
+        case Type::Triangle: return 1;
+        case Type::Quad: return 2;
+        default: return 0;
+        }
+    }
+};
+
+// One run of consecutive primitives that share the same data value.
+struct BvMeshDataRun {
+    std::uint32_t value;   // low 8 bits: filter palette index, rest: user data index
+    std::uint8_t first;    // first primitive of the run (section-local)
+    std::uint8_t count;    // primitives in the run
+};
+
+struct BvMeshSection {
+    // Offset/count pairs into the tree's shared arrays (packed as offset << 8 | count).
+    std::uint32_t firstPrimitive;
+    std::uint8_t numPrimitives;
+    std::uint32_t firstDataRun;
+    std::uint8_t numDataRuns;
+    // Vertex storage (section +0x30..+0x5C). The first numPackedVertices indices of a
+    // primitive address 32-bit section-local vertices (11/11/10 bits dequantised with
+    // codecOffset/codecScale); higher indices go through the shared index table to
+    // 64-bit tree-wide vertices (21/21/22 bits dequantised by the tree's domain).
+    Vector4 codecOffset;
+    Vector4 codecScale;
+    std::uint32_t firstPackedVertex = 0;
+    std::uint8_t numPackedVertices = 0;
+    std::uint32_t firstSharedIndex = 0;
+    std::uint8_t page = 0;   // shared vertices of this section start at page << 16
+};
+
+struct BvMeshTree {
+    Aabb domain;                          // tree +0x10
+    Array<BvMeshSection> sections;        // tree +0x3C
+    Array<BvMeshPrimitive> primitives;    // tree +0x48
+    Array<BvMeshDataRun> dataRuns;        // tree +0x78
+    Array<std::uint16_t> sharedIndices;   // tree +0x54
+    Array<std::uint32_t> packedVertices;  // tree +0x60
+    Array<std::uint64_t> sharedVertices;  // tree +0x6C
+
+    // The decoded position of vertex `index` of a primitive of `section`.
+    Vector4 vertex(const BvMeshSection& section, int index) const;
+
+    // hkcdStaticMeshTree::getPrimitiveDataRun: the data value of primitive `primitive`
+    // of `section` (binary search of the section's runs). Reports an error and
+    // returns 0 when no run covers it.
+    std::uint32_t primitiveData(const BvMeshSection& section, int primitive) const;
+};
+
+class BvCompressedMeshShape {
+public:
+    static constexpr std::uint32_t kInvalidKey = 0xFFFFFFFFu;
+
+    static std::uint32_t makeKey(int section, int primitive, int triangle)
+    {
+        return std::uint32_t(section) << 8 | std::uint32_t(primitive) << 1 | std::uint32_t(triangle);
+    }
+
+    std::uint32_t getNextKey(std::uint32_t key) const;
+    // Collision filter info of the primitive behind `key` (0 without per-primitive info).
+    std::uint32_t getCollisionFilterInfo(std::uint32_t key) const;
+    void getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const;
+    // The triangle behind `key`, built in `buffer` (nullptr for a degenerate primitive).
+    const Shape* getChildShape(std::uint32_t key, ShapeBuffer& buffer) const;
+
+    // hkpBvTreeShape queries, in the mesh's own frame.
+    // Keys of every triangle whose bounding box overlaps `aabb`.
+    void queryAabb(const Aabb& aabb, std::vector<std::uint32_t>& hits) const;
+    // Same, stopping after `maxNumKeys` keys; returns the number of overlaps found
+    // (which may exceed the keys stored).
+    int queryAabb(const Aabb& aabb, std::vector<std::uint32_t>& hits, int maxNumKeys) const;
+    // Sweeps `from` so that its centre moves to `to` and reports every triangle whose
+    // bounding box the swept box touches.
+    void castAabb(const Aabb& from, const Vector4& to, AabbCastCollector& collector) const;
+
+private:
+    Aabb triangleAabb(const BvMeshSection& section, const BvMeshPrimitive& p, int triangle) const;
+    void collectSection(int section, const Aabb& aabb, std::vector<std::uint32_t>& hits) const;
+    void collectTree(const Aabb& aabb, std::vector<std::uint32_t>& hits) const;
+    int collectSectionLimited(int section, const Aabb& aabb, std::vector<std::uint32_t>& hits, int maxNumKeys) const;
+    int collectTreeLimited(const Aabb& aabb, std::vector<std::uint32_t>& hits, int maxNumKeys) const;
+    void castSection(int section, const Vector4& center, const Vector4& halfExtents, const Vector4& path,
+                     AabbCastCollector& collector) const;
+    void castTree(const Vector4& center, const Vector4& halfExtents, const Vector4& path,
+                  AabbCastCollector& collector) const;
+public:
+
+    float m_convexRadius = 0.0f;                         // +0x18
+    std::uint8_t m_weldingType = 0;                      // +0x1C
+
+    bool m_hasPerPrimitiveCollisionFilterInfo = false;   // +0x1D
+    Array<std::uint32_t> m_collisionFilterInfoPalette;   // +0x20
+    BvMeshTree m_tree;                                  // +0x40
+};
+
+} // namespace hk

@@ -147,7 +147,7 @@ namespace {
 using AreaPtrList = obstacles::AreaList;
 using ObstacleList = PodArray<Obstacle*>;
 
-const api::PlannerSettings& Settings() { return *api::System().parts_8->planner_4; }
+const api::PlannerSettings& Settings() { return *api::System().parts_8->Planner(); }
 
 small3::Polygon& AsPolygon(Area* area) { return *reinterpret_cast<small3::Polygon*>(area); }  // same record
 

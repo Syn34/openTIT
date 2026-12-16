@@ -6,6 +6,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 
 namespace hk {
 
@@ -20,6 +21,8 @@ class AabbCastCollector : public HeapAllocated {
 public:
     virtual ~AabbCastCollector() = default;
     static void destroyAndFree(AabbCastCollector* collector);
+    // A leaf (shape key) whose bounding volume the cast box sweeps through.
+    virtual void addLeaf(std::uint32_t key) { (void)key; }
 };
 
 class BvTreeLinearCastAabbCastCollector : public AabbCastCollector {

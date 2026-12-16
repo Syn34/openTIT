@@ -54,4 +54,22 @@ void DrawAxes(const small3::Mat44& frame, const Vec3& origin);
 // port uses red, green and blue.
 extern Colour g_axisColours[3];
 
+// A box whose six bounds live elsewhere (e.g. tuning values): min x, y, z then max x, y, z.
+struct BoundRefs {
+    const float* bounds[6];
+};
+// Slot of a list of such boxes; free slots (free_8 != 0) are skipped.
+struct BoundBoxSlot {
+    uint32_t field_0;
+    const BoundRefs* box_4;
+    uint32_t free_8;
+};
+struct BoundBoxList {
+    BoundBoxSlot* data;
+    int32_t count;
+};
+// Draws every box of `list` placed by `frame` in `colour`.
+// NOTE: as in the original the first slot is drawn even when it is free.
+void DrawBoundBoxes(const BoundBoxList& list, const small3::Mat44& frame, const Colour& colour);
+
 }  // namespace navpower::debugdraw

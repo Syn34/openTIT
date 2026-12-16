@@ -506,4 +506,12 @@ void SlyGame::ForgetEntity(entity::Entity* owner)
     }
 }
 
+// @func 0x007865FC SlyGame::ResetSaveData
+void SlyGame::ResetSaveData()
+{
+    progress.Reset();
+    game::ClearPendingCount(pendingCounts[0]);
+    game::ClearNotifyPair(&pendingCounts[1]);
+}
+
 } // namespace sly

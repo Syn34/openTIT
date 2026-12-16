@@ -86,6 +86,15 @@ int SelectVictim(CacheState& cache, bool takeFree);
 int CompareFileDescriptors(const void* a, const void* b);
 // The cache layer's per-request notification hook; the cache needs nothing.
 void OnRequestUpdated(CacheState& cache, IoRequest& iop);
+// The cache layer's other notification hooks (virtual slots 12, 13 and
+// 15-17 of fios::cache, all empty: the RAM cache keeps no per-file or
+// per-block bookkeeping beyond its slots). NOTE: the event names are inferred
+// from their vtable positions (next to updateFileDescriptor and evictBlock).
+void OnFileDescriptorOpened(CacheState& cache);
+void OnFileDescriptorClosed(CacheState& cache);
+void OnBlockFilled(CacheState& cache, int block);
+void OnBlockReleased(CacheState& cache, int block);
+void OnBlockRangeRead(CacheState& cache, int block, int64_t offset);
 // The oldest stamps recorded by the valid blocks of `path` (each at least
 // 1); both 0 when no block of the file is cached.
 void GetCachedFileStamps(const CacheState& cache, const char* path, int64_t* modTime, int64_t* size);
@@ -109,6 +118,8 @@ public:
                 uint64_t length, uint16_t opFlags, const FillFunction& fill);
     // Drops every block of `path`.
     void Flush(const char* path);
+    // Drops the blocks of `path` that overlap [offset, offset + length).
+    void Flush(const char* path, int64_t offset, int64_t length);
     // Drops every block.
     void FlushAll();
     // Logs "<name> statistics:" with hits, misses and fills.

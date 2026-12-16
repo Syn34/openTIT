@@ -125,13 +125,13 @@ SpaceNavigators::SpaceNavigators(Space* space) : space_4(space) {
     navigators_8.category = bodies_18.category = r8::g_quadCategory;
     contacts_28 = static_cast<r8::QuadRecordOwner*>(r8::Memory().Allocate(sizeof(r8::QuadRecordOwner), r8::g_quadCategory));
     contacts_28->Init();
-    api::System().parts_8->navigators_C->spaces_4.PushBack(this);
+    api::System().parts_8->Navigators()->spaces_4.PushBack(this);
 }
 
 // @func 0x006CB0C8 SpaceNavigators::~SpaceNavigators
 // @func 0x006CAE98 SpaceNavigators::~SpaceNavigators  (deleting destructor)
 SpaceNavigators::~SpaceNavigators() {
-    auto& spaces = api::System().parts_8->navigators_C->spaces_4;
+    auto& spaces = api::System().parts_8->Navigators()->spaces_4;
     for (int32_t i = 0; i < spaces.count; ++i) {
         if (spaces.data[i] != this) continue;
         for (int32_t j = i + 1; j < spaces.count; ++j) spaces.data[j - 1] = spaces.data[j];
@@ -194,7 +194,7 @@ Body::Body(Space* space, const small::Vec3& position, const small::Vec3& velocit
     SpaceNavigators* module = NavigatorModuleOf(space);
     axes_C = static_cast<Axes*>(module->contacts_28->record_0);
     box_54 = AddBox(*axes_C, bounds, this);
-    id_74 = api::System().parts_8->navigators_C->field_1C++;
+    id_74 = api::System().parts_8->Navigators()->field_1C++;
     module->RegisterBody(this);
 }
 

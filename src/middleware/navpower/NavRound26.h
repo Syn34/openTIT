@@ -17,23 +17,6 @@ namespace navpower::r26 {
 // Movers registered with a mover group: every member, plus two buckets that the members
 // are spread over (a new member joins the smaller one).
 // NOTE: reached from the Mover constructor as agent->+0xBC->+0x10.
-struct MoverBucket {
-    spatial::PodArray<Mover*> movers;
-    uint32_t field_10;
-};
-struct MoverBuckets {
-    uint32_t field_0;
-    MoverBucket buckets[2];  // +0x04, +0x18
-};
-struct MoverGroup {
-    uint32_t field_0, field_4;
-    spatial::PodArray<Mover*> members_8;
-    uint8_t pad_18[0x20 - 0x18];
-    MoverBuckets* buckets_20;
-    void AddMover(Mover* mover);
-};
-// Movers created so far (NOTE: system->+8->+0x10->+0x24).
-extern int32_t g_moversAdded;
 
 // Path corners as the planner reports them (space local) and as the client gets them
 // (world space, with counted references to the link and the area).

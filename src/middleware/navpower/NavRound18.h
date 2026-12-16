@@ -79,21 +79,6 @@ bool QuadOutsideRegion(const SweptSphere& s, const r13::PlaneRegion& region);
 // Default follower tuning (circulation on, 1..2 s, slowness 0.75, bulk 0.2, padding 0.25 units).
 void InitFollowerTune(replay::FollowerTune* tune);
 
-// Owner of four heap arrays (+4, +0x34, +0x44, +0x54) and a buffer (+0x30)
-// (vtable 0x00F2C9A8).
-class ArraySetF2C9A8 : public small::Base00F2C190 {
-public:
-    ~ArraySetF2C9A8() override;
-    static void operator delete(void* p) { r8::Memory().Free(p); }
-
-private:
-    ListHeader arrays0_4{};
-    uint8_t pad_14[0x30 - 0x14];
-    void* buffer_30 = nullptr;
-    ListHeader arrays1_34{};
-    ListHeader arrays2_44{};
-    ListHeader arrays3_54{};
-};
 
 // Default navigator tuning, scaled by the current context's unit length.
 void InitNavigatorTune(replay::NavigatorTune* tune);

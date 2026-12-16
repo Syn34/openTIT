@@ -208,6 +208,8 @@ std::unique_ptr<plat::File> DearchiverLayer::Open(const std::string& path, uint3
         if (location.archive) {
             if (openFlags & kOpen_Write)
                 return nullptr;   // CELL_FIOS_ERROR_READONLY
+            if (openFlags & kOpen_Direct)
+                return OpenDirect(location, path);
             std::unique_ptr<file::FileStream> stream = location.archive->psarc->OpenEntry(location.entry);
             if (!stream)
                 return nullptr;
@@ -218,6 +220,41 @@ std::unique_ptr<plat::File> DearchiverLayer::Open(const std::string& path, uint3
     if (!(openFlags & kOpen_Write) && HasArchiveSuffix(path))
         MountArchive(path);
     return MediaLayer::Open(path, openFlags);
+}
+
+// @func 0x005EF8A4 fios::dearchiver::checkSpecialEntry
+uint32_t DearchiverLayer::CheckEntryStored(const Archive& archive, int entry, const std::string& path)
+{
+    if (!archive.psarc->IsStoredUpTo(entry, archive.psarc->EntrySize(entry))) {
+        platform::Log("FIOS dearchiver open file '%s' because it's compressed!\n", path.c_str());
+        return kError_Decompression;
+    }
+    return kError_None;
+}
+
+// @func 0x005F0FC8 fios::dearchiver::executeReadSpecialFromArchive
+// Called with the archive lock held. The data is read straight from the
+// archive file (the entry stream takes the stored path for every read).
+std::unique_ptr<plat::File> DearchiverLayer::OpenDirect(const Location& location, const std::string& path)
+{
+    if (CheckEntryStored(*location.archive, location.entry, path) != kError_None)
+        return nullptr;
+    std::unique_ptr<file::FileStream> stream = location.archive->psarc->OpenEntry(location.entry);
+    if (!stream)
+        return nullptr;
+    ++location.archive->openFiles;
+    return std::make_unique<ArchiveEntryFile>(this, location.archive, std::move(stream));
+}
+
+// @func 0x005EEEAC fios::dearchiver::getMemoryPurposeName
+const char* DearchiverLayer::MemoryPurposeName(uint32_t purpose) const
+{
+    static const char* const kNames[kPurposeCount] = {
+        "PSARC_DECOMPRESS1_64K", "PSARC_DECOMPRESS2_64K", "PSARC_DECOMPRESS3_64K", "PSARC_DECOMPRESS4_64K",
+    };
+    if (purpose >= kPurposeBase && purpose - kPurposeBase < kPurposeCount)
+        return kNames[purpose - kPurposeBase];
+    return MediaLayer::MemoryPurposeName(purpose);
 }
 
 // @func 0x005F49E8 fios::dearchiver::executeStat
@@ -322,6 +359,75 @@ void DearchiverLayer::ReleaseArchiveTables()
     }
 }
 
+// @func 0x005EF6D4 fios::dearchiver::findFirstChild
+// Binary search of the sorted path table for the first path starting with
+// "<directory>/"; -1 when nothing lies below it.
+int DearchiverLayer::FindFirstChild(const Archive& archive, const std::string& directory)
+{
+    const std::string lead = (directory.empty() || directory == "/") ? std::string() : directory + "/";
+    const auto& table = archive.pathTable;
+    const auto it = std::lower_bound(table.begin(), table.end(), lead,
+                                     [](const std::string& a, const std::string& b) { return ComparePaths(a, b) < 0; });
+    if (it == table.end())
+        return -1;
+    const int index = int(it - table.begin());
+    return ChildComponent(archive, size_t(index), directory, nullptr) ? index : -1;
+}
+
+// @func 0x005F4DC8 fios::dearchiver::fillDirEntry
+// The size is the entry's uncompressed size (what a stat of its path gives).
+uint32_t DearchiverLayer::MakeDirEntry(const Archive& archive, size_t index, const std::string& child, DirEntry& out)
+{
+    out = DirEntry{};
+    out.name = child;
+    const int entry = archive.pathIndex[index];
+    out.size = archive.psarc->EntrySize(entry);
+    return kError_None;
+}
+
+// @func 0x005F5208 fios::dearchiver::readArchiveDirectory
+// Files directly in the directory, then its subdirectories, each once (the
+// sorted table keeps each subdirectory's paths together). The path table is
+// rebuilt when it was released.
+uint32_t DearchiverLayer::ReadArchiveDirectory(Archive& archive, const std::string& directory, uint32_t index,
+                                               DirEntry& out)
+{
+    {
+        std::lock_guard<std::mutex> manifestGuard(m_manifestLock);
+        if (archive.pathTable.empty())
+            BuildPathTable(archive);
+        if (archive.pathTable.empty()) {
+            platform::Log("fios archive readdir: couldn't rebuild manifest path table!\n");
+            return kError_BadPath;
+        }
+    }
+    const int first = FindFirstChild(archive, directory);
+    if (first < 0)
+        return kError_BadPath;
+    uint32_t seen = 0;
+    std::string lastDirectory;
+    for (size_t i = size_t(first); i < archive.pathTable.size(); ++i) {
+        std::string sub;
+        if (!ChildComponent(archive, i, directory, &sub))
+            break;
+        if (IsDirectChild(archive, i, directory)) {
+            if (seen++ == index)
+                return MakeDirEntry(archive, i, sub, out);
+            continue;
+        }
+        if (sub == lastDirectory)
+            continue;
+        lastDirectory = sub;
+        if (seen++ == index) {
+            out = DirEntry{};
+            out.name = sub;
+            out.isDirectory = true;
+            return kError_None;
+        }
+    }
+    return kError_EOF;
+}
+
 // @func 0x005F4F90 fios::dearchiver::executeReadDirectory
 // The entries of a directory inside an archive (addressed through the mount
 // prefix): files directly in it, then its subdirectories, each once.
@@ -339,38 +445,10 @@ uint32_t DearchiverLayer::ReadDirEntry(const std::string& path, uint32_t index, 
         std::string directory = normalized.size() > prefix.size() ? normalized.substr(prefix.size() + 1) : "";
         while (!directory.empty() && directory.back() == '/')
             directory.pop_back();
-        {
-            std::lock_guard<std::mutex> manifestGuard(m_manifestLock);
-            if (archive.pathTable.empty())
-                BuildPathTable(archive);
-        }
-        // Children: files directly inside, and the first path component of
-        // anything deeper (sorted order keeps each subdirectory together).
-        std::vector<DirEntry> children;
-        for (size_t i = 0; i < archive.pathTable.size(); ++i) {
-            std::string sub;
-            if (!ChildComponent(archive, i, directory, &sub))
-                continue;
-            if (IsDirectChild(archive, i, directory)) {
-                DirEntry entry;
-                entry.name = sub;
-                entry.size = archive.psarc->EntrySize(archive.pathIndex[i]);
-                children.push_back(std::move(entry));
-                continue;
-            }
-            if (children.empty() || !children.back().isDirectory || children.back().name != sub) {
-                DirEntry entry;
-                entry.name = sub;
-                entry.isDirectory = true;
-                children.push_back(std::move(entry));
-            }
-        }
-        if (children.empty())
-            continue;
-        if (index >= children.size())
-            return kError_EOF;
-        out = children[index];
-        return kError_None;
+        const uint32_t result = ReadArchiveDirectory(archive, directory, index, out);
+        if (result == kError_BadPath)
+            continue;   // nothing of this archive below the directory
+        return result;
     }
     guard.unlock();
     return MediaLayer::ReadDirEntry(path, index, out);

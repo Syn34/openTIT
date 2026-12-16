@@ -152,7 +152,7 @@ void SurfaceContact::TurnTowardsFacing(const Vec3& pos, const Vec3& velocity, fl
         if (clientMotion) {
             useClientRate = true;
         } else {
-            const auto* movers = reinterpret_cast<const MoverRegistry*>(space_0->Module(kMoverModule));
+            const auto* movers = static_cast<const MoverRegistry*>(space_0->Module(kMoverModule));
             const float stepDt = movers->lastDt_18;
             if (stepDt < 0.1f) {
                 const float threshold = stepDt < 0.05f ? 5.0f * kDegToRad : 15.0f * kDegToRad;

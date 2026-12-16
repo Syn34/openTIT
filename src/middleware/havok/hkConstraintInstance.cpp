@@ -212,12 +212,76 @@ void removeConstraintImmediately(WorldLink* world, ConstraintInstanceImpl* const
         if (!constraint->m_listeners.empty())
             fireConstraintRemoved(constraint);
     }
-    auto& list = world->constraints;
-    list.erase(std::remove(list.begin(), list.end(), constraint), list.end());
-    constraint->m_owner = nullptr;
+    removeConstraintFromOwner(world, constraint);
     --world->criticalOperationsLockCount;
     if (outermost && world->executePendingOperations)
         world->executePendingOperations(world);
+}
+
+} // namespace hk
+
+namespace hk {
+
+// NOTE: on the console this also builds the constraint's solver runtime and grows the
+// island's constraint info; the PC solver keeps its own per-constraint state, so only
+// ownership and island bookkeeping are modelled.
+// @func 0x00966580 hkpWorldConstraintUtil::addConstraint
+void addConstraintToOwner(WorldLink* world, ConstraintInstanceImpl* constraint)
+{
+    constraint->addReference();
+    ConstrainedEntity* a = constraint->m_entities[0];
+    ConstrainedEntity* b = constraint->m_entities[1];
+    if (a && b && !a->isFixed() && !b->isFixed() &&
+        a->simulationIsland != b->simulationIsland && world->requestIslandMerge)
+        world->requestIslandMerge(world, a, b);
+    // The owner is the island of the moving entity (or the world when it has none yet).
+    SimulationIsland* island = constraint->getSimulationIsland();
+    constraint->m_owner = island ? static_cast<void*>(island) : static_cast<void*>(world);
+    world->constraints.push_back(constraint);
+}
+
+// @func 0x00966DD8 hkpWorldConstraintUtil::removeConstraintImmediately
+void removeConstraintFromOwner(WorldLink* world, ConstraintInstanceImpl* constraint)
+{
+    auto& list = world->constraints;
+    const auto it = std::find(list.begin(), list.end(), constraint);
+    if (it == list.end())
+        return;
+    list.erase(it);
+    constraint->m_owner = nullptr;
+    constraint->removeReference();
+}
+
+// @func 0x0096AB78 hkpWorldOperationUtil::addConstraintToCriticalLockedIsland
+void addConstraintToCriticalLockedIsland(WorldLink* world, ConstraintInstanceImpl* constraint)
+{
+    addConstraintToOwner(world, constraint);
+    if (world->listeners)
+        WorldCallbackUtil::fireConstraintAdded(*world->listeners, constraint);
+    if (!constraint->m_listeners.empty())
+        fireConstraintAdded(constraint);
+}
+
+// @func 0x0096A7F8 hkpWorldOperationUtil::removeConstraintFromCriticalLockedIsland
+void removeConstraintFromCriticalLockedIsland(WorldLink* world, ConstraintInstanceImpl* constraint)
+{
+    if (world->listeners)
+        WorldCallbackUtil::fireConstraintRemoved(*world->listeners, constraint);
+    if (!constraint->m_listeners.empty())
+        fireConstraintRemoved(constraint);
+    removeConstraintFromOwner(world, constraint);
+}
+
+// @func 0x009865E4 hkpSimulationIsland::addConstraintToCriticalLockedIsland
+void IslandConstraintOwner::addConstraintToCriticalLockedIsland(ConstraintInstanceImpl* constraint)
+{
+    hk::addConstraintToCriticalLockedIsland(constraint->entityA()->world, constraint);
+}
+
+// @func 0x009868CC hkpSimulationIsland::removeConstraintFromCriticalLockedIsland
+void IslandConstraintOwner::removeConstraintFromCriticalLockedIsland(ConstraintInstanceImpl* constraint)
+{
+    hk::removeConstraintFromCriticalLockedIsland(constraint->entityA()->world, constraint);
 }
 
 } // namespace hk

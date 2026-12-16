@@ -434,6 +434,11 @@ struct PathStep {
 };
 // Path step lists (TargetPair::pathSteps_B8): steps hold a counted reference to their link.
 void ReservePathSteps(spatial::PodArray<PathStep>& list, int32_t capacity);
+// Corners of a path from `from` to `to` through the area chain `areas` (start point first,
+// a corner at every area crossing; `detour` lets the markers reroute around inner vertices).
+bool CornersAlongAreaChain(const Vec3& from, const Vec3& to, spatial::PodArray<const area::Area*>& areas,
+                           const replay::PathSpec& spec, bool detour, int32_t maxCount,
+                           spatial::PodArray<r26::LocalCorner>& out);
 void PushPathStep(spatial::PodArray<PathStep>& list, const PathStep& step);
 // A point of interest on the planned path, owned by the step `step_18` steps ahead.
 // Marker kinds (word_1C): the corner at a step's exit end / entry end that the path turns
@@ -600,15 +605,6 @@ struct KeyValueList {
 // Up to eight components run together (slots filled by SetSlotIfFree), with a run state:
 // 0 never started, 1 running, 2 stopped.
 // Component: NavComponent.h.
-struct ComponentSet {
-    Component* slots_0[8];
-    int32_t state_20;
-    void DestroyAll();         // destroys every component and clears the slots
-    void Broadcast(void* arg); // Notify(arg) on every component
-    bool Start();              // from "never started" or "stopped"; false otherwise
-    void Stop();               // when running; components stop in reverse order
-    void Update();             // when running
-};
 
 // Plane given by its normal and offset: points p with dot(normal, p) >= offset are above.
 struct Plane {
@@ -1867,34 +1863,41 @@ struct MoverPositionList {
     MoverPositionRecord* records_0;
     int32_t count_4;
 };
-// Mover registry with the largest distance between a recorded position and where the
-// mover's behaviour is now.
-struct MoverRegistry {
+// The mover module of a space (space module slot 4, vtable 0x00F2C590, 0x38 bytes): the
+// space's movers, stepped every frame, and the queue of obstacles they want created.
+struct MoverRegistry final : SpaceModule {
     struct MoverList {
-        Mover** data;
-        int32_t count;
-        int32_t capacity;
-        uint32_t pad;
-        float pending;  // seconds of steering preparation still to run for this half
+        spatial::PodArray<Mover*> movers{};
+        float pending = 0;  // seconds of steering preparation still to run for this half
     };
     // With distributed steering updates the movers are split in two halves that take
     // turns preparing their steering.
     struct MoverLists {
-        int32_t turn_0;  // half whose turn it is (0 / 1)
+        int32_t turn_0 = 0;  // half whose turn it is (0 / 1)
         MoverList first_4;
         MoverList second_18;
         MoverList& Turn() { return turn_0 == 0 ? first_4 : second_18; }
     };
-    uint32_t pad_0[2];
-    Mover** movers_8;
-    int32_t moverCount_C;
-    uint32_t pad_10;
-    uint32_t pad_14;
-    float lastDt_18;
-    float pending_1C;  // seconds still to simulate
-    MoverLists* lists_20;
-    obstacles::ObstacleQueue obstacleQueue_24;  // obstacles waiting to be created
-    float maxDeviation_34;
+    // Empty module of `space`, registered with the system's mover component.
+    explicit MoverRegistry(Space* space);
+    // Deletes every mover left, frees the lists and the obstacle queue and unregisters.
+    ~MoverRegistry() override;
+    static void operator delete(void* p);
+    MoverRegistry(const MoverRegistry&) = delete;
+    MoverRegistry& operator=(const MoverRegistry&) = delete;
+    void PreSimulate(float dt) override { Update(dt); }
+    void Simulate(float dt) override;
+
+    Space* space_4;
+    spatial::PodArray<Mover*> movers_8{};
+    float lastDt_18 = 0;
+    float pending_1C = 0;  // seconds still to simulate
+    MoverLists* lists_20 = nullptr;
+    obstacles::ObstacleQueue obstacleQueue_24{};  // obstacles waiting to be created
+    uint32_t field_30 = 0;
+    float maxDeviation_34 = 0;  // largest distance between a recorded position and the mover's now
+    // Adds `mover` to the module and to the smaller half; counts it in the mover component.
+    void AddMover(Mover* mover);
     // Drops every entry of `mover` from the module's lists (keeping their order) and
     // decrements the system's mover count.
     void RemoveMover(const Mover* mover);

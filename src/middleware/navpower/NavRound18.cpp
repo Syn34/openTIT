@@ -116,16 +116,6 @@ void InitFollowerTune(replay::FollowerTune* t) {
     t->packingPadding = small2::GetCurrentContextValue() * 0.25f;
 }
 
-// @func 0x006CA820 ArraySetF2C9A8::~ArraySetF2C9A8
-// @func 0x006CA6A4 ArraySetF2C9A8::~ArraySetF2C9A8  (deleting destructor)
-ArraySetF2C9A8::~ArraySetF2C9A8() {
-    r8::Memory().Free(buffer_30);
-    buffer_30 = nullptr;
-    FreeArray(arrays3_54);
-    FreeArray(arrays2_44);
-    FreeArray(arrays1_34);
-    FreeArray(arrays0_4);
-}
 
 // @func 0x006C09B4 InitNavigatorTune
 void InitNavigatorTune(replay::NavigatorTune* t) {
@@ -550,7 +540,7 @@ void SearchWorkspace::OnLinkHalfAdded(r23::LinkHalf* half) {
 
 // @func 0x0064E7FC SearchWorkspace::OnLinkTypeBitsChanged
 void SearchWorkspace::OnLinkTypeBitsChanged(r23::LinkHalf* half, uint32_t bits) {
-    if (!api::System().parts_8->planner_4->lazyEdgeCosts_14) {
+    if (!api::System().parts_8->Planner()->lazyEdgeCosts_14) {
         InvalidateCache();
         return;
     }

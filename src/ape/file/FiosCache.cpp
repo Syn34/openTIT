@@ -1,4 +1,5 @@
 // openTIT - FIOS scheduler cache: block index arithmetic.
+#include <cstdint>
 #include "ape/file/FiosCache.h"
 
 #include "ape/file/FiosPlatform.h"
@@ -48,6 +49,31 @@ bool IsCacheable(const CacheState&, const IoRequest& iop)
 
 // @func 0x005E7FAC fios::cache::OnRequestUpdated
 void OnRequestUpdated(CacheState&, IoRequest&)
+{
+}
+
+// @func 0x007B04C0 fios::cache::OnFileDescriptorOpened
+void OnFileDescriptorOpened(CacheState&)
+{
+}
+
+// @func 0x007B04C4 fios::cache::OnFileDescriptorClosed
+void OnFileDescriptorClosed(CacheState&)
+{
+}
+
+// @func 0x007B04C8 fios::cache::OnBlockFilled
+void OnBlockFilled(CacheState&, int)
+{
+}
+
+// @func 0x007B04D0 fios::cache::OnBlockReleased
+void OnBlockReleased(CacheState&, int)
+{
+}
+
+// @func 0x007B04D8 fios::cache::OnBlockRangeRead
+void OnBlockRangeRead(CacheState&, int, int64_t)
 {
 }
 
@@ -152,13 +178,24 @@ void BlockCache::EvictSlot(int index, const char* reason)
     m_valid[size_t(index)] = 0;
 }
 
-// @func 0x005E95E0 fios::cache::flushFile
+// @func 0x007B0474 fios::cache::flush(file)
 void BlockCache::Flush(const char* path)
+{
+    Flush(path, 0, INT64_MAX);
+}
+
+// @func 0x005E95E0 fios::cache::flushFile
+void BlockCache::Flush(const char* path, int64_t offset, int64_t length)
 {
     std::lock_guard<std::mutex> guard(m_lock);
     const platform::Digest digest = platform::PathDigest(path);
+    const int64_t end = length > INT64_MAX - offset ? INT64_MAX : offset + length;
+    const int64_t blockSize = int64_t(m_state.blockSize);
     for (size_t i = 0; i < m_slots.size(); ++i) {
-        if (m_slots[i].useStamp != kSlot_Free && std::memcmp(m_slots[i].digest, digest.bytes, 16) == 0)
+        const BlockSlot& block = m_slots[i];
+        if (block.useStamp == kSlot_Free || std::memcmp(block.digest, digest.bytes, 16) != 0)
+            continue;
+        if (block.fileOffset < end && block.fileOffset + blockSize > offset)
             EvictSlot(int(i), "cache-flushfil");
     }
 }

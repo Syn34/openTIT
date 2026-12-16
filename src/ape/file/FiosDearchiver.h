@@ -26,6 +26,12 @@ public:
     std::unique_ptr<plat::File> Open(const std::string& path, uint32_t openFlags) override;
     uint32_t Stat(const std::string& path, StatInfo& out) override;
     uint32_t ReadDirEntry(const std::string& path, uint32_t index, DirEntry& out) override;
+    const char* MemoryPurposeName(uint32_t purpose) const override;
+
+    // Memory purposes of the layer's decompression buffers: kPurposeBase
+    // + 0..3 (FIOS numbers them after the purposes of the media below).
+    static constexpr uint32_t kPurposeBase = 0;
+    static constexpr uint32_t kPurposeCount = 4;
 
     // Mounts the archive at `path` on the media below (a second mount only
     // counts a reference). kError_BadPath when it is missing or not a PSARC.
@@ -67,6 +73,15 @@ private:
     // first path component under it goes to *child when given.
     static bool ChildComponent(const Archive& archive, size_t index, const std::string& directory,
                                std::string* child);
+    // First manifest path index below `directory`, or -1 (lock held).
+    static int FindFirstChild(const Archive& archive, const std::string& directory);
+    // Entry `index` of `archive` = file `child` of a listed directory.
+    uint32_t MakeDirEntry(const Archive& archive, size_t index, const std::string& child, DirEntry& out);
+    // Directory `directory` of `archive` (relative to its root), entry `index`.
+    uint32_t ReadArchiveDirectory(Archive& archive, const std::string& directory, uint32_t index, DirEntry& out);
+    // A direct open needs the entry stored as is; kError_None if so.
+    static uint32_t CheckEntryStored(const Archive& archive, int entry, const std::string& path);
+    std::unique_ptr<plat::File> OpenDirect(const Location& location, const std::string& path);
     void CloseAllArchives();
     friend class ArchiveEntryFile;
     void ReleaseFile(Archive* archive);

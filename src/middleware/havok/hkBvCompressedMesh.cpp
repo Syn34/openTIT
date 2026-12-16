@@ -1,0 +1,307 @@
+#include "middleware/havok/hkBvCompressedMesh.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <new>
+
+#include "middleware/havok/hkInterfaceDtors.h"
+#include "middleware/havok/hkMeshShapes.h"
+
+namespace hk {
+
+// @func 0x00A7F040 hkAabbUtil::calcAabb
+Aabb calcAabb(const Transform& localToWorld, const Aabb& local, const Vector4& extraRadius)
+{
+    const Vector4 center = (local.max + local.min) * 0.5f;
+    const Vector4 halfExtents = (local.max - local.min) * 0.5f;
+    const Matrix3& r = localToWorld.rotation;
+
+    Vector4 worldHalf = extraRadius;
+    const float he[3] = {halfExtents.x, halfExtents.y, halfExtents.z};
+    for (int c = 0; c < 3; ++c) {
+        worldHalf.x += std::fabs(r.col[c].x) * he[c];
+        worldHalf.y += std::fabs(r.col[c].y) * he[c];
+        worldHalf.z += std::fabs(r.col[c].z) * he[c];
+        worldHalf.w += std::fabs(r.col[c].w) * he[c];
+    }
+    const Vector4 worldCenter = transformedPos(localToWorld, center);
+    return {worldCenter - worldHalf, worldCenter + worldHalf};
+}
+
+// @func 0x00A7F0FC hkAabbUtil::transformAabb
+Aabb transformAabb(const Transform& localToWorld, const Aabb& local)
+{
+    return calcAabb(localToWorld, local, Vector4{0.0f, 0.0f, 0.0f, 0.0f});
+}
+
+// @func 0x009C5730 hkcdStaticMeshTree::getPrimitiveDataRun
+std::uint32_t BvMeshTree::primitiveData(const BvMeshSection& section, int primitive) const
+{
+    int lo = 0;
+    int hi = section.numDataRuns - 1;
+    while (lo <= hi) {
+        const int mid = (lo + hi) / 2;
+        const BvMeshDataRun& run = dataRuns[int(section.firstDataRun) + mid];
+        const int rel = primitive - run.first;
+        if (rel < 0)
+            hi = mid - 1;
+        else if (rel >= run.count)
+            lo = mid + 1;
+        else
+            return run.value;
+    }
+    std::fprintf(stderr, "Cannot find primitive data\n");
+    return 0;
+}
+
+// Steps to the next triangle of the quad, the next primitive of the section, or the
+// first primitive of the next section.
+// @func 0x009C55B8 hkpBvCompressedMeshShape::getNextKey
+// @func 0x009C55B0 hkpBvCompressedMeshShape::getNextKey (thunk via hkpShapeContainer)
+std::uint32_t BvCompressedMeshShape::getNextKey(std::uint32_t key) const
+{
+    int section = int(key >> 8);
+    int primitive = int((key >> 1) & 0x7F);
+    int triangle = int(key & 1);
+
+    const BvMeshSection& s = m_tree.sections[section];
+    const BvMeshPrimitive& p = m_tree.primitives[int(s.firstPrimitive) + primitive];
+    if (triangle + 1 < p.numTriangles())
+        return makeKey(section, primitive, triangle + 1);
+    if (primitive + 1 < s.numPrimitives)
+        return makeKey(section, primitive + 1, 0);
+    if (section + 1 < m_tree.sections.size())
+        return makeKey(section + 1, 0, 0);
+    return kInvalidKey;
+}
+
+// @func 0x009C5918 hkpBvCompressedMeshShape::getCollisionFilterInfo
+// @func 0x009C5910 hkpBvCompressedMeshShape::getCollisionFilterInfo (thunk via hkpShapeContainer)
+std::uint32_t BvCompressedMeshShape::getCollisionFilterInfo(std::uint32_t key) const
+{
+    if (!m_hasPerPrimitiveCollisionFilterInfo)
+        return 0;
+    const BvMeshSection& section = m_tree.sections[int(key >> 8)];
+    const std::uint32_t data = m_tree.primitiveData(section, int((key >> 1) & 0x7F));
+    if (m_collisionFilterInfoPalette.size() == 0)
+        return 0;
+    return m_collisionFilterInfoPalette[int(data & 0xFF)];
+}
+
+// The tree's domain placed in the world, grown by the tolerance.
+// @func 0x009C56E8 hkpBvCompressedMeshShape::getAabb
+void BvCompressedMeshShape::getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const
+{
+    out = calcAabb(localToWorld, m_tree.domain, Vector4{tolerance, tolerance, tolerance, tolerance});
+}
+
+// Packed vertices: x bits 0-10, y 11-21, z 22-31 scaled into the section's box.
+// Shared vertices: x bits 0-20, y 21-41, z 42-63 scaled into the tree's domain
+// (hkcdStaticMeshTree decoder 0x0099E140: offset = domain min, scale = extent / 2^21 or 2^22).
+Vector4 BvMeshTree::vertex(const BvMeshSection& section, int index) const
+{
+    if (index < section.numPackedVertices) {
+        const std::uint32_t v = packedVertices[int(section.firstPackedVertex) + index];
+        const float q[3] = {float(v & 0x7FF), float((v >> 11) & 0x7FF), float((v >> 22) & 0x3FF)};
+        return {section.codecOffset.x + q[0] * section.codecScale.x,
+                section.codecOffset.y + q[1] * section.codecScale.y,
+                section.codecOffset.z + q[2] * section.codecScale.z, 0.0f};
+    }
+    const int shared = sharedIndices[int(section.firstSharedIndex) + index - section.numPackedVertices];
+    const std::uint64_t v = sharedVertices[(int(section.page) << 16) + shared];
+    const Vector4 extent = domain.max - domain.min;
+    return {domain.min.x + float(v & 0x1FFFFF) * extent.x * (1.0f / 2097152.0f),
+            domain.min.y + float((v >> 21) & 0x1FFFFF) * extent.y * (1.0f / 2097152.0f),
+            domain.min.z + float(v >> 42) * extent.z * (1.0f / 4194304.0f), 0.0f};
+}
+
+// Decodes the primitive's corners and hands out the selected triangle: a triangle
+// primitive is (a, b, c), the two halves of a quad are (a, b, c) and (a, c, d).
+// NOTE: the console also builds an hkpConvexVerticesShape for convex-piece primitives
+// ("Compression method # not implemented" for unknown codecs); the port's meshes only
+// carry triangles and quads, so that path is not modelled.
+// @func 0x009C8BA8 hkpBvCompressedMeshShape::getChildShape
+// @func 0x009C8BA0 hkpBvCompressedMeshShape::getChildShape (thunk via hkpShapeContainer)
+const Shape* BvCompressedMeshShape::getChildShape(std::uint32_t key, ShapeBuffer& buffer) const
+{
+    const BvMeshSection& section = m_tree.sections[int(key >> 8)];
+    const int primitiveIndex = int((key >> 1) & 0x7F);
+    const BvMeshPrimitive& p = m_tree.primitives[int(section.firstPrimitive) + primitiveIndex];
+    if (p.type() == BvMeshPrimitive::Type::Degenerate)
+        return nullptr;
+
+    int corners[3] = {p.indices[0], p.indices[1], p.indices[2]};
+    if (p.type() == BvMeshPrimitive::Type::Quad && (key & 1)) {
+        corners[1] = p.indices[2];
+        corners[2] = p.indices[3];
+    }
+
+    static_assert(sizeof(TriangleShape) <= sizeof(ShapeBuffer), "triangle must fit the shape buffer");
+    auto* triangle = new (buffer.data) TriangleShape();
+    triangle->m_type = kShapeTypeTriangle;
+    triangle->m_radius = m_convexRadius;
+    triangle->m_weldingType = m_weldingType;
+    triangle->m_weldingInfo = 0;
+    for (int i = 0; i < 3; ++i)
+        triangle->m_vertices[i] = m_tree.vertex(section, corners[i]);
+    return triangle;
+}
+
+namespace {
+
+bool overlaps(const Aabb& a, const Aabb& b)
+{
+    return a.min.x <= b.max.x && b.min.x <= a.max.x && a.min.y <= b.max.y && b.min.y <= a.max.y &&
+           a.min.z <= b.max.z && b.min.z <= a.max.z;
+}
+
+// Does a box of `halfExtents` around `center`, moved by `path` (fraction 0..1),
+// touch `box`? Slab test of the centre's segment against `box` grown by the extents.
+bool sweptBoxTouches(const Vector4& center, const Vector4& halfExtents, const Vector4& path, const Aabb& box)
+{
+    const float c[3] = {center.x, center.y, center.z};
+    const float h[3] = {halfExtents.x, halfExtents.y, halfExtents.z};
+    const float d[3] = {path.x, path.y, path.z};
+    const float lo[3] = {box.min.x, box.min.y, box.min.z};
+    const float hi[3] = {box.max.x, box.max.y, box.max.z};
+    float tEnter = 0.0f;
+    float tExit = 1.0f;
+    for (int i = 0; i < 3; ++i) {
+        const float slabLo = lo[i] - h[i];
+        const float slabHi = hi[i] + h[i];
+        if (d[i] == 0.0f) {
+            if (c[i] < slabLo || c[i] > slabHi)
+                return false;
+            continue;
+        }
+        float t0 = (slabLo - c[i]) / d[i];
+        float t1 = (slabHi - c[i]) / d[i];
+        if (t0 > t1)
+            std::swap(t0, t1);
+        tEnter = std::max(tEnter, t0);
+        tExit = std::min(tExit, t1);
+        if (tEnter > tExit)
+            return false;
+    }
+    return true;
+}
+
+} // namespace
+
+Aabb BvCompressedMeshShape::triangleAabb(const BvMeshSection& section, const BvMeshPrimitive& p, int triangle) const
+{
+    const int corners[3] = {p.indices[0], triangle ? p.indices[2] : p.indices[1],
+                            triangle ? p.indices[3] : p.indices[2]};
+    Aabb box;
+    box.min = box.max = m_tree.vertex(section, corners[0]);
+    for (int i = 1; i < 3; ++i) {
+        const Vector4 v = m_tree.vertex(section, corners[i]);
+        box.min = {std::min(box.min.x, v.x), std::min(box.min.y, v.y), std::min(box.min.z, v.z), 0.0f};
+        box.max = {std::max(box.max.x, v.x), std::max(box.max.y, v.y), std::max(box.max.z, v.z), 0.0f};
+    }
+    // Triangles carry the mesh's convex radius.
+    const Vector4 r{m_convexRadius, m_convexRadius, m_convexRadius, 0.0f};
+    box.min = box.min - r;
+    box.max = box.max + r;
+    return box;
+}
+
+// The console walks the section tree with a fixed stack of nodes and only tests the
+// primitives of the sections it reaches; the port's tree keeps sections only, so each
+// walker visits every section and the leaf helper tests that section's triangles.
+// NOTE: same keys as the console, without the node-level culling.
+
+// Leaf: keys of the section's triangles overlapping `aabb`.
+// @func 0x009C5B28 hkcdStaticMeshTree AabbQuery processLeaf (unlimited)
+void BvCompressedMeshShape::collectSection(int sectionIndex, const Aabb& aabb, std::vector<std::uint32_t>& hits) const
+{
+    const BvMeshSection& section = m_tree.sections[sectionIndex];
+    for (int i = 0; i < section.numPrimitives; ++i) {
+        const BvMeshPrimitive& p = m_tree.primitives[int(section.firstPrimitive) + i];
+        for (int t = 0; t < p.numTriangles(); ++t)
+            if (overlaps(triangleAabb(section, p, t), aabb))
+                hits.push_back(makeKey(sectionIndex, i, t));
+    }
+}
+
+// @func 0x009C8288 hkcdStaticTree AabbQuery tree walk (unlimited)
+void BvCompressedMeshShape::collectTree(const Aabb& aabb, std::vector<std::uint32_t>& hits) const
+{
+    for (int s = 0; s < m_tree.sections.size(); ++s)
+        collectSection(s, aabb, hits);
+}
+
+// @func 0x009C8978 hkpBvCompressedMeshShape::queryAabb
+void BvCompressedMeshShape::queryAabb(const Aabb& aabb, std::vector<std::uint32_t>& hits) const
+{
+    collectTree(aabb, hits);
+}
+
+// Leaf: like collectSection, keeping at most maxNumKeys keys in `hits`; returns the
+// overlaps found in the section.
+// @func 0x009C7370 hkcdStaticMeshTree AabbQuery processLeaf (limited)
+int BvCompressedMeshShape::collectSectionLimited(int sectionIndex, const Aabb& aabb, std::vector<std::uint32_t>& hits,
+                                                 int maxNumKeys) const
+{
+    const BvMeshSection& section = m_tree.sections[sectionIndex];
+    int found = 0;
+    for (int i = 0; i < section.numPrimitives; ++i) {
+        const BvMeshPrimitive& p = m_tree.primitives[int(section.firstPrimitive) + i];
+        for (int t = 0; t < p.numTriangles(); ++t) {
+            if (!overlaps(triangleAabb(section, p, t), aabb))
+                continue;
+            ++found;
+            if (int(hits.size()) < maxNumKeys)
+                hits.push_back(makeKey(sectionIndex, i, t));
+        }
+    }
+    return found;
+}
+
+// @func 0x009C7958 hkcdStaticTree AabbQuery tree walk (limited)
+int BvCompressedMeshShape::collectTreeLimited(const Aabb& aabb, std::vector<std::uint32_t>& hits, int maxNumKeys) const
+{
+    int found = 0;
+    for (int s = 0; s < m_tree.sections.size(); ++s)
+        found += collectSectionLimited(s, aabb, hits, maxNumKeys);
+    return found;
+}
+
+// @func 0x009C8048 hkpBvCompressedMeshShape::queryAabbImpl (with key limit)
+int BvCompressedMeshShape::queryAabb(const Aabb& aabb, std::vector<std::uint32_t>& hits, int maxNumKeys) const
+{
+    return collectTreeLimited(aabb, hits, maxNumKeys);
+}
+
+// Leaf: reports the section's triangles the swept box touches.
+// @func 0x009C6168 hkcdStaticMeshTree AabbCastQuery processLeaf
+void BvCompressedMeshShape::castSection(int sectionIndex, const Vector4& center, const Vector4& halfExtents,
+                                        const Vector4& path, AabbCastCollector& collector) const
+{
+    const BvMeshSection& section = m_tree.sections[sectionIndex];
+    for (int i = 0; i < section.numPrimitives; ++i) {
+        const BvMeshPrimitive& p = m_tree.primitives[int(section.firstPrimitive) + i];
+        for (int t = 0; t < p.numTriangles(); ++t)
+            if (sweptBoxTouches(center, halfExtents, path, triangleAabb(section, p, t)))
+                collector.addLeaf(makeKey(sectionIndex, i, t));
+    }
+}
+
+// @func 0x009C6890 hkcdStaticTree AabbCastQuery tree walk
+void BvCompressedMeshShape::castTree(const Vector4& center, const Vector4& halfExtents, const Vector4& path,
+                                     AabbCastCollector& collector) const
+{
+    for (int s = 0; s < m_tree.sections.size(); ++s)
+        castSection(s, center, halfExtents, path, collector);
+}
+
+// @func 0x009C70B8 hkpBvCompressedMeshShape::castAabbImpl
+void BvCompressedMeshShape::castAabb(const Aabb& from, const Vector4& to, AabbCastCollector& collector) const
+{
+    const Vector4 center = (from.min + from.max) * 0.5f;
+    const Vector4 halfExtents = (from.max - from.min) * 0.5f;
+    castTree(center, halfExtents, to - center, collector);
+}
+
+} // namespace hk

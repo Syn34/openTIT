@@ -146,7 +146,7 @@ Mover::Mover(api::Space* space, const Vec3& pos, const small3::QuatWxyz& rot,
     startPos_320 = lastPos_32C = prevPos_338 = start;
     lastGraphPos_434 = behaviours_2F4.active_18->Position();
     EnableRepulsor(true);
-    reinterpret_cast<r26::MoverGroup*>(space_10->Module(kMoverModule))->AddMover(this);
+    static_cast<r23::MoverRegistry*>(space_10->Module(kMoverModule))->AddMover(this);
 }
 
 namespace {
@@ -191,7 +191,7 @@ Mover::~Mover() {
     if (owned_314) owned_314->Destroy();
     owned_314 = nullptr;
 
-    reinterpret_cast<r23::MoverRegistry*>(space_10->Module(kMoverModule))->RemoveMover(this);
+    static_cast<r23::MoverRegistry*>(space_10->Module(kMoverModule))->RemoveMover(this);
     DropHeldObstacle();
     arrivals_474.count = 0;
     if (arrivals_474.data) r8::Memory().Free(arrivals_474.data);

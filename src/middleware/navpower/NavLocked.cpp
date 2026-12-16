@@ -1,5 +1,6 @@
 // NavPower locked API entry points. See NavLocked.h.
 #include "middleware/navpower/NavLocked.h"
+#include "middleware/navpower/NavPointLink.h"
 #include "middleware/navpower/NavIslands.h"
 #include "middleware/navpower/NavMover.h"
 #include "middleware/navpower/NavRound23.h"
@@ -26,14 +27,14 @@ void EnableAggressiveLinkSnapping(bool enable) {
     NavLock lock;
     replay::LogEnableAggressiveLinkSnapping(enable);
     // NOTE: the original stores true regardless of the argument.
-    System().parts_8->planner_4->aggressiveLinkSnapping_38 = true;
+    System().parts_8->Planner()->aggressiveLinkSnapping_38 = true;
 }
 
 // @func 0x0062CF1C EnableHighQualityPathing
 void EnableHighQualityPathing(bool enable) {
     NavLock lock;
     replay::LogEnableHighQualityPathing(enable);
-    PlannerSettings& planner = *System().parts_8->planner_4;
+    PlannerSettings& planner = *System().parts_8->Planner();
     if (planner.lazyEdgeCosts_14 != enable) {
         for (int32_t i = 0; i < planner.spaceTables_4.count; ++i) {
             for (spatial::SpaceGraphs* layer : planner.spaceTables_4.data[i]->layers_8)
@@ -97,7 +98,7 @@ bool GetLinkEdges(const refs::RefPtr& link, small::Vec3 entryEdge[2], small::Vec
 void EnableMultiNavGraphStreamConnections(bool enable) {
     NavLock lock;
     replay::LogEnableMultiNavGraphStreamConnections(enable);
-    System().parts_8->planner_4->multiNavGraphStreamConnections_39 = enable;
+    System().parts_8->Planner()->multiNavGraphStreamConnections_39 = enable;
 }
 
 // @func 0x006686D8 EnableBatchProbeProcessing
@@ -111,21 +112,21 @@ void EnableBatchProbeProcessing(bool enable) {
 void EnableDistributedSteeringUpdates(bool enable) {
     NavLock lock;
     replay::LogEnableDistributedSteeringUpdates(enable);
-    System().parts_8->movers_10->distributedSteeringUpdates_28 = enable;
+    System().parts_8->Movers()->distributedSteeringUpdates_28 = enable;
 }
 
 // @func 0x006A5348 ForceSnapToNavgraphForCreateAndTeleport
 void ForceSnapToNavgraphForCreateAndTeleport(bool enable) {
     NavLock lock;
     replay::LogMoverForceSnapToNavgraphForCreateAndTeleport(enable);
-    System().parts_8->movers_10->forceSnapToNavgraph_29 = enable;
+    System().parts_8->Movers()->forceSnapToNavgraph_29 = enable;
 }
 
 // @func 0x006CA3EC NavigatorEnableConstraintSolver
 void NavigatorEnableConstraintSolver(bool enable) {
     NavLock lock;
     replay::LogNavigatorEnableConstraintSolver(enable);
-    System().parts_8->navigators_C->constraintSolver_2C = enable;
+    System().parts_8->Navigators()->constraintSolver_2C = enable;
 }
 
 // ---- spaces ---------------------------------------------------------------------------
@@ -401,11 +402,10 @@ bool Mover::IsWaitingAtLink(r23::LocalLinkSpec* out) {
 namespace navpower::api {
 
 // @func 0x0062DEAC GetLinkData
-replay::LinkData* GetLinkData(replay::LinkData* out, LinkObject* const* const* linkHandle) {
+replay::LinkData* GetLinkData(replay::LinkData* out, const refs::RefPtr& link) {
     NavLock lock;
-    const LinkObject* link = *linkHandle ? **linkHandle : nullptr;
-    if (link) {
-        *out = link->data_20;
+    if (link.block && link.block->object_0) {
+        *out = r23::LoadLinkData(*reinterpret_cast<const r23::LinkType*>(link.block->object_0));
         return out;
     }
     const float unit = small2::GetCurrentContextValue();
@@ -456,7 +456,7 @@ void SetPlannerSystemParams(const replay::PlannerSystemParams* params) {
     NavLock lock;
     replay::LogSetPlannerSystemParams(params);
     const float dist = params->navgraphConnectionDist;
-    System().parts_8->planner_4->navgraphConnectionDist_28 = dist;
+    System().parts_8->Planner()->navgraphConnectionDist_28 = dist;
     // NOTE: the original only range-checks for the warning; the unclamped value is kept.
     tune::ClampTuneValue(dist, 0.0f, small2::GetCurrentContextValue() * 10.0f, "m_navgraphConnectionDist");
 }
@@ -466,7 +466,7 @@ void SetPlannerSystemParams(const replay::PlannerSystemParams* params) {
 void SetMoverSystemParams(const replay::MoverSystemParams* params) {
     NavLock lock;
     replay::LogSetMoverSystemParams(params);
-    System().parts_8->movers_10->maxSnapOnCreationDist_30 = params->maxSnapOnCreationDist;
+    System().parts_8->Movers()->maxSnapOnCreationDist_30 = params->maxSnapOnCreationDist;
 }
 
 }  // namespace navpower::api

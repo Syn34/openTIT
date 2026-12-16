@@ -420,16 +420,25 @@ namespace navpower::api {
 // @func 0x006CAD10 RegisterNavigatorModule
 void RegisterNavigatorModule() {
     NavLock lock;
-    auto* module = new NavigatorSettings();
-    if (System().parts_8 && !System().parts_8->navigators_C) System().parts_8->navigators_C = module;
+    auto* module = new (r8::Memory().Allocate(sizeof(NavigatorSettings), r8::g_listCategory)) NavigatorSettings();
+    SystemParts& parts = InitSystemComponents();
+    if (!parts.slots_0[3])
+        parts.slots_0[3] = module;
+    else
+        module->Destroy();
 }
 
 // @func 0x00685A9C RegisterMoverModule
 void RegisterMoverModule() {
     NavLock lock;
-    auto* module = new MoverSettings();
+    auto* module = new (r8::Memory().Allocate(sizeof(MoverSettings), r8::g_listCategory)) MoverSettings();
+    module->registries_4.category = r8::g_listCategory;
     r8::ScaledContextValue(&module->maxSnapOnCreationDist_30);
-    if (System().parts_8 && !System().parts_8->movers_10) System().parts_8->movers_10 = module;
+    SystemParts& parts = InitSystemComponents();
+    if (!parts.slots_0[4])
+        parts.slots_0[4] = module;
+    else
+        module->Destroy();
 }
 
 void IdObjectMap::Clear() {

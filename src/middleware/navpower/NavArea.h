@@ -296,7 +296,7 @@ struct PlanLayerTable : SpaceModule {
     obstacles::ObstacleTable* obstacles_98 = nullptr;  // the space's obstacles
     PendingRing* pending_9C = nullptr;
     int32_t frames_A0 = 0;             // frames since the last average
-    uint32_t pad_A4 = 0;
+    int32_t livePaths_A4 = 0;          // polyline paths alive in the space
     int32_t liveObstacles_A8 = 0;      // obstacles currently alive
     int32_t obstaclesCreated_AC = 0;   // obstacles created since the last average
     float obstaclesPerFrame_B0 = 0;

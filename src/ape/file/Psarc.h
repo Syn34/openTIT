@@ -207,6 +207,11 @@ public:
     // Every named entry: its normalised path (NormalizeArchivePath) and index.
     std::vector<std::pair<std::string, int>> NamedEntries() const;
     const std::string& Path() const { return m_path; }
+    // Whether bytes [0, end) of entry `index` are stored as is (no block
+    // up to there is compressed), so they can be read straight from the file.
+    bool IsStoredUpTo(int index, uint64_t end) const;
+    // Reads stored bytes of entry `index` straight from the archive file.
+    bool ReadStored(int index, uint64_t offset, void* dst, size_t bytes);
 
 private:
     struct Entry {
@@ -228,6 +233,8 @@ private:
     // The decoding itself, without the shared buffers.
     bool DecodeBlockDirect(const Entry& entry, uint32_t block, uint8_t* dst, size_t length);
     std::vector<uint8_t> ReadWholeEntry(const Entry& entry);
+    bool EntryStoredUpTo(const Entry& entry, uint64_t end) const;
+    bool ReadStoredRange(const Entry& entry, uint64_t offset, void* dst, size_t bytes);
 
     std::unique_ptr<plat::File> m_file;
     std::mutex m_fileLock;            // m_file is shared by all entry streams

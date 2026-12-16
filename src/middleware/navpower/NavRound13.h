@@ -138,15 +138,6 @@ struct CooldownState {
     void Tick(float dt);
 };
 
-// Heap objects (derived from the empty base F2C190) owning one heap array and one extra
-// heap block; their deleting destructors free both and then the object.
-struct BufferAndBlockF2C568 : small::Base00F2C190 {
-    r8::HeapBuffer buffer_4;
-    uint8_t pad_10[0x20 - 0x10];
-    void* block_20;
-    ~BufferAndBlockF2C568() override;
-    static void operator delete(void* p) { small::FreeNavObject(p); }
-};
 
 // Change-detecting parameter cache: Update stores a new key and bumps the serial only when
 // it differs from the cached one.

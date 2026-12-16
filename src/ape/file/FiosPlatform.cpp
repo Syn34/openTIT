@@ -198,6 +198,18 @@ Object::Object() : m_stamp(kLive) {}
 // @func 0x005E7DE0 fios::platform::Object::~Object
 Object::~Object() { m_stamp = kDead; }
 
+// @func 0x007B0E00 fios::platform::Mutex::isValid
+bool Mutex::IsValidObject(const Mutex* object) { return object && object->IsValid(); }
+
+// @func 0x007B0DD8 fios::platform::Cond::isValid
+bool Cond::IsValidObject(const Cond* object) { return object && object->IsValid(); }
+
+// @func 0x007B0DB0 fios::platform::RWLock::isValid
+bool RWLock::IsValidObject(const RWLock* object) { return object && object->IsValid(); }
+
+// @func 0x007B0E28 fios::platform::Thread::isValid
+bool Thread::IsValidObject(const Thread* object) { return object && object->IsValid(); }
+
 // @func 0x0060ABE8 fios::platform::Mutex::Mutex
 Mutex::Mutex(const char* name) : m_name(name ? name : "") {}
 

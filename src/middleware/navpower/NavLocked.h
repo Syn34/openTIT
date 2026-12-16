@@ -64,7 +64,7 @@ struct PlannerSettings final : r23::Component {
         int32_t field_10 = -1;
     } flags_24;
     float navgraphConnectionDist_28 = -1.0f;
-    uint32_t field_2C = 0;
+    uint32_t nextPathId_2C = 0;      // replay id of the last polyline path created
     uint32_t nextLinkId_30 = 0;      // replay id of the last link created
     uint32_t nextObstacleId_34 = 0;  // replay id of the next obstacle
     bool aggressiveLinkSnapping_38 = false;
@@ -99,7 +99,7 @@ struct IdObjectMap {
     uint32_t category = 0;
     void Clear();  // frees the storage
 };
-struct NavigatorSettings {
+struct NavigatorSettings final : r23::Component {
     // Navigator module object (vtable 0x00F2C9A8, 0x64 bytes); fields not listed start zeroed.
     spatial::PodArray<sap::SpaceNavigators*> spaces_4{};  // one per space with navigators
     uint32_t field_14 = 0;
@@ -112,38 +112,66 @@ struct NavigatorSettings {
     IdObjectMap navigators_34;     // NavigatorObject*
     IdObjectMap repulsors_44;      // Repulsor*
     IdObjectMap ownedObjects_54;   // refs::RefTarget*, destroyed through their destructor
+
+    // Frees the module's lists (the objects in them are not destroyed here).
+    ~NavigatorSettings();
+    static void operator delete(void* p);
+    void Slot0() override {}  // see ~NavigatorSettings
+    void Destroy() override;
     void PrintStats() const;  // debug statistics dump (when enabled)
     // Destroys every navigator, repulsor and owned object of the module.
     void DestroyAll();
     // Start of the navigator module: registers its replay decoder and resets the counters.
-    void Start();
+    void Start() override;
+    void Slot3() override { PrintStats(); }
+    void Stop() override;
     // Component notification for a new space (vtable slot 5): gives the space its
     // navigator module (slot kNavigatorModule).
     void AttachToSpace(Space* space);
+    void Notify(void* space) override { AttachToSpace(static_cast<Space*>(space)); }
+    void Update() override {}  // NOTE: the shared empty method 0x00A6D770
 };
-struct MoverSettings {
+struct MoverSettings final : r23::Component {
     // Mover module object (vtable 0x00F2C568, 0x34 bytes); fields not listed start zeroed.
+    spatial::PodArray<r23::MoverRegistry*> registries_4{};  // mover module of every space
     uint8_t featureFlags_20[9] = {};  // heap block of 9 flags in the original
     uint32_t field_14 = 0, field_18 = 0;
     r13::BufferPairF2C740* replayObjects_1C = nullptr;  // replay id -> mover / repulsor maps
     uint32_t field_2C = 0;
-    // Start of the mover module: creates its replay maps (registering the mover decoder)
-    // and resets the counters.
-    void Start();
     int32_t moverCount_24 = 0;
-    void PrintStats() const;  // debug statistics dump (when enabled)
     bool distributedSteeringUpdates_28 = false;
     bool forceSnapToNavgraph_29 = false;
     float maxSnapOnCreationDist_30 = 0;
+
+    ~MoverSettings();
+    static void operator delete(void* p);
+    void Slot0() override {}  // see ~MoverSettings
+    void Destroy() override;
+    // Start of the mover module: creates its replay maps (registering the mover decoder)
+    // and resets the counters.
+    void Start() override;
+    void PrintStats() const;  // debug statistics dump (when enabled)
+    void Slot3() override { PrintStats(); }
+    // Stop: deletes the replay maps.
+    void Stop() override;
+    // Component notification for a new space: gives the space its mover module.
+    void Notify(void* space) override;
+    // Re-reads the creation snap distance from the current context's unit length.
+    void Update() override;
 };
 struct ProbeSettings {
     bool batchProbeProcessing_8 = false;
 };
-struct SystemParts {  // system +0x08
-    PlannerSettings* planner_4 = nullptr;
-    NavigatorSettings* navigators_C = nullptr;
-    MoverSettings* movers_10 = nullptr;
+// The system's component set (system +0x08, r23::g_systemComponents): the planner, navigator
+// and mover modules sit in slots 1, 3 and 4 (null until registered).
+struct SystemParts : r23::ComponentSet {
+    PlannerSettings* Planner() const { return static_cast<PlannerSettings*>(slots_0[1]); }
+    NavigatorSettings* Navigators() const { return static_cast<NavigatorSettings*>(slots_0[3]); }
+    MoverSettings* Movers() const { return static_cast<MoverSettings*>(slots_0[4]); }
 };
+// Creates the (empty) component set and installs it as System().parts_8 and
+// r23::g_systemComponents, once.
+SystemParts& InitSystemComponents();
 // Asynchronous (threaded) simulation driver (system +0x40).
 struct AsyncSimulator {
     virtual ~AsyncSimulator() = default;
@@ -206,11 +234,8 @@ void NavigatorEnableConstraintSolver(bool enable);
 
 // Link data of a custom link (copied from the link, +0x20), or the defaults when the
 // handle's link is gone.
-struct LinkObject {
-    uint8_t pad_0[0x20];
-    replay::LinkData data_20;
-};
-replay::LinkData* GetLinkData(replay::LinkData* out, LinkObject* const* const* linkHandle);
+// The settings of the link behind `link` (the defaults for an empty or dead handle).
+replay::LinkData* GetLinkData(replay::LinkData* out, const refs::RefPtr& link);
 
 // Puts custom link data into its valid ranges: negative distances get their defaults
 // (4 units snap, 1 unit may-use), penaltyMult is clamped to [0.1, 15] (with a warning),

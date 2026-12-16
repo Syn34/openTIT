@@ -114,4 +114,19 @@ struct ObstacleQueue {
     void Cancel(const refs::RefPtr& handle);
 };
 
+// A box obstacle creation deferred while an asynchronous step runs (vtable 0x00F2C218;
+// destructors on refs::RefTrackedHandle): ref_8 holds the space, the handle block (+4) receives the
+// obstacle once Create runs.
+class PendingObstacleCreation : public refs::RefTrackedHandle {
+public:
+    using RefTrackedHandle::RefTrackedHandle;
+    // Vtable slot 2: creates the obstacle now (under the system lock) and links the block.
+    virtual void Create();
+
+    small::Vec3 position_C{};
+    Rotation rotation_18{};
+    small::Vec3 extents_28{};
+    ObstacleSettings settings_38{};
+};
+
 }  // namespace navpower::obstacles

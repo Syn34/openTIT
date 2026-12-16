@@ -640,3 +640,47 @@ float TargetPair::PathLength() {
 }
 
 }  // namespace navpower::r23
+
+namespace navpower::r23 {
+
+// @func 0x0064D168 CornersAlongAreaChain
+// Plans the corners of a path from `from` to `to` through a given area chain without a
+// TargetPair: builds the path steps (filter from `spec`), the path markers (as far as the
+// markers go, optionally detouring around inner vertices) and turns them into corners with
+// the start point first and a corner at every area crossing. Steps and links are released
+// before returning. False when the chain cannot be walked.
+bool CornersAlongAreaChain(const Vec3& from, const Vec3& to, spatial::PodArray<const area::Area*>& areas,
+                           const replay::PathSpec& spec, bool detour, int32_t maxCount,
+                           spatial::PodArray<r26::LocalCorner>& out) {
+    spatial::PodArray<PathStep> steps{};
+    steps.category = r8::g_listCategory;
+    spatial::PodArray<PathLink> links{};
+    links.category = r8::g_listCategory;
+    ReservePathSteps(steps, 20);
+    links.Reserve(10);
+
+    const auto& filter = reinterpret_cast<const LinkSearchFilter&>(spec);
+    bool ok = false;
+    if (BuildPathSteps(from, to, areas, filter, steps, links)) {
+        spatial::PodArray<PathMarker> markers{};
+        markers.category = r8::g_listCategory;
+        markers.Reserve(10);
+        bool chainChanged = false;
+        if (PlanPathMarkers(from, to, areas, steps, links, maxCount, g_targetPairDefault, spec, detour, &chainChanged,
+                            markers)) {
+            const CornerRequest request{INT32_MAX, g_targetPairDefault, 1, 1};
+            CollectCorners(from, areas, steps, markers, request, 0.0f, out);
+            ok = true;
+        }
+        markers.Release();
+    }
+    for (int32_t i = links.count - 1; i >= 0; --i)
+        if (links.data[i].link_0) refs::DropReference(links.data[i].link_0);
+    links.Release();
+    for (int32_t i = steps.count - 1; i >= 0; --i)
+        if (steps.data[i].link_28) refs::DropReference(steps.data[i].link_28);
+    steps.Release();
+    return ok;
+}
+
+}  // namespace navpower::r23

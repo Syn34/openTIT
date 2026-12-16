@@ -7,16 +7,6 @@
 
 namespace navpower::r26 {
 
-int32_t g_moversAdded = 0;
-// @func 0x00685C08 MoverGroup::AddMover
-void MoverGroup::AddMover(Mover* mover) {
-    members_8.PushBack(mover);
-    MoverBucket& a = buckets_20->buckets[0];
-    MoverBucket& b = buckets_20->buckets[1];
-    (a.movers.count > b.movers.count ? b : a).movers.PushBack(mover);
-    ++g_moversAdded;
-}
-
 // @func 0x006C066C CornerToWorld
 void CornerToWorld(WorldCorner* out, const LocalCorner& in, const navpower::Space& space) {
     out->position_0 = small3::TransformPoint(space.toWorld_3C, in.position_0);

@@ -983,6 +983,14 @@ void MoveActorTo(WorldObject* actor, const ape::Vec3& position)
     ape::Matrix34FromRotationTranslation(frame, EntityTransform(actor), position);
     EntityMoveTo(actor, frame);
 }
+
+// The actor's world position (an out-of-line helper taking the fighter on the
+// console; it copies the actor's translation).
+// @func 0x0077AEE0 ActorPosition
+ape::Vec3 ActorPosition(const WorldObject* actor)
+{
+    return EntityPosition(actor);
+}
 } // namespace
 
 // @func 0x003ABB98 BvpFighter::FaceOpponent
@@ -1662,7 +1670,7 @@ bool BvpPenelope::OnMessage(const Message& message)
                 battle->field_1D4 = true;
             }
             PlayHitReact();
-            const ape::Vec3 at = EntityPosition(actor);
+            const ape::Vec3 at = ActorPosition(actor);
             MoveActorTo(actor, {at.x, 0.0f, at.z, 0.0f});
         }
         if (clipFinished()) {

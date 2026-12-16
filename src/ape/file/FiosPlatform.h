@@ -77,6 +77,8 @@ private:
 
 class Mutex : public Object {
 public:
+    // Null-safe validity check (the console asserts it in every method).
+    static bool IsValidObject(const Mutex* object);
     explicit Mutex(const char* name);
     ~Mutex();
     void Lock();
@@ -92,6 +94,8 @@ private:
 
 class Cond : public Object {
 public:
+    // Null-safe validity check (the console asserts it in every method).
+    static bool IsValidObject(const Cond* object);
     Cond(Mutex& mutex, const char* name);
     ~Cond();
     // Waits (with `mutex` held) for a signal; timeoutUsec 0 = forever.
@@ -108,6 +112,8 @@ private:
 
 class RWLock : public Object {
 public:
+    // Null-safe validity check (the console asserts it in every method).
+    static bool IsValidObject(const RWLock* object);
     explicit RWLock(const char* name);
     ~RWLock();
     void ReadLock();
@@ -122,6 +128,8 @@ private:
 
 class Thread : public Object {
 public:
+    // Null-safe validity check (the console asserts it in every method).
+    static bool IsValidObject(const Thread* object);
     // The name gets the instance number appended ("%s %d").
     Thread(const char* name, int index);
     ~Thread();

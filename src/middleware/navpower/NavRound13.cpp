@@ -307,14 +307,6 @@ BufferPairF2C740::~BufferPairF2C740() {
 }
 
 
-// @func 0x00684634 BufferAndBlockF2C568::~BufferAndBlockF2C568  (deleting destructor)
-BufferAndBlockF2C568::~BufferAndBlockF2C568() {
-    if (block_20) {
-        r8::Memory().Free(block_20);
-        block_20 = nullptr;
-    }
-    buffer_4.Release();
-}
 
 // @func 0x00644A60 ParamCache::Update
 void ParamCache::Update(const ParamKey& key) {

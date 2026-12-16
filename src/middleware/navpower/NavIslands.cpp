@@ -206,7 +206,7 @@ void OnLinkHalfUsableChanged(r23::LinkHalf* half, bool usable) {
     r23::LinkListener& listener = *layer.searchWorkspace_4020;
     if (usable) {
         OnLinkLinkHalfEnabled(*layer.regions_14, *half);
-        if (api::System().parts_8->planner_4->lazyEdgeCosts_14)
+        if (api::System().parts_8->Planner()->lazyEdgeCosts_14)
             listener.OnLinkHalfAdded(half);
         else
             listener.InvalidateCache();

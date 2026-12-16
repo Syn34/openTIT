@@ -85,4 +85,19 @@ void DrawAxes(const small3::Mat44& frame, const Vec3& origin) {
     }
 }
 
+// @func 0x00708ED0 DrawBoundBoxes
+void DrawBoundBoxes(const BoundBoxList& list, const small3::Mat44& frame, const Colour& colour) {
+    static const small3::Mat44 kIdentity = [] {
+        small3::Mat44 m{};
+        for (int i = 0; i < 4; ++i) m.m[i][i] = 1.0f;
+        return m;
+    }();
+    for (int32_t i = 0; i < list.count; ++i) {
+        if (i > 0 && list.data[i].free_8 != 0) continue;
+        const BoundRefs& b = *list.data[i].box_4;
+        const small3::Segment box{{*b.bounds[0], *b.bounds[1], *b.bounds[2]}, {*b.bounds[3], *b.bounds[4], *b.bounds[5]}};
+        DrawBox(frame, kIdentity, box, colour);
+    }
+}
+
 }  // namespace navpower::debugdraw

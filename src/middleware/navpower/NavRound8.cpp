@@ -58,11 +58,6 @@ ListHeader* NewListHeader() {
 
 
 
-// @func 0x00684288 ChildHolder1C::ReleaseAndClear
-void ChildHolder1C::ReleaseAndClear() {
-    small3::CallSlot1IfPresent(child_1C);
-    child_1C = nullptr;
-}
 
 // @func 0x006C2910 IdOwner::AssignIds
 void IdOwner::AssignIds() { ids_B0.AssignIds(); }
@@ -84,12 +79,6 @@ void BehaviorB::SetFlag8() { agent_4->contact_7C.FaceStrictlyDirectionOfTravel()
 // @func 0x00A79254 BehaviorB::ClearFlag8
 void BehaviorB::ClearFlag8() { agent_4->contact_7C.FaceDirectionOfTravel(); }
 
-// @func 0x006841DC ScaledField30::Refresh
-void ScaledField30::Refresh() {
-    float v;
-    ScaledContextValue(&v);
-    value_30 = v;
-}
 
 // @func 0x006CB74C ClampRepulsorType
 int32_t ClampRepulsorType(int32_t type) {

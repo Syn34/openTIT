@@ -42,6 +42,9 @@ struct WorldLink {
     std::vector<ConstraintInstanceImpl*> constraints;
     int criticalOperationsLockCount = 0;          // +0x8C
     void (*executePendingOperations)(WorldLink*) = nullptr;
+    // Asks the world to merge the islands of two entities a new constraint joins
+    // (hkpWorldOperationUtil::mergeIslands, run once the critical section ends).
+    void (*requestIslandMerge)(WorldLink*, ConstrainedEntity*, ConstrainedEntity*) = nullptr;
 };
 
 // hkpConstraintListener.
@@ -133,6 +136,10 @@ private:
     friend void fireConstraintRemoved(ConstraintInstanceImpl* constraint);
     friend void fireConstraintBroken(const ConstraintBrokenEvent& event);
     friend void removeConstraintImmediately(WorldLink*, ConstraintInstanceImpl*, bool);
+    friend void addConstraintToOwner(WorldLink*, ConstraintInstanceImpl*);
+    friend void removeConstraintFromOwner(WorldLink*, ConstraintInstanceImpl*);
+    friend void addConstraintToCriticalLockedIsland(WorldLink*, ConstraintInstanceImpl*);
+    friend void removeConstraintFromCriticalLockedIsland(WorldLink*, ConstraintInstanceImpl*);
 };
 
 // hkpConstraintChainInstance: a constraint over a chain of entities, stepped by an
@@ -170,5 +177,25 @@ void fireConstraintBroken(const ConstraintBrokenEvent& event);
 // hkpWorldOperationUtil::removeConstraintImmediately (implemented with the world).
 void removeConstraintImmediately(WorldLink* world, ConstraintInstanceImpl* constraint,
                                  bool fireCallbacks);
+
+// hkpWorldConstraintUtil::addConstraint: the world takes a reference on the constraint
+// and files it with the island of its moving entity (asking for the two entities'
+// islands to be merged when they differ).
+void addConstraintToOwner(WorldLink* world, ConstraintInstanceImpl* constraint);
+// hkpWorldConstraintUtil::removeConstraintImmediately: the reverse; drops the reference.
+void removeConstraintFromOwner(WorldLink* world, ConstraintInstanceImpl* constraint);
+
+// hkpWorldOperationUtil::add/removeConstraintFromCriticalLockedIsland: the same plus the
+// world's and the constraint's own added / removed callbacks.
+void addConstraintToCriticalLockedIsland(WorldLink* world, ConstraintInstanceImpl* constraint);
+void removeConstraintFromCriticalLockedIsland(WorldLink* world, ConstraintInstanceImpl* constraint);
+
+// hkpSimulationIsland's hkpConstraintOwner side: an island adds and removes constraints
+// through the world of the constraint's first entity.
+struct IslandConstraintOwner {
+    virtual ~IslandConstraintOwner() = default;
+    virtual void addConstraintToCriticalLockedIsland(ConstraintInstanceImpl* constraint);
+    virtual void removeConstraintFromCriticalLockedIsland(ConstraintInstanceImpl* constraint);
+};
 
 } // namespace hk

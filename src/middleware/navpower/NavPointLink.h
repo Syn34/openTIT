@@ -45,6 +45,8 @@ struct PointLinkType final : LinkType {
 
 // Copies `data` into a type's settings (fields +0x20..+0x54 of the original).
 void StoreLinkData(LinkType& type, const replay::LinkData& data);
+// The type's settings as LinkData (the inverse of StoreLinkData).
+replay::LinkData LoadLinkData(const LinkType& type);
 
 // Creates a point link type in `planner` (data validated, links generated on its layers).
 PointLinkType* CreatePointLinkType(area::PlanLayerTable& planner, const Vec3& start, const Vec3& end,
@@ -57,4 +59,19 @@ namespace navpower::api {
 // is gone.
 r23::LinkType* CreateLink(const small3::SharedRef& space, const small::Vec3& start, const small::Vec3& end,
                           const replay::LinkData& data);
+}  // namespace navpower::api
+
+namespace navpower::api {
+// A link creation deferred while an asynchronous step runs (vtable 0x00F2C038): the client's
+// handle block (+4) receives the link once Create runs. ref_8 holds the space.
+class PendingLinkCreation : public refs::RefTrackedHandle {
+public:
+    using RefTrackedHandle::RefTrackedHandle;
+    // Vtable slot 2: creates the link now (under the system lock) and links the handle block.
+    virtual void Create();
+
+    small::Vec3 start_C{};
+    small::Vec3 end_18{};
+    replay::LinkData data_28{};
+};
 }  // namespace navpower::api

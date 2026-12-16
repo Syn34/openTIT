@@ -368,7 +368,7 @@ void Mover::ResolveObstacles(float dt) {
     const auto* planner = static_cast<const area::PlanLayerTable*>(space_10->Module(kPlannerModule));
     if (planner && tune.planLayer_3C < 32 && planner->layers_8[tune.planLayer_3C])
         extents.z = planner->layers_8[tune.planLayer_3C]->height_10;
-    auto* movers = reinterpret_cast<r23::MoverRegistry*>(space_10->Module(kMoverModule));
+    auto* movers = static_cast<r23::MoverRegistry*>(space_10->Module(kMoverModule));
     small3::Mat44 transform;
     behaviours_2F4.active_18->GetTransform(&transform);
     const small3::QuatWxyz q = r23::QuatFromMatrix(transform);
@@ -686,7 +686,7 @@ void Mover::ReleaseHeldObstacle() {
             refs::RefPtr ref{nullptr};
             const refs::RefPtr held{handle};
             ref.Assign(held);
-            const auto* movers = reinterpret_cast<const r23::MoverRegistry*>(holdSpace_4B4->Module(kMoverModule));
+            const auto* movers = static_cast<const r23::MoverRegistry*>(holdSpace_4B4->Module(kMoverModule));
             const_cast<r23::MoverRegistry*>(movers)->obstacleQueue_24.Cancel(ref);
             ref.Release();
         }

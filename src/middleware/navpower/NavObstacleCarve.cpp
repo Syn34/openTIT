@@ -569,7 +569,7 @@ int32_t CarveObstacleIntoLayer(area::PlanLayerTable& planner, Obstacle& obstacle
     spatial::PodArray<r23::LinkType*> types;
     types.category = r13::g_wordArrayCategory;
     CollectLinkTypes(oldAreas, types);
-    const bool lazyCosts = api::System().parts_8->planner_4->lazyEdgeCosts_14;
+    const bool lazyCosts = api::System().parts_8->Planner()->lazyEdgeCosts_14;
     AreaList neighbours;
     neighbours.category = r13::g_wordArrayCategory;
     if (lazyCosts) {

@@ -280,6 +280,12 @@ public:
 
     size_t ReadAt(uint64_t offset, void* dst, size_t bytes) override
     {
+        // Stored data needs no decoding: one read from the archive file.
+        if (offset < m_entry.size) {
+            const size_t want = size_t(std::min<uint64_t>(bytes, m_entry.size - offset));
+            if (m_archive.EntryStoredUpTo(m_entry, offset + want))
+                return m_archive.ReadStoredRange(m_entry, offset, dst, want) ? want : 0;
+        }
         uint8_t* out = static_cast<uint8_t*>(dst);
         size_t done = 0;
         const uint64_t blockSize = m_archive.m_blockSize;
@@ -494,6 +500,46 @@ std::unique_ptr<PsarcArchive> PsarcArchive::Open(std::unique_ptr<plat::File> fil
     if (!archive->ReadToc() || !archive->ReadManifest())
         return nullptr;
     return archive;
+}
+
+// A block is stored as is when its size slot is 0 (a full block kept
+// uncompressed). The data of an entry's blocks is contiguous, so a prefix of
+// stored blocks maps 1:1 onto the file.
+bool PsarcArchive::EntryStoredUpTo(const Entry& entry, uint64_t end) const
+{
+    if (m_blockSize == 0 || end == 0)
+        return end == 0;
+    const uint64_t blocks = (std::min(end, entry.size) + m_blockSize - 1) / m_blockSize;
+    for (uint64_t i = 0; i < blocks; ++i) {
+        const size_t index = size_t(entry.firstBlock) + size_t(i);
+        if (index >= m_blockSizes.size() || m_blockSizes[index] != 0)
+            return false;
+    }
+    return true;
+}
+
+bool PsarcArchive::IsStoredUpTo(int index, uint64_t end) const
+{
+    return index >= 0 && size_t(index) < m_entries.size() && EntryStoredUpTo(m_entries[size_t(index)], end);
+}
+
+// @func 0x005F19D8 fios::dearchiver::readStoredRange
+// Callers check EntryStoredUpTo first.
+bool PsarcArchive::ReadStoredRange(const Entry& entry, uint64_t offset, void* dst, size_t bytes)
+{
+    if (fios::trace::IsEnabled())
+        fios::trace::PsarcUncompressedRead(-1, entry.offset + offset, bytes, m_path.c_str());
+    return ReadRaw(entry.offset + offset, dst, bytes);
+}
+
+bool PsarcArchive::ReadStored(int index, uint64_t offset, void* dst, size_t bytes)
+{
+    if (index < 0 || size_t(index) >= m_entries.size())
+        return false;
+    const Entry& entry = m_entries[size_t(index)];
+    if (offset + bytes > entry.size || !EntryStoredUpTo(entry, offset + bytes))
+        return false;
+    return ReadStoredRange(entry, offset, dst, bytes);
 }
 
 bool PsarcArchive::ReadRaw(uint64_t offset, void* dst, size_t bytes)

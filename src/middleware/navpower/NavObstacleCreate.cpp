@@ -209,7 +209,7 @@ obstacles::Obstacle* CreateObstacle(const small3::SharedRef& space, const replay
     NavLock lock;
     const area::Space* spaceObj = spaces::SpaceOf(space);
     if (!spaceObj) return nullptr;
-    PlannerSettings& plannerSettings = *System().parts_8->planner_4;
+    PlannerSettings& plannerSettings = *System().parts_8->Planner();
     const uint32_t replayId = plannerSettings.nextObstacleId_34++;
     replay::LogCreateObstacle(reinterpret_cast<replay::SpaceHandle>(&space), replayId, pos, rot, boxExtents,
                               &settings->data);
@@ -255,7 +255,7 @@ PlanLayerTable::PlanLayerTable(const Space* space) : space_4(space) {
     ring->sentinel_8 = sentinel;
     ring->count_C = 0;
     pending_9C = ring;
-    api::System().parts_8->planner_4->spaceTables_4.PushBack(this);
+    api::System().parts_8->Planner()->spaceTables_4.PushBack(this);
 }
 
 // @func 0x00628174 PlanLayerTable::PreSimulate
@@ -316,9 +316,25 @@ void RegisterPlannerModule() {
     void* memory = r8::Memory().Allocate(sizeof(PlannerSettings), r8::g_listCategory);
     auto* module = new (memory) PlannerSettings();
     module->spaceTables_4.category = r8::g_listCategory;
-    if (r23::g_systemComponents && !r23::g_systemComponents->slots_0[1])
-        r23::g_systemComponents->slots_0[1] = module;
-    if (System().parts_8 && !System().parts_8->planner_4) System().parts_8->planner_4 = module;
+    SystemParts& parts = InitSystemComponents();
+    if (!parts.slots_0[1])
+        parts.slots_0[1] = module;
+    else
+        module->Destroy();
 }
 
 }  // namespace navpower::api
+
+namespace navpower::obstacles {
+
+// @func 0x00637B0C PendingObstacleCreation::Create
+void PendingObstacleCreation::Create() {
+    api::NavLock lock;
+    // NOTE: RefPtr and SharedRef are the same one-word reference to the space's block.
+    const auto& space = reinterpret_cast<const small3::SharedRef&>(ref_8);
+    const Slot14Value extents{extents_28.x, extents_28.y, extents_28.z};
+    Obstacle* obstacle = api::CreateObstacle(space, &position_C, &rotation_18, &extents, &settings_38);
+    reinterpret_cast<async::TrackedState*>(block_4)->Link(reinterpret_cast<async::LinkPartner*>(obstacle));
+}
+
+}  // namespace navpower::obstacles

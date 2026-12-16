@@ -1,7 +1,19 @@
 // hkpStaticCompoundShape; see hkStaticCompoundShape.h.
 #include "middleware/havok/hkStaticCompoundShape.h"
 
+#include <algorithm>
+#include <limits>
+
+#include <algorithm>
+#include <cmath>
+#include <new>
 #include <unordered_set>
+
+#include "middleware/havok/hkBvCompressedMesh.h"
+#include "middleware/havok/hkCollidable.h"
+#include "middleware/havok/hkConvexShape.h"
+#include "middleware/havok/hkInterfaceDtors.h"
+#include "middleware/havok/hkMeshShapes.h"
 
 namespace hk {
 
@@ -17,6 +29,21 @@ ShapeKey StaticCompoundShape::firstKeyFrom(int index) const
     }
     return kInvalidShapeKey;
 }
+
+// Lets go of the instanced shapes (the console drops a reference on each and clears
+// its shape-key tables; the port's instances do not own their shapes).
+// @func 0x009BF9E8 hkpStaticCompoundShape::~hkpStaticCompoundShape
+// @func 0x009BF9E0 hkpStaticCompoundShape::~hkpStaticCompoundShape (container thunk)
+StaticCompoundShape::~StaticCompoundShape()
+{
+    for (Instance& instance : m_instances)
+        instance.shape = nullptr;
+    m_instances.clear();
+}
+
+// @func 0x009BFBF0 hkpStaticCompoundShape::~hkpStaticCompoundShape (deleting)
+// @func 0x009BFBE8 hkpStaticCompoundShape::~hkpStaticCompoundShape (deleting, container thunk)
+void StaticCompoundShape::destroyAndFree(StaticCompoundShape* shape) { delete shape; }
 
 // @func 0x009BF308 hkpStaticCompoundShape::getFirstKey
 // @func 0x009BF300 hkpStaticCompoundShape::getFirstKey (container thunk)
@@ -67,12 +94,316 @@ int StaticCompoundShape::getNumChildShapes() const
     return count;
 }
 
+// The instance's (or its container's) child, placed by the instance transform. Convex
+// children of a moved instance are handed out wrapped in an hkpConvexTransformShape
+// built in `buffer`; the child itself is then built in a per-thread side buffer.
+// NOTE: the console reports "Unhandled child shape" for moved non-convex children and
+// keys the wrap off instance flag bits; the port tests the transform itself and returns
+// such children unwrapped.
+// @func 0x009C41D0 hkpStaticCompoundShape::getChildShape
+// @func 0x009C41C8 hkpStaticCompoundShape::getChildShape (container thunk)
 const Shape* StaticCompoundShape::getChildShape(ShapeKey key, ShapeBuffer& buffer) const
 {
+    constexpr std::uint8_t kLastConvexType = 0x0E;
     const Instance& instance = m_instances[size_t(instanceOf(key))];
-    if (const ShapeContainer* container = instance.shape->getContainer())
-        return container->getChildShape(key & m_childShapeKeyMask, buffer);
-    return instance.shape;
+    const ShapeContainer* container = instance.shape->getContainer();
+
+    const QsTransform& t = instance.transform;
+    const bool moved = t.translation.x != 0.0f || t.translation.y != 0.0f || t.translation.z != 0.0f ||
+                       t.rotation.vec.x != 0.0f || t.rotation.vec.y != 0.0f || t.rotation.vec.z != 0.0f;
+    if (!moved)
+        return container ? container->getChildShape(key & m_childShapeKeyMask, buffer) : instance.shape;
+
+    thread_local ShapeBuffer childBuffer;
+    const Shape* child = container ? container->getChildShape(key & m_childShapeKeyMask, childBuffer) : instance.shape;
+    if (!child || child->m_type > kLastConvexType)
+        return child;
+
+    Transform placement;
+    t.copyToTransformNoScale(placement);
+    static_assert(sizeof(ConvexTransformShape) <= sizeof(ShapeBuffer), "wrapper must fit the shape buffer");
+    return new (buffer.data) ConvexTransformShape(static_cast<const ConvexShape*>(child), placement);
+}
+
+namespace {
+
+Vector4 toVector(const RayVector& r) { return {r.v[0], r.v[1], r.v[2], 0.0f}; }
+
+// A point in the instance's (unscaled-child) frame: undo translation, rotation, scale.
+Vector4 toInstance(const QsTransform& t, const Vector4& p)
+{
+    const Vector4 r = rotatedInverseDir(t.rotation, p - t.translation);
+    return {r.x / t.scale.x, r.y / t.scale.y, r.z / t.scale.z, 0.0f};
+}
+
+Vector4 normalized3(const Vector4& v)
+{
+    const float lengthSq = v.lengthSquared3();
+    if (lengthSq <= 0.0f)
+        return {0.0f, 0.0f, 0.0f, 0.0f};
+    const float inv = 1.0f / std::sqrt(lengthSq);
+    return {v.x * inv, v.y * inv, v.z * inv, 0.0f};
+}
+
+Transform identityTransform()
+{
+    Transform t{};
+    t.rotation.col[0] = {1.0f, 0.0f, 0.0f, 0.0f};
+    t.rotation.col[1] = {0.0f, 1.0f, 0.0f, 0.0f};
+    t.rotation.col[2] = {0.0f, 0.0f, 1.0f, 0.0f};
+    t.translation = {0.0f, 0.0f, 0.0f, 0.0f};
+    return t;
+}
+
+// See BvCompressedMeshShape: the swept box's centre segment against the grown box.
+bool sweptBoxTouches(const Vector4& center, const Vector4& halfExtents, const Vector4& path, const Aabb& box)
+{
+    const float c[3] = {center.x, center.y, center.z};
+    const float h[3] = {halfExtents.x, halfExtents.y, halfExtents.z};
+    const float d[3] = {path.x, path.y, path.z};
+    const float lo[3] = {box.min.x, box.min.y, box.min.z};
+    const float hi[3] = {box.max.x, box.max.y, box.max.z};
+    float tEnter = 0.0f;
+    float tExit = 1.0f;
+    for (int i = 0; i < 3; ++i) {
+        const float slabLo = lo[i] - h[i];
+        const float slabHi = hi[i] + h[i];
+        if (d[i] == 0.0f) {
+            if (c[i] < slabLo || c[i] > slabHi)
+                return false;
+            continue;
+        }
+        float t0 = (slabLo - c[i]) / d[i];
+        float t1 = (slabHi - c[i]) / d[i];
+        if (t0 > t1)
+            std::swap(t0, t1);
+        tEnter = std::max(tEnter, t0);
+        tExit = std::min(tExit, t1);
+        if (tEnter > tExit)
+            return false;
+    }
+    return true;
+}
+
+} // namespace
+
+// The console transforms the root box of its instance tree; the port bounds each
+// instance (its shape's box, scaled, then placed by the instance) and takes the union.
+// @func 0x009BF448 hkpStaticCompoundShape::getAabb
+void StaticCompoundShape::getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const
+{
+    const Transform identity = identityTransform();
+    bool first = true;
+    Aabb local{};
+    for (const Instance& instance : m_instances) {
+        Aabb child;
+        instance.shape->getAabb(identity, 0.0f, child);
+        const Vector4& s = instance.transform.scale;
+        const Vector4 a{child.min.x * s.x, child.min.y * s.y, child.min.z * s.z, 0.0f};
+        const Vector4 b{child.max.x * s.x, child.max.y * s.y, child.max.z * s.z, 0.0f};
+        Aabb scaled{{std::min(a.x, b.x), std::min(a.y, b.y), std::min(a.z, b.z), 0.0f},
+                    {std::max(a.x, b.x), std::max(a.y, b.y), std::max(a.z, b.z), 0.0f}};
+        Transform placement = identity;
+        instance.transform.copyToTransformNoScale(placement);
+        const Aabb placed = transformAabb(placement, scaled);
+        if (first) {
+            local = placed;
+            first = false;
+            continue;
+        }
+        local.min = {std::min(local.min.x, placed.min.x), std::min(local.min.y, placed.min.y),
+                     std::min(local.min.z, placed.min.z), 0.0f};
+        local.max = {std::max(local.max.x, placed.max.x), std::max(local.max.y, placed.max.y),
+                     std::max(local.max.z, placed.max.z), 0.0f};
+    }
+    out = transformAabb(localToWorld, local);
+    const Vector4 grow{tolerance, tolerance, tolerance, 0.0f};
+    out.min = out.min - grow;
+    out.max = out.max + grow;
+}
+
+// The instance traversal: the ray goes into each instance's frame (the hit fraction is
+// unchanged by the affine map) and the instance's shape is cast with one more key
+// level; a closer hit takes the instance key combined with the child's key and brings
+// its normal back through the inverse-transpose.
+// NOTE: the console walks the instance AABB tree; the port visits every instance.
+// @func 0x009BFE20 hkpStaticCompoundShape_Internals RayCastQuery tree walk
+bool StaticCompoundShape::castRayAgainstInstances(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const
+{
+    bool hit = false;
+    const int level = output.shapeKeyIndex;
+    for (int i = 0; i < int(m_instances.size()); ++i) {
+        const Instance& instance = m_instances[size_t(i)];
+        const QsTransform& t = instance.transform;
+        ShapeRayCastInput local = input;
+        const Vector4 from = toInstance(t, toVector(input.m_from));
+        const Vector4 to = toInstance(t, toVector(input.m_to));
+        local.m_from = {{from.x, from.y, from.z, input.m_from.v[3]}};
+        local.m_to = {{to.x, to.y, to.z, input.m_to.v[3]}};
+
+        output.changeLevel(+1);
+        if (level + 1 < ShapeRayCastOutput::kMaxHierarchyDepth)
+            output.setKey(kInvalidShapeKey);
+        const bool instanceHit = instance.shape->castRay(local, output);
+        const ShapeKey childKey =
+            level + 1 < ShapeRayCastOutput::kMaxHierarchyDepth ? output.shapeKeys[level + 1] : kInvalidShapeKey;
+        output.changeLevel(-1);
+        if (!instanceHit)
+            continue;
+
+        hit = true;
+        const Vector4 n{output.normal.x / t.scale.x, output.normal.y / t.scale.y, output.normal.z / t.scale.z, 0.0f};
+        output.normal = normalized3(rotatedDir(t.rotation, n));
+        const ShapeKey key = instance.shape->getContainer() && childKey != kInvalidShapeKey
+                                 ? (childKey & m_childShapeKeyMask) | instanceKey(i)
+                                 : instanceKey(i);
+        output.setKey(key);
+    }
+    if (level + 1 < ShapeRayCastOutput::kMaxHierarchyDepth)
+        output.shapeKeys[level + 1] = kInvalidShapeKey;
+    return hit;
+}
+
+// @func 0x009C4970 hkpStaticCompoundShape::castRay
+bool StaticCompoundShape::castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const
+{
+    return castRayAgainstInstances(input, output);
+}
+
+// One instance of an AABB cast: the cast is taken into the instance's frame (its box
+// stays axis aligned by bounding the rotated extents) and each leaf of the instance -
+// the instance itself, or every child of a container instance - whose bounding box the
+// swept box touches is reported with its compound key.
+// @func 0x009C0F40 hkpStaticCompoundShape_Internals AabbCastQuery::processLeaf
+void StaticCompoundShape::castAabbAgainstInstance(int index, const Vector4& center, const Vector4& halfExtents,
+                                                  const Vector4& path, AabbCastCollector& collector) const
+{
+    const Instance& instance = m_instances[size_t(index)];
+    const QsTransform& t = instance.transform;
+    const Vector4 localCenter = toInstance(t, center);
+    const Vector4 localEnd = toInstance(t, center + path);
+
+    Transform rotationOnly = identityTransform();
+    t.copyToTransformNoScale(rotationOnly);
+    Vector4 localHalf{0.0f, 0.0f, 0.0f, 0.0f};
+    const Matrix3& r = rotationOnly.rotation;   // columns: instance axes in the parent frame
+    const float he[3] = {halfExtents.x, halfExtents.y, halfExtents.z};
+    const Vector4* cols = r.col;
+    for (int a = 0; a < 3; ++a) {
+        const float axis[3] = {cols[a].x, cols[a].y, cols[a].z};
+        float extent = 0.0f;
+        for (int k = 0; k < 3; ++k)
+            extent += std::fabs(axis[k]) * he[k];
+        (&localHalf.x)[a] = extent;
+    }
+    localHalf = {localHalf.x / std::fabs(t.scale.x), localHalf.y / std::fabs(t.scale.y),
+                 localHalf.z / std::fabs(t.scale.z), 0.0f};
+    const Vector4 localPath = localEnd - localCenter;
+
+    const Transform identity = identityTransform();
+    const ShapeContainer* container = instance.shape->getContainer();
+    if (!container) {
+        Aabb box;
+        instance.shape->getAabb(identity, 0.0f, box);
+        if (sweptBoxTouches(localCenter, localHalf, localPath, box))
+            collector.addLeaf(instanceKey(index));
+        return;
+    }
+    ShapeBuffer buffer;
+    for (ShapeKey key = container->getFirstKey(); key != kInvalidShapeKey; key = container->getNextKey(key)) {
+        const Shape* child = container->getChildShape(key, buffer);
+        if (!child)
+            continue;
+        Aabb box;
+        child->getAabb(identity, 0.0f, box);
+        if (sweptBoxTouches(localCenter, localHalf, localPath, box))
+            collector.addLeaf((key & m_childShapeKeyMask) | instanceKey(index));
+    }
+}
+
+// @func 0x009C4E38 hkpStaticCompoundShape::castAabbImpl
+void StaticCompoundShape::castAabb(const Aabb& from, const Vector4& to, AabbCastCollector& collector) const
+{
+    // Leaves are passed on through a wrapper that drops switched-off keys.
+    class EnabledKeysCollector final : public AabbCastCollector {
+    public:
+        EnabledKeysCollector(const StaticCompoundShape& shape, AabbCastCollector& wrapped)
+            : m_shape(shape), m_wrapped(wrapped) {}
+
+        // @func 0x009C0DF8 hkpStaticCompoundShape_Internals::AabbCastQuery::AabbCastCollectorWrapper::addLeaf
+        void addLeaf(std::uint32_t key) override
+        {
+            const int instance = m_shape.instanceOf(key);
+            if (m_shape.isShapeKeyEnabled(instance, key & m_shape.m_childShapeKeyMask))
+                m_wrapped.addLeaf(key);
+        }
+
+    private:
+        const StaticCompoundShape& m_shape;
+        AabbCastCollector& m_wrapped;
+    } filtered(*this, collector);
+
+    const Vector4 center = (from.min + from.max) * 0.5f;
+    const Vector4 halfExtents = (from.max - from.min) * 0.5f;
+    for (int i = 0; i < int(m_instances.size()); ++i)
+        castAabbAgainstInstance(i, center, halfExtents, to - center, filtered);
+}
+
+bool StaticCompoundShape::isShapeKeyEnabled(int instanceIndex, ShapeKey childKey) const
+{
+    const Instance& instance = m_instances[size_t(instanceIndex)];
+    if (instance.flags & kFlagInstanceDisabled)
+        return false;
+    if (childKey <= kMaxSmallDisabledKey) {
+        if ((instance.flags & kFlagHasDisabledSmallKeys) && ((instance.disabledSmallKeys >> childKey) & 1u))
+            return false;
+        return true;
+    }
+    if (instance.flags & kFlagHasDisabledLargeKeys)
+        return !m_disabledLargeShapeKeys.contains(childKey | instanceKey(instanceIndex));
+    return true;
+}
+
+// @func 0x009BE998 hkpStaticCompoundShape disabled-large-keys set lookup
+bool StaticCompoundShape::ShapeKeySet::contains(ShapeKey key) const
+{
+    return std::binary_search(m_keys.begin(), m_keys.end(), key);
+}
+
+void StaticCompoundShape::ShapeKeySet::insert(ShapeKey key)
+{
+    const auto it = std::lower_bound(m_keys.begin(), m_keys.end(), key);
+    if (it == m_keys.end() || *it != key)
+        m_keys.insert(it, key);
+}
+
+void StaticCompoundShape::ShapeKeySet::erase(ShapeKey key)
+{
+    const auto it = std::lower_bound(m_keys.begin(), m_keys.end(), key);
+    if (it != m_keys.end() && *it == key)
+        m_keys.erase(it);
+}
+
+// The direction is taken into the child's frame (inverse rotation, then scaled, since
+// a scaled shape's support grows with the scale along each axis), and the instance's
+// offset along the direction is added back.
+// @func 0x009C5148 hkpStaticCompoundShape instance getMaximumProjection
+float StaticCompoundShape::getInstanceMaximumProjection(const Shape* shape, const QsTransform& transform,
+                                                        const Vector4& direction)
+{
+    const Vector4 local = rotatedInverseDir(transform.rotation, direction);
+    const Vector4 scaled{local.x * transform.scale.x, local.y * transform.scale.y,
+                         local.z * transform.scale.z, 0.0f};
+    return shape->getMaximumProjection(scaled) + direction.dot3(transform.translation);
+}
+
+// @func 0x009BEEB8 hkpStaticCompoundShape::getMaximumProjection
+float StaticCompoundShape::getMaximumProjection(const Vector4& direction) const
+{
+    float best = -std::numeric_limits<float>::max();
+    for (const Instance& instance : m_instances)
+        best = std::max(best, getInstanceMaximumProjection(instance.shape, instance.transform, direction));
+    return best;
 }
 
 } // namespace hk

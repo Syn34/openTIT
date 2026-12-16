@@ -24,6 +24,7 @@
 #include "middleware/navpower/NavSmall2.h"
 #include "middleware/navpower/NavArea.h"
 #include "middleware/navpower/NavRound23.h"
+#include "middleware/navpower/NavPolylinePath.h"
 
 namespace navpower::spatial {
 
@@ -807,7 +808,7 @@ void GraphIndex::Rebuild() {
         if (!graph) continue;
         // Boxes are grown by the planner's connection distance, or when that is negative
         // by max(2 * context value, 5 * graph size).
-        float margin = api::System().parts_8->planner_4->navgraphConnectionDist_28;
+        float margin = api::System().parts_8->Planner()->navgraphConnectionDist_28;
         if (!(margin >= 0.0f))
             margin = std::max(small2::GetCurrentContextValue() * 2.0f, graph->header_10->height_14 * 5.0f);
         small2::Box box = small2::ExpandBox(margin, graph->bounds_A4);
@@ -1592,6 +1593,9 @@ template struct PodArray<PlaneCrossing*>;
 template struct PodArray<obstacles::Obstacle*>;  // OwnedRecord::obstacles_24  // CutByPlane
 template struct PodArray<CrossingSpan>;
 template struct PodArray<r23::PathLink>;
+template struct PodArray<r23::MoverRegistry*>;  // MoverSettings::registries_4
+template struct PodArray<paths::PathLegSpec>;  // polyline path planning
+template struct PodArray<paths::PathLeg>;      // PolylinePath::legs_C
 template struct PodArray<r23::PathMarker>;
 template struct PodArray<r23::SteeringObstacle>;
 template struct PodArray<r23::OwnedObject*>;

@@ -1459,10 +1459,10 @@ void DestroyMoverReplayObjects(r13::BufferPairF2C740& maps) {
 
 namespace {
 // @func 0x006B4A4C StopMoverReplay
-void StopMoverReplay() { DestroyMoverReplayObjects(*api::System().parts_8->movers_10->replayObjects_1C); }
+void StopMoverReplay() { DestroyMoverReplayObjects(*api::System().parts_8->Movers()->replayObjects_1C); }
 // NOTE: the original registers NavigatorSettings::DestroyAll (0x006C7704) directly; it
 // reads the navigator module from the system itself.
-void StopNavigatorReplay() { api::System().parts_8->navigators_C->DestroyAll(); }
+void StopNavigatorReplay() { api::System().parts_8->Navigators()->DestroyAll(); }
 }  // namespace
 
 // @func 0x006B4D6C CreateMoverReplayModule
@@ -2670,7 +2670,7 @@ NavigatorGoal::NavigatorGoal(navpower::Space* space, const Vec3& pos, const repl
       targets_B0(space, tune.planLayer, tune.pathSpec, g_defaultTargetFlags) {
     space_8 = space;
     list_1C8.category = r8::g_quadCategory;
-    replayId_C = api::System().parts_8->navigators_C->nextNavigatorId_18++;
+    replayId_C = api::System().parts_8->Navigators()->nextNavigatorId_18++;
     tune::ValidateNavigatorTune(&tune_5C);
     const uint8_t flags[3] = {1, 1, 0};
     targets_B0.SetFlags(flags);
@@ -2996,10 +2996,10 @@ void MoverRegistry::RemoveMover(const Mover* mover) {
     auto removeAll = [mover](Mover** data, int32_t& count) {
         count = static_cast<int32_t>(std::remove(data, data + count, mover) - data);
     };
-    removeAll(movers_8, moverCount_C);
-    removeAll(lists_20->first_4.data, lists_20->first_4.count);
-    removeAll(lists_20->second_18.data, lists_20->second_18.count);
-    --api::System().parts_8->movers_10->moverCount_24;
+    removeAll(movers_8.data, movers_8.count);
+    removeAll(lists_20->first_4.movers.data, lists_20->first_4.movers.count);
+    removeAll(lists_20->second_18.movers.data, lists_20->second_18.movers.count);
+    --api::System().parts_8->Movers()->moverCount_24;
 }
 
 namespace {
@@ -3026,22 +3026,22 @@ void ColorMoversByReplayId(Mover** data, int32_t count) {
 
 // @func 0x00684D68 MoverRegistry::StepAll
 void MoverRegistry::StepAll(float dt) {
-    ColorMoversByReplayId(movers_8, moverCount_C);
-    if (dt == 0.0f) ForEachMover(movers_8, moverCount_C, [dt](Mover& m) { m.PrepareStep(dt); });
+    ColorMoversByReplayId(movers_8.data, movers_8.count);
+    if (dt == 0.0f) ForEachMover(movers_8.data, movers_8.count, [dt](Mover& m) { m.PrepareStep(dt); });
     pending_1C += dt;
     while (pending_1C >= kMinMoverStep) {
         const float step = std::min(pending_1C, kMaxMoverStep);
-        ForEachMover(movers_8, moverCount_C, [step](Mover& m) { m.PrepareStep(step); });
-        ForEachMover(movers_8, moverCount_C, [step](Mover& m) { m.Step(step); });
+        ForEachMover(movers_8.data, movers_8.count, [step](Mover& m) { m.PrepareStep(step); });
+        ForEachMover(movers_8.data, movers_8.count, [step](Mover& m) { m.Step(step); });
         pending_1C -= step;
     }
 }
 
 // @func 0x00684FF0 MoverRegistry::StepDistributed
 void MoverRegistry::StepDistributed(float dt) {
-    if (moverCount_C == 0) return;
-    ColorMoversByReplayId(movers_8, moverCount_C);
-    if (dt == 0.0f) ForEachMover(movers_8, moverCount_C, [dt](Mover& m) { m.PrepareStep(dt); });
+    if (movers_8.count == 0) return;
+    ColorMoversByReplayId(movers_8.data, movers_8.count);
+    if (dt == 0.0f) ForEachMover(movers_8.data, movers_8.count, [dt](Mover& m) { m.PrepareStep(dt); });
     pending_1C += dt;
     lists_20->first_4.pending += dt;
     lists_20->second_18.pending += dt;
@@ -3051,7 +3051,7 @@ void MoverRegistry::StepDistributed(float dt) {
     for (;;) {
         if (half.pending >= kMinMoverStep) {
             const float step = std::min(half.pending, kMaxMoverStep);
-            ForEachMover(half.data, half.count, [step](Mover& m) { m.PrepareStep(step); });
+            ForEachMover(half.movers.data, half.movers.count, [step](Mover& m) { m.PrepareStep(step); });
             half.pending -= step;
             if (pending_1C >= kMinMoverStep) continue;
             // NOTE: falls through to one more movement step with the remainder.
@@ -3059,7 +3059,7 @@ void MoverRegistry::StepDistributed(float dt) {
             break;
         }
         const float step = std::min(pending_1C, kMaxMoverStep);
-        ForEachMover(movers_8, moverCount_C, [step](Mover& m) { m.Step(step); });
+        ForEachMover(movers_8.data, movers_8.count, [step](Mover& m) { m.Step(step); });
         pending_1C -= step;
     }
     lists_20->turn_0 = lists_20->turn_0 + 1 > 1 ? 0 : lists_20->turn_0 + 1;
@@ -3068,7 +3068,7 @@ void MoverRegistry::StepDistributed(float dt) {
 // @func 0x0068532C MoverRegistry::Update
 void MoverRegistry::Update(float dt) {
     lastDt_18 = dt;
-    if (api::System().parts_8->movers_10->distributedSteeringUpdates_28)
+    if (api::System().parts_8->Movers()->distributedSteeringUpdates_28)
         StepDistributed(dt);
     else
         StepAll(dt);
@@ -3079,8 +3079,8 @@ void MoverRegistry::MeasureDeviation(const MoverPositionList& records) {
     float maxDistance = 0.0f;
     for (int32_t i = 0; i < records.count_4; ++i) {
         const MoverPositionRecord& rec = records.records_0[i];
-        for (int32_t m = 0; m < moverCount_C; ++m) {
-            Mover* mover = movers_8[m];
+        for (int32_t m = 0; m < movers_8.count; ++m) {
+            Mover* mover = movers_8.data[m];
             if (mover->replayId_140 != rec.replayId_0) continue;
             if (!mover) break;
             const Vec3 p = mover->behaviours_2F4.active_18->Position();
@@ -3143,7 +3143,7 @@ void ShapeSnapshot::Capture(const obstacles::Obstacle& source, float value) {
 // @func 0x006C0E54 CreateNavigator
 NavigatorGoal* CreateNavigator(const spaces::SharedRef& space, const Vec3& worldPos, const replay::NavigatorTune* tune) {
     api::NavLock lock;
-    api::NavigatorSettings* settings = api::System().parts_8->navigators_C;
+    api::NavigatorSettings* settings = api::System().parts_8->Navigators();
     replay::LogCreateNavigator(reinterpret_cast<replay::SpaceHandle>(&space), settings->nextNavigatorId_18, &worldPos,
                                tune);
     auto* spaceObj = const_cast<navpower::Space*>(spaces::SpaceOf(space));
