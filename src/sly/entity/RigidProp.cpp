@@ -10,10 +10,13 @@
 #include "sly/entity/PhysicsHooks.h"
 
 #include "ape/math/ApeMatrixOps.h"
+#include "ape/anim/ApeAnimScript.h"
+#include "sly/components/Components.h"
 #include "ape/world/ApeBase.h"
 #include "ape/world/ApeDef.h"
 #include "ape/world/ApeObj.h"
 #include <algorithm>
+#include <cmath>
 
 namespace sly {
 namespace entity {
@@ -181,6 +184,88 @@ float RigidProp::ProjectileDamageScale() const
     return Def()->damage.projectileScale;
 }
 
+// @func 0x001693D0 RigidProp::PostUpdate
+bool RigidProp::PostUpdate(float dt)
+{
+    constexpr uint32_t kScript_Bump = 0x80F43146u;   // NOTE: name from use
+    constexpr uint32_t kComp_Scoring = 0x28;
+    constexpr float kPartnerPushSpeed = 80.0f;
+
+    if (rigidBody && RigidBodyInWorld(rigidBody))
+        RigidBodyActivate(rigidBody);
+
+    switch (propState) {
+    case kProp_Dynamic: {
+        if (rigidBody && !(flags & kEnt_80) && !RigidBodyInWorld(rigidBody)) {
+            SetPropState(3, 0);   // the body fell out of the world
+            break;
+        }
+        if (field_1C0) {
+            if (animScript)
+                animScript->SetState(kScript_Bump);
+            if (field_1C1) {
+                field_1C1 = 0;
+                ++pickups;
+                if (partner) {
+                    // The prop bounces off the partner horizontally.
+                    const float dx = transform.translation.x - partner->transform.translation.x;
+                    const float dz = transform.translation.z - partner->transform.translation.z;
+                    const float distance = std::sqrt(dx * dx + dz * dz);
+                    if (distance > 0.01f) {
+                        const ape::Vec3 away{dx / distance, 0.0f, dz / distance, 0.0f};
+                        ape::Vec3 v = GetVelocity();
+                        const float along = v.x * away.x + v.y * away.y + v.z * away.z;
+                        v.x += away.x * (kPartnerPushSpeed - along);
+                        v.y += away.y * (kPartnerPushSpeed - along);
+                        v.z += away.z * (kPartnerPushSpeed - along);
+                        SetVelocity(v);
+                    }
+                    if (auto* scoring = static_cast<components::ScoringComponent*>(partner->GetComponent(kComp_Scoring, nullptr))) {
+                        const int points = int(scoring->score);
+                        scoring->ShowScore(points, 1);
+                        score += uint32_t(points);
+                    }
+                    partner = nullptr;
+                }
+            }
+            field_1C0 = 0;
+        }
+        field_1CC = std::max(0.0f, field_1CC - 2.0f * dt);
+        dynamicTime += dt;
+        const float lifetime = Def()->field_C0;
+        if (lifetime >= 0.0f && dynamicTime >= lifetime) {
+            SetPropState(3, 0);
+            break;
+        }
+        if (rigidBody)
+            transform = RigidBodyTransform(rigidBody);
+        GameWorldQueueCallback(0, &QueuedUpdateTransform, this, this);
+        break;
+    }
+    case 2:
+        SetPropState(kProp_Dynamic, 0);
+        partner = nullptr;
+        field_1CC = 0.0f;
+        break;
+    case 3:
+        SetPropState(2, 0);
+        break;
+    case 5:
+        SetPropState(6, 0);
+        break;
+    case 6:
+        return false;
+    case kProp_Destroyed:
+        if (health <= 0.0f)
+            SetPropState(3, 0);
+        break;
+    default:
+        break;
+    }
+    stateTime += dt;
+    return true;
+}
+
 // @func 0x00167570 RigidProp::SetPropState
 void RigidProp::SetPropState(int32_t state, uint32_t arg)
 {
@@ -194,8 +279,8 @@ void RigidProp::SetPropState(int32_t state, uint32_t arg)
             if (bodyAction)
                 PhysicsAddAction(bodyAction);
         }
-        field_190 = 0;
-        field_194 = 0;
+        stateTime = 0.0f;
+        dynamicTime = 0.0f;
         break;
     case 2:
     case 3:

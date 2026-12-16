@@ -50,6 +50,11 @@ public:
     // Rumble on the owner's pad when the owner is a player character
     // (0x002CF4A0).
     void Rumble(float strength, float duration);
+    // While sliding down a wall: sweeps the character's body down by
+    // max(0.5, 2 * vertical speed * dt) and crushes every impact-taking
+    // entity it meets (a category 1 hit of 100000 damage), adding it to the
+    // ignored list so it is hit once, with a rumble (0x002CF5C0).
+    void PushSlideContacts(float dt);
 
     // Stick direction of a 2D vector: 0 (0, -1), then every 45 degrees
     // anticlockwise to 7; -1 when shorter than the low stick threshold

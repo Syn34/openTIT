@@ -99,6 +99,13 @@ public:
     // contact is disabled; a player touching the field's body trips it from
     // its idle states when the definition says so.
     void Interface17CSlot5(const void* event) override;
+    // Slot 4: state 0 flies the field along the arc start-control-target
+    // over flightTime, spinning it by the rates in the layer 0 state data;
+    // at the end the body enters the world and the script its "landed"
+    // state (state 1). State 1 trips after field_1B8 seconds (if positive);
+    // state 2 kills the field (state 3, whose update returns false)
+    // (0x000C1BD0).
+    bool Update(float dt) override;
 
     ape::Vec3 start{};             // 0x180
     ape::Vec3 control{};           // 0x190 control point of the arc

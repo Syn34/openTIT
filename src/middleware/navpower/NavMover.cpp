@@ -22,6 +22,133 @@ namespace {
 bool point_area_target(const r23::SurfacePoint& point) { return point.area_10 && point.area_10->target_0; }
 }  // namespace
 
+MoverCreationSettings g_moverCreation;
+
+// @func 0x006A904C Mover::Mover
+Mover::Mover(api::Space* space, const Vec3& pos, const small3::QuatWxyz& rot,
+             const replay::MoverTune& tune, uint32_t flockId, uint32_t replayId) {
+    space_10 = space;
+    createdOffGraph_14 = false;
+    tune_18 = tune;
+    ConstructAgent(space, &tune_18, replayId);
+    behaviours_2F4 = {};
+    debugName_310 = nullptr;
+    linkRef_318 = nullptr;
+    pathRef_31C = nullptr;
+    range_36C.Init();
+
+    arrivalPending_38C = false;
+    arrivalGoal_390 = small::g_defaultVector;
+    arrivalRange_39C.Init();
+    arrivalForced_3B8 = false;
+
+    goal_3BC.kind_0 = MoverGoal::kNone;
+    goal_3BC.direction_4 = small::g_defaultVector;
+    goal_3BC.speed_10 = 0;
+    goal_3BC.field_14 = false;
+    goal_3BC.range_1C.Init();
+    goal_3BC.moveSpec_38 = {};
+    goal_3BC.stop_3B.SetSecondOnly();
+    goal_3BC.speed_40.Init();
+
+    desiredVel_484 = small::g_defaultVector;
+    clientVel_490 = small::g_defaultVector;
+    field_49C = 0;
+    heldObstacle_4A0 = nullptr;
+    field_4A4 = {};
+    field_4B0 = false;
+    holdOwner_4B4 = nullptr;
+    arrivals_474 = {};
+    arrivals_474.category = r23::g_behaviourCategory;
+    customLink_410.object_0 = nullptr;
+    customLink_410.startArea_1C = nullptr;
+    customLink_410.endArea_20 = nullptr;
+    followers_4B8 = nullptr;
+
+    // Start on the closest area of the plan layer, unless there is none or it is too far.
+    spatial::AreaFilter filter{tune.obstacleMode_48, 0, tune.areaUsageFlags_F8};
+    const area::Area* found =
+        spatial::FindClosestAreaInLayer(*space_10->Graphs()->table_4, pos, tune.planLayer_3C, &filter);
+    Vec3 start = pos;
+    area::Area* area = nullptr;
+    if (!found) {
+        async::ReportError("Mover created on layer %d before any NavGraphs were loaded for that layer\n",
+                           tune.planLayer_3C);
+        createdOffGraph_14 = true;
+    } else {
+        const Vec3 closest = spatial::ClosestPointOnArea(*found, pos, nullptr);
+        const Vec3 d{closest.x - pos.x, closest.y - pos.y, closest.z - pos.z};
+        const float limit = g_moverCreation.maxCreateDistance;
+        if (d.x * d.x + d.y * d.y + d.z * d.z >= limit * limit) {
+            async::ReportError("Mover created too far from the NavGraph in layer %d (further than %.1f)\n",
+                               tune.planLayer_3C, double(limit));
+            createdOffGraph_14 = true;
+        } else {
+            start = closest;
+            area = const_cast<area::Area*>(found);
+        }
+    }
+
+    self_194 = this;
+    agent_138.point_10.Set(start, area);
+    agent_138.targets_64->SetFirst(start, reinterpret_cast<r23::WeakTarget*>(area));
+    agent_138.flockId_68 = flockId;
+    replayIdCopy_2EC = replayId_140;
+    tune::ValidateMoverTune(&tune_18);
+    activeTune_2F0 = &tune_18;
+    field_314 = 0;
+
+    // Route state follows the (validated) tune: path spec, flags and plan layer.
+    r23::TargetPair& route = *agent_138.targets_64;
+    replay::PathSpec spec{};
+    spec.obstacleMode = tune_18.obstacleMode_48;
+    spec.obstacleBlockageFlags = tune_18.obstacleBlockageFlags_4C;
+    spec.areaUsageFlags = tune_18.areaUsageFlags_F8;
+    spec.linkUsageFlags = tune_18.linkUsageFlags_80;
+    spec.usePathSharingPenalty = tune_18.pathSharingPenalty_40 > 0.0f;
+    spec.pathSharingPenalty = tune_18.pathSharingPenalty_40;
+    spec.maxPathSharingPenalty = tune_18.maxPathSharingPenalty_44;
+    spec.maxSearchDist = 0;
+    route.SetPathSpec(spec);
+    const uint8_t flags[3] = {*reinterpret_cast<const uint8_t*>(&activeTune_2F0->pathCreation_84), 1, 0};
+    route.SetFlags(flags);
+    route.SetLayer(activeTune_2F0->planLayer_3C);
+
+    startPos_320 = lastPos_32C = prevPos_338 = field_344 = small::g_defaultVector;
+    field_350 = 3;
+    field_354 = field_360 = small::g_defaultVector;
+    flags_388 &= ~(0xFull << 60);
+    goalPendingInCustomLink_408 = false;
+    lastGraphPos_434 = small::g_defaultVector;
+    velocity_440 = small::g_defaultVector;
+    for (int i = 0; i < 4; ++i) overrideColor_44C[i] = g_moverCreation.defaultColor[i];
+    rotation_45C[0] = rot.w;
+    rotation_45C[1] = rot.x;
+    rotation_45C[2] = rot.y;
+    rotation_45C[3] = rot.z;
+    goalPendingInPuppet_409 = false;
+    field_40C = 0;
+    atRest_470 = false;
+    trail_46C = nullptr;
+
+    // Start deferring where the mover stands. With the debug start flag set (and the module
+    // not overriding it) the behaviour starts at the client's exact position instead.
+    const bool exactStart = !small2::IsSystemSub38Active() && small2::GetSystemSub38Byte8() != 0 &&
+                            !g_moverCreation.keepClientStart;
+    small3::Mat44 transform;
+    small3::BuildTransform(transform, rot, exactStart ? pos : start);
+    r23::DeferringBehaviorObject* deferring =
+        r23::NewDeferringBehavior(transform, area, &agent_138, exactStart);
+    behaviours_2F4.mode_0 = r23::BehaviourSlots::kDeferring;
+    behaviours_2F4.deferring_10 = deferring;
+    behaviours_2F4.active_18 = deferring;
+
+    startPos_320 = lastPos_32C = prevPos_338 = start;
+    lastGraphPos_434 = behaviours_2F4.active_18->Position();
+    EnableRepulsor(true);
+    reinterpret_cast<r26::MoverGroup*>(space_10->Module(kMoverModule))->AddMover(this);
+}
+
 // TODO(0x006AB3C8 Mover::~Mover)
 // TODO(0x006B0538 Mover::~Mover)  (deleting destructor)
 Mover::~Mover() {}

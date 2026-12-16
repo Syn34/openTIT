@@ -18,6 +18,9 @@
 #include "sly/game/GameMath.h"
 #include "sly/game/AppRuntime.h"
 #include "sly/components/PhysicsComponent.h"
+#include "sly/components/CombatComponent.h"
+#include "sly/components/AnimComponent.h"
+#include "sly/components/ComponentTuning.h"
 #include "sly/entity/PhysicsHooks.h"
 #include "sly/game/SlyGame.h"
 #include "sly/objects/ObjectsHooks.h"
@@ -740,6 +743,93 @@ void ScriptObjectActor::HandleMessage(const EntityMessage& msg)
         animScript->SetState(kMsg_Release);
     }
     ActorEntity::HandleMessage(msg);
+}
+
+// Layer 0 data of a character's air state, as far as a launch sets it.
+struct LaunchAirStateView {
+    uint8_t pad[0x30];
+    uint32_t moveFlags;   // +0x30
+    uint8_t pad34[0x1C];
+    float riseTime;       // +0x50 time to reach the launch height
+};
+
+// @func 0x001BE078 ScriptObjectActor::Update
+bool ScriptObjectActor::Update(float dt)
+{
+    constexpr uint32_t kTypeBit_Character = 3;
+    constexpr uint32_t kMode_Ground = 1;
+    constexpr uint32_t kMode_Air = 2;
+    constexpr uint32_t kClip_Jump = 0x0022EC2Eu;
+    constexpr uint32_t kMove_LaunchPending = 0x40000000u;   // NOTE: as in ControlScripted's launch
+    constexpr float kDegToRad = 0.0174533f;
+
+    if (!ActorEntity::Update(dt))
+        return false;
+    if (!parts || parts->Count() == 0)
+        return true;
+    const uint32_t launchMode = mode >> 1;
+    if (launchMode != 1 && launchMode != 7)
+        return true;
+    void* launchBody = (*parts)[0].body;
+
+    for (int i = 0; i < PlayerCount(); ++i) {
+        Entity* player = PlayerEntity(i);
+        if (!player || !player->HasTypeBit(kTypeBit_Character))
+            continue;
+        if (static_cast<ScriptedEntity*>(player)->IsDead() || !(player->flags & kEnt_Alive))
+            continue;
+        auto* physics = static_cast<components::PhysicsComponent*>(player->GetComponent00());
+        if (!physics || uint32_t(physics->MovementMode()) != kMode_Ground)
+            continue;
+        if (!physics->hasGround || !physics->supportContact || physics->groundBody != launchBody)
+            continue;
+
+        // An attack in progress is called off.
+        if (auto* combat = static_cast<components::CombatComponent*>(EntityComponent03(player))) {
+            if (combat->IsAttacking())
+                combat->ResetState();
+        }
+
+        // The launch direction: the actor's frame turned by the Euler angles.
+        ape::Quat turn;
+        ape::QuatFromEuler(field_1B0.x * kDegToRad, field_1B0.y * kDegToRad, field_1B0.z * kDegToRad, turn);
+        ape::Matrix34 rotation;
+        ape::Matrix34FromQuat(rotation, turn, ape::Vec3{0.0f, 0.0f, 0.0f, 0.0f});
+        ape::Matrix34 frame = transform;
+        ape::Matrix34PreMultiply(frame, rotation);
+        const ape::Vec3 velocity{frame.yAxis.x * field_1C0, frame.yAxis.y * field_1C0, frame.yAxis.z * field_1C0, 0.0f};
+
+        physics->SetSteering(velocity, true);
+        physics->SetMovementMode(kMode_Air);
+        physics->input.flags |= 0x40000000u;
+        if (auto* anim = static_cast<components::AnimComponent*>(player->GetCharacterComponent()))
+            anim->PlayAnim(1.0f, 0.0f, 0.0f, 0.0f, kClip_Jump, 0, false, -1);
+        player->SetState(0, 1);
+        player->SetState(1, 1);
+
+        if (auto* air = reinterpret_cast<LaunchAirStateView*>(player->StateData(0))) {
+            air->moveFlags |= (field_1C8[0] ? 0x40000000u : 0u) | (field_1C8[1] ? 0x00000800u : 0u) |
+                              (field_1C8[2] ? 0x00400000u : 0u);
+            if (field_1C4 >= 0.0f) {
+                air->moveFlags |= kMove_LaunchPending;
+                const float gravity = components::g_physicsGravityScalar * physics->gravity.y * physics->gravityFactor;
+                float roots[2];
+                if (SolveQuadratic(gravity * 0.5f, velocity.y, -field_1C4, roots) != 0)
+                    air->riseTime = roots[0];
+            }
+        }
+
+        if (animScript) {
+            if (ape::ApeAnimScriptVar* var = animScript->FindVar(kVar_HeldObject)) {
+                if (var->GetType() == ape::AnimScriptVarType::Object)
+                    // NOTE: the console stores the entity itself; the port
+                    // binds its world object, as the other entity variables do.
+                    static_cast<ape::ApeAnimScriptObjectVar*>(var)->SetSceneObject(player->object);
+            }
+            animScript->SetState(kMsg_Release);
+        }
+    }
+    return true;
 }
 
 // @func 0x001BE858 ScriptObjectActor::CanInteractWith

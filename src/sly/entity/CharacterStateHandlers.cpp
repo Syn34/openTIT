@@ -3130,14 +3130,10 @@ constexpr uint32_t kFxMode_ClimbSlide = 8;          // NOTE: the FX mode played 
 constexpr uint32_t kScript_ClimbSlide = 0xB6AA8CF4u;
 constexpr uint32_t kVar_ClimbSlideSurface = 0xBC55788Du;
 
-// TODO(0x002CF5C0 WallClimbComponent::PushSlideContacts): shoves the bodies
-// the box phantom touches below the sliding character (excluding the
-// ignored list, which it extends) and rumbles. Havok phantom query, not
-// ported yet (components area).
 void PushSlideContacts(components::WallClimbComponent* climb, float dt)
 {
-    (void)climb;
-    (void)dt;
+    if (climb)
+        climb->PushSlideContacts(dt);
 }
 
 void EndClimbScript(ape::ApeAnimScriptInstance*& script)

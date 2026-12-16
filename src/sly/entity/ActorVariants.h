@@ -251,6 +251,12 @@ public:
     void HandleMessage(const EntityMessage& msg) override;   // slot 43
     // Only player interaction, and only in mode 1 (+0x188 >> 1).
     bool CanInteractWith(Entity* other, int kind, float* priority = nullptr) override;  // slot 76
+    // Slot 4: in launch modes (mode >> 1 is 1 or 7), every living player
+    // standing on part 0 is thrown along the actor's Y axis turned by the
+    // Euler angles field_1B0 at speed field_1C0, with the jump clip and its
+    // air state; field_1C4 >= 0 also gives the time to rise that high. The
+    // script holds the player and plays the launch state (0x001BE078).
+    bool Update(float dt) override;
     // Placement values, the definition's where the placement gives none
     // (inline in the spawn 0x001BDAE8).
     explicit ScriptObjectActor(const objects::ScriptObjectActorInstanceDesc& desc);

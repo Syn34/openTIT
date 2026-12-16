@@ -74,6 +74,61 @@ private:
     ape::Vec3 m_pivots[2];
 };
 
+// Spring-damper motor of a hinge (hkpSpringDamperConstraintMotor): drives
+// the hinge angle towards its target with a torque of
+// stiffness * error + damping * error rate, at most maxForce.
+struct SpringDamperMotor {
+    float stiffness = 0.0f;
+    float damping = 0.0f;
+    float maxForce = 3.402823e38f;
+};
+
+// A hinge with optional angle limits and motor
+// (hkpLimitedHingeConstraintData): body B turns about an axis through a
+// pivot shared with body A. The angle is 0 where the bodies were when the
+// hinge was set up, positive when B turns anticlockwise about the axis
+// relative to A.
+class LimitedHingeConstraint : public Constraint {
+public:
+    // Pivot and axis in world space, at the bodies' current transforms
+    // (hkpLimitedHingeConstraintData::setInWorldSpace 0x0090CC18).
+    LimitedHingeConstraint(Body* a, Body* b, const ape::Vec3& pivotWorld, const ape::Vec3& axisWorld);
+
+    // Angle limits in radians (min <= 0 <= max; hkpLimitedHingeConstraintData
+    // m_minAngle / m_maxAngle). The hinge starts unlimited.
+    void SetLimits(float minAngle, float maxAngle);
+    float MinAngle() const { return m_minAngle; }
+    float MaxAngle() const { return m_maxAngle; }
+
+    // hkpLimitedHingeConstraintData::setMotor (0x0090CA30) /
+    // setMotorActive (0x0090CBC0); the motor drives towards angle 0.
+    void SetMotor(const SpringDamperMotor& motor) { m_motor = motor; m_hasMotor = true; }
+    void SetMotorActive(bool active) { m_motorActive = active; }
+    bool MotorActive() const { return m_motorActive && m_hasMotor; }
+
+    // Current angle of B about the axis relative to A.
+    float Angle() const;
+    // The hinge axis in world space (as body A carries it).
+    ape::Vec3 WorldAxis() const;
+
+    void Solve(float dt) override;
+
+private:
+    ape::Vec3 m_pivots[2];  // pivot in A's and B's frames
+    ape::Vec3 m_axes[2];    // axis in A's and B's frames
+    ape::Vec3 m_refs[2];    // a direction normal to the axis, in each frame
+    float m_minAngle = -3.402823e38f;
+    float m_maxAngle = 3.402823e38f;
+    SpringDamperMotor m_motor;
+    bool m_hasMotor = false;
+    bool m_motorActive = false;
+};
+
+// Moment of inertia of `body` about a world axis through its centre of mass
+// (the body-space inertia tensor when one was given, else the solid-sphere
+// inertia the solver uses).
+float MomentOfInertiaAbout(const Body* body, const ape::Vec3& worldAxis);
+
 // A ball-and-socket link between two bodies with the given strength, added
 // to the bodies' world (the world of `a`, else of `b`; none: not added).
 // The caller owns the returned reference (release with RemoveReference;

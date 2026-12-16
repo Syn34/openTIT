@@ -513,6 +513,52 @@ struct HalfEdgeMesh {
     // face cycles and faces, and the edges and the vertex are marked removed (edge flag 0x10,
     // vertex flag bit 26) and returned to their pools.
     void CollapseEdge(PointNode* vertex, TrackingRecord* edge);
+
+    PodArray<Vec3> points_18;   // scratch points (starts with room for 20)
+
+    // Empty mesh with its three pools (vertices 75, half-edges 200, faces 50 per chunk).
+    void Init();
+    // Returns every vertex, half-edge and face (marking them removed), frees the pools and
+    // the scratch points.
+    void Destroy();
+    // Gives every live half-edge cycle without a face (and not flagged 0x800) a new face: the
+    // face takes the source tag and vector of the first edge of the cycle that has one, and
+    // the first non-null edge word +0x44.
+    void BuildFaces();
+    // For each pair of edges (on two cycles of one face), joins the two cycles with a new
+    // edge pair between their closest vertices. The new edges are marked (flag 0x4000), take
+    // the face of the pair's first edge and the source tag / vector of its second, and the
+    // first new edge of each pair is appended to `added`.
+    void ConnectCycles(const PodArray<struct EdgePair>& pairs, PodArray<TrackingRecord*>& added);
+
+    // Takes the edge pair `edge` / its twin out of the subdivision without freeing it: the
+    // vertices stop referencing them, the faces on both sides merge into the face of `edge`
+    // (the twin's face, when different, is unlinked, freed and appended to
+    // `removedFaces`; a face-less side adopts the other side's face), the face's own edge
+    // moves off the pair, and the two edge cycles are spliced together.
+    void UnlinkEdgePair(TrackingRecord* edge, PodArray<OwnedRecord*>& removedFaces);
+    // UnlinkEdgePair, then returns both half-edges to the pool (flag 0x10).
+    void RemoveEdgePair(TrackingRecord* edge, PodArray<OwnedRecord*>& removedFaces);
+
+    // Cuts `face` (and the faces split off it) into convex pieces: at every reflex corner
+    // (relative to `normal`) next to a constrained edge it inserts a diagonal to the corner's
+    // partner (FindDiagonalPartner); each diagonal's first half-edge goes to `added`. True
+    // when some face kept a reflex constrained corner that had no partner.
+    bool SplitIntoConvex(OwnedRecord* face, const Vec3& normal, PodArray<TrackingRecord*>& added);
+    // SplitIntoConvex on every face, each with its own vector_10 as the normal; stops at the
+    // first failure (true).
+    bool SplitFacesIntoConvex(PodArray<TrackingRecord*>& added);
+
+    // Removes every edge of `diagonals` whose two faces come from the same source (field_C)
+    // and stay convex when merged (no reflex corner, relative to the first face's normal, at
+    // either end): the edge pair is freed and the second face is merged into the first.
+    void MergeRedundantDiagonals(const PodArray<TrackingRecord*>& diagonals);
+
+    TrackingRecordList& EdgeList() { return *reinterpret_cast<TrackingRecordList*>(this); }
+};
+struct EdgePair {
+    TrackingRecord* first;
+    TrackingRecord* second;
 };
 
 // Axis-aligned bounds of an area's corners (inverted infinite box for no corners).

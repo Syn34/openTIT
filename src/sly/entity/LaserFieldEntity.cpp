@@ -5,9 +5,13 @@
 #include "sly/entity/CharacterHooks.h"
 #include "sly/entity/GameEntityHooks.h"
 #include "ape/math/ApeMath.h"
+#include "ape/math/ApeMatrixOps.h"
+#include "ape/sys/ApeGeometry.h"
+#include "ape/anim/ApeAnimScript.h"
 #include "ape/world/ApeBase.h"
 #include "ape/world/ApeObj.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace sly {
@@ -116,6 +120,58 @@ void LaserFieldEntity::Interface17CSlot5(const void* event)
     const int state = EntityGetState(this, 0);
     if (state == 0 || state == 1)
         EntitySetState(this, 0, 2);
+}
+
+// @func 0x000C1BD0 LaserFieldEntity::Update
+bool LaserFieldEntity::Update(float dt)
+{
+    constexpr int kField_Dead = 3;
+    constexpr uint32_t kScript_Landed = 0x1B3650FDu;   // NOTE: name from use
+
+    if (!ScriptedEntity::Update(dt))
+        return false;
+    switch (GetState(0)) {
+    case kField_Idle: {
+        // In flight: a quadratic Bezier arc from start over control to target.
+        const float u = std::clamp(flightTime > 0.0f ? EntityStateTime(this, 0) / flightTime : 1.0f, 0.0f, 1.0f);
+        const float v = 1.0f - u;
+        const float a = v * v, b = 2.0f * u * v, c = u * u;
+        transform.translation.x = start.x * a + control.x * b + target.x * c;
+        transform.translation.y = start.y * a + control.y * b + target.y * c;
+        transform.translation.z = start.z * a + control.z * b + target.z * c;
+        if (const auto* spin = reinterpret_cast<const float*>(EntityStateData(this, 0))) {
+            ape::Quat turn;
+            ape::QuatFromEuler(spin[0] * dt, spin[1] * dt, spin[2] * dt, turn);
+            ape::Matrix34 rotation;
+            ape::Matrix34FromQuat(rotation, turn, ape::world::kWorldZero);
+            ape::Matrix34PreMultiply(transform, rotation);
+            ape::Matrix34NormalizeAxes(transform);
+        }
+        SetTransform(transform);
+        if (u >= 1.0f) {
+            if (body) {
+                RigidBodySetTransform(body, transform);
+                RigidBodyAddToWorld(body, ~0u);
+            }
+            if (animScript)
+                animScript->SetStateAndUpdate(kScript_Landed);
+            SetState(0, kField_Armed);
+        }
+        return true;
+    }
+    case kField_Armed:
+        if (field_1B8 > 0.0f && EntityStateTime(this, 0) >= field_1B8)
+            SetState(0, kField_Tripped);
+        return true;
+    case kField_Tripped:
+        Damage(maxHealth, nullptr, 0);
+        SetState(0, kField_Dead);
+        return true;
+    case kField_Dead:
+        return false;
+    default:
+        return true;
+    }
 }
 
 // @func 0x000C19C8 LaserFieldEntity::Release

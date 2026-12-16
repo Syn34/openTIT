@@ -208,11 +208,18 @@ public:
     bool CanInteractWith(Entity* other, int kind, float* priority = nullptr) override;   // slot 76
     // Slot 99: moves the body in or out of the physics world (0x00167570).
     virtual void SetPropState(int32_t state, uint32_t arg);
+    // Slot 5: keeps the body awake, then by prop state: dynamic props play
+    // the bump script, pay out a partner bump (the partner's score, the
+    // prop pushed 80 away from it), leave after RigidPropDef::field_C0
+    // seconds or when the body fell out of the world, and follow the body;
+    // the removal states step 2 -> 1 and 3 -> 2, 5 -> 6 ends the update,
+    // a destroyed prop with no health left goes to 3 (0x001693D0).
+    bool PostUpdate(float dt) override;
 
     void* bodyAction = nullptr;          // 0x188 NOTE: added to the world with the body
     int32_t propState = kProp_None;      // 0x18C PropState
-    uint32_t field_190 = 0;              // 0x190 cleared when the body enters the world
-    uint32_t field_194 = 0;              // 0x194
+    float stateTime = 0.0f;              // 0x190 seconds of post-updates (cleared when the body enters the world)
+    float dynamicTime = 0.0f;            // 0x194 seconds in the dynamic state (against RigidPropDef::field_C0)
     Entity* interactor = nullptr;        // 0x198 NOTE: refused as interaction partner of kind 0
     uint32_t collisionGroup = 0;         // 0x19C
     ape::Vec4 spin{ 0.0f, 0.0f, 0.0f, 1.0f };   // 0x1B0 quaternion applied to the 0x45A6A51A object's pivot
@@ -220,7 +227,7 @@ public:
     uint8_t field_1C1 = 0;               // 0x1C1 met a partner
     uint32_t pickups = 0;                // 0x1C4 NOTE: pick-ups collected (Spark Runner bonus at 4)
     Entity* partner = nullptr;           // 0x1C8 prop of the partner definition it bumped into
-    uint32_t field_1CC = 0;              // 0x1CC
+    float field_1CC = 0.0f;              // 0x1CC counts down at 2 per second
     uint32_t score = 0;                  // 0x1D0 points (Spark Runner ball)
     // Both answer with the definition's targeting flag for the kind.
     uint32_t InteractionOffer(int kind, Entity* other) override;
@@ -384,6 +391,13 @@ public:
     ape::world::ApeObj* GetRenderObject() override;
     // Slot 95: empty. NOTE: no caller known.
     virtual void Slot95();
+    // +0x17C slot 5 (primary slot 94): a new contact of the body. Against
+    // another collision group (and neither side on layer 5) it becomes
+    // physics impact hits (category 0) for this entity and for the other
+    // body's entity (unless that is a character; type bit 7 refuses the
+    // contact); deathFlags bit 28 marks a landing on fixed or keyframed
+    // ground within 60 degrees of up (field_19C bit 31) (0x0017C088).
+    void Interface17CSlot5(const void* event) override;
     // Empty overrides of the +0x17C interface's slots 6/7 (primary slots 97/96).
     void Interface17CSlot6(const void*) override;
     void Interface17CSlot7() override;
@@ -1881,6 +1895,10 @@ public:
     // Plays a power-up effect on the character component unless the entity
     // is dead with its death effect showing; remembers the effect (0x0016CDE8).
     void PlayPowerUpFx(uint32_t fx);
+    // Slot 12: the entity transform, then the two turret bones 0x5039FCD2
+    // and 0x5039FCCC are tilted about their X axis by aimAngle; the world
+    // object and its children are refreshed (0x00170650).
+    void UpdateTransform(float dt) override;
 
     ~CompoundEntity() override;
     // Slot 4 (0x00173390): the per-frame update of the hacking shooter ship

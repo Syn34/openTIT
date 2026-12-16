@@ -6,6 +6,7 @@
 #include "middleware/navpower/NavSmall.h"
 #include "middleware/navpower/NavSmall3.h"
 #include "middleware/navpower/NavSpatial.h"
+#include "middleware/navpower/NavArea.h"
 
 namespace navpower::r30 {
 
@@ -33,5 +34,14 @@ void ClipPolygonToPlanes(const spatial::PodArray<ClipPlane>& planes, spatial::Po
 // `planes` (true for no planes): false when every corner is behind one plane; true when an
 // edge passes through the region (Liang-Barsky); otherwise whether clipping leaves anything.
 bool PolygonTouchesRegion(const Vec3* points, int32_t count, const spatial::PodArray<ClipPlane>& planes);
+// A bounding sphere of a region.
+struct BoundingSphere {
+    Vec3 centre;
+    float radius;
+};
+// Whether the area's polygon reaches into the convex region (`planes`) whose bounding
+// sphere is `bounds` (the bounding spheres must touch first).
+bool AreaTouchesRegion(const area::Area& area, const spatial::PodArray<ClipPlane>& planes,
+                       const BoundingSphere& bounds);
 
 }  // namespace navpower::r30

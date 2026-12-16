@@ -6,6 +6,7 @@
 // Sound tracks are parsed and skipped (their volumes are remembered for an audio backend).
 #pragma once
 
+#include "middleware/bink/BinkAudio.h"
 #include "middleware/bink/BinkVideo.h"
 #include "middleware/bink/RadPlatform.h"
 
@@ -28,8 +29,13 @@ enum class PixelFormat { Rgba32, Bgra32 };
 
 struct AudioTrack {
     uint32_t id = 0;
+    uint32_t fileIndex = 0;   // position in the file's track table (packet order)
     uint32_t sampleRate = 0;
     uint16_t flags = 0;
+    std::shared_ptr<AudioDecoder> decoder;
+    std::vector<int16_t> pending;  // decoded PCM not yet handed to the sound output
+    uint32_t skipSamples = 0;
+    bool starved = false;          // the output ran dry (set by ServiceSoundTracks)
     int32_t volume = 0x8000;        // 0..0x8000 = full
     int32_t speakerLevels[8] = {};  // per output speaker, 0x8000 = full
 };
@@ -41,6 +47,35 @@ struct FramePlanes {
     const Plane* u = nullptr;
     const Plane* v = nullptr;
     const Plane* a = nullptr;  // null without an alpha plane
+};
+
+// Where decoded sound goes: the console's "sound system". The game (or platform layer)
+// installs one with SetSoundSystem; without one, sound is decoded and dropped.
+class SoundOutput {
+public:
+    virtual ~SoundOutput() = default;
+    // Queues interleaved 16-bit PCM of one track of one movie. `volume` is 0..0x8000 (full),
+    // `speakerLevels` the eight per-speaker shares (0x8000 = full).
+    virtual void Submit(const void* movie, uint32_t trackId, const int16_t* pcm, size_t frames,
+                        uint32_t channels, uint32_t sampleRate, int32_t volume,
+                        const int32_t* speakerLevels) = 0;
+    // Frames of the track still waiting to be played.
+    virtual size_t Queued(const void* movie, uint32_t trackId) const = 0;
+    // Drops everything queued for a movie (it was closed).
+    virtual void Stop(const void* movie) = 0;
+};
+using SoundSystemOpen = SoundOutput* (*)(void* param);
+// Opens the sound system through `open(param)`; refused while movies with sound are open on
+// a different one. Returns true when a sound output is installed.
+bool SetSoundSystem(SoundSystemOpen open, void* param);
+
+// Frame buffer layout of a movie (BinkGetFrameBuffersInfo): how many buffers the decoder
+// cycles through and each plane's size rounded to 8 pixels.
+struct FrameBuffersInfo {
+    uint32_t bufferCount = 0;    // 1 for single-frame movies, else 2
+    uint32_t yWidth = 0, yHeight = 0;
+    uint32_t cWidth = 0, cHeight = 0;
+    bool hasAlpha = false;
 };
 
 // One open movie. Frame numbers are 1-based like the console API.
@@ -79,6 +114,16 @@ struct Bink {
     std::vector<uint8_t> frameData;
     VideoDecoder video;
     FramePlanes planes;
+    const void* registeredBuffers = nullptr;  // caller-provided buffers (RegisterFrameBuffers)
+
+    // Read-ahead by the background IO thread: the next frame's data, when ready.
+    std::vector<uint8_t> prefetchData;
+    uint32_t prefetchIndex = UINT32_MAX;
+    uint32_t ioBufferBytes = 0;
+
+    // Recent frame start times (ms) for the playback summary, newest last.
+    std::vector<uint32_t> frameTimes;
+    uint32_t framesDecoded = 0;
 
     // Instance locks (IO, priority IO, sound) of the threaded console library.
     rad::Mutex ioLock;
@@ -88,8 +133,12 @@ struct Bink {
     uint32_t FrameMs() const { return frameRate ? 1000u * frameRateDiv / frameRate : 33u; }
 };
 
-// Track ids to open with the next Open that passes kOpenSoundTracks.
+// Track ids to open with the next Open that passes kOpenSoundTracks (at most 32).
 void SetSoundTracks(const uint32_t* trackIds, int count);
+void GetFrameBuffersInfo(const Bink* bink, FrameBuffersInfo* info);
+void RegisterFrameBuffers(Bink* bink, const void* buffers);
+// Swaps the bytes of each 32-bit word in place (bytes rounded up to whole words).
+void ByteSwap32(void* data, uint32_t bytes);
 
 Bink* Open(const char* path, uint32_t flags);
 void Close(Bink* bink);

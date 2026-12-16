@@ -849,6 +849,8 @@ bool TweenActor::LandArrow()
     return false;
 }
 
+// @func 0x00755E4C TweenActor::SetScriptMatrix
+// The script's matrix variable `var`, if it has one, takes `value`.
 void TweenActor::SetScriptMatrix(ape::ApeAnimScriptInstance* script, uint32_t var, const ape::Matrix34& value)
 {
     ape::ApeAnimScriptVar* found = script->FindVar(var);

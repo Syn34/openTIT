@@ -503,6 +503,7 @@ bool PlayerPlayingScript()
 #include "sly/trophy/TrophyManager.h"
 #include "sly/tuning/GameTuning.h"
 #include "sly/SlyApp.h"
+#include "middleware/bink/Bink.h"
 #include "sly/objects/TypewriterLabel.h"
 #include "ape/level/ApeGuiCreate.h"
 #include "ape/core/ApeString.h"
@@ -695,6 +696,7 @@ void SlyGame::Begin()
     audio::SetPauseAll(true);
     g_startOutputChannels = audio::OutputChannelCount();
     ape::SetMovieAudioChannels(g_startOutputChannels);
+    bink::InstallMovieDecoder();  // port: Bink is the GuiMovie decoder
     ResetWindGlobals();
     gameplay::StateMachine::Begin();
 

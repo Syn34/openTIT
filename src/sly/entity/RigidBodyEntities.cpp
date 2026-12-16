@@ -741,6 +741,80 @@ void AlterEgoEntity::OnHitCategory0(EntityHitRecord& hit)
         propdamage::SetFatal(hit, Damage(CollisionAmount(settings, hit), hit.source, kType_PhysicsImpact));
 }
 
+// @func 0x0017C088 AlterEgoEntity::Interface17CSlot5
+// @func 0x0017C6B0 AlterEgoEntity::Interface17CSlot5 (thunk, +0x17C)
+void AlterEgoEntity::Interface17CSlot5(const void* event)
+{
+    constexpr uint32_t kLayer_NoImpact = 5;
+    constexpr uint32_t kDeath_LandOnStatic = 1u << 28;
+    constexpr uint32_t kAlter_Landed = 0x80000000u;   // field_19C bit 31
+
+    const float speed = -ContactEventProjectedVelocity(event);
+    ape::Vec3 normal = ContactEventNormal(event);
+    void* mine = ContactEventBody(event, 0);
+    void* other = ContactEventBody(event, 1);
+    if (mine != rigidBody) {
+        std::swap(mine, other);
+        normal = {-normal.x, -normal.y, -normal.z, 0.0f};
+    }
+    const uint32_t myFilter = mine ? RigidBodyFilterInfo(mine) : 0u;
+    const uint32_t otherFilter = other ? RigidBodyFilterInfo(other) : 0u;
+    const bool noImpact = (myFilter & 0x1Fu) == kLayer_NoImpact || (otherFilter & 0x1Fu) == kLayer_NoImpact;
+    const bool sameGroup = (myFilter >> 16) == (otherFilter >> 16);
+
+    if (!noImpact && !sameGroup) {
+        EntityHitRecord hit;
+        hit.reaction = 0;
+        hit.damageBits = 0;
+        hit.vec10 = ContactEventPosition(event);
+        const auto setNormal = [&hit](const ape::Vec3& n) {
+            hit.data.collision.normalX = n.x;
+            hit.data.collision.normalUp = n.y;
+            hit.data.collision.normalZ = n.z;
+        };
+        const float myMass = RigidBodyMass(mine);
+        const float otherMass = RigidBodyMass(other);
+        const float totalMass = myMass + otherMass;
+        const auto share = [&](float mass) { return totalMass > 0.0f ? speed * mass / totalMass : speed; };
+
+        auto* otherOwner = other ? static_cast<Entity*>(RigidBodyOwner(other)) : nullptr;
+        const bool otherIsEntity = other && RigidBodyOwnerType(other) == kBodyOwner_Entity && otherOwner;
+        if (otherIsEntity && otherOwner->HasTypeBit(1) && !otherOwner->HasTypeBit(3)) {
+            if (otherOwner->HasTypeBit(7)) {
+                ContactEventDisable(event);
+            } else {
+                // The other entity takes our share of the impact.
+                hit.flags = EntityHitRecord::kHit_Deferrable;   // category 0: physics impact
+                hit.source = this;
+                hit.data.collision.otherCollidable = mine;
+                setNormal({-normal.x, -normal.y, -normal.z, 0.0f});
+                hit.data.collision.speed = share(myMass);
+                static_cast<ScriptedEntity*>(otherOwner)->OnHitCategory0(hit);
+                if (hit.flags & EntityHitRecord::kHit_Fatal)
+                    ContactEventDisable(event);
+            }
+        }
+        hit.flags = EntityHitRecord::kHit_Deferrable;
+        hit.source = otherOwner;
+        hit.data.collision.otherCollidable = other;
+        setNormal(normal);
+        hit.data.collision.speed = share(otherMass > 0.0f ? otherMass : totalMass);
+        OnHitCategory0(hit);
+        if (hit.flags & EntityHitRecord::kHit_Fatal)
+            ContactEventDisable(event);
+    }
+
+    // Landing on fixed or keyframed ground no steeper than 60 degrees.
+    if ((Def()->deathFlags & kDeath_LandOnStatic) && !(field_19C & kAlter_Landed) && other) {
+        const uint8_t motion = RigidBodyMotionType(other);
+        if ((motion == kMotionType_Fixed || motion == kMotionType_Keyframed) &&
+            std::acos(std::clamp(normal.y, -1.0f, 1.0f)) < kMaxLandingAngle) {
+            ContactEventDisable(event);
+            field_19C |= kAlter_Landed;
+        }
+    }
+}
+
 // @func 0x00178CA0 AlterEgoEntity::OnHitCategory1
 void AlterEgoEntity::OnHitCategory1(EntityHitRecord& hit) { HitImpact(Def()->damage, hit); }
 

@@ -40,6 +40,7 @@
 #include "ape/math/ApeMatrixOps.h"
 #include "ape/sys/ApeFrameClock.h"
 #include "ape/world/ApeObj.h"
+#include "ape/world/ApeSkeleton.h"
 #include "sly/physics/PhysicsQuery.h"
 
 #include <cmath>
@@ -915,6 +916,55 @@ void CompoundEntity::PostUpdatePlay(float dt)
         }
     }
     GameWorldQueueCallback(0, &QueuedUpdateTransform, this, this);
+}
+
+// @func 0x00170650 CompoundEntity::UpdateTransform
+// NOTE: the console also looks up bone 0x92915E04 and does not use it.
+void CompoundEntity::UpdateTransform(float dt)
+{
+    constexpr uint32_t kBone_AimA = 0x5039FCD2u;
+    constexpr uint32_t kBone_AimB = 0x5039FCCCu;
+    constexpr float kDegToRad = 3.1415f / 180.0f;   // the console's own pi
+
+    Entity::UpdateTransform(dt);
+    ape::world::ApeSkeletonBone* boneA = GetBoneByName(kBone_AimA);
+    ape::world::ApeSkeletonBone* boneB = GetBoneByName(kBone_AimB);
+    if (!boneA)
+        return;
+
+    ape::Quat tilt;
+    ape::QuatFromEuler(aimAngle * kDegToRad, 0.0f, 0.0f, tilt);
+    const auto tiltBone = [&tilt](ape::world::ApeSkeletonBone* bone) {
+        if (!bone || !bone->local)
+            return;
+        ape::Matrix34& local = *bone->local;
+        ape::Quat current;
+        ape::QuatFromMatrix34(current, local);
+        ape::Quat turned;
+        ape::QuatMul(turned, tilt, current);
+        ape::QuatNormalizeInPlace(turned);
+        ape::Matrix34 rotation;
+        ape::Matrix34FromQuat(rotation, turned, ape::world::kWorldZero);
+        local.xAxis = rotation.xAxis;
+        local.yAxis = rotation.yAxis;
+        local.zAxis = rotation.zAxis;
+    };
+    tiltBone(boneA);
+    tiltBone(boneB);
+
+    if (!object)
+        return;
+    const auto markDirty = [](ape::world::ApeObj* obj) {
+        obj->MarkDirty();
+        if (ape::world::ApeSkeleton* skeleton = obj->GetSkeleton())
+            skeleton->flags |= ape::world::kSkelFlag_Dirty;
+    };
+    markDirty(object);
+    for (ape::world::ApeObj* child = object->GetFirstChild(); child; child = child->GetNextSibling())
+        markDirty(child);
+    if (ape::world::ApeSkeleton* skeleton = object->GetSkeleton())
+        skeleton->UpdateModel();
+    object->UpdateWorld(false, false);
 }
 
 } // namespace entity

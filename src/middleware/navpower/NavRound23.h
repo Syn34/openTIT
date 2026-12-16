@@ -471,6 +471,24 @@ struct TargetPair {
 
     // Sets the three option flags; a change bumps the version (stamp_3C).
     void SetFlags(const uint8_t flags[3]);
+    // Sets the path spec / plan layer; a change bumps the version (filterStamp_34 /
+    // graphStamp_10). NOTE: the original runs the generic versioned-value setters
+    // (ParamCache::Update 0x00644A60, VersionedValue::Set 0x00644818) on the pair.
+    void SetPathSpec(const replay::PathSpec& spec) {
+        const replay::PathSpec& c = pathSpec_14;
+        if (spec.obstacleMode == c.obstacleMode && spec.obstacleBlockageFlags == c.obstacleBlockageFlags &&
+            spec.areaUsageFlags == c.areaUsageFlags && spec.linkUsageFlags == c.linkUsageFlags &&
+            spec.usePathSharingPenalty == c.usePathSharingPenalty && spec.pathSharingPenalty == c.pathSharingPenalty &&
+            spec.maxPathSharingPenalty == c.maxPathSharingPenalty && spec.maxSearchDist == c.maxSearchDist)
+            return;
+        pathSpec_14 = spec;
+        filterStamp_34 = ++version_0;
+    }
+    void SetLayer(uint32_t layer) {
+        if (layer_C == layer) return;
+        layer_C = layer;
+        graphStamp_10 = ++version_0;
+    }
     // Each setter stores the point and object, unless the target is current (not stale),
     // the point moved less than the tolerance and the object is unchanged.
     void SetFirst(const Vec3& point, WeakTarget* object);

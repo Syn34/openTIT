@@ -5,6 +5,9 @@
 
 #include "sly/components/ComponentHooks.h"
 #include "sly/components/ComponentTuning.h"
+#include "sly/components/PhysicsComponent.h"
+#include "sly/entity/EntityHits.h"
+#include "sly/entity/ScriptedEntity.h"
 #include "sly/entity/PhysicsHooks.h"
 #include "sly/game/AppRuntime.h"
 #include "sly/game/SlyGame.h"
@@ -604,6 +607,67 @@ bool WallClimbComponent::GroundBelow(float depth)
         if (hits[i].entity)
             return true;
     return false;
+}
+
+} // namespace components
+} // namespace sly
+
+namespace sly {
+namespace components {
+
+// @func 0x002CF5C0 WallClimbComponent::PushSlideContacts
+void WallClimbComponent::PushSlideContacts(float dt)
+{
+    constexpr float kMinDrop = 0.5f;
+    constexpr float kCrushDamage = 100000.0f;
+    constexpr float kCrushPush = 500.0f;
+    constexpr ape::Vec3 kDown = {0.0f, -1.0f, 0.0f, 0.0f};   // console global 0x01164B90
+
+    if (!boxPhantom || !owner)
+        return;
+    auto* phantom = static_cast<physics::WorldObject*>(boxPhantom)->AsPhantom();
+    physics::World* world = phantom ? phantom->GetWorld() : nullptr;
+    auto* physicsComp = static_cast<PhysicsComponent*>(owner->GetComponent00());
+    physics::Body* body = physicsComp ? physicsComp->body : nullptr;
+    if (!world || !body)
+        return;
+
+    const ape::Matrix34& frame = owner->transform;
+    const float drop = std::max(kMinDrop, physicsComp->field_250.y * 2.0f * dt);
+    const ape::Vec3 to = {frame.translation.x + kDown.x * drop, frame.translation.y + kDown.y * drop,
+                          frame.translation.z + kDown.z * drop, 0.0f};
+    std::vector<physics::ShapeCastResult> hits;
+    world->CastShapeAll(body->GetShape(), body->Transform(), to, body->FilterInfo(), body, hits);
+
+    for (const physics::ShapeCastResult& cast : hits) {
+        physics::Body* other = cast.object ? cast.object->AsBody() : nullptr;
+        if (!other || entity::RigidBodyOwnerType(other) != entity::kBodyOwner_Entity)
+            continue;
+        auto* target = static_cast<entity::Entity*>(entity::RigidBodyOwner(other));
+        if (!target || target == owner || !target->HasTypeBit(1) || ((target->flags >> 22) & 3u) == 0)
+            continue;
+        if (std::find(ignored.begin(), ignored.end(), target) != ignored.end())
+            continue;
+        ignored.push_back(target);
+
+        entity::EntityHitRecord hit;
+        hit.source = owner;
+        hit.reaction = 0;
+        hit.damageBits = 0;
+        uint16_t flags = uint16_t(1u << 13);   // category 1: impact
+        if (owner->classBits & 1u)
+            flags |= entity::EntityHitRecord::kHit_FromPlayer;
+        hit.flags = flags;
+        hit.vec10 = frame.translation;
+        hit.data.impact.direction = {-frame.yAxis.x, -frame.yAxis.y, -frame.yAxis.z, 0.0f};
+        hit.data.impact.direction2 = body->LinearVelocity();
+        hit.data.impact.damage = kCrushDamage;
+        hit.data.impact.push = kCrushPush;
+        hit.data.impact.flags_48 = 0x80000000u;
+        hit.data.impact.linked = nullptr;
+        static_cast<entity::ScriptedEntity*>(target)->OnHitCategory1(hit);
+        Rumble(g_characterWallClimbSlideRumbleStrength, g_characterWallClimbSlideRumbleDuration);
+    }
 }
 
 } // namespace components

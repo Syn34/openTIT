@@ -1,5 +1,7 @@
 #include "middleware/bink/RadPlatform.h"
 
+#include "middleware/bink/Bink.h"  // Alloc
+
 #include <atomic>
 #include <cassert>
 #include <chrono>
@@ -169,7 +171,45 @@ struct ThreadImpl {
     std::atomic<bool> finished{false};
     int32_t exitCode = 0;
     bool joined = false;
+    int32_t priority = 0;
 };
+
+namespace {
+
+// Body of every RAD thread: runs the user function and publishes its exit code.
+// @func 0x007C2900 RadThreadEntry
+void ThreadEntry(ThreadImpl* t, ThreadFn fn, void* arg) {
+    t->exitCode = fn(arg);
+    t->finished.store(true);
+}
+
+}  // namespace
+
+// @func 0x007C1DF0 RadThreadCreate
+bool ThreadCreate(Thread* thread, ThreadFn fn, void* arg, int32_t priority, const char* /*name*/) {
+    if (!thread || !fn)
+        return false;
+    ThreadClose(thread);
+    thread->impl = std::make_unique<ThreadImpl>();
+    thread->impl->priority = priority;
+    try {
+        thread->impl->thread = std::thread(ThreadEntry, thread->impl.get(), fn, arg);
+    } catch (...) {
+        thread->impl.reset();
+        return false;
+    }
+    return true;
+}
+
+// NOTE: std::thread has no portable priority control; the port only records the value
+// (the console maps -2..+20 onto lv2 PPU thread priorities).
+// @func 0x007C2138 RadThreadSetPriority
+bool ThreadSetPriority(Thread* thread, int32_t priority) {
+    if (!thread || !thread->impl || priority < -2 || priority > 20)
+        return false;
+    thread->impl->priority = priority;
+    return true;
+}
 
 // @func 0x007C1B34 RadThreadWaitDone
 bool ThreadWaitDone(Thread* thread, int32_t timeoutMs, int32_t* exitCode) {
@@ -247,5 +287,23 @@ void IoBufferListAdd(IoBufferList* list, void* buffer, uint32_t size) {
 
 // @func 0x007C2D90 RadIoBufferListTotal
 uint32_t IoBufferListTotal(const IoBufferList* list) { return list ? list->totalBytes : 0; }
+
+// @func 0x007C2DA8 RadIoBufferListAllocate
+void* IoBufferListAllocate(IoBufferList* list, uint32_t baseBytes) {
+    const uint32_t base = (baseBytes + 31u) & ~31u;
+    if (!list)
+        return Alloc(base);
+    uint8_t* block = static_cast<uint8_t*>(Alloc(base + list->totalBytes));
+    list->totalBytes = 0;
+    if (block) {
+        uint8_t* cursor = block + base;
+        for (int32_t i = 0; i < list->count; ++i) {
+            *static_cast<void**>(list->buffersBegin[i]) = cursor;
+            cursor += list->sizesBegin[i];
+        }
+    }
+    list->count = 0;
+    return block;
+}
 
 }  // namespace bink::rad

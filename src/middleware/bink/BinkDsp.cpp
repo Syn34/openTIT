@@ -3,6 +3,7 @@
 #include "middleware/bink/BinkDsp.h"
 
 #include <cmath>
+#include <utility>
 
 namespace bink::dsp {
 
@@ -282,7 +283,7 @@ void FftMiddle(int n, Complex* data, const float* twiddle) {
         butterfly(quarter - j, Swap(w1), Swap(w3));
     }
     // Middle element: w = e^{i pi/4}, w^3 = e^{3i pi/4}.
-    butterfly(quarter / 2, {sqrtHalf, sqrtHalf}, {-sqrtHalf, sqrtHalf});
+    butterfly(quarter / 2, {sqrtHalf, sqrtHalf}, {-sqrtHalf, -sqrtHalf});
 }
 
 // Odd (half-bin-shifted) variant: the inputs are first combined as a +/- i*c, and the
@@ -342,6 +343,253 @@ void FftMiddleOdd(int n, Complex* data, const float* twiddle) {
         c[j] = Sub(y1, y3);
         d[j] = Add(y1, y3);
     }
+}
+
+// ---------------------------------------------------------------------------------------
+// Transform drivers. Sizes and offsets are in floats (two per complex value), like the
+// kernels above.
+
+namespace {
+
+constexpr double kPi = 3.14159265358979323846;
+
+inline Complex* At(Complex* data, int floatOffset) { return data + floatOffset / 2; }
+
+// Swaps the n/2 complex values into bit-reversed index order.
+void BitReversePermute(int n, Complex* data) {
+    const int count = n / 2;
+    int bits = 0;
+    while ((1 << bits) < count) ++bits;
+    for (int i = 0; i < count; ++i) {
+        const int j = BitReverse(i, bits);
+        if (j > i) std::swap(data[i], data[j]);
+    }
+}
+
+// Direct DFT for the tiny sizes (up to four values), natural order.
+void SmallDft(int n, Complex* data) {
+    const int count = n / 2;
+    Complex in[4];
+    for (int i = 0; i < count; ++i) in[i] = data[i];
+    for (int k = 0; k < count; ++k) {
+        float re = 0.0f;
+        float im = 0.0f;
+        for (int j = 0; j < count; ++j) {
+            const int q = (j * k) % count;  // quarter-turn multiples: exact
+            const int step = count == 4 ? q : q * 2;
+            const float c = step == 0 ? 1.0f : step == 2 ? -1.0f : 0.0f;
+            const float sn = step == 1 ? 1.0f : step == 3 ? -1.0f : 0.0f;
+            re += in[j].re * c - in[j].im * sn;
+            im += in[j].re * sn + in[j].im * c;
+        }
+        data[k] = {re, im};
+    }
+}
+
+// The half-bin-shifted counterpart of FftExpand (its blocks alternate plain/odd per pair).
+void FftExpandOdd(int n, Complex* a, int nw, const float* w) {
+    const int half = n >> 1;
+    int l = n >> 2;
+    for (; l > 128; l >>= 2) {
+        for (int k = l; k < half; k <<= 2) {
+            for (int j = k - l; j < half; j += 2 * k) {
+                FftMiddle(l, At(a, j), w + nw - (l >> 1));
+                FftMiddle(l, At(a, j + half), w + nw - (l >> 1));
+            }
+            for (int j = 2 * k - l; j < half; j += 4 * k) {
+                FftMiddleOdd(l, At(a, j), w + nw - l);
+                FftMiddleOdd(l, At(a, j + half), w + nw - l);
+            }
+        }
+    }
+    for (int k = l; k < half; k <<= 2) {
+        for (int j = k - l; j < half; j += 2 * k) {
+            FftMiddle(l, At(a, j), w + nw - (l >> 1));
+            FftLeafTail(l, At(a, j), nw, w);
+            FftMiddle(l, At(a, j + half), w + nw - (l >> 1));
+            FftLeafTail(l, At(a, j + half), nw, w);
+        }
+        for (int j = 2 * k - l; j < half; j += 4 * k) {
+            FftMiddleOdd(l, At(a, j), w + nw - l);
+            FftLeaf(l, At(a, j), nw, w);
+            FftMiddleOdd(l, At(a, j + half), w + nw - l);
+            FftLeaf(l, At(a, j + half), nw, w);
+        }
+    }
+}
+
+}  // namespace
+
+void TransformTables::Init(int length) {
+    n = length;
+    const int nw = length / 2;
+    w.assign(nw > 4 ? nw : 4, 0.0f);
+    // One sub-table per level: h entries at nw - 2h, for h = nw/2, nw/4, ... down to 2.
+    for (int h = nw / 2; h >= 2; h >>= 1) {
+        float* t = w.data() + nw - 2 * h;
+        const double delta = kPi / 4.0 / h;
+        t[0] = 1.0f;
+        t[1] = static_cast<float>(std::cos(kPi / 4.0));
+        if (h == 4) {
+            t[2] = static_cast<float>(std::cos(2 * delta));
+            t[3] = static_cast<float>(std::sin(2 * delta));
+        } else if (h > 4) {
+            t[2] = static_cast<float>(0.5 / std::cos(2 * delta));
+            t[3] = static_cast<float>(0.5 / std::cos(6 * delta));
+            for (int j = 4; j < h; j += 4) {
+                t[j] = static_cast<float>(std::cos(delta * j));
+                t[j + 1] = static_cast<float>(std::sin(delta * j));
+                t[j + 2] = static_cast<float>(std::cos(3 * delta * j));
+                t[j + 3] = static_cast<float>(-std::sin(3 * delta * j));
+            }
+        }
+    }
+    c.assign(length > 2 ? length : 2, 0.0f);
+    const int half = length / 2;
+    const double delta = kPi / 4.0 / half;
+    c[0] = static_cast<float>(std::cos(delta * half));
+    c[half] = 0.5f * c[0];
+    for (int j = 1; j < half; ++j) {
+        c[j] = static_cast<float>(0.5 * std::cos(delta * j));
+        c[length - j] = static_cast<float>(0.5 * std::sin(delta * j));
+    }
+}
+
+// Iterative expansion of a plain column of n floats into its radix-4 tree, finishing each
+// 32/64-point block with the leaf kernels.
+// @func 0x007C54A0 FftExpand
+void FftExpand(int n, Complex* a, int nw, const float* w) {
+    int l = n >> 2;
+    for (; l > 128; l >>= 2) {
+        for (int k = l; k < n; k <<= 2) {
+            for (int j = k - l; j < n; j += 4 * k) {
+                FftMiddle(l, At(a, j), w + nw - (l >> 1));
+                FftMiddleOdd(l, At(a, k + j), w + nw - l);
+                FftMiddle(l, At(a, 2 * k + j), w + nw - (l >> 1));
+            }
+        }
+        FftMiddle(l, At(a, n - l), w + nw - (l >> 1));
+    }
+    for (int k = l; k < n; k <<= 2) {
+        for (int j = k - l; j < n; j += 4 * k) {
+            FftMiddle(l, At(a, j), w + nw - (l >> 1));
+            FftLeafTail(l, At(a, j), nw, w);
+            FftMiddleOdd(l, At(a, k + j), w + nw - l);
+            FftLeaf(l, At(a, k + j), nw, w);
+            FftMiddle(l, At(a, 2 * k + j), w + nw - (l >> 1));
+            FftLeafTail(l, At(a, 2 * k + j), nw, w);
+        }
+    }
+    FftMiddle(l, At(a, n - l), w + nw - (l >> 1));
+    FftLeafTail(l, At(a, n - l), nw, w);
+}
+
+// Depth-first split radix for large columns: one radix-4 pass, then the four quarters
+// (plain, odd, plain, plain) until they fit the iterative expansion.
+// @func 0x007C57D0 FftRecurse
+void FftRecurse(int n, Complex* a, int nw, const float* w) {
+    const int m = n >> 2;
+    FftMiddle(n, a, w + nw - 2 * m);
+    if (n > 512) {
+        FftRecurse(m, a, nw, w);
+        FftRecurseOdd(m, At(a, m), nw, w);
+        FftRecurse(m, At(a, 2 * m), nw, w);
+        FftRecurse(m, At(a, 3 * m), nw, w);
+    } else {
+        FftExpand(n, a, nw, w);
+    }
+}
+
+// Half-bin-shifted column: odd radix-4 pass, then quarters plain/odd/plain/odd.
+// @func 0x007C5908 FftRecurseOdd
+void FftRecurseOdd(int n, Complex* a, int nw, const float* w) {
+    const int m = n >> 2;
+    FftMiddleOdd(n, a, w + nw - n);
+    if (n > 512) {
+        FftRecurse(m, a, nw, w);
+        FftRecurseOdd(m, At(a, m), nw, w);
+        FftRecurse(m, At(a, 2 * m), nw, w);
+        FftRecurseOdd(m, At(a, 3 * m), nw, w);
+    } else {
+        FftExpandOdd(n, a, nw, w);
+    }
+}
+
+// @func 0x007C5D08 ComplexFft
+void ComplexFft(int n, Complex* a, const TransformTables& tables) {
+    const int nw = n / 2;
+    const float* w = tables.w.data() + (static_cast<int>(tables.w.size()) - nw);
+    if (n > 32) {
+        FftMiddle(n, a, w);  // first radix-4 stage over the whole array
+        const int m = n >> 2;
+        if (n > 512) {
+            FftRecurse(m, a, nw, w);
+            FftRecurseOdd(m, At(a, m), nw, w);
+            FftRecurse(m, At(a, 2 * m), nw, w);
+            FftRecurse(m, At(a, 3 * m), nw, w);
+        } else if (n > 128) {
+            FftExpand(n, a, nw, w);
+        } else {
+            FftLeafTail(n, a, nw, w);
+        }
+        BitReversePermute(n, a);
+    } else if (n == 32) {
+        Fft16(a, w);
+        BitReversePermute(n, a);
+    } else if (n == 16) {
+        Fft8(a, w);  // uses w[1] = sqrt(1/2) only
+        BitReversePermute(n, a);
+    } else if (n >= 4) {
+        SmallDft(n, a);
+    }
+}
+
+// @func 0x007C6E80 InverseDct
+void InverseDct(int n, float* a, const TransformTables& tables) {
+    const float* c = tables.c.data();
+    const int nc = n;
+    const int half = n >> 1;
+
+    // Pre-rotation pairing a[j] with a[n - j].
+    for (int j = 1, kk = 0; j < half; ++j) {
+        const int k = n - j;
+        kk += nc / n;
+        const float wr = c[kk] - c[nc - kk];
+        const float wi = c[kk] + c[nc - kk];
+        const float x = wi * a[j] - wr * a[k];
+        a[j] = wr * a[j] + wi * a[k];
+        a[k] = x;
+    }
+    a[half] *= c[0];
+
+    if (n >= 4) ComplexFft(n, reinterpret_cast<Complex*>(a), tables);
+    if (n > 4) {
+        // Split the packed complex spectrum into the real one.
+        const int ks = 2 * nc / half;
+        for (int j = 2, kk = 0; j < half; j += 2) {
+            const int k = n - j;
+            kk += ks;
+            const float wr = 0.5f - c[nc - kk];
+            const float wi = c[kk];
+            const float xr = a[j] - a[k];
+            const float xi = a[j + 1] + a[k + 1];
+            const float yr = wr * xr - wi * xi;
+            const float yi = wr * xi + wi * xr;
+            a[j] -= yr;
+            a[j + 1] -= yi;
+            a[k] += yr;
+            a[k + 1] -= yi;
+        }
+    }
+
+    // Final butterfly into cosine order.
+    const float last = a[0] - a[1];
+    a[0] += a[1];
+    for (int j = 2; j < n; j += 2) {
+        a[j - 1] = a[j] - a[j + 1];
+        a[j] += a[j + 1];
+    }
+    a[n - 1] = last;
 }
 
 }  // namespace bink::dsp

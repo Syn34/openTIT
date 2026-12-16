@@ -1,6 +1,7 @@
 // Bink playback: file IO, header parsing, frame timing, locks and memory helpers, the
 // YUV -> RGB copy and the game's movie decoder adapter.
 #include "middleware/bink/Bink.h"
+#include "middleware/bink/BinkInternal.h"
 
 #include "ape/level/ApeGuiMovie.h"
 #include "platform/Platform.h"
@@ -135,6 +136,14 @@ void LockMutexTraced(rad::Mutex* mutex) {
         rad::MutexLock(mutex);
 }
 
+// Takes a mutex within `timeoutMs` (0 = only try). Returns false when it stayed taken.
+// @func 0x007B1EA8 LockMutexTimeoutTraced
+bool LockMutexTimeoutTraced(rad::Mutex* mutex, int32_t timeoutMs) {
+    if (rad::MutexLockTimeout(mutex, 0))
+        return true;
+    return timeoutMs != 0 && rad::MutexLockTimeout(mutex, timeoutMs);
+}
+
 // @func 0x007B2378 UnlockMutexTraced
 void UnlockMutexTraced(rad::Mutex* mutex) { rad::MutexUnlock(mutex); }
 
@@ -246,7 +255,40 @@ bool FileReadFrame(Bink* bink, uint32_t index) {
 
 // ---- open / close ----------------------------------------------------------------
 
-void SetSoundTracks(const uint32_t* trackIds, int count) { g_soundTracks.assign(trackIds, trackIds + count); }
+// @func 0x007B1D40 BinkSetSoundTrack
+void SetSoundTracks(const uint32_t* trackIds, int count) {
+    count = std::clamp(count, 0, 32);
+    g_soundTracks.assign(trackIds, trackIds + count);
+}
+
+// @func 0x007B1D90 BinkGetFrameBuffersInfo
+void GetFrameBuffersInfo(const Bink* bink, FrameBuffersInfo* info) {
+    if (!bink || !info)
+        return;
+    auto round8 = [](uint32_t v) { return (v + 7) & ~7u; };
+    info->bufferCount = bink->frames == 1 ? 1 : 2;
+    info->yWidth = round8(bink->width);
+    info->yHeight = round8(bink->height);
+    info->cWidth = round8((bink->width + 1) / 2);
+    info->cHeight = round8((bink->height + 1) / 2);
+    info->hasAlpha = (bink->videoFlags & 0x100000) != 0;
+}
+
+// NOTE: the port's decoder owns its planes; registered buffers are only remembered.
+// @func 0x007B1E84 BinkRegisterFrameBuffers
+void RegisterFrameBuffers(Bink* bink, const void* buffers) {
+    if (bink && buffers)
+        bink->registeredBuffers = buffers;
+}
+
+// @func 0x007B3838 BinkByteSwap32
+void ByteSwap32(void* data, uint32_t bytes) {
+    uint8_t* p = static_cast<uint8_t*>(data);
+    for (uint32_t words = (bytes + 3) / 4; words > 0; --words, p += 4) {
+        std::swap(p[0], p[3]);
+        std::swap(p[1], p[2]);
+    }
+}
 
 namespace {
 
@@ -288,6 +330,7 @@ bool ReadFileHeader(Bink* bink) {
     const uint8_t* p = tables.data() + trackCount * 4;
     bink->tracks.resize(trackCount);
     for (uint32_t i = 0; i < trackCount; ++i, p += 4) {
+        bink->tracks[i].fileIndex = i;
         bink->tracks[i].sampleRate = ReadLe16(p);
         bink->tracks[i].flags = ReadLe16(p + 2);
     }
@@ -315,7 +358,7 @@ bool ReadFileHeader(Bink* bink) {
 // @func 0x007B7140 BinkOpenWithOptions
 Bink* OpenWithOptions(const char* path, uint32_t flags, const std::vector<uint32_t>& wantedTracks) {
     auto bink = std::make_unique<Bink>();
-    bink->openFlags = flags | kOpenNoThreadedIo;  // the port does its IO on the caller's thread
+    bink->openFlags = flags;
     if (!FileOpen(bink.get(), path)) {
         plat::Log(plat::LogLevel::Error, "Bink: Error opening file. (%s)", path);
         return nullptr;
@@ -331,10 +374,18 @@ Bink* OpenWithOptions(const char* path, uint32_t flags, const std::vector<uint32
         }
         bink->tracks = std::move(kept);
     }
+    for (AudioTrack& t : bink->tracks) {
+        t.decoder = std::make_shared<AudioDecoder>();
+        const uint32_t channels = (t.flags & kTrackStereo) ? 2 : 1;
+        t.decoder->Init(t.sampleRate, channels, (t.flags & kTrackDct) != 0);
+        t.pending.reserve(t.decoder->BufferBytes());
+    }
     rad::MutexCreate(&bink->ioLock);
     rad::MutexCreate(&bink->priorityIoLock);
     rad::MutexCreate(&bink->soundLock);
     bink->video.Init(bink->width, bink->height, bink->revision, bink->videoFlags);
+    FileSetIoBuffer(bink.get(), DefaultIoBufferSize(bink->largestFrame));
+    RegisterOpen(bink.get());
     return bink.release();
 }
 
@@ -350,6 +401,7 @@ Bink* Open(const char* path, uint32_t flags) {
 void Close(Bink* bink) {
     if (!bink)
         return;
+    UnregisterOpen(bink);
     LockInstanceIo(bink);
     FileClose(bink);
     UnlockInstanceIo(bink);
@@ -361,11 +413,41 @@ void Close(Bink* bink) {
 
 // ---- decoding and timing ------------------------------------------------------------
 
-// Reads the current frame, skips its sound packets and decodes the video.
+namespace {
+
+// Decodes one track's packet (a 4-byte sample count, then whole blocks) into its pending PCM.
+void DecodeSoundPacket(Bink* bink, AudioTrack& track, const uint8_t* data, uint32_t size) {
+    if (!track.decoder || size < 4)
+        return;
+    const uint8_t* p = data + 4;
+    const uint8_t* end = data + size;
+    LockMutexTraced(&bink->soundLock);
+    track.pending.reserve(track.pending.size() + track.decoder->BlockBytes() / 2);
+    while (p < end) {
+        const size_t used = track.decoder->DecodeBlock(p, size_t(end - p), track.pending, &track.skipSamples);
+        if (used == 0)
+            break;
+        p += used;
+    }
+    UnlockMutexTraced(&bink->soundLock);
+}
+
+}  // namespace
+
+// Reads the current frame (or takes it from the read-ahead), decodes its sound packets and
+// then the video.
 // @func 0x007B67D8 BinkDecompressFrame
 bool DecompressFrame(Bink* bink) {
+    WaitForFrameIo(bink);
     LockInstanceIo(bink);
-    const bool read = FileReadFrame(bink, bink->frameNum - 1);
+    const uint32_t index = bink->frameNum - 1;
+    bool read = true;
+    if (bink->prefetchIndex == index) {
+        bink->frameData.swap(bink->prefetchData);
+        bink->prefetchIndex = UINT32_MAX;
+    } else {
+        read = FileReadFrame(bink, index);
+    }
     UnlockInstanceIo(bink);
     if (!read) {
         bink->readError = true;
@@ -381,8 +463,13 @@ bool DecompressFrame(Bink* bink) {
         p += 4;
         if (size > uint32_t(end - p))
             return false;
+        for (AudioTrack& t : bink->tracks) {
+            if (t.fileIndex == i)
+                DecodeSoundPacket(bink, t, p, size);
+        }
         p += size;
     }
+    RecordFrameTiming(bink, TimerMs());
     const bool ok = bink->video.DecodeFrame(p, size_t(end - p));
     const Picture& pic = bink->video.Current();
     bink->planes.y = &pic.y;
@@ -390,6 +477,7 @@ bool DecompressFrame(Bink* bink) {
     bink->planes.v = &pic.v;
     bink->planes.a = bink->video.HasAlpha() ? &pic.a : nullptr;
     bink->lastFrameNum = bink->frameNum;
+    ServiceBackground(bink);
     return ok;
 }
 
@@ -407,6 +495,7 @@ void NextFrame(Bink* bink) {
     bink->frameNum = bink->frameNum < bink->frames ? bink->frameNum + 1 : 1;
     if (bink->frameNum == 1)
         bink->clockRunning = false;  // looping restarts the clock
+    ServiceSoundTracks(bink, false);
 }
 
 // @func 0x007B4488 BinkWait

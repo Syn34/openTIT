@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 namespace bink::dsp {
 
@@ -47,5 +48,29 @@ void FftLeafTail(int n, Complex* data, int nw, const float* twiddle);
 // the half-bin-shifted column.
 void FftMiddle(int n, Complex* data, const float* twiddle);
 void FftMiddleOdd(int n, Complex* data, const float* twiddle);
+
+// Twiddle (w) and cosine (c) tables for the transforms below, in the layout of the split
+// radix kernels: w holds one sub-table per recursion level (each starts with 1, sqrt(1/2)
+// and then cos/sin of the 1x and 3x angles), c holds half-scaled cos/sin of a quarter turn.
+// NOTE: the console sizes w for n/4 floats and folds the first radix-4 stage into the
+// driver; the port sizes w for n/2 so the first stage is an ordinary FftMiddle pass.
+struct TransformTables {
+    int n = 0;                 // transform length in floats
+    std::vector<float> w;      // n/2 entries
+    std::vector<float> c;      // n entries
+    void Init(int length);
+};
+
+// Sub-trees of the split-radix recursion over a column of n floats: the plain one
+// (radix-4 pass, then blocks plain/odd/plain/plain) and the half-bin-shifted one.
+void FftExpand(int n, Complex* data, int nw, const float* twiddle);
+void FftRecurse(int n, Complex* data, int nw, const float* twiddle);
+void FftRecurseOdd(int n, Complex* data, int nw, const float* twiddle);
+// In-place complex FFT of n floats (n/2 values), X[k] = sum x[j] exp(+2 pi i j k / (n/2)),
+// output in natural order.
+void ComplexFft(int n, Complex* data, const TransformTables& tables);
+// In-place inverse DCT (DCT-III without scale) of n floats:
+// C[k] = sum_j a[j] cos(pi j (k + 1/2) / n). This is the Bink audio synthesis transform.
+void InverseDct(int n, float* data, const TransformTables& tables);
 
 }  // namespace bink::dsp

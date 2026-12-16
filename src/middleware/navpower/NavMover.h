@@ -67,7 +67,23 @@ struct MoverPath : refs::RefTarget {
     Usage* usage_60 = nullptr;
 };
 
+// Settings of the mover module read at creation (system->+8->+0x10 in the original;
+// filled at run time, so the port keeps its own defaults).
+struct MoverCreationSettings {
+    float maxCreateDistance = 1.0e30f;   // +0x30: farther from the graph counts as off it
+    bool keepClientStart = false;        // +0x29: with the debug start flag, keep the exact start
+    float defaultColor[4] = {};          // 0x011AE7BC +0x70: initial override colour
+};
+extern MoverCreationSettings g_moverCreation;
+
 struct Mover {
+    // Creates a mover in `space` at `pos` (space local) with rotation `rot`, a private copy
+    // of `tune`, flock `flockId` and replay id `replayId`. It starts in the deferring
+    // behaviour on the closest area of its plan layer; when there is none within the
+    // creation distance it is created off the graph (reported) at `pos`. The repulsor body
+    // is enabled and the mover joins the space's mover registry.
+    Mover(api::Space* space, const small::Vec3& pos, const small3::QuatWxyz& rot,
+          const replay::MoverTune& tune, uint32_t flockId, uint32_t replayId);
     ~Mover();
     // Per-step updates driven by the mover registry (vtable slots 2 and 3): steering
     // preparation, then the movement itself, each for `dt` seconds.

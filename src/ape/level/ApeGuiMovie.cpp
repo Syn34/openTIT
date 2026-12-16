@@ -36,9 +36,11 @@ constexpr int32_t kTrackSurround = 102;
 constexpr int32_t kTrackCentre = 103;
 constexpr int32_t kFullLevel = 0x8000;
 
-// TODO(0x004D0C90): the decoder's shared state for the display size (the
-// console sets aside its sound memory, the YUV conversion programs and the
-// vertex data once). Nothing to set up without a decoder.
+// @func 0x004D0C90 InitMovieSystem
+// The movie system's shared state for the display size. The console also
+// loads the YUV-to-RGB fragment programs and the quad's vertex data into GPU
+// memory here; on the PC the frame presenter owns those, so only the display
+// size the frame quads are placed in is kept.
 bool InitMovieSystem(uint32_t displayWidth, uint32_t displayHeight)
 {
     g_displayWidth = float(displayWidth);
@@ -46,7 +48,10 @@ bool InitMovieSystem(uint32_t displayWidth, uint32_t displayHeight)
     return true;
 }
 
-// TODO(0x004D10C8): creates the frame textures for the decoder's planes.
+// @func 0x004D10C8 CreateFrameTextures
+// The frame textures the decoder writes its planes into. The console makes
+// one GPU texture per plane (Y, cR, cB, alpha) in its linear allocator; on
+// the PC the decoder's own frame buffers are handed to the presenter.
 bool CreateFrameTextures(FrameTextures* frames, MovieDecoder& decoder)
 {
     frames->planes = decoder.FrameBuffers();

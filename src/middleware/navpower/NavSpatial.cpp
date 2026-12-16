@@ -1533,5 +1533,8 @@ template struct PodArray<r23::PathLink>;
 template struct PodArray<r23::PathMarker>;
 template struct PodArray<r23::SteeringObstacle>;
 template struct PodArray<r23::OwnedObject*>;
+template struct PodArray<TrackingRecord*>;
+template struct PodArray<EdgePair>;
+template struct PodArray<OwnedRecord*>;
 
 }  // namespace navpower::spatial

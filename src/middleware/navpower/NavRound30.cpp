@@ -144,4 +144,17 @@ bool PolygonTouchesRegion(const Vec3* points, int32_t count, const spatial::PodA
     return touches;
 }
 
+// @func 0x00657978 AreaTouchesRegion
+bool AreaTouchesRegion(const area::Area& area, const spatial::PodArray<ClipPlane>& planes,
+                       const BoundingSphere& bounds) {
+    const Vec3 d = {bounds.centre.x - area.center_10.x, bounds.centre.y - area.center_10.y,
+                    bounds.centre.z - area.center_10.z};
+    const float reach = area.radius_1C + bounds.radius;
+    if (!(Dot(d, d) <= reach * reach)) return false;
+    Vec3 corners[128];
+    const int32_t count = static_cast<int32_t>(area.EdgeCount());
+    for (int32_t i = 0; i < count; ++i) corners[i] = area.Corner(static_cast<uint32_t>(i));
+    return PolygonTouchesRegion(corners, count, planes);
+}
+
 }  // namespace navpower::r30

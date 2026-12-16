@@ -55,6 +55,13 @@ struct Thread {
     std::unique_ptr<ThreadImpl> impl;
 };
 
+using ThreadFn = int32_t (*)(void* arg);
+// Starts `fn(arg)` on a new thread. `priority` is relative to normal (-2 lowest .. +20
+// highest); `name` is for debuggers.
+bool ThreadCreate(Thread* thread, ThreadFn fn, void* arg, int32_t priority, const char* name);
+// Changes a running thread's priority (same scale as ThreadCreate).
+bool ThreadSetPriority(Thread* thread, int32_t priority);
+
 // Waits for the thread to finish. Returns false on timeout; on success stores the thread's
 // exit code (when exitCode is non-null). The exit code is cached so it can be queried again.
 bool ThreadWaitDone(Thread* thread, int32_t timeoutMs, int32_t* exitCode);
@@ -81,5 +88,9 @@ struct IoBufferList {
 void IoBufferListInit(IoBufferList* list, void** storage, int32_t capacity);
 void IoBufferListAdd(IoBufferList* list, void* buffer, uint32_t size);
 uint32_t IoBufferListTotal(const IoBufferList* list);
+// Makes one allocation of `baseBytes` (rounded to 32) plus every buffer listed, stores each
+// buffer's address through its slot (the list holds void** slots) and empties the list.
+// Returns the block (its first baseBytes belong to the caller); null when out of memory.
+void* IoBufferListAllocate(IoBufferList* list, uint32_t baseBytes);
 
 }  // namespace bink::rad
