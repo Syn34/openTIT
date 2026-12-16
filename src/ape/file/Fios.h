@@ -37,6 +37,7 @@ namespace ape::fios {
 enum Error : uint32_t {
     kError_None       = 0,
     kError_InProgress = 0x80010701,
+    kError_Timeout    = 0x80010704,
     kError_BadPath    = 0x80010705,
     kError_BadHandle  = 0x80010706,
     kError_BadParam   = 0x80010707,
@@ -393,8 +394,13 @@ public:
     void CancelOp(Op* op, bool includeClose = false);
     // Blocks until `op` is done.
     void WaitOp(Op* op);
-    // Waits for `op`, deletes it and returns its error.
-    uint32_t WaitAndDelete(Op* op);
+    // Waits for `op`, deletes it and returns its error; the bytes it
+    // transferred go to `outFulfilled` when given.
+    uint32_t WaitAndDelete(Op* op, uint64_t* outFulfilled = nullptr);
+    // Waits until all `count` ops are done or `timeoutUsec` passed (0 = no
+    // limit). Returns the first error among them, kError_Timeout when time
+    // ran out, kError_NoMem for an empty list.
+    uint32_t WaitOps(Op* const* ops, uint32_t count, uint64_t timeoutUsec = 0);
     // Queues a custom operation: `task` runs on the I/O thread in the same
     // priority / deadline order as file operations and returns the op's
     // error code. Used by the engine's AsyncFile device (ape/file/AsyncFile),
@@ -442,6 +448,9 @@ private:
     friend class Op;
     explicit Scheduler(Media* media);
     static bool ServeBefore(const Op* a, const Op* b);
+    // Counts the finished ops of `ops` and records the first error among
+    // them (scheduler lock held).
+    static void ScanOps(Op* const* ops, uint32_t count, uint32_t& done, uint32_t& firstError);
     Op* AllocateOp(const OpAttributes* attr);
     Op* Submit(Op* op);
     Op* CompleteUnexecuted(Op* op);

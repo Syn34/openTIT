@@ -93,9 +93,13 @@ Scheduler* Media::GetScheduler() const
     return nullptr;
 }
 
+// @func 0x005F8280 fios::media::setScheduler
+// A media keeps the scheduler it was given first; clearing is always allowed.
 void Media::SetScheduler(Scheduler* scheduler)
 {
     std::lock_guard<std::mutex> guard(m_objectLock);
+    if (m_scheduler && scheduler)
+        return;
     m_scheduler = scheduler;
 }
 

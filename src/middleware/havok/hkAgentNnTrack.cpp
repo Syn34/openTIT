@@ -5,6 +5,7 @@
 #include <mutex>
 #include <unordered_map>
 
+#include "middleware/havok/hkAgentRegisterUtil.h"
 #include "middleware/havok/hkCollisionAgents.h"
 #include "middleware/havok/hkConstraintOwner.h"
 #include "middleware/havok/hkWorldComponents.h"
@@ -158,6 +159,21 @@ AgentNnEntry* addAgent(AgentNnTrack& track, LinkedCollidable& a, LinkedCollidabl
     return track.createAgent(a, b, 0, nullptr);
 }
 
+// The world's collision input as pair creation sees it: the default dispatcher with
+// every agent registered and Havok's default world tolerance.
+// NOTE: the port's worlds carry no hkpWorldCinfo, so the tolerance is the hkpWorldCinfo
+// default (0.1) and no filter is set (the port's broad phase filters pairs itself).
+const CollisionInput& worldCollisionInput()
+{
+    static const CollisionInput s_input = [] {
+        CollisionInput input;
+        input.m_dispatcher = &getDefaultCollisionDispatcher();
+        input.m_tolerance = 0.1f;
+        return input;
+    }();
+    return s_input;
+}
+
 // @func 0x00962238 hkpWorldAgentUtil::removeAgent
 void removeAgent(AgentNnTrack& track, AgentNnEntry& entry)
 {
@@ -188,7 +204,8 @@ AgentNnEntry* addAgent(AgentNnTrack& track, LinkedCollidable& linkedA, const Col
 
     int agentType = 0;
     int flipped = 0;
-    if (input.m_dispatcher)
+    const bool haveShapes = a.m_shape && b.m_shape;
+    if (input.m_dispatcher && haveShapes)
         agentNnMachineGetAgentType(a, b, input, agentType, flipped);
     if (flipped) {
         std::swap(bodyA, bodyB);
@@ -198,7 +215,7 @@ AgentNnEntry* addAgent(AgentNnTrack& track, LinkedCollidable& linkedA, const Col
     AgentNnEntry* entry = track.createAgent(*first, *second, agentType, contactMgr);
     entry->body[0] = bodyA;
     entry->body[1] = bodyB;
-    if (const CollisionDispatcher* dispatcher = input.m_dispatcher) {
+    if (const CollisionDispatcher* dispatcher = haveShapes ? input.m_dispatcher : nullptr) {
         const auto typeOf = [](const CdBody& body) { return static_cast<const Shape*>(body.m_shape)->m_type; };
         const auto& table = input.m_createPredictiveAgents ? dispatcher->m_agent2TypesPred : dispatcher->m_agent2Types;
         const auto& funcs = dispatcher->m_agent2Func[table[typeOf(*bodyA)][typeOf(*bodyB)]];
@@ -262,9 +279,11 @@ void processTrackContinuous(AgentNnTrack& track, const ProcessCollisionInput& in
 // @func 0x009791E8 hkpEntityEntityBroadPhaseListener::addCollisionPair (thunk)
 void EntityEntityBroadPhaseListener::addCollisionPair(const BroadPhaseHandlePair& pair)
 {
-    LinkedCollidable& a = linkedCollidableOf(*pair.a->collidable());
-    LinkedCollidable& b = linkedCollidableOf(*pair.b->collidable());
-    addAgent(agentTrackOf(m_world), a, b);
+    const Collidable& collidableA = *pair.a->collidable();
+    const Collidable& collidableB = *pair.b->collidable();
+    LinkedCollidable& a = linkedCollidableOf(collidableA);
+    LinkedCollidable& b = linkedCollidableOf(collidableB);
+    addAgent(agentTrackOf(m_world), a, collidableA, b, collidableB, worldCollisionInput());
 }
 
 // @func 0x0097917C hkpEntityEntityBroadPhaseListener::removeCollisionPair

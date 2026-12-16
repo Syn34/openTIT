@@ -250,6 +250,111 @@ void FloodFillAreas(const Area* start, const PathCostSample& cost, int32_t limit
 }
 
 namespace {
+bool PenalisedArea(const Area* a, const small3::SampleOut& p) {
+    const uint32_t bits = a->ExcludeBits();
+    return p.w[0] == 0 ? (p.w[1] & bits) != 0 : (p.w[1] & ~bits) == 0;
+}
+float BaseTraversalClass(const Area* a) { return static_cast<float>((a->shape_2C >> 20) & 0xF); }
+float PenaltyTraversalClass(const Area* a) { return static_cast<float>((a->shape_2C >> 16) & 0xF); }
+
+// Goal markers: bit 30 of the area's id word flags the areas a multi-goal search looks for.
+constexpr uint32_t kGoalMarker = 0x40000000u;
+bool IsGoal(const Area* a) { return (a->ids_30 & kGoalMarker) != 0; }
+}  // namespace
+
+// @func 0x00642D34 GoalArrivalCost
+float GoalArrivalCost(const Vec3& startPos, const Area* start, const Vec3& goalPos, const Area* goal,
+                      const small3::SampleOut& params) {
+    if (start == goal) {
+        float traversal = BaseTraversalClass(goal);
+        if (PenalisedArea(goal, params)) traversal = std::max(traversal, PenaltyTraversalClass(goal));
+        return traversal * Distance(goalPos, startPos);
+    }
+    // Cost of reaching the area before the goal, plus the walk from its centre to the goal.
+    const Area* parent = goal->searchParent_C;
+    float traversal = (BaseTraversalClass(parent) + BaseTraversalClass(goal)) * 0.5f;
+    if (PenalisedArea(parent, params)) traversal = std::max(traversal, PenaltyTraversalClass(parent));
+    return traversal * Distance(goalPos, parent->center_10) +
+           static_cast<float>(SearchCost(parent)) / params.weight;
+}
+
+// @func 0x006440D8 SearchToMultipleGoals
+void SearchToMultipleGoals(const Vec3& startPos, const Area* start, const PathCostSample& cost, bool generatePaths,
+                           spatial::PodArray<MultiGoalRecord>& goals) {
+    if (!start) return;
+    edgewalk::StampRegistry* registry = nullptr;
+    edgewalk::AcquireVisitStamp(&registry);
+    const uint32_t stamp = registry->stamp_18;
+
+    const float scale = 1000.0f / small2::GetCurrentContextValue();
+    uint32_t maxCost = 0xFFFFFFFFu;
+    if (cost.maxDistance_1C > 0.0f && scale * cost.maxDistance_1C < 4294967296.0f)
+        maxCost = static_cast<uint32_t>(scale * cost.maxDistance_1C);
+
+    // The start area is searched from the actual start point.
+    const Vec3 startCentre = start->center_10;
+    Mutable(start).center_10 = startPos;
+    const bool integerCost = !edgewalk::CurrentStampRegistry()->customPlanner_14;
+    auto asPolygon = [](const Area* a) -> small3::Polygon& {
+        return *reinterpret_cast<small3::Polygon*>(const_cast<Area*>(a));  // same record
+    };
+    if (integerCost) AssignEdgeCosts(asPolygon(start));
+
+    PathSearchJob job{};
+    job.start_0 = start;
+    job.goal_4 = nullptr;
+    job.goalPosition_8 = startPos;
+    job.stamp_14 = stamp;
+    job.integerCost_18 = integerCost ? 1 : 0;
+    small3::ConvertSample(job.params_1C, cost.sample, scale);
+    job.maxCost_3C = maxCost;
+    job.useHeuristic_40 = 0;  // plain Dijkstra
+
+    // Mark the goal areas (several goals may share one).
+    int32_t distinctGoals = 0;
+    for (int32_t i = 0; i < goals.count; ++i) {
+        Area& a = Mutable(goals.data[i].area_C);
+        if (!IsGoal(&a)) ++distinctGoals;
+        a.ids_30 |= kGoalMarker;
+    }
+
+    KeyedMinHeap open;
+    open.slots.category = small2::g_defaultTag;
+    open.slots.Reserve(100);
+    open.slots.PushBack({nullptr, 0});  // root sentinel: the heap is 1-based
+    open.Push(start, 0);
+    Mutable(start).searchParent_C = nullptr;
+    edgewalk::SetVisitStamp(Mutable(start), static_cast<uint16_t>(stamp));
+    SearchCost(start) = 0;
+
+    // Expand in cost order until every goal area has been taken off the open list.
+    int32_t found = 0;
+    while (open.slots.count > 1) {
+        const Area* area = PopCheapest(open);
+        if (IsGoal(area) && ++found == distinctGoals) break;
+        ExpandSearchArea(area, job, open);
+    }
+
+    for (int32_t i = 0; i < goals.count; ++i) {
+        MultiGoalRecord& goal = goals.data[i];
+        if (edgewalk::VisitStamp(*goal.area_C) == static_cast<uint16_t>(stamp)) {
+            goal.reached_14 = true;
+            goal.cost_18 = GoalArrivalCost(startPos, start, goal.position_0, goal.area_C, job.params_1C);
+            if (generatePaths) {
+                edgewalk::TraceSearchPath(start, goal.area_C, static_cast<uint16_t>(stamp), &goal.path_1C);
+                std::reverse(goal.path_1C.data, goal.path_1C.data + goal.path_1C.count);  // start first
+            }
+        }
+        Mutable(goal.area_C).ids_30 &= ~kGoalMarker;
+    }
+
+    Mutable(start).center_10 = startCentre;
+    if (integerCost) AssignEdgeCosts(asPolygon(start));
+    open.slots.Release();
+    registry->stampTaken_1C = 0;
+}
+
+namespace {
 
 // Total step cost of an area chain (distance costs, no links).
 uint32_t ChainCost(const r13::CopiedWordArray& chain, const small3::SampleOut& params) {

@@ -1,5 +1,7 @@
 #include "middleware/navpower/NavDebugDraw.h"
 
+#include <cmath>
+
 #include "middleware/navpower/NavSmall2.h"
 
 namespace navpower::debugdraw {
@@ -72,6 +74,22 @@ void DrawCross(const small3::Mat44& frame, const Vec3& centre, float halfSize, c
         (&b.x)[axis] += halfSize;
         const Vec3 line[2] = {a, b};
         DrawLines(frame, line, 2, colour);
+    }
+}
+
+// @func 0x00673DE4 DrawCircle
+// A circle of `radius` around `centre` in the local x/y plane, as 16 segments.
+void DrawCircle(const small3::Mat44& frame, const small3::Mat44& transform, float radius, const Colour& colour) {
+    constexpr int kSegments = 16;
+    const Vec3 first{radius, 0, 0};
+    Vec3 previous = small3::TransformPoint(transform, first);
+    for (int i = 1; i <= kSegments; ++i) {
+        const float angle = static_cast<float>(i) * 6.2831855f / kSegments;
+        const Vec3 local{radius * std::cos(angle), radius * std::sin(angle), 0};
+        const Vec3 point = small3::TransformPoint(transform, local);
+        const Vec3 line[2] = {previous, point};
+        DrawLines(frame, line, 2, colour);
+        previous = point;
     }
 }
 

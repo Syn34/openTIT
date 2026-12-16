@@ -72,6 +72,32 @@ public:
     // @func 0x00922910 hkpMotion::setDeactivationClass
     void setDeactivationClass(int deactivationClass) { m_deactivationClass = std::uint8_t(deactivationClass); }
 
+    // Copies the swept motion state, the per-motion limits (radius, damping, time
+    // factor, max velocities, deactivation class), the velocities and the deactivation
+    // counter into `out` (used when a body changes motion type).
+    // @func 0x00922A2C hkpMotion::getMotionStateAndVelocitiesAndDeactivationType
+    void getMotionStateAndVelocitiesAndDeactivationType(Motion& out) const
+    {
+        copyStateAndLimitsTo(out);
+        out.m_linearVelocity = m_linearVelocity;
+        out.m_angularVelocity = m_angularVelocity;
+        out.m_deactivationIntegrateCounter = m_deactivationIntegrateCounter;
+    }
+
+protected:
+    void copyStateAndLimitsTo(Motion& out) const
+    {
+        out.m_motionState = m_motionState;
+        out.m_objectRadius = m_objectRadius;
+        out.m_linearDamping = m_linearDamping;
+        out.m_angularDamping = m_angularDamping;
+        out.m_timeFactor = m_timeFactor;
+        out.m_maxLinearVelocity = m_maxLinearVelocity;
+        out.m_maxAngularVelocity = m_maxAngularVelocity;
+        out.m_deactivationClass = m_deactivationClass;
+    }
+
+public:
     MotionType m_type = MotionInvalid;          // +0x08
     std::uint8_t m_deactivationIntegrateCounter = 0xFF;   // +0x09
     std::uint16_t m_deactivationNumInactiveFrames[2] = {}; // +0x0A
@@ -121,6 +147,16 @@ public:
 class FixedRigidMotion : public KeyframedRigidMotion {
 public:
     FixedRigidMotion(const Vec4& position, const Vec4& rotation);
+
+    // A fixed body has no velocity: the state is copied and `out` gets zero velocities
+    // (its deactivation counter is left alone).
+    // @func 0x00923CC8 hkpFixedRigidMotion::getMotionStateAndVelocitiesAndDeactivationType
+    void getMotionStateAndVelocitiesAndDeactivationType(Motion& out) const
+    {
+        copyStateAndLimitsTo(out);
+        out.m_linearVelocity = Vec4{};
+        out.m_angularVelocity = Vec4{};
+    }
 };
 
 } // namespace hk

@@ -7,6 +7,8 @@
 #include "middleware/navpower/NavRound23.h"
 #include "middleware/navpower/NavMover.h"
 #include "middleware/navpower/NavObstacles.h"
+#include "middleware/navpower/NavAsync.h"
+#include "middleware/navpower/NavSpace.h"
 
 namespace navpower::api {
 
@@ -128,9 +130,47 @@ void MoverRegistry::AddMover(Mover* mover) {
     ++api::System().parts_8->Movers()->moverCount_24;
 }
 
-// TODO(0x00686AFC MoverRegistry::Simulate)
-// Runs every mover's post-step (vtable slot 4), then 0x00686824 and the obstacle queue
-// flush 0x006847BC; not ported yet.
-void MoverRegistry::Simulate(float) {}
+// @func 0x00686824 MoverRegistry::CreateQueuedObstacles
+// Creates the oldest queued obstacle in the space's planner and hands it to the request's
+// handle (one creation per step; requests without a handle are discarded on the way).
+void MoverRegistry::CreateQueuedObstacles(float dt) {
+    if (dt == 0.0f) return;
+    obstacles::ObstacleQueue& queue = obstacleQueue_24;
+    obstacles::ObstacleRequest* const head = queue.sentinel_8;
+    while (head->next_50 != head) {
+        obstacles::ObstacleRequest* request = head->next_50;
+        // Take the request out of the queue (keeping a copy and our own handle reference).
+        const obstacles::ObstacleRequest copy = *request;
+        refs::RefBlock* handle = copy.handle_48.block;
+        if (handle) handle->refsAndFlags_4 += refs::RefBlock::kCountUnit;
+        if (request->handle_48.block) refs::DropReference(request->handle_48.block);
+        request->handle_48.block = nullptr;
+        request->prev_54->next_50 = request->next_50;
+        request->next_50->prev_54 = request->prev_54;
+        queue.pool_0->Give(request);
+        if (!handle) continue;
+
+        auto* planner = static_cast<area::PlanLayerTable*>(space_4->modules_BC.data[kPlannerModule]);
+        // NOTE: the request's rotation words are handed over unchanged (scalar-first reading,
+        // as in CreateObstacle).
+        const small3::QuatWxyz rotation{copy.rotation_C.x, copy.rotation_C.y, copy.rotation_C.z,
+                                        copy.rotation_C.w};
+        const replay::Slot14Value extents{copy.extents_1C.x, copy.extents_1C.y, copy.extents_1C.z};
+        obstacles::Obstacle* obstacle =
+            obstacles::CreateObstacleInPlanner(*planner, copy.position_0, rotation, extents, copy.settings_28, 0);
+        reinterpret_cast<async::TrackedState*>(handle)->Link(reinterpret_cast<async::LinkPartner*>(obstacle));
+        refs::DropReference(handle);
+        return;  // one creation per step
+    }
+}
+
+// @func 0x00686AFC MoverRegistry::Simulate
+// After the movement steps: every mover's post-step, then the queued obstacle creations.
+// NOTE: the original then tail-calls 0x006847BC (periodic mover position recording for the
+// deviation measure), which is not ported; the mover post-step 0x006A8620 is not ported
+// either (it needs the 4.8 KB 0x0069F458), so movers are not visited here yet.
+void MoverRegistry::Simulate(float dt) {
+    CreateQueuedObstacles(dt);
+}
 
 }  // namespace navpower::r23

@@ -165,6 +165,7 @@ void BuildPathLegs(const Vec3& from, const Vec3& to, spatial::PodArray<const are
 namespace navpower::refs {
 
 // @func 0x00632CDC NewOwningRef
+// @func 0x00632984 NewOwningRef  (copy for multi paths)
 RefPtr NewOwningRef(ObjectWithBlock* object) {
     void* memory = r8::Memory().Allocate(sizeof(async::TrackedState), small2::g_defaultTag);
     auto* state = new (memory) async::TrackedState{};

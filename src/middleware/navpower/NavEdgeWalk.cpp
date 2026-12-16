@@ -2,6 +2,7 @@
 
 #include "middleware/navpower/NavSmall2.h"
 #include "middleware/navpower/NavRound13.h"
+#include "middleware/navpower/NavRound22.h"
 #include "middleware/navpower/NavRound23.h"
 
 #include <algorithm>
@@ -539,6 +540,109 @@ bool FindNearestWall(const Area* area, const Vec3& point, const spatial::AreaFil
     }
     stamps->stampTaken_1C = 0;
     return clear;
+}
+
+// @func 0x006290C8 WalkWithinVerticalPlane
+void WalkWithinVerticalPlane(const Area* area, const Vec3& start, const Vec3& direction,
+                             const spatial::AreaFilter& filter, PlaneWalk& walk,
+                             spatial::PodArray<WalkRecord>* records, float maxLength) {
+    const Vec3 origin = spatial::ClosestPointOnArea(*area, start, nullptr);
+    StampRegistry* stamps = nullptr;
+    AcquireVisitStamp(&stamps);
+    const uint16_t stamp = static_cast<uint16_t>(stamps->stamp_18);
+    if (records) records->count = 0;
+
+    // Cutting plane: vertical (contains the system up vector), through the start, along the
+    // walk direction.
+    Vec3 up{};
+    r22::GetSystemReferenceVector(&up);
+    r23::Plane plane;
+    plane.normal = NormalizeOrZero(Cross(direction, up));
+    plane.offset = Dot(plane.normal, origin);
+
+    const Area* current = area;
+    Vec3 position = origin;
+    float travelled = 0.0f;
+    int32_t lastEdge = -1;
+    bool first = true;
+    for (;;) {
+        const bool currentBlocked = ExclusionBlocked(*current, filter) || InclusionBlocked(*current, filter);
+        SetVisitStamp(Mutable(*current), stamp);
+
+        spatial::AreaEdgeRef exit{nullptr, -1};
+        Vec3 exitPoint{};
+        r23::FindPlaneExitEdge(*current, plane, &exit, &exitPoint);
+        if (!exit.area) {
+            // Nowhere to leave through: stop where we are.
+            walk.position_0 = position;
+            walk.area_C = current;
+            walk.done_10 = 1;
+            if (first) {
+                if (records) records->PushBack(WalkRecord{0, origin, origin, area, 0});
+                Vec3 boundary{};
+                spatial::AreaEdgeRef edge{nullptr, -1};
+                spatial::ClosestPointOnAreaBoundary(*area, origin, &boundary, &edge);
+                walk.edge_14 = edge.edge;
+                walk.travelled_18 = 0.0f;
+            } else {
+                walk.edge_14 = lastEdge;
+                walk.travelled_18 = travelled;
+            }
+            break;
+        }
+
+        // Horizontal length of this leg (the part across the up vector).
+        const Vec3 leg = Sub(exitPoint, position);
+        const float along = Dot(up, leg);
+        const Vec3 across{leg.x - up.x * along, leg.y - up.y * along, leg.z - up.z * along};
+        const float length = std::sqrt(Dot(across, across));
+        if (length > maxLength - travelled) {
+            // The distance runs out inside this area.
+            const float t = length > kTinyDenominator ? (maxLength - travelled) / length : 0.0f;
+            const Vec3 end{position.x + t * leg.x, position.y + t * leg.y, position.z + t * leg.z};
+            if (records) records->PushBack(WalkRecord{0, position, end, current, 0});
+            walk.position_0 = end;
+            walk.area_C = current;
+            walk.done_10 = 0;
+            walk.edge_14 = -1;
+            walk.travelled_18 = maxLength;
+            break;
+        }
+        travelled += length;
+
+        // Continue into the neighbour unless it is a wall, already visited, or blocked by the
+        // filter while this area is not.
+        const Area* next = exit.area->Edges()[exit.edge].link_0;
+        const bool stop = !next || VisitStamp(*next) == stamp ||
+                          ((ExclusionBlocked(*next, filter) || InclusionBlocked(*next, filter)) && !currentBlocked);
+        if (records) records->PushBack(WalkRecord{0, position, exitPoint, current, 0});
+        if (stop) {
+            walk.position_0 = exitPoint;
+            walk.area_C = current;
+            walk.done_10 = 1;
+            walk.edge_14 = exit.edge;
+            walk.travelled_18 = travelled;
+            break;
+        }
+        position = exitPoint;
+        lastEdge = exit.edge;
+        current = next;
+        first = false;
+    }
+    stamps->stampTaken_1C = 0;
+}
+
+// @func 0x0061B084 RemoveVisitedAreas
+void RemoveVisitedAreas(uint16_t stamp, HeapArray<const Area*>& areas) {
+    HeapArray<const Area*> kept;
+    kept.category = r13::g_wordArrayCategory;
+    if (areas.count > 0) kept.Reserve(areas.count);
+    for (int32_t i = 0; i < areas.count; ++i)
+        if (VisitStamp(*areas.data[i]) != stamp) kept.PushBack(areas.data[i]);
+    if (areas.data) r8::Memory().Free(areas.data);
+    areas.data = kept.data;
+    areas.count = kept.count;
+    areas.capacity = kept.capacity;
 }
 
 }  // namespace navpower::edgewalk

@@ -498,6 +498,20 @@ void hkpMotion::getInertiaInvWorldBox(Matrix3& out) const
     out.setMulTransposed(scaled, m_rotation);
 }
 
+// The world-space inertia: the per-axis inertia (inverse clamped to at least
+// FLT_EPSILON, 2^-23) rotated into the world frame.
+// @func 0x009232A4 hkpBoxMotion::getInertiaWorld
+void hkpMotion::getInertiaWorldBox(Matrix3& out) const
+{
+    constexpr float kMinInverse = 1.1920929e-7f;
+    auto inertiaOf = [](float inv) { return 1.0f / (inv > kMinInverse ? inv : kMinInverse); };
+    Matrix3 scaled;
+    scaled.col[0] = m_rotation.col[0] * inertiaOf(m_inertiaAndMassInv.x);
+    scaled.col[1] = m_rotation.col[1] * inertiaOf(m_inertiaAndMassInv.y);
+    scaled.col[2] = m_rotation.col[2] * inertiaOf(m_inertiaAndMassInv.z);
+    out.setMulTransposed(scaled, m_rotation);
+}
+
 // Only the diagonal of the given tensor is used; the inverse mass is kept.
 // @func 0x009231E4 hkpBoxMotion::setInertiaLocal
 void hkpMotion::setInertiaLocalBox(const Matrix3& inertia)

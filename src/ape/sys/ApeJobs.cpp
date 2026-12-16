@@ -1,4 +1,5 @@
 // openTIT - Engine job queue front end.
+#include "crt/libc/SpuPrintf.h"
 #include "ape/sys/ApeJobs.h"
 
 #include "platform/Platform.h"
@@ -77,6 +78,8 @@ JobChain& GetBackgroundJobChain()
 // @func 0x0056D630 InitJobChains
 void InitJobChains()
 {
+    // The SPU printf server (priority 100, default output) comes up first.
+    crt::SpuPrintfInitialize(100, nullptr);
     GetJobChain().Init();
     GetBackgroundJobChain().Init();
 }

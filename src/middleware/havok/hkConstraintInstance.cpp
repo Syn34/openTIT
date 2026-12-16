@@ -252,6 +252,25 @@ void removeConstraintFromOwner(WorldLink* world, ConstraintInstanceImpl* constra
     constraint->removeReference();
 }
 
+// @func 0x0096AFA0 hkpWorldOperationUtil::addConstraintImmediately
+ConstraintInstanceImpl* addConstraintImmediately(WorldLink* world, ConstraintInstanceImpl* constraint,
+                                                 bool fireCallbacks)
+{
+    const bool outermost = world->criticalOperationsLockCount == 0;
+    ++world->criticalOperationsLockCount;
+    addConstraintToOwner(world, constraint);
+    if (fireCallbacks) {
+        if (world->listeners)
+            WorldCallbackUtil::fireConstraintAdded(*world->listeners, constraint);
+        if (!constraint->m_listeners.empty())
+            fireConstraintAdded(constraint);
+    }
+    --world->criticalOperationsLockCount;
+    if (outermost && world->executePendingOperations)
+        world->executePendingOperations(world);
+    return constraint;
+}
+
 // @func 0x0096AB78 hkpWorldOperationUtil::addConstraintToCriticalLockedIsland
 void addConstraintToCriticalLockedIsland(WorldLink* world, ConstraintInstanceImpl* constraint)
 {

@@ -70,8 +70,18 @@ struct BvMeshSection {
     std::uint8_t page = 0;   // shared vertices of this section start at page << 16
 };
 
+// A node of the tree over the sections (hkcdStaticTree's codec nodes, decoded): an
+// inner node has two children, a leaf names one section.
+struct BvMeshNode {
+    Aabb box;
+    int children[2] = {-1, -1};   // node indices; -1 for a leaf
+    int section = -1;             // leaf: section index
+    bool isLeaf() const { return section >= 0; }
+};
+
 struct BvMeshTree {
     Aabb domain;                          // tree +0x10
+    std::vector<BvMeshNode> nodes;        // tree +0x30 (root first; empty: walk every section)
     Array<BvMeshSection> sections;        // tree +0x3C
     Array<BvMeshPrimitive> primitives;    // tree +0x48
     Array<BvMeshDataRun> dataRuns;        // tree +0x78
@@ -97,6 +107,10 @@ public:
         return std::uint32_t(section) << 8 | std::uint32_t(primitive) << 1 | std::uint32_t(triangle);
     }
 
+    // Builds m_tree.nodes from the sections' triangles (boxes include the convex
+    // radius), splitting the sections at the median of the longest axis.
+    void buildNodes();
+
     std::uint32_t getNextKey(std::uint32_t key) const;
     // Collision filter info of the primitive behind `key` (0 without per-primitive info).
     std::uint32_t getCollisionFilterInfo(std::uint32_t key) const;
@@ -116,6 +130,11 @@ public:
 
 private:
     Aabb triangleAabb(const BvMeshSection& section, const BvMeshPrimitive& p, int triangle) const;
+    Aabb sectionAabb(int section) const;
+    int buildNodes(std::vector<int>& sections, int begin, int end, const std::vector<Aabb>& boxes);
+    // Visits the sections whose node boxes pass `enter` (root to leaves, depth first).
+    template <class Enter, class Leaf>
+    void walkSections(const Enter& enter, const Leaf& leaf) const;
     void collectSection(int section, const Aabb& aabb, std::vector<std::uint32_t>& hits) const;
     void collectTree(const Aabb& aabb, std::vector<std::uint32_t>& hits) const;
     int collectSectionLimited(int section, const Aabb& aabb, std::vector<std::uint32_t>& hits, int maxNumKeys) const;

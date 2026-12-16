@@ -64,6 +64,14 @@ public:
     static void collidableAddedCallbackFromBase(PhantomOverlapListener* base, sly::physics::WorldObject* owner);
     // Applies the border behaviour: freeze the entity or take it out of the world.
     virtual void maxPositionExceededCallback(sly::physics::Body* body);
+    // hkpBroadPhaseBorder::deactivate: takes the six border phantoms out (dropping
+    // them) and detaches from the world as if it had been deleted.
+    void deactivate();
+    // hkpWorldPostSimulationListener::postSimulationCallback: handles the entities
+    // queued during the step, in entity-uid order so the outcome does not depend on
+    // the order the phantoms reported them, then drops the queue's references.
+    void postSimulationCallback(sly::physics::World* world);
+    static void postSimulationCallbackFromBase(WorldPostSimulationListener* base, sly::physics::World* world);
 
 private:
     sly::physics::World* m_world = nullptr;

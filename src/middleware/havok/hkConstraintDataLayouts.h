@@ -424,6 +424,8 @@ public:
     explicit MalleableData(ConstraintDataBase* constraintData);
 
     void getConstraintInfo(atoms::ConstraintInfo& info) const override;
+    // @func 0x009157D4 hkpMalleableConstraintData::getWrappedConstraintData
+    ConstraintDataBase* getWrappedConstraintData() const { return m_constraintData; }
 
     ConstraintDataBase* m_constraintData = nullptr;  // +0x0C
     BridgeAtom m_atoms;                              // +0x10

@@ -3,6 +3,7 @@
 #include "ape/sys/ApeJobs.h"
 #include "ape/world/ApeVisibility.h"
 
+#include "agl/AglMlaa.h"
 #include "agl/AglPostProc.h"
 #include "agl/AglRenderThread.h"
 #include "agl/AglShadowMap.h"
@@ -752,8 +753,10 @@ void ApeLevelScene::DrawView()
         if (view)
             ApeScene::UpdateShadowCasters(view);
     }
-    // NOTE: views with render target flag 0x6F0 bit 4 start an SPU post
-    // effect job here on the console (0x0053C8F8, Edge SDK); not ported.
+    // Views marked for it have the frame antialiased (the pass itself runs
+    // when the frame is finished, see agl::ApplyMlaaToDisplayBuffer).
+    if (view && view->postAntialias)
+        agl::RequestFrameMlaa();
 
     std::vector<ApeDecalDraw>& draws = GetDecalDraws();
     draws.clear();

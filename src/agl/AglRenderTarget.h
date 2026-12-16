@@ -254,6 +254,10 @@ public:
     // Stereo settings of the main view (the derived console class).
     bool stereoEnabled = false;              // 0x6F0 bit 7
     bool customStereo = false;               // 0x6F0 bit 5: use stereoParams instead of the global ones
+    bool postAntialias = false;              // 0x6F0 bit 4: the frame gets the MLAA pass after this view
+
+    // @func 0x007868C4 AglRenderTarget::SetPostAntialias
+    void SetPostAntialias(bool enable) { postAntialias = enable; }
     AglStereoLayout stereoLayout;            // 0x6F8
     uint64_t field_710 = 0;
     uint8_t field_718 = 0;

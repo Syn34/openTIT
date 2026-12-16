@@ -172,8 +172,7 @@ void BlockCache::EvictSlot(int index, const char* reason)
 {
     BlockSlot& block = m_slots[size_t(index)];
     if (trace::IsEnabled())
-        trace::CacheEvict(-1, uint64_t(block.fileOffset), m_valid[size_t(index)], "RAM cache", index);
-    (void)reason;
+        trace::CacheEvent("RAM cache", uint64_t(block.fileOffset), m_valid[size_t(index)], index, reason);
     block = BlockSlot();
     m_valid[size_t(index)] = 0;
 }

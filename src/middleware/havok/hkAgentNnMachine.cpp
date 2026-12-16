@@ -56,6 +56,14 @@ void agentNnMachineGetAgentType(const CdBody& a, const CdBody& b, const Collisio
     agentTypeOut = agentType;
 }
 
+// hkpSimulation's agent visitor (used when the world rebases time): invalidates the
+// cached TOI of one agent; the first argument is the visitor's unused context.
+// @func 0x00943714 hkpSimulation invalidateTim agent visitor
+void simulationInvalidateTimVisitor(void* /*context*/, AgentNnEntry& entry, const CollisionInput& input)
+{
+    agentNnMachineInvalidateTimInAgent(entry, input);
+}
+
 // @func 0x008E81C8 hkAgentNnMachine_InvalidateTimInAgent
 void agentNnMachineInvalidateTimInAgent(AgentNnEntry& entry, const CollisionInput& input)
 {

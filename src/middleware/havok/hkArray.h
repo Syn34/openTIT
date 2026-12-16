@@ -64,6 +64,14 @@ public:
         ++m_size;
     }
 
+    // hkArray::clear: destroys the elements and keeps the storage.
+    void clear()
+    {
+        for (int i = 0; i < m_size; ++i)
+            begin()[i].~T();
+        m_size = 0;
+    }
+
     void clearAndDeallocate()
     {
         for (int i = 0; i < m_size; ++i)

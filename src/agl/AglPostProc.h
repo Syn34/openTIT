@@ -414,6 +414,7 @@ class AglDesaturationEffect : public AglDesaturationBase {   // vtable 0x00B240B
 public:
     AglDesaturationEffect() : AglDesaturationBase("Desaturation") {}
     ~AglDesaturationEffect() override;
+    void Apply() override;
 };
 class AglRadialBlurEffect : public AglRadialBlurBase {   // vtable 0x00B235BC
 public:

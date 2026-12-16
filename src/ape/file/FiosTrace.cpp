@@ -114,6 +114,15 @@ void PsarcDecompressedCacheHit(int32_t opId, uint64_t offset, uint64_t length, c
     Range(opId, "psarc-dchit", offset, length, path);
 }
 
+// @func 0x0060416C fios::trace::CacheEvent
+// A cache event that belongs to no operation (flushes and evictions the
+// cache does on its own).
+void CacheEvent(const char* cacheId, uint64_t offset, uint64_t length, int32_t index, const char* event)
+{
+    platform::Log("%09.4f: %14s               off=$%016llX, len=$%08llX, cacheID=%s, index=$%08X\n", NowSeconds(),
+                  Str(event), (unsigned long long)offset, (unsigned long long)length, Str(cacheId), uint32_t(index));
+}
+
 // @func 0x00604E18 fios::trace::CacheEvict
 void CacheEvict(int32_t opId, uint64_t offset, uint64_t length, const char* cacheId, int32_t index)
 {

@@ -8,6 +8,7 @@
 // the original entry points, the open-stream bookkeeping needed for
 // CloseAllFiles(), and clean versions of the callback helpers.
 #include "crt/libc/Libc.h"
+#include "crt/libc/SpuPrintf.h"
 
 #include <algorithm>
 #include <cctype>
@@ -388,7 +389,6 @@ int VSPrintf(char* dst, const char* fmt, va_list args)
 }
 
 // @func 0x0071F36C VSNPrintf
-// @func 0x0072F500 VSNPrintf (copy used by the SPU printf server)
 // vsnprintf().
 int VSNPrintf(char* dst, size_t size, const char* fmt, va_list args)
 {
@@ -459,8 +459,9 @@ struct PrintSpec {
 };
 
 // Parses the part of a conversion after '%'; '*' width and precision take
-// their values from the arguments. Advances `fmt`.
-bool ParsePrintSpec(const char*& fmt, va_list* args, PrintSpec& spec)
+// their values from `nextInt` (the next int argument). Advances `fmt`.
+template <typename NextInt>
+bool ParsePrintSpecWith(const char*& fmt, NextInt&& nextInt, PrintSpec& spec)
 {
     size_t flagCount = 0;
     while (*fmt && std::strchr("-+ #0", *fmt)) {
@@ -469,7 +470,7 @@ bool ParsePrintSpec(const char*& fmt, va_list* args, PrintSpec& spec)
         ++fmt;
     }
     if (*fmt == '*') {
-        spec.width = va_arg(*args, int);
+        spec.width = nextInt();
         if (spec.width < 0) {
             if (flagCount < sizeof(spec.flags) - 1 && !std::strchr(spec.flags, '-'))
                 spec.flags[flagCount++] = '-';
@@ -485,7 +486,7 @@ bool ParsePrintSpec(const char*& fmt, va_list* args, PrintSpec& spec)
         ++fmt;
         spec.precision = 0;
         if (*fmt == '*') {
-            spec.precision = va_arg(*args, int);
+            spec.precision = nextInt();
             ++fmt;
         } else {
             while (std::isdigit((unsigned char)*fmt))
@@ -507,6 +508,11 @@ bool ParsePrintSpec(const char*& fmt, va_list* args, PrintSpec& spec)
         return false;
     ++fmt;
     return true;
+}
+
+bool ParsePrintSpec(const char*& fmt, va_list* args, PrintSpec& spec)
+{
+    return ParsePrintSpecWith(fmt, [args] { return va_arg(*args, int); }, spec);
 }
 
 // Rebuilds "%<flags><width>.<precision><length><conversion>" for the host.
@@ -965,6 +971,232 @@ int FormatToSink(PrintSink sink, void* state, const char* fmt, va_list args)
 }
 
 // ---------------------------------------------------------------------------
+// SPU printf engine
+//
+// The same _Printf / _Putfld steps, but the format and the arguments are
+// read out of a client's memory image (see SpuPrintf.h) instead of coming
+// from a va_list: the console reads them from the SPU's local store with
+// sys_spu_thread_read_ls one item at a time.
+// ---------------------------------------------------------------------------
+namespace {
+
+constexpr uint32_t kSpuArgSlot = 16;
+
+// @func 0x0072FFFC ReadStoreByte
+bool ReadStoreByte(const SpuPrintfStore& store, uint32_t address, uint8_t& out)
+{
+    if (!store.data || address >= store.size)
+        return false;
+    out = store.data[address];
+    return true;
+}
+
+// @func 0x00730038 ReadStoreWord
+// @func 0x00730C64 ReadStoreWord
+// @func 0x00730CA0 ReadStoreWord
+bool ReadStoreWord(const SpuPrintfStore& store, uint32_t address, uint32_t& out)
+{
+    if (!store.data || address > store.size || store.size - address < sizeof out)
+        return false;
+    std::memcpy(&out, store.data + address, sizeof out);
+    return true;
+}
+
+bool ReadStoreDoubleWord(const SpuPrintfStore& store, uint32_t address, uint64_t& out)
+{
+    if (!store.data || address > store.size || store.size - address < sizeof out)
+        return false;
+    std::memcpy(&out, store.data + address, sizeof out);
+    return true;
+}
+
+// @func 0x00730634 ReadStoreBytes
+// Copies `count` bytes; false (with the bytes before it copied) when the
+// range leaves the store.
+bool ReadStoreBytes(const SpuPrintfStore& store, uint32_t address, char* out, uint32_t count)
+{
+    for (uint32_t i = 0; i < count; ++i) {
+        uint8_t byte = 0;
+        if (!ReadStoreByte(store, address + i, byte))
+            return false;
+        out[i] = char(byte);
+    }
+    return true;
+}
+
+// @func 0x00730CDC WriteStoreWord
+bool WriteStoreWord(const SpuPrintfStore& store, uint32_t address, uint32_t value)
+{
+    if (!store.data || address > store.size || store.size - address < sizeof value)
+        return false;
+    std::memcpy(store.data + address, &value, sizeof value);
+    return true;
+}
+
+// @func 0x00730D00 WriteStoreDoubleWord
+bool WriteStoreDoubleWord(const SpuPrintfStore& store, uint32_t address, uint64_t value)
+{
+    if (!store.data || address > store.size || store.size - address < sizeof value)
+        return false;
+    std::memcpy(store.data + address, &value, sizeof value);
+    return true;
+}
+
+// The arguments of one request, taken slot by slot.
+struct StoreArgs {
+    const SpuPrintfStore& store;
+    uint32_t next;   // address of the next argument slot
+
+    uint32_t Word()
+    {
+        uint32_t value = 0;
+        ReadStoreWord(store, next, value);
+        next += kSpuArgSlot;
+        return value;
+    }
+    uint64_t DoubleWord()
+    {
+        uint64_t value = 0;
+        ReadStoreDoubleWord(store, next, value);
+        next += kSpuArgSlot;
+        return value;
+    }
+};
+
+// A NUL-terminated string at `address` (at most `limit` bytes of it).
+std::string ReadStoreString(const SpuPrintfStore& store, uint32_t address, size_t limit)
+{
+    // Read in quadword-sized pieces, clipped to the store, up to the NUL.
+    std::string text;
+    char piece[16];
+    while (text.size() < limit && address < store.size) {
+        const uint32_t count = uint32_t(std::min<size_t>({ sizeof piece, limit - text.size(), store.size - address }));
+        if (!ReadStoreBytes(store, address, piece, count))
+            break;
+        const size_t used = strnlen(piece, count);
+        text.append(piece, used);
+        if (used < count)
+            break;
+        address += count;
+    }
+    return text;
+}
+
+// @func 0x007306F0 EmitStoreString
+// The %s field: the text is read from the store (up to the precision), a
+// null address prints "(null)", and the field is padded to its width.
+void EmitStoreString(const PrintSpec& spec, const SpuPrintfStore& store, uint32_t address, std::string& out)
+{
+    const size_t limit = spec.precision >= 0 ? size_t(spec.precision) : SIZE_MAX;
+    std::string text;
+    if (address == 0)
+        text.assign("(null)", std::min<size_t>(6, limit));
+    else
+        text = ReadStoreString(store, address, limit);
+    EmitPaddedField(spec, std::string(), 0, text, false, out);
+}
+
+// @func 0x00730D24 FormatStoreField
+// _Putfld for a request: fetches the argument of one conversion from its
+// slot and renders the field. %n writes the count back into the store.
+bool FormatStoreField(const PrintSpec& spec, StoreArgs& args, int written, std::string& out)
+{
+    const bool wide = spec.length == 'q' || spec.length == 'j' || spec.length == 'z' || spec.length == 't';
+    switch (spec.conversion) {
+    case '%':
+        out += '%';
+        return true;
+    case 'c':
+        AppendFormatted(out, SpecFormat(spec, ""), int(args.Word()));
+        return true;
+    case 's':
+        EmitStoreString(spec, args.store, args.Word(), out);
+        return true;
+    case 'p': {
+        PrintSpec hex = spec;
+        hex.conversion = 'x';
+        std::strcat(hex.flags, std::strchr(hex.flags, '#') ? "" : "#");
+        FormatInteger(hex, (long long)args.Word(), out);
+        return true;
+    }
+    case 'n': {
+        const uint32_t target = args.Word();
+        if (spec.length == 'q')
+            WriteStoreDoubleWord(args.store, target, uint64_t(int64_t(written)));
+        else
+            WriteStoreWord(args.store, target, uint32_t(written));
+        return true;
+    }
+    case 'd': case 'i': case 'o': case 'u': case 'x': case 'X': {
+        const long long value = wide ? (long long)args.DoubleWord() : (long long)(int32_t)args.Word();
+        FormatInteger(spec, value, out);
+        return true;
+    }
+    case 'a': case 'A': case 'e': case 'E': case 'f': case 'F': case 'g': case 'G': {
+        const uint64_t bits = args.DoubleWord();
+        double value;
+        std::memcpy(&value, &bits, sizeof value);
+        FormatFloat(spec, value, out);
+        return true;
+    }
+    default:
+        return false;
+    }
+}
+
+// @func 0x00730074 FormatFromStore
+// _Printf for a request: the format string is read from the store at the
+// address in the block's first slot, the arguments from the slots after it.
+int FormatFromStore(PrintSink sink, void* state, const SpuPrintfStore& store, uint32_t argsOffset)
+{
+    uint32_t formatAddress = 0;
+    if (!ReadStoreWord(store, argsOffset, formatAddress))
+        return -1;
+    const std::string format = ReadStoreString(store, formatAddress, SIZE_MAX);
+    StoreArgs args{ store, argsOffset + kSpuArgSlot };
+    const char* fmt = format.c_str();
+    int total = 0;
+    std::string field;
+    while (*fmt) {
+        const char* literal = fmt;
+        while (*fmt && *fmt != '%')
+            ++fmt;
+        if (fmt != literal) {
+            if (!sink(state, literal, size_t(fmt - literal)))
+                return -1;
+            total += int(fmt - literal);
+            continue;
+        }
+        ++fmt;
+        PrintSpec spec;
+        if (!ParsePrintSpecWith(fmt, [&args] { return int(args.Word()); }, spec))
+            return -1;
+        field.clear();
+        if (!FormatStoreField(spec, args, total, field))
+            return -1;
+        if (!field.empty()) {
+            if (!sink(state, field.data(), field.size()))
+                return -1;
+            total += int(field.size());
+        }
+    }
+    return total;
+}
+
+} // namespace
+
+// @func 0x0072F500 FormatSpuPrintf
+// vsnprintf for a request: at most `size` - 1 characters and a terminator.
+int FormatSpuPrintf(char* dst, size_t size, const SpuPrintfStore& store, uint32_t argsOffset)
+{
+    BoundedBuffer buffer{ dst, size ? size - 1 : 0 };
+    const int length = FormatFromStore(WriteToBoundedBuffer, &buffer, store, argsOffset);
+    if (size)
+        *buffer.next = '\0';
+    return length;
+}
+
+// ---------------------------------------------------------------------------
 // scanf family
 // ---------------------------------------------------------------------------
 
@@ -1113,6 +1345,14 @@ bool ScanInteger(ScanInput& in, const ScanSpec& spec, va_list* args)
     return true;
 }
 
+// @func 0x0072F4F8 FieldTextToFloat
+// _Getfloat's conversion step: the gathered field text (already checked to
+// be a number) to its value (the console's _Stold with no end pointer).
+long double FieldTextToFloat(const char* text)
+{
+    return std::strtold(text, nullptr);
+}
+
 // @func 0x0072BCF8 ScanFloat
 // _Getfloat: reads one floating-point field (%a %e %f %g, decimal or hex,
 // "inf"/"nan" included) and stores it as float, double or long double.
@@ -1172,12 +1412,13 @@ bool ScanFloat(ScanInput& in, const ScanSpec& spec, va_list* args)
     text[n] = '\0';
     if (spec.suppress)
         return true;
+    const long double value = FieldTextToFloat(text);
     if (spec.length == 'L')
-        *va_arg(*args, long double*) = std::strtold(text, nullptr);
+        *va_arg(*args, long double*) = value;
     else if (spec.length == 'l')
-        *va_arg(*args, double*) = std::strtod(text, nullptr);
+        *va_arg(*args, double*) = double(value);
     else
-        *va_arg(*args, float*) = std::strtof(text, nullptr);
+        *va_arg(*args, float*) = float(value);
     return true;
 }
 

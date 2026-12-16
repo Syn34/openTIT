@@ -392,6 +392,8 @@ void DiskCache::FlushAll()
     if (!m_valid)
         return;
     std::unique_lock<std::shared_mutex> guard(m_lock);
+    if (trace::IsEnabled())
+        trace::CacheEvent(kCacheId, 0, 0, 0, "cache-flushall");
     for (int i = 0; i < m_state.blockCount; ++i) {
         if (m_slots[size_t(i)].useStamp == kSlot_Free)
             continue;

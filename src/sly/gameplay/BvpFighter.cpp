@@ -986,6 +986,14 @@ void MoveActorTo(WorldObject* actor, const ape::Vec3& position)
 
 // The actor's world position (an out-of-line helper taking the fighter on the
 // console; it copies the actor's translation).
+// The actor's world frame (an out-of-line helper taking the fighter on the
+// console; it copies the actor's matrix).
+// @func 0x0077AD88 ActorFrame
+ape::Matrix34 ActorFrame(const WorldObject* actor)
+{
+    return EntityTransform(actor);
+}
+
 // @func 0x0077AEE0 ActorPosition
 ape::Vec3 ActorPosition(const WorldObject* actor)
 {
@@ -1442,7 +1450,7 @@ bool BvpBentley::OnMessage(const Message& message)
     } else {
         const float turn = std::fabs(stick[2]);
         if (turn != 0.0f) {
-            const ape::Matrix34 frame = EntityTransform(actor);
+            const ape::Matrix34 frame = ActorFrame(actor);
             const ape::Vec3 side = stick[2] < 0.0f ? frame.xAxis
                                                    : ape::Vec3{-frame.xAxis.x, -frame.xAxis.y, -frame.xAxis.z, 0.0f};
             TurnTowards(side, g_bvpBentleyTurnSpeed * turn);
@@ -1686,7 +1694,7 @@ bool BvpPenelope::OnMessage(const Message& message)
 
     case kState_Dodge:
         if (FramesInState(0) == 0) {
-            const ape::Matrix34 frame = EntityTransform(actor);
+            const ape::Matrix34 frame = ActorFrame(actor);
             const ape::Vec3& position = frame.translation;
             const ape::Vec3& centre = battle->centre;
             stick[0] = 0.0f;

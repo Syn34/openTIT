@@ -137,8 +137,8 @@ void SlyGame::CreateRenderTargets()
     mainView = agl::AglRenderTarget::CreatePrimary(0, true);
     mainView->drawScene = DrawRendererScene;
     mainView->AddRenderCallback(1, DrawPostProcessOverlaysCallback, nullptr, 0);
-    // NOTE: the console also sets bit 4 of the main view's stereo flags
-    // (+0x6F0); its meaning is not known and the port has no such flag.
+    // The main view's frame gets the morphological antialiasing pass.
+    mainView->SetPostAntialias(true);
 
     for (int i = 0; i < kSplitViews; ++i) {
         splitViews[i] = agl::AglRenderTarget::CreatePrimary(0, false);

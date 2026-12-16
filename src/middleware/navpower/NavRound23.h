@@ -1887,6 +1887,8 @@ struct MoverRegistry final : SpaceModule {
     MoverRegistry& operator=(const MoverRegistry&) = delete;
     void PreSimulate(float dt) override { Update(dt); }
     void Simulate(float dt) override;
+    // Creates the oldest queued obstacle (nothing when `dt` is zero).
+    void CreateQueuedObstacles(float dt);
 
     Space* space_4;
     spatial::PodArray<Mover*> movers_8{};

@@ -16,6 +16,15 @@ Statics& GetStatics()
     return s_statics;
 }
 
+// @func 0x005F7074 fios::media::createMediaListLock
+// The media list lock, created on first use (the console allocates it and
+// publishes it with a compare-and-swap; here the statics' lazy construction
+// does the same).
+std::mutex& MediaListLock()
+{
+    return GetStatics().mediaListLock;
+}
+
 // @func 0x005F7054 fios::media statics (constructor)
 void InitMediaStatics()
 {
@@ -35,7 +44,7 @@ void ShutdownMediaStatics()
 void RegisterMedia(Media* media)
 {
     Statics& s = GetStatics();
-    std::lock_guard<std::mutex> guard(s.mediaListLock);
+    std::lock_guard<std::mutex> guard(MediaListLock());
     if (std::find(s.mediaList.begin(), s.mediaList.end(), media) == s.mediaList.end())
         s.mediaList.push_back(media);
 }
@@ -43,7 +52,7 @@ void RegisterMedia(Media* media)
 void UnregisterMedia(Media* media)
 {
     Statics& s = GetStatics();
-    std::lock_guard<std::mutex> guard(s.mediaListLock);
+    std::lock_guard<std::mutex> guard(MediaListLock());
     s.mediaList.erase(std::remove(s.mediaList.begin(), s.mediaList.end(), media), s.mediaList.end());
 }
 

@@ -207,10 +207,100 @@ Aabb BvCompressedMeshShape::triangleAabb(const BvMeshSection& section, const BvM
     return box;
 }
 
-// The console walks the section tree with a fixed stack of nodes and only tests the
-// primitives of the sections it reaches; the port's tree keeps sections only, so each
-// walker visits every section and the leaf helper tests that section's triangles.
-// NOTE: same keys as the console, without the node-level culling.
+Aabb BvCompressedMeshShape::sectionAabb(int sectionIndex) const
+{
+    const BvMeshSection& section = m_tree.sections[sectionIndex];
+    Aabb box;
+    bool any = false;
+    for (int i = 0; i < section.numPrimitives; ++i) {
+        const BvMeshPrimitive& p = m_tree.primitives[int(section.firstPrimitive) + i];
+        for (int t = 0; t < p.numTriangles(); ++t) {
+            const Aabb tri = triangleAabb(section, p, t);
+            if (!any) {
+                box = tri;
+                any = true;
+                continue;
+            }
+            box.min = {std::min(box.min.x, tri.min.x), std::min(box.min.y, tri.min.y), std::min(box.min.z, tri.min.z), 0.0f};
+            box.max = {std::max(box.max.x, tri.max.x), std::max(box.max.y, tri.max.y), std::max(box.max.z, tri.max.z), 0.0f};
+        }
+    }
+    if (!any)   // only degenerate primitives: a box nothing overlaps
+        box = Aabb{{1.0f, 1.0f, 1.0f, 0.0f}, {-1.0f, -1.0f, -1.0f, 0.0f}};
+    return box;
+}
+
+int BvCompressedMeshShape::buildNodes(std::vector<int>& sections, int begin, int end, const std::vector<Aabb>& boxes)
+{
+    const int index = int(m_tree.nodes.size());
+    m_tree.nodes.emplace_back();
+    Aabb box = boxes[std::size_t(sections[std::size_t(begin)])];
+    for (int i = begin + 1; i < end; ++i) {
+        const Aabb& b = boxes[std::size_t(sections[std::size_t(i)])];
+        box.min = {std::min(box.min.x, b.min.x), std::min(box.min.y, b.min.y), std::min(box.min.z, b.min.z), 0.0f};
+        box.max = {std::max(box.max.x, b.max.x), std::max(box.max.y, b.max.y), std::max(box.max.z, b.max.z), 0.0f};
+    }
+    m_tree.nodes[std::size_t(index)].box = box;
+    if (end - begin == 1) {
+        m_tree.nodes[std::size_t(index)].section = sections[std::size_t(begin)];
+        return index;
+    }
+    const Vector4 extent = box.max - box.min;
+    const int axis = extent.x >= extent.y && extent.x >= extent.z ? 0 : (extent.y >= extent.z ? 1 : 2);
+    const auto centre = [&](int s) {
+        const Aabb& b = boxes[std::size_t(s)];
+        return (&b.min.x)[axis] + (&b.max.x)[axis];
+    };
+    const int mid = (begin + end) / 2;
+    std::nth_element(sections.begin() + begin, sections.begin() + mid, sections.begin() + end,
+                     [&](int a, int b) { return centre(a) < centre(b); });
+    const int left = buildNodes(sections, begin, mid, boxes);
+    const int right = buildNodes(sections, mid, end, boxes);
+    m_tree.nodes[std::size_t(index)].children[0] = left;
+    m_tree.nodes[std::size_t(index)].children[1] = right;
+    return index;
+}
+
+void BvCompressedMeshShape::buildNodes()
+{
+    m_tree.nodes.clear();
+    const int count = m_tree.sections.size();
+    if (count == 0)
+        return;
+    std::vector<Aabb> boxes;
+    std::vector<int> order;
+    for (int s = 0; s < count; ++s) {
+        boxes.push_back(sectionAabb(s));
+        order.push_back(s);
+    }
+    buildNodes(order, 0, count, boxes);
+}
+
+template <class Enter, class Leaf>
+void BvCompressedMeshShape::walkSections(const Enter& enter, const Leaf& leaf) const
+{
+    if (m_tree.nodes.empty()) {   // no tree built: every section
+        for (int s = 0; s < m_tree.sections.size(); ++s)
+            leaf(s);
+        return;
+    }
+    std::vector<int> stack{0};
+    while (!stack.empty()) {
+        const BvMeshNode& node = m_tree.nodes[std::size_t(stack.back())];
+        stack.pop_back();
+        if (!enter(node.box))
+            continue;
+        if (node.isLeaf()) {
+            leaf(node.section);
+            continue;
+        }
+        stack.push_back(node.children[1]);
+        stack.push_back(node.children[0]);
+    }
+}
+
+// The walkers descend the section tree, skipping every node whose box the query misses,
+// and test the triangles of the sections they reach.
 
 // Leaf: keys of the section's triangles overlapping `aabb`.
 // @func 0x009C5B28 hkcdStaticMeshTree AabbQuery processLeaf (unlimited)
@@ -228,8 +318,8 @@ void BvCompressedMeshShape::collectSection(int sectionIndex, const Aabb& aabb, s
 // @func 0x009C8288 hkcdStaticTree AabbQuery tree walk (unlimited)
 void BvCompressedMeshShape::collectTree(const Aabb& aabb, std::vector<std::uint32_t>& hits) const
 {
-    for (int s = 0; s < m_tree.sections.size(); ++s)
-        collectSection(s, aabb, hits);
+    walkSections([&](const Aabb& box) { return overlaps(box, aabb); },
+                 [&](int s) { collectSection(s, aabb, hits); });
 }
 
 // @func 0x009C8978 hkpBvCompressedMeshShape::queryAabb
@@ -263,8 +353,8 @@ int BvCompressedMeshShape::collectSectionLimited(int sectionIndex, const Aabb& a
 int BvCompressedMeshShape::collectTreeLimited(const Aabb& aabb, std::vector<std::uint32_t>& hits, int maxNumKeys) const
 {
     int found = 0;
-    for (int s = 0; s < m_tree.sections.size(); ++s)
-        found += collectSectionLimited(s, aabb, hits, maxNumKeys);
+    walkSections([&](const Aabb& box) { return overlaps(box, aabb); },
+                 [&](int s) { found += collectSectionLimited(s, aabb, hits, maxNumKeys); });
     return found;
 }
 
@@ -292,8 +382,8 @@ void BvCompressedMeshShape::castSection(int sectionIndex, const Vector4& center,
 void BvCompressedMeshShape::castTree(const Vector4& center, const Vector4& halfExtents, const Vector4& path,
                                      AabbCastCollector& collector) const
 {
-    for (int s = 0; s < m_tree.sections.size(); ++s)
-        castSection(s, center, halfExtents, path, collector);
+    walkSections([&](const Aabb& box) { return sweptBoxTouches(center, halfExtents, path, box); },
+                 [&](int s) { castSection(s, center, halfExtents, path, collector); });
 }
 
 // @func 0x009C70B8 hkpBvCompressedMeshShape::castAabbImpl

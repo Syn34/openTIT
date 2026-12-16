@@ -68,6 +68,9 @@ public:
     Object();
     ~Object();
     bool IsValid() const { return m_stamp == kLive; }
+    // Null-safe check that `object` still carries the live "FIOS" tag (only
+    // the first four bytes are compared; the destructor asserts it).
+    static bool IsValidObject(const Object* object);
 
 private:
     static constexpr uint64_t kLive = 0x46494F536F626A20ull;   // "FIOSobj "

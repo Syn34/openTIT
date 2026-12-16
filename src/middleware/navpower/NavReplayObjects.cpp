@@ -1,4 +1,7 @@
 #include "middleware/navpower/NavReplayObjects.h"
+#include "middleware/navpower/NavProbe.h"
+#include "middleware/navpower/NavMultiPath.h"
+#include "middleware/navpower/NavAreaReplay.h"
 
 namespace navpower::replay {
 
@@ -97,16 +100,6 @@ void StopPlannerReplay() {
 // ---- record handlers not ported yet --------------------------------------------------
 // TODO(0x00640D80 PlayCreateLinkWithEdges)
 bool PlayCreateLinkWithEdges(ReplaySource&) { return false; }
-// TODO(0x0063F230 PlayProbe)
-bool PlayProbe(ReplaySource&) { return false; }
-// TODO(0x0063EF94 PlayProbeFromArea)
-bool PlayProbeFromArea(ReplaySource&) { return false; }
-// TODO(0x0063D7CC PlayProbeFromAreaSimple)
-bool PlayProbeFromAreaSimple(ReplaySource&) { return false; }
-// TODO(0x0063FB94 PlayCreateMultiPath)
-bool PlayCreateMultiPath(ReplaySource&) { return false; }
-// TODO(0x0063F8DC PlayCreateMultiPathFromArea)
-bool PlayCreateMultiPathFromArea(ReplaySource&) { return false; }
 
 Player& ThePlayer() { return *api::System().parts_8->Planner()->replayPlayer_20; }
 
@@ -241,6 +234,132 @@ void RememberPath(uint32_t pathId, refs::RefPtr handle) {
     handle.Release();
 }
 
+// Reads the "ProbeSpec" struct.
+void ReadProbeSpec(RecordReader& r, ProbeSpec& spec) {
+    r.BeginStruct("ProbeSpec");
+    int32_t probeType = 0;
+    r.ReadInt("m_probeType", &probeType);
+    spec.probeType = probeType;
+    r.EndStruct();
+}
+
+// @func 0x0063F230 PlayProbe
+bool PlayProbe(RecordReader& r) {
+    uint32_t spaceId = 0, layer = 0;
+    Vec3 startPos{}, dir{};
+    float dist = 0;
+    PathSpec spec = DefaultPathSpec();
+    ProbeSpec probeSpec{0};
+    probe::ProbeResult results{};
+    r.ReadU32("spaceID", &spaceId, 0);
+    r.ReadVec3("startPos", &startPos);
+    r.ReadVec3("dir", &dir);
+    r.ReadFloat("dist", &dist);
+    r.ReadU32("layer", &layer, 0);
+    ReadPathSpec(r, spec);
+    ReadProbeSpec(r, probeSpec);
+    r.ReadBool("results.m_generatePath", &results.generatePath_20);
+    api::NavProbe(spaces::FindSpaceRef(static_cast<int32_t>(spaceId)), &startPos, &dir, dist, layer, &spec,
+                  &probeSpec, &results);
+    results.path_24.Release();
+    results.area_C.Clear();
+    return true;
+}
+
+// @func 0x0063EF94 PlayProbeFromArea
+bool PlayProbeFromArea(RecordReader& r) {
+    spaces::AreaRef area;
+    Vec3 startPos{}, dir{};
+    float dist = 0;
+    PathSpec spec = DefaultPathSpec();
+    ProbeSpec probeSpec{0};
+    probe::ProbeResult results{};
+    ReadAreaHandle(r, area);
+    r.ReadVec3("startPos", &startPos);
+    r.ReadVec3("dir", &dir);
+    r.ReadFloat("dist", &dist);
+    ReadPathSpec(r, spec);
+    ReadProbeSpec(r, probeSpec);
+    r.ReadBool("results.m_generatePath", &results.generatePath_20);
+    api::NavProbeOnArea(area, &startPos, &dir, dist, &spec, &probeSpec, &results);
+    results.path_24.Release();
+    results.area_C.Clear();
+    area.Clear();
+    return true;
+}
+
+// @func 0x0063D7CC PlayProbeWithinVerticalPlane
+bool PlayProbeWithinVerticalPlane(RecordReader& r) {
+    spaces::AreaRef area;
+    Vec3 startPos{}, dir{};
+    float dist = 0;
+    PathSpec spec = DefaultPathSpec();
+    probe::ProbeResult results{};
+    ReadAreaHandle(r, area);
+    r.ReadVec3("startPos", &startPos);
+    r.ReadVec3("dir", &dir);
+    r.ReadFloat("dist", &dist);
+    ReadPathSpec(r, spec);
+    r.ReadBool("results.m_generatePath", &results.generatePath_20);
+    api::NavProbeWithinVerticalPlane(area, &startPos, &dir, dist, &spec, &results);
+    results.path_24.Release();
+    results.area_C.Clear();
+    area.Clear();
+    return true;
+}
+
+// Reads the "MultiPathSpec" struct.
+void ReadMultiPathSpec(RecordReader& r, MultiPathSpec& spec) {
+    r.BeginStruct("MultiPathSpec");
+    int32_t generate = 0;
+    r.ReadInt("m_generatePaths", &generate);
+    spec.generatePaths = generate == 1;
+    r.ReadU32("m_maxNumCorners", &spec.maxNumCorners, 0);
+    r.EndStruct();
+}
+
+// @func 0x0063FB94 PlaySearchToMultipleGoalsInSpace
+bool PlayCreateMultiPath(RecordReader& r) {
+    uint32_t spaceId = 0, layer = 0;
+    Vec3 startPos{};
+    PathSpec spec = DefaultPathSpec();
+    MultiPathSpec multiSpec{false, 0xFFFFFFFFu};
+    std::vector<PlaybackGoal> goals;
+    r.ReadU32("spaceID", &spaceId, 0);
+    r.ReadVec3("startPos", &startPos);
+    r.ReadU32("layer", &layer, 0);
+    ReadPathSpec(r, spec);
+    ReadMultiPathSpec(r, multiSpec);
+    ReadMultiPathGoals(r, goals);
+    refs::RefPtr result = api::SearchToMultipleGoalsInSpaceHandle(
+        spaces::FindSpaceRef(static_cast<int32_t>(spaceId)), &startPos, layer, &spec, &multiSpec,
+        goals.empty() ? nullptr : goals.data(), static_cast<int32_t>(goals.size()));
+    result.Release();
+    for (size_t i = goals.size(); i-- > 0;) goals[i].area.Clear();
+    return true;
+}
+
+// @func 0x0063F8DC PlaySearchToMultipleGoals
+bool PlayCreateMultiPathFromArea(RecordReader& r) {
+    spaces::AreaRef area;
+    Vec3 startPos{};
+    PathSpec spec = DefaultPathSpec();
+    MultiPathSpec multiSpec{false, 0xFFFFFFFFu};
+    std::vector<PlaybackGoal> goals;
+    ReadAreaHandle(r, area);
+    r.ReadVec3("startPos", &startPos);
+    ReadPathSpec(r, spec);
+    ReadMultiPathSpec(r, multiSpec);
+    ReadMultiPathGoals(r, goals);
+    refs::RefPtr result = api::SearchToMultipleGoalsHandle(area, &startPos, &spec, &multiSpec,
+                                                           goals.empty() ? nullptr : goals.data(),
+                                                           static_cast<int32_t>(goals.size()));
+    result.Release();
+    for (size_t i = goals.size(); i-- > 0;) goals[i].area.Clear();
+    area.Clear();
+    return true;
+}
+
 // @func 0x0063E8CC PlayCreatePolylinePath
 bool PlayCreatePolylinePath(RecordReader& r) {
     uint32_t spaceId = 0, pathId = 0, layer = 0;
@@ -327,7 +446,7 @@ bool DecodePlannerRecord(uint16_t type, uint32_t, ReplaySource* source, void*) {
     case 7: return PlayLinkSetData(r);
     case 8: return PlayProbe(r);
     case 9: return PlayProbeFromArea(r);
-    case 10: return PlayProbeFromAreaSimple(r);
+    case 10: return PlayProbeWithinVerticalPlane(r);
     case 11: return PlayCollideLineSegmentAndNavGraph(r);
     case 12: return PlayCollideLineSegmentAndNavGraphInAllSpaces(r);
     case 13: return PlayCheckCircleFit(r);

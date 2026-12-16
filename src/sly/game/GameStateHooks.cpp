@@ -4,6 +4,7 @@
 #include "sly/game/HavokMemory.h"
 #include "middleware/havok/hkBaseSystem.h"
 #include "middleware/havok/hkMemory.h"
+#include "middleware/havok/hkWorldComponents.h"
 #include "sly/save/SaveGame.h"
 #include "sly/physics/PhysicsWorld.h"
 #include "sly/components/Binocucom.h"
@@ -331,6 +332,18 @@ public:
 };
 } // namespace
 
+// The game's hkProductFeatures selection: the optional physics components the
+// game links in. Of the seven registrations only the plain and continuous
+// simulations exist in the port; the others (0x0085F3C0, 0x00955694,
+// 0x009DD0EC, 0x008680E0, 0x00987BA4) register agents/serialisation features
+// the port's physics does not have.
+// @func 0x00491678 hkProductFeatures::initialize
+void HavokProductFeaturesInit()
+{
+    hk::registerSimulation();
+    hk::registerContinuousSimulation();
+}
+
 // A 1 MB solver buffer, the default memory system on the game's router, and the
 // base system reporting through HavokReport.
 void HavokReport(const char* message, void* context);
@@ -341,6 +354,8 @@ void PhysicsLevelInit()
         return;
     hk::MemoryRouter* router = hk::MemoryInitUtil::initDefault(&systemAllocator, hk::MemorySystem::FrameInfo(0x100000));
     hk::BaseSystem::init(router, HavokReport, nullptr);
+    // NOTE: on the console hkBaseSystem::init runs this itself.
+    HavokProductFeaturesInit();
 }
 
 // The report function PhysicsLevelInit hands to Havok's base system

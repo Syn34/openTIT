@@ -60,7 +60,7 @@ struct PlannerSettings final : r23::Component {
     // Heap block of the original (+0x24): twelve flags and a word that starts at -1.
     struct Flags {
         uint8_t flags[12] = {};
-        uint8_t field_C = 0;
+        uint8_t field_C = 0;  // set: probes are kept in each space's probe history (debug)
         int32_t field_10 = -1;
     } flags_24;
     float navgraphConnectionDist_28 = -1.0f;

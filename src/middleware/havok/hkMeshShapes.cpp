@@ -462,6 +462,44 @@ thread_local ConvexVerticesShape::FourVectors t_pieceVertices[kMaxPieceBlocks];
 
 } // namespace
 
+CompressedMeshShape::View<std::uint16_t> CompressedMeshShape::Storage::keep(std::vector<std::uint16_t> values)
+{
+    m_buffers.push_back(std::move(values));
+    const std::vector<std::uint16_t>& kept = m_buffers.back();
+    View<std::uint16_t> view;
+    view.data = kept.data();
+    view.size = int(kept.size());
+    view.capacityAndFlags = int(kept.size());
+    return view;
+}
+
+void CompressedMeshShape::takeStorage(std::unique_ptr<Storage> storage)
+{
+    m_storage = std::move(storage);
+    Storage& s = *m_storage;
+    m_materials = s.materials.data();
+    m_materials16 = s.materials16.data();
+    m_materials8 = s.materials8.data();
+    m_transforms = s.transforms.data();
+    m_bigVertices = s.bigVertices.data();
+    m_bigTriangles = s.bigTriangles.data();
+    m_numBigTriangles = int(s.bigTriangles.size());
+    m_chunks = s.chunks.data();
+    m_numChunks = int(s.chunks.size());
+    m_convexPieces = s.convexPieces.data();
+    m_numConvexPieces = int(s.convexPieces.size());
+}
+
+// The storage goes with the shape (the console frees each array in reverse member
+// order, the named materials' strings first).
+// @func 0x0088E358 hkpCompressedMeshShape::~hkpCompressedMeshShape
+// @func 0x0088E350 hkpCompressedMeshShape::~hkpCompressedMeshShape (container thunk)
+CompressedMeshShape::~CompressedMeshShape() = default;
+
+// @func 0x0088DD48 hkpCompressedMeshShape::~hkpCompressedMeshShape (deleting)
+// @func 0x0088DD40 hkpCompressedMeshShape::~hkpCompressedMeshShape (deleting, container thunk)
+void CompressedMeshShape::destroyAndFree(CompressedMeshShape* shape) { delete shape; }
+
 const QsTransform& CompressedMeshShape::transformOf(std::uint16_t index) const
 {
     static const QsTransform identity = [] {

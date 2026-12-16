@@ -34,7 +34,7 @@ public:
     static constexpr std::uint32_t kFlagHasDisabledLargeKeys = 0x40u;
     static constexpr ShapeKey kMaxSmallDisabledKey = 0x24;
 
-    // hkpStaticCompoundShape's set of disabled large keys: whole compound keys, sorted.
+    // hkpShapeKeyTable: the disabled large keys (whole compound keys), sorted.
     class ShapeKeySet {
     public:
         bool contains(ShapeKey key) const;

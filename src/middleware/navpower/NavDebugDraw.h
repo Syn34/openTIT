@@ -48,6 +48,8 @@ void DrawBox(const small3::Mat44& frame, const small3::Mat44& transform, const s
 
 // Draws three axis-aligned lines of half length `halfSize` crossing at `centre`.
 void DrawCross(const small3::Mat44& frame, const Vec3& centre, float halfSize, const Colour& colour);
+// Draws a circle of `radius` in the x/y plane of `transform` (16 segments).
+void DrawCircle(const small3::Mat44& frame, const small3::Mat44& transform, float radius, const Colour& colour);
 // Draws the x, y and z axes (one unit long, in g_axisColours) from `origin`.
 void DrawAxes(const small3::Mat44& frame, const Vec3& origin);
 // NOTE: runtime-initialised NavPower debug colours (0x011ADB20 + 0xA4 / 0xB4 / 0xC4); the

@@ -5,9 +5,13 @@
 // triangles.
 #pragma once
 #include <cstdint>
+#include <deque>
+#include <memory>
+#include <vector>
 
 #include "middleware/havok/hkMath.h"
 #include "middleware/havok/hkShapeContainer.h"
+#include "middleware/havok/hkString.h"
 #include "middleware/havok/hkConvexShape.h"
 
 namespace hk {
@@ -271,6 +275,40 @@ public:
         std::uint16_t transformIndex = 0xFFFF;   // +0x1E
     };
 
+    // hkpNamedMeshMaterial: a mesh material with its name (8 bytes on the console).
+    struct NamedMaterial {
+        std::uint32_t filterInfo = 0;
+        StringPtr name;
+    };
+    // The arrays a built (rather than loaded-in-place) shape owns. The shape's members
+    // above view into them; a loaded image leaves the shape without storage.
+    struct Storage {
+        std::vector<std::uint32_t> materials;
+        std::vector<std::uint16_t> materials16;
+        std::vector<std::uint8_t> materials8;
+        std::vector<QsTransform> transforms;
+        std::vector<Vector4> bigVertices;
+        std::vector<BigTriangle> bigTriangles;
+        std::vector<Chunk> chunks;
+        std::vector<ConvexPiece> convexPieces;
+        std::deque<NamedMaterial> namedMaterials;   // +0xCC
+        // Moves `values` into the storage and returns a view of them (for a chunk's or a
+        // convex piece's vertex / index / strip / welding arrays).
+        View<std::uint16_t> keep(std::vector<std::uint16_t> values);
+
+    private:
+        std::deque<std::vector<std::uint16_t>> m_buffers;
+    };
+
+    CompressedMeshShape() = default;
+    // Frees whatever the shape owns: named materials, convex pieces and chunks with
+    // their arrays, big triangles and vertices, transforms and material tables.
+    ~CompressedMeshShape() override;
+    // The deleting destructor.
+    static void destroyAndFree(CompressedMeshShape* shape);
+    // Makes the shape own `storage` and point its arrays at it.
+    void takeStorage(std::unique_ptr<Storage> storage);
+
     ShapeKey getFirstKey() const override;
     ShapeKey getNextKey(ShapeKey key) const override;
     std::uint32_t getCollisionFilterInfo(ShapeKey key) const override;
@@ -303,6 +341,7 @@ public:
     std::uint16_t m_materialStriding = 0;            // +0xC8
 
 private:
+    std::unique_ptr<Storage> m_storage;
     std::uint32_t convexPiecesId() const { return (1u << (32 - m_bitsPerIndex)) - 1; }
     const Chunk& dataOf(const Chunk& c) const { return c.reference != 0xFFFF ? m_chunks[c.reference] : c; }
     const QsTransform& transformOf(std::uint16_t index) const;

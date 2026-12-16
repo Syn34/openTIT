@@ -49,6 +49,8 @@ struct Statics {
     int32_t timeZoneOffset = 0;
 };
 Statics& GetStatics();
+// The lock guarding the media list (created on first use).
+std::mutex& MediaListLock();
 
 // FIOSInit: validates the parameters, keeps a copy, creates the shared wait
 // objects and marks the library ready. Returns false on a header mismatch.

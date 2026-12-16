@@ -1228,6 +1228,7 @@ AIManager::AIManager()
     knowledge::CreateKnowledgeSystem(new KnowledgeSystemToken());
     new AIAnimClipHolder();
     SetAIProxyPointTable(new AIProxyPointTable(0x200));
+    InstallNavPowerWorld();
     CreateNavManager();
     SetAIPriorityTargets(&priorityTargets);
 }

@@ -1,4 +1,5 @@
 // openTIT - Ape engine platform bring-up.
+#include "crt/libc/SpuPrintf.h"
 #include "ape/sys/ApeJobs.h"
 #include "ape/sys/ApePlatform.h"
 
@@ -103,6 +104,7 @@ bool PlatformSystemInit()
 bool PlatformSystemShutdown()
 {
     ShutdownJobChains();
+    crt::SpuPrintfFinalize();
     plat::Log(plat::LogLevel::Info, "## libgplatformGlobals.pSpurs : ApeSpurs SUCCEEDED ##\n");
     for (uint16_t id : kShutdownModules)
         (void)id;   // nothing to unload on PC

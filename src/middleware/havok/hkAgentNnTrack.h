@@ -84,6 +84,9 @@ void forgetLinkedCollidable(const Collidable& collidable);
 // narrow-phase track per simulation island).
 AgentNnTrack& agentTrackOf(const sly::physics::World* world);
 
+// The collision input new pairs are created with (default dispatcher, world tolerance).
+const CollisionInput& worldCollisionInput();
+
 // hkpWorldAgentUtil::addAgent / removeAgent.
 AgentNnEntry* addAgent(AgentNnTrack& track, LinkedCollidable& a, LinkedCollidable& b);
 void removeAgent(AgentNnTrack& track, AgentNnEntry& entry);

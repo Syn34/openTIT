@@ -7,6 +7,7 @@
 #include <unordered_set>
 
 #include "sly/physics/PhysicsWorld.h"
+#include "middleware/havok/hkMemorySystem.h"
 
 namespace sly::physics {
 
@@ -153,6 +154,16 @@ SimulationIsland* IslandManager::NewIsland()
     return m_islands.back().get();
 }
 
+// The slot is cleared rather than erased so indices of the other islands stay valid.
+// @func 0x0096A7B8 hkpWorldOperationUtil::removeIslandFromDirtyList
+void IslandManager::RemoveIslandFromDirtyList(SimulationIsland* island)
+{
+    if (island->m_dirtyListIndex == -1)
+        return;
+    m_dirtyIslands[size_t(island->m_dirtyListIndex)] = nullptr;
+    island->m_dirtyListIndex = -1;
+}
+
 // @func 0x0096B338 hkpWorldOperationUtil::removeEntityFromIsland
 void IslandManager::RemoveEntityFromIsland(Body* body)
 {
@@ -162,10 +173,7 @@ void IslandManager::RemoveEntityFromIsland(Body* body)
     island->RemoveEntity(body);
     if (!island->m_entities.empty())
         return;
-    if (island->m_dirtyListIndex != -1) {
-        m_dirtyIslands[size_t(island->m_dirtyListIndex)] = nullptr;
-        island->m_dirtyListIndex = -1;
-    }
+    RemoveIslandFromDirtyList(island);
     const auto it = std::find_if(m_islands.begin(), m_islands.end(),
                                  [island](const auto& owned) { return owned.get() == island; });
     if (it != m_islands.end()) {
@@ -336,6 +344,74 @@ std::unordered_map<const World*, std::unique_ptr<IslandManager>>& Registry()
     return registry;
 }
 } // namespace
+
+// @func 0x0096AB18 hkpWorldOperationUtil island sort predicate (first entity uid less)
+bool SimulationIsland::UidLess(const SimulationIsland* a, const SimulationIsland* b)
+{
+    if (!b)
+        return false;
+    if (!a)
+        return true;
+    return a->m_entities.front()->uid < b->m_entities.front()->uid;
+}
+
+// @func 0x009432C0 hkpDefaultWorldMemoryWatchDog::freeHeapMemoryTillRequestedAmountIsAvailable
+void WorldMemoryWatchDog::FreeHeapMemoryTillRequestedAmountIsAvailable(World& world) const
+{
+    auto& memory = hk::MemorySystem::getInstance();
+    IslandManager& islands = IslandsOf(world);
+
+    // Active islands are visited before sleeping ones, both from the back.
+    // NOTE: the console walks its active and inactive island arrays; the PC manager
+    // keeps one list, so it is split by state here.
+    std::vector<SimulationIsland*> order;
+    for (bool active : {true, false})
+        for (auto it = islands.Islands().rbegin(); it != islands.Islands().rend(); ++it)
+            if ((*it)->IsActive() == active)
+                order.push_back(it->get());
+
+    // Pass by pass, remove every body at or above the current level, then drop to
+    // the highest level that was left behind.
+    int level = 127;
+    while (level > 0) {
+        int nextLevel = 0;
+        for (SimulationIsland* island : order) {
+            const std::vector<Body*> entities = island->Entities();   // removal edits the island
+            for (auto it = entities.rbegin(); it != entities.rend(); ++it) {
+                Body* body = *it;
+                if (body->GetWorld() != &world)
+                    continue;   // already taken out; islands catch up at the end of the step
+                if (body->autoRemoveLevel < level) {
+                    nextLevel = std::max<int>(nextLevel, body->autoRemoveLevel);
+                    continue;
+                }
+                world.Remove(body);
+                if (memory.heapCanAllocTotal(m_minHeapMemoryRequired))
+                    return;
+            }
+            if (memory.heapCanAllocTotal(m_minHeapMemoryRequired))
+                return;
+        }
+        // Islands emptied by the removals are gone; collect the order again.
+        order.clear();
+        for (bool active : {true, false})
+            for (auto it = islands.Islands().rbegin(); it != islands.Islands().rend(); ++it)
+                if ((*it)->IsActive() == active)
+                    order.push_back(it->get());
+        level = nextLevel;
+    }
+}
+
+// @func 0x009431EC hkpDefaultWorldMemoryWatchDog::reduceConstraintsInIsland
+void WorldMemoryWatchDog::ReduceConstraintsInIsland(const MemUsageInfo& info, int /*numIterations*/) const
+{
+    SimulationIsland* island = info.largestSimulationIsland;
+    if (!island || island->Entities().empty())
+        return;
+    Body* body = island->Entities().front();
+    if (World* world = island->GetWorld())
+        world->Remove(body);
+}
 
 IslandManager& IslandsOf(World& world)
 {

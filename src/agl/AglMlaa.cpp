@@ -5,6 +5,7 @@
 #include "agl/AglVideo.h"
 #include "agl/gpu/Device.h"
 
+#include <atomic>
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -19,6 +20,7 @@ constexpr uint8_t kDefaultMaxRun = 10;
 constexpr uint32_t kDefaultWorkers = 4;
 
 bool g_mlaaEnabled = false;
+std::atomic<bool> g_mlaaRequested{false};   // 0x01163FC7 (inverted: "already run this frame")
 
 const uint8_t* PixelAt(const uint8_t* image, uint32_t pitch, uint32_t x, uint32_t y)
 {
@@ -280,13 +282,20 @@ bool IsMlaaEnabled()
     return g_mlaaEnabled;
 }
 
-// The console prepares the job for the display buffer just drawn and kicks
-// it, waiting for the previous frame's job first; the PC runs it to the end
-// before the flip.
+void RequestFrameMlaa()
+{
+    g_mlaaRequested = true;
+}
+
+// @func 0x0053C8F8 ApplyMlaaToDisplayBuffer
+// Once per frame (when enabled and asked for): the console waits for the
+// previous frame's job, prepares the job for the display buffer just drawn
+// and kicks it; the PC runs it to the end before the flip.
 void ApplyMlaaToDisplayBuffer(uint32_t displayIndex)
 {
-    if (!g_mlaaEnabled)
+    if (!g_mlaaEnabled || !g_mlaaRequested)
         return;
+    g_mlaaRequested = false;
     const AglSurface* surface = GetBackBufferViews().monoColor[displayIndex & 1];
     if (!surface)
         return;

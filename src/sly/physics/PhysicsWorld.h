@@ -386,6 +386,13 @@ public:
     // (Havok field +0xA6 of hkpRigidBody).
     uint16_t field_A6 = 0;
 
+    // hkpEntity::m_autoRemoveLevel (+0xCC): when the heap runs short, the world's memory
+    // watchdog removes bodies with the highest level first; 0 means never.
+    int8_t autoRemoveLevel = 0;
+    // hkpEntity::m_uid (+0xD0): handed out by the world on add, in add order; sorting
+    // by it keeps callback order independent of memory addresses.
+    uint32_t uid = 0xFFFFFFFFu;
+
 private:
     friend class World;
     ape::Matrix34 m_transform;
@@ -615,6 +622,8 @@ public:
     uint32_t NewCollisionGroup() { return ++m_lastGroup; }
 
     // Advances the simulation: actions, integration, contacts, phantoms.
+    // Runs every action of the world for this step (before integration).
+    void ApplyActions(float dt);
     void Step(float dt);
     // The level's per-frame physics update (0x00345EB8): a character body
     // of this frame's list that moves towards another character body it
@@ -734,6 +743,7 @@ private:
     std::recursive_mutex m_worldLock;
     int m_lockCount = 0;
     uint32_t m_lastGroup = 0;
+    uint32_t m_lastEntityUid = 0;   // hkpWorld::m_lastEntityUid
     uint32_t m_layerMask[32];
     PairFilter m_pairFilter;
     std::vector<std::pair<Body*, ContactSolverHook>> m_solverHooks;

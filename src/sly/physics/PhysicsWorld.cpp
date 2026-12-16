@@ -591,6 +591,7 @@ void World::Add(WorldObject* object)
     object->AddReference();
     if (Body* body = object->AsBody()) {
         m_bodies.push_back(body);
+        body->uid = ++m_lastEntityUid;
         body->Activate();
     } else {
         m_phantoms.push_back(object->AsPhantom());
@@ -775,14 +776,22 @@ void World::SetContactSolverHook(Body* body, ContactSolverHook hook)
         m_solverHooks.emplace_back(body, std::move(hook));
 }
 
+// NOTE: the console walks the actions of the active islands only; the PC world keeps
+// one action list and actions on sleeping bodies are expected to do nothing.
+// @func 0x009435D0 hkpSimulation::applyActions
+void World::ApplyActions(float dt)
+{
+    for (auto& action : m_actions)
+        action->Apply(*this, dt);
+}
+
 void World::Step(float dt)
 {
     if (dt <= 0.0f)
         return;
     m_stepping = true;
 
-    for (auto& action : m_actions)
-        action->Apply(*this, dt);
+    ApplyActions(dt);
 
     // Integration touches only the body itself, so with a level's physics job queue the
     // bodies are integrated in parallel chunks (the console runs its integrate jobs on

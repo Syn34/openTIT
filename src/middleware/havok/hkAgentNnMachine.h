@@ -35,6 +35,7 @@ void agentNnMachineGetAgentType(const CdBody& a, const CdBody& b, const Collisio
                                 int& agentTypeOut, int& isFlippedOut);
 // Forgets the entry's TIM (time -1, zero normal) and tells its agent.
 void agentNnMachineInvalidateTimInAgent(AgentNnEntry& entry, const CollisionInput& input);
+void simulationInvalidateTimVisitor(void* context, AgentNnEntry& entry, const CollisionInput& input);
 // Moves the entry's TIM from oldTime to newTime (a TIM of another time is dropped) and
 // tells its agent.
 void agentNnMachineWarpTimeInAgent(AgentNnEntry& entry, float oldTime, float newTime, const CollisionInput& input);

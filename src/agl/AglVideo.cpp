@@ -376,6 +376,25 @@ void UnbindDisplayTiles()
 {
 }
 
+namespace {
+// Tile (and z-cull) regions of the display surfaces of one output layout.
+void BindLayoutTiles(const AglRenderSurface& backBuffer, bool framePacked)
+{
+    AglBackBufferViews& views = g_backBufferViews;
+    if (framePacked) {
+        BindTiles(views.stereoColor[0], views.stereoColor[1], views.stereoDepth);
+        if (SurfaceAAMode(backBuffer) > 1)
+            BindTiles(views.stereoMsaaColor, nullptr, views.stereoMsaaDepth);
+    } else {
+        BindTiles(views.monoColor[0], views.monoColor[1], views.monoDepth);
+        if (SurfaceAAMode(backBuffer) > 1)
+            BindTiles(views.msaaColor, nullptr, views.msaaDepth);
+    }
+}
+
+uint32_t g_tileRebindCountdown = 0;   // 0x00F671E0
+} // namespace
+
 // @func 0x005312E4 ConfigureVideoOut
 bool ConfigureVideoOut(uint8_t resolution, bool unbindTiles, bool registerBuffers)
 {
@@ -401,17 +420,8 @@ bool ConfigureVideoOut(uint8_t resolution, bool unbindTiles, bool registerBuffer
 
     if (unbindTiles)
         UnbindDisplayTiles();
-    if (registerBuffers) {
-        if (framePacked) {
-            BindTiles(views.stereoColor[0], views.stereoColor[1], views.stereoDepth);
-            if (SurfaceAAMode(*backBuffer) > 1)
-                BindTiles(views.stereoMsaaColor, nullptr, views.stereoMsaaDepth);
-        } else {
-            BindTiles(views.monoColor[0], views.monoColor[1], views.monoDepth);
-            if (SurfaceAAMode(*backBuffer) > 1)
-                BindTiles(views.msaaColor, nullptr, views.msaaDepth);
-        }
-    }
+    if (registerBuffers)
+        BindLayoutTiles(*backBuffer, framePacked);
 
     gpu::Device* device = gpu::GetDevice();
     if (device) {
@@ -465,6 +475,17 @@ void CreateDisplayImages()
     SetDepthImages(out.depthImage, out.eyeDepthImages[0], out.eyeDepthImages[1], nullptr);
 }
 
+// @func 0x007881DC ReleaseTextureImage
+// One image (the AglTextureImage destructor): an image that owns its surface
+// gives it back, then the image memory is freed.
+void ReleaseTextureImage(AglTextureImage& image)
+{
+    if (!image.isView && image.surface)
+        SurfaceRelease(&image.surface);
+    image.surface = nullptr;
+    MemBlockFree(&image.mem);
+}
+
 // Releases an array of texture images, last first: an image that owns its
 // surface gives the surface (tile and memory) back, then the image memory is
 // freed. The console emitted one copy per static image array as its static
@@ -475,13 +496,8 @@ void CreateDisplayImages()
 // @func 0x0054E120 ReleaseTextureImages (g_extraImages)
 void ReleaseTextureImages(AglTextureImage* images, int count)
 {
-    for (int i = count - 1; i >= 0; --i) {
-        AglTextureImage& image = images[i];
-        if (!image.isView && image.surface)
-            SurfaceRelease(&image.surface);
-        image.surface = nullptr;
-        MemBlockFree(&image.mem);
-    }
+    for (int i = count - 1; i >= 0; --i)
+        ReleaseTextureImage(images[i]);
 }
 
 // @func 0x0054E7D8 InitVideoStatics
@@ -741,6 +757,38 @@ void FinishBackBufferResolve()
             backBuffer->field_88 = 1;
     }
     BindBackBufferTargets();
+}
+
+// @func 0x00535D28 ApplyStereoOutputChange
+// Frame end (after pacing): switches the output between 2D and frame packed
+// 3D when the stereo setting no longer matches it. The output is
+// reconfigured for the new layout (tiles released); the layout's tile
+// regions are bound again a frame later. If the switch fails, the setting
+// goes back to the current layout.
+// NOTE: the console first waits for the queued flip (reporting GPU
+// stalls), flips, finishes the GPU and polls the video output until it is
+// ready (giving up after 240 tries, which also cancels the switch);
+// ConfigureVideoOut does the PC's waiting.
+void ApplyStereoOutputChange()
+{
+    AglDisplaySettings& display = GetDisplaySettings();
+    if (!display.stereoAvailable)
+        return;
+    if (IsStereoEnabled() == display.stereoOutput) {
+        if (g_tileRebindCountdown != 0 && --g_tileRebindCountdown == 0)
+            if (AglRenderSurface* backBuffer = GetBackBuffer())
+                BindLayoutTiles(*backBuffer, display.stereoOutput);
+        return;
+    }
+    display.stereoOutput = IsStereoEnabled();
+    const AglVideoOutput& out = GetVideoOutput();
+    const uint8_t resolution = display.stereoOutput ? out.resolution3D : out.resolution2D;
+    if (!ConfigureVideoOut(resolution, true, false)) {
+        display.stereoOutput = !display.stereoOutput;
+        SetStereoEnabled(display.stereoOutput);
+        return;
+    }
+    g_tileRebindCountdown = 1;
 }
 
 } // namespace agl

@@ -27,6 +27,7 @@ void DropReference(RefBlock* block) {
 // @func 0x0062FE3C RefPtr::Release
 // @func 0x006302A8 RefPtr::Release
 // @func 0x00632414 RefPtr::Release
+// @func 0x00638498 RefPtr::Release
 // @func 0x006773F8 RefPtr::Release
 // @func 0x00679348 RefPtr::Release
 // @func 0x00679DC0 RefPtr::Release

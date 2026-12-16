@@ -172,4 +172,15 @@ void Walk(const Area* area, const Vec3& start, const Vec3& direction, uint32_t u
 bool FindNearestWall(const Area* area, const Vec3& point, const spatial::AreaFilter& filter, Vec3& wallPoint,
                      float maxDistance);
 
+// Walks from `start` (clamped onto `area`) in the vertical plane through `direction` (the
+// plane holds the system up vector), area by area, until a wall, an area visited already, an
+// area the filter blocks (only when leaving an unblocked one) or `maxLength` of horizontal
+// distance. `records` (optional) is reset and receives every leg.
+void WalkWithinVerticalPlane(const Area* area, const Vec3& start, const Vec3& direction,
+                             const spatial::AreaFilter& filter, PlaneWalk& walk,
+                             spatial::PodArray<WalkRecord>* records, float maxLength);
+
+// Drops from `areas` (keeping the order) every area carrying visit stamp `stamp`.
+void RemoveVisitedAreas(uint16_t stamp, HeapArray<const Area*>& areas);
+
 }  // namespace navpower::edgewalk

@@ -1147,6 +1147,60 @@ void AglGodRaysEffect::Composite(float intensity)
     SetDefault3DState();
 }
 
+namespace {
+
+// How the desaturation pass is blended over the view (blendModeB).
+void SetDesaturationBlend(uint32_t mode)
+{
+    gpu::CommandList& cmd = Cmd();
+    gpu::BlendFactor dst;
+    gpu::BlendEquation equation = gpu::BlendEquation::Add;
+    switch (mode) {
+    case 2: dst = gpu::BlendFactor::OneMinusSrcAlpha; break;   // alpha blend
+    case 3: dst = gpu::BlendFactor::One; break;                // additive
+    case 4:                                                     // subtract from the view
+        dst = gpu::BlendFactor::One;
+        equation = gpu::BlendEquation::ReverseSubtract;
+        break;
+    default:                                                    // replace
+        cmd.SetBlendEnable(false);
+        return;
+    }
+    cmd.SetBlendEnable(true);
+    cmd.SetBlendFunc(gpu::BlendFactor::SrcAlpha, dst, gpu::BlendFactor::SrcAlpha, dst);
+    cmd.SetBlendEquation(equation, equation);
+}
+
+} // namespace
+
+// @func 0x0053F050 AglDesaturationEffect::Apply
+// One full screen pass. blendModeA picks the pass: 0 monochrome and 1
+// inverted monochrome of a copy of the frame, 2 a flat fill; other values
+// are not supported (the console only notes that once). The tint colour
+// (0..255) and the amount go to vertex constant 1; blendModeB picks how the
+// result is blended over the view.
+void AglDesaturationEffect::Apply()
+{
+    if (!IsActive() || blendModeA > 2)
+        return;
+    const AglPassShaders& shaders = GetPassShaders();
+    const AglTextureImage* frame = nullptr;
+    if (blendModeA == 2) {
+        BindPassPrograms(shaders.fill);
+    } else {
+        frame = CopyFrameToDisplayImage();
+        BindPassPrograms(blendModeA == 0 ? shaders.monochrome : shaders.invMonochrome);
+    }
+    const float params[4] = { color[0] / 255.0f, color[1] / 255.0f, color[2] / 255.0f, amount };
+    Cmd().SetVertexProgramConstants(1, 4, params);
+    SetDesaturationBlend(blendModeB);
+    Begin2DPass(false, 0);
+    if (frame)
+        BindTexture(frame, 0, 1);
+    CommitDrawState();
+    SetDefault3DState();
+}
+
 // @func 0x0053F874 AglDofEffect::Init
 void AglDofEffect::Init()
 {

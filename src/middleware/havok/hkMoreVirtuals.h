@@ -68,6 +68,7 @@ struct hkpMotion {
     // Box-like motions keep a per-axis inverse inertia in body space.
     void getInertiaLocalBox(Matrix3& out) const;
     void getInertiaInvWorldBox(Matrix3& out) const;   // R * diag * R^T
+    void getInertiaWorldBox(Matrix3& out) const;      // R * diag(1 / inverse) * R^T
     void setInertiaLocalBox(const Matrix3& inertia);
     void setInertiaInvLocalBox(const Matrix3& inertiaInv);
     // hkpMotion::setMassInv (the base virtual): the inverse mass lives in w.

@@ -321,6 +321,19 @@ void TargetableA::DrawTail()
     list->EndPrimitive();
 }
 
+namespace {
+// Before a flash hides the targetable: a dead one is shown in full again,
+// then the flash remembers whether it was visible (an inline header helper,
+// kept out of line on the console).
+// @func 0x0074E578 RememberFlashVisibility
+void RememberFlashVisibility(TargetableA& targetable)
+{
+    if (targetable.health <= 0.0f)
+        targetable.SetVisible(true, true, true, true);
+    targetable.flashVisible = (targetable.flags & kEnt_Visible) != 0;
+}
+} // namespace
+
 // @func 0x0018D200 TargetableA::UpdateFade
 void TargetableA::UpdateFade()
 {
@@ -329,7 +342,7 @@ void TargetableA::UpdateFade()
     const bool blinkOff = flashing && std::cos(flashTime * kPi * 2.0f / 0.2f) >= 0.0f;
     if (health > 0.0f && !blinkOff && (flags & kEnt_Visible)) {
         EntityApplyFade(this, flashFade, true);
-        flashVisible = (flags & kEnt_Visible) != 0;
+        RememberFlashVisibility(*this);
         SetVisible(false, true, true, false);
     }
 

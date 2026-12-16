@@ -52,6 +52,9 @@ public:
     bool IsActive() const { return m_active; }
     void SetActive(bool active) { m_active = active; }
     int IndexOf(const Body* body) const;
+    // Island order used when islands are sorted for determinism: by the uid of their
+    // first entity, with missing islands first.
+    static bool UidLess(const SimulationIsland* a, const SimulationIsland* b);
     void AddEntity(Body* body);
     // Takes `body` out (the last entity fills its slot).
     void RemoveEntity(Body* body);
@@ -104,6 +107,8 @@ public:
     void PutIslandOnDirtyList(SimulationIsland* island);
     // The same from a worker thread (under the manager's lock).
     void PutIslandOnDirtyListLocked(SimulationIsland* island);
+    // Drops `island` from the dirty list (its slot is left empty).
+    void RemoveIslandFromDirtyList(SimulationIsland* island);
     // Asks for `island` to be checked for falling apart at the end of the step.
     void RequestSplitCheck(SimulationIsland* island);
     const std::vector<SimulationIsland*>& DirtyIslands() const { return m_dirtyIslands; }
@@ -119,6 +124,30 @@ private:
     std::vector<std::unique_ptr<SimulationIsland>> m_islands;
     std::vector<SimulationIsland*> m_dirtyIslands;   // world +0x40
     std::mutex m_dirtyListLock;                      // world +0xBC
+};
+
+// hkpDefaultWorldMemoryWatchDog: frees heap for the world when an allocation would
+// fail, by taking bodies out of it (those with the highest autoRemoveLevel first).
+class WorldMemoryWatchDog {
+public:
+    // hkpWorldMemoryAvailableWatchDog::MemUsageInfo
+    struct MemUsageInfo {
+        int maxRuntimeBlockSize = 0;
+        int sumRuntimeBlockSize = 0;
+        SimulationIsland* largestSimulationIsland = nullptr;
+    };
+
+    explicit WorldMemoryWatchDog(int minHeapMemoryRequired) : m_minHeapMemoryRequired(minHeapMemoryRequired) {}
+
+    int GetAmountOfFreeHeapMemoryRequested() const { return m_minHeapMemoryRequired; }
+    // Removes bodies from `world` until the heap can hand out the requested amount.
+    void FreeHeapMemoryTillRequestedAmountIsAvailable(World& world) const;
+    // Shrinks the constraint count of the largest island; the default simply takes the
+    // island's first body out of its world.
+    void ReduceConstraintsInIsland(const MemUsageInfo& info, int numIterations) const;
+
+private:
+    int m_minHeapMemoryRequired;   // +0x08
 };
 
 // The islands of `world` (created on first use) and their release when the world goes.

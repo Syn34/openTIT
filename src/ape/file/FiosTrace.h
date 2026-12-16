@@ -30,6 +30,8 @@ void PsarcCompressedCacheHit(int32_t opId, uint64_t offset, uint64_t length, con
 void PsarcDecompressedCacheHit(int32_t opId, uint64_t offset, uint64_t length, const char* path);
 
 // Disk cache events.
+// A cache event without an operation (`event` names it, e.g. "cache-flushall").
+void CacheEvent(const char* cacheId, uint64_t offset, uint64_t length, int32_t index, const char* event);
 void CacheEvict(int32_t opId, uint64_t offset, uint64_t length, const char* cacheId, int32_t index);
 void CacheHit(int32_t opId, uint64_t offset, uint64_t length, const char* cacheId, int32_t index);
 void CachePrefetchHit(int32_t opId, uint64_t offset, uint64_t length, const char* cacheId, int32_t index);

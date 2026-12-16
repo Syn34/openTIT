@@ -1,4 +1,5 @@
 // openTIT - FIOS support layer. See FiosPlatform.h.
+#include <cassert>
 #include "ape/file/FiosPlatform.h"
 
 #include "ape/file/Md5.h"
@@ -195,8 +196,18 @@ void SleepUntil(uint64_t deadlineUsec)
 // @func 0x005E7D34 fios::platform::Object::Object
 Object::Object() : m_stamp(kLive) {}
 
+// @func 0x007B0390 fios::platform::Object::isValid
+bool Object::IsValidObject(const Object* object)
+{
+    return object && uint32_t(object->m_stamp >> 32) == uint32_t(kLive >> 32);
+}
+
 // @func 0x005E7DE0 fios::platform::Object::~Object
-Object::~Object() { m_stamp = kDead; }
+Object::~Object()
+{
+    assert(IsValidObject(this));
+    m_stamp = kDead;
+}
 
 // @func 0x007B0E00 fios::platform::Mutex::isValid
 bool Mutex::IsValidObject(const Mutex* object) { return object && object->IsValid(); }

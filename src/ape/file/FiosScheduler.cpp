@@ -967,14 +967,50 @@ void Scheduler::WaitOp(Op* op)
     m_state->finished.wait(guard, [op] { return op->m_done; });
 }
 
-uint32_t Scheduler::WaitAndDelete(Op* op)
+// @func 0x005F8A38 fios::op::syncWaitAndDelete
+uint32_t Scheduler::WaitAndDelete(Op* op, uint64_t* outFulfilled)
 {
     if (!op)
         return kError_NoMem;
-    WaitOp(op);
-    const uint32_t error = op->Error();
+    const uint32_t error = WaitOps(&op, 1);
+    if (outFulfilled)
+        *outFulfilled = op->FulfilledSize();
     DeleteOp(op);
     return error;
+}
+
+// @func 0x005F8370 fios::op::scanOps
+void Scheduler::ScanOps(Op* const* ops, uint32_t count, uint32_t& done, uint32_t& firstError)
+{
+    done = 0;
+    firstError = kError_None;
+    for (uint32_t i = 0; i < count; ++i) {
+        const Op* op = ops[i];
+        if (!op || !op->m_done)
+            continue;
+        ++done;
+        if (firstError == kError_None && op->m_error != kError_None)
+            firstError = op->m_error;
+    }
+}
+
+// @func 0x005F886C fios::op::wait
+uint32_t Scheduler::WaitOps(Op* const* ops, uint32_t count, uint64_t timeoutUsec)
+{
+    if (!ops || !count)
+        return kError_NoMem;
+    uint32_t done = 0;
+    uint32_t firstError = kError_None;
+    std::unique_lock<std::mutex> guard(m_state->lock);
+    auto allDone = [&] {
+        ScanOps(ops, count, done, firstError);
+        return done >= count;
+    };
+    if (timeoutUsec == 0)
+        m_state->finished.wait(guard, allDone);
+    else
+        m_state->finished.wait_for(guard, std::chrono::microseconds(timeoutUsec), allDone);
+    return done >= count ? firstError : kError_Timeout;
 }
 
 // @func 0x005FCA64 fios::scheduler::cancelOpInternal

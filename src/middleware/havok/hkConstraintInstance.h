@@ -137,6 +137,7 @@ private:
     friend void fireConstraintBroken(const ConstraintBrokenEvent& event);
     friend void removeConstraintImmediately(WorldLink*, ConstraintInstanceImpl*, bool);
     friend void addConstraintToOwner(WorldLink*, ConstraintInstanceImpl*);
+    friend ConstraintInstanceImpl* addConstraintImmediately(WorldLink*, ConstraintInstanceImpl*, bool);
     friend void removeConstraintFromOwner(WorldLink*, ConstraintInstanceImpl*);
     friend void addConstraintToCriticalLockedIsland(WorldLink*, ConstraintInstanceImpl*);
     friend void removeConstraintFromCriticalLockedIsland(WorldLink*, ConstraintInstanceImpl*);
@@ -184,6 +185,11 @@ void removeConstraintImmediately(WorldLink* world, ConstraintInstanceImpl* const
 void addConstraintToOwner(WorldLink* world, ConstraintInstanceImpl* constraint);
 // hkpWorldConstraintUtil::removeConstraintImmediately: the reverse; drops the reference.
 void removeConstraintFromOwner(WorldLink* world, ConstraintInstanceImpl* constraint);
+
+// hkpWorldOperationUtil::addConstraintImmediately: addConstraintToOwner inside a critical
+// section, the added callbacks when asked, and the pending operations run at the end.
+ConstraintInstanceImpl* addConstraintImmediately(WorldLink* world, ConstraintInstanceImpl* constraint,
+                                                 bool fireCallbacks);
 
 // hkpWorldOperationUtil::add/removeConstraintFromCriticalLockedIsland: the same plus the
 // world's and the constraint's own added / removed callbacks.

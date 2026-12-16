@@ -60,6 +60,9 @@ public:
     // Releases the main thread's router and every heap; returns failure when memory
     // was still in use. `flags` selects which parts to quit (3 = everything).
     virtual Result mainQuit(int flags = 3) { (void)flags; return kSuccess; }
+    // Whether the heap could hand out `numBytes` more in total (a system without a soft
+    // limit always can).
+    virtual bool heapCanAllocTotal(int numBytes) { (void)numBytes; return true; }
 
     // The process-wide memory system (hkMemorySystem::s_instance).
     static MemorySystem& getInstance();
@@ -92,7 +95,7 @@ public:
 
     Result setHeapSoftLimit(int numBytes);
     int getHeapSoftLimit() const;
-    bool heapCanAllocTotal(int numBytes);
+    bool heapCanAllocTotal(int numBytes) override;
     Result walkMemory(HeapExtendedInterface::MemoryWalkCallback callback, void* param);
     void garbageCollectThread(MemoryRouter& router) override;
     void garbageCollectShared() override;

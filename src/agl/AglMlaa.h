@@ -80,5 +80,9 @@ MlaaHandler& GetMlaaHandler();
 void SetMlaaEnabled(bool enabled);
 bool IsMlaaEnabled();
 void ApplyMlaaToDisplayBuffer(uint32_t displayIndex);
+// Asks for the pass on the frame being drawn (a view marked with
+// AglRenderTarget::postAntialias was drawn); ApplyMlaaToDisplayBuffer runs
+// it once and clears the request.
+void RequestFrameMlaa();
 
 } // namespace agl

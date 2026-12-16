@@ -389,6 +389,26 @@ void AglShadowMapBase::DrawCasters() const
     }
 }
 
+namespace {
+// @func 0x005393FC DrawCasterSubMesh
+// One caster part through the shadow path: its programs and vertex arrays,
+// then the draw. NOTE: the console also uploads the part's bone palette
+// (registers 0x40.., three rows per bone) here; the PC sets the palette per
+// record (SetDrawBonePalette).
+void DrawCasterSubMesh(const AglSubMesh& mesh)
+{
+    gpu::CommandList& cmd = Cmd();
+    AglShadowMapBase::BindCasterPrograms(&mesh);
+    BindVertexArrays(mesh.vertexDecl, mesh.vertices.Ptr());
+    CommitFragmentProgram();
+    const auto prim = static_cast<gpu::PrimitiveType>(mesh.primitive);
+    if (mesh.indexCount == 0)
+        cmd.DrawArrays(prim, 0, mesh.vertexCount);
+    else
+        cmd.DrawIndexArray(prim, mesh.indexCount, static_cast<gpu::IndexType>(mesh.field_3C), mesh.indices.Ptr());
+}
+} // namespace
+
 // @func 0x0058D088 AglShadowMapBase::DrawCasterRecords
 // NOTE: the console builds one render item from the shadow mesh's first
 // part and draws it once per casting material (from the last part to the
@@ -419,15 +439,7 @@ void AglShadowMapBase::DrawCasterRecords() const
             const AglTopology::MeshEntry& entry = mesh.meshes[part];
             if (!entry.material || !(entry.material->flags & AglMaterial::kFlag_10) || !entry.mesh)
                 continue;
-            BindCasterPrograms(entry.mesh);
-            BindVertexArrays(entry.mesh->vertexDecl, entry.mesh->vertices.Ptr());
-            CommitFragmentProgram();
-            const auto prim = static_cast<gpu::PrimitiveType>(entry.mesh->primitive);
-            if (entry.mesh->indexCount == 0)
-                cmd.DrawArrays(prim, 0, entry.mesh->vertexCount);
-            else
-                cmd.DrawIndexArray(prim, entry.mesh->indexCount, static_cast<gpu::IndexType>(entry.mesh->field_3C),
-                                   entry.mesh->indices.Ptr());
+            DrawCasterSubMesh(*entry.mesh);
         }
     }
 }

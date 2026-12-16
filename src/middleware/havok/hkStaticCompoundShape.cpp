@@ -364,7 +364,7 @@ bool StaticCompoundShape::isShapeKeyEnabled(int instanceIndex, ShapeKey childKey
     return true;
 }
 
-// @func 0x009BE998 hkpStaticCompoundShape disabled-large-keys set lookup
+// @func 0x009BE998 hkpShapeKeyTable::exists
 bool StaticCompoundShape::ShapeKeySet::contains(ShapeKey key) const
 {
     return std::binary_search(m_keys.begin(), m_keys.end(), key);

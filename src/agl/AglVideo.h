@@ -146,6 +146,9 @@ void UnbindDisplayTiles();
 // buffers of the current layout with the device. Returns false when the
 // output cannot be configured.
 bool ConfigureVideoOut(uint8_t resolution, bool unbindTiles, bool registerBuffers);
+// Switches the output between 2D and frame packed 3D when the stereo
+// setting changed (once per frame, after the flip).
+void ApplyStereoOutputChange();
 // Texture images of the display surfaces.
 void CreateDisplayImages();
 // Releases 'count' texture images (and the surfaces they own), last first.

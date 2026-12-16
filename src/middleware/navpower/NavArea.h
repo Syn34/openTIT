@@ -268,8 +268,8 @@ using PlanLayer = spatial::SpaceGraphs;
 // 32 plan layers, the custom link types registered with them and the space's obstacles.
 // Created for every new space by PlannerSettings::Notify.
 struct PlanLayerTable : SpaceModule {
-    // Ring of 12-byte nodes on its own pool (planner +0x9C). NOTE: what it queues is not
-    // known yet; the constructor only sets it up.
+    // Debug probe history (planner +0x9C): ring of 12-byte nodes on its own pool, each
+    // holding a probe::ProbeTrace*, newest first (see probe::RecordProbeTrace).
     struct PendingRing {
         struct Node {
             uint32_t value_0;

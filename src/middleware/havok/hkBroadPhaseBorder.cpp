@@ -5,6 +5,8 @@
 #include "middleware/havok/hkWorldListeners.h"
 #include "sly/physics/PhysicsWorld.h"
 
+#include <algorithm>
+
 namespace hk {
 
 // Drops the six border phantoms, then frees the list of exiting entities.
@@ -119,6 +121,52 @@ void BroadPhaseBorder::maxPositionExceededCallback(sly::physics::Body* body)
     case Behaviour::DoNothing:
         break;
     }
+}
+
+namespace {
+// @func 0x00940B54 hkpBroadPhaseBorder entity sort predicate (entity uid less)
+// @func 0x00949B64 hkpContinuousSimulation entity sort predicate (same comparison, hkBool result)
+bool entityUidLess(const sly::physics::Body* a, const sly::physics::Body* b) { return a->uid < b->uid; }
+
+// @func 0x00942020 hkAlgorithm::quickSortRecursive<hkpEntity*> (by entity uid)
+void sortByUid(sly::physics::Body** first, sly::physics::Body** last) { std::sort(first, last, entityUidLess); }
+} // namespace
+
+// NOTE: the console also removes the phantoms from the world in one batch and
+// unregisters itself as their overlap listener; the port's border phantoms are
+// opaque references that never enter the sly::physics world.
+// @func 0x0094074C hkpBroadPhaseBorder::deactivate
+void BroadPhaseBorder::deactivate()
+{
+    if (!m_world)
+        return;
+    for (const ReferencedObject*& phantom : m_phantoms) {
+        if (phantom) {
+            phantom->removeReference();
+            phantom = nullptr;
+        }
+    }
+    worldDeletedCallback(m_world);
+    m_world = nullptr;
+}
+
+// @func 0x00942780 hkpBroadPhaseBorder::postSimulationCallback
+void BroadPhaseBorder::postSimulationCallback(sly::physics::World* /*world*/)
+{
+    if (m_entitiesExitingBroadPhase.size() == 0)
+        return;
+    sortByUid(m_entitiesExitingBroadPhase.begin(), m_entitiesExitingBroadPhase.end());
+    for (sly::physics::Body* body : m_entitiesExitingBroadPhase)
+        maxPositionExceededCallback(body);
+    for (sly::physics::Body* body : m_entitiesExitingBroadPhase)
+        body->RemoveReference();
+    m_entitiesExitingBroadPhase.clear();
+}
+
+// @func 0x00942778 hkpBroadPhaseBorder::postSimulationCallback (thunk via world post-simulation listener)
+void BroadPhaseBorder::postSimulationCallbackFromBase(WorldPostSimulationListener* base, sly::physics::World* world)
+{
+    static_cast<BroadPhaseBorder*>(base)->postSimulationCallback(world);
 }
 
 } // namespace hk

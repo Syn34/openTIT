@@ -3,6 +3,8 @@
 // manager factories and the entity-entity broad-phase listener. Only their construction
 // and the state they keep are modelled; the stepping itself lives in sly::physics::World.
 #pragma once
+#include <functional>
+#include <vector>
 
 #include "middleware/havok/hkBroadPhaseListeners.h"
 #include "middleware/havok/hkReferencedObject.h"
@@ -11,11 +13,22 @@
 
 namespace sly::physics {
 class World;
+class WorldMemoryWatchDog;
 } // namespace sly::physics
 
 namespace hk {
 
 struct WorldListenerLists;
+
+// hkStepInfo: one step's time window.
+struct StepInfo {
+    float startTime = 0.0f;
+    float endTime = 0.0f;
+    float deltaTime = 0.0f;
+    float invDeltaTime = 0.0f;
+};
+struct CollisionInput;
+class AgentNnTrack;
 
 // hkpSimulation: the single-threaded step driver.
 class Simulation : public ReferencedObject {
@@ -23,24 +36,68 @@ public:
     explicit Simulation(sly::physics::World* world);
 
     // hkpStepResult
-    enum StepResult : std::uint32_t { StepSuccess = 0 };
+    enum StepResult : std::uint32_t {
+        StepSuccess = 0,
+        StepMemoryFailureBeforeIntegration = 1,
+        StepMemoryFailureDuringCollide = 2,
+        StepMemoryFailureDuringToiSolve = 3,
+    };
+    // The three stages of a step. The port's sly::physics::World does the actual
+    // integration and collision work, so the base stages only report success.
+    virtual StepResult integrate() { return StepSuccess; }
+    // hkpSimulation::collide: runs the discrete collision stage over this step's window
+    // (the PSI step, or the window from the frame time to the PSI time when it resumes
+    // after a TOI memory failure). Under out-of-memory it keeps the stage's failure;
+    // a collide that is resumed after its own failure finishes the step (advances the
+    // PSI time, fires post-collide) before reporting success.
+    virtual StepResult collide();
+    // The collision work proper (hkpSimulation vslot 0x48); the port's world collides
+    // bodies itself, so the base does nothing.
+    virtual void collideInternal(const StepInfo& stepInfo) {}
+    // Runs the remaining stages of a step, resuming at the stage that failed last time
+    // (m_previousStepResult). When a stage fails for lack of memory and the world has a
+    // memory watchdog, it tries to recover and finish the step; returns the final result.
+    StepResult stepDeltaTime();
+    // hkpWorldMemoryUtil::tryToRecoverFromMemoryErrors: up to ten times, lets the
+    // watchdog free heap, clears the out-of-memory state and re-runs the failed stage.
+    void tryToRecoverFromMemoryErrors();
     // Moves the frame time up to the physics time (or to the time the caller asked to
     // simulate until, when that is earlier; a target within the snap distance of the
     // physics time is taken as reached). Once the target is reached, the world's
     // post-simulation listeners are told.
-    StepResult advanceTime();
+    virtual StepResult advanceTime();
+    // Snaps a simulate-until target that lies within m_frameMarkerPsiSnap of the physics
+    // time onto it, then returns the time the frame may advance to: the physics time,
+    // or the target when one is set and it is earlier.
+    float snapSimulateTimeAndGetTimeToAdvanceTo();
+
+    // hkpSimulation::create: marks the hkpSimulation component used and makes the
+    // world's single-threaded simulation.
+    static Simulation* create(sly::physics::World* world);
 
     std::uint32_t m_determinismCheckFrameCounter = 0;
     sly::physics::World* m_world = nullptr;
     std::uint8_t m_lastProcessingStep = 1;    // INTEGRATE
     float m_currentTime = 0.0f;
     float m_currentPsiTime = 0.0f;
+    float m_physicsDeltaTime = 1.0f / 60.0f;  // +0x1C
     float m_simulateUntilTime = -1.0f;        // no limit
     float m_frameMarkerPsiSnap = 1.0e-4f;
     std::uint32_t m_previousStepResult = 0;   // HK_STEP_RESULT_SUCCESS
     // The world's listener lists (the console reaches them through its hkpWorld).
     WorldListenerLists* m_listeners = nullptr;
+    // NOTE: hkpWorld::m_memoryWatchDog (+0x50) on the console; kept here because the
+    // port's world has no Havok-side slot for it.
+    const sly::physics::WorldMemoryWatchDog* m_memoryWatchDog = nullptr;
 };
+
+// The factories hkpWorld uses to make its simulation. A simulation type's
+// registerSelf() links its optional component in and installs its factory.
+using SimulationFactory = Simulation* (*)(sly::physics::World* world, int toiEventQueueSize);
+extern SimulationFactory g_createSimulation;            // hkpSimulation
+extern SimulationFactory g_createContinuousSimulation;  // hkpContinuousSimulation
+void registerSimulation();
+void registerContinuousSimulation();
 
 // hkpDefaultWorldMaintenanceMgr: rebases the simulation clock before float precision
 // runs out (it resets time once it passes the maximum).
@@ -49,6 +106,26 @@ public:
     DefaultWorldMaintenanceMgr();
     // Starts the world's clock at the minimum allowed time.
     void init(Simulation& simulation) const;
+
+    // The time state of one world that a clock rebase has to move.
+    struct WorldClock {
+        Simulation* simulation = nullptr;
+        StepInfo* dynamicsStepInfo = nullptr;          // hkpWorld::m_dynamicsStepInfo
+        StepInfo* collisionStepInfo = nullptr;         // copy in hkpProcessCollisionInput
+        const CollisionInput* collisionInput = nullptr;
+        std::vector<AgentNnTrack*> activeIslandTracks; // agent tracks of the active islands
+        std::vector<float*> activeEntityTimes;         // swept-transform times of their bodies
+        // Splits the islands marked for a split check (the port's IslandManager::Update).
+        std::function<void()> splitIslands;
+    };
+
+    // resetWorldTime: once the frame start passes the maximum, restarts the world's step
+    // window at the minimum allowed time (keeping its length) and shifts every stored
+    // time by the same amount: simulation clocks, body swept-transform times, agent TOI
+    // state and pending simulate-until target. `frameStepInfo` receives the new window.
+    void resetWorldTime(WorldClock& world, StepInfo& frameStepInfo) const;
+    // performMaintenance: splits islands, then resets the time if needed.
+    void performMaintenance(WorldClock& world, StepInfo& frameStepInfo) const;
 
     float m_minAllowedTimeValue;
     float m_maxAllowedTimeValue;
@@ -83,6 +160,39 @@ public:
 
     int m_scratchPadSize = 0;   // +0x08 what the last begin actually got
     int m_scratchPadCapacity;   // +0x0C
+};
+
+// hkpContinuousSimulation: the simulation with continuous (time-of-impact) collision
+// handling. Besides the plain step driver it owns a TOI resource manager and the queue
+// of TOI events found during a step.
+class ContinuousSimulation : public Simulation {
+public:
+    // hkpToiEvent: a time of impact found between two bodies during the step.
+    struct ToiEvent {
+        float time = 0.0f;
+        float separatingVelocity = 0.0f;
+        bool useSimpleHandling = false;
+        void* entities[2] = {nullptr, nullptr};
+        float contactPosition[4] = {};
+        float contactNormal[4] = {};      // w = distance
+        void* contactMgr = nullptr;
+    };
+
+    // `toiEventQueueSize` is hkpWorldCinfo::m_sizeOfToiEventQueue: the queue is reserved
+    // up front so a step never grows it.
+    ContinuousSimulation(sly::physics::World* world, int toiEventQueueSize);
+    ~ContinuousSimulation() override;
+    static void destroyAndFree(ContinuousSimulation* simulation);
+    // hkpContinuousSimulation::create: marks the component used and makes the simulation.
+    static Simulation* create(sly::physics::World* world, int toiEventQueueSize);
+    // Shifts the pending TOI events by `warpDeltaTime` when the world rebases its clock.
+    void warpTime(float warpDeltaTime);
+
+    std::vector<ToiEvent> m_toiEvents;                       // +0x30
+    // NOTE: an hkPointerMap on the console; only membership matters.
+    std::vector<void*> m_entitiesNeedingPsiCollisionDetection; // +0x3C
+    DefaultToiResourceMgr* m_toiResourceMgr = nullptr;       // +0x48
+    bool m_toiResourceMgrOwned = true;                       // NOTE: +0x4C counter on the console
 };
 
 // hkpSimpleConstraintContactMgr::Factory / hkpReportContactMgr::Factory: create the

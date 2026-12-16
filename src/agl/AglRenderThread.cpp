@@ -593,8 +593,7 @@ namespace {
 // previous flip must have been shown, the GPU frame time is measured, the
 // new frame is flipped, the frame rate is held to the frame interval and
 // the measured frame time published for the next frame.
-// NOTE: after pacing the console also applies pending video/stereo mode
-// changes (0x00535D28), which the PC display does not have.
+// After pacing, a pending switch between 2D and 3D output is applied.
 void EndDisplayFrame()
 {
     if (!g_display.frameSubmitted)
@@ -611,6 +610,7 @@ void EndDisplayFrame()
 
     FlipDisplayBuffer();
     PaceToFrameInterval();
+    ApplyStereoOutputChange();
     PublishMeasuredFrameTime();
 }
 

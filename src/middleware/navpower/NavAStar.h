@@ -54,4 +54,24 @@ void FloodFillAreas(const area::Area* start, const PathCostSample& cost, int32_t
 r13::CopiedWordArray* PlanAreaPath(spatial::SpaceGraphs& layer, const Vec3& from, const area::Area* start, const Vec3& to,
                                    const area::Area* goal, const PathCostSample& cost, const bool& tryCorridor);
 
+// One goal of a multi-goal search (0x2C bytes in the original).
+struct MultiGoalRecord {
+    Vec3 position_0;             // goal point (space local)
+    const area::Area* area_C;    // area holding it
+    int32_t index_10;            // index of the client's goal
+    bool reached_14 = false;
+    float cost_18 = 0;           // path cost (distance units) when reached
+    HeapArray<const area::Area*> path_1C{};  // area chain start first (when paths are generated)
+};
+// Cost of the last stretch into `goal` at `goalPos`: from the start point when the goal area
+// is the start area, otherwise the search cost of the area before it plus the walk from its
+// centre (both in distance units, scaled by the traversal class).
+float GoalArrivalCost(const Vec3& startPos, const area::Area* start, const Vec3& goalPos, const area::Area* goal,
+                      const small3::SampleOut& params);
+// Dijkstra search from `start` (entered at `startPos`) until every goal area is reached (or
+// the cost cap of `cost`); fills reached_14 / cost_18 and, with `generatePaths`, path_1C of
+// every goal.
+void SearchToMultipleGoals(const Vec3& startPos, const area::Area* start, const PathCostSample& cost,
+                           bool generatePaths, spatial::PodArray<MultiGoalRecord>& goals);
+
 }  // namespace navpower::r23

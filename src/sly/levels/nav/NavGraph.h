@@ -81,6 +81,9 @@ public:
 NavPowerInterface& NavPower();
 // Installs the NavPower binding (null restores the inert default).
 void SetNavPower(NavPowerInterface* navPower);
+// Installs the binding that starts/stops the NavPower system (planner,
+// navigator and mover modules) with the nav manager (NavPowerWorld.cpp).
+void InstallNavPowerWorld();
 
 // Jump link created from a "SAINavJumpLink_" level object (0x38 bytes).
 struct NavJumpLink {
