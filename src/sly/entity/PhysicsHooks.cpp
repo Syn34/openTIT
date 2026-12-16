@@ -240,7 +240,10 @@ void RigidBodySetFilterGroup(void* body, uint32_t collisionGroup)
         RigidBodySetFilterInfo(b, physics::MakeFilterInfo(physics::FilterLayer(b->FilterInfo()), collisionGroup));
 }
 
-// The PC world has no constraints.
+// NOTE: the console's callers release the body's constraint references
+// here; PC constraints are owned by the world and dropped with the body, so
+// none are reported (ActorEntity::OnSwingPush walks the physics::Body's
+// constraints directly).
 int RigidBodyConstraintCount(void* body) { (void)body; return 0; }
 void* RigidBodyConstraint(void* body, int index) { (void)body; (void)index; return nullptr; }
 
@@ -297,11 +300,6 @@ bool RigidBodySweep(void* body, const ape::Matrix34& from, const ape::Vec3& to, 
     return fraction < 1.0f;
 }
 
-void PhysicsAddAction(void* action)
-{
-    if (action)
-        physics::EnsureWorld().AddAction(static_cast<physics::Action*>(action));
-}
 
 // hkpRigidBody::getMotionType (the motion type byte of the motion, +0xE0 +0x08).
 // @func 0x0077CF60 RigidBodyMotionType
@@ -1046,12 +1044,74 @@ void RigidBodySetProperty(void* body, uint32_t key, uintptr_t value)
         static_cast<physics::WorldObject*>(body)->SetProperty(key, value);
 }
 
-// TODO(0x008FFEA0 physical entity actions): the two action classes (vtables
-// 0x00B1388C / 0x00B138B8) are not identified; no action is made.
-void* PhysicalEntityCreateAction(void* body, void* owner, int kind)
+namespace {
+
+// What a body force action and the world's step object share: the step
+// object may be deleted by the world (level teardown) before the game
+// releases the action.
+struct BodyForceState {
+    void* body = nullptr;
+    std::function<ape::Vec3()> force;
+    physics::World* world = nullptr;      // world the step object is in
+    physics::Action* step = nullptr;      // that step object
+};
+
+class BodyForceStep : public physics::Action {
+public:
+    explicit BodyForceStep(std::shared_ptr<BodyForceState> state) : m_state(std::move(state)) {}
+    ~BodyForceStep() override
+    {
+        m_state->world = nullptr;
+        m_state->step = nullptr;
+    }
+    void Apply(physics::World& world, float dt) override
+    {
+        physics::Body* body = ToBody(m_state->body);
+        if (!body || body->GetWorld() != &world || !m_state->force)
+            return;
+        RigidBodyActivate(m_state->body);
+        RigidBodyApplyForce(m_state->body, dt, m_state->force());
+    }
+
+private:
+    std::shared_ptr<BodyForceState> m_state;
+};
+
+struct BodyForceAction {
+    std::shared_ptr<BodyForceState> state;
+};
+
+} // namespace
+
+void* CreateBodyForceAction(void* body, std::function<ape::Vec3()> force)
 {
-    (void)body; (void)owner; (void)kind;
-    return nullptr;
+    auto* action = new BodyForceAction;
+    action->state = std::make_shared<BodyForceState>();
+    action->state->body = body;
+    action->state->force = std::move(force);
+    return action;
+}
+
+void PhysicsReleaseAction(void* action)
+{
+    auto* owned = static_cast<BodyForceAction*>(action);
+    if (!owned)
+        return;
+    if (owned->state->world)
+        owned->state->world->RemoveAction(owned->state->step);   // deletes the step object
+    delete owned;
+}
+
+void PhysicsAddAction(void* action)
+{
+    auto* owned = static_cast<BodyForceAction*>(action);
+    if (!owned || owned->state->world)
+        return;
+    physics::World& world = physics::EnsureWorld();
+    auto* step = new BodyForceStep(owned->state);
+    owned->state->world = &world;
+    owned->state->step = step;
+    world.AddAction(step);
 }
 
 void* LaserFieldCreateBody(const ape::Vec3& halfExtents, const ape::Vec3& rotation, const ape::Vec3& offset)

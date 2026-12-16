@@ -151,4 +151,27 @@ void findClosestPlanePair(const ConvexPolytope& a, const ConvexPolytope& b,
                           Vector4& separatingPlane, const ConvexPolytope::Face*& faceA,
                           const ConvexPolytope::Face*& faceB);
 
+// Shortest escape out of the union of up to two overlapping Minkowski differences: the
+// smallest translation of A that leaves it overlapping none of the children B[i]. The
+// escape point is either on a face of one child's polytope outside the others, or on the
+// line where a face plane of each child meets (findClosestPlanePair). Each child's polytope
+// is grown along the faces involved until the support mapping adds nothing beyond
+// `epsilon`.
+struct UnionPenetrationResult {
+    static constexpr int kMaxChildren = 2;
+    Vector4 normal;          // unit escape direction
+    float depth = 0.0f;      // escape distance
+    int numChildren = 0;
+    // Per child: the face of its polytope nearest the escape point (null when the child
+    // does not bound it) and the barycentric weights of the escape point projected onto it.
+    const ConvexPolytope::Face* face[kMaxChildren] = {};
+    Vector4 weights[kMaxChildren];
+    bool converged = false;
+};
+
+bool solveUnionPenetration(const MinkowskiSupport* const* supports,
+                           const ConvexPolytope::Vertex* const* starts, const int* numStarts,
+                           int numChildren, float epsilon, ConvexPolytope* polytopes,
+                           UnionPenetrationResult& result);
+
 } // namespace hk

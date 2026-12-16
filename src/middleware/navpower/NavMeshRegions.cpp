@@ -1,5 +1,8 @@
 // Region labelling of the edge mesh built while carving obstacles into a graph.
-// NOTE: the mesh records are only partly known; the views below name what is used here.
+// NOTE: views of the carving mesh (spatial::HalfEdgeMesh): "MeshFace" is a vertex
+// (spatial::PointNode: edge_14, flags_18) and "MeshEdge" a half-edge (spatial::TrackingRecord:
+// head vertex +8, twin +0xC, cycle link +0x14, flags +0x48), so a region is a connected set
+// of vertices (see HalfEdgeMesh::SeparatePinnedStitches).
 #include <cstdint>
 #include <vector>
 

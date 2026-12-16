@@ -489,4 +489,154 @@ bool solvePenetration(const MinkowskiSupport& support, const ConvexPolytope::Ver
     return true;
 }
 
+namespace {
+
+// True when `point` is strictly inside the polytope (behind every live face).
+bool isInside(const ConvexPolytope& p, const Vector4& point, float tolerance)
+{
+    for (int i = 0; i < p.numFaces; ++i) {
+        const ConvexPolytope::Face& f = p.faces[i];
+        if (f.distance != FLT_MAX && f.normal.dot3(point) - f.distance > -tolerance)
+            return false;
+    }
+    return true;
+}
+
+bool isInsideAnyOther(const ConvexPolytope* polytopes, int count, int self, const Vector4& point,
+                      float tolerance)
+{
+    for (int j = 0; j < count; ++j)
+        if (j != self && isInside(polytopes[j], point, tolerance))
+            return true;
+    return false;
+}
+
+bool projectsInsideFace(const ConvexPolytope::Face& f, Vector4& weights)
+{
+    weights = TriangleUtil::calcBarycentricCoordinates(
+        f.normal * f.distance, f.edges[0].vertex->position, f.edges[1].vertex->position,
+        f.edges[2].vertex->position);
+    constexpr float kSlack = -1e-4f;
+    return weights.x >= kSlack && weights.y >= kSlack && weights.z >= kSlack;
+}
+
+// Pushes the polytope out along `face` if the shape reaches further; false when the face
+// already lies on the true surface (or the polytope cannot grow any more).
+bool expandAlong(const MinkowskiSupport& support, ConvexPolytope& p, ConvexPolytope::Face* face,
+                 float epsilon)
+{
+    ConvexPolytope::Vertex next;
+    setSupportVertex(support, face->normal, next);
+    if (next.position.dot3(face->normal) - face->distance <= epsilon)
+        return false;
+    return p.addVertex(face, next) == ConvexPolytope::kExpandOk;
+}
+
+} // namespace
+
+// @func 0x009AD5D0 hkpGskUtil::solveUnionPenetration
+// NOTE: the console takes shape A, the child shapes, their GSK caches and the B-to-A
+// transform and builds one 0x3090-byte polytope context per child in LIFO memory
+// (children beyond two are ignored); afterwards it writes each child's final face back as
+// its GSK simplex. The port takes Minkowski support adapters and start simplices and
+// returns the faces; the search (single-face candidates outside the other polytopes,
+// plane-pair candidates, growth along the winning faces) is a fresh implementation.
+bool solveUnionPenetration(const MinkowskiSupport* const* supports,
+                           const ConvexPolytope::Vertex* const* starts, const int* numStarts,
+                           int numChildren, float epsilon, ConvexPolytope* polytopes,
+                           UnionPenetrationResult& result)
+{
+    constexpr int kMaxIterations = 64;
+    result = UnionPenetrationResult{};
+    const int n = numChildren < UnionPenetrationResult::kMaxChildren
+                      ? numChildren : UnionPenetrationResult::kMaxChildren;
+    if (n <= 0)
+        return false;
+    result.numChildren = n;
+
+    for (int c = 0; c < n; ++c) {
+        ConvexPolytope& p = polytopes[c];
+        p.numVertices = p.numFaces = p.numRemovedFaces = 0;
+        p.planeTolerance = 0.0f;
+        p.minVisibleDistance = FLT_MAX;
+        int count = numStarts[c] < 0 ? 0 : (numStarts[c] > 4 ? 4 : numStarts[c]);
+        for (int i = 0; i < count; ++i)
+            p.vertices[i] = starts[c][i];
+        if (count == 0)
+            setSupportVertex(*supports[c], Vector4{1, 0, 0, 0}, p.vertices[count++]);
+        if (!buildTetrahedron(*supports[c], p.vertices, count))
+            return false;
+        p.numVertices = 4;
+        p.initTetrahedron();
+    }
+
+    ConvexPolytope::Face* bestFace[UnionPenetrationResult::kMaxChildren] = {};
+    Vector4 bestPoint;
+    for (int iteration = 0; iteration < kMaxIterations; ++iteration) {
+        float bestDistance = FLT_MAX;
+        for (int c = 0; c < n; ++c)
+            bestFace[c] = nullptr;
+
+        // Escape points on a single child's surface.
+        for (int c = 0; c < n; ++c) {
+            ConvexPolytope& p = polytopes[c];
+            for (int i = 0; i < p.numFaces; ++i) {
+                ConvexPolytope::Face& f = p.faces[i];
+                if (f.distance == FLT_MAX || f.distance >= bestDistance)
+                    continue;
+                Vector4 w;
+                const Vector4 point = f.normal * f.distance;
+                if (!projectsInsideFace(f, w) || isInsideAnyOther(polytopes, n, c, point, epsilon))
+                    continue;
+                bestDistance = f.distance;
+                bestPoint = point;
+                for (int k = 0; k < n; ++k)
+                    bestFace[k] = k == c ? &f : nullptr;
+            }
+        }
+        // Escape points where a face plane of each child meets.
+        if (n == 2) {
+            Vector4 plane;
+            const ConvexPolytope::Face* fa = nullptr;
+            const ConvexPolytope::Face* fb = nullptr;
+            findClosestPlanePair(polytopes[0], polytopes[1], plane, fa, fb);
+            if (fa && fb && plane.w < bestDistance) {
+                bestDistance = plane.w;
+                bestPoint = Vector4{plane.x, plane.y, plane.z, 0.0f} * plane.w;
+                bestFace[0] = const_cast<ConvexPolytope::Face*>(fa);
+                bestFace[1] = const_cast<ConvexPolytope::Face*>(fb);
+            }
+        }
+        if (bestDistance == FLT_MAX)
+            return false;
+
+        bool grew = false;
+        for (int c = 0; c < n; ++c)
+            if (bestFace[c] && expandAlong(*supports[c], polytopes[c], bestFace[c], epsilon)) {
+                grew = true;
+                break;  // faces of that polytope may have moved: search again
+            }
+        if (!grew) {
+            result.converged = true;
+            break;
+        }
+    }
+
+    // The faces are only reported when the last search grew nothing (a growth step may have
+    // retired or reused them).
+    const float len = std::sqrt(bestPoint.lengthSquared3());
+    result.depth = len;
+    result.normal = len > 0.0f ? bestPoint * (1.0f / len) : Vector4{0, 0, 1, 0};
+    for (int c = 0; c < n; ++c) {
+        if (!result.converged || !bestFace[c])
+            continue;
+        const ConvexPolytope::Face& f = *bestFace[c];
+        result.face[c] = &f;
+        result.weights[c] = TriangleUtil::calcBarycentricCoordinates(
+            bestPoint, f.edges[0].vertex->position, f.edges[1].vertex->position,
+            f.edges[2].vertex->position);
+    }
+    return result.converged;
+}
+
 } // namespace hk

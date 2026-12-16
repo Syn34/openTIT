@@ -8,21 +8,24 @@
 #include "middleware/havok/hkAgent3Bridge.h"
 #include "middleware/havok/hkArray.h"
 #include "middleware/havok/hkCollisionInput.h"
+#include "middleware/havok/hkShapeContainer.h"
 #include "middleware/havok/hkSweptTransformUtil.h"
 
 namespace hk {
 
 // hkAgent3::StreamCommand values as they appear in an entry's low command bits.
-// NOTE: commands 2/3/6 carry the agent data right after the 16-byte header; 4/5 are the
-// TIM ("time of impact") variants with a time + separating normal in front of the data.
+// Commands 2/3/6 carry the agent data right after the 16-byte header; 4/5 are the TIM
+// ("time of impact") variants with a time + separating normal in front of the data. The
+// flipped commands (3, 5) run their agent with the two bodies swapped (the updateFilter
+// pass at 0x008E4310 swaps for exactly these).
 enum StreamCommand : std::uint8_t {
     kStreamNull = 0,             // padding: skip `size` bytes
     kStreamEnd = 1,              // end of the track
-    kStreamCallFlipped = 2,
-    kStreamCallAgent3 = 3,
+    kStreamCall = 2,
+    kStreamCallFlipped = 3,
     kStreamCallWithTim = 4,
     kStreamCallWithTimFlipped = 5,
-    kStreamCall = 6,
+    kStreamCallAgent = 6,           // NOTE: name assumed
     kStreamTransformFlag = 8,
 };
 
@@ -86,5 +89,22 @@ void agent1nMachineInitInputAtTime(const Agent3ProcessInput& in, Agent1nBodiesAt
 const CdBody* agent1nMachineProcessTransformedShapes(const CdBody* body, CdBody* bodies, MotionState* motions,
                                                      std::uint8_t* transformFlag);
 void agent1nMachineFlipInput(const Agent3ProcessInput& in, Agent3ProcessInput& out);
+
+// What a collection agent passes down when the collision filter changed: body A against
+// the children of body B's shape container.
+struct Agent1nFilterUpdate {
+    const CdBody* bodyA = nullptr;
+    const CdBody* bodyB = nullptr;
+    const ShapeContainer* containerB = nullptr;
+    const CollisionInput* input = nullptr;
+    ContactMgr* contactMgr = nullptr;
+    CollisionConstraintOwner* constraintOwner = nullptr;
+};
+// Re-asks the filter about one entry's child pair: still enabled -> the child agent gets
+// its own updateFilter call; disabled -> the child agent is destroyed. Returns true when
+// the entry stays.
+bool agent1nMachineUpdateEntryFilter(Agent1nEntry& entry, void* agentData, const Agent1nFilterUpdate& update);
+// Runs the filter update over the whole track and repacks it without the dropped entries.
+void agent1nMachineUpdateShapeCollectionFilter(Agent1nTrack& track, const Agent1nFilterUpdate& update);
 
 } // namespace hk

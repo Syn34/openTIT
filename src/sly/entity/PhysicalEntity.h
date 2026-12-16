@@ -253,6 +253,9 @@ public:
     // Entity the object is aimed at (counted reference, shared with the
     // offscreen marker when there is one).
     void SetTarget(Entity* target);
+    // Force the steering action (kDefFlag_SecondAction) applies to the body
+    // this step (0x000EF750).
+    ape::Vec3 SteeringForce();
     // Where the carried entity sits; it is moved there at once.
     void SetCarriedTransform(const ape::Matrix34& m);
 

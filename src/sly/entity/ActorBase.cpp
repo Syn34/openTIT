@@ -7,6 +7,9 @@
 #include "sly/entity/CharacterHooks.h"
 #include "sly/entity/EntityHooks.h"
 #include "sly/entity/PhysicsHooks.h"
+#include "sly/physics/PhysicsConstraints.h"
+#include "sly/entity/Character.h"
+#include "ape/world/ApeInstances.h"
 #include "sly/levels/nav/NavGraph.h"
 
 #include "ape/math/ApeMatrixOps.h"
@@ -511,12 +514,49 @@ void ActorEntity::ApplyRootMotion(float dt)
 
 // -- physics states ------------------------------------------------------------------------
 
-// TODO(0x000E2AB0 ActorEntity::ConstrainPartToBone): builds the Havok
-// constraint that holds a part's body at its bone (pivot from the
-// definition's part record +0x30, motion type dependent strength).
-void ActorEntity::ConstrainPartToBone(int index, const ape::Vec3& velocity)
+// @func 0x000E2AB0 ActorEntity::ConstrainPartToBone
+// Hinges part `index`'s body to the body of the part at its bone's parent
+// about the world `axis`, through the part's hinge pivot. The hinge is
+// limited to +-limit degrees (the part's limit angle, else 1.25x its swing
+// angle; unlimited when neither is set) and a spring-damper motor holds it
+// at rest: stiffness and damping follow from the part's frequency and
+// damping ratio scaled by the body's inertia about the axis (half of it
+// when the parent body also moves).
+void ActorEntity::ConstrainPartToBone(int index, const ape::Vec3& axis)
 {
-    (void)index; (void)velocity;
+    Part& part = (*parts)[index];
+    const ape::world::ApeSkeletonBone* bone = GetBone(part.bone);
+    const ActorDef::Part& setup = (*Def()->parts)[index];
+    if (!bone || bone->def->parent < 0)
+        return;
+    physics::Body* child = RigidBodyAsBody(part.body);
+    physics::Body* parent = RigidBodyAsBody((*parts)[bone->def->parent].body);
+    if (!child)
+        return;
+
+    const ape::Vec3 pivot = physics::TransformPoint(child->Transform(), setup.field_30);
+    const float frequency = setup.field_40[0];
+    const float dampingRatio = setup.field_40[1];
+    float inertia = physics::MomentOfInertiaAbout(child, axis);
+    if (parent && parent->IsDynamic())
+        inertia *= 0.5f;
+
+    auto* hinge = new physics::LimitedHingeConstraint(parent, child, pivot, axis);
+    float limit = setup.field_40[4];
+    if (limit < 0.0f)
+        limit = setup.field_40[2] >= 0.0f ? setup.field_40[2] * 1.25f : -1.0f;
+    if (limit >= 0.0f) {
+        constexpr float kDegToRad = 0.0174532925f;
+        hinge->SetLimits(-limit * kDegToRad, limit * kDegToRad);
+    }
+    physics::SpringDamperMotor motor;
+    motor.stiffness = frequency * frequency * inertia;
+    motor.damping = 2.0f * frequency * dampingRatio * inertia;
+    hinge->SetMotor(motor);
+    if (physics::World* world = child->GetWorld())
+        world->AddConstraint(hinge);
+    hinge->SetMotorActive(true);
+    hinge->RemoveReference();
 }
 
 // @func 0x000E2FF0 ActorEntity::SetPhysState
@@ -539,7 +579,7 @@ void ActorEntity::SetPhysState(int state, uint32_t arg)
                                        (collisionGroup << 16) | (RigidBodyFilterInfo(part.body) & kFilterLayerMask));
                 RigidBodyAddToWorld(part.body, ~0u);
                 if (d->parts && ((*d->parts)[i].partFlags & ActorDef::kPartFlag_BoneConstraint))
-                    ConstrainPartToBone(static_cast<int>(i), ape::Vec3{ 0.0f, 0.0f, 0.0f, 0.0f });
+                    ConstrainPartToBone(static_cast<int>(i), ape::Vec3{ 1.0f, 0.0f, 0.0f, 0.0f });
                 if (PartBlocksNavigation(i))
                     AddPartNavObstacle(i);
             }
@@ -862,8 +902,92 @@ void ActorEntity::OnStep(const void* contactEvent)
         ContactEventDisable(contactEvent);
 }
 
-// TODO(0x000E8E48 ActorEntity::OnSwingPush)
-void ActorEntity::OnSwingPush(const CharacterSwingContact& contact) { (void)contact; }
+// @func 0x000E8E48 ActorEntity::OnSwingPush
+// A character on a rope or pole attached to one of the actor's parts pushes
+// it (contact kinds 3 and 8). All part hinges are dropped; then, from the
+// pushed part up its chain of hinged parents, each part whose pivot the push
+// can turn is hinged again about the axis normal to the lever arm and the
+// push. The push is an impulse at the contact point on the first hinged
+// body, capped (for a single hinge) so the part turns no faster than its
+// push angle and speed settings allow, and scaled by the part's impulse
+// scale.
+void ActorEntity::OnSwingPush(const CharacterSwingContact& contact)
+{
+    if (contact.field_28 != 3 && contact.field_28 != 8)
+        return;
+    auto* spline = static_cast<ape::world::ApeSplineInstance*>(contact.object);
+    int index = spline->m_parentBone;
+    if (index < 0 || !parts || static_cast<size_t>(index) >= parts->Count() || !(*parts)[index].body)
+        return;
+
+    // Drop every hinge of every part.
+    for (Part& part : *parts) {
+        physics::Body* body = RigidBodyAsBody(part.body);
+        if (!body || !body->GetWorld())
+            continue;
+        for (int i = body->NumConstraints() - 1; i >= 0; --i) {
+            physics::Constraint* c = body->GetConstraint(i);
+            if (dynamic_cast<physics::LimitedHingeConstraint*>(c))
+                body->GetWorld()->RemoveConstraint(c);
+        }
+    }
+
+    const ActorDef* d = Def();
+    const ActorDef::Part& pushed = (*d->parts)[index];
+    constexpr float kMinLever = 0.01f;
+    constexpr float kDegToRad = 0.0174532925f;
+    float scale = 1.0f;       // impulse cap for a single hinge
+    int hinges = 0;
+    void* firstBody = nullptr;
+    for (;;) {
+        Part& part = (*parts)[index];
+        const ActorDef::Part& setup = (*d->parts)[index];
+        const ape::world::ApeSkeletonBone* bone = GetBone(part.bone);
+        const int parentIndex = bone ? bone->def->parent : -1;
+        if (!part.body || !(setup.partFlags & ActorDef::kPartFlag_BoneConstraint) || parentIndex == -1)
+            break;
+
+        ape::Vec3 point;
+        spline->EvaluatePosition(contact.along, point, false);
+        const ape::Vec3 pivot = physics::TransformPoint(RigidBodyTransform(part.body), setup.field_30);
+        const ape::Vec3 arm = {point.x - pivot.x, point.y - pivot.y, point.z - pivot.z, 0.0f};
+        const float armSq = arm.x * arm.x + arm.y * arm.y + arm.z * arm.z;
+        const ape::Vec3& push = contact.impulse;
+        // Turn the push gives about the pivot, per unit of arm length squared.
+        ape::Vec3 turn = {arm.y * push.z - arm.z * push.y, arm.z * push.x - arm.x * push.z,
+                          arm.x * push.y - arm.y * push.x, 0.0f};
+        turn = {turn.x / armSq, turn.y / armSq, turn.z / armSq, 0.0f};
+        const float lever = std::sqrt(turn.x * turn.x + turn.y * turn.y + turn.z * turn.z);
+        if (lever > kMinLever) {
+            const ape::Vec3 axis = {turn.x / lever, turn.y / lever, turn.z / lever, 0.0f};
+            float angle = setup.field_40[3];
+            if (angle < 0.0f)
+                angle = setup.field_40[2] >= 0.0f ? setup.field_40[2] : -1.0f;
+            if (angle >= 0.0f)
+                scale = std::min(scale, angle * kDegToRad * setup.field_40[0] / lever);
+            if (setup.field_40[6] >= 0.0f)
+                scale = std::min(scale, setup.field_40[6] / lever);
+            ConstrainPartToBone(index, axis);
+            ++hinges;
+            if (!firstBody)
+                firstBody = part.body;
+        }
+        index = parentIndex;
+    }
+    if (!firstBody)
+        return;
+
+    ape::Vec3 point;
+    spline->EvaluatePosition(contact.along, point, false);
+    float strength = contact.field_04;
+    if (hinges == 1 && scale < 1.0f)
+        strength *= scale;
+    strength *= pushed.field_40[5];
+    const ape::Vec3 impulse = {contact.impulse.x * strength, contact.impulse.y * strength,
+                               contact.impulse.z * strength, 0.0f};
+    RigidBodyActivate(firstBody);
+    RigidBodyApplyPointImpulse(firstBody, impulse, point);
+}
 
 } // namespace entity
 } // namespace sly

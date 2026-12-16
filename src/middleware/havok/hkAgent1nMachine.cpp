@@ -6,6 +6,7 @@
 #include "middleware/havok/hkCollidable.h"
 #include "middleware/havok/hkCollisionAgents.h"
 #include "middleware/havok/hkMemory.h"
+#include "middleware/havok/hkPairCollisionFilter.h"
 #include "middleware/havok/hkSweptTransformUtil.h"
 
 namespace hk {
@@ -24,10 +25,10 @@ EntryKind kindOf(const AgentEntry& entry)
     case kStreamEnd:
         return EntryKind::End;
     case kStreamCallFlipped:
-    case kStreamCallAgent3:
+    case kStreamCallAgent:
     case kStreamCall:
     case kStreamCallFlipped | kStreamTransformFlag:
-    case kStreamCallAgent3 | kStreamTransformFlag:
+    case kStreamCallAgent | kStreamTransformFlag:
     case kStreamCall | kStreamTransformFlag:
         return EntryKind::Call;
     case kStreamCallWithTim:
@@ -238,6 +239,94 @@ void agent1nMachineInitInputAtTime(const Agent3ProcessInput& in, Agent1nBodiesAt
     out.bodyA = &bodies.bodyA;
     out.bodyB = &bodies.bodyB;
     out.aTb.setMulInverseMul(bodies.transformA, bodies.transformB);
+}
+
+// @func 0x008E4310 hkAgent1nMachine_UpdateEntryFilter
+bool agent1nMachineUpdateEntryFilter(Agent1nEntry& entry, void* agentData, const Agent1nFilterUpdate& update)
+{
+    const CollisionInput& input = *update.input;
+    const Agent3Funcs& funcs = funcsOf(*input.m_dispatcher, entry);
+    const ShapeKey key = entry.shapeKeyB;
+    if (!input.m_filter->isCollisionEnabled(input, *update.bodyA, *update.bodyB, *update.containerB, key)) {
+        funcs.destroy(&entry, agentData, update.contactMgr, *update.constraintOwner, input.m_dispatcher);
+        return false;
+    }
+
+    ShapeBuffer buffer;
+    CdBody child;
+    child.m_shape = update.containerB->getChildShape(key, buffer);
+    child.m_shapeKey = key;
+    child.m_motion = update.bodyB->m_motion;
+    child.m_parent = update.bodyB;
+
+    const CdBody* bodyB = &child;
+    CdBody transformedBodies[4];
+    MotionState transformedMotions[4];
+    if (entry.streamCommand & kStreamTransformFlag) {
+        std::uint8_t flag = 0;
+        bodyB = agent1nMachineProcessTransformedShapes(&child, transformedBodies, transformedMotions, &flag);
+    }
+
+    if (funcs.updateFilter) {
+        const std::uint8_t command = entry.streamCommand & 7;
+        const bool flipped = command == kStreamCallFlipped || command == kStreamCallWithTimFlipped;
+        if (flipped)
+            funcs.updateFilter(&entry, agentData, *bodyB, *update.bodyA, input, update.contactMgr, *update.constraintOwner);
+        else
+            funcs.updateFilter(&entry, agentData, *update.bodyA, *bodyB, input, update.contactMgr, *update.constraintOwner);
+    }
+    return true;
+}
+
+// NOTE: the console rewrites the track in place through a 0x200-byte bounce buffer and
+// hands surplus sectors back; the port packs the surviving entries into fresh sectors.
+// @func 0x008E3D08 hkAgent1nMachine_UpdateShapeCollectionFilter
+void agent1nMachineUpdateShapeCollectionFilter(Agent1nTrack& track, const Agent1nFilterUpdate& update)
+{
+    MemoryAllocator& heap = MemoryRouter::getInstance().heap();
+    constexpr int kCapacity = int(sizeof(Agent1nSector::data));
+
+    Array<Agent1nSector*> packed;
+    Agent1nSector* out = nullptr;
+    auto append = [&](const void* bytes, int size) {
+        if (!out || out->bytesAllocated + size > kCapacity) {
+            out = static_cast<Agent1nSector*>(heap.blockAlloc(Agent1nSector::kSize));
+            out->bytesAllocated = 0;
+            packed.pushBack(out);
+        }
+        void* dst = out->data + out->bytesAllocated;
+        std::memcpy(dst, bytes, size);
+        out->bytesAllocated += size;
+        return static_cast<Agent1nEntry*>(dst);
+    };
+
+    bool reachedEnd = false;
+    for (int sectorIndex = 0; sectorIndex < track.sectors.size(); ++sectorIndex) {
+        Agent1nSector* sector = track.sectors[sectorIndex];
+        std::uint8_t* cursor = sector->data;
+        std::uint8_t* const end = sector->data + sector->bytesAllocated;
+        while (!reachedEnd && cursor < end) {
+            auto* entry = reinterpret_cast<Agent1nEntry*>(cursor);
+            const EntryKind kind = kindOf(*entry);
+            cursor += entry->size;
+            if (kind == EntryKind::Skip)
+                continue;   // padding is not carried over
+            // Copy first so the agent sees its data at its final place.
+            Agent1nEntry* moved = append(entry, entry->size);
+            if (kind == EntryKind::End) {
+                reachedEnd = true;
+                break;
+            }
+            if (!agent1nMachineUpdateEntryFilter(*moved, agentData(moved, kind), update))
+                out->bytesAllocated -= moved->size;   // dropped: it was the last entry written
+        }
+        heap.blockFree(sector, Agent1nSector::kSize);
+    }
+
+    track.sectors.clearKeepStorage();
+    for (int i = 0; i < packed.size(); ++i)
+        track.sectors.pushBack(packed[i]);
+    packed.clearAndDeallocate();
 }
 
 } // namespace hk

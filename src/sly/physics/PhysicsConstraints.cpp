@@ -32,6 +32,39 @@ ape::Vec3 PointVelocity(const Body* body, const ape::Vec3& point)
     return {v.x + w.y * r.z - w.z * r.y, v.y + w.z * r.x - w.x * r.z, v.z + w.x * r.y - w.y * r.x, 0.0f};
 }
 
+float Dot3(const ape::Vec3& a, const ape::Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+ape::Vec3 Cross3(const ape::Vec3& a, const ape::Vec3& b)
+{
+    return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x, 0.0f};
+}
+ape::Vec3 Scaled(const ape::Vec3& v, float s) { return {v.x * s, v.y * s, v.z * s, 0.0f}; }
+ape::Vec3 Normalized(const ape::Vec3& v)
+{
+    const float len = std::sqrt(Dot3(v, v));
+    return len > 1e-12f ? Scaled(v, 1.0f / len) : ape::Vec3{1.0f, 0.0f, 0.0f, 0.0f};
+}
+
+// Solid-sphere inertia, as Body::ApplyAngularImpulse uses it.
+float SphereInertia(const Body* body)
+{
+    const float radius = std::max(body->GetShape().BoundingRadius(), 0.1f);
+    return 0.4f * body->Mass() * radius * radius;
+}
+
+// How much an angular impulse turns the body (0 for bodies that do not give).
+float InverseInertia(const Body* body)
+{
+    if (!body || !body->IsDynamic())
+        return 0.0f;
+    const float inertia = SphereInertia(body);
+    return inertia > 0.0f ? 1.0f / inertia : 0.0f;
+}
+
+void AddAngularVelocity(Body* body, const ape::Vec3& delta)
+{
+    body->SetAngularVelocity(AddScaled(body->AngularVelocity(), delta, 1.0f));
+}
+
 } // namespace
 
 Constraint::Constraint(Body* a, Body* b) : m_bodies{a, b}
@@ -118,6 +151,144 @@ void BallSocketConstraint::Solve(float dt)
         m.translation = AddScaled(m.translation, gap, -share * wb);
         b->SetTransform(m);
     }
+}
+
+float MomentOfInertiaAbout(const Body* body, const ape::Vec3& worldAxis)
+{
+    if (!body)
+        return 0.0f;
+    const ape::Vec3 axis = InverseRotateVector(body->Transform(), Normalized(worldAxis));
+    bool isInverse = false;
+    const ape::Matrix34& tensor = body->InertiaLocal(isInverse);
+    const ape::Vec3 t = {Dot3(tensor.xAxis, axis), Dot3(tensor.yAxis, axis), Dot3(tensor.zAxis, axis), 0.0f};
+    const float projected = Dot3(axis, t);
+    if (projected <= 0.0f)
+        return SphereInertia(body);
+    return isInverse ? 1.0f / projected : projected;
+}
+
+LimitedHingeConstraint::LimitedHingeConstraint(Body* a, Body* b, const ape::Vec3& pivotWorld,
+                                               const ape::Vec3& axisWorld)
+    : Constraint(a, b)
+{
+    const ape::Vec3 axis = Normalized(axisWorld);
+    // Any direction normal to the axis serves as the angle's zero.
+    const ape::Vec3 helper = std::fabs(axis.x) < 0.9f ? ape::Vec3{1.0f, 0.0f, 0.0f, 0.0f}
+                                                      : ape::Vec3{0.0f, 1.0f, 0.0f, 0.0f};
+    const ape::Vec3 ref = Normalized(Cross3(axis, helper));
+    Body* bodies[2] = {a, b};
+    for (int i = 0; i < 2; ++i) {
+        if (bodies[i]) {
+            const ape::Matrix34& m = bodies[i]->Transform();
+            m_pivots[i] = InverseTransformPoint(m, pivotWorld);
+            m_axes[i] = InverseRotateVector(m, axis);
+            m_refs[i] = InverseRotateVector(m, ref);
+        } else {
+            m_pivots[i] = {pivotWorld.x, pivotWorld.y, pivotWorld.z, 0.0f};
+            m_axes[i] = axis;
+            m_refs[i] = ref;
+        }
+        if (bodies[i])
+            bodies[i]->Activate();
+    }
+}
+
+void LimitedHingeConstraint::SetLimits(float minAngle, float maxAngle)
+{
+    m_minAngle = std::min(minAngle, 0.0f);
+    m_maxAngle = std::max(maxAngle, 0.0f);
+}
+
+ape::Vec3 LimitedHingeConstraint::WorldAxis() const
+{
+    return BodyA() ? RotateVector(BodyA()->Transform(), m_axes[0]) : m_axes[0];
+}
+
+float LimitedHingeConstraint::Angle() const
+{
+    const ape::Vec3 axis = WorldAxis();
+    const ape::Vec3 refA = BodyA() ? RotateVector(BodyA()->Transform(), m_refs[0]) : m_refs[0];
+    const ape::Vec3 refB = BodyB() ? RotateVector(BodyB()->Transform(), m_refs[1]) : m_refs[1];
+    return std::atan2(Dot3(Cross3(refA, refB), axis), Dot3(refA, refB));
+}
+
+void LimitedHingeConstraint::Solve(float dt)
+{
+    Body* a = BodyA();
+    Body* b = BodyB();
+    if (dt <= 0.0f || Strength() <= 0.0f)
+        return;
+    const float strength = Strength();
+    constexpr float kBias = 0.2f;   // share of an angular error corrected per step
+
+    // 1. The pivots stay together (velocities, then positions).
+    const float wa = InverseMass(a);
+    const float wb = InverseMass(b);
+    if (wa + wb > 0.0f) {
+        const ape::Vec3 pa = a ? TransformPoint(a->Transform(), m_pivots[0]) : m_pivots[0];
+        const ape::Vec3 pb = b ? TransformPoint(b->Transform(), m_pivots[1]) : m_pivots[1];
+        ape::Vec3 relative = b ? PointVelocity(b, pb) : ape::Vec3{};
+        if (a)
+            relative = Sub(relative, PointVelocity(a, pa));
+        const float share = strength / (wa + wb);
+        if (wa > 0.0f)
+            a->SetLinearVelocity(AddScaled(a->LinearVelocity(), relative, share * wa));
+        if (wb > 0.0f)
+            b->SetLinearVelocity(AddScaled(b->LinearVelocity(), relative, -share * wb));
+        const ape::Vec3 gap = Sub(pb, pa);
+        if (wa > 0.0f) {
+            ape::Matrix34 m = a->Transform();
+            m.translation = AddScaled(m.translation, gap, share * wa);
+            a->SetTransform(m);
+        }
+        if (wb > 0.0f) {
+            ape::Matrix34 m = b->Transform();
+            m.translation = AddScaled(m.translation, gap, -share * wb);
+            b->SetTransform(m);
+        }
+    }
+
+    // 2. The bodies turn only about the axis.
+    const float ia = InverseInertia(a);
+    const float ib = InverseInertia(b);
+    if (ia + ib <= 0.0f)
+        return;
+    const float angularShare = strength / (ia + ib);
+    const ape::Vec3 axis = WorldAxis();
+    const ape::Vec3 axisB = b ? RotateVector(b->Transform(), m_axes[1]) : m_axes[1];
+    ape::Vec3 relW = b ? b->AngularVelocity() : ape::Vec3{};
+    if (a)
+        relW = Sub(relW, a->AngularVelocity());
+    const float axial = Dot3(relW, axis);
+    ape::Vec3 offAxis = Sub(relW, Scaled(axis, axial));
+    // Misalignment of B's axis: turn B's axis back onto A's.
+    offAxis = AddScaled(offAxis, Cross3(axisB, axis), -kBias / dt);
+    ape::Vec3 correction = Scaled(offAxis, angularShare);
+
+    // 3. Limits and motor act along the axis.
+    const float angle = Angle();
+    float axialDelta = 0.0f;  // change of the relative axial velocity wanted
+    if (angle > m_maxAngle) {
+        const float target = -(angle - m_maxAngle) * kBias / dt;
+        if (axial > target)
+            axialDelta = target - axial;
+    } else if (angle < m_minAngle) {
+        const float target = (m_minAngle - angle) * kBias / dt;
+        if (axial < target)
+            axialDelta = target - axial;
+    }
+    if (MotorActive()) {
+        float torque = -m_motor.stiffness * angle - m_motor.damping * axial;
+        torque = std::clamp(torque, -m_motor.maxForce, m_motor.maxForce);
+        // Torque over the step, as a change of relative angular velocity.
+        axialDelta += torque * dt * (ia + ib);
+    }
+    correction = AddScaled(correction, axis, -axialDelta * angularShare);
+
+    if (ia > 0.0f)
+        AddAngularVelocity(a, Scaled(correction, ia));
+    if (ib > 0.0f)
+        AddAngularVelocity(b, Scaled(correction, -ib));
 }
 
 BallSocketConstraint* CreateBallSocketLink(Body* a, const ape::Vec3& pivotInA, Body* b, const ape::Vec3& pivotInB,

@@ -120,7 +120,7 @@ int registerAgent3(CollisionDispatcher& dispatcher)
         createZombie(bridgeEntry(entry), bridgeData(data), id);
     };
     funcs.updateFilter = [](hk::AgentEntry* entry, void* data, const CdBody& a, const CdBody& b,
-                            const CollisionInput& input, CollisionConstraintOwner& owner) {
+                            const CollisionInput& input, ContactMgr*, CollisionConstraintOwner& owner) {
         updateFilter(bridgeEntry(entry), bridgeData(data), a, b, input, owner);
     };
     funcs.invalidateTim = [](hk::AgentEntry* entry, void* data, const CollisionInput& input) {

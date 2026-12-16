@@ -677,6 +677,10 @@ bool World::FilterAccepts(uint32_t infoA, uint32_t infoB) const
     return LayersCollide(FilterLayer(infoA), FilterLayer(infoB));
 }
 
+// @func 0x0034284C GameGroupFilter::isCollisionEnabled
+// @func 0x00342920 GameGroupFilter::isCollisionEnabled (thunk, collidable filter)
+// The game's group filter asks its installed pair callback (+0x100) and the
+// group/layer rules; a pair collides only when both agree.
 bool World::PairAccepts(const WorldObject& a, const WorldObject& b) const
 {
     if (!FilterAccepts(a.FilterInfo(), b.FilterInfo()))

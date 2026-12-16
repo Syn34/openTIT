@@ -183,6 +183,17 @@ void ThreadEntry(ThreadImpl* t, ThreadFn fn, void* arg) {
     t->finished.store(true);
 }
 
+// Gives up the OS side of a thread record: the console atomically takes the record's
+// thread id, clears its priority-slot bit, drops the id from the running-thread hash and
+// detaches the lv2 thread unless it was already joined. On PC the record owns a
+// std::thread, so releasing it means detaching it when nobody joined it.
+// @func 0x007C24B0 RadThreadReleaseHandle
+void ThreadReleaseHandle(ThreadImpl* t) {
+    std::lock_guard<std::timed_mutex> guard(t->joinLock);
+    if (!t->joined && t->thread.joinable())
+        t->thread.detach();
+}
+
 }  // namespace
 
 // @func 0x007C1DF0 RadThreadCreate
@@ -247,8 +258,7 @@ bool ThreadWaitDone(Thread* thread, int32_t timeoutMs, int32_t* exitCode) {
 void ThreadClose(Thread* thread) {
     if (!thread || !thread->impl)
         return;
-    if (thread->impl->thread.joinable())
-        thread->impl->thread.detach();
+    ThreadReleaseHandle(thread->impl.get());
     thread->impl.reset();
 }
 

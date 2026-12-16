@@ -776,10 +776,9 @@ bool PhysicalEntity::Release(bool kill)
         GameWorldPostEntityEvent(0xFF, kGameEvent_PhysicalReleased, this);
         DropReference(target);
         SetPhysState(kPhys_Removed);
-        if (action)
-            HavokRelease(action);
-        if (action2)
-            HavokRelease(action2);
+        PhysicsReleaseAction(action);
+        PhysicsReleaseAction(action2);
+        action = action2 = nullptr;
         if (body) {
             RigidBodyClearUserProperties(body);
             HavokRelease(body);
@@ -848,6 +847,108 @@ void PhysicalEntity::SetTarget(Entity* newTarget)
         if (target && target->IsAlive())
             target->AddRef();
     }
+}
+
+// @func 0x000EF750 PhysicalEntity::SteeringForce
+// Without a live target the entity picks up the one its owner tracks and
+// steers nowhere. With one (unless the definition keeps its target and
+// steers itself):
+//  * farther than the definition's near distance (+0x118) and more than 1
+//    degree off the forward axis: a sideways pull of m v^2 / turn radius
+//    (+0x114) towards the target;
+//  * below the cruise speed (+0x268): a push along the velocity (forward
+//    when still) of the speed shortfall times the definition's gain (+0x128)
+//    and the mass.
+// Definitions that keep their target without the steering action home in
+// instead: a pull of a tenth of the offset (at most 20 units long) plus the
+// speed setting (+0x120) along the velocity, over the mass.
+ape::Vec3 PhysicalEntity::SteeringForce()
+{
+    const PhysicalEntityDef* d = Def();
+    const ape::Vec3 zero = {0.0f, 0.0f, 0.0f, 0.0f};
+    if (!target || !target->IsAlive()) {
+        if (owner) {
+            Entity* tracked = owner->GetTrackedTarget();
+            if (tracked != target)
+                SetTarget(tracked);
+        }
+        return zero;
+    }
+    const float mass = body ? RigidBodyMass(body) : 0.0f;
+    const ape::Vec3& position = transform.translation;
+
+    if (d->defFlags & PhysicalEntityDef::kDefFlag_KeepTarget) {
+        if (d->defFlags & PhysicalEntityDef::kDefFlag_SecondAction)
+            return zero;
+        ape::Vec3 offset = target->GetAimPoint();
+        offset = {offset.x - position.x, offset.y - position.y, offset.z - position.z, 0.0f};
+        const float distance = std::sqrt(offset.x * offset.x + offset.y * offset.y + offset.z * offset.z);
+        constexpr float kMaxReach = 20.0f;
+        if (distance > kMaxReach) {
+            const float s = kMaxReach / distance;
+            offset = {offset.x * s, offset.y * s, offset.z * s, 0.0f};
+        }
+        ape::Vec3 dir = GetVelocity();
+        const float speed = std::sqrt(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);
+        dir = {dir.x / speed, dir.y / speed, dir.z / speed, 0.0f};
+        // NOTE: the console subtracts the length of the normalised velocity
+        // (1), not the speed.
+        const float push = d->field_120 - 1.0f;
+        return {(0.1f * offset.x + push * dir.x) / mass, (0.1f * offset.y + push * dir.y) / mass,
+                (0.1f * offset.z + push * dir.z) / mass, 0.0f};
+    }
+
+    ape::Vec3 force = zero;
+    ape::Vec3 forward = transform.zAxis;
+    ape::Vec3 toTarget = target->GetAimPoint();
+    toTarget = {toTarget.x - position.x, toTarget.y - position.y, toTarget.z - position.z, 0.0f};
+    const float distSq = toTarget.x * toTarget.x + toTarget.y * toTarget.y + toTarget.z * toTarget.z;
+    if (d->field_118 * d->field_118 < distSq) {
+        const float dist = std::sqrt(distSq);
+        const ape::Vec3 dir = {toTarget.x / dist, toTarget.y / dist, toTarget.z / dist, 0.0f};
+        static const float kCosOneDegree = std::cos(0.0174532925f);
+        if (dir.x * forward.x + dir.y * forward.y + dir.z * forward.z < kCosOneDegree) {
+            ape::Vec3 side = {dir.x - forward.x, dir.y - forward.y, dir.z - forward.z, 0.0f};
+            const float len = std::sqrt(side.x * side.x + side.y * side.y + side.z * side.z);
+            side = {side.x / len, side.y / len, side.z / len, 0.0f};
+            const ape::Vec3 v = GetVelocity();
+            const float pull = mass * (v.x * v.x + v.y * v.y + v.z * v.z) / d->field_114;
+            force = {side.x * pull, side.y * pull, side.z * pull, 0.0f};
+        }
+    }
+    const ape::Vec3 v = GetVelocity();
+    const float speedSq = v.x * v.x + v.y * v.y + v.z * v.z;
+    const float shortfall = field_268 - std::sqrt(speedSq);
+    if (shortfall > 0.0f) {
+        const float push = d->field_128 * shortfall * (body ? RigidBodyMass(body) : 0.0f);
+        const ape::Vec3 velocity = GetVelocity();
+        const float vSq = velocity.x * velocity.x + velocity.y * velocity.y + velocity.z * velocity.z;
+        if (vSq > 0.01f) {
+            const float vLen = std::sqrt(vSq);
+            forward = {velocity.x / vLen, velocity.y / vLen, velocity.z / vLen, 0.0f};
+        }
+        force = {force.x + forward.x * push, force.y + forward.y * push, force.z + forward.z * push, 0.0f};
+    }
+    return force;
+}
+
+// Makes the body action (the console builds an hkpUnaryAction, 0x008FFEA0,
+// with one of the two vtables below).
+// @func 0x00748640 PhysicalEntityGravityAction::applyAction
+// @func 0x00748880 PhysicalEntitySteeringAction::applyAction
+// Kind 0 adds (gravity scale - 1) x gravity x mass each step, so the body
+// falls with the definition's gravity scale; kind 1 applies the entity's
+// steering force.
+void* PhysicalEntityCreateAction(void* body, void* owner, int kind)
+{
+    auto* entity = static_cast<PhysicalEntity*>(owner);
+    if (kind == 0) {
+        return CreateBodyForceAction(body, [entity, body]() {
+            const float extra = (entity->Def()->gravityScale - 1.0f) * RigidBodyMass(body);
+            return ape::Vec3{0.0f, PhysicsWorldGravity() * extra, 0.0f, 0.0f};
+        });
+    }
+    return CreateBodyForceAction(body, [entity]() { return entity->SteeringForce(); });
 }
 
 // @func 0x000EF25C PhysicalEntity::AimAt

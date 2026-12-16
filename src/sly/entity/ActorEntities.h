@@ -37,7 +37,11 @@ struct ActorPartFields {
     ape::Vec3 offset{};             // +0x00 attribute 0x63662D61
     ape::Vec3 field_10{};           // +0x10 attribute 0x1B89D5F3
     uint32_t field_24 = 0;          // +0x24 hash 0x75849CFE
-    ape::Vec3 field_30{};           // +0x30 (with partFlags bit 28)
+    ape::Vec3 field_30{};           // +0x30 hinge pivot in the part body's frame (partFlags bit 28)
+    // Hinge settings (partFlags bit 28): [0] motor frequency, [1] damping
+    // ratio, [2] swing angle (deg; limit = 1.25x when [4] < 0), [3] push
+    // angle (deg; else [2]), [4] limit angle (deg), [5] push impulse scale,
+    // [6] push angular speed cap. Negative = unset.
     // +0x40 with partFlags bit 28: attributes 0x46206B53, 0xE3E14C49,
     // 0x471281EF, 0x9538DE99, 0x9533AB5A, 0x040C1D75, 0x69FE7274.
     float field_40[7] = {1.0f, 0.0f, -1.0f, -1.0f, -1.0f, 1.0f, -1.0f};
@@ -260,7 +264,7 @@ public:
 struct CharacterSwingContact;
 class ActorEntity : public ScriptedEntity, public EntityInterface17C, public EntityInterface180 {
 public:
-    // A character pushes one of the actor's parts (0x000E8E48, not ported).
+    // A character pushes one of the actor's parts (0x000E8E48).
     void OnSwingPush(const CharacterSwingContact& contact);
     // A character touches a part: nothing happens.
     // @func 0x000E969C ActorEntity::OnSwingTouch
@@ -425,7 +429,7 @@ private:
     // Obstacle of one part; whether a part blocks navigation at all.
     void AddPartNavObstacle(size_t index);
     bool PartBlocksNavigation(size_t index) const;
-    void ConstrainPartToBone(int index, const ape::Vec3& velocity);
+    void ConstrainPartToBone(int index, const ape::Vec3& axis);
     // Applies `amount` through slot 88 and marks the hit fatal if it killed.
     void ApplyHitDamage(EntityHitRecord& hit, float amount, uint32_t type);
 };

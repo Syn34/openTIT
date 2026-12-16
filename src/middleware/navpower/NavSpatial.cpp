@@ -1536,5 +1536,7 @@ template struct PodArray<r23::OwnedObject*>;
 template struct PodArray<TrackingRecord*>;
 template struct PodArray<EdgePair>;
 template struct PodArray<OwnedRecord*>;
+template struct PodArray<PointNode*>;
+template struct PodArray<RegionBridge>;
 
 }  // namespace navpower::spatial

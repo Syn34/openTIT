@@ -11,6 +11,11 @@
 #include "middleware/navpower/NavSmall.h"
 #include "middleware/navpower/NavSpatial.h"
 
+namespace navpower::mesh {
+struct MeshFace;
+void FloodFillRegion(MeshFace* seed, uint32_t region);
+}  // namespace navpower::mesh
+
 namespace navpower::spatial {
 
 namespace {
@@ -346,6 +351,573 @@ void HalfEdgeMesh::MergeRedundantDiagonals(const PodArray<TrackingRecord*>& diag
         SetCycleFace(static_cast<TrackingRecord*>(keep->owner_8), keep);
         faces.Remove(drop);
     }
+}
+
+// @func 0x006649B4 HalfEdgeMesh::MergeRedundantEdges
+void HalfEdgeMesh::MergeRedundantEdges(const PodArray<TrackingRecord*>& diagonals) {
+    constexpr uint32_t kCollected = 0x1000u, kDiagonal = 0x2000u;
+    constexpr uint32_t kKindMask = kCollected | kDiagonal | kEdgeStitch;
+    PodArray<TrackingRecord*> stitches{};
+    stitches.category = r13::g_wordArrayCategory;
+    for (int32_t i = 0; i < diagonals.count; ++i) {
+        diagonals.data[i]->flags_48 |= kDiagonal;
+        diagonals.data[i]->twin_C->flags_48 |= kDiagonal;
+    }
+    for (int32_t i = 0; i < diagonals.count; ++i) {
+        TrackingRecord* const e = diagonals.data[i];
+        for (TrackingRecord* n : {e->prev_14, e->next_18, e->twin_C->prev_14, e->twin_C->next_18}) {
+            if ((n->flags_48 & kKindMask) != kEdgeStitch) continue;
+            stitches.PushBack(n);
+            n->flags_48 |= kCollected;
+            n->twin_C->flags_48 |= kCollected;
+        }
+    }
+    MergeRedundantDiagonals(diagonals);
+    MergeRedundantDiagonals(stitches);
+    stitches.Release();
+}
+
+namespace {
+constexpr uint32_t kEdgeCut = 0x20u;
+}  // namespace
+
+// @func 0x00666A18 HalfEdgeMesh::DropCutFaces
+void HalfEdgeMesh::DropCutFaces(PodArray<OwnedRecord*>& removed) {
+    std::vector<OwnedRecord*> cutFaces;
+    for (OwnedRecord* face = faces_8; face; face = face->next_0) {
+        auto* const first = static_cast<TrackingRecord*>(face->owner_8);
+        TrackingRecord* e = first;
+        do {
+            if (!(e->flags_48 & kEdgeCut)) {
+                face->owner_8 = e;
+                break;
+            }
+            e = e->prev_14;
+        } while (e != first);
+        if (static_cast<TrackingRecord*>(face->owner_8)->flags_48 & kEdgeCut) cutFaces.push_back(face);
+    }
+    auto& faces = *reinterpret_cast<OwnedRecordList*>(this);
+    for (OwnedRecord* face : cutFaces) {
+        SetCycleFace(static_cast<TrackingRecord*>(face->owner_8), nullptr);
+        removed.PushBack(face);
+        faces.Remove(face);
+    }
+}
+
+// @func 0x00666BBC HalfEdgeMesh::RemoveCutEdges
+void HalfEdgeMesh::RemoveCutEdges(const PodArray<TrackingRecord*>& edges, PodArray<OwnedRecord*>& removedFaces,
+                                  PodArray<EdgePair>& pairs) {
+    for (int32_t i = 0; i < edges.count; ++i) {
+        TrackingRecord* const edge = edges.data[i];
+        TrackingRecord* const twin = edge->twin_C;
+        bool split = false;
+        TrackingRecord* before = nullptr;
+        if (edge->prev_14 != twin && edge->next_18 != twin && edge != twin) {
+            TrackingRecord* e = edge;
+            for (;;) {
+                if (!(e->flags_48 & kEdgeCut)) before = e;
+                e = e->prev_14;
+                if (e == edge) break;
+                if (e == twin) {
+                    split = before != nullptr;
+                    break;
+                }
+            }
+        }
+        if (split) {
+            TrackingRecord* after = twin;
+            while (after->flags_48 & kEdgeCut) {
+                after = after->prev_14;
+                if (after == edge) {
+                    split = false;
+                    break;
+                }
+            }
+            if (split) pairs.PushBack(EdgePair{before, after});
+        }
+        RemoveEdgePair(edge, removedFaces);
+    }
+}
+
+// @func 0x00666ECC ClassifyAroundVertex
+void ClassifyAroundVertex(PointNode* vertex, uint32_t region, PodArray<TrackingRecord*>& inRegion,
+                          PodArray<TrackingRecord*>& constrained, PodArray<PointNode*>& visited,
+                          PodArray<OwnedRecord*>& faces) {
+    constexpr uint32_t kVertexVisited = 0x08000000u;
+    constexpr uint32_t kEdgeSeen = 0x100u;
+    constexpr uint32_t kFaceMarked = 0x80000000u;
+    if (vertex->flags_18 & kVertexVisited) return;
+    visited.PushBack(vertex);
+    vertex->flags_18 |= kVertexVisited;
+
+    TrackingRecord* const start = vertex->edge_14;
+    TrackingRecord* e = start;
+    do {
+        if (!(e->flags_48 & kEdgeSeen)) {
+            if ((e->flags_48 >> 20) == region || (e->twin_C->flags_48 >> 20) == region)
+                inRegion.PushBack(e);
+            else if (e->flags_48 & kEdgeStitch)
+                constrained.PushBack(e);
+            e->flags_48 |= kEdgeSeen;
+            e->twin_C->flags_48 |= kEdgeSeen;
+        }
+        e = e->twin_C->prev_14;
+    } while (e != vertex->edge_14);
+    if (!start) return;
+
+    // Faces around the vertex: alternate twin and cycle steps.
+    bool toTwin = true;
+    e = start;
+    do {
+        if (OwnedRecord* face = e->face_10; face && !(face->flags_34 & kFaceMarked)) {
+            face->flags_34 |= kFaceMarked;
+            faces.PushBack(face);
+        }
+        e = toTwin ? e->twin_C : e->prev_14;
+        toTwin = !toTwin;
+    } while (e != start);
+}
+
+namespace {
+
+template <typename T>
+PodArray<T> MakeArray() {
+    PodArray<T> a{};
+    a.category = r13::g_wordArrayCategory;
+    return a;
+}
+
+// Pairs that still name `edge` now name the edge before it on its cycle.
+void ReplaceInPairs(TrackingRecord* edge, PodArray<EdgePair>& pairs) {
+    for (int32_t i = 0; i < pairs.count; ++i) {
+        if (pairs.data[i].first == edge) pairs.data[i].first = edge->prev_14;
+        if (pairs.data[i].second == edge) pairs.data[i].second = edge->prev_14;
+    }
+}
+
+bool IsTriangle(TrackingRecord* e) { return e->prev_14->prev_14->prev_14 == e; }
+
+}  // namespace
+
+// @func 0x00667494 HalfEdgeMesh::CarveRegion
+bool HalfEdgeMesh::CarveRegion(uint32_t region) {
+    BuildFaces();
+    auto inRegion = MakeArray<TrackingRecord*>();
+    auto constrained = MakeArray<TrackingRecord*>();
+    auto visited = MakeArray<PointNode*>();
+    auto touchedFaces = MakeArray<OwnedRecord*>();
+    for (TrackingRecord* e = edges_4; e; e = e->next_0) {
+        if ((e->flags_48 >> 20) != region) continue;
+        ClassifyAroundVertex(static_cast<PointNode*>(e->head_8), region, inRegion, constrained, visited, touchedFaces);
+        ClassifyAroundVertex(static_cast<PointNode*>(e->twin_C->head_8), region, inRegion, constrained, visited,
+                             touchedFaces);
+    }
+    for (auto* list : {&inRegion, &constrained})
+        for (int32_t i = 0; i < list->count; ++i) {
+            list->data[i]->flags_48 |= kEdgeCut;
+            list->data[i]->twin_C->flags_48 |= kEdgeCut;
+        }
+
+    auto removedFaces = MakeArray<OwnedRecord*>();
+    DropCutFaces(removedFaces);
+    auto pairs = MakeArray<EdgePair>();
+    RemoveCutEdges(inRegion, removedFaces, pairs);
+    RemoveCutEdges(constrained, removedFaces, pairs);
+
+    // Vertices left without edges go; the others are collapsed into a neighbour unless that
+    // would leave a triangle degenerate.
+    auto remaining = MakeArray<PointNode*>();
+    for (int32_t i = 0; i < visited.count; ++i) {
+        PointNode* v = visited.data[i];
+        if (v->edge_14) {
+            remaining.PushBack(v);
+            continue;
+        }
+        if (vertices_0 == v) vertices_0 = v->next_0;
+        if (v->prev_4) v->prev_4->next_0 = v->next_0;
+        if (v->next_0) v->next_0->prev_4 = v->prev_4;
+        v->flags_18 |= kVertexRemoved;
+        ReturnToPool(v, vertexPool_C);
+    }
+    for (int32_t i = 0; i < remaining.count; ++i) {
+        PointNode* v = remaining.data[i];
+        TrackingRecord* e = v->edge_14;
+        if (IsTriangle(e) || IsTriangle(e->twin_C)) continue;
+        ReplaceInPairs(e, pairs);
+        ReplaceInPairs(e->twin_C, pairs);
+        CollapseEdge(v, e);
+    }
+
+    auto added = MakeArray<TrackingRecord*>();
+    ConnectCycles(pairs, added);
+
+    auto faces = MakeArray<OwnedRecord*>();
+    for (int32_t i = 0; i < touchedFaces.count; ++i) {
+        OwnedRecord* f = touchedFaces.data[i];
+        bool removed = false;
+        for (int32_t j = 0; j < removedFaces.count && !removed; ++j) removed = removedFaces.data[j] == f;
+        if (!removed) faces.PushBack(f);
+    }
+    bool failed = false;
+    for (int32_t i = 0; i < faces.count && !failed; ++i) {
+        const Vec3 normal = faces.data[i]->vector_10;
+        failed = SplitIntoConvex(faces.data[i], normal, added);
+    }
+    if (!failed) MergeRedundantEdges(added);
+
+    for (auto* a : {&faces, &touchedFaces, &removedFaces}) a->Release();
+    for (auto* a : {&added, &inRegion, &constrained}) a->Release();
+    pairs.Release();
+    remaining.Release();
+    visited.Release();
+    return failed;
+}
+
+namespace {
+
+constexpr int32_t kSpuTaskFailed = 4;
+constexpr int32_t kSpuUnavailable = 5;
+
+// Block handed to the SPU carving task.
+struct SpuCarveJob {
+    HalfEdgeMesh* mesh;
+    const uint32_t* region;
+    uint32_t vertexChunks, edgeChunks, faceChunks;
+};
+
+// @func 0x0065C9EC RunCarveTaskOnSpu
+// The original creates a SPURS task running the carving program on the job interface's task
+// set and returns its exit code (kSpuTaskFailed when the task cannot be created). The port
+// has no SPUs.
+[[maybe_unused]] int32_t RunCarveTaskOnSpu(SpuCarveJob* /*job*/, const void* /*program*/) { return kSpuTaskFailed; }
+
+// @func 0x0065CB58 TryCarveRegionOnSpu
+// The original needs the job interface (system +0x44) to have SPURS and a task set, and the
+// mesh pools to fit the task (at most five chunks each); it then reserves five chunks per
+// pool and runs the task. The port has no job interface, so the SPU path is unavailable.
+int32_t TryCarveRegionOnSpu(HalfEdgeMesh* /*mesh*/, const uint32_t* /*region*/, const void* /*program*/) {
+    return kSpuUnavailable;
+}
+
+}  // namespace
+
+// @func 0x0065CE6C HalfEdgeMesh::CarveRegionAnywhere
+int32_t HalfEdgeMesh::CarveRegionAnywhere(uint32_t region) {
+    const uint32_t regionCopy = region;
+    int32_t result = TryCarveRegionOnSpu(this, &regionCopy, nullptr);
+    if (result == kSpuTaskFailed || result == kSpuUnavailable) result = CarveRegion(regionCopy) ? 2 : 0;
+    return result;
+}
+
+namespace {
+
+constexpr uint32_t kEdgeBlocking = 0x8u;
+constexpr uint32_t kVertexPinned = 0x10000000u;
+constexpr uint32_t kRegionBits = 0x03FF0000u;
+
+uint32_t VertexRegion(const PointNode* v) { return (v->flags_18 >> 16) & 0x3FF; }
+
+// First edge into the same vertex as `edge` (starting with `edge`, turning via twin/prev)
+// that does not block; null when all do.
+TrackingRecord* FirstOpenEdgeAround(TrackingRecord* edge) {
+    TrackingRecord* e = edge;
+    do {
+        if (!(e->flags_48 & kEdgeBlocking)) return e;
+        e = e->twin_C->prev_14;
+    } while (e != edge);
+    return nullptr;
+}
+
+}  // namespace
+
+// @func 0x006542E8 CollectRegionBridges
+void CollectRegionBridges(const PodArray<TrackingRecord*>& edges, PodArray<RegionBridge>& bridges) {
+    for (int32_t i = 0; i < edges.count; ++i) {
+        TrackingRecord* const edge = edges.data[i];
+        TrackingRecord* const twin = edge->twin_C;
+        const uint32_t a = VertexRegion(static_cast<PointNode*>(edge->head_8));
+        const uint32_t b = VertexRegion(static_cast<PointNode*>(twin->head_8));
+        if (a == b) continue;
+        const uint32_t low = a < b ? a : b, high = a < b ? b : a;
+        bool known = false;
+        for (int32_t j = 0; j < bridges.count && !known; ++j)
+            known = bridges.data[j].lowRegion == low && bridges.data[j].highRegion == high;
+        if (known) continue;
+        TrackingRecord* const nearA = FirstOpenEdgeAround(edge);
+        TrackingRecord* const nearB = FirstOpenEdgeAround(twin);
+        if (a < b)
+            bridges.PushBack(RegionBridge{a, b, nearA, nearB});
+        else
+            bridges.PushBack(RegionBridge{b, a, nearB, nearA});
+    }
+}
+
+namespace {
+TrackingRecord* NextOpenEdgeAfter(TrackingRecord* edge) {
+    TrackingRecord* const start = edge->prev_14;
+    TrackingRecord* e = start;
+    while (e->flags_48 & kEdgeBlocking) {
+        e = e->twin_C->prev_14;
+        if (e == start) return nullptr;
+    }
+    return e;
+}
+}  // namespace
+
+// @func 0x00654648 HalfEdgeMesh::DissolveVertex
+void HalfEdgeMesh::DissolveVertex(PointNode* vertex, PodArray<EdgePair>& pairs) {
+    TrackingRecord* firstStitch = nullptr;
+    TrackingRecord* lastStitch = nullptr;
+    TrackingRecord* const start = vertex->edge_14;
+    TrackingRecord* e = start;
+    do {
+        if (e->flags_48 & kEdgeStitch) (firstStitch ? lastStitch : firstStitch) = e;
+        e = e->twin_C->prev_14;
+    } while (e != start);
+
+    auto removedFaces = MakeArray<OwnedRecord*>();
+    if (firstStitch) RemoveEdgePair(firstStitch, removedFaces);
+    if (lastStitch) RemoveEdgePair(lastStitch, removedFaces);
+
+    TrackingRecord* const edge = vertex->edge_14;
+    for (TrackingRecord* old : {edge, edge->twin_C}) {
+        for (int32_t i = 0; i < pairs.count; ++i) {
+            if (pairs.data[i].first == old) pairs.data[i].first = NextOpenEdgeAfter(old);
+            if (pairs.data[i].second == old) pairs.data[i].second = NextOpenEdgeAfter(old);
+        }
+    }
+    CollapseEdge(vertex, edge);
+    removedFaces.Release();
+}
+
+// @func 0x006552C4 HalfEdgeMesh::SeparatePinnedStitches
+void HalfEdgeMesh::SeparatePinnedStitches(PodArray<EdgePair>& bridges) {
+    auto pinnedStitches = MakeArray<TrackingRecord*>();
+    for (TrackingRecord* e = edges_4; e; e = e->next_0) {
+        if (!(e->flags_48 & kEdgeStitch)) continue;
+        if ((static_cast<PointNode*>(e->head_8)->flags_18 & kVertexPinned) ||
+            (static_cast<PointNode*>(e->twin_C->head_8)->flags_18 & kVertexPinned))
+            pinnedStitches.PushBack(e);
+    }
+    for (PointNode* v = vertices_0; v; v = v->next_0) v->flags_18 |= kRegionBits;
+    for (int32_t i = 0; i < pinnedStitches.count; ++i) pinnedStitches.data[i]->flags_48 |= kEdgeBlocking;
+    uint32_t region = 0;
+    for (PointNode* v = vertices_0; v; v = v->next_0)
+        if ((v->flags_18 & kRegionBits) == kRegionBits) mesh::FloodFillRegion(reinterpret_cast<mesh::MeshFace*>(v), region++);
+
+    auto regionBridges = MakeArray<RegionBridge>();
+    CollectRegionBridges(pinnedStitches, regionBridges);
+    for (int32_t i = 0; i < regionBridges.count; ++i)
+        bridges.PushBack(EdgePair{regionBridges.data[i].lowEdge, regionBridges.data[i].highEdge});
+
+    auto pinned = MakeArray<PointNode*>();
+    for (PointNode* v = vertices_0; v; v = v->next_0)
+        if (v->flags_18 & kVertexPinned) pinned.PushBack(v);
+    for (int32_t i = 0; i < pinned.count; ++i) DissolveVertex(pinned.data[i], bridges);
+    pinned.Release();
+    regionBridges.Release();
+    pinnedStitches.Release();
+}
+
+namespace {
+constexpr uint32_t kEdgeVisited = 0x80u;
+constexpr uint32_t kEdgeInside = 0x200u;
+}  // namespace
+
+// The original takes one mode argument: 0 = keep going, 1 = stop at exits and cross cuts
+// (any other value stops at exits without crossing cuts).
+// @func 0x00654D28 FloodInsideEdges
+TrackingRecord* FloodInsideEdges(TrackingRecord* start, bool stopAtExit, bool crossCuts) {
+    std::vector<TrackingRecord*> pending{start};
+    std::vector<TrackingRecord*> visited{start};
+    start->flags_48 |= kEdgeVisited;
+    TrackingRecord* exit = nullptr;
+    auto clearMarks = [&] {
+        for (TrackingRecord* e : visited) e->flags_48 &= ~kEdgeVisited;
+    };
+    while (!pending.empty()) {
+        TrackingRecord* const e = pending.back();
+        pending.pop_back();
+        for (TrackingRecord* n : {e->prev_14, e->next_18, e->twin_C}) {
+            const uint32_t flags = n->flags_48;
+            if (!(flags & kEdgeInside)) {
+                if (stopAtExit) {
+                    clearMarks();
+                    return n;
+                }
+                exit = n;
+                continue;
+            }
+            if (flags & kEdgeVisited) continue;
+            if ((flags & kEdgeCut) && !crossCuts) continue;
+            n->flags_48 |= kEdgeVisited;
+            visited.push_back(n);
+            pending.push_back(n);
+        }
+    }
+    if (!stopAtExit) return exit;
+    clearMarks();
+    return nullptr;
+}
+
+// @func 0x006550D0 LinkEnclosedEdgeGroups
+void LinkEnclosedEdgeGroups(const PodArray<TrackingRecord*>& edges, PodArray<EdgePair>& links) {
+    std::vector<TrackingRecord*> enclosed;
+    for (int32_t i = 0; i < edges.count; ++i) {
+        TrackingRecord* e = edges.data[i];
+        if (e->flags_48 & (0xFFF00000u | kEdgeVisited)) continue;
+        if (!FloodInsideEdges(e, false, false)) enclosed.push_back(e);
+    }
+    // NOTE: as in the original only the listed edges lose the visited mark here.
+    for (int32_t i = 0; i < edges.count; ++i) edges.data[i]->flags_48 &= ~kEdgeVisited;
+    for (TrackingRecord* e : enclosed)
+        if (TrackingRecord* exit = FloodInsideEdges(e, true, true)) links.PushBack(EdgePair{exit, e});
+}
+
+// @func 0x00655668 HalfEdgeMesh::CutInsideEdges
+void HalfEdgeMesh::CutInsideEdges(PodArray<EdgePair>& links) {
+    constexpr uint32_t kVertexCutsInside = 0x80000000u;
+    constexpr uint32_t kVertexDisposable = 0x40000000u;
+    auto toCut = MakeArray<TrackingRecord*>();
+    auto toKeep = MakeArray<TrackingRecord*>();
+    toCut.Reserve(20);
+    toKeep.Reserve(20);
+    for (TrackingRecord* e = edges_4; e; e = e->next_0) {
+        if ((e->flags_48 & (kEdgeInside | kEdgeCut)) != kEdgeInside) continue;
+        if ((static_cast<PointNode*>(e->head_8)->flags_18 & kVertexCutsInside) ||
+            (static_cast<PointNode*>(e->twin_C->head_8)->flags_18 & kVertexCutsInside)) {
+            e->flags_48 |= kEdgeCut;
+            e->twin_C->flags_48 |= kEdgeCut;
+            toCut.PushBack(e);
+        } else {
+            toKeep.PushBack(e);
+        }
+    }
+    LinkEnclosedEdgeGroups(toKeep, links);
+    auto removedFaces = MakeArray<OwnedRecord*>();
+    for (int32_t i = 0; i < toCut.count; ++i) RemoveEdgePair(toCut.data[i], removedFaces);
+
+    auto disposable = MakeArray<PointNode*>();
+    disposable.Reserve(20);
+    for (PointNode* v = vertices_0; v; v = v->next_0) {
+        if (!(v->flags_18 & kVertexDisposable)) continue;
+        bool touchesInside = false;
+        if (TrackingRecord* const start = v->edge_14) {
+            TrackingRecord* e = start;
+            bool toTwin = true;
+            do {
+                if (e->flags_48 & kEdgeInside) {
+                    touchesInside = true;
+                    break;
+                }
+                e = toTwin ? e->twin_C : e->prev_14;
+                toTwin = !toTwin;
+            } while (e != start);
+        }
+        if (!touchesInside) disposable.PushBack(v);
+    }
+    for (int32_t i = 0; i < disposable.count; ++i) {
+        PointNode* const v = disposable.data[i];
+        if (!v->edge_14) {
+            if (vertices_0 == v) vertices_0 = v->next_0;
+            if (v->prev_4) v->prev_4->next_0 = v->next_0;
+            if (v->next_0) v->next_0->prev_4 = v->prev_4;
+            v->flags_18 |= kVertexRemoved;
+            ReturnToPool(v, vertexPool_C);
+            continue;
+        }
+        ReplaceInPairs(v->edge_14, links);
+        ReplaceInPairs(v->edge_14->twin_C, links);
+        CollapseEdge(v, v->edge_14);
+    }
+    disposable.Release();
+    removedFaces.Release();
+    toKeep.Release();
+    toCut.Release();
+}
+
+namespace {
+
+// Edge flags a split half copies from the edge it continues: region, kinds and markers.
+constexpr uint32_t kSplitCopiedFlags = 0xFFFFCE00u;
+
+void CopySplitAttributes(TrackingRecord* to, const TrackingRecord* from) {
+    to->fields_38[1] = from->fields_38[1];
+    to->field_44 = from->field_44;
+    to->flags_48 = (to->flags_48 & ~kSplitCopiedFlags) | (from->flags_48 & kSplitCopiedFlags);
+    std::memcpy(to->vector_20, from->vector_20, sizeof to->vector_20);
+    to->face_1C = from->face_1C;
+}
+
+}  // namespace
+
+// @func 0x00653E3C HalfEdgeMesh::SplitEdge
+void HalfEdgeMesh::SplitEdge(TrackingRecord* edge, const Vec3& point) {
+    TrackingRecord* const twin = edge->twin_C;
+    TrackingRecord* const before = EdgeList().Add();
+    TrackingRecord* const after = EdgeList().Add();
+    PointNode* const vertex = reinterpret_cast<PointList*>(this)->Add(point, twin);
+    if (edge->flags_48 & kEdgeStitch) vertex->flags_18 |= kVertexPinned;
+
+    before->next_18 = edge;
+    before->head_8 = vertex;
+    after->next_18 = twin->next_18;
+    after->head_8 = twin->head_8;
+    before->face_10 = nullptr;
+    before->prev_14 = edge->prev_14;
+    after->face_10 = nullptr;
+    after->prev_14 = twin;
+    before->twin_C = after;
+    after->twin_C = before;
+    CopySplitAttributes(before, edge);
+    before->field_30 = edge->field_30;
+    before->id_34 = edge->id_34;
+    CopySplitAttributes(after, twin);
+
+    twin->head_8 = vertex;
+    edge->prev_14->next_18 = before;
+    edge->prev_14 = before;
+    TrackingRecord* const twinNext = twin->next_18;
+    twin->next_18 = after;
+    after->field_30 = twin->field_30;
+    after->id_34 = twin->id_34;
+    twinNext->prev_14 = after;
+    auto* const far = static_cast<PointNode*>(after->head_8);
+    if (far->edge_14 == twin) far->edge_14 = after;
+}
+
+// @func 0x00654AF4 HalfEdgeMesh::ConnectPoints
+TrackingRecord* HalfEdgeMesh::ConnectPoints(TrackingRecord* edgeA, TrackingRecord* edgeB, const Vec3& pointA,
+                                            const Vec3& pointB, uint32_t kind, uint32_t region, bool* splitA,
+                                            bool* splitB, PodArray<PointNode*>& newVertices) {
+    constexpr uint32_t kEdgeConnector = 0x80000u;
+    TrackingRecord* a = edgeA;
+    if (!*splitA) {
+        SplitEdge(edgeA, pointA);
+        a = edgeA->prev_14;
+        newVertices.PushBack(static_cast<PointNode*>(a->head_8));
+        *splitA = true;
+    }
+    TrackingRecord* b = edgeB;
+    if (!*splitB) {
+        SplitEdge(edgeB, pointB);
+        b = edgeB->prev_14;
+        newVertices.PushBack(static_cast<PointNode*>(b->head_8));
+        *splitB = true;
+    }
+    TrackingRecord* toB = nullptr;
+    TrackingRecord* toA = nullptr;
+    r23::InsertDiagonal(EdgeList(), a, b, &toB, &toA);
+    const uint32_t kindBits = (kind << 15) & 0x78000u;
+    for (TrackingRecord* e : {toB, toA}) e->flags_48 = (e->flags_48 & ~0x78000u) | kEdgeConnector | kindBits;
+    toB->face_1C = b->face_1C;
+    toB->field_44 = b->field_44;
+    std::memcpy(toB->vector_20, b->vector_20, sizeof toB->vector_20);
+    toA->face_1C = a->face_1C;
+    std::memcpy(toA->vector_20, a->vector_20, sizeof toA->vector_20);
+    toA->field_44 = a->field_44;
+    toA->flags_48 = (toA->flags_48 & 0x000FFFFFu) | (region << 20);
+    return toA;
 }
 
 }  // namespace navpower::spatial

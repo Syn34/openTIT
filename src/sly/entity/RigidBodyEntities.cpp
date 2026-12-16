@@ -184,7 +184,7 @@ void Projectile(ScriptedEntity& self, const PropDamageSettings& settings, Entity
 void RigidBodyEntity::ReleaseBody(void* action)
 {
     if (action)
-        HavokRelease(action);
+        PhysicsReleaseAction(action);
     if (rigidBody) {
         if (RigidBodyInWorld(rigidBody))
             RigidBodyRemoveFromWorld(rigidBody);

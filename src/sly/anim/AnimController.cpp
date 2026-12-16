@@ -588,6 +588,27 @@ bool CastFootGroundRay(const ape::Vec3& from, const ape::Vec3& to, void* context
 }
 } // namespace
 
+namespace {
+// Scratch model-space transforms of a blend (an hkArray<hkQsTransform> on
+// Havok's temp allocator on the console): sized for `count` bones, freed at
+// the end of the blend.
+class ScratchTransforms {
+public:
+    // @func 0x0076F30C ScratchTransforms::ScratchTransforms
+    explicit ScratchTransforms(size_t count) { items.reserve(count); }
+    // @func 0x0076F3E0 ScratchTransforms::~ScratchTransforms
+    ~ScratchTransforms()
+    {
+        items.clear();
+        items.shrink_to_fit();
+    }
+    ScratchTransforms(const ScratchTransforms&) = delete;
+    ScratchTransforms& operator=(const ScratchTransforms&) = delete;
+
+    std::vector<HkQsTransform> items;
+};
+} // namespace
+
 // @func 0x0034D1A8 AnimController::BuildPose
 // Blends the sampled layers into one pose, then runs the IK stages on it:
 // the look-at, the two-joint solvers, the foot chains and the IK goals.
@@ -609,7 +630,6 @@ void AnimController::BuildPose(float dt)
         return;
     HkaPose* result = pose;
     const uint32_t layerCount = layers ? layers->Count() : 0;
-    std::vector<HkQsTransform> baseModel, layerModel;
     for (uint32_t i = 0; i < layerCount; ++i) {
         AnimLayer* layer = (*layers)[i];
         if (!layer->pose)
@@ -634,6 +654,10 @@ void AnimController::BuildPose(float dt)
                 result->SetBoneLocalSpace(b, mixed);
             }
         } else {
+            ScratchTransforms baseScratch(size_t(result->BoneCount()));
+            ScratchTransforms layerScratch(size_t(layer->pose->BoneCount()));
+            std::vector<HkQsTransform>& baseModel = baseScratch.items;
+            std::vector<HkQsTransform>& layerModel = layerScratch.items;
             HkPoseModelSpaceTransforms(result, baseModel);
             HkPoseModelSpaceTransforms(layer->pose, layerModel);
             for (int32_t b = 0; b < bones; ++b)

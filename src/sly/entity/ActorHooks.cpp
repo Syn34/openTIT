@@ -63,13 +63,23 @@ bool SkinLaunchDirection(EntityComponent* skin, ape::Vec3& direction)
     return static_cast<components::WeaponComponent*>(skin)->LaunchDirection(direction, nullptr);
 }
 
-// NOTE: the console queues the callback (0x001E9C64 -> Safe::UpdateViewAndTilt)
-// on the game world's list 3 (0x0046B5F8), run after the entity updates; the
-// port has no such list yet and runs it at once.
-void GameWorldQueueSafeCallback(Entity* safe)
+namespace {
+// @func 0x001E9C64 SafeViewCallback
+// The safe's game world callback: (unused, safe) -> Safe::UpdateViewAndTilt.
+void SafeViewCallback(void* unused, void* safe)
 {
+    (void)unused;
     if (safe)
         static_cast<Safe*>(safe)->UpdateViewAndTilt();
+}
+} // namespace
+
+// NOTE: the console queues SafeViewCallback on the game world's list 3
+// (0x0046B5F8), run after the entity updates; the port does not run list 3
+// yet, so the callback runs at once.
+void GameWorldQueueSafeCallback(Entity* safe)
+{
+    SafeViewCallback(nullptr, safe);
 }
 
 // Phantoms of the PC physics world (hkpAabbPhantom / hkpSimpleShapePhantom

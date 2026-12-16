@@ -8,6 +8,7 @@
 #include "ape/math/ApeMath.h"
 
 #include <cstdint>
+#include <functional>
 
 namespace sly {
 namespace physics {
@@ -164,8 +165,15 @@ void RigidBodySetQualityType(void* body, uint8_t quality);
 void RigidBodySetProperty(void* body, uint32_t key, uintptr_t value);
 // One of the two body actions of physical entities (0x1C bytes, 0x008FFEA0
 // with the body and the owner): kind 0 vtable 0x00B1388C (the definition's
-// gravity scale), kind 1 vtable 0x00B138B8.
+// gravity scale), kind 1 vtable 0x00B138B8 (steering). Defined in
+// PhysicalEntity.cpp; release with PhysicsReleaseAction.
 void* PhysicalEntityCreateAction(void* body, void* owner, int kind);
+// A per-step force on a body (an hkpUnaryAction whose applyAction applies
+// `force()` for the step). The action does nothing while its body is out of
+// the world. PhysicsAddAction puts it in the physics world (once; adding it
+// again is harmless); PhysicsReleaseAction takes it out and frees it.
+void* CreateBodyForceAction(void* body, std::function<ape::Vec3()> force);
+void PhysicsReleaseAction(void* action);
 // The Havok rigid body of an actor definition's part (inline in the actor
 // definition constructor 0x000C79C0): construction info from the part's named
 // body in the level's physics data (0x0034654C on the game world's physics
@@ -232,6 +240,7 @@ void RigidBodySetWorldGravity(void* body, float gravity);
 // Collision group of a body (filter word +0x2C bits 16-31).
 uint32_t RigidBodyCollisionGroup(void* body);
 // Adds an action to the game physics world (hkpWorld::addAction 0x0092E9D8).
+// Adds an action made by CreateBodyForceAction to the physics world.
 void PhysicsAddAction(void* action);
 // Motion type byte (+0xE8): 4 = keyframed, 5 = fixed.
 constexpr uint32_t kMotionType_Keyframed = 4;

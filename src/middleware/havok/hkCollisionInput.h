@@ -46,7 +46,8 @@ struct Agent3Funcs {
     using CleanupFunc = void (*)(AgentEntry* entry, void* data, ContactMgr* mgr, CollisionConstraintOwner& owner);
     using PointFunc = void (*)(AgentEntry* entry, void* data, std::uint16_t contactPointId);
     using UpdateFilterFunc = void (*)(AgentEntry* entry, void* data, const CdBody& a, const CdBody& b,
-                                      const CollisionInput& input, CollisionConstraintOwner& owner);
+                                      const CollisionInput& input, ContactMgr* mgr,
+                                      CollisionConstraintOwner& owner);
     using InvalidateTimFunc = void (*)(AgentEntry* entry, void* data, const CollisionInput& input);
     using WarpTimeFunc = void (*)(AgentEntry* entry, void* data, float oldTime, float newTime,
                                   const CollisionInput& input);

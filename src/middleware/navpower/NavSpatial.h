@@ -554,8 +554,96 @@ struct HalfEdgeMesh {
     // either end): the edge pair is freed and the second face is merged into the first.
     void MergeRedundantDiagonals(const PodArray<TrackingRecord*>& diagonals);
 
+    // Marks `diagonals` (flag 0x2000), collects the stitch edges (0x4000) next to them that
+    // are neither diagonals nor collected yet (marking them 0x1000), then merges redundant
+    // diagonals, then redundant collected stitch edges.
+    void MergeRedundantEdges(const PodArray<TrackingRecord*>& diagonals);
+
+    // Removes the faces bounded only by cut edges (flag 0x20): their edges lose the face,
+    // the faces go to `removed` and back to the pool. Other faces get a non-cut edge as
+    // their own edge.
+    void DropCutFaces(PodArray<OwnedRecord*>& removed);
+    // Removes each edge pair of `edges`. When removing it would split a cycle (the twin lies
+    // on the same cycle), the nearest non-cut edges on both sides (before the edge, and from
+    // the twin on) are recorded in `pairs` so the two cycles can be joined again later.
+    void RemoveCutEdges(const PodArray<TrackingRecord*>& edges, PodArray<OwnedRecord*>& removedFaces,
+                        PodArray<EdgePair>& pairs);
+
+    // Carves region `region` (edge flags >> 20) out of the mesh: builds the faces, cuts away
+    // the edges of the region and the constrained edges around it, removes the faces left
+    // bounded only by cut edges, drops vertices left without edges and collapses the others
+    // into their neighbour, joins the cycles that a cut split, re-splits the faces touched
+    // into convex pieces and finally merges diagonals that are no longer needed. True on
+    // failure (a face could not be made convex).
+    bool CarveRegion(uint32_t region);
+    // Carves on an SPU when the NavPower job interface offers one, otherwise (or when the
+    // SPU run fails) on the PPU. Returns the SPU task's exit code, or 2 when the PPU carving
+    // failed and 0 when it succeeded.
+    int32_t CarveRegionAnywhere(uint32_t region);
+
+    // Takes `vertex` out of the mesh: drops the first and last stitch edges (0x4000) around
+    // it, makes pairs that named its remaining edge (or that edge's twin) name the next
+    // non-blocking edge around the same vertex instead, and collapses the vertex.
+    void DissolveVertex(PointNode* vertex, PodArray<EdgePair>& pairs);
+    // Splits the mesh at the stitch edges that touch a pinned vertex (flag 0x10000000):
+    // those edges block (0x8), the vertices are grouped into connected regions, one bridge
+    // between every two regions such an edge joined is recorded in `bridges` (its two
+    // non-blocking edges), and the pinned vertices are dissolved.
+    void SeparatePinnedStitches(PodArray<EdgePair>& bridges);
+
+    // Removes the inside edges (0x200, not cut) that touch a vertex with flag bit 31 (they
+    // are marked cut first); the other inside edges are grouped and their enclosed groups
+    // linked to an exit (LinkEnclosedEdgeGroups into `links`). Vertices flagged 0x40000000
+    // left with no inside edge around them are then removed (or collapsed, with `links`
+    // updated to the edge before the collapsed one).
+    void CutInsideEdges(PodArray<EdgePair>& links);
+
+    // Splits `edge` (and its twin) at `point` with a new vertex: a new half-edge before
+    // `edge` ends at the vertex, another follows the twin; both copy their partner's
+    // attributes. The vertex is pinned (0x10000000) when the edge is a stitch edge.
+    void SplitEdge(TrackingRecord* edge, const Vec3& point);
+    // Joins two points with a new edge pair: unless already done (`*splitA` / `*splitB`),
+    // `edgeA` / `edgeB` are split at `pointA` / `pointB` first (the new vertices go to
+    // `newVertices`). Both new halves get flag 0x80000 and `kind` in bits 15..18; the
+    // returned half (ending at the A side) also gets region `region`. Each half takes the
+    // source tag, vector and word +0x44 of the edge it ends next to.
+    TrackingRecord* ConnectPoints(TrackingRecord* edgeA, TrackingRecord* edgeB, const Vec3& pointA,
+                                  const Vec3& pointB, uint32_t kind, uint32_t region, bool* splitA, bool* splitB,
+                                  PodArray<PointNode*>& newVertices);
+
     TrackingRecordList& EdgeList() { return *reinterpret_cast<TrackingRecordList*>(this); }
 };
+
+// One link between two vertex regions: the regions (lower first) and a non-blocking edge
+// into a vertex of each.
+struct RegionBridge {
+    uint32_t lowRegion;
+    uint32_t highRegion;
+    TrackingRecord* lowEdge;
+    TrackingRecord* highEdge;
+};
+// Floods from `start` over connected edges marked 0x200 (stepping to an edge's cycle
+// neighbours and its twin), marking them visited (0x80); cut edges (0x20) are entered only
+// with `crossCuts`. A neighbour without 0x200 is an exit: with `stopAtExit` the flood stops
+// there, clears its marks and returns that edge (null when there is none); otherwise it keeps
+// going, leaves the marks set and returns the last exit seen (null for an enclosed group).
+TrackingRecord* FloodInsideEdges(TrackingRecord* start, bool stopAtExit, bool crossCuts);
+// Finds the enclosed groups among `edges` (flooding from each edge not visited and without a
+// region) and, for each, the exit found when cut edges may be crossed: appends {exit, group
+// edge} to `links`.
+void LinkEnclosedEdgeGroups(const PodArray<TrackingRecord*>& edges, PodArray<EdgePair>& links);
+
+// For every edge of `edges` joining two regions (vertex flags bits 16..25) not linked yet,
+// appends a bridge.
+void CollectRegionBridges(const PodArray<TrackingRecord*>& edges, PodArray<RegionBridge>& bridges);
+
+// Visits the edges around `vertex` once (vertex flag 0x08000000, appended to `visited`;
+// edges get flag 0x100): an edge whose own or twin's region (flags >> 20) is `region` goes
+// to `inRegion`, other constrained stitch edges (0x4000) to `constrained`. Then every face
+// around the vertex not marked yet (face flag bit 31) is marked and appended to `faces`.
+void ClassifyAroundVertex(PointNode* vertex, uint32_t region, PodArray<TrackingRecord*>& inRegion,
+                          PodArray<TrackingRecord*>& constrained, PodArray<PointNode*>& visited,
+                          PodArray<OwnedRecord*>& faces);
 struct EdgePair {
     TrackingRecord* first;
     TrackingRecord* second;
