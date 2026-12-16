@@ -92,6 +92,9 @@ public:
     // Slot 88 (+0x160): takes `amount` damage of `type` from `source`; true
     // while the entity still has health (0x000E1738).
     virtual bool Damage(float amount, Entity* source, uint32_t type);
+    // Takes the whole maximum health as damage.
+    // @func 0x0074C634 ScriptedEntity::Kill
+    bool Kill(Entity* source, uint32_t type) { return Damage(maxHealth, source, type); }
 
     // State flags (+0x178).
     enum StateFlags : uint32_t {

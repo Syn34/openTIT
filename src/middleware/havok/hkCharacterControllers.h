@@ -148,6 +148,13 @@ public:
     static void destroyAndFreeFromBase(EntityListener* base);
     static void destroyAndFreeFromBase(PhantomListener* base);
 
+    // hkpPhantomListener::phantomRemovedCallback / hkpEntityListener::entityRemovedCallback:
+    // something the proxy was touching left the world. The proxy stops listening to it
+    // and forgets it, along with its manifold points (and, for a trigger body, the
+    // trigger volume it belongs to).
+    void onPhantomRemoved(sly::physics::Phantom* phantom);
+    void onEntityRemoved(sly::physics::Body* body);
+
 private:
     // hkpRootCdPoint: one contact of the manifold.
     struct RootCdPoint {
@@ -238,6 +245,12 @@ public:
         (void)useDynamicBodyVelocities;
         (void)ground;
     }
+
+    // Installs the user listener (taking a reference) and, when the character's body is
+    // already in a world, starts listening to that world's post-simulation step.
+    // NOTE: like the console, a listener set before is neither released nor replaced
+    // in the world's list.
+    void setListener(CharacterRigidBodyListener* listener);
 
     // hkpWorldPostSimulationListener::postSimulationCallback: hands the step to the
     // user listener.

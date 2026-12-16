@@ -8,6 +8,8 @@
 #include "middleware/navpower/NavSmall2.h"
 #include "middleware/navpower/NavSmall3.h"
 
+namespace navpower::r23 { struct BehaviourAgent; }
+
 namespace navpower::r8 {
 
 using small::Vec3;
@@ -96,16 +98,8 @@ struct IdOwner {
     void AssignIds();
 };
 
-// Motion state of an agent (+0x7C): target mode plus flag fields.
-struct MotionState {
-    small3::TransformHolder holder;
-    small2::TargetMode target;
-    small::SimpleFields flags;
-};
-struct MotionAgent {
-    uint8_t pad[0x7C];
-    MotionState motion_7C;
-};
+// Behaviours reach the agent's surface contact (agent +0x7C) through these pointers.
+using MotionAgent = r23::BehaviourAgent;
 // Behaviours keep their agent at +8 (BehaviorA) or +4 (BehaviorB) and forward to it.
 struct BehaviorA {
     void* vtable_0;

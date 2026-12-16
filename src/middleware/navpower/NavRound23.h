@@ -28,13 +28,16 @@ struct SlopeSettings {
 struct SurfaceContact {
     uint32_t pad_0;
     const SlopeSettings* settings_4;
-    uint8_t pad_8[0xC - 0x8];
+    // Facing rule (values of navpower::MoverFacing): 0 direction of travel, 1 strictly the
+    // direction of travel, 2 towards facingPoint_5C, 3 along facingDir_68.
+    int32_t facingMode_8;
     float angle_C;           // heading angle (radians) in the area frame
     float scale_10;          // NOTE: the mover reads this as its current turn rate (rad/s)
     float field_14;
     float targetTurnRate_18; // turn rate (rad/s) requested by client motion
     small3::Mat44 frame_1C;  // area frame (see BuildAreaFrame)
-    uint8_t pad_5C[0x74 - 0x5C];
+    Vec3 facingPoint_5C;
+    Vec3 facingDir_68;
     small3::QuatWxyz previousRotation_74;
     float blendTime_84;
     float blendDuration_88;
@@ -61,6 +64,14 @@ struct SurfaceContact {
     // Moves onto `area`: the heading keeps its world direction in the new area frame.
     // The slope override follows the area's bit 31 of ids_30.
     void SetArea(const area::Area* area);
+
+    // Facing rules (see facingMode_8); point and direction requests also clear field_14.
+    void FaceDirectionOfTravel();
+    void FaceStrictlyDirectionOfTravel();
+    void FacePoint(const Vec3& point);
+    void FaceFixedDirection(const Vec3& dir);
+    // The contact orientation with its origin moved to `origin`.
+    void TransformAt(const Vec3& origin, small3::Mat44& out) const;
 };
 
 // Rigid-body motion state: transform plus the swept (start/end of step) transform.
@@ -259,17 +270,45 @@ struct TrackedTarget {
     uint32_t stamp_10;
 };
 extern uint32_t g_staleTargetStamp;  // NOTE: global at 0x011AD334; forces the next update
+extern float g_targetPairDefault;    // NOTE: 0x011AD338 (word after g_staleTargetStamp)
+extern const uint8_t g_defaultTargetFlags[3];  // NOTE: NavPower global 0x011AD1CC
+// One step of a planned path (0x48 bytes): the link crossed there, counted.
+struct PathStep {
+    uint8_t pad_0[0x28];
+    refs::RefBlock* link_28;
+    uint8_t pad_2C[0x48 - 0x2C];
+};
+// A link taken by the planned path (counted) and a per-link word.
+struct PathLink {
+    refs::RefBlock* link_0;
+    uint32_t word_4;
+};
+// Route state of a navigator (+0xB0) or a mover agent (heap, agent +0x64): the two
+// targets (first = own position, second = goal), each resolved onto the plan layer, and
+// the path planned between them. Every change bumps version_0 and is stamped with it.
 struct TargetPair {
+    // Binds the pair to `space`'s plan layer `layer` with the path spec (whose first words
+    // are the area filter) and the three option flags; every stamp starts stale.
+    TargetPair(navpower::Space* space, uint32_t layer, const replay::PathSpec& spec, const uint8_t flags[3]);
+    // Drops the planned path (its link references and area proxies) and the target proxies.
+    ~TargetPair();
+    TargetPair(const TargetPair&) = delete;
+    TargetPair& operator=(const TargetPair&) = delete;
+
     uint32_t version_0;  // bumped on every change
-    uint32_t pad_4;
+    navpower::Space* space_4;
     const area::PlanLayerTable* graphs_8;  // space->Graphs()->table_4: plan-layer table searched when resolving
     uint32_t layer_C;                   // plan layer searched
     uint32_t graphStamp_10;             // NOTE: version of the graph data; newer forces a re-resolve
-    spatial::AreaFilter filter_14;
-    uint8_t pad_20[0x34 - 0x20];
+    // The path spec; its first three words double as the area filter (and linkUsageFlags
+    // as the link mask) of the searches.
+    union {
+        replay::PathSpec pathSpec_14;
+        spatial::AreaFilter filter_14;
+    };
     uint32_t filterStamp_34;            // NOTE: version of the filter; newer forces a re-resolve
-    uint32_t pad_38;
-    uint32_t stamp_3C;                  // NOTE: a third version word checked against the cached path
+    uint8_t flags_38[3];                // option flags (SetFlags)
+    uint32_t stamp_3C;                  // version of the flags; newer invalidates the cached path
     TrackedTarget first_40;
     TrackedTarget second_54;
     // First target resolved onto the nav graph.
@@ -282,15 +321,24 @@ struct TargetPair {
     Vec3 resolvedSecondPoint_84;
     WeakProxy* resolvedSecondArea_90;
     uint32_t secondStamp_94;
-    uint8_t pad_98[0xA8 - 0x98];
+    spatial::PodArray<uint32_t> list_98;  // NOTE: plain words, purpose unknown
     // Path found between the two resolved areas (filled by the planner): the areas it
-    // crosses and the links it takes ({link proxy, word}), valid while the stamps below hold.
+    // crosses, its steps, and the links it takes, valid while the stamps below hold.
     spatial::PodArray<WeakProxy*> pathAreas_A8;
-    uint8_t pad_B8[0xC8 - 0xB8];
-    spatial::PodArray<spatial::PodWords<2>> pathLinks_C8;
+    spatial::PodArray<PathStep> pathSteps_B8;
+    spatial::PodArray<PathLink> pathLinks_C8;
     uint32_t pathStamp_D8;
-    uint8_t pad_DC[0x110 - 0xDC];
+    spatial::PodArray<uint32_t> list_DC;  // NOTE: plain words, purpose unknown
+    uint32_t field_EC;
+    spatial::PodArray<uint32_t> list_F0;  // NOTE: plain words, purpose unknown
+    uint32_t field_100;
+    int32_t mode_104;                   // starts at 2
+    float value_108;
+    uint8_t flag_10C, flag_10D;
     uint64_t pathGraphVersion_110;  // layer graph-set version the path was built against
+
+    // Sets the three option flags; a change bumps the version (stamp_3C).
+    void SetFlags(const uint8_t flags[3]);
     // Each setter stores the point and object, unless the target is current (not stale),
     // the point moved less than the tolerance and the object is unchanged.
     void SetFirst(const Vec3& point, WeakTarget* object);
@@ -354,10 +402,7 @@ void FindPlaneExitEdge(const area::Area& area, const Plane& plane, spatial::Area
 // default follow-path behaviour. Layout from its constructor (0x0068E6C8); the virtual
 // methods ported so far live on the bfxWalkerBehavior view in NavTrivialVirtuals.h.
 // Field names keep their offsets; most purposes are not known yet.
-struct WalkerOwner {
-    uint8_t pad_0[0x60];
-    struct Link { uint8_t pad_0[0x70]; uint32_t field_70; }* link_60;
-};
+struct BehaviourAgent;
 struct WalkerSlot {           // two of these at +0xB8 and +0xE0
     Vec3 vector_0{0, 0, 0};
     int32_t field_C = 4;
@@ -370,13 +415,14 @@ extern uint32_t g_behaviourCategory;  // NOTE: allocation category at 0x011AE8BC
 struct WalkerBehavior : navpower::MoverBehaviour {
     ~WalkerBehavior() override = default;
     // `start` carries the start position at +0x30.
-    WalkerBehavior(const uint8_t* start, WalkerOwner* owner);
+    WalkerBehavior(const uint8_t* start, BehaviourAgent* agent);
 
-    WalkerOwner* owner_4;
+    BehaviourAgent* agent_4;
     Vec3 startPos_8;
+    Vec3 velocity_14{};  // NOTE: the braking view (BrakingBody) reads it as the velocity
     Vec3 field_20, field_30, field_3C, field_4C;  // reset to the default vector
     uint8_t flag_2C = 0, flag_48 = 0;
-    uint32_t field_58 = 0;
+    struct FrameHistory* frames_58 = nullptr;  // optional moving frame (field_30 is local to it)
     spatial::PodArray<uint32_t> list_5C;
     Vec3 field_6C{0, 0, 0}, field_78{0, 0, 0};
     uint8_t flag_84 = 0;
@@ -388,6 +434,9 @@ struct WalkerBehavior : navpower::MoverBehaviour {
     uint8_t flag_10C = 1;
     uint32_t field_108 = 0;
     uint32_t field_110 = 0, field_114 = 0, field_118 = 0, field_11C = 0;
+    // Walker state: 1 heading for field_30, 2 following the path, 3 arriving, 4 turning to
+    // field_88 (NOTE: names inferred from the facing each state sets).
+    int32_t state_120 = 0;
     uint8_t flag_124 = 0;
     uint8_t flags_128[2] = {0, 0}, flags_13C[2] = {0, 0};
     uint8_t flag_150 = 1, flag_151 = 0, flag_152 = 0;
@@ -409,8 +458,18 @@ struct WalkerBehavior : navpower::MoverBehaviour {
     uint32_t field_264 = 0;
     uint8_t block_268[0x4C] = {};
     spatial::PodArray<uint32_t> list_2B4, list_2C4;
+    // Enters walker state `state`. With a travel facing request (agent facing_6C 0 or 1) the
+    // contact's facing follows the state first: state 1 faces field_30 (placed through the
+    // current frame when there is one), state 2 the direction of travel, state 3 the arrival
+    // direction (field_88 when approaching on a circle, otherwise the current heading).
+    // Leaving state 4 clears its turn flags; entering it faces field_88; entering state 2
+    // from outside 2/3 restarts path following. The transition values are reset.
+    void SetState(int32_t state);
+    // Vtable slot 33: starts the arrival (state 3) with the arrival flags set.
+    // NOTE: name inferred from the state it enters.
+    void BeginArrival();
 };
-WalkerBehavior* NewWalkerBehavior(const uint8_t* start, WalkerOwner* owner);
+WalkerBehavior* NewWalkerBehavior(const uint8_t* start, BehaviourAgent* agent);
 
 // Rotation of a matrix (upper 3x3, rows = rotated axes) as a unit quaternion; a degenerate
 // result falls back to the identity.
@@ -666,19 +725,49 @@ struct SurfacePoint {
         int32_t capacity = 0;
         uint32_t category = 0;
     };
-    uint32_t field_0 = 0;
+    uint32_t field_0 = 0;  // NOTE: the slide step queries it through a vtable (area filter)
     Vec3 position_4{};
     WeakProxy* area_10 = nullptr;
     Vec3 normal_14{};
-    uint32_t field_20 = 0;
+    // Edge the point is sliding along (blocked at the area border): its area and index;
+    // edgeMode_28 is 1 while the point slides along that edge.
+    const area::Area* edgeArea_20 = nullptr;
     int32_t field_24 = -1;
-    uint32_t field_28 = 0;
-    Array first_2C{};
-    Array second_3C{};
+    uint32_t edgeMode_28 = 0;
+    Array first_2C{};   // areas visited during the current slide
+    Array second_3C{};  // edges slid along during the current slide
     void* owner_4C = nullptr;  // the mover (Mover::self_194)
     // With an area: moves to the area's closest point, projected onto its plane, and
     // references the area. Without one only the position is stored.
     void Set(const Vec3& point, area::Area* area);
+    // One slide step: moves along `velocity` for at most `dt` seconds across areas and
+    // along blocking edges; returns the time left when the step had to stop early. The velocity is
+    // re-expressed in the plane of each area entered.
+    float SlideStep(Vec3& velocity, float dt);
+    // Moves the point onto `area` after it crossed the current edge (edgeArea_20/field_24):
+    // rebinds the area and its normal, snaps the position onto the shared edge as seen from
+    // the new area and onto its plane, then tells the owner (OnAreaChanged).
+    void EnterArea(const area::Area* area, const Vec3& edgeDir);
+    // Moves the point over the nav surface with `velocity` for `dt` seconds: the velocity is
+    // kept in the surface plane and up to ten slide steps are taken (stopping when the time
+    // is used up or the velocity vanishes). The visited areas / edges start out with the
+    // current area and, when sliding along one, the current edge.
+    void Slide(const Vec3& velocity, float dt);
+
+private:
+    const area::Area* CurrentArea() const;
+    void BindArea(const area::Area* area);
+    // Neighbour across the current edge when it exists, was not visited during this slide
+    // and the owner lets the point enter it.
+    bool CanCross(const area::Area* neighbour);
+    // Carries `velocity` into the plane of `neighbour` (rotating about `edgeDir`), enters it
+    // and records it as visited.
+    void CrossInto(Vec3& velocity, const area::Area* neighbour, const Vec3& edgeDir);
+    float SlideFree(Vec3& velocity, float dt, const Vec3& displacement, float speed);
+    float SlideAlongEdge(Vec3& velocity, float dt, const Vec3& displacement, float speed);
+    // Reached the end corner of the current edge while sliding along it (towards corner b
+    // when `forward`, corner a otherwise): steps to the next edge in that direction.
+    float TurnCorner(Vec3& velocity, float dt, const Vec3& edgeDir, float along, float toCorner, bool forward);
 };
 
 // Ring of pool-allocated nodes, each holding a counted reference (+0x48), kept at +0x24
@@ -833,11 +922,18 @@ extern bool g_recordNavigatorTrails;
 // The navigator (NOTE: still named after its goal part): position (+0x14, resolved onto the
 // graph from the requested +0x20), goal (+0x2C / +0x38), velocity from the last step, its
 // broadphase body and a target pair at +0xB0 (first = position, second = goal).
-struct NavigatorGoal {
-    uint32_t pad_0[2];
-    const area::Space* space_8;
-    uint32_t replayId_C;
-    uint32_t pad_10;
+// vtable 0x00F2C990 (base spaces::NavigatorObject, vtable 0x00F2C728); 0x1E8 bytes.
+struct NavigatorGoal : spaces::NavigatorObject {
+    // Places a new navigator of `space` at `pos` (space local) with its own copy of `tune`:
+    // takes the next navigator serial as replay id, creates its repulsion body and resolves
+    // the position onto the graph.
+    NavigatorGoal(navpower::Space* space, const Vec3& pos, const replay::NavigatorTune& tune);
+    // Destroys the body, the trail and the route state.
+    ~NavigatorGoal() override;
+    static void operator delete(void* p);  // NavPower heap
+
+    int32_t field_4 = 2;  // NOTE: purpose unknown (set to 2 at construction)
+    void* buffer_10 = nullptr;  // NOTE: heap block freed with the navigator; never set here
     Vec3 position_14;
     Vec3 requestedPos_20;
     Vec3 resolvedTarget_2C;
@@ -848,6 +944,8 @@ struct NavigatorGoal {
     sap::Body* body_A8;
     uint32_t pad_AC;
     TargetPair targets_B0;
+    spatial::PodArray<uint32_t> list_1C8;  // NOTE: purpose unknown
+    Vec3 vector_1D8{};                    // NOTE: purpose unknown
     r22::PositionTrail* trail_1E4 = nullptr;  // only while trails are recorded
 
     // Creates (or with `enable` false, destroys) the navigator's repulsion body: a sphere of
@@ -876,6 +974,12 @@ spaces::AreaRef* NavigatorGetArea(spaces::AreaRef* out, NavigatorGoal* navigator
 // Public API (navigator SetGoalPos): world goal position, optionally on `area` (which must
 // be in the navigator's space).
 void NavigatorSetGoalPos(NavigatorGoal* navigator, const Vec3& worldPos, const spaces::AreaRef* area);
+
+// Public API (CreateNavigator): creates a navigator at a world position in `space` and
+// registers it with the space; null (the replay id is still consumed) without a space.
+NavigatorGoal* CreateNavigator(const spaces::SharedRef& space, const Vec3& worldPos, const replay::NavigatorTune* tune);
+// Same in the default space (reports an error once that space is disabled).
+NavigatorGoal* CreateNavigatorInDefaultSpace(const Vec3& worldPos, const replay::NavigatorTune* tune);
 
 // The replay player (system +0x4C): per category, a decoder for played-back records and a
 // callback run when the system stops (in ascending priority order); while a replay plays,
@@ -943,7 +1047,15 @@ struct BehaviourAgent {
     const replay::MoverTune* tune_4;  // planLayer_3C names the plan layer the agent walks
     uint32_t pad_8[2];
     SurfacePoint point_10;            // agent position (position_4) and area
+    // Broadphase body of the mover's repulsor (Mover::EnableRepulsor); its position is the
+    // mover position reported in custom-link mode.
+    sap::Body* repulsor_60 = nullptr;
     TargetPair* targets_64;
+    uint32_t flockId_68 = 0;
+    // Facing request (navpower::MoverFacing) and its point or direction; the walker hands
+    // it to the surface contact.
+    int32_t facing_6C = 0;
+    Vec3 facingPoint_70{};
     SurfaceContact contact_7C;
     GroundProbe* probe_14C;           // optional
 
@@ -1057,11 +1169,27 @@ struct MoverPositionList {
 // Mover registry with the largest distance between a recorded position and where the
 // mover's behaviour is now.
 struct MoverRegistry {
+    struct MoverList {
+        Mover** data;
+        int32_t count;
+    };
+    // Two further mover lists the module keeps (NOTE: purpose unknown).
+    struct MoverLists {
+        uint32_t pad_0;
+        MoverList first_4;
+        uint8_t pad_C[0x18 - 0xC];
+        MoverList second_18;
+    };
     uint32_t pad_0[2];
     Mover** movers_8;
     int32_t moverCount_C;
-    uint8_t pad_10[0x34 - 0x10];
+    uint8_t pad_10[0x20 - 0x10];
+    MoverLists* lists_20;
+    uint8_t pad_24[0x34 - 0x24];
     float maxDeviation_34;
+    // Drops every entry of `mover` from the module's lists (keeping their order) and
+    // decrements the system's mover count.
+    void RemoveMover(const Mover* mover);
     // Sets maxDeviation_34 from the records (movers that are not found are skipped).
     void MeasureDeviation(const MoverPositionList& records);
 };
@@ -1086,7 +1214,8 @@ void CollectConnected(LinkedNode* start, uint32_t stamp, HeapArray<LinkedNode*>&
 // frame of the frame history at +0x58 when there is one) whose size is the smaller of the
 // configured deceleration (settings->limits->+0x1C) and speed / dt.
 struct FrameHistory {
-    uint8_t pad_0[0xFA8];
+    uint8_t pad_0[0xBE8];
+    small3::Mat44 frames_BE8[15];  // NOTE: the walker places its local points with these
     small3::Mat44 frames_FA8[15];
     uint32_t current_1368;
 };

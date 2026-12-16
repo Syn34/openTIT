@@ -1191,6 +1191,13 @@ void AnimController::SetIkGoalEnabled(uint32_t name, bool enabled)
     }
 }
 
+void AnimController::AddBoneOverride(const AnimBoneOverride& entry)
+{
+    if (!boneOverrides)
+        boneOverrides = new ape::ApeTArray<AnimBoneOverride>();
+    boneOverrides->PushBack(entry);
+}
+
 // @func 0x00352D30 AnimController::ClearIkGoals
 void AnimController::ClearIkGoals()
 {

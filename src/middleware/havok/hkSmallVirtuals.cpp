@@ -571,11 +571,32 @@ void hkpDeferredConstraintOwner::removeConstraint(void* constraint)
     --m_numConstraints;
 }
 
+// @func 0x0095C174 hkpConstraintOwner::addCallbackRequest
+void hkpDeferredConstraintOwner::addCallbackRequest(ConstraintInstanceView* constraint, int request)
+{
+    if (constraint->m_internal)
+        constraint->m_internal->m_callbackRequest |= std::uint8_t(request);
+    else
+        m_callbackRequestForAddConstraint |= request;
+}
+
 // sets flags on the island an entity belongs to
 // @func 0x009864E4 hkpSimulationIsland::markEntity
 void hkpSimulationIsland::markEntity(IslandOwner* entity, std::uint8_t flags)
 {
     entity->m_island->m_flags |= flags;
+}
+
+// @func 0x009864F8 hkpConstraintOwner::mergeConstraintInfo
+void hkpConstraintOwnerInfo::mergeConstraintInfo(const hkpConstraintOwnerInfo& other)
+{
+    hkpConstraintInfo& info = m_constraintInfo;
+    const hkpConstraintInfo& add = other.m_constraintInfo;
+    if (add.m_maxSizeOfSchema > info.m_maxSizeOfSchema)
+        info.m_maxSizeOfSchema = add.m_maxSizeOfSchema;
+    info.m_sizeOfSchemas += add.m_sizeOfSchemas;
+    info.m_numSolverResults += add.m_numSolverResults;
+    info.m_numSolverElemTemps += add.m_numSolverElemTemps;
 }
 
 // curves start at parameter 0

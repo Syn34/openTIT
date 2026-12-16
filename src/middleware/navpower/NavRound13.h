@@ -69,11 +69,6 @@ void ClearWord(uint32_t* word);
 // Upper bound for a client supplied jump speed. NOTE: 0x011AE7BC +0x0C
 extern float g_maxDefaultJumpSpeed;
 
-// Link being traversed by a mover; the traversal position sits at +0x10.
-struct LinkTraversal {
-    uint8_t pad_0[0x10];
-    small::Vec3 pos_10;
-};
 
 
 // Pair of heap arrays released together (second one first).

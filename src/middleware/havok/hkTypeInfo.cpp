@@ -50,6 +50,7 @@ namespace hk {
 // @func 0x007C9820 hkArrayTypeAttribute::finishLoadedObject
 // @func 0x007C9824 hkDataObjectTypeAttribute::finishLoadedObject
 // @func 0x007C9828 hkDocumentationAttribute::finishLoadedObject
+// @func 0x007C982C hkPostFinishAttribute::finishLoadedObject
 // @func 0x007C9F5C hkBitField::finishLoadedObject
 // @func 0x007CA0C0 hkClassEnum::Item::finishLoadedObject
 // @func 0x007CA754 hkCustomAttributes::Attribute::finishLoadedObject

@@ -133,7 +133,9 @@ struct StreamDesc {
     uint8_t bytesPerSample_15;  // NOTE: with field 16, multiplied into the frame size
     uint8_t field_16;
     uint8_t numChannels_17;
-    uint8_t pad_18[0x54 - 0x18];
+    // XVAG MP3 "mpin" chunk (15 words): [7] frame bytes (+0x34), [8] codec delay (+0x38),
+    // [9] output frame length "OFL" (+0x3C); [12] (+0x48) is cleared after loading.
+    uint32_t mpin_18[15];
     uint32_t dataSize_54;
     uint32_t sampleRate_58;
     uint32_t interleave_5C;  // bytes per channel block
@@ -143,8 +145,10 @@ struct StreamDesc {
     uint32_t field_6C;
     int64_t dataOffset_70;  // file position of the sample data
     uint8_t* midiBuffer_78;
-    uint8_t field_7C;
-    uint8_t pad_7D[0x190 - 0x7D];
+    uint8_t field_7C;  // XVAG: a "cpan" chunk supplied the channel positions
+    uint8_t pad_7D[3];
+    uint32_t cpanHeader_80[4];   // XVAG "cpan" header (word 0: channel entries x 16 bytes)
+    uint16_t channelMap_90[0x80];  // per channel: 0x8000 | speaker code, or a pan angle 0..359
     const char* path_190;
     uint8_t pad_194[4];
     char pathBuffer_198[0x100];  // the path of a queued request (path_190 points here)

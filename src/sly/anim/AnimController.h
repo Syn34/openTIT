@@ -300,6 +300,9 @@ public:
     void SetIkGoalTarget(uint32_t name, const ape::Vec3& target);
     void SetIkGoalEnabled(uint32_t name, bool enabled);
     void ClearIkGoals();
+    // Queues a bone override for the next pose (the override array is
+    // created on first use; inlined at its callers on the console).
+    void AddBoneOverride(const AnimBoneOverride& entry);
     // The look-at target (0x00352DD4).
     void SetLookAtTarget(const ape::Vec3& target);
     // Of the first 0xE0-byte record named `name`: the point `point` taken

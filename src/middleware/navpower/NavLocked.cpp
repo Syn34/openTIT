@@ -200,7 +200,7 @@ void Mover::SetSlowTime(float slowTime) {
 void Mover::SetFlockID(uint32_t flockId) {
     NavLock lock;
     replay::LogMoverSetFlockID(replayId_140, flockId);
-    flockId_1A0 = flockId;
+    agent_138.flockId_68 = flockId;
 }
 
 // @func 0x006A3B20 Mover::SetExternalForce

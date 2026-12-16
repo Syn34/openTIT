@@ -665,7 +665,8 @@ void ListenerPlayReaction(entity::EntityListener* listener, uint32_t reaction, f
 }
 void CharacterSetDeathParams(Entity* character, float surfaceHeight, const bool flags[5], float damage, bool fall)
 {
-    (void)character; (void)surfaceHeight; (void)flags; (void)damage; (void)fall;
+    (void)fall;   // the hurt state's layer 1 state already tells water from cliff
+    static_cast<entity::Character*>(character)->SetDeathTriggerParams(surfaceHeight, flags, damage);
 }
 bool VolumeCastRay(const TriggerVolume* volume, const ape::Vec3& from, const ape::Vec3& to, float* hitFraction)
 {

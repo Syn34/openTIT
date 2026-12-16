@@ -56,6 +56,7 @@ int32_t RandomPlay(Instance* s, const GrainList* list, uint8_t* data);
 int32_t PlayCycle(Instance* s, const GrainList* list, uint8_t* data);
 int32_t StreamMultiTrackVolumes(Instance* s, const GrainList* list, uint8_t* data);
 int32_t Reverb(Instance* s, const GrainList* list, uint8_t* data);
+int32_t BranchToChildSound(Instance* s, const GrainList* list, uint8_t* data);
 int32_t Ducker(Instance* s, const GrainList* list, uint8_t* data);
 int32_t StopChildSound(Instance* s, const GrainList* list, uint8_t* data);
 

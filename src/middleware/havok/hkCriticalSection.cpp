@@ -3,6 +3,7 @@
 
 namespace hk {
 
+// @func 0x007E2E80 hkCriticalSection::enter
 void CriticalSection::enter()
 {
     const std::thread::id self = std::this_thread::get_id();
@@ -15,6 +16,7 @@ void CriticalSection::enter()
     m_recursion = 1;
 }
 
+// @func 0x007E2F58 hkCriticalSection::leave
 void CriticalSection::leave()
 {
     if (--m_recursion != 0)

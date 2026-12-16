@@ -425,6 +425,8 @@ enum class PhantomKind : uint8_t {
     Shape = 1,   // hkpSimpleShapePhantom
 };
 
+struct RayResult;
+
 class Phantom : public WorldObject {
 public:
     // An AABB phantom.
@@ -468,6 +470,16 @@ public:
     // not in a world (hkpShapePhantom::setPositionAndLinearCast with an
     // hkpAllCdPointCollector).
     int LinearCastAll(const ape::Vec3& position, const ape::Vec3& to, std::vector<ShapeCastResult>& out);
+
+    // Ray casts against only the bodies overlapping the phantom (whose filter
+    // word the world's filter accepts against `filterInfo`; 0 accepts all).
+    // CastRay keeps the nearest hit (false when none); CastRayAll collects
+    // every hit, nearest first, and returns the count.
+    bool CastRay(const ape::Vec3& from, const ape::Vec3& to, uint32_t filterInfo, RayResult& out) const;
+    int CastRayAll(const ape::Vec3& from, const ape::Vec3& to, uint32_t filterInfo, std::vector<RayResult>& out) const;
+
+    // Releases the storage of empty listener / overlap lists.
+    void DeallocateInternalArrays();
 
     void SetListener(const void* key, std::unique_ptr<PhantomListener> listener);
     void RemoveListener(const void* key);

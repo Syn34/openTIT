@@ -999,8 +999,260 @@ int32_t ParseWaveFile(StreamDesc* desc, uint64_t chunkBytes) {
     return 1;
 }
 
-// TODO(0x006FBEA4 ParseXvagFile)
-int32_t ParseXvagFile(StreamDesc*, uint32_t) { return 0; }
+namespace {
+
+// Optional handler for one application-defined XVAG chunk: called with the chunk data in
+// pieces of up to 0x100 bytes (ownerHandle, chunk size, offset of the piece, piece, piece
+// size, user value). NOTE: the registering call was not identified; the port keeps the
+// three globals (0x00F8EBC0 handler, 0x00F8EBC4 user value, 0x00F8EBC8 chunk tag) here.
+using XvagChunkHandler = void (*)(uint32_t owner, uint32_t chunkSize, uint32_t offset, const uint8_t* data,
+                                  uint32_t size, uint32_t user);
+XvagChunkHandler g_xvagChunkHandler = nullptr;
+uint32_t g_xvagChunkUser = 0;
+char g_xvagChunkTag[4] = {};
+
+// cpan speaker bits -> speaker codes (the first matching bit wins).
+constexpr uint8_t kCpanSpeakerBits[10][2] = {{0, 1}, {1, 2}, {2, 5}, {4, 6}, {4, 3},
+                                              {8, 4}, {9, 7}, {16, 8}, {18, 9}, {17, 10}};
+
+// Channel position of one cpan entry: a speaker code (0x8000 | code) when bit 31 is set,
+// otherwise a pan angle in degrees.
+uint16_t CpanPosition(uint32_t word) {
+    if (!(word & 0x80000000u)) return static_cast<uint16_t>(word % 360);
+    for (const auto& entry : kCpanSpeakerBits)
+        if (word & (1u << entry[0])) return static_cast<uint16_t>(0x8000 | entry[1]);
+    return 0;
+}
+
+}  // namespace
+
+// @func 0x006FBEA4 ParseXvagFile
+// Sony XVAG: a 0x20-byte header ("XVAG", header size, flags: bit 0 big-endian, bit 1
+// interleave padded) and tagged chunks up to the "0000" terminator: "fmat" format, "pmod"
+// (ignored), "cpan" channel positions, "mpin" MP3 info and one optional client chunk.
+// Encodings 6/7 are VAG ADPCM, 8 is MP3.
+int32_t ParseXvagFile(StreamDesc* desc, uint32_t ownerHandle) {
+    void* const ctx = ReaderContext(desc);
+    const int64_t start = SeekFile(desc, desc->fd_4, 0, 1);
+    if (start < 0) {
+        ErrorPrintf("%s(%d) : File seek error.\n", kParsingFileFwd, 0x316);
+        return 0;
+    }
+    r16::StreamReader reader;
+    uint8_t buffer[0x100];
+    reader.Init(desc->fileOps_8, desc->fd_4, buffer, sizeof(buffer), ctx);
+
+    uint32_t got = 0;
+    uint8_t header[0x20];
+    if (reader.Read(header, sizeof(header), &got, 0, -4, ctx) < 0 || got != sizeof(header))
+        return ParseErrorAt("%s(%d) : File read error.\n", 0x32C, nullptr);
+    const bool bigEndian = header[8] & 1;
+    const bool interleavePadded = header[8] & 2;
+    auto word = [bigEndian](const uint8_t* p) { return bigEndian ? Be32(p) : Le32(p); };
+    const uint32_t headerSize = word(header + 4);
+
+    uint32_t fmat[9] = {};  // channels, encoding, ?, samples, interleave, rate, data size,
+                            // bitstreams, channels per bitstream
+    bool haveFmat = false, haveMpin = false, bitstreamsGiven = false;
+    uint8_t cpan[0x800] = {};  // 16 bytes per channel; only word 0 is used
+
+    for (;;) {
+        uint8_t chunk[8];
+        if (reader.Read(chunk, 8, &got, 0, -4, ctx) < 0 || got != 8)
+            return ParseErrorAt("%s(%d) : File read error.\n", 0x354, nullptr);
+        const uint32_t size = word(chunk + 4);
+        uint32_t skip = 0;  // unread bytes of the chunk
+
+        if (IsTag(chunk, "0000")) break;
+        if (IsTag(chunk, "fmat")) {
+            uint8_t raw[0x24] = {};
+            const uint32_t want = std::min<uint32_t>(size, sizeof(raw));
+            if (reader.Read(raw, want, &got, 0, -4, ctx) < 0 || got != want)
+                return ParseErrorAt("%s(%d) : File read error.\n", 0x380, nullptr);
+            for (int i = 0; i < 9; ++i) fmat[i] = word(raw + 4 * i);
+            haveFmat = true;
+            bitstreamsGiven = fmat[7] != 0;
+            if (fmat[7] == 0) fmat[7] = 1;
+            if (fmat[8] == 0) fmat[8] = 1;
+            if (fmat[0] / fmat[8] > 8) {
+                ErrorPrintf("%s:%d : ERROR File format error. Too many channelsPerSubstream = %d\n",
+                            kParsingFileFwd, 0x3A3, fmat[0] / fmat[8]);
+                return 0;
+            }
+            skip = size - want;
+        } else if (IsTag(chunk, "pmod")) {
+            uint8_t raw[0x10];
+            const uint32_t want = std::min<uint32_t>(size, sizeof(raw));
+            if (reader.Read(raw, want, &got, 0, -4, ctx) < 0 || got != want)
+                return ParseErrorAt("%s(%d) : File read error.\n", 0x3C1, nullptr);
+            skip = size - want;
+        } else if (IsTag(chunk, "cpan")) {
+            uint8_t raw[0x10];
+            if (reader.Read(raw, sizeof(raw), &got, 0, -4, ctx) < 0 || got != sizeof(raw))
+                return ParseErrorAt("%s(%d) : File read error.\n", 0x3DC, nullptr);
+            for (int i = 0; i < 3; ++i) desc->cpanHeader_80[i] = word(raw + 4 * i);
+            std::memcpy(&desc->cpanHeader_80[3], raw + 12, 4);  // NOTE: kept in file order
+            skip = size - 0x10;
+            const uint32_t perStream = desc->cpanHeader_80[0] / (fmat[8] * fmat[7]);
+            if (perStream > 8) {
+                ErrorPrintf("%s(%d) : ERROR File cpan contains %d channels/bitstream. Max is %d.\n",
+                            kParsingFileFwd, 0x3EC, perStream, 8);
+                return 0;
+            }
+            const uint32_t want = std::min<uint32_t>(skip, std::min<uint32_t>(fmat[0] * fmat[7] * 16, sizeof(cpan)));
+            if (reader.Read(cpan, want, &got, 0, -4, ctx) < 0 || got != want)
+                return ParseErrorAt("%s(%d) : File read error.\n", 0x401, nullptr);
+            skip -= got;
+            desc->field_7C = 1;
+        } else if (IsTag(chunk, "mpin")) {
+            uint8_t raw[0x3C];
+            if (reader.Read(raw, sizeof(raw), &got, 0, -4, ctx) < 0 || got != sizeof(raw))
+                return ParseErrorAt("%s(%d) : File read error.\n", 0x424, nullptr);
+            for (int i = 0; i < 15; ++i) desc->mpin_18[i] = word(raw + 4 * i);
+            desc->mpin_18[12] = 0;
+            haveMpin = true;
+            skip = size - sizeof(raw);
+        } else if (g_xvagChunkHandler && std::memcmp(chunk, g_xvagChunkTag, 4) == 0) {
+            uint8_t piece[0x100];
+            for (uint32_t offset = 0; offset < size; offset += got) {
+                const uint32_t want = std::min<uint32_t>(size - offset, sizeof(piece));
+                if (reader.Read(piece, want, &got, 0, -4, ctx) < 0 || got != want)
+                    return ParseErrorAt("%s(%d) : File read error.\n", 0x459, nullptr);
+                g_xvagChunkHandler(ownerHandle, size, offset, piece, got, g_xvagChunkUser);
+            }
+        } else {
+            skip = size;
+        }
+        skip = (skip + 3) & ~3u;  // chunks are padded to four bytes
+        if (skip && reader.Seek(skip, 1, ctx) < 0) {
+            ErrorPrintf("%s(%d) : File seek error.\n", kParsingFile, 0x476);
+            return 0;
+        }
+    }
+
+    // End of the header chunks: drop the reader and rewind; the data position is recorded.
+    ResetReader(reader);
+    if (SeekFile(desc, desc->fd_4, 0, 0) < 0) {
+        ErrorPrintf("%s(%d) : File seek error.\n", kParsingFile, 0x485);
+        return 0;
+    }
+    if (!haveFmat) {
+        ErrorPrintf("%s(%d) : File format error.\n", kParsingFile, 0x48C);
+        return 0;
+    }
+    if (fmat[7] > 0x10) {
+        ErrorPrintf("%s(%d) : num too high\n", kParsingFile, 0x492, fmat[7]);
+        return 0;
+    }
+    if (fmat[7] * fmat[8] > 0x10) {
+        ErrorPrintf("%s(%d) : num bitstreams too high\n", kParsingFile, 0x497);
+        return 0;
+    }
+
+    desc->field_6C = 0;
+    desc->dataSize_54 = fmat[6];
+    desc->dataOffset_70 = start + headerSize;
+    desc->bytesPerSample_15 = static_cast<uint8_t>(fmat[7]);  // bitstreams
+    desc->field_16 = static_cast<uint8_t>(fmat[8]);           // channels per bitstream
+    desc->numChannels_17 = static_cast<uint8_t>(fmat[0]);
+    desc->sampleRate_58 = fmat[5];
+    desc->sampleBytes_13 = 1;
+    desc->interleave_5C = fmat[4] ? fmat[4] : 1;
+    const uint32_t channels = fmat[0];
+    const uint32_t encoding = fmat[1];
+
+    if (encoding == 6 || encoding == 7) {
+        desc->dataType_14 = 4;  // XVAG ADPCM
+        desc->frameSize_60 = 0x10;
+        desc->samplesPerFrame_64 = 0x1C;
+        desc->totalSamples_68 = fmat[3];
+        if (!bitstreamsGiven) {
+            if (channels == 1) {
+                desc->bytesPerSample_15 = 1;
+            } else if (channels == 2 && desc->interleave_5C == 1) {
+                desc->bytesPerSample_15 = 1;  // stereo frames interleaved per frame
+                desc->frameSize_60 = 0x20;
+            } else {
+                desc->bytesPerSample_15 = static_cast<uint8_t>(channels);
+                desc->numChannels_17 = 1;
+            }
+            desc->field_16 = 1;
+        }
+    } else if (encoding == 8) {
+        if (!haveMpin) {
+            ErrorPrintf("%s(%d) : ERROR Missing MPIN chunk from XVAG MP3\n", kParsingFile, 0x4D6);
+            return 0;
+        }
+        const uint32_t streams = uint32_t(desc->bytesPerSample_15) * desc->field_16;
+        const uint32_t frameBytes = desc->mpin_18[7];
+        const uint32_t codecDelay = desc->mpin_18[8];
+        const uint32_t outputLength = desc->mpin_18[9];
+        desc->frameSize_60 = frameBytes;
+        desc->totalSamples_68 = outputLength;
+        desc->dataType_14 = 6;  // XVAG MP3
+        desc->samplesPerFrame_64 = 0x480;
+        const uint32_t pcmFrames = fmat[6] / (frameBytes * streams) * 0x480;
+        if (outputLength == 0) {
+            ErrorPrintf("%s(%d) : ERROR OFL is missing. Use -oofl option with svag.\n", kParsingFileFwd, 0x2C2);
+            return 0;
+        }
+        const uint32_t needed = codecDelay + outputLength;
+        if (pcmFrames < needed) {
+            ErrorPrintf("%s(%d) : ERROR OFL is too big. codecDelay = %u, OFL = %u\n", kParsingFileFwd, 0x2C9,
+                        codecDelay, outputLength);
+            return 0;
+        }
+        const uint32_t mp3Frames = (needed + 0x47F) / 0x480;
+        const uint32_t usedBytes = mp3Frames * streams * frameBytes;
+        if (fmat[6] > usedBytes) desc->dataSize_54 = usedBytes;
+        if (streams > 1) {
+            if (desc->interleave_5C < 8) {
+                ErrorPrintf("%s(%d) : Interleave must be >=%d for multisound streams.\n", kParsingFileFwd, 0x2DE, 8);
+                return 0;
+            }
+            if (mp3Frames % desc->interleave_5C == 1)
+                ErrorPrintf("%s(%d) : WARNING - only 1 MP3 frame with %d PCM frames in last interleave group. "
+                            "Try changing -il option. %s\n",
+                            kParsingFileFwd, 0x2E6, needed % 0x480, desc->path_190);
+        } else if (desc->interleave_5C > 1) {
+            ErrorPrintf("%s(%d) : WARNING - single bitstream file has interleave = %d. Setting it to 1. %s\n",
+                        kParsingFileFwd, 0x2EF, desc->interleave_5C, desc->path_190);
+            desc->interleave_5C = 1;
+        }
+    } else {
+        ErrorPrintf("%s(%d) : File encoding not supported = %d\n", kParsingFile, 0x4E9, encoding);
+        return 0;
+    }
+
+    // One mono bitstream carrying several channels is treated as that many bitstreams.
+    if (desc->bytesPerSample_15 == 1 && desc->field_16 > 1) {
+        const uint8_t n = desc->field_16;
+        desc->field_16 = 1;
+        desc->bytesPerSample_15 = n;
+        desc->numChannels_17 = static_cast<uint8_t>(desc->numChannels_17 / n);
+    }
+
+    // Channel map: from cpan when present, else speakers 1, 2, ... for each bitstream.
+    std::fill(std::begin(desc->channelMap_90), std::end(desc->channelMap_90), uint16_t(0));
+    if (desc->field_7C) {
+        const uint32_t count = std::min<uint32_t>(uint32_t(desc->numChannels_17) * desc->bytesPerSample_15, 0x80);
+        for (uint32_t i = 0; i < count; ++i) desc->channelMap_90[i] = CpanPosition(word(cpan + 16 * i));
+    } else {
+        const uint32_t streams = uint32_t(desc->field_16) * desc->bytesPerSample_15;
+        const uint32_t perStream = desc->field_16 ? desc->numChannels_17 / desc->field_16 : 0;
+        uint32_t out = 0;
+        for (uint32_t i = 0; i < streams; ++i)
+            for (uint32_t k = 0; k < perStream && out < 0x80; ++k)
+                desc->channelMap_90[out++] = static_cast<uint16_t>(0x8000 | (k + 1));
+    }
+
+    if (uint32_t(desc->bytesPerSample_15) * desc->field_16 > 1 && !interleavePadded) {
+        ErrorPrintf("%s(%d) : ERROR Multi-bitstream file not interleave padded. Use -ip with svag.\n",
+                    kParsingFile, 0x500);
+        return 0;
+    }
+    return 1;
+}
 
 namespace {
 

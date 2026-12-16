@@ -98,8 +98,6 @@ struct SimpleFields {
     int32_t field_C = 0;
     uint32_t field_1C = 0;
     void ClearField4();
-    void ClearField8();
-    void SetField8();
     int GetFieldC() const;
     void SetField1C(uint32_t v);
 };

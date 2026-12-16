@@ -93,6 +93,13 @@ public:
     ShapeCollection(std::uint8_t type, CollectionType collectionType);
     const ShapeContainer* getContainer() const override { return this; }
     bool isWeldingEnabled() const override;
+    // The generic collection queries walk every child key (getChildShape into a
+    // scratch buffer) and combine the children's answers.
+    float getMaximumProjection(const Vector4& direction) const override;
+    void getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const override;
+    bool castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const override;
+    void castRayWithCollector(const ShapeRayCastInput& input, const CdBody& cdBody,
+                              RayHitCollector& collector) const override;
 
 protected:
     bool m_disableWelding = false;   // +0x14

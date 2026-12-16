@@ -88,6 +88,8 @@ public:
     virtual ~AllRayHitCollector();
     static void destroyAndFree(AllRayHitCollector* collector);
     virtual void addRayHit(const CdBody& cdBody, const ShapeRayCastCollectorOutput& hitInfo);
+    // Orders the hits nearest first (ascending hit fraction).
+    void sortHits();
 
     float m_earlyOutHitFraction = 1.0f;
     Array<WorldRayCastOutput> m_hits;   // +0x10

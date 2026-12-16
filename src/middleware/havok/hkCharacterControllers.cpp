@@ -327,6 +327,48 @@ CharacterProxy::~CharacterProxy()
 
 void CharacterProxy::destroy(CharacterProxy* proxy) { proxy->~CharacterProxy(); }
 
+namespace {
+// hkArray::removeAt: the last element takes the place of the removed one.
+template <typename T>
+void removeAtSwap(Array<T>& array, int index)
+{
+    const int last = array.size() - 1;
+    if (index != last)
+        array[index] = array[last];
+    array.removeAtAndCopy(last, int(sizeof(T)));
+}
+
+template <typename T, typename Pred>
+void removeAllSwap(Array<T>& array, Pred pred)
+{
+    for (int i = array.size() - 1; i >= 0; --i)
+        if (pred(array[i]))
+            removeAtSwap(array, i);
+}
+} // namespace
+
+// NOTE: the port's manifold names the touched object itself as its root collidable.
+// @func 0x009CF9B0 hkpCharacterProxy::phantomRemovedCallback
+// @func 0x009CF9A8 hkpCharacterProxy::phantomRemovedCallback (thunk via phantom listener)
+void CharacterProxy::onPhantomRemoved(sly::physics::Phantom* phantom)
+{
+    const PhantomListener* key = this;
+    phantom->RemoveListener(key);
+    removeAllSwap(m_manifold, [&](const RootCdPoint& p) { return p.rootCollidableB == phantom; });
+    removeAllSwap(m_phantoms, [&](sly::physics::Phantom* p) { return p == phantom; });
+}
+
+// @func 0x009CFB88 hkpCharacterProxy::entityRemovedCallback
+// @func 0x009CFB80 hkpCharacterProxy::entityRemovedCallback (thunk via entity listener)
+void CharacterProxy::onEntityRemoved(sly::physics::Body* body)
+{
+    const EntityListener* key = this;
+    body->RemoveEntityListener(key);
+    removeAllSwap(m_overlappingTriggerVolumes, [&](TriggerVolume* v) { return v->triggerBody() == body; });
+    removeAllSwap(m_manifold, [&](const RootCdPoint& p) { return p.rootCollidableB == body; });
+    removeAllSwap(m_bodies, [&](sly::physics::Body* b) { return b == body; });
+}
+
 // @func 0x009CF620 hkpCharacterProxy::~hkpCharacterProxy (deleting)
 void CharacterProxy::destroyAndFree(CharacterProxy* proxy)
 {
@@ -352,6 +394,15 @@ void CharacterRigidBody::entityAddedCallback(sly::physics::Body* entity)
     addReference();
     if (m_listener)
         addWorldPostSimulationListener(entity->GetWorld(), this);
+}
+
+// @func 0x009D1AD0 hkpCharacterRigidBody::setListener
+void CharacterRigidBody::setListener(CharacterRigidBodyListener* listener)
+{
+    m_listener = listener;
+    listener->addReference();
+    if (sly::physics::World* world = m_character->GetWorld())
+        addWorldPostSimulationListener(world, this);
 }
 
 // @func 0x009D19E8 hkpCharacterRigidBody::entityRemovedCallback

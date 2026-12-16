@@ -371,12 +371,43 @@ public:
     // layer 2 steps 0 line up, 1 knock out, 2 finish, 5 the character's
     // takedown script, 6 script over.
     bool HandleState12(const StateMessage& msg);
+    bool HandleState13(const StateMessage& msg);
+    // The chain the character hangs from broke below its hands: the body
+    // falls (air movement, layer 0 air state, no air jump) (inlined in
+    // ChainEntity::Update on the console).
+    void FallFromChain();
     // Entry 14: ground step 6, using an interactive object (the target in
     // the layer 1 data) (0x0013F828).
     bool HandleState14(const StateMessage& msg);
     // Entry 22: ground step 14, the slam of the carried object or character
     // (0x00146230): layer 2 steps 0 wind up, 1 release.
     bool HandleState22(const StateMessage& msg);
+    // Entry 2: hurt (0x00134BB8). Layer 1 picks how: 0 a hit reaction,
+    // 1 death, 2 waiting for the clip to end, 3 fallen into water, 4 off a
+    // cliff, 5 the rewind back to the restore point.
+    bool HandleState2(const StateMessage& msg);
+    // Parts of HandleState2, one per layer 1 sub-state; each returns the
+    // handler's result. HurtFollowReaction is the per-frame part the hit
+    // reaction steps share, HurtEndFrame the tail every sub-state ends with.
+    bool HurtReaction(const StateMessage& msg);
+    bool HurtDeath();
+    bool HurtWater(const StateMessage& msg);
+    bool HurtCliff();
+    bool HurtRewind();
+    bool HurtFollowReaction(const StateMessage& msg);
+    bool HurtEndFrame(const ape::Quat& rotation);
+    // Pushes the death camera: a fixed view from where the game camera is,
+    // looking at the character (cliff falls).
+    void PushHurtDeathCamera(uint32_t flags);
+    // A death trigger hands the hurt state (water / cliff, already entered)
+    // the surface height, its five flags and its damage (inlined in
+    // DeathTrigger::OnEnter, 0x0021C8B8).
+    void SetDeathTriggerParams(float surfaceHeight, const bool flags[5], float damage);
+    // Entry 23: play dead with the pounce (0x00148130).
+    bool HandleState23(const StateMessage& msg);
+    void UpdatePounceArc(Entity* target);
+    bool IsPounceArcClear(Entity* target);
+    Entity* FindPounceTarget(EntityComponent* targeting);
     // Entry 48: climb step "attach", the jump from the ground onto the wall
     // ahead (0x0015F298): layer 2 steps 0 find the wall, 1 travel.
     bool HandleState48(const StateMessage& msg);

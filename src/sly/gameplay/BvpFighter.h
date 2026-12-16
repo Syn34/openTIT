@@ -104,8 +104,22 @@ public:
     ~BvpFighter() override;
 
     bool OnMessage(const Message& message) override;
-    // Slot 13: per-frame hook of the derived fighters (none in the base).
+    // Slots 10-14 of the fighters (NOTE: the base has no implementations
+    // of 10-12 and 14 of its own in the port; empty defaults):
+    // 10 starts fighting, 11 a hit from the opponent (false: not taken),
+    // 12 picks idle / moving after an action.
+    virtual void Start() {}
+    virtual bool TakeHit(float reactTime, bool heavy, int32_t hitReact)
+    {
+        (void)reactTime; (void)heavy; (void)hitReact;
+        return false;
+    }
+    virtual void ChooseMove() {}
+    // Slot 13: per-frame hook of the derived fighters (none in the base);
+    // Bentley's attacks call the opponent's when an attack is telegraphed.
     virtual void UpdateExtra();
+    // Slot 14: samples the controls.
+    virtual void ReadInput() {}
 
     // Damages the current victim; a non-lethal fighter never takes it below
     // 5% of its maximum health.
@@ -167,8 +181,8 @@ public:
     BvpFighter* opponent = nullptr;    // +0x6C
     uint32_t currentClip = 0;          // +0x70
     int32_t hitReact = 3;              // +0x74 index into the hit react clips
-    uint32_t field_78 = 0;             // +0x78
-    uint32_t field_7C = 0;             // +0x7C
+    float progress = 0.0f;             // +0x78 clip progress (0..1) of the current action
+    float prevProgress = 0.0f;         // +0x7C the same one update earlier
     float reactTime = 0.0f;            // +0x80
     float reach = 0.0f;                // +0x84
     float stick[4] = {};               // +0x88 left X/Y, right X/Y
@@ -180,6 +194,7 @@ public:
     bool field_9D = false;             // +0x9D
     bool field_9E = false;             // +0x9E
     bool heavyHit = false;             // +0x9F
+    bool field_A0 = false;             // +0xA0 NOTE: cleared with heavyHit by the opponent's attacks; set before its super move
     bool field_A1 = true;              // +0xA1
     bool healthCapped = false;         // +0xA2
     bool nonLethal = false;            // +0xA3
@@ -194,15 +209,23 @@ public:
     using BvpFighter::BvpFighter;
     ~BvpBentley() override;
 
+    // Bentley's states (layer 0). NOTE: names from what the states do.
+    enum State : int {
+        kState_None = 0, kState_Idle = 1, kState_Walk = 2, kState_Dodge = 3,
+        kState_Attack1 = 4, kState_Attack2 = 5, kState_Attack3 = 6, kState_SuperAttack = 7,
+        kState_HitReact = 8, kState_HockeyShot = 9, kState_HockeySuccess = 10, kState_HockeyFailure = 11,
+    };
+    // Slot 9 (0x003AD270).
+    bool OnMessage(const Message& message) override;
     // Slot 10.
-    void Start();
+    void Start() override;
     // Slot 11: returns false while invulnerable (in state 7, or late in a
     // dodge).
-    bool TakeHit(float reactTime, bool heavy, int32_t hitReact);
+    bool TakeHit(float reactTime, bool heavy, int32_t hitReact) override;
     // Slot 12: idle without stick input, walking otherwise.
-    void ChooseMove();
+    void ChooseMove() override;
     // Slot 14: samples the pad.
-    void ReadInput();
+    void ReadInput() override;
 
     bool HasSuperMovePower();
     bool HasDodgePower();
@@ -219,15 +242,15 @@ public:
 
     void StartChase();
     // Slot 10.
-    void Start();
+    void Start() override;
     // Slot 11.
-    bool TakeHit(float reactTime, bool heavy, int32_t hitReact);
+    bool TakeHit(float reactTime, bool heavy, int32_t hitReact) override;
     // Slot 12: chases while far from Bentley.
-    void ChooseMove();
+    void ChooseMove() override;
     // Slot 13: dodges after a light hit, or after a health-dependent delay.
     void UpdateExtra() override;
     // Slot 14.
-    void ReadInput();
+    void ReadInput() override;
 };
 
 } // namespace gameplay

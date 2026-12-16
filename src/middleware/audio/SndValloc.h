@@ -228,5 +228,8 @@ extern float g_groupPitch[32];  // NOTE: 0x00F8E568, per-group pitch (also scale
 void KeyOffInstanceVoices(hand::SoundInstance* instance);
 // Silence every voice of the instance: waiting voices are freed, playing ones are cut.
 void SilenceInstanceVoices(hand::SoundInstance* instance);
+// Moves every voice the instance owns to playing group `group`, keeping the per-group
+// playing counts in step.
+void MoveInstanceVoicesToGroup(hand::SoundInstance* instance, int8_t group);
 
 }  // namespace snd::valloc

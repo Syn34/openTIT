@@ -1,6 +1,12 @@
 // hkpShapeContainer queries; see hkShapeContainer.h.
 #include "middleware/havok/hkShapeContainer.h"
 
+#include <algorithm>
+
+#include "middleware/havok/hkCollidable.h"
+#include "middleware/havok/hkConvexShape.h"
+#include "middleware/havok/hkPairCollisionFilter.h"
+
 namespace hk {
 
 // @func 0x0088CAF0 hkpShapeContainer::getNumChildShapes
@@ -22,6 +28,68 @@ ShapeCollection::ShapeCollection(std::uint8_t type, CollectionType collectionTyp
 // @func 0x0088D0B8 hkpShapeCollection::isWeldingEnabled
 // @func 0x0088D0B0 hkpShapeCollection::isWeldingEnabled (thunk via hkpShapeContainer)
 bool ShapeCollection::isWeldingEnabled() const { return !m_disableWelding; }
+
+// @func 0x008EDA00 hkpShapeCollection::getMaximumProjection
+float ShapeCollection::getMaximumProjection(const Vector4& direction) const
+{
+    float best = -3.40282e38f;
+    ShapeBuffer buffer;
+    for (ShapeKey key = getFirstKey(); key != kInvalidShapeKey; key = getNextKey(key))
+        best = std::max(best, getChildShape(key, buffer)->getMaximumProjection(direction));
+    return best;
+}
+
+// The union of the children's boxes; an empty collection gives an inverted box.
+// @func 0x008EDBB0 hkpShapeCollection::getAabb
+void ShapeCollection::getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const
+{
+    constexpr float kBig = 3.40282e38f;
+    out.min = {kBig, kBig, kBig, kBig};
+    out.max = {-kBig, -kBig, -kBig, -kBig};
+    ShapeBuffer buffer;
+    for (ShapeKey key = getFirstKey(); key != kInvalidShapeKey; key = getNextKey(key)) {
+        Aabb child;
+        getChildShape(key, buffer)->getAabb(localToWorld, tolerance, child);
+        out.min = {std::min(out.min.x, child.min.x), std::min(out.min.y, child.min.y),
+                   std::min(out.min.z, child.min.z), std::min(out.min.w, child.min.w)};
+        out.max = {std::max(out.max.x, child.max.x), std::max(out.max.y, child.max.y),
+                   std::max(out.max.z, child.max.z), std::max(out.max.w, child.max.w)};
+    }
+}
+
+// Each child that passes the ray's collection filter is cast; the key of the last
+// child that improved the hit is recorded one level down.
+// @func 0x008EE1D8 hkpShapeCollection::castRay
+bool ShapeCollection::castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const
+{
+    ShapeKey hitKey = kInvalidShapeKey;
+    ShapeBuffer buffer;
+    output.changeLevel(+1);
+    for (ShapeKey key = getFirstKey(); key != kInvalidShapeKey; key = getNextKey(key)) {
+        if (input.m_rayShapeCollectionFilter && !input.m_rayShapeCollectionFilter->isCollisionEnabled(input, *this, key))
+            continue;
+        if (getChildShape(key, buffer)->castRay(input, output))
+            hitKey = key;
+    }
+    output.changeLevel(-1);
+    if (hitKey != kInvalidShapeKey)
+        output.setKey(hitKey);
+    return hitKey != kInvalidShapeKey;
+}
+
+// @func 0x008EDE40 hkpShapeCollection::castRayWithCollector
+void ShapeCollection::castRayWithCollector(const ShapeRayCastInput& input, const CdBody& cdBody,
+                                           RayHitCollector& collector) const
+{
+    ShapeBuffer buffer;
+    for (ShapeKey key = getFirstKey(); key != kInvalidShapeKey; key = getNextKey(key)) {
+        if (input.m_rayShapeCollectionFilter && !input.m_rayShapeCollectionFilter->isCollisionEnabled(input, *this, key))
+            continue;
+        const Shape* child = getChildShape(key, buffer);
+        const CdBody childBody{child, key, cdBody.m_motion, &cdBody};
+        child->castRayWithCollector(input, childBody, collector);
+    }
+}
 
 // @func 0x0088F794 hkpExtendedMeshShape::getNumChildShapes
 // @func 0x0088F78C hkpExtendedMeshShape::getNumChildShapes (thunk via hkpShapeContainer)

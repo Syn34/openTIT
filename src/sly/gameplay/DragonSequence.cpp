@@ -30,6 +30,11 @@
 #include "sly/objects/EntityPlacements.h"
 #include "sly/objects/ObjectsHooks.h"
 #include "ape/world/ApeInstances.h"
+#include "sly/entity/ScriptedEntity.h"
+#include "sly/game/AudioSystem.h"
+#include "sly/gameplay/Sequencer.h"
+#include "sly/game/SlyGame.h"
+#include "sly/game/Upgrades.h"
 
 #include <algorithm>
 #include <cmath>
@@ -415,7 +420,7 @@ static void EmptySpawners(DragonBoss& dragon)
 
 static void ClearPhaseState(DragonBoss& dragon)
 {
-    dragon.field_448 = nullptr;
+    dragon.field_448 = 0;
     dragon.mode = 0;
     dragon.field_1B8 = 0.0f;
     dragon.currentPhase = nullptr;
@@ -521,6 +526,253 @@ void DragonBoss::KillSpawnedEnemies()
             }
         }
     }
+}
+
+// ===========================================================================
+// Level messages
+
+namespace {
+
+// Messages of the dragon's level scripts. NOTE: named from what they do here.
+enum DragonMessage : uint32_t {
+    kDragonMsg_FlameDone = 0x8024237Bu,        // argument: head index; a busy head's flame ended
+    kDragonMsg_ProjectileA = 0x82485B95u,      // argument: head layer; passed to the running phase
+    kDragonMsg_ProjectileB = 0x0969AF51u,
+    kDragonMsg_HudPulse = 0x8D3A9BB0u,
+    kDragonMsg_BurnHeld = 0x1B2F8E65u,         // the held fireballs burn up
+    kDragonMsg_StartMode2 = 0x41E42CF9u,
+    kDragonMsg_StartMode1 = 0x41E42CF8u,
+    kDragonMsg_Roar = 0x3745FB08u,
+    kDragonMsg_Idle = 0x36B5204Bu,
+    kDragonMsg_EnemyDied = 0x2CEDC177u,        // sender: the enemy; may drop health
+    kDragonMsg_RumbleSound = 0xF80C2A04u,
+    kDragonMsg_WindOff = 0xEC2C640Au,
+    kDragonMsg_HeadLostLine = 0xE707023Du,
+    kDragonMsg_CoupDeGrace = 0xD39C61BEu,
+    kDragonMsg_StopRumble = 0xC5EFE200u,
+    kDragonMsg_FireballFirst = 0x952A45ACu,    // 0x952A45AC-AE: fireball kinds; argument: head layer
+    kDragonMsg_FireballLast = 0x952A45AEu,
+    kDragonMsg_WindOn = 0x995FE93Au,
+};
+constexpr uint32_t kDragonEntityName = 0xCBA9012Du;
+constexpr uint32_t kHeadLayerBase = 0x5DF8CDD3u;         // animation layer of head 0 (DragonBodyPart::field_28)
+constexpr uint32_t kFlameDoneScript = 0x4CBF9462u;
+constexpr uint32_t kClip_Roar = 0x0550CB23u;
+constexpr uint32_t kClip_DeadHeadRoar = 0xE97C25E0u;
+constexpr uint32_t kClip_Idle = 0x1E9C9280u;
+constexpr uint32_t kHud_DragonPulse = 0xEC9B20D1u;
+constexpr uint32_t kHudClip_Pulse = 0xC15C7197u;
+constexpr uint32_t kSound_Rumble = 0x03F0FDE2u;
+constexpr uint32_t kSoundBank_Rumble = 0x16B2AE61u;
+constexpr uint32_t kSoundKind_Rumble = 0x7641A763u;
+constexpr uint32_t kSound_StopOnMessage = 0x9F73CA64u;
+// Lines when a head is lost: base + heads alive - 2 (mode 1 / mode 2).
+constexpr uint32_t kHeadLostLineMode1 = 0x13CCF51Cu;
+constexpr uint32_t kHeadLostLineMode2 = 0x48B3305Du;
+constexpr uint32_t kCoupDeGraceSequence = 0x4F55EB07u;
+constexpr uint32_t kPartState_Recovered = 0x94DFF41Du;
+// Cut-scene variables of the coup de grace.
+constexpr uint32_t kVar_Player = 0x8CD18EE1u;
+constexpr uint32_t kVar_HeadTarget = 0x59F75E35u;
+constexpr uint32_t kHeadTargetMode1 = 0x9BD43F6Bu;      // + head index
+constexpr uint32_t kHeadTargetMode2 = 0x9BD43F8Au;
+constexpr uint32_t kVar_FailCamera = 0x9D7DF6DDu;
+constexpr uint32_t kVar_C6191199 = 0xC6191199u;          // NOTE: always 0x57770D87
+constexpr uint32_t kVar_HeadName = 0xB998F9BFu;          // head index - 0x642BC09B (a name hash range)
+constexpr uint32_t kHeadNameBase = 0x642BC09Bu;
+
+entity::Entity* PlayerCharacterOrNull()
+{
+    entity::Entity* player = g_game->Player(0).character;
+    return player && player->HasTypeBit(3) ? player : nullptr;
+}
+
+components::AnimComponent* AnimOfDragon(DragonBoss* dragon)
+{
+    return static_cast<components::AnimComponent*>(dragon->GetCharacterComponent());
+}
+
+} // namespace
+
+// @func 0x00301C48 DragonBoss::HandleMessage
+// The script messages of the dragon fight: mode starts, roar / idle clips on
+// the body and the living heads, fireballs from a head (projectile
+// definition, FireballSrcOffset along the bone's x axis), projectile events
+// for the running phase, the wind field on (with the player in it, the
+// spawned enemies killed) and off, health dropped by dying enemies (the
+// phase's HealthPercent chance), the HUD pulse, the rumble sound, the "head
+// lost" line and the coup de grace: the finished head recovers (its models
+// lose their damage stages) and the coup de grace sequence is queued with
+// the player, the head's target, the fail camera and the head's name.
+void DragonBoss::HandleMessage(const entity::EntityMessage& msg)
+{
+    if (nameHash != kDragonEntityName)
+        return;
+    const uint32_t id = msg.id;
+    const float blend = g_dragonBossDefaultAnimBlend.Get();
+
+    if (id >= kDragonMsg_FireballFirst && id <= kDragonMsg_FireballLast) {
+        if (!projectileDef)
+            return;
+        DragonBodyPart* head = heads[msg.argument - kHeadLayerBase];
+        ape::Matrix34 frame = ape::world::kWorldIdentity;
+        DragonBoneTransform(this, head->field_30, frame);
+        const float offset = g_dragonBossFireballSrcOffset.Get();
+        frame.translation = {frame.translation.x + frame.xAxis.x * offset, frame.translation.y + frame.xAxis.y * offset,
+                             frame.translation.z + frame.xAxis.z * offset, 0.0f};
+        SpawnFireball(frame, id, projectileDef);
+        return;
+    }
+
+    switch (id) {
+    case kDragonMsg_FlameDone: {
+        const int32_t index = int32_t(msg.argument);
+        if (index < 0 || index > 2)
+            return;
+        DragonBodyPart* head = heads[index];
+        if (!head->busy)
+            return;
+        if (head->field_3C)
+            --head->field_3C;
+        StartObjectScript(kFlameDoneScript, nullptr, 0, true);
+        return;
+    }
+    case kDragonMsg_ProjectileA:
+    case kDragonMsg_ProjectileB:
+        if (currentPhase)
+            currentPhase->ForwardProjectileEvent(heads[msg.argument - kHeadLayerBase], id);
+        return;
+    case kDragonMsg_HudPulse: {
+        hud::HudObject* pulse = hud::Find(kHud_DragonPulse);
+        if (pulse && field_210 != 3 && pulse->animController)
+            hud::PlayHudClip(pulse->animController, kHudClip_Pulse, 1.0f, true);
+        return;
+    }
+    case kDragonMsg_BurnHeld:
+        field_1F0 = true;
+        return;
+    case kDragonMsg_StartMode2:
+        StartMode2();
+        return;
+    case kDragonMsg_StartMode1:
+        StartMode1();
+        return;
+    case kDragonMsg_Roar: {
+        // The body and the free living heads roar; in mode 1 the dead heads
+        // play their own clip.
+        components::AnimComponent* anim = AnimOfDragon(this);
+        anim->PlayAnim(1.0f, blend, 0.0f, 0.0f, kClip_Roar, 0, false, 0);
+        for (DragonBodyPart* head : heads) {
+            if (head->alive && head->available)
+                anim->PlayAnim(1.0f, blend, 0.0f, 0.0f, kClip_Roar, head->field_28, false, 0);
+            else if (mode == 1 && !head->alive)
+                anim->PlayAnim(1.0f, blend, 0.0f, 0.0f, kClip_DeadHeadRoar, head->field_28, false, 0);
+        }
+        return;
+    }
+    case kDragonMsg_Idle: {
+        components::AnimComponent* anim = AnimOfDragon(this);
+        anim->PlayAnim(1.0f, blend, 0.0f, 0.0f, kClip_Idle, 0, true, 0);
+        for (DragonBodyPart* head : heads) {
+            if (head->alive && head->available)
+                anim->PlayAnim(1.0f, blend, 0.0f, 0.0f, kClip_Idle, head->field_28, true, 0);
+        }
+        return;
+    }
+    case kDragonMsg_EnemyDied: {
+        if (!currentPhase || mode == 0 || !msg.sender)
+            return;
+        const int chance = std::clamp(int((mode == 1 ? g_dragonBossPhase1HealthPercent : g_dragonBossPhase2HealthPercent).Get()), 0, 100);
+        if (chance < ape::RandomInt(ape::g_gameRandom, 0, 99))
+            return;
+        entity::EntityDef* healthDef = CacheWindResourceB();
+        if (!healthDef)
+            return;
+        entity::EntityPlacement placement("", healthDef, nullptr, msg.sender->transform, ape::world::kWorldUnitScale,
+                                          true, false, 0);
+        healthDef->Spawn(&placement);
+        return;
+    }
+    case kDragonMsg_RumbleSound: {
+        if (FindSoundVoice(kSound_Rumble) != 0)
+            return;
+        audio::SoundName* sound = audio::CreateSoundName(kSound_Rumble, kSoundBank_Rumble);
+        PlaySound(sound, kSoundKind_Rumble, 0, false, true, 0, 0);
+        audio::SoundNameRelease(sound);
+        return;
+    }
+    case kDragonMsg_WindOff:
+        if (wind)
+            wind->SetEnabled(false);
+        return;
+    case kDragonMsg_WindOn: {
+        if (!wind)
+            return;
+        wind->SetEnabled(true);
+        KillSpawnedEnemies();
+        entity::Entity* player = PlayerCharacterOrNull();
+        if (!wind->HasSourceFor(player))
+            objects::WindFieldAddEntity(wind, player);
+        return;
+    }
+    case kDragonMsg_HeadLostLine: {
+        int alive = 0;
+        for (DragonBodyPart* head : heads)
+            alive += head->alive ? 1 : 0;
+        const uint32_t base = mode == 1 ? kHeadLostLineMode1 : kHeadLostLineMode2;
+        StartObjectScript(base + uint32_t(alive) - 2u, nullptr, 0, true);
+        return;
+    }
+    case kDragonMsg_CoupDeGrace:
+        PlayCoupDeGrace();
+        return;
+    case kDragonMsg_StopRumble:
+        if (const uint32_t voice = FindSoundVoice(kSound_StopOnMessage))
+            audio::StopVoice(voice, true);
+        return;
+    default:
+        return;
+    }
+}
+
+// The coup de grace (part of 0x00301C48): the finished head's models lose
+// their damage stages, the head recovers, and the sequence is queued with
+// its variables.
+void DragonBoss::PlayCoupDeGrace()
+{
+    StopSequenceByName(field_448);
+    field_448 = kCoupDeGraceSequence;
+    // Bits 24-27 (death stage), the damage stage and kState_Defeated.
+    constexpr uint32_t kRevive = 0x0F000000u | entity::ScriptedEntity::kState_StageMask |
+                                 entity::ScriptedEntity::kState_Defeated;
+    for (int i = 0; i < kHeadCount; ++i) {
+        if (headModelA[i] && mode == 1)
+            static_cast<entity::ScriptedEntity*>(headModelA[i])->stateFlags &= ~kRevive;
+        if (headModelB[i])
+            static_cast<entity::ScriptedEntity*>(headModelB[i])->stateFlags &= ~kRevive;
+    }
+    DragonBodyPart* part = field_390;
+    part->field_3C = 1;
+    part->field_40 = 1;
+    part->alive = true;
+    part->available = true;
+    part->busy = false;
+    part->SetState(kPartState_Recovered);
+
+    std::vector<TextField> bindings;
+    bindings.reserve(0x20);
+    AddEntityBinding(bindings, kVar_Player, reinterpret_cast<WorldObject*>(PlayerCharacterOrNull()));
+    const int head = HeadIndex(part);
+    if (head >= 0) {
+        const int phase = mode == 1 ? 1 : 2;
+        AddUIntBinding(bindings, kVar_HeadTarget, uint32_t(head) + (mode == 1 ? kHeadTargetMode1 : kHeadTargetMode2));
+        AddUIntBinding(bindings, kVar_FailCamera,
+                       ape::HashNameNoCase(ape::TempFormat("Camera_CoupDeGrace_Phase%i_Pos%i_Fail_Shot1", phase, head + 1)));
+        AddUIntBinding(bindings, kVar_C6191199, 0x57770D87u);
+        AddUIntBinding(bindings, kVar_HeadName, uint32_t(head) - kHeadNameBase);
+    }
+    g_game->QueueCutscene(field_448, 0, false, bindings.data(), bindings.size(), 0, nullptr, false, false, false);
+    field_210 = 3;
 }
 
 // @func 0x002F7BC4 DragonBossDef::Spawn

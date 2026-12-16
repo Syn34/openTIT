@@ -43,6 +43,7 @@ public:
     virtual ~AnimationControl();
     // Takes a listener off the list (the last one fills its slot).
     void removeAnimationControlListener(AnimationControlListener* listener);
+    void addAnimationControlListener(AnimationControlListener* listener);
 
     std::vector<std::uint8_t> m_transformTrackWeights;    // +0x10
     std::vector<std::uint8_t> m_floatTrackWeights;        // +0x1C

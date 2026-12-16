@@ -510,6 +510,35 @@ void HkSkeletonRemoveControl(HkaAnimatedSkeleton* skeleton, HkaAnimationControl*
     }
 }
 
+// The skeleton listens to its controls: one being deleted elsewhere is dropped from
+// the list without being destroyed again (hkaAnimationControlListener::
+// controlDeletedCallback, also entered through the listener-interface thunk).
+// @func 0x00A457A4 hkaAnimatedSkeleton::controlDeletedCallback
+// @func 0x00A4579C hkaAnimatedSkeleton::controlDeletedCallback (listener thunk -8)
+void HkSkeletonControlDeleted(HkaAnimatedSkeleton* skeleton, HkaAnimationControl* control)
+{
+    auto& list = skeleton->controlStorage;
+    for (size_t i = 0; i < list.size(); ++i) {
+        if (list[i] == control) {
+            list.erase(list.begin() + std::ptrdiff_t(i));
+            SyncControls(skeleton);
+            return;
+        }
+    }
+}
+
+// hkaAnimatedSkeleton's destructor: the controls it still holds go with it (the
+// console stops listening to each and drops its reference; the port owns them).
+// @func 0x00A45888 hkaAnimatedSkeleton::~hkaAnimatedSkeleton
+void HkDeleteAnimatedSkeleton(HkaAnimatedSkeleton* skeleton)
+{
+    if (!skeleton)
+        return;
+    for (HkaAnimationControl* control : skeleton->controlStorage)
+        delete control;
+    delete skeleton;
+}
+
 // Havok hkaAnimatedSkeleton::sampleAndCombineAnimations into the local
 // space of the pose: the normal controls are averaged by weight (control
 // weight times the per-track weight byte), the reference pose fills up to

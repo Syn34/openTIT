@@ -74,6 +74,10 @@ public:
     // Deletes the body parts' scripts; the arrays release themselves.
     ~DragonBoss() override;
     bool PostUpdate(float dt) override;                          // slot 5
+    // Slot 43: the dragon's level messages (only for the dragon named
+    // 0xCBA9012D) (0x00301C48).
+    void HandleMessage(const entity::EntityMessage& msg) override;
+    void PlayCoupDeGrace();
     // Slot 10: on a kill the encounter is reset (spawners, objects, heads,
     // phases), the HUD context dropped and the dragon stops listening.
     bool Release(bool kill) override;
@@ -109,7 +113,9 @@ public:
     DragonBodyPart laser;                     // +0x264
     DragonBodyPart headParts[kHeadCount];     // +0x2AC
     DragonBodyPart* heads[kHeadCount] = {};   // +0x384
-    void* field_390 = nullptr;                // +0x390
+    // +0x390 the head the coup de grace is played on (set from outside;
+    // NOTE: not filled by the ported code).
+    DragonBodyPart* field_390 = nullptr;
     // Per head: two attached models that receive the head's states
     // (+0x394 + i*8, +0x398 + i*8; the first only in mode 1).
     void* headModelA[kHeadCount] = {};
@@ -133,7 +139,7 @@ public:
     WindSystem* wind = nullptr;
     void* field_404 = nullptr;                // +0x404
     bool field_444 = false;                   // +0x444
-    void* field_448 = nullptr;                // +0x448
+    uint32_t field_448 = 0;                   // +0x448 cut-scene sequence queued for the coup de grace
     uint64_t field_460 = 0;                   // +0x460
 
     int HeadIndex(const DragonBodyPart* part) const;

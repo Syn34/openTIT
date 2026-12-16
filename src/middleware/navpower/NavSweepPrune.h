@@ -10,7 +10,7 @@
 
 namespace navpower { struct Space; }
 namespace navpower::r8 { struct QuadRecordOwner; }
-namespace navpower::r23 { struct NavigatorGoal; struct OwnedObject; }
+namespace navpower::r23 { struct NavigatorGoal; struct OwnedObject; struct WeakProxy; }
 
 namespace navpower::sap {
 
@@ -66,20 +66,13 @@ void RemoveEndpoints(Axes& axes, int axis, int32_t minPos, int32_t maxPos);
 // Stops tracking `box` (unlinks it from its overlaps and the axis lists) and frees it.
 void RemoveBox(Axes& axes, Box* box);
 
-// Counted link node a body holds at +0x50: clears the linked slot when the last reference
-// goes.
-struct BodyLink {
-    void** slot_0;
-    int32_t count_4;
-};
-
 // A sphere tracked by the broadphase (repulsors and navigators, vtable 0x00F2C9F0): its box
 // is the centre +/- radius. A body may hand its motion to a client callback instead of
 // integrating it. Bodies are registered with their space's navigator module, which
 // destroys any still alive when it goes.
 struct Body : refs::DetachingHolder {
     Body(Space* space, const small::Vec3& position, const small::Vec3& velocity, const small::Vec3& extent,
-         float radius, uint32_t identityFlags, uint32_t blockageFlags, uint32_t field58);
+         float radius, uint32_t identityFlags, uint32_t blockageFlags, const void* handle);
     ~Body() override;
 
     Space* space_8;
@@ -95,9 +88,9 @@ struct Body : refs::DetachingHolder {
     uint32_t blockageFlags_44;     // what pushes it
     float radius_48;
     float radius_4C;               // half extent of the broadphase box
-    BodyLink* link_50 = nullptr;
+    r23::WeakProxy* area_50 = nullptr;  // weak reference to the nav area the body is on
     Box* box_54 = nullptr;
-    uint32_t field_58;
+    const void* handle_58;         // client handle of the owner (the mover's handle base), may be null
     bool flag_5C = false;
     // Client hooks (all take the user data at +0x6C): state query, motion, position.
     void (*state_60)(void* user, uint32_t* out) = nullptr;

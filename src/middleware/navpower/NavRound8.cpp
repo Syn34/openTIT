@@ -3,6 +3,7 @@
 #include "middleware/navpower/NavAsync.h"
 #include "middleware/navpower/NavMover.h"
 #include "middleware/navpower/NavSmall2.h"
+#include "middleware/navpower/NavRound23.h"
 
 #include <cmath>
 #include <new>
@@ -79,21 +80,21 @@ void ChildHolder1C::ReleaseAndClear() {
 void IdOwner::AssignIds() { ids_B0.AssignIds(); }
 
 // @func 0x00A78D40 BehaviorA::SetDirectionTarget
-void BehaviorA::SetDirectionTarget(const Vec3& d) { agent_8->motion_7C.target.SetDirectionTarget(d); }
+void BehaviorA::SetDirectionTarget(const Vec3& d) { agent_8->contact_7C.FaceFixedDirection(d); }
 // @func 0x00A78D70 BehaviorA::SetPointTarget
-void BehaviorA::SetPointTarget(const Vec3& p) { agent_8->motion_7C.target.SetPointTarget(p); }
+void BehaviorA::SetPointTarget(const Vec3& p) { agent_8->contact_7C.FacePoint(p); }
 // @func 0x00A78DA0 BehaviorA::SetFlag8
-void BehaviorA::SetFlag8() { agent_8->motion_7C.flags.SetField8(); }
+void BehaviorA::SetFlag8() { agent_8->contact_7C.FaceStrictlyDirectionOfTravel(); }
 // @func 0x00A78DD0 BehaviorA::ClearFlag8
-void BehaviorA::ClearFlag8() { agent_8->motion_7C.flags.ClearField8(); }
+void BehaviorA::ClearFlag8() { agent_8->contact_7C.FaceDirectionOfTravel(); }
 // @func 0x00A791C4 BehaviorB::SetDirectionTarget
-void BehaviorB::SetDirectionTarget(const Vec3& d) { agent_4->motion_7C.target.SetDirectionTarget(d); }
+void BehaviorB::SetDirectionTarget(const Vec3& d) { agent_4->contact_7C.FaceFixedDirection(d); }
 // @func 0x00A791F4 BehaviorB::SetPointTarget
-void BehaviorB::SetPointTarget(const Vec3& p) { agent_4->motion_7C.target.SetPointTarget(p); }
+void BehaviorB::SetPointTarget(const Vec3& p) { agent_4->contact_7C.FacePoint(p); }
 // @func 0x00A79224 BehaviorB::SetFlag8
-void BehaviorB::SetFlag8() { agent_4->motion_7C.flags.SetField8(); }
+void BehaviorB::SetFlag8() { agent_4->contact_7C.FaceStrictlyDirectionOfTravel(); }
 // @func 0x00A79254 BehaviorB::ClearFlag8
-void BehaviorB::ClearFlag8() { agent_4->motion_7C.flags.ClearField8(); }
+void BehaviorB::ClearFlag8() { agent_4->contact_7C.FaceDirectionOfTravel(); }
 
 // @func 0x006841DC ScaledField30::Refresh
 void ScaledField30::Refresh() {
@@ -277,7 +278,7 @@ void HeapChain::FreeAll() {
 }
 
 // @func 0x00A77F24 OriginBehavior::TransformAtOrigin
-void OriginBehavior::TransformAtOrigin(small3::Mat44& out) const { agent_4->motion_7C.holder.TransformAt(origin_8, out); }
+void OriginBehavior::TransformAtOrigin(small3::Mat44& out) const { agent_4->contact_7C.TransformAt(origin_8, out); }
 
 // @func 0x006BAD90 AgentFilter::Accepts
 bool AgentFilter::Accepts(const small3::Filterable& o) const {

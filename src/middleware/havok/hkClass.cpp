@@ -236,4 +236,26 @@ int Crc32Writer::write(const void* data, int numBytes)
     return numBytes;
 }
 
+// @func 0x00A7C9B0 hkClassMemberAccessor::hkClassMemberAccessor
+ClassMemberAccessor::ClassMemberAccessor(void* object, const ClassMember* member)
+    : m_address(static_cast<std::uint8_t*>(object) + member->getOffset()), m_member(member)
+{
+}
+
+// @func 0x00A7C9C4 hkClassMemberAccessor::hkClassMemberAccessor (by name)
+ClassMemberAccessor::ClassMemberAccessor(const Variant& variant, const char* memberName)
+    : m_member(variant.objectClass->getMemberByName(memberName))
+{
+    if (m_member)
+        m_address = static_cast<std::uint8_t*>(variant.object) + m_member->getOffset();
+}
+
+// @func 0x00A7C980 hkClassMemberAccessor::asInt32 (element address)
+// @func 0x00A7C994 hkClassMemberAccessor::asPointer (element address)
+void* ClassMemberAccessor::elementAddress32(int index) const
+{
+    return static_cast<std::uint8_t*>(m_address) + 4 * index;
+}
+
 } // namespace hk
+

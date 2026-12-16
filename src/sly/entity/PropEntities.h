@@ -910,12 +910,12 @@ public:
     Entity* Spawn(EntityPlacement* placement) override;
     uint32_t field_8C = 0;             // 0x8C
     int32_t linkCount = 4;             // 0x90
-    float field_94 = -1.0f;            // 0x94
-    float field_98 = -1.0f;            // 0x98
-    float field_9C = 0.0f;             // 0x9C
-    float field_A0 = 3.0f;             // 0xA0
-    float field_A4 = 1.0f;             // 0xA4
-    uint32_t field_A8 = 0;             // 0xA8
+    float field_94 = -1.0f;            // 0x94 link mass (< 0: Entity.Chain.LinkMass)
+    float field_98 = -1.0f;            // 0x98 damping (< 0: Entity.Chain.Damping)
+    float field_9C = 0.0f;             // 0x9C time a hanging character takes to break a link (0: never)
+    float field_A0 = 3.0f;             // 0xA0 delay before a broken chain grows back
+    float field_A4 = 1.0f;             // 0xA4 speed links slide out of the anchor when growing
+    uint32_t field_A8 = 0;             // 0xA8 script run on each link that falls off
     audio::SoundName* sounds[5] = {};  // 0xAC
 };
 // Definition loader entry of chains (0x001A7AB0).
@@ -933,15 +933,22 @@ public:
         // +0x00 frame of the link: y points back to the previous spline
         // point, the translation is the link's start.
         ape::Matrix34 frame{};
-        ape::Vec3 push{};                         // +0x40 push gathered this frame
+        // +0x40 velocity of the link's end (pushes add to it; the
+        // simulation in Update keeps it between frames)
+        ape::Vec3 push{};
         ape::world::ApeObj* object = nullptr;     // +0x50 counted reference
-        uint8_t field_54[0xC] = {};
+        // +0x54 time left before the chain breaks here (counts down while a
+        // character hangs from the link; 0: not breaking)
+        float breakTimer = 0.0f;
+        uint8_t pad_58[8] = {};
     };
     // 0x001A7180: the chain hangs straight down from the placement's
     // position: one link object ("<name>_L<nn>", the definition's geometry)
     // per link and the spline "Spline_Chain_<name>" through the link ends.
     explicit ChainEntity(const objects::ChainInstanceDesc& desc);
     ~ChainEntity() override;
+    // Slot 4 (0x001A8678): the chain simulation (see PropEntities.cpp).
+    bool Update(float dt) override;
     bool PostUpdate(float dt) override;
     bool Release(bool kill) override;
     // 0x001A97D8: something touching the chain at `along` (0 start .. 1
@@ -968,6 +975,9 @@ public:
     float linkLength = 0.0f;                     // 0x764 height of the link geometry (below its origin)
     ape::world::ApeSplineDef* spline = nullptr;  // 0x768 the chain's spline (counted)
     ape::world::ApeObj* field_76C = nullptr;     // 0x76C
+    float retractTimer = 0.0f;                   // 0x770 after a break: time before the chain grows back
+    float extension = 0.0f;                      // 0x774 the newest link still sliding out of the anchor
+    uint32_t growVoice = 0;                      // 0x778 sound while the chain grows back
 };
 
 // Common base of the entities of TargetableDefC (vtables 0x00B18B48,
@@ -1745,6 +1755,8 @@ public:
     // Runs the scale pulse (+0x2B8 timer of +0x2BC seconds): the entity
     // swells and wobbles back to its size (0x00173208).
     void UpdateScalePulse(float dt);
+    // Sets a bomb off around the Bentley (0x00172BD0).
+    void DropBomb();
     // Plays a power-up effect on the character component unless the entity
     // is dead with its death effect showing; remembers the effect (0x0016CDE8).
     void PlayPowerUpFx(uint32_t fx);
@@ -1879,6 +1891,9 @@ public:
     uint32_t killCount = 0;        // 0x2EC kills since the last damage
     bool flashVisible = false;     // 0x2F8 visibility before the flash pass
     bool flashing = false;         // 0x2F9
+    // Alive and flashing (the blink after a hit).
+    // @func 0x0074DA78 CompoundEntity::IsFlashing
+    bool IsFlashing() const { return health > 0.0f && flashing; }
     float hazardCooldown = 0.0f;   // 0x308 1 after a hazard hurt, 0 after a sourced hit (OnHitCategory3)
     float flashTime = 0.0f;        // 0x2FC
     uint8_t flashFade[4] = {};     // 0x300 fade record

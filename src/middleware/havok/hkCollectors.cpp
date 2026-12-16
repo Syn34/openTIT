@@ -85,4 +85,44 @@ void AllRayHitCollector::addRayHit(const CdBody& cdBody, const ShapeRayCastColle
     m_hits.pushBack(hit);
 }
 
+namespace {
+// @func 0x008876D8 hkAlgorithm::quickSortRecursive<hkpWorldRayCastOutput>
+// Hoare-partition quick sort on hit fraction, recursing into the smaller side.
+void quickSortByHitFraction(WorldRayCastOutput* hits, int lo, int hi)
+{
+    while (lo < hi) {
+        const float pivot = hits[(lo + hi) / 2].hitFraction;
+        int i = lo;
+        int j = hi;
+        while (i <= j) {
+            while (hits[i].hitFraction < pivot) ++i;
+            while (pivot < hits[j].hitFraction) --j;
+            if (i <= j) {
+                if (i != j) {
+                    WorldRayCastOutput tmp = hits[i];
+                    hits[i] = hits[j];
+                    hits[j] = tmp;
+                }
+                ++i;
+                --j;
+            }
+        }
+        if (j - lo < hi - i) {
+            quickSortByHitFraction(hits, lo, j);
+            lo = i;
+        } else {
+            quickSortByHitFraction(hits, i, hi);
+            hi = j;
+        }
+    }
+}
+} // namespace
+
+// @func 0x00887E28 hkpAllRayHitCollector::sortHits
+void AllRayHitCollector::sortHits()
+{
+    if (m_hits.size() > 1)
+        quickSortByHitFraction(m_hits.begin(), 0, m_hits.size() - 1);
+}
+
 } // namespace hk

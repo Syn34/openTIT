@@ -18,8 +18,13 @@ namespace hk {
 
 // Opaque narrow-phase context types (only passed through).
 struct CollisionConstraintOwner;
-struct ProcessCollisionInput;
-struct ProcessCollisionOutput;
+// hkpProcessCollisionInput: the collision input plus the step data the agents only
+// pass on (not modelled).
+struct ProcessCollisionInput : CollisionInput {};
+// hkpProcessCollisionOutput as the agents see it.
+struct ProcessCollisionOutput {
+    CollisionConstraintOwner* constraintOwner = nullptr;
+};
 struct ContactPoint;
 struct ContactPointProperties;
 struct ToiProperties;
@@ -101,6 +106,16 @@ public:
     void linearCast(const CdBody& a, const CdBody& b, const LinearCastCollisionInput& input,
                     CdPointCollector& collector, CdPointCollector* startCollector) override;
 
+    // The dispatcher's create function: the child agent is made right away.
+    static CollisionAgent* create(const CdBody& a, const CdBody& b, const CollisionInput& input, ContactMgr* mgr);
+    // Agent-less versions: the dispatcher's static function for the child's type.
+    static void staticGetPenetrations(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                      CdBodyPairCollector& collector);
+    static void staticGetClosestPoints(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                       CdPointCollector& collector);
+    static void staticLinearCast(const CdBody& a, const CdBody& b, const LinearCastCollisionInput& input,
+                                 CdPointCollector& collector, CdPointCollector* startCollector);
+
 protected:
     // Body A's transform shape child, placed by A's transform and the shape's own.
     struct ChildBody {
@@ -109,6 +124,7 @@ protected:
     };
     static void makeChildBody(const CdBody& a, ChildBody& out);
     CollisionAgent& childAgent() const { return *m_childAgent; }
+    void setChildAgent(CollisionAgent* agent) { m_childAgent = agent; }
 
 private:
 
@@ -119,16 +135,73 @@ private:
 // real shape exists only while the bounding volumes overlap.
 class BvAgent : public CollisionAgent {
 public:
+    // Each query first asks whether B overlaps the bounding volume; only then is the
+    // child agent (created on first use) asked the real question.
+    void getPenetrations(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                         CdBodyPairCollector& collector) override;
+    void getClosestPoints(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                          CdPointCollector& collector) override;
+    void linearCast(const CdBody& a, const CdBody& b, const LinearCastCollisionInput& input,
+                    CdPointCollector& collector, CdPointCollector* startCollector) override;
+    // Apart, the child agent is dropped (its contacts go with it).
+    void processCollision(const CdBody& a, const CdBody& b, const ProcessCollisionInput& input,
+                          ProcessCollisionOutput& output) override;
+    void updateShapeCollectionFilter(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                     CollisionConstraintOwner& owner) override;
     void cleanup(CollisionConstraintOwner& owner) override;
+
+    // The dispatcher's create function: an agent for the bounding volume right away,
+    // none for the child yet.
+    static CollisionAgent* create(const CdBody& a, const CdBody& b, const CollisionInput& input, ContactMgr* mgr);
     void invalidateTim(const CollisionInput& input) override;
     void warpTime(float oldTime, float newTime, const CollisionInput& input) override;
     void removePoint(ContactPointId id) override;
     void commitPotential(ContactPointId id) override;
     void createZombie(ContactPointId id) override;
 
-private:
+    // The dispatcher's agent-less versions (no agents kept between calls).
+    static void staticGetPenetrations(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                      CdBodyPairCollector& collector);
+    static void staticGetClosestPoints(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                       CdPointCollector& collector);
+    static void staticLinearCast(const CdBody& a, const CdBody& b, const LinearCastCollisionInput& input,
+                                 CdPointCollector& collector, CdPointCollector* startCollector);
+
+    // Bodies for the bounding volume (invalid key) and the child (key 0) of a bv shape
+    // body, in its frame.
+    static CdBody boundingVolumeBody(const CdBody& a);
+    static CdBody childBody(const CdBody& a);
+
+protected:
+    bool boundingVolumeOverlaps(const CdBody& a, const CdBody& b, const CollisionInput& input) const;
+    CollisionAgent& ensureChildAgent(const CdBody& child, const CdBody& b, const CollisionInput& input);
+
     CollisionAgent* m_boundingVolumeAgent = nullptr;   // +0x0C
     CollisionAgent* m_childAgent = nullptr;            // +0x10, null while apart
+};
+
+// hkpSymmetricAgent<hkpBvAgent>: the bv shape is body B; the bv agent runs with the
+// bodies swapped and the results are turned back round.
+class SymmetricBvAgent : public BvAgent {
+public:
+    void getPenetrations(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                         CdBodyPairCollector& collector) override;
+    void getClosestPoints(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                          CdPointCollector& collector) override;
+    void linearCast(const CdBody& a, const CdBody& b, const LinearCastCollisionInput& input,
+                    CdPointCollector& collector, CdPointCollector* startCollector) override;
+    void processCollision(const CdBody& a, const CdBody& b, const ProcessCollisionInput& input,
+                          ProcessCollisionOutput& output) override;
+    void updateShapeCollectionFilter(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                     CollisionConstraintOwner& owner) override;
+
+    static CollisionAgent* create(const CdBody& a, const CdBody& b, const CollisionInput& input, ContactMgr* mgr);
+    static void staticGetPenetrations(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                      CdBodyPairCollector& collector);
+    static void staticGetClosestPoints(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                       CdPointCollector& collector);
+    static void staticLinearCast(const CdBody& a, const CdBody& b, const LinearCastCollisionInput& input,
+                                 CdPointCollector& collector, CdPointCollector* startCollector);
 };
 
 // hkpShapeCollectionAgent: body A is a shape collection; one child agent per child key
@@ -152,6 +225,16 @@ public:
     void invalidateTim(const CollisionInput& input) override;
     void warpTime(float oldTime, float newTime, const CollisionInput& input) override;
 
+    // The dispatcher's agent-less versions: every child key of A the input's filter
+    // lets collide with B is queried through the dispatcher's static function for
+    // the child's shape type.
+    static void staticGetPenetrations(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                      CdBodyPairCollector& collector);
+    static void staticGetClosestPoints(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                       CdPointCollector& collector);
+    static void staticLinearCast(const CdBody& a, const CdBody& b, const LinearCastCollisionInput& input,
+                                 CdPointCollector& collector, CdPointCollector* startCollector);
+
     std::vector<KeyAgentPair> m_agents;   // +0x0C
 
 private:
@@ -159,6 +242,34 @@ private:
     template <class Fn>
     void forEachChild(const CdBody& a, Fn&& fn) const;
 };
+
+// hkpPhantomAgent's overlap query: the phantom callback shape overlaps whatever
+// the broad phase brought to its agent, so the pair is reported as it stands.
+void phantomAgentGetPenetrations(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                 CdBodyPairCollector& collector);
+
+// hkpBvTreeShape as its agent sees it: a shape container whose children are found
+// through a bounding-volume tree.
+class BvTreeShape : public Shape {
+public:
+    // Keys of the children whose bounding volumes overlap `aabb` (in the tree's frame).
+    virtual void queryAabb(const Aabb& aabb, std::vector<ShapeKey>& hits) const = 0;
+};
+
+// hkpBvTreeAgent's agent-less queries: B's box (moved into A's frame, grown by the
+// input's tolerance) picks A's candidate children from the tree; each one the filter
+// lets collide with B is queried through the dispatcher.
+namespace BvTreeAgent {
+void staticGetPenetrations(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                           CdBodyPairCollector& collector);
+void staticGetClosestPoints(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                            CdPointCollector& collector);
+// The same with the tree as body B (results turned back round).
+void symmetricStaticGetPenetrations(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                    CdBodyPairCollector& collector);
+void symmetricStaticGetClosestPoints(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                     CdPointCollector& collector);
+} // namespace BvTreeAgent
 
 // hkpSymmetricAgentFlipBodyCollector: for agents run with the bodies swapped, reports
 // each pair the right way round to the real collector and adopts its early-out.
@@ -182,6 +293,13 @@ public:
     void getPenetrations(const CdBody& a, const CdBody& b, const CollisionInput& input,
                          CdBodyPairCollector& collector) override;
 
+    // The transform shape is body B: the child agent is made for (B's child, A).
+    static CollisionAgent* create(const CdBody& a, const CdBody& b, const CollisionInput& input, ContactMgr* mgr);
+    static void staticGetPenetrations(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                      CdBodyPairCollector& collector);
+    static void staticGetClosestPoints(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                       CdPointCollector& collector);
+
     // The dispatcher's agent-less cast with the transform shape as body B: B's child is
     // cast along the reversed path against A, and the points are turned back round.
     static void staticLinearCast(const CdBody& a, const CdBody& b, const LinearCastCollisionInput& input,
@@ -192,6 +310,19 @@ public:
 // agent runs with the bodies swapped and the results are turned back round.
 class SymmetricShapeCollectionAgent : public ShapeCollectionAgent {
 public:
+    void linearCast(const CdBody& a, const CdBody& b, const LinearCastCollisionInput& input,
+                    CdPointCollector& collector, CdPointCollector* startCollector) override;
+    void updateShapeCollectionFilter(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                     CollisionConstraintOwner& owner) override;
+
+    // The agent-less versions with the collection as body B.
+    static void staticLinearCast(const CdBody& a, const CdBody& b, const LinearCastCollisionInput& input,
+                                 CdPointCollector& collector, CdPointCollector* startCollector);
+    static void staticGetPenetrations(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                      CdBodyPairCollector& collector);
+    static void staticGetClosestPoints(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                       CdPointCollector& collector);
+
     void getPenetrations(const CdBody& a, const CdBody& b, const CollisionInput& input,
                          CdBodyPairCollector& collector) override;
     void getClosestPoints(const CdBody& a, const CdBody& b, const CollisionInput& input,

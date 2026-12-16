@@ -187,13 +187,6 @@ void BlockStack::Pop() {
     cursor_C = reinterpret_cast<uint8_t*>(top) + top->size + 0xC;
 }
 
-// @func 0x00644B3C VersionedKey::Set
-void VersionedKey::Set(const uint8_t key[3]) {
-    if (std::memcmp(key, key_38, 3) == 0) return;
-    std::memcpy(key_38, key, 3);
-    keyVersion_3C = ++version_0;
-}
-
 // @func 0x0066D3D0 BuildAffine
 void BuildAffine(Mat44& out, const Vec3& x, const Vec3& y, const Vec3& z, const Vec3& t) {
     const Vec3* rows[4] = {&x, &y, &z, &t};
@@ -415,14 +408,6 @@ static float DistSq(const Vec3& a, const Vec3& b) {
 bool SegmentsCoincide(const Segment& a, const Segment& b, float tolerance) {
     float t2 = tolerance * tolerance;
     return DistSq(a.p0, b.p0) <= t2 && DistSq(a.p1, b.p1) <= t2;
-}
-
-// @func 0x0068A828 TransformHolder::TransformAt
-void TransformHolder::TransformAt(const Vec3& origin, Mat44& out) const {
-    out = transform_90;
-    out.m[3][0] = origin.x;
-    out.m[3][1] = origin.y;
-    out.m[3][2] = origin.z;
 }
 
 // @func 0x0066D9B4 TranslateLocal

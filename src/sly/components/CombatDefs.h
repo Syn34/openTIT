@@ -58,6 +58,12 @@ public:
         kReact_AnimVel = 0x40000000u,
         kReact_AnimRot = 0x20000000u,
     };
+    // @func 0x0074C010 CombatReaction::Freezes
+    bool Freezes() const { return (flags & kReact_Freeze) != 0; }
+    // @func 0x0074C364 CombatReaction::UsesAnimVelocity
+    bool UsesAnimVelocity() const { return (flags & kReact_AnimVel) != 0; }
+    // @func 0x0074C37C CombatReaction::UsesAnimRotation
+    bool UsesAnimRotation() const { return (flags & kReact_AnimRot) != 0; }
 
     // Times of the reaction (0x0074BFF8): 0 how long it lasts ("TimeMax";
     // negative: the length of its animation), 1 when it may be left early

@@ -55,15 +55,6 @@ struct EightCounts {
 };
 
 // Target-mode record: mode 2 aims at a point (+0x5C), mode 3 at a direction (+0x68).
-struct TargetMode {
-    int32_t mode_8;
-    uint32_t field_14;
-    Vec3 point_5C;
-    Vec3 direction_68;
-    void SetPointTarget(const Vec3& p);
-    void SetDirectionTarget(const Vec3& d);
-};
-
 struct Offset30 {
     Vec3 offset_30;
     void AddOffset(const Vec3& d);

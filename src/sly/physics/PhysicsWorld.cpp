@@ -364,6 +364,9 @@ Phantom::~Phantom()
             it->second->PhantomDeleted(*this);
 }
 
+// NOTE: the console grows a shape phantom's box by half the world's collision
+// tolerance; the port's overlap tests take the exact bounds.
+// @func 0x00929F68 hkpShapePhantom::calcAabb
 ape::Aabb Phantom::WorldBounds() const
 {
     return m_kind == PhantomKind::Aabb ? m_box : m_shape.WorldBounds(m_transform);
@@ -421,6 +424,48 @@ int Phantom::LinearCastAll(const ape::Vec3& position, const ape::Vec3& to, std::
     if (!m_world)
         return 0;
     return m_world->CastShapeAll(m_shape, m_transform, to, m_filterInfo, this, out);
+}
+
+// @func 0x009250F0 hkpAabbPhantom::castRay (collector)
+int Phantom::CastRayAll(const ape::Vec3& from, const ape::Vec3& to, uint32_t filterInfo,
+                        std::vector<RayResult>& out) const
+{
+    out.clear();
+    for (WorldObject* object : m_overlaps) {
+        Body* body = object->AsBody();
+        if (!body)
+            continue;
+        if (filterInfo && m_world && !m_world->FilterAccepts(filterInfo, body->FilterInfo()))
+            continue;
+        RayResult hit;
+        if (RayShape(from, to, body->GetShape(), body->Transform(), hit.fraction, hit.normal)) {
+            hit.object = body;
+            out.push_back(hit);
+        }
+    }
+    std::sort(out.begin(), out.end(), [](const RayResult& a, const RayResult& b) { return a.fraction < b.fraction; });
+    return static_cast<int>(out.size());
+}
+
+// @func 0x00925408 hkpAabbPhantom::castRay
+bool Phantom::CastRay(const ape::Vec3& from, const ape::Vec3& to, uint32_t filterInfo, RayResult& out) const
+{
+    std::vector<RayResult> hits;
+    if (CastRayAll(from, to, filterInfo, hits) == 0)
+        return false;
+    out = hits.front();
+    return true;
+}
+
+// @func 0x00928AF8 hkpPhantom::deallocateInternalArrays
+// @func 0x00929E74 hkpShapePhantom::deallocateInternalArrays (only the base part)
+// @func 0x00924FA8 hkpAabbPhantom::deallocateInternalArrays (base part, then its overlap list)
+void Phantom::DeallocateInternalArrays()
+{
+    if (m_listeners.empty())
+        m_listeners.shrink_to_fit();
+    if (m_overlaps.empty())
+        m_overlaps.shrink_to_fit();
 }
 
 // The console keeps overlap listeners and phantom listeners in two lists; the

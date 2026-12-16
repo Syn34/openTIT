@@ -8,12 +8,19 @@
 #include "middleware/navpower/NavSpatial.h"
 #include "middleware/navpower/NavRound26.h"
 #include "middleware/navpower/NavTune.h"
+#include "middleware/navpower/NavSweepPrune.h"
+#include "middleware/navpower/NavSmall2.h"
 
 #include <algorithm>
 #include <cmath>
 
 namespace navpower {
 using small::Vec3;
+
+namespace {
+// True when the surface point references a live area.
+bool point_area_target(const r23::SurfacePoint& point) { return point.area_10 && point.area_10->target_0; }
+}  // namespace
 
 // TODO(0x006AB3C8 Mover::~Mover)
 // TODO(0x006B0538 Mover::~Mover)  (deleting destructor)
@@ -42,6 +49,81 @@ void QueryMoverMode(const Mover* mover, int32_t* out) {
     if (mover->behaviours_2F4.active_18) mover->behaviours_2F4.active_18->QueryMode(out);
 }
 
+// @func 0x006A6548 Mover::OnRepulsorMove
+void Mover::OnRepulsorMove(const Vec3& velocity, float dt) {
+    if (behaviours_2F4.mode_0 == kMoverModePuppet) {
+        behaviours_2F4.puppet_14->OnRepulsorMove(velocity, dt);
+        return;
+    }
+    r23::SurfacePoint& point = agent_138.point_10;
+    if (!point.area_10 || !point.area_10->target_0) return;
+    point.Slide(velocity, dt);
+    agent_138.targets_64->SetFirst(point.position_4, nullptr);
+}
+
+// @func 0x006A87EC Mover::EnableRepulsor
+void Mover::EnableRepulsor(bool enable) {
+    if (!enable) {
+        delete agent_138.repulsor_60;
+        agent_138.repulsor_60 = nullptr;
+        return;
+    }
+    if (agent_138.repulsor_60) return;
+
+    const float radius = std::max(small2::GetCurrentContextValue(), agent_138.tune_4->radius_8.radius) * 10.0f;
+    const Vec3 position = behaviours_2F4.active_18->Position();
+    const replay::MoverTune& tune = *activeTune_2F0;
+    void* mem = r8::Memory().Allocate(sizeof(sap::Body), r8::g_quadCategory);
+    // NOTE: the original passes tune +0x78 as the identity flags and +0x7C as the blockage
+    // flags (the tune's field names may be swapped), like the navigator's repulsor.
+    auto* body = ::new (mem) sap::Body(space_10, position, velocity_440,
+                                       Vec3{tune.radius_8.radius, tune.radius_8.outerCushion, tune.radius_8.innerCushion},
+                                       radius, tune.repulsorBlockageFlags_78, tune.repulsorIdentityFlags_7C,
+                                       this);  // NOTE: the original passes the handle base (mover + 8)
+    agent_138.repulsor_60 = body;
+    body->field_38 = static_cast<uint32_t>(tune.repulsorType_20);
+    body->bulk_34 = tune.bulk_14;
+
+    // The body tracks the mover's area through a weak reference.
+    if (point_area_target(agent_138.point_10))
+        body->area_50 = r23::AcquireWeakProxy(agent_138.point_10.area_10->target_0);
+
+    body->state_60 = [](void* user, uint32_t* out) {
+        QueryMoverMode(static_cast<const Mover*>(user), reinterpret_cast<int32_t*>(out));
+    };
+    body->move_64 = [](void* user, const Vec3& velocity, float dt) {
+        static_cast<Mover*>(user)->OnRepulsorMove(velocity, dt);
+    };
+    body->position_68 = [](Vec3* out, void* user) { *out = MoverGetPos(static_cast<const Mover*>(user)); };
+    body->user_6C = this;
+}
+
+// @func 0x00687A3C Mover::DestroyAgent
+void Mover::DestroyAgent() {
+    r23::BehaviourAgent& agent = agent_138;
+    if (r23::GroundProbe* probe = agent.probe_14C) {
+        probe->ReleaseItem();
+        r8::Memory().Free(probe);
+    }
+    agent.probe_14C = nullptr;
+    if (r23::TargetPair* targets = agent.targets_64) {
+        targets->~TargetPair();
+        r8::Memory().Free(targets);
+    }
+    agent.targets_64 = nullptr;
+    if (leader_2A0) refs::DropReference(leader_2A0);
+    leader_2A0 = nullptr;
+
+    r23::SurfacePoint& point = agent.point_10;
+    for (r23::SurfacePoint::Array* array : {&point.second_3C, &point.first_2C}) {
+        array->count = 0;
+        if (array->data) r8::Memory().Free(array->data);
+        array->data = nullptr;
+        array->capacity = 0;
+    }
+    if (point.area_10) r23::ReleaseWeakProxy(point.area_10);
+    point.area_10 = nullptr;
+}
 
 // @func 0x006A7CEC Mover::EnsureOnGraph
 bool Mover::EnsureOnGraph() {
@@ -80,25 +162,25 @@ bool Mover::EnsureOnGraph() {
 
 // @func 0x006A8568 Mover::ApplyOrientInDirectionOfTravel
 void Mover::ApplyOrientInDirectionOfTravel() {
-    if (!EnsureOnGraph() || facing_1A4 == kFaceDirectionOfTravel) return;
-    facing_1A4 = kFaceDirectionOfTravel;
-    facingPoint_1A8 = small::g_defaultVector;
+    if (!EnsureOnGraph() || agent_138.facing_6C == kFaceDirectionOfTravel) return;
+    agent_138.facing_6C = kFaceDirectionOfTravel;
+    agent_138.facingPoint_70 = small::g_defaultVector;
     behaviours_2F4.active_18->OrientInDirectionOfTravel();
 }
 
 // @func 0x006A84C8 Mover::ApplyOrientStrictlyInDirectionOfTravel
 void Mover::ApplyOrientStrictlyInDirectionOfTravel() {
-    if (!EnsureOnGraph() || facing_1A4 == kFaceStrictlyDirectionOfTravel) return;
-    facing_1A4 = kFaceStrictlyDirectionOfTravel;
-    facingPoint_1A8 = small::g_defaultVector;
+    if (!EnsureOnGraph() || agent_138.facing_6C == kFaceStrictlyDirectionOfTravel) return;
+    agent_138.facing_6C = kFaceStrictlyDirectionOfTravel;
+    agent_138.facingPoint_70 = small::g_defaultVector;
     behaviours_2F4.active_18->OrientStrictlyInDirectionOfTravel();
 }
 
 // @func 0x006A8424 Mover::ApplyOrientTowardsTargetPos
 void Mover::ApplyOrientTowardsTargetPos(const Vec3& pos) {
     if (!EnsureOnGraph()) return;
-    facing_1A4 = kFaceTargetPos;
-    facingPoint_1A8 = pos;
+    agent_138.facing_6C = kFaceTargetPos;
+    agent_138.facingPoint_70 = pos;
     behaviours_2F4.active_18->OrientTowardsTargetPos();
 }
 
@@ -137,8 +219,8 @@ small::Vec3 Mover::ApplyGetClosestReachablePosFrom(const small::Vec3& pos, const
 // @func 0x006A8380 Mover::ApplyOrientInDirection
 void Mover::ApplyOrientInDirection(const Vec3& dir) {
     if (!EnsureOnGraph()) return;
-    facing_1A4 = kFaceDirection;
-    facingPoint_1A8 = dir;
+    agent_138.facing_6C = kFaceDirection;
+    agent_138.facingPoint_70 = dir;
     behaviours_2F4.active_18->OrientInDirection();
 }
 
@@ -192,7 +274,7 @@ void Mover::OrientInDirection(const Vec3& worldDir) {
 
 
 // The mover's current transform: the contact's orientation placed at its position
-// (as TransformHolder::TransformAt, 0x0068A828, does for the contact).
+// (as SurfaceContact::TransformAt, 0x0068A828, does).
 static small3::Mat44 CurrentTransform(const r23::BehaviourAgent& agent) {
     small3::Mat44 m = agent.contact_7C.orientation_90;
     m.m[3][0] = agent.point_10.position_4.x;
@@ -380,8 +462,8 @@ void MoverGoal::Assign(const MoverGoal& other) {
 // @func 0x006A9FC0 Mover::SaveGoalState
 void Mover::SaveGoalState(MoverGoalState* out) const {
     out->goal_0.Assign(goal_3BC);
-    out->facing_4C = facing_1A4;
-    out->facingPoint_50 = facingPoint_1A8;
+    out->facing_4C = agent_138.facing_6C;
+    out->facingPoint_50 = agent_138.facingPoint_70;
     out->frozen_5C = (flags_388 >> 62) & 1;
     out->translationFrozen_5D = (flags_388 >> 61) & 1;
     out->inPuppetMode_5E = behaviours_2F4.mode_0 == kMoverModePuppet;
@@ -441,18 +523,18 @@ void Mover::ConstructAgent(api::Space* space, const replay::MoverTune* tune, uin
     r23::SurfacePoint& point = agent.point_10;
     point.area_10 = nullptr;
     point.normal_14 = {};
-    point.field_20 = 0;
+    point.edgeArea_20 = nullptr;
     point.field_24 = -1;
-    point.field_28 = 0;
+    point.edgeMode_28 = 0;
     point.first_2C = {};
     point.second_3C = {};
     point.first_2C.category = point.second_3C.category = r8::g_quadCategory;
     point.owner_4C = nullptr;
     self_194 = nullptr;
-    link_198 = nullptr;
-    flockId_1A0 = 0;
-    facing_1A4 = kFaceDirectionOfTravel;
-    facingPoint_1A8 = small::g_defaultVector;
+    agent_138.repulsor_60 = nullptr;
+    agent_138.flockId_68 = 0;
+    agent_138.facing_6C = kFaceDirectionOfTravel;
+    agent_138.facingPoint_70 = small::g_defaultVector;
 
     // Surface contact: heading 0, identity area frame and rotation, 0.25 s rotation blends.
     r23::SurfaceContact& contact = agent.contact_7C;
@@ -478,14 +560,13 @@ void Mover::ConstructAgent(api::Space* space, const replay::MoverTune* tune, uin
     replayIdCopy_2EC = 0;
 
     // Route state on the tune's plan layer: unfiltered, flags {1, 0, 0}.
-    r26::RouteStateSpec spec{};
-    spec.words[1] = 0xFFFF;
-    spec.words[2] = 0xFFFFFFFFu;
-    spec.words[3] = 0xFFFFFFFFu;
+    replay::PathSpec spec{};
+    spec.obstacleBlockageFlags = 0xFFFF;
+    spec.areaUsageFlags = 0xFFFFFFFFu;
+    spec.linkUsageFlags = 0xFFFFFFFFu;
     const uint8_t flags[3] = {1, 0, 0};
-    void* routeMem = r8::Memory().Allocate(sizeof(r26::RouteState), r13::g_wordArrayCategory);
-    auto* route = new (routeMem) r26::RouteState(space, space->Graphs()->table_4, tune->planLayer_3C, spec, flags);
-    agent.targets_64 = reinterpret_cast<r23::TargetPair*>(route);  // NOTE: two views of one object
+    void* routeMem = r8::Memory().Allocate(sizeof(r23::TargetPair), r13::g_wordArrayCategory);
+    agent.targets_64 = new (routeMem) r23::TargetPair(space, tune->planLayer_3C, spec, flags);
 
     if (tune->probeForGround_A0) {
         auto* probe = static_cast<small2::TimedRecord*>(r8::Memory().Allocate(0x30, r23::g_behaviourCategory));

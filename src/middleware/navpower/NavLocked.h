@@ -62,7 +62,9 @@ struct IdObjectMap {
 struct NavigatorSettings {
     // Navigator module object (vtable 0x00F2C9A8, 0x64 bytes); fields not listed start zeroed.
     spatial::PodArray<sap::SpaceNavigators*> spaces_4{};  // one per space with navigators
-    uint32_t field_14 = 0, field_18 = 0, field_1C = 0, field_20 = 0;
+    uint32_t field_14 = 0;
+    uint32_t nextNavigatorId_18 = 0;  // replay id of the next navigator (also bumped by failed creations)
+    uint32_t field_1C = 0, field_20 = 0;
     int32_t navigatorCount_24 = 0;
     int32_t repulsorCount_28 = 0;
     bool constraintSolver_2C = false;

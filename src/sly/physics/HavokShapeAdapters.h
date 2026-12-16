@@ -31,6 +31,9 @@ class ConvexShapeAdapter {
 public:
     explicit ConvexShapeAdapter(const Shape& shape) : m_shape(shape) {}
     const Shape& shape() const { return m_shape; }
+    // Ray from `from` to `to` in the shape's own frame. `fractionInOut` holds the best
+    // hit so far and is only replaced (with the surface normal) by a closer hit.
+    bool castRay(const ape::Vec3& from, const ape::Vec3& to, float& fractionInOut, ape::Vec3& normalOut) const;
 
 protected:
     Shape m_shape;
@@ -79,9 +82,6 @@ public:
     // 18 spheres: eight around each end disc plus one at each end centre. Returns the
     // end of the written range.
     ape::Vec4* getCollisionSpheres(ape::Vec4* spheresOut) const;
-    // Ray from `from` to `to` in the cylinder's frame. `fractionInOut` holds the best
-    // hit so far and is only replaced (with the surface normal) by a closer hit.
-    bool castRay(const ape::Vec3& from, const ape::Vec3& to, float& fractionInOut, ape::Vec3& normalOut) const;
 };
 
 class ConvexVerticesShape : public ConvexShapeAdapter {
@@ -99,6 +99,9 @@ public:
     bool extruded = false;
     void getFirstVertex(ape::Vec4& out) const;
     int getNumCollisionSpheres() const;
+    // Ray against the triangle from either side, normal facing the ray's start; same
+    // contract as ConvexShapeAdapter::castRay. NOTE: the extrusion is not cast against.
+    bool castRay(const ape::Vec3& from, const ape::Vec3& to, float& fractionInOut, ape::Vec3& normalOut) const;
 };
 
 // Shapes that are also shape containers (list, mesh, transform, bv-tree, compound...)

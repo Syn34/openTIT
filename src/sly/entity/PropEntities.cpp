@@ -27,6 +27,11 @@
 #include "ape/world/ApeInstances.h"
 #include "ape/world/ApeBase.h"
 #include "ape/core/ApeString.h"
+#include "sly/entity/GameEntityHooks.h"
+#include "sly/game/AudioSystem.h"
+#include "sly/game/AudioVoices.h"
+#include "sly/game/GameScripts.h"
+#include "sly/components/ComponentHooks.h"
 
 namespace sly {
 namespace entity {
@@ -288,6 +293,249 @@ Entity* ChainDef::Spawn(EntityPlacement* placement)
     auto* chain = new ChainEntity(desc);
     chain->OnSpawn();
     return chain;
+}
+
+namespace {
+
+// One simulated point of the chain: the end of a link.
+struct ChainNode {
+    ape::Vec3 prev;        // position before this step's integration
+    ape::Vec3 pos;         // end of the link
+    ape::Vec3 vel;
+    ape::Vec3 dir;         // from the link's start towards its end
+    float mass;
+};
+constexpr uint32_t kChainHeavyRider = 0x80000000u;   // a rider that never breaks the chain
+constexpr uint64_t kClass_ChainHeavy = 0x2000;       // NOTE: the rider's class bit read for it
+constexpr float kChainRiderMass = 100.0f;
+constexpr int kChainRideState = 3;                   // character layer 0: attached to a spline
+
+} // namespace
+
+// @func 0x001A8678 ChainEntity::Update
+// The chain is a string of point masses (the link ends) hanging from the
+// entity's position, solved by position-based dynamics:
+//  * riders: every local player attached to the chain's spline adds 100 to
+//    the mass of the link it hangs at (shared with the next link by the
+//    fraction); a hanging character starts the break timer of the link two
+//    above (definition +0x9C) unless its class bit 0x2000 is set;
+//  * breaking: when a break timer runs out (and Entity.Chain.DisableBreak
+//    is off) the links from there on run the definition's script and
+//    disappear, riders below fall off, the chain shortens and starts its
+//    regrow delay (sound 3 at the break). While the timer runs the link
+//    above wobbles (WobbleFreq/WobbleMag, growing as the time runs out);
+//  * regrowing: after the delay, links slide back out of the anchor one at
+//    a time at the definition's speed (the existing ones move down), with
+//    sound 4 playing at the chain's end until the chain is whole;
+//  * solving: SolverItersOuter sub steps of damped integration under the
+//    world gravity (scaled by GravityScalar) followed by SolverItersInner
+//    passes of distance constraints between neighbours (weighted by mass;
+//    the first point is held at linkLength from the anchor), then the
+//    velocities are taken from the moved points.
+// The spline gets the new points (handles SplineHandleLen of a link along
+// the link directions) and the link objects follow it.
+bool ChainEntity::Update(float dt)
+{
+    constexpr float kEpsilon = 1e-5f;
+    if (dt < kEpsilon || !spline)
+        return true;
+    const auto* chainDef = static_cast<const ChainDef*>(def);
+    SlyGame* game = g_game;
+    const int players = game->localPlayerCount;
+
+    // -- riders ---------------------------------------------------------------
+    uint32_t riders[16] = {};
+    float riderAlong[4] = {-1.0f, -1.0f, -1.0f, -1.0f};   // in links, -1: not on this chain
+    for (int p = 0; p < players && p < 4; ++p) {
+        Entity* entity = game->Player(p).character;
+        if (!entity || !entity->HasTypeBit(3) || entity->GetState(0) != kChainRideState)
+            continue;
+        auto* character = static_cast<Character*>(entity);
+        float t = 0.0f;
+        if (character->AttachedSpline(&t, nullptr, nullptr) != field_76C)
+            continue;
+        const float along = t * float(pushLinkCount);
+        riderAlong[p] = along;
+        // The hands hold the link two above the rider's position.
+        const int link = std::clamp(int(along) - 2, 0, int(pushLinkCount) - 1);
+        riders[link] |= 1u << p;
+        if (character->classBits & kClass_ChainHeavy)
+            riders[link] |= kChainHeavyRider;
+        else if (links[link].breakTimer == 0.0f)
+            links[link].breakTimer = chainDef->field_9C;
+    }
+
+    // -- regrowing ------------------------------------------------------------
+    retractTimer = std::max(retractTimer - dt, 0.0f);
+    if (retractTimer == 0.0f) {
+        extension = std::max(extension - chainDef->field_A4 * dt, 0.0f);
+        if (extension == 0.0f) {
+            if (pushLinkCount < linkCount) {
+                // Every link moves down one place; a new one starts inside the anchor.
+                for (int i = pushLinkCount; i > 0; --i) {
+                    links[i].frame = links[i - 1].frame;
+                    links[i].push = links[i - 1].push;
+                    links[i].breakTimer = links[i - 1].breakTimer;
+                }
+                links[pushLinkCount].object->SetVisible(true, false);
+                ape::Matrix34 frame;
+                const ape::Vec3 top{transform.translation.x, transform.translation.y + linkLength,
+                                    transform.translation.z, 0.0f};
+                ape::Matrix34FromRotationTranslation(frame, ape::world::kWorldIdentity, top);
+                links[0].frame = frame;
+                links[0].push = {};
+                links[0].breakTimer = 0.0f;
+                SetLinkCount(pushLinkCount, pushLinkCount + 1u);
+                extension = linkLength;
+                ++pushLinkCount;
+                if (growVoice == 0)
+                    growVoice = PlaySound(chainDef->sounds[4], 0, 0, false, false, 0, 0);
+            } else if (growVoice != 0) {
+                audio::StopVoice(growVoice, true);
+                growVoice = 0;
+            }
+        }
+        if (growVoice != 0) {
+            audio::SoundParams params;
+            const ape::Vec3& at = links[std::min<int>(pushLinkCount, kMaxLinks - 1)].frame.translation;
+            params.position[0] = at.x;
+            params.position[1] = at.y;
+            params.position[2] = at.z;
+            params.flags |= 8;
+            audio::UpdateVoiceParams(growVoice, &params);
+            audio::SetRequestBusA(params, nullptr);
+            audio::SetRequestBusB(params, nullptr);
+        }
+    }
+
+    // -- breaking -------------------------------------------------------------
+    for (uint32_t i = 0; i < pushLinkCount; ++i) {
+        Link& link = links[i];
+        if (link.breakTimer <= 0.0f || (riders[i] & kChainHeavyRider) || objects::g_chainDisableBreak.Get())
+            continue;
+        if (link.breakTimer > dt) {
+            // Still holding: the link above wobbles more and more.
+            link.breakTimer -= dt;
+            const float left = 1.0f - link.breakTimer / chainDef->field_9C;
+            const float magnitude = left * objects::g_chainWobbleMag.Get() * left;
+            constexpr float kTwoPi = 6.2831853f;
+            const float x = std::cos(link.breakTimer * objects::g_chainWobbleFreq.At(0) * kTwoPi);
+            const float z = std::sin(link.breakTimer * objects::g_chainWobbleFreq.At(1) * kTwoPi);
+            ape::Vec3& start = links[i == 0 ? 0 : i - 1].frame.translation;
+            start.x += magnitude * x;
+            start.z += magnitude * z;
+            continue;
+        }
+        // The chain breaks here.
+        for (uint32_t k = i; k < pushLinkCount; ++k) {
+            StartObjectScript(chainDef->field_A8, components::WorldObjectScriptRef(links[k].object), 0, true);
+            links[k].object->SetVisible(false, false);
+            links[k].breakTimer = 0.0f;
+        }
+        for (int p = 0; p < players && p < 4; ++p) {
+            if (riderAlong[p] < float(i))
+                continue;
+            Entity* entity = game->Player(p).character;
+            if (entity && entity->HasTypeBit(3))
+                static_cast<Character*>(entity)->FallFromChain();
+        }
+        SetLinkCount(pushLinkCount, i);
+        pushLinkCount = uint16_t(i);
+        retractTimer = chainDef->field_A0;
+        PlayEntitySound(chainDef->sounds[3], &links[i].frame.translation, nullptr);
+        break;
+    }
+
+    // -- simulation -----------------------------------------------------------
+    const uint32_t count = pushLinkCount;
+    ChainNode nodes[kMaxLinks + 1] = {};
+    const float linkMass = chainDef->field_94 >= 0.0f ? chainDef->field_94 : objects::g_chainLinkMass.Get();
+    for (uint32_t i = 0; i < linkCount; ++i) {
+        const ape::Matrix34& f = links[i].frame;
+        nodes[i].pos = {f.translation.x - f.yAxis.x * linkLength, f.translation.y - f.yAxis.y * linkLength,
+                        f.translation.z - f.yAxis.z * linkLength, 0.0f};
+        nodes[i].vel = links[i].push;
+        nodes[i].dir = {-f.yAxis.x, -f.yAxis.y, -f.yAxis.z, 0.0f};
+        nodes[i].mass = linkMass;
+    }
+    for (int p = 0; p < players && p < 4; ++p) {
+        if (riderAlong[p] < 0.0f)
+            continue;
+        const int link = int(riderAlong[p]);
+        const float share = riderAlong[p] - float(link);
+        nodes[link].mass += (1.0f - share) * kChainRiderMass;
+        if (uint32_t(link) < uint32_t(linkCount) - 1u)
+            nodes[link + 1].mass += share * kChainRiderMass;
+    }
+
+    const int outer = objects::g_chainSolverItersOuter.Get();
+    const int inner = objects::g_chainSolverItersInner.Get();
+    const float h = dt / float(outer);
+    const float invH = 1.0f / h;
+    const float damping = chainDef->field_98 >= 0.0f ? chainDef->field_98 : objects::g_chainDamping.Get();
+    const float keep = 1.0f + std::max(-damping * h, -1.0f);
+    ape::Vec3 gravity = components::PhysicsWorldGravity();
+    const float gScale = objects::g_chainGravityScalar.Get() * h;
+    const ape::Vec3 dv{gravity.x * gScale, gravity.y * gScale, gravity.z * gScale, 0.0f};
+    const ape::Vec3 anchor{transform.translation.x, transform.translation.y + extension, transform.translation.z, 0.0f};
+
+    for (int step = 0; step < outer; ++step) {
+        for (uint32_t k = 0; k < count; ++k) {
+            ChainNode& n = nodes[k];
+            n.vel = {n.vel.x * keep + dv.x, n.vel.y * keep + dv.y, n.vel.z * keep + dv.z, 0.0f};
+            n.prev = n.pos;
+            n.pos = {n.pos.x + n.vel.x * h, n.pos.y + n.vel.y * h, n.pos.z + n.vel.z * h, 0.0f};
+        }
+        for (int pass = 0; pass < inner; ++pass) {
+            ape::Vec3 from = anchor;
+            for (uint32_t k = 0; k < count; ++k) {
+                ChainNode& n = nodes[k];
+                const ape::Vec3 d{n.pos.x - from.x, n.pos.y - from.y, n.pos.z - from.z, 0.0f};
+                const float len = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+                if (len >= kEpsilon) {
+                    // NOTE: the console divides by sqrt(len), not len, so the
+                    // direction is only a unit vector for links of length 1.
+                    const float s = 1.0f / std::sqrt(len);
+                    n.dir = {d.x * s, d.y * s, d.z * s, 0.0f};
+                }
+                const float stretch = linkLength - len;
+                const ape::Vec3 c{n.dir.x * stretch, n.dir.y * stretch, n.dir.z * stretch, 0.0f};
+                if (k == 0) {
+                    n.pos = {n.pos.x + c.x, n.pos.y + c.y, n.pos.z + c.z, 0.0f};
+                } else {
+                    ChainNode& m = nodes[k - 1];
+                    const float w = n.mass / (m.mass + n.mass);
+                    m.pos = {m.pos.x - c.x * w, m.pos.y - c.y * w, m.pos.z - c.z * w, 0.0f};
+                    const float u = 1.0f - w;
+                    n.pos = {n.pos.x + c.x * u, n.pos.y + c.y * u, n.pos.z + c.z * u, 0.0f};
+                }
+                from = n.pos;
+            }
+        }
+        for (uint32_t k = 0; k < count; ++k) {
+            ChainNode& n = nodes[k];
+            n.vel = {(n.pos.x - n.prev.x) * invH, (n.pos.y - n.prev.y) * invH, (n.pos.z - n.prev.z) * invH, 0.0f};
+        }
+    }
+
+    // -- spline and links -----------------------------------------------------
+    const float handle = objects::g_chainSplineHandleLen.Get() * linkLength;
+    ape::SplinePoint* points = spline->m_spline.GetPoints();
+    points[0].position = anchor;
+    points[0].outTangent = {nodes[0].dir.x * handle, nodes[0].dir.y * handle, nodes[0].dir.z * handle, 0.0f};
+    for (uint32_t k = 0; k < count; ++k) {
+        ape::SplinePoint& point = points[k + 1];
+        point.position = nodes[k].pos;
+        point.inTangent = {-nodes[k].dir.x * handle, -nodes[k].dir.y * handle, -nodes[k].dir.z * handle, 0.0f};
+        if (k + 1 < count)
+            point.outTangent = {nodes[k + 1].dir.x * handle, nodes[k + 1].dir.y * handle,
+                                nodes[k + 1].dir.z * handle, 0.0f};
+        else
+            point.outTangent = {};
+        links[k].push = nodes[k].vel;
+    }
+    PlaceLinksOnSpline();
+    return true;
 }
 
 // @func 0x001A97D0 ChainEntity::PostUpdate

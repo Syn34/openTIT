@@ -61,8 +61,11 @@
 #include "sly/entity/PhysicsHooks.h"
 #include "sly/game/GameMessages.h"
 #include "sly/game/GameStateHooks.h"
+#include "sly/components/RadarComponent.h"
+#include "sly/game/PlayerAbilities.h"
 #include "sly/physics/PhysicsWorld.h"
 #include "crt/libc/Libc.h"
+#include "ape/world/ApeSkeleton.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -159,10 +162,10 @@ using StateHandler = bool (Character::*)(const Character::StateMessage&);
 
 // One handler per state id (the table at 0x00F64780). Null: not ported yet.
 const StateHandler kStateHandlers[59] = {
-    &Character::HandleState0, &Character::HandleState1, nullptr, &Character::HandleState3, &Character::HandleState4, &Character::HandleState5, &Character::HandleState6, &Character::HandleState7,   //  0- 7
-    &Character::HandleState8, &Character::HandleState9, &Character::HandleState10, &Character::HandleState11, &Character::HandleState12, nullptr, &Character::HandleState14, &Character::HandleState15,   //  8-15
+    &Character::HandleState0, &Character::HandleState1, &Character::HandleState2, &Character::HandleState3, &Character::HandleState4, &Character::HandleState5, &Character::HandleState6, &Character::HandleState7,   //  0- 7
+    &Character::HandleState8, &Character::HandleState9, &Character::HandleState10, &Character::HandleState11, &Character::HandleState12, &Character::HandleState13, &Character::HandleState14, &Character::HandleState15,   //  8-15
     &Character::HandleState16, &Character::HandleState17, &Character::HandleState18, &Character::HandleState19,   // 16-19
-    &Character::HandleState20, &Character::HandleState21, &Character::HandleState22, nullptr, &Character::HandleState24, &Character::HandleState25, &Character::HandleState26, &Character::HandleState27,   // 20-27
+    &Character::HandleState20, &Character::HandleState21, &Character::HandleState22, &Character::HandleState23, &Character::HandleState24, &Character::HandleState25, &Character::HandleState26, &Character::HandleState27,   // 20-27
     &Character::HandleState28, &Character::HandleState29, &Character::HandleState30, &Character::HandleState31,   // 28-31
     &Character::HandleState32, &Character::HandleState33, &Character::HandleState34, &Character::HandleState35, &Character::HandleState35, &Character::HandleState37, &Character::HandleState38,   // 32-38
     &Character::HandleState39, &Character::HandleState40, &Character::HandleState41, &Character::HandleState42, &Character::HandleState43, &Character::HandleState44,   // 39-44
@@ -10095,6 +10098,279 @@ bool Character::HandleState12(const StateMessage& msg)
     return true;
 }
 
+// -- state 13: item use / pickpocket (ground action 5, 0x0013E6F8) ------------------
+
+namespace {
+
+// Layer 1 data of the item use state (the ground state stores the target
+// first, see UseTargetData).
+struct ItemUseData {
+    Entity* target;                        // +0x00 counted: the robbed character
+    camera::DefaultCameraMode* camera;     // +0x04 camera told to keep the target in view
+    uint32_t flags;                        // +0x08 ItemUseFlags
+};
+enum ItemUseFlags : uint32_t {
+    kItemUse_ClipPlaying = 0x80000000u,    // the item clip started
+    kItemUse_OnTheMove = 0x40000000u,      // ability 47: rob while walking (clip on the upper layer)
+    kItemUse_GaitMask = 0x38000000u,       // bits 27-29: locomotion clip playing (ItemUseGait)
+    kItemUse_GaitShift = 27,
+    kItemUse_Taken = 0x04000000u,          // UseItem handed something over
+};
+enum ItemUseStep : int {
+    kItemUse_Reach = 0,     // line up (and wait for the wheelchair arm)
+    kItemUse_Grab = 1,      // the grab clip / arm reaches for the item
+    kItemUse_Take = 2,      // take the item, pull back
+    kItemUse_Done = 3,      // hold still until the layer state ends
+};
+// Locomotion while robbing: 0 stand, 1 wheelchair roll, 2-5 strafe forward,
+// right, back, left.
+constexpr uint32_t kItemUseGaitClips[6] = {0x002237D4u, 0x002889C9u, 0x992F3916u,
+                                           0x992F391Cu, 0x992F3912u, 0x992F3922u};
+constexpr uint32_t kItemUseUpperLayer = 0xB36A8124u;   // anim layer of the grab clip on the move
+constexpr int kGA_PickpocketOnTheMove = 47;            // NOTE: named from its use here
+constexpr int kWheelchairPickArm = 1;
+constexpr uint64_t kClass_ItemUseMoving = 0x02;       // NOTE: set while the robber walks on its own
+constexpr uint32_t kBone_CaneTip = 0x03D69F9Cu;       // cane bone stretched towards the item
+constexpr uint32_t kBone_Hand = 0x7E956482u;          // NOTE: the hand the cane is held in
+constexpr uint32_t kCane_Wrench = 0xCBEBC6C2u;
+constexpr uint32_t kCane_Amp = 0x635FB09Fu;
+
+// Which way the world-space move input points in the character's frame, as
+// strafe quadrant 0 forward, 1 right, 2 back, 3 left.
+int MoveQuadrant(const Character* self, const ape::Vec3& move)
+{
+    const ape::Matrix34& m = self->transform;
+    const float x = move.x * m.xAxis.x + move.y * m.xAxis.y + move.z * m.xAxis.z;
+    const float z = move.x * m.zAxis.x + move.y * m.zAxis.y + move.z * m.zAxis.z;
+    constexpr float kPi = 3.14159265f;
+    const float angle = std::atan2(x, z);
+    return int((angle + 2.0f * kPi + 0.25f * kPi) / (0.5f * kPi)) & 3;
+}
+
+// Stretches the cane towards the item: the cane bone is pushed along its
+// own length axis by the hand-to-item distance less the cane's length
+// (Sneak.PickPocket.WeapLen<Crook|Wrench|Amp> = length, min, max push).
+void StretchCane(Character* self, const ape::Vec3& item)
+{
+    ape::world::ApeSkeleton* skeleton = self->object ? self->object->GetSkeleton() : nullptr;
+    if (!skeleton)
+        return;
+    const int bone = skeleton->FindBone(kBone_CaneTip);
+    if (bone < 0 || !self->children)
+        return;
+    Entity* cane = nullptr;
+    for (const EntityChildLink& link : *self->children) {
+        if (link.partName == kBone_CaneTip) {
+            cane = link.child;
+            break;
+        }
+    }
+    if (!cane)
+        return;
+    const ape::Matrix34 hand = self->BoneTransformByName(kBone_Hand, true, true);
+    const float reach = Vec3Length(Delta(item, hand.translation));
+    const uint32_t kind = cane->def ? cane->def->nameHash : 0;
+    const ape::TuningVec3& len = kind == kCane_Wrench ? objects::g_characterSneakPickPocketWeapLenWrench
+                               : kind == kCane_Amp    ? objects::g_characterSneakPickPocketWeapLenAmp
+                                                      : objects::g_characterSneakPickPocketWeapLenCrook;
+    const float push = std::clamp(reach - len.Get()[0], len.Get()[1], len.Get()[2]);
+    const ape::Vec3& axis = skeleton->bones[bone].local->yAxis;
+
+    anim::AnimBoneOverride entry;
+    entry.bone = bone;
+    entry.mode = 0;   // translation
+    entry.flags = 0;  // added to the animated bone
+    entry.translation = {axis.x * push, axis.y * push, axis.z * push, 0.0f};
+    static_cast<anim::AnimController*>(self->animController)->AddBoneOverride(entry);
+}
+
+} // namespace
+
+// @func 0x0013E6F8 Character::HandleState13
+// Ground action 5, using the item of another character: the pickpocket.
+// Step 0 lines up (the player's camera keeps the target in view; Murray's
+// wheelchair arm takes over the job and the step waits for it). Step 1
+// plays the target's item clip (on the upper layer when ability 47 lets the
+// robber keep walking) until it ends or Sneak.PickPocket.SpawnTime.x; the
+// wheelchair arm reaches for the item (no further than SpawnDist from the
+// body), otherwise the "<prefix>_Crook" pose record aims at it and the cane
+// is stretched. Step 2 takes the item when it is within SpawnDist and pulls
+// back (until the clip ends, or SpawnTime.y for the arm), then step 3
+// (something taken) or back to standing. Throughout the robber faces the
+// target, or walks/strafes by the stick when robbing on the move.
+bool Character::HandleState13(const StateMessage& msg)
+{
+    using gameplay::StateMachine;
+    const auto* input = static_cast<const components::ControlComponent::Input*>(field_17C->DataBlockB());
+    const auto* charDef = static_cast<const CharacterDef*>(def);
+    const MoveSettingsBlock& move = charDef->move;
+    auto* loco = reinterpret_cast<GroundLocoData*>(StateData(0));
+    auto* data = reinterpret_cast<ItemUseData*>(StateData(1));
+    auto* wheelchair = static_cast<components::WheelchairComponent*>(GetComponent(kComp_Wheelchair));
+    auto* controller = static_cast<anim::AnimController*>(animController);
+    auto crookRecord = [&]() { return ape::HashNameNoCase(ape::TempFormat("%s_Crook", charDef->animPrefix)); };
+
+    if (msg.type == StateMachine::kMsg_Exit) {
+        if (msg.layer > 1)
+            return true;
+        if (data->camera)
+            data->camera->SetSecondaryTarget(nullptr);
+        if (data->target)
+            data->target->Release(false);
+        data->target = nullptr;
+        if (wheelchair) {
+            wheelchair->SetArmValue(kWheelchairPickArm, 0.0f, false);
+            wheelchair->RemoveArmUser(kWheelchairPickArm);
+        } else if (controller) {
+            controller->SetRecordWeight(crookRecord(), 0.0f, false);
+        }
+        return true;
+    }
+    if (msg.type != StateMachine::kMsg_Update)
+        return true;
+
+    Entity* target = data->target;
+    auto* items = static_cast<components::InventoryComponent*>(EntityComponent12(target));
+    components::AnimComponent* anim = AnimOf(this);
+    const uint32_t clipLayer = (data->flags & kItemUse_OnTheMove) ? kItemUseUpperLayer : 0;
+    float stick = input->magnitude;
+    classBits |= kClass_Sneaking;
+    UpdateSkin(false);
+
+    switch (GetState(2)) {
+    case kItemUse_Reach:
+        if (FramesInState(2) == 0) {
+            ++target->interactionCount;
+            if (classBits & 1) {
+                data->camera = TopDefaultCamera();
+                if (data->camera)
+                    data->camera->SetSecondaryTarget(target);
+            }
+            if (wheelchair)
+                wheelchair->AddArmUser(kWheelchairPickArm);
+            const bool onTheMove = AbilityUsable(kGA_PickpocketOnTheMove);
+            data->flags = onTheMove ? (data->flags | kItemUse_OnTheMove) : (data->flags & ~kItemUse_OnTheMove);
+            if (onTheMove || wheelchair)
+                anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kItemUseGaitClips[0], 0, true, 0);
+        }
+        if (!wheelchair || wheelchair->IsArmInState2(kWheelchairPickArm)) {
+            SetState(2, kItemUse_Grab);
+            return false;
+        }
+        break;
+
+    case kItemUse_Grab: {
+        if (FramesInState(2) == 0) {
+            if (!wheelchair) {
+                const bool playing = anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, items->SelectedItemHash30(),
+                                                    clipLayer, false, 0);
+                data->flags = playing ? (data->flags | kItemUse_ClipPlaying) : (data->flags & ~kItemUse_ClipPlaying);
+            }
+            PlayEntitySound(sounds[2], &transform.translation, nullptr);
+        }
+        const float spawnTime = objects::g_characterSneakPickPocketSpawnTime.At(0);
+        const bool grabbed = (data->flags & kItemUse_ClipPlaying)
+                                 ? anim->LayerTime(true, 0) >= spawnTime || anim->IsDone(clipLayer, false)
+                                 : TimeInState(2) >= spawnTime;
+        if (grabbed) {
+            SetState(2, kItemUse_Take);
+            return false;
+        }
+        const ape::Vec3 item = items->FirstEntryAttachFrame().translation;
+        if (wheelchair) {
+            // The arm reaches no further than SpawnDist from the body.
+            const ape::Vec3 center = static_cast<components::PhysicsComponent*>(GetComponent00())->BodyCenter();
+            ape::Vec3 aim = item;
+            const ape::Vec3 d = Delta(item, center);
+            const float dist = Vec3Length(d);
+            const float reach = objects::g_characterSneakPickPocketSpawnDist.Get();
+            if (dist > reach) {
+                const float s = reach / dist;
+                aim = {center.x + d.x * s, center.y + d.y * s, center.z + d.z * s, 0.0f};
+            }
+            wheelchair->SetArmTarget(kWheelchairPickArm, aim, nullptr, -1);
+            wheelchair->SetArmValue(kWheelchairPickArm, 1.0f, false);
+        } else if (controller) {
+            const uint32_t crook = crookRecord();
+            controller->SetRecordPoint(crook, item, transform);
+            controller->SetRecordWeight(crook, 1.0f, false);
+            StretchCane(this, item);
+        }
+        break;
+    }
+
+    case kItemUse_Take: {
+        if (FramesInState(2) == 0) {
+            if (auto* interaction = static_cast<InteractionComponent*>(EntityInteraction(target)))
+                interaction->Offer(this);
+            const ape::Vec3 item = items->FirstEntryAttachFrame().translation;
+            const ape::Vec3 center = static_cast<components::PhysicsComponent*>(GetComponent00())->BodyCenter();
+            const float reach = objects::g_characterSneakPickPocketSpawnDist.Get();
+            if (LengthSq(Delta(item, center)) <= reach * reach && items->HasItemsLeft()) {
+                const bool taken = items->UseItem(this, false);
+                data->flags = taken ? (data->flags | kItemUse_Taken) : (data->flags & ~kItemUse_Taken);
+            }
+            if (wheelchair)
+                wheelchair->SetArmValue(kWheelchairPickArm, 0.0f, false);
+            else if (controller)
+                controller->SetRecordWeight(crookRecord(), 0.0f, false);
+        }
+        bool done;
+        if (wheelchair)
+            done = TimeInState(2) >= objects::g_characterSneakPickPocketSpawnTime.At(1);
+        else
+            done = !(data->flags & kItemUse_ClipPlaying) || anim->IsDone(clipLayer, false);
+        if (done) {
+            if (data->flags & kItemUse_Taken)
+                SetState(2, kItemUse_Done);
+            else
+                SetState(1, kAction1_Ground);
+            return false;
+        }
+        break;
+    }
+
+    case kItemUse_Done:
+        stick = 0.0f;
+        break;
+
+    default:
+        break;
+    }
+
+    // Movement: face the target, or walk by the stick when robbing on the move.
+    if (!(data->flags & kItemUse_OnTheMove)) {
+        loco->moveDir = loco->faceDir = Delta(target->transform.translation, transform.translation);
+        SetAbilityBits3(kGA_Pickpocket, 2);
+        return true;
+    }
+    if (!wheelchair)
+        loco->moveDir = Delta(target->transform.translation, transform.translation);
+    if (stick > move.groundJoyMinTurn) {
+        if (wheelchair)
+            loco->moveDir = input->move;
+        loco->faceDir = input->move;
+    }
+    int gait = 0;
+    if (stick >= move.groundJoyMinWalk)
+        gait = wheelchair ? 1 : 2 + MoveQuadrant(this, input->move);
+    if (uint32_t(gait) != (data->flags & kItemUse_GaitMask) >> kItemUse_GaitShift) {
+        anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kItemUseGaitClips[gait], 0, true, 0);
+        data->flags = (data->flags & ~kItemUse_GaitMask) | (uint32_t(gait) << kItemUse_GaitShift);
+    }
+    if (gait != 0) {
+        const float s = std::min(stick, move.groundJoyMinRun);
+        loco->speedMax = s * s * move.groundSpeedmaxDefault;
+        anim->SetLayerSpeed(loco->speedMax / move.groundWalkAnimSpeed, 0);
+        const float t = anim->LayerTime(true, 0);
+        loco->animPhase = t - std::trunc(t);
+    }
+    if (!wheelchair)
+        classBits |= kClass_ItemUseMoving;
+    SetAbilityBits3(kGA_Pickpocket, 2);
+    return true;
+}
+
 // -- state 0: the ground (0x00131798) --------------------------------------------------
 //
 // The parent of the ground steps (kStateHandlers entries 8 and up, picked by
@@ -12007,6 +12283,1273 @@ bool Character::HandleState19(const StateMessage& msg)
         return false;
     }
     return running();
+}
+
+} // namespace entity
+} // namespace sly
+
+namespace sly {
+namespace entity {
+
+namespace {
+
+const ape::Vec3 kPounceUp = {0.0f, 1.0f, 0.0f, 0.0f};   // 0x01164B60
+
+// Rotation of `m` with its rows replaced by `frame`'s and the translation at `at`.
+ape::Matrix34 FrameAt(const ape::Matrix34& frame, const ape::Vec3& at)
+{
+    ape::Matrix34 out;
+    ape::Matrix34FromRotationTranslation(out, frame, at);
+    return out;
+}
+
+// `world` expressed in the space of `parent` (rigid frames).
+ape::Matrix34 LocalTo(const ape::Matrix34& parent, const ape::Matrix34& world)
+{
+    auto toLocal = [&](const ape::Vec3& v) {
+        return ape::Vec3{Dot3(v, parent.xAxis), Dot3(v, parent.yAxis), Dot3(v, parent.zAxis), 0.0f};
+    };
+    ape::Matrix34 out;
+    out.xAxis = toLocal(world.xAxis);
+    out.yAxis = toLocal(world.yAxis);
+    out.zAxis = toLocal(world.zAxis);
+    out.translation = toLocal(Sub3(world.translation, parent.translation));
+    return out;
+}
+
+// The four control points of the pounce arc from `from` (in `frame`) to the
+// target's aim point raised by Pounce.TargetOffsetY: the controls are
+// Pounce.SrcCtrlPt / TgtCtrlPt in the frame.
+struct PounceArc {
+    ape::Vec3 start, startControl, end, endControl;
+    ape::Matrix34 frame;
+};
+
+PounceArc BuildPounceArc(const Character* c, Entity* target, const ape::Vec3& from)
+{
+    PounceArc arc;
+    arc.frame = c->transform;
+    arc.frame.translation = {0.0f, 0.0f, 0.0f, 0.0f};
+    // NOTE: the console only rebuilds an upright frame toward the target when
+    // the target lies above the character; otherwise the character's frame is kept.
+    const ape::Vec3 toTarget = Sub3(target->GetAimPoint(), c->transform.translation);
+    if (Dot3(toTarget, kPounceUp) > 1e-05f) {
+        arc.frame.xAxis = Normalized(Cross3(kPounceUp, toTarget));
+        arc.frame.yAxis = kPounceUp;
+        arc.frame.zAxis = Cross3(arc.frame.xAxis, kPounceUp);
+    }
+    ape::Vec3 aim = target->GetAimPoint();
+    aim.y += objects::g_characterPounceTargetOffsetY.Get();
+    const float* src = objects::g_characterPounceSrcCtrlPt.Get();
+    const float* tgt = objects::g_characterPounceTgtCtrlPt.Get();
+    arc.start = from;
+    arc.startControl = Add3(from, RotateByMatrix({src[0], src[1], src[2], 0.0f}, arc.frame));
+    arc.end = aim;
+    arc.endControl = Add3(aim, RotateByMatrix({tgt[0], tgt[1], tgt[2], 0.0f}, arc.frame));
+    return arc;
+}
+
+ape::Vec3 PouncePoint(const PounceArc& arc, float t)
+{
+    ape::Vec3 p{};
+    levels::EvalBezier(t, p, arc.start, arc.startControl, arc.end, arc.endControl);
+    return p;
+}
+
+// First hit of the ray that belongs to an entity other than `target`.
+bool PounceRayBlocked(const ape::Vec3& from, const ape::Vec3& to, uint32_t filterInfo, const Entity* target)
+{
+    physics::RayHit hits[8];
+    const int count = physics::CastRayAll(from, to, hits, 8, filterInfo);
+    for (int i = 0; i < count; ++i)
+        if (hits[i].entity)
+            return hits[i].entity != target;   // level geometry does not block
+    return false;
+}
+
+constexpr int kPounceArcChecks = 5;
+constexpr float kPounceArcRaise = 0.4f;
+
+} // namespace
+
+// @func 0x00146B90 Character::UpdatePounceArc
+// Bends the aim arc object along the pounce path to `target`: the root at
+// the character, each bone at the next of numBones even steps of the Bezier,
+// keeping the root's x axis, each bone relative to the one before.
+void Character::UpdatePounceArc(Entity* target)
+{
+    if (!target || !aimArcObject)
+        return;
+    const PounceArc arc = BuildPounceArc(this, target, transform.translation);
+    ape::world::ApeSkeleton* skeleton = aimArcObject->GetSkeleton();
+    if (!skeleton || skeleton->numBones <= 1)
+        return;
+    const uint32_t count = skeleton->numBones;
+    if (objects::g_characterPounceDebug.Get() & 1) {
+        static const uint8_t kColor[4] = {0xFF, 0xFF, 0x00, 0xFF};
+        levels::DebugDrawQuad(arc.start, arc.startControl, arc.end, arc.endControl, kColor, true, kColor, count);
+    }
+    ape::Matrix34 frame = FrameAt(arc.frame, arc.start);
+    aimArcObject->SetLocal(frame);
+    aimArcObject->MarkDirty();
+
+    ape::Vec3 previous = PouncePoint(arc, 0.0f);
+    for (uint32_t i = 1; i <= count; ++i) {
+        const ape::Vec3 point = PouncePoint(arc, float(i) / float(count));
+        const ape::Vec3 step = Sub3(point, previous);
+        ape::Matrix34 next = frame;
+        if (Dot3(step, step) > 1e-05f) {
+            next.yAxis = Normalized(Cross3(step, frame.xAxis));
+            next.zAxis = Cross3(frame.xAxis, next.yAxis);
+        }
+        next.translation = point;
+        *skeleton->bones[i - 1].local = LocalTo(frame, next);
+        frame = next;
+        previous = point;
+    }
+    skeleton->flags |= ape::world::kSkelFlag_Dirty;
+    aimArcObject->MarkDirty();
+}
+
+// @func 0x001475B8 Character::IsPounceArcClear
+// Whether a pounce on `target` is unobstructed: the camera must see the
+// target, and five straight pieces of the pounce arc (from 0.4 above the
+// character) must not hit any other entity.
+bool Character::IsPounceArcClear(Entity* target)
+{
+    if (!target)
+        return false;
+    auto* physics = static_cast<components::PhysicsComponent*>(GetComponent00());
+    if (!physics || !physics->body)
+        return false;
+    ape::Vec3 from = transform.translation;
+    from.y += kPounceArcRaise;
+    const PounceArc arc = BuildPounceArc(this, target, from);
+    bool blocked = false;
+    if (GameCamera* camera = g_game->camera)
+        blocked = PounceRayBlocked(camera->transform.translation, target->GetAimPoint(), physics->filterInfo, target);
+    ape::Vec3 previous = PouncePoint(arc, 0.0f);
+    for (int i = 1; i <= kPounceArcChecks && !blocked; ++i) {
+        const ape::Vec3 point = PouncePoint(arc, float(i) / float(kPounceArcChecks));
+        blocked = PounceRayBlocked(previous, point, physics->filterInfo, target);
+        previous = point;
+    }
+    return !blocked;
+}
+
+namespace {
+
+// Layer 1 data of play dead.
+struct PlayDeadData {
+    uint32_t field_00;          // +0x00 NOTE: cleared on entry, not read here
+    uint32_t flags;             // +0x04 kPlayDead_*
+    Entity* pounceTarget;       // +0x08 counted
+    ape::ApeAnimScriptInstance* script;   // +0x0C "<prefix>_PlaydeadLifetime"
+    float turnRate;             // +0x10 degrees per second
+    float speed;                // +0x14
+};
+constexpr uint32_t kPlayDead_CrouchHeld = 0x80000000u;
+constexpr uint32_t kPlayDead_StickHeld = 0x40000000u;   // stick held since entry
+enum PlayDeadStep : int { kPD_Drop = 0, kPD_Idle = 1, kPD_Forward = 2, kPD_Right = 3, kPD_Left = 4,
+                          kPD_Back = 5, kPD_GetUp = 6, kPD_Pounce = 7 };
+const uint32_t kPlayDeadClips[6] = {0, 0xD702F21Bu, 0x976FC35Fu, 0x976FC365u, 0x976FC36Bu, 0x976FC35Bu};
+const uint32_t kPlayDeadScriptStates[6] = {0x04296E4Cu, 0x002237D4u, 0x67EB920Eu, 0x67EB9214u, 0x67EB921Au, 0x67EB920Au};
+constexpr uint32_t kClip_PlayDeadDrop = 0x09EF5ADBu;
+constexpr uint32_t kClip_PlayDeadGetUp = 0x09EF5A4Fu;
+constexpr uint32_t kClip_PounceStart = 0xBC251EFDu;
+constexpr uint32_t kScriptState_PlayDeadStart = 0x04B6FB5Bu;
+constexpr uint32_t kScriptState_PlayDeadEnd = 0x00010CBBu;
+constexpr uint32_t kHud_PlayDead = 0xC291AD15u;          // console word 0x00F64D40
+constexpr int kAbility_Pounce = 71;
+constexpr uint64_t kClass_PlayingDead = 0x01000000u;
+constexpr uint32_t kPhysFlag_DirectVelocity = 0x04000000u;   // NOTE: name from use
+constexpr uint32_t kAction_GetUp = 13;
+constexpr uint32_t kAction_Pounce = 0;
+constexpr uint32_t kAction_Crouch = 6;
+constexpr uint32_t kCameraFields_PlayDead = 0x49;   // interp, posAdjust, angleHome
+constexpr uint32_t kTypeBit_NoPounce = 5;           // typeBits[0] bit 5
+
+void PlayLoopClip(Character* c, uint32_t clip, bool loop)
+{
+    AnimOf(c)->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, clip, 0, loop, -1, 0);
+}
+
+} // namespace
+
+// The first candidate of the targeting list in pounce range: within
+// Pounce.RangeXZMin..Max, elevation within AngleMin..Max, inside the
+// TargetingAngle cone ahead and with a clear arc.
+Entity* Character::FindPounceTarget(EntityComponent* targetingComponent)
+{
+    auto* targeting = static_cast<components::TargetingComponent*>(targetingComponent);
+    using namespace objects;
+    if (!targeting)
+        return nullptr;
+    for (Entity* t = targeting->NextTarget(0, nullptr); t; t = targeting->NextTarget(0, t)) {
+        if (t->HasTypeBit(kTypeBit_NoPounce))
+            continue;
+        const ape::Vec3 d = Sub3(t->GetAimPoint(), transform.translation);
+        const float xz2 = d.x * d.x + d.z * d.z;
+        const float rMax = g_characterPounceRangeXZMax.Get(), rMin = g_characterPounceRangeXZMin.Get();
+        if (xz2 > rMax * rMax || xz2 < rMin * rMin)
+            continue;
+        const float elevation = crt::ATan2F(d.y, std::sqrt(xz2)) * 57.29578f;
+        if (elevation > g_characterPounceAngleMax.Get() || elevation < g_characterPounceAngleMin.Get())
+            continue;
+        if (xz2 > 1e-05f) {
+            const ape::Vec3 dir = Normalized({d.x, 0.0f, d.z, 0.0f});
+            const float cone = std::clamp(g_characterPounceTargetingAngle.Get(), 0.1f, 179.0f);
+            if (Dot3(dir, transform.zAxis) < ape::FastCos(cone * kDegToRad))
+                continue;
+        }
+        if (IsPounceArcClear(t))
+            return t;
+    }
+    return nullptr;
+}
+
+// @func 0x00148130 Character::HandleState23
+// Play dead (ground step 15). Step 0 drops (the physics goes to the play
+// dead mode once the clip ends); steps 1-5 idle and crawl forward, right,
+// left or back on the ground, turning with the stick (PlayDead.Move*,
+// Accel), up axis on the ground normal; pressing get-up goes to step 6;
+// with the pounce ability a target in range is shown with the aim arc and
+// the pounce button (power permitting, PowerThreshold/PowerUsage) starts
+// step 7, which jumps into the air pounce attack.
+bool Character::HandleState23(const StateMessage& msg)
+{
+    using gameplay::StateMachine;
+    using namespace objects;
+    GamePlayer& player = g_game->Player(int(PlayerSlot()));
+    auto* physics = static_cast<components::PhysicsComponent*>(GetComponent00());
+    EntityComponent* targeting = GetComponent194();
+    const auto* input = static_cast<const components::ControlComponent::Input*>(field_17C->DataBlockB());
+    const auto& move = static_cast<const CharacterDef*>(def)->move;
+    auto* loco = reinterpret_cast<GroundLocoData*>(StateData(0));
+    auto* pd = reinterpret_cast<PlayDeadData*>(StateData(1));
+
+    if (msg.type == StateMachine::kMsg_Enter) {
+        if (msg.layer > 1)
+            return true;
+        pd->field_00 = 0;
+        pd->flags = (input->IsHeld(kAction_Crouch) ? kPlayDead_CrouchHeld : 0) |
+                    (input->magnitude >= move.groundJoyMinWalk ? kPlayDead_StickHeld : 0);
+        pd->pounceTarget = nullptr;
+        pd->script = StartScriptByName(ape::TempFormat("%s_PlaydeadLifetime", static_cast<const CharacterDef*>(def)->animPrefix), 0, true);
+        if (pd->script) {
+            pd->script->SetRemoveWhenFinished(false);
+            pd->script->SetStateAndUpdate(kScriptState_PlayDeadStart);
+        }
+        GameCamera* camera = g_game->camera;
+        camera::CameraMode* top = camera ? camera->TopMode() : nullptr;
+        if (top && top->GetType() == camera::kCamMode_Default) {
+            cameraMode = static_cast<camera::DefaultCameraMode*>(top);
+            cameraSettings.interp = g_characterPlayDeadCamInterp.Get();
+            const float* adjust = g_characterPlayDeadPosAdjust.Get();
+            cameraSettings.posAdjust = {adjust[0], adjust[1], adjust[2], 0.0f};
+            cameraSettings.angleHome = g_characterPlayDeadAngleHome.Get();
+            cameraSettings.overrideMask = kCameraFields_PlayDead;
+            cameraMode->PushOverride(&cameraSettings, false);
+        }
+        return true;
+    }
+    if (msg.type == StateMachine::kMsg_Exit) {
+        if (msg.layer > 1)
+            return true;
+        ReleaseCameraOverride();
+        if (pd->script) {
+            pd->script->SetState(kScriptState_PlayDeadEnd);
+            pd->script->SetRemoveWhenFinished(true);
+            pd->script = nullptr;
+        }
+        if (physics->MovementMode() == components::kPhysMode_PlayDead)
+            physics->SetMovementMode(components::kPhysMode_Ground);
+        SetClassBit(kClass_PlayingDead, false);
+        loco->up = kPounceUp;
+        if (aimArcObject)
+            aimArcObject->SetVisible(false, false);
+        hud::ShowByName(kHud_PlayDead, false, true, false);
+        if (pd->pounceTarget) {
+            pd->pounceTarget->Release(false);
+            pd->pounceTarget = nullptr;
+        }
+        return true;
+    }
+    if (msg.type != StateMachine::kMsg_Update)
+        return true;
+    const float dt = msg.dt;
+    if (input->magnitude < move.groundJoyMinWalk)
+        pd->flags &= ~kPlayDead_StickHeld;
+
+    const int step = GetState(2);
+    if (step == kPD_Drop) {
+        if (FramesInState(2) == 0) {
+            PlayLoopClip(this, kClip_PlayDeadDrop, false);
+            return true;
+        }
+        if (!AnimOf(this)->IsDone(0, false))
+            return true;
+        classBits |= kClass_PlayingDead;
+        physics->SetMovementMode(components::kPhysMode_PlayDead);
+        SetState(2, kPD_Idle);
+        return false;
+    }
+    if (step == kPD_GetUp) {
+        if (FramesInState(2) == 0) {
+            AnimOf(this)->StopLayer(0);
+            PlayLoopClip(this, kClip_PlayDeadGetUp, false);
+            GameCamera* camera = g_game->camera;
+            if (camera && cameraMode && camera->HasMode(cameraMode)) {
+                cameraMode->RemoveOverride(&cameraSettings);
+                cameraMode = nullptr;
+            }
+            return true;
+        }
+        if (AnimOf(this)->IsDone(0, false)) {
+            SetState(1, 0);
+            return false;
+        }
+        return true;
+    }
+    if (step == kPD_Pounce) {
+        if (FramesInState(2) == 0) {
+            PlayLoopClip(this, kClip_PounceStart, false);
+            return true;
+        }
+        if (!AnimOf(this)->IsDone(0, false))
+            return true;
+        Entity* target = pd->pounceTarget;
+        physics->SetMovementMode(components::kPhysMode_Air);
+        physics->input.flags |= 0x40000000u;   // NOTE: meaning unknown
+        SetState(0, 1);
+        SetState(1, 7);
+        auto* pounce = reinterpret_cast<PounceStateData*>(StateData(1));
+        pounce->target = target;
+        pounce->attackName = ape::HashNameNoCase(
+            ape::TempFormat("%s_Attack_AirPounce", static_cast<const CharacterDef*>(def)->animPrefix));
+        pounce->meter = player.meter;
+        return false;
+    }
+    if (step < kPD_Idle || step > kPD_Back)
+        return true;
+
+    if (FramesInState(2) != 0 && input->WentDown(kAction_GetUp)) {
+        SetState(2, kPD_GetUp);
+        return false;
+    }
+
+    // Pounce.
+    if ((abilities.state[kAbility_Pounce] & kAbility_Available) && !(abilities.state[kAbility_Pounce] & kAbility_Blocked)) {
+        Entity* target = FindPounceTarget(targeting);
+        if (aimArcObject) {
+            UpdatePounceArc(target);
+            aimArcObject->SetVisible(target != nullptr, false);
+        }
+        if (target) {
+            if (input->WentDown(kAction_Pounce) && player.meter >= g_characterPouncePowerThreshold.Get()) {
+                player.HoldMeter(std::max(player.meter - g_characterPouncePowerUsage.Get(), 0.0f));
+                pd->pounceTarget = target;
+                ++target->interactionCount;
+                SetState(2, kPD_Pounce);
+                return false;
+            }
+            SetAbilityBits3(kAbility_Pounce, 1);
+        }
+    }
+
+    // Crawling about.
+    const float stick = input->magnitude;
+    int wanted = kPD_Idle;
+    float turn = 0.0f, speed = 0.0f;
+    if (stick >= g_characterPlayDeadJoyMin.Get()) {
+        ape::Vec3 local{};
+        ape::Matrix34InvRotateVector(local, input->move, transform);
+        const float angle = crt::ATan2F(local.x, local.z);
+        float steer;
+        if (std::fabs(angle) <= g_characterPlayDeadMoveAngleFwd.Get() * kDegToRad) {
+            wanted = kPD_Forward;
+            speed = stick * move.groundCrawlSpeedmaxDefault;
+            steer = angle * g_characterPlayDeadAngleScalarFwd.Get();
+        } else if (std::fabs(angle) >= kPi - g_characterPlayDeadMoveAngleBack.Get() * kDegToRad) {
+            wanted = kPD_Back;
+            speed = stick * move.groundCrawlSpeedmaxDefault;
+            steer = 0.0f;
+        } else {
+            wanted = angle < 0.0f ? kPD_Left : kPD_Right;
+            steer = angle;
+        }
+        if (dt >= 1e-05f) {
+            const float limit = stick * move.groundCrawlTurnMaxDefault;
+            turn = std::clamp(steer * stick * 57.29578f / dt, -limit, limit);
+        }
+        loco->moveDir = input->move;
+        loco->faceDir = input->move;
+    }
+    if (std::fabs(speed) >= 1e-05f && (wanted == kPD_Forward || wanted == kPD_Back) &&
+        !HasGroundAtEdge(wanted == kPD_Forward))
+        speed = 0.0f;
+    const float* accel = g_characterPlayDeadAccel.Get();
+    auto approach = [dt](float cur, float target, float rate) {
+        return cur + std::clamp(target - cur, -rate * dt, rate * dt);
+    };
+    pd->turnRate = approach(pd->turnRate, turn, accel[0]);
+    pd->speed = approach(pd->speed, speed, accel[1]);
+
+    const ape::Vec3 size = physics->CollisionSize();
+    ape::Vec3 probed = kPounceUp;
+    physics->ProbeGroundNormal(probed, size.x);
+    ape::Vec3 normal{};
+    camera::RotateTowards(0.7853982f, normal, kPounceUp, probed);
+    auto flatten = [&](const ape::Vec3& v) { return Sub3(v, Scaled(normal, Dot3(normal, v))); };
+    if (physics->flags & kPhysFlag_DirectVelocity) {
+        ape::Vec3 v = flatten(input->move);
+        if (ape::Vec3Length(v) > 1e-05f)
+            v = Normalized(v);
+        physics->velocity = Scaled(v, pd->speed);
+    } else {
+        const float g = g_physicsGravityScalar.Get() * physics->gravityFactor;
+        physics->SetSteering(Scaled(flatten(Scaled(physics->gravity, g)), dt), false);
+    }
+    loco->moveFlags2 |= kMove2_Crawl;
+    ape::Vec3 up;
+    ApproachExp3(up, g_characterMoveGroundNormalInterp.Get(), dt, loco->up, normal);
+    loco->up = up;
+
+    ape::Matrix34 yaw;
+    ape::Matrix34RotationY(pd->turnRate * kDegToRad * dt, yaw);
+    ape::Matrix34 frame = transform;
+    ape::Matrix34PreMultiply(frame, yaw);
+    frame.yAxis = loco->up;
+    frame.xAxis = Normalized(Cross3(frame.yAxis, frame.zAxis));
+    frame.zAxis = Cross3(frame.xAxis, frame.yAxis);
+    ape::QuatFromMatrix34(physics->field_50, frame);
+
+    if (wanted != GetState(2))
+        SetState(2, wanted);
+    const int now = GetState(2);
+    if (FramesInState(2) == 0 && kPlayDeadClips[now])
+        PlayLoopClip(this, kPlayDeadClips[now], true);
+    if (now == kPD_Forward || now == kPD_Back)
+        AnimOf(this)->SetLayerSpeed(pd->speed / move.groundCrawlSpeedmaxDefault, 0);
+    else if (now == kPD_Right || now == kPD_Left)
+        AnimOf(this)->SetLayerSpeed(std::fabs(pd->turnRate) / move.groundCrawlTurnMaxDefault, 0);
+    if (FramesInState(2) == 0 && pd->script)
+        pd->script->SetState(kPlayDeadScriptStates[now]);
+    return true;
+}
+
+} // namespace entity
+} // namespace sly
+
+namespace sly {
+namespace entity {
+
+void Character::FallFromChain()
+{
+    if (auto* physics = static_cast<components::PhysicsComponent*>(GetComponent00()))
+        physics->SetMovementMode(components::kPhysMode_Air);
+    SetState(0, 1);
+    SetState(1, 0);
+    reinterpret_cast<AirStateData*>(StateData(0))->moveFlags |= kMove_NoJump;
+}
+
+// -- state 2: hurt ---------------------------------------------------------------------------
+
+namespace {
+
+// Layer 0 data of the hurt state. Character::ApplyDamage fills the hit
+// part; the death triggers (fall into water / off a cliff) fill the
+// surface height and the trigger flags.
+struct HurtStateData {
+    ape::Vec3 position;                 // +0x00 where the hit was taken
+    ape::Quat rotation;                 // +0x10 the character's rotation then
+    ape::Quat faceRotation;             // +0x20 facing the attacker
+    ape::Vec3 velocity;                 // +0x30 the velocity on entering the state
+    uint32_t flags;                     // +0x40 kHurt_*
+    uint8_t pad44[4];
+    float surfaceHeight;                // +0x48 the water surface (death trigger)
+    camera::CameraMode* deathCamera;    // +0x4C fixed camera of a cliff fall
+};
+// HurtStateData::flags. Bits 29, 28, 25, 24 and 22 are the death trigger's
+// five flags. NOTE: their names are from use.
+constexpr uint32_t kHurt_TurnToFace     = 0x80000000u;   // a hit from the front: turn to face it
+constexpr uint32_t kHurt_Damaged        = 0x40000000u;   // the hit did damage (outline flash)
+constexpr uint32_t kHurt_Fatal          = 0x20000000u;   // trigger: straight to death, no damage taken
+constexpr uint32_t kHurt_RewindAnywhere = 0x10000000u;   // trigger: the rewind ignores Rewind.DistMax
+constexpr uint32_t kHurt_Wipe           = 0x08000000u;   // hit flag bit 11: short reaction, then rewind
+constexpr uint32_t kHurt_NoWipe         = 0x04000000u;   // hit flag bit 10
+constexpr uint32_t kHurt_NoDeathCamera  = 0x02000000u;   // trigger: no fixed camera on a cliff fall
+constexpr uint32_t kHurt_CameraNotOnTop = 0x01000000u;   // trigger: the fixed camera may be pushed under
+constexpr uint32_t kHurt_HitSource      = 0x00800000u;   // the hitting entity has type bit 22
+constexpr uint32_t kHurt_DeathFlag      = 0x00400000u;   // trigger: handed to the death (kDeath_Flag)
+
+// Layer 1 data by sub-state.
+struct HurtReactionData {               // 0 hit reaction
+    uint32_t flags;                     // +0x00
+    float duration;                     // +0x04 how long the reaction plays
+};
+constexpr uint32_t kReact_Dying  = 0x80000000u;   // a player hit to death: the reaction fades out
+constexpr uint32_t kReact_Frozen = 0x40000000u;   // the reaction freezes the body (Freeze)
+
+struct HurtDeathData {                  // 1 death
+    uint32_t flags;
+};
+constexpr uint32_t kDeath_KeepBody = 0x80000000u;   // the body stays in the physics world
+// NOTE: handed to the game's death state as its "no retry" byte (inverted).
+constexpr uint32_t kDeath_Flag     = 0x40000000u;
+
+struct HurtWaterData {                  // 3 fallen into water
+    ape::Vec3 centre;                   // +0x00 floating point in the body's space
+    ape::Vec3 velocity;                 // +0x10
+    float damage;                       // +0x20 set by the trigger (> 0 replaces WaterDamage)
+};
+
+struct HurtCliffData {                  // 4 off a cliff
+    float damage;                       // +0x00 set by the trigger (> 0 replaces CliffDamage)
+};
+
+struct HurtRewindData {                 // 5 rewind to the restore point
+    ape::Vec3 start;                    // +0x00
+    ape::Quat startRotation;            // +0x10
+    ape::Vec3 target;                   // +0x20
+    ape::Quat targetRotation;           // +0x30
+    ape::Vec3 velocity;                 // +0x40 launch velocity of the ballistic arc
+    ape::Vec3 gravity;                  // +0x50
+    uint8_t pad60[0x10];
+    float duration;                     // +0x70
+    camera::CameraMode* camera;         // +0x74 fixed camera watching the rewind
+    hud::HudObject* hud;                // +0x78 the rewind HUD text
+    uint32_t flags;                     // +0x7C kRewind_*
+};
+constexpr uint32_t kRewind_Skip     = 0x80000000u;   // no rewind: straight to the retry
+constexpr uint32_t kRewind_Anywhere = 0x20000000u;   // ignore Rewind.DistMax
+constexpr uint32_t kRewind_Quick    = 0x10000000u;   // a short hop back (Rewind.QuickDist)
+
+enum HurtKind : int {
+    kHurt_Reaction = 0,
+    kHurt_Death    = 1,
+    kHurt_WaitClip = 2,
+    kHurt_Water    = 3,
+    kHurt_Cliff    = 4,
+    kHurt_Rewind   = 5,
+};
+constexpr int kState0_InAir = 1;
+constexpr int kState0_Attached = 3;
+constexpr int kAbility_Rewind = 72;
+constexpr uint64_t kClass_DeathFall = 0x800000;       // falling to death (water, cliff) NOTE: name from use
+constexpr uint32_t kPhysInput_Frozen = 0x80000000u;   // PhysicsComponent::input.flags: the body holds still
+constexpr uint32_t kHud_Rewind = 0xE4043136u;
+constexpr uint32_t kMsg_CharacterDied = 0xDD92E72Bu;
+constexpr uint32_t kClip_Splash = 0x3D6D440Fu;
+constexpr uint32_t kClip_Drown = 0xA793BB4Cu;
+constexpr uint32_t kClip_CliffFall = 0xA2A30490u;
+constexpr uint32_t kClip_RewindStart = 0x0022EC2Eu;
+constexpr uint32_t kClip_RewindLoop = 0x0020CF7Bu;
+constexpr int kSound_Splash = 5;      // Character::sounds
+constexpr int kSound_CliffFall = 6;
+// Game layer 1 states the death requests. NOTE: names from use.
+constexpr uint8_t kGame_Retry = 3;
+constexpr uint8_t kGame_Dead = 5;
+constexpr uint8_t kGame_6 = 6;
+// Ability an attach kind needs (0x00ACAC50, same values as 0x00ACAB74).
+constexpr int kHurtAttachAbility[14] = {17, 18, 19, 20, 21, 22, 23, 24, 24, 25, 26, 38, 27, 28};
+
+HurtStateData* HurtData(Character* c) { return reinterpret_cast<HurtStateData*>(c->StateData(0)); }
+
+bool InLevel() { return g_game->requestedMainState == 1; }
+
+// The radar (targeting component) goes quiet while the character dies.
+void HideRadar(Character* c, bool hide)
+{
+    if (auto* radar = static_cast<components::RadarComponent*>(EntityTargeting(c))) {
+        radar->SetBlocked(hide);
+        radar->SetVisible(!hide, true);
+        if (!hide)
+            radar->RequestRefresh(false);
+    }
+}
+
+// What a death fall starts with: radar off, combat and FX stopped.
+void BeginDeathFall(Character* c, CombatComponent* combat)
+{
+    HideRadar(c, true);
+    c->SetClassBit(kClass_DeathFall, true);
+    if (combat)
+        combat->ResetState();
+    auto* fx = static_cast<components::FxComponent*>(c->GetComponent(kComp_Fx));
+    if (fx && fx->CurrentMode() != components::FxComponent::kMode_None)
+        fx->SetMode(components::FxComponent::kMode_None);
+}
+
+void RemoveCameraMode(camera::CameraMode*& mode, float blendTime)
+{
+    if (!mode)
+        return;
+    mode->camera->RemoveMode(blendTime, mode);
+    delete mode;
+    mode = nullptr;
+}
+
+// Death of the character: layer 1 death with the given flags.
+void EnterDeath(Character* c, uint32_t flags)
+{
+    c->SetState(1, kHurt_Death);
+    reinterpret_cast<HurtDeathData*>(c->StateData(1))->flags = flags;
+}
+
+// The rewind with the given flags.
+void EnterRewind(Character* c, uint32_t flags)
+{
+    c->SetState(1, kHurt_Rewind);
+    reinterpret_cast<HurtRewindData*>(c->StateData(1))->flags |= flags;
+}
+
+} // namespace
+
+// Part of 0x0021C8B8 (DeathTrigger::OnEnter).
+void Character::SetDeathTriggerParams(float surfaceHeight, const bool flags[5], float damage)
+{
+    static constexpr uint32_t kFlagBits[5] = {kHurt_Fatal, kHurt_RewindAnywhere, kHurt_NoDeathCamera,
+                                              kHurt_CameraNotOnTop, kHurt_DeathFlag};
+    HurtStateData* data = HurtData(this);
+    data->surfaceHeight = surfaceHeight;
+    for (int i = 0; i < 5; ++i)
+        data->flags = (data->flags & ~kFlagBits[i]) | (flags[i] ? kFlagBits[i] : 0u);
+    if (GetState(1) == kHurt_Water)
+        reinterpret_cast<HurtWaterData*>(StateData(1))->damage = damage;
+    else
+        reinterpret_cast<HurtCliffData*>(StateData(1))->damage = damage;
+}
+
+// @func 0x00134BB8 Character::HandleState2
+bool Character::HandleState2(const StateMessage& msg)
+{
+    using gameplay::StateMachine;
+    HurtStateData* data = HurtData(this);
+
+    if (msg.type == StateMachine::kMsg_Enter) {
+        if (msg.layer == 0)
+            data->velocity = GetVelocity();
+        return true;
+    }
+    if (msg.type == StateMachine::kMsg_Exit) {
+        if (msg.layer == 0) {
+            SetClassBit(kClass_DeathFall, false);
+            RemoveCameraMode(data->deathCamera, objects::g_characterReactCliffCamEaseTime.Get());
+        }
+        if (msg.layer <= 1 && GetState(1) == kHurt_Rewind) {
+            auto* rewind = reinterpret_cast<HurtRewindData*>(StateData(1));
+            if (rewind->hud) {
+                rewind->hud->Show(false, true, false);
+                rewind->hud = nullptr;
+            }
+            RemoveCameraMode(rewind->camera, objects::g_characterReactRewindCamEaseTime.Get());
+        }
+        return true;
+    }
+    if (msg.type != StateMachine::kMsg_Update)
+        return true;
+
+    switch (GetState(1)) {
+    case kHurt_Rewind:
+        return HurtRewind();
+    case kHurt_Cliff:
+        return HurtCliff();
+    case kHurt_Water:
+        return HurtWater(msg);
+    case kHurt_WaitClip:
+        if (AnimOf(this)->IsDone(0, false)) {
+            SetState(0, kState0_Ground);
+            return false;
+        }
+        break;
+    case kHurt_Death:
+        return HurtDeath();
+    case kHurt_Reaction:
+        return HurtReaction(msg);
+    default:
+        break;
+    }
+    ape::Quat rotation;
+    ape::QuatFromMatrix34(rotation, transform);
+    return HurtEndFrame(rotation);
+}
+
+// Part of 0x00134BB8: what every frame of the hurt state ends with. The
+// body stops (the physics drive works from the requests made this frame)
+// and turns to `rotation`.
+bool Character::HurtEndFrame(const ape::Quat& rotation)
+{
+    SetClassBit(kClass_StateBusy, true);
+    if (auto* physics = static_cast<components::PhysicsComponent*>(GetComponent00())) {
+        physics->velocity = {0.0f, 0.0f, 0.0f, 0.0f};
+        physics->field_50 = rotation;
+    }
+    return true;
+}
+
+// Part of 0x00134BB8, layer 1 state 0: the hit reaction. Layer 2 steps:
+// 0 start, 1 the attack is dropped and the combat component picks up the
+// reaction (or WipeTimeMax passes), 2 the reaction plays for its time,
+// 3 over: back to the air (or the rewind for a wipe), 4 over for a dying
+// player: the death screen.
+bool Character::HurtReaction(const StateMessage& msg)
+{
+    CombatComponent* combat = CombatOf(this);
+    auto* physics = static_cast<components::PhysicsComponent*>(GetComponent00());
+    auto* data = HurtData(this);
+    auto* react = reinterpret_cast<HurtReactionData*>(StateData(1));
+    const auto* reaction = combat && combat->IsReacting()
+                               ? static_cast<const components::CombatReaction*>(combat->field_88[1])
+                               : nullptr;
+
+    switch (GetState(2)) {
+    case 0:
+        if (combat) {
+            SetState(2, 1);
+        } else {
+            SetState(0, kState0_Ground);
+        }
+        return false;
+    case 1:
+        if (FramesInState(2) == 0) {
+            combat->StopAttack();
+            if (physics && physics->MovementMode() == components::kPhysMode_Climb)
+                physics->SetMovementMode(components::kPhysMode_Ground);
+        }
+        if (combat->IsReacting() || TimeInState(2) >= objects::g_characterReactWipeTimeMax.Get()) {
+            SetState(2, 2);
+            return false;
+        }
+        break;
+    case 2:
+        if (FramesInState(2) == 0) {
+            if (combat->IsReacting()) {
+                react->duration = reaction->Time(0);
+                if (react->duration < 0.0f) {
+                    // As long as its animation.
+                    components::AnimComponent* anim = AnimOf(this);
+                    react->duration = anim->LayerDuration(0) / anim->LayerSpeed(0);
+                }
+                react->flags = (react->flags & ~kReact_Frozen) | (reaction->Freezes() ? kReact_Frozen : 0u);
+            }
+            const bool dying = (classBits & kClass_Player) && health <= 0.0f;
+            react->flags = (react->flags & ~kReact_Dying) | (dying ? kReact_Dying : 0u);
+            if (dying) {
+                react->duration = std::max(0.0f, react->duration - objects::g_characterReactDeathFadeTime.Get());
+            } else if ((data->flags & kHurt_Wipe) && !(data->flags & kHurt_NoWipe)) {
+                react->duration = objects::g_characterReactWipeTimeMax.Get();
+            }
+        }
+        if (TimeInState(2) >= react->duration) {
+            SetState(2, (react->flags & kReact_Dying) ? 4 : 3);
+            return false;
+        }
+        break;
+    case 3:
+        if (health > 0.0f) {
+            if ((data->flags & kHurt_Wipe) && !(data->flags & kHurt_NoWipe)) {
+                EnterRewind(this, kRewind_Skip);
+                return false;
+            }
+            if ((data->flags & kHurt_HitSource) && (react->flags & kReact_Frozen) && !(data->flags & kHurt_NoWipe)) {
+                EnterRewind(this, kRewind_Quick);
+                return false;
+            }
+            // Back to the air state, without air control if so tuned.
+            SetState(0, kState0_InAir);
+            SetState(1, 0);
+            auto* air = reinterpret_cast<AirStateData*>(StateData(0));
+            air->moveFlags = (air->moveFlags & ~kMove_NoAirControl) |
+                             (objects::g_characterReactNoAirFriction.Get() ? kMove_NoAirControl : 0u);
+            air->moveFlags |= kMove_NoJump;
+            return false;
+        }
+        EnterDeath(this, (data->flags & kHurt_DeathFlag) ? kDeath_Flag : 0u);
+        return false;
+    case 4:
+        if (FramesInState(2) == 0) {
+            if (physics && (react->flags & kReact_Frozen))
+                physics->SetMovementMode(components::kPhysMode_None);
+            if (InLevel() && g_game->GetState(1) != kGame_6)
+                g_game->ChangeState(1, kGame_Dead);
+        }
+        break;
+    default:
+        break;
+    }
+    return HurtFollowReaction(msg);
+}
+
+// Part of 0x00134BB8: the frame of a hit reaction. The body turns to face
+// the hit (a smoothed TurnToFaceTime turn), follows the reaction's physics
+// (freeze, friction, the animation's root motion for AnimVel / AnimRot)
+// and a damaged player flashes its outline for Outline.DamageTime.
+bool Character::HurtFollowReaction(const StateMessage& msg)
+{
+    CombatComponent* combat = CombatOf(this);
+    auto* physics = static_cast<components::PhysicsComponent*>(GetComponent00());
+    const auto* data = HurtData(this);
+    const auto* reaction = combat && combat->IsReacting()
+                               ? static_cast<const components::CombatReaction*>(combat->field_88[1])
+                               : nullptr;
+    ape::Quat rotation;
+    ape::QuatFromMatrix34(rotation, transform);
+    if (!physics)
+        return HurtEndFrame(rotation);
+
+    if (data->flags & kHurt_TurnToFace) {
+        const float turnTime = objects::g_characterReactTurnToFaceTime.Get();
+        const float f = turnTime > 0.0f ? std::min(TimeInState(1) / turnTime, 1.0f) : 1.0f;
+        const float s = (ape::FastCos(kPi - f * kPi) + 1.0f) * 0.5f;
+        ape::QuatSlerp(rotation, data->rotation, data->faceRotation, s);
+    }
+
+    if (reaction) {
+        // Landing ends a reaction in the air.
+        if (physics->MovementMode() == components::kPhysMode_Ground)
+            combat->state |= CombatComponent::kState_Cancel;
+        auto& input = physics->input;
+        input.flags = (input.flags & ~kPhysInput_Frozen) | (reaction->Freezes() ? kPhysInput_Frozen : 0u);
+        input.field_D8 = reaction->frictionScalar;
+        if (reaction->UsesAnimVelocity() || reaction->UsesAnimRotation()) {
+            const float dt = msg.dt;
+            ape::Matrix34 motion = {{1.0f, 0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f, 0.0f},
+                                    {0.0f, 0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 0.0f, 0.0f}};
+            AnimOf(this)->LayerRootMotion(dt, motion, 0);
+            if (reaction->UsesAnimVelocity()) {
+                // The clip's root motion as a velocity (gravity's share of
+                // the step taken back out), in world space.
+                ape::Vec3 velocity = {0.0f, 0.0f, 0.0f, 0.0f};
+                const ape::Vec3& step = motion.translation;
+                if (step.x * step.x + step.y * step.y + step.z * step.z >= 1e-05f) {
+                    const ape::Vec3 g = physics->ScaledGravity();
+                    velocity = {step.x / dt + g.x * 0.5f * dt, step.y / dt + g.y * 0.5f * dt,
+                                step.z / dt + g.z * 0.5f * dt, 0.0f};
+                    ape::Matrix34RotateVectorInPlace(velocity, transform);
+                }
+                physics->field_A0 = velocity;
+                input.flags = (input.flags & ~kPhysInput_ClearOnAnimVel) | kPhysInput_AnimVelocity;
+                input.field_D8 = 10000.0f;
+            }
+            if (reaction->UsesAnimRotation()) {
+                ape::Matrix34 frame = transform;
+                ape::Matrix34PreMultiply(frame, motion);
+                ape::QuatFromMatrix34(rotation, frame);
+            }
+        }
+    }
+    if (objects::g_characterReactNoAirFriction.Get())
+        physics->input.flags |= kPhysInput_AnimVelocity;
+
+    if ((classBits & kClass_Player) && (data->flags & kHurt_Damaged) &&
+        TimeInState(1) < objects::g_characterOutlineDamageTime.Get()) {
+        ape::xml::Color8 tint = objects::g_characterOutlineColorDamage.Get();
+        if (reaction && reaction->type == kReaction_Poison)
+            tint = objects::g_characterOutlineColorPoison.Get();
+        else if (reaction && reaction->type == kReaction_Ice)
+            tint = objects::g_characterOutlineColorIce.Get();
+        const uint8_t color[4] = {tint.r, tint.g, tint.b, tint.a};
+        SetTint(objects::g_characterOutlineWidthDamage.Get(), color, true);
+    }
+    return HurtEndFrame(rotation);
+}
+
+// Part of 0x00134BB8, layer 1 state 1: death. Other characters just tell
+// their listeners; a player's radar and combat stop, the body leaves the
+// physics world (unless asked to stay), any health left goes and the game
+// moves to its death state.
+bool Character::HurtDeath()
+{
+    if (GetState(2) != 0) {
+        ape::Quat rotation;
+        ape::QuatFromMatrix34(rotation, transform);
+        return HurtEndFrame(rotation);
+    }
+    if (classBits & kClass_Player) {
+        const auto* death = reinterpret_cast<const HurtDeathData*>(StateData(1));
+        HideRadar(this, true);
+        if (CombatComponent* combat = CombatOf(this))
+            combat->ResetState();
+        auto* physics = static_cast<components::PhysicsComponent*>(GetComponent00());
+        if (physics && !(death->flags & kDeath_KeepBody))
+            physics->SetMovementMode(components::kPhysMode_None);
+        if (health > 0.0f)
+            Kill(nullptr, 0);
+        if (InLevel() && g_game->GetState(1) != kGame_Dead) {
+            g_game->ChangeState(1, kGame_Dead);
+            g_game->StateData(1)[0] = (death->flags & kDeath_Flag) ? 0 : 1;
+        }
+    }
+    PostGameMessage(this, this, kMsg_CharacterDied, 0, true);
+    SetState(2, 1);
+    return false;
+}
+
+// Part of 0x00134BB8, layer 1 state 3: fallen into water. Layer 2 steps:
+// 0 start, 1 the splash (damage, WaterTime.x), 2 the rewind (or the job's
+// fail takes over), 3 drowning (WaterTime.y) then death. All along the
+// body bobs on the surface: a damped spring pulls its floating point to
+// the surface against the scaled gravity.
+bool Character::HurtWater(const StateMessage& msg)
+{
+    auto* physics = static_cast<components::PhysicsComponent*>(GetComponent00());
+    const auto* data = HurtData(this);
+    auto* water = reinterpret_cast<HurtWaterData*>(StateData(1));
+    const bool player = (classBits & kClass_Player) != 0;
+    const uint32_t deathFlag = (data->flags & kHurt_DeathFlag) ? kDeath_Flag : 0u;
+
+    switch (GetState(2)) {
+    case 0:
+        SetState(2, 1);
+        return false;
+    case 1:
+        if (FramesInState(2) == 0) {
+            BeginDeathFall(this, CombatOf(this));
+            EndDisguise();
+            if (physics) {
+                water->centre = physics->CollisionOffset();
+                water->centre.y += physics->CollisionSize().y * objects::g_characterReactWaterCOMScalar.Get();
+                water->velocity = physics->LastVelocity();
+                physics->SetMovementMode(components::kPhysMode_Climb);
+            }
+            const char* prefix = static_cast<const CharacterDef*>(def)->animPrefix;
+            StartScriptByName(ape::TempFormat("%s_Splash", prefix), 0, true);
+            audio::PlaySound(sounds[kSound_Splash], &Position().x, nullptr, 0, false, 0, nullptr, nullptr, nullptr,
+                             nullptr);
+            AnimOf(this)->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kClip_Splash, 0, true, -1);
+
+            float damage = water->damage > 0.0f ? water->damage : objects::g_characterReactWaterDamage.Get();
+            if (player && game::PlayerProfileRef{g_game->players[PlayerSlot()].index}.HasAbility(0)) {
+                damage *= objects::g_characterReactWaterDamageAbilityScalar.Get();
+                if (damage <= 0.0f) {
+                    GameEvent event{};
+                    InitEvent10(event, reinterpret_cast<WorldObject*>(this), 0, 0, 0);
+                    g_game->RecordEvent(int8_t(PlayerSlot()), event);
+                }
+            }
+            if (!Damage(damage, this, 0)) {
+                SetState(2, 3);
+                return false;
+            }
+        }
+        if (TimeInState(2) >= objects::g_characterReactWaterTime.At(0)) {
+            if ((data->flags & kHurt_Fatal) || !player)
+                EnterDeath(this, deathFlag);
+            else
+                SetState(2, 2);
+            return false;
+        }
+        break;
+    case 2: {
+        const game::JobManager* jobs = game::GetJobManager();
+        if (jobs && jobs->failingGoal) {
+            SetState(2, 4);
+            return false;
+        }
+        EnterRewind(this, (data->flags & kHurt_RewindAnywhere) ? kRewind_Anywhere : 0u);
+        return false;
+    }
+    case 3:
+        if (FramesInState(2) == 0 &&
+            !AnimOf(this)->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kClip_Drown, 0, false, -1)) {
+            EnterDeath(this, deathFlag);
+            return false;
+        }
+        if (TimeInState(2) >= objects::g_characterReactWaterTime.At(1)) {
+            EnterDeath(this, deathFlag);
+            return false;
+        }
+        break;
+    default:
+        break;
+    }
+
+    // Float: the body's target frame rides the spring.
+    ape::Quat rotation;
+    ape::QuatFromMatrix34(rotation, transform);
+    if (!physics)
+        return HurtEndFrame(rotation);
+    const float dt = msg.dt;
+    ape::Matrix34 frame = transform;
+    ape::Vec3 centre;
+    ape::Matrix34TransformPoint(centre, water->centre, transform);
+    const float depth = data->surfaceHeight - centre.y;
+    const float damping = 1.0f - objects::g_characterReactWaterDamping.Get() * dt;
+    water->velocity = {water->velocity.x * damping, water->velocity.y * damping, water->velocity.z * damping, 0.0f};
+    ape::Vec3 force = physics->ScaledGravity();
+    const float gravityScale = objects::g_characterReactWaterGravityScalar.Get();
+    force = {force.x * gravityScale, force.y * gravityScale, force.z * gravityScale, 0.0f};
+    force.y += objects::g_characterReactWaterSpring.Get() * depth;
+    water->velocity.x += force.x * dt;
+    water->velocity.y += force.y * dt;
+    water->velocity.z += force.z * dt;
+    frame.translation.x += water->velocity.x * dt;
+    frame.translation.y += water->velocity.y * dt;
+    frame.translation.z += water->velocity.z * dt;
+    physics->field_60 = frame;
+    return HurtEndFrame(rotation);
+}
+
+void Character::PushHurtDeathCamera(uint32_t flags)
+{
+    auto* data = HurtData(this);
+    GameCamera* camera = g_game->camera;
+    camera::CameraMode* top = camera ? camera->TopMode() : nullptr;
+    if (!top || top->GetType() != camera::kCamMode_Default)
+        return;
+    // Stay where the camera is and look at the character.
+    ape::Matrix34 view = camera->transform;
+    const ape::Vec3 at = GetLocatorPosition(nullptr);
+    ape::Vec3 z = {at.x - view.translation.x, at.y - view.translation.y, at.z - view.translation.z, 0.0f};
+    ape::Vec3Normalize(z);
+    const ape::Vec3 up = {0.0f, 1.0f, 0.0f, 0.0f};
+    view.zAxis = z;
+    ape::Vec3Cross(view.xAxis, up, view.zAxis);
+    ape::Vec3Normalize(view.xAxis);
+    ape::Vec3Cross(view.yAxis, view.zAxis, view.xAxis);
+    data->deathCamera = new camera::FixedCameraMode(camera, view, -1.0f, this);
+    camera->PushMode(objects::g_characterReactCliffCamEaseTime.Get(), data->deathCamera,
+                     !(flags & kHurt_CameraNotOnTop));
+}
+
+// Part of 0x00134BB8, layer 1 state 4: off a cliff. Layer 2 steps: 0 the
+// fall starts (script, clip, sound, the fixed death camera for a player,
+// damage), 1 falling for CliffTime, 2 the rewind (or the job's fail takes
+// over: the character resets), 3 death.
+bool Character::HurtCliff()
+{
+    auto* physics = static_cast<components::PhysicsComponent*>(GetComponent00());
+    auto* data = HurtData(this);
+    const auto* cliff = reinterpret_cast<const HurtCliffData*>(StateData(1));
+    const int cliffMode = objects::g_characterReactCliffMode.Get();
+
+    switch (GetState(2)) {
+    case 0: {
+        BeginDeathFall(this, CombatOf(this));
+        if ((cliffMode & 1) && physics)
+            physics->SetMovementMode(components::kPhysMode_None);
+        const char* prefix = static_cast<const CharacterDef*>(def)->animPrefix;
+        StartScriptByName(ape::TempFormat("%s_CliffFall", prefix), 0, true);
+        AnimOf(this)->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kClip_CliffFall, 0, true, -1);
+        audio::PlaySound(sounds[kSound_CliffFall], &Position().x, nullptr, 0, false, 0, nullptr, nullptr, nullptr,
+                         nullptr);
+        if (!data->deathCamera && !(data->flags & kHurt_NoDeathCamera) && (classBits & kClass_Player))
+            PushHurtDeathCamera(data->flags);
+        const float damage = cliff->damage > 0.0f ? cliff->damage : objects::g_characterReactCliffDamage.Get();
+        if (!(data->flags & kHurt_Fatal) && (classBits & kClass_Player) && Damage(damage, this, 0)) {
+            SetState(2, 1);
+            return false;
+        }
+        SetState(2, 3);
+        return false;
+    }
+    case 1:
+        if (TimeInState(2) >= objects::g_characterReactCliffTime.Get()) {
+            SetState(2, 2);
+            return false;
+        }
+        break;
+    case 2: {
+        const game::JobManager* jobs = game::GetJobManager();
+        if (jobs && jobs->failingGoal) {
+            SetState(2, 4);
+            ResetState();
+            return false;
+        }
+        // CliffMode bit 1: no rewind unless the trigger asks for one.
+        const bool skip = !(data->flags & kHurt_RewindAnywhere) && (cliffMode & 2);
+        EnterRewind(this, (skip ? kRewind_Skip : 0u) | kRewind_Anywhere);
+        return false;
+    }
+    case 3:
+        EnterDeath(this, kDeath_KeepBody | ((data->flags & kHurt_DeathFlag) ? kDeath_Flag : 0u));
+        return false;
+    default:
+        break;
+    }
+    ape::Quat rotation;
+    ape::QuatFromMatrix34(rotation, transform);
+    return HurtEndFrame(rotation);
+}
+
+// Part of 0x00134BB8, layer 1 state 5: the rewind to the restore point.
+// Layer 2 steps: 0 start, 1 the trip (a ballistic arc from where the body
+// is to the restore point, timed by Rewind.Time, with a fixed camera and
+// the rewind HUD; the quick hop moves the body through the physics frame),
+// 2 no rewind possible: the game's retry state.
+bool Character::HurtRewind()
+{
+    auto* physics = static_cast<components::PhysicsComponent*>(GetComponent00());
+    auto* data = HurtData(this);
+    auto* rewind = reinterpret_cast<HurtRewindData*>(StateData(1));
+
+    switch (GetState(2)) {
+    case 0:
+        SetState(2, 1);
+        return false;
+    case 2:
+        if (InLevel() && g_game->GetState(1) != kGame_Retry && g_game->GetState(1) != kGame_6 &&
+            g_game->GetState(1) != kGame_Dead)
+            g_game->ChangeState(1, kGame_Retry);
+        return true;
+    case 1:
+        break;
+    default:
+        return true;
+    }
+
+    if (FramesInState(2) == 0) {
+        rewind->start = Position();
+        rewind->target = restoreTransform.translation;
+        if (!AbilityUsable(kAbility_Rewind) || (rewind->flags & kRewind_Skip)) {
+            SetState(2, 2);
+            return false;
+        }
+        if (!(rewind->flags & kRewind_Anywhere)) {
+            const ape::Vec3 d = {rewind->target.x - rewind->start.x, rewind->target.y - rewind->start.y,
+                                 rewind->target.z - rewind->start.z, 0.0f};
+            if (std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z) >= objects::g_characterReactRewindDistMax.Get()) {
+                SetState(2, 2);
+                return false;
+            }
+        }
+        // A disguise that cannot ride the restore spline is dropped.
+        if ((classBits & kClass_Disguised) && restoreStates[0] == kState0_Attached &&
+            !AbilityUsable(kHurtAttachAbility[restoreStates[1]]))
+            EndDisguise();
+
+        // Close enough: a quick hop, short of the point if nearer still.
+        const float* quickDist = objects::g_characterReactRewindQuickDist.Get();
+        const float dx = rewind->target.x - rewind->start.x;
+        const float dz = rewind->target.z - rewind->start.z;
+        const float distXZ = std::sqrt(dx * dx + dz * dz);
+        const bool quick = distXZ <= quickDist[1];
+        rewind->flags = (rewind->flags & ~kRewind_Quick) | (quick ? kRewind_Quick : 0u);
+        if (quick && restoreStates[0] != kState0_Attached && distXZ < quickDist[0]) {
+            // Back against the way the body came in.
+            ape::Vec3 away = {-data->velocity.x, 0.0f, -data->velocity.z, 0.0f};
+            const float length = std::sqrt(away.x * away.x + away.z * away.z);
+            if (length >= 1e-05f) {
+                away.x *= quickDist[0] / length;
+                away.z *= quickDist[0] / length;
+            } else {
+                away = {-transform.zAxis.x * quickDist[0], -transform.zAxis.y * quickDist[0],
+                        -transform.zAxis.z * quickDist[0], 0.0f};
+            }
+            rewind->target = {rewind->start.x + away.x, rewind->start.y + away.y, rewind->start.z + away.z, 0.0f};
+        }
+        ape::QuatFromMatrix34(rewind->startRotation, transform);
+        ape::QuatFromMatrix34(rewind->targetRotation, restoreTransform);
+        if (physics) {
+            physics->SetMovementMode(quick ? components::kPhysMode_Climb : components::kPhysMode_None);
+            rewind->gravity = physics->ScaledGravity();
+        }
+
+        // The arc: rise high enough to clear the target (plus Overshoot),
+        // fall onto it; never shorter than Rewind.Time.z.
+        rewind->duration = objects::g_characterReactRewindTime.Get()[quick ? 1 : 0];
+        if (rewind->duration >= 1e-05f) {
+            const ape::Vec3 d = {rewind->target.x - rewind->start.x, rewind->target.y - rewind->start.y,
+                                 rewind->target.z - rewind->start.z, 0.0f};
+            const float overshoot = std::max(0.0f, objects::g_characterReactRewindOvershoot.At(quick ? 1 : 0));
+            const float g = rewind->gravity.y;
+            rewind->velocity.y = std::sqrt(std::max(0.0f, (d.y + overshoot) * -2.0f * g));
+            float roots[2];
+            const int count = SolveQuadratic(0.5f * g, rewind->velocity.y, -d.y, roots);
+            if (count > 0)
+                rewind->duration = roots[count - 1];
+            const float minTime = objects::g_characterReactRewindTime.Get()[2];
+            if (rewind->duration < minTime) {
+                rewind->duration = minTime;
+                rewind->velocity.y = d.y / minTime - 0.5f * g * minTime;
+            }
+            rewind->velocity.x = d.x / rewind->duration;
+            rewind->velocity.z = d.z / rewind->duration;
+        }
+        if (!quick)
+            field_1B4 = rewind->duration + objects::g_characterReactRewindInvulnTime.Get();
+        AnimOf(this)->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kClip_RewindStart, 0, false, -1);
+
+        if (!quick && (classBits & kClass_Player)) {
+            // A fixed camera at Rewind.CamOffset from the restore point,
+            // looking at the character.
+            GameCamera* camera = g_game->camera;
+            camera::CameraMode* top = camera ? camera->TopMode() : nullptr;
+            if (top && top->GetType() == camera::kCamMode_Default) {
+                const ape::Vec3 up = {0.0f, 1.0f, 0.0f, 0.0f};
+                ape::Matrix34 view = restoreTransform;
+                ape::Vec3Cross(view.xAxis, up, view.zAxis);
+                ape::Vec3Normalize(view.xAxis);
+                ape::Vec3Cross(view.zAxis, view.xAxis, view.yAxis);
+                const float* offset = objects::g_characterReactRewindCamOffset.Get();
+                const ape::Vec3 local = {offset[0], offset[1], offset[2], 0.0f};
+                ape::Vec3 eye;
+                ape::Matrix34TransformPoint(eye, local, view);
+                view.translation = eye;
+                const ape::Vec3 at = GetLocatorPosition(nullptr);
+                ape::Vec3 z = {at.x - eye.x, at.y - eye.y, at.z - eye.z, 0.0f};
+                ape::Vec3Normalize(z);
+                view.zAxis = z;
+                ape::Vec3Cross(view.xAxis, up, view.zAxis);
+                ape::Vec3Normalize(view.xAxis);
+                ape::Vec3Cross(view.yAxis, view.zAxis, view.xAxis);
+                rewind->camera = new camera::FixedCameraMode(camera, view, -1.0f, this);
+                camera->PushMode(objects::g_characterReactRewindCamEaseTime.Get(), rewind->camera, false);
+            }
+        }
+        // The rewind takes over from a cliff fall's camera.
+        RemoveCameraMode(data->deathCamera, objects::g_characterReactCliffCamEaseTime.Get());
+        if (!quick) {
+            rewind->hud = hud::Find(kHud_Rewind);
+            if (rewind->hud)
+                {
+                static const uint8_t kRewindNoTint[4] = {0, 0, 0, 0};   // 0x01164CA4
+                rewind->hud->ShowText(rewind->duration, nullptr, true, false, nullptr, kRewindNoTint);
+            }
+        }
+    }
+
+    const float t = TimeInState(2);
+    if (t >= rewind->duration) {
+        // Arrived: back in the restore point's state.
+        HideRadar(this, false);
+        if (physics)
+            physics->SetMovementMode(restoreStates[0] == kState0_Attached ? components::kPhysMode_Climb
+                                                                          : components::kPhysMode_Ground);
+        ape::Matrix34 frame;
+        ape::Matrix34FromQuat(frame, rewind->targetRotation, rewind->target);
+        SetTransform(frame);
+        SetState(0, restoreStates[0]);
+        if (restoreStates[0] == kState0_Ground) {
+            SetState(1, 2);
+        } else if (restoreStates[0] == kState0_Attached) {
+            auto* attach = reinterpret_cast<AttachSplineData*>(StateData(0));
+            attach->spline = restoreSpline;
+            attach->t = restoreSplineT;
+            attach->facing = ape::world::FindChildSpline(*restoreSpline);
+            attach->jumpKind = uint8_t(restoreSpline->GetKind());
+            SetState(1, restoreStates[1]);
+        }
+        return false;
+    }
+
+    ape::Quat rotation;
+    ape::QuatSlerp(rotation, rewind->startRotation, rewind->targetRotation, t / rewind->duration);
+    const ape::Vec3 position = {
+        rewind->start.x + rewind->velocity.x * t + rewind->gravity.x * 0.5f * t * t,
+        rewind->start.y + rewind->velocity.y * t + rewind->gravity.y * 0.5f * t * t,
+        rewind->start.z + rewind->velocity.z * t + rewind->gravity.z * 0.5f * t * t, 0.0f};
+    ape::Matrix34 frame;
+    ape::Matrix34FromQuat(frame, rotation, position);
+    if (rewind->flags & kRewind_Quick)
+        physics->field_60 = frame;
+    else
+        SetTransform(frame);
+    components::AnimComponent* anim = AnimOf(this);
+    if (anim->IsDone(0, false))
+        anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kClip_RewindLoop, 0, true, -1);
+    return true;
 }
 
 } // namespace entity

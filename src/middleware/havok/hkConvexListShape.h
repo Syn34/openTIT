@@ -18,6 +18,11 @@ public:
     // The children's spheres one after the other.
     const Vector4* getCollisionSpheres(Vector4* buffer) const override;
     void getFirstVertex(Vector4& vertexOut) const override;
+    // Rays go to every child (no collection filter); the key of the last child that
+    // improved the hit is recorded one level down.
+    bool castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const override;
+    void castRayWithCollector(const ShapeRayCastInput& input, const CdBody& cdBody,
+                              RayHitCollector& collector) const override;
 
     Vector4 m_aabbHalfExtents;                 // +0x20
     Vector4 m_aabbCenter;                      // +0x30

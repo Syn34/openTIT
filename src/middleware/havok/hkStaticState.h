@@ -37,6 +37,13 @@ struct LayoutRules {
 // The rules of the running build; the byte order is tested at start-up.
 extern const LayoutRules HostLayoutRules;
 
+// hkStructureLayout: the layout rules a packfile is written or read with.
+struct StructureLayout {
+    // The running build's rules.
+    StructureLayout();
+    LayoutRules rules;
+};
+
 // The 3-axis sweep broad phase's per-axis endpoint layout, filled at start-up.
 // NOTE: the meaning of the six values is not recovered; they are kept as loaded.
 struct SweepAxisTable {

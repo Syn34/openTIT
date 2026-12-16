@@ -1,5 +1,6 @@
 // Forwarding and table-reading virtuals (see hkForwarders.h).
 #include "middleware/havok/hkForwarders.h"
+#include "middleware/havok/hkVertexFormat.h"
 
 #include <algorithm>
 #include <cmath>
@@ -76,6 +77,68 @@ void PlaneShape::castRayWithCollector(const ShapeRayCastInput& input, const CdBo
                                       RayHitCollector& collector) const
 {
     castRayWithCollectorViaCastRay(*this, input, cdBody, collector);
+}
+
+// @func 0x008A861C hkpPlaneShape::castRay
+bool PlaneShape::castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const
+{
+    const float* from = input.m_from.v;
+    const float* to = input.m_to.v;
+    const float distFrom = m_plane.x * from[0] + m_plane.y * from[1] + m_plane.z * from[2] + m_plane.w;
+    const float distTo = m_plane.x * to[0] + m_plane.y * to[1] + m_plane.z * to[2] + m_plane.w;
+    if (!(distFrom >= 0.0f && distTo < 0.0f))
+        return false;
+    const float t = distFrom / (distFrom - distTo);
+    const float hit[3] = {from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t,
+                          from[2] + (to[2] - from[2]) * t};
+    const float centre[3] = {m_aabbCenter.x, m_aabbCenter.y, m_aabbCenter.z};
+    const float half[3] = {m_aabbHalfExtents.x, m_aabbHalfExtents.y, m_aabbHalfExtents.z};
+    for (int i = 0; i < 3; ++i)
+        if (std::fabs(hit[i] - centre[i]) > half[i])
+            return false;
+    output.hitFraction = t;
+    output.normal = m_plane;
+    output.setKey(kInvalidShapeKey);
+    return true;
+}
+
+// @func 0x008A5C28 hkpMultiSphereShape::castRay
+bool MultiSphereShape::castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const
+{
+    const float* from = input.m_from.v;
+    const float dir[3] = {input.m_to.v[0] - from[0], input.m_to.v[1] - from[1], input.m_to.v[2] - from[2]};
+    const float dirLenSq = dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2];
+    int best = -1;
+    float bestFraction = output.hitFraction;
+    for (int i = 0; i < m_numSpheres; ++i) {
+        const Vector4& s = m_spheres[i];
+        const float rel[3] = {from[0] - s.x, from[1] - s.y, from[2] - s.z};
+        const float b = 2.0f * (rel[0] * dir[0] + rel[1] * dir[1] + rel[2] * dir[2]);
+        if (b >= 0.0f)
+            continue;   // moving away from the centre
+        const float c = rel[0] * rel[0] + rel[1] * rel[1] + rel[2] * rel[2] - s.w * s.w;
+        const float disc = b * b - 4.0f * dirLenSq * c;
+        if (disc <= 0.0f)
+            continue;
+        const float scaled = (-b - std::sqrt(disc)) * 0.5f;   // fraction * dirLenSq
+        if (dirLenSq <= scaled || scaled < 0.0f)
+            continue;   // beyond the end, or the start is inside
+        const float fraction = scaled / dirLenSq;
+        if (fraction < bestFraction) {
+            bestFraction = fraction;
+            best = i;
+        }
+    }
+    if (best < 0)
+        return false;
+    const Vector4& s = m_spheres[best];
+    const float n[3] = {from[0] + dir[0] * bestFraction - s.x, from[1] + dir[1] * bestFraction - s.y,
+                        from[2] + dir[2] * bestFraction - s.z};
+    const float len = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+    output.setKey(kInvalidShapeKey);
+    output.hitFraction = bestFraction;
+    output.normal = {n[0] / len, n[1] / len, n[2] / len, 0.0f};
+    return true;
 }
 
 // @func 0x008A8800 hkpPlaneShape::collideSpheres
@@ -189,6 +252,14 @@ bool SampledHeightFieldDefaults::getTriangleFlip() const
     return false;
 }
 
+// @func 0x008A93B4 hkpSampledHeightFieldShape::collideSpheres
+void SampledHeightFieldDefaults::collideSpheres(const PlaneShape::CollideSpheresInput& input, Vector4* outputArray) const
+{
+    (void)input;
+    (void)outputArray;
+    std::fputs("You must implement collideSpheres!\n", stderr);
+}
+
 // @func 0x008A8974 hkHeightFieldRayForwardingCollector::addRayHit
 void HeightFieldRayForwardingCollector::addRayHit(const CdBody& cdBody, const ShapeRayCastCollectorOutput& hitInfo)
 {
@@ -229,6 +300,8 @@ void TriSampledHeightFieldCollection::getAabb(const Transform& localToWorld, flo
                std::max(out.max.z, out.max.z + e.z), out.max.w};
 }
 
+// The default: the support of the shape's own (untransformed, untolerated) box.
+// @func 0x0088C240 hkpShape::getMaximumProjection
 float Shape::getMaximumProjection(const Vector4& direction) const
 {
     Transform identity;
@@ -265,6 +338,43 @@ float TransformShape::getMaximumProjection(const Vector4& direction) const
 {
     const Vector4 local = rotatedInverseDir(m_transform.rotation, direction);
     return m_childShape->getMaximumProjection(local) + direction.dot3(m_transform.translation);
+}
+
+namespace {
+ShapeRayCastInput rayInFrame(const ShapeRayCastInput& input, const Transform& frame)
+{
+    const Vector4 from = transformedInversePos(frame, {input.m_from.v[0], input.m_from.v[1], input.m_from.v[2], 0.0f});
+    const Vector4 to = transformedInversePos(frame, {input.m_to.v[0], input.m_to.v[1], input.m_to.v[2], 0.0f});
+    ShapeRayCastInput out = input;
+    out.m_from = {{from.x, from.y, from.z, input.m_from.v[3]}};
+    out.m_to = {{to.x, to.y, to.z, input.m_to.v[3]}};
+    return out;
+}
+} // namespace
+
+// @func 0x008B5014 hkpTransformShape::castRay
+bool TransformShape::castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const
+{
+    const ShapeRayCastInput local = rayInFrame(input, m_transform);
+    output.changeLevel(+1);
+    const bool hit = m_childShape->castRay(local, output);
+    output.changeLevel(-1);
+    if (hit) {
+        output.normal = rotatedDir(m_transform.rotation, output.normal);
+        output.setKey(0);
+    }
+    return hit;
+}
+
+// The child body is placed by the body's transform times this shape's own.
+// @func 0x008B4D28 hkpTransformShape::castRayWithCollector
+void TransformShape::castRayWithCollector(const ShapeRayCastInput& input, const CdBody& cdBody,
+                                          RayHitCollector& collector) const
+{
+    Transform childToWorld;
+    childToWorld.setMul(*static_cast<const Transform*>(cdBody.m_motion), m_transform);
+    const CdBody childBody{m_childShape, 0, &childToWorld, &cdBody};
+    m_childShape->castRayWithCollector(rayInFrame(input, m_transform), childBody, collector);
 }
 
 // @func 0x008B3708 hkpTriSampledHeightFieldCollection::calcSizeForSpu
@@ -699,6 +809,20 @@ void MemoryMeshMaterial::getColors(Vector4& diffuse, Vector4& ambient, Vector4& 
     ambient = m_ambientColor;
     specular = m_specularColor;
     emissive = m_emissiveColor;
+}
+
+// @func 0x00A08468 hkMemoryMeshMaterial::createCompatibleVertexFormat
+int MemoryMeshMaterial::createCompatibleVertexFormat(const VertexFormat& format, VertexFormat& formatOut) const
+{
+    formatOut = format;
+    return 0;
+}
+
+// @func 0x00A08404 hkMemoryMeshMaterial::createCompatibleVertexBuffer
+ReferencedObject* MemoryMeshMaterial::createCompatibleVertexBuffer(ReferencedObject* buffer) const
+{
+    buffer->addReference();
+    return buffer;
 }
 
 // @func 0x00A08494 hkMemoryMeshMaterial::setColors

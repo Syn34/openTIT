@@ -16,6 +16,12 @@ void ShapeKeyTable::freeOverflowChain(Block* block)
     MemoryRouter::getInstance().heap().blockFree(next, sizeof(Block));
 }
 
+// @func 0x0099D384 hkpShapeKeyTable::Block::cleanupLoadedObject
+void ShapeKeyTable::cleanupLoadedBlock(void* block)
+{
+    freeOverflowChain(static_cast<Block*>(block));
+}
+
 // @func 0x009BED60 hkpShapeKeyTable::clear
 void ShapeKeyTable::clear()
 {

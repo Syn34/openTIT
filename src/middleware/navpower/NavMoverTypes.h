@@ -15,6 +15,7 @@ using navpower::Space;
 struct FollowerList;
 }  // namespace navpower::api
 
+namespace navpower::area { struct Area; }
 namespace navpower::replay { struct StopSpec; struct MoveInDirectionSpec; }
 
 namespace navpower {
@@ -32,10 +33,18 @@ struct MoverBehaviour {
     virtual void OrientInDirection() {}                            // slot 6
     virtual small::Vec3 Position() { return {}; }                  // slot 7
     virtual void GetTransform(small3::Mat44* out) { *out = {}; }   // slot 8
-    virtual bool Slot10() { return false; }                        // NOTE: purpose unknown
-    virtual void Slot11() {}                                       // NOTE: purpose unknown
-    virtual void Slot12() {}                                       // NOTE: purpose unknown
-    virtual void Slot13() {}                                       // NOTE: purpose unknown
+    // Surface-slide notifications (slots 10..13), reached from SurfacePoint::SlideStep
+    // through the agent's forwarder.
+    // Slot 10: may the sliding point cross into `area`?
+    virtual bool CanEnterArea(const area::Area*) { return false; }
+    // Slot 11: the point moved from `oldPos` on `oldArea` to `newPos` on `newArea` across an
+    // edge running along `edgeDir`.
+    virtual void OnAreaChanged(const small::Vec3&, const void*, const small::Vec3&,
+                               const area::Area*, const small::Vec3&) {}
+    // Slot 12: the point pushed against a blocking edge (`outward` = edge normal in plane).
+    virtual void OnEdgeBlocked(const small::Vec3&) {}
+    // Slot 13: sliding along the border stopped in a corner between edge directions a and b.
+    virtual void OnCornerStop(const small::Vec3&, const small::Vec3&) {}
     virtual small::Vec3 DesiredVelocity() { return {}; }           // slot 15 (space local)
     virtual void OnClientMotion() {}                               // slot 16
     virtual bool GetGoal(small3::GoalInfo*) { return false; }      // slot 17
@@ -48,6 +57,8 @@ struct MoverBehaviour {
     virtual bool IsFast() { return false; }                        // slot 23
     // Walker behaviour:
     virtual void Stop(const replay::StopSpec&) {}                  // slot 24
+    // Puppet behaviour: the mover's repulsor body was pushed (velocity, time step).
+    virtual void OnRepulsorMove(const small::Vec3&, float) {}      // slot 24
     virtual void SetTarget(void*) {}                               // slot 27
     // Jumping behaviour (custom links):
     virtual bool HasLinkInfo() { return false; }                   // slot 25 (NOTE: name inferred)

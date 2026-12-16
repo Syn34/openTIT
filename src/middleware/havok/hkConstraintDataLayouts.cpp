@@ -288,6 +288,10 @@ void MalleableData::getConstraintInfo(atoms::ConstraintInfo& info) const
 // @func 0x009007E8 hkpBallSocketChainData::finishLoadedObject (calls the finish constructor)
 // @func 0x00912120 hkpPoweredChainData::hkpPoweredChainData(hkFinishLoadedObjectFlag)
 // @func 0x00913B18 hkpStiffSpringChainData::hkpStiffSpringChainData(hkFinishLoadedObjectFlag)
+// @func 0x008FEDE8 hkpBridgeConstraintAtom::finishLoadedObject (same: re-init with the stored data)
+// @func 0x008FEE30 hkpBridgeAtoms::finishLoadedObject (same)
+// @func 0x00904BD0 hkpPointToPathConstraintData::finishLoadedObject (re-inits its bridge atom with the
+// data pointer the atom already holds, which is the object itself)
 void finishLoadedBridgeData(BridgeAtom& atom, ConstraintDataBase* self, bool finishing)
 {
     if (finishing)
@@ -335,6 +339,7 @@ void GenericConstraintScheme::addCommandsInfo(const std::vector<int>& commands,
 }
 
 // @func 0x00915598 hkpGenericConstraintDataScheme::hkpGenericConstraintDataScheme(hkFinishLoadedObjectFlag)
+// @func 0x00903424 hkpGenericConstraintDataScheme::finishLoadedObject (calls the finish constructor)
 GenericConstraintScheme::GenericConstraintScheme(bool finishing)
 {
     if (!finishing)

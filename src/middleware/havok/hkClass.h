@@ -18,6 +18,8 @@ public:
     };
 
     const char* getName() const { return m_name; }
+    // Byte offset of the member in its object.
+    int getOffset() const { return m_offset; }
     const Class* getClass() const;
     const Class* getStructClass() const;
     const ClassEnum* getEnumClass() const;
@@ -76,4 +78,29 @@ public:
 private:
     std::uint32_t m_crc;
 };
+// hkVariant: an object and the class that describes it.
+struct Variant {
+    void* object;
+    const Class* objectClass;
+};
+
+// hkClassMemberAccessor: one member of a reflected object, by address.
+class ClassMemberAccessor {
+public:
+    ClassMemberAccessor(void* object, const ClassMember* member);
+    // The named member of the variant's object; null (address and member) when the
+    // class has no such member.
+    ClassMemberAccessor(const Variant& variant, const char* memberName);
+
+    // @func 0x00A7C9A8 hkClassMemberAccessor::getClassMember
+    const ClassMember& getClassMember() const { return *m_member; }
+    // Address of element `index` of a member made of 4-byte values (int32 / pointer
+    // C arrays). NOTE: the console has two identical copies (asInt32 / asPointer).
+    void* elementAddress32(int index) const;
+
+    void* m_address = nullptr;
+    const ClassMember* m_member = nullptr;
+};
+
 } // namespace hk
+

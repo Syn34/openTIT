@@ -119,6 +119,12 @@ void AnimationControl::removeAnimationControlListener(AnimationControlListener* 
     }
 }
 
+// @func 0x00A4B064 hkaAnimationControl::addAnimationControlListener
+void AnimationControl::addAnimationControlListener(AnimationControlListener* listener)
+{
+    m_listeners.push_back(listener);
+}
+
 // @func 0x00A4AF38 hkaAnimationControl::getExtractedMotionDeltaReferenceFrame (cropped)
 void DefaultAnimationControl::getExtractedMotionDeltaReferenceFrame(float deltaTime, QsTransform& deltaMotionOut,
                                                                     float cropStartAmount, float cropEndAmount) const

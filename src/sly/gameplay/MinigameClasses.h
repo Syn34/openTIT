@@ -1687,6 +1687,8 @@ public:
     uint32_t initialsCursor = 0;       // +0xAC
     char initials[5] = {};             // +0xB0 four letters being entered and a NUL
     bool overlayShown = false;         // +0xB5 the paused overlay is up
+    // @func 0x0074DAA8 MinigameB20748::IsOverlayShown
+    bool IsOverlayShown() const { return overlayShown; }
     bool newHighScore = false;         // +0xB6
     uint8_t field_B7 = 0;              // +0xB7 the end-of-game goal was handled (slot 9)
     uint8_t field_B8 = 0;              // +0xB8 1 from the start, cleared when play stops

@@ -181,8 +181,13 @@ void CylinderShape::getAabb(const ape::Matrix34& localToWorld, float tolerance, 
     out.max = ape::Vec3{out.max.x + tolerance, out.max.y + tolerance, out.max.z + tolerance, out.max.pad};
 }
 
+// Every convex adapter casts through the PC world's ray-against-shape test in the
+// shape's own frame.
 // @func 0x0089F3F8 hkpCylinderShape::castRay
-bool CylinderShape::castRay(const ape::Vec3& from, const ape::Vec3& to, float& fractionInOut,
+// @func 0x00899204 hkpBoxShape::castRay
+// @func 0x008A054C hkpSphereShape::castRay
+// @func 0x00899C74 hkpCapsuleShape::castRay
+bool ConvexShapeAdapter::castRay(const ape::Vec3& from, const ape::Vec3& to, float& fractionInOut,
                             ape::Vec3& normalOut) const
 {
     ape::Matrix34 identity;
@@ -198,6 +203,44 @@ bool CylinderShape::castRay(const ape::Vec3& from, const ape::Vec3& to, float& f
 
 // Picks the end by the sign of the direction along the axis, then the rim segment whose
 // midpoint lies closest to the direction's projection onto the end disc.
+// @func 0x008A0B40 hkpTriangleShape::castRay
+bool TriangleShape::castRay(const ape::Vec3& from, const ape::Vec3& to, float& fractionInOut,
+                            ape::Vec3& normalOut) const
+{
+    const ape::Vec4& a = vertices[0];
+    const ape::Vec4& b = vertices[1];
+    const ape::Vec4& c = vertices[2];
+    const float e1[3] = {b.x - a.x, b.y - a.y, b.z - a.z};
+    const float e2[3] = {c.x - a.x, c.y - a.y, c.z - a.z};
+    float n[3] = {e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]};
+    const float dir[3] = {to.x - from.x, to.y - from.y, to.z - from.z};
+    const float denom = n[0] * dir[0] + n[1] * dir[1] + n[2] * dir[2];
+    if (std::fabs(denom) < 1e-12f)
+        return false;   // parallel to the plane
+    const float rel[3] = {a.x - from.x, a.y - from.y, a.z - from.z};
+    const float t = (n[0] * rel[0] + n[1] * rel[1] + n[2] * rel[2]) / denom;
+    if (t < 0.0f || t >= fractionInOut)
+        return false;
+    // Inside test: the hit point must be on the inner side of all three edges.
+    const float p[3] = {from.x + dir[0] * t, from.y + dir[1] * t, from.z + dir[2] * t};
+    const ape::Vec4* corners[3] = {&a, &b, &c};
+    for (int i = 0; i < 3; ++i) {
+        const ape::Vec4& u = *corners[i];
+        const ape::Vec4& v = *corners[(i + 1) % 3];
+        const float edge[3] = {v.x - u.x, v.y - u.y, v.z - u.z};
+        const float toP[3] = {p[0] - u.x, p[1] - u.y, p[2] - u.z};
+        const float cross[3] = {edge[1] * toP[2] - edge[2] * toP[1], edge[2] * toP[0] - edge[0] * toP[2],
+                                edge[0] * toP[1] - edge[1] * toP[0]};
+        if (cross[0] * n[0] + cross[1] * n[1] + cross[2] * n[2] < 0.0f)
+            return false;
+    }
+    const float len = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+    const float sign = denom > 0.0f ? -1.0f : 1.0f;   // face the ray's start
+    fractionInOut = t;
+    normalOut = ape::Vec3{n[0] * sign / len, n[1] * sign / len, n[2] * sign / len, 0.0f};
+    return true;
+}
+
 // @func 0x0089F9A4 hkpCylinderShape::getSupportingVertex
 void CylinderShape::getSupportingVertex(const ape::Vec4& direction, SupportVertex& out) const
 {

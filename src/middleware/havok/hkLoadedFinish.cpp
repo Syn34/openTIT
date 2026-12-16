@@ -259,6 +259,15 @@ void finishCollidable(void* obj, int finishing)
     collidable->broadPhaseHandle.ownerOffset = -std::int8_t(offsetof(LinkedCollidableImage, broadPhaseHandle));
 }
 
+// A linked collidable also starts without collision entries (runtime data, whether
+// finishing or only re-typing).
+// @func 0x0087DD24 hkpLinkedCollidable::hkpLinkedCollidable(hkFinishLoadedObjectFlag)
+void finishLinkedCollidable(void* obj, int finishing)
+{
+    finishCollidable(obj, finishing);
+    static_cast<LinkedCollidableImage*>(obj)->collisionEntries.resetUnowned();
+}
+
 // hkpCollisionFilter keeps its kind in a runtime word (+0x20) the finished filters
 // set again.
 namespace {
@@ -318,6 +327,8 @@ void finishCollisionFilterList(void* obj, int finishing) { setFilterType(obj, fi
 // @func 0x009D8DE0 hkpTriggerVolume::hkpTriggerVolume(hkFinishLoadedObjectFlag) (four vtables)
 // @func 0x00A076C0 hkIndexedTransformSet::hkIndexedTransformSet(hkFinishLoadedObjectFlag)
 // @func 0x00A0A338 hkMultipleVertexBuffer::hkMultipleVertexBuffer(hkFinishLoadedObjectFlag)
+// @func 0x00A02858 hkMemoryMeshTexture::hkMemoryMeshTexture(hkFinishLoadedObjectFlag)
+// @func 0x0085D318 hkxVertexBuffer::hkxVertexBuffer(hkFinishLoadedObjectFlag) (and its vertex description's)
 // @func 0x00A44A00 hkaFootstepAnalysisInfo::hkaFootstepAnalysisInfo(hkFinishLoadedObjectFlag)
 // @func 0x00A69580 hkaRagdollInstance::hkaRagdollInstance(hkFinishLoadedObjectFlag)
 // (also re-marks itself as the linear-cast kind when finishing; the port's wheel
@@ -331,6 +342,18 @@ void finishCollisionFilterList(void* obj, int finishing) { setFilterType(obj, fi
 // @func 0x007EE354 hkGeometry::hkGeometry(hkFinishLoadedObjectFlag)
 // @func 0x007D4464 hkMonitorStreamStringMap::hkMonitorStreamStringMap(hkFinishLoadedObjectFlag)
 // @func 0x0085D820 hkxVertexDescription::hkxVertexDescription(hkFinishLoadedObjectFlag)
+// ...and the hkTypeInfo finish functions that only run one of the constructors above
+// (or an hkStringPtr finish constructor) in place:
+// @func 0x007CAB78 hkGeometry::finishLoadedObject
+// @func 0x007CB2B4 hkMonitorStreamStringMap::StringMap::finishLoadedObject
+// @func 0x007FED30 hkRootLevelContainer::finishLoadedObject
+// @func 0x0085B358 hkxVertexDescription::finishLoadedObject
+// @func 0x008596CC hkxEnum::Item::finishLoadedObject
+// @func 0x0087EEC0 hkpNamedMeshMaterial::finishLoadedObject
+// @func 0x008FAC70 hkcdStaticMeshTreeBase::finishLoadedObject
+// @func 0x0099DFA8 hkpBvCompressedMeshShapeTree::finishLoadedObject
+// @func 0x00A3A4A4 hkaAnnotationTrack::Annotation::finishLoadedObject
+// @func 0x00A3B704 hkaSkeletonMapperData::finishLoadedObject
 void finishSerialisedOnly(void*, int) {}
 
 // hkpFirstPersonGun: the listener list is runtime only (emptied and not owned); a
@@ -351,6 +374,41 @@ void finishFirstPersonGun(void* obj, int finishing)
     image->listeners.resetUnowned();
     if (finishing)
         image->runtimeFlag = 0;
+}
+
+// The gun subclasses also start with an empty, unowned runtime list of their own: the
+// gravity gun its grabbed bodies (+0x20; a finished one marks its gun type, 3), the
+// projectile gun its projectiles (+0x2C).
+namespace {
+struct GravityGunImage {
+    FirstPersonGunImage base;
+    ArrayHeaderImage grabbedBodies;    // +0x20 on the console
+};
+struct ProjectileGunImage {
+    FirstPersonGunImage base;
+    std::uint8_t maxProjectiles[4];    // +0x20.. on the console (plain data)
+    std::uint8_t reloadTime[4];
+    std::uint8_t reload[4];
+    ArrayHeaderImage projectiles;      // +0x2C on the console
+};
+constexpr std::uint8_t kGunTypeGravity = 3;
+} // namespace
+
+// @func 0x009E1478 hkpGravityGun::hkpGravityGun(hkFinishLoadedObjectFlag)
+void finishGravityGun(void* obj, int finishing)
+{
+    finishFirstPersonGun(obj, finishing);
+    auto* image = static_cast<GravityGunImage*>(obj);
+    image->grabbedBodies.resetUnowned();
+    if (finishing)
+        image->base.runtimeFlag = kGunTypeGravity;
+}
+
+// @func 0x009E2D60 hkpProjectileGun::hkpProjectileGun(hkFinishLoadedObjectFlag)
+void finishProjectileGun(void* obj, int finishing)
+{
+    finishFirstPersonGun(obj, finishing);
+    static_cast<ProjectileGunImage*>(obj)->projectiles.resetUnowned();
 }
 
 } // namespace hk

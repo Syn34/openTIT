@@ -96,10 +96,6 @@ uint32_t Owner::GetList418FirstField4() const { return field_418->field_0->field
 // ---- SimpleFields --------------------------------------------------------------------
 // @func 0x0066BBD8 SimpleFields::ClearField4
 void SimpleFields::ClearField4() { field_4 = 0; }
-// @func 0x0068A7E0 SimpleFields::ClearField8
-void SimpleFields::ClearField8() { field_8 = 0; }
-// @func 0x0068A7EC SimpleFields::SetField8
-void SimpleFields::SetField8() { field_8 = 1; }
 // @func 0x00624318 SimpleFields::GetFieldC
 int SimpleFields::GetFieldC() const { return field_C; }
 // @func 0x0067C490 SimpleFields::SetField1C

@@ -67,5 +67,8 @@ void cleanupVertexData(void* obj);
 void cleanupCompressedMeshChunk(void* obj);
 void cleanupCompressedMeshConvexPiece(void* obj);
 void cleanupEntityExtendedListeners(void* obj);
+void cleanupWordArrayStruct(void* obj);
+void cleanupTreeNodeStorage(void* obj);
+void cleanupLinkedCollidable(void* obj);
 
 } // namespace hk

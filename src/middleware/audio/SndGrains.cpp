@@ -441,6 +441,173 @@ int32_t StreamMultiTrackVolumes(Instance* s, const GrainList*, uint8_t*) {
     return 0;
 }
 
+// Value of a child-sound record field: >= 0 literal, -1..-4 local register, -5 random
+// (reduced modulo `randomRange`), below that a global register.
+int32_t ChildSoundValue(const Instance* s, int32_t v, int32_t randomRange) {
+    if (v > -1) return v;
+    if (v > -5) return s->registers_164[-v - 1];
+    if (v == -5) return int32_t(small2::R250Next()) % randomRange;
+    return r8::g_globalRegisters[-v];
+}
+float UnitVolume(int32_t v) { return float(std::clamp(v, 0, 127)) / 127.0f; }
+
+// @func 0x006E0AC8 PlayChildSound
+// Starts a child sound attached to the instance. The bank record (24-bit operand into
+// section 0x34) gives the volume (+0, byte value) and pan (+4, short value), how they combine
+// with the parent's and the sound's own defaults (+8: bits 0..3 volume mode, 4..6 pan mode,
+// bit 7 use the parent's voice group) and the sound by index (+0xC) or name (as for
+// BranchToChildSound). Always returns 0.
+int32_t PlayChildSound(Instance* s, const GrainList*, uint8_t* data) {
+    Trace(s, "Start Child Sound");
+    if (s->flags_4 & 0x20) return 0;
+    const uint32_t offset = (uint32_t(data[1]) << 16) | (uint32_t(data[2]) << 8) | data[3];
+    const uint8_t* record = static_cast<uint8_t*>(BankSection34(static_cast<SoundBank*>(s->bank_240))) + offset;
+    int32_t rawVolume, rawPan, index;
+    std::memcpy(&rawVolume, record, 4);
+    std::memcpy(&rawPan, record + 4, 4);
+    std::memcpy(&index, record + 0xC, 4);
+    // NOTE: the original sign-extends these two words in place (byte / short) each time.
+    rawVolume = int8_t(rawVolume & 0xFF);
+    rawPan = int16_t(rawPan & 0xFFFF);
+    const uint8_t modes = record[8];
+    const int volumeMode = modes & 0xF;
+    const int panMode = (modes >> 4) & 7;
+    if (s->baseVolume_11C == 0.0f && (volumeMode == 0 || volumeMode == 2)) return 0;
+
+    SoundBank* bank = static_cast<SoundBank*>(s->bank_240);
+    if (index > -1) {
+        GrainTracePrintf("  by index: %i\n", index);
+    } else {
+        const uint32_t version = *reinterpret_cast<const uint32_t*>(bank->header_0 + 4);
+        const bool hashedOnly = version < 4;
+        const char* name = reinterpret_cast<const char*>(record + (hashedOnly ? 0x10 : 0x14));
+        uint32_t hash = 0;
+        if (!hashedOnly) std::memcpy(&hash, record + 0x10, sizeof(hash));
+        GrainTracePrintf(hashedOnly ? "  by name: %.16s\n" : "  by name: %s\n", name);
+        auto find = [&](SoundBank* in, SoundBank** found) {
+            return hashedOnly ? api::FindSoundByNameHashed(in, name, found) : api::FindSoundByName(in, name, hash, found);
+        };
+        SoundBank* found = nullptr;
+        index = find(nullptr, &found);
+        if (index < 0 || !found) index = find(bank, &found);
+        if (index < 0) return 0;
+        bank = found;
+    }
+    const auto* sound = reinterpret_cast<const GrainList*>(static_cast<uint8_t*>(BankSoundTable(bank)) + index * 12);
+    const auto* soundBytes = reinterpret_cast<const uint8_t*>(sound);
+    int16_t soundPan;
+    std::memcpy(&soundPan, soundBytes + 2, sizeof(soundPan));
+
+    float volume = UnitVolume(ChildSoundValue(s, rawVolume, 128));
+    const float soundVolume = UnitVolume(int8_t(soundBytes[0]));
+    int32_t pan = ChildSoundValue(s, rawPan, 360) % 360;
+    if (pan < 0) pan += 360;
+
+    if (volumeMode == 0) volume *= s->baseVolume_11C;
+    else if (volumeMode == 1) volume *= soundVolume;
+    else if (volumeMode == 2) volume *= s->baseVolume_11C * soundVolume;
+    if (panMode == 0) pan += int32_t(s->userData_130);
+    else if (panMode == 1) pan += soundPan;
+    else if (panMode == 2) pan += int32_t(s->userData_130) + soundPan;
+    pan = int32_t(uint32_t(pan) % 360);
+    const int8_t group = (modes & 0x80) ? s->group_10 : sound->group_1;
+
+    // The child inherits the parent's live parameters.
+    hand::SoundParams params{};
+    params.field_0 = 0xDC;
+    params.mask = 0x801F003F;
+    params.flags = (s->flags_4 & 0x400000) ? 4 : 0;
+    params.volume = s->volume_120;
+    params.field_14 = s->field_12C;
+    params.field_18 = s->field_13C;
+    params.field_1C = s->field_144;
+    params.field_20 = s->field_154;
+    std::memcpy(params.registers, s->registers_164, sizeof(params.registers));
+    params.positional = s->positional_168;
+
+    const uint32_t child = PlayBankSound(bank, index, group, volume, uint32_t(pan), &params, s->streamUserData_21C);
+    if (child) hand::AttachChild(s, child);
+    return 0;
+}
+
+// @func 0x006DF730 BranchToChildSound
+// Replaces the instance's sound with another one and restarts it from its first grain.
+// The bank record (24-bit operand into section 0x34) names the sound by index (+0xC) or,
+// with index -1, by name: banks before version 4 store a 16-character hashed name at +0x10,
+// later ones a hash (+0x10) and the name (+0x14); every loaded bank is searched before the
+// instance's own. Unless the record keeps them (+9), the current voices are silenced. The
+// new sound's instance limit, group, volume and pan take effect; returns the first grain's
+// delay, or -1 when the branch fails.
+int32_t BranchToChildSound(Instance* s, const GrainList*, uint8_t* data) {
+    Trace(s, "Branch To Child Sound");
+    const uint32_t offset = (uint32_t(data[1]) << 16) | (uint32_t(data[2]) << 8) | data[3];
+    const uint8_t* record = static_cast<uint8_t*>(BankSection34(static_cast<SoundBank*>(s->bank_240))) + offset;
+    int32_t index;
+    std::memcpy(&index, record + 0xC, sizeof(index));
+    SoundBank* bank = static_cast<SoundBank*>(s->bank_240);
+    if (index >= 0) {
+        GrainTracePrintf("  by index: %i\n", index);
+    } else {
+        const uint32_t version = *reinterpret_cast<const uint32_t*>(bank->header_0 + 4);
+        const bool hashedOnly = version < 4;
+        const char* name = reinterpret_cast<const char*>(record + (hashedOnly ? 0x10 : 0x14));
+        uint32_t hash = 0;
+        if (!hashedOnly) std::memcpy(&hash, record + 0x10, sizeof(hash));
+        GrainTracePrintf(hashedOnly ? "  by name: %.16s\n" : "  by name: %s\n", name);
+        auto find = [&](SoundBank* in, SoundBank** found) {
+            return hashedOnly ? api::FindSoundByNameHashed(in, name, found) : api::FindSoundByName(in, name, hash, found);
+        };
+        SoundBank* found = nullptr;
+        index = find(nullptr, &found);
+        if (index < 0 || !found) index = find(bank, &found);
+        if (index < 0) {
+            ErrorPrintf("%s(%d) : Missing sound name %s.\n", kFile, hashedOnly ? 0x9A7 : 0x9BA, name);
+            return -1;
+        }
+        bank = found;
+    }
+
+    const int16_t soundCount = *reinterpret_cast<const int16_t*>(bank->header_0 + 0x16);
+    if (index < 0 || index >= soundCount) {
+        ErrorPrintf("%s(%d) : Unable to branch sound.\n", kFile, 0x9C3);
+        return -1;
+    }
+    if (!record[9]) valloc::SilenceInstanceVoices(s);
+    auto* sound = reinterpret_cast<const GrainList*>(static_cast<uint8_t*>(BankSoundTable(bank)) + index * 12);
+    const auto* desc = reinterpret_cast<const SoundDesc*>(sound);
+    if (desc->flags_6 & 8) {
+        hand::SoundInstance* victim = nullptr;
+        if (!CheckSoundInstanceLimit(desc, false, &victim)) return -1;
+        if (victim && victim != s) r26::StopInstance(victim, 1, 0, 1);
+    }
+    if (!sound->count_4) {
+        ErrorPrintf("%s(%d) : Attempt to branch sound with no grains.\n", kFile, 0x9DA);
+        return -1;
+    }
+
+    // Move the instance and its voices to the new sound's group.
+    if (hand::g_groupActiveCounts[s->group_10]) --hand::g_groupActiveCounts[s->group_10];
+    valloc::MoveInstanceVoicesToGroup(s, sound->group_1);
+    s->sound_54 = sound;
+    const int8_t volume = static_cast<int8_t>(sound->field_0);
+    s->baseVolume_11C = std::clamp(float(volume), 0.0f, 127.0f) / 127.0f;
+    int16_t pan;
+    std::memcpy(&pan, sound->pad_2, sizeof(pan));
+    int32_t degrees = pan % 360;
+    if (degrees < 0) degrees += 360;
+    s->userData_130 = uint32_t(degrees);  // NOTE: the allocation value at +0x130 is the sound's pan
+    s->group_10 = sound->group_1;
+    s->grainWait_234 = 0;
+    s->grain_236 = -1;  // the driver advances to grain 0
+    s->blockActive_238 = s->blockRemaining_23A = s->blockSkip_23C = 0;
+    s->bank_240 = bank;
+    ++hand::g_groupActiveCounts[s->group_10];
+    hand::QueueTreeVolumeUpdate(s);
+    hand::QueueTreeUpdate(s);
+    const auto* grains = static_cast<const uint8_t*>(BankSection20Item(bank, reinterpret_cast<const BankItem8*>(sound)));
+    return *reinterpret_cast<const int32_t*>(grains + 4);
+}
+
 // @func 0x006E1658 Ducker
 // Starts or releases a master volume ducker. The 24-bit operand points into the bank's
 // plugin-data section at a record { u16 id/flags, s16 source, word, amount, attack,
@@ -911,8 +1078,8 @@ int32_t Unsupported(Instance* s, const GrainList*, uint8_t* data) { return Unsup
 // not ported yet; they are reported as invalid.
 constexpr Handler kHandlers[0x34] = {
     NullTrace, nullptr, XrefTrace, XrefNum,                                   // 0x00
-    Lfo, nullptr, StopChildSound, Plugin,                       // 0x04
-    nullptr, nullptr, Ducker, Reverb,                                         // 0x08
+    Lfo, PlayChildSound, StopChildSound, Plugin,                // 0x04
+    BranchToChildSound, nullptr, Ducker, Reverb,                              // 0x08
     Unsupported, Unsupported, Unsupported, Unsupported,                       // 0x0C
     Unsupported, Unsupported, Unsupported, Unsupported,                       // 0x10
     Null, LoopStart, LoopEnd, LoopContinue,                                   // 0x14

@@ -686,6 +686,15 @@ void KeyOffInstanceVoices(SoundInstance* instance) {
     r8::ApiSynthUnlock();
 }
 
+void MoveInstanceVoicesToGroup(SoundInstance* instance, int8_t group) {
+    for (int32_t v = hand::FindNextOwnedVoice(instance, 0); v >= 0; v = hand::FindNextOwnedVoice(instance, v + 1)) {
+        VoiceSlot& slot = Slots()[v];
+        if (g_playingPerGroup[slot.group_A]) --g_playingPerGroup[slot.group_A];
+        slot.group_A = group;
+        ++g_playingPerGroup[slot.group_A];
+    }
+}
+
 // @func 0x006EA104 SilenceInstanceVoices
 void SilenceInstanceVoices(SoundInstance* instance) {
     r8::ApiSynthLock();

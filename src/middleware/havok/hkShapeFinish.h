@@ -135,6 +135,7 @@ void finishCachingShapePhantom(void* obj, int finishing);
 void finishSimpleShapePhantom(void* obj, int finishing);
 void finishBoundingVolumeData(void* obj, int finishing);
 void finishCollidable(void* obj, int finishing);
+void finishLinkedCollidable(void* obj, int finishing);
 void finishNullCollisionFilter(void* obj, int finishing);
 void finishGroupFilter(void* obj, int finishing);
 void finishCollisionFilterList(void* obj, int finishing);

@@ -62,20 +62,6 @@ void EightCounts::Init() {
     for (uint8_t& c : counts) c = 8;
 }
 
-// @func 0x0068A7F8 TargetMode::SetPointTarget
-void TargetMode::SetPointTarget(const Vec3& p) {
-    field_14 = 0;
-    mode_8 = 2;
-    point_5C = p;
-}
-
-// @func 0x0068A9EC TargetMode::SetDirectionTarget
-void TargetMode::SetDirectionTarget(const Vec3& d) {
-    field_14 = 0;
-    mode_8 = 3;
-    direction_68 = d;
-}
-
 // @func 0x0066DA54 Offset30::AddOffset
 void Offset30::AddOffset(const Vec3& d) {
     offset_30.x += d.x;
@@ -396,14 +382,17 @@ uint32_t BlockUsableSize(const void* p) {
 }  // namespace navpower::small2
 
 namespace navpower {
-// @func 0x006A5E50 Mover::ForwardSlot10
-bool Mover::ForwardSlot10() { return behaviours_2F4.active_18->Slot10(); }
-// @func 0x006A5E98 Mover::ForwardSlot11
-void Mover::ForwardSlot11() { behaviours_2F4.active_18->Slot11(); }
-// @func 0x006A5EDC Mover::ForwardSlot12
-void Mover::ForwardSlot12() { behaviours_2F4.active_18->Slot12(); }
-// @func 0x006A5F20 Mover::ForwardSlot13
-void Mover::ForwardSlot13() { behaviours_2F4.active_18->Slot13(); }
+// @func 0x006A5E50 Mover::CanEnterArea
+bool Mover::CanEnterArea(const area::Area* area) { return behaviours_2F4.active_18->CanEnterArea(area); }
+// @func 0x006A5E98 Mover::OnAreaChanged
+void Mover::OnAreaChanged(const small::Vec3& oldPos, const void* oldArea, const small::Vec3& newPos,
+                          const area::Area* newArea, const small::Vec3& edgeDir) {
+    behaviours_2F4.active_18->OnAreaChanged(oldPos, oldArea, newPos, newArea, edgeDir);
+}
+// @func 0x006A5EDC Mover::OnEdgeBlocked
+void Mover::OnEdgeBlocked(const small::Vec3& outward) { behaviours_2F4.active_18->OnEdgeBlocked(outward); }
+// @func 0x006A5F20 Mover::OnCornerStop
+void Mover::OnCornerStop(const small::Vec3& a, const small::Vec3& b) { behaviours_2F4.active_18->OnCornerStop(a, b); }
 }  // namespace navpower
 
 namespace navpower::small2 {

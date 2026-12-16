@@ -49,6 +49,13 @@ namespace hand { struct SoundInstance; }
 // True if another instance of `sound` may start; when the limit is reached and the sound
 // allows stealing, *victim receives the instance to replace.
 bool CheckSoundInstanceLimit(const SoundDesc* sound, bool includeChildren, hand::SoundInstance** victim);
+namespace hand { struct SoundParams; }
+// Starts sound `index` of `bank` as a new block-sound instance (voice group `group`, volume
+// 0..1, pan 0..359, user word at +0x21C): honours the sound's "stop others" (0x2),
+// instance-limit (0x8) flags, applies `params` and activates it on its first grain.
+// Returns the instance handle, 0 on failure.
+uint32_t PlayBankSound(SoundBank* bank, int32_t index, int8_t group, float volume, uint32_t pan,
+                       const hand::SoundParams* params, uint32_t userData);
 
 // Grain list of a bank item: count byte at +4, 8-byte grains in section 0x20.
 struct GrainList {

@@ -144,6 +144,23 @@ struct EntityExtendedListenersImage {
     }
 };
 
+// A struct whose only owned resource is one array at its start: hkBitField and
+// hkSetUint32 (32-bit words), the hkcdDynamicTree / hkcdStaticTree node storages
+// (32-byte nodes).
+template <int ElementBytes>
+struct LeadingArrayImage {
+    struct Element { std::uint8_t bytes[ElementBytes]; };
+    Array<Element> elements;
+};
+
+// hkpLinkedCollidable: the hkpCollidable (0x50 bytes) followed by its collision
+// entries (agent + partner, 8 bytes each).
+struct LinkedCollidableImage {
+    struct CollisionEntry { void* agentEntry; void* partner; };
+    std::uint8_t collidable[0x50];
+    Array<CollisionEntry> collisionEntries;   // +0x50
+};
+
 template <class Image>
 void destroyImage(void* obj)
 {
@@ -228,6 +245,19 @@ void cleanupCompressedMeshConvexPiece(void* obj)
 {
     destroyImage<CompressedMeshConvexPieceImage>(obj);
 }
+
+// @func 0x007C9F60 hkBitField::cleanupLoadedObject
+// @func 0x007CBE94 hkSetUint32::cleanupLoadedObject
+void cleanupWordArrayStruct(void* obj) { destroyImage<LeadingArrayImage<4>>(obj); }
+
+// @func 0x008F9C40 hkcdDynamicTree::DefaultTreePtrStorage::cleanupLoadedObject
+// @func 0x008FA308 hkcdDynamicTree::DynamicStoragePtr::cleanupLoadedObject
+// @func 0x008FB7D0 hkcdStaticTree::DefaultTreeStorage4::cleanupLoadedObject
+// @func 0x008FC08C hkcdStaticTree::DynamicStorage4::cleanupLoadedObject
+void cleanupTreeNodeStorage(void* obj) { destroyImage<LeadingArrayImage<32>>(obj); }
+
+// @func 0x0087DD7C hkpLinkedCollidable::cleanupLoadedObject
+void cleanupLinkedCollidable(void* obj) { destroyImage<LinkedCollidableImage>(obj); }
 
 // @func 0x00902B1C hkpEntity::ExtendedListeners::cleanupLoadedObject
 void cleanupEntityExtendedListeners(void* obj) { destroyImage<EntityExtendedListenersImage>(obj); }

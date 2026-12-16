@@ -543,9 +543,25 @@ struct hkpDeferredConstraintOwner {
     std::int32_t m_numConstraints;   // +0x20
     std::uint8_t pad24[0xC];
     void* m_lastConstraint;   // +0x30
+    std::uint8_t pad34[0x1C];
+    std::int32_t m_callbackRequestForAddConstraint;   // +0x50
+
+    // The parts of a constraint instance a callback request touches.
+    struct ConstraintInternalView {
+        std::uint8_t pad0[0x12];
+        std::uint8_t m_callbackRequest;   // +0x12
+    };
+    struct ConstraintInstanceView {
+        std::uint8_t pad0[0x30];
+        ConstraintInternalView* m_internal;   // +0x30 (null until the constraint is added)
+    };
 
     void addConstraint(void* constraint);
     void removeConstraint(void* constraint);
+    // hkpConstraintOwner::addCallbackRequest: a constraint already in the solver
+    // carries the request itself; one still waiting to be added leaves it with the
+    // owner for when it is.
+    void addCallbackRequest(ConstraintInstanceView* constraint, int request);
 };
 
 struct IslandFlags {
@@ -562,6 +578,24 @@ struct IslandOwner {
 
 struct hkpSimulationIsland {
     static void markEntity(IslandOwner* entity, std::uint8_t flags);
+};
+
+// hkpConstraintInfo: the solver resources a set of constraints needs.
+struct hkpConstraintInfo {
+    int m_maxSizeOfSchema;
+    int m_sizeOfSchemas;
+    int m_numSolverResults;
+    int m_numSolverElemTemps;
+};
+
+// hkpConstraintOwner as island merging sees it: its constraint info at +0x8.
+struct hkpConstraintOwnerInfo {
+    std::uint8_t header[0x8];
+    hkpConstraintInfo m_constraintInfo;   // +0x8
+
+    // Adds another owner's needs to this one's (largest schema, summed totals),
+    // as when two islands merge.
+    void mergeConstraintInfo(const hkpConstraintOwnerInfo& other);
 };
 
 struct hkpLinearParametricCurve {

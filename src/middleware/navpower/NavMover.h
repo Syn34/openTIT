@@ -23,6 +23,8 @@
 #include "middleware/navpower/NavMoverTypes.h"
 #include "middleware/navpower/NavRound23.h"
 
+namespace navpower::sap { struct Body; }
+
 namespace navpower {
 
 // The last movement request given to the mover (+0x3BC).
@@ -83,11 +85,8 @@ struct Mover {
     uint32_t replayId_140 = 0;
     bool agentFlag_144 = false;
     Mover* self_194 = nullptr;
-    r13::LinkTraversal* link_198 = nullptr;  // link being traversed, if any
-    uint32_t flockId_1A0 = 0;
-    // Facing request handed to the active behaviour (MoverFacing) and its point/direction.
-    int32_t facing_1A4 = kFaceDirectionOfTravel;
-    small::Vec3 facingPoint_1A8{};
+    // NOTE: +0x198 repulsor, +0x1A0 flock id and +0x1A4/+0x1A8 facing request belong to the
+    // agent part: agent_138.repulsor_60 / flockId_68 / facing_6C / facingPoint_70.
     // Follow-the-leader state (reset by StopFollowing).
     float followFrame_288[4] = {0, 0, 1, 0};
     int32_t followSlot_298 = -1;
@@ -180,6 +179,18 @@ struct Mover {
     // point, surface contact, facing and follow state, creates the route state (target pair)
     // on the tune's plan layer and, when the tune asks for ground probing, the ground probe.
     void ConstructAgent(api::Space* space, const replay::MoverTune* tune, uint32_t replayId);
+    // Agent part destructor: frees the ground probe and the route state, drops the leader
+    // reference, empties the surface point's scratch arrays and releases its area.
+    void DestroyAgent();
+
+    // Creates (enable) or destroys the mover's repulsor body. The body sits at the active
+    // behaviour's position with the mover's velocity, its radius is ten times the larger of
+    // the tune radius and the current context value, it tracks the mover's area and hands
+    // its state, motion and position to the mover.
+    void EnableRepulsor(bool enable);
+    // Repulsor body motion callback: a puppet passes the push to its behaviour; otherwise
+    // the mover slides over the nav surface and retargets to where it ended up.
+    void OnRepulsorMove(const small::Vec3& velocity, float dt);
 
     void SetDebugName(const char* name);
     // Client motion mode: the client reports the velocity and turn speed (degrees per
@@ -265,11 +276,12 @@ struct Mover {
     void SyncTimerWhenOverlapping(Mover& other);
     bool GetGoal(small3::GoalInfo* out) const;
     void NotifyTarget(void* target);
-    // Forwarders to the active behaviour (NOTE: purpose unknown, named by vtable slot).
-    bool ForwardSlot10();
-    void ForwardSlot11();
-    void ForwardSlot12();
-    void ForwardSlot13();
+    // Surface-slide notifications forwarded to the active behaviour (MoverBehaviour slots 10..13).
+    bool CanEnterArea(const area::Area* area);
+    void OnAreaChanged(const small::Vec3& oldPos, const void* oldArea, const small::Vec3& newPos,
+                       const area::Area* newArea, const small::Vec3& edgeDir);
+    void OnEdgeBlocked(const small::Vec3& outward);
+    void OnCornerStop(const small::Vec3& a, const small::Vec3& b);
     // Mode 1 only: true when the +0x2F8 behaviour reports slot 29 and the active behaviour's
     // position is within 15 radii of the start position.
     bool IsNearStartInModeOne();

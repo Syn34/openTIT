@@ -96,4 +96,29 @@ void ConvexListShape::getFirstVertex(Vector4& vertexOut) const
     m_childShapes[0]->getFirstVertex(vertexOut);
 }
 
+// @func 0x008A2708 hkpConvexListShape::castRay
+bool ConvexListShape::castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const
+{
+    ShapeKey hitKey = kInvalidShapeKey;
+    output.changeLevel(+1);
+    for (int i = 0; i < m_childShapes.size(); ++i)
+        if (m_childShapes[i]->castRay(input, output))
+            hitKey = ShapeKey(i);
+    output.changeLevel(-1);
+    if (hitKey != kInvalidShapeKey)
+        output.setKey(hitKey);
+    return hitKey != kInvalidShapeKey;
+}
+
+// @func 0x008A2A40 hkpConvexListShape::castRayWithCollector
+void ConvexListShape::castRayWithCollector(const ShapeRayCastInput& input, const CdBody& cdBody,
+                                           RayHitCollector& collector) const
+{
+    for (int i = 0; i < m_childShapes.size(); ++i) {
+        const ConvexShape* child = m_childShapes[i];
+        const CdBody childBody{child, ShapeKey(i), cdBody.m_motion, &cdBody};
+        child->castRayWithCollector(input, childBody, collector);
+    }
+}
+
 } // namespace hk

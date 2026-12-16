@@ -40,6 +40,9 @@ bool hostIsLittleEndian()
 // @func 0x00806314 _GLOBAL__I_hkStructureLayout (static init: HostLayoutRules byte order)
 const LayoutRules HostLayoutRules = {std::uint8_t(sizeof(void*)), std::uint8_t(hostIsLittleEndian() ? 1 : 0), 1, 1};
 
+// @func 0x008062A0 hkStructureLayout::hkStructureLayout
+StructureLayout::StructureLayout() : rules(HostLayoutRules) {}
+
 // Per-file hkBool switches (hkBool has a constructor, so even "= false" runs at start-up).
 // They gate optional debug behaviour in the files' larger routines; the port keeps them
 // off.

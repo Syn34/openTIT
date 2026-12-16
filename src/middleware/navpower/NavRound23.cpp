@@ -19,6 +19,8 @@
 #include "middleware/navpower/NavLocked.h"
 #include "middleware/navpower/NavReplay.h"
 #include "middleware/navpower/NavAreaReplay.h"
+#include "middleware/navpower/NavTune.h"
+#include "middleware/navpower/NavEdgeWalk.h"
 
 namespace navpower::r23 {
 
@@ -367,6 +369,84 @@ WeakProxy* AcquireWeakProxy(WeakTarget* target) {
 }
 
 uint32_t g_staleTargetStamp = 0xFFFFFFFFu;
+float g_targetPairDefault = 0.0f;
+const uint8_t g_defaultTargetFlags[3] = {0, 0, 0};
+
+// @func 0x00644878 TargetPair::TargetPair
+TargetPair::TargetPair(navpower::Space* space, uint32_t layer, const replay::PathSpec& spec, const uint8_t flags[3])
+    : version_0(g_staleTargetStamp),
+      space_4(space),
+      graphs_8(space->Graphs()->table_4),
+      layer_C(layer),
+      graphStamp_10(g_staleTargetStamp),
+      pathSpec_14(spec),
+      filterStamp_34(g_staleTargetStamp),
+      flags_38{flags[0], flags[1], flags[2]},
+      stamp_3C(g_staleTargetStamp),
+      first_40{small::g_defaultVector, nullptr, g_staleTargetStamp},
+      second_54{small::g_defaultVector, nullptr, g_staleTargetStamp},
+      resolvedPoint_68(small::g_defaultVector),
+      resolvedArea_74(nullptr),
+      resolvedStamp_78(g_staleTargetStamp),
+      pointStamp_7C(g_staleTargetStamp),
+      areaStamp_80(g_staleTargetStamp),
+      resolvedSecondPoint_84(small::g_defaultVector),
+      resolvedSecondArea_90(nullptr),
+      secondStamp_94(g_staleTargetStamp),
+      pathStamp_D8(g_staleTargetStamp),
+      field_EC(0),
+      field_100(0),
+      mode_104(2),
+      value_108(g_targetPairDefault),
+      flag_10C(0),
+      flag_10D(0),
+      pathGraphVersion_110(0) {
+    list_98.category = pathAreas_A8.category = pathSteps_B8.category = r13::g_wordArrayCategory;
+    pathLinks_C8.category = list_DC.category = list_F0.category = r13::g_wordArrayCategory;
+}
+
+// @func 0x00649004 TargetPair::~TargetPair
+TargetPair::~TargetPair() {
+    list_F0.Release();
+    list_DC.Release();
+    // Path links and steps hold counted link references (dropped last entry first).
+    for (int32_t i = pathLinks_C8.count - 1; i >= 0; --i) {
+        if (refs::RefBlock* block = pathLinks_C8.data[i].link_0) refs::DropReference(block);
+        pathLinks_C8.data[i].link_0 = nullptr;
+    }
+    pathLinks_C8.Release();
+    for (int32_t i = pathSteps_B8.count - 1; i >= 0; --i) {
+        if (refs::RefBlock* block = pathSteps_B8.data[i].link_28) refs::DropReference(block);
+        pathSteps_B8.data[i].link_28 = nullptr;
+    }
+    pathSteps_B8.Release();
+    // Each path area also counts a user in a sequence word.
+    // NOTE: view of the path area record: the counter word sits at +0x28.
+    struct PathAreaRecord {
+        uint8_t pad_0[0x28];
+        util::SequenceWord users_28;
+    };
+    for (int32_t i = pathAreas_A8.count - 1; i >= 0; --i) {
+        WeakProxy* proxy = pathAreas_A8.data[i];
+        if (!proxy) continue;
+        if (proxy->target_0) reinterpret_cast<PathAreaRecord*>(proxy->target_0)->users_28.Decrement();
+        ReleaseWeakProxy(proxy);
+        pathAreas_A8.data[i] = nullptr;
+    }
+    pathAreas_A8.Release();
+    list_98.Release();
+    for (WeakProxy** proxy : {&resolvedSecondArea_90, &resolvedArea_74, &second_54.object_C, &first_40.object_C}) {
+        if (*proxy) ReleaseWeakProxy(*proxy);
+        *proxy = nullptr;
+    }
+}
+
+// @func 0x00644B3C TargetPair::SetFlags
+void TargetPair::SetFlags(const uint8_t flags[3]) {
+    if (std::memcmp(flags, flags_38, 3) == 0) return;
+    std::memcpy(flags_38, flags, 3);
+    stamp_3C = ++version_0;
+}
 
 void TargetPair::Set(TrackedTarget& target, const Vec3& point, WeakTarget* object) {
     if (target.stamp_10 != g_staleTargetStamp) {
@@ -472,7 +552,7 @@ void FindPlaneExitEdge(const area::Area& area, const Plane& plane, spatial::Area
 uint32_t g_behaviourCategory = 0;
 
 // @func 0x0068E6C8 WalkerBehavior::WalkerBehavior
-WalkerBehavior::WalkerBehavior(const uint8_t* start, WalkerOwner* owner) : owner_4(owner) {
+WalkerBehavior::WalkerBehavior(const uint8_t* start, BehaviourAgent* agent) : agent_4(agent) {
     Vec3 startPos;
     std::memcpy(&startPos, start + 0x30, sizeof(startPos));
     startPos_8 = startPos;
@@ -482,13 +562,81 @@ WalkerBehavior::WalkerBehavior(const uint8_t* start, WalkerOwner* owner) : owner
     list_5C.category = list_244.category = list_254.category = g_behaviourCategory;
     list_2B4.category = list_2C4.category = g_behaviourCategory;
     range_9C.Init();
-    if (owner_4->link_60) owner_4->link_60->field_70 = 0;
+    if (agent_4->repulsor_60) agent_4->repulsor_60->field_70 = 0;
+}
+
+// @func 0x0068DDCC WalkerBehavior::SetState
+void WalkerBehavior::SetState(int32_t state) {
+    BehaviourAgent& agent = *agent_4;
+    SurfaceContact& contact = agent.contact_7C;
+    if (agent.facing_6C == kFaceDirectionOfTravel || agent.facing_6C == kFaceStrictlyDirectionOfTravel) {
+        switch (state) {
+            case 1: {
+                static const small3::Mat44 kIdentity{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
+                const small3::Mat44& frame = frames_58 ? frames_58->frames_BE8[frames_58->current_1368] : kIdentity;
+                contact.FacePoint(small3::TransformPoint(frame, field_30));
+                velocity_14 = {0, 0, 0};
+                break;
+            }
+            case 2:
+                if (agent.facing_6C == kFaceDirectionOfTravel)
+                    contact.FaceDirectionOfTravel();
+                else
+                    contact.FaceStrictlyDirectionOfTravel();
+                break;
+            case 3: {
+                Vec3 dir;
+                const bool circular = agent.tune_4->useCircularApproach_B4 && !range_9C.enabled_8 &&
+                                      range_9C.checkFacing_A && !flag_240;
+                if (circular) {
+                    dir = field_88;
+                } else {
+                    small3::Mat44 m;
+                    contact.TransformAt(Position(), m);
+                    dir = {m.m[0][0], m.m[0][1], m.m[0][2]};
+                }
+                contact.FaceFixedDirection(dir);
+                break;
+            }
+            default: break;
+        }
+    }
+
+    if (state_120 == 4) flags_13C[0] = flags_13C[1] = 0;
+    if (state == 4) {
+        contact.FaceFixedDirection(field_88);
+    } else if (state == 2) {
+        flag_151 = 1;
+        flag_164 = 0;
+        field_154 = 0.0f;
+        if (state_120 != 2 && state_120 != 3) {
+            flag_150 = 1;
+            field_214 = 0.0f;
+        }
+    }
+    field_21C = 0.0f;
+    flag_240 = 0;
+    field_220 = 0.0f;
+    field_224 = -1.0f;
+    field_228 = {0, 0, 0};
+    state_120 = state;
+    field_234 = 0.0f;
+    field_238 = 0.0f;
+    field_23C = -1.0f;
+}
+
+// @func 0x0068E080 WalkerBehavior::BeginArrival
+void WalkerBehavior::BeginArrival() {
+    flags_128[0] = 1;
+    flags_128[1] = 0;
+    flag_164 = 1;
+    SetState(3);
 }
 
 // @func 0x0068EA70 NewWalkerBehavior
-WalkerBehavior* NewWalkerBehavior(const uint8_t* start, WalkerOwner* owner) {
+WalkerBehavior* NewWalkerBehavior(const uint8_t* start, BehaviourAgent* agent) {
     void* mem = r8::Memory().Allocate(sizeof(WalkerBehavior), g_behaviourCategory);
-    return new (mem) WalkerBehavior(start, owner);
+    return new (mem) WalkerBehavior(start, agent);
 }
 
 // @func 0x0066EEB8 QuatFromMatrix
@@ -613,6 +761,34 @@ void SurfaceContact::FaceDirection(const Vec3& dirIn) {
 
 // @func 0x0068C2C8 SurfaceContact::FaceDirectionCopy
 void SurfaceContact::FaceDirectionCopy(Vec3 dir) { FaceDirection(dir); }
+
+// @func 0x0068A7E0 SurfaceContact::FaceDirectionOfTravel
+void SurfaceContact::FaceDirectionOfTravel() { facingMode_8 = kFaceDirectionOfTravel; }
+
+// @func 0x0068A7EC SurfaceContact::FaceStrictlyDirectionOfTravel
+void SurfaceContact::FaceStrictlyDirectionOfTravel() { facingMode_8 = kFaceStrictlyDirectionOfTravel; }
+
+// @func 0x0068A7F8 SurfaceContact::FacePoint
+void SurfaceContact::FacePoint(const Vec3& point) {
+    field_14 = 0;
+    facingMode_8 = kFaceTargetPos;
+    facingPoint_5C = point;
+}
+
+// @func 0x0068A9EC SurfaceContact::FaceFixedDirection
+void SurfaceContact::FaceFixedDirection(const Vec3& dir) {
+    field_14 = 0;
+    facingMode_8 = kFaceDirection;
+    facingDir_68 = dir;
+}
+
+// @func 0x0068A828 SurfaceContact::TransformAt
+void SurfaceContact::TransformAt(const Vec3& origin, small3::Mat44& out) const {
+    out = orientation_90;
+    out.m[3][0] = origin.x;
+    out.m[3][1] = origin.y;
+    out.m[3][2] = origin.z;
+}
 
 // @func 0x0068BF90 SurfaceContact::SetArea
 void SurfaceContact::SetArea(const area::Area* area) {
@@ -933,7 +1109,7 @@ namespace navpower::api {
 void NavigatorSettings::Start() {
     r23::RegisterNavigatorReplayDecoder();
     constraintSolver_2C = false;
-    field_14 = field_18 = field_1C = field_20 = 0;
+    field_14 = nextNavigatorId_18 = field_1C = field_20 = 0;
     navigatorCount_24 = repulsorCount_28 = 0;
 }
 
@@ -982,7 +1158,7 @@ void BehaviourSlots::SetMode(int32_t mode, const small3::Mat44& start, area::Are
     switch (mode) {
         case kWalker:
             active_18 = walker_4 =
-                NewWalkerBehavior(reinterpret_cast<const uint8_t*>(&start), reinterpret_cast<WalkerOwner*>(agent));
+                NewWalkerBehavior(reinterpret_cast<const uint8_t*>(&start), agent);
             break;
         case kMoveInDirection: active_18 = moveInDirection_8 = NewMoveInDirectionBehavior(start, area, agent); break;
         case kJumping:
@@ -1306,7 +1482,235 @@ void SurfacePoint::Set(const Vec3& point, area::Area* area) {
     if (area_10 && area_10 != proxy) ReleaseWeakProxy(area_10);
     if (area_10 == proxy) --proxy->holders_4;  // already held: keep a single reference
     area_10 = proxy;
-    field_28 = 0;
+    edgeMode_28 = 0;
+}
+
+namespace {
+// Appends a pointer to a surface point's scratch array (capacity 1, then doubling).
+void PushPointer(SurfacePoint::Array& array, const void* value) {
+    if (array.count == array.capacity) {
+        const int32_t capacity = array.capacity ? array.capacity * 2 : 1;
+        auto* grown = static_cast<const void**>(
+            r8::Memory().Allocate(static_cast<uint32_t>(capacity * sizeof(void*)), array.category));
+        if (array.count > 0) std::memcpy(grown, array.data, array.count * sizeof(void*));
+        r8::Memory().Free(array.data);
+        array.data = grown;
+        array.capacity = capacity;
+    }
+    static_cast<const void**>(array.data)[array.count++] = value;
+}
+void ClearArray(SurfacePoint::Array& array) {
+    array.count = 0;
+    r8::Memory().Free(array.data);
+    array.capacity = 0;
+    array.data = nullptr;
+}
+}  // namespace
+
+namespace {
+Vec3 Sub(const Vec3& a, const Vec3& b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+bool Contains(const SurfacePoint::Array& array, const void* value) {
+    const auto* items = static_cast<const void* const*>(array.data);
+    return std::find(items, items + array.count, value) != items + array.count;
+}
+void PushUnique(SurfacePoint::Array& array, const void* value) {
+    if (!Contains(array, value)) PushPointer(array, value);
+}
+const area::Area* NeighbourAcross(const area::Area* area, int32_t edge) {
+    return reinterpret_cast<const area::Area*>(static_cast<uintptr_t>(area->Edges()[edge].link_0));
+}
+Vec3 AreaNormal(const area::Area* area) {
+    return reinterpret_cast<const r13::AreaPolygon*>(area)->ComputeNormal();
+}
+small3::PolygonEdgeRef OppositeAreaEdge(const area::Area* area, int32_t edge) {
+    return small3::OppositeEdge({reinterpret_cast<const small3::Polygon*>(area), edge});
+}
+const void* EdgeKey(const area::Area* area, int32_t edge) { return area ? &area->Edges()[edge] : nullptr; }
+int32_t Wrap(int32_t index, const area::Area* area) {
+    const int32_t count = static_cast<int32_t>(area->EdgeCount());
+    if (index < 0) return count - 1;
+    return index >= count ? 0 : index;
+}
+}  // namespace
+
+const area::Area* SurfacePoint::CurrentArea() const {
+    return area_10 ? reinterpret_cast<const area::Area*>(area_10->target_0) : nullptr;
+}
+
+void SurfacePoint::BindArea(const area::Area* area) {
+    // NOTE: the area record's first word is its weak proxy slot.
+    WeakProxy* proxy = area ? AcquireWeakProxy(reinterpret_cast<WeakTarget*>(const_cast<area::Area*>(area))) : nullptr;
+    if (area_10 && area_10 != proxy) ReleaseWeakProxy(area_10);
+    if (proxy && area_10 == proxy) --proxy->holders_4;  // already held: keep a single reference
+    area_10 = proxy;
+}
+
+// @func 0x006D0C24 SurfacePoint::EnterArea
+void SurfacePoint::EnterArea(const area::Area* area, const Vec3& edgeDir) {
+    const void* oldArea = area_10 ? area_10->target_0 : nullptr;
+    const Vec3 oldPos = position_4;
+    BindArea(area);
+    if (area) normal_14 = AreaNormal(area);
+
+    // Snap onto the crossed edge as the new area sees it, then onto the new area's plane.
+    const small3::PolygonEdgeRef edge = OppositeAreaEdge(edgeArea_20, field_24);
+    if (edge.polygon) {
+        const auto* other = reinterpret_cast<const area::Area*>(edge.polygon);
+        const Vec3& a = other->Corner(static_cast<uint32_t>(edge.index));
+        const Vec3& b = other->Corner(static_cast<uint32_t>(Wrap(edge.index + 1, other)));
+        const Vec3 ab = Sub(b, a);
+        float t = Dot(Sub(position_4, a), ab) / (Dot(ab, ab) + 1.0842022e-19f);
+        t = std::clamp(t, 0.0f, 1.0f);
+        position_4 = Added(a, Scaled(ab, t));
+    }
+    if (area) {
+        const float height = Dot(Sub(position_4, area->center_10), normal_14);
+        position_4 = Sub(position_4, Scaled(normal_14, height));
+    }
+    if (owner_4C) static_cast<Mover*>(owner_4C)->OnAreaChanged(oldPos, oldArea, position_4, area, edgeDir);
+}
+
+bool SurfacePoint::CanCross(const area::Area* neighbour) {
+    if (!neighbour || Contains(first_2C, neighbour)) return false;
+    return owner_4C && static_cast<Mover*>(owner_4C)->CanEnterArea(neighbour);
+}
+
+void SurfacePoint::CrossInto(Vec3& velocity, const area::Area* neighbour, const Vec3& edgeDir) {
+    velocity = r13::ReframeAroundAxis(velocity, edgeDir, normal_14, AreaNormal(neighbour));
+    EnterArea(neighbour, edgeDir);
+    PushUnique(first_2C, neighbour);
+}
+
+// Free movement inside the current area until the displacement is used up or an edge is hit.
+float SurfacePoint::SlideFree(Vec3& velocity, float dt, const Vec3& displacement, float speed) {
+    Vec3 hit{};
+    edgewalk::EdgeRef exit{edgeArea_20, field_24};
+    if (!edgewalk::FindExitEdge(position_4, displacement, CurrentArea(), normal_14, hit, exit)) {
+        position_4 = Added(position_4, displacement);
+        return 0.0f;
+    }
+    edgeArea_20 = exit.area;
+    field_24 = exit.edge;
+    const float travelled = std::sqrt(Dot(Sub(hit, position_4), Sub(hit, position_4)));
+    position_4 = hit;
+    const float timeLeft = (speed * dt - travelled) / speed;
+
+    const Vec3 dir = NormalizedOrZero(Sub(edgeArea_20->Corner(static_cast<uint32_t>(Wrap(field_24 + 1, edgeArea_20))),
+                                          edgeArea_20->Corner(static_cast<uint32_t>(field_24))));
+    const void* edgeKey = EdgeKey(edgeArea_20, field_24);
+    // An edge already slid along in this slide is not crossed again.
+    if (!Contains(second_3C, edgeKey)) {
+        const area::Area* neighbour = NeighbourAcross(edgeArea_20, field_24);
+        if (CanCross(neighbour)) {
+            CrossInto(velocity, neighbour, dir);
+            return timeLeft;
+        }
+    }
+    // Blocked: keep only the velocity along the edge and slide along it from now on.
+    velocity = Scaled(dir, Dot(dir, velocity));
+    PushUnique(second_3C, edgeKey);
+    edgeMode_28 = 1;
+    return timeLeft;
+}
+
+float SurfacePoint::TurnCorner(Vec3& velocity, float dt, const Vec3& edgeDir, float along, float toCorner,
+                               bool forward) {
+    const area::Area* area = edgeArea_20;
+    const int32_t corner = forward ? Wrap(field_24 + 1, area) : field_24;
+    position_4 = area->Corner(static_cast<uint32_t>(corner));
+    field_24 = Wrap(field_24 + (forward ? 1 : -1), area);
+
+    const area::Area* neighbour = NeighbourAcross(area, field_24);
+    const bool cross = CanCross(neighbour);
+    const Vec3 next = Sub(area->Corner(static_cast<uint32_t>(Wrap(field_24 + 1, area))),
+                          area->Corner(static_cast<uint32_t>(field_24)));
+    if (Dot(next, edgeDir) < 0.0f) {
+        // The border folds back: stop in the corner on the previous edge.
+        field_24 = Wrap(field_24 + (forward ? -1 : 1), area);
+        velocity = {};
+        if (owner_4C) {
+            if (forward)
+                static_cast<Mover*>(owner_4C)->OnCornerStop(Scaled(edgeDir, -1.0f), next);
+            else
+                static_cast<Mover*>(owner_4C)->OnCornerStop(edgeDir, Scaled(next, -1.0f));
+        }
+        return 0.0f;
+    }
+    PushUnique(second_3C, EdgeKey(area, field_24));
+    if (cross) {
+        CrossInto(velocity, neighbour, NormalizedOrZero(next));
+        // Keep sliding along the same edge, now seen from the new area.
+        const small3::PolygonEdgeRef opposite = OppositeAreaEdge(edgeArea_20, field_24);
+        edgeArea_20 = reinterpret_cast<const area::Area*>(opposite.polygon);
+        field_24 = opposite.index;
+        PushUnique(second_3C, EdgeKey(edgeArea_20, field_24));
+    }
+    if (forward ? toCorner < 0.0f : toCorner > 0.0f) return dt;
+    return dt * (along - toCorner) / along;
+}
+
+// Movement while blocked against edge edgeArea_20/field_24.
+float SurfacePoint::SlideAlongEdge(Vec3& velocity, float dt, const Vec3& displacement, float speed) {
+    const Vec3& a = edgeArea_20->Corner(static_cast<uint32_t>(field_24));
+    const Vec3& b = edgeArea_20->Corner(static_cast<uint32_t>(Wrap(field_24 + 1, edgeArea_20)));
+    const Vec3 dir = NormalizedOrZero(Sub(b, a));
+    const Vec3 outward = NormalizedOrZero(Cross(dir, normal_14));
+    if (Dot(displacement, outward) < -1e-4f * speed) {
+        edgeMode_28 = 0;  // moving away from the edge: free movement again
+        return dt;
+    }
+    const area::Area* neighbour = NeighbourAcross(edgeArea_20, field_24);
+    if (CanCross(neighbour)) {
+        CrossInto(velocity, neighbour, dir);
+        edgeMode_28 = 0;
+        return dt;
+    }
+    if (owner_4C) static_cast<Mover*>(owner_4C)->OnEdgeBlocked(outward);
+    velocity = Scaled(dir, Dot(dir, velocity));
+    if (std::sqrt(Dot(velocity, velocity)) < 1e-10f) {
+        velocity = {};
+        return 0.0f;
+    }
+    const float along = Dot(displacement, dir);
+    if (along > 0.0f) {
+        const float toB = Dot(Sub(b, position_4), dir);
+        if (along < toB && toB > 0.0f) {
+            position_4 = Added(position_4, Scaled(dir, along));
+            return 0.0f;
+        }
+        return TurnCorner(velocity, dt, dir, along, toB, true);
+    }
+    const float toA = Dot(Sub(a, position_4), dir);
+    if (along > toA && toA < 0.0f) {
+        position_4 = Added(position_4, Scaled(dir, along));
+        return 0.0f;
+    }
+    return TurnCorner(velocity, dt, dir, along, toA, false);
+}
+
+// @func 0x006D10A8 SurfacePoint::SlideStep
+float SurfacePoint::SlideStep(Vec3& velocity, float dt) {
+    const Vec3 displacement = Scaled(velocity, dt);
+    const float speed = std::sqrt(Dot(velocity, velocity));
+    if (edgeMode_28 == 0) return SlideFree(velocity, dt, displacement, speed);
+    return SlideAlongEdge(velocity, dt, displacement, speed);
+}
+
+// @func 0x006D2ED4 SurfacePoint::Slide
+void SurfacePoint::Slide(const Vec3& velocity, float dt) {
+    ClearArray(first_2C);
+    ClearArray(second_3C);
+    PushPointer(first_2C, area_10 ? area_10->target_0 : nullptr);
+    if (edgeMode_28 == 1)
+        PushPointer(second_3C, edgeArea_20 ? &edgeArea_20->Edges()[field_24] : nullptr);
+
+    Vec3 v = velocity;
+    for (int step = 0; step < 10 && dt > 0.0f; ++step) {
+        const float along = Dot(v, normal_14);
+        v = {v.x - normal_14.x * along, v.y - normal_14.y * along, v.z - normal_14.z * along};
+        if (std::sqrt(Dot(v, v)) < 1e-10f) return;
+        dt = SlideStep(v, dt);
+    }
 }
 
 // @func 0x00A71360 KeyedMinHeap::UpdateKey
@@ -1671,8 +2075,8 @@ bool TargetPair::CachedPathValid(const area::Area* firstArea, const area::Area* 
     };
     const uint32_t linkMask = reinterpret_cast<const spatial::RegionFilter*>(&filter_14)->linkMask_C;
     for (int32_t i = 0; i < pathLinks_C8.count; ++i) {
-        const auto* proxy = reinterpret_cast<const WeakProxy*>(uintptr_t(pathLinks_C8.data[i].w[0]));
-        const auto* link = proxy ? reinterpret_cast<const Link*>(proxy->target_0) : nullptr;
+        const refs::RefBlock* block = pathLinks_C8.data[i].link_0;
+        const auto* link = block ? reinterpret_cast<const Link*>(block->object_0) : nullptr;
         if (!link) return false;
         if (!(link->flags_2C & 0x80000000u) || (link->flags_2C & 0x30000000u)) return false;
         if (!(link->owner_30->kinds_2C & linkMask)) return false;
@@ -1772,6 +2176,42 @@ bool NavigatorGoal::GoalAreaNormal(Vec3* out) {
 
 bool g_recordNavigatorTrails = false;
 
+// @func 0x006C324C NavigatorGoal::NavigatorGoal
+NavigatorGoal::NavigatorGoal(navpower::Space* space, const Vec3& pos, const replay::NavigatorTune& tune)
+    : position_14(pos),
+      requestedPos_20(pos),
+      resolvedTarget_2C(pos),
+      requestedTarget_38(pos),
+      previousPos_44{},
+      velocity_50{},
+      tune_5C(tune),
+      body_A8(nullptr),
+      targets_B0(space, tune.planLayer, tune.pathSpec, g_defaultTargetFlags) {
+    space_8 = space;
+    list_1C8.category = r8::g_quadCategory;
+    replayId_C = api::System().parts_8->navigators_C->nextNavigatorId_18++;
+    tune::ValidateNavigatorTune(&tune_5C);
+    const uint8_t flags[3] = {1, 1, 0};
+    targets_B0.SetFlags(flags);
+    SetBodyEnabled(true);
+    targets_B0.SetFirst(requestedPos_20, nullptr);
+    position_14 = *targets_B0.ResolvedFirstPoint();
+    if (body_A8) body_A8->SetPosition(position_14);
+}
+
+// @func 0x006C4948 NavigatorGoal::~NavigatorGoal
+// @func 0x006C4840 NavigatorGoal::~NavigatorGoal  (deleting destructor)
+NavigatorGoal::~NavigatorGoal() {
+    SetBodyEnabled(false);
+    if (trail_1E4) r8::Memory().Free(trail_1E4);
+    trail_1E4 = nullptr;
+    list_1C8.Release();
+    // targets_B0 is destroyed by the member destructor.
+    if (buffer_10) r8::Memory().Free(buffer_10);
+}
+
+void NavigatorGoal::operator delete(void* p) { r8::Memory().Free(p); }
+
 // @func 0x006C2760 NavigatorGoal::SetBodyEnabled
 void NavigatorGoal::SetBodyEnabled(bool enable) {
     if (!enable) {
@@ -1786,7 +2226,7 @@ void NavigatorGoal::SetBodyEnabled(bool enable) {
     // blockage flags (the tune's field names may be swapped).
     body_A8 = ::new (mem) sap::Body(const_cast<area::Space*>(space_8), position_14, small::g_defaultVector,
                                     Vec3{tune_5C.radius, halfCushion, halfCushion}, tune_5C.detectionRadius,
-                                    tune_5C.repulsorBlockageFlags, tune_5C.repulsorIdentityFlags, 0);
+                                    tune_5C.repulsorBlockageFlags, tune_5C.repulsorIdentityFlags, nullptr);
     body_A8->bulk_34 = tune_5C.bulk;
     // The navigator answers for the body: always active, moved and positioned by it.
     body_A8->state_60 = [](void* user, uint32_t* out) { small::ReportBusy(user, reinterpret_cast<int*>(out)); };
@@ -1998,6 +2438,17 @@ bool PlayMoverReplayPosRecords() {
     return g_shutdownCallbacks->ReadRecord(replay::kCategoryMover, 0x2E, nullptr);
 }
 
+// @func 0x00684B98 MoverRegistry::RemoveMover
+void MoverRegistry::RemoveMover(const Mover* mover) {
+    auto removeAll = [mover](Mover** data, int32_t& count) {
+        count = static_cast<int32_t>(std::remove(data, data + count, mover) - data);
+    };
+    removeAll(movers_8, moverCount_C);
+    removeAll(lists_20->first_4.data, lists_20->first_4.count);
+    removeAll(lists_20->second_18.data, lists_20->second_18.count);
+    --api::System().parts_8->movers_10->moverCount_24;
+}
+
 // @func 0x006844BC MoverRegistry::MeasureDeviation
 void MoverRegistry::MeasureDeviation(const MoverPositionList& records) {
     float maxDistance = 0.0f;
@@ -2061,6 +2512,30 @@ void ShapeSnapshot::Capture(ShapeSource& source, float value) {
     int32_t count = 0;
     source.GetPoints(&points, &count);
     for (int32_t i = 0; i < count; ++i) points_C[count_CC++] = points[i];  // NOTE: no bound check, as in the original
+}
+
+// @func 0x006C0E54 CreateNavigator
+NavigatorGoal* CreateNavigator(const spaces::SharedRef& space, const Vec3& worldPos, const replay::NavigatorTune* tune) {
+    api::NavLock lock;
+    api::NavigatorSettings* settings = api::System().parts_8->navigators_C;
+    replay::LogCreateNavigator(reinterpret_cast<replay::SpaceHandle>(&space), settings->nextNavigatorId_18, &worldPos,
+                               tune);
+    auto* spaceObj = const_cast<navpower::Space*>(spaces::SpaceOf(space));
+    if (!spaceObj) {
+        ++settings->nextNavigatorId_18;  // the id is used up all the same
+        return nullptr;
+    }
+    const Vec3 local = small3::TransformPoint(spaceObj->transform_7C, worldPos);
+    void* mem = r8::Memory().Allocate(sizeof(NavigatorGoal), r8::g_quadCategory);
+    auto* navigator = ::new (mem) NavigatorGoal(spaceObj, local, *tune);
+    // NOTE: the navigator module of the space is used as its navigator registry.
+    reinterpret_cast<small3::RegistryB*>(spaceObj->Module(navpower::kNavigatorModule))->Register(navigator);
+    return navigator;
+}
+
+// @func 0x006C0FF8 CreateNavigatorInDefaultSpace
+NavigatorGoal* CreateNavigatorInDefaultSpace(const Vec3& worldPos, const replay::NavigatorTune* tune) {
+    return CreateNavigator(spaces::DefaultSpaceFor("CreateNavigator"), worldPos, tune);
 }
 
 }  // namespace navpower::r23

@@ -39,6 +39,11 @@ public:
     void getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const override;
     int calcSizeForSpu(const CalcSizeForSpuInput& input, int spuBufferSizeLeft) const override;
     float getMaximumProjection(const Vector4& direction) const override;
+    // The ray is moved into the child's frame; a hit's normal is rotated back and the
+    // key below this shape is 0 (its only child).
+    bool castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const override;
+    void castRayWithCollector(const ShapeRayCastInput& input, const CdBody& cdBody,
+                              RayHitCollector& collector) const override;
 
     const Shape* m_childShape = nullptr;          // +0x14
     mutable int m_childShapeSizeForSpu = 0;       // +0x18
@@ -76,6 +81,10 @@ public:
     void getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const override;
     void castRayWithCollector(const ShapeRayCastInput& input, const CdBody& cdBody,
                               RayHitCollector& collector) const override;
+    // Hits only rays that cross the plane from its front to its back, inside the
+    // plane's bounding box. NOTE: like the console, the hit replaces the output
+    // without comparing it with the fraction already there.
+    bool castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const override;
     // Per sphere: the plane normal and, in w, the distance of the sphere's surface.
     void collideSpheres(const CollideSpheresInput& input, Vector4* outputArray) const;
 
@@ -149,6 +158,8 @@ class SampledHeightFieldDefaults {
 public:
     float getHeightAt(int x, int z) const;
     bool getTriangleFlip() const;
+    // The base class has no sphere test of its own: it only reports that.
+    void collideSpheres(const PlaneShape::CollideSpheresInput& input, Vector4* outputArray) const;
 };
 
 // hkHeightFieldRayForwardingCollector: hands the height field's hits (normals in the
@@ -218,6 +229,10 @@ class MultiSphereShape {
 public:
     static constexpr int kMaxSpheres = 8;
     const Vector4* getCollisionSpheres(Vector4* buffer) const;
+    // The nearest entry into any sphere, for rays that start outside it and move
+    // towards it; replaces the output only when closer (key: invalid, the spheres
+    // are not children).
+    bool castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const;
 
     int m_numSpheres = 0;              // +0x10
     Vector4 m_spheres[kMaxSpheres];    // +0x20
@@ -609,6 +624,10 @@ public:
     void getColors(Vector4& diffuse, Vector4& ambient, Vector4& specular, Vector4& emissive) const;
     void setColors(const Vector4& diffuse, const Vector4& ambient, const Vector4& specular,
                    const Vector4& emissive);
+    // Memory materials take any vertex format and buffer as they are: the format is
+    // copied (returns 0, HK_SUCCESS) and the buffer shared (one more reference).
+    int createCompatibleVertexFormat(const struct VertexFormat& format, struct VertexFormat& formatOut) const;
+    ReferencedObject* createCompatibleVertexBuffer(ReferencedObject* buffer) const;
 
     Vector4 m_diffuseColor;    // +0x20
     Vector4 m_ambientColor;    // +0x30
@@ -704,6 +723,11 @@ struct LinkedCollidable {
         const LinkedCollidable* partner = nullptr;
     };
     std::vector<CollisionEntry> m_collisionEntries;   // +0x50
+
+    // The console has a checked and an unchecked ("non-deterministic order") copy.
+    // @func 0x0086704C hkpLinkedCollidable::getCollisionEntries
+    // @func 0x00867058 hkpLinkedCollidable::getCollisionEntriesNonDeterministic
+    std::vector<CollisionEntry>& getCollisionEntries() { return m_collisionEntries; }
 };
 void* findAgent(const LinkedCollidable& a, const LinkedCollidable& b);
 

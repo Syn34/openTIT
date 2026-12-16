@@ -25,6 +25,7 @@
 #include "sly/game/hud/HudManager.h"
 #include "sly/levels/ai/AIController.h"
 #include "ape/world/ApeObj.h"
+#include "sly/components/ComponentHooks.h"
 
 #include <algorithm>
 #include <cmath>
@@ -692,8 +693,8 @@ bool BvpFighter::OnMessage(const Message& message)
         field_99 = false;
         field_98 = false;
         field_9D = false;
-        field_78 = 0;
-        field_7C = 0;
+        progress = 0.0f;
+        prevProgress = 0.0f;
         field_9E = false;
         field_A1 = true;
     }
@@ -929,7 +930,9 @@ ape::Vec3 FlatDirection(const ape::Vec3& v)
     return flat;
 }
 
-// The actor's frame with a new position.
+// The actor's frame with a new position (an out-of-line helper taking the
+// fighter on the console).
+// @func 0x0077ADF8 MoveActorTo
 void MoveActorTo(WorldObject* actor, const ape::Vec3& position)
 {
     ape::Matrix34 frame;
@@ -1107,6 +1110,296 @@ void BvpBentley::ReadInput()
     superPressed = PadPressed(pad, kButtonSuper);
     for (int axis = 0; axis < 4; ++axis)
         stick[axis] = PadAxis(pad, axis);
+}
+
+namespace {
+
+constexpr uint32_t kScript_Dodge = 0xE6EF7E00u;
+constexpr uint32_t kScript_SuperHit = 0x86049B32u;
+// Hit scripts of the attacks: state + kScript_AttackHitBase (states 4-6).
+constexpr uint32_t kScript_AttackHitBase = 0xCF9ECF69u;
+constexpr uint32_t kScript_HeavyHit = 0xFAC1D657u;   // extra script of the third attack
+constexpr float kAnyAngle = 360.0f;
+constexpr float kTurnRateAfterAttack = 0.05f;
+constexpr int32_t kCamMode_StickTurn = 2;
+
+// Timing of one of Bentley's combo attacks, in fractions of its clip.
+struct BentleyAttackTiming {
+    float telegraph;     // the opponent is warned (may dodge) from here
+    float window;        // the hit lands when the clip passes this
+    float damage;        // handed to the opponent's TakeHit
+    float inputStart;    // a press between start and end queues the next attack
+    float inputEnd;
+    float breakAt;       // a queued attack starts from here
+};
+
+BentleyAttackTiming AttackTiming(int state)
+{
+    switch (state) {
+    case BvpBentley::kState_Attack1:
+        return {g_bvpBenTelegraphAttack1, g_bvpBenWindowAttack1, g_bvpBenAttackDamage1,
+                g_bvpBenInputStartAttack1, g_bvpBenInputEndAttack1, g_bvpBenBreakAttack1};
+    case BvpBentley::kState_Attack2:
+        return {g_bvpBenTelegraphAttack2, g_bvpBenWindowAttack2, g_bvpBenAttackDamage2,
+                g_bvpBenInputStartAttack2, g_bvpBenInputEndAttack2, g_bvpBenBreakAttack2};
+    default:   // the last attack of the combo cannot be chained
+        return {g_bvpBenTelegraphAttack3, g_bvpBenWindowAttack3, g_bvpBenAttackDamage3, 0.0f, 1.0f, 1.0f};
+    }
+}
+
+ape::ApeRefCounted* ActorScriptObject(WorldObject* actor)
+{
+    return components::WorldObjectScriptRef(reinterpret_cast<entity::Entity*>(actor)->object);
+}
+
+// The opponent recovers from a heavy hit.
+void ReleaseOpponent(BvpFighter* opponent)
+{
+    opponent->heavyHit = false;
+    opponent->field_A0 = false;
+}
+
+} // namespace
+
+// @func 0x003AD270 BvpBentley::OnMessage
+// Bentley's fight states (updates only): the power regenerates (not during
+// the super move) and is shown on the HUD meter; the turn rate approaches
+// its target. Idle / walk wait for a dodge (power), an attack or the super
+// move (power). The dodge plays its clip and can be chained after
+// DodgeCutoff. The three combo attacks warn the opponent at the telegraph
+// point, hit it once when the clip passes the window (damage radius and
+// angle), queue the next attack from presses inside the input window and
+// start it at the break point; the super move hits within the super radius
+// and switches the camera to the super framing and back. Hit reacts, the
+// hockey fight shot / success / failure clips. Every update ends with the
+// root motion (scaled by the state's move scale), the turn towards the
+// opponent (or the right stick in camera mode 2), staying inside the arena
+// and killing the battle's enemies Bentley runs into.
+bool BvpBentley::OnMessage(const Message& message)
+{
+    if (!BvpFighter::OnMessage(message))
+        return false;
+    reach = g_bvpBentleyCollisionRadius;
+    if (message.type != kMsg_Update)
+        return true;
+    const float dt = message.dt;
+    ReadInput();
+
+    // Power and turning.
+    const int entryState = GetState(0);
+    if (entryState != kState_SuperAttack)
+        power += dt * g_bvpBentleyPowerRegen;
+    power = ape::Clamp(power, 0.0f, 1.0f);
+    auto* victimEntity = reinterpret_cast<entity::Entity*>(victim);
+    hud::SetSecondFillOf(victimEntity && victimEntity->HasTypeBit(1) ? victimEntity : nullptr, power);
+    turnRate.Update(dt);
+    if (turnRate.rate != g_bvpBentleyTurnSpeedDelta)
+        turnRate.rate = g_bvpBentleyTurnSpeedDelta;
+
+    // Leaves for another state; the update runs again in it.
+    auto go = [this](int state) {
+        SetState(0, state);
+        return false;
+    };
+    // The idle / walk choices; true when a new state was entered.
+    auto chooseAction = [this]() {
+        if (HasDodgePower())
+            return SetState(0, kState_Dodge), true;
+        if (field_9B)
+            return SetState(0, kState_Attack1), true;
+        if (HasSuperMovePower())
+            return SetState(0, kState_SuperAttack), true;
+        return false;
+    };
+    auto finishAction = [this]() {
+        ChooseMove();
+        return false;
+    };
+
+    float moveScale = 1.0f;
+    const int state = GetState(0);
+    switch (state) {
+    case kState_Idle:
+        if (FramesInState(0) == 0)
+            PlayIdle();
+        if (chooseAction())
+            return false;
+        if (stick[0] * stick[0] + stick[1] * stick[1] != 0.0f)
+            return go(kState_Walk);
+        break;
+
+    case kState_Walk:
+        if (stick[0] * stick[0] + stick[1] * stick[1] == 0.0f)
+            return go(kState_Idle);
+        PlayWalk();
+        if (chooseAction())
+            return false;
+        moveScale = g_bvpBentleyMoveScale;
+        break;
+
+    case kState_Dodge:
+        if (FramesInState(0) == 0) {
+            PlayDodge();
+            StartObjectScript(kScript_Dodge, nullptr, 0, true);
+            power -= g_bvpBentleyDodgePowerCost;
+        }
+        progress = ClipProgress();
+        if (progress >= g_bvpBentleyDodgeCutoff && chooseAction())
+            return false;
+        UpdateClipDone();
+        if (clipDone)
+            return finishAction();
+        break;
+
+    case kState_Attack1:
+    case kState_Attack2:
+    case kState_Attack3: {
+        if (FramesInState(0) == 0)
+            PlayAttack(uint32_t(state - kState_Attack1));
+        if (HasSuperMovePower()) {
+            opponent->field_A0 = true;
+            return go(kState_SuperAttack);
+        }
+        prevProgress = progress;
+        progress = ClipProgress();
+        const float previous = prevProgress;
+        const float current = progress;
+        const BentleyAttackTiming timing = AttackTiming(state);
+        if (current >= timing.telegraph && current < timing.window &&
+            CanHitOpponent(g_bvpBentleyTelegraphRadius, kAnyAngle))
+            opponent->UpdateExtra();
+        if (previous <= timing.window && current >= timing.window && !field_9D &&
+            CanHit(g_bvpBentleyDamageRadius, g_bvpBentleyDamageAngle, EntityPosition(opponent->actor))) {
+            if (opponent->TakeHit(timing.damage, true, state - kState_Attack1)) {
+                StartObjectScript(uint32_t(state) + kScript_AttackHitBase, ActorScriptObject(actor), 0, true);
+                if (GetState(0) == kState_Attack3)
+                    StartObjectScript(kScript_HeavyHit, nullptr, 0, true);
+            }
+            field_9D = true;
+        }
+        if (field_9B && !field_9E && state < kState_Attack3 && current >= timing.inputStart &&
+            current <= timing.inputEnd)
+            field_9E = true;
+        if (field_9E && current >= timing.breakAt)
+            field_99 = true;
+        if (field_99) {
+            // The queued attack follows (after the last one: idle).
+            if (field_9D)
+                FaceOpponent();
+            if (state == kState_Attack3) {
+                ReleaseOpponent(opponent);
+                return go(kState_Idle);
+            }
+            SetState(0, state + 1);
+            if (!field_9D)
+                field_A1 = false;
+            return false;
+        }
+        if (ActorClipFinished(actor)) {
+            clipDone = true;
+            ReleaseOpponent(opponent);
+            turnRate.current = kTurnRateAfterAttack;
+            return finishAction();
+        }
+        if (state == kState_Attack3 && current >= g_bvpBenRecoveryAttack3)
+            ReleaseOpponent(opponent);
+        moveScale = state == kState_Attack1   ? g_bvpBenLAttack1MoveScale
+                  : state == kState_Attack2   ? g_bvpBenLAttack2MoveScale
+                                              : g_bvpBenHAttack1MoveScale;
+        break;
+    }
+
+    case kState_SuperAttack: {
+        if (FramesInState(0) == 0) {
+            const ape::Vec3 at = EntityPosition(actor);
+            MoveActorTo(actor, {at.x, 0.0f, at.z, 0.0f});
+            PlaySuperAttack();
+            power -= g_bvpBentleySuperMovePowerCost;
+        }
+        prevProgress = progress;
+        progress = ClipProgress();
+        const float previous = prevProgress;
+        const float current = progress;
+        const float window = g_bvpBenWindowSuperAttack1;
+        if (previous <= window && current >= window && !field_9D &&
+            CanHit(g_bvpBentleyDamageRadiusSuper, kAnyAngle, EntityPosition(opponent->actor)) &&
+            opponent->TakeHit(g_bvpBenSuperAttackDamage1, true, 2)) {
+            StartObjectScript(kScript_SuperHit, ActorScriptObject(actor), 0, true);
+            field_9D = true;
+        }
+        const float cameraIn = g_bvpCamSuperAnimTransitionInAlpha;
+        if (previous <= cameraIn && current >= cameraIn && !field_9D)
+            battle->SetSuperCamera(false);
+        else if (previous >= g_bvpCamSuperAnimTransitionOutAlpha)
+            battle->SetDefaultCamera(false);
+        const float recovery = g_bvpBenRecoverySuperAttack;
+        if (previous <= recovery && current >= recovery)
+            ReleaseOpponent(opponent);
+        if (ActorClipFinished(actor)) {
+            clipDone = true;
+            ChooseMove();
+            ReleaseOpponent(opponent);
+            return false;
+        }
+        break;
+    }
+
+    case kState_HitReact:
+        if (FramesInState(0) == 0) {
+            const ape::Vec3 at = EntityPosition(actor);
+            MoveActorTo(actor, {at.x, 0.0f, at.z, 0.0f});
+            PlayHitReact();
+            if (g_bvpEnableBentleyDmg)
+                DamageVictim(reactTime);
+        }
+        if (ActorClipFinished(actor)) {
+            clipDone = true;
+            if (!heavyHit)
+                return finishAction();
+        }
+        break;
+
+    case kState_HockeyShot:
+        if (FramesInState(0) == 0)
+            PlayHockeyFightShot();
+        break;
+
+    case kState_HockeySuccess:
+    case kState_HockeyFailure:
+        if (FramesInState(0) == 0) {
+            if (state == kState_HockeySuccess)
+                PlayHockeyFightSuccess();
+            else
+                PlayHockeyFightFailure();
+        }
+        if (ActorClipFinished(actor)) {
+            clipDone = true;
+            return finishAction();
+        }
+        break;
+
+    default:
+        break;
+    }
+
+    // -- movement shared by every state ----------------------------------------
+    ApplyRootMotion(dt, moveScale);
+    if (int32_t(g_bvpCamMode) != kCamMode_StickTurn) {
+        if (field_A1)
+            TurnToOpponent(dt, turnRate.current);
+    } else {
+        const float turn = std::fabs(stick[2]);
+        if (turn != 0.0f) {
+            const ape::Matrix34 frame = EntityTransform(actor);
+            const ape::Vec3 side = stick[2] < 0.0f ? frame.xAxis
+                                                   : ape::Vec3{-frame.xAxis.x, -frame.xAxis.y, -frame.xAxis.z, 0.0f};
+            TurnTowards(side, g_bvpBentleyTurnSpeed * turn);
+        }
+    }
+    if (GetState(0) != kState_HockeyShot)
+        KeepInArena(g_bvpBattlefieldRadius, battle->centre);
+    DamageNearbyEnemies(g_bvpBentleyCollisionRadius);
+    return true;
 }
 
 // ---------------------------------------------------------------------------

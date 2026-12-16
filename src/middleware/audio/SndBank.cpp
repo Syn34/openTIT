@@ -7,6 +7,9 @@
 #include "middleware/audio/SndLog.h"
 #include "middleware/audio/SndRound8.h"
 #include "middleware/audio/SndVoices.h"
+#include "middleware/audio/SndRound26.h"
+
+#include <cstdio>
 
 namespace snd {
 
@@ -413,6 +416,71 @@ SoundBank* SndBankLoadFromMem(void* file) {
         return nullptr;
     }
     return RegisterBankInMemory(file);
+}
+
+}  // namespace snd
+
+namespace snd {
+
+// @func 0x006D8E28 PlayBankSound
+uint32_t PlayBankSound(SoundBank* bank, int32_t index, int8_t group, float volume, uint32_t pan,
+                       const hand::SoundParams* params, uint32_t userData) {
+    if (!bank || index < 0 || index >= reinterpret_cast<const api::BankHeader*>(bank)->soundCount_16 || volume > 1.0f || volume < 0.0f ||
+        pan > 359 || !params) {
+        InvalidParameter(0x49E);
+        return 0;
+    }
+    auto* sound = reinterpret_cast<SoundDesc*>(static_cast<uint8_t*>(BankSoundTable(bank)) + index * 12);
+    const auto* grains = reinterpret_cast<const GrainList*>(sound);
+    if (grains->count_4 == 0) {
+        char bankName[9] = "Unknown";
+        char soundName[128] = "Unknown";
+        if (reinterpret_cast<const api::BankHeader*>(bank)->flags_8 & 0x100)
+            std::snprintf(bankName, 8, "%s", static_cast<const char*>(BankSection38Data(bank)));
+        api::GetSoundName(bank, static_cast<int16_t>(index), soundName);
+        ErrorPrintf("%s(%d) : Attempt to play sound with no grains. (Bank: \"%s\", Sound: \"%s\")\n",
+                    "src/common/blocksnd.cpp", 0x4B3, bankName, soundName);
+        return 0;
+    }
+
+    r8::ApiSynthLock();
+    if (reinterpret_cast<const api::BankHeader*>(bank)->flags_8 & 0x400) {  // NOTE: bank is being unloaded
+        r8::ApiSynthUnlock();
+        return 0;
+    }
+    if (sound->flags_6 & 0x2) r26::StopAllInstancesOfSound(sound, 0, 1);
+    const uint32_t instanceFlags = (sound->flags_6 & 0x4) ? 0x10000u : 0u;
+    if (sound->flags_6 & 0x8) {
+        hand::SoundInstance* victim = nullptr;
+        if (!CheckSoundInstanceLimit(sound, !(params->mask & 0x80000000u), &victim)) {
+            r8::ApiSynthUnlock();
+            return 0;
+        }
+        if (victim) r26::StopInstance(victim, 1, 0, 1);
+    }
+    hand::SoundInstance* s = hand::AllocateInstance(hand::g_blockSounds, 0x100, 5, 0x24C, sound, instanceFlags,
+                                                    volume, pan, group);
+    if (!s) {
+        r8::ApiSynthUnlock();
+        return 0;
+    }
+    s->grainFlags_23E = 0;
+    hand::ApplySoundParams(s, params);
+
+    const uint8_t* firstGrain = At(bank, bank->section20Offset_20 + grains->offset_8);
+    s->bank_240 = bank;
+    s->parentSound_244 = sound;
+    s->grain_236 = 0;
+    s->blockActive_238 = s->blockRemaining_23A = s->blockSkip_23C = 0;
+    s->grainWait_234 = static_cast<uint16_t>(*reinterpret_cast<const uint32_t*>(firstGrain + 4) + 1);
+    s->streamChild_248 = nullptr;
+    if (sound->flags_6 & 0x2000) s->flags_4 |= 0x80000;
+    if (sound->flags_6 & 0x4000) s->flags_4 |= 0x100000;
+    s->streamUserData_21C = userData;
+    hand::ActivateInstance(s);
+    const uint32_t handle = s->handle_0;
+    r8::ApiSynthUnlock();
+    return handle;
 }
 
 }  // namespace snd

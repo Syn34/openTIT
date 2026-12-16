@@ -22,6 +22,8 @@ public:
 
     // hkTypeInfo cleanup for a table loaded from a packfile: releases its blocks.
     static void cleanupLoadedObject(void* table);
+    // hkTypeInfo cleanup of one loaded bucket: frees the overflow blocks behind it.
+    static void cleanupLoadedBlock(void* block);
 
 private:
     // Frees the overflow chain that hangs off `block` (not `block` itself).

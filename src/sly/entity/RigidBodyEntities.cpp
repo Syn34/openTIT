@@ -2094,6 +2094,79 @@ void CompoundEntity::OnStep(const void* event)
     contactCounts.PushBack(1);
 }
 
+namespace {
+// The AI listener of the shooter's enemies (definition 0x659234F5).
+// NOTE: only these fields are known; names from use.
+struct ShooterEnemyListenerView {
+    uint8_t pad[0x160];
+    int32_t state;       // +0x160 6: blown up by a bomb
+    int32_t busy;        // +0x164 a running sequence: bombs leave it alone
+    uint8_t pad168[0x10];
+    uint8_t blownUp;     // +0x178
+};
+} // namespace
+
+// @func 0x00172BD0 CompoundEntity::DropBomb
+// Sets a bomb off: its effect script (holding the Bentley's object), one
+// bomb fewer, and a category 3 knockback hit (fire reaction, 20 damage,
+// upwards) on every entity whose body lies within 20 units, except the
+// Bentley and the other player's. Shooter enemies are flagged as blown up
+// first; a bomb stops at the first one busy with a sequence.
+void CompoundEntity::DropBomb()
+{
+    constexpr uint32_t kScript_Bomb = 0xFAA7E201u;
+    constexpr uint32_t kVar_Bentley = 0x0027469Eu;
+    constexpr uint32_t kReaction_Fire = 0x0020EE36u;
+    constexpr uint32_t kDef_ShooterEnemy = 0x659234F5u;
+    constexpr float kRadius = 20.0f;
+    constexpr float kDamage = 20.0f;
+    constexpr uint32_t kType_Physical = 0x2;   // typeBits[0] bit 1
+
+    if (ape::ApeAnimScriptInstance* script = ape::ApeAnimScriptInstance::Create(kScript_Bomb)) {
+        script->SetRemoveWhenFinished(true);
+        ape::ApeAnimScriptVar* var = script->FindVar(kVar_Bentley);
+        if (var && var->GetType() == ape::AnimScriptVarType::Object)
+            static_cast<ape::ApeAnimScriptObjectVar*>(var)->SetSceneObject(object);
+        script->Update(1.0f / 60.0f);
+    }
+    SetBombs(bombs - 1);
+
+    const ape::Vec3 centre = Position();
+    EntityHitRecord hit{};
+    hit.SetKnockback(this, kReaction_Fire, 0, false, {0.0f, 1.0f, 0.0f, 0.0f}, kDamage, 0.0f);
+
+    Entity* otherBentley = nullptr;
+    if (g_game->localPlayerCount != 1)
+        otherBentley = g_game->players[1 - playerIndex].character;
+
+    const ape::Vec3 lo = {centre.x - kRadius, centre.y - kRadius, centre.z - kRadius, 0.0f};
+    const ape::Vec3 hi = {centre.x + kRadius, centre.y + kRadius, centre.z + kRadius, 0.0f};
+    physics::WorldObject* found[128];
+    const int count = physics::QueryAabbObjects(lo, hi, found, 128, false);
+    for (int i = 0; i < count; ++i) {
+        if (found[i]->Type() != physics::ObjectType::Body)
+            continue;
+        const auto* body = static_cast<const physics::Body*>(found[i]);
+        Entity* owner = physics::OwnerEntity(body);
+        if (!owner || !(owner->typeBits[0] & kType_Physical) || owner == this || owner == otherBentley)
+            continue;
+        const ape::Vec3& at = body->Position();
+        const float dx = at.x - centre.x, dy = at.y - centre.y, dz = at.z - centre.z;
+        const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+        if (distance <= 0.0f || distance >= kRadius)
+            continue;
+        if (owner->def && owner->def->nameHash == kDef_ShooterEnemy) {
+            if (auto* ai = reinterpret_cast<ShooterEnemyListenerView*>(owner->listener)) {
+                if (ai->busy)
+                    return;
+                ai->state = 6;
+                ai->blownUp = 1;
+            }
+        }
+        static_cast<ScriptedEntity*>(owner)->OnHitCategory3(hit);
+    }
+}
+
 // @func 0x00173208 CompoundEntity::UpdateScalePulse
 void CompoundEntity::UpdateScalePulse(float dt)
 {

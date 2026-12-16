@@ -823,6 +823,8 @@ void destroyAndFreeMonitorStreamColorTable(void* obj) { destroyAndFreeImage<Moni
 void destroyBlobMeshShape(void* obj) { destroyImage<BlobMeshShapeImage>(obj); }
 // @func 0x00856060 hkxBlobMeshShape::~hkxBlobMeshShape (deleting)
 void destroyAndFreeBlobMeshShape(void* obj) { destroyAndFreeImage<BlobMeshShapeImage>(obj); }
+// @func 0x00855D38 hkxBlobMeshShape::setName
+void setBlobMeshShapeName(void* obj, const char* name) { static_cast<BlobMeshShapeImage*>(obj)->name = name; }
 
 namespace {
 // hkSimpleLocalFrame: its transform, child frames (counted), parent (not counted),
@@ -1275,9 +1277,11 @@ struct KeyframedRigidMotionImage {
 // @func 0x00924128 hkpKeyframedRigidMotion::~hkpKeyframedRigidMotion
 // @func 0x0092418C hkpKeyframedRigidMotion::~hkpKeyframedRigidMotion (base object copy)
 // @func 0x00923C58 hkpFixedRigidMotion::~hkpFixedRigidMotion (adds nothing to the keyframed motion)
+// @func 0x00903CCC hkpMaxSizeMotion::~hkpMaxSizeMotion (adds nothing either)
 void destroyKeyframedRigidMotion(void* obj) { destroyImage<KeyframedRigidMotionImage>(obj); }
 // @func 0x009241F0 hkpKeyframedRigidMotion::~hkpKeyframedRigidMotion (deleting)
 // @func 0x00923DC0 hkpFixedRigidMotion::~hkpFixedRigidMotion (deleting)
+// @func 0x00903A74 hkpMaxSizeMotion::~hkpMaxSizeMotion (deleting)
 void destroyAndFreeKeyframedRigidMotion(void* obj) { destroyAndFreeImage<KeyframedRigidMotionImage>(obj); }
 
 // Owns: counted reference at 0xC0.

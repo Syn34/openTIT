@@ -176,7 +176,7 @@ SpaceNavigators* NavigatorModuleOf(Space* space) {
 // Creates a body at `position` with box half extent `radius`, adds its box to the space's
 // broadphase, gives it the next serial number and registers it with the navigator module.
 Body::Body(Space* space, const small::Vec3& position, const small::Vec3& velocity, const small::Vec3& extent,
-           float radius, uint32_t identityFlags, uint32_t blockageFlags, uint32_t field58)
+           float radius, uint32_t identityFlags, uint32_t blockageFlags, const void* handle)
     : space_8(space),
       axes_C(nullptr),
       position_10(position),
@@ -188,7 +188,7 @@ Body::Body(Space* space, const small::Vec3& position, const small::Vec3& velocit
       blockageFlags_44(blockageFlags),
       radius_48(radius),
       radius_4C(radius),
-      field_58(field58) {
+      handle_58(handle) {
     const float bounds[6] = {position.x - radius, position.y - radius, position.z - radius,
                              position.x + radius, position.y + radius, position.z + radius};
     SpaceNavigators* module = NavigatorModuleOf(space);
@@ -200,22 +200,16 @@ Body::Body(Space* space, const small::Vec3& position, const small::Vec3& velocit
 
 // @func 0x006CBDDC Body::~Body
 // @func 0x006CBED0 Body::~Body  (deleting destructor)
-// Leaves the broadphase and the navigator module and drops the link reference.
+// Leaves the broadphase and the navigator module and drops the area reference.
 Body::~Body() {
     if (box_54) {
         RemoveBox(*axes_C, box_54);
         box_54 = nullptr;
     }
     NavigatorModuleOf(space_8)->UnregisterBody(this);
-    if (BodyLink* link = link_50) {
-        if (--link->count_4 == 0) {
-            if (link->slot_0) {
-                *link->slot_0 = nullptr;
-                link->slot_0 = nullptr;
-            }
-            r8::Memory().Free(link);
-        }
-        link_50 = nullptr;
+    if (area_50) {
+        r23::ReleaseWeakProxy(area_50);
+        area_50 = nullptr;
     }
 }
 

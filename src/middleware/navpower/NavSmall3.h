@@ -178,14 +178,6 @@ struct BlockStack {
     void Pop();
 };
 
-// Three-byte key with a change counter: assigning a different key bumps the counter.
-struct VersionedKey {
-    uint32_t version_0;
-    uint8_t key_38[3];
-    uint32_t keyVersion_3C;
-    void Set(const uint8_t key[3]);
-};
-
 // Affine 4x4 built from three axes and a translation (w = 0,0,0,1).
 struct Mat44 {
     float m[4][4];
@@ -391,12 +383,6 @@ struct Segment {
 bool SegmentsCoincide(const Segment& a, const Segment& b, float tolerance);
 
 // Object carrying a 4x4 transform at +0x90; produces a copy with a new origin.
-struct TransformHolder {
-    uint8_t header[0x90];
-    Mat44 transform_90;
-    void TransformAt(const Vec3& origin, Mat44& out) const;
-};
-
 // Moves the matrix origin along its own axes by `v` (row 3 += v * rows 0..2).
 void TranslateLocal(Mat44& m, const Vec3& v);
 

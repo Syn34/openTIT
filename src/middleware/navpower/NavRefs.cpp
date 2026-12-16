@@ -193,13 +193,16 @@ DetachingHolderF2C3A0::~DetachingHolderF2C3A0() = default;
 
 namespace navpower {
 
-// @func 0x006A1DE4 MoverForwarder::Slot10
-bool MoverForwarder::Slot10() { return mover_4C->ForwardSlot10(); }
-// @func 0x006A1DBC MoverForwarder::Slot11
-void MoverForwarder::Slot11() { mover_4C->ForwardSlot11(); }
-// @func 0x006A1D94 MoverForwarder::Slot12
-void MoverForwarder::Slot12() { mover_4C->ForwardSlot12(); }
-// @func 0x006A1D6C MoverForwarder::Slot13
-void MoverForwarder::Slot13() { mover_4C->ForwardSlot13(); }
+// @func 0x006A1DE4 MoverForwarder::CanEnterArea
+bool MoverForwarder::CanEnterArea(const area::Area* area) { return mover_4C->CanEnterArea(area); }
+// @func 0x006A1DBC MoverForwarder::OnAreaChanged
+void MoverForwarder::OnAreaChanged(const small::Vec3& oldPos, const void* oldArea, const small::Vec3& newPos,
+                                   const area::Area* newArea, const small::Vec3& edgeDir) {
+    mover_4C->OnAreaChanged(oldPos, oldArea, newPos, newArea, edgeDir);
+}
+// @func 0x006A1D94 MoverForwarder::OnEdgeBlocked
+void MoverForwarder::OnEdgeBlocked(const small::Vec3& outward) { mover_4C->OnEdgeBlocked(outward); }
+// @func 0x006A1D6C MoverForwarder::OnCornerStop
+void MoverForwarder::OnCornerStop(const small::Vec3& a, const small::Vec3& b) { mover_4C->OnCornerStop(a, b); }
 
 }  // namespace navpower

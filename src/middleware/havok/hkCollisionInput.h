@@ -10,7 +10,12 @@ namespace hk {
 
 struct CdBody;
 class CdPointCollector;
+class CdBodyPairCollector;
 struct LinearCastCollisionInput;
+struct CollisionInput;
+class CollisionAgent;
+class ContactMgr;
+class CollisionFilter;
 
 struct CollisionDispatcher {
     // A static (agent-less) linear cast of body A along the input's path against B:
@@ -19,7 +24,18 @@ struct CollisionDispatcher {
     using LinearCastFunc = void (*)(const CdBody& a, const CdBody& b, const LinearCastCollisionInput& input,
                                     CdPointCollector& castCollector, CdPointCollector* startCollector);
     // The agent entry points registered for one pair of agent types.
+    // Builds the agent for a new pair (hkpCollisionAgent create function).
+    using CreateFunc = CollisionAgent* (*)(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                           ContactMgr* contactMgr);
+    // Agent-less overlap / closest-point queries.
+    using GetPenetrationsFunc = void (*)(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                         CdBodyPairCollector& collector);
+    using GetClosestPointsFunc = void (*)(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                          CdPointCollector& collector);
     struct AgentFuncs {
+        CreateFunc create = nullptr;
+        GetPenetrationsFunc getPenetrations = nullptr;
+        GetClosestPointsFunc getClosestPoints = nullptr;
         LinearCastFunc linearCast = nullptr;
     };
     static constexpr int kMaxAgentTypes = 35;
@@ -39,12 +55,23 @@ struct CollisionDispatcher {
     std::uint32_t m_hasAlternateType[kMaxShapeTypes] = {};   // +0x110
 
     // Agent table: the pair of shape types picks an agent type, which picks the funcs.
-    std::uint8_t m_agent2Types[kMaxAgentTypes][kMaxAgentTypes] = {};
+    std::uint8_t m_agent2Types[kMaxAgentTypes][kMaxAgentTypes] = {};       // +0x1A0
+    // The table used when the input asks for predictive agents.
+    std::uint8_t m_agent2TypesPred[kMaxAgentTypes][kMaxAgentTypes] = {};   // +0x660
     AgentFuncs m_agent2Func[kMaxAgent2Types];
 
     LinearCastFunc getLinearCastFunc(std::uint8_t typeA, std::uint8_t typeB) const
     {
         return m_agent2Func[m_agent2Types[typeA][typeB]].linearCast;
+    }
+    const AgentFuncs& funcsFor(std::uint8_t typeA, std::uint8_t typeB) const
+    {
+        return m_agent2Func[m_agent2Types[typeA][typeB]];
+    }
+    CreateFunc getCreateFunc(std::uint8_t typeA, std::uint8_t typeB, bool predictive) const
+    {
+        const std::uint8_t agentType = predictive ? m_agent2TypesPred[typeA][typeB] : m_agent2Types[typeA][typeB];
+        return m_agent2Func[agentType].create;
     }
 
     // Whether agent registration checks its tables (turned off while the default
@@ -61,6 +88,10 @@ struct CollisionDispatcher {
 
 struct CollisionInput {
     const CollisionDispatcher* m_dispatcher = nullptr;
+    // The world's filter; its shape-collection part decides which children collide.
+    const CollisionFilter* m_filter = nullptr;
+    float m_tolerance = 0.0f;                  // +0x40 the distance closest points look within
+    bool m_createPredictiveAgents = false;   // +0x70
 };
 
 // hkpLinearCastCollisionInput: the cast path of body A (world space).

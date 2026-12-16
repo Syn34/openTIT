@@ -136,6 +136,13 @@ public:
         kWord_Finishable  = 1u << 6,
         kWord_Held        = 1u << 5,
     };
+    // Drops the attack being performed: not attacking, phase 0.
+    // @func 0x0074C42C CombatComponent::StopAttack
+    void StopAttack()
+    {
+        field_28 &= ~(kWord_Attacking | (0xFFu << 17));
+        field_88[0] = nullptr;
+    }
     uint32_t Phase() const { return (field_28 >> 17) & 0xFF; }
     void SetPhase(uint32_t phase) { field_28 = (field_28 & ~(0xFFu << 17)) | (phase << 17); }
     uint32_t QueuedKind() const { return (field_28 >> 25) & 7; }

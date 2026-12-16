@@ -11,6 +11,8 @@
 #include "middleware/navpower/NavMover.h"
 #include "middleware/navpower/NavRound8.h"
 #include "middleware/navpower/NavSmall2.h"
+#include "middleware/navpower/NavSweepPrune.h"
+#include "middleware/navpower/NavRound23.h"
 #include "middleware/navpower/NavTune.h"
 
 namespace navpower::r13 {
@@ -99,7 +101,7 @@ void Mover::ApplySwapToDefaultJump(const float* initialSpeed) {
 // @func 0x006A5F64 Mover::GetPos
 small::Vec3 MoverGetPos(const Mover* mover) {
     if (!mover) return small::g_defaultVector;
-    if (mover->behaviours_2F4.mode_0 == kMoverModeCustomLink && mover->link_198) return mover->link_198->pos_10;
+    if (mover->behaviours_2F4.mode_0 == kMoverModeCustomLink && mover->agent_138.repulsor_60) return mover->agent_138.repulsor_60->position_10;
     if (mover->behaviours_2F4.mode_0 == kMoverModePuppet) return mover->behaviours_2F4.puppet_14->Position();
     return mover->agent_138.point_10.position_4;
 }
@@ -404,7 +406,7 @@ void DestroyHeapBufferTriple(HeapBufferTriple** slot) {
 // @func 0x00A79140 VirtualOriginBehavior::TransformAtOrigin
 void VirtualOriginBehavior::TransformAtOrigin(small3::Mat44& out) const {
     const small::Vec3 origin = Origin();
-    agent_4->motion_7C.holder.TransformAt(origin, out);
+    agent_4->contact_7C.TransformAt(origin, out);
 }
 
 // @func 0x00A7910C AgentRuleBehavior::Accepts

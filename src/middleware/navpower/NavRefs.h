@@ -142,19 +142,24 @@ public:
 
 }  // namespace navpower::refs
 
+namespace navpower::small { struct Vec3; }
+namespace navpower::area { struct Area; }
+
 namespace navpower {
 
 struct Mover;
 
 // Interface object (vtable 0x00F2C6C8) whose four methods forward to the mover it is bound
-// to (+0x4C). NOTE: the method purposes are unknown; they are named by the mover's slots.
+// to (+0x4C): the surface-slide notifications of SurfacePoint::SlideStep. In the port the
+// surface point calls the mover directly; this class documents the original indirection.
 class MoverForwarder {
 public:
     virtual ~MoverForwarder() = default;
-    bool Slot10();
-    void Slot11();
-    void Slot12();
-    void Slot13();
+    bool CanEnterArea(const area::Area* area);
+    void OnAreaChanged(const small::Vec3& oldPos, const void* oldArea, const small::Vec3& newPos,
+                       const area::Area* newArea, const small::Vec3& edgeDir);
+    void OnEdgeBlocked(const small::Vec3& outward);
+    void OnCornerStop(const small::Vec3& a, const small::Vec3& b);
 
     Mover* mover_4C = nullptr;
 };

@@ -1,5 +1,6 @@
 // Child-forwarding collision agents and contact managers; see hkCollisionAgents.h.
 #include "middleware/havok/hkCollisionAgents.h"
+#include "middleware/havok/hkPairCollisionFilter.h"
 
 namespace hk {
 
@@ -123,6 +124,80 @@ void SymmetricTransformAgent::staticLinearCast(const CdBody& a, const CdBody& b,
     }
 }
 
+namespace {
+std::uint8_t shapeTypeOf(const CdBody& body) { return static_cast<const Shape*>(body.m_shape)->m_type; }
+} // namespace
+
+// @func 0x008DA0B4 hkpTransformAgent::createTransformAgent
+CollisionAgent* TransformAgent::create(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                       ContactMgr* mgr)
+{
+    auto* agent = new TransformAgent();
+    agent->m_contactMgr = mgr;
+    ChildBody child;
+    makeChildBody(a, child);
+    agent->m_childAgent = input.m_dispatcher->getCreateFunc(shapeTypeOf(child.body), shapeTypeOf(b),
+                                                            input.m_createPredictiveAgents)(child.body, b, input, mgr);
+    return agent;
+}
+
+// @func 0x008D9B08 hkpTransformAgent::staticGetPenetrations
+void TransformAgent::staticGetPenetrations(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                           CdBodyPairCollector& collector)
+{
+    ChildBody child;
+    makeChildBody(a, child);
+    input.m_dispatcher->funcsFor(shapeTypeOf(child.body), shapeTypeOf(b)).getPenetrations(child.body, b, input, collector);
+}
+
+// @func 0x008D9CE4 hkpTransformAgent::staticGetClosestPoints
+void TransformAgent::staticGetClosestPoints(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                            CdPointCollector& collector)
+{
+    ChildBody child;
+    makeChildBody(a, child);
+    input.m_dispatcher->funcsFor(shapeTypeOf(child.body), shapeTypeOf(b)).getClosestPoints(child.body, b, input, collector);
+}
+
+// @func 0x008D9EC0 hkpTransformAgent::staticLinearCast
+void TransformAgent::staticLinearCast(const CdBody& a, const CdBody& b, const LinearCastCollisionInput& input,
+                                      CdPointCollector& collector, CdPointCollector* startCollector)
+{
+    ChildBody child;
+    makeChildBody(a, child);
+    input.m_dispatcher->funcsFor(shapeTypeOf(child.body), shapeTypeOf(b))
+        .linearCast(child.body, b, input, collector, startCollector);
+}
+
+// @func 0x008DA360 hkpTransformAgent::createTransformAgent (symmetric)
+CollisionAgent* SymmetricTransformAgent::create(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                                ContactMgr* mgr)
+{
+    auto* agent = new SymmetricTransformAgent();
+    agent->m_contactMgr = mgr;
+    ChildBody child;
+    makeChildBody(b, child);
+    agent->setChildAgent(input.m_dispatcher->getCreateFunc(shapeTypeOf(child.body), shapeTypeOf(a),
+                                                           input.m_createPredictiveAgents)(child.body, a, input, mgr));
+    return agent;
+}
+
+// @func 0x008DA7A8 hkpSymmetricAgent<hkpTransformAgent>::staticGetPenetrations
+void SymmetricTransformAgent::staticGetPenetrations(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                                    CdBodyPairCollector& collector)
+{
+    SymmetricAgentFlipBodyCollector flipped(collector);
+    TransformAgent::staticGetPenetrations(b, a, input, flipped);
+}
+
+// @func 0x008DA698 hkpSymmetricAgent<hkpTransformAgent>::staticGetClosestPoints
+void SymmetricTransformAgent::staticGetClosestPoints(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                                     CdPointCollector& collector)
+{
+    SymmetricAgentFlipCollector flipped(collector);
+    TransformAgent::staticGetClosestPoints(b, a, input, flipped);
+}
+
 // NOTE: the transform agent forwards slots 10-14 unchanged; the slot meanings come from
 // the hkpBvAgent forwarders (input / times+input / 16-bit point ids).
 // @func 0x008D98DC hkpTransformAgent::invalidateTim
@@ -144,6 +219,259 @@ void TransformAgent::commitPotential(ContactPointId id) { m_childAgent->commitPo
 void TransformAgent::createZombie(ContactPointId id) { m_childAgent->createZombie(id); }
 
 // --- hkpBvAgent ---------------------------------------------------------------------
+
+namespace {
+std::uint8_t typeOf(const CdBody& body) { return static_cast<const Shape*>(body.m_shape)->m_type; }
+
+// hkpFlagCdBodyPairCollector: only remembers that some pair was reported.
+class FlagCdBodyPairCollector : public CdBodyPairCollector {
+public:
+    void addCdBodyPair(const CdBody&, const CdBody&) override
+    {
+        m_hasHit = true;
+        m_earlyOut = true;
+    }
+    bool m_hasHit = false;
+};
+
+// hkpSimpleClosestContactCollector as the bv cast uses it: was anything hit at all.
+class AnyHitCdPointCollector : public CdPointCollector {
+public:
+    void addCdPoint(const CdPoint&) override { m_hasHit = true; }
+    bool m_hasHit = false;
+};
+} // namespace
+
+CdBody BvAgent::boundingVolumeBody(const CdBody& a)
+{
+    return CdBody{static_cast<const BvShape*>(a.m_shape)->m_boundingVolumeShape, kInvalidShapeKey, a.m_motion, &a};
+}
+
+CdBody BvAgent::childBody(const CdBody& a)
+{
+    return CdBody{static_cast<const BvShape*>(a.m_shape)->m_childShape, 0, a.m_motion, &a};
+}
+
+bool BvAgent::boundingVolumeOverlaps(const CdBody& a, const CdBody& b, const CollisionInput& input) const
+{
+    FlagCdBodyPairCollector checker;
+    m_boundingVolumeAgent->getPenetrations(boundingVolumeBody(a), b, input, checker);
+    return checker.m_hasHit;
+}
+
+CollisionAgent& BvAgent::ensureChildAgent(const CdBody& child, const CdBody& b, const CollisionInput& input)
+{
+    if (!m_childAgent) {
+        const CollisionDispatcher::CreateFunc create =
+            input.m_dispatcher->getCreateFunc(typeOf(child), typeOf(b), input.m_createPredictiveAgents);
+        m_childAgent = create(child, b, input, static_cast<ContactMgr*>(m_contactMgr));
+    }
+    return *m_childAgent;
+}
+
+// @func 0x008D6E54 hkpBvAgent::getPenetrations
+void BvAgent::getPenetrations(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                              CdBodyPairCollector& collector)
+{
+    if (!boundingVolumeOverlaps(a, b, input))
+        return;
+    const CdBody child = childBody(a);
+    ensureChildAgent(child, b, input).getPenetrations(child, b, input, collector);
+}
+
+// @func 0x008D75F0 hkpBvAgent::getClosestPoints
+void BvAgent::getClosestPoints(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                               CdPointCollector& collector)
+{
+    if (!boundingVolumeOverlaps(a, b, input))
+        return;
+    const CdBody child = childBody(a);
+    ensureChildAgent(child, b, input).getClosestPoints(child, b, input, collector);
+}
+
+// The bounding volume is cast first; the child only when the volume is hit at all.
+// @func 0x008D6550 hkpBvAgent::linearCast
+void BvAgent::linearCast(const CdBody& a, const CdBody& b, const LinearCastCollisionInput& input,
+                         CdPointCollector& collector, CdPointCollector* startCollector)
+{
+    AnyHitCdPointCollector checker;
+    m_boundingVolumeAgent->linearCast(boundingVolumeBody(a), b, input, checker, &checker);
+    if (!checker.m_hasHit)
+        return;
+    const CdBody child = childBody(a);
+    ensureChildAgent(child, b, input).linearCast(child, b, input, collector, startCollector);
+}
+
+// @func 0x008D5F8C hkpBvAgent::processCollision
+void BvAgent::processCollision(const CdBody& a, const CdBody& b, const ProcessCollisionInput& input,
+                               ProcessCollisionOutput& output)
+{
+    if (boundingVolumeOverlaps(a, b, input)) {
+        const CdBody child = childBody(a);
+        ensureChildAgent(child, b, input).processCollision(child, b, input, output);
+    } else if (m_childAgent) {
+        m_childAgent->cleanup(*output.constraintOwner);
+        m_childAgent = nullptr;
+    }
+}
+
+// @func 0x008D5DC4 hkpBvAgent::updateShapeCollectionFilter
+void BvAgent::updateShapeCollectionFilter(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                          CollisionConstraintOwner& owner)
+{
+    m_boundingVolumeAgent->updateShapeCollectionFilter(boundingVolumeBody(a), b, input, owner);
+    if (m_childAgent)
+        m_childAgent->updateShapeCollectionFilter(childBody(a), b, input, owner);
+}
+
+// @func 0x008D6A04 hkpBvAgent::createShapeBvAgent
+CollisionAgent* BvAgent::create(const CdBody& a, const CdBody& b, const CollisionInput& input, ContactMgr* mgr)
+{
+    auto* agent = new BvAgent();
+    agent->m_contactMgr = mgr;
+    const CdBody volume = boundingVolumeBody(a);
+    agent->m_boundingVolumeAgent =
+        input.m_dispatcher->getCreateFunc(typeOf(volume), typeOf(b), input.m_createPredictiveAgents)(volume, b, input, mgr);
+    return agent;
+}
+
+// @func 0x008D7390 hkpBvAgent::staticGetPenetrations
+void BvAgent::staticGetPenetrations(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                    CdBodyPairCollector& collector)
+{
+    const CdBody volume = boundingVolumeBody(a);
+    FlagCdBodyPairCollector checker;
+    input.m_dispatcher->funcsFor(typeOf(volume), typeOf(b)).getPenetrations(volume, b, input, checker);
+    if (!checker.m_hasHit)
+        return;
+    const CdBody child = childBody(a);
+    input.m_dispatcher->funcsFor(typeOf(child), typeOf(b)).getPenetrations(child, b, input, collector);
+}
+
+// @func 0x008D7130 hkpBvAgent::staticGetClosestPoints
+void BvAgent::staticGetClosestPoints(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                     CdPointCollector& collector)
+{
+    const CdBody volume = boundingVolumeBody(a);
+    FlagCdBodyPairCollector checker;
+    input.m_dispatcher->funcsFor(typeOf(volume), typeOf(b)).getPenetrations(volume, b, input, checker);
+    if (!checker.m_hasHit)
+        return;
+    const CdBody child = childBody(a);
+    input.m_dispatcher->funcsFor(typeOf(child), typeOf(b)).getClosestPoints(child, b, input, collector);
+}
+
+// @func 0x008D62C0 hkpBvAgent::staticLinearCast
+void BvAgent::staticLinearCast(const CdBody& a, const CdBody& b, const LinearCastCollisionInput& input,
+                               CdPointCollector& collector, CdPointCollector* startCollector)
+{
+    const CdBody volume = boundingVolumeBody(a);
+    AnyHitCdPointCollector checker;
+    input.m_dispatcher->funcsFor(typeOf(volume), typeOf(b)).linearCast(volume, b, input, checker, &checker);
+    if (!checker.m_hasHit)
+        return;
+    const CdBody child = childBody(a);
+    input.m_dispatcher->funcsFor(typeOf(child), typeOf(b)).linearCast(child, b, input, collector, startCollector);
+}
+
+// --- hkpSymmetricAgent<hkpBvAgent> -------------------------------------------------------
+
+namespace {
+// Casting A along the path against B is casting B along the reversed path against A.
+template <class Cast>
+void castFlipped(const LinearCastCollisionInput& input, CdPointCollector& collector,
+                 CdPointCollector* startCollector, Cast&& cast)
+{
+    LinearCastCollisionInput reversed = input;
+    reversed.m_path = Vector4{} - input.m_path;
+    SymmetricAgentFlipCastCollector flippedCast(input.m_path, collector);
+    if (startCollector) {
+        SymmetricAgentFlipCollector flippedStart(*startCollector);
+        cast(reversed, flippedCast, &flippedStart);
+    } else {
+        cast(reversed, flippedCast, nullptr);
+    }
+}
+} // namespace
+
+// @func 0x008D7DC4 hkpSymmetricAgent<hkpBvAgent>::getPenetrations
+void SymmetricBvAgent::getPenetrations(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                       CdBodyPairCollector& collector)
+{
+    SymmetricAgentFlipBodyCollector flipped(collector);
+    BvAgent::getPenetrations(b, a, input, flipped);
+}
+
+// @func 0x008D80B8 hkpSymmetricAgent<hkpBvAgent>::getClosestPoints
+void SymmetricBvAgent::getClosestPoints(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                        CdPointCollector& collector)
+{
+    SymmetricAgentFlipCollector flipped(collector);
+    BvAgent::getClosestPoints(b, a, input, flipped);
+}
+
+// @func 0x008D8D5C hkpSymmetricAgent<hkpBvAgent>::linearCast
+void SymmetricBvAgent::linearCast(const CdBody& a, const CdBody& b, const LinearCastCollisionInput& input,
+                                  CdPointCollector& collector, CdPointCollector* startCollector)
+{
+    castFlipped(input, collector, startCollector,
+                [&](const LinearCastCollisionInput& reversed, CdPointCollector& cast, CdPointCollector* start) {
+                    BvAgent::linearCast(b, a, reversed, cast, start);
+                });
+}
+
+// @func 0x008D83B8 hkpSymmetricAgent<hkpBvAgent>::processCollision
+void SymmetricBvAgent::processCollision(const CdBody& a, const CdBody& b, const ProcessCollisionInput& input,
+                                        ProcessCollisionOutput& output)
+{
+    BvAgent::processCollision(b, a, input, output);
+}
+
+// @func 0x008D6D4C hkpSymmetricAgent<hkpBvAgent>::updateShapeCollectionFilter
+void SymmetricBvAgent::updateShapeCollectionFilter(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                                   CollisionConstraintOwner& owner)
+{
+    BvAgent::updateShapeCollectionFilter(b, a, input, owner);
+}
+
+// The bv shape is body B: its bounding-volume agent is made for (volume, A).
+// @func 0x008D684C hkpBvAgent::createBvShapeAgent (symmetric)
+CollisionAgent* SymmetricBvAgent::create(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                         ContactMgr* mgr)
+{
+    auto* agent = new SymmetricBvAgent();
+    agent->m_contactMgr = mgr;
+    const CdBody volume = boundingVolumeBody(b);
+    agent->m_boundingVolumeAgent =
+        input.m_dispatcher->getCreateFunc(typeOf(volume), typeOf(a), input.m_createPredictiveAgents)(volume, a, input, mgr);
+    return agent;
+}
+
+// @func 0x008D7B4C hkpSymmetricAgent<hkpBvAgent>::staticGetPenetrations
+void SymmetricBvAgent::staticGetPenetrations(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                             CdBodyPairCollector& collector)
+{
+    SymmetricAgentFlipBodyCollector flipped(collector);
+    BvAgent::staticGetPenetrations(b, a, input, flipped);
+}
+
+// @func 0x008D78CC hkpSymmetricAgent<hkpBvAgent>::staticGetClosestPoints
+void SymmetricBvAgent::staticGetClosestPoints(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                              CdPointCollector& collector)
+{
+    SymmetricAgentFlipCollector flipped(collector);
+    BvAgent::staticGetClosestPoints(b, a, input, flipped);
+}
+
+// @func 0x008D8830 hkpSymmetricAgent<hkpBvAgent>::staticLinearCast
+void SymmetricBvAgent::staticLinearCast(const CdBody& a, const CdBody& b, const LinearCastCollisionInput& input,
+                                        CdPointCollector& collector, CdPointCollector* startCollector)
+{
+    castFlipped(input, collector, startCollector,
+                [&](const LinearCastCollisionInput& reversed, CdPointCollector& cast, CdPointCollector* start) {
+                    BvAgent::staticLinearCast(b, a, reversed, cast, start);
+                });
+}
 
 // @func 0x008D5AB4 hkpBvAgent::cleanup
 void BvAgent::cleanup(CollisionConstraintOwner& owner)
@@ -280,6 +608,56 @@ void ShapeCollectionAgent::linearCast(const CdBody& a, const CdBody& b, const Li
     });
 }
 
+namespace {
+// Runs `fn(child)` for each child key of A's container that the filter lets collide
+// with B (stopping when it returns false).
+template <class Fn>
+void forEachFilteredChild(const CdBody& a, const CdBody& b, const CollisionInput& input, Fn&& fn)
+{
+    const ShapeContainer* container = static_cast<const Shape*>(a.m_shape)->getContainer();
+    ShapeBuffer buffer;
+    for (ShapeKey key = container->getFirstKey(); key != kInvalidShapeKey; key = container->getNextKey(key)) {
+        if (input.m_filter && !input.m_filter->isCollisionEnabled(input, b, a, *container, key))
+            continue;
+        const CdBody child{container->getChildShape(key, buffer), key, a.m_motion, &a};
+        if (!fn(child))
+            break;
+    }
+}
+std::uint8_t childType(const CdBody& body) { return static_cast<const Shape*>(body.m_shape)->m_type; }
+} // namespace
+
+// @func 0x008C5740 hkpShapeCollectionAgent::staticGetPenetrations
+void ShapeCollectionAgent::staticGetPenetrations(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                                 CdBodyPairCollector& collector)
+{
+    forEachFilteredChild(a, b, input, [&](const CdBody& child) {
+        input.m_dispatcher->funcsFor(childType(child), childType(b)).getPenetrations(child, b, input, collector);
+        return !collector.m_earlyOut;
+    });
+}
+
+// @func 0x008C4D68 hkpShapeCollectionAgent::staticGetClosestPoints
+void ShapeCollectionAgent::staticGetClosestPoints(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                                  CdPointCollector& collector)
+{
+    forEachFilteredChild(a, b, input, [&](const CdBody& child) {
+        input.m_dispatcher->funcsFor(childType(child), childType(b)).getClosestPoints(child, b, input, collector);
+        return true;
+    });
+}
+
+// @func 0x008C5248 hkpShapeCollectionAgent::staticLinearCast
+void ShapeCollectionAgent::staticLinearCast(const CdBody& a, const CdBody& b, const LinearCastCollisionInput& input,
+                                            CdPointCollector& collector, CdPointCollector* startCollector)
+{
+    forEachFilteredChild(a, b, input, [&](const CdBody& child) {
+        input.m_dispatcher->funcsFor(childType(child), childType(b))
+            .linearCast(child, b, input, collector, startCollector);
+        return true;
+    });
+}
+
 // @func 0x008C49A8 hkpShapeCollectionAgent::updateShapeCollectionFilter
 void ShapeCollectionAgent::updateShapeCollectionFilter(const CdBody& a, const CdBody& b,
                                                        const CollisionInput& input,
@@ -331,6 +709,135 @@ void SymmetricShapeCollectionAgent::getClosestPoints(const CdBody& a, const CdBo
 {
     SymmetricAgentFlipCollector flipped(collector);
     ShapeCollectionAgent::getClosestPoints(b, a, input, flipped);
+}
+
+// @func 0x008D94B4 hkpPhantomAgent::staticGetPenetrations
+// @func 0x008D9474 hkpPhantomAgent::getPenetrations
+void phantomAgentGetPenetrations(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                 CdBodyPairCollector& collector)
+{
+    (void)input;
+    collector.addCdBodyPair(a, b);
+}
+
+// @func 0x008C0CA8 hkpSymmetricAgent<hkpShapeCollectionAgent>::updateShapeCollectionFilter
+void SymmetricShapeCollectionAgent::updateShapeCollectionFilter(const CdBody& a, const CdBody& b,
+                                                                const CollisionInput& input,
+                                                                CollisionConstraintOwner& owner)
+{
+    ShapeCollectionAgent::updateShapeCollectionFilter(b, a, input, owner);
+}
+
+// @func 0x008C25B4 hkpSymmetricAgent<hkpShapeCollectionAgent>::linearCast
+void SymmetricShapeCollectionAgent::linearCast(const CdBody& a, const CdBody& b, const LinearCastCollisionInput& input,
+                                               CdPointCollector& collector, CdPointCollector* startCollector)
+{
+    castFlipped(input, collector, startCollector,
+                [&](const LinearCastCollisionInput& reversed, CdPointCollector& cast, CdPointCollector* start) {
+                    ShapeCollectionAgent::linearCast(b, a, reversed, cast, start);
+                });
+}
+
+// @func 0x008C3CC0 hkpSymmetricAgent<hkpShapeCollectionAgent>::staticLinearCast
+// @func 0x008C45F0 hkpSymmetricAgent<hkpListAgent>::linearCast (the same through the list agent)
+void SymmetricShapeCollectionAgent::staticLinearCast(const CdBody& a, const CdBody& b,
+                                                     const LinearCastCollisionInput& input,
+                                                     CdPointCollector& collector, CdPointCollector* startCollector)
+{
+    castFlipped(input, collector, startCollector,
+                [&](const LinearCastCollisionInput& reversed, CdPointCollector& cast, CdPointCollector* start) {
+                    ShapeCollectionAgent::staticLinearCast(b, a, reversed, cast, start);
+                });
+}
+
+namespace BvTreeAgent {
+namespace {
+// Runs `fn(child)` for every candidate child of tree body A against body B.
+template <class Fn>
+void forEachCandidateChild(const CdBody& a, const CdBody& b, const CollisionInput& input, Fn&& fn)
+{
+    Transform bInA;
+    bInA.setMulInverseMul(bodyTransform(a), bodyTransform(b));
+    Aabb box;
+    static_cast<const Shape*>(b.m_shape)->getAabb(bInA, input.m_tolerance, box);
+
+    const auto* tree = static_cast<const BvTreeShape*>(a.m_shape);
+    std::vector<ShapeKey> hits;
+    tree->queryAabb(box, hits);
+
+    const ShapeContainer* container = tree->getContainer();
+    ShapeBuffer buffer;
+    for (ShapeKey key : hits) {
+        if (input.m_filter && !input.m_filter->isCollisionEnabled(input, b, a, *container, key))
+            continue;
+        const CdBody child{container->getChildShape(key, buffer), key, a.m_motion, &a};
+        if (!fn(child))
+            break;
+    }
+}
+} // namespace
+
+// @func 0x008B9758 hkpBvTreeAgent::staticGetPenetrations
+void staticGetPenetrations(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                           CdBodyPairCollector& collector)
+{
+    forEachCandidateChild(a, b, input, [&](const CdBody& child) {
+        input.m_dispatcher->funcsFor(shapeTypeOf(child), shapeTypeOf(b)).getPenetrations(child, b, input, collector);
+        return !collector.m_earlyOut;
+    });
+}
+
+// @func 0x008B9B30 hkpBvTreeAgent::staticGetClosestPoints
+void staticGetClosestPoints(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                            CdPointCollector& collector)
+{
+    forEachCandidateChild(a, b, input, [&](const CdBody& child) {
+        input.m_dispatcher->funcsFor(shapeTypeOf(child), shapeTypeOf(b)).getClosestPoints(child, b, input, collector);
+        return true;
+    });
+}
+
+// The symmetric bv-tree agents' queries are these static ones too.
+// @func 0x008C0034 hkpSymmetricAgent<hkpBvTreeAgent>::staticGetPenetrations
+// @func 0x008C1028 hkpSymmetricAgent<hkpBvTreeAgent>::getPenetrations
+void symmetricStaticGetPenetrations(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                    CdBodyPairCollector& collector)
+{
+    SymmetricAgentFlipBodyCollector flipped(collector);
+    staticGetPenetrations(b, a, input, flipped);
+}
+
+// @func 0x008C01A8 hkpSymmetricAgent<hkpBvTreeAgent>::staticGetClosestPoints
+// @func 0x008C10DC hkpSymmetricAgent<hkpBvTreeAgent>::getClosestPoints
+void symmetricStaticGetClosestPoints(const CdBody& a, const CdBody& b, const CollisionInput& input,
+                                     CdPointCollector& collector)
+{
+    SymmetricAgentFlipCollector flipped(collector);
+    staticGetClosestPoints(b, a, input, flipped);
+}
+} // namespace BvTreeAgent
+
+// hkpListAgent's own queries are the collection's static ones, so its symmetric
+// variants (plain and linear-cast) are these same two routines.
+// @func 0x008C37AC hkpSymmetricAgent<hkpShapeCollectionAgent>::staticGetPenetrations
+// @func 0x008C3E9C hkpSymmetricAgent<hkpListAgent>::getPenetrations
+// @func 0x008C41B8 hkpSymmetricAgentLinearCast<hkpListAgent>::getPenetrations
+void SymmetricShapeCollectionAgent::staticGetPenetrations(const CdBody& a, const CdBody& b,
+                                                          const CollisionInput& input,
+                                                          CdBodyPairCollector& collector)
+{
+    SymmetricAgentFlipBodyCollector flipped(collector);
+    ShapeCollectionAgent::staticGetPenetrations(b, a, input, flipped);
+}
+
+// @func 0x008C3750 hkpSymmetricAgent<hkpShapeCollectionAgent>::staticGetClosestPoints
+// @func 0x008C3E44 hkpSymmetricAgent<hkpListAgent>::getClosestPoints
+// @func 0x008C4140 hkpSymmetricAgentLinearCast<hkpListAgent>::getClosestPoints
+void SymmetricShapeCollectionAgent::staticGetClosestPoints(const CdBody& a, const CdBody& b,
+                                                           const CollisionInput& input, CdPointCollector& collector)
+{
+    SymmetricAgentFlipCollector flipped(collector);
+    ShapeCollectionAgent::staticGetClosestPoints(b, a, input, flipped);
 }
 
 } // namespace hk
