@@ -254,7 +254,7 @@ uint8_t GoalInput::Update(int eventPlayer, const GameEvent& e)
 // GoalCostume
 
 namespace {
-constexpr uint32_t kCostume_Default = 0xFEE1E46A;   // the one costume the XML names
+constexpr uint32_t kCostume_Default = 0xFEE2E46A;   // the one costume the XML names
 constexpr int kAbility_DefaultCostume = 0x3A;
 } // namespace
 

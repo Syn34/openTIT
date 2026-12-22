@@ -47,7 +47,7 @@ bool IsMainThread()
 
 // @func 0x005DB13C IsRenderThread
 // NOTE: the second registered thread id is assumed to be the render thread;
-// it is written by the renderer start-up code (not yet reimplemented).
+// the renderer's start-up code writes it.
 bool IsRenderThread()
 {
     return IsCurrentOrUnset(g_renderThread);

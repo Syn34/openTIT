@@ -204,8 +204,8 @@ bool UpdateSettingsLoad(SlyGame& game)
         if (result == kSave_Success) {
             const GameSettings& settings = g_game->settings;
             audio::g_volumeSettings.sfxScale = settings.volumes[0];
-            audio::g_volumeSettings.musicScale = settings.volumes[2];
-            audio::g_volumeSettings.masterScale = settings.volumes[1];
+            audio::g_volumeSettings.voiceScale = settings.volumes[2];
+            audio::g_volumeSettings.musicScale = settings.volumes[1];
             audio::SetDynamicRange(settings.dynamicRange);
             game.ApplyStereoOptions();
             game.ApplyBrightness();

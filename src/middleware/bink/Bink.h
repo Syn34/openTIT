@@ -58,12 +58,14 @@ void PixelToRgb(int y, int u, int v, uint8_t rgb[3]);
 class SoundOutput {
 public:
     virtual ~SoundOutput() = default;
-    // Queues interleaved 16-bit PCM of one track of one movie. `volume` is 0..0x8000 (full),
+    // Queues interleaved 16-bit PCM of one track of one movie, to be heard once Commit() is
+    // called (so the tracks of a movie stay in step). `volume` is 0..0x8000 (full),
     // `speakerLevels` the eight per-speaker shares (0x8000 = full), null for the default
     // routing: left and right as they are, one channel to both sides.
     virtual void Submit(const void* movie, uint32_t trackId, const int16_t* pcm, size_t frames,
                         uint32_t channels, uint32_t sampleRate, int32_t volume,
                         const int32_t* speakerLevels) = 0;
+    virtual void Commit(const void* movie) = 0;
     // Frames of the track still waiting to be played.
     virtual size_t Queued(const void* movie, uint32_t trackId) const = 0;
     // Holds a movie's queued sound back, or lets it go on.

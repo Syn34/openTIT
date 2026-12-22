@@ -1,6 +1,7 @@
 // openTIT - Trigger subclasses with little behaviour of their own: alert, crawl,
 // filtered (physics state), job, jump direction and update-enable volumes.
 #include "sly/objects/TriggerTypes.h"
+#include "sly/objects/EntityPlacements.h"
 #include "sly/entity/CharacterHooks.h"
 #include "sly/entity/GameEntityHooks.h"
 
@@ -241,7 +242,8 @@ EntityPlacement* ParseFilteredTriggerPlacement(ape::xml::XmlElement* root, ape::
 void FilteredTriggerPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 {
     TriggerPlacement::FillInstanceDesc(baseDesc);
-    static_cast<FilteredTriggerInstanceDesc&>(baseDesc).physicsState = physicsState;
+    if (auto* typed = TypedDesc<FilteredTriggerInstanceDesc>(baseDesc, name))
+        typed->physicsState = physicsState;
 }
 
 // @func 0x0021DB80 FilteredTrigger::~FilteredTrigger
@@ -355,7 +357,10 @@ EntityPlacement* ParseJobTriggerPlacement(ape::xml::XmlElement* root, ape::xml::
 void JobTriggerPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 {
     TriggerPlacement::FillInstanceDesc(baseDesc);
-    JobTriggerInstanceDesc& desc = static_cast<JobTriggerInstanceDesc&>(baseDesc);
+    auto* typed = TypedDesc<JobTriggerInstanceDesc>(baseDesc, name);
+    if (!typed)
+        return;
+    JobTriggerInstanceDesc& desc = *typed;
     desc.jobName = jobName;
     desc.startGoal = startGoal;
     desc.flagA4 = flagC4;

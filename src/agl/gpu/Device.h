@@ -61,6 +61,9 @@ public:
     virtual bool IsFlipDone() const = 0;
     virtual void ResetFlipStatus() = 0;
     virtual uint8_t GetCurrentDisplayBuffer() const = 0;
+    // Smooths the edges of the frame shown by the next flip. False when the device draws into
+    // plain memory and leaves the pass to the caller (AglMlaa).
+    virtual bool SmoothNextFlip() = 0;
     // Display gamma (1.0 = neutral).
     virtual void SetGamma(float gamma) = 0;
 

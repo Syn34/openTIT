@@ -327,7 +327,9 @@ void DrawDecalPieces(const ApeDecalDraw& draw)
         const Matrix44 texture = Transposed(piece.textureMatrix);
         cmd.SetVertexProgramConstants(0, 16, &clip.rows[0].x);
         cmd.SetVertexProgramConstants(4, 16, &texture.rows[0].x);
-        agl::BindVertexArrays(mesh->vertexDecl, mesh->vertices.Ptr());
+        agl::BindVertexArrays(mesh->vertexDecl, piece.posedVertices
+                                                    ? agl::gpu::GpuPtr{ piece.posedVertices, mesh->vertices.location }
+                                                    : mesh->vertices.Ptr());
         agl::CommitFragmentProgram();
         const auto primitive = static_cast<agl::gpu::PrimitiveType>(mesh->primitive);
         if (mesh->indices.data && mesh->indexCount != 0)

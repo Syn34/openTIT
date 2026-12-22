@@ -47,7 +47,7 @@ public:
     WindInstance& operator=(const WindInstance&) = delete;
 
     // The owner's body left the physics world: the instance leaves its
-    // field (0x004A9764, Havok entityRemovedCallback).
+    // field and is deleted (0x004A9764, Havok entityRemovedCallback).
     void OnBodyRemoved();
 
     // Switches state; fades are scaled by how far the weight has to move.
@@ -61,8 +61,9 @@ public:
     // world action applies it every physics step. On the console the
     // instance itself is the hkpUnaryAction on the body (+0x18).
     void AttachBody(physics::Body* body);
-    // Takes the action out of the body's world.
-    void DetachBody();
+    // Takes the action out of the body's world. `stopListening` is false
+    // only when the body itself is being deleted.
+    void DetachBody(bool stopListening = true);
     // The same wind on another body (hkpAction::clone, 0x004AC718): the
     // copy keeps owner, field and the two coefficients, starts without
     // gusts and is not added to any world. Null without a body.

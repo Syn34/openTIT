@@ -70,6 +70,7 @@ struct FixedState {
     uint32_t stencilMask = 0xFF;
     cmd::StencilFunc stencilFunc{ CompareFunc::Always, 0, 0xFF };
     cmd::StencilOpCmd stencilOp{ StencilOp::Keep, StencilOp::Keep, StencilOp::Keep };
+    uint32_t clipPlanes = 0;   // bit per user clip plane in use
     bool cull = false;
     CullFace cullFace = CullFace::Back;
     FrontFace frontFace = FrontFace::CCW;
@@ -177,6 +178,11 @@ public:
     bool IsFlipDone() const override { return m_flipDone; }
     void ResetFlipStatus() override { m_flipDone = false; }
     uint8_t GetCurrentDisplayBuffer() const override { return m_currentBuffer; }
+    bool SmoothNextFlip() override
+    {
+        m_smoothNextFlip = true;
+        return true;
+    }
     void SetGamma(float gamma) override { m_gamma = gamma > 0.0f ? gamma : 1.0f; }
 
     // GL copies everything a draw needs when it is issued, so work counts as
@@ -222,6 +228,7 @@ private:
 
     void Copy(const cmd::CopyImage& copy);
     void Scale(const cmd::ScaleImage& scale);
+    void ScaleMemory(const cmd::ScaleImage& scale);
     void Blit(const RenderImage& from, const GLint fromRect[4], const RenderImage& to, const GLint toRect[4], bool filter);
     void UploadRows(RenderImage& image, uint32_t x, uint32_t y, const uint8_t* source, uint32_t pitch, uint32_t width,
                     uint32_t height);
@@ -237,6 +244,16 @@ private:
     GeometryCache m_geometry;
     GLuint m_vertexArray = 0;
     GLuint m_constantBuffer = 0;
+    // The frame after the antialiasing pass.
+    struct SmoothedFrame {
+        GLuint texture = 0;
+        GLuint framebuffer = 0;
+        uint32_t width = 0;
+        uint32_t height = 0;
+    };
+    GLuint SmoothFrame(const RenderImage& image);
+    SmoothedFrame m_smoothed;
+    std::atomic<bool> m_smoothNextFlip{ false };
     GLuint m_whiteTexture = 0;
 
     std::map<std::array<GLuint, kMaxColorTargets + 1>, GLuint> m_framebuffers;
@@ -334,6 +351,10 @@ GlDevice::~GlDevice()
         m_geometry.Destroy();
         if (m_depthCopy.texture)
             gl.DeleteTextures(1, &m_depthCopy.texture);
+        if (m_smoothed.texture) {
+            gl.DeleteFramebuffers(1, &m_smoothed.framebuffer);
+            gl.DeleteTextures(1, &m_smoothed.texture);
+        }
         gl.DeleteBuffers(1, &m_constantBuffer);
         gl.DeleteTextures(1, &m_whiteTexture);
         gl.DeleteVertexArrays(1, &m_vertexArray);
@@ -564,7 +585,10 @@ void GlDevice::RunCommand(const CommandList& list, const Command& command, int d
         },
         [&](const cmd::CopyImage& c) { Copy(c); },
         [&](const cmd::ScaleImage& c) { Scale(c); },
-        [&](const cmd::TransferScaleSurface&) { Warn("clipped scaled transfers are not implemented"); },
+        [&](const cmd::TransferScaleSurface&) { 
+            // Only the console's own tile copies were made of these; CopyImage and ScaleImage took their place.
+            Warn("a clipped scaled transfer was left out");
+        },
         [&](const cmd::BlendEnableMrt& c) {
             if (c.mask)
                 Warn("blending of the extra colour targets follows the first one");
@@ -573,9 +597,12 @@ void GlDevice::RunCommand(const CommandList& list, const Command& command, int d
             m_state.depthBoundsTest = c.enable;   // core GL has none: the shadow program tests by itself
         },
         [&](const cmd::UserClipPlaneControl& c) {
-            for (UserClipMode mode : c.plane)
-                if (mode != UserClipMode::Disable)
-                    Warn("user clip planes are not implemented");
+            // The planes keep what is in front of them, the only way the game uses them.
+            m_state.clipPlanes = 0;
+            for (int i = 0; i < kMaxUserClipPlanes; ++i)
+                if (c.plane[i] != UserClipMode::Disable)
+                    m_state.clipPlanes |= 1u << i;
+            m_stateDirty = true;
         },
         [&](const cmd::DepthBounds& c) { m_state.depthBounds = c; },
         // Performance hints, cache control, waits on finished work.
@@ -757,6 +784,12 @@ void GlDevice::ApplyViewport(const GlProgram& program)
                               v.offset[2] * 2.0f - 1.0f, 0.0f };
     gl.Uniform4fv(program.clipScale, 1, scale);
     gl.Uniform4fv(program.clipOffset, 1, offset);
+    for (int i = 0; i < kMaxUserClipPlanes; ++i) {
+        if (program.clipPlanes && (m_state.clipPlanes >> i & 1) != 0)
+            gl.Enable(GLenum(GL_CLIP_DISTANCE0 + i));
+        else
+            gl.Disable(GLenum(GL_CLIP_DISTANCE0 + i));
+    }
     if (program.line >= 0) {
         // The widened lines are triangles without a front.
         const float line[4] = { m_state.lineWidth, width, height, 0.0f };
@@ -1083,11 +1116,27 @@ void GlDevice::Copy(const cmd::CopyImage& copy)
                      size_t(copy.width) * copy.bytesPerPixel);
 }
 
+// A scaled copy between two images in plain memory, taking the nearest pixels.
+void GlDevice::ScaleMemory(const cmd::ScaleImage& scale)
+{
+    if (scale.src.IsNull() || scale.dst.IsNull())
+        return;
+    const auto* source = static_cast<const uint8_t*>(scale.src.data);
+    auto* target = static_cast<uint8_t*>(const_cast<void*>(scale.dst.data));
+    for (uint32_t y = 0; y < scale.dstHeight; ++y) {
+        const uint8_t* from = source + size_t(y * scale.srcHeight / scale.dstHeight) * scale.srcPitch;
+        uint8_t* to = target + size_t(y) * scale.dstPitch;
+        for (uint32_t x = 0; x < scale.dstWidth; ++x)
+            std::memcpy(to + size_t(x) * scale.bytesPerPixel,
+                        from + size_t(x * scale.srcWidth / scale.dstWidth) * scale.bytesPerPixel, scale.bytesPerPixel);
+    }
+}
+
 void GlDevice::Scale(const cmd::ScaleImage& scale)
 {
     const ImagePosition from = m_textures.FindRenderImage(scale.src.data);
     if (!from.image) {
-        Warn("scaled copies out of plain memory are not implemented");
+        ScaleMemory(scale);
         return;
     }
     const RenderImage source = *from.image;
@@ -1148,6 +1197,43 @@ bool GlDevice::SetDisplayBuffer(uint8_t id, const DisplayBuffer& buffer)
     return true;
 }
 
+// Runs the antialiasing pass; the result's texture, or the image's own when that fails.
+GLuint GlDevice::SmoothFrame(const RenderImage& image)
+{
+    const Functions& gl = g_gl;
+    const GlProgram* program = m_shaders.GetSmoothProgram();
+    if (!program)
+        return image.texture;
+    SmoothedFrame& out = m_smoothed;
+    gl.ActiveTexture(GL_TEXTURE0);
+    gl.BindSampler(0, 0);
+    if (out.width != image.width || out.height != image.height) {
+        if (!out.texture) {
+            gl.GenTextures(1, &out.texture);
+            gl.GenFramebuffers(1, &out.framebuffer);
+        }
+        out.width = image.width;
+        out.height = image.height;
+        gl.BindTexture(GL_TEXTURE_2D, out.texture);
+        gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, GLsizei(out.width), GLsizei(out.height), 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                      nullptr);
+        gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        gl.BindFramebuffer(GL_FRAMEBUFFER, out.framebuffer);
+        gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, out.texture, 0);
+    }
+    gl.BindFramebuffer(GL_FRAMEBUFFER, out.framebuffer);
+    gl.Viewport(0, 0, GLsizei(out.width), GLsizei(out.height));
+    gl.UseProgram(program->id);
+    gl.BindTexture(GL_TEXTURE_2D, image.texture);
+    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);   // no mipmaps
+    for (uint32_t i = 0; i < uint32_t(kMaxVertexAttributes); ++i)
+        gl.DisableVertexAttribArray(i);
+    gl.DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+    return out.texture;
+}
+
 // Shows a display buffer in the window, as large as fits with its aspect.
 void GlDevice::Present(uint8_t buffer)
 {
@@ -1160,11 +1246,14 @@ void GlDevice::Present(uint8_t buffer)
     plat::GetWindowPixelSize(&width, &height);
 
     gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
-    for (GLenum off : { GL_SCISSOR_TEST, GL_BLEND, GL_DEPTH_TEST, GL_STENCIL_TEST, GL_CULL_FACE })
+    for (GLenum off : { GL_SCISSOR_TEST, GL_BLEND, GL_DEPTH_TEST, GL_STENCIL_TEST, GL_CULL_FACE, GL_CLIP_DISTANCE0, GL_CLIP_DISTANCE1,
+                        GL_CLIP_DISTANCE2, GL_CLIP_DISTANCE3, GL_CLIP_DISTANCE4, GL_CLIP_DISTANCE5 })
         gl.Disable(off);
     gl.ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     gl.ClearColor(0.0f, 0.0f, 0.0f, 1.0f);
     gl.Clear(GL_COLOR_BUFFER_BIT);
+    const bool smooth = m_smoothNextFlip.exchange(false);
+    const GLuint picture = !image ? 0 : smooth ? SmoothFrame(*image) : image->texture;
     if (!image)
         Warn("flip to a display buffer nothing was drawn into");
     if (image && program && width > 0 && height > 0) {
@@ -1175,7 +1264,7 @@ void GlDevice::Present(uint8_t buffer)
         gl.Uniform1f(program->alphaRef, m_gamma);
         gl.ActiveTexture(GL_TEXTURE0);
         gl.BindSampler(0, 0);
-        gl.BindTexture(GL_TEXTURE_2D, image->texture);
+        gl.BindTexture(GL_TEXTURE_2D, picture);
         gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         for (uint32_t i = 0; i < uint32_t(kMaxVertexAttributes); ++i)

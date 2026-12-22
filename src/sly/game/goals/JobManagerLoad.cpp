@@ -707,7 +707,7 @@ void JobManager::StartLevelGoals()
     if (!components::HudCoinCounterLocked()) {
         if (hud::HudObject* coins = hud::Find(kHud_CoinCounter)) {
             const PlayerProfileRef profile{PlayerBlockProfile(0)};
-            coins->ShowText(-1.0f, ape::TempFormat("%d", profile.GetField70()), true, false, nullptr, kNoTint);
+            coins->ShowText(-1.0f, ape::TempFormat("%d", profile.GetCoins()), true, false, nullptr, kNoTint);
         }
     }
 

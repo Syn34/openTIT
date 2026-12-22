@@ -70,7 +70,7 @@ static_assert(sizeof(MovieStateData) <= 0x80, "fits the state data block");
 
 // The movie list of the pause menu's cinematics / chalk talk pages
 // (0x010BBF58): the movie playing, the files to play and the one shown.
-// NOTE: filled by the pages' menu handler (0x00476C70, not ported).
+// Filled by the pages' menu handler (SlyGame::OnPauseMenuEvent).
 struct MenuMovieList {
     void* movie = nullptr;         // +0x00
     const char* files[4] = {};     // +0x04

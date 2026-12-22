@@ -75,9 +75,6 @@ bool PlayerProgress::ValidEpisodeSlot(uint32_t slot)
 }
 
 int g_defaultBottleCount = 30;
-// Masks counted for the mask counter's total (0x010682A4). NOTE: written by
-// code that is not ported yet; 0 shows the count alone.
-int g_maskCounterTotal = 0;
 
 ape::ApeTSortedMap<CollectibleRecord*>& MaskTable() { return g_masks; }
 ape::ApeTSortedMap<CollectibleRecord*>& TreasureTable() { return g_treasures; }
@@ -981,7 +978,7 @@ void JobManager::ShowMaskCount(hud::HudObject* counter) const
     // NOTE: the console also passes an uninitialised register as the
     // ShowText flag; the default is used here.
     char text[32];
-    const int total = g_maskCounterTotal;
+    const int total = g_gameEpisodeMaxMasks.Get();
     if (total == 0) {
         std::snprintf(text, sizeof text, "%d", int(collectedMasks));
         counter->ShowText(-1.0f, text, true);

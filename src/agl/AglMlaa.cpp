@@ -19,7 +19,7 @@ constexpr uint8_t kDefaultThreshold = 0x59;   // the game's setting
 constexpr uint8_t kDefaultMaxRun = 10;
 constexpr uint32_t kDefaultWorkers = 4;
 
-bool g_mlaaEnabled = false;
+bool g_mlaaEnabled = true;   // 0x01163F81 (the console: once the SPU tasks are up)
 std::atomic<bool> g_mlaaRequested{false};   // 0x01163FC7 (inverted: "already run this frame")
 
 const uint8_t* PixelAt(const uint8_t* image, uint32_t pitch, uint32_t x, uint32_t y)
@@ -273,8 +273,6 @@ MlaaHandler& GetMlaaHandler()
 void SetMlaaEnabled(bool enabled)
 {
     g_mlaaEnabled = enabled;
-    if (enabled && !GetMlaaHandler().IsInitialized())
-        GetMlaaHandler().Init(kDefaultWorkers);
 }
 
 bool IsMlaaEnabled()
@@ -290,20 +288,23 @@ void RequestFrameMlaa()
 // @func 0x0053C8F8 ApplyMlaaToDisplayBuffer
 // Once per frame (when enabled and asked for): the console waits for the
 // previous frame's job, prepares the job for the display buffer just drawn
-// and kicks it; the PC runs it to the end before the flip.
+// and kicks it. On the PC the GPU does the pass on its way to the window; only a device that
+// draws into plain memory has the worker threads run it, to the end, before the flip.
 void ApplyMlaaToDisplayBuffer(uint32_t displayIndex)
 {
     if (!g_mlaaEnabled || !g_mlaaRequested)
         return;
     g_mlaaRequested = false;
+    gpu::Device* device = gpu::GetDevice();
+    if (!device || device->SmoothNextFlip())
+        return;
     const AglSurface* surface = GetBackBufferViews().monoColor[displayIndex & 1];
     if (!surface)
         return;
     const gpu::GpuPtr memory = surface->Ptr();
     if (memory.IsNull())
         return;
-    if (gpu::Device* device = gpu::GetDevice())
-        device->WaitIdle();
+    device->WaitIdle();
     MlaaJob job;
     job.source = static_cast<const uint8_t*>(memory.data);
     job.destination = const_cast<uint8_t*>(job.source);
@@ -313,6 +314,8 @@ void ApplyMlaaToDisplayBuffer(uint32_t displayIndex)
     job.threshold = kDefaultThreshold;
     job.maxRun = kDefaultMaxRun;
     MlaaHandler& handler = GetMlaaHandler();
+    if (!handler.IsInitialized())
+        handler.Init(kDefaultWorkers);
     handler.Prepare(job);
     handler.Kick();
     handler.Wait();

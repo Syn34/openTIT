@@ -1442,23 +1442,27 @@ void World::Integrate(float dt)
     StepJobs jobs(*m_solverInfo, stepInfo);
     std::vector<Body*> grouped;
     AddSolverGroups(jobs, grouped);
-    std::vector<Body*> alone;
+    const auto moveAlone = [&](Body& body) {
+        hk::Motion motion = hk::motionOf(body);
+        hk::Motion* const motions[1] = {&motion};
+        hk::RigidMotionUtil::applyForcesAndStep(*m_solverInfo, stepInfo, gravityStep, motions, 1);
+        m_continuous->RecordWay(body, motion);
+        hk::copyPoseTo(motion, body);
+        hk::copyVelocitiesTo(motion, body);
+    };
+    // The groups look at the keyframed bodies as they are before the step, so those move last.
+    std::vector<Body*> alone, keyframed;
     for (Body* body : m_bodies)
         if (!body->IsStatic() && body->m_active && body->m_solverSlot < 0)
-            alone.push_back(body);
+            (body->IsKeyframed() ? keyframed : alone).push_back(body);
     constexpr int kBodiesPerJob = 32;
     jobs.AddRange(int(alone.size()), kBodiesPerJob, [&](int first, int last) {
-        for (int i = first; i < last; ++i) {
-            Body* const body = alone[size_t(i)];
-            hk::Motion motion = hk::motionOf(*body);
-            hk::Motion* const motions[1] = {&motion};
-            hk::RigidMotionUtil::applyForcesAndStep(*m_solverInfo, stepInfo, gravityStep, motions, 1);
-            m_continuous->RecordWay(*body, motion);
-            hk::copyPoseTo(motion, *body);
-            hk::copyVelocitiesTo(motion, *body);
-        }
+        for (int i = first; i < last; ++i)
+            moveAlone(*alone[size_t(i)]);
     });
     jobs.Run();
+    for (Body* body : keyframed)
+        moveAlone(*body);
     for (Body* body : grouped)
         body->m_solverSlot = -1;
 }

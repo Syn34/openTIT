@@ -2,6 +2,8 @@
 // own copy of the scripted entity placement's destructor body on the console.
 #include "sly/entity/ActorDefs.h"
 #include "sly/objects/EntityPlacements.h"
+
+#include "sly/tuning/TargetRangeTuning.h"
 #include "sly/entity/ActorEntities.h"
 #include "sly/entity/ScriptedEntity.h"
 #include "sly/entity/PropEntities.h"
@@ -1008,14 +1010,12 @@ EntityPlacement* ParseSafePlacement(ape::xml::XmlElement* root, ape::xml::XmlEle
 }
 
 // @func 0x001ED004 TweenActorPlacement::Parse
-// NOTE: attribute 0xBE5301F3 defaults to a global of the game (0x01053BA8)
-// whose value is not known; 0 is assumed.
+// Attribute 0xBE5301F3 defaults to the target range's charge speed.
 void TweenActorPlacement::Parse(ape::xml::XmlElement* elem)
 {
     static const uint32_t kNameAttrs[7] = {0x161851F3u, 0xEFE3F2BEu, 0x80F96352u, 0x93116591u,
                                            0x3F7939FEu, 0x04623C7Cu, 0xDEC8B85Du};
     static const uint32_t kFlagAttrs[5] = {0x6C2C79ECu, 0x33DA09EFu, 0xF9C0C1B5u, 0x1E85A989u, 0xD6F80AE3u};
-    constexpr float kField128Default = 0.0f;
     ScriptedEntityPlacement::Parse(elem);
     elem->GetVec2(0x64231FD8u, field_F0, field_F0);
     elem->GetVec2(0x64231EEAu, field_F8, field_F8);
@@ -1025,7 +1025,7 @@ void TweenActorPlacement::Parse(ape::xml::XmlElement* elem)
     elem->GetFloat(0xC6BA9BDEu, &field_124, field_124);
     for (int i = 0; i < 5; ++i)
         elem->GetBool(kFlagAttrs[i], &field_134[i], field_134[i]);
-    elem->GetFloat(0xBE5301F3u, &field_128, kField128Default);
+    elem->GetFloat(0xBE5301F3u, &field_128, g_tgtRangeChargeSpeed.Get());
     elem->GetFloat(0x48CDF4C0u, &field_12C, field_12C);
     elem->GetBool(0x850F9FE3u, &field_134[5], field_134[5]);
     elem->GetFloat(0x81B5B597u, &field_130, field_130);
@@ -1270,12 +1270,12 @@ TargetableAInstanceDesc::TargetableAInstanceDesc(const char* instanceName, Entit
                                                  const ape::Vec3& rotation, float settings20, float f4, float f8,
                                                  float fc, float f100, float f104, uint32_t v108, float f10c,
                                                  bool b110, uint32_t v114, uint32_t v118, bool b11c, int32_t group,
-                                                 uint32_t vC8, bool startVisible, bool bit12, bool notListed,
+                                                 Entity* thrower, bool startVisible, bool bit12, bool notListed,
                                                  void* field80, uint8_t player)
     : ScriptedInstanceDesc(5, 0x20, instanceName, ownerDef, source, "", initialTransform, initialScale, false,
                            false, source != nullptr, startVisible, bit12, true, false, notListed, field80, player, 0)
 {
-    field_C8 = vC8;
+    user = thrower;
     settings.field_00 = settings0;
     settings.rotation = rotation;
     settings.field_20 = settings20;

@@ -18,6 +18,20 @@ namespace sly {
 namespace entity { class EntityDefB14FD8; }
 namespace objects {
 
+// `desc` as the class a placement of class T's kind fills in. PC: a level (or
+// a script) that spawns a definition through a placement of another class gets
+// only the shared values (null here, with a warning); the console writes past
+// the description.
+void WarnPlacementClass(const char* placementName);
+template <class T>
+T* TypedDesc(EntityInstanceDesc& desc, const char* placementName)
+{
+    auto* typed = dynamic_cast<T*>(&desc);
+    if (!typed)
+        WarnPlacementClass(placementName);
+    return typed;
+}
+
 // One script variable binding of a scripted placement (0x4C-byte records,
 // read by 0x0049EF40 from the placement's binding elements): the value the
 // entity's anim script variable starts with.
@@ -162,11 +176,11 @@ public:
     ~RigidPropPlacement() override;
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;   // 0x00168114
     PhysicalSettings settings;          // +0xF0
-    uint32_t field_114 = 0;             // +0x114
+    entity::Entity* user = nullptr;            // +0x114
 };
 struct RigidPropInstanceDesc : ScriptedInstanceDesc {
     using ScriptedInstanceDesc::ScriptedInstanceDesc;
-    uint32_t field_C8 = 0;              // 0xC8
+    entity::Entity* user = nullptr;             // 0xC8
     PhysicalSettings settings;          // 0xD0
 };
 
@@ -189,7 +203,7 @@ public:
     ~AlterEgoPlacement() override;
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;   // 0x00177FB4
     PhysicalSettings settings;          // +0xF0
-    uint32_t field_114 = 0;             // +0x114
+    entity::Entity* user = nullptr;            // +0x114
     float field_118 = -1.0f;            // +0x118 attribute 0x0023FEF4
     float field_11C = 3.4028235e38f;    // +0x11C attribute 0xCEDD379A
     uint32_t field_120[2] = {};         // +0x120, +0x124
@@ -197,7 +211,7 @@ public:
 struct AlterEgoInstanceDesc : ScriptedInstanceDesc {
     using ScriptedInstanceDesc::ScriptedInstanceDesc;
     PhysicalSettings settings;          // 0xD0
-    uint32_t field_F4 = 0;              // 0xF4
+    entity::Entity* user = nullptr;             // 0xF4
     float field_F8 = -1.0f;             // 0xF8
     float field_FC = 3.4028235e38f;     // 0xFC
     uint32_t field_100[2] = {};         // 0x100, 0x104
@@ -224,7 +238,7 @@ public:
     uint32_t field_138 = 0;             // +0x138 attribute 0xD49CCAAE (hash)
     bool field_13C = false;             // +0x13C attribute 0xB8A0F299
     uint32_t field_140 = 0;             // +0x140
-    uint32_t field_144 = 0;             // +0x144
+    entity::Entity* user = nullptr;            // +0x144
 };
 struct TargetableAInstanceDesc : ScriptedInstanceDesc {
     using ScriptedInstanceDesc::ScriptedInstanceDesc;
@@ -236,9 +250,9 @@ struct TargetableAInstanceDesc : ScriptedInstanceDesc {
                             const ape::Matrix34& initialTransform, const ape::Vec3& initialScale,
                             const ape::Vec3& settings0, const ape::Vec3& rotation, float settings20, float f4,
                             float f8, float fc, float f100, float f104, uint32_t v108, float f10c, bool b110,
-                            uint32_t v114, uint32_t v118, bool b11c, int32_t group, uint32_t vC8,
+                            uint32_t v114, uint32_t v118, bool b11c, int32_t group, entity::Entity* thrower,
                             bool startVisible, bool bit12, bool notListed, void* field80, uint8_t player);
-    uint32_t field_C8 = 0;              // 0xC8
+    entity::Entity* user = nullptr;             // 0xC8
     PhysicalSettings settings;          // 0xD0
     float field_F4 = 0.0f;              // 0xF4
     float field_F8 = 0.0f;              // 0xF8
@@ -275,11 +289,11 @@ public:
     float field_13C = 0.0f;             // +0x13C attribute 0x00DE534E
     bool field_140 = true;              // +0x140 attribute 0x641217B3
     uint32_t field_144 = 0;             // +0x144
-    uint32_t field_148 = 0;             // +0x148
+    entity::Entity* user = nullptr;            // +0x148
 };
 struct TargetableBInstanceDesc : ScriptedInstanceDesc {
     using ScriptedInstanceDesc::ScriptedInstanceDesc;
-    uint32_t field_C8 = 0;              // 0xC8
+    entity::Entity* user = nullptr;             // 0xC8
     PhysicalSettings settings;          // 0xD0
     float field_F4 = 0.0f;              // 0xF4
     float field_F8 = 0.0f;              // 0xF8

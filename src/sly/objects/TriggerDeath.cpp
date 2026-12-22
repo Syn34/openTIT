@@ -1,5 +1,6 @@
 // openTIT - Death trigger volumes.
 #include "sly/objects/TriggerDeath.h"
+#include "sly/objects/EntityPlacements.h"
 
 #include "ape/anim/ApeAnimScript.h"
 #include "sly/entity/CharacterHooks.h"
@@ -131,7 +132,10 @@ EntityPlacement* ParseDeathTriggerPlacement(ape::xml::XmlElement* root, ape::xml
 void DeathTriggerPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 {
     TriggerPlacement::FillInstanceDesc(baseDesc);
-    DeathTriggerInstanceDesc& desc = static_cast<DeathTriggerInstanceDesc&>(baseDesc);
+    auto* typed = TypedDesc<DeathTriggerInstanceDesc>(baseDesc, name);
+    if (!typed)
+        return;
+    DeathTriggerInstanceDesc& desc = *typed;
     desc.deathType = deathType;
     desc.physicsState = physicsState;
     desc.damage = damage;

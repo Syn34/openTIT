@@ -254,8 +254,8 @@ int32_t AppTick(SlyApp& app)
 
     ape::BeginClockFrame();
     // NOTE: the console also opens the frame's draw list of the game world's
-    // frame ring (+0x1285E4, not modelled yet) here and closes it after
-    // SubmitFrame.
+    // frame ring (+0x1285E4) here and closes it after SubmitFrame; on PC the
+    // renderer owns the frame's draw list.
     if (g_debugFrameStall && (ape::g_gameRandom.seed & 1)) {
         RandomUnit(ape::g_gameRandom);
         plat::SleepUsec(16000);

@@ -66,10 +66,12 @@ void SearchBelow(const fs::path& start, int maxDepth, Search& search)
     }
 }
 
-std::string Gigabytes(uint64_t bytes)
+std::string SizeText(uint64_t bytes)
 {
     char text[32];
-    if (bytes < 100000000u)
+    if (bytes < 1000000u)
+        std::snprintf(text, sizeof(text), "%.1f KB", double(bytes) / 1e3);
+    else if (bytes < 100000000u)
         std::snprintf(text, sizeof(text), "%.1f MB", double(bytes) / 1e6);
     else
         std::snprintf(text, sizeof(text), "%.2f GB", double(bytes) / 1e9);
@@ -97,14 +99,14 @@ GameFolder CheckArchive(const fs::path& archivePath)
         return result;
     }
     if (archive->FileSize() < archive->RequiredSize()) {
-        result.problem = "Sly4.psarc is incomplete: it is " + Gigabytes(archive->FileSize()) + " long but should be " +
-                         Gigabytes(archive->RequiredSize()) + ". Copy it from your disc again.";
+        result.problem = "Sly4.psarc is incomplete: it is " + SizeText(archive->FileSize()) + " long but should be " +
+                         SizeText(archive->RequiredSize()) + ". Copy it from your disc again.";
         return result;
     }
     result.usable = true;
     result.root = plat::ToUtf8(archivePath.parent_path());
     plat::Log(plat::LogLevel::Info, "Game found: '%s', %s, %zu files\n", name.c_str(),
-              Gigabytes(archive->FileSize()).c_str(), archive->EntryCount());
+              SizeText(archive->FileSize()).c_str(), archive->EntryCount());
     return result;
 }
 

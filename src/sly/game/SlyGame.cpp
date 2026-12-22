@@ -64,10 +64,7 @@ int ChunkAdapter(ape::iff::IffReader* reader, void* /*arg*/)
     return Handler(reader) ? 1 : 0;
 }
 
-constexpr uint32_t ChunkId(char a, char b, char c, char d)
-{
-    return (uint32_t(uint8_t(a)) << 24) | (uint32_t(uint8_t(b)) << 16) | (uint32_t(uint8_t(c)) << 8) | uint8_t(d);
-}
+using ape::iff::MakeId;
 
 // Stream types of the streamed files: animations, sound banks and the
 // audio streams (which have their own file class).
@@ -213,15 +210,15 @@ void SlyGame::RegisterLevelLoaders()
     ape::RegisterLevelDefXMLLoader("LevelData.Level.LevelEditor", ParseLevelEditorPieces, false);
 
     using ape::iff::RegisterChunkHandler;
-    RegisterChunkHandler(ChunkId('G', 'O', 'A', 'F'), ChunkAdapter<ParseNestedChunk>, 0, nullptr, 0);
-    RegisterChunkHandler(ChunkId('G', 'O', 'A', 'H'), ChunkAdapter<ReadGoalHeaderChunk>, 0, nullptr, 0);
-    RegisterChunkHandler(ChunkId('G', 'O', 'A', 'D'), ChunkAdapter<IgnoreChunk>, 0, nullptr, 0);
-    RegisterChunkHandler(ChunkId('E', 'N', 'T', 'F'), ChunkAdapter<ParseGuiChunkA>, 0, nullptr, 0);
-    RegisterChunkHandler(ChunkId('E', 'N', 'T', 'H'), ChunkAdapter<ReadEntityHeaderChunk>, 0, nullptr, 0);
-    RegisterChunkHandler(ChunkId('E', 'N', 'T', 'D'), ChunkAdapter<ReadEntityDataChunk>, 0, nullptr, 0);
-    RegisterChunkHandler(ChunkId('L', 'V', 'L', 'F'), ChunkAdapter<ParseGuiChunkB>, 0, nullptr, 0);
-    RegisterChunkHandler(ChunkId('L', 'V', 'L', 'H'), ChunkAdapter<ReadLevelHeaderChunk>, 0, nullptr, 0);
-    RegisterChunkHandler(ChunkId('L', 'V', 'L', 'D'), ChunkAdapter<ReadLevelDataChunk>, 0, nullptr, 0);
+    RegisterChunkHandler(MakeId('G', 'O', 'A', 'F'), ChunkAdapter<ParseNestedChunk>, 0, nullptr, 0);
+    RegisterChunkHandler(MakeId('G', 'O', 'A', 'H'), ChunkAdapter<ReadGoalHeaderChunk>, 0, nullptr, 0);
+    RegisterChunkHandler(MakeId('G', 'O', 'A', 'D'), ChunkAdapter<IgnoreChunk>, 0, nullptr, 0);
+    RegisterChunkHandler(MakeId('E', 'N', 'T', 'F'), ChunkAdapter<ParseGuiChunkA>, 0, nullptr, 0);
+    RegisterChunkHandler(MakeId('E', 'N', 'T', 'H'), ChunkAdapter<ReadEntityHeaderChunk>, 0, nullptr, 0);
+    RegisterChunkHandler(MakeId('E', 'N', 'T', 'D'), ChunkAdapter<ReadEntityDataChunk>, 0, nullptr, 0);
+    RegisterChunkHandler(MakeId('L', 'V', 'L', 'F'), ChunkAdapter<ParseGuiChunkB>, 0, nullptr, 0);
+    RegisterChunkHandler(MakeId('L', 'V', 'L', 'H'), ChunkAdapter<ReadLevelHeaderChunk>, 0, nullptr, 0);
+    RegisterChunkHandler(MakeId('L', 'V', 'L', 'D'), ChunkAdapter<ReadLevelDataChunk>, 0, nullptr, 0);
     game::RegisterStreamChunkHandlers();
     new SAISettingManager(false);   // registers itself (g_saiSettingManager)
     anim::RegisterPhysicsChunkHandlers();

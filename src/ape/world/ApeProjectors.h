@@ -107,6 +107,7 @@ struct ApeDecalPiece {
     const agl::AglSubMesh* mesh = nullptr;
     Matrix44 clipMatrix;     // object -> frame clip space
     Matrix44 textureMatrix;  // object -> projector texture space
+    const void* posedVertices = nullptr;   // skinned submeshes: the vertices in this frame's pose
 };
 
 // The decal draw record the render thread draws (0x230 bytes on the

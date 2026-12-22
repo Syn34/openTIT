@@ -397,7 +397,12 @@ void ContinuousSimulation::HandleToi(const ToiEvent& event)
 {
     Body& a = *event.bodies[0];
     Body& b = *event.bodies[1];
-    ++m_impactsOfPair[{ &a, &b }];
+    // Bodies that cannot be got apart are left to the contacts of the next step.
+    constexpr int kMaxImpactsOfPair = 20;
+    if (++m_impactsOfPair[{ &a, &b }] > kMaxImpactsOfPair) {
+        m_ignoredPairs.insert({ &a, &b });
+        return;
+    }
     struct KeptAlive {   // whatever the listeners do
         explicit KeptAlive(Body& kept) : body(kept) { body.AddReference(); }
         ~KeptAlive() { body.RemoveReference(); }

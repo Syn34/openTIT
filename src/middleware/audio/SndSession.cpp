@@ -909,8 +909,8 @@ int32_t StartSoundSystem(const SoundSystemConfig* cfg) {
         for (int32_t g = 0; g < 31; ++g) voice::SetGroupVolume(g, 1.0f);
         voice::SetGroupVolume(32, 1.0f);
     }
-    ErrorPrintf("SCREAM Version %d.%d.%d ", 7, 0, 0x75);
-    ErrorPrintf("Built on %s at %s\n", "May 16 2012", "14:14:29");
+    InfoPrintf("SCREAM Version %d.%d.%d ", 7, 0, 0x75);
+    InfoPrintf("Built on %s at %s\n", "May 16 2012", "14:14:29");
     return 0;
 }
 

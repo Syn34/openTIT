@@ -308,10 +308,10 @@ bool StartAudioSystem()
     ForgetMusic();
     ResetMusicSwitch();
     if (AudioEnabled()) {
-        g_volumeSettings.masterScale = 1.0f;
-        g_volumeSettings.sfxScale = 1.0f;
         g_volumeSettings.musicScale = 1.0f;
-        g_volumeSettings.dialogScale = 1.0f;
+        g_volumeSettings.sfxScale = 1.0f;
+        g_volumeSettings.voiceScale = 1.0f;
+        g_volumeSettings.musicFade = 1.0f;
         ClearActiveSoundZones();
         UpdateReverbZones(0.0f);
         if (!g_audioDisableReverb)

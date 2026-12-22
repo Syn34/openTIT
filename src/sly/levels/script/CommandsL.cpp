@@ -65,9 +65,9 @@ const ape::Vec3 kZero = {0.0f, 0.0f, 0.0f, 0.0f};  // NOTE: console global 0x011
 
 // Text capacity of the entity message command (fixed on the console).
 constexpr size_t kEntityMessageCapacity = 0x10;
-// Text capacity of QueueCutscene. NOTE: read from the global 0x00F65C7C at
-// construction; its value is not known.
-constexpr size_t kQueueCutsceneTextCapacity = 0x10;
+// Text capacity of QueueCutscene. Read from the global 0x00F65C7C at
+// construction.
+constexpr size_t kQueueCutsceneTextCapacity = 0x20;
 
 // Int variable override used by several commands: the variable's value when
 // it is an int variable with a non-zero value.

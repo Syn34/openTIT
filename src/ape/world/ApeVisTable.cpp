@@ -246,6 +246,17 @@ void QueueVisRecordUpdate(ApeRenderObj& obj)
     obj.m_flags |= kObjFlag_VisQueued;
 }
 
+// PC: an object destroyed before the end of the frame leaves the queue (its
+// entry would be read after the object is gone).
+static void ForgetVisRecordUpdate(ApeRenderObj& obj)
+{
+    if (!(obj.m_flags & kObjFlag_VisQueued))
+        return;
+    g_visUpdateQueue.erase(std::remove(g_visUpdateQueue.begin(), g_visUpdateQueue.end(), &obj),
+                           g_visUpdateQueue.end());
+    obj.m_flags &= ~kObjFlag_VisQueued;
+}
+
 void FlushVisRecordUpdates()
 {
     for (ApeRenderObj* obj : g_visUpdateQueue) {
@@ -283,6 +294,7 @@ void ApeEmitterInstance::OnBoundsChanged()
 // @func 0x005A0268 ApeGeomInstance::~ApeGeomInstance (deleting)
 ApeGeomInstance::~ApeGeomInstance()
 {
+    ForgetVisRecordUpdate(*this);
     ReleaseVisRecord(*this);
 }
 
@@ -403,6 +415,7 @@ ApeLightInstance::~ApeLightInstance()
 // @func 0x005A3ED0 ApeEmitterInstance::~ApeEmitterInstance (deleting)
 ApeEmitterInstance::~ApeEmitterInstance()
 {
+    ForgetVisRecordUpdate(*this);
     ReleaseVisRecord(*this);
 }
 

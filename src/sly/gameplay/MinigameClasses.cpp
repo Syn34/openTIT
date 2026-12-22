@@ -1940,7 +1940,7 @@ void QteMinigame::UpdateEvent(uint32_t index, float dt)
 namespace {
 // File-static byte 0x00F65848: a cutscene was queued last frame, so the
 // button prompt has to come back once it is over.
-bool s_qtePromptInterrupted = false;
+bool s_qtePromptInterrupted = true;
 constexpr uint32_t kState_MusicStarted = 0x7D6C0222u;    // director
 constexpr uint32_t kScript_QteBeat = 0xF04CFA58u;        // global script pulsing the prompt on the beat
 } // namespace

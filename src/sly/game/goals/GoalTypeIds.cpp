@@ -2,8 +2,8 @@
 // and the penguin goal base.
 //
 // Every goal class answers a small constant identifying its type (the job
-// manager and the HUD switch on it). The two unnamed goal classes with ids
-// 0x22 (vtable 0x00B1EDE8) and 0x23 (vtable 0x00B1EFD0) are not ported.
+// manager and the HUD switch on it). Ids 0x22 (GoalSpawnerHunt) and 0x23
+// (GoalShootingGallery) are answered in those classes' own files.
 #include "sly/game/goals/GoalTypes.h"
 
 namespace sly {

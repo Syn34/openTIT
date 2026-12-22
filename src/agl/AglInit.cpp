@@ -705,8 +705,7 @@ uint32_t LargestBucketCapacity()
 // Render thread memory (frame scratch, render stack), the draw buckets, the
 // post-process buffers and the render thread's stereo layout.
 // The scene draw's level switches (0x010DDAD4..0x010DDAD6) start cleared.
-// NOTE: the console also allocates a zeroed 0x50-byte block (0x00F66FB8)
-// whose readers are not ported.
+// NOTE: the console also allocates a zeroed 0x50-byte block (0x00F66FB8) for its SPU jobs.
 void InitRenderScratch()
 {
     SetSceneSwitches(false, false, false);

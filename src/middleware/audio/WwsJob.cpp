@@ -256,7 +256,7 @@ void JobManager::RemoveJobList(int index, JobList* list) {
     ResetListCursors(index);
 }
 
-// TODO(0x00719774 JobManager::SetReadyCount)
+// SetReadyCount (0x00719774) has no job on the PC, see docs/not_needed_on_pc.tsv.
 void JobManager::SetReadyCount(uint32_t /*count*/) {
     // cellSpursReadyCountStore(spurs, workload, count): nothing to wake in the port.
 }

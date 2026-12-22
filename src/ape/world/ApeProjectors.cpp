@@ -3,18 +3,23 @@
 
 #include "agl/AglColors.h"
 #include "agl/AglDisplay.h"
+#include "agl/AglPrimitives.h"
+#include "agl/AglRenderQueue.h"
 #include "agl/AglResources.h"
+#include "agl/AglState.h"
 #include "agl/AglTexture.h"
 #include "ape/math/ApeMatrixOps.h"
 #include "ape/sys/ApeGeometry.h"
 #include "ape/world/ApeDefTypes.h"
 #include "ape/world/ApeDrawObject.h"
 #include "ape/world/ApeInstances.h"
+#include "ape/world/ApeSkeleton.h"
 #include "ape/world/ApeVisTable.h"
 #include "ape/world/ApeWorldInit.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 namespace ape::world {
 
@@ -348,6 +353,48 @@ static void BuildReceiverMatrices(const std::vector<const ApeVisibleDraw*>& rece
     }
 }
 
+// A copy of a skinned submesh's vertices (in the frame's scratch memory) with
+// the positions moved to the skeleton's pose, or null when its layout has no
+// float positions or its bones do not fit the skeleton.
+static const void* PoseVertices(const agl::AglSubMesh& mesh, const ApeSkeleton& skeleton)
+{
+    const agl::AglVertexDecl* decl = mesh.vertexDecl;
+    const auto* vertices = static_cast<const uint8_t*>(mesh.vertices.data);
+    const auto* boneTable = static_cast<const uint8_t*>(mesh.skinMatrices);
+    if (!decl || !vertices || !boneTable || !mesh.skinWeights || !skeleton.skin)
+        return nullptr;
+    const agl::AglVertexStream* position = agl::FindVertexStream(decl->streams, 0, 0);
+    if (!position || position->type != static_cast<uint8_t>(agl::gpu::VertexAttribType::Float) || position->size < 3)
+        return nullptr;
+    const size_t bytes = size_t(mesh.vertexCount) * decl->stride;
+    auto* posed = static_cast<uint8_t*>(agl::FrameScratchAlloc(bytes));
+    if (!posed)
+        return nullptr;
+    std::memcpy(posed, vertices, bytes);
+    for (uint32_t v = 0; v < mesh.vertexCount; ++v) {
+        const uint8_t* bones = mesh.skinWeights + v * 8;
+        const uint8_t* weights = bones + 4;
+        uint8_t* at = posed + size_t(v) * decl->stride + position->offset;
+        float in[3];
+        float out[3] = {};
+        std::memcpy(in, at, sizeof in);
+        for (int i = 0; i < 4; ++i) {
+            if (weights[i] == 0)
+                continue;
+            const uint32_t bone = bones[i] < boneTable[0] ? boneTable[1 + bones[i]] : 0u;
+            if (bone >= skeleton.numBones)
+                return nullptr;
+            const Matrix34& m = skeleton.skin[bone];
+            const float w = float(weights[i]) / 255.0f;
+            out[0] += w * (in[0] * m.xAxis.x + in[1] * m.yAxis.x + in[2] * m.zAxis.x + m.translation.x);
+            out[1] += w * (in[0] * m.xAxis.y + in[1] * m.yAxis.y + in[2] * m.zAxis.y + m.translation.y);
+            out[2] += w * (in[0] * m.xAxis.z + in[1] * m.yAxis.z + in[2] * m.zAxis.z + m.translation.z);
+        }
+        std::memcpy(at, out, sizeof out);
+    }
+    return posed;
+}
+
 // @func 0x0056F2C8 BuildDecalGeometry
 // The decal job, run on the CPU. On the console 0x0056F2C8 hands the draw
 // record to an SPU program (an embedded 150 KB image) that writes the
@@ -355,10 +402,10 @@ static void BuildReceiverMatrices(const std::vector<const ApeVisibleDraw*>& rece
 // the render pass draws: every submesh of a receiver's LOD mesh whose
 // bounding sphere reaches the projector's frustum, with the receiver's
 // clip transform and its transform into the projector's texture space.
-// NOTE: skinned receivers are left out (their posed vertices are only
-// produced on the GPU); the SPU program's own per-triangle culling is not
-// known and not reproduced - the projector frustum is applied per pixel by
-// the user clip planes of the pass anyway.
+// Skinned receivers are posed here first (PoseVertices).
+// NOTE: the SPU program's own per-triangle culling is not known and not
+// reproduced - the projector frustum is applied per pixel by the user clip
+// planes of the pass anyway.
 void BuildDecalGeometry(ApeDecalDraw& draw)
 {
     draw.pieces.clear();
@@ -375,7 +422,7 @@ void BuildDecalGeometry(ApeDecalDraw& draw)
             continue;
         ApeRenderObj* obj = receiver->obj;
         auto* def = static_cast<ApeGeomDef*>(obj->GetDef());
-        if (!def || obj->GetSkeleton() || receiver->lod >= def->m_lodCount)
+        if (!def || receiver->lod >= def->m_lodCount)
             continue;
         const auto* topology = reinterpret_cast<const agl::AglTopology*>(def->m_lods[receiver->lod].mesh);
         if (!topology)
@@ -391,6 +438,11 @@ void BuildDecalGeometry(ApeDecalDraw& draw)
             const agl::AglSubMesh* mesh = topology->meshes[m].mesh;
             if (!mesh || mesh->vertexCount == 0)
                 continue;
+            if (mesh->skinMatrices && obj->GetSkeleton()) {
+                if (const void* posed = PoseVertices(*mesh, *obj->GetSkeleton()))
+                    draw.pieces.push_back(ApeDecalPiece{ mesh, draw.receiverMatrices[i], toTexture, posed });
+                continue;
+            }
             const float* c = mesh->boundCenter;
             const Vec4 sphere = {
                 c[0] * world.xAxis.x + c[1] * world.yAxis.x + c[2] * world.zAxis.x + world.translation.x,

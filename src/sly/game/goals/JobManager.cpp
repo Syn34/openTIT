@@ -1051,7 +1051,7 @@ bool JobManager::StartJobFromHub(Episode* job, uint32_t goalName, bool toHub, bo
 {
     constexpr uint32_t kLevel_Dummy = 0x03E60C88u;     // "Dummy"
     constexpr uint32_t kScript_InitJob = 0x9EECE88Du;  // "INITJOB"
-    constexpr float kFirstUpdateStep = 0.0177f;
+    constexpr float kFirstUpdateStep = 0.0167f;
     const uint8_t profile = PlayerBlockProfile(0);
     PlayerProgress& record = ProfileProgress(profile);
     record.AddPendingCount(ProfilePendingCount(profile));

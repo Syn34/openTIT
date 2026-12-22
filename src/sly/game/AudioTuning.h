@@ -1,5 +1,5 @@
 // openTIT - Tuning variables of the audio front end ("Audio.*"), created by
-// the audio module's static initialiser (0x00450748, not ported as a whole).
+// the audio module's static initialiser (0x00450748).
 #pragma once
 
 #include "ape/tuning/ApeTuning.h"
@@ -7,6 +7,13 @@
 namespace sly {
 namespace audio {
 
+// Volumes on top of the player's own (0x010AECB0..0x010AEDE0).
+extern ape::TuningFloat g_audioMasterVolume;
+extern ape::TuningFloat g_audioMovieVolume;
+extern ape::TuningFloat g_audioMusicVolume;
+extern ape::TuningFloat g_audioSfxVolume;
+extern ape::TuningFloat g_audioVoiceVolume;
+extern ape::TuningBool g_audioEnableCodeDrivenVitaSne;   // 0x010B0860 (no reader in the PS3 build)
 extern ape::TuningFloat g_audioGlobalHpfCutoff;          // 0x010B0270 "Audio.GlobalHPFCutoffFrequncy"
 extern ape::TuningFloat g_audioGlobalHpfResonance;       // 0x010B02C0
 extern ape::TuningFloat g_audioGlobalLpfMaxFrequency;    // 0x010B0310

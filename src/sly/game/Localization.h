@@ -57,8 +57,8 @@ bool IsLanguageSupported(int32_t language);
 int SupportedLanguageCount();
 int32_t SupportedLanguage(int index);
 
-// The system language as reported by the platform. NOTE: provided by the
-// system-utility layer on the console (0x005DBC60/0x005DBC84); stubbed.
+// The system language as reported by the platform (the system-utility layer
+// on the console, 0x005DBC60/0x005DBC84).
 int32_t GetSystemLanguage();
 void ApplySystemLanguage(int32_t language);
 

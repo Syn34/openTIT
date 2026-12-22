@@ -3,6 +3,8 @@
 // See EntityPlacements.h for the layouts.
 #include "sly/objects/EntityPlacements.h"
 
+#include "platform/Platform.h"
+
 namespace sly {
 namespace objects {
 
@@ -37,11 +39,20 @@ void AppendOverrides(ape::ApeTArray<ScriptPropertyOverride>& to, const ape::ApeT
 
 } // namespace
 
+void WarnPlacementClass(const char* placementName)
+{
+    plat::Log(plat::LogLevel::Warning, "Placement '%s' is of another class than the definition it spawns\n",
+              placementName);
+}
+
 // @func 0x000DFBFC ScriptedEntityPlacement::FillInstanceDesc
 void ScriptedEntityPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 {
     EntityPlacement::FillInstanceDesc(baseDesc);
-    auto& desc = static_cast<ScriptedInstanceDesc&>(baseDesc);
+    auto* typed = TypedDesc<ScriptedInstanceDesc>(baseDesc, name);
+    if (!typed)
+        return;
+    auto& desc = *typed;
     desc.field_B8 = field_DC;
     desc.field_BC = field_E0;
     desc.field_C0 = field_E4;
@@ -60,7 +71,10 @@ void ActorPlacement::FillInstanceDesc(EntityInstanceDesc& desc) const
 void PhysicalEntityPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 {
     ScriptedEntityPlacement::FillInstanceDesc(baseDesc);
-    auto& desc = static_cast<PhysicalInstanceDesc&>(baseDesc);
+    auto* typed = TypedDesc<PhysicalInstanceDesc>(baseDesc, name);
+    if (!typed)
+        return;
+    auto& desc = *typed;
     CopyPhysical(desc.settings, settings);
     desc.owner = owner;
 }
@@ -69,25 +83,32 @@ void PhysicalEntityPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) con
 void RigidPropPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 {
     ScriptedEntityPlacement::FillInstanceDesc(baseDesc);
-    auto& desc = static_cast<RigidPropInstanceDesc&>(baseDesc);
+    auto* typed = TypedDesc<RigidPropInstanceDesc>(baseDesc, name);
+    if (!typed)
+        return;
+    auto& desc = *typed;
     CopyPhysical(desc.settings, settings);
-    desc.field_C8 = field_114;
+    desc.user = user;
 }
 
 // @func 0x0016CCD8 CompoundEntityPlacement::FillInstanceDesc
 void CompoundEntityPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 {
     ScriptedEntityPlacement::FillInstanceDesc(baseDesc);
-    static_cast<CompoundEntityInstanceDesc&>(baseDesc).field_C8 = field_EC;
+    if (auto* typed = TypedDesc<CompoundEntityInstanceDesc>(baseDesc, name))
+        typed->field_C8 = field_EC;
 }
 
 // @func 0x00177FB4 AlterEgoPlacement::FillInstanceDesc
 void AlterEgoPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 {
     ScriptedEntityPlacement::FillInstanceDesc(baseDesc);
-    auto& desc = static_cast<AlterEgoInstanceDesc&>(baseDesc);
+    auto* typed = TypedDesc<AlterEgoInstanceDesc>(baseDesc, name);
+    if (!typed)
+        return;
+    auto& desc = *typed;
     CopyPhysical(desc.settings, settings);
-    desc.field_F4 = field_114;
+    desc.user = user;
     desc.field_F8 = field_118;
     desc.field_FC = field_11C;
     desc.field_100[0] = field_120[0];
@@ -101,7 +122,10 @@ void AlterEgoPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 void TargetableAPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 {
     ScriptedEntityPlacement::FillInstanceDesc(baseDesc);
-    auto& desc = static_cast<TargetableAInstanceDesc&>(baseDesc);
+    auto* typed = TypedDesc<TargetableAInstanceDesc>(baseDesc, name);
+    if (!typed)
+        return;
+    auto& desc = *typed;
     CopyPhysical(desc.settings, settings);
     desc.field_F4 = field_114;
     desc.field_F8 = field_118;
@@ -115,14 +139,17 @@ void TargetableAPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
     desc.field_118 = field_138;
     desc.field_11C = field_13C;
     desc.field_120 = field_140;
-    desc.field_C8 = field_144;
+    desc.user = user;
 }
 
 // @func 0x00191024 TargetableBPlacement::FillInstanceDesc
 void TargetableBPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 {
     ScriptedEntityPlacement::FillInstanceDesc(baseDesc);
-    auto& desc = static_cast<TargetableBInstanceDesc&>(baseDesc);
+    auto* typed = TypedDesc<TargetableBInstanceDesc>(baseDesc, name);
+    if (!typed)
+        return;
+    auto& desc = *typed;
     CopyPhysical(desc.settings, settings);
     desc.field_F4 = field_114;
     desc.field_F8 = field_118;
@@ -137,14 +164,17 @@ void TargetableBPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
     desc.field_11C = field_13C;
     desc.field_120 = field_140;
     desc.field_124 = field_144;
-    desc.field_C8 = field_148;
+    desc.user = user;
 }
 
 // @func 0x001A5FF4 BreakableChainPlacement::FillInstanceDesc
 void BreakableChainPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 {
     EntityPlacement::FillInstanceDesc(baseDesc);
-    auto& desc = static_cast<BreakableChainInstanceDesc&>(baseDesc);
+    auto* typed = TypedDesc<BreakableChainInstanceDesc>(baseDesc, name);
+    if (!typed)
+        return;
+    auto& desc = *typed;
     for (const BreakableChainPiece& piece : pieces)
         desc.pieces.PushBack(piece);
 }
@@ -153,14 +183,18 @@ void BreakableChainPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) con
 void ChainPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 {
     EntityPlacement::FillInstanceDesc(baseDesc);
-    static_cast<ChainInstanceDesc&>(baseDesc).field_90 = field_B4;
+    if (auto* typed = TypedDesc<ChainInstanceDesc>(baseDesc, name))
+        typed->field_90 = field_B4;
 }
 
 // @func 0x001AA57C ActorGroupPlacement::FillInstanceDesc
 void ActorGroupPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 {
     ActorPlacement::FillInstanceDesc(baseDesc);
-    auto& desc = static_cast<ActorGroupInstanceDesc&>(baseDesc);
+    auto* typed = TypedDesc<ActorGroupInstanceDesc>(baseDesc, name);
+    if (!typed)
+        return;
+    auto& desc = *typed;
     for (int i = 0; i < 4; ++i)
         desc.field_D0[i] = field_F0[i];
     desc.field_E0 = field_100;
@@ -170,7 +204,10 @@ void ActorGroupPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 void HitCounterActorPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 {
     ActorPlacement::FillInstanceDesc(baseDesc);
-    auto& desc = static_cast<HitCounterActorInstanceDesc&>(baseDesc);
+    auto* typed = TypedDesc<HitCounterActorInstanceDesc>(baseDesc, name);
+    if (!typed)
+        return;
+    auto& desc = *typed;
     for (int i = 0; i < 5; ++i)
         desc.field_D0[i] = field_F0[i];
     desc.flags_E4 = TakeTopBits(desc.flags_E4, flags_104);
@@ -180,7 +217,10 @@ void HitCounterActorPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) co
 void SoundActorPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 {
     ActorPlacement::FillInstanceDesc(baseDesc);
-    auto& desc = static_cast<SoundActorInstanceDesc&>(baseDesc);
+    auto* typed = TypedDesc<SoundActorInstanceDesc>(baseDesc, name);
+    if (!typed)
+        return;
+    auto& desc = *typed;
     desc.field_EC = field_10C;
     for (int i = 0; i < 7; ++i)
         desc.slotTimes[i] = slotTimes[i];
@@ -192,7 +232,10 @@ void SoundActorPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 void SignalActorPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 {
     ActorPlacement::FillInstanceDesc(baseDesc);
-    auto& desc = static_cast<SignalActorInstanceDesc&>(baseDesc);
+    auto* typed = TypedDesc<SignalActorInstanceDesc>(baseDesc, name);
+    if (!typed)
+        return;
+    auto& desc = *typed;
     desc.field_D0[0] = field_F0[0];
     desc.field_D0[1] = field_F0[1];
     desc.flags_DC = TakeTopBits(desc.flags_DC, flags_FC);
@@ -203,7 +246,10 @@ void SignalActorPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 void ActorB15E60Placement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 {
     ActorPlacement::FillInstanceDesc(baseDesc);
-    auto& desc = static_cast<ActorB15E60InstanceDesc&>(baseDesc);
+    auto* typed = TypedDesc<ActorB15E60InstanceDesc>(baseDesc, name);
+    if (!typed)
+        return;
+    auto& desc = *typed;
     for (int i = 0; i < 5; ++i)
         desc.field_D0[i] = field_F0[i];
 }
@@ -212,7 +258,10 @@ void ActorB15E60Placement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 void PlacementB16088::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 {
     ScriptedEntityPlacement::FillInstanceDesc(baseDesc);
-    auto& desc = static_cast<InstanceDescB16088&>(baseDesc);
+    auto* typed = TypedDesc<InstanceDescB16088>(baseDesc, name);
+    if (!typed)
+        return;
+    auto& desc = *typed;
     desc.field_DC = field_100;
     for (const Entry& entry : field_EC)
         desc.field_C8.PushBack(entry);
@@ -222,7 +271,10 @@ void PlacementB16088::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 void RopePlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 {
     EntityPlacement::FillInstanceDesc(baseDesc);
-    auto& desc = static_cast<RopeInstanceDesc&>(baseDesc);
+    auto* typed = TypedDesc<RopeInstanceDesc>(baseDesc, name);
+    if (!typed)
+        return;
+    auto& desc = *typed;
     CopyXYZ(desc.field_90, field_C0);
     CopyXYZ(desc.field_A0, field_D0);
     desc.field_B0 = field_E0;
@@ -237,7 +289,10 @@ void RopePlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 void ScriptObjectActorPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 {
     ScriptedEntityPlacement::FillInstanceDesc(baseDesc);
-    auto& desc = static_cast<ScriptObjectActorInstanceDesc&>(baseDesc);
+    auto* typed = TypedDesc<ScriptObjectActorInstanceDesc>(baseDesc, name);
+    if (!typed)
+        return;
+    auto& desc = *typed;
     desc.field_E0 = field_100;
     for (int i = 0; i < 3; ++i) {
         desc.field_D0[i] = field_F0[i];
@@ -249,7 +304,10 @@ void ScriptObjectActorPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) 
 void SoundActorB16678Placement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 {
     SoundActorPlacement::FillInstanceDesc(baseDesc);
-    auto& desc = static_cast<SoundActorB16678InstanceDesc&>(baseDesc);
+    auto* typed = TypedDesc<SoundActorB16678InstanceDesc>(baseDesc, name);
+    if (!typed)
+        return;
+    auto& desc = *typed;
     desc.switchState = switchState;
     desc.field_F4 = field_114;
     desc.field_F8[0] = field_118[0];
@@ -260,7 +318,10 @@ void SoundActorB16678Placement::FillInstanceDesc(EntityInstanceDesc& baseDesc) c
 void SoundActorB168E0Placement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 {
     SoundActorPlacement::FillInstanceDesc(baseDesc);
-    auto& desc = static_cast<SoundActorB168E0InstanceDesc&>(baseDesc);
+    auto* typed = TypedDesc<SoundActorB168E0InstanceDesc>(baseDesc, name);
+    if (!typed)
+        return;
+    auto& desc = *typed;
     desc.field_F0 = field_110;
     desc.flags_F4 = TakeTopBits(desc.flags_F4, flags_114);
 }
@@ -269,14 +330,18 @@ void SoundActorB168E0Placement::FillInstanceDesc(EntityInstanceDesc& baseDesc) c
 void SoundActorB16B48Placement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 {
     SoundActorPlacement::FillInstanceDesc(baseDesc);
-    static_cast<SoundActorB16B48InstanceDesc&>(baseDesc).field_F0 = field_110;
+    if (auto* typed = TypedDesc<SoundActorB16B48InstanceDesc>(baseDesc, name))
+        typed->field_F0 = field_110;
 }
 
 // @func 0x001C6FB0 SoundActorB16DB0Placement::FillInstanceDesc
 void SoundActorB16DB0Placement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 {
     SoundActorPlacement::FillInstanceDesc(baseDesc);
-    auto& desc = static_cast<SoundActorB16DB0InstanceDesc&>(baseDesc);
+    auto* typed = TypedDesc<SoundActorB16DB0InstanceDesc>(baseDesc, name);
+    if (!typed)
+        return;
+    auto& desc = *typed;
     desc.field_F0 = field_110;
     desc.field_F4 = field_114;
     desc.field_F8 = field_118;
@@ -289,7 +354,10 @@ void SoundActorB16DB0Placement::FillInstanceDesc(EntityInstanceDesc& baseDesc) c
 void SoundActorB17270Placement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 {
     SoundActorPlacement::FillInstanceDesc(baseDesc);
-    auto& desc = static_cast<SoundActorB17270InstanceDesc&>(baseDesc);
+    auto* typed = TypedDesc<SoundActorB17270InstanceDesc>(baseDesc, name);
+    if (!typed)
+        return;
+    auto& desc = *typed;
     desc.field_F0 = field_110;
     for (int i = 0; i < 7; ++i)
         desc.field_F4[i] = field_114[i];
@@ -302,7 +370,10 @@ void SoundActorB17270Placement::FillInstanceDesc(EntityInstanceDesc& baseDesc) c
 void SoundActorB17728Placement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 {
     SoundActorPlacement::FillInstanceDesc(baseDesc);
-    auto& desc = static_cast<SoundActorB17728InstanceDesc&>(baseDesc);
+    auto* typed = TypedDesc<SoundActorB17728InstanceDesc>(baseDesc, name);
+    if (!typed)
+        return;
+    auto& desc = *typed;
     desc.field_F0 = field_110;
     desc.field_F4 = field_114;
 }
@@ -311,7 +382,10 @@ void SoundActorB17728Placement::FillInstanceDesc(EntityInstanceDesc& baseDesc) c
 void ActorB17990Placement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 {
     ActorPlacement::FillInstanceDesc(baseDesc);
-    auto& desc = static_cast<ActorB17990InstanceDesc&>(baseDesc);
+    auto* typed = TypedDesc<ActorB17990InstanceDesc>(baseDesc, name);
+    if (!typed)
+        return;
+    auto& desc = *typed;
     CopyXYZ(desc.field_D0, field_F0);
     CopyXYZ(desc.field_E0, field_100);
     for (int i = 0; i < 4; ++i)
@@ -324,7 +398,10 @@ void ActorB17990Placement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 void InteractivePropAPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 {
     ActorPlacement::FillInstanceDesc(baseDesc);
-    auto& desc = static_cast<InteractivePropAInstanceDesc&>(baseDesc);
+    auto* typed = TypedDesc<InteractivePropAInstanceDesc>(baseDesc, name);
+    if (!typed)
+        return;
+    auto& desc = *typed;
     desc.field_D0[0] = field_F0[0];
     desc.field_D0[1] = field_F0[1];
 }
@@ -333,7 +410,10 @@ void InteractivePropAPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) c
 void SafePlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 {
     ActorPlacement::FillInstanceDesc(baseDesc);
-    auto& desc = static_cast<SafeInstanceDesc&>(baseDesc);
+    auto* typed = TypedDesc<SafeInstanceDesc>(baseDesc, name);
+    if (!typed)
+        return;
+    auto& desc = *typed;
     desc.rewardDefName = rewardDefName;
     for (int i = 0; i < 3; ++i)
         desc.rewardOffset[i] = rewardOffset[i];
@@ -344,7 +424,10 @@ void SafePlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 void TweenActorPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 {
     ActorPlacement::FillInstanceDesc(baseDesc);
-    auto& desc = static_cast<TweenActorInstanceDesc&>(baseDesc);
+    auto* typed = TypedDesc<TweenActorInstanceDesc>(baseDesc, name);
+    if (!typed)
+        return;
+    auto& desc = *typed;
     desc.field_D0[0] = field_F0[0];
     desc.field_D0[1] = field_F0[1];
     desc.field_D8[0] = field_F8[0];
@@ -363,7 +446,10 @@ void TweenActorPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 void RigidEntityB19198Placement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 {
     ScriptedEntityPlacement::FillInstanceDesc(baseDesc);
-    auto& desc = static_cast<RigidEntityB19198InstanceDesc&>(baseDesc);
+    auto* typed = TypedDesc<RigidEntityB19198InstanceDesc>(baseDesc, name);
+    if (!typed)
+        return;
+    auto& desc = *typed;
     CopyPhysical(desc.settings, settings);
     desc.field_F4 = field_114;
     for (int i = 0; i < 3; ++i)
@@ -374,7 +460,10 @@ void RigidEntityB19198Placement::FillInstanceDesc(EntityInstanceDesc& baseDesc) 
 void PlacementB193A8::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 {
     EntityPlacement::FillInstanceDesc(baseDesc);
-    auto& desc = static_cast<InstanceDescB193A8&>(baseDesc);
+    auto* typed = TypedDesc<InstanceDescB193A8>(baseDesc, name);
+    if (!typed)
+        return;
+    auto& desc = *typed;
     desc.label = label;
     desc.field_94 = field_B8;
 }
@@ -383,7 +472,10 @@ void PlacementB193A8::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 void TargetableCPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 {
     ScriptedEntityPlacement::FillInstanceDesc(baseDesc);
-    auto& desc = static_cast<TargetableCInstanceDesc&>(baseDesc);
+    auto* typed = TypedDesc<TargetableCInstanceDesc>(baseDesc, name);
+    if (!typed)
+        return;
+    auto& desc = *typed;
     CopyPhysical(desc.settings, settings);
     desc.field_F4 = field_114;
     desc.field_F8 = field_118;
@@ -397,14 +489,18 @@ void TargetableCPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 void TargetableCLinkedPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 {
     TargetableCPlacement::FillInstanceDesc(baseDesc);
-    static_cast<TargetableCLinkedInstanceDesc&>(baseDesc).field_FD = field_11D;
+    if (auto* typed = TypedDesc<TargetableCLinkedInstanceDesc>(baseDesc, name))
+        typed->field_FD = field_11D;
 }
 
 // @func 0x001F6238 InteractivePropBPlacement::FillInstanceDesc
 void InteractivePropBPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 {
     ActorPlacement::FillInstanceDesc(baseDesc);
-    auto& desc = static_cast<InteractivePropBInstanceDesc&>(baseDesc);
+    auto* typed = TypedDesc<InteractivePropBInstanceDesc>(baseDesc, name);
+    if (!typed)
+        return;
+    auto& desc = *typed;
     CopyXYZ(desc.field_E0, field_100);
     desc.rotation = rotation;
     desc.field_D0 = field_F0;

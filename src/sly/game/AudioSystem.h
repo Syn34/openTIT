@@ -465,8 +465,8 @@ void FadeBusVolume(uint32_t bus, float volume, float seconds);
 
 // Queues the music to switch to (the previous queued name is released).
 // While music changes are locked the current music is released instead.
-// NOTE: the two flags are stored for the music update (not ported); their
-// meaning is unknown.
+// The two flags are kept for the music update
+// (PendingMusicReleasesCurrent / PendingMusicRestarts).
 void SetPendingMusic(SoundName* name, bool flagA, bool flagB);
 void SetMusicLocked(bool locked);
 SoundName* PendingMusic();
@@ -545,17 +545,10 @@ struct MixState {
 
 // Volume scales applied on top of the mix by bus group.
 struct AudioVolumeSettings {
-    float masterScale = 1.0f;     // 0x00F65B40 (dialogue only)
+    float musicScale = 1.0f;      // 0x00F65B40
     float sfxScale = 1.0f;        // 0x00F65B44
-    float musicScale = 1.0f;      // 0x00F65B48
-    float dialogScale = 1.0f;     // 0x00F65B4C
-    float dialogOption = 1.0f;    // 0x010AED90
-    float sfxOption = 1.0f;       // 0x010AEDDC
-    float musicOption = 1.0f;     // 0x010AEE28
-    float masterOption = 1.0f;    // 0x010AECF8
-    // NOTE: the option volume between the master and dialogue ones
-    // (0x010AED44); the game world scales option volume 3 by it.
-    float option44 = 1.0f;
+    float voiceScale = 1.0f;      // 0x00F65B48
+    float musicFade = 1.0f;       // 0x00F65B4C
 };
 // Output settings of the audio options page. The speaker format and the
 // centre speaker size are not used by the shipping build (empty functions);

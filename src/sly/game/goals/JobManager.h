@@ -8,6 +8,7 @@
 #include "ape/memory/ApeTArray.h"
 #include "sly/game/Upgrades.h"
 
+#include <cstddef>
 #include <cstdint>
 
 namespace ape { class ApeAllocator; struct Matrix34; }
@@ -66,6 +67,7 @@ struct PlayerProgress {
     uint8_t field_000 = 0;           // +0x000 NOTE: from 0x010B1804 at reset
     uint8_t field_001 = 0;           // +0x001 NOTE: from 0x00F65BF4 (1) at reset
     uint16_t field_002 = 0;          // +0x002 NOTE: from 0x00F65BF5 (1) at reset
+    uint8_t pad_004[0x1C] = {};
     uint32_t coins = 0;              // +0x020 money (second value of the save details text)
     uint32_t lastJobId = 0;          // +0x024 id of the 0x35C-byte record last played (save subtitle)
     uint32_t lastLevel = 0;          // +0x028 NOTE: level of the last save point (asked for on load)
@@ -73,14 +75,14 @@ struct PlayerProgress {
     uint32_t lastGoalName = 0;       // +0x030 NOTE: goal it was started at
     uint32_t bottleBits[kEpisodeSlots] = {};  // +0x034 one bit per clue bottle (Job::bottleSlot)
     uint16_t maskBits[kEpisodeSlots] = {};    // +0x064 one bit per mask (Job::maskSlot)
-    uint32_t field_70 = 0;           // +0x070 NOTE: read by 0x00465D5C, meaning unknown
-    uint8_t entityBits[kEpisodeSlots] = {};   // +0x094 per episode: entities of the index table found
     uint16_t jobBits[kEpisodeSlots] = {};     // +0x07C one bit per treasure (Job::bitGroup)
+    uint8_t entityBits[kEpisodeSlots] = {};   // +0x094 per episode: entities of the index table found
     uint32_t field_A0 = 0;           // +0x0A0 value of the running job (job +0x32C)
     static constexpr int kAbilityPromptSlots = 107;   // entity::kAbilityCount
     // +0x0A4 how often each ability's HUD prompt has been shown (one byte per
     // ability; Character::UpdateAbilityPrompts stops at the ability's limit).
     uint8_t abilityPromptCounts[kAbilityPromptSlots] = {};
+    uint8_t pad_10F[0x15] = {};
     // +0x124 damage type of the cane chosen on the extras page (the wrench
     // 0xCBEBC6C2 or the amp 0x635FB09F, extras 7 and 8; 0: the cane's own).
     uint32_t caneDamageType = 0;
@@ -97,6 +99,7 @@ struct PlayerProgress {
     uint8_t field_145 = 0;           // +0x145
     uint8_t field_146 = 0;           // +0x146
     uint8_t penguinsShot = 0;        // +0x147 penguins Carmelita shot (stops at 0xFF)
+    uint8_t thiefNetPrompts = 0;     // +0x148 times the ThiefNet prompt was shown (at most three)
     uint8_t field_149 = 0;           // +0x149 NOTE: a yes/no option
     uint32_t field_14C = 0;          // +0x14C
     uint8_t inJob = 0;               // +0x150 1 while a job runs
@@ -110,6 +113,7 @@ struct PlayerProgress {
         uint32_t option = 0;
     };
     CostumeChoice costume[kCostumeSlots];   // +0x160
+    uint32_t pad_190[4] = {};
     EpisodeProgress episodes[kEpisodeSlots];  // +0x1A0
     uint8_t jobStates[0x90] = {};    // +0x1D0 JobState by Episode::index (144 jobs)
     // Arcade high score tables (0x2C bytes each): five scores with the
@@ -127,20 +131,28 @@ struct PlayerProgress {
         uint32_t state = 0;
     };
     UnlockEntry unlocks[kUnlockEntries];  // +0xD60
+    uint32_t field_F60 = 0;
     uint32_t unlockBits[2] = {};     // +0xF64 40 unlock flags
     // Upgrade shop state per upgrade record (Upgrades.h UpgradeState bits).
     // NOTE: on the console the bytes run from +0xF6C into the ability words
-    // at +0xFB0 when the table has more than 0x44 upgrades.
+    // at +0xFB0 when the table has more than 0x44 upgrades; here the ability
+    // words sit in the record's unused tail instead.
     uint8_t upgradeStates[0x54] = {};    // +0xF6C
-    uint32_t abilityBits[1] = {};    // +0xFB0 two bits per ability (see PlayerAbilities.h)
     // Extras (bonus items of the extras table, SlyGame.h kExtraCount): bit 1
     // is cleared again on load for an extra not earned yet.
     uint8_t extraStates[8] = {};     // +0xFC0
+    // Console +0xFB0: two bits per ability (see PlayerAbilities.h).
+    uint32_t abilityBits[4] = {};
 };
-// The current profile's record. NOTE: the game world does not model its
-// profile records yet; a stand-in record is used (see JobManager.cpp).
+// The save system copies the record as a block of this size.
+static_assert(sizeof(PlayerProgress) == 0xFD8);
+static_assert(offsetof(PlayerProgress, coins) == 0x20 && offsetof(PlayerProgress, field_A0) == 0xA0 &&
+              offsetof(PlayerProgress, caneDamageType) == 0x124 && offsetof(PlayerProgress, notifyBits) == 0x15C &&
+              offsetof(PlayerProgress, jobStates) == 0x1D0 && offsetof(PlayerProgress, unlocks) == 0xD60 &&
+              offsetof(PlayerProgress, extraStates) == 0xFC0);
+// The current profile's record (a scratch record before the game exists).
 PlayerProgress& CurrentProgress();
-// The record of profile 'profile' (stand-in, see CurrentProgress).
+// The record of profile 'profile'.
 PlayerProgress& ProfileProgress(uint8_t profile);
 
 // NOTE: the console's own terms are the other way round: the 0x35C-byte
@@ -784,7 +796,7 @@ void GameWorldSetActivePlayer(uint8_t player);
 // Posts a game world event without data (0x00472208 -> 0x00470750).
 void GameWorldPostEvent(uint32_t event);
 // The type-0x200 HUD element plays its transition to the idle state
-// (0x00371968, not ported).
+// (0x00371968).
 void HudType200Transition(hud::HudObject* element);
 // Goal `index` of the player's goal list (game world +0x10C0, count
 // +0x10C8), null for -1 or out of range (0x002E6A3C).
@@ -841,8 +853,7 @@ bool CurrentLevelJobValue(uint32_t* value);
 // (0x002E4A0C).
 void SetPlayersTargeting(bool enabled);
 
-// Player goal list (game world +0x10C0 / +0x10C8). Stubs until the game
-// world models it.
+// Player goal list (game world +0x10C0 / +0x10C8).
 uint32_t PlayerGoalCount();
 Goal* PlayerGoalListAt(uint32_t index);
 // Game world state machine (slot 8 GetState, 0x004665C0 SetState) and the

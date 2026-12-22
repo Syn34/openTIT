@@ -848,6 +848,7 @@ void AglRenderTarget::CopyToRenderCopy()
     std::memcpy(copy->field_570, field_570, sizeof(field_570));
     copy->stereoEnabled = stereoEnabled;
     copy->customStereo = customStereo;
+    copy->postAntialias = postAntialias;
     copy->stereoLayout = stereoLayout;
     copy->field_710 = field_710;
     copy->field_718 = field_718;

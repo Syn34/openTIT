@@ -40,6 +40,7 @@ struct GlProgram {
     GLint alphaRef = -1;
     GLint depthBounds = -1;      // the depth bounds test of the programs that do it themselves
     GLint line = -1;             // width of the lines the geometry stage widens
+    bool clipPlanes = false;     // writes the distances of the six user clip planes
     uint32_t usedUnits = 0;      // bit per texture unit the program reads
 };
 
@@ -54,6 +55,8 @@ public:
     const GlProgram* Find(const ProgramInfo* vertex, const ProgramInfo* fragment);
     // The program that shows the finished frame in the window.
     const GlProgram* GetPresentProgram();
+    // The antialiasing pass over the finished frame.
+    const GlProgram* GetSmoothProgram();
     void Destroy();
 
 private:
@@ -63,6 +66,7 @@ private:
     std::map<std::pair<const ProgramInfo*, const ProgramInfo*>, const GlProgram*> m_pairs;
     std::set<std::string> m_reported;
     GlProgram m_present;
+    GlProgram m_smooth;
 };
 
 } // namespace agl::gpu::gl

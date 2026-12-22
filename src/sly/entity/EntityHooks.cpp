@@ -264,15 +264,10 @@ void GameWorldPostEntityEvent(uint8_t player, uint32_t kind, Entity* source)
     }
     g_game->RecordEvent(player == 0xFF ? 0xFFFFFFFFu : player, event);
 }
-// Slot 9 of the spawner. A wave of the hacking shooter takes a killed entity
-// like a removed one; an ordinary spawner tells its group.
+// Slot 9 of the spawner.
 void SpawnerEntityKilled(void* spawner, Entity* entity)
 {
-    auto* base = static_cast<Spawner*>(spawner);
-    if (auto* wave = dynamic_cast<gameplay::HackShooterWave*>(base))
-        wave->OnSpawnedRemoved(ToWorldObject(entity));
-    else
-        base->NotifyOwner();
+    static_cast<Spawner*>(spawner)->NotifyOwner(ToWorldObject(entity));
 }
 void ApplyPlacementToScript(ape::ApeAnimScriptInstance* script, ape::world::ApeObj* object)
 {

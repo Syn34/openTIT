@@ -637,8 +637,8 @@ int32_t StreamInitialize(uint32_t streamCount, uint32_t bufferSize, const Stream
         ErrorPrintf("%s(%d) : Invalid parameter.\n", kFile, 0x432);
         return -7;
     }
-    ErrorPrintf("SndStream Version %d.%d.%d ", 7, 0, 0x75);
-    ErrorPrintf("Built on %s at %s\n", "Jun 23 2012", "14:47:26");
+    InfoPrintf("SndStream Version %d.%d.%d ", 7, 0, 0x75);
+    InfoPrintf("Built on %s at %s\n", "Jun 23 2012", "14:47:26");
 
     g_streamPoolStats = {};
     g_streamInitFlags = config->flags_14;

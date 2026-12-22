@@ -487,12 +487,6 @@ void Spawner::ClearCounters()
     flags &= 0x73;  // clears Active, Pending and Suspended
 }
 
-// @func 0x00455F34 Spawner::QueueReset
-void Spawner::QueueReset(bool autoReset)
-{
-    flags = (uint8_t)((flags & 0x3F) | kFlag_Suspended | (autoReset ? kFlag_ResetQueued : 0));
-}
-
 // @func 0x00455C78 Spawner::ChooseInitialDelay
 void Spawner::ChooseInitialDelay()
 {
@@ -522,19 +516,20 @@ bool Spawner::Activate()
     return true;
 }
 
-void Spawner::Deactivate(bool immediate)
+// @func 0x00455F34 Spawner::Deactivate
+void Spawner::Deactivate(bool despawn)
 {
-    (void)immediate;
-    flags &= ~kFlag_Active;
+    flags = (uint8_t)((flags & ~(kFlag_Active | kFlag_ResetQueued)) | kFlag_Suspended |
+                      (despawn ? kFlag_ResetQueued : 0));
 }
 
 // @func 0x0077CF70 Spawner::PointKey
 uint32_t Spawner::PointKey() const { return WorldObjectKey(spawnPoint); }
 
-// @func 0x00455B18 Spawner::OnMessage
-void Spawner::OnMessage(uint32_t messageHash, uint32_t messageArg)
+// @func 0x00455B18 Spawner::OnGameMessage
+void Spawner::OnGameMessage(const entity::EntityMessage& msg)
 {
-    if (messageHash == kMsg_StopSpawner && messageArg == triggerHash)
+    if (msg.id == kMsg_StopSpawner && msg.argument == triggerHash)
         Deactivate(false);
 }
 
@@ -580,7 +575,7 @@ void Spawner::OnSpawnedRemoved(WorldObject* object)
 }
 
 // @func 0x00456258 Spawner::NotifyOwner
-void Spawner::NotifyOwner()
+void Spawner::NotifyOwner(WorldObject*)
 {
     if (group && group->onSpawn)
         group->onSpawn(this, indexInGroup, group->onSpawnData);

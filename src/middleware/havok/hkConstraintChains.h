@@ -3,8 +3,10 @@
 // body with its two neighbours, so the system J M^-1 J^T x = b is block tridiagonal and is
 // factorised and solved from one end of the chain to the other.
 //
-// NOTE: nothing in the port makes a chain constraint yet. On the console the matrices follow a
-// schema record in the solver's stream; here the record points at the chain object.
+// NOTE: the physics data loader (sly/physics/PhysicsPackfileConstraints.cpp) turns the chains of
+// the files into single joints, so these matrices are not used by the port's own world. On the
+// console they follow a schema record in the solver's stream; here the record points at the chain
+// object.
 #pragma once
 #include <cstdint>
 #include <vector>

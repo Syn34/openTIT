@@ -417,12 +417,11 @@ void Close(Bink* bink) {
 namespace {
 
 // Decodes one track's packet (a 4-byte sample count, then whole blocks) into its pending PCM.
-void DecodeSoundPacket(Bink* bink, AudioTrack& track, const uint8_t* data, uint32_t size) {
+void DecodeSoundPacket(AudioTrack& track, const uint8_t* data, uint32_t size) {
     if (!track.decoder || size < 4)
         return;
     const uint8_t* p = data + 4;
     const uint8_t* end = data + size;
-    LockMutexTraced(&bink->soundLock);
     track.pending.reserve(track.pending.size() + track.decoder->BlockBytes() / 2);
     while (p < end) {
         const size_t used = track.decoder->DecodeBlock(p, size_t(end - p), track.pending, &track.skipSamples);
@@ -430,7 +429,6 @@ void DecodeSoundPacket(Bink* bink, AudioTrack& track, const uint8_t* data, uint3
             break;
         p += used;
     }
-    UnlockMutexTraced(&bink->soundLock);
 }
 
 }  // namespace
@@ -456,20 +454,25 @@ bool DecompressFrame(Bink* bink) {
     }
     const uint8_t* p = bink->frameData.data();
     const uint8_t* end = p + bink->frameData.size();
-    // Every track of the file (kept or not) has a packet: a size, then that many bytes.
-    for (uint32_t i = 0; i < bink->fileTrackCount; ++i) {
-        if (end - p < 4)
-            return false;
-        const uint32_t size = ReadLe32(p);
+    // Every track of the file (kept or not) has a packet: a size, then that many bytes. The
+    // sound thread gets the frame's sound of all tracks at once, so they stay in step.
+    LockMutexTraced(&bink->soundLock);
+    bool complete = true;
+    for (uint32_t i = 0; i < bink->fileTrackCount && complete; ++i) {
+        const uint32_t size = end - p < 4 ? 0 : ReadLe32(p);
+        complete = end - p >= 4 && size <= uint32_t(end - p - 4);
+        if (!complete)
+            break;
         p += 4;
-        if (size > uint32_t(end - p))
-            return false;
         for (AudioTrack& t : bink->tracks) {
             if (t.fileIndex == i)
-                DecodeSoundPacket(bink, t, p, size);
+                DecodeSoundPacket(t, p, size);
         }
         p += size;
     }
+    UnlockMutexTraced(&bink->soundLock);
+    if (!complete)
+        return false;
     RecordFrameTiming(bink, TimerMs());
     const bool ok = bink->video.DecodeFrame(p, size_t(end - p));
     const Picture& pic = bink->video.Current();

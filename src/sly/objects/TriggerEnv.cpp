@@ -1,5 +1,6 @@
 // openTIT - Damage and wind trigger volumes.
 #include "sly/objects/TriggerEnv.h"
+#include "sly/objects/EntityPlacements.h"
 
 #include "ape/anim/ApeAnimScript.h"
 
@@ -172,7 +173,10 @@ EntityPlacement* ParseDamageTriggerPlacement(ape::xml::XmlElement* root, ape::xm
 void DamageTriggerPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 {
     TriggerPlacement::FillInstanceDesc(baseDesc);
-    DamageTriggerInstanceDesc& desc = static_cast<DamageTriggerInstanceDesc&>(baseDesc);
+    auto* typed = TypedDesc<DamageTriggerInstanceDesc>(baseDesc, name);
+    if (!typed)
+        return;
+    DamageTriggerInstanceDesc& desc = *typed;
     desc.rotation = params.rotation;
     desc.reactType = params.reactType;
     desc.amount = params.amount;
@@ -441,7 +445,16 @@ WindTrigger::WindTrigger(const TriggerInstanceDesc& desc)
             ScriptSetTriggerVar(m_script, this);
         }
     }
-    m_wind = WindFieldCreate(transform, def);
+    if (def) {
+        m_wind = WindFieldCreate(transform, def);
+    } else {
+        // A trigger made by another entity (the fan actor) brings its wind in
+        // the description. NOTE: the console reads the definition here all
+        // the same; which value is the strength is inferred.
+        const auto& wind = static_cast<const WindTriggerInstanceDesc&>(desc);
+        m_wind = WindFieldCreate(transform, wind.field_9C, wind.windType, wind.field_A4, wind.field_A8, wind.field_AC,
+                                 wind.field_B0);
+    }
 }
 
 // @func 0x0022499C WindTrigger::~WindTrigger

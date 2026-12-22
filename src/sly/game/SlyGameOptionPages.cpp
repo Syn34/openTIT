@@ -312,7 +312,7 @@ void SlyGame::OnAudioPageEvent(const ape::GuiEvent& event)
         break;
     case kObj_Volume1:
         stepVolume(settings.volumes[1]);
-        scales.masterScale = settings.volumes[1];
+        scales.musicScale = settings.volumes[1];
         break;
     case kObj_Volume3:
         stepVolume(settings.volumes[3]);
@@ -327,7 +327,7 @@ void SlyGame::OnAudioPageEvent(const ape::GuiEvent& event)
         break;
     case kObj_Volume2:
         stepVolume(settings.volumes[2]);
-        scales.musicScale = settings.volumes[2];
+        scales.voiceScale = settings.volumes[2];
         break;
     case kObj_DynamicRange:
         cycle(settings.dynamicRange, 6);
@@ -1858,8 +1858,8 @@ bool SlyGame::OnPauseSettingsPageEvent(uint32_t page, const ape::GuiEvent& event
         if (page == kPausePage_Audio) {
             settings.ResetAudio();
             audio::g_volumeSettings.sfxScale = settings.volumes[0];
-            audio::g_volumeSettings.masterScale = settings.volumes[1];
-            audio::g_volumeSettings.musicScale = settings.volumes[2];
+            audio::g_volumeSettings.musicScale = settings.volumes[1];
+            audio::g_volumeSettings.voiceScale = settings.volumes[2];
         } else if (page == kPausePage_Controls) {
             settings.ResetControls();
             for (AppPlayer& player : GetAppRuntime().players)

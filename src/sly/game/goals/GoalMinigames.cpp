@@ -381,7 +381,7 @@ void GoalFencing::InstallMinigame()
 }
 
 // ===========================================================================
-// Fishing, QTE, bartender (configuration parsers not ported)
+// Fishing, QTE, bartender
 
 // @func 0x00330958 GoalFishingGame::GoalFishingGame
 GoalFishingGame::GoalFishingGame(const GoalDesc* desc, const FishingConfig& parsed)
@@ -718,7 +718,7 @@ Goal* GoalBartenderGame::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
             child->GetHash(0xB68383F7u, &entry.b, entry.b);
             if (entry.a == 0 || entry.b == 0)
                 break;
-            child->GetHash(0xDC0D416Eu, &entry.c, 0);
+            child->GetHash(0xDC0E416Eu, &entry.c, 0);
             bool isDefault = false;
             child->GetBool(0x6CE66A2Du, &isDefault, false);
             if (isDefault)

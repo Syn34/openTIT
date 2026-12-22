@@ -935,7 +935,7 @@ public:
     ape::ApeLevelDef* levelDef = nullptr;       // +0x1281C0 the running level
     ape::ApeLevelWorld* levelWorld = nullptr;   // +0x1281C4 the level's scene and cameras
     uint32_t field_1281C8[3] = {};              // +0x1281C8
-    void* animStreamer = nullptr;               // +0x1281D4 the animation streamer (class not ported)
+    void* animStreamer = nullptr;               // +0x1281D4 the level's physics::ResourceManager (misnamed)
     uint32_t animStreamBytes = 0;               // +0x1281D8 its figures, kept at a reload
     uint32_t animStreamField118 = 0;            // +0x1281DC
     entity::GameCamera* camera = nullptr;       // +0x1281E0 the game camera
@@ -943,7 +943,7 @@ public:
     // @func 0x0077CE9C SlyGame::SplitCamera
     entity::GameCamera* SplitCamera(int view) const { return splitCameras[view]; }
     gameplay::Minigame* minigame = nullptr;     // +0x1281F4 the level's game mode
-    void* trackPlayer = nullptr;                // +0x1281F8 the level's track player (class not ported)
+    void* trackPlayer = nullptr;                // +0x1281F8 the level's TrackPlayer
     ape::ApeGuiFile* guiCommon = nullptr;       // +0x1281FC UI_Common GUI resource
     ape::world::ApeScene* guiScene = nullptr;   // +0x128200 GUI/GUI_Common.san
     ape::ApeGuiFile* guiScreens = nullptr;      // +0x128204 front end / in-game GUI resource

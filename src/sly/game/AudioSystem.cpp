@@ -579,13 +579,13 @@ float g_mixBlendElapsed = 0.0f;                    // 0x010AFE8C
 } // namespace
 AudioVolumeSettings g_volumeSettings;
 namespace {
-float g_lastMasterVolume = 1.0f;                    // 0x00F65B8C
+float g_lastMasterVolume = -1.0f;                   // 0x00F65B8C
 uint32_t g_audioFrame = 0;                          // 0x010B00DC
 
 // Bus groups of the final volume scaling (by bus bit).
 constexpr uint32_t kSfxBuses = 0x9FFFFFF9u;
-constexpr uint32_t kMusicBuses = 0x60000004u;
-constexpr uint32_t kDialogBuses = 0x00000002u;
+constexpr uint32_t kVoiceBuses = 0x60000004u;
+constexpr uint32_t kMusicBuses = 0x00000002u;
 } // namespace
 
 uint32_t AudioFrame()
@@ -622,14 +622,14 @@ void ApplyMix(float dt)
         const uint32_t bit = 1u << bus;
         float level = g_mixCurrent[bus];
         if (bit & kSfxBuses)
-            level = volume.sfxScale * level * volume.sfxOption;
+            level = volume.sfxScale * level * g_audioSfxVolume.Get();
+        if (bit & kVoiceBuses)
+            level = volume.voiceScale * level * g_audioVoiceVolume.Get();
         if (bit & kMusicBuses)
-            level = volume.musicScale * level * volume.musicOption;
-        if (bit & kDialogBuses)
-            level = volume.dialogScale * volume.masterScale * level * volume.dialogOption;
+            level = volume.musicFade * volume.musicScale * level * g_audioMusicVolume.Get();
         Backend().SetGroupVolume(int(bus), std::clamp(level, 0.0f, 1.0f));
     }
-    const float master = std::clamp(volume.masterOption, 0.0f, 1.0f);
+    const float master = std::clamp(g_audioMasterVolume.Get(), 0.0f, 1.0f);
     if (std::fabs(g_lastMasterVolume - master) >= 1e-5f) {
         g_lastMasterVolume = master;
         Backend().SetGroupVolume(AudioBackend::kMasterGroup, master);

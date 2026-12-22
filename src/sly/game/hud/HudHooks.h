@@ -31,7 +31,7 @@ void SetMinigameLinePending(bool pending);
 audio::SoundName* FindHudSound(uint32_t sound);
 // Starts a HUD sound (0x0044C474 without position).
 void PlayHudSound(audio::SoundName* sound);
-// Coins of a profile (profile record +0x70, read by 0x00465D5C).
+// Coins of a profile (profile record +0x20, read by 0x00465D5C).
 int ProfileCoinCount(uint8_t profile);
 // Coins of the running game (game world +0x70).
 int GameWorldCoins();
@@ -62,9 +62,8 @@ void GameWorldRemoveHudCallback(HudObject* element, int list);
 namespace sly { namespace entity { class Entity; } namespace gameplay { class Minigame; } }
 namespace sly {
 namespace hud {
-// Racer `index` of a racing minigame (its records at +0x68, 0x80 bytes each,
-// entity at +0x50; count +0x70); null past the last. NOTE: the minigame
-// class is not ported.
+// Figure standing at station `index` of the hideout (records at +0x68, 0x80
+// bytes each, entity at +0x50; count +0x70); null past the last.
 entity::Entity* MinigameRacer(gameplay::Minigame* minigame, uint32_t index);
 } // namespace hud
 } // namespace sly
@@ -73,8 +72,6 @@ namespace ape { class ApeRefCounted; }
 namespace sly {
 namespace hud {
 // Script reference of a world object for an anim script object variable.
-// NOTE: on the console world objects and script objects share one counted
-// base; the port keeps two hierarchies, so the bridge is a stub.
 ape::ApeRefCounted* ObjectScriptRef(ape::world::ApeObj* object);
 // The game camera's scene object (game world +0x1281E0, camera +0xA0) as a
 // script reference; null without a camera.

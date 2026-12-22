@@ -37,7 +37,7 @@ struct PlayerProfileRef {
     uint8_t profile = 0;
 
     // NOTE: profile record +0x70; meaning unknown.
-    uint32_t GetField70() const;
+    uint32_t GetCoins() const;
     void SetAbilityOwned(uint32_t ability, bool owned);
     void SetAbilityBlocked(uint32_t ability, bool blocked);
     // Owned and not blocked.

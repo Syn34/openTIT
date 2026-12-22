@@ -9,6 +9,8 @@
 #pragma once
 
 #include "ape/math/ApeMath.h"
+#include "sly/game/GameMessages.h"
+
 #include <cstdint>
 #include <vector>
 
@@ -102,7 +104,7 @@ struct SpawnerPath {
     float playerParam = 0.0f;                          // +0x0C closest spline parameter to that figure
 };
 
-class Spawner {
+class Spawner : public GameEventListener {
 public:
     enum Flags : uint8_t {
         kFlag_Suspended   = 0x04,  // set by default; cleared when activated
@@ -116,19 +118,25 @@ public:
     Spawner();
     // 'spawnPoint' is the placed instance, 'settings' the setting object.
     Spawner(WorldObject* spawnPoint, const SpawnerSettings* settings);
-    virtual ~Spawner();
+    ~Spawner() override;
 
     // Virtual interface (console vtable 0x00B21988).
+    // Slot 2: message 0x879F2BDA with our trigger hash stops the spawner.
+    void OnGameMessage(const entity::EntityMessage& msg) override;
     virtual void Reset();                       // slot 3
     virtual void Start();                       // slot 4
     virtual bool IsCharacterSpawner() const;    // slot 5 NOTE: guessed meaning
     virtual bool Activate();                    // slot 6
-    virtual void Deactivate(bool immediate);    // slot 7
+    // Slot 7: stops the spawner; with `despawn` its live objects are removed
+    // by the manager's next update.
+    virtual void Deactivate(bool despawn);
     // Slot 8: an object this spawner created went away. Removing the object
     // named like the trigger stops the spawner; otherwise the live list,
     // the respawn delay, the group counters and the "spawner exhausted" /
     // "group exhausted" game events are updated.
     virtual void OnSpawnedRemoved(WorldObject* object);
+    // Slot 9: a spawned object was killed; tells the owner of the group.
+    virtual void NotifyOwner(WorldObject* object);
     // Slot 10: name of the entity definition to spawn (the setting's
     // EntityDefName).
     // @func 0x004562B8 Spawner::SpawnDefName
@@ -152,14 +160,8 @@ public:
     bool Update(float dt);
     // Resets the spawn counters and clears the transient flags.
     void ClearCounters();
-    // Queues a reset (bit 6) and marks the spawner suspended.
-    void QueueReset(bool autoReset);
     // Picks the delay before the first spawn after activation.
     void ChooseInitialDelay();
-    // Handles a message; message 0x879F2BDA with our trigger hash stops us.
-    void OnMessage(uint32_t messageHash, uint32_t messageArg);
-    // Runs the owner callback for this spawner.
-    void NotifyOwner();
     // Spawns one object now (0x00452058): an entity of the spawner's
     // definition at the spawn point (launched with the configured speed,
     // scatter and spin when it is a physical target), or the object a
@@ -233,11 +235,12 @@ public:
     int32_t spawnerCount = 0;                   // +0x24
     WorldObject* levelObject = nullptr;         // +0x28
     SpawnPlacement placement = kPlacement_Default; // +0x2C
-    // Second owner callback (+0x30/+0x34). NOTE: its caller is not ported; the
-    // shooting gallery goal installs the same handler in both slots.
+    // Called when a spawned object goes away (Spawner::OnSpawnedRemoved) and
+    // when one is killed (Spawner::NotifyOwner); the shooting gallery goal
+    // installs the same handler in both.
     SpawnCallback onRelease = nullptr;          // +0x30
     void* onReleaseData = nullptr;              // +0x34
-    SpawnCallback onSpawn = nullptr;            // +0x38 NOTE: called by Spawner::NotifyOwner
+    SpawnCallback onSpawn = nullptr;            // +0x38 NOTE: misnamed, the "killed" callback
     void* onSpawnData = nullptr;                // +0x3C
 };
 

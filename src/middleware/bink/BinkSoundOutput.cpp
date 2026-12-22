@@ -21,6 +21,7 @@ uint32_t g_speakerCount = 2;
 struct TrackQueue {
     uint32_t sampleRate = 48000;
     std::deque<float> left, right;
+    std::vector<float> submitted;  // stereo frames waiting for Commit()
     double readPos = 0.0;  // fractional position into the queue when resampling
     float pan = 0.5f;      // 0 = left, 0.5 = centre, 1 = right
     bool on = true;        // SetOnOff
@@ -88,9 +89,19 @@ public:
                 else if (c & 1) r += f[c];
                 else l += f[c];
             }
-            q.left.push_back((l * gains.leftToLeft + r * gains.rightToLeft) * master);
-            q.right.push_back((l * gains.leftToRight + r * gains.rightToRight) * master);
+            q.submitted.push_back((l * gains.leftToLeft + r * gains.rightToLeft) * master);
+            q.submitted.push_back((l * gains.leftToRight + r * gains.rightToRight) * master);
         }
+    }
+
+    void Commit(const void* movie) override {
+        ForChannels(movie, ~0u, [](TrackQueue& q) {
+            for (size_t i = 0; i + 1 < q.submitted.size(); i += 2) {
+                q.left.push_back(q.submitted[i]);
+                q.right.push_back(q.submitted[i + 1]);
+            }
+            q.submitted.clear();
+        });
     }
 
     size_t Queued(const void* movie, uint32_t trackId) const override {

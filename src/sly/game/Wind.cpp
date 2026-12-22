@@ -30,6 +30,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <map>
 
 namespace sly {
@@ -100,6 +101,8 @@ void WindInstance::OnBodyRemoved()
 {
     if (field)
         field->DetachInstance(this);
+    // NOTE: on the console the physics world drops the last reference here.
+    delete this;
 }
 
 // @func 0x004A9130 WindInstance::SetState
@@ -452,7 +455,27 @@ void ShapeWind(WindStep& step, const physics::Shape& shape, const ape::Matrix34&
 class WindAction : public physics::Action {
 public:
     explicit WindAction(WindInstance* wind) : m_wind(wind) {}
-    void Apply(physics::World&, float dt) override { m_wind->ApplyAction(dt); }
+    void Apply(physics::World& world, float dt) override
+    {
+        // A body taken out of the world is no longer pushed; its field drops
+        // the instance on the next update.
+        if (m_wind->body && m_wind->body->GetWorld() == &world)
+            m_wind->ApplyAction(dt);
+    }
+
+private:
+    WindInstance* m_wind;
+};
+
+// Ends a wind instance together with its body.
+class WindBodyListener : public physics::EntityListener {
+public:
+    explicit WindBodyListener(WindInstance* wind) : m_wind(wind) {}
+    void BodyDeleted(physics::Body&) override
+    {
+        m_wind->DetachBody(false);
+        m_wind->OnBodyRemoved();
+    }
 
 private:
     WindInstance* m_wind;
@@ -469,9 +492,10 @@ void WindInstance::AttachBody(physics::Body* newBody)
     action = new WindAction(this);
     physics::World* world = body->GetWorld();
     (world ? *world : physics::EnsureWorld()).AddAction(action);
+    body->AddEntityListener(this, std::make_unique<WindBodyListener>(this));
 }
 
-void WindInstance::DetachBody()
+void WindInstance::DetachBody(bool stopListening)
 {
     if (action) {
         if (body && body->GetWorld())
@@ -479,7 +503,10 @@ void WindInstance::DetachBody()
         else
             physics::EnsureWorld().RemoveAction(action);
         action = nullptr;
+        if (body && stopListening)
+            body->RemoveEntityListener(this);
     }
+    body = nullptr;
 }
 
 // @func 0x004AC718 WindInstance::Clone
@@ -624,6 +651,10 @@ void WindSystem::Update(float dt)
 {
     for (size_t i = 0; i < fading.size();) {
         WindInstance* wind = fading[i];
+        if (wind->body && !wind->body->GetWorld()) {
+            wind->OnBodyRemoved();   // leaves the list
+            continue;
+        }
         if (!(wind->owner->flags & entity::kEnt_Alive)) {
             RemoveAt(fading, i);
             RemoveInstance(wind);
@@ -645,6 +676,10 @@ void WindSystem::Update(float dt)
     }
     for (size_t i = 0; i < active.size();) {
         WindInstance* wind = active[i];
+        if (wind->body && !wind->body->GetWorld()) {
+            wind->OnBodyRemoved();   // leaves the list
+            continue;
+        }
         if (!(wind->owner->flags & entity::kEnt_Alive)) {
             RemoveAt(active, i);
             RemoveInstance(wind);

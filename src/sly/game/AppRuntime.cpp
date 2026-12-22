@@ -23,7 +23,7 @@ namespace sly {
 namespace {
 AppRuntime g_appRuntime;
 bool g_shuttingDown = false;      // 0x010C5A45
-bool g_skipCheckEnabled = false;  // 0x00F65C84
+bool g_skipCheckEnabled = true;   // 0x00F65C84
 } // namespace
 
 // @func 0x00457100 AppPlayer::~AppPlayer

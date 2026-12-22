@@ -1,5 +1,6 @@
 // openTIT - FX and push-block trigger volumes.
 #include "sly/objects/TriggerFx.h"
+#include "sly/objects/EntityPlacements.h"
 
 #include "ape/anim/ApeAnimScript.h"
 #include "sly/levels/script/ScriptCommand.h"
@@ -153,7 +154,10 @@ EntityPlacement* ParseFxTriggerPlacement(ape::xml::XmlElement* root, ape::xml::X
 void FxTriggerPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 {
     TriggerPlacement::FillInstanceDesc(baseDesc);
-    FxTriggerInstanceDesc& desc = static_cast<FxTriggerInstanceDesc&>(baseDesc);
+    auto* typed = TypedDesc<FxTriggerInstanceDesc>(baseDesc, name);
+    if (!typed)
+        return;
+    FxTriggerInstanceDesc& desc = *typed;
     desc.params = params;
     for (const TextField& text : texts)
         desc.texts.push_back(text);

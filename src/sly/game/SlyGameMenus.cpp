@@ -41,6 +41,7 @@
 #include <cmath>
 #include <algorithm>
 #include "sly/game/AudioSystem.h"
+#include "sly/game/AudioTuning.h"
 #include "sly/game/SlyGameStateData.h"
 #include "sly/game/hud/HudElement.h"
 #include "sly/game/hud/HudHideoutMenu.h"
@@ -375,7 +376,7 @@ void SlyGame::RefreshOpenMenu()
 // @func 0x0048CEA0 SlyGame::ScaledVolume3
 int32_t SlyGame::ScaledVolume3() const
 {
-    return int32_t(settings.volumes[3] * audio::g_volumeSettings.option44 * 32768.0f);
+    return int32_t(settings.volumes[3] * audio::g_audioMovieVolume.Get() * 32768.0f);
 }
 
 // @func 0x0048981C SlyGame::CanOpenMenu

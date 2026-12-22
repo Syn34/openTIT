@@ -2,6 +2,7 @@
 #include "ape/world/ApeObj.h"
 #include "sly/game/ObjectHelpers.h"
 #include "sly/objects/TriggerCamera.h"
+#include "sly/objects/EntityPlacements.h"
 
 #include "sly/objects/TriggerTuning.h"
 #include "sly/objects/TriggerTypes.h"
@@ -173,7 +174,10 @@ EntityPlacement* ParseCameraTriggerPlacement(ape::xml::XmlElement* root, ape::xm
 void CameraTriggerPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 {
     TriggerPlacement::FillInstanceDesc(baseDesc);
-    CameraTriggerInstanceDesc& desc = static_cast<CameraTriggerInstanceDesc&>(baseDesc);
+    auto* typed = TypedDesc<CameraTriggerInstanceDesc>(baseDesc, name);
+    if (!typed)
+        return;
+    CameraTriggerInstanceDesc& desc = *typed;
     desc.field_9C = field_BC;
     desc.allowedStates = allowedStates;
     desc.excludedStates = excludedStates;

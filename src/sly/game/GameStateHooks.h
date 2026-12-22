@@ -41,8 +41,8 @@ void JobManagerUpdateGoalHud();
 void JobManagerCheckJobEnd();
 // The goals' level start (0x002DF198).
 void JobManagerStartLevelGoals();
-// The animation streamer (game world +0x1281D4): update 0x00345EB8, end of
-// frame 0x0034688C. It is the level's physics::ResourceManager; the two
+// The level's physics::ResourceManager (game world +0x1281D4, misnamed):
+// physics frame step 0x00345EB8, queued ray casts 0x0034688C; the two
 // statistics forward to ResourceManager::BodyCount (0x00346AF8) and
 // ResourceManager::PhantomCount (0x00346B84).
 void AnimStreamerUpdate(void* streamer, float dt);
@@ -66,7 +66,7 @@ void GadgetsLevelSetup();
 void GadgetsResetDisplay();
 
 // The item wheel element (type 0x400) is still locked (+0xD8 bit 24,
-// 0x00787604). NOTE: the wheel element class is not ported.
+// 0x00787604).
 bool HudWheelLocked(const void* wheel);
 
 // Level unload pieces: the track player is stopped and freed (0x0031FEE8
@@ -226,7 +226,7 @@ void NotifyGadgetView(bool viewUp);
 bool DebugForce30Hz();
 
 // The map / status element (type 0x10000) is shown timed (0x00386560,
-// fade -1) or hidden (0x00386140) by the menus. NOTE: not ported.
+// fade -1) or hidden (0x00386140) by the menus.
 void MapScreenShow(hud::HudObject* map);
 void MapScreenHide(hud::HudObject* map);
 // The save system's online storage transfers of the progress block (same

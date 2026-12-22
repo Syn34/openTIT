@@ -68,8 +68,7 @@ struct GameEvent {
     uintptr_t arg1 = 0;             // +0x1C event specific
 };
 
-// Ids of a world object used to default the event fields. Implemented by the
-// world module; stubbed in GameEvent.cpp until it lands.
+// Ids of a world object used to default the event fields.
 uint32_t WorldObjectGroupId(const WorldObject* object);
 uint32_t WorldObjectId(const WorldObject* object);
 uint32_t WorldObjectOwnerId(const WorldObject* object);

@@ -1,5 +1,6 @@
 // openTIT - Ape engine core system start-up and shutdown.
 #include "ape/sys/ApeCoreSystem.h"
+#include "ape/sys/ApeGameContent.h"
 #include "ape/file/FiosDecompressor.h"
 #include "ape/file/FiosStatics.h"
 
@@ -95,6 +96,7 @@ bool FileSchedulerInit()
     fios::InitParams params;
     if (!fios::Initialize(params))
         return false;
+    GameBootCheck();   // PARAM.SFO and the free disk space
     fios::CreateArchiveDecompressor();
     return fios::ArchiveDecompressor() != nullptr;
 }

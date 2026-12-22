@@ -13,7 +13,7 @@ namespace audio {
 
 namespace {
 SoundZone* s_activeZones = nullptr;   // 0x00F65B64
-bool s_zonesDirty = false;            // 0x00F65B68
+bool s_zonesDirty = true;             // 0x00F65B68
 std::map<uint32_t, SoundZone*> s_zones;      // 0x010AFEC8
 std::map<uint32_t, MixState*> s_mixStates;   // 0x010AFEE0
 } // namespace

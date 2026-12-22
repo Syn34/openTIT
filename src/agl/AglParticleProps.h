@@ -6,7 +6,7 @@
 // property objects that drive each particle: the initial velocity (a
 // sphere or box of directions), the colour over the particle's life, the
 // size over its life, a constant force, rotation, texture animation and a
-// path. The particle system that evaluates them is not ported yet.
+// path. AglParticleEmitter.cpp evaluates them.
 #pragma once
 
 #include "ape/memory/ApeBucketAlloc.h"
@@ -292,7 +292,7 @@ public:
 
 // The emitter properties (0x8C bytes, pooled; console AglEmitProperties).
 // NOTE: the meaning of most scalar fields comes from the emitter record,
-// whose consumer (0x004FF4C0) is not ported; they keep their offsets.
+// which ApplyRecord (0x004FF4C0) reads; those without a clear use keep their offsets.
 class AglEmitProperties {
 public:
     AglEmitProperties();

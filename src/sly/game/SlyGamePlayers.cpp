@@ -264,7 +264,7 @@ constexpr uint32_t kTypeBit_Health = 1;        // ScriptedEntity: health (+0x158
 constexpr uint32_t kTypeBit_Character = 3;
 constexpr uint32_t kTypeBit_08 = 8;            // NOTE: a third kind of followed entity
 constexpr uint32_t kTypeBit_Vehicle = 74;
-// Camera mode type of the mode class 0x001088E4 belongs to (not ported).
+// Camera mode type of FollowCameraMode (its SetTarget is 0x001088E4).
 constexpr int32_t kCamMode_Type1 = 1;
 
 uint32_t DefName(const entity::Entity* e)

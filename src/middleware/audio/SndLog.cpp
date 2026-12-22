@@ -37,6 +37,19 @@ void ErrorPrintf(const char* fmt, ...) {
         plat::Log(plat::LogLevel::Error, "%s", g_errorBuffer);
 }
 
+void InfoPrintf(const char* fmt, ...) {
+    if (g_silent)
+        return;
+    va_list args;
+    va_start(args, fmt);
+    std::vsnprintf(g_errorBuffer, sizeof(g_errorBuffer), fmt, args);
+    va_end(args);
+    if (g_errorOutput)
+        g_errorOutput(g_errorBuffer);
+    else
+        plat::Log(plat::LogLevel::Info, "%s", g_errorBuffer);
+}
+
 namespace r8 { extern bool g_traceGrains; }
 char g_traceBuffer[512];  // 0x011D71C0
 

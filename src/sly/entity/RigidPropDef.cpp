@@ -153,7 +153,7 @@ Entity* RigidPropDef::Spawn(EntityPlacement* placement)
                                         ape::world::kWorldUnitScale, false, false, false, true, false, true, false,
                                         false, 0, 0xFF, 0);
     desc.typeBits[0] |= kEntityType_RigidProp;
-    desc.field_C8 = 0;
+    desc.user = nullptr;
     desc.settings = objects::PhysicalSettings{};
     // NOTE: the word +0xF0 of the description carries a fresh collision group
     // here, but the placement's own value (attribute 0xCEDD379A) replaces it.
@@ -194,7 +194,7 @@ RigidProp::RigidProp(const objects::RigidPropInstanceDesc& desc) : RigidBodyEnti
         const float halfDiagonal = std::sqrt(dx * dx + dy * dy + dz * dz) * 0.5f;
         field_1A0 = { halfDiagonal, halfDiagonal, halfDiagonal, 0.0f };
     }
-    interactor = reinterpret_cast<Entity*>(static_cast<uintptr_t>(desc.field_C8));
+    interactor = desc.user;
     SetPropState(kProp_Dynamic, 0);
     EntityJoinListenerGroup(this, kListenerGroup_PropsA, true);
     EntityJoinListenerGroup(this, kListenerGroup_PropsB, true);

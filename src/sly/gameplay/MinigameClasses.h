@@ -1492,10 +1492,9 @@ struct HackShooterWave : Spawner {
     // formations are freed; every spawned entity and enemy forgets the
     // wave and stops updating (kEnt2_NoUpdate).
     ~HackShooterWave() override;
-    // Spawner slot 2: nothing to do (0x003EFE34). NOTE: the base slot's
-    // purpose is unknown.
-    // @func 0x003EFE34 HackShooterWave::Slot2
-    virtual void Slot2() {}
+    // Spawner slot 2: messages do not stop a wave.
+    // @func 0x003EFE34 HackShooterWave::OnGameMessage
+    void OnGameMessage(const entity::EntityMessage&) override {}
     // Spawner slot 6 (Activate): always succeeds, nothing to start.
     // @func 0x0077EDCC HackShooterWave::Activate
     bool Activate() override { return true; }
@@ -1517,6 +1516,7 @@ struct HackShooterWave : Spawner {
     // went away. A spawn entry of it is dropped (its chained follower now
     // waits from the current time), otherwise every formation drops it.
     void OnSpawnedRemoved(WorldObject* object) override;
+    void NotifyOwner(WorldObject* object) override { OnSpawnedRemoved(object); }
     // Per frame (0x003EF2B8): spawns the entries whose time falls in this
     // frame (an entity of the entry's definition at its level point, or
     // through the level placement of that name); live spawns that came on

@@ -203,6 +203,8 @@ ape::Matrix34 VolumeWorldTransform(const TriggerVolume* volume);
 // (0x004ACCD0), ticked (0x004AD7C8), entities added (0x004ADD68, returns
 // false when refused) and removed (0x004AE160, `immediate`).
 WindSystem* WindFieldCreate(const ape::Matrix34& transform, const EntityDef* def);
+WindSystem* WindFieldCreate(const ape::Matrix34& transform, uint32_t group, uint32_t type, float strength,
+                            float rampUp, float rampDown, float field5C);
 void WindFieldDestroy(WindSystem* field);
 void WindFieldSetTransform(WindSystem* field, const ape::Matrix34& transform);
 void WindFieldUpdate(WindSystem* field, float dt);

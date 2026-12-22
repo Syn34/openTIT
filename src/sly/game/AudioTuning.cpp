@@ -13,6 +13,12 @@ namespace audio {
 // state tunings in AudioMusic.cpp, and the voice and bank tables are built
 // by their modules.
 
+ape::TuningFloat g_audioMasterVolume("Audio.MasterVolume", 0.5f);
+ape::TuningFloat g_audioMovieVolume("Audio.MovieVolume", 0.5f);
+ape::TuningFloat g_audioMusicVolume("Audio.MusicVolume", 1.0f);
+ape::TuningFloat g_audioSfxVolume("Audio.SFXVolume", 1.0f);
+ape::TuningFloat g_audioVoiceVolume("Audio.VoiceVolume", 1.0f);
+ape::TuningBool g_audioEnableCodeDrivenVitaSne("Audio.EnableCodeDrivenVitaSNE", false);
 ape::TuningFloat g_audioGlobalHpfCutoff("Audio.GlobalHPFCutoffFrequncy", 16.0f);
 ape::TuningFloat g_audioGlobalHpfResonance("Audio.GlobalHPFResonance", 0.1f);
 ape::TuningFloat g_audioGlobalLpfMaxFrequency("Audio.GlobalLPFMaxFrequency", 23999.0f);

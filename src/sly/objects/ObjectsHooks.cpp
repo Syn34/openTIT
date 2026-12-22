@@ -480,6 +480,19 @@ WindSystem* WindFieldCreate(const ape::Matrix34& transform, const EntityDef* def
     desc.field_68 = wind->airDampening != 0.0f || wind->airDampeningTime != 0.0f;
     return new WindSystem(desc);
 }
+WindSystem* WindFieldCreate(const ape::Matrix34& transform, uint32_t group, uint32_t type, float strength,
+                            float rampUp, float rampDown, float field5C)
+{
+    WindFieldDesc desc;
+    desc.name = group;
+    desc.kind = type;
+    desc.frame = transform;
+    desc.strength = strength;
+    desc.rampUp = rampUp;
+    desc.rampDown = rampDown;
+    desc.field_5C = field5C;
+    return new WindSystem(desc);
+}
 namespace {
 // Fade times handed to the instances of each field. On the console the
 // instance reads them straight out of the field (+0x64 ramp up, +0x68 ramp
@@ -531,6 +544,7 @@ static bool TransferWindEntity(WindSystem* from, Entity* entity, WindSystem* to)
         wind = TakeInstance(from->fading, entity);
     if (!wind)
         return false;
+    wind->field = to;
     wind->def = WindFieldDef(to);
     wind->SetState(kWind_FadingIn);
     to->active.push_back(wind);

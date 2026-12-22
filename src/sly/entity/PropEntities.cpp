@@ -748,7 +748,7 @@ TargetableA::TargetableA(const objects::TargetableAInstanceDesc& desc) : RigidBo
         field_1A0 = {radius, radius, radius, 0.0f};
     }
     // NOTE: the console copies the description word +0xC8 into the pointer.
-    refusedPartner = reinterpret_cast<Entity*>(static_cast<uintptr_t>(desc.field_C8));
+    refusedPartner = desc.user;
     SetTargetState(0);
 
     // The model: the child of the object whose model is the definition's.

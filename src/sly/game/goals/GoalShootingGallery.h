@@ -89,8 +89,6 @@ public:
         ape::Vec3 popupOffset{};            // +0x10 NOTE: hash matches "PopupOffset"
     };
 
-    // A rising score text (0x90 bytes). Only the fields the update moves
-    // are named; the rest is filled by 0x0033E2C0 (not ported).
     // A score floating up from a hit target (0x90 bytes).
     struct ScorePopup {
         ape::ApeGuiObject* gui = nullptr;   // +0x00 GUI object the text is drawn with

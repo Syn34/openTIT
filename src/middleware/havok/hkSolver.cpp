@@ -66,24 +66,38 @@ float velocityAlong(const PulleyRecord& row, const Pair& p, Velocity which = Vel
            row.angularA.dot3(angularOf(*p.a, which)) + row.angularB.dot3(angularOf(*p.b, which));
 }
 
+// Bodies that nothing pushes are left alone: several threads may be at work on constraints that share one.
+bool isPushed(const Body& body)
+{
+    const Vector4& m = body.invMasses;
+    return m.w != 0.0f || m.x != 0.0f || m.y != 0.0f || m.z != 0.0f;
+}
+void turn(Body& body, const Vector4& axis, float impulse)
+{
+    if (isPushed(body))
+        body.angularVelocity = body.angularVelocity + scaled(axis, body.invMasses) * impulse;
+}
+void push(Body& body, const Vector4& direction, const Vector4& axis, float impulse, float sign)
+{
+    if (!isPushed(body))
+        return;
+    body.linearVelocity = body.linearVelocity + xyz(direction) * (sign * (body.invMasses.w * impulse));
+    body.angularVelocity = body.angularVelocity + scaled(axis, body.invMasses) * impulse;
+}
 void push(const LinearJacobian& row, const Pair& p, float impulse)
 {
-    p.a->linearVelocity = p.a->linearVelocity + xyz(row.linear) * (p.a->invMasses.w * impulse);
-    p.b->linearVelocity = p.b->linearVelocity - xyz(row.linear) * (p.b->invMasses.w * impulse);
-    p.a->angularVelocity = p.a->angularVelocity + scaled(row.angularA, p.a->invMasses) * impulse;
-    p.b->angularVelocity = p.b->angularVelocity + scaled(row.angularB, p.b->invMasses) * impulse;
+    push(*p.a, row.linear, row.angularA, impulse, 1.0f);
+    push(*p.b, row.linear, row.angularB, impulse, -1.0f);
 }
 void push(const AngularJacobian& row, const Pair& p, float impulse)
 {
-    p.a->angularVelocity = p.a->angularVelocity + scaled(row.angularA, p.a->invMasses) * impulse;
-    p.b->angularVelocity = p.b->angularVelocity + scaled(row.angularB, p.b->invMasses) * impulse;
+    turn(*p.a, row.angularA, impulse);
+    turn(*p.b, row.angularB, impulse);
 }
 void push(const PulleyRecord& row, const Pair& p, float impulse)
 {
-    p.a->linearVelocity = p.a->linearVelocity + xyz(row.linearA) * (p.a->invMasses.w * impulse);
-    p.b->linearVelocity = p.b->linearVelocity - xyz(row.linearB) * (p.b->invMasses.w * impulse);
-    p.a->angularVelocity = p.a->angularVelocity + scaled(row.angularA, p.a->invMasses) * impulse;
-    p.b->angularVelocity = p.b->angularVelocity + scaled(row.angularB, p.b->invMasses) * impulse;
+    push(*p.a, row.linearA, row.angularA, impulse, 1.0f);
+    push(*p.b, row.linearB, row.angularB, impulse, -1.0f);
 }
 
 float rhsOf(const LinearJacobian& row) { return row.linear.w; }
@@ -304,10 +318,14 @@ void solve(const StabilizedBallSocketRecord& socket, const Pair& p, const Solver
     const float limit = std::max(socket.stabilizationLimit, kTiny);
     const float size = std::max(std::sqrt(impulse.lengthSquared3()), limit);
     const Vector4 turning = impulse * std::min(limit / size, 1.0f);
-    p.a->angularVelocity = p.a->angularVelocity + a.turnedBy(*p.a, turning);
-    p.b->angularVelocity = p.b->angularVelocity - b.turnedBy(*p.b, turning);
-    p.a->linearVelocity = p.a->linearVelocity + impulse * p.a->invMasses.w;
-    p.b->linearVelocity = p.b->linearVelocity - impulse * p.b->invMasses.w;
+    if (isPushed(*p.a)) {
+        p.a->angularVelocity = p.a->angularVelocity + a.turnedBy(*p.a, turning);
+        p.a->linearVelocity = p.a->linearVelocity + impulse * p.a->invMasses.w;
+    }
+    if (isPushed(*p.b)) {
+        p.b->angularVelocity = p.b->angularVelocity - b.turnedBy(*p.b, turning);
+        p.b->linearVelocity = p.b->linearVelocity - impulse * p.b->invMasses.w;
+    }
     temps[0] += impulse.x;
     temps[1] += impulse.y;
     temps[2] += impulse.z;
@@ -520,8 +538,10 @@ void ConstraintSolver::walk(int step, float motorTime)
             break;
         case SchemaType::VectorPair: {
             const auto masses = reader.take<VectorPairRecord>();
-            p.a->invMasses = masses.a;
-            p.b->invMasses = masses.b;
+            if (isPushed(*p.a) || masses.a.w != 0.0f)
+                p.a->invMasses = masses.a;
+            if (isPushed(*p.b) || masses.b.w != 0.0f)
+                p.b->invMasses = masses.b;
             break;
         }
         case SchemaType::VectorAndIndex: {

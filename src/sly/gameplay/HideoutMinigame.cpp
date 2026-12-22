@@ -1053,16 +1053,6 @@ constexpr uint32_t kNotify_Replay = 0x04u;
 constexpr uint32_t kNotify_TimeTravel = 0x08u;
 constexpr uint32_t kNotify_ThiefNet = 0x80u;
 
-// Times the ThiefNet prompt was shown (at most three).
-// NOTE: on the console this is the byte +0x148 of the profile's progress
-// record (PlayerProgress), which the port does not declare yet; this
-// counter stands in for it and is not saved.
-uint8_t& ThiefNetPromptCount()
-{
-    static uint8_t count = 0;
-    return count;
-}
-
 // 0.5 * (1 - cos(pi * t)): eases a move from 0 to 1.
 float EaseInOut(float t)
 {
@@ -1405,12 +1395,12 @@ void HideoutMinigame::ReenterCharacterSelect()
                 promptKind = 4;
                 prompted = true;
             }
-        } else if ((notify & kNotify_ThiefNet) && ThiefNetPromptCount() < 3) {
+        } else if ((notify & kNotify_ThiefNet) && game::CurrentProgress().thiefNetPrompts < 3) {
             if (ShowPrompt("$HIDEOUT_PROMPT_THIEFNET")) {
                 promptKind = 2;
                 prompted = true;
             }
-            ++ThiefNetPromptCount();
+            ++game::CurrentProgress().thiefNetPrompts;
         }
     }
 

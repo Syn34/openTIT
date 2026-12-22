@@ -29,6 +29,7 @@ public:
     bool IsFlipDone() const override { return m_flipDone; }
     void ResetFlipStatus() override { m_flipDone = false; }
     uint8_t GetCurrentDisplayBuffer() const override { return m_currentBuffer; }
+    bool SmoothNextFlip() override { return true; }   // nothing was drawn
     void SetGamma(float gamma) override { m_gamma = gamma; }
 
     uint32_t GetReference() const override { return m_reference; }

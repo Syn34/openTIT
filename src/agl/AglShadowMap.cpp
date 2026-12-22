@@ -358,9 +358,8 @@ void AglShadowMapBase::BindCasterPrograms(const AglSubMesh* mesh)
 // object to light clip transform is uploaded when its matrix changes, then
 // the mesh is drawn with whatever vertex layout it has.
 // NOTE: meshes drawn through their GPU side buffers go to the platform
-// mesh path on the console (with the job record of the current buffer);
-// that path is not ported (see AglSubMesh::DrawPlatform), so they draw
-// from their own vertices here.
+// mesh path on the console (with the job record of the current buffer),
+// which fed the SPUs; here they draw from their own vertices.
 void AglShadowMapBase::DrawCasters() const
 {
     gpu::CommandList& cmd = Cmd();

@@ -78,6 +78,9 @@ out vec3 vNormal;
 out vec3 vTangent;
 out vec3 vBinormal;
 out vec3 vReflection;    // in view space
+#ifdef CLIP_PLANES
+out float gl_ClipDistance[6];
+#endif
 
 void main()
 {
@@ -122,6 +125,30 @@ void main()
     vTangent = turn * vTangent;
     vBinormal = turn * vBinormal;
 #endif
+#ifdef SHELL
+    // One shell of the fur: pushed out along the normal and bent the way the fur is combed.
+    position.xyz += (aNormal.xyz + vc[SHELL].xyz) * vc[SHELL].w;
+#endif
+#ifdef WAVES
+    // Two sine waves run over the water: (2 pi / length, height, phase, ..) from WAVES on, then
+    // their directions. They are laid out in the world, so neighbouring pieces join up, and
+    // raise the surface along its up axis (12).
+    // NOTE: the last values of the two waves (30 and 15 by default) are read as the distance at
+    // which the waves start to go down and the way it takes them, after how the game chooses
+    // the programs without waves.
+    {
+        vec3 place = vec3(dot(vc[4], position), dot(vc[5], position), dot(vc[6], position));
+        float ahead = dot(vc[8].xyz - position.xyz, vc[9].xyz);
+        float size = 1.0 - clamp((ahead - vc[WAVES].w) / max(vc[WAVES + 1].w, 0.001), 0.0, 1.0);
+        for (int i = 0; i < 2; ++i) {
+            vec4 wave = vc[WAVES + i];
+            vec3 along = vc[WAVES + 2 + i].xyz;
+            float angle = dot(place, along) * wave.x + wave.z;
+            position.xyz += vc[12].xyz * (sin(angle) * wave.y * size);
+            vNormal -= along * (cos(angle) * wave.x * wave.y * size);
+        }
+    }
+#endif
     vPosition = position.xyz;
 #ifdef WORLD_MATRIX
     // Registers 0..3 are the view-projection alone.
@@ -142,6 +169,18 @@ void main()
 #ifdef TINT
     vColor.rgb *= vc[TINT].rgb;
 #endif
+#ifdef SUN
+    // Fur in the sun: its colour, then its direction. Light reaches round the hairs.
+    // NOTE: how much is the port's choice.
+    vColor.rgb *= vc[SUN].rgb * (0.5 + 0.5 * dot(normalize(vNormal), vc[SUN + 1].xyz));
+#endif
+#ifdef FIN_EYE
+    // Fins stand on the surface and only show where one looks along it.
+    {
+        float facing = abs(dot(normalize(vNormal), normalize(vc[FIN_EYE].xyz - vPosition)));
+        vColor.a *= clamp(1.0 - 2.0 * facing, 0.0, 1.0);
+    }
+#endif
 #ifdef TINT_ALPHA
     vColor.a *= vc[TINT_ALPHA].a;
 #endif
@@ -161,6 +200,10 @@ void main()
 #ifdef FOG
     vFog = clamp((clip.w - vc[32].x) * vc[32].y, 0.0, 1.0) * vc[32].w;
 #endif
+#endif
+#ifdef CLIP_PLANES
+    for (int i = 0; i < 6; ++i)
+        gl_ClipDistance[i] = dot(vc[CLIP_PLANES + i], clip);
 #endif
     gl_Position = clip * uClipScale + clip.w * uClipOffset;
 }
@@ -277,7 +320,11 @@ vec3 SurfaceNormal()
     if (HAS_UNIT(NORMAL_UNIT)) {
         vec3 bump = vec3(SAMPLE(NORMAL_UNIT, vTexCoord).xy * 2.0 - 1.0, 0.0);
         bump.z = sqrt(max(1.0 - dot(bump.xy, bump.xy), 0.0));
+#ifdef BUMP_DEPTH
+        bump.xy *= BUMP_DEPTH;
+#else
         bump.xy *= fc[0].x;
+#endif
         vec3 tangent = vTangent;
         vec3 binormal = vBinormal;
         if ((uAttributes & 0xC000) != 0xC000) {
@@ -316,6 +363,9 @@ vec4 Environment(vec3 direction)
 // Two layers of a scrolling map move the texture coordinates. Each layer has a transform of
 // three rows (u axis, v axis, offset) and a strength in constant 1.
 #ifdef WARP_ROW
+#ifndef WARP_STRENGTH
+#define WARP_STRENGTH fc[1]
+#endif
 vec2 WarpedCoord(vec2 uv)
 {
     if (!HAS_UNIT(1))
@@ -323,7 +373,7 @@ vec2 WarpedCoord(vec2 uv)
     vec2 moved = uv;
     for (int layer = 0; layer < 2; ++layer) {
         vec2 at = uv.x * WARP_ROW(layer * 3).xy + uv.y * WARP_ROW(layer * 3 + 1).xy + WARP_ROW(layer * 3 + 2).xy;
-        moved += (SAMPLE(1, at).xy * 2.0 - 1.0) * fc[1][layer];
+        moved += (SAMPLE(1, at).xy * 2.0 - 1.0) * WARP_STRENGTH[layer];
     }
     return moved;
 }
@@ -397,6 +447,32 @@ vec4 Material()
         color.rgb = fc[0].w > 0.5 ? mix(color.rgb, image.rgb, image.a) : color.rgb + image.rgb;
     }
 #endif
+#ifdef WATER_SHINE
+    // The sun's glitter: (.., exponent, strength, share).
+    // NOTE: Blinn's formula; the console's is not known.
+    if ((uAttributes & 4) != 0) {
+        vec3 between = normalize(normalize(WATER_EYE - vPosition) + WATER_SUN);
+        specular += WATER_SUN_COLOR * (WATER_SHINE.z * WATER_SHINE.w * pow(max(dot(normal, between), 0.0), max(WATER_SHINE.y, 1.0)));
+    }
+#endif
+#ifdef REFRACTION
+    // What lies under the water: the frame so far (unit 5), moved by two scrolling layers of the
+    // map in unit 3 (constants 3 and 4: offset, strength), seen through the water's colour.
+    if (HAS_UNIT(5)) {
+        vec2 shift = vec2(0.0);
+        if (HAS_UNIT(3))
+            for (int layer = 3; layer <= 4; ++layer)
+                shift += (SAMPLE(3, vTexCoord + fc[layer].xy).xy * 2.0 - 1.0) * fc[layer].z;
+        vec3 under = Decode(texture(uTexture5, gl_FragCoord.xy / vec2(textureSize(uTexture5, 0)) + shift), 5).rgb;
+        color = vec4(mix(under, color.rgb, clamp(color.a, 0.0, 1.0)), 1.0);
+    }
+#endif
+#ifdef SHELL
+    // Constant 0: place of the shell (0 = skin, 1 = tips), brightness there.
+    // NOTE: read from how the values are made; the hairs thin out towards the tips.
+    color.rgb *= fc[0].y;
+    color.a *= 1.0 - fc[0].x;
+#endif
     color.rgb += specular;
     return color;
 }
@@ -410,6 +486,14 @@ void main()
     vec4 color = vColor;
 #if defined(MATERIAL)
     color = Material();
+#elif defined(FS_ANGLE_RAMP)
+    // A ramp of colours by the angle at which the surface is seen (constant 3: the direction of
+    // the view in the item's space).
+    // NOTE: constant 0 (the material's first three values) is read as a tint when it has one.
+    color = Texture0(vec2(abs(dot(normalize(vNormal), normalize(fc[3].xyz))), 0.5));
+    if (dot(fc[0].rgb, fc[0].rgb) > 0.0)
+        color.rgb *= fc[0].rgb;
+    color *= vColor;
 #elif defined(FS_TEXTURE)
     color = Texture0(vTexCoord);
 #elif defined(FS_TEXTURE_COLOR)
@@ -608,6 +692,58 @@ void main()
 }
 )";
 
+// Morphological antialiasing, the pass the console ran on its SPUs (see AglMlaa.h) for one
+// pixel: where a run of edges between two rows or columns bends, the pixel takes the share of
+// the colour across the edge that the straightened outline cuts off it.
+const char kSmoothFragmentSource[] = R"(
+uniform sampler2D uTexture0;
+layout(location = 0) out vec4 oColor;
+const float kThreshold = float(0x59) / 255.0;
+const int kMaxRun = 10;
+ivec2 gSize;
+
+vec4 At(ivec2 p) { return texelFetch(uTexture0, p, 0); }
+bool Inside(ivec2 p) { return all(greaterThanEqual(p, ivec2(0))) && all(lessThan(p, gSize)); }
+bool Edge(ivec2 a, ivec2 b)
+{
+    return Inside(a) && Inside(b) && any(greaterThan(abs(At(a) - At(b)), vec4(kThreshold)));
+}
+
+// How the outline ends: towards this pixel's line (0.5), the other one (-0.5) or straight on.
+float EndHeight(ivec2 last, ivec2 next, ivec2 side)
+{
+    return Edge(last, next) ? 0.5 : (Edge(last + side, next + side) ? -0.5 : 0.0);
+}
+
+vec4 Share(ivec2 p, ivec2 side, ivec2 along)
+{
+    if (!Edge(p, p + side))
+        return vec4(0.0);
+    int before = 0, after = 0;
+    while (before < kMaxRun && Edge(p - along * (before + 1), p - along * (before + 1) + side))
+        ++before;
+    while (after < kMaxRun && Edge(p + along * (after + 1), p + along * (after + 1) + side))
+        ++after;
+    float h0 = EndHeight(p - along * before, p - along * (before + 1), side);
+    float h1 = EndHeight(p + along * after, p + along * (after + 1), side);
+    float t = (float(before) + 0.5) / float(before + after + 1);
+    float height;
+    if (h0 * h1 < 0.0)
+        height = mix(h0, h1, t);
+    else
+        height = t < 0.5 ? h0 * (1.0 - 2.0 * t) : h1 * (2.0 * t - 1.0);
+    return (At(p + side) - At(p)) * clamp(height, 0.0, 0.5);
+}
+
+void main()
+{
+    gSize = textureSize(uTexture0, 0);
+    ivec2 p = ivec2(gl_FragCoord.xy);
+    oColor = At(p) + Share(p, ivec2(0, 1), ivec2(1, 0)) + Share(p, ivec2(0, -1), ivec2(1, 0)) +
+             Share(p, ivec2(1, 0), ivec2(0, 1)) + Share(p, ivec2(-1, 0), ivec2(0, 1));
+}
+)";
+
 // The 'bodies' follow the version line and the defines.
 GLuint CompileStage(GLenum stage, const std::string& defines, std::initializer_list<const char*> bodies)
 {
@@ -665,6 +801,7 @@ GlProgram LinkProgram(const std::string& defines, std::initializer_list<const ch
     program.alphaRef = gl.GetUniformLocation(program.id, "uAlphaRef");
     program.line = gl.GetUniformLocation(program.id, "uLine");
     program.depthBounds = gl.GetUniformLocation(program.id, "uDepthBounds");
+    program.clipPlanes = defines.find("#define CLIP_PLANES") != std::string::npos;
     gl.UseProgram(program.id);
     for (int unit = 0; unit < kUsedTextureUnits; ++unit) {
         const std::string name = "uTexture" + std::to_string(unit);
@@ -715,10 +852,11 @@ const NamedRecipe kRecipes[] = {
       "#define CONSTANT_COLOR 4\n#define FS_PROJECTED_LIGHT\n#define DEPTH_CUT\n" },
     { "ProjTxr_Deferred_NF", Support::Approximate, "#define CONSTANT_COLOR 4\n#define FS_PROJECTED_LIGHT\n" },
     { "SlyProjTxr", Support::Approximate,
-      "#define CONSTANT_COLOR 8\n#define READS_VERTEX_CONSTANTS\n#define FS_DECAL\n" },
+      "#define CONSTANT_COLOR 8\n#define READS_VERTEX_CONSTANTS\n#define FS_DECAL\n#define CLIP_PLANES 33\n" },
     { "SlyProjTxr_SS", Support::Approximate,
-      "#define CONSTANT_COLOR 8\n#define READS_VERTEX_CONSTANTS\n#define FS_DECAL\n" },
-    { "ProjTxr", Support::Approximate, "#define READS_VERTEX_CONSTANTS\n#define FS_DECAL\n" },
+      "#define CONSTANT_COLOR 8\n#define READS_VERTEX_CONSTANTS\n#define FS_DECAL\n#define CLIP_PLANES 33\n" },
+    { "ProjTxr", Support::Approximate, "#define READS_VERTEX_CONSTANTS\n#define FS_DECAL\n#define CLIP_PLANES 33\n" },
+    { "AngleIndex", Support::Approximate, "#define FS_ANGLE_RAMP\n#define FOG\n#define ALPHA_SLOT 2\n" },
     // Depth only: the colour is masked or does not matter.
     { "ZPass", Support::Exact, "" },
     { "ShadowMap_Depth", Support::Exact, "" },
@@ -788,7 +926,9 @@ const MaterialFamily kMaterialFamilies[] = {
     { "SlyCharacter2",         2, 4, true,  0, 2, 3, 0, 0,  0, "#define EYE_SLOT 1\n#define RIM_SLOT 3\n" },
     { "SlyCharacterFakeFur",   2, 4, true,  0, 3, 4, 0, 0,  0, "#define EYE_SLOT 1\n#define RIM_SLOT 3\n" },
     { "SlyCharacterEye",       2, 0, false, 0, 0, 0, 0, 0,  0, "" },
-    { "SlyCharacterFur",       2, 0, false, 0, 0, 0, 0, 0,  0, "" },
+    { "SlyCharacterFurFin",   -1, 0, false, 0, 0, 0, 0, 0,  0, "#define SUN 5\n" },
+    { "SlyCharacterFur_S",     2, 0, false, 0, 0, 0, 0, 0,  0, "#define SUN 6\n#define SHELL 4\n" },
+    { "SlyCharacterFur",       2, 0, false, 0, 0, 0, 0, 0,  0, "#define SUN 6\n" },
     { "SlyCharacter",          2, 4, true,  0, 2, 3, 1, 7,  0, "#define EYE_SLOT 1\n" },
     { "SlyDecal",             -1, 4, false, 0, 2, 4, 0, 0,  0, "#define EYE_SLOT 1\n#define DECAL_UNIT 1\n" },
     { "SlyEnvMap",             1, 4, false, 0, 2, 3, 1, 7,  2, "#define EYE_SLOT 5\n#define ENV_MASK_SLOT 1\n" },
@@ -804,10 +944,13 @@ const MaterialFamily kMaterialFamilies[] = {
     { "SlyShrub",             -1, 0, false, 0, 0, 0, 0, 0,  0, "#define TINT_ALPHA 4\n" },
     { "SlyTerrainSnow",        0, 4, false, 0, 0, 0, 0, 0,  0, "" },
     { "SlyTerrain",            2, 4, false, 0, 1, 2, 0, 0,  0, "#define EYE_SLOT 1\n" },
-    // NOTE: flat water: the waves, the foam and the refraction are left out, and
-    // of the second and third kind the moving layers as well.
-    { "SlyWater2",            -1, 13, true, 33, 0, 0, 0, 0, 0, "#define TINT_ALPHA 33\n" },
-    { "SlyWater3",            -1, 13, true, 33, 0, 0, 0, 0, 0, "#define TINT_ALPHA 33\n" },
+    // NOTE: of the water, the foam is left out, and the refraction of the second kind.
+    { "SlyWater2",            -1, 13, true, 33, 0, 0, 0, 0, 0,
+      "#define TINT_ALPHA 33\n#define READS_VERTEX_CONSTANTS\n#define WARP_STRENGTH fc[0]\n"
+      "#define WARP_ROW(i) vc[41 + (i)]\n#define WAVE_REGISTER 36\n" },
+    { "SlyWater3",            -1, 13, true, 33, 0, 0, 0, 0, 0,
+      "#define TINT_ALPHA 33\n#define READS_VERTEX_CONSTANTS\n#define WARP_STRENGTH fc[0]\n"
+      "#define WARP_ROW(i) vc[40 + (i)]\n#define WAVE_REGISTER 35\n" },
     { "SlyWater",             -1, 9, false, 12, 0, 0, 0, 0, 0, "#define TINT_ALPHA 12\n#define WARP_ROW(i) fc[2 + (i)]\n" },
 };
 
@@ -869,9 +1012,6 @@ Recipe ChooseRecipe(std::string_view vertex, std::string_view fragment)
     for (const MaterialFamily& family : kMaterialFamilies) {
         if (!StartsWith(fragment, family.prefix))
             continue;
-        // Shells and fins need geometry work the simple shader does not do.
-        if (Contains(fragment, "FurFin") || Contains(vertex, "FurFin"))
-            return recipe;
         recipe.support = Support::Approximate;
         recipe.defines = "#define MATERIAL\n" + skinned + family.extra;
         const auto define = [&recipe](const char* name, int value) {
@@ -902,8 +1042,26 @@ Recipe ChooseRecipe(std::string_view vertex, std::string_view fragment)
         }
         if (Contains(fragment, "Particle_Soft"))
             define("SOFT_UNIT", 1);
-        if (StartsWith(vertex, "SlyWater") && EndsWith(vertex, "_D"))
-            recipe.defines += "#define WORLD_MATRIX\n";
+        if (StartsWith(fragment, "SlyWater2") || StartsWith(fragment, "SlyWater3")) {
+            if (EndsWith(vertex, "_D"))
+                recipe.defines += "#define WORLD_MATRIX\n#define WAVES WAVE_REGISTER\n";
+            if (Contains(fragment, "_W"))
+                recipe.defines += "#define NORMAL_UNIT 2\n#define BUMP_DEPTH 1.0\n";
+            if (StartsWith(fragment, "SlyWater3") && Contains(fragment, "_Refr"))
+                recipe.defines += "#define REFRACTION\n";
+            // The light block and the eye are there for lit water only.
+            if (Contains(vertex, "Water2_") || Contains(vertex, "Water3_")) {
+                const char number = vertex[std::string_view("SlyWater2_").size()];
+                if (number >= '0' && number <= '3')
+                    recipe.defines += "#define WATER_SHINE fc[1]\n#define WATER_EYE fc[2].xyz\n"
+                                      "#define WATER_SUN vc[18].xyz\n#define WATER_SUN_COLOR vc[17].rgb\n";
+            }
+        } else if (StartsWith(fragment, "SlyWater") && EndsWith(fragment, "_1")) {
+            recipe.defines += "#define WATER_SHINE fc[9]\n#define WATER_EYE fc[10].xyz\n"
+                              "#define WATER_SUN fc[17].xyz\n#define WATER_SUN_COLOR fc[18].rgb\n";
+        }
+        if (StartsWith(vertex, "SlyCharacterFurFin_") && !StartsWith(vertex, "SlyCharacterFurFin_SK"))
+            define("FIN_EYE", 4);
         if (!Contains(vertex, "_NoFog") && !Contains(fragment, "Particle"))
             recipe.defines += "#define FOG\n";
         if (family.alphaSlot >= 0)
@@ -954,8 +1112,18 @@ const GlProgram* ShaderLibrary::GetPresentProgram()
     return m_present.id ? &m_present : nullptr;
 }
 
+const GlProgram* ShaderLibrary::GetSmoothProgram()
+{
+    if (m_smooth.id == 0)
+        m_smooth = LinkProgram("", { kPresentVertexSource }, { kSmoothFragmentSource });
+    return m_smooth.id ? &m_smooth : nullptr;
+}
+
 void ShaderLibrary::Destroy()
 {
+    if (m_smooth.id)
+        g_gl.DeleteProgram(m_smooth.id);
+    m_smooth = GlProgram{};
     for (auto& [defines, program] : m_programs)
         g_gl.DeleteProgram(program.id);
     if (m_present.id)

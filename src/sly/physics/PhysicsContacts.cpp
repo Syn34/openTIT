@@ -77,6 +77,9 @@ int CollisionQualityOf(const Body& body)
 
 const hk::ConvexShape* WorldObject::ContactShape() const
 {
+    // (Nothing is written for shapes without one: several threads may ask.)
+    if (m_shape.kind == ShapeKind::None || m_shape.kind == ShapeKind::Mesh || m_shape.kind == ShapeKind::Compound)
+        return nullptr;
     if (!m_contactShape)
         m_contactShape = MakeConvexShape(m_shape, kContactRounding);
     return m_contactShape.get();

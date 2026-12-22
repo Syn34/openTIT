@@ -42,10 +42,10 @@ int FindAbility(uint32_t nameHash)
     return -1;
 }
 
-// @func 0x00465D5C PlayerProfileRef::GetField70
-uint32_t PlayerProfileRef::GetField70() const
+// @func 0x00465D5C PlayerProfileRef::GetCoins
+uint32_t PlayerProfileRef::GetCoins() const
 {
-    return ProfileProgress(profile).field_70;
+    return ProfileProgress(profile).coins;
 }
 
 // @func 0x00465D88 PlayerProfileRef::SetAbilityOwned

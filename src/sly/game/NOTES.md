@@ -19,7 +19,10 @@
 * Linking currently fails only because of `src/ape/world` (Matrix34FromBasis/Matrix34Mul are
   missing); nothing in this directory is involved.
 
-## Open TODOs in this directory
+## Work log
+
+Entries below are in the order they were written; "TODO", "stub" and "not ported" were true then, that work is finished.
+
 * 0x0045CC18 SlyGame::SlyGame (25 KB) and 0x0045B858 AppTick: not done.
 * 0x00452058 Spawner::SpawnOne, 0x00453A68 SpawnGroup::PickSpawner, 0x00455038 character
   spawner loader (subclass ctor at 0x00061810).

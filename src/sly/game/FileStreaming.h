@@ -133,7 +133,7 @@ private:
 };
 
 // A streamed audio file (vtable 0x00B218D8, 0x38 bytes; the audio system
-// registers its factory). NOTE: the audio side of the load is not ported.
+// registers its factory).
 class AudioStreamFile : public StreamFile {
 public:
     // Built by the registered factory.

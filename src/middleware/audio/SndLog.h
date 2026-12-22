@@ -12,6 +12,8 @@ void SetSilent(bool silent);
 void SetErrorOutput(ErrorOutputFunc func);
 void SetErrorCauseHandler(ErrorCauseHandler handler);
 
+// The same way out for what is no error, such as the version lines at the start.
+void InfoPrintf(const char* fmt, ...);
 void ErrorPrintf(const char* fmt, ...);
 void DebugPrintf(const char* fmt, ...);
 // Formatted output only while grain tracing is enabled (r8::g_traceGrains).

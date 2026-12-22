@@ -28,8 +28,8 @@ struct FrameClock {
 };
 
 // Duration of the last frame as measured by the engine (0x010C5A64, in the
-// engine's runtime block at 0x010C5A20). NOTE: its writer is not ported;
-// it stays at one 60 Hz frame.
+// engine's runtime block at 0x010C5A20): the display refreshes it took, written by the
+// render thread at the flip.
 extern float g_measuredFrameTime;
 
 // Starts a frame (0x005DB6B8): advances the game random generator once and

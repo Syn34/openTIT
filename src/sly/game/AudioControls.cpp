@@ -133,7 +133,7 @@ void SetVoiceLowPass(VoiceId id, float frequency)
 }
 
 namespace {
-float g_playbackRate = 0.0f;   // 0x00F65BE4 rate last given to the groups
+float g_playbackRate = -1.0f;   // 0x00F65BE4 rate last given to the groups
 } // namespace
 
 // @func 0x0044D740 SetGlobalPlaybackRate

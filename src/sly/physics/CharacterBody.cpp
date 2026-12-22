@@ -132,6 +132,8 @@ bool CharacterBody::Depenetrate()
         for (const BodyContact& c : contacts)
             if (c.depth > deepest->depth)
                 deepest = &c;
+        if (deepest->depth <= 0.0f)
+            break;   // it only rests on them
         ape::Matrix34 frame = m_body->Transform();
         frame.translation = Add(frame.translation, Mul(deepest->normal, deepest->depth + m_settings.skinWidth));
         m_body->SetTransform(frame);

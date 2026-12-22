@@ -301,7 +301,7 @@ AlterEgoEntity::AlterEgoEntity(const objects::AlterEgoInstanceDesc& desc) : Rigi
         RigidBodyAddContactListener(rigidBody, static_cast<EntityInterface17C*>(this));
         RigidBodyAddEntityListener(rigidBody, static_cast<EntityInterface180*>(this));
     }
-    refusedPartner = reinterpret_cast<Entity*>(static_cast<uintptr_t>(desc.field_F4));
+    refusedPartner = desc.user;
     SetAlterState(1);
     if (alterDef->scriptB)
         PlayScript1A4(alterDef->scriptB);

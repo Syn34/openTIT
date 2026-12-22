@@ -23,7 +23,7 @@ namespace sly {
 namespace game {
 
 bool g_fxPaused = false;
-static FxManager* s_fxManager = nullptr;   // 0x00F64C38 (created by the game world, not ported)
+static FxManager* s_fxManager = nullptr;   // 0x00F64C38
 
 FxManager* GetFxManager() { return s_fxManager; }
 

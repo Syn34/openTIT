@@ -1,5 +1,6 @@
 // openTIT - Trigger volumes: the base of every trigger entity class.
 #include "sly/objects/Trigger.h"
+#include "sly/objects/EntityPlacements.h"
 
 #include "sly/objects/TriggerTuning.h"
 #include "sly/entity/CharacterHooks.h"
@@ -267,7 +268,10 @@ EntityPlacement* ParseTriggerPlacement(ape::xml::XmlElement* root, ape::xml::Xml
 void TriggerPlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 {
     EntityPlacement::FillInstanceDesc(baseDesc);
-    TriggerInstanceDesc& desc = static_cast<TriggerInstanceDesc&>(baseDesc);
+    auto* typed = TypedDesc<TriggerInstanceDesc>(baseDesc, name);
+    if (!typed)
+        return;
+    TriggerInstanceDesc& desc = *typed;
     desc.volume = volume;
     desc.aabbVolume = aabbVolume;
     desc.ownsVolume = ownsVolume;

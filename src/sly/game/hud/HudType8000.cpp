@@ -316,9 +316,8 @@ void HudType8000::SetAlert(bool on)
     stateWord = on ? (stateWord | kF_Alert) : (stateWord & ~uint32_t(kF_Alert));
 }
 
-// Name of the follow element (0x00F64D3C). NOTE: name and value unknown;
-// set by the game world (not ported).
-uint32_t g_followElementName = 0;
+// Name of the follow element (0x00F64D3C), the radar.
+constexpr uint32_t g_followElementName = 0x04A21AE6u;   // "Radar"
 
 HudType8000* HudType8000::FollowElement()
 {

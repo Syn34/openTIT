@@ -1244,6 +1244,8 @@ void DragonBoss::SetHeadTargetActive(bool active, DragonBodyPart* part)
         if (heads[i] != part)
             continue;
         entity::Entity* target = headTargets[i];
+        if (!target)
+            continue;   // PC: the target's definition is missing
         target->SetVisible(active, true, true, true);
         if (!active) {
             DragonHeadTargetSet(target, false, nullptr);

@@ -20,7 +20,7 @@ namespace sly {
 namespace game {
 
 // A running effect (base vtable 0x00B1D4D8). The effect classes themselves
-// live in the effects module (vtables 0x00B1D500..) and are not ported.
+// (vtables 0x00B1D500..) are in FxEffects.
 class FxEffect {
 public:
     // @func 0x00767A38 FxEffect::~FxEffect

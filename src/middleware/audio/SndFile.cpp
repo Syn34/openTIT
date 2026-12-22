@@ -96,10 +96,9 @@ int32_t Close(int32_t fd) {
 // @func 0x00716E98 snd::file::CloseHandle
 int32_t CloseHandle(const int32_t* fd) { return Close(*fd) == 0 ? 0 : -1; }
 
-// TODO(0x00716D88 snd::file::AioInit)
+// AioInit and AioFinish (0x00716D88, 0x00716DC0) have no job on the PC, see
+// docs/not_needed_on_pc.tsv.
 int32_t AioInit(const char*) { return 0; }
-
-// TODO(0x00716DC0 snd::file::AioFinish)
 int32_t AioFinish(const char*) { return 0; }
 
 // @func 0x006F69A4 ValidateFileInterface

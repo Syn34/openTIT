@@ -55,8 +55,8 @@ agl::AglRenderTarget* s_guiDrawTarget = nullptr;    // 0x00F6688C
 agl::AglDrawList* s_drawListOverride = nullptr;     // 0x00F66890
 agl::AglMaterial* s_fadeMaterial = nullptr;          // 0x00F66854
 agl::AglDebugMesh* s_fadeMesh = nullptr;            // 0x00F6685C
-bool s_navigationEnabled = false;                   // 0x00F66880
-uint32_t s_navigationMask = 0;                      // 0x00F66888
+bool s_navigationEnabled = true;                    // 0x00F66880
+uint32_t s_navigationMask = 0xF;                    // 0x00F66888
 // NOTE: cleared by ShutdownGui; its use is not known.
 void* s_field_F66884 = nullptr;                     // 0x00F66884
 

@@ -259,6 +259,8 @@ void MixSound(Bink* bink) {
         if (out || !bink->paused)
             t.pending.clear();
     }
+    if (out && !bink->paused)
+        out->Commit(bink);
     UnlockMutexTraced(&bink->soundLock);
 }
 
