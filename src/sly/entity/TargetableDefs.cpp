@@ -82,9 +82,9 @@ void TargetableDefADesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement*
     // A parent of another class only earns a warning (stripped).
     if (parent && (parent->classBits & kDefClass_TargetableA)) {
         const auto* target = static_cast<const TargetableDefA*>(parent);
-        if (target->collisionShape) {
-            defaults.bodyName = HavokBodyName(target->collisionShape);
-            const RigidBodyMaterial material = RigidBodyGetMaterial(target->collisionShape);
+        if (target->templateBody) {
+            defaults.bodyName = HavokBodyName(target->templateBody);
+            const RigidBodyMaterial material = RigidBodyGetMaterial(target->templateBody);
             defaults.mass = material.mass;
             defaults.friction = material.friction;
             defaults.restitution = material.restitution;
@@ -150,7 +150,7 @@ TargetableDefA::TargetableDefA(const TargetableDefADesc& desc)
         targetingFlags[i] = desc.targetingFlags[i];
     if (damage.collisionMax < 0.0f)
         damage.collisionMax = desc.field_4C;
-    collisionShape = TargetableDefCreateBody(desc.bodyName, desc.mass, desc.friction, desc.restitution);
+    templateBody = TargetableDefCreateBody(desc.bodyName, desc.mass, desc.friction, desc.restitution);
 }
 
 // @func 0x0017D640 CreateTargetableDefA
@@ -190,9 +190,9 @@ void TargetableDefBDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement*
     // A parent of another class only earns a warning (stripped).
     if (parent && (parent->classBits & kDefClass_TargetableB)) {
         const auto* target = static_cast<const TargetableDefB*>(parent);
-        if (target->collisionShape) {
-            defaults.bodyName = HavokBodyName(target->collisionShape);
-            const RigidBodyMaterial material = RigidBodyGetMaterial(target->collisionShape);
+        if (target->templateBody) {
+            defaults.bodyName = HavokBodyName(target->templateBody);
+            const RigidBodyMaterial material = RigidBodyGetMaterial(target->templateBody);
             defaults.mass = material.mass;
             defaults.friction = material.friction;
             defaults.restitution = material.restitution;
@@ -263,7 +263,7 @@ TargetableDefB::TargetableDefB(const TargetableDefBDesc& desc)
         targetingFlags[i] = desc.targetingFlags[i];
     if (damage.collisionMax < 0.0f)
         damage.collisionMax = desc.field_4C;
-    collisionShape = TargetableDefCreateBody(desc.bodyName, desc.mass, desc.friction, desc.restitution);
+    templateBody = TargetableDefCreateBody(desc.bodyName, desc.mass, desc.friction, desc.restitution);
 }
 
 // @func 0x0018F8E8 CreateTargetableDefB
@@ -323,8 +323,8 @@ void PushBlockDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* e
     // A parent of another class only earns a warning (stripped).
     if (parent && (parent->typeBits & kType_PushBlock)) {
         const auto* block = static_cast<const PushBlockDef*>(parent);
-        if (block->collisionShape)
-            defaults.bodyName = HavokBodyName(block->collisionShape);
+        if (block->templateBody)
+            defaults.bodyName = HavokBodyName(block->templateBody);
         defaults.field_A4 = block->field_E8;
         defaults.field_A8 = block->field_EC;
         defaults.navMode = block->navMode;
@@ -375,7 +375,7 @@ PushBlockDef::PushBlockDef(const PushBlockDefDesc& desc)
         points.PushBack(point);
     for (int i = 0; i < 4; ++i)
         field_D4[i] = desc.field_90[i];
-    collisionShape = PushBlockDefCreateBody(desc.bodyName);
+    templateBody = PushBlockDefCreateBody(desc.bodyName);
 }
 
 // @func 0x001B4394 CreatePushBlockDef
@@ -431,9 +431,9 @@ void TargetableDefCDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement*
     if (parent && (parent->classBits & kDefClass_TargetableC)) {
         const auto* target = static_cast<const TargetableDefC*>(parent);
         defaults.bodyOffset = target->bodyOffset;
-        if (target->collisionShape) {
-            defaults.bodyName = HavokBodyName(target->collisionShape);
-            const RigidBodyMaterial material = RigidBodyGetMaterial(target->collisionShape);
+        if (target->templateBody) {
+            defaults.bodyName = HavokBodyName(target->templateBody);
+            const RigidBodyMaterial material = RigidBodyGetMaterial(target->templateBody);
             defaults.mass = material.mass;
             defaults.friction = material.friction;
             defaults.restitution = material.restitution;
@@ -513,7 +513,7 @@ TargetableDefC::TargetableDefC(const TargetableDefCDesc& desc)
     body.field_B8 = field_E0;
     body.navType = navType;
     body.hitFlags = hitFlags;
-    collisionShape = TargetableDefCCreateBody(body);
+    templateBody = TargetableDefCCreateBody(body);
 }
 
 // @func 0x001F9BA0 CreateTargetableDefC

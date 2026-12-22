@@ -32,11 +32,12 @@ uint32_t BodyChecksum(const uint32_t* image, uint32_t bytes, bool foreign) {
 
 // The order marks (0 or all ones) only say whether the builder wrote for its target's byte
 // order, so an image built for the PS3 claims to be in host order here. The version word
-// tells the two apart: the marks of such an image and of its blocks are cleared, which
-// sends it through NavPower's own byte order conversion.
-void MarkConsoleImage(uint32_t* image) {
-    if (image[0] != 0xFFFFFFFFu || Swapped(image[1]) != kHeaderVersion) return;
-    image[0] = 0;
+// tells the two apart; clearing the marks of such an image and of its blocks sends it
+// through NavPower's own byte order conversion.
+bool IsConsoleImage(const uint32_t* image) {
+    return image[0] == 0xFFFFFFFFu && Swapped(image[1]) == kHeaderVersion;
+}
+void ClearBlockMarks(uint32_t* image) {
     auto* at = reinterpret_cast<uint8_t*>(image + 6);
     const uint8_t* const end = at + Swapped(image[2]);
     while (at + sizeof(r23::BlockReader::BlockHeader) < end) {
@@ -81,7 +82,8 @@ LoadedResource* ResourceManager::AddResource(void* owner, uint32_t* image, void*
             return nullptr;
         }
     }
-    MarkConsoleImage(image);
+    const bool consoleImage = IsConsoleImage(image);
+    if (consoleImage) image[0] = 0;
     uint32_t mark = image[0];
     small2::ByteSwapWordInPlace(&mark);
     if (image[0] == kGetPtrMark || mark == kGetPtrMark) {
@@ -108,6 +110,7 @@ LoadedResource* ResourceManager::AddResource(void* owner, uint32_t* image, void*
         async::ReportError("Checksum error. AddResource aborted.\n");
         return nullptr;
     }
+    if (consoleImage) ClearBlockMarks(image);  // after the checksum, which covers them
     image[4] |= kUsedFlag;  // in the image's own byte order, as the original does
 
     r23::BlockReader reader;

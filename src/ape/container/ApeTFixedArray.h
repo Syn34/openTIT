@@ -46,7 +46,8 @@ public:
     uint32_t* Handles() { return m_indices; }
 
 private:
-    struct Header {
+    // A multiple of 16 bytes, so elements with vectors in them are aligned.
+    struct alignas(16) Header {
         uint16_t count;
         uint16_t used;
         uint32_t blockSize;
@@ -76,8 +77,9 @@ void ApeTFixedArray<T>::Init(uint16_t count, RelocateFn onRelocate, ApeAllocator
     if (count == 0)
         return;
     const bool withIndex = onRelocate != nullptr;
-    const size_t indexBytes = withIndex ? size_t(count) * sizeof(uint32_t) : 0;
-    const uint32_t blockSize = uint32_t((size_t(count) * sizeof(T) + indexBytes + 0x1F) & ~size_t(0xF));
+    const size_t indexBytes = withIndex ? (size_t(count) * sizeof(uint32_t) + 0xF) & ~size_t(0xF) : 0;
+    const uint32_t blockSize =
+        uint32_t((sizeof(Header) + indexBytes + size_t(count) * sizeof(T) + 0xF) & ~size_t(0xF));
     m_block = allocator->Alloc(blockSize, false, 0x10);
     m_header = static_cast<Header*>(m_block);
     m_header->count = count;

@@ -272,6 +272,7 @@ private:
     bool m_depthCopyStale = true;
     std::array<TextureUnit, kMaxTextureUnits> m_units;
     std::array<VertexStream, kMaxVertexAttributes> m_streams;
+    uint32_t m_branchBits = 0;      // switches of the vertex programs
     const ProgramInfo* m_vertexProgram = nullptr;
     const ProgramInfo* m_fragmentProgram = nullptr;
     GpuPtr m_fragmentCode;
@@ -515,6 +516,7 @@ void GlDevice::RunCommand(const CommandList& list, const Command& command, int d
             ++m_stats.programBinds;
             m_vertexProgram = c.desc.info;
         },
+        [&](const cmd::TransformBranchBits& c) { m_branchBits = c.bits; },
         [&](const cmd::VertexConstants& c) {
             const size_t first = size_t(c.first) * 4;
             if (first + c.count > m_vertexConstants.size()) {
@@ -908,6 +910,8 @@ void GlDevice::ApplyTextures(const GlProgram& program)
 
 void GlDevice::ApplyFragmentConstants(const GlProgram& program)
 {
+    if (program.branches >= 0)
+        g_gl.Uniform1i(program.branches, GLint(m_branchBits));
     if (program.fragmentConstants < 0 || !m_fragmentProgram || m_fragmentCode.IsNull())
         return;
     float values[kMaxFragmentConstants][4] = {};

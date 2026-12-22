@@ -68,7 +68,7 @@ LaserFieldDef::LaserFieldDef(const LaserFieldDefDesc& desc)
       field_104(desc.field_BC), field_105(desc.field_BD), playersTrip(desc.playersTrip)
 {
     if (PhysicsWorldExists() && !IsZero(halfExtents))
-        collisionShape = LaserFieldCreateBody(halfExtents, rotation, field_E0);
+        templateBody = LaserFieldCreateBody(halfExtents, rotation, field_E0);
 }
 
 // @func 0x000C1780 CreateLaserFieldDef

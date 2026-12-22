@@ -71,9 +71,9 @@ void AlterEgoDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* el
     defaults.templateName = "";
     if (parent && (parent->classBits & kDefClass_AlterEgo)) {
         const auto* alter = static_cast<const AlterEgoDef*>(parent);
-        if (alter->collisionShape) {
-            defaults.bodyName = HavokBodyName(alter->collisionShape);
-            const RigidBodyMaterial material = RigidBodyGetMaterial(alter->collisionShape);
+        if (alter->templateBody) {
+            defaults.bodyName = HavokBodyName(alter->templateBody);
+            const RigidBodyMaterial material = RigidBodyGetMaterial(alter->templateBody);
             defaults.mass = material.mass;
             defaults.friction = material.friction;
             defaults.restitution = material.restitution;
@@ -143,7 +143,7 @@ AlterEgoDef::AlterEgoDef(const AlterEgoDefDesc& desc)
     deathFlags = (deathFlags & 0x03FFFFFFu) | ((desc.flagBits & 0xFC00u) << 16);
     if (damage.collisionMax < 0.0f)
         damage.collisionMax = desc.field_4C;
-    collisionShape = AlterEgoDefCreateBody(desc.bodyName, desc.mass);
+    templateBody = AlterEgoDefCreateBody(desc.bodyName, desc.mass);
 }
 
 // @func 0x00176CC0 CreateAlterEgoDef
@@ -208,9 +208,9 @@ void AlterEgoBentleyDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElem
     // A parent of another class only earns a warning (stripped).
     if (parent && (parent->classBits & kDefClass_AlterEgoBentley)) {
         const auto* bentley = static_cast<const AlterEgoBentleyDef*>(parent);
-        if (bentley->collisionShape) {
-            defaults.bodyName = HavokBodyName(bentley->collisionShape);
-            const RigidBodyMaterial material = RigidBodyGetMaterial(bentley->collisionShape);
+        if (bentley->templateBody) {
+            defaults.bodyName = HavokBodyName(bentley->templateBody);
+            const RigidBodyMaterial material = RigidBodyGetMaterial(bentley->templateBody);
             defaults.mass = material.mass;
             defaults.friction = material.friction;
             defaults.restitution = material.restitution;
@@ -243,7 +243,7 @@ AlterEgoBentleyDef::AlterEgoBentleyDef(const AlterEgoBentleyDefDesc& desc)
 {
     if (damage.collisionMax < 0.0f)
         damage.collisionMax = desc.field_4C;
-    collisionShape = BentleyDefCreateBody(desc.bodyName, desc.friction, desc.restitution);
+    templateBody = BentleyDefCreateBody(desc.bodyName, desc.friction, desc.restitution);
 }
 
 // @func 0x0016ADC4 CreateAlterEgoBentleyDef
@@ -267,9 +267,9 @@ AlterEgoEntity::AlterEgoEntity(const objects::AlterEgoInstanceDesc& desc) : Rigi
     std::memcpy(flashFade, ape::world::g_defaultObjectColor, sizeof(flashFade));
 
     const AlterEgoDef* alterDef = Def();
-    if (alterDef->collisionShape) {
+    if (alterDef->templateBody) {
         const char* name = object ? object->GetName() : "<unknown>";
-        rigidBody = RigidBodyClone(alterDef->collisionShape, name);
+        rigidBody = RigidBodyClone(alterDef->templateBody, name);
         RigidBodySetTransform(rigidBody, desc.transform);
 
         // A placement mass overrides the template's motion.

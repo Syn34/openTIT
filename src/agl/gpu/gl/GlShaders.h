@@ -33,6 +33,7 @@ struct GlProgram {
     GLint clipScale = -1;
     GLint clipOffset = -1;
     GLint attributes = -1;
+    GLint branches = -1;         // switches of the vertex program
     GLint fragmentConstants = -1;
     GLint units = -1;
     GLint cubeUnit = -1;

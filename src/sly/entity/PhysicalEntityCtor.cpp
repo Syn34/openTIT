@@ -41,9 +41,9 @@ PhysicalEntity::PhysicalEntity(const objects::PhysicalInstanceDesc& desc)
     EntityJoinListenerGroup(this, kListenerGroup_Physical, true);
     flags2 |= kEnt2_InListenerGroup;
 
-    if (physDef->collisionShape) {
+    if (physDef->templateBody) {
         const char* name = object ? object->GetName() : "<unknown>";
-        body = PhysicalEntityCreateBody(physDef->collisionShape, name);
+        body = PhysicalEntityCreateBody(physDef->templateBody, name);
         RigidBodySetTransform(body, transform);
         RigidBodySetLinearVelocity(body, desc.settings.field_00);
         RigidBodySetAngularVelocity(body, desc.settings.rotation);
@@ -58,7 +58,7 @@ PhysicalEntity::PhysicalEntity(const objects::PhysicalInstanceDesc& desc)
         if (physDef->defFlags & PhysicalEntityDef::kDefFlag_SecondAction)
             action2 = PhysicalEntityCreateAction(body, this, 1);
         if (physDef->field_108 > 0.0f) {
-            triggerBody = PhysicalEntityCreateTriggerBody(physDef->collisionShape, physDef->field_108, name);
+            triggerBody = PhysicalEntityCreateTriggerBody(physDef->templateBody, physDef->field_108, name);
             RigidBodySetTransform(triggerBody, transform);
             RigidBodySetLinearVelocity(triggerBody, desc.settings.field_00);
             RigidBodySetAngularVelocity(triggerBody, desc.settings.rotation);

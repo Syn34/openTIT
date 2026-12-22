@@ -54,10 +54,8 @@ AnimComponent::AnimComponent(const AnimComponentDesc* desc)
     ape::anim::AnimClipManager* clips = GameAnimClipManager();
     bool first = true;
     for (ape::anim::AnimSet* set = clips ? clips->FindSet(animSetName) : nullptr; set; set = set->parent) {
-        // NOTE: the console passes the owner entity as the slot's user value;
-        // the port's 32-bit field cannot hold a pointer.
         uint32_t handle = 0;
-        clips->AcquireSlot(ape::anim::AnimSetSlotRequest{ set, 0 }, &handle);
+        clips->AcquireSlot(ape::anim::AnimSetSlotRequest{ set, owner }, &handle);
         setSlots.PushBack(handle);
         if (first) {
             first = false;
@@ -295,7 +293,7 @@ void AnimComponent::SetAnimSet(uint32_t setName)
             return;
         // NOTE: the console passes the owner entity as the slot's user value.
         uint32_t handle = 0;
-        clips->AcquireSlot(ape::anim::AnimSetSlotRequest{ set, 0 }, &handle);
+        clips->AcquireSlot(ape::anim::AnimSetSlotRequest{ set, owner }, &handle);
         setSlots.PushBack(handle);
         if (name == setName)
             currentSlot = handle;

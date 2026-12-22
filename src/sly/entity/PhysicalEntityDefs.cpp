@@ -79,7 +79,7 @@ void PhysicalEntityDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEleme
     if (parent && parent->IsClass(kDefClass_Physical)) {
         const auto* physical = static_cast<const PhysicalEntityDef*>(parent);
         defaults.offset = physical->offset;
-        if (void* body = physical->collisionShape) {
+        if (void* body = physical->templateBody) {
             defaults.bodyName = HavokBodyName(body);
             RigidBodyMaterial material = RigidBodyGetMaterial(body);
             defaults.mass = material.mass;
@@ -190,7 +190,7 @@ PhysicalEntityDef::PhysicalEntityDef(const PhysicalEntityDefDesc& desc)
     : ScriptedEntityDef(desc), PhysicalDefFields(desc), offset(desc.offset)
 {
     defFlags = desc.defFlags & 0xFFFFFE00u;
-    collisionShape = PhysicalDefCreateBody(desc.bodyName, desc.offset, desc.mass, desc.friction,
+    templateBody = PhysicalDefCreateBody(desc.bodyName, desc.offset, desc.mass, desc.friction,
                                            desc.restitution, desc.linearDamping, desc.angularDamping,
                                            (defFlags & kDefFlag_HighQuality) != 0);
 }
@@ -399,8 +399,8 @@ EntityDef* CreateProjectileMineDef(ape::xml::XmlElement* root, ape::xml::XmlElem
     def->armOnApproach = desc.field_178;
     def->field_1B5 = desc.field_179;
     def->field_1B6 = desc.field_17A;
-    if (def->collisionShape)
-        RigidBodySetCollisionLayer(def->collisionShape, 23);
+    if (def->templateBody)
+        RigidBodySetCollisionLayer(def->templateBody, 23);
     return def;
 }
 

@@ -73,9 +73,9 @@ void RigidPropDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* e
     defaults.damage = DefaultDamage();
     if (parent && (parent->classBits & kDefClass_RigidProp)) {
         const auto* prop = static_cast<const RigidPropDef*>(parent);
-        if (prop->collisionShape) {
-            defaults.bodyName = HavokBodyName(prop->collisionShape);
-            const RigidBodyMaterial material = RigidBodyGetMaterial(prop->collisionShape);
+        if (prop->templateBody) {
+            defaults.bodyName = HavokBodyName(prop->templateBody);
+            const RigidBodyMaterial material = RigidBodyGetMaterial(prop->templateBody);
             defaults.mass = material.mass;
             defaults.friction = material.friction;
             defaults.restitution = material.restitution;
@@ -131,7 +131,7 @@ RigidPropDef::RigidPropDef(const RigidPropDefDesc& desc)
         targetingFlags[i] = desc.targetingFlags[i];
     if (damage.collisionMax < 0.0f)
         damage.collisionMax = desc.field_4C;
-    collisionShape = RigidPropDefCreateBody(desc.bodyName, desc.mass, desc.friction, desc.restitution);
+    templateBody = RigidPropDefCreateBody(desc.bodyName, desc.mass, desc.friction, desc.restitution);
 }
 
 // @func 0x00167080 CreateRigidPropDef
@@ -172,9 +172,9 @@ RigidProp::RigidProp(const objects::RigidPropInstanceDesc& desc) : RigidBodyEnti
     std::memcpy(&collisionGroup, &desc.settings.field_20, sizeof(collisionGroup));   // the word as it is
 
     const RigidPropDef* propDef = Def();
-    if (propDef->collisionShape) {
+    if (propDef->templateBody) {
         const char* name = object ? object->GetName() : "<unknown>";
-        rigidBody = RigidBodyClone(propDef->collisionShape, name);
+        rigidBody = RigidBodyClone(propDef->templateBody, name);
         RigidBodySetTransform(rigidBody, desc.transform);
         const uint8_t motion = RigidBodyMotionType(rigidBody);
         if (motion != kMotionType_Fixed && motion != kMotionType_Keyframed) {

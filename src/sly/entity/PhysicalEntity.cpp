@@ -66,14 +66,14 @@ void DropReference(Entity*& entity)
 // @func 0x000E992C PhysicalEntityDef::~PhysicalEntityDef (deleting)
 PhysicalEntityDef::~PhysicalEntityDef()
 {
-    if (collisionShape)
-        HavokRelease(collisionShape);
+    if (templateBody)
+        HavokRelease(templateBody);
 }
 
 // @func 0x000EB040 PhysicalEntityDef::FallAcceleration
 float PhysicalEntityDef::FallAcceleration() const
 {
-    if (!collisionShape)
+    if (!templateBody)
         return 0.0f;
     return PhysicsWorldGravity() * gravityScale;
 }
@@ -81,11 +81,11 @@ float PhysicalEntityDef::FallAcceleration() const
 // @func 0x000E99B0 PhysicalEntityDef::GetBounds
 void PhysicalEntityDef::GetBounds(ape::Aabb& out) const
 {
-    if (!collisionShape) {
+    if (!templateBody) {
         EntityDefBaseBounds(this, out);
         return;
     }
-    HavokShapeLocalAabb(collisionShape, out);
+    HavokShapeLocalAabb(RigidBodyShape(templateBody), out);
 }
 
 // -- entity ------------------------------------------------------------------------------
@@ -1252,7 +1252,7 @@ Entity* SpawnProjectile(float speed, EntityDef* def, Entity* owner, const ape::M
     if (!def)
         return nullptr;
     const auto* physDef = static_cast<const PhysicalEntityDef*>(def);
-    if (!physDef->collisionShape)
+    if (!physDef->templateBody)
         return nullptr;
 
     const char* name = ape::TempFormat("EntityCompWeapon_Proj_%i", g_projectileCounter++);
@@ -1319,7 +1319,7 @@ bool SolveAimedLaunch(LaunchSolution& out, const ProjectileLaunch& launch)
     query.to = LaunchAimPoint(launch);
     query.targetVelocity = launch.leadTarget ? launch.target->GetVelocity() : ape::Vec3{0.0f, 0.0f, 0.0f, 0.0f};
     const auto* def = static_cast<const PhysicalEntityDef*>(launch.def);
-    if (!def->collisionShape)
+    if (!def->templateBody)
         return false;
     const float gravity = def->FallAcceleration();
     if (std::fabs(gravity) <= 0.0f)
@@ -1361,7 +1361,7 @@ bool SolveDirectLaunch(ape::Vec3& direction, const ProjectileLaunch& launch)
 {
     const ape::Vec3 aim = LaunchAimPoint(launch);
     const auto* def = static_cast<const PhysicalEntityDef*>(launch.def);
-    if (!def->collisionShape)
+    if (!def->templateBody)
         return false;
     const float gravity = def->FallAcceleration();
     if (std::fabs(gravity) <= 0.0f)

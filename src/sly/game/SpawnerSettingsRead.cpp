@@ -63,11 +63,14 @@ void ReadCommonSpawnerSettings(const Setting& s, SpawnerSettings& out)
                         FloatValue(s, p::SpawnScatterRangeZ), 0.0f};
 }
 
+// One record per setting: several spawn points can share it, and their spawners keep the
+// pointer, so a record is refilled and never replaced.
 template <class T>
 T* CachedSettings(std::unordered_map<const Setting*, std::unique_ptr<T>>& cache, const Setting* setting)
 {
     std::unique_ptr<T>& slot = cache[setting];
-    slot = std::make_unique<T>();
+    if (!slot)
+        slot = std::make_unique<T>();
     return slot.get();
 }
 

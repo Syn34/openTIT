@@ -28,8 +28,8 @@ constexpr int kField_Tripped = 2;
 // @func 0x000C0F68 LaserFieldDef::~LaserFieldDef (deleting)
 LaserFieldDef::~LaserFieldDef()
 {
-    if (collisionShape)
-        HavokRelease(collisionShape);
+    if (templateBody)
+        HavokRelease(templateBody);
 }
 
 // @func 0x000C0FE8 LaserFieldDef::Spawn
@@ -73,8 +73,8 @@ LaserFieldEntity::LaserFieldEntity(const LaserFieldInstanceDesc& desc)
     transform.translation = {start.x, start.y, start.z, transform.translation.pad};
 
     const auto* fieldDef = static_cast<const LaserFieldDef*>(def);
-    if (fieldDef->collisionShape) {
-        body = ActorPartCloneBody(fieldDef->collisionShape, object ? object->GetName() : "<unknown>",
+    if (fieldDef->templateBody) {
+        body = ActorPartCloneBody(fieldDef->templateBody, object ? object->GetName() : "<unknown>",
                                   static_cast<Entity*>(this));
         if (body) {
             RigidBodySetTransform(body, transform);

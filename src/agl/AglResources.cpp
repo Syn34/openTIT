@@ -1,5 +1,7 @@
 // openTIT - Pooled, reference counted Agl resource objects (meshes, materials, targets).
 #include "agl/AglResources.h"
+
+#include "agl/AglEdgeGeometry.h"
 #include "agl/AglOutline.h"
 
 #include "agl/AglTexture.h"
@@ -117,40 +119,8 @@ constexpr uint32_t kBoneRegister = 0x40;
 // Bones a mesh can use (the console's stack buffer holds 64).
 constexpr uint32_t kMaxMeshBones = 64;
 
-// Meshes with "MEDG" segments go through the SPU culling jobs (0x00F674FC, on by default on the
-// console, where it saves the GPU work). Off here: the plain path draws the same triangles with
-// all their attributes.
-constexpr bool g_usePlatformMeshPath = false;
-
-// @func 0x005382C0 AglSubMesh::DrawPlatform
-// Meshes whose parts carry "MEDG" segment data (platformData). The console
-// hands each segment to an SPU job that decompresses, skins and culls its
-// triangles into a ring buffer and draws the result, binding the segment's
-// GPU side block as attributes 3 and 8 for the colour pass ('flags' without
-// kPlatformDraw_DepthOnly). The PC keeps every part's plain vertex and index
-// buffers, so the job's output is exactly the part's own geometry: the
-// stale stream bindings are dropped and the part is drawn directly.
+// Flag of the depth pre-pass, which needs positions only.
 constexpr uint32_t kPlatformDraw_DepthOnly = 0x40000000;
-void DrawPlatformMesh(const AglSubMesh& mesh, const AglRenderItem* /*item*/, uint32_t /*flags*/)
-{
-    gpu::CommandList& cmd = Cmd();
-    CommitFragmentProgram();
-    // The job's vertices feed attribute 0 only; everything else is reset.
-    for (uint8_t attribute = 1; attribute < gpu::kMaxVertexAttributes; ++attribute)
-        cmd.DisableVertexAttribute(attribute);
-    GetRenderState().vertexLayoutDirty = true;
-
-    const auto* segments = static_cast<const AglMeshEdgeSet*>(mesh.platformData);
-    if (!segments || segments->records.empty())
-        return;
-
-    BindVertexArrays(mesh.vertexDecl, mesh.vertices.Ptr());
-    const auto prim = static_cast<gpu::PrimitiveType>(mesh.primitive);
-    if (mesh.indexCount == 0)
-        cmd.DrawArrays(prim, 0, mesh.vertexCount);
-    else
-        cmd.DrawIndexArray(prim, mesh.indexCount, static_cast<gpu::IndexType>(mesh.field_3C), mesh.indices.Ptr());
-}
 
 } // namespace
 
@@ -172,12 +142,10 @@ void AglSubMesh::DrawWithPlatformFlags(const AglRenderItem* item, uint32_t platf
         cmd.SetVertexProgramConstants(kBoneRegister, count * 12, bones);
     }
 
-    if (platformData && g_usePlatformMeshPath) {
-        DrawPlatformMesh(*this, item, platformFlags);
-        return;
-    }
-
-    BindVertexArrays(vertexDecl, vertices.Ptr());
+    // Packed parts (0x005382C0 on the console, which has its jobs unpack, skin and cull them
+    // for every draw) come posed; the culling is left to the GPU.
+    (void)platformFlags;
+    BindVertexArrays(vertexDecl, DrawVertices(*this, item->bonePalette, item->field_46));
 
     CommitFragmentProgram();
     const auto prim = static_cast<gpu::PrimitiveType>(primitive);

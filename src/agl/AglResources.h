@@ -87,12 +87,12 @@ public:
     uint32_t primitive = 6;                 // gpu::PrimitiveType (triangle strips by default)
     uint32_t serial = 0;                    // creation order
     void* skinMatrices = nullptr;           // 0x54: bone table, null when not skinned
-    float field_58 = 1.0f;
+    float field_58 = 1.0f;                  // size of the positions of packed parts (header "vertexScale")
     float boundCenter[3] = {};              // 0x5C
     float boundRadius = 0.0f;               // 0x68
     uint8_t field_6C = 0;
     uint8_t vertexStreamCount = 0;          // 0x6D
-    void* platformData = nullptr;           // 0x70: GPU side buffers (platform subclass)
+    void* platformData = nullptr;           // 0x70: AglMeshEdgeSet of a packed part (AglEdgeGeometry.h)
 };
 
 class AglTopology : public AglResource {
@@ -157,27 +157,6 @@ public:
     // Storage of the entries beyond the inline ones (a pooled 40-entry
     // block on the console).
     std::vector<MeshEntry> meshBlock;
-};
-
-// One geometry segment of a submesh's "MEDG" chunk (0x80 bytes on the
-// console; the input of the SPU geometry job, see DrawPlatformMesh). The
-// set is the submesh's platformData. The CPU data is four 16-byte aligned sections whose sizes are
-// sums of the section counts; the GPU data (vertex side tables) is a
-// separate block. NOTE: the meaning of the individual counts is not known,
-// only how they size the sections.
-struct AglMeshEdgeRecord {
-    uint8_t header[0x10] = {};                  // +0x00 raw
-    uint16_t counts[18] = {};                   // +0x14..+0x36 (indices 0,1 | 6,7,8 | 9,10,11 | 12..15 | 16,17)
-    uint32_t field_3C = 0;
-    uint32_t field_40 = 0;
-    uint32_t field_44 = 0;                      // +0x44 a u16 of the material's shader (+0x68 -> +0x0C), not modelled
-    std::vector<uint8_t> data;                  // +0x10 all four sections
-    uint32_t sectionOffset[4] = {};             // +0x10/+0x18/+0x1C/+0x38 as offsets into 'data'
-    std::vector<uint8_t> gpuData;               // extra block (null when empty)
-};
-
-struct AglMeshEdgeSet {
-    std::vector<AglMeshEdgeRecord> records;
 };
 
 // The topology dictionary (0x010DDC80): topologies by name hash, filled as

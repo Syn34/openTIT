@@ -51,7 +51,7 @@ public:
     ape::Vec3 halfExtents{};          // 0xC0
     ape::Vec3 rotation{};             // 0xD0
     ape::Vec3 field_E0{};             // 0xE0
-    void* collisionShape = nullptr;   // 0xF0 template body (counted reference)
+    void* templateBody = nullptr;   // 0xF0 template body (counted reference)
     float field_F4 = 0.0f;            // 0xF4
     float field_F8 = 0.0f;            // 0xF8
     float field_FC = 0.0f;            // 0xFC

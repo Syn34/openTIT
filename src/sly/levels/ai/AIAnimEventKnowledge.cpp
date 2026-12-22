@@ -67,12 +67,9 @@ int32_t AnimEventKnowledgeUserData(ape::xml::XmlElement* element, ape::anim::Ani
 }
 
 // @func 0x00065290 AnimEventKnowledgeAcquireSlot
-// Clones the set's list for the slot's user. NOTE: on the console `user`
-// points at the owning entity; the port's 32-bit callback argument cannot
-// carry it, so the clone has no owner.
-void AnimEventKnowledgeAcquireSlot(uint32_t* outUserData, uint32_t setData, uint32_t user)
+// Clones the set's list for the slot's user, the entity its results act on.
+void AnimEventKnowledgeAcquireSlot(uint32_t* outUserData, uint32_t setData, void* user)
 {
-    (void)user;
     *outUserData = 0;
     knowledge::KnowledgeList* source = ListFromHandle(setData);
     if (!source || !source->data)
@@ -83,6 +80,7 @@ void AnimEventKnowledgeAcquireSlot(uint32_t* outUserData, uint32_t setData, uint
     }
     knowledge::KListRequest request;
     request.source = source;
+    request.owner = static_cast<entity::Entity*>(user);
     request.entryCapacity = kSlotListCapacity;
     uint32_t handle = 0;
     knowledge::Library()->Add(request, &handle);

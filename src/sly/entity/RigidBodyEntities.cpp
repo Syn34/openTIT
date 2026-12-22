@@ -237,32 +237,32 @@ ape::Vec3 RigidBodyEntity::BodyMassCenter() const
 // -- definition bounds ------------------------------------------------------------------
 
 namespace {
-// Bounds of a collision shape at the identity transform (hkpShape::getAabb,
-// converted to an engine box), or the entity default without a shape.
-void ShapeBounds(const EntityDef* def, void* shape, ape::Aabb& out)
+// Bounds of the template body's shape at the identity transform (hkpShape::getAabb,
+// converted to an engine box), or the entity default without a body.
+void BodyBounds(const EntityDef* def, void* body, ape::Aabb& out)
 {
-    if (shape)
-        HavokShapeLocalAabb(shape, out);
+    if (body)
+        HavokShapeLocalAabb(RigidBodyShape(body), out);
     else
         EntityDefBaseBounds(def, out);
 }
 } // namespace
 
 // @func 0x00167370 RigidPropDef::GetBounds
-void RigidPropDef::GetBounds(ape::Aabb& out) const { ShapeBounds(this, collisionShape, out); }
+void RigidPropDef::GetBounds(ape::Aabb& out) const { BodyBounds(this, templateBody, out); }
 // @func 0x0016B050 AlterEgoBentleyDef::GetBounds
-void AlterEgoBentleyDef::GetBounds(ape::Aabb& out) const { ShapeBounds(this, collisionShape, out); }
+void AlterEgoBentleyDef::GetBounds(ape::Aabb& out) const { BodyBounds(this, templateBody, out); }
 // @func 0x00176E80 AlterEgoDef::GetBounds
-void AlterEgoDef::GetBounds(ape::Aabb& out) const { ShapeBounds(this, collisionShape, out); }
+void AlterEgoDef::GetBounds(ape::Aabb& out) const { BodyBounds(this, templateBody, out); }
 // @func 0x0017D940 TargetableDefA::GetBounds
-void TargetableDefA::GetBounds(ape::Aabb& out) const { ShapeBounds(this, collisionShape, out); }
+void TargetableDefA::GetBounds(ape::Aabb& out) const { BodyBounds(this, templateBody, out); }
 // @func 0x0018FE60 TargetableDefB::GetBounds
-void TargetableDefB::GetBounds(ape::Aabb& out) const { ShapeBounds(this, collisionShape, out); }
+void TargetableDefB::GetBounds(ape::Aabb& out) const { BodyBounds(this, templateBody, out); }
 // @func 0x001B4650 PushBlockDef::GetBounds
-void PushBlockDef::GetBounds(ape::Aabb& out) const { ShapeBounds(this, collisionShape, out); }
+void PushBlockDef::GetBounds(ape::Aabb& out) const { BodyBounds(this, templateBody, out); }
 // @func 0x001F9D70 TargetableDefC::GetBounds
 // NOTE: also the slot of the definition class at 0x00B18F18 (inherited).
-void TargetableDefC::GetBounds(ape::Aabb& out) const { ShapeBounds(this, collisionShape, out); }
+void TargetableDefC::GetBounds(ape::Aabb& out) const { BodyBounds(this, templateBody, out); }
 
 // -- AlterEgoEntity (vtable 0x00B14968; damage block at definition +0xC8) -------------
 
@@ -2693,8 +2693,8 @@ PushBlock::PushBlock(const objects::InstanceDescB16088& desc) : ScriptedEntity(d
     constexpr uint32_t kDefFlag_Locked = 0x20000000u;
     blockFlags = int16_t((blockDef->blockFlags & kDefFlag_Locked) ? (blockFlags | 0x8000) : (blockFlags & 0x7FFF));
 
-    if (blockDef->collisionShape) {
-        rigidBody = RigidBodyClone(blockDef->collisionShape, object ? object->GetName() : "<unknown>");
+    if (blockDef->templateBody) {
+        rigidBody = RigidBodyClone(blockDef->templateBody, object ? object->GetName() : "<unknown>");
         RigidBodySetTransform(rigidBody, desc.transform);
         RigidBodySetProperty(rigidBody, kBodyOwnerTypeKey, kBodyOwner_Entity);
         RigidBodySetProperty(rigidBody, kBodyOwnerPtrKey, reinterpret_cast<uintptr_t>(this));
@@ -4248,12 +4248,12 @@ CompoundEntity::CompoundEntity(const objects::CompoundEntityInstanceDesc& desc) 
         state->field_18 = 1.0f;
     }
 
-    if (bentleyDef->collisionShape) {
+    if (bentleyDef->templateBody) {
         // NOTE: the console clones the template (its slot 8), names it and
         // adds the owner properties only when the clone lacks them; the
         // helper always does both.
         const char* name = object ? object->GetName() : "<unknown>";
-        rigidBody = ActorPartCloneBody(bentleyDef->collisionShape, name, this);
+        rigidBody = ActorPartCloneBody(bentleyDef->templateBody, name, this);
         if (collisionGroup == 0 || collisionGroup == 0xFFFFFFFFu)
             collisionGroup = PhysicsWorldNewCollisionGroup();
         RigidBodySetFilterInfo(rigidBody, physics::MakeFilterInfo(kBentleyLayer, collisionGroup));

@@ -268,11 +268,11 @@ struct AnimSetSlot {
 // Request passed to AcquireSlot.
 struct AnimSetSlotRequest {
     AnimSet* set;
-    uint32_t user;
+    void* user;   // the owning entity
 };
 
 using AnimEventUserDataFn = int32_t (*)(xml::XmlElement* element, AnimSet* set, AnimClipDef* clip);
-using AnimSlotAcquireFn = void (*)(uint32_t* outUserData, uint32_t setData, uint32_t user);
+using AnimSlotAcquireFn = void (*)(uint32_t* outUserData, uint32_t setData, void* user);
 using AnimSlotReleaseFn = void (*)(uint32_t userData);
 
 // Description of one clip kind (the creation table, 0x00F65F88).

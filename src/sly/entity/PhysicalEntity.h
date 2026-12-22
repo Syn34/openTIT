@@ -127,7 +127,7 @@ public:
     };
 
     ape::Vec3 offset{};                      // 0x180 PhysicalEntityDefDesc::offset
-    void* collisionShape = nullptr;          // 0x190 the template rigid body (Havok)
+    void* templateBody = nullptr;          // 0x190 the template rigid body (Havok)
 
 protected:
     // For subclasses that set every field themselves.

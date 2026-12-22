@@ -14,7 +14,7 @@ namespace ai {
 // 0x00065290, 0x000653CC).
 int32_t AnimEventKnowledgeUserData(ape::xml::XmlElement* element, ape::anim::AnimSet* set,
                                    ape::anim::AnimClipDef* clip);
-void AnimEventKnowledgeAcquireSlot(uint32_t* outUserData, uint32_t setData, uint32_t user);
+void AnimEventKnowledgeAcquireSlot(uint32_t* outUserData, uint32_t setData, void* user);
 // The slot's copy of the list goes back to the knowledge library.
 void AnimEventKnowledgeReleaseSlot(uint32_t userData);
 // The holder's empty fourth callback (0x0006528C).

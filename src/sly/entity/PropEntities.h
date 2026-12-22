@@ -156,7 +156,7 @@ public:
     PropDamageSettings damage;         // 0xC4
     uint32_t field_EC[5] = {};         // 0xEC NOTE: hashes, meaning unknown
     uint8_t targetingFlags[6] = {};    // 0x104 ("targetingFlags", one per interaction kind)
-    void* collisionShape = nullptr;    // 0x10C
+    void* templateBody = nullptr;    // 0x10C
     // 0x110 definition of the props this one reacts to when they bump
     // into each other (see RigidProp::partner).
     uint32_t partnerDefName = 0;
@@ -293,7 +293,7 @@ public:
     PropDamageSettings damage;         // 0xC8
     float field_F0 = 0.0f;             // 0xF0
     uint8_t targetingFlags[6] = {};    // 0xF4
-    void* collisionShape = nullptr;    // 0xFC
+    void* templateBody = nullptr;    // 0xFC
     // Bit 29: dies landing hard on static geometry; bit 30: dies touching a
     // player-side entity (type bits 3 or 74); bit 31: cannot be picked up.
     uint32_t deathFlags = 0;           // 0x100
@@ -469,7 +469,7 @@ public:
     float field_C0 = -1.0f;            // 0xC0 attribute 0x43B894DB
     PropDamageSettings damage;         // 0xC4
     uint32_t field_F0 = 0;             // 0xF0 attribute 0x3A15BFAB (hash)
-    void* collisionShape = nullptr;    // 0xF4
+    void* templateBody = nullptr;    // 0xF4
     ape::Vec3 field_100{};             // 0x100 zero
 };
 
@@ -529,7 +529,7 @@ public:
     uint32_t field_114 = 0;            // 0x114 (hash)
     bool field_118 = false;            // 0x118
     uint8_t targetingFlags[6] = {};    // 0x119
-    void* collisionShape = nullptr;    // 0x120
+    void* templateBody = nullptr;    // 0x120
 };
 // Factory of TargetableDefA (element 0x71FE40F4, 0x0017D640).
 EntityDef* CreateTargetableDefA(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
@@ -609,7 +609,7 @@ public:
     uint8_t targetingFlags[6] = {};    // 0x11D
     using Entry = TargetStackInfo;
     ~TargetableDefB() override;
-    void* collisionShape = nullptr;    // 0x124
+    void* templateBody = nullptr;    // 0x124
     ape::ApeTArray<Entry*> entries;    // 0x128 owned
 };
 // Factory of TargetableDefB (element 0xCCFB1F40, 0x0018F8E8): also reads
@@ -671,7 +671,7 @@ public:
     // four types as ActorDef::DefSlot6).
     uint32_t DefSlot6() const override;
     uint8_t targetingFlags[6] = {};    // 0x120
-    void* collisionShape = nullptr;    // 0x128
+    void* templateBody = nullptr;    // 0x128
     // Bit 24: the body collides with layer 0 too; bit 28: dies landing hard on
     // static geometry; bits 29/30: dies touching a player-side entity other
     // than the one that threw it (29 only when the entity has class bit 0).
@@ -783,7 +783,7 @@ public:
     using Point = PushBlockPoint;
     ape::ApeTArray<Point> points;      // 0xC0
     uint32_t field_D4[4] = {};         // 0xD4 (hashes)
-    void* collisionShape = nullptr;    // 0xE4
+    void* templateBody = nullptr;    // 0xE4
     float field_E8 = 0.0f;             // 0xE8 placement default
     float field_EC = 1.0f;             // 0xEC
     uint32_t navMode = 0;              // 0xF0

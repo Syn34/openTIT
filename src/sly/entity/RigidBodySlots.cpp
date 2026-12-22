@@ -242,9 +242,9 @@ TargetableCBase::TargetableCBase(const objects::TargetableCInstanceDesc& desc) :
     field_1A8 = targetDef->field_E4;
     if (targetDef->hitFlags & 0x00400000u)
         targetFlags |= 0x80u;
-    if (targetDef->collisionShape) {
+    if (targetDef->templateBody) {
         const char* name = object ? object->GetName() : "<unknown>";
-        rigidBody = RigidBodyClone(targetDef->collisionShape, name);
+        rigidBody = RigidBodyClone(targetDef->templateBody, name);
         RigidBodySetTransform(rigidBody, desc.transform);
 
         // A placement mass overrides the template's motion, unless the
@@ -323,9 +323,9 @@ TargetableB::TargetableB(const objects::TargetableBInstanceDesc& desc) : RigidBo
     field_218 = targetDef->field_11C;
     field_220 = targetDef->field_EC;
 
-    if (targetDef->collisionShape) {
+    if (targetDef->templateBody) {
         const char* name = object ? object->GetName() : "<unknown>";
-        rigidBody = RigidBodyClone(targetDef->collisionShape, name);
+        rigidBody = RigidBodyClone(targetDef->templateBody, name);
         RigidBodySetTransform(rigidBody, desc.transform);
         const uint8_t motion = RigidBodyMotionType(rigidBody);
         if (motion != kMotionType_Fixed && motion != kMotionType_Keyframed) {

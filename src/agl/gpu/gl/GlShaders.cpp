@@ -3,6 +3,7 @@
 
 #include "agl/gpu/gl/GlShaders.h"
 
+#include "agl/gpu/gl/GlMaterials.h"
 #include "platform/Platform.h"
 
 #include <initializer_list>
@@ -17,39 +18,6 @@ namespace {
 // 7 bone indices, 8 texture coordinates, 14 tangent, 15 binormal. The vertex
 // and fragment constant registers are the ones the port's technique code
 // uploads to (AglShaderClasses.cpp).
-
-// Shared by both stages: the light constants as UploadLightBlock lays them
-// out (ambient, sun colour, direction towards the sun, then position,
-// colour and attenuation of each local light), all in the item's space.
-const char kLightSource[] = R"(
-uniform int uAttributes;
-
-#ifdef LIGHT
-vec3 LocalLight(int first, vec3 position, vec3 normal)
-{
-    vec4 place = LIGHT(first);
-    vec4 fall = LIGHT(first + 2);
-    // Directional lights come in the same slots, as a unit vector and an
-    // attenuation of (1, 0, 0, w).
-    // NOTE: told apart by those values; the console's test is not known.
-    float size = dot(place.xyz, place.xyz);
-    if (fall.x == 1.0 && fall.y == 0.0 && abs(size - 1.0) < 0.001)
-        return LIGHT(first + 1).rgb * max(dot(normal, place.xyz), 0.0) * fall.w;
-    vec3 towards = place.xyz - position;
-    float range = max(length(towards), 0.0001);
-    float strength = max(fall.w / max(fall.x + fall.y * range, 0.0001), 0.0);
-    return LIGHT(first + 1).rgb * max(dot(normal, towards / range), 0.0) * strength;
-}
-
-vec3 Lights(vec3 position, vec3 normal)
-{
-    vec3 sum = LIGHT(0).rgb + LIGHT(1).rgb * max(dot(normal, LIGHT(2).xyz), 0.0);
-    for (int i = 0; i < LOCAL_LIGHTS; ++i)
-        sum += LocalLight(3 + 3 * i, position, normal);
-    return sum;
-}
-#endif
-)";
 
 const char kVertexHeader[] = R"(
 layout(std140) uniform VertexConstants { vec4 vc[468]; };
@@ -67,17 +35,17 @@ layout(location = 7) in vec4 aBones;
 layout(location = 8) in vec4 aTexCoord;
 layout(location = 14) in vec4 aTangent;
 layout(location = 15) in vec4 aBinormal;
+uniform int uAttributes;
 uniform vec4 uClipScale;
 uniform vec4 uClipOffset;
 out vec4 vColor;
 out vec2 vTexCoord;
-out vec2 vLayerCoord;
 out float vFog;
 out vec3 vPosition;      // in the item's space, as the lights
 out vec3 vNormal;
 out vec3 vTangent;
 out vec3 vBinormal;
-out vec3 vReflection;    // in view space
+out vec4 vClip;
 #ifdef CLIP_PLANES
 out float gl_ClipDistance[6];
 #endif
@@ -86,13 +54,11 @@ void main()
 {
     vec4 clip;
     vTexCoord = aTexCoord.xy;
-    vLayerCoord = aTexCoord.xy;
     vFog = 0.0;
     vPosition = aPosition.xyz;
     vNormal = aNormal.xyz;
     vTangent = aTangent.xyz;
     vBinormal = aBinormal.xyz;
-    vReflection = vec3(0.0, 0.0, 1.0);
 #ifdef SCREEN_PASS
     clip = aPosition;
     vColor = vc[1];
@@ -125,90 +91,28 @@ void main()
     vTangent = turn * vTangent;
     vBinormal = turn * vBinormal;
 #endif
-#ifdef SHELL
-    // One shell of the fur: pushed out along the normal and bent the way the fur is combed.
-    position.xyz += (aNormal.xyz + vc[SHELL].xyz) * vc[SHELL].w;
-#endif
-#ifdef WAVES
-    // Two sine waves run over the water: (2 pi / length, height, phase, ..) from WAVES on, then
-    // their directions. They are laid out in the world, so neighbouring pieces join up, and
-    // raise the surface along its up axis (12).
-    // NOTE: the last values of the two waves (30 and 15 by default) are read as the distance at
-    // which the waves start to go down and the way it takes them, after how the game chooses
-    // the programs without waves.
-    {
-        vec3 place = vec3(dot(vc[4], position), dot(vc[5], position), dot(vc[6], position));
-        float ahead = dot(vc[8].xyz - position.xyz, vc[9].xyz);
-        float size = 1.0 - clamp((ahead - vc[WAVES].w) / max(vc[WAVES + 1].w, 0.001), 0.0, 1.0);
-        for (int i = 0; i < 2; ++i) {
-            vec4 wave = vc[WAVES + i];
-            vec3 along = vc[WAVES + 2 + i].xyz;
-            float angle = dot(place, along) * wave.x + wave.z;
-            position.xyz += vc[12].xyz * (sin(angle) * wave.y * size);
-            vNormal -= along * (cos(angle) * wave.x * wave.y * size);
-        }
-    }
-#endif
     vPosition = position.xyz;
-#ifdef WORLD_MATRIX
-    // Registers 0..3 are the view-projection alone.
-    position = vec4(dot(vc[4], position), dot(vc[5], position), dot(vc[6], position), 1.0);
-#endif
     clip = vec4(dot(vc[0], position), dot(vc[1], position), dot(vc[2], position), dot(vc[3], position));
-#ifdef TOWARDS_EYE
-    // Depth of a point a little closer to the eye: with the eye distance w the depth is a + b / w.
-    float a = dot(vc[2].xyz, vc[3].xyz) / max(dot(vc[3].xyz, vc[3].xyz), 1e-12);
-    float b = vc[2].w - a * vc[3].w;
-    if (clip.w > 2.0 * vc[TOWARDS_EYE].x)
-        clip.z = (a + b / (clip.w - vc[TOWARDS_EYE].x)) * clip.w;
+#ifdef LINE_DEPTH
+    // Lines lie a little in front of what they outline: the depth of a point at the distance w + x,
+    // with (x, .., 1 / near, (near - far) / (near * far)).
+    clip.z = (1.0 / (clip.w + vc[LINE_DEPTH].x) - vc[LINE_DEPTH].z) / vc[LINE_DEPTH].w * clip.w;
 #endif
     vColor = (uAttributes & 8) != 0 ? aColor : vec4(1.0);
 #ifdef CONSTANT_COLOR
     vColor = vc[CONSTANT_COLOR];
 #endif
-#ifdef TINT
-    vColor.rgb *= vc[TINT].rgb;
-#endif
-#ifdef FIN_EYE
-    // Fins stand on the surface and only show where one looks along it.
-    {
-        float facing = abs(dot(normalize(vNormal), normalize(vc[FIN_EYE].xyz - vPosition)));
-        vColor.a *= clamp(1.0 - 2.0 * facing, 0.0, 1.0);
-    }
-#endif
-#ifdef TINT_ALPHA
-    vColor.a *= vc[TINT_ALPHA].a;
+#ifdef OPACITY
+    vColor.a *= vc[OPACITY].a;
 #endif
 #ifdef UV_TRANSFORM
     vTexCoord = aTexCoord.x * vc[UV_TRANSFORM].xy + aTexCoord.y * vc[UV_TRANSFORM + 1].xy + vc[UV_TRANSFORM].zw;
 #endif
-    if ((uAttributes & 4) != 0) {
-        vec3 normal = normalize(vNormal);
-#ifdef VERTEX_LIGHTS
-        vec3 light = Lights(vPosition, normal);
-#ifdef SUN
-        // Fur also gets the scene's sun (colour, direction), which reaches round the hairs, and
-        // the ambient cube, already in the material's tint.
-        // NOTE: how these add up is the port's choice.
-        light += vc[SUN].rgb * (0.5 + 0.5 * dot(normal, vc[SUN + 1].xyz));
-#ifdef AMBIENT_CUBE
-        vec3 world = normalize(vec3(dot(vc[WORLD_ROWS].xyz, normal), dot(vc[WORLD_ROWS + 1].xyz, normal), dot(vc[WORLD_ROWS + 2].xyz, normal)));
-        ivec3 side = ivec3(lessThan(world, vec3(0.0)));
-        light += world.x * world.x * vc[AMBIENT_CUBE + side.x].rgb + world.y * world.y * vc[AMBIENT_CUBE + 2 + side.y].rgb +
-                 world.z * world.z * vc[AMBIENT_CUBE + 4 + side.z].rgb;
-#endif
-#endif
-        vColor.rgb *= light;
-#endif
-#ifdef ENV_VERTEX_BASIS
-        vec3 mirrored = reflect(normalize(vPosition - vc[ENV_VERTEX_BASIS + 3].xyz), normal);
-        vReflection = mat3(vc[ENV_VERTEX_BASIS].xyz, vc[ENV_VERTEX_BASIS + 1].xyz, vc[ENV_VERTEX_BASIS + 2].xyz) * mirrored;
-#endif
-    }
 #ifdef FOG
-    vFog = clamp((clip.w - vc[32].x) * vc[32].y, 0.0, 1.0) * vc[32].w;
+    vFog = clamp((clip.z - vc[32].x) * vc[32].y, 0.0, 1.0) * vc[32].w;
 #endif
 #endif
+    vClip = clip;
 #ifdef CLIP_PLANES
     for (int i = 0; i < 6; ++i)
         gl_ClipDistance[i] = dot(vc[CLIP_PLANES + i], clip);
@@ -264,16 +168,9 @@ uniform vec2 uDepthBounds;
 #endif
 )";
 
-const char kFragmentSource[] = R"(
-in vec4 vColor;
-in vec2 vTexCoord;
-in vec2 vLayerCoord;
-in float vFog;
-in vec3 vPosition;
-in vec3 vNormal;
-in vec3 vTangent;
-in vec3 vBinormal;
-in vec3 vReflection;
+// What every fragment shader starts with.
+const char kFragmentCommon[] = R"(
+uniform int uAttributes;
 // Of each unit: the scale of its coordinates (images addressed in texels),
 // whether it is stored in sRGB, whether it has an image at all.
 uniform vec4 uUnits[6];
@@ -318,191 +215,22 @@ bool AlphaTestPasses(float alpha)
     }
 }
 
-#ifdef MATERIAL
-vec3 SurfaceNormal()
-{
-    vec3 normal = normalize(vNormal);
-#ifdef NORMAL_UNIT
-    // Constant 0: x = depth of the bumps.
-    // NOTE: only the first two channels are used; the third one is rebuilt.
-    if (HAS_UNIT(NORMAL_UNIT)) {
-        vec3 bump = vec3(SAMPLE(NORMAL_UNIT, vTexCoord).xy * 2.0 - 1.0, 0.0);
-        bump.z = sqrt(max(1.0 - dot(bump.xy, bump.xy), 0.0));
-#ifdef BUMP_DEPTH
-        bump.xy *= BUMP_DEPTH;
-#else
-        bump.xy *= fc[0].x;
-#endif
-        vec3 tangent = vTangent;
-        vec3 binormal = vBinormal;
-        if ((uAttributes & 0xC000) != 0xC000) {
-            // No tangents in the mesh: from how the coordinates run.
-            vec3 px = dFdx(vPosition), py = dFdy(vPosition);
-            vec2 tx = dFdx(vTexCoord), ty = dFdy(vTexCoord);
-            vec3 a = cross(py, normal), b = cross(normal, px);
-            tangent = a * tx.x + b * ty.x;
-            binormal = a * tx.y + b * ty.y;
-            float size = max(dot(tangent, tangent), dot(binormal, binormal));
-            float scale = size > 0.0 ? inversesqrt(size) : 0.0;
-            tangent *= scale;
-            binormal *= scale;
-        }
-        normal = normalize(tangent * bump.x + binormal * bump.y + normal * bump.z);
-    }
-#endif
-    return normal;
-}
-
-// NOTE: read as a sphere map, by its view space basis and the "S" in the
-// names of the environment programs.
-vec4 Environment(vec3 direction)
-{
-#ifdef ENV_UNIT
-    if (uCubeUnit == ENV_UNIT)
-        return Decode(texture(uCube, direction), ENV_UNIT);
-    float m = 2.0 * length(direction + vec3(0.0, 0.0, 1.0));
-    vec2 uv = direction.xy / max(m, 0.0001);
-    return SAMPLE(ENV_UNIT, vec2(0.5 + uv.x, 0.5 - uv.y));
-#else
-    return vec4(0.0);
-#endif
-}
-
-// Two layers of a scrolling map move the texture coordinates. Each layer has a transform of
-// three rows (u axis, v axis, offset) and a strength in constant 1.
-#ifdef WARP_ROW
-#ifndef WARP_STRENGTH
-#define WARP_STRENGTH fc[1]
-#endif
-vec2 WarpedCoord(vec2 uv)
-{
-    if (!HAS_UNIT(1))
-        return uv;
-    vec2 moved = uv;
-    for (int layer = 0; layer < 2; ++layer) {
-        vec2 at = uv.x * WARP_ROW(layer * 3).xy + uv.y * WARP_ROW(layer * 3 + 1).xy + WARP_ROW(layer * 3 + 2).xy;
-        moved += (SAMPLE(1, at).xy * 2.0 - 1.0) * WARP_STRENGTH[layer];
-    }
-    return moved;
-}
-#else
-vec2 WarpedCoord(vec2 uv) { return uv; }
-#endif
-
-vec4 Material()
-{
-    vec4 color = Texture0(WarpedCoord(vTexCoord));
-    vec4 light = vColor;
-    vec3 specular = vec3(0.0);
-#ifdef DECAL_UNIT
-    // NOTE: the switch in constant 3 is read as alpha blending (1) or
-    // adding (0), after the material blend mode numbers.
-    if (HAS_UNIT(DECAL_UNIT)) {
-        vec4 decal = SAMPLE(DECAL_UNIT, vTexCoord);
-        vec3 base = Texture0(vLayerCoord).rgb;
-        color.a = Texture0(vLayerCoord).a;
-        color.rgb = fc[3].x > 0.5 ? mix(base, decal.rgb, decal.a) : base + decal.rgb * decal.a;
-    }
-#endif
-    vec3 normal = vec3(0.0, 0.0, 1.0);
-    if ((uAttributes & 4) != 0)
-        normal = SurfaceNormal();
-#ifdef PIXEL_LIGHTS
-    if ((uAttributes & 4) != 0) {
-        vec3 lit = Lights(vPosition, normal);
-#ifdef EYE_SLOT
-        vec3 towardsEye = normalize(fc[EYE_SLOT].xyz - vPosition);
-#ifdef SPECULAR_UNIT
-        // Constant 0: y = the exponent, z = the strength.
-        // NOTE: Blinn's highlight of the sun alone; the console's formula is not known.
-        if (HAS_UNIT(SPECULAR_UNIT)) {
-            float shine = max(dot(normal, normalize(towardsEye + LIGHT(2).xyz)), 0.0);
-            specular = SAMPLE(SPECULAR_UNIT, vTexCoord).rgb * LIGHT(1).rgb * fc[0].z * pow(shine, max(fc[0].y, 1.0));
-        }
-#endif
-#ifdef RIM_SLOT
-        specular += fc[RIM_SLOT].rgb * pow(1.0 - clamp(dot(normal, towardsEye), 0.0, 1.0), max(fc[RIM_SLOT].w, 0.01));
-#endif
-#endif
-        light.rgb *= lit;
-    }
-#endif
-    color *= light;
-#ifdef ENV_UNIT
-    if ((uAttributes & 4) != 0 && (uCubeUnit == ENV_UNIT || HAS_UNIT(ENV_UNIT))) {
-        vec3 direction = vReflection;
-#ifdef ENV_FRAGMENT_BASIS
-        vec3 mirrored = reflect(normalize(vPosition - fc[ENV_FRAGMENT_BASIS + 3].xyz), normal);
-        direction = mat3(fc[ENV_FRAGMENT_BASIS].xyz, fc[ENV_FRAGMENT_BASIS + 1].xyz, fc[ENV_FRAGMENT_BASIS + 2].xyz) * mirrored;
-#endif
-        vec4 env = Environment(normalize(direction));
-        // NOTE: constant 0.w is read as alpha blending (1) or adding (0),
-        // the mask as the alpha of the first texture.
-        float weight = 1.0;
-#ifdef ENV_MASK_SLOT
-        if (fc[ENV_MASK_SLOT].z > 0.5)
-            weight = color.a;
-#endif
-        color.rgb = fc[0].w > 0.5 ? mix(color.rgb, env.rgb, env.a * weight) : color.rgb + env.rgb * weight;
-    }
-#endif
-#ifdef MIRROR_UNIT
-    // The reflected picture, projected onto the surface; laid over (1) or added (0) by constant 0.w.
-    vec4 mirror = vec4(dot(vc[4], vec4(vPosition, 1.0)), dot(vc[5], vec4(vPosition, 1.0)), 0.0,
-                       dot(vc[7], vec4(vPosition, 1.0)));
-    if (HAS_UNIT(MIRROR_UNIT) && mirror.w > 0.0) {
-        vec4 image = SAMPLE(MIRROR_UNIT, mirror.xy / mirror.w) * fc[2];
-        color.rgb = fc[0].w > 0.5 ? mix(color.rgb, image.rgb, image.a) : color.rgb + image.rgb;
-    }
-#endif
-#ifdef WATER_SHINE
-    // The sun's glitter: (.., exponent, strength, share).
-    // NOTE: Blinn's formula; the console's is not known.
-    if ((uAttributes & 4) != 0) {
-        vec3 between = normalize(normalize(WATER_EYE - vPosition) + WATER_SUN);
-        specular += WATER_SUN_COLOR * (WATER_SHINE.z * WATER_SHINE.w * pow(max(dot(normal, between), 0.0), max(WATER_SHINE.y, 1.0)));
-    }
-#endif
-#ifdef REFRACTION
-    // What lies under the water: the frame so far (unit 5), moved by two scrolling layers of the
-    // map in unit 3 (constants 3 and 4: offset, strength), seen through the water's colour.
-    if (HAS_UNIT(5)) {
-        vec2 shift = vec2(0.0);
-        if (HAS_UNIT(3))
-            for (int layer = 3; layer <= 4; ++layer)
-                shift += (SAMPLE(3, vTexCoord + fc[layer].xy).xy * 2.0 - 1.0) * fc[layer].z;
-        vec3 under = Decode(texture(uTexture5, gl_FragCoord.xy / vec2(textureSize(uTexture5, 0)) + shift), 5).rgb;
-        color = vec4(mix(under, color.rgb, clamp(color.a, 0.0, 1.0)), 1.0);
-    }
-#endif
-#ifdef FUR_EYE
-    // Constant 1: colour and exponent of the rim light ("gps_vRimParams"); the eye is a vertex
-    // constant. Unlit fur leaves it at zero.
-    if ((uAttributes & 4) != 0) {
-        vec3 view = normalize(vc[FUR_EYE].xyz - vPosition);
-        specular += fc[1].rgb * pow(1.0 - clamp(dot(normal, view), 0.0, 1.0), max(fc[1].w, 0.01));
-    }
-#endif
-#ifdef SHELL
-    // Constant 0: place of the shell (0 = skin, 1 = tips), brightness there.
-    // NOTE: read from how the values are made; the hairs thin out towards the tips.
-    color.rgb *= fc[0].y;
-    color.a *= (1.0 - fc[0].x) * SAMPLE(1, vTexCoord * vc[5].xy).a;
-#endif
-    color.rgb += specular;
-    return color;
-}
-#endif
-
 // Distance from the eye of a depth buffer value; 'terms' = (.., .., 1 / near, (near - far) / (near * far)).
 float EyeDistance(float depth, vec4 terms) { return 1.0 / max(depth * terms.w + terms.z, 0.000001); }
+)";
+
+const char kFragmentSource[] = R"(
+in vec4 vColor;
+in vec2 vTexCoord;
+in float vFog;
+in vec3 vPosition;
+in vec3 vNormal;
+in vec4 vClip;
 
 void main()
 {
     vec4 color = vColor;
-#if defined(MATERIAL)
-    color = Material();
-#elif defined(FS_ANGLE_RAMP)
+#if defined(FS_ANGLE_RAMP)
     // A ramp of colours by the angle at which the surface is seen (constant 3: the direction of
     // the view in the item's space).
     // NOTE: constant 0 (the material's first three values) is read as a tint when it has one.
@@ -515,28 +243,34 @@ void main()
 #elif defined(FS_TEXTURE_COLOR)
     color = Texture0(vTexCoord) * vColor;
 #elif defined(FS_TEXTURE_CONSTANT)
-    color = Texture0(vTexCoord);
-#ifdef SHOW_ALPHA
-    // NOTE: read from the name: the alpha channel as a grey picture.
-    color = vec4(color.aaa, 1.0);
-#endif
-    color *= fc[0];
+    color = Texture0(vTexCoord) * fc[0];
+#elif defined(FS_TEXTURE_FADED)
+    // An opaque picture laid over with one weight.
+    color = vec4(Texture0(vTexCoord).rgb * float(FS_TEXTURE_FADED), fc[0].x);
+#elif defined(FS_SHAPE)
+    // The texture is a shape, filled with a colour.
+    color = vec4(fc[0].rgb, Texture0(vTexCoord).a);
+#elif defined(FS_BRIGHT_MASK)
+    // Adds the second picture where the first is brighter than constant 0.
+    color.rgb = Texture0(vTexCoord).rgb;
+    color.rgb = min(color.rgb + SAMPLE(1, vTexCoord).rgb * vec3(greaterThan(color.rgb, fc[0].rgb)), 1.0);
+    color.a = fc[0].a;
 #elif defined(FS_THRESHOLD)
-    color = vec4(max(Texture0(vTexCoord).rgb - fc[0].rgb, 0.0), 1.0);
+    color = Texture0(vTexCoord) - fc[0];
 #elif defined(FS_BLUR)
-    // The tap offsets are the console's (constants 0..); the weights are a
-    // Gaussian of the port's own.
+    // The offsets of the samples are constants; their weights fall off as a Gaussian.
     vec4 sum = vec4(0.0);
     float total = 0.0;
+    const float kSpread = FS_BLUR > 3 ? 2.05 : 0.85;    // in samples
     for (int tap = 0; tap < FS_BLUR; ++tap) {
-        float x = float(tap - FS_BLUR / 2) / (0.25 * float(FS_BLUR));
+        float x = float(tap - FS_BLUR / 2) / kSpread;
         float weight = exp(-0.5 * x * x);
         sum += Texture0(vTexCoord + fc[tap].xy) * weight;
         total += weight;
     }
     color = sum / total;
 #elif defined(FS_MONOCHROME)
-    float grey = dot(Texture0(vTexCoord).rgb, vec3(0.299, 0.587, 0.114));
+    float grey = dot(Texture0(vTexCoord).rgb, vec3(0.2125, 0.7154, 0.0721));
 #ifdef INVERT
     grey = 1.0 - grey;
 #endif
@@ -548,15 +282,17 @@ void main()
 #ifdef DIRECTIONAL
     vec4 place = vec4(vTexCoord, depth, 1.0);
     vec4 view = vec4(dot(fc[2], place), dot(fc[3], place), dot(fc[4], place), dot(fc[5], place));
-    float away = dot(view.xyz / view.w, fc[6].xyz) - fc[1].x;
+    float away = abs(dot(view.xyz / view.w, fc[6].xyz)) - fc[1].x;
 #else
     float away = EyeDistance(depth, fc[1]) - fc[1].x;
 #endif
+    away /= max(fc[1].y, 0.0001);
 #ifdef BOTH_SIDES
-    away = abs(away);
+    float weight = abs(away);
+#else
+    float weight = clamp(away, 0.0, 1.0);
 #endif
-    float weight = HAS_UNIT(1) ? clamp(away / max(fc[1].y, 0.0001), 0.0, 1.0) : 0.0;
-    color = vec4(Texture0(vTexCoord).rgb * fc[0].rgb, fc[0].a * weight);
+    color = vec4(Texture0(vTexCoord).rgb, HAS_UNIT(1) ? fc[0].a * weight : 0.0);
 #elif defined(FS_CONSTANT)
     color = fc[FS_CONSTANT];
 #elif defined(FS_DEPTH)
@@ -584,7 +320,7 @@ void main()
     color = vec4(fc[0].rgb, fc[0].a * shade);
 #elif defined(FS_PROJECTED_LIGHT)
     // A light texture on whatever is behind the box being drawn: constants 0..3 take a pixel and its
-    // depth into the texture, 4 = the depths between which the light ends.
+    // depth into the texture, 4 = how long it fades in at its start and out at its end.
     vec2 screen = gl_FragCoord.xy / vec2(textureSize(uTexture0, 0));
     vec4 pixel = vec4(screen, texelFetch(uTexture0, ivec2(gl_FragCoord.xy), 0).r, 1.0);
     vec4 place = vec4(dot(fc[0], pixel), dot(fc[1], pixel), dot(fc[2], pixel), dot(fc[3], pixel));
@@ -593,7 +329,7 @@ void main()
         discard;
     color = SAMPLE(1, place.xy) * vColor;
 #ifdef DEPTH_CUT
-    color.a *= 1.0 - clamp((place.z - fc[4].x) / max(fc[4].y - fc[4].x, 0.00001), 0.0, 1.0);
+    color *= min(clamp(place.z / fc[4].x, 0.0, 1.0), clamp((1.0 - place.z) / fc[4].y, 0.0, 1.0));
 #endif
 #elif defined(FS_DECAL)
     vec4 at = vec4(vPosition, 1.0);
@@ -602,86 +338,75 @@ void main()
     if (place.w <= 0.0 || any(lessThan(place.xyz, vec3(0.0))) || any(greaterThan(place.xyz, vec3(1.0))))
         discard;
     color = SAMPLE(0, place.xy) * vColor;
+#ifdef DECAL_FADE
+    color *= min(clamp(place.z / vc[DECAL_FADE].x, 0.0, 1.0), clamp((1.0 - place.z) / vc[DECAL_FADE].y, 0.0, 1.0));
+#endif
 #elif defined(FS_SCREEN_WARP)
     // The frame behind, moved by two scrolling layers of the map in unit 1 (constants 1 and 2:
-    // offset, strength).
+    // offset, strength, scale), as far as the mesh's opacity says. Alpha 1 marks what must not
+    // be smeared: there the pixel keeps its place.
+    vec2 screen = vec2(0.5 + 0.5 * vClip.x / vClip.w, 0.5 - 0.5 * vClip.y / vClip.w);
     vec2 shift = vec2(0.0);
-    if (HAS_UNIT(1))
-        for (int layer = 1; layer <= 2; ++layer)
-            shift += (SAMPLE(1, vTexCoord + fc[layer].xy).xy * 2.0 - 1.0) * fc[layer].z;
-    color = vec4(Texture0(gl_FragCoord.xy / vec2(textureSize(uTexture0, 0)) + shift).rgb, vColor.a);
-#elif defined(FS_HEIGHT_FOG)
-    // The surface of a fog volume, denser the deeper the view goes on behind it.
-    // NOTE: constant 1.x (5 by default) is read as the depth at which the fog is full; the ramp
-    // texture and the moving layers are left out.
-    color = HAS_UNIT(1) ? SAMPLE(1, vTexCoord) : vec4(1.0);
-    float behind = texelFetch(uTexture4, ivec2(gl_FragCoord.xy), 0).r;
-    color.a *= clamp((EyeDistance(behind, fc[0]) - EyeDistance(gl_FragCoord.z, fc[0])) / max(fc[1].x, 0.01), 0.0, 1.0);
+    for (int layer = 1; layer <= 2; ++layer)
+        shift += (SAMPLE(1, vTexCoord * fc[layer].w + fc[layer].xy).ab - 0.5) * fc[layer].z;
+    color = Texture0(screen + shift * vColor.a);
+    if (color.a < 1.0)
+        color.rgb = Texture0(screen).rgb;
+    color = vec4(color.rgb * vColor.rgb, 1.0);
 #elif defined(FS_SCATTER)
-    // Light smeared away from the sun (constant 0); constant 1 is read as (length, weight, decay, exposure).
-    const int kSteps = 16;
-    vec2 stride = (vTexCoord - fc[0].xy) * fc[1].x / float(kSteps);
-    vec2 at = vTexCoord;
-    float strength = 1.0;
-    vec3 sum = vec3(0.0);
-    for (int i = 0; i < kSteps; ++i) {
-        sum += Texture0(at).rgb * strength * fc[1].y;
-        strength *= fc[1].z;
-        at -= stride;
+    // Light smeared away from the sun (constant 0) in eight steps: constant 1 = (length, weight of
+    // the first step, decay, brightness).
+    vec2 stride = (vTexCoord - fc[0].xy) * fc[1].x / 8.0;
+    vec3 sum = Texture0(vTexCoord).rgb;
+    float weight = fc[1].y;
+    for (int i = 1; i <= 8; ++i) {
+        sum += Texture0(vTexCoord - stride * float(i)).rgb * weight;
+        weight *= fc[1].z;
     }
-    color = vec4(sum * fc[1].w * fc[2].rgb, 1.0);
+    color = vec4(sum * fc[1].w * fc[2].rgb, fc[2].a);
 #elif defined(FS_SMEAR)
-    vec4 sum = vec4(0.0);
-    for (int i = 0; i < 8; ++i)
-        sum += Texture0(vTexCoord - fc[0].xy * float(i) / 8.0);
-    color = sum / 8.0;
+    // The mean of four pictures along the movement.
+    color = (Texture0(vTexCoord) + Texture0(vTexCoord + fc[0].xy) + Texture0(vTexCoord + 2.0 * fc[0].xy) +
+             Texture0(vTexCoord + 3.0 * fc[0].xy)) * 0.25;
 #elif defined(FS_DARKEN)
-    // What lies beyond a distance darkens: constant 1 = (distance, length of the ramp, lowest brightness).
+    // The world darkens with the distance: constant 1 = (where that starts, over what length, least
+    // darkness).
     float away = EyeDistance(texture(uTexture0, vTexCoord * uUnits[0].xy).r, fc[0]);
-    color = vec4(0.0, 0.0, 0.0, max(1.0 - clamp((away - fc[1].x) / max(fc[1].y, 0.00001), 0.0, 1.0), fc[1].z));
+    color = vec4(0.0, 0.0, 0.0, clamp((away - fc[1].x) / fc[1].y, 0.0, 1.0) / (1.0 - fc[1].z) + fc[1].z);
 #elif defined(FS_NOISE)
-    // Three moving layers of two noise textures (transforms in constants 0..8, weights in 9) in the
-    // colour of constant 10, over the bloom.
-    float noise = 0.0;
-    for (int layer = 0; layer < 3; ++layer) {
-        vec2 at = vTexCoord.x * fc[layer * 3].xy + vTexCoord.y * fc[layer * 3 + 1].xy + fc[layer * 3 + 2].xy;
-        noise += (layer == 1 ? SAMPLE(1, at).r : SAMPLE(0, at).r) * fc[9][layer];
-    }
-    color = noise * fc[10];
+    // Three moving layers of a noise texture (transforms in constants 0..8, weights in 9) in the
+    // colour of constant 10, inside a mask whose edge waves (11, 12: width, waves, phase), over the
+    // bloom.
+    vec4 noise = vec4(0.0, 0.0, 0.0, 1.0);
+    for (int layer = 0; layer < 3; ++layer)
+        noise.rgb += SAMPLE(0, vTexCoord.x * fc[layer * 3].xy + vTexCoord.y * fc[layer * 3 + 1].xy + fc[layer * 3 + 2].xy).rgb * fc[9][layer];
+    vec2 wave = vec2(sin(vTexCoord.y * fc[11].y + fc[11].z) * fc[11].x, sin(vTexCoord.x * fc[12].y + fc[12].z) * fc[12].x);
+    color = noise * fc[10] * SAMPLE(1, vTexCoord + wave);
 #ifdef WITH_BLOOM
-    color.rgb += SAMPLE(2, vTexCoord).rgb * fc[9].w;
+    color.rgb = mix(SAMPLE(2, vTexCoord).rgb * fc[9].w * 4.0, color.rgb, color.a);
 #endif
 #elif defined(FS_THERMAL)
-    // NOTE: the brightness of a doubled picture in the tint of constant 0, with noise (2) and scan
-    // lines (3); the console's formula is not known.
-    vec3 near = Texture0(vTexCoord + vec2(fc[1].x, 0.0)).rgb;
-    vec3 far = Texture0(vTexCoord - vec2(fc[1].x, 0.0)).rgb;
-    float level = dot(near + far, vec3(0.1495, 0.2935, 0.057));
-    if (HAS_UNIT(1))
-        level *= mix(fc[2].x, fc[2].y, SAMPLE(1, vTexCoord * vc[1].zw + vc[1].xy).r);
-    level *= mix(fc[3].x, fc[3].y, 0.5 + 0.5 * sin(vTexCoord.y * fc[3].z * 3.14159));
-    color = vec4(level * fc[0].rgb * 2.0, 1.0);
-    if (HAS_UNIT(2)) {
-        vec4 cover = SAMPLE(2, vTexCoord);
-        color.rgb = mix(color.rgb, cover.rgb, cover.a);
-    }
+    // The picture in one tint (constant 0) with noise (2) and scan lines (3: darkest, brightest,
+    // how close), inside a dark frame.
+    // NOTE: the second kind of the program is drawn like the first.
+    float level = mix(fc[2].x, fc[2].y, SAMPLE(1, vTexCoord * vc[1].zw + vc[1].xy).r);
+    level *= mix(fc[3].x, fc[3].y, clamp(sin(vTexCoord.y * fc[3].z), 0.0, 1.0));
+    color = vec4(Texture0(vTexCoord).rgb * SAMPLE(2, vTexCoord).rgb * level * fc[0].rgb * fc[0].a, 1.0);
 #elif defined(FS_THERMAL_OBJECT)
-    // NOTE: brightest where the surface faces the eye (constant 0).
-    float facing = (uAttributes & 4) != 0 ? abs(dot(normalize(vNormal), normalize(fc[0].xyz - vPosition))) : 1.0;
-    color = vec4(vec3(0.35 + 0.65 * facing), 1.0);
-#endif
-#ifdef SOFT_UNIT
-    // Fades out where it comes close to what is behind it.
-    // NOTE: the distance over which the console fades is not known.
-    if (HAS_UNIT(SOFT_UNIT)) {
-        float behind = texelFetch(uTexture1, ivec2(gl_FragCoord.xy), 0).r;
-        color.a *= clamp((EyeDistance(behind, fc[0]) - EyeDistance(gl_FragCoord.z, fc[0])) * 2.0, 0.0, 1.0);
-    }
+    // Living things glow in the colours of a ramp: the brightness of the picture, more at their
+    // outline (constant 4: exponent, strength, share, opacity), with the noise and scan lines of
+    // the whole view.
+    vec2 screen = vec2(0.5 + 0.5 * vClip.x / vClip.w, 0.5 - 0.5 * vClip.y / vClip.w);
+    vec3 normal = normalize(cross(dFdx(vPosition), dFdy(vPosition)));
+    float edge = pow(1.001 - clamp(abs(dot(normal, normalize(fc[0].xyz - vPosition))), 0.0, 1.0), fc[4].x);
+    float heat = dot(Texture0(screen).rgb, vec3(0.2125, 0.7154, 0.0721)) + edge * fc[4].y * fc[4].z;
+    float level = mix(fc[2].x, fc[2].y, SAMPLE(1, (screen + fc[1].xy) * fc[1].zw).r);
+    level *= mix(fc[3].x, fc[3].y, clamp(sin(screen.y * fc[3].z), 0.0, 1.0));
+    color = vec4(SAMPLE(3, vec2(heat, 0.0)).rgb * SAMPLE(2, screen).rgb * level, fc[4].w);
 #endif
 #ifdef ALPHA_SLOT
-    // (blending forced, alpha): an opaque material faded by its item only
-    // has the item's alpha.
-    color.a = fc[ALPHA_SLOT].x > 0.5 ? fc[ALPHA_SLOT].y : color.a * fc[ALPHA_SLOT].y;
+    // (lowest alpha, the item's opacity)
+    color.a = max(color.a, fc[ALPHA_SLOT].x) * fc[ALPHA_SLOT].y;
 #endif
 #ifdef FOG
     color.rgb = mix(color.rgb, fc[32].rgb, vFog);
@@ -815,6 +540,7 @@ GlProgram LinkProgram(const std::string& defines, std::initializer_list<const ch
     program.clipScale = gl.GetUniformLocation(program.id, "uClipScale");
     program.clipOffset = gl.GetUniformLocation(program.id, "uClipOffset");
     program.attributes = gl.GetUniformLocation(program.id, "uAttributes");
+    program.branches = gl.GetUniformLocation(program.id, "uBranches");
     program.fragmentConstants = gl.GetUniformLocation(program.id, "fc");
     program.units = gl.GetUniformLocation(program.id, "uUnits");
     program.cubeUnit = gl.GetUniformLocation(program.id, "uCubeUnit");
@@ -862,20 +588,19 @@ const NamedRecipe kRecipes[] = {
     { "SimpleColorTxrUV", Support::Exact,
       "#define CONSTANT_COLOR 6\n#define UV_TRANSFORM 4\n#define FS_TEXTURE_COLOR\n#define ALPHA_SLOT 0\n" },
     // The ink lines of the outline pass: colour, position scale and the pull towards the eye.
-    // NOTE: what the console's program does with constant 6 is inferred from its values.
-    { "LineOutline", Support::Approximate,
-      "#define WIDE_LINES\n#define CONSTANT_COLOR 4\n#define POSITION_SCALE 5\n#define TOWARDS_EYE 6\n" },
-    { "Outline", Support::Approximate, "#define EXTRUDE 4\n#define FS_CONSTANT 0\n" },
+    { "LineOutline", Support::Exact,
+      "#define WIDE_LINES\n#define CONSTANT_COLOR 4\n#define POSITION_SCALE 5\n#define LINE_DEPTH 6\n" },
+    { "Outline", Support::Exact, "#define EXTRUDE 4\n#define FS_CONSTANT 0\n" },
     { "PostProc_Warp", Support::Exact, "#define FS_TEXTURE_COLOR\n" },
-    { "PostProc_ThermalObject", Support::Approximate, "#define FS_THERMAL_OBJECT\n" },
-    { "PostProc_ThermalObject_N", Support::Approximate, "#define FS_THERMAL_OBJECT\n" },
-    { "ProjTxr_Deferred", Support::Approximate,
+    { "PostProc_ThermalObject", Support::Exact, "#define FS_THERMAL_OBJECT\n" },
+    { "PostProc_ThermalObject_N", Support::Exact, "#define FS_THERMAL_OBJECT\n" },
+    { "ProjTxr_Deferred", Support::Exact,
       "#define CONSTANT_COLOR 4\n#define FS_PROJECTED_LIGHT\n#define DEPTH_CUT\n" },
-    { "ProjTxr_Deferred_NF", Support::Approximate, "#define CONSTANT_COLOR 4\n#define FS_PROJECTED_LIGHT\n" },
-    { "SlyProjTxr", Support::Approximate,
-      "#define CONSTANT_COLOR 8\n#define READS_VERTEX_CONSTANTS\n#define FS_DECAL\n#define CLIP_PLANES 33\n" },
+    { "ProjTxr_Deferred_NF", Support::Exact, "#define CONSTANT_COLOR 4\n#define FS_PROJECTED_LIGHT\n" },
+    { "SlyProjTxr", Support::Exact,
+      "#define DECAL_FADE 9\n#define CONSTANT_COLOR 8\n#define READS_VERTEX_CONSTANTS\n#define FS_DECAL\n#define CLIP_PLANES 33\n" },
     { "SlyProjTxr_SS", Support::Approximate,
-      "#define CONSTANT_COLOR 8\n#define READS_VERTEX_CONSTANTS\n#define FS_DECAL\n#define CLIP_PLANES 33\n" },
+      "#define DECAL_FADE 9\n#define CONSTANT_COLOR 8\n#define READS_VERTEX_CONSTANTS\n#define FS_DECAL\n#define CLIP_PLANES 33\n" },
     { "ProjTxr", Support::Approximate, "#define READS_VERTEX_CONSTANTS\n#define FS_DECAL\n#define CLIP_PLANES 33\n" },
     { "AngleIndex", Support::Approximate, "#define FS_ANGLE_RAMP\n#define FOG\n#define ALPHA_SLOT 2\n" },
     // Depth only: the colour is masked or does not matter.
@@ -888,94 +613,37 @@ const NamedRecipe kRecipes[] = {
     { "PostProc_Copy", Support::Exact, "#define SCREEN_PASS\n#define FS_TEXTURE\n" },
     { "PostProc_Fill", Support::Exact, "#define SCREEN_PASS\n" },
     { "PostProc_RenderTxr", Support::Exact, "#define SCREEN_PASS\n#define FS_TEXTURE_CONSTANT\n" },
-    { "PostProc_RenderAlphaTxr", Support::Approximate, "#define SCREEN_PASS\n#define FS_TEXTURE_CONSTANT\n#define SHOW_ALPHA\n" },
+    { "PostProc_RenderAlphaTxr", Support::Exact, "#define SCREEN_PASS\n#define FS_SHAPE\n" },
+    { "PostProc_BlitMask", Support::Exact, "#define SCREEN_PASS\n#define FS_TEXTURE_CONSTANT\n" },
+    { "PostProc_AdditiveMask", Support::Exact, "#define SCREEN_PASS\n#define FS_BRIGHT_MASK\n" },
     { "PostProc_CopyScale", Support::Exact, "#define SCREEN_PASS\n#define UV_SHIFT 0\n#define FS_TEXTURE_CONSTANT\n" },
-    { "PostProc_UpSample4x", Support::Exact, "#define SCREEN_PASS\n#define FS_TEXTURE_CONSTANT\n" },
-    { "PostProc_BloomApply", Support::Exact, "#define SCREEN_PASS\n#define FS_TEXTURE_CONSTANT\n" },
+    { "PostProc_UpSample4x", Support::Exact, "#define SCREEN_PASS\n#define FS_TEXTURE_FADED 1\n" },
+    { "PostProc_BloomApply", Support::Exact, "#define SCREEN_PASS\n#define FS_TEXTURE_FADED 4\n" },
     { "PostProc_BloomUpSample4x", Support::Exact, "#define SCREEN_PASS\n#define FS_TEXTURE_CONSTANT\n" },
-    { "PostProc_DownSampleDepth", Support::Approximate, "#define SCREEN_PASS\n#define FS_DEPTH\n" },
-    { "PostProc_GodRaysScatter", Support::Approximate, "#define SCREEN_PASS\n#define FS_SCATTER\n" },
-    { "PostProc_MotionTrailSmear", Support::Approximate, "#define SCREEN_PASS\n#define FS_SMEAR\n" },
-    { "Sly_PostProc_DarkScreen", Support::Approximate, "#define SCREEN_PASS\n#define FS_DARKEN\n" },
-    { "PostProc_BloomNoise", Support::Approximate, "#define SCREEN_PASS\n#define FS_NOISE\n#define WITH_BLOOM\n" },
-    { "PostProc_BloomNoise_NoBloom", Support::Approximate, "#define SCREEN_PASS\n#define FS_NOISE\n" },
-    { "PostProc_ThermalVision", Support::Approximate,
+    { "PostProc_DownSampleDepth", Support::Exact, "#define SCREEN_PASS\n#define FS_DEPTH\n" },
+    { "PostProc_GodRaysScatter", Support::Exact, "#define SCREEN_PASS\n#define FS_SCATTER\n" },
+    { "PostProc_MotionTrailSmear", Support::Exact, "#define SCREEN_PASS\n#define FS_SMEAR\n" },
+    { "Sly_PostProc_DarkScreen", Support::Exact, "#define SCREEN_PASS\n#define FS_DARKEN\n" },
+    { "PostProc_BloomNoise", Support::Exact, "#define SCREEN_PASS\n#define FS_NOISE\n#define WITH_BLOOM\n" },
+    { "PostProc_BloomNoise_NoBloom", Support::Exact, "#define SCREEN_PASS\n#define FS_NOISE\n" },
+    { "PostProc_ThermalVision", Support::Exact,
       "#define SCREEN_PASS\n#define READS_VERTEX_CONSTANTS\n#define FS_THERMAL\n" },
     { "PostProc_ThermalVision_MN", Support::Approximate,
       "#define SCREEN_PASS\n#define READS_VERTEX_CONSTANTS\n#define FS_THERMAL\n" },
-    { "PostProc_DownSample4x", Support::Approximate, "#define SCREEN_PASS\n#define FS_TEXTURE\n" },
-    { "PostProc_BloomDownSample4x", Support::Approximate, "#define SCREEN_PASS\n#define FS_THRESHOLD\n" },
-    { "PostProc_BloomCopyThreshold", Support::Approximate, "#define SCREEN_PASS\n#define FS_THRESHOLD\n" },
-    { "PostProc_GuassianBlur11H", Support::Approximate, "#define SCREEN_PASS\n#define FS_BLUR 11\n" },
-    { "PostProc_GuassianBlur11V", Support::Approximate, "#define SCREEN_PASS\n#define FS_BLUR 11\n" },
-    { "PostProc_GuassianBlur03H", Support::Approximate, "#define SCREEN_PASS\n#define FS_BLUR 3\n" },
-    { "PostProc_GuassianBlur03V", Support::Approximate, "#define SCREEN_PASS\n#define FS_BLUR 3\n" },
-    { "PostProc_DofApply", Support::Approximate, "#define SCREEN_PASS\n#define FS_FOCUS\n" },
-    { "PostProc_DofApply_NB", Support::Approximate, "#define SCREEN_PASS\n#define FS_FOCUS\n#define BOTH_SIDES\n" },
-    { "PostProc_DofApply_DIR", Support::Approximate, "#define SCREEN_PASS\n#define FS_FOCUS\n#define DIRECTIONAL\n" },
-    { "PostProc_DofApply_DIR_NB", Support::Approximate,
+    { "PostProc_DownSample4x", Support::Exact, "#define SCREEN_PASS\n#define FS_TEXTURE\n" },
+    { "PostProc_BloomDownSample4x", Support::Exact, "#define SCREEN_PASS\n#define FS_THRESHOLD\n" },
+    { "PostProc_BloomCopyThreshold", Support::Exact, "#define SCREEN_PASS\n#define FS_THRESHOLD\n" },
+    { "PostProc_GuassianBlur11H", Support::Exact, "#define SCREEN_PASS\n#define FS_BLUR 11\n" },
+    { "PostProc_GuassianBlur11V", Support::Exact, "#define SCREEN_PASS\n#define FS_BLUR 11\n" },
+    { "PostProc_GuassianBlur03H", Support::Exact, "#define SCREEN_PASS\n#define FS_BLUR 3\n" },
+    { "PostProc_GuassianBlur03V", Support::Exact, "#define SCREEN_PASS\n#define FS_BLUR 3\n" },
+    { "PostProc_DofApply", Support::Exact, "#define SCREEN_PASS\n#define FS_FOCUS\n" },
+    { "PostProc_DofApply_NB", Support::Exact, "#define SCREEN_PASS\n#define FS_FOCUS\n#define BOTH_SIDES\n" },
+    { "PostProc_DofApply_DIR", Support::Exact, "#define SCREEN_PASS\n#define FS_FOCUS\n#define DIRECTIONAL\n" },
+    { "PostProc_DofApply_DIR_NB", Support::Exact,
       "#define SCREEN_PASS\n#define FS_FOCUS\n#define DIRECTIONAL\n#define BOTH_SIDES\n" },
-    { "PostProc_Monochrome", Support::Approximate, "#define SCREEN_PASS\n#define FS_MONOCHROME\n" },
-    { "PostProc_InvMonochrome", Support::Approximate, "#define SCREEN_PASS\n#define FS_MONOCHROME\n#define INVERT\n" },
-};
-
-// Material classes: the name their fragment programs start with, the
-// constants their techniques upload (AglShaderClasses.cpp) and what their
-// SetupMaterial puts into the texture units.
-// NOTE: the "detail" layers are read as a normal map and a specular map: the
-// level format calls the slots so, and a missing first one is replaced by
-// the default normal map.
-struct MaterialFamily {
-    const char* prefix;
-    int alphaSlot;          // item alpha, -1: ignores it
-    int uvRegister;         // texture coordinate transform of the "_UVX" programs, 0 = none
-    bool alwaysMovesUv;     // uploads the transform for every material
-    int tintRegister;       // vertex constant of the item tint, 0 = none
-    int normalUnit;         // of the per-pixel lit programs, 0 = none
-    int specularUnit;       // of the "_Spec" programs, 0 = none
-    int environmentUnit;    // 0 = none
-    int environmentBasis;   // vertex constant of the environment basis
-    int pixelBasis;         // fragment constant of it when lit per pixel, 0 = the vertex one
-    const char* extra;
-};
-const MaterialFamily kMaterialFamilies[] = {
-    { "Diffuse",               2, 4, true,  0, 1, 2, 0, 0,  0, "#define EYE_SLOT 1\n" },
-    { "Decal",                -1, 4, true,  0, 0, 0, 0, 0,  0, "" },
-    { "EnvMapS",               1, 4, true,  0, 2, 3, 1, 7,  2, "#define EYE_SLOT 5\n" },
-    { "SprParticle",          -1, 0, false, 0, 0, 0, 0, 0,  0, "" },
-    { "GeoParticle",          -1, 0, false, 0, 0, 0, 0, 0,  0, "#define CONSTANT_COLOR 4\n" },
-    { "Sly2UV",               -1, 4, false, 0, 0, 0, 0, 0,  0, "" },
-    { "SlyCaustics",          -1, 4, false, 0, 0, 0, 0, 0,  0, "" },
-    { "SlyCharacter2",         2, 4, true,  0, 2, 3, 0, 0,  0, "#define EYE_SLOT 1\n#define RIM_SLOT 3\n" },
-    { "SlyCharacterFakeFur",   2, 4, true,  0, 3, 4, 0, 0,  0, "#define EYE_SLOT 1\n#define RIM_SLOT 3\n" },
-    { "SlyCharacterEye",       2, 0, false, 0, 0, 0, 0, 0,  0, "" },
-    { "SlyCharacterFurFin",   -1, 0, false, 0, 0, 0, 0, 0,  0, "#define SUN 5\n" },
-    { "SlyCharacterFur_S",    -1, 0, false, 0, 0, 0, 0, 0,  0, "#define SUN 6\n#define SHELL 4\n#define AMBIENT_CUBE 37\n#define WORLD_ROWS 33\n#define READS_VERTEX_CONSTANTS\n#define FUR_EYE 9\n" },
-    { "SlyCharacterFur",      -1, 0, false, 0, 0, 0, 0, 0,  0, "#define SUN 6\n#define AMBIENT_CUBE 37\n#define WORLD_ROWS 33\n#define READS_VERTEX_CONSTANTS\n#define FUR_EYE 9\n" },
-    { "SlyCharacter",          2, 4, true,  0, 2, 3, 1, 7,  0, "#define EYE_SLOT 1\n" },
-    { "SlyDecal",             -1, 4, false, 0, 2, 4, 0, 0,  0, "#define EYE_SLOT 1\n#define DECAL_UNIT 1\n" },
-    { "SlyEnvMap",             1, 4, false, 0, 2, 3, 1, 7,  2, "#define EYE_SLOT 5\n#define ENV_MASK_SLOT 1\n" },
-    { "SlyMirror",             1, 8, false, 0, 2, 3, 0, 0,  0, "#define READS_VERTEX_CONSTANTS\n#define MIRROR_UNIT 1\n" },
-    { "SlyTextureWarp",        2, 4, true,  0, 0, 0, 0, 0,  0, "#define READS_VERTEX_CONSTANTS\n#define WARP_ROW(i) vc[6 + (i)]\n" },
-    { "SHO_TextureWarp",       8, 0, false, 0, 0, 0, 0, 0,  0, "#define WARP_ROW(i) fc[2 + (i)]\n" },
-    { "TextureWarp",           8, 0, false, 0, 0, 0, 0, 0,  0, "#define WARP_ROW(i) fc[2 + (i)]\n" },
-    { "SHO_",                  2, 4, false, 0, 0, 0, 0, 0,  0, "" },
-    { "SAC_EnvMap",            1, 4, true,  0, 0, 0, 0, 0,  0, "" },
-    { "SAC_",                  2, 4, true,  0, 0, 0, 0, 0,  0, "" },
-    { "SelfLight",             2, 0, false, 0, 0, 0, 0, 0,  0, "" },
-    { "SlyPanorama",           2, 4, false, 0, 1, 2, 0, 0,  0, "#define EYE_SLOT 1\n" },
-    { "SlyProp",               2, 4, false, 7, 1, 2, 0, 0,  0, "#define EYE_SLOT 1\n" },
-    { "SlyShrub",             -1, 0, false, 0, 0, 0, 0, 0,  0, "#define TINT_ALPHA 4\n" },
-    { "SlyTerrainSnow",        0, 4, false, 0, 0, 0, 0, 0,  0, "" },
-    { "SlyTerrain",            2, 4, false, 0, 1, 2, 0, 0,  0, "#define EYE_SLOT 1\n" },
-    // NOTE: of the water, the foam is left out, and the refraction of the second kind.
-    { "SlyWater2",            -1, 13, true, 33, 0, 0, 0, 0, 0,
-      "#define TINT_ALPHA 33\n#define READS_VERTEX_CONSTANTS\n#define WARP_STRENGTH fc[0]\n"
-      "#define WARP_ROW(i) vc[41 + (i)]\n#define WAVE_REGISTER 36\n" },
-    { "SlyWater3",            -1, 13, true, 33, 0, 0, 0, 0, 0,
-      "#define TINT_ALPHA 33\n#define READS_VERTEX_CONSTANTS\n#define WARP_STRENGTH fc[0]\n"
-      "#define WARP_ROW(i) vc[40 + (i)]\n#define WAVE_REGISTER 35\n" },
-    { "SlyWater",             -1, 9, false, 12, 0, 0, 0, 0, 0, "#define TINT_ALPHA 12\n#define WARP_ROW(i) fc[2 + (i)]\n" },
+    { "PostProc_Monochrome", Support::Exact, "#define SCREEN_PASS\n#define FS_MONOCHROME\n" },
+    { "PostProc_InvMonochrome", Support::Exact, "#define SCREEN_PASS\n#define FS_MONOCHROME\n#define INVERT\n" },
 };
 
 bool StartsWith(std::string_view text, std::string_view prefix)
@@ -986,24 +654,6 @@ bool StartsWith(std::string_view text, std::string_view prefix)
 bool Contains(std::string_view text, std::string_view part)
 {
     return text.find(part) != std::string_view::npos;
-}
-
-bool EndsWith(std::string_view text, std::string_view suffix)
-{
-    return text.size() >= suffix.size() && text.substr(text.size() - suffix.size()) == suffix;
-}
-
-// Local lights of a lit program: the number at the end of its name (before
-// the "_SK", "_UVX" and "_D" of vertex programs).
-int LocalLightCount(std::string_view name)
-{
-    for (std::string_view suffix : { "_SK", "_UVX", "_D" })
-        if (EndsWith(name, suffix))
-            name.remove_suffix(suffix.size());
-    if (name.size() < 2 || name[name.size() - 2] != '_')
-        return 0;
-    const char digit = name.back();
-    return digit >= '1' && digit <= '4' ? digit - '0' : 0;
 }
 
 Recipe ChooseRecipe(std::string_view vertex, std::string_view fragment)
@@ -1022,80 +672,18 @@ Recipe ChooseRecipe(std::string_view vertex, std::string_view fragment)
         recipe.defines = "#define SCREEN_PASS\n#define READS_VERTEX_CONSTANTS\n#define FS_SHADOW\n";
         return recipe;
     }
-    const bool heightFog = StartsWith(fragment, "SlyHeightFog");
-    const bool screenWarp = StartsWith(fragment, "ScreenWarp") || StartsWith(fragment, "SlyScreenWarp");
-    if (heightFog || screenWarp) {
-        recipe.support = Support::Approximate;
-        recipe.defines = heightFog ? "#define WORLD_MATRIX\n#define FS_HEIGHT_FOG\n#define FOG\n#define ALPHA_SLOT 2\n"
-                                   : "#define FS_SCREEN_WARP\n#define FOG\n";
+    if (StartsWith(fragment, "ScreenWarp") || StartsWith(fragment, "SlyScreenWarp")) {
+        recipe.support = Support::Exact;
+        recipe.defines = "#define FS_SCREEN_WARP\n";
         if (Contains(vertex, "_UVX"))
             recipe.defines += "#define UV_TRANSFORM 8\n";
-        // NOTE: the lights of the "_Lit" programs are left out: the picture behind is lit already.
+        // NOTE: the lights of the "_Lit" programs are left out.
         if (StartsWith(fragment, "SlyScreenWarp"))
-            recipe.defines += "#define CONSTANT_COLOR 4\n";
+            recipe.defines += "#define OPACITY 4\n#define FOG\n";
         return recipe;
     }
-    for (const MaterialFamily& family : kMaterialFamilies) {
-        if (!StartsWith(fragment, family.prefix))
-            continue;
-        recipe.support = Support::Approximate;
-        recipe.defines = "#define MATERIAL\n" + skinned + family.extra;
-        const auto define = [&recipe](const char* name, int value) {
-            recipe.defines += std::string("#define ") + name + " " + std::to_string(value) + "\n";
-        };
-        if (family.uvRegister != 0 && (family.alwaysMovesUv || Contains(vertex, "_UVX")))
-            define("UV_TRANSFORM", family.uvRegister);
-        const bool perPixel = Contains(fragment, "PP_Lit");
-        if (perPixel) {
-            recipe.defines += "#define PIXEL_LIGHTS\n";
-            define("LOCAL_LIGHTS", LocalLightCount(fragment));
-            const bool layered = !StartsWith(fragment, "SlyCharacter2") && !StartsWith(fragment, "SlyCharacterFakeFur");
-            if (family.normalUnit != 0 && (layered || Contains(fragment, "_Nrm")))
-                define("NORMAL_UNIT", family.normalUnit);
-            if (family.specularUnit != 0 && Contains(fragment, "_Spec"))
-                define("SPECULAR_UNIT", family.specularUnit);
-        } else if (Contains(vertex, "_Lit") || Contains(vertex, "Water2_0") || (LocalLightCount(vertex) != 0 && !StartsWith(vertex, "SlyWater_")) ||
-                   Contains(vertex, "Water3_0") || Contains(vertex, "Fur_0") || Contains(vertex, "Fur_S_0")) {
-            recipe.defines += "#define VERTEX_LIGHTS\n";
-            define("LOCAL_LIGHTS", LocalLightCount(vertex));
-        }
-        if (family.environmentUnit != 0) {
-            define("ENV_UNIT", family.environmentUnit);
-            if (perPixel && family.pixelBasis != 0)
-                define("ENV_FRAGMENT_BASIS", family.pixelBasis);
-            else
-                define("ENV_VERTEX_BASIS", family.environmentBasis);
-        }
-        if (Contains(fragment, "Particle_Soft"))
-            define("SOFT_UNIT", 1);
-        if (StartsWith(fragment, "SlyWater2") || StartsWith(fragment, "SlyWater3")) {
-            if (EndsWith(vertex, "_D"))
-                recipe.defines += "#define WORLD_MATRIX\n#define WAVES WAVE_REGISTER\n";
-            if (Contains(fragment, "_W"))
-                recipe.defines += "#define NORMAL_UNIT 2\n#define BUMP_DEPTH 1.0\n";
-            if (StartsWith(fragment, "SlyWater3") && Contains(fragment, "_Refr"))
-                recipe.defines += "#define REFRACTION\n";
-            // The light block and the eye are there for lit water only.
-            if (Contains(vertex, "Water2_") || Contains(vertex, "Water3_")) {
-                const char number = vertex[std::string_view("SlyWater2_").size()];
-                if (number >= '0' && number <= '3')
-                    recipe.defines += "#define WATER_SHINE fc[1]\n#define WATER_EYE fc[2].xyz\n"
-                                      "#define WATER_SUN vc[18].xyz\n#define WATER_SUN_COLOR vc[17].rgb\n";
-            }
-        } else if (StartsWith(fragment, "SlyWater") && EndsWith(fragment, "_1")) {
-            recipe.defines += "#define WATER_SHINE fc[9]\n#define WATER_EYE fc[10].xyz\n"
-                              "#define WATER_SUN fc[17].xyz\n#define WATER_SUN_COLOR fc[18].rgb\n";
-        }
-        if (StartsWith(vertex, "SlyCharacterFurFin_") && !StartsWith(vertex, "SlyCharacterFurFin_SK"))
-            define("FIN_EYE", 4);
-        if (!Contains(vertex, "_NoFog") && !Contains(fragment, "Particle"))
-            recipe.defines += "#define FOG\n";
-        if (family.alphaSlot >= 0)
-            define("ALPHA_SLOT", family.alphaSlot);
-        if (family.tintRegister != 0)
-            define("TINT", family.tintRegister);
-        return recipe;
-    }
+    if (ChooseMaterial(vertex, fragment, recipe.defines))
+        recipe.support = Support::Exact;
     return recipe;
 }
 
@@ -1106,9 +694,13 @@ const GlProgram* ShaderLibrary::Build(const std::string& defines)
     auto it = m_programs.find(defines);
     if (it == m_programs.end()) {
         const bool wideLines = defines.find("#define WIDE_LINES") != std::string::npos;
-        it = m_programs.emplace(defines, LinkProgram(defines, { wideLines ? kWideLineRename : "", kVertexHeader, kLightSource, kVertexSource },
-                                                { kFragmentHeader, kLightSource, kFragmentSource },
-                                                wideLines ? kWideLineSource : nullptr)).first;
+        const bool material = defines.find("#define MATERIAL") == 0;
+        const GlProgram program = material
+            ? LinkProgram(defines, { kVertexHeader, kMaterialLightSource, kMaterialVertexSource },
+                          { kFragmentHeader, kMaterialLightSource, kFragmentCommon, kMaterialFragmentSource })
+            : LinkProgram(defines, { wideLines ? kWideLineRename : "", kVertexHeader, kVertexSource },
+                          { kFragmentHeader, kFragmentCommon, kFragmentSource }, wideLines ? kWideLineSource : nullptr);
+        it = m_programs.emplace(defines, program).first;
     }
     return it->second.id ? &it->second : nullptr;
 }

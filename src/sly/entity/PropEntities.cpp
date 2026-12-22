@@ -50,8 +50,8 @@ void ReleaseCollisionShape(void* shape)
 // @func 0x0016683C RigidPropDef::~RigidPropDef (deleting)
 RigidPropDef::~RigidPropDef()
 {
-    if (collisionShape)
-        ReleaseCollisionShape(collisionShape);
+    if (templateBody)
+        ReleaseCollisionShape(templateBody);
 }
 
 // @func 0x0016819C RigidProp::~RigidProp
@@ -78,8 +78,8 @@ uint32_t RigidProp::InteractionNeeds(int kind, Entity* /*other*/)
 // @func 0x00176358 AlterEgoDef::~AlterEgoDef (deleting)
 AlterEgoDef::~AlterEgoDef()
 {
-    if (collisionShape)
-        ReleaseCollisionShape(collisionShape);
+    if (templateBody)
+        ReleaseCollisionShape(templateBody);
 }
 
 // @func 0x00178060 AlterEgoEntity::~AlterEgoEntity
@@ -103,16 +103,16 @@ uint32_t AlterEgoEntity::InteractionNeeds(int kind, Entity* /*other*/)
 // @func 0x0016A7A0 AlterEgoBentleyDef::~AlterEgoBentleyDef (deleting)
 AlterEgoBentleyDef::~AlterEgoBentleyDef()
 {
-    if (collisionShape)
-        ReleaseCollisionShape(collisionShape);
+    if (templateBody)
+        ReleaseCollisionShape(templateBody);
 }
 
 // @func 0x0017CC7C TargetableDefA::~TargetableDefA
 // @func 0x0017CCDC TargetableDefA::~TargetableDefA (deleting)
 TargetableDefA::~TargetableDefA()
 {
-    if (collisionShape)
-        ReleaseCollisionShape(collisionShape);
+    if (templateBody)
+        ReleaseCollisionShape(templateBody);
 }
 
 // @func 0x0018EDB4 TargetableDefB::~TargetableDefB
@@ -123,16 +123,16 @@ TargetableDefB::~TargetableDefB()
         delete entries[entries.Count() - 1];
         entries.RemoveAtSwap(entries.Count() - 1);
     }
-    if (collisionShape)
-        ReleaseCollisionShape(collisionShape);
+    if (templateBody)
+        ReleaseCollisionShape(templateBody);
 }
 
 // @func 0x001F8F8C TargetableDefC::~TargetableDefC
 // @func 0x001F8FEC TargetableDefC::~TargetableDefC (deleting)
 TargetableDefC::~TargetableDefC()
 {
-    if (collisionShape)
-        ReleaseCollisionShape(collisionShape);
+    if (templateBody)
+        ReleaseCollisionShape(templateBody);
 }
 
 // @func 0x001FC6CC TargetableCBase::InteractionNeeds
@@ -145,8 +145,8 @@ uint32_t TargetableCBase::InteractionNeeds(int kind, Entity* /*other*/)
 // @func 0x001B3B34 PushBlockDef::~PushBlockDef (deleting)
 PushBlockDef::~PushBlockDef()
 {
-    if (collisionShape)
-        ReleaseCollisionShape(collisionShape);
+    if (templateBody)
+        ReleaseCollisionShape(templateBody);
 }
 
 // @func 0x001A7878 ChainDefDesc::Parse
@@ -726,9 +726,9 @@ TargetableA::TargetableA(const objects::TargetableAInstanceDesc& desc) : RigidBo
     beamOnGround = figureDef->field_10C;
     held = nullptr;
 
-    if (figureDef->collisionShape) {
+    if (figureDef->templateBody) {
         const char* name = object ? object->GetName() : "<unknown>";
-        rigidBody = RigidBodyClone(figureDef->collisionShape, name);
+        rigidBody = RigidBodyClone(figureDef->templateBody, name);
         RigidBodySetTransform(rigidBody, desc.transform);
         const uint8_t motion = RigidBodyMotionType(rigidBody);
         if (motion != kMotionType_Fixed && motion != kMotionType_Keyframed) {

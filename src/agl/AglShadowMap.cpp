@@ -1,6 +1,7 @@
 // openTIT - Agl shadow maps: cascade settings and the shadow map object.
 #include "agl/AglShadowMap.h"
 
+#include "agl/AglEdgeGeometry.h"
 #include "agl/AglDrawBucket.h"
 #include "agl/AglInit.h"
 #include "agl/AglPostProcShaders.h"
@@ -394,11 +395,11 @@ namespace {
 // then the draw. NOTE: the console also uploads the part's bone palette
 // (registers 0x40.., three rows per bone) here; the PC sets the palette per
 // record (SetDrawBonePalette).
-void DrawCasterSubMesh(const AglSubMesh& mesh)
+void DrawCasterSubMesh(const AglSubMesh& mesh, const float* palette, uint32_t boneCount)
 {
     gpu::CommandList& cmd = Cmd();
     AglShadowMapBase::BindCasterPrograms(&mesh);
-    BindVertexArrays(mesh.vertexDecl, mesh.vertices.Ptr());
+    BindVertexArrays(mesh.vertexDecl, DrawVertices(mesh, palette, boneCount));
     CommitFragmentProgram();
     const auto prim = static_cast<gpu::PrimitiveType>(mesh.primitive);
     if (mesh.indexCount == 0)
@@ -438,7 +439,7 @@ void AglShadowMapBase::DrawCasterRecords() const
             const AglTopology::MeshEntry& entry = mesh.meshes[part];
             if (!entry.material || !(entry.material->flags & AglMaterial::kFlag_10) || !entry.mesh)
                 continue;
-            DrawCasterSubMesh(*entry.mesh);
+            DrawCasterSubMesh(*entry.mesh, params.bonePalette, params.boneCount);
         }
     }
 }
