@@ -22,6 +22,8 @@
 
 #include <csignal>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 namespace sly {
@@ -204,6 +206,15 @@ void ForwardQuitSignal()
     plat::ExitProcess(0);
 }
 
+// PC: the window was closed while the engine was starting. Its threads are running and there
+// is nothing to save, so the process simply ends.
+[[noreturn]] void EndDuringStart()
+{
+    plat::Log(plat::LogLevel::Info, "== Closed during start-up\n");
+    std::fflush(nullptr);
+    std::_Exit(0);
+}
+
 } // namespace
 
 // @func 0x0049AED8 OnSystemEvent
@@ -321,7 +332,7 @@ int SlyMain(int argc, char** argv)
     stage("engine core and file system");
     ape::SystemInit(ape::kInit_Core);
     if (!PollSystemState())
-        return 0;
+        EndDuringStart();
 
     ape::NpInit(0x20000);
     if (ape::file::FileExists("Sly4.psarc")) {
@@ -335,7 +346,7 @@ int SlyMain(int argc, char** argv)
                   plat::GetDataRoot().c_str());
     }
     if (!PollSystemState())
-        return 0;
+        EndDuringStart();
 
     stage("shader archive, graphics, sound");
     // The shader archive is read into memory and exposed as an in-memory
@@ -344,13 +355,13 @@ int SlyMain(int argc, char** argv)
     uint32_t shadersSize = 0;
     void* shaders = ape::file::LoadFile("System\\Shaders.Zip", &shadersSize);
     if (!PollSystemState())
-        return 0;
+        EndDuringStart();
 
     ape::file::File* ramDisk = ape::file::CreateMemoryFile(shaders, shadersSize, "RamDisk");
     ape::g_engineConfig.shaderArchiveStream = ramDisk;
     ape::SystemInit(ape::kInit_AllButCore);
     if (!PollSystemState())
-        return 0;
+        EndDuringStart();
 
     if (ramDisk)
         ramDisk->Close();
@@ -366,11 +377,13 @@ int SlyMain(int argc, char** argv)
     stage("loading screen, game data");
     LoadingScreenStart(true);
     if (!PollSystemState())
-        return 0;
+        EndDuringStart();
 
     AppInit(g_app);
-    if (!PollSystemState())
+    if (!PollSystemState()) {
+        LoadingScreenStop();   // its thread would outlive the program's data
         ShutdownAndExit();
+    }
 
     LoadingScreenStop();
     stage("done, the game is running");

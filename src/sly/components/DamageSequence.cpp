@@ -6,6 +6,8 @@
 #include "ape/math/ApeMath.h"
 #include "sly/entity/EntityHooks.h"
 
+#include <algorithm>
+
 namespace sly {
 namespace components {
 
@@ -191,6 +193,9 @@ void DamageSequenceComponent::Update(float dt)
         // A new sequence: the parts in a random order, each once.
         if (stepCount == -1)
             stepCount = int32_t(children);
+        // PC: never more steps than parts (a part may be gone by now): the
+        // console looks for another unused part forever.
+        stepCount = std::min(stepCount, int32_t(children));
         for (int32_t s = 0; s < stepCount; ++s) {
             uint32_t index = 0;
             do {
