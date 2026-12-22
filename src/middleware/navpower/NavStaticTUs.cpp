@@ -14,14 +14,24 @@ const HeaderConstants kConstants;
 }  // namespace nav_math
 
 namespace planner {
-// Path planner: island and reference-count debug switches.
+// Path planner: debug switches of the area drawing and the island dumps.
 // @func 0x00618058 StaticInit_planner
 // @func 0x00618068 StaticInit_planner
 const HeaderConstants kConstants;
 bool gDrawIslands = false;
 bool gDrawRefCount = false;
+bool gDrawObstacleLists = false;
+bool gDrawAreaPointers = false;
+bool gPrintIslandGraph = false;
+bool gPrintIslandStats = false;
+bool gDrawSearchCache = false;
 BoolDebugParam gIslandsParam("planner_islands", &gDrawIslands);
 BoolDebugParam gRefCountParam("planner_refcount", &gDrawRefCount);
+BoolDebugParam gObstacleListsParam("area_obstacle_lists", &gDrawObstacleLists);
+BoolDebugParam gAreaPointersParam("area_ptrs", &gDrawAreaPointers);
+BoolDebugParam gIslandGraphParam("island_graph", &gPrintIslandGraph);
+BoolDebugParam gIslandStatsParam("island_stats", &gPrintIslandStats);
+BoolDebugParam gSearchCacheParam("xgraph", &gDrawSearchCache);
 }  // namespace planner
 
 namespace navgraph_resource {
@@ -261,9 +271,11 @@ namespace client_motion {
 const HeaderConstants kConstants;
 bool gDisableClientMotion = false;
 bool gDrawNextCorners = false;
+bool gDrawFollowerData = false;
 BoolDebugParam gDisableParam("disable_client_motion", &gDisableClientMotion);
 // NOTE: may be a count parameter in the original rather than a switch.
 BoolDebugParam gDrawCornersParam("draw_next_n_corners", &gDrawNextCorners);
+BoolDebugParam gFollowerDataParam("draw_follower_data", &gDrawFollowerData);
 }  // namespace client_motion
 
 namespace tu_68a8d4 {

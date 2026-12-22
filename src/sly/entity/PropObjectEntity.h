@@ -114,7 +114,7 @@ public:
     // Frees the alpha buffer.
     ~PropObjectEntity() override;
     // Slot 36: the rigid body (see NOTES on slot 36).
-    ape::world::ApeObj* GetRenderObject() override;
+    void* GetRigidBody() override;
     void OnSpawn() override;                                   // slot 2
     bool Update(float dt) override;                            // slot 4
     bool PostUpdate(float dt) override;                        // slot 5

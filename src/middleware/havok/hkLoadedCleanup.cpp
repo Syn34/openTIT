@@ -161,6 +161,18 @@ struct LinkedCollidableImage {
     Array<CollisionEntry> collisionEntries;   // +0x50
 };
 
+// hkpGenericConstraintDataScheme: its info block, then the data vectors, the command
+// stream, the modifiers and the motors (pointers; the scheme does not count them).
+struct GenericConstraintDataSchemeImage {
+    struct Word { std::uint32_t value; };
+    struct Vec { float v[4]; };
+    std::uint8_t info[0x10];
+    Array<Vec> data;          // +0x10
+    Array<Word> commands;     // +0x1C
+    Array<void*> modifiers;   // +0x28
+    Array<void*> motors;      // +0x34
+};
+
 // hkaAnnotationTrack: the track name, then its annotations (time and text).
 struct AnnotationTrackImage {
     StringPtr trackName;
@@ -287,6 +299,9 @@ void cleanupTreeNodeStorage(void* obj) { destroyImage<LeadingArrayImage<32>>(obj
 
 // @func 0x0087DD7C hkpLinkedCollidable::cleanupLoadedObject
 void cleanupLinkedCollidable(void* obj) { destroyImage<LinkedCollidableImage>(obj); }
+
+// @func 0x00903290 hkpGenericConstraintDataScheme::cleanupLoadedObject
+void cleanupGenericConstraintDataScheme(void* obj) { destroyImage<GenericConstraintDataSchemeImage>(obj); }
 
 // @func 0x00902B1C hkpEntity::ExtendedListeners::cleanupLoadedObject
 void cleanupEntityExtendedListeners(void* obj) { destroyImage<EntityExtendedListenersImage>(obj); }

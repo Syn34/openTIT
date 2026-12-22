@@ -112,7 +112,7 @@ void ReceptacleComponent::Update(float dt)
         if (slot.glideTimer < slot.glideTime)
             continue;
         held->SetVelocity(kZero);
-        if (void* body = held->GetRenderObject()) {
+        if (void* body = held->GetRigidBody()) {
             entity::RigidBodySetHalf19A(body, 0.0f);
             RigidBodySetHalf19B(body, 0.0f);
         }
@@ -223,7 +223,7 @@ bool ReceptacleComponent::Insert(Entity* entity, const ape::Vec3& target, float 
             entity->SetFlag80(true, -1);
         } else {
             MarkHeld(entity, true);
-            if (void* body = entity->GetRenderObject()) {
+            if (void* body = entity->GetRigidBody()) {
                 entity::RigidBodySetHalf19A(body, 0.0f);
                 RigidBodySetHalf19B(body, 0.0f);
             }
@@ -255,7 +255,7 @@ bool ReceptacleComponent::Remove(Entity* entity)
         ReceptacleSlotState& slot = slots[i];
         if (!entity || slot.held != entity)
             continue;
-        if (void* body = entity->GetRenderObject()) {
+        if (void* body = entity->GetRigidBody()) {
             entity::RigidBodySetHalf19A(body, kNoLimit);
             RigidBodySetHalf19B(body, kNoLimit);
         }

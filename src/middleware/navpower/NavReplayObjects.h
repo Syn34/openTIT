@@ -60,7 +60,6 @@ public:
     // Slots 0/1 of the original vtable: complete / deleting destructor.
     void Slot0() override { Clear(); }
     void Slot1() override;
-    void Slot2() override {}
 
     // Destroys every replayed obstacle and forgets all recorded objects (replay stopped).
     void DestroyAll();

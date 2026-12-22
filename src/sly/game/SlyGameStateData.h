@@ -7,6 +7,8 @@
 #include <cstdint>
 
 namespace ape { class ApeGuiObject; }
+namespace ape::world { class ApeObj; }
+namespace sly::entity { class InteractionComponent; }
 
 namespace sly {
 
@@ -19,12 +21,18 @@ struct TravelDialogData {
     uint32_t spawnSlot;           // +0x44 player placed at this slot when the level stays
     uint32_t level;               // +0x48 level to go to
     uint32_t respawnPoint;        // +0x4C one-shot respawn point there
-    uint8_t field_50[4];
-    const void* spawnTransform;   // +0x54 an object whose matrix (+0x50) places the player
+    uint32_t objectName;          // +0x50 name of that object
+    const ape::world::ApeObj* spawnObject;   // +0x54 an object whose world transform places the player
     bool keepCharacterName;       // +0x58
-    entity::Entity* target;       // +0x5C entity the dialog was opened for
+    entity::InteractionComponent* interaction;   // +0x5C interaction that asked for the trip
 };
 static_assert(sizeof(TravelDialogData) <= 0x80, "fits the state data block");
+
+// Sub state data of the job fail screen (level sub state 10).
+struct FailScreenData {
+    const char* message;          // +0x00 text shown, or null
+    uint32_t player;              // +0x04 player that failed the job
+};
 
 // Sub state data of the modal box (level sub state 0x0C): a series of
 // pages, each a GUI movie (with an optional subtitle GUI shown between two
@@ -36,8 +44,8 @@ struct ModalBoxData {
     int32_t page;                 // +0x18 the page shown
     const game::MovieEntry* subtitle; // +0x1C the page's subtitle (shown between two frames)
     ape::ApeGuiObject* subtitleGui; // +0x20
-    int32_t position[2];          // +0x24
-    int32_t size[2];              // +0x2C
+    float position[2];            // +0x24
+    float size[2];                // +0x2C
     uint8_t colorA[4];            // +0x34
     uint8_t colorB[4];            // +0x38
     // +0x3C: bit 30 skip requested, bit 29 opened from sub state 0x0B, bit 28

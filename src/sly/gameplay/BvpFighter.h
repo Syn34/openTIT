@@ -44,7 +44,7 @@ public:
     // Battle phases (state layer 0).
     enum Phase : int32_t { kPhase_Intro = 0, kPhase_Fight = 1, kPhase_HockeyFight = 2 };
 
-    explicit BvpBattle(WorldObject* owner);
+    BvpBattle(SlyGame* game, uint32_t scriptLibrary, void* owner);
     ~BvpBattle() override;
 
     // Slot 9: routes messages to the handler of the current phase while the
@@ -73,7 +73,6 @@ public:
         bool commanded = false;         // +0x04
     };
 
-    WorldObject* owner = nullptr;                   // +0x38
     ape::world::ApeObj* centrePoint = nullptr;      // +0x3C point instance 0x61E15ACC: the arena centre
     ape::world::ApeObj* bentleyHockeyPoint = nullptr;    // +0x40 point instance 0x8D140B9E
     ape::world::ApeObj* penelopeHockeyPoint = nullptr;   // +0x44 point instance 0xA2629236

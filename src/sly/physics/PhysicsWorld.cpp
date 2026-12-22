@@ -66,6 +66,11 @@ constexpr float kSleepDelay = 2.0f;
 
 } // namespace
 
+// Where `shape`, moved from its owner's frame `from` to the position `to`, first touches
+// `body`; false when it does not.
+static bool CastShapeAgainstBody(const Shape& shape, const ape::Matrix34& from, const ape::Vec3& to, Body& body,
+                                 ShapeCastResult& hit);
+
 // ===========================================================================
 // WorldObject
 // ===========================================================================
@@ -188,6 +193,25 @@ BodyInfo Body::Info() const
     info.filterInfo = m_filterInfo;
     info.qualityType = m_qualityType;
     return info;
+}
+
+// @func 0x0091EE98 hkpRigidBody::clone
+Body* Body::Clone() const
+{
+    Body* copy = new Body(Info());
+    copy->m_linearVelocity = m_linearVelocity;
+    copy->m_angularVelocity = m_angularVelocity;
+    copy->m_inertiaLocal = m_inertiaLocal;
+    copy->m_inertiaIsInverse = m_inertiaIsInverse;
+    copy->m_maxLinearVelocity = m_maxLinearVelocity;
+    copy->m_maxAngularVelocity = m_maxAngularVelocity;
+    copy->m_hasLocalCom = m_hasLocalCom;
+    copy->m_localCom = m_localCom;
+    copy->m_properties = m_properties;
+    copy->m_name = m_name;
+    copy->field_A6 = field_A6;
+    copy->autoRemoveLevel = autoRemoveLevel;
+    return copy;
 }
 
 // @func 0x0091EAB8 hkpRigidBody::setTransform
@@ -421,7 +445,7 @@ Constraint* Body::GetConstraint(int index) const
     return nullptr;
 }
 
-void Body::FireContact(ContactPointEvent& event)
+void Body::FireContact(ContactPointEvent& event, bool removed)
 {
     // A listener can remove listeners while it runs: call through keys.
     std::vector<const void*> keys;
@@ -430,7 +454,10 @@ void Body::FireContact(ContactPointEvent& event)
     for (const void* key : keys) {
         for (auto& entry : m_contactListeners) {
             if (entry.first == key) {
-                entry.second->ContactPointAdded(event);
+                if (removed)
+                    entry.second->ContactPointRemoved(event);
+                else
+                    entry.second->ContactPointAdded(event);
                 break;
             }
         }
@@ -522,6 +549,10 @@ bool Phantom::GrowBox(const ape::Vec3& minOffset, const ape::Vec3& maxOffset, ap
     return true;
 }
 
+// The console grows the phantom's broad-phase box to the whole sweep first and casts
+// against what that box touches; the port's world does the same selection itself.
+// @func 0x0092A3A8 hkpSimpleShapePhantom::setPositionAndLinearCast
+// @func 0x00926C30 hkpCachingShapePhantom::setPositionAndLinearCast
 int Phantom::LinearCastAll(const ape::Vec3& position, const ape::Vec3& to, std::vector<ShapeCastResult>& out)
 {
     out.clear();
@@ -540,6 +571,72 @@ int Phantom::LinearCastAll(const ape::Vec3& position, const ape::Vec3& to, std::
     if (!m_world)
         return 0;
     return m_world->CastShapeAll(m_shape, m_transform, to, m_filterInfo, this, out);
+}
+
+// @func 0x0092BC60 hkpSimpleShapePhantom::setTransformAndLinearCast
+// @func 0x00927CA8 hkpCachingShapePhantom::setTransformAndLinearCast
+int Phantom::SetTransformAndLinearCastAll(const ape::Matrix34& transform, const ape::Vec3& to,
+                                          std::vector<ShapeCastResult>& out)
+{
+    m_transform = transform;
+    return LinearCastAll(transform.translation, to, out);
+}
+
+// @func 0x00924C00 hkpAabbPhantom::linearCast
+int Phantom::LinearCastOverlaps(const WorldObject& object, const ape::Matrix34& from, const ape::Vec3& to,
+                                std::vector<ShapeCastResult>& out) const
+{
+    out.clear();
+    for (WorldObject* other : m_overlaps) {
+        Body* body = other->AsBody();
+        ShapeCastResult hit;
+        if (body && body != &object && m_world && m_world->PairAccepts(object, *body)
+            && CastShapeAgainstBody(object.GetShape(), from, to, *body, hit))
+            out.push_back(hit);
+    }
+    std::sort(out.begin(), out.end(),
+              [](const ShapeCastResult& a, const ShapeCastResult& b) { return a.fraction < b.fraction; });
+    return (int)out.size();
+}
+
+// @func 0x0092AA90 hkpSimpleShapePhantom::getPenetrations
+// @func 0x009267C0 hkpCachingShapePhantom::getPenetrations
+void Phantom::GetPenetrations(const std::function<bool(WorldObject& other)>& onPenetration) const
+{
+    for (WorldObject* other : m_overlaps) {
+        const Body* body = other->AsBody();
+        if (body && ShapesOverlap(m_shape, m_transform, body->GetShape(), body->Transform()) && !onPenetration(*other))
+            return;
+    }
+}
+
+// @func 0x0092A160 hkpShapePhantom::setShape
+void Phantom::ReplaceShape(const Shape& shape)
+{
+    if (m_world && m_world->CriticalOperationsLocked()) {
+        AddReference();
+        m_world->QueueOperation([this, shape] {
+            ReplaceShape(shape);
+            RemoveReference();
+        });
+        return;
+    }
+    m_shape = shape;
+    if (m_world)
+        m_world->RefreshPhantom(this);
+}
+
+// NOTE: the console's copy also reports to the original's listeners; here every listener
+// belongs to one phantom.
+// @func 0x009257A0 hkpAabbPhantom::clone
+// @func 0x0092AEF0 hkpSimpleShapePhantom::clone
+// @func 0x00927070 hkpCachingShapePhantom::clone
+Phantom* Phantom::Clone() const
+{
+    Phantom* copy = m_kind == PhantomKind::Aabb ? new Phantom(m_box) : new Phantom(m_shape, m_transform);
+    copy->m_filterInfo = m_filterInfo;
+    copy->m_properties = m_properties;
+    return copy;
 }
 
 // @func 0x009250F0 hkpAabbPhantom::castRay (collector)
@@ -576,6 +673,9 @@ bool Phantom::CastRay(const ape::Vec3& from, const ape::Vec3& to, uint32_t filte
 // @func 0x009263D8 hkpAabbPhantom::ensureDeterministicOrder
 // @func 0x00927B38 hkpCachingShapePhantom::ensureDeterministicOrder
 // @func 0x0092BAF8 hkpSimpleShapePhantom::ensureDeterministicOrder
+// @func 0x00925CF0 hkAlgorithm::quickSortRecursive (hkpAabbPhantom overlaps)
+// @func 0x00927480 hkAlgorithm::quickSortRecursive (hkpCachingShapePhantom overlaps)
+// @func 0x0092B4B0 hkAlgorithm::quickSortRecursive (hkpSimpleShapePhantom overlaps)
 void Phantom::EnsureDeterministicOrder()
 {
     auto key = [](WorldObject* object) {
@@ -651,6 +751,9 @@ void Phantom::DropOverlap(WorldObject* object)
         entry.second->OverlapRemoved(*this, *object);
 }
 
+// NOTE: the console moves the phantom's box in the broad phase and hears which pairs begin
+// and end, so its overlaps are those of the boxes; the port tests the shapes themselves.
+// @func 0x00928CA8 hkpPhantom::updateBroadPhase
 void Phantom::UpdateOverlaps(World& world)
 {
     std::vector<WorldObject*> now;
@@ -687,6 +790,9 @@ World::World()
         mask = 0xFFFFFFFFu;
 }
 
+// Everything still in the world leaves it before the world goes.
+// @func 0x00939F08 hkpWorld::~hkpWorld
+// @func 0x0093BC10 hkpWorld::~hkpWorld (deleting)
 World::~World()
 {
     ReleaseIslands(*this);
@@ -715,11 +821,30 @@ void World::Add(WorldObject* object)
     }
 }
 
+template <class Ended>
+void World::EndContacts(Ended ended)
+{
+    std::vector<ContactPointEvent> over;
+    for (size_t i = 0; i < m_liveContacts.size();) {
+        if (ended(m_liveContacts[i])) {
+            over.push_back(m_liveContacts[i]);
+            m_liveContacts.erase(m_liveContacts.begin() + ptrdiff_t(i));
+        } else {
+            ++i;
+        }
+    }
+    for (ContactPointEvent& event : over) {
+        event.bodies[0]->FireContact(event, true);
+        event.bodies[1]->FireContact(event, true);
+    }
+}
+
 void World::Remove(WorldObject* object)
 {
     if (!object || object->m_world != this)
         return;
     if (Body* body = object->AsBody()) {
+        EndContacts([body](const ContactPointEvent& e) { return e.bodies[0] == body || e.bodies[1] == body; });
         for (size_t i = m_constraints.size(); i-- > 0;)
             if (i < m_constraints.size() && m_constraints[i]->Involves(body))
                 RemoveConstraint(m_constraints[i]);
@@ -831,12 +956,16 @@ bool World::ResolveContact(Body& a, Body& b, std::vector<std::pair<const Body*, 
     b.FireContact(event);
     if (event.disabled)
         return true;
+    if (event.firstContact)
+        m_liveContacts.push_back(event);
 
     // The pair's solver points: the collision's one point, then whatever the
     // bodies' solver hooks make of it.
     SolverContact contact;
     contact.bodies[0] = &a;
     contact.bodies[1] = &b;
+    contact.invMassScale[0] = event.invMassScale[0];
+    contact.invMassScale[1] = event.invMassScale[1];
     SolverPoint point;
     point.position = event.position;
     point.normal = normal;
@@ -902,6 +1031,11 @@ void World::ApplyActions(float dt)
         action->Apply(*this, dt);
 }
 
+// The step with worker threads: this thread takes part in the jobs and finishes the step
+// once they are done.
+// NOTE: the console's continuous simulation additionally sub-steps to times of impact; the
+// port's step is a plain one.
+// @func 0x0092F0C8 hkpWorld::stepMultithreaded
 void World::Step(float dt)
 {
     if (dt <= 0.0f)
@@ -989,6 +1123,10 @@ void World::Step(float dt)
     for (Body* body : bodies)
         body->RemoveReference();
     m_touching = std::move(touching);
+    EndContacts([this](const ContactPointEvent& e) {
+        const std::pair<const Body*, const Body*> pair(e.bodies[0], e.bodies[1]);
+        return std::find(m_touching.begin(), m_touching.end(), pair) == m_touching.end();
+    });
 
     // Sleeping, island by island (hkpSimulationIsland): each body tracks how long it
     // has been slow; an island deactivates only when all of its bodies have rested
@@ -1234,13 +1372,11 @@ float World::LinearCast(const Body& body, const ape::Matrix34& from, const ape::
     return 1.0f;
 }
 
-int World::CastShapeAll(const Shape& shape, const ape::Matrix34& from, const ape::Vec3& to, uint32_t filterInfo,
-                        const WorldObject* ignore, std::vector<ShapeCastResult>& out) const
+static bool CastShapeAgainstBody(const Shape& shape, const ape::Matrix34& from, const ape::Vec3& to, Body& body,
+                                 ShapeCastResult& hit)
 {
-    out.clear();
-    if (shape.kind == ShapeKind::None)
-        return 0;
-
+    if (shape.kind == ShapeKind::None || body.GetShape().kind == ShapeKind::None)
+        return false;
     ape::Vec3 move = VSub(to, from.translation);
     auto frameAt = [&](float t) {
         ape::Matrix34 frame = from;
@@ -1253,60 +1389,81 @@ int World::CastShapeAll(const Shape& shape, const ape::Matrix34& from, const ape
                        std::min(start.min.z, end.min.z)),
                      V(std::max(start.max.x, end.max.x), std::max(start.max.y, end.max.y),
                        std::max(start.max.z, end.max.z)) };
+    if (!ape::AabbOverlaps(swept, body.WorldBounds()))
+        return false;
+    auto touches = [&](float t) { return ShapesOverlap(shape, frameAt(t), body.GetShape(), body.Transform()); };
 
+    // March to the first touching step, then bisect for the first touch.
     float length = std::sqrt(Dot(move, move));
     float stepLength = std::max(shape.BoundingRadius() * 0.5f, 0.05f);
     int steps = std::clamp((int)std::ceil(length / stepLength), 1, 256);
-
-    for (Body* body : m_bodies) {
-        if (body == ignore || body->GetShape().kind == ShapeKind::None)
+    float hitAt = touches(0.0f) ? 0.0f : -1.0f;
+    float free = 0.0f;
+    for (int i = 1; i <= steps && hitAt < 0.0f; ++i) {
+        float t = (float)i / (float)steps;
+        if (!touches(t)) {
+            free = t;
             continue;
-        if (filterInfo && !FilterAccepts(filterInfo, body->FilterInfo()))
-            continue;
-        if (!ape::AabbOverlaps(swept, body->WorldBounds()))
-            continue;
-        auto touches = [&](float t) { return ShapesOverlap(shape, frameAt(t), body->GetShape(), body->Transform()); };
-
-        // March to the first touching step, then bisect for the first touch.
-        float hitAt = -1.0f;
-        if (touches(0.0f)) {
-            hitAt = 0.0f;
-        } else {
-            float free = 0.0f;
-            for (int i = 1; i <= steps; ++i) {
-                float t = (float)i / (float)steps;
-                if (!touches(t)) {
-                    free = t;
-                    continue;
-                }
-                float blocked = t;
-                for (int k = 0; k < 10; ++k) {
-                    float mid = 0.5f * (free + blocked);
-                    if (touches(mid))
-                        blocked = mid;
-                    else
-                        free = mid;
-                }
-                hitAt = blocked;
-                break;
-            }
         }
-        if (hitAt < 0.0f)
-            continue;
+        float blocked = t;
+        for (int k = 0; k < 10; ++k) {
+            float mid = 0.5f * (free + blocked);
+            if (touches(mid))
+                blocked = mid;
+            else
+                free = mid;
+        }
+        hitAt = blocked;
+    }
+    if (hitAt < 0.0f)
+        return false;
 
+    hit.fraction = hitAt;
+    hit.object = &body;
+    ape::Matrix34 frame = frameAt(hitAt);
+    ShapesOverlap(shape, frame, body.GetShape(), body.Transform(), &hit.normal, nullptr);
+    ape::Vec3 centre = shape.hasOffset ? TransformPoint(Concatenate(shape.offset, frame), V(0.0f, 0.0f, 0.0f))
+                                       : frame.translation;
+    hit.position = ClosestPointOnShape(body.GetShape(), body.Transform(), centre);
+    return true;
+}
+
+int World::CastShapeAll(const Shape& shape, const ape::Matrix34& from, const ape::Vec3& to, uint32_t filterInfo,
+                        const WorldObject* ignore, std::vector<ShapeCastResult>& out) const
+{
+    out.clear();
+    for (Body* body : m_bodies) {
         ShapeCastResult hit;
-        hit.fraction = hitAt;
-        hit.object = body;
-        ape::Matrix34 frame = frameAt(hitAt);
-        ShapesOverlap(shape, frame, body->GetShape(), body->Transform(), &hit.normal, nullptr);
-        ape::Vec3 centre = shape.hasOffset ? TransformPoint(Concatenate(shape.offset, frame), V(0.0f, 0.0f, 0.0f))
-                                           : frame.translation;
-        hit.position = ClosestPointOnShape(body->GetShape(), body->Transform(), centre);
-        out.push_back(hit);
+        if (body != ignore && (!filterInfo || FilterAccepts(filterInfo, body->FilterInfo()))
+            && CastShapeAgainstBody(shape, from, to, *body, hit))
+            out.push_back(hit);
     }
     std::sort(out.begin(), out.end(),
               [](const ShapeCastResult& a, const ShapeCastResult& b) { return a.fraction < b.fraction; });
     return (int)out.size();
+}
+
+// NOTE: the console's narrow phase counts shapes as penetrating once they come within
+// half the world's collision tolerance; the port asks for a real overlap.
+// @func 0x0092F588 hkpWorld::getPenetrations
+void World::GetPenetrations(const WorldObject& object,
+                            const std::function<bool(WorldObject& other)>& onPenetration) const
+{
+    const auto frameOf = [](const WorldObject& o) {
+        WorldObject& any = const_cast<WorldObject&>(o);
+        return any.AsBody() ? any.AsBody()->Transform() : any.AsPhantom()->Transform();
+    };
+    const ape::Matrix34 frame = frameOf(object);
+    const ape::Aabb bounds = object.WorldBounds();
+    std::vector<WorldObject*> candidates;
+    QueryAabb(bounds, true, candidates);
+    for (WorldObject* other : candidates) {
+        // (AABB phantoms have no shape and never collide.)
+        if (other == &object || other->GetShape().kind == ShapeKind::None || !PairAccepts(object, *other))
+            continue;
+        if (ShapesOverlap(object.GetShape(), frame, other->GetShape(), frameOf(*other)) && !onPenetration(*other))
+            return;
+    }
 }
 
 void World::RegisterNamedBody(Body* body)
@@ -1417,9 +1574,9 @@ void World::QueueRayCast(const ape::Vec3& from, const ape::Vec3& to, bool shapeC
 // Outside a level (no queue) the casts run on the calling thread.
 void World::RunQueuedRayCasts()
 {
-    // NOTE: the job type id of hkpRayCastQueryJob is assumed; the port's queue
-    // only needs it to be a free slot.
-    constexpr int kRayCastJobType = 3;
+    // These casts go through the port's own world query, so they get a job type of
+    // their own; hkpRayCastQueryJob's (3) takes the hkp-level commands.
+    constexpr int kRayCastJobType = hk::JobQueue::kMaxJobTypes - 1;
     constexpr int kCommandsPerJob = 64;
     struct RayCastJob {
         const World* world;

@@ -212,6 +212,9 @@ struct SpaceGraphs {
     // Graph::RescaleEdgeCosts for every graph of the layer; with `invalidate` the search
     // workspace's cache is dropped as well.
     void RescaleEdgeCosts(bool invalidate);
+    // Frees what InitLayerGraphs created: the search workspace, the region graph, the graph
+    // tree and the unindexed list (the graphs themselves are not touched).
+    void Release();
 };
 
 // ---- region connectivity (reachability) ------------------------------------------------
@@ -254,7 +257,7 @@ struct RegionGraph {
         ListNode* prev_4;
         ListNode* next_8;
     };
-    uint32_t field_0 = 0;
+    int32_t liveIslands_0 = 0;
     NodePool* pool_4;
     NodePool* poolAlias_8;  // NOTE: second pointer to the same pool
     ListNode* sentinel_C;
@@ -263,6 +266,11 @@ struct RegionGraph {
     PodArray<RegionNode*> nodes_18;  // indexed by region
     uint32_t stamp_28 = 0;
     RegionGraph();
+    RegionGraph(const RegionGraph&) = delete;
+    RegionGraph& operator=(const RegionGraph&) = delete;
+    // Frees every region with its links, and the list of recycled region ids.
+    ~RegionGraph();
+    void ReleaseNodes();
     // Node of `region`, created (without links) the first time it is asked for.
     RegionNode* NodeFor(uint32_t region);
     // Breadth-first search over the region links from `from` to `to` under `filter`. Links
@@ -447,6 +455,10 @@ struct TrackingRecord {
     uint32_t flags_48;  // bits 0..2 and 9 kept, bit 9 set
 };
 
+// Gives `seed` and every vertex reachable from it over edges that do not block (flags_48 bit
+// 3) the region id `region`; only vertices without a region yet are entered.
+void FloodFillRegion(PointNode* seed, uint32_t region);
+
 // Half-edge mesh: vertices, half-edges and faces in pooled lists, newest first, each with
 // its pool.
 struct HalfEdgeMesh {
@@ -627,12 +639,9 @@ struct BvhPointCursor {
     const BvhNode* Current() const { return *top_410; }
 };
 
-// Search radius used when a single closest area is asked for.
-// NOTE: a runtime-initialised NavPower global (0x011ACDF8 + 0x20); its value is not in the
-// binary. The port starts it at FLT_MAX (unbounded search).
+// Search radius used when a single closest area is asked for (0x011ACDF8 + 0x20: unbounded).
 extern float g_closestAreaSearchRadius;
-// NOTE: runtime-initialised NavPower constant (0x011ACDF8 + 0x18C): minimum cosine for
-// BothEndsBesideLine. The port starts it at 0 (anywhere in the half space).
+// Minimum cosine for BothEndsBesideLine (0x011ACDF8 + 0x18C: cos 110 degrees).
 extern float g_besideLineMinCosine;
 // True when both ends of `segment` lie beside the line through line[0] -> line[1] on the
 // side of dir x up: the direction from the line to each end (perpendicular to the line)

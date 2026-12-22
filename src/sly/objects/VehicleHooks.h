@@ -43,7 +43,7 @@ enum VehiclePadButton : uint32_t {
 // +0x1070.
 float PlayerPower(uint32_t player);
 void PlayerSetPower(uint32_t player, float power);
-void PlayerSetPowerCapacity(uint32_t player, float capacity);
+void PlayerSetPowerRate(uint32_t player, float rate);
 void PlayerMarkPowerUsed(uint32_t player);
 // Puts the power meter back to the defaults (0x0045C81C on the player block).
 void PlayerResetPower(uint32_t player);

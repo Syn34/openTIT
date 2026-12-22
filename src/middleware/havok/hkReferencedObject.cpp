@@ -9,6 +9,9 @@ namespace hk {
 namespace {
 ReferencedObject::LockMode s_lockMode = ReferencedObject::LockMode::None;
 
+// The process-wide reference-count lock, created on first use (on the console by the
+// singleton list hkBaseSystem::init walks).
+// @func 0x007D4648 hkReferencedObjectLock singleton creation
 std::recursive_mutex& referenceLock()
 {
     static std::recursive_mutex lock;
@@ -73,6 +76,18 @@ void ReferencedObject::removeReference() const
     }
     if (destroy)
         delete this;
+}
+
+// The lock is taken once around the whole batch.
+// @func 0x007D4C70 hkReferencedObject::addReferences
+void addReferences(const ReferencedObject* const* objects, int count, int stride)
+{
+    std::unique_lock<std::recursive_mutex> guard(referenceLock(), std::defer_lock);
+    if (s_lockMode == ReferencedObject::LockMode::Auto)
+        guard.lock();
+    const char* cursor = reinterpret_cast<const char*>(objects);
+    for (int i = 0; i < count; ++i, cursor += stride)
+        (*reinterpret_cast<const ReferencedObject* const*>(cursor))->addReferenceLockUnchecked();
 }
 
 // NOTE: the original takes the reference lock once around the whole batch;

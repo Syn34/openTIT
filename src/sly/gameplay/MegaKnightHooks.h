@@ -1,5 +1,4 @@
-// openTIT - Calls from the mega knight code into systems that are not ported
-// yet. MegaKnightHooks.cpp holds TODO stubs with safe defaults; each
+// openTIT - Calls from the mega knight code into other systems; each
 // declaration names the console function or member it stands for.
 #pragma once
 
@@ -53,11 +52,6 @@ ape::world::ApeObj* MKGeometryObject(uint32_t geomName);
 // Reference-counted view of a world object for script object variables.
 ape::ApeRefCounted* MKObjectScriptRef(ape::world::ApeObj* object);
 
-} // namespace gameplay
-} // namespace sly
-
-namespace sly {
-namespace gameplay {
 // Spline instance of the level by name (instance list 0x00F8F158).
 ape::world::ApeSplineInstance* MKFindSplineInstance(uint32_t nameHash);
 // 0x0046C3B8 on the game world: queues the cut-scene sequence `name`.
@@ -68,19 +62,11 @@ struct MKSequenceBinding {
     uint32_t value;
 };
 void MKQueueSequenceBound(uint32_t name, const MKSequenceBinding* bindings, size_t count);
-} // namespace gameplay
-} // namespace sly
-
-namespace sly {
-namespace gameplay {
 // Release of the boss's helper objects (camera controller +0x290: camera
 // mode handed back to the game camera; stamp manager +0x294 0x0030B4AC;
 // the platform is deleted by the boss itself).
 // The game camera stops using a mode it holds (GameCamera::HasTarget 0x000FC5DC
 // then 0x000FBB88 with -1).
-// Player character: its +0x17C interface, slot 3 (called when it reaches a
-// shoulder from a rope). NOTE: meaning assumed.
-void MKPlayerBeginFinishingMove(entity::Entity* player);
 // Game world +0x128214: frame time is frozen.
 bool MKFrameFrozen();
 // 0x0046C750 on the game world: sequence `name` is queued or running.
@@ -89,7 +75,7 @@ bool MKSequenceQueued(uint32_t name);
 entity::GameCamera* MKGameCamera();
 // Floor ripple: entities of class bit 0x20 caught by a raised ring (0x001FB640
 // with their position).
-void MKRippleKnock(entity::Entity* entity);
+void MKRippleKnock(entity::Entity* entity, const ape::Vec3& impulse);
 void MKCameraRemoveMode(entity::GameCamera* camera, void* mode);
 // Player targeting gadget byte +0x922 bit 3 (cleared when the boss goes).
 void MKClearPlayerTargetingFlag(entity::Entity* player);
@@ -103,10 +89,5 @@ ape::Matrix34 MKSpawnPointTransform(const Spawner* spawner);
 // Entity listener (+0xF4) virtual slot 32 (+0x80): the entity takes the
 // laser beam's hits (entity::ListenerSlot32).
 bool MKListenerTakesBeamHits(entity::Entity* target);
-} // namespace gameplay
-} // namespace sly
-
-namespace sly {
-namespace gameplay {
 } // namespace gameplay
 } // namespace sly

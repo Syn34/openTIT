@@ -12,9 +12,9 @@ void CornerToWorld(WorldCorner* out, const LocalCorner& in, const navpower::Spac
     out->position_0 = small3::TransformPoint(space.toWorld_3C, in.position_0);
     out->flag_C = in.flag_C;
     out->kind_10 = (in.kind_10 == 1 || in.kind_10 == 2) ? in.kind_10 : 0;
-    refs::ObjectWithBlock* link = in.link_14 ? in.link_14->object_30 : nullptr;
+    auto* link = in.link_14 ? const_cast<r23::LinkType*>(in.link_14->type_30) : nullptr;
     out->link_14.SetObject(link);
-    if (link) out->oneWayLink_20 = ((in.link_14->flags_2C >> 27) & 3) == 1;
+    if (link) out->oneWayLink_20 = in.link_14->DirectionMode() == 1;
     out->area_18.Set(&space, in.area_18);
 }
 
@@ -27,7 +27,7 @@ void AppendCorner(const r23::PathMarker& marker, float* distance, const small::V
     corner.flag_C = marker.word_1C == r23::kMarkerEnd;
     corner.kind_10 = marker.word_1C == r23::kMarkerLinkEntry ? 1 : (marker.word_1C == r23::kMarkerLinkExit ? 2 : 0);
     const refs::RefBlock* link = steps.data[marker.step_18].link_28;
-    corner.link_14 = link ? reinterpret_cast<const CornerLink*>(link->object_0) : nullptr;
+    corner.link_14 = link ? static_cast<const r23::LinkHalf*>(link->object_0) : nullptr;
     corner.area_18 = reinterpret_cast<spaces::Trackable*>(const_cast<area::Area*>(areas.data[marker.step_18]));
     out.PushBack(corner);
     auto length = [](const small::Vec3& a, const small::Vec3& b) {

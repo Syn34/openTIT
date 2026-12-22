@@ -24,9 +24,6 @@
 namespace navpower::r22 {
 
 
-// @func 0x00A78B98 StoredPose::ToMatrix
-void StoredPose::ToMatrix(small3::Mat44& out) const { small3::BuildTransform(out, rotation_18, position_C); }
-
 uint32_t g_systemTick = 0;
 
 // @func 0x0067FFE4 NotifyTick
@@ -75,23 +72,6 @@ async::AsyncSimThread* CreateAsyncSimThread(const async::AsyncSimThread::Config&
     return thread;
 }
 
-// @func 0x00686D8C ProjectOntoTrackedArea
-Vec3 ProjectOntoTrackedArea(const AreaTracker& tracker, const Vec3& q, bool snapOnly) {
-    const Vec3 onSegment = small3::ClosestPointOnSegment(tracker.segment_8, q);
-    const Vec3 onArea = ClosestPointOnTrackedArea(tracker, onSegment);
-    if (snapOnly) return onArea;
-    return {onArea.x + (q.x - onSegment.x), onArea.y + (q.y - onSegment.y), onArea.z + (q.z - onSegment.z)};
-}
-
-// @func 0x0060EA04 ClosestPointOnTrackedArea
-Vec3 ClosestPointOnTrackedArea(const AreaTracker& tracker, const Vec3& entry) {
-    const Vec3 pos = tracker.source_30->ExitPoint(entry);
-    const area::Area* area = tracker.areaRef_24 ? tracker.areaRef_24->area_20 : nullptr;
-    // NOTE: the original passes a null area straight on; the port keeps the position then.
-    if (!area) return pos;
-    return spatial::ClosestPointOnArea(*area, pos, nullptr);
-}
-
 void NodeStorage::Release() {
     if (chain_4) {
         chain_4->FreeChunks();
@@ -106,26 +86,6 @@ void NodeStorage::Release() {
         pool_0->Give(node);
         node = next;
     }
-}
-
-// @func 0x0065F3CC RecordNodeOwner::Release
-void RecordNodeOwner::Release() {
-    records_14.Clear();
-    nodes_4.Release();
-}
-
-// @func 0x006689C0 ChainAndNodesOwner::Release
-void ChainAndNodesOwner::Release() {
-    if (chain_C) {
-        chain_C->FreeChunks();
-        r8::Memory().Free(chain_C);
-    }
-    chain_C = nullptr;
-    if (nodes_10) {
-        nodes_10->Release();
-        r8::Memory().Free(nodes_10);
-    }
-    nodes_10 = nullptr;
 }
 
 }  // namespace navpower::r22
@@ -148,19 +108,6 @@ void DebugPrintf(const char* fmt, ...) {
     out->sink_0->Write(&g_debugChannel, buffer);
 }
 
-// @func 0x006BA5D0 RepulsionAccumulator::Add
-void RepulsionAccumulator::Add(const Vec3& direction, float scale) {
-    const uint32_t mode = owner_4->tune_4->repulsionConstraintMode_9C;
-    if (mode == 0) return;
-    Vec3 v{direction.x * scale, direction.y * scale, direction.z * scale};
-    const Vec3 n = mode == 1 ? r13::AxisDirection(small2::GetCurrentContextWord()) : normal_28;
-    if (n.x != 0.0f || n.y != 0.0f || n.z != 0.0f) {
-        const float d = v.x * n.x + v.y * n.y + v.z * n.z;
-        v = Vec3{v.x - n.x * d, v.y - n.y * d, v.z - n.z * d};
-    }
-    sum_C = Vec3{sum_C.x + v.x, sum_C.y + v.y, sum_C.z + v.z};
-}
-
 // @func 0x00A7B0BC SmallArrayBase::Reserve
 // NOTE: the original allocates through the thread's memory router (+0x2C); the port uses
 // the router's heap allocator.
@@ -179,40 +126,27 @@ void SmallArrayBase::Grow(int32_t elemSize) { Reserve(size_4 ? size_4 * 2 : 1, e
 
 uint32_t g_nextLinkReservationId = 0;
 
-namespace {
-// The custom link as the reservation sees it: replay id at +0x5C, usage record at +0x60.
-struct ReservedLinkView : refs::ObjectWithBlock {
-    uint8_t pad_8[0x5C - 0x8];
-    uint32_t replayId_5C;
-    LinkUsage* usage_60;
-};
-}  // namespace
-
 // @func 0x006C07EC LinkReservation::LinkReservation
-LinkReservation::LinkReservation(refs::ObjectWithBlock* link, bool silent) {
+LinkReservation::LinkReservation(r23::LinkType* link, bool silent) {
     refs::RefPtr ref{nullptr};
     ref.InitFromObject(link);
     link_8 = ref.block;
     released_C = silent;
     replayId_10 = g_nextLinkReservationId++;
     if (!link) return;
-    auto* view = reinterpret_cast<ReservedLinkView*>(link);
-    if (!silent) replay::LogCreateLinkReservation(view->replayId_5C, replayId_10);
-    // The usage record (vtable 0x00F2C950) is created on first use.
-    r13::EnsureLazyPair(reinterpret_cast<r13::LazyPairOwner*>(link));
-    ++view->usage_60->reservations_8;
+    if (!silent) replay::LogCreateLinkReservation(link->replayId_5C, replayId_10);
+    ++link->Usage().reservations_8;
 }
 
 // @func 0x006A97D8 UseCustomLink
-void UseCustomLink(refs::RefPtr& slot, refs::ObjectWithBlock* link) {
+void UseCustomLink(refs::RefPtr& slot, r23::LinkType* link) {
     if (!link) return;
     if (slot.block && slot.block->object_0) {
-        auto* previous = reinterpret_cast<ReservedLinkView*>(slot.block->object_0);
-        if (previous->usage_60 && previous->usage_60->users_4 > 0) --previous->usage_60->users_4;
+        r23::LinkUsage* previous = static_cast<r23::LinkType*>(slot.block->object_0)->usage_60;
+        if (previous && previous->users_4 > 0) --previous->users_4;
     }
-    r13::EnsureLazyPair(reinterpret_cast<r13::LazyPairOwner*>(link));
     slot.SetObject(link);  // NOTE: inline in the original, without the lock
-    ++reinterpret_cast<ReservedLinkView*>(link)->usage_60->users_4;
+    ++link->Usage().users_4;
 }
 
 // @func 0x006C23D8 LinkReservation::~LinkReservation
@@ -220,17 +154,17 @@ void UseCustomLink(refs::RefPtr& slot, refs::ObjectWithBlock* link) {
 LinkReservation::~LinkReservation() {
     if (!released_C) replay::LogDestroyLinkReservation(replayId_10);
     refs::RefBlock* block = link_8;
-    // NOTE: the referenced object is a custom link; its usage record sits at +0x60.
-    auto* link = block ? static_cast<ReservableLink*>(block->object_0) : nullptr;
+    if (!block) return;
+    const auto* link = static_cast<const r23::LinkType*>(block->object_0);
     if (link && link->usage_60) --link->usage_60->reservations_8;
-    if (block) refs::DropReference(block);
+    refs::DropReference(block);
     link_8 = nullptr;
 }
 
 const int32_t* g_componentSlots = nullptr;
 
 // @func 0x00676C64 ResourceHandlerTable::Register
-bool ResourceHandlerTable::Register(uint32_t key, Handler handler, const void* versionCheck, const void* remove) {
+bool ResourceHandlerTable::Register(uint32_t key, Handler handler, RemoveHandler remove, VersionCheck isSupported) {
     for (int32_t i = 0; i < count_4; ++i)
         if (entries_0[i].key == key) return false;
     if (count_4 == capacity_8) {
@@ -241,7 +175,7 @@ bool ResourceHandlerTable::Register(uint32_t key, Handler handler, const void* v
         entries_0 = grown;
         capacity_8 = capacity;
     }
-    entries_0[count_4++] = {key, handler, versionCheck, remove};
+    entries_0[count_4++] = {key, handler, remove, isSupported};
     return true;
 }
 
@@ -257,25 +191,6 @@ bool ResourceHandlerTable::AddResource(void* resource, uint32_t key, void* arg0,
     else
         async::ReportError("AddResource(): component \"%s\" has not been registered!\n", name);
     return false;
-}
-
-// @func 0x006752E0 OwnedObjectList::RemoveFirstUnkept
-void OwnedObjectList::RemoveFirstUnkept() {
-    Entry* const end = entries_4 + count_8;
-    Entry* hit = entries_4;
-    while (hit != end && hit->kept) ++hit;
-    if (hit == end) return;
-    delete hit->object;
-    for (Entry* e = hit; e + 1 < end; ++e) *e = e[1];
-    --count_8;
-}
-
-// @func 0x00A78ED0 PoseWithRotation78::ToMatrix
-void PoseWithRotation78::ToMatrix(small3::Mat44& out) const {
-    small3::BuildTransform(out, rotation_78, Vec3{0.0f, 0.0f, 0.0f});
-    out.m[3][0] = position_60.x;
-    out.m[3][1] = position_60.y;
-    out.m[3][2] = position_60.z;
 }
 
 ProfileSlotRegistry g_profileSlots;
@@ -346,27 +261,6 @@ void FrameProfiler::Report(small3::TextSink& out) {
     ++frames_C;
 }
 
-// @func 0x0068E0A0 VelocityFilter::SetDesired
-void VelocityFilter::SetDesired(const Vec3& velocity) {
-    Vec3 v = velocity;
-    const r18::EdgeContact& c = owner_4->contact_10;
-    if (c.proxy_10 && c.proxy_10->target) {
-        const Vec3& up = c.up_14;
-        const float along = v.x * up.x + v.y * up.y + v.z * up.z;
-        v = Vec3{v.x - up.x * along, v.y - up.y * along, v.z - up.z * along};
-        if (c.kind_28 == 1) {
-            const Vec3 n = c.OutwardNormal();
-            const float out = n.x * v.x + n.y * v.y + n.z * v.z;
-            if (out > 0.0f) v = Vec3{v.x - n.x * out, v.y - n.y * out, v.z - n.z * out};
-        }
-    }
-    desired_158 = v;
-    hasHistory_16C = true;
-    history_170[historyIndex_168] = v;
-    if (++historyIndex_168 > 1) historyIndex_168 = 0;
-}
-
-// @func 0x006C2B1C PositionTrail::Add
 // @func 0x006C263C PositionTrail::Draw
 void PositionTrail::Draw(const small3::Mat44& frame, const debugdraw::Colour& colour) const {
     if (head_2EE0 == -1) return;
@@ -378,6 +272,7 @@ void PositionTrail::Draw(const small3::Mat44& frame, const debugdraw::Colour& co
     }
 }
 
+// @func 0x006C2B1C PositionTrail::Add
 void PositionTrail::Add(const Vec3& p) {
     int32_t slot;
     if (head_2EE0 == -1) {
@@ -414,9 +309,6 @@ void SnapIntoClosestArea(spatial::SpaceGraphs& layer, Vec3* point, float radius)
     const float step = std::min(small2::GetCurrentContextValue() * 0.001f, len) / len;
     *point = Vec3{onArea.x + toCentre.x * step, onArea.y + toCentre.y * step, onArea.z + toCentre.z * step};
 }
-
-// @func 0x00A76C60 DebugPrint
-void DebugPrint(const char* text) { DebugPrintf("%s", text); }
 
 bool g_printStats = false;
 
@@ -563,7 +455,7 @@ bool PlayNavigatorSetDebugName(RecordReader& r) {
     const uint32_t id = ReadReplayId(r);
     char name[256] = {};
     r.ReadString("debugName", name, nullptr);
-    if (auto* nav = FindObject<tune::Navigator>(g_navigatorReplayIds, id)) nav->SetDebugName(name);
+    if (auto* nav = FindObject<r23::NavigatorGoal>(g_navigatorReplayIds, id)) r23::NavigatorSetDebugName(nav, name);
     return true;
 }
 
@@ -795,8 +687,8 @@ bool PlayNavigatorSetGoalPos(RecordReader& r) {
     r.ReadVec3("goalPos", &goal);
     spaces::AreaRef area;
     ReadAreaHandle(r, area);
-    if (auto* nav = FindObject<tune::Navigator>(g_navigatorReplayIds, uint32_t(id)))
-        r23::NavigatorSetGoalPos(reinterpret_cast<r23::NavigatorGoal*>(nav), goal, &area);
+    if (auto* nav = FindObject<r23::NavigatorGoal>(g_navigatorReplayIds, uint32_t(id)))
+        r23::NavigatorSetGoalPos(nav, goal, &area);
     area.Clear();
     return true;
 }
@@ -810,8 +702,8 @@ bool PlayNavigatorSetPos(RecordReader& r) {
     spaces::AreaRef area;
     ReadAreaHandle(r, area);
     // NOTE: the original calls on with a null navigator when the id is unknown.
-    if (auto* nav = FindObject<tune::Navigator>(g_navigatorReplayIds, uint32_t(id)))
-        r23::NavigatorSetPos(reinterpret_cast<r23::NavigatorGoal*>(nav), pos, &area);
+    if (auto* nav = FindObject<r23::NavigatorGoal>(g_navigatorReplayIds, uint32_t(id)))
+        r23::NavigatorSetPos(nav, pos, &area);
     area.Clear();
     return true;
 }
@@ -907,8 +799,8 @@ bool PlayNavigatorCalculateNextNCorners(RecordReader& r) {
     r.ReadInt("maxNumCorners", &maxNumCorners);
     std::vector<r26::WorldCorner> corners(size_t(std::max(maxNumCorners, 0)));
     // NOTE: the original runs the query with a null navigator when the id is unknown.
-    if (auto* nav = FindObject<tune::Navigator>(g_navigatorReplayIds, uint32_t(id)))
-        r23::NavigatorCalculateNextNCorners(reinterpret_cast<r23::NavigatorGoal*>(nav), &spec, maxNumCorners,
+    if (auto* nav = FindObject<r23::NavigatorGoal>(g_navigatorReplayIds, uint32_t(id)))
+        r23::NavigatorCalculateNextNCorners(nav, &spec, maxNumCorners,
                                             corners.data());
     for (r26::WorldCorner& c : corners) {
         c.link_14.Release();
@@ -925,7 +817,7 @@ bool PlayCreateLinkReservation(RecordReader& r) {
     refs::RefTarget* link = r23::FindReplayObject(linkId);
     if (!link) return true;
     void* storage = r8::Memory().Allocate(sizeof(r22::LinkReservation), r8::g_quadCategory);
-    auto* reservation = new (storage) r22::LinkReservation(reinterpret_cast<refs::ObjectWithBlock*>(link), true);
+    auto* reservation = new (storage) r22::LinkReservation(static_cast<r23::LinkType*>(link), true);
     if (g_linkReservationReplayIds) g_linkReservationReplayIds->Set(uint32_t(reservationId), reservation);
     return true;
 }
@@ -941,8 +833,8 @@ bool PlayNavigatorGetPosAlongPath(RecordReader& r) {
     r.EndStruct();
     r23::PosAlongPathResult result{};
     // NOTE: the original runs the query with a null navigator when the id is unknown.
-    if (auto* nav = FindObject<tune::Navigator>(g_navigatorReplayIds, uint32_t(id)))
-        r23::NavigatorGetPosAlongPath(reinterpret_cast<r23::NavigatorGoal*>(nav), &spec, &result);
+    if (auto* nav = FindObject<r23::NavigatorGoal>(g_navigatorReplayIds, uint32_t(id)))
+        r23::NavigatorGetPosAlongPath(nav, &spec, &result);
     result.link_1C.Release();
     result.area_10.Clear();
     return true;
@@ -955,11 +847,230 @@ bool PlayNavigatorSetTune(RecordReader& r) {
     NavigatorTune tune;
     r18::InitNavigatorTune(&tune);
     ReadNavigatorTune(r, tune);
-    if (auto* nav = FindObject<tune::Navigator>(g_navigatorReplayIds, uint32_t(id))) tune::NavigatorSetTune(nav, &tune);
+    if (auto* nav = FindObject<r23::NavigatorGoal>(g_navigatorReplayIds, uint32_t(id))) r23::NavigatorSetTune(nav, &tune);
     return true;
 }
 
 }  // namespace navpower::replay
+
+namespace navpower::r23 {
+
+// @func 0x006B55E0 DecodeMoverRecord
+// Replays one logged mover command (category kCategoryMover); `out` receives the ground probe
+// record of type 0x2C. Commands naming an unknown mover are read and skipped.
+bool DecodeMoverRecord(uint16_t type, uint32_t, replay::ReplaySource* source, void* out) {
+    using namespace navpower::replay;
+    RecordReader& r = *source;
+    auto mover = [](uint32_t id) { return FindObject<Mover>(g_moverReplayIds, id); };
+    auto readBool = [&](const char* name) {
+        bool value = false;
+        r.ReadBool(name, &value);
+        return value;
+    };
+    auto readFloat = [&](const char* name) {
+        float value = 0;
+        r.ReadFloat(name, &value);
+        return value;
+    };
+    auto readVec3 = [&](const char* name) {
+        Vec3 value{};
+        r.ReadVec3(name, &value);
+        return value;
+    };
+    auto readQuat = [&](const char* name) {
+        Rotation rot{};
+        r.ReadRotation(name, &rot);
+        // NOTE: logged in the same memory order the mover API takes it.
+        small3::QuatWxyz q;
+        std::memcpy(&q, &rot, sizeof q);
+        return q;
+    };
+    auto gotoPos = [&](bool async) {
+        const uint32_t id = ReadReplayId(r);
+        const Vec3 goal = readVec3("goalPos");
+        GotoPosSpec spec{small2::GetCurrentContextValue() * 2.0f, 0.0f, true, false, false, {0, 0, 0}};
+        ReadGotoPosSpec(r, spec);
+        const bool forceUpdate = readBool("forceUpdate");
+        if (Mover* m = mover(id)) (async ? MoverGotoPosAsync : MoverGotoPos)(m, &goal, &spec, forceUpdate);
+        return true;
+    };
+
+    switch (type) {
+    case 0: return PlayCreateMover(r);
+    case 1: {
+        const uint32_t id = ReadReplayId(r);
+        if (Mover* m = mover(id)) DestroyMover(m);
+        if (g_moverReplayIds) g_moverReplayIds->Remove(id);
+        return true;
+    }
+    case 2: return gotoPos(false);
+    case 3: return gotoPos(true);
+    case 4: return PlayMoverStop(r);
+    case 5: return PlayMoverMoveInDirection(r);
+    case 6: {
+        const uint32_t id = ReadReplayId(r);
+        const bool enable = readBool("bEnable");
+        if (Mover* m = mover(id)) m->ForceUseOfClientMotion(enable);
+        return true;
+    }
+    case 7: {
+        const uint32_t id = ReadReplayId(r);
+        const bool enable = readBool("bEnable");
+        if (Mover* m = mover(id)) m->SetClientMotionSkidTurnAllowed(enable);
+        return true;
+    }
+    case 8: api::ForceSnapToNavgraphForCreateAndTeleport(readBool("bEnable")); return true;
+    case 9: return PlayMoverFollowMover(r);
+    case 10:
+    case 11: {
+        const uint32_t id = ReadReplayId(r);
+        const bool freeze = readBool("freeze");
+        if (Mover* m = mover(id)) type == 10 ? m->Freeze(freeze) : m->FreezeTranslation(freeze);
+        return true;
+    }
+    case 12:
+    case 15: {
+        const uint32_t id = ReadReplayId(r);
+        const bool enable = readBool("enable");
+        if (Mover* m = mover(id)) {
+            if (type == 12)
+                MoverEnablePuppetMode(m, enable);
+            else
+                MoverEnableCustomLinkMode(m, enable);
+        }
+        return true;
+    }
+    case 13:
+    case 16: {
+        const uint32_t id = ReadReplayId(r);
+        const Vec3 pos = readVec3("pos");
+        if (Mover* m = mover(id)) type == 13 ? m->SetPuppetPos(pos) : m->SetCustomLinkPos(pos);
+        return true;
+    }
+    case 14:
+    case 17: {
+        const uint32_t id = ReadReplayId(r);
+        const small3::QuatWxyz rot = readQuat("rot");
+        if (Mover* m = mover(id)) type == 14 ? m->SetPuppetRot(rot) : m->SetCustomLinkRot(rot);
+        return true;
+    }
+    case 18: return PlayMoverSwapToDefaultJump(r);
+    case 19:
+    case 20: {
+        const uint32_t id = ReadReplayId(r);
+        if (Mover* m = mover(id)) type == 19 ? m->OrientInDirectionOfTravel() : m->OrientStrictlyInDirectionOfTravel();
+        return true;
+    }
+    case 21: {
+        const uint32_t id = ReadReplayId(r);
+        const Vec3 target = readVec3("targetPos");
+        if (Mover* m = mover(id)) m->OrientTowardsTargetPos(target);
+        return true;
+    }
+    case 22: {
+        const uint32_t id = ReadReplayId(r);
+        const Vec3 dir = readVec3("dir");
+        if (Mover* m = mover(id)) m->OrientInDirection(dir);
+        return true;
+    }
+    case 23: return PlayMoverSetTune(r);
+    case 24: {
+        const uint32_t id = ReadReplayId(r);
+        const float speed = readFloat("speedX");
+        if (Mover* m = mover(id)) m->SetSpeedX(speed);
+        return true;
+    }
+    case 25: {
+        const uint32_t id = ReadReplayId(r);
+        const float slowTime = readFloat("slowTime");
+        if (Mover* m = mover(id)) m->SetSlowTime(slowTime);
+        return true;
+    }
+    case 26: {
+        const uint32_t id = ReadReplayId(r);
+        uint32_t flock = 0;
+        r.ReadU32("flockID", &flock, 0);
+        if (Mover* m = mover(id)) m->SetFlockID(flock);
+        return true;
+    }
+    case 27: {
+        const uint32_t id = ReadReplayId(r);
+        const Vec3 force = readVec3("force");
+        if (Mover* m = mover(id)) m->SetExternalForce(force);
+        return true;
+    }
+    // Queries: the logged answer is read past and the query asked again.
+    case 28: {
+        const uint32_t id = ReadReplayId(r);
+        readBool("reachedGoal");
+        if (Mover* m = mover(id)) MoverReachedGoal(m);
+        return true;
+    }
+    case 29: {
+        const uint32_t id = ReadReplayId(r);
+        readBool("isWaitingAtLink");
+        if (Mover* m = mover(id)) m->IsWaitingAtLink(nullptr);
+        return true;
+    }
+    case 30: {
+        const uint32_t id = ReadReplayId(r);
+        readBool("isBlockedByRepulsor");
+        if (Mover* m = mover(id)) m->IsBlockedByRepulsor();
+        return true;
+    }
+    case 31: {
+        const uint32_t id = ReadReplayId(r);
+        const Vec3 pos = readVec3("pos");
+        if (Mover* m = mover(id)) m->GetClosestReachablePos(pos);
+        return true;
+    }
+    case 32: return PlayMoverGetClosestReachablePos(r);
+    case 33: return PlayMoverCalculateNextNCorners(r);
+    case 34: {
+        const uint32_t id = ReadReplayId(r);
+        if (Mover* m = mover(id)) MoverCalculatePathDistanceToGoal(m);
+        return true;
+    }
+    case 35: return PlayMoverTeleport(r);
+    case 36: return PlayMoverTeleportToSpace(r);
+    case 37: {
+        const uint32_t id = ReadReplayId(r);
+        const bool enable = readBool("enable");
+        if (Mover* m = mover(id)) MoverEnableRepulsor(m, enable);
+        return true;
+    }
+    case 38: return PlayMoverTurnToEnd(r);
+    case 39: {  // debug flags: read and ignored
+        ReadReplayId(r);
+        ReadReplayId(r, "debugFlags");
+        return true;
+    }
+    case 40: {
+        const uint32_t id = ReadReplayId(r);
+        float rgba[4] = {};
+        r.ReadColor("color", reinterpret_cast<Color*>(rgba));
+        if (Mover* m = mover(id)) m->OverrideColor(rgba);
+        return true;
+    }
+    case 41: return PlayMoverSetDebugName(r);
+    case 42: return PlayMoverGetDesiredMotion(r);
+    case 43: return PlayMoverApplyClientMotion(r);
+    case 44: {  // ground probe result, handed to the probe that asked (ReadGroundProbeRecord)
+        GroundProbeRecord record;
+        record.replayId = ReadReplayId(r);
+        record.collided = readBool("collided");
+        record.height = readFloat("height");
+        if (out) *static_cast<GroundProbeRecord*>(out) = record;
+        return true;
+    }
+    case 45: api::EnableDistributedSteeringUpdates(readBool("enable")); return true;
+    case 46: return PlayMoverReplayPosRecords(r);
+    case 47: return PlayMoverSystemParams(r);
+    default: return false;
+    }
+}
+
+}  // namespace navpower::r23
 
 namespace navpower::replay {
 namespace {
@@ -992,7 +1103,7 @@ bool DecodeNavigatorRecord(uint16_t type, uint32_t, replay::ReplaySource* source
     case 0: return PlayCreateNavigator(r);
     case 1: {
         const int32_t id = ReadIntId(r, "replayID");
-        if (NavigatorGoal* nav = FindNavigator(id)) spaces::DestroyNavigator(reinterpret_cast<spaces::NavigatorObject*>(nav));
+        if (NavigatorGoal* nav = FindNavigator(id)) spaces::DestroyNavigator(nav);
         if (g_navigatorReplayIds) g_navigatorReplayIds->Remove(uint32_t(id));
         return true;
     }
@@ -1011,7 +1122,7 @@ bool DecodeNavigatorRecord(uint16_t type, uint32_t, replay::ReplaySource* source
     case 10: return PlayNavigatorGetPosInDirection(r);
     case 11:
         if (NavigatorGoal* nav = FindNavigator(ReadIntId(r, "replayID")))
-            tune::NavigatorClearCachedData(reinterpret_cast<tune::Navigator*>(nav));
+            NavigatorClearCachedData(nav);
         return true;
     case 12: return PlayNavigatorCalculateWedges(r);
     case 13: return PlayNavigatorSetDebugName(r);

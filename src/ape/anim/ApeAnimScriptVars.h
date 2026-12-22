@@ -120,28 +120,26 @@ public:
     uint32_t GetDefHash() const { return m_defHash; }
     ApeRefCounted* GetObject() const { return m_object; }
     void SetObject(ApeRefCounted* object) { AssignRef(m_object, object); }
-    // The scene object (world object) the variable refers to. NOTE: on the
-    // console both kinds of object share the one pointer (+0x1C); the port
-    // keeps world objects (ape::world::ApeObj, counted through their own
-    // AddRef/Release) beside the engine reference.
-    world::ApeObj* GetSceneObject() const { return m_sceneObject; }
+    // The same reference as the world object it is (null for anything else).
+    world::ApeObj* GetSceneObject() const;
     void SetSceneObject(world::ApeObj* object);
     // Takes over the referenced object and its names from `other`.
     void CopyReference(const ApeAnimScriptObjectVar& other);
     void SetNotifyObject(bool notify) { m_notifyObject = notify; }
-    uint32_t GetField24() const { return m_field24; }
-    void SetField24(uint32_t value) { m_field24 = value; }
+    // Animation controller (sly::anim::AnimController) of the object, set by
+    // the game code that binds it; not counted.
+    void* GetAnimController() const { return m_animController; }
+    void SetAnimController(void* controller) { m_animController = controller; }
 
 private:
     uint32_t m_objectName = 0;      // "val" (hash) or int 0x38939B8F
     uint32_t m_defHash = 0;         // "def" (hash) or "defHash" (int)
-    ApeRefCounted* m_object = nullptr;
-    world::ApeObj* m_sceneObject = nullptr;   // counted reference
+    ApeRefCounted* m_object = nullptr;   // +0x1C counted reference to a world object
     // NOTE: attribute 0x80B914A7 (default true). When set, the object is told
     // when the owning instance dies.
     bool m_notifyObject = true;
     bool m_field21 = false;
-    uint32_t m_field24 = 0;          // NOTE: set by code outside this module
+    void* m_animController = nullptr;   // +0x24
 };
 
 class ApeAnimScriptVec3Var : public ApeAnimScriptVar {
@@ -338,5 +336,10 @@ struct AnimScriptVarHooks {
     float (*getScriptClock)() = nullptr;
 };
 AnimScriptVarHooks& GetAnimScriptVarHooks();
+
+// Fills the hooks of the script module (AnimScriptHooks, AnimScriptVarHooks,
+// AnimScriptObjectHooks) with the engine's world objects, GUI and frame clock
+// (ApeAnimScriptWorld.cpp); RegisterBuiltins() calls it.
+void InstallAnimScriptWorldHooks();
 
 } // namespace ape

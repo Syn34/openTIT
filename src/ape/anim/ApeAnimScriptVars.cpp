@@ -167,17 +167,17 @@ ApeAnimScriptObjectVar::~ApeAnimScriptObjectVar()
 {
     if (m_object)
         m_object->Release();
-    SetSceneObject(nullptr);
+}
+
+world::ApeObj* ApeAnimScriptObjectVar::GetSceneObject() const
+{
+    return dynamic_cast<world::ApeObj*>(m_object);
 }
 
 // @func 0x0074C8B4 ApeAnimScriptObjectVar::SetSceneObject
 void ApeAnimScriptObjectVar::SetSceneObject(world::ApeObj* object)
 {
-    if (object)
-        object->AddRef();
-    if (m_sceneObject)
-        m_sceneObject->Release();
-    m_sceneObject = object;
+    SetObject(object);
 }
 
 // @func 0x004BF034 ApeAnimScriptObjectVar::Clone
@@ -186,10 +186,9 @@ ApeAnimScriptVar* ApeAnimScriptObjectVar::Clone() const
     auto* copy = new ApeAnimScriptObjectVar();
     copy->m_objectName = m_objectName;
     copy->m_defHash = m_defHash;
-    // NOTE: the pointer is copied without taking a reference; it is replaced
-    // by a counted one below when a global of the same name exists.
-    copy->m_object = m_object;
-    copy->SetSceneObject(m_sceneObject);
+    // NOTE: the console copies the pointer without taking a reference although
+    // the copy releases it; the port counts it.
+    copy->SetObject(m_object);
     copy->m_nameHash = m_nameHash;
     copy->m_notifyObject = m_notifyObject;
 
@@ -251,10 +250,9 @@ ApeAnimScriptVar* ApeAnimScriptObjectVar::Create(xml::XmlElement* element) const
 
 void ApeAnimScriptObjectVar::CopyReference(const ApeAnimScriptObjectVar& other)
 {
-    m_field24 = other.m_field24;
+    m_animController = other.m_animController;
     m_objectName = other.m_objectName;
     SetObject(other.m_object);
-    SetSceneObject(other.m_sceneObject);
     m_defHash = other.m_defHash;
 }
 

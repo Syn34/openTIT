@@ -51,18 +51,14 @@ uint32_t DivideAligned128(uint32_t a, uint32_t b) { return (a / b) & ~0x7Fu; }
 
 // @func 0x007053A4 LapCursors::AdvanceWrite
 void LapCursors::AdvanceWrite() {
-    if (++writeSlot >= count) {
-        writeSlot = 0;
-        ++writeLap;
-    }
+    if (++writeSlot >= count) writeSlot = 0;
+    ++writeLap;
 }
 
 // @func 0x0070540C LapCursors::AdvanceRead
 void LapCursors::AdvanceRead() {
-    if (++readSlot >= count) {
-        readSlot = 0;
-        ++readLap;
-    }
+    if (++readSlot >= count) readSlot = 0;
+    ++readLap;
 }
 
 // @func 0x00705260 LapCursors::LapsAhead

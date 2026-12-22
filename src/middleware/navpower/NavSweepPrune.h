@@ -6,9 +6,9 @@
 #include <cstdint>
 
 #include "middleware/navpower/NavRefs.h"
+#include "middleware/navpower/NavSpace.h"
 #include "middleware/navpower/NavSpatial.h"
 
-namespace navpower { struct Space; }
 namespace navpower::r23 { struct NavigatorGoal; struct OwnedObject; struct WeakProxy; }
 
 namespace navpower::sap {
@@ -55,6 +55,17 @@ void UpdateBox(Axes& axes, Endpoint* const* ends, const float* bounds);
 // and fixing every moved endpoint's back-pointer in its box.
 void InsertEndpoints(Axes& axes, int axis, int32_t minPos, int32_t maxPos);
 
+// How a body lets itself be pushed, as its client reports it.
+enum Pushable : uint32_t {
+    kNotPushed = 0,         // stands its ground
+    kPushedAlongAxis = 1,   // only along BodyState::axis
+    kPushedFreely = 2,
+};
+struct BodyState {
+    uint32_t pushable = kNotPushed;
+    small::Vec3 axis{};  // unit direction, for kPushedAlongAxis
+};
+
 struct Body;
 // Appends every tracked box overlapping `bounds` (min xyz, max xyz) on all three axes.
 void FindOverlappingBoxes(const Axes& axes, const float* bounds, spatial::PodArray<Box*>& out);
@@ -91,9 +102,9 @@ struct Body : refs::DetachingHolder {
     r23::WeakProxy* area_50 = nullptr;  // weak reference to the nav area the body is on
     Box* box_54 = nullptr;
     const void* handle_58;         // client handle of the owner (the mover's handle base), may be null
-    bool flag_5C = false;
+    bool pushed_5C = false;        // moved by the last constraint solve
     // Client hooks (all take the user data at +0x6C): state query, motion, position.
-    void (*state_60)(void* user, uint32_t* out) = nullptr;
+    void (*state_60)(void* user, BodyState* out) = nullptr;
     // Client motion: called with the user data, the velocity and the time step.
     // NOTE: the original also passes an (unused) scratch pointer.
     void (*move_64)(void* user, const small::Vec3& velocity, float dt) = nullptr;
@@ -106,7 +117,7 @@ struct Body : refs::DetachingHolder {
     // Appends the bodies whose boxes overlap this one's (only those this body's identity
     // blocks, when `blockingOnly`).
     void CollectOverlaps(spatial::PodArray<Body*>& out, bool blockingOnly) const;
-    void QueryState(uint32_t* out) const;  // client state, else 0
+    void QueryState(BodyState* out) const;  // client state, else not pushed
     // Puts the body at `pos` and updates its box in the broadphase.
     void SetPosition(const small::Vec3& pos);
     // Moves the body by velocity * dt (or lets the client callback do it).
@@ -114,13 +125,12 @@ struct Body : refs::DetachingHolder {
     void UpdateBroadphase();
 };
 
-// One body of a contact: its radius, client state (2 until queried), share of the push
+// One body of a contact: its radius, client state (free until queried), share of the push
 // it takes and its position at the time.
 struct ContactSide {
     Body* body_0;
     float radius_4;
-    uint32_t state_8;
-    uint8_t pad_C[0x18 - 0xC];
+    BodyState state_8;
     float weight_18;
     small::Vec3 position_1C;
 };
@@ -150,9 +160,9 @@ struct CrowdingBalancer {
     void Update(float dt);
 };
 
-struct SpaceNavigators {
+struct SpaceNavigators final : SpaceModule {
     explicit SpaceNavigators(Space* space);
-    virtual ~SpaceNavigators();
+    ~SpaceNavigators() override;
     static void operator delete(void* p);
 
     Space* space_4;
@@ -160,27 +170,36 @@ struct SpaceNavigators {
     spatial::PodArray<Body*> bodies_18{};  // live bodies of the space (destroyed with it)
     void RegisterBody(Body* body);
     void UnregisterBody(Body* body);
+    void RegisterNavigator(r23::NavigatorGoal* navigator);
+    void UnregisterNavigator(r23::NavigatorGoal* navigator);
     CrowdingBalancer* broadphase_28 = nullptr;
-    // Vtable slot 5: rebalances the bodies' reach. NOTE: not virtual in the port.
-    // @func 0x006CA328 SpaceNavigators::Update
-    void Update(float dt) { broadphase_28->Update(dt); }
-    // Vtable slot 3: every navigator of the space updates its velocity for `dt` seconds.
+    // Rebalances the bodies' reach.
+    // @func 0x006CA328 SpaceNavigators::PreSimulate
+    void PreSimulate(float dt) override { broadphase_28->Update(dt); }
+    // Every navigator of the space updates its velocity for `dt` seconds.
     // With the navigator module's constraint solver on (and dt non-zero) the bodies are
-    // first relaxed against each other. NOTE: that solver (0x006D3750, 3.5 KB) is not
-    // ported; the port skips it.
-    void UpdateVelocities(float dt);
+    // first relaxed against each other (SeparateBodies).
+    void Simulate(float dt) override;
 
     // Debug drawing of the space's bodies: radius and cushion circles of every body (when
     // the navigator module's draw-repulsors flag is set) and the broadphase boxes (when
     // debugdraw::g_drawBroadphaseBoxes is set).
     void DrawBodies() const;
-    // Vtable slot 4: DrawBodies, then every navigator's debug drawing.
-    void DebugDraw() const;
+    // DrawBodies, then every navigator's debug drawing.
+    void DebugDraw(const r13::PlaneRegion& view) override;
+    // @func 0x00A796E0 SpaceNavigators::OwnerSpace
+    const Space* OwnerSpace() const override { return space_4; }
 };
 
 // Keeps the body of `side` within `maxDistance` of the side's position, pulling it in
 // along the line between them.
 void ApplyLeash(ContactSide& side, float maxDistance);
+
+// Pushes overlapping bodies apart: every body is paired with up to five of the later bodies
+// that press on it the most (at least one of the two must be free to give way, and block the
+// other), then all pairs are relaxed up to five times. A body never ends
+// further than dt / 4 from where it was. NOTE: name inferred.
+void SeparateBodies(const spatial::PodArray<Body*>& bodies, float dt);
 
 }  // namespace navpower::sap
 

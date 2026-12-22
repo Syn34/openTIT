@@ -1,29 +1,63 @@
-// openTIT - Vehicle hooks (TODO stubs, see VehicleHooks.h).
+// openTIT - The vehicles' calls into other systems (see VehicleHooks.h).
 #include "sly/components/AnimComponent.h"
 #include "sly/components/WeaponComponent.h"
 #include "sly/components/TargetingComponent.h"
 #include "sly/objects/VehicleHooks.h"
+#include "agl/AglRenderTarget.h"
+#include "sly/components/CombatComponent.h"
+#include "sly/components/FxComponent.h"
+#include "sly/game/AppRuntime.h"
+#include "sly/game/ObjectHelpers.h"
+#include "sly/game/SlyGame.h"
 
 namespace sly {
 namespace objects {
 
-bool VehicleComponent03Blocks(entity::EntityComponent*) { return false; }
-void VehiclePlayClip(entity::Entity*, uint32_t) {}
+bool VehicleComponent03Blocks(entity::EntityComponent* component)
+{
+    return (static_cast<const components::CombatComponent*>(component)->field_28 & 0x1000u) != 0;
+}
+void VehiclePlayClip(entity::Entity* entity, uint32_t clipHash)
+{
+    if (auto* anim = static_cast<components::AnimComponent*>(entity->GetCharacterComponent()))
+        anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, clipHash, 0, false, -1);
+    else
+        entity->PlayClipByHash(1.0f, 0.25f, 0.0f, clipHash, 0, false);
+}
 
-uint32_t PlayerPadIndex(uint32_t player) { return player; }
-uint32_t PadButtons(uint32_t pad) { (void)pad; return 0; }
-float PadAxis(uint32_t pad, int axis) { (void)pad; (void)axis; return 0.0f; }
-float PlayerPower(uint32_t player) { (void)player; return 0.0f; }
-void PlayerSetPower(uint32_t player, float power) { (void)player; (void)power; }
-void PlayerSetPowerCapacity(uint32_t player, float capacity) { (void)player; (void)capacity; }
-void PlayerMarkPowerUsed(uint32_t player) { (void)player; }
-void PlayerResetPower(uint32_t player) { (void)player; }
+uint32_t PlayerPadIndex(uint32_t player) { return g_game ? g_game->Player(int(player)).padIndex : player; }
+uint32_t PadButtons(uint32_t pad) { return GetAppRuntime().players[pad].inputFlags; }
+float PadAxis(uint32_t pad, int axis) { return GetAppRuntime().players[pad].GetAnalog(uint32_t(axis)); }
+float PlayerPower(uint32_t player) { return g_game ? g_game->Player(int(player)).meter : 0.0f; }
+void PlayerSetPower(uint32_t player, float power)
+{
+    if (g_game)
+        g_game->Player(int(player)).meter = power;
+}
+void PlayerSetPowerRate(uint32_t player, float rate)
+{
+    if (g_game)
+        g_game->Player(int(player)).meterRate = rate;
+}
+void PlayerMarkPowerUsed(uint32_t player)
+{
+    if (g_game)
+        g_game->Player(int(player)).flags |= GamePlayer::kFlag_MeterHold;
+}
+void PlayerResetPower(uint32_t player)
+{
+    if (g_game)
+        g_game->Player(int(player)).ResetMeter();
+}
 void CharacterPauseLayer(entity::EntityComponent* character, uint32_t layer)
 {
     static_cast<components::AnimComponent*>(character)->StopLayer(layer);
 }
 
-void AnimDriverRequestState(entity::EntityComponent* driver, uint32_t state) { (void)driver; (void)state; }
+void AnimDriverRequestState(entity::EntityComponent* driver, uint32_t state)
+{
+    static_cast<components::FxComponent*>(driver)->SetMode(state);
+}
 void SkinSetValue4D8(entity::EntityComponent* skin, uint32_t value)
 {
     if (!skin)
@@ -52,14 +86,19 @@ entity::Entity* Component01Next(entity::EntityComponent* component, entity::Enti
 
 void ObjectSetTechniqueConstant(ape::world::ApeObj* object, uint32_t technique, int constant, uint32_t value)
 {
-    (void)object; (void)technique; (void)constant; (void)value;
+    SetGeomTechniqueConstant(object, technique, uint32_t(constant), value);
 }
 
 bool MainViewWorldToScreen(const ape::Vec3& position, float out[2])
 {
-    (void)position;
-    out[0] = out[1] = 0.5f;
-    return false;
+    out[0] = out[1] = 0.0f;
+    if (!g_game || !g_game->mainView)
+        return false;
+    float point[4] = {};
+    g_game->mainView->WorldToScreen(point, position);
+    out[0] = point[0];
+    out[1] = point[1];
+    return true;
 }
 
 } // namespace objects

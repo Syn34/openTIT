@@ -6,6 +6,7 @@
 
 #include "middleware/havok/hkReferencedObject.h"
 #include "middleware/havok/hkClass.h"
+#include "middleware/havok/hkMemorySystem.h"   // hk::Result
 #include "middleware/havok/hkString.h"
 
 #include <string>
@@ -22,6 +23,15 @@ VtableClassRegistry*& vtableClassRegistryInstance();
 
 // hkRefVariant::getClass: the class of the referenced object, looked up by its vtable.
 const Class* getClassOfReferencedObject(const ReferencedObject* const* object);
+
+// hkResourceMap: finds the objects external links refer to.
+class ResourceMap {
+public:
+    virtual ~ResourceMap() = default;
+    // The object registered under `id` and, in classOut, its class; `expectedClass` is a
+    // hint. Null when there is none.
+    virtual void* findObjectByName(const char* id, const Class* expectedClass, const Class*& classOut) const = 0;
+};
 
 class MemoryResourceHandle : public ReferencedObject {
 public:
@@ -57,6 +67,9 @@ public:
     // be a dotted path through struct members; a missing member or a non-struct step
     // is reported and the link left out.
     void getExternalLinks(std::vector<Link>& linksOut);
+    // Fills every linked member whose object `map` knows and drops those links; an object
+    // of the wrong class is reported and its link kept.
+    void tryToResolveLinks(ResourceMap& map);
 
 private:
     ReferencedObject* m_object = nullptr;
@@ -91,6 +104,14 @@ public:
     // the right name but an unrelated class is reported and ends the search.
     MemoryResourceHandle* findResourceByName(const char* name, const Class* klass,
                                              const MemoryResourceHandle* previous) const;
+
+    // Moves this container under `newParent`; fails when that is this container itself or
+    // one of its descendants.
+    Result setParent(MemoryResourceContainer* newParent);
+    // Every handle of this container and the containers below it.
+    void getAllResources(std::vector<MemoryResourceHandle*>& handlesOut) const;
+    // Resolves the external links of all those handles.
+    void tryToResolveLinks(ResourceMap& map);
 
 private:
     std::string m_name;

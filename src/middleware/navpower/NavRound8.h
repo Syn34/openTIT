@@ -35,85 +35,18 @@ uint32_t ReturnZero();
 
 void ScaledContextValue(float* out);  // current context value * 20
 
-// Object positioned relative to a frame: local position at +0x24, frame transform at
-// frame->+0x3C.
-struct FrameObject {
-    uint8_t pad[0x3C];
-    small3::Mat44 transform_3C;
-};
-struct FrameHolder {
-    FrameObject* frame;
-};
-struct FramedPoint {
-    uint8_t pad[8];
-    FrameHolder* holder_8;
-    uint8_t pad2[0x18];
-    Vec3 local_24;
-    bool WorldPosition(Vec3* out) const;
-};
-
 // 0x1C-byte list header allocated from the NavPower heap under the current category.
-struct ListHeader {
-    uint32_t field_0, field_4, field_8;
-    uint32_t category_C;
-    uint32_t field_10, field_14, field_18;
-};
 extern uint32_t g_listCategory;  // 0x011ADD88
-ListHeader* NewListHeader();
 
 
 // ---- batch 2 ----
-struct IdOwner {
-    uint8_t pad[0xB0];
-    small2::SubIdBlock ids_B0;
-    void AssignIds();
-};
-
 // Behaviours reach the agent's surface contact (agent +0x7C) through these pointers.
 using MotionAgent = r23::BehaviourAgent;
-// Behaviours keep their agent at +8 (BehaviorA) or +4 (BehaviorB) and forward to it.
-struct BehaviorA {
-    void* vtable_0;
-    uint32_t field_4;
-    MotionAgent* agent_8;
-    void SetDirectionTarget(const Vec3& d);
-    void SetPointTarget(const Vec3& p);
-    void SetFlag8();
-    void ClearFlag8();
-};
-struct BehaviorB {
-    void* vtable_0;
-    MotionAgent* agent_4;
-    void SetDirectionTarget(const Vec3& d);
-    void SetPointTarget(const Vec3& p);
-    void SetFlag8();
-    void ClearFlag8();
-};
-
-
 int32_t ClampRepulsorType(int32_t type);  // valid 0..15
 
 extern uint32_t g_rangeCategory;  // 0x011ADD84
 
-// Small heap objects created by factories (vtables 0x00F2C410 / 0x00F2C470 derive from
-// the 0x00F2C440 base).
-struct NavObjectF2C410 : small::Base00F2C440 {};
-struct NavObjectF2C470 : small::Base00F2C440 {};
-NavObjectF2C410* NewObjectF2C410();
-NavObjectF2C470* NewObjectF2C470();
 
-struct CountedObjectF2C428 {  // vtable 0x00F2C428, 0x14 bytes
-    struct Entry {
-        void* block;  // heap block owned by the entry
-        uint32_t extra;
-    };
-    void* vtable_0;
-    Entry* entries_4;  // heap array {data, count, capacity}
-    int32_t count_8;
-    int32_t capacity_C;
-    uint32_t refCount_10;
-};
-CountedObjectF2C428* NewCountedObject();
 
 struct TaskObjectF2C4B8 {  // vtable 0x00F2C4B8, 0x18 bytes
     void* vtable_0;
@@ -137,15 +70,6 @@ struct HeapBuffer {
     uint32_t capacity;
     void Release();
 };
-struct BufferOwnerF2C340 {
-    explicit BufferOwnerF2C340(uint32_t category) : category_10(category) {}
-    virtual ~BufferOwnerF2C340();
-    static void operator delete(void* p) { small::FreeNavObject(p); }
-    HeapBuffer buffer_4 = {nullptr, 0, 0};
-    uint32_t category_10;
-    uint8_t flag_14 = 0, flag_15 = 0;
-};
-BufferOwnerF2C340* NewBufferOwner();  // allocated under g_listCategory
 struct BufferOwnerF2C2C0 {
     virtual ~BufferOwnerF2C2C0();
     static void operator delete(void* p) { small::FreeNavObject(p); }
@@ -199,42 +123,6 @@ struct NestedBufferOwner {
     uint32_t field_0, field_4;
     NestedBuffer* nested_8;
     void Release();
-};
-
-
-
-// Behaviour with its agent at +4 and a local origin at +8.
-struct OriginBehavior {
-    void* vtable_0;
-    MotionAgent* agent_4;
-    Vec3 origin_8;
-    void TransformAtOrigin(small3::Mat44& out) const;
-};
-
-// Filter that defers to an installed override (slot 10) or else to the owner's agent rules.
-struct FilterOverride {
-    virtual void Slot0() = 0;
-    virtual void Slot1() = 0;
-    virtual void Slot2() = 0;
-    virtual void Slot3() = 0;
-    virtual void Slot4() = 0;
-    virtual void Slot5() = 0;
-    virtual void Slot6() = 0;
-    virtual void Slot7() = 0;
-    virtual void Slot8() = 0;
-    virtual void Slot9() = 0;
-    virtual bool Accepts(const small3::Filterable& o) = 0;
-};
-struct AgentHolder {
-    uint32_t field_0;
-    small3::QueryAgent* agent_4;
-};
-struct AgentFilter {
-    uint8_t pad[8];
-    AgentHolder* holder_8;
-    uint8_t pad2[8];
-    FilterOverride* override_14;
-    bool Accepts(const small3::Filterable& o) const;
 };
 
 

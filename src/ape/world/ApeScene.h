@@ -136,13 +136,15 @@ public:
     // console sleeps 300 us at a time while their counters at 0x0117E200 /
     // 0x0118BF80 are non-zero, when jobs are enabled at 0x00F88944). The PC
     // runs that work synchronously, so there is never anything to wait for.
-    // @func 0x00599804 ApeLevelScene::WaitForGeometryJobs
+    // TODO(0x00599804 ApeLevelScene::WaitForGeometryJobs)
     void WaitForGeometryJobs() override {}
-    // @func 0x00599FA8 ApeLevelScene::WaitForEmitterJobs
+    // TODO(0x00599FA8 ApeLevelScene::WaitForEmitterJobs)
     void WaitForEmitterJobs() override {}
     // The walks and light refreshes choose between the SPU jobs and the
     // base versions (ApeVisibility.cpp).
+    void BuildVisibilityContext() override;
     void CullGeometry() override;
+    void DrawVisibleGeometry() override;
     void UpdateGeometryLights() override;
     void CullEmitters() override;
     void UpdateEmitterLights() override;

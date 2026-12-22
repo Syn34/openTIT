@@ -1,5 +1,5 @@
-// openTIT - Default bodies of the game world state machine's calls into
-// unported modules (see GameStateHooks.h).
+// openTIT - The game world state machine's calls into the other modules
+// (see GameStateHooks.h).
 #include "sly/physics/PhysicsResources.h"
 #include "sly/game/HavokMemory.h"
 #include "middleware/havok/hkBaseSystem.h"
@@ -8,6 +8,12 @@
 
 namespace hk::game_copies { void registerGameProductFeatures(); }
 #include "sly/save/SaveGame.h"
+#include "ape/anim/ApeAnimScriptVars.h"
+#include "ape/world/ApeDefTypes.h"
+#include "ape/world/ApeObj.h"
+#include "sly/game/hud/HudHooks.h"
+#include "sly/components/WheelchairComponent.h"
+#include "sly/tuning/PhysicsDebugTuning.h"
 #include "sly/physics/PhysicsWorld.h"
 #include "sly/components/Binocucom.h"
 #include "sly/components/TargetingComponent.h"
@@ -44,11 +50,13 @@ namespace hk::game_copies { void registerGameProductFeatures(); }
 
 #include "sly/game/PhysicsJobQueue.h"
 
+#include <cstring>
+
 namespace sly {
 
-void UpdateGadgetsIdle(float) {}
-void UpdateGadgetViewEntities(float) {}
-void PostUpdateGadgetViewEntities(float) {}
+void UpdateGadgetsIdle(float dt) { components::BinocucomComponent::UpdatePowerUnlessPaused(dt); }
+void UpdateGadgetViewEntities(float dt) { components::BinocucomComponent::UpdateAll(dt); }
+void PostUpdateGadgetViewEntities(float dt) { components::BinocucomComponent::PostUpdateAll(dt); }
 // The climb highlight search (0x0012D3B0) of a player character.
 void CharacterPreUpdate(entity::Entity* character)
 {
@@ -123,28 +131,42 @@ void AnimStreamerDestroy(void* streamer)
         physics::SetLevelResourceManager(nullptr);
     delete manager;
 }
-void AnimClipsShutdown() {}
 // Tears down what PhysicsLevelInit set up: the base system, then the memory system.
 void PhysicsLevelShutdown()
 {
     hk::BaseSystem::quit();
     hk::MemoryInitUtil::quit();
 }
-void GadgetsLevelSetup() {}
-void GadgetsResetDisplay() {}
+void GadgetsLevelSetup() { components::BinocucomComponent::LevelInit(); }
+void GadgetsResetDisplay() { components::BinocucomComponent::ForgetPowerMeter(); }
 // The wheel's hide flag (the open wheel is always a costume wheel).
 bool HudWheelLocked(const void* wheel)
 {
     return static_cast<const hud::HudCostumeWheel*>(wheel)->IsHiding();
 }
-bool CharacterCanOpenWheel(entity::Entity*) { return false; }
-void CharacterResumeFromCutscene(entity::Entity*) {}
-bool GadgetViewActive(entity::EntityComponent*) { return false; }
-bool GadgetCanStop(entity::EntityComponent*) { return false; }
-void GadgetCheckCutscene(entity::EntityComponent*) {}
-uint32_t GadgetSelection(entity::EntityComponent*) { return 0; }
-uint32_t GadgetKind(entity::EntityComponent*) { return 0; }
-uint32_t Component24Busy(entity::EntityComponent*) { return 0; }
+bool CharacterCanOpenWheel(entity::Entity* character)
+{
+    return static_cast<entity::Character*>(character)->CanToggleDisguise();
+}
+void CharacterResumeFromCutscene(entity::Entity* character)
+{
+    static_cast<entity::Character*>(character)->RespawnAtRestorePoint();
+}
+namespace {
+components::BinocucomComponent* Binocucom(entity::EntityComponent* gadget)
+{
+    return static_cast<components::BinocucomComponent*>(gadget);
+}
+} // namespace
+bool GadgetViewActive(entity::EntityComponent* gadget) { return Binocucom(gadget)->IsVisible(); }
+bool GadgetCanStop(entity::EntityComponent* gadget) { return Binocucom(gadget)->IsPutAway(); }
+void GadgetCheckCutscene(entity::EntityComponent* gadget) { Binocucom(gadget)->QueuePhotoRender(); }
+uint32_t GadgetSelection(entity::EntityComponent* gadget) { return Binocucom(gadget)->Mode(); }
+uint32_t GadgetKind(entity::EntityComponent* gadget) { return gadget->id; }
+uint32_t Component24Busy(entity::EntityComponent* component)
+{
+    return static_cast<components::WheelchairComponent*>(component)->Mode();
+}
 void TargetingSetCarrying(entity::EntityComponent* targeting, bool on)
 {
     if (targeting)
@@ -160,8 +182,11 @@ void TargetingEnable(entity::EntityComponent* targeting, bool on, bool flag)
     if (targeting)
         targeting->SetVisible(on, flag);
 }
-void BodySetEnabled(void*, bool) {}
-void ControlSetEnabled(entity::Entity*, bool) {}
+void ControlSetEnabled(entity::Entity* character, bool on)
+{
+    if (auto* control = static_cast<entity::Character*>(character)->field_17C)
+        control->SetOption(on);
+}
 // Action 15 (the item wheel) held on the character's control component.
 bool ControlWheelButtonEnabled(entity::Entity* character)
 {
@@ -190,7 +215,11 @@ components::TargetingComponent* CharacterTargetList(entity::Entity* character)
     return static_cast<components::TargetingComponent*>(
         static_cast<entity::Character*>(character)->GetComponent194());
 }
-bool CharacterInteractEnabled(entity::Entity*) { return false; }
+bool CharacterInteractEnabled(entity::Entity* character)
+{
+    const auto* control = static_cast<entity::Character*>(character)->controller;
+    return control && control->enabled;
+}
 // Definitions of the interactable entities (type bit 6) keep their
 // interaction switches at +0x1C4.
 struct InteractableDefView {
@@ -207,9 +236,9 @@ void TargetingSetFlag921(entity::EntityComponent* targeting)
     if (targeting)
         static_cast<components::RadarComponent*>(targeting)->jobTextPending = true;
 }
-uint32_t CharacterDefName(const entity::Entity*) { return 0; }
-int EntityStateOf(entity::Entity*, uint32_t) { return 0; }
-void EntitySetVisible(entity::Entity*, bool) {}
+uint32_t CharacterDefName(const entity::Entity* character) { return character->def ? character->def->nameHash : 0; }
+int EntityStateOf(entity::Entity* entity, uint32_t layer) { return entity->GetState(layer); }
+void EntitySetVisible(entity::Entity* entity, bool visible) { entity->SetVisible(visible, true, true, true); }
 // The level mode 2 (0x00787E74): no owner entity.
 gameplay::Minigame* CreateLevelMode2(SlyGame& game) { return new gameplay::MinigameB206A8(&game, nullptr); }
 // The system-cracker level mode (0x0047DD68 / 0x00497600 inline): built from
@@ -232,8 +261,11 @@ entity::GameCamera* CreateDefaultGameCamera(agl::AglRenderTarget* view)
 // @func 0x004F4490 SettingManagerLevelReload
 // Empty in the shipping build.
 void SettingManagerLevelReload() {}
-uint32_t CurrentHubLevel() { return 0; }
-void ClearLevelFlagBB7FD() {}
+uint32_t CurrentHubLevel()
+{
+    const game::JobManager* jobs = game::GetJobManager();
+    return jobs ? jobs->CurrentHideoutLevel() : 0;
+}
 void* GuiMovieCreate(const char* path, int32_t voLanguage, int32_t volume)
 {
     return ape::GuiMovie::Create(path, voLanguage, volume);
@@ -264,20 +296,34 @@ bool GuiMovieFinished(void* movie)
 {
     return static_cast<ape::GuiMovie*>(movie)->Finished();
 }
+// The decoder allocates from the host heap and is set up when it is created.
 void ResetMovieMemory() {}
 bool MovieSystemBusy() { return false; }
 bool MovieFramesReleased() { return agl::WantsMovieMemory(); }
 void SetMovieReleased(bool released) { agl::SetMovieMemoryRequested(released); }
-void* ActiveBinocucom() { return nullptr; }
-bool GadgetViewOpen(void*) { return false; }
-const GadgetCamera* GadgetViewCamera(void*, uint32_t) { return nullptr; }
-void GadgetViewGradient(void*, uint32_t, uint8_t top[4], uint8_t bottom[4])
+void* ActiveBinocucom() { return components::BinocucomComponent::First(); }
+namespace {
+components::BinocucomComponent* Binocucom(void* gadget) { return static_cast<components::BinocucomComponent*>(gadget); }
+} // namespace
+bool GadgetViewOpen(void* gadget) { return Binocucom(gadget)->IsVisible() && Binocucom(gadget)->ViewType() != 0; }
+bool GadgetViewCamera(void* gadget, uint32_t index, GadgetCamera& camera)
 {
-    for (int i = 0; i < 4; ++i)
-        top[i] = bottom[i] = 0;
+    const auto* def = static_cast<const ape::world::ApeCameraDef*>(Binocucom(gadget)->ModelCamera(index));
+    if (!def)
+        return false;
+    camera.transform = def->m_transform;
+    camera.fov = def->m_fov;
+    return true;
 }
-entity::Entity* GadgetViewEntity(void*, uint32_t) { return nullptr; }
-agl::AglMaterial* GadgetViewMaterial(void*, uint32_t) { return nullptr; }
+void GadgetViewGradient(void* gadget, uint32_t index, uint8_t top[4], uint8_t bottom[4])
+{
+    const ape::xml::Color8 a = Binocucom(gadget)->ModelColorA(index);
+    const ape::xml::Color8 b = Binocucom(gadget)->ModelColorB(index);
+    std::memcpy(top, &a, 4);
+    std::memcpy(bottom, &b, 4);
+}
+entity::Entity* GadgetViewEntity(void* gadget, uint32_t index) { return Binocucom(gadget)->ModelEntity(index); }
+agl::AglMaterial* GadgetViewMaterial(void* gadget, uint32_t index) { return Binocucom(gadget)->ModelMaterial(index); }
 bool GadgetsActive() { return components::BinocucomComponent::First() != nullptr; }
 void GadgetsDraw() { components::BinocucomComponent::First()->DrawScanObjects(); }
 void AiNotifyMainView(agl::AglRenderTarget* view)
@@ -290,11 +336,13 @@ void WorldPrepareView(agl::AglRenderTarget* view)
     if (view)
         ape::world::PrepareReflectionPasses(*view);
 }
-void WorldObjectDrawCallback(void*, bool) {}
 // Empty on the console as well.
 // @func 0x00365A50 HudDrawWorldElements
 void HudDrawWorldElements() {}
-void TimeSourceDraw(void*) {}
+void QueueWorldObjectDraw(void* object, bool children)
+{
+    hud::HudQueueObjectDraw2(static_cast<ape::world::ApeObj*>(object), children);
+}
 // Only the System Cracker minigame sets flags1C bit 8 (layered views).
 void MinigameDrawView(gameplay::Minigame* minigame, agl::AglRenderTarget* view)
 {
@@ -303,8 +351,11 @@ void MinigameDrawView(gameplay::Minigame* minigame, agl::AglRenderTarget* view)
 }
 void MinigameEndFrame(void*) { gameplay::SystemCrackerEndFrame(); }
 void ARDrawTargets() { levels::ARDrawTargetImages(); }
-void AbortSystemDialog() {}
-void ScriptVarObjectSetDistance(ape::ApeAnimScriptVar*, float) {}
+void ScriptVarObjectSetDistance(ape::ApeAnimScriptVar* var, float distance)
+{
+    if (ape::world::ApeObj* object = static_cast<ape::ApeAnimScriptObjectVar*>(var)->GetSceneObject())
+        object->SetBoundingRadius(distance);
+}
 int32_t SaveErrorCode() { return 0; }
 // @func 0x00787DB0 SetAppLoading
 void SetAppLoading(bool on)
@@ -319,7 +370,7 @@ void SetFrameInterval(uint32_t interval)
 // game writes, so it stays 0: no pacing, the game runs at the display rate.
 static uint8_t g_defaultFrameInterval = 0;
 uint32_t DefaultFrameInterval() { return g_defaultFrameInterval; }
-void NotifyGadgetView(bool) {}
+void NotifyGadgetView(bool viewUp) { g_animationLoadBalanceEnable.SetBool(!viewUp); }
 bool DebugForce30Hz() { return false; }
 
 // NOTE: Havok's per-level memory/base system set-up has no PC counterpart.
@@ -385,7 +436,10 @@ void MapScreenHide(hud::HudObject* map)
 // The online storage transfers (0x000AFE94 / 0x000AFFD0, save/SaveGame.cpp).
 int32_t CloudUploadGame(const void* data, size_t size) { return sly::CloudUploadSave(data, size); }
 int32_t CloudDownloadGame(void* out, size_t size) { return sly::CloudDownloadSave(out, size); }
-void ControlTick(entity::Entity*, float) {}
+void ControlTick(entity::Entity* character, float dt)
+{
+    static_cast<entity::Character*>(character)->field_17C->Update(dt);
+}
 
 // The level entry step at 0x0047CA88: the physics job queue (0x00341A78).
 void AnimStreamingLevelInit() { SetUpPhysicsJobQueue(); }
@@ -416,7 +470,8 @@ gameplay::Minigame* CreateLevelMode1(SlyGame& game, const void* params)
     const auto* levelParams = static_cast<const LevelParams*>(params);
     return new gameplay::HideoutMinigame(&game, levelParams, &levelParams->mechanic.hideout, nullptr);
 }
-void SetEntitySuspendDistance(float) {}
+namespace entity { void SetEntitySuspendDistance(float distance); }   // EntityUpdateJobs.cpp
+void SetEntitySuspendDistance(float distance) { entity::SetEntitySuspendDistance(distance); }
 // The first three are the renderer's scene switches (0x010DDAD4..6: render
 // hook early, outlines late, emitter glow); the fourth selects the single
 // sprite emitter list (0x010F0A41).

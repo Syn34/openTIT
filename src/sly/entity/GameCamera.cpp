@@ -403,7 +403,7 @@ void GameCamera::ApplyView(bool force)
             camera::SetDofEffectParams(dof, focusDistance, ape::Clamp(dofRange, 0.01f, 999.0f), dofBlendAlpha,
                                        passes == 0 ? 1 : std::min<uint8_t>(passes, 4));
         }
-        dof->SetEnabled(dofEnabled || camera::BinocucomForcesDof() || camera::WorldForcesDof());
+        dof->SetEnabled(dofEnabled || camera::LevelForcesDof() || camera::WorldForcesDof());
     }
     agl::AglPostProcEffect* filter = target->postProc->effects[agl::AglPostProcChain::kDesaturation];
     if (filter) {

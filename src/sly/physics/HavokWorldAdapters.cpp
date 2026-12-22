@@ -3,7 +3,11 @@
 
 #include "sly/physics/PhysicsConstraints.h"
 
+#include "middleware/havok/hkEntityCallbackUtil.h"
+#include "middleware/havok/hkEntityTargets.h"
+
 #include <algorithm>
+#include <utility>
 
 namespace sly {
 namespace physics {
@@ -82,6 +86,117 @@ bool WorldCastRay(const World& world, const ape::Vec3& from, const ape::Vec3& to
                   RayResult& out)
 {
     return world.CastRayClosest(from, to, filterInfo, out);
+}
+
+namespace {
+
+// Runs `change` on each object now, or queues it per object while the world is locked.
+template <class Object, class Change>
+void changeEach(World& world, Object* const* objects, int count, Change change)
+{
+    for (int i = 0; i < count; ++i) {
+        Object* object = objects[i];
+        if (!object)
+            continue;
+        if (!world.CriticalOperationsLocked()) {
+            change(object);
+            continue;
+        }
+        object->AddReference();
+        world.QueueOperation([object, change] {
+            change(object);
+            object->RemoveReference();
+        });
+    }
+}
+
+// Listeners may take phantoms out of the world while their overlaps change.
+void refreshAllPhantoms(World& world)
+{
+    std::vector<Phantom*> phantoms = world.Phantoms();
+    for (Phantom* phantom : phantoms)
+        phantom->AddReference();
+    for (Phantom* phantom : phantoms) {
+        world.RefreshPhantom(phantom);
+        phantom->RemoveReference();
+    }
+}
+
+} // namespace
+
+// @func 0x009301F0 hkpWorld::addEntityBatch
+void WorldAddEntityBatch(World& world, Body* const* bodies, int numBodies, EntityActivation activation)
+{
+    changeEach(world, bodies, numBodies, [&world, activation](Body* body) {
+        if (body->InWorld())
+            return;
+        WorldAddEntity(world, body, activation);
+        if (hk::EntityCallbackTarget* target = hk::findCallbackTarget(body))
+            hk::EntityCallbackUtil::fireEntityAdded(target);
+    });
+}
+
+// @func 0x0092F8F0 hkpWorld::removeEntityBatch
+void WorldRemoveEntityBatch(World& world, Body* const* bodies, int numBodies)
+{
+    changeEach(world, bodies, numBodies, [&world](Body* body) {
+        if (body->GetWorld() != &world)
+            return;
+        if (hk::EntityCallbackTarget* target = hk::findCallbackTarget(body))
+            hk::EntityCallbackUtil::fireEntityRemoved(target);
+        world.Remove(body);
+    });
+}
+
+// @func 0x009326E0 hkpWorld::addPhantomBatch
+void WorldAddPhantomBatch(World& world, Phantom* const* phantoms, int numPhantoms)
+{
+    changeEach(world, phantoms, numPhantoms, [&world](Phantom* phantom) { world.Add(phantom); });
+}
+
+// @func 0x00932118 hkpWorld::removePhantomBatch
+void WorldRemovePhantomBatch(World& world, Phantom* const* phantoms, int numPhantoms)
+{
+    changeEach(world, phantoms, numPhantoms, [&world](Phantom* phantom) { world.Remove(phantom); });
+}
+
+// @func 0x00935E08 hkpWorld::addPhysicsSystem
+void WorldAddPhysicsSystem(World& world, const PhysicsSystem& system)
+{
+    WorldAddEntityBatch(world, system.bodies.data(), int(system.bodies.size()), EntityActivation::Activate);
+}
+
+// @func 0x00933938 hkpWorld::addConstraint
+Constraint* WorldAddConstraint(World& world, Constraint* constraint)
+{
+    changeEach(world, &constraint, 1, [&world](Constraint* added) { world.AddConstraint(added); });
+    return constraint;
+}
+
+// @func 0x00930B70 hkpWorld::updateCollisionFilterOnEntity
+void WorldUpdateCollisionFilterOnEntity(World& world, Body* body)
+{
+    changeEach(world, &body, 1, [&world](Body* changed) {
+        if (changed->GetWorld() == &world)
+            refreshAllPhantoms(world);
+    });
+}
+
+// @func 0x00937A60 hkpWorld::updateCollisionFilterOnWorld
+void WorldUpdateCollisionFilterOnWorld(World& world)
+{
+    if (world.CriticalOperationsLocked())
+        world.QueueOperation([&world] { refreshAllPhantoms(world); });
+    else
+        refreshAllPhantoms(world);
+}
+
+// @func 0x0093D8E8 hkpWorld::setCollisionFilter
+void WorldSetCollisionFilter(World& world, World::PairFilter filter, bool runUpdateFilterOnWorld)
+{
+    world.SetPairFilter(std::move(filter));
+    if (runUpdateFilterOnWorld)
+        WorldUpdateCollisionFilterOnWorld(world);
 }
 
 } // namespace havok

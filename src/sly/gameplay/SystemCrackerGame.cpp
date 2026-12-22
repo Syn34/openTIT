@@ -548,7 +548,7 @@ bool MinigameB20630::OnMessage(const Message& message)
             if (!g_spawnManager || i >= g_spawnManager->spawners.size())
                 break;
             Spawner* spawner = g_spawnManager->SpawnerAt(i);
-            Spawner::Path* path = spawner ? spawner->path : nullptr;
+            SpawnerPath* path = spawner ? spawner->path : nullptr;
             if (!path || !path->spline)
                 continue;
             path->playerNear = false;
@@ -601,7 +601,7 @@ bool MinigameB20630::OnMessage(const Message& message)
             entity::TargetableA* figure = FigureOf(character);
             if (!figure)
                 continue;
-            if (void* body = figure->GetRenderObject()) {
+            if (void* body = figure->GetRigidBody()) {
                 entity::RigidBodySetGravityFactor(body, g_mechanicSystemCrackerGravity.Get());
                 entity::RigidBodySetFilterInfo(body, physics::CalcFilterInfo(8, figure->GetRenderId(), 0, 0));
             }
@@ -649,7 +649,7 @@ bool MinigameB20630::OnMessage(const Message& message)
             entity::TargetableA* figure = FigureOf(GetGame()->Player(i).character);
             if (!figure)
                 continue;
-            void* body = figure->GetRenderObject();
+            void* body = figure->GetRigidBody();
             if (!body || !entity::RigidBodyInWorld(body))
                 continue;
             entity::RigidBodySetWorldGravity(body, -g_mechanicSystemCrackerGravity.Get());

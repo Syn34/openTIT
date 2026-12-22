@@ -742,8 +742,8 @@ public:
     // Modal message box (sub state 0x0C) with one text, or a series of text
     // pages; both pause the audio. The pages take two colours, two options
     // and can fade the screen. Only while "Game.MoviesEnabled" is set.
-    void ShowMessageBox(const char* text, const int32_t position[2], const int32_t size[2]);
-    void ShowTextPages(const char (*pages)[0x80], int count, const int32_t position[2], const int32_t size[2],
+    void ShowMessageBox(const char* text, const float position[2], const float size[2]);
+    void ShowTextPages(const char (*pages)[0x80], int count, const float position[2], const float size[2],
                        bool fade, bool optionA, const uint8_t colorA[4], const uint8_t colorB[4], bool optionB);
     // Starts the speaker dialog (sub state 8, the frozen screen): speakers
     // (at most six), text and sound keys, the caller's value, how long it
@@ -964,6 +964,7 @@ public:
         // Sees GUI events before the game (console vtable +0x28; the slots
         // between are unknown); true when handled.
         virtual bool OnGuiEvent(const ape::GuiEvent& event) { (void)event; return false; }
+        virtual void Draw() {}                  // slot 11, in the world pass
 
         uint8_t field_04[0x30];
         SlyGame* game;                          // +0x34

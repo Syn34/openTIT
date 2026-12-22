@@ -6,6 +6,7 @@
 // collidable of their own, so each one that a query reports gets a stand-in collidable
 // (entity or phantom broad-phase type, its current filter word) that maps back to it.
 #pragma once
+#include "middleware/havok/hkBroadPhaseQueries.h"
 #include "middleware/havok/hkCollectors.h"
 #include "middleware/havok/hkCollidable.h"
 #include "middleware/havok/hkConvexShape.h"
@@ -56,14 +57,13 @@ void worldLinearCast(const sly::physics::World& world, const Collidable& collA, 
 // overlaps and runs the narrow-phase cast against each one the filter allows.
 struct TypedBroadPhaseHandle;
 struct LinearCastCollisionInput;
-class BroadPhaseCastCollector {
+class BroadPhaseCastCollector : public BroadPhaseHandleCollector {
 public:
-    virtual ~BroadPhaseCastCollector() = default;
     // One overlapped handle: casts the cast body against its collidable (unless it is the
     // cast body itself, has no shape, or the filter rejects the pair) with the static
     // cast function for the two shape types. Returns the collector's early-out distance,
     // which lets the broad phase shorten the remaining sweep.
-    virtual float addBroadPhaseHandle(const TypedBroadPhaseHandle* handle, int castIndex);
+    float addBroadPhaseHandle(const TypedBroadPhaseHandle* handle, int castIndex) override;
 
     const CollisionFilter* m_filter = nullptr;      // +0x08
     CdPointCollector* m_castCollector = nullptr;    // +0x0C

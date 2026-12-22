@@ -744,6 +744,8 @@ EntityChildLink* Entity::FindChildLink(const Entity* child) const
 }
 
 namespace {
+constexpr uint32_t kScriptVar_Parent = 0x8C3DFCAAu;   // NOTE: name from use
+
 // Locator `name` of the definition of `object`'s world object, if any.
 EntityLocator* FindDefLocator(const ape::world::ApeObj* object, uint32_t name)
 {
@@ -780,12 +782,11 @@ void Entity::AttachChild(const EntityChildLink& link)
 
     child->SetAttachParent(this);
     if (auto* script = static_cast<ape::ApeAnimScriptInstance*>(child->GetAnimScript())) {
-        constexpr uint32_t kVar_Parent = 0x8C3DFCAAu;
-        ape::ApeAnimScriptVar* var = script->FindVar(kVar_Parent);
+        ape::ApeAnimScriptVar* var = script->FindVar(kScriptVar_Parent);
         if (var && var->GetType() == ape::AnimScriptVarType::Object) {
             auto* objectVar = static_cast<ape::ApeAnimScriptObjectVar*>(var);
             objectVar->SetSceneObject(object);
-            objectVar->SetField24(0);   // NOTE: the console stores the parent's animation controller
+            objectVar->SetAnimController(animController);
         }
     }
 
@@ -814,6 +815,24 @@ void Entity::AttachChild(const EntityChildLink& link)
 
 static bool MatchObjectName(ape::world::ApeObj* object, void* arg);   // below
 
+namespace {
+// The link of an attachment record, without its child.
+EntityChildLink MakeAttachmentLink(const EntityAttachmentDesc& record)
+{
+    EntityChildLink link;
+    // NOTE: the link name holds the definition name and the override
+    // name back to back (0x40 bytes each).
+    std::memcpy(link.name, record.name, sizeof(record.name));
+    std::memcpy(link.name + sizeof(record.name), record.nameOverride, sizeof(record.nameOverride));
+    link.offset = record.offset;
+    link.rotation = record.rotation;
+    link.partName = record.part;
+    link.childPartName = record.field_A8;
+    link.flags = record.flags & 0xFF000000u;
+    return link;
+}
+} // namespace
+
 // @func 0x000D1B10 EntityApplyAttachments
 // Spawns the entities an attachment list asks for and attaches them to
 // `entity`. Each record names an entity definition; the entity is spawned
@@ -825,17 +844,24 @@ static bool MatchObjectName(ape::world::ApeObj* object, void* arg);   // below
 // on the bone). The link keeps the child's state on detach and takes the
 // record's top flag byte; the child's own records are applied in turn.
 // Finally the parent's world object is brought up to date.
-// NOTE: records whose name starts with "Trigger" stand for trigger volumes
-// built from the level's physics bodies of that name; the level physics
-// world is not ported, so they are skipped.
+// Records whose name starts with "Trigger" stand for trigger volumes: the
+// first level phantom of that name is copied and becomes a trigger of the
+// definition claiming the name, moved to the parent's frame.
 void EntityApplyAttachments(Entity* entity, EntityAttachmentList* attachments)
 {
     if (!entity)
         return;
     if (attachments) {
         for (const EntityAttachmentDesc& record : *attachments) {
-            if (ape::StrNCaseCompare(record.name, "Trigger", 7) == 0)
+            if (ape::StrNCaseCompare(record.name, "Trigger", 7) == 0) {
+                if (Entity* trigger = SpawnAttachedTrigger(entity, record.name, record.nameOverride)) {
+                    EntityChildLink link = MakeAttachmentLink(record);
+                    link.child = trigger;
+                    entity->AttachChild(link);
+                    EntityApplyAttachments(trigger, record.children);
+                }
                 continue;
+            }
             const uint32_t defName = ape::HashNameNoCase(record.name);
             const uint32_t overrideName = ape::HashNameNoCase(record.nameOverride);
             if (defName == 0)
@@ -870,16 +896,8 @@ void EntityApplyAttachments(Entity* entity, EntityAttachmentList* attachments)
             if (overrideName != 0)
                 ape::StrCopyBounded(placement->name, record.nameOverride, sizeof(placement->name));
 
-            EntityChildLink link;
-            // NOTE: the link name holds the definition name and the override
-            // name back to back (0x40 bytes each).
-            std::memcpy(link.name, record.name, sizeof(record.name));
-            std::memcpy(link.name + sizeof(record.name), record.nameOverride, sizeof(record.nameOverride));
-            link.offset = record.offset;
-            link.rotation = record.rotation;
-            link.partName = record.part;
-            link.childPartName = record.field_A8;
-            link.flags = (record.flags & 0xFF000000u) | kChild_KeepOnDetach;
+            EntityChildLink link = MakeAttachmentLink(record);
+            link.flags |= kChild_KeepOnDetach;
             link.child = childDef->Spawn(placement);
             entity->AttachChild(link);
             EntityApplyAttachments(link.child, record.children);
@@ -912,9 +930,15 @@ void Entity::DetachChild(Entity* child)
             child->SetRenderId(link.restoreState);
     }
     child->SetAttachParent(nullptr);
-    // NOTE: the console also releases the object held by the child's anim
-    // script component 0x8C3DFCAA when it is of kind 5; anim script components
-    // are not modelled here.
+    // The "parent" variable of the child's script lets go of our object.
+    if (auto* script = static_cast<ape::ApeAnimScriptInstance*>(child->GetAnimScript())) {
+        ape::ApeAnimScriptVar* var = script->FindVar(kScriptVar_Parent);
+        if (var && var->GetType() == ape::AnimScriptVarType::Object) {
+            auto* objectVar = static_cast<ape::ApeAnimScriptObjectVar*>(var);
+            objectVar->SetSceneObject(nullptr);
+            objectVar->SetAnimController(nullptr);
+        }
+    }
 
     // Ordered removal (ApeTArray::RemoveAt, 0x0074534C).
     for (size_t i = index; i + 1 < children->Count(); ++i)
@@ -1065,7 +1089,7 @@ void Entity::Detached(float blend)
 void Entity::SetCullDistance(float distance, bool recurse)
 {
     cullDistance = distance;
-    CullManagerUpdate(object);
+    CullManagerUpdate(object, distance);
     if (!recurse)
         return;
     ForEachChild(this, [distance](EntityChildLink& link) {
@@ -1230,8 +1254,8 @@ uint32_t Entity::GetScriptStateHash()
 }
 
 // Only characters have a separate render object.
-// @func 0x00747054 Entity::GetRenderObject
-ape::world::ApeObj* Entity::GetRenderObject()
+// @func 0x00747054 Entity::GetRigidBody
+void* Entity::GetRigidBody()
 {
     return nullptr;
 }

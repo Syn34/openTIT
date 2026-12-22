@@ -458,7 +458,7 @@ public:
         ape::Vec3 arcFrom{};             // +0x40
         ape::Vec3 arcTo{};               // +0x50
         float arcTime = 0.0f;            // +0x60
-        float arcDuration = 0.0f;        // +0x64
+        float arcDuration = 1.0f;        // +0x64
         float timeScale = 1.0f;          // +0x68 >1.8 shows the fast trail
         entity::Entity* entity = nullptr;   // +0x6C
     };
@@ -771,6 +771,9 @@ public:
     void PlaceButtonObjects();
     // Starts the events that are due and updates the active ones.
     void RunEvents(float dt);
+    // Debug text of the play state (Mechanic.QTEGame.DebugDraw): camera clip,
+    // the controllable's animation and the sequence clock.
+    void DrawPlayingDebug() const;
     void UpdatePromptLevel();
     void FinishAfterEvent(int index);
     void DropPrompt(uint32_t index);

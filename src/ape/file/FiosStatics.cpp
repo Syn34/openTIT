@@ -41,6 +41,53 @@ void ShutdownMediaStatics()
     s.mediaList.clear();
 }
 
+// @func 0x005F73AC fios::collapsePath
+bool CollapsePath(const std::string& path, std::string& out)
+{
+    constexpr size_t kMaxPath = 0x100;
+    size_t pos = 0;
+    out.clear();
+    if (path.size() >= 2 && path[1] == ':') {
+        out.assign(path, 0, 2);
+        pos = 2;
+    }
+    const size_t root = out.size();
+    auto isSeparator = [](char c) { return c == '/' || c == '\\'; };
+    while (pos < path.size()) {
+        if (!isSeparator(path[pos])) {
+            out += path[pos++];
+        } else {
+            while (pos < path.size() && isSeparator(path[pos]))
+                ++pos;
+            // The component that follows the separator(s).
+            size_t end = pos;
+            while (end < path.size() && !isSeparator(path[end]))
+                ++end;
+            const std::string part = path.substr(pos, end - pos);
+            if (part.empty())
+                continue;  // trailing separator
+            if (part == ".") {
+                pos = end;
+                continue;
+            }
+            if (part == "..") {
+                if (out.size() == root)
+                    return false;
+                const size_t slash = out.rfind('/');
+                out.resize(slash == std::string::npos || slash < root ? root : slash);
+                pos = end;
+                continue;
+            }
+            out += '/';
+        }
+        if (out.size() >= kMaxPath)
+            return false;
+    }
+    if (out.size() == root)
+        out += '/';
+    return true;
+}
+
 void RegisterMedia(Media* media)
 {
     Statics& s = GetStatics();
@@ -114,6 +161,19 @@ void InitTimeStatics()
     s.timeZoneOffset = int32_t(std::mktime(&local) - std::mktime(&utc));
 }
 
+// @func 0x0060A370 fios::platform::dateTimeToFiosTime
+bool CalendarToFiosTime(const std::tm& local, int64_t* out)
+{
+    std::tm copy = local;
+    const std::time_t seconds = std::mktime(&copy);
+    if (seconds == std::time_t(-1)) {
+        *out = local.tm_year > 99 ? INT64_MAX : 0;
+        return false;
+    }
+    *out = (int64_t(seconds) + GetStatics().timeZoneOffset) * 1000000000LL;
+    return true;
+}
+
 // @func 0x005F84B0 fios::op::createWaitObjects
 // The console creates both with compare-and-swap so concurrent first users
 // agree on one pair; a function-local lock does the same here.
@@ -140,7 +200,7 @@ platform::Cond& OpWaitCond()
     return *GetStatics().opWaitCond;
 }
 
-// @func 0x0060B6C8 fios::platform::loadSystemModules
+// TODO(0x0060B6C8 fios::platform::loadSystemModules)
 // The console loads the PRX modules FIOS needs (cellSysmoduleLoadModule for
 // each id in a 0xFFFF-terminated table); the PC links everything statically.
 static void LoadSystemModules()

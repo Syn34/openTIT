@@ -31,6 +31,11 @@ void destroy(AgentEntry* entry, void* data, ContactMgr* mgr, CollisionConstraint
 // a refresh of the manifold points. Returns the end of the agent data.
 void* process(const Agent3ProcessInput& input, AgentEntry* entry, void* data, Vector4* separatingNormal,
               ProcessCollisionOutput& output);
+// The cheap part of a step: refreshes the manifold points along `normal` (w: the surface
+// distance at the step's end) and reports them. False, with nothing reported, when a point
+// left its feature and the step has to be done in full.
+bool refreshManifold(const Agent3ProcessInput& input, Data& agent, const Vector4& normal,
+                     ProcessCollisionOutput& output);
 // Registers the agent for a pair of shape types; returns the agent3 type.
 int registerAgent3(CollisionDispatcher& dispatcher, int typeA, int typeB);
 

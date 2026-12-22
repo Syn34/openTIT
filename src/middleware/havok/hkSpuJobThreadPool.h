@@ -32,9 +32,13 @@ struct SpuMonitorBuffer {
     };
     Region m_free;              // +0x00 where the next samples go
     Region m_buffer;            // +0x10 the whole allocation (start is the aligned block)
-    std::uint8_t pad20[0x10];
+    char* m_bufferEnd = nullptr; // +0x20 one past the last byte of the allocation
+    std::uint8_t pad24[0xC];
     bool m_hasSamples = false;  // +0x30
 
+    // Allocates a 128-byte aligned buffer of the given size; the free region starts
+    // out as the whole buffer.
+    void allocate(int numBytes);
     // Forgets the recorded samples: the free region is the whole buffer again.
     void reset();
     // Returns the buffer to the heap it was aligned-allocated from.
@@ -49,5 +53,10 @@ struct SpuJobThreadPoolTimers {
     // hkJobThreadPool::clearTimerData: resets every SPU's buffer.
     void clearTimerData();
 };
+
+// The SPURS instance the SPU helpers run on (set once by hkSpuUtil's constructor and
+// read by the SPU-aware primitives). NOTE: always null on PC.
+void setSpursInstance(void* spurs);
+void* getSpursInstance();
 
 } // namespace hk

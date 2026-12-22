@@ -12,8 +12,12 @@ ArrayOfTuples::ArrayOfTuples(WorldDict* world, const Type* type, ArrayImpl* impl
         m_impl->addReference();
 }
 
+// @func 0x0081B768 ArrayOfTuplesImplementation::~ArrayOfTuplesImplementation
+// @func 0x0081BADC ArrayOfTuplesImplementation::~ArrayOfTuplesImplementation (deleting)
 ArrayOfTuples::~ArrayOfTuples()
 {
+    if (m_memberArray)
+        m_memberArray->removeReference();
     if (m_impl)
         m_impl->removeReference();
 }
@@ -134,6 +138,61 @@ void ArrayImpl::setAll(const std::int64_t* values, int n)
 ArrayImpl* ArrayOfTuples::asArray(int index) const
 {
     return new TupleView(this, index * m_tupleSize);
+}
+
+// @func 0x0081C1C8 ArrayOfTuplesImplementation::setArray
+void ArrayOfTuples::setArray(int index, ArrayImpl* value)
+{
+    TupleView tuple(this, index * m_tupleSize);
+    for (int i = 0; i < m_tupleSize; ++i) {
+        switch (value->getType()->subType) {
+        case hk::TypeManager::Byte:
+            tuple.setInt(i, value->asInt(i));
+            break;
+        case hk::TypeManager::Real:
+            tuple.setReal(i, value->asReal(i));
+            break;
+        case hk::TypeManager::Int:
+            if (value->holdsInt64())
+                tuple.setInt64(i, value->asInt64(i));
+            else
+                tuple.setInt(i, value->asInt(i));
+            break;
+        case hk::TypeManager::CString:
+            tuple.setString(i, value->asString(i));
+            break;
+        case hk::TypeManager::Class:
+        case hk::TypeManager::Pointer:
+            tuple.setObject(i, value->asObject(i));
+            break;
+        default:
+            break;
+        }
+    }
+}
+
+// The wrapper is kept and re-pointed by the next call.
+// @func 0x00813B74 ArrayOfTuplesImplementation::getMemberArray
+ArrayOfTuples* ArrayOfTuples::getMemberArray(const char* name)
+{
+    ArrayImpl* values = m_impl->getMemberArray(name);
+    if (!m_memberArray) {
+        m_memberArray = new ArrayOfTuples(m_world, nullptr, nullptr, m_tupleSize);
+        m_memberArray->addReference();
+    }
+    if (values)
+        values->addReference();
+    if (m_memberArray->m_impl)
+        m_memberArray->m_impl->removeReference();
+    m_memberArray->m_impl = values;
+    m_memberArray->m_type = values ? m_world->typeManager().makeTuple(values->getType(), m_tupleSize) : nullptr;
+    return m_memberArray;
+}
+
+// @func 0x00812FE4 ArrayOfTuplesImplementation::View::getMemberArray
+ArrayImpl* TupleView::getMemberArray(const char* name)
+{
+    return new TupleView(const_cast<ArrayOfTuples*>(m_owner)->getMemberArray(name), m_firstIndex);
 }
 
 } // namespace hk::data

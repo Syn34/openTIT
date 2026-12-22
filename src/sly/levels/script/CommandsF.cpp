@@ -4,6 +4,7 @@
 
 #include "sly/levels/GameServices.h"
 #include "sly/levels/script/ScriptVars.h"
+#include "sly/game/SlyGame.h"
 #include "sly/levels/LevelServices.h"
 
 #include "ape/anim/ApeAnimScriptVars.h"
@@ -568,14 +569,20 @@ void FadeDesaturationCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimSc
     if (slot < 0)
         slot = GameWorldAllocScreenFilter();
 
-    ScreenFilterFade& fade = GameWorldScreenFilter(slot);
-    fade.blendMode = static_cast<uint8_t>(m_blendMode & 0xF);
-    fade.type = static_cast<uint8_t>(m_type & 0xF);
-    fade.disabled = !m_enable;
-    fade.colorStart = m_colorStart;
-    fade.colorEnd = m_colorEnd;
-    fade.intensityStart = m_intensityStart;
-    fade.intensityEnd = m_intensityEnd;
+    DesaturationFade& fade = GameWorldScreenFilter(slot);
+    fade.blendModeB = static_cast<uint8_t>(m_blendMode & 0xF);
+    fade.blendModeA = static_cast<uint8_t>(m_type & 0xF);
+    fade.removeWhenDone = !m_enable;
+    const auto store = [](uint8_t out[4], const ape::xml::Color8& color) {
+        out[0] = color.a;   // not used by the fade
+        out[1] = color.r;
+        out[2] = color.g;
+        out[3] = color.b;
+    };
+    store(fade.colorFrom, m_colorStart);
+    store(fade.colorTo, m_colorEnd);
+    fade.amountFrom = m_intensityStart;
+    fade.amountTo = m_intensityEnd;
     fade.duration = m_duration;
     fade.elapsed = 0.0f;
     if (slotVar)

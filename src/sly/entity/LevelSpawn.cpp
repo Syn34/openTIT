@@ -12,7 +12,9 @@
 #include "sly/entity/SoundEntity.h"
 #include "sly/objects/ObjectsHooks.h"
 #include "sly/objects/Trigger.h"
+#include "sly/objects/TriggerCamera.h"
 #include "sly/objects/TriggerSound.h"
+#include "sly/objects/TriggerTypes.h"
 #include "sly/physics/PhysicsWorld.h"
 #include "ape/sys/ApeGeometry.h"
 #include "ape/world/ApeBase.h"
@@ -328,6 +330,98 @@ void SpawnTriggerVolumes()
             def->Spawn(placement);
         }
     }
+}
+
+namespace {
+
+// A copy of a level phantom that is in no world yet (hkpPhantom::clone).
+physics::Phantom* ClonePhantom(const physics::Phantom& source)
+{
+    auto* copy = source.Kind() == physics::PhantomKind::Aabb
+                     ? new physics::Phantom(source.Box())
+                     : new physics::Phantom(source.GetShape(), source.Transform());
+    copy->SetFilterInfo(source.FilterInfo());
+    for (const auto& [key, value] : source.Properties())
+        copy->SetProperty(key, value);
+    copy->SetName(source.Name());
+    return copy;
+}
+
+// The first trigger definition whose object prefix starts `name`.
+EntityDef* FindTriggerDefFor(const char* name)
+{
+    for (EntityDef* def : SortedEntityDefs()) {
+        if (!def || !(def->classBits & kDefClass_Trigger))
+            continue;
+        const char* prefix = static_cast<const objects::TriggerDef*>(def)->objPrefix;
+        if (ape::StrNCaseCompare(name, prefix, std::strlen(prefix)) == 0)
+            return def;
+    }
+    return nullptr;
+}
+
+Entity* SpawnFromPlacement(EntityDef* def, objects::TriggerPlacement& placement, const char* overrideName)
+{
+    if (overrideName[0])
+        ape::StrCopyBounded(placement.name, overrideName, sizeof(placement.name));
+    return def->Spawn(&placement);
+}
+
+} // namespace
+
+Entity* SpawnAttachedTrigger(Entity* parent, const char* name, const char* overrideName)
+{
+    physics::World* world = physics::CurrentWorld();
+    if (!world)
+        return nullptr;
+    const physics::Phantom* source = nullptr;
+    for (const physics::Phantom* phantom : world->Phantoms()) {
+        if (phantom->Name()[0] && ape::StrNCaseCompare(phantom->Name(), name, std::strlen(name)) == 0) {
+            source = phantom;
+            break;
+        }
+    }
+    EntityDef* def = source ? FindTriggerDefFor(name) : nullptr;
+    if (!def)
+        return nullptr;
+
+    // The trigger owns the copy: it enters the world with the trigger.
+    objects::TriggerVolume* volume = objects::VolumeHandle(ClonePhantom(*source));
+    const bool aabb = objects::VolumeGetType(volume) == 0;
+    auto claim = [&](objects::TriggerPlacement& placement) {
+        placement.def = def;
+        placement.volume = volume;
+        placement.aabbVolume = aabb;
+        placement.ownsVolume = true;
+    };
+
+    Entity* trigger = nullptr;
+    EntityPlacement* named = FindEntityPlacement(ape::HashNameNoCase(name));
+    if (named && (named->flags & EntityPlacement::kPlace_Trigger)) {
+        // Copies of the level's placement. NOTE: they share its attachment
+        // records, which stay the level placement's to free (the console
+        // frees them with the copy).
+        if (named->flags & objects::kPlace_Camera) {
+            objects::CameraTriggerPlacement placement(*static_cast<objects::CameraTriggerPlacement*>(named));
+            claim(placement);
+            trigger = SpawnFromPlacement(def, placement, overrideName);
+            placement.attachments = nullptr;
+        } else {
+            objects::TriggerPlacement placement(*static_cast<objects::TriggerPlacement*>(named));
+            claim(placement);
+            trigger = SpawnFromPlacement(def, placement, overrideName);
+            placement.attachments = nullptr;
+        }
+    } else {
+        objects::TriggerPlacement placement(source->Name(), def, volume, aabb, true, true, false, false, false);
+        trigger = SpawnFromPlacement(def, placement, overrideName);
+    }
+    if (!trigger) {
+        objects::VolumeRelease(volume);
+        return nullptr;
+    }
+    trigger->SetTransform(parent->transform);
+    return trigger;
 }
 
 // @func 0x000D4D30 SpawnLevelEntities

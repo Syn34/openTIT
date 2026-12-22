@@ -36,6 +36,15 @@ uint32_t AddNavGraphResource(PlanLayerTable& planner, uint8_t* resource, const G
 // GraphPlacement (replay::ResourceOffset) given to AddResource.
 bool NavGraphResourceHandler(void* space, uint32_t key, void* reader, void* placement);
 
+// Removal (NavGraphRemove.cpp).
+// Takes `graph` out of `layer`: releases its dynamic and seam areas, destroys the links of
+// the link types touching it, unhooks it from its neighbours and the graph index, frees it.
+void RemoveNavGraph(spatial::SpaceGraphs& layer, Graph* graph);
+// Removes every graph of a resource added with AddNavGraphResource.
+void RemoveNavGraphResource(PlanLayerTable& planner, uint8_t* resource);
+// Remove handler for nav graph blocks (`reader`: the r23::BlockReader at the block).
+bool NavGraphRemoveHandler(void* space, uint32_t key, void* reader);
+
 // Joins the edges of a newly added graph to the graphs overlapping its box (within the
 // planner's connection distance).
 void ConnectToNeighbourGraphs(Graph& graph);

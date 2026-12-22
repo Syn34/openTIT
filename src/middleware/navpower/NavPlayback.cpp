@@ -423,8 +423,7 @@ spaces::AreaRef* GetClosestAreaInDefaultSpace(spaces::AreaRef* out, const Vec3* 
 
 namespace {
 
-// NOTE: search radius read from a runtime NavPower tuning global (0x011AD0C8 + 0xC) whose
-// value is not in the binary; unlimited here.
+// Search radius (0x011AD0C8 + 0xC: unlimited).
 float g_fitSearchRadius = std::numeric_limits<float>::max();
 
 bool AreaAllowed(const area::Area& a, const spatial::AreaFilter& f) {

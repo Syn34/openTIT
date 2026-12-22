@@ -89,7 +89,7 @@ Mover::Mover(api::Space* space, const Vec3& pos, const small3::QuatWxyz& rot,
         }
     }
 
-    self_194 = this;
+    agent_138.point_10.owner_4C = this;
     agent_138.point_10.Set(start, area);
     agent_138.targets_64->SetFirst(start, reinterpret_cast<r23::WeakTarget*>(area));
     agent_138.flockId_68 = flockId;
@@ -133,7 +133,7 @@ Mover::Mover(api::Space* space, const Vec3& pos, const small3::QuatWxyz& rot,
 
     // Start deferring where the mover stands. With the debug start flag set (and the module
     // not overriding it) the behaviour starts at the client's exact position instead.
-    const bool exactStart = !small2::IsSystemSub38Active() && small2::GetSystemSub38Byte8() != 0 &&
+    const bool exactStart = !r23::g_trackedItems.HasCollision() && r23::g_trackedItems.BatchProcessing() &&
                             !g_moverCreation.keepClientStart;
     small3::Mat44 transform;
     small3::BuildTransform(transform, rot, exactStart ? pos : start);
@@ -150,6 +150,11 @@ Mover::Mover(api::Space* space, const Vec3& pos, const small3::QuatWxyz& rot,
 }
 
 namespace {
+r23::GroundProbe* NewGroundProbe(const replay::MoverTune& tune) {
+    auto* probe = new (r8::Memory().Allocate(sizeof(r23::GroundProbe), r23::g_behaviourCategory)) r23::GroundProbe;
+    probe->Init(tune.probeInterval_A4, tune.CollisionUserData());
+    return probe;
+}
 void DropRef(refs::RefBlock*& block) {
     if (block) refs::DropReference(block);
     block = nullptr;
@@ -167,8 +172,7 @@ void DropWeakHandle(spaces::Trackable* const*& slot) {
 // Takes the mover out of the space: repulsor off, behaviour destroyed, followers list,
 // trail and helper freed, registry entry and held obstacle dropped, then every counted and
 // weak reference released before the agent part is torn down.
-// NOTE: the original then runs the DetachingHolder base destructor (handles detach) and
-// frees the memory itself; the port's Mover has no such base and is freed by operator delete.
+// The base destructor then detaches the client's handles.
 Mover::~Mover() {
     EnableRepulsor(false);
     if (MoverBehaviour* behaviour = behaviours_2F4.active_18) {  // virtual destructor, NavPower heap
@@ -204,8 +208,8 @@ Mover::~Mover() {
     DropRef(reinterpret_cast<refs::RefPtr&>(customLink_410.object_0).block);
     DropRef(goal_3BC.target_18.block);
     if (pathRef_31C && pathRef_31C->object_0) {
-        // One follower fewer on the path.
-        MoverPath::Usage* usage = static_cast<MoverPath*>(pathRef_31C->object_0)->usage_60;
+        // One user fewer on the link.
+        r23::LinkUsage* usage = static_cast<r23::LinkType*>(pathRef_31C->object_0)->usage_60;
         if (usage && usage->users_4 > 0) --usage->users_4;
     }
     DropRef(pathRef_31C);
@@ -214,8 +218,6 @@ Mover::~Mover() {
     debugName_310 = nullptr;
     DestroyAgent();
 }
-
-void Mover::operator delete(void* p) { r8::Memory().Free(p); }
 
 // @func 0x006A3038 MoverEnableRepulsor
 void MoverEnableRepulsor(Mover* mover, bool enable) {
@@ -253,11 +255,11 @@ bool Mover::NextCorners(spatial::PodArray<r26::LocalCorner>& out, int32_t maxCor
         out.Reserve(corners->count);
         for (int32_t i = 0; i < corners->count; ++i) out.PushBack(corners->data[i]);
     }
-    if (jumping) {
+    if (jumping && out.count > 0) {
         // The start corner is where the mover left the graph on its link.
         out.data[0].kind_10 = 2;
         out.data[0].link_14 =
-            linkRef_318 ? reinterpret_cast<const r26::CornerLink*>(linkRef_318->object_0) : nullptr;
+            linkRef_318 ? static_cast<const r23::LinkHalf*>(linkRef_318->object_0) : nullptr;
     }
     return true;
 }
@@ -340,11 +342,9 @@ void Mover::SetTune(const replay::MoverTune& tune) {
     if (t.probeForGround_A0) {
         if (r23::GroundProbe* probe = agent_138.probe_14C) {
             // NOTE: the original reads the interval from the caller's tune, not the copy.
-            reinterpret_cast<small2::TimedRecord*>(probe)->duration_4 = tune.probeInterval_A4;
+            probe->interval_4 = tune.probeInterval_A4;
         } else {
-            auto* record = static_cast<small2::TimedRecord*>(r8::Memory().Allocate(0x30, r23::g_behaviourCategory));
-            record->Init(agent_138.tune_4->probeInterval_A4, agent_138.tune_4->CollisionUserData());
-            agent_138.probe_14C = reinterpret_cast<r23::GroundProbe*>(record);  // NOTE: TimedRecord = GroundProbe
+            agent_138.probe_14C = NewGroundProbe(*agent_138.tune_4);
         }
     } else if (r23::GroundProbe* probe = agent_138.probe_14C) {
         probe->ReleaseItem();
@@ -486,9 +486,9 @@ void DestroyMover(Mover* mover) {
     delete mover;
 }
 
-// @func 0x006A6E90 QueryMoverMode
-void QueryMoverMode(const Mover* mover, int32_t* out) {
-    *out = 0;
+// @func 0x006A6E90 QueryMoverPushable
+void QueryMoverPushable(const Mover* mover, sap::BodyState* out) {
+    out->pushable = sap::kNotPushed;
     if (!mover) return;
     if (mover->behaviours_2F4.mode_0 != kMoverModePuppet) {
         const auto* area = mover->agent_138.point_10.area_10;
@@ -497,7 +497,7 @@ void QueryMoverMode(const Mover* mover, int32_t* out) {
     if (mover->createdOffGraph_14) return;
     constexpr uint64_t kFrozen = 1ull << 62, kTranslationFrozen = 1ull << 61;
     if (mover->flags_388 & (kFrozen | kTranslationFrozen)) return;
-    if (mover->behaviours_2F4.active_18) mover->behaviours_2F4.active_18->QueryMode(out);
+    if (mover->behaviours_2F4.active_18) mover->behaviours_2F4.active_18->QueryPushable(out);
 }
 
 // @func 0x006A6548 Mover::OnRepulsorMove
@@ -539,8 +539,8 @@ void Mover::EnableRepulsor(bool enable) {
     if (point_area_target(agent_138.point_10))
         body->area_50 = r23::AcquireWeakProxy(agent_138.point_10.area_10->target_0);
 
-    body->state_60 = [](void* user, uint32_t* out) {
-        QueryMoverMode(static_cast<const Mover*>(user), reinterpret_cast<int32_t*>(out));
+    body->state_60 = [](void* user, sap::BodyState* out) {
+        QueryMoverPushable(static_cast<const Mover*>(user), out);
     };
     body->move_64 = [](void* user, const Vec3& velocity, float dt) {
         static_cast<Mover*>(user)->OnRepulsorMove(velocity, dt);
@@ -565,15 +565,7 @@ void Mover::DestroyAgent() {
     if (leader_2A0) refs::DropReference(leader_2A0);
     leader_2A0 = nullptr;
 
-    r23::SurfacePoint& point = agent.point_10;
-    for (r23::SurfacePoint::Array* array : {&point.second_3C, &point.first_2C}) {
-        array->count = 0;
-        if (array->data) r8::Memory().Free(array->data);
-        array->data = nullptr;
-        array->capacity = 0;
-    }
-    if (point.area_10) r23::ReleaseWeakProxy(point.area_10);
-    point.area_10 = nullptr;
+    agent.point_10.Release();
 }
 
 // @func 0x006A7CEC Mover::EnsureOnGraph
@@ -772,8 +764,8 @@ void Mover::Stop(const replay::StopSpec& spec) {
 // NOTE: inlined into its callers in the original.
 void Mover::ReleasePath() {
     if (!pathRef_31C) return;
-    if (auto* path = static_cast<MoverPath*>(pathRef_31C->object_0))
-        if (path->usage_60 && path->usage_60->users_4 > 0) --path->usage_60->users_4;
+    if (auto* link = static_cast<r23::LinkType*>(pathRef_31C->object_0))
+        if (link->usage_60 && link->usage_60->users_4 > 0) --link->usage_60->users_4;
     refs::DropReference(pathRef_31C);
     pathRef_31C = nullptr;
 }
@@ -1022,7 +1014,6 @@ void Mover::ConstructAgent(api::Space* space, const replay::MoverTune* tune, uin
     point.second_3C = {};
     point.first_2C.category = point.second_3C.category = r8::g_quadCategory;
     point.owner_4C = nullptr;
-    self_194 = nullptr;
     agent_138.repulsor_60 = nullptr;
     agent_138.flockId_68 = 0;
     agent_138.facing_6C = kFaceDirectionOfTravel;
@@ -1039,15 +1030,15 @@ void Mover::ConstructAgent(api::Space* space, const replay::MoverTune* tune, uin
     agent.probe_14C = nullptr;
 
     ResetFollowState();
-    field_2B4 = 0;
+    debugFlags_2B4 = 0;
     speedX_2B8 = 1.0f;
     slowTime_2BC = 1.0f;
     cautionSpeedScale_2C0 = 1.0f;
     cautionDistance_2C4 = 0;
     timer_2C8 = tune::g_moverLimits.initialAgentTimer;
     externalForce_2CC = small::g_defaultVector;
-    speed_2D8 = 0;
-    field_2DC = small::g_defaultVector;
+    stayTime_2D8 = 0;
+    stayAnchor_2DC = small::g_defaultVector;
     forceClientMotion_2E8 = false;
     skidTurnAllowed_2E9 = false;
     replayIdCopy_2EC = 0;
@@ -1062,9 +1053,7 @@ void Mover::ConstructAgent(api::Space* space, const replay::MoverTune* tune, uin
     agent.targets_64 = new (routeMem) r23::TargetPair(space, tune->planLayer_3C, spec, flags);
 
     if (tune->probeForGround_A0) {
-        auto* probe = static_cast<small2::TimedRecord*>(r8::Memory().Allocate(0x30, r23::g_behaviourCategory));
-        probe->Init(tune->probeInterval_A4, tune->CollisionUserData());
-        agent.probe_14C = reinterpret_cast<r23::GroundProbe*>(probe);  // NOTE: TimedRecord = GroundProbe
+        agent.probe_14C = NewGroundProbe(*tune);
     }
 }
 
@@ -1213,7 +1202,7 @@ bool Mover::SetCustomLinkMode(bool enable) {
 
     arrivalPending_38C = false;
     if (slots.mode_0 == r23::BehaviourSlots::kJumping && slots.jumping_C->IsInCustomLink()) return true;
-    const auto* link = linkRef_318 ? static_cast<const r23::LinkHalf*>(static_cast<const void*>(linkRef_318->object_0))
+    const auto* link = linkRef_318 ? static_cast<const r23::LinkHalf*>(linkRef_318->object_0)
                                    : nullptr;
     // A walker that has no link to go for restarts its walk to the goto goal first.
     if (slots.mode_0 == r23::BehaviourSlots::kWalker && !link) MoveToGoal(lastPos_32C, range_36C, true);
@@ -1233,8 +1222,7 @@ bool Mover::SetCustomLinkMode(bool enable) {
             async::ReportError("EnableCustomLinkMode(true) ignored (too far from link)\n");
             return false;
         }
-        const auto* holder = reinterpret_cast<r18::LimitedHolder* const*>(&linkRef_318);
-        if (r18::IsLimitReached(&holder)) return false;
+        if (r23::IsLinkFull(linkRef_318)) return false;
         StartCustomLinkJump(true);
     } else if (slots.mode_0 != r23::BehaviourSlots::kJumping) {
         async::ReportError("EnableCustomLinkMode(true) ignored (called while not walking)\n");

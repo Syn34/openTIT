@@ -549,7 +549,7 @@ fs::path CloudFile()
 // and the Vita's little-endian one around every transfer (one swap per
 // field, 0x000AF8E4). The PC block is stored in host order and the cloud
 // file is written and read by the same build, so there is nothing to swap.
-// @func 0x000AF8E4 ConvertCloudByteOrder
+// TODO(0x000AF8E4 ConvertCloudByteOrder)
 void ConvertCloudByteOrder(void* /*block*/)
 {
 }
@@ -815,10 +815,20 @@ int32_t SaveSettings(const void* data)
         g_failReason = kSaveFail_None;
         g_saveInProgress = true;
         std::memcpy(g_buffer, data, kSettingsSize);
-        // TODO: localise through the string table (SYSTEM_SETTINGS / SYSTEM_SETTINGSINFO).
-        ape::StrCopyBounded(g_title, "Sly Cooper Thieves in Time", sizeof(g_title));
-        ape::StrCopyBounded(g_subtitle, "Game Settings", sizeof(g_subtitle));
-        ape::StrCopyBounded(g_details, "Player configuration and preferences.", sizeof(g_details));
+        const ape::StringTable* strings = ape::GetGuiStringTable();
+        ape::StrCopyBounded(g_title,
+                            strings ? strings->Find("SYSTEM_GAMENAME", "Sly Cooper Thieves in Time", false)
+                                    : "[Missing Title String]",
+                            sizeof(g_title));
+        ape::StrCopyBounded(g_subtitle,
+                            strings ? strings->Find("SYSTEM_SETTINGS", "Game Settings", false)
+                                    : "[Missing Subtitle String]",
+                            sizeof(g_subtitle));
+        ape::StrCopyBounded(g_details,
+                            strings ? strings->Find("SYSTEM_SETTINGSINFO", "Player configuration and preferences.",
+                                                    false)
+                                    : "[Missing Details String]",
+                            sizeof(g_details));
         RunWorker(SettingsSaveWorker);
     });
 }

@@ -19,10 +19,9 @@ using replay::ObstacleData;
 using replay::Rotation;
 using replay::Slot14Value;
 
-// An obstacle registered with a space (polymorphic: deleted through its vtable). Only the
-// fields the carving code reads are modelled.
-struct Obstacle {
-    virtual ~Obstacle() = default;  // slots 0/1
+// An obstacle registered with a space (vtable 0x00F2C110).
+struct Obstacle : refs::DetachingHolder {
+    ~Obstacle() override;  // decrements the planner's live obstacle count
     // Slot 2: bounding sphere of the obstacle shape.
     virtual r30::BoundingSphere Bounds() const = 0;
     // Slot 3: world box around the obstacle shape.
@@ -35,7 +34,9 @@ struct Obstacle {
     virtual void DebugDraw(const small3::Mat44& frame, const float* colour, float margin) const {
         (void)frame, (void)colour, (void)margin;
     }
-    refs::RefBlock* block_4 = nullptr;  // handle block (created on demand by RefPtr::InitFromObject)
+    // @func 0x00624318 Obstacle::TableId
+    uint32_t TableId() const { return id_C; }
+
     area::PlanLayerTable* planner_8;  // planner module of the obstacle's space
     uint32_t id_C;          // 1..0xFFF: slot in the space's obstacle table
     uint32_t replayId_10;
@@ -55,9 +56,6 @@ struct BoxObstacle : Obstacle {
     small3::Aabb bounds_C4;      // -half extents .. +half extents
     r30::ClipPlane planes_DC[6];
 
-    // Decrements the planner's live obstacle count and detaches the handle block
-    // (NOTE: the base destructors 0x00624734 / 0x006261EC, tagged on the
-    // refs::CountedDetachingHolder views).
     ~BoxObstacle() override;
     r30::BoundingSphere Bounds() const override;
     small2::Box BoundingBox() const override;
@@ -95,8 +93,12 @@ struct ObstacleTable {
     // Debug draw of every obstacle (planner debug flag 4) and of its blockage flags as a
     // label at its centre (flag 5).
     void DebugDraw() const;
+    // @func 0x006242F8 ObstacleTable::IsEmpty
+    bool IsEmpty() const { return newest_14 == nullptr; }
+    // Destroys every obstacle still listed, frees the id table and the table itself.
+    static void Delete(ObstacleTable* table);
 };
-// NOTE: runtime-initialised obstacle debug colour (0x011AD01C); the port uses red.
+// Obstacle debug colour (0x011AD01C: yellow).
 extern float g_obstacleDebugColour[4];
 
 // Creates a box obstacle in the planner and carves it into every affected plan layer

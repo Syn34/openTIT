@@ -13,11 +13,16 @@
 
 namespace snd::streaminst {
 
+StreamVoice* StreamInstance::Stream() const { return Handler().stream_57C; }
+uint8_t StreamInstance::State() const { return Handler().flag_584; }
+uint8_t StreamInstance::Started() const { return Handler().topOfTree_245; }
+void StreamInstance::MarkPending() { Handler().flag_58A = 1; }
+
 namespace {
 // Pushes `params` into the first `count` channels of the stream.
 void PushToChannels(StreamInstance* inst, const ChannelParamSource* params, uint32_t count) {
     for (uint32_t ch = 0; ch < count; ++ch)
-        r16::ApplyChannelParams(inst->stream_57C->channels_1DC8[ch]->Owner(), params, static_cast<int32_t>(ch),
+        r16::ApplyChannelParams(inst->Stream()->channels_1DC8[ch]->Owner(), params, static_cast<int32_t>(ch),
                                 inst->parent_228);
 }
 // Volume changes refresh the volume of the instance tree; angle changes refresh everything.
@@ -30,8 +35,8 @@ void QueueUpdatesFor(StreamInstance* inst, uint32_t flags) {
 // @func 0x006F7BC4 StreamInstance::ApplyChannelParams
 uint32_t ApplyChannelParamsToStream(StreamInstance* inst, const ChannelParamSource* params,
                                     uint32_t maxChannels) {
-    if (!inst->stream_57C) return 0;
-    const uint32_t count = std::min<uint32_t>(maxChannels, inst->stream_57C->numChannels_1E79);
+    if (!inst->Stream()) return 0;
+    const uint32_t count = std::min<uint32_t>(maxChannels, inst->Stream()->numChannels_1E79);
     PushToChannels(inst, params, count);
     QueueUpdatesFor(inst, params->flags_0);
     return count;
@@ -40,8 +45,8 @@ uint32_t ApplyChannelParamsToStream(StreamInstance* inst, const ChannelParamSour
 // @func 0x006F7CC4 StreamInstance::ReapplyParams
 void ReapplyStreamParams(StreamInstance* inst) {
     hand::ApplySoundParams(inst, &inst->params_31C);
-    if (!inst->stream_57C) return;
-    const uint32_t count = std::min<uint32_t>(16, inst->stream_57C->numChannels_1E79);
+    if (!inst->Stream()) return;
+    const uint32_t count = std::min<uint32_t>(16, inst->Stream()->numChannels_1E79);
     PushToChannels(inst, &inst->channelParams_258, count);
     QueueUpdatesFor(inst, inst->channelParams_258.flags_0);
 }
@@ -52,8 +57,8 @@ namespace snd::streaminst {
 
 // @func 0x006FF820 StreamInstance::UpdateChannelVolumeFades
 int32_t UpdateChannelVolumeFades(StreamInstance* inst) {
-    if (!inst->started_245 || inst->state_584 != 2 || !inst->stream_57C) return 0;
-    StreamVoice* master = inst->stream_57C;
+    if (!inst->Started() || inst->State() != 2 || !inst->Stream()) return 0;
+    StreamVoice* master = inst->Stream();
     const hand::SoundInstance* parent = inst->parent_228;
     bool changed = false;
     for (uint32_t ch = 0; ch < master->numChannels_1E79; ++ch) {
@@ -102,17 +107,14 @@ hand::SoundInstance* Stream::Owner() const { return handlers_6A8 ? &handlers_6A8
 namespace snd::streaminst {
 namespace {
 // The file player's asynchronous operations (its file interface slots).
-int32_t PlayerIsReadComplete(const AsyncFilePlayer* p, int32_t request, int32_t channel, int32_t slot) {
-    using Fn = int32_t (*)(int32_t, uint32_t, int32_t, int32_t);
-    return reinterpret_cast<Fn>(p->fileOps_8->asyncIsReadComplete_24)(request, uint32_t(p->userContext_C), channel, slot);
+int32_t PlayerIsReadComplete(const AsyncFilePlayer* p, intptr_t request, int32_t channel, int32_t slot) {
+    return p->fileOps_8->asyncIsReadComplete_24(request, p->userContext_C, channel, slot);
 }
-int32_t PlayerCancelRead(const AsyncFilePlayer* p, int32_t request, int32_t channel) {
-    using Fn = int32_t (*)(int32_t, uint32_t, int32_t);
-    return reinterpret_cast<Fn>(p->fileOps_8->asyncCloseBitstream_28)(request, uint32_t(p->userContext_C), channel);
+int32_t PlayerCancelRead(const AsyncFilePlayer* p, intptr_t request, int32_t channel) {
+    return p->fileOps_8->asyncCloseBitstream_28(request, p->userContext_C, channel);
 }
-void PlayerClose(const AsyncFilePlayer* p, int32_t request, int32_t voiceId) {
-    using Fn = void (*)(int32_t, uint32_t, int32_t);
-    reinterpret_cast<Fn>(p->fileOps_8->asyncClose_2C)(request, uint32_t(p->userContext_C), voiceId);
+void PlayerClose(const AsyncFilePlayer* p, intptr_t request, int32_t voiceId) {
+    p->fileOps_8->asyncClose_2C(request, p->userContext_C, voiceId);
 }
 }  // namespace
 
@@ -120,10 +122,10 @@ void PlayerClose(const AsyncFilePlayer* p, int32_t request, int32_t voiceId) {
 // @func 0x007005BC RequestStreamUpdate
 int32_t RequestStreamUpdate(hand::SoundInstance* inst, bool force) {
     auto* top = static_cast<StreamInstance*>(small2::FindLastBeforeTerminator(inst));
-    if (top->state_584 != 1 && !force) return 0;
+    if (top->State() != 1 && !force) return 0;
     // NOTE: the "started" byte is read from the instance passed in, not from the top one.
-    if (!static_cast<StreamInstance*>(inst)->started_245) return 1;
-    AsyncFilePlayer* base = top->stream_57C->desc_1E5C;
+    if (!static_cast<StreamInstance*>(inst)->Started()) return 1;
+    AsyncFilePlayer* base = top->Stream()->desc_1E5C;
     if (base && r13::SubStreamOf(base)->state_2DC == 0x1F) {
         misc::DispatchSynthEvent(static_cast<int32_t>(top->handle_0), 6, base->userContext_C, 0);
         r13::SubStreamOf(base)->state_2DC = 0x20;
@@ -141,7 +143,7 @@ void CloseAsyncFilePlayer(StreamVoice* voice, AsyncFilePlayer* player) {
 
     // Cancel every channel read still queued in the stream's current player.
     auto* top = static_cast<StreamInstance*>(small2::FindLastBeforeTerminator(voice->Owner()));
-    StreamVoice* master = top->stream_57C;
+    StreamVoice* master = top->Stream();
     AsyncFilePlayer* current = master->desc_1E54;
     for (uint32_t ch = 0; ch < master->numChannels_1E79; ++ch) {
         StreamVoice* channel = master->channels_1DC8[ch];

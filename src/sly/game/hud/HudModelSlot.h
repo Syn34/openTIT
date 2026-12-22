@@ -7,6 +7,8 @@
 #include <cstdint>
 
 namespace ape { namespace world { class ApeDef; } }
+namespace agl { class AglMaterial; }
+
 namespace sly { namespace entity { class Entity; } }
 
 namespace sly {
@@ -18,7 +20,7 @@ struct HudColorStyle;
 struct HudModelSlot {
     const HudColorStyle* style = nullptr;   // +0x00 record the model comes from
     entity::Entity* entity = nullptr;       // +0x04 spawned model (one reference held)
-    uint32_t field_08 = 0;                  // +0x08 NOTE: not touched here
+    agl::AglMaterial* material = nullptr;   // +0x08 screen material the model is drawn on (set by the owner)
     ape::world::ApeDef* camera = nullptr;   // +0x0C camera definition named by the style
     uint32_t styleName = 0;                 // +0x10 the style's name (0 while empty)
     uint32_t field_14 = 0;                  // +0x14

@@ -309,10 +309,10 @@ void DrawRenderObject(ApeRenderObj* obj, uint32_t flags)
     bool inView = SphereInFrustum(frustum, sphere, sphere.w);
     if (!inView && (obj->m_flags142 & 0x40)) {
         // Skinned meshes may reach out of their bounds: retry with the
-        // mesh's LOD scale added to the radius.
+        // mesh's shadow volume length added to the radius.
         const auto* def = static_cast<const ApeGeomDef*>(obj->GetDef());
         const auto* mesh = reinterpret_cast<const agl::AglTopology*>(def->m_lods[0].mesh);
-        inView = SphereInFrustum(frustum, sphere, sphere.w + mesh->GetLodScale());
+        inView = SphereInFrustum(frustum, sphere, sphere.w + mesh->GetShadowExtrusion());
     }
     if (!inView)
         return;

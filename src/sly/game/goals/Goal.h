@@ -24,12 +24,15 @@ namespace ape { namespace world { class ApeObj; class ApeSplineInstance; } }
 namespace ape { namespace xml { class XmlElement; } }
 
 namespace sly {
+struct GamePlayer;
 
 class SlyGame;
 
 namespace goals {
 
-class Job;
+// "Job" throughout the goals: the player block whose running job owns the
+// goal (goal list, save words, character).
+using Job = GamePlayer;
 
 // Goal::status (+0x12). Also mirrored in the top 4 bits of the job's per-goal
 // save word (Job +0x20074 + saveSlot*4).
@@ -195,7 +198,8 @@ struct GoalMarker {
     float displayTime = 0.0f;       // +0x70
     // +0x74: occlusion state in the top byte, photo options 6-8 in bits 23-21.
     uint32_t flags74 = 0;
-    // +0x78: photo options 0-5 in bits 28-23.
+    // +0x78: photo options 0-5 in bits 28-23; bits 23/22 of an entity marker
+    // are the goal's field_8B4 / field_8B5, bit 31 marks a used record.
     uint32_t flags78 = 0;
     float field_7C = 0.0f;          // +0x7C radar path width
 };

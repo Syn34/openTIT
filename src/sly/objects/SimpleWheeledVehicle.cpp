@@ -1585,8 +1585,8 @@ void SimpleWheeledVehicle::SetVelocity(const ape::Vec3& v)
         BodySetLinearVelocity(body, field_4A0);
 }
 
-// @func 0x0075DBB4 SimpleWheeledVehicle::GetRenderObject
-ape::world::ApeObj* SimpleWheeledVehicle::GetRenderObject() { return reinterpret_cast<ape::world::ApeObj*>(body); }
+// @func 0x0075DBB4 SimpleWheeledVehicle::GetRigidBody
+void* SimpleWheeledVehicle::GetRigidBody() { return body; }
 
 // @func 0x0075DB90 SimpleWheeledVehicle::GetCenterOfMass
 ape::Vec3 SimpleWheeledVehicle::GetCenterOfMass() { return transform.translation; }

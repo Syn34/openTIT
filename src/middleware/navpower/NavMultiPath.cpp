@@ -24,9 +24,7 @@ namespace navpower::paths {
 
 namespace {
 
-// NOTE: both come from the runtime NavPower vector at 0x011AD0C8 (+0xC), whose value is
-// not in the binary: the search radius for the closest area and the cost of an unreached
-// goal.
+// The search radius for the closest area and the cost of an unreached goal (0x011AD0C8 +0xC).
 constexpr float kClosestAreaRadius = FLT_MAX;
 constexpr float kUnreachedCost = FLT_MAX;
 
@@ -199,7 +197,7 @@ MultiPath* SearchToMultipleGoalsOnLayer(spatial::SpaceGraphs& layer, const area:
         const uint32_t pathId = ++api::System().parts_8->Planner()->nextPathId_2C;
         auto* path = new (r8::Memory().Allocate(sizeof(PolylinePath), r8::g_listCategory)) PolylinePath(space, pathId, legs);
         legs.Release();
-        refs::RefPtr handle = refs::NewOwningRef(reinterpret_cast<refs::ObjectWithBlock*>(path));
+        refs::RefPtr handle = refs::NewOwningRef(path);
         if (e.path_28.block) refs::DropReference(e.path_28.block);
         e.path_28.block = handle.block;
     }
@@ -277,7 +275,7 @@ refs::RefPtr SearchToMultipleGoalsInSpaceHandle(const small3::SharedRef& space, 
                                                 const replay::MultiPathSpec* multiSpec,
                                                 const paths::MultiPathGoal* goals, int32_t numGoals) {
     paths::MultiPath* result = SearchToMultipleGoalsInSpace(space, startPos, layer, spec, multiSpec, goals, numGoals);
-    return refs::NewOwningRef(reinterpret_cast<refs::ObjectWithBlock*>(result));
+    return refs::NewOwningRef(result);
 }
 
 // @func 0x006373D0 SearchToMultipleGoalsHandle
@@ -285,7 +283,7 @@ refs::RefPtr SearchToMultipleGoalsHandle(const spaces::AreaRef& startArea, const
                                          const replay::PathSpec* spec, const replay::MultiPathSpec* multiSpec,
                                          const paths::MultiPathGoal* goals, int32_t numGoals) {
     paths::MultiPath* result = SearchToMultipleGoals(startArea, startPos, spec, multiSpec, goals, numGoals);
-    return refs::NewOwningRef(reinterpret_cast<refs::ObjectWithBlock*>(result));
+    return refs::NewOwningRef(result);
 }
 
 }  // namespace navpower::api

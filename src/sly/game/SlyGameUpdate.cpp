@@ -334,8 +334,7 @@ static void UpdateTransition(SlyGame& game)
             g_fadeObject->SetVisible(false);
         if (!game.field_1285A4) {
             LoadingScreenGuiShow();
-            g_pendingRelease = LoadingScreenGuiResource();
-            g_pendingReleaseDelay = 1;
+            AppRequestFrameCapture(1, LoadingScreenGuiResource());
         } else {
             game.field_1285A4 = 0;
         }

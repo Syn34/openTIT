@@ -67,7 +67,7 @@ HudScreen::~HudScreen()
 {
     std::free(fields);
     fields = nullptr;
-    GameWorldRemoveHudCallback(this);
+    GameWorldRemoveHudCallback(this, 9);
 }
 
 // @func 0x0036C5BC HudScreen::Update
@@ -76,7 +76,7 @@ void HudScreen::Update(float dt)
     const uint32_t state = animState >> 1;
     if (state == 0)
         return;
-    GameWorldAddHudCallback(this, 9);
+    GameWorldAddHudCallback(this, 9, &DrawCallback);
     if (state == 4) {
         if (HudClipDone(animController)) {
             // A locked screen resets anyway once its outro ended.

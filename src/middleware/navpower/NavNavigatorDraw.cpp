@@ -16,8 +16,8 @@
 namespace navpower::r23 {
 
 NavigatorDebugSettings g_navigatorDebug;
-debugdraw::Colour g_navigatorCornerColour{1, 1, 1, 1};
-debugdraw::Colour g_navigatorTrailColour{0.5f, 0.5f, 1, 1};
+debugdraw::Colour g_navigatorCornerColour{0, 1, 1, 1};
+debugdraw::Colour g_navigatorTrailColour{1, 1, 1, 1};
 
 namespace {
 constexpr float kDegreesToRadians = 0.0174532924f;
@@ -66,7 +66,7 @@ void NavigatorGoal::DebugDraw() const {
         debugdraw::DrawLines(frame, line, 2, g_navigatorDebug.goalColour_18);
     }
     if (settings->featureFlags_30[2])
-        debugdraw::DrawText(frame, Raised(position_14, 0.85f), "\n%s", static_cast<const char*>(buffer_10));
+        debugdraw::DrawText(frame, Raised(position_14, 0.85f), "\n%s", debugName_10 ? debugName_10 : "");
 
     // The next corners of the path, joined by lines from the navigator and labelled.
     if (g_navigatorDebug.drawCorners_FC) {
@@ -120,7 +120,7 @@ void NavigatorGoal::DebugDraw() const {
 namespace navpower::sap {
 
 // @func 0x006CA554 SpaceNavigators::DebugDraw
-void SpaceNavigators::DebugDraw() const {
+void SpaceNavigators::DebugDraw(const r13::PlaneRegion&) {
     DrawBodies();
     for (int32_t i = 0; i < navigators_8.count; ++i) navigators_8.data[i]->DebugDraw();
 }

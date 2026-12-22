@@ -89,6 +89,41 @@ void destroy(AgentEntry* entry, void* data, ContactMgr* mgr, CollisionConstraint
     entry->numContactPoints = 0;
 }
 
+bool refreshManifold(const Agent3ProcessInput& input, Data& agent, const Vector4& normal,
+                     ProcessCollisionOutput& output)
+{
+    GskManifold& manifold = agent.manifold;
+    const CdBody& bodyA = *input.bodyA;
+    const ConvexShape& shapeA = convexShapeOf(bodyA);
+    const ConvexShape& shapeB = convexShapeOf(*input.bodyB);
+    const Transform& transformA = bodyTransform(bodyA);
+    const float reach = shapeA.m_radius + shapeB.m_radius + input.input->m_tolerance;
+
+    Vector4 vertices[GskManifold::kMaxVertices];
+    auto loadVertices = [&] {
+        const int numA = manifold.m_numVertsA, numB = manifold.m_numVertsB;
+        if (numA)
+            shapeA.convertVertexIdsToVertices(manifold.m_vertices, numA, vertices);
+        if (numB)
+            shapeB.convertVertexIdsToVertices(manifold.m_vertices + numA, numB, vertices + numA);
+        for (int i = numA; i < numA + numB; ++i)
+            vertices[i] = transformedPos(input.aTb, vertices[i]);
+    };
+    loadVertices();
+    const bool lost = verifyManifold(manifold, vertices, reach * reach, 0, *input.contactMgr, *output.constraintOwner);
+    if (lost && (agent.featureCache.flags & kAgentFlag))
+        return false;
+    loadVertices();   // verifyManifold may have compacted the vertex list
+    const int written = manifold.m_numContactPoints;
+    writeManifoldContactPoints(manifold, 0, vertices, transformA.rotation.multiplyTransposed(normal), shapeA.m_radius,
+                               shapeB.m_radius, transformA, output.firstFreeContactPoint);
+    ProcessCdPoint* const firstWritten = output.firstFreeContactPoint;
+    output.firstFreeContactPoint += written;
+    if (written && output.potentialContacts)
+        *output.potentialContacts->firstFreeRepresentativeContact++ = firstWritten;
+    return true;
+}
+
 // @func 0x008EC9A0 hkPredGskAgent3::process
 void* process(const Agent3ProcessInput& input, AgentEntry* entry, void* data, Vector4* separatingNormal,
               ProcessCollisionOutput& output)
@@ -127,40 +162,8 @@ void* process(const Agent3ProcessInput& input, AgentEntry* entry, void* data, Ve
         // Apart for the whole step: keep the normal's distance estimate and refresh the
         // manifold points only.
         normal.w = distAtT1;
-        GskManifold& manifold = agent.manifold;
-        if (manifold.m_numContactPoints) {
-            const CdBody& bodyA = *input.bodyA;
-            const ConvexShape& shapeA = convexShapeOf(bodyA);
-            const ConvexShape& shapeB = convexShapeOf(*input.bodyB);
-            const Transform& transformA = bodyTransform(bodyA);
-            const float reach = shapeA.m_radius + shapeB.m_radius + input.input->m_tolerance;
-
-            Vector4 vertices[GskManifold::kMaxVertices];
-            auto loadVertices = [&] {
-                const int numA = manifold.m_numVertsA, numB = manifold.m_numVertsB;
-                if (numA)
-                    shapeA.convertVertexIdsToVertices(manifold.m_vertices, numA, vertices);
-                if (numB)
-                    shapeB.convertVertexIdsToVertices(manifold.m_vertices + numA, numB, vertices + numA);
-                for (int i = numA; i < numA + numB; ++i)
-                    vertices[i] = transformedPos(input.aTb, vertices[i]);
-            };
-            loadVertices();
-            const bool lost = verifyManifold(manifold, vertices, reach * reach, 0, *input.contactMgr,
-                                             *output.constraintOwner);
-            loadVertices();
-            const int written = manifold.m_numContactPoints;
-            writeManifoldContactPoints(manifold, 0, vertices, transformA.rotation.multiplyTransposed(normal),
-                                       shapeA.m_radius, shapeB.m_radius, transformA, output.firstFreeContactPoint);
-            output.firstFreeContactPoint += written;
-            if (lost && (agent.featureCache.flags & kAgentFlag)) {
-                // A point left its feature: redo the step in full.
-                output.firstFreeContactPoint -= written;
-                fullUpdate(true);
-            } else if (written && output.potentialContacts) {
-                *output.potentialContacts->firstFreeRepresentativeContact++ = output.firstFreeContactPoint - written;
-            }
-        }
+        if (agent.manifold.m_numContactPoints && !refreshManifold(input, agent, normal, output))
+            fullUpdate(true);
     }
 
     entry->numContactPoints = std::int8_t(agent.manifold.m_numContactPoints);

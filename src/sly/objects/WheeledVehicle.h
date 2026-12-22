@@ -222,8 +222,8 @@ public:
     void SetTransform(const ape::Matrix34& m) override;   // slot 21
     void SetVelocity(const ape::Vec3& velocity) override; // slot 34
     ape::Vec3 GetVelocity() override;                     // slot 35
-    // Slot 36: the chassis body (see HoverVehicle::GetRenderObject).
-    ape::world::ApeObj* GetRenderObject() override;
+    // Slot 36: the chassis body (see HoverVehicle::GetRigidBody).
+    void* GetRigidBody() override;
     // Slot 71: the aim point, the definition's offset above the position.
     ape::Vec3 GetAimPoint() override;
     ape::Vec3 GetUpVector() override;                     // slot 72
@@ -264,6 +264,11 @@ public:
     void GiveControlToScript() { controller = extController; }
     // @func 0x0023DF6C WheeledVehicle::GiveControlToPlayer
     void GiveControlToPlayer() { controller = padController; }
+    // Rebuilds the vehicle as `newDef` (the <Disguise> definition): the
+    // definition's components, world object, parts, sounds, scripts and
+    // trigger proxy are dropped and made again from the new definition
+    // (0x00238270).
+    void ChangeDefinition(WheeledVehicleDef* newDef);
 
     // The chassis body of the vehicle instance (null without one).
     PhysicsBody* Chassis() const;
@@ -488,11 +493,6 @@ private:
     // marked (bit 31) and takes them out otherwise; their strength follows
     // the chassis pitch (forward axis, 0.5) and roll (side axis, 0.1).
     void UpdateLevellingActions();
-    // Rebuilds the vehicle as `newDef` (the <Disguise> definition): the
-    // definition's components, world object, parts, sounds, scripts and
-    // trigger proxy are dropped and made again from the new definition
-    // (0x00238270).
-    void ChangeDefinition(WheeledVehicleDef* newDef);
     // The HUD marker (+0x310) over the gun's target (the shared update,
     // VehicleTargetMarker.cpp, where its @func tag sits).
     void UpdateTargetMarker();

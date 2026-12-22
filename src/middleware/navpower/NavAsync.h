@@ -48,24 +48,4 @@ private:
 void SetErrorSink(small3::TextSink* sink);
 void ReportError(const char* fmt, ...);
 
-// Change-tracking word: bits 2-3 = hold flags, bits 4-7 = lifecycle state,
-// bits 8-31 = change counter bumped on every transition while no hold flag is set.
-struct TrackedState;
-struct LinkPartner {
-    uint32_t field_0;
-    TrackedState* owner_4;
-};
-struct TrackedState {
-    LinkPartner* link_0 = nullptr;
-    uint32_t word_4 = 0;
-
-    enum : uint32_t { kStateMask = 0xF0, kHoldMask = 0x0C, kCounterStep = 0x100 };
-    enum : uint32_t { kIdle = 0x00, kPending = 0x10, kLinked = 0x20, kLinkedPending = 0x30 };
-
-    void Touch();                     // mark pending
-    void Link(LinkPartner* other);    // pair with `other`, state = linked
-private:
-    void SetState(uint32_t state);
-};
-
 }  // namespace navpower::async

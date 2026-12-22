@@ -145,6 +145,7 @@ public:
     void* bufAlloc(int& reqNumBytesInOut) override;
     void bufFree(void* p, int numBytes) override;
     void* bufRealloc(void* p, int oldNumBytes, int& reqNumBytesInOut) override;
+    void blockAllocBatch(void** blocksOut, int numBlocks, int blockSize) override;
     void blockFreeBatch(void** blocks, int numBlocks, int blockSize) override;
     void getMemoryStatistics(MemoryStatistics& stats) override;
     int getAllocatedSize(const void* p, int numBytes) override;

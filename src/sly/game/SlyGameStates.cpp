@@ -46,6 +46,8 @@
 #include "sly/game/LevelParams.h"
 #include "sly/game/Localization.h"
 #include "sly/game/ObjectHelpers.h"
+#include "ape/world/ApeObj.h"
+#include "sly/components/PhysicsComponent.h"
 #include "sly/game/SlyGameStateData.h"
 #include "sly/game/SoundZones.h"
 #include "sly/game/SpawnManager.h"
@@ -871,7 +873,6 @@ void UnloadLevelForReload(SlyGame& game, bool endMinigame)
     game.OpenMenu(0, 0);
     if (game.trackPlayer)
         TrackPlayerResetAll(game.trackPlayer);
-    ClearLevelFlagBB7FD();
     delete game.timeSource;
     game.timeSource = nullptr;
     game.ReleaseBorrowedEntities();
@@ -1008,8 +1009,7 @@ void UpdateReload(SlyGame& game, float& dt)
         stopTime = false;
         Advance(game, 2);
         LoadingScreenGuiHide();
-        g_pendingRelease = LoadingScreenGuiResource();
-        g_pendingReleaseDelay = 1;
+        AppRequestFrameCapture(1, LoadingScreenGuiResource());
         break;
     case 2:
         stopTime = false;
@@ -1046,10 +1046,7 @@ void UpdateReload(SlyGame& game, float& dt)
 void UpdateTravel(SlyGame& game)
 {
     auto* data = LayerBlock<TravelDialogData>(game, 1);
-    const ape::Matrix34& transform = data->spawnTransform
-                                         ? *reinterpret_cast<const ape::Matrix34*>(
-                                               static_cast<const uint8_t*>(data->spawnTransform) + 0x50)
-                                         : ape::world::kWorldIdentity;
+    const ape::Matrix34& transform = data->spawnObject ? data->spawnObject->GetWorld() : ape::world::kWorldIdentity;
     switch (game.GetState(2)) {
     case 0:
         if (data->level != 0 && data->level != game.pendingLevelHash) {
@@ -1206,7 +1203,7 @@ void UpdateModalBox(SlyGame& game)
     }
     if (entity::Entity* character = PlayerCharacterOf(game, 0)) {
         if (entity::EntityComponent* body = character->GetComponent00())
-            BodySetEnabled(body, true);
+            static_cast<components::PhysicsComponent*>(body)->SetBodyEnabled(true);
     }
     game.SetWorldFlags(1, false);
     game.SetWorldFlags(2, false);
@@ -1475,7 +1472,7 @@ void SlyGame::StartModalPage()
             agl::GetDisplaySettings().postProcessEnabled = false;
             if (entity::Entity* character = PlayerCharacterOf(*this, 0)) {
                 if (entity::EntityComponent* body = character->GetComponent00())
-                    BodySetEnabled(body, false);
+                    static_cast<components::PhysicsComponent*>(body)->SetBodyEnabled(false);
             }
             worldFlags |= 7;
             const uint32_t key = ape::HashNameNoCase(path);
@@ -1611,7 +1608,6 @@ void SlyGame::LeaveMainState(int oldState)
         TrackPlayerDestroy(trackPlayer);
         trackPlayer = nullptr;
     }
-    ClearLevelFlagBB7FD();
     delete timeSource;
     timeSource = nullptr;
     ReleaseBorrowedEntities();
@@ -1678,7 +1674,6 @@ void SlyGame::LeaveMainState(int oldState)
         AnimStreamerDestroy(animStreamer);
         animStreamer = nullptr;
     }
-    AnimClipsShutdown();
     LevelFileLists& files = GetLevelFileLists();
     files.skeletonFiles.Release();
     files.skeletonIds.Release();

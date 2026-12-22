@@ -35,26 +35,37 @@ int32_t AioInit(const char* mountPoint);
 int32_t AioFinish(const char* mountPoint);
 
 // Game-supplied file callbacks (SndFileInterface). Every slot must be filled.
+//
+// Every callback also receives the stream descriptor's user context. Deadlines are in
+// milliseconds, priorities are the library's stream classes (-2 .. -8). An asynchronous open
+// stores a request value of the callback's choosing in *request (-1 when it fails); the
+// other asynchronous calls get that value back, with the index of the stream channel
+// (`file`) and of the read slot of that channel (`slot`).
 struct FileInterface {
-    void* open_0;
-    void* reserved_4;
-    void* seek_8;
-    void* read_C;
-    void* close_10;
-    void* asyncOpen_14;
-    void* asyncIsOpenComplete_18;
-    void* asyncOpenBitstream_1C;
-    void* asyncRead_20;
-    void* asyncIsReadComplete_24;
-    void* asyncCloseBitstream_28;
-    void* asyncClose_2C;
+    int32_t (*open_0)(const char* path, int32_t* fd, int32_t deadlineMs, int32_t priority, int32_t userContext);
+    int32_t (*rateHint_4)(int32_t fd, uint32_t bitsPerSecond, int32_t reserved);  // optional
+    // Returns the new position or a negative error.
+    int64_t (*seek_8)(int32_t fd, int64_t offset, int32_t whence, int32_t userContext);
+    int32_t (*read_C)(int32_t fd, void* dst, uint64_t size, uint32_t* got, int32_t deadlineMs, int32_t priority,
+                      int32_t userContext);
+    int32_t (*close_10)(int32_t fd, int32_t userContext);
+    int32_t (*asyncOpen_14)(const char* path, intptr_t* request, int32_t deadlineMs, int32_t priority,
+                            int32_t userContext, int32_t file);
+    // 1 complete, 0 still running, negative on error (same for asyncIsReadComplete).
+    int32_t (*asyncIsOpenComplete_18)(intptr_t request, int32_t userContext, int32_t file);
+    int32_t (*asyncOpenBitstream_1C)(intptr_t request, int32_t userContext, int32_t file);
+    int32_t (*asyncRead_20)(intptr_t request, void* buffer, uint32_t size, int64_t offset, int32_t deadlineMs,
+                            int32_t priority, int32_t userContext, int32_t file, int32_t slot);
+    int32_t (*asyncIsReadComplete_24)(intptr_t request, int32_t userContext, int32_t file, int32_t slot);
+    int32_t (*asyncCloseBitstream_28)(intptr_t request, int32_t userContext, int32_t file);
+    int32_t (*asyncClose_2C)(intptr_t request, int32_t userContext, int32_t file);
 };
 // 0 when complete, -0x6E (after logging the first missing callback) otherwise.
 int32_t ValidateFileInterface(const FileInterface* fi);
 
 // Interface the stream loaders use: the library default, or a validated copy of the
 // game's interface (snd_SetFileInterface; null restores the default).
-extern FileInterface g_defaultFileInterface;
+extern const FileInterface g_defaultFileInterface;
 extern const FileInterface* g_fileInterface;
 void SetFileInterface(const FileInterface* fi);
 

@@ -2,10 +2,9 @@
 //
 // The entity code reaches into the game object base class (0x00464xxx), the
 // component factory, the animation controller, the culling manager, the
-// camera and the geometry renderer. Those are not ported (or are being
-// ported in parallel), so every such call goes through one of these free
-// functions. EntityHooks.cpp holds TODO stubs that return what the console
-// returns for a missing object; each names the function it stands for.
+// camera and the geometry renderer. Every such call goes
+// through one of these free functions; each names the console function it
+// stands for.
 #pragma once
 
 #include <vector>
@@ -58,9 +57,6 @@ void ProjectorSetAlpha(EntityComponent* projector, float alpha);
 void ProjectorSetAlphaByte(EntityComponent* projector, uint8_t alpha);
 
 // -- scripts ----------------------------------------------------------------------
-// The entity's world object (+0xA0) as an anim script object reference.
-// NOTE: the port keeps world objects and script references separate.
-ape::ApeRefCounted* EntityWorldObjectRef(Entity* entity);
 // 0x000CE688: world transform of skeleton bone `boneHash` of the entity
 // (the entity transform when 0 or missing), after updating the world object.
 ape::Matrix34 EntityBoneWorldTransform(Entity* entity, uint32_t boneHash);
@@ -73,15 +69,16 @@ void GameWorldForgetEntity(Entity* entity);
 void WatcherEntityReleased(void* watcher, Entity* entity);
 // Spawner (entity +0xDC) virtual slot 8 (+0x20): its spawn left the world.
 void SpawnerEntityReleased(void* spawner, Entity* entity);
-// Clears the entity from the two global target tables (0x01019BE0, count
-// 0x01019BD0, and 0x0101DBF0, count 0x0101DBE0). NOTE: owners unknown.
+// Takes the entity off this frame's update and post-update lists (0x01019BE0
+// and 0x0101DBF0).
 void ClearEntityFromTargetTables(Entity* entity);
+void ForgetQueuedEntity(Entity* entity);   // EntityUpdateJobs.cpp
 
 // -- render ids --------------------------------------------------------------
 // The "render id" of an entity is a collision system group of the physics
 // world: sly::NewCollisionSystemGroup() (0x004A2560, sly/game/GameMath.h).
-// Pushes the cull distance of an object to the cull manager at 0x00F64C38 (0x002EF7B8).
-void CullManagerUpdate(ape::world::ApeObj* object);
+// Hands an object's cull distance to the effects attached to it (0x00F64C38 (0x002EF7B8).
+void CullManagerUpdate(ape::world::ApeObj* object, float distance);
 
 // -- camera ------------------------------------------------------------------
 // World position of the active game camera (game world +0x128168, +0x360).
@@ -126,7 +123,7 @@ uint8_t GeomByteA8(ape::world::ApeObj* geom);
 // object from the renderer's culling pass. NOTE: only touched when the node
 // has its +0x88 block.
 void RenderNodeSetHidden(ape::world::ApeObj* object, bool hidden);
-// Global byte 0x01022014. NOTE: when set, visibility changes are forwarded to
+// "AI.SetUpdateEnabledTest" (0x01022014): when set, visibility changes are forwarded to
 // component 0x0D as well.
 bool ForwardVisibilityToComponents();
 // Bit 7 of byte +0x140 of component 0x20. NOTE: read as "keep hidden".

@@ -23,10 +23,10 @@ float Distance(const Vec3& a, const Vec3& b) {
     return std::sqrt(dx * dx + dy * dy + dz * dz);
 }
 
-CustomLinkHalf* NewHalf(LinkType& type, area::Area& owner, const small3::Segment& segment,
+LinkHalf* NewHalf(LinkType& type, area::Area& owner, const small3::Segment& segment,
                         spatial::SpaceGraphs& layer, uint32_t extraFlags) {
-    void* memory = r8::Memory().Allocate(sizeof(CustomLinkHalf), r8::g_listCategory);
-    auto* half = new (memory) CustomLinkHalf();
+    void* memory = r8::Memory().Allocate(sizeof(LinkHalf), r8::g_listCategory);
+    auto* half = new (memory) LinkHalf();
     half->entry_8 = segment;
     half->owner_20 = &owner;
     half->partner_24 = nullptr;
@@ -39,17 +39,51 @@ CustomLinkHalf* NewHalf(LinkType& type, area::Area& owner, const small3::Segment
 }
 }  // namespace
 
-void CustomLinkHalf::Destroy() {
-    this->~CustomLinkHalf();
-    r8::Memory().Free(this);
+// @func 0x0060ED88 LinkType::~LinkType
+// @func 0x0060ECB4 LinkType::~LinkType  (deleting destructor)
+LinkType::~LinkType() {
+    delete usage_60;
+    usage_60 = nullptr;
+    links_C.Release();
+}
+
+// @func 0x006C0358 LinkType::Usage
+LinkUsage& LinkType::Usage() {
+    if (!usage_60) usage_60 = new (r8::Memory().Allocate(sizeof(LinkUsage), r8::g_quadCategory)) LinkUsage();
+    return *usage_60;
+}
+
+// @func 0x006C054C IsLinkFull
+bool IsLinkFull(const refs::RefBlock* half) {
+    if (!half || !half->object_0) return true;
+    auto* type = const_cast<LinkType*>(static_cast<const LinkHalf*>(half->object_0)->type_30);
+    if (!type) return true;
+    if (type->maxSimultaneous_50 == 0) return false;
+    return static_cast<int32_t>(type->maxSimultaneous_50) <= type->Usage().reservations_8;
+}
+
+// @func 0x0060EA04 LinkHalf::ExitOnArea
+Vec3 LinkHalf::ExitOnArea(const Vec3& entry) const {
+    const Vec3 exit = type_30->ExitPoint(entry);
+    const area::Area* area = partner_24 ? partner_24->owner_20 : nullptr;
+    // NOTE: the original passes a null area straight on; the port keeps the position then.
+    return area ? spatial::ClosestPointOnArea(*area, exit, nullptr) : exit;
+}
+
+// @func 0x00686D8C LinkHalf::LandingPoint
+Vec3 LinkHalf::LandingPoint(const Vec3& from, bool toEndPointOnly) const {
+    const Vec3 entry = small3::ClosestPointOnSegment(entry_8, from);
+    const Vec3 exit = ExitOnArea(entry);
+    if (toEndPointOnly) return exit;
+    return {exit.x + (from.x - entry.x), exit.y + (from.y - entry.y), exit.z + (from.z - entry.z)};
 }
 
 // @func 0x0060F154 CreateLinkHalves
 LinkHalf* CreateLinkHalves(LinkType& type, area::Area& from, area::Area& to, const small3::Segment& entry,
                            const small3::Segment& exit, spatial::SpaceGraphs& layer,
                            islands::IslandRefreshList& pending) {
-    CustomLinkHalf* in = NewHalf(type, from, entry, layer, 0);
-    CustomLinkHalf* out = NewHalf(type, to, exit, layer, kLinkHalfExit);
+    LinkHalf* in = NewHalf(type, from, entry, layer, 0);
+    LinkHalf* out = NewHalf(type, to, exit, layer, kLinkHalfExit);
     if (!type.bidirectional_28) out->flags_2C |= kLinkHalfOneWayBlocked;
     if (&from == &to) {
         in->flags_2C |= kLinkHalfSameArea;
@@ -108,7 +142,7 @@ void PointLinkType::GenerateLinks(spatial::SpaceGraphs& layer, void* pending) {
     // NOTE: the original then calls an empty layer hook (0x006150D0).
 }
 
-// Same rule as FartherEndpoint (0x00610094, vtable slot 3).
+// @func 0x00610094 PointLinkType::ExitPoint
 Vec3 PointLinkType::ExitPoint(const Vec3& entry) const {
     return Distance(start_64, entry) < Distance(end_70, entry) ? end_70 : start_64;
 }
@@ -116,7 +150,7 @@ Vec3 PointLinkType::ExitPoint(const Vec3& entry) const {
 // @func 0x00A6A418 PointLinkType::EntryEdge
 void PointLinkType::EntryEdge(Vec3 out[2]) const { out[0] = out[1] = start_64; }
 
-// Slot 5 (0x00A6A5CC, tagged as PointBounds::FromPosition).
+// @func 0x00A6A5CC PointLinkType::ExitEdge
 void PointLinkType::ExitEdge(Vec3 out[2]) const { out[0] = out[1] = end_70; }
 
 void StoreLinkData(LinkType& type, const replay::LinkData& data) {
@@ -195,10 +229,9 @@ namespace navpower::api {
 // @func 0x0060E588 PendingLinkCreation::Create
 void PendingLinkCreation::Create() {
     NavLock lock;
-    // NOTE: RefPtr and SharedRef are the same one-word reference to the space's block.
-    const auto& space = reinterpret_cast<const small3::SharedRef&>(ref_8);
+    const small3::SharedRef& space = ref_8;
     r23::LinkType* link = CreateLink(space, start_C, end_18, data_28);
-    reinterpret_cast<async::TrackedState*>(block_4)->Link(reinterpret_cast<async::LinkPartner*>(link));
+    block_4->Link(link);
 }
 
 }  // namespace navpower::api
@@ -221,15 +254,14 @@ refs::RefPtr CreateLinkAsync(const small3::SharedRef& space, const small::Vec3& 
     if (async && async->IsSimulating()) {
         auto* pending = new (r8::Memory().Allocate(sizeof(PendingLinkCreation), small2::g_defaultTag))
             PendingLinkCreation(block);
-        reinterpret_cast<small3::SharedRef&>(pending->ref_8).Assign(space);  // same one-word slot
+        pending->ref_8.InitFrom(space);
         pending->start_C = start;
         pending->end_18 = end;
         pending->data_28 = data;
         // NOTE: the simulator runs the handle (slot 2, Create) once the step has finished.
         async->DeferDestroy(pending);
     } else {
-        reinterpret_cast<async::TrackedState*>(block)->Link(
-            reinterpret_cast<async::LinkPartner*>(CreateLink(space, start, end, data)));
+        block->Link(CreateLink(space, start, end, data));
     }
     block->refsAndFlags_4 += refs::RefBlock::kCountUnit;
     return refs::RefPtr{block};
@@ -317,6 +349,13 @@ void PointLinkType::DrawRanges(const small3::Mat44& frame, uint32_t layerMask) c
                                     g_linkColours.jumpReach);
         }
     }
+}
+
+// @func 0x00610B38 PointLinkType::IsOutside
+bool PointLinkType::IsOutside(const r13::PlaneRegion& view) const {
+    if (!view.enabled_0) return false;
+    const Vec3 middle{(start_64.x + end_70.x) * 0.5f, (start_64.y + end_70.y) * 0.5f, (start_64.z + end_70.z) * 0.5f};
+    return view.Excludes(middle, Distance(start_64, end_70) + maxSnapDist_34);
 }
 
 }  // namespace navpower::r23

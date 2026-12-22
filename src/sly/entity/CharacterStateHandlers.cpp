@@ -7523,16 +7523,6 @@ constexpr uint32_t kThrowClips[2][2] = {{0xBD2E3189u, 0xD1D3C42Cu}, {0xF9892027u
 constexpr int kImpact_Normal = 0;
 constexpr int kImpact_KnockOut = 2;
 
-// Collision filter word a non-character keeps with its render object (the
-// spare word of the local transform's y row).
-// @func 0x0074CE18 RenderObjectFilterWord
-uint32_t RenderObjectFilterWord(const ape::world::ApeObj* object)
-{
-    uint32_t word = 0;
-    std::memcpy(&word, &object->GetLocal().yAxis.pad, sizeof(word));
-    return word;
-}
-
 // Gravity acting on an entity: its physics body's, else the world's scaled
 // by the entity's gravity factor.
 ape::Vec3 ThrownGravity(Entity* entity)
@@ -7989,8 +7979,8 @@ bool Character::HandleState20(const StateMessage& msg)
 
         if (thrown && thrown->HasTypeBit(kTypeBit_ThrowCharacter))
             aim->filterInfo = static_cast<components::PhysicsComponent*>(thrown->GetComponent00())->filterInfo;
-        else if (ape::world::ApeObj* object = thrown->GetRenderObject())
-            aim->filterInfo = RenderObjectFilterWord(object);
+        else if (void* body = thrown->GetRigidBody())
+            aim->filterInfo = RigidBodyFilterInfo(body);
 
         if ((classBits & kClass_Player) && !(data->flags & kThrow_NoCamera)) {
             aim->camera = g_game->camera;
@@ -9912,8 +9902,7 @@ void TakedownStartScript(Character* self, TakedownData* data, Entity* target)
         if (var->GetType() == ape::AnimScriptVarType::Object) {
             auto* objectVar = static_cast<ape::ApeAnimScriptObjectVar*>(var);
             objectVar->SetSceneObject(target->object);
-            // NOTE: the console also stores the target's animation controller (+0x24).
-            objectVar->SetField24(0);
+            objectVar->SetAnimController(target->animController);
         }
     }
     ape::ApeAnimScriptVar* input = script->FindVar(kScriptVar_Input);

@@ -100,7 +100,7 @@ public:
     // Shows the colour style `style` in model slot `slot` (0x002AB920).
     void SetModelStyle(uint32_t slot, uint32_t style);
     entity::Entity* ModelEntity(uint32_t slot) const;      // 0x002AB9B0
-    uint32_t ModelMaterial(uint32_t slot) const;           // 0x002AB9D0
+    agl::AglMaterial* ModelMaterial(uint32_t slot) const;  // 0x002AB9D0
     ape::world::ApeDef* ModelCamera(uint32_t slot) const;  // 0x002AB9F0
     ape::xml::Color8 ModelColorA(uint32_t slot) const;     // 0x002ABA10
     ape::xml::Color8 ModelColorB(uint32_t slot) const;     // 0x002ABAB8
@@ -169,6 +169,7 @@ public:
     // Power to take a photo: always without a power maximum, else any power
     // left (0x0074E780).
     static bool HasPower();
+    static float Power();
     // Activation without power plays the "no power" script (0x002ABEB8).
     static void PlayNoPowerScript();
 
@@ -191,7 +192,7 @@ public:
     ape::world::ApeObj* photoGeometry = nullptr;    // 0x38 3DPhotoAnimGeo
     anim::AnimController* photoAnim = nullptr;      // 0x3C
     ape::world::ApeObj* staticGeometry = nullptr;   // 0x40 DBStatic
-    hud::HudModelSlot modelSlots[2];            // 0x44 field_08 holds the IGC actor material
+    hud::HudModelSlot modelSlots[2];            // 0x44 drawn on the IGC actor materials
     uint32_t inGameShowScript = 0;              // 0x74
     uint32_t cinematicShowScript = 0;           // 0x78
     uint32_t tutorialShowScript = 0;            // 0x7C

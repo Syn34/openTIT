@@ -31,12 +31,10 @@ namespace navpower::stitch_detail {
 using small::Vec3;
 using spatial::AreaEdgeRef;
 
-// NOTE: runtime-initialised NavPower constants (0x011ACDF8 + 0x0 / 0x190 / 0x194); their
-// values are not in the binary. The port picks values that keep the intent: points close to
-// a segment end are dropped, and only edges running against each other are matched.
-float g_splitEndScale = 1.0f;          // +0x000: split point drop distance (x distanceSq)
-float g_seamOppositeCosine = 0.9f;     // +0x190: bridged edges need dot(dirA, dirB) < -this
-float g_splitOppositeCosine = -0.9f;   // +0x194: split sources need dot(dirA, dirB) < this
+// Set up by the planner's static initialiser (0x011ACDF8 + 0x0 / 0x190 / 0x194).
+constexpr float g_splitEndScale = 2.7474774f;        // tan 70: split point drop distance (x distanceSq)
+constexpr float g_seamOppositeCosine = 0.70710677f;  // cos 45: bridged edges need dot(dirA, dirB) < -this
+constexpr float g_splitOppositeCosine = -0.25881904f;  // -cos 75: split sources need dot(dirA, dirB) < this
 
 constexpr float kTinyLength = 1.0842022e-19f;
 

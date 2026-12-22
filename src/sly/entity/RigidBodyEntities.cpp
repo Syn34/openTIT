@@ -272,9 +272,6 @@ bool AlterEgoEntity::Release(bool kill)
     if (kill) {
         SetAlterState(4);
         if (rigidBody) {
-            // The constraints the body holds go first.
-            for (int i = 0; i < RigidBodyConstraintCount(rigidBody); ++i)
-                HavokRelease(RigidBodyConstraint(rigidBody, i));
             RigidBodyClearUserProperties(rigidBody);
             HavokRelease(rigidBody);
         }
@@ -614,7 +611,7 @@ float AlterEgoEntity::GetGravityFactor()
 {
     if (!PhysicsWorldPresent())
         return 0.0f;
-    void* body = GetRenderObject();
+    void* body = GetRigidBody();
     return body ? RigidBodyGravityFactor(body) : 0.0f;
 }
 
@@ -622,7 +619,7 @@ float AlterEgoEntity::GetGravityFactor()
 void AlterEgoEntity::Detached(float gravityFactor)
 {
     if (PhysicsWorldPresent()) {
-        if (void* body = GetRenderObject())
+        if (void* body = GetRigidBody())
             RigidBodySetGravityFactor(body, gravityFactor);
     }
     Entity::Detached(gravityFactor);
@@ -864,7 +861,7 @@ uint32_t BodyCollisionGroup(Entity* entity, uint32_t fallback)
 {
     if (!PhysicsWorldPresent())
         return fallback;
-    void* body = entity->GetRenderObject();
+    void* body = entity->GetRigidBody();
     return body ? RigidBodyCollisionGroup(body) : fallback;
 }
 
@@ -1375,10 +1372,10 @@ void TargetableB::OnStep(const void* event)
     constexpr float kRacerStepNormalY = 0.9f;         // racing AI only keeps near-flat ground contacts
     constexpr uint8_t kSliderRestitution = 0x4C;
 
-    if (!GetRenderObject())
+    if (!GetRigidBody())
         return;
     auto* ai = static_cast<levels::ai::AIController*>(listener);
-    void* own = GetRenderObject();
+    void* own = GetRigidBody();
     if (!own)
         return;
     ape::Vec3 normal = ContactEventNormal(event);
@@ -1938,7 +1935,7 @@ void TargetableA::OnStep(const void* event)
 {
     constexpr uint32_t kDef_Slider = 0x9472876Du;   // NOTE: definition name unknown
     constexpr float kWallNormalY = 0.1f;
-    void* own = GetRenderObject();
+    void* own = GetRigidBody();
     if (!own)
         return;
     ape::Vec3 normal = ContactEventNormal(event);
@@ -2301,7 +2298,7 @@ void CompoundEntity::HandleMessage(const EntityMessage& msg)
     Entity* sender = MessageSenderEntity(msg);
     if (!sender)
         return;
-    if (void* body = sender->GetRenderObject()) {
+    if (void* body = sender->GetRigidBody()) {
         if (!IsSinglePlayerMode()) {
             if (auto* other = static_cast<CompoundEntity*>(PlayerEntity(1 - playerIndex)))
                 other->ForgetHavokObject(body);
@@ -2522,7 +2519,7 @@ void CompoundEntity::OnStep(const void* event)
     constexpr int32_t kMaxTouching = 0x80;
     if (touchingBodies.size > kMaxTouching)
         return;
-    void* own = GetRenderObject();
+    void* own = GetRigidBody();
     if (!own)
         return;
     void* other = ContactEventBody(event, 0);
@@ -3413,8 +3410,6 @@ bool TargetableCBase::Release(bool kill)
     if (kill) {
         SetTargetState(4, 0);
         if (rigidBody) {
-            for (int i = 0; i < RigidBodyConstraintCount(rigidBody); ++i)
-                HavokRelease(RigidBodyConstraint(rigidBody, i));
             RigidBodyClearUserProperties(rigidBody);
             HavokRelease(rigidBody);
             rigidBody = nullptr;
@@ -3991,21 +3986,21 @@ void TargetableCLinked::OnReturnPromptYes(void* treasure)
 }
 
 // @func 0x001FB770 TargetableCBase::GetGravityFactor
-// NOTE: Entity slot 36 ("GetRenderObject") hands out the physics body here.
+// NOTE: Entity slot 36 ("GetRigidBody") hands out the physics body here.
 float TargetableCBase::GetGravityFactor()
 {
     if (attachParent) {
         const EntityChildLink* link = attachParent->FindChildLink(this);
         return link ? link->restoreBlend : 0.0f;
     }
-    void* body = GetRenderObject();
+    void* body = GetRigidBody();
     return body ? RigidBodyGravityFactor(body) : 0.0f;
 }
 
 // @func 0x001FB804 TargetableCBase::Detached
 void TargetableCBase::Detached(float gravityFactor)
 {
-    if (void* body = GetRenderObject())
+    if (void* body = GetRigidBody())
         RigidBodySetGravityFactor(body, gravityFactor);
     Entity::Detached(gravityFactor);
 }

@@ -7,8 +7,8 @@ namespace objects {
 // @func 0x0024F034 StaticInit_VehicleTuning
 // @func 0x0024EEDC StaticDestroy_VehicleTuning
 // Compiler-generated initialiser/finaliser for the globals of this file. (They also
-// construct/destroy a file-local sorted map with 16-byte entries at 0x01056C00 whose
-// users are in the vehicle code; it is not modelled until that code is ported.)
+// construct/destroy the wheel description registry at 0x01056C00, which the port keeps
+// with its users: WheelDescRegistry in WheeledVehicleParts.h.)
 
 ape::TuningBool g_vehicleDestroyMe("Entity.Vehicle.DestroyMe", false);
 ape::TuningFloat g_vehicleSimpleWheeledCollisionDamage("Entity.Vehicle.SimpleWheeled.CollisionDamage", 25.0f);

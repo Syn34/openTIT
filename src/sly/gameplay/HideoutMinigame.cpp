@@ -111,7 +111,7 @@ void BindEntity(ape::ApeAnimScriptObjectVar* var, entity::Entity* entity)
     if (!var)
         return;
     var->SetSceneObject(entity ? entity->object : nullptr);
-    var->SetField24(entity ? uint32_t(reinterpret_cast<uintptr_t>(entity->animController)) : 0u);
+    var->SetAnimController(entity ? entity->animController : nullptr);
 }
 
 void SetAlwaysAnimate(entity::Entity* entity, bool on)
@@ -1167,8 +1167,8 @@ bool HideoutMinigame::OnMessage(const Message& message)
             // the job that just ended) plays once, then the camera moves to
             // the character select.
             if (game::JobManager* jobs = game::GetJobManager()) {
-                static const int32_t kBoxScale[2] = {1, 1};    // NOTE: console globals 0x01164AF4 /
-                static const int32_t kBoxOffset[2] = {0, 0};   // 0x01164AFC (float pairs (1,1) / (0,0))
+                static const float kBoxScale[2] = {1.0f, 1.0f};    // NOTE: console globals 0x01164AF4 /
+                static const float kBoxOffset[2] = {0.0f, 0.0f};   // 0x01164AFC (float pairs (1,1) / (0,0))
                 game::Job* episode = jobs->CurrentEpisode();
                 if (episode && episode == jobs->currentJob && !episode->Flag80() && episode->startMovie[0]) {
                     owner->ShowMessageBox(episode->startMovie, kBoxScale, kBoxOffset);
@@ -2124,7 +2124,7 @@ bool HideoutMinigame::UpdateCostumeView(float dt)
                 costumeTime = 0.0f;
                 costumeBlend = 0.25f;
                 StartObjectScript(kScript_Focus, components::WorldObjectScriptRef(cabinet->object),
-                                  uint32_t(reinterpret_cast<uintptr_t>(cabinet->animController)), true);
+                                  cabinet->animController, true);
                 costumeSlots[selectedCostume].turning = cabinet;
             }
         }
@@ -2150,7 +2150,7 @@ bool HideoutMinigame::UpdateCostumeView(float dt)
         costumeMode = 1;
         if (entity::Entity* cabinet = entity::FindEntity(costume.instance)) {
             StartObjectScript(kScript_Examine, components::WorldObjectScriptRef(cabinet->object),
-                              uint32_t(reinterpret_cast<uintptr_t>(cabinet->animController)), true);
+                              cabinet->animController, true);
             CostumeSlot& slot = costumeSlots[selectedCostume];
             ape::QuatFromMatrix34(slot.targetRotation, cabinet->transform);
             slot.turning = cabinet;
@@ -2185,7 +2185,7 @@ bool HideoutMinigame::UpdateCostumeView(float dt)
         right->SetFieldText("$HIDEOUT_BUTTON_RIGHT", 0);
     if (entity::Entity* cabinet = entity::FindEntity(costume.instance))
         StartObjectScript(kScript_Release, components::WorldObjectScriptRef(cabinet->object),
-                          uint32_t(reinterpret_cast<uintptr_t>(cabinet->animController)), true);
+                          cabinet->animController, true);
     enterChange();
     ChangeData().scriptState = 0;
     ChangeData().reenter = true;
@@ -2696,7 +2696,7 @@ bool HideoutMinigame::UpdateTreasureView(float dt)
                     treasureView.time = 0.0f;
                 }
                 StartObjectScript(kScript_Selected, components::WorldObjectScriptRef(treasure->object),
-                                  uint32_t(reinterpret_cast<uintptr_t>(treasure->animController)), true);
+                                  treasure->animController, true);
                 // NOTE: slot 32 (+0x80) is called with the selected clip; the
                 // port names that slot SetTimeScale.
                 treasure->SetTimeScale(kClip_Selected, true);

@@ -3,6 +3,8 @@
 // int, string, class). Class types are found by name.
 #pragma once
 #include <cstdint>
+#include <deque>
+#include <unordered_map>
 
 #include "middleware/havok/hkCachedHashMap.h"
 
@@ -34,9 +36,35 @@ public:
         static bool isEqual(const Type* a, const Type* b);
     };
 
-    // Frees the class names the map owns. NOTE: the console also frees its type free
-    // list (+0x50) and the type hash (+0x44), which the port does not model.
+    // Creates the built-in types (void, int, real, string, byte and the nameless class).
+    TypeManager();
+    // Frees the class names the map owns.
     ~TypeManager();
+    TypeManager(const TypeManager&) = delete;
+    TypeManager& operator=(const TypeManager&) = delete;
+
+    // The types used by binary tagfiles (hkLegacyType): a basic kind plus array / tuple flags.
+    enum LegacyType : int {
+        LEGACY_VOID = 0, LEGACY_BYTE, LEGACY_INT, LEGACY_REAL, LEGACY_VEC4, LEGACY_VEC8, LEGACY_VEC12,
+        LEGACY_VEC16, LEGACY_OBJECT, LEGACY_STRUCT, LEGACY_CSTRING,
+        LEGACY_BASIC_MASK = 0xF, LEGACY_ARRAY = 0x10, LEGACY_TUPLE = 0x20,
+    };
+
+    // Every distinct type exists once: the functions below return the existing one or add it.
+    // A kind without a parent: Void, Byte, Real, Int or CString.
+    const Type* getSubType(SubType kind) const { return m_builtin[kind]; }
+    const Type* makeArray(const Type* element);
+    const Type* makePointer(const Type* target);
+    const Type* makeTuple(const Type* element, int size);
+    // The class type `name`, registered on first use.
+    const Type* addClass(const char* name);
+    // The type a binary tagfile member describes; `className` for objects and structs (null:
+    // the nameless class), `tupleSize` with LEGACY_TUPLE.
+    const Type* getType(int legacyType, const char* className, int tupleSize);
+    // This manager's equal of a type that may belong to another one.
+    const Type* copyType(const Type* type);
+    // Drops a type and every type built on it; they stay readable as Invalid.
+    void removeType(const Type* type);
 
     // The class type registered under `name`, or null.
     Type* getClass(const char* name) const;
@@ -45,8 +73,16 @@ public:
     void renameClass(const char* oldName, const char* newName);
 
 private:
-    std::uint8_t m_pad[0x34];
-    CachedStringMap m_classMap;      // +0x34
+    static std::uint32_t hashType(const Type* type);
+    const Type* intern(const Type& type);
+    Type* newType(const Type& type);
+    const char* registerClassName(const char* name, Type* type);
+
+    Type* m_builtin[CString + 1] = {};                          // +0x0C
+    Type* m_namelessClass = nullptr;                            // +0x08
+    CachedStringMap m_classMap;                                 // +0x34
+    std::unordered_multimap<std::uint32_t, Type*> m_typeHash;   // +0x44
+    std::deque<Type> m_types;                                   // +0x50 (a free list on the console)
 };
 
 } // namespace hk

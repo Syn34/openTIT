@@ -19,6 +19,7 @@
 #include "middleware/navpower/NavEdgeWalk.h"
 #include "middleware/navpower/NavLocked.h"
 #include "middleware/navpower/NavRound13.h"
+#include "middleware/navpower/NavResources.h"
 #include "middleware/navpower/NavRound8.h"
 #include "middleware/navpower/NavRound22.h"
 #include "middleware/navpower/NavSmall2.h"
@@ -913,6 +914,25 @@ bool RegionPasses(const RegionNode& n, const RegionLink& link, const RegionFilte
 }
 }  // namespace
 
+// @func 0x0065F288 RegionGraph::ReleaseNodes
+void RegionGraph::ReleaseNodes() {
+    for (int32_t i = 0; i < nodes_18.count; ++i) {
+        if (!nodes_18.data[i]) continue;
+        Heap().Free(nodes_18.data[i]->links_18);
+        Heap().Free(nodes_18.data[i]);
+    }
+    nodes_18.Release();
+}
+
+// @func 0x0065F3CC RegionGraph::~RegionGraph
+RegionGraph::~RegionGraph() {
+    ReleaseNodes();
+    // The original can also hand the nodes back to a pool it does not own; the graph always
+    // has its own.
+    pool_4->FreeChunks();
+    Heap().Free(pool_4);
+}
+
 // @func 0x0065F77C RegionGraph::RegionGraph
 RegionGraph::RegionGraph() {
     auto* pool = static_cast<NodePool*>(Heap().Allocate(sizeof(NodePool), 0));
@@ -1415,7 +1435,7 @@ void GraphAreaCursor::Advance() {
     subIndex_1C = 0;
 }
 
-float g_besideLineMinCosine = 0.0f;
+float g_besideLineMinCosine = -0.34202012f;
 
 // @func 0x0061FA90 BothEndsBesideLine
 bool BothEndsBesideLine(const Vec3 line[2], const Vec3 segment[2], const Vec3& up) {
@@ -1522,6 +1542,26 @@ void InitLayerGraphs(SpaceGraphs* layer, const navpower::Space* space, uint32_t 
     layer->searchWorkspace_4020 = r22::CreateSearchWorkspace(layer);
 }
 
+// NOTE: the original function item also holds the planner TU's static initialiser.
+// @func 0x00617BB8 SpaceGraphs::Release
+void SpaceGraphs::Release() {
+    delete searchWorkspace_4020;
+    searchWorkspace_4020 = nullptr;
+    if (regions_14) {
+        regions_14->~RegionGraph();
+        Heap().Free(regions_14);
+    }
+    regions_14 = nullptr;
+    if (index_4024.tree_4) {
+        index_4024.tree_4->Clear();
+        Heap().Free(index_4024.tree_4);
+    }
+    index_4024.tree_4 = nullptr;
+    Heap().Free(index_4024.unindexed_8.data);
+    index_4024.unindexed_8.data = nullptr;
+    index_4024.unindexed_8.count = index_4024.unindexed_8.capacity = 0;
+}
+
 // @func 0x00627D08 IsAreaReachableFromArea
 bool IsAreaReachableFromArea(const area::PlanLayerTable& graphs, const Area* from, const Area* to,
                              const RegionFilter* filter) {
@@ -1578,6 +1618,7 @@ template struct PodArray<r23::LinkHalf*>;  // LinkType::links_C
 template struct PodArray<r30::ClipPlane>;  // obstacle carving regions
 template struct PodArray<r23::DeferringBehaviorObject::HeldRef>;
 template struct PodArray<Mover*>;
+template struct PodArray<navpower::LoadedResource*>;  // ResourceManager
 template struct PodArray<r26::LocalCorner>;
 template struct PodArray<spaces::Trackable*>;
 template struct PodArray<sap::Box*>;

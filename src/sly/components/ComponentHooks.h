@@ -1,5 +1,5 @@
-// openTIT - Calls out of the component code into systems that are not
-// ported yet. Each is a TODO stub until its owner exists.
+// openTIT - Calls out of the component code into the systems around it. Each
+// names the console function or field it stands for.
 #pragma once
 
 #include "ape/world/ApeProjectors.h"

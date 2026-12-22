@@ -13,6 +13,8 @@
 #include "middleware/navpower/NavRound13.h"
 #include "middleware/navpower/NavSmall2.h"
 #include "middleware/navpower/NavRound8.h"
+#include "middleware/navpower/NavAStar.h"
+#include "middleware/navpower/NavRound23.h"
 
 namespace navpower::r18 {
 
@@ -67,43 +69,6 @@ void ListTableOwner::Clear() {
     lists_10.count = 0;
     lists_10.capacity = 0;
     FreeArray(array_0);
-}
-
-// @func 0x0065F288 RecordTable::Clear
-void RecordTable::Clear() {
-    auto** records = static_cast<RecordWithArray**>(records_4.data);
-    for (int32_t i = 0; i < records_4.count; ++i) {
-        RecordWithArray* rec = records[i];
-        if (!rec) continue;
-        FreeArray(rec->items_18);
-        r8::Memory().Free(rec);
-        records[i] = nullptr;
-    }
-    FreeArray(records_4);
-}
-
-// @func 0x006111E4 QuadOutsideRegion
-bool QuadOutsideRegion(const SweptSphere& s, const r13::PlaneRegion& region) {
-    if (!region.enabled_0) return false;
-    const small::Vec3* corners[4] = {&s.a_64, &s.b_70, &s.c_7C, &s.d_88};
-    const small::Vec3 c = {((s.a_64.x + s.b_70.x) * 0.5f + (s.c_7C.x + s.d_88.x) * 0.5f) * 0.5f,
-                           ((s.a_64.y + s.b_70.y) * 0.5f + (s.c_7C.y + s.d_88.y) * 0.5f) * 0.5f,
-                           ((s.a_64.z + s.b_70.z) * 0.5f + (s.c_7C.z + s.d_88.z) * 0.5f) * 0.5f};
-    float maxSq = 0.0f;
-    for (const small::Vec3* p : corners) {
-        const float dx = c.x - p->x, dy = c.y - p->y, dz = c.z - p->z;
-        maxSq = std::fmax(maxSq, dx * dx + dy * dy + dz * dz);
-    }
-    return region.Excludes(c, std::sqrt(maxSq) + s.radius_34);
-}
-
-// @func 0x00610B38 SweptSphereOutsideRegion
-bool SweptSphereOutsideRegion(const SweptSphere& s, const r13::PlaneRegion& region) {
-    if (!region.enabled_0) return false;
-    const small::Vec3 mid{(s.a_64.x + s.b_70.x) * 0.5f, (s.a_64.y + s.b_70.y) * 0.5f,
-                          (s.a_64.z + s.b_70.z) * 0.5f};
-    const float dx = s.b_70.x - s.a_64.x, dy = s.b_70.y - s.a_64.y, dz = s.b_70.z - s.a_64.z;
-    return region.Excludes(mid, std::sqrt(dx * dx + dy * dy + dz * dz) + s.radius_34);
 }
 
 // NOTE: the code after this function (0x0069DA50) is a static initialiser of a default table.
@@ -240,40 +205,6 @@ void MoveRequest::Init() {
     field_4C = 0;
 }
 
-void ProxyArraysOwner::Array::Release() {
-    count = 0;
-    if (data) {
-        r8::Memory().Free(data);
-        data = nullptr;
-    }
-    capacity = 0;
-}
-
-// @func 0x00A77D18 ProxyArraysOwner::~ProxyArraysOwner
-// NOTE: the deleting destructor frees through the global operator delete.
-// @func 0x00A77BFC ProxyArraysOwner::~ProxyArraysOwner  (deleting destructor)
-ProxyArraysOwner::~ProxyArraysOwner() {
-    second_3C.Release();
-    first_2C.Release();
-    // Drop the weak proxy; the last holder detaches it from its target and frees it.
-    if (proxy_10 && --proxy_10->holders == 0) {
-        if (proxy_10->target) {
-            *static_cast<void**>(proxy_10->target) = nullptr;
-            proxy_10->target = nullptr;
-        }
-        r8::Memory().Free(proxy_10);
-    }
-    proxy_10 = nullptr;
-}
-
-// NOTE: the deleting destructors free through the global operator delete.
-// @func 0x00A78820 ProxyArraysOwnerF2C6C8::~ProxyArraysOwnerF2C6C8
-// @func 0x00A78938 ProxyArraysOwnerF2C6C8::~ProxyArraysOwnerF2C6C8  (deleting destructor)
-ProxyArraysOwnerF2C6C8::~ProxyArraysOwnerF2C6C8() = default;
-// @func 0x00A793E8 ProxyArraysOwnerF2C970::~ProxyArraysOwnerF2C970
-// @func 0x00A792C4 ProxyArraysOwnerF2C970::~ProxyArraysOwnerF2C970  (deleting destructor)
-ProxyArraysOwnerF2C970::~ProxyArraysOwnerF2C970() = default;
-
 // @func 0x0066E720 BuildFrameFromForward
 void BuildFrameFromForward(small3::Mat44& out, const small::Vec3& forward, const small::Vec3& pos) {
     auto normalize = [](small::Vec3 v) {
@@ -295,10 +226,6 @@ void BuildFrameFromForward(small3::Mat44& out, const small::Vec3& forward, const
     out.m[3][0] = pos.x; out.m[3][1] = pos.y; out.m[3][2] = pos.z; out.m[3][3] = 1.0f;
 }
 
-// NOTE: the code after this getter (0x006BA454) is a static initialiser of a default table.
-// @func 0x006BA434 ModeObject::GetMode
-void ModeObject::GetMode(int32_t* out) const { *out = owner_4->settings_4->value_9C != 0 ? 2 : 0; }
-
 // NOTE: the code after this function (0x006575B8) is a static initialiser of a default table.
 // @func 0x0065758C SmallTolerance
 float SmallTolerance() { return small2::GetCurrentContextValue() * 1.0e-4f; }
@@ -317,51 +244,6 @@ bool ClipRayToHalfSpace(const small::Vec4& plane, const small::Vec3& origin, con
         return false;  // parallel and outside
     }
     return *tMin <= *tMax;
-}
-
-// @func 0x00A77258 DestroyCountedObject
-void DestroyCountedObject(r8::CountedObjectF2C428* object) {
-    for (int32_t i = object->count_8 - 1; i >= 0; --i)
-        if (object->entries_4[i].block) r8::Memory().Free(object->entries_4[i].block);
-    object->count_8 = 0;
-    if (object->entries_4) r8::Memory().Free(object->entries_4);
-    object->entries_4 = nullptr;
-    object->capacity_C = 0;
-    r8::Memory().Free(object);
-}
-
-uint32_t g_limitCounterCategory = 0;
-
-// NOTE: the code after this function (0x006C0430) is a static initialiser of a default table.
-// @func 0x006C03F4 DeleteLimitCounter
-void DeleteLimitCounter(LimitCounter* counter) { r8::Memory().Free(counter); }
-
-// @func 0x006D0794 EdgeContact::OutwardNormal
-small::Vec3 EdgeContact::OutwardNormal() const {
-    if (kind_28 != 1 || !proxy_10 || !proxy_10->target) return small::g_defaultVector;
-    const area::Area& a = *area_20;
-    const small::Vec3& c0 = a.Corner(static_cast<uint32_t>(edge_24));
-    const small::Vec3& c1 = a.Corner(static_cast<uint32_t>((edge_24 + 1) % static_cast<int32_t>(a.EdgeCount())));
-    const small::Vec3 e{c1.x - c0.x, c1.y - c0.y, c1.z - c0.z};
-    const small::Vec3& u = up_14;
-    small::Vec3 n{e.y * u.z - e.z * u.y, e.z * u.x - e.x * u.z, e.x * u.y - e.y * u.x};
-    const float len = std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
-    const float inv = len >= 1.0842022e-19f ? 1.0f / len : 0.0f;
-    return {n.x * inv, n.y * inv, n.z * inv};
-}
-
-// @func 0x006C054C IsLimitReached
-bool IsLimitReached(LimitedHolder* const* const* handle) {
-    if (!handle || !*handle) return true;
-    LimitedObject* object = (**handle)->object_30;
-    if (!object) return true;
-    if (object->limit_50 == 0) return false;
-    if (!object->counter_60) {
-        auto* counter = static_cast<LimitCounter*>(r8::Memory().Allocate(sizeof(LimitCounter), g_limitCounterCategory));
-        *counter = LimitCounter{nullptr, 0, 0};  // NOTE: vtable 0x00F2C950 not modelled
-        object->counter_60 = counter;
-    }
-    return object->limit_50 <= object->counter_60->count_8;
 }
 
 // @func 0x00670540 PooledList::Init
@@ -451,13 +333,12 @@ void SearchWorkspace::Init(void* owner) {
     linkNodes_1C = nullptr;
     chunkCursor_30 = chunkEnd_34 = nullptr;
     garbageBytes_38 = 0;
-    field_3C = 0;
+    searchSerial_3C = 0;
     costScale_40 = 1.0f;
-    static constexpr uint32_t kNodeSizes[3] = {0x28, 0x2C, 0x14};
+    static constexpr uint32_t kNodeSizes[3] = {sizeof(LinkNode), sizeof(CacheEnd), sizeof(CacheEntry)};
     static constexpr uint32_t kPerChunk[3] = {200, 500, 1000};
     for (int i = 0; i < 3; ++i) {
         auto* pool = static_cast<spatial::NodePool*>(r8::Memory().Allocate(sizeof(spatial::NodePool), 0));
-        // NOTE: PS3 node sizes; these pools are not drawn from in the port.
         pool->Init(kNodeSizes[i], kPerChunk[i], g_searchCategory);
         pools_44[i] = pool;
     }
@@ -732,7 +613,8 @@ void SearchWorkspace::BuildEdgeRecords(area::Area& area) {
             record->area_0 = &area;
             record->neighbour_4 = &neighbour;
             record->bits_8 = 0;
-            record->field_C = record->field_10 = 0;
+            record->cost_C = 0;
+            record->parent_10 = nullptr;
             record->entries_14 = nullptr;
             record->edges_18 = (e << 25) | (uint32_t(back) << 18) | (k << 15) | (dynamic ? 1u << 14 : 0u);
             record->areaFlags_1C = static_cast<uint16_t>(area.ExcludeBits() | neighbour.ExcludeBits());
@@ -773,7 +655,8 @@ CacheEnd* SearchWorkspace::NewCacheEnd(const area::Area* from, const area::Area*
     auto* end = static_cast<CacheEnd*>(pools_44[1]->Take());
     end->area_0 = from;
     end->neighbour_4 = to;
-    end->bits_8 = end->field_C = end->field_10 = 0;
+    end->bits_8 = end->cost_C = 0;
+    end->parent_10 = nullptr;
     end->entries_14 = nullptr;
     const bool dynamic = from->IsDynamic() || (to && to->IsDynamic());
     end->edges_18 = (dynamic ? 1u << 14 : 0u) | kRecordIsLinkEnd;
@@ -975,9 +858,6 @@ void Mover::SetName(const char* name) { r18::AssignHeapString(&debugName_310, na
 }  // namespace navpower
 
 namespace navpower::r18 {
-// @func 0x006C2F40 NamedObject10::SetName
-void NamedObject10::SetName(const char* name) { AssignHeapString(&name_10, name); }
-
 // @func 0x006102DC MinDistanceToAreaAt
 float MinDistanceToAreaAt(const small3::Segment& segment, const area::Area& area, float t1, float t2) {
     auto at = [&](float t) {
@@ -1001,16 +881,6 @@ bool MovesAlongArea(const small::Vec3& from, const small::Vec3& to, const area::
     const float along = n.x * d.x + n.y * d.y + n.z * d.z;
     const small::Vec3 t{d.x - n.x * along, d.y - n.y * along, d.z - n.z * along};
     return std::sqrt(t.x * t.x + t.y * t.y + t.z * t.z) > small2::GetCurrentContextValue() / 10.0f;
-}
-
-// @func 0x006BFB9C SurfaceDirection::Set
-void SurfaceDirection::Set(const small::Vec3& dir) {
-    direction_2C = dir;
-    const AreaRefSlot::Proxy* proxy = owner_4->proxy_20;
-    if (!proxy || !proxy->area) return;
-    const small::Vec3 n = spatial::AreaNormal(*proxy->area);
-    const float along = n.x * dir.x + n.y * dir.y + n.z * dir.z;
-    direction_2C = {dir.x - n.x * along, dir.y - n.y * along, dir.z - n.z * along};
 }
 
 // @func 0x00A7A9D8 DisjointSets::Union
@@ -1058,10 +928,6 @@ small::Vec3 RequestedHeading(const HeadingRequest& request, const small::Vec3& f
     }
 }
 
-// NOTE: the code after this setter (0x0068A8D4) is a static initialiser of a default table.
-// @func 0x0068A8CC FloatSlot18::Set
-void FloatSlot18::Set(float v) { value_18 = v; }
-
 float g_rayMissDistance = std::numeric_limits<float>::max();
 
 // @func 0x006685BC RayCircleEntry
@@ -1073,6 +939,304 @@ float RayCircleEntry(const small::Vec3& origin, const small::Vec3& dir, const sm
     const float offLine = std::sqrt(dx * dx + dy * dy);
     if (offLine > radius) return g_rayMissDistance;
     return along - std::sqrt(radius * radius - offLine * offLine);
+}
+
+// ---- cache search (hierarchical area planner) ---------------------------------------------
+
+namespace {
+constexpr uint32_t kSerialMask = 0xFFFFF;          // bits_8: number of the last search that reached it
+constexpr uint32_t kTouchesDynamic = 0x4000u;      // edges_18: either area is a dynamic area
+
+// Whether the search's area flags select an area with exclusion bits `bits`: mode 0 (w[0])
+// any of the flags w[1], otherwise all of them.
+bool FlagsSelect(uint16_t bits, const small3::SampleIn& sample) {
+    return sample.w[0] == 0 ? (bits & sample.w[1]) != 0 : (sample.w[1] & ~uint32_t(bits)) == 0;
+}
+
+float Distance(const small::Vec3& a, const small::Vec3& b) { return std::sqrt(DistSq(a, b)); }
+
+void MarkReached(TransitionHeader& r, uint32_t serial, uint32_t cost, TransitionHeader* parent) {
+    r.bits_8 = (r.bits_8 & ~kSerialMask) | (serial & kSerialMask);
+    r.cost_C = cost;
+    r.parent_10 = parent;
+}
+}  // namespace
+
+void CacheOpenList::Push(TransitionHeader* record, uint32_t key) {
+    entries.push_back({record, key});
+    for (size_t i = entries.size() - 1; i / 2 != 0 && entries[i].key < entries[i / 2].key; i /= 2)
+        std::swap(entries[i], entries[i / 2]);
+}
+
+TransitionHeader* CacheOpenList::PopMin() {
+    TransitionHeader* top = entries[1].record;
+    entries[1] = entries.back();
+    entries.pop_back();
+    const size_t n = entries.size();
+    for (size_t i = 1;;) {
+        size_t child = 2 * i;
+        if (child >= n) break;
+        if (child + 1 < n && entries[child + 1].key <= entries[child].key) ++child;
+        if (entries[i].key <= entries[child].key) break;
+        std::swap(entries[i], entries[child]);
+        i = child;
+    }
+    return top;
+}
+
+CacheOpenList::Entry* CacheOpenList::Find(const TransitionHeader* record) {
+    for (size_t i = 1; i < entries.size(); ++i)
+        if (entries[i].record == record) return &entries[i];
+    return nullptr;
+}
+
+void CacheOpenList::Lower(Entry& entry, uint32_t key) {
+    entry.key = key;
+    for (size_t i = size_t(&entry - entries.data()); i / 2 != 0 && entries[i].key < entries[i / 2].key; i /= 2)
+        std::swap(entries[i], entries[i / 2]);
+}
+
+// @func 0x00651FCC SearchWorkspace::RebuildCache
+void SearchWorkspace::RebuildCache() {
+    costScale_40 = 100.0f / small2::GetCurrentContextValue();
+    ClearCache();
+    auto& layer = *static_cast<spatial::SpaceGraphs*>(owner_4);
+    auto forEachArea = [&](auto&& fn) {
+        for (int32_t g = 0; g < layer.slotCount_1C; ++g) {
+            const area::Graph* graph = layer.slots_20[g];
+            if (!graph) continue;
+            spatial::GraphAreaCursor cursor{};
+            cursor.static_0 = graph->staticAreas_14;
+            cursor.staticEnd_4 = graph->StaticAreasEnd();
+            cursor.dynamic_C = &graph->dynamicAreas_64;
+            cursor.EnterSubAreas();
+            for (;;) {
+                const area::Area* owner = nullptr;
+                if (cursor.static_0 < cursor.staticEnd_4)
+                    owner = cursor.static_0;
+                else if (cursor.dynamicIndex_10 < cursor.dynamic_C->count_68)
+                    owner = static_cast<const area::Area*>(cursor.dynamic_C->data_64[cursor.dynamicIndex_10]);
+                else
+                    break;
+                const bool hasSubAreas = owner->subAreas_4 && owner->subAreas_4->count_0 != 0;
+                fn(*const_cast<area::Area*>(hasSubAreas ? cursor.sub_14 : owner));
+                cursor.Advance();
+            }
+        }
+    };
+
+    forEachArea([](area::Area& a) {
+        area::Area::Edge* edges = a.MutableEdges();
+        for (uint32_t e = 0; e < a.EdgeCount(); ++e)
+            if (edges[e].link_0) edges[e].pad_10[1] = kUnknownEdgeCost;
+    });
+    const float radius = layer.radius_8;
+    const float limits[2] = {(radius * 10.0f) * (radius * 10.0f), (radius * 100.0f) * (radius * 100.0f)};
+    uint32_t nextSlot = 0;
+    forEachArea([&](area::Area& a) { AssignEdgeCrossings(a, limits, nextSlot); });
+
+    std::vector<area::Area*> linked;
+    forEachArea([&](area::Area& a) {
+        BuildEdgeRecords(a);
+        if (a.links_8) linked.push_back(&a);
+    });
+    TransitionRecord** table = Table();
+    for (int32_t r = 0; r < table_C.count; ++r) {
+        TransitionRecord& record = *table[r];
+        for (int32_t s = 0; s < record.SlotCount(); ++s)
+            record.slots_20[s].target = table[record.slots_20[s].targetIndex];
+    }
+    for (area::Area* a : linked)
+        for (r23::LinkHalf* half = a->links_8; half; half = half->next_28) AddLinkNode(half);
+    cacheDisabled_8 = 0;
+}
+
+// @func 0x00650470 SearchWorkspace::SeedSearch
+void SearchWorkspace::SeedSearch(const small::Vec3& from, const area::Area& start, const small::Vec3& to,
+                                 const r23::PathCostSample& cost, CacheOpenList& open) {
+    auto open1 = [&](TransitionHeader& record, float distance) {
+        const auto c = uint32_t(int64_t(distance * costScale_40));
+        MarkReached(record, searchSerial_3C, c, nullptr);
+        open.Push(&record, c);
+    };
+    const area::Area::Edge* edges = start.Edges();
+    for (uint32_t e = 0; e < start.EdgeCount(); ++e) {
+        if (!edges[e].link_0) continue;
+        const uint32_t word = edges[e].pad_10[1];
+        const uint32_t n = CrossingCount(word);
+        for (uint32_t i = 0; i < n; ++i) {
+            TransitionRecord& record = *Table()[(word & 0xFFFFFF) + ((word & kCrossingsForward) ? i : n - 1 - i)];
+            if ((record.edges_18 & kTouchesDynamic) && FlagsSelect(record.areaFlags_1C, cost.sample)) continue;
+            const small::Vec3 p = record.Point();
+            float d = Distance(p, from);
+            if (record.edges_18 & kRecordCollected) d += Distance(p, to);  // already a goal
+            open1(record, d);
+        }
+    }
+    for (const r23::LinkHalf* half = start.links_8; half; half = half->next_28) {
+        if (!half->registered_38) continue;
+        CacheEnd& entry = *half->registered_38->ends_8[0];
+        open1(entry, Distance(entry.Point(), from));
+    }
+}
+
+// @func 0x00652744 SearchWorkspace::ExpandRecord
+void SearchWorkspace::ExpandRecord(TransitionHeader& record, const small::Vec3& to, const r23::PathCostSample& cost,
+                                   uint32_t maxCost, CacheOpenList& open) {
+    // A record in a dynamic area selected by the flags may still continue into others.
+    const bool hereSelected = (record.edges_18 & kTouchesDynamic) && FlagsSelect(record.areaFlags_1C, cost.sample);
+
+    auto relax = [&](TransitionHeader& target, uint32_t step, uint32_t areaClass) {
+        const bool selected = FlagsSelect(target.areaFlags_1C, cost.sample);
+        if (selected && (target.edges_18 & kTouchesDynamic) && !hereSelected) return;
+        if (selected && !(target.edges_18 & kTouchesDynamic)) step *= areaClass;  // penalised
+        uint32_t g = record.cost_C + step;
+        const small::Vec3 p = target.Point();
+        if (target.edges_18 & kRecordCollected) g += uint32_t(int64_t(Distance(p, to) * costScale_40));
+        if (g > maxCost) return;
+        const uint32_t h = uint32_t(int64_t(Distance(p, to) * 0.999f * costScale_40));
+        if ((target.bits_8 & kSerialMask) != (searchSerial_3C & kSerialMask)) {
+            MarkReached(target, searchSerial_3C, g, &record);
+            open.Push(&target, g + h);
+            return;
+        }
+        if (target.cost_C <= g) return;
+        target.cost_C = g;
+        target.parent_10 = &record;
+        // Only still-open records are re-keyed (closed ones keep their place).
+        if (CacheOpenList::Entry* entry = open.Find(&target)) open.Lower(*entry, g + h);
+    };
+
+    if (!(record.edges_18 & kRecordIsLinkEnd)) {
+        auto& crossing = static_cast<TransitionRecord&>(record);
+        for (int32_t s = 0; s < crossing.SlotCount(); ++s) {
+            const TransitionRecord::Slot& slot = crossing.slots_20[s];
+            if (!slot.target) continue;
+            relax(*const_cast<TransitionRecord*>(slot.target), slot.extra >> 12, (slot.extra >> 8) & 0xF);
+        }
+    }
+    for (CacheEntry* entry = record.entries_14; entry; entry = entry->next_8) {
+        if (!(entry->node_10->typeBits_24 & cost.sample.w[3])) continue;  // link type not allowed
+        relax(*entry->to_4, entry->cost_C, 1);
+    }
+}
+
+// @func 0x0065304C SearchWorkspace::SearchCache
+TransitionHeader* SearchWorkspace::SearchCache(const small::Vec3& from, const area::Area* start, const small::Vec3& to,
+                                               const area::Area* goal, const r23::PathCostSample& cost) {
+    // New search number; when the 20 bits run out every record's number is reset.
+    if (++searchSerial_3C == 0x100000) {
+        for (int32_t i = 0; i < table_C.count; ++i)
+            if (table_C.data[i]) table_C.data[i]->bits_8 &= ~kSerialMask;
+        searchSerial_3C = 1;
+    }
+    uint32_t maxCost = 0xFFFFFFFFu;
+    if (cost.maxDistance_1C > 0.0f && cost.maxDistance_1C * costScale_40 < 4294967296.0f)
+        maxCost = uint32_t(int64_t(cost.maxDistance_1C * costScale_40));
+
+    HeapArray<TransitionHeader*> goals;
+    goals.category = g_searchCategory;
+    CollectAreaRecords(*goal, goals);  // marks them kRecordCollected
+
+    CacheOpenList open;
+    open.entries.reserve(100);
+    SeedSearch(from, *start, to, cost, open);
+    if (start->IsDynamic() && open.Empty()) {
+        // Nothing leaves a dynamic start area under the flags: try again ignoring them.
+        r23::PathCostSample relaxed = cost;
+        relaxed.sample.w[1] = 0;
+        SeedSearch(from, *start, to, relaxed, open);
+    }
+
+    TransitionHeader* reached = nullptr;
+    while (!open.Empty()) {
+        TransitionHeader* record = open.PopMin();
+        if (record->edges_18 & kRecordCollected) {
+            reached = record;
+            break;
+        }
+        ExpandRecord(*record, to, cost, maxCost, open);
+    }
+    for (int32_t i = 0; i < goals.count; ++i) goals.data[i]->edges_18 &= ~kRecordCollected;
+    r8::Memory().Free(goals.data);
+    return reached;
+}
+
+// @func 0x0064F440 BuildCachePath
+r13::CopiedWordArray* BuildCachePath(const area::Area* start, const area::Area* goal,
+                                     const TransitionHeader* goalRecord) {
+    std::vector<const area::Area*> path;
+    path.reserve(20);
+    path.push_back(goal);
+    // Consecutive records share one area: the one the agent crosses between them.
+    for (const TransitionHeader* node = goalRecord; node && node->parent_10; node = node->parent_10) {
+        const TransitionHeader& parent = *node->parent_10;
+        const area::Area* shared = nullptr;
+        if (node->area_0 == parent.area_0 || node->area_0 == parent.neighbour_4)
+            shared = node->area_0;
+        else if (node->neighbour_4 == parent.area_0 || node->neighbour_4 == parent.neighbour_4)
+            shared = node->neighbour_4;
+        if (path.back() != shared) path.push_back(shared);
+        if (shared == start) break;
+    }
+    if (path.back() != start) path.push_back(start);
+    std::reverse(path.begin(), path.end());
+    void* block = r8::Memory().Allocate(sizeof(r13::CopiedWordArray), r23::g_corridorRecordCategory);
+    return new (block) r13::CopiedWordArray(r13::WordArray{path.data(), int32_t(path.size())});
+}
+
+// @func 0x006598C0 ProxiedAreaPath::ProxiedAreaPath
+ProxiedAreaPath::ProxiedAreaPath(const r13::WordArray& areas) : r13::CopiedWordArray(areas) {
+    proxies_18.category = r13::g_wordArrayCategory;
+    proxies_18.Reserve(areas.count);
+    for (int32_t i = 0; i < areas.count; ++i) {
+        // NOTE: the area record's first word is its weak proxy slot.
+        auto* target = reinterpret_cast<r23::WeakTarget*>(const_cast<area::Area*>(areas.areas[i]));
+        r23::WeakProxy* proxy = target ? r23::AcquireWeakProxy(target) : nullptr;
+        proxies_18.PushBack(proxy);  // the hold taken above moves into the list
+    }
+}
+
+ProxiedAreaPath::~ProxiedAreaPath() {
+    for (int32_t i = proxies_18.count - 1; i >= 0; --i)
+        if (proxies_18.data[i]) r23::ReleaseWeakProxy(proxies_18.data[i]);
+    proxies_18.Release();
+}
+
+// @func 0x006535F0 SearchWorkspace::PlanAreaPath
+r13::CopiedWordArray* SearchWorkspace::PlanAreaPath(const small::Vec3& from, const area::Area* start,
+                                                    const small::Vec3& to, const area::Area* goal,
+                                                    const r23::PathCostSample& cost) {
+    if (!start || !goal) return nullptr;
+    if (start == goal) {
+        const area::Area* only[1] = {start};
+        void* block = r8::Memory().Allocate(sizeof(ProxiedAreaPath), r23::g_corridorRecordCategory);
+        return new (block) ProxiedAreaPath(r13::WordArray{only, 1});
+    }
+    if (cacheDisabled_8) RebuildCache();
+    TransitionHeader* reached = SearchCache(from, start, to, goal, cost);
+    if (!reached || (reached->bits_8 & kSerialMask) != (searchSerial_3C & kSerialMask)) return nullptr;
+    return BuildCachePath(start, goal, reached);
+}
+
+// @func 0x006537A0 SearchWorkspace::DebugDraw
+void SearchWorkspace::DebugDraw(const debugdraw::Colour& colour) const {
+    if (cacheDisabled_8) return;
+    const small3::Mat44& frame = static_cast<const spatial::SpaceGraphs*>(owner_4)->space_0->toWorld_3C;
+    auto line = [&](const small::Vec3& a, const small::Vec3& b) {
+        const small::Vec3 points[2] = {a, b};
+        debugdraw::DrawLines(frame, points, 2, colour);
+    };
+    for (int32_t r = 0; r < table_C.count; ++r) {
+        const TransitionRecord* record = table_C.data[r];
+        if (!record) continue;
+        const small::Vec3 from = record->Point();
+        for (int32_t s = 0; s < record->SlotCount(); ++s)
+            if (record->slots_20[s].target) line(from, record->slots_20[s].target->Point());
+    }
+    for (const LinkNode* node = linkNodes_1C; node; node = node->next_0)
+        for (int32_t i = 0; i < node->entries_10.count; ++i)
+            line(node->entries_10.data[i]->end_0->Point(), node->entries_10.data[i]->to_4->Point());
 }
 
 }  // namespace navpower::r18

@@ -422,6 +422,12 @@ void* FixedSizeAllocator::bufRealloc(void* p, int, int& reqNumBytesInOut)
     return p;
 }
 
+// @func 0x007FAD20 hkFixedSizeAllocator::blockAllocBatch (hkFreeList::allocBatch inlined)
+void FixedSizeAllocator::blockAllocBatch(void** blocksOut, int numBlocks, int)
+{
+    m_freeList.allocBatch(blocksOut, numBlocks);
+}
+
 // @func 0x007FABD0 hkFixedSizeAllocator::blockFreeBatch
 void FixedSizeAllocator::blockFreeBatch(void** blocks, int numBlocks, int)
 {

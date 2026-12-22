@@ -104,6 +104,75 @@ bool PlaneShape::castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& out
     return true;
 }
 
+// @func 0x008A8454 hkpPlaneShape::castSphere
+void PlaneShape::castSphere(const SphereCastInput& input, const CdBody& cdBody, RayHitCollector& collector) const
+{
+    const float* from = input.m_from.v;
+    const float* to = input.m_to.v;
+    const float distFrom = m_plane.x * from[0] + m_plane.y * from[1] + m_plane.z * from[2] + m_plane.w - input.m_radius;
+    const float distTo = m_plane.x * to[0] + m_plane.y * to[1] + m_plane.z * to[2] + m_plane.w - input.m_radius;
+    if (distTo >= 0.0f)
+        return;   // still clear of the plane at the end
+    const float travel = distFrom - distTo;
+    if (input.m_maxExtraPenetration > travel)
+        return;
+    const float t = distFrom <= 0.0f ? 0.0f : distFrom / travel;
+    const float centre[3] = {m_aabbCenter.x, m_aabbCenter.y, m_aabbCenter.z};
+    const float half[3] = {m_aabbHalfExtents.x, m_aabbHalfExtents.y, m_aabbHalfExtents.z};
+    for (int i = 0; i < 3; ++i) {
+        const float hit = from[i] + (to[i] - from[i]) * t;
+        if (std::fabs(hit - centre[i]) > half[i])
+            return;
+    }
+    ShapeRayCastCollectorOutput hit;
+    hit.normal = m_plane;
+    hit.hitFraction = t;
+    hit.extraInfo = -1;
+    collector.addRayHit(cdBody, hit);
+}
+
+// @func 0x008A6010 hkpMultiSphereShape::castRayWithCollector
+void MultiSphereShape::castRayWithCollector(const ShapeRayCastInput& input, const CdBody& cdBody,
+                                            RayHitCollector& collector) const
+{
+    const Vector4 from{input.m_from.v[0], input.m_from.v[1], input.m_from.v[2], 0.0f};
+    const Vector4 dir = Vector4{input.m_to.v[0], input.m_to.v[1], input.m_to.v[2], 0.0f} - from;
+    const float dirLenSq = dir.lengthSquared3();
+
+    struct Entry {
+        float fraction;
+        int sphere;
+    };
+    Entry entries[kMaxSpheres];
+    int numEntries = 0;
+    for (int i = 0; i < m_numSpheres; ++i) {
+        const Vector4 rel = from - m_spheres[i];
+        const float b = 2.0f * rel.dot3(dir);
+        if (b >= 0.0f)
+            continue;   // moving away from the centre
+        const float disc = b * b - 4.0f * dirLenSq * (rel.lengthSquared3() - m_spheres[i].w * m_spheres[i].w);
+        if (disc <= 0.0f)
+            continue;
+        const float scaled = (-b - std::sqrt(disc)) * 0.5f;   // fraction * dirLenSq
+        if (scaled >= dirLenSq || scaled < 0.0f)
+            continue;   // beyond the end, or the start is inside
+        entries[numEntries++] = Entry{scaled / dirLenSq, i};
+    }
+    std::stable_sort(entries, entries + numEntries,
+                     [](const Entry& a, const Entry& b) { return a.fraction < b.fraction; });
+
+    const Transform& bodyToWorld = *static_cast<const Transform*>(cdBody.m_motion);
+    for (int i = 0; i < numEntries; ++i) {
+        const Vector4& s = m_spheres[entries[i].sphere];
+        ShapeRayCastCollectorOutput hit;
+        hit.hitFraction = entries[i].fraction;
+        hit.extraInfo = entries[i].sphere;
+        hit.normal = rotatedDir(bodyToWorld.rotation, (from + dir * hit.hitFraction - s) * (1.0f / s.w));
+        hit.normal.w = 0.0f;
+        collector.addRayHit(cdBody, hit);
+    }
+}
+
 // @func 0x008A5C28 hkpMultiSphereShape::castRay
 bool MultiSphereShape::castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const
 {
@@ -412,7 +481,7 @@ int MoppBvTreeShape::calcSizeForSpu(const CalcSizeForSpuInput& input, int spuBuf
 {
     (void)spuBufferSizeLeft;
     constexpr int kOwnSize = 0x40;
-    if (m_code->buildType != 0)
+    if (m_code->buildType != MoppCode::BuiltWithChunkSubdivision)
         return -1;
     const int childSize = m_child->calcSizeForSpu(input, kSpuChildBufferSize);
     if (childSize < 0 || childSize > kSpuChildBufferSize)
@@ -451,6 +520,70 @@ void TriSampledHeightFieldBvTreeShape::castRayWithCollector(const ShapeRayCastIn
     heightField().castRayWithCollector(input, cdBody, collector);
 }
 
+// @func 0x008B23AC hkpTriSampledHeightFieldBvTreeShape::queryObb
+void TriSampledHeightFieldBvTreeShape::queryObb(const Transform& obbToTree, const Vector4& halfExtents,
+                                                float tolerance, std::vector<ShapeKey>& hits) const
+{
+    queryAabb(transformedLocalBox(obbToTree, Vector4{0.0f, 0.0f, 0.0f, 0.0f}, halfExtents, tolerance), hits);
+}
+
+// @func 0x008B2770 hkpTriSampledHeightFieldBvTreeShape::queryAabb
+void TriSampledHeightFieldBvTreeShape::queryAabb(const Aabb& aabb, std::vector<ShapeKey>& hits) const
+{
+    const auto& field = static_cast<const SampledHeightFieldShape&>(heightField());
+    const float radius = static_cast<const TriSampledHeightFieldCollection*>(m_child)->m_radius;
+
+    // The part of the (grown) box over the field; heights are not clipped.
+    Aabb bounds;
+    Transform identity;
+    static_cast<Matrix3&>(identity.rotation) = Matrix3::identity();
+    field.getAabb(identity, 0.0f, bounds);
+    const Vector4 grow{radius, radius, radius, 0.0f};
+    Vector4 lo = aabb.min - grow;
+    Vector4 hi = aabb.max + grow;
+    lo.x = std::max(lo.x, bounds.min.x);
+    lo.z = std::max(lo.z, bounds.min.z);
+    hi.x = std::min(hi.x, bounds.max.x);
+    hi.z = std::min(hi.z, bounds.max.z);
+    if (lo.x >= hi.x || lo.y >= hi.y || lo.z >= hi.z)
+        return;
+
+    auto cell = [](float position, float offset, float scale, int resolution) {
+        return int(std::max(0.0f, std::min((position + offset) * scale, float(resolution - 2))));
+    };
+    const Vector4& offset = field.m_floatToIntOffsetFloorCorrected;
+    const Vector4& scale = field.m_floatToIntScale;
+    // A mirrored axis swaps the two ends.
+    const int xa = cell(lo.x, offset.x, scale.x, field.m_xRes), xb = cell(hi.x, offset.x, scale.x, field.m_xRes);
+    const int za = cell(lo.z, offset.z, scale.z, field.m_zRes), zb = cell(hi.z, offset.z, scale.z, field.m_zRes);
+    const int x0 = std::min(xa, xb), x1 = std::max(xa, xb);
+    const int z0 = std::min(za, zb), z1 = std::max(za, zb);
+
+    const std::size_t numBefore = hits.size();
+    for (int x = x0; x <= x1; ++x) {
+        for (int z = z0; z <= z1; ++z) {
+            const ShapeKey key = (ShapeKey(z) << 16) | (ShapeKey(x) << 1);
+            hits.push_back(key);
+            hits.push_back(key | 1);
+        }
+    }
+    if (!m_wantAabbRejectionTest)
+        return;
+
+    // The cells' samples reach one past the last cell in both directions.
+    bool allBelow = true;
+    bool allAbove = true;
+    for (int x = x0; x <= x1 + 1 && (allBelow || allAbove); ++x) {
+        for (int z = z0; z <= z1 + 1; ++z) {
+            const float height = field.getHeightAt(x, z) * field.m_intToFloatScale.y;
+            allBelow = allBelow && height <= lo.y;
+            allAbove = allAbove && height >= hi.y;
+        }
+    }
+    if (allBelow || allAbove)
+        hits.resize(numBefore);
+}
+
 // @func 0x00897F80 hkpMoppBvTreeShape::getAabb
 // @func 0x008B2588 hkpTriSampledHeightFieldBvTreeShape::getAabb
 void SingleChildBvTreeShape::getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const
@@ -463,6 +596,23 @@ void SingleChildBvTreeShape::getAabb(const Transform& localToWorld, float tolera
 const ShapeContainer* SingleChildBvTreeShape::getContainer() const
 {
     return m_child->getContainer();
+}
+
+// @func 0x008A5A08 hkpMultiSphereShape::getAabb
+void MultiSphereShape::getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const
+{
+    constexpr float kBig = 3.40282e38f;
+    Vector4 lo{kBig, kBig, kBig, 0.0f};
+    Vector4 hi{-kBig, -kBig, -kBig, 0.0f};
+    for (int i = 0; i < m_numSpheres; ++i) {
+        const Vector4 c = transformedPos(localToWorld, m_spheres[i]);
+        const float r = m_spheres[i].w;
+        lo = {std::min(lo.x, c.x - r), std::min(lo.y, c.y - r), std::min(lo.z, c.z - r), 0.0f};
+        hi = {std::max(hi.x, c.x + r), std::max(hi.y, c.y + r), std::max(hi.z, c.z + r), 0.0f};
+    }
+    const Vector4 grow{tolerance, tolerance, tolerance, 0.0f};
+    out.min = lo - grow;
+    out.max = hi + grow;
 }
 
 // @func 0x008A59C0 hkpMultiSphereShape::getCollisionSpheres
@@ -508,6 +658,19 @@ void TriSampledHeightFieldCollection::setWeldingInfo(ShapeKey key, std::int16_t 
     const int triangle = int(key & 1);
     const int quadsPerRow = m_xRes - 1;
     m_weldingInfo[(x + z * quadsPerRow) * 2 + triangle] = weldingInfo;
+}
+
+// @func 0x008B3E20 hkpTriSampledHeightFieldCollection::initWeldingInfo
+void TriSampledHeightFieldCollection::initWeldingInfo(std::uint8_t weldingType)
+{
+    if (weldingType == 6) {
+        m_ownedWeldingInfo.clear();
+        m_ownedWeldingInfo.shrink_to_fit();
+        m_weldingInfo = nullptr;
+        return;
+    }
+    m_ownedWeldingInfo.assign(std::size_t((2 * m_xRes - 2) * (m_zRes - 1)), 0);
+    m_weldingInfo = m_ownedWeldingInfo.data();
 }
 
 // @func 0x008A47A0 hkpMeshShape::setWeldingInfo
@@ -578,6 +741,19 @@ bool LinkedCollidable::entryLess(const CollisionEntry& a, const CollisionEntry& 
     return a.partner->m_broadPhaseId < b.partner->m_broadPhaseId;
 }
 
+// The ids are unique, so any sort gives the console's order.
+// @func 0x00867090 hkAlgorithm::quickSortRecursive<hkpLinkedCollidable::CollisionEntry>
+// @func 0x008679F8 hkpLinkedCollidable::sortEntries
+void LinkedCollidable::sortEntries() { std::sort(m_collisionEntries.begin(), m_collisionEntries.end(), entryLess); }
+
+// @func 0x00867718 hkpLinkedCollidable::getCollisionEntriesSorted
+void LinkedCollidable::getCollisionEntriesSorted(bool ownerIsFixed, std::vector<CollisionEntry>& entriesOut) const
+{
+    entriesOut = m_collisionEntries;
+    if (ownerIsFixed)
+        std::sort(entriesOut.begin(), entriesOut.end(), entryLess);
+}
+
 // @func 0x00866E4C hkpSymmetricAgentFlipCollector::addCdPoint
 void SymmetricAgentFlipCollector::addCdPoint(const CdPoint& point)
 {
@@ -605,6 +781,25 @@ void FixedBufferCdPointCollector::addCdPoint(const CdPoint& point)
         s_addCdPointImplementation(point, *this);
 }
 
+void FixedBufferCdPointCollector::storePoint(const CdPoint& point, FixedBufferCdPointCollector& collector)
+{
+    RootCdPoint* slot;
+    if (collector.m_numPoints < collector.m_capacity) {
+        slot = &collector.m_results[collector.m_numPoints++];
+    } else {
+        const auto distance = [](const RootCdPoint& p) { return p.contact.separatingNormal.w; };
+        slot = std::max_element(collector.m_results, collector.m_results + collector.m_numPoints,
+                                [&](const RootCdPoint& a, const RootCdPoint& b) { return distance(a) < distance(b); });
+        if (collector.m_numPoints == 0 || point.contact.separatingNormal.w >= distance(*slot))
+            return;
+    }
+    slot->contact = point.contact;
+    slot->rootCollidableA = &rootCollidable(*point.cdBodyA);
+    slot->shapeKeyA = point.cdBodyA->m_shapeKey;
+    slot->rootCollidableB = &rootCollidable(*point.cdBodyB);
+    slot->shapeKeyB = point.cdBodyB->m_shapeKey;
+}
+
 FixedBufferRayHitCollector::AddRayHitFunc FixedBufferRayHitCollector::s_addRayHitImplementation = nullptr;
 
 // @func 0x0088A188 hkpFixedBufferRayHitCollector::addRayHit
@@ -612,6 +807,29 @@ void FixedBufferRayHitCollector::addRayHit(const CdBody& cdBody, const ShapeRayC
 {
     if (s_addRayHitImplementation)
         s_addRayHitImplementation(cdBody, hitInfo, *this);
+}
+
+// @func 0x008ED868 hkpFixedBufferRayHitCollector addRayHit implementation
+void FixedBufferRayHitCollector::storeHit(const CdBody& cdBody, const ShapeRayCastCollectorOutput& hitInfo,
+                                          FixedBufferRayHitCollector& collector)
+{
+    WorldRayCastOutput* slot;
+    if (collector.m_numOutputs < collector.m_capacity) {
+        slot = collector.m_next++;
+        ++collector.m_numOutputs;
+    } else {
+        slot = std::max_element(collector.m_results, collector.m_results + collector.m_numOutputs,
+                                [](const WorldRayCastOutput& a, const WorldRayCastOutput& b) {
+                                    return a.hitFraction < b.hitFraction;
+                                });
+        if (collector.m_numOutputs == 0 || hitInfo.hitFraction >= slot->hitFraction)
+            return;
+    }
+    slot->normal = hitInfo.normal;
+    slot->hitFraction = hitInfo.hitFraction;
+    slot->extraInfo = hitInfo.extraInfo;
+    slot->rootCollidable = collector.m_rootCollidable ? collector.m_rootCollidable : &rootCollidable(cdBody);
+    shapeKeysFromCdBody(slot->shapeKeys, WorldRayCastOutput::kMaxHierarchyDepth, cdBody);
 }
 
 // @func 0x008F11FC hkpGskBaseAgent::warpTime

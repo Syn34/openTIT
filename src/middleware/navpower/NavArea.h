@@ -18,6 +18,7 @@
 
 namespace navpower::r23 { struct LinkHalf; struct LinkType; }
 namespace navpower::obstacles { struct ObstacleTable; }
+namespace navpower::probe { struct ProbeTrace; }
 
 namespace navpower::area {
 
@@ -36,7 +37,7 @@ struct Area {
     uint32_t shape_2C;     // bits 24..30: vertex used with 0 and 1 for the plane normal;
                            // low 16 bits: exclusion bits of dynamic areas
     uint32_t ids_30;       // bits 16..27: index of the graph in its plan layer
-    uint32_t layer_34;     // bits 27..31: plan layer
+    uint32_t layer_34;     // bits 27..31: plan layer; low 10 bits: agents whose path uses the area
 
     bool IsAllocated() const { return flags_28 & 0x80000000u; }
     bool IsDynamic() const { return flags_28 & 0x20000000u; }
@@ -61,8 +62,25 @@ struct Area {
     uint32_t NormalVertex() const { return (shape_2C >> 24) & 0x7F; }
     uint16_t ExcludeBits() const { return static_cast<uint16_t>(shape_2C); }
 
+    // An agent's path starts / stops using the area (path sharing penalty; wrapping counter).
+    // @func 0x006570B8 Area::AddPathUser
+    void AddPathUser() { layer_34 = (layer_34 & ~0x3FFu) | ((layer_34 + 1) & 0x3FFu); }
+    // @func 0x00657E7C Area::RemovePathUser
+    void RemovePathUser() { layer_34 = (layer_34 & ~0x3FFu) | ((layer_34 + 0x3FF) & 0x3FFu); }
+
     const Area* NextStatic() const { return Skip(RecordBytes(EdgeCount())); }
     const Area* NextSubArea() const;  // skips this record's edges and the next prefix
+
+    // Whether a query with these bits may use the area. Mode 0 rejects a dynamic area carrying
+    // any of the exclusion bits, other modes one lacking none of them; an area with inclusion
+    // bits must share one with the query.
+    bool PassesFilter(int32_t mode, uint32_t exclusion, uint32_t inclusion) const {
+        if (IsDynamic()) {
+            const uint32_t bits = ExcludeBits();
+            if (mode == 0 ? (exclusion & bits) != 0 : (exclusion & ~bits) == 0) return false;
+        }
+        return includeBits_24 == 0 || (inclusion & includeBits_24) != 0;
+    }
 
 private:
     const Area* Skip(size_t bytes) const {
@@ -270,11 +288,11 @@ using PlanLayer = spatial::SpaceGraphs;
 // 32 plan layers, the custom link types registered with them and the space's obstacles.
 // Created for every new space by PlannerSettings::Notify.
 struct PlanLayerTable : SpaceModule {
-    // Debug probe history (planner +0x9C): ring of 12-byte nodes on its own pool, each
-    // holding a probe::ProbeTrace*, newest first (see probe::RecordProbeTrace).
+    // Debug probe history (planner +0x9C): ring of nodes on its own pool, newest
+    // first (see probe::RecordProbeTrace).
     struct PendingRing {
         struct Node {
-            uint32_t value_0;
+            probe::ProbeTrace* trace_0;
             Node* prev_4;
             Node* next_8;
         };
@@ -285,12 +303,20 @@ struct PlanLayerTable : SpaceModule {
     };
 
     explicit PlanLayerTable(const Space* space);
-    // NOTE: the original destructors (0x0062BEDC / 0x0062BA70) are not ported.
-    ~PlanLayerTable() override = default;
+    // Leaves the planner's space table list and frees the probe history, the obstacles, the
+    // custom link types and every plan layer, reporting what was still alive (paths,
+    // obstacles, links, non-empty layers) as leaks.
+    ~PlanLayerTable() override;
+    static void operator delete(void* p);  // NavPower heap
     // Per-frame bookkeeping: every 30 frames, the average number of obstacles created per
     // frame.
     void PreSimulate(float simTime) override;
+    // @func 0x00A6D778 PlanLayerTable::Simulate
     void Simulate(float) override {}
+    // Slot 4 (NavPlannerDraw.cpp).
+    void DebugDraw(const r13::PlaneRegion& view) override;
+    // @func 0x00A6D780 PlanLayerTable::OwnerSpace
+    const Space* OwnerSpace() const override { return space_4; }
 
     const Space* space_4;
     PlanLayer* layers_8[32] = {};  // null: layer not created yet

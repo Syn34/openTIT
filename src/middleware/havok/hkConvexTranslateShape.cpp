@@ -93,16 +93,58 @@ int ConvexTransformShape::getNumCollisionSpheres() const
     return child().getNumCollisionSpheres();
 }
 
-// NOTE: the console constructor also takes a reference on the child when asked to
-// (hkpShapeContainer::ReferencePolicy); port shapes are not reference counted here.
 // @func 0x0089AAA8 hkpConvexTransformShape::hkpConvexTransformShape
 ConvexTransformShape::ConvexTransformShape(const ConvexShape* child, const Transform& transform)
 {
-    m_type = kShapeTypeConvexTransform;
-    m_radius = child->m_radius;
-    m_childShape = child;
+    initConvexTransformShapeBase(*this, kShapeTypeConvexTransform, child->m_radius, child);
     m_transform.setFromTransformNoScale(transform);
     m_extraScale = {0.0f, 0.0f, 0.0f, 0.0f};
+}
+
+// @func 0x0089B780 hkpConvexTransformShape::hkpConvexTransformShape(child, hkQsTransform)
+ConvexTransformShape::ConvexTransformShape(const ConvexShape* child, const QsTransform& transform)
+{
+    initConvexTransformShapeBase(*this, kShapeTypeConvexTransform, child->m_radius, child);
+    m_transform = transform;
+    m_extraScale = {0.0f, 0.0f, 0.0f, 0.0f};
+
+    const float scale[3] = {transform.scale.x, transform.scale.y, transform.scale.z};
+    constexpr float kUnitTolerance = 1.1920929e-7f;
+    if (std::fabs(scale[0] - 1.0f) < kUnitTolerance && std::fabs(scale[1] - 1.0f) < kUnitTolerance
+        && std::fabs(scale[2] - 1.0f) < kUnitTolerance)
+        return;
+
+    // Spheres and capsules are nothing but their radius: that scales instead.
+    if (child->getNumCollisionSpheres() <= 2) {
+        m_radius = child->m_radius * std::fabs(scale[0]);
+        return;
+    }
+
+    Transform identity;
+    static_cast<Matrix3&>(identity.rotation) = Matrix3::identity();
+    Aabb box;
+    child->getAabb(identity, 0.0f, box);
+    const float radius = child->m_radius;
+    const float centre[3] = {(box.min.x + box.max.x) * 0.5f, (box.min.y + box.max.y) * 0.5f,
+                             (box.min.z + box.max.z) * 0.5f};
+    // Half extents of the child without its radius, and of the scaled shape with it.
+    const float core[3] = {(box.max.x - box.min.x) * 0.5f - radius, (box.max.y - box.min.y) * 0.5f - radius,
+                           (box.max.z - box.min.z) * 0.5f - radius};
+    float outer[3];
+    for (int i = 0; i < 3; ++i)
+        outer[i] = (core[i] + radius) * std::fabs(scale[i]);
+    const float thinnest = std::min(outer[0], std::min(outer[1], outer[2]));
+    if (!(thinnest > radius))
+        m_radius = thinnest;
+
+    float extra[3];
+    for (int i = 0; i < 3; ++i) {
+        const float e = core[i] == 0.0f ? 0.0f : (radius * std::fabs(scale[i]) - m_radius) / core[i];
+        extra[i] = std::signbit(scale[i]) ? -e : e;
+    }
+    m_extraScale = {extra[0], extra[1], extra[2], centre[2]};
+    m_transform.translation.w = centre[0];
+    m_transform.scale.w = centre[1];
 }
 
 Vector4 ConvexTransformShape::transformVertex(const Vector4& v) const
@@ -140,7 +182,7 @@ void ConvexTransformShape::getAabb(const Transform& localToWorld, float toleranc
     Vector4 extent{tolerance, tolerance, tolerance, 0.0f};
     for (int axis = 0; axis < 3; ++axis) {
         const Vector4& col = world.rotation.col[axis];
-        const float h = (&half.x)[axis];
+        const float h = std::fabs((&half.x)[axis]);   // mirrored scales give negative halves
         extent = {extent.x + std::fabs(col.x) * h, extent.y + std::fabs(col.y) * h, extent.z + std::fabs(col.z) * h, 0.0f};
     }
     out.min = c - extent;

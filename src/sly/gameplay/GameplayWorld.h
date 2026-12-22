@@ -1,11 +1,9 @@
 // openTIT - The slice of the world/engine API used by the gameplay systems
 // (sequencer commands, lasers, minigames).
 //
-// Game entities, the camera manager and several game-world members are being
-// reconstructed by other modules at the same time. Gameplay code only talks
-// to them through these free functions; GameplayWorld.cpp holds TODO stubs
-// with safe defaults until the real implementations exist. Every hook names
-// the console member or virtual slot it stands for.
+// Gameplay code talks to game entities, the camera manager and the game world
+// only through these free functions (GameplayWorld.cpp). Every one names the
+// console member or virtual slot it stands for.
 #pragma once
 
 #include "ape/math/ApeMath.h"
@@ -80,8 +78,8 @@ void EntityApplySequenceAnimSet(WorldObject* entity);
 void EntityResetPose(WorldObject* entity);
 void CharacterSuspendAi(WorldObject* entity, bool clearState);
 
-// 0x000D72C0: attaches 'child' to 'parent'.
-void EntityAttach(WorldObject* child, WorldObject* parent);
+// 0x000D72C0: detaches 'child' from 'parent'.
+void EntityDetachChild(WorldObject* parent, WorldObject* child);
 // 0x000DB180: mutes or unmutes the entity's sounds.
 void EntitySuppressAudio(WorldObject* entity, bool suppress);
 // 0x000DB290: named child entity (part) of an entity.
@@ -143,11 +141,11 @@ int PlayerPadIndex(int player = 0);
 // Game world members (SlyGame) not modelled by sly/game/SlyGame.h yet
 // ---------------------------------------------------------------------------
 struct WorldFlags {
-    uint32_t flags28 = 0;   // +0x28 bit 1: HUD hidden, bit 2: input locked
-    uint8_t flags2D = 0;    // +0x2D bit 5: cutscene running
-    uint8_t flags2E = 0;    // +0x2E bit 6/7: player/AI pause requests
+    uint32_t& flags28;   // +0x28 bit 1: HUD hidden, bit 2: input locked
+    uint8_t& flags2D;    // +0x2D bit 5: cutscene running
+    uint8_t& flags2E;    // +0x2E bit 6/7: player/AI pause requests
 };
-WorldFlags& GetWorldFlags();
+WorldFlags GetWorldFlags();
 
 // Pause-menu style state requested by the game (virtual slot 8 of the game
 // world returns the current mode; 12 means a modal dialog is open).
@@ -163,8 +161,8 @@ void ShowLevelHeadline();
 // another level/mode.
 void RequestGameTransition(uint32_t target);
 
-// Screen colour fade (0x0048C6EC) and the current fade level (0x010BA01C).
-void SetScreenFade(float r, float g, float alpha, bool fadeOut);
+// Dark screen effect (0x0048C6EC) and its minimum value setting (0x010BA01C).
+void SetScreenFade(float distance, float ramp, float minValue, bool enable);
 float CurrentScreenFade();
 // Colour filter (0x00470560 on +0x1283A8); its busy flag is +0x1283BC bit 30.
 void StartColorFilter(float r, float g, float b, uint32_t mode, bool hold);
@@ -180,10 +178,10 @@ bool FocusPullBusy();
 // Bloom/exposure ramp (0x00468C40 on +0x128290, busy flag +0x1282A0 bit 30).
 void StartExposureRamp(float time, const uint8_t from[4], const uint8_t to[4], bool hold);
 bool ExposureRampBusy();
-// Sky/lighting tint (0x00484488).
-void SetAmbientTint(float r, float g, float b);
+// Weight of the camera in the audio listener position (0x00484488).
+void SetAmbientTint(float weight, float time, float curve);
 // Text-box messages (0x00488DF4).
-void ShowMessageBox(const char* text, const int32_t pos[2], const int32_t size[2]);
+void ShowMessageBox(const char* text, const float pos[2], const float size[2]);
 // Yes/No prompt (0x00489A60). 'onYes'/'onNo' are invoked with 'user'.
 using PromptCallback = void (*)(void* user);
 void ShowYesNoPrompt(WorldObject* player, const char* text, const char* buttons,
@@ -193,8 +191,9 @@ void ShowYesNoPrompt(WorldObject* player, const char* text, const char* buttons,
 void PostScriptMessage(WorldObject* sender, uint32_t listenerKey, uint32_t message,
                        uint32_t argument);
 
-// Player profile/HUD state reached through 0x00F64C20 -> +0x50.
-void SetHudCounterVisible(bool visible);   // +0xA15
+// The job manager's running countdown goal (0x00F64C20 -> +0x50): paused, and
+// the time it has left.
+void SetHudCounterVisible(bool paused);     // +0xA15
 void SetHudTimer(float seconds);            // +0xA0C
 
 // Camera shakes (0x002F2140 on 0x00F64C38) and their active count (+0x2C).
@@ -207,8 +206,8 @@ struct CameraShakeParams {
 void StartCameraShake(const CameraShakeParams& params);
 bool AnyCameraShakeActive();
 
-// Scripted camera mover (0x0001B3BC on 0x00F557F0).
-void StartCameraMover(uint32_t a, uint32_t b, uint32_t c, float time);
+// A script command for every AI controller (0x0001B3BC on 0x00F557F0).
+void StartCameraMover(uint32_t command, uint32_t arg1, uint32_t arg2, float value);
 
 // Global time scale applied to gameplay (0x00F65B4C).
 void SetGameTimeScale(float scale);
@@ -254,7 +253,7 @@ void HudScreenNotifyDialog(uint32_t screenHash);
 // Text pages (0x004890A0).
 void ShowDialogPages(const char (*pages)[0x80], int count, const float pos[2],
                      const float size[2], bool flagA, bool flagB, const uint8_t colorA[4],
-                     const uint8_t colorB[4]);
+                     const uint8_t colorB[4], bool optionB);
 // Script condition objects: int script variables (virtual slot 6, GetInt, non-zero when true).
 using ScriptCondition = ape::ApeAnimScriptVar;
 bool EvaluateScriptCondition(const ScriptCondition* condition);
@@ -265,13 +264,6 @@ void GuiStopAnimation(const char* name, void* screen);
 GuiAnimation* GuiStartAnimation(const char* name, void* screen, bool loop);
 bool GuiAnimationRunning(const GuiAnimation* animation);
 void GuiAnimationDelete(GuiAnimation* animation);
-
-// Entity virtual slot 6 after setting field_B8 bit 31.
-// NOTE: used to wake up the minigame's player entity; meaning is a guess.
-void EntityActivate(WorldObject* entity);
-// Entity virtual slot 6 with false (the counterpart of EntityActivate,
-// field_B8 left as it is).
-void EntityDeactivate(WorldObject* entity);
 
 // ---------------------------------------------------------------------------
 // Additional hooks used by the second batch of sequencer commands
@@ -405,19 +397,10 @@ void ShowButtonHint(uint32_t hintHash);
 // Analogue stick axis of a pad (0x0045B160; 0/1 left X/Y, 2/3 right X/Y).
 float PadAxis(int padIndex, int axis);
 
-// Skins (0x000D94F4 active skin, +4 previous, slot 18 switch, 0x000D91BC
-// removal, 0x00296810 attachment).
-struct EntitySkin;
-EntitySkin* EntityActiveSkin(WorldObject* entity);
-EntitySkin* SkinPrevious(const EntitySkin* skin);
-bool EntitySwitchSkin(WorldObject* entity, EntitySkin* skin);
-void EntityRemoveSkin(WorldObject* entity, EntitySkin* skin);
-void SkinAttach(EntitySkin* skin, WorldObject* child, uint32_t socket);
-
 // Animation clips (anim script virtual slot 15 + 0x002775A8, otherwise
 // entity virtual slot 50) and their completion (0x000D8760).
-bool EntityPlayClip(WorldObject* entity, uint32_t clipHash, uint32_t nextHash, float blendIn,
-                    float speed, bool loop, uint32_t param);
+bool EntityPlayClip(WorldObject* entity, uint32_t clipHash, uint32_t layer, float speed, float blend, bool loop,
+                    uint32_t listener);
 bool EntityClipDone(WorldObject* entity, uint32_t clipHash);
 void EntityClipFailed(WorldObject* entity);   // virtual slot 19
 void EntityResetAnimTime(WorldObject* entity); // render node +0x74 -> +0xA8/+0xAC
@@ -447,8 +430,9 @@ void BinocucomSetFlag12(Binocucom* gadget, bool value);                  // +0xF
 // Animation state (+0xF4 bits 20-27): 0 put away, 3 fully up.
 int BinocucomState(const Binocucom* gadget);
 // Shows a speaker portrait/name on the screen for `time` seconds
-// (0x002ABD48). NOTE: `value` is passed through from the script.
-void BinocucomShowSpeaker(Binocucom* gadget, float time, const char* name, uint32_t value);
+// (0x002ABD48). NOTE: the two values are passed through from the script.
+void BinocucomShowSpeaker(Binocucom* gadget, float time, const char* name, uint32_t nameHash, uint32_t value68,
+                          uint32_t value6C, audio::SoundRequest* request);
 // The speaker animation still runs (+0x198 bit 31 or bit 30).
 bool BinocucomSpeakerBusy(const Binocucom* gadget);
 // The camera manager exists, its current transform (axes +0x60,
@@ -468,7 +452,8 @@ const ape::Matrix34* CameraObjectMatrix(const WorldObject* camera, float* fov);
 const ape::Matrix34* LocatorMatrix(const WorldObject* locator);
 const uint8_t* DefaultCameraColor();             // 0x01164CA8
 
-// HUD screens and layers (GUI manager 0x00F65BE8).
+// Spawners ("screens") and spawner groups ("layers") of the spawn manager
+// (0x00F65BE8). NOTE: the names predate knowing the class.
 struct HudScreen;
 struct HudLayer;
 void HudShowAll();                               // 0x00454DBC

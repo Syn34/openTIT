@@ -54,13 +54,13 @@ bool WalkerBehavior::GetGoal(small3::GoalInfo* out) {
     return true;
 }
 
-// @func 0x00692C90 WalkerBehavior::SetTarget
-void WalkerBehavior::SetTarget(void* forwardArg) {
+// @func 0x00692C90 WalkerBehavior::TurnToEnd
+void WalkerBehavior::TurnToEnd(const Vec3* forward) {
     RefreshFrames(false);
     if (!GetGoal(nullptr)) return;
     BehaviourAgent& agent = *agent_4;
     Vec3 dir;
-    if (const auto* forward = static_cast<const Vec3*>(forwardArg)) {
+    if (forward) {
         dir = *forward;
     } else {
         const Vec3 goal = frames_58 ? small3::TransformPoint(frames_58->frames_BE8[frames_58->current_1368], field_30)
@@ -125,7 +125,7 @@ void WalkerBehavior::TurnInPlace(float dt) {
     } else {
         return;
     }
-    MoverOf(agent).speed_2D8 = 0;
+    MoverOf(agent).stayTime_2D8 = 0;
 }
 
 }  // namespace navpower::r23
@@ -180,7 +180,7 @@ void WalkerBehavior::GatherObstacles(spatial::PodArray<SteeringObstacle>& out) {
             if (!(across < selfReach + other.radius_28 + other.outerCushion_2C + other.innerCushion_30)) continue;
             if (tune.ignoreUpsideDownMovers_118 && otherMover) {
                 small::Vec3 otherUp;
-                if (otherMover->TryGetLinkedPosition(&otherUp)) {
+                if (otherMover->TryGetSurfaceNormal(&otherUp)) {
                     const Vec3& up = agent.point_10.normal_14;
                     if (otherUp.x * up.x + otherUp.y * up.y + otherUp.z * up.z < kUpsideDownCos) continue;
                 }
@@ -307,12 +307,6 @@ namespace navpower::r23 {
 uint8_t g_brakeWhenArriving = 1;
 
 namespace {
-// The walker's heap block buffer_264 (debug record); only the braking acceleration slot
-// is known. NOTE: written only when the mover's flag 0x20000 (Mover +0x2B4) is set.
-struct WalkerDebugRecord {
-    uint8_t pad_0[0x54];
-    Vec3 brakingAcceleration_54;
-};
 Vec3 Plus(const Vec3& a, const Vec3& b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
 Vec3 Minus(const Vec3& a, const Vec3& b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
 Vec3 Times(const Vec3& a, float k) { return {a.x * k, a.y * k, a.z * k}; }
@@ -350,12 +344,12 @@ void WalkerBehavior::Update(float dt) {
     const Vec3 normal = area ? AreaNormal(*area) : Vec3{0, 0, 0};
     velocity_14 = RemoveAlong(Plus(velocity_14, Times(field_20, dt)), normal);
     if (g_brakeWhenArriving && state_120 == 3) {
-        const Vec3 brakeLocal = reinterpret_cast<const BrakingBody*>(this)->BrakingAcceleration(dt);
+        const Vec3 brakeLocal = BrakingAcceleration(dt);
         const small3::Mat44& toWorld = frames_58->frames_BE8[frames_58->current_1368];
         const Vec3 brake = RotateByRows(toWorld, brakeLocal);
-        if ((mover.field_2B4 & 0x20000u) && buffer_264)
+        if ((mover.debugFlags_2B4 & kDebugWalkerSteering) && steering_264)
             // NOTE: the original rotates the already rotated value once more here.
-            static_cast<WalkerDebugRecord*>(buffer_264)->brakingAcceleration_54 = RotateByRows(toWorld, brake);
+            steering_264->braking = RotateByRows(toWorld, brake);
         velocity_14 = RemoveAlong(Plus(velocity_14, Times(brake, dt)), normal);
     }
     const float topSpeed = tune.speed_0 * agent.SpeedScale() * tune.maxSpeedFraction_4;

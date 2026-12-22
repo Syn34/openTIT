@@ -1,6 +1,10 @@
-// openTIT - Default bodies of the game shell's calls into unported modules
-// (see GameShellHooks.h).
+// openTIT - The game shell's calls into the other modules (see GameShellHooks.h).
+#include "middleware/havok/hkBaseSystem.h"
+#include "middleware/havok/hkMemorySystem.h"
 #include "sly/LoadingScreen.h"
+#include "sly/components/WheelchairComponent.h"
+#include "sly/levels/ai/AIController.h"
+#include "sly/objects/Vehicle.h"
 #include "sly/camera/FollowCameraMode.h"
 #include "sly/game/hud/HudManager.h"
 #include "ape/world/ApeSceneSetup.h"
@@ -16,7 +20,6 @@ namespace sly {
 
 bool GadgetsAllowPause() { return components::BinocucomComponent::AllowPause(); }
 void SetGadgetsPaused(bool paused) { components::BinocucomComponent::SetAllPaused(paused); }
-void TravelTargetDeclined(entity::Entity*) {}
 void AiSetContextualMarker(entity::EntityComponent* controller, ape::world::ApeObj* marker)
 {
     static_cast<entity::InteractionComponent*>(controller)->SetContextualMarker(marker);
@@ -31,8 +34,15 @@ void GadgetSetMeterVariant(entity::EntityComponent* gadget, bool on)
     if (gadget)
         static_cast<components::BinocucomComponent*>(gadget)->SetMeterVariant(on);
 }
-bool AiDebugMeterSwitch() { return false; }
-int CharacterState(const entity::Entity*, uint32_t) { return 0; }
+bool AiDebugMeterSwitch()
+{
+    const levels::ai::AIManager* ai = levels::ai::GetAIManager();
+    return ai && ai->alert;
+}
+int CharacterState(const entity::Entity* character, uint32_t layer)
+{
+    return const_cast<entity::Entity*>(character)->GetState(layer);
+}
 void CameraMode1SetTarget(void* mode, entity::Entity* target)
 {
     static_cast<camera::FollowCameraMode*>(mode)->SetTarget(target);
@@ -45,14 +55,17 @@ void CharacterDropTowards(entity::Entity* character, const ape::Vec3& target)
 {
     static_cast<entity::Character*>(character)->DropTowards(target);
 }
-void Component24Restart(entity::EntityComponent*, bool) {}
-int VehicleDefCameraKind(const void*) { return 1; }
-float VehicleDefCameraFov(const void*) { return 55.0f; }
+void Component24Restart(entity::EntityComponent* component, bool flag)
+{
+    static_cast<components::WheelchairComponent*>(component)->ResetArms(flag);
+}
+int VehicleDefCameraKind(const void* def) { return static_cast<const objects::VehicleDef*>(def)->camera.behavior; }
+float VehicleDefCameraFov(const void* def) { return static_cast<const objects::VehicleDef*>(def)->camera.ortho.fov; }
 void HudFrameBegin(float dt) { hud::BeginFrame(dt); }
 void SetEngineUpdateMasks(uint8_t mask) { ape::world::SetUpdateMasks(mask); }
 void HudFrameEnd(float dt) { hud::EndFrame(dt); }
 void LoadingScreenGuiShow() { LoadingScreenPrepareGui(); }
-void* LoadingScreenGuiResource() { return LoadingScreenGuiImage(); }
+agl::AglTextureImage* LoadingScreenGuiResource() { return LoadingScreenGuiImage(); }
 bool AppPollSystemState() { return PollSystemState(); }
 
 namespace {
@@ -64,10 +77,24 @@ void RunLoadingScreenPump()
     if (g_loadingScreenPump)
         g_loadingScreenPump();
 }
-void PhysicsMemoryGarbageCollect() {}
+void PhysicsMemoryGarbageCollect()
+{
+    if (hk::BaseSystem::isInitialized())
+        hk::MemorySystem::getInstance().garbageCollect();
+}
 
-int32_t CharacterPower(const entity::Entity*) { return 0; }
-int32_t CharacterPowerMax(const entity::Entity*) { return 0; }
+int32_t CharacterPower(const entity::Entity* character)
+{
+    return character && character->HasTypeBit(10)
+               ? static_cast<int32_t>(static_cast<const entity::CompoundEntity*>(character)->powPips)
+               : 0;
+}
+int32_t CharacterPowerMax(const entity::Entity* character)
+{
+    return character && character->HasTypeBit(10)
+               ? static_cast<int32_t>(static_cast<const entity::CompoundEntity*>(character)->pipsPerLevel)
+               : 0;
+}
 // Character::SetPower 0x001753C0 lives on the Bentley alter ego (CompoundEntity).
 void CharacterSetPower(entity::Entity* character, int32_t pips)
 {

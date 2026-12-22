@@ -8,6 +8,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "middleware/havok/hkConvexShape.h"
+
 namespace hk {
 
 // Allocation through the Havok heap, sized on release (HK_DECLARE_CLASS_ALLOCATOR).
@@ -105,14 +107,13 @@ struct ShapeRayCastCollectorOutput;
 struct ShapeRayCastOutput;
 // hkpSampledHeightFieldShape's NearestHitCollector: keeps the nearest hit of a
 // castRayWithCollector query in the caller's ray-cast output.
-class HeightFieldNearestHitCollector {
+class HeightFieldNearestHitCollector : public RayHitCollector {
 public:
-    virtual ~HeightFieldNearestHitCollector();
+    ~HeightFieldNearestHitCollector() override;
     static void destroyAndFree(HeightFieldNearestHitCollector* collector);
     // A hit nearer than the best so far replaces it (its key slot is left open).
-    virtual void addRayHit(const CdBody& cdBody, const ShapeRayCastCollectorOutput& hitInfo);
+    void addRayHit(const CdBody& cdBody, const ShapeRayCastCollectorOutput& hitInfo) override;
 
-    float m_earlyOutHitFraction = 1.0f;     // +0x04
     bool m_hasHit = false;                  // +0x08
     ShapeRayCastOutput* m_output = nullptr; // +0x0C
 };

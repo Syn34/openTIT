@@ -18,7 +18,13 @@ bool isInitialized();
 
 // The services init installed (null outside init / quit).
 DefaultError* error();
+// Installs `reporter` (its reference passes to the system) in place of the current one.
+void replaceError(DefaultError* reporter);
 NativeFileSystem* fileSystem();
+
+// Raises `text` as an error through the installed reporter and stops the program when the
+// reporter asks for it.
+void reportFatalError(const char* text);
 
 } // namespace BaseSystem
 } // namespace hk

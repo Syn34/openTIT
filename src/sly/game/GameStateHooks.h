@@ -1,7 +1,6 @@
 // openTIT - Calls of the game world's state machine (SlyGame::OnMessage and
-// its helpers) into modules that are not ported yet. Each declaration names
-// the console function it stands for; the bodies in GameStateHooks.cpp are
-// safe defaults until those modules land.
+// its helpers) into the other modules. Each declaration names the console
+// function it stands for.
 #pragma once
 
 #include <cstddef>
@@ -81,7 +80,6 @@ void WorldClearLevelObjects();
 void ReleaseLevelArrays();
 void AnimStreamingShutdown();
 void AnimStreamerDestroy(void* streamer);
-void AnimClipsShutdown();
 void PhysicsLevelShutdown();
 
 // -- player characters -----------------------------------------------------------
@@ -106,8 +104,6 @@ uint32_t Component24Busy(entity::EntityComponent* component);
 void TargetingSetCarrying(entity::EntityComponent* targeting, bool on);
 void TargetingSetFlag923(entity::EntityComponent* targeting, bool on);
 void TargetingEnable(entity::EntityComponent* targeting, bool on, bool flag);
-// A body component (object of slot 16 of an entity) on or off (0x00260C14).
-void BodySetEnabled(void* body, bool enabled);
 // The control component of a character (entity +0x17C): slot 11 enables
 // it; its state block (slot 3) answers whether the item wheel button is
 // enabled (bit 15 of the two-bit table, 0x0074BFB0).
@@ -148,8 +144,6 @@ entity::GameCamera* CreateDefaultGameCamera(agl::AglRenderTarget* view);
 void SettingManagerLevelReload();
 // The hub level name of the running episode (0x00787534).
 uint32_t CurrentHubLevel();
-// The level state flag 0x010BB7FD (cleared on unload).
-void ClearLevelFlagBB7FD();
 
 // The object a script variable holds (+0x1C) is given a distance (its
 // virtual slot 16). NOTE: the object class is not identified.
@@ -163,7 +157,7 @@ struct GadgetCamera;
 // the entity it shows (0x002AB9B0) and its screen material (0x002AB9D0).
 void* ActiveBinocucom();
 bool GadgetViewOpen(void* gadget);
-const GadgetCamera* GadgetViewCamera(void* gadget, uint32_t index);
+bool GadgetViewCamera(void* gadget, uint32_t index, GadgetCamera& camera);
 void GadgetViewGradient(void* gadget, uint32_t index, uint8_t top[4], uint8_t bottom[4]);
 entity::Entity* GadgetViewEntity(void* gadget, uint32_t index);
 agl::AglMaterial* GadgetViewMaterial(void* gadget, uint32_t index);
@@ -174,13 +168,10 @@ void GadgetsDraw();
 void AiNotifyMainView(agl::AglRenderTarget* view);
 // The world prepares the main view (0x005AC280).
 void WorldPrepareView(agl::AglRenderTarget* view);
-// World object draw records of the open pass (0x004A6DF0, called for each
-// object of the world pass).
-void WorldObjectDrawCallback(void* object, bool children);
 // The HUD's world-space elements (0x00365A50).
 void HudDrawWorldElements();
-// The time source draws (its slot 11).
-void TimeSourceDraw(void* timeSource);
+// Queues a world object for the open world pass (0x004A6DF0).
+void QueueWorldObjectDraw(void* object, bool children);
 // The minigame's own view (0x003DD2A0) and its end of frame (0x003DDA50).
 void MinigameDrawView(gameplay::Minigame* minigame, agl::AglRenderTarget* view);
 void MinigameEndFrame(void* minigame);
@@ -219,8 +210,6 @@ void ResetMovieMemory();
 bool MovieSystemBusy();
 bool MovieFramesReleased();
 void SetMovieReleased(bool released);
-// The system message dialog is taken down (0x00ABDAE4).
-void AbortSystemDialog();
 // Error code of the last save operation (0x00F9D1BC); the PC save layer
 // keeps none.
 int32_t SaveErrorCode();
@@ -230,8 +219,8 @@ void SetAppLoading(bool on);
 // (0x010B7850).
 void SetFrameInterval(uint32_t interval);
 uint32_t DefaultFrameInterval();
-// An object of the HUD module is told whether the gadget view is up
-// (0x0106BD1C, slot 3 with the inverse). NOTE: its class is unknown.
+// The animation load balancing ("Animation.LoadBalanceEnable", 0x0106BD1C) is
+// off while the gadget view is up.
 void NotifyGadgetView(bool viewUp);
 // Debug override of the frame interval (0x010C5A42).
 bool DebugForce30Hz();

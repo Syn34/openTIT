@@ -64,8 +64,7 @@ void BindScriptVar(ape::ApeAnimScriptInstance* script, uint32_t var, Entity* ent
         return;
     auto* objectVar = static_cast<ape::ApeAnimScriptObjectVar*>(found);
     objectVar->SetSceneObject(entity ? entity->object : nullptr);
-    // NOTE: the console also stores the entity's animation controller (+0x24).
-    objectVar->SetField24(0);
+    objectVar->SetAnimController(entity ? entity->animController : nullptr);
 }
 
 ape::world::ApeObj* FindPoint(uint32_t name)
@@ -557,8 +556,8 @@ void WestBossEntity::HandleMessage(const EntityMessage& msg)
             valve.finished = !phaseOne;
 }
 
-// @func 0x007442EC WestBossEntity::GetRenderObject
-ape::world::ApeObj* WestBossEntity::GetRenderObject() { return static_cast<ape::world::ApeObj*>(body); }
+// @func 0x007442EC WestBossEntity::GetRigidBody
+void* WestBossEntity::GetRigidBody() { return body; }
 
 // @func 0x007442F4 WestBossEntity::OnHitCategory0
 void WestBossEntity::OnHitCategory0(EntityHitRecord& hit) { (void)hit; }

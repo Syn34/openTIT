@@ -17,7 +17,7 @@
   rigid body's motion); while attached, the parent's child link keeps the factor to
   restore (+0xE0 of the link, "restoreBlend" in Entity.h). Entity::Detached(blend) is
   slot 28.
-* Entity slot 36 ("GetRenderObject") hands out the Havok rigid body of the physics
+* Entity slot 36 ("GetRigidBody") hands out the Havok rigid body of the physics
   component (0x00252940 is the component's body getter, not a render object).
 * Entity slot 30: colour tint (amount, rgba, immediate); declared on Entity now.
 * Entity slots 62-64: interaction begin(user)/cancel/end(completed); declared on Entity.

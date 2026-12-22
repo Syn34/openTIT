@@ -1,5 +1,6 @@
 // openTIT - Characters (see Character.h).
 #include "sly/entity/Character.h"
+#include "sly/components/PhysicsComponent.h"
 
 #include "ape/core/ApeString.h"
 #include "ape/memory/ApeMem.h"
@@ -269,11 +270,11 @@ ape::Vec3 Character::GetCenter()
     return { p.x + centerOffset.x, p.y + centerOffset.y, p.z + centerOffset.z, 0.0f };
 }
 
-// @func 0x00129148 Character::GetRenderObject
-ape::world::ApeObj* Character::GetRenderObject()
+// @func 0x00129148 Character::GetRigidBody
+void* Character::GetRigidBody()
 {
     EntityComponent* component = GetComponent00();
-    return component ? ComponentRenderObject(component) : nullptr;
+    return component ? static_cast<components::PhysicsComponent*>(component)->body : nullptr;
 }
 
 // @func 0x0011BBC4 CharacterDef::~CharacterDef

@@ -770,8 +770,8 @@ void WheeledVehicle::SetEnabled(bool on)
     VehicleEntity::SetEnabled(on);
 }
 
-// @func 0x0023CC10 WheeledVehicle::GetRenderObject
-ape::world::ApeObj* WheeledVehicle::GetRenderObject()
+// @func 0x0023CC10 WheeledVehicle::GetRigidBody
+void* WheeledVehicle::GetRigidBody()
 {
     return reinterpret_cast<ape::world::ApeObj*>(Chassis());
 }
@@ -783,7 +783,7 @@ void WheeledVehicle::OnDestroyed()
     // The destroyed state records the damage type that caused it.
     const uint8_t* data = entity::EntityStateData(this, 0);
     if (data && *reinterpret_cast<const uint32_t*>(data) == kDamage_Water) {
-        PhysicsBody* body = reinterpret_cast<PhysicsBody*>(GetRenderObject());
+        PhysicsBody* body = reinterpret_cast<PhysicsBody*>(GetRigidBody());
         if (body && BodyInWorld(body))
             BodySetFixed(body);
     }

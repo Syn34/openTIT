@@ -695,6 +695,26 @@ void RunLevelCullJob(ApeLevelScene* scene, bool emitters)
 
 } // namespace
 
+// @func 0x00599154 ApeLevelScene::BuildVisibilityContext
+// The console also packs the view's frustum, inverse camera matrices and the
+// occluders into the SPU walk's input block (render stack) here; the PC walk
+// reads them from the context, so the base version is all that is needed.
+void ApeLevelScene::BuildVisibilityContext()
+{
+    ApeScene::BuildVisibilityContext();
+}
+
+// @func 0x00599864 ApeLevelScene::DrawVisibleGeometry
+// After an SPU walk the console starts a level draw job over the job lists
+// (outlines queued, the first bucket terminated and handed to the SPU bucket
+// sort, 0x0051A6D4, and the emitter bucket job 0x00528130) and draws the
+// objects the jobs could not; the PC walk always fills the visible list, so
+// the base draw covers it.
+void ApeLevelScene::DrawVisibleGeometry()
+{
+    ApeScene::DrawVisibleGeometry();
+}
+
 // @func 0x005996BC ApeLevelScene::CullGeometry
 // The console hands the walk to SPU jobs (128 to 512 records each) when
 // jobs are enabled (0x00F88944) and there are at least 512 geometry

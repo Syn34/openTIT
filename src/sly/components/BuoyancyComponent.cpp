@@ -54,7 +54,7 @@ BuoyancyComponent::~BuoyancyComponent()
 
 void* BuoyancyComponent::OwnerBody() const
 {
-    return owner ? static_cast<void*>(owner->GetRenderObject()) : nullptr;
+    return owner ? static_cast<void*>(owner->GetRigidBody()) : nullptr;
 }
 
 // @func 0x002AD030 BuoyancyComponent::ResetState
@@ -88,7 +88,7 @@ void BuoyancyComponent::OnOwnerSpawned(entity::Entity* newOwner)
     contactCounts.Clear();
     previousContacts.Clear();
 
-    if (void* ownBody = newOwner ? static_cast<void*>(newOwner->GetRenderObject()) : nullptr) {
+    if (void* ownBody = newOwner ? static_cast<void*>(newOwner->GetRigidBody()) : nullptr) {
         (void)ownBody;
         void* body = OwnerBody();
         entity::RigidBodyAddContactListener(body, static_cast<entity::EntityInterface17C*>(this));

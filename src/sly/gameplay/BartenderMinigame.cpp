@@ -92,7 +92,7 @@ ape::ApeAnimScriptInstance* ScriptOf(entity::Entity* entity)
 
 physics::WorldObject* BodyOf(entity::Entity* entity)
 {
-    return entity ? reinterpret_cast<physics::WorldObject*>(entity->GetRenderObject()) : nullptr;
+    return entity ? reinterpret_cast<physics::WorldObject*>(entity->GetRigidBody()) : nullptr;
 }
 
 bool BodyHasProperty(const physics::WorldObject* body, uint32_t key) { return body && body->HasProperty(key); }

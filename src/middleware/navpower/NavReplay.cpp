@@ -1,6 +1,9 @@
 // NavPower replay recorder and API call loggers. See NavReplay.h.
 #include "middleware/navpower/NavReplay.h"
 
+#include <algorithm>
+#include <new>
+
 #include "middleware/navpower/NavRound8.h"
 
 namespace navpower::replay {
@@ -11,6 +14,34 @@ Recorder* g_recorder = nullptr;
 
 Recorder* GetRecorder() { return g_recorder; }
 void SetRecorder(Recorder* recorder) { g_recorder = recorder; }
+
+// @func 0x00676618 NewRecorder
+Recorder* NewRecorder() { return new (r8::Memory().Allocate(sizeof(Recorder), r8::g_listCategory)) Recorder(); }
+
+// @func 0x00A768FC Recorder::~Recorder
+// @func 0x00A76968 Recorder::~Recorder  (deleting destructor)
+Recorder::~Recorder() = default;
+void Recorder::operator delete(void* p) { r8::Memory().Free(p); }
+
+// @func 0x00675244 Recorder::HasOwnedSink
+bool Recorder::HasOwnedSink() const {
+    return std::any_of(sinks.begin(), sinks.end(), [](const SinkEntry& e) { return e.sink && !e.clientOwned; });
+}
+
+// @func 0x006752E0 Recorder::RemoveOwnedSink
+void Recorder::RemoveOwnedSink() {
+    auto it = std::find_if(sinks.begin(), sinks.end(), [](const SinkEntry& e) { return !e.clientOwned; });
+    if (it == sinks.end()) return;
+    delete it->sink;
+    sinks.erase(it);
+}
+
+// @func 0x0067669C DestroyRecorder
+void DestroyRecorder(Recorder* recorder) {
+    if (!recorder) return;
+    if (recorder->HasOwnedSink()) recorder->RemoveOwnedSink();
+    delete recorder;
+}
 
 // @func 0x006754F8 Recorder::BeginRecord
 Recorder* Recorder::BeginRecord(int32_t category, uint16_t opcode, const char* name,

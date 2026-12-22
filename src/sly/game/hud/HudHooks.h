@@ -20,7 +20,7 @@ namespace sly {
 namespace hud {
 // 0x0046B5F8 on the game world: queues the element's callback on world
 // callback list `list` (8: 0x00F37878, 11: 0x00F37880).
-void GameWorldAddHudCallback(HudObject* element, int list);
+void GameWorldAddHudCallback(HudObject* element, int list, void (*callback)(void* unused, void* context));
 // A player character exists (game world +0x1078) / its HUD colour
 // (0x004883C0 with its definition's slot 4 value).
 bool PlayerHudColorAvailable();
@@ -55,7 +55,7 @@ ape::world::ApeObj* HudCloneObject(ape::world::ApeObj* object);
 void HudSetObjectLod(ape::world::ApeObj* object, uint32_t lod);
 // 0x0046B7A4 on the game world: takes the element's phase-8 callback
 // (0x00F37878) off the world's callback list.
-void GameWorldRemoveHudCallback(HudObject* element);
+void GameWorldRemoveHudCallback(HudObject* element, int list);
 
 } // namespace hud
 } // namespace sly

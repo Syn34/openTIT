@@ -61,20 +61,21 @@ private:
     CameraShakeParams m_params;   // +0x10
 };
 
-// Attaches one sequence entity to another (0x00B20DA0).
+// Detaches a sequence entity from another one (0x00B20DA0). NOTE: the class
+// name predates knowing that the call is Entity::DetachChild.
 class SeqAttachCommand : public SequenceCommand {
 public:
-    SeqAttachCommand(uint32_t childHash, uint32_t parentHash);
+    SeqAttachCommand(uint32_t parentHash, uint32_t childHash);
     ~SeqAttachCommand() override;
     void Execute() override;
     // @func 0x0077FBB0 SeqAttachCommand::Update
     bool Update(float /*dt*/) override { return true; }
 
 private:
-    WorldObject* m_child = nullptr;   // +0x0C
-    uint32_t m_childHash = 0;         // +0x10
-    WorldObject* m_parent = nullptr;  // +0x14
-    uint32_t m_parentHash = 0;        // +0x18
+    WorldObject* m_parent = nullptr;  // +0x0C
+    uint32_t m_parentHash = 0;        // +0x10
+    WorldObject* m_child = nullptr;   // +0x14
+    uint32_t m_childHash = 0;         // +0x18
 };
 
 // Enables or disables a component of a sequence entity (0x00B20DB8).
@@ -326,7 +327,7 @@ private:
 // Shows a message box and waits while a modal dialog is open (0x00B210B8).
 class SeqMessageBoxCommand : public SequenceCommand {
 public:
-    SeqMessageBoxCommand(const char* text, const int32_t pos[2], const int32_t size[2],
+    SeqMessageBoxCommand(const char* text, const float pos[2], const float size[2],
                          bool blocking);
     ~SeqMessageBoxCommand() override;
     void Execute() override;
@@ -334,8 +335,8 @@ public:
 
 private:
     char m_text[0x80] = {};      // +0x09
-    int32_t m_pos[2] = {};       // +0x8C
-    int32_t m_size[2] = {};      // +0x94
+    float m_pos[2] = {};       // +0x8C
+    float m_size[2] = {};      // +0x94
 };
 
 // Ramps the exposure between two colours (0x00B210E8).

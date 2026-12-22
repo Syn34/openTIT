@@ -1,11 +1,8 @@
 // openTIT - Game systems used by the level and script code of this module.
 //
 // The level scripts and level objects reach into entities, characters, the
-// player, the HUD, audio and the camera. Those systems live in other address
-// ranges that are not ported yet (or are being written in parallel), so this
-// module talks to them only through the free functions declared here.
-// GameServices.cpp holds TODO stubs that return what the original returns
-// for a missing object; each names the console function it stands for.
+// player, the HUD, audio and the camera only through the free functions
+// declared here; each names the console function it stands for.
 //
 // Entities are the game's world objects (sly::WorldObject, opaque here).
 #pragma once

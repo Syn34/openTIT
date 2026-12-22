@@ -4,6 +4,7 @@
 // port's loader needs are modelled; members are named after their roles.
 #pragma once
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include "middleware/havok/hkArray.h"
@@ -113,6 +114,12 @@ public:
     void getAllMemberHandles(OutRange<const MemberDecl*> out) const;
     // The handle of member `index` of the full list (base classes first).
     const MemberDecl* getMemberHandle(int index) const;
+    // Index of the member called `name` in this class's own / in the full list, or -1.
+    int getDeclaredMemberIndexByName(const char* name) const;
+    int getMemberIndexByName(const char* name) const;
+    // Whether this class is `other` or one of its parents (compared by name, so the two may
+    // belong to different worlds).
+    bool isSuperClass(const ClassDict* other) const;
 
     void addReference() { ++m_refCount; }
     // NOTE: the console deletes the class through its vtable when the count reaches
@@ -125,6 +132,7 @@ public:
     // The world's string pool: names are interned there so member handles compare by
     // pointer (hkDataWorldDict's hkCachedHashMap<hkStringMapOperations>).
     hk::CachedStringMap& namePool() const;
+    WorldDict& world() const { return *m_owner; }
 
 private:
     friend class WorldDict;
@@ -159,25 +167,49 @@ public:
     // Frees / releases every stored value and forgets them (members read as defaults).
     void releaseAllValues();
     // Releases and forgets the value stored under the member id `name` (typed `type`).
+    // Whether the member called `name` has a value or its class gives it a default.
+    bool hasMember(const char* name) const;
+    // The value of the member called `name`; both parts are null when the class has none.
+    MemberValue getMemberValue(const char* name) const;
     void removeValue(std::uint32_t name, const Type* type);
     // The value stored under `oldName` is filed under `newName` from now on.
     void renameValue(std::uint32_t oldName, std::uint32_t newName);
 
     // Member stores (hkDataObjectImpl::assign overloads). Each finds or adds the
     // member's record and drops the value it held before.
-    void setArray(const MemberDecl* member, ArrayImpl* value);
+    void setArray(const MemberDecl* member, ArrayImpl* value) override;
     // NOTE: the console only stores an object whose type equals the member's pointee
     // type (or any class object for a member of generic class type); the port's data
     // objects carry no type, so the object is stored as given.
-    void setObject(const MemberDecl* member, ObjectImpl* value);
-    void setString(const MemberDecl* member, const char* value);
-    void setReal(const MemberDecl* member, float value);
+    void setObject(const MemberDecl* member, ObjectImpl* value) override;
+    void setString(const MemberDecl* member, const char* value) override;
+    void setReal(const MemberDecl* member, float value) override;
     // Stored as the float whose upper 16 bits are the half.
     void setHalf(const MemberDecl* member, Half value);
     // Integers go in as reals for real members and as 64-bit integers for byte / int
     // members; other members keep their record untouched.
-    void setInt(const MemberDecl* member, int value);
-    void setInt64(const MemberDecl* member, std::int64_t value);
+    void setInt(const MemberDecl* member, int value) override;
+    void setInt64(const MemberDecl* member, std::int64_t value) override;
+    // Real tuples: `count` reals are copied into the member's own real array.
+    void setVec(const MemberDecl* member, const float* values, int count) override;
+    // Copies the member `source.member` of another dictionary object into `member`.
+    void setValue(const MemberDecl* member, const MemberValue& source);
+
+    // Member reads. A member without a record gets one holding the class's default
+    // first (arrays and tuples a new array, class members a new object).
+    float asReal(const MemberDecl* const& member) const override;
+    const char* asString(const MemberDecl* const& member) const override;
+    ObjectImpl* asObject(const MemberDecl* const& member) const override;
+    ArrayImpl* asArray(const MemberDecl* const& member) const override;
+    // Byte and int members; anything else reads as zero.
+    std::int64_t asInt64(const MemberDecl* const& member) const;
+    int asInt(const MemberDecl* const& member) const override { return int(asInt64(member)); }
+    // The reals of a real tuple, or null when it holds fewer than `count`.
+    const float* asVec(const MemberDecl* const& member, int count) const;
+    const float* asVec(const MemberDecl* const& member) const override
+    {
+        return asVec(member, member->type->getTupleSize());
+    }
 
 private:
     union Value {
@@ -192,11 +224,14 @@ private:
     };
     // The record of `member` with its old value released (a new zero record if absent).
     Value& resetValue(const MemberDecl* member);
+    // The value of `member`, its record filled with the default when it had none.
+    Value& valueOrDefault(const MemberDecl* member) const;
+    Value defaultValueOf(const MemberDecl* member) const;
     // Frees / releases `value` as a value of `type`.
     static void releaseValue(const Type* type, Value& value);
 
     const ClassDict* m_class;              // +0x0C
-    hk::Array<Record> m_values;            // +0x10 (world allocator on the console)
+    mutable hk::Array<Record> m_values;    // +0x10 (world allocator on the console)
     bool m_createdDuringPatching;          // +0x1C
 };
 
@@ -307,6 +342,7 @@ public:
     // Shrinking releases the elements that are cut off.
     void setSize(int n) override;
     void setArray(int index, ArrayImpl* array) override;
+    ArrayImpl* asArray(int index) const override;
 };
 // Fixed-width real tuples (the tuple size comes from the type) stored flat.
 class VecArray : public StoredArray<float> {
@@ -431,6 +467,7 @@ public:
     // Bytes per stored element.
     int getUnderlyingIntegerSize() const;
     Width width() const;
+    bool holdsInt64() const override { return m_width == kWide; }
 
 private:
     hk::MemoryAllocator& allocator() const;
@@ -457,8 +494,7 @@ public:
         Object(StructArray* array, int index) : m_array(array), m_index(index) {}
         bool hasMember(const MemberDecl* const& member) const;
         bool hasMember(const char* name) const;
-        // The handle of the member called `name`: struct-array columns are keyed by the
-        // interned name, so this interns `name` in the world's pool (null for no name).
+        // The handle of the member called `name` (null for no name or an unknown one).
         const MemberDecl* getMemberHandle(const char* name) const;
         bool isValid(int iterator) const;
         const MemberDecl* getMemberHandle(int iterator) const;
@@ -467,6 +503,8 @@ public:
             const MemberDecl* member;
         };
         Value getMemberValue(int iterator) const;
+        // The value of the member called `name`; both parts are null when the class has none.
+        Value getMemberValue(const char* name) const;
         static void getMemberInfo(const MemberDecl* member, MemberInfo& infoOut);
         void getAllMemberHandles(OutRange<const MemberDecl*> out) const;
         // The class of the struct: the element class of its array.
@@ -482,16 +520,17 @@ public:
         std::int64_t asInt64(const MemberDecl* const& member) const;
         ObjectImpl* asObject(const MemberDecl* const& member) const override;
         ArrayImpl* asArray(const MemberDecl* const& member) const override;
-        void setVec(const MemberDecl* const& member, const float* value);
-        void setString(const MemberDecl* const& member, const char* value);
-        void setReal(const MemberDecl* const& member, float value);
+        void setVec(const MemberDecl* member, const float* values, int count) override;
+        void setString(const MemberDecl* member, const char* value) override;
+        void setReal(const MemberDecl* member, float value) override;
         void setHalf(const MemberDecl* const& member, Half value);
-        void setInt(const MemberDecl* const& member, int value);
-        void setInt(const MemberDecl* const& member, std::int16_t value);
-        void setInt(const MemberDecl* const& member, std::int8_t value);
-        void setInt64(const MemberDecl* const& member, std::int64_t value);
-        void setObject(const MemberDecl* const& member, ObjectImpl* value);
-        void setArray(const MemberDecl* const& member, ArrayImpl* value);
+        using ObjectImpl::setInt;
+        void setInt(const MemberDecl* member, int value) override;
+        void setInt(const MemberDecl* member, std::int16_t value);
+        void setInt(const MemberDecl* member, std::int8_t value);
+        void setInt64(const MemberDecl* member, std::int64_t value) override;
+        void setObject(const MemberDecl* member, ObjectImpl* value) override;
+        void setArray(const MemberDecl* member, ArrayImpl* value) override;
         // Copies another object's member into this struct's slot of `member`.
         void setValue(const MemberDecl* const& member, const MemberValue& value);
 
@@ -519,6 +558,8 @@ public:
     void setObject(int index, ObjectImpl* object) override;
 
     // The column of `member`, added (sized to the array) when there is none yet.
+    ArrayImpl* getMemberArray(const char* name) override;
+
     int findOrAddColumn(const MemberDecl* const& member);
     // Column access for class edits.
     int getNumColumns() const { return m_columns.size(); }
@@ -578,15 +619,21 @@ public:
     // A new, empty array for elements of `type` holding `size` elements (null for the
     // void type, or a class / pointer type naming an unknown class).
     ArrayImpl* newArray(const Type* type, int size);
+    // A new array for an array or tuple member of `object`, already stored in it (null when
+    // the element type cannot be made).
+    ArrayImpl* newArray(ObjectImpl& object, const MemberDecl* member, const MemberInfo& info);
+    // This world's class called `name`; a missing one is copied from `source` with the
+    // classes its members use.
+    ClassDict* copyClass(const char* name, const WorldDict& source);
 
     hk::MemoryAllocator& allocator() const { return *m_allocator; }
-    // NOTE: the console keeps these in its type manager; the port shares one terminal
-    // type per kind.
+    hk::TypeManager& typeManager() const { return *m_typeManager; }
     const Type* intType() const;
     const Type* realType() const;
 
     // Remembers that `array` stores structs of its class, so class edits can reach it.
     void trackStructArray(StructArray* array);
+    void untrackStructArray(StructArray* array);
 
 private:
     // The world's object tracker (hkDataWorldDict::ObjectTracker).
@@ -673,6 +720,7 @@ private:
     // types are shared statics.
     Tracker* m_tracker = nullptr;           // +0x08
     hk::MemoryAllocator* m_allocator;       // +0x0C
+    std::unique_ptr<hk::TypeManager> m_typeManager = std::make_unique<hk::TypeManager>();   // +0x10
 };
 
 } // namespace hk::data

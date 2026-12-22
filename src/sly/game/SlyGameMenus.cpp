@@ -18,6 +18,7 @@
 #include "sly/game/Subtitles.h"
 #include "sly/entity/Character.h"
 #include "sly/gameplay/Sequencer.h"
+#include "agl/AglVideo.h"
 #include "agl/AglRenderTarget.h"
 #include "agl/AglDisplay.h"
 #include <string>
@@ -477,8 +478,8 @@ void SlyGame::ContinueAfterPrompt()
 void SlyGame::DeclineTravel()
 {
     auto* data = reinterpret_cast<TravelDialogData*>(g_game->StateData(1));
-    if (data && data->target)
-        TravelTargetDeclined(data->target);
+    if (data && data->interaction)
+        data->interaction->Stop();
     g_game->ChangeState(1, kSub_Play);
 }
 
@@ -923,7 +924,7 @@ ModalBoxData* OpenModalBox(SlyGame& game, bool& fromFrontEnd)
 } // namespace
 
 // @func 0x00488DF4 SlyGame::ShowMessageBox
-void SlyGame::ShowMessageBox(const char* text, const int32_t position[2], const int32_t size[2])
+void SlyGame::ShowMessageBox(const char* text, const float position[2], const float size[2])
 {
     if (!g_gameMoviesEnabled.Get())
         return;
@@ -956,7 +957,7 @@ void SlyGame::ShowMessageBox(const char* text, const int32_t position[2], const 
 }
 
 // @func 0x004890A0 SlyGame::ShowTextPages
-void SlyGame::ShowTextPages(const char (*pages)[0x80], int count, const int32_t position[2], const int32_t size[2],
+void SlyGame::ShowTextPages(const char (*pages)[0x80], int count, const float position[2], const float size[2],
                             bool fade, bool optionA, const uint8_t colorA[4], const uint8_t colorB[4], bool optionB)
 {
     if (!g_gameMoviesEnabled.Get())
@@ -1460,7 +1461,7 @@ bool SlyGame::OnFinalGoal() const
     for (uint32_t i = 0; i < goalCount; ++i) {
         goals::Goal* goal = player.goals[i];
         uint32_t word = 0;
-        std::memcpy(&word, &player.field_20074[goal->saveSlot * 4], sizeof(word));
+        word = player.goalSaveWords[goal->saveSlot];
         if ((word >> 28) == goals::kGoal_Complete)
             ++goalsDone;
         else
@@ -1713,9 +1714,10 @@ void SlyGame::FitGuiRoots()
         const float scale = screen[1] * (root.platformScale ? g_uIPlatformScale.Get() : 1.0f) / kReferenceHeight;
         object->SetScale(ape::Vec3{scale, scale, scale, 0.0f});
         if (root.fullScreen) {
-            // NOTE: the console first scales the display size by the ratio
-            // of two engine words (0x010C5A3C / 0x010C5A3E) to the back
-            // buffer size; they are not modelled, the ratio is taken as 1.
+            // Full screen roots cover the title safe part of the display.
+            const agl::AglVideoOutput& output = agl::GetVideoOutput();
+            screen[0] *= float(output.safeWidth) / float(display.width);
+            screen[1] *= float(output.safeHeight) / float(display.height);
             const ape::Vec3& objectScale = object->GetScale();
             const float size[2] = {screen[0] / objectScale.x, screen[1] / objectScale.y};
             object->SetSize(size);

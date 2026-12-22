@@ -1,5 +1,6 @@
 // openTIT - Game helpers for world objects.
 #include "sly/game/ObjectHelpers.h"
+#include "agl/AglShaderClass.h"
 
 #include "ape/world/ApeDef.h"
 
@@ -10,6 +11,8 @@
 #include "ape/world/ApeDefTypes.h"
 #include "ape/world/ApeInstances.h"
 #include "ape/world/ApeObj.h"
+
+#include <cstring>
 
 namespace sly {
 
@@ -108,6 +111,38 @@ void SetGeomDepthAlways(ape::world::ApeObj* geom)
         return;
     ForEachMaterial(GeomDefOf(geom), [](agl::AglMaterial* material) {
         material->depthFunc = agl::gpu::CompareFunc::Always;
+        return false;
+    });
+}
+
+void MarkGeomMaterials(ape::world::ApeObj* geom, uint8_t flags)
+{
+    if (!geom || !geom->GetDef())
+        return;
+    ForEachMaterial(GeomDefOf(geom), [flags](agl::AglMaterial* material) {
+        material->flags |= flags;
+        return false;
+    });
+}
+
+void SetGeomColor(ape::world::ApeObj* geom, const uint8_t color[4])
+{
+    if (!geom || !geom->GetDef())
+        return;
+    ForEachMaterial(GeomDefOf(geom), [color](agl::AglMaterial* material) {
+        for (int i = 0; i < 4; ++i)
+            material->color0[i] = float(color[i]) * (1.0f / 255.0f);
+        return false;
+    });
+}
+
+void SetGeomTechniqueConstant(ape::world::ApeObj* geom, uint32_t technique, uint32_t constant, uint32_t value)
+{
+    if (!geom || !geom->GetDef())
+        return;
+    ForEachMaterial(GeomDefOf(geom), [=](agl::AglMaterial* material) {
+        if (material->shaderClass && material->shaderClass->GetNameHash() == technique)
+            std::memcpy(material->GetConstant(constant), &value, sizeof value);
         return false;
     });
 }

@@ -12,7 +12,7 @@ ContentOverlay::~ContentOverlay() = default;
 // @func 0x0049146C ContentOverlay::Mount
 void ContentOverlay::Mount(const char* directory)
 {
-    mounted = true;
+    ContentMount::Mount(directory);
     ape::fios::Scheduler* scheduler = ape::fios::Scheduler::GetDefault();
     if (!scheduler)
         return;
@@ -39,7 +39,7 @@ void ContentOverlay::Unmount()
             media.reset();
         }
     }
-    mounted = false;
+    ContentMount::Unmount();
 }
 
 } // namespace sly

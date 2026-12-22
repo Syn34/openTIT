@@ -20,6 +20,13 @@ agl::AglMaterial* FindMaterialInHierarchy(ape::world::ApeObj* object, uint32_t m
 // Every material of the object's geometry passes the depth test (depth
 // function "always"), e.g. for objects drawn on top of the scene.
 void SetGeomDepthAlways(ape::world::ApeObj* geom);
+// Sets `flags` (AglMaterial::Flags) on every material of the geometry.
+void MarkGeomMaterials(ape::world::ApeObj* geom, uint8_t flags);
+// Tints every material of a geometry (their first colour constant).
+void SetGeomColor(ape::world::ApeObj* geom, const uint8_t color[4]);
+// Stores the bits `value` in shader constant `constant` of the materials drawn
+// by the shader class `technique`.
+void SetGeomTechniqueConstant(ape::world::ApeObj* geom, uint32_t technique, uint32_t constant, uint32_t value);
 // Render LOD of a render object and all of its descendants.
 void SetHierarchyLod(ape::world::ApeObj* object, uint32_t lod);
 // The object itself or its first descendant named 'nameHash' (objects

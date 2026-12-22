@@ -16,6 +16,9 @@ struct Transform;
 struct Aabb;
 struct ShapeRayCastInput;
 struct ShapeRayCastOutput;
+struct ShapeRayBundleCastInput;
+struct ShapeRayBundleCastOutput;
+class AabbCastCollector;
 struct CdBody;
 class RayHitCollector;
 struct Vector4;
@@ -81,8 +84,22 @@ public:
         (void)cdBody;
         (void)collector;
     }
+    // Four rays at once, those in `activeMask` (bit i = ray i); returns the mask of the
+    // rays that hit. Shapes without a bundle test of their own cast ray by ray.
+    virtual int castRayBundle(const ShapeRayBundleCastInput& input, ShapeRayBundleCastOutput& output,
+                              int activeMask) const;
 
     std::uint8_t m_type = 0;   // hkcdShapeType (+0x8)
+};
+
+// hkpBvTreeShape: a shape whose children are found through a bounding-volume tree.
+class BvTreeShape : public Shape {
+public:
+    // Keys of the children whose bounding volumes overlap `aabb` (in the tree's frame).
+    virtual void queryAabb(const Aabb& aabb, std::vector<ShapeKey>& hits) const = 0;
+    // Reports every child whose bounding volume `from` touches while its centre moves to
+    // `to`. By default the children under the box around the whole movement.
+    virtual void castAabb(const Aabb& from, const Vector4& to, AabbCastCollector& collector) const;
 };
 
 // hkpShapeCollection: a shape that is itself the container of its children.
@@ -177,6 +194,8 @@ public:
     // Stores the welding code of one triangle (keys of shape children are ignored).
     void setWeldingInfo(ShapeKey key, std::uint16_t weldingInfo);
     int getNumChildShapesInSubpart(const ShapesSubpart& part) const;
+    // Bounds of a triangles subpart's placed vertices (extrusion and radius not included).
+    static void calcTrianglesSubpartAabb(const TrianglesSubpart& part, Aabb& out);
     // Bounds of a shapes subpart's children, placed by the subpart's transform.
     static void calcShapesSubpartAabb(const ShapesSubpart& part, Aabb& out);
 
@@ -223,10 +242,26 @@ public:
     }
     const Shape* getChildShape(ShapeKey key, ShapeBuffer& buffer) const override;
 
+    // The piece's vertices are its display triangles' corners: vertex id 3 * triangle
+    // index + corner. The supporting vertex is the furthest corner along `direction`.
+    void getSupportingVertex(const Vector4& direction, Vector4& supportingVertexOut) const;
+    void convertVertexIdsToVertices(const std::uint16_t* ids, int numIds, Vector4* verticesOut) const;
+
+    // Rays are tested against the display triangles; the display mesh's own keys are
+    // what the ray's collection filter gets to see.
+    bool castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const override;
+    void castRayWithCollector(const ShapeRayCastInput& input, const CdBody& cdBody,
+                              RayHitCollector& collector) const override;
+
     ConvexPieceShape() = default;
     // hkpConvexPieceShape::hkpConvexPieceShape(radius): an empty piece (type 0x17).
     // @func 0x008A40D0 hkpConvexPieceShape::hkpConvexPieceShape
     explicit ConvexPieceShape(float radius) : m_radius(radius) { m_type = 0x17; }
+
+private:
+    bool acceptsRay(const ShapeRayCastInput& input, int triangle) const;
+
+public:
 
     float m_radius = 0.0f;                         // +0x10
     const Vector4* m_vertices = nullptr;           // +0x18

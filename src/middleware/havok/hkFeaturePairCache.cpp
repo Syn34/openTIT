@@ -3,7 +3,7 @@
 
 namespace hk {
 
-// @func 0x00A85830 contact feature-pair cache addPoint (manifold update helper)
+// @func 0x00A85830 hkpBoxBoxManifold::addPoint
 int FeaturePairCache::addPoint(const Point& point)
 {
     if (m_numPoints > kMaxPoints)
@@ -19,11 +19,11 @@ int FeaturePairCache::addPoint(const Point& point)
     return index;
 }
 
-// @func 0x00A858F0 contact feature-pair cache removePoint (manifold update helper)
+// @func 0x00A858F0 hkpBoxBoxManifold::removePoint
 void FeaturePairCache::removePoint(int index)
 {
     --m_numPoints;
-    m_pointsValid = 0;
+    m_isComplete = 0;
     m_points[index] = m_points[m_numPoints];
 }
 

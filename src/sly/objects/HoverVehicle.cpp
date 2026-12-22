@@ -350,7 +350,7 @@ HoverVehicle::HoverVehicle(HoverVehicleDef* hoverDef, const entity::EntityPlacem
         SkinSetValue4D8(skin, skinValue);
     StartTurboScript();
     CreateControllers();
-    PlayerSetPowerCapacity(PlayerSlot(), hoverDef->settings.turboField3A0);
+    PlayerSetPowerRate(PlayerSlot(), hoverDef->settings.turboField3A0);
     if (skin)
         SkinSetFiring(skin, false);
 
@@ -1072,8 +1072,8 @@ void HoverVehicle::OnContact(const void* event)
     ContactScaleResponse(event, body, kContactResponseScale);
 }
 
-// @func 0x0075DAA4 HoverVehicle::GetRenderObject
-ape::world::ApeObj* HoverVehicle::GetRenderObject() { return reinterpret_cast<ape::world::ApeObj*>(body); }
+// @func 0x0075DAA4 HoverVehicle::GetRigidBody
+void* HoverVehicle::GetRigidBody() { return body; }
 
 // @func 0x0075DA88 HoverVehicle::GetUpVector
 ape::Vec3 HoverVehicle::GetUpVector() { return upVector; }

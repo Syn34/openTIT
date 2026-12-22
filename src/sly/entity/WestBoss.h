@@ -421,7 +421,7 @@ public:
     // messages (0x000BCAB8).
     void HandleMessage(const EntityMessage& msg) override;
     // Slot 36: the boss's Havok body (+0x284). NOTE: see NOTES on slot 36.
-    ape::world::ApeObj* GetRenderObject() override;
+    void* GetRigidBody() override;
     // Only impacts affect the boss: they set one of the four hit bits of
     // hitFlags (damage bit 2, else the side of the linked record).
     void OnHitCategory0(EntityHitRecord& hit) override;

@@ -74,7 +74,7 @@ public:
         kFlag_27             = 1u << 27,   // NOTE: from the settings, not read by the motion
         kFlag_Ease           = 1u << 28,   // ease in/out along the spline (set with 30)
         kFlag_29             = 1u << 29,   // NOTE: enables the mirroring, the end flag on the
-                                           // entity and the attractor; nothing sets it here
+                                           // entity and the attractor (set on the pattern boss's ghosts)
         kFlag_ScreenAnchored = 1u << 30,   // the spline start stays at its screen position
         kFlag_AlignToTangent = 1u << 31,   // the owner turns along the spline
     };

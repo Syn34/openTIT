@@ -357,19 +357,11 @@ void SplineCompressedAnimation::evaluateCubic(float t, const float knots[6], con
 // ---------------------------------------------------------------------------
 // Block access
 
-namespace {
-// The library's licence key check (the console validates its key code before the
-// first block access and prints an error when it has expired). The port has no key.
-// @func 0x00ABC3B0 hkaKeyCode validation
-// @func 0x00ABC3A8 hkaKeyCode validation hook (empty)
-bool keyCodeValid() { return true; }
-} // namespace
-
+// TODO: the console first validates the library's licence key string (0x00ABC3B0, with an
+// empty hook at 0x00ABC3A8) and reports an invalid or expired one; not ported.
 // @func 0x00ABAD80 hkaSplineCompressedAnimation block data lookup
 const std::uint8_t* SplineCompressedAnimation::blockData(int block, std::uint32_t offset) const
 {
-    if (!keyCodeValid())
-        return nullptr;
     return m_data + m_blockOffsets[block] + (offset & 0x7FFFFFFF);
 }
 

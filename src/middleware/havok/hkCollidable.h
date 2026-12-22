@@ -71,6 +71,12 @@ struct ShapeRayCastInput {
     const CollisionFilter* m_rayShapeCollectionFilter = nullptr;   // +0x28
 };
 
+// hkpHeightFieldShape::hkpSphereCastInput: a ray swept with a sphere.
+struct SphereCastInput : ShapeRayCastInput {
+    float m_radius = 0.0f;                // +0x2C
+    float m_maxExtraPenetration = 0.0f;   // +0x30 shallower crossings are ignored
+};
+
 // hkpWorldRayCastInput
 struct WorldRayCastInput {
     RayVector m_from;

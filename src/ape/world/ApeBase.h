@@ -13,6 +13,7 @@
 
 #include "ape/math/ApeBounds.h"
 #include "ape/math/ApeMath.h"
+#include "ape/memory/ApeRefCounted.h"
 
 #include <cstdint>
 
@@ -61,21 +62,16 @@ struct ApeTagBlock;   // shared parameter block (ATAG/TAG2), see ApeTags.h
 // installed by the world module: removes the object from its scene).
 extern void (*g_sceneObjectDestroyedHook)(class ApeBase* object);
 
-class ApeBase {
+class ApeBase : public ApeRefCounted {
 public:
     explicit ApeBase(uint32_t type);
-    virtual ~ApeBase();
-
-    ApeBase(const ApeBase&) = delete;
-    ApeBase& operator=(const ApeBase&) = delete;
+    ~ApeBase() override;
 
     // Drops one reference; the object is destroyed when none is left. The
     // base version does nothing (0x00558F34); world objects call it from
     // their own Release().
-    virtual void Release();
+    void Release() override;
 
-    void AddRef() { ++m_refCount; }
-    int16_t GetRefCount() const { return m_refCount; }
     // Decrements the count and returns true when it dropped below one.
     bool DropRef() { return --m_refCount < 1; }
 
@@ -99,7 +95,6 @@ public:
     void SetSceneSlot(uint8_t slot) { m_sceneSlot = uint8_t(slot & 0x0F); }
 
 protected:
-    int16_t m_refCount = 1;
     uint8_t m_type = 0;            // ApeObjType
     // NOTE: the low 10 bits of the console word holding the count and type
     // are preserved by every constructor; bits 6..9 are the scene slot.

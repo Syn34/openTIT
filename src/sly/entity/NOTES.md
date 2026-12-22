@@ -79,7 +79,7 @@
 * `Entity`, `ScriptedEntity`, `EntityDef`, `ScriptedEntityDef`, the two listener interfaces,
   `TunableBlock`/`DamageSettings`, `Character` (slots 89-96) and `ActorEntity` gained their
   console default slots. Slots whose callers are not ported keep numbered names
-  (`Slot9`, `DefSlot4`, ...). `Entity::GetRenderObject` returns null like the base on the
+  (`Slot9`, `DefSlot4`, ...). `Entity::GetRigidBody` returns null like the base on the
   console (only characters answer an object).
 * `ActorVariants.h` / `ActorEntities.h`: destructors and the four interface thunks of the
   actor variants, the sound actor subclasses and InteractivePropC are tagged.

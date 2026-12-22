@@ -1,4 +1,4 @@
-// openTIT - HUD module hooks (stubs).
+// openTIT - The HUD module's calls into other systems (see HudHooks.h).
 #include "sly/game/Upgrades.h"
 #include "sly/game/hud/HudHooks.h"
 
@@ -9,6 +9,13 @@
 #include "sly/game/goals/JobManager.h"
 
 #include "ape/world/ApeObj.h"
+#include "ape/world/ApeSceneSetup.h"
+#include "sly/entity/Character.h"
+#include "sly/entity/GameCamera.h"
+#include "sly/game/AppRuntime.h"
+#include "sly/game/AudioVoices.h"
+#include "sly/game/goals/GoalTypes.h"
+#include "sly/gameplay/HideoutMinigame.h"
 #include "ape/world/ApeBase.h"
 #include "ape/world/ApeDrawObject.h"
 #include "ape/world/ApeInstances.h"
@@ -18,56 +25,74 @@
 namespace sly {
 namespace hud {
 
-// TODO(0x0046C7B0 game world query)
-bool HudPlacementEnabled() { return true; }
-// TODO(0x0046B7A4 game world callback list)
-void GameWorldRemoveHudCallback(HudObject*) {}
-// TODO(racing minigame records, minigame +0x68)
-entity::Entity* MinigameRacer(gameplay::Minigame*, uint32_t) { return nullptr; }
-// TODO(0x0046B5F8 game world callback list)
-void GameWorldAddHudCallback(HudObject*, int) {}
-// TODO(game world player block +0x1078 / 0x004883C0)
-bool PlayerHudColorAvailable() { return false; }
+bool HudPlacementEnabled() { return IsSdHudLayout(); }
+void GameWorldRemoveHudCallback(HudObject* element, int list)
+{
+    if (g_game)
+        g_game->RemoveCallback(list, element, nullptr);
+}
+// The figures standing at the hideout's stations.
+entity::Entity* MinigameRacer(gameplay::Minigame* minigame, uint32_t index)
+{
+    const auto* hideout = static_cast<const gameplay::HideoutMinigame*>(minigame);
+    return index < hideout->stations.Count() ? hideout->stations[index].entity : nullptr;
+}
+void GameWorldAddHudCallback(HudObject* element, int list, void (*callback)(void* unused, void* context))
+{
+    if (g_game)
+        g_game->AddCallback(list, reinterpret_cast<void*>(callback), element, nullptr);
+}
+bool PlayerHudColorAvailable() { return g_game && g_game->PlayerCharacter(0); }
 void PlayerHudColor(uint8_t out[4])
 {
-    out[0] = out[1] = out[2] = out[3] = 0xFF;
+    entity::Entity* character = g_game ? g_game->PlayerCharacter(0) : nullptr;
+    const entity::CharacterDef* def =
+        character && character->HasTypeBit(3) ? static_cast<const entity::CharacterDef*>(character->def) : nullptr;
+    const ape::xml::Color8 color = CharacterHudColor(def ? def->characterName : 0, ape::xml::Color8{255, 255, 255, 255});
+    out[0] = color.r;
+    out[1] = color.g;
+    out[2] = color.b;
+    out[3] = color.a;
 }
-// TODO(job manager +0x50 object byte +0xA15)
-void SetMinigameLinePending(bool) {}
-// TODO(0x00446984 sound lookup in the HUD bank)
-audio::SoundName* FindHudSound(uint32_t) { return nullptr; }
-// TODO(0x0044C474)
-void PlayHudSound(audio::SoundName*) {}
-// TODO(application pad state)
-bool ConfirmButtonPressed() { return false; }
+// The countdown goal stands still while the element has lines left.
+void SetMinigameLinePending(bool pending)
+{
+    game::JobManager* jobs = game::GetJobManager();
+    if (jobs && jobs->timerGoal)
+        static_cast<goals::GoalTimer*>(jobs->timerGoal)->paused = pending;
+}
+audio::SoundName* FindHudSound(uint32_t sound) { return audio::CreateSoundName(sound, 0); }
+void PlayHudSound(audio::SoundName* sound)
+{
+    audio::PlaySound(sound, nullptr, nullptr, 0, false, 0, nullptr, nullptr, nullptr, nullptr);
+}
+bool ConfirmButtonPressed()
+{
+    return g_game && (g_game->Player(0).Pad().ButtonsPressed() & 0x80u) != 0;
+}
 void GameWorldContinue()
 {
     if (g_game)
         g_game->ContinueAfterPrompt();
 }
-// TODO(ApeObj slot 14 clone / 0x00590FEC): world objects cannot be cloned
-// yet; the element shares the template.
 ape::world::ApeObj* HudCloneObject(ape::world::ApeObj* object)
 {
-    object->AddRef();
-    return object;
+    ape::world::ApeObj* copy = object->Clone(ape::world::kClone_Children | ape::world::kClone_04);
+    if (copy)
+        ape::world::AddToDynamicObjects(copy, true);
+    return copy;
 }
 void HudSetObjectLod(ape::world::ApeObj* object, uint32_t lod) { SetHierarchyLod(object, lod); }
-// TODO(world object / script object bridge)
-ape::ApeRefCounted* ObjectScriptRef(ape::world::ApeObj*) { return nullptr; }
-// TODO(game world +0x1281E0 camera object)
-ape::ApeRefCounted* GameCameraScriptRef() { return nullptr; }
-// TODO(game world +0x128214)
-bool HudFrameTimeFrozen() { return false; }
+ape::ApeRefCounted* ObjectScriptRef(ape::world::ApeObj* object) { return object; }
+ape::ApeRefCounted* GameCameraScriptRef() { return g_game && g_game->camera ? g_game->camera->object : nullptr; }
+bool HudFrameTimeFrozen() { return g_game && g_game->cutsceneQueue.Count() != 0; }
 bool GameWorldInLoadingState() { return game::GameWorldState(1) == 12; }
 
 int ProfileCoinCount(uint8_t profile) { return int(game::ProfileProgress(profile).coins); }
-// TODO(game world +0x70)
-int GameWorldCoins() { return 0; }
+int GameWorldCoins() { return int(game::CurrentProgress().coins); }
 bool UpgradeBuy(uint32_t id) { return BuyUpgrade(id); }   // 0x0049E0DC
 bool UpgradeAffordable(uint32_t id) { return CanBuyUpgrade(id); }   // 0x0049E268
-// TODO(game world +0x1AC bit 1)
-void GameWorldMarkAbilitiesChanged() {}
+void GameWorldMarkAbilitiesChanged() { game::CurrentProgress().notifyBits |= 2u; }
 
 } // namespace hud
 } // namespace sly
@@ -75,16 +100,22 @@ void GameWorldMarkAbilitiesChanged() {}
 namespace sly {
 namespace hud {
 bool UpgradeUnlocked(uint32_t kind, uint32_t item) { return UpgradeOwned(kind, item); }
-// TODO(game world +0x178/+0x17C/+0x180)
-uint32_t EquippedUpgrade(uint32_t kind) { (void)kind; return 0; }
+uint32_t EquippedUpgrade(uint32_t kind)
+{
+    const game::PlayerProgress& progress = game::CurrentProgress();
+    switch (kind) {
+    case 0x88397820u: return progress.wheelChoice[0];   // Murray
+    case 0x1D8C2817u: return progress.wheelChoice[1];   // Bentley
+    case 0xDF0611F9u: return progress.wheelChoice[2];
+    default: return 0;
+    }
+}
 bool CostumeChoiceFree()
 {
     return !g_game || !g_game->levelParams || (g_game->levelParams->flags & LevelParams::kFlag_FreeRoam) != 0;
 }
-// TODO(application player block word +0xB4 bit 15)
-static bool s_appInputHeld = false;
-bool AppInputHeld() { return s_appInputHeld; }
-void SetAppInputHeld(bool held) { s_appInputHeld = held; }
+bool AppInputHeld() { return (GetAppRuntime().players[0].padFlags & 0x8000u) != 0; }
+void SetAppInputHeld(bool held) { GetAppRuntime().players[0].SetMenuHold(held); }
 } // namespace hud
 } // namespace sly
 

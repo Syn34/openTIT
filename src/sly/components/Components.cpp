@@ -512,7 +512,7 @@ void VortexComponent::Update(float dt)
                 const float in = t * t * strength * strength;
                 pull = {inward.x * in, 0.0f, inward.z * in, 0.0f};
             }
-            void* body = e->GetRenderObject();   // slot 36 hands out the rigid body
+            void* body = e->GetRigidBody();   // slot 36 hands out the rigid body
             if (targetable && static_cast<entity::TargetableA*>(e)->GetTargetState() == int(kTargetState_InVortex)) {
                 const float swirl = kVortexSwirl * t * t * strength * strength;
                 pull = {around.x * swirl, 0.0f, around.z * swirl, 0.0f};
@@ -528,7 +528,7 @@ void VortexComponent::Update(float dt)
             if (target->GetTargetState() == int(kTargetState_InVortex))
                 continue;
             target->SetTargetState(kTargetState_InVortex);
-            if (void* body = e->GetRenderObject())
+            if (void* body = e->GetRigidBody())
                 entity::RigidBodySetLinearVelocity(body, {0.0f, 0.0f, 0.0f, 0.0f});
             if (!owner->GetAnimScript())
                 continue;

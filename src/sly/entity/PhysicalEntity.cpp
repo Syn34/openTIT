@@ -1201,8 +1201,8 @@ float PhysicalEntity::ProjectileDamageScale() const
 
 // -- small overrides shared by every physical entity class (0x00748238-0x00748288)
 
-// @func 0x00748238 PhysicalEntity::GetRenderObject
-ape::world::ApeObj* PhysicalEntity::GetRenderObject() { return static_cast<ape::world::ApeObj*>(body); }
+// @func 0x00748238 PhysicalEntity::GetRigidBody
+void* PhysicalEntity::GetRigidBody() { return body; }
 
 // @func 0x00748240 PhysicalEntity::OnHitCategory0
 void PhysicalEntity::OnHitCategory0(EntityHitRecord& hit) { (void)hit; }
@@ -1417,7 +1417,7 @@ void PhysicalEntity::Shove(const ape::Vec3& force)
 {
     constexpr float kShoveTime = 0.01f;
     constexpr uint32_t kState_Shoved = 0x86E4250Fu;   // NOTE: name unknown
-    void* rigidBody = GetRenderObject();
+    void* rigidBody = GetRigidBody();
     RigidBodyActivate(rigidBody);
     RigidBodyApplyForce(rigidBody, kShoveTime, {force.x, force.y, force.z, 0.0f});
     auto* script = static_cast<ape::ApeAnimScriptInstance*>(GetAnimScript());

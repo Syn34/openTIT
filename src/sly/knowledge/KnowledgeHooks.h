@@ -1,5 +1,5 @@
 // openTIT - Calls of the knowledge callbacks into systems outside this
-// module, as TODO stubs with safe defaults. Each names the console function,
+// module. Each names the console function,
 // field or virtual slot it stands for.
 #pragma once
 
@@ -63,7 +63,7 @@ void AISetMaxRotationRate(Entity* entity, float rate);
 // +0x17C of the character component (slot 15).
 void CharacterSetAdditiveAlpha(Entity* entity, float alpha);
 // Entity +0xE0/+0xE4/+0xE8/+0xF0 and flag 0x800 of +0xB0.
-void EntitySetMotionTuning(Entity* entity, uint32_t a, uint32_t b, uint32_t c, uint32_t d);
+void EntitySetMotionTuning(Entity* entity, float x, float y, float z, float rotation);
 // Rumble on the controller record 0x010B1A90 + index * 0x2EC0 (0x00464488).
 void PadRumble(int controller, float strength, float duration);
 // Footstep effect (0x0012BD94).
@@ -72,9 +72,9 @@ void CharacterPlayFootstep(Entity* entity, bool rightFoot, uint32_t attachType);
 void CharacterFootIK(Entity* entity, uint32_t foot, bool enabled);
 // Character +0x210 / +0x214 / +0x215.
 void CharacterSetProjectileParams(Entity* entity, float scalar, bool reflect, bool reflectRandom);
-// Character animation speed: 0x00276B40 (rate of the current clip) and
+// Character animation speed: 0x00276B40 (length of the current clip) and
 // 0x00276E4C (set the speed).
-float CharacterAnimRate(EntityComponent* character, float speed);
+float CharacterAnimDuration(EntityComponent* character);
 void CharacterSetAnimSpeed(EntityComponent* character, float speed);
 // The noise is ignored while the character hides (+0x29C bit 7 set, bit 6
 // clear, slot 8 states 0, 0, 3).

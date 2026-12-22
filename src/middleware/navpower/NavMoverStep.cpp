@@ -27,7 +27,6 @@ using small::Vec3;
 
 // Debug options of the mover module. NOTE: the original reads them through the system
 // object: system->+8->+0x10->+0x20 (byte 2) and system->+8->+4->+0x3C.
-bool g_recordMoverArrivals = false;   // keep an arrival history on every mover
 std::FILE* g_moverStepLog = nullptr;  // per-step position log
 
 namespace {
@@ -72,7 +71,7 @@ void SetWeakHandle(spaces::Trackable* const*& slot, r23::WeakTarget* target) {
 
 // The custom link half a mover is using (linkRef_318), or null.
 const r23::LinkHalf* HeldLink(const refs::RefBlock* ref) {
-    return ref ? reinterpret_cast<const r23::LinkHalf*>(ref->object_0) : nullptr;
+    return ref ? static_cast<const r23::LinkHalf*>(ref->object_0) : nullptr;
 }
 
 }  // namespace
@@ -91,7 +90,7 @@ bool Mover::UpdateRestState() {
                      behaviours_2F4.walker_4->HasStopped();
         }
     }
-    if (atRest != atRest_470 && atRest && (g_recordMoverArrivals || (field_2B4 & 2))) {
+    if (atRest != atRest_470 && atRest && (DebugsArrivals())) {
         ArrivalRecord record;
         record.position_0 = behaviours_2F4.active_18->Position();
         record.start_C = startPos_320;
@@ -111,10 +110,9 @@ Mover::LinkApproach Mover::LinkApproachState() {
     if (!link) return kLinkNone;
     r23::WalkerBehavior* walker = behaviours_2F4.walker_4;
     if (walker->HasStopped()) {
-        const auto* holder = reinterpret_cast<r18::LimitedHolder* const*>(&linkRef_318);
-        return r18::IsLimitReached(&holder) ? kLinkFull : kLinkWaiting;
+        return r23::IsLinkFull(linkRef_318) ? kLinkFull : kLinkWaiting;
     }
-    if (!walker->IsInCustomLink()) return kLinkNone;  // NOTE: walker slot 29 (flag_48)
+    if (!walker->IsAtCustomLink()) return kLinkNone;
 
     // Close enough to the entry segment for the link's jump?
     const Vec3 pos = agent_138.point_10.position_4;
@@ -126,7 +124,7 @@ Mover::LinkApproach Mover::LinkApproachState() {
     // Direction of the jump: from the mover to where the link comes out, flattened onto the
     // plane of the mover's area (a jump steeply along the normal needs no turning).
     const Vec3 entry = small3::ClosestPointOnSegment(link->entry_8, pos);
-    const Vec3 exit = r22::ClosestPointOnTrackedArea(*reinterpret_cast<const r22::AreaTracker*>(link), entry);
+    const Vec3 exit = link->ExitOnArea(entry);
     const Vec3 dir = Normalized(Sub(exit, pos));
     const Vec3 normal = spatial::AreaNormal(*area);
     const float along = Dot(dir, normal);
@@ -150,8 +148,7 @@ void Mover::StartCustomLinkJump(bool waiting) {
 
     small3::Mat44 from;
     behaviours_2F4.walker_4->GetTransform(&from);
-    const auto& tracker = *reinterpret_cast<const r22::AreaTracker*>(link);
-    const Vec3 entry = r22::ProjectOntoTrackedArea(tracker, Row(from, 3), activeTune_2F0->onlyJumpToEndPoint_95);
+    const Vec3 entry = link->LandingPoint(Row(from, 3), activeTune_2F0->onlyJumpToEndPoint_95);
     agent_138.contact_7C.scale_10 = 0;  // no turning carried into the jump
 
     // Landing point on the area after the link, lifted to the ground when it can be measured.
@@ -159,7 +156,7 @@ void Mover::StartCustomLinkJump(bool waiting) {
     const Vec3 normal = spatial::AreaNormal(*landingArea);
     bool groundFound = false;
     if (r23::GroundProbe* probe = agent_138.probe_14C) {
-        if (!small2::GetSystemSub38Byte8() || small2::IsSystemSub38Active()) {
+        if (!r23::g_trackedItems.BatchProcessing() || r23::g_trackedItems.HasCollision()) {
             float height = 0;
             if (probe->MeasureHeight(agent_138.PlanLayer(), landingArea, landing, normal, &height)) {
                 landing = {landing.x + normal.x * height, landing.y + normal.y * height, landing.z + normal.z * height};
@@ -173,7 +170,7 @@ void Mover::StartCustomLinkJump(bool waiting) {
     small3::BuildAffine(to, Cross(side, normal), side, normal, landing);
 
     // Remember the link (in client form: link object, entry, landing and both areas).
-    auto* linkObject = reinterpret_cast<refs::ObjectWithBlock*>(const_cast<r23::LinkType*>(link->type_30));
+    auto* linkObject = const_cast<r23::LinkType*>(link->type_30);
     reinterpret_cast<refs::RefPtr&>(customLink_410.object_0).SetObject(linkObject);
     customLink_410.start_4 = entry;
     customLink_410.end_10 = landing;
@@ -213,10 +210,10 @@ void Mover::StartWalking(const r8::RangeSettings& rangeIn) {
     WalkGoal goal;
     goal.atLinkAlready_2C = rangeIn.flag_18;
     if (link) {
-        auto* linkObject = reinterpret_cast<refs::ObjectWithBlock*>(const_cast<r23::LinkHalf*>(link));
+        auto* linkObject = const_cast<r23::LinkHalf*>(link);
         reinterpret_cast<refs::RefPtr&>(linkRef_318).SetObject(linkObject);
         r22::UseCustomLink(reinterpret_cast<refs::RefPtr&>(pathRef_31C),
-                           reinterpret_cast<refs::ObjectWithBlock*>(const_cast<r23::LinkType*>(link->type_30)));
+                           const_cast<r23::LinkType*>(link->type_30));
         const r23::LinkType& type = *link->type_30;
         range.enabled_8 = type.exactApproach_40;
         range.arriveRadius_4 = 0;
@@ -412,7 +409,7 @@ void PushFollower(api::FollowerList& list, const api::FollowerEntry& entry) {
 // Adds `follower` to a leader's list with an empty slot and returns its entry.
 api::FollowerEntry* AppendFollower(api::FollowerList& list, Mover* follower) {
     refs::RefPtr ref{nullptr};
-    ref.InitFromObject(reinterpret_cast<refs::ObjectWithBlock*>(follower));  // block at +4
+    ref.InitFromObject(follower);
     api::FollowerEntry entry;
     entry.follower_0 = ref.block;
     PushFollower(list, entry);
@@ -436,15 +433,12 @@ void Mover::AddFollower(Mover* follower, const replay::FollowMoverSpec& formatio
         list->category_C = g_followerListCategory;
         list->formation_10 = {0, small2::GetCurrentContextValue() * 4.0f, 135.0f};
         refs::RefPtr self{nullptr};
-        self.InitFromObject(reinterpret_cast<refs::ObjectWithBlock*>(this));  // block at +4
+        self.InitFromObject(this);
         list->ref_20 = self.block;
         followers_4B8 = list;
     }
     api::FollowerList& list = *followers_4B8;
-    for (int32_t i = 0; i < list.count_4; ++i) {
-        const refs::RefBlock* ref = list.data_0[i].follower_0;
-        if (ref && ref->object_0 && static_cast<const void*>(ref->object_0) == follower) return;
-    }
+    if (list.Find(follower)) return;
     if (list.count_4 == 0) list.formation_10 = formation;
     AppendFollower(list, follower);
 }
@@ -453,11 +447,11 @@ void Mover::AddFollower(Mover* follower, const replay::FollowMoverSpec& formatio
 // Starts following the goal's target mover: keeps a counted reference to it as the leader,
 // joins its follower list with the goal's formation and walks to the slot.
 void Mover::StartFollowing(const MoverGoal& goal) {
-    Mover* leader = goal.target_18.block ? reinterpret_cast<Mover*>(goal.target_18.block->object_0) : nullptr;
+    Mover* leader = goal.target_18.block ? static_cast<Mover*>(goal.target_18.block->object_0) : nullptr;
     if (!leader) return;
     const replay::FollowMoverSpec formation{goal.speed_40.field_0, goal.speed_40.speed_4, goal.speed_40.angle_8};
     refs::RefPtr ref{leader_2A0};
-    ref.SetObject(reinterpret_cast<refs::ObjectWithBlock*>(leader));
+    ref.SetObject(leader);
     leader_2A0 = ref.block;
     leader->AddFollower(this, formation);
     FollowLeader(leader, false);
@@ -473,7 +467,7 @@ void Mover::ApplyFollowMover(Mover* leader, const replay::FollowMoverSpec& spec)
     speed.field_0 = spec.formation;
     speed.speed_4 = spec.followDistance;
     speed.angle_8 = spec.arcSpread;
-    goal_3BC.SetTarget(reinterpret_cast<refs::ObjectWithBlock*>(leader), speed);
+    goal_3BC.SetTarget(leader, speed);
     if (DeferGoalWhileBusy()) return;
     if (wasStopping && behaviours_2F4.mode_0 == r23::BehaviourSlots::kWalker && behaviours_2F4.walker_4->IsIdle())
         SwitchToDeferring();
@@ -489,7 +483,7 @@ void Mover::FollowMover(Mover* leader, const replay::FollowMoverSpec& spec) {
 
 // @func 0x0069DC88 Mover::DrawFollowRank
 void Mover::DrawFollowRank(const small3::Mat44& frame, const Vec3& pos) const {
-    const Mover* leader = leader_2A0 ? reinterpret_cast<const Mover*>(leader_2A0->object_0) : nullptr;
+    const Mover* leader = leader_2A0 ? static_cast<const Mover*>(leader_2A0->object_0) : nullptr;
     if (!leader || !leader->followers_4B8) return;
     Vec3 up;
     r22::GetSystemReferenceVector(&up);
@@ -690,7 +684,7 @@ void Mover::ResumeAfterLink(const small3::Mat44& transform, const area::Area* ar
     agent.targets_64->SetFirst(pos, AsWeakTarget(area));
     if (r23::GroundProbe* probe = agent.probe_14C) {
         const Vec3 up = r23::EffectiveUpForArea(*area, *agent.contact_7C.settings_4);
-        if (!small2::IsSystemSub38Active() && small2::GetSystemSub38Byte8() && keepHeight)
+        if (!r23::g_trackedItems.HasCollision() && r23::g_trackedItems.BatchProcessing() && keepHeight)
             probe->SetOffsetAlong(pos, agent.point_10.position_4, up);
         else
             probe->Probe(agent.PlanLayer(), area, agent.point_10.position_4, up);
@@ -721,7 +715,7 @@ void Mover::ResumeAfterLink(const small3::Mat44& transform, const area::Area* ar
             StopFollowing();
         } else if (goal_3BC.kind_0 == MoverGoal::kTarget) {
             startWalker();
-            Mover* leader = leader_2A0 && leader_2A0->object_0 ? reinterpret_cast<Mover*>(leader_2A0->object_0) : nullptr;
+            Mover* leader = leader_2A0 && leader_2A0->object_0 ? static_cast<Mover*>(leader_2A0->object_0) : nullptr;
             FollowLeader(leader, true);
         } else {
             startWalker();
@@ -732,9 +726,9 @@ void Mover::ResumeAfterLink(const small3::Mat44& transform, const area::Area* ar
         behaviours_2F4.active_18->ResumeAt(placed, velocity, area);
     }
     lastGraphPos_434 = behaviours_2F4.active_18->Position();
-    // NOTE: speed_2D8/field_2DC are one CountAndVec (count, vector) in the original.
-    speed_2D8 = 0;
-    field_2DC = lastGraphPos_434;
+    // NOTE: stayTime_2D8/stayAnchor_2DC are one CountAndVec (count, vector) in the original.
+    stayTime_2D8 = 0;
+    stayAnchor_2DC = lastGraphPos_434;
     flags_388 &= ~kFlagTurningToLink;
 }
 
@@ -761,7 +755,7 @@ void Mover::ReleaseHeldObstacle() {
         if (handle->object_0) {
             // NOTE: the handle's target is the obstacle.
             auto* planner = static_cast<area::PlanLayerTable*>(holdSpace_4B4->Module(kPlannerModule));
-            obstacles::DestroyObstacle(*planner, reinterpret_cast<obstacles::Obstacle*>(handle->object_0));
+            obstacles::DestroyObstacle(*planner, static_cast<obstacles::Obstacle*>(handle->object_0));
         } else {
             // Not created yet: take the request off the mover module's creation queue.
             refs::RefPtr ref{nullptr};
@@ -898,7 +892,7 @@ void Mover::PrepareStep(float dt) {
     if (!EnsureOnGraph()) return;
     if (leader_2A0 && leader_2A0->object_0) {
         const r8::SpeedSettings speed = goal_3BC.speed_40;
-        SteerFollowing(*this, prevPos_338, *reinterpret_cast<Mover*>(leader_2A0->object_0), velocity_440, 0.0f, speed);
+        SteerFollowing(*this, prevPos_338, *static_cast<Mover*>(leader_2A0->object_0), velocity_440, 0.0f, speed);
     }
     const float scaled = dt * slowTime_2BC;
     if (behaviours_2F4.mode_0 == r23::BehaviourSlots::kWalker && scaled != 0.0f)
@@ -907,10 +901,18 @@ void Mover::PrepareStep(float dt) {
     if (followers_4B8) followers_4B8->leaderNearStart_1C = IsNearStartInModeOne();
 }
 
+// @func 0x0069DDC4 Mover::TickFollowState
+void Mover::TickFollowState(float dt) {
+    for (float* timer : {&followFrame_288[0], &followFrame_288[1]})
+        if (*timer > 0.0f) *timer = std::max(0.0f, *timer - dt);
+    if (const auto* lead = leader_2A0 ? static_cast<const Mover*>(leader_2A0->object_0) : nullptr)
+        followFrame_288[3] = Length(Scale(lead->velocity_440, lead->slowTime_2BC));
+}
+
 // @func 0x006AF770 Mover::Step
 void Mover::Step(float dtIn) {
     const float dt = dtIn * slowTime_2BC;
-    if (g_recordMoverArrivals || (field_2B4 & 2)) {
+    if (DebugsArrivals()) {
         for (int32_t i = 0; i < arrivals_474.count; ++i) arrivals_474.data[i].age_1C += dt;
     }
     ResolveObstacles(dt);
@@ -939,7 +941,7 @@ void Mover::Step(float dtIn) {
     }
 
     const auto leader = [&]() -> Mover* {
-        return leader_2A0 && leader_2A0->object_0 ? reinterpret_cast<Mover*>(leader_2A0->object_0) : nullptr;
+        return leader_2A0 && leader_2A0->object_0 ? static_cast<Mover*>(leader_2A0->object_0) : nullptr;
     };
     // Walker: has the target moved away from what the walk was started for?
     if (behaviours_2F4.mode_0 == r23::BehaviourSlots::kWalker) {
@@ -1028,22 +1030,18 @@ void Mover::Step(float dtIn) {
         handleLanding();
     }
 
-    // Follow state (the r13::CooldownState view of +0x288): two count-down timers, and the
-    // leader's current speed.
-    for (int i = 0; i < 2; ++i)
-        if (followFrame_288[i] > 0) followFrame_288[i] = std::max(0.0f, followFrame_288[i] - dt);
-    if (Mover* lead = leader()) followFrame_288[3] = Length(Scale(lead->velocity_440, lead->slowTime_2BC));
+    TickFollowState(dt);
 
     // How long the mover has been (nearly) standing still while walking (r22::StayTimer
     // over +0x2D8: time and anchor point).
     if (behaviours_2F4.walker_4 && !behaviours_2F4.walker_4->IsIdle()) {
-        r22::StayTimer stay{speed_2D8, field_2DC};
+        r22::StayTimer stay{stayTime_2D8, stayAnchor_2DC};
         const float speed = agent_138.tune_4->speed_0 * agent_138.SpeedScale() * agent_138.FollowSpeedScale();
         stay.Update(behaviours_2F4.active_18->Position(), speed, activeTune_2F0->radius_8.radius, dt);
-        speed_2D8 = stay.time_0;
-        field_2DC = stay.anchor_4;
+        stayTime_2D8 = stay.time_0;
+        stayAnchor_2DC = stay.anchor_4;
     } else {
-        speed_2D8 = 0;
+        stayTime_2D8 = 0;
     }
 
     // Publish the new state: repulsor body, target, rotation, trail and rest state.
@@ -1074,7 +1072,7 @@ void Mover::Step(float dtIn) {
 
 namespace {
 Vec3 Added(const Vec3& a, const Vec3& b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
-Mover& LeaderOf(refs::RefBlock* const& leader) { return *reinterpret_cast<Mover*>(leader->object_0); }
+Mover& LeaderOf(refs::RefBlock* const& leader) { return *static_cast<Mover*>(leader->object_0); }
 // Next random value in [0, 1) from the leader's seed.
 float NextLeaderRandom(Mover& leader) {
     leader.replayIdCopy_2EC = small::HashId16(leader.replayIdCopy_2EC);
@@ -1118,7 +1116,7 @@ Vec3 FollowPointInLeaderCone(refs::RefBlock* const& leaderRef, const Vec3& ancho
 
 // @func 0x0069DE80 FlockCentre
 Vec3 FlockCentre(const Mover& mover, sap::Body* const* bodies, uint32_t count, uint32_t* members) {
-    const Mover* const leader = mover.leader_2A0 ? reinterpret_cast<const Mover*>(mover.leader_2A0->object_0) : nullptr;
+    const Mover* const leader = mover.leader_2A0 ? static_cast<const Mover*>(mover.leader_2A0->object_0) : nullptr;
     Vec3 lo = mover.behaviours_2F4.active_18->Position();
     Vec3 hi = lo;
     *members = 1;
@@ -1127,7 +1125,7 @@ Vec3 FlockCentre(const Mover& mover, sap::Body* const* bodies, uint32_t count, u
         const auto* other = static_cast<const Mover*>(bodies[i]->handle_58);
         if (!other) continue;
         const Mover* otherLeader =
-            other->leader_2A0 ? reinterpret_cast<const Mover*>(other->leader_2A0->object_0) : nullptr;
+            other->leader_2A0 ? static_cast<const Mover*>(other->leader_2A0->object_0) : nullptr;
         if (otherLeader != leader) continue;
         const Vec3 p = other->behaviours_2F4.active_18->Position();
         lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
@@ -1146,7 +1144,7 @@ Vec3 RotateAbout(const Vec3& v, float angle, const Vec3& axis) {
     return {r.x, r.y, r.z};
 }
 Mover* FollowerOf(const api::FollowerEntry& e) {
-    return e.follower_0 && e.follower_0->object_0 ? reinterpret_cast<Mover*>(e.follower_0->object_0) : nullptr;
+    return e.follower_0 && e.follower_0->object_0 ? static_cast<Mover*>(e.follower_0->object_0) : nullptr;
 }
 // A fresh circulate time for the follower's slot (advances the follower's random seed).
 float DrawCirculateTime(Mover& follower, const replay::FollowerTune& tune) {
@@ -1309,13 +1307,13 @@ void Mover::UpdateFollowerSlots(float dt) {
 }
 
 // @func 0x006A8620 Mover::PostStep
-// After the step: syncs the repulsor body with the behaviour's position (when the body
-// follows the mover), derives the velocity from the distance moved and updates the slots of
+// After the step: syncs the repulsor body with the behaviour's position (when the
+// constraint solver pushed it), derives the velocity from the distance moved and updates the slots of
 // the mover's followers.
 void Mover::PostStep(float dtIn) {
     if (dtIn == 0.0f) return;
     const float dt = dtIn * slowTime_2BC;
-    if (sap::Body* body = agent_138.repulsor_60; body && body->flag_5C) {
+    if (sap::Body* body = agent_138.repulsor_60; body && body->pushed_5C) {
         behaviours_2F4.active_18->SyncPosition();
         body->SetPosition(behaviours_2F4.active_18->Position());
     }

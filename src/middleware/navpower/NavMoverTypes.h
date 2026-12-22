@@ -19,6 +19,7 @@ namespace navpower::area { struct Area; }
 namespace navpower::replay { struct StopSpec; struct MoveInDirectionSpec; }
 namespace navpower::r8 { struct RangeSettings; }
 namespace navpower::r23 { struct WeakTarget; }
+namespace navpower::sap { struct BodyState; }
 
 namespace navpower {
 // Goal handed to the walker when the mover starts walking (walker vtable slot 23; built by
@@ -38,75 +39,68 @@ namespace navpower {
 
 // Common interface of the mover's behaviour objects (walker, move-in-direction, jumping,
 // deferring and puppet; see r23::BehaviourSlots at Mover +0x2F4). Slot numbers are those of
-// the original vtables. The defaults do nothing: NOTE: the per-behaviour overrides are not
-// ported yet, so each concrete behaviour currently answers with these defaults.
+// the original vtables (this base's is 0x00F2C668); the defaults do nothing. The original
+// base ends at slot 21: later slots belong to the concrete behaviours, which number theirs
+// independently.
 struct MoverBehaviour {
+    // @func 0x00A77F9C MoverBehaviour::~MoverBehaviour
+    // @func 0x00A77F60 MoverBehaviour::~MoverBehaviour  (deleting destructor)
     virtual ~MoverBehaviour() = default;
+    static void operator delete(void* p) { small::FreeNavObject(p); }
+    // Slot 2: name of the behaviour and its state, for the debug label.
+    virtual const char* GetStateName() const = 0;
     // Facing requests (slots 3..6); the mover stores the request at +0x1A4 first.
-    virtual void OrientInDirectionOfTravel() {}                    // slot 3
-    virtual void OrientStrictlyInDirectionOfTravel() {}            // slot 4
-    virtual void OrientTowardsTargetPos(const small::Vec3&) {}     // slot 5 (world point)
-    virtual void OrientInDirection(const small::Vec3&) {}          // slot 6 (world direction)
-    virtual small::Vec3 Position() { return {}; }                  // slot 7
-    virtual void GetTransform(small3::Mat44* out) { *out = {}; }   // slot 8
+    // @func 0x00A77E28 MoverBehaviour::OrientInDirectionOfTravel
+    virtual void OrientInDirectionOfTravel() {}
+    // @func 0x00A77E2C MoverBehaviour::OrientStrictlyInDirectionOfTravel
+    virtual void OrientStrictlyInDirectionOfTravel() {}
+    // @func 0x00A77E30 MoverBehaviour::OrientTowardsTargetPos
+    virtual void OrientTowardsTargetPos(const small::Vec3&) {}     // world point
+    // @func 0x00A77E34 MoverBehaviour::OrientInDirection
+    virtual void OrientInDirection(const small::Vec3&) {}          // world direction
+    virtual small::Vec3 Position() = 0;                            // slot 7
+    virtual void GetTransform(small3::Mat44* out) = 0;             // slot 8
     // Slot 9: carry on from `transform` with `velocity` on `area` (after a custom link).
-    // The walker's, move-in-direction's and jumping behaviour's are empty.
-    virtual void ResumeAt(const small3::Mat44&, const small::Vec3&, const area::Area*) {}
+    virtual void ResumeAt(const small3::Mat44& transform, const small::Vec3& velocity, const area::Area* area) = 0;
     // Surface-slide notifications (slots 10..13), reached from SurfacePoint::SlideStep
     // through the agent's forwarder.
     // Slot 10: may the sliding point cross into `area`?
-    virtual bool CanEnterArea(const area::Area*) { return false; }
+    virtual bool CanEnterArea(const area::Area* area) = 0;
     // Slot 11: the point moved from `oldPos` on `oldArea` to `newPos` on `newArea` across an
     // edge running along `edgeDir`.
-    virtual void OnAreaChanged(const small::Vec3&, const void*, const small::Vec3&,
-                               const area::Area*, const small::Vec3&) {}
+    virtual void OnAreaChanged(const small::Vec3& oldPos, const void* oldArea, const small::Vec3& newPos,
+                               const area::Area* newArea, const small::Vec3& edgeDir) = 0;
     // Slot 12: the point pushed against a blocking edge (`outward` = edge normal in plane).
+    // @func 0x00A77E38 MoverBehaviour::OnEdgeBlocked
     virtual void OnEdgeBlocked(const small::Vec3&) {}
     // Slot 13: sliding along the border stopped in a corner between edge directions a and b.
+    // @func 0x00A77E3C MoverBehaviour::OnCornerStop
     virtual void OnCornerStop(const small::Vec3&, const small::Vec3&) {}
     // Slot 14: advances the behaviour by `dt` seconds (Mover::Step).
-    virtual void Update(float) {}
-    virtual small::Vec3 DesiredVelocity() { return {}; }           // slot 15 (space local)
-    virtual void OnClientMotion() {}                               // slot 16
+    virtual void Update(float dt) = 0;
+    // Slot 15: the velocity the behaviour wants (space local).
+    // @func 0x00A77E40 MoverBehaviour::DesiredVelocity
+    virtual small::Vec3 DesiredVelocity() { return small::g_defaultVector; }
+    // Slot 16: the client moved the mover with `velocity` (space local; Mover::ApplyClientMotion).
+    // @func 0x00A77E68 MoverBehaviour::OnClientMotion
+    virtual void OnClientMotion(const small::Vec3&) {}
+    // @func 0x00A77E6C MoverBehaviour::GetGoal
     virtual bool GetGoal(small3::GoalInfo*) { return false; }      // slot 17
-    virtual void QueryMode(int32_t*) {}                            // slot 18
+    // Slot 18: how other bodies may push the mover (the mover's repulsor body state).
+    // @func 0x00A77E74 MoverBehaviour::QueryPushable
+    virtual void QueryPushable(sap::BodyState*) {}
     // Slot 19: re-reads the behaviour's cached position from its agent (the mover's post
     // step, before it moves the repulsor body). Only the walker caches one.
+    // @func 0x00A77E78 MoverBehaviour::SyncPosition
     virtual void SyncPosition() {}
     // Slot 20: the behaviour's agent targets `point` on `area` (the jump ignores it).
+    // @func 0x00A77E7C MoverBehaviour::SetTargetPoint
     virtual void SetTargetPoint(const small::Vec3&, r23::WeakTarget*) {}
-    // Puppet behaviour: the client's transform.
-    virtual void SetPuppetPos(const small::Vec3&) {}               // slot 22
-    virtual void SetPuppetRot(const small::Vec4&) {}               // slot 23
-    // Move-in-direction behaviour:
-    virtual void MoveInDirection(const small::Vec3&, float, const replay::MoveInDirectionSpec&) {}  // slot 22
-    virtual bool IsFast() { return false; }                        // slot 23
-    // Walker behaviour:
-    virtual void Stop(const replay::StopSpec&) {}                  // slot 24
-    // Slot 23: start walking to `goal` with `range` as the arrival settings.
-    virtual void SetWalkGoal(const WalkGoal&, const r8::RangeSettings&) {}
-    // Slot 25: the walker came to rest at the end of its walk (NOTE: name inferred from the
-    // custom link approach, which waits for it).
-    virtual bool HasStopped() { return false; }
-    // Slot 26: the walker has no walk going on (state 0).
-    virtual bool IsIdle() { return false; }
-    // Slot 28: steering preparation before the step (Mover::PrepareStep).
-    virtual void PrepareStep(float) {}
-    // Puppet behaviour: the mover's repulsor body was pushed (velocity, time step).
-    virtual void OnRepulsorMove(const small::Vec3&, float) {}      // slot 24
-    virtual void SetTarget(void*) {}                               // slot 27
-    // Jumping behaviour (custom links):
-    virtual bool HasLinkInfo() { return false; }                   // slot 25 (NOTE: name inferred)
-    virtual bool HasLanded() { return false; }                     // slot 23: the flight is over
-    virtual void SetCustomLinkPos(const small::Vec3&) {}           // slot 26
-    virtual void SetCustomLinkRot(const small::Vec4&) {}           // slot 27
-    // slot 28: client-driven custom-link mode on/off (the jump waits for the client)
-    virtual void SetCustomLinkMode(bool) {}
-    virtual bool IsInCustomLink() { return false; }                // slot 29
-    // slot 30: leave custom-link mode through the default jump (speed may be null)
-    virtual void SwapToDefaultJump(const float*) {}
+    // Slot 21: debug drawing.
+    // @func 0x00A77E80 MoverBehaviour::DebugDraw
+    virtual void DebugDraw() {}
 };
-using PuppetBehaviour = MoverBehaviour;
+
 
 // Facing request kept at Mover +0x1A4 (with its point or direction at +0x1A8).
 enum MoverFacing : int32_t {

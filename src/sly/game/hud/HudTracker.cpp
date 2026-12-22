@@ -61,7 +61,8 @@ HudTracker::HudTracker(HudObjectDef* def_) : HudObject(0, def_), entries(6)
 // @func 0x00370498 HudTracker::~HudTracker (deleting)
 HudTracker::~HudTracker()
 {
-    GameWorldRemoveHudCallback(this);
+    GameWorldRemoveHudCallback(this, 7);
+    GameWorldRemoveHudCallback(this, 8);
     if (object)
         object->SetVisible(false, true);
     for (uint32_t i = 0; i < def->textFieldCount; ++i) {

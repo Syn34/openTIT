@@ -10,15 +10,29 @@ namespace navpower::refs {
 struct RefTarget {
     virtual ~RefTarget() = default;
 };
+struct RefBlock;
+// Objects that keep a pointer to their (shared) reference block at +4.
+struct ObjectWithBlock : RefTarget {
+    RefBlock* block_4 = nullptr;  // created on demand by RefPtr::InitFromObject
+};
 
+// The word's low byte: bits 2..3 ownership / hold flags, bits 4..7 the lifecycle state.
 struct RefBlock {
-    RefTarget* object_0;
-    uint32_t refsAndFlags_4;  // count << 8 | flags
+    ObjectWithBlock* object_0 = nullptr;
+    uint32_t refsAndFlags_4 = 0;  // count << 8 | flags
 
     static constexpr uint32_t kCountUnit = 0x100;
     static constexpr uint32_t kCountMask = 0xFFFFFF00u;
-    uint32_t OwnershipBits() const { return refsAndFlags_4 & 0x0C; }  // 4 = owns object_0
-    uint32_t KindBits() const { return refsAndFlags_4 & 0xF0; }
+    enum : uint32_t { kStateMask = 0xF0, kHoldMask = 0x0C };
+    enum : uint32_t { kIdle = 0x00, kPending = 0x10, kLinked = 0x20, kLinkedPending = 0x30, kDetached = 0x40 };
+    uint32_t OwnershipBits() const { return refsAndFlags_4 & kHoldMask; }  // 4 = owns object_0
+    uint32_t KindBits() const { return refsAndFlags_4 & kStateMask; }
+
+    void Touch();                       // marks the block pending
+    void Link(ObjectWithBlock* object);  // pairs the (unlinked) block with `object`
+
+private:
+    void SetState(uint32_t state);
 };
 
 // A handle slot holding one counted reference.
@@ -27,28 +41,24 @@ struct RefPtr {
 
     // Drops the reference (destroying the block when it was the last) and clears the slot.
     void Release();
+    // Fills an empty slot with another reference to `other`'s block.
+    void InitFrom(const RefPtr& other);
+    // Whether there is an object that has not been destroyed.
+    bool IsLive() const;
     // Points the slot at `other`'s block, adding a reference; returns this slot.
     RefPtr* Assign(const RefPtr& other);
     // Initialises the slot with a reference to `object`'s block, creating (and linking) the
     // block when the object has none yet. A null object gives an empty slot.
-    RefPtr* InitFromObject(struct ObjectWithBlock* object);
+    RefPtr* InitFromObject(ObjectWithBlock* object);
     // Re-points the slot at `object` (nothing happens when it already refers to it). No
     // system lock is taken.
-    RefPtr* SetObject(struct ObjectWithBlock* object);
-};
-
-// Objects that keep their reference block at +4 (linked by async::TrackedState::Link).
-struct ObjectWithBlock {
-    uint32_t field_0;
-    RefBlock* block_4;
+    RefPtr* SetObject(ObjectWithBlock* object);
 };
 
 // Drops one reference from a block, destroying it when none remain.
 void DropReference(RefBlock* block);
 // Same, but only for blocks that do not own their object (ownership bits clear).
 void DropUnownedReference(RefBlock* block);
-
-// NOTE: RefBlock is the same heap word pair that async::TrackedState models.
 
 // Handle that tracks a block without owning its object (vtable 0x00F2C2F0).
 class TrackedHandle {
@@ -99,59 +109,12 @@ public:
     RefPtr ref_8{nullptr};
 };
 
-// Holder that detaches its block's object when it goes away (vtable 0x00F2C400).
-class DetachingHolder {
+// Base of the objects client handles can refer to (vtable 0x00F2C400): when the object goes
+// away its block forgets it, so every handle sees it gone.
+class DetachingHolder : public ObjectWithBlock {
 public:
-    virtual ~DetachingHolder();
+    ~DetachingHolder() override;
     static void operator delete(void* p);
-
-    RefBlock* block_4 = nullptr;
-};
-class DetachingHolderF2C0D8 : public DetachingHolder {
-public:
-    ~DetachingHolderF2C0D8() override;
-};
-class DetachingHolderF2C3A0 : public DetachingHolder {
-public:
-    ~DetachingHolderF2C3A0() override;
-};
-// Holder that also owns a heap array (+0xC) and an optional owned object (+0x60)
-// (vtable 0x00F2C0A8).
-class DetachingListHolder : public DetachingHolder {
-public:
-    ~DetachingListHolder() override;
-
-    uint32_t pad_8;
-    struct {
-        void* data;
-        int32_t count;
-        int32_t capacity;
-        uint32_t category;
-    } items_C{};
-    uint8_t pad_1C[0x60 - 0x1C];
-    RefTarget* owned_60 = nullptr;
-};
-class DetachingListHolderF2C048 : public DetachingListHolder {
-public:
-    ~DetachingListHolderF2C048() override;
-};
-class DetachingListHolderF2C078 : public DetachingListHolder {
-public:
-    ~DetachingListHolderF2C078() override;
-};
-// Holder counted by its owner (vtable 0x00F2C110): the owner tracks how many are alive.
-struct HolderCountingOwner {
-    uint8_t pad_0[0xA8];
-    int32_t liveHolders_A8;
-};
-class CountedDetachingHolder : public DetachingHolder {
-public:
-    ~CountedDetachingHolder() override;
-    HolderCountingOwner* owner_8 = nullptr;
-};
-class CountedDetachingHolderF2C0E8 : public CountedDetachingHolder {
-public:
-    ~CountedDetachingHolderF2C0E8() override;
 };
 
 }  // namespace navpower::refs

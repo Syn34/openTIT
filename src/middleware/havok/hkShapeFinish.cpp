@@ -589,6 +589,7 @@ constexpr float kTransformEpsilon = 0.001f;
 
 // Work out which parts of a shapes-subpart transform are not identity and record that
 // in the flag word kept in translation.w.
+// @func 0x00891108 hkpExtendedMeshShape::ShapesSubpart transform flag computation
 void classifyShapesSubpartTransform(ExtendedShapesSubpartImage& subpart)
 {
     bool translated = false;
@@ -596,12 +597,9 @@ void classifyShapesSubpartTransform(ExtendedShapesSubpartImage& subpart)
         if (std::fabs(subpart.translation[i]) > kTransformEpsilon)
             translated = true;
 
-    const float w = subpart.rotation[3];
-    bool rotated;
-    if (std::fabs(w) < 1.0f)
-        rotated = 2.0f * std::acos(w) >= kTransformEpsilon;
-    else
-        rotated = !(w > 0.0f);   // NOTE: w == -1 is treated as a rotation, as in the original
+    // The sign of w does not matter: q and -q are the same rotation.
+    const float w = std::fabs(subpart.rotation[3]);
+    const bool rotated = w < 1.0f && 2.0f * std::acos(w) >= kTransformEpsilon;
 
     subpart.transformFlags = kTransformFlagsBase | (translated ? kTranslationSet : 0u)
                            | (rotated ? kRotationSet : 0u);

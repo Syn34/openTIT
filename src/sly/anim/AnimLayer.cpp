@@ -1,5 +1,6 @@
 // openTIT - Animation layers (0x0034F518-0x00354C18).
 #include "sly/anim/AnimLayer.h"
+#include "sly/anim/AnimSampling.h"
 
 #include "sly/anim/AnimController.h"
 
@@ -460,7 +461,7 @@ void AnimLayer::Update(float dt, bool /*flag*/, bool noEvents)
     // Annotations crossed by the main clip become animation events.
     if (ctl->eventCallback && control && control->binding->animation->annotationTrackCount > 0) {
         HkaAnnotation annotations[16];
-        const uint32_t count = HkAnimationGetAnnotations(control->binding->animation, control->localTime, dt,
+        const uint32_t count = CollectAnnotations(*control->binding->animation, control->localTime, dt,
                                                          annotations, 16);
         for (uint32_t i = 0; i < count; ++i) {
             if (control->localTime <= annotations[i].time) {
@@ -470,7 +471,11 @@ void AnimLayer::Update(float dt, bool /*flag*/, bool noEvents)
             }
         }
     }
-    HkSkeletonSampleIntoPose(skeleton, pose);
+    std::vector<HkQsTransform>& local = pose->AccessUnsyncedPoseLocalSpace();
+    if (int32_t(local.size()) == skeleton->skeleton->boneCount)
+        SampleAndCombineAnimations(*skeleton, local.data(),
+                                   int32_t(pose->floats.size()) == skeleton->skeleton->floatSlotCount
+                                       ? pose->floats.data() : nullptr);
 }
 
 // @func 0x00354288 AnimLayer::SetBoneWeights

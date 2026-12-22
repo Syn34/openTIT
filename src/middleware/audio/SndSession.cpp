@@ -132,6 +132,24 @@ int32_t CreateOutputUnit(Session& s, uint32_t sid, const char* name, r16::BrbSou
 }
 }  // namespace
 
+// Runs one rack unit for the current block: its voices' start requests are taken and the
+// unit's processor runs once per packet of sounding voices.
+// NOTE: the original fills an SPU job per packet here (buffer-set load commands for the
+// unit's voice state, DMA list of the voice blocks, the unit's module state) and appends it
+// to the frame's job list; the port runs the unit's native proc directly, so the job
+// description reduces to the packet count. The SPU kernel acknowledged voice starts on the
+// console; the port does it here.
+// @func 0x00714CC0 RunRackUnitJob
+void RunRackUnitJob(Session& s, r16::BrbSource* unit) {
+    for (uint32_t v = 0; v < unit->count_98; ++v)
+        valloc::HwVoiceAcknowledgeStart(reinterpret_cast<valloc::HwVoice*>(&unit->voices_90[v]));
+    const uint32_t sounding = CountSoundingVoices(*unit);
+    if (sounding == 0 || !unit->plugin.job_84) return;
+    const uint32_t perPacket = unit->plugin.job_84->voicesPerJob;
+    unit->plugin.job_84->packets = (sounding + perPacket - 1) / perPacket;
+    RunRackUnit(&unit->plugin, s.proc.frame_54);
+}
+
 // The driver's render callback: one output block of the session's frame. The first block
 // of a driver wake-up begins a processor frame, the last one ends it.
 // @func 0x0070C334 brbCore::ProcessBlock
@@ -165,21 +183,11 @@ void ProcessBlock(float* block, float* secondary, uint32_t channels, uint64_t st
                 }
             }
         }
-        // Units run in rack order, one job per packet of sounding voices.
-        // NOTE: the original batches the voices into SPU jobs (0x00714CC0); the port runs the
-        // unit's native proc once per packet. Filter-graph racks (byte +0x1C) are run in list
+        // Units run in rack order. NOTE: filter-graph racks (byte +0x1C) are run in list
         // order instead of their built processing order.
         for (small3::ListNode* n = rack.list_0.head; n; n = n->next) {
             r16::BrbSource* unit = unitOf(n);
-            if (IsExpiring(*unit)) continue;
-            // Port: start requests are taken here (the SPU kernel did it on the console).
-            for (uint32_t v = 0; v < unit->count_98; ++v)
-                valloc::HwVoiceAcknowledgeStart(reinterpret_cast<valloc::HwVoice*>(&unit->voices_90[v]));
-            const uint32_t sounding = CountSoundingVoices(*unit);
-            if (sounding == 0 || !unit->plugin.job_84) continue;
-            const uint32_t perPacket = unit->plugin.job_84->voicesPerJob;
-            unit->plugin.job_84->packets = (sounding + perPacket - 1) / perPacket;
-            RunRackUnit(&unit->plugin, s.proc.frame_54);
+            if (!IsExpiring(*unit)) RunRackUnitJob(s, unit);
         }
     }
 

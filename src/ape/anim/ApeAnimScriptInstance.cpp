@@ -110,13 +110,13 @@ ApeRefCounted* ApeAnimScriptInstance::ResolveObject(uint32_t nameHash, bool from
     return object;
 }
 
-// @func 0x004CF2BC ApeAnimScriptInstance::GetObjectVarField24
-uint32_t ApeAnimScriptInstance::GetObjectVarField24(uint32_t nameHash)
+// @func 0x004CF2BC ApeAnimScriptInstance::GetObjectVarAnimController
+void* ApeAnimScriptInstance::GetObjectVarAnimController(uint32_t nameHash)
 {
     ApeAnimScriptVar* var = FindVar(nameHash);
     if (!var || var->GetType() != AnimScriptVarType::Object)
-        return 0;
-    return static_cast<ApeAnimScriptObjectVar*>(var)->GetField24();
+        return nullptr;
+    return static_cast<ApeAnimScriptObjectVar*>(var)->GetAnimController();
 }
 
 // @func 0x004CF330 ApeAnimScriptInstance::SetState

@@ -211,8 +211,7 @@ bool WalkerBehavior::NextWaypoint(Vec3& out, Vec3* corner, bool* cornerIsGoal, f
 
 namespace navpower::r23 {
 
-WalkerSettings g_walkerSettings{-FLT_MAX, FLT_MAX, {0, 1, 0, 1}, {1, 1, 0, 1}, {0, 0, 1}, 0};
-bool g_drawFlockingLines = false;
+WalkerSettings g_walkerSettings;
 
 // @func 0x00690528 WalkerBehavior::DrawTurningCircles
 void WalkerBehavior::DrawTurningCircles() {
@@ -227,6 +226,49 @@ void WalkerBehavior::DrawTurningCircles() {
     const small3::Mat44& frame = agent_4->space_0->toWorld_3C;
     debugdraw::DrawCircle(frame, left, radius, g_walkerSettings.turnCircleColour_94);
     debugdraw::DrawCircle(frame, right, radius, g_walkerSettings.turnCircleColour_94);
+}
+
+// @func 0x0068FCBC RvoConeRecord::Draw
+void RvoConeRecord::Draw(const BehaviourAgent& agent) const {
+    const small3::Rgba rgba = small3::DebugColorFromFlags(static_cast<uint32_t>(moverId_0));
+    debugdraw::Colour colour{rgba.r, rgba.g, rgba.b, rgba.a};
+    if (colour == g_walkerSettings.coneColourToReplace_74) colour = g_walkerSettings.coneColourReplacement_B4;
+    const small3::Mat44& frame = agent.space_0->toWorld_3C;
+    debugdraw::DrawText(frame, origin_2C, "yourID=%d #wedges=%d", moverId_0, windowCount_3C);
+    if (touched_4) return;
+    debugdraw::DrawCircleAt(frame, origin_2C, agent.contact_7C.EffectiveUp(), speed_38, colour);
+    auto line = [&](const Vec3& a, const Vec3& b) {
+        const Vec3 points[2] = {a, b};
+        debugdraw::DrawLines(frame, points, 2, colour);
+    };
+    line(tangentA_8, apex_20);
+    line(tangentB_14, apex_20);
+    const Vec3* flagged[4] = {&hitStart_40, &hitEnd_4C, &extra_58, &extra_64};
+    for (int i = 0; i < 4; ++i)
+        if (flags_70[i]) line(origin_2C, *flagged[i]);
+}
+
+// @func 0x00690068 RvoProbeRecord::Draw
+void RvoProbeRecord::Draw(const BehaviourAgent& agent, const small3::Mat44* frame) const {
+    Vec3 obstacle = obstacle_8, origin = origin_20, direction = direction_14;
+    if (frame) {
+        obstacle = small3::TransformPoint(*frame, obstacle);
+        origin = small3::TransformPoint(*frame, origin);
+        const auto& m = frame->m;
+        const Vec3 d = direction;
+        direction = {d.x * m[0][0] + d.y * m[1][0] + d.z * m[2][0], d.x * m[0][1] + d.y * m[1][1] + d.z * m[2][1],
+                     d.x * m[0][2] + d.y * m[1][2] + d.z * m[2][2]};
+    }
+    const float length = small2::GetCurrentContextValue() * 5.0f;
+    direction = {direction.x * length, direction.y * length, direction.z * length};
+    const small3::Mat44& world = agent.space_0->toWorld_3C;
+    const debugdraw::Colour& colour = g_walkerSettings.probeColour_84;
+    debugdraw::DrawCircleAt(world, origin, agent.contact_7C.EffectiveUp(), reach_2C, colour);
+    if (blocked_4) {
+        const Vec3 points[2] = {obstacle, {obstacle.x + direction.x, obstacle.y + direction.y, obstacle.z + direction.z}};
+        debugdraw::DrawLines(world, points, 2, colour);
+    }
+    debugdraw::DrawAxes(world, obstacle);
 }
 
 // @func 0x006961B8 WalkerBehavior::ShouldDropApproach
@@ -297,13 +339,13 @@ void WalkerBehavior::RefreshSteeringTarget(float clearance) {
     if (!g_walkerSettings.drawTargets_120) return;
     small3::Mat44 identity{};  // NOTE: an identity matrix global (0x011ADAC8) in the original
     for (int i = 0; i < 4; ++i) identity.m[i][i] = 1.0f;
-    auto drawMarker = [&](const Vec3& p, const float* rgba) {
+    auto drawMarker = [&](const Vec3& p, const debugdraw::Colour& colour) {
         const float h = small2::GetCurrentContextValue() * 0.05f;
         const small3::Segment box{{p.x - h, p.y - h, p.z - h}, {p.x + h, p.y + h, p.z + h}};
-        debugdraw::DrawBox(agent.space_0->toWorld_3C, identity, box, {rgba[0], rgba[1], rgba[2], rgba[3]});
+        debugdraw::DrawBox(agent.space_0->toWorld_3C, identity, box, colour);
     };
     drawMarker(corner, g_walkerSettings.cornerColour_64);
-    if (approach && flag_152) drawMarker(waypoint, g_walkerSettings.approachColour_14);
+    if (approach && flag_152) drawMarker(waypoint, g_walkerSettings.goalColour_14);
 }
 
 }  // namespace navpower::r23
@@ -358,7 +400,7 @@ void WalkerBehavior::SetWalkGoal(const navpower::WalkGoal& goal, const r8::Range
     spatial::PodArray<SteeringObstacle> obstacles;
     GatherObstacles(obstacles);
     navpower::Mover& mover = MoverOf(agent);
-    if (mover.speed_2D8 > 2.0f) {
+    if (mover.stayTime_2D8 > 2.0f) {
         const Vec3 here = frames_58 ? small3::TransformPoint(frames_58->frames_FA8[frames_58->current_1368], Position())
                                     : Position();
         const float dx = field_30.x - here.x, dy = field_30.y - here.y;
@@ -372,7 +414,7 @@ void WalkerBehavior::SetWalkGoal(const navpower::WalkGoal& goal, const r8::Range
             const float other = o.radii_18[0] + o.radii_18[1] + o.radii_18[2];
             crowded = reach + other + reach * 0.5f > std::sqrt(ox * ox + oy * oy);
         }
-        if (!crowded) mover.speed_2D8 = 0.0f;
+        if (!crowded) mover.stayTime_2D8 = 0.0f;
     }
 
     // Pick the walker state.

@@ -12,6 +12,37 @@
 
 namespace navpower::refs {
 
+// Replacing the state clears the hold flags, so the counter always advances.
+void RefBlock::SetState(uint32_t state) {
+    uint32_t w = (refsAndFlags_4 & ~0xFFu) | state;
+    if ((w & kHoldMask) == 0) w += kCountUnit;
+    refsAndFlags_4 = w;
+}
+
+// Idle -> pending, linked -> linked+pending; in any other state only the counter moves
+// (and only when no hold flag is set).
+// @func 0x0067A260 RefBlock::Touch
+void RefBlock::Touch() {
+    uint32_t state = refsAndFlags_4 & kStateMask;
+    if (state == kIdle)
+        SetState(kPending);
+    else if (state == kLinked)
+        SetState(kLinkedPending);
+    else if ((refsAndFlags_4 & kHoldMask) == 0)
+        refsAndFlags_4 += kCountUnit;
+}
+
+// Only an unlinked object can be linked; a null object still moves it to "linked".
+// @func 0x0067A8C4 RefBlock::Link
+void RefBlock::Link(ObjectWithBlock* object) {
+    if (object_0) return;
+    if (object) {
+        object->block_4 = this;
+        object_0 = object;
+    }
+    SetState(kLinked);
+}
+
 void DropReference(RefBlock* block) {
     block->refsAndFlags_4 -= RefBlock::kCountUnit;
     if (block->refsAndFlags_4 & RefBlock::kCountMask) return;
@@ -40,6 +71,21 @@ void RefPtr::Release() {
     block = nullptr;
 }
 
+// @func 0x0062DFF4 RefPtr::InitFrom
+// @func 0x0062E210 RefPtr::InitFrom
+// @func 0x00678F68 RefPtr::InitFrom
+void RefPtr::InitFrom(const RefPtr& other) {
+    api::NavLock lock;
+    block = other.block;
+    if (block) block->refsAndFlags_4 += RefBlock::kCountUnit;
+}
+
+// @func 0x0062E164 RefPtr::IsLive
+bool RefPtr::IsLive() const {
+    api::NavLock lock;
+    return block && block->object_0;
+}
+
 // @func 0x00637D14 RefPtr::Assign
 // @func 0x0062FCC8 RefPtr::Assign
 // @func 0x0062FF90 RefPtr::Assign
@@ -60,17 +106,16 @@ RefBlock* BlockOf(ObjectWithBlock* object) {
     if (object->block_4) return object->block_4;
     // NOTE: the original keeps the two low flag bits of the recycled memory; a fresh
     // block starts with them clear here.
-    void* mem = r8::Memory().Allocate(sizeof(async::TrackedState), small2::g_defaultTag);
-    auto* state = new (mem) async::TrackedState{};
-    state->Link(reinterpret_cast<async::LinkPartner*>(object));
-    return reinterpret_cast<RefBlock*>(state);
+    auto* block = new (r8::Memory().Allocate(sizeof(RefBlock), small2::g_defaultTag)) RefBlock{};
+    block->Link(object);
+    return block;
 }
 }  // namespace
 
 // @func 0x00630104 RefPtr::SetObject
 RefPtr* RefPtr::SetObject(ObjectWithBlock* object) {
     if (block) {
-        if (block->object_0 == reinterpret_cast<RefTarget*>(object)) return this;
+        if (block->object_0 == object) return this;
         DropReference(block);
     }
     block = object ? BlockOf(object) : nullptr;
@@ -95,9 +140,7 @@ void DropUnownedReference(RefBlock* block) {
 
 // ---- tracked handles ------------------------------------------------------------------------
 // @func 0x0066FE0C TrackedHandle::TrackedHandle
-TrackedHandle::TrackedHandle(RefBlock* block) : block_4(block) {
-    reinterpret_cast<async::TrackedState*>(block)->Touch();
-}
+TrackedHandle::TrackedHandle(RefBlock* block) : block_4(block) { block->Touch(); }
 
 // @func 0x0066FDA4 TrackedHandle::~TrackedHandle
 // @func 0x0066FDD8 TrackedHandle::~TrackedHandle
@@ -115,8 +158,7 @@ TrackedHandleF2C1F8::~TrackedHandleF2C1F8() = default;
 void TrackedHandleF2C1F8::DestroyTarget() {
     api::NavLock lock;
     if (block_4->object_0) {
-        // NOTE: the block's object is the obstacle (same object, separate type models).
-        obstacles::DestroyObstacleApi(static_cast<obstacles::Obstacle*>(static_cast<void*>(block_4->object_0)));
+        obstacles::DestroyObstacleApi(static_cast<obstacles::Obstacle*>(block_4->object_0));
     } else {
         block_4->refsAndFlags_4 = (block_4->refsAndFlags_4 & ~0xF0u) | 0x40u;
     }
@@ -129,8 +171,7 @@ void CancelQueuedCreation(RefBlock* block) {
     block->refsAndFlags_4 = (block->refsAndFlags_4 & ~0xF0u) | kKindCancelled;
 }
 obstacles::Obstacle* ObstacleOf(const RefBlock* block) {
-    // NOTE: the block's object is the obstacle (same object, separate type models).
-    return static_cast<obstacles::Obstacle*>(static_cast<void*>(block->object_0));
+    return static_cast<obstacles::Obstacle*>(block->object_0);
 }
 }  // namespace
 
@@ -149,7 +190,7 @@ void DestroyLinkRef(RefBlock* block) {
     api::NavLock lock;
     if (!block->object_0) return;
     if (block->KindBits() == kKindCreated)
-        api::DestroyLink(static_cast<r23::LinkType*>(static_cast<void*>(block->object_0)));  // NOTE: same object
+        api::DestroyLink(static_cast<r23::LinkType*>(block->object_0));
     else if (block->KindBits() == kKindQueued)
         CancelQueuedCreation(block);
 }
@@ -212,45 +253,6 @@ DetachingHolder::~DetachingHolder() {
 }
 
 void DetachingHolder::operator delete(void* p) { r8::Memory().Free(p); }
-
-// @func 0x00624734 CountedDetachingHolder::~CountedDetachingHolder
-// NOTE: the original deleting destructor frees through the global operator delete.
-// @func 0x006246D8 CountedDetachingHolder::~CountedDetachingHolder  (deleting destructor)
-CountedDetachingHolder::~CountedDetachingHolder() { --owner_8->liveHolders_A8; }
-
-// @func 0x006261EC CountedDetachingHolderF2C0E8::~CountedDetachingHolderF2C0E8
-// @func 0x00626174 CountedDetachingHolderF2C0E8::~CountedDetachingHolderF2C0E8  (deleting destructor)
-CountedDetachingHolderF2C0E8::~CountedDetachingHolderF2C0E8() = default;
-
-// @func 0x00A6A59C DetachingHolderF2C0D8::~DetachingHolderF2C0D8
-// @func 0x00A6A6A8 DetachingHolderF2C0D8::~DetachingHolderF2C0D8  (deleting destructor)
-DetachingHolderF2C0D8::~DetachingHolderF2C0D8() = default;
-
-// @func 0x0060ED88 DetachingListHolder::~DetachingListHolder
-// NOTE: the original deleting destructor frees through the global operator delete.
-// @func 0x0060ECB4 DetachingListHolder::~DetachingListHolder  (deleting destructor)
-DetachingListHolder::~DetachingListHolder() {
-    delete owned_60;  // virtual deleting destructor of the owned object
-    owned_60 = nullptr;
-    items_C.count = 0;
-    if (items_C.data) {
-        r8::Memory().Free(items_C.data);
-        items_C.data = nullptr;
-    }
-    items_C.capacity = 0;
-}
-
-// @func 0x00A6AD60 DetachingListHolderF2C048::~DetachingListHolderF2C048
-// @func 0x00A6AC74 DetachingListHolderF2C048::~DetachingListHolderF2C048  (deleting destructor)
-DetachingListHolderF2C048::~DetachingListHolderF2C048() = default;
-
-// @func 0x00A6ABA0 DetachingListHolderF2C078::~DetachingListHolderF2C078
-// @func 0x00A6AE34 DetachingListHolderF2C078::~DetachingListHolderF2C078  (deleting destructor)
-DetachingListHolderF2C078::~DetachingListHolderF2C078() = default;
-
-// @func 0x00A76A40 DetachingHolderF2C3A0::~DetachingHolderF2C3A0
-// @func 0x00A76A70 DetachingHolderF2C3A0::~DetachingHolderF2C3A0  (deleting destructor)
-DetachingHolderF2C3A0::~DetachingHolderF2C3A0() = default;
 
 }  // namespace navpower::refs
 

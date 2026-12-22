@@ -50,7 +50,7 @@
 * `ApeScene.h/.cpp`: scene slot table, construction/destruction (0x00586440..0x00586744) and
   `CreateScene` (0x005903F4); the scene virtuals (0x00586xxx-0x0059AF54) are still open.
 * Region volume builder 0x00576F28 (scene module) is a local stub (`BuildRegionVolume`) that only
-  fills the bounds; region lookup 0x00577338 is not called.
+  fills the bounds.
 * Renderer: mesh lookups/refs, light links, particle systems and the deferred destruction queue
   (0x005082F4) are reached through `g_worldRenderHooks` / `g_deferredDestroy`.
 * The spline definitions use `ape/spline/ApeSpline.h` (Init, ComputeLength, GetBounds,

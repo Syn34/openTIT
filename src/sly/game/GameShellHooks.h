@@ -1,6 +1,5 @@
-// openTIT - Calls of the game shell into modules that are not ported yet.
-// Each declaration names the console function it stands for; the bodies in
-// GameShellHooks.cpp are safe defaults until those modules land.
+// openTIT - Calls of the game shell into the other modules. Each declaration
+// names the console function it stands for.
 #pragma once
 
 #include "ape/math/ApeMath.h"
@@ -8,6 +7,7 @@
 #include <cstdint>
 
 namespace ape::world { class ApeObj; }
+namespace agl { struct AglTextureImage; }
 
 namespace sly {
 namespace entity { class Entity; class EntityComponent; }
@@ -31,9 +31,6 @@ bool GadgetsAllowPause();
 // Pauses or resumes every binocucom gadget (0x002AB340; nested count
 // 0x010592E8).
 void SetGadgetsPaused(bool paused);
-// The entity a travel dialog was opened for is told the player declined
-// (0x002B7704).
-void TravelTargetDeclined(entity::Entity* target);
 // An AI controller component of type 0x1B takes the contextual marker
 // object (0x002B7EA0).
 void AiSetContextualMarker(entity::EntityComponent* controller, ape::world::ApeObj* marker);
@@ -87,7 +84,7 @@ void HudFrameEnd(float dt);
 // image of that target the main loop releases once the frame is done with it.
 void LoadingScreenGuiHide();
 void LoadingScreenGuiShow();
-void* LoadingScreenGuiResource();
+agl::AglTextureImage* LoadingScreenGuiResource();
 // The loading screen thread exists (its id, 0x00F9CDE8, is not zero).
 bool LoadingScreenThreadRunning();
 // The application's system poll (0x0045C6AC): false when it must stop.

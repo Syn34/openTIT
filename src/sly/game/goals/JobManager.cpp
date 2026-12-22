@@ -21,6 +21,12 @@
 #include "sly/gameplay/Minigame.h"
 #include "sly/tuning/GoalTuning.h"
 #include "ape/level/ApeGui.h"
+#include "ape/world/ApeObj.h"
+#include "sly/camera/CameraMode.h"
+#include "sly/entity/GameCamera.h"
+#include "sly/game/LevelParams.h"
+#include "sly/game/SlyGameStateData.h"
+#include "sly/game/hud/HudHideoutMenu.h"
 
 #include <cstdio>
 #include <vector>
@@ -39,9 +45,13 @@ PlayerProgress& CurrentProgress() { return g_game ? g_game->progress : g_progres
 PlayerProgress& ProfileProgress(uint8_t) { return CurrentProgress(); }
 uint32_t PlayerGoalCount() { return g_game ? g_game->Player(0).goals.Count() : 0; }
 Goal* PlayerGoalListAt(uint32_t index) { return index < PlayerGoalCount() ? g_game->Player(0).goals[index] : nullptr; }
-uint32_t LiveJobId() { return 0; }
-int GameWorldState(int) { return 0; }
-void PlayerResetJobState(int) {}
+uint32_t LiveJobId() { return g_game ? g_game->pendingLevelHash : 0; }
+int GameWorldState(int layer) { return g_game ? int(g_game->GetState(uint32_t(layer))) : 0; }
+void PlayerResetJobState(int player)
+{
+    if (g_game)
+        g_game->Player(player).ClearEventLogs();
+}
 void GameWorldShowPlayerMessage(uint32_t player, const char* message, const char* buttons)
 {
     if (g_game)
@@ -54,23 +64,31 @@ void GameWorldRestartState()
     if (g_game)
         g_game->RestartLevelState();
 }
-// TODO(game world +0x1070 / +0x1280F0 / +0x128160 / +0x1281E0 / +0x128114,
-// 0x00486460, 0x0012BF70, 0x00488178): the players
-// block, the playable characters and the level instances are not modelled.
-int PlayerCharacterSlot() { return 0; }
+int PlayerCharacterSlot() { return g_game ? g_game->Player(0).field_02 : 0; }
 entity::Entity* PlayerEntity() { return g_game ? g_game->PlayerCharacter(0) : nullptr; }
 ape::Matrix34& PlayerSpawnTransform()
 {
     static ape::Matrix34 transform{};
     return g_game ? g_game->Player(0).spawnTransform : transform;
 }
-entity::Entity* PlayableCharacter(int) { return nullptr; }
+entity::Entity* PlayableCharacter(int slot) { return g_game ? g_game->pausedEntities[slot] : nullptr; }
 void DefaultSpawnTransform(int slot, ape::Matrix34* out) { sly::DefaultSpawnTransform(slot, out); }
-bool PointInstanceWorldTransform(uint32_t, ape::Matrix34*) { return false; }
-bool TakeRespawnOverride(ape::Matrix34*, bool* wasSet)
+bool PointInstanceWorldTransform(uint32_t name, ape::Matrix34* out)
 {
-    *wasSet = false;
-    return false;
+    const ape::world::ApeObj* point = ape::world::FindObject(name, ape::world::kObjType_PointInstance);
+    if (!point)
+        return false;
+    *out = point->GetWorld();
+    return true;
+}
+bool TakeRespawnOverride(ape::Matrix34* out, bool* wasSet)
+{
+    const uint32_t point = g_game ? g_game->field_128160 : 0;
+    *wasSet = point != 0;
+    if (point == 0)
+        return false;
+    g_game->field_128160 = 0;
+    return PointInstanceWorldTransform(point, out);
 }
 void CharacterSnapToGround(entity::Entity* character)
 {
@@ -80,7 +98,12 @@ void CharacterAttachToWall(entity::Entity* character)
 {
     static_cast<entity::Character*>(character)->AttachToWall();
 }
-void GameCameraReset() {}
+void GameCameraReset()
+{
+    camera::CameraMode* mode = g_game && g_game->camera ? g_game->camera->TopMode() : nullptr;
+    if (mode)
+        mode->Activate();
+}
 void GameWorldUseAssociatedPlayer(Goal* goal)
 {
     if (g_game)
@@ -100,7 +123,7 @@ void GameWorldRespawnPlayer(const ape::Matrix34& transform)
     if (g_game)
         g_game->PlacePlayer(0u, transform);
 }
-uint32_t RunningLevel() { return 0; }
+uint32_t RunningLevel() { return g_game ? g_game->pendingLevelHash : 0; }
 uint8_t PlayerBlockProfile(int player) { return g_game ? g_game->Player(player).index : 0; }
 entity::Entity* PlayerEntityOf(int player) { return g_game ? g_game->PlayerCharacter(player) : nullptr; }
 bool GadgetAllowsStop(entity::EntityComponent* gadget)
@@ -133,10 +156,33 @@ void GameWorldPostEvent(uint32_t event)
     if (g_game)
         g_game->OpenMenu(int(event));
 }
-void HudType200Transition(hud::HudObject*) {}
-void GameWorldSetState(int, int) {}
-void GameWorldSetStateData(const char*, uint32_t) {}
-bool CurrentLevelJobValue(uint32_t*) { return false; }
+void HudType200Transition(hud::HudObject* element)
+{
+    if (element)
+        static_cast<hud::HudHideoutMenu*>(element)->PlayTransition();
+}
+void GameWorldSetState(int layer, int state)
+{
+    if (g_game)
+        g_game->ChangeState(uint32_t(layer), uint8_t(state));
+}
+void GameWorldSetStateData(const char* message, uint32_t player)
+{
+    uint8_t* block = g_game ? g_game->StateData(1) : nullptr;
+    if (!block)
+        return;
+    auto* data = reinterpret_cast<FailScreenData*>(block);
+    data->message = message;
+    data->player = player;
+}
+bool CurrentLevelJobValue(uint32_t* value)
+{
+    const LevelParams* level = g_game ? g_game->levelParams : nullptr;
+    if (!level || (level->flags & LevelParams::kFlag_FreeRoam))
+        return false;
+    *value = level->hash15A4;
+    return true;
+}
 void TargetingSetEnabled(void* targeting, bool enabled)
 {
     if (targeting)
@@ -1273,7 +1319,7 @@ void JobManager::CheckJobEnd()
     uint32_t complete = 0;
     for (uint32_t i = 0; i < goalCount; ++i) {
         uint32_t word = 0;
-        std::memcpy(&word, &player.field_20074[player.goals[i]->saveSlot * 4], sizeof(word));
+        word = player.goalSaveWords[player.goals[i]->saveSlot];
         if ((word >> 28) == goals::kGoal_Complete)
             ++complete;
     }
@@ -1323,7 +1369,7 @@ void JobManager::UpdateGoalHud()
     GamePlayer& player = g_game->Player(0);
     for (uint32_t i = 0; i < player.goals.Count(); ++i) {
         Goal* goal = player.goals[i];
-        uint8_t* slot = &player.field_20074[goal->saveSlot * 4];
+        uint32_t* slot = &player.goalSaveWords[goal->saveSlot];
         uint32_t word = 0;
         std::memcpy(&word, slot, sizeof(word));
         if (!(word & kSave_Announce) || !IsGoalLive(goal))
@@ -1365,12 +1411,7 @@ constexpr uint32_t kJobFlag_ShowCounters = 1u << 27;    // see SetGoalCountersSu
 constexpr uint32_t kJobFlag_GoalStarted = 1u << 28;
 const uint8_t kCounterWhite[4] = {0xFF, 0xFF, 0xFF, 0xFF};   // console colour 0x01164CA4
 
-uint32_t ReadSaveWord(const uint8_t* slot)
-{
-    uint32_t word = 0;
-    std::memcpy(&word, slot, sizeof(word));
-    return word;
-}
+uint32_t ReadSaveWord(const uint32_t* slot) { return *slot; }
 
 // The goal's progress counter element shows "done" or "done/total" (a
 // two-field element takes the total in its second field).
@@ -1429,7 +1470,7 @@ void JobManager::UpdateGoals(float dt)
     bool started = false;
     for (uint32_t i = 0; i < player.goals.Count(); ++i) {
         Goal* goal = player.goals[i];
-        uint8_t* slot = &player.field_20074[goal->saveSlot * 4];
+        uint32_t* slot = &player.goalSaveWords[goal->saveSlot];
         const uint32_t word = ReadSaveWord(slot);
 
         if (!started && ((word >> 28) == goals::kGoal_Active || (word & kSave_StatusChanged))) {

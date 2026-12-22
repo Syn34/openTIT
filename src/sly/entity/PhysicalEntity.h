@@ -190,7 +190,7 @@ public:
     float ProjectileDamageScale() const override;                       // slot 89
 
     // Slot 36: the rigid body (see NOTES on slot 36).
-    ape::world::ApeObj* GetRenderObject() override;
+    void* GetRigidBody() override;
     // Physics impacts are handled by the contact callbacks instead.
     void OnHitCategory0(EntityHitRecord& hit) override;                 // slot 83
     // Empty overrides of the +0x17C interface's slots 7/6 (primary slots 97/98).

@@ -18,6 +18,17 @@ struct AnimFootIkSetup;
 
 // Model-space transform of a bone (the chain of local transforms above it).
 HkQsTransform PoseBoneModelQs(const HkaPose& pose, int32_t bone);
+// Puts a bone at `model` in model space. Its descendants follow with `propagate`, else
+// they stay where they are.
+void SetPoseBoneModel(HkaPose& pose, int32_t bone, const HkQsTransform& model, bool propagate);
+// The smallest turn taking unit direction `from` onto unit direction `to`.
+ape::Vec4 ShortestTurn(const ape::Vec3& from, const ape::Vec3& to);
+// Every bone's model transform (computed into `scratch`) / local transform.
+const std::vector<HkQsTransform>& SyncedPoseModelSpace(const HkaPose& pose, std::vector<HkQsTransform>& scratch);
+const std::vector<HkQsTransform>& SyncedPoseLocalSpace(const HkaPose& pose);
+// The bones from `startBone` down to its descendant `endBone`, both included; false when
+// `endBone` has no chain to the root.
+bool BonesBetween(const HkaSkeleton& skeleton, int16_t startBone, int16_t endBone, std::vector<int16_t>& bones);
 
 // -- look-at -----------------------------------------------------------------------
 struct LookAtIkSetup {
@@ -26,14 +37,16 @@ struct LookAtIkSetup {
     ape::Vec3 limitAxisMS{0.0f, 0.0f, 1.0f, 0.0f}; // centre of the limit cone (model space)
     float limitAngle = 3.1415927f;                  // half angle of the cone (radians)
 };
+// Range of the aim around the limit axis, in radians: the elevation lies in [down, up] and
+// the azimuth in [right, left], so down and right are normally negative.
 struct LookAtRangeLimits {
-    float left = 0.0f, right = 0.0f, up = 0.0f, down = 0.0f;   // radians, 0 = no limit
+    float up = 0.0f, down = 0.0f, left = 0.0f, right = 0.0f;
     ape::Vec3 upAxisMS{0.0f, 1.0f, 0.0f, 0.0f};
 };
-// Turns `boneModel` (in/out, model space) so that its forward axis points
-// from the eye to `targetMS`, by `gain` (0..1) of the full turn. The aim is
-// kept within the cone (and the range limits when given). True when the
-// target was within the limits.
+// Turns `boneModel` (in/out, model space) so that the line of sight through the eye point,
+// along the forward axis, passes through `targetMS` - by `gain` (0..1) of the turn. The
+// aim is kept within the cone, or within the range limits when given. True when the target
+// was within the limits.
 bool SolveLookAtIk(const LookAtIkSetup& setup, const ape::Vec3& targetMS, float gain, HkQsTransform& boneModel,
                    const LookAtRangeLimits* limits);
 
@@ -41,6 +54,7 @@ bool SolveLookAtIk(const LookAtIkSetup& setup, const ape::Vec3& targetMS, float 
 // Same layout as the 0xE0-byte <JointTwoSolver> record from +0x10.
 struct TwoJointsIkSetup {
     int16_t firstJoint = -1, secondJoint = -1, endBone = -1;
+    int16_t firstJointTwist = -1, secondJointTwist = -1;   // twist bones that keep their place on the joints
     ape::Vec3 hingeAxisLS{};                  // knee hinge, in the second joint's frame
     float cosMaxHingeAngle = -1.0f;           // interior angle limits (cosines)
     float cosMinHingeAngle = 1.0f;
@@ -52,14 +66,13 @@ struct TwoJointsIkSetup {
     bool enforceEndPosition = true;
     bool enforceEndRotation = false;
 };
-// Bends the chain so that the end bone (plus its offset) reaches the
-// target. False when the target is out of reach (the chain is stretched
-// towards it).
+// Bends the chain so that the end bone (plus its offset) comes as close to the target as
+// the hinge limits allow, and points it at the target. Always true (as on the console).
 bool SolveTwoJointsIk(const TwoJointsIkSetup& setup, HkaPose& pose);
 
 // -- CCD -----------------------------------------------------------------------------
-// Cyclic coordinate descent over every constraint of `solver`; true when
-// every end bone came within a small distance of its target.
+// Cyclic coordinate descent, one constraint after the other; true when every constraint
+// names a proper bone chain.
 bool SolveCcdIk(const HkCcdIkSolver& solver, HkaPose& pose);
 
 // -- foot placement -------------------------------------------------------------
@@ -85,14 +98,20 @@ struct FootIkInput {
     bool useFootLocking = false;     // +0x124
 };
 struct FootIkOutput {
-    float verticalError = 0.0f;
+    ape::Vec3 groundNormalWS{};
+    float verticalError = 0.0f;   // ground height under the ankle minus the animation's
     bool hitSomething = false;
 };
-// Smoothing state a foot solver keeps between frames.
+// What a foot solver keeps between frames.
 struct FootIkState {
-    float currentWeight = 0.0f;
-    float previousGroundHeightWS = 0.0f;
-    bool hadGround = false;
+    float currentWeight = 0.0f;              // +0x90
+    float previousGroundHeightWS = 0.0f;     // +0x94
+    ape::Vec3 previousGroundNormalWS{};      // +0xA0 zero until the first frame (the setup's up then)
+    float previousVerticalShift = 0.0f;      // +0xB0 how far the ankle was last moved
+    bool footLocked = false;                 // +0xB4
+    ape::Vec3 lockedAnkleWS{};               // +0xC0
+    ape::Vec3 lockedToeWS{};                 // +0xD0
+    ape::Vec3 unlockingOffset{};             // +0xE0 fades out after a lock is released
 };
 // Ground probe: the ray [fromWS, toWS]; on a hit, the fraction along it and
 // the surface normal.

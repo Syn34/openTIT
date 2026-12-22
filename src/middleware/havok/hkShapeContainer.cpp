@@ -42,6 +42,7 @@ float ShapeCollection::getMaximumProjection(const Vector4& direction) const
 
 // The union of the children's boxes; an empty collection gives an inverted box.
 // @func 0x008EDBB0 hkpShapeCollection::getAabb
+// @func 0x008A2FE8 hkpConvexPieceMeshShape::getAabb (same walk over its pieces)
 void ShapeCollection::getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const
 {
     constexpr float kBig = 3.40282e38f;
@@ -106,6 +107,78 @@ int ExtendedMeshShape::getNumChildShapes() const
 const Shape* ConvexPieceShape::getChildShape(ShapeKey key, ShapeBuffer& buffer) const
 {
     return m_displayMesh->getContainer()->getChildShape(m_displayShapeKeys[key], buffer);
+}
+
+bool ConvexPieceShape::acceptsRay(const ShapeRayCastInput& input, int triangle) const
+{
+    const CollisionFilter* filter = input.m_rayShapeCollectionFilter;
+    return !filter || filter->isCollisionEnabled(input, *m_displayMesh->getContainer(), m_displayShapeKeys[triangle]);
+}
+
+// @func 0x008A3A48 hkpConvexPieceShape::castRay
+bool ConvexPieceShape::castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const
+{
+    ShapeKey hitKey = kInvalidShapeKey;
+    output.changeLevel(+1);
+    for (int i = 0; i < m_numDisplayShapeKeys; ++i) {
+        if (!acceptsRay(input, i))
+            continue;
+        ShapeBuffer buffer;
+        if (getChildShape(ShapeKey(i), buffer)->castRay(input, output))
+            hitKey = ShapeKey(i);
+    }
+    output.changeLevel(-1);
+    if (hitKey == kInvalidShapeKey)
+        return false;
+    output.setKey(hitKey);
+    return true;
+}
+
+// @func 0x008A3810 hkpConvexPieceShape::castRayWithCollector
+void ConvexPieceShape::castRayWithCollector(const ShapeRayCastInput& input, const CdBody& cdBody,
+                                            RayHitCollector& collector) const
+{
+    for (int i = 0; i < m_numDisplayShapeKeys; ++i) {
+        if (!acceptsRay(input, i))
+            continue;
+        ShapeBuffer buffer;
+        const Shape* triangle = getChildShape(ShapeKey(i), buffer);
+        const CdBody childBody{triangle, ShapeKey(i), cdBody.m_motion, &cdBody};
+        triangle->castRayWithCollector(input, childBody, collector);
+    }
+}
+
+// @func 0x008A3F20 hkpConvexPieceShape::getSupportingVertex
+void ConvexPieceShape::getSupportingVertex(const Vector4& direction, Vector4& supportingVertexOut) const
+{
+    float best = -3.40282e38f;
+    int bestId = 0;
+    for (int i = 0; i < m_numDisplayShapeKeys; ++i) {
+        ShapeBuffer buffer;
+        const auto* triangle = static_cast<const TriangleShape*>(getChildShape(ShapeKey(i), buffer));
+        for (int corner = 0; corner < 3; ++corner) {
+            const Vector4& v = triangle->m_vertices[corner];
+            const float d = v.dot3(direction);
+            if (d > best) {
+                best = d;
+                supportingVertexOut = v;
+                bestId = 3 * i + corner;
+            }
+        }
+    }
+    setVertexId(supportingVertexOut, bestId);
+}
+
+// @func 0x008A3CE8 hkpConvexPieceShape::convertVertexIdsToVertices
+void ConvexPieceShape::convertVertexIdsToVertices(const std::uint16_t* ids, int numIds, Vector4* verticesOut) const
+{
+    for (int i = 0; i < numIds; ++i) {
+        const int id = ids[i];
+        ShapeBuffer buffer;
+        const auto* triangle = static_cast<const TriangleShape*>(getChildShape(ShapeKey(id / 3), buffer));
+        verticesOut[i] = triangle->m_vertices[id % 3];
+        setVertexId(verticesOut[i], id);
+    }
 }
 
 // @func 0x008A2EE0 hkpConvexPieceMeshShape::getCollisionFilterInfo

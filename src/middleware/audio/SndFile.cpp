@@ -5,6 +5,7 @@
 #include <mutex>
 #include <vector>
 
+#include "middleware/audio/MsRing.h"
 #include "middleware/audio/SndLog.h"
 #include "middleware/audio/SndSynth.h"
 #include "platform/Platform.h"
@@ -94,33 +95,33 @@ int32_t Close(int32_t fd) {
 // @func 0x00716E98 snd::file::CloseHandle
 int32_t CloseHandle(const int32_t* fd) { return Close(*fd) == 0 ? 0 : -1; }
 
-// @func 0x00716D88 snd::file::AioInit
+// TODO(0x00716D88 snd::file::AioInit)
 int32_t AioInit(const char*) { return 0; }
 
-// @func 0x00716DC0 snd::file::AioFinish
+// TODO(0x00716DC0 snd::file::AioFinish)
 int32_t AioFinish(const char*) { return 0; }
 
 // @func 0x006F69A4 ValidateFileInterface
 int32_t ValidateFileInterface(const FileInterface* fi) {
     if (!fi) return 0;
     const struct {
-        void* const FileInterface::*slot;
+        bool present;
         const char* name;
     } kSlots[] = {
-        {&FileInterface::open_0, "m_pFileOpen"},
-        {&FileInterface::seek_8, "m_pFileSeek"},
-        {&FileInterface::read_C, "m_pFileRead"},
-        {&FileInterface::close_10, "m_pFileClose"},
-        {&FileInterface::asyncOpen_14, "m_pFileAsyncOpen"},
-        {&FileInterface::asyncIsOpenComplete_18, "m_pFileAsyncIsOpenComplete"},
-        {&FileInterface::asyncOpenBitstream_1C, "m_pFileAsyncOpenBitstream"},
-        {&FileInterface::asyncRead_20, "m_pFileAsyncRead"},
-        {&FileInterface::asyncIsReadComplete_24, "m_pFileAsyncIsReadComplete"},
-        {&FileInterface::asyncCloseBitstream_28, "m_pFileAsyncCloseBitstream"},
-        {&FileInterface::asyncClose_2C, "m_pFileAsyncClose"},
+        {fi->open_0 != nullptr, "m_pFileOpen"},
+        {fi->seek_8 != nullptr, "m_pFileSeek"},
+        {fi->read_C != nullptr, "m_pFileRead"},
+        {fi->close_10 != nullptr, "m_pFileClose"},
+        {fi->asyncOpen_14 != nullptr, "m_pFileAsyncOpen"},
+        {fi->asyncIsOpenComplete_18 != nullptr, "m_pFileAsyncIsOpenComplete"},
+        {fi->asyncOpenBitstream_1C != nullptr, "m_pFileAsyncOpenBitstream"},
+        {fi->asyncRead_20 != nullptr, "m_pFileAsyncRead"},
+        {fi->asyncIsReadComplete_24 != nullptr, "m_pFileAsyncIsReadComplete"},
+        {fi->asyncCloseBitstream_28 != nullptr, "m_pFileAsyncCloseBitstream"},
+        {fi->asyncClose_2C != nullptr, "m_pFileAsyncClose"},
     };
     for (const auto& s : kSlots) {
-        if (!(fi->*s.slot)) {
+        if (!s.present) {
             ErrorPrintf("ERROR SndFileInterface missing %s !\n", s.name);
             return -0x6E;
         }
@@ -128,7 +129,59 @@ int32_t ValidateFileInterface(const FileInterface* fi) {
     return 0;
 }
 
-FileInterface g_defaultFileInterface{};  // NOTE: 0x011D8A98, filled by the library init
+namespace {
+
+// The library's own callbacks: plain descriptors, no deadlines or priorities. The request of
+// an asynchronous file is its descriptor; the open itself completes at once.
+int32_t DefaultOpen(const char* path, int32_t* fd, int32_t, int32_t, int32_t) { return OpenRead(path, fd); }
+int64_t DefaultSeek(int32_t fd, int64_t offset, int32_t whence, int32_t) { return Seek(fd, offset, whence); }
+int32_t DefaultRead(int32_t fd, void* dst, uint64_t size, uint32_t* got, int32_t, int32_t, int32_t) {
+    return Read(fd, dst, size, got);
+}
+int32_t DefaultClose(int32_t fd, int32_t) { return Close(fd); }
+
+int32_t DefaultAsyncOpen(const char* path, intptr_t* request, int32_t, int32_t, int32_t, int32_t) {
+    int32_t fd = -1;
+    const int32_t rc = OpenStreamFile(path, &fd);
+    *request = fd;
+    return rc;
+}
+
+// @func 0x007039C8 DefaultAsyncIsOpenComplete
+int32_t DefaultAsyncIsOpenComplete(intptr_t, int32_t, int32_t) { return 1; }
+
+// @func 0x007039D0 DefaultAsyncOpenBitstream
+int32_t DefaultAsyncOpenBitstream(intptr_t, int32_t, int32_t) { return 0; }
+
+// @func 0x007039D8 DefaultAsyncCloseBitstream
+int32_t DefaultAsyncCloseBitstream(intptr_t, int32_t, int32_t) { return 0; }
+
+int32_t DefaultAsyncRead(intptr_t request, void* buffer, uint32_t size, int64_t offset, int32_t, int32_t, int32_t,
+                         int32_t file, int32_t slot) {
+    return ms::FileAsyncRead(static_cast<int32_t>(request), buffer, size, offset, 0, 0, 0, file, slot);
+}
+int32_t DefaultAsyncIsReadComplete(intptr_t, int32_t, int32_t file, int32_t slot) {
+    return ms::FileAsyncIsReadComplete(0, 0, file, slot);
+}
+int32_t DefaultAsyncClose(intptr_t request, int32_t, int32_t) { return Close(static_cast<int32_t>(request)); }
+
+}  // namespace
+
+// 0x011D8A98; the original fills it in StreamInitialize.
+const FileInterface g_defaultFileInterface = {
+    &DefaultOpen,
+    nullptr,
+    &DefaultSeek,
+    &DefaultRead,
+    &DefaultClose,
+    &DefaultAsyncOpen,
+    &DefaultAsyncIsOpenComplete,
+    &DefaultAsyncOpenBitstream,
+    &DefaultAsyncRead,
+    &DefaultAsyncIsReadComplete,
+    &DefaultAsyncCloseBitstream,
+    &DefaultAsyncClose,
+};
 FileInterface g_userFileInterface{};     // 0x011D8AC8
 const FileInterface* g_fileInterface = &g_defaultFileInterface;  // 0x00F8E948
 

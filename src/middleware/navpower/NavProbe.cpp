@@ -78,7 +78,7 @@ void FinishProbe(Space* space, const edgewalk::PlaneWalk& walk, const spatial::P
         auto* path = new (r8::Memory().Allocate(sizeof(paths::PolylinePath), r8::g_listCategory))
             paths::PolylinePath(space, pathId, specs);
         specs.Release();
-        refs::RefPtr handle = refs::NewOwningRef(reinterpret_cast<refs::ObjectWithBlock*>(path));
+        refs::RefPtr handle = refs::NewOwningRef(path);
         // Hand the new handle's reference over to the results slot.
         if (results->path_24.block) refs::DropReference(results->path_24.block);
         results->path_24.block = handle.block;
@@ -97,7 +97,7 @@ void RecordProbeTrace(area::PlanLayerTable& planner, bool hitWall,
         Ring::Node* oldest = ring.sentinel_8->prev_4;
         oldest->prev_4->next_8 = oldest->next_8;
         oldest->next_8->prev_4 = oldest->prev_4;
-        auto* trace = reinterpret_cast<ProbeTrace*>(static_cast<uintptr_t>(oldest->value_0));
+        ProbeTrace* trace = oldest->trace_0;
         ring.pool_0->Give(oldest);
         if (trace) {
             trace->points_0.Release();
@@ -117,8 +117,7 @@ void RecordProbeTrace(area::PlanLayerTable& planner, bool hitWall,
     // Newest at the front.
     auto* node = static_cast<Ring::Node*>(ring.pool_0->Take());
     ++ring.count_C;
-    // NOTE: the node word holds the trace pointer (32-bit in the original).
-    node->value_0 = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(trace));
+    node->trace_0 = trace;
     node->prev_4 = ring.sentinel_8;
     node->next_8 = ring.sentinel_8->next_8;
     ring.sentinel_8->next_8->prev_4 = node;
@@ -126,11 +125,10 @@ void RecordProbeTrace(area::PlanLayerTable& planner, bool hitWall,
 }
 
 // @func 0x006287CC DrawProbeTrace
-// NOTE: the two colours are runtime NavPower debug colours (0x011AD13C / 0x011AD16C); the
-// port uses green for a free walk and red for one that hit a wall.
+// Yellow for a free walk, orange for one that hit a wall.
 void DrawProbeTrace(const ProbeTrace& trace, const Space& space) {
-    static const debugdraw::Colour kFree{0, 1, 0, 1};
-    static const debugdraw::Colour kBlocked{1, 0, 0, 1};
+    static const debugdraw::Colour kFree{1, 1, 0, 1};
+    static const debugdraw::Colour kBlocked{1, 0.5f, 0, 1};
     const debugdraw::Colour& colour = trace.hitWall_10 ? kBlocked : kFree;
     const spatial::PodArray<Vec3>& points = trace.points_0;
     for (int32_t i = 0; i + 1 < points.count; ++i) {

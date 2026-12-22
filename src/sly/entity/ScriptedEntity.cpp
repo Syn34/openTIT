@@ -1,5 +1,6 @@
 // openTIT - Scripted entity base (vtable 0x00B126B8) and the deferred hit queue.
 #include "sly/entity/ScriptedEntity.h"
+#include "sly/entity/PhysicsHooks.h"
 
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/anim/ApeAnimScriptVars.h"
@@ -359,7 +360,7 @@ bool ScriptedEntity::Release(bool kill)
             }
             ape::ApeAnimScriptVar* self = script->FindVar(kVar_This);
             if (self && self->GetType() == ape::AnimScriptVarType::Object)
-                static_cast<ape::ApeAnimScriptObjectVar*>(self)->SetField24(0);
+                static_cast<ape::ApeAnimScriptObjectVar*>(self)->SetAnimController(nullptr);
             // NOTE: flag 0x200 of the instance is read as "remove when finished".
             script->SetRemoveWhenFinished(true);
             animScript = nullptr;
@@ -566,9 +567,9 @@ bool ScriptedEntity::PostUpdate(float dt)
             SpawnerEntityKilled(field_DC, this);
         EntitySendGameEvent(killerEntity, this, kEvent_Killed, 0, true);
         EntityPostScriptMessage(this, kMsgKey_Killed, kMsg_Killed, nameHash);
-        ape::world::ApeObj* render = GetRenderObject();
-        // NOTE: object type 5 is not named in the world module.
-        const bool skipStat = (render && static_cast<uint32_t>(render->GetType()) == 5) || (typeBits[0] & 0x10);
+        // Things that never move do not count.
+        void* ownBody = GetRigidBody();
+        const bool skipStat = (ownBody && RigidBodyMotionType(ownBody) == kMotionType_Fixed) || (typeBits[0] & 0x10);
         if (!skipStat)
             GameWorldPostEntityEvent(StatPlayerOf(killerEntity), 0x01, this);
         stateFlags &= ~uint32_t(kState_Killed);

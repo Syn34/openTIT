@@ -17,6 +17,8 @@ struct Component {
 };
 
 struct ComponentSet {
+    // @func 0x0066A978 ComponentSet::ComponentSet
+    ComponentSet() = default;
     Component* slots_0[8] = {};
     int32_t state_20 = 0;
     void DestroyAll();         // destroys every component and clears the slots

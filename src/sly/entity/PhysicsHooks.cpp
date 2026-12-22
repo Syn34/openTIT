@@ -52,6 +52,8 @@ public:
         if (!event.disabled)
             m_target->OnStep(&event);
     }
+    // hkpContactListener::contactPointRemovedCallback.
+    void ContactPointRemoved(physics::ContactPointEvent& event) override { m_target->Interface17CSlot6(&event); }
 
 private:
     EntityInterface17C* m_target;
@@ -241,19 +243,13 @@ void RigidBodySetFilterGroup(void* body, uint32_t collisionGroup)
         RigidBodySetFilterInfo(b, physics::MakeFilterInfo(physics::FilterLayer(b->FilterInfo()), collisionGroup));
 }
 
-// NOTE: the console's callers release the body's constraint references
-// here; PC constraints are owned by the world and dropped with the body, so
-// none are reported (ActorEntity::OnSwingPush walks the physics::Body's
-// constraints directly).
-int RigidBodyConstraintCount(void* body) { (void)body; return 0; }
-void* RigidBodyConstraint(void* body, int index) { (void)body; (void)index; return nullptr; }
-
 uint32_t RigidBodyCollisionGroup(void* body)
 {
     physics::Body* b = ToBody(body);
     return b ? physics::FilterGroup(b->FilterInfo()) : 0;
 }
 
+// @func 0x0074CE18 RigidBodyFilterInfo
 uint32_t RigidBodyFilterInfo(void* body)
 {
     physics::Body* b = ToBody(body);

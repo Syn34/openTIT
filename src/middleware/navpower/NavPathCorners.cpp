@@ -303,7 +303,7 @@ void ComputePathMarkers(const Vec3& start, const spatial::PodArray<const area::A
             // A link: its exit on the far area becomes the next start.
             const refs::RefBlock* link = step.link_28;
             if (!link || !link->object_0) return;
-            const Vec3 exit = r22::ClosestPointOnTrackedArea(*reinterpret_cast<const r22::AreaTracker*>(link->object_0), world);
+            const Vec3 exit = static_cast<const LinkHalf*>(link->object_0)->ExitOnArea(world);
             const Vec3 mapped = MapToUnfoldedStep(exit, *AreaAt(areas, cornerStep + 1), steps.data[cornerStep + 1]);
             markers.PushBack(PathMarker{exit, mapped, cornerStep, kMarkerLinkExit});
             from = mapped;

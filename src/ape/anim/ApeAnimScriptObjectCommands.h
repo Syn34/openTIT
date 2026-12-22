@@ -473,8 +473,9 @@ struct AnimScriptObjectHooks {
     ApeRefCounted* (*findPart)(ApeRefCounted* object, uint32_t partHash) = nullptr;
     // World transform of `object`; false if it has none.
     bool (*getWorldTransform)(ApeRefCounted* object, Matrix34& out) = nullptr;
-    // Object used by SetMatrixVar when its object is not found.
-    ApeRefCounted* (*defaultTransformObject)() = nullptr;
+    // Object SetMatrixVar uses when no variable names one: the level's point
+    // instance of that name.
+    ApeRefCounted* (*findPointInstance)(uint32_t nameHash) = nullptr;
     // Field of view of a camera instance (ApeObj type 0x0B, +0x154); false
     // for any other object.
     bool (*setCameraFov)(ApeRefCounted* object, float fov) = nullptr;

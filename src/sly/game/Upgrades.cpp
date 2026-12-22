@@ -207,14 +207,13 @@ namespace {
 using ape::AnimScriptVarType;
 using ape::ApeAnimScriptVar;
 
-// Object variables hold the entity's (or HUD element's) world object.
-// NOTE: the console also stores the animation controller pointer in the
-// variable's word +0x24; 64-bit pointers do not fit there, it stays 0.
-void SetObjectVar(ApeAnimScriptVar* var, ape::ApeRefCounted* object)
+// Object variables hold the entity's (or HUD element's) world object and
+// the animation controller that drives it.
+void SetObjectVar(ApeAnimScriptVar* var, ape::ApeRefCounted* object, void* animController)
 {
     auto* objectVar = static_cast<ape::ApeAnimScriptObjectVar*>(var);
     objectVar->SetObject(object);
-    objectVar->SetField24(0);
+    objectVar->SetAnimController(animController);
 }
 
 template <class Var, class T>
@@ -286,7 +285,7 @@ void ApplyScriptBinding(ape::ApeAnimScriptInstance* instance, const TextField& b
         auto* entity = reinterpret_cast<entity::Entity*>(BindingEntity(binding, sequenceEntities));
         bound = entity && type == int(AnimScriptVarType::Object);
         if (bound)
-            SetObjectVar(var, entity::EntityWorldObjectRef(entity));
+            SetObjectVar(var, entity->object, entity->animController);
         break;
     }
     case kBinding_Trigger: {
@@ -321,7 +320,7 @@ void ApplyScriptBinding(ape::ApeAnimScriptInstance* instance, const TextField& b
         // A HUD element by name: its scene object.
         if (binding.hash != 0 && type == int(AnimScriptVarType::Object)) {
             if (hud::HudObject** element = hud::Hud().objects.Find(binding.hash); element && *element)
-                SetObjectVar(var, hud::ObjectScriptRef((*element)->object));
+                SetObjectVar(var, (*element)->object, (*element)->animController);
         }
         break;
     }

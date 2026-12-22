@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <mutex>
 
+#include "middleware/navpower/NavRefs.h"
 #include "middleware/navpower/NavSmall.h"
 
 namespace navpower::small3 {
@@ -18,19 +19,10 @@ using small::Vec3;
 struct VirtualObject {
     virtual void Slot0() = 0;
     virtual void Slot1() = 0;
-    virtual void Slot2() = 0;
 };
 void CallSlot1IfPresent(VirtualObject* obj);
-void CallSlot2IfPresent(VirtualObject* obj);
+void DestroySink(struct TextSink* sink);  // null is ignored
 
-
-// Query forwarded to an installed handler (+0x60) with its user data (+0x6C);
-// without a handler the answer is 0.
-struct QueryHook {
-    void (*handler_60)(void* user, uint32_t* out);
-    void* user_6C;
-    void Query(uint32_t* out) const;
-};
 
 // Optional "listener" object of a mover (+0x2F8; vtable slot 27 receives a target).
 // NOTE: SetTarget is vtable slot 27 in the original; earlier slots are not modelled.
@@ -99,17 +91,6 @@ struct SampleOut {
 };
 void ConvertSample(SampleOut& out, const SampleIn& in, float weight);
 
-// 0x5C-byte record: owner pointer, everything else cleared.
-struct OwnedRecord {
-    void* owner;
-    uint32_t words_4[6];
-    uint32_t field_1C;
-    uint8_t flag_20;
-    uint32_t words_24[13];
-    uint32_t field_58;
-    void Init(void* ownerPtr);
-};
-
 // Row-major 3x4 matrix (rows 16 bytes apart); returns v * M.
 struct Mat34 {
     float m[3][4];
@@ -125,9 +106,13 @@ struct LanePack {
 };
 void PackLanes(LanePack& out, const LaneQuad& a, const LaneQuad& b);
 
-// Text output stream: slot 0 writes `length` bytes.
+// Text output stream (vtable 0x00F2C440): slot 0 writes `length` bytes.
 struct TextSink {
     virtual void Write(const char* text, int length) = 0;
+    // @func 0x00A76BF8 TextSink::~TextSink
+    // @func 0x00A76BC8 TextSink::~TextSink  (deleting destructor)
+    virtual ~TextSink() = default;
+    static void operator delete(void* p) { small::FreeNavObject(p); }
     void WriteString(const char* text);
 };
 
@@ -184,24 +169,6 @@ struct Attachment {
     uint8_t header[0x10];
     Vec3 offset_10;
 };
-struct Placed {
-    uint8_t header[0x14];
-    Vec3 pos_14;
-    uint8_t body[0x14C - 0x20];
-    Attachment* attachment_14C;
-    Vec3 WorldPosition() const;  // pos + attachment offset (zero without one)
-};
-struct PlacedHolder4 {
-    uint32_t field_0;
-    Placed* object_4;
-};
-struct PlacedHolder8 {
-    uint32_t field_0[2];
-    Placed* object_8;
-};
-Vec3 WorldPositionOf(const PlacedHolder4& h);
-Vec3 WorldPositionOf(const PlacedHolder8& h);
-
 // Agent velocity estimate: 3/4 of its scaled heading (+0x440, scale +0x2BC).
 struct HeadingAgent {
     uint8_t header[0x2BC];
@@ -219,42 +186,12 @@ Vec3 DampedHeading(const AgentHandle& h);
 struct PositionController {
     virtual void SetPosition(const Vec3& p) = 0;  // NOTE: slot 16 in the original
 };
-struct ControlledPosition {
-    uint8_t header[0x14];
-    PositionController* controller_14;
-    uint8_t body[0x48 - 0x18];
-    Vec3 position_48;
-    void SetPosition(const Vec3& p);
-};
-
-// Position query answered by an optional callback (+0x68, user data +0x6C), else +0x10.
-struct PositionSource {
-    uint8_t header[0x10];
-    Vec3 position_10;
-    uint8_t body[0x68 - 0x1C];
-    void (*query_68)(Vec3* out, void* user);
-    void* user_6C;
-    Vec3 Position() const;
-};
-
 // Axis-aligned box {min, max}.
 struct Aabb {
     Vec3 min;
     Vec3 max;
 };
 bool PointInBox(const Vec3& p, const Aabb& box);
-
-// Array (at +4) of {object, done} pairs: true while some live object is not done.
-struct PendingPair {
-    void* object;
-    uint8_t done;
-};
-struct PendingList {
-    uint32_t field_0;
-    PendingPair* data_4;
-    int32_t count_8;
-    bool AnyPending() const;
-};
 
 // Swaps the byte order of three consecutive 32-bit values in place.
 void SwapEndian3x32(uint8_t bytes[12]);
@@ -307,25 +244,6 @@ struct PlaneEq {
 // The six inward-facing planes of `box` placed by `m` (axis 0 min, axis 0 max, axis 1 ...).
 void BuildBoxPlanes(const Aabb& box, const Mat44& m, PlaneEq out[6]);
 
-// Behaviour objects that defer to an optional "override" object at +0x14.
-struct BehaviourOverride {
-    virtual Vec3 Position() const = 0;        // NOTE: slot 15 in the original
-    virtual void QueryMode(int32_t* out) = 0;  // NOTE: slot 18 in the original
-};
-struct BehaviourOwner {
-    uint8_t header[0xBC];
-    float urgency_BC;
-};
-struct DeferringBehaviour {
-    uint8_t header[0x0C];
-    BehaviourOwner* owner_C;
-    uint8_t field_10[4];
-    BehaviourOverride* override_14;
-    Vec3 position_18;
-    Vec3 Position() const;
-    void QueryMode(int32_t* out) const;  // writes 2 when the owner is urgent
-};
-
 // Goal reported by a mover behaviour (see navpower::MoverBehaviour::GetGoal).
 // What a behaviour is heading for (behaviour slot 17). A behaviour turning in place reports
 // the turn still to do (degrees, signed), the time it takes at the tune's turn speed and the
@@ -358,83 +276,16 @@ struct PtrVector {
     void RemoveAll(void* value);  // removes every occurrence
     void PushBack(void* value);   // grows to 1, then doubles
 };
-extern int32_t g_registeredA;
-struct RegistryA {
-    uint8_t header[0x18];
-    PtrVector items_18;
-    void Register(void* item);
-    void Unregister(void* item);
-};
-struct RegistryB {
-    uint8_t header[0x08];
-    PtrVector items_8;
-    void Register(void* item);
-    void Unregister(void* item);
-};
-int32_t RegisteredCountA();  // NOTE: original: system->sub_8->sub_C->field_28
-int32_t RegisteredCountB();  // NOTE: original: system->sub_8->sub_C->field_24
 
-// Intrusive reference: the referenced object counts references in units of 0x100 in
-// its word +4 (the low byte holds flags). Copies happen under the system lock.
-struct RefCounted {
-    uint32_t field_0;
-    uint32_t refsAndFlags;
-};
-struct SharedRef {
-    RefCounted* object;
-    void Assign(const SharedRef& src);  // NOTE: does not release the previous object
-};
-void SetSystemLock(std::mutex* lock);  // null = no locking (system without a mutex)
-std::mutex* GetSystemLock();
+// Counted reference to a space (its object_0 is the Space).
+using SharedRef = refs::RefPtr;
+void SetSystemLock(std::recursive_mutex* lock);  // null = no locking (system without a mutex)
+std::recursive_mutex* GetSystemLock();
 
-// Layer/flag filtering of navigation objects.
-struct Filterable {
-    uint8_t header[0x24];
-    uint32_t includeBits_24;
-    uint32_t flags_28;  // bit 29: exclusion bits at +0x2E apply
-    uint16_t field_2C;
-    uint16_t excludeBits_2E;
-};
-// mode 0: reject when any exclusion bit is present; otherwise reject when all are.
-bool PassesFilter(const Filterable& o, int32_t mode, uint32_t exclusion, uint32_t inclusion);
-struct FilterSpec {  // embedded at +0x4C of its owner
-    int32_t mode;
-    uint32_t exclusion;
-    uint32_t inclusion;
-};
-struct FilterOwner {
-    uint8_t header[0x4C];
-    FilterSpec filter_4C;
-    bool Accepts(const Filterable& o) const;
-};
-struct QueryAgent {  // mode +0x48, exclusion +0x4C, inclusion +0xF8
-    uint8_t header[0x48];
-    int32_t mode_48;
-    uint32_t exclusion_4C;
-    uint8_t body[0xF8 - 0x50];
-    uint32_t inclusion_F8;
-};
-bool AgentAccepts(const Filterable& o, const QueryAgent& agent);
-
-// Of two endpoints (+0x64, +0x70) returns the one farther from `from`.
-struct EndpointPair {
-    uint8_t header[0x64];
-    Vec3 a_64;
-    Vec3 b_70;
-};
-Vec3 FartherEndpoint(const EndpointPair& e, const Vec3& from);
 
 // Closest point to `q` on the segment.
 Vec3 ClosestPointOnSegment(const Segment& s, const Vec3& q);
 float DistanceToBox(const Vec3& p, const Aabb& box);
-
-// Counted reference whose object counts in whole units (word +4), plus a tag word.
-struct CountedRef {
-    RefCounted* object;
-    uint32_t tag;
-    void Assign(const CountedRef& src);  // NOTE: does not release the previous object
-};
-bool IsRefLive(const SharedRef& ref);  // object present and its first word non-zero
 
 // [begin, end) character range compared against a C string.
 struct CharRange {

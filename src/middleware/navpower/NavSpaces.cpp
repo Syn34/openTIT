@@ -8,7 +8,9 @@
 #include "middleware/navpower/NavMemory.h"
 #include "middleware/navpower/NavRefs.h"
 #include "middleware/navpower/NavReplay.h"
+#include "middleware/navpower/NavRound23.h"
 #include "middleware/navpower/NavRound8.h"
+#include "middleware/navpower/NavSweepPrune.h"
 
 namespace navpower::spaces {
 
@@ -20,11 +22,6 @@ SpaceSystem* System() {
 }
 
 namespace {
-// The counted object behind a space reference holds the space as its first member.
-struct SpaceRefObject {
-    const area::Space* space;
-    uint32_t refsAndFlags;
-};
 int32_t IdOf(const SharedRef& ref) {
     const area::Space* space = SpaceOf(ref);
     return space ? static_cast<int32_t>(space->id_8) : 0;
@@ -39,8 +36,7 @@ const SharedRef& DefaultSpaceFor(const char* api) {
 }
 
 const area::Space* SpaceOf(const SharedRef& ref) {
-    const auto* obj = reinterpret_cast<const SpaceRefObject*>(ref.object);
-    return obj ? obj->space : nullptr;
+    return ref.block ? static_cast<const area::Space*>(ref.block->object_0) : nullptr;
 }
 
 // Reference returned for unknown space ids; released at shutdown.
@@ -49,13 +45,13 @@ struct NoSpaceSlot {
     ~NoSpaceSlot();
 };
 // @func 0x0067D790 NoSpaceSlot::~NoSpaceSlot
-NoSpaceSlot::~NoSpaceSlot() { reinterpret_cast<refs::RefPtr&>(ref).Release(); }  // same one-word slot
+NoSpaceSlot::~NoSpaceSlot() { ref.Release(); }
 static NoSpaceSlot g_noSpace;
 
 // @func 0x0067D7BC FindSpaceRef
 const SharedRef& FindSpaceRef(int32_t spaceId) {
     SpaceSystem* sys = System();
-    if (spaceId == kDefaultSpaceId) return sys->state_2C->default_24;
+    if (spaceId == kDefaultSpaceId) return sys->DefaultIdRef();
 
     const SharedRef& current = sys->state_2C->current_1C;
     if (IdOf(current) == spaceId) return current;
@@ -111,6 +107,14 @@ void AreaRef::Clear() {
     space = nullptr;
 }
 
+// @func 0x0062D1B4 AreaRef::InitFrom
+void AreaRef::InitFrom(const AreaRef& other) {
+    api::NavLock lock;
+    proxy = other.proxy;
+    if (proxy) ++proxy->holders;
+    space = other.space;
+}
+
 // @func 0x0062D414 AreaRef::Assign
 AreaRef& AreaRef::Assign(const AreaRef& other) {
     api::NavLock lock;
@@ -145,7 +149,8 @@ void DestroyNavigator(NavigatorObject* navigator) {
     api::NavLock lock;
     replay::LogDestroyNavigator(navigator->replayId_C);
     // NOTE: the navigator module of the space is used as its navigator registry.
-    reinterpret_cast<small3::RegistryB*>(navigator->space_8->Module(kNavigatorModule))->Unregister(navigator);
+    static_cast<sap::SpaceNavigators*>(navigator->space_8->Module(kNavigatorModule))
+        ->UnregisterNavigator(static_cast<r23::NavigatorGoal*>(navigator));
     delete navigator;
 }
 

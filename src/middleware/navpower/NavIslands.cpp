@@ -69,7 +69,7 @@ void RemoveIsland(RegionGraph& graph, Area& area, std::vector<Area*>* removed) {
     RegionNode* island = graph.NodeFor(id);
     ResetNode(*island);
     RecycleId(graph, id);
-    --graph.field_0;  // live island count
+    --graph.liveIslands_0;
 
     // Drop the connections in both directions.
     while (island->linkCount_1C > 0) {
@@ -162,7 +162,7 @@ bool TakeIslandId(RegionGraph& graph, uint32_t* id) {
         }
         *id = uint32_t(++graph.field_10);
     }
-    ++graph.field_0;  // live island count
+    ++graph.liveIslands_0;
     return true;
 }
 
@@ -477,10 +477,7 @@ void DestroyLinkType(area::PlanLayerTable& planner, r23::LinkType* type) {
             break;
         }
     DestroyTypeLinks(*type, type->layers_20);
-    if (type) {
-        type->~LinkType();
-        r8::Memory().Free(type);  // NOTE: the original deletes through vtable slot 1
-    }
+    delete type;
 }
 
 }  // namespace navpower::islands
@@ -572,15 +569,14 @@ void PrintIslandGroupHistogram(RegionGraph& graph) {
     const uint32_t stamp = ++graph.stamp_28;
     int32_t counts[10] = {};
     int32_t largest = 0;
-    HeapArray<r23::LinkedNode*> group;
+    HeapArray<RegionNode*> group;
     group.category = 2;
     for (int32_t id = 0; id <= graph.field_10; ++id) {
         if (uint32_t(id) > spatial::kMaxRegion) continue;
         RegionNode* node = graph.NodeFor(uint32_t(id));
         if (!node || !node->field_C || node->stamp_4 == stamp) continue;
         group.count = 0;
-        // NOTE: r23::LinkedNode is the flood view of a RegionNode (stamp +4, links +0x18).
-        r23::CollectConnected(reinterpret_cast<r23::LinkedNode*>(node), stamp, group);
+        r23::CollectConnected(node, stamp, group);
         largest = std::max(largest, group.count);
         counts[std::min(std::max(group.count / 5, 0), 9)]++;
     }

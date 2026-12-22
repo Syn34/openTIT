@@ -19,7 +19,7 @@ HudSubtitle::HudSubtitle(HudObjectDef* def_, const HudTimedLines* lines) : HudEl
 // @func 0x00381460 HudSubtitle::~HudSubtitle (deleting)
 HudSubtitle::~HudSubtitle()
 {
-    GameWorldRemoveHudCallback(this);
+    GameWorldRemoveHudCallback(this, 8);
     if (object)
         object->SetVisible(false, true);
     for (uint32_t i = 0; i < def->textFieldCount; ++i) {

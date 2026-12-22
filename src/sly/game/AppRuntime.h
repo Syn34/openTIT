@@ -15,6 +15,8 @@
 namespace ape { class ApeMemStack; class ApeGuiObject; struct GuiPadInput; }
 namespace ape::input { class ApePadDevice; }
 
+namespace agl { struct AglTextureImage; }
+
 namespace sly {
 
 struct SlyApp;
@@ -88,12 +90,15 @@ struct AppPlayer {
 };
 
 struct AppRuntime {
+    // Everything starts out cleared (the console also clears the whole block
+    // once more after constructing the two players).
+    // @func 0x00788594 AppRuntime::AppRuntime
+    AppRuntime() = default;
+
     ape::ApeMemStack* frameStack = nullptr;   // +0xA0
-    float frameTime = 1.0f / 60.0f;           // +0xA4
+    float frameTime = 0.0f;                   // +0xA4 1/60 from the application start-up on
     AppPlayer players[kLocalPlayerCount];
     ape::ApeGuiObject* cursors[kLocalPlayerCount] = {}; // +0x5E30
-    uint32_t pauseValue = 0;                  // +0x5E38
-    bool pauseRequested = false;              // +0x5E3C
     bool loading = false;                     // +0x5E40 bit 7 (SetAppLoading)
 };
 
@@ -142,8 +147,9 @@ void SetAppShuttingDown(bool value);
 // Shuts the application down and terminates the process.
 [[noreturn]] void AppExit();
 
-// Records a pause request from the system layer.
-void AppSetPauseRequest(bool requested, uint32_t value);
+// The finished frame is copied into `target` after `delay` more frames
+// (served by the main loop, SlyMain.cpp).
+void AppRequestFrameCapture(uint8_t delay, agl::AglTextureImage* target);
 
 // True if any local player holds the "skip" input (bit 6 of both the input
 // flags and mask). Only checked while the gate flag (0x00F65C84) is set.

@@ -6,6 +6,7 @@
 // Contact points follow the agents' convention: the position on B's surface, the normal
 // from B towards A, w the signed distance between the surfaces.
 #pragma once
+#include "middleware/havok/hkAgent3Bridge.h"
 #include "middleware/havok/hkCollisionAgents.h"
 
 namespace hk {
@@ -109,5 +110,15 @@ public:
                                  CdPointCollector& collector, CdPointCollector* startCollector);
     static CollisionAgent* create(const CdBody& a, const CdBody& b, const CollisionInput& input, ContactMgr* mgr);
 };
+
+// hkpCapsuleTriangleAgent3: the same pair as an agent3 (a stream entry instead of a heap
+// object).
+namespace CapsuleTriangleAgent3 {
+struct Data {
+    ContactPointId contactPointIds[CapsuleTriangleAgent::kMaxPoints] = {0xFFFF, 0xFFFF, 0xFFFF};   // +0x00
+};
+void* process(const Agent3ProcessInput& input, AgentEntry* entry, void* agentData, Vector4* separatingNormal,
+              ProcessCollisionOutput& output);
+} // namespace CapsuleTriangleAgent3
 
 } // namespace hk

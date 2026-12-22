@@ -1,25 +1,103 @@
-// openTIT - Stubs of the services used by the third batch of level script code.
-#include "sly/entity/EntityDef.h"
-#include "sly/components/AnimComponent.h"
-#include "sly/entity/Entity.h"
-#include "sly/entity/Character.h"
-#include "sly/gameplay/Lasers.h"
+// openTIT - Game systems used by the later level script commands
+// (LevelServices.h).
 #include "sly/levels/LevelServices.h"
-#include "sly/components/Binocucom.h"
-#include "sly/components/RadarComponent.h"
-#include "sly/game/SunAnimation.h"
+#include "sly/levels/ScriptServices.h"
 
-#include "sly/game/SlyGame.h"
-#include "sly/game/SpawnManager.h"
-#include "sly/levels/ai/AIController.h"
-#include "ape/world/ApeObj.h"
-#include "ape/world/ApeDef.h"
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <iterator>
+#include <type_traits>
 
 #include "agl/AglResources.h"
+#include "ape/anim/ApeAnimScriptVars.h"
+#include "ape/level/ApeGui.h"
+#include "ape/world/ApeDef.h"
+#include "ape/world/ApeInstances.h"
+#include "ape/world/ApeObj.h"
+#include "ape/world/ApeVisTable.h"
+#include "sly/anim/AnimController.h"
+#include "sly/anim/AnimLayer.h"
+#include "sly/components/AnimComponent.h"
+#include "sly/components/Binocucom.h"
+#include "sly/components/FxComponent.h"
+#include "sly/components/PhysicsComponent.h"
+#include "sly/components/ProcAnim.h"
+#include "sly/components/ProcEyes.h"
+#include "sly/components/RadarComponent.h"
+#include "sly/components/ReceptacleComponent.h"
+#include "sly/components/ShootingComponent.h"
+#include "sly/entity/ActorEntities.h"
+#include "sly/entity/ActorVariants.h"
+#include "sly/entity/Character.h"
+#include "sly/entity/Entity.h"
+#include "sly/entity/EntityDef.h"
+#include "sly/entity/PropEntities.h"
+#include "sly/entity/WorldObjectView.h"
+#include "sly/game/FxManager.h"
+#include "sly/game/ObjectHelpers.h"
+#include "sly/game/SlyGame.h"
+#include "sly/game/SpawnManager.h"
+#include "sly/game/SunAnimation.h"
+#include "sly/game/goals/JobManager.h"
+#include "sly/game/hud/HudManager.h"
+#include "sly/game/hud/HudMeter.h"
+#include "sly/gameplay/Lasers.h"
+#include "sly/levels/ai/AIBehaviours.h"
+#include "sly/levels/ai/AIController.h"
+#include "sly/objects/SimpleWheeledVehicle.h"
+#include "sly/objects/Trigger.h"
+#include "sly/objects/WheeledVehicle.h"
 #include "sly/physics/PhysicsWorld.h"
 
 namespace sly {
 namespace levels {
+
+namespace {
+
+components::ShootingComponent* AsShooting(void* component)
+{
+    return static_cast<components::ShootingComponent*>(static_cast<entity::EntityComponent*>(component));
+}
+components::ReceptacleComponent* AsReceptacle(void* component)
+{
+    return static_cast<components::ReceptacleComponent*>(static_cast<entity::EntityComponent*>(component));
+}
+entity::SoundActorB174C0* AsSentryLight(WorldObject* light)
+{
+    return static_cast<entity::SoundActorB174C0*>(AsEntity(light));
+}
+entity::SoundActorB17270* AsTurret(WorldObject* turret)
+{
+    return static_cast<entity::SoundActorB17270*>(AsEntity(turret));
+}
+
+void SetFlag(uint8_t& flags, uint8_t bit, bool on) { flags = uint8_t(on ? (flags | bit) : (flags & ~bit)); }
+
+void StoreColor(uint8_t out[4], const ape::xml::Color8& color)
+{
+    out[0] = color.r;
+    out[1] = color.g;
+    out[2] = color.b;
+    out[3] = color.a;
+}
+
+} // namespace
+
+// The effect manager's record: the time already elapsed first, the falloff
+// mode as a name hash in the fifth word, the reach in the last one.
+gameplay::CameraShakeParams ToCameraShake(const SequenceShakeParams& params)
+{
+    gameplay::CameraShakeParams shake;
+    const float values[] = {0.0f, params.duration, params.magnitude, params.startMagnitude, 0.0f,
+                            params.falloffStartTime, params.pitch, params.yaw, params.roll,
+                            params.pitchFrequency, params.yawFrequency, params.rollFrequency, params.radius};
+    std::copy(std::begin(values), std::end(values), shake.values);
+    std::memcpy(&shake.values[4], &params.falloffMode, sizeof params.falloffMode);
+    shake.position = params.vector40;
+    shake.radius = params.value50;
+    return shake;
+}
 
 // Lasers: sly/gameplay/Lasers.*.
 LaserGroup* FindLaserGroup(uint32_t nameHash)
@@ -43,11 +121,9 @@ void LaserReset(Laser* laser) { laser->Reset(); }
 void LaserSetEnabled(Laser* laser, bool enable) { laser->SetEnabled(enable, false, false); }
 void LaserFieldSetEnabled(LaserField* field, bool enable, bool immediate) { field->SetEnabled(enable, true, immediate); }
 
-// TODO(0x000D951C EntityInteraction) interaction components live in the entity module.
 void* EntityInteractionComponent(WorldObject* entity)
 {
-    auto* e = reinterpret_cast<entity::Entity*>(entity);
-    return e ? e->GetComponent(entity::kComp_Interaction) : nullptr;
+    return entity ? entity::EntityInteraction(AsEntity(entity)) : nullptr;
 }
 uint32_t InteractionComponentId(const void* interaction)
 {
@@ -72,20 +148,38 @@ void CharacterBeginInteraction(WorldObject* character, WorldObject* partner)
     reinterpret_cast<entity::Character*>(character)->BeginInteraction(reinterpret_cast<entity::Entity*>(partner));
 }
 
-ape::ApeRefCounted* ObjectFindDescendant(ape::ApeRefCounted* object, uint32_t nameHash) { (void)object; (void)nameHash; return nullptr; }
-bool ObjectIsGeometryInstance(const ape::ApeRefCounted* object) { (void)object; return false; }
-ape::Vec3 ObjectWorldPosition(const ape::ApeRefCounted* object) { (void)object; return ape::Vec3{}; }
-ape::Matrix34 ObjectLocalTransform(const ape::ApeRefCounted* object) { (void)object; return IdentityTransform(); }
-void* ObjectVarAnimController(const ape::ApeAnimScriptObjectVar* var) { (void)var; return nullptr; }
+ape::ApeRefCounted* ObjectFindDescendant(ape::ApeRefCounted* object, uint32_t nameHash)
+{
+    return FindInHierarchy(AsSceneObject(object), nameHash);
+}
+bool ObjectIsGeometryInstance(const ape::ApeRefCounted* object)
+{
+    const ape::world::ApeObj* sceneObject = AsSceneObject(object);
+    return sceneObject && sceneObject->GetType() == ape::world::kObjType_GeomInstance;
+}
+ape::Vec3 ObjectWorldPosition(const ape::ApeRefCounted* object)
+{
+    const ape::world::ApeObj* sceneObject = AsSceneObject(object);
+    return sceneObject ? sceneObject->LocalPosition() : ape::Vec3{};
+}
+ape::Matrix34 ObjectLocalTransform(const ape::ApeRefCounted* object)
+{
+    const ape::world::ApeObj* sceneObject = AsSceneObject(object);
+    return sceneObject ? sceneObject->GetLocal() : IdentityTransform();
+}
+void* ObjectVarAnimController(const ape::ApeAnimScriptObjectVar* var) { return var->GetAnimController(); }
 void BinocucomSetObjectMaterial(void* binocucom, ape::ApeRefCounted* geometry, uint32_t material)
 {
     if (binocucom && geometry)
         static_cast<components::BinocucomComponent*>(static_cast<entity::EntityComponent*>(binocucom))->AddScanObject(geometry, material);
 }
 
-void* AnimControllerFindLayer(void* controller, int32_t layer) { (void)controller; (void)layer; return nullptr; }
-float AnimLength(const void* anim) { (void)anim; return 0.0f; }
-void AnimSetTime(void* anim, float time) { (void)anim; (void)time; }
+void* AnimControllerFindLayer(void* controller, int32_t layer)
+{
+    return static_cast<anim::AnimController*>(controller)->FindLayer(uint32_t(layer));
+}
+float AnimLength(const void* anim) { return static_cast<const anim::AnimLayer*>(anim)->Duration(); }
+void AnimSetTime(void* anim, float time) { static_cast<anim::AnimLayer*>(anim)->SetLocalTime(time); }
 void CharacterBeginAnimEdit(void* character)
 {
     static_cast<components::AnimComponent*>(character)->RefreshLayerSlots();
@@ -98,20 +192,58 @@ void CharacterEndAnimEdit(void* character)
 {
     static_cast<components::AnimComponent*>(character)->RunTimedEvents();
 }
-void EntitySetAnimElapsed(WorldObject* entity, float time, bool normalized, int32_t anim) { (void)entity; (void)time; (void)normalized; (void)anim; }
+void EntitySetAnimElapsed(WorldObject* entity, float time, bool normalized, int32_t anim)
+{
+    AsEntity(entity)->SetAnimElapsed(time, normalized, uint32_t(anim));
+}
 
-void CameraAddShake(const SequenceShakeParams& params) { (void)params; }
+void CameraAddShake(const SequenceShakeParams& params)
+{
+    if (game::FxManager* fx = game::GetFxManager())
+        fx->AddCameraShake(ToCameraShake(params));
+}
 
-void* CharacterSpecialComponent(WorldObject* character) { (void)character; return nullptr; }
-void SpecialSetDirection(void* special, const ape::Vec3& direction) { (void)special; (void)direction; }
-void SpecialSetAngle(void* special, float angle) { (void)special; (void)angle; }
-void SpecialSetEnabled(void* special, bool enabled) { (void)special; (void)enabled; }
-void CharacterSetSkipAnim(WorldObject* character, bool skip) { (void)character; (void)skip; }
+void* CharacterSpecialComponent(WorldObject* character)
+{
+    return character ? entity::EntityComponent25(AsEntity(character)) : nullptr;
+}
+void SpecialSetDirection(void* special, const ape::Vec3& direction)
+{
+    ape::Vec3& reference = AsShooting(special)->headingReference;
+    reference = {direction.x, direction.y, direction.z, reference.pad};
+}
+void SpecialSetAngle(void* special, float angle) { AsShooting(special)->maxHeading = angle; }
+void SpecialSetEnabled(void* special, bool enabled) { AsShooting(special)->lockOnAlways = enabled; }
+void CharacterSetSkipAnim(WorldObject* character, bool skip)
+{
+    constexpr int kAbility_BallRoll = 0x44;
+    constexpr uint64_t kClass_8000 = 0x8000;
+    constexpr uint32_t kComp_BallRoll = 0x2D;
+    constexpr int kState_BallRoll = 6;
+    auto* c = static_cast<entity::Character*>(AsEntity(character));
+    if (!c->AbilityUsable(kAbility_BallRoll) || (c->classBits & kClass_8000) || !c->GetComponent(kComp_BallRoll))
+        return;
+    c->SetState(0, kState_BallRoll);
+    if (auto* flags = reinterpret_cast<uint32_t*>(c->StateData(0)))
+        *flags = skip ? (*flags | 0x80000000u) : (*flags & 0x7FFFFFFFu);
+}
 
-bool EntityIsSentryLight(const WorldObject* entity) { (void)entity; return false; }
-void SentryLightSetEnabled(WorldObject* light, bool enable) { (void)light; (void)enable; }
-void SentryLightSetLocked(WorldObject* light, bool locked) { (void)light; (void)locked; }
-void FxKillEntityEffects(WorldObject* entity) { (void)entity; }
+bool EntityIsSentryLight(const WorldObject* entity)
+{
+    return entity && (AsEntity(entity)->typeBits[1] & 0x08000000u) != 0;
+}
+void SentryLightSetEnabled(WorldObject* light, bool enable) { AsSentryLight(light)->SetOn(enable); }
+void SentryLightSetLocked(WorldObject* light, bool locked)
+{
+    constexpr uint32_t kLight_Locked = 1u << 26;
+    uint32_t& flags = AsSentryLight(light)->lightFlags;
+    flags = locked ? (flags | kLight_Locked) : (flags & ~kLight_Locked);
+}
+void FxKillEntityEffects(WorldObject* entity)
+{
+    if (game::FxManager* fx = game::GetFxManager())
+        fx->KillEntityEffects(AsEntity(entity));
+}
 
 // Bodies of the PC physics world (sly/physics/PhysicsWorld.h).
 void* PhysicsFindRigidBody(const char* name)
@@ -134,113 +266,344 @@ void PhysicsRemoveRigidBody(void* body)
     if (object && object->GetWorld())
         object->GetWorld()->Remove(object);
 }
-void EntitySetCollisionDisabled(WorldObject* entity, bool disabled, int32_t index) { (void)entity; (void)disabled; (void)index; }
-void* EntityFindComponentById(WorldObject* entity, uint32_t id) { (void)entity; (void)id; return nullptr; }
-bool ComponentIsEnabled(const void* component) { (void)component; return false; }
-void ComponentSetEnabled(void* component, bool enabled) { (void)component; (void)enabled; }
-const char* EntityDebugName(WorldObject* entity) { (void)entity; return ""; }
+void EntitySetCollisionDisabled(WorldObject* entity, bool disabled, int32_t index)
+{
+    AsEntity(entity)->SetFlag80(disabled, index);
+}
+void* EntityFindComponentById(WorldObject* entity, uint32_t id)
+{
+    return entity ? AsEntity(entity)->FindComponentById(id) : nullptr;
+}
+bool ComponentIsEnabled(const void* component) { return static_cast<const entity::EntityComponent*>(component)->enabled; }
+void ComponentSetEnabled(void* component, bool enabled)
+{
+    static_cast<entity::EntityComponent*>(component)->SetOption(enabled);
+}
+const char* EntityDebugName(WorldObject* entity) { return entity ? AsEntity(entity)->GetDebugName() : ""; }
 
-CharacterCollectInfo CharacterDefCollectInfo(const WorldObject* character) { (void)character; return {}; }
-void EntitySetEnabledState(WorldObject* entity, bool enabled) { (void)entity; (void)enabled; }
-void EntitySetVisibilityDeferred(WorldObject* entity, bool visible, bool deferred) { (void)entity; (void)visible; (void)deferred; }
-int EntityChildCount(const WorldObject* entity) { (void)entity; return 0; }
-WorldObject* EntityChildAt(const WorldObject* entity, int index) { (void)entity; (void)index; return nullptr; }
-uint32_t EntityScriptState(WorldObject* entity) { (void)entity; return 0; }
-void EntitySetScriptState(WorldObject* entity, uint32_t state, bool flag) { (void)entity; (void)state; (void)flag; }
-bool EntityIsGadgetObject(const WorldObject* entity) { (void)entity; return false; }
-void GadgetObjectSetState(WorldObject* entity, uint32_t state) { (void)entity; (void)state; }
-void EntitySetNoTarget(WorldObject* entity, bool noTarget) { (void)entity; (void)noTarget; }
-void EntitySetVisible(WorldObject* entity, bool visible, bool immediate, bool children, bool components) { (void)entity; (void)visible; (void)immediate; (void)children; (void)components; }
+CharacterCollectInfo CharacterDefCollectInfo(const WorldObject* character)
+{
+    CharacterCollectInfo info;
+    if (const auto* def = static_cast<const entity::CharacterDef*>(AsEntity(character)->def)) {
+        info.values[0] = int32_t(def->collectFreezeScreen);
+        info.values[1] = int32_t(def->collectCamAnim);
+        info.values[2] = int32_t(def->itemAttachPart);
+        info.vectors[0] = def->itemAttachOffset;
+        info.vectors[1] = def->itemAttachRotation;
+    }
+    return info;
+}
+void EntitySetEnabledState(WorldObject* entity, bool enabled)
+{
+    static_cast<objects::TriggerBase*>(AsEntity(entity))->SetEnabled(enabled);
+}
+void EntitySetVisibilityDeferred(WorldObject* entity, bool visible, bool deferred)
+{
+    AsEntity(entity)->SetVisibilityDeferred(visible, deferred);
+}
+int EntityChildCount(const WorldObject* entity)
+{
+    const auto* children = entity ? AsEntity(entity)->children : nullptr;
+    return children ? int(children->Count()) : 0;
+}
+WorldObject* EntityChildAt(const WorldObject* entity, int index)
+{
+    return ToWorldObject((*AsEntity(entity)->children)[uint32_t(index)].child);
+}
+uint32_t EntityScriptState(WorldObject* entity) { return AsEntity(entity)->GetScriptStateHash(); }
+void EntitySetScriptState(WorldObject* entity, uint32_t state, bool flag)
+{
+    AsEntity(entity)->SetTimeScale(state, flag);
+}
+bool EntityIsGadgetObject(const WorldObject* entity)
+{
+    return entity && (AsEntity(entity)->typeBits[1] & 0x00080000u) != 0;
+}
+void GadgetObjectSetState(WorldObject* entity, uint32_t state)
+{
+    static_cast<entity::SoundActor*>(AsEntity(entity))->PlaySlotByName(state);
+}
+void EntitySetNoTarget(WorldObject* entity, bool noTarget)
+{
+    entity::Entity* e = AsEntity(entity);
+    const auto assign = [noTarget](auto& word, uint32_t bit) {
+        using Word = std::remove_reference_t<decltype(word)>;
+        word = Word(noTarget ? (uint32_t(word) | bit) : (uint32_t(word) & ~bit));
+    };
+    if (e->typeBits[0] & 0x04u)
+        assign(static_cast<entity::ActorEntity*>(e)->actorFlags, 1u << 30);
+    if (e->typeBits[0] & 0x20u)
+        assign(static_cast<entity::TargetableCBase*>(e)->targetFlags, 1u << 7);
+    if (e->typeBits[1] & 0x20000u)
+        assign(static_cast<entity::PushBlock*>(e)->blockFlags, 1u << 15);
+}
+void EntitySetVisible(WorldObject* entity, bool visible, bool immediate, bool children, bool components)
+{
+    AsEntity(entity)->SetVisible(visible, immediate, children, components);
+}
 
 int GameWorldAllocScreenFilter()
 {
-    // TODO: the game world's filter table; one shared record until it exists.
-    return 0;
+    // NOTE: the console does not check the queue's size (four fades).
+    if (!g_game || g_game->desaturation.count >= DesaturationQueue::kMaxFades)
+        return DesaturationQueue::kMaxFades - 1;
+    return int(g_game->desaturation.count++);
 }
-ScreenFilterFade& GameWorldScreenFilter(int index)
+DesaturationFade& GameWorldScreenFilter(int index)
 {
-    static ScreenFilterFade s_fallback;
-    (void)index;
-    return s_fallback;
+    static DesaturationFade s_noGame;
+    return g_game ? g_game->desaturation.fades[index] : s_noGame;
 }
-void EntitySetAlpha(WorldObject* entity, uint8_t alpha, bool flag) { (void)entity; (void)alpha; (void)flag; }
-bool ObjectIsLight(const ape::ApeRefCounted* object) { (void)object; return false; }
-void LightSetIntensity(ape::ApeRefCounted* light, float intensity) { (void)light; (void)intensity; }
-void LightSetColor(ape::ApeRefCounted* light, const ape::xml::Color8& color) { (void)light; (void)color; }
-void GeometrySetAlpha(ape::ApeRefCounted* geometry, uint8_t alpha, bool flag) { (void)geometry; (void)alpha; (void)flag; }
-void* GeometryFindMaterial(ape::ApeRefCounted* geometry, uint32_t materialName) { (void)geometry; (void)materialName; return nullptr; }
-void GeometrySetTint(ape::ApeRefCounted* geometry, const ape::xml::Color8& color) { (void)geometry; (void)color; }
+void EntitySetAlpha(WorldObject* entity, uint8_t alpha, bool flag)
+{
+    AsEntity(entity)->SetAlpha(alpha, flag, true, false);
+}
+bool ObjectIsLight(const ape::ApeRefCounted* object)
+{
+    const ape::world::ApeObj* sceneObject = AsSceneObject(object);
+    return sceneObject && sceneObject->GetType() == ape::world::kObjType_LightInstance;
+}
+void LightSetIntensity(ape::ApeRefCounted* light, float intensity) 
+{
+    // Stored as its square root; the renderer squares it.
+    constexpr int32_t kLightType_Local = 2;
+    auto* instance = static_cast<ape::world::ApeLightInstance*>(AsSceneObject(light));
+    const float value = std::sqrt(intensity);
+    if (instance->m_intensity == value)
+        return;
+    instance->m_intensity = value;
+    if (instance->m_lightType != kLightType_Local)
+        ape::world::MarkAllLightsChanged();
+    instance->OnBoundsChanged();
+}
+void LightSetColor(ape::ApeRefCounted* light, const ape::xml::Color8& color) 
+{
+    constexpr float kByte = 1.0f / 255.0f;
+    auto* instance = static_cast<ape::world::ApeLightInstance*>(AsSceneObject(light));
+    instance->m_color.x = color.r * kByte;
+    instance->m_color.y = color.g * kByte;
+    instance->m_color.z = color.b * kByte;
+    instance->OnBoundsChanged();
+}
+void GeometrySetAlpha(ape::ApeRefCounted* geometry, uint8_t alpha, bool flag)
+{
+    AsSceneObject(geometry)->VirtualSlot13(alpha, flag);
+}
+void* GeometryFindMaterial(ape::ApeRefCounted* geometry, uint32_t materialName)
+{
+    return FindGeomMaterial(AsSceneObject(geometry), materialName);
+}
+void GeometrySetTint(ape::ApeRefCounted* geometry, const ape::xml::Color8& color)
+{
+    auto* object = static_cast<ape::world::ApeRenderObj*>(AsSceneObject(geometry));
+    object->m_color[0] = color.r;
+    object->m_color[1] = color.g;
+    object->m_color[2] = color.b;
+    object->m_color[3] = color.a;
+}
 void* FindLiveMaterial(uint32_t nameHash) { return agl::FindLiveMaterial(nameHash); }
-void MaterialSetColor(void* material, const ape::xml::Color8& color) { (void)material; (void)color; }
-void GuiNodeSetColor(void* node, const ape::xml::Color8& color) { (void)node; (void)color; }
-void CharacterSetOverrideColor(WorldObject* character, bool active, const ape::xml::Color8& color) { (void)character; (void)active; (void)color; }
+void MaterialSetColor(void* material, const ape::xml::Color8& color) 
+{
+    constexpr float kByte = 1.0f / 255.0f;
+    float* out = static_cast<agl::AglMaterial*>(material)->color0;
+    out[0] = color.r * kByte;
+    out[1] = color.g * kByte;
+    out[2] = color.b * kByte;
+    out[3] = color.a * kByte;
+}
+void GuiNodeSetColor(void* node, const ape::xml::Color8& color)
+{
+    static_cast<ape::ApeGuiObject*>(node)->SetColor(color);
+}
+void CharacterSetOverrideColor(WorldObject* character, bool active, const ape::xml::Color8& color)
+{
+    auto* c = static_cast<entity::Character*>(AsEntity(character));
+    SetFlag(c->flags3C8, entity::Character::kFlag3C8_FadeB, active);
+    StoreColor(c->fadeColor, color);
+}
 
-void GadgetObjectSetFlag(WorldObject* entity, bool value) { (void)entity; (void)value; }
-bool EntityIsGadgetTurret(const WorldObject* entity) { (void)entity; return false; }
-void TurretAddTarget(WorldObject* turret, WorldObject* target) { (void)turret; (void)target; }
-void TurretRemoveTarget(WorldObject* turret, WorldObject* target) { (void)turret; (void)target; }
+void GadgetObjectSetFlag(WorldObject* entity, bool value)
+{
+    uint32_t& flags = static_cast<entity::SoundActor*>(AsEntity(entity))->sequenceFlags;
+    flags = value ? (flags | (1u << 29)) : (flags & ~(1u << 29));
+}
+bool EntityIsGadgetTurret(const WorldObject* entity)
+{
+    return entity && (AsEntity(entity)->typeBits[1] & 0x02000000u) != 0;
+}
+void TurretAddTarget(WorldObject* turret, WorldObject* target) { AsTurret(turret)->AddTarget(AsEntity(target)); }
+void TurretRemoveTarget(WorldObject* turret, WorldObject* target)
+{
+    AsTurret(turret)->SetOnlyTarget(AsEntity(target));
+}
 bool BinocucomIsVisible(void* binocucom)
 {
     return binocucom && static_cast<components::BinocucomComponent*>(static_cast<entity::EntityComponent*>(binocucom))->IsVisible();
 }
-void* CharacterAnimController(void* character) { (void)character; return nullptr; }
-void* ScriptObjectAnimController(ape::ApeAnimScriptInstance* instance, uint32_t varName) { (void)instance; (void)varName; return nullptr; }
-float AnimSpeed(const void* anim) { (void)anim; return 0.0f; }
+void* CharacterAnimController(void* character)
+{
+    return static_cast<components::AnimComponent*>(static_cast<entity::EntityComponent*>(character))->controller;
+}
+void* ScriptObjectAnimController(ape::ApeAnimScriptInstance* instance, uint32_t varName)
+{
+    return instance->GetObjectVarAnimController(varName);
+}
+float AnimSpeed(const void* anim) { return static_cast<const anim::AnimLayer*>(anim)->PlaybackSpeed(); }
 
-uint64_t EntityClassBits(const WorldObject* entity) { (void)entity; return 0; }
-bool EntityHasEffectOfType(const WorldObject* entity, int type) { (void)entity; (void)type; return false; }
-bool HasCurrentJob() { return false; }
-uint32_t CurrentJobName() { return 0; }
-void* GameStateFindJob(uint32_t jobName) { (void)jobName; return nullptr; }
-int JobState(void* job) { (void)job; return 0; }
+uint64_t EntityClassBits(const WorldObject* entity) { return entity ? AsEntity(entity)->classBits : 0; }
+bool EntityHasEffectOfType(const WorldObject* entity, int type)
+{
+    const entity::Entity* e = AsEntity(entity);
+    for (entity::EntityComponent* c = e->GetComponent(entity::kComp_17); c; c = e->GetComponent(entity::kComp_17, c))
+        if (static_cast<components::FxComponent*>(c)->CurrentMode() == uint32_t(type))
+            return true;
+    return false;
+}
+bool HasCurrentJob() { return CurrentJob() != nullptr; }
+uint32_t CurrentJobName()
+{
+    const auto* job = static_cast<const game::Episode*>(CurrentJob());
+    return job ? job->nameHash : 0;
+}
+void* GameStateFindJob(uint32_t jobName)
+{
+    const game::JobManager* manager = game::GetJobManager();
+    return manager ? manager->FindEpisode(jobName) : nullptr;
+}
+int JobState(void* job) { return job ? static_cast<game::Episode*>(job)->State() : 0; }
 
-CharacterRespawnInfo CharacterRespawn(const WorldObject* character) { (void)character; return {}; }
-void* GameStateCurrentSafe() { return nullptr; }
-int SafeState(void* safe) { (void)safe; return -1; }
+CharacterRespawnInfo CharacterRespawn(const WorldObject* character)
+{
+    const auto* c = static_cast<const entity::Character*>(AsEntity(character));
+    CharacterRespawnInfo info;
+    info.point = c->restoreTransform;
+    info.states[0] = c->restoreStates[0];
+    info.states[1] = c->restoreStates[1];
+    info.states[2] = c->field_282[0];
+    info.states[3] = c->field_282[1];
+    return info;
+}
+void* GameStateCurrentSafe()
+{
+    const game::JobManager* manager = game::GetJobManager();
+    return manager ? manager->CurrentEpisode() : nullptr;
+}
+int SafeState(void* safe) { return safe ? static_cast<game::Job*>(safe)->SafeState() : -1; }
 
-void HudSetPlayerHealthMeter(int player, const char* text) { (void)player; (void)text; }
-void HudShowHealthMeter(WorldObject* entity, uint32_t meter) { (void)entity; (void)meter; }
-void HudHideHealthMeter(WorldObject* entity) { (void)entity; }
-void HudSetText(void* hud, const char* text, int32_t index) { (void)hud; (void)text; (void)index; }
-void* CurrentJob() { return nullptr; }
+void HudSetPlayerHealthMeter(int /*player*/, const char* text)
+{
+    // NOTE: the HUD keeps one health meter; the player index is not used.
+    hud::RequestScreen(false, text);
+}
+void HudShowHealthMeter(WorldObject* entity, uint32_t meter) { hud::AddMeterFor(AsEntity(entity), meter); }
+void HudHideHealthMeter(WorldObject* entity) { hud::RemoveMeterOf(AsEntity(entity)); }
+void HudSetText(void* hud, const char* text, int32_t index)
+{
+    hud::SetFieldText(static_cast<hud::HudObject*>(hud), text, uint32_t(index));
+}
+void* CurrentJob()
+{
+    const game::JobManager* manager = game::GetJobManager();
+    return manager ? manager->instance : nullptr;
+}
 
-bool EntityIsInputMover(const WorldObject* entity) { (void)entity; return false; }
-void InputMoverSetPoints(WorldObject* mover, float points, bool flag) { (void)mover; (void)points; (void)flag; }
-void InputMoverReset(WorldObject* mover) { (void)mover; }
-bool EntityHasListener(const WorldObject* entity) { (void)entity; return false; }
-void DecibelMeterTrigger(WorldObject* meter) { (void)meter; }
-float EntityHealth(const WorldObject* entity) { (void)entity; return 0.0f; }
-void EntityApplyDamage(WorldObject* entity, float amount) { (void)entity; (void)amount; }
-void EntityRelease(WorldObject* entity, bool kill) { (void)entity; (void)kill; }
+bool EntityIsInputMover(const WorldObject* entity) { return entity && (AsEntity(entity)->typeBits[2] & 1u) != 0; }
+void InputMoverSetPoints(WorldObject* mover, float points, bool flag)
+{
+    static_cast<entity::ActorB17990*>(AsEntity(mover))->SetPoints(points, flag);
+}
+void InputMoverReset(WorldObject* mover) { AsEntity(mover)->ResetState(); }
+bool EntityHasListener(const WorldObject* entity) { return entity && AsEntity(entity)->listener; }
+void DecibelMeterTrigger(WorldObject* meter)
+{
+    if (auto* boss = dynamic_cast<ai::MsDecibelAI*>(AsEntity(meter)->listener))
+        boss->Start();
+}
+float EntityHealth(const WorldObject* entity)
+{
+    return static_cast<const entity::ScriptedEntity*>(AsEntity(entity))->maxHealth;
+}
+void EntityApplyDamage(WorldObject* entity, float amount)
+{
+    static_cast<entity::ScriptedEntity*>(AsEntity(entity))->Damage(amount, nullptr, 0);
+}
+void EntityRelease(WorldObject* entity, bool kill) { AsEntity(entity)->Release(kill); }
 
-void EntityApplyOverrideColor(WorldObject* entity, bool enabled, const ape::xml::Color8& color) { (void)entity; (void)enabled; (void)color; }
+void EntityApplyOverrideColor(WorldObject* entity, bool enabled, const ape::xml::Color8& color)
+{
+    entity::Entity* e = AsEntity(entity);
+    const uint32_t types = e->typeBits[0];
+    if (types & 0x08u) {
+        auto* character = static_cast<entity::Character*>(e);
+        SetFlag(character->flags3C8, entity::Character::kFlag3C8_FadeA, enabled);
+        StoreColor(character->fadeColor, color);
+    }
+    // The blinking props: on only while they live, off restarts the timer.
+    const auto flash = [&](auto* target) {
+        target->flashing = enabled && target->health > 0.0f;
+        StoreColor(target->flashFade, color);
+    };
+    const auto flashTimed = [&](auto* target) {
+        flash(target);
+        if (!enabled)
+            target->flashTime = 0.0f;
+    };
+    if (types & 0x800u)
+        flash(static_cast<entity::AlterEgoEntity*>(e));
+    if (types & 0x200u)
+        flashTimed(static_cast<entity::TargetableB*>(e));
+    if (types & 0x400u)
+        flashTimed(static_cast<entity::CompoundEntity*>(e));
+    if (types & 0x100u)
+        flashTimed(static_cast<entity::TargetableA*>(e));
+    if (e->typeBits[2] & 0x2000u) {
+        auto* vehicle = static_cast<objects::SimpleWheeledVehicle*>(e);
+        vehicle->fadeActive = enabled;
+        StoreColor(vehicle->fadeColor, color);
+    }
+}
 
 void BinocucomScanObject(void* binocucom, ape::ApeRefCounted* geometry)
 {
     if (binocucom && geometry)
         static_cast<components::BinocucomComponent*>(static_cast<entity::EntityComponent*>(binocucom))->RemoveScanObject(geometry);
 }
-void AnimSetSpeed(void* anim, float speed) { (void)anim; (void)speed; }
-bool AnimIsLooping(const void* anim) { (void)anim; return false; }
-void AnimJumpToEnd(void* anim) { (void)anim; }
-uint8_t EntityPlayerByte(const WorldObject* entity) { (void)entity; return 0; }
+void AnimSetSpeed(void* anim, float speed) { static_cast<anim::AnimLayer*>(anim)->SetPlaybackSpeed(speed); }
+bool AnimIsLooping(const void* anim)
+{
+    return (static_cast<const anim::AnimLayer*>(anim)->flags & anim::AnimLayer::kFlag_Looping) != 0;
+}
+void AnimJumpToEnd(void* anim)
+{
+    // The module's hold listener keeps a clip playing backwards on its frame.
+    static_cast<anim::AnimLayer*>(anim)->AddControlListener(anim::HoldListener());
+}
+uint8_t EntityPlayerByte(const WorldObject* entity) { return uint8_t(AsEntity(entity)->flags >> 24); }
 void GameWorldPostEvent(uint8_t player, const GameEvent& event)
 {
     if (g_game)
         g_game->RecordEvent(player, event);
 }
 
-void EntityListenerSetState(WorldObject* entity, uint32_t state, uint32_t clip, uint32_t target, float value) { (void)entity; (void)state; (void)clip; (void)target; (void)value; }
-void* EntityFindComponentOfType(WorldObject* entity, uint32_t type) { (void)entity; (void)type; return nullptr; }
-ChainComponentParams& ChainParams(void* chainComponent)
+void EntityListenerSetState(WorldObject* entity, uint32_t state, uint32_t clip, uint32_t target, float value)
 {
-    // TODO: chain components are not ported; hand out a scratch record.
-    static ChainComponentParams s_scratch;
-    (void)chainComponent;
-    return s_scratch;
+    if (auto* controller = dynamic_cast<ai::AIController*>(AsEntity(entity)->listener))
+        controller->OnScriptCommand(state, clip, target, value);
 }
-ape::Matrix34 PointInstanceTransform(const WorldObject* point) { (void)point; return IdentityTransform(); }
-void GameWorldSetPlayerSpawn(int player, const ape::Matrix34& transform) { (void)player; (void)transform; }
+void* EntityFindComponentOfType(WorldObject* entity, uint32_t type)
+{
+    return entity ? AsEntity(entity)->GetComponent(type) : nullptr;
+}
+components::ProcAnimComponent& ChainParams(void* chainComponent)
+{
+    return *static_cast<components::ProcAnimComponent*>(static_cast<entity::EntityComponent*>(chainComponent));
+}
+ape::Matrix34 PointInstanceTransform(const WorldObject* point) { return point ? AsSceneObject(point)->GetWorld() : IdentityTransform(); }
+void GameWorldSetPlayerSpawn(int player, const ape::Matrix34& transform)
+{
+    if (g_game)
+        g_game->PlacePlayer(uint32_t(player), transform);
+}
 
 ape::Matrix34 EntityWorldTransform(const WorldObject* entity)
 {
@@ -291,13 +654,9 @@ ape::Matrix34 SpawnerTransform(const void* spawner)
     return PointInstanceTransform(point);
 }
 
-// TODO(0x00451E80 Spawner::RandomFieldPoint): a random point in the box of
-// the spawner's spawn object (y cleared for flat fields); not decodable yet.
 bool SpawnerRandomFieldPoint(const void* spawner, ape::Vec3& point)
 {
-    (void)spawner;
-    (void)point;
-    return false;
+    return static_cast<const Spawner*>(spawner)->RandomSpawnPoint(point);
 }
 
 void GameRefreshCamera()
@@ -310,26 +669,60 @@ void CharacterPauseAnimLayer(void* character, uint32_t layer)
 {
     static_cast<components::AnimComponent*>(character)->StopLayer(layer);
 }
-void EntitySetAnimPaused(WorldObject* entity, uint32_t layer, bool paused) { (void)entity; (void)layer; (void)paused; }
-void* ObjectDef(const ape::ApeRefCounted* object) { (void)object; return nullptr; }
-void* FindLevelDef(uint32_t nameHash) { (void)nameHash; return nullptr; }
-int DefKind(const void* def) { (void)def; return -1; }
-void ObjectSetDef(ape::ApeRefCounted* object, void* def) { (void)object; (void)def; }
-void EntityRefreshRenderComponents(WorldObject* entity) { (void)entity; }
+void EntitySetAnimPaused(WorldObject* entity, uint32_t layer, bool paused)
+{
+    AsEntity(entity)->SetAnimPaused(layer, paused);
+}
+void* ObjectDef(const ape::ApeRefCounted* object)
+{
+    const ape::world::ApeObj* sceneObject = AsSceneObject(object);
+    return sceneObject ? sceneObject->GetDef() : nullptr;
+}
+void* FindLevelDef(uint32_t nameHash) { return ape::world::FindDef(nameHash, 0); }
+int DefKind(const void* def) { return def ? int(static_cast<const ape::world::ApeDef*>(def)->GetType()) : -1; }
+void ObjectSetDef(ape::ApeRefCounted* object, void* def) { AsSceneObject(object)->SetDef(static_cast<ape::world::ApeDef*>(def)); }
+void EntityRefreshRenderComponents(WorldObject* entity)
+{
+    // Moving eyes: their materials belong to the new geometry.
+    constexpr uint32_t kComp_ProcEyes = 0x10;
+    entity::Entity* e = AsEntity(entity);
+    for (entity::EntityComponent* c = e->GetComponent(kComp_ProcEyes); c; c = e->GetComponent(kComp_ProcEyes, c))
+        static_cast<components::ProcEyesComponent*>(c)->SwapMaterials(0);
+}
 void EntitySwapWeapon(WorldObject* entity, uint32_t component, float speed, float interval1, float interval2,
                       float angle, bool forceReset)
 {
     reinterpret_cast<entity::Entity*>(entity)->SwapWeapon(component, speed, interval1, interval2, angle, forceReset);
 }
-void TurretResetAim(WorldObject* turret) { (void)turret; }
+void TurretResetAim(WorldObject* turret) { AsTurret(turret)->ResetAim(); }
 
 void* FindEntityDefByName(uint32_t nameHash) { return nameHash ? entity::FindEntityDef(nameHash) : nullptr; }
 uint32_t EntityDefNameOf(const void* def) { return def ? static_cast<const entity::EntityDef*>(def)->nameHash : 0; }
-bool EntityHasClass2Flag(const WorldObject* entity, uint32_t mask) { (void)entity; (void)mask; return false; }
-void CharacterSwapDef(WorldObject* character, void* def, bool deferred) { (void)character; (void)def; (void)deferred; }
-void VehicleSwapDef800(WorldObject* vehicle, void* def, bool deferred) { (void)vehicle; (void)def; (void)deferred; }
-void VehicleSwapDef2000(WorldObject* vehicle, void* def, bool deferred) { (void)vehicle; (void)def; (void)deferred; }
-void CharacterResetAfterSwap(WorldObject* character) { (void)character; }
+bool EntityHasClass2Flag(const WorldObject* entity, uint32_t mask)
+{
+    return entity && (AsEntity(entity)->typeBits[2] & mask) != 0;
+}
+void CharacterSwapDef(WorldObject* character, void* def, bool deferred)
+{
+    static_cast<entity::Character*>(AsEntity(character))->SwapCharacter(static_cast<entity::EntityDef*>(def), deferred);
+}
+void VehicleSwapDef800(WorldObject* vehicle, void* def, bool /*deferred*/)
+{
+    static_cast<objects::WheeledVehicle*>(AsEntity(vehicle))
+        ->ChangeDefinition(static_cast<objects::WheeledVehicleDef*>(static_cast<entity::EntityDef*>(def)));
+}
+void VehicleSwapDef2000(WorldObject* vehicle, void* def, bool /*deferred*/)
+{
+    static_cast<objects::SimpleWheeledVehicle*>(AsEntity(vehicle))
+        ->ChangeDefinition(static_cast<objects::SimpleWheeledVehicleDef*>(static_cast<entity::EntityDef*>(def)));
+}
+void CharacterResetAfterSwap(WorldObject* character)
+{
+    entity::Entity* e = AsEntity(character);
+    e->SetState(0, 0);
+    if (entity::EntityComponent* physics = e->GetComponent00())
+        static_cast<components::PhysicsComponent*>(physics)->SetMovementMode(1);
+}
 
 WorldObject* FindCameraInstance(uint32_t nameHash)
 {
@@ -358,16 +751,19 @@ bool EntityForwardsAnimation(const WorldObject* entity)
     return (reinterpret_cast<const entity::Entity*>(entity)->flags & kEnt_ForwardAnimation) != 0;
 }
 void EntityUpdateTransform(WorldObject* entity) { reinterpret_cast<entity::Entity*>(entity)->UpdateTransform(); }
-void* EntityCarryComponent(WorldObject* entity) { (void)entity; return nullptr; }
-bool CarryCanTake(void* carry, WorldObject* entity) { (void)carry; (void)entity; return false; }
-void CarryTake(void* carry, WorldObject* entity) { (void)carry; (void)entity; }
+void* EntityCarryComponent(WorldObject* entity) { return entity ? entity::EntityCarry(AsEntity(entity)) : nullptr; }
+bool CarryCanTake(void* carry, WorldObject* entity) { return AsReceptacle(carry)->CanAccept(AsEntity(entity)); }
+void CarryTake(void* carry, WorldObject* entity) { AsReceptacle(carry)->Insert(AsEntity(entity), ape::Vec3{}, 0.0f, true); }
 
 void* FindSplineDefByName(uint32_t nameHash)
 {
     return ape::world::FindObject(nameHash, ape::world::kObjType_SplineInstance);
 }
-void SentryLightSetSpline(WorldObject* light, void* spline) { (void)light; (void)spline; }
-void SentryLightReverse(WorldObject* light) { (void)light; }
+void SentryLightSetSpline(WorldObject* light, void* spline)
+{
+    AsSentryLight(light)->SetSpline(static_cast<ape::world::ApeSplineInstance*>(static_cast<ape::world::ApeObj*>(spline)));
+}
+void SentryLightReverse(WorldObject* light) { AsSentryLight(light)->ReversePatrol(); }
 void LevelAIAddSmoke(WorldObject* owner, float radius, float duration, int32_t mode, const ape::Vec3& position)
 {
     (void)owner;   // passed on by the console but not used

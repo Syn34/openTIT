@@ -159,7 +159,7 @@
   constructor 0x00233728 and vehicle set-up 0x002331C0 / 0x0023099C-0x00232F00, Update 0x00238F78,
   PostUpdate 0x0023C168, ResetTransforms 0x002300D0 and the vehicle kit components
   (0x0023D800, 0x0023DF90, vtables 0x00B1B940/0x00B1B960).
-* SimpleWheeledVehicle: SetTransform, SetVelocity, GetRenderObject (0x0075DBB4),
+* SimpleWheeledVehicle: SetTransform, SetVelocity, GetRigidBody (0x0075DBB4),
   GetCenterOfMass (0x0075DB90), OnHitReaction.
 * CameraTrigger: occupant camera states (`CameraStateOf`, 0x0021612C), BuildCameraMode,
   DeactivateCamera and Update. The spline mode is created through `NewSplineCameraMode`

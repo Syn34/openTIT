@@ -280,9 +280,9 @@ namespace navpower::api {
 // @func 0x0060EBBC PendingStripLinkCreation::Create
 void PendingStripLinkCreation::Create() {
     NavLock lock;
-    const auto& space = reinterpret_cast<const small3::SharedRef&>(ref_8);  // same one-word slot
+    const small3::SharedRef& space = ref_8;
     r23::LinkType* link = CreateLinkStrip(space, start_C, end_24, data_40);
-    reinterpret_cast<async::TrackedState*>(block_4)->Link(reinterpret_cast<async::LinkPartner*>(link));
+    block_4->Link(link);
 }
 
 // @func 0x0060FA88 CreateLinkStripAsync
@@ -294,7 +294,7 @@ refs::RefPtr CreateLinkStripAsync(const small3::SharedRef& space, const small::V
     if (async && async->IsSimulating()) {
         auto* pending = new (r8::Memory().Allocate(sizeof(PendingStripLinkCreation), small2::g_defaultTag))
             PendingStripLinkCreation(block);
-        reinterpret_cast<small3::SharedRef&>(pending->ref_8).Assign(space);
+        pending->ref_8.InitFrom(space);
         pending->start_C[0] = start[0];
         pending->start_C[1] = start[1];
         pending->end_24[0] = end[0];
@@ -303,8 +303,7 @@ refs::RefPtr CreateLinkStripAsync(const small3::SharedRef& space, const small::V
         // NOTE: the simulator runs the handle (slot 2, Create) once the step has finished.
         async->DeferDestroy(pending);
     } else {
-        reinterpret_cast<async::TrackedState*>(block)->Link(
-            reinterpret_cast<async::LinkPartner*>(CreateLinkStrip(space, start, end, data)));
+        block->Link(CreateLinkStrip(space, start, end, data));
     }
     block->refsAndFlags_4 += refs::RefBlock::kCountUnit;
     return refs::RefPtr{block};
@@ -420,6 +419,20 @@ void StripLinkType::DrawRanges(const small3::Mat44& frame, uint32_t layerMask) c
         debugdraw::DrawCapsuleOutline(frame, start_64, jumpReach_3C, startUp, g_linkColours.stripReach);
         debugdraw::DrawCapsuleOutline(frame, end_7C, jumpReach_3C, endUp, g_linkColours.stripReach);
     }
+}
+
+// @func 0x006111E4 StripLinkType::IsOutside
+bool StripLinkType::IsOutside(const r13::PlaneRegion& view) const {
+    if (!view.enabled_0) return false;
+    const Vec3 corners[4] = {start_64.p0, start_64.p1, end_7C.p0, end_7C.p1};
+    Vec3 centre{0, 0, 0};
+    for (const Vec3& c : corners) centre = {centre.x + c.x * 0.25f, centre.y + c.y * 0.25f, centre.z + c.z * 0.25f};
+    float reachSq = 0.0f;
+    for (const Vec3& c : corners) {
+        const float dx = c.x - centre.x, dy = c.y - centre.y, dz = c.z - centre.z;
+        reachSq = std::max(reachSq, dx * dx + dy * dy + dz * dz);
+    }
+    return view.Excludes(centre, std::sqrt(reachSq) + maxSnapDist_34);
 }
 
 }  // namespace navpower::r23

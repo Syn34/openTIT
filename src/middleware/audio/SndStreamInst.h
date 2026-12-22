@@ -21,15 +21,19 @@ struct StreamInstance : hand::SoundInstance {
     hand::SoundParams params_31C;
     float channelVolume_3FC[16];      // current per-channel volume (fades toward volume_4 of 0x258)
     float channelVolumeStep_4BC[16];  // per-tick fade step (sign gives the direction)
-    StreamVoice* stream_57C;          // master voice of the stream
-    uint8_t state_584;                // 1: starting, 2: playing
-    uint8_t pad_585[0x58A - 0x585];
-    uint8_t pendingUpdate_58A;
-    // NOTE: the original keeps this byte at +0x245, inside the base layout's tail.
-    uint8_t started_245;
+    // The record is a stream handler (r13::StreamHandler); the handler's own fields are read
+    // through that view, so both views agree on them.
+    // NOTE: the original's stream pointer (+0x57C), state (+0x584), stop request (+0x58A)
+    // and started byte (+0x245).
+    r13::StreamHandler& Handler() { return *reinterpret_cast<r13::StreamHandler*>(this); }
+    const r13::StreamHandler& Handler() const { return *reinterpret_cast<const r13::StreamHandler*>(this); }
+    StreamVoice* Stream() const;
+    uint8_t State() const;    // 1: starting, 2: playing
+    uint8_t Started() const;
 
+    // Asks the stream thread to stop the stream (UpdateStreamHandler sees the request).
     // @func 0x00701084 StreamInstance::MarkPending
-    void MarkPending() { pendingUpdate_58A = 1; }
+    void MarkPending();
 };
 
 // Applies `params` to up to `maxChannels` stream channels and queues the matching tree

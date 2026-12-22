@@ -34,6 +34,10 @@ public:
             setVertexId(verticesOut[i], 0);
         }
     }
+    // The ray's entry point; rays that start inside do not hit.
+    bool castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const override;
+    int castRayBundle(const ShapeRayBundleCastInput& input, ShapeRayBundleCastOutput& output,
+                      int activeMask) const override;
     int getNumCollisionSpheres() const override { return 1; }
     const Vector4* getCollisionSpheres(Vector4* buffer) const override
     {

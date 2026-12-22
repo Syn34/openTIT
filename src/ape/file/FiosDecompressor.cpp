@@ -160,17 +160,16 @@ void EdgeZlibDecompressor::Shutdown()
     Stop();
 }
 
-// @func 0x007A67B8 EdgeZlibDecompressor::QueueSize
+// @func 0x007A67DC EdgeZlibDecompressor::QueueSize
 uint32_t EdgeZlibDecompressor::QueueSize(uint32_t elements)
 {
-    // The console's queue held one 0x80-byte descriptor per element.
-    return elements * 0x80;
+    return edgezlib::InflateQueueSize(elements);
 }
 
-// @func 0x007A67DC EdgeZlibDecompressor::TasksetContextSize
+// @func 0x007A67B8 EdgeZlibDecompressor::TasksetContextSize
 uint32_t EdgeZlibDecompressor::TasksetContextSize()
 {
-    return 0; // no SPU taskset on PC
+    return edgezlib::InflateTaskContextSaveSize();
 }
 
 // @func 0x007A6878 EdgeZlibDecompressor::AddElement
@@ -224,7 +223,7 @@ void InflateQueue::Shutdown()
     m_maxEntries = 0;
 }
 
-// @func 0x0060DDF0 edgeZlibCreateInflateTask
+// TODO(0x0060DDF0 edgeZlibCreateInflateTask)
 uint32_t InflateQueue::CreateTask()
 {
     return 0;

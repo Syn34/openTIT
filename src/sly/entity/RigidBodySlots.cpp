@@ -40,13 +40,6 @@ void ReleaseNavObstacle(void*& handle)
     handle = nullptr;
 }
 
-ape::world::ApeObj* BodyAsObject(void* body)
-{
-    // NOTE: slot 36 is declared as returning a world object, but the
-    // rigid body entities hand out their Havok body.
-    return static_cast<ape::world::ApeObj*>(body);
-}
-
 } // namespace
 
 void RigidBodyEntity::StopListeningTo(void* body)
@@ -56,8 +49,8 @@ void RigidBodyEntity::StopListeningTo(void* body)
 
 // -- RigidProp (vtable 0x00B143A8) --------------------------------------------------
 
-// @func 0x0074EF8C RigidProp::GetRenderObject
-ape::world::ApeObj* RigidProp::GetRenderObject() { return BodyAsObject(rigidBody); }
+// @func 0x0074EF8C RigidProp::GetRigidBody
+void* RigidProp::GetRigidBody() { return rigidBody; }
 
 // @func 0x0074EF70 RigidProp::GetUpVector
 ape::Vec3 RigidProp::GetUpVector() { return { field_1A0.x, field_1A0.y, field_1A0.z, 0.0f }; }
@@ -79,8 +72,8 @@ void RigidProp::Interface180Slot6(void* body) { StopListeningTo(body); }
 
 // -- CompoundEntity (vtable 0x00B14730) ----------------------------------------------
 
-// @func 0x0074F188 CompoundEntity::GetRenderObject
-ape::world::ApeObj* CompoundEntity::GetRenderObject() { return BodyAsObject(rigidBody); }
+// @func 0x0074F188 CompoundEntity::GetRigidBody
+void* CompoundEntity::GetRigidBody() { return rigidBody; }
 
 // @func 0x0074F1F4 CompoundEntity::GetUpVector
 ape::Vec3 CompoundEntity::GetUpVector() { return { 0.5f, 0.5f, 0.5f, 0.0f }; }
@@ -94,8 +87,8 @@ void CompoundEntity::Interface180Slot6(void* body) { StopListeningTo(body); }
 
 // -- AlterEgoEntity (vtable 0x00B14968) ----------------------------------------------
 
-// @func 0x0074F2DC AlterEgoEntity::GetRenderObject
-ape::world::ApeObj* AlterEgoEntity::GetRenderObject() { return BodyAsObject(rigidBody); }
+// @func 0x0074F2DC AlterEgoEntity::GetRigidBody
+void* AlterEgoEntity::GetRigidBody() { return rigidBody; }
 
 // @func 0x0074F2E4 AlterEgoEntity::Slot95
 void AlterEgoEntity::Slot95() {}
@@ -136,8 +129,8 @@ void AlterEgoEntity::Interface180Slot6(void* body) { StopListeningTo(body); }
 
 // -- TargetableA (vtable 0x00B14B98) -------------------------------------------------
 
-// @func 0x0074F460 TargetableA::GetRenderObject
-ape::world::ApeObj* TargetableA::GetRenderObject() { return BodyAsObject(rigidBody); }
+// @func 0x0074F460 TargetableA::GetRigidBody
+void* TargetableA::GetRigidBody() { return rigidBody; }
 
 // @func 0x0074F444 TargetableA::GetUpVector
 ape::Vec3 TargetableA::GetUpVector() { return { field_1A0.x, field_1A0.y, field_1A0.z, 0.0f }; }
@@ -166,8 +159,8 @@ void TargetableA::Interface180Slot6(void* body) { StopListeningTo(body); }
 
 // -- TargetableB (vtable 0x00B14DE0) -------------------------------------------------
 
-// @func 0x0074F5F4 TargetableB::GetRenderObject
-ape::world::ApeObj* TargetableB::GetRenderObject() { return BodyAsObject(rigidBody); }
+// @func 0x0074F5F4 TargetableB::GetRigidBody
+void* TargetableB::GetRigidBody() { return rigidBody; }
 
 // @func 0x0074F5C0 TargetableB::GetUpVector
 ape::Vec3 TargetableB::GetUpVector() { return { field_1A0.x, field_1A0.y, field_1A0.z, 0.0f }; }
@@ -203,8 +196,8 @@ PushBlock::~PushBlock()
     ReleaseNavObstacle(navObstacle);
 }
 
-// @func 0x007538EC PushBlock::GetRenderObject
-ape::world::ApeObj* PushBlock::GetRenderObject() { return BodyAsObject(rigidBody); }
+// @func 0x007538EC PushBlock::GetRigidBody
+void* PushBlock::GetRigidBody() { return rigidBody; }
 
 // @func 0x007538F4 PushBlock::OnHitCategory0
 void PushBlock::OnHitCategory0(EntityHitRecord& hit) { (void)hit; }
@@ -466,8 +459,8 @@ uint32_t TargetableDefC::DefSlot6() const
     }
 }
 
-// @func 0x0075862C TargetableCBase::GetRenderObject
-ape::world::ApeObj* TargetableCBase::GetRenderObject() { return BodyAsObject(rigidBody); }
+// @func 0x0075862C TargetableCBase::GetRigidBody
+void* TargetableCBase::GetRigidBody() { return rigidBody; }
 
 // @func 0x007585DC TargetableCBase::Slot41
 int TargetableCBase::Slot41() { return Def()->navType != kNavType_None ? 1 : 0; }

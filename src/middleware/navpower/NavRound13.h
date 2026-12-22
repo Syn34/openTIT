@@ -31,26 +31,9 @@ struct RecordBuffer40 {
     void Reserve(int32_t count);
 };
 
-// Object with a virtual "destroy" in vtable slot 1.
-struct Destroyable {
-    virtual void Slot0() {}
-    virtual void Destroy() = 0;
-};
-void DestroyIfSet(Destroyable* object);
 
 // Ring of nodes linked through next_14, each pointing at an entry whose field_18 is a
 // signed state: true when every entry of the ring is non-negative.
-
-// Accessor of an owner's sub-object payload (+0x24 of the object at +0x2C).
-struct Sub2C {
-    uint8_t pad_0[0x24];
-    uint8_t payload_24[1];
-};
-struct Sub2COwner {
-    uint8_t pad_0[0x2C];
-    Sub2C* sub_2C;
-    uint8_t* Payload() const;
-};
 
 void ClearWord(uint32_t* word);
 
@@ -58,14 +41,6 @@ void ClearWord(uint32_t* word);
 extern float g_maxDefaultJumpSpeed;
 
 
-
-// Pair of heap arrays released together (second one first).
-struct HeapBufferPair {
-    r8::HeapBuffer first_0;
-    uint32_t pad_C;
-    r8::HeapBuffer second_10;
-    void Release();
-};
 
 // 0x18-byte serialized record led by a swappable header.
 struct SwappableRecord18 {
@@ -113,47 +88,11 @@ struct AreaPolygon : small3::Polygon {
 // Optional convex region bounded by three planes (+0x14), active when the flag at +0 is set.
 struct PlaneRegion {
     bool enabled_0;
-    uint8_t pad_1[0x13];
+    small::Vec3 centre_4;  // sphere around the region (areas outside it are not even visited)
+    float radius_10;
     Plane planes_14[3];
     // True when the region is active and `p` lies outside it.
     bool Excludes(const small::Vec3& p, float tolerance) const;
-};
-
-// Countdown timers plus a cached speed: Tick lowers both timers by dt (clamped at zero) and
-// refreshes the speed from the owning mover (scale * |velocity|).
-struct MoverRef {
-    uint8_t pad_0[0x2BC];
-    float speedScale_2BC;
-    uint8_t pad_2C0[0x440 - 0x2C0];
-    small::Vec3 velocity_440;
-};
-struct MoverRefHolder {
-    MoverRef* mover_0;
-};
-struct CooldownState {
-    float timerA_0;
-    float timerB_4;
-    uint8_t pad_8[4];
-    float speed_C;
-    uint8_t pad_10[8];
-    MoverRefHolder* holder_18;
-    void Tick(float dt);
-};
-
-
-// Change-detecting parameter cache: Update stores a new key and bumps the serial only when
-// it differs from the cached one.
-struct ParamKey {
-    uint32_t words[4];
-    uint8_t flag_10;
-    float values_14[3];
-};
-struct ParamCache {
-    int32_t serial_0;
-    uint8_t pad_4[0x10];
-    ParamKey cached_14;
-    int32_t keySerial_34;
-    void Update(const ParamKey& key);
 };
 
 // Aligned allocation through the installed allocator callback: alignment 1 << (flags & 31)
@@ -166,20 +105,6 @@ void* AlignedAlloc(uint32_t size, uint32_t flags);
 
 // Owner of a singly linked chain of heap children (linked through +0x14, destroyed through
 // their virtual deleting destructor) and one heap array.
-struct ChainChild {
-    virtual void Slot0() {}
-    virtual void Destroy() = 0;  // deleting destructor
-    uint8_t pad_4[0x10];
-    ChainChild* next_14;
-};
-struct ChildChainOwner {
-    uint32_t pad_0;
-    r8::HeapBuffer buffer_4;
-    uint8_t pad_10[4];
-    ChainChild* first_14;
-    // delete-expression of the owner: destroys the chain and the array, then frees it.
-    static void Delete(ChildChainOwner* owner);
-};
 
 // Three heap arrays released together (last first).
 
@@ -206,24 +131,22 @@ struct CopiedWordArray : r8::BufferOwnerF2C2C0 {
     int32_t Count() const { return static_cast<int32_t>(buffer_4.count); }
 };
 
-// Collector of NavPower warnings (vtable 0x00F2C428, derived from empty base F2C440): each
-// warning is printed and the first 20 are kept as {heap copy of the text, time} entries.
-struct EmptyBaseF2C440 {
-    virtual ~EmptyBaseF2C440() = default;
-};
-struct OwnedBlockArray : EmptyBaseF2C440 {
+// Collector of NavPower warnings (vtable 0x00F2C428), the default error sink: each warning is
+// printed and the first 20 are kept as {heap copy of the text, time} entries.
+struct WarningLog : small3::TextSink {
     struct Entry {
         void* block;  // heap copy of the warning text (char*)
-        float time;   // NOTE: NavSystem +0x1C when the warning came in
+        float time;   // system time when the warning came in
     };
     r8::HeapBuffer entries_4;  // Entry elements
-    ~OwnedBlockArray() override;
-    virtual void Warn(const char* text);  // slot 0 (the destructor follows it in the original)
+    ~WarningLog() override;
+    void Write(const char* text, int length) override;
     // Grows the storage to `capacity` entries (texts move along).
     void Reserve(uint32_t capacity);
     // Appends a copy of `entry` (its text is duplicated).
     void PushBack(const Entry& entry);
 };
+WarningLog* NewWarningLog();
 
 // Index (>= 2) of the point farthest from the line through points[0] and points[1];
 // 0 when there are only two points.
@@ -248,32 +171,5 @@ struct MoverReplayMaps : EmptyBaseF2C750 {
 bool IsSupportedResourceVersion(bool foreignOrder, const r8::SwappableHeader2& header);
 
 
-// Behaviour whose origin comes from a virtual query (slot 7) instead of a stored field.
-struct VirtualOriginBehavior {
-    virtual ~VirtualOriginBehavior() = default;
-    virtual small::Vec3 Origin() const = 0;
-    r8::MotionAgent* agent_4 = nullptr;
-    void TransformAtOrigin(small3::Mat44& out) const;
-};
-
-// Behaviour that filters objects with its owner's agent rules (vtable 0x00F2C8D8 slot 10).
-struct AgentRuleBehavior {
-    const r8::AgentHolder* holder_4;
-    bool Accepts(const small3::Filterable& o) const;
-};
-
-// Small helper object (vtable 0x00F2C950) created on demand at owner +0x60.
-// NOTE: its two words are only ever zero-initialised here.
-struct LazyPairF2C950 : small::Base00F2C960 {
-    uint32_t field_4 = 0;
-    uint32_t field_8 = 0;
-    static void operator delete(void* p) { small::FreeNavObject(p); }
-};
-struct LazyPairOwner {
-    uint8_t pad_0[0x60];
-    LazyPairF2C950* pair_60;
-};
-// Creates the owner's helper object the first time it is needed; null owners are ignored.
-void EnsureLazyPair(LazyPairOwner* owner);
 
 }  // namespace navpower::r13

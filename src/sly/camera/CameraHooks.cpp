@@ -1,4 +1,4 @@
-// openTIT - Stubs for the calls the camera code makes into unported systems.
+// openTIT - What the camera code asks of other systems (see CameraHooks.h).
 #include "sly/camera/CameraHooks.h"
 #include "sly/game/AppRuntime.h"
 #include "sly/game/SlyGame.h"
@@ -19,15 +19,21 @@
 #include "sly/objects/WheeledVehicle.h"
 #include "sly/objects/VehicleKit.h"
 #include "sly/objects/VehiclePhysics.h"
+#include "agl/AglDisplay.h"
+#include "agl/AglPostProc.h"
+#include "ape/level/ApeLevelDef.h"
+#include "sly/anim/AnimController.h"
+#include "sly/anim/AnimLayer.h"
+#include "sly/entity/PhysicsHooks.h"
+#include "sly/game/goals/Goal.h"
+#include "sly/game/goals/JobManager.h"
 
 namespace sly {
 namespace camera {
 
-// Entity virtual slot 19; forward once Entity declares it.
-const char* EntityName(entity::Entity* entity) { (void)entity; return "<none>"; }
-// Entity virtual slot 39; forward once Entity declares it.
-ape::Vec3 EntityFocusPoint(entity::Entity* entity) { (void)entity; return {}; }
-void EntitySetWorldTransform(entity::Entity* entity, const ape::Matrix34& transform) { (void)entity; (void)transform; }
+const char* EntityName(entity::Entity* entity) { return entity->GetDebugName(); }
+ape::Vec3 EntityFocusPoint(entity::Entity* entity) { return entity->GetLocatorPosition(nullptr); }
+void EntitySetWorldTransform(entity::Entity* entity, const ape::Matrix34& transform) { entity->SetTransform(transform); }
 ape::Vec3 SpotlightCameraOffset(entity::Entity* spotlight)
 {
     return static_cast<entity::SearchlightActor*>(spotlight)->CameraOffset();
@@ -36,7 +42,7 @@ ape::Vec4 SpotlightCameraRotation(entity::Entity* spotlight)
 {
     return static_cast<entity::SearchlightActor*>(spotlight)->Field150();
 }
-bool IsCharacterEntity(const entity::Entity* entity) { (void)entity; return false; }
+bool IsCharacterEntity(const entity::Entity* entity) { return (entity->typeBits[0] & (1u << 3)) != 0; }
 // The entity's copy of the definition's registry word (+0xC8) carries the
 // vehicle bit.
 bool IsVehicleEntity(const entity::Entity* entity)
@@ -48,8 +54,15 @@ static const objects::VehicleDef* VehicleDefOf(entity::Entity* vehicle)
 {
     return static_cast<const objects::VehicleDef*>(vehicle->def);
 }
-bool Component03Flag31(entity::Entity* entity) { (void)entity; return false; }
-const CameraSettings* CharacterCameraSettings(entity::Entity* character) { (void)character; return nullptr; }
+bool Component03Flag31(entity::Entity* entity)
+{
+    entity::EntityComponent* combat = entity::EntityComponent03(entity);
+    return combat && entity::Component03Busy(combat);
+}
+const CameraSettings* CharacterCameraSettings(entity::Entity* character)
+{
+    return &static_cast<const entity::CharacterDef*>(character->def)->cameraBlock.settings;
+}
 const CameraSettings* VehicleCameraSettings(entity::Entity* vehicle)
 {
     return &VehicleDefOf(vehicle)->camera.follow;
@@ -59,22 +72,35 @@ const OrthoCameraDesc* VehicleOrthoCamera(entity::Entity* vehicle)
     return &VehicleDefOf(vehicle)->camera.ortho;
 }
 
-float CameraInstanceFov(ape::world::ApeObj* camera) { (void)camera; return 0.0f; }
+float CameraInstanceFov(ape::world::ApeObj* camera) { return static_cast<ape::world::ApeCameraInstance*>(camera)->m_fov; }
 
 void QueueEntityTransformCallback(entity::Entity* entity)
 {
     entity::GameWorldQueueCallback(0, &entity::QueuedUpdateTransform, entity, entity);
 }
 
-void DeleteAnimController(void* controller) { (void)controller; }
-void AnimControllerUpdate(void* controller, float dt) { (void)controller; (void)dt; }
-void AnimControllerStopAll(void* controller) { (void)controller; }
-void AnimPrepareClip(void* controller, uint32_t clip) { (void)controller; (void)clip; }
-void AnimStartClip(float blend, void* controller, void* clip, bool loop) { (void)blend; (void)controller; (void)clip; (void)loop; }
-void AnimCrossfadeClip(float blend, void* playing, void* clip, bool loop) { (void)blend; (void)playing; (void)clip; (void)loop; }
-bool AnimReachedEnd(void* playing) { (void)playing; return false; }
+void DeleteAnimController(void* controller) { delete static_cast<anim::AnimController*>(controller); }
+void AnimControllerUpdate(void* controller, float dt) { static_cast<anim::AnimController*>(controller)->UpdateLayers(dt); }
+void AnimControllerStopAll(void* controller) { static_cast<anim::AnimController*>(controller)->RemoveClipControls(nullptr); }
+void AnimPrepareClip(void* controller, uint32_t clip) { static_cast<anim::AnimController*>(controller)->SetSkeleton(clip, true, true); }
+void AnimStartClip(float blend, void* controller, void* clip, bool loop)
+{
+    static_cast<anim::AnimController*>(controller)->Play(static_cast<anim::HkaAnimationBinding*>(clip), 1.0f, blend, 0.0f, loop, 0, 0, 0);
+}
+void AnimCrossfadeClip(float blend, void* playing, void* clip, bool loop)
+{
+    static_cast<anim::AnimLayer*>(playing)->Play(static_cast<anim::HkaAnimationBinding*>(clip), 1.0f, blend, 0.0f, loop, 0, 0);
+}
+bool AnimReachedEnd(void* playing) { return static_cast<anim::AnimLayer*>(playing)->IsDone(false); }
 
-void ResetObjectPivot(ape::world::ApeObj* object) { (void)object; }
+void ResetObjectPivot(ape::world::ApeObj* object)
+{
+    if (object->m_pivot == &ape::world::kWorldIdentity)
+        return;
+    // The pivot belongs to the object's animation controller.
+    *const_cast<ape::Matrix34*>(object->m_pivot) = ape::world::kWorldIdentity;
+    object->MarkDirty();
+}
 
 // The chase camera block of the definition. Its layout matches the struct
 // the camera reads (objects::VehicleChaseCameraDesc mirrors it field by field).
@@ -181,7 +207,17 @@ void HavokRemoveReference(void* object)
     if (object)
         AsObject(object)->RemoveReference();
 }
-bool EntityCollisionFilter(entity::Entity* entity, uint32_t& filter) { (void)entity; (void)filter; return false; }
+bool EntityCollisionFilter(entity::Entity* entity, uint32_t& filter)
+{
+    constexpr uint32_t kType_VehicleBodies = (1u << 11) | (1u << 13);   // NOTE: the two vehicle kinds with a body
+    if (!IsCharacterEntity(entity) && !(entity->typeBits[2] & kType_VehicleBodies))
+        return false;
+    void* body = entity->GetRigidBody();
+    if (!body)
+        return false;
+    filter = entity::RigidBodyFilterInfo(body);
+    return true;
+}
 void SetEntityCollisionFilter(void* entity, uint32_t filter)
 {
     if (entity)
@@ -192,7 +228,11 @@ void SetPhantomCollisionFilter(void* phantom, uint32_t filter)
     if (phantom)
         AsObject(phantom)->SetFilterInfo(filter);
 }
-uint32_t CharacterCollisionGroup(entity::Entity* entity) { (void)entity; return 0; }
+uint32_t CharacterCollisionGroup(entity::Entity* entity)
+{
+    void* body = entity->GetRigidBody();
+    return body ? entity::RigidBodyFilterInfo(body) >> 16 : 0;
+}
 void* CreateProbeLink(void* bodyA, const ape::Vec3& pivotA, void* bodyB, const ape::Vec3& pivotB)
 {
     physics::Body* a = bodyA ? AsObject(bodyA)->AsBody() : nullptr;
@@ -216,21 +256,29 @@ void ReleaseProbeLink(void* link)
 
 void SetDofEffectParams(agl::AglPostProcEffect* effect, float focus, float range, float blend, uint8_t iterations)
 {
-    (void)effect; (void)focus; (void)range; (void)blend; (void)iterations;
+    auto* dof = static_cast<agl::AglDofBase*>(effect);
+    dof->focusDistance = focus;
+    dof->focusRange = range;
+    dof->intensity = blend;
+    dof->quality = iterations;
 }
 void SetFilterEffectParams(agl::AglPostProcEffect* effect, float blend, const uint8_t color[4])
 {
-    (void)effect; (void)blend; (void)color;
+    auto* filter = static_cast<agl::AglDesaturationBase*>(effect);
+    filter->amount = blend;
+    for (int i = 0; i < 3; ++i)
+        filter->color[i] = float(color[i]);
 }
-bool BinocucomForcesDof() { return false; }
-bool WorldForcesDof() { return false; }
-float ScreenWidth() { return 1280.0f; }
-float ScreenHeight() { return 720.0f; }
+bool LevelForcesDof() { return g_game && g_game->levelDef && g_game->levelDef->dofEnable; }
+bool WorldForcesDof() { return g_game && g_game->dof.active; }
+float ScreenWidth() { return float(agl::GetDisplaySettings().width); }
+float ScreenHeight() { return float(agl::GetDisplaySettings().height); }
+// Nothing on the console sets a safe area either.
 float SafeAreaWidth() { return -1.0f; }
 float SafeAreaHeight() { return -1.0f; }
-bool IsDisplay4x3() { return false; }
+bool IsDisplay4x3() { return IsSdHudLayout(); }
 
-agl::AglRenderTarget* MainRenderTarget() { return nullptr; }
+agl::AglRenderTarget* MainRenderTarget() { return g_game ? g_game->mainView : nullptr; }
 void* PlayerPad(entity::Entity* entity)
 {
     if (!entity || !g_game)
@@ -258,8 +306,13 @@ bool PadButtonPressed(void* pad, uint32_t mask)
     return (player->inputFlags & player->inputMask & mask) != 0;
 }
 
-bool IsGameTimeFrozen() { return false; }
-bool IsShooterSplineForcedToEnd() { return false; }
+bool IsGameTimeFrozen() { return entity::IsGameTimeFrozen(); }
+bool IsShooterSplineForcedToEnd()
+{
+    constexpr uint32_t kGoal_ShooterOver = 0x17538BF3u;   // NOTE: name unknown
+    const game::JobManager* jobs = game::GetJobManager();
+    return jobs && jobs->trackedGoal && jobs->trackedGoal->nameHash == kGoal_ShooterOver;
+}
 
 // NOTE: the console call also passes a segment count (8) and a second
 // colour; the engine's spline debug drawing is compiled out.

@@ -18,18 +18,11 @@ namespace navpower::r26 {
 // are spread over (a new member joins the smaller one).
 // NOTE: reached from the Mover constructor as agent->+0xBC->+0x10.
 
-// Path corners as the planner reports them (space local) and as the client gets them
-// (world space, with counted references to the link and the area).
-struct CornerLink {  // custom link crossed at a corner
-    uint8_t pad_0[0x2C];
-    uint32_t flags_2C;              // bits 27..28: link direction mode (1 = one way)
-    refs::ObjectWithBlock* object_30;
-};
 struct LocalCorner {
     small::Vec3 position_0;
     uint8_t flag_C;
     int32_t kind_10;                // 1 and 2 are link corners
-    const CornerLink* link_14;
+    const r23::LinkHalf* link_14;
     spaces::Trackable* area_18;
 };
 struct WorldCorner {

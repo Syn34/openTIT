@@ -32,7 +32,29 @@ struct NavObstacleDesc {
     ape::Matrix34 transform;
     ape::Vec3 extents;
     const char* name = nullptr;   // debug name (the owner's name)
-    uint32_t mask = 0xFFFF;       // NOTE: obstacle filter mask; meaning of the bits unknown
+    uint32_t mask = 0xFFFF;       // blockage flags of the obstacle
+};
+
+struct NavJumpLink;
+
+// A jump link to create (the NavPower link record 0x00010B18 fills in).
+struct NavJumpLinkDesc {
+    ape::Vec3 points[4]{};        // point link: start, end; strip link: start edge a -> b
+                                  // (points 0, 1) and end edge (points 2, 3) as spline ends
+    int count = 2;                // 2 = point link, 4 = strip link
+    bool platform = false;        // platform link (link type 1)
+    uint32_t users = 0;           // NavJumpLinkUsers bits
+    float maxSnapDist = 0.0f;
+    float useDist = 0.0f;         // may/must be used within this distance
+    NavJumpLink* owner = nullptr; // handed back by path queries
+};
+// Who may use a link (matched against AIController::NavFilter).
+enum NavJumpLinkUsers : uint32_t {
+    kNavUser_Heavy = 1,
+    kNavUser_Light = 2,
+    kNavUser_Boss = 4,
+    kNavUser_Player = 8,
+    kNavUser_Compass = 16,
 };
 
 class NavPowerInterface {
@@ -58,24 +80,24 @@ public:
         return nullptr;
     }
     virtual void DestroyObstacle(NavObstacleHandle handle) { (void)handle; }
-    // Jump links (0x0060EABC releases one) and the loaded graph (0x0067738C
-    // unloads it).
-    virtual void ReleaseJumpLink(void* link) { (void)link; }
-    // A jump link through `count` points: two (the ends of a point link) or
-    // four (both ends of the two splines of a strip link) (0x0060F9E0 /
-    // 0x0060FE80, handle kept with 0x0062FF90).
-    virtual void* CreateJumpLink(const ape::Vec3* points, int count)
+    // Jump links: 0x0060F9E0 / 0x0060FE80 create a point or a strip link (the
+    // returned handle is kept with 0x0062FF90), 0x0060EABC takes one down.
+    virtual void* CreateJumpLink(const NavJumpLinkDesc& desc)
     {
-        (void)points; (void)count;
+        (void)desc;
         return nullptr;
     }
-    virtual void UnloadGraph() {}
+    virtual void ReleaseJumpLink(void* link) { (void)link; }
+    // Takes the loaded graph image down again (0x0067738C).
+    virtual void UnloadGraph(void* data) { (void)data; }
     // Brings the NavPower world up in a memory arena of `arenaSize` bytes
     // (0x0067B670 and the system initialisers 0x0067C3DC, 0x0067D190,
     // 0x0062CAB4, 0x006CAD10, 0x00685A9C, 0x0067BF74) and takes it down
     // again (0x0067BE20, 0x0067BCD4).
     virtual void StartWorld(void* arena, size_t arenaSize) { (void)arena; (void)arenaSize; }
     virtual void StopWorld() {}
+    // Advances the world by `dt` seconds (0x0067C8B8, asynchronously).
+    virtual void Simulate(float dt) { (void)dt; }
 };
 
 NavPowerInterface& NavPower();
@@ -146,8 +168,7 @@ void ResolveJumpLinkObjects(NavManager& nav);
 // its second edge from the spline's first child. Nothing happens on reload or
 // without a nav manager.
 void AssociateNavJumpLink(ape::setting::Setting* setting, const char* splineName, bool reload);
-// One update (0x000104C8). NOTE: the console first calls 0x0067C8B8 on the
-// tracker; its result is not used.
+// One update (0x000104C8): steps the NavPower world, then follows the player.
 void UpdatePlayerNavTracker(PlayerNavTracker& tracker, const ape::Vec3* playerPosition, float dt);
 
 // Level reset: drops every jump link and obstacle and unloads the graph

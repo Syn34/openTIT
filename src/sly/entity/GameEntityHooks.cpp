@@ -1,10 +1,15 @@
-// openTIT - Stubs for GameEntityHooks.h.
+// openTIT - Calls of the entity classes into the systems around them (see GameEntityHooks.h).
 #include "sly/game/AudioVoices.h"
 #include "sly/entity/GameEntityHooks.h"
 #include "sly/entity/Character.h"
 
+#include "ape/anim/ApeAnimScript.h"
+#include "ape/core/ApeString.h"
+#include "sly/game/SlyGameStateData.h"
+
 #include <cstdlib>
 
+#include "sly/components/Components.h"
 #include "sly/components/DeferredReleases.h"
 #include "sly/components/FxComponent.h"
 #include "sly/components/ProjectorComponent.h"
@@ -17,19 +22,31 @@
 namespace sly {
 namespace entity {
 
-void EntityShutdown(Entity* entity) { (void)entity; }
-void DetachAnimScript(void* script) { (void)script; }
-// TODO(0x002B7704)
-void InteractionFinish(EntityComponent* interaction) { (void)interaction; }
-void OrphanAndReleaseAnimScript(void* script) { (void)script; }
-void SetAnimScriptPaused(void* script, bool paused) { (void)script; (void)paused; }
-ape::world::ApeObj* ComponentRenderObject(EntityComponent* component) { (void)component; return nullptr; }
+void EntityShutdown(Entity* entity) { entity->Stop(); }
+
+// The script runs on by itself and goes away once it is finished.
+void DetachAnimScript(void* script)
+{
+    static_cast<ape::ApeAnimScriptInstance*>(script)->SetRemoveWhenFinished(true);
+}
+void InteractionFinish(EntityComponent* interaction) { static_cast<InteractionComponent*>(interaction)->Stop(); }
+void OrphanAndReleaseAnimScript(void* script)
+{
+    auto* instance = static_cast<ape::ApeAnimScriptInstance*>(script);
+    instance->SetRemoveWhenFinished(true);
+    instance->SetKeepAlive(false);
+    ape::ApeAnimScriptInstance::DestroyInstance(instance);
+}
+void SetAnimScriptPaused(void* script, bool paused)
+{
+    static_cast<ape::ApeAnimScriptInstance*>(script)->SetActive(!paused);
+}
 bool MinigameFlag30()
 {
     const gameplay::Minigame* minigame = g_game ? g_game->minigame : nullptr;
     return minigame && (minigame->runFlags & gameplay::Minigame::kRun_Started);
 }
-GameCamera* MainGameCamera() { return nullptr; }
+GameCamera* MainGameCamera() { return g_game ? g_game->camera : nullptr; }
 uint32_t CharacterDefWord3D4(const EntityDef* def)
 {
     return static_cast<const CharacterDef*>(def)->disguise.episode;
@@ -42,7 +59,10 @@ void FxSetMode(EntityComponent* fx, uint32_t mode)
 {
     static_cast<components::FxComponent*>(fx)->SetMode(mode);
 }
-void SetComponentWord1C(EntityComponent* component, uint32_t value) { (void)component; (void)value; }
+void SetComponentWord1C(EntityComponent* component, uint32_t value)
+{
+    static_cast<components::AnimMapComponent*>(component)->animSet = value;
+}
 // The attached entities are trigger volumes (TriggerBase slot 76 / the
 // occupant list).
 void TriggerSetEnabled(Entity* trigger, bool enabled)
@@ -66,7 +86,11 @@ audio::VoiceId PlayEntitySound(audio::SoundName* sound, const ape::Vec3* positio
                             nullptr, nullptr, nullptr);
 }
 
-void DequeueEntityTransformCallback(Entity* entity) { (void)entity; }
+void DequeueEntityTransformCallback(Entity* entity)
+{
+    if (g_game)
+        g_game->RemoveCallback(0, entity, entity);
+}
 // The Havok heap is the host heap on the PC.
 void* HavokAlloc(uint32_t bytes) { return std::malloc(bytes ? bytes : 1); }
 void HavokFree(void* data, uint32_t bytes)
@@ -191,8 +215,29 @@ void QueueObjectRenderRefresh(ape::world::ApeObj* object, bool recurse)
     hud::HudQueueObjectDraw2(object, recurse);
 }
 
-uint32_t GameWorldCurrentLevel() { return 0; }
-void GameWorldRequestTravel(const TravelRequest& request) { (void)request; }
+uint32_t GameWorldCurrentLevel() { return g_game ? g_game->pendingLevelHash : 0; }
+
+// The travel sub state (SlyGameStates.cpp, UpdateTravel) carries the trip out.
+void GameWorldRequestTravel(const TravelRequest& request)
+{
+    if (!g_game)
+        return;
+    g_game->ChangeState(1, 7);
+    auto* data = reinterpret_cast<TravelDialogData*>(g_game->StateData(1));
+    if (!data)
+        return;
+    data->spawnSlot = static_cast<uint32_t>(request.player);
+    data->level = request.level;
+    data->respawnPoint = request.respawnPoint;
+    data->objectName = request.destObj;
+    data->spawnObject = request.destObject;
+    data->keepCharacterName = request.keepCharacterName;
+    if (request.destControllable)
+        ape::StrNCopy(data->levelName, request.destControllable, 0x40);
+    else
+        data->levelName[0] = '\0';
+    data->interaction = static_cast<InteractionComponent*>(request.interaction);
+}
 void InteractionSetActive(EntityComponent* interaction, bool active)
 {
     static_cast<InteractionComponent*>(interaction)->SetMarkerVisible(active);

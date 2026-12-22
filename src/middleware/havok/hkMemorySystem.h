@@ -5,11 +5,12 @@
 #include <cstdint>
 #include <memory>
 
+#include "middleware/havok/hkMemory.h"
 #include "middleware/havok/hkSmallVirtuals.h"
 
 namespace hk {
 
-class MemoryRouter;
+class Ostream;
 
 using Result = int; // hkResult: 0 = success, 1 = failure
 constexpr Result kSuccess = 0;
@@ -29,14 +30,6 @@ public:
     virtual Result walkMemory(MemoryWalkCallback callback, void* param) = 0;
     // Bytes currently taken from the system (used + cached free memory).
     virtual std::uint32_t getApproxTotalAllocated() const = 0;
-};
-
-// Heap allocators that keep per-thread caches (hkThreadMemory) implement this so a
-// garbage collection can hand the cached blocks back to the shared heap.
-class ThreadCachingAllocator {
-public:
-    virtual ~ThreadCachingAllocator() = default;
-    virtual void releaseCachedMemory() = 0;
 };
 
 class MemorySystem {
@@ -63,6 +56,11 @@ public:
     // Whether the heap could hand out `numBytes` more in total (a system without a soft
     // limit always can).
     virtual bool heapCanAllocTotal(int numBytes) { (void)numBytes; return true; }
+
+    // Totals of everything the system manages.
+    virtual void getMemoryStatistics(MemoryStatistics& stats) { stats = MemoryStatistics(); }
+    // Prints an overview of the heaps' usage.
+    virtual void printStatistics(Ostream& out) const { (void)out; }
 
     // The process-wide memory system (hkMemorySystem::s_instance).
     static MemorySystem& getInstance();
@@ -100,8 +98,14 @@ public:
     void garbageCollectThread(MemoryRouter& router) override;
     void garbageCollectShared() override;
     bool solverCanAllocSingleBlock(int numBytes) const;
+    // The heap's figures, less what sits unused in the per-thread caches.
+    void getMemoryStatistics(MemoryStatistics& stats) override;
+    void printStatistics(Ostream& out) const override;
 
 private:
+    // Bytes held in the free lists of the attached thread caches (0 without caching).
+    std::int64_t threadCachedBytes() const;
+
     struct State;
     MemoryAllocator* m_system = nullptr;
     MemoryAllocator* m_heap = nullptr;

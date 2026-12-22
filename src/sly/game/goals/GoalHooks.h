@@ -1,9 +1,7 @@
-// openTIT - Calls from the goal module into systems that are not ported yet
-// (job manager internals, sequence streaming, HUD objects, lasers, entity
-// virtual slots, the game world's minigame slot).
-//
-// GoalHooks.cpp holds TODO stubs with safe defaults. Each declaration names
-// the console function or member it stands for.
+// openTIT - Calls from the goal module into the systems around it (job
+// manager, sequence streaming, HUD objects, lasers, entities, the game
+// world's minigame slot). Each names the console function or member it
+// stands for.
 #pragma once
 
 #include <cstddef>
@@ -16,12 +14,13 @@ namespace ape { class ApeAnimScriptInstance; }
 namespace sly {
 
 class SlyGame;
+struct GamePlayer;
 namespace gameplay { class Minigame; }
 
 namespace goals {
 
 class Goal;
-class Job;
+using Job = GamePlayer;
 struct GoalScriptBinding;
 
 // ---------------------------------------------------------------------------
@@ -131,11 +130,13 @@ const void* PlayerPad(int player);
 uint32_t PadButtonsDown(const void* pad);
 // 0x0045B160: stick axis value (0-3) of a pad, -1..1.
 float PadStickAxis(const void* pad, int axis);
-// Binocucom power level (global 0x010592EC).
+// Binocucom power level (global 0x010592EC, the players' power).
 float BinocucomPowerLevel();
-// Builds a waypoint marker for an entity and appends it (0x0075EBFC).
-// NOTE: the marker contents are built on the stack and not decoded.
-void GoalAddEntityMarker(struct GoalMarkerList* list, void* entity);
+// Builds an untinted radar marker for an entity and appends it (0x0075EBFC):
+// its offset from the entity, the GoalMarker::kind, the marker definition
+// (GoalMarker::field_28) and the option bits (flags78; bit 31 is added).
+struct GoalMarker& GoalAddEntityMarker(struct GoalMarkerList* list, void* entity, const ape::Vec3& offset,
+                                       uint32_t kind, uint32_t markerDef, uint32_t flags78);
 // 0x000D6A28 for goal targets.
 void* GoalFindEntity(uint32_t name);
 // 0x000DB290: descendant of an entity by name (null if none).
@@ -198,12 +199,12 @@ void* JobOwnerCharacter(const Job* job);
 void* CharacterBinocucom(void* character);
 // 0x002A6044: the binocucom view is up.
 bool BinocucomViewUp(void* binocucom);
-// Binocucom +0xFC: the photo filter in use.
+// Binocucom +0xFC: the view point its owner is moved to.
 void BinocucomSetPhotoFilter(void* binocucom, void* filter);
 // Binocucom +0xF4 bit 11, set while a photo goal asks for it.
 void BinocucomSetPhotoFlag(void* binocucom, bool on);
-// Photo filter table (sorted map at +0x10 of the object at 0x00F8F154);
-// null if there is no filter of that name.
+// Point instance of the level (sorted map 0x00F8F154 +0x10) the owner is
+// moved to when a photo goal opens the binocucom; null if there is none.
 void* FindPhotoFilter(uint32_t name);
 // Character byte +0x2C7 bit 6. NOTE: meaning unknown (photo goals set it
 // while active).
@@ -217,7 +218,7 @@ void CharacterInputMapSetBit(void* character, uint32_t bit);
 ape::Matrix34 GoalEntityBoneTransform(void* entity, uint32_t bone);
 
 // ---------------------------------------------------------------------------
-// HUD (0x003568E0 HudFind and friends, sly/game HUD module, not ported)
+// HUD (0x003568E0 HudFind and friends)
 // ---------------------------------------------------------------------------
 void* HudFind(uint32_t name);                         // 0x003568E0
 bool HudIsShown(const void* hudObject);               // +0x18C bit 30
@@ -260,13 +261,11 @@ void GoalAwardTrophy(uint32_t name);
 gameplay::Minigame* CreateMinigame(MinigameKind kind, SlyGame* game, const void* config,
                                    Goal* owner);
 
-} // namespace goals
-} // namespace sly
+// Marker option bits 23 / 22 from the goal's field_8B4 / field_8B5.
+uint32_t GoalMarkerBits(const Goal& goal);
 
-namespace sly {
-namespace goals {
-// Object of the level's named object table (sorted map at +0x10 of the
-// object at 0x00F8F154; the photo filters live there too), or null.
+// Point instance of the loaded level by name (sorted map 0x00F8F154 +0x10),
+// or null.
 void* FindLevelTableObject(uint32_t name);
 // 0x0029F428 on the targeting component of the game world's player
 // character (+0x1078, 0x000D949C). NOTE: meaning unknown; the hunt goal

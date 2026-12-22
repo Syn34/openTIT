@@ -91,7 +91,7 @@ public:
     // with its constraints and user properties.
     bool Release(bool kill) override;
     // Slot 36: the field's Havok object (+0x1B0). NOTE: see NOTES on slot 36.
-    ape::world::ApeObj* GetRenderObject() override;
+    void* GetRigidBody() override;
     // Physics impacts are ignored; any other accepted hit trips the field.
     void OnHitCategory0(EntityHitRecord& hit) override;
     void OnHitCategory1(EntityHitRecord& hit) override;

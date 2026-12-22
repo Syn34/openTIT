@@ -2,8 +2,13 @@
 #include "middleware/havok/hkMeshShapes.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <new>
+#include <utility>
+
+#include "middleware/havok/hkForwarders.h"
+#include "middleware/havok/hkInterfaceDtors.h"
 
 namespace hk {
 
@@ -26,6 +31,21 @@ bool isDegenerateTriangle(const Vector4& a, const Vector4& b, const Vector4& c, 
 }
 
 namespace {
+Aabb emptyAabb()
+{
+    const float big = 3.40282e38f;
+    Aabb box;
+    box.min = {big, big, big, big};
+    box.max = {-big, -big, -big, -big};
+    return box;
+}
+
+void includePoint(Aabb& box, const Vector4& p)
+{
+    box.min = {std::min(box.min.x, p.x), std::min(box.min.y, p.y), std::min(box.min.z, p.z), std::min(box.min.w, p.w)};
+    box.max = {std::max(box.max.x, p.x), std::max(box.max.y, p.y), std::max(box.max.z, p.z), std::max(box.max.w, p.w)};
+}
+
 TriangleShape* newTriangle(ShapeBuffer& buffer)
 {
     static_assert(sizeof(TriangleShape) <= sizeof(ShapeBuffer), "triangle must fit the shape buffer");
@@ -51,6 +71,18 @@ ShapeKey SimpleMeshShape::firstValidFrom(int index) const
             return ShapeKey(i);
     }
     return kInvalidShapeKey;
+}
+
+// @func 0x00894E88 hkpSimpleMeshShape::getAabb
+void SimpleMeshShape::getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const
+{
+    out = emptyAabb();
+    for (int i = 0; i < m_numVertices; ++i)
+        includePoint(out, transformedPos(localToWorld, m_vertices[i]));
+    const float margin = m_radius + tolerance;
+    const Vector4 grow{margin, margin, margin, margin};
+    out.min = out.min - grow;
+    out.max = out.max + grow;
 }
 
 // @func 0x00894C58 hkpSimpleMeshShape::getFirstKey
@@ -146,6 +178,24 @@ bool MeshShape::isValidTriangle(ShapeKey key) const
     return !isDegenerateTriangle(triangle->m_vertices[0], triangle->m_vertices[1], triangle->m_vertices[2]);
 }
 
+// @func 0x008A4A78 hkpMeshShape::addSubpart
+void MeshShape::addSubpart(const Subpart& part)
+{
+    static const Material s_defaultMaterial{0};
+    if (m_ownedSubparts.empty() && m_subparts)
+        m_ownedSubparts.assign(m_subparts, m_subparts + m_numSubparts);
+    Subpart copy = part;
+    if (!copy.materialIndexBase) {
+        const auto* material = reinterpret_cast<const std::uint8_t*>(&s_defaultMaterial);
+        copy.numMaterials = 1;
+        copy.materialIndexBase = material;
+        copy.materialBase = material;
+    }
+    m_ownedSubparts.push_back(copy);
+    m_subparts = m_ownedSubparts.data();
+    m_numSubparts = int(m_ownedSubparts.size());
+}
+
 // @func 0x008A48B8 hkpMeshShape::getFirstKey
 // @func 0x008A48B0 hkpMeshShape::getFirstKey (thunk via hkpShapeContainer)
 ShapeKey MeshShape::getFirstKey() const
@@ -217,6 +267,44 @@ bool ExtendedMeshShape::isValidChild(ShapeKey key) const
     return !isDegenerateTriangle(triangle->m_vertices[0], triangle->m_vertices[1], triangle->m_vertices[2]);
 }
 
+namespace {
+// The three vertex indices of a triangle as stored (winding not yet flipped).
+void subpartTriangleIndices(const ExtendedMeshShape::TrianglesSubpart& part, int triangle, int out[3])
+{
+    const std::uint8_t* entry = part.indexBase + triangle * part.indexStriding;
+    for (int i = 0; i < 3; ++i) {
+        switch (part.stridingType) {
+        case ExtendedMeshShape::Indices8: out[i] = entry[i]; break;
+        case ExtendedMeshShape::Indices32: { std::uint32_t v; std::memcpy(&v, entry + 4 * i, 4); out[i] = int(v); break; }
+        default: { std::uint16_t v; std::memcpy(&v, entry + 2 * i, 2); out[i] = v; break; }
+        }
+    }
+}
+
+// A vertex placed by the subpart: scaled, rotated, translated.
+Vector4 subpartVertex(const ExtendedMeshShape::TrianglesSubpart& part, int index)
+{
+    float v[3];
+    std::memcpy(v, part.vertexBase + index * part.vertexStriding, sizeof v);
+    Quaternion q;
+    q.vec = {part.rotation[0], part.rotation[1], part.rotation[2], part.rotation[3]};
+    const Vector4 scaled{v[0] * part.scaling[0], v[1] * part.scaling[1], v[2] * part.scaling[2], 0.0f};
+    return rotatedDir(q, scaled) + Vector4{part.translation[0], part.translation[1], part.translation[2], 0.0f};
+}
+} // namespace
+
+// @func 0x00890DB8 hkpExtendedMeshShape::calcAabbExtents (triangles subpart)
+void ExtendedMeshShape::calcTrianglesSubpartAabb(const TrianglesSubpart& part, Aabb& out)
+{
+    out = emptyAabb();
+    for (int t = 0; t < part.numTriangleShapes; ++t) {
+        int indices[3];
+        subpartTriangleIndices(part, t, indices);
+        for (int index : indices)
+            includePoint(out, subpartVertex(part, index));
+    }
+}
+
 // @func 0x00890380 hkpExtendedMeshShape::getChildShape
 // @func 0x00890378 hkpExtendedMeshShape::getChildShape (thunk via hkpShapeContainer)
 const Shape* ExtendedMeshShape::getChildShape(ShapeKey key, ShapeBuffer& buffer) const
@@ -250,18 +338,10 @@ const Shape* ExtendedMeshShape::getChildShape(ShapeKey key, ShapeBuffer& buffer)
     }
 
     const TrianglesSubpart& part = m_trianglesSubparts[subpart];
-    const std::uint8_t* entry = part.indexBase + index * part.indexStriding;
-    const int flip = index & part.flipAlternateTriangles ? 1 : 0;
     int indices[3];
-    for (int i = 0; i < 3; ++i) {
-        // Flipped triangles swap their second and third corner.
-        const int slot = i == 0 ? 0 : (i == 1 ? 1 + flip : 2 - flip);
-        switch (part.stridingType) {
-        case Indices8: indices[i] = entry[slot]; break;
-        case Indices32: { std::uint32_t v; std::memcpy(&v, entry + 4 * slot, 4); indices[i] = int(v); break; }
-        default: { std::uint16_t v; std::memcpy(&v, entry + 2 * slot, 2); indices[i] = v; break; }
-        }
-    }
+    subpartTriangleIndices(part, index, indices);
+    if (index & part.flipAlternateTriangles)
+        std::swap(indices[1], indices[2]);
 
     TriangleShape* triangle = newTriangle(buffer);
     triangle->m_radius = m_triangleRadius;
@@ -272,15 +352,8 @@ const Shape* ExtendedMeshShape::getChildShape(ShapeKey key, ShapeBuffer& buffer)
     if (m_numWeldingInfo != 0)
         triangle->m_weldingInfo = m_weldingInfo[part.triangleOffset + index];
 
-    Quaternion q;
-    q.vec = {part.rotation[0], part.rotation[1], part.rotation[2], part.rotation[3]};
-    const Vector4 translation{part.translation[0], part.translation[1], part.translation[2], 0.0f};
-    for (int i = 0; i < 3; ++i) {
-        float v[3];
-        std::memcpy(v, part.vertexBase + indices[i] * part.vertexStriding, sizeof v);
-        const Vector4 scaled{v[0] * part.scaling[0], v[1] * part.scaling[1], v[2] * part.scaling[2], 0.0f};
-        triangle->m_vertices[i] = rotatedDir(q, scaled) + translation;
-    }
+    for (int i = 0; i < 3; ++i)
+        triangle->m_vertices[i] = subpartVertex(part, indices[i]);
     return triangle;
 }
 
@@ -826,6 +899,264 @@ const Shape* TriSampledHeightFieldCollection::getChildShape(ShapeKey key, ShapeB
     shape->m_isExtruded = e.x * e.x + e.y * e.y + e.z * e.z > 0.0f;
     shape->m_extrusion = e;
     return shape;
+}
+
+// @func 0x008A54F0 hkpMeshShape::getAabb
+void MeshShape::getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const
+{
+    constexpr float kBig = 3.40282e38f;
+    out.min = {kBig, kBig, kBig, 0.0f};
+    out.max = {-kBig, -kBig, -kBig, 0.0f};
+    for (int s = 0; s < m_numSubparts; ++s) {
+        const Subpart& part = m_subparts[s];
+        for (int t = 0; t < part.numTriangles; ++t) {
+            int indices[3];
+            triangleIndices(part, t, indices);
+            for (int index : indices) {
+                float v[3];
+                std::memcpy(v, part.vertexBase + index * part.vertexStriding, sizeof v);
+                const Vector4 local{v[0] * m_scaling.x, v[1] * m_scaling.y, v[2] * m_scaling.z, 0.0f};
+                const Vector4 p = rotatedDir(localToWorld.rotation, local) + localToWorld.translation;
+                out.min = {std::min(out.min.x, p.x), std::min(out.min.y, p.y), std::min(out.min.z, p.z), 0.0f};
+                out.max = {std::max(out.max.x, p.x), std::max(out.max.y, p.y), std::max(out.max.z, p.z), 0.0f};
+            }
+        }
+    }
+    const float grow = tolerance + m_radius;
+    out.min = out.min - Vector4{grow, grow, grow, 0.0f};
+    out.max = out.max + Vector4{grow, grow, grow, 0.0f};
+}
+
+// @func 0x008A8C68 hkpSampledHeightFieldShape::getAabb
+void SampledHeightFieldShape::getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const
+{
+    if (m_extents.y < 0.0f) {
+        float lowest = getHeightAt(0, 0);
+        float highest = lowest;
+        for (int x = 0; x < m_xRes; ++x) {
+            for (int z = 0; z < m_zRes; ++z) {
+                const float height = getHeightAt(x, z);
+                lowest = std::min(lowest, height);
+                highest = std::max(highest, height);
+            }
+        }
+        m_minHeight = lowest;
+        m_maxHeight = highest;
+        const float a = lowest * m_intToFloatScale.y;
+        const float b = highest * m_intToFloatScale.y;
+        m_extents.y = std::fabs(b - a);
+        m_heightCenter = (a + b) * 0.5f;
+    }
+
+    const Vector4 half = m_extents * 0.5f;
+    const Vector4 centre = rotatedDir(localToWorld.rotation, Vector4{half.x, m_heightCenter, half.z, 0.0f})
+                         + localToWorld.translation;
+    const auto& c = localToWorld.rotation.col;
+    const Vector4 reach{
+        std::fabs(c[0].x) * half.x + std::fabs(c[1].x) * half.y + std::fabs(c[2].x) * half.z + tolerance,
+        std::fabs(c[0].y) * half.x + std::fabs(c[1].y) * half.y + std::fabs(c[2].y) * half.z + tolerance,
+        std::fabs(c[0].z) * half.x + std::fabs(c[1].z) * half.y + std::fabs(c[2].z) * half.z + tolerance, 0.0f};
+    out.min = centre - reach;
+    out.max = centre + reach;
+}
+
+// @func 0x008A7BA8 hkpCompressedSampledHeightFieldShape::collideSpheres
+// @func 0x008B1C98 hkpStorageSampledHeightFieldShape::collideSpheres (same template)
+void SampledHeightFieldShape::collideSpheres(const Vector4* spheres, int numSpheres, Vector4* outputArray) const
+{
+    const Vector4& toGrid = m_floatToIntScale;
+    const Vector4& offset = m_floatToIntOffsetFloorCorrected;
+    for (int i = 0; i < numSpheres; ++i) {
+        const Vector4& sphere = spheres[i];
+        Vector4& out = outputArray[i];
+        out = {0.0f, 1.0f, 0.0f, 3.40282e38f};
+
+        const Vector4 grid{sphere.x * toGrid.x, sphere.y * toGrid.y, sphere.z * toGrid.z, 0.0f};
+        const float gridX = (sphere.x + offset.x) * toGrid.x;
+        const float gridZ = (sphere.z + offset.z) * toGrid.z;
+        if (!(gridX > -1.0f && gridX < float(m_xRes - 1) && gridZ > -1.0f && gridZ < float(m_zRes - 1)))
+            continue;
+        const int x = int(gridX);
+        const int z = int(gridZ);
+        const float subX = grid.x - float(x);
+        const float subZ = grid.z - float(z);
+
+        // Slopes along x and z of the triangle under the centre, and its height there.
+        float slopeX, slopeZ, height, anchorHeight;
+        if (getTriangleFlip()) {
+            const float h00 = getHeightAt(x, z);
+            const float h11 = getHeightAt(x + 1, z + 1);
+            if (subX > subZ) {
+                const float h10 = getHeightAt(x + 1, z);
+                slopeX = h10 - h00;
+                slopeZ = h11 - h10;
+            } else {
+                const float h01 = getHeightAt(x, z + 1);
+                slopeX = h11 - h01;
+                slopeZ = h01 - h00;
+            }
+            height = h00 + slopeX * subX + slopeZ * subZ;
+            anchorHeight = h00;
+        } else {
+            const float h10 = getHeightAt(x + 1, z);
+            const float h01 = getHeightAt(x, z + 1);
+            if (subX + subZ > 1.0f) {
+                const float h11 = getHeightAt(x + 1, z + 1);
+                slopeX = h11 - h01;
+                slopeZ = h11 - h10;
+                height = h10 + slopeX * (subX - 1.0f) + slopeZ * subZ;
+            } else {
+                const float h00 = getHeightAt(x, z);
+                slopeX = h10 - h00;
+                slopeZ = h01 - h00;
+                height = h00 + slopeX * subX + slopeZ * subZ;
+            }
+            // NOTE: the console anchors the plane at (x, z) with the height of (x + 1, z)
+            // here, which is off by one step of the slope; kept as it is.
+            anchorHeight = h10;
+        }
+
+        Vector4 normal{-slopeX * toGrid.x, toGrid.y, -slopeZ * toGrid.z, 0.0f};
+        normal = normal * (1.0f / std::sqrt(normal.lengthSquared3()));
+        float distance = (grid.y - height) * m_intToFloatScale.y;
+        if (m_useProjectionBasedHeight) {
+            const Vector4 above{(grid.x - float(x)) * m_intToFloatScale.x, (grid.y - anchorHeight) * m_intToFloatScale.y,
+                                (grid.z - float(z)) * m_intToFloatScale.z, 0.0f};
+            distance = normal.dot3(above);
+        }
+        out = {normal.x, normal.y, normal.z, distance - sphere.w};
+    }
+}
+
+// NOTE: the console has a second way through the grid that skips empty areas with the
+// coarse min / max tree when the shape has one; both find the same triangles.
+void SampledHeightFieldShape::castSegment(const Vector4& from, const Vector4& to, float minDescent,
+                                          const CdBody& cdBody, RayHitCollector& collector) const
+{
+    // In grid space triangles are over unit cells and heights are samples.
+    const Vector4& toGrid = m_floatToIntScale;
+    const float start[3] = {from.x * toGrid.x, from.y * toGrid.y, from.z * toGrid.z};
+    const float path[3] = {(to.x - from.x) * toGrid.x, (to.y - from.y) * toGrid.y, (to.z - from.z) * toGrid.z};
+    const int numCells[3] = {m_xRes - 1, 0, m_zRes - 1};
+
+    float enter = 0.0f, leave = 1.0f;   // of the grid
+    for (int axis : {0, 2}) {
+        if (path[axis] == 0.0f) {
+            if (start[axis] < 0.0f || start[axis] >= float(numCells[axis]))
+                return;
+            continue;
+        }
+        const float a = -start[axis] / path[axis], b = (float(numCells[axis]) - start[axis]) / path[axis];
+        enter = std::max(enter, std::min(a, b));
+        leave = std::min(leave, std::max(a, b));
+    }
+    if (enter > leave)
+        return;
+
+    int cell[3];
+    for (int axis : {0, 2})
+        cell[axis] = std::clamp(int(std::floor(start[axis] + path[axis] * enter)), 0, numCells[axis] - 1);
+    const bool flip = getTriangleFlip();
+    while (enter <= leave && enter <= collector.m_earlyOutHitFraction) {
+        // How far the segment stays over this cell, and which cell is next.
+        float cellLeave = leave;
+        int nextAxis = -1;
+        for (int axis : {0, 2}) {
+            if (path[axis] == 0.0f)
+                continue;
+            const float border = (float(cell[axis] + (path[axis] > 0.0f ? 1 : 0)) - start[axis]) / path[axis];
+            if (border < cellLeave) {
+                cellLeave = border;
+                nextAxis = axis;
+            }
+        }
+        cellLeave = std::max(cellLeave, enter);
+
+        const int x = cell[0], z = cell[2];
+        const float h00 = getHeightAt(x, z), h10 = getHeightAt(x + 1, z);
+        const float h01 = getHeightAt(x, z + 1), h11 = getHeightAt(x + 1, z + 1);
+        const float startX = start[0] - float(x), startZ = start[2] - float(z);
+        // Which side of the cell's diagonal: triangle 0 where this is negative.
+        const float side0 = flip ? startX - startZ : startX + startZ - 1.0f;
+        const float sidePath = flip ? path[0] - path[2] : path[0] + path[2];
+        // The two parts of the way, before and after the diagonal.
+        float middle = cellLeave;
+        if (sidePath != 0.0f)
+            middle = std::clamp(-side0 / sidePath, enter, cellLeave);
+        for (int part = 0; part < 2; ++part) {
+            const float partEnter = part == 0 ? enter : middle, partLeave = part == 0 ? middle : cellLeave;
+            // (A vertical ray stays in one point.)
+            if (part == 1 && middle == cellLeave)
+                break;
+            if (partEnter == partLeave && part == 0 && middle != cellLeave)
+                continue;
+            const float side = side0 + sidePath * 0.5f * (partEnter + partLeave);
+            // NOTE: keys number the triangles as collideSpheres and the triangle collection
+            // do: with the flip, 1 is the one on the far side of x.
+            const int triangle = side > 0.0f ? 1 : 0;
+            float slopeX, slopeZ, height0;   // the triangle's plane
+            if (flip) {
+                slopeX = triangle ? h10 - h00 : h11 - h01;
+                slopeZ = triangle ? h11 - h10 : h01 - h00;
+                height0 = h00;
+            } else {
+                slopeX = triangle ? h11 - h01 : h10 - h00;
+                slopeZ = triangle ? h11 - h10 : h01 - h00;
+                height0 = triangle ? h10 - slopeX : h00;
+            }
+            const float above0 = start[1] - (height0 + slopeX * startX + slopeZ * startZ);
+            const float climb = path[1] - (slopeX * path[0] + slopeZ * path[2]);
+            if (above0 + climb * partEnter < 0.0f || above0 + climb * partLeave >= 0.0f || -climb < minDescent)
+                continue;
+            ShapeRayCastCollectorOutput hit;
+            hit.hitFraction = std::clamp(above0 / -climb, partEnter, partLeave);
+            if (hit.hitFraction > collector.m_earlyOutHitFraction)
+                return;
+            const Vector4 normal{-slopeX * toGrid.x, toGrid.y, -slopeZ * toGrid.z, 0.0f};
+            hit.normal = normal * (1.0f / std::sqrt(normal.lengthSquared3()));
+            hit.extraInfo = (z << 16) + (x << 1) + triangle;
+            collector.addRayHit(cdBody, hit);
+        }
+        if (nextAxis < 0)
+            return;
+        enter = cellLeave;
+        cell[nextAxis] += path[nextAxis] > 0.0f ? 1 : -1;
+        if (cell[nextAxis] < 0 || cell[nextAxis] >= numCells[nextAxis])
+            return;
+    }
+}
+
+namespace {
+Vector4 pointOf(const RayVector& v) { return {v.v[0], v.v[1], v.v[2], 0.0f}; }
+} // namespace
+
+// @func 0x008A9600 hkpSampledHeightFieldShape::castRay
+bool SampledHeightFieldShape::castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const
+{
+    HeightFieldNearestHitCollector nearest;
+    nearest.m_earlyOutHitFraction = output.hitFraction;
+    nearest.m_output = &output;
+    castSegment(pointOf(input.m_from), pointOf(input.m_to), 0.0f, CdBody{}, nearest);
+    return nearest.m_hasHit;
+}
+
+// @func 0x008AEFD8 hkpSampledHeightFieldShape::castRayWithCollector
+void SampledHeightFieldShape::castRayWithCollector(const ShapeRayCastInput& input, const CdBody& cdBody,
+                                                   RayHitCollector& collector) const
+{
+    HeightFieldRayForwardingCollector forward;   // normals into world space
+    forward.m_earlyOutHitFraction = collector.m_earlyOutHitFraction;
+    forward.m_collector = &collector;
+    castSegment(pointOf(input.m_from), pointOf(input.m_to), 0.0f, cdBody, forward);
+}
+
+// Only the lowest point of the sphere is cast.
+// @func 0x008AC148 hkpSampledHeightFieldShape::castSphere
+void SampledHeightFieldShape::castSphere(const SphereCastInput& input, const CdBody& cdBody,
+                                         RayHitCollector& collector) const
+{
+    const Vector4 down{0.0f, std::copysign(input.m_radius, -m_intToFloatScale.y), 0.0f, 0.0f};
+    castSegment(pointOf(input.m_from) + down, pointOf(input.m_to) + down, input.m_maxExtraPenetration, cdBody, collector);
 }
 
 } // namespace hk

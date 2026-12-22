@@ -21,7 +21,19 @@ struct AnimationBindingView {
     const std::int16_t* transformTrackToBoneIndices = nullptr;   // +0x10
     int numTransformTrackToBoneIndices = 0;            // +0x14
 };
+// The fixed frame change an override binding applies to extracted motion (a
+// QsTransform kept at +0x40 of the object the binding points to; NOTE: the class is
+// not named in the binary, the mirrored-skeleton bindings are its likely users).
+struct ExtractedMotionAdjust {
+    std::uint8_t header[0x40];
+    QsTransform frame;   // +0x40
+
+    // out: translation = frame.translation + frame.scale * in.translation (per axis),
+    // rotation = frame.rotation * in.rotation, scale = in.scale.
+    void apply(const QsTransform& in, QsTransform& out) const;
+};
 struct OverrideBindingView : ReferencedObject {
+    const ExtractedMotionAdjust* motionAdjust = nullptr;          // +0x08
     const std::int16_t* transformTrackToBoneIndices = nullptr;   // +0x24
     int numTransformTracks = 0;                        // +0x28
 };
@@ -66,6 +78,10 @@ public:
     // version, which the cropping controls call with their crop values).
     void getExtractedMotionDeltaReferenceFrame(float deltaTime, QsTransform& deltaMotionOut, float cropStartAmount,
                                                float cropEndAmount) const;
+
+    // hkaDefaultAnimationControl's version: cropped by the control's own crop amounts,
+    // then passed through the override binding's frame change when there is one.
+    void getExtractedMotionDeltaReferenceFrameCropped(float deltaTime, QsTransform& deltaMotionOut) const;
 
     // The local time and loop count `deltaTime` from now (console vtable slot 5).
     // Within the cropped span the time wraps around; with a cycle limit it stops at

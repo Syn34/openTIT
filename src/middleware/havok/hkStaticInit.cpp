@@ -5,6 +5,7 @@
 // default object on the stack only to read its vtable into the type record, the port
 // has nothing to do: C++ installs vtables itself.
 // NOTE: object sizes are the console (32-bit pointer) sizes; informational only.
+#include "middleware/havok/hkBuiltinTypes.h"
 #include "middleware/havok/hkStaticInit.h"
 #include "middleware/havok/hkClassTypes.h"
 #include "middleware/havok/hkColor.h"
@@ -856,13 +857,30 @@ StaticClassNameRegistry::StaticClassNameRegistry(const Class* const* classes, in
 {
 }
 
+// NOTE: on first use the console lays the listed classes out for the running
+// platform (hkStructureLayout pass); the port's classes already describe the native
+// layout, so the registry is ready from construction.
+// @func 0x0080601C hkStaticClassNameRegistry::getClassByName
+const Class* StaticClassNameRegistry::getClassByName(const char* name) const
+{
+    for (const Class* const* c = m_classes; *c; ++c)
+        if (std::strcmp((*c)->getName(), name) == 0)
+            return *c;
+    return nullptr;
+}
+
+// @func 0x00806130 hkStaticClassNameRegistry::getClasses
+void StaticClassNameRegistry::getClasses(Array<const Class*>& classesOut) const
+{
+    for (const Class* const* c = m_classes; *c; ++c)
+        classesOut.pushBack(*c);
+}
+
 // The original's start-up entry constructed the built-in class name registry and linked
 // the hkBuiltinTypeRegistry singleton; its shutdown entry reset the registry's vtables.
-// NOTE: the original registry lists the console build's full class table; the port has
-// no packfile class table to point it at yet.
 // @func 0x00802950 _GLOBAL__I_hkBuiltinTypeRegistry (static init: hkBuiltinClassNameRegistry, hkBuiltinTypeRegistrySingleton)
 // @func 0x00802940 _GLOBAL__D_hkBuiltinTypeRegistry (static destruction: hkBuiltinClassNameRegistry)
-const StaticClassNameRegistry hkBuiltinClassNameRegistry(nullptr, -1, "hk_2011.3.0-r1");
+const StaticClassNameRegistry hkBuiltinClassNameRegistry(hkBuiltinClasses, -1, "hk_2011.3.0-r1");
 const SingletonRecord hkBuiltinTypeRegistrySingleton = {"hkBuiltinTypeRegistry", true};
 
 

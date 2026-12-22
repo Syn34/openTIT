@@ -109,6 +109,9 @@ Vector4 triangleNormal(const WorldTriangle& tri)
 // surface, normal from the triangle to the sphere, w the surface distance. With
 // `triangle` given, contacts on corners and edges are welded against the triangle's
 // welding info; a rejected contact gets an infinite distance.
+// The sphere centre's closest point, the feature it lies on and the direction away from it
+// are hkCollideTriangleUtil's job on the console.
+// @func 0x008F08F4 hkCollideTriangleUtil::closestPointTriangle (distance, normal and feature)
 ContactPoint sphereTriangleContact(const Vector4& centre, float radius, const WorldTriangle& tri,
                                    const CdBody* triangle = nullptr)
 {
@@ -219,6 +222,9 @@ CapsuleWorld worldCapsule(const CdBody& body)
 // The capsule's candidate contacts: its two end spheres and the sphere at the segment's
 // point closest to the triangle.
 // With `triangle` given the contacts are welded (see sphereTriangleContact).
+// @func 0x008EE6F0 hkCollideCapsuleUtil::calcCapsuleTriangleManifold
+// NOTE: the console clips the segment to the triangle's edges to pick its candidates; the
+// contacts within the tolerance describe the same manifold.
 int capsuleTriangleContacts(const CapsuleWorld& capsule, const WorldTriangle& tri, ContactPoint* out,
                             const CdBody* triangle = nullptr)
 {
@@ -484,27 +490,39 @@ void CapsuleTriangleAgent::getClosestPoints(const CdBody& a, const CdBody& b, co
     staticGetClosestPoints(a, b, input, collector);
 }
 
+namespace {
+
 // Slot i keeps the contact of end A, end B and the segment's closest point.
 // NOTE: the console drops the middle point when it lies on one of the end points' features
 // (edge-length info from hkcdTriangleUtil::calcEdgeLengthInfo); the port keeps all three
 // candidates within the tolerance. Normals are welded as for the sphere agent.
-void CapsuleTriangleAgent::process(const CdBody& capsule, const CdBody& triangle, const ProcessCollisionInput& input,
-                                   ProcessCollisionOutput& output, bool flipped)
+// Returns the slots' contacts, for the agent3 to pick its separating normal from.
+void updateCapsuleTrianglePoints(ContactPointId* ids, const CdBody& capsule, const CdBody& triangle,
+                                 const ProcessCollisionInput& input, ProcessCollisionOutput& output, ContactMgr& mgr,
+                                 bool flipped, ContactPoint* points)
 {
-    ContactPoint points[kMaxPoints];
     capsuleTriangleContacts(worldCapsule(capsule), worldTriangle(triangle), points, &triangle);
     // The middle point only counts when it is not one of the ends.
     const Vector4 mid = points[2].position;
     if (sub(mid, points[0].position).lengthSquared3() < 1e-8f || sub(mid, points[1].position).lengthSquared3() < 1e-8f)
         points[2].separatingNormal.w = 3.40282e38f;
 
-    auto& mgr = *static_cast<ContactMgr*>(m_contactMgr);
-    for (int i = 0; i < kMaxPoints; ++i) {
+    for (int i = 0; i < CapsuleTriangleAgent::kMaxPoints; ++i) {
         if (flipped)
-            updateContactPoint(m_contactPointIds[i], triangle, capsule, input, output, mgr, flipContact(points[i]));
+            updateContactPoint(ids[i], triangle, capsule, input, output, mgr, flipContact(points[i]));
         else
-            updateContactPoint(m_contactPointIds[i], capsule, triangle, input, output, mgr, points[i]);
+            updateContactPoint(ids[i], capsule, triangle, input, output, mgr, points[i]);
     }
+}
+
+} // namespace
+
+void CapsuleTriangleAgent::process(const CdBody& capsule, const CdBody& triangle, const ProcessCollisionInput& input,
+                                   ProcessCollisionOutput& output, bool flipped)
+{
+    ContactPoint points[kMaxPoints];
+    updateCapsuleTrianglePoints(m_contactPointIds, capsule, triangle, input, output,
+                                *static_cast<ContactMgr*>(m_contactMgr), flipped, points);
 }
 
 // @func 0x008C7FB8 hkpCapsuleTriangleAgent::processCollision
@@ -607,6 +625,29 @@ void CapsuleTriangleAgent::registerAgent(CollisionDispatcher& dispatcher)
     direct.getClosestPoints = &CapsuleTriangleAgent::staticGetClosestPoints;
     direct.linearCast = &IterativeLinearCast::staticLinearCast;
     dispatcher.registerCollisionAgent2(direct, kCapsuleType, kTriangleType);
+}
+
+// --- hkpCapsuleTriangleAgent3 --------------------------------------------------------------------
+
+// The stream version of the agent: the data block holds just the contact ids.
+// @func 0x00A7F978 hkpCapsuleTriangleAgent3::process
+void* CapsuleTriangleAgent3::process(const Agent3ProcessInput& input, AgentEntry* entry, void* agentData,
+                                     Vector4* separatingNormal, ProcessCollisionOutput& output)
+{
+    Data& data = *static_cast<Data*>(agentData);
+    ContactPoint points[CapsuleTriangleAgent::kMaxPoints];
+    ProcessCdPoint* const firstPoint = output.firstFreeContactPoint;
+    updateCapsuleTrianglePoints(data.contactPointIds, *input.bodyA, *input.bodyB, *input.input, output,
+                                *input.contactMgr, false, points);
+
+    // The nearer end tells how far apart the pair is.
+    *separatingNormal = points[closestOf(points, 2)].separatingNormal;
+    entry->numContactPoints = 0;
+    for (ContactPointId id : data.contactPointIds)
+        entry->numContactPoints = std::int8_t(entry->numContactPoints + (id != kInvalidId));
+    if (output.potentialContacts && output.firstFreeContactPoint != firstPoint)
+        *output.potentialContacts->firstFreeRepresentativeContact++ = firstPoint;
+    return &data + 1;
 }
 
 } // namespace hk

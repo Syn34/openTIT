@@ -21,7 +21,7 @@ ape::ApeAnimScript* FindLibraryScript(uint32_t libraryHash, uint32_t scriptHash)
 }
 
 // Binds "this" of a new instance.
-void BindThis(ape::ApeAnimScriptInstance* instance, ape::ApeRefCounted* object, uint32_t objectData)
+void BindThis(ape::ApeAnimScriptInstance* instance, ape::ApeRefCounted* object, void* objectData)
 {
     if (!object)
         return;
@@ -30,14 +30,14 @@ void BindThis(ape::ApeAnimScriptInstance* instance, ape::ApeRefCounted* object, 
         return;
     auto* objectVar = static_cast<ape::ApeAnimScriptObjectVar*>(var);
     objectVar->SetObject(object);
-    objectVar->SetField24(objectData);
+    objectVar->SetAnimController(objectData);
 }
 
 } // namespace
 
 // @func 0x004A5E58 StartObjectScript
 ape::ApeAnimScriptInstance* StartObjectScript(ape::ApeAnimScript* script, ape::ApeRefCounted* object,
-                                              uint32_t objectData, bool autoRun)
+                                              void* objectData, bool autoRun)
 {
     if (!script)
         return nullptr;
@@ -52,7 +52,7 @@ ape::ApeAnimScriptInstance* StartObjectScript(ape::ApeAnimScript* script, ape::A
 
 // @func 0x004A5FC8 StartObjectScript(hash)
 ape::ApeAnimScriptInstance* StartObjectScript(uint32_t scriptHash, ape::ApeRefCounted* object,
-                                              uint32_t objectData, bool autoRun)
+                                              void* objectData, bool autoRun)
 {
     if (!scriptHash)
         return nullptr;
@@ -61,7 +61,7 @@ ape::ApeAnimScriptInstance* StartObjectScript(uint32_t scriptHash, ape::ApeRefCo
 
 // @func 0x004A621C ReplaceObjectScript
 ape::ApeAnimScriptInstance* ReplaceObjectScript(ape::ApeAnimScriptInstance*& slot, ape::ApeAnimScript* script,
-                                                ape::ApeRefCounted* object, uint32_t objectData,
+                                                ape::ApeRefCounted* object, void* objectData,
                                                 bool stopOnly)
 {
     ape::ApeAnimScriptInstance* result = slot;
@@ -84,7 +84,7 @@ ape::ApeAnimScriptInstance* ReplaceObjectScript(ape::ApeAnimScriptInstance*& slo
 // @func 0x004A63FC ReplaceObjectScript(hash)
 ape::ApeAnimScriptInstance* ReplaceObjectScript(ape::ApeAnimScriptInstance*& slot, uint32_t scriptHash,
                                                 uint32_t libraryHash, ape::ApeRefCounted* object,
-                                                uint32_t objectData, bool stopOnly)
+                                                void* objectData, bool stopOnly)
 {
     if (!ape::ApeAnimScriptLibrary::Get(libraryHash))
         return nullptr;
@@ -94,7 +94,7 @@ ape::ApeAnimScriptInstance* ReplaceObjectScript(ape::ApeAnimScriptInstance*& slo
 // @func 0x004A6558 ReplaceObjectScript(names)
 ape::ApeAnimScriptInstance* ReplaceObjectScript(ape::ApeAnimScriptInstance*& slot, const char* scriptName,
                                                 const char* libraryName, ape::ApeRefCounted* object,
-                                                uint32_t objectData, bool stopOnly)
+                                                void* objectData, bool stopOnly)
 {
     return ReplaceObjectScript(slot, ape::HashNameNoCase(scriptName), ape::HashNameNoCase(libraryName),
                                object, objectData, stopOnly);

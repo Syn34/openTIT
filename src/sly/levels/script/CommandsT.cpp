@@ -503,7 +503,7 @@ ApeAnimScriptCommand* ShowHudPromptCommand::Create(XmlElement* element) const
 // @func 0x00092B24 ShowHudPromptCommand::Execute
 void ShowHudPromptCommand::Execute(ApeAnimScriptInstance*, ApeAnimScriptState*)
 {
-    GameWorldShowPrompt(PlayerEntity(), m_message, m_buttons);
+    GameWorldShowPrompt(PlayerEntity(), m_message, m_buttons, m_showX, m_showCircle);
 }
 
 // ---------------------------------------------------------------------------

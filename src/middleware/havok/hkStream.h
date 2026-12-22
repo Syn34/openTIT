@@ -104,9 +104,10 @@ public:
     bool rewindToMark() override;
 
 private:
-    // Refills the (fully consumed) buffer from the stream; false at the end. Drops a
-    // buffer mark.
-    bool refill();
+    // Reads more data behind the (fully consumed) buffer contents; false at the end. The
+    // bytes since a still valid mark are kept. minBytes < 0 fills the whole buffer,
+    // otherwise reading stops once that many bytes arrived.
+    bool refill(int minBytes = -1);
 
     int m_bufferMark = -1;
     int m_markLimit = -1;
@@ -154,6 +155,18 @@ private:
     int m_bufSize = 0;                // bytes currently in the buffer / write position
     int m_bufCapacity = 0;
     bool m_ownBuffer = false;
+};
+
+// hkCrc32StreamWriter: a stream writer that only accumulates a CRC of what it is given.
+class Crc32StreamWriter : public StreamWriter {
+public:
+    explicit Crc32StreamWriter(std::uint32_t initial = 0) : m_crc(initial) {}
+    bool isOk() const override { return true; }
+    int write(const void* data, int numBytes) override;
+    std::uint32_t getCrc() const { return m_crc; }
+
+private:
+    std::uint32_t m_crc;
 };
 
 // hkStackTracer: captures and prints call stacks for memory debugging.

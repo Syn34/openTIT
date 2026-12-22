@@ -888,9 +888,10 @@ public:
     };
     // An entity that is marked while it can still score (0x20 bytes).
     struct Marked {
-        uint8_t pad[0x10];
+        ape::Vec3 offset{};       // +0x00
         void* entity = nullptr;   // +0x10
-        uint8_t pad2[0x0C];
+        uint32_t markerDef = 0;   // +0x14
+        uint32_t options = 0;     // +0x18 marker options, bits 31-26
     };
     // A scoring object (0x30 bytes; <Target> children of the goal).
     struct Source {

@@ -1,4 +1,5 @@
 // Planned-path step bookkeeping of the navigator route state (r23::TargetPair).
+#include "middleware/navpower/NavLocked.h"
 #include "middleware/navpower/NavRound23.h"
 
 #include <cmath>
@@ -32,23 +33,17 @@ Vec3 NormalizedOrZero(const Vec3& v) {
     return {v.x * inv, v.y * inv, v.z * inv};
 }
 
-// Path area records count their users in a sequence word at +0x28.
-struct PathAreaRecord {
-    uint8_t pad_0[0x28];
-    util::SequenceWord users_28;
-};
-
 }  // namespace
 
 // Takes / gives back one counted hold of a path area entry.
 void HoldPathArea(WeakProxy* area) {
     if (!area) return;
     ++area->holders_4;
-    if (area->target_0) reinterpret_cast<PathAreaRecord*>(area->target_0)->users_28.Increment();
+    if (area->target_0) reinterpret_cast<area::Area*>(area->target_0)->AddPathUser();
 }
 void DropPathArea(WeakProxy* area) {
     if (!area) return;
-    if (area->target_0) reinterpret_cast<PathAreaRecord*>(area->target_0)->users_28.Decrement();
+    if (area->target_0) reinterpret_cast<area::Area*>(area->target_0)->RemovePathUser();
     ReleaseWeakProxy(area);
 }
 
@@ -125,7 +120,7 @@ void TargetPair::PopFrontStep(bool dropMarkers) {
 
     if (pathAreas_A8.count > 0) {
         if (WeakProxy* front = pathAreas_A8.data[0]) {
-            if (front->target_0) reinterpret_cast<PathAreaRecord*>(front->target_0)->users_28.Decrement();
+            if (front->target_0) reinterpret_cast<area::Area*>(front->target_0)->RemovePathUser();
             ReleaseWeakProxy(front);
         }
         EraseFront(pathAreas_A8);
@@ -330,7 +325,7 @@ bool TargetPair::RebuildAreaPath() {
         list_98.PushBack(areas[i]);
         auto* area = reinterpret_cast<WeakTarget*>(const_cast<area::Area*>(areas[i]));  // areas are weak targets
         WeakProxy* held = area ? AcquireWeakProxy(area) : nullptr;
-        if (held && held->target_0) reinterpret_cast<PathAreaRecord*>(held->target_0)->users_28.Increment();
+        if (held && held->target_0) reinterpret_cast<area::Area*>(held->target_0)->AddPathUser();
         PushPathArea(pathAreas_A8, held);
         DropPathArea(held);
     }
@@ -368,8 +363,7 @@ Vec3 DirectionOrZero(const Vec3& from, const Vec3& to) { return NormalizedOrZero
 // Appends the step crossing custom link `link` (kind 1) and its PathLink record.
 void PushLinkStep(const LinkHalf& link, spatial::PodArray<PathStep>& steps, spatial::PodArray<PathLink>& links) {
     refs::RefPtr ref{nullptr};
-    // NOTE: the link half keeps its reference block at +4, like refs::ObjectWithBlock.
-    ref.SetObject(reinterpret_cast<refs::ObjectWithBlock*>(const_cast<LinkHalf*>(&link)));
+    ref.SetObject(const_cast<LinkHalf*>(&link));
 
     PathStep step{};
     step.entry_0 = link.entry_8.p0;
@@ -503,7 +497,7 @@ bool TargetPair::UpdatePath() {
         // Every link the path takes must still be usable and allowed.
         for (int32_t i = 0; i < pathLinks_C8.count && !rebuild; ++i) {
             const refs::RefBlock* block = pathLinks_C8.data[i].link_0;
-            const auto* link = block ? reinterpret_cast<const LinkHalf*>(block->object_0) : nullptr;
+            const auto* link = block ? static_cast<const LinkHalf*>(block->object_0) : nullptr;
             rebuild = !link || !link->Usable() || (link->type_30->typeBits_2C & pathSpec_14.linkUsageFlags) == 0;
         }
     }
@@ -614,7 +608,7 @@ int32_t TargetPair::HasPath() { return UpdatePath() ? 1 : 0; }
 LinkHalf* TargetPair::NextPathLink() {
     if (!UpdatePath() || pathLinks_C8.count == 0) return nullptr;
     const refs::RefBlock* block = pathLinks_C8.data[0].link_0;
-    return block ? reinterpret_cast<LinkHalf*>(block->object_0) : nullptr;
+    return block ? static_cast<LinkHalf*>(block->object_0) : nullptr;
 }
 
 // @func 0x0064C65C TargetPair::UpdatedAreaPath

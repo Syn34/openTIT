@@ -2,8 +2,10 @@
 #include "middleware/havok/hkAgentRegisterUtil.h"
 
 #include "middleware/havok/hkAgent3Bridge.h"
+#include "middleware/havok/hkBoxBoxAgent3.h"
 #include "middleware/havok/hkBvTreeAgent.h"
 #include "middleware/havok/hkConvexListAgent.h"
+#include "middleware/havok/hkHeightFieldAgent.h"
 #include "middleware/havok/hkIterativeLinearCast.h"
 #include "middleware/havok/hkListAgent.h"
 #include "middleware/havok/hkMultiSphereAgent.h"
@@ -12,6 +14,10 @@
 #include "middleware/havok/hkCollisionAgents.h"
 #include "middleware/havok/hkListAgent3.h"
 #include "middleware/havok/hkPredGskAgent3.h"
+#include "middleware/havok/hkPredGskCylinderAgent3.h"
+
+#include <algorithm>
+#include <iterator>
 
 namespace hk {
 
@@ -49,7 +55,9 @@ enum ShapeType : int {
 
 } // namespace
 
-RegisterAgentsHook g_registerOptionalAgents = nullptr;   // 0x011E6710
+// NOTE: null on the console until hkpHeightFieldAgent::registerSelf runs, which the game
+// always has it do.
+RegisterAgentsHook g_registerOptionalAgents = &HeightFieldAgent::registerAgent;   // 0x011E6710
 
 // @func 0x0088CEE8 hkpRegisterAlternateShapeTypes
 void registerAlternateShapeTypes(CollisionDispatcher& dispatcher)
@@ -130,6 +138,18 @@ CollisionDispatcher& getDefaultCollisionDispatcher()
 {
     static std::unique_ptr<CollisionDispatcher> s_dispatcher = createCollisionDispatcher(true);
     return *s_dispatcher;
+}
+
+// @func 0x009E8550 hkpSpuAgent3 process function to id
+int agent3ProcessId(Agent3Funcs::ProcessFunc process)
+{
+    static constexpr Agent3Funcs::ProcessFunc kProcessFuncs[] = {
+        BoxBoxAgent3::process,           CapsuleTriangleAgent3::process,         PredGskAgent3::process,
+        PredGskCylinderAgent3::process,  ConvexListAgent3::process,              ListAgent3::process,
+        BvTreeAgent3::process,           CollectionCollectionAgent3::process,    ConvexCollectionAgent3::process,
+    };
+    const auto* const found = std::find(std::begin(kProcessFuncs), std::end(kProcessFuncs), process);
+    return found == std::end(kProcessFuncs) ? 0 : int(found - kProcessFuncs) + 1;
 }
 
 } // namespace hk

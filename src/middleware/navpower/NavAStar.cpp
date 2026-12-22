@@ -1,4 +1,5 @@
 // NavPower area path planning (PPU A* search and planner entry points).
+#include "middleware/navpower/NavLocked.h"
 #include "middleware/navpower/NavAStar.h"
 
 #include <algorithm>
@@ -226,7 +227,7 @@ void FloodFillAreas(const Area* start, const PathCostSample& cost, int32_t limit
     job.goal_4 = nullptr;
     job.goalPosition_8 = start->center_10;
     job.stamp_14 = stamp;
-    job.integerCost_18 = edgewalk::CurrentStampRegistry()->customPlanner_14 ? 0 : 1;
+    job.integerCost_18 = edgewalk::CurrentStampRegistry()->lazyEdgeCosts_14 ? 0 : 1;
     small3::ConvertSample(job.params_1C, cost.sample, scale);
     job.maxCost_3C = maxCost;
     job.useHeuristic_40 = 0;  // plain Dijkstra
@@ -294,7 +295,7 @@ void SearchToMultipleGoals(const Vec3& startPos, const Area* start, const PathCo
     // The start area is searched from the actual start point.
     const Vec3 startCentre = start->center_10;
     Mutable(start).center_10 = startPos;
-    const bool integerCost = !edgewalk::CurrentStampRegistry()->customPlanner_14;
+    const bool integerCost = !edgewalk::CurrentStampRegistry()->lazyEdgeCosts_14;
     auto asPolygon = [](const Area* a) -> small3::Polygon& {
         return *reinterpret_cast<small3::Polygon*>(const_cast<Area*>(a));  // same record
     };
@@ -395,7 +396,7 @@ r13::CopiedWordArray* PlanAreaPath(spatial::SpaceGraphs& layer, const Vec3& from
     }
 
     r13::CopiedWordArray* searched = nullptr;
-    if (edgewalk::CurrentStampRegistry()->customPlanner_14) {
+    if (edgewalk::CurrentStampRegistry()->lazyEdgeCosts_14) {
         searched = layer.searchWorkspace_4020->PlanAreaPath(from, start, to, goal, cost);
         if (!searched) searched = FindAreaPath(from, start, to, goal, cost, false);
     } else {

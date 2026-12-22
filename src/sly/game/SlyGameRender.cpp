@@ -221,8 +221,9 @@ void DrawGadgetView(SlyGame& game, agl::AglRenderTarget* view, void* gadget, uin
 {
     if (!view || !gadget)
         return;
-    if (const GadgetCamera* camera = GadgetViewCamera(gadget, index)) {
-        const ape::Matrix34& m = camera->transform;
+    GadgetCamera camera;
+    if (GadgetViewCamera(gadget, index, camera)) {
+        const ape::Matrix34& m = camera.transform;
         ape::Matrix34 viewMatrix{};
         viewMatrix.xAxis = {-m.xAxis.x, m.yAxis.x, -m.zAxis.x, 0.0f};
         viewMatrix.yAxis = {-m.xAxis.y, m.yAxis.y, -m.zAxis.y, 0.0f};
@@ -233,7 +234,7 @@ void DrawGadgetView(SlyGame& game, agl::AglRenderTarget* view, void* gadget, uin
                                   -(p.x * viewMatrix.xAxis.z + p.y * viewMatrix.yAxis.z + p.z * viewMatrix.zAxis.z),
                                   0.0f};
         view->SetViewMatrix(viewMatrix);
-        view->SetFov(camera->fov);
+        view->SetFov(camera.fov);
         view->SetNear(0.1f);
     }
     pass.Begin(view, kViewAll);
@@ -286,12 +287,12 @@ void DrawMainView(SlyGame& game)
         g_passScene.End();
 
         g_passWorld.Begin(view, kViewNoProjection);
-        ape::world::ForEachPassView(0, WorldObjectDrawCallback, true);
+        ape::world::ForEachPassView(0, QueueWorldObjectDraw, true);
         game::GetFxManager()->UpdateEffects();
         HudDrawWorldElements();
         game::GetJobManager()->NotifyTrackedGoalLoaded();
         if (game.timeSource)
-            TimeSourceDraw(game.timeSource);
+            game.timeSource->Draw();
         gameplay::Minigame* minigame = game.minigame;
         if (minigame && (minigame->runFlags & gameplay::Minigame::kRun_HudHidden))
             minigame->Slot12();
@@ -440,7 +441,7 @@ void SubmitFrame(SlyGame& game)
         DrawHudBackground(game);
         DrawPostHud3d(game);
         DrawPostHud2d(game);
-        DrawGuiPass(game, !g_pendingRelease && !g_debugScreenShotMode.Get());
+        DrawGuiPass(game, !g_frameCaptureTarget && !g_debugScreenShotMode.Get());
         DrawHud3dB(game);
         DrawHud3dA(game);
         game.RunCallbacks(5, 0.0f, false);

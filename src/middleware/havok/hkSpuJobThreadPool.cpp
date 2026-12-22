@@ -13,6 +13,15 @@ SpuJobThreadPoolCinfo::SpuJobThreadPoolCinfo() : m_spursTasksetName("HavokSpursT
     std::memset(m_priorities, 1, sizeof(m_priorities));
 }
 
+// @func 0x007FA3E4 hkSpuMonitorCache::allocateBuffer
+void SpuMonitorBuffer::allocate(int numBytes)
+{
+    char* start = static_cast<char*>(alignedAlloc(MemoryRouter::getInstance().heap(), numBytes, 128));
+    m_buffer.start = start;
+    m_bufferEnd = start + numBytes;
+    reset();
+}
+
 // @func 0x007FA3C8 hkSpuMonitorCache::reset (free region back to the whole buffer)
 void SpuMonitorBuffer::reset()
 {
@@ -31,6 +40,22 @@ void SpuJobThreadPoolTimers::clearTimerData()
 {
     for (SpuMonitorBuffer* buffer : m_monitorBuffers)
         buffer->reset();
+}
+
+namespace {
+void* s_spursInstance = nullptr;
+}
+
+// @func 0x007FA7BC hkSpuUtil::setSpurs (global SPURS instance)
+void setSpursInstance(void* spurs)
+{
+    s_spursInstance = spurs;
+}
+
+// @func 0x007FA7C8 hkSpuUtil::getSpurs (global SPURS instance)
+void* getSpursInstance()
+{
+    return s_spursInstance;
 }
 
 } // namespace hk

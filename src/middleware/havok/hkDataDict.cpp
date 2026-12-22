@@ -23,6 +23,9 @@ void fillStorage(Storage& out, StorageType type, void* data, int size, int strid
     out.size = size;
     out.stride = stride;
 }
+
+// The id a member name is stored under (see ClassDict::ClassDict).
+std::uint32_t memberId(const char* name) { return std::uint32_t(hk::CachedStringMap::hash(name)); }
 } // namespace
 
 // --- classes -------------------------------------------------------------------------
@@ -222,9 +225,15 @@ ByteArray::~ByteArray() = default;
 // @func 0x0081ACA0 RealArrayImplementation::~RealArrayImplementation (deleting)
 RealArray::~RealArray() = default;
 
+// @func 0x0081A8C8 CstringArrayImplementation::~CstringArrayImplementation (0x0081A824 / 0x0081A738 are its base's)
+// @func 0x0081CC60 CstringArrayImplementation::~CstringArrayImplementation (deleting)
 // @func 0x0081A824 CstringArrayImplementation::~CstringArrayImplementation
 // @func 0x0081A738 CstringArrayImplementation::~CstringArrayImplementation (deleting)
-CstringArray::~CstringArray() = default;
+CstringArray::~CstringArray()
+{
+    for (int i = 0; i < m_elements.size(); ++i)
+        hk::String::strFree(m_elements.data()[i]);
+}
 
 // @func 0x0081AAB4 BasicArrayImplementation<hkDataObjectImpl*>::~BasicArrayImplementation
 // @func 0x0081A9C8 BasicArrayImplementation<hkDataObjectImpl*>::~BasicArrayImplementation (deleting)
@@ -267,6 +276,19 @@ void replaceReferenced(DataRefCounted*& slot, DataRefCounted* value)
 void ArrayArray::setArray(int index, ArrayImpl* array)
 {
     replaceReferenced(m_elements.data()[index], array);
+}
+
+// Elements are created when first asked for.
+// @func 0x008229A0 ArrayArrayImplementation::asArray
+ArrayImpl* ArrayArray::asArray(int index) const
+{
+    DataRefCounted*& slot = m_elements.data()[index];
+    if (!slot) {
+        slot = m_world->newArray(m_type->parent, 0);
+        if (slot)
+            slot->addReference();
+    }
+    return static_cast<ArrayImpl*>(slot);
 }
 
 // @func 0x0080FE14 PointerArrayImplementation::asObject
@@ -565,12 +587,27 @@ StructArray::StructArray(WorldDict* world, const Type* type, ClassDict* cls, int
         m_class->addReference();
 }
 
+// @func 0x0081B340 StructArrayImplementation::~StructArrayImplementation
+// @func 0x0081B110 StructArrayImplementation::~StructArrayImplementation (deleting)
 StructArray::~StructArray()
 {
+    m_world->untrackStructArray(this);
     for (int i = 0; i < m_columns.size(); ++i) {
         if (m_columns[i].array)
             m_columns[i].array->removeReference();
     }
+    if (m_class)
+        m_class->removeReference();
+}
+
+// @func 0x0081D2A4 StructArrayImplementation::getMemberArray
+ArrayImpl* StructArray::getMemberArray(const char* name)
+{
+    const MemberDecl* member = m_class->findMemberByName(memberId(name));
+    for (int i = 0; i < m_columns.size(); ++i)
+        if (m_columns[i].member == member)
+            return m_columns[i].array;
+    return nullptr;
 }
 
 // @func 0x0080FB7C StructArrayImplementation::getType
@@ -703,17 +740,7 @@ bool StructArray::Object::hasMember(const char* name) const
 // @func 0x0081A324 StructArrayImplementation::Object::getMemberHandle(const char*)
 const MemberDecl* StructArray::Object::getMemberHandle(const char* name) const
 {
-    if (!name)
-        return nullptr;
-    hk::CachedStringMap& pool = m_array->m_class->namePool();
-    auto interned = reinterpret_cast<const char*>(pool.getWithDefault(name, 0));
-    if (!interned) {
-        char* copy = hk::String::strDup(name);
-        pool.insert(copy, reinterpret_cast<std::uintptr_t>(copy));
-        interned = copy;
-    }
-    // NOTE: for struct arrays the handle value is the interned name pointer.
-    return reinterpret_cast<const MemberDecl*>(interned);
+    return name ? m_array->m_class->findMemberByName(memberId(name)) : nullptr;
 }
 
 // Member iterators of a struct element are column indices.
@@ -733,6 +760,13 @@ const MemberDecl* StructArray::Object::getMemberHandle(int iterator) const
 StructArray::Object::Value StructArray::Object::getMemberValue(int iterator) const
 {
     return Value{this, m_array->m_columns[iterator].member};
+}
+
+// @func 0x0081CD98 StructArrayImplementation::Object::getMemberValue(const char*)
+StructArray::Object::Value StructArray::Object::getMemberValue(const char* name) const
+{
+    const MemberDecl* member = getMemberHandle(name);
+    return member ? Value{this, member} : Value{nullptr, nullptr};
 }
 
 // @func 0x008108D8 StructArrayImplementation::Object::getMemberInfo
@@ -784,34 +818,34 @@ ObjectImpl* StructArray::Object::asObject(const MemberDecl* const& member) const
 ArrayImpl* StructArray::Object::asArray(const MemberDecl* const& member) const { return column(member).asArray(m_index); }
 
 // @func 0x0082220C StructArrayImplementation::Object::assign(MemberHandle, const hkReal*, int)
-void StructArray::Object::setVec(const MemberDecl* const& member, const float* value) { column(member).setVec(m_index, value); }
+void StructArray::Object::setVec(const MemberDecl* member, const float* values, int) { column(member).setVec(m_index, values); }
 
 // @func 0x008223A4 StructArrayImplementation::Object::assign(MemberHandle, const char*)
-void StructArray::Object::setString(const MemberDecl* const& member, const char* value) { column(member).setString(m_index, value); }
+void StructArray::Object::setString(const MemberDecl* member, const char* value) { column(member).setString(m_index, value); }
 
 // @func 0x0082231C StructArrayImplementation::Object::assign(MemberHandle, hkReal)
-void StructArray::Object::setReal(const MemberDecl* const& member, float value) { column(member).setReal(m_index, value); }
+void StructArray::Object::setReal(const MemberDecl* member, float value) { column(member).setReal(m_index, value); }
 
 // @func 0x00822294 StructArrayImplementation::Object::assign(MemberHandle, hkHalf)
 void StructArray::Object::setHalf(const MemberDecl* const& member, Half value) { column(member).setHalf(m_index, value); }
 
 // @func 0x00822074 StructArrayImplementation::Object::assign(MemberHandle, int)
-void StructArray::Object::setInt(const MemberDecl* const& member, int value) { column(member).setInt(m_index, value); }
+void StructArray::Object::setInt(const MemberDecl* member, int value) { column(member).setInt(m_index, value); }
 
 // @func 0x008220FC StructArrayImplementation::Object::assign(MemberHandle, hkInt16)
-void StructArray::Object::setInt(const MemberDecl* const& member, std::int16_t value) { column(member).setInt(m_index, value); }
+void StructArray::Object::setInt(const MemberDecl* member, std::int16_t value) { column(member).setInt(m_index, value); }
 
 // @func 0x00822184 StructArrayImplementation::Object::assign(MemberHandle, hkInt8)
-void StructArray::Object::setInt(const MemberDecl* const& member, std::int8_t value) { column(member).setInt(m_index, value); }
+void StructArray::Object::setInt(const MemberDecl* member, std::int8_t value) { column(member).setInt(m_index, value); }
 
 // @func 0x00821FEC StructArrayImplementation::Object::assign(MemberHandle, hkInt64)
-void StructArray::Object::setInt64(const MemberDecl* const& member, std::int64_t value) { column(member).setInt64(m_index, value); }
+void StructArray::Object::setInt64(const MemberDecl* member, std::int64_t value) { column(member).setInt64(m_index, value); }
 
 // @func 0x008224B4 StructArrayImplementation::Object::assign(MemberHandle, hkDataObjectImpl*)
-void StructArray::Object::setObject(const MemberDecl* const& member, ObjectImpl* value) { column(member).setObject(m_index, value); }
+void StructArray::Object::setObject(const MemberDecl* member, ObjectImpl* value) { column(member).setObject(m_index, value); }
 
 // @func 0x0082242C StructArrayImplementation::Object::assign(MemberHandle, hkDataArrayImpl*)
-void StructArray::Object::setArray(const MemberDecl* const& member, ArrayImpl* value) { column(member).setArray(m_index, value); }
+void StructArray::Object::setArray(const MemberDecl* member, ArrayImpl* value) { column(member).setArray(m_index, value); }
 
 // @func 0x0082253C StructArrayImplementation::Object::assign(MemberHandle, const hkDataObject::Value&)
 void StructArray::Object::setValue(const MemberDecl* const& member, const MemberValue& value)
@@ -913,17 +947,9 @@ void WorldDict::findAllClasses(hk::Array<ClassDict*>& classesOut) const
         classesOut.pushBack(reinterpret_cast<ClassDict*>(classes.getValue(it)));
 }
 
-const Type* WorldDict::intType() const
-{
-    static Type s_int{hk::TypeManager::Int};
-    return &s_int;
-}
+const Type* WorldDict::intType() const { return m_typeManager->getSubType(hk::TypeManager::Int); }
 
-const Type* WorldDict::realType() const
-{
-    static Type s_real{hk::TypeManager::Real};
-    return &s_real;
-}
+const Type* WorldDict::realType() const { return m_typeManager->getSubType(hk::TypeManager::Real); }
 
 void WorldDict::trackStructArray(StructArray* array)
 {
@@ -936,6 +962,28 @@ void WorldDict::trackStructArray(StructArray* array)
         m_tracker->structArraysByClass.insert(alloc, key, std::uint64_t(reinterpret_cast<std::uintptr_t>(arrays)));
     }
     arrays->insert(alloc, std::uint64_t(reinterpret_cast<std::uintptr_t>(array)), 0);
+}
+
+void WorldDict::untrackStructArray(StructArray* array)
+{
+    using Set = hk::HashMap<std::uint64_t>;
+    const auto key = std::uint64_t(reinterpret_cast<std::uintptr_t>(array->getClass()));
+    auto* arrays = reinterpret_cast<Set*>(std::uintptr_t(m_tracker->structArraysByClass.getWithDefault(key, 0)));
+    if (arrays)
+        arrays->remove(std::uint64_t(reinterpret_cast<std::uintptr_t>(array)));
+}
+
+// @func 0x00823190 hkDataWorldDict::newArray(hkDataObject&, MemberHandle, const MemberInfo&)
+ArrayImpl* WorldDict::newArray(ObjectImpl& object, const MemberDecl* member, const MemberInfo& info)
+{
+    const int size = info.type->subType == hk::TypeManager::Tuple ? info.type->getTupleSize() : 0;
+    ArrayImpl* array = newArray(info.type->parent, size);
+    if (array)
+        array->addExternalReference();
+    object.setArray(member, array);
+    if (array)
+        array->removeExternalReference();
+    return array;
 }
 
 // Simple element kinds start empty whatever `size` is; arrays of arrays and struct
@@ -1059,6 +1107,56 @@ const MemberDecl* ClassDict::findMemberByName(std::uint32_t name) const
     return nullptr;
 }
 
+// @func 0x0081C9CC hkDataClassDict::getDeclaredMemberIndexByName
+int ClassDict::getDeclaredMemberIndexByName(const char* name) const
+{
+    return name ? findDeclaredMember(memberId(name)) : -1;
+}
+
+// @func 0x0081C678 hkDataClassDict::getMemberIndexByName
+int ClassDict::getMemberIndexByName(const char* name) const
+{
+    if (!name)
+        return -1;
+    int inherited = getNumMembers();
+    for (const ClassDict* cls = this; cls; cls = cls->m_parent) {
+        inherited -= cls->m_numMembers;
+        const int index = cls->findDeclaredMember(memberId(name));
+        if (index >= 0)
+            return inherited + index;
+    }
+    return -1;
+}
+
+// @func 0x0081BBF8 hkDataClassDict::isSuperClass
+bool ClassDict::isSuperClass(const ClassDict* other) const
+{
+    for (const ClassDict* cls = other; cls; cls = cls->m_parent)
+        if (hk::String::strCmp(cls->m_name, m_name) == 0)
+            return true;
+    return false;
+}
+
+// @func 0x0081CF34 hkDataObjectDict::hasMember(const char*)
+bool ObjectDict::hasMember(const char* name) const
+{
+    if (!name)
+        return false;
+    const std::uint32_t id = memberId(name);
+    for (int i = 0; i < m_values.size(); ++i)
+        if (m_values[i].name == id)
+            return true;
+    const MemberDecl* member = m_class ? m_class->findMemberByName(id) : nullptr;
+    return member && member->defaultValue;
+}
+
+// @func 0x0081D110 hkDataObjectDict::getMemberValue(const char*)
+MemberValue ObjectDict::getMemberValue(const char* name) const
+{
+    const MemberDecl* member = name && m_class ? m_class->findMemberByName(memberId(name)) : nullptr;
+    return member ? MemberValue{this, member} : MemberValue{nullptr, nullptr};
+}
+
 ObjectDict::ObjectDict(const ClassDict* cls, bool createdDuringPatching)
     : m_class(cls), m_createdDuringPatching(createdDuringPatching)
 {
@@ -1073,7 +1171,10 @@ void ObjectDict::releaseValue(const Type* type, Value& value)
         hk::String::strFree(value.s);
         value.s = nullptr;
         break;
-    case hk::TypeManager::Class:
+    case hk::TypeManager::Class:   // a struct goes with its owner, whoever else refers to it
+        if (value.ref)
+            static_cast<ObjectDict*>(value.ref)->releaseAllValues();
+        [[fallthrough]];
     case hk::TypeManager::Pointer:
     case hk::TypeManager::Array:
     case hk::TypeManager::Tuple:
@@ -1086,6 +1187,7 @@ void ObjectDict::releaseValue(const Type* type, Value& value)
     }
 }
 
+// @func 0x008162FC hkDataObjectDict::releaseAllValues (NOTE: name guessed; vtable slot 29)
 void ObjectDict::releaseAllValues()
 {
     for (int i = 0; i < m_values.size(); ++i) {
@@ -1184,6 +1286,159 @@ void ObjectDict::setInt64(const MemberDecl* member, std::int64_t value)
     default:
         break;
     }
+}
+
+// @func 0x00823E60 hkDataObjectDict::assign(MemberHandle, const hkReal*, int)
+void ObjectDict::setVec(const MemberDecl* member, const float* values, int count)
+{
+    Value& slot = resetValue(member);
+    const Type* type = member->type;
+    if (type->subType != hk::TypeManager::Tuple || type->parent->subType != hk::TypeManager::Real)
+        return;
+    auto* reals = new RealArray(&m_class->world(), type->parent);
+    reals->addReference();
+    reals->setSize(type->getTupleSize());
+    slot.ref = reals;
+    Storage storage;
+    reals->getUnderlyingStorage(storage);
+    if (count <= storage.size)
+        std::memcpy(storage.data, values, std::size_t(count) * sizeof(float));
+}
+
+namespace {
+bool isReferenceKind(const Type* type)
+{
+    switch (type->subType) {
+    case hk::TypeManager::Class:
+    case hk::TypeManager::Pointer:
+    case hk::TypeManager::Array:
+    case hk::TypeManager::Tuple:
+        return true;
+    default:
+        return false;
+    }
+}
+} // namespace
+
+// NOTE: the console copies the raw 8 bytes whatever the two types are, so a string would
+// end up shared by both objects; the port duplicates strings and leaves the member empty
+// when the two kinds do not store the same sort of value.
+// @func 0x00825490 hkDataObjectDict::assign(MemberHandle, const hkDataObject::Value&)
+void ObjectDict::setValue(const MemberDecl* member, const MemberValue& source)
+{
+    const Type* sourceType = source.member->type;
+    Value value = static_cast<const ObjectDict*>(source.object)->valueOrDefault(source.member);
+    if (isReferenceKind(member->type) != isReferenceKind(sourceType)
+        || (member->type->subType == hk::TypeManager::CString) != (sourceType->subType == hk::TypeManager::CString)) {
+        resetValue(member).i = 0;
+        return;
+    }
+    if (isReferenceKind(sourceType)) {
+        if (value.ref)
+            value.ref->addReference();
+    } else if (sourceType->subType == hk::TypeManager::CString) {
+        value.s = value.s ? hk::String::strDup(value.s) : nullptr;
+    }
+    resetValue(member) = value;
+}
+
+ObjectDict::Value ObjectDict::defaultValueOf(const MemberDecl* member) const
+{
+    using TM = hk::TypeManager;
+    const Type* type = member->type;
+    const void* given = member->defaultValue;
+    Value value;
+    value.i = 0;
+    switch (type->subType) {
+    case TM::Array:
+    case TM::Tuple: {
+        ArrayImpl* array = m_class->world().newArray(type->parent, 0);
+        if (!array)
+            break;
+        array->addReference();
+        value.ref = array;
+        if (type->subType == TM::Array)
+            break;
+        const int size = type->getTupleSize();
+        array->setSize(size);
+        if (given && type->parent->subType == TM::Real) {
+            for (int i = 0; i < size; ++i)
+                array->setReal(i, static_cast<const float*>(given)[i]);
+        }
+        break;
+    }
+    case TM::Class:
+        if (ClassDict* cls = m_class->world().findClass(type->getTypeName()))
+            if (ObjectDict* object = m_class->world().newObject(cls, true)) {
+                object->addReference();
+                value.ref = object;
+            }
+        break;
+    case TM::Byte:
+    case TM::Int:
+        if (given)
+            value.i = *static_cast<const std::int64_t*>(given);
+        break;
+    case TM::Real:
+        if (given)
+            value.r = *static_cast<const float*>(given);
+        break;
+    case TM::CString:
+        if (given)
+            value.s = hk::String::strDup(static_cast<const char*>(given));
+        break;
+    default:
+        break;   // pointers start out null
+    }
+    return value;
+}
+
+// @func 0x00824208 hkDataObjectDict member record lookup (adds the default when absent)
+ObjectDict::Value& ObjectDict::valueOrDefault(const MemberDecl* member) const
+{
+    for (int i = 0; i < m_values.size(); ++i) {
+        if (m_values[i].name == member->name)
+            return m_values[i].value;
+    }
+    // Building the default can make other objects, but never touches this one's records.
+    m_values.pushBack(Record{member->name, defaultValueOf(member)});
+    return m_values[m_values.size() - 1].value;
+}
+
+// @func 0x008257C0 hkDataObjectDict::asReal
+float ObjectDict::asReal(const MemberDecl* const& member) const { return valueOrDefault(member).r; }
+
+// @func 0x00825980 hkDataObjectDict::asString
+const char* ObjectDict::asString(const MemberDecl* const& member) const { return valueOrDefault(member).s; }
+
+// @func 0x0082589C hkDataObjectDict::asObject
+ObjectImpl* ObjectDict::asObject(const MemberDecl* const& member) const
+{
+    return static_cast<ObjectImpl*>(valueOrDefault(member).ref);
+}
+
+// @func 0x008259D8 hkDataObjectDict::asArray
+ArrayImpl* ObjectDict::asArray(const MemberDecl* const& member) const
+{
+    return static_cast<ArrayImpl*>(valueOrDefault(member).ref);
+}
+
+// @func 0x008258F4 hkDataObjectDict::asInt64
+std::int64_t ObjectDict::asInt64(const MemberDecl* const& member) const
+{
+    const std::int64_t value = valueOrDefault(member).i;
+    const auto kind = member->type->subType;
+    return kind == hk::TypeManager::Byte || kind == hk::TypeManager::Int ? value : 0;
+}
+
+// @func 0x00825818 hkDataObjectDict::asVec
+const float* ObjectDict::asVec(const MemberDecl* const& member, int count) const
+{
+    const auto* reals = dynamic_cast<const RealArray*>(valueOrDefault(member).ref);
+    Storage storage;
+    if (!reals || reals->getUnderlyingStorage(storage) != kSuccess || storage.size < count)
+        return nullptr;
+    return static_cast<const float*>(storage.data);
 }
 
 // --- hkDataWorldDict objects -----------------------------------------------------------
@@ -1291,15 +1546,39 @@ WorldDict::WorldDict(hk::MemoryAllocator& allocator) : m_tracker(new Tracker()),
 // @func 0x00816AD4 hkDataWorldDict::hkDataWorldDict()
 WorldDict::WorldDict() : WorldDict(hk::ContainerHeapAllocator::s_alloc) {}
 
-// NOTE: the objects tracked by the world are owned by their handles; the world only
-// forgets them here. Classes made by newClass belong to the world.
+// Objects go first (reported when a handle outside the world still holds one), then the
+// classes, then the interned names.
+// @func 0x0081FD48 hkDataWorldDict::~hkDataWorldDict
+// @func 0x0081EF4C hkDataWorldDict::~hkDataWorldDict (deleting)
 WorldDict::~WorldDict()
 {
     hk::Array<ClassDict*> classes;
     findAllClasses(classes);
+    for (int i = 0; i < classes.size(); ++i)
+        if (!classes[i]->getParent())
+            removeObjectsOfClass(classes[i]);
+
     m_tracker->classesByName->clear();
     for (int i = 0; i < classes.size(); ++i)
         delete classes[i];
+
+    hk::CachedStringMap& names = m_tracker->names;
+    for (auto it = names.getIterator(); names.isValid(it); it = names.getNext(it))
+        hk::String::strFree(const_cast<char*>(names.getKey(it)));
+    names.clear();
+
+    using Set = hk::HashMap<std::uint64_t>;
+    hk::MemoryAllocator& alloc = hk::ContainerHeapAllocator::s_alloc;
+    Set& arraySets = m_tracker->structArraysByClass;
+    for (int i = 0; i < arraySets.capacity(); ++i) {
+        if (arraySets.slots()[i].key == Set::kEmptyKey)
+            continue;
+        auto* arrays = reinterpret_cast<Set*>(std::uintptr_t(arraySets.slots()[i].value));
+        arrays->clearAndDeallocate(alloc);
+        delete arrays;
+    }
+    arraySets.clearAndDeallocate(alloc);
+    m_tracker->lastObjectOfClass.clearAndDeallocate(alloc);
     delete m_tracker;
 }
 
@@ -1322,8 +1601,7 @@ const char* internName(hk::CachedStringMap& pool, const char* name)
 
 // NOTE: the console member name is the interned string's 32-bit address; the port
 // uses the string's hash as the id (member names of one class are assumed not to
-// collide) and keeps the interned string beside it. Member types are used as given;
-// the console copies them into the world's type manager.
+// collide) and keeps the interned string beside it.
 ClassDict::ClassDict(WorldDict* world, const ClassCinfo& cinfo)
     : m_owner(world), m_name(hk::String::strDup(cinfo.name)), m_version(cinfo.version)
 {
@@ -1338,7 +1616,7 @@ ClassDict::ClassDict(WorldDict* world, const ClassCinfo& cinfo)
         MemberDecl decl{};
         decl.nameString = internName(pool, member.name);
         decl.name = std::uint32_t(hk::CachedStringMap::hash(decl.nameString));
-        decl.type = member.type;
+        decl.type = world->typeManager().copyType(member.type);
         decl.defaultValue = member.defaultValue;
         m_memberStorage.push_back(decl);
     }
@@ -1414,11 +1692,10 @@ void WorldDict::removeObjectsOfClass(const ClassDict* cls)
             m_tracker->firstObject = nullptr;
         object->releaseAllValues();
         object->setClass(nullptr);
+        object->removeReference();   // the world's
     }
 }
 
-// NOTE: the console also drops the class type from the world's type manager; the
-// port's world has none.
 // @func 0x0081DEE0 hkDataWorldDict::removeClass
 void WorldDict::removeClass(ClassDict* cls)
 {
@@ -1442,6 +1719,8 @@ void WorldDict::removeClassTree(ClassDict* cls)
     }
     m_tracker->structArraysByClass.remove(key);
     m_tracker->classesByName->remove(cls->getName());
+    if (const Type* type = m_typeManager->getClass(cls->getName()))
+        m_typeManager->removeType(type);
     // NOTE: the console drops the world's reference and lets the count decide; the
     // port's classes are owned by the world, so the class goes now.
     delete cls;
@@ -1511,12 +1790,12 @@ std::vector<StructArray*> WorldDict::structArraysOf(const ClassDict* cls) const
     return out;
 }
 
-// NOTE: the console also renames the class type in its type manager.
 // @func 0x0081A0A8 hkDataWorldDict::renameClass
 void WorldDict::renameClass(ClassDict* cls, const char* newName)
 {
     if (!cls || !newName || findClass(newName))
         return;
+    m_typeManager->renameClass(cls->getName(), newName);
     m_tracker->classesByName->remove(cls->getName());
     hk::String::strFree(cls->m_name);
     cls->m_name = hk::String::strDup(newName);
@@ -1533,7 +1812,7 @@ void WorldDict::addClassMember(ClassDict* cls, const char* name, const Type* typ
     MemberDecl decl{};
     decl.nameString = internName(m_tracker->names, name);
     decl.name = std::uint32_t(hk::CachedStringMap::hash(decl.nameString));
-    decl.type = type;
+    decl.type = m_typeManager->copyType(type);
     decl.defaultValue = defaultValue;
 
     const MemberDecl* oldBase = cls->m_members;
@@ -1653,6 +1932,31 @@ void WorldDict::findObjectsByBaseClass(const char* name, std::vector<ObjectDict*
 void WorldDict::findObjectsByExactClass(const char* name, std::vector<ObjectDict*>& out) const
 {
     findObjectsOfClass(name, false, out);
+}
+
+// The parent must already exist here. Members of class types bring their class along
+// when the source world knows it.
+// @func 0x008115D8 hkDataWorldDict::copyClass
+ClassDict* WorldDict::copyClass(const char* name, const WorldDict& source)
+{
+    if (ClassDict* existing = findClass(name))
+        return existing;
+    const ClassDict* original = source.findClass(name);
+    ClassCinfo cinfo;
+    cinfo.name = original->getName();
+    cinfo.version = original->getVersion();
+    cinfo.parent = original->getParent() ? original->getParent()->getName() : nullptr;
+    ClassDict* copy = newClass(cinfo);   // known from here on, so member cycles end
+
+    for (int i = 0; i < original->getNumDeclaredMembers(); ++i) {
+        const MemberDecl& member = original->m_members[i];
+        const Type* type = m_typeManager->copyType(member.type);
+        const Type* terminal = type->findTerminal();
+        if (terminal->subType == hk::TypeManager::Class && source.findClass(terminal->getTypeName()))
+            copyClass(terminal->getTypeName(), source);
+        addClassMember(copy, member.nameString, type, nullptr);
+    }
+    return copy;
 }
 
 } // namespace hk::data

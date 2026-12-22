@@ -292,12 +292,12 @@ void ApeRenderObj::UpdateRegionMask(bool resolvePinned)
     uint32_t mask;
     if (!(m_xformFlags & kXform_80)) {
         if (resolvePinned) {
-            // TODO(0x00577338): the console asks the scene module for the
-            // region of the object here; the bounds test is used instead.
+            mask = set.ComputeObjectMask(*this);
+        } else {
+            Aabb box;
+            AabbTransform(box, m_def->m_bounds, m_world);
+            mask = ComputeRegionMask(set, box);
         }
-        Aabb box;
-        AabbTransform(box, m_def->m_bounds, m_world);
-        mask = ComputeRegionMask(set, box);
     } else {
         if (!resolvePinned)
             return;

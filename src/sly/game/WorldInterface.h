@@ -3,7 +3,7 @@
 // World objects (entities, characters, level instances) are reconstructed by
 // the world module, which is being written in parallel. The game shell only
 // talks to them through these free functions; WorldInterface.cpp holds
-// TODO stubs with safe defaults until the real implementations land.
+// the functions below.
 #pragma once
 
 #include "ape/math/ApeMath.h"

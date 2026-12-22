@@ -37,7 +37,7 @@ plat::File* FindFile(int32_t handle)
 } // namespace
 
 // @func 0x0044C10C AudioFileOpen
-int AudioFileOpen(const char* path, int32_t* handle)
+int32_t AudioFileOpen(const char* path, int32_t* handle, int32_t, int32_t, int32_t)
 {
     char name[0x100];
     ape::StrNCopy(name, path, sizeof(name));
@@ -54,7 +54,8 @@ int AudioFileOpen(const char* path, int32_t* handle)
 
 // @func 0x0044C1E4 AudioFileSeek
 // 'whence' 0 is from the start, 2 from the end; anything else is relative.
-int AudioFileSeek(int32_t handle, int64_t offset, int whence)
+// Returns the new position.
+int64_t AudioFileSeek(int32_t handle, int64_t offset, int32_t whence, int32_t)
 {
     int origin = 1;
     if (whence == 0)
@@ -63,11 +64,13 @@ int AudioFileSeek(int32_t handle, int64_t offset, int whence)
         origin = 2;
     std::lock_guard<std::mutex> guard(g_filesLock);
     plat::File* file = FindFile(handle);
-    return (file && file->Seek(offset, origin)) ? 0 : kSeekFailed;
+    if (!file || !file->Seek(offset, origin))
+        return kSeekFailed;
+    return file->Tell();
 }
 
 // @func 0x0044C288 AudioFileRead
-int AudioFileRead(int32_t handle, void* buffer, int64_t size, int32_t* bytesRead)
+int32_t AudioFileRead(int32_t handle, void* buffer, uint64_t size, uint32_t* bytesRead, int32_t, int32_t, int32_t)
 {
     if (bytesRead)
         *bytesRead = 0;
@@ -76,12 +79,12 @@ int AudioFileRead(int32_t handle, void* buffer, int64_t size, int32_t* bytesRead
     if (!file || file->Read(buffer, static_cast<size_t>(size)) != static_cast<size_t>(size))
         return kReadFailed;
     if (bytesRead)
-        *bytesRead = static_cast<int32_t>(size);
+        *bytesRead = static_cast<uint32_t>(size);
     return 0;
 }
 
 // @func 0x0044C374 AudioFileClose
-int AudioFileClose(int32_t handle)
+int32_t AudioFileClose(int32_t handle, int32_t)
 {
     std::lock_guard<std::mutex> guard(g_filesLock);
     return g_files.erase(handle) ? 0 : kCloseFailed;
@@ -103,6 +106,7 @@ namespace {
 
 AudioAsyncFile g_asyncFiles[kAudioAsyncFiles];
 
+constexpr intptr_t kNoRequest = -1;
 constexpr int kAsyncOpenFailed = -2;
 constexpr int kAsyncReadFailed = -4;
 constexpr int kAsyncCloseFailed = -5;
@@ -133,6 +137,12 @@ void DropOp(ape::fios::Op*& op)
     op = nullptr;
 }
 
+// The library's request value is the address of the file record.
+AudioAsyncFile* RequestFile(intptr_t request)
+{
+    return request == kNoRequest ? nullptr : reinterpret_cast<AudioAsyncFile*>(request);
+}
+
 AudioAsyncFile* FileSlot(int32_t fileIndex)
 {
     return (fileIndex >= 0 && fileIndex < kAudioAsyncFiles) ? &g_asyncFiles[fileIndex] : nullptr;
@@ -152,10 +162,10 @@ int32_t AudioAsyncCloseDone(void*, ape::fios::Op* op, int32_t event)
 
 // @func 0x0044FF68 AudioAsyncOpen
 // A slot that still has an open pending is reset and the call fails.
-int AudioAsyncOpen(const char* path, AudioAsyncFile** file, uint32_t deadlineMs, int32_t priority,
-                   int32_t fileIndex)
+int32_t AudioAsyncOpen(const char* path, intptr_t* request, int32_t deadlineMs, int32_t priority, int32_t,
+                       int32_t fileIndex)
 {
-    *file = nullptr;
+    *request = kNoRequest;
     AudioAsyncFile* slot = FileSlot(fileIndex);
     if (!slot)
         return kAsyncOpenFailed;
@@ -167,12 +177,12 @@ int AudioAsyncOpen(const char* path, AudioAsyncFile** file, uint32_t deadlineMs,
     slot->open = ape::fios::Scheduler::GetDefault()->OpenFile(&attr, path, ape::fios::kOpen_Read, &slot->handle);
     if (!slot->open)
         return kAsyncOpenFailed;
-    *file = slot;
+    *request = reinterpret_cast<intptr_t>(slot);
     return 0;
 }
 
 // @func 0x0045017C AudioAsyncIsOpenComplete
-int AudioAsyncIsOpenComplete(int32_t fileIndex)
+int32_t AudioAsyncIsOpenComplete(intptr_t, int32_t, int32_t fileIndex)
 {
     AudioAsyncFile* slot = FileSlot(fileIndex);
     if (!slot || !slot->open)
@@ -186,7 +196,7 @@ int AudioAsyncIsOpenComplete(int32_t fileIndex)
 // @func 0x00450214 AudioAsyncOpenBitstream
 // NOTE: the console forgets the busy read without deleting it; here it is
 // deleted so that it cannot leak.
-int AudioAsyncOpenBitstream(int32_t fileIndex)
+int32_t AudioAsyncOpenBitstream(intptr_t, int32_t, int32_t fileIndex)
 {
     AudioAsyncFile* slot = FileSlot(fileIndex);
     if (!slot)
@@ -202,8 +212,10 @@ int AudioAsyncOpenBitstream(int32_t fileIndex)
 
 // @func 0x00450280 AudioAsyncRead
 // A read slot that is still busy is reset and the call fails.
-int AudioAsyncRead(AudioAsyncFile* file, void* buffer, uint64_t offset, uint64_t size, uint32_t deadlineMs,
-                   int32_t priority, int32_t fileIndex, int32_t readIndex)
+// 'request' names the file to read from and 'fileIndex' the channel the read is
+// tracked for: the channels of a multichannel stream share one file.
+int32_t AudioAsyncRead(intptr_t request, void* buffer, uint32_t size, int64_t offset, int32_t deadlineMs,
+                       int32_t priority, int32_t, int32_t fileIndex, int32_t readIndex)
 {
     AudioAsyncFile* slot = FileSlot(fileIndex);
     if (!slot || readIndex < 0 || readIndex >= kAudioAsyncReads)
@@ -214,12 +226,14 @@ int AudioAsyncRead(AudioAsyncFile* file, void* buffer, uint64_t offset, uint64_t
         return kAsyncReadFailed;
     }
     const ape::fios::OpAttributes attr = StreamAttributes(priority, deadlineMs);
-    read = ape::fios::Scheduler::GetDefault()->ReadFile(&attr, file ? file->handle : nullptr, buffer, offset, size);
+    const AudioAsyncFile* file = RequestFile(request);
+    read = ape::fios::Scheduler::GetDefault()->ReadFile(&attr, file ? file->handle : nullptr, buffer,
+                                                        static_cast<uint64_t>(offset), size);
     return read ? 0 : kAsyncReadFailed;
 }
 
 // @func 0x004504AC AudioAsyncIsReadComplete
-int AudioAsyncIsReadComplete(int32_t fileIndex, int32_t readIndex)
+int32_t AudioAsyncIsReadComplete(intptr_t, int32_t, int32_t fileIndex, int32_t readIndex)
 {
     AudioAsyncFile* slot = FileSlot(fileIndex);
     if (!slot || readIndex < 0 || readIndex >= kAudioAsyncReads)
@@ -235,7 +249,7 @@ int AudioAsyncIsReadComplete(int32_t fileIndex, int32_t readIndex)
 }
 
 // @func 0x00450580 AudioAsyncCloseBitstream
-int AudioAsyncCloseBitstream(int32_t fileIndex)
+int32_t AudioAsyncCloseBitstream(intptr_t, int32_t, int32_t fileIndex)
 {
     if (AudioAsyncFile* slot = FileSlot(fileIndex)) {
         for (ape::fios::Op*& read : slot->reads)
@@ -246,8 +260,9 @@ int AudioAsyncCloseBitstream(int32_t fileIndex)
 }
 
 // @func 0x00450670 AudioAsyncClose
-int AudioAsyncClose(AudioAsyncFile* file)
+int32_t AudioAsyncClose(intptr_t request, int32_t, int32_t)
 {
+    AudioAsyncFile* file = RequestFile(request);
     if (!file)
         return 0;
     if (file->open)
@@ -265,22 +280,20 @@ int AudioAsyncClose(AudioAsyncFile* file)
 
 // Part of AudioInit (0x00448A4C): the game's file callbacks replace the
 // library's own.
-// NOTE: the PC sound library calls the game directly; the table is kept so
-// the library sees the same interface as on the console.
 void InstallAudioFileInterface()
 {
     snd::file::FileInterface fi{};
-    fi.open_0 = reinterpret_cast<void*>(&AudioFileOpen);
-    fi.seek_8 = reinterpret_cast<void*>(&AudioFileSeek);
-    fi.read_C = reinterpret_cast<void*>(&AudioFileRead);
-    fi.close_10 = reinterpret_cast<void*>(&AudioFileClose);
-    fi.asyncOpen_14 = reinterpret_cast<void*>(&AudioAsyncOpen);
-    fi.asyncIsOpenComplete_18 = reinterpret_cast<void*>(&AudioAsyncIsOpenComplete);
-    fi.asyncOpenBitstream_1C = reinterpret_cast<void*>(&AudioAsyncOpenBitstream);
-    fi.asyncRead_20 = reinterpret_cast<void*>(&AudioAsyncRead);
-    fi.asyncIsReadComplete_24 = reinterpret_cast<void*>(&AudioAsyncIsReadComplete);
-    fi.asyncCloseBitstream_28 = reinterpret_cast<void*>(&AudioAsyncCloseBitstream);
-    fi.asyncClose_2C = reinterpret_cast<void*>(&AudioAsyncClose);
+    fi.open_0 = &AudioFileOpen;
+    fi.seek_8 = &AudioFileSeek;
+    fi.read_C = &AudioFileRead;
+    fi.close_10 = &AudioFileClose;
+    fi.asyncOpen_14 = &AudioAsyncOpen;
+    fi.asyncIsOpenComplete_18 = &AudioAsyncIsOpenComplete;
+    fi.asyncOpenBitstream_1C = &AudioAsyncOpenBitstream;
+    fi.asyncRead_20 = &AudioAsyncRead;
+    fi.asyncIsReadComplete_24 = &AudioAsyncIsReadComplete;
+    fi.asyncCloseBitstream_28 = &AudioAsyncCloseBitstream;
+    fi.asyncClose_2C = &AudioAsyncClose;
     snd::file::SetFileInterface(&fi);
 }
 

@@ -137,8 +137,8 @@ bool SeqCameraShakeCommand::Update(float /*dt*/)
 // ---------------------------------------------------------------------------
 
 // @func 0x0042DDDC SeqAttachCommand::SeqAttachCommand
-SeqAttachCommand::SeqAttachCommand(uint32_t childHash, uint32_t parentHash)
-    : SequenceCommand(true), m_childHash(childHash), m_parentHash(parentHash)
+SeqAttachCommand::SeqAttachCommand(uint32_t parentHash, uint32_t childHash)
+    : SequenceCommand(true), m_parentHash(parentHash), m_childHash(childHash)
 {
 }
 
@@ -149,11 +149,11 @@ SeqAttachCommand::~SeqAttachCommand() = default;
 // @func 0x0042DE54 SeqAttachCommand::Execute
 void SeqAttachCommand::Execute()
 {
-    m_child = FindSequenceEntity(m_childHash);
-    if (m_child != nullptr) {
-        m_parent = FindSequenceEntity(m_parentHash);
-        if (m_parent != nullptr)
-            EntityAttach(m_child, m_parent);
+    m_parent = FindSequenceEntity(m_parentHash);
+    if (m_parent != nullptr) {
+        m_child = FindSequenceEntity(m_childHash);
+        if (m_child != nullptr)
+            EntityDetachChild(m_parent, m_child);
     }
     MarkStarted();
 }
@@ -643,8 +643,8 @@ void SeqHudCounterCommand::Execute()
 // ---------------------------------------------------------------------------
 
 // @func 0x00433938 SeqMessageBoxCommand::SeqMessageBoxCommand
-SeqMessageBoxCommand::SeqMessageBoxCommand(const char* text, const int32_t pos[2],
-                                           const int32_t size[2], bool blocking)
+SeqMessageBoxCommand::SeqMessageBoxCommand(const char* text, const float pos[2],
+                                           const float size[2], bool blocking)
     : SequenceCommand(blocking), m_pos{pos[0], pos[1]}, m_size{size[0], size[1]}
 {
     CopyName(m_text, 0x7F, text);

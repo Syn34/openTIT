@@ -29,6 +29,7 @@
 #include "sly/objects/WheeledVehicleParts.h"
 #include "sly/game/SlyGame.h"
 
+#include <algorithm>
 #include <vector>
 
 namespace sly {
@@ -143,6 +144,13 @@ void FinishEntityDeleteJob()
     g_toDelete.clear();
 }
 
+// A released entity leaves the update lists (part of Entity::Release).
+void ForgetQueuedEntity(Entity* entity)
+{
+    std::replace(g_toUpdate.begin(), g_toUpdate.end(), entity, static_cast<Entity*>(nullptr));
+    std::replace(g_toPostUpdate.begin(), g_toPostUpdate.end(), entity, static_cast<Entity*>(nullptr));
+}
+
 // @func 0x000CE5D4 StartEntityUpdateJob
 void StartEntityUpdateJob()
 {
@@ -158,8 +166,10 @@ void RunEntityUpdates(float dt)
 {
     FlushDeferredHits();
     FlushTriggerReports();
-    for (Entity* entity : g_toUpdate)
-        EntityUpdateStep(entity, dt);
+    // An update may release other entities (ForgetQueuedEntity).
+    for (size_t i = 0; i < g_toUpdate.size(); ++i)
+        if (Entity* entity = g_toUpdate[i])
+            EntityUpdateStep(entity, dt);
     g_toUpdate.clear();
 }
 
@@ -174,8 +184,9 @@ void StartEntityPostUpdateJob()
 // @func 0x000CF898 RunEntityPostUpdates
 void RunEntityPostUpdates(float dt)
 {
-    for (Entity* entity : g_toPostUpdate)
-        EntityPostUpdateStep(entity, dt);
+    for (size_t i = 0; i < g_toPostUpdate.size(); ++i)
+        if (Entity* entity = g_toPostUpdate[i])
+            EntityPostUpdateStep(entity, dt);
     g_toPostUpdate.clear();
     EntityPostUpdateDone();
 }

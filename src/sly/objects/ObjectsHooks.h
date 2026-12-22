@@ -253,8 +253,8 @@ bool GameStateCanStartJob(Entity* entity, void* job);
 void GameStateStartJob(Entity* entity, void* job, uint32_t startGoal);
 // Ability byte of a character (+0x290 + index): bit 7 = locked, bit 6 = shown anyway.
 uint8_t CharacterAbilityState(const Entity* character, int ability);
-// Yes/no prompt of the game world (0x00489A60) whose answer starts the job
-// (callback 0x00F39CA0).
+// Yes/no prompt of the game world (0x00489A60) offering the way back to the
+// hideout (SlyGame::ReturnToHideout, 0x0048A2F8) for a missing ability.
 void ShowJobPrompt(Entity* entity, const char* text, const char* buttons);
 
 // Whether the game state's text display reports the message as already

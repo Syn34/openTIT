@@ -86,20 +86,23 @@ void AllRayHitCollector::addRayHit(const CdBody& cdBody, const ShapeRayCastColle
 }
 
 namespace {
+// Hoare-partition quick sort on a float key, recursing into the smaller side. Equal keys
+// may trade places, exactly as in the console sort.
 // @func 0x008876D8 hkAlgorithm::quickSortRecursive<hkpWorldRayCastOutput>
-// Hoare-partition quick sort on hit fraction, recursing into the smaller side.
-void quickSortByHitFraction(WorldRayCastOutput* hits, int lo, int hi)
+// @func 0x00886AF0 hkAlgorithm::quickSortRecursive<hkpRootCdPoint>
+template <typename Hit, typename KeyOf>
+void quickSortByKey(Hit* hits, int lo, int hi, KeyOf keyOf)
 {
     while (lo < hi) {
-        const float pivot = hits[(lo + hi) / 2].hitFraction;
+        const float pivot = keyOf(hits[(lo + hi) / 2]);
         int i = lo;
         int j = hi;
         while (i <= j) {
-            while (hits[i].hitFraction < pivot) ++i;
-            while (pivot < hits[j].hitFraction) --j;
+            while (keyOf(hits[i]) < pivot) ++i;
+            while (pivot < keyOf(hits[j])) --j;
             if (i <= j) {
                 if (i != j) {
-                    WorldRayCastOutput tmp = hits[i];
+                    Hit tmp = hits[i];
                     hits[i] = hits[j];
                     hits[j] = tmp;
                 }
@@ -108,21 +111,30 @@ void quickSortByHitFraction(WorldRayCastOutput* hits, int lo, int hi)
             }
         }
         if (j - lo < hi - i) {
-            quickSortByHitFraction(hits, lo, j);
+            quickSortByKey(hits, lo, j, keyOf);
             lo = i;
         } else {
-            quickSortByHitFraction(hits, i, hi);
+            quickSortByKey(hits, i, hi, keyOf);
             hi = j;
         }
     }
 }
 } // namespace
 
+// @func 0x008871E8 hkpAllCdPointCollector::sortHits
+void AllCdPointCollector::sortHits()
+{
+    if (m_hits.size() > 1)
+        quickSortByKey(m_hits.begin(), 0, m_hits.size() - 1,
+                       [](const RootCdPoint& hit) { return hit.contact.separatingNormal.w; });
+}
+
 // @func 0x00887E28 hkpAllRayHitCollector::sortHits
 void AllRayHitCollector::sortHits()
 {
     if (m_hits.size() > 1)
-        quickSortByHitFraction(m_hits.begin(), 0, m_hits.size() - 1);
+        quickSortByKey(m_hits.begin(), 0, m_hits.size() - 1,
+                       [](const WorldRayCastOutput& hit) { return hit.hitFraction; });
 }
 
 } // namespace hk

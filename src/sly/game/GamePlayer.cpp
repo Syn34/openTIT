@@ -36,7 +36,7 @@ void GamePlayer::ResetMeter()
 void GamePlayer::ClearEventLogs()
 {
     eventLog.Clear();
-    for (uint8_t& b : field_20074)
+    for (uint32_t& b : goalSaveWords)
         b = 0;
     deferredEvents.Clear();
     flags &= ~kFlag_80;

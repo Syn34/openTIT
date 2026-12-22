@@ -67,7 +67,7 @@ public:
     // @func 0x00127ECC Character::InteractionNeeds
     uint32_t InteractionNeeds(int kind, Entity* other) override { (void)kind; (void)other; return 0; }
     // Render object of the character component.
-    ape::world::ApeObj* GetRenderObject() override;
+    void* GetRigidBody() override;
 
     // Bits of flags3C8.
     enum Flags3C8 : uint8_t {

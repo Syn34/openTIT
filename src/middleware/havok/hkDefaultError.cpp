@@ -101,4 +101,12 @@ void DefaultError::showMessage(const char* what, int id, const char* description
     }
 }
 
+// The console looks the id up and ignores the answer.
+// @func 0x00788814 game error reporter::message
+int SilentError::message(Message, int id, const char*, const char*, int)
+{
+    (void)isEnabled(id);
+    return 0;
+}
+
 } // namespace hk

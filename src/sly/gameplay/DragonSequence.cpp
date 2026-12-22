@@ -1,5 +1,6 @@
 // openTIT - Dragon boss attack sequences.
 #include "sly/gameplay/DragonSequence.h"
+#include "sly/entity/PhysicsHooks.h"
 
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/anim/ApeAnimScriptVars.h"
@@ -1104,9 +1105,8 @@ bool DragonBoss::Update(float dt)
     if (wind) {
         if (wind->enabled && !wind->HasSourceFor(player)) {
             auto* physics = static_cast<components::PhysicsComponent*>(player->GetComponent00());
-            ape::world::ApeObj* object = physics && physics->IsBodyEnabled() ? player->GetRenderObject() : nullptr;
-            // NOTE: the console checks the word at +8 of the object.
-            if (object && object->GetUniqueId() != 0)
+            void* body = physics && physics->IsBodyEnabled() ? player->GetRigidBody() : nullptr;
+            if (body && entity::RigidBodyInWorld(body))
                 objects::WindFieldAddEntity(wind, player);
         }
         wind->Update(dt);

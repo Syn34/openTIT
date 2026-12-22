@@ -6,8 +6,8 @@
 // vehicle/constraint objects for the wheeled kinds. The vehicle code only
 // needs a small set of operations on them; those are declared here on an
 // opaque `PhysicsBody` so that the gameplay code never touches Havok
-// internals. VehiclePhysics.cpp holds TODO stubs (safe defaults) until a
-// physics layer exists; each declaration names the Havok call or member it
+// internals. VehiclePhysics.cpp implements them on the PC physics world
+// (sly/physics); each declaration names the Havok call or member it
 // stands for.
 #pragma once
 

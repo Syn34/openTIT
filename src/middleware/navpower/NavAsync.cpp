@@ -76,35 +76,4 @@ void ReportError(const char* fmt, ...) {
         small3::LogPrintf("%s", buffer);
 }
 
-// Replacing the state clears the hold flags, so the counter always advances.
-void TrackedState::SetState(uint32_t state) {
-    uint32_t w = (word_4 & ~0xFFu) | state;
-    if ((w & kHoldMask) == 0) w += kCounterStep;
-    word_4 = w;
-}
-
-// Idle -> pending, linked -> linked+pending; in any other state only the counter moves
-// (and only when no hold flag is set).
-// @func 0x0067A260 TrackedState::Touch
-void TrackedState::Touch() {
-    uint32_t state = word_4 & kStateMask;
-    if (state == kIdle)
-        SetState(kPending);
-    else if (state == kLinked)
-        SetState(kLinkedPending);
-    else if ((word_4 & kHoldMask) == 0)
-        word_4 += kCounterStep;
-}
-
-// Only an unlinked object can be linked; a null partner still moves it to "linked".
-// @func 0x0067A8C4 TrackedState::Link
-void TrackedState::Link(LinkPartner* other) {
-    if (link_0) return;
-    if (other) {
-        other->owner_4 = this;
-        link_0 = other;
-    }
-    SetState(kLinked);
-}
-
 }  // namespace navpower::async

@@ -6,8 +6,10 @@
 #include "middleware/navpower/NavAsync.h"
 #include "middleware/navpower/NavLocked.h"
 #include "middleware/navpower/NavRound18.h"
+#include "middleware/navpower/NavRound23.h"
 #include "middleware/navpower/NavRound8.h"
 #include "middleware/navpower/NavSmall2.h"
+#include "middleware/navpower/NavSweepPrune.h"
 
 namespace navpower::tune {
 
@@ -123,55 +125,68 @@ void ValidateMoverTune(MoverTune* t) {
     if (g_moverLimits.forceNoClientMotion) t->clientMotion_FC = false;
 }
 
-// @func 0x006C3158 Navigator::SetTune
-void Navigator::SetTune(const NavigatorTune* tune) {
+}  // namespace navpower::tune
+
+namespace navpower::r23 {
+
+// @func 0x006C3158 NavigatorGoal::SetTune
+void NavigatorGoal::SetTune(const replay::NavigatorTune& tune) {
     const float oldDetectionRadius = tune_5C.detectionRadius;
     const uint32_t oldPlanLayer = tune_5C.planLayer;
-    std::memcpy(&tune_5C, tune, 0x49);
-    ValidateNavigatorTune(&tune_5C);
+    tune_5C = tune;
+    tune::ValidateNavigatorTune(&tune_5C);
 
-    if (sim_A8) {
-        sim_A8->repulsorBlockageFlags_40 = tune_5C.repulsorBlockageFlags;
-        sim_A8->radius_28 = tune_5C.radius;
-        sim_A8->repulsorIdentityFlags_44 = tune_5C.repulsorIdentityFlags;
-        sim_A8->halfCushion_2C = sim_A8->halfCushion_30 = tune_5C.radiusCushion * 0.5f;
-        sim_A8->bulk_34 = tune_5C.bulk;
+    if (body_A8) {
+        body_A8->blockageFlags_44 = tune_5C.repulsorIdentityFlags;
+        body_A8->identityFlags_40 = tune_5C.repulsorBlockageFlags;
+        body_A8->radius_28 = tune_5C.radius;
+        body_A8->outerCushion_2C = body_A8->innerCushion_30 = tune_5C.radiusCushion * 0.5f;
+        body_A8->bulk_34 = tune_5C.bulk;
     }
-    if (tune_5C.planLayer != oldPlanLayer) planLayer_B0.Set(static_cast<int32_t>(tune_5C.planLayer));
-    if (sim_A8 && tune_5C.detectionRadius != oldDetectionRadius)
-        sim_A8->detectionRadius_48 = tune_5C.detectionRadius;
+    if (tune_5C.planLayer != oldPlanLayer) targets_B0.SetLayer(tune_5C.planLayer);
+    if (body_A8 && tune_5C.detectionRadius != oldDetectionRadius) body_A8->radius_48 = tune_5C.detectionRadius;
 }
 
 // @func 0x006C1A98 NavigatorSetTune
-void NavigatorSetTune(Navigator* navigator, const NavigatorTune* tune) {
+void NavigatorSetTune(NavigatorGoal* navigator, const replay::NavigatorTune* tune) {
     api::NavLock lock;
     replay::LogNavigatorSetTune(navigator->replayId_C, tune);
-    navigator->SetTune(tune);
+    navigator->SetTune(*tune);
 }
+
+// @func 0x00644840 TargetPair::Invalidate
+void TargetPair::Invalidate() {
+    graphStamp_10 = ++version_0;
+    filterStamp_34 = ++version_0;
+    stamp_3C = ++version_0;
+    first_40.stamp_10 = ++version_0;
+    second_54.stamp_10 = ++version_0;
+}
+
+// @func 0x006C2910 NavigatorGoal::ClearCachedData
+void NavigatorGoal::ClearCachedData() { targets_B0.Invalidate(); }
 
 // @func 0x006C14E4 NavigatorClearCachedData
-void NavigatorClearCachedData(Navigator* navigator) {
+void NavigatorClearCachedData(NavigatorGoal* navigator) {
     api::NavLock lock;
     replay::LogNavigatorClearCachedData(navigator->replayId_C);
-    // NOTE: the navigator's id block (+0xB0) is the one IdOwner::AssignIds renews.
-    reinterpret_cast<r8::IdOwner*>(navigator)->AssignIds();
+    navigator->ClearCachedData();
 }
 
-}  // namespace navpower::tune
-
-namespace navpower::tune {
-
-// @func 0x006C1B94 Navigator::GetPos
-small::Vec3 Navigator::GetPos() const {
+// @func 0x006C1B94 NavigatorGetGoalPos
+Vec3 NavigatorGetGoalPos(const NavigatorGoal* navigator) {
     api::NavLock lock;
-    return small3::TransformPoint(space_8->toWorld_3C, pos_2C);
+    return small3::TransformPoint(navigator->space_8->toWorld_3C, navigator->resolvedTarget_2C);
 }
 
-// @func 0x006C1078 Navigator::SetDebugName
-void Navigator::SetDebugName(const char* name) {
+// @func 0x006C2F40 NavigatorGoal::SetName
+void NavigatorGoal::SetName(const char* name) { r18::AssignHeapString(&debugName_10, name); }
+
+// @func 0x006C1078 NavigatorSetDebugName
+void NavigatorSetDebugName(NavigatorGoal* navigator, const char* name) {
     api::NavLock lock;
-    r18::AssignHeapString(&debugName_10, name);
-    replay::LogNavigatorSetDebugName(replayId_C, name);
+    navigator->SetName(name);
+    replay::LogNavigatorSetDebugName(navigator->replayId_C, name);
 }
 
-}  // namespace navpower::tune
+}  // namespace navpower::r23

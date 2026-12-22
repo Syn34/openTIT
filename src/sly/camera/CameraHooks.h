@@ -1,7 +1,6 @@
-// openTIT - Calls from the camera code into systems that are not ported yet.
+// openTIT - Calls from the camera code into other systems.
 //
-// Each hook names the console function, member or virtual slot it stands
-// for; CameraHooks.cpp holds TODO stubs with safe defaults.
+// Each hook names the console function, member or virtual slot it stands for.
 #pragma once
 
 #include "ape/math/ApeMath.h"
@@ -145,9 +144,9 @@ void DebugDrawSpline(ape::world::ApeObj* spline, const uint8_t color[4]);
 // (+0x14 blend, +0x20..+0x28 colour).
 void SetDofEffectParams(agl::AglPostProcEffect* effect, float focus, float range, float blend, uint8_t iterations);
 void SetFilterEffectParams(agl::AglPostProcEffect* effect, float blend, const uint8_t color[4]);
-// Depth of field forced on by the binocucom (world +0x1281C0, byte +0x301) or
-// by a world flag (world +0x128304 bit 29).
-bool BinocucomForcesDof();
+// Depth of field forced on by the level (+0x1281C0, byte +0x301) or
+// while a focus pull runs (+0x128304 bit 29).
+bool LevelForcesDof();
 bool WorldForcesDof();
 // Back buffer size (0x010C5A24 / 0x010C5A26) and the TV safe area
 // (0x010B1850 / 0x010B1854; negative when not set).
@@ -179,8 +178,7 @@ bool PadButtonPressed(void* pad, uint32_t mask);
 // -- game state -------------------------------------------------------------------
 // Frame time is frozen (short at +0x128214 of the world object 0x010B19E0).
 bool IsGameTimeFrozen();
-// NOTE: the level-state object at 0x00F64C20 +0x48 has state 0x17538BF3 at
-// +0xA00; the shooter camera then jumps to the end of its spline.
+// The tracked goal (job manager +0x48) is the one that ends the shooter; the shooter camera then jumps to the end of its spline.
 bool IsShooterSplineForcedToEnd();
 
 // -- helpers outside the camera module ----------------------------------------

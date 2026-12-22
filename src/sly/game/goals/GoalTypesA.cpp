@@ -2,6 +2,8 @@
 // power/record, entity child.
 #include "sly/game/goals/GoalTypes.h"
 
+#include <cstring>
+
 #include "ape/core/ApeString.h"
 #include "ape/xml/ApeXml.h"
 #include "sly/game/goals/GoalHooks.h"
@@ -411,7 +413,12 @@ void GoalBinocucomRecord::CollectMarkers(GoalMarkerList* list)
         return;
     for (BinocucomRecordTarget& target : targets)
         if (target.entity && target.visible)
-            GoalAddEntityMarker(list, target.entity);
+{
+            GoalMarker& marker = GoalAddEntityMarker(list, target.entity, {}, 3, 0, 0);
+            marker.angle = target.field_08;
+            std::memcpy(&marker.bone, &target.field_0C, sizeof marker.bone);
+            marker.angles[0] = target.field_10;
+        }
 }
 
 // @func 0x0032D8E4 GoalBinocucomRecord::SetStatus
@@ -497,7 +504,10 @@ void GoalEntityChild::CollectMarkers(GoalMarkerList* list)
         return;
     for (EntityChildLink& link : links)
         if (link.parent)
-            GoalAddEntityMarker(list, link.parent);
+            GoalAddEntityMarker(list, link.parent, link.offset, 1, 0,
+                                ((link.options >> 3) & 0x1E000000u) | ((link.options >> 2) & 0x01000000u) |
+                                    GoalMarkerBits(*this) | (1u << 21))
+                .field_7C = 1.0f;
 }
 
 // @func 0x0032F8CC GoalEntityChild::Update

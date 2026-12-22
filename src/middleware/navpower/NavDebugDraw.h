@@ -77,7 +77,7 @@ struct DebugDrawState {
 DebugDrawState* CreateDebugDraw();
 // Destroys the debug draw state (null is ignored).
 void DestroyDebugDraw(DebugDrawState* state);
-// NOTE: default label colour (NavPower colours 0x011ADB20 + 0; runtime-initialised).
+// Default label colour.
 extern Colour g_textColour;
 // NOTE: reached through the NavPower system (0x011AD9B8 -> +0x34) in the original.
 extern DebugDrawState* g_debugDraw;
@@ -170,8 +170,6 @@ struct Sphere {
 void DrawSphere(const small3::Mat44& frame, const Sphere& sphere, const Colour& colour);
 // Draws the x, y and z axes (one unit long, in g_axisColours) from `origin`.
 void DrawAxes(const small3::Mat44& frame, const Vec3& origin);
-// NOTE: runtime-initialised NavPower debug colours (0x011ADB20 + 0xA4 / 0xB4 / 0xC4); the
-// port uses red, green and blue.
 extern Colour g_axisColours[3];
 
 // Draws a circle of `radius` around `centre` in the plane facing `normal`.
@@ -181,8 +179,7 @@ void DrawCircleAt(const small3::Mat44& frame, const Vec3& centre, const Vec3& no
 // plane of `transform` (radius, radius + inner cushion, radius + both cushions).
 void DrawRadiusCircles(const small3::Mat44& frame, const small3::Mat44& transform, float radius,
                        float outerCushion, float innerCushion);
-// NOTE: NavPower settings block 0x011AED78 (+0x00 / +0x10 / +0x20), written at runtime by code
-// not ported; the port uses white, yellow and orange.
+// Red, yellow and green (NavPower settings block 0x011AED78).
 extern Colour g_radiusColours[3];
 // Draw the navigator broadphase boxes (NOTE: settings block 0x011AED78 +0xDC; off in the port).
 extern bool g_drawBroadphaseBoxes;

@@ -349,11 +349,13 @@ JobManager::JobManager()
 }
 
 // @func 0x002DD604 JobManager::~JobManager
-// NOTE: the console also tells a pending package stream (+0x08) to stop;
-// the port does not stream packages.
+// A start that is still streaming its episode in is dropped too.
 JobManager::~JobManager()
 {
     g_jobManager = nullptr;
+    if (pendingJob)
+        pendingJob->ReleaseStreams();
+    pendingJob = nullptr;
     FreeValues(TreasureTable());
     FreeValues(MaskTable());
     FreeValues(SafeTable());
@@ -452,7 +454,13 @@ void JobManager::OnLevelStart()
     flags &= ~0x30000000u;
 
     if (streamFlags & (1u << 29)) {
-        // NOTE: the console stops the package stream here (not ported).
+        // A start that was still streaming its episode in is dropped.
+        if (pendingJob)
+            pendingJob->ReleaseStreams();
+        pendingKind = 0;
+        pendingEntity = nullptr;
+        pendingJob = nullptr;
+        pendingValue = 0;
         streamFlags = 0;
         ClearGoals();
     }

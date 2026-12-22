@@ -387,7 +387,7 @@ void KillCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState*)
     }
     if (var && m_child == 0 && !m_flag15) {
         var->SetObject(nullptr);
-        var->SetField24(0);
+        var->SetAnimController(nullptr);
     }
 }
 

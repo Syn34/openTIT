@@ -24,6 +24,9 @@ public:
 
     void* blockAlloc(int numBytes) override;
     void blockFree(void* p, int numBytes) override;
+    // Buffers are blocks; the caller learns that sizes are rounded up to 16 bytes.
+    void* bufAlloc(int& reqNumBytesInOut) override;
+    void bufFree(void* p, int numBytes) override;
     // Growing the topmost block extends it in place when the slab has room.
     void* bufRealloc(void* p, int oldNumBytes, int& reqNumBytesInOut) override;
     void getMemoryStatistics(MemoryStatistics& stats) override;

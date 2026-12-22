@@ -11,11 +11,6 @@
 
 namespace navpower::r23 {
 
-// Concrete link half (vtable 0x00F2C0D8, 0x3C bytes on PS3).
-struct CustomLinkHalf final : LinkHalf {
-    void Destroy() override;
-};
-
 // LinkHalf::flags_2C bits.
 constexpr uint32_t kLinkHalfEnabled = 0x80000000u;
 constexpr uint32_t kLinkHalfOneWayBlocked = 0x40000000u;  // reverse half of a one-way link
@@ -32,6 +27,9 @@ LinkHalf* CreateLinkHalves(LinkType& type, area::Area& from, area::Area& to, con
 
 // Link type joining two points (vtable 0x00F2C078).
 struct PointLinkType final : LinkType {
+    // @func 0x00A6ABA0 PointLinkType::~PointLinkType
+    // @func 0x00A6AE34 PointLinkType::~PointLinkType  (deleting destructor)
+    ~PointLinkType() override = default;
     // Links the areas closest to start_64 and end_70 when both lie within maxSnapDist_34.
     void GenerateLinks(spatial::SpaceGraphs& layer, void* pending) override;
     // The end point farther from `entry`.
@@ -44,10 +42,12 @@ struct PointLinkType final : LinkType {
     // taken, an arrow head on the end of a one-way link), or the type's own start-end line
     // when it has no links there; with the planner's debug flags, crosses on the end points
     // and the type bits as text.
-    void DebugDraw(const small3::Mat44& frame, uint32_t layerMask) const;
+    void DebugDraw(const small3::Mat44& frame, uint32_t layerMask) const override;
     // Vtable slot 7: circles of the approach range and the jump reach around both ends of
     // each link on the layers in `layerMask`, in the plane of the end's area.
-    void DrawRanges(const small3::Mat44& frame, uint32_t layerMask) const;
+    void DrawRanges(const small3::Mat44& frame, uint32_t layerMask) const override;
+    // Tests the sphere around the middle of the link reaching a snap distance past its length.
+    bool IsOutside(const r13::PlaneRegion& view) const override;
 
     Vec3 start_64{};
     Vec3 end_70{};

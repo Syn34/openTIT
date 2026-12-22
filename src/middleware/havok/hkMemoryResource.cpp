@@ -238,4 +238,68 @@ MemoryResourceHandle* MemoryResourceContainer::findResourceByName(const char* na
     return nullptr;
 }
 
+// NOTE: a link to the resource's own object ends the pass, as on the console.
+// @func 0x00800408 hkResourceHandle::tryToResolveLinks
+void MemoryResourceHandle::tryToResolveLinks(ResourceMap& map)
+{
+    std::vector<Link> links;
+    getExternalLinks(links);
+    for (auto link = links.rbegin(); link != links.rend(); ++link) {
+        const Class* memberClass = link->memberAccessor.getClassMember().getStructClass();
+        const Class* objectClass = nullptr;
+        void* object = map.findObjectByName(link->externalId, memberClass, objectClass);
+        if (!object)
+            continue;
+        if (memberClass != objectClass && !memberClass->isSuperClass(*objectClass)) {
+            std::fprintf(stderr, "Class mismatch, cannot resolve link: %s != %s\n", objectClass->getName(),
+                         memberClass->getName());
+            continue;
+        }
+        if (object == getObject())
+            break;
+        *static_cast<void**>(link->memberAccessor.m_address) = object;
+        removeExternalLink(link->memberName);
+    }
+}
+
+// @func 0x00800B30 hkMemoryResourceContainer::setParent
+Result MemoryResourceContainer::setParent(MemoryResourceContainer* newParent)
+{
+    for (const MemoryResourceContainer* c = newParent; c; c = c->m_parent) {
+        if (c == this) {
+            std::fprintf(stderr, "Cannot parent '%s' to '%s' as this would create a circular dependency \n",
+                         m_name.c_str(), newParent->m_name.c_str());
+            return kFailure;
+        }
+    }
+    // The reference held by the old parent's list passes to the new one's.
+    if (m_parent) {
+        auto& siblings = m_parent->m_children;
+        siblings.erase(std::remove(siblings.begin(), siblings.end(), this), siblings.end());
+    } else {
+        addReference();
+    }
+    newParent->m_children.push_back(this);
+    m_parent = newParent;
+    return kSuccess;
+}
+
+// @func 0x00801328 hkResourceContainer collectAllResources (recursive)
+void MemoryResourceContainer::getAllResources(std::vector<MemoryResourceHandle*>& handlesOut) const
+{
+    for (MemoryResourceContainer* c = nullptr; (c = findContainerByName(nullptr, c)) != nullptr;)
+        c->getAllResources(handlesOut);
+    for (MemoryResourceHandle* h = nullptr; (h = findResourceByName(nullptr, nullptr, h)) != nullptr;)
+        handlesOut.push_back(h);
+}
+
+// @func 0x00801750 hkResourceContainer::tryToResolveLinks
+void MemoryResourceContainer::tryToResolveLinks(ResourceMap& map)
+{
+    std::vector<MemoryResourceHandle*> handles;
+    getAllResources(handles);
+    for (MemoryResourceHandle* handle : handles)
+        handle->tryToResolveLinks(map);
+}
+
 } // namespace hk

@@ -132,6 +132,12 @@ void SwapFrameCommandBuffers()
     g_state.cmd = &list;
 }
 
+// @func 0x0052F778 SetCommandTarget
+void SetCommandTarget(gpu::CommandList* list)
+{
+    g_state.cmd = list;
+}
+
 gpu::CommandList& Cmd()
 {
     return g_state.cmd ? *g_state.cmd : g_fallbackList;

@@ -259,7 +259,8 @@ void CylinderShape::getSupportingVertex(const ape::Vec4& direction, SupportVerte
     // The smaller of the two components selects the segment, the larger the quadrant half.
     const bool xIsMinor = std::fabs(x) <= std::fabs(z);
     const float minor = xIsMinor ? std::fabs(x) : std::fabs(z);
-    int segment = static_cast<int>(minor / kSegmentStep - 0.5f + 0.05f);
+    // 0.05 plus the 0.01 the console's round-up threshold comes to (see finishCylinderShape).
+    int segment = static_cast<int>(minor / kSegmentStep + 0.06f);
     if (segment < 0)
         segment = 0;
     if (segment > 15)

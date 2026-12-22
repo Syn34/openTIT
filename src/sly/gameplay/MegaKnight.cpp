@@ -147,8 +147,9 @@ void MegaKnightFloorRipple::Update(float dt)
         if (HeightAt(e) <= 0.0f)
             continue;
         e->Release(false);
+        const float push = g_megaKnightFloorRippleImpulseStr.Get();
         if (e && (e->classBits & entity::kClass_20))
-            MKRippleKnock(e);
+            MKRippleKnock(e, {kUp.x * push, kUp.y * push, kUp.z * push, 0.0f});
         auto* scripted = (e->classBits & 0x2) ? static_cast<entity::ScriptedEntity*>(e) : nullptr;
         scripted->Damage(scripted->maxHealth, nullptr, 0);
         spawned.RemoveAtSwap(uint32_t(i));
@@ -1669,7 +1670,6 @@ void MegaKnight::CheckShoulderReach()
     else if (side == -1 || !found)
         return;
 
-    MKPlayerBeginFinishingMove(MKPlayerCharacter());
     if (phases[kMKPhase_ShoulderHit])
         static_cast<MKPhaseShoulderHit*>(phases[kMKPhase_ShoulderHit])->side = side;
     const MegaKnightObjectPair& pair = side == 0 ? pair32C : pair338;

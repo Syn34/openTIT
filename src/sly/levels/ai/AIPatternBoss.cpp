@@ -4,6 +4,12 @@
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/anim/ApeAnimScriptVars.h"
 #include "sly/components/AnimComponent.h"
+#include "sly/components/ComponentDescs.h"
+#include "sly/components/PhysicsComponent.h"
+#include "sly/components/SplineFollower.h"
+#include "sly/entity/EntityDef.h"
+#include "sly/gameplay/MinigameClasses.h"
+#include "ape/core/ApeString.h"
 #include "sly/game/ObjectHelpers.h"
 #include "sly/game/SlyGame.h"
 #include "ape/anim/ApeAnimScriptObjectCommands.h"
@@ -516,12 +522,68 @@ constexpr uint32_t kClip_Death = 0x03DE9A54u;
 constexpr uint32_t kEntity_Ghost1 = 0x7D43DBA2u;
 constexpr uint32_t kEntity_Ghost2 = 0x7D43DBA3u;
 constexpr uint64_t kClass_BossExposed = 1ull << 17;    // NOTE: name from use
+constexpr uint32_t kDef_Ghost = 0xAA3315A3u;           // NOTE: definition name unknown
+
+// The ghosts of state 3: one per player at the boss's effect bone, unless
+// one is already in the level. A ghost has no active physics body; it
+// follows a spline (which the level's scripts attach) and is drawn towards
+// its player near the end. The second one mirrors the first one's path.
+void SpawnGhosts(Entity* boss)
+{
+    using components::SplineFollowerComponent;
+    if (entity::FindNearestEntityOfDef(kDef_Ghost, boss->Position()))
+        return;
+    entity::EntityDef* def = entity::FindEntityDef(kDef_Ghost);
+    if (!def)
+        return;
+
+    // NOTE: without the bone the console uses an uninitialised matrix.
+    ape::Matrix34 frame = boss->transform;
+    const int bone = boss->FindBone(kBone_Effect);
+    if (bone >= 0)
+        ape::world::Matrix34Mul(frame, *boss->GetBone(bone)->model, boss->transform);
+
+    static const char* const kNames[2] = { "Ghost1", "Ghost2" };
+    const int count = g_game->PlayerCharacter(1) ? 2 : 1;
+    SplineFollowerComponent* first = nullptr;
+    for (int i = 0; i < count; ++i) {
+        entity::EntityPlacement fresh(kNames[i], def);
+        fresh.transform = frame;
+        entity::EntityPlacement* placement = &fresh;
+        if (entity::EntityPlacement* named = entity::FindEntityPlacement(kDef_Ghost)) {
+            named->sourceObject = nullptr;
+            named->transform = fresh.transform;
+            named->field_60 = fresh.field_60;
+            named->def = def;
+            placement = named;
+        }
+        Entity* ghost = def->Spawn(placement);
+        if (auto* physics = static_cast<components::PhysicsComponent*>(ghost->GetComponent00()))
+            physics->SetBodyEnabled(false);
+
+        components::AeSplineComponentDesc desc(ape::HashNameNoCase("GhostSpawn"));
+        auto* follower = static_cast<SplineFollowerComponent*>(ghost->AddComponent(&desc, true));
+        follower->vecE0 = frame.translation;
+        follower->attractor = g_game->PlayerCharacter(i);
+        follower->flags |= SplineFollowerComponent::kFlag_29;
+        if (i == 1) {
+            follower->spline = first->spline;
+            follower->segment = 0;
+            follower->flags |= SplineFollowerComponent::kFlag_MirrorY;
+        }
+        if (frame.xAxis.z < 0.0f)
+            follower->flags |= SplineFollowerComponent::kFlag_MirrorX;
+        if (!first)
+            first = follower;
+
+        ghost->SetActive(true);
+        ghost->object->SetScale({ 2.5f, 2.5f, 2.5f, 0.0f }, false);
+        ghost->SetRenderId(gameplay::MinigameB20748::SharedId());
+    }
+}
 } // namespace
 
 // @func 0x00028048 PatternBossAI::EnterState
-// NOTE: state 3 (ghost spawn: one "GhostSpawn" ghost per player at the
-// effect bone, def 0xAA3315A3, unless one is already near) is not ported;
-// entering it does nothing here.
 void PatternBossAI::EnterState()
 {
     stateTime = 0.0f;
@@ -580,6 +642,7 @@ void PatternBossAI::EnterState()
         setFiring(0);
         break;
     case 3:
+        SpawnGhosts(entity);
         break;
     case 4:
     case 7:

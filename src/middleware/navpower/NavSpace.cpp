@@ -130,9 +130,21 @@ SpaceRegistry::SpaceRegistry() {
     defaultSpace_18 = CreateSpace(spaces_0, 0);
     // The registry keeps a counted reference to its default space.
     refs::RefPtr ref{nullptr};
-    ref.InitFromObject(reinterpret_cast<refs::ObjectWithBlock*>(defaultSpace_18));  // block at +4
-    reinterpret_cast<refs::RefPtr&>(current_1C).Assign(ref);  // same one-word slot
+    ref.InitFromObject(defaultSpace_18);
+    current_1C.Assign(ref);
     ref.Release();
+}
+
+// @func 0x006791C8 SpaceRegistry::Simulate
+void SpaceRegistry::Simulate(float dt) {
+    if (steppedByClient_10) return;
+    for (int32_t s = 0; s < spaces_0.count; ++s) {
+        const Space::ModuleArray& modules = spaces_0.data[s]->modules_BC;
+        for (int32_t i = 0; i < modules.count; ++i)
+            if (SpaceModule* m = modules.data[i]) m->PreSimulate(dt);
+        for (int32_t i = 0; i < modules.count; ++i)
+            if (SpaceModule* m = modules.data[i]) m->Simulate(dt);
+    }
 }
 
 // @func 0x00679F00 SpaceRegistry::~SpaceRegistry
@@ -155,8 +167,8 @@ SpaceRegistry::~SpaceRegistry() {
         else
             --spaces_0.count;  // NOTE: the original would spin on an empty slot
     }
-    reinterpret_cast<refs::RefPtr&>(default_24).Release();  // same one-word slots
-    reinterpret_cast<refs::RefPtr&>(current_1C).Release();
+    default_24.Release();
+    current_1C.Release();
     if (spaces_0.data) r8::Memory().Free(spaces_0.data);
     spaces_0.data = nullptr;
     spaces_0.capacity = 0;
@@ -170,11 +182,9 @@ void CreateSpaceRegistry() {
 
 // @func 0x0067BF74 SystemStart
 void SystemStart() {
-    std::mutex* lock = small3::GetSystemLock();
-    if (lock) lock->lock();
+    api::NavLock lock;
     CreateSpaceRegistry();
     r23::g_systemComponents->Start();
-    if (lock) lock->unlock();
 }
 
 // @func 0x00679608 NewSpace
@@ -185,7 +195,7 @@ refs::RefPtr NewSpace() {
     replay::LogCreateSpace(id);
     Space* space = CreateSpace(registry->spaces_0, id);
     refs::RefPtr ref{nullptr};
-    ref.InitFromObject(reinterpret_cast<refs::ObjectWithBlock*>(space));  // block at +4
+    ref.InitFromObject(space);
     return ref;
 }
 

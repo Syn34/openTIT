@@ -12,14 +12,7 @@ namespace navpower::small2 {
 // Global debug/config state reachable from the NavPower system singleton.
 // NOTE: the original reached these through several pointers; flattened here.
 struct SystemConfig {
-    uint8_t ignoreFlag0 = 0;  // original: system->...->sub_20->byte_1
-    uint8_t ignoreFlag1 = 0;  // original: system->...->sub_20->byte_2
-    int32_t counter = 0;      // original: system->sub_4C->field_10
-    uint8_t sub38Byte8 = 0;   // original: system->sub_38->byte_8
-    uint32_t sub38Word0 = 0;  // original: system->sub_38->field_0
-    int32_t sub38Word4 = 0;   // original: system->sub_38->field_4
     const Context* current = nullptr;
-    uint32_t recordSerial = 0;  // original: system->sub_8->sub_10->field_18
 };
 static SystemConfig g_config;
 static Context g_defaultContext;  // 0x011ADD14
@@ -52,11 +45,6 @@ void RingNode::SetValueOnRing(uint32_t value) {
 // @func 0x006A1D4C CopyVec3
 void CopyVec3(Vec3& dst, const Vec3& src) { dst = src; }
 
-// @func 0x0066A978 NineWords::Clear
-void NineWords::Clear() {
-    for (uint32_t& v : w) v = 0;
-}
-
 // @func 0x0067C3DC EightCounts::Init
 void EightCounts::Init() {
     field_0 = 0;
@@ -70,25 +58,11 @@ void Offset30::AddOffset(const Vec3& d) {
     offset_30.z += d.z;
 }
 
-// @func 0x006BF5F0 ScaledVec::Scaled
-Vec3 ScaledVec::Scaled() const { return {dir_8.x * scale_14, dir_8.y * scale_14, dir_8.z * scale_14}; }
-
-// @func 0x00676B90 DefaultedPair::Init
-void DefaultedPair::Init() {
-    first = {0, 0, 0, g_defaultTag};
-    second = {0, 0, 0, g_defaultTag};
-}
-
 // @func 0x00677FC8 GetHandleId
 int32_t GetHandleId(HandleTarget* const* handle) {
     if (!handle || !*handle) return -1;
     return (*handle)->id_8;
 }
-
-// @func 0x006A6220 FlaggedAgent::IsFlag1Effective
-bool FlaggedAgent::IsFlag1Effective() const { return g_config.ignoreFlag1 || (flags_17C & 2) != 0; }
-// @func 0x006A6514 FlaggedAgent::IsFlag0Effective
-bool FlaggedAgent::IsFlag0Effective() const { return g_config.ignoreFlag0 || (flags_17C & 1) != 0; }
 
 // @func 0x0067C40C BitMask14::SetBit
 void BitMask14::SetBit(int bit, bool on) {
@@ -96,15 +70,6 @@ void BitMask14::SetBit(int bit, bool on) {
         bits_14 |= 1u << bit;
     else
         bits_14 &= ~(1u << bit);
-}
-
-// @func 0x00644840 SubIdBlock::AssignIds
-void SubIdBlock::AssignIds() {
-    id_10 = ++counter_0;
-    id_34 = ++counter_0;
-    id_3C = ++counter_0;
-    id_50 = ++counter_0;
-    id_64 = ++counter_0;
 }
 
 void SetCurrentContext(const Context* context) { g_config.current = context; }
@@ -144,14 +109,6 @@ void ByteSwap32InPlace(uint8_t* bytes) {
     bytes[2] = t;
 }
 
-// @func 0x00674790 IsSystemCounterSet
-bool IsSystemCounterSet() { return g_config.counter != 0; }
-// @func 0x006681AC GetSystemSub38Byte8
-uint8_t GetSystemSub38Byte8() { return g_config.sub38Byte8; }
-
-// @func 0x00A6A5CC PointBounds::FromPosition
-PointBounds PointBounds::FromPosition(const Positioned70& src) { return {src.pos_70, src.pos_70}; }
-
 Vec3 g_initialPosition = {0, 0, 0};  // 0x011AD0C8
 // @func 0x00627E24 TrackedPoint::Init
 void TrackedPoint::Init() {
@@ -160,9 +117,6 @@ void TrackedPoint::Init() {
     field_C = field_10 = 0;
     field_18 = 0;
 }
-
-// @func 0x0066816C IsSystemSub38Active
-bool IsSystemSub38Active() { return g_config.sub38Word0 != 0 || g_config.sub38Word4 != 0; }
 
 // @func 0x0066BD08 CopyRecordPayload
 RecordPayload CopyRecordPayload(const Record* const* src) {
@@ -198,13 +152,6 @@ bool WeightedLink::IsActive() const { return link_18 && *link_18 && weight_0 > 0
 // @func 0x006C2554 GetPositionOrDefault
 Vec3 GetPositionOrDefault(const Positioned14* p) { return p ? p->pos_14 : small::g_defaultVector; }
 
-// @func 0x006D074C LinkedPosition::TryGetPosition
-bool LinkedPosition::TryGetPosition(Vec3* out) const {
-    if (!link_10 || !*link_10) return false;
-    *out = pos_14;
-    return true;
-}
-
 // Time base runs at 80 MHz on the original hardware (see Stopwatch).
 // @func 0x0067FF98 ElapsedMicroseconds
 uint32_t ElapsedMicroseconds(const small::Stopwatch& sw) {
@@ -239,17 +186,7 @@ void AlignedFree(void* /*allocator*/, void* p) {
     if (g_navFree) g_navFree(user - back);
 }
 
-// @func 0x00A78E70 GoalHolder::GoalOrDefault
-Vec3 GoalHolder::GoalOrDefault() const { return noGoal_9D ? small::g_defaultVector : goal_88; }
-
 // Moves the point at +0x10 back by the displacement from 'from' to 'to'.
-// @func 0x0068CF54 Displaced10::Undo
-void Displaced10::Undo(const Vec3& from, const Vec3& to) {
-    point_10.x -= to.x - from.x;
-    point_10.y -= to.y - from.y;
-    point_10.z -= to.z - from.z;
-}
-
 // @func 0x0066E120 ExpandBox
 Box ExpandBox(float margin, const Box& b) {
     return {{b.min.x - margin, b.min.y - margin, b.min.z - margin},
@@ -268,17 +205,6 @@ SegmentInfo MakeSegmentInfo(const SegmentSource& src) {
     info.value_18 = src.value_44;
     info.field_1C = 0.0f;
     return info;
-}
-
-// @func 0x0068D064 TimedRecord::Init
-void TimedRecord::Init(float duration, uint64_t user) {
-    field_0 = 0;
-    duration_4 = duration;
-    field_8 = field_C = 0.0f;
-    vec_10 = {0, 0, 0};
-    field_1C = 0;
-    user_28 = user;
-    id_20 = ++g_config.recordSerial;
 }
 
 // @func 0x00A7A798 IndexMap::Init
@@ -331,27 +257,11 @@ void KeyTable::Clear() {
     flags_4 &= 0x80000000u;  // keep only the "storage not owned" bit
 }
 
-// @func 0x006BB478 RemoveApproachComponent
-void RemoveApproachComponent(Velocity18& v, const Vec3& n) {
-    float d = v.vel_18.x * n.x + v.vel_18.y * n.y + v.vel_18.z * n.z;
-    if (d <= 0.0f) return;
-    v.vel_18.x -= n.x * d;
-    v.vel_18.y -= n.y * d;
-    v.vel_18.z -= n.z * d;
-}
-
 // @func 0x006152DC BoundedPtrList::IndexOf
 int BoundedPtrList::IndexOf(const void* p) const {
     for (int i = 0; i < count_68; ++i)
         if (data_64[i] == p) return i;
     return 0;  // NOTE: the original also reports a miss as 0
-}
-
-// @func 0x0069DC28 KeyedArray::Find
-KeyedArray::Entry* KeyedArray::Find(uint32_t key) const {
-    for (Entry* e = data_0; e != data_0 + count_4; ++e)
-        if (e->key && e->key == key) return e;
-    return nullptr;
 }
 
 // @func 0x0065725C EdgeAdjacency
@@ -360,19 +270,6 @@ void EdgeAdjacency(const area::Area& area, int a, int b, bool* isNext, bool* isP
     int d = ((b - a) + n) % n;
     *isNext = d == 1;
     *isPrev = d == n - 1;
-}
-
-// Heap blocks carry an 8-byte header {prevInfo, sizeAndFlags}; bit 1 = in use,
-// bit 0 = header is 4 bytes when the previous block is also flagged.
-// @func 0x00680750 BlockUsableSize
-uint32_t BlockUsableSize(const void* p) {
-    if (!p) return 0;
-    const uint32_t* hdr = reinterpret_cast<const uint32_t*>(static_cast<const uint8_t*>(p) - 8);
-    uint32_t w = hdr[1];
-    if (!(w & 2)) return 0;
-    uint32_t size = w & ~3u;
-    if (!(w & 1) && (hdr[0] & 1)) return size - 8;
-    return size - 4;
 }
 
 }  // namespace navpower::small2
@@ -395,7 +292,8 @@ namespace navpower::small2 {
 
 static SystemService* g_systemService = nullptr;
 void SetSystemService(SystemService* service) { g_systemService = service; }
-// @func 0x0067C444 CallSystemServiceSlot3
+// NOTE: same item as api::RunSystemAsyncQueue (0x0067C444, tagged there): the "service" is the
+// system's async simulator and slot 3 its RunQueued.
 void CallSystemServiceSlot3() { g_systemService->Slot3(); }
 // @func 0x0067C4DC CallSystemServiceSlot9
 void CallSystemServiceSlot9(void* arg) { g_systemService->Slot9(arg); }

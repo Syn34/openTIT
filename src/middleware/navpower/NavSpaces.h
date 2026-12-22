@@ -9,10 +9,12 @@
 #include "middleware/navpower/NavSmall3.h"
 
 namespace navpower { struct ResourceManager; }
+namespace navpower::r23 { struct ShutdownCallbacks; }
 
 namespace navpower::spaces {
 
 using small3::SharedRef;
+using small::Vec3;
 
 constexpr int32_t kDefaultSpaceId = -1;
 
@@ -20,11 +22,51 @@ struct SpaceEntry {
     int32_t id;
     SharedRef ref;
 };
-struct SpaceTable {
-    uint32_t pad_0[2];
-    SpaceEntry* entries_8;
-    int32_t count_C;
+// A resource image added during replay playback: the copy made of the logged image, the
+// address it had when logged and the space it went into.
+struct ReplayResource {
+    uint8_t* image_0;
+    uint32_t loggedImage_4;
+    SharedRef space_8;
 };
+struct ReplayResourceList {
+    ReplayResource* data = nullptr;
+    int32_t count = 0;
+    int32_t capacity = 0;
+    uint32_t category = 0;
+    // Appends a copy of `entry` (its space reference counted once more).
+    void PushBack(const ReplayResource& entry);
+};
+// Replay camera record (system record 8); handed to SpaceTable::camera_18 when set.
+struct ReplayCamera {
+    Vec3 position;
+    Vec3 direction;
+    float farClip;
+    float fov;
+    uint8_t flags;  // NOTE: last byte of the record, meaning unknown
+};
+// System replay tables (NavPower system +0x50, vtable 0x00F2C528): the resources and spaces
+// that playback created, by their logged identity, so later records can name them.
+struct SpaceTable {
+    SpaceTable() = default;
+    // Drops every space reference and frees both tables.
+    virtual ~SpaceTable();
+    static void operator delete(void* p);
+    ReplayResourceList* resources_4 = nullptr;
+    SpaceEntry* entries_8 = nullptr;  // spaces by logged id
+    int32_t count_C = 0;
+    int32_t capacity_10 = 0;
+    uint32_t category_14 = 0;
+    // NOTE: optional client hook for camera records; nothing in the port sets it.
+    void (*camera_18)(const ReplayCamera& camera) = nullptr;
+
+    // Appends a copy of `entry` (its space reference counted once more).
+    void PushSpace(const SpaceEntry& entry);
+    void ReserveSpaces(int32_t capacity);
+};
+void DestroySpaceTable(SpaceTable* table);  // null is ignored
+// Creates the system replay tables and registers the system record decoder with `player`.
+SpaceTable* CreateSystemReplayModule(r23::ShutdownCallbacks* player);
 // Spaces are destroyed through their virtual (deleting) destructor.
 using SpaceObject = navpower::Space;
 using SpaceState = navpower::SpaceRegistry;
@@ -34,6 +76,10 @@ struct SpaceSystem {
     SpaceState* state_2C = nullptr;
     SpaceTable* table_50 = nullptr;
     navpower::ResourceManager* resources_54 = nullptr;  // NavResources.h
+
+    // The reference used for space id -1.
+    // @func 0x0066B524 SpaceSystem::DefaultIdRef
+    const SharedRef& DefaultIdRef() const { return state_2C->default_24; }
 };
 // The NavPower system object seen through SpaceSystem.
 SpaceSystem* System();
@@ -65,6 +111,7 @@ struct AreaRef {
     const area::Space* space = nullptr;
 
     void Set(const area::Space* newSpace, Trackable* area);
+    void InitFrom(const AreaRef& other);    // fills an empty reference
     AreaRef& Assign(const AreaRef& other);  // under the NavPower system lock
     void Clear();  // drops the reference (locked); no-op before the system exists
     void Release();

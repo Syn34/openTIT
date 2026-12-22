@@ -78,6 +78,8 @@ public:
     virtual ~AllCdPointCollector();
     static void destroyAndFree(AllCdPointCollector* collector);
     virtual void addCdPoint(const CdPoint& point);
+    // Orders the points deepest first (ascending separation, the normal's w).
+    void sortHits();
 
     float m_earlyOutDistance = 0.0f;
     Array<RootCdPoint> m_hits;      // +0x10

@@ -95,7 +95,8 @@ struct GamePlayer {
     float meterRate = 0.0f;                 // +0x68
     float meter = 0.0f;                     // +0x6C
     GameEventRing<4096> eventLog;           // +0x70 (indices +0x20070/+0x20072)
-    uint8_t field_20074[0x400] = {};        // +0x20074 NOTE: cleared with the log, not read here
+    // +0x20074 one word per goal save slot: status in bits 28-31, bit 26 not yet saved.
+    uint32_t goalSaveWords[0x100] = {};
     GameEventRing<64> deferredEvents;       // +0x20474 (indices +0x20C74/+0x20C76)
 };
 

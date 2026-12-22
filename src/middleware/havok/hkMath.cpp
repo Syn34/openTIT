@@ -79,6 +79,14 @@ bool Rotation::isOrthonormal(float epsilon) const
     return near3(col[0].cross(col[1]), col[2], epsilon);
 }
 
+// @func 0x007CEDE4 hkRotation::renormalize
+void Rotation::renormalize()
+{
+    Quaternion q = quaternionFromRotation(*this);
+    q.normalize();
+    set(q);
+}
+
 // @func 0x007CFD18 hkQuaternion::set(const hkRotation&)
 Quaternion quaternionFromRotation(const Rotation& r)
 {
@@ -443,6 +451,70 @@ void Matrix3::setMulTransposed(const Matrix3& a, const Matrix3& b)
     Matrix3 bt;
     bt.setTranspose(b);
     setMul(a, bt);
+}
+
+// @func 0x007F0CC0 hkMatrix3::changeBasis
+void Matrix3::changeBasis(const Rotation& r)
+{
+    Matrix3 rotated;
+    rotated.setMulTransposed(*this, r);
+    setMul(r, rotated);
+}
+
+// @func 0x007F0FF4 hkMatrix3::diagonalizeSymmetric
+bool Matrix3::diagonalizeSymmetric(Rotation& eigenVectors, Vector4& eigenValues, int maxIterations,
+                                   float epsilon) const
+{
+    float a[3][3];   // [row][column]; symmetric
+    for (int c = 0; c < 3; ++c) {
+        a[0][c] = col[c].x;
+        a[1][c] = col[c].y;
+        a[2][c] = col[c].z;
+    }
+    float v[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};   // [column][row]
+    float norm2 = 0.0f;
+    for (const auto& row : a)
+        for (float e : row)
+            norm2 += e * e;
+    const float limit = epsilon * epsilon * norm2;
+
+    bool converged = false;
+    for (int iteration = 0;; ++iteration) {
+        const float off2 = 2.0f * (a[0][1] * a[0][1] + a[0][2] * a[0][2] + a[1][2] * a[1][2]);
+        converged = off2 <= limit;
+        if (converged || iteration >= maxIterations)
+            break;
+        // Rotate away the largest off-diagonal element (p, q).
+        int p = 0, q = 1;
+        if (std::fabs(a[0][2]) > std::fabs(a[p][q]))
+            q = 2;
+        if (std::fabs(a[1][2]) > std::fabs(a[p][q]))
+            p = 1, q = 2;
+        const float theta = (a[q][q] - a[p][p]) / (2.0f * a[p][q]);
+        const float root = std::sqrt(theta * theta + 1.0f);
+        const float t = theta > 0.0f ? 1.0f / (theta + root) : 1.0f / (theta - root);
+        const float cosine = 1.0f / std::sqrt(t * t + 1.0f);
+        const float sine = t * cosine;
+        for (int k = 0; k < 3; ++k) {
+            const float kp = a[k][p], kq = a[k][q];
+            a[k][p] = cosine * kp - sine * kq;
+            a[k][q] = sine * kp + cosine * kq;
+        }
+        for (int k = 0; k < 3; ++k) {
+            const float pk = a[p][k], qk = a[q][k];
+            a[p][k] = cosine * pk - sine * qk;
+            a[q][k] = sine * pk + cosine * qk;
+        }
+        for (int k = 0; k < 3; ++k) {
+            const float vp = v[p][k], vq = v[q][k];
+            v[p][k] = cosine * vp - sine * vq;
+            v[q][k] = sine * vp + cosine * vq;
+        }
+    }
+    for (int c = 0; c < 3; ++c)
+        eigenVectors.col[c] = {v[c][0], v[c][1], v[c][2], 0.0f};
+    eigenValues = {a[0][0], a[1][1], a[2][2], 0.0f};
+    return converged;
 }
 
 // @func 0x007F0774 hkMatrix3::setCrossSkewSymmetric

@@ -163,8 +163,8 @@ public:
     void SetTransform(const ape::Matrix34& m) override;   // slot 21
     void SetVelocity(const ape::Vec3& velocity) override; // slot 34
     ape::Vec3 GetVelocity() override;                     // slot 35
-    // Slot 36: the body (see HoverVehicle::GetRenderObject).
-    ape::world::ApeObj* GetRenderObject() override;
+    // Slot 36: the body (see HoverVehicle::GetRigidBody).
+    void* GetRigidBody() override;
     // Slot 72: the box size of the body (the definition's ColSize).
     ape::Vec3 GetUpVector() override;
     // Slot 94: the vehicle's position.
@@ -193,6 +193,8 @@ public:
     void GiveControlToScript() { controller = extController; }
     // @func 0x0024DDBC SimpleWheeledVehicle::GiveControlToPlayer
     void GiveControlToPlayer() { controller = padController; }
+    // Swaps to another vehicle definition (the costume button).
+    void ChangeDefinition(SimpleWheeledVehicleDef* newDef);   // 0x0024B1E8
 
     const SimpleWheeledVehicleDef* WheeledDef() const { return static_cast<const SimpleWheeledVehicleDef*>(def); }
 
@@ -271,8 +273,6 @@ private:
     void UpdateScriptState();                   // 0x00248BB0
     // Script state of the current motion (driving, idle or airborne).
     uint32_t MotionState() const;
-    // Swaps to another vehicle definition (the costume button).
-    void ChangeDefinition(SimpleWheeledVehicleDef* newDef);   // 0x0024B1E8
     static void QueuedUpdateTransform(void* unused, void* context);   // 0x0024C784
     void UpdateDriving(float dt);               // 0x0024A4D0
     void UpdateTargetMarker();                  // 0x00249C18 (VehicleTargetMarker.h)

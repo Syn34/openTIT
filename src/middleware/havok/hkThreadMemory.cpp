@@ -37,6 +37,12 @@ ThreadMemory::ThreadMemory()
     }
 }
 
+// @func 0x007F89B0 hkThreadMemory::hkThreadMemory(hkMemoryAllocator*)
+ThreadMemory::ThreadMemory(MemoryAllocator* parent, int maxNumElemsOnFreeList) : ThreadMemory()
+{
+    setMemory(parent, maxNumElemsOnFreeList);
+}
+
 // @func 0x007F77F8 hkThreadMemory::~hkThreadMemory
 // @func 0x007F7BD8 hkThreadMemory::~hkThreadMemory (second copy)
 ThreadMemory::~ThreadMemory()

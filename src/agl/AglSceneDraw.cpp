@@ -117,6 +117,25 @@ void DrawSceneOutlines()
     GetOutlineSystem().Draw();
 }
 
+// The SPU bucket sort of the console. When a view's scene settings ask for it
+// (bit 0x20 of the settings byte at +0x6F0) the first bucket is terminated and
+// handed to an SPU sort job (StartSceneDrawJob), and the PPU draws are left in
+// reserved command blocks that 0x00517880 stitches into the sorted stream
+// afterwards. The PC always sorts the buckets on the CPU (BeginRenderView), so
+// the sort is never started and there is nothing to stitch: neither function
+// is ported.
+// TODO(0x0051A6D4 BeginSpuBucketSort)
+bool BeginSpuBucketSort()
+{
+    return false;
+}
+
+// TODO(0x00517880 StitchSpuSortedBuckets)
+void StitchSpuSortedBuckets()
+{
+    // Only does work after BeginSpuBucketSort started a sort (never on PC).
+}
+
 // @func 0x00518E78 DrawScene
 // The renderer's full scene: opaque buckets (with the stencil shadow
 // volumes of a back buffer view between them), the instance batches, the

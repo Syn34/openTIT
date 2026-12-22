@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstring>
 
+#include "middleware/havok/hkArray.h"
 #include "middleware/havok/hkCollectors.h"
 #include "middleware/havok/hkMath.h"
 #include "middleware/havok/hkShapeContainer.h"
@@ -100,6 +101,10 @@ public:
     void getSupportingVertex(const Vector4& direction, Vector4& supportingVertexOut) const override;
     // The 8 corners, w = radius.
     const Vector4* getCollisionSpheres(Vector4* buffer) const override;
+    int getNumCollisionSpheres() const override { return 8; }
+    int calcSizeForSpu(const CalcSizeForSpuInput&, int) const override { return 0x30; }
+    void convertVertexIdsToVertices(const std::uint16_t* ids, int numIds, Vector4* verticesOut) const override;
+    void getFirstVertex(Vector4& vertexOut) const override { vertexOut = m_halfExtents; }
 
     Vector4 m_halfExtents;   // +0x20
 };
@@ -122,12 +127,17 @@ public:
     void getSupportingVertex(const Vector4& direction, Vector4& supportingVertexOut) const override;
     // One sphere of the convex radius per vertex.
     const Vector4* getCollisionSpheres(Vector4* buffer) const override;
+    // The hull's vertices one by one, each with its vertex id in w.
+    void getOriginalVertices(Array<Vector4>& verticesOut) const;
+    // @func 0x0089D4E4 hkpConvexVerticesShape::getPlaneEquations
+    const Array<Vector4>& getPlaneEquations() const { return m_planeEquations; }
 
     Vector4 m_aabbHalfExtents;              // +0x20
     Vector4 m_aabbCenter;                   // +0x30
     const FourVectors* m_rotatedVertices = nullptr;   // +0x40
     int m_numRotatedVertices = 0;
     int m_numVertices = 0;                  // +0x4C
+    Array<Vector4> m_planeEquations;        // +0x54 face planes (normal, w = offset)
 
 private:
     Vector4 vertex(int i) const
@@ -148,6 +158,10 @@ public:
     void getSupportingVertex(const Vector4& direction, Vector4& supportingVertexOut) const override;
     // The two end spheres.
     const Vector4* getCollisionSpheres(Vector4* buffer) const override;
+    int getNumCollisionSpheres() const override { return 2; }
+    int calcSizeForSpu(const CalcSizeForSpuInput&, int) const override { return 0x40; }
+    void convertVertexIdsToVertices(const std::uint16_t* ids, int numIds, Vector4* verticesOut) const override;
+    void getFirstVertex(Vector4& vertexOut) const override { vertexOut = m_vertexB; }
 
     Vector4 m_vertexA;   // +0x20
     Vector4 m_vertexB;   // +0x30

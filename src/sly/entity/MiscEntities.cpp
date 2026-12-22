@@ -63,8 +63,6 @@ bool RigidEntityB19198::Release(bool kill)
         linkedA = nullptr;
         if (RigidBodyInWorld(rigidBody))
             RigidBodyRemoveFromWorld(rigidBody);
-        for (int i = 0; i < RigidBodyConstraintCount(rigidBody); ++i)
-            HavokRelease(RigidBodyConstraint(rigidBody, i));
         RigidBodyClearUserProperties(rigidBody);
         HavokRelease(rigidBody);
     }
@@ -161,8 +159,8 @@ ape::world::ApeObj* RigidEntityB19198::ObjectForCollidable(const void* collidabl
 // @func 0x007590AC RigidEntityB19198::~RigidEntityB19198 (deleting thunk, +0x180)
 RigidEntityB19198::~RigidEntityB19198() = default;
 
-// @func 0x0075923C RigidEntityB19198::GetRenderObject
-ape::world::ApeObj* RigidEntityB19198::GetRenderObject() { return static_cast<ape::world::ApeObj*>(rigidBody); }
+// @func 0x0075923C RigidEntityB19198::GetRigidBody
+void* RigidEntityB19198::GetRigidBody() { return rigidBody; }
 
 // @func 0x00759244 RigidEntityB19198::Slot95
 void RigidEntityB19198::Slot95() {}

@@ -551,6 +551,20 @@ void TypeInfo::cleanupLoadedObjectVirtual(void* obj)
 // Some classes (motors, batching managers) write the base vtable first and then the most
 // derived one; the end result is the same single pointer.
 
+// @func 0x007FA728 hkTypeInfo::finishLoadedObject
+void TypeInfo::finishLoadedObject(void* obj, int finishing) const
+{
+    if (finishLoadedObjectFn)
+        finishLoadedObjectFn(obj, finishing);
+}
+
+// @func 0x007FA774 hkTypeInfo::cleanupLoadedObject
+void TypeInfo::cleanupLoadedObject(void* obj) const
+{
+    if (cleanupLoadedObjectFn)
+        cleanupLoadedObjectFn(obj);
+}
+
 // @func 0x007C9470 hkReferencedObject::finishLoadedObject
 // @func 0x007CB61C hkMonitorStreamColorTable::finishLoadedObject
 // @func 0x00854C3C hkxAnimatedFloat::finishLoadedObject

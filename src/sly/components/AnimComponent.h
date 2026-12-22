@@ -163,7 +163,9 @@ public:
 private:
     anim::AnimLayer* Layer(uint32_t anim) const;
     LayerSlot* FindSlot(uint32_t anim);
+public:
     const LayerSlot* FindSlot(uint32_t anim) const;
+private:
     void ReleaseSetSlots();
     // The set slot record of a handle (null when stale).
     const ape::anim::AnimSetSlot* SetSlot(uint32_t handle) const;

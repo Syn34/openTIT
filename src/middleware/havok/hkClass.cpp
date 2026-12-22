@@ -1,7 +1,10 @@
 // hkClass / hkClassMember reflection queries.
+#include <algorithm>
 #include <cstring>
 #include "middleware/havok/hkClass.h"
+#include "middleware/havok/hkOstream.h"
 #include "middleware/havok/hkStaticInit.h"
+#include "middleware/havok/hkStaticState.h"
 
 namespace hk {
 
@@ -141,6 +144,7 @@ const void* Class::getAttribute(const char* name) const
     return m_attributes ? m_attributes->find(name) : nullptr;
 }
 
+// @func 0x007D6358 hkCustomAttributes::getAttribute (the member type table's static initialiser follows it)
 const void* CustomAttributes::find(const char* name) const
 {
     for (int i = 0; i < m_numAttributes; ++i) {
@@ -148,6 +152,11 @@ const void* CustomAttributes::find(const char* name) const
             return &m_attributes[i].object;
     }
     return nullptr;
+}
+
+const void* ClassMember::getAttribute(const char* name) const
+{
+    return m_attributes ? m_attributes->find(name) : nullptr;
 }
 
 // @func 0x007D6334 hkClassMember::getClass
@@ -241,7 +250,7 @@ int ClassMember::getArrayMemberSize() const
 // Running CRC-32 (reflected, polynomial 0xEDB88320, no final inversion) used to
 // build class signatures; the writer keeps the CRC in its third word.
 // @func 0x007D55A8 hkCrc32StreamWriter::write
-int Crc32Writer::write(const void* data, int numBytes)
+int Crc32StreamWriter::write(const void* data, int numBytes)
 {
     const std::uint8_t* bytes = static_cast<const std::uint8_t*>(data);
     std::uint32_t crc = m_crc;
@@ -276,5 +285,148 @@ void* ClassMemberAccessor::elementAddress32(int index) const
     return static_cast<std::uint8_t*>(m_address) + 4 * index;
 }
 
-} // namespace hk
+// --- member layout -----------------------------------------------------------------------
 
+// @func 0x008062C8 hkClassMember::setOffset
+void ClassMember::setOffset(int offset) { m_offset = std::uint16_t(offset); }
+
+int ClassMember::getAlignmentFromFlags() const
+{
+    if (m_flags & ALIGN_16)
+        return 16;
+    return (m_flags & ALIGN_8) ? 8 : 0;
+}
+
+// @func 0x007D6A58 hkClassMember::getAlignment
+int ClassMember::getAlignment() const
+{
+    const int type = (m_type == TYPE_ENUM || m_type == TYPE_FLAGS) ? m_subtype : m_type;
+    int align = 1;
+    if (type == TYPE_STRUCT) {
+        for (int i = 0; i < m_class->getNumMembers(); ++i)
+            align = std::max(align, m_class->getMember(i).getAlignment());
+    } else {
+        align = classMemberTypeProperties(type).align;
+    }
+    return std::max(align, getAlignmentFromFlags());
+}
+
+// --- signatures --------------------------------------------------------------------------
+
+namespace {
+// Signature data is little endian whatever the machine.
+bool signatureNeedsSwap() { return HostLayoutRules.littleEndian == 0; }
+} // namespace
+
+// @func 0x007D61F8 hkClassEnum::writeSignature
+void ClassEnum::writeSignature(StreamWriter& writer) const
+{
+    OArchive out(&writer, signatureNeedsSwap());
+    writer.write(m_name, String::strLen(m_name));
+    for (int i = 0; i < m_numItems; ++i) {
+        writer.write(m_items[i].name, String::strLen(m_items[i].name));
+        out.write32(std::uint32_t(m_items[i].value));
+    }
+    out.write32(std::uint32_t(m_numItems));
+}
+
+// Members left out of serialisation count as the type "zero" of their real type, and the
+// storage type of an enum as a size flag, so that classes keep the signature they had in
+// the older class format.
+void ClassMember::writeSignature(StreamWriter& writer) const
+{
+    int type = m_type;
+    int subType = m_subtype;
+    int flags = m_flags;
+    int ignoredSubType = 0;
+    if (type == TYPE_ENUM || type == TYPE_FLAGS) {
+        flags ^= getClassMemberTypeProperties(subType).size << 3;
+        subType = TYPE_VOID;
+    }
+    if (flags & SERIALIZE_IGNORED) {
+        ignoredSubType = subType;
+        flags ^= SERIALIZE_IGNORED;
+        subType = type;
+        type = TYPE_ZERO;
+    }
+    if (m_class && m_type != TYPE_POINTER && m_subtype != TYPE_POINTER)
+        for (const Class* c = getStructClass(); c; c = c->getParent())
+            c->writeSignature(writer);
+    if (m_enum)
+        getEnumClass()->writeSignature(writer);
+
+    OArchive out(&writer, signatureNeedsSwap());
+    writer.write(m_name, String::strLen(m_name));
+    out.write16(std::uint16_t(type));
+    out.write16(std::uint16_t(subType));
+    if (ignoredSubType != 0)
+        out.write16(std::uint16_t(ignoredSubType));
+    out.write16(std::uint16_t(m_cArraySize));
+    out.write16(std::uint16_t(flags));
+}
+
+// @func 0x007D5778 hkClass::writeSignature
+void Class::writeSignature(StreamWriter& writer) const
+{
+    OArchive out(&writer, signatureNeedsSwap());
+    out.write32(std::uint32_t(m_numImplementedInterfaces));
+    for (int i = 0; i < m_numDeclaredEnums; ++i)
+        m_declaredEnums[i].writeSignature(writer);
+    out.write32(std::uint32_t(m_numDeclaredEnums));
+    for (int i = 0; i < m_numDeclaredMembers; ++i)
+        m_declaredMembers[i].writeSignature(writer);
+    out.write32(std::uint32_t(m_numDeclaredMembers));
+}
+
+// @func 0x007D5EA8 hkClass::getSignature
+std::uint32_t Class::getSignature(int flags) const
+{
+    Crc32StreamWriter writer(0xFFFFFFFFu);
+    for (const Class* c = this; c; c = c->m_parent) {
+        c->writeSignature(writer);
+        if (flags & kSignatureLocal)
+            break;
+    }
+    return ~writer.getCrc();
+}
+
+// --- fix-ups for old class data (used by hkVersionUtil) -----------------------------------
+
+// @func 0x00A7CA30 hkVersionUtil member fix-up (zero type, enum size flags)
+void ClassMember::upgradeZeroTypeAndEnumFlags()
+{
+    if (m_type == TYPE_ZERO) {
+        m_type = m_subtype;
+        m_subtype = TYPE_VOID;
+        m_flags |= SERIALIZE_IGNORED;
+    }
+    if (m_type != TYPE_ENUM && m_type != TYPE_FLAGS)
+        return;
+    constexpr struct {
+        Flag flag;
+        Type storage;
+    } kSizes[] = {{DEPRECATED_SIZE_8, TYPE_UINT8}, {DEPRECATED_SIZE_16, TYPE_UINT16}, {DEPRECATED_SIZE_32, TYPE_UINT32}};
+    for (const auto& size : kSizes) {
+        if (m_flags & size.flag) {
+            m_subtype = size.storage;
+            m_flags = std::uint16_t(m_flags & ~size.flag);
+        }
+    }
+}
+
+void Class::upgradeVtableFlag()
+{
+    const bool hasVtableFlag = *reinterpret_cast<const std::uint8_t*>(&m_defaults) != 0;
+    if (!m_parent && hasVtableFlag)
+        ++m_numImplementedInterfaces;
+    m_defaults = nullptr;
+}
+
+// The records in read-only class data are described as const; updating is only meant for
+// class data loaded from a file.
+ClassMember& Class::getDeclaredMemberForUpdate(int index)
+{
+    return const_cast<ClassMember&>(m_declaredMembers[index]);
+}
+
+} // namespace hk

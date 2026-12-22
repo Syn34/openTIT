@@ -62,6 +62,7 @@ private:
 class ClassEnum;
 class ClassMember;
 class CustomAttributes;
+class StreamWriter;
 
 // hkClass: the reflection description of one class.
 class Class {
@@ -98,6 +99,18 @@ public:
     const void* getDeclaredDefault(int index) const;
     // The value of the named custom attribute (an hkVariant), or null.
     const void* getAttribute(const char* name) const;
+
+    // hkClass::SignatureFlags.
+    static constexpr int kSignatureLocal = 1;   // leave the parent classes out
+    // A CRC over everything that affects the class's data: names, types and flags of its
+    // members, its enums, and the same for the classes it uses.
+    std::uint32_t getSignature(int flags = 0) const;
+    // This class's part of a signature (without its parents).
+    void writeSignature(StreamWriter& writer) const;
+    // Havok 3.0 class data keeps a "has vtable" flag where the defaults pointer is now; a
+    // flagged root class gets its interface count instead.
+    void upgradeVtableFlag();
+    ClassMember& getDeclaredMemberForUpdate(int index);
 
 private:
     const char* m_name;

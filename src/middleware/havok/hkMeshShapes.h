@@ -9,6 +9,7 @@
 #include <memory>
 #include <vector>
 
+#include "middleware/havok/hkHeightFieldShape.h"
 #include "middleware/havok/hkMath.h"
 #include "middleware/havok/hkShapeContainer.h"
 #include "middleware/havok/hkString.h"
@@ -48,7 +49,7 @@ public:
     // hkpShape vslot 8: casts the rays selected by `activeMask` (bit i = ray i) and
     // returns the mask of rays that hit closer than their output's fraction.
     int castRayBundle(const ShapeRayBundleCastInput& input, ShapeRayBundleCastOutput& output,
-                      int activeMask) const;
+                      int activeMask) const override;
 
     // hkpTriangleShape vslot 14 (hkpWeldingUtility): checks a contact on one of the
     // triangle's corners / edges against the welding code of that edge. The normal
@@ -70,6 +71,19 @@ public:
 // hkpConvexTranslateShape / hkpConvexTransformShape (as built for a container
 // child): a convex child placed by a translation or a full transform.
 enum : std::uint8_t { kShapeTypeConvexTranslate = 10, kShapeTypeConvexTransform = 11 };
+
+// hkpConvexTransformShapeBase's constructor, shared by both wrappers: the convex shape
+// part (type, radius) and the single child. NOTE: the console also takes a reference
+// on the child when the reference policy asks for it; port shapes are not counted.
+// @func 0x00898B30 hkpConvexTransformShapeBase::hkpConvexTransformShapeBase
+template <class Wrapper>
+void initConvexTransformShapeBase(Wrapper& shape, std::uint8_t type, float radius, const Shape* child)
+{
+    shape.m_type = type;
+    shape.m_radius = radius;
+    shape.m_childShape = child;
+    shape.m_childShapeSizeForSpu = 0;
+}
 class ConvexTranslateShape : public ConvexShape {
 public:
     void getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const override;
@@ -106,6 +120,10 @@ class ConvexTransformShape : public ConvexShape {
 public:
     ConvexTransformShape() = default;
     ConvexTransformShape(const ConvexShape* child, const Transform& transform);
+    // With a scale: the extra scale is chosen so that the child's box, convex radius
+    // included, scales exactly while the radius itself is kept (or shrunk when a side
+    // becomes thinner than it).
+    ConvexTransformShape(const ConvexShape* child, const QsTransform& transform);
 
     void getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const override;
     int calcSizeForSpu(const CalcSizeForSpuInput& input, int spuBufferSizeLeft) const override;
@@ -152,6 +170,8 @@ public:
     // An empty mesh (triangle collection) whose triangles are rounded by `radius`.
     explicit SimpleMeshShape(float radius);
 
+    // Bounds of every placed vertex, grown by the radius and `tolerance`.
+    void getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const override;
     ShapeKey getFirstKey() const override;
     ShapeKey getNextKey(ShapeKey key) const override;
     std::uint32_t getCollisionFilterInfo(ShapeKey) const override { return 0; }
@@ -199,10 +219,17 @@ public:
         int triangleOffset = 0;   // index of this subpart's first welding entry
     };
 
+    // Box around the vertices of every triangle (degenerate ones included).
+    void getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const override;
     ShapeKey getFirstKey() const override;
     ShapeKey getNextKey(ShapeKey key) const override;
     std::uint32_t getCollisionFilterInfo(ShapeKey key) const override;
     const Shape* getChildShape(ShapeKey key, ShapeBuffer& buffer) const override;
+
+    // Appends a copy of `part`; a part without per-triangle materials gets the shared
+    // default material (one material, every triangle using it). The subpart list is
+    // owned once this has run.
+    void addSubpart(const Subpart& part);
 
     Vector4 m_scaling{1.0f, 1.0f, 1.0f, 0.0f};   // +0x20
     int m_numBitsForSubpartIndex = 12;          // +0x30: a key is subpart << (32 - bits) | triangle
@@ -212,6 +239,7 @@ public:
     int m_numWeldingInfo = 0;
     std::uint8_t m_weldingType = kWeldingTypeNone;  // +0x4C
     float m_radius = 0.0f;                      // +0x50
+    std::vector<Subpart> m_ownedSubparts;
 
 protected:
     int subpartIndex(ShapeKey key) const { return int(key >> (32 - m_numBitsForSubpartIndex)); }
@@ -349,15 +377,49 @@ private:
 
 // hkpSampledHeightFieldShape, as far as its triangle collection needs it: a grid of
 // m_xRes x m_zRes height samples; sample (x, z) sits at (x, height, z) * m_intToFloatScale.
-class SampledHeightFieldShape : public Shape {
+class SampledHeightFieldShape : public HeightFieldShape {
 public:
     virtual float getHeightAt(int x, int z) const = 0;
     // True when each grid cell is split along its other diagonal.
     virtual bool getTriangleFlip() const = 0;
 
-    int m_xRes = 0;
-    int m_zRes = 0;
+    // Box of the whole field. The height range is measured from the samples the first
+    // time (a negative m_extents.y marks it as unknown).
+    void getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const override;
+    // Per sphere (w = radius): the normal of the triangle under it and, in w, the
+    // distance of its surface; spheres outside the grid get the up axis and a huge
+    // distance.
+    void collideSpheres(const Vector4* spheres, int numSpheres, Vector4* outputArray) const;
+    void collideSpheres(const CollideSpheresInput& input, Vector4* outputArray) const override
+    {
+        collideSpheres(input.spheres, input.numSpheres, outputArray);
+    }
+
+    // Rays and swept spheres that come through the surface from above. A hit's extra info
+    // is the key of the triangle (as in hkpTriSampledHeightFieldCollection).
+    bool castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const override;
+    void castRayWithCollector(const ShapeRayCastInput& input, const CdBody& cdBody,
+                              RayHitCollector& collector) const override;
+    void castSphere(const SphereCastInput& input, const CdBody& cdBody, RayHitCollector& collector) const override;
+
+    int m_xRes = 0;                          // +0x28
+    int m_zRes = 0;                          // +0x2C
+    mutable float m_minHeight = 0.0f;        // +0x20
+    mutable float m_maxHeight = 0.0f;        // +0x24
+    mutable float m_heightCenter = 0.0f;     // +0x30
+    // Distances are measured along the triangle's normal instead of straight down.
+    bool m_useProjectionBasedHeight = false;   // +0x34
     Vector4 m_intToFloatScale{1.0f, 1.0f, 1.0f, 0.0f};   // +0x40
+    Vector4 m_floatToIntScale{1.0f, 1.0f, 1.0f, 0.0f};   // +0x50
+    Vector4 m_floatToIntOffsetFloorCorrected{0.0f, 0.0f, 0.0f, 0.0f};   // +0x60
+    mutable Vector4 m_extents{0.0f, -1.0f, 0.0f, 0.0f};   // +0x70
+
+private:
+    // Reports every triangle that the segment goes through from above, in order, for as
+    // long as the collector's early out allows. `minDescent`: how much closer (in height
+    // steps) to a triangle's plane the whole segment has to come for it to count.
+    void castSegment(const Vector4& from, const Vector4& to, float minDescent, const CdBody& cdBody,
+                     RayHitCollector& collector) const;
 };
 
 // hkpTriSampledHeightFieldCollection: a sampled height field seen as a collection of
@@ -371,6 +433,9 @@ public:
     void getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const override;
     int calcSizeForSpu(const CalcSizeForSpuInput& input, int spuBufferSizeLeft) const override;
     void setWeldingInfo(ShapeKey key, std::int16_t weldingInfo);
+    // Sizes the welding table for the grid (two triangles per cell), or drops it for
+    // kWeldingTypeNone (6). The table is owned once this has run.
+    void initWeldingInfo(std::uint8_t weldingType);
     // One triangle of a grid cell, built in `buffer` (m_heightfield must be a
     // SampledHeightFieldShape).
     const Shape* getChildShape(ShapeKey key, ShapeBuffer& buffer) const override;
@@ -385,6 +450,7 @@ public:
     int m_xRes = 0;                              // resolution of the wrapped height field
     int m_zRes = 0;
     std::int16_t* m_weldingInfo = nullptr;       // one entry per triangle
+    std::vector<std::int16_t> m_ownedWeldingInfo;
 };
 
 } // namespace hk

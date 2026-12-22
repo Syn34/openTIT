@@ -367,7 +367,7 @@ void CreateDisplaySurfaces()
     CreateStereoDisplayViews(backBuffer);
 }
 
-// @func 0x005311D8 UnbindDisplayTiles
+// TODO(0x005311D8 UnbindDisplayTiles)
 // NOTE: the console releases the tile regions of the back buffer surfaces
 // (and the z-cull region of its depth buffers, plus the multisampled pair in
 // AA modes above 1) before the output changes layout. Tile and z-cull

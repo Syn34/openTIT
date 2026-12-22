@@ -73,12 +73,12 @@ struct StreamReader {
     uint32_t bufferSize_14 = 0;
     int32_t buffered_18 = 0;
     int32_t offset_1C = 0;
-    int32_t Init(const file::FileInterface* fi, int32_t fd, uint8_t* buffer, uint32_t bufferSize, void* ctx);
-    int32_t Seek(int64_t offset, int32_t whence, void* ctx);  // whence 0 set, 1 current
+    int32_t Init(const file::FileInterface* fi, int32_t fd, uint8_t* buffer, uint32_t bufferSize, int32_t ctx);
+    int32_t Seek(int64_t offset, int32_t whence, int32_t ctx);  // whence 0 set, 1 current
     // Reads `bytes` through the buffer; requests larger than half the buffer go straight to
     // the file. *outRead gets the count delivered (short at end of file); returns the file
     // interface's error code, or 0.
-    int32_t Read(void* dst, uint32_t bytes, uint32_t* outRead, uint32_t a, int8_t b, void* ctx);
+    int32_t Read(void* dst, uint32_t bytes, uint32_t* outRead, int32_t deadlineMs, int8_t priority, int32_t ctx);
 };
 
 // ---- async file writes ----------------------------------------------------------------------

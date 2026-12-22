@@ -30,9 +30,9 @@ struct RingIndex {
     void AdvanceReserve();
 };
 
-// Pair of cursors over a ring of `count` slots, each with a lap counter that increments on
-// wrap-around, so the writer's lead over the reader is (writeLap - readLap) laps plus the
-// slot difference.
+// Pair of cursors over a ring of `count` slots, each with a running total of the slots it
+// has passed, so the writer's lead over the reader (filled slots) is writeLap - readLap.
+// NOTE: the "lap" members are those totals (every advance counts, not only wrap-arounds).
 struct LapCursors {
     uint32_t count;
     uint32_t writeSlot;

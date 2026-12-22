@@ -29,4 +29,9 @@ std::unique_ptr<CollisionDispatcher> createCollisionDispatcher(bool registerDefa
 // filled with the default agents on first use.
 CollisionDispatcher& getDefaultCollisionDispatcher();
 
+// The number (1-9) a stream agent goes by outside the process that registered it, from its
+// process function; 0 for one that has none. The console tells its SPU jobs which agents to
+// run this way.
+int agent3ProcessId(Agent3Funcs::ProcessFunc process);
+
 } // namespace hk

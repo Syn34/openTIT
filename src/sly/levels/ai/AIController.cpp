@@ -758,7 +758,9 @@ bool AIController::IsAtNavPoint(const ape::Vec3& point)
     if (!NavPointIsValid(navPoint))
         return false;
     ape::Vec3 ground;
-    if (!NavPointGroundPosition(navPoint, ground))
+    NavQuery any;
+    any.filter = -1;
+    if (!NavPointMoveToward(navPoint, point, any, ground))
         return false;
     const float dy = ground.y - point.y;
     if (dy < -1.0f || dy > 0.5f)

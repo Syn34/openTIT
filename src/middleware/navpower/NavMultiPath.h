@@ -7,6 +7,7 @@
 
 #include <cstdint>
 
+#include "middleware/navpower/NavSmall3.h"
 #include "middleware/navpower/NavAStar.h"
 #include "middleware/navpower/NavArray.h"
 #include "middleware/navpower/NavPlayback.h"
@@ -14,7 +15,6 @@
 #include "middleware/navpower/NavSpaces.h"
 
 namespace navpower::replay { struct PathSpec; struct MultiPathSpec; }
-namespace navpower::small3 { struct SharedRef; }
 namespace navpower::spatial { struct SpaceGraphs; }
 
 namespace navpower::paths {

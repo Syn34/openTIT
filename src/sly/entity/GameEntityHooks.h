@@ -1,7 +1,6 @@
-// openTIT - Calls from the entity classes of 0x000F0000-0x00200000 into
-// systems that are not ported yet (audio requests, entity base slots that
-// Entity.h does not declare yet, physics). TODO stubs live in
-// GameEntityHooks.cpp; each names the console function or slot.
+// openTIT - Calls from the entity classes of 0x000F0000-0x00200000 into the
+// systems around them (audio, anim scripts, the game, triggers). Each names
+// the console function or slot; GameEntityHooks.cpp has the bodies.
 #pragma once
 
 #include <vector>
@@ -29,8 +28,6 @@ void DetachAnimScript(void* script);
 void OrphanAndReleaseAnimScript(void* script);
 // Bit 8 of an anim script instance's flag word (+0x88): paused.
 void SetAnimScriptPaused(void* script, bool paused);
-// Render object of an entity's character/physics component (0x00252940).
-ape::world::ApeObj* ComponentRenderObject(EntityComponent* component);
 // The active minigame (game world +0x1281F4) has bit 30 of its word +0x34 set.
 bool MinigameFlag30();
 // The game camera (game world +0x1281E0).

@@ -195,14 +195,15 @@ void DestroyNavManager()
             obstacle = nullptr;
         }
     }
-    NavPower().StopWorld();
-    ape::MemFree(nav->arena);
+    // The links live in the arena: they go before it does.
     for (NavJumpLink& link : nav->jumpLinks) {
         if (link.link) {
             NavPower().ReleaseJumpLink(link.link);
             link.link = nullptr;
         }
     }
+    NavPower().StopWorld();
+    ape::MemFree(nav->arena);
     delete nav;
 }
 
@@ -275,23 +276,30 @@ void AssociateNavJumpLink(ape::setting::Setting* setting, const char* splineName
     link.walk = setting->Value(params::Walk).b;
 
     spline->m_root->UpdateWorld(false, false);
-    ape::Vec3 points[4];
-    spline->EvaluatePosition(0.0f, points[0], false);
-    spline->EvaluatePosition(1.0f, points[1], false);
+    NavJumpLinkDesc desc;
+    desc.owner = &link;
+    desc.platform = link.type == NavJumpLink::kPlatformLink;
+    desc.maxSnapDist = setting->Value(params::MaxSnapDist).f;
+    desc.useDist = setting->Value(params::MayUseDist).f;
+    if (setting->Value(params::Heavy).b) desc.users |= kNavUser_Heavy;
+    if (setting->Value(params::Light).b) desc.users |= kNavUser_Light;
+    if (setting->Value(params::Boss).b) desc.users |= kNavUser_Boss;
+    if (setting->Value(params::Player).b) desc.users |= kNavUser_Player;
+    if (setting->Value(params::Compass).b) desc.users |= kNavUser_Compass;
+    spline->EvaluatePosition(0.0f, desc.points[0], false);
+    spline->EvaluatePosition(1.0f, desc.points[1], false);
     if (edge2) {
-        edge2->EvaluatePosition(0.0f, points[2], false);
-        edge2->EvaluatePosition(1.0f, points[3], false);
-        link.link = NavPower().CreateJumpLink(points, 4);
-    } else {
-        // NOTE: the console hands NavPower a parameter block for point links
-        // whose contents were not recovered.
-        link.link = NavPower().CreateJumpLink(points, 2);
+        desc.count = 4;
+        edge2->EvaluatePosition(0.0f, desc.points[2], false);
+        edge2->EvaluatePosition(1.0f, desc.points[3], false);
     }
+    link.link = NavPower().CreateJumpLink(desc);
 }
 
 // @func 0x000104C8 UpdatePlayerNavTracker
 void UpdatePlayerNavTracker(PlayerNavTracker& tracker, const ape::Vec3* playerPosition, float dt)
 {
+    NavPower().Simulate(dt);
     if (!playerPosition)
         return;
     ape::Vec3 point;
@@ -320,12 +328,17 @@ void ResetNavManager(NavManager& nav)
 {
     for (int i = 0; i < nav.jumpLinkCount; ++i) {
         NavPower().ReleaseJumpLink(nav.jumpLinks[i].link);
+        nav.jumpLinks[i].link = nullptr;
         nav.jumpLinks[i].objectCount = 0;
     }
-    for (int i = 0; i < nav.obstacleCount; ++i)
+    nav.jumpLinkCount = 0;
+    for (int i = 0; i < nav.obstacleCount; ++i) {
         NavPower().DestroyObstacle(nav.obstacles[i]);
+        nav.obstacles[i] = nullptr;
+    }
+    nav.obstacleCount = 0;
     if (nav.graphData) {
-        NavPower().UnloadGraph();
+        NavPower().UnloadGraph(nav.graphData);
         ape::MemFree(nav.graphData);
         nav.graphData = nullptr;
     }

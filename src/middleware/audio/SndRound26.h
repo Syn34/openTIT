@@ -262,4 +262,9 @@ struct PanSource {
 constexpr uint32_t kPanModeBase = 0x80000000u;
 uint32_t ResolvePanAngle(const hand::SoundInstance* instance, const PanSource* source);
 
+// Gives a stream's pool slot and channel pair back (sndsi_FreeStreamBuffer).
+void ReleaseStreamSlot(r13::Stream* stream);
+// Frees a stream handler record (its sound and parent links are cleared).
+void ReleaseHandler(r13::StreamHandler* handler);
+
 }  // namespace snd::r26

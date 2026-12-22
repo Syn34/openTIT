@@ -463,7 +463,7 @@ const char* TrophyCommId()
     return "NPWR03581";
 }
 
-// @func 0x0048A680 NpCommunicationPassphrase
+// TODO(0x0048A680 NpCommunicationPassphrase)
 // The 128-byte network passphrase that goes with the communication id
 // (the save module opens its online score context with both).
 // NOTE: the console's passphrase is not reproduced: the PC build has no

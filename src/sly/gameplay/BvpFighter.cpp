@@ -83,8 +83,8 @@ uint32_t ClipHash(const char* format, const char* prefix, const char* move)
 // ---------------------------------------------------------------------------
 
 // @func 0x003B04F8 BvpBattle::BvpBattle
-BvpBattle::BvpBattle(WorldObject* ownerIn)
-    : owner(ownerIn), controlPenelope(g_bvpControlPenelope)
+BvpBattle::BvpBattle(SlyGame* gameIn, uint32_t scriptLibrary, void* ownerIn)
+    : Minigame(gameIn, scriptLibrary, 0, ownerIn), controlPenelope(g_bvpControlPenelope)
 {
     enemies.reserve(0x20);
     SetState(0, kPhase_Intro);
@@ -98,7 +98,7 @@ BvpBattle::~BvpBattle() = default;
 bool BvpBattle::OnMessage(const Message& message)
 {
     constexpr uint8_t kOwnerFinished = 6;
-    if ((owner != nullptr && GoalOwnerState(owner) == kOwnerFinished) || stopped)
+    if ((owner != nullptr && GoalOwnerState(static_cast<const WorldObject*>(owner)) == kOwnerFinished) || stopped)
         return true;
     if (static_cast<uint32_t>(message.type) >= 3)
         return true;

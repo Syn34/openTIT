@@ -1,7 +1,9 @@
 // Havok's run-time registries; see hkRegistries.h.
 #include "middleware/havok/hkRegistries.h"
 
+#include "middleware/havok/hkBuiltinTypes.h"
 #include "middleware/havok/hkMemory.h"
+#include "middleware/havok/hkStaticInit.h"
 
 namespace hk {
 
@@ -66,6 +68,16 @@ void DefaultClassNameRegistry::merge(const DefaultClassNameRegistry& other)
         registerClass(classes[i]);
 }
 
+// NOTE: the binary keeps this copy next to the type-info registry's merge; which
+// registry class owns it is not recorded. It is the map-walking form of merge().
+// @func 0x0080211C hkDynamicClassNameRegistry::merge
+void DefaultClassNameRegistry::mergeEntries(const DefaultClassNameRegistry& other)
+{
+    const CachedStringMap& map = other.m_map;
+    for (CachedStringMap::Iterator it = map.getIterator(); map.isValid(it); it = map.getNext(it))
+        registerClass(reinterpret_cast<const Class*>(map.getValue(it)));
+}
+
 // --- hkTypeInfoRegistry -------------------------------------------------------------
 
 // @func 0x00A7DAF4 hkTypeInfoRegistry::create
@@ -90,6 +102,24 @@ void TypeInfoRegistry::registerTypeInfo(const TypeInfo* info)
 const TypeInfo* TypeInfoRegistry::findTypeInfo(const char* name) const
 {
     return reinterpret_cast<const TypeInfo*>(m_map.getWithDefault(name, 0));
+}
+
+// @func 0x00802260 hkTypeInfoRegistry::finishLoadedObject
+const TypeInfo* TypeInfoRegistry::finishLoadedObject(void* obj, const char* className) const
+{
+    const TypeInfo* info = findTypeInfo(className);
+    if (info)
+        info->finishLoadedObject(obj, m_finishFlag);
+    return info;
+}
+
+// @func 0x008021F8 hkTypeInfoRegistry::cleanupLoadedObject
+const TypeInfo* TypeInfoRegistry::cleanupLoadedObject(void* obj, const char* className) const
+{
+    const TypeInfo* info = findTypeInfo(className);
+    if (info)
+        info->cleanupLoadedObject(obj);
+    return info;
 }
 
 // @func 0x0080204C hkTypeInfoRegistry::merge
@@ -122,6 +152,14 @@ void VtableClassRegistry::registerVtable(const void* vtable, const Class* klass)
 {
     m_map.insert(ContainerHeapAllocator::s_alloc, reinterpret_cast<std::uintptr_t>(vtable),
                  reinterpret_cast<std::uintptr_t>(klass));
+}
+
+// @func 0x00A7DB90 hkVtableClassRegistry::registerList
+void VtableClassRegistry::registerList(const TypeInfo* const* infos, const Class* const* classes)
+{
+    for (; *infos && *classes; ++infos, ++classes)
+        if ((*infos)->vtable)
+            registerVtable((*infos)->vtable, *classes);
 }
 
 // @func 0x00A7DCAC hkVtableClassRegistry::getClassFromVtable
@@ -169,6 +207,42 @@ void DefaultBuiltinTypeRegistry::addType(const TypeInfo* info, const Class* klas
     s_typeInfoRegistry->registerTypeInfo(info);
     if (klass->getNumInterfaces() > 0)
         s_vtableClassRegistry->registerVtable(info->vtable, klass);
+}
+
+void DefaultBuiltinTypeRegistry::registerBuiltinTypes()
+{
+    Array<const Class*> classes;
+    hkBuiltinClassNameRegistry.getClasses(classes);
+    for (int i = 0; i < classes.size(); ++i)
+        s_classNameRegistry->registerClass(classes[i]);
+    for (const TypeInfo* const* info = hkBuiltinTypeInfos; *info; ++info)
+        s_typeInfoRegistry->registerTypeInfo(*info);
+    s_vtableClassRegistry->registerList(hkBuiltinTypeInfos, hkBuiltinClasses);
+}
+
+// @func 0x00801DD8 hkDefaultBuiltinTypeRegistry::create
+DefaultBuiltinTypeRegistry* DefaultBuiltinTypeRegistry::create()
+{
+    if (!s_vtableClassRegistry || !s_classNameRegistry || !s_typeInfoRegistry)
+        return nullptr;
+    auto* registry = new DefaultBuiltinTypeRegistry();
+    registerBuiltinTypes();
+    return registry;
+}
+
+// NOTE: the name is a guess; the function is the registry's last virtual (0x00F19BA8).
+// @func 0x008025E0 hkDefaultBuiltinTypeRegistry::reset
+void DefaultBuiltinTypeRegistry::reset()
+{
+    const auto replace = [](auto*& slot, auto* fresh) {
+        if (slot)
+            slot->removeReferenceLockUnchecked();
+        slot = fresh;
+    };
+    replace(s_classNameRegistry, DefaultClassNameRegistry::create());
+    replace(s_typeInfoRegistry, TypeInfoRegistry::create());
+    replace(s_vtableClassRegistry, VtableClassRegistry::create());
+    registerBuiltinTypes();
 }
 
 } // namespace hk

@@ -1,9 +1,8 @@
 // openTIT - Calls from the character code (0x0011F000-0x0012A000) into
-// systems that are not ported yet: the character component (type 0x00,
+// other systems: the character component (type 0x00,
 // code 0x0024xxxx-0x0029xxxx), the game world's player and profile blocks,
-// world object tinting and the director scripts. CharacterHooks.cpp holds
-// TODO stubs with the console's "missing object" results; each hook names
-// the function or member it stands for.
+// world object tinting and the director scripts. Each hook
+// names the function or member it stands for.
 #pragma once
 
 #include "ape/math/ApeBounds.h"
@@ -259,10 +258,6 @@ void MinigameFigureRemoved(uint32_t model, float health);
 float PlayerBlockBusyTime(uint32_t player);
 // Takes the safe's update callback (0x00F33C18) off the game world's list 3 (0x0046B7A4).
 void GameWorldDequeueSafeCallback(Entity* safe);
-// Game world toggles used when leaving a safe (0x00489F88 with 0, 0x0048A068 with 1).
-// NOTE: names guessed.
-void GameWorldSetHudHidden(bool hidden);
-void GameWorldSetPlayerControl(bool enabled);
 // Interaction component flag word +0x7C: clears bit 20.
 void InteractionClearFlag20(EntityComponent* interaction);
 // 0x002B719C: withdraws the interaction (ends the use).

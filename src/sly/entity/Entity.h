@@ -393,7 +393,7 @@ public:
     // NOTE: transitional spelling for levels/ai/AIMsDecibel.cpp; use
     // GetScriptStateHash.
     void* GetHudScript() { return reinterpret_cast<void*>(uintptr_t(GetScriptStateHash())); }
-    virtual ape::world::ApeObj* GetRenderObject();                 // slot 36 (+0x90)
+    virtual void* GetRigidBody();                 // slot 36 (+0x90)
     // Slot 37 (+0x94): world object (and bone, -1 for the whole object)
     // that a Havok collidable belongs to; null when it is not one of the
     // entity's bodies.

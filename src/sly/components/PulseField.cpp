@@ -62,7 +62,7 @@ void PulseFieldComponent::ReleaseAll()
         if (!e->HasTypeBit(13))
             continue;
         auto* physical = static_cast<entity::PhysicalEntity*>(e);
-        void* body = physical->GetRenderObject();
+        void* body = physical->GetRigidBody();
         entity::RigidBodySetGravityFactor(body, kRestoredGravityFactor);
         entity::RigidBodyActivate(body);
         entity::RigidBodySetLinearVelocity(body, ape::Vec3{0.0f, 0.0f, 0.0f, 0.0f});
@@ -132,7 +132,7 @@ void PulseFieldComponent::DropStaleEntities(ape::ApeTArray<ape::Vec3>& correctio
             continue;
         }
         ape::Vec3 correction = {0.0f, 0.0f, 0.0f, 0.0f};
-        if (void* body = e->GetRenderObject()) {
+        if (void* body = e->GetRigidBody()) {
             const ape::Vec3 velocity = entity::RigidBodyLinearVelocity(body);
             const ape::Vec3& pos = e->Position();
             const ape::Vec3& start = impulses[i];
@@ -198,7 +198,7 @@ void MagNetComponent::Update(float dt)
 
     const float t = timer / onDuration;
     for (uint32_t i = 0; i < affected.Count(); ++i) {
-        void* body = affected[i]->GetRenderObject();
+        void* body = affected[i]->GetRigidBody();
         if (!body)
             continue;
         entity::RigidBodyActivate(body);
@@ -228,7 +228,7 @@ void SpeedBoostComponent::Update(float dt)
     // NOTE: like the console, corrections are indexed by the surviving
     // entities even when DropUnsupportedEntities removed some.
     for (uint32_t i = 0; i < affected.Count() && i < corrections.Count(); ++i) {
-        if (void* body = affected[i]->GetRenderObject())
+        if (void* body = affected[i]->GetRigidBody())
             entity::RigidBodyApplyForce(body, dt, corrections[i]);
     }
 }

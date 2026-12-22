@@ -5,6 +5,7 @@
 #include "ape/core/ApeString.h"
 #include "sly/game/Upgrades.h"
 #include "sly/levels/GameServices.h"
+#include "sly/components/ProcAnim.h"
 #include "sly/levels/LevelServices.h"
 #include "sly/levels/ScriptServices.h"
 
@@ -282,7 +283,7 @@ void ChainParamsCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptS
         ScriptWarning("ChainParams: no component %s", m_componentName);
         return;
     }
-    ChainComponentParams& params = ChainParams(component);
+    components::ProcAnimComponent& params = ChainParams(component);
     if (m_mask & kHas1C)
         params.flag31 = m_flag1C;
     if (m_mask & kHasIterate)
@@ -290,15 +291,15 @@ void ChainParamsCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptS
     if (m_mask & kHasSpring)
         params.spring = m_spring;
     if (m_mask & kHas28)
-        params.value28 = m_value28;
+        params.dampingWorld = m_value28;
     if (m_mask & kHas2C)
-        params.value2C = m_value2C;
+        params.dampingLocal = m_value2C;
     if (m_mask & kHasAngleMax)
         params.angleMax = m_angleMax;
     if (m_mask & kHasGravity)
         params.gravity = m_gravity;
     if (m_mask & kHas50)
-        params.vector50 = m_vector50;
+        params.endOffset = m_vector50;
     // NOTE: the console tests kHas1C again here, not kHas60.
     if (m_mask & kHas1C)
         params.flag30 = m_flag60;

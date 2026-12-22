@@ -50,6 +50,30 @@ void setHingeFrame(Transform& out, const Vector4& pivot, const Vector4& axis, co
     out.translation = pivot;
 }
 
+void release(const ReferencedObject* object)
+{
+    if (object)
+        object->removeReference();
+}
+
+void addReferenceIfAny(const ReferencedObject* object)
+{
+    if (object)
+        object->addReference();
+}
+
+// A new data object with the settings of `source`; the motor pointers come along
+// unreferenced.
+template <class Data>
+Data* copyOf(const ConstraintDataBase& source)
+{
+    const auto& from = static_cast<const Data&>(source);
+    Data* copy = ReferencedObject::create<Data>();
+    copy->m_atoms = from.m_atoms;
+    copy->m_userData = from.m_userData;
+    return copy;
+}
+
 } // namespace
 
 Rotation frameAroundAxis(const Vector4& axisIn)
@@ -87,6 +111,19 @@ void BallAndSocketData::setInBodySpace(const Vector4& pivotA, const Vector4& piv
     m_atoms.pivots.translationA = pivotA;
     m_atoms.pivots.translationB = pivotB;
 }
+
+// --- what the datas release ----------------------------------------------------------------------------
+
+LimitedHingeData::~LimitedHingeData() { release(m_atoms.angMotor.motor); }
+PrismaticData::~PrismaticData() { release(m_atoms.motor.motor); }
+RagdollData::~RagdollData()
+{
+    for (ConstraintMotor* motor : m_atoms.ragdollMotors.motors)
+        release(motor);
+}
+PointToPathData::~PointToPathData() { release(m_path); }
+BreakableData::~BreakableData() { release(m_constraintData); }
+MalleableData::~MalleableData() { release(m_constraintData); }
 
 // --- hinge ---------------------------------------------------------------------------
 
@@ -398,6 +435,108 @@ void PointToPathData::setInBodySpace(const Vector4& pivotA, const Vector4& pivot
     m_transformB = identityTransform();
     m_transformOSA.translation = pivotA;
     m_transformB.translation = pivotB;
+}
+
+// NOTE: a copied point-to-path data takes over all the settings here; the console's copy
+// keeps the constructor's frames, friction and orientation mode, and it clones the path only
+// to drop the clone again, so both share the path there as well.
+// @func 0x009169E8 hkpConstraintDataUtil::deepClone
+ConstraintDataBase* deepClone(const ConstraintDataBase& data)
+{
+    using Type = ConstraintDataBase::Type;
+    switch (data.getType()) {
+    case Type::BallAndSocket: return copyOf<BallAndSocketData>(data);
+    case Type::Hinge: return copyOf<HingeData>(data);
+    case Type::StiffSpring: return copyOf<StiffSpringData>(data);
+    case Type::Wheel: return copyOf<WheelData>(data);
+    case Type::PointToPlane: return copyOf<PointToPlaneData>(data);
+    case Type::Pulley: return copyOf<PulleyData>(data);
+    case Type::HingeLimits: return copyOf<HingeLimitsData>(data);
+    case Type::RagdollLimits: return copyOf<RagdollLimitsData>(data);
+    case Type::LimitedHinge: {
+        auto* copy = copyOf<LimitedHingeData>(data);
+        addReferenceIfAny(copy->m_atoms.angMotor.motor);
+        return copy;
+    }
+    case Type::Prismatic: {
+        auto* copy = copyOf<PrismaticData>(data);
+        addReferenceIfAny(copy->m_atoms.motor.motor);
+        return copy;
+    }
+    case Type::Ragdoll: {
+        auto* copy = copyOf<RagdollData>(data);
+        for (ConstraintMotor* motor : copy->m_atoms.ragdollMotors.motors)
+            addReferenceIfAny(motor);
+        return copy;
+    }
+    case Type::PointToPath: {
+        const auto& source = static_cast<const PointToPathData&>(data);
+        auto* copy = ReferencedObject::create<PointToPathData>();
+        copy->m_userData = source.m_userData;
+        copy->m_path = source.m_path;
+        addReferenceIfAny(copy->m_path);
+        copy->m_maxFrictionForce = source.m_maxFrictionForce;
+        copy->m_angularConstrainedDOF = source.m_angularConstrainedDOF;
+        copy->m_transformOSA = source.m_transformOSA;
+        copy->m_transformB = source.m_transformB;
+        return copy;
+    }
+    case Type::Breakable: {
+        const auto& source = static_cast<const BreakableData&>(data);
+        ConstraintDataBase* child = deepClone(*source.m_constraintData);
+        if (!child)
+            return nullptr;
+        auto* copy = ReferencedObject::create<BreakableData>(child);
+        child->removeReference();   // the wrapper holds it now
+        copy->m_userData = source.m_userData;
+        copy->m_solverResultLimit = source.m_solverResultLimit;
+        copy->m_removeWhenBroken = source.m_removeWhenBroken;
+        copy->m_revertBackVelocityOnBreak = source.m_revertBackVelocityOnBreak;
+        return copy;
+    }
+    case Type::Malleable: {
+        const auto& source = static_cast<const MalleableData&>(data);
+        ConstraintDataBase* child = deepClone(*source.getWrappedConstraintData());
+        if (!child)
+            return nullptr;
+        auto* copy = ReferencedObject::create<MalleableData>(child);
+        child->removeReference();
+        copy->m_userData = source.m_userData;
+        copy->m_strength = source.m_strength;
+        return copy;
+    }
+    default:
+        return nullptr;
+    }
+}
+
+// @func 0x009172B4 hkpConstraintDataUtil::cloneIfHasMotors
+ConstraintDataBase* cloneIfHasMotors(const ConstraintDataBase& data)
+{
+    const auto cloneMotor = [](ConstraintMotor*& motor) {
+        if (motor)
+            motor = motor->clone();
+    };
+    switch (data.getType()) {
+    case ConstraintDataBase::Type::LimitedHinge: {
+        auto* copy = copyOf<LimitedHingeData>(data);
+        cloneMotor(copy->m_atoms.angMotor.motor);
+        return copy;
+    }
+    case ConstraintDataBase::Type::Prismatic: {
+        auto* copy = copyOf<PrismaticData>(data);
+        cloneMotor(copy->m_atoms.motor.motor);
+        return copy;
+    }
+    case ConstraintDataBase::Type::Ragdoll: {
+        auto* copy = copyOf<RagdollData>(data);
+        for (ConstraintMotor*& motor : copy->m_atoms.ragdollMotors.motors)
+            cloneMotor(motor);
+        return copy;
+    }
+    default:
+        return nullptr;
+    }
 }
 
 } // namespace hk::constraint

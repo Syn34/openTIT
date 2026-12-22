@@ -166,7 +166,7 @@ void MoverRegistry::CreateQueuedObstacles(float dt) {
         const replay::Slot14Value extents{copy.extents_1C.x, copy.extents_1C.y, copy.extents_1C.z};
         obstacles::Obstacle* obstacle =
             obstacles::CreateObstacleInPlanner(*planner, copy.position_0, rotation, extents, copy.settings_28, 0);
-        reinterpret_cast<async::TrackedState*>(handle)->Link(reinterpret_cast<async::LinkPartner*>(obstacle));
+        handle->Link(obstacle);
         refs::DropReference(handle);
         return;  // one creation per step
     }
@@ -175,8 +175,8 @@ void MoverRegistry::CreateQueuedObstacles(float dt) {
 // @func 0x006847BC MoverRegistry::RecordPositions
 void MoverRegistry::RecordPositions(float dt) {
     const bool recording =
-        g_systemObjects && reinterpret_cast<const small3::PendingList*>(g_systemObjects)->AnyPending();
-    const bool playing = g_shutdownCallbacks && g_shutdownCallbacks->owner_10;
+        replay::GetRecorder() && replay::GetRecorder()->HasOwnedSink();
+    const bool playing = IsReplayPlaying();
     if (!recording && !playing) return;
     if (movers_8.count == 0) return;
     recordTimer_30 += dt;

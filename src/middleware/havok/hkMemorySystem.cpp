@@ -1,6 +1,7 @@
 // hkMemorySystem / hkFreeListMemorySystem forwarders (see hkMemorySystem.h).
 #include "middleware/havok/hkMemorySystem.h"
 #include "middleware/havok/hkMemory.h"
+#include "middleware/havok/hkOstream.h"
 #include "middleware/havok/hkFreeListAllocator.h"
 #include "middleware/havok/hkLifoAllocator.h"
 #include "middleware/havok/hkSolverAllocator.h"
@@ -256,8 +257,73 @@ void FreeListMemorySystem::garbageCollectThread(MemoryRouter& router)
 {
     if (!(m_flags & kThreadCaching))
         return;
-    if (auto* caching = dynamic_cast<ThreadCachingAllocator*>(&router.heap()))
+    if (auto* caching = dynamic_cast<ThreadMemory*>(&router.heap()))
         caching->releaseCachedMemory();
+}
+
+std::int64_t FreeListMemorySystem::threadCachedBytes() const
+{
+    if (!(m_flags & kThreadCaching))
+        return 0;
+    std::lock_guard<std::mutex> guard(m_state->threadLock);
+    std::int64_t cached = 0;
+    for (State::ThreadSlot& slot : m_state->threads) {
+        if (!slot.inUse)
+            continue;
+        MemoryStatistics stats;
+        slot.memory.getMemoryStatistics(stats);
+        cached += stats.available;
+    }
+    return cached;
+}
+
+// @func 0x007F9CE8 hkFreeListMemorySystem::getMemoryStatistics
+void FreeListMemorySystem::getMemoryStatistics(MemoryStatistics& stats)
+{
+    m_heap->getMemoryStatistics(stats);
+    stats.inUse -= threadCachedBytes();
+}
+
+// @func 0x007F9F00 hkFreeListMemorySystem::printStatistics
+void FreeListMemorySystem::printStatistics(Ostream& out) const
+{
+    const auto percent = [](std::int64_t part, std::int64_t whole) {
+        return whole != 0 ? int(part * 100 / whole) : 0;
+    };
+    out.printf("hkFreeListMemorySystem memory overview:\n=======================================");
+    MemoryStatistics system, heap, debug, solver;
+    m_system->getMemoryStatistics(system);
+    m_heap->getMemoryStatistics(heap);
+    m_state->debugAllocator.getMemoryStatistics(debug);
+    m_state->solverAllocator.getMemoryStatistics(solver);
+    // NOTE: the console prints a memory system field here (+0x08), the size of the solver
+    // buffer; the port reads it from the frame settings.
+    const int solverSize = m_state->frameInfo.m_solverBufferSize;
+
+    out.printf("\n    Allocation totals:\n\n");
+    out.printf("%20i allocated by heap\n", int(heap.allocated));
+    out.printf("%20i allocated by debug\n", int(debug.allocated));
+    out.printf("%20i allocated by solver\n", solverSize);
+    out.printf("%20s\n", "-------");
+    out.printf("%20i total allocated\n", int(system.allocated));
+
+    out.printf("\n    Heap usage:\n\n");
+    const std::int64_t cached = threadCachedBytes();
+    if (m_flags & kThreadCaching)
+        out.printf("%20i (%2i%%) unused in thread local freelists\n", int(cached), percent(cached, heap.allocated));
+    const std::int64_t unused = heap.available == -1 ? 0 : heap.available;
+    out.printf("%20i (%2i%%) unused in main heap\n", int(unused), percent(unused, heap.allocated));
+    const std::int64_t used = heap.allocated - unused - cached;
+    out.printf("%20i (%2i%%) used in main heap\n", int(used), percent(used, heap.allocated));
+    out.printf("%20s\n", "-------");
+    out.printf("%20i allocated by heap\n", int(heap.allocated));
+
+    out.printf("\n    Peak usage:\n\n");
+    const std::int64_t peak = heap.peakInUse;
+    if (peak != -1)
+        out.printf("%20i (%2i%%) peak heap used (versus current)\n", int(peak), percent(used, peak));
+    out.printf("%20i (%2i%%) peak solver used (versus available)\n", int(solver.peakInUse),
+               percent(solver.peakInUse, solverSize));
 }
 
 // @func 0x007F904C hkFreeListMemorySystem::solverCanAllocSingleBlock

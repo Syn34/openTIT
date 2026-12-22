@@ -44,11 +44,6 @@ struct RingNode {
 
 void CopyVec3(Vec3& dst, const Vec3& src);
 
-struct NineWords {
-    uint32_t w[9];
-    void Clear();
-};
-
 // Header word followed by eight small counts that default to 8.
 struct EightCounts {
     uint32_t field_0;
@@ -62,20 +57,7 @@ struct Offset30 {
     void AddOffset(const Vec3& d);
 };
 
-// Velocity-like vector at +8 with a scalar at +0x14.
-struct ScaledVec {
-    Vec3 dir_8;
-    float scale_14;
-    Vec3 Scaled() const;
-};
-
 // Two {a, b, c, defaultWord} quads initialised to zero / the library default word.
-struct DefaultedPair {
-    struct Quad {
-        uint32_t a, b, c, tag;
-    } first, second;
-    void Init();
-};
 extern uint32_t g_defaultTag;  // 0x011ADD84
 
 // Handle -> object -> id at +8 (-1 when either link is null).
@@ -86,24 +68,10 @@ struct HandleTarget {
 };
 int32_t GetHandleId(HandleTarget* const* handle);
 
-// Flag word at +0x17C consulted only when the global debug override is off.
-struct FlaggedAgent {
-    uint32_t flags_17C;
-    bool IsFlag1Effective() const;  // bit 1
-    bool IsFlag0Effective() const;  // bit 0
-};
-
 // Bit set at +0x14.
 struct BitMask14 {
     uint32_t bits_14;
     void SetBit(int bit, bool on);
-};
-
-// Sequential id assignment for one record's sub-ids.
-struct SubIdBlock {
-    uint32_t counter_0;
-    uint32_t id_10, id_34, id_3C, id_50, id_64;
-    void AssignIds();
 };
 
 // Context record (value at +0, word at +4) selected from the system or the default.
@@ -128,16 +96,6 @@ int CompareByScore(const Scored10* a, const Scored10* b);
 
 void ByteSwap32InPlace(uint8_t* bytes);
 
-bool IsSystemCounterSet();      // system->sub_4C->field_10 != 0
-uint8_t GetSystemSub38Byte8();  // system->sub_38->byte_8
-
-struct Positioned70 {
-    Vec3 pos_70;
-};
-struct PointBounds {
-    Vec3 min, max;
-    static PointBounds FromPosition(const Positioned70& src);
-};
 
 struct TrackedPoint {
     Vec3 pos;
@@ -148,7 +106,6 @@ struct TrackedPoint {
 };
 extern Vec3 g_initialPosition;
 
-bool IsSystemSub38Active();
 
 struct Record {
     uint32_t field_10, field_14, field_18, field_1C, field_20, field_24;
@@ -185,12 +142,6 @@ struct Positioned14 {
 };
 Vec3 GetPositionOrDefault(const Positioned14* p);
 
-struct LinkedPosition {
-    void* const* link_10;
-    Vec3 pos_14;
-    bool TryGetPosition(Vec3* out) const;
-};
-
 uint32_t ElapsedMicroseconds(const small::Stopwatch& sw);
 
 // Number of the area's edges of kind 1 (edge flag bits 13..14).
@@ -200,17 +151,6 @@ void EdgeAdjacency(const area::Area& area, int a, int b, bool* isNext, bool* isP
 
 extern void (*g_navFree)(void* block);  // installed NavPower free callback
 void AlignedFree(void* allocator, void* p);
-
-struct GoalHolder {
-    Vec3 goal_88;
-    uint8_t noGoal_9D;
-    Vec3 GoalOrDefault() const;
-};
-
-struct Displaced10 {
-    Vec3 point_10;
-    void Undo(const Vec3& from, const Vec3& to);
-};
 
 struct Box {
     Vec3 min, max;
@@ -227,15 +167,6 @@ struct SegmentInfo {
     float length_14, value_18, field_1C;
 };
 SegmentInfo MakeSegmentInfo(const SegmentSource& src);
-
-struct TimedRecord {
-    uint32_t field_0;
-    float duration_4, field_8, field_C;
-    Vec3 vec_10;
-    uint32_t field_1C, id_20;
-    uint64_t user_28;
-    void Init(float duration, uint64_t user);
-};
 
 struct IndexMap {
     int32_t* const* storage_0;
@@ -258,25 +189,6 @@ struct KeyTable {
     // linear probing still find them. flags_4 is the entry count (Havok pointer map).
     void RemoveAt(uint32_t index);
 };
-
-struct Velocity18 {
-    Vec3 vel_18;
-};
-// Removes the part of the velocity that points along the normal (when positive).
-void RemoveApproachComponent(Velocity18& v, const Vec3& n);
-
-struct KeyedArray {
-    struct Entry {  // 24 bytes
-        uint32_t key;
-        uint32_t rest[5];
-    };
-    Entry* data_0;
-    int32_t count_4;
-    Entry* Find(uint32_t key) const;
-};
-
-uint32_t BlockUsableSize(const void* p);
-
 
 // Service object at system->sub_40.
 struct SystemService {

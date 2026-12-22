@@ -13,6 +13,8 @@
 #include <vector>
 
 namespace ape { class ApeAnimScriptInstance; }
+namespace ape::world { class ApeObj; }
+
 namespace sly {
 namespace entity { class SoundEntity; } namespace audio { struct SoundName; struct SoundRequest; class AudioBus; } }
 
@@ -108,7 +110,7 @@ private:
 // Action 2 (0x00B20F80).
 class SeqCharacterAction2Command : public SequenceCommand {
 public:
-    SeqCharacterAction2Command(float valueA, float valueB, uint32_t entityHash, uint32_t target,
+    SeqCharacterAction2Command(float valueA, float valueB, uint32_t entityHash, ape::world::ApeObj* target,
                                uint32_t param18, bool flagA, bool flagB, bool blocking);
     ~SeqCharacterAction2Command() override;
     void Execute() override;
@@ -117,7 +119,7 @@ public:
 private:
     WorldObject* m_entity = nullptr;   // +0x0C
     uint32_t m_entityHash = 0;         // +0x10
-    uint32_t m_target = 0;             // +0x14
+    ape::world::ApeObj* m_target = nullptr;   // +0x14
     uint32_t m_param18 = 0;            // +0x18 NOTE: stored but unused
     float m_valueA = 0.0f;             // +0x1C
     float m_valueB = 0.0f;             // +0x20
@@ -128,7 +130,7 @@ private:
 // Action 3 (0x00B20F38).
 class SeqCharacterAction3Command : public SequenceCommand {
 public:
-    SeqCharacterAction3Command(uint32_t entityHash, uint32_t target, uint32_t param18, bool flag,
+    SeqCharacterAction3Command(uint32_t entityHash, ape::world::ApeObj* target, uint32_t param18, bool flag,
                                bool blocking);
     ~SeqCharacterAction3Command() override;
     void Execute() override;
@@ -137,7 +139,7 @@ public:
 private:
     WorldObject* m_entity = nullptr;   // +0x0C
     uint32_t m_entityHash = 0;         // +0x10
-    uint32_t m_target = 0;             // +0x14
+    ape::world::ApeObj* m_target = nullptr;   // +0x14
     uint32_t m_param18 = 0;            // +0x18 NOTE: stored but unused
     bool m_flag = false;               // +0x1C
 };
@@ -145,7 +147,7 @@ private:
 // Action 4 (0x00B20D70).
 class SeqCharacterAction4Command : public SequenceCommand {
 public:
-    SeqCharacterAction4Command(uint32_t entityHash, uint32_t target, bool blocking);
+    SeqCharacterAction4Command(uint32_t entityHash, ape::world::ApeObj* target, bool blocking);
     ~SeqCharacterAction4Command() override;
     void Execute() override;
     bool Update(float dt) override;
@@ -153,7 +155,7 @@ public:
 private:
     WorldObject* m_entity = nullptr;   // +0x0C
     uint32_t m_entityHash = 0;         // +0x10
-    uint32_t m_target = 0;             // +0x14
+    ape::world::ApeObj* m_target = nullptr;   // +0x14
 };
 
 // Hits a world entity (or one of its parts): characters take a hit pushed
@@ -225,23 +227,24 @@ private:
     bool m_restart = false;        // +0x13
 };
 
-// Attaches a sequence entity to a skin of another one, optionally switching
-// to that skin just for the attachment (0x00B20EF0).
+// A sequence entity fires its weapon at another one (the script's "Shoot"),
+// optionally with another weapon for just this shot (0x00B20EF0).
+// NOTE: the class name predates knowing that the "skin" is the weapon component.
 class SeqSkinAttachCommand : public SequenceCommand {
 public:
-    SeqSkinAttachCommand(uint32_t hostHash, uint32_t childHash, EntitySkin* skin,
-                         uint32_t socket, bool restore);
+    SeqSkinAttachCommand(uint32_t shooterHash, uint32_t targetHash, uint32_t weaponName,
+                         uint32_t firePoint, bool restore);
     ~SeqSkinAttachCommand() override;
     void Execute() override;
     // @func 0x00780288 SeqSkinAttachCommand::Update
     bool Update(float /*dt*/) override { return true; }
 
 private:
-    uint32_t m_hostHash = 0;       // +0x0C
-    uint32_t m_childHash = 0;      // +0x10
-    EntitySkin* m_skin = nullptr;  // +0x14 null: use the active skin
-    uint32_t m_socket = 0;         // +0x18
-    bool m_restore = false;        // +0x1C
+    uint32_t m_shooterHash = 0;    // +0x0C
+    uint32_t m_targetHash = 0;     // +0x10
+    uint32_t m_weaponName = 0;     // +0x14 weapon template, 0: the weapon in use
+    uint32_t m_firePoint = 0;      // +0x18
+    bool m_restore = false;        // +0x1C the previous weapon comes back
 };
 
 // Plays an animation clip on a sequence entity and waits for it

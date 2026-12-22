@@ -220,7 +220,7 @@ void DrawBoundBoxes(const BoundBoxList& list, const small3::Mat44& frame, const 
     }
 }
 
-Colour g_radiusColours[3] = {{1, 1, 1, 1}, {1, 1, 0, 1}, {1, 0.5f, 0, 1}};
+Colour g_radiusColours[3] = {{1, 0, 0, 1}, {1, 1, 0, 1}, {0, 1, 0, 1}};
 bool g_drawBroadphaseBoxes = false;
 
 // @func 0x00674280 DrawCircleAt

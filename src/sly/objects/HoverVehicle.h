@@ -166,7 +166,7 @@ public:
     ape::Vec3 GetVelocity() override;                     // slot 35
     // Slot 36: the physics body. NOTE: the slot is declared as the render
     // object in the entity base; vehicles return their body through it.
-    ape::world::ApeObj* GetRenderObject() override;
+    void* GetRigidBody() override;
     void SetActive(bool active) override;                 // slot 44
     void Slot67() override;                               // slot 67
     void* Slot70(uint32_t nameHash) override;             // slot 70: FindBody

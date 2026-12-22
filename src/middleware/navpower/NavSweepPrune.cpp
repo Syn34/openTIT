@@ -155,29 +155,46 @@ SpaceNavigators::~SpaceNavigators() {
 
 void SpaceNavigators::operator delete(void* p) { r8::Memory().Free(p); }
 
-// Same bookkeeping as RegistryA::Register / Unregister (0x006CAB48 / 0x006CA350).
+namespace {
+template <typename T>
+void RemoveAll(spatial::PodArray<T*>& list, const T* item) {
+    int32_t kept = 0;
+    for (int32_t i = 0; i < list.count; ++i)
+        if (list.data[i] != item) list.data[kept++] = list.data[i];
+    list.count = kept;
+}
+}  // namespace
+
+// @func 0x006CAB48 SpaceNavigators::RegisterBody
 void SpaceNavigators::RegisterBody(Body* body) {
     bodies_18.PushBack(body);
-    ++small3::g_registeredA;
+    ++api::System().parts_8->Navigators()->repulsorCount_28;
 }
+// @func 0x006CA350 SpaceNavigators::UnregisterBody
 void SpaceNavigators::UnregisterBody(Body* body) {
-    int32_t kept = 0;
-    for (int32_t i = 0; i < bodies_18.count; ++i)
-        if (bodies_18.data[i] != body) bodies_18.data[kept++] = bodies_18.data[i];
-    bodies_18.count = kept;
-    --small3::g_registeredA;
+    RemoveAll(bodies_18, body);
+    --api::System().parts_8->Navigators()->repulsorCount_28;
+}
+// @func 0x006CA97C SpaceNavigators::RegisterNavigator
+void SpaceNavigators::RegisterNavigator(r23::NavigatorGoal* navigator) {
+    navigators_8.PushBack(navigator);
+    ++api::System().parts_8->Navigators()->navigatorCount_24;
+}
+// @func 0x006CA4B8 SpaceNavigators::UnregisterNavigator
+void SpaceNavigators::UnregisterNavigator(r23::NavigatorGoal* navigator) {
+    RemoveAll(navigators_8, navigator);
+    --api::System().parts_8->Navigators()->navigatorCount_24;
 }
 
 namespace {
 SpaceNavigators* NavigatorModuleOf(Space* space) {
-    return reinterpret_cast<SpaceNavigators*>(space->modules_BC.data[kNavigatorModule]);
+    return static_cast<SpaceNavigators*>(space->Module(kNavigatorModule));
 }
 }  // namespace
 
-// @func 0x006CA5DC SpaceNavigators::UpdateVelocities
-void SpaceNavigators::UpdateVelocities(float dt) {
-    // (constraint solver over bodies_18 when dt != 0 and Navigators()->constraintSolver_2C:
-    // not ported, see the header)
+// @func 0x006CA5DC SpaceNavigators::Simulate
+void SpaceNavigators::Simulate(float dt) {
+    if (dt != 0.0f && api::System().parts_8->Navigators()->constraintSolver_2C) SeparateBodies(bodies_18, dt);
     for (int32_t i = 0; i < navigators_8.count; ++i) navigators_8.data[i]->UpdateVelocity(dt);
 }
 
@@ -259,8 +276,8 @@ Body::~Body() {
     }
 }
 
+// @func 0x006CB61C Body::Position
 small::Vec3 Body::Position() const {
-    // NOTE: the same query as small3::PositionSource::Position (0x006CB61C).
     small::Vec3 out;
     if (position_68)
         position_68(&out, user_6C);
@@ -269,12 +286,12 @@ small::Vec3 Body::Position() const {
     return out;
 }
 
-void Body::QueryState(uint32_t* out) const {
-    // NOTE: the same query as small3::QueryHook::Query (0x006CB5B8).
+// @func 0x006CB5B8 Body::QueryState
+void Body::QueryState(BodyState* out) const {
     if (state_60)
         state_60(user_6C, out);
     else
-        *out = 0;
+        out->pushable = kNotPushed;
 }
 
 // @func 0x006CCD8C Body::CollectOverlaps
@@ -293,15 +310,15 @@ void Contact::Init(Body* a, Body* b) {
     for (auto [side, body] : {std::pair{&a_0, a}, std::pair{&b_28, b}}) {
         side->body_0 = body;
         side->radius_4 = body->radius_28;
-        side->state_8 = 2;
+        side->state_8.pushable = kPushedFreely;
         side->position_1C = body->Position();
         body->QueryState(&side->state_8);
         side->weight_18 = 0;
     }
     const bool aPushed = (a->identityFlags_40 & b->blockageFlags_44) != 0;
     const bool bPushed = (b->identityFlags_40 & a->blockageFlags_44) != 0;
-    const bool aActive = a_0.state_8 != 0;
-    const bool bActive = b_28.state_8 != 0;
+    const bool aActive = a_0.state_8.pushable != kNotPushed;
+    const bool bActive = b_28.state_8.pushable != kNotPushed;
     if (!aActive) {
         b_28.weight_18 = bActive && bPushed ? 1.0f : 0.0f;
         return;
@@ -330,6 +347,108 @@ void ApplyLeash(ContactSide& side, float maxDistance) {
     const float dist = std::sqrt(dist2);
     const float f = (dist - maxDistance) / dist;
     body->Advance({d.x * f, d.y * f, d.z * f}, 1.0f);
+}
+
+namespace {
+
+// Moves the body of `side` by its share of `push`, at most `maxStep` from where it started.
+void PushSide(ContactSide& side, const small::Vec3& push, float maxStep) {
+    small::Vec3 move{push.x * side.weight_18, push.y * side.weight_18, push.z * side.weight_18};
+    if (side.state_8.pushable == kPushedAlongAxis) {
+        const small::Vec3& axis = side.state_8.axis;
+        const float along = axis.x * move.x + axis.y * move.y + axis.z * move.z;
+        move = {axis.x * along, axis.y * along, axis.z * along};
+    }
+    side.body_0->Advance(move, 1.0f);
+    ApplyLeash(side, maxStep);
+    side.body_0->pushed_5C = true;
+}
+
+// Separates one pair when it overlaps; false when it does not.
+bool RelaxContact(Contact& contact, float maxStep) {
+    const small::Vec3 a = contact.a_0.body_0->Position();
+    const small::Vec3 b = contact.b_28.body_0->Position();
+    const small::Vec3 d{a.x - b.x, a.y - b.y, a.z - b.z};
+    const float reach = contact.a_0.radius_4 + contact.b_28.radius_4;
+    const float dist2 = d.x * d.x + d.y * d.y + d.z * d.z;
+    if (!(dist2 < reach * reach)) return false;
+
+    constexpr float kCoincident = 0x1p-63f;
+    const float dist = std::sqrt(dist2);
+    small::Vec3 push;
+    if (dist > kCoincident) {
+        // Up to touching distance, plus a little to stay clear of it.
+        const float f = (reach - dist) / dist + reach * 0.001f;
+        push = {d.x * f, d.y * f, d.z * f};
+    } else {
+        push = {reach * 0.01f, reach * 0.01f, reach * 0.01f};  // no direction: any will do
+    }
+    PushSide(contact.a_0, push, maxStep);
+    if (contact.b_28.state_8.pushable != kNotPushed)
+        PushSide(contact.b_28, {-push.x, -push.y, -push.z}, maxStep);
+    return true;
+}
+
+}  // namespace
+
+// @func 0x006D3750 SeparateBodies
+void SeparateBodies(const spatial::PodArray<Body*>& bodies, float dt) {
+    constexpr size_t kMaxNeighbours = 5;
+    constexpr int kIterations = 5;
+    const float maxStep = dt * 0.25f;
+
+    struct Neighbour {
+        Body* body;
+        float gap;  // squared distance minus squared reach: the most negative press the hardest
+    };
+    std::vector<Contact> contacts;
+    std::vector<Neighbour> nearest;
+    nearest.reserve(kMaxNeighbours);
+    for (int32_t i = 0; i < bodies.count; ++i) {
+        Body* a = bodies.data[i];
+        if (!a) continue;
+        a->pushed_5C = false;
+        BodyState stateA{kPushedFreely, {}};
+        a->QueryState(&stateA);
+        const bool aFixed = stateA.pushable == kNotPushed;
+        const small::Vec3 pa = a->Position();
+        // NOTE: the original also collects a's broadphase overlaps here but never reads them.
+
+        nearest.clear();
+        for (int32_t j = i + 1; j < bodies.count; ++j) {
+            Body* b = bodies.data[j];
+            if (!b) continue;
+            BodyState stateB{kPushedFreely, {}};
+            b->QueryState(&stateB);
+            const bool bFixed = stateB.pushable == kNotPushed;
+            const bool aGives = !aFixed && (a->identityFlags_40 & b->blockageFlags_44) != 0;
+            const bool bGives = !bFixed && (b->identityFlags_40 & a->blockageFlags_44) != 0;
+            if (!aGives && !bGives) continue;
+
+            const small::Vec3 pb = b->Position();
+            const float dx = pa.x - pb.x, dy = pa.y - pb.y, dz = pa.z - pb.z;
+            const float reach = a->radius_28 + b->radius_28 + 2.0f * maxStep;
+            const float gap = dx * dx + dy * dy + dz * dz - reach * reach;
+            if (!(gap < 0.0f)) continue;
+            if (nearest.size() < kMaxNeighbours) {
+                nearest.push_back({b, gap});
+                continue;
+            }
+            auto loosest = std::max_element(nearest.begin(), nearest.end(),
+                                            [](const Neighbour& l, const Neighbour& r) { return l.gap < r.gap; });
+            if (loosest->gap > gap) *loosest = {b, gap};
+        }
+        for (const Neighbour& n : nearest) {
+            contacts.emplace_back();
+            contacts.back().Init(a, n.body);
+        }
+    }
+
+    for (int pass = 0; pass < kIterations; ++pass) {
+        bool moved = false;
+        for (Contact& contact : contacts) moved |= RelaxContact(contact, maxStep);
+        if (!moved) break;
+    }
 }
 
 }  // namespace navpower::sap
@@ -504,9 +623,7 @@ namespace navpower::api {
 void NavigatorSettings::AttachToSpace(navpower::Space* space) {
     void* mem = r8::Memory().Allocate(sizeof(sap::SpaceNavigators), r8::g_quadCategory);
     auto* navigators = ::new (mem) sap::SpaceNavigators(space);
-    // NOTE: the slot array holds the module through its common virtual-destructor base;
-    // SpaceNavigators is not modelled as a SpaceModule subclass.
-    space->modules_BC.data[kNavigatorModule] = reinterpret_cast<navpower::SpaceModule*>(navigators);
+    space->modules_BC.data[kNavigatorModule] = navigators;
 }
 
 }  // namespace navpower::api

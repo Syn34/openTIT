@@ -1,6 +1,5 @@
-// openTIT - Calls out of the actor classes (sly/entity) into modules that are
-// not ported yet. Each is a TODO stub in ActorHooks.cpp naming the console
-// function.
+// openTIT - Calls out of the actor classes (sly/entity) into other
+// modules; each names the console function it stands for.
 #pragma once
 
 #include <cstdint>

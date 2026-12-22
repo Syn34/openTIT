@@ -615,8 +615,6 @@ bool ActorEntity::Release(bool kill)
             for (Part& part : *parts) {
                 if (!part.body)
                     continue;
-                for (int i = 0; i < RigidBodyConstraintCount(part.body); ++i)
-                    HavokRelease(RigidBodyConstraint(part.body, i));
                 RigidBodyClearUserProperties(part.body);
                 HavokRelease(part.body);
                 part.body = nullptr;
@@ -760,12 +758,12 @@ void ActorEntity::Interface180Slot6(void* body)
     RigidBodyRemoveContactListener(body, static_cast<EntityInterface17C*>(this));
 }
 
-// @func 0x00747B90 ActorEntity::GetRenderObject
-ape::world::ApeObj* ActorEntity::GetRenderObject()
+// @func 0x00747B90 ActorEntity::GetRigidBody
+void* ActorEntity::GetRigidBody()
 {
     if (!parts || parts->Count() != 1)
         return nullptr;
-    return static_cast<ape::world::ApeObj*>((*parts)[0].body);
+    return (*parts)[0].body;
 }
 
 // @func 0x00747B40 ActorEntity::Slot41

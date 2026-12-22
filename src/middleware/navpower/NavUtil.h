@@ -27,20 +27,7 @@ struct OffsetPool {
     uint32_t ToAddress(int32_t offset) const { return offset + base; }
 };
 
-// A word whose low 10 bits are a wrapping sequence counter (+0x0C).
-struct SequenceWord {
-    uint32_t field_00[3];
-    uint32_t bits;
-    void Increment();
-    void Decrement();
-};
-
 // True when the signed count at +0x14 is zero.
-struct CountedSet {
-    uint32_t field_00[5];
-    int32_t count;
-    bool IsEmpty() const;
-};
 
 // Pointer to an object whose first word is returned (null-safe).
 struct IndirectHandle {
@@ -64,15 +51,6 @@ struct EnabledFlag {
     uint8_t enabled;  // +0x08
     // @func 0x0064E1A0 Enable
     void Enable() { enabled = 1; }
-};
-
-// Value with a change serial: setting a new value bumps the serial (+0x00, mirrored at +0x10).
-struct VersionedValue {
-    int32_t serial;
-    uint32_t field_04[2];
-    int32_t value;        // +0x0C
-    int32_t lastSerial;   // +0x10
-    void Set(int32_t newValue);
 };
 
 // Converts microseconds-ish ticks to seconds with NavPower's timer scale.

@@ -57,29 +57,19 @@ struct MoverGoalState {
     bool inPuppetMode_5E = false;
 };
 
-// Path object a mover follows (held through Mover::pathRef_31C). NOTE: only the user
-// counter (+0x60 -> +4) is modelled.
-struct MoverPath : refs::RefTarget {
-    struct Usage {
-        uint32_t field_0 = 0;
-        int32_t users_4 = 0;  // movers currently following the path
-    };
-    Usage* usage_60 = nullptr;
-};
-
 // Settings of the mover module read at creation (system->+8->+0x10 in the original;
 // filled at run time, so the port keeps its own defaults).
 struct MoverCreationSettings {
     float maxCreateDistance = 1.0e30f;   // +0x30: farther from the graph counts as off it
     bool keepClientStart = false;        // +0x29: with the debug start flag, keep the exact start
-    float defaultColor[4] = {};          // 0x011AE7BC +0x70: initial override colour
-    // +0x0C: a "huge" value: a puppet's repulsor bulk (it never gives way) and the starting
-    // distance of the custom-link reach check. NOTE: runtime value; the port assumes FLT_MAX.
-    float huge = 3.4e38f;
+    float defaultColor[4] = {0, 0, 0, 1};  // 0x011AE7BC +0x70: initial override colour
+    // +0x0C: "no limit": a puppet's repulsor bulk (it never gives way) and the starting
+    // distance of the custom-link reach check.
+    float huge = 3.4028235e38f;
 };
 extern MoverCreationSettings g_moverCreation;
 
-struct Mover {
+struct Mover : refs::DetachingHolder {
     // Creates a mover in `space` at `pos` (space local) with rotation `rot`, a private copy
     // of `tune`, flock `flockId` and replay id `replayId`. It starts in the deferring
     // behaviour on the closest area of its plan layer; when there is none within the
@@ -87,7 +77,7 @@ struct Mover {
     // is enabled and the mover joins the space's mover registry.
     Mover(api::Space* space, const small::Vec3& pos, const small3::QuatWxyz& rot,
           const replay::MoverTune& tune, uint32_t flockId, uint32_t replayId);
-    ~Mover();
+    ~Mover() override;
     // Per-step updates driven by the mover registry (vtable slots 2 and 3): steering
     // preparation, then the movement itself, each for `dt` seconds.
     void PrepareStep(float dt);
@@ -96,9 +86,7 @@ struct Mover {
     void PostStep(float dt);
     // Places the slot points of this (leader) mover's followers (followers_4B8).
     void UpdateFollowerSlots(float dt);
-    static void operator delete(void* p);
     // ---- header ----------------------------------------------------------------------
-    uint32_t field_4 = 0;
     uint32_t secondaryRefs_C = 1;            // count of the secondary (handle) base
     api::Space* space_10 = nullptr;
     bool createdOffGraph_14 = false;         // set when no area was found at creation
@@ -111,7 +99,6 @@ struct Mover {
     r23::BehaviourAgent agent_138{};
     uint32_t replayId_140 = 0;
     bool agentFlag_144 = false;
-    Mover* self_194 = nullptr;
     // NOTE: +0x198 repulsor, +0x1A0 flock id and +0x1A4/+0x1A8 facing request belong to the
     // agent part: agent_138.repulsor_60 / flockId_68 / facing_6C / facingPoint_70.
     // Follow-the-leader state (reset by StopFollowing).
@@ -121,7 +108,7 @@ struct Mover {
     refs::RefBlock* leader_2A0 = nullptr;    // counted reference to the leader mover
     float followWeight_2A4 = 1.0f;
     small::Vec3 followOffset_2A8{};
-    uint32_t field_2B4 = 0;
+    uint32_t debugFlags_2B4 = 0;  // what to draw / record for this mover (MoverDebugFlags)
     float speedX_2B8 = 0;
     float slowTime_2BC = 0;
     // Caution slow-down (agent +0x188/+0x18C): speed factor and the stopping distance that
@@ -129,8 +116,8 @@ struct Mover {
     float cautionSpeedScale_2C0 = 1.0f, cautionDistance_2C4 = 0;
     float timer_2C8 = 0;  // NOTE: kept in step between overlapping movers; purpose unknown
     small::Vec3 externalForce_2CC{};
-    float speed_2D8 = 0;
-    small::Vec3 field_2DC{};                  // NOTE: agent +0x1A4, starts at the default vector
+    float stayTime_2D8 = 0;
+    small::Vec3 stayAnchor_2DC{};                  // NOTE: agent +0x1A4, starts at the default vector
     bool forceClientMotion_2E8 = false;
     bool skidTurnAllowed_2E9 = false;
     uint32_t replayIdCopy_2EC = 0;
@@ -238,6 +225,14 @@ struct Mover {
     void StartFollowing(const MoverGoal& goal);
     // Debug label of this follower's formation rank ("rank <ring letter>-<slot>") half a unit
     // above `pos`, while its leader keeps a ring formation.
+    // Debug drawing of the mover on everything the module's features, the debug parameters and
+    // its own flags ask for; its body and labels are left out when it lies outside `view`.
+    void DebugDraw(const r13::PlaneRegion& view);
+    // Whether the module or the mover's own flag asks for the goal / the arrival history.
+    bool DebugsGoal() const;
+    bool DebugsArrivals() const;
+    // Counts the two follow timers of followFrame_288 down and notes the leader's speed.
+    void TickFollowState(float dt);
     void DrawFollowRank(const small3::Mat44& frame, const small::Vec3& pos) const;
     // Leader side: adds `follower` to followers_4B8 (created on first use).
     void AddFollower(Mover* follower, const replay::FollowMoverSpec& formation);
@@ -311,14 +306,14 @@ struct Mover {
     void ApplyCustomLinkPos(const small::Vec3& pos);
     void ApplySwapToDefaultJump(const float* initialSpeed);
     // False in puppet mode; otherwise the linked position, when there is one.
-    bool TryGetLinkedPosition(small::Vec3* out) const;
-    bool IsFast() const;
+    bool TryGetSurfaceNormal(small::Vec3* out) const;
+    bool IsBlocked() const;
     // When this mover and `other` overlap (distance below the sum of their radii and
     // cushions) both get the same timer_2C8: the larger of the two while both move
     // normally, the system time scale otherwise.
     void SyncTimerWhenOverlapping(Mover& other);
     bool GetGoal(small3::GoalInfo* out) const;
-    void NotifyTarget(void* target);
+    void TurnWalkerToEnd(const small::Vec3* forward);
     // Surface-slide notifications forwarded to the active behaviour (MoverBehaviour slots 10..13).
     bool CanEnterArea(const area::Area* area);
     void OnAreaChanged(const small::Vec3& oldPos, const void* oldArea, const small::Vec3& newPos,
@@ -340,7 +335,7 @@ struct Mover {
     static constexpr uint64_t kFlagTurningToLink = 1ull << 60;  // stopped to face a custom link
     // Whether the mover is at rest (deferring, or a walker that stopped with its target in
     // its own area). Becoming at rest is added to the arrival history when the debug
-    // option (or the mover's own flag, field_2B4 bit 1) records it.
+    // option (or the mover's own flag, debugFlags_2B4 bit 1) records it.
     bool UpdateRestState();
     // Remaining path length to the current goal (the route state's PathLength).
     float PathDistanceToGoal();
@@ -469,7 +464,7 @@ void MoverEnableRepulsor(Mover* mover, bool enable);
 // Movement state reported by the active behaviour; 0 when there is no mover, it is not
 // attached to the nav graph (outside puppet mode), was created off the graph, is frozen
 // (either way) or has no behaviour.
-void QueryMoverMode(const Mover* mover, int32_t* out);
+void QueryMoverPushable(const Mover* mover, sap::BodyState* out);
 
 // Current position of a mover (the default vector for no mover).
 small::Vec3 MoverGetPos(const Mover* mover);

@@ -154,8 +154,11 @@ int OverlayLayer::FindIndex(int32_t id) const
 // A root overlay takes every path; otherwise the path must start with the
 // logical prefix followed by '/' or its end. The rest is appended to the
 // physical path.
-bool OverlayLayer::TranslatePath(const Overlay& overlay, const std::string& path, std::string& out)
+bool OverlayLayer::TranslatePath(const Overlay& overlay, const std::string& requested, std::string& out)
 {
+    std::string path;
+    if (!CollapsePath(requested, path))
+        return false;
     size_t restStart = 0;
     if (!IsRootPrefix(overlay.logical)) {
         const std::string& prefix = overlay.logical;

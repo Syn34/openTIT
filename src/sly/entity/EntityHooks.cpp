@@ -1,9 +1,26 @@
-// openTIT - Entity layer calls into systems that are not ported yet (see EntityHooks.h).
+// openTIT - The entity layer's calls into other systems (see EntityHooks.h).
 #include "sly/components/AnimComponent.h"
 #include "sly/components/ProjectorComponent.h"
 #include "sly/components/SimplePhysics.h"
 #include "sly/components/WeaponComponent.h"
 #include "sly/entity/EntityHooks.h"
+#include "agl/AglOutline.h"
+#include "ape/anim/ApeAnimScriptVars.h"
+#include "sly/components/BuoyancyComponent.h"
+#include "sly/components/PhysicsComponent.h"
+#include "sly/entity/EntityTuning.h"
+#include "sly/entity/WorldObjectView.h"
+#include "sly/game/AudioVoices.h"
+#include "sly/game/FxManager.h"
+#include "sly/game/GameEvent.h"
+#include "sly/game/SpawnManager.h"
+#include "sly/game/SplineKinds.h"
+#include "sly/game/Upgrades.h"
+#include "sly/game/hud/HudManager.h"
+#include "sly/levels/ai/AIController.h"
+#include "sly/objects/EntityPlacements.h"
+
+#include <cstring>
 #include "sly/components/Components.h"
 #include "sly/entity/Entity.h"
 #include "sly/game/GameMessages.h"
@@ -206,8 +223,6 @@ bool WeaponShotDirection(EntityComponent* weapon, ape::Vec3& direction, Entity* 
     return static_cast<components::WeaponComponent*>(weapon)->ShotDirection(direction, at, point);
 }
 
-// TODO(world object as script reference)
-ape::ApeRefCounted* EntityWorldObjectRef(Entity*) { return nullptr; }
 ape::Matrix34 EntityBoneWorldTransform(Entity* entity, uint32_t boneHash)
 {
     return entity->BoneTransformByName(boneHash, true, true);
@@ -228,16 +243,43 @@ void EntityPostScriptMessage(Entity* sender, uint32_t key, uint32_t message, uin
 {
     PostToListeners(sender, key, message, argument);
 }
-// TODO(0x00482D14): game events live in sly/game.
-void GameWorldPostEntityEvent(uint8_t, uint32_t, Entity*) {}
-// TODO(spawner slot 9 0x00456258)
-void SpawnerEntityKilled(void*, Entity*) {}
-// TODO(0x01013B1C placement map / 0x0049FCC0)
-void ApplyPlacementToScript(ape::ApeAnimScriptInstance*, ape::world::ApeObj*) {}
-// TODO(listener slot 31)
-bool ListenerIsAlly(EntityListener*) { return false; }
-// TODO(scripted entity +0x16C record)
-void DamageRecordSetType(void*, uint32_t) {}
+void GameWorldPostEntityEvent(uint8_t player, uint32_t kind, Entity* source)
+{
+    if (!g_game)
+        return;
+    GameEvent event{};
+    WorldObject* object = ToWorldObject(source);
+    switch (kind) {
+    case 0x01: InitEvent01(event, object, 0, 0, 0, 0, 0); break;
+    case 0x03: InitEvent03(event, object, 0, 0, 0); break;
+    case 0x0B: InitEvent0B(event, object, 0, 0); break;
+    case 0x0C: InitEvent0C(event, object, 0, 0); break;
+    case 0x0F: InitEvent0F(event, object, 0, 0, 0); break;
+    case 0x10: InitEvent10(event, object, 0, 0, 0); break;
+    case 0x16: InitEvent16(event, object, 0, 0, 0); break;
+    case 0x19: InitEvent19(event, object, 0, 0, 0); break;
+    case 0x1B: InitEvent1B(event, object, 0, 0, 0); break;
+    case 0x1E: InitEvent1E(event, object); break;
+    default: return;
+    }
+    g_game->RecordEvent(player == 0xFF ? 0xFFFFFFFFu : player, event);
+}
+void SpawnerEntityKilled(void* spawner, Entity*) { static_cast<Spawner*>(spawner)->NotifyOwner(); }
+void ApplyPlacementToScript(ape::ApeAnimScriptInstance* script, ape::world::ApeObj* object)
+{
+    const EntityPlacement* placement = FindEntityPlacement(object->GetNameHash());
+    if (!placement || !(placement->flags & EntityPlacement::kPlace_Scripted))
+        return;
+    const auto& values = static_cast<const objects::ScriptedEntityPlacement*>(placement)->overridesA;
+    ApplyScriptBindings(script, values.Data(), values.Count(), nullptr, false, false);
+}
+bool ListenerIsAlly(EntityListener* listener)
+{
+    auto* controller = dynamic_cast<levels::ai::AIController*>(listener);
+    return controller && controller->IsAlly();
+}
+// The script's damage type variable.
+void DamageRecordSetType(void* record, uint32_t type) { static_cast<ape::ApeAnimScriptHashVar*>(record)->SetHash(type); }
 Entity* MessageSenderEntity(const EntityMessage& msg) { return msg.sender; }
 bool PhysicsStepInProgress()
 {
@@ -249,7 +291,6 @@ void GameWorldForgetEntity(Entity* entity)
     if (g_game)
         g_game->ForgetEntity(entity);
 }
-// TODO(watcher slot 74): the watcher classes are not ported.
 // The watchers are the trigger volumes the entity is in (they add
 // themselves on entry); a released entity leaves them without the leave
 // notifications (trigger slot 74).
@@ -257,13 +298,17 @@ void WatcherEntityReleased(void* watcher, Entity* entity)
 {
     static_cast<objects::TriggerBase*>(watcher)->RemoveOccupant(entity);
 }
-// TODO(spawner slot 8 0x00455F54): sly::Spawner is reached as an opaque pointer here.
-void SpawnerEntityReleased(void*, Entity*) {}
-// TODO(0x01019BE0 / 0x0101DBF0 target tables)
-void ClearEntityFromTargetTables(Entity*) {}
+void SpawnerEntityReleased(void* spawner, Entity* entity)
+{
+    static_cast<Spawner*>(spawner)->OnSpawnedRemoved(ToWorldObject(entity));
+}
+void ClearEntityFromTargetTables(Entity* entity) { ForgetQueuedEntity(entity); }
 
-// TODO(0x002EF7B8 CullManager::Update)
-void CullManagerUpdate(ape::world::ApeObj*) {}
+void CullManagerUpdate(ape::world::ApeObj* object, float distance)
+{
+    if (game::FxManager* effects = game::GetFxManager())
+        effects->SetTimeScaleOn(object, distance);
+}
 
 // The game camera: the main view's camera-to-world transform (game world
 // +0x128168, matrix +0x330, position +0x360); the identity without a view.
@@ -310,24 +355,31 @@ void WorldObjectSetVisible(ape::world::ApeObj* object, bool visible, bool recurs
 {
     object->SetVisible(visible, recurse);
 }
-// TODO: geometry instance byte +0x142 bit 7 (not modelled by ApeGeomInstance yet).
-bool GeomGetHighlight(ape::world::ApeObj*) { return false; }
-void GeomSetHighlight(ape::world::ApeObj*, bool) {}
-// TODO: geometry instance byte +0xA8.
+bool GeomGetHighlight(ape::world::ApeObj* geom)
+{
+    return (static_cast<const ape::world::ApeRenderObj*>(geom)->m_flags142 & 0x80u) != 0;
+}
+void GeomSetHighlight(ape::world::ApeObj* geom, bool on)
+{
+    uint8_t& flags = static_cast<ape::world::ApeRenderObj*>(geom)->m_flags142;
+    flags = on ? uint8_t(flags | 0x80u) : uint8_t(flags & ~0x80u);
+    geom->OnBoundsChanged();
+}
 uint8_t GeomByteA8(ape::world::ApeObj* geom) { return geom->m_byteA8; }
 
-// TODO: render node bounds entry byte +0x1C bit 5 (renderer owned data).
-void RenderNodeSetHidden(ape::world::ApeObj*, bool) {}
-// TODO: global byte 0x01022014.
-bool ForwardVisibilityToComponents() { return false; }
-// TODO: component 0x20 byte +0x140 bit 7 (component class not modelled).
-bool ComponentHidesRender(EntityComponent*) { return false; }
+void RenderNodeSetHidden(ape::world::ApeObj* object, bool hidden)
+{
+    ape::world::ApeRenderNode* node = object->GetRenderNode();
+    if (!node)
+        return;
+    uint8_t& flags = ape::world::GetRenderNodeBounds(node)->flags1C;
+    flags = hidden ? uint8_t(flags | 0x20u) : uint8_t(flags & ~0x20u);
+}
+bool ForwardVisibilityToComponents() { return g_aiSetUpdateEnabledTest.Get(); }
+bool ComponentHidesRender(EntityComponent* component) { return static_cast<components::BuoyancyComponent*>(component)->field_140; }
 
 void AnimControllerDestroy(void* controller) { delete static_cast<anim::AnimController*>(controller); }
-void EntityJoinListenerGroup(Entity* entity, uint32_t group, bool add)
-{
-    (void)entity; (void)group; (void)add;
-}
+void EntityJoinListenerGroup(Entity* entity, uint32_t group, bool add) { RegisterListener(entity, group, add); }
 
 void EntityLeaveListenerGroup(Entity* entity)
 {
@@ -345,15 +397,14 @@ void Component1DOnMessage(EntityComponent* component)
 {
     static_cast<components::MoverComponent*>(component)->Advance();
 }
-void EntityObjectDCStart(void* object) { (void)object; }
-void EntityObjectDCStop(void* object) { (void)object; }
+void EntityObjectDCStart(void* object) { static_cast<Spawner*>(object)->Activate(); }
+void EntityObjectDCStop(void* object) { static_cast<Spawner*>(object)->Deactivate(false); }
 void ScriptInstanceSetState(void* instance, uint32_t stateName)
 {
     static_cast<ape::ApeAnimScriptInstance*>(instance)->SetStateAndUpdate(stateName);
 }
 
-// TODO(0x0036196C LoadHudDefs)
-void LoadHudDefs(ape::xml::XmlElement*, ape::xml::XmlElement*) {}
+void LoadHudDefs(ape::xml::XmlElement* root, ape::xml::XmlElement*) { hud::LoadHudDefinitions(root); }
 // LoadAnimationDefs (0x00288728) lives in sly/anim/AnimDefs.cpp.
 // The loaders of elements 0xE452FC60 and 0x1F7B9E20 read nothing (each
 // returns the scope it is given).
@@ -371,13 +422,18 @@ void ClearDefs1F7B9E20() {}
 // LoadSpawnDefs (0x000D5C00) lives in SpawnDefs.cpp.
 
 
-// TODO(0x00443CE0)
 bool VoiceUpdate3D(uint32_t voice, const ape::Vec3& position, const ape::Vec3& velocity)
 {
-    (void)position; (void)velocity;
-    return voice != 0;
+    audio::SoundParams params;
+    params.position[0] = position.x;
+    params.position[1] = position.y;
+    params.position[2] = position.z;
+    params.velocity[0] = velocity.x;
+    params.velocity[1] = velocity.y;
+    params.velocity[2] = velocity.z;
+    params.flags = audio::kPlay_Positional | audio::kPlay_Doppler;
+    return audio::UpdateVoiceParams(voice, &params);
 }
-// TODO(0x00298EE4 / 0x00299674)
 void CharacterCompBeginAnim(EntityComponent* character)
 {
     static_cast<components::AnimComponent*>(character)->RefreshLayerSlots();
@@ -400,9 +456,14 @@ void AnimLayerRootMotion(void* layer, float dt, ape::Matrix34& out)
     static_cast<anim::AnimLayer*>(layer)->RootMotionDelta(dt, out);
 }
 
+// The mesh's ink outline takes the colour; the amount is the line's width.
 void MeshSetTint(ape::world::AglMesh* mesh, const uint8_t color[4], float amount)
 {
-    (void)mesh; (void)color; (void)amount;
+    agl::AglOutline* outline = reinterpret_cast<agl::AglTopology*>(mesh)->outline;
+    if (!outline)
+        return;
+    std::memcpy(outline->color, color, sizeof outline->color);
+    outline->width = amount;
 }
 
 // @func 0x000D8C18 QueueObjectFlash
@@ -474,15 +535,15 @@ ape::world::ApeTagData* CreateTagData(uint32_t id, uint32_t type, uint32_t count
     return ape::world::CreateTagData(id, type, count, converted.data());
 }
 
-// TODO(0x004A22D8 CreateSplineInstance)
 ape::world::ApeObj* CreateSplineInstance(ape::world::ApeSplineDef* def, ape::world::ApeTagData* tags)
 {
-    (void)def; (void)tags;
-    return nullptr;
+    return CreateTaggedSplineInstance(def, tags);
 }
 
-// TODO(physics component +0x198): the physics component is not modelled here.
-uint8_t PhysicsCompSurface(const EntityComponent*) { return 0; }
+uint8_t PhysicsCompSurface(const EntityComponent* physics)
+{
+    return uint8_t(static_cast<const components::PhysicsComponent*>(physics)->groundMaterial);
+}
 // Part of 0x000DB348 Entity::PlaySound: the rail's spline surface record;
 // its second byte is the sound surface (0 when the spline has no surface
 // tags, as the console copies the defaulted record either way).
@@ -502,12 +563,25 @@ bool SplineBlocksRespawn(ape::world::ApeSplineInstance* spline)
     physics::ReadSplineSurface(spline, &props);
     return (props.flags & physics::SplineSurface::kFlag_NoRespawn) != 0;
 }
-// TODO(listener slot 46)
-bool ListenerSlot46(EntityListener*) { return false; }
-bool ListenerSlot32(EntityListener*) { return false; }
+bool ListenerSlot46(EntityListener* listener)
+{
+    auto* controller = dynamic_cast<levels::ai::AIController*>(listener);
+    return controller && controller->Slot46() != 0;
+}
+bool ListenerSlot32(EntityListener* listener)
+{
+    auto* controller = dynamic_cast<levels::ai::AIController*>(listener);
+    return controller && controller->WritesEntityTransform();
+}
 
-// TODO(anim controller +0x70 pose overrides): the controller is not modelled here.
-void AnimControllerAddBonePose(void*, int32_t, const ape::Vec3&, const ape::Vec4&) {}
+void AnimControllerAddBonePose(void* controller, int32_t bone, const ape::Vec3& translation, const ape::Vec4& rotation)
+{
+    anim::AnimBoneOverride entry;
+    entry.bone = bone;
+    entry.translation = translation;
+    entry.rotation = rotation;
+    static_cast<anim::AnimController*>(controller)->AddBoneOverride(entry);
+}
 
 } // namespace entity
 } // namespace sly

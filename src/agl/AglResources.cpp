@@ -7,6 +7,7 @@
 #include "agl/AglShader.h"
 #include "agl/AglShaderClass.h"
 #include "agl/AglState.h"
+#include "agl/AglStencilShadow.h"
 
 #include "ape/core/ApeSystem.h"
 #include "ape/memory/ApeMem.h"
@@ -256,7 +257,7 @@ AglTopology::AglTopology()
     boundRadius = 1.0f;
     hash = 0;
     lodOwner = this;
-    lod = nullptr;
+    shadowGroup = nullptr;
     outline = nullptr;
     name = "NOT SET";
 }
@@ -289,8 +290,6 @@ std::map<uint32_t, AglTopology*>& TopologyNames()
 // @func 0x005087EC AglTopology::~AglTopology
 // @func 0x00508B00 AglTopology::~AglTopology (deleting)
 // Releases the parts from the last to the first.
-// NOTE: the console also releases the LOD settings (0x005084CC), which
-// are not modelled here.
 AglTopology::~AglTopology()
 {
     if (outline) {
@@ -310,7 +309,9 @@ AglTopology::~AglTopology()
         }
     }
     meshes = inlineMeshes;
-    lod = nullptr;
+    if (shadowGroup)
+        ReleaseStencilShadowGroup(shadowGroup);
+    shadowGroup = nullptr;
 }
 
 // @func 0x00508B94 AglTopology::AddMesh
@@ -389,10 +390,10 @@ AglTopology* FindTopology(uint32_t nameHash)
     return it != TopologyNames().end() ? it->second : nullptr;
 }
 
-// @func 0x0050A268 AglTopology::GetLodScale
-float AglTopology::GetLodScale() const
+// @func 0x0050A268 AglTopology::GetShadowExtrusion
+float AglTopology::GetShadowExtrusion() const
 {
-    return lod ? lod[4] : 0.0f;
+    return shadowGroup ? shadowGroup->extrusion : 0.0f;
 }
 
 AglTopology* AglTopology::Create()

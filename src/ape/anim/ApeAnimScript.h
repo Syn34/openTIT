@@ -21,6 +21,7 @@
 // started by the Call command.
 #pragma once
 
+#include "ape/memory/ApeRefCounted.h"
 #include "ape/anim/ApeAVLMap.h"
 
 #include <cstdint>
@@ -56,37 +57,6 @@ constexpr uint32_t AnimHash(const char* name)
     return hash;
 }
 static_assert(AnimHash("state") == 0x04B8CC71u, "AnimHash must match HashNameNoCase");
-
-// ---------------------------------------------------------------------------
-// Intrusively reference counted engine object. The count starts at 1 and the
-// object deletes itself when Release() drops it to zero.
-// NOTE: this base is shared by many engine classes (entities, components...).
-class ApeRefCounted {
-public:
-    ApeRefCounted() = default;
-    virtual ~ApeRefCounted();
-    virtual void Release();
-
-    void AddRef() { ++m_refCount; }
-    int16_t GetRefCount() const { return m_refCount; }
-
-    ApeRefCounted(const ApeRefCounted&) = delete;
-    ApeRefCounted& operator=(const ApeRefCounted&) = delete;
-
-protected:
-    int16_t m_refCount = 1;
-};
-
-// Replaces a counted reference held in `slot`.
-template <class T>
-inline void AssignRef(T*& slot, T* value)
-{
-    if (value)
-        value->AddRef();
-    if (slot)
-        slot->Release();
-    slot = value;
-}
 
 // ---------------------------------------------------------------------------
 // Variables
@@ -379,7 +349,7 @@ public:
     // World object with that name (through AnimScriptHooks), not counted.
     static ApeRefCounted* FindWorldObject(uint32_t nameHash);
     // field_24 of the object variable `nameHash`, 0 if there is none.
-    uint32_t GetObjectVarField24(uint32_t nameHash);
+    void* GetObjectVarAnimController(uint32_t nameHash);
 
     bool SetState(ApeAnimScriptState* state);
     bool SetState(uint32_t stateHash);

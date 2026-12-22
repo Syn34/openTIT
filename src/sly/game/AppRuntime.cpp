@@ -240,11 +240,11 @@ void AppExit()
     crt::ExitImmediate(0);
 }
 
-// @func 0x004645A0 AppSetPauseRequest
-void AppSetPauseRequest(bool requested, uint32_t value)
+// @func 0x004645A0 AppRequestFrameCapture
+void AppRequestFrameCapture(uint8_t delay, agl::AglTextureImage* target)
 {
-    g_appRuntime.pauseRequested = requested;
-    g_appRuntime.pauseValue = value;
+    g_frameCaptureDelay = delay;
+    g_frameCaptureTarget = target;
 }
 
 void SetSkipCheckEnabled(bool enabled)

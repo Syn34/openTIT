@@ -78,7 +78,8 @@ class Recorder : public RecordWriter {
 public:
     struct SinkEntry {
         RecordSink* sink = nullptr;
-        bool active = false;  // accepted the current record
+        bool clientOwned = false;  // the recorder does not destroy it
+        bool active = false;       // accepted the current record
     };
 
     // Returns this recorder when the record is open, or null when nothing should be logged
@@ -105,6 +106,13 @@ public:
     void BeginStruct(const char* name) override;
     void EndStruct() override;
 
+    // Whether a sink of the system's own is attached.
+    bool HasOwnedSink() const;
+    // Destroys and detaches the first such sink.
+    void RemoveOwnedSink();
+    ~Recorder() override;
+    static void operator delete(void* p);
+
     std::vector<SinkEntry> sinks;
     bool inRecord = false;
     bool suppressMoverRecords = false;
@@ -119,6 +127,8 @@ private:
 
 // The system's recorder (NavSystem +0x48 in the original).
 Recorder* GetRecorder();
+Recorder* NewRecorder();
+void DestroyRecorder(Recorder* recorder);  // with its own sink (null is ignored)
 void SetRecorder(Recorder* recorder);
 
 // ---- API loggers --------------------------------------------------------------------

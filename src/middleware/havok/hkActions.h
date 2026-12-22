@@ -113,9 +113,18 @@ public:
     AngularDashpotAction* clone(const std::vector<ReferencedObject*>& newEntities,
                                 const std::vector<sly::physics::Phantom*>& newPhantoms) const;
 
+    // Pulls B's orientation towards A's orientation times m_rotation and damps their
+    // relative spin, with equal and opposite angular impulses.
+    // NOTE: the port reaches the two bodies through setBodies (the image's entity
+    // pointers are not sly::physics bodies); without them the action does nothing.
+    void applyAction(float deltaTime);
+    void setBodies(sly::physics::Body* bodyA, sly::physics::Body* bodyB) { m_bodyA = bodyA; m_bodyB = bodyB; }
+
     Quaternion m_rotation;      // +0x20 target relative orientation
     float m_strength = 0.1f;    // +0x30
     float m_damping = 0.01f;    // +0x34
+    sly::physics::Body* m_bodyA = nullptr;   // port side
+    sly::physics::Body* m_bodyB = nullptr;
 };
 class DashpotAction : public BinaryAction {
 public:
@@ -125,10 +134,17 @@ public:
     DashpotAction* clone(const std::vector<ReferencedObject*>& newEntities,
                          const std::vector<sly::physics::Phantom*>& newPhantoms) const;
 
+    // A damped spring between the two attachment points: equal and opposite point
+    // impulses, the one on B kept in m_impulse. NOTE: bodies as for AngularDashpotAction.
+    void applyAction(float deltaTime);
+    void setBodies(sly::physics::Body* bodyA, sly::physics::Body* bodyB) { m_bodyA = bodyA; m_bodyB = bodyB; }
+
     Vector4 m_point[2];         // +0x20 / +0x30 attachment points in each body's frame
     float m_strength = 0.1f;    // +0x40
     float m_damping = 0.01f;    // +0x44
     Vector4 m_impulse;          // +0x50 last applied
+    sly::physics::Body* m_bodyA = nullptr;   // port side
+    sly::physics::Body* m_bodyB = nullptr;
 };
 class SpringAction : public BinaryAction {
 public:
@@ -138,7 +154,13 @@ public:
     SpringAction* clone(const std::vector<ReferencedObject*>& newEntities,
                         const std::vector<sly::physics::Phantom*>& newPhantoms) const;
 
-    Vector4 m_lastForce;             // +0x20
+    // A spring of m_restLength between the two attachment points, damped along its line;
+    // it may be told to act only when stretched or only when squeezed.
+    // NOTE: bodies as for AngularDashpotAction.
+    void applyAction(float deltaTime);
+    void setBodies(sly::physics::Body* bodyA, sly::physics::Body* bodyB) { m_bodyA = bodyA; m_bodyB = bodyB; }
+
+    Vector4 m_lastForce;             // +0x20 on A
     Vector4 m_positionAinA;          // +0x30
     Vector4 m_positionBinB;          // +0x40
     float m_restLength = 1.0f;       // +0x50
@@ -146,6 +168,8 @@ public:
     float m_damping = 0.1f;          // +0x58
     bool m_onCompression = true;     // +0x5C
     bool m_onExtension = true;       // +0x5D
+    sly::physics::Body* m_bodyA = nullptr;   // port side
+    sly::physics::Body* m_bodyB = nullptr;
 };
 
 // Unary actions of the dynamics utilities whose destructors only run the base one.
@@ -207,7 +231,8 @@ private:
 // with a damped spring. Its applyAction callbacks are kept in a list it owns.
 class MouseSpringAction : public UnaryAction {
 public:
-    using ApplyCallback = void (*)(MouseSpringAction* action, float deltaTime);
+    // Told of every impulse the spring gives.
+    using ApplyCallback = void (*)(MouseSpringAction* action, float deltaTime, const Vector4& impulse);
 
     using UnaryAction::UnaryAction;
     ~MouseSpringAction() override;
@@ -219,6 +244,13 @@ public:
     // Leaves the world like any unary action and forgets the dragged body.
     void entityRemovedCallback(ReferencedObject* entity) override;
 
+    // One step of the drag: slows the body a little, then gives the impulse at the picked
+    // point that changes the point's velocity as the damped spring asks, within a limit
+    // set by the body's mass.
+    // NOTE: the body is reached through setBody, as for AngularDashpotAction.
+    void applyAction(float deltaTime);
+    void setBody(sly::physics::Body* body) { m_body = body; }
+
     Vector4 m_positionInRbLocal;          // +0x20
     Vector4 m_mousePositionInWorld;       // +0x30
     float m_springDamping = 0.5f;         // +0x40
@@ -227,6 +259,7 @@ public:
     float m_objectDamping = 0.95f;        // +0x4C
     std::uint32_t m_shapeKey = 0xFFFFFFFFu;   // +0x50
     std::vector<ApplyCallback> m_applyCallbacks;   // +0x54
+    sly::physics::Body* m_body = nullptr;          // port side
 };
 
 // hkpGravityGun's hold on the bodies it picked up: a grabbed body is made a hundred

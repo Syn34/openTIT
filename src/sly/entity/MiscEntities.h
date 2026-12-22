@@ -114,7 +114,7 @@ public:
     // Slot 37: the entity's world object answers for its own body.
     ape::world::ApeObj* ObjectForCollidable(const void* collidable, int32_t* bone) override;
     // Slot 36: the rigid body (see NOTES on slot 36).
-    ape::world::ApeObj* GetRenderObject() override;
+    void* GetRigidBody() override;
     // Slot 76: interaction kinds 0 (not with an entity without team bits)
     // and 4 only, then the base checks.
     bool CanInteractWith(Entity* other, int kind, float* priority = nullptr) override;

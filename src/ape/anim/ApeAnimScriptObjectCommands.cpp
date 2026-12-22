@@ -441,7 +441,7 @@ void ApeAnimScriptSpawnObjectCommand::Execute(ApeAnimScriptInstance* instance, A
             parent->DetachChild(previous);
         objectVar->SetSceneObject(nullptr);
     }
-    objectVar->SetField24(0);
+    objectVar->SetAnimController(nullptr);
 
     if (m_defCache && m_defCache->GetRefCount() == 0)
         m_defCache = nullptr;
@@ -1081,8 +1081,8 @@ void ApeAnimScriptSetMatrixVarCommand::Execute(ApeAnimScriptInstance* instance, 
         return;
     }
     ApeRefCounted* object = instance->ResolveObject(m_object, false);
-    if (!object && g_objectHooks.defaultTransformObject)
-        object = g_objectHooks.defaultTransformObject();
+    if (!object && g_objectHooks.findPointInstance)
+        object = g_objectHooks.findPointInstance(m_object);
     Matrix34 transform;
     if (!object || !g_objectHooks.getWorldTransform || !g_objectHooks.getWorldTransform(object, transform)) {
         WarnName(m_object);

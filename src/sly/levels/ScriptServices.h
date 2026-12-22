@@ -2,8 +2,8 @@
 //
 // Same idea as GameServices.h: each free function stands for a console
 // function or field in a system outside this module, and ScriptServices.cpp
-// holds TODO stubs returning the "missing" value. The console function or
-// field is named in the comment of each declaration.
+// reaches the real systems. The console function or field is named in the
+// comment of each declaration.
 #pragma once
 
 #include "ape/math/ApeMath.h"
@@ -253,7 +253,7 @@ void EntityRunScript(WorldObject* entity, uint32_t script);
 // Bit 28 of +0x4F4 of the component 0x000D94F4 returns. NOTE: "shooting".
 void WeaponSetShooting(void* weapon, bool shooting);
 // 0x00489A60 on the game world: shows a prompt for the player.
-void GameWorldShowPrompt(WorldObject* player, const char* message, const char* buttons);
+void GameWorldShowPrompt(WorldObject* player, const char* message, const char* buttons, bool optionA, bool optionB);
 // 0x00482B20 on the game world. NOTE: meaning unknown.
 void GameWorldCall482B20(bool force);
 
@@ -429,8 +429,6 @@ void SequenceAddCutsceneFlag(bool skippable);
 void SequenceAddSetEntityUpdate(uint32_t entity, bool update);
 // SeqSetEntityVisibleCommand (0x00438D14).
 // 0x00438348 (SeqSetRenderFlagCommand) on a resolved anim script object.
-// NOTE: the sequencer port takes a WorldObject*; this stub stands in until
-// script objects map to world objects.
 void SequenceAddEnablePart(ape::ApeRefCounted* object, uint32_t part, bool enable, bool recursive);
 void SequenceAddSetEntityVisible(uint32_t entity, uint32_t child, bool visible, bool recursive, bool flag16, bool processComponents, bool flag18);
 // SeqEmitterParamCommand (0x004388A0).

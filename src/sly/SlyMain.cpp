@@ -1,5 +1,6 @@
 // openTIT - Game entry point: engine configuration, boot sequence and main loop.
 #include "sly/SlyApp.h"
+#include "sly/game/SlyGame.h"
 #include "sly/SlySystemPoll.h"
 #include "sly/LoadingScreen.h"
 #include "sly/game/SlyGameRender.h"
@@ -22,8 +23,8 @@
 namespace sly {
 
 // Objects whose release is postponed until the GPU no longer uses them.
-void* g_pendingRelease = nullptr;      // 0x010B7818
-uint8_t g_pendingReleaseDelay = 0;     // 0x010B781C frames to wait
+agl::AglTextureImage* g_frameCaptureTarget = nullptr;      // 0x010B7818
+uint8_t g_frameCaptureDelay = 0;     // 0x010B781C frames to wait
 // Bit 7 of 0x010B7820. When set the frame is ticked without overlapping it
 // with the render thread (the game update sets it while the main state
 // changes).
@@ -33,29 +34,15 @@ namespace {
 
 uint64_t g_bootTimeBase = 0;           // 0x01164890
 
-// Triple-buffered per-frame scratch owned by the game world (+0x1285E4).
-struct FrameRing {
-    void* buffers[3];
-    void* current;
-    void* previous;
-    uint8_t pad;
-    uint8_t index;
-};
-
-// TODO: SlyGame is not reconstructed yet, so there is no ring to rotate.
-FrameRing* GetFrameRing(SlyGame* game)
-{
-    return nullptr;
-}
-
+// The game's three per-frame draw lists (game world +0x1285E4) rotate.
 void AdvanceFrameRing(SlyGame* game)
 {
-    FrameRing* ring = GetFrameRing(game);
+    SlyGame::FrameRing* ring = game ? game->frameRing : nullptr;
     if (!ring)
         return;
     ring->previous = ring->current;
-    ring->index = (uint8_t)((ring->index + 1) % 3);
-    ring->current = ring->buffers[ring->index];
+    ring->index = uint8_t((ring->index + 1) % 3);
+    ring->current = ring->lists[ring->index];
 }
 
 // After an overlapped frame (agl::FinishDisplayFrame, 0x0051096C).
@@ -169,16 +156,16 @@ bool PollSystemState()
 
 namespace {
 
-void ReleasePendingObject()
+void ServeFrameCapture()
 {
-    if (g_pendingReleaseDelay < 2) {
-        if (g_pendingRelease) {
-            agl::ScheduleDeferredRelease(g_pendingRelease);
-            g_pendingRelease = nullptr;
-            g_pendingReleaseDelay = 0;
+    if (g_frameCaptureDelay < 2) {
+        if (g_frameCaptureTarget) {
+            agl::ScheduleFrameCapture(g_frameCaptureTarget);
+            g_frameCaptureTarget = nullptr;
+            g_frameCaptureDelay = 0;
         }
     } else {
-        --g_pendingReleaseDelay;
+        --g_frameCaptureDelay;
     }
 }
 
@@ -371,7 +358,7 @@ int SlyMain(int argc, char** argv)
             }
         }
 
-        ReleasePendingObject();
+        ServeFrameCapture();
         AppEndFrame(g_app.game, 2);
         AdvanceFrameRing(g_app.game);
         ape::world::UpdateProcAnims(2);

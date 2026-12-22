@@ -17,6 +17,27 @@ namespace hk {
 
 class JobQueue;
 
+// hkHardwareInfo: what the machine offers for job threads.
+struct HardwareInfo {
+    int m_numThreads = 0;
+    // The console's answer is fixed: the Cell PPU runs two hardware threads.
+    // NOTE: the port keeps that answer; worker counts come from the job thread pool.
+    void calcNumThreads();
+};
+
+// hkJobQueueHwSetup: which processors take which jobs.
+struct JobQueueHwSetup {
+    JobQueueHwSetup();
+
+    int m_cellRules = 1;              // +0x00 PPU may also take SPU jobs
+    bool m_noSpu = false;             // +0x04
+    int m_spuSchedulePolicy = 0;      // +0x08
+    int m_numCpuThreads = 0;          // +0x0C one per hardware thread
+    std::uint32_t* m_threadIdsToCpuTypes = nullptr;  // +0x10 hkArray<ThreadType>, empty
+    int m_threadIdsSize = 0;
+    int m_threadIdsCapacityAndFlags = int(0x80000000u);
+};
+
 // A queued job as the handlers see it (hkJob header: subtype, then type).
 struct JobQueueEntry {
     std::uint8_t jobSubType;
@@ -40,6 +61,16 @@ public:
     using ProcessJobFunc = JobStatus (*)(JobQueue& queue, JobQueueEntry& job);
 
     using PopJobFunc = int (*)(JobQueue& queue, void* dynamicData, JobQueueEntry& jobIn, JobQueueEntry& jobOut);
+    // What a pop hook answers: the whole job was handed out, or only a piece of it and
+    // the rest stays queued.
+    static constexpr int kPopQueueEntry = 0;
+    static constexpr int kDontPopQueueEntry = 1;
+    // A follow-up job a finish hook wants queued.
+    struct AddJobOutput {
+        bool addJob = false;
+        JobPriority priority = JobPriority::Low;
+        JobQueueEntry job;
+    };
     using FinishJobFunc = int (*)(JobQueue& queue, void* dynamicData, const JobQueueEntry& job, void* addJobOutput);
 
     // hkJobQueue::JobHandlerFuncs

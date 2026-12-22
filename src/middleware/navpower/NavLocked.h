@@ -2,11 +2,12 @@
 //
 // The original guards every public call with one lightweight mutex owned by the NavPower
 // system object (+0x3C); systems created without threading support have no mutex and skip
-// locking. NavLock models that guard with the std::mutex installed via small3::SetSystemLock.
+// locking. NavLock models that guard with the std::recursive_mutex installed via small3::SetSystemLock.
 // Each entry point logs itself to the replay recorder and then applies the change.
 #pragma once
 
 #include <cstdint>
+#include <cstdio>
 #include <mutex>
 #include <vector>
 
@@ -44,7 +45,7 @@ public:
     NavLock& operator=(const NavLock&) = delete;
 
 private:
-    std::mutex* mutex_;
+    std::recursive_mutex* mutex_;
 };
 
 // ---- global settings blocks reached from the system object ---------------------------
@@ -56,8 +57,10 @@ struct PlannerSettings final : r23::Component {
     // Set: edge costs are not kept up to date (loaded graphs drop them, carving leaves them
     // unknown) and carving an obstacle also refreshes its neighbours' links. NOTE: name guessed.
     bool lazyEdgeCosts_14 = false;
-    uint32_t field_18 = 0;
-    bool field_1C = false;
+    // Visit stamp of the last area search (edgewalk::AcquireVisitStamp) and whether a search
+    // is using it.
+    uint32_t stamp_18 = 0;
+    bool stampTaken_1C = false;
     // Replay player of planner records (created by Start, deleted by Stop).
     replay::Player* replayPlayer_20 = nullptr;
     // Heap block of the original (+0x24): twelve flags and a word that starts at -1.
@@ -73,7 +76,7 @@ struct PlannerSettings final : r23::Component {
     bool aggressiveLinkSnapping_38 = false;
     bool multiNavGraphStreamConnections_39 = false;
     uint8_t field_3A = 0, field_3B = 0;
-    uint32_t field_3C = 0;           // NOTE: cleared by Start; meaning unknown
+    std::FILE* pathLog_3C = nullptr;  // optional path planner trace log (cleared by Start)
 
     ~PlannerSettings();
     static void operator delete(void* p);
@@ -124,11 +127,24 @@ struct NavigatorSettings final : r23::Component {
     void Notify(void* space) override { AttachToSpace(static_cast<Space*>(space)); }
     void Update() override {}  // NOTE: the shared empty method 0x00A6D770
 };
+// Debug switches of the mover module (MoverSettings::featureFlags_20).
+enum MoverFeature : int {
+    kDrawMovers = 0,
+    kDrawGoals = 1,
+    kDrawArrivals = 2,       // also records them
+    kDrawNames = 3,          // the client's debug names
+    kDrawStates = 4,
+    kDrawFlocking = 5,       // a line from the walker to each flock mate it is drawn towards
+    kDrawClientMotion = 6,
+    kDrawCorners = 7,
+    kDrawFollowerGoals = 8,
+};
 struct MoverSettings final : r23::Component {
     // Mover module object (vtable 0x00F2C568, 0x34 bytes); fields not listed start zeroed.
     spatial::PodArray<r23::MoverRegistry*> registries_4{};  // mover module of every space
-    uint8_t featureFlags_20[9] = {};  // heap block of 9 flags in the original
-    uint32_t field_14 = 0, field_18 = 0;
+    uint8_t featureFlags_20[9] = {};  // MoverFeature switches (a heap block in the original)
+    uint32_t field_14 = 0;
+    uint32_t probeSerial_18 = 0;  // ground probes created so far
     r13::MoverReplayMaps* replayObjects_1C = nullptr;  // replay id -> mover / repulsor maps
     uint32_t field_2C = 0;
     int32_t moverCount_24 = 0;
@@ -151,9 +167,6 @@ struct MoverSettings final : r23::Component {
     void Notify(void* space) override;
     // Re-reads the creation snap distance from the current context's unit length.
     void Update() override;
-};
-struct ProbeSettings {
-    bool batchProbeProcessing_8 = false;
 };
 // The system's component set (system +0x08, r23::g_systemComponents): the planner, navigator
 // and mover modules sit in slots 1, 3 and 4 (null until registered).
@@ -217,12 +230,12 @@ struct SpuModules {
     virtual void EnableModule(uint32_t module, bool enable) = 0;  // slot 4
 };
 
-// NOTE: view of the NavPower system object's subsystem pointers (+0x08, +0x38, +0x40, +0x44).
+// NOTE: view of the NavPower system object's subsystem pointers (+0x08, +0x40, +0x44; r23::g_trackedItems is
+// +0x38).
 struct SystemView {
     SystemParts* parts_8 = nullptr;
     AsyncSimulator* asyncSim_40 = nullptr;
     SpuModules* spu_44 = nullptr;
-    ProbeSettings* probes_38 = nullptr;
 };
 SystemView& System();
 
@@ -311,7 +324,6 @@ void RelocateWorld(const Vec3& offset);
 void SpaceSetPos(SpaceRef* const* handle, const Vec3& pos);
 // Advances one space by `simTime` (marks the system as simulating, logs the call).
 void SpaceSimulate(SpaceRef* const* handle, float simTime);
-extern bool g_simulating;  // NOTE: system +0x2C -> +0x10
 
 // ---- repulsors ------------------------------------------------------------------------
 // A repulsor is a broadphase body that other bodies steer around (the merged view of the
@@ -350,6 +362,7 @@ struct FollowerEntry {
     float circulateTimer_14 = 0;  // seconds until the slot is re-drawn (FollowerTune circulate)
 };
 struct FollowerList {
+    FollowerEntry* Find(const Mover* follower) const;  // null when not in the list
     FollowerEntry* data_0 = nullptr;
     int32_t count_4 = 0;
     int32_t capacity_8 = 0;

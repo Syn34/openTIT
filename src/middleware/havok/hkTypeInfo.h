@@ -39,6 +39,10 @@ struct TypeInfo {
     // member fix-ups (the original reached it by a direct call from the finish function).
     FinishLoadedObjectFn finishConstructorFn = nullptr;
 
+    // Runs the type's finish / cleanup function on a loaded object, if it has one.
+    void finishLoadedObject(void* obj, int finishing) const;
+    void cleanupLoadedObject(void* obj) const;
+
     void restoreVtable(void* obj) const;
     void restoreVtableWithInterface(void* obj) const;
     void finishMotion(void* obj, int finishing) const;
@@ -67,6 +71,7 @@ void cleanupVertexData(void* obj);
 void cleanupCompressedMeshChunk(void* obj);
 void cleanupCompressedMeshConvexPiece(void* obj);
 void cleanupEntityExtendedListeners(void* obj);
+void cleanupGenericConstraintDataScheme(void* obj);
 void cleanupWordArrayStruct(void* obj);
 void cleanupTreeNodeStorage(void* obj);
 void cleanupLinkedCollidable(void* obj);

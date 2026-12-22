@@ -2,7 +2,11 @@
 #include "middleware/havok/hkBaseSystem.h"
 
 #include "middleware/havok/hkMemory.h"
+#include "middleware/havok/hkMonitorStream.h"
 #include "middleware/havok/hkNativeFileSystem.h"
+#include "middleware/havok/hkOstream.h"
+
+#include <cstdlib>
 
 namespace hk::BaseSystem {
 namespace {
@@ -26,9 +30,7 @@ Result init(MemoryRouter* router, DefaultError::ReportFunction report, void* con
     delete s_fileSystem;
     s_fileSystem = new NativeFileSystem();
 
-    if (s_error)
-        s_error->removeReferenceLockUnchecked();
-    s_error = new DefaultError(report, context);
+    replaceError(new DefaultError(report, context));
 
     s_initialized = true;
     return kSuccess;
@@ -43,9 +45,9 @@ Result quit()
         return kSuccess;
     ReferencedObject::setLockMode(ReferencedObject::LockMode::None);
 
-    if (s_error)
-        s_error->removeReferenceLockUnchecked();
-    s_error = nullptr;
+    replaceError(nullptr);
+    if (MemoryRouter::getInstancePtr())
+        MonitorStream::quit();
     delete s_fileSystem;
     s_fileSystem = nullptr;
 
@@ -59,6 +61,24 @@ Result quit()
 bool isInitialized() { return s_initialized; }
 
 DefaultError* error() { return s_error; }
+
+void replaceError(DefaultError* reporter)
+{
+    if (s_error)
+        s_error->removeReferenceLockUnchecked();
+    s_error = reporter;
+}
+
 NativeFileSystem* fileSystem() { return s_fileSystem; }
+
+// @func 0x007DE53C hkError::reportFatalError
+void reportFatalError(const char* text)
+{
+    constexpr int kFatalErrorId = 0x2636FE25;
+    char buffer[480];
+    Ostream(buffer, int(sizeof buffer)) << text;
+    if (s_error && s_error->message(DefaultError::Message::Error, kFatalErrorId, buffer, "System/Error/hkError.cpp", 40))
+        std::abort();
+}
 
 } // namespace hk::BaseSystem

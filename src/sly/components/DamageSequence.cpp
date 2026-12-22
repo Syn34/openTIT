@@ -57,10 +57,8 @@ DamageSequenceComponent::DamageSequenceComponent(const DamageSequenceComponentDe
             ape::ApeAnimScriptVar* self = script->FindVar(kVar_This);
             if (self && self->GetType() == ape::AnimScriptVarType::Object && owner) {
                 auto* objectVar = static_cast<ape::ApeAnimScriptObjectVar*>(self);
-                // NOTE: the world object is reached as an anim script object
-                // reference through the entity hook.
-                objectVar->SetObject(EntityScriptObject(owner));
-                objectVar->SetField24(0);   // NOTE: the console stores the animation controller pointer
+                objectVar->SetSceneObject(owner->object);
+                objectVar->SetAnimController(owner->animController);
             }
             script->SetRemoveWhenFinished(false);
             script->Update(kFirstUpdate);
@@ -127,8 +125,8 @@ void DamageSequenceComponent::BindPart(uint32_t index)
     if (var && var->GetType() == ape::AnimScriptVarType::Object) {
         entity::Entity* child = (*owner->children)[index].child;
         auto* objectVar = static_cast<ape::ApeAnimScriptObjectVar*>(var);
-        objectVar->SetObject(EntityScriptObject(child));
-        objectVar->SetField24(0);   // NOTE: the console stores the child's animation controller
+        objectVar->SetSceneObject(child->object);
+        objectVar->SetAnimController(child->animController);
     }
 }
 

@@ -126,6 +126,8 @@ int32_t NextState(int32_t state)
 
 } // namespace
 
+void SetMusicStatesEnabled(bool enabled) { g_statesEnabled = enabled; }
+
 void ResetMusicSwitch()
 {
     g_waitForStreams = false;

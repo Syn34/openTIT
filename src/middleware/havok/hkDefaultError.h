@@ -24,7 +24,7 @@ public:
 
     // Reports the message if its id is enabled; returns whether the caller should stop
     // (asserts and errors).
-    int message(Message type, int id, const char* description, const char* file, int line);
+    virtual int message(Message type, int id, const char* description, const char* file, int line);
     void sectionBegin(int id, const char* description);
     void sectionEnd();
 
@@ -38,6 +38,14 @@ private:
     std::vector<int> m_sectionIds;
     ReportFunction m_report;
     void* m_context;
+};
+
+// The game's own reporter (vtable 0x00B21B00): keeps the id bookkeeping of the default one
+// but never reports a message nor asks the caller to stop.
+class SilentError : public DefaultError {
+public:
+    using DefaultError::DefaultError;
+    int message(Message type, int id, const char* description, const char* file, int line) override;
 };
 
 } // namespace hk

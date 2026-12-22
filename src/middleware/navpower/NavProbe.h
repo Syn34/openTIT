@@ -7,6 +7,7 @@
 
 #include <cstdint>
 
+#include "middleware/navpower/NavSmall3.h"
 #include "middleware/navpower/NavArray.h"
 #include "middleware/navpower/NavEdgeWalk.h"
 #include "middleware/navpower/NavRefs.h"
@@ -14,7 +15,6 @@
 
 namespace navpower::area { struct PlanLayerTable; }
 namespace navpower::replay { struct PathSpec; struct ProbeSpec; }
-namespace navpower::small3 { struct SharedRef; }
 
 namespace navpower::probe {
 

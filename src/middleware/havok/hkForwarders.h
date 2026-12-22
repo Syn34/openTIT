@@ -9,9 +9,11 @@
 #include <mutex>
 #include <vector>
 
+#include "middleware/havok/hkHeightFieldShape.h"
 #include "middleware/havok/hkCollectors.h"
 #include "middleware/havok/hkConvexShape.h"
 #include "middleware/havok/hkMath.h"
+#include "middleware/havok/hkMoppCode.h"
 #include "middleware/havok/hkReferencedObject.h"
 #include "middleware/havok/hkShapeContainer.h"
 
@@ -71,13 +73,8 @@ public:
 };
 
 // hkpPlaneShape: a plane (normal, w = offset) bounded by a box.
-class PlaneShape : public Shape {
+class PlaneShape : public HeightFieldShape {
 public:
-    // hkpHeightFieldShape::CollideSpheresInput / SphereCollisionOutput
-    struct CollideSpheresInput {
-        const Vector4* spheres = nullptr;   // w = radius
-        int numSpheres = 0;
-    };
     void getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const override;
     void castRayWithCollector(const ShapeRayCastInput& input, const CdBody& cdBody,
                               RayHitCollector& collector) const override;
@@ -85,8 +82,12 @@ public:
     // plane's bounding box. NOTE: like the console, the hit replaces the output
     // without comparing it with the fraction already there.
     bool castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const override;
+    // A sphere swept from input.m_from to input.m_to that ends up touching the plane
+    // from the front (deeper than m_maxExtraPenetration), inside the bounding box,
+    // is reported to the collector with the plane normal.
+    void castSphere(const SphereCastInput& input, const CdBody& cdBody, RayHitCollector& collector) const override;
     // Per sphere: the plane normal and, in w, the distance of the sphere's surface.
-    void collideSpheres(const CollideSpheresInput& input, Vector4* outputArray) const;
+    void collideSpheres(const CollideSpheresInput& input, Vector4* outputArray) const override;
 
     Vector4 m_plane;             // +0x10
     Vector4 m_aabbCenter;        // +0x20
@@ -215,8 +216,10 @@ public:
 // The BV-tree shapes that wrap one child shape (hkpMoppBvTreeShape's shape collection,
 // hkpTriSampledHeightFieldBvTreeShape's triangle collection): both the box and the
 // container come from the child.
-class SingleChildBvTreeShape : public Shape {
+class SingleChildBvTreeShape : public BvTreeShape {
 public:
+    // Without a tree of their own to ask, every child is a candidate.
+    void queryAabb(const Aabb& aabb, std::vector<ShapeKey>& hits) const override;
     void getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const override;
     const ShapeContainer* getContainer() const override;
 
@@ -226,13 +229,21 @@ public:
 // for the PPU only keeps the tree off the SPU.
 class MoppBvTreeShape : public SingleChildBvTreeShape {
 public:
-    struct Code {
-        std::uint8_t pad[0x2C];
-        std::uint8_t buildType;   // non-zero: not usable on the SPU
-    };
     int calcSizeForSpu(const CalcSizeForSpuInput& input, int spuBufferSizeLeft) const override;
 
-    const Code* m_code = nullptr;
+    // The queries below run the MOPP code (hkMoppCode.h) to find the child shapes.
+    void queryAabb(const Aabb& aabb, std::vector<ShapeKey>& hits) const override;
+    // Writes at most `maxNumKeys` keys and returns how many children were found.
+    int queryAabb(const Aabb& aabb, ShapeKey* hits, int maxNumKeys) const;
+    void queryObb(const Transform& obbToMopp, const Vector4& halfExtents, float tolerance,
+                  std::vector<ShapeKey>& hits) const;
+    bool castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const override;
+    void castRayWithCollector(const ShapeRayCastInput& input, const CdBody& cdBody,
+                              RayHitCollector& collector) const override;
+    int castRayBundle(const ShapeRayBundleCastInput& input, ShapeRayBundleCastOutput& output,
+                      int activeMask) const override;
+
+    const MoppCode* m_code = nullptr;
     mutable int m_childSizeForSpu = 0;
 };
 class TriSampledHeightFieldBvTreeShape : public SingleChildBvTreeShape {
@@ -243,11 +254,18 @@ public:
     void castRayWithCollector(const ShapeRayCastInput& input, const CdBody& cdBody,
                               RayHitCollector& collector) const override;
 
+    // Keys of the triangles of every grid cell under the box.
+    void queryAabb(const Aabb& aabb, std::vector<ShapeKey>& hits) const override;
+    void queryObb(const Transform& obbToTree, const Vector4& halfExtents, float tolerance,
+                  std::vector<ShapeKey>& hits) const;
+
 private:
     const Shape& heightField() const;
 public:
 
     mutable int m_childSizeForSpu = 0;
+    // Drop everything again when the samples under the box all lie on one side of it.
+    bool m_wantAabbRejectionTest = false;   // +0x20
 };
 
 // hkpMultiSphereShape: up to eight spheres (w = radius); they are its collision spheres.
@@ -255,10 +273,15 @@ class MultiSphereShape {
 public:
     static constexpr int kMaxSpheres = 8;
     const Vector4* getCollisionSpheres(Vector4* buffer) const;
+    // Box around every sphere placed by `localToWorld`, grown by `tolerance`.
+    void getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const;
     // The nearest entry into any sphere, for rays that start outside it and move
     // towards it; replaces the output only when closer (key: invalid, the spheres
     // are not children).
     bool castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const;
+    // Every sphere the ray enters is reported, nearest first (extraInfo = its index).
+    void castRayWithCollector(const ShapeRayCastInput& input, const CdBody& cdBody,
+                              RayHitCollector& collector) const;
 
     int m_numSpheres = 0;              // +0x10
     Vector4 m_spheres[kMaxSpheres];    // +0x20
@@ -375,24 +398,44 @@ public:
 
 // hkpFixedBufferCdPointCollector: hits are written by an implementation function
 // shared with the SPU code, installed at start-up.
-class FixedBufferCdPointCollector {
+class FixedBufferCdPointCollector : public CdPointCollector {
 public:
     using AddCdPointFunc = void (*)(const CdPoint& point, FixedBufferCdPointCollector& collector);
     static AddCdPointFunc s_addCdPointImplementation;
 
-    virtual ~FixedBufferCdPointCollector() = default;
-    virtual void addCdPoint(const CdPoint& point);
+    FixedBufferCdPointCollector() = default;
+    FixedBufferCdPointCollector(RootCdPoint* results, int capacity) : m_results(results), m_capacity(capacity) {}
+    void addCdPoint(const CdPoint& point) override;
+    // The usual implementation: stores points until the buffer is full, then replaces
+    // the farthest one whenever a nearer point comes in.
+    static void storePoint(const CdPoint& point, FixedBufferCdPointCollector& collector);
+
+    RootCdPoint* m_results = nullptr;   // +0x10
+    int m_capacity = 0;                 // +0x20
+    int m_numPoints = 0;                // +0x30
 };
 
 // hkpFixedBufferRayHitCollector: the same for ray hits.
-class FixedBufferRayHitCollector {
+class FixedBufferRayHitCollector : public RayHitCollector {
 public:
     using AddRayHitFunc = void (*)(const CdBody& cdBody, const ShapeRayCastCollectorOutput& hitInfo,
                                    FixedBufferRayHitCollector& collector);
     static AddRayHitFunc s_addRayHitImplementation;   // 0x011E6738
 
-    virtual ~FixedBufferRayHitCollector() = default;
-    virtual void addRayHit(const CdBody& cdBody, const ShapeRayCastCollectorOutput& hitInfo);
+    FixedBufferRayHitCollector() = default;
+    FixedBufferRayHitCollector(WorldRayCastOutput* results, int capacity)
+        : m_results(results), m_next(results), m_capacity(capacity) {}
+    void addRayHit(const CdBody& cdBody, const ShapeRayCastCollectorOutput& hitInfo) override;
+    // The usual implementation: stores hits until the buffer is full, then replaces the
+    // farthest one whenever a nearer hit comes in.
+    static void storeHit(const CdBody& cdBody, const ShapeRayCastCollectorOutput& hitInfo,
+                         FixedBufferRayHitCollector& collector);
+
+    WorldRayCastOutput* m_results = nullptr;       // +0x10
+    WorldRayCastOutput* m_next = nullptr;          // +0x20
+    int m_capacity = 0;                            // +0x30
+    int m_numOutputs = 0;                          // +0x40
+    const Collidable* m_rootCollidable = nullptr;  // +0x50 reported instead of the body's root
 };
 
 // hkpGskBaseAgent's time-of-impact bookkeeping: the separating normal is only valid
@@ -750,6 +793,12 @@ struct LinkedCollidable {
     // @func 0x0086704C hkpLinkedCollidable::getCollisionEntries
     // @func 0x00867058 hkpLinkedCollidable::getCollisionEntriesNonDeterministic
     std::vector<CollisionEntry>& getCollisionEntries() { return m_collisionEntries; }
+
+    // Puts the entries in entryLess order.
+    void sortEntries();
+    // A copy of the entries in an order that does not depend on timing. Only the entries of
+    // a fixed body, which several threads may add to at once, need sorting for that.
+    void getCollisionEntriesSorted(bool ownerIsFixed, std::vector<CollisionEntry>& entriesOut) const;
 };
 void* findAgent(const LinkedCollidable& a, const LinkedCollidable& b);
 

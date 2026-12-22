@@ -131,7 +131,7 @@ SeqDialogPagesCommand::~SeqDialogPagesCommand() = default;
 void SeqDialogPagesCommand::ShowPages()
 {
     m_shown = true;
-    ShowDialogPages(m_pages, m_pageCount, m_pos, m_size, m_flagA, m_flagB, m_colorA, m_colorB);
+    ShowDialogPages(m_pages, m_pageCount, m_pos, m_size, m_flagA, m_flagB, m_colorA, m_colorB, m_flag0);
 }
 
 // @func 0x00433D98 SeqDialogPagesCommand::Execute

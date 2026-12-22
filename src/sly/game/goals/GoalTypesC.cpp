@@ -219,7 +219,9 @@ void GoalFollow::ReapplyHints(Goal* owner)
 void GoalFollow::CollectMarkers(GoalMarkerList* list)
 {
     if (status == kGoal_Active && entity && (followFlags & kFollow_ShowMarker))
-        GoalAddEntityMarker(list, entity);
+        GoalAddEntityMarker(list, entity, offset, 7, 0,
+                            ((followFlags >> 2) & 0x1F800000u) | (GoalMarkerBits(*this) >> 1))
+            .field_7C = 1.0f;
 }
 
 // @func 0x00332624 GoalFollow::SetStatus
@@ -436,7 +438,9 @@ void GoalMarkEntity::CollectMarkers(GoalMarkerList* list)
     if ((markFlags & kMark_HideWhileTargeted) && GoalEntityMarkerSuppressed(entity))
         return;
     if (GoalEntityAllowsMarker(entity))
-        GoalAddEntityMarker(list, entity);
+        GoalAddEntityMarker(list, entity, offset, 1, field_A10,
+                            ((markFlags >> 3) & 0x1F800000u) | (GoalMarkerBits(*this) >> 1))
+            .field_7C = 1.0f;
 }
 
 // @func 0x0033380C GoalMarkEntity::SetStatus

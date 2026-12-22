@@ -8,6 +8,7 @@
 #include "agl/AglOcclusion.h"
 #include "agl/AglRenderThread.h"
 #include "ape/level/ApeGui.h"
+#include "ape/world/ApeObj.h"
 #include "ape/xml/ApeStringTable.h"
 #include "sly/game/goals/GoalHooks.h"
 #include "sly/tuning/BinocucomGoalTuning.h"
@@ -324,7 +325,10 @@ void GoalInteraction::CollectMarkers(GoalMarkerList* list)
         if (!link.showMarker || !link.interaction)
             continue;
         if (void* owner = InteractionOwner(link.interaction))
-            GoalAddEntityMarker(list, owner);
+            GoalAddEntityMarker(list, owner, link.offset, 1, 0,
+                                ((link.options >> 2) & 0x1E000000u) | ((link.options >> 1) & 0x01000000u) |
+                                    GoalMarkerBits(*this) | (1u << 21))
+                .field_7C = 1.0f;
     }
 }
 
@@ -568,10 +572,12 @@ uint8_t GoalScore::Update(int player, const GameEvent& e)
             accepted = true;
             if (type == 0x17 && e.arg0 != sourceGroup)
                 accepted = false;
-            if (type == 0x1A && !e.arg0)
-                accepted = false;
-            // NOTE: event 0x1A also compares field_CC of its argument with
-            // the source's group; the argument type is not modelled.
+            // The spline attached to must be the one the source names.
+            if (type == kEvent_AttachSpline) {
+                const auto* spline = reinterpret_cast<const ape::world::ApeObj*>(e.arg0);
+                if (!spline || spline->GetNameHash() != sourceGroup)
+                    accepted = false;
+            }
             if (type == 0x1C && e.arg0 != customData)
                 accepted = false;
         } else {
@@ -691,7 +697,10 @@ void GoalScore::ReapplyHints(Goal* owner)
             if (source.flags & kSource_Marked) {
                 GoalEntityAddRef(entity);
                 Marked entry;
+                entry.offset = source.offset;
                 entry.entity = entity;
+                entry.markerDef = source.markerDef;
+                entry.options = (source.flags << 2) & 0xFC000000u;
                 marked.PushBack(entry);
             }
             continue;
@@ -726,7 +735,9 @@ void GoalScore::CollectMarkers(GoalMarkerList* list)
         return;
     for (Marked& entry : marked)
         if (entry.entity && !GoalEntityMarkerSuppressed(entry.entity))
-            GoalAddEntityMarker(list, entry.entity);
+            GoalAddEntityMarker(list, entry.entity, entry.offset, 1, entry.markerDef,
+                                ((entry.options >> 3) & 0x1F800000u) | (GoalMarkerBits(*this) >> 1))
+                .field_7C = 1.0f;
 }
 
 // @func 0x0033FF5C GoalScore::SetStatus

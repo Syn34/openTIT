@@ -539,7 +539,7 @@ ape::Vec3 PlayerAI::PlatformPoint(Entity* platform)
     // Top centre of the platform's bounds: its rigid body's while the level
     // has a physics world, else the entity's own.
     ape::Aabb box;
-    void* rigidBody = platform->GetRenderObject();   // slot 36 hands out the rigid body
+    void* rigidBody = platform->GetRigidBody();   // slot 36 hands out the rigid body
     if (rigidBody && physics::CurrentWorld()) {
         entity::HavokShapeAabb(entity::RigidBodyShape(rigidBody), entity::RigidBodyTransform(rigidBody), box);
     } else {

@@ -35,12 +35,12 @@ const replay::MoverTune& TuneOf(const SurfaceContact& c) {
 }
 float Sign(float v) { return v >= 0.0f ? 1.0f : -1.0f; }
 
-// NOTE: runtime NavPower tuning values read through 0x011AE348 (+0xC, +0xC4, +0xC8); the
-// port uses fixed defaults: always "slow" turning, and effectively unlimited acceleration
-// when the tune gives no acceleration angle.
-float g_slowTurnSpeedSq = 3.4028235e38f;
-float g_turnAccelAngleSettled = 1.0e-4f;
-float g_turnAccelAngleMoving = 1.0e-4f;
+// NavPower constants (0x011AE348 +0xC, +0xC4, +0xC8): turning always counts as slow; without
+// an acceleration angle in the tune the turn rate builds up over 15 degrees when settled and
+// 45 degrees while moving.
+constexpr float g_slowTurnSpeedSq = 3.4028235e38f;
+constexpr float g_turnAccelAngleSettled = 0.2617994f;
+constexpr float g_turnAccelAngleMoving = 0.7853982f;
 
 }  // namespace
 

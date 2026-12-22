@@ -399,7 +399,7 @@ public:
     void OnStep(const void* contactEvent) override;
     // Slot 36: the body of a single-part actor, null otherwise. NOTE: see
     // NOTES on slot 36.
-    ape::world::ApeObj* GetRenderObject() override;
+    void* GetRigidBody() override;
     // Slots 41/42: the definition's nav mode is not "None" / is the
     // obstacle mode.
     int Slot41() override;

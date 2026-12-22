@@ -1,6 +1,8 @@
 // hkpEntityCallbackUtil; see hkEntityCallbackUtil.h.
 #include "middleware/havok/hkEntityCallbackUtil.h"
 
+#include "sly/physics/PhysicsWorld.h"
+
 namespace hk::EntityCallbackUtil {
 
 namespace {
@@ -24,6 +26,19 @@ void fireContactEvent(EntityCallbackTarget* entity, F call)
 void fireEntityAdded(EntityCallbackTarget* entity)
 {
     fireEntityEvent(entity, [&](EntityListener* l) { l->entityAddedCallback(entity); });
+}
+
+// NOTE: the console goes on with the entity's actions; the port's bodies do not know their
+// actions (the action's owner removes it).
+// @func 0x00921B48 hkpEntityCallbackUtil::fireEntityRemoved
+void fireEntityRemoved(EntityCallbackTarget* entity)
+{
+    fireEntityEvent(entity, [&](EntityListener* l) { l->entityRemovedCallback(entity); });
+    sly::physics::Body* const body = entity->m_body;
+    if (!body || !body->GetWorld())
+        return;
+    while (body->NumConstraints() > 0)
+        body->GetWorld()->RemoveConstraint(body->GetConstraint(body->NumConstraints() - 1));
 }
 
 // @func 0x00921758 hkpEntityCallbackUtil::fireEntityDeleted

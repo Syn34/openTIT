@@ -14,6 +14,7 @@ namespace hk {
 // @func 0x007E0568 hkStreamReader::~hkStreamReader (deleting)
 StreamReader::~StreamReader() = default;
 
+// @func 0x007DF8F4 hkStreamReader::skip
 int StreamReader::skip(int numBytes)
 {
     char scratch[512];
@@ -98,9 +99,14 @@ int StdioStreamWriter::write(const void* buf, int numBytes)
     return written;
 }
 
-// NOTE: plat::File writes straight through, so there is nothing to flush.
+// plat::File has no flush of its own; moving a buffered stream to where it already is
+// writes out what it still holds.
 // @func 0x007E156C hkStdioStreamWriter::flush
-void StdioStreamWriter::flush() {}
+void StdioStreamWriter::flush()
+{
+    if (m_file)
+        m_file->Seek(m_file->Tell(), int(SeekWhence::Set));
+}
 
 // @func 0x007E1530 hkStdioStreamWriter::seek
 bool StdioStreamWriter::seek(int offset, SeekWhence whence)
@@ -245,14 +251,44 @@ bool BufferedStreamReader::rewindToMark()
     return true;
 }
 
-bool BufferedStreamReader::refill()
+// Marked bytes are moved to the front of the buffer, padded so that the new data starts
+// on a disc sector boundary; a mark whose limit has been passed is dropped.
+// @func 0x007E00E0 hkBufferedStreamReader::refillBuffer
+bool BufferedStreamReader::refill(int minBytes)
 {
-    m_bufferMark = -1;
-    m_cur = 0;
-    m_size = m_stream ? m_stream->read(m_buf, m_capacity) : 0;
-    if (m_size < 0)
-        m_size = 0;
-    return m_size > 0;
+    constexpr int kSectorSize = 512;
+    constexpr int kReadGranularity = 32;
+    if (!m_stream || !m_stream->isOk())
+        return false;
+    const int kept = m_cur - m_bufferMark;
+    if (m_bufferMark < 0 || kept >= m_markLimit) {
+        m_bufferMark = m_markLimit = -1;
+        m_cur = m_size = 0;
+    } else if (m_bufferMark > 0) {
+        const int partial = kept % kSectorSize;
+        const int newMark = partial == 0 ? 0 : kSectorSize - partial;
+        std::memmove(m_buf + newMark, m_buf + m_bufferMark, std::size_t(kept));
+        m_bufferMark = newMark;
+        m_cur = m_size = newMark + kept;
+    }
+
+    int wanted = m_capacity - m_size;
+    if (minBytes >= 0 && minBytes < wanted)
+        wanted = minBytes;
+    int total = 0;
+    while (total < wanted) {
+        int chunk = wanted - total;
+        if (chunk > kReadGranularity)
+            chunk -= chunk % kReadGranularity;
+        const int got = m_stream->read(m_buf + m_size, chunk);
+        if (got <= 0)
+            break;
+        m_size += got;
+        total += got;
+        if (got < chunk)
+            break;
+    }
+    return total > 0;
 }
 
 // Ok while buffered bytes remain, then as long as the stream is.

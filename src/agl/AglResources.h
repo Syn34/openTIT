@@ -115,8 +115,8 @@ public:
     // compiled out, so nothing is returned).
     void QueryMemoryUnits() const;
     void SetFlags(bool flag80, bool flag40, bool flag20);
-    // LOD distance scale (0 without LOD settings).
-    float GetLodScale() const;
+    // Length of the topology's stencil shadow volume (0 without a shadow group).
+    float GetShadowExtrusion() const;
     // Appends a submesh drawn with 'material' (both reference counted) and
     // names the submesh after the topology.
     void AddMesh(AglSubMesh* mesh, AglMaterial* material);
@@ -149,7 +149,7 @@ public:
     float boundCenter[3] = {};              // 0x40
     float boundRadius = 0.0f;               // 0x4C
     uint32_t hash = 0;                      // 0x50
-    const float* lod = nullptr;             // 0x58: LOD settings, scale at [4]
+    struct AglStencilShadowGroup* shadowGroup = nullptr;   // 0x58 stencil shadow edges (counted reference)
     const char* name = nullptr;             // 0x60
     uint8_t field_64[0x70 - 0x64] = {};
     AglTopology* lodOwner = nullptr;        // 0x54 NOTE: points at the topology itself after construction

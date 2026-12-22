@@ -1287,8 +1287,7 @@ int32_t XrefTrace(Instance* s, const GrainList*, uint8_t*) {
 }
 int32_t Unsupported(Instance* s, const GrainList*, uint8_t* data) { return UnsupportedRequest(s, nullptr, data); }
 
-// Grain handlers by opcode (table at 0x00F8DD78). Null entries are opcodes whose handler is
-// not ported yet; they are reported as invalid.
+// Grain handlers by opcode (table at 0x00F8DD78).
 constexpr Handler kHandlers[0x34] = {
     NullTrace, PlayTone, XrefTrace, XrefNum,                                   // 0x00
     Lfo, PlayChildSound, StopChildSound, Plugin,                // 0x04

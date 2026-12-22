@@ -1173,7 +1173,7 @@ void CritterAI::ApplyTransform(float dt)
     }
     if (body && BodyIsEnabled(body))
         return;
-    void* rigidBody = entity->GetRenderObject();   // slot 36: the rigid body
+    void* rigidBody = entity->GetRigidBody();   // slot 36: the rigid body
     if (!rigidBody || !entity::RigidBodyInWorld(rigidBody))
         return;
     const ape::Vec3 at = entity::RigidBodyPosition(rigidBody);

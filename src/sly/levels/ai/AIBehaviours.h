@@ -7,6 +7,8 @@
 // their settings describe.
 #pragma once
 
+#include "sly/game/SpawnManager.h"
+
 #include "sly/levels/ai/AIController.h"
 #include "sly/levels/ai/AIHooks.h"
 #include "sly/game/GameMath.h"
@@ -381,7 +383,7 @@ public:
 };
 
 // Race state of a spawner (spawner +0x50, 0x10 bytes).
-class RaceTracker {
+class RaceTracker : public SpawnerPath {
 public:
     // Takes the first level spline whose origin lies within the spawner's
     // radius as the race track (0x0002B870).
@@ -389,13 +391,6 @@ public:
     // Re-ranks the racers of `spawner` by their progress along the track and
     // tells each its place (0x0002B618).
     void UpdateRanking(SpawnerRef* spawner);
-
-    uint32_t field_00 = 0;
-    ape::world::ApeSplineInstance* track = nullptr;   // +0x04
-    // +0x08: racers keep to a band of the track around `bandCentre`
-    // (NOTE: set outside the racer code).
-    bool useBand = false;
-    float bandCentre = 0.0f;                          // +0x0C
 };
 
 // Standard enemy (vtable 0x00B0E5B8, 0x1E0 bytes): patrol, cover, turret and

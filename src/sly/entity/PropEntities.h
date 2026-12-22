@@ -234,7 +234,7 @@ public:
     uint32_t InteractionNeeds(int kind, Entity* other) override;
     const RigidPropDef* Def() const { return static_cast<const RigidPropDef*>(def); }
     // Slot 36: the rigid body (see NOTES: the slot hands out the physics body).
-    ape::world::ApeObj* GetRenderObject() override;
+    void* GetRigidBody() override;
     // Slot 72: field_1A0. NOTE: the slot name comes from the characters.
     ape::Vec3 GetUpVector() override;
     // Slot 95: empty. NOTE: no caller known.
@@ -388,7 +388,7 @@ public:
     // Slot 14: while alive and flashing, blinks four times a second.
     void UpdateFade() override;
     // Slot 36: the rigid body.
-    ape::world::ApeObj* GetRenderObject() override;
+    void* GetRigidBody() override;
     // Slot 95: empty. NOTE: no caller known.
     virtual void Slot95();
     // +0x17C slot 5 (primary slot 94): a new contact of the body. Against
@@ -827,7 +827,7 @@ public:
     // The nav obstacle handle (+0x24C) removes its obstacle when the block goes.
     ~PushBlock() override;
     // Slot 36: the rigid body.
-    ape::world::ApeObj* GetRenderObject() override;
+    void* GetRigidBody() override;
     // Hits of categories 0 and 2-4 are ignored; damage is always accepted
     // and ignored.
     void OnHitCategory0(EntityHitRecord& hit) override;
@@ -1049,7 +1049,7 @@ public:
     // Slot 36: the rigid body.
     // Slot 37: the rigid body stands for the world object (no bone).
     ape::world::ApeObj* ObjectForCollidable(const void* collidable, int32_t* bone) override;
-    ape::world::ApeObj* GetRenderObject() override;
+    void* GetRigidBody() override;
     // Slots 41/42: the definition's navigation type is not "None" / is
     // 0xA970EC1F (AddNavObstacle asks slot 42).
     int Slot41() override;
@@ -1430,7 +1430,7 @@ public:
     void PushAwayFrom(const Entity* other, const ape::Vec3& normal);
     const TargetableDefB* Def() const { return static_cast<const TargetableDefB*>(def); }
     // Slot 36: the rigid body.
-    ape::world::ApeObj* GetRenderObject() override;
+    void* GetRigidBody() override;
     // @func 0x0074F670 TargetableB::Slot56
     int Slot56() override { return 1; }
     // Slot 72: field_1A0; slot 73: straight down, 7 units (NOTE: slot names
@@ -1739,7 +1739,7 @@ public:
     // Slot 79: in mode 1 the health goes to the source entity and is copied back.
     void AddHealth(float amount) override;
     // Slot 36: the rigid body.
-    ape::world::ApeObj* GetRenderObject() override;
+    void* GetRigidBody() override;
     // @func 0x0074F4E4 TargetableA::Slot56
     int Slot56() override { return 1; }
     // Slot 72: field_1A0; slot 73: straight down, 7 units.
@@ -2072,7 +2072,7 @@ public:
     // Slot 79: the second player's Bentley shares the first player's health.
     void AddHealth(float amount) override;
     // Slot 36: the rigid body.
-    ape::world::ApeObj* GetRenderObject() override;
+    void* GetRigidBody() override;
     // Slot 72: (0.5, 0.5, 0.5). NOTE: the slot name comes from the characters.
     ape::Vec3 GetUpVector() override;
     // Slot 95: empty. NOTE: no caller known.

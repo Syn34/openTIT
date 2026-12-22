@@ -392,18 +392,11 @@ namespace {
 const char* const kThreadingFile = "src/common/snd_stream_threading.cpp";
 const char* const kParsingFile = "src\\common\\snd_stream_parsing.cpp";
 
-// The game's file callbacks, as the stream code calls them.
-using OpenFn = int32_t (*)(const char* path, int32_t* fd, int32_t mode, int32_t flags, int32_t ctx);
-using RateHintFn = int32_t (*)(int32_t fd, uint32_t bitsPerSecond, int32_t reserved);
-using SeekFn = int64_t (*)(int32_t fd, int64_t offset, int32_t whence, int32_t ctx);
-using ReadFn = int32_t (*)(int32_t fd, void* dst, uint64_t size, uint32_t* got, int32_t a, int32_t b, int32_t ctx);
-using CloseFn = int32_t (*)(int32_t fd, int32_t ctx);
-
 int64_t SeekFile(const StreamDesc* d, int32_t fd, int64_t offset, int32_t whence) {
-    return reinterpret_cast<SeekFn>(d->fileOps_8->seek_8)(fd, offset, whence, d->userContext_C);
+    return d->fileOps_8->seek_8(fd, offset, whence, d->userContext_C);
 }
 void CloseFile(const StreamDesc* d, int32_t fd) {
-    reinterpret_cast<CloseFn>(d->fileOps_8->close_10)(fd, d->userContext_C);
+    d->fileOps_8->close_10(fd, d->userContext_C);
     ++g_streamFileCloses;
 }
 uint32_t HandleOfHandler(const r13::StreamHandler* h) { return reinterpret_cast<const SoundInstance*>(h)->handle_0; }
@@ -874,7 +867,8 @@ void Stream::Reset() {
     }
     for (Stream*& c : channels_1DC8) c = nullptr;
     request_1E08 = -1;
-    std::memset(pad_1E0C, 0, sizeof(pad_1E0C));
+    pad_1E0C = 0;
+    samplesQueued_1E10 = 0;
     bufferPosition_1E18 = 0;
     field_1E4C = 1.0f;
     bendDown_1E50 = bendUp_1E51 = 0;
@@ -887,6 +881,8 @@ void Stream::Reset() {
     flag_1E78 = 0;
     numChannels_1E79 = 0;
     std::memset(pad_1E7A, 0, sizeof(pad_1E7A));
+    filePosition_1E80 = 0;
+    pad_1E84 = 0;
 
     midiClock_1EE8 = midi::MidiClock{};
     std::memset(static_cast<void*>(&midiClock_1EE8), 0, sizeof(midiClock_1EE8));
@@ -929,6 +925,7 @@ StreamPoolStats g_streamPoolStats;   // NOTE: synth state +0x34..+0x48
 
 namespace {
 r13::Stream* StreamAt(int32_t i) { return &ms::g_streamChannels[i]; }
+}  // namespace
 
 // Gives the stream's pool slot back: it leaves its channel pair (a waiting stream moves up)
 // and the slot is unclaimed.
@@ -960,7 +957,6 @@ void ReleaseHandler(r13::StreamHandler* handler) {
     handler->topOfTree_245 = 0;
     ++g_streamPoolStats.handlersFreed_48;
 }
-}  // namespace
 
 // @func 0x006F88DC QueueStreamFile
 int32_t QueueStreamFile(r13::StreamHandler* handler, const FileToken* token, const StreamTiming* timing,
@@ -1386,10 +1382,7 @@ uint32_t Be32(const uint8_t* p) { return uint32_t(p[0]) << 24 | uint32_t(p[1]) <
 bool IsTag(const uint8_t* p, const char* tag) { return std::memcmp(p, tag, 4) == 0; }
 
 int32_t ReadFile(const StreamDesc* d, void* dst, uint32_t size, uint32_t* got) {
-    return reinterpret_cast<ReadFn>(d->fileOps_8->read_C)(d->fd_4, dst, size, got, 0, -4, d->userContext_C);
-}
-void* ReaderContext(const StreamDesc* d) {
-    return reinterpret_cast<void*>(static_cast<intptr_t>(d->userContext_C));
+    return d->fileOps_8->read_C(d->fd_4, dst, size, got, 0, -4, d->userContext_C);
 }
 // Drops whatever the reader had buffered (the original's reset of the reader block).
 void ResetReader(r16::StreamReader& reader) { reader = r16::StreamReader{}; }
@@ -1414,7 +1407,7 @@ int32_t ParseErrorAt(const char* msg, int line, r16::StreamReader* reader) {
 int32_t ParseWaveFile(StreamDesc* desc, uint64_t chunkBytes) {
     r16::StreamReader reader;
     uint8_t buffer[0x100];
-    void* const ctx = ReaderContext(desc);
+    const int32_t ctx = desc->userContext_C;
     reader.Init(desc->fileOps_8, desc->fd_4, buffer, sizeof(buffer), ctx);
     if (reader.Seek(12, 1, ctx) < 0) {
         ErrorPrintf("%s(%d) : File seek error.\n", kParsingFileFwd, 0xD2);
@@ -1550,7 +1543,7 @@ uint16_t CpanPosition(uint32_t word) {
 // (ignored), "cpan" channel positions, "mpin" MP3 info and one optional client chunk.
 // Encodings 6/7 are VAG ADPCM, 8 is MP3.
 int32_t ParseXvagFile(StreamDesc* desc, uint32_t ownerHandle) {
-    void* const ctx = ReaderContext(desc);
+    const int32_t ctx = desc->userContext_C;
     const int64_t start = SeekFile(desc, desc->fd_4, 0, 1);
     if (start < 0) {
         ErrorPrintf("%s(%d) : File seek error.\n", kParsingFileFwd, 0x316);
@@ -1882,7 +1875,7 @@ int32_t LoadMidiFile(StreamDesc* desc) {
     std::snprintf(name + lastDot + 1, sizeof(name) - lastDot - 1, "%s", "mid");
 
     int32_t fd = -1;
-    if (reinterpret_cast<OpenFn>(desc->fileOps_8->open_0)(name, &fd, 0, -7, desc->userContext_C) < 0) {
+    if (desc->fileOps_8->open_0(name, &fd, 0, -7, desc->userContext_C) < 0) {
         ErrorPrintf("%s(%d) : ERROR opening MIDI file: %s\n", kParsingFile, 0x53A, name);
         return -0x67;
     }
@@ -1900,7 +1893,7 @@ int32_t LoadMidiFile(StreamDesc* desc) {
     }
     SeekFile(desc, fd, 0, 0);
     uint32_t got = 0;
-    const int32_t rc = reinterpret_cast<ReadFn>(desc->fileOps_8->read_C)(fd, desc->midiBuffer_78, static_cast<uint64_t>(size), &got, 0, -8, desc->userContext_C);
+    const int32_t rc = desc->fileOps_8->read_C(fd, desc->midiBuffer_78, static_cast<uint64_t>(size), &got, 0, -8, desc->userContext_C);
     CloseFile(desc, fd);
     if (rc < 0 || got != static_cast<uint64_t>(size)) {
         ErrorPrintf("%s(%d) : ERROR reading MIDI file: %s\n", kParsingFile, 0x563, name);
@@ -1913,7 +1906,7 @@ int32_t LoadMidiFile(StreamDesc* desc) {
 int32_t OpenStreamFile(StreamDesc* desc, int64_t startOffset, uint32_t ownerHandle) {
     desc->fd_4 = -1;
     desc->field_7C = 0;
-    if (reinterpret_cast<OpenFn>(desc->fileOps_8->open_0)(desc->path_190, &desc->fd_4, 0, -3, desc->userContext_C) != 0) {
+    if (desc->fileOps_8->open_0(desc->path_190, &desc->fd_4, 0, -3, desc->userContext_C) != 0) {
         ErrorPrintf("%s(%d) : File open error for \"%s\"\n", kThreadingFile, 0x137, desc->path_190);
         return -0x67;
     }
@@ -1946,7 +1939,7 @@ int32_t OpenStreamFile(StreamDesc* desc, int64_t startOffset, uint32_t ownerHand
     }
     if (err == 0) {
         // Tell the file layer roughly how fast the data will be consumed.
-        if (desc->fileOps_8->reserved_4) {
+        if (desc->fileOps_8->rateHint_4) {
             const float bits = float(desc->sampleRate_58) * 16.0f * float(desc->numChannels_17);
             uint32_t rate = 0;
             switch (desc->dataType_14) {
@@ -1954,7 +1947,7 @@ int32_t OpenStreamFile(StreamDesc* desc, int64_t startOffset, uint32_t ownerHand
             case 2: case 3: case 4: rate = static_cast<uint32_t>(bits / 3.5f); break;  // ADPCM
             default: break;
             }
-            reinterpret_cast<RateHintFn>(desc->fileOps_8->reserved_4)(desc->fd_4, rate, 0);
+            desc->fileOps_8->rateHint_4(desc->fd_4, rate, 0);
         }
         if (desc->flags_10 & 1) {
             desc->midiBuffer_78 = AllocateMidiBuffer();

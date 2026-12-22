@@ -1,48 +1,144 @@
-// openTIT - TODO stubs for the game services used by the script commands #83-#269.
-// Each returns what the original returns for a missing object.
-#include "sly/entity/Entity.h"
-#include "sly/entity/EntityHooks.h"
+// openTIT - Game services of the later script commands (ScriptServices.h).
 #include "sly/levels/ScriptServices.h"
-#include "sly/gameplay/MinigameClasses.h"
-#include "sly/components/SplineFollower.h"
-#include "sly/components/Binocucom.h"
-#include "sly/components/RadarComponent.h"
-#include "sly/components/WeaponComponent.h"
+#include "sly/levels/LevelServices.h"
 
 #include <vector>
-#include "sly/entity/ScriptedEntity.h"
-#include "sly/entity/RopeEntity.h"
-#include "sly/entity/ActorEntities.h"
-#include "sly/gameplay/SequenceCommands3.h"
-#include "sly/game/SlyGame.h"
-#include "sly/game/AudioSystem.h"
-#include "sly/game/goals/JobManager.h"
-#include "sly/game/goals/GoalTypes.h"
 
+#include "agl/AglParticleProps.h"
+#include "agl/AglResources.h"
+#include "ape/world/ApeDef.h"
+#include "ape/world/ApeDefTypes.h"
+#include "ape/world/ApeInstances.h"
 #include "ape/xml/ApeXml.h"
+#include "sly/components/Binocucom.h"
+#include "sly/components/CombatComponent.h"
+#include "sly/components/ControlComponents.h"
+#include "sly/components/RadarComponent.h"
+#include "sly/components/SplineFollower.h"
+#include "sly/components/WeaponComponent.h"
+#include "sly/entity/Abilities.h"
+#include "sly/entity/ActorEntities.h"
+#include "sly/entity/Character.h"
+#include "sly/entity/CharacterHooks.h"
+#include "sly/entity/Entity.h"
+#include "sly/entity/EntityHooks.h"
+#include "sly/entity/PropEntities.h"
+#include "sly/entity/RopeEntity.h"
+#include "sly/entity/ScriptedEntity.h"
+#include "sly/entity/WorldObjectView.h"
+#include "sly/game/AppRuntime.h"
+#include "sly/game/AudioSystem.h"
+#include "sly/game/GameMessages.h"
+#include "sly/game/ObjectHelpers.h"
 #include "sly/game/PlayerAbilities.h"
+#include "sly/game/SlyGame.h"
 #include "sly/game/Upgrades.h"
+#include "sly/game/goals/GoalTypes.h"
+#include "sly/game/goals/JobManager.h"
+#include "sly/game/hud/HudManager.h"
+#include "sly/game/hud/HudMap.h"
+#include "sly/gameplay/MinigameClasses.h"
+#include "sly/gameplay/SequenceCommands.h"
+#include "sly/gameplay/SequenceCommands2.h"
+#include "sly/gameplay/SequenceCommands3.h"
+#include "sly/gameplay/SequenceUiCommands.h"
+#include "sly/gameplay/Sequencer.h"
+#include "sly/levels/ai/AIBehaviours.h"
+#include "sly/levels/script/ScriptVars.h"
+#include "sly/objects/HoverVehicle.h"
 
 namespace sly {
 namespace levels {
 
+namespace {
+
+entity::Character* AsCharacter(WorldObject* object) { return static_cast<entity::Character*>(AsEntity(object)); }
+entity::ScriptedEntity* AsScripted(WorldObject* object)
+{
+    return static_cast<entity::ScriptedEntity*>(AsEntity(object));
+}
+
+// The player's pad controller, when it is the one in charge.
+components::ControlPlayerComponent* PlayerControl(WorldObject* player)
+{
+    return player ? dynamic_cast<components::ControlPlayerComponent*>(AsCharacter(player)->field_17C) : nullptr;
+}
+
+ape::world::ApeRenderObj* AsGeometry(ape::ApeRefCounted* object)
+{
+    return dynamic_cast<ape::world::ApeGeomInstance*>(object);
+}
+const ape::world::ApeRenderObj* AsGeometry(const ape::ApeRefCounted* object)
+{
+    return dynamic_cast<const ape::world::ApeGeomInstance*>(object);
+}
+
+// The job manager's running countdown goal (+0x50).
+goals::GoalTimer* RunningTimer()
+{
+    game::JobManager* manager = game::GetJobManager();
+    return manager ? static_cast<goals::GoalTimer*>(manager->timerGoal) : nullptr;
+}
+
+// The profile a player block refers to (its byte +0x1070).
+game::PlayerProfileRef PlayerProfile(int playerIndex)
+{
+    game::PlayerProfileRef ref;
+    ref.profile = g_game ? uint8_t(g_game->Player(playerIndex).index) : 0;
+    return ref;
+}
+
+} // namespace
+
 // Player block `index`'s character (inlined player block read in the original).
 WorldObject* PlayerEntityByIndex(int index) { return reinterpret_cast<WorldObject*>(entity::PlayerEntity(index)); }
-void PlayerEnableAllButtons(WorldObject* player, bool enable) { (void)player; (void)enable; }
-void PlayerEnableButton(WorldObject* player, uint32_t button, bool enable) { (void)player; (void)button; (void)enable; }
-void PlayerSetControlEnabled(WorldObject* player, bool enable) { (void)player; (void)enable; }
-void EntityVirtualCommand(WorldObject* entity, int a, int b) { (void)entity; (void)a; (void)b; }
+void PlayerEnableAllButtons(WorldObject* player, bool enable)
+{
+    if (components::ControlPlayerComponent* control = PlayerControl(player))
+        control->EnableAllActions(enable);
+}
+void PlayerEnableButton(WorldObject* player, uint32_t button, bool enable)
+{
+    if (components::ControlPlayerComponent* control = PlayerControl(player))
+        control->EnableAction(button, enable);
+}
+void PlayerSetControlEnabled(WorldObject* player, bool enable)
+{
+    entity::Entity* entity = AsEntity(player);
+    if (entity->HasTypeBit(3)) {
+        uint8_t& flags = static_cast<entity::Character*>(entity)->flags3C8;
+        flags = uint8_t(enable ? (flags | entity::Character::kFlag3C8_Bit7) : (flags & ~entity::Character::kFlag3C8_Bit7));
+    } else if (entity->typeBits[2] & 0x400u) {
+        uint32_t& flags = static_cast<objects::VehicleEntity*>(entity)->vehicleFlags;
+        constexpr uint32_t kFlag = objects::VehicleEntity::kVehicle_ShowHelp;
+        flags = enable ? (flags | kFlag) : (flags & ~kFlag);
+    }
+}
+void EntityVirtualCommand(WorldObject* entity, int a, int b)
+{
+    AsEntity(entity)->SetState(uint32_t(a), b);
+}
 
-void GameWorldResumeObject12847C() {}
-void GameStateSetPauseFlag(bool value) { (void)value; }
+void GameWorldResumeObject12847C()
+{
+    if (g_game)
+        g_game->CompleteReturnTreasure();
+}
+void GameStateSetPauseFlag(bool value)
+{
+    if (goals::GoalTimer* timer = RunningTimer())
+        timer->paused = value;
+}
 void GameWorldShowOverlay(const char* name, const float scale[2], const float offset[2])
 {
-    (void)name; (void)scale; (void)offset;
+    if (g_game)
+        g_game->ShowMessageBox(name, scale, offset);
 }
 
 void ScreenColorFade(const ape::xml::Color8& start, const ape::xml::Color8& end, float duration, bool flag)
 {
-    (void)start; (void)end; (void)duration; (void)flag;
+    if (g_game)
+        g_game->screenFade.Start(duration, start, end, flag, false);
 }
 void GameWorldQueueCutscene(uint32_t script, uint32_t library, bool flag,
                             const std::vector<TextField>& texts, int32_t spawnPoint,
@@ -59,7 +155,10 @@ void EntityShowMessages(WorldObject* entity, const std::vector<TextField>& texts
     // The command only calls this for killable (scripted) entities.
     reinterpret_cast<entity::ScriptedEntity*>(entity)->ShowMessages(texts, instance);
 }
-void EntityRegisterListener(WorldObject* entity, uint32_t group, bool flag) { (void)entity; (void)group; (void)flag; }
+void EntityRegisterListener(WorldObject* entity, uint32_t group, bool flag)
+{
+    RegisterListener(AsEntity(entity), group, flag);
+}
 void* EntityTargetingGadget(WorldObject* entity)
 {
     return components::EntityRadar(reinterpret_cast<entity::Entity*>(entity));
@@ -70,10 +169,23 @@ void GadgetSetTarget(void* gadget, WorldObject* target)
         static_cast<components::RadarComponent*>(gadget)->RemoveMarker(target);
 }
 
-bool EntityHasClassFlag2(const WorldObject* entity, uint32_t mask) { (void)entity; (void)mask; return false; }
-void CharacterReset1F4460(WorldObject* character) { (void)character; }
-void CharacterReset1ED9D4(WorldObject* character) { (void)character; }
-void SetGameWorldFlag2D(uint8_t mask, bool value) { (void)mask; (void)value; }
+bool EntityHasClassFlag2(const WorldObject* entity, uint32_t mask)
+{
+    return entity && (AsEntity(entity)->typeBits[2] & mask) != 0;
+}
+void CharacterReset1F4460(WorldObject* character)
+{
+    static_cast<entity::TweenActor*>(AsEntity(character))->PutAwayProps();
+}
+void CharacterReset1ED9D4(WorldObject* character)
+{
+    static_cast<entity::TweenActor*>(AsEntity(character))->ReleaseAllOwned();
+}
+void SetGameWorldFlag2D(uint8_t mask, bool value)
+{
+    if (g_game)
+        g_game->flags2D = uint8_t(value ? (g_game->flags2D | mask) : (g_game->flags2D & ~mask));
+}
 void BinocucomSetMode(void* binocucom, uint32_t mode)
 {
     if (binocucom)
@@ -92,27 +204,78 @@ void BinocucomSetViewType(void* binocucom, int type)
         static_cast<components::BinocucomComponent*>(static_cast<entity::EntityComponent*>(binocucom))->visionIndex = uint32_t(type);
 }
 void BinocucomSetScript(uint32_t scriptName) { components::BinocucomComponent::SetGadgetScript(scriptName); }
-void SetGlobalRate010592F4(float rate) { (void)rate; }
-bool ObjectIsRenderInstance(const ape::ApeRefCounted* object) { (void)object; return false; }
-void RenderInstanceSetAlpha(ape::ApeRefCounted* object, uint8_t alpha, bool flag) { (void)object; (void)alpha; (void)flag; }
-int CharacterFindAbility(uint32_t abilityName) { (void)abilityName; return 0; }
-void CharacterSetAbilityBlocked(WorldObject* character, int ability, bool blocked) { (void)character; (void)ability; (void)blocked; }
-void CharacterSetAbilityEnabled(WorldObject* character, int ability, bool enabled) { (void)character; (void)ability; (void)enabled; }
-void CharacterRestoreDefaultController(WorldObject* character) { (void)character; }
-void CharacterResetController(WorldObject* character) { (void)character; }
-void CharacterEnableController(WorldObject* character, bool enable) { (void)character; (void)enable; }
+void SetGlobalRate010592F4(float rate)
+{
+    components::BinocucomComponent::SetPowerRate(rate);
+}
+bool ObjectIsRenderInstance(const ape::ApeRefCounted* object)
+{
+    return AsGeometry(object) != nullptr;
+}
+void RenderInstanceSetAlpha(ape::ApeRefCounted* object, uint8_t alpha, bool flag)
+{
+    AsSceneObject(object)->VirtualSlot13(alpha, flag);
+}
+int CharacterFindAbility(uint32_t abilityName)
+{
+    return entity::FindAbility(abilityName);
+}
+void CharacterSetAbilityBlocked(WorldObject* character, int ability, bool blocked)
+{
+    AsCharacter(character)->SetAbilityBlocked(ability, blocked);
+}
+void CharacterSetAbilityEnabled(WorldObject* character, int ability, bool enabled)
+{
+    uint8_t& state = AsCharacter(character)->abilities.state[ability];
+    state = uint8_t(enabled ? (state | entity::kAbility_Available) : (state & ~entity::kAbility_Available));
+}
+void CharacterRestoreDefaultController(WorldObject* character)
+{
+    AsCharacter(character)->field_17C = AsCharacter(character)->controller;
+}
+void CharacterResetController(WorldObject* character)
+{
+    AsCharacter(character)->UseAIController();
+}
+void CharacterEnableController(WorldObject* character, bool enable)
+{
+    if (entity::EntityComponent* controller = AsCharacter(character)->field_17C)
+        controller->SetOption(enable);
+}
 
-void* EntityFindComponent(WorldObject* entity, uint32_t componentId) { (void)entity; (void)componentId; return nullptr; }
-int ComponentKind(const void* component) { (void)component; return 0; }
+void* EntityFindComponent(WorldObject* entity, uint32_t componentId)
+{
+    return entity ? AsEntity(entity)->FindComponentById(componentId) : nullptr;
+}
+int ComponentKind(const void* component)
+{
+    return int(static_cast<const entity::EntityComponent*>(component)->type);
+}
 void ScriptComponentSetScript(void* component, uint32_t script)
 {
     static_cast<entity::InteractionComponent*>(component)->SetScript(script);
 }
-void ComponentSetVisible(void* component, bool visible, bool flag) { (void)component; (void)visible; (void)flag; }
-const char* EntityDefNameString(WorldObject* entity) { (void)entity; return nullptr; }
-const char* EntityNameString(WorldObject* entity) { (void)entity; return nullptr; }
-void ControllerRumble(int controllerIndex, float strength, float duration) { (void)controllerIndex; (void)strength; (void)duration; }
-void TextFieldApplyVar(TextField* text, ape::ApeAnimScriptVar* var) { (void)text; (void)var; }
+void ComponentSetVisible(void* component, bool visible, bool flag)
+{
+    static_cast<entity::EntityComponent*>(component)->SetVisibleFromOwner(visible, flag);
+}
+const char* EntityDefNameString(WorldObject* entity)
+{
+    return entity && AsEntity(entity)->def ? AsEntity(entity)->def->name : nullptr;
+}
+const char* EntityNameString(WorldObject* entity)
+{
+    return entity ? AsEntity(entity)->GetDebugName() : nullptr;
+}
+void ControllerRumble(int controllerIndex, float strength, float duration)
+{
+    if (controllerIndex >= 0 && controllerIndex < kLocalPlayerCount)
+        GetAppRuntime().players[controllerIndex].Rumble(strength, duration);
+}
+void TextFieldApplyVar(TextField* text, ape::ApeAnimScriptVar* var)
+{
+    CopyScriptVarToBinding(*text, var);
+}
 void TextDisplayShowMessage(const TextField& text)
 {
     if (game::JobManager* manager = game::GetJobManager(); manager && manager->instance)
@@ -120,13 +283,21 @@ void TextDisplayShowMessage(const TextField& text)
 }
 void GameStateSetLimit(float limit)
 {
-    // The job manager's running countdown goal (+0x50).
-    game::JobManager* manager = game::GetJobManager();
-    if (manager && manager->timerGoal)
-        static_cast<goals::GoalTimer*>(manager->timerGoal)->remaining = limit;
+    if (goals::GoalTimer* timer = RunningTimer())
+        timer->remaining = limit;
 }
-WorldObject* PlayerCharacterSlot(int index) { (void)index; return nullptr; }
-void CharacterSetTimer(WorldObject* character, float time, bool forceDisplay, bool flag) { (void)character; (void)time; (void)forceDisplay; (void)flag; }
+WorldObject* PlayerCharacterSlot(int index)
+{
+    return g_game ? ToWorldObject(g_game->pausedEntities[index]) : nullptr;
+}
+void CharacterSetTimer(WorldObject* character, float time, bool forceDisplay, bool flag)
+{
+    entity::Character* c = AsCharacter(character);
+    c->promptTime = time;
+    c->promptsForced = forceDisplay;
+    c->promptsHidden = flag;
+    c->ShowHudPrompts(true);
+}
 
 void* EntityGetComponent(WorldObject* entity, int kind)
 {
@@ -148,36 +319,134 @@ void SplineFollowerSetFreeMotion(void* follower, float value, float rate)
 {
     static_cast<components::SplineFollowerComponent*>(follower)->SetFreeMotion(value, rate);
 }
-void EntitySetFlags64(WorldObject* entity, uint64_t mask, bool set) { (void)entity; (void)mask; (void)set; }
-void EntityVirtualSwitch44(WorldObject* entity, bool value) { (void)entity; (void)value; }
-void EntityVirtualSwitch54(WorldObject* entity, bool value) { (void)entity; (void)value; }
-void* EntityBrain(WorldObject* entity) { (void)entity; return nullptr; }
-void MsDecibelSetRange(void* brain, uint32_t point0, uint32_t point1) { (void)brain; (void)point0; (void)point1; }
+void EntitySetFlags64(WorldObject* entity, uint64_t mask, bool set)
+{
+    AsEntity(entity)->SetClassBit(mask, set);
+}
+void EntityVirtualSwitch44(WorldObject* entity, bool value)
+{
+    AsEntity(entity)->SetActive(value);
+}
+void EntityVirtualSwitch54(WorldObject* entity, bool value)
+{
+    AsEntity(entity)->SetFlag20(value);
+}
+void* EntityBrain(WorldObject* entity)
+{
+    return entity ? AsEntity(entity)->listener : nullptr;
+}
+void MsDecibelSetRange(void* brain, uint32_t point0, uint32_t point1)
+{
+    if (auto* boss = dynamic_cast<ai::MsDecibelAI*>(static_cast<entity::EntityListener*>(brain)))
+        boss->SetSplineStretch(point0, point1);
+}
 
-float EntityMaxHealth(WorldObject* entity) { (void)entity; return 0.0f; }
-void EntitySetHealth(WorldObject* entity, float health) { (void)entity; (void)health; }
-void EntityHeal(WorldObject* entity, float amount) { (void)entity; (void)amount; }
-void EntityClearStatus(WorldObject* entity, uint32_t mask) { (void)entity; (void)mask; }
-void GameWorldSetValue48C82C(float value) { (void)value; }
-void GameWorldResetValue48C840() {}
-void* FindObject35B908() { return nullptr; }
-void Object35B908SetFlag(void* object, bool value) { (void)object; (void)value; }
-void* EntityInteraction(WorldObject* entity) { (void)entity; return nullptr; }
-void InteractionSetEnabled(void* interaction, bool enabled) { (void)interaction; (void)enabled; }
-void EntitySetStateFlag(WorldObject* entity, uint32_t flag, bool value, bool extra) { (void)entity; (void)flag; (void)value; (void)extra; }
-WorldObject* PointInstanceFromObject(ape::ApeRefCounted* object) { (void)object; return nullptr; }
-void PlayerSetLeash(WorldObject* player, float radiusSquared, float duration, WorldObject* point) { (void)player; (void)radiusSquared; (void)duration; (void)point; }
-void PlayerSetLeashEnabled(WorldObject* player, bool enabled) { (void)player; (void)enabled; }
-uint32_t RenderInstanceLightGroupMask(const ape::ApeRefCounted* object) { (void)object; return 0; }
-void RenderInstanceSetLightGroupMask(ape::ApeRefCounted* object, uint32_t mask) { (void)object; (void)mask; }
+float EntityMaxHealth(WorldObject* entity)
+{
+    return AsScripted(entity)->maxHealth;
+}
+void EntitySetHealth(WorldObject* entity, float health)
+{
+    AsScripted(entity)->health = health;
+}
+void EntityHeal(WorldObject* entity, float amount)
+{
+    AsScripted(entity)->AddHealth(amount);
+}
+void EntityClearStatus(WorldObject* entity, uint32_t mask)
+{
+    AsScripted(entity)->stateFlags &= ~mask;
+}
+void GameWorldSetValue48C82C(float value)
+{
+    SetLodYInfluence(value);
+}
+void GameWorldResetValue48C840()
+{
+    if (g_game)
+        ApplyLevelLodYInfluence(*g_game);
+}
+void* FindObject35B908()
+{
+    constexpr uint32_t kQuickMenuElement = 0x5CB6389Bu;   // 0x00F64D48
+    return hud::FindType10000(kQuickMenuElement);
+}
+void Object35B908SetFlag(void* object, bool value)
+{
+    uint32_t& flags = static_cast<hud::HudType10000*>(static_cast<hud::HudObject*>(object))->mapFlags;
+    flags = value ? (flags | (1u << 20)) : (flags & ~(1u << 20));
+}
+void* EntityInteraction(WorldObject* entity)
+{
+    return entity ? entity::EntityComponent03(AsEntity(entity)) : nullptr;
+}
+void InteractionSetEnabled(void* interaction, bool enabled)
+{
+    // The entity's combat component (type 3).
+    uint32_t& word =
+        static_cast<components::CombatComponent*>(static_cast<entity::EntityComponent*>(interaction))->field_28;
+    constexpr uint32_t kFlag = components::CombatComponent::kWord_12;
+    word = enabled ? (word | kFlag) : (word & ~kFlag);
+}
+void EntitySetStateFlag(WorldObject* entity, uint32_t flag, bool value, bool extra)
+{
+    AsEntity(entity)->SetClassBits(flag, value, extra);
+}
+WorldObject* PointInstanceFromObject(ape::ApeRefCounted* object)
+{
+    ape::world::ApeObj* sceneObject = AsSceneObject(object);
+    return sceneObject && sceneObject->GetType() == ape::world::kObjType_PointInstance ? ToWorldObject(sceneObject)
+                                                                                        : nullptr;
+}
+void PlayerSetLeash(WorldObject* player, float radiusSquared, float duration, WorldObject* point)
+{
+    static_cast<objects::HoverVehicle*>(AsEntity(player))
+        ->SetLeash(radiusSquared, duration, AsSceneObject(point)->GetWorldPosition());
+}
+void PlayerSetLeashEnabled(WorldObject* player, bool enabled)
+{
+    static_cast<objects::HoverVehicle*>(AsEntity(player))->SetLeashEnabled(enabled);
+}
+uint32_t RenderInstanceLightGroupMask(const ape::ApeRefCounted* object)
+{
+    const ape::world::ApeRenderObj* instance = AsGeometry(object);
+    return instance ? instance->m_lightGroupMask : 0;
+}
+void RenderInstanceSetLightGroupMask(ape::ApeRefCounted* object, uint32_t mask)
+{
+    if (ape::world::ApeRenderObj* instance = AsGeometry(object))
+        instance->SetLightGroupMask(mask);
+}
 void BinocucomSetPower2(float power) { components::BinocucomComponent::SetPowerMax(power); }
 
-void MusicPlay(audio::SoundName* music, bool flag18, bool flag19) { (void)music; (void)flag18; (void)flag19; }
-void MusicSetRegister(int registerIndex, float value, float time) { (void)registerIndex; (void)value; (void)time; }
-void EntitySetStatusBits(WorldObject* entity, uint32_t mask, bool set) { (void)entity; (void)mask; (void)set; }
-void EntitySetOutline(WorldObject* entity, const ape::xml::Color8& color, float thickness) { (void)entity; (void)color; (void)thickness; }
-void ObjectSetOutline(ape::ApeRefCounted* object, const ape::xml::Color8& color, float thickness) { (void)object; (void)color; (void)thickness; }
-void GameWorldSetPlayerEntity(int playerIndex, uint32_t entityDef, bool flag) { (void)playerIndex; (void)entityDef; (void)flag; }
+void MusicPlay(audio::SoundName* music, bool flag18, bool flag19)
+{
+    audio::SetPendingMusic(music, flag18, flag19);
+}
+void MusicSetRegister(int registerIndex, float value, float time)
+{
+    audio::FadeBusVolume(uint32_t(registerIndex), value, time);
+}
+void EntitySetStatusBits(WorldObject* entity, uint32_t mask, bool set)
+{
+    uint32_t& flags = AsScripted(entity)->stateFlags;
+    flags = set ? (flags | mask) : (flags & ~mask);
+}
+void EntitySetOutline(WorldObject* entity, const ape::xml::Color8& color, float thickness)
+{
+    const uint8_t rgba[4] = {color.r, color.g, color.b, color.a};
+    AsEntity(entity)->SetTint(thickness, rgba, true);
+}
+void ObjectSetOutline(ape::ApeRefCounted* object, const ape::xml::Color8& color, float thickness)
+{
+    const uint8_t rgba[4] = {color.r, color.g, color.b, color.a};
+    entity::ObjectSetTint(thickness, AsSceneObject(object), rgba);
+}
+void GameWorldSetPlayerEntity(int playerIndex, uint32_t entityDef, bool flag)
+{
+    if (g_game)
+        g_game->SwitchPlayerCharacter(uint32_t(playerIndex), entityDef, nullptr, flag, false, false, false);
+}
 // Inline in the script commands (no address): tests `mask` against the second
 // word of the entity type bitset (Entity +0xC4, type bits 32..63).
 bool EntityHasClassFlag3(const WorldObject* entity, uint32_t mask)
@@ -200,9 +469,18 @@ void MountableDetachPlayer(WorldObject* mount, WorldObject* player)
 }
 
 int ProfileFindAbility(uint32_t abilityName) { return game::FindAbility(abilityName); }
-void ProfileSetAbilityBlocked(int playerIndex, int ability, bool blocked) { (void)playerIndex; (void)ability; (void)blocked; }
-void ProfileSetAbilityEnabled(int playerIndex, int ability, bool enabled) { (void)playerIndex; (void)ability; (void)enabled; }
-void LockableSetLocked(WorldObject* entity, bool flag, bool value) { (void)entity; (void)flag; (void)value; }
+void ProfileSetAbilityBlocked(int playerIndex, int ability, bool blocked)
+{
+    PlayerProfile(playerIndex).SetAbilityBlocked(uint32_t(ability), blocked);
+}
+void ProfileSetAbilityEnabled(int playerIndex, int ability, bool enabled)
+{
+    PlayerProfile(playerIndex).SetAbilityOwned(uint32_t(ability), enabled);
+}
+void LockableSetLocked(WorldObject* entity, bool flag, bool value)
+{
+    static_cast<entity::PushBlock*>(AsEntity(entity))->SetLocked(flag, value);
+}
 void GadgetSetActiveDuration(void* gadget, float duration)
 {
     if (gadget)
@@ -234,10 +512,25 @@ void PhysicsEntitySet1BD450(WorldObject* entity, bool flag)
     if (entity)
         reinterpret_cast<entity::RopeEntity*>(entity)->SetRopeObjectVisible(flag);
 }
-bool RenderInstanceShown(const ape::ApeRefCounted* object) { (void)object; return false; }
-void RenderInstanceSetShown(ape::ApeRefCounted* object, bool shown) { (void)object; (void)shown; }
-void RenderInstanceRefresh(ape::ApeRefCounted* object) { (void)object; }
-void* EntitySkin(WorldObject* entity) { (void)entity; return nullptr; }
+bool RenderInstanceShown(const ape::ApeRefCounted* object)
+{
+    const ape::world::ApeRenderObj* instance = AsGeometry(object);
+    return instance && (instance->m_flags142 & 0x80) != 0;
+}
+void RenderInstanceSetShown(ape::ApeRefCounted* object, bool shown)
+{
+    if (ape::world::ApeRenderObj* instance = AsGeometry(object))
+        instance->m_flags142 = uint8_t(shown ? (instance->m_flags142 | 0x80) : (instance->m_flags142 & ~0x80));
+}
+void RenderInstanceRefresh(ape::ApeRefCounted* object)
+{
+    if (ape::world::ApeObj* sceneObject = AsSceneObject(object))
+        sceneObject->OnBoundsChanged();
+}
+void* EntitySkin(WorldObject* entity)
+{
+    return entity ? entity::EntitySkin(AsEntity(entity)) : nullptr;
+}
 void SkinSetScript(void* skin, uint32_t script, int partIndex)
 {
     if (skin)
@@ -245,108 +538,254 @@ void SkinSetScript(void* skin, uint32_t script, int partIndex)
 }
 
 void SetGlobalValue0108562C(float value) { gameplay::g_sparkRunnerRailSpeed = value; }
-void EntitySetTimeScale(WorldObject* entity, float scale) { (void)entity; (void)scale; }
+void EntitySetTimeScale(WorldObject* entity, float scale)
+{
+    // NOTE: Entity calls its time scale the cull distance.
+    AsEntity(entity)->SetCullDistance(scale, false);
+}
 void GameWorldSetTimeScale(int channel, float scale, float duration, bool flag)
 {
     if (g_game)
         g_game->SetTimeScale(channel, scale, duration, flag);
 }
-void* RenderInstanceFindMaterial(ape::ApeRefCounted* object, uint32_t materialHash) { (void)object; (void)materialHash; return nullptr; }
-void* MaterialAnimData(void* material) { (void)material; return nullptr; }
-void MaterialAnimSetUSpeed(void* anim, float speed) { (void)anim; (void)speed; }
-void MaterialAnimSetVSpeed(void* anim, float speed) { (void)anim; (void)speed; }
-void EntityRunScript(WorldObject* entity, uint32_t script) { (void)entity; (void)script; }
-void WeaponSetShooting(void* weapon, bool shooting) { (void)weapon; (void)shooting; }
-void GameWorldShowPrompt(WorldObject* player, const char* message, const char* buttons) { (void)player; (void)message; (void)buttons; }
+void* RenderInstanceFindMaterial(ape::ApeRefCounted* object, uint32_t materialHash)
+{
+    return FindMaterialInHierarchy(AsSceneObject(object), materialHash);
+}
+void* MaterialAnimData(void* material)
+{
+    return static_cast<agl::AglMaterial*>(material)->anim;
+}
+void MaterialAnimSetUSpeed(void* anim, float speed)
+{
+    static_cast<agl::AglMaterialAnim*>(anim)->u.speed = speed;
+}
+void MaterialAnimSetVSpeed(void* anim, float speed)
+{
+    static_cast<agl::AglMaterialAnim*>(anim)->v.speed = speed;
+}
+void EntityRunScript(WorldObject* entity, uint32_t script)
+{
+    AsScripted(entity)->SetScript(script);
+}
+void WeaponSetShooting(void* weapon, bool shooting)
+{
+    uint32_t& flags = static_cast<components::WeaponComponent*>(static_cast<entity::EntityComponent*>(weapon))->flags;
+    constexpr uint32_t kFlag = components::WeaponComponent::kFlag_Firing;
+    flags = shooting ? (flags | kFlag) : (flags & ~kFlag);
+}
+void GameWorldShowPrompt(WorldObject* player, const char* message, const char* buttons, bool optionA, bool optionB)
+{
+    if (g_game)
+        g_game->ShowPrompt(AsEntity(player), message, buttons, nullptr, nullptr, nullptr, nullptr, optionA, optionB);
+}
 void GameWorldCall482B20(bool force)
 {
     if (g_game)
         g_game->ShowLevelHeadline(force);
 }
 
-void HudShowText(void* hud, const char* text, float displayTime, bool forceStart, bool flag) { (void)hud; (void)text; (void)displayTime; (void)forceStart; (void)flag; }
-void HudStopByName(uint32_t hudName, bool flag, bool forceStop) { (void)hudName; (void)flag; (void)forceStop; }
+void HudShowText(void* hud, const char* text, float displayTime, bool forceStart, bool flag)
+{
+    static_cast<hud::HudObject*>(hud)->ShowText(displayTime, text, forceStart, flag);
+}
+void HudStopByName(uint32_t hudName, bool flag, bool forceStop)
+{
+    hud::ShowByName(hudName, flag, forceStop, false);
+}
 void AudioStopTrackedVoice(uint32_t exclusivityGroup) { audio::StopTrackedVoice(exclusivityGroup); }
 void AudioStopCategory(uint32_t category, bool flag) { audio::StopCategoryByHash(category, flag); }
 void AudioStopAll() { audio::StopAllSounds(); }
 
-void SoundVarStop(ape::ApeAnimScriptVar* var, bool flag) { (void)var; (void)flag; }
+void SoundVarStop(ape::ApeAnimScriptVar* var, bool flag)
+{
+    auto* sound = static_cast<ScriptSoundVar*>(var);
+    audio::StopVoice(sound->GetVoice(), flag);
+    sound->SetVoice(0);
+}
 void AudioSetVoiceRegister(uint32_t voice, int32_t reg, int8_t value) { audio::SetVoiceRegister(voice, reg, value); }
 void AudioSetGlobalRegister(int32_t reg, int8_t value) { audio::SetGlobalRegister(reg, value); }
-// TODO(0x010AFEA4): the audio port keeps the music voice private.
-uint32_t AudioMusicVoice() { return 0; }
+uint32_t AudioMusicVoice() { return audio::MusicVoice(); }
 void MusicStop(bool flag) { audio::StopMusic(flag); }
-void CharacterSwapBinocucom(WorldObject* character, uint32_t componentDef) { (void)character; (void)componentDef; }
-void EntitySwapInventory(WorldObject* entity, uint32_t componentDef) { (void)entity; (void)componentDef; }
-void EntitySwapMarker(WorldObject* entity, uint32_t componentDef) { (void)entity; (void)componentDef; }
-void EntitySwapReceptacle(WorldObject* entity, uint32_t componentDef) { (void)entity; (void)componentDef; }
+void CharacterSwapBinocucom(WorldObject* character, uint32_t componentDef)
+{
+    AsCharacter(character)->SetGadget(componentDef);
+}
+void EntitySwapInventory(WorldObject* entity, uint32_t componentDef)
+{
+    AsEntity(entity)->ReplaceComponent12(componentDef);
+}
+void EntitySwapMarker(WorldObject* entity, uint32_t componentDef)
+{
+    AsEntity(entity)->ReplaceComponent1E(componentDef);
+}
+void EntitySwapReceptacle(WorldObject* entity, uint32_t componentDef)
+{
+    AsEntity(entity)->ReplaceCarryComponent(componentDef);
+}
 
-void GameStateUnlockDisguise(bool value) { (void)value; }
-void GameStateUnlockMovie(uint32_t movieName) { (void)movieName; }
-void ObjectSetFlag45(ape::ApeRefCounted* object, uint8_t value) { (void)object; (void)value; }
-ape::ApeRefCounted* ObjectFirstChild(ape::ApeRefCounted* object) { (void)object; return nullptr; }
-ape::ApeRefCounted* ObjectNextSibling(ape::ApeRefCounted* object) { (void)object; return nullptr; }
+void GameStateUnlockDisguise(bool value)
+{
+    if (game::JobManager* manager = game::GetJobManager())
+        manager->SetCurrentEpisodeFlag(value);
+}
+void GameStateUnlockMovie(uint32_t movieName)
+{
+    game::UnlockByKey(movieName);
+}
+void ObjectSetFlag45(ape::ApeRefCounted* object, uint8_t value)
+{
+    auto* emitter = dynamic_cast<ape::world::ApeEmitterInstance*>(object);
+    auto* def = emitter ? static_cast<ape::world::ApeEmitterDef*>(emitter->GetDef()) : nullptr;
+    if (def && def->m_particleDef)
+        def->m_particleDef->field_45 = value != 0;
+}
+ape::ApeRefCounted* ObjectFirstChild(ape::ApeRefCounted* object)
+{
+    const ape::world::ApeObj* sceneObject = AsSceneObject(object);
+    return sceneObject ? sceneObject->GetFirstChild() : nullptr;
+}
+ape::ApeRefCounted* ObjectNextSibling(ape::ApeRefCounted* object)
+{
+    const ape::world::ApeObj* sceneObject = AsSceneObject(object);
+    return sceneObject ? sceneObject->GetNextSibling() : nullptr;
+}
 
-void SequenceAddMixState(float crossfade, bool activate, const audio::MixState* mixState) { (void)crossfade; (void)activate; (void)mixState; }
-void SequenceAddPostEvent(uint32_t group, uint32_t event, uint32_t data) { (void)group; (void)event; (void)data; }
-void SequenceAddCameraRelease(float time, ape::ApeAnimScriptInstance* instance, bool wait) { (void)time; (void)instance; (void)wait; }
-void SequenceAddCameraShake(uint32_t entity, const SequenceShakeParams& params, bool wait) { (void)entity; (void)params; (void)wait; }
-void SequenceAddMoveToPoint(uint32_t entity, WorldObject* point, bool wait) { (void)entity; (void)point; (void)wait; }
-void SequenceAddAttach(uint32_t parentEntity, uint32_t childEntity) { (void)parentEntity; (void)childEntity; }
+void SequenceAddMixState(float crossfade, bool activate, const audio::MixState* mixState)
+{
+    gameplay::AddSequenceCommand(new gameplay::SeqMixStateCommand(crossfade, activate, mixState));
+}
+void SequenceAddPostEvent(uint32_t group, uint32_t event, uint32_t data)
+{
+    gameplay::AddSequenceCommand(new gameplay::SeqPostMessageCommand(group, event, data));
+}
+void SequenceAddCameraRelease(float time, ape::ApeAnimScriptInstance* /*instance*/, bool wait)
+{
+    gameplay::AddSequenceCommand(new gameplay::SeqCameraReleaseCommand(time, wait));
+}
+void SequenceAddCameraShake(uint32_t entity, const SequenceShakeParams& params, bool wait)
+{
+    gameplay::AddSequenceCommand(new gameplay::SeqCameraShakeCommand(entity, ToCameraShake(params), wait));
+}
+void SequenceAddMoveToPoint(uint32_t entity, WorldObject* point, bool wait)
+{
+    gameplay::AddSequenceCommand(new gameplay::SeqCharacterAction4Command(entity, AsSceneObject(point), wait));
+}
+void SequenceAddAttach(uint32_t parentEntity, uint32_t childEntity)
+{
+    gameplay::AddSequenceCommand(new gameplay::SeqAttachCommand(parentEntity, childEntity));
+}
 
-void SequenceAddEnableComponent(uint32_t entity, uint32_t component, bool enable) { (void)entity; (void)component; (void)enable; }
-void SequenceAddEnablePhysics(uint32_t entity, bool enable, bool flag) { (void)entity; (void)enable; (void)flag; }
-void SequenceAddPlayerControl(bool enable, bool reset) { (void)enable; (void)reset; }
-void SequenceAddEndSequence() {}
-void SequenceEnd() {}
-void SequenceAddPlayAnimation(uint32_t entity, uint32_t state, bool flag14, bool flag15) { (void)entity; (void)state; (void)flag14; (void)flag15; }
-void SequenceAddSuppressAudio(uint32_t entity, bool suppress) { (void)entity; (void)suppress; }
-void SequenceAddColorFilter(float start, float end, float duration, int32_t value, bool flag, bool wait) { (void)start; (void)end; (void)duration; (void)value; (void)flag; (void)wait; }
-void SequenceAddDepthOfField(float value0, float value1, float duration, float value3, bool flag, bool wait) { (void)value0; (void)value1; (void)duration; (void)value3; (void)flag; (void)wait; }
+void SequenceAddEnableComponent(uint32_t entity, uint32_t component, bool enable)
+{
+    gameplay::AddSequenceCommand(new gameplay::SeqEnableComponentCommand(entity, component, enable));
+}
+void SequenceAddEnablePhysics(uint32_t entity, bool enable, bool flag)
+{
+    gameplay::AddSequenceCommand(new gameplay::SeqEnablePhysicsCommand(entity, enable, flag));
+}
+void SequenceAddPlayerControl(bool enable, bool reset)
+{
+    gameplay::AddSequenceCommand(new gameplay::SeqPlayerControlCommand(enable, reset));
+}
+void SequenceAddEndSequence() { gameplay::AddSequenceCommand(new gameplay::SeqEndSequenceCommand()); }
+void SequenceEnd() { gameplay::EndSequence(); }
+void SequenceAddPlayAnimation(uint32_t entity, uint32_t state, bool flag14, bool flag15)
+{
+    gameplay::AddSequenceCommand(new gameplay::SeqPlayAnimationCommand(entity, state, flag14, flag15));
+}
+void SequenceAddSuppressAudio(uint32_t entity, bool suppress)
+{
+    gameplay::AddSequenceCommand(new gameplay::SeqSuppressAudioCommand(entity, suppress));
+}
+void SequenceAddColorFilter(float start, float end, float duration, int32_t value, bool flag, bool wait)
+{
+    gameplay::AddSequenceCommand(new gameplay::SeqColorFilterCommand(start, end, duration, uint32_t(value), flag, wait));
+}
+void SequenceAddDepthOfField(float value0, float value1, float duration, float value3, bool flag, bool wait)
+{
+    gameplay::AddSequenceCommand(new gameplay::SeqDepthOfFieldCommand(value0, value1, duration, value3, flag, wait));
+}
 
 void SequenceAddEnableSpawner(uint32_t spawner, bool enable, bool disable, bool flag12, bool flag13,
                               bool reset, bool flag15)
 {
-    (void)spawner; (void)enable; (void)disable; (void)flag12; (void)flag13; (void)reset; (void)flag15;
+    gameplay::AddSequenceCommand(new gameplay::SeqHudScreenCommand(spawner, enable, disable, flag12, flag13, reset, flag15));
 }
 void SequenceAddEnableSpawnerGroup(uint32_t group, bool enable, bool disable, bool flag12, bool reset,
                                    bool flag14)
 {
-    (void)group; (void)enable; (void)disable; (void)flag12; (void)reset; (void)flag14;
+    gameplay::AddSequenceCommand(new gameplay::SeqHudLayerCommand(group, enable, disable, flag12, reset, flag14));
 }
 void SequenceAddEnqueueStream(audio::SoundName* sound, uint32_t exclusivityGroup, int32_t priority,
                               bool flag20, bool wait, bool flag22)
 {
-    (void)sound; (void)exclusivityGroup; (void)priority; (void)flag20; (void)wait; (void)flag22;
+    gameplay::AddSequenceCommand(new gameplay::SeqEnqueueStreamCommand(sound, exclusivityGroup, uint32_t(priority), flag20, wait, flag22));
 }
 
-void SequenceAddFocusPull(uint32_t target, const float values[7], int32_t iterations, bool flag30, bool wait, bool flag32) { (void)target; (void)values; (void)iterations; (void)flag30; (void)wait; (void)flag32; }
-void SequenceAddShoot(uint32_t shooter, uint32_t target, uint32_t hash, int32_t index, bool flag) { (void)shooter; (void)target; (void)hash; (void)index; (void)flag; }
-void SequenceAddCameraWeight(float weight, float duration, float exponent) { (void)weight; (void)duration; (void)exponent; }
-void SequenceAddJumpTo(uint32_t entity, WorldObject* point, uint32_t anim, bool flag, bool wait) { (void)entity; (void)point; (void)anim; (void)flag; (void)wait; }
-void SequenceAddRemoveEntity(uint32_t entity, bool flag) { (void)entity; (void)flag; }
+void SequenceAddFocusPull(uint32_t target, const float values[7], int32_t iterations, bool flag30, bool wait, bool flag32)
+{
+    gameplay::AddSequenceCommand(new gameplay::SeqFocusPullCommand(values, target, uint32_t(iterations), flag30, flag32, wait));
+}
+void SequenceAddShoot(uint32_t shooter, uint32_t target, uint32_t hash, int32_t index, bool flag)
+{
+    gameplay::AddSequenceCommand(new gameplay::SeqSkinAttachCommand(shooter, target, hash, uint32_t(index), flag));
+}
+void SequenceAddCameraWeight(float weight, float duration, float exponent)
+{
+    gameplay::AddSequenceCommand(new gameplay::SeqAmbientTintCommand(weight, duration, exponent));
+}
+void SequenceAddJumpTo(uint32_t entity, WorldObject* point, uint32_t anim, bool flag, bool wait)
+{
+    gameplay::AddSequenceCommand(new gameplay::SeqCharacterAction3Command(entity, AsSceneObject(point), anim, flag, wait));
+}
+void SequenceAddRemoveEntity(uint32_t entity, bool flag)
+{
+    gameplay::AddSequenceCommand(new gameplay::SeqRemoveEntityCommand(entity, flag));
+}
 void SequenceAddLookAt(float duration, float value, float fov, uint32_t entity, uint32_t target, uint32_t entity2, uint32_t target2)
 {
     gameplay::AddSequenceCommand(new gameplay::SeqLookAtCommand(duration, value, fov, entity, target, entity2, target2));
 }
-void* FindLevelSpline(uint32_t splineName) { (void)splineName; return nullptr; }
-void SequenceAddMoveAlong(uint32_t entity, void* spline, uint32_t anim, float startOffset, float speed, bool forward, bool sprint, bool wait) { (void)entity; (void)spline; (void)anim; (void)startOffset; (void)speed; (void)forward; (void)sprint; (void)wait; }
+void* FindLevelSpline(uint32_t splineName)
+{
+    return ape::world::FindObject(splineName, ape::world::kObjType_SplineInstance);
+}
+void SequenceAddMoveAlong(uint32_t entity, void* spline, uint32_t anim, float startOffset, float speed, bool forward, bool sprint, bool wait)
+{
+    gameplay::AddSequenceCommand(new gameplay::SeqCharacterAction2Command(
+        startOffset, speed, entity, static_cast<ape::world::ApeObj*>(spline), anim, forward, sprint, wait));
+}
 void SequenceAddMoveCamera(float fov, float value18, float value1C, float moveTime, float value28, uint32_t startPoint, uint32_t endPoint, uint32_t lookPoint)
 {
     gameplay::AddSequenceCommand(new gameplay::SeqMoveCameraCommand(fov, value18, value1C, moveTime, value28,
                                                                     startPoint, endPoint, lookPoint));
 }
 
-void SequenceAddHudCounter(bool pause) { (void)pause; }
-void SequenceAddPauseEntities(bool pause) { (void)pause; }
-void SequenceAddShowHud(bool pause) { (void)pause; }
-void SequenceAddPauseHavok(bool pause) { (void)pause; }
-void SequenceAddHudElement(bool wait) { (void)wait; }
-void SequenceAddMessageBox(const char* name, const float scale[2], const float offset[2], bool wait) { (void)name; (void)scale; (void)offset; (void)wait; }
+void SequenceAddHudCounter(bool pause) { gameplay::AddSequenceCommand(new gameplay::SeqHudCounterCommand(pause)); }
+void SequenceAddPauseEntities(bool pause) { gameplay::AddSequenceCommand(new gameplay::SeqHideHudCommand(pause)); }
+void SequenceAddShowHud(bool pause) { gameplay::AddSequenceCommand(new gameplay::SeqShowHudCommand(pause)); }
+void SequenceAddPauseHavok(bool pause) { gameplay::AddSequenceCommand(new gameplay::SeqLockInputCommand(pause)); }
+void SequenceAddHudElement(bool wait) { gameplay::AddSequenceCommand(new gameplay::SeqHudElementCommand(wait)); }
+void SequenceAddMessageBox(const char* name, const float scale[2], const float offset[2], bool wait)
+{
+    gameplay::AddSequenceCommand(new gameplay::SeqMessageBoxCommand(name, scale, offset, wait));
+}
 
-void SequenceAddScreenTint(float duration, const ape::xml::Color8& start, const ape::xml::Color8& end, ape::ApeAnimScriptInstance* instance, bool flag, bool wait) { (void)duration; (void)start; (void)end; (void)instance; (void)flag; (void)wait; }
-void SequenceAddWaitForButton(float waitTime, int32_t playerNum, uint32_t button, uint32_t hash, uint32_t failEvent) { (void)waitTime; (void)playerNum; (void)button; (void)hash; (void)failEvent; }
-void SequenceAddTransitionPrompt(int32_t playerNum) { (void)playerNum; }
+void SequenceAddScreenTint(float duration, const ape::xml::Color8& start, const ape::xml::Color8& end, ape::ApeAnimScriptInstance* /*instance*/, bool flag, bool wait)
+{
+    const uint8_t from[4] = {start.r, start.g, start.b, start.a};
+    const uint8_t to[4] = {end.r, end.g, end.b, end.a};
+    gameplay::AddSequenceCommand(new gameplay::SeqExposureRampCommand(duration, from, to, flag, wait));
+}
+void SequenceAddWaitForButton(float waitTime, int32_t playerNum, uint32_t button, uint32_t hash, uint32_t failEvent)
+{
+    gameplay::AddSequenceCommand(new gameplay::SeqWaitForButtonCommand(waitTime, playerNum, button, hash, failEvent));
+}
+void SequenceAddTransitionPrompt(int32_t playerNum)
+{
+    gameplay::AddSequenceCommand(new gameplay::SeqTransitionPromptCommand(uint32_t(playerNum)));
+}
 void SequenceAddArcQte(float value, float arcAngle, float lookTime, int32_t playerNum)
 {
     gameplay::AddSequenceCommand(new gameplay::SeqArcQteCommand(value, arcAngle, lookTime, playerNum));
@@ -373,8 +812,14 @@ void SequenceAddActorQte(int32_t player, uint32_t button, float value28, float v
     gameplay::AddSequenceCommand(new gameplay::SeqActorQteCommand(value28, value2C, value30, value34, player, button,
                                                                   list.data(), list.size()));
 }
-void SequenceAddEnableScriptedEntities(bool enabled) { (void)enabled; }
-void SequenceAddMinigameControl(const bool flags[6]) { (void)flags; }
+void SequenceAddEnableScriptedEntities(bool enabled)
+{
+    gameplay::AddSequenceCommand(new gameplay::SeqEnableScriptedEntitiesCommand(enabled));
+}
+void SequenceAddMinigameControl(const bool flags[6])
+{
+    gameplay::AddSequenceCommand(new gameplay::SeqMinigameControlCommand(flags[0], flags[1], flags[2], flags[3], flags[4], flags[5]));
+}
 void SequenceAddHudType(uint32_t type, bool visible, bool force, uint32_t left, uint32_t right, bool wait, bool flag)
 {
     // NOTE: the script command's +0x20 flag and +0x18 entity hash are never
@@ -383,25 +828,67 @@ void SequenceAddHudType(uint32_t type, bool visible, bool force, uint32_t left, 
         new gameplay::SeqHudTypeCommand(type, visible, force, left, right, wait, flag, false, 0));
 }
 
-void SequenceAddTimeLimit(float limit) { (void)limit; }
-void SequenceAddCutsceneFlag(bool skippable) { (void)skippable; }
-void SequenceAddSetEntityUpdate(uint32_t entity, bool update) { (void)entity; (void)update; }
-void SequenceAddEnablePart(ape::ApeRefCounted*, uint32_t, bool, bool) {}
-void SequenceAddSetEntityVisible(uint32_t entity, uint32_t child, bool visible, bool recursive, bool flag16, bool processComponents, bool flag18) { (void)entity; (void)child; (void)visible; (void)recursive; (void)flag16; (void)processComponents; (void)flag18; }
-void SequenceAddEmitterParam(uint32_t entity, int32_t value) { (void)entity; (void)value; }
-void SequenceAddLetterbox(bool visible, bool wait) { (void)visible; (void)wait; }
-void SequenceAddSetMusic(audio::SoundName* music, bool flag18, bool flag19) { (void)music; (void)flag18; (void)flag19; }
-void SequenceAddPauseAi(bool allowed) { (void)allowed; }
-void SequenceAddPausePlayer(bool allowed) { (void)allowed; }
+void SequenceAddTimeLimit(float limit) { gameplay::AddSequenceCommand(new gameplay::SeqHudTimerCommand(limit)); }
+void SequenceAddCutsceneFlag(bool skippable)
+{
+    gameplay::AddSequenceCommand(new gameplay::SeqCutsceneFlagCommand(skippable));
+}
+void SequenceAddSetEntityUpdate(uint32_t entity, bool update)
+{
+    gameplay::AddSequenceCommand(new gameplay::SeqSetEntityUpdateCommand(entity, update));
+}
+void SequenceAddEnablePart(ape::ApeRefCounted* object, uint32_t part, bool enable, bool recursive)
+{
+    gameplay::AddSequenceCommand(new gameplay::SeqSetRenderFlagCommand(ToWorldObject(AsSceneObject(object)), part, enable, recursive));
+}
+void SequenceAddSetEntityVisible(uint32_t entity, uint32_t child, bool visible, bool recursive, bool flag16, bool processComponents, bool flag18)
+{
+    gameplay::AddSequenceCommand(new gameplay::SeqSetEntityVisibleCommand(entity, child, visible, recursive, flag16, processComponents, flag18));
+}
+void SequenceAddEmitterParam(uint32_t entity, int32_t value)
+{
+    gameplay::AddSequenceCommand(new gameplay::SeqEmitterParamCommand(entity, uint32_t(value)));
+}
+void SequenceAddLetterbox(bool visible, bool wait)
+{
+    gameplay::AddSequenceCommand(new gameplay::SeqLetterboxCommand(visible, wait));
+}
+void SequenceAddSetMusic(audio::SoundName* music, bool flag18, bool flag19)
+{
+    gameplay::AddSequenceCommand(new gameplay::SeqMusicCommand(music, flag18, flag19));
+}
+void SequenceAddPauseAi(bool allowed) { gameplay::AddSequenceCommand(new gameplay::SeqPauseAiCommand(allowed)); }
+void SequenceAddPausePlayer(bool allowed)
+{
+    gameplay::AddSequenceCommand(new gameplay::SeqPausePlayerCommand(allowed));
+}
 
-void SequenceAddStartAnimation(uint32_t entity, uint32_t state, bool recursive) { (void)entity; (void)state; (void)recursive; }
-void SequenceAddGroupVolume(float volume, uint32_t channel) { (void)volume; (void)channel; }
-void SequenceAddLevelHeadline() {}
-void SequenceAddStopSound(uint32_t soundGroup, uint32_t exclusivityGroup, bool flag) { (void)soundGroup; (void)exclusivityGroup; (void)flag; }
-void SequenceAddStopMusic(bool flag) { (void)flag; }
-void SequenceAddSwapAnimSet(uint32_t entity, uint32_t def, bool flag14, bool flag15, bool wait) { (void)entity; (void)def; (void)flag14; (void)flag15; (void)wait; }
-void SequenceAddWaitForSound(uint32_t group, uint32_t exclusivityGroup) { (void)group; (void)exclusivityGroup; }
-void SequenceAddScreenFade(float distance, float ramp, float minValue, float fadeTime, bool enable) { (void)distance; (void)ramp; (void)minValue; (void)fadeTime; (void)enable; }
+void SequenceAddStartAnimation(uint32_t entity, uint32_t state, bool recursive)
+{
+    gameplay::AddSequenceCommand(new gameplay::SeqStartAnimationCommand(entity, state, recursive));
+}
+void SequenceAddGroupVolume(float volume, uint32_t channel)
+{
+    gameplay::AddSequenceCommand(new gameplay::SeqTimeScaleCommand(int(channel), volume));
+}
+void SequenceAddLevelHeadline() { gameplay::AddSequenceCommand(new gameplay::SeqLevelHeadlineCommand()); }
+void SequenceAddStopSound(uint32_t soundGroup, uint32_t exclusivityGroup, bool flag)
+{
+    gameplay::AddSequenceCommand(new gameplay::SeqStopSoundCommand(soundGroup, exclusivityGroup, flag));
+}
+void SequenceAddStopMusic(bool flag) { gameplay::AddSequenceCommand(new gameplay::SeqStopMusicCommand(flag)); }
+void SequenceAddSwapAnimSet(uint32_t entity, uint32_t def, bool flag14, bool flag15, bool wait)
+{
+    gameplay::AddSequenceCommand(new gameplay::SeqSwapAnimSetCommand(entity, def, flag14, flag15, wait));
+}
+void SequenceAddWaitForSound(uint32_t group, uint32_t exclusivityGroup)
+{
+    gameplay::AddSequenceCommand(new gameplay::SeqWaitForSoundCommand(group, exclusivityGroup));
+}
+void SequenceAddScreenFade(float distance, float ramp, float minValue, float fadeTime, bool enable)
+{
+    gameplay::AddSequenceCommand(new gameplay::SeqScreenFadeCommand(distance, ramp, minValue, fadeTime, enable));
+}
 
 } // namespace levels
 } // namespace sly

@@ -17,8 +17,12 @@
 //                     damping (hkHalf), +0x19A / +0x19B velocity limits
 //                     (hkUFloat8), +0x1AC inverse mass.
 //   shapes            by class name; see BuildShape.
+#include "middleware/havok/hkBaseSystem.h"
 #include "middleware/havok/hkUFloat8.h"
+#include "middleware/havok/hkCollisionQueryJobs.h"
+#include "sly/game/PhysicsJobQueue.h"
 #include "sly/physics/PhysicsResources.h"
+#include "sly/physics/HavokWorldAdapters.h"
 
 #include <cctype>
 
@@ -426,12 +430,30 @@ std::unique_ptr<PhysicsData> BuildPhysicsData(void* resource)
     return data;
 }
 
-// The console clears its five hkArrays, takes the default gravity from
-// 0x01164B40 and registers Havok's disabled warning ids with the error
-// handler (0x00342E00, no PC counterpart).
+namespace {
+// Silences the Havok messages the game's data is known to trigger.
+// NOTE: what the messages say is not known.
+// @func 0x00342E00 DisableHavokWarnings
+void DisableHavokWarnings()
+{
+    static constexpr uint32_t kDisabledIds[] = {
+        0x38F1276D, 0x34DF5494, 0x2FF8C16F, 0x6CEE9071, 0xF03421DE, 0x23CD067C, 0x5FE59C18, 0x41278654,
+        0xF02E32E0, 0xF02E32E1, 0xF02E32E2, 0xF02132D3, 0x54479D9C, 0x63280484, 0xF02184ED,
+    };
+    hk::DefaultError* error = hk::BaseSystem::error();
+    if (!error)
+        return;
+    for (uint32_t id : kDisabledIds)
+        error->setEnabled(int(id), false);
+}
+} // namespace
+
+// The console clears its five hkArrays and takes the default gravity from
+// 0x01164B40.
 // @func 0x003430F8 ResourceManager::ResourceManager
 ResourceManager::ResourceManager(bool createWorld)
 {
+    DisableHavokWarnings();
     if (createWorld)
         CreateWorld();
 }
@@ -451,6 +473,12 @@ void ResourceManager::CreateWorld()
                                          hk::WeldingUtility::kDefaultTriangleSnapAngle);
     m_world = &EnsureWorld();
     m_world->SetGravity(m_gravity.y);
+    // hkpWorld::registerWithJobQueue: the query job types. NOTE: the simulation step's
+    // own job types are not registered, the port steps on the game thread.
+    if (hk::JobQueue* queue = sly::GetHavokJobQueue()) {
+        hk::query_jobs::registerCollisionQueryJobs(*queue);
+        hk::query_jobs::registerRayCastQueryJobs(*queue);
+    }
 }
 
 // @func 0x00344398 ResourceManager::~ResourceManager
@@ -481,9 +509,8 @@ ResourceManager::~ResourceManager()
 void ResourceManager::AddSystems(const PhysicsData& data)
 {
     for (const PhysicsSystem& system : data.systems) {
+        havok::WorldAddPhysicsSystem(*m_world, system);
         for (Body* body : system.bodies) {
-            if (!body->GetWorld())
-                m_world->Add(body);
             // The game finds template bodies by name among the systems.
             m_world->RegisterNamedBody(body);
             ExtractEdgeData(body);

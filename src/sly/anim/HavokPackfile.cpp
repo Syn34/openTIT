@@ -109,6 +109,7 @@ public:
     std::vector<std::unique_ptr<std::vector<void*>>> animationLists;
     std::vector<std::unique_ptr<std::vector<HkaAnimationBinding*>>> bindingLists;
     std::vector<std::unique_ptr<std::vector<HkaSimpleMapping>>> mappingArrays;
+    std::vector<std::unique_ptr<std::vector<HkaChainMapping>>> chainArrays;
     std::map<Location, void*> built;
 
     // -- raw access -----------------------------------------------------
@@ -416,6 +417,26 @@ HkaAnimation* HkPackfileResource::BuildAnimation(const Location& at)
     }
     animation->RebuildAnnotationList();
 
+    // m_extractedMotion +0x18: hkaDefaultAnimatedReferenceFrame, m_up +0x10,
+    // m_duration +0x30, m_referenceFrameSamples +0x34.
+    const Location motion = Pointer(At(at, 0x18));
+    if (InSection(motion, 0x40) && ClassOf(motion) == "hkaDefaultAnimatedReferenceFrame") {
+        const auto vec4 = [this](const Location& l) {
+            return ape::Vec4{F32(l), F32(At(l, 4)), F32(At(l, 8)), F32(At(l, 12))};
+        };
+        const Location sampleData = ArrayData(At(motion, 0x34));
+        const int32_t sampleCount = ArraySize(At(motion, 0x34));
+        if (sampleCount > 1 && InSection(sampleData, uint32_t(sampleCount) * 16)) {
+            auto frame = std::make_shared<HkaAnimation::ReferenceFrame>();
+            frame->up = vec4(At(motion, 0x10));
+            frame->duration = F32(At(motion, 0x30));
+            for (int32_t i = 0; i < sampleCount; ++i)
+                frame->samples.push_back(vec4(At(sampleData, uint32_t(i) * 16)));
+            animation->referenceFrame = std::move(frame);
+            animation->extractedMotion = animation->referenceFrame.get();
+        }
+    }
+
     const std::string className = ClassOf(at);
     if (className == "hkaInterleavedUncompressedAnimation") {
         // m_transforms +0x28: frame-major, transformTrackCount per frame.
@@ -611,6 +632,29 @@ HkaSkeletonMapper* HkPackfileResource::BuildMapper(const Location& at)
     mapper->simpleMappings = mappings->data();
     mapper->simpleMappingCount = int32_t(mappings->size());
     mappingArrays.push_back(std::move(mappings));
+    if (InSection(at, 0x30)) {
+        auto chains = std::make_unique<std::vector<HkaChainMapping>>();
+        const Location chainData = ArrayData(At(at, 0x24));
+        for (int32_t i = 0, n = ArraySize(At(at, 0x24)); i < n && chainData.Valid(); ++i) {
+            const Location entry = At(chainData, uint32_t(i) * 0x70);
+            HkaChainMapping c;
+            c.startBoneA = int16_t(U16(entry));
+            c.endBoneA = int16_t(U16(At(entry, 2)));
+            c.startBoneB = int16_t(U16(At(entry, 4)));
+            c.endBoneB = int16_t(U16(At(entry, 6)));
+            c.startAFromBTransform = QsTransform(At(entry, 0x10));
+            // The end's transform holds the turn between the chain directions in its
+            // translation and the length scale in its scale.
+            const HkQsTransform end = QsTransform(At(entry, 0x40));
+            c.referenceTurn = {end.translation.x, end.translation.y, end.translation.z, F32(At(entry, 0x4C))};
+            c.endAFromBRotation = end.rotation;
+            c.inverseLengthA = end.scale;
+            chains->push_back(c);
+        }
+        mapper->chainMappings = chains->data();
+        mapper->chainMappingCount = int32_t(chains->size());
+        chainArrays.push_back(std::move(chains));
+    }
     HkaSkeletonMapper* result = mapper.get();
     built[at] = result;
     mappers.push_back(std::move(mapper));

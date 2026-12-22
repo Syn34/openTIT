@@ -660,6 +660,22 @@ struct MeshBindingImage {
     Array<Array<std::int16_t>> mappings;         // +0x18
     Array<Matrix4> boneFromSkinMeshTransforms;   // +0x24
 };
+// hkaFootstepAnalysisInfo: the names of a foot's bone and annotations, and the range of its
+// position and velocity over the clip.
+struct FootstepAnalysisInfoImage {
+    ObjectHeader header;
+    Array<char> name;               // +0x08
+    Array<char> nameStrike;         // +0x14
+    Array<char> nameLift;           // +0x20
+    Array<char> nameLock;           // +0x2C
+    Array<char> nameUnlock;         // +0x38
+    Array<float> minPos;            // +0x44
+    Array<float> maxPos;            // +0x50
+    Array<float> minVel;            // +0x5C
+    Array<float> maxVel;            // +0x68
+    Array<float> allBonesDown;      // +0x74
+    Array<float> anyBonesDown;      // +0x80
+};
 // hkaFootstepAnalysisInfoContainer: the analysis infos.
 struct FootstepAnalysisInfoContainerImage {
     ObjectHeader header;
@@ -693,6 +709,10 @@ void destroyAndFreeSkeleton(void* obj) { destroyAndFreeImage<SkeletonImage>(obj)
 void destroyMeshBinding(void* obj) { destroyImage<MeshBindingImage>(obj); }
 // @func 0x00A3C960 hkaMeshBinding::~hkaMeshBinding (deleting)
 void destroyAndFreeMeshBinding(void* obj) { destroyAndFreeImage<MeshBindingImage>(obj); }
+// @func 0x00A44A20 hkaFootstepAnalysisInfo::~hkaFootstepAnalysisInfo
+void destroyFootstepAnalysisInfo(void* obj) { destroyImage<FootstepAnalysisInfoImage>(obj); }
+// @func 0x00A45060 hkaFootstepAnalysisInfo::~hkaFootstepAnalysisInfo (deleting)
+void destroyAndFreeFootstepAnalysisInfo(void* obj) { destroyAndFreeImage<FootstepAnalysisInfoImage>(obj); }
 // @func 0x00A44F48 hkaFootstepAnalysisInfoContainer::~hkaFootstepAnalysisInfoContainer
 void destroyFootstepAnalysisInfoContainer(void* obj) { destroyImage<FootstepAnalysisInfoContainerImage>(obj); }
 // @func 0x00A44DF0 hkaFootstepAnalysisInfoContainer::~hkaFootstepAnalysisInfoContainer (deleting)
@@ -994,6 +1014,22 @@ struct ShapeSubpartStorageImage {
     Array<std::uint16_t> materialIndices16;          // +0x20
 };
 } // namespace
+namespace {
+// hkpStorageMeshShape::SubpartStorage: the same for a plain storage mesh.
+struct PlainMeshSubpartStorageImage {
+    ObjectHeader header;
+    Array<float> vertices;                    // +0x08
+    Array<std::uint16_t> indices16;           // +0x14
+    Array<std::uint32_t> indices32;           // +0x20
+    Array<std::uint8_t> materialIndices;      // +0x2C
+    Array<std::uint32_t> materials;           // +0x38
+    Array<std::uint16_t> materialIndices16;   // +0x44
+};
+} // namespace
+// @func 0x008A70F0 hkpStorageMeshShape::SubpartStorage::~SubpartStorage
+void destroyPlainMeshSubpartStorage(void* obj) { destroyImage<PlainMeshSubpartStorageImage>(obj); }
+// @func 0x008A7324 hkpStorageMeshShape::SubpartStorage::~SubpartStorage (deleting)
+void destroyAndFreePlainMeshSubpartStorage(void* obj) { destroyAndFreeImage<PlainMeshSubpartStorageImage>(obj); }
 // @func 0x00897898 hkpStorageExtendedMeshShape::MeshSubpartStorage::~MeshSubpartStorage
 void destroyMeshSubpartStorage(void* obj) { destroyImage<MeshSubpartStorageImage>(obj); }
 // @func 0x00897520 hkpStorageExtendedMeshShape::MeshSubpartStorage::~MeshSubpartStorage (deleting)
@@ -1102,18 +1138,6 @@ void destroyAndFreeSingleShapeContainer(void* obj)
 }
 
 // --- further single-purpose teardowns (members named by offset) ----------------------
-
-// Owns: optional reference at 0x8.
-namespace {
-struct DefaultClassWrapperImage {
-    ObjectHeader header;
-    OptionalRef field_8;
-};
-} // namespace
-// @func 0x008081B8 hkDefaultClassWrapper::~hkDefaultClassWrapper
-void destroyDefaultClassWrapper(void* obj) { destroyImage<DefaultClassWrapperImage>(obj); }
-// @func 0x00808230 hkDefaultClassWrapper::~hkDefaultClassWrapper (deleting)
-void destroyAndFreeDefaultClassWrapper(void* obj) { destroyAndFreeImage<DefaultClassWrapperImage>(obj); }
 
 // Owns: counted reference at 0x8.
 namespace {
@@ -1779,6 +1803,17 @@ struct BvMeshSectionImage {
     Array<std::uint32_t> nodes;
     std::uint8_t rest[0x60 - 0x0C];
 };
+// The tree on its own (hkcdStaticMeshTree / hkpBvCompressedMeshShapeTree).
+struct BvMeshTreeImage {
+    Array<Record<5>> nodes;                            // +0x00
+    std::uint8_t pad0C[0x3C - 0x0C];
+    Array<BvMeshSectionImage> sections;                // +0x3C
+    Array<std::uint32_t> primitives;                   // +0x48
+    Array<std::uint16_t> sharedVerticesIndex;          // +0x54
+    Array<std::uint32_t> packedVertices;               // +0x60
+    Array<Record<8>> sharedVertices;                   // +0x6C
+    Array<Record<8>> primitiveDataRuns;                // +0x78
+};
 struct BvCompressedMeshShapeImage {
     ObjectHeader header;
     std::uint8_t pad8[0x20 - 0x08];
@@ -1795,6 +1830,9 @@ struct BvCompressedMeshShapeImage {
     Array<Record<8>> primitiveDataRuns;                // +0xB8
 };
 } // namespace
+// @func 0x0099D738 hkcdStaticMeshTree<hkpBvCompressedMeshShapeTree config>::cleanupLoadedObject
+// @func 0x0099DC48 hkpBvCompressedMeshShapeTree::cleanupLoadedObject
+void destroyBvMeshTree(void* tree) { destroyImage<BvMeshTreeImage>(tree); }
 // @func 0x0099E6E8 hkpBvCompressedMeshShape::~hkpBvCompressedMeshShape
 // @func 0x0099E6E0 hkpBvCompressedMeshShape::~hkpBvCompressedMeshShape (thunk via hkpShapeContainer)
 void destroyBvCompressedMeshShape(void* obj) { destroyImage<BvCompressedMeshShapeImage>(obj); }

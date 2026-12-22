@@ -9,6 +9,7 @@
 #include "sly/camera/CameraModes.h"
 #include "sly/levels/LevelServices.h"
 #include "ape/math/ApeMath.h"
+#include "ape/anim/ApeAnimClip.h"
 #include "ape/world/ApeSkeleton.h"
 #include "ape/core/ApeString.h"
 #include "ape/math/ApeMatrixOps.h"
@@ -28,6 +29,8 @@
 #include "sly/entity/Awards.h"
 #include "sly/gameplay/BvpTuning.h"
 #include "agl/AglColors.h"
+#include "agl/AglVideo.h"
+#include "ape/memory/ApeDebugPrim.h"
 #include "sly/game/GameScripts.h"
 #include "ape/anim/ApeAnimScript.h"
 #include "sly/game/FxManager.h"
@@ -109,9 +112,6 @@ PingPongMinigame::~PingPongMinigame()
 PingPongMinigame::PingPongMinigame(SlyGame* gameIn, uint32_t scriptLibraryIn, uint32_t scriptNameIn, void* ownerIn)
     : Minigame(gameIn, scriptLibraryIn, scriptNameIn, ownerIn)
 {
-    // NOTE: the console also fills the ball record with its defaults
-    // (positions from the zero vector 0x01164B40, two scales of 1); the ball
-    // record is not modelled.
     playerA.owner = this;
     playerB.owner = this;
     players[0] = &playerA;
@@ -1946,9 +1946,8 @@ constexpr uint32_t kScript_QteBeat = 0xF04CFA58u;        // global script pulsin
 } // namespace
 
 // @func 0x003D75A8 QteMinigame::OnMessage
-// NOTE: the console also draws debug text here (Mechanic.QTEGame.DebugDraw /
-// DebugDrawEvents: the clock, the controllable's animation and one label per
-// event); that overlay is not ported.
+// With Mechanic.QTEGame.DebugDraw / DebugDrawEvents it also shows the clock,
+// the controllable's animation and one label per event.
 bool QteMinigame::OnMessage(const Message& message)
 {
     static const uint8_t kOpaque[4] = {0, 0, 0, 255};
@@ -1958,6 +1957,8 @@ bool QteMinigame::OnMessage(const Message& message)
 
     switch (GetState(0)) {
     case 1:
+        if (g_mechanicQTEGameDebugDraw)
+            DrawPlayingDebug();
         UpdatePlaying(message.dt);
         if (controllable && controllable->health <= 0.0f) {
             // The controllable ran out of health: the minigame is lost.
@@ -2006,7 +2007,27 @@ bool QteMinigame::OnMessage(const Message& message)
         if (promptLevel >= 0 && promptLevel < 3)
             PlayControllableClip(controllable, flags, config->prompts[promptLevel].idleAnim);
     }
+    if (g_mechanicQTEGameDebugDraw && guiFrame) {
+        constexpr int32_t kGuiType_Label = 3;
+        ape::ApeGuiObject* label = ape::FindGuiObject("DEBUG_timer", guiFrame);
+        if (label && label->GetType() == kGuiType_Label)
+            label->SetText(ape::TempFormat("Timer: %.2f", double(field_1B4)), false);
+    }
     return true;
+}
+
+void QteMinigame::DrawPlayingDebug() const
+{
+    auto line = [](float y, const char* text) {
+        ape::ApeDebug::AddText3D(1.0f, ape::Vec3{100.0f, y, 0.0f, 0.0f}, text, agl::kColorWhite);
+    };
+    line(140.0f, ape::TempFormat("camera anim  %s", ape::TempHexString(game->camera ? game->camera->lastAnim : 0)));
+    const auto* anim =
+        controllable ? static_cast<components::AnimComponent*>(controllable->GetCharacterComponent()) : nullptr;
+    if (const auto* slot = anim ? anim->FindSlot(0) : nullptr)
+        line(160.0f, ape::TempFormat("player anim  %s          clip  %s", slot->playAnimName ? slot->playAnimName : "",
+                                     slot->clip && slot->clip->name ? slot->clip->name : ""));
+    line(180.0f, ape::TempFormat("timer %6.2f", double(field_1B4)));
 }
 
 void QteMinigame::UpdatePlaying(float dt)
@@ -2157,19 +2178,33 @@ void QteMinigame::RunEvents(float dt)
     using goals::GoalQteGame;
     const float now = field_1B4;
     const uint32_t count = config->events.Count();
+    // Mechanic.QTEGame.DebugDrawEvents: one line of text per event, from the
+    // top left corner of the title safe area down.
+    const agl::AglVideoOutput& output = agl::GetVideoOutput();
+    float debugY = float(output.safeY) + 42.0f;
+    auto label = [&](const char* kind, uint32_t index, const char* status) {
+        if (!g_mechanicQTEGameDebugDrawEvents)
+            return;
+        ape::ApeDebug::AddText3D(1.0f, ape::Vec3{float(output.safeX), debugY, 0.0f, 0.0f},
+                                 ape::TempFormat("ID (%s): %i %s", kind, index, status), agl::kColorWhite);
+        debugY += 14.0f;
+    };
     for (uint32_t i = 0; i < count && i < eventStates.size(); ++i) {
         const Event& event = config->events[i];
+        const char* kind = event.type == GoalQteGame::kEvent_Sequence ? "SEQ" : "BTN";
         if (eventStates[i].status >= kStatus_Succeeded) {
+            label(kind, i, "COMPLETE");
             // Once the last event is resolved the minigame ends.
             if (i == count - 1 && GetState(0) != 2)
                 SetState(0, 2);
             continue;
         }
         // Events are ordered: stop at the first one not yet due.
-        if (event.type == GoalQteGame::kEvent_Sequence && now < event.startTime)
+        if ((event.type == GoalQteGame::kEvent_Sequence && now < event.startTime) ||
+            (event.type == GoalQteGame::kEvent_Button && now < EventFloat(event, 3))) {
+            label(kind, i, "INACTIVE");
             break;
-        if (event.type == GoalQteGame::kEvent_Button && now < EventFloat(event, 3))
-            break;
+        }
 
         if (eventStates[i].status == kStatus_Pending) {
             bool due;
@@ -2189,6 +2224,12 @@ void QteMinigame::RunEvents(float dt)
         }
         if (eventStates[i].status == kStatus_Active)
             UpdateEvent(i, dt);
+
+        if (event.type != GoalQteGame::kEvent_Button && event.type != GoalQteGame::kEvent_Sequence)
+            kind = "SHK";   // every other type
+        const int32_t status = eventStates[i].status;
+        label(kind, i,
+              status == kStatus_Pending ? "INACTIVE" : (status == kStatus_Active ? "ACTIVE" : "COMPLETE"));
     }
 }
 

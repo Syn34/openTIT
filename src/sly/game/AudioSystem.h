@@ -498,6 +498,8 @@ void SetVoiceRate(VoiceId voice, float rate);
 // Pitch shift of a voice in 1/128 semitones.
 void SetVoicePitch(VoiceId voice, int32_t pitch);
 void StopMusic(bool release);
+// Lets the interactive music states drive the music registers (0x010AF1BC).
+void SetMusicStatesEnabled(bool enabled);
 
 // Per-category live voice counters (0x010B00E0).
 int32_t CategoryVoiceCount(int index);
@@ -698,10 +700,13 @@ uint32_t AudioMemoryUsed();
 
 // File callbacks of the sound library (AudioFileCallbacks.cpp): 0 on
 // success, a negative library error code otherwise.
-int AudioFileOpen(const char* path, int32_t* handle);
-int AudioFileSeek(int32_t handle, int64_t offset, int whence);
-int AudioFileRead(int32_t handle, void* buffer, int64_t size, int32_t* bytesRead);
-int AudioFileClose(int32_t handle);
+// The signatures are those of snd::file::FileInterface.
+int32_t AudioFileOpen(const char* path, int32_t* handle, int32_t deadlineMs, int32_t priority, int32_t userContext);
+// Returns the new position.
+int64_t AudioFileSeek(int32_t handle, int64_t offset, int32_t whence, int32_t userContext);
+int32_t AudioFileRead(int32_t handle, void* buffer, uint64_t size, uint32_t* bytesRead, int32_t deadlineMs,
+                      int32_t priority, int32_t userContext);
+int32_t AudioFileClose(int32_t handle, int32_t userContext);
 
 // Asynchronous stream file callbacks (AudioFileCallbacks.cpp). The library
 // streams from up to kAudioAsyncFiles files at a time (its file index), each
@@ -710,26 +715,26 @@ int AudioFileClose(int32_t handle);
 // deadline in milliseconds, and polled with the matching Is*Complete call.
 constexpr int kAudioAsyncFiles = 36;
 constexpr int kAudioAsyncReads = 16;
-struct AudioAsyncFile;
-// 0 when the open was queued (*file receives the slot), -2 otherwise.
-int AudioAsyncOpen(const char* path, AudioAsyncFile** file, uint32_t deadlineMs, int32_t priority,
-                   int32_t fileIndex);
+// 0 when the open was queued (*request receives the file record the library
+// passes back to the other calls), -2 otherwise (*request is -1).
+int32_t AudioAsyncOpen(const char* path, intptr_t* request, int32_t deadlineMs, int32_t priority,
+                       int32_t userContext, int32_t fileIndex);
 // 1 once the open finished (or none is pending), 0 while it runs.
-int AudioAsyncIsOpenComplete(int32_t fileIndex);
+int32_t AudioAsyncIsOpenComplete(intptr_t request, int32_t userContext, int32_t fileIndex);
 // 0 when the file has no read in flight, -2 otherwise (the oldest one is
 // dropped).
-int AudioAsyncOpenBitstream(int32_t fileIndex);
+int32_t AudioAsyncOpenBitstream(intptr_t request, int32_t userContext, int32_t fileIndex);
 // 0 when the read was queued, -4 otherwise.
-int AudioAsyncRead(AudioAsyncFile* file, void* buffer, uint64_t offset, uint64_t size, uint32_t deadlineMs,
-                   int32_t priority, int32_t fileIndex, int32_t readIndex);
+int32_t AudioAsyncRead(intptr_t request, void* buffer, uint32_t size, int64_t offset, int32_t deadlineMs,
+                       int32_t priority, int32_t userContext, int32_t fileIndex, int32_t readIndex);
 // 1 when the read completed in full (or none is pending), 0 while it runs,
 // -4 after a short read.
-int AudioAsyncIsReadComplete(int32_t fileIndex, int32_t readIndex);
+int32_t AudioAsyncIsReadComplete(intptr_t request, int32_t userContext, int32_t fileIndex, int32_t readIndex);
 // Cancels every read of the file; 0.
-int AudioAsyncCloseBitstream(int32_t fileIndex);
+int32_t AudioAsyncCloseBitstream(intptr_t request, int32_t userContext, int32_t fileIndex);
 // Drops a pending open and queues the close of the file: 0, or -5 when the
 // close could not be queued.
-int AudioAsyncClose(AudioAsyncFile* file);
+int32_t AudioAsyncClose(intptr_t request, int32_t userContext, int32_t fileIndex);
 // Installs these callbacks (and the synchronous ones) in the sound library.
 void InstallAudioFileInterface();
 

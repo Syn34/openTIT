@@ -108,7 +108,7 @@ PolylinePath::PolylinePath(Space* space, uint32_t replayId, const spatial::PodAr
             r23::HoldPathArea(leg.area_38);
         }
         refs::RefPtr link{nullptr};
-        if (spec.link_20) link.SetObject(reinterpret_cast<refs::ObjectWithBlock*>(spec.link_20));
+        if (spec.link_20) link.SetObject(spec.link_20);
         leg.link_3C = link.block;
 
         PushPathLeg(legs_C, leg);
@@ -149,7 +149,7 @@ void BuildPathLegs(const Vec3& from, const Vec3& to, spatial::PodArray<const are
         const r26::LocalCorner& a = corners.data[i];
         const r26::LocalCorner& b = corners.data[i + 1];
         if (a.kind_10 == 1) {
-            auto* link = a.link_14 ? reinterpret_cast<r23::LinkType*>(a.link_14->object_30) : nullptr;
+            auto* link = a.link_14 ? const_cast<r23::LinkType*>(a.link_14->type_30) : nullptr;
             out.PushBack({kLegLink, a.position_0, b.position_0, nullptr, link});
         } else {
             out.PushBack({kLegArea, a.position_0, b.position_0, reinterpret_cast<const area::Area*>(b.area_18), nullptr});
@@ -167,10 +167,8 @@ namespace navpower::refs {
 // @func 0x00632CDC NewOwningRef
 // @func 0x00632984 NewOwningRef  (copy for multi paths)
 RefPtr NewOwningRef(ObjectWithBlock* object) {
-    void* memory = r8::Memory().Allocate(sizeof(async::TrackedState), small2::g_defaultTag);
-    auto* state = new (memory) async::TrackedState{};
-    state->Link(reinterpret_cast<async::LinkPartner*>(object));
-    auto* block = reinterpret_cast<RefBlock*>(state);
+    auto* block = new (r8::Memory().Allocate(sizeof(RefBlock), small2::g_defaultTag)) RefBlock{};
+    block->Link(object);
     block->refsAndFlags_4 |= 4;  // owns the object
     api::NavLock lock;
     block->refsAndFlags_4 += RefBlock::kCountUnit;
@@ -325,7 +323,7 @@ refs::RefPtr CreatePolylinePathFromArea(const spaces::AreaRef& startArea, const 
                                         const replay::PathCreationOptions* options) {
     NavLock lock;  // NOTE: with profiling enabled the original also times the call
     paths::PolylinePath* path = paths::CreatePolylinePathFromArea(startArea, startPos, goalPos, spec, options);
-    return refs::NewOwningRef(reinterpret_cast<refs::ObjectWithBlock*>(path));
+    return refs::NewOwningRef(path);
 }
 
 // @func 0x0063440C CreatePolylinePath
@@ -334,7 +332,7 @@ refs::RefPtr CreatePolylinePath(const small3::SharedRef& space, const small::Vec
                                 const replay::PathCreationOptions* options) {
     NavLock lock;  // NOTE: with profiling enabled the original also times the call
     paths::PolylinePath* path = paths::CreatePolylinePath(space, startPos, goalPos, layer, spec, options);
-    return refs::NewOwningRef(reinterpret_cast<refs::ObjectWithBlock*>(path));
+    return refs::NewOwningRef(path);
 }
 
 // @func 0x00633B64 CreatePolylinePathBetweenAreas
@@ -345,7 +343,7 @@ refs::RefPtr CreatePolylinePathBetweenAreas(const spaces::AreaRef& startArea, co
                                             const replay::PathCreationOptions* options) {
     NavLock lock;
     paths::PolylinePath* path = paths::CreatePolylinePathBetweenAreas(startArea, startPos, goalArea, goalPos, spec, options);
-    return refs::NewOwningRef(reinterpret_cast<refs::ObjectWithBlock*>(path));
+    return refs::NewOwningRef(path);
 }
 
 }  // namespace navpower::api

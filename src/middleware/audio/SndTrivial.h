@@ -20,9 +20,6 @@ struct DirectCalls {
     int Fn006E2900() const;
     int Fn006ED9A8() const;
     int Fn006EFE3C() const;
-    int Fn007039C8() const;
-    int Fn007039D0() const;
-    int Fn007039D8() const;
     uint32_t Fn00705258() const;
 };
 

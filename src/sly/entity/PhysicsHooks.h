@@ -1,6 +1,6 @@
 // openTIT - Havok rigid body operations used by the physical entities of
-// 0x000F0000-0x00200000 (props, projectiles, alter egos). The physics layer
-// is not ported; PhysicsHooks.cpp holds TODO stubs. Each hook names the
+// 0x000F0000-0x00200000 (props, projectiles, alter egos). They run on
+// the PC physics world (sly/physics/PhysicsWorld.h); each hook names the
 // Havok call or member it stands for.
 #pragma once
 
@@ -221,10 +221,6 @@ void RigidBodyRemoveFromWorld(void* body);
 void RigidBodyAddToWorld(void* body, uint32_t collisionGroup);
 // Collision group of a body that stays where it is (filter word +0x2C bits 16-31).
 void RigidBodySetFilterGroup(void* body, uint32_t collisionGroup);
-// Constraints attached to a body (hkpEntity::getNumConstraints 0x0091A2CC /
-// getConstraint 0x0091A7D8).
-int RigidBodyConstraintCount(void* body);
-void* RigidBodyConstraint(void* body, int index);
 // Whole collision filter word of a body (+0x2C: collision layer in bits
 // 0-4, group in bits 16-31). Setting it re-filters a body that is in a
 // world (0x00930B70).

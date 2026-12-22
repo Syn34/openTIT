@@ -88,6 +88,8 @@ struct AglRenderState {
 
 AglRenderState& GetRenderState();
 gpu::CommandList& Cmd();
+// Points recording at `list` (the console stored the libgcm context pointer).
+void SetCommandTarget(gpu::CommandList* list);
 // The double-buffered frame command lists: created with the display, then
 // swapped at the start of every GPU frame.
 void InitFrameCommandBuffers(size_t bytes);

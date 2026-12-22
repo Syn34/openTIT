@@ -14,25 +14,15 @@
 #include "middleware/navpower/NavSmall.h"
 #include "middleware/navpower/NavSpatial.h"
 
+namespace navpower::api { struct PlannerSettings; }
 namespace navpower::edgewalk {
 
 using area::Area;
 using small::Vec3;
 
-// Registry of every space's layer table, with the stamp counter.
-// NOTE: reached as system(0x011AD9B8)->+8->+4.
-struct StampRegistry {
-    uint32_t pad_0;
-    const area::PlanLayerTable** tables_4;
-    int32_t tableCount_8;
-    uint8_t pad_C[0x14 - 0xC];
-    uint8_t customPlanner_14;  // PlanAreaPath asks the link listener first
-    uint8_t pad_15[3];
-    uint32_t stamp_18;
-    uint8_t stampTaken_1C;
-    uint8_t pad_1D[0x3C - 0x1D];
-    std::FILE* pathLog_3C;  // optional path-planner trace log (null: off)
-};
+// The planner settings own the visit stamp counter and the list of every space's planner,
+// whose areas are wiped when the counter wraps.
+using StampRegistry = api::PlannerSettings;
 StampRegistry* CurrentStampRegistry();
 
 // Clears the visit stamp of every area (static, dynamic and their sub-areas) of every

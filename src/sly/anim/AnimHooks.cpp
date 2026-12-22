@@ -2,6 +2,7 @@
 // middleware and not ported: each stub stands for the call named in
 // AnimHavok.h and does what the console would do with no Havok objects.
 #include "sly/anim/AnimHavok.h"
+#include "middleware/havok/hkFieldAccessors.h"
 #include "sly/anim/AnimStream.h"
 #include "ape/math/ApeMatrixOps.h"
 #include "sly/anim/AnimController.h"
@@ -874,19 +875,71 @@ HkaPose* HkNewReferencePose(const HkaSkeleton* skeleton)
     pose->SetToReferencePose();
     return pose;
 }
-// TODO(hkaDefaultAnimationControl::getExtractedMotionDeltaReferenceFrame, Havok
-// vtable slot 8): the PC clips carry no extracted motion yet.
-bool HkControlExtractedMotionDelta(HkaAnimationControl*, float, ape::Vec3& translation, ape::Vec4& rotation)
+namespace {
+// Where the control's local time will be `dt` from now and how often the
+// (cropped) clip wraps on the way; negative wraps run backwards. The cycle
+// limit stops it at an end. Same rules as hkaDefaultAnimationControl::getFutureTime.
+void ControlFutureTime(const HkaAnimationControl& c, float dt, float& time, int& loops)
+{
+    time = c.localTime;
+    loops = 0;
+    const float span = c.Duration() - c.cropEndAmount - c.cropStartAmount;
+    if (span <= 0.0f)
+        return;
+    float t = c.localTime - c.cropStartAmount + dt * c.playbackSpeed;
+    if (t > span) {
+        loops = int(t / span);
+        if (c.maxCycles > 0 && c.overflowCount + uint32_t(loops) >= uint32_t(c.maxCycles)) {
+            t = span;
+            loops = int(uint32_t(c.maxCycles) - c.overflowCount - 1);
+        } else {
+            t -= float(loops) * span;
+        }
+    } else if (t < 0.0f) {
+        loops = int(t / span) - 1;
+        if (c.maxCycles > 0 && c.underflowCount - uint32_t(loops) >= uint32_t(c.maxCycles + 1)) {
+            t = 0.0f;
+            loops = int(uint32_t(c.maxCycles) - c.underflowCount);
+        } else {
+            t -= float(loops) * span;
+        }
+    }
+    time = t + c.cropStartAmount;
+}
+} // namespace
+
+bool HkControlExtractedMotionDelta(HkaAnimationControl* control, float dt, ape::Vec3& translation, ape::Vec4& rotation)
 {
     translation = {0.0f, 0.0f, 0.0f, 0.0f};
     rotation = {0.0f, 0.0f, 0.0f, 1.0f};
-    return false;
+    const HkaAnimation* animation = control && control->binding ? control->binding->animation : nullptr;
+    if (!animation || !animation->referenceFrame)
+        return false;
+    const HkaAnimation::ReferenceFrame& source = *animation->referenceFrame;
+
+    std::vector<hk::Vector4> samples;
+    samples.reserve(source.samples.size());
+    for (const ape::Vec4& s : source.samples)
+        samples.push_back({s.x, s.y, s.z, s.w});
+    hk::accessors::hkaDefaultAnimatedReferenceFrame frame{};
+    frame.m_up = {source.up.x, source.up.y, source.up.z, 0.0f};
+    frame.field30 = source.duration;
+    frame.m_referenceFrameSamples = samples.data();
+    frame.m_numReferenceFrameSamples = int32_t(samples.size());
+
+    float nextTime = 0.0f;
+    int loops = 0;
+    ControlFutureTime(*control, dt, nextTime, loops);
+    hk::QsTransform delta;
+    frame.getDeltaReferenceFrame(control->localTime, nextTime, control->cropStartAmount, control->cropEndAmount, loops,
+                                 delta);
+    translation = {delta.translation.x, delta.translation.y, delta.translation.z, 0.0f};
+    rotation = {delta.rotation.vec.x, delta.rotation.vec.y, delta.rotation.vec.z, delta.rotation.vec.w};
+    return true;
 }
-// TODO(0x007D4EA8 hkReferencedObject::removeReference): implemented as
-// hk::ReferencedObject::removeReference (middleware/havok/hkReferencedObject.h), but the
-// objects passed here are mixed port types (IffStreamReader, packfile structs, loaded
-// resources) that do not derive from hk::ReferencedObject, so forwarding would be
-// unsafe. Ownership is handled by their owners for now.
+// Havok's reference counting (hkReferencedObject::removeReference, 0x007D4EA8).
+// NOTE: the objects passed here are PC types without a count; whoever created
+// them (the loaded resource, the layer, the controller) frees them.
 void HkRemoveReference(void*) {}
 // Havok hkaPose destructor and heap free.
 void HkPoseDelete(HkaPose* pose) { delete pose; }
@@ -911,7 +964,7 @@ namespace anim {
 // The port reads unbuffered here; Havok's buffered reader is hk::BufferedStreamReader
 // (middleware/havok/hkStream.h).
 HkStreamReader* HkNewBufferedReader(HkStreamReader* inner, int) { return inner; }
-// TODO(0x007D48C4 hkReferencedObject::addReference): see HkRemoveReference.
+// hkReferencedObject::addReference (0x007D48C4): see HkRemoveReference.
 void HkAddReference(void*) {}
 // HkLoadResource and the resource content queries: HavokPackfile.cpp.
 } // namespace anim

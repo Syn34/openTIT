@@ -18,24 +18,24 @@ namespace sly {
 // (field24 = `objectData`). With `autoRun` it is added to the global update
 // list and removed from it once finished.
 ape::ApeAnimScriptInstance* StartObjectScript(ape::ApeAnimScript* script, ape::ApeRefCounted* object,
-                                              uint32_t objectData, bool autoRun);
+                                              void* objectData, bool autoRun);
 // Same with the script looked up by name in the default library.
 ape::ApeAnimScriptInstance* StartObjectScript(uint32_t scriptHash, ape::ApeRefCounted* object,
-                                              uint32_t objectData, bool autoRun);
+                                              void* objectData, bool autoRun);
 
 // Replaces the instance held in `slot`: the old one is sent to its "end"
 // state and released once finished, then a new instance of `script` is
 // started (kept alive, owned by the slot). With `stopOnly` the old instance
 // is stopped even when there is no new script.
 ape::ApeAnimScriptInstance* ReplaceObjectScript(ape::ApeAnimScriptInstance*& slot, ape::ApeAnimScript* script,
-                                                ape::ApeRefCounted* object, uint32_t objectData,
+                                                ape::ApeRefCounted* object, void* objectData,
                                                 bool stopOnly);
 ape::ApeAnimScriptInstance* ReplaceObjectScript(ape::ApeAnimScriptInstance*& slot, uint32_t scriptHash,
                                                 uint32_t libraryHash, ape::ApeRefCounted* object,
-                                                uint32_t objectData, bool stopOnly);
+                                                void* objectData, bool stopOnly);
 ape::ApeAnimScriptInstance* ReplaceObjectScript(ape::ApeAnimScriptInstance*& slot, const char* scriptName,
                                                 const char* libraryName, ape::ApeRefCounted* object,
-                                                uint32_t objectData, bool stopOnly);
+                                                void* objectData, bool stopOnly);
 
 // Binds the object variable `varHash` of the instance; false if it is
 // missing or not an object variable.

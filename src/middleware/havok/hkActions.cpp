@@ -602,4 +602,163 @@ void ProjectileGun::stepGun(float timeStep, void* world, const void* characterBo
     onUpdate(timeStep, world, characterBody, viewTransform, fire, fireRmb);
 }
 
+
+// --- binary action steps ----------------------------------------------------------------
+
+namespace {
+Vector4 pointToWorld(const sly::physics::Body& body, const Vector4& local)
+{
+    const ape::Vec3 p = sly::physics::TransformPoint(body.Transform(), {local.x, local.y, local.z, 0.0f});
+    return {p.x, p.y, p.z, 0.0f};
+}
+
+// The rotation taking B's frame to A's frame times `target`, as axis * angle (world).
+Vector4 rotationError(const sly::physics::Body& a, const sly::physics::Body& b, const Quaternion& target)
+{
+    auto toRotation = [](const ape::Matrix34& m) {
+        Rotation r;
+        r.col[0] = {m.xAxis.x, m.xAxis.y, m.xAxis.z, 0.0f};
+        r.col[1] = {m.yAxis.x, m.yAxis.y, m.yAxis.z, 0.0f};
+        r.col[2] = {m.zAxis.x, m.zAxis.y, m.zAxis.z, 0.0f};
+        return r;
+    };
+    const Quaternion qa = quaternionFromRotation(toRotation(a.Transform()));
+    const Quaternion qb = quaternionFromRotation(toRotation(b.Transform()));
+    auto mul = [](const Quaternion& p, const Quaternion& q) {
+        Quaternion out;
+        const Vector4 v = q.vec * p.vec.w + p.vec * q.vec.w + p.vec.cross(q.vec);
+        out.vec = {v.x, v.y, v.z, p.vec.w * q.vec.w - p.vec.dot3(q.vec)};
+        return out;
+    };
+    Quaternion qbConj = qb;
+    qbConj.vec = {-qb.vec.x, -qb.vec.y, -qb.vec.z, qb.vec.w};
+    Quaternion err = mul(mul(qa, target), qbConj);
+    if (err.vec.w < 0.0f)   // take the short way round
+        err.vec = {-err.vec.x, -err.vec.y, -err.vec.z, -err.vec.w};
+    const float w = err.vec.w;
+    if (std::fabs(w) >= 1.0f)
+        return {};
+    const float angle = 2.0f * std::acos(w);
+    if (angle <= 0.001f)
+        return {};
+    const float sinHalf = std::sqrt(1.0f - w * w);
+    const Vector4 axis{err.vec.x / sinHalf, err.vec.y / sinHalf, err.vec.z / sinHalf, 0.0f};
+    return axis * angle;
+}
+} // namespace
+
+// The console scales the gains by the step length times 200 (fixed tuning constant).
+// @func 0x009E356C hkpAngularDashpotAction::applyAction
+void AngularDashpotAction::applyAction(float deltaTime)
+{
+    if (!m_bodyA || !m_bodyB)
+        return;
+    sly::physics::Body& a = *m_bodyA;
+    sly::physics::Body& b = *m_bodyB;
+    const float scale = deltaTime * 200.0f;
+    const Vector4 relativeSpin = toVector4(a.AngularVelocity()) - toVector4(b.AngularVelocity());
+    const Vector4 impulse = rotationError(a, b, m_rotation) * (scale * m_strength) + relativeSpin * (scale * m_damping);
+    b.Activate();
+    b.ApplyAngularImpulse(toVec3(impulse));
+    a.Activate();
+    a.ApplyAngularImpulse(toVec3(impulse * -1.0f));
+}
+
+// The console scales the gains by the step length times 151 (fixed tuning constant).
+// @func 0x009E3908 hkpDashpotAction::applyAction
+void DashpotAction::applyAction(float deltaTime)
+{
+    if (!m_bodyA || !m_bodyB)
+        return;
+    sly::physics::Body& a = *m_bodyA;
+    sly::physics::Body& b = *m_bodyB;
+    const float scale = deltaTime * 151.0f;
+    const Vector4 pointA = pointToWorld(a, m_point[0]);
+    const Vector4 pointB = pointToWorld(b, m_point[1]);
+    const Vector4 relativeVelocity = toVector4(a.LinearVelocity()) - toVector4(b.LinearVelocity());
+    m_impulse = (pointA - pointB) * (scale * m_strength) + relativeVelocity * (scale * m_damping);
+    a.Activate();
+    a.ApplyPointImpulse(toVec3(m_impulse * -1.0f), toVec3(pointA));
+    b.Activate();
+    b.ApplyPointImpulse(toVec3(m_impulse), toVec3(pointB));
+}
+
+namespace {
+Vector4 pointVelocity(const sly::physics::Body& body, const Vector4& point)
+{
+    const Vector4 arm = point - toVector4(body.CenterOfMass());
+    return toVector4(body.LinearVelocity()) + toVector4(body.AngularVelocity()).cross(arm);
+}
+} // namespace
+
+// @func 0x009E4AB4 hkpSpringAction::applyAction
+void SpringAction::applyAction(float deltaTime)
+{
+    if (!m_bodyA || !m_bodyB)
+        return;
+    sly::physics::Body& a = *m_bodyA;
+    sly::physics::Body& b = *m_bodyB;
+    const Vector4 pointA = pointToWorld(a, m_positionAinA);
+    const Vector4 pointB = pointToWorld(b, m_positionBinB);
+    const Vector4 span = pointB - pointA;
+    const float length = std::sqrt(span.lengthSquared3());
+    if (length < 0.001f)
+        return;   // no direction to act along
+    if (!m_onCompression && length < m_restLength)
+        return;
+    if (!m_onExtension && length > m_restLength)
+        return;
+
+    const Vector4 dir = span * (1.0f / length);
+    const float separatingSpeed = (pointVelocity(b, pointB) - pointVelocity(a, pointA)).dot3(dir);
+    const float pull = (length - m_restLength) * m_strength + separatingSpeed * m_damping;
+    m_lastForce = dir * pull;
+    b.Activate();
+    b.ApplyPointImpulse(toVec3(m_lastForce * -deltaTime), toVec3(pointB));
+    a.Activate();
+    a.ApplyPointImpulse(toVec3(m_lastForce * deltaTime), toVec3(pointA));
+}
+
+// @func 0x009E40E0 hkpMouseSpringAction::applyAction
+void MouseSpringAction::applyAction(float deltaTime)
+{
+    if (!m_body || !m_body->IsDynamic() || deltaTime <= 0.0f)
+        return;
+    sly::physics::Body& body = *m_body;
+    const Vector4 point = pointToWorld(body, m_positionInRbLocal);
+    const Vector4 arm = point - toVector4(body.CenterOfMass());
+    const float massInv = 1.0f / body.Mass();
+
+    // How an impulse at the point changes its velocity: I / m - [r] J^-1 [r].
+    // NOTE: J is the solid-sphere inertia the port's bodies turn with, not a full tensor.
+    const float radius = std::max(body.GetShape().BoundingRadius(), 0.1f);
+    const float inertiaInv = massInv / (0.4f * radius * radius);
+    Matrix3 cross;
+    cross.setCrossSkewSymmetric(arm);
+    Matrix3 turning;
+    turning.setMul(cross, cross);
+    turning.mul(inertiaInv);
+    Matrix3 response = Matrix3::identity();
+    response.mul(massInv);
+    response.sub(turning);
+    if (!response.invert(1e-7f))
+        return;
+
+    body.SetLinearVelocity(toVec3(toVector4(body.LinearVelocity()) * m_objectDamping));
+    body.SetAngularVelocity(toVec3(toVector4(body.AngularVelocity()) * m_objectDamping));
+
+    const Vector4 unwanted = pointVelocity(body, point) * m_springDamping +
+                             (point - m_mousePositionInWorld) * (m_springElasticity / deltaTime);
+    Vector4 impulse = rotatedDir(response, unwanted) * -1.0f;
+    const float limit = body.Mass() * deltaTime * m_maxRelativeForce;
+    const float sizeSquared = impulse.lengthSquared3();
+    if (sizeSquared > limit * limit)
+        impulse = impulse * (limit / std::sqrt(sizeSquared));
+
+    body.Activate();
+    body.ApplyPointImpulse(toVec3(impulse), toVec3(point));
+    for (std::size_t i = 0; i < m_applyCallbacks.size(); ++i)
+        m_applyCallbacks[i](this, deltaTime, impulse);
+}
+
 } // namespace hk

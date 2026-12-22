@@ -19,13 +19,20 @@ struct Graph;
 struct PlanLayerTable;
 }  // namespace navpower::area
 
+namespace navpower::r13 { struct PlaneRegion; }
+
 namespace navpower {
+
+struct Space;
 
 // Per-space simulation module: every module gets PreSimulate, then every module Simulate.
 struct SpaceModule {
     virtual ~SpaceModule() = default;             // slots 0/1
     virtual void PreSimulate(float simTime) = 0;  // slot 2
     virtual void Simulate(float simTime) = 0;     // slot 3
+    // Slot 4: debug drawing; what lies outside `view` (when enabled) may be left out.
+    virtual void DebugDraw(const r13::PlaneRegion& view) = 0;
+    virtual const Space* OwnerSpace() const = 0;  // slot 5
 };
 
 // Module slots of a space (filled by the system components; any slot may stay empty).
@@ -99,7 +106,9 @@ struct SpaceRegistry {
     // references and frees the list.
     ~SpaceRegistry();
     SpaceList spaces_0;
-    uint8_t flag_10 = 0;
+    // Steps every module of every space by `dt` (nothing once the client steps spaces itself).
+    void Simulate(float dt);
+    bool steppedByClient_10 = false;  // set by the first SpaceSimulate call
     uint8_t flag_11 = 0;
     int32_t nextSpaceId_14 = 1;  // id given to the next space created through the API
     Space* defaultSpace_18 = nullptr;

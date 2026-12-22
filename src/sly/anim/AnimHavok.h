@@ -8,6 +8,7 @@
 // console offsets, and AnimHooks.cpp holds TODO stubs for the calls.
 #pragma once
 
+#include <memory>
 #include <vector>
 #include "ape/math/ApeMath.h"
 
@@ -75,6 +76,16 @@ struct HkaAnimation {
     // +0x22/+0x24 of the static value region). NOTE: the PC runtime does not
     // decode quantized clips yet; they sample as the reference pose.
     std::vector<uint8_t> data;
+
+    // PC copy of the extracted root motion (hkaDefaultAnimatedReferenceFrame):
+    // evenly spaced samples, a translation with the turn about `up` in w.
+    // `extractedMotion` points at it.
+    struct ReferenceFrame {
+        ape::Vec4 up{0.0f, 1.0f, 0.0f, 0.0f};
+        float duration = 0.0f;
+        std::vector<ape::Vec4> samples;
+    };
+    std::shared_ptr<ReferenceFrame> referenceFrame;
 
     // Flattens `tracks` into `annotations` (sorted by time, field_00 = the
     // track index) and updates annotationTrackCount.
@@ -361,12 +372,26 @@ struct HkaSimpleMapping {
     uint8_t pad_04[0x0C] = {};
     HkQsTransform aFromBTransform;      // +0x10
 };
+// hkaSkeletonMapperData::ChainMapping (0x70 bytes): a run of bones of skeleton A drives a
+// run of B with another number of bones.
+struct HkaChainMapping {
+    int16_t startBoneA = -1;            // +0x00
+    int16_t endBoneA = -1;              // +0x02
+    int16_t startBoneB = -1;            // +0x04
+    int16_t endBoneB = -1;              // +0x06
+    HkQsTransform startAFromBTransform; // +0x10
+    ape::Vec4 referenceTurn{0.0f, 0.0f, 0.0f, 1.0f};   // +0x40 from B's chain direction to A's in the reference poses
+    ape::Vec4 endAFromBRotation{0.0f, 0.0f, 0.0f, 1.0f};   // +0x50
+    ape::Vec3 inverseLengthA{1.0f, 1.0f, 1.0f, 0.0f};      // +0x60 1 / length of A's reference chain
+};
 struct HkaSkeletonMapper {
     uint8_t referencedObject[0x10] = {};
     const HkaSkeleton* skeletonA = nullptr;     // +0x10 m_mapping.m_skeletonA
     const HkaSkeleton* skeletonB = nullptr;     // +0x14 m_mapping.m_skeletonB
     HkaSimpleMapping* simpleMappings = nullptr; // +0x18 (data)
     int32_t simpleMappingCount = 0;             // +0x1C (size)
+    HkaChainMapping* chainMappings = nullptr;   // +0x24 (data)
+    int32_t chainMappingCount = 0;              // +0x28 (size)
 };
 // hkRootLevelContainer::findObjectByType (0x00802B08) for the skeleton
 // mapper class (0x011F842C).

@@ -184,9 +184,9 @@ bool Episode::ParseGoals()
         if (root) {
             int32_t index = 0;
             for (ape::xml::XmlElement* child = root->FirstChildElement(); child; child = child->NextSiblingElement()) {
-                // NOTE: the console passes the game world's players block as the
-                // goals' job; the port has no object for it yet.
-                Goal* goal = sly::goals::ParseGoal(g_game, nullptr, child, index);
+                // The goals run on player 0's block (the start of the game
+                // world's player array).
+                Goal* goal = sly::goals::ParseGoal(g_game, &g_game->Player(0), child, index);
                 if (!goal)
                     continue;
                 if (!goals)

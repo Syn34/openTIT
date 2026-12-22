@@ -28,6 +28,9 @@ public:
     void registerList(const Class* const* classes);
     // Registers every class another registry knows.
     void merge(const DefaultClassNameRegistry& other);
+    // The same, walking the other registry's name map directly (each class goes
+    // through registerClass under its own name).
+    void mergeEntries(const DefaultClassNameRegistry& other);
 
 private:
     CachedStringMap m_map;
@@ -45,8 +48,14 @@ public:
     // Copies every entry of another registry.
     void merge(const TypeInfoRegistry& other);
 
+    // Looks up a class by name and finishes / cleans up one loaded object of it.
+    // Returns the type record, or null for an unregistered class (nothing is done).
+    const TypeInfo* finishLoadedObject(void* obj, const char* className) const;
+    const TypeInfo* cleanupLoadedObject(void* obj, const char* className) const;
+
 private:
     CachedStringMap m_map;
+    int m_finishFlag = 0; // passed to every finish function
 };
 
 class VtableClassRegistry : public ReferencedObject {
@@ -57,6 +66,8 @@ public:
     static void destroyAndFree(VtableClassRegistry* registry);
 
     void registerVtable(const void* vtable, const Class* klass);
+    // Registers the vtable of every type of two parallel null-terminated lists that has one.
+    void registerList(const TypeInfo* const* infos, const Class* const* classes);
     const Class* getClassFromVtable(const void* vtable) const;
     // The class of a polymorphic object, found through its vtable pointer.
     const Class* getClassFromVirtualInstance(const void* object) const;
@@ -79,10 +90,19 @@ public:
     // i.e. with interfaces) its vtable.
     virtual void addType(const TypeInfo* info, const Class* klass);
 
+    // The singleton's create function: fills the three registries with the built-in types.
+    // Null while one of them does not exist yet.
+    static DefaultBuiltinTypeRegistry* create();
+    // Replaces the three registries by fresh ones holding only the built-in types.
+    virtual void reset();
+
     // The hkSingleton instances (set up by the base system).
     static TypeInfoRegistry* s_typeInfoRegistry;
     static DefaultClassNameRegistry* s_classNameRegistry;
     static VtableClassRegistry* s_vtableClassRegistry;
+
+private:
+    static void registerBuiltinTypes();
 };
 
 } // namespace hk

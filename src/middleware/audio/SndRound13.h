@@ -140,7 +140,7 @@ struct StreamDesc {
     uint64_t startPosition_2C0;  // stream position when this record became the playing one
     uint32_t samplesPlayed_2C8;
     uint32_t field_2CC;  // NOTE: reported by SndStreamExGetBufferInfo
-    uint32_t pad_2D0;
+    uint32_t loopsPlayed_2D0;  // passes completed; field_2CC is the pass limit (-1 forever, -2 until a file is queued)
     uint32_t field_2D4;  // NOTE: reported by SndStreamExGetBufferInfo
     float timeOffset_2D8;  // seconds added to the played time (start offset)
 };
@@ -184,8 +184,11 @@ struct Stream {
     uint8_t pad_6B6[2];
     SubStreamSet subStreamSet_6B8;  // sub-stream bookkeeping (0x6F852C)
     Stream* channels_1DC8[16];    // channel streams (root only)
-    int32_t request_1E08;         // file-player request stream, -1 when closed
-    uint8_t pad_1E0C[0x1E18 - 0x1E0C];
+    // File-player request (the file interface's handle of the open file), -1 when closed.
+    // NOTE: a 32-bit word on the PS3; pointer-sized here since a host interface may store a pointer.
+    intptr_t request_1E08;
+    uint32_t pad_1E0C;
+    uint64_t samplesQueued_1E10;    // samples of this channel requested from the file so far
     uint64_t bufferPosition_1E18;   // stream position of the buffer queued last (its slot's +0x48)
     StreamSettings settings_1E20;   // envelope times (adsr::AdsrTimes)
     float field_1E4C;               // NOTE: starts at 1.0
@@ -203,7 +206,9 @@ struct Stream {
     int32_t field_1E74;
     uint8_t flag_1E78;
     uint8_t numChannels_1E79;
-    uint8_t pad_1E7A[0x1E88 - 0x1E7A];
+    uint8_t pad_1E7A[6];
+    uint32_t filePosition_1E80;  // sample position in the playing file the next read starts at
+    uint32_t pad_1E84;
     uint64_t field_1E88;
     uint32_t field_1E90;
     int32_t field_1E94;  // NOTE: -1 when unset

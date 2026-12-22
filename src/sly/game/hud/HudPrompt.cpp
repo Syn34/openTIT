@@ -46,7 +46,7 @@ HudPrompt::HudPrompt(HudObjectDef* def_) : HudObject(0, def_)
 HudPrompt::~HudPrompt()
 {
     audio::SoundNameRelease(sound);
-    GameWorldRemoveHudCallback(this);
+    GameWorldRemoveHudCallback(this, 8);
     for (ape::ApeGuiObject* gui : guiObjects) {
         if (gui)
             gui->SetVisible(false);
@@ -58,7 +58,7 @@ void HudPrompt::Update(float dt)
 {
     if ((animState >> 1) == 0)
         return;
-    GameWorldAddHudCallback(this, 8);
+    GameWorldAddHudCallback(this, 8, &DrawCallback);
     HudObject* found = FindType2(g_promptScreenName);
     auto* screen = static_cast<HudScreen*>(found);
     if (step < 1) {

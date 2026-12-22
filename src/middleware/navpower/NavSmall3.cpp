@@ -22,28 +22,18 @@ void CallSlot1IfPresent(VirtualObject* obj) {
     if (obj) obj->Slot1();
 }
 
-// @func 0x0067B368 CallSlot2IfPresent
-// @func 0x0067B3B4 CallSlot2IfPresent
-// @func 0x0067B400 CallSlot2IfPresent
-void CallSlot2IfPresent(VirtualObject* obj) {
-    if (obj) obj->Slot2();
-}
+// @func 0x0067B368 DestroySink
+// @func 0x0067B3B4 DestroySink
+// @func 0x0067B400 DestroySink
+void DestroySink(TextSink* sink) { delete sink; }
 
-
-// @func 0x006CB5B8 QueryHook::Query
-void QueryHook::Query(uint32_t* out) const {
-    if (handler_60)
-        handler_60(user_6C, out);
-    else
-        *out = 0;
-}
 
 }  // namespace navpower::small3
 
 namespace navpower {
-// @func 0x006A5DE0 Mover::NotifyTarget
-void Mover::NotifyTarget(void* target) {
-    if (behaviours_2F4.walker_4) behaviours_2F4.walker_4->SetTarget(target);
+// @func 0x006A5DE0 Mover::TurnWalkerToEnd
+void Mover::TurnWalkerToEnd(const small::Vec3* forward) {
+    if (behaviours_2F4.walker_4) behaviours_2F4.walker_4->TurnToEnd(forward);
 }
 }  // namespace navpower
 
@@ -92,12 +82,6 @@ void ConvertSample(SampleOut& out, const SampleIn& in, float weight) {
     out.weight = weight;
     out.centi14 = static_cast<int32_t>(in.f14 * 100.0f);
     out.centi18 = static_cast<int32_t>(in.f18 * 100.0f);
-}
-
-// @func 0x0066B48C OwnedRecord::Init
-void OwnedRecord::Init(void* ownerPtr) {
-    *this = OwnedRecord{};
-    owner = ownerPtr;
 }
 
 // @func 0x0066E0B4 TransformByRows
@@ -191,15 +175,6 @@ Vec3 TransformPoint(const Mat44& m, const Vec3& p) {
 
 static const Vec3 kZeroVec3{0.0f, 0.0f, 0.0f};  // 0x011ADABC
 
-Vec3 Placed::WorldPosition() const {
-    const Vec3& off = attachment_14C ? attachment_14C->offset_10 : kZeroVec3;
-    return {pos_14.x + off.x, pos_14.y + off.y, pos_14.z + off.z};
-}
-// @func 0x00A78FFC WorldPositionOf
-Vec3 WorldPositionOf(const PlacedHolder4& h) { return h.object_4->WorldPosition(); }
-// @func 0x00A78C0C WorldPositionOf
-Vec3 WorldPositionOf(const PlacedHolder8& h) { return h.object_8->WorldPosition(); }
-
 // @func 0x0069DB58 DampedHeading
 Vec3 DampedHeading(const AgentHandle& h) {
     if (!h.agent_18 || !*h.agent_18) return kZeroVec3;
@@ -208,36 +183,10 @@ Vec3 DampedHeading(const AgentHandle& h) {
     return {a.heading_440.x * k, a.heading_440.y * k, a.heading_440.z * k};
 }
 
-// @func 0x006BB360 ControlledPosition::SetPosition
-void ControlledPosition::SetPosition(const Vec3& p) {
-    if (controller_14)
-        controller_14->SetPosition(p);
-    else
-        position_48 = p;
-}
-
-// @func 0x006CB61C PositionSource::Position
-Vec3 PositionSource::Position() const {
-    Vec3 out;
-    if (query_68)
-        query_68(&out, user_6C);
-    else
-        out = position_10;
-    return out;
-}
-
 // @func 0x006681C4 PointInBox
 bool PointInBox(const Vec3& p, const Aabb& box) {
     return box.min.x <= p.x && box.max.x >= p.x && box.min.y <= p.y && box.max.y >= p.y &&
            box.min.z <= p.z && p.z <= box.max.z;
-}
-
-// NOTE: the item also holds the static initializer of an empty ListHead at 0x011ADCB8.
-// @func 0x00675244 PendingList::AnyPending
-bool PendingList::AnyPending() const {
-    for (int i = 0; i < count_8; ++i)
-        if (data_4[i].object && !data_4[i].done) return true;
-    return false;
 }
 
 // @func 0x0067A2F0 SwapEndian3x32
@@ -303,26 +252,13 @@ void QuatNormalize(QuatWxyz& q) {
     }
 }
 
-// @func 0x006BA888 DeferringBehaviour::Position
-Vec3 DeferringBehaviour::Position() const {
-    return override_14 ? override_14->Position() : position_18;
-}
-
-// @func 0x006BA920 DeferringBehaviour::QueryMode
-void DeferringBehaviour::QueryMode(int32_t* out) const {
-    if (override_14)
-        override_14->QueryMode(out);
-    else if (owner_C->urgency_BC > 0.0f)
-        *out = 2;
-}
-
 }  // namespace navpower::small3
 
 namespace navpower {
-// @func 0x006A60B0 Mover::IsFast
-bool Mover::IsFast() const {
-    if (behaviours_2F4.moveInDirection_8) return behaviours_2F4.moveInDirection_8->IsFast();
-    return speed_2D8 > 2.0f;
+// @func 0x006A60B0 Mover::IsBlocked
+bool Mover::IsBlocked() const {
+    if (behaviours_2F4.moveInDirection_8) return behaviours_2F4.moveInDirection_8->IsBlocked();
+    return stayTime_2D8 > 2.0f;
 }
 
 static const small::Vec3 kNoGoalPoint{0.0f, 0.0f, 0.0f};  // NOTE: global at 0x011AE7BC
@@ -341,7 +277,7 @@ void Mover::SyncTimerWhenOverlapping(Mover& other) {
     if (behaviours_2F4.mode_0 == kMoverModeNormal && other.behaviours_2F4.mode_0 == kMoverModeNormal)
         shared = std::max(timer_2C8, other.timer_2C8);
     else
-        shared = small::GetSystemTimeScale();
+        shared = small::GetSystemTime();
     timer_2C8 = shared;
     other.timer_2C8 = shared;
 }
@@ -390,10 +326,6 @@ void PtrVector::RemoveAll(void* value) {
     count = out;
 }
 
-int32_t g_registeredA = 0;  // bodies registered with navigator modules (see sap::SpaceNavigators)
-static int32_t g_registeredB = 0;
-int32_t RegisteredCountA() { return g_registeredA; }
-int32_t RegisteredCountB() { return g_registeredB; }
 
 void PtrVector::PushBack(void* value) {
     if (count == capacity) {
@@ -407,68 +339,9 @@ void PtrVector::PushBack(void* value) {
     data[count++] = value;
 }
 
-// @func 0x006CAB48 RegistryA::Register
-void RegistryA::Register(void* item) {
-    items_18.PushBack(item);
-    ++g_registeredA;
-}
-
-// @func 0x006CA350 RegistryA::Unregister
-void RegistryA::Unregister(void* item) {
-    items_18.RemoveAll(item);
-    --g_registeredA;
-}
-
-// @func 0x006CA97C RegistryB::Register
-void RegistryB::Register(void* item) {
-    items_8.PushBack(item);
-    ++g_registeredB;
-}
-
-// @func 0x006CA4B8 RegistryB::Unregister
-void RegistryB::Unregister(void* item) {
-    items_8.RemoveAll(item);
-    --g_registeredB;
-}
-
-static std::mutex* g_systemLock = nullptr;
-void SetSystemLock(std::mutex* lock) { g_systemLock = lock; }
-std::mutex* GetSystemLock() { return g_systemLock; }
-
-// @func 0x0062DFF4 SharedRef::Assign
-// @func 0x0062E210 SharedRef::Assign
-// @func 0x00678F68 SharedRef::Assign
-void SharedRef::Assign(const SharedRef& src) {
-    if (g_systemLock) g_systemLock->lock();
-    object = src.object;
-    if (object) object->refsAndFlags += 0x100;
-    if (g_systemLock) g_systemLock->unlock();
-}
-
-bool PassesFilter(const Filterable& o, int32_t mode, uint32_t exclusion, uint32_t inclusion) {
-    if (o.flags_28 & 0x20000000u) {
-        bool any = (exclusion & o.excludeBits_2E) != 0;
-        bool all = (exclusion & ~static_cast<uint32_t>(o.excludeBits_2E)) == 0;
-        if (mode == 0 ? any : all) return false;
-    }
-    if (o.includeBits_24 == 0) return true;
-    return (inclusion & o.includeBits_24) != 0;
-}
-
-// @func 0x006C259C FilterOwner::Accepts
-bool FilterOwner::Accepts(const Filterable& o) const {
-    return PassesFilter(o, filter_4C.mode, filter_4C.exclusion, filter_4C.inclusion);
-}
-
-// @func 0x00686C18 AgentAccepts
-bool AgentAccepts(const Filterable& o, const QueryAgent& agent) {
-    return PassesFilter(o, agent.mode_48, agent.exclusion_4C, agent.inclusion_F8);
-}
-
-// @func 0x00610094 FartherEndpoint
-Vec3 FartherEndpoint(const EndpointPair& e, const Vec3& from) {
-    return std::sqrt(DistSq(e.a_64, from)) < std::sqrt(DistSq(e.b_70, from)) ? e.b_70 : e.a_64;
-}
+static std::recursive_mutex* g_systemLock = nullptr;
+void SetSystemLock(std::recursive_mutex* lock) { g_systemLock = lock; }
+std::recursive_mutex* GetSystemLock() { return g_systemLock; }
 
 // @func 0x0066A2E0 ClosestPointOnSegment
 Vec3 ClosestPointOnSegment(const Segment& s, const Vec3& q) {
@@ -481,23 +354,6 @@ Vec3 ClosestPointOnSegment(const Segment& s, const Vec3& q) {
 
 // @func 0x0066E470 DistanceToBox
 float DistanceToBox(const Vec3& p, const Aabb& box) { return std::sqrt(DistanceSqToBox(p, box)); }
-
-// @func 0x0062D1B4 CountedRef::Assign
-void CountedRef::Assign(const CountedRef& src) {
-    if (g_systemLock) g_systemLock->lock();
-    object = src.object;
-    if (object) object->refsAndFlags += 1;
-    tag = src.tag;
-    if (g_systemLock) g_systemLock->unlock();
-}
-
-// @func 0x0062E164 IsRefLive
-bool IsRefLive(const SharedRef& ref) {
-    if (g_systemLock) g_systemLock->lock();
-    bool live = ref.object && ref.object->field_0 != 0;
-    if (g_systemLock) g_systemLock->unlock();
-    return live;
-}
 
 // @func 0x00A7B908 CharRange::Equals
 bool CharRange::Equals(const char* s) const {

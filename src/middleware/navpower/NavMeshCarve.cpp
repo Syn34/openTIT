@@ -16,10 +16,6 @@
 #include "middleware/navpower/NavSmall.h"
 #include "middleware/navpower/NavSpatial.h"
 
-namespace navpower::mesh {
-struct MeshFace;
-void FloodFillRegion(MeshFace* seed, uint32_t region);
-}  // namespace navpower::mesh
 
 namespace navpower::spatial {
 
@@ -587,13 +583,13 @@ struct SpuCarveJob {
     uint32_t vertexChunks, edgeChunks, faceChunks;
 };
 
-// @func 0x0065C9EC RunCarveTaskOnSpu
+// TODO(0x0065C9EC RunCarveTaskOnSpu)
 // The original creates a SPURS task running the carving program on the job interface's task
 // set and returns its exit code (kSpuTaskFailed when the task cannot be created). The port
 // has no SPUs.
 [[maybe_unused]] int32_t RunCarveTaskOnSpu(SpuCarveJob* /*job*/, const void* /*program*/) { return kSpuTaskFailed; }
 
-// @func 0x0065CB58 TryCarveRegionOnSpu
+// TODO(0x0065CB58 TryCarveRegionOnSpu)
 // The original needs the job interface (system +0x44) to have SPURS and a task set, and the
 // mesh pools to fit the task (at most five chunks each); it then reserves five chunks per
 // pool and runs the task. The port has no job interface, so the SPU path is unavailable.
@@ -705,7 +701,7 @@ void HalfEdgeMesh::SeparatePinnedStitches(PodArray<EdgePair>& bridges) {
     for (int32_t i = 0; i < pinnedStitches.count; ++i) pinnedStitches.data[i]->flags_48 |= kEdgeBlocking;
     uint32_t region = 0;
     for (PointNode* v = vertices_0; v; v = v->next_0)
-        if ((v->flags_18 & kRegionBits) == kRegionBits) mesh::FloodFillRegion(reinterpret_cast<mesh::MeshFace*>(v), region++);
+        if ((v->flags_18 & kRegionBits) == kRegionBits) FloodFillRegion(v, region++);
 
     auto regionBridges = MakeArray<RegionBridge>();
     CollectRegionBridges(pinnedStitches, regionBridges);

@@ -35,6 +35,8 @@ struct alignas(16) Quaternion {
     void setSlerp(const Quaternion& q0, const Quaternion& q1, float t);
 };
 
+struct Rotation;
+
 // General 3x3 matrix (hkMatrix3), stored as three columns (w lanes unused).
 struct alignas(16) Matrix3 {
     Vector4 col[3];
@@ -59,6 +61,13 @@ struct alignas(16) Matrix3 {
     void mul(float s);
     // this = this * m
     void mul(const Matrix3& m);
+    // Rotates the matrix into another basis: this = r * this * r^T.
+    void changeBasis(const Rotation& r);
+    // Jacobi diagonalisation of a symmetric matrix: this == vectors * diag(values) * vectors^T.
+    // False when the off-diagonal part has not dropped below epsilon (relative to the
+    // matrix norm) after maxIterations rotations.
+    bool diagonalizeSymmetric(Rotation& eigenVectors, Vector4& eigenValues, int maxIterations = 20,
+                              float epsilon = 1e-6f) const;
     // this = a^T * b
     void setTransposeMul(const Matrix3& a, const Matrix3& b);
     // this = a * b^T
@@ -82,6 +91,8 @@ struct alignas(16) Rotation : Matrix3 {
     void set(const Quaternion& q);
     // Columns are unit length and right-handed (col0 x col1 == col2) within `epsilon`.
     bool isOrthonormal(float epsilon) const;
+    // Removes accumulated drift by going through a unit quaternion.
+    void renormalize();
     Vector4 multiply(const Vector4& v) const
     {
         return col[0] * v.x + col[1] * v.y + col[2] * v.z;

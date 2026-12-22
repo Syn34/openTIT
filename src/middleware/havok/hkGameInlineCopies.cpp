@@ -6,8 +6,10 @@
 // 0x00B13974), and the deleting destructor additionally returns m_memSizeAndFlags
 // bytes to the thread heap. On PC each copy is one of the wrappers below, which run
 // the real hk::BaseObject / hk::ReferencedObject destructors.
+#include "middleware/havok/hkArray.h"
 #include "middleware/havok/hkDefaultError.h"
 #include "middleware/havok/hkInertiaTensorComputer.h"
+#include "middleware/havok/hkMemory.h"
 #include "middleware/havok/hkMeshShapes.h"
 #include "middleware/havok/hkStaticState.h"
 #include "middleware/havok/hkForwarders.h"
@@ -78,6 +80,25 @@ void DeleteTrivialReferenced(ReferencedObject* object)
 // anchors the vtable (game-side copy used by the game's action/collector classes).
 // @func 0x00746B8C hkBaseObject::__first_virtual_table_function__
 void FirstVirtualTableFunction(BaseObject*)
+{
+}
+
+// hkError's section markers do nothing in the base class (the abstract hkError vtable
+// 0x00B21A48 emitted with the game's own error reporter; hkDefaultError overrides both).
+// @func 0x00788310 hkError::sectionBegin
+void ErrorSectionBegin(DefaultError*, int /*id*/, const char* /*description*/)
+{
+}
+// @func 0x00788314 hkError::sectionEnd
+void ErrorSectionEnd(DefaultError*)
+{
+}
+
+// An empty virtual of hkpVehicleWheelCollide, emitted with the game's vehicle set-up (the
+// slot after setWheelCollisionFilterInfo; the ray cast collider does not override it).
+// NOTE: its Havok name is not known.
+// @func 0x0075D4CC hkpVehicleWheelCollide::slot (after setWheelCollisionFilterInfo)
+void VehicleWheelCollideUnusedSlot(void*)
 {
 }
 
@@ -186,6 +207,55 @@ void registerGameProductFeatures()
     registerAccurateInertiaTensorComputer();
     register3AxisSweep();
     registerTreeBroadPhase();
+}
+
+// Vehicle component destructors the game emitted for its vehicles. Each class is seen
+// as the members it owns behind the hkReferencedObject header; the complete destructor
+// releases them, the deleting one then returns m_memSizeAndFlags bytes to the heap.
+namespace {
+struct VehicleObjectHeader {
+    const void* vtable;
+    std::uint16_t memSizeAndFlags;
+    std::int16_t referenceCount;
+};
+// hkpVehicleSuspension::SuspensionWheelParameters (hardpoint, direction, length).
+struct SuspensionWheelParameters {
+    float hardpointCs[4];
+    float directionCs[4];
+    float length;
+    float pad[3];
+};
+struct VehicleSuspensionImage {
+    VehicleObjectHeader header;
+    Array<SuspensionWheelParameters> wheelParams;  // +0x08
+};
+struct VehicleDefaultSteeringImage {
+    VehicleObjectHeader header;
+    float maxSteeringAngle;
+    float maxSpeedFullSteeringAngle;
+    Array<std::uint8_t> doesWheelSteer;  // +0x10 (hkBool)
+};
+} // namespace
+
+// @func 0x0075BEE0 hkpVehicleSuspension::~hkpVehicleSuspension (copy)
+void DestroyVehicleSuspension(void* object)
+{
+    static_cast<VehicleSuspensionImage*>(object)->~VehicleSuspensionImage();
+}
+
+// @func 0x0075D4D0 hkpVehicleSuspension::~hkpVehicleSuspension (deleting copy)
+void DeleteVehicleSuspension(void* object)
+{
+    auto* image = static_cast<VehicleSuspensionImage*>(object);
+    const int size = image->header.memSizeAndFlags;
+    image->~VehicleSuspensionImage();
+    MemoryRouter::getInstance().heap().blockFree(object, size);
+}
+
+// @func 0x0075BFA0 hkpVehicleDefaultSteering::~hkpVehicleDefaultSteering (copy)
+void DestroyVehicleDefaultSteering(void* object)
+{
+    static_cast<VehicleDefaultSteeringImage*>(object)->~VehicleDefaultSteeringImage();
 }
 
 } // namespace hk::game_copies

@@ -10,6 +10,10 @@
 #include <mutex>
 #include <vector>
 
+#include <cstdint>
+#include <ctime>
+#include <string>
+
 namespace ape::fios {
 
 class Media;
@@ -76,6 +80,18 @@ void ShutdownHddStatics();
 void InitTimeStatics();
 
 // Media registration (the console's media list).
+// Collapses a FIOS path: '\\' becomes '/', repeated separators and "." components are
+// dropped, ".." removes the previous component, and an empty result becomes "/".
+// False when ".." climbs above the start or the result would exceed 255 characters.
+// NOTE: the console also refused "X:" drive paths; host paths may carry one, so a
+// leading drive is kept as it is.
+bool CollapsePath(const std::string& path, std::string& out);
+
+// Converts a local calendar time to FIOS time (nanoseconds since the epoch, UTC). When
+// the date cannot be represented, dates after 1999 saturate to the largest time and
+// earlier ones to 0, and false is returned.
+bool CalendarToFiosTime(const std::tm& local, int64_t* out);
+
 void RegisterMedia(Media* media);
 void UnregisterMedia(Media* media);
 

@@ -378,10 +378,8 @@ BinocucomComponent::BinocucomComponent(const BinocucomComponentDesc* desc)
         meterMaterial = FindMaterialInHierarchy(geometry, desc->meterMaterial);
         reticleMaterial = FindMaterialInHierarchy(geometry, desc->reticleMaterial);
         compassMaterial = FindMaterialInHierarchy(geometry, desc->compassMaterial);
-        modelSlots[0].field_08 = uint32_t(reinterpret_cast<uintptr_t>(
-            FindMaterialInHierarchy(geometry, desc->igcActorLMaterial)));
-        modelSlots[1].field_08 = uint32_t(reinterpret_cast<uintptr_t>(
-            FindMaterialInHierarchy(geometry, desc->igcActorRMaterial)));
+        modelSlots[0].material = FindMaterialInHierarchy(geometry, desc->igcActorLMaterial);
+        modelSlots[1].material = FindMaterialInHierarchy(geometry, desc->igcActorRMaterial);
     }
 
     // The subtitle line of the screen format in use.
@@ -1044,6 +1042,8 @@ void BinocucomComponent::SetPower(float power)
 }
 
 // @func 0x002AB5F8 BinocucomComponent::SetPowerMax
+float BinocucomComponent::Power() { return g_power; }
+
 // @func 0x0074E780 BinocucomComponent::HasPower
 bool BinocucomComponent::HasPower()
 {
@@ -1122,9 +1122,9 @@ entity::Entity* BinocucomComponent::ModelEntity(uint32_t slot) const
 }
 
 // @func 0x002AB9D0 BinocucomComponent::ModelMaterial
-uint32_t BinocucomComponent::ModelMaterial(uint32_t slot) const
+agl::AglMaterial* BinocucomComponent::ModelMaterial(uint32_t slot) const
 {
-    return modelSlots[slot].field_08;
+    return modelSlots[slot].material;
 }
 
 // @func 0x002AB9F0 BinocucomComponent::ModelCamera

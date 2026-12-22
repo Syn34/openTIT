@@ -29,6 +29,17 @@ public:
     // events built from a constraint can name the bodies. Null when not bound.
     sly::physics::Body* body = nullptr;
     bool isFixed() const { return motionType == kMotionFixed; }
+    // The entity's own number; orderings use it so that they do not depend on addresses.
+    std::uint32_t uid() const;
+    // hkpEntity::clone (console vtable +0x20): an entity of its own around a copy of the
+    // body, outside any world. The caller owns the reference.
+    virtual ConstrainedEntity* clone() const;
+
+protected:
+    bool m_ownsBody = false;   // a clone keeps the reference on the body it made
+
+public:
+    ~ConstrainedEntity() override;
 };
 
 // The world's single fixed body, which stands in for "the world" in constraints.
@@ -95,6 +106,20 @@ public:
     explicit ConstraintInstanceImpl(Priority priority);
     virtual ~ConstraintInstanceImpl();
 
+    // What a clone does with the constraint data.
+    enum class CloningMode : int {
+        // Shared, but copied for constraints that hold a body to the world: their pivots are
+        // world positions the copy will want to move.
+        ShallowIfNotConstrainedToWorld = 0,
+        // Copied when the data has motors, so that the copy's can be driven separately.
+        DatasWithMotors = 1,
+        ForceShallow = 2,
+    };
+    // The same constraint between two other entities. The copy starts without listeners,
+    // modifiers and user data; it keeps the name and the priority. The caller owns it.
+    ConstraintInstanceImpl* clone(ConstrainedEntity* newEntityA, ConstrainedEntity* newEntityB,
+                                  CloningMode mode) const;
+
     // hkpEntityListener::entityRemovedCallback: a constraint added to a world leaves it
     // together with either of its entities.
     virtual void entityRemovedCallback(ConstrainedEntity* entity);
@@ -111,6 +136,10 @@ public:
     // hkpWorldConstraintUtil::findModifier: the modifier of `type` in this instance's
     // modifier chain, or null.
     ModifierLink* findModifier(std::uint16_t type) const;
+    // hkpWorldConstraintUtil::addModifier: puts `modifier` (its type and size filled in) into
+    // the chain in front of the constraint's atoms. An ignore modifier stays first; a moving
+    // surface goes last, next to the atoms, so the others wrap it.
+    void addModifier(ModifierLink* modifier);
     // hkpWorldConstraintUtil::updateFatherOfMovedAtom: whatever pointed at `oldAtom` (the
     // instance itself, its solver record or the modifier above it) now points at
     // `newAtom`, of `newSize` bytes.

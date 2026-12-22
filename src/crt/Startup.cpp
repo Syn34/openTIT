@@ -31,7 +31,7 @@ namespace crt {
     std::_Exit(code);
 }
 
-// @func 0x004FC7D8 ClearExitSpawn
+// TODO(0x004FC7D8 ClearExitSpawn)
 // The console clears any pending "spawn another executable on exit" request
 // here. A PC process never chains executables, so there is nothing to do.
 void ClearExitSpawn()

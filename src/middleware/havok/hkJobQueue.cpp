@@ -43,6 +43,20 @@ int JobQueue::defaultFinishJob(JobQueue&, void*, const JobQueueEntry&, void*)
 
 namespace hk {
 
+// @func 0x007DD468 hkHardwareInfo::calcNumThreads
+void HardwareInfo::calcNumThreads()
+{
+    m_numThreads = 2;
+}
+
+// @func 0x007E2A70 hkJobQueueHwSetup::hkJobQueueHwSetup
+JobQueueHwSetup::JobQueueHwSetup()
+{
+    HardwareInfo info;
+    info.calcNumThreads();
+    m_numCpuThreads = info.m_numThreads;
+}
+
 // @func 0x007E9630 hkJobQueue::hkJobQueue
 JobQueue::JobQueue() = default;
 
@@ -62,8 +76,8 @@ void JobQueue::addJob(const JobQueueEntry& job, JobPriority priority)
     m_changed.notify_one();
 }
 
-// NOTE: the console lets a job type's pop hook split a big job into pieces as it is
-// handed out; the port's jobs are handed out whole.
+// A job type's pop hook may split a big job: the caller gets a piece and the rest stays
+// at the front of the queue.
 // @func 0x007E70D8 hkJobQueue::getNextJob
 JobQueue::JobStatus JobQueue::getNextJob(JobQueueEntry& jobOut, WaitStatus wait)
 {
@@ -73,7 +87,9 @@ JobQueue::JobStatus JobQueue::getNextJob(JobQueueEntry& jobOut, WaitStatus wait)
             if (fifo.empty())
                 continue;
             jobOut = fifo.front();
-            fifo.pop_front();
+            const PopJobFunc pop = m_jobFuncs[jobOut.jobType].popJobFunc;
+            if (!pop || pop(*this, nullptr, fifo.front(), jobOut) == kPopQueueEntry)
+                fifo.pop_front();
             ++m_numActiveJobs;
             return JobStatus::GotNextJob;
         }
@@ -89,8 +105,11 @@ JobQueue::JobStatus JobQueue::getNextJob(JobQueueEntry& jobOut, WaitStatus wait)
 void JobQueue::finishJob(const JobQueueEntry& job)
 {
     const FinishJobFunc finish = m_jobFuncs[job.jobType].finishJobFunc;
+    AddJobOutput followUp;
     if (finish)
-        finish(*this, nullptr, job, nullptr);
+        finish(*this, nullptr, job, &followUp);
+    if (followUp.addJob)
+        addJob(followUp.job, followUp.priority);
     {
         std::lock_guard<std::mutex> guard(m_lock);
         --m_numActiveJobs;

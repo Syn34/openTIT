@@ -61,6 +61,14 @@ public:
     virtual int asInt(const MemberDecl* const&) const { return 0; }
     virtual ObjectImpl* asObject(const MemberDecl* const&) const { return nullptr; }
     virtual ArrayImpl* asArray(const MemberDecl* const&) const { return nullptr; }
+
+    virtual void setVec(const MemberDecl*, const float*, int) {}
+    virtual void setString(const MemberDecl*, const char*) {}
+    virtual void setReal(const MemberDecl*, float) {}
+    virtual void setInt(const MemberDecl*, int) {}
+    virtual void setInt64(const MemberDecl*, std::int64_t) {}
+    virtual void setObject(const MemberDecl*, ObjectImpl*) {}
+    virtual void setArray(const MemberDecl*, ArrayImpl*) {}
 };
 
 // hkDataObject::Value: one member of one object.
@@ -85,6 +93,10 @@ public:
     // The class of the elements of a struct array (null for the others).
     virtual const ClassDict* getClass() const { return nullptr; }
     virtual WorldDict* getWorld() const = 0;
+    // For arrays of structs: the values one member has in all the elements, as an array.
+    virtual ArrayImpl* getMemberArray(const char*) { return nullptr; }
+    // Whether integer elements need 64 bits.
+    virtual bool holdsInt64() const { return false; }
 
     virtual const float* asVec(int) const { return nullptr; }
     virtual void setVec(int, const float*) {}
@@ -127,6 +139,9 @@ public:
     const ClassDict* getClass() const override;
     // A new view of tuple `index` (owned by the caller's reference).
     ArrayImpl* asArray(int index) const override;
+    // Stores the tuple `value`, element by element.
+    void setArray(int index, ArrayImpl* value) override;
+    ArrayOfTuples* getMemberArray(const char* name) override;
 
     // The backing array and the tuple width, for the per-tuple views.
     ArrayImpl* backing() const { return m_impl; }
@@ -136,6 +151,7 @@ private:
     WorldDict* m_world;   // +0x0C
     ArrayImpl* m_impl;    // +0x10
     int m_tupleSize;      // +0x14
+    ArrayOfTuples* m_memberArray = nullptr;   // +0x18: the array getMemberArray last returned
     const Type* m_type;
 };
 
@@ -153,6 +169,7 @@ public:
     int getSize() const override;
     const ClassDict* getClass() const override;
     WorldDict* getWorld() const override;
+    ArrayImpl* getMemberArray(const char* name) override;
 
     const float* asVec(int i) const override;
     void setVec(int i, const float* v) override;

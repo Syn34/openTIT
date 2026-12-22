@@ -366,15 +366,6 @@ private:
 void phantomAgentGetPenetrations(const CdBody& a, const CdBody& b, const CollisionInput& input,
                                  CdBodyPairCollector& collector);
 
-// hkpBvTreeShape as its agent sees it: a shape container whose children are found
-// through a bounding-volume tree.
-class BvTreeShape : public Shape {
-public:
-    // Keys of the children whose bounding volumes overlap `aabb` (in the tree's frame).
-    virtual void queryAabb(const Aabb& aabb, std::vector<ShapeKey>& hits) const = 0;
-};
-
-
 // hkpSymmetricAgentFlipBodyCollector: for agents run with the bodies swapped, reports
 // each pair the right way round to the real collector and adopts its early-out.
 class SymmetricAgentFlipBodyCollector : public CdBodyPairCollector {

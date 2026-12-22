@@ -34,15 +34,6 @@ void RecordBuffer40::Reserve(int32_t count) {
     capacity_8 = count;
 }
 
-// @func 0x0067D6EC DestroyIfSet
-void DestroyIfSet(Destroyable* object) {
-    if (object) object->Destroy();
-}
-
-
-// @func 0x0066B524 Sub2COwner::Payload
-uint8_t* Sub2COwner::Payload() const { return sub_2C->payload_24; }
-
 // @func 0x00677F64 ClearWord
 void ClearWord(uint32_t* word) { *word = 0; }
 
@@ -98,28 +89,18 @@ small::Vec3 MoverGetPos(const Mover* mover) {
     return mover->agent_138.point_10.position_4;
 }
 
-// @func 0x006A625C Mover::TryGetLinkedPosition
-// @func 0x006A6254 Mover::TryGetLinkedPosition  (this-adjusting thunk, -8)
-bool Mover::TryGetLinkedPosition(small::Vec3* out) const {
+// @func 0x006A625C Mover::TryGetSurfaceNormal
+// @func 0x006A6254 Mover::TryGetSurfaceNormal  (this-adjusting thunk, -8)
+bool Mover::TryGetSurfaceNormal(small::Vec3* out) const {
     if (behaviours_2F4.mode_0 == kMoverModePuppet) return false;
-    // Same test as LinkedPosition::TryGetPosition (0x006D074C) on the agent's surface point.
-    const r23::SurfacePoint& point = agent_138.point_10;
-    if (!point.area_10 || !point.area_10->target_0) return false;
-    *out = point.normal_14;
-    return true;
+    return agent_138.point_10.GetNormal(out);
 }
 
 }  // namespace navpower
 
 namespace navpower::r13 {
 
-float g_maxDefaultJumpSpeed = 3.4e38f;
-
-// @func 0x00676BC4 HeapBufferPair::Release
-void HeapBufferPair::Release() {
-    second_10.Release();
-    first_0.Release();
-}
+float g_maxDefaultJumpSpeed = 3.4028235e38f;
 
 // @func 0x00683B50 CopyInNativeOrder
 void CopyInNativeOrder(const SwappableRecord18* src, SwappableRecord18* dst) {
@@ -194,16 +175,6 @@ void AreaPolygon::Transform(const small3::Mat44& m) {
     for (int i = 0; i < Count(); ++i) vertices_38[i].position = small3::TransformPoint(m, vertices_38[i].position);
 }
 
-// @func 0x00624E84 ChildChainOwner::Delete
-void ChildChainOwner::Delete(ChildChainOwner* owner) {
-    if (!owner) return;
-    while (ChainChild* child = owner->first_14) {
-        owner->first_14 = child->next_14;
-        child->Destroy();
-    }
-    owner->buffer_4.Release();
-    r8::Memory().Free(owner);
-}
 
 
 // @func 0x0066D81C AxisDirection
@@ -283,17 +254,6 @@ Vec3 ReframeAroundAxis(const Vec3& v, const Vec3& axis, const Vec3& c, const Vec
     return {axis.x * along + side.x * across, axis.y * along + side.y * across, axis.z * along + side.z * across};
 }
 
-// @func 0x0069DDC4 CooldownState::Tick
-void CooldownState::Tick(float dt) {
-    if (timerA_0 > 0.0f) timerA_0 = std::max(0.0f, timerA_0 - dt);
-    if (timerB_4 > 0.0f) timerB_4 = std::max(0.0f, timerB_4 - dt);
-    if (!holder_18 || !holder_18->mover_0) return;
-    const MoverRef& m = *holder_18->mover_0;
-    const Vec3 v{m.speedScale_2BC * m.velocity_440.x, m.speedScale_2BC * m.velocity_440.y,
-                 m.speedScale_2BC * m.velocity_440.z};
-    speed_C = std::sqrt(Dot(v, v));
-}
-
 // @func 0x006B4BC0 MoverReplayMaps::~MoverReplayMaps
 // @func 0x006B4C80 MoverReplayMaps::~MoverReplayMaps  (deleting destructor)
 MoverReplayMaps::~MoverReplayMaps() {
@@ -302,16 +262,6 @@ MoverReplayMaps::~MoverReplayMaps() {
 }
 
 
-
-// @func 0x00644A60 ParamCache::Update
-void ParamCache::Update(const ParamKey& key) {
-    const bool same = std::memcmp(key.words, cached_14.words, sizeof key.words) == 0 &&
-                      key.flag_10 == cached_14.flag_10 && key.values_14[0] == cached_14.values_14[0] &&
-                      key.values_14[1] == cached_14.values_14[1] && key.values_14[2] == cached_14.values_14[2];
-    if (same) return;
-    cached_14 = key;
-    keySerial_34 = ++serial_0;
-}
 
 AllocFn g_alignedAllocFn = nullptr;
 int32_t g_alignedAllocUser = 0;
@@ -330,8 +280,9 @@ void* AlignedAlloc(uint32_t size, uint32_t flags) {
     return block;
 }
 
-// @func 0x00A76EE0 OwnedBlockArray::~OwnedBlockArray
-OwnedBlockArray::~OwnedBlockArray() {
+// @func 0x00A76EE0 WarningLog::~WarningLog
+// @func 0x00A77258 WarningLog::~WarningLog  (deleting destructor)
+WarningLog::~WarningLog() {
     auto* entries = static_cast<Entry*>(entries_4.data);
     for (int32_t i = static_cast<int32_t>(entries_4.count) - 1; i >= 0; --i)
         if (entries[i].block) r8::Memory().Free(entries[i].block);
@@ -348,8 +299,8 @@ char* DuplicateText(const char* text) {
 }
 }  // namespace
 
-// @func 0x00A76D40 OwnedBlockArray::Reserve
-void OwnedBlockArray::Reserve(uint32_t capacity) {
+// @func 0x00A76D40 WarningLog::Reserve
+void WarningLog::Reserve(uint32_t capacity) {
     auto* grown = static_cast<Entry*>(r8::Memory().Allocate(capacity * sizeof(Entry), small2::g_defaultTag));
     auto* entries = static_cast<Entry*>(entries_4.data);
     for (uint32_t i = 0; i < entries_4.count; ++i) {
@@ -361,18 +312,21 @@ void OwnedBlockArray::Reserve(uint32_t capacity) {
     entries_4.capacity = capacity;
 }
 
-// @func 0x00A76FE0 OwnedBlockArray::PushBack
-void OwnedBlockArray::PushBack(const Entry& entry) {
+// @func 0x00A76FE0 WarningLog::PushBack
+void WarningLog::PushBack(const Entry& entry) {
     const Entry copy{DuplicateText(static_cast<const char*>(entry.block)), entry.time};
     if (entries_4.count == entries_4.capacity) Reserve(entries_4.capacity ? entries_4.capacity * 2 : 1);
     static_cast<Entry*>(entries_4.data)[entries_4.count++] = copy;
 }
 
-// @func 0x0067B970 OwnedBlockArray::Warn
-void OwnedBlockArray::Warn(const char* text) {
+// @func 0x0067B520 NewWarningLog
+WarningLog* NewWarningLog() { return new (r8::Memory().Allocate(sizeof(WarningLog), small2::g_defaultTag)) WarningLog(); }
+
+// @func 0x0067B970 WarningLog::Write
+void WarningLog::Write(const char* text, int) {
     std::printf("NavPower Warning: %s", text);
     if (entries_4.count >= 20) return;
-    const float time = small::g_navSystem ? small::g_navSystem->timeScale_1C : 0.0f;
+    const float time = small::g_navSystem ? small::g_navSystem->simTime_1C : 0.0f;
     char* copy = DuplicateText(text);
     PushBack({copy, time});
     if (copy) r8::Memory().Free(copy);
@@ -399,24 +353,5 @@ bool IsSupportedResourceVersion(bool foreignOrder, const r8::SwappableHeader2& h
     return copy.field_4 == 0x25 || copy.field_4 == 0x26;
 }
 
-
-// @func 0x00A78CBC VirtualOriginBehavior::TransformAtOrigin
-// @func 0x00A79140 VirtualOriginBehavior::TransformAtOrigin
-void VirtualOriginBehavior::TransformAtOrigin(small3::Mat44& out) const {
-    const small::Vec3 origin = Origin();
-    agent_4->contact_7C.TransformAt(origin, out);
-}
-
-// @func 0x00A7910C AgentRuleBehavior::Accepts
-bool AgentRuleBehavior::Accepts(const small3::Filterable& o) const {
-    return small3::AgentAccepts(o, *holder_4->agent_4);
-}
-
-// @func 0x006C0358 EnsureLazyPair
-void EnsureLazyPair(LazyPairOwner* owner) {
-    if (!owner || owner->pair_60) return;
-    void* storage = r8::Memory().Allocate(sizeof(LazyPairF2C950), r8::g_quadCategory);
-    owner->pair_60 = new (storage) LazyPairF2C950();
-}
 
 }  // namespace navpower::r13

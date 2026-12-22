@@ -39,6 +39,9 @@ std::vector<SegmentCover> CoverSegmentWithAreas(const small3::Segment& segment, 
 
 // Link type joining two edges (vtable 0x00F2C048, 0x98 bytes).
 struct StripLinkType final : LinkType {
+    // @func 0x00A6AD60 StripLinkType::~StripLinkType
+    // @func 0x00A6AC74 StripLinkType::~StripLinkType  (deleting destructor)
+    ~StripLinkType() override = default;
     void GenerateLinks(spatial::SpaceGraphs& layer, void* pending) override;
     // The point of the opposite strip at the same fraction as `entry` on the nearer strip.
     Vec3 ExitPoint(const Vec3& entry) const override;
@@ -50,11 +53,13 @@ struct StripLinkType final : LinkType {
     // along a one-way link, boxes on the corners of a link neither way can take; the type's
     // own quad and diagonals when it has no links there; with the planner's debug flags, the
     // strips with crosses on their ends and the type bits as text.
-    void DebugDraw(const small3::Mat44& frame, uint32_t layerMask) const;
+    void DebugDraw(const small3::Mat44& frame, uint32_t layerMask) const override;
     // Vtable slot 7: capsules of the approach range and the jump reach around both strips, in
     // the plane of the areas their link halves lie in (length-weighted average normal; the
     // system up vector without links).
-    void DrawRanges(const small3::Mat44& frame, uint32_t layerMask) const;
+    void DrawRanges(const small3::Mat44& frame, uint32_t layerMask) const override;
+    // Tests the sphere around the quad reaching a snap distance past its farthest corner.
+    bool IsOutside(const r13::PlaneRegion& view) const override;
 
     small3::Segment start_64{};
     small3::Segment end_7C{};

@@ -3,6 +3,8 @@
 
 #include <cstdint>
 
+namespace agl { struct AglTextureImage; }
+
 namespace sly {
 
 class SlyGame; // the 0x1286B0-byte game world object, not yet reconstructed
@@ -43,10 +45,10 @@ struct SlyApp {
 };
 
 extern SlyApp g_app;
-// An object released once the render thread is done with it, after
-// `g_pendingReleaseDelay` more frames (SlyMain.cpp).
-extern void* g_pendingRelease;
-extern uint8_t g_pendingReleaseDelay;
+// Image that receives a copy of the finished frame, `g_frameCaptureDelay`
+// frames from now (see AppRequestFrameCapture; served in SlyMain.cpp).
+extern agl::AglTextureImage* g_frameCaptureTarget;
+extern uint8_t g_frameCaptureDelay;
 // Frames are ticked without overlapping the render thread (SlyMain.cpp).
 extern bool g_tickWithoutRenderOverlap;
 extern int32_t g_appState;

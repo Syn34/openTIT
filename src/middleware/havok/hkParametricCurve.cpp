@@ -2,6 +2,9 @@
 #include "middleware/havok/hkParametricCurve.h"
 
 #include <cmath>
+#include <new>
+
+#include "middleware/havok/hkMemory.h"
 
 namespace hk {
 
@@ -46,6 +49,95 @@ void LinearParametricCurve::getPoint(float t, Vector4& pointOut) const
     const Vector4& a = m_points[i];
     const Vector4& b = m_points[i + 1];
     pointOut = a + (b - a) * (t - float(i));
+}
+
+float LinearParametricCurve::nearestPointFrom(float t, const Vector4& point, Vector4& pointOnCurveOut) const
+{
+    constexpr float kBesideCorner = 0.01f;
+    const int n = m_points.size();
+    int a = segmentOf(t);
+    if (a + 1 >= n)
+        a = n - 2;
+    float u;
+    for (;;) {
+        const Vector4& start = m_points[a];
+        const Vector4& end = m_points[a + 1];
+        const Vector4 dir = end - start;
+        u = dir.dot3(point - start) / dir.lengthSquared3();
+        if (u < 0.0f) {
+            if (a == 0)
+                break;
+            --a;
+            continue;
+        }
+        const Vector4 pastEnd = point - end;
+        if (dir.dot3(pastEnd) <= 0.0f || a + 2 >= n)
+            break;
+        const Vector4 nextDir = m_points[a + 2] - end;
+        if (nextDir.dot3(pastEnd) > 0.0f) {
+            ++a;
+            continue;
+        }
+        // Beyond this segment and before the next: the corner itself is nearest.
+        if (-normalized3(nextDir).dot3(pastEnd) > normalized3(dir).dot3(pastEnd)) {
+            u = 1.0f - kBesideCorner;
+        } else {
+            ++a;
+            u = kBesideCorner;
+        }
+        break;
+    }
+    pointOnCurveOut = m_points[a] + (m_points[a + 1] - m_points[a]) * u;
+    return float(a) + u;
+}
+
+// On a closed loop a result within a quarter segment of the seam is looked for again from
+// the other side of it.
+// NOTE: the console calls itself for that and always takes the second answer; a point
+// near the seam then sends it back and forth without end. The port looks once and keeps
+// the nearer of the two.
+// @func 0x0090D950 hkpLinearParametricCurve::getNearestPoint
+float LinearParametricCurve::getNearestPoint(float t, const Vector4& point, Vector4& pointOnCurveOut) const
+{
+    constexpr float kSeamMargin = 0.25f;
+    const float found = nearestPointFrom(t, point, pointOnCurveOut);
+    if (!m_closedLoop)
+        return found;
+    const float end = float(m_points.size() - 1);
+    float other;
+    if (found < kSeamMargin)
+        other = end - (1.0f - found);
+    else if (found > end - kSeamMargin)
+        other = 1.0f - (end - found);
+    else
+        return found;
+    Vector4 otherPoint;
+    const float otherFound = nearestPointFrom(other, point, otherPoint);
+    if ((otherPoint - point).lengthSquared3() >= (pointOnCurveOut - point).lengthSquared3())
+        return found;
+    pointOnCurveOut = otherPoint;
+    return otherFound;
+}
+
+// @func 0x0090E538 hkpLinearParametricCurve::clone
+LinearParametricCurve* LinearParametricCurve::clone() const
+{
+    void* memory = MemoryRouter::getInstance().heap().blockAlloc(int(sizeof(LinearParametricCurve)));
+    auto* copy = new (memory) LinearParametricCurve();
+    for (int i = 0; i < m_points.size(); ++i) {
+        copy->m_points.pushBack(m_points[i]);
+        copy->m_distance.pushBack(m_distance[i]);
+    }
+    copy->m_closedLoop = m_closedLoop;
+    copy->m_dirNotParallelToTangentAlongWholePath = m_dirNotParallelToTangentAlongWholePath;
+    copy->m_smoothingFactor = m_smoothingFactor;
+    return copy;
+}
+
+void LinearParametricCurve::destroyAndFree(LinearParametricCurve* curve)
+{
+    curve->~LinearParametricCurve();
+    MemoryRouter::getInstance().heap().blockFree(curve, int(sizeof(LinearParametricCurve)));
 }
 
 // @func 0x0090E02C hkpLinearParametricCurve::getLengthFromStart

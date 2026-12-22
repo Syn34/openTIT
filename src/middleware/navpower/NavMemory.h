@@ -57,6 +57,10 @@ struct MemoryManager {
     // reported (the original then crashes on purpose).
     void* AllocateAligned(uint32_t alignment, uint32_t size, uint32_t category);
     void Free(void* block);
+    // End of the system: with allocation serials on, reports every block still allocated on the
+    // own heap. NOTE: the original also destroys the manager's own mutex (field_1C); the
+    // port's heap needs none.
+    void Shutdown();
     // Reports a still-allocated own-heap block (raw start, header included) when it carries
     // an allocation serial: "BFX LEAK: {serial} at <user pointer>, <size> bytes long."
     void ReportLeak(const void* rawBlock) const;
@@ -65,6 +69,9 @@ private:
     void* HeapAllocate(uint32_t size, uint32_t category, uint32_t alignment);
     void HeapFree(void* block);
 };
+
+// Calls `visit` for every block allocated on the own heap (newest first).
+void VisitHeapBlocks(void (*visit)(const void* rawBlock, void* user), void* user);
 
 [[noreturn]] void DefaultOutOfMemory();
 

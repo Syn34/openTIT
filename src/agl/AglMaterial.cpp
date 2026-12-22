@@ -4,6 +4,7 @@
 
 #include "agl/AglShaderClass.h"
 #include "agl/AglState.h"
+#include "agl/AglStencilShadow.h"
 #include "agl/AglTexture.h"
 
 #include "ape/memory/ApeBucketAlloc.h"
@@ -194,9 +195,8 @@ AglMaterial* AglMaterial::Clone(const AglMaterial& source)
 }
 
 // @func 0x005095C0 AglTopology::Clone
-// NOTE: the console takes the topology from the pool directly and counts a
-// reference on the shared +0x58 block (the stencil shadow group); the PC
-// shares the pointer. The map is not bounds checked on the console.
+// NOTE: the console takes the topology from the pool directly. The map is
+// not bounds checked there.
 AglTopology* AglTopology::Clone(const AglTopology& source, MaterialCloneMap& materials)
 {
     AglTopology* topology = Create();
@@ -230,7 +230,9 @@ AglTopology* AglTopology::Clone(const AglTopology& source, MaterialCloneMap& mat
     topology->hash = source.hash;
     topology->name = source.name;
     topology->lodOwner = source.lodOwner;
-    topology->lod = source.lod;
+    topology->shadowGroup = source.shadowGroup;
+    if (topology->shadowGroup)
+        ++topology->shadowGroup->refCount;
 
     if (const AglOutline* outline = source.outline) {
         void* storage = ape::MemAlloc(sizeof(AglOutline));

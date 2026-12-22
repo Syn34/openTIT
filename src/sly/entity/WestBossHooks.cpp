@@ -1,18 +1,22 @@
-// openTIT - TODO stubs for the West boss hooks (see WestBossHooks.h).
+// openTIT - What the West boss asks of other systems (see WestBossHooks.h).
 #include "sly/entity/WestBossHooks.h"
 #include "sly/entity/PhysicalEntity.h"
 #include "sly/entity/Character.h"
 #include "sly/components/PhysicsComponent.h"
 #include "sly/physics/PhysicsWorld.h"
 
+#include <cmath>
+
 namespace sly {
 namespace entity {
 
-// TODO(character +0x180 slots 11/4: player control component)
 void CharacterSetDefaultControl(Entity* character, bool enabled)
 {
-    (void)character;
-    (void)enabled;
+    CharacterController* controller = static_cast<Character*>(character)->controller;
+    if (!controller)
+        return;
+    controller->SetOption(enabled);
+    controller->ResetState();
 }
 
 namespace {
@@ -59,11 +63,9 @@ Entity* SpawnBossProjectile(float speed, EntityDef* def, Entity* owner, const ap
     return SpawnProjectile(speed, def, owner, frame, direction, 0, target, nullptr, true);
 }
 
-// TODO(projectile entity +0x264)
 void ProjectileSetLifetime(Entity* projectile, float seconds)
 {
-    (void)projectile;
-    (void)seconds;
+    static_cast<PhysicalEntity*>(projectile)->lifetime = seconds;
 }
 
 void CharacterSwapForBossEnd(Entity* character, EntityDef* def)
@@ -75,13 +77,15 @@ void CharacterSwapForBossEnd(Entity* character, EntityDef* def)
         static_cast<components::PhysicsComponent*>(body)->SetMovementMode(components::kPhysMode_Air);
 }
 
-// TODO: the push velocity of StepPushPlayer (boss definition +0x2E8..+0x2F8),
-// then Character::Launch.
-void CharacterKnockAway(Entity* character, const ape::Vec3& from, float angle)
+void CharacterKnockAway(Entity* character, const ape::Matrix34& from, float angle, const WestBossPush& push)
 {
-    (void)character;
-    (void)from;
-    (void)angle;
+    const float level = std::cos(angle);
+    ape::Vec3 direction{from.zAxis.x * level, std::sin(angle), from.zAxis.z * level, 0.0f};
+    ape::Vec3Normalize(direction);
+    const float height = character->Position().y - from.translation.y;
+    const float speed = height >= push.highOffset ? push.highSpeed : push.lowSpeed;
+    static_cast<Character*>(character)->Launch(
+        ape::Vec3{direction.x * speed, direction.y * speed, direction.z * speed, 0.0f});
 }
 
 } // namespace entity

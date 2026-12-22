@@ -1,5 +1,8 @@
 // Queries of the convex primitives (hkpConvexShape defaults, hkpBoxShape,
 // hkpCapsuleShape); see hkConvexShape.h.
+#include "middleware/havok/hkSphereShape.h"
+#include "middleware/havok/hkMeshShapes.h"
+#include "middleware/havok/hkCollidable.h"
 #include "middleware/havok/hkConvexShape.h"
 #include "middleware/havok/hkForwarders.h"
 
@@ -67,7 +70,25 @@ const Vector4* BoxShape::getCollisionSpheres(Vector4* buffer) const
     return buffer;
 }
 
+void BoxShape::convertVertexIdsToVertices(const std::uint16_t* ids, int numIds, Vector4* verticesOut) const
+{
+    for (int i = 0; i < numIds; ++i) {
+        const int id = ids[i];
+        verticesOut[i] = {(id & 1) ? -m_halfExtents.x : m_halfExtents.x, (id & 2) ? -m_halfExtents.y : m_halfExtents.y,
+                          (id & 4) ? -m_halfExtents.z : m_halfExtents.z, 0.0f};
+        setVertexId(verticesOut[i], id);
+    }
+}
+
 // --- hkpCapsuleShape ----------------------------------------------------------------
+
+void CapsuleShape::convertVertexIdsToVertices(const std::uint16_t* ids, int numIds, Vector4* verticesOut) const
+{
+    for (int i = 0; i < numIds; ++i) {
+        verticesOut[i] = ids[i] == 0 ? m_vertexA : m_vertexB;
+        setVertexId(verticesOut[i], ids[i]);
+    }
+}
 
 // @func 0x008999A8 hkpCapsuleShape::getAabb
 void CapsuleShape::getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const
@@ -184,6 +205,21 @@ void ConvexVerticesShape::getSupportingVertex(const Vector4& direction, Vector4&
     setVertexId(supportingVertexOut, best);
 }
 
+// Unpacks the transposed blocks; each vertex carries its id for the collision agents.
+// @func 0x00A7C7E0 hkpConvexVerticesShape rotated-vertex unpacking (transposed blocks to points with ids)
+// @func 0x0089DA90 hkpConvexVerticesShape::getOriginalVertices
+void ConvexVerticesShape::getOriginalVertices(Array<Vector4>& verticesOut) const
+{
+    verticesOut.clear();
+    if (verticesOut.capacity() < m_numVertices)
+        verticesOut.reserve(ContainerHeapAllocator::s_alloc, m_numVertices, int(sizeof(Vector4)));
+    for (int i = 0; i < m_numVertices; ++i) {
+        Vector4 v = vertex(i);
+        setVertexId(v, i);
+        verticesOut.pushBack(v);
+    }
+}
+
 // @func 0x0089D7B8 hkpConvexVerticesShape::getCollisionSpheres
 const Vector4* ConvexVerticesShape::getCollisionSpheres(Vector4* buffer) const
 {
@@ -192,6 +228,52 @@ const Vector4* ConvexVerticesShape::getCollisionSpheres(Vector4* buffer) const
         buffer[i].w = m_radius;
     }
     return buffer;
+}
+
+// --- hkpSphereShape rays -----------------------------------------------------------------
+
+namespace {
+bool castRayAtOriginSphere(const Vector4& from, const Vector4& to, float radius, ShapeRayCastOutput& output)
+{
+    const Vector4 dir = to - from;
+    const float lengthSquared = dir.lengthSquared3();
+    if (lengthSquared <= 0.0f)
+        return false;
+    // Measured from the point of the line nearest to the centre, which keeps the
+    // precision of rays that start far away.
+    const float nearest = -from.dot3(dir) / lengthSquared;
+    const Vector4 closest = from + dir * nearest;
+    const float inside = radius * radius - closest.lengthSquared3();
+    if (inside <= 0.0f)
+        return false;
+    const float fraction = nearest - std::sqrt(inside / lengthSquared);
+    if (fraction < 0.0f || fraction >= output.hitFraction)
+        return false;
+    output.normal = (from + dir * fraction) * (1.0f / radius);
+    output.normal.w = 0.0f;
+    output.hitFraction = fraction;
+    output.setKey(kInvalidShapeKey);
+    return true;
+}
+} // namespace
+
+bool SphereShape::castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const
+{
+    const float* a = input.m_from.v;
+    const float* b = input.m_to.v;
+    return castRayAtOriginSphere(Vector4{a[0], a[1], a[2], 0.0f}, Vector4{b[0], b[1], b[2], 0.0f}, m_radius, output);
+}
+
+// @func 0x0089FFC0 hkpSphereShape::castRayBundle
+int SphereShape::castRayBundle(const ShapeRayBundleCastInput& input, ShapeRayBundleCastOutput& output,
+                               int activeMask) const
+{
+    int hits = 0;
+    for (int i = 0; i < 4; ++i) {
+        if ((activeMask & (1 << i)) && castRayAtOriginSphere(input.from[i], input.to[i], m_radius, output.outputs[i]))
+            hits |= 1 << i;
+    }
+    return hits;
 }
 
 } // namespace hk

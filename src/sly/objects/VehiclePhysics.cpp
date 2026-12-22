@@ -398,22 +398,33 @@ uint32_t BodyCollisionLayer(const PhysicsBody* body) { return entity::RigidBodyF
 void ContactDisable(const void* event) { entity::ContactEventDisable(event); }
 void ContactScaleResponse(const void* event, PhysicsBody* body, const ape::Vec4& factor)
 {
-    (void)event; (void)body; (void)factor;
+    auto* point = static_cast<physics::ContactPointEvent*>(const_cast<void*>(event));
+    if (!point)
+        return;
+    // NOTE: the PC response is linear and uses the x factor for every axis.
+    for (int i = 0; i < 2; ++i)
+        if (Raw(body) == static_cast<physics::WorldObject*>(point->bodies[i]))
+            point->invMassScale[i] = factor.x;
 }
 
 PhysicsBody* AddedContactBody(const void* event, int index) { return ContactBody(event, index); }
 uint32_t AddedContactLayer(const void* event, int index) { return BodyCollisionLayer(ContactBody(event, index)); }
-ape::Vec3 AddedContactPosition(const void* event) { (void)event; return {0.0f, 0.0f, 0.0f, 0.0f}; }
+ape::Vec3 AddedContactPosition(const void* event) { return entity::ContactEventPosition(event); }
 ape::Vec3 AddedContactNormal(const void* event) { return entity::ContactEventNormal(event); }
 float AddedContactProjectedVelocity(const void* event) { return entity::ContactEventProjectedVelocity(event); }
 bool AddedContactWord08(const void* event) { (void)event; return false; }
 void AddedContactReject(const void* event) { entity::ContactEventDisable(event); }
-bool AddedContactRejected(const void* event) { (void)event; return false; }
+bool AddedContactRejected(const void* event) { return entity::ContactEventIsDisabled(event); }
 bool ContactRemovedNormal(const void* event, const PhysicsBody* from, ape::Vec3& normal)
 {
-    (void)event; (void)from;
+    const auto* point = static_cast<const physics::ContactPointEvent*>(event);
     normal = {0.0f, 0.0f, 0.0f, 0.0f};
-    return false;
+    if (!point)
+        return false;
+    // The event's normal runs from body 1 to body 0.
+    const float sign = Raw(from) == static_cast<const physics::WorldObject*>(point->bodies[0]) ? -1.0f : 1.0f;
+    normal = {point->normal.x * sign, point->normal.y * sign, point->normal.z * sign, 0.0f};
+    return true;
 }
 
 entity::Entity* BodyOwnerEntity(const PhysicsBody* body)

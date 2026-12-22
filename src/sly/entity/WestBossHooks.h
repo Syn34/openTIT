@@ -1,6 +1,5 @@
-// openTIT - Calls from the West boss (WestBoss.h) into systems that are not
-// ported yet. TODO stubs live in WestBossHooks.cpp; each names the console
-// function or field.
+// openTIT - Calls from the West boss (WestBoss.h) into other systems; each
+// names the console function or field.
 #pragma once
 
 #include "ape/math/ApeMath.h"
@@ -35,9 +34,16 @@ void ProjectileSetLifetime(Entity* projectile, float seconds);
 // Swaps the player character to definition `def` (0x00124D58) and puts it
 // in state 1 of layer 0 with its body (slot 16) in mode 2 (0x00261328).
 void CharacterSwapForBossEnd(Entity* character, EntityDef* def);
-// Throws the character away from `from` (slot 20 frame, 0x0012BCA8) at
+// Launch speeds of the furnace push (boss definition +0x2F0..+0x2F8): a
+// character standing `highOffset` or more above the furnace gets the second.
+struct WestBossPush {
+    float lowSpeed = 0.0f;
+    float highOffset = 0.0f;
+    float highSpeed = 0.0f;
+};
+// Throws the character along the forward axis of `from` (0x0012BCA8) at
 // `angle` radians above the ground.
-void CharacterKnockAway(Entity* character, const ape::Vec3& from, float angle);
+void CharacterKnockAway(Entity* character, const ape::Matrix34& from, float angle, const WestBossPush& push);
 
 } // namespace entity
 } // namespace sly

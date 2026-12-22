@@ -141,4 +141,30 @@ void DefaultAnimationControl::getExtractedMotionDeltaReferenceFrame(float deltaT
                                                                 cropStartAmount, cropEndAmount);
 }
 
+// @func 0x00A42508 ExtractedMotionAdjust::apply (frame change of extracted motion)
+void ExtractedMotionAdjust::apply(const QsTransform& in, QsTransform& out) const
+{
+    const Vector4& t = frame.translation;
+    const Vector4& s = frame.scale;
+    out.translation = {t.x + s.x * in.translation.x, t.y + s.y * in.translation.y,
+                       t.z + s.z * in.translation.z, t.w + s.w * in.translation.w};
+    const Vector4& q = frame.rotation.vec;
+    const Vector4& r = in.rotation.vec;
+    const Vector4 xyz = r * q.w + q * r.w + q.cross(r);
+    out.rotation.vec = {xyz.x, xyz.y, xyz.z, q.w * r.w - q.dot3(r)};
+    out.scale = in.scale;
+}
+
+// @func 0x00A4C538 hkaDefaultAnimationControl::getExtractedMotionDeltaReferenceFrame
+void DefaultAnimationControl::getExtractedMotionDeltaReferenceFrameCropped(float deltaTime,
+                                                                           QsTransform& deltaMotionOut) const
+{
+    QsTransform delta;
+    getExtractedMotionDeltaReferenceFrame(deltaTime, delta, m_cropStartAmountLocalTime, m_cropEndAmountLocalTime);
+    if (m_overrideBinding && m_overrideBinding->motionAdjust)
+        m_overrideBinding->motionAdjust->apply(delta, deltaMotionOut);
+    else
+        deltaMotionOut = delta;
+}
+
 } // namespace hk

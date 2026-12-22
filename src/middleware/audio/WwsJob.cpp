@@ -15,11 +15,15 @@ WorkloadInfo QueryWorkload(SpursHost* /*spurs*/, int32_t /*workloadId*/) {
     return WorkloadInfo{false, false};
 }
 
-// SPU policy module image and its size rounded up to 128 bytes (0x0071A1F4 / 0x0071A200).
+// SPU policy module image and its size rounded up to 128 bytes.
 // NOTE: the image lives in the PS3 executable (0x00F02100, 0x2FD0 bytes); the port has no
 // SPU code to load, so it is only an identifying pointer.
 const uint8_t kPolicyModuleImage[16] = {};
-constexpr uint32_t kPolicyModuleBytes = (0x2FD0 + 0x7F) & ~0x7Fu;
+
+// @func 0x0071A1F4 PolicyModuleImage
+const uint8_t* PolicyModuleImage() { return kPolicyModuleImage; }
+// @func 0x0071A200 PolicyModuleSize
+uint32_t PolicyModuleSize() { return (0x2FD0 + 0x7F) & ~0x7Fu; }
 
 void SpinWait() { std::this_thread::yield(); }
 
@@ -152,8 +156,8 @@ void JobManager::ResetListCursors(int index) {
 void JobManager::Init(JobSharedBlock* shared, const char* name) {
     shared_0 = shared;
     std::memset(shared, 0, sizeof(JobSharedBlock));
-    shared->policyModule_0 = kPolicyModuleImage;
-    shared->policyModuleSize_4 = kPolicyModuleBytes;
+    shared->policyModule_0 = PolicyModuleImage();
+    shared->policyModuleSize_4 = PolicyModuleSize();
     shared->activeList_8 = 0;
     shared->field_C = 0;
     for (int i = 0; i < 4; ++i) {
@@ -252,7 +256,7 @@ void JobManager::RemoveJobList(int index, JobList* list) {
     ResetListCursors(index);
 }
 
-// @func 0x00719774 JobManager::SetReadyCount
+// TODO(0x00719774 JobManager::SetReadyCount)
 void JobManager::SetReadyCount(uint32_t /*count*/) {
     // cellSpursReadyCountStore(spurs, workload, count): nothing to wake in the port.
 }

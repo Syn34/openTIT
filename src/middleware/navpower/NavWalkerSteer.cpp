@@ -163,10 +163,9 @@ Vec3 WalkerBehavior::FlockingAcceleration(const SteeringObstacleList& obstacles)
         const float weight = std::clamp(distance / reach, 0.0f, 1.0f);
         sum = Plus(sum, Times(d, weight * tune.flockAcc_24 / distance));
         ++mates;
-        if (g_drawFlockingLines) {
+        if (api::System().parts_8->Movers()->featureFlags_20[api::kDrawFlocking]) {
             const Vec3 line[2] = {Position(), o.body_24->position_10};
-            const float* c = g_walkerSettings.cornerColour_64;  // NOTE: the same colour slot as the corner box
-            debugdraw::DrawLines(agent.space_0->toWorld_3C, line, 2, {c[0], c[1], c[2], c[3]});
+            debugdraw::DrawLines(agent.space_0->toWorld_3C, line, 2, g_walkerSettings.cornerColour_64);
         }
     }
     if (mates <= 0) return small::g_defaultVector;
@@ -539,7 +538,7 @@ float g_circleRadialGain = 1.0f;
 
 // @func 0x006969F8 WalkerBehavior::CircularApproachAcceleration
 Vec3 WalkerBehavior::CircularApproachAcceleration() {
-    Vec3 out = small::GetDefaultVector();
+    Vec3 out = small::g_defaultVector;
     BehaviourAgent& agent = *agent_4;
     const replay::MoverTune& tune = *agent.tune_4;
     if (!tune.useCircularApproach_B4) return out;
@@ -802,22 +801,13 @@ namespace navpower::r23 {
 extern uint8_t g_brakeWhenArriving;  // NavWalker.cpp
 
 namespace {
-// The steering terms of one walker step, as kept for debugging (buffer_264, 0x78 bytes):
-// each term in world space, then the walker's velocity.
-struct SteeringDebugRecord {
-    Vec3 avoidance, repulsion, dodge, flocking, pathFollowing, circling, arrival, braking, following;
-    Vec3 velocity;
-};
-static_assert(sizeof(SteeringDebugRecord) == 0x78, "SteeringDebugRecord layout");
-constexpr uint32_t kRecordSteeringFlag = 0x00020000u;  // mover field_2B4: keep the steering terms
-
 bool IsZero3(const Vec3& v) { return v.x == 0.0f && v.y == 0.0f && v.z == 0.0f; }
 
 // The leader's velocity a follower blends in: three quarters of its scaled velocity.
 Vec3 LeaderDrift(const navpower::Mover& mover) {
-    if (!mover.leader_2A0 || !mover.leader_2A0->object_0) return small::GetDefaultVector();
+    if (!mover.leader_2A0 || !mover.leader_2A0->object_0) return small::g_defaultVector;
     // NOTE: the reference block holds the leader mover (as elsewhere in the port).
-    const auto& leader = *reinterpret_cast<const navpower::Mover*>(mover.leader_2A0->object_0);
+    const auto& leader = *static_cast<const navpower::Mover*>(mover.leader_2A0->object_0);
     return Times(leader.velocity_440, leader.slowTime_2BC * 0.75f);
 }
 }  // namespace
@@ -845,7 +835,7 @@ void WalkerBehavior::PrepareStep(float dt) {
     RefreshSteeringTarget(0.0f);  // NOTE: the original passes an unset clearance here
 
     // A fast mover with nobody close ahead in the direction of its target restarts from rest.
-    if (mover.speed_2D8 > 2.0f) {
+    if (mover.stayTime_2D8 > 2.0f) {
         const Vec3 here = small3::TransformPoint(toLocal, Position());
         const float dx = field_30.x - here.x, dy = field_30.y - here.y;
         const float reach = tune.radius_8.radius + tune.radius_8.outerCushion + tune.radius_8.innerCushion;
@@ -857,7 +847,7 @@ void WalkerBehavior::PrepareStep(float dt) {
             const float other = o.radii_18[0] + o.radii_18[1] + o.radii_18[2];
             crowded = reach + other + reach * 0.5f > std::sqrt(ox * ox + oy * oy);
         }
-        if (!crowded) mover.speed_2D8 = 0.0f;
+        if (!crowded) mover.stayTime_2D8 = 0.0f;
     }
 
     // Reciprocal velocity obstacles: the headings blocked by the nearby bodies.
@@ -928,7 +918,7 @@ void WalkerBehavior::PrepareStep(float dt) {
             arrival = ArrivalBraking(dt, flag_2C);
             if (!keepingOffset) pathFollowing = PathFollowingAcceleration(dt, flag_2C, !IsZero3(arrival), cannotStop);
         }
-        if (cannotStop) braking = reinterpret_cast<const BrakingBody*>(this)->BrakingAcceleration(dt);
+        if (cannotStop) braking = BrakingAcceleration(dt);
         following = Plus(following, mover.externalForce_2CC);
         if (followActive) {
             // While the follow weight counts down, the path counts for less.
@@ -942,7 +932,7 @@ void WalkerBehavior::PrepareStep(float dt) {
             flocking = FlockingAcceleration(obstacles);
         }
         repulsion = RepulsionAcceleration(obstacles, false, &dodge);
-        if (!g_brakeWhenArriving) braking = reinterpret_cast<const BrakingBody*>(this)->BrakingAcceleration(dt);
+        if (!g_brakeWhenArriving) braking = BrakingAcceleration(dt);
         if (followActive) following = Plus(following, LeaderDrift(mover));
     }
 
@@ -973,9 +963,9 @@ void WalkerBehavior::PrepareStep(float dt) {
     total = Plus(total, following);
     field_20 = RotateByRows(toWorld, total);
 
-    if (mover.field_2B4 & kRecordSteeringFlag) {
-        if (buffer_264) r8::Memory().Free(buffer_264);
-        auto* record = static_cast<SteeringDebugRecord*>(r8::Memory().Allocate(sizeof(SteeringDebugRecord), g_behaviourCategory));
+    if (mover.debugFlags_2B4 & kDebugWalkerSteering) {
+        if (steering_264) r8::Memory().Free(steering_264);
+        auto* record = static_cast<WalkerSteeringRecord*>(r8::Memory().Allocate(sizeof(WalkerSteeringRecord), g_behaviourCategory));
         record->avoidance = RotateByRows(toWorld, avoidance);
         record->repulsion = RotateByRows(toWorld, repulsion);
         record->dodge = RotateByRows(toWorld, dodge);
@@ -986,7 +976,7 @@ void WalkerBehavior::PrepareStep(float dt) {
         record->braking = RotateByRows(toWorld, braking);
         record->following = RotateByRows(toWorld, following);
         record->velocity = velocity_14;
-        buffer_264 = record;
+        steering_264 = record;
     }
 
     UpdateArrival(flag_2C, cannotStop);

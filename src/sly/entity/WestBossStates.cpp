@@ -737,7 +737,9 @@ void WestBossEntity::StepPushPlayer()
             const float dy = at.y - furnace.y;
             const float dz = at.z - furnace.z;
             if (dz * dz + dx * dx + dy * dy < bossDef->pushRadius * bossDef->pushRadius)
-                CharacterKnockAway(player, furnace, bossDef->pushAngle);
+                CharacterKnockAway(player,
+                                   nearest >= 0 ? furnaces[nearest].point->GetWorld() : ape::world::kWorldIdentity,
+                                   bossDef->pushAngle, {bossDef->field_2F0, bossDef->field_2F4, bossDef->field_2F8});
         }
         if (animScript) {
             const uint8_t* data = StepData();

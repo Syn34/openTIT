@@ -98,4 +98,13 @@ struct ListHead {
     uint32_t count = 0;
 };
 
+// Debug switches read outside their own translation unit (defined in NavStaticTUs.cpp).
+namespace planner {
+extern bool gDrawIslands, gDrawRefCount, gDrawObstacleLists, gDrawAreaPointers;
+extern bool gPrintIslandGraph, gPrintIslandStats, gDrawSearchCache;
+}
+namespace replay { extern bool gWarnOnDivergence; }
+namespace client_motion { extern bool gDrawNextCorners, gDrawFollowerData; }
+namespace mover_manager { extern bool gDrawMoverIds; }
+
 }  // namespace navpower

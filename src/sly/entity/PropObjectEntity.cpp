@@ -50,8 +50,6 @@ void ReleaseBody(void* body)
 {
     if (RigidBodyInWorld(body))
         RigidBodyRemoveFromWorld(body);
-    for (int i = 0; i < RigidBodyConstraintCount(body); ++i)
-        HavokRelease(RigidBodyConstraint(body, i));
     RigidBodyClearUserProperties(body);
     HavokRelease(body);
 }
@@ -187,8 +185,8 @@ PropObjectEntity::~PropObjectEntity()
         ape::MemFree(alphaBuffer);
 }
 
-// @func 0x007473A0 PropObjectEntity::GetRenderObject
-ape::world::ApeObj* PropObjectEntity::GetRenderObject() { return static_cast<ape::world::ApeObj*>(body); }
+// @func 0x007473A0 PropObjectEntity::GetRigidBody
+void* PropObjectEntity::GetRigidBody() { return body; }
 
 // @func 0x00747064 PropObjectDef::DefSlot6
 uint32_t PropObjectDef::DefSlot6() const

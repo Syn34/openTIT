@@ -1,5 +1,23 @@
-// openTIT - Component hooks (stubs).
+// openTIT - Calls of the component code into other systems (see ComponentHooks.h).
 #include "sly/components/ComponentHooks.h"
+#include "agl/AglResources.h"
+#include "agl/AglTexture.h"
+#include "ape/world/ApeDefTypes.h"
+#include "ape/world/ApeRenderNode.h"
+#include "sly/components/ShootingComponent.h"
+#include "sly/entity/ActorEntities.h"
+#include "sly/entity/ActorVariants.h"
+#include "sly/entity/Character.h"
+#include "sly/entity/PhysicalEntity.h"
+#include "sly/entity/PhysicsHooks.h"
+#include "sly/entity/PropEntities.h"
+#include "sly/game/AppRuntime.h"
+#include "sly/game/goals/Goal.h"
+#include "sly/game/goals/JobManager.h"
+#include "sly/objects/HoverVehicle.h"
+#include "sly/objects/SimpleWheeledVehicle.h"
+#include "sly/objects/TypewriterLabel.h"
+#include "sly/objects/WheeledVehicle.h"
 #include "ape/world/ApeProcAnim.h"
 #include "sly/components/Binocucom.h"
 #include "sly/components/WeaponComponent.h"
@@ -18,6 +36,7 @@
 #include "sly/anim/AnimController.h"
 
 #include "sly/entity/Entity.h"
+#include "sly/entity/PhysicsHooks.h"
 #include "sly/entity/PropEntities.h"
 #include "sly/entity/MiscEntities.h"
 #include "sly/entity/PhysicalEntity.h"
@@ -33,6 +52,9 @@
 #include "ape/world/ApeDrawObject.h"
 #include "ape/world/ApeInstances.h"
 #include "agl/AglResources.h"
+#include "agl/AglTexture.h"
+#include "agl/AglResources.h"
+#include "agl/AglTexture.h"
 #include "ape/world/ApeDefTypes.h"
 #include "ape/world/ApeWorldHooks.h"
 #include "ape/sys/ApeCallBuffer.h"
@@ -41,8 +63,7 @@
 namespace sly {
 namespace components {
 
-// TODO(0x00F65CA0 game world +0x1281D4): the level physics world is not ported.
-void* LevelPhysicsWorld() { return nullptr; }
+void* LevelPhysicsWorld() { return physics::CurrentWorld(); }
 
 
 // The ControlAI component of a buddy is fed by its PlayerAI (0x000250A0).
@@ -124,24 +145,27 @@ void QueueMaterialOverrideDraw(ape::world::ApeObj* object, agl::AglMaterial* mat
         child = next;
     }
 }
-void MaterialRelease(void*) {}
+void MaterialRelease(void* material) { static_cast<agl::AglMaterial*>(material)->Release(); }
 
-// TODO(slot 24 / gadget +0xF4)
 ape::ApeAnimScriptInstance* EntityStartScript(entity::Entity* entity, ape::ApeAnimScript* script)
 {
     return entity ? entity->StartScript(script, 0, true) : nullptr;
 }
-void EntitySetBusy(entity::Entity*, bool) {}
-// NOTE: world objects and script object references are separate classes in the port.
-ape::ApeRefCounted* EntityScriptObject(entity::Entity*) { return nullptr; }
-// NOTE: the pickup entity class is not ported; nothing is delayed.
-bool PickupDelayCollection(entity::Entity*, float) { return false; }
+void EntitySetBusy(entity::Entity* entity, bool busy) { entity->SetBusyFlag(busy); }
+ape::ApeRefCounted* EntityScriptObject(entity::Entity* entity) { return entity ? entity->object : nullptr; }
+bool PickupDelayCollection(entity::Entity* pickup, float seconds)
+{
+    auto* item = static_cast<entity::TargetableCLinked*>(pickup);
+    item->field_24C = seconds;
+    item->targetFlags = seconds > 0.0f ? uint16_t(item->targetFlags | 0x40u) : uint16_t(item->targetFlags & ~0x40u);
+    item->linkedFlags |= entity::TargetableCLinked::kLinked_Dropped;
+    return item->LinkedDef()->field_1B4 != 0;
+}
 uint32_t GadgetMode(entity::EntityComponent* gadget)
 {
     return gadget ? static_cast<BinocucomComponent*>(gadget)->Mode() : 0;
 }
 
-// TODO(0x0048FA54 / 0x0048F298 listener groups, render object +0x2C)
 void ListenerJoinGroup(GameEventListener* listener, uint32_t group)
 {
     RegisterListener(listener, group, false);
@@ -150,11 +174,27 @@ void ListenerLeaveGroups(GameEventListener* listener)
 {
     UnregisterListener(listener, false);
 }
-void EntitySetRenderLayer(entity::Entity*, uint32_t) {}
+// The layer of the entity's rigid body.
+void EntitySetRenderLayer(entity::Entity* entity, uint32_t layer)
+{
+    if (void* body = entity->GetRigidBody())
+        entity::RigidBodySetCollisionLayer(body, layer);
+}
 
-// TODO(0x005801A0 / 0x005A05E8 / ApeLocatorSet::Find): geometry instancing.
-ape::world::ApeObj* MarkerGeometry(uint32_t) { return nullptr; }
-void* EntityFindLocator(entity::Entity*, uint32_t) { return nullptr; }
+ape::world::ApeObj* MarkerGeometry(uint32_t geomName)
+{
+    if (ape::world::ApeObj* placed = ape::world::FindGeomInstance(geomName)) {
+        placed->SetVisible(true, true);
+        return placed->Clone(7);
+    }
+    ape::world::ApeDef* def = ape::world::FindDef(geomName, ape::world::kObjType_GeomDef);
+    return def ? ape::world::CreateGeomInstance(def, false) : nullptr;
+}
+void* EntityFindLocator(entity::Entity* entity, uint32_t name)
+{
+    ape::world::ApeDef* def = entity->object ? entity->object->GetDef() : nullptr;
+    return def && def->m_locators ? def->m_locators->Find(name) : nullptr;
+}
 
 // The parser lives with the AI component (sly/levels/ai/AIBossGrizz.cpp).
 entity::ComponentDesc* ParseBossGrizzComponentDescHook(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
@@ -193,16 +233,19 @@ entity::Entity* SpawnWeaponProjectile(float speed, entity::EntityDef* def, entit
 {
     return entity::SpawnProjectile(speed, def, owner, transform, velocity, 0, nullptr, &target, false);
 }
-// TODO(0x00F8F154): the level's point instance list is not ported.
-void* FindPointInstance(uint32_t) { return nullptr; }
-const ape::Matrix34& PointInstanceTransform(void*)
+void* FindPointInstance(uint32_t name)
 {
-    static const ape::Matrix34 kIdentity{};
-    return kIdentity;
+    return ape::world::FindObject(name, ape::world::kObjType_PointInstance);
 }
-// TODO(0x001CF620 / 0x001CF690): turret entity aiming (other range).
-void TurretAimAt(entity::Entity*, const ape::Vec3&) {}
-bool TurretIsAimed(entity::Entity*) { return true; }
+const ape::Matrix34& PointInstanceTransform(void* point)
+{
+    return static_cast<ape::world::ApeObj*>(point)->GetWorld();
+}
+void TurretAimAt(entity::Entity* turret, const ape::Vec3& point)
+{
+    static_cast<entity::SoundActorB17270*>(turret)->AimAt(point);
+}
+bool TurretIsAimed(entity::Entity* turret) { return static_cast<const entity::SoundActorB17270*>(turret)->IsAimed(); }
 
 namespace {
 constexpr uint32_t kProp_OwnerType = 0xA734004Du;     // "OwnerType"
@@ -238,8 +281,7 @@ void ReleaseInteractionBody(void* object)
     body->RemoveReference();
 }
 
-// TODO(Havok contact events): the buoyancy listener never receives events.
-void* ContactRemovedEventBody(const void*, int) { return nullptr; }
+void* ContactRemovedEventBody(const void* event, int index) { return entity::ContactEventBody(event, index); }
 void RigidBodySetPositionAndRotation(void* object, const ape::Vec3& position, const ape::Vec4& rotation)
 {
     auto* body = object ? static_cast<physics::WorldObject*>(object)->AsBody() : nullptr;
@@ -251,8 +293,12 @@ void RenderNodeAnimate(float dt, void* renderNode, ape::Matrix34& out)
 {
     ape::world::AnimateProcAnim(*static_cast<ape::world::ApeRenderNode*>(renderNode), dt, out);
 }
-// TODO(0x007EE08C on +0x19B)
-void RigidBodySetHalf19B(void*, float) {}
+// The body's maximum angular velocity.
+void RigidBodySetHalf19B(void* object, float value)
+{
+    if (auto* body = object ? static_cast<physics::WorldObject*>(object)->AsBody() : nullptr)
+        body->SetMaxAngularVelocity(value);
+}
 float RigidEntityMass(entity::Entity* entity)
 {
     return static_cast<entity::TargetableCBase*>(entity)->Mass();
@@ -261,15 +307,24 @@ void RigidEntitySetMass(entity::Entity* entity, float mass)
 {
     static_cast<entity::TargetableCBase*>(entity)->SetMass(mass);
 }
-// TODO(physics world gravity, game world +0x1281D4)
-ape::Vec3 PhysicsWorldGravity() { return {0.0f, -9.81f, 0.0f, 0.0f}; }
-// TODO(Havok rigid body +0x1FE)
+ape::Vec3 PhysicsWorldGravity()
+{
+    const physics::World* world = physics::CurrentWorld();
+    return {0.0f, world ? world->Gravity() : -9.81f, 0.0f, 0.0f};
+}
+// NOTE: a halfword inside Havok's motion state the PC body does not have.
 void RigidBodyClearHalf1FE(void*) {}
-// TODO(0x0057BE98 render node bounds byte +0x1C)
-void RenderNodeBoundsSetFlag20(ape::world::ApeObj*) {}
+void RenderNodeBoundsSetFlag20(ape::world::ApeObj* object)
+{
+    if (ape::world::ApeRenderNode* node = object->GetRenderNode())
+        ape::world::GetRenderNodeBounds(node)->flags1C |= 0x20;
+}
 
-// TODO(entity class with type bit 2, word +0x18C)
-void EntityTypeBit2MarkFloating(entity::Entity*) {}
+// The actor's keyframed bodies are left alone from then on.
+void EntityTypeBit2MarkFloating(entity::Entity* entity)
+{
+    static_cast<entity::ActorEntity*>(entity)->field_18C |= int32_t(0x80000000u);
+}
 
 // The physics component (type 0, entity slot 16; sly/components/PhysicsComponent).
 namespace {
@@ -307,7 +362,6 @@ ape::Vec3 PhysicsComponentUp(entity::EntityComponent* physics)
     return physics ? AsPhysics(physics)->CollisionSize() : ape::Vec3{0.0f, 1.0f, 0.0f, 0.0f};
 }
 
-// TODO(radar component 0x18, byte +0x922)
 void RadarRequestRefresh(entity::EntityComponent* radar)
 {
     if (radar)
@@ -322,24 +376,49 @@ void RadarGuideHide(entity::Entity* guide)
     static_cast<entity::ScriptedObjectB193C8*>(guide)->SetGuideAlpha(0, false);
     guide->SetTimeScale(kHiddenTimeScale, true);
 }
-// TODO(0x0106C3B4): the HUD byte is not modelled.
-bool HudCoinCounterLocked() { return false; }
+bool HudCoinCounterLocked() { return hud::TextOverride().active; }
 bool ListenerHitLocked(const entity::EntityListener* listener)
 {
     const auto* controller = dynamic_cast<const levels::ai::AIController*>(listener);
     return controller && (controller->flags1 & levels::ai::AIController::kF1_HitLocked);
 }
-// TODO(controller components): the radar button state is not wired.
-bool RadarButtonHeld(entity::Entity*, bool*) { return false; }
+// The input of whoever controls the owner: the radar action (24) of a
+// character, action 0 of a hovering vehicle, 24 of a wheeled one and 10 of a
+// simple wheeled one.
+bool RadarButtonHeld(entity::Entity* owner, bool* held)
+{
+    entity::EntityComponent* source = nullptr;
+    uint32_t action = 24;
+    if (owner->typeBits[0] & 0x8u)
+        source = static_cast<entity::Character*>(owner)->field_17C;
+    else if (owner->typeBits[2] & 0x800u)
+        source = static_cast<objects::WheeledVehicle*>(owner)->controller;
+    else if (owner->typeBits[2] & 0x2000u) {
+        source = static_cast<objects::SimpleWheeledVehicle*>(owner)->controller;
+        action = 10;
+    } else if (owner->typeBits[2] & 0x1000u) {
+        source = static_cast<objects::HoverVehicle*>(owner)->controller;
+        action = 0;
+    }
+    const auto* input = source ? static_cast<const ControlComponent::Input*>(source->DataBlockB()) : nullptr;
+    if (!input)
+        return false;
+    *held = input->WentDown(action);
+    return true;
+}
 int16_t* ProfileRadarActivations(uint8_t profile)
 {
     return &game::ProfileProgress(profile).radarActivations;
 }
 float HudTreasureTextTime() { return g_goalTickerDisplayTime; }
-// TODO(job manager +0x40 object)
-void* SafeSourceEntity(const void*) { return nullptr; }
-// TODO(AglMesh parts / materials are not modelled)
-void GeomMarkMaterialsTinted(ape::world::ApeObj*) {}
+void* SafeSourceEntity(const void* source)
+{
+    return source ? static_cast<const entity::InteractionComponent*>(source)->owner : nullptr;
+}
+void GeomMarkMaterialsTinted(ape::world::ApeObj* geometry)
+{
+    MarkGeomMaterials(geometry, agl::AglMaterial::kFlag_08);
+}
 void NamedHudColor(uint32_t name, const uint8_t fallback[4], uint8_t out[4])
 {
     const ape::xml::Color8 color =
@@ -350,17 +429,38 @@ void NamedHudColor(uint32_t name, const uint8_t fallback[4], uint8_t out[4])
     out[3] = color.a;
 }
 uint32_t RadarSafeMarkerDef() { return g_entityMarkerSafeDef.Get(); }
-// TODO(GUI type 100 +0x10C)
-void SubtitleTextHold(ape::ApeGuiObject*, bool) {}
-ape::ApeRefCounted* WorldObjectScriptRef(ape::world::ApeObj*) { return nullptr; }
-// TODO(projectile entity word +0x190)
-bool ProjectileFinished(const entity::Entity*) { return false; }
-// TODO(component 0x25 state machine)
-int PlayerComponent25State(entity::Entity*) { return -1; }
-// TODO(entity class with type bit 45, word +0x1D4)
-void OwnerSetStepCount(entity::Entity*, int32_t) {}
-// TODO(0x00F64C20 target list)
-bool BinocucomHasInFullView(const entity::Entity*) { return false; }
+void SubtitleTextHold(ape::ApeGuiObject* text, bool hold)
+{
+    auto* label = static_cast<objects::TypewriterLabel*>(text);
+    if (hold)
+        ++label->paused;
+    else if (label->paused > 0)
+        --label->paused;
+}
+ape::ApeRefCounted* WorldObjectScriptRef(ape::world::ApeObj* object) { return object; }
+bool ProjectileFinished(const entity::Entity* projectile)
+{
+    return static_cast<const entity::PhysicalEntity*>(projectile)->physState == entity::PhysicalEntity::kPhys_InWorld;
+}
+int PlayerComponent25State(entity::Entity* player)
+{
+    auto* shooting = static_cast<ShootingComponent*>(player->GetComponent(0x25));
+    return shooting ? int(shooting->aim.GetState(0)) : -1;
+}
+void OwnerSetStepCount(entity::Entity* owner, int32_t count) { static_cast<entity::ActorGroup*>(owner)->field_1D4 = count; }
+// The tracked goal's markers name what the binocucom looks for.
+bool BinocucomHasInFullView(const entity::Entity* entity)
+{
+    game::JobManager* jobs = game::GetJobManager();
+    if (!jobs || !jobs->trackedGoal)
+        return false;
+    goals::GoalMarkerList list;
+    jobs->trackedGoal->CollectMarkers(&list);
+    for (uint32_t i = 0; i < list.markers.Count(); ++i)
+        if (list.markers[i].entity == entity && (list.markers[i].flags74 >> 24) != 0)
+            return true;
+    return false;
+}
 camera::BinocucomCameraMode* CreateBinocucomCameraMode(entity::Entity* camera, entity::Entity* player,
                                                        ape::world::ApeObj* viewPoint)
 {
@@ -380,19 +480,16 @@ void QueueObjectDraw(ape::world::ApeObj* object)
     if (object)
         ape::world::DrawObjectCallback(static_cast<ape::world::ApeRenderObj*>(object));
 }
-// TODO(frame capture): the presented frame is not copied anywhere yet.
-void RequestFrameCapture(agl::AglTexture*) {}
+void RequestFrameCapture(agl::AglTexture* target) { AppRequestFrameCapture(1, &target->image); }
 
 } // namespace components
 } // namespace sly
 
 namespace sly {
 namespace components {
-// TODO(0x006C0340 / 0x006C1FC0 NavPower path points)
 float NavAgentPathLength(void* agent)
 {
-    (void)agent;
-    return 0.0f;
+    return levels::ai::NavAgentPathLength(static_cast<levels::ai::NavAgent*>(agent));
 }
 // The radar's guides are the path guide entities (ScriptedObjectB193C8).
 void RadarGuideSetAnchor(entity::Entity* guide, const ape::Matrix34& frame)
@@ -401,8 +498,7 @@ void RadarGuideSetAnchor(entity::Entity* guide, const ape::Matrix34& frame)
 }
 void RadarGuideSetAlpha(entity::Entity* guide, uint8_t alpha)
 {
-    (void)guide;
-    (void)alpha;
+    static_cast<entity::ScriptedObjectB193C8*>(guide)->SetGuideAlpha(alpha, false);
 }
 } // namespace components
 } // namespace sly
@@ -464,23 +560,19 @@ const camera::ShoulderSettings* CharacterShoulderSettings(const entity::Entity* 
         return nullptr;
     return &static_cast<const entity::CharacterDef*>(character->def)->shoulder.settings;
 }
-// NOTE: stands in for the group of the object entity slot 36 returns; the
-// weapon component uses the render id for the same purpose.
 uint32_t ShooterCollisionGroup(entity::Entity* shooter)
 {
-    return shooter ? shooter->GetRenderId() : 0;
+    void* body = shooter ? shooter->GetRigidBody() : nullptr;
+    return body ? entity::RigidBodyFilterInfo(body) >> 16 : 0;
 }
-// TODO(slot 30 of the AI object at entity +0xF4): any entity with a listener
-// counts.
 bool CountsAsCrackShotKill(entity::Entity* target)
 {
-    return target && target->listener != nullptr;
+    auto* controller = target ? dynamic_cast<levels::ai::AIController*>(target->listener) : nullptr;
+    return controller && controller->IsListedActive();
 }
-// TODO(type bit 5 entities, half-word +0x1B0 bit 7): class not identified.
 bool EntityShootingIgnored(const entity::Entity* entity)
 {
-    (void)entity;
-    return false;
+    return (static_cast<const entity::TargetableCBase*>(entity)->targetFlags & 0x80u) != 0;
 }
 
 // QueueLightVolumeCall lives with the light volume renderer

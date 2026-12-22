@@ -70,8 +70,8 @@ struct RenderThread {
 };
 
 RenderThread* g_renderThread = nullptr;   // 0x010C5A10
-void* g_deferredRelease = nullptr;        // 0x010C5A08
-bool g_deferredReleasePending = false;    // 0x010C5A0C
+AglTextureImage* g_captureTarget = nullptr;        // 0x010C5A08
+bool g_capturePending = false;    // 0x010C5A0C
 
 // @func 0x00527F2C RenderThreadMain
 void RenderThreadMain(RenderThread* rt)
@@ -121,21 +121,21 @@ void RenderThreadWait()
     g_renderThread->frameInFlight = false;
 }
 
-// @func 0x0051299C ScheduleDeferredRelease
-void ScheduleDeferredRelease(void* object)
+// @func 0x0051299C ScheduleFrameCapture
+void ScheduleFrameCapture(AglTextureImage* target)
 {
-    g_deferredRelease = object;
-    g_deferredReleasePending = true;
+    g_captureTarget = target;
+    g_capturePending = true;
 }
 
-void* TakeDeferredRelease()
+AglTextureImage* TakeFrameCapture()
 {
-    if (!g_deferredReleasePending)
+    if (!g_capturePending)
         return nullptr;
-    g_deferredReleasePending = false;
-    void* object = g_deferredRelease;
-    g_deferredRelease = nullptr;
-    return object;
+    g_capturePending = false;
+    AglTextureImage* target = g_captureTarget;
+    g_captureTarget = nullptr;
+    return target;
 }
 
 namespace {
@@ -726,12 +726,14 @@ void EndRenderFrame()
     state.meshAttributes = 0;
     state.field_10A4 = 0;
 
-    // A frame capture requested by the game (ScheduleDeferredRelease) is
-    // served now that the frame is complete.
-    // NOTE: the console calls it a release slot, but the object is the
-    // surface that receives a copy of the finished frame.
-    if (void* captureTarget = TakeDeferredRelease())
-        CopySurface(GetCaptureSourceSurface(), static_cast<AglSurface*>(captureTarget));
+    // A frame capture requested by the game (ScheduleFrameCapture) is served
+    // now that the frame is complete.
+    if (AglTextureImage* target = TakeFrameCapture()) {
+        if (target->surface)
+            CopySurface(GetCaptureSourceSurface(), target->surface);
+        else
+            CopySurfaceRect(target, GetCaptureSourceSurface(), 0, 0, target->desc.width, target->desc.height);
+    }
 
     SubmitGpuFrame();
     EndRenderHookFrame();

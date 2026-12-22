@@ -29,6 +29,22 @@ uint32_t g_resourceCategory = 0;
 
 }  // namespace
 
+// @func 0x00676BC4 ResourceManager::Release
+void ResourceManager::Release() {
+    resources_10.Release();
+    if (handlers_0.entries_0) r8::Memory().Free(handlers_0.entries_0);
+    handlers_0.entries_0 = nullptr;
+    handlers_0.count_4 = handlers_0.capacity_8 = 0;
+}
+
+// @func 0x00676B90 ResourceManager::Init
+void ResourceManager::Init() {
+    handlers_0 = r22::ResourceHandlerTable{};
+    handlers_0.category_C = small2::g_defaultTag;
+    resources_10 = spatial::PodArray<LoadedResource*>{};
+    resources_10.category = small2::g_defaultTag;
+}
+
 // @func 0x0067754C ResourceManager::AddResource
 LoadedResource* ResourceManager::AddResource(void* owner, uint32_t* image, void* user) {
     if (reinterpret_cast<uintptr_t>(image) & 3) {
@@ -116,5 +132,57 @@ LoadedResource* AddResource(const spaces::SharedRef& space, uint32_t* image, con
 LoadedResource* AddResourceInDefaultSpace(uint32_t* image, const replay::ResourceOffset* offset) {
     return AddResource(spaces::DefaultSpaceFor("AddResource"), image, offset);
 }
+
+// @func 0x00676EF8 ResourceManager::RemoveResource
+void ResourceManager::RemoveResource(void* owner, uint32_t* image) {
+    auto recordOf = [&]() -> int32_t {
+        for (int32_t i = 0; i < resources_10.count; ++i)
+            if (resources_10.data[i]->image_8 == image) return i;
+        return -1;
+    };
+    if (recordOf() < 0) return;
+
+    r23::BlockReader reader;
+    reader.Open(image, true);  // AddResource already brought the header into native order
+    while (reader.cursor_C < reader.end_4) {
+        const r23::BlockReader::BlockHeader* block = reader.PushBlock();
+        if (block->pointers64_8 != 0) {
+            async::ReportError(
+                "Resource created using %s bit pointers is being used on a %s bit pointer machine. "
+                "RemoveResource aborted.\n",
+                "64", "32");
+        } else if (block->size_4 != 0) {
+            for (int32_t i = 0; i < handlers_0.count_4; ++i) {
+                const r22::ResourceHandlerTable::Entry& entry = handlers_0.entries_0[i];
+                if (entry.key != block->type_0) continue;
+                if (entry.remove) entry.remove(owner, block->type_0, &reader);
+                break;
+            }
+        }
+        reader.Pop();
+    }
+
+    const int32_t index = recordOf();
+    if (index >= 0) {
+        delete resources_10.data[index];
+        for (int32_t i = index; i + 1 < resources_10.count; ++i) resources_10.data[i] = resources_10.data[i + 1];
+        --resources_10.count;
+    }
+    if (reader.blocks_10.data) r8::Memory().Free(reader.blocks_10.data);
+}
+
+// @func 0x006771F4 RemoveResource
+// NOTE: with profiling enabled the original also times this call into a profiler slot.
+void RemoveResource(const spaces::SharedRef& space, uint32_t* image) {
+    api::NavLock lock;
+    replay::LogRemoveResource(reinterpret_cast<replay::SpaceHandle>(&space),
+                              static_cast<uint32_t>(reinterpret_cast<uintptr_t>(image)));
+    auto* target = const_cast<Space*>(spaces::SpaceOf(space));
+    if (!target) return;
+    spaces::System()->resources_54->RemoveResource(target, image);
+}
+
+// @func 0x0067738C RemoveResourceInDefaultSpace
+void RemoveResourceInDefaultSpace(uint32_t* image) { RemoveResource(spaces::DefaultSpaceFor("RemoveResource"), image); }
 
 }  // namespace navpower

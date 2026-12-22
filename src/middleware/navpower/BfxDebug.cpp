@@ -21,34 +21,6 @@ const char* ComponentName(BfxComponent component) {
     return "<unknown>";
 }
 
-// @func 0x0068EAE4 bfxWalkerBehavior::GetStateName
-const char* WalkerBehavior::GetStateName() const {
-    switch (state) {
-        case State::DoneMoving:      return "Walker: done_moving";
-        case State::InitialRotation: return "Walker: initial_rotation";
-        case State::PathMove:        return "Walker: path_move";
-        case State::DecelToStop:     return "Walker: decel_to_stop";
-        case State::FinalRotation:   return "Walker: final_rotation";
-        default:                     return "Walker: none";
-    }
-}
-
-// @func 0x006BD9E0 bfxJumpingBehavior::GetStateName
-const char* JumpingBehavior::GetStateName() const {
-    if (customJump)
-        return "Jumping: custom";
-    return IsWaiting() ? "Jumping: isWaiting" : "Jumping: DEFAULT";
-}
-
-// @func 0x00A78BD4 bfxIdleBehavior::GetStateName
-const char* IdleBehavior::GetStateName() const {
-    switch (state) {
-        case State::Pushed:    return "Idle: pushed";
-        case State::GoingHome: return "Idle: goingHome";
-        default:               return "Idle: atRest";
-    }
-}
-
 // @func 0x00677E88 bfxBoolParam::Write
 void BoolParam::Write(std::FILE* file) const { std::fprintf(file, "%u;\n", static_cast<unsigned>(*value)); }
 
@@ -58,8 +30,5 @@ void BoolParam::Read(std::FILE* file) {
     if (std::fscanf(file, "%d", &parsed) == 1)
         *value = (parsed == 1);
 }
-
-// @func 0x0067B644 bfxDebugPrint
-void DebugPrint(const char* text) { std::printf("%s", text); }
 
 }  // namespace navpower

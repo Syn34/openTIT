@@ -118,22 +118,26 @@ agl::gpu::CommandList s_decalProgramBlocks[2] = {
 // loads the technique's vertex program and binds its fragment program; the
 // decal draws call these instead of binding the programs themselves. The
 // console records them by pointing the render context at the blocks
-// (0x0052F778); the state cache it updates on the way is not kept here.
+// (agl::SetCommandTarget); the state cache it updates on the way is not kept here.
 void RecordWorldDebugPrograms()
 {
     agl::AglShaderClass* shaderClass = s_worldDebug.material ? s_worldDebug.material->shaderClass : nullptr;
+    agl::gpu::CommandList* const previous = agl::GetRenderState().cmd;
     for (int i = 0; i < 2; ++i) {
         agl::gpu::CommandList& block = s_decalProgramBlocks[i];
         block.Reset();
         if (!shaderClass || uint32_t(i) >= shaderClass->GetTechniqueCount())
             continue;
+        agl::SetCommandTarget(&block);
         const agl::AglTechnique* technique = shaderClass->GetTechnique(uint32_t(i));
+        agl::gpu::CommandList& cmd = agl::Cmd();
         if (technique->vertexProgram)
-            block.Call(technique->vertexProgram->commands);
+            cmd.Call(technique->vertexProgram->commands);
         if (technique->fragmentProgram)
-            block.SetFragmentProgram(technique->fragmentProgram->desc);
-        block.Return();
+            cmd.SetFragmentProgram(technique->fragmentProgram->desc);
+        cmd.Return();
     }
+    agl::SetCommandTarget(previous);
 }
 
 // Material and box mesh of the world's shadow volume / occluder drawing

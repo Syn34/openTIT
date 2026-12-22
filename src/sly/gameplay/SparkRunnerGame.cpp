@@ -176,7 +176,7 @@ void ShowElement(uint32_t name) { hud::ShowTextByName(-1.0f, name, nullptr, true
 void HideElement(uint32_t name) { hud::ShowByName(name, false, true, false); }
 
 // The ball's physics body (the prop's rigid body).
-void* BallBody(entity::RigidProp* ball) { return ball->GetRenderObject(); }
+void* BallBody(entity::RigidProp* ball) { return ball->GetRigidBody(); }
 
 void StopBall(void* body) { entity::RigidBodySetLinearVelocity(body, kZero); }
 

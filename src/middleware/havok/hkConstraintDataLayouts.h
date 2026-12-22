@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "middleware/havok/hkConstraintAtoms.h"
+#include "middleware/havok/hkConstraintMotors.h"
 #include "middleware/havok/hkMath.h"
 #include "middleware/havok/hkReferencedObject.h"
 #include "middleware/havok/hkUFloat8.h"
@@ -42,7 +43,7 @@ enum : std::uint16_t {
 constexpr float kRealMax = 3.40282e38f;
 constexpr float kPi = 3.14159265f;
 
-class ConstraintMotor; // hkpConstraintMotor (owned elsewhere)
+using hk::ConstraintMotor;
 
 // Pivot frames of both bodies, each in its body's local space.
 struct SetLocalTransformsAtom {
@@ -178,7 +179,29 @@ struct RagdollMotorAtom {
 // hkpConstraintData: reference counted, with a user data word.
 class ConstraintDataBase : public ReferencedObject {
 public:
+    // hkpConstraintData::ConstraintType (the values the cloning code tells apart).
+    enum class Type : int {
+        BallAndSocket = 0,
+        Hinge = 1,
+        LimitedHinge = 2,
+        PointToPath = 3,
+        Prismatic = 6,
+        Ragdoll = 7,
+        StiffSpring = 8,
+        Wheel = 9,
+        Generic = 10,
+        Breakable = 12,
+        Malleable = 13,
+        PointToPlane = 14,
+        Pulley = 15,
+        HingeLimits = 18,
+        RagdollLimits = 19,
+        PoweredChain = 102,   // NOTE: the chains' values are not needed here
+        Unknown = -1,
+    };
+
     virtual ~ConstraintDataBase() = default;
+    virtual Type getType() const { return Type::Unknown; }
     // Builds the solver jacobians for datas that use a bridge atom.
     virtual void buildJacobian(const void* /*params*/, void* /*out*/) {}
     struct RuntimeInfo {
@@ -203,6 +226,7 @@ Rotation frameAroundAxis(const Vector4& axis);
 class BallAndSocketData : public ConstraintDataBase {
 public:
     BallAndSocketData();
+    Type getType() const override { return Type::BallAndSocket; }
     void setInWorldSpace(const Transform& bodyA, const Transform& bodyB, const Vector4& pivot);
     void setInBodySpace(const Vector4& pivotA, const Vector4& pivotB);
 
@@ -217,6 +241,7 @@ public:
 class HingeData : public ConstraintDataBase {
 public:
     HingeData();
+    Type getType() const override { return Type::Hinge; }
     void setInWorldSpace(const Transform& bodyA, const Transform& bodyB, const Vector4& pivot,
                          const Vector4& axis);
     void setInBodySpace(const Vector4& pivotA, const Vector4& pivotB, const Vector4& axisA,
@@ -234,6 +259,8 @@ public:
 class LimitedHingeData : public ConstraintDataBase {
 public:
     LimitedHingeData();
+    ~LimitedHingeData() override;   // releases the motors
+    Type getType() const override { return Type::LimitedHinge; }
     // `axis` is the hinge axis; the zero angle of the limit is a perpendicular to it.
     void setInWorldSpace(const Transform& bodyA, const Transform& bodyB, const Vector4& pivot,
                          const Vector4& axis);
@@ -256,6 +283,7 @@ public:
 class PointToPlaneData : public ConstraintDataBase {
 public:
     PointToPlaneData();
+    Type getType() const override { return Type::PointToPlane; }
 
     struct Atoms {
         SetLocalTransformsAtom transforms; // +0x10
@@ -267,6 +295,8 @@ public:
 class PrismaticData : public ConstraintDataBase {
 public:
     PrismaticData();
+    ~PrismaticData() override;   // releases the motors
+    Type getType() const override { return Type::Prismatic; }
 
     struct Atoms {
         SetLocalTransformsAtom transforms; // +0x10
@@ -283,6 +313,8 @@ public:
 class RagdollData : public ConstraintDataBase {
 public:
     RagdollData();
+    ~RagdollData() override;   // releases the motors
+    Type getType() const override { return Type::Ragdoll; }
 
     struct Atoms {
         SetLocalTransformsAtom transforms;          // +0x10
@@ -300,6 +332,7 @@ public:
 class StiffSpringData : public ConstraintDataBase {
 public:
     StiffSpringData();
+    Type getType() const override { return Type::StiffSpring; }
 
     struct Atoms {
         SetLocalTranslationsAtom pivots; // +0x10
@@ -311,6 +344,7 @@ public:
 class WheelData : public ConstraintDataBase {
 public:
     WheelData();
+    Type getType() const override { return Type::Wheel; }
 
     struct Atoms {
         SetLocalTransformsAtom suspensionBase;  // +0x10
@@ -334,6 +368,7 @@ struct PulleyAtom {
 class PulleyData : public ConstraintDataBase {
 public:
     PulleyData();
+    Type getType() const override { return Type::Pulley; }
 
     struct Atoms {
         SetLocalTranslationsAtom translations; // +0x10
@@ -345,6 +380,7 @@ public:
 class HingeLimitsData : public ConstraintDataBase {
 public:
     HingeLimitsData();
+    Type getType() const override { return Type::HingeLimits; }
 
     struct Atoms {
         SetLocalRotationsAtom rotations; // +0x10
@@ -357,6 +393,7 @@ public:
 class RagdollLimitsData : public ConstraintDataBase {
 public:
     RagdollLimitsData();
+    Type getType() const override { return Type::RagdollLimits; }
 
     struct Atoms {
         SetLocalRotationsAtom rotations; // +0x10
@@ -387,6 +424,8 @@ public:
     enum class OrientationType : std::uint8_t { Free = 0, AllowSpin = 1, Fixed = 2 };
 
     PointToPathData();
+    ~PointToPathData() override;   // releases the path
+    Type getType() const override { return Type::PointToPath; }
     // Holds a reference to `path`; both pivot frames are reset to identity rotation.
     void setInBodySpace(const Vector4& pivotA, const Vector4& pivotB, ReferencedObject* path);
 
@@ -403,6 +442,8 @@ public:
 class BreakableData : public ConstraintDataBase {
 public:
     explicit BreakableData(ConstraintDataBase* constraintData);
+    ~BreakableData() override;   // releases the wrapped constraint data
+    Type getType() const override { return Type::Breakable; }
     // Loaded from a packfile: only the bridge atom needs re-pointing.
     struct FinishLoading {};
     BreakableData(FinishLoading, bool finishing);
@@ -422,6 +463,8 @@ public:
 class MalleableData : public ConstraintDataBase {
 public:
     explicit MalleableData(ConstraintDataBase* constraintData);
+    ~MalleableData() override;   // releases the wrapped constraint data
+    Type getType() const override { return Type::Malleable; }
 
     void getConstraintInfo(atoms::ConstraintInfo& info) const override;
     // @func 0x009157D4 hkpMalleableConstraintData::getWrappedConstraintData
@@ -453,6 +496,7 @@ public:
     GenericConstraintData(FinishLoading, bool finishing);
     // Releases the motors the scheme references.
     ~GenericConstraintData() override;
+    Type getType() const override { return Type::Generic; }
 
     BridgeAtom m_atoms;                  // +0x0C
     GenericConstraintScheme m_scheme;    // +0x18
@@ -479,5 +523,14 @@ public:
 // The hkFinishLoadedObjectFlag constructors of the datas whose only atom is a bridge
 // atom: a loaded object gets its bridge re-pointed at itself.
 void finishLoadedBridgeData(BridgeAtom& atom, ConstraintDataBase* self, bool finishing);
+
+// hkpConstraintDataUtil::deepClone: a separate copy of the data with one reference. Motors
+// (and a path) are shared with the original; wrapped constraints are cloned along. Null
+// for the kinds that cannot be cloned (generic datas, chains, contacts).
+ConstraintDataBase* deepClone(const ConstraintDataBase& data);
+// hkpConstraintDataUtil::cloneIfHasMotors: limited hinge, prismatic and ragdoll datas are
+// copied together with their motors, so the copy can be driven on its own; null for the
+// other kinds, which have no motors and can be shared.
+ConstraintDataBase* cloneIfHasMotors(const ConstraintDataBase& data);
 
 } // namespace hk::constraint

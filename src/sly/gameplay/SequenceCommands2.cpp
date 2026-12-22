@@ -1,5 +1,9 @@
 // openTIT - Sequencer commands, second batch (see SequenceCommands2.h).
 #include "sly/gameplay/SequenceCommands2.h"
+#include "sly/components/ControlComponents.h"
+#include "sly/components/WeaponComponent.h"
+#include "sly/entity/WorldObjectView.h"
+#include "ape/world/ApeInstances.h"
 #include "sly/entity/SoundEntity.h"
 #include "sly/game/Upgrades.h"
 
@@ -26,30 +30,11 @@ constexpr uint32_t kWholeHudHash = 0xFD81;
 // Anim script state every scripted instance ends with ("End").
 constexpr uint32_t kAnimStateEnd = ape::AnimHash("End");
 
-// Parameter blocks of the scripted actions (see CharacterStartAction).
-// NOTE: console offsets in the comments.
-struct Action1Params {
-    WorldObject* target;  // +0x00 point instance
-    float value;          // +0x04
-    bool flag;            // +0x08
-    bool nonBlocking;     // +0x10
-    bool wasIdle;         // +0x11 (characters only)
-};
-struct Action2Params {
-    uint32_t target;      // +0x00
-    float valueA;         // +0x04
-    float valueB;         // +0x08
-    bool flagA;           // +0x0C bit 31
-    bool flagB;           // +0x0C bit 30
-};
-struct Action3Params {
-    uint32_t target;      // +0x00
-    bool flag;            // +0x21
-};
-struct Action4Params {
-    uint32_t target;      // +0x00
-    bool nonBlocking;     // +0x0C
-};
+// Parameter blocks of the actions: the layer 0 state data of the scripted
+// controllers (states 1 walk to, 2 follow a spline, 3 jump to, 4 climb to).
+using MoveToState = components::ControlScriptedA::MoveToState;
+using JumpToState = components::ControlScriptedA::JumpToState;
+using SplineFollowState = components::ControlScriptedComponent::SplineFollowState;
 
 // Quaternion of Euler angles applied in X, Y, Z order.
 ape::Vec4 QuatFromEuler(const ape::Vec3& angles)
@@ -169,7 +154,7 @@ void SeqPlaceEntityCommand::Execute()
         m_target = FindSequenceEntity(m_targetHash);
         if (m_target != nullptr) {
             if (WorldObject* linked = EntityLinkedParent(m_target))
-                EntityAttach(linked, m_target);
+                EntityDetachChild(linked, m_target);
 
             EntityPlacement placement;
             placement.position = m_offset;
@@ -306,20 +291,20 @@ void SeqCharacterAction1Command::Execute()
             CharacterEnableHeadTracking(entity, false);
             CharacterEnableBody(entity, true, false);
             CharacterResetMovement(entity);
-            if (auto* params = static_cast<Action1Params*>(CharacterStartAction(entity, 1))) {
-                params->target = m_target;
-                params->value = m_value;
-                params->flag = m_flag;
-                params->wasIdle = wasIdle;
-                params->nonBlocking = !IsBlocking();
+            if (auto* params = static_cast<MoveToState*>(CharacterStartAction(entity, 1))) {
+                params->target = AsSceneObject(m_target);
+                params->magnitude = m_value;
+                params->run = m_flag;
+                params->toAI = wasIdle;
+                params->restoreOwner = !IsBlocking();
                 m_wasIdle = wasIdle;
             }
         } else if (EntityIsMount(entity) || EntityIsCreature(entity)) {
-            if (auto* params = static_cast<Action1Params*>(EntityStartAction(entity, 1))) {
-                params->target = m_target;
-                params->value = m_value;
-                params->flag = m_flag;
-                params->nonBlocking = !IsBlocking();
+            if (auto* params = static_cast<MoveToState*>(EntityStartAction(entity, 1))) {
+                params->target = AsSceneObject(m_target);
+                params->magnitude = m_value;
+                params->run = m_flag;
+                params->restoreOwner = !IsBlocking();
             }
         }
     }
@@ -359,7 +344,7 @@ bool SeqCharacterAction1Command::Update(float /*dt*/)
 
 // @func 0x004306F4 SeqCharacterAction2Command::SeqCharacterAction2Command
 SeqCharacterAction2Command::SeqCharacterAction2Command(float valueA, float valueB,
-                                                       uint32_t entityHash, uint32_t target,
+                                                       uint32_t entityHash, ape::world::ApeObj* target,
                                                        uint32_t param18, bool flagA, bool flagB,
                                                        bool blocking)
     : SequenceCommand(blocking), m_entityHash(entityHash), m_target(target), m_param18(param18),
@@ -378,12 +363,13 @@ void SeqCharacterAction2Command::Execute()
     if (m_entity != nullptr && EntityIsCharacter(m_entity)) {
         CharacterActivateState(m_entity, CharacterStateSlot::Scripted);
         CharacterEnableHeadTracking(m_entity, false);
-        if (auto* params = static_cast<Action2Params*>(CharacterStartAction(m_entity, 2))) {
-            params->target = m_target;
-            params->valueA = m_valueA;
-            params->valueB = m_valueB;
-            params->flagA = m_flagA;
-            params->flagB = m_flagB;
+        if (auto* params = static_cast<SplineFollowState*>(CharacterStartAction(m_entity, 2))) {
+            params->spline = static_cast<ape::world::ApeSplineInstance*>(m_target);
+            params->param = m_valueA;
+            params->magnitude = m_valueB;
+            // Bit 31 forward along the spline (the sign the state tests), bit
+            // 30 sprint.
+            params->direction = int32_t((m_flagA ? 0x80000000u : 0u) | (m_flagB ? 0x40000000u : 0u));
         }
     }
     MarkStarted();
@@ -396,7 +382,7 @@ bool SeqCharacterAction2Command::Update(float /*dt*/)
 }
 
 // @func 0x0042FACC SeqCharacterAction3Command::SeqCharacterAction3Command
-SeqCharacterAction3Command::SeqCharacterAction3Command(uint32_t entityHash, uint32_t target,
+SeqCharacterAction3Command::SeqCharacterAction3Command(uint32_t entityHash, ape::world::ApeObj* target,
                                                        uint32_t param18, bool flag, bool blocking)
     : SequenceCommand(blocking), m_entityHash(entityHash), m_target(target), m_param18(param18),
       m_flag(flag)
@@ -414,9 +400,9 @@ void SeqCharacterAction3Command::Execute()
     if (m_entity != nullptr && EntityIsCharacter(m_entity)) {
         CharacterActivateState(m_entity, CharacterStateSlot::Scripted);
         CharacterEnableHeadTracking(m_entity, false);
-        if (auto* params = static_cast<Action3Params*>(CharacterStartAction(m_entity, 3))) {
+        if (auto* params = static_cast<JumpToState*>(CharacterStartAction(m_entity, 3))) {
             params->target = m_target;
-            params->flag = m_flag;
+            params->jumpFlag = m_flag;
         }
     }
     MarkStarted();
@@ -429,7 +415,7 @@ bool SeqCharacterAction3Command::Update(float /*dt*/)
 }
 
 // @func 0x0042D8BC SeqCharacterAction4Command::SeqCharacterAction4Command
-SeqCharacterAction4Command::SeqCharacterAction4Command(uint32_t entityHash, uint32_t target,
+SeqCharacterAction4Command::SeqCharacterAction4Command(uint32_t entityHash, ape::world::ApeObj* target,
                                                        bool blocking)
     : SequenceCommand(blocking), m_entityHash(entityHash), m_target(target)
 {
@@ -445,9 +431,9 @@ void SeqCharacterAction4Command::Execute()
     m_entity = FindSequenceEntity(m_entityHash);
     if (m_entity != nullptr && EntityIsCharacter(m_entity)) {
         CharacterActivateState(m_entity, CharacterStateSlot::Scripted);
-        if (auto* params = static_cast<Action4Params*>(CharacterStartAction(m_entity, 4))) {
+        if (auto* params = static_cast<JumpToState*>(CharacterStartAction(m_entity, 4))) {
             params->target = m_target;
-            params->nonBlocking = !IsBlocking();
+            params->jumpFlag = !IsBlocking();
         }
     }
     MarkStarted();
@@ -645,10 +631,10 @@ bool SeqHudLayerCommand::Update(float /*dt*/)
 // ---------------------------------------------------------------------------
 
 // @func 0x0042F588 SeqSkinAttachCommand::SeqSkinAttachCommand
-SeqSkinAttachCommand::SeqSkinAttachCommand(uint32_t hostHash, uint32_t childHash,
-                                           EntitySkin* skin, uint32_t socket, bool restore)
-    : SequenceCommand(true), m_hostHash(hostHash), m_childHash(childHash), m_skin(skin),
-      m_socket(socket), m_restore(restore)
+SeqSkinAttachCommand::SeqSkinAttachCommand(uint32_t shooterHash, uint32_t targetHash, uint32_t weaponName,
+                                           uint32_t firePoint, bool restore)
+    : SequenceCommand(true), m_shooterHash(shooterHash), m_targetHash(targetHash), m_weaponName(weaponName),
+      m_firePoint(firePoint), m_restore(restore)
 {
 }
 
@@ -661,41 +647,31 @@ void SeqSkinAttachCommand::Execute()
 {
     // NOTE: every early return below leaves the command unstarted, as in the
     // original; it is retried next frame.
-    WorldObject* host = FindSequenceEntity(m_hostHash);
-    if (host == nullptr)
+    entity::Entity* shooter = AsEntity(FindSequenceEntity(m_shooterHash));
+    if (shooter == nullptr)
         return;
 
-    EntitySkin* skin = nullptr;
-    EntitySkin* previous = nullptr;
-    if (m_skin == nullptr) {
-        skin = EntityActiveSkin(host);
-        if (skin == nullptr)
-            return;
-        previous = SkinPrevious(skin);
-        if (previous == nullptr)
+    entity::EntityComponent* weapon = entity::EntitySkin(shooter);
+    const uint32_t previous = weapon ? weapon->id : 0;
+    if (m_weaponName == 0) {
+        if (previous == 0)
             return;
     } else {
-        if (EntitySkin* current = EntityActiveSkin(host))
-            previous = SkinPrevious(current);
-        if (!EntitySwitchSkin(host, m_skin))
+        if (!shooter->SwapWeapon(m_weaponName, 0.0f, 0.0f, 0.0f, 0.0f, false))
             return;
-        skin = EntityActiveSkin(host);
-        if (skin == nullptr)
+        weapon = entity::EntitySkin(shooter);
+        if (weapon == nullptr)
             return;
     }
 
-    WorldObject* child = FindSequenceEntity(m_childHash);
-    if (child == nullptr || !EntityAcceptsAttachments(child))
+    WorldObject* target = FindSequenceEntity(m_targetHash);
+    if (target == nullptr || !AsEntity(target)->HasTypeBit(0))
         return;
-
-    SkinAttach(skin, child, m_socket);
+    static_cast<components::WeaponComponent*>(weapon)->FireAt(AsEntity(target), m_firePoint);
     if (m_restore) {
-        if (previous == nullptr) {
-            EntityRemoveSkin(host, skin);
-            EntitySwitchSkin(host, nullptr);
-        } else {
-            EntitySwitchSkin(host, previous);
-        }
+        if (previous == 0)
+            shooter->RemoveComponent(weapon);
+        shooter->SwapWeapon(previous, 0.0f, 0.0f, 0.0f, 0.0f, false);
     }
     MarkStarted();
 }
@@ -1058,7 +1034,7 @@ void SeqDialogStreamCommand::Execute()
         audio::SetRequestBusA(params, nullptr);
         audio::SetRequestBusB(params, nullptr);
         if (gadget != nullptr)
-            BinocucomShowSpeaker(gadget, m_time, m_name, m_param5C);
+            BinocucomShowSpeaker(gadget, m_time, m_name, m_param5C, m_param68, m_param6C, m_request);
         m_skipDelay = 0.3f;
         m_remaining = m_time;
     }

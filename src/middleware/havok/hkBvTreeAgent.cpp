@@ -95,6 +95,46 @@ void BvTreeAgent::staticGetClosestPoints(const CdBody& a, const CdBody& b, const
     });
 }
 
+namespace {
+
+// A MOPP tree is walked by the moving box itself: children come up roughly in the order
+// the box reaches them, and each hit shortens the rest of the walk.
+void castThroughMopp(const MoppCode& code, const CdBody& a, const CdBody& b, const LinearCastCollisionInput& input,
+                     CdPointCollector& collector, CdPointCollector* startCollector)
+{
+    class ChildCaster : public mopp::CastVisitor {
+    public:
+        ChildCaster(const CdBody& a, const CdBody& tree, const LinearCastCollisionInput& input,
+                    CdPointCollector& collector, CdPointCollector* startCollector)
+            : m_a(a), m_tree(tree), m_input(input), m_collector(collector), m_startCollector(startCollector) {}
+        void visitLeaf(ShapeKey key, int, float* earlyOut) override
+        {
+            if (!childEnabled(m_a, m_tree, m_input, key))
+                return;
+            const CdBody child{containerOf(m_tree).getChildShape(key, m_buffer), key, m_tree.m_motion, &m_tree};
+            m_input.m_dispatcher->funcsFor(typeOf(m_a), typeOf(child))
+                .linearCast(m_a, child, m_input, m_collector, m_startCollector);
+            earlyOut[0] = std::min(earlyOut[0], m_collector.m_earlyOutDistance);
+        }
+
+    private:
+        const CdBody& m_a;
+        const CdBody& m_tree;
+        const LinearCastCollisionInput& m_input;
+        CdPointCollector& m_collector;
+        CdPointCollector* m_startCollector;
+        ShapeBuffer m_buffer;
+    };
+
+    const Vector4 path = bodyTransform(b).rotation.multiplyTransposed(input.m_path);
+    const Aabb box = boxOfAInTree(a, b, input.m_tolerance, nullptr);
+    const Vector4 from = (box.min + box.max) * 0.5f;
+    ChildCaster caster(a, b, input, collector, startCollector);
+    mopp::castAabb(code, from, from + path, (box.max - box.min) * 0.5f, caster);
+}
+
+} // namespace
+
 // The console casts A's box through the tree (an hkpBvTreeShape::castAabb with a
 // LinearCastAabbCastCollector; MOPP, bv-compressed-mesh and static-compound trees each
 // with their own cast): children are visited in the order the moving box reaches them,
@@ -114,6 +154,10 @@ void BvTreeAgent::staticGetClosestPoints(const CdBody& a, const CdBody& b, const
 void BvTreeAgent::staticLinearCast(const CdBody& a, const CdBody& b, const LinearCastCollisionInput& input,
                                    CdPointCollector& collector, CdPointCollector* startCollector)
 {
+    if (const auto* moppShape = dynamic_cast<const MoppBvTreeShape*>(&treeOf(b)); moppShape && moppShape->m_code) {
+        castThroughMopp(*moppShape->m_code, a, b, input, collector, startCollector);
+        return;
+    }
     const Vector4 pathInTree = bodyTransform(b).rotation.multiplyTransposed(input.m_path);
     const Aabb startBox = boxOfAInTree(a, b, input.m_tolerance, nullptr);
     const Aabb sweptBox = boxOfAInTree(a, b, input.m_tolerance, &pathInTree);

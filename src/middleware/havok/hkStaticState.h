@@ -4,6 +4,8 @@
 #pragma once
 #include <cstdint>
 
+#include "middleware/havok/hkMap.h"
+
 namespace hk {
 
 // hkOptionalComponent: a component the application may link in or leave out (a
@@ -38,11 +40,22 @@ struct LayoutRules {
 // The rules of the running build; the byte order is tested at start-up.
 extern const LayoutRules HostLayoutRules;
 
+class Class;
+class ClassMember;
+
 // hkStructureLayout: the layout rules a packfile is written or read with.
 struct StructureLayout {
     // The running build's rules.
     StructureLayout();
+    explicit StructureLayout(const LayoutRules& layoutRules) : rules(layoutRules) {}
     LayoutRules rules;
+
+    // Classes already laid out by computeMemberOffsetsInplace.
+    using DoneMap = HashMap<std::uint64_t>;
+    // Lays a class out by these rules: sets the offset of every member it or a parent
+    // declares and their object sizes. With `recursive`, classes used by the members and
+    // not in `done` yet are laid out first.
+    void computeMemberOffsetsInplace(Class& klass, DoneMap& done, bool recursive) const;
 };
 
 // The 3-axis sweep broad phase's per-axis endpoint layout, filled at start-up.

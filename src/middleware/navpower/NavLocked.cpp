@@ -82,7 +82,7 @@ bool GetLinkEdges(const refs::RefPtr& link, small::Vec3 entryEdge[2], small::Vec
         return false;
     }
     // NOTE: the block's object is the link (same object, separate type models).
-    const auto* type = static_cast<const r23::LinkType*>(static_cast<const void*>(link.block->object_0));
+    const auto* type = static_cast<const r23::LinkType*>(link.block->object_0);
     small::Vec3 entry[2], exit[2];
     type->EntryEdge(entry);
     type->ExitEdge(exit);
@@ -113,7 +113,7 @@ void SupplyProbeResults(const replay::ProbeRequest* results, int32_t count) {
         auto* item = reinterpret_cast<r23::TrackedItem*>(node->value_0);
         const replay::ProbeRequest& result = results[i];
         if (static_cast<int32_t>(item->id_40) != result.requestId) continue;
-        const auto* space = item->ref_0.block ? static_cast<const Space*>(static_cast<const void*>(item->ref_0.block->object_0))
+        const auto* space = item->ref_0.block ? static_cast<const Space*>(item->ref_0.block->object_0)
                                               : nullptr;
         item->done_30 = 1;
         item->hit_31 = result.collided;
@@ -132,7 +132,7 @@ void SupplyProbeResults(const replay::ProbeRequest* results, int32_t count) {
 void EnableBatchProbeProcessing(bool enable) {
     NavLock lock;
     replay::LogEnableBatchProbeProcessing(enable);
-    System().probes_38->batchProbeProcessing_8 = enable;
+    r23::g_trackedItems.batchProcessing_8 = enable;
 }
 
 // @func 0x006843F0 EnableDistributedSteeringUpdates
@@ -164,12 +164,11 @@ void SpaceSetUserData(SpaceRef* const* handle, uint32_t userData) {
     if (*handle && (*handle)->space) (*handle)->space->userData_38 = userData;
 }
 
-bool g_simulating = false;
 
 // @func 0x00679008 SpaceSimulate
 void SpaceSimulate(SpaceRef* const* handle, float simTime) {
     NavLock lock;
-    g_simulating = true;
+    spaces::System()->state_2C->steppedByClient_10 = true;
     replay::LogSpaceSimulate(reinterpret_cast<replay::SpaceHandle>(handle), simTime);
     Space* space = *handle ? (*handle)->space : nullptr;
     if (!space) return;
@@ -356,8 +355,8 @@ void Mover::ApplyClientMotion(const Vec3& worldVel, float rotSpeedDegrees) {
     replay::LogMoverApplyClientMotion(replayId_140, &worldVel, rotSpeedDegrees);
     const Vec3 localVel = small3::TransformByRows(space_10->Rotation(), worldVel);
     if (!activeTune_2F0->clientMotion_FC) return;
-    behaviours_2F4.active_18->OnClientMotion();
-    agent_138.contact_7C.targetTurnRate_18 = rotSpeedDegrees * 0.017453292f;
+    behaviours_2F4.active_18->OnClientMotion(localVel);
+    agent_138.contact_7C.SetTargetTurnRate(rotSpeedDegrees * 0.017453292f);
     clientVel_490 = localVel;
 }
 
@@ -437,7 +436,7 @@ void Mover::SwapToDefaultJump(const float* initialSpeed) {
 // @func 0x006A38A0 Mover::IsBlockedByRepulsor
 bool Mover::IsBlockedByRepulsor() {
     NavLock lock;
-    const bool blocked = IsFast();
+    const bool blocked = IsBlocked();
     replay::LogMoverIsBlockedByRepulsor(replayId_140, blocked);
     return blocked;
 }
@@ -458,7 +457,7 @@ namespace navpower::api {
 replay::LinkData* GetLinkData(replay::LinkData* out, const refs::RefPtr& link) {
     NavLock lock;
     if (link.block && link.block->object_0) {
-        *out = r23::LoadLinkData(*reinterpret_cast<const r23::LinkType*>(link.block->object_0));
+        *out = r23::LoadLinkData(*static_cast<const r23::LinkType*>(link.block->object_0));
         return out;
     }
     const float unit = small2::GetCurrentContextValue();
@@ -534,7 +533,7 @@ void Mover::TurnToEnd(const Vec3* worldForward) {
     replay::LogMoverTurnToEnd(replayId_140, worldForward);
     Vec3 localForward;
     if (worldForward) localForward = small3::TransformByRows(space_10->Rotation(), *worldForward);
-    NotifyTarget(worldForward ? &localForward : nullptr);
+    TurnWalkerToEnd(worldForward ? &localForward : nullptr);
 }
 
 }  // namespace navpower
@@ -588,17 +587,24 @@ namespace navpower {
 using api::FollowerEntry;
 using api::FollowerList;
 
+}  // namespace navpower
+namespace navpower::api {
+// @func 0x0069DC28 FollowerList::Find
+FollowerEntry* FollowerList::Find(const Mover* follower) const {
+    for (FollowerEntry* e = data_0; e != data_0 + count_4; ++e)
+        if (e->follower_0 && e->follower_0->object_0 == follower) return e;
+    return nullptr;
+}
+}  // namespace navpower::api
+namespace navpower {
+
 // @func 0x006A0900 Mover::RemoveFollower
 void Mover::RemoveFollower(const Mover* follower) {
     if (follower == this || !followers_4B8) return;
     FollowerList& list = *followers_4B8;
     FollowerEntry* const end = list.data_0 + list.count_4;
-    FollowerEntry* hit = list.data_0;
-    for (; hit != end; ++hit) {
-        const refs::RefBlock* ref = hit->follower_0;
-        if (ref && ref->object_0 && static_cast<const void*>(ref->object_0) == follower) break;
-    }
-    if (hit == end) return;
+    FollowerEntry* const hit = list.Find(follower);
+    if (!hit) return;
 
     // Shift the remaining entries down; each move re-points the counted reference.
     for (FollowerEntry* e = hit; e + 1 < end; ++e) {
@@ -623,7 +629,7 @@ void Mover::RemoveFollower(const Mover* follower) {
 // @func 0x006A0C08 Mover::StopFollowing
 void Mover::StopFollowing() {
     if (leader_2A0 && leader_2A0->object_0)
-        reinterpret_cast<Mover*>(leader_2A0->object_0)->RemoveFollower(this);
+        static_cast<Mover*>(leader_2A0->object_0)->RemoveFollower(this);
     ResetFollowState();
 }
 

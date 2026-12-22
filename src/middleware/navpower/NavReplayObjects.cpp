@@ -135,7 +135,7 @@ bool PlayCreateObstacle(RecordReader& r) {
         api::CreateObstacle(spaces::FindSpaceRef(static_cast<int32_t>(spaceId)), &pos, &rot, &extents, &settings);
     if (obstacle) {
         refs::RefPtr handle{nullptr};
-        handle.InitFromObject(reinterpret_cast<refs::ObjectWithBlock*>(obstacle));
+        handle.InitFromObject(obstacle);
         ThePlayer().obstacles_4.Set(obstacleId, handle);
         handle.Release();
     }
@@ -184,7 +184,7 @@ LinkData DefaultLinkData() {
 void RememberLink(uint32_t linkId, r23::LinkType* link) {
     if (!link) return;
     refs::RefPtr handle{nullptr};
-    handle.InitFromObject(reinterpret_cast<refs::ObjectWithBlock*>(link));
+    handle.InitFromObject(link);
     ThePlayer().links_14.Set(linkId, handle);
     handle.Release();
 }
@@ -510,6 +510,6 @@ namespace navpower::api {
 // @func 0x00627CBC PlannerSettings::Start
 void PlannerSettings::Start() {
     replayPlayer_20 = replay::CreatePlannerReplayPlayer(r23::g_shutdownCallbacks);
-    field_3C = 0;
+    pathLog_3C = nullptr;
 }
 }  // namespace navpower::api

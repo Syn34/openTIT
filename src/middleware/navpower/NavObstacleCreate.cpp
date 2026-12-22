@@ -11,7 +11,10 @@
 #include "middleware/navpower/NavObstacleCarve.h"
 #include "middleware/navpower/NavObstacles.h"
 #include "middleware/navpower/NavPointLink.h"
+#include "middleware/navpower/NavProbe.h"
+#include "middleware/navpower/NavGraphLoad.h"
 #include "middleware/navpower/NavReplayObjects.h"
+#include "middleware/navpower/NavResources.h"
 #include "middleware/navpower/NavReplaySpecs.h"
 #include "middleware/navpower/NavRound23.h"
 #include "middleware/navpower/NavSmall2.h"
@@ -20,15 +23,13 @@
 
 namespace navpower::obstacles {
 
-BoxObstacle::~BoxObstacle() {
-    --planner_8->liveObstacles_A8;
-    if (block_4 && block_4->object_0) {
-        // Same as refs::DetachingHolder: the handle block forgets the object.
-        block_4->object_0 = nullptr;
-        block_4->refsAndFlags_4 = (block_4->refsAndFlags_4 & ~0xF0u) | 0x40u;
-        if (block_4->OwnershipBits() == 0) refs::DropReference(block_4);
-    }
-}
+// @func 0x00624734 Obstacle::~Obstacle
+// @func 0x006246D8 Obstacle::~Obstacle  (deleting destructor)
+Obstacle::~Obstacle() { --planner_8->liveObstacles_A8; }
+
+// @func 0x006261EC BoxObstacle::~BoxObstacle
+// @func 0x00626174 BoxObstacle::~BoxObstacle  (deleting destructor)
+BoxObstacle::~BoxObstacle() = default;
 
 r30::BoundingSphere BoxObstacle::Bounds() const {
     const small::Vec3& lo = bounds_C4.min;
@@ -57,7 +58,7 @@ void BoxObstacle::DebugDraw(const small3::Mat44& frame, const float* colour, flo
     debugdraw::DrawSolidBox(frame, toWorld_44, box, {colour[0], colour[1], colour[2], 0.3f});
 }
 
-float g_obstacleDebugColour[4] = {1, 0, 0, 1};
+float g_obstacleDebugColour[4] = {1, 1, 0, 1};
 
 // @func 0x00624554 ObstacleTable::DebugDraw
 void ObstacleTable::DebugDraw() const {
@@ -202,7 +203,7 @@ Obstacle* CreateObstacleInPlanner(area::PlanLayerTable& planner, const small::Ve
             if (!(box->data_20.affectedLayers & (1u << bit))) continue;
             spatial::SpaceGraphs* layer = planner.layers_8[bit];
             if (!layer || layer->graphCount_18 == 0) continue;
-            if (layer->regions_14 && kMaxIslandId - layer->regions_14->field_0 <= 0x14) {
+            if (layer->regions_14 && kMaxIslandId - layer->regions_14->liveIslands_0 <= 0x14) {
                 async::ReportError("Running low on available free islands.  CreateObstacle aborted for layer %d\n",
                                    bit);
                 continue;
@@ -218,8 +219,7 @@ Obstacle* CreateObstacleInPlanner(area::PlanLayerTable& planner, const small::Ve
             if (layer && layer->graphCount_18 != 0) CarveObstacleIntoLayer(planner, *box, *layer, true, nullptr);
         }
         Unlink(table, box);
-        box->~BoxObstacle();
-        r8::Memory().Free(box);
+        delete box;
         if (failure != kCarveRetry) return nullptr;
     }
     return nullptr;
@@ -268,6 +268,25 @@ ObstacleTable* CreateObstacleTable(const Space* space) {
 
 namespace navpower::area {
 
+}  // namespace navpower::area
+
+namespace navpower::obstacles {
+
+// @func 0x00624E84 ObstacleTable::Delete
+void ObstacleTable::Delete(ObstacleTable* table) {
+    if (!table) return;
+    while (Obstacle* obstacle = table->newest_14) {
+        table->newest_14 = obstacle->prev_14;
+        delete obstacle;
+    }
+    r8::Memory().Free(table->slots_4.data);
+    r8::Memory().Free(table);
+}
+
+}  // namespace navpower::obstacles
+
+namespace navpower::area {
+
 // @func 0x0062A6B0 PlanLayerTable::PlanLayerTable
 PlanLayerTable::PlanLayerTable(const Space* space) : space_4(space) {
     obstacles_98 = obstacles::CreateObstacleTable(space);
@@ -285,6 +304,56 @@ PlanLayerTable::PlanLayerTable(const Space* space) : space_4(space) {
     pending_9C = ring;
     api::System().parts_8->Planner()->spaceTables_4.PushBack(this);
 }
+
+// @func 0x0062BEDC PlanLayerTable::~PlanLayerTable
+// @func 0x0062BA70 PlanLayerTable::~PlanLayerTable  (deleting destructor)
+PlanLayerTable::~PlanLayerTable() {
+    auto& tables = api::System().parts_8->Planner()->spaceTables_4;
+    tables.count = static_cast<int32_t>(std::remove(tables.data, tables.data + tables.count, this) - tables.data);
+    if (livePaths_A4 != 0)
+        async::ReportError("PolylinePathRCPtr Leak: %d PolylinePathRCPtr objects still exist when space destroyed\n",
+                           livePaths_A4);
+
+    // Probe history: every trace, the nodes' pool and the ring.
+    if (PendingRing* ring = pending_9C) {
+        for (PendingRing::Node* node = ring->sentinel_8->next_8; node != ring->sentinel_8;) {
+            PendingRing::Node* next = node->next_8;
+            if (probe::ProbeTrace* trace = node->trace_0) {
+                trace->points_0.Release();
+                r8::Memory().Free(trace);
+            }
+            node = next;
+        }
+        ring->pool_0->FreeChunks();
+        r8::Memory().Free(ring->pool_0);
+        r8::Memory().Free(ring);
+        pending_9C = nullptr;
+    }
+
+    if (!obstacles_98->IsEmpty()) async::ReportError("Obstacle leak: space still contains obstacles when destroyed.\n");
+    obstacles::ObstacleTable::Delete(obstacles_98);
+    obstacles_98 = nullptr;
+
+    if (linkTypes_88.count != 0)
+        async::ReportError("Link leak: space still contains %d links when destroyed.\n", linkTypes_88.count);
+    for (int32_t i = 0; i < linkTypes_88.count; ++i) {
+        delete linkTypes_88.data[i];
+    }
+    linkTypes_88.Release();
+
+    int32_t nonEmpty = 0;
+    for (PlanLayer*& layer : layers_8) {
+        if (!layer) continue;
+        if (layer->graphCount_18 != 0) ++nonEmpty;
+        layer->Release();
+        r8::Memory().Free(layer);
+        layer = nullptr;
+    }
+    if (nonEmpty > 0)
+        async::ReportError("NavLayer leak: space still has %d non-empty NavLayers when destroyed.\n", nonEmpty);
+}
+
+void PlanLayerTable::operator delete(void* p) { r8::Memory().Free(p); }
 
 // @func 0x00628174 PlanLayerTable::PreSimulate
 void PlanLayerTable::PreSimulate(float) {
@@ -349,6 +418,10 @@ void RegisterPlannerModule() {
         parts.slots_0[1] = module;
     else
         module->Destroy();
+    // Nav graph resources: component 1 (the planner), resource type 0.
+    constexpr uint32_t kNavGraphResource = 1u << 16;
+    spaces::System()->resources_54->handlers_0.Register(kNavGraphResource, area::NavGraphResourceHandler,
+                                                        area::NavGraphRemoveHandler, r13::IsSupportedResourceVersion);
 }
 
 }  // namespace navpower::api
@@ -358,11 +431,10 @@ namespace navpower::obstacles {
 // @func 0x00637B0C PendingObstacleCreation::Create
 void PendingObstacleCreation::Create() {
     api::NavLock lock;
-    // NOTE: RefPtr and SharedRef are the same one-word reference to the space's block.
-    const auto& space = reinterpret_cast<const small3::SharedRef&>(ref_8);
+    const small3::SharedRef& space = ref_8;
     const Slot14Value extents{extents_28.x, extents_28.y, extents_28.z};
     Obstacle* obstacle = api::CreateObstacle(space, &position_C, &rotation_18, &extents, &settings_38);
-    reinterpret_cast<async::TrackedState*>(block_4)->Link(reinterpret_cast<async::LinkPartner*>(obstacle));
+    block_4->Link(obstacle);
 }
 
 }  // namespace navpower::obstacles
@@ -378,15 +450,14 @@ refs::RefPtr CreateObstacleAsync(const small3::SharedRef& space, const replay::V
     if (async && async->IsSimulating()) {
         auto* pending = new (r8::Memory().Allocate(sizeof(obstacles::PendingObstacleCreation), small2::g_defaultTag))
             obstacles::PendingObstacleCreation(block);
-        reinterpret_cast<small3::SharedRef&>(pending->ref_8).Assign(space);  // same one-word slot
+        pending->ref_8.InitFrom(space);
         pending->position_C = *pos;
         pending->rotation_18 = *rot;
         pending->extents_28 = {boxExtents->x, boxExtents->y, boxExtents->z};
         pending->settings_38 = *settings;
         async->Queue(pending);  // runs PendingObstacleCreation::Create after the step
     } else {
-        reinterpret_cast<async::TrackedState*>(block)->Link(
-            reinterpret_cast<async::LinkPartner*>(CreateObstacle(space, pos, rot, boxExtents, settings)));
+        block->Link(CreateObstacle(space, pos, rot, boxExtents, settings));
     }
     block->refsAndFlags_4 += refs::RefBlock::kCountUnit;
     return refs::RefPtr{block};

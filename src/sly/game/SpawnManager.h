@@ -92,6 +92,16 @@ using SpawnCallback = void (*)(class Spawner* spawner, int32_t spawnerIndex, voi
 // Called with every object a spawner creates.
 using SpawnedCallback = void (*)(WorldObject* object, void* userData);
 
+// The track the racers of a spawner follow (the level AI's RaceTracker).
+struct SpawnerPath {
+    uint32_t field_00 = 0;
+    ape::world::ApeSplineInstance* spline = nullptr;   // +0x04
+    // The System Cracker game marks tracks a player figure is near; the
+    // racers then keep to the part of the track around it.
+    bool playerNear = false;                           // +0x08
+    float playerParam = 0.0f;                          // +0x0C closest spline parameter to that figure
+};
+
 class Spawner {
 public:
     enum Flags : uint8_t {
@@ -178,15 +188,7 @@ public:
     void* onSpawnedData = nullptr;
     Spawner* nextInGroup = nullptr;             // +0x48
     int32_t indexInGroup = -1;                  // +0x4C
-    // +0x50 path of the spawner. NOTE: nothing in the port sets it yet; the
-    // System Cracker game marks paths a player figure is near.
-    struct Path {
-        uint32_t field_00 = 0;
-        ape::world::ApeSplineInstance* spline = nullptr;   // +0x04
-        bool playerNear = false;                           // +0x08
-        float playerParam = 0.0f;                          // +0x0C closest spline parameter to that figure
-    };
-    Path* path = nullptr;
+    SpawnerPath* path = nullptr;                // +0x50 made by the first racer it spawns
     uint8_t flags = 0;                          // +0x58
 };
 

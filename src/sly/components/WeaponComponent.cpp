@@ -370,7 +370,7 @@ void WeaponComponent::PlayPointScript(ape::Matrix34& aim, bool& aimReady, uint32
     if (owner) {
         if (ape::ApeAnimScriptVar* var = bindObject(0x0481FA93u, owner->object)) {
             if (var->GetType() == ape::AnimScriptVarType::Object)
-                static_cast<ape::ApeAnimScriptObjectVar*>(var)->SetField24(0);   // NOTE: the console stores the owner's animation controller
+                static_cast<ape::ApeAnimScriptObjectVar*>(var)->SetAnimController(owner->animController);
         }
     }
     bindObject(0x957356B0u, object);

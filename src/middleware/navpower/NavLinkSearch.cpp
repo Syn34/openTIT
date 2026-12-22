@@ -96,7 +96,7 @@ float RaiseBy(float value, float extra, int32_t capPercent) {
 }
 }  // namespace
 
-// @func 0x00642A7C RunPathSearchJobOnSpu
+// TODO(0x00642A7C RunPathSearchJobOnSpu)
 int32_t RunPathSearchJobOnSpu(PathSearchJob*) {
     // The original asks the NavPower system's job interface for SPURS and its task set,
     // starts the search program on an SPU and waits for it; any failure returns 2.

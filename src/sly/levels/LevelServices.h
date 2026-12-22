@@ -2,7 +2,7 @@
 //
 // Same idea as GameServices.h / ScriptServices.h: each free function stands
 // for a console function or field in a system outside this module (named in
-// its comment), and LevelServices.cpp holds TODO stubs returning the
+// its comment), and LevelServices.cpp returns the
 // "missing" value until those systems are ported.
 #pragma once
 
@@ -19,6 +19,9 @@ namespace sly {
 
 class WorldObject;
 struct GameEvent;
+struct DesaturationFade;   // sly/game/SlyGame.h
+namespace components { class ProcAnimComponent; }
+namespace gameplay { struct CameraShakeParams; }
 struct Laser;
 struct LaserField;
 struct LaserGroup;
@@ -107,6 +110,8 @@ void EntitySetAnimElapsed(WorldObject* entity, float time, bool normalized, int3
 // Camera
 
 struct SequenceShakeParams;
+// The effect manager's record of the same shake.
+gameplay::CameraShakeParams ToCameraShake(const SequenceShakeParams& params);
 // 0x002F2140 on the camera manager 0x00F64C38.
 void CameraAddShake(const SequenceShakeParams& params);
 
@@ -195,22 +200,11 @@ void EntitySetVisible(WorldObject* entity, bool visible, bool immediate, bool ch
 // ---------------------------------------------------------------------------
 // Colours and fades
 
-// Full-screen colour filter fades of the game world (0x1C-byte records at
-// +0x128334, count at +0x1283A4).
-struct ScreenFilterFade {
-    uint8_t blendMode = 0;          // bits 28-31 of the first halfword
-    uint8_t type = 0;               // bits 24-27
-    bool disabled = false;          // bit 23
-    ape::xml::Color8 colorStart{};  // +0x02
-    ape::xml::Color8 colorEnd{};    // +0x06
-    float intensityStart = 0.0f;    // +0x0C
-    float intensityEnd = 0.0f;      // +0x10
-    float duration = 0.0f;          // +0x14
-    float elapsed = 0.0f;           // +0x18
-};
+// Full-screen colour filter fades of the game world: its queued
+// desaturations (SlyGame::desaturation, +0x128334).
 // Takes the next free record (the count grows).
 int GameWorldAllocScreenFilter();
-ScreenFilterFade& GameWorldScreenFilter(int index);
+DesaturationFade& GameWorldScreenFilter(int index);
 
 // Entity virtual slot 29 (+0x74): opacity (alpha, flag, 1, 0).
 void EntitySetAlpha(WorldObject* entity, uint8_t alpha, bool flag);
@@ -252,7 +246,7 @@ constexpr int32_t kNoPlayerIndex = 9;
 bool BinocucomIsVisible(void* binocucom);
 
 // Animation controller of a character (+0x24), the controller recorded for an
-// object variable (ApeAnimScriptInstance::GetObjectVarField24, 0x004CF2BC),
+// object variable (ApeAnimScriptInstance::GetObjectVarAnimController, 0x004CF2BC),
 // and the speed of a playing animation (0x003541B0).
 void* CharacterAnimController(void* character);
 void* ScriptObjectAnimController(ape::ApeAnimScriptInstance* instance, uint32_t varName);
@@ -343,20 +337,8 @@ void EntityListenerSetState(WorldObject* entity, uint32_t state, uint32_t clip, 
 // Entity::GetComponent (0x000D1288) by type; chain components are type 0x0F.
 constexpr uint32_t kComponent_Chain = 0x0F;
 void* EntityFindComponentOfType(WorldObject* entity, uint32_t type);
-// Chain component parameters (+0x20 bits 31/30 and 22-29, floats +0x24..+0x30,
-// vectors +0x40/+0x50). NOTE: meaning of the unnamed values unknown.
-struct ChainComponentParams {
-    bool flag31 = false;
-    bool flag30 = false;
-    uint8_t iterations = 0;
-    float spring = 0.0f;
-    float value28 = 0.0f;
-    float value2C = 0.0f;
-    float angleMax = 0.0f;
-    ape::Vec3 gravity{};
-    ape::Vec3 vector50{};
-};
-ChainComponentParams& ChainParams(void* chainComponent);
+// A chain component (<ProcAnim>) of the entity.
+components::ProcAnimComponent& ChainParams(void* chainComponent);
 // World transform of a point instance and the player respawn setter
 // (0x00488298 on the game world).
 ape::Matrix34 PointInstanceTransform(const WorldObject* point);

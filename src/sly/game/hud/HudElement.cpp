@@ -110,7 +110,7 @@ HudElement::HudElement(HudObjectDef* def_) : HudObject(0, def_)
 // @func 0x0036AF54 HudElement::~HudElement (deleting)
 HudElement::~HudElement()
 {
-    GameWorldRemoveHudCallback(this);
+    GameWorldRemoveHudCallback(this, 8);
     if (object)
         object->SetVisible(false, true);
     for (uint32_t i = 0; i < def->textFieldCount; ++i) {
@@ -281,9 +281,9 @@ void HudElement::Update(float dt)
         return;
     if ((animState >> 1) == 0 && !(stateFlags & kState_Bit27) && !(stateFlags & kState_Leaving) && !linked)
         return;
-    GameWorldAddHudCallback(this, 8);
+    GameWorldAddHudCallback(this, 8, &DrawFieldsCallback);
     if (stateFlags & kState_Bit18)
-        GameWorldAddHudCallback(this, 11);
+        GameWorldAddHudCallback(this, 11, &DrawObjectCallback);
 
     // Requests made since the last update.
     if (!(stateFlags & kState_Bit27)) {

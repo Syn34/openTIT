@@ -109,12 +109,12 @@ RaceTracker::RaceTracker(SpawnerRef* spawner)
     float radius = 0.0f;
     if (!SpawnerArea(spawner, centre, radius))
         return;
-    for (ape::world::ApeSplineInstance* spline = NextLevelSplineInstance(nullptr); spline;
-         spline = NextLevelSplineInstance(spline)) {
-        const ape::Vec3& origin = spline->GetLocal().translation;
+    for (ape::world::ApeSplineInstance* candidate = NextLevelSplineInstance(nullptr); candidate;
+         candidate = NextLevelSplineInstance(candidate)) {
+        const ape::Vec3& origin = candidate->GetLocal().translation;
         const float dx = origin.x - centre.x, dy = origin.y - centre.y, dz = origin.z - centre.z;
         if (std::sqrt(dx * dx + dy * dy + dz * dz) < radius) {
-            track = spline;
+            spline = candidate;
             return;
         }
     }
@@ -133,8 +133,8 @@ void RaceTracker::UpdateRanking(SpawnerRef* spawner)
         RacerAI* racer = dynamic_cast<RacerAI*>(current->listener);
         if (!racer)
             continue;
-        if (track)
-            racer->progress = track->FindClosestParam(current->Position(), nullptr, nullptr);
+        if (spline)
+            racer->progress = spline->FindClosestParam(current->Position(), nullptr, nullptr);
         RacerAI* ahead = (previous && (previous->typeBits[0] & kRacerTypeBit))
                              ? dynamic_cast<RacerAI*>(previous->listener)
                              : nullptr;
@@ -557,14 +557,14 @@ void RacerAI::UpdateRace()
         return;
     }
     RaceTracker* race = SpawnerRaceTracker(spawner);
-    if (!race || !race->track)
+    if (!race || !race->spline)
         return;
     // Head for the point of the track that matches the racer's place:
     // spread evenly, or squeezed into a band whose width grows with the
     // number of racers.
     const int racers = SpawnerLiveCount(spawner);
     float t = (racePosition + 1.0f) / (static_cast<float>(racers) + 2.0f);
-    const float centre = std::min(std::max(race->bandCentre, 0.151f), 0.849f);
+    const float centre = std::min(std::max(race->playerParam, 0.151f), 0.849f);
     float width = 0.3f;
     if (racers < 8)
         width = 0.2f;
@@ -572,10 +572,10 @@ void RacerAI::UpdateRace()
         width = 0.1f;
     if (racers < 2)
         width = 0.0f;
-    if (race->useBand)
+    if (race->playerNear)
         t = width * (t - 0.5f) + centre;
     ape::Vec3 goal;
-    race->track->EvaluatePosition(t, goal, false);
+    race->spline->EvaluatePosition(t, goal, false);
     const float dx = goal.x - entity->transform.translation.x;
     const float dz = goal.z - entity->transform.translation.z;
     const float dist = std::sqrt(dz * dz + dx * dx + 0.0f);

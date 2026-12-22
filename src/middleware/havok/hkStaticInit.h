@@ -4,6 +4,7 @@
 // linked these into global lists at start-up; the port keeps them as constant tables
 // that the packfile loader and the singleton set-up can search by name.
 #pragma once
+#include "middleware/havok/hkArray.h"
 #include "middleware/havok/hkClassRegistry.h"
 #include "middleware/havok/hkTypeInfo.h"
 
@@ -56,6 +57,11 @@ public:
     const char* getName() const { return m_name; }
     const Class* const* classes() const { return m_classes; }
     int classVersion() const { return m_classVersion; }
+
+    // The listed class called `name` (exact match), or null.
+    const Class* getClassByName(const char* name) const;
+    // Appends every listed class.
+    void getClasses(Array<const Class*>& classesOut) const;
 
 private:
     const char* m_name;

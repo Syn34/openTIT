@@ -223,24 +223,19 @@ void BrbChannel::AdvanceSources(uint32_t target) {
     lock_20.fetch_and(~3u);
 }
 
-namespace {
-using SeekFn = int64_t (*)(int32_t fd, int64_t offset, int32_t whence, void* ctx);
-SeekFn SeekOf(const file::FileInterface* fi) { return reinterpret_cast<SeekFn>(fi->seek_8); }
-}  // namespace
-
 // @func 0x006FD738 StreamReader::Init
-int32_t StreamReader::Init(const file::FileInterface* fi, int32_t fd, uint8_t* buffer, uint32_t bufferSize, void* ctx) {
+int32_t StreamReader::Init(const file::FileInterface* fi, int32_t fd, uint8_t* buffer, uint32_t bufferSize, int32_t ctx) {
     *this = StreamReader{};
     fi_8 = fi;
     fd_C = fd;
     buffer_10 = buffer;
     bufferSize_14 = bufferSize;
-    position_0 = SeekOf(fi)(fd, 0, 1, ctx);
+    position_0 = fi->seek_8(fd, 0, 1, ctx);
     return position_0 < 0 ? -1 : 0;
 }
 
 // @func 0x006FDA08 StreamReader::Seek
-int32_t StreamReader::Seek(int64_t offset, int32_t whence, void* ctx) {
+int32_t StreamReader::Seek(int64_t offset, int32_t whence, int32_t ctx) {
     int64_t target;
     if (whence == 1) target = offset + position_0 + offset_1C;
     else if (whence == 0) target = offset;
@@ -253,14 +248,13 @@ int32_t StreamReader::Seek(int64_t offset, int32_t whence, void* ctx) {
     buffered_18 = 0;
     offset_1C = 0;
     position_0 = target;
-    SeekOf(fi_8)(fd_C, target, 0, ctx);
+    fi_8->seek_8(fd_C, target, 0, ctx);
     return 0;
 }
 
 // @func 0x006FD7C8 StreamReader::Read
-int32_t StreamReader::Read(void* dst, uint32_t bytes, uint32_t* outRead, uint32_t a, int8_t b, void* ctx) {
-    using ReadFn = int32_t (*)(int32_t fd, void* dst, uint32_t size, uint32_t* got, uint32_t a, int32_t b, void* ctx);
-    const auto read = reinterpret_cast<ReadFn>(fi_8->read_C);
+int32_t StreamReader::Read(void* dst, uint32_t bytes, uint32_t* outRead, int32_t deadlineMs, int8_t priority, int32_t ctx) {
+    const auto read = fi_8->read_C;
     auto* out = static_cast<uint8_t*>(dst);
     uint32_t done = 0;
     while (done < bytes) {
@@ -277,14 +271,14 @@ int32_t StreamReader::Read(void* dst, uint32_t bytes, uint32_t* outRead, uint32_
         uint32_t got = 0;
         if (remaining > bufferSize_14 / 2) {
             // Large request: read straight into the destination.
-            if (const int32_t rc = read(fd_C, out, remaining, &got, a, b, ctx)) return rc;
+            if (const int32_t rc = read(fd_C, out, remaining, &got, deadlineMs, priority, ctx)) return rc;
             buffered_18 = 0;
             offset_1C = 0;
             done += got;
             out += got;
             position_0 += got;
         } else {
-            if (const int32_t rc = read(fd_C, buffer_10, bufferSize_14, &got, a, b, ctx)) return rc;
+            if (const int32_t rc = read(fd_C, buffer_10, bufferSize_14, &got, deadlineMs, priority, ctx)) return rc;
             offset_1C = 0;
             buffered_18 = static_cast<int32_t>(got);
         }

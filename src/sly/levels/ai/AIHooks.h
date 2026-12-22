@@ -1,8 +1,8 @@
-// openTIT - Calls the level AI makes into systems outside this directory.
+// openTIT - Calls the level AI makes into the systems around it: settings,
+// spawners, entities and their components, NavPower, HUD and game state.
 //
-// Same convention as sly/levels/GameServices.h: each hook names the console
-// function, virtual slot or field it stands for; the stubs in AIHooks.cpp
-// return the "nothing there" value until the owning module provides it.
+// Each function names the console function, virtual slot or field it stands
+// for. AIHooks.cpp has the game side, AINavigation.cpp the NavPower side.
 #pragma once
 
 #include "ape/math/ApeMath.h"
@@ -11,6 +11,8 @@
 
 namespace ape { class ApeAnimScriptInstance; class ApeRefCounted; }
 namespace ape::world { class ApeObj; class ApeSplineInstance; }
+
+#include "sly/entity/WorldObjectView.h"
 
 namespace sly {
 class WorldObject;
@@ -32,7 +34,7 @@ using entity::EntityComponent;
 // The levels code refers to game entities through the opaque `WorldObject`
 // (sly/game/WorldInterface.h); the AI works on entity::Entity. Both name the
 // same console objects.
-inline Entity* AsEntity(WorldObject* object) { return reinterpret_cast<Entity*>(object); }
+using sly::AsEntity;
 inline WorldObject* AsWorldObject(Entity* entity) { return reinterpret_cast<WorldObject*>(entity); }
 
 // -- level object properties ---------------------------------------------------
@@ -436,9 +438,6 @@ void* NavCreatePoint(const ape::Vec3& position, const NavQuery& query);
 // A path exists from `from` to the player's last nav mesh point (the nav
 // manager's tracker) (0x006320AC).
 bool NavPathToPlayerExists(void* from, const NavQuery& query);
-// Ground position of the nav mesh under a point handle (0x006308AC with the
-// query settings 0x011AD1AC, then 0x0062D25C); false when there is none.
-bool NavPointGroundPosition(void* point, ape::Vec3& out);
 void NavPointRelease(void* point);
 // The nav mesh point found by walking from the point handle `from` towards
 // `to` with the query settings (0x006308AC, 0x0062D25C); false when the walk
@@ -451,10 +450,10 @@ struct NavAgentDesc {
     ape::Matrix34 frame{};       // the controller's orientation (no translation) and position
     ape::Vec3 position{};
     float radius = 1.0f;         // controller slot 15
-    float field_14 = 1.0f;       // controller slot 16. NOTE: meaning unknown
-    int field_18 = 0;            // controller slot 17. NOTE: meaning unknown
-    uint32_t field_1C = 0;       // controller slot 18. NOTE: meaning unknown
-    int filter = 0;              // controller slot 61
+    float field_14 = 1.0f;       // controller slot 16: bulk (weight when agents push each other)
+    int field_18 = 0;            // controller slot 17: what this agent is to the others (repulsor identity)
+    uint32_t field_1C = 0;       // controller slot 18: which others it avoids (repulsor blockage)
+    int filter = 0;              // controller slot 61: jump links it may use (kNavUser bits)
 };
 // Creates an agent (0x006C0FF8); `placed` receives where it was put.
 NavAgent* NavAgentCreate(const NavAgentDesc& desc, ape::Vec3& placed);

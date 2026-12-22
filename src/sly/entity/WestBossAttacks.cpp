@@ -127,8 +127,7 @@ void BindScriptVar(Entity* owner, uint32_t var, Entity* entity)
         return;
     auto* objectVar = static_cast<ape::ApeAnimScriptObjectVar*>(found);
     objectVar->SetSceneObject(entity ? entity->object : nullptr);
-    // NOTE: the console also stores the entity's animation controller (+0x24).
-    objectVar->SetField24(0);
+    objectVar->SetAnimController(entity ? entity->animController : nullptr);
 }
 
 LaserFieldDef* FindThrowableDef(uint32_t name)

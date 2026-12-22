@@ -1,4 +1,4 @@
-// openTIT - Stubs for the calls out of the actor classes (see ActorHooks.h).
+// openTIT - The calls out of the actor classes (see ActorHooks.h).
 #include "sly/entity/ActorHooks.h"
 #include "sly/entity/ActorEntities.h"
 #include "sly/components/WeaponComponent.h"
@@ -10,9 +10,13 @@
 #include "sly/entity/CharacterHooks.h"
 #include "sly/objects/ObjectsHooks.h"
 #include "sly/physics/PhysicsWorld.h"
+#include "sly/game/AppRuntime.h"
+#include "sly/game/SlyGame.h"
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/anim/ApeAnimScriptVars.h"
 #include "ape/world/ApeObj.h"
+
+#include <algorithm>
 
 namespace sly {
 namespace entity {
@@ -22,7 +26,6 @@ void InteractionStop(EntityComponent* interaction)
     static_cast<InteractionComponent*>(interaction)->Stop();
 }
 
-// TODO(skin component +0x4D8 / +0x500, components module)
 void SkinSetOwnerGroup(EntityComponent* skin, uint32_t group)
 {
     if (skin)
@@ -33,7 +36,6 @@ void SkinSetShotCallback(EntityComponent* skin, void (*callback)(Entity* owner))
     if (skin)
         static_cast<components::WeaponComponent*>(skin)->shotCallback = callback;
 }
-// TODO(0x00296758 skin component target)
 void SkinSetTarget(EntityComponent* skin, Entity* target)
 {
     if (skin)
@@ -74,12 +76,11 @@ void SafeViewCallback(void* unused, void* safe)
 }
 } // namespace
 
-// NOTE: the console queues SafeViewCallback on the game world's list 3
-// (0x0046B5F8), run after the entity updates; the port does not run list 3
-// yet, so the callback runs at once.
+// List 3 runs once after the entity updates.
 void GameWorldQueueSafeCallback(Entity* safe)
 {
-    SafeViewCallback(nullptr, safe);
+    if (g_game)
+        g_game->AddCallback(3, reinterpret_cast<void*>(&SafeViewCallback), safe, safe);
 }
 
 // Phantoms of the PC physics world (hkpAabbPhantom / hkpSimpleShapePhantom
@@ -128,12 +129,14 @@ void* CharacterSupportBody(Entity* character)
     return physics->groundBody;
 }
 
-// TODO(0x0046426C motion sensor history query)
 bool AppPlayerMotionSamples(AppPlayer& player, float window, ape::Vec3* out, int maxSamples, int& count)
 {
-    (void)player; (void)window; (void)out; (void)maxSamples;
-    count = 0;
-    return false;
+    static ape::Vec3 samples[PadMotionHistory::kSamples * 2];
+    uint32_t found = 0;
+    const bool complete = player.motion.Collect(window, samples, &found);
+    count = std::min(int(found), maxSamples);
+    std::copy_n(samples, count, out);
+    return complete;
 }
 
 } // namespace entity

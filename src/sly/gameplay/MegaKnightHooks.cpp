@@ -1,4 +1,4 @@
-// openTIT - Mega knight hooks (TODO stubs, see MegaKnightHooks.h).
+// openTIT - What the mega knight asks of other systems (see MegaKnightHooks.h).
 #include "sly/entity/Entity.h"
 #include "sly/gameplay/MegaKnightHooks.h"
 #include "sly/components/RadarComponent.h"
@@ -6,6 +6,17 @@
 #include "sly/entity/EntityHooks.h"
 #include "sly/entity/CharacterHooks.h"
 #include "sly/game/GameMessages.h"
+#include "sly/game/SlyGame.h"
+#include "sly/game/SpawnManager.h"
+#include "sly/game/Upgrades.h"
+#include "sly/entity/ActorEntities.h"
+#include "sly/entity/GameCamera.h"
+#include "sly/entity/GameEntityHooks.h"
+#include "sly/entity/PropEntities.h"
+#include "sly/entity/WorldObjectView.h"
+#include "ape/world/ApeInstances.h"
+
+#include <vector>
 
 namespace sly {
 namespace gameplay {
@@ -21,9 +32,9 @@ bool MKClipDone(entity::Entity* entity)
     const auto* anim = static_cast<const components::AnimComponent*>(entity->GetCharacterComponent());
     return !anim || anim->IsDone(0, false);
 }
-bool MKRopeHeld(entity::Entity*) { return false; }
-void MKRopeReset(entity::Entity*) {}
-void MKRopeRelease(entity::Entity*) {}
+bool MKRopeHeld(entity::Entity* rope) { return static_cast<entity::TweenActor*>(rope)->RopeShown(); }
+void MKRopeReset(entity::Entity* rope) { static_cast<entity::TweenActor*>(rope)->PutAwayProps(); }
+void MKRopeRelease(entity::Entity* rope) { static_cast<entity::TweenActor*>(rope)->ReleaseAllOwned(); }
 void MKSetInteractionState(entity::Entity* entity, int state)
 {
     auto* comp = static_cast<entity::InteractionComponent*>(entity->GetComponent(entity::kComp_Interaction));
@@ -55,46 +66,63 @@ void MKRemoveTargetMarker(entity::Entity* player, entity::Entity* target)
     if (components::RadarComponent* radar = components::EntityRadar(player))
         radar->RemoveMarker(target);
 }
-ape::ApeRefCounted* MKEntityScriptObject(entity::Entity*) { return nullptr; }
-ape::world::ApeObj* MKGeometryObject(uint32_t) { return nullptr; }
-ape::ApeRefCounted* MKObjectScriptRef(ape::world::ApeObj*) { return nullptr; }
+ape::ApeRefCounted* MKEntityScriptObject(entity::Entity* entity) { return entity ? entity->object : nullptr; }
+ape::world::ApeObj* MKGeometryObject(uint32_t geomName)
+{
+    constexpr uint32_t kCloneAll = 7;   // NOTE: ApeCloneFlags the console passes
+    if (ape::world::ApeObj* placed = ape::world::FindGeomInstance(geomName))
+        return placed->Clone(kCloneAll);
+    ape::world::ApeDef* def = ape::world::FindDef(geomName, ape::world::kObjType_GeomDef);
+    return def ? ape::world::CreateGeomInstance(def, false) : nullptr;
+}
+ape::ApeRefCounted* MKObjectScriptRef(ape::world::ApeObj* object) { return object; }
 
-} // namespace gameplay
-} // namespace sly
-
-namespace sly {
-namespace gameplay {
-ape::world::ApeSplineInstance* MKFindSplineInstance(uint32_t) { return nullptr; }
-void MKQueueSequence(uint32_t) {}
-} // namespace gameplay
-} // namespace sly
-
-namespace sly {
-namespace gameplay {
-void MKPlayerBeginFinishingMove(entity::Entity*) {}
-void MKQueueSequenceBound(uint32_t, const MKSequenceBinding*, size_t) {}
-bool MKFrameFrozen() { return false; }
-bool MKSequenceQueued(uint32_t) { return false; }
-entity::GameCamera* MKGameCamera() { return nullptr; }
-void MKRippleKnock(entity::Entity*) {}
-void MKCameraRemoveMode(entity::GameCamera*, void*) {}
-void MKClearPlayerTargetingFlag(entity::Entity*) {}
-void MKSetPlayerTargetingFlag(entity::Entity*) {}
+ape::world::ApeSplineInstance* MKFindSplineInstance(uint32_t nameHash)
+{
+    return static_cast<ape::world::ApeSplineInstance*>(
+        ape::world::FindObject(nameHash, ape::world::kObjType_SplineInstance));
+}
+void MKQueueSequenceBound(uint32_t name, const MKSequenceBinding* bindings, size_t count)
+{
+    std::vector<TextField> fields;
+    for (size_t i = 0; i < count; ++i)
+        AddUIntBinding(fields, bindings[i].variable, bindings[i].value);
+    if (g_game)
+        g_game->QueueCutscene(name, 0, false, fields.data(), fields.size(), 0, nullptr, false, false, false);
+}
+void MKQueueSequence(uint32_t name) { MKQueueSequenceBound(name, nullptr, 0); }
+bool MKFrameFrozen() { return entity::IsGameTimeFrozen(); }
+bool MKSequenceQueued(uint32_t name) { return g_game && g_game->IsSequenceQueued(name); }
+entity::GameCamera* MKGameCamera() { return entity::MainGameCamera(); }
+void MKRippleKnock(entity::Entity* entity, const ape::Vec3& impulse)
+{
+    static_cast<entity::TargetableCBase*>(entity)->ApplyPointImpulse(impulse, entity->transform.translation);
+}
+void MKCameraRemoveMode(entity::GameCamera* camera, void* mode)
+{
+    auto* held = static_cast<entity::GameCamera::CameraMode*>(mode);
+    if (camera && camera->HasMode(held))
+        camera->RemoveMode(-1.0f, held);
+}
+void MKClearPlayerTargetingFlag(entity::Entity* player)
+{
+    if (components::RadarComponent* radar = components::EntityRadar(player))
+        radar->flag922_3 = false;
+}
+void MKSetPlayerTargetingFlag(entity::Entity* player)
+{
+    if (components::RadarComponent* radar = components::EntityRadar(player))
+        radar->flag922_3 = true;
+}
 void MKClearCharacterHooks(entity::Entity* boss)
 {
     entity::CharacterCompSetPoseHook(boss->GetCharacterComponent(), nullptr, nullptr);
 }
 void MKStopListening(entity::Entity* boss) { UnregisterListener(boss, true); }
-} // namespace gameplay
-} // namespace sly
-
-namespace sly {
-namespace gameplay {
-// TODO(world objects): spawn point instances are not modelled.
-ape::Matrix34 MKSpawnPointTransform(const Spawner*)
+ape::Matrix34 MKSpawnPointTransform(const Spawner* spawner)
 {
-    return ape::Matrix34{{1.0f, 0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f, 0.0f},
-                         {0.0f, 0.0f, 0.0f, 0.0f}};
+    const ape::world::ApeObj* point = AsSceneObject(spawner->spawnPoint);
+    return point ? point->GetLocal() : ape::world::kWorldIdentity;
 }
 
 bool MKListenerTakesBeamHits(entity::Entity* target)

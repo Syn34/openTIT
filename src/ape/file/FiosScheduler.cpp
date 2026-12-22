@@ -89,6 +89,16 @@ bool IsReadOp(OpKind kind) { return kind == OpKind::Read || kind == OpKind::Read
 // @func 0x0060D760 fios::filehandle::filehandle
 FileHandle::FileHandle(Scheduler* owner) : m_owner(owner) {}
 
+// @func 0x005FCB70 fios::scheduler::fileSeekSync
+uint32_t Scheduler::SeekFile(const OpAttributes* attr, FileHandle* handle, int64_t offset, int whence,
+                             int64_t* newOffset)
+{
+    (void)attr;  // a seek is immediate: the attributes are not used
+    if (!FileHandle::IsValid(handle) || handle->m_owner != this)
+        return kError_BadHandle;
+    return handle->Seek(offset, whence, newOffset);
+}
+
 // @func 0x0060D830 fios::filehandle::seek
 uint32_t FileHandle::Seek(int64_t offset, int whence, int64_t* newOffset)
 {
@@ -124,6 +134,13 @@ uint64_t FileHandle::Size() const
     return m_file ? uint64_t(std::max<int64_t>(0, m_file->Size())) : 0;
 }
 
+// A fresh op of `owner` (the console also stamps the "FIOSobj " signature here).
+// @func 0x005F8808 fios::op::op
+Op::Op(Scheduler* owner) : m_scheduler(owner) {}
+
+// Clears a recycled op back to its initial state (the owner is set again by the
+// allocator).
+// @func 0x005F876C fios::op::reset
 void Op::Reset()
 {
     *this = Op();
@@ -490,10 +507,11 @@ Scheduler::Scheduler(Media* media) : m_state(std::make_unique<State>())
         m_state->slots[i].index = i;
         m_state->slots[i].thread = std::thread(&Scheduler::IoSlotEntry, &m_state->slots[i], this);
     }
-    m_state->worker = std::thread([this] { Run(); });
+    m_state->worker = std::thread(&Scheduler::DispatcherEntry, this);
 }
 
 // @func 0x00601E58 fios::scheduler::~scheduler
+// @func 0x00603AF0 fios::scheduler::~scheduler (complete-object variant; 0x00601E58 also frees)
 // Stops accepting ops, cancels what is still queued, stops the I/O thread,
 // takes the media stack down and prints the statistics.
 Scheduler::~Scheduler()
@@ -610,7 +628,7 @@ Op* Scheduler::AllocateOp(const OpAttributes* attr)
         m_state->freeOps.pop_back();
         op->Reset();
     } else {
-        op = new Op();
+        op = new Op(this);
     }
     op->m_scheduler = this;
     if (attr) {
@@ -829,6 +847,43 @@ Op* Scheduler::WriteFile(const OpAttributes* attr, const char* path, const void*
         op->m_error = kError_BadPath;
         return CompleteUnexecuted(op);
     }
+    return Submit(op);
+}
+
+// @func 0x0060381C fios::scheduler::writeFile
+// The handle must be one of this scheduler's, opened for writing; a negative size is
+// rejected. Failures complete the op at once with the error.
+Op* Scheduler::WriteFile(const OpAttributes* attr, FileHandle* handle, const void* src, int64_t offset, int64_t size)
+{
+    Op* op = AllocateOp(attr);
+    if (!op)
+        return nullptr;
+    op->m_kind = OpKind::Write;
+    op->m_handle = handle;
+    op->m_src = src;
+    op->m_requested = uint64_t(size);
+    if (!FileHandle::IsValid(handle) || handle->m_owner != this) {
+        op->m_handle = nullptr;
+        op->m_error = kError_BadHandle;
+        return CompleteUnexecuted(op);
+    }
+    if (!(handle->m_openFlags & kOpen_Write)) {
+        op->m_error = kError_ReadOnly;
+        return CompleteUnexecuted(op);
+    }
+    if (size < 0) {
+        op->m_error = kError_BadParam;
+        return CompleteUnexecuted(op);
+    }
+    {
+        std::lock_guard<std::mutex> guard(handle->m_positionLock);
+        if (offset == -1) {
+            offset = handle->m_offset;
+            handle->m_offset += size;
+        }
+    }
+    op->m_offset = uint64_t(offset);
+    op->m_path = handle->m_path;
     return Submit(op);
 }
 
@@ -1212,6 +1267,13 @@ void Scheduler::Run()
         slot.start.notify_all();
 }
 
+// Entry of the dispatcher thread (its argument is the scheduler).
+// @func 0x0060350C fios::scheduler::threadEntry
+void Scheduler::DispatcherEntry(Scheduler* scheduler)
+{
+    scheduler->Run();
+}
+
 // @func 0x00601E48 fios::scheduler::ioThreadEntry
 void Scheduler::IoSlotEntry(IoSlot* slot, Scheduler* scheduler)
 {
@@ -1361,7 +1423,14 @@ void Scheduler::Execute(Op* op)
         return;
     }
     case OpKind::Write: {
-        std::unique_ptr<plat::File> file = media->Open(op->m_path, kOpen_Write);
+        std::unique_ptr<plat::File> pathFile;
+        plat::File* file = nullptr;
+        if (op->m_handle) {
+            file = op->m_handle->m_file.get();
+        } else {
+            pathFile = media->Open(op->m_path, kOpen_Write);
+            file = pathFile.get();
+        }
         if (!file) {
             op->m_error = kError_BadPath;
             return;

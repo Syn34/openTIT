@@ -15,19 +15,34 @@ namespace ape::fios { class HostMedia; }
 
 namespace sly {
 
-class ContentOverlay {
+// What every way of making extra content visible has in common: whether it is
+// mounted (vtable 0x00B21A88). NOTE: class name assumed; ContentOverlay is the
+// only derived class.
+class ContentMount {
+public:
+    // @func 0x007887A8 ContentMount::~ContentMount
+    // @func 0x007887B8 ContentMount::~ContentMount (deleting)
+    virtual ~ContentMount() = default;
+    // @func 0x007887FC ContentMount::Mount
+    virtual void Mount(const char* /*directory*/) { mounted = true; }
+    // @func 0x00788808 ContentMount::Unmount
+    virtual void Unmount() { mounted = false; }
+
+    bool mounted = false;   // +0x04
+};
+
+class ContentOverlay : public ContentMount {
 public:
     ContentOverlay() = default;
     // @func 0x007889AC ContentOverlay::~ContentOverlay
     // @func 0x007889BC ContentOverlay::~ContentOverlay (deleting)
-    virtual ~ContentOverlay();
+    ~ContentOverlay() override;
     // slot 2: overlays `directory` at "/". Errors are logged; the overlay
     // then simply is not there.
-    virtual void Mount(const char* directory);
+    void Mount(const char* directory) override;
     // slot 3: removes the overlay again.
-    virtual void Unmount();
+    void Unmount() override;
 
-    bool mounted = false;                             // +0x04 Mount was called
     int32_t overlayId = -1;                           // +0x08 scheduler overlay, -1 without one
     std::unique_ptr<ape::fios::HostMedia> media;      // +0x0C
 };

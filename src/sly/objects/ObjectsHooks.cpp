@@ -1,12 +1,23 @@
 // openTIT - Calls from the world object classes into systems outside this directory.
-//
-// TODO stubs: each returns the "nothing there" value until the named console
-// system is ported and can be called directly. The physics volumes run on the
-// PC physics world.
+// The physics volumes run on the PC physics world.
 #include "ape/world/ApeInstances.h"
 #include "sly/objects/ObjectsHooks.h"
 
 #include "ape/anim/ApeAnimScript.h"
+#include "sly/camera/FollowCameraMode.h"
+#include "sly/entity/EntityDef.h"
+#include "sly/entity/EntityHits.h"
+#include "sly/entity/GameCamera.h"
+#include "sly/entity/PhysicalEntity.h"
+#include "sly/entity/ScriptedEntity.h"
+#include "sly/entity/WorldObjectView.h"
+#include "sly/game/GameEvent.h"
+#include "sly/game/GameScripts.h"
+#include "sly/game/Upgrades.h"
+#include "sly/game/goals/JobManager.h"
+#include "sly/levels/ai/AIController.h"
+#include "sly/levels/script/ScriptVars.h"
+#include "sly/objects/TriggerFx.h"
 #include "ape/anim/ApeAnimScriptVars.h"
 
 #include "sly/camera/CameraModes.h"
@@ -333,12 +344,19 @@ void ReleaseTriggerWatcher(Entity* trigger)
 }
 
 // --- game events -------------------------------------------------------------
-// TODO(0x0046502C/0x00465124/0x004650A8 trigger events, 0x00482D14 post)
 void PostTriggerEvent(TriggerEventKind kind, Entity* trigger, uint8_t playerIndex)
 {
-    (void)kind;
-    (void)trigger;
-    (void)playerIndex;
+    if (!g_game)
+        return;
+    GameEvent event{};
+    WorldObject* source = ToWorldObject(trigger);
+    switch (kind) {
+    case kTriggerEvent_Entered: InitEvent04(event, source, 0, 0); break;
+    case kTriggerEvent_AllPlayersEntered: InitEvent1F(event, source, 0, 0); break;
+    case kTriggerEvent_Left: InitEvent05(event, source, 0, 0); break;
+    case kTriggerEvent_Alert: InitEvent03(event, source, 0, 0, 0); break;
+    }
+    g_game->RecordEvent(playerIndex, event);
 }
 int GetPlayerCount() { return g_game ? g_game->localPlayerCount : 1; }
 
@@ -377,7 +395,7 @@ void SetVoice3D(uint32_t voice, const ape::Vec3& position, float volume, float s
     audio::SetVoicePosition(voice, at, volume, static_cast<int32_t>(spread));
 }
 ape::Vec3 GetListenerPosition() { return ape::world::kWorldZero; }
-Entity* GetPlayerEntity() { return nullptr; }
+Entity* GetPlayerEntity() { return g_game ? g_game->PlayerCharacter(0) : nullptr; }
 
 SoundZone* FindSoundZone(uint32_t nameHash) { return audio::FindSoundZone(nameHash); }
 MixState* FindMixState(uint32_t nameHash) { return audio::FindMixState(nameHash); }
@@ -417,23 +435,30 @@ bool LevelHasCameraInstances() { return !ape::world::CameraInstanceList().empty(
 
 void ScriptInstanceSetPaused(void* instance, bool paused)
 {
-    (void)instance;
-    (void)paused;
+    static_cast<ape::ApeAnimScriptInstance*>(instance)->SetRemoveWhenFinished(paused);
 }
 
 void ScriptInstanceSetStateAndUpdate(void* instance, uint32_t stateHash)
 {
-    (void)instance;
-    (void)stateHash;
+    static_cast<ape::ApeAnimScriptInstance*>(instance)->SetStateAndUpdate(stateHash);
 }
 
 Entity* ScriptGetEntityVar(void* instance, uint32_t varName)
 {
     return GetScriptEntityVar(static_cast<ape::ApeAnimScriptInstance*>(instance), varName);
 }
-void ScriptSetEntityVar(void* instance, uint32_t varName, Entity* entity) { (void)instance; (void)varName; (void)entity; }
-void ScriptSetState(void* instance, uint32_t stateName) { (void)instance; (void)stateName; }
-void ScriptSetTriggerVar(void* instance, Entity* trigger) { (void)instance; (void)trigger; }
+void ScriptSetEntityVar(void* instance, uint32_t varName, Entity* entity)
+{
+    SetScriptObjectVar(static_cast<ape::ApeAnimScriptInstance*>(instance), varName, entity ? entity->object : nullptr);
+}
+void ScriptSetState(void* instance, uint32_t stateName) { static_cast<ape::ApeAnimScriptInstance*>(instance)->SetStateAndUpdate(stateName); }
+void ScriptSetTriggerVar(void* instance, Entity* trigger)
+{
+    constexpr uint32_t kVar_Trigger = 0x70D68D3Au;
+    ape::ApeAnimScriptVar* var = static_cast<ape::ApeAnimScriptInstance*>(instance)->FindVar(kVar_Trigger);
+    if (var && var->GetType() == ape::AnimScriptVarType(levels::kVarType_Trigger))
+        static_cast<levels::ScriptTriggerVar*>(var)->SetValue(ToWorldObject(trigger));
+}
 int VolumeShapeType(const TriggerVolume* volume) { return VolumeGetType(volume); }
 ape::Matrix34 VolumeWorldTransform(const TriggerVolume* volume) { return VolumeGetTransform(volume); }
 // The wind field of a wind trigger (inline in the trigger's constructor
@@ -627,19 +652,65 @@ WindFieldParams::WindFieldParams(uint32_t nameHash, uint32_t field04, const ape:
 }
 uint16_t WindTriggerCapacity() { return 0x20; }
 
-void EntitySetVisibilityDeferred(Entity* entity, bool visible, bool deferred) { (void)entity; (void)visible; (void)deferred; }
-float EntityHealth(const Entity* entity) { (void)entity; return 0.0f; }
+void EntitySetVisibilityDeferred(Entity* entity, bool visible, bool deferred)
+{
+    entity->SetVisibilityDeferred(visible, deferred);
+}
+float EntityHealth(const Entity* entity) { return static_cast<const entity::ScriptedEntity*>(entity)->health; }
 
-int JobState(const void* job) { (void)job; return 0; }
-bool GameStateHasActiveJob() { return false; }
-bool GameStateJobsBlocked() { return false; }
-bool GameStateCanStartJob(Entity* entity, void* job) { (void)entity; (void)job; return false; }
-void GameStateStartJob(Entity* entity, void* job, uint32_t startGoal) { (void)entity; (void)job; (void)startGoal; }
-uint8_t CharacterAbilityState(const Entity* character, int ability) { (void)character; (void)ability; return 0; }
-void ShowJobPrompt(Entity* entity, const char* text, const char* buttons) { (void)entity; (void)text; (void)buttons; }
+int JobState(const void* job) { return job ? static_cast<const game::Episode*>(job)->State() : 0; }
+bool GameStateHasActiveJob()
+{
+    const game::JobManager* jobs = game::GetJobManager();
+    return jobs && jobs->instance;
+}
+bool GameStateJobsBlocked()
+{
+    const game::JobManager* jobs = game::GetJobManager();
+    return jobs && (jobs->streamFlags & 0x20000000u);
+}
+bool GameStateCanStartJob(Entity* entity, void* job)
+{
+    const game::JobManager* jobs = game::GetJobManager();
+    return jobs && jobs->IsJobCharacter(entity, static_cast<const game::Episode*>(job));
+}
+void GameStateStartJob(Entity* entity, void* job, uint32_t startGoal)
+{
+    if (game::JobManager* jobs = game::GetJobManager())
+        jobs->RequestJobStart(entity, static_cast<game::Episode*>(job), startGoal, false, false);
+}
+uint8_t CharacterAbilityState(const Entity* character, int ability)
+{
+    return static_cast<const entity::Character*>(character)->abilities.state[ability];
+}
+// Yes leads back to the hideout, where the ability can be had.
+void ShowJobPrompt(Entity* entity, const char* text, const char* buttons)
+{
+    if (g_game)
+        g_game->ShowPrompt(entity, text, buttons, [](void*) { SlyGame::ReturnToHideout(); }, nullptr, nullptr, nullptr,
+                           true, true);
+}
 
-bool TextDisplayHasSeen(uint32_t messageId) { (void)messageId; return false; }
-void TextDisplayMarkSeen(uint32_t messageId) { (void)messageId; }
+bool TextDisplayHasSeen(uint32_t messageId)
+{
+    const game::JobManager* jobs = game::GetJobManager();
+    if (!jobs || !jobs->instance)
+        return false;
+    TextField seen;
+    seen.Reset(messageId);
+    return jobs->instance->LoadText(seen) && seen.flagA == kBinding_UInt && seen.uintValue != 0;
+}
+void TextDisplayMarkSeen(uint32_t messageId)
+{
+    game::JobManager* jobs = game::GetJobManager();
+    if (!jobs || !jobs->instance)
+        return;
+    TextField seen;
+    seen.Reset(messageId);
+    seen.flagA = kBinding_UInt;
+    seen.uintValue = 1;
+    jobs->instance->StoreText(seen);
+}
 void ScriptSetIntVar(void* instance, uint32_t varName, int32_t value)
 {
     auto* script = static_cast<ape::ApeAnimScriptInstance*>(instance);
@@ -649,19 +720,49 @@ void ScriptSetIntVar(void* instance, uint32_t varName, int32_t value)
     if (var && var->GetType() == ape::AnimScriptVarType::Int)
         static_cast<ape::ApeAnimScriptIntVar*>(var)->SetInt(value);
 }
-void ScriptApplyNamedPlacement(void* instance, uint32_t nameHash) { (void)instance; (void)nameHash; }
+void ScriptApplyNamedPlacement(void* instance, uint32_t nameHash)
+{
+    const entity::EntityPlacement* placement = entity::FindEntityPlacement(nameHash);
+    if (!placement || !(placement->flags & 0x80000000u))
+        return;
+    const std::vector<TextField>& texts = static_cast<const FxTriggerPlacement*>(placement)->texts;
+    ApplyScriptBindings(static_cast<ape::ApeAnimScriptInstance*>(instance), texts.data(), texts.size(), nullptr, false, false);
+}
 
-uint32_t EntityClass2(const Entity* entity) { (void)entity; return 0; }
+uint32_t EntityClass2(const Entity* entity) { return entity ? entity->typeBits[2] : 0; }
 
-void CameraRemoveMode(void* mode, float blendTime) { (void)mode; (void)blendTime; }
-void CameraModeDelete(void* mode) { (void)mode; }
+void CameraRemoveMode(void* mode, float blendTime)
+{
+    if (g_game && g_game->camera)
+        g_game->camera->RemoveMode(blendTime, static_cast<camera::CameraMode*>(mode));
+}
+void CameraModeDelete(void* mode) { delete static_cast<camera::CameraMode*>(mode); }
 
-// TODO(0x0021B2FC) entity virtual slot 86 (hit reaction) not ported.
-void EntityTakeHit(Entity* target, EntityHit& hit) { (void)target; (void)hit; }
-bool ListenerHasDeathReactions(entity::EntityListener* listener) { (void)listener; return false; }
+void EntityTakeHit(Entity* target, EntityHit& hit)
+{
+    if (!target->HasTypeBit(1))
+        return;
+    entity::EntityHitRecord record;
+    record.source = hit.source;
+    record.reaction = hit.reactType;
+    record.damageBits = hit.field_0C;
+    record.flags = uint16_t((hit.kind << 13) | (hit.fromPlayer ? 1u << 12 : 0u) | (hit.flag11 ? 1u << 11 : 0u) |
+                            (hit.flag10 ? 1u << 10 : 0u));
+    record.vec10 = hit.direction;
+    record.data.knock.amount = hit.amount;
+    record.data.knock.knockback = hit.knockback;
+    static_cast<entity::ScriptedEntity*>(target)->ReceiveHit(record);
+    hit.accepted = (record.flags & entity::EntityHitRecord::kHit_Fatal) != 0;
+}
+bool ListenerHasDeathReactions(entity::EntityListener* listener)
+{
+    auto* controller = dynamic_cast<levels::ai::AIController*>(listener);
+    return controller && controller->IsListedActive();
+}
 void ListenerPlayReaction(entity::EntityListener* listener, uint32_t reaction, float value)
 {
-    (void)listener; (void)reaction; (void)value;
+    if (auto* controller = dynamic_cast<levels::ai::AIController*>(listener))
+        controller->OnScriptCommand(reaction, 0, 0, value);
 }
 void CharacterSetDeathParams(Entity* character, float surfaceHeight, const bool flags[5], float damage, bool fall)
 {
@@ -670,14 +771,28 @@ void CharacterSetDeathParams(Entity* character, float surfaceHeight, const bool 
 }
 bool VolumeCastRay(const TriggerVolume* volume, const ape::Vec3& from, const ape::Vec3& to, float* hitFraction)
 {
-    (void)volume; (void)from; (void)to; (void)hitFraction;
-    return false;
+    physics::WorldObject* object = VolumeObject(volume);
+    if (!object)
+        return false;
+    float fraction = 1.0f;
+    ape::Vec3 normal;
+    if (!physics::RayShape(from, to, object->GetShape(), VolumeGetTransform(volume), fraction, normal))
+        return false;
+    *hitFraction = fraction;
+    return true;
 }
-bool EntityDefFlagBC100(const Entity* entity) { (void)entity; return false; }
-void EntitySetField254(Entity* entity, uint32_t value) { (void)entity; (void)value; }
+// Damage bit 8 of the definition's hit mask.
+bool EntityDefFlagBC100(const Entity* entity)
+{
+    return (static_cast<const entity::ScriptedEntityDef*>(entity->def)->hitMask & 0x100u) != 0;
+}
+// The contact stage of a projectile.
+void EntitySetField254(Entity* entity, uint32_t value)
+{
+    static_cast<entity::PhysicalEntity*>(entity)->contactStage = int32_t(value);
+}
 
-// TODO(0x00108480 camera mode type 1 reset): the mode class is not ported.
-void CameraModeType1Reset(camera::CameraMode* mode) { (void)mode; }
+void CameraModeType1Reset(camera::CameraMode* mode) { static_cast<camera::FollowCameraMode*>(mode)->LoadTargetSettings(); }
 
 // The "Spline" camera mode's full constructor (0x00108AF8, camera module)
 // reads the per-spline tags itself.

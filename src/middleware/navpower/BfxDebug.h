@@ -18,25 +18,6 @@ enum class BfxComponent : uint32_t {
 
 const char* ComponentName(BfxComponent component);
 
-struct WalkerBehavior {
-    enum class State : int32_t { DoneMoving, InitialRotation, PathMove, DecelToStop, FinalRotation, None };
-    State state = State::None;  // field_120 in the original object
-    const char* GetStateName() const;
-};
-
-struct JumpingBehavior {
-    virtual ~JumpingBehavior() = default;
-    virtual bool IsWaiting() const { return false; }
-    bool customJump = false;  // field_9E
-    const char* GetStateName() const;
-};
-
-struct IdleBehavior {
-    enum class State : int32_t { AtRest = 0, Pushed = 1, GoingHome = 2 };
-    State state = State::AtRest;
-    const char* GetStateName() const;
-};
-
 // Text-serialised boolean tuning parameter ("%u;" out, "%d" in).
 struct BoolParam {
     bool* value = nullptr;
@@ -44,6 +25,5 @@ struct BoolParam {
     void Read(std::FILE* file);
 };
 
-void DebugPrint(const char* text);
 
 }  // namespace navpower

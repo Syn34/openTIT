@@ -237,6 +237,9 @@ struct ContactPointEvent {
     // contact-point properties: setFriction / setRestitution). Negative: the
     // bodies' combined values are used.
     float friction = -1.0f;
+    // Factor on each body's inverse mass in the response (a listener makes a
+    // body harder to push; hkpResponseModifier::setInvMassScalingForContact).
+    float invMassScale[2] = { 1.0f, 1.0f };
     float restitution = -1.0f;
     // Signed distance between the two surfaces at the contact point
     // (hkContactPoint::getDistance): negative while the shapes penetrate.
@@ -247,6 +250,10 @@ class ContactListener {
 public:
     virtual ~ContactListener() = default;
     virtual void ContactPointAdded(ContactPointEvent& event) = 0;
+    // The two bodies stopped touching (hkpContactPointRemovedEvent): `event`
+    // names them with the position and normal they first met at. Contacts a
+    // listener disabled when they began are not reported.
+    virtual void ContactPointRemoved(ContactPointEvent& event) { (void)event; }
 };
 
 class EntityListener {
@@ -347,6 +354,9 @@ public:
     float Mass() const { return m_mass; }
     // @func 0x0091D618 hkpRigidBody::setMass
     void SetMass(float mass) { m_mass = mass > 0.0f ? mass : 1.0f; }
+    // A new body with the same shape, state, material and properties, outside any world and
+    // without listeners. The caller owns the reference.
+    Body* Clone() const;
     // hkpRigidBody::setMassInv: the motion takes the inverse mass (0 = immovable,
     // which the PC body keeps as its unit-mass fallback).
     // @func 0x0091D5D4 hkpRigidBody::setMassInv
@@ -395,7 +405,7 @@ public:
     void RemoveContactListener(const void* key);
     void AddEntityListener(const void* key, std::unique_ptr<EntityListener> listener);
     void RemoveEntityListener(const void* key);
-    void FireContact(ContactPointEvent& event);
+    void FireContact(ContactPointEvent& event, bool removed = false);
 
     // The constraints of the world that act on this body (hkpEntity's master and
     // slave constraint lists together), in world order; none outside a world.
@@ -507,6 +517,24 @@ public:
     // not in a world (hkpShapePhantom::setPositionAndLinearCast with an
     // hkpAllCdPointCollector).
     int LinearCastAll(const ape::Vec3& position, const ape::Vec3& to, std::vector<ShapeCastResult>& out);
+    // The same, taking over a new rotation too (hkpShapePhantom::setTransformAndLinearCast).
+    int SetTransformAndLinearCastAll(const ape::Matrix34& transform, const ape::Vec3& to,
+                                     std::vector<ShapeCastResult>& out);
+    // Sweeps `object`'s shape, placed at `from`, to the position `to` against only the
+    // bodies overlapping the phantom (hkpAabbPhantom::linearCast); same results.
+    int LinearCastOverlaps(const WorldObject& object, const ape::Matrix34& from, const ape::Vec3& to,
+                           std::vector<ShapeCastResult>& out) const;
+    // Calls `onPenetration` for the overlapping bodies whose shapes meet the phantom's,
+    // until it answers false.
+    void GetPenetrations(const std::function<bool(WorldObject& other)>& onPenetration) const;
+
+    // Gives a shape phantom another shape; its overlaps follow at once. Queued while the
+    // world is locked.
+    void ReplaceShape(const Shape& shape);
+
+    // A new phantom of the same kind, place, filter word and properties, outside any
+    // world and without listeners. The caller owns the reference.
+    Phantom* Clone() const;
 
     // Ray casts against only the bodies overlapping the phantom (whose filter
     // word the world's filter accepts against `filterInfo`; 0 accepts all).
@@ -718,6 +746,11 @@ public:
     int CastShapeAll(const Shape& shape, const ape::Matrix34& from, const ape::Vec3& to, uint32_t filterInfo,
                      const WorldObject* ignore, std::vector<ShapeCastResult>& out) const;
 
+    // Calls `onPenetration` for every object whose shape meets `object`'s (placed where it
+    // is) and that the filter lets collide with it, until it answers false. `object` need
+    // not be in the world.
+    void GetPenetrations(const WorldObject& object, const std::function<bool(WorldObject& other)>& onPenetration) const;
+
     // Deferred ray casts (an hkpWorldRayCastCommand batch run as one
     // collision query job on the console). `results` receives up to
     // `capacity` hits, nearest first, when the queue runs; unused entries
@@ -768,6 +801,10 @@ private:
     };
     std::vector<QueuedRayCast> m_rayQueue;   // +0x38 (0x40-byte commands)
     std::vector<std::pair<const Body*, const Body*>> m_touching;   // pairs in contact after the last step
+    // First events of the contacts that last (what the removal reports).
+    std::vector<ContactPointEvent> m_liveContacts;
+    // Reports the end of the live contacts `ended` picks.
+    template <class Ended> void EndContacts(Ended ended);
     float m_gravity = -9.81f;
     float m_currentTime = 0.0f;
     float m_currentPsiTime = 0.0f;

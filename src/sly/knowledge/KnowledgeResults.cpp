@@ -372,8 +372,8 @@ bool RSetMaxRotationRateExecute(KRef* ref, KnowledgeData* list)
 bool RMotionExTuningExecute(KRef* ref, KnowledgeData* list)
 {
     if (list->owner)
-        EntitySetMotionTuning(list->owner, ResultValue(ref, 0).u, ResultValue(ref, 1).u,
-                              ResultValue(ref, 2).u, ResultValue(ref, 3).u);
+        EntitySetMotionTuning(list->owner, ResultValue(ref, 0).f, ResultValue(ref, 1).f,
+                              ResultValue(ref, 2).f, ResultValue(ref, 3).f);
     return false;
 }
 
@@ -503,7 +503,7 @@ bool RSetAnimSpeedExecute(KRef* ref, KnowledgeData* list)
     float speed = ResultValue(ref, 0).f;
     const float time = ResultValue(ref, 1).f;
     if (time > 0.0f)
-        speed = CharacterAnimRate(character, speed) / time;
+        speed = CharacterAnimDuration(character) / time;
     CharacterSetAnimSpeed(character, speed);
     return false;
 }

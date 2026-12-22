@@ -1,3 +1,4 @@
+#include "middleware/navpower/NavLocked.h"
 #include "middleware/navpower/NavEdgeWalk.h"
 
 #include "middleware/navpower/NavSmall2.h"
@@ -55,8 +56,7 @@ bool ExclusionBlocked(const Area& a, const spatial::AreaFilter& f) {
 // NOTE: the port's NavPower system does not expose the registry yet; a single process-wide
 // registry stands in for system->+8->+4.
 StampRegistry* CurrentStampRegistry() {
-    static StampRegistry registry{};
-    return &registry;
+    return api::System().parts_8->Planner();
 }
 
 // @func 0x00616230 ClearVisitStamps
@@ -79,8 +79,8 @@ static void NextStamp(StampRegistry* reg) {
         ++reg->stamp_18;
         return;
     }
-    for (int32_t t = 0; t < reg->tableCount_8; ++t) {
-        const area::PlanLayerTable* table = reg->tables_4[t];
+    for (int32_t t = 0; t < reg->spaceTables_4.count; ++t) {
+        const area::PlanLayerTable* table = reg->spaceTables_4.data[t];
         for (const area::PlanLayer* layer : table->layers_8) {
             if (layer && layer->graphCount_18 != 0) ClearVisitStamps(*layer);
         }

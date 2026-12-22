@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 #include "middleware/navpower/NavArea.h"
 #include "middleware/navpower/NavArray.h"
@@ -15,6 +16,9 @@
 #include "middleware/navpower/NavSmall.h"
 #include "middleware/navpower/NavSmall3.h"
 #include "middleware/navpower/NavSpatial.h"
+
+namespace navpower::r23 { struct WeakProxy; struct PathCostSample; }
+namespace navpower::debugdraw { struct Colour; }
 
 namespace navpower::r18 {
 
@@ -39,42 +43,11 @@ struct ListTableOwner {
     void Clear();
 };
 
-// Heap array (+4) of records that each own a heap array at +0x18.
-struct RecordWithArray {
-    uint8_t pad_0[0x18];
-    ListHeader items_18;
-};
-struct RecordTable {
-    uint32_t pad_0;
-    ListHeader records_4;  // data = RecordWithArray*[count]
-    // Frees every record (and its array), then the table.
-    void Clear();
-};
-
-
-
 // Distance along the 2D ray (origin, unit dir; x/y only) at which it enters the circle,
 // or g_rayMissDistance when the ray's line misses it.
 float RayCircleEntry(const small::Vec3& origin, const small::Vec3& dir, const small::Vec3& center,
                      float radius);
 extern float g_rayMissDistance;  // NOTE: runtime NavPower global (0x011AD984 + 0xC); port: FLT_MAX
-
-// Object swept along a segment (endpoints +0x64 / +0x70) with a radius (+0x34).
-struct SweptSphere {
-    uint8_t pad_0[0x34];
-    float radius_34;
-    uint8_t pad_38[0x64 - 0x38];
-    small::Vec3 a_64;
-    small::Vec3 b_70;
-    small::Vec3 c_7C;  // used by the quad form (QuadOutsideRegion)
-    small::Vec3 d_88;
-};
-// True when the region is enabled and the sphere around the segment midpoint (radius =
-// segment length + radius_34) lies outside it.
-bool SweptSphereOutsideRegion(const SweptSphere& s, const r13::PlaneRegion& region);
-// Same for the quad a, b, c, d: the sphere around its centre reaching its farthest corner
-// (plus radius_34).
-bool QuadOutsideRegion(const SweptSphere& s, const r13::PlaneRegion& region);
 
 // Default follower tuning (circulation on, 1..2 s, slowness 0.75, bulk 0.2, padding 0.25 units).
 void InitFollowerTune(replay::FollowerTune* tune);
@@ -116,56 +89,9 @@ struct MoveRequest {
     void Init();
 };
 
-// Holder of a weak proxy (+0x10) and two heap arrays (+0x2C, +0x3C) (vtable 0x00F2C5B0).
-class ProxyArraysOwner {
-public:
-    virtual ~ProxyArraysOwner();
-
-private:
-    struct Array {
-        void* data;
-        int32_t count;
-        int32_t capacity;
-        uint32_t category;
-        void Release();
-    };
-    uint8_t pad_4[0xC];
-    struct Proxy {
-        void* target;
-        int32_t holders;
-    }* proxy_10 = nullptr;
-    uint8_t pad_14[0x2C - 0x14];
-    Array first_2C{};
-    Array second_3C{};
-};
-
-class ProxyArraysOwnerF2C6C8 : public ProxyArraysOwner {
-public:
-    ~ProxyArraysOwnerF2C6C8() override;
-};
-class ProxyArraysOwnerF2C970 : public ProxyArraysOwner {
-public:
-    ~ProxyArraysOwnerF2C970() override;
-};
-
 // Affine frame whose Z axis is `forward` (normalised) and whose origin is `pos`; X and Y are
 // built from a helper axis (-Y, or -X when forward is closer to the X axis).
 void BuildFrameFromForward(small3::Mat44& out, const small::Vec3& forward, const small::Vec3& pos);
-
-// Mode of an object: 2 when its owner's settings (+4 -> +4 -> +0x9C) are set, else 0.
-struct ModeSettings {
-    uint8_t pad_0[0x9C];
-    uint32_t value_9C;
-};
-struct ModeOwner {
-    uint32_t pad_0;
-    ModeSettings* settings_4;
-};
-struct ModeObject {
-    uint32_t pad_0;
-    ModeOwner* owner_4;
-    void GetMode(int32_t* out) const;
-};
 
 // Small length used as a geometric tolerance: 1e-4 units of the current context.
 float SmallTolerance();
@@ -174,31 +100,6 @@ float SmallTolerance();
 // dot(n, x) >= d of `plane` (n = xyz, d = w); false when nothing of it remains.
 bool ClipRayToHalfSpace(const small::Vec4& plane, const small::Vec3& origin, const small::Vec3& dir,
                         float* tMin, float* tMax);
-
-// Destroys a counted object: frees the pointer held by every entry of its array (last
-// first), the array itself and then the object.
-void DestroyCountedObject(r8::CountedObjectF2C428* object);
-
-// Per-object creation limit: true when there is no tracked object, or its limit (+0x50) is
-// set and already reached by the lazily created counter (+0x60).
-struct LimitCounter {  // vtable 0x00F2C950 (base 0x00F2C960)
-    void* vtable_0;
-    uint32_t field_4;
-    int32_t count_8;
-};
-struct LimitedObject {
-    uint8_t pad_0[0x50];
-    int32_t limit_50;
-    uint8_t pad_54[0x60 - 0x54];
-    LimitCounter* counter_60;
-};
-struct LimitedHolder {
-    uint8_t pad_0[0x30];
-    LimitedObject* object_30;
-};
-void DeleteLimitCounter(LimitCounter* counter);
-extern uint32_t g_limitCounterCategory;  // NOTE: NavPower global 0x011AED74
-bool IsLimitReached(LimitedHolder* const* const* handle);
 
 // Circular doubly linked list of values with a sentinel node; nodes come from the list's
 // own pool (12-byte nodes, 100 per chunk).
@@ -234,13 +135,6 @@ private:
     void Unlink(Node* node);  // unlinks and returns the node to the pool
 };
 
-// Object that keeps a heap copy of a name at +0x10 (the navigator; the mover keeps its own
-// at +0x310, see Mover::SetName).
-struct NamedObject10 {
-    uint8_t pad_0[0x10];
-    char* name_10;
-    void SetName(const char* name);
-};
 // Replaces the heap string in `slot` with a copy of `name` (null clears it).
 void AssignHeapString(char** slot, const char* name);
 
@@ -251,42 +145,12 @@ float MinDistanceToAreaAt(const small3::Segment& segment, const area::Area& area
 // a tenth of a unit.
 bool MovesAlongArea(const small::Vec3& from, const small::Vec3& to, const area::Area& area);
 
-// Direction kept tangent to the area its owner stands on (owner +0x20: weak area reference).
-struct AreaRefSlot {
-    uint8_t pad_0[0x20];
-    struct Proxy {
-        const area::Area* area;
-    }* proxy_20;
-};
-struct SurfaceDirection {
-    uint32_t pad_0;
-    AreaRefSlot* owner_4;
-    uint8_t pad_8[0x2C - 0x8];
-    small::Vec3 direction_2C;
-    // Stores `dir` minus its component along the current area's normal (as is without one).
-    void Set(const small::Vec3& dir);
-};
 extern uint32_t g_nameCategory;  // NOTE: NavPower global 0x011ADD34
 
-// Contact with a boundary edge of an area (kind 1): its outward normal is
-// normalize(edge direction x up); any other contact reports the default vector.
-struct EdgeContact {
-    uint8_t pad_0[0x10];
-    struct Proxy {
-        void* target;
-    }* proxy_10;  // weak reference keeping track of the area
-    small::Vec3 up_14;
-    const area::Area* area_20;
-    int32_t edge_24;
-    int32_t kind_28;
-    small::Vec3 OutwardNormal() const;
-};
-
 // ---- transition cache of the search workspace ------------------------------------------
-// The hierarchical area planner (workspace vtable slot 8, 0x006535F0) caches area-to-area
-// transitions per edge and per custom link. NOTE: the planner that fills the cache is not
-// ported (slot 8 keeps the A* fallback), so in the port the cache stays empty; its upkeep on
-// re-carving and link removal is.
+// The hierarchical area planner (workspace vtable slot 8, SearchWorkspace::PlanAreaPath)
+// caches area-to-area transitions per edge and per custom link and searches over them
+// instead of over the areas.
 
 // One crossing point of an area edge (an edge with a neighbour carries 1..3 of them,
 // spread along it by its length) and the cached costs from it to every other crossing
@@ -301,7 +165,10 @@ struct TransitionHeader {
     const area::Area* area_0;       // the side the record was built from
     const area::Area* neighbour_4;  // the area across the edge (link ends: the far area)
     uint32_t bits_8;                // bits 20..31: number of slots
-    uint32_t field_C, field_10;
+    // Search state (valid while bits_8 bits 0..19 hold the workspace's search number
+    // searchSerial_3C): cost from the start, and the record it was reached from.
+    uint32_t cost_C;
+    TransitionHeader* parent_10;
     CacheEntry* entries_14;         // chain of the link entries leaving this record
     uint32_t edges_18;  // bits 25..31 edge of area_0, 18..24 edge of neighbour_4,
                         // 15..17 crossing index, bit 14 either area has flags_28 bit 29,
@@ -353,10 +220,23 @@ struct LinkNode {
     uint32_t typeBits_24;    // type bits of the half's link
 };
 
+// Open list of the cache search: binary min-heap of {record, key}, 1-based (slot 0 is a
+// sentinel).
+struct CacheOpenList {
+    struct Entry {
+        TransitionHeader* record;
+        uint32_t key;
+    };
+    std::vector<Entry> entries{Entry{nullptr, 0}};
+    bool Empty() const { return entries.size() <= 1; }
+    void Push(TransitionHeader* record, uint32_t key);
+    TransitionHeader* PopMin();
+    void Lower(Entry& entry, uint32_t key);  // key decrease of an open entry
+    Entry* Find(const TransitionHeader* record);
+};
+
 // Search workspace (vtable 0x00F2C248): two arrays and three node pools
 // (0x28-byte nodes x200, 0x2C x500, 0x14 x1000).
-// NOTE: slot 8 (custom area planner, 0x006535F0) keeps the interface default (no plan, the
-// A* search runs).
 struct SearchWorkspace : r23::LinkListener {
     void* owner_4;
     uint8_t cacheDisabled_8;     // set: the cache is not maintained (rebuilt from scratch)
@@ -366,8 +246,8 @@ struct SearchWorkspace : r23::LinkListener {
     uint8_t* chunkCursor_30 = nullptr;  // free space of the newest chunk
     uint8_t* chunkEnd_34 = nullptr;
     uint32_t garbageBytes_38;    // bytes of records dropped since the last rebuild
-    uint32_t field_3C;
-    float costScale_40 = 1.0f;   // distance -> slot cost. NOTE: not set by Init; source unknown
+    uint32_t searchSerial_3C;    // number of the current cache search (20 bits)
+    float costScale_40 = 1.0f;   // distance -> cost (100 / context unit, set by RebuildCache)
     spatial::NodePool* pools_44[3];
 
     void Init(void* owner);
@@ -403,8 +283,31 @@ struct SearchWorkspace : r23::LinkListener {
     // Slot 4: gives the new areas' edges crossing points and records, links the records'
     // slots and adds the back-links into the neighbours' existing records.
     void OnAreasAdded(const spatial::PodArray<area::Area*>& areas) override;
+    // Slot 8: area path from `start` (left at `from`) to `goal` (reached at `to`) found over
+    // the transition cache (rebuilt first when disabled); null when the goal is not reached
+    // within the cost's distance cap or lies on another graph set.
+    r13::CopiedWordArray* PlanAreaPath(const small::Vec3& from, const area::Area* start, const small::Vec3& to,
+                                       const area::Area* goal, const r23::PathCostSample& cost) override;
+    // Rebuilds the whole cache over every area of the layer: crossing points, edge records,
+    // slot links and the link nodes of every custom link half; the cache is maintained again.
+    void RebuildCache();
+    // Vtable slot 9: debug drawing of the maintained cache in `colour`: a line from every
+    // crossing record to each record its slots lead to, and one per link entry.
+    void DebugDraw(const debugdraw::Colour& colour) const;
+    // Cheapest-first search over the cache from the records leaving `start` to one of the
+    // records leaving `goal`; the goal record reached (its parent_10 chain leads back to the
+    // start), or null.
+    TransitionHeader* SearchCache(const small::Vec3& from, const area::Area* start, const small::Vec3& to,
+                                  const area::Area* goal, const r23::PathCostSample& cost);
 
 private:
+    // Opens the records leaving `start` (its edge crossings and the entry ends of its link
+    // halves), costed by their distance from `from` (a goal record adds its distance to `to`).
+    void SeedSearch(const small::Vec3& from, const area::Area& start, const small::Vec3& to,
+                    const r23::PathCostSample& cost, CacheOpenList& open);
+    // Relaxes every transition leaving `record` (its slots and its link entries).
+    void ExpandRecord(TransitionHeader& record, const small::Vec3& to, const r23::PathCostSample& cost,
+                      uint32_t maxCost, CacheOpenList& open);
     TransitionRecord** Table() const { return table_C.data; }
     void BuildEdgeRecords(area::Area& area);
     CacheEnd* NewCacheEnd(const area::Area* from, const area::Area* to, const small::Vec3& point);
@@ -415,6 +318,18 @@ private:
                           TransitionRecord& record);
 };
 extern uint32_t g_searchCategory;  // NOTE: NavPower global 0x011AD258
+
+// Area path of a finished cache search: from `goalRecord` back along the parents, the areas
+// shared by consecutive records, framed by `start` and `goal`.
+r13::CopiedWordArray* BuildCachePath(const area::Area* start, const area::Area* goal,
+                                     const TransitionHeader* goalRecord);
+// Area path that also holds a weak proxy of each of its areas (vtable 0x00F2C2A8, 0x28 bytes;
+// r8::ProxyBufferOwner is the destructor's view of it).
+struct ProxiedAreaPath : r13::CopiedWordArray {
+    explicit ProxiedAreaPath(const r13::WordArray& areas);
+    ~ProxiedAreaPath() override;
+    spatial::PodArray<r23::WeakProxy*> proxies_18;
+};
 
 // Disjoint-set forest over a heap array of parent links: a negative entry marks a root
 // (minus the set size).
@@ -431,12 +346,5 @@ struct HeadingRequest {
     small::Vec3 vector_4;
 };
 small::Vec3 RequestedHeading(const HeadingRequest& request, const small::Vec3& from, const small::Vec3& goal);
-
-// Plain float slot at +0x18.
-struct FloatSlot18 {
-    uint8_t pad_0[0x18];
-    float value_18;
-    void Set(float v);
-};
 
 }  // namespace navpower::r18

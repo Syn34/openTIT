@@ -11,6 +11,8 @@ namespace ape {
 // @func 0x004B9F2C RegisterBuiltins
 void RegisterBuiltins()
 {
+    InstallAnimScriptWorldHooks();
+
     AnimScriptVarMap& vars = VarPrototypes();
     vars.Add(AnimHash("hash"), new ApeAnimScriptHashVar());
     vars.Add(AnimHash("int"), new ApeAnimScriptIntVar());

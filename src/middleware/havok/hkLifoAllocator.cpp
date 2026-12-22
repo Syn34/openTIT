@@ -39,6 +39,7 @@ void LifoAllocator::quit()
     m_cur = m_end = m_firstNonLifoEnd = nullptr;
 }
 
+// @func 0x007D2E68 hkLifoAllocator::blockAlloc
 void* LifoAllocator::blockAlloc(int numBytes)
 {
     const int size = roundUp(numBytes);
@@ -94,13 +95,19 @@ void LifoAllocator::popToPreviousSlab()
     m_firstNonLifoEnd = m_impl->slabEntries.empty() ? nullptr : m_impl->slabs.back();
 }
 
-// @func 0x007D23E8 hkLifoAllocator::blockFree
+// 0x007D23E8 is the out-of-line slow path of the same operation (a free that is not a
+// plain pop of the current slab); the port keeps both in one function.
+// @func 0x007D23E8 hkLifoAllocator::slowBlockFree
+// @func 0x007D2910 hkLifoAllocator::blockFree
 // NOTE: the original keeps the out-of-order frees sorted with their slab index and merges
 // neighbouring ranges in place; the port keeps an unsorted list and merges on the way down.
 void LifoAllocator::blockFree(void* ptr, int numBytes)
 {
+    if (!ptr)
+        return;
     const int size = roundUp(numBytes);
     if (size > m_slabSize) {
+        --m_impl->numExternalAllocations;
         m_largeAllocator->blockFree(ptr, size);
         return;
     }
@@ -128,6 +135,16 @@ void LifoAllocator::blockFree(void* ptr, int numBytes)
         }
     }
 }
+
+// @func 0x007D3658 hkLifoAllocator::bufAlloc
+void* LifoAllocator::bufAlloc(int& reqNumBytesInOut)
+{
+    reqNumBytesInOut = roundUp(reqNumBytesInOut);
+    return blockAlloc(reqNumBytesInOut);
+}
+
+// @func 0x007D3100 hkLifoAllocator::bufFree
+void LifoAllocator::bufFree(void* p, int numBytes) { blockFree(p, numBytes); }
 
 // @func 0x007D224C hkLifoAllocator::bufRealloc
 void* LifoAllocator::bufRealloc(void* p, int oldNumBytes, int& reqNumBytesInOut)

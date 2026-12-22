@@ -48,6 +48,7 @@ enum Error : uint32_t {
     kError_BadCallback = 0x8001070C,
     kError_Access     = 0x8001070E,
     kError_Decompression = 0x8001070F,
+    kError_ReadOnly   = 0x80010710,   // write to a handle not opened for writing
     kError_NoPath     = 0x80010712,
 };
 
@@ -320,6 +321,7 @@ public:
 private:
     friend class Scheduler;
     Op() = default;
+    explicit Op(Scheduler* owner);
     void Reset();
 
     OpKind m_kind = OpKind::Open;
@@ -383,9 +385,15 @@ public:
     Op* ReadFile(const OpAttributes* attr, FileHandle* handle, void* dst, uint64_t offset, uint64_t size);
     // Queue a close; the handle is gone once the operation completes.
     Op* CloseFile(const OpAttributes* attr, FileHandle* handle);
+    // Moves the file position of a handle this scheduler opened (see FileHandle::Seek);
+    // kError_BadHandle for a dead handle or one of another scheduler.
+    uint32_t SeekFile(const OpAttributes* attr, FileHandle* handle, int64_t offset, int whence, int64_t* newOffset);
     // Path operations: each opens, works on and closes `path` itself.
     Op* ReadFile(const OpAttributes* attr, const char* path, void* dst, uint64_t offset, uint64_t size);
     Op* WriteFile(const OpAttributes* attr, const char* path, const void* src, uint64_t offset, uint64_t size);
+    // Writes to an open handle; an offset of -1 writes at the handle's file position
+    // (which then moves past the data).
+    Op* WriteFile(const OpAttributes* attr, FileHandle* handle, const void* src, int64_t offset, int64_t size);
     Op* StatFile(const OpAttributes* attr, const char* path, StatInfo* outStat);
     Op* ReadDirectory(const OpAttributes* attr, const char* path, uint64_t index, DirEntry* outEntry);
     Op* MakeDirectory(const OpAttributes* attr, const char* path);
@@ -500,6 +508,7 @@ private:
     // An I/O slot's thread: serves the ops the dispatcher gives it.
     void IoSlotMain(IoSlot& slot);
     static void IoSlotEntry(IoSlot* slot, Scheduler* scheduler);
+    static void DispatcherEntry(Scheduler* scheduler);
     // Runs one op on the calling slot thread and completes it.
     void ServeOp(Op* op);
     // Last step of every op: a cancelled close still releases its handle,

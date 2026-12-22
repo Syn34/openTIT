@@ -69,6 +69,9 @@ public:
 
 namespace EntityCallbackUtil {
 void fireEntityAdded(EntityCallbackTarget* entity);
+// Also takes the entity's constraints out of its world, as each constraint does when it is
+// told that one of its entities leaves.
+void fireEntityRemoved(EntityCallbackTarget* entity);
 void fireEntityDeleted(EntityCallbackTarget* entity);
 void fireEntitySetMotionType(EntityCallbackTarget* entity);
 void fireEntityShapeSet(EntityCallbackTarget* entity);

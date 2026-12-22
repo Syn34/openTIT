@@ -18,6 +18,8 @@ public:
 
     // No parent yet; the size-class tables are filled with the stock rows.
     ThreadMemory();
+    // Same, attached to `parent` (when not null) with a free-list limit of `maxNumElemsOnFreeList`.
+    explicit ThreadMemory(MemoryAllocator* parent, int maxNumElemsOnFreeList = 8);
     ~ThreadMemory() override;
 
     // Attaches the parent allocator and the free-list length limit (0 = no caching).

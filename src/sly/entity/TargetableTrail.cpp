@@ -476,7 +476,7 @@ bool TargetableA::PostUpdate(float dt)
     if (!ScriptedEntity::PostUpdate(dt))
         return false;
 
-    if (void* body = GetRenderObject()) {
+    if (void* body = GetRigidBody()) {
         if (RigidBodyInWorld(body))
             RigidBodyActivate(body);
     }
@@ -557,7 +557,7 @@ void TargetableA::PlaceHeld()
     }
     place.xAxis.pad = place.yAxis.pad = place.zAxis.pad = place.translation.pad = 0.0f;
 
-    if (void* body = held->GetRenderObject()) {
+    if (void* body = held->GetRigidBody()) {
         RigidBodySetTransform(body, place);
         RigidBodyActivate(body);
         RigidBodySetLinearVelocity(body, ape::Vec3{0.0f, 0.0f, 0.0f, 0.0f});
@@ -1168,7 +1168,7 @@ void TargetableB::Knock(const ape::Vec3& direction)
     constexpr float kKnockSpeed = 20.0f;
     if (stacking || field_29E || parent || SpawnerControls(this))
         return;
-    void* body = GetRenderObject();
+    void* body = GetRigidBody();
     if (!body)
         return;
     RigidBodyActivate(body);
@@ -1228,7 +1228,7 @@ void TargetableA::ProcessTouched(float /*dt*/)
 
         if (target->field_29E) {
             target->Damage(target->maxHealth, this, 0);
-        } else if (target->GetRenderObject() && target->GetTurnRate() > 0.0f) {
+        } else if (target->GetRigidBody() && target->GetTurnRate() > 0.0f) {
             ape::Vec3 away = {target->transform.translation.x - transform.translation.x,
                               target->transform.translation.y - transform.translation.y,
                               target->transform.translation.z - transform.translation.z, 0.0f};

@@ -362,6 +362,12 @@ std::vector<EntityDef*> SortedEntityDefs();
 // for the level's phantoms, entities for definition-carrying geometry, the
 // "Sound_" points and "Rope_" splines, then runs the deferred events.
 void SpawnLevelEntities();
+// A trigger attached to `parent`: a copy of the first level phantom whose name
+// starts with `name`, run by the first trigger definition whose object
+// prefix `name` starts with. A trigger placement of that name supplies the
+// settings; `overrideName` (may be empty) renames the trigger. Null when
+// there is no such phantom or definition (part of 0x000D1B10).
+Entity* SpawnAttachedTrigger(Entity* parent, const char* name, const char* overrideName);
 
 // Spawns through the definition's slot 7 (0x000D6CC0); null without one.
 Entity* SpawnFromDef(EntityDef* def, EntityPlacement& placement);

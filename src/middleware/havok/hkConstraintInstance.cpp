@@ -3,11 +3,32 @@
 
 #include <algorithm>
 
+#include "middleware/havok/hkConstraintDataLayouts.h"
 #include "middleware/havok/hkEntityCallbackUtil.h"
 #include "middleware/havok/hkMemory.h"
 #include "middleware/havok/hkWorldCallbackUtil.h"
+#include "sly/physics/PhysicsWorld.h"
 
 namespace hk {
+
+ConstrainedEntity::~ConstrainedEntity()
+{
+    if (m_ownsBody)
+        body->RemoveReference();
+}
+
+std::uint32_t ConstrainedEntity::uid() const { return body ? body->uid : 0xFFFFFFFFu; }
+
+ConstrainedEntity* ConstrainedEntity::clone() const
+{
+    auto* copy = ReferencedObject::create<ConstrainedEntity>();
+    copy->motionType = motionType;
+    if (body) {
+        copy->body = body->Clone();
+        copy->m_ownsBody = true;
+    }
+    return copy;
+}
 
 // @func 0x0090AA54 hkpConstraintInstance::hkpConstraintInstance(hkpEntity*, hkpEntity*, hkpConstraintData*, ConstraintPriority)
 ConstraintInstanceImpl::ConstraintInstanceImpl(ConstrainedEntity* a, ConstrainedEntity* b,
@@ -51,11 +72,72 @@ ModifierLink* ConstraintInstanceImpl::findModifier(std::uint16_t type) const
     ModifierLink* modifier = m_constraintModifiers;
     if (!modifier || modifier->type == type)
         return modifier;
-    for (modifier = modifier->child; modifier->isModifier(); modifier = modifier->child) {
+    for (modifier = modifier->child; modifier && modifier->isModifier(); modifier = modifier->child) {
         if (modifier->type == type)
             return modifier;
     }
     return nullptr;
+}
+
+// NOTE: the console also adds the solver space the modifier needs to the instance's and its
+// island's totals; the PC solver allocates nothing per constraint.
+// @func 0x00967078 hkpWorldConstraintUtil::addModifier
+void ConstraintInstanceImpl::addModifier(ModifierLink* modifier)
+{
+    const auto insertAfter = [modifier](ModifierLink* father) {
+        modifier->child = father->child;
+        modifier->childSize = father->childSize;
+        father->child = modifier;
+        father->childSize = modifier->modifierAtomSize;
+    };
+    if (ModifierLink* first = m_constraintModifiers) {
+        if (modifier->type == atoms::kModifierMovingSurface) {
+            ModifierLink* last = first;
+            while (last->child && last->child->isModifier())
+                last = last->child;
+            insertAfter(last);
+            return;
+        }
+        if (first->type == atoms::kModifierIgnoreConstraint) {
+            insertAfter(first);
+            return;
+        }
+    }
+    // In front of everything: the modifier wraps what the solver ran so far.
+    if (m_internal) {
+        modifier->child = static_cast<ModifierLink*>(m_internal->atoms);
+        modifier->childSize = m_internal->atomsSize;
+        m_internal->atoms = modifier;
+        m_internal->atomsSize = modifier->modifierAtomSize;
+    } else {
+        // Not in a world yet: the chain goes in front of the older modifiers, or ends here.
+        // NOTE: the console links the data's own atoms instead, losing the older modifiers.
+        modifier->child = m_constraintModifiers;
+        modifier->childSize = m_constraintModifiers ? m_constraintModifiers->modifierAtomSize : 0;
+    }
+    m_constraintModifiers = modifier;
+}
+
+// @func 0x0090B1E8 hkpConstraintInstance::clone
+ConstraintInstanceImpl* ConstraintInstanceImpl::clone(ConstrainedEntity* newEntityA, ConstrainedEntity* newEntityB,
+                                                      CloningMode mode) const
+{
+    const auto* data = dynamic_cast<const constraint::ConstraintDataBase*>(m_data);
+    ReferencedObject* newData = nullptr;
+    if (mode == CloningMode::ShallowIfNotConstrainedToWorld && isConstrainedToWorld()) {
+        newEntityB = nullptr;
+        newData = data ? constraint::deepClone(*data) : nullptr;
+    } else if (mode == CloningMode::DatasWithMotors) {
+        newData = data ? constraint::cloneIfHasMotors(*data) : nullptr;
+    }
+    if (!newData) {
+        newData = m_data;
+        newData->addReference();
+    }
+    auto* copy = ReferencedObject::create<ConstraintInstanceImpl>(newEntityA, newEntityB, newData, m_priority);
+    newData->removeReference();   // the instance holds it now
+    copy->m_name = m_name;
+    return copy;
 }
 
 // @func 0x00966490 hkpWorldConstraintUtil::updateFatherOfMovedAtom

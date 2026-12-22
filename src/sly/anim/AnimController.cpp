@@ -658,8 +658,8 @@ void AnimController::BuildPose(float dt)
             ScratchTransforms layerScratch(size_t(layer->pose->BoneCount()));
             std::vector<HkQsTransform>& baseModel = baseScratch.items;
             std::vector<HkQsTransform>& layerModel = layerScratch.items;
-            HkPoseModelSpaceTransforms(result, baseModel);
-            HkPoseModelSpaceTransforms(layer->pose, layerModel);
+            SyncedPoseModelSpace(*result, baseModel);
+            SyncedPoseModelSpace(*layer->pose, layerModel);
             for (int32_t b = 0; b < bones; ++b)
                 baseModel[size_t(b)] = HkQsBlendLayer(baseModel[size_t(b)], layerModel[size_t(b)],
                                                       blend->BoneWeightB(uint32_t(b)), blend->BoneWeightA(uint32_t(b)));
@@ -700,10 +700,10 @@ void AnimController::BuildLookAt(HkaPose& result, float dt)
         setup.limitAxisMS = look.forwardLocal;
         setup.limitAngle = look.limitAngle;
         LookAtRangeLimits limits;
-        limits.left = look.limitLeft;
-        limits.right = look.limitRight;
         limits.up = look.limitUp;
         limits.down = look.limitDown;
+        limits.left = look.limitLeft;
+        limits.right = look.limitRight;
         limits.upAxisMS = look.upLocal;
         ape::Vec3 targetMS{};
         ape::Matrix34InvTransformPoint(targetMS, look.target, object->GetWorld());
@@ -766,7 +766,7 @@ void AnimController::BuildJointTwoSolvers(HkaPose& result, float dt)
             if (!layer->pose || solver.effector < 0 || solver.effector >= layer->pose->BoneCount() ||
                 solver.joints[0] >= layer->pose->BoneCount())
                 continue;
-            HkPoseModelSpaceTransforms(layer->pose, layerModel);
+            SyncedPoseModelSpace(*layer->pose, layerModel);
             const HkQsTransform& effector = layerModel[size_t(solver.effector)];
             solver.field_50 = effector.translation;
             solver.field_60 = effector.rotation;
@@ -783,6 +783,8 @@ void AnimController::BuildJointTwoSolvers(HkaPose& result, float dt)
         setup.firstJoint = solver.joints[0];
         setup.secondJoint = solver.joints[1];
         setup.endBone = solver.joints[2];
+        setup.firstJointTwist = solver.joints[3];
+        setup.secondJointTwist = solver.joints[4];
         setup.hingeAxisLS = solver.axis;
         setup.cosMaxHingeAngle = solver.maxAngle;
         setup.cosMinHingeAngle = solver.minAngle;
@@ -795,9 +797,8 @@ void AnimController::BuildJointTwoSolvers(HkaPose& result, float dt)
         setup.endBoneRotationOffsetLS = solver.field_80;
         setup.enforceEndPosition = solver.enabled;
         setup.enforceEndRotation = solver.targetsLayer;
-        // NOTE: for point targets the console then re-asserts the end bone's
-        // model rotation (accessBoneModelSpace with propagation), which the
-        // PC solver already leaves untouched.
+        // NOTE: for point targets the console then writes the end bone's model
+        // rotation back over itself, which changes nothing.
         SolveTwoJointsIk(setup, result);
     }
 }
@@ -822,6 +823,7 @@ void AnimController::BuildFootChains(HkaPose& result)
         input.worldFromModel = QsFromMatrix(object->GetWorld());
         input.originalAnkleMS = PoseBoneModelQs(result, setup.ankle);
         input.footPlacementOn = chain.enabled;
+        input.footRaisedGain = 0.4f;
         void* context = (g_animationIKFootSolverMode.Get() & 1) ? chain.groundContext : nullptr;
         FootIkOutput output;
         SolveFootPlacementIk(setup, solver->state, input, output, result, CastFootGroundRay, context);
