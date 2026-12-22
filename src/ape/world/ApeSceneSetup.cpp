@@ -218,12 +218,12 @@ void ResetSceneObjectBounds()
 void AddToDynamicObjects(ApeObj* obj, bool recurse)
 {
     const uint32_t type = obj->GetType();
-    if (type < kObjType_FirstInstance || type >= kObjType_EndRenderable)
+    if (type < kObjType_FirstInstance || type >= kObjType_EndInstance)
         return;
-    ApeRenderObj* renderObj = static_cast<ApeRenderObj*>(obj);
-    if (renderObj->IsDynamic() && (type == kObjType_GeomInstance || type == kObjType_EmitterInstance)) {
+    if ((type == kObjType_GeomInstance || type == kObjType_EmitterInstance) &&
+        static_cast<ApeRenderObj*>(obj)->IsDynamic()) {
         // NOTE: LOD field value 12 marks dynamic objects for the renderer.
-        renderObj->SetLodField(12);
+        static_cast<ApeRenderObj*>(obj)->SetLodField(12);
         GetDynamicObjectList().PushBack(obj);
         if (type == kObjType_EmitterInstance)
             static_cast<ApeEmitterDef*>(obj->GetDef())->m_isDynamic = 1;

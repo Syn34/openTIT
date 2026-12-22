@@ -73,6 +73,7 @@ cmake --build build-win -j
 | CMake option | Default | |
 |---|---|---|
 | `OPENTIT_WITH_SDL` | `ON` | Window, input, sound and the OpenGL renderer. `OFF` (or no SDL2 found) builds a program that only runs headless. |
+| `OPENTIT_COMMIT` | ask Git | The commit named in the log's first line; needed for sources without their Git folder. |
 | `OPENTIT_FETCH_SDL` | `ON` on Windows, else `OFF` | Download and build SDL2 when it is not installed. |
 
 ## Running
@@ -92,7 +93,7 @@ saved), `OPENTIT_DATA`, the saved folder, the program's own folder and the curre
 `Sly4.psarc`, `USRDIR` or `PS3_GAME` in it).
 
 The settings (`openTIT.ini`), the log (`opentit.log`, and `opentit.previous.log` of the run
-before) and the saves (`savedata`) are kept next to the program, or in `%APPDATA%\openTIT`
+before), the list of the archive's files (`opentit_files.txt`) and the saves (`savedata`) are kept next to the program, or in `%APPDATA%\openTIT`
 (`~/.local/share/openTIT` on Linux) when that folder cannot be written to.
 
 | Environment variable | |
@@ -102,6 +103,14 @@ before) and the saves (`savedata`) are kept next to the program, or in `%APPDATA
 | `OPENTIT_HEADLESS` | `1` runs without a window, sound device or input (nothing is drawn). |
 | `OPENTIT_SCREENSHOT` | `file.bmp[,flip]` saves one frame as a BMP, by default the 120th. |
 
+`opentit --export-test-files` copies part of the user's own archive (the interface, scripts,
+front end and first level, up to 3 GB) into smaller archives of less than 380 MB in the folder
+`test_files` of the game, for testing with real files. The game itself is only read.
+
+A crash is written to the log as offsets into the program.
+`python3 tools/resolve_crash.py opentit.log --symbols FOLDER` names the functions, given the
+`opentit.exe` of the same build before it was stripped.
+
 A gamepad works as the PS3 pad. On the keyboard: `WASD` and `IJKL` are the sticks, the arrow
 keys the D-pad, `Space` cross, `C` circle, `E` square, `Q` triangle, `Ctrl` / `Shift` L1 / R1,
 `1` / `3` L2 / R2, `F` / `G` L3 / R3, `Enter` start and `Backspace` select.
@@ -109,8 +118,8 @@ keys the D-pad, `Space` cross, `C` circle, `E` square, `Q` triangle, `Ctrl` / `S
 ## Status
 
 The code of nearly every function is there (table above), but the game has **not been
-played with this program yet**: it has not been run against a full copy of the game's files,
-so expect missing pictures, wrong behaviour and crashes past the first screens.
+played with this program yet**: its first run with a full copy of the game's files ended in the
+front end, so expect missing pictures, wrong behaviour and crashes past the first screens.
 
 What has been checked, on Linux (GCC) and, as a MinGW-w64 build, under Wine:
 

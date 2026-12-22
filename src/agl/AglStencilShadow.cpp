@@ -21,10 +21,10 @@ namespace agl {
 namespace {
 
 AglStencilShadowSettings g_settings;
-int32_t g_renderSettingInt = 0;        // 0x00F66FC8
-float g_renderSettingFloat = 0.0f;     // 0x00F66FCC
+int32_t g_renderSettingInt = 2;        // 0x00F66FC8
+float g_renderSettingFloat = 10.0f;    // 0x00F66FCC
 AglRenderHook* g_renderHook = nullptr; // 0x00F66FD0
-bool g_renderHookEnabled = false;      // 0x00F66FD4
+bool g_renderHookEnabled = true;       // 0x00F66FD4
 
 constexpr float kPi = 3.14159265f;
 constexpr float kTwoPi = 6.28318531f;

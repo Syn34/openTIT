@@ -7,11 +7,13 @@
 
 #include <atomic>
 #include <chrono>
+#include <climits>
 #include <csignal>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
+#include <stdexcept>
 #include <string>
 #include <thread>
 
@@ -94,7 +96,7 @@ void WalkStack(ContextRecord context, CallStack& stack)
 {
     stack.count = 0;
 #if defined(_M_X64) || defined(__x86_64__)
-    while (stack.count < kMaxFrames && context.Rip) {
+    while (stack.count < kMaxFrames && (context.Rip || stack.count == 0)) {
         const DWORD64 stackBefore = context.Rsp;
         stack.frames[stack.count++] = reinterpret_cast<void*>(context.Rip);
         DWORD64 imageBase = 0;
@@ -104,15 +106,20 @@ void WalkStack(ContextRecord context, CallStack& stack)
             RtlVirtualUnwind(UNW_FLAG_NHANDLER, imageBase, context.Rip, function, &context, &handlerData, &frame,
                              nullptr);
         } else {
-            // A function without unwind data moved no stack: its return address is on top. So
-            // it is after a call through a bad pointer.
-            DWORD64 top[1];
+            // No unwind data: a call through a bad pointer (the return address is on top of the
+            // stack) or a small helper that has pushed a few registers. The first address of
+            // known code is where it goes back to.
+            constexpr int kSearched = 8;
+            DWORD64 top[kSearched] = {};
             SIZE_T got = 0;
-            if (!ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<void*>(context.Rsp), top, sizeof(top), &got) ||
-                got != sizeof(top))
+            ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<void*>(context.Rsp), top, sizeof(top), &got);
+            int slot = 0;
+            while (slot < kSearched && !(top[slot] && RtlLookupFunctionEntry(top[slot], &imageBase, nullptr)))
+                ++slot;
+            if (slot == kSearched)
                 break;
-            context.Rip = top[0];
-            context.Rsp += 8;
+            context.Rip = top[slot];
+            context.Rsp += 8 * DWORD64(slot + 1);
         }
         if (context.Rsp <= stackBefore)
             break;
@@ -130,7 +137,7 @@ void WalkStack(ContextRecord context, CallStack& stack)
 std::string DescribeAddress(const void* address)
 {
     HMODULE module = nullptr;
-    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+    if (!address || !GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                             static_cast<const wchar_t*>(address), &module))
         return Format("%p (in no module)", address);
     wchar_t path[MAX_PATH] = L"";
@@ -232,7 +239,7 @@ void ShowCrashBox()
     MessageBoxW(nullptr, text.c_str(), L"openTIT", MB_OK | MB_ICONERROR | MB_SETFOREGROUND | MB_TASKMODAL);
 }
 
-LONG WINAPI ReportException(EXCEPTION_POINTERS* info)
+void ReportExceptionHere(EXCEPTION_POINTERS* info)
 {
     const EXCEPTION_RECORD& record = *info->ExceptionRecord;
     std::string what = Format("%s (%08lX)", ExceptionName(record.ExceptionCode), record.ExceptionCode);
@@ -248,6 +255,30 @@ LONG WINAPI ReportException(EXCEPTION_POINTERS* info)
         ShowCrashBox();
     else
         Sleep(60000);   // another thread is reporting; it ends the process
+}
+
+struct CrashedThread {
+    EXCEPTION_POINTERS* info;
+    const char* name;
+};
+
+DWORD WINAPI ReportThread(void* argument)
+{
+    const auto* crashed = static_cast<const CrashedThread*>(argument);
+    t_threadName = crashed->name;
+    ReportExceptionHere(crashed->info);
+    return 0;
+}
+
+// The report is written by a thread of its own: the one that crashed may have no stack left.
+LONG WINAPI ReportException(EXCEPTION_POINTERS* info)
+{
+    CrashedThread crashed{ info, t_threadName };
+    if (const HANDLE thread = CreateThread(nullptr, 0, ReportThread, &crashed, 0, nullptr))
+        WaitForSingleObject(thread, INFINITE);
+    else
+        ReportExceptionHere(info);
+    TerminateProcess(GetCurrentProcess(), 3);
     return EXCEPTION_EXECUTE_HANDLER;
 }
 
@@ -403,6 +434,39 @@ void Heartbeat() {}
 void NameThread(const char* name)
 {
     t_threadName = name;
+}
+
+namespace {
+
+int Recurse(volatile int depth)
+{
+    volatile char block[1024];
+    block[0] = char(depth);
+    return depth == INT_MAX ? 0 : Recurse(depth + 1) + block[0];
+}
+
+} // namespace
+
+void FailOnRequest()
+{
+    const std::string fault = GetEnvironment("OPENTIT_FAULT");
+    volatile int zero = 0;
+    if (fault == "read")
+        zero = *static_cast<volatile int*>(reinterpret_cast<void*>(uintptr_t(zero) + 0x18));
+    else if (fault == "call")
+        reinterpret_cast<void (*)()>(uintptr_t(zero))();
+    else if (fault == "stack")
+        zero = Recurse(0);
+    else if (fault == "throw")
+        throw std::runtime_error("asked for by OPENTIT_FAULT");
+    else if (fault == "abort")
+        std::abort();
+    else if (fault == "divide")
+        zero = 100 / zero;
+    else if (fault == "thread")
+        std::thread([] { *static_cast<volatile int*>(reinterpret_cast<void*>(uintptr_t(8))) = 1; }).join();
+    else if (fault == "hang")
+        std::this_thread::sleep_for(std::chrono::seconds(28));
 }
 
 WatchPause::WatchPause() { ++g_watchPauses; }

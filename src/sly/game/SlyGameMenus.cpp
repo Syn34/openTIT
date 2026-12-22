@@ -1768,12 +1768,13 @@ bool GamePadFilter(uint32_t pad, ape::GuiPadInput* input)
         return false;
 
     // The hideout menu takes no pad input while it opens, closes or runs a
-    // script.
+    // script. While it is closed its GUI page can be up on its own (the
+    // language page): that one takes input once its opening script is done.
     if (auto* menu = static_cast<hud::HudHideoutMenu*>(hud::FindActiveType200())) {
         const bool enabled = (menu->menuFlags & hud::HudHideoutMenu::kM_Enabled) != 0;
         const bool open = (menu->animState >> 1) == hud::HudHideoutMenu::kMenu_Open;
         if (!(enabled && open)) {
-            if (!enabled || menu->shutdownScript == nullptr || menu->shutdownScript->currentStep ||
+            if (enabled || menu->shutdownScript == nullptr || menu->shutdownScript->currentStep ||
                 menu->shutdownScript->actions)
                 return false;
         }

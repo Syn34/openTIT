@@ -419,6 +419,8 @@ void ARServer::Update(float dt)
     }
 
     gameplay::NetSocketSet* net = m_listen;
+    if (!net)
+        return;   // PC: the port could not be opened (in use, or no network)
     if (keepAlive == 0) {
         net->DropClient();
         if (dt != 0.0f)

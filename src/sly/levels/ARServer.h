@@ -33,7 +33,7 @@ struct ARState {
     uint8_t field_E0 = 0;                    // 0x00F558E0
     bool resendRequested = false;            // 0x00F558E1
     uint8_t discoveredHost = 0;              // 0x00F558E2 last octet of the client found
-    bool discoveryDone = false;              // 0x00F558E3
+    bool discoveryDone = true;               // 0x00F558E3
 };
 ARState& GetARState();
 

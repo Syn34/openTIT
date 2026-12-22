@@ -161,8 +161,9 @@ std::string LevelOf(const std::string& path)
 // small files first.
 class TestFileChooser {
 public:
-    TestFileChooser(PsarcArchive& archive, uint64_t maxBytes, uint64_t maxFileBytes)
-        : m_archive(archive), m_left(maxBytes), m_maxFile(maxFileBytes)
+    TestFileChooser(PsarcArchive& archive, uint64_t maxBytes, uint64_t maxFileBytes,
+                    const std::function<bool(size_t)>& goOn)
+        : m_archive(archive), m_left(maxBytes), m_maxFile(maxFileBytes), m_goOn(goOn)
     {
         for (auto& [path, index] : archive.NamedEntries()) {
             StoredEntry stored;
@@ -193,7 +194,8 @@ public:
         const size_t levelsBegin = m_chosen.size();
         Take([&](const std::string& p) { return !isMovie(p) && !otherLanguage(p) && wantedLevel(p); });
         // 3: what these files name, and what that names.
-        TakeReferences(levelsBegin);
+        if (!TakeReferences(levelsBegin))
+            return {};
         // 4: everything shared by all levels.
         Take([&](const std::string& p) { return !isMovie(p) && !otherLanguage(p) && LevelOf(p).empty() && HasAny(p, { "global", "common", "shared" }); });
         // 5: the other levels' descriptions (small text files), for checks of the readers.
@@ -264,10 +266,12 @@ private:
         }
     }
 
-    void TakeReferences(size_t first)
+    bool TakeReferences(size_t first)
     {
         constexpr uint64_t kMaxScanned = 64u << 20;
         for (size_t at = first; at < m_chosen.size(); ++at) {
+            if (!m_goOn(at - first))
+                return false;
             const FileInfo file = m_files[m_chosen[at]];
             if (!HasAny(file.path, { ".xmb", ".san", ".ftd", ".cooked", ".xml" }) || file.stored > kMaxScanned)
                 continue;
@@ -285,11 +289,13 @@ private:
                 start = i + 1;
             }
         }
+        return true;
     }
 
     PsarcArchive& m_archive;
     uint64_t m_left;
     uint64_t m_maxFile;
+    const std::function<bool(size_t)>& m_goOn;
     std::vector<FileInfo> m_files;
     std::unordered_map<std::string, size_t> m_byPath;
     std::unordered_map<std::string, std::vector<size_t>> m_byStem;
@@ -299,9 +305,10 @@ private:
 
 } // namespace
 
-std::vector<int> ChooseTestFiles(PsarcArchive& archive, uint64_t maxBytes, uint64_t maxFileBytes)
+std::vector<int> ChooseTestFiles(PsarcArchive& archive, uint64_t maxBytes, uint64_t maxFileBytes,
+                                 const std::function<bool(size_t)>& goOn)
 {
-    return TestFileChooser(archive, maxBytes, maxFileBytes).Choose();
+    return TestFileChooser(archive, maxBytes, maxFileBytes, goOn).Choose();
 }
 
 ExportResult ExportEntries(PsarcArchive& archive, const std::vector<int>& indices, const std::string& folder,
@@ -330,6 +337,18 @@ ExportResult ExportEntries(PsarcArchive& archive, const std::vector<int>& indice
 
     std::error_code ec;
     std::filesystem::create_directories(plat::HostPath(folder), ec);
+    // Parts of an earlier export go first: they may be in the way of the free space.
+    for (int number = 1; std::filesystem::remove(plat::HostPath(PartName(folder, stem, number)), ec); ++number) {
+    }
+    const std::filesystem::space_info space = std::filesystem::space(plat::HostPath(folder), ec);
+    const uint64_t needed = state.bytesTotal + state.bytesTotal / 50 + (100u << 20);
+    if (!ec && space.available < needed) {
+        char text[160];
+        std::snprintf(text, sizeof(text), "There is not enough free space on the disk: %.1f GB are needed, %.1f GB are free.",
+                      double(needed) / 1e9, double(space.available) / 1e9);
+        result.problem = text;
+        return result;
+    }
     std::vector<uint8_t> buffer(kCopyChunk);
     for (const Part& part : parts) {
         if (part.entries.empty())
@@ -341,6 +360,9 @@ ExportResult ExportEntries(PsarcArchive& archive, const std::vector<int>& indice
         const auto fail = [&](const std::string& problem) {
             file.reset();
             std::filesystem::remove(plat::HostPath(unfinished), ec);
+            for (const std::string& done : result.parts)
+                std::filesystem::remove(plat::HostPath(done), ec);
+            result.parts.clear();
             result.problem = problem;
             return result;
         };
@@ -370,9 +392,6 @@ ExportResult ExportEntries(PsarcArchive& archive, const std::vector<int>& indice
             return fail("Cannot replace " + name);
         result.parts.push_back(name);
         result.bytes += part.FileBytes(blockSize);
-    }
-    // Parts of an earlier, longer export.
-    for (int number = state.part + 1; std::filesystem::remove(plat::HostPath(PartName(folder, stem, number)), ec); ++number) {
     }
     result.ok = true;
     return result;

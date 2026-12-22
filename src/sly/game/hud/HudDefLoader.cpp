@@ -1048,10 +1048,11 @@ ape::xml::Color8 ColorStyleColorB(HudColorStyle* const* found)
     return ape::xml::Color8(style->colors[1][0], style->colors[1][1], style->colors[1][2], style->colors[1][3]);
 }
 
+// `section` is the "hud" element of the entity file.
 // @func 0x0036196C hud::LoadHudDefinitions
-void LoadHudDefinitions(XmlElement* root)
+void LoadHudDefinitions(XmlElement* section)
 {
-    for (XmlElement* e = root->FirstChildElement(); e; e = e->NextSiblingElement()) {
+    for (XmlElement* e = section->FirstChildElement(); e; e = e->NextSiblingElement()) {
         switch (e->GetNameHash()) {
         case kind::kSimple: FileDef(CreateSimpleDef(e)); break;
         case kind::kPrompt: FileDef(CreatePromptDef(e)); break;

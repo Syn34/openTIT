@@ -1,6 +1,7 @@
 // openTIT - Game entry point: engine configuration, boot sequence and main loop.
 #include "sly/SlyApp.h"
 #include "sly/GameSetup.h"
+#include "sly/StateLog.h"
 #include "sly/TestFileExport.h"
 #include "sly/game/SlyGame.h"
 #include "sly/SlySystemPoll.h"
@@ -328,12 +329,11 @@ int SlyMain(int argc, char** argv)
     const bool hasWindowSystem = plat::StartWindowSystem();
     const bool exportOnly = TakeExportSwitch(argc, argv);
     const bool chosen = ChooseGameFolder(argc, argv, hasWindowSystem);
-    if (chosen && exportOnly)
-        ExportTestFiles(hasWindowSystem);
     if (!chosen || exportOnly) {
+        const int result = !exportOnly ? 0 : chosen ? ExportTestFiles(hasWindowSystem) : 2;
         plat::StopWindowSystem();
         plat::FinishLogFile();
-        return 0;
+        return result;
     }
     ConfigureEngine(ape::g_engineConfig);
     ParseCommandLine(argc, argv);
@@ -397,6 +397,7 @@ int SlyMain(int argc, char** argv)
 
     LoadingScreenStop();
     stage("done, the game is running");
+    plat::FailOnRequest();
     while ((g_bootTimeBase = plat::GetTimeBase()) == 0) {
     }
     g_appState = kAppState_Starting;
@@ -428,6 +429,7 @@ int SlyMain(int argc, char** argv)
             }
         }
 
+        LogStateChanges(g_app.game);
         ServeFrameCapture();
         AppEndFrame(g_app.game, 2);
         AdvanceFrameRing(g_app.game);

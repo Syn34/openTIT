@@ -416,7 +416,7 @@ void ScriptInstanceSetState(void* instance, uint32_t stateName)
     static_cast<ape::ApeAnimScriptInstance*>(instance)->SetStateAndUpdate(stateName);
 }
 
-void LoadHudDefs(ape::xml::XmlElement* root, ape::xml::XmlElement*) { hud::LoadHudDefinitions(root); }
+void LoadHudDefs(ape::xml::XmlElement*, ape::xml::XmlElement* elem) { hud::LoadHudDefinitions(elem); }
 // LoadAnimationDefs (0x00288728) lives in sly/anim/AnimDefs.cpp.
 // The loaders of elements 0xE452FC60 and 0x1F7B9E20 read nothing (each
 // returns the scope it is given).

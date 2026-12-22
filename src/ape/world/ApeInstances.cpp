@@ -1239,6 +1239,8 @@ int LoadGeomInstanceRecordChunk(iff::IffReader* reader, void* arg)
             s_placeholder = ApeTDefList<ApeGeomDef>::Create();
             ApeGeomLod& lod = s_placeholder->m_lods[s_placeholder->m_lodCount++];
             lod.mesh = g_worldRenderHooks.getDefaultMesh ? g_worldRenderHooks.getDefaultMesh() : nullptr;
+            if (lod.mesh)   // held for good, like the definition
+                reinterpret_cast<agl::AglTopology*>(lod.mesh)->AddRef();
             lod.switchDist = 50.0f;
         }
         obj->SetDef(s_placeholder);

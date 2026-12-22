@@ -75,6 +75,12 @@ ApeGeomDef::ApeGeomDef() : ApeDef(kObjType_GeomDef) {}
 // @func 0x00585848 ApeGeomDef::~ApeGeomDef (deleting)
 ApeGeomDef::~ApeGeomDef()
 {
+    // PC: meshes that live on must not keep the name stored in this object.
+    for (ApeGeomLod& lod : m_lods) {
+        auto* topology = reinterpret_cast<agl::AglTopology*>(lod.mesh);
+        if (topology && topology->name == m_name)
+            topology->SetName("");
+    }
     for (uint32_t i = 0; i < m_lodCount; ++i)
         ReleaseMesh(m_lods[i].mesh);
     // A shadow mesh stored past the visible LODs is owned as well.
@@ -198,6 +204,8 @@ ApeGeomDef* ApeGeomDef::Clone() const
         copy->m_lods[i].mesh =
             mesh ? reinterpret_cast<AglMesh*>(agl::AglTopology::Clone(*mesh, materials)) : nullptr;
         copy->m_lods[i].switchDist = m_lods[i].switchDist;
+        if (copy->m_lods[i].mesh)
+            reinterpret_cast<agl::AglTopology*>(copy->m_lods[i].mesh)->name = copy->m_name;
     };
     copy->m_lodCount = m_lodCount;
     for (uint32_t i = 0; i < m_lodCount; ++i)
@@ -289,11 +297,21 @@ int LoadGeomDefLodChunk(iff::IffReader* reader, void* arg)
     reader->ReadFloat(&switchDist);
 
     AglMesh* mesh = g_worldRenderHooks.findMesh ? g_worldRenderHooks.findMesh(meshHash) : nullptr;
+    // The definition takes over the reference the loader made the mesh with.
+    // PC: the shared default mesh and a mesh another definition already took
+    // get one more; the console releases those once too often.
     if (mesh) {
+        auto* topology = reinterpret_cast<agl::AglTopology*>(mesh);
+        if (topology->name)
+            topology->AddRef();
         if (g_worldRenderHooks.setMeshOwnerName)
             g_worldRenderHooks.setMeshOwnerName(mesh, def->GetName());
     } else if (g_worldRenderHooks.getDefaultMesh) {
         mesh = g_worldRenderHooks.getDefaultMesh();
+        if (mesh)
+            reinterpret_cast<agl::AglTopology*>(mesh)->AddRef();
+        plat::Log(plat::LogLevel::Warning, "%s: the mesh of model '%s' is missing, a sphere stands in\n",
+                  reader->file->GetName(), def->GetName());
     }
     if (def->m_lodCount >= ApeGeomDef::kMaxLods) {
         plat::Log(plat::LogLevel::Warning, "%s: '%s' has too many detail levels, one is dropped\n",

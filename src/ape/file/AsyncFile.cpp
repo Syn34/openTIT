@@ -6,6 +6,7 @@
 #include "ape/file/FileStream.h"
 #include "ape/file/Fios.h"
 #include "ape/file/Psarc.h"
+#include "platform/LogFile.h"
 #include "platform/Platform.h"
 
 #include <atomic>
@@ -121,6 +122,9 @@ uint32_t Scheduler::Perform(AsyncFileOp* op)
                 op->path.c_str());
         if (!stream)
             return kAsyncFileError_BadPath;
+        plat::Log(plat::LogLevel::Info, "Opened %s (%llu bytes)\n", op->path.c_str(),
+                  (unsigned long long)stream->Size());
+        plat::SetLogContext("last file opened", op->path);
         op->handle->stream = std::move(stream);
         return kAsyncFileError_None;
     }

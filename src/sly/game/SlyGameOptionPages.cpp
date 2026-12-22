@@ -2033,6 +2033,9 @@ bool SlyGame::OnFrontLanguageEvent(const ape::GuiEvent& event)
         if (menuFocus) {
             const uint8_t pad = ActivePlayer().padIndex;
             menuFocusPad = pad;
+            // PC: the pointer goes along, or the focus is lost again at the
+            // next update (the console leaves the pointer where it was).
+            PointPlayersAt(menuFocus);
             ape::SendGuiEvent(kGuiEvent_FocusGained, pad, menuFocus, 0);
             ape::SetGuiSlot(pad, menuFocus);
         }

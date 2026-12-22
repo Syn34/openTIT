@@ -538,7 +538,7 @@ struct HudManagerState {
     ape::ApeTSortedMap<HudObject*> objects;      // 0x0106C228 every element by name
     ape::ApeTSortedMap<HudObject*> hideList;     // 0x0106C240 elements to hide at the end of the frame
     ape::ApeTSortedMap<HudObject*> updateList;   // 0x0106C258 elements updated per frame
-    bool allEnabled = false;                     // 0x00F64CC4
+    bool allEnabled = true;                      // 0x00F64CC4
     ape::ApeTArray<HudObject*> suspended;        // 0x0106C2C0 elements SuspendHud hid (a refresh drops them)
     bool hudSuspended = false;                   // 0x0106C3C0
     HudObject* element394 = nullptr;             // 0x0106C394 element 0xBC38D74A (0x00F64D28; NOTE: name unknown)
@@ -550,8 +550,8 @@ struct HudManagerState {
     bool pendingScreen = false;                  // 0x0106C274
     uint32_t pendingScreenName = 0;              // 0x0106C278
     uint32_t powMeterName = 0;                   // 0x0106C27C
-    uint32_t activeType200Name = 0;              // 0x00F64D18 preferred type-0x200 element
-    uint32_t fallbackType200Name = 0;            // 0x00F64D10
+    uint32_t activeType200Name = 0x6CAEC29Cu;              // 0x00F64D18 preferred type-0x200 element
+    uint32_t fallbackType200Name = 0xD7936035u;            // 0x00F64D10
     HudObject* meterA = nullptr;                 // 0x00F64CB8
     HudObject* meterB = nullptr;                 // 0x00F64CBC
     HudObject* powMeter = nullptr;               // 0x00F64CC0
@@ -731,7 +731,7 @@ ape::xml::Color8 ColorStyleColorA(HudColorStyle* const* found);
 ape::xml::Color8 ColorStyleColorB(HudColorStyle* const* found);
 // 0x0036196C: reads the element definitions and colour styles of a HUD
 // definition file into the definition map.
-void LoadHudDefinitions(ape::xml::XmlElement* root);
+void LoadHudDefinitions(ape::xml::XmlElement* section);
 // 0x0035B984: every element is refreshed (screens locked first, scripts
 // told "0x25F79944"), the stacks and the suspended list emptied, the owner
 // meters and the queued elements destroyed and the text override reset.

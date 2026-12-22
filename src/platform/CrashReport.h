@@ -27,4 +27,8 @@ public:
 // Names the calling thread in crash reports.
 void NameThread(const char* name);
 
+// For trying the reports out: fails the way the environment variable OPENTIT_FAULT says (read,
+// call, stack, throw, abort, divide, thread, hang), if it is set.
+void FailOnRequest();
+
 } // namespace plat

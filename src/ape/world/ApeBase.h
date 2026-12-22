@@ -29,7 +29,11 @@ enum ApeObjType : uint32_t {
     kObjType_PointInstance   = 12,
     kObjType_SplineInstance  = 13,
     kObjType_FirstInstance   = kObjType_GeomInstance,
-    kObjType_EndRenderable   = 15,  // types [8, 15) own a render node
+    // Types [8, 12) are render objects (ApeRenderObj). NOTE: the console
+    // tests [8, 15) in many places and then reads fields that points and
+    // splines do not have; here they are left out.
+    kObjType_EndRenderable   = kObjType_PointInstance,
+    kObjType_EndInstance     = 15,
     // NOTE: AttachChild() climbs the parent chain until it meets an object of
     // this type and makes it the root of the attached subtree. Which class it
     // is (probably a game-side container object) is not known.

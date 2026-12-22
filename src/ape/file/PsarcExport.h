@@ -30,13 +30,15 @@ struct ExportResult {
 
 // Writes the entries `indices`, in this order, to <folder><stem>-part01.psarc and so on, none
 // longer than `maxPartBytes` (an entry that alone is longer is left out). Older parts of the
-// same names are replaced.
+// same names are replaced. When it fails or is stopped, no part is left behind.
 ExportResult ExportEntries(PsarcArchive& archive, const std::vector<int>& indices, const std::string& folder,
                            const std::string& stem, uint64_t maxPartBytes, const ExportProgressCallback& progress);
 
 // Chooses the files of the archive a test of the start-up, the front end and the first level
-// needs, the most important first, up to about `maxBytes` stored bytes in all.
-std::vector<int> ChooseTestFiles(PsarcArchive& archive, uint64_t maxBytes, uint64_t maxFileBytes);
+// needs, the most important first, up to about `maxBytes` stored bytes in all. `goOn` is called
+// with the number of files looked into so far; false stops (the result is then empty).
+std::vector<int> ChooseTestFiles(PsarcArchive& archive, uint64_t maxBytes, uint64_t maxFileBytes,
+                                 const std::function<bool(size_t)>& goOn);
 
 // Writes opentit_files.txt (every file of the archive with its size, and the totals of each
 // folder) into the user folder, unless it is there for this archive already.
