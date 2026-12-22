@@ -236,7 +236,7 @@ bool LoadData(ape::iff::IffReader* reader, int kind, RegisterFn registerFn)
     void* resource = nullptr;
     {
         AnimStreamReader stream(reader, 0x1000);
-        resource = HkLoadResource(&stream);
+        resource = HkLoadResource(&stream, name);
     }
     if (resource) {
         registerFn(name, nameHash, resource, size);
@@ -275,7 +275,7 @@ bool LoadAnimationFile(ape::file::File* file)
     if (file)
         file->Seek(0, ape::file::kSeek_Set);
     const uint32_t size = uint32_t(file->GetSize());
-    if (void* resource = HkLoadResource(&stream)) {
+    if (void* resource = HkLoadResource(&stream, name)) {
         RegisterAnimAnimations(name, nameHash, resource, size, false);
         HkRemoveReference(resource);
     }
@@ -333,7 +333,7 @@ bool LoadAnimationFromPath(const char* path, uint32_t nameHash)
         FileStreamReader stream(file, false);
         file->Seek(0, ape::file::kSeek_Set);
         const uint32_t size = uint32_t(file->GetSize());
-        if (void* resource = HkLoadResource(&stream)) {
+        if (void* resource = HkLoadResource(&stream, path)) {
             registered = RegisterAnimAnimations(path, nameHash, resource, size, false);
             HkRemoveReference(resource);
         }
@@ -346,7 +346,7 @@ bool LoadAnimationFromPath(const char* path, uint32_t nameHash)
 bool LoadAnimationFromMemory(uint32_t nameHash, const char* name, const void* data, int size, bool flag)
 {
     MemoryStreamReader stream(data, size);
-    void* resource = HkLoadResource(&stream);
+    void* resource = HkLoadResource(&stream, name);
     if (!resource)
         return false;
     const bool registered = RegisterAnimAnimations(name, nameHash, resource, uint32_t(size), flag);
@@ -364,7 +364,7 @@ bool LoadSkeletonFromPath(const char* path, uint32_t nameHash)
     void* resource = nullptr;
     {
         FileStreamReader stream(file, false);
-        resource = HkLoadResource(&stream);
+        resource = HkLoadResource(&stream, path);
     }
     file->Close();
     if (!resource)
@@ -464,7 +464,7 @@ bool LoadSkeletonMapFile(const char* path, uint32_t nameHash)
     const uint32_t size = uint32_t(file->GetSize());
     // NOTE: the reader does not own the file and nothing closes it (console behaviour).
     FileStreamReader stream(file, false);
-    void* resource = HkLoadResource(&stream);
+    void* resource = HkLoadResource(&stream, path);
     if (!resource)
         return false;
     const bool result = RegisterAnimSkeletonMaps(path, nameHash, resource, size);
@@ -592,13 +592,12 @@ bool RegisterAnimAnimations(const char*, uint32_t nameHash, void* resource, uint
         auto* animation = static_cast<HkaAnimation*>(container->animations[i]);
         if (animation->type == HkaAnimation::kType_Special) {
             RestoreQuantizedStatics(animation);
-            // PC: expand the clip into key frames for the port's sampler. The
-            // block's bones are the skeleton's when the file carries it.
+            // The block's bones are the skeleton's when the file carries it.
             const HkaSkeleton* reference = container->numSkeletons > 0 ? container->skeletons[0] : nullptr;
             if (reference && animation->data.size() >= 4 &&
                 reference->boneCount != (animation->data[2] << 8 | animation->data[3]))
                 reference = nullptr;
-            DecodeQuantizedAnimation(*animation, reference);
+            PrepareQuantizedAnimation(*animation, reference);
         }
     }
 
@@ -631,9 +630,11 @@ bool RegisterAnimSkeletonMaps(const char*, uint32_t nameHash, void* resource, ui
     void* root = HkResourceRootContainer(resource);
     if (!root)
         return false;
+    HkaSkeletonMapper* mapper = HkRootFindSkeletonMapper(root);
+    if (!mapper)
+        return false;   // PC: logged by the loader; the console goes on with a null mapper
     HkAddReference(resource);
     AnimSkeletonMapResources().PushBack(resource);
-    HkaSkeletonMapper* mapper = HkRootFindSkeletonMapper(root);
     if (*SkeletonMappers().Find(nameHash)) {
         // NOTE: the console formats "Duplicate Havok skeleton map in table: %s"
         // with the hex name and drops it.
@@ -710,7 +711,7 @@ int PhysicsDataChunk(ape::iff::IffReader* reader, void*)
         void* resource = nullptr;
         {
             AnimStreamReader stream(reader, 0x1000);
-            resource = HkLoadResource(&stream);
+            resource = HkLoadResource(&stream, name);
         }
         if (resource) {
             if (manager->AddResource(name, resource, size, false))

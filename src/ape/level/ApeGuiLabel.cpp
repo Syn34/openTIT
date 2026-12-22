@@ -689,7 +689,7 @@ void GuiLabelGlyph::Tick(float dt, float period, uint32_t mode)
             frame = frame ? (uint8_t)(frame - 1) : 0;
             break;
         default:   // forward loop
-            frame = (uint8_t)((frame + 1u) % frames);
+            frame = frames ? (uint8_t)((frame + 1u) % frames) : 0;
             break;
         }
         animTime -= period;

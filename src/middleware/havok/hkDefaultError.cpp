@@ -74,7 +74,6 @@ void DefaultError::sectionEnd()
     m_sectionIds.pop_back();
 }
 
-// NOTE: the console keeps a lazily created global hkStackTracer for the call stack.
 // @func 0x007DDE9C hkDefaultError::showMessage
 void DefaultError::showMessage(const char* what, int id, const char* description, const char* file, int line,
                                bool withCallstack)
@@ -91,13 +90,13 @@ void DefaultError::showMessage(const char* what, int id, const char* description
 
     if (!withCallstack)
         return;
-    static StackTracer* s_tracer = new StackTracer();
+    const StackTracer& tracer = StackTracer::getInstance();
     std::uintptr_t trace[128];
-    const int numTrace = s_tracer->getStackTrace(trace, 128);
+    const int numTrace = tracer.getStackTrace(trace, 128);
     if (numTrace > 2) {
         m_report("Stack trace is:\n", m_context);
         // The first two entries are this function and its caller inside hkError.
-        s_tracer->dumpStackTrace(trace + 2, numTrace - 2, m_report, m_context);
+        tracer.dumpStackTrace(trace + 2, numTrace - 2, m_report, m_context);
     }
 }
 

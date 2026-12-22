@@ -148,7 +148,7 @@ void ForEachTriangleIn(const TriangleMesh& mesh, float thickness, const hk::Aabb
             return true;
         for (int corner = 0; corner < 3; ++corner)
             triangle.m_vertices[corner] = ToHk(corners[corner]);
-        visit(triangle, mesh.triangles[i].key);
+        visit(triangle, mesh.triangles[i].key, i);
         return true;
     });
 }
@@ -170,7 +170,7 @@ void AgainstMesh(const Shape& convex, const ape::Matrix34& owner, const Shape& m
     hk::Aabb reach;
     shape->getAabb(shapeInMesh, maxDistance + meshShape.radius, reach);
 
-    ForEachTriangleIn(*mesh, meshShape.radius, reach, [&](const hk::TriangleShape& triangle, uint32_t key) {
+    ForEachTriangleIn(*mesh, meshShape.radius, reach, [&](const hk::TriangleShape& triangle, uint32_t key, size_t) {
         ClosestPoint point;
         if (!ClosestOfConvexPair(*shape, frame, triangle, meshFrame, maxDistance, point))
             return;
@@ -416,7 +416,13 @@ bool FindImpact(const Shape& a, const ShapeSweep& sweepA, const Shape& b, const 
         return found;
     }
     if (a.kind == ShapeKind::Mesh) {
-        if (b.kind == ShapeKind::Mesh || !FindImpact(b, sweepB, a, sweepA, settings, out))
+        ImpactSettings turned = settings;
+        std::function<bool(uint32_t, uint32_t)> accepts;
+        if (settings.accepts) {
+            accepts = [&settings](uint32_t childOfB, uint32_t childOfA) { return (*settings.accepts)(childOfA, childOfB); };
+            turned.accepts = &accepts;
+        }
+        if (b.kind == ShapeKind::Mesh || !FindImpact(b, sweepB, a, sweepA, turned, out))
             return false;
         const ClosestPoint found = out.point;   // the same from the other side
         out.point.position = found.PositionOnA();
@@ -424,6 +430,8 @@ bool FindImpact(const Shape& a, const ShapeSweep& sweepA, const Shape& b, const 
         std::swap(out.point.keyA, out.point.keyB);
         return true;
     }
+    if (settings.accepts && !(*settings.accepts)(a.filterInfo, b.filterInfo))
+        return false;
     const std::unique_ptr<hk::ConvexShape> shapeA = MakeConvex(a);
     if (!shapeA)
         return false;
@@ -455,7 +463,10 @@ bool FindImpact(const Shape& a, const ShapeSweep& sweepA, const Shape& b, const 
                       std::max(reach.max.z, box.max.z), 0.0f };
     }
     bool found = false;
-    ForEachTriangleIn(*b.mesh, b.radius, reach, [&](const hk::TriangleShape& triangle, uint32_t key) {
+    ForEachTriangleIn(*b.mesh, b.radius, reach, [&](const hk::TriangleShape& triangle, uint32_t key, size_t index) {
+        if (settings.accepts && !b.mesh->filterInfos.empty() &&
+            !(*settings.accepts)(a.filterInfo, b.mesh->filterInfos[index]))
+            return;
         ConvexAdvance pair(*shapeA, a, sweepA, triangle, b, sweepB, settings.accuracy);
         ShapeImpact impact;
         if (!FindConvexImpact(pair, settings, found ? out.fraction : 1.0f, impact)

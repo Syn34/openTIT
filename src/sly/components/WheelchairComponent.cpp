@@ -100,7 +100,6 @@ WheelchairComponent::WheelchairComponent(const WheelchairComponentDesc* desc) : 
     flags = (desc->chairType & 1 ? kFlag_AltWheels : 0u) | (kNoRemote << 23);
     field_184 &= 0x7FFF;
 
-    auto* character = static_cast<entity::Character*>(owner);
     ape::world::ApeObj* model = owner->object;
     ape::world::ApeSkeleton* skeleton = model ? model->GetSkeleton() : nullptr;
 
@@ -149,7 +148,7 @@ WheelchairComponent::WheelchairComponent(const WheelchairComponentDesc* desc) : 
             arm.bones[arm.boneCount] = int16_t(bone);
             if (bone < 0) {
                 ape::TempFormat("EntityCompWheelchair '%s' (owner '%s'): arm %d, bone %d ('%s') not found.",
-                                ape::TempHexString(id), character->GetDebugName(), i, arm.boneCount + 1,
+                                ape::TempHexString(id), owner->GetDebugName(), i, arm.boneCount + 1,
                                 ape::TempHexString(name));
                 break;
             }
@@ -162,7 +161,7 @@ WheelchairComponent::WheelchairComponent(const WheelchairComponentDesc* desc) : 
             arm.rootBone = skeleton->bones[arm.bones[0]].def->parent;
         if (arm.rootBone < 0)
             ape::TempFormat("EntityCompWheelchair '%s' (owner '%s'): arm %d, root bone not found.",
-                            ape::TempHexString(id), character->GetDebugName(), i);
+                            ape::TempHexString(id), owner->GetDebugName(), i);
 
         while (arm.slaveCount < 8) {
             const WheelchairSlave& slave = desc->armSlaves[i][arm.slaveCount];
@@ -174,7 +173,7 @@ WheelchairComponent::WheelchairComponent(const WheelchairComponentDesc* desc) : 
                 f.leader = int16_t(owner->FindBone(slave.parent));
             if (f.bone < 0 || f.leader < 0) {
                 ape::TempFormat("EntityCompWheelchair '%s' (owner '%s'): arm %d, slave %d ('%s', parent '%s') not found.",
-                                ape::TempHexString(id), character->GetDebugName(), i, arm.slaveCount + 1,
+                                ape::TempHexString(id), owner->GetDebugName(), i, arm.slaveCount + 1,
                                 ape::TempHexString(slave.name), ape::TempHexString(slave.parent));
                 break;
             }
@@ -195,7 +194,7 @@ WheelchairComponent::WheelchairComponent(const WheelchairComponentDesc* desc) : 
     info.mass = 1.0f;
     info.filterInfo = kShieldFilterInfo;
     info.motion = objects::BodyMotion::Keyframed;
-    info.name = ape::TempFormat("%s_WCShield", character->GetDebugName());
+    info.name = ape::TempFormat("%s_WCShield", owner->GetDebugName());
     body = objects::CreateSphereBody(g_wheelchairShieldRadius, info);
 
     script = owner->StartScript(ape::HashNameNoCase(ape::TempFormat("%s_Wheelchair_Shield_FX", owner->def->name)), 0,
@@ -224,7 +223,7 @@ WheelchairComponent::WheelchairComponent(const WheelchairComponentDesc* desc) : 
         ape::world::ApeObj* spinner = ape::world::CreateGeomInstance(spinnerDef, false);
         wheel.geometry = spinner;
         spinner->SetName(ape::TempFormat("%s_Spnr%d", owner->def->name, i), true);
-        spinner->SetVisible(character->abilities.IsUsable(kAbility_Spinners), false);
+        spinner->SetVisible(false, false);   // Update shows them (the character's abilities do not exist yet)
         if (model && skeleton)
             model->AttachChild(spinner, skeleton->bones[wheel.bone].def->parent);
     }

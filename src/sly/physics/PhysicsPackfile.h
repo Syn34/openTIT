@@ -11,6 +11,7 @@
 #include "sly/physics/PhysicsWorld.h"
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <set>
@@ -25,6 +26,9 @@ class ShapeContainer;
 namespace hk::constraint {
 class ConstraintDataBase;
 } // namespace hk::constraint
+namespace hk::solver {
+struct ConstraintModifier;
+} // namespace hk::solver
 
 namespace sly {
 namespace physics {
@@ -58,6 +62,16 @@ public:
 
     int NumProblems() const { return m_numProblems; }
 
+    // What a static compound says about the children of one of its instances.
+    struct ChildRules {
+        std::set<uint32_t> disabledKeys;
+        uint32_t filterInfoMask = 0xFFFFFFFFu;   // of the child's own filter word this much counts ...
+        uint32_t filterInfoBits = 0;             // ... and these bits are added
+
+        bool IsOn(uint32_t key) const { return disabledKeys.count(key) == 0; }
+        uint32_t FilterInfoOf(uint32_t own) const { return (own & filterInfoMask) | filterInfoBits; }
+    };
+
 private:
     using View = anim::HkObjectView;
     using Place = std::pair<int, uint32_t>;   // section and offset
@@ -70,6 +84,10 @@ private:
     Quantity ReadArray(const View& at, uint32_t field, uint32_t elementSize, const char* what);
     std::vector<ape::Vec3> ReadPoints(const View& at, uint32_t field, const char* what);
     std::vector<uint16_t> ReadWords(const View& at, uint32_t field, const char* what);
+    // The rules for the children of the container that is being built (they do not go for its children's children).
+    ChildRules TakeRules();
+    void ReadDisabledKeys(const View& compound, const View& instance, uint32_t firstKey, uint32_t childKeyMask,
+                          ChildRules& rules);
     // Logs a problem, the first time it is seen.
     void Complain(const char* format, ...);
 
@@ -80,8 +98,10 @@ private:
     Shape BuildTriangle(const View& shape);
     Shape BuildMultiSphere(const View& shape);
     Shape BuildPlane(const View& shape);
+    // `filterInfoOf(i)`: the filter word of child `i`; `firstKey`: the shape key of the first one.
     Shape BuildChildren(const View& shape, uint32_t field, uint32_t stride, const char* what,
-                        const uint32_t* enabledBits);
+                        const uint32_t* enabledBits, const std::function<uint32_t(int32_t)>& filterInfoOf,
+                        const ChildRules& rules, uint32_t firstKey = 0);
     Shape BuildSimpleMesh(const View& shape);
     Shape BuildExtendedMesh(const View& shape);
     Shape BuildStorageMesh(const View& shape);
@@ -90,7 +110,19 @@ private:
     Shape BuildStaticCompound(const View& shape);
     Shape BuildHeightField(const View& field, float radius);
     // The triangles and hulls a container hands out for these keys.
-    Shape Collect(const hk::ShapeContainer& container, const std::vector<uint32_t>& keys);
+    // `filterInfoOf(key)`: their filter words (none: all 0).
+    Shape Collect(const hk::ShapeContainer& container, const std::vector<uint32_t>& keys, const ChildRules& rules,
+                  const std::function<uint32_t(uint32_t)>& filterInfoOf = nullptr);
+    // The materials of a mesh's triangles, of which only the filter words mean something to the port: how the
+    // game's surfaces sound and look is a property of whole bodies.
+    struct Materials {
+        std::vector<uint32_t> filterInfos;
+        std::vector<uint16_t> indices;   // per triangle
+
+        uint32_t FilterInfoOf(size_t triangle, uint32_t fallback) const;
+    };
+    Materials ReadMaterials(const View& storage, uint32_t materials, uint32_t materialSize, uint32_t indices8,
+                            uint32_t indices16);
 
     // PhysicsPackfileConstraints.cpp
     struct JointData {
@@ -104,12 +136,15 @@ private:
     Body* ConstrainedBody(const View& entity);
     std::vector<Constraint*> ReadChain(const View& instance, const View& data);
 
+    std::vector<hk::solver::ConstraintModifier> ReadModifiers(View modifier);
+
     void ReadWorldInfo(const View& source, PhysicsData& out);
     void ReadPhantoms(const View& system, PhysicsSystem& out);
 
     std::string m_name;
     uint32_t m_size;
     int m_depth = 0;
+    const ChildRules* m_rules = nullptr;   // for the next container
     int m_numProblems = 0;
     std::set<std::string> m_seenProblems;
     std::map<Place, Shape> m_shapes;

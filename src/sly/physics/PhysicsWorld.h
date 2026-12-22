@@ -98,6 +98,9 @@ private:
     void BuildFaces(float tolerance);
 };
 
+// The filter word of a shape that is no child of another one: its owner's counts.
+constexpr uint32_t kOwnersFilterInfo = 0xFFFFFFFFu;
+
 // Triangles of a mesh shape in the shape's local space. Each triangle keeps
 // the Havok shape key of the console mesh, which the edge-grab data refers to.
 struct TriangleMesh {
@@ -112,6 +115,9 @@ struct TriangleMesh {
     // Per triangle, how the surface goes on over its three edges: codes of hk::WeldingUtility, five
     // bits each (hkpExtendedMeshShape's m_weldingInfo).
     std::vector<uint16_t> welding;
+    // Filter words of the triangles (from their materials); empty when all are 0, the word of a child that
+    // goes with everything.
+    std::vector<uint32_t> filterInfos;
 
     // Recomputes everything above from the vertices and triangles, and the search tree below. Must
     // follow every change of them.
@@ -205,6 +211,9 @@ struct Shape {
     std::shared_ptr<const CompoundShape> compound;   // ShapeKind::Compound only
     ape::Matrix34 offset{ { 1.0f, 0.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f, 0.0f },
                           { 0.0f, 0.0f, 1.0f, 0.0f }, { 0.0f, 0.0f, 0.0f, 0.0f } };
+    // A child of a list or compound has a filter word of its own (hkpShapeContainer::getCollisionFilterInfo),
+    // which stands in for its body's when contacts are looked for.
+    uint32_t filterInfo = kOwnersFilterInfo;
 
     static Shape MakeSphere(float radius);
     static Shape MakeBox(const ape::Vec3& halfExtents);
@@ -271,15 +280,14 @@ ape::Matrix34 Concatenate(const ape::Matrix34& a, const ape::Matrix34& b);
 uint32_t CollisionLayerFromName(uint32_t nameHash);
 
 // Filter words carry the collision layer in bits 0-4 and the system group in
-// bits 16-31. Two objects collide unless they share a non-zero group or the
-// layer pair is disabled in the world's layer table.
+// bits 16-31. Two objects collide unless the layer pair is disabled in the
+// world's layer table; within a non-zero group only the sub-systems decide.
 constexpr uint32_t FilterLayer(uint32_t info) { return info & 0x1Fu; }
 constexpr uint32_t FilterGroup(uint32_t info) { return info >> 16; }
 constexpr uint32_t MakeFilterInfo(uint32_t layer, uint32_t group) { return (layer & 0x1Fu) | (group << 16); }
 // The full filter word (hkpGroupFilter::calcFilterInfo): the layer, the
 // system group (bits 16-31), the sub-system id (bits 5-9) and the sub-system
-// it does not collide with (bits 10-14). NOTE: the PC filter only looks at
-// the layer and the system group.
+// it does not collide with (bits 10-14).
 // @func 0x0074E3E0 CalcFilterInfo
 constexpr uint32_t CalcFilterInfo(uint32_t layer, uint32_t systemGroup, uint32_t subSystemId,
                                   uint32_t subSystemDontCollideWith)
@@ -890,6 +898,9 @@ public:
 
     // Collision layer table: whether objects on layers a and b collide.
     bool LayersCollide(uint32_t a, uint32_t b) const;
+    // Whether children with these words (kOwnersFilterInfo: none of their own) of two objects that may
+    // collide do so, too.
+    bool ChildrenAccept(const WorldObject& a, uint32_t childOfA, const WorldObject& b, uint32_t childOfB) const;
     void EnableLayerPair(uint32_t a, uint32_t b, bool enable);
     // Full filter test (groups and layers).
     bool FilterAccepts(uint32_t infoA, uint32_t infoB) const;

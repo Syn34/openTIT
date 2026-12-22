@@ -123,8 +123,10 @@ bool PredictiveCompressedAnimation::isConsistent() const
         if (g < (m_dynamicFloatBegin - m_dynamicBoneBegin) / kChannels)
             scalesBeforeFloats = scales;
     }
+    if (m_firstFloatScale < 0 || m_firstFloatScale > m_floatDataSize)
+        return false;
     const int own = std::max(scales, m_firstFloatScale + scales - scalesBeforeFloats);
-    return m_firstFloatScale >= 0 && m_firstFloatScale <= m_floatDataSize && fits(m_scalesBegin, own, m_floatDataSize) &&
+    return fits(m_scalesBegin, own, m_floatDataSize) &&
            fits(m_offsetsBegin, own, m_floatDataSize) &&
            fits(m_staticValuesBegin, m_renormalizeBegin - m_staticBoneBegin, m_floatDataSize);
 }

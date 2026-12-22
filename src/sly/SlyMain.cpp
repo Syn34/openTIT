@@ -196,9 +196,11 @@ void ForwardQuitSignal()
 
 [[noreturn]] void ShutdownAndExit()
 {
+    plat::Log(plat::LogLevel::Info, "== Shutting down\n");
     AppShutdown(g_app);
     ape::PostGameShutdownHook();
     plat::StopWindowSystem();
+    plat::Log(plat::LogLevel::Info, "== Ended normally\n");
     plat::ExitProcess(0);
 }
 
@@ -315,6 +317,8 @@ int SlyMain(int argc, char** argv)
     ConfigureEngine(ape::g_engineConfig);
     ParseCommandLine(argc, argv);
 
+    const auto stage = [](const char* what) { plat::Log(plat::LogLevel::Info, "== Start-up: %s\n", what); };
+    stage("engine core and file system");
     ape::SystemInit(ape::kInit_Core);
     if (!PollSystemState())
         return 0;
@@ -333,6 +337,7 @@ int SlyMain(int argc, char** argv)
     if (!PollSystemState())
         return 0;
 
+    stage("shader archive, graphics, sound");
     // The shader archive is read into memory and exposed as an in-memory
     // file ("RamDisk") while the remaining subsystems, which load shaders,
     // start up.
@@ -358,6 +363,7 @@ int SlyMain(int argc, char** argv)
 
     InstallQuitSignals();
     ape::PreGameInitHook();
+    stage("loading screen, game data");
     LoadingScreenStart(true);
     if (!PollSystemState())
         return 0;
@@ -367,6 +373,7 @@ int SlyMain(int argc, char** argv)
         ShutdownAndExit();
 
     LoadingScreenStop();
+    stage("done, the game is running");
     while ((g_bootTimeBase = plat::GetTimeBase()) == 0) {
     }
     g_appState = kAppState_Starting;

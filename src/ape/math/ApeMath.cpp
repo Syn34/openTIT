@@ -520,7 +520,7 @@ int RandomInt(RandomState& state, int minValue, int maxValue)
     const uint32_t mixed = RandomStep(seed);
     state.value = mixed & 0xFFFF;
     state.seed = RotateLeft(mixed, 16);
-    return minValue + int(seed % range);
+    return range ? minValue + int(seed % range) : minValue;
 }
 
 // @func 0x007342D8 RandomRange

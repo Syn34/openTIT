@@ -9,8 +9,8 @@
 // vehicle definition (WheeledVehicle::SetUpVehicleComponents, 0x00232F00).
 //
 // The port keeps the same breakdown as plain data: each struct below holds
-// what the game writes into the matching Havok component; StepVehicle
-// (VehicleSim.cpp) is the PC stand-in for the Havok simulation step.
+// what the game writes into the matching Havok component, and VehicleSim.cpp
+// hands it to the vehicle kit of middleware/havok before every step.
 #pragma once
 
 #include "ape/math/ApeMath.h"
@@ -62,6 +62,7 @@ struct VehicleKitData {
 
 struct RaycastVehicle;
 struct VehicleDriverStatus;
+class VehicleSimulation;   // VehicleSim.cpp
 
 // What the driver input hands to the other components each step
 // (hkpVehicleDriverInput::FilteredDriverInputOutput).
@@ -84,15 +85,15 @@ struct VehicleSteeringOutput {
 // game subclass, vtable 0x00B1B960, also knows its vehicle entity).
 struct VehicleDriverInput {
     ~VehicleDriverInput();
-    // Filters the driver status into pedal and wheel inputs (the default
-    // analog input), then the game's idle brake: a wheeled vehicle whose
+    // The game's part, applied to what the default analog input made of the
+    // driver status (`inOut`), the idle brake: a wheeled vehicle whose
     // <Controls> enable it (flag +0x37) and that stands with all wheels on
     // the ground and the throttle released (|y| < 0.05) brakes at least
     // min..max of its controls (+0x38/+0x3C) ramped in with t^4 over +0x40
     // seconds, with the handbrake once slower than 0.5 u/s; field_1C
     // counts the idle time (0 again otherwise).
     void CalcDriverInput(float dt, const RaycastVehicle& vehicle, const VehicleDriverStatus& status,
-                         VehicleFilteredInput& out);
+                         VehicleFilteredInput& inOut);
 
     float slopeChangePointX = 0.0f;            // +0x08
     float initialSlope = 0.0f;                 // +0x0C
@@ -106,10 +107,8 @@ struct VehicleDriverInput {
 // 0x00B1B940, keeps the last output for the wheel visuals).
 struct VehicleSteering {
     ~VehicleSteering();
-    // The default steering for `forwardSpeed` (main angle = input times the
-    // maximum, reduced by (full-angle speed / speed)^2 above the full-angle
-    // speed; steering wheels take it), then records the output.
-    void CalcSteering(float forwardSpeed, const VehicleFilteredInput& input, VehicleSteeringOutput& out);
+    // The game's part: keeps what the default steering came up with.
+    void CalcSteering(const VehicleSteeringOutput& output);
 
     float maxSteeringAngle = 0.0f;             // +0x08 radians
     float maxSpeedFullSteeringAngle = 0.0f;    // +0x0C
@@ -217,26 +216,26 @@ struct VehicleDriverStatus {
     bool field_11 = false;                     // +0x11 NOTE: as field_10
 };
 
-// What the PC simulation step keeps per wheel (hkpVehicleInstance::WheelInfo,
+// What the game reads of a wheel after a step (hkpVehicleInstance::WheelInfo,
 // 0xE0 bytes each from instance +0x48 on the console).
 struct VehicleWheelState {
     bool inContact = false;                    // the wheel ray hit something (+0x24 contact body)
     ape::Vec3 contactPoint{};                  // where (world)
-    ape::Vec3 contactNormal{};                 // ground normal (+0x80)
-    float suspensionLength = 0.0f;             // current hardpoint-to-wheel-centre distance
-    float suspensionForce = 0.0f;              // spring force along the normal (newtons)
+    ape::Vec3 contactNormal{};                 // ground normal (+0x10)
+    float suspensionLength = 0.0f;             // current hardpoint-to-wheel-centre distance (+0x70)
     float steeringAngle = 0.0f;                // radians
     float spinVelocity = 0.0f;                 // radians per second (+0xC0)
     float spinAngle = 0.0f;                    // radians
-    float skidEnergy = 0.0f;                   // sliding energy this step, signed (+0xD8)
-    ape::Vec3 hardpoint{};                     // suspension hardpoint (world)
-    ape::Vec3 direction{};                     // suspension direction (world, unit)
+    float skidEnergyDensity = 0.0f;            // how hard the tyre rubs on static ground (+0xCC)
+    ape::Vec3 suspensionDirection{};           // world, unit, downwards (+0x80)
+    float sideSlipVelocity = 0.0f;             // sideways sliding, signed (+0xD8)
 };
 
 // The vehicle instance (hkpVehicleInstance): the chassis body and the
 // components, each made by WheeledVehicle::CreateVehicleComponents.
 struct RaycastVehicle {
-    explicit RaycastVehicle(PhysicsBody* chassisBody) : chassis(chassisBody) {}
+    explicit RaycastVehicle(PhysicsBody* chassisBody);
+    ~RaycastVehicle();
 
     PhysicsBody* chassis = nullptr;                          // +0x18
     std::unique_ptr<VehicleKitData> data;                    // +0x1C
@@ -251,22 +250,31 @@ struct RaycastVehicle {
     std::unique_ptr<VehicleTyremarks> tyremarks;             // +0x40
     std::unique_ptr<VehicleVelocityDamper> velocityDamper;   // +0x44
     std::unique_ptr<VehicleDriverStatus> driverStatus;       // +0x9C
-    bool flagB0 = false;                                     // +0xB0 NOTE: meaning unknown
+    bool tryingToReverse = false;                            // +0xB0 m_tryingToReverse
 
-    // Simulation state (PC step, see VehicleSim.cpp).
+    // The vehicle kit's side of it, made by InitVehicle, and what it reports
+    // after every step.
+    std::unique_ptr<VehicleSimulation> simulation;
     std::vector<VehicleWheelState> wheelStates;
     float rpm = 0.0f;                                        // engine revolutions per minute
     int gear = 0;                                            // current forward gear
     bool reversing = false;
-    float clutchTimer = 0.0f;                                // seconds left of a gear change
     float mainSteeringAngle = 0.0f;
     void* stepAction = nullptr;                              // the world action while stepped
 };
 
+// Readies the vehicle once its components are filled in
+// (hkpVehicleInstance::init, virtual slot 9): the chassis gets the vehicle's
+// inertia, the wheels and the drivetrain start at rest.
+void InitVehicle(RaycastVehicle& vehicle);
 // One step of the raycast vehicle (hkpVehicleInstance::applyAction): wheel
 // rays and suspension, driver input, steering, engine and gearbox, brakes,
 // tyre friction, aerodynamics and spin damping, applied to the chassis.
 void StepVehicle(RaycastVehicle& vehicle, float dt);
+// Where wheel `wheel` is: x forward, y up and z along the axle, steered and
+// rolled (hkpVehicleInstance::calcCurrentPositionAndRotation, virtual slot 12).
+// False before InitVehicle or the first step.
+bool VehicleSimWheelFrame(const RaycastVehicle& vehicle, int wheel, ape::Matrix34& frame);
 // Puts the vehicle into / takes it out of the game physics world's actions
 // (hkpWorld::addAction / removeAction).
 void AddVehicleToWorld(RaycastVehicle* vehicle);

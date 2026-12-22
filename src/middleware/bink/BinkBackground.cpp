@@ -36,6 +36,14 @@ struct Globals {
     SoundSystemOpen soundOpen = nullptr;
     SoundOutput* sound = nullptr;
     uint32_t moviesWithSound = 0;
+
+    // The program may end in the middle of a movie: the threads must be gone first.
+    ~Globals() {
+        if (ioRunning)
+            StopIoThread();
+        if (soundRunning)
+            StopSoundThread();
+    }
 };
 
 Globals& G() {

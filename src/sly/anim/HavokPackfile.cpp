@@ -21,19 +21,23 @@
 // class name offset triples), exports, imports and the end, all relative to
 // the data start. -1 entries pad the tables.
 //
-// NOTE: tagfiles are not supported. Spline compressed clips are expanded into
-// key frames here; quantized clips keep their data block for the registration
-// (AnimStream) to decode.
+// NOTE: tagfiles are not supported. Spline and predictive compressed clips are
+// expanded into key frames here; quantized clips keep their data block.
 #include "sly/anim/AnimHavok.h"
 #include "sly/anim/AnimQuantized.h"
 #include "sly/anim/AnimStream.h"
 #include "sly/anim/HavokPackfile.h"
 #include "middleware/havok/hkAnimationSampling.h"
+#include "middleware/havok/hkPackfileCheck.h"
+#include "platform/Platform.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <map>
 #include <memory>
+#include <mutex>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -81,6 +85,8 @@ struct Section {
 // built from it (owned here, referenced by pointer from each other).
 class HkPackfileResource {
 public:
+    std::string name;          // for messages
+    int references = 1;
     std::vector<uint8_t> image;
     std::vector<Section> sections;
     bool littleEndian = false;
@@ -110,7 +116,9 @@ public:
     std::vector<std::unique_ptr<std::vector<HkaAnimationBinding*>>> bindingLists;
     std::vector<std::unique_ptr<std::vector<HkaSimpleMapping>>> mappingArrays;
     std::vector<std::unique_ptr<std::vector<HkaChainMapping>>> chainArrays;
-    std::map<Location, void*> built;
+    // What was made of a place in the file, by kind: damaged pointers may take one object for another.
+    enum class Kind { Container, Skeleton, Animation, Binding, Mapper };
+    std::map<std::pair<Location, Kind>, void*> built;
 
     // -- raw access -----------------------------------------------------
     bool InSection(const Location& at, uint32_t size) const
@@ -169,6 +177,31 @@ public:
     // hkArray: data pointer, size, capacity and flags.
     Location ArrayData(const Location& at) const { return Pointer(at); }
     int32_t ArraySize(const Location& at) const { return std::max<int32_t>(0, I32(At(at, 4))); }
+    // The size of an array whose elements are read one by one: an array that does not fit
+    // into the file counts as empty.
+    int32_t ElementCount(const Location& at, uint32_t elementSize) const
+    {
+        const int32_t count = ArraySize(at);
+        if (count == 0)
+            return 0;
+        const Location data = ArrayData(at);
+        if (data.Valid() && data.offset <= sections[size_t(data.section)].dataSize &&
+            uint64_t(count) * elementSize <= sections[size_t(data.section)].dataSize - data.offset)
+            return count;
+        Complain("an array does not fit into the file and is left out");
+        return 0;
+    }
+    void Complain(const char* what) const
+    {
+        plat::Log(plat::LogLevel::Warning, "Animation data \"%s\": %s\n", name.c_str(), what);
+    }
+    // Clips are kept as key frames: whether that many are a sane number.
+    static bool IsSaneFrameCount(int64_t frames, int64_t tracks)
+    {
+        constexpr int64_t kMostTransforms = int64_t(1) << 22;   // 200 MB
+        return frames >= 0 && tracks >= 0 && tracks <= kMostTransforms && frames <= kMostTransforms &&
+               frames * std::max<int64_t>(tracks, 1) <= kMostTransforms;
+    }
 
     HkQsTransform QsTransform(const Location& at) const
     {
@@ -187,6 +220,9 @@ public:
     HkaSkeleton* BuildSkeleton(const Location& at);
     HkaAnimation* BuildAnimation(const Location& at);
     std::vector<uint32_t> U32Array(const Location& field) const;
+    // Compressed clips say themselves (m_endian: 0 little, 1 big) in which order their data
+    // bytes are; that does not depend on the file, whose converters see plain bytes there.
+    bool IsBlockBigEndian(const Location& endianField) const { return U32(endianField) == 1; }
     void DecodeSplineAnimation(const Location& at, HkaAnimation& animation) const;
     void DecodePredictiveAnimation(const Location& at, HkaAnimation& animation);
     HkaAnimationBinding* BuildBinding(const Location& at);
@@ -298,8 +334,8 @@ void HkPackfileResource::CollectContents()
 {
     if (contentsClass == "hkRootLevelContainer") {
         const Location data = ArrayData(contents);
-        const int32_t count = ArraySize(contents);
-        for (int32_t i = 0; i < count && data.Valid(); ++i) {
+        const int32_t count = ElementCount(contents, 12);
+        for (int32_t i = 0; i < count; ++i) {
             const Location entry = At(data, uint32_t(i) * 12);
             Variant v;
             v.where = Pointer(At(entry, 8));
@@ -324,19 +360,19 @@ HkaSkeleton* HkPackfileResource::BuildSkeleton(const Location& at)
 {
     if (!InSection(at, 0x44))
         return nullptr;
-    if (void* known = built[at])
+    if (void* known = built[{at, Kind::Skeleton}])
         return static_cast<HkaSkeleton*>(known);
     auto skeleton = std::make_unique<HkaSkeleton>();
     skeleton->name = String(At(at, 0x08));
 
     auto parents = std::make_unique<std::vector<int16_t>>();
     const Location parentData = ArrayData(At(at, 0x0C));
-    for (int32_t i = 0, n = ArraySize(At(at, 0x0C)); i < n && parentData.Valid(); ++i)
+    for (int32_t i = 0, n = ElementCount(At(at, 0x0C), 2); i < n; ++i)
         parents->push_back(int16_t(U16(At(parentData, uint32_t(i) * 2))));
 
     auto bones = std::make_unique<std::vector<HkaBone>>();
     const Location boneData = ArrayData(At(at, 0x18));
-    for (int32_t i = 0, n = ArraySize(At(at, 0x18)); i < n && boneData.Valid(); ++i) {
+    for (int32_t i = 0, n = ElementCount(At(at, 0x18), 8); i < n; ++i) {
         const Location bone = At(boneData, uint32_t(i) * 8);
         HkaBone b;
         b.name = String(bone);
@@ -346,20 +382,28 @@ HkaSkeleton* HkPackfileResource::BuildSkeleton(const Location& at)
 
     auto pose = std::make_unique<std::vector<HkQsTransform>>();
     const Location poseData = ArrayData(At(at, 0x24));
-    for (int32_t i = 0, n = ArraySize(At(at, 0x24)); i < n && poseData.Valid(); ++i)
+    for (int32_t i = 0, n = ElementCount(At(at, 0x24), 0x30); i < n; ++i)
         pose->push_back(QsTransform(At(poseData, uint32_t(i) * 0x30)));
     pose->resize(bones->size());
     parents->resize(bones->size(), int16_t(-1));
+    // Everything that walks the bones relies on parents coming first.
+    for (size_t i = 0; i < parents->size(); ++i) {
+        int16_t& parent = (*parents)[i];
+        if (parent < -1 || parent >= int32_t(i)) {
+            Complain("a bone comes before its parent; it is made a root");
+            parent = -1;
+        }
+    }
 
     // Float tracks: reference values (+0x30, floats) and slot names (+0x3C,
     // string pointers).
     auto floats = std::make_unique<std::vector<float>>();
     const Location floatData = ArrayData(At(at, 0x30));
-    for (int32_t i = 0, n = ArraySize(At(at, 0x30)); i < n && floatData.Valid(); ++i)
+    for (int32_t i = 0, n = ElementCount(At(at, 0x30), 4); i < n; ++i)
         floats->push_back(F32(At(floatData, uint32_t(i) * 4)));
     auto slots = std::make_unique<std::vector<const char*>>();
     const Location slotData = ArrayData(At(at, 0x3C));
-    for (int32_t i = 0, n = ArraySize(At(at, 0x3C)); i < n && slotData.Valid(); ++i) {
+    for (int32_t i = 0, n = ElementCount(At(at, 0x3C), 4); i < n; ++i) {
         const char* slot = String(At(slotData, uint32_t(i) * 4));
         slots->push_back(slot ? slot : "");
     }
@@ -381,7 +425,7 @@ HkaSkeleton* HkPackfileResource::BuildSkeleton(const Location& at)
     boneArrays.push_back(std::move(bones));
     poseArrays.push_back(std::move(pose));
     HkaSkeleton* result = skeleton.get();
-    built[at] = result;
+    built[{at, Kind::Skeleton}] = result;
     skeletons.push_back(std::move(skeleton));
     return result;
 }
@@ -393,21 +437,31 @@ HkaAnimation* HkPackfileResource::BuildAnimation(const Location& at)
 {
     if (!InSection(at, 0x28))
         return nullptr;
-    if (void* known = built[at])
+    if (void* known = built[{at, Kind::Animation}])
         return static_cast<HkaAnimation*>(known);
     auto animation = std::make_unique<HkaAnimation>();
     animation->type = I32(At(at, 0x08));
     animation->duration = F32(At(at, 0x0C));
     animation->transformTrackCount = I32(At(at, 0x10));
     animation->floatTrackCount = I32(At(at, 0x14));
+    // Playing a clip counts how often it starts over.
+    constexpr float kShortest = 0.001f;
+    if (!std::isfinite(animation->duration) || animation->duration < 0.0f)
+        Complain("a clip has no sensible duration");
+    if (!std::isfinite(animation->duration) || animation->duration < kShortest)
+        animation->duration = 0.0f;
+    if (!IsSaneFrameCount(1, animation->transformTrackCount) || !IsSaneFrameCount(1, animation->floatTrackCount)) {
+        Complain("a clip has no sensible number of tracks");
+        animation->transformTrackCount = animation->floatTrackCount = 0;
+    }
 
     const Location trackData = ArrayData(At(at, 0x1C));
-    for (int32_t i = 0, n = ArraySize(At(at, 0x1C)); i < n && trackData.Valid(); ++i) {
+    for (int32_t i = 0, n = ElementCount(At(at, 0x1C), 16); i < n; ++i) {
         const Location track = At(trackData, uint32_t(i) * 16);
         HkaAnimation::Track t;
         t.name = String(track);
         const Location annotationData = ArrayData(At(track, 4));
-        for (int32_t j = 0, m = ArraySize(At(track, 4)); j < m && annotationData.Valid(); ++j) {
+        for (int32_t j = 0, m = ElementCount(At(track, 4), 8); j < m; ++j) {
             const Location a = At(annotationData, uint32_t(j) * 8);
             HkaAnnotation annotation;
             annotation.time = F32(a);
@@ -431,6 +485,8 @@ HkaAnimation* HkPackfileResource::BuildAnimation(const Location& at)
             auto frame = std::make_shared<HkaAnimation::ReferenceFrame>();
             frame->up = vec4(At(motion, 0x10));
             frame->duration = F32(At(motion, 0x30));
+            if (!std::isfinite(frame->duration) || frame->duration < 0.0f)
+                frame->duration = animation->duration;
             for (int32_t i = 0; i < sampleCount; ++i)
                 frame->samples.push_back(vec4(At(sampleData, uint32_t(i) * 16)));
             animation->referenceFrame = std::move(frame);
@@ -442,18 +498,25 @@ HkaAnimation* HkPackfileResource::BuildAnimation(const Location& at)
     if (className == "hkaInterleavedUncompressedAnimation") {
         // m_transforms +0x28: frame-major, transformTrackCount per frame.
         const Location data = ArrayData(At(at, 0x28));
-        const int32_t count = ArraySize(At(at, 0x28));
-        for (int32_t i = 0; i < count && data.Valid(); ++i)
+        const int32_t count = ElementCount(At(at, 0x28), 0x30);
+        for (int32_t i = 0; i < count; ++i)
             animation->frames.push_back(QsTransform(At(data, uint32_t(i) * 0x30)));
         if (animation->transformTrackCount > 0)
             animation->frameCount = count / animation->transformTrackCount;
         // m_floats +0x34: frame-major, floatTrackCount per frame.
         const Location floatData = ArrayData(At(at, 0x34));
-        const int32_t floatCount = ArraySize(At(at, 0x34));
-        for (int32_t i = 0; i < floatCount && floatData.Valid(); ++i)
+        const int32_t floatCount = ElementCount(At(at, 0x34), 4);
+        for (int32_t i = 0; i < floatCount; ++i)
             animation->floatFrames.push_back(F32(At(floatData, uint32_t(i) * 4)));
         if (animation->frameCount == 0 && animation->floatTrackCount > 0)
             animation->frameCount = floatCount / animation->floatTrackCount;
+        if (!IsSaneFrameCount(animation->frameCount, animation->transformTrackCount) ||
+            !IsSaneFrameCount(animation->frameCount, animation->floatTrackCount)) {
+            Complain("an uncompressed clip is damaged");
+            animation->frameCount = 0;
+        }
+        animation->frames.resize(size_t(animation->frameCount) * size_t(animation->transformTrackCount));
+        animation->floatFrames.resize(size_t(animation->frameCount) * size_t(animation->floatTrackCount), 0.0f);
     } else if (className == "hkaSplineCompressedAnimation") {
         DecodeSplineAnimation(at, *animation);
     } else if (className == "hkaPredictiveCompressedAnimation") {
@@ -462,14 +525,14 @@ HkaAnimation* HkPackfileResource::BuildAnimation(const Location& at)
         // m_data +0x28 (bytes), kept for the registration's fix-up.
         const Location data = ArrayData(At(at, 0x28));
         const int32_t count = ArraySize(At(at, 0x28));
-        if (InSection(data, uint32_t(count))) {
+        if (count > 0 && InSection(data, uint32_t(count))) {
             animation->data.assign(Bytes(data), Bytes(data) + count);
-            if (littleEndian)
+            if (!IsBlockBigEndian(At(at, 0x34)))
                 SwapQuantizedEndian(animation->data);
         }
     }
     HkaAnimation* result = animation.get();
-    built[at] = result;
+    built[{at, Kind::Animation}] = result;
     animations.push_back(std::move(animation));
     return result;
 }
@@ -525,9 +588,15 @@ void HkPackfileResource::DecodeSplineAnimation(const Location& at, HkaAnimation&
     spline.m_floatOffsets = floatOffsets.empty() ? nullptr : floatOffsets.data();
     spline.m_data = Bytes(dataAt);
     spline.m_dataSize = uint32_t(dataSize);
-    spline.m_bigEndian = !littleEndian;
-    if (spline.m_numFrames <= 0 || spline.m_numBlocks <= 0 || spline.m_numBlocks > int(blockOffsets.size()))
+    spline.m_bigEndian = IsBlockBigEndian(At(at, 0x80));
+    const size_t numBlocks = size_t(std::max(spline.m_numBlocks, 0));
+    if (floatBlockOffsets.size() < numBlocks)
+        spline.m_floatBlockOffsets = nullptr;
+    if (!spline.isConsistent() || !IsSaneFrameCount(spline.m_numFrames, animation.transformTrackCount) ||
+        !IsSaneFrameCount(spline.m_numFrames, animation.floatTrackCount)) {
+        Complain("a spline compressed clip is damaged");
         return;
+    }
 
     const int32_t frames = spline.m_numFrames;
     const int32_t transforms = std::max(animation.transformTrackCount, 0);
@@ -593,10 +662,17 @@ void HkPackfileResource::DecodePredictiveAnimation(const Location& at, HkaAnimat
     clip.m_numFloatSlots = I32(At(at, 0x80));
     clip.m_numFrames = I32(At(at, 0x84));
     clip.m_firstFloatScale = I32(At(at, 0x88));
-    if (!clip.isConsistent())
+    if (!clip.isConsistent()) {
+        Complain("a predictive compressed clip is damaged");
         return;
+    }
 
+    // The skeleton pointer is not written to files (the console's stays null until somebody
+    // sets it); the container's skeleton is the one the clip was made for when it matches.
     const HkaSkeleton* skeleton = BuildSkeleton(Pointer(At(at, 0x8C)));
+    for (size_t i = 0; !skeleton && i < skeletons.size(); ++i)
+        if (skeletons[i]->boneCount == clip.m_numBones)
+            skeleton = skeletons[i].get();
     std::vector<hk::QsTransform> reference;
     hk::anim::PredictiveCompressedAnimation::ReferencePose pose;
     if (skeleton) {
@@ -615,6 +691,10 @@ void HkPackfileResource::DecodePredictiveAnimation(const Location& at, HkaAnimat
     const int32_t transforms = clip.countAnimated(0, clip.m_numBones);
     const int32_t slots = clip.countAnimated(clip.firstFloatSlotBit(), clip.m_numFloatSlots);
     const int32_t frames = clip.m_numFrames;
+    if (!IsSaneFrameCount(frames, transforms) || !IsSaneFrameCount(frames, slots)) {
+        Complain("a predictive compressed clip is damaged");
+        return;
+    }
     animation.transformTrackCount = transforms;
     animation.floatTrackCount = slots;
     animation.frames.resize(size_t(frames) * size_t(transforms));
@@ -641,21 +721,25 @@ HkaAnimationBinding* HkPackfileResource::BuildBinding(const Location& at)
 {
     if (!InSection(at, 0x29))
         return nullptr;
-    if (void* known = built[at])
+    if (void* known = built[{at, Kind::Binding}])
         return static_cast<HkaAnimationBinding*>(known);
     auto binding = std::make_unique<HkaAnimationBinding>();
     binding->skeletonName = String(At(at, 0x08));
     binding->animation = BuildAnimation(Pointer(At(at, 0x0C)));
+    if (!binding->animation) {
+        Complain("a binding has no clip and is left out");
+        return nullptr;
+    }
     const Location map = ArrayData(At(at, 0x10));
-    for (int32_t i = 0, n = ArraySize(At(at, 0x10)); i < n && map.Valid(); ++i)
+    for (int32_t i = 0, n = ElementCount(At(at, 0x10), 2); i < n; ++i)
         binding->trackToBone.push_back(int16_t(U16(At(map, uint32_t(i) * 2))));
     // m_floatTrackToFloatSlotIndices +0x1C.
     const Location floatMap = ArrayData(At(at, 0x1C));
-    for (int32_t i = 0, n = ArraySize(At(at, 0x1C)); i < n && floatMap.Valid(); ++i)
+    for (int32_t i = 0, n = ElementCount(At(at, 0x1C), 2); i < n; ++i)
         binding->floatTrackToSlot.push_back(int16_t(U16(At(floatMap, uint32_t(i) * 2))));
     binding->blendHint = int8_t(*Bytes(At(at, 0x28)));
     HkaAnimationBinding* result = binding.get();
-    built[at] = result;
+    built[{at, Kind::Binding}] = result;
     bindings.push_back(std::move(binding));
     return result;
 }
@@ -665,7 +749,7 @@ HkaAnimationContainer* HkPackfileResource::BuildContainer(const Location& at)
 {
     if (!InSection(at, 0x2C))
         return nullptr;
-    if (void* known = built[at])
+    if (void* known = built[{at, Kind::Container}])
         return static_cast<HkaAnimationContainer*>(known);
     auto container = std::make_unique<HkaAnimationContainer>();
     auto skeletonList = std::make_unique<std::vector<HkaSkeleton*>>();
@@ -673,7 +757,7 @@ HkaAnimationContainer* HkPackfileResource::BuildContainer(const Location& at)
     auto bindingList = std::make_unique<std::vector<HkaAnimationBinding*>>();
     auto pointersOf = [&](uint32_t field, auto build, auto& out) {
         const Location data = ArrayData(At(at, field));
-        for (int32_t i = 0, n = ArraySize(At(at, field)); i < n && data.Valid(); ++i)
+        for (int32_t i = 0, n = ElementCount(At(at, field), 4); i < n; ++i)
             if (auto* object = (this->*build)(Pointer(At(data, uint32_t(i) * 4))))
                 out.push_back(object);
     };
@@ -690,7 +774,7 @@ HkaAnimationContainer* HkPackfileResource::BuildContainer(const Location& at)
     animationLists.push_back(std::move(animationList));
     bindingLists.push_back(std::move(bindingList));
     HkaAnimationContainer* result = container.get();
-    built[at] = result;
+    built[{at, Kind::Container}] = result;
     containers.push_back(std::move(container));
     return result;
 }
@@ -702,20 +786,28 @@ HkaSkeletonMapper* HkPackfileResource::BuildMapper(const Location& at)
 {
     if (!InSection(at, 0x24))
         return nullptr;
-    if (void* known = built[at])
+    if (void* known = built[{at, Kind::Mapper}])
         return static_cast<HkaSkeletonMapper*>(known);
     auto mapper = std::make_unique<HkaSkeletonMapper>();
     mapper->skeletonA = BuildSkeleton(Pointer(At(at, 0x10)));
     mapper->skeletonB = BuildSkeleton(Pointer(At(at, 0x14)));
+    if (!mapper->skeletonA || !mapper->skeletonB) {
+        Complain("a skeleton mapper lacks a skeleton");
+        return nullptr;
+    }
+    const auto isBone = [](const HkaSkeleton* skeleton, int16_t bone) { return bone >= 0 && bone < skeleton->boneCount; };
     auto mappings = std::make_unique<std::vector<HkaSimpleMapping>>();
     const Location data = ArrayData(At(at, 0x18));
-    for (int32_t i = 0, n = ArraySize(At(at, 0x18)); i < n && data.Valid(); ++i) {
+    for (int32_t i = 0, n = ElementCount(At(at, 0x18), 0x40); i < n; ++i) {
         const Location entry = At(data, uint32_t(i) * 0x40);
         HkaSimpleMapping m;
         m.boneA = int16_t(U16(entry));
         m.boneB = int16_t(U16(At(entry, 2)));
         m.aFromBTransform = QsTransform(At(entry, 0x10));
-        mappings->push_back(m);
+        if (isBone(mapper->skeletonA, m.boneA) && isBone(mapper->skeletonB, m.boneB))
+            mappings->push_back(m);
+        else
+            Complain("a skeleton mapping names a bone that does not exist");
     }
     mapper->simpleMappings = mappings->data();
     mapper->simpleMappingCount = int32_t(mappings->size());
@@ -723,7 +815,7 @@ HkaSkeletonMapper* HkPackfileResource::BuildMapper(const Location& at)
     if (InSection(at, 0x30)) {
         auto chains = std::make_unique<std::vector<HkaChainMapping>>();
         const Location chainData = ArrayData(At(at, 0x24));
-        for (int32_t i = 0, n = ArraySize(At(at, 0x24)); i < n && chainData.Valid(); ++i) {
+        for (int32_t i = 0, n = ElementCount(At(at, 0x24), 0x70); i < n; ++i) {
             const Location entry = At(chainData, uint32_t(i) * 0x70);
             HkaChainMapping c;
             c.startBoneA = int16_t(U16(entry));
@@ -737,14 +829,23 @@ HkaSkeletonMapper* HkPackfileResource::BuildMapper(const Location& at)
             c.referenceTurn = {end.translation.x, end.translation.y, end.translation.z, F32(At(entry, 0x4C))};
             c.endAFromBRotation = end.rotation;
             c.inverseLengthA = end.scale;
-            chains->push_back(c);
+            const auto isChain = [&isBone](const HkaSkeleton* skeleton, int16_t start, int16_t end) {
+                while (isBone(skeleton, end) && end != start)
+                    end = skeleton->parentIndices[end];
+                return isBone(skeleton, end);
+            };
+            if (isChain(mapper->skeletonA, c.startBoneA, c.endBoneA) &&
+                isChain(mapper->skeletonB, c.startBoneB, c.endBoneB))
+                chains->push_back(c);
+            else
+                Complain("a chain mapping names bones that are no chain");
         }
         mapper->chainMappings = chains->data();
         mapper->chainMappingCount = int32_t(chains->size());
         chainArrays.push_back(std::move(chains));
     }
     HkaSkeletonMapper* result = mapper.get();
-    built[at] = result;
+    built[{at, Kind::Mapper}] = result;
     mappers.push_back(std::move(mapper));
     return result;
 }
@@ -764,12 +865,26 @@ void* HkPackfileResource::FindByClass(const char* className)
     return nullptr;
 }
 
+namespace {
+std::set<void*>& LiveResources()
+{
+    static std::set<void*> resources;
+    return resources;
+}
+std::mutex& LiveResourcesMutex()
+{
+    static std::mutex mutex;
+    return mutex;
+}
+} // namespace
+
 // hkSerializeUtil::load (0x00802E08) for binary packfiles.
-void* HkLoadResource(HkStreamReader* stream)
+void* HkLoadResource(HkStreamReader* stream, const char* name)
 {
     if (!stream || !stream->IsOk())
         return nullptr;
     auto resource = std::make_unique<HkPackfileResource>();
+    resource->name = name && *name ? name : "(unnamed)";
     uint8_t buffer[0x1000];
     for (;;) {
         const int got = stream->Read(buffer, int(sizeof buffer));
@@ -777,9 +892,37 @@ void* HkLoadResource(HkStreamReader* stream)
             break;
         resource->image.insert(resource->image.end(), buffer, buffer + got);
     }
-    if (!resource->Parse())
-        return nullptr;   // NOTE: the console reports the load error details
+    std::string fault = hk::findPackfileFault(resource->image.data(), resource->image.size());
+    if (fault.empty() && !resource->Parse())
+        fault = "no packfile of the console's kind";
+    if (!fault.empty()) {
+        plat::Log(plat::LogLevel::Error, "Havok data \"%s\": %s\n", resource->name.c_str(), fault.c_str());
+        return nullptr;
+    }
+    const std::lock_guard<std::mutex> lock(LiveResourcesMutex());
+    LiveResources().insert(resource.get());
     return resource.release();
+}
+
+// Loaded files are the only counted objects of the port that the game holds as plain
+// pointers; every other object goes with its owner.
+// hkReferencedObject::addReference (0x007D48C4)
+void HkAddReference(void* object)
+{
+    const std::lock_guard<std::mutex> lock(LiveResourcesMutex());
+    if (LiveResources().count(object))
+        ++static_cast<HkPackfileResource*>(object)->references;
+}
+
+// hkReferencedObject::removeReference (0x007D4EA8).
+void HkRemoveReference(void* object)
+{
+    {
+        const std::lock_guard<std::mutex> lock(LiveResourcesMutex());
+        if (!LiveResources().count(object) || --static_cast<HkPackfileResource*>(object)->references > 0)
+            return;
+    }
+    HkDeleteResource(object);
 }
 
 // The resource's contents as a root level container: the resource itself
@@ -875,6 +1018,10 @@ HkObjectView HkResourceFindObject(void* resource, const char* className)
 
 void HkDeleteResource(void* resource)
 {
+    {
+        const std::lock_guard<std::mutex> lock(LiveResourcesMutex());
+        LiveResources().erase(resource);
+    }
     delete static_cast<HkPackfileResource*>(resource);
 }
 

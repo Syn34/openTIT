@@ -19,6 +19,7 @@ namespace anim {
 
 // hkaAnimation (the clip data).
 class HkStreamReader;
+struct HkaSkeleton;
 struct HkaSkeletonMapper;
 
 // hkQsTransform: translation, rotation (quaternion x, y, z, w), scale.
@@ -73,9 +74,10 @@ struct HkaAnimation {
     std::vector<Track> tracks;
     // m_data of a quantized (type 4) clip, console +0x28: the raw data block
     // with its header (u16 counts at +0x0C/+0x10/+0x12, u16 offsets
-    // +0x22/+0x24 of the static value region). NOTE: the PC runtime does not
-    // decode quantized clips yet; they sample as the reference pose.
+    // +0x22/+0x24 of the static value region). Such a clip has no `frames`; it
+    // is sampled from here (AnimQuantized.h).
     std::vector<uint8_t> data;
+    const HkaSkeleton* quantizedSkeleton = nullptr;   // m_skeleton +0x38, from the same file
 
     // PC copy of the extracted root motion (hkaDefaultAnimatedReferenceFrame):
     // evenly spaced samples, a translation with the turn about `up` in w.
@@ -350,7 +352,8 @@ struct HkaAnimationContainer {
 // (hkSerializeUtil::load 0x00802E08 with its error details 0x007CE648 /
 // 0x007CEA58); null on failure. The caller owns a reference. PC: binary
 // packfiles only (HavokPackfile.cpp).
-void* HkLoadResource(HkStreamReader* stream);
+// `name` is for the log.
+void* HkLoadResource(HkStreamReader* stream, const char* name = nullptr);
 // Contents of a resource (its slot 7) as a root level container (class
 // from 0x007FECB8) or directly as an animation container (class from
 // 0x00A39858); null when it holds no such object.

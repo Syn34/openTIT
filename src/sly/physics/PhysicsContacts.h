@@ -3,7 +3,7 @@
 //
 // Every pair of bodies that come close has a ContactPair. Havok's collision routines keep its contact points: up to
 // eight for two boxes (hkpBoxBoxAgent3), up to four for any two convex shapes (hkpGskManifold), and as many for each
-// triangle of a mesh that is near. The points sit in the atom of a contact constraint, which joins the solver's
+// triangle of a mesh that is near, or for each pair of near triangles of two meshes. The points sit in the atom of a contact constraint, which joins the solver's
 // other constraints: a row for each point and friction for the whole. What the solver finds for them stays with
 // the points, so that a stack starts every step with the forces that held it in the last one.
 //
@@ -32,7 +32,7 @@ namespace physics {
 class ContactPoints {
 public:
     static constexpr hk::ContactPointId kNoPoint = 0xFFFF;
-    static constexpr int kMaxPoints = 48;
+    static constexpr int kMaxPoints = 96;
 
     ContactPoints();
     hk::ContactPointId Add(const hk::ContactPoint& point);   // kNoPoint: no room
@@ -64,7 +64,8 @@ public:
         hk::ProcessCollisionOutput* output = nullptr;   // the calling thread's
     };
 
-    // A mesh, or a compound with one, is always the second body, unless both have one.
+    // A mesh, or a compound with one, is always the second body; when both have one, a body that can be pushed
+    // comes first.
     ContactPair(Body& a, Body& b);
     ~ContactPair() override;
 
@@ -143,10 +144,16 @@ private:
         hk::ContactPointId deepPoint = kNoPoint;
         bool isNear = false;
     };
+    struct MeshAgent {   // a triangle of A's mesh against B's
+        size_t triangle = 0;
+        std::vector<TriangleAgent> triangles;
+        bool isNear = false;
+    };
     struct PartsAgent {   // a part of each body
         size_t parts[2] = { 0, 0 };
         ConvexAgent convex;
         std::vector<TriangleAgent> triangles;   // when B's part is a mesh
+        std::vector<MeshAgent> meshes;          // when both are
         bool isNear = false;
     };
 
@@ -154,17 +161,30 @@ private:
     void ExpandManifold(ConvexAgent& agent, const hk::Agent3ProcessInput& input, const hk::ContactPoint& first,
                         const Settings& settings);
     void UpdateBoxes(const hk::Agent3ProcessInput& input, const Settings& settings);
-    // `thickness`: how far the surface of the mesh lies around its triangles.
-    void UpdateMesh(const TriangleMesh& mesh, float thickness, std::vector<TriangleAgent>& agents,
-                    hk::Agent3ProcessInput& input, const Settings& settings);
+    // `mesh`: the shape of kind Mesh behind input.bodyB. `childOfA`: the filter word of A's side.
+    void UpdateMesh(const Shape& mesh, uint32_t childOfA, std::vector<TriangleAgent>& agents,
+                    hk::Agent3ProcessInput input, const Settings& settings);
+    // Two meshes, triangle by triangle.
+    void UpdateMeshes(const Shape& meshA, const Shape& meshB, std::vector<MeshAgent>& agents,
+                      const hk::Agent3ProcessInput& input, const Settings& settings);
+    // A mesh of A against the convex shape behind input.bodyB.
+    void UpdateTrianglesOf(const Shape& meshA, uint32_t childOfB, std::vector<TriangleAgent>& agents,
+                           hk::Agent3ProcessInput input, const Settings& settings);
+    void DropFar(std::vector<TriangleAgent>& agents);
+    // Whether children with these filter words may touch.
+    bool Accepts(uint32_t childOfA, uint32_t childOfB) const;
     // Two shapes of which at least one is a compound: part by part.
     void UpdateParts(const ape::Matrix34& frameA, const ape::Matrix34& frameB, hk::Agent3ProcessInput& input,
                      const Settings& settings);
-    bool UpdateDeepPoint(TriangleAgent& agent, const hk::Agent3ProcessInput& input);
+    // `middle`: a point in the world on the outside of A's shape, when its own middle does not tell.
+    bool UpdateDeepPoint(TriangleAgent& agent, const hk::Agent3ProcessInput& input, const hk::Vector4* middle);
     void ReleaseAgent(TriangleAgent& agent);
+    void ReleaseAgent(MeshAgent& agent);
     void ReleaseAgent(PartsAgent& agent);
     // Moves the points the routines wrote into the constraint.
     void StorePoints(hk::ProcessCollisionOutput& output);
+    // Two triangles that got into each other: whether the way out that was found is out of both bodies.
+    bool LeadsOut(const hk::Agent3ProcessInput& input, const hk::ContactPoint& point) const;
 
     // A new point (kNoPoint when there is no room).
     hk::ContactPointId NewPoint(const hk::ContactPoint& point);
@@ -180,12 +200,16 @@ private:
     size_t m_indexInBody[2] = { 0, 0 };
     size_t m_index = 0;   // in the manager
     const hk::ConvexShape* m_shapes[2] = { nullptr, nullptr };   // what the points were made for
-    const TriangleMesh* m_mesh = nullptr;
+    const TriangleMesh* m_meshes[2] = { nullptr, nullptr };
     ContactPoints m_points;
     hk::CollisionConstraintOwner m_owner;
     ConvexAgent m_convex;
     hk::BoxBoxAgent3::Data m_boxes;
     std::vector<TriangleAgent> m_triangles;
+    std::vector<MeshAgent> m_meshAgents;
+    // While two meshes are looked at: the middle of A, and what their triangles are padded with.
+    const hk::Vector4* m_middleOfA = nullptr;
+    float m_paddings[2] = { 0.0f, 0.0f };
     const CompoundShape* m_compounds[2] = { nullptr, nullptr };
     std::vector<PartsAgent> m_parts;
     std::vector<hk::ContactPointId> m_addedPoints;   // by solver hooks

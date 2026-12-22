@@ -52,7 +52,7 @@ struct FilteredDriverInput {
 class DriverInputAnalogStatus : public ReferencedObject {
 public:
     float positionX = 0.0f;   // steering, -1..1
-    float positionY = 0.0f;   // accelerator (+) / brake (-)
+    float positionY = 0.0f;   // accelerator (-) / brake (+)
     bool handbrakeButtonPressed = false;
     bool reverseButtonPressed = false;
 
@@ -73,8 +73,8 @@ public:
     // until it is fast again or the stick is released. Without it, the reverse button decides.
     bool calcTryingToReverse(const VehicleState& vehicle, const DriverInputAnalogStatus& status) const;
     // hkpVehicleDriverInput::calcDriverInput: all filtered inputs for this step.
-    void calcDriverInput(float deltaTime, const VehicleState& vehicle, const DriverInputAnalogStatus& status,
-                         FilteredDriverInput& out) const;
+    virtual void calcDriverInput(float deltaTime, const VehicleState& vehicle, const DriverInputAnalogStatus& status,
+                                 FilteredDriverInput& out) const;
 
     float m_slopeChangePointX = 0.0f;
     float m_initialSlope = 0.0f;
@@ -161,8 +161,8 @@ public:
     DefaultSteering();
     virtual ~DefaultSteering() = default;
 
-    void calcSteering(float deltaTime, const VehicleState& vehicle, const FilteredDriverInput& input,
-                      SteeringOutput& out) const;
+    virtual void calcSteering(float deltaTime, const VehicleState& vehicle, const FilteredDriverInput& input,
+                              SteeringOutput& out) const;
     virtual void calcMainSteeringAngle(float deltaTime, const VehicleState& vehicle, const FilteredDriverInput& input,
                                        SteeringOutput& out) const;
 

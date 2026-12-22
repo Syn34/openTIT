@@ -37,13 +37,14 @@ void QuantizedSampleBones(const HkaAnimation& animation, const HkaSkeleton* skel
                           HkQsTransform* transformsOut, float* boneWeightsOut, int32_t numFloats, float* floatsOut,
                           float* floatWeightsOut);
 
-// Expands every frame of a quantized clip into `frames` / `floatFrames` (and
-// sets frameCount and the track counts), so the clip samples like an
-// uncompressed one. False when the block is not a valid quantized clip.
 // Reverses the byte order of every multi-byte value of a quantized data block
 // (for blocks written little-endian; the decoder reads big-endian).
 void SwapQuantizedEndian(std::vector<uint8_t>& data);
 
-bool DecodeQuantizedAnimation(HkaAnimation& animation, const HkaSkeleton* skeleton);
+// Readies a quantized clip for sampling: sets its frame and track counts from the
+// block and keeps the skeleton for the values the clip does not have. The block stays
+// as it is (as key frames a level's clips would take ten times the memory). False,
+// and the block is dropped, when it is not a valid one.
+bool PrepareQuantizedAnimation(HkaAnimation& animation, const HkaSkeleton* skeleton);
 
 } // namespace sly::anim

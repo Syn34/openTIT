@@ -246,7 +246,7 @@ void ElJefeAI::RunPatternStep(float speed, const char* pattern)
     default:
         break;
     }
-    patternPos = (patternPos + 1) % length;
+    patternPos = length ? (patternPos + 1) % length : 0;
 }
 
 // @func 0x0004B33C ElJefeAI::KnockOutSpawned

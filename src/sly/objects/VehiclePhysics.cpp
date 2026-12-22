@@ -443,7 +443,7 @@ void VehicleClearDriverInput(RaycastVehicle* vehicle)
     if (vehicle && vehicle->driverStatus)
         *vehicle->driverStatus = VehicleDriverStatus();
 }
-bool VehicleFlagB0(const RaycastVehicle* vehicle) { return vehicle && vehicle->flagB0; }
+bool VehicleFlagB0(const RaycastVehicle* vehicle) { return vehicle && vehicle->tryingToReverse; }
 int VehicleWheelCount(const RaycastVehicle* vehicle)
 {
     return (vehicle && vehicle->data) ? vehicle->data->numWheels : -1;
@@ -464,53 +464,24 @@ bool VehicleWheelInContact(const RaycastVehicle* vehicle, int index)
     const VehicleWheelState* w = WheelState(vehicle, index);
     return w && w->inContact;
 }
-// Havok's contact normal points into the ground: the negated surface normal.
 ape::Vec3 VehicleWheelContactNormal(const RaycastVehicle* vehicle, int index)
 {
     const VehicleWheelState* w = WheelState(vehicle, index);
-    if (!w || !w->inContact)
-        return {0.0f, 0.0f, 0.0f, 0.0f};
-    return {-w->contactNormal.x, -w->contactNormal.y, -w->contactNormal.z, 0.0f};
+    return w ? w->suspensionDirection : ape::Vec3{0.0f, 0.0f, 0.0f, 0.0f};
 }
 float VehicleWheelSkidEnergy(const RaycastVehicle* vehicle, int index)
 {
     const VehicleWheelState* w = WheelState(vehicle, index);
-    return w ? w->skidEnergy : 0.0f;
+    return w ? w->sideSlipVelocity : 0.0f;
 }
-// The wheel centre sits along the suspension at its current length; the
-// wheel turns by its steering angle about the chassis up axis and spins
-// about its axle (the chassis right axis).
 ape::Matrix34 VehicleWheelTransform(const RaycastVehicle* vehicle, int index)
 {
-    const PhysicsBody* chassis = VehicleChassis(vehicle);
     ape::Matrix34 frame;
+    if (vehicle && VehicleSimWheelFrame(*vehicle, index, frame))
+        return frame;
+    if (const PhysicsBody* chassis = VehicleChassis(vehicle))
+        return BodyTransform(chassis);
     ape::Matrix34FromTranslation(frame, {0.0f, 0.0f, 0.0f, 0.0f});
-    if (!chassis)
-        return frame;
-    frame = BodyTransform(chassis);
-    const VehicleWheelState* w = WheelState(vehicle, index);
-    if (!w)
-        return frame;
-    auto turn = [](const ape::Vec3& v, const ape::Vec3& axis, float angle) {
-        const float c = std::cos(angle), s = std::sin(angle);
-        const ape::Vec3 cross = Cross3(axis, v);
-        const float along = Dot3(axis, v) * (1.0f - c);
-        return ape::Vec3{v.x * c + cross.x * s + axis.x * along, v.y * c + cross.y * s + axis.y * along,
-                         v.z * c + cross.z * s + axis.z * along, 0.0f};
-    };
-    const ape::Vec3 up = frame.yAxis;
-    ape::Vec3 axes[3] = {frame.xAxis, frame.yAxis, frame.zAxis};
-    for (ape::Vec3& axis : axes)
-        axis = turn(axis, up, w->steeringAngle);
-    const ape::Vec3 axle = axes[0];
-    for (ape::Vec3& axis : axes)
-        axis = turn(axis, axle, w->spinAngle);
-    frame.xAxis = axes[0];
-    frame.yAxis = axes[1];
-    frame.zAxis = axes[2];
-    frame.translation = {w->hardpoint.x + w->direction.x * w->suspensionLength,
-                         w->hardpoint.y + w->direction.y * w->suspensionLength,
-                         w->hardpoint.z + w->direction.z * w->suspensionLength, 0.0f};
     return frame;
 }
 float VehicleWheelSpinVelocity(const RaycastVehicle* vehicle, int index)
@@ -520,13 +491,12 @@ float VehicleWheelSpinVelocity(const RaycastVehicle* vehicle, int index)
 }
 float VehicleSpeedMph(const RaycastVehicle* vehicle)
 {
-    constexpr float kMetresPerSecondToMph = 1.0f / 0.44704f;
+    constexpr float kMetresPerSecondToMph = 3600.0f / 1609.3f;
     const PhysicsBody* chassis = VehicleChassis(vehicle);
     if (!chassis)
         return 0.0f;
     const ape::Vec3 v = BodyLinearVelocity(chassis);
-    const ape::Vec3 forward = BodyTransform(chassis).zAxis;
-    return (v.x * forward.x + v.y * forward.y + v.z * forward.z) * kMetresPerSecondToMph;
+    return std::sqrt(Dot3(v, v)) * kMetresPerSecondToMph;
 }
 float VehicleSteeringAngle(const RaycastVehicle* vehicle) { return vehicle ? vehicle->mainSteeringAngle : 0.0f; }
 // Each wheel sliding harder than the minimum tyre mark energy adds its
@@ -539,7 +509,7 @@ void VehicleUpdateTyremarks(RaycastVehicle* vehicle, float dt)
     VehicleTyremarks& marks = *vehicle->tyremarks;
     for (size_t i = 0; i < marks.strips.size() && i < vehicle->wheelStates.size(); ++i) {
         const VehicleWheelState& w = vehicle->wheelStates[i];
-        if (!w.inContact || std::fabs(w.skidEnergy) < marks.minTyremarkEnergy || marks.pointsPerWheel <= 0)
+        if (!w.inContact || w.skidEnergyDensity < marks.minTyremarkEnergy || marks.pointsPerWheel <= 0)
             continue;
         std::vector<ape::Vec3>& strip = marks.strips[i];
         if (int(strip.size()) >= marks.pointsPerWheel)

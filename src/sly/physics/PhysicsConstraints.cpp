@@ -75,13 +75,14 @@ hk::Vector4 ToHk(const ape::Vec3& v) { return {v.x, v.y, v.z, 0.0f}; }
 
 // The rows of a constraint of the given strength (hkpMalleableConstraintData).
 void AddSoftenedRows(const hk::constraint::ConstraintDataBase& data, float strength,
-                     const hk::solver::SchemaBuildInfo& info, void* runtime, hk::solver::SchemaStream& stream)
+                     const hk::solver::SchemaBuildInfo& info, void* runtime, hk::solver::SchemaStream& stream,
+                     const hk::solver::ConstraintModifier* modifiers = nullptr)
 {
     if (strength <= 0.0f)
         return;
     hk::solver::SchemaBuildInfo softened = info;
     softened.virtMassFactor *= strength;
-    hk::solver::buildConstraintJacobian({nullptr, &data}, nullptr, softened, runtime, stream);
+    hk::solver::buildConstraintJacobian({nullptr, &data}, modifiers, softened, runtime, stream);
 }
 
 } // namespace
@@ -383,7 +384,15 @@ void DataConstraint::AddRows(const hk::solver::SchemaBuildInfo& info, hk::solver
     }
     if (m_data->getType() == Type::Breakable)
         BreakIfOverloaded(static_cast<const hk::constraint::BreakableData&>(*m_data));
-    AddSoftenedRows(*m_data, Strength(), info, SolverRuntime(), stream);
+    AddSoftenedRows(*m_data, Strength(), info, SolverRuntime(), stream, m_modifiers.empty() ? nullptr : m_modifiers.data());
+}
+
+// NOTE: paths and generic constraints have builders of their own, which know no modifiers.
+void DataConstraint::SetModifiers(std::vector<hk::solver::ConstraintModifier> modifiers)
+{
+    m_modifiers = std::move(modifiers);
+    for (size_t i = 0; i < m_modifiers.size(); ++i)
+        m_modifiers[i].child = i + 1 < m_modifiers.size() ? &m_modifiers[i + 1] : nullptr;
 }
 
 // NOTE: the console looks right after the solver (hk::solver::checkBreakableResults), tells listeners, which the game

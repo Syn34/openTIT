@@ -1195,9 +1195,20 @@ void World::EnableLayerPair(uint32_t a, uint32_t b, bool enable)
 bool World::FilterAccepts(uint32_t infoA, uint32_t infoB) const
 {
     uint32_t groupA = FilterGroup(infoA), groupB = FilterGroup(infoB);
-    if (groupA != 0 && groupA == groupB)
-        return false;
+    if (groupA != 0 && groupA == groupB) {
+        const auto subSystem = [](uint32_t info) { return info >> 5 & 0x1Fu; };
+        const auto refused = [](uint32_t info) { return info >> 10 & 0x1Fu; };
+        return subSystem(infoA) != refused(infoB) && subSystem(infoB) != refused(infoA);
+    }
     return LayersCollide(FilterLayer(infoA), FilterLayer(infoB));
+}
+
+bool World::ChildrenAccept(const WorldObject& a, uint32_t childOfA, const WorldObject& b, uint32_t childOfB) const
+{
+    if (childOfA == kOwnersFilterInfo && childOfB == kOwnersFilterInfo)
+        return true;
+    return FilterAccepts(childOfA == kOwnersFilterInfo ? a.FilterInfo() : childOfA,
+                         childOfB == kOwnersFilterInfo ? b.FilterInfo() : childOfB);
 }
 
 // @func 0x0034284C GameGroupFilter::isCollisionEnabled
@@ -1398,6 +1409,7 @@ void World::AddSolverGroups(StepJobs& jobs, std::vector<Body*>& grouped)
         entry.bodyA = slotIn(group, constraint->BodyA());
         entry.bodyB = slotIn(group, constraint->BodyB());
         entry.instance = constraint;
+        entry.isLate = constraint->GetPriority() > Constraint::Priority::Psi;
         entry.build = [constraint](const hk::solver::SchemaBuildInfo& info, hk::solver::SchemaStream& stream) {
             constraint->AddRows(info, stream);
         };

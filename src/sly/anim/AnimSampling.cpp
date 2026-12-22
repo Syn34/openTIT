@@ -224,7 +224,8 @@ MapperTracks BuildMapperTracks(const HkaSkeletonMapper& mapper, const HkaAnimati
         for (int32_t i = 0; i < std::min(numBonesA, binding.animation->transformTrackCount); ++i)
             out.trackOfBoneA[size_t(i)] = int16_t(i);
     }
-    for (size_t track = 0; track < binding.trackToBone.size(); ++track) {
+    const size_t numTracks = size_t(std::max(binding.animation->transformTrackCount, 0));
+    for (size_t track = 0; track < std::min(binding.trackToBone.size(), numTracks); ++track) {
         const int32_t bone = binding.trackToBone[track];
         if (bone >= 0 && bone < numBonesA)
             out.trackOfBoneA[size_t(bone)] = int16_t(track);

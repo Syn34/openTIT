@@ -210,15 +210,17 @@ ape::Vec3 Midpoint(const ape::Vec3& a, const ape::Vec3& b)
     return { (a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f, (a.z + b.z) * 0.5f, 0.0f };
 }
 
-// Y of the unit face normal.
-float FaceNormalY(const TriangleMesh& mesh, size_t index)
+// Y of the unit face normal, in the body's space when the mesh is a part placed at `offset`.
+float FaceNormalY(const TriangleMesh& mesh, size_t index, const ape::Matrix34* offset)
 {
     ape::Vec3 a, b, c;
     mesh.Corners(index, a, b, c);
     const ape::Vec3 e1{ b.x - a.x, b.y - a.y, b.z - a.z, 0.0f }, e2{ c.x - b.x, c.y - b.y, c.z - b.z, 0.0f };
     const ape::Vec3 n{ e1.y * e2.z - e1.z * e2.y, e1.z * e2.x - e1.x * e2.z, e1.x * e2.y - e1.y * e2.x, 0.0f };
     const float len = std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
-    return len > 0.0f ? n.y / len : 0.0f;
+    if (len <= 0.0f)
+        return 0.0f;
+    return (offset ? n.x * offset->xAxis.y + n.y * offset->yAxis.y + n.z * offset->zAxis.y : n.y) / len;
 }
 
 } // namespace
@@ -238,66 +240,76 @@ void ResourceManager::ExtractEdgeData(Body* body)
     if (!g_entityCharacterEdgeGrabProcessInGame.Get() && !g_entityCharacterEdgeGrabValidateLoaded.Get())
         return;
     const Shape& shape = body->GetShape();
-    if (shape.kind != ShapeKind::Mesh || !shape.mesh)
+    if (!shape.HasMesh())
         return;
     if (!g_entityCharacterEdgeGrabProcessAll.Get() && !body->GetProperty(kProp_EdgeGrab))
         return;
-    const TriangleMesh& mesh = *shape.mesh;
     const float walkableY = std::cos(g_entityCharacterEdgeGrabYSlopeMax.Get() * kDegreesToRadians);
     const float joinDistSq = g_entityCharacterEdgeGrabMidptDistSqMax.Get();
 
     std::vector<FaceEdges> found;
     uint32_t totalEdges = 0;
-    for (size_t face = 0; face < mesh.triangles.size(); ++face) {
-        ape::Vec3 corner[3];
-        mesh.Corners(face, corner[0], corner[1], corner[2]);
-        const bool walkable = FaceNormalY(mesh, face) >= walkableY;
-        ape::Vec3 mid[3];
-        for (int e = 0; e < 3; ++e)
-            mid[e] = Midpoint(corner[e], corner[(e + 1) % 3]);
+    // The mesh, or every mesh among the parts of a compound (a part's triangles keep the shape keys
+    // they have in the whole body, so the faces of all parts go into one list).
+    const auto collect = [&](const TriangleMesh& mesh, const ape::Matrix34* offset) {
+        for (size_t face = 0; face < mesh.triangles.size(); ++face) {
+            ape::Vec3 corner[3];
+            mesh.Corners(face, corner[0], corner[1], corner[2]);
+            const bool walkable = FaceNormalY(mesh, face, offset) >= walkableY;
+            ape::Vec3 mid[3];
+            for (int e = 0; e < 3; ++e)
+                mid[e] = Midpoint(corner[e], corner[(e + 1) % 3]);
 
-        FaceEdges edges{ mesh.triangles[face].key, 0, { kNoFace, kNoFace, kNoFace } };
-        int adjacentIndex[3] = { -1, -1, -1 };
-        std::vector<size_t> near;
-        const float reach = std::sqrt(joinDistSq);
-        const auto [lowX, highX] = std::minmax({ corner[0].x, corner[1].x, corner[2].x });
-        const auto [lowY, highY] = std::minmax({ corner[0].y, corner[1].y, corner[2].y });
-        const auto [lowZ, highZ] = std::minmax({ corner[0].z, corner[1].z, corner[2].z });
-        mesh.ForEachNear({ { lowX - reach, lowY - reach, lowZ - reach, 0.0f },
-                           { highX + reach, highY + reach, highZ + reach, 0.0f } },
-                         [&](size_t other) {
-                             if (other != face)
-                                 near.push_back(other);
-                             return true;
-                         });
-        std::sort(near.begin(), near.end());
-        for (const size_t other : near) {
-            ape::Vec3 oc[3];
-            mesh.Corners(other, oc[0], oc[1], oc[2]);
-            for (int e = 0; e < 3; ++e) {
-                if (edges.adjacent[e] != kNoFace)
-                    continue;
-                for (int j = 0; j < 3; ++j) {
-                    const ape::Vec3 m = Midpoint(oc[j], oc[(j + 1) % 3]);
-                    const float dx = m.x - mid[e].x, dy = m.y - mid[e].y, dz = m.z - mid[e].z;
-                    if (dx * dx + dy * dy + dz * dz <= joinDistSq) {
-                        edges.adjacent[e] = mesh.triangles[other].key;
-                        adjacentIndex[e] = int(other);
-                        break;
+            FaceEdges edges{ mesh.triangles[face].key, 0, { kNoFace, kNoFace, kNoFace } };
+            int adjacentIndex[3] = { -1, -1, -1 };
+            std::vector<size_t> near;
+            const float reach = std::sqrt(joinDistSq);
+            const auto [lowX, highX] = std::minmax({ corner[0].x, corner[1].x, corner[2].x });
+            const auto [lowY, highY] = std::minmax({ corner[0].y, corner[1].y, corner[2].y });
+            const auto [lowZ, highZ] = std::minmax({ corner[0].z, corner[1].z, corner[2].z });
+            mesh.ForEachNear({ { lowX - reach, lowY - reach, lowZ - reach, 0.0f },
+                               { highX + reach, highY + reach, highZ + reach, 0.0f } },
+                             [&](size_t other) {
+                                 if (other != face)
+                                     near.push_back(other);
+                                 return true;
+                             });
+            std::sort(near.begin(), near.end());
+            for (const size_t other : near) {
+                ape::Vec3 oc[3];
+                mesh.Corners(other, oc[0], oc[1], oc[2]);
+                for (int e = 0; e < 3; ++e) {
+                    if (edges.adjacent[e] != kNoFace)
+                        continue;
+                    for (int j = 0; j < 3; ++j) {
+                        const ape::Vec3 m = Midpoint(oc[j], oc[(j + 1) % 3]);
+                        const float dx = m.x - mid[e].x, dy = m.y - mid[e].y, dz = m.z - mid[e].z;
+                        if (dx * dx + dy * dy + dz * dz <= joinDistSq) {
+                            edges.adjacent[e] = mesh.triangles[other].key;
+                            adjacentIndex[e] = int(other);
+                            break;
+                        }
                     }
                 }
             }
-        }
-        for (int e = 0; e < 3; ++e) {
-            const bool grabbable =
-                adjacentIndex[e] < 0 ? walkable : walkable != (FaceNormalY(mesh, size_t(adjacentIndex[e])) >= walkableY);
-            if (grabbable) {
-                edges.mask |= 1u << e;
-                ++totalEdges;
+            for (int e = 0; e < 3; ++e) {
+                const bool grabbable =
+                    adjacentIndex[e] < 0 ? walkable : walkable != (FaceNormalY(mesh, size_t(adjacentIndex[e]), offset) >= walkableY);
+                if (grabbable) {
+                    edges.mask |= 1u << e;
+                    ++totalEdges;
+                }
             }
+            if (edges.mask)
+                found.push_back(edges);
         }
-        if (edges.mask)
-            found.push_back(edges);
+    };
+    if (shape.kind == ShapeKind::Mesh) {
+        collect(*shape.mesh, nullptr);
+    } else {
+        for (const Shape& part : shape.compound->parts)
+            if (part.kind == ShapeKind::Mesh && part.mesh)
+                collect(*part.mesh, part.hasOffset ? &part.offset : nullptr);
     }
     if (found.empty())
         return;

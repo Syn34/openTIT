@@ -5,6 +5,7 @@
 #include "middleware/havok/hkActions.h"
 #include "middleware/havok/hkConstraintAtoms.h"
 #include "middleware/havok/hkConstraintDataLayouts.h"
+#include "middleware/havok/hkConstraintJacobians.h"
 #include "middleware/havok/hkConstraintMotors.h"
 #include "middleware/havok/hkMemory.h"
 #include "middleware/havok/hkParametricCurve.h"
@@ -486,8 +487,35 @@ std::vector<Constraint*> PackfileReader::ReadChain(const View& instance, const V
     return joints;
 }
 
-// NOTE: priorities and modifiers (softer contacts, changed masses) are not taken over; the game's files are not known
-// to have any on constraints.
+// Modifier atoms, each of which leads to the next; the last one leads to the constraint's own atoms.
+std::vector<hk::solver::ConstraintModifier> PackfileReader::ReadModifiers(View modifier)
+{
+    constexpr uint16_t kFirst = hk::atoms::kModifierSoftContact, kLast = hk::atoms::kModifierCenterOfMassChanger;
+    constexpr size_t kMost = 16;
+    std::vector<hk::solver::ConstraintModifier> out;
+    for (; modifier.Valid() && out.size() < kMost; modifier = modifier.Pointer(0x14)) {
+        const uint16_t type = modifier.U16(0x00);
+        if (type < kFirst || type > kLast)
+            break;
+        // These two are about the surfaces of contacts.
+        if (type == hk::atoms::kModifierViscousSurface || type == hk::atoms::kModifierMovingSurface)
+            continue;
+        hk::solver::ConstraintModifier copy{};
+        copy.type = type;
+        copy.first = ReadVector4(modifier, 0x20);
+        if (type == hk::atoms::kModifierMassChanger || type == hk::atoms::kModifierCenterOfMassChanger)
+            copy.second = ReadVector4(modifier, 0x30);
+        const auto isFinite = [](const hk::Vector4& v) {
+            return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z) && std::isfinite(v.w);
+        };
+        if (isFinite(copy.first) && isFinite(copy.second))
+            out.push_back(copy);
+        else
+            Complain("a constraint modifier with values that are no numbers");
+    }
+    return out;
+}
+
 std::vector<Constraint*> PackfileReader::ReadConstraint(const View& instance)
 {
     if (!instance.Valid())
@@ -500,17 +528,20 @@ std::vector<Constraint*> PackfileReader::ReadConstraint(const View& instance)
         Complain("\"%s\" found in the place of a constraint", cls);
         return {};
     }
-    if (instance.Pointer(0x10).Valid())
-        Complain("a constraint's modifiers are left out");
     Body* const a = ConstrainedBody(instance.Pointer(0x14));
     Body* const b = ConstrainedBody(instance.Pointer(0x18));
     if (!a && !b) {
         Complain("a constraint without bodies");
         return {};
     }
-    if (Constraint* const joint = MakeJoint(a, b, BuildJointData(data)))
-        return { joint };
-    return {};
+    Constraint* const joint = MakeJoint(a, b, BuildJointData(data));
+    if (!joint)
+        return {};
+    static_cast<DataConstraint*>(joint)->SetModifiers(ReadModifiers(instance.Pointer(0x10)));
+    const uint8_t priority = instance.U8(0x1C);
+    if (priority > uint8_t(Constraint::Priority::Psi) && priority <= uint8_t(Constraint::Priority::ToiForced))
+        joint->SetPriority(Constraint::Priority(priority));
+    return { joint };
 }
 
 namespace {

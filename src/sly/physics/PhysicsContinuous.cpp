@@ -255,6 +255,10 @@ bool ContinuousSimulation::FindImpactOf(Body& a, Body& b, float from, ToiEvent& 
     settings.separation = (quality.toiSeparation + numImpacts * quality.toiExtraSeparation) * depth;
     settings.accuracy = quality.toiAccuracy * depth;
     settings.minExtraDepth = minExtraDepth;
+    const std::function<bool(uint32_t, uint32_t)> accepts = [&](uint32_t childOfA, uint32_t childOfB) {
+        return m_world.ChildrenAccept(a, childOfA, b, childOfB);
+    };
+    settings.accepts = &accepts;
     ShapeImpact impact;
     if (!FindImpact(a.GetShape(), sweepA, b.GetShape(), sweepB, settings, impact))
         return false;
@@ -803,7 +807,7 @@ bool ContinuousSimulation::SolveToi(const ToiEvent& event, float friction, std::
     constexpr int kMaxRounds = 4;
     constexpr int kFinalWalks = 30;
     constexpr int kBufferSize = 128 * 1024;
-    constexpr int kJointPriority = 1, kImpactPriority = 4;
+    constexpr int kImpactPriority = 4;
     constexpr std::uint8_t kPriorityClasses[hk::solver::LocalSolver::kNumPriorities] = { 0, 0, 0, 0, 1, 2 };
     constexpr float kClassRatios[hk::solver::LocalSolver::kNumClasses] = { 0.3333f, 0.3333f, 0.3333f };
 
@@ -870,7 +874,8 @@ bool ContinuousSimulation::SolveToi(const ToiEvent& event, float friction, std::
                 constraint->AddRows(info, stream);
             };
             joints.push_back({ constraint, { constraint->BodyA(), constraint->BodyB() },
-                               solver.addConstraint(entry, { kJointPriority, 0, 0 }, event.allowedPenetration), nullptr, {} });
+                               solver.addConstraint(entry, { int(constraint->GetPriority()), 0, 0 }, event.allowedPenetration),
+                               nullptr, {} });
         }
         for (ContactPair* pair : SortedPairs(*body, body->m_contactPairs)) {
             if (!isOther(pair) || isKnown(pair))

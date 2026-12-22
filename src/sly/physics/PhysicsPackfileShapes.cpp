@@ -87,12 +87,36 @@ Shape HullOf(std::vector<ape::Vec3> corners, std::vector<ape::Vec4> planes, floa
         .PlacedBy(frame);
 }
 
+// `shape` as a child with this filter word. Children of its own that have a word that means something keep it.
+Shape WithFilterInfo(Shape shape, uint32_t info)
+{
+    if (shape.kind == ShapeKind::Compound && shape.compound && info != 0) {
+        auto compound = std::make_shared<CompoundShape>(*shape.compound);
+        for (Shape& part : compound->parts)
+            if (part.filterInfo == 0 || part.filterInfo == kOwnersFilterInfo)
+                part.filterInfo = info;
+        shape.compound = std::move(compound);
+    } else if (shape.filterInfo == 0 || shape.filterInfo == kOwnersFilterInfo) {
+        shape.filterInfo = info;
+    }
+    return shape;
+}
+
+Shape ScaledCopy(const Shape& shape, const ape::Vec3& scale);
+
 // A shape scaled about its owner's origin. As on the console balls and capsules take the first component for their
 // radius, and other rounded shapes keep theirs while their outside scales.
 Shape ScaledBy(const Shape& shape, const ape::Vec3& scale)
 {
     if (shape.kind == ShapeKind::None || IsUnit(scale))
         return shape;
+    Shape scaled = ScaledCopy(shape, scale);
+    scaled.filterInfo = shape.filterInfo;
+    return scaled;
+}
+
+Shape ScaledCopy(const Shape& shape, const ape::Vec3& scale)
+{
     const ape::Matrix34 frame = shape.hasOffset ? shape.offset : IdentityFrame();
     const auto placed = [&](const ape::Vec3& local) { return Mul(TransformPoint(frame, local), scale); };
     const ape::Vec3& half = shape.halfExtents;
@@ -156,6 +180,7 @@ Shape ScaledBy(const Shape& shape, const ape::Vec3& scale)
     case ShapeKind::Mesh: {
         auto mesh = std::make_shared<TriangleMesh>();
         mesh->triangles = shape.mesh->triangles;
+        mesh->filterInfos = shape.mesh->filterInfos;
         for (const ape::Vec3& v : shape.mesh->vertices)
             mesh->vertices.push_back(placed(v));
         mesh->Finish();
@@ -176,17 +201,25 @@ Shape ScaledBy(const Shape& shape, const ape::Vec3& scale)
 // Triangles from all over a file, with vertices in the same place counted once.
 class MeshBuilder {
 public:
-    void Add(const ape::Vec3 (&corners)[3], uint32_t key)
+    explicit MeshBuilder(const PackfileReader::ChildRules& rules) : m_rules(rules) {}
+    void Add(const ape::Vec3 (&corners)[3], uint32_t key, uint32_t filterInfo = 0)
     {
+        if (!m_rules.IsOn(key))
+            return;
         TriangleMesh::Triangle triangle;
         for (int i = 0; i < 3; ++i)
             triangle.v[i] = IndexOf(corners[i]);
         triangle.key = key;
-        if (triangle.v[0] != triangle.v[1] && triangle.v[1] != triangle.v[2] && triangle.v[2] != triangle.v[0])
+        if (triangle.v[0] != triangle.v[1] && triangle.v[1] != triangle.v[2] && triangle.v[2] != triangle.v[0]) {
             m_mesh->triangles.push_back(triangle);
+            m_mesh->filterInfos.push_back(m_rules.FilterInfoOf(filterInfo));
+        }
     }
     Shape Finish(float radius)
     {
+        std::vector<uint32_t>& infos = m_mesh->filterInfos;
+        if (std::all_of(infos.begin(), infos.end(), [](uint32_t info) { return info == 0; }))
+            infos.clear();
         m_mesh->Finish();
         Shape shape = Shape::MakeMesh(std::move(m_mesh));
         shape.radius = radius;
@@ -215,6 +248,7 @@ private:
         return at->second;
     }
 
+    const PackfileReader::ChildRules& m_rules;
     std::shared_ptr<TriangleMesh> m_mesh = std::make_shared<TriangleMesh>();
     std::unordered_map<ape::Vec3, uint32_t, Hash, Same> m_indices;
 };
@@ -227,8 +261,10 @@ Shape PackfileReader::ReadShape(const View& source)
 {
     if (!source.Valid())
         return {};
+    // Rules for its children make it another shape.
+    const bool isShared = m_rules == nullptr;
     const auto known = m_shapes.find({ source.section, source.offset });
-    if (known != m_shapes.end())
+    if (isShared && known != m_shapes.end())
         return known->second;
     constexpr int kDeepest = 16;
     if (m_depth >= kDeepest) {
@@ -238,8 +274,40 @@ Shape PackfileReader::ReadShape(const View& source)
     ++m_depth;
     const Shape shape = BuildShape(source);
     --m_depth;
-    m_shapes[{ source.section, source.offset }] = shape;
+    if (isShared)
+        m_shapes[{ source.section, source.offset }] = shape;
     return shape;
+}
+
+PackfileReader::ChildRules PackfileReader::TakeRules()
+{
+    const ChildRules* const rules = std::exchange(m_rules, nullptr);
+    return rules ? *rules : ChildRules{};
+}
+
+uint32_t PackfileReader::Materials::FilterInfoOf(size_t triangle, uint32_t fallback) const
+{
+    if (triangle >= indices.size() || indices[triangle] >= filterInfos.size())
+        return fallback;
+    return filterInfos[indices[triangle]];
+}
+
+// Materials of `materialSize` bytes, the filter word first; the triangles' indices into them are bytes or words.
+PackfileReader::Materials PackfileReader::ReadMaterials(const View& storage, uint32_t materials, uint32_t materialSize,
+                                                        uint32_t indices8, uint32_t indices16)
+{
+    Materials out;
+    const Quantity stored = ReadArray(storage, materials, materialSize, "mesh materials");
+    for (int32_t i = 0; i < stored.count; ++i)
+        out.filterInfos.push_back(stored.data.U32(uint32_t(i) * materialSize));
+    if (out.filterInfos.empty())
+        return out;
+    const Quantity bytes = ReadArray(storage, indices8, 1, "mesh material indices");
+    for (int32_t i = 0; i < bytes.count; ++i)
+        out.indices.push_back(bytes.data.U8(uint32_t(i)));
+    if (out.indices.empty())
+        out.indices = ReadWords(storage, indices16, "mesh material indices");
+    return out;
 }
 
 Shape PackfileReader::ChildShape(const View& parent, uint32_t field, const char* cls)
@@ -322,10 +390,12 @@ Shape PackfileReader::BuildShape(const View& shape)
         uint32_t enabled[8];
         for (uint32_t i = 0; i < 8; ++i)
             enabled[i] = shape.U32(0x50 + i * 4);
-        return BuildChildren(shape, 0x18, 0x10, "hkpListShape children", enabled);
+        const View children = shape.ArrayData(0x18);
+        return BuildChildren(shape, 0x18, 0x10, "hkpListShape children", enabled,
+                             [children](int32_t i) { return children.U32(uint32_t(i) * 0x10 + 4); }, TakeRules());
     }
     if (is("hkpConvexListShape"))
-        return BuildChildren(shape, 0x44, 4, "hkpConvexListShape children", nullptr);
+        return BuildChildren(shape, 0x44, 4, "hkpConvexListShape children", nullptr, nullptr, TakeRules());
     if (is("hkpStaticCompoundShape"))
         return BuildStaticCompound(shape);
 
@@ -410,7 +480,8 @@ Shape PackfileReader::BuildTriangle(const View& shape)
                         Add(corners[2], extrusion) },
                       {}, radius);
     }
-    MeshBuilder mesh;
+    const ChildRules rules;
+    MeshBuilder mesh(rules);
     mesh.Add(corners, 0);
     return mesh.Finish(radius);
 }
@@ -461,9 +532,10 @@ Shape PackfileReader::BuildPlane(const View& shape)
 
 // Children behind an array of pointers, or of entries that start with one. Those whose bit is off in `enabledBits`
 // are left out.
-// NOTE: a child's own filter info is not looked at: the port's filter goes by whole bodies.
 Shape PackfileReader::BuildChildren(const View& shape, uint32_t field, uint32_t stride, const char* what,
-                                    const uint32_t* enabledBits)
+                                    const uint32_t* enabledBits,
+                                    const std::function<uint32_t(int32_t)>& filterInfoOf, const ChildRules& rules,
+                                    uint32_t firstKey)
 {
     const Quantity children = ReadArray(shape, field, stride, what);
     std::vector<Shape> parts;
@@ -471,32 +543,90 @@ Shape PackfileReader::BuildChildren(const View& shape, uint32_t field, uint32_t 
         constexpr int32_t kNumBits = 8 * 32;
         if (enabledBits && i < kNumBits && !(enabledBits[i / 32] >> (i % 32) & 1))
             continue;
+        if (!rules.IsOn(firstKey + uint32_t(i)))
+            continue;
         const View child = children.data.Pointer(uint32_t(i) * stride);
         if (!child.Valid()) {
             Complain("%s: one is missing", what);
             continue;
         }
-        parts.push_back(ReadShape(child));
+        parts.push_back(WithFilterInfo(ReadShape(child), rules.FilterInfoOf(filterInfoOf ? filterInfoOf(i) : 0)));
     }
     return Shape::MakeCompound(parts);
+}
+
+namespace {
+
+// Instances of an hkpStaticCompoundShape: their transform's unused fourth components hold flags and which of the
+// first child keys are off.
+constexpr uint32_t kFlagsField = 0x0C, kMoreKeysField = 0x2C;
+constexpr uint32_t kUsesOwnFilterInfoOnly = 0x01, kIsDisabled = 0x10, kSmallKeysDisabled = 0x20, kLargeKeysDisabled = 0x40;
+constexpr uint32_t kNumSmallKeys = 37, kNumKeysInFlags = 13, kFirstKeyBit = 11;
+
+} // namespace
+
+// Larger keys are in a hash table, with the instance's number in front: 32 lists of blocks of 63 keys each, in order
+// and filled up with ones.
+void PackfileReader::ReadDisabledKeys(const View& compound, const View& instance, uint32_t firstKey,
+                                      uint32_t childKeyMask, ChildRules& rules)
+{
+    const uint32_t flags = instance.U32(kFlagsField);
+    if (flags & kSmallKeysDisabled)
+        for (uint32_t key = 0; key < kNumSmallKeys; ++key)
+            if (key < kNumKeysInFlags ? flags >> (key + kFirstKeyBit) & 1
+                                      : instance.U32(kMoreKeysField) >> (key - kNumKeysInFlags) & 1)
+                rules.disabledKeys.insert(key);
+    if (!(flags & kLargeKeysDisabled))
+        return;
+    constexpr uint32_t kNumLists = 32, kBlockSize = 0x100, kKeysPerBlock = 63, kNextField = 0xFC;
+    const View lists = compound.Pointer(0x38);
+    const uint32_t usedLists = compound.U32(0x3C);
+    for (uint32_t list = 0; list < kNumLists; ++list) {
+        if (!(usedLists >> list & 1))
+            continue;
+        constexpr int kLongestChain = 0x1000;
+        View block = lists.At(list * kBlockSize);
+        for (int i = 0; block.Valid() && i < kLongestChain; ++i, block = block.Pointer(kNextField))
+            for (uint32_t k = 0; k < kKeysPerBlock; ++k) {
+                const uint32_t key = block.U32(k * 4);
+                if (key != hk::kInvalidShapeKey && (key & ~childKeyMask) == firstKey)
+                    rules.disabledKeys.insert(key & childKeyMask);
+            }
+    }
 }
 
 Shape PackfileReader::BuildStaticCompound(const View& shape)
 {
     constexpr uint32_t kInstanceSize = 0x40;
-    constexpr uint32_t kDisabled = 0x10, kSomeKeysDisabled = 0x60;   // in the w of the translation
+    const ChildRules outerRules = TakeRules();
+    if (!outerRules.disabledKeys.empty())
+        Complain("hkpStaticCompoundShape: one inside another, whose children are switched off one by one");
+    const uint32_t numChildBits = shape.U8(0x18);
+    const uint32_t childKeyMask = numChildBits < 32 ? (1u << numChildBits) - 1u : 0xFFFFFFFFu;
     const Quantity instances = ReadArray(shape, 0x20, kInstanceSize, "hkpStaticCompoundShape instances");
     std::vector<Shape> parts;
     for (int32_t i = 0; i < instances.count; ++i) {
         const View instance = instances.data.At(uint32_t(i) * kInstanceSize);
-        const uint32_t flags = instance.U32(0x0C);
-        if (flags & kDisabled)
+        const uint32_t flags = instance.U32(kFlagsField);
+        if (flags & kIsDisabled)
             continue;
-        if (flags & kSomeKeysDisabled)
-            Complain("hkpStaticCompoundShape: children that are switched off one by one stay on");
+        ChildRules rules;
+        ReadDisabledKeys(shape, instance, numChildBits < 32 ? uint32_t(i) << numChildBits : 0, childKeyMask, rules);
+        rules.filterInfoMask = flags & kUsesOwnFilterInfoOnly ? 0 : instance.U32(0x38);
+        rules.filterInfoBits = instance.U32(0x34);
+
+        // The next container takes the rules. A shape that is none has one key, 0.
+        m_rules = &rules;
+        Shape child = ChildShape(instance, 0x30, "hkpStaticCompoundShape");
+        if (std::exchange(m_rules, nullptr)) {
+            if (!rules.IsOn(0))
+                continue;
+            child = WithFilterInfo(std::move(child), rules.filterInfoBits);
+        }
         const hk::QsTransform placing = ReadQs(instance, 0x00);
-        parts.push_back(ScaledBy(ChildShape(instance, 0x30, "hkpStaticCompoundShape"), FromHk(placing.scale))
-                            .PlacedBy(FrameOf(placing.rotation.vec, placing.translation)));
+        parts.push_back(WithFilterInfo(ScaledBy(child, FromHk(placing.scale))
+                                           .PlacedBy(FrameOf(placing.rotation.vec, placing.translation)),
+                                       outerRules.filterInfoBits));
     }
     return Shape::MakeCompound(parts);
 }
@@ -511,13 +641,17 @@ std::vector<uint32_t> KeysOf(const hk::ShapeContainer& container)
 }
 } // namespace
 
-Shape PackfileReader::Collect(const hk::ShapeContainer& container, const std::vector<uint32_t>& keys)
+Shape PackfileReader::Collect(const hk::ShapeContainer& container, const std::vector<uint32_t>& keys,
+                              const ChildRules& rules, const std::function<uint32_t(uint32_t)>& filterInfoOf)
 {
-    MeshBuilder mesh;
+    MeshBuilder mesh(rules);
     float meshRadius = 0.0f;
     std::vector<Shape> parts;
     bool isBroken = false;
     for (const uint32_t key : keys) {
+        if (!rules.IsOn(key))
+            continue;
+        const uint32_t filterInfo = filterInfoOf ? filterInfoOf(key) : 0;
         hk::ShapeBuffer buffer;
         const hk::Shape* const child = container.getChildShape(key, buffer);
         if (!child)
@@ -534,14 +668,14 @@ Shape PackfileReader::Collect(const hk::ShapeContainer& container, const std::ve
                 isBroken = true;
                 continue;
             }
-            mesh.Add(corners, key);
+            mesh.Add(corners, key, filterInfo);
             meshRadius = convex.m_radius;
             continue;
         }
         std::vector<ape::Vec3> corners;   // a hull, or an extruded triangle
         for (int i = 0; i < count; ++i)
             corners.push_back(FromHk(points[i]));
-        parts.push_back(HullOf(std::move(corners), {}, convex.m_radius));
+        parts.push_back(WithFilterInfo(HullOf(std::move(corners), {}, convex.m_radius), rules.FilterInfoOf(filterInfo)));
     }
     if (isBroken)
         Complain("a mesh with triangles that are no numbers");
@@ -555,7 +689,8 @@ Shape PackfileReader::BuildSimpleMesh(const View& shape)
     constexpr uint32_t kTriangleSize = 0x10;
     const std::vector<ape::Vec3> vertices = ReadPoints(shape, 0x18, "hkpSimpleMeshShape vertices");
     const Quantity triangles = ReadArray(shape, 0x24, kTriangleSize, "hkpSimpleMeshShape triangles");
-    MeshBuilder mesh;
+    const ChildRules rules = TakeRules();
+    MeshBuilder mesh(rules);
     for (int32_t i = 0; i < triangles.count; ++i) {
         ape::Vec3 corners[3];
         bool isGood = true;
@@ -636,6 +771,7 @@ IndexCopy CopyIndices(const HkObjectView& data, int32_t count, uint32_t width)
 Shape PackfileReader::BuildExtendedMesh(const View& shape)
 {
     constexpr uint32_t kTrianglesSize = 0x70, kShapesSize = 0x40;
+    const ChildRules rules = TakeRules();
     const bool hasStorage = !std::strcmp(shape.ClassName(), "hkpStorageExtendedMeshShape");
     const Quantity subparts = ReadArray(shape, 0xB8, kTrianglesSize, "extended mesh subparts");
     const Quantity storages = hasStorage ? ReadArray(shape, 0xF0, 4, "extended mesh storage") : Quantity{};
@@ -655,6 +791,7 @@ Shape PackfileReader::BuildExtendedMesh(const View& shape)
     std::vector<hk::ExtendedMeshShape::TrianglesSubpart> parts(size_t(subparts.count));
     std::vector<std::vector<ape::Vec3>> vertices(parts.size());
     std::vector<IndexCopy> indices(parts.size());
+    std::vector<Materials> materials(parts.size());
     for (int32_t i = 0; i < std::min(subparts.count, storages.count); ++i) {
         const View source = subparts.data.At(uint32_t(i) * kTrianglesSize);
         const View storage = storages.data.Pointer(uint32_t(i) * 4);
@@ -663,6 +800,10 @@ Shape PackfileReader::BuildExtendedMesh(const View& shape)
             continue;
         }
         vertices[size_t(i)] = ReadPoints(storage, 0x08, "extended mesh vertices");
+        constexpr uint32_t kMaterialSize = 0x0C, kNamedMaterialSize = 0x08;
+        const bool hasNames = storage.ArraySize(0x44) == 0;
+        materials[size_t(i)] = hasNames ? ReadMaterials(storage, 0x50, kNamedMaterialSize, 0x38, 0x5C)
+                                        : ReadMaterials(storage, 0x44, kMaterialSize, 0x38, 0x5C);
         using Part = hk::ExtendedMeshShape::TrianglesSubpart;
         Part& part = parts[size_t(i)];
         const uint8_t indexType = source.U8(0x2E);
@@ -700,12 +841,20 @@ Shape PackfileReader::BuildExtendedMesh(const View& shape)
     for (size_t i = 0; i < parts.size(); ++i)
         for (int t = 0; t < parts[i].numTriangleShapes; ++t)
             keys.push_back(uint32_t(i) << (32 - mesh.m_numBitsForSubpartIndex) | uint32_t(t));
-    all.push_back(Collect(mesh, keys));
+    const uint32_t defaultInfo = shape.U32(0xE0);
+    const int subpartShift = 32 - mesh.m_numBitsForSubpartIndex;
+    all.push_back(Collect(mesh, keys, rules, [&](uint32_t key) {
+        return materials[key >> subpartShift].FilterInfoOf(key & ((1u << subpartShift) - 1u), defaultInfo);
+    }));
 
     const Quantity shapeParts = ReadArray(shape, 0xC4, kShapesSize, "extended mesh shape subparts");
     for (int32_t i = 0; i < shapeParts.count; ++i) {
         const View source = shapeParts.data.At(uint32_t(i) * kShapesSize);
-        const Shape children = BuildChildren(source, 0x14, 4, "extended mesh child shapes", nullptr);
+        // NOTE: their materials' filter words are not looked at, only the mesh's own.
+        constexpr uint32_t kIsShapeKey = 0x80000000u;
+        const Shape children = BuildChildren(source, 0x14, 4, "extended mesh child shapes", nullptr,
+                                             [defaultInfo](int32_t) { return defaultInfo; }, rules,
+                                             kIsShapeKey | uint32_t(i) << subpartShift);
         if (children.kind != ShapeKind::None)
             all.push_back(children.PlacedBy(FrameOf(ReadVector4(source, 0x20), ReadVector4(source, 0x30))));
     }
@@ -726,10 +875,12 @@ Shape PackfileReader::BuildStorageMesh(const View& shape)
         return {};
     }
     const ape::Vec3 scaling = ReadVec3(shape, 0x20);
-    MeshBuilder mesh;
+    const ChildRules rules = TakeRules();
+    MeshBuilder mesh(rules);
     for (int32_t i = 0; i < std::min(subparts.count, storages.count); ++i) {
         const View source = subparts.data.At(uint32_t(i) * kSubpartSize);
         const View storage = storages.data.Pointer(uint32_t(i) * 4);
+        const Materials materials = ReadMaterials(storage, 0x38, 4, 0x2C, 0x44);
         const Quantity floats = ReadArray(storage, 0x08, 4, "hkpStorageMeshShape vertices");
         const uint32_t width = source.U8(0x10) == hk::MeshShape::Indices32 ? 4 : 2;
         const Quantity stored = ReadArray(storage, width == 2 ? 0x14 : 0x20, width, "hkpStorageMeshShape indices");
@@ -751,7 +902,7 @@ Shape PackfileReader::BuildStorageMesh(const View& shape)
             if (uint32_t(t) & flipped)
                 std::swap(corners[1], corners[2]);
             if (IsFinite(corners[0]) && IsFinite(corners[1]) && IsFinite(corners[2]))
-                mesh.Add(corners, uint32_t(i) << (32 - bits) | uint32_t(t));
+                mesh.Add(corners, uint32_t(i) << (32 - bits) | uint32_t(t), materials.FilterInfoOf(size_t(t), 0));
         }
     }
     return mesh.Finish(std::max(shape.F32(0x50), 0.0f));
@@ -832,7 +983,45 @@ Shape PackfileReader::BuildCompressedMesh(const View& shape)
     }
     mesh.takeStorage(std::move(storage));
 
-    std::vector<Shape> parts{ Collect(mesh, KeysOf(mesh)) };
+    // The filter words of the materials: one for a chunk, or one for each of its triangles in a table.
+    const ChildRules rules = TakeRules();
+    const uint32_t defaultInfo = shape.U32(0xC0);
+    const uint8_t materialType = shape.U8(0x2D);
+    Materials named;
+    {
+        constexpr uint32_t kNamedMaterialSize = 8;
+        const Quantity stored = ReadArray(shape, 0xCC, kNamedMaterialSize, "hkpCompressedMeshShape materials");
+        for (int32_t i = 0; i < stored.count; ++i)
+            named.filterInfos.push_back(stored.data.U32(uint32_t(i) * kNamedMaterialSize));
+    }
+    const uint32_t tableWidth = materialType == hk::CompressedMeshShape::MaterialOneByte    ? 1
+                                : materialType == hk::CompressedMeshShape::MaterialTwoBytes ? 2
+                                                                                            : 4;
+    const Quantity table = named.filterInfos.empty()
+        ? Quantity{}
+        : ReadArray(shape, tableWidth == 1 ? 0x48 : tableWidth == 2 ? 0x3C : 0x30, tableWidth,
+                    "hkpCompressedMeshShape material indices");
+    const auto filterInfoOf = [&](uint32_t key) {
+        if (named.filterInfos.empty())
+            return defaultInfo;
+        const uint32_t chunk = key >> mesh.m_bitsPerIndex, index = key & mesh.m_wIndexMask;
+        uint32_t material = 0xFFFFFFFFu;
+        if (chunk == 0) {
+            material = bigTriangles.data.U32(index * kBigTriangleSize + 8);
+        } else if (int32_t(chunk) <= chunks.count) {
+            const uint16_t reference = chunks.data.U16((chunk - 1) * kChunkSize + 0x44);
+            const uint32_t info = chunks.data.U32((reference == kNone ? chunk - 1 : reference) * kChunkSize + 0x40);
+            if (materialType == hk::CompressedMeshShape::MaterialSingleValuePerChunk)
+                material = info;
+            else if (materialType != hk::CompressedMeshShape::MaterialNone && uint64_t(info) + index < uint64_t(table.count))
+                material = tableWidth == 1   ? table.data.U8(info + index)
+                           : tableWidth == 2 ? table.data.U16((info + index) * 2)
+                                             : table.data.U32((info + index) * 4);
+        }
+        return material < named.filterInfos.size() ? named.filterInfos[material] : defaultInfo;
+    };
+
+    std::vector<Shape> parts{ Collect(mesh, KeysOf(mesh), rules, filterInfoOf) };
     const Quantity pieces = ReadArray(shape, 0x84, kPieceSize, "hkpCompressedMeshShape convex pieces");
     for (int32_t i = 0; i < pieces.count; ++i) {
         const View source = pieces.data.At(uint32_t(i) * kPieceSize);
@@ -852,7 +1041,9 @@ Shape PackfileReader::BuildCompressedMesh(const View& shape)
                 p = mesh.m_transforms[transform].transformPosition(p);
             corners.push_back(FromHk(p));
         }
-        parts.push_back(HullOf(std::move(corners), {}, mesh.m_radius));
+        const uint32_t key = ((1u << (32 - mesh.m_bitsPerIndex)) - 1u) << mesh.m_bitsPerIndex | uint32_t(i);
+        if (rules.IsOn(key))
+            parts.push_back(WithFilterInfo(HullOf(std::move(corners), {}, mesh.m_radius), rules.FilterInfoOf(defaultInfo)));
     }
     return Shape::MakeCompound(parts);
 }
@@ -926,8 +1117,8 @@ Shape PackfileReader::BuildBvCompressedMesh(const View& shape)
         section.firstSharedIndex = from.U32(0x4C) >> 8;
         section.firstPrimitive = from.U32(0x50) >> 8;
         section.numPrimitives = uint8_t(from.U32(0x50));
-        section.firstDataRun = 0;   // filters and user data are not taken over
-        section.numDataRuns = 0;
+        section.firstDataRun = from.U32(0x54) >> 8;
+        section.numDataRuns = uint8_t(from.U32(0x54));
         section.numPackedVertices = from.U8(0x58);
         section.page = from.U8(0x5C);
 
@@ -957,7 +1148,28 @@ Shape PackfileReader::BuildBvCompressedMesh(const View& shape)
         sectionList.push_back(section);
     }
     tree.sections.setDataUserFree(sectionList.data(), int(sectionList.size()));
-    return Collect(mesh, KeysOf(mesh));
+    if (!shape.U8(0x1D))
+        return Collect(mesh, KeysOf(mesh), TakeRules());
+
+    // Runs of primitives share a value whose low byte leads to their filter word.
+    constexpr uint32_t kRunSize = 8;
+    const Quantity runs = ReadArray(source, 0x78, kRunSize, "compressed mesh data runs");
+    const Quantity palette = ReadArray(shape, 0x20, 4, "compressed mesh filter words");
+    return Collect(mesh, KeysOf(mesh), TakeRules(), [&](uint32_t key) -> uint32_t {
+        const hk::BvMeshSection& section = sectionList[key >> 8];
+        const int primitive = int(key >> 1 & 0x7F);
+        for (uint32_t r = section.firstDataRun; r < section.firstDataRun + section.numDataRuns; ++r) {
+            if (int64_t(r) >= runs.count)
+                break;
+            const View run = runs.data.At(r * kRunSize);
+            const int first = run.U8(4), count = run.U8(5);
+            if (primitive < first || primitive >= first + count)
+                continue;
+            const uint32_t entry = run.U32(0) & 0xFFu;
+            return int32_t(entry) < palette.count ? palette.data.U32(entry * 4) : 0;
+        }
+        return 0;
+    });
 }
 
 namespace {
@@ -1011,7 +1223,7 @@ Shape PackfileReader::BuildHeightField(const View& source, float radius)
     triangles.m_xRes = field.m_xRes;
     triangles.m_zRes = field.m_zRes;
     triangles.m_radius = std::max(radius, 0.0f);
-    return Collect(triangles, KeysOf(triangles));
+    return Collect(triangles, KeysOf(triangles), TakeRules());
 }
 
 } // namespace physics

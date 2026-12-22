@@ -56,10 +56,11 @@ bool StateMachine::Update(float dt)
     update.type = kMsg_Update;
     update.dt = dt;
     update.abort = false;
+    int changes = 0;
     do {
         if (update.abort)
             return false;
-    } while (!OnMessage(update));
+    } while (!OnMessage(update) && ++changes < kMaxChangesPerUpdate);
     if (update.abort)
         return false;
     for (uint32_t i = 0; i < m_layerCount; ++i) {

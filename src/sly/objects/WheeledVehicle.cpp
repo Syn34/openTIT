@@ -283,8 +283,6 @@ void WheeledVehicle::SetUpVehicleComponents(RaycastVehicle& instance)
 }
 
 // @func 0x002331C0 WheeledVehicle::CreateVehicleComponents
-// NOTE: the console then initialises the vehicle instance (its virtual slot
-// 9, hkpVehicleInstance::init), which the port's kit has no counterpart for.
 void WheeledVehicle::CreateVehicleComponents(RaycastVehicle& instance)
 {
     instance.data = std::make_unique<VehicleKitData>();
@@ -300,6 +298,7 @@ void WheeledVehicle::CreateVehicleComponents(RaycastVehicle& instance)
     instance.wheelCollide = std::make_unique<VehicleWheelCollide>();
     instance.driverStatus = std::make_unique<VehicleDriverStatus>();
     SetUpVehicleComponents(instance);
+    InitVehicle(instance);
 
     if (PhysicsBody* chassis = instance.chassis) {
         BodySetOwner(chassis, static_cast<Entity*>(this));
@@ -1521,9 +1520,8 @@ void NormalizeIfLong(ape::Vec3& v)
 } // namespace
 
 // @func 0x00233728 WheeledVehicle::WheeledVehicle
-// NOTE: the console also adds the vehicle instance to the world as an action
-// (hkpWorld::addAction): the Havok vehicle kit steps it there; the PC
-// steps it with StepVehicle (VehicleSim.cpp). The wheel record array also gets its capacity from
+// The vehicle instance goes into the world as an action (hkpWorld::addAction).
+// NOTE: on the console the wheel record array also gets its capacity from
 // the chassis wheel count (a deque here). The spawn description's
 // collision group (+0xC8) is not carried by the port's placement; a new
 // group is taken instead.
@@ -2799,59 +2797,17 @@ VehicleSteering::~VehicleSteering() = default;
 VehicleDriverInput::~VehicleDriverInput() = default;
 
 // @func 0x0023DF90 VehicleSteering::CalcSteering
-// NOTE: the default part (hkpVehicleDefaultSteering::calcSteering,
-// 0x009FD904) is written from the Havok behaviour, not decoded here.
-void VehicleSteering::CalcSteering(float forwardSpeed, const VehicleFilteredInput& input, VehicleSteeringOutput& out)
+void VehicleSteering::CalcSteering(const VehicleSteeringOutput& output)
 {
-    out.mainAngleNoReduction = input.steering * maxSteeringAngle;
-    out.mainAngle = out.mainAngleNoReduction;
-    const float speed = std::fabs(forwardSpeed);
-    if (speed > maxSpeedFullSteeringAngle && speed > 0.0f) {
-        const float factor = maxSpeedFullSteeringAngle / speed;
-        out.mainAngle *= factor * factor;
-    }
-    out.wheelAngles.resize(doesWheelSteer.size());
-    for (size_t i = 0; i < doesWheelSteer.size(); ++i)
-        out.wheelAngles[i] = doesWheelSteer[i] ? out.mainAngle : 0.0f;
-
-    // The game subclass's part: keep the output.
-    lastMainAngle = out.mainAngle;
-    lastMainAngleNoReduction = out.mainAngleNoReduction;
-    lastWheelAngles = out.wheelAngles;
+    lastMainAngle = output.mainAngle;
+    lastMainAngleNoReduction = output.mainAngleNoReduction;
+    lastWheelAngles = output.wheelAngles;
 }
 
 // @func 0x0023E0F0 VehicleDriverInput::CalcDriverInput
-// NOTE: the default part (hkpVehicleDefaultAnalogDriverInput::calcDriverInput,
-// 0x009F9ADC) is written from the Havok behaviour: a dead zone and a two-slope
-// response on the stick, negative Y accelerates, positive brakes.
 void VehicleDriverInput::CalcDriverInput(float dt, const RaycastVehicle& vehicle, const VehicleDriverStatus& status,
-                                         VehicleFilteredInput& out)
+                                         VehicleFilteredInput& inOut)
 {
-    float x = status.positionX;
-    const float magnitude = std::fabs(x);
-    float steer = 0.0f;
-    if (magnitude > deadZone) {
-        if (magnitude < slopeChangePointX)
-            steer = magnitude * initialSlope;
-        else {
-            const float atChange = slopeChangePointX * initialSlope;
-            const float rest = 1.0f - slopeChangePointX;
-            steer = rest > 0.0f ? atChange + (magnitude - slopeChangePointX) * (1.0f - atChange) / rest : 1.0f;
-        }
-    }
-    out.steering = x < 0.0f ? -std::min(steer, 1.0f) : std::min(steer, 1.0f);
-    out.accelerator = std::max(-status.positionY, 0.0f);
-    out.brake = std::max(status.positionY, 0.0f);
-    out.handbrake = status.handbrakeButtonPressed;
-    out.reverse = status.reverseButtonPressed;
-    if (autoReverse && out.brake > 0.0f && out.accelerator == 0.0f && vehicle.chassis &&
-        ChassisSpeed(vehicle.chassis) < 0.5f) {
-        out.reverse = true;
-        out.accelerator = out.brake;
-        out.brake = 0.0f;
-    }
-
-    // The game's idle brake.
     const auto* wheeled = static_cast<const WheeledVehicle*>(owner);
     if (!wheeled || !wheeled->wheeledDef)
         return;
@@ -2874,9 +2830,9 @@ void VehicleDriverInput::CalcDriverInput(float dt, const RaycastVehicle& vehicle
         const float t4 = (t * t) * (t * t);
         idleBrake = std::clamp(controls.values38[0] + (controls.values38[1] - controls.values38[0]) * t4, 0.0f, 1.0f);
     }
-    out.brake = std::max(out.brake, idleBrake);
+    inOut.brake = std::max(inOut.brake, idleBrake);
     if (vehicle.chassis && ChassisSpeed(vehicle.chassis) < 0.5f)
-        out.handbrake = true;
+        inOut.handbrake = true;
     field_1C += dt;
 }
 

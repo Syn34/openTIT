@@ -27,12 +27,14 @@ constexpr float kGravity = 9.8f;
 
 ape::world::ApeSplineInstance* OwnerSpline(entity::Entity* owner)
 {
-    return owner ? static_cast<ape::world::ApeSplineInstance*>(owner->object) : nullptr;
+    if (!owner || !owner->object || owner->object->GetType() != ape::world::kObjType_SplineInstance)
+        return nullptr;
+    return static_cast<ape::world::ApeSplineInstance*>(owner->object);
 }
 
 ape::ApeSpline* SplineOf(ape::world::ApeSplineInstance* spline)
 {
-    if (!spline || !spline->GetDef())
+    if (!spline || !spline->GetDef() || spline->GetDef()->GetType() != ape::world::kObjType_SplineDef)
         return nullptr;
     return &static_cast<ape::world::ApeSplineDef*>(spline->GetDef())->m_spline;
 }

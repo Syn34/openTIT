@@ -274,7 +274,9 @@ void destroyGameBroadPhaseBorderFromBase(WorldDeletionListener* base)
 namespace {
 class FootGroundRaycaster : public AnimRaycastInterface {
 public:
-    // The overload taking an explicit collision filter word is not supported: no hit.
+    // The overload with a collision filter word of its own finds nothing on the console either: the solver
+    // (0x00A3D6B8) only calls it when its input asks for that (byte +0x84), and the game's input never does
+    // (cleared at 0x0076E8A0).
     bool castRayWithFilterInfo() const { return false; }
 };
 } // namespace

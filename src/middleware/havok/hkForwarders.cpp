@@ -1120,8 +1120,13 @@ void ReferencedObjectLock::destroyAndFree(ReferencedObjectLock* lock)
     MemoryRouter::getInstance().heap().blockFree(lock, size);
 }
 
+// The one instance outlives the Havok heap, which the game sets up anew for every level, so it does not live there.
 // @func 0x00A7E1C8 hkRegisterCheckUtil::create
-RegisterCheckUtil* RegisterCheckUtil::create() { return new RegisterCheckUtil(); }
+RegisterCheckUtil* RegisterCheckUtil::create()
+{
+    alignas(RegisterCheckUtil) static unsigned char storage[sizeof(RegisterCheckUtil)];
+    return new (storage) RegisterCheckUtil();
+}
 
 RegisterCheckUtil& RegisterCheckUtil::getInstance()
 {

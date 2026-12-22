@@ -219,6 +219,10 @@ public:
                                          QsTransform* transformsOut) const;
     void sampleIndividualFloatTracks(float time, const std::int16_t* tracks, int numTracks, float* floatsOut) const;
 
+    // Whether every block, walked track by track, stays within the data (to be checked for
+    // clips from files; the samplers do not look).
+    bool isConsistent() const;
+
     // Rewrites the block data in place in the other byte order when it is not already
     // `bigEndian`. `data` is the writable block data (m_data is pointed at it).
     void convertEndian(std::uint8_t* data, bool bigEndian);

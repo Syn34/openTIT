@@ -297,11 +297,36 @@ const physics::EdgeFace* FindEdgeFace(const physics::Body& body, uint32_t key)
         static_cast<uintptr_t>(body.GetProperty(physics::kProp_EdgeData, 0)));
     if (!data)
         return nullptr;
+    key &= 0x1FFFu;   // the faces keep 13 bits of the key
     const auto it = std::lower_bound(data->faces.begin(), data->faces.end(), key,
                                      [](const physics::EdgeFace& face, uint32_t k) { return face.FaceKey() < k; });
-    if (it == data->faces.end() || it->FaceKey() != (key & 0x1FFFu))
+    if (it == data->faces.end() || it->FaceKey() != key)
         return nullptr;
     return &*it;
+}
+
+// The shape of `body` the ray from `from` to `to` meets, placed in the world
+// (its offset is the world frame): the body's own shape, or the nearest hit
+// part of a compound. Kind None when the ray meets no part.
+physics::Shape ShapeAlongRay(const physics::Body& body, const ape::Vec3& from, const ape::Vec3& to)
+{
+    const physics::Shape whole = body.GetShape().PlacedBy(body.Transform());
+    if (whole.kind != physics::ShapeKind::Compound)
+        return whole;
+    physics::Shape nearest;
+    if (!whole.compound)
+        return nearest;
+    float nearestHit = FLT_MAX;
+    for (const physics::Shape& part : whole.compound->parts) {
+        const physics::Shape placed = part.PlacedBy(whole.offset);
+        float fraction = 1.0f;
+        ape::Vec3 normal;
+        if (physics::RayShape(from, to, placed, physics::IdentityFrame(), fraction, normal) && fraction < nearestHit) {
+            nearestHit = fraction;
+            nearest = placed;
+        }
+    }
+    return nearest;
 }
 
 } // namespace
@@ -412,10 +437,10 @@ bool PhysicsComponent::CheckSupport(float dt)
             physics::Body& other = *contact.other;
             if (other.Friction() == 0.0f || !EdgeGrabAllowed(other))
                 continue;
-            const physics::Shape& shape = other.GetShape();
-            const ape::Matrix34 shapeFrame = physics::ShapeWorldFrame(other);
             const ape::Vec3 rayFrom = V3Add(contact.position, V3Scale(contact.normal, 0.5f));
             const ape::Vec3 rayTo = V3Sub(contact.position, V3Scale(contact.normal, 0.5f));
+            const physics::Shape shape = ShapeAlongRay(other, rayFrom, rayTo);
+            const ape::Matrix34& shapeFrame = shape.offset;
 
             if (shape.kind == physics::ShapeKind::Mesh) {
                 const int triangle = physics::RayMeshTriangle(shape, shapeFrame, rayFrom, rayTo);
@@ -466,7 +491,7 @@ bool PhysicsComponent::CheckSupport(float dt)
             } else {
                 float fraction = 1.0f;
                 ape::Vec3 hitNormal;
-                if (!physics::RayShape(rayFrom, rayTo, shape, other.Transform(), fraction, hitNormal))
+                if (!physics::RayShape(rayFrom, rayTo, shape, physics::IdentityFrame(), fraction, hitNormal))
                     continue;
                 if (contact.normal.y > normalYCosMax)
                     continue;

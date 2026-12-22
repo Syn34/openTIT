@@ -74,6 +74,8 @@ struct ImpactSettings {
     float accuracy = 0.001f;
     // Shapes that are that close from the start: how much further they would have to move into each other.
     float minExtraDepth = 0.0f;
+    // Whether children with these filter words may meet (none: all may); see Shape::filterInfo.
+    const std::function<bool(uint32_t childOfA, uint32_t childOfB)>* accepts = nullptr;
 };
 struct ShapeImpact {
     float fraction = 0.0f;

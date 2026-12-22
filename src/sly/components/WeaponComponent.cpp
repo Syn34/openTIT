@@ -202,7 +202,7 @@ void WeaponComponent::Update(float dt)
             }
             flags &= ~uint32_t(kFlag_KeepTarget);
         }
-        if (fireOrder == kOrder_Sequential)
+        if (fireOrder == kOrder_Sequential && weaponCount != 0)
             nextWeapon = (nextWeapon + 1) % weaponCount;
         else if (fireOrder == kOrder_Random)
             nextWeapon = uint32_t(ape::RandomInt(ape::g_gameRandom, 0, int(weaponCount) - 1));

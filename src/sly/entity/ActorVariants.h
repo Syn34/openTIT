@@ -44,6 +44,7 @@ public:
     bool PostUpdate(float dt) override;
     // Slot 11: the group and every member back to their first state.
     void ResetState() override;
+    void ForgetLostMembers();
 
     struct Member {
         Entity* entity;

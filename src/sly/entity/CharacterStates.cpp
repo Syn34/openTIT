@@ -1285,10 +1285,11 @@ bool Character::OnMessage(const StateMessage& msg)
     const bool driven = (flags & (kEnt_20 | kEnt_40)) && !(flags & kEnt_4000) &&
                         (field_17C != extController || field_17C == controller);
     if (!driven) {
+        int changes = 0;
         do {
             if (msg.abort)
                 return false;
-        } while (!DispatchStateMessage(msg));
+        } while (!DispatchStateMessage(msg) && ++changes < kMaxChangesPerUpdate);
     }
     if (msg.abort)
         return false;

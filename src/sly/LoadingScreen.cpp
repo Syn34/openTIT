@@ -346,14 +346,19 @@ void LoadingScreenThread()
         // main thread, which may be building the game world meanwhile.
         // Each frame: begin it, bind the back buffer, draw (both eyes in
         // stereo) and flip.
-        agl::BeginGpuFrame(false);
-        agl::BindBackBufferTargets();
-        DrawLoadingScreen(now);
-        if (agl::GetDisplaySettings().stereoOutput) {
-            agl::BeginSecondEye();
+        // PC: the console's icon of the first start is not part of the game's files; until
+        // the loading screen's GUI is there, the window keeps the picture of the start-up
+        // (sly/GameSetup) instead of turning black.
+        if (s.guiReady || g_guiImage) {
+            agl::BeginGpuFrame(false);
+            agl::BindBackBufferTargets();
             DrawLoadingScreen(now);
+            if (agl::GetDisplaySettings().stereoOutput) {
+                agl::BeginSecondEye();
+                DrawLoadingScreen(now);
+            }
+            agl::EndLoadingScreenFrame();
         }
-        agl::EndLoadingScreenFrame();
         plat::SleepUsec(kFrameSleepUsec);
         now = plat::GetTimeBase();
 
@@ -373,8 +378,7 @@ void LoadingScreenStart(bool firstBoot)
         return;
     LoadingScreenInit(firstBoot);
     // NOTE: on the first boot the console also loads the loading icon
-    // (MEM:LoadingScreenIcon.tga, built in) for the draw, which the port
-    // does not have yet.
+    // (MEM:LoadingScreenIcon.tga, built into its program) for the draw.
     s.running = true;
     s.zoom = kInitialZoom;
     s.startTicks = plat::GetTimeBase();

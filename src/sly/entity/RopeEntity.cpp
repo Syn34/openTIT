@@ -73,6 +73,8 @@ ape::Vec3 ObjectPointToWorld(ape::world::ApeObj* object, const ape::Vec3& local)
 // pattern draws segments + 1 numbers.
 int SegmentPrototype(int pattern, int count, int i, int segments)
 {
+    if (count <= 0)
+        return 0;
     switch (pattern) {
     case EntityDefRope::kPattern_Loop:
         return i % count;

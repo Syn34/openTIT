@@ -226,8 +226,9 @@ private:
 };
 
 PcSoundOutput& Output() {
-    static PcSoundOutput output;
-    return output;
+    // Never destroyed: Bink's sound thread uses it until the very end of the program.
+    static PcSoundOutput* const output = new PcSoundOutput;
+    return *output;
 }
 
 }  // namespace

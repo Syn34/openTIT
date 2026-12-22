@@ -133,6 +133,7 @@ std::vector<Setting> LoadSettings()
 struct LogFile {
     std::mutex lock;
     std::FILE* file = nullptr;
+    bool lineStart = true;   // the next text begins a line, which starts with the time (seconds)
 };
 LogFile& TheLogFile()
 {
@@ -277,8 +278,14 @@ void WriteLogFile(const char* prefix, const char* fmt, va_list args)
     std::lock_guard<std::mutex> lock(log.lock);
     if (!log.file)
         return;
+    char text[4096];
+    const int length = std::vsnprintf(text, sizeof(text), fmt, args);
+    if (log.lineStart)
+        std::fprintf(log.file, "%8.3f ", double(GetSystemTimeUsec()) / 1e6);
     std::fputs(prefix, log.file);
-    std::vfprintf(log.file, fmt, args);
+    std::fputs(text, log.file);
+    if (length > 0)
+        log.lineStart = size_t(length) >= sizeof(text) || text[length - 1] == '\n';
     std::fflush(log.file);
 }
 

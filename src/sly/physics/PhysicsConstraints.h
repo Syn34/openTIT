@@ -19,7 +19,9 @@
 
 #include "ape/math/ApeMath.h"
 
+#include <cstdint>
 #include <memory>
+#include <vector>
 
 namespace hk {
 class LinearParametricCurve;
@@ -30,6 +32,7 @@ class ConstraintDataBase;
 } // namespace hk::constraint
 namespace hk::solver {
 class SchemaStream;
+struct ConstraintModifier;
 struct SchemaBuildInfo;
 } // namespace hk::solver
 
@@ -57,6 +60,12 @@ public:
     float Strength() const { return m_strength; }
     void SetStrength(float strength);
 
+    // hkpConstraintInstance::ConstraintPriority. Above Psi a constraint is solved after the others, and in the
+    // class of its priority around impacts, which gives it the last word.
+    enum class Priority : uint8_t { Psi = 1, Toi = 3, ToiHigher = 4, ToiForced = 5 };
+    Priority GetPriority() const { return m_priority; }
+    void SetPriority(Priority priority) { m_priority = priority; }
+
     // One pass of the direct method for a step of `dt` seconds.
     virtual void Solve(float dt) = 0;
     // The constraint's rows for the iterative solver.
@@ -80,6 +89,7 @@ private:
     World* m_world = nullptr;
     int m_refCount = 1;
     float m_strength = 1.0f;
+    Priority m_priority = Priority::Psi;
 };
 
 // Keeps a point fixed in body A's frame on a point fixed in body B's frame
@@ -166,6 +176,10 @@ public:
 
     const hk::constraint::ConstraintDataBase& Data() const { return *m_data; }
 
+    // Changes to how it is solved, from the outside in (hkpModifierConstraintAtom): masses, centres of mass, the
+    // stiffness, or not at all.
+    void SetModifiers(std::vector<hk::solver::ConstraintModifier> modifiers);
+
     // NOTE: the direct method only holds the pivots together, for the kinds that have a common one.
     void Solve(float dt) override;
     void AddRows(const hk::solver::SchemaBuildInfo& info, hk::solver::SchemaStream& stream) override;
@@ -175,6 +189,7 @@ private:
 
     const hk::constraint::ConstraintDataBase* m_data;
     std::unique_ptr<hk::LinearParametricCurve> m_path;
+    std::vector<hk::solver::ConstraintModifier> m_modifiers;   // each one leads to the next
 };
 
 // Moment of inertia of `body` about a world axis through its centre of mass

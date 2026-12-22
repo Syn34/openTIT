@@ -1,6 +1,7 @@
 // openTIT - the Havok Animation calls made by the animation layer, on the PC
 // clip data (see AnimHavok.h).
 #include "sly/anim/AnimHavok.h"
+#include "sly/anim/AnimQuantized.h"
 #include "middleware/havok/hkFieldAccessors.h"
 #include "sly/anim/AnimStream.h"
 #include "ape/math/ApeMatrixOps.h"
@@ -81,11 +82,21 @@ void EnsureTrackWeights(HkaAnimationControl* control, int32_t count)
 
 } // namespace
 
+namespace {
+bool IsQuantized(const HkaAnimation& animation)
+{
+    return animation.type == HkaAnimation::kType_Special && !animation.data.empty();
+}
+} // namespace
+
 void HkAnimationSampleTracks(const HkaAnimation* animation, float time, HkQsTransform* out)
 {
     const int32_t tracks = animation->transformTrackCount;
     if (tracks <= 0)
         return;
+    if (IsQuantized(*animation))
+        return QuantizedSamplePartialTracks(*animation, animation->quantizedSkeleton, time, uint32_t(tracks), out, 0,
+                                            nullptr);
     const int32_t frames = animation->frameCount;
     if (frames <= 0 || static_cast<int32_t>(animation->frames.size()) < frames * tracks) {
         for (int32_t i = 0; i < tracks; ++i)
@@ -114,6 +125,9 @@ void HkAnimationSampleFloatTracks(const HkaAnimation* animation, float time, flo
     const int32_t tracks = animation->floatTrackCount;
     if (tracks <= 0)
         return;
+    if (IsQuantized(*animation))
+        return QuantizedSamplePartialTracks(*animation, animation->quantizedSkeleton, time, 0, nullptr,
+                                            uint32_t(tracks), out);
     const int32_t frames = animation->frameCount;
     if (frames <= 0 || static_cast<int32_t>(animation->floatFrames.size()) < frames * tracks) {
         for (int32_t i = 0; i < tracks; ++i)
@@ -726,10 +740,6 @@ bool HkControlExtractedMotionDelta(HkaAnimationControl* control, float dt, ape::
     rotation = {delta.rotation.vec.x, delta.rotation.vec.y, delta.rotation.vec.z, delta.rotation.vec.w};
     return true;
 }
-// Havok's reference counting (hkReferencedObject::removeReference, 0x007D4EA8).
-// NOTE: the objects passed here are PC types without a count; whoever created
-// them (the loaded resource, the layer, the controller) frees them.
-void HkRemoveReference(void*) {}
 // Havok hkaPose destructor and heap free.
 void HkPoseDelete(HkaPose* pose) { delete pose; }
 // hkaPose::getBoneModelSpace (0x00A571A8). Identity for a missing pose or an
@@ -753,8 +763,6 @@ namespace anim {
 // The port reads unbuffered here; Havok's buffered reader is hk::BufferedStreamReader
 // (middleware/havok/hkStream.h).
 HkStreamReader* HkNewBufferedReader(HkStreamReader* inner, int) { return inner; }
-// hkReferencedObject::addReference (0x007D48C4): see HkRemoveReference.
-void HkAddReference(void*) {}
-// HkLoadResource and the resource content queries: HavokPackfile.cpp.
+// HkLoadResource, the resource content queries and the reference counts: HavokPackfile.cpp.
 } // namespace anim
 } // namespace sly

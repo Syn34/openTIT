@@ -265,8 +265,9 @@ PhysicsBody* VehicleChassis(const RaycastVehicle* vehicle);
 // Zero steering and throttle, handbrake and reverse released (the analog
 // driver input status, vehicle +0x9C).
 void VehicleClearDriverInput(RaycastVehicle* vehicle);
-// Byte +0xB0 of the vehicle instance. NOTE: meaning unknown; contacts are
-// only dropped while it is clear unless the definition says always.
+// The driver wants to reverse (byte +0xB0 of the vehicle instance,
+// m_tryingToReverse); contacts are only dropped while it is clear unless the
+// definition says always.
 bool VehicleFlagB0(const RaycastVehicle* vehicle);
 // Wheels of the vehicle (its data +0x1C, byte +0x20); -1 when the vehicle
 // has no data yet.
@@ -274,17 +275,18 @@ int VehicleWheelCount(const RaycastVehicle* vehicle);
 // Wheel `index` touches something (its wheel info +0x48 + index * 0xE0
 // names a contact body at +0x24).
 bool VehicleWheelInContact(const RaycastVehicle* vehicle, int index);
-// Contact normal of wheel `index` (its wheel info +0x80; it points into the
-// ground).
+// The way wheel `index` pushes into the ground: its suspension's direction in
+// the world (wheel info +0x80).
 ape::Vec3 VehicleWheelContactNormal(const RaycastVehicle* vehicle, int index);
-// Skid energy of wheel `index` (its wheel info +0xD8, signed).
+// How fast wheel `index` slides sideways (its wheel info +0xD8, signed).
 float VehicleWheelSkidEnergy(const RaycastVehicle* vehicle, int index);
 // World transform of wheel `index` (hkpVehicleInstance virtual slot 12,
 // the wheel's rotation and position, converted from an hkTransform).
 ape::Matrix34 VehicleWheelTransform(const RaycastVehicle* vehicle, int index);
 // Spin velocity of wheel `index` (its wheel info +0xC0, radians per second).
 float VehicleWheelSpinVelocity(const RaycastVehicle* vehicle, int index);
-// Forward speed of the vehicle in mph (hkpVehicleInstance virtual slot 15).
+// Speed of the vehicle in mph, whichever way it goes (hkpVehicleInstance::
+// calcMPH, virtual slot 15).
 float VehicleSpeedMph(const RaycastVehicle* vehicle);
 // The steering component's current wheel angle in radians (steering +0x1C,
 // signed). NOTE: name from use (it is compared with maxSteeringAngle).

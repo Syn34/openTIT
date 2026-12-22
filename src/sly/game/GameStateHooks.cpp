@@ -28,6 +28,8 @@ namespace hk::game_copies { void registerGameProductFeatures(); }
 #include "ape/level/ApeGuiMovie.h"
 #include "sly/game/LevelEditorPieces.h"
 #include "sly/game/GameStateHooks.h"
+
+#include "middleware/havok/hkForwarders.h"
 #include "sly/levels/ai/AIController.h"
 #include "sly/gameplay/MinigameClasses.h"
 #include "sly/gameplay/HideoutMinigame.h"
@@ -407,6 +409,9 @@ void PhysicsLevelInit()
     static HavokSystemAllocator systemAllocator;
     if (hk::BaseSystem::isInitialized())
         return;
+    // PC: the component registry lives as long as the program, so it is made
+    // before the level's Havok heap exists (which goes with every level).
+    hk::RegisterCheckUtil::getInstance();
     hk::MemoryRouter* router = hk::MemoryInitUtil::initDefault(&systemAllocator, hk::MemorySystem::FrameInfo(0x100000));
     hk::BaseSystem::init(router, HavokReport, nullptr);
     // NOTE: on the console hkBaseSystem::init runs this itself.

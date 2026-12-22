@@ -88,7 +88,8 @@ private:
         if (m_block >= m_blocks.size()) {
             Block block;
             block.size = need > kBlockSize ? need : kBlockSize;
-            block.data.reset(new (std::align_val_t(16)) uint8_t[block.size]);
+            static_assert(__STDCPP_DEFAULT_NEW_ALIGNMENT__ >= 16, "vectors are kept in these blocks");
+            block.data.reset(new uint8_t[block.size]);
             m_blocks.push_back(std::move(block));
             m_block = m_blocks.size() - 1;
         }

@@ -860,6 +860,7 @@ const NamedRecipe kRecipes[] = {
     // Depth only: the colour is masked or does not matter.
     { "ZPass", Support::Exact, "" },
     { "ShadowMap_Depth", Support::Exact, "" },
+    { "ShadowMap_Depth_SK", Support::Exact, "#define SKINNED\n" },
     { "StencilShadow", Support::Exact, "" },
     { "StencilShadow_DrawQuad", Support::Exact, "#define SCREEN_PASS\n#define CONSTANT_COLOR 0\n" },
     // Full screen passes.

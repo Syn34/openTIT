@@ -692,7 +692,102 @@ private:
     bool m_bigEndian;
 };
 
+// Walks a block's track data in order without changing it, to see that it stays within
+// its bytes and that its splines have the control points their degree needs.
+class BlockWalker {
+public:
+    BlockWalker(const std::uint8_t* block, std::int64_t size, std::int64_t offset, bool bigEndian)
+        : m_block(block), m_size(size), m_offset(offset), m_bigEndian(bigEndian) {}
+
+    bool isInside() const { return m_isSound && m_offset <= m_size; }
+
+    void walkVector(std::uint8_t types, int quantization, int numComponents)
+    {
+        const int numPoints = (types & 0xF0) ? walkSplineHeader() : 0;
+        align(4);
+        int numSplineComponents = 0;
+        for (int c = 0; c < numComponents; ++c) {
+            if (types & (1 << c)) {
+                m_offset += 4;
+            } else if (types & (0x10 << c)) {
+                m_offset += 8;
+                ++numSplineComponents;
+            }
+        }
+        m_offset += std::int64_t(numPoints) * numSplineComponents * (quantization == 0 ? 1 : 2);
+        align(4);
+    }
+
+    void walkRotation(std::uint8_t types, int quantization)
+    {
+        if (types == 0)
+            return;
+        const int numPoints = (types & 0xF0) ? walkSplineHeader() : 1;
+        align(SplineCompressedAnimation::rotationAlignment(quantization));
+        m_offset += std::int64_t(numPoints) * SplineCompressedAnimation::rotationSize(quantization);
+        align(4);
+    }
+
+private:
+    static constexpr int kHighestDegree = 7;   // what the samplers have room for
+
+    void align(int alignment) { m_offset = (m_offset + alignment - 1) & ~std::int64_t(alignment - 1); }
+
+    int walkSplineHeader()
+    {
+        if (!m_isSound || m_offset + 3 > m_size) {
+            m_isSound = false;
+            return 0;
+        }
+        const int lastPoint = readU16(m_block + m_offset, m_bigEndian);
+        const int degree = m_block[m_offset + 2];
+        m_offset += 3 + lastPoint + degree + 2;
+        m_isSound = degree <= kHighestDegree && lastPoint >= degree && m_offset <= m_size;
+        return lastPoint + 1;
+    }
+
+    const std::uint8_t* m_block;
+    std::int64_t m_size;
+    std::int64_t m_offset;
+    bool m_bigEndian;
+    bool m_isSound = true;
+};
+
 } // namespace
+
+bool SplineCompressedAnimation::isConsistent() const
+{
+    if (!m_data || !m_blockOffsets || m_numFrames <= 0 || m_numBlocks <= 0 || m_numBlocks > m_numBlockOffsets
+        || m_numTransformTracks < 0 || m_numFloatTracks < 0 || m_maskAndQuantizationSize < 0
+        || std::uint32_t(m_maskAndQuantizationSize) > m_dataSize)
+        return false;
+    const std::int64_t maskBytes = 4 * std::int64_t(m_numTransformTracks) + m_numFloatTracks;
+    for (int b = 0; b < m_numBlocks; ++b) {
+        const std::int64_t size = std::int64_t(m_dataSize) - m_blockOffsets[b];
+        if (maskBytes > size || (m_numFloatTracks > 0 && (!m_floatBlockOffsets || m_floatBlockOffsets[b] > size)))
+            return false;
+        const std::uint8_t* const block = m_data + m_blockOffsets[b];
+        BlockWalker transforms(block, size, alignUp(m_maskAndQuantizationSize, 4), m_bigEndian);
+        for (int track = 0; track < m_numTransformTracks && transforms.isInside(); ++track) {
+            const std::uint8_t* const mask = block + 4 * std::int64_t(track);
+            transforms.walkVector(mask[1], mask[0] & 3, 3);
+            transforms.walkRotation(mask[2], (mask[0] >> 2) & 0xF);
+            transforms.walkVector(mask[3], (mask[0] >> 6) & 3, 3);
+        }
+        if (!transforms.isInside())
+            return false;
+        if (m_numFloatTracks == 0)
+            continue;
+        BlockWalker floats(block, size, alignUp(int(m_floatBlockOffsets[b]), 4), m_bigEndian);
+        for (int track = 0; track < m_numFloatTracks && floats.isInside(); ++track) {
+            const std::uint8_t mask = block[4 * std::int64_t(m_numTransformTracks) + track];
+            floats.walkVector(std::uint8_t(mask & 0xF9), (mask >> 1) & 3, 1);
+        }
+        if (!floats.isInside())
+            return false;
+    }
+    return true;
+}
 
 // The console runs this from the loading constructor, to its own (big-endian) order.
 // @func 0x00A63BE8 hkaSplineCompressedAnimation::handleEndian

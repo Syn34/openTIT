@@ -33,6 +33,7 @@ struct QuantizedHeader {
     // +0x28: one weight byte per bone, then one per float slot.
 };
 constexpr size_t kWeightsOffset = 0x28;
+constexpr size_t kMostTransforms = size_t(1) << 22;   // more is no clip but a damaged block
 constexpr int kScalarsPerBone = 12;   // translation, rotation, scale (4 each)
 
 // Big-endian reads from the block; reads past the end give zero.
@@ -80,7 +81,10 @@ bool ReadHeader(const Block& block, QuantizedHeader& h)
     h.staticValues = block.U16(0x22);
     h.dynamicOffsets = block.U16(0x24);
     h.dynamicScales = block.U16(0x26);
-    return h.numFrames > 0 && h.headerSize <= block.size();
+    const size_t weightsEnd = kWeightsOffset + size_t(h.numBones) + h.numFloatSlots;
+    return h.numFrames > 0 && h.headerSize <= block.size() && weightsEnd <= block.size() &&
+           size_t(h.headerSize) + size_t(h.numFrames - 1) * h.frameSize <= block.size() &&
+           size_t(h.numFrames) * (size_t(h.numBones) + h.numFloatSlots) <= kMostTransforms;
 }
 
 // A 48-bit rotation: three 15-bit components in [-1/sqrt2, 1/sqrt2]; the top
@@ -300,7 +304,7 @@ void SampleBlock(const Block& block, const QuantizedHeader& h, const HkaSkeleton
     int frame = 0;
     float t = 0.0f;
     if (h.numFrames > 1 && h.duration > 0.0f) {
-        const float position = time / h.duration * float(h.numFrames - 1);
+        const float position = std::clamp(time / h.duration, 0.0f, 1.0f) * float(h.numFrames - 1);
         frame = std::min(std::max(int(position), 0), h.numFrames - 2);
         t = std::min(std::max(position - float(frame), 0.0f), 1.0f);
     }
@@ -434,38 +438,20 @@ void SwapQuantizedEndian(std::vector<uint8_t>& data)
         SwapRun(data, u16(0x00) + frame * u16(0x1C), samplesPerFrame, 2);
 }
 
-bool DecodeQuantizedAnimation(HkaAnimation& animation, const HkaSkeleton* skeleton)
+bool PrepareQuantizedAnimation(HkaAnimation& animation, const HkaSkeleton* skeleton)
 {
     const Block block(animation.data);
     QuantizedHeader h;
-    if (!ReadHeader(block, h))
+    if (!ReadHeader(block, h)) {
+        animation.data.clear();
         return false;
+    }
     int transformTracks = 0, floatTracks = 0;
     for (int bone = 0; bone < h.numBones; ++bone)
         transformTracks += BoneIsTrack(block, bone) ? 1 : 0;
     for (int slot = 0; slot < h.numFloatSlots; ++slot)
         floatTracks += FloatIsTrack(block, h, slot) ? 1 : 0;
-
-    std::vector<float> reference, referenceFloats;
-    ReferencePose(h, skeleton, reference, referenceFloats);
-    animation.frames.clear();
-    animation.floatFrames.clear();
-    animation.frames.reserve(size_t(h.numFrames) * size_t(transformTracks));
-    animation.floatFrames.reserve(size_t(h.numFrames) * size_t(floatTracks));
-    for (int frame = 0; frame < h.numFrames; ++frame) {
-        std::vector<float> pose = reference, floats = referenceFloats;
-        DecodeFrame(block, h, frame, pose.data(), floats.data());
-        for (int bone = 0; bone < h.numBones; ++bone) {
-            if (!BoneIsTrack(block, bone))
-                continue;
-            HkQsTransform t;
-            ToTransform(&pose[size_t(bone) * kScalarsPerBone], t);
-            animation.frames.push_back(t);
-        }
-        for (int slot = 0; slot < h.numFloatSlots; ++slot)
-            if (FloatIsTrack(block, h, slot))
-                animation.floatFrames.push_back(floats[size_t(slot)]);
-    }
+    animation.quantizedSkeleton = skeleton;
     animation.frameCount = h.numFrames;
     animation.transformTrackCount = transformTracks;
     animation.floatTrackCount = floatTracks;

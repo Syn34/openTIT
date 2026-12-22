@@ -49,17 +49,27 @@ float DefaultAnalogDriverInput::calcSteeringInput(const DriverInputAnalogStatus&
     return sign * (valueAtChange + (1.0f - valueAtChange) / span * (absX - m_slopeChangePointX));
 }
 
-// With auto-reverse, pulling back while reversing accelerates (backwards).
-// @func 0x009F9C20 hkpVehicleDefaultAnalogDriverInput::calcAcceleratorInput
+// Pushing the stick forward (negative y) accelerates. While reversing, pulling it back
+// does with auto-reverse; without it the held reverse button is full throttle.
+// @func 0x009F9C68 hkpVehicleDefaultAnalogDriverInput::calcAcceleratorInput
 float DefaultAnalogDriverInput::calcAcceleratorInput(const VehicleState& vehicle,
                                                      const DriverInputAnalogStatus& status) const
+{
+    if (vehicle.tryingToReverse && !m_autoReverse)
+        return 1.0f;
+    const float y = vehicle.tryingToReverse ? -status.positionY : status.positionY;
+    return y > 0.0f ? 0.0f : -y;
+}
+
+// The other direction of the stick brakes.
+// @func 0x009F9C20 hkpVehicleDefaultAnalogDriverInput::calcBrakeInput
+float DefaultAnalogDriverInput::calcBrakeInput(const VehicleState& vehicle, const DriverInputAnalogStatus& status) const
 {
     const float y = (vehicle.tryingToReverse && m_autoReverse) ? -status.positionY : status.positionY;
     return y < 0.0f ? 0.0f : y;
 }
 
-// The opposite direction of the stick brakes; reversing without auto-reverse brakes
-// fully (the reverse button is held).
+// Without auto-reverse the reverse button decides.
 // @func 0x009F9CF8 hkpVehicleDefaultAnalogDriverInput::calcTryingToReverse
 bool DefaultAnalogDriverInput::calcTryingToReverse(const VehicleState& vehicle,
                                                    const DriverInputAnalogStatus& status) const
@@ -97,15 +107,6 @@ void DefaultAnalogDriverInput::calcDriverInput(float deltaTime, const VehicleSta
     out.brakePedalInput = calcBrakeInput(vehicle, status);
     out.handbrakeOn = status.handbrakeButtonPressed;
     out.tryingToReverse = calcTryingToReverse(vehicle, status);
-}
-
-// @func 0x009F9C68 hkpVehicleDefaultAnalogDriverInput::calcBrakeInput
-float DefaultAnalogDriverInput::calcBrakeInput(const VehicleState& vehicle, const DriverInputAnalogStatus& status) const
-{
-    if (vehicle.tryingToReverse && !m_autoReverse)
-        return 1.0f;
-    const float y = (vehicle.tryingToReverse && m_autoReverse) ? -status.positionY : status.positionY;
-    return y > 0.0f ? 0.0f : -y;
 }
 
 // --- engine -------------------------------------------------------------------------
@@ -710,8 +711,9 @@ void RayCastWheelCollide::getCollisionOutputFromCastResult(const VehicleInstance
                                                         : ape::Vec3{0.0f, 0.0f, 0.0f, 0.0f};
     const ape::Vec3 groundVelocity = ground ? pointVelocity(*ground, out.contactPosition)
                                             : ape::Vec3{0.0f, 0.0f, 0.0f, 0.0f};
-    const float relative = n.x * (groundVelocity.x - chassisVelocity.x) + n.y * (groundVelocity.y - chassisVelocity.y) +
-                           n.z * (groundVelocity.z - chassisVelocity.z);
+    // Negative while the chassis comes down on the ground.
+    const float relative = n.x * (chassisVelocity.x - groundVelocity.x) + n.y * (chassisVelocity.y - groundVelocity.y) +
+                           n.z * (chassisVelocity.z - groundVelocity.z);
     out.suspensionClosingSpeed = relative * inverse;
 }
 
@@ -845,8 +847,9 @@ void setSuspensionContactSpeed(const VehicleInstance& vehicle, const ape::Vec3& 
                                                         : ape::Vec3{0.0f, 0.0f, 0.0f, 0.0f};
     const ape::Vec3 groundVelocity = ground ? pointVelocity(*ground, out.contactPosition)
                                             : ape::Vec3{0.0f, 0.0f, 0.0f, 0.0f};
-    const float relative = n.x * (groundVelocity.x - chassisVelocity.x) + n.y * (groundVelocity.y - chassisVelocity.y) +
-                           n.z * (groundVelocity.z - chassisVelocity.z);
+    // Negative while the chassis comes down on the ground.
+    const float relative = n.x * (chassisVelocity.x - groundVelocity.x) + n.y * (chassisVelocity.y - groundVelocity.y) +
+                           n.z * (chassisVelocity.z - groundVelocity.z);
     out.suspensionClosingSpeed = relative * inverse;
 }
 

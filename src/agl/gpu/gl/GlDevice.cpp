@@ -1279,7 +1279,8 @@ void GlDevice::Present(uint8_t buffer)
         m_swapInterval = interval;
         plat::SetSwapInterval(interval);
     }
-    plat::SwapGameWindow();
+    if (image)
+        plat::SwapGameWindow();   // otherwise what was shown last stays
     m_stateDirty = true;
     m_textures.NextFrame();
     m_geometry.NextFrame();

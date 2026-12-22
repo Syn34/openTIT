@@ -187,7 +187,7 @@ void RandomSteps(int steps, uint16_t* out)
 int RandomIndex(int count)
 {
     ape::RandomState& rng = ape::g_gameRandom;
-    const int index = int(rng.seed % uint32_t(count));
+    const int index = int(rng.seed % uint32_t(count > 0 ? count : 1));
     const uint32_t second = Mix(Step(rng.seed));
     rng.value = second & 0xFFFF;
     rng.seed = RotateLeft(second, 16);

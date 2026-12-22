@@ -16,6 +16,11 @@ namespace gameplay {
 
 class StateMachine {
 public:
+    // PC: state changes one update may run through. States without their
+    // animation can end at once and be entered again by the same button; the
+    // console would loop forever there.
+    static constexpr int kMaxChangesPerUpdate = 64;
+
     enum MessageType : int32_t {
         kMsg_Enter = 0,
         kMsg_Exit = 1,

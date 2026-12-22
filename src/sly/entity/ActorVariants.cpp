@@ -118,6 +118,20 @@ Entity* ActorGroupDef::Spawn(EntityPlacement* placement)
     return group;
 }
 
+// PC: a member that died or was taken off the group is dropped. NOTE: the
+// console keeps its pointers and goes on reading the freed member.
+void ActorGroup::ForgetLostMembers()
+{
+    for (uint32_t i = members.Count(); i-- > 0;) {
+        const Entity* entity = members[i].entity;
+        bool attached = false;
+        for (uint32_t c = 0; children && c < children->Count() && !attached; ++c)
+            attached = (*children)[c].child == entity;
+        if (!attached || !entity->IsAlive())
+            members.RemoveAtSwap(i);
+    }
+}
+
 // @func 0x001AA610 ActorGroup::PostUpdate
 bool ActorGroup::PostUpdate(float dt)
 {
@@ -128,6 +142,7 @@ bool ActorGroup::PostUpdate(float dt)
     constexpr uint32_t kState_GroupDone = 0x00B9CB91u;
     constexpr uint32_t kState_GroupReset = 0xC38793CAu;
     constexpr uint32_t kEvent_GroupDone = 0x19;
+    ForgetLostMembers();
     const int state = EntityGetState(this, 0);
     if (state == 0) {
         uint32_t waiting = 0;
@@ -182,6 +197,7 @@ bool ActorGroup::PostUpdate(float dt)
 void ActorGroup::HandleMessage(const EntityMessage& msg)
 {
     if (msg.id == kMsg_Damaged) {
+        ForgetLostMembers();
         Entity* sender = MessageSenderEntity(msg);
         for (Member& member : members) {
             if (member.entity != sender)
@@ -204,6 +220,7 @@ void ActorGroup::HandleMessage(const EntityMessage& msg)
 // @func 0x001AABD8 ActorGroup::ResetState
 void ActorGroup::ResetState()
 {
+    ForgetLostMembers();
     EntitySetState(this, 0, 0);
     for (Member& member : members) {
         if (ape::ApeAnimScriptInstance* script = ScriptOf(member.entity))

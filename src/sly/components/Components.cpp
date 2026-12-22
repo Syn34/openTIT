@@ -686,7 +686,9 @@ MoverComponent::MoverComponent(const MoverComponentDesc* desc)
 void MoverComponent::Advance()
 {
     if (pathType == kMoverPath_Default) {
-        current = (current + 1) % pointCount;
+        // A path without points stays at slot 0 (the console's division by
+        // zero does not trap).
+        current = pointCount > 0 ? (current + 1) % pointCount : 0;
     } else if (pathType == kMoverPath_Forward && current + 1 < pointCount) {
         ++current;
     }
