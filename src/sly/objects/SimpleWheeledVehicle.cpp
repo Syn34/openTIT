@@ -386,8 +386,9 @@ SimpleWheeledVehicle::SimpleWheeledVehicle(SimpleWheeledVehicleDef* wheeledDef, 
     : VehicleEntity(wheeledDef)
 {
     (void)placement;
-    // NOTE: the console copies word +0xC8 of the spawn description into
-    // field_1A8; the port's spawn parameters do not carry it yet.
+    // Every vehicle has a collision group of its own. (On the console Spawn
+    // takes it and hands it over in the spawn description, +0xC8.)
+    collisionGroup = NewCollisionGroup();
     helpText.owner = nullptr;
     fadeActive = false;
     fadeVisible = true;
@@ -540,7 +541,7 @@ void SimpleWheeledVehicle::CreateBody()
     info.sphereLift = info.sphereRadius - s.field_330;
     info.boxHalfExtents = {s.colSize.x * 0.5f, s.colSize.y * 0.5f, s.colSize.z * 0.5f, 0.0f};
     info.boxLift = info.boxHalfExtents.y;
-    info.filterInfo = (field_1A8 << 16) | kLayer_Vehicle;
+    info.filterInfo = (collisionGroup << 16) | kLayer_Vehicle;
     info.transform = transform;
     info.name = GetDebugName();
     if (wheeledDef->bodyTemplate) {

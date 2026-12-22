@@ -775,7 +775,7 @@ struct InstanceDescB138E8 : EntityInstanceDesc {
 };
 
 // Placements built straight on the base placement. NOTE: the meanings of
-// their own fields are not known; their parsers are not ported.
+// their own fields are not known.
 
 // One piece of a breakable chain definition (12 bytes). NOTE: three floats
 // of unknown meaning.

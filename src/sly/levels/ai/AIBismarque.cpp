@@ -44,6 +44,7 @@
 #include "sly/physics/PhysicsQuery.h"
 #include "sly/components/FxComponent.h"
 #include "sly/objects/ObjectsHooks.h"
+#include "sly/objects/TriggerCamera.h"
 #include <cmath>
 #include <cstring>
 
@@ -53,12 +54,12 @@ namespace ai {
 
 const BismarqueStepList& BismarqueAI::CurrentSteps() const
 {
-    const BismarquePhase& p = pattern->phases[phase];
+    const GrizzPattern& p = pattern->patterns[phase];
     if (modeFlags & 0x40000000u)
-        return p.modeC;
+        return p.iceBarrierActions2;
     if (modeFlags & 0x80000000u)
-        return p.modeB;
-    return p.normal;
+        return p.iceBarrierActions;
+    return p.actions;
 }
 
 // @func 0x000175FC BismarqueAI::BismarqueAI
@@ -81,7 +82,7 @@ BismarqueAI::~BismarqueAI() = default;
 // @func 0x0003E040 BismarqueAI::CurrentStep
 const BismarqueStep& BismarqueAI::CurrentStep() const
 {
-    return CurrentSteps().steps[stepIndex];
+    return CurrentSteps()[stepIndex];
 }
 
 // @func 0x00042D5C BismarqueAI::AdvanceStep
@@ -90,7 +91,7 @@ void BismarqueAI::AdvanceStep()
     if (!pattern)
         return;
     ++stepIndex;
-    if (stepIndex >= int32_t(CurrentSteps().count)) {
+    if (stepIndex >= int32_t(CurrentSteps().Count())) {
         currentAttack = -1;
         stepIndex = 0;
     }
@@ -104,7 +105,7 @@ void BismarqueAI::EnterStepState()
     static constexpr int kStepStates[13] = { 2, 5, 8, 0xC, 0xF, 0, 0x10, 0x11, 0x20, 0x21, 0x22, 0x23, 0x24 };
     if (!pattern)
         return;
-    const int kind = CurrentStep().kind;
+    const int kind = CurrentStep().type;
     SetState(kind >= 0 && kind < 13 ? kStepStates[kind] : 0);
 }
 
@@ -416,8 +417,8 @@ void BismarqueAI::BeatdownPunch(float dt, bool forced)
         loot.flag2E = true;
         ThrowCollectibles(loot);
     }
-    beatdownPuncher = player;
-    beatdownDamage = forced ? 1000.0f : g_bismarqueBeatdownSmackDamage;
+    queuedHitSource = player;
+    queuedHitAmount = forced ? 1000.0f : g_bismarqueBeatdownSmackDamage;
     field_308 |= kBeat_Landed;
     if (effectScript)
         effectScript->SetStateAndUpdate(0x8178FFDCu);
@@ -445,25 +446,25 @@ void BismarqueAI::StartQteRound()
     qteSetCount = 0;
 
     if (pattern) {
-        const BismarquePhase& current = pattern->phases[phase];
-        qteSetCount = current.field_0C;
-        const auto* set = qteSetCount ? static_cast<const QtePatternSet*>(current.qteSets[qteSet]) : nullptr;
-        if (set && set->count) {
-            const QteKeyList* keys = set->patterns[ape::RandomInt(ape::g_gameRandom, 0, set->count - 1)];
-            for (uint32_t k = 0; k < keys->count; ++k) {
-                const QteKey& key = keys->keys[k];
+        const GrizzPattern& current = pattern->patterns[phase];
+        qteSetCount = current.qteRounds.Count();
+        const GrizzQteRound* round = qteSetCount ? current.qteRounds[qteSet] : nullptr;
+        if (round && round->Count()) {
+            const GrizzQteSequence& keys = *(*round)[ape::RandomInt(ape::g_gameRandom, 0, round->Count() - 1)];
+            for (uint32_t k = 0; k < keys.Count(); ++k) {
+                const GrizzQteButton& key = keys[k];
                 // Template and locator name by the button's kind.
                 static const uint32_t kLocators[4] = {0x78C44B5Du, 0xADAA869Eu, 0xA52B5E59u, 0x814373A2u};
                 static const int kTemplates[4] = {3, 1, 2, 0};
-                if (key.kind > 3)
+                if (key.button > 3)
                     continue;
-                ape::world::ApeObj* source = qteTemplates[kTemplates[key.kind]];
+                ape::world::ApeObj* source = qteTemplates[kTemplates[key.button]];
                 if (!source || !anchors[0] || !anchors[1])
                     continue;
                 QteButton button{};
                 button.key = &key;
                 button.object = source->Clone(5);
-                button.locator = FindInHierarchy(button.object, kLocators[key.kind]);
+                button.locator = FindInHierarchy(button.object, kLocators[key.button]);
                 button.locatorZ = button.locator->GetLocal().translation.z;
                 button.script = StartObjectScript(0x4838D5DCu, components::WorldObjectScriptRef(button.object), 0, true);
                 ape::world::AddToDynamicObjects(button.object, true);
@@ -474,8 +475,8 @@ void BismarqueAI::StartQteRound()
                         if (var && var->GetType() == ape::AnimScriptVarType::Int)
                             static_cast<ape::ApeAnimScriptIntVar*>(var)->SetInt(value);
                     };
-                    setInt(0x3257B96Cu, int32_t(key.kind));
-                    setInt(0x71FE8003u, key.field_10 != 0);
+                    setInt(0x3257B96Cu, int32_t(key.button));
+                    setInt(0x71FE8003u, key.neverFreeze);
                     script->Update(0.0f);
                 }
                 qteButtons.PushBack(button);
@@ -680,7 +681,7 @@ void BismarqueAI::EnterState()
         PickTravelPoint();
         BeginMove();
         PlayClip(kClip_Idle);
-        stepTimer = CurrentStep().Duration();
+        stepTimer = CurrentStep().time;
         break;
     case 1:
         PlayClip(kClip_State1);
@@ -705,7 +706,7 @@ void BismarqueAI::EnterState()
     case 7:
         if (state == 5)
             useTravelSpline(static_cast<ape::world::ApeObj*>(phaseSpline));
-        PlayClip(CurrentStep().entries[0].clips[state - 5]);
+        PlayClip((&CurrentStep().anims[0].start)[state - 5]);
         BeginMove();
         break;
     case 8:     // multi-clip attack: starts with the first clip set
@@ -814,7 +815,7 @@ void BismarqueAI::EnterState()
         stepTimer = g_bismarqueStunTime;
         punchCooldown = 0.0f;
         field_2F8 = 0.0f;
-        phaseTimer = g_bismarqueHealth * pattern->phases[phase].field_70;
+        phaseHealthThreshold = g_bismarqueHealth * pattern->patterns[phase].value_70;
         setScript(kScript_QteFail);
         auto* character = (player && player->HasTypeBit(3)) ? static_cast<entity::Character*>(player) : nullptr;
         if (!character)
@@ -839,7 +840,7 @@ void BismarqueAI::EnterState()
         break;
     case 32:
         PlayClip(kClip_State32);
-        stepTimer = CurrentStep().Duration();
+        stepTimer = CurrentStep().time;
         break;
     case 33: case 34: case 35: case 36: case 37: case 38: case 39: case 40: {
         const ScriptedClip& entry = kScriptedClips[state - 33];
@@ -914,7 +915,7 @@ void BismarqueAI::ChooseState()
     case 0x0B:
         // The next clip set of the step, or the step ends.
         ++clipEntry;
-        if (pattern && uint32_t(clipEntry) < CurrentStep().entryCount) {
+        if (pattern && uint32_t(clipEntry) < CurrentStep().sprayCount) {
             SetState(9);
         } else {
             TakeNextTravelSpline();
@@ -1074,18 +1075,18 @@ void BismarqueAI::RepelPlayer()
 // @func 0x0003E280 BismarqueAI::StartPhase
 void BismarqueAI::StartPhase()
 {
-    const BismarquePhase& current = pattern->phases[phase];
+    const GrizzPattern& current = pattern->patterns[phase];
     if (character) {
         auto* body = static_cast<entity::ScriptedEntity*>(character);
-        const float cap = phase == 0 ? float(g_bismarqueHealth) : g_bismarqueHealth * current.healthScale;
+        const float cap = phase == 0 ? float(g_bismarqueHealth) : g_bismarqueHealth * pattern->patterns[phase - 1].value_70;
         body->health = std::fmax(0.0f, std::fmin(body->maxHealth, cap));
         hud::SnapMeterA();
     }
-    phaseTimer = g_bismarqueHealth * current.field_70;
-    if (current.normal.count != 0) {
-        phaseSpline = FindSplineDefByName(current.splineName);
+    phaseHealthThreshold = g_bismarqueHealth * current.value_6C;
+    if (current.actions.Count() != 0) {
+        phaseSpline = FindSplineDefByName(current.hash_68);
         if (!phaseSpline)
-            (void)ape::TempHexString(current.splineName);   // the release build's warning prints nothing
+            (void)ape::TempHexString(current.hash_68);   // the release build's warning prints nothing
     }
     if (!effectScript)
         return;
@@ -1114,10 +1115,10 @@ void BismarqueAI::OnScriptCommand(uint32_t command, uint32_t arg1, uint32_t arg2
 // @func 0x000446A0 BismarqueAI::PlayStepClip
 void BismarqueAI::PlayStepClip(int which)
 {
-    const BismarqueStep& step = CurrentSteps().steps[stepIndex];
-    if (uint32_t(clipEntry) >= step.entryCount)
+    const BismarqueStep& step = CurrentSteps()[stepIndex];
+    if (uint32_t(clipEntry) >= step.sprayCount)
         return;
-    const uint32_t clip = step.entries[clipEntry].clips[which];
+    const uint32_t clip = (&step.anims[clipEntry].start)[which];
     if (CharacterPlayClip(characterComp, clip))
         currentClip = clip;
 }
@@ -1146,7 +1147,7 @@ void BismarqueAI::SpawnStalactiteMarkers()
     Entity* player = PlayerCharacter();
     const ape::Vec3 playerAt =
         (player && player->HasTypeBit(1)) ? player->transform.translation : ape::world::kWorldZero;
-    const uint32_t count = pattern->phases[phase].stalactiteCount;
+    const uint32_t count = uint32_t(pattern->patterns[phase].stalactiteCount);
     for (uint32_t n = 0; n < count; ++n) {
         // The free spawner nearest the player.
         int best = -1;
@@ -1209,7 +1210,7 @@ void BismarqueAI::StartBarrierAttack()
         field_200->Release(true);
         field_200 = nullptr;
     }
-    const BismarquePhase& current = pattern->phases[phase];
+    const GrizzPattern& current = pattern->patterns[phase];
     entity::EntityDef* attackDef = attackDefs[0];
     if (!attackDef)
         return;
@@ -1230,11 +1231,11 @@ void BismarqueAI::StartBarrierAttack()
             field_200->object->UpdateWorld(false, false);
         // A barrier at every part; the parts the phase lists get the
         // alternative barrier.
-        for (uint16_t i = 0; i < pattern->barrierParts.count; ++i) {
-            const uint32_t part = pattern->barrierParts.items[i];
+        for (uint16_t i = 0; i < pattern->iceBarrierPieces.Count(); ++i) {
+            const uint32_t part = pattern->iceBarrierPieces[i];
             bool alternative = false;
-            for (uint16_t k = 0; k < current.altBarrierParts.count; ++k) {
-                if (reinterpret_cast<const uint32_t*>(current.altBarrierParts.steps)[k] == part) {
+            for (uint16_t k = 0; k < current.icePieces.Count(); ++k) {
+                if (current.icePieces[k] == part) {
                     alternative = true;
                     break;
                 }
@@ -1460,8 +1461,8 @@ void BismarqueAI::OnMessage(const entity::EntityMessage& msg)
         modeFlags = (modeFlags & 0x7FFFFFFFu) | 0x40000000u;
         break;
     case 0x21FB919Bu:
-        if (phaseScript)
-            phaseScript->SetStateAndUpdate(0xD64585C4u);
+        if (effectScript)
+            effectScript->SetStateAndUpdate(0xD64585C4u);
         break;
     case 0x1F4BADC5u:
         RepelPlayer();
@@ -1666,8 +1667,8 @@ void BismarqueAI::Attach(Entity* attached)
     blizzard->SetEnabled(false);
 
     EntityComponent* patternComponent = character->GetComponent0D();
-    pattern = (patternComponent && patternComponent->type == BismarquePattern::kComponentType)
-                  ? static_cast<const BismarquePattern*>(patternComponent)
+    pattern = (patternComponent && patternComponent->type == kComp_BossGrizz)
+                  ? static_cast<const BossGrizzComponent*>(patternComponent)
                   : nullptr;
     fxComponent = character->GetComponent(entity::kComp_17);
     effectScript = static_cast<ape::ApeAnimScriptInstance*>(character->GetAnimScript());
@@ -1677,24 +1678,25 @@ void BismarqueAI::Attach(Entity* attached)
 
     if (pattern) {
         // The spawners the attacks draw from, all free to begin with.
-        for (uint16_t i = 0; i < pattern->spawnerNames.count; ++i) {
-            const uint32_t name = pattern->spawnerNames.items[i];
+        for (uint16_t i = 0; i < pattern->stalactiteSpawners.Count(); ++i) {
+            const uint32_t name = pattern->stalactiteSpawners[i];
             if (!name)
                 continue;
             auto* spawner = static_cast<Spawner*>(FindSpawnerByName(name));
             freeIds.PushBack(spawners.Count());
             spawners.PushBack(spawner);
         }
-        nextTravelSpline = FindLevelSplineInstance(pattern->travelSplineName);
+        nextTravelSpline = FindLevelSplineInstance(pattern->hash_1B8);
+        const uint32_t attackNames[3] = {pattern->hash_1BC, pattern->hash_1C0, pattern->hash_1C4};
         for (int i = 0; i < 3; ++i)
-            attackDefs[i] = entity::FindEntityDef(pattern->attackDefNames[i]);
+            attackDefs[i] = entity::FindEntityDef(attackNames[i]);
         TakeNextTravelSpline();
-        for (uint16_t i = 0; i < pattern->retreatPoints.count; ++i) {
-            const BismarquePattern::RetreatPointNames& names = pattern->retreatPoints.items[i];
-            if (!names.point || !names.partner)
+        for (uint16_t i = 0; i < pattern->pointPairs.Count(); ++i) {
+            const GrizzPointPair& names = pattern->pointPairs[i];
+            if (!names.startPt || !names.targetPt)
                 continue;
-            ape::world::ApeObj* point = ape::world::FindObject(names.point, ape::world::kObjType_PointInstance);
-            ape::world::ApeObj* partner = ape::world::FindObject(names.partner, ape::world::kObjType_PointInstance);
+            ape::world::ApeObj* point = ape::world::FindObject(names.startPt, ape::world::kObjType_PointInstance);
+            ape::world::ApeObj* partner = ape::world::FindObject(names.targetPt, ape::world::kObjType_PointInstance);
             if (point && partner)
                 retreatPoints.PushBack({point, partner});
         }
@@ -1713,9 +1715,10 @@ void BismarqueAI::Attach(Entity* attached)
     }
     qteTriggers[0] = FindTypedEntity(kEntity_QteTriggerA, kTypeBit_QteTrigger);
     qteTriggers[1] = FindTypedEntity(kEntity_QteTriggerB, kTypeBit_QteTrigger);
-    // NOTE: the console also clears the "players only" flag of both triggers
-    // (TriggerBase word +0x19C bit 30) and bit 28 of their word +0x1B4 (a
-    // trigger subclass field); the port leaves the trigger flags alone.
+    // The camera triggers answer to Bismarque as well as to the player.
+    for (Entity* trigger : qteTriggers)
+        if (trigger)
+            static_cast<objects::CameraTrigger*>(trigger)->AcceptAnyEntity();
     qteEndTrigger = FindTypedEntity(kEntity_QteEndTrigger, kTypeBit_EndTrigger);
 
     // The strafe camera keeps the player and Bismarque in view.
@@ -1804,8 +1807,8 @@ void BismarqueAI::TickEntity(float dt)
             meter->Show();
     }
 
-    if (hitQueued) {
-        hitQueued = false;
+    if (field_308 & kBeat_Landed) {
+        field_308 &= ~kBeat_Landed;
         auto* body = static_cast<entity::ScriptedEntity*>(character);
         float amount = queuedHitAmount;
         const bool phaseOver = body->health - amount <= phaseHealthThreshold;
@@ -1816,16 +1819,16 @@ void BismarqueAI::TickEntity(float dt)
         if (phaseOver && state == kState_PhaseWon) {
             switch (phase) {
             case 0:
-                if (phaseScript)
-                    phaseScript->SetStateAndUpdate(kPhaseScript_Phase0);
+                if (effectScript)
+                    effectScript->SetStateAndUpdate(kPhaseScript_Phase0);
                 break;
             case 1:
-                if (phaseScript)
-                    phaseScript->SetStateAndUpdate(kPhaseScript_Phase1);
+                if (effectScript)
+                    effectScript->SetStateAndUpdate(kPhaseScript_Phase1);
                 break;
             case 2: {
-                if (phaseScript)
-                    phaseScript->SetStateAndUpdate(kPhaseScript_Phase2);
+                if (effectScript)
+                    effectScript->SetStateAndUpdate(kPhaseScript_Phase2);
                 GameEvent event{};
                 InitEvent1C(event, kEvent_BeatdownDone, 0, 0);
                 g_game->RecordEvent(0xFFFFFFFFu, event);
@@ -2023,7 +2026,7 @@ void BismarqueAI::UpdateQteGame(float dt, int side)
         if (buttonX >= lo) {
             if (!pressed)
                 return;
-            const uint32_t kind = button->key->kind;
+            const uint32_t kind = button->key->button;
             if (kind > 3)
                 return;
             hit = pressed == kQtePadButtons[kind];
@@ -2050,7 +2053,7 @@ void BismarqueAI::UpdateQteGame(float dt, int side)
         // along a curve.
         if (effectScript)
             effectScript->SetStateAndUpdate(kScript_QteBismarqueHit);
-        PlayClip(button->key->field_08);
+        PlayClip(button->key->hash_08);
         button = &qteButtons[field_2B8];
         button->interpTime = g_bismarqueQTEButtonToPlyInterpTimeMax;
         button->position = button->object->GetWorld().translation;
@@ -2106,7 +2109,7 @@ void BismarqueAI::UpdateQteGame(float dt, int side)
         }
         // The player chases the button's target.
         if (AIController* playerAI = ListenerAI(player)) {
-            playerAI->OnScriptCommand(kCommand_ChaseFollow, button->key->field_0C, character ? character->nameHash : 0,
+            playerAI->OnScriptCommand(kCommand_ChaseFollow, button->key->hash_0C, character ? character->nameHash : 0,
                                       g_bismarqueQTEGamePlyChaseFollowDist);
             playerAI->turnRate = 360.0f;
         }

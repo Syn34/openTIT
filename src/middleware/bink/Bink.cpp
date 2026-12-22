@@ -578,6 +578,16 @@ void SetSpeakerVolumes(Bink* bink, uint32_t trackId, const int32_t* levels, int 
 
 // ---- pixel output ------------------------------------------------------------------
 
+void PixelToRgb(int y, int u, int v, uint8_t rgb[3]) {
+    auto clamp = [](int value) { return static_cast<uint8_t>(value < 0 ? 0 : (value > 255 ? 255 : value)); };
+    const int c = (y - 16) * 298;
+    const int d = u - 128;
+    const int e = v - 128;
+    rgb[0] = clamp((c + 409 * e + 128) >> 8);
+    rgb[1] = clamp((c - 100 * d - 208 * e + 128) >> 8);
+    rgb[2] = clamp((c + 516 * d + 128) >> 8);
+}
+
 // Converts the current picture (BT.601, video range) to 32-bit pixels at (destX, destY).
 void CopyToBuffer(const Bink* bink, void* dest, uint32_t destPitch, uint32_t destHeight, uint32_t destX,
                   uint32_t destY, PixelFormat format) {
@@ -586,7 +596,6 @@ void CopyToBuffer(const Bink* bink, void* dest, uint32_t destPitch, uint32_t des
     const Picture& pic = bink->video.Current();
     const bool alpha = bink->video.HasAlpha();
     const uint32_t rows = std::min(bink->height, destHeight > destY ? destHeight - destY : 0u);
-    auto clamp = [](int v) { return static_cast<uint8_t>(v < 0 ? 0 : (v > 255 ? 255 : v)); };
     for (uint32_t y = 0; y < rows; ++y) {
         uint8_t* out = static_cast<uint8_t*>(dest) + size_t(destY + y) * destPitch + size_t(destX) * 4;
         const uint8_t* ly = pic.y.pixels.data() + size_t(y) * pic.y.stride;
@@ -594,15 +603,11 @@ void CopyToBuffer(const Bink* bink, void* dest, uint32_t destPitch, uint32_t des
         const uint8_t* lv = pic.v.pixels.data() + size_t(y / 2) * pic.v.stride;
         const uint8_t* la = alpha ? pic.a.pixels.data() + size_t(y) * pic.a.stride : nullptr;
         for (uint32_t x = 0; x < bink->width; ++x, out += 4) {
-            const int c = (ly[x] - 16) * 298;
-            const int d = lu[x / 2] - 128;
-            const int e = lv[x / 2] - 128;
-            const uint8_t r = clamp((c + 409 * e + 128) >> 8);
-            const uint8_t g = clamp((c - 100 * d - 208 * e + 128) >> 8);
-            const uint8_t b = clamp((c + 516 * d + 128) >> 8);
-            out[0] = format == PixelFormat::Rgba32 ? r : b;
-            out[1] = g;
-            out[2] = format == PixelFormat::Rgba32 ? b : r;
+            uint8_t rgb[3];
+            PixelToRgb(ly[x], lu[x / 2], lv[x / 2], rgb);
+            out[0] = format == PixelFormat::Rgba32 ? rgb[0] : rgb[2];
+            out[1] = rgb[1];
+            out[2] = format == PixelFormat::Rgba32 ? rgb[2] : rgb[0];
             out[3] = la ? la[x] : 255;
         }
     }

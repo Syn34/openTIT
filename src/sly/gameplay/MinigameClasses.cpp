@@ -63,7 +63,7 @@ namespace gameplay {
 
 // Game value 0x010854AC that MinigameB20630's slot 16 tests: a countdown
 // the System Cracker's play state runs down to zero (SystemCrackerGame.cpp).
-// NOTE: what sets it is not ported; it stays zero here.
+// NOTE: the console only ever sets it to zero too.
 float g_value10854AC = 0.0f;
 
 namespace {

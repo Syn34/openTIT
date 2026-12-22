@@ -749,7 +749,7 @@ public:
 };
 
 // "Track" (type 15, vtable 0x00B13FC8, 0xA0 bytes): follows a target at an
-// offset. NOTE: the update (0x001139C0) is not ported yet.
+// offset.
 class TrackCameraMode : public CameraMode {
 public:
     explicit TrackCameraMode(GameCamera* owner) : CameraMode(owner) {}
@@ -867,8 +867,7 @@ struct StrafeSettings {
 };
 
 // "Strafe" (type 17, vtable 0x00B14078, 0xE0 bytes): keeps two entities in
-// view side by side. NOTE: the update (0x00115FB0) has undecodable
-// instruction data in the reference and is not ported yet.
+// view side by side.
 class StrafeCameraMode : public CameraMode {
 public:
     StrafeCameraMode(float height, GameCamera* owner, Entity* subject, Entity* opponent);   // 0x00115B90

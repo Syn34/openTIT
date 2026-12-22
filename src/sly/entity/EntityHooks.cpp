@@ -52,6 +52,7 @@
 #include "sly/physics/SplineSurface.h"
 #include "sly/entity/Character.h"
 #include "sly/objects/Trigger.h"
+#include "sly/gameplay/MinigameClasses.h"
 
 #include <vector>
 
@@ -264,7 +265,16 @@ void GameWorldPostEntityEvent(uint8_t player, uint32_t kind, Entity* source)
     }
     g_game->RecordEvent(player == 0xFF ? 0xFFFFFFFFu : player, event);
 }
-void SpawnerEntityKilled(void* spawner, Entity*) { static_cast<Spawner*>(spawner)->NotifyOwner(); }
+// Slot 9 of the spawner. A wave of the hacking shooter takes a killed entity
+// like a removed one; an ordinary spawner tells its group.
+void SpawnerEntityKilled(void* spawner, Entity* entity)
+{
+    auto* base = static_cast<Spawner*>(spawner);
+    if (auto* wave = dynamic_cast<gameplay::HackShooterWave*>(base))
+        wave->OnSpawnedRemoved(ToWorldObject(entity));
+    else
+        base->NotifyOwner();
+}
 void ApplyPlacementToScript(ape::ApeAnimScriptInstance* script, ape::world::ApeObj* object)
 {
     const EntityPlacement* placement = FindEntityPlacement(object->GetNameHash());

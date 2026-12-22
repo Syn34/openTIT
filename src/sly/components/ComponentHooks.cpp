@@ -312,8 +312,6 @@ ape::Vec3 PhysicsWorldGravity()
     const physics::World* world = physics::CurrentWorld();
     return {0.0f, world ? world->Gravity() : -9.81f, 0.0f, 0.0f};
 }
-// NOTE: a halfword inside Havok's motion state the PC body does not have.
-void RigidBodyClearHalf1FE(void*) {}
 void RenderNodeBoundsSetFlag20(ape::world::ApeObj* object)
 {
     if (ape::world::ApeRenderNode* node = object->GetRenderNode())

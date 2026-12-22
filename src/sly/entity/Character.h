@@ -102,11 +102,10 @@ public:
     // A takedown the AI did not notice (no controller alerted) counts toward
     // the takedown trophy (0x0013D530).
     void CountStealthTakedown();
-    // While both state layers are in state 0 (idle): the second word of the
-    // idle state's data, when `requireFlag` is clear or the data's flag bit
-    // 17 is set; 0 otherwise (0x001293C0). NOTE: the word's meaning is not
-    // known (a component of 0x002794F0 asks for it).
-    uint32_t IdleStateValue(bool requireFlag);
+    // While both state layers are in state 0 (idle): the sneak target of the
+    // ground state, when `requireFlag` is clear or it can be taken down;
+    // null otherwise (0x001293C0).
+    Entity* IdleStateValue(bool requireFlag);
     // Stops the animation driver (component 0x17) when it is playing a
     // script (state 7) (0x00129BC0).
     void StopScriptedAnimation();
@@ -204,7 +203,7 @@ public:
     // character's script (+0x198), ending the current one first when a new
     // one starts or `stopCurrent` (0x00128C74).
     ape::ApeAnimScriptInstance* PlayCharacterScript(uint32_t scriptName, bool stopCurrent);
-    // Swaps the character to another definition (0x00124D58, not ported).
+    // Swaps the character to another definition (0x00124D58).
     void SwapCharacter(EntityDef* newDef, bool keepState);
     // 0x00125950 / 0x00125998.
     void BecomeSly();
@@ -634,8 +633,8 @@ public:
     // Slots 15/16 and 94: the components the character keeps at hand
     // (+0x190 the character component, +0x18C component type 0x00, +0x194
     // NOTE: kind unknown).
-    // NOTE: the character constructor (not ported) fills the cache; until it
-    // does, the entity's component lookup stands in for an empty entry.
+    // The constructor fills the cache; the entity's component lookup stands
+    // in for an empty entry.
     // @func 0x0073834C Character::GetCharacterComponent
     EntityComponent* GetCharacterComponent() override
     {
@@ -1021,7 +1020,7 @@ public:
     float powerRecharge = 0.0f;
 
 protected:
-    // NOTE: for subclasses whose console constructors are not ported yet.
+    // For subclasses that set every field themselves.
     CharacterDef() = default;
 };
 

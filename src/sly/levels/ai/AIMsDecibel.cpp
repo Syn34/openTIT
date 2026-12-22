@@ -1,5 +1,6 @@
 // openTIT - Ms Decibel boss behaviour (vtable 0x00B0EAF8), partial.
 #include "sly/levels/ai/AIBehaviours.h"
+#include "sly/components/CombatDefs.h"
 #include "ape/world/ApeObj.h"
 #include "ape/world/ApeInstances.h"
 
@@ -657,11 +658,11 @@ void MsDecibelAI::OnDamaged(float amount, uint32_t kind, const AIDamageInfo* inf
     flags1 |= 0x80;
     dodgeSide = (ape::g_gameRandom.seed & 1u) != 0;
     ape::RandomUnit(ape::g_gameRandom);
-    if (info->hitSource) {
-        const uint32_t side = info->hitSource->SwingSide();
-        if (side == 2)
+    if (info->attack) {
+        const uint32_t side = info->attack->hitDirection;
+        if (side == components::CombatAttack::kHit_Right)
             dodgeSide = true;
-        else if (side == 1)
+        else if (side == components::CombatAttack::kHit_Left)
             dodgeSide = false;
     }
 }

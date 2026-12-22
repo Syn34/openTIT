@@ -1,5 +1,6 @@
 // openTIT - Control components built by code (0x0027C290-0x00280628).
 #include "sly/components/ControlComponents.h"
+#include "sly/entity/CharacterStateData.h"
 
 #include "sly/entity/ScriptedEntity.h"
 #include "sly/entity/Character.h"
@@ -407,11 +408,7 @@ namespace {
 // Views of the owner's (a character's) layer 0 state data. NOTE: only the
 // fields read here are known; the character state machine fills them.
 constexpr size_t kOwnerJumpFlagsOffset = 0x30;   // jump state: flag word
-struct OwnerSplineRide {                         // spline state (3)
-    uint8_t unknown[0x30];
-    ape::world::ApeSplineInstance* spline;       // +0x30
-    float param;                                 // +0x38 owner's parameter on it
-};
+using OwnerSplineRide = entity::charstate::AttachSplineData;   // spline state (3)
 
 void OrOwnerJumpFlags(entity::Entity* owner, uint32_t bits)
 {
@@ -513,9 +510,9 @@ bool ControlScriptedA::State4(const Message& message)
                 climb->goalParam = std::clamp(climb->goalParam, margin, 1.0f - margin);
             }
         }
-        climb->startParam = ride->param;
+        climb->startParam = ride->t;
     }
-    const float start = climb->startParam, goal = climb->goalParam, now = ride->param;
+    const float start = climb->startParam, goal = climb->goalParam, now = ride->t;
     const bool passed = (goal >= start && now >= goal) || (goal <= start && now <= goal);
     if (passed) {
         machine.SetState(0, 0);

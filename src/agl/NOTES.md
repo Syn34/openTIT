@@ -382,8 +382,7 @@ The full link was failing because of files outside `src/agl`: missing
   now named and flipped per frame by `FlipParticleGeometry` 0x0050FE10 from `BeginRenderFrame`), mesh
   particles 0x00504D40/0x00504F68/0x005052FC/0x00505518/0x00505740, and the queue drains
   `DrawSpriteEmitters` 0x00517488 / `DrawMeshEmitters` 0x00517754. Emitter +0x44 is a list of cull boxes
-  (`AglParticleCullVolumes`). The SPU paths (0x005073F8, 0x005077B4, 0x00528130, 0x0050809C) are not
-  ported: the PC always builds the particles itself. `UpdateEmitterDefs` is now called from
+  (`AglParticleCullVolumes`). The job paths (0x005073F8, 0x005077B4, 0x00528130, 0x0050809C) are in the same file. `UpdateEmitterDefs` is now called from
   `ape::world::UpdateProcAnims` (partial, still a TODO).
 * Scene items (`AglRenderQueue.h/.cpp`): per-frame scratch memory, `BuildRenderItem` 0x0079D6F8,
   `BuildDrawLightSet` 0x0079D920 (lights in object space; `AglLightSet::locals` now holds 3),
@@ -441,5 +440,17 @@ The full link was failing because of files outside `src/agl`: missing
 * A program that reads the depth image it is tested against gets a copy (`SnapshotDepth`).
 * `gl/GlGeometry.*`: a vertex or index range moves into a buffer of its own once it is drawn
   with the same contents in a second frame; ranges that keep changing stay in the stream buffer.
-* Still left out: mirrors, height fog, warps, projected textures, shadow maps, thermal vision,
-  motion trails, god rays, bloom noise, fur fins, `SHO_*`/`SAC_*`; waves and refraction of water.
+* Lines wider than a pixel (`LineOutline`) are widened by a geometry stage (`#define WIDE_LINES`),
+  as core GL only draws thin ones.
+* The deferred shadow program does the depth bounds test itself (`uDepthBounds`).
+* Still left out: fur fins, `FluidSim`, `AngleIndex`; waves and refraction of water.
+
+## Jobs
+
+* `AglOutline.cpp`: the outline edge job finds the silhouette edges and writes them as lines at half
+  the set's scale; the outline draw job draws them. The positions are normalised shorts times the
+  batch's scale (read from the SPU program at 0x00CE4C80).
+* `AglParticleDraw.cpp`: `StartEmitterJobs` builds the particles of every queued emitter ahead of the
+  list draws; emitters on a path build theirs when drawn.
+* Both run on the calling thread (`ape/sys/ApeJobs.cpp`). The bucket sort job and the command buffer
+  stitching that goes with it have no counterpart (`docs/not_needed_on_pc.tsv`).

@@ -6,8 +6,7 @@
 // EntityDefDesc (taking the defaults from a "from" parent definition) and
 // hands it to the factory of the element's class. Each factory builds its own
 // description from it, parses its own attributes and constructs the
-// definition. Factories not ported yet are listed with their console address
-// and leave the definition out.
+// definition.
 #include "sly/entity/ActorDefLoaders.h"
 #include "sly/objects/TriggerCameraBehavior.h"
 #include "sly/entity/ActorDefs.h"
@@ -112,7 +111,7 @@ EntityDef* CreatePhysicalEntityDef(ape::xml::XmlElement* root, ape::xml::XmlElem
 
 struct DefClass {
     uint32_t elementHash;
-    DefFactory factory;   // null: not ported (console factory in the comment)
+    DefFactory factory;
 };
 
 // The definition classes by element name hash (the console dispatches with a

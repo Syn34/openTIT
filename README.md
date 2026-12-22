@@ -111,14 +111,17 @@ What has been checked, on Linux (GCC) and, as a MinGW-w64 build, under Wine:
   files, logging every file it misses.
 * The OpenGL renderer and the sound library give the expected pixels and tones for small
   made-up scenes, sound banks and ADPCM and MP3 streams.
+* A made-up `Sly4.psarc` with a menu and one tiny level loads and is drawn: textured meshes, ink
+  outlines, sprite and mesh particles, text, and movie frames (from a test pattern, not a Bink file).
 
 Known gaps:
 
 * **Graphics.** The console's shaders are never run. Every one is replaced by a shader of
   the port, chosen by name: the GUI, copies and fills should match; materials (lights, normal,
-  specular and environment maps, fog) are approximations; mirrors, height fog, screen warps,
-  projected textures, shadow maps, thermal vision, motion trails, god rays and fur fins are
-  not drawn. The log names each approximated or missing shader once. There is no multisampling.
+  specular and environment maps, fog), shadows, projected lights, decals, mirrors, height fog,
+  warps, god rays, motion trails and thermal vision are approximations, and most of these have only
+  been compiled, not looked at in a scene. Fur fins and the waves and refraction of water are not
+  drawn. The log names each approximated or missing shader once. There is no multisampling.
 * **Sound.** MP3 sounds and streams are decoded with [minimp3](third_party/minimp3); how the
   console lays out 5.1 MP3 data is a guess. Output is mixed to stereo or to the speakers of the default device; the second (headset) output of the
   original is not opened.
@@ -137,6 +140,7 @@ Known gaps:
 | `src/sly` | game code |
 | `third_party/minimp3` | the MP3 decoder, the one source file that is not this project's own |
 | `docs/functions.tsv` | every function in the executable (address, size, region) |
+| `docs/not_needed_on_pc.tsv` | functions that have no job on a PC, with the reason |
 | `docs/imports.tsv` | PRX imports resolved to their system library names |
 | `docs/CONVENTIONS.md` | how functions are reimplemented and tracked |
 | `tools/` | analysis scripts and the progress counter |

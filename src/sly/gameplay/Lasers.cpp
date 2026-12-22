@@ -1087,7 +1087,7 @@ void AssociateLaserField(ape::setting::Setting* setting, const char* objectName,
 }
 
 // ===========================================================================
-// Hooks (modules not ported yet)
+// Hooks into other modules
 
 // The field's damage and FX triggers are switched with the field.
 void LaserPhantomSetEnabled(void* phantom, bool enabled)

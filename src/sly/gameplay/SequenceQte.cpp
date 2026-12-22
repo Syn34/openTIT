@@ -58,17 +58,17 @@ components::ControlPlayerComponent* PlayerControls(entity::Character* character)
     return static_cast<components::ControlPlayerComponent*>(control);
 }
 
-// Switches the player's controls on or off. NOTE: the console also writes
-// the control component's byte +0x58 (0x0027C98C, input blocked), which the
-// port's component does not model.
+// Switches the player's controls on or off.
 void SetPlayerControlsEnabled(entity::Character* character, bool enabled)
 {
     if (entity::EntityComponent* controller = character->controller) {
         controller->SetOption(!enabled);
         controller->ResetState();
     }
-    if (components::ControlPlayerComponent* controls = PlayerControls(character))
+    if (components::ControlPlayerComponent* controls = PlayerControls(character)) {
         controls->EnableAllActions(enabled);
+        controls->SetInputEnabled(enabled);
+    }
 }
 
 // Hands the camera over without its active blend time getting in the way.

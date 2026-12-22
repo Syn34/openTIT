@@ -364,8 +364,8 @@ public:
     // follows the new one.
     void SetPropertyIndex(int32_t index);
 
-    // 0x11C index into the spline property table, -1 for none. NOTE: set
-    // by the level loader (not ported).
+    // 0x11C index into the spline property table, -1 for none. Set
+    // by SetPropertyIndex.
     int32_t m_propertyIndex = -1;
 };
 
@@ -385,7 +385,7 @@ struct ApeSplineProperty {
     // meaning unknown, makes a spline under a hidden spline count as visible.
     uint8_t flags = 0;
 };
-// The table (filled by the level loader, not ported).
+// The table (filled while the level loads).
 ApeTArray<ApeSplineProperty>& GetSplinePropertyTable();
 
 // The spline instance closest to `point` among those `filter` accepts (all

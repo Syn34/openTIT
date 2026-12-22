@@ -520,20 +520,15 @@ public:
 entity::EntityDef* CreateDragonBossDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                        const entity::EntityDefDesc& loader, const entity::EntityDef* parent);
 
-// Hooks into the (unported) dragon entity / projectile code.
+// Helpers of the dragon entity and projectile code.
 // Head target guide (a ScriptedObjectB193C8): shown flag (+0x1BC bit 7) and,
 // when `placement` is given, its anchor (+0x160).
 void DragonHeadTargetSet(entity::Entity* target, bool active, const ape::Matrix34* placement);
-// A body of the dragon (+0x3EC array) is switched off (its slot 76).
-void DragonBodyDisable(void* body);
 // Head entity (an actor): actor flag bit 30 (no interactions). Set while
 // the head's flame runs, cleared for the flame itself.
 void DragonHeadSetFlag30(entity::ActorEntity* head, bool on);
 // Head model virtual slot 32 (+0x80): plays a state.
 void DragonModelSetState(void* model, uint32_t state);
-// Sets a script variable of type 15 (its +0x14 field) to one of the
-// dragon's bodies. NOTE: the variable type is not modelled.
-void DragonSetScriptBodyVar(ape::ApeAnimScriptInstance* script, uint32_t var, void* body);
 // Sets an object variable of a script instance (reference counted).
 void DragonSetScriptObject(ape::ApeAnimScriptInstance* script, uint32_t var, ape::world::ApeObj* object);
 

@@ -1118,7 +1118,7 @@ void InventoryComponent::DropRemaining(bool fromDeathState)
     if (haveRange) {
         params.minCount = minCount;
         params.maxCount = maxCount;
-        const bool bonus = game::PlayerProfileRef{g_game->players[0].index}.HasAbility(1) || flag34_30;
+        const bool bonus = game::PlayerProfileRef{g_game->players[0].index}.HasAbility(1) || takedownBonus;
         params.scale = bonus ? g_inventoryCoinIncreaseDeathPercent.Get() : 1.0f;
     }
     ThrowCollectibles(params);

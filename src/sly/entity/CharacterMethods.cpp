@@ -5,6 +5,7 @@
 // component and the game world's profile records are reached through
 // CharacterHooks.h.
 #include "sly/entity/Character.h"
+#include "sly/entity/CharacterStateData.h"
 #include "sly/entity/PropObjectEntity.h"
 #include "sly/physics/PhysicsQuery.h"
 #include "sly/physics/PhysicsWorld.h"
@@ -12,6 +13,7 @@
 #include "sly/entity/ActorEntities.h"
 #include "sly/entity/PropEntities.h"
 #include "sly/entity/RopeEntity.h"
+#include "sly/game/GameMath.h"
 #include "sly/game/GameMessages.h"
 
 #include "ape/anim/ApeAnimScript.h"
@@ -400,9 +402,7 @@ void Character::FindAimUiObjects()
 // @func 0x0011FFF0 Character::UpdateTint
 void Character::UpdateTint(float t, bool force)
 {
-    // NOTE: the console reshapes `t` through an easing curve (0x004A8320)
-    // before blending; EaseTint stands for it.
-    const float blend = 1.0f - EaseTint(t);
+    const float blend = 1.0f - DampFactor(1.0f - objects::g_characterOutlineInterp.Get(), t);
     uint8_t color[4];
     for (int i = 0; i < 4; ++i) {
         const float from = ByteToUnit(tintColor[i]);
@@ -1218,7 +1218,8 @@ void Character::ApplyDamage(float amount, Entity* attacker, EntityHitRecord& hit
     auto* ai = static_cast<levels::ai::AIController*>(listener);
     if (ai && !ai->Slot24()) {
         // NOTE: the console leaves the kind argument unset.
-        ai->OnDamaged(amount, 0, reinterpret_cast<const levels::ai::AIDamageInfo*>(&hit));
+        const levels::ai::AIDamageInfo info = levels::ai::MakeDamageInfo(hit);
+        ai->OnDamaged(amount, 0, &info);
         return;
     }
     Entity* source = hit.source;
@@ -1761,7 +1762,7 @@ void Character::SetTransform(const ape::Matrix34& m)
 ape::Vec3 Character::GetAimPoint()
 {
     if (EntityGetState(this, 0) == 0 && EntityGetState(this, 1) == 6) {
-        if (const uint8_t* data = EntityStateData(this, 0)) {
+        if (const uint8_t* data = EntityStateData(this, 1)) {
             Entity* holder = *reinterpret_cast<Entity* const*>(data);
             if (holder && (holder->typeBits[0] & 0x1))
                 return holder->GetAimPoint();
@@ -1799,9 +1800,8 @@ ape::Vec3 Character::GetLocatorPosition(const ape::Matrix34* locator)
     ape::Vec3 at = LocalToWorld(locator ? *locator : transform, side.x + offset[0], side.y + up.y + offset[1],
                                 side.z + offset[2]);
     if (EntityGetState(this, 0) == 2 && EntityGetState(this, 1) == 3) {
-        // NOTE: the console reads the state block's base (+0x14) directly.
-        if (const uint8_t* data = EntityStateData(this, 0))
-            std::memcpy(&at.y, data + 0x48, sizeof(float));
+        if (const auto* data = reinterpret_cast<const charstate::HurtStateData*>(EntityStateData(this, 0)))
+            at.y = data->surfaceHeight;
     }
     return at;
 }
@@ -1816,8 +1816,8 @@ constexpr uint32_t kPart_HeldChild = 0x9714A378u;        // NOTE: name unknown
 void Character::HandleMessage(const EntityMessage& msg)
 {
     if (msg.id == kMsg_TakeHeld && EntityGetState(this, 0) == 0 && EntityGetState(this, 1) == 4) {
-        const uint8_t* data = EntityStateData(this, 0);
-        Entity* held = data ? *reinterpret_cast<Entity* const*>(data + 0x60) : nullptr;
+        const auto* data = reinterpret_cast<const charstate::TakedownData*>(EntityStateData(this, 1));
+        Entity* held = data ? data->target : nullptr;
         // NOTE: the console calls the listener without checking it.
         if (held && (held->typeBits[0] & 0x10) && held->listener && !ListenerIsHeavy(held->listener)) {
             levels::ai::SignalAIControllerOn(held);
@@ -2009,12 +2009,7 @@ void Character::SetPhysicsTarget(const ape::Vec3& point)
 namespace {
 // Layer 0 state data while a launch is pending. NOTE: field names from the
 // launch; the layout is the one of the character's movement states.
-struct LaunchStateData {
-    uint8_t field_00[0x30];
-    uint32_t flags;          // +0x30
-    uint8_t field_34[0x1C];
-    float timer;             // +0x50
-};
+using LaunchStateData = charstate::AirStateData;
 constexpr uint32_t kLaunch_Pending = 0x40000000u;
 } // namespace
 
@@ -2028,8 +2023,8 @@ void Character::Launch(const ape::Vec3& velocity)
         return;
     PhysicsCompSetTarget(physics, velocity);
     if (auto* data = reinterpret_cast<LaunchStateData*>(EntityStateData(this, 0))) {
-        data->timer = -1.0f;
-        data->flags |= kLaunch_Pending;
+        data->noAirControlTime = -1.0f;
+        data->moveFlags |= kLaunch_Pending;
     }
 }
 
@@ -2073,9 +2068,9 @@ void Character::ThrowTowards(const ape::Vec3& target)
     const float ballisticTime = objects::g_characterThrownBallisticTime.Get();
     if (ballisticTime > 0.0f) {
         if (auto* data = reinterpret_cast<LaunchStateData*>(EntityStateData(this, 0))) {
-            data->flags |= kLaunch_Pending;
-            data->timer = ballisticTime;
-            data->flags |= kLaunch_Ballistic | kLaunch_100;
+            data->moveFlags |= kLaunch_Pending;
+            data->noAirControlTime = ballisticTime;
+            data->moveFlags |= kLaunch_Ballistic | kLaunch_100;
         }
     }
     if (auto* layer1 = reinterpret_cast<uint32_t*>(EntityStateData(this, 1)))
@@ -2096,7 +2091,7 @@ void Character::EnterAirState()
     SetState(0, 1);
     SetState(1, 0);
     if (auto* data = reinterpret_cast<LaunchStateData*>(EntityStateData(this, 0)))
-        data->flags |= kLaunch_Ballistic;
+        data->moveFlags |= kLaunch_Ballistic;
 }
 
 namespace {
@@ -2106,13 +2101,7 @@ constexpr uint32_t kLaunch_Placed200000 = 0x00200000u;   // NOTE: meaning unknow
 constexpr uint32_t kLaunch_Placed400000 = 0x00400000u;   // NOTE: meaning unknown
 
 // Layer 1 data of the crawl state.
-struct CrawlStateData {
-    uint8_t field_00[0x18];
-    ape::world::ApeSplineInstance* spline;   // +0x18
-    float t;                                 // +0x1C spline parameter
-    uint8_t field_20[4];
-    uint32_t kindWord;                       // +0x24 kind in the top byte, bit 23 cleared on attaching
-};
+using CrawlStateData = charstate::CrawlData;
 
 } // namespace
 
@@ -2146,7 +2135,8 @@ void Character::SettleAfterTeleport()
             if (auto* data = reinterpret_cast<CrawlStateData*>(EntityStateData(this, 1))) {
                 data->spline = spline;
                 data->t = t;
-                data->kindWord = (data->kindWord & 0x007FFFFFu) | (uint32_t(spline->GetKind()) << 24);
+                data->mode = uint8_t(spline->GetKind());
+                data->flags &= uint8_t(~charstate::kCrawl_EntryClip);
             }
             return;
         }
@@ -2155,7 +2145,7 @@ void Character::SettleAfterTeleport()
     SetState(0, 1);
     SetState(1, 0);
     if (auto* data = reinterpret_cast<LaunchStateData*>(EntityStateData(this, 0)))
-        data->flags |= kLaunch_Placed200000 | kLaunch_Placed400000;
+        data->moveFlags |= kLaunch_Placed200000 | kLaunch_Placed400000;
 }
 
 namespace {
@@ -2164,15 +2154,7 @@ namespace {
 constexpr uint32_t kSettleKindGroups[2] = {0x0000F44Cu, 0x00000BB0u};
 constexpr uint32_t kControl_Crawl = 0x00010000u;
 // Layer 1 data of the spline-riding state (state 2).
-struct SplineRideStateData {
-    uint8_t field_00[0x30];
-    ape::Vec3 velocity;                      // +0x30 cleared on attaching
-    uint8_t field_40[0x20];
-    ape::world::ApeSplineInstance* spline;   // +0x60
-    uint8_t field_64[4];
-    float t;                                 // +0x68 spline parameter
-    uint32_t field_6C;                       // +0x6C cleared on attaching
-};
+using SplineRideStateData = charstate::ApproachData;
 } // namespace
 
 // @func 0x0012C968 Character::SettleAfterMove
@@ -2214,7 +2196,8 @@ void Character::SettleAfterMove(float radius, uint32_t controlMask)
             if (auto* data = reinterpret_cast<CrawlStateData*>(EntityStateData(this, 1))) {
                 data->spline = spline;
                 data->t = t;
-                data->kindWord = (data->kindWord & 0x007FFFFFu) | (uint32_t(spline->GetKind()) << 24);
+                data->mode = uint8_t(spline->GetKind());
+                data->flags &= uint8_t(~charstate::kCrawl_EntryClip);
             }
             return;
         }
@@ -2249,7 +2232,7 @@ void Character::SettleAfterMove(float radius, uint32_t controlMask)
             const int kind = spline->GetKind();
             data->spline = spline;
             data->t = (kind == 3 || kind == 8 || kind == 11) ? 0.0f : t;
-            data->field_6C = 0;
+            data->duration = 0.0f;
             data->velocity = {0.0f, 0.0f, 0.0f, 0.0f};
         }
         return;
@@ -2460,7 +2443,7 @@ bool Character::CanToggleDisguise()
     }
     case kMove_Track: {
         const auto* data = reinterpret_cast<const LaunchStateData*>(EntityStateData(this, 0));
-        if ((data && (data->flags & kTrack_Busy)) || GetState(1) > 1)
+        if ((data && (data->moveFlags & kTrack_Busy)) || GetState(1) > 1)
             return false;
         if (classBits & kClass_Disguised) {
             // A disguised player only where the job's disguise allows it.
@@ -2890,8 +2873,8 @@ void EntityApplyAttachments(Entity* entity, EntityAttachmentList* attachments);
 namespace {
 
 // Layer 0 state 5 (the animated character swap) keeps its request here.
-// NOTE: the state itself is not ported; the layout is the console's
-// (+0x30..+0x40 of the 0x80 bytes of state data).
+// The layout is the console's (+0x30..+0x40 of the 0x80 bytes of state
+// data).
 struct SwapStateData {
     uint8_t field_00[0x30];
     EntityDef* newDef;       // +0x30

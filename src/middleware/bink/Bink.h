@@ -49,6 +49,9 @@ struct FramePlanes {
     const Plane* a = nullptr;  // null without an alpha plane
 };
 
+// One pixel of a picture (video range YCbCr, BT.601) as red, green, blue.
+void PixelToRgb(int y, int u, int v, uint8_t rgb[3]);
+
 // Where decoded sound goes: the console's "sound system". The game (or platform layer)
 // installs one with SetSoundSystem; without one, sound is decoded and dropped.
 class SoundOutput {
@@ -176,5 +179,7 @@ uint32_t AudioDecodeBufferSize(uint32_t sampleRate, uint32_t channels);
 
 // Registers the Bink decoder as the game's movie decoder (ape::SetMovieDecoderFactory).
 void InstallMovieDecoder();
+// Registers what draws the movie frames (ape::SetMovieFramePresenter, BinkPresenter.cpp).
+void InstallMoviePresenter();
 
 }  // namespace bink

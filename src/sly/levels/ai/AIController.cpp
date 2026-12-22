@@ -1,5 +1,6 @@
 // openTIT - Level AI controller base class and AI manager.
 #include "sly/levels/ai/AIController.h"
+#include "sly/entity/EntityHits.h"
 #include "sly/physics/PhysicsQuery.h"
 
 #include "ape/anim/ApeAnimClip.h"
@@ -29,6 +30,33 @@
 namespace sly {
 namespace levels {
 namespace ai {
+
+AIDamageInfo MakeDamageInfo(const entity::EntityHitRecord& hit)
+{
+    AIDamageInfo info;
+    info.source = hit.source;
+    info.reaction = hit.reaction;
+    info.field_0C = hit.damageBits;
+    info.flags = hit.flags;
+    info.position = hit.vec10;
+    switch (hit.Category()) {
+    case 0:
+        info.direction = {hit.data.collision.normalX, hit.data.collision.normalUp, hit.data.collision.normalZ, 0.0f};
+        break;
+    case 1:
+        info.direction = hit.data.impact.direction;
+        info.field_48 = int32_t(hit.data.impact.flags_48);
+        info.attack = hit.data.impact.linked;
+        break;
+    case 4:
+        info.direction = hit.data.projectile.direction;
+        info.knockdown = hit.data.projectile.flag3C;
+        break;
+    default:
+        break;
+    }
+    return info;
+}
 
 namespace {
 

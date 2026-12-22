@@ -483,7 +483,7 @@ public:
     // The watcher list, created empty on first use.
     ape::ApeTArray<void*>& Watchers();
 
-    // Slots whose callers are not ported; named by their slot number.
+    // Slots named by their number.
     // NOTE: meanings unknown. Trigger classes reuse slots 71-73 for their
     // occupant callbacks.
     // Slot 9: state machine messages (enter/exit/update of each layer's

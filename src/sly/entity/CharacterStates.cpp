@@ -2,6 +2,7 @@
 // tracks, the costume state), the timed fade and the queued scripts
 // (0x00129000-0x0013C000; see Character.h).
 #include "sly/entity/Character.h"
+#include "sly/entity/CharacterStateData.h"
 
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/math/ApeMatrixOps.h"
@@ -66,26 +67,10 @@ constexpr float kRailTolerance = 1e-5f;
 constexpr uint32_t kScriptState_End = 0x00010CBBu;   // "End"
 
 // Layer 0 data of the rail state.
-struct RailStateData {
-    uint8_t field_00[0x10];
-    ape::Vec3 position;                         // +0x10 where the character stood on the rail
-    ape::Vec3 offset;                           // +0x20 from the spline point to the character
-    ape::world::ApeSplineInstance* spline;      // +0x30
-    uint32_t field_34;
-    float t;                                    // +0x38 spline parameter
-    uint8_t field_3C[0x18];
-    uint8_t kind;                               // +0x54 kind of the rail
-};
+using RailStateData = charstate::AttachSplineData;
 
 // Layer 1 data of the track state.
-struct TrackStateData {
-    uint8_t field_00[0x10];
-    ape::Quat orientation;                      // +0x10
-    uint8_t field_20[0x40];
-    ape::world::ApeSplineInstance* spline;      // +0x60
-    uint32_t field_64;
-    float t;                                    // +0x68
-};
+using TrackStateData = charstate::ApproachData;
 
 template <class T>
 const T* StateDataAs(Character* character, int layer)
@@ -120,7 +105,7 @@ ape::world::ApeSplineInstance* Character::AttachedSpline(float* t, ape::Matrix34
         if (frame)
             *frame = transform;
         if (kind)
-            *kind = rail->kind;
+            *kind = rail->jumpKind;
         return rail->spline;
     }
     if (state0 != kState0_Track || EntityGetState(this, 1) != kState1_OnTrack)
@@ -131,7 +116,7 @@ ape::world::ApeSplineInstance* Character::AttachedSpline(float* t, ape::Matrix34
     if (t)
         *t = track->t;
     if (frame)
-        ape::Matrix34FromQuat(*frame, track->orientation, ape::Vec3{0.0f, 0.0f, 0.0f, 0.0f});
+        ape::Matrix34FromQuat(*frame, track->rotation, ape::Vec3{0.0f, 0.0f, 0.0f, 0.0f});
     if (kind)
         *kind = track->spline ? track->spline->GetKind() : 0;
     return track->spline;

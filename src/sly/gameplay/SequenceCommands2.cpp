@@ -115,14 +115,12 @@ void CopyKey(char* dst, size_t size, const char* src)
 
 } // namespace
 
-// The bindings go through ApplyScriptBindings (0x0049FCC0). NOTE: the
-// console passes the source script instance in `param`; the port's command
-// keeps it as a plain word, so `var` bindings have no source here.
+// The bindings go through ApplyScriptBindings (0x0049FCC0); `source` is the
+// script the variable bindings read from.
 void AnimScriptBindVariables(ape::ApeAnimScriptInstance* instance, const std::vector<AnimScriptBinding>& bindings,
-                             uint32_t param, bool flag, bool flagB)
+                             ape::ApeAnimScriptInstance* source, bool flag, bool flagB)
 {
-    (void)param;
-    ApplyScriptBindings(instance, bindings.data(), bindings.size(), nullptr, flag, flagB);
+    ApplyScriptBindings(instance, bindings.data(), bindings.size(), source, flag, flagB);
 }
 
 // ---------------------------------------------------------------------------
@@ -739,8 +737,8 @@ bool SeqPlayClipCommand::Update(float /*dt*/)
 // @func 0x00433120 SeqAnimScriptCommand::SeqAnimScriptCommand
 SeqAnimScriptCommand::SeqAnimScriptCommand(const std::vector<AnimScriptBinding>& bindings,
                                            uint32_t scriptHash, uint32_t libraryHash,
-                                           bool blocking, uint32_t param, bool flag)
-    : SequenceCommand(blocking), m_bindings(bindings), m_param(param), m_scriptHash(scriptHash),
+                                           bool blocking, ape::ApeAnimScriptInstance* source, bool flag)
+    : SequenceCommand(blocking), m_bindings(bindings), m_source(source), m_scriptHash(scriptHash),
       m_libraryHash(libraryHash), m_flag(flag)
 {
 }
@@ -756,7 +754,7 @@ void SeqAnimScriptCommand::Execute()
         ape::ApeAnimScriptLibrary::FindScriptAnywhere(m_scriptHash, m_libraryHash, true);
     if (script != nullptr) {
         m_instance = new ape::ApeAnimScriptInstance(script);
-        AnimScriptBindVariables(m_instance, m_bindings, m_param, true, m_flag);
+        AnimScriptBindVariables(m_instance, m_bindings, m_source, true, m_flag);
         // Scripts nobody waits for are dropped as soon as they finish.
         m_instance->SetRemoveWhenFinished(!IsBlocking());
         ape::ApeAnimScriptInstance::Register(m_instance);

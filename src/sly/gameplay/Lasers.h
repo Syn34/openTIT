@@ -299,7 +299,7 @@ void AssociateLaserGroup(ape::setting::Setting* setting, const char* objectName,
 void AssociateLaser(ape::setting::Setting* setting, const char* objectName, bool reload);
 void AssociateLaserField(ape::setting::Setting* setting, const char* objectName, bool reload);
 
-// Hooks into modules that are not ported yet.
+// Hooks into other modules.
 // Phantom of a laser field (+0x148 / +0x14C): its slot 76 switches it.
 void LaserPhantomSetEnabled(void* phantom, bool enabled);
 // The world draw list the fields draw into (game world +0x1285E4, +0x0C).

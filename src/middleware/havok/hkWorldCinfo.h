@@ -46,8 +46,8 @@ struct WorldCinfo {
     Vector4 m_gravity{0.0f, -9.8f, 0.0f, 0.0f};        // +0x10
     std::int32_t m_broadPhaseQuerySize = 1024;          // +0x20
     float m_contactRestingVelocity = 1.0f;              // +0x24
-    std::uint8_t m_broadPhaseBorderBehaviour = 0;       // +0x28
-    bool m_mtPostponeAndSortBroadPhaseBorderCallbacks = false;           // +0x29
+    std::uint8_t m_broadPhaseBorderBehaviour = 0;       // +0x29 (+0x28: the kind of broad phase)
+    bool m_mtPostponeAndSortBroadPhaseBorderCallbacks = false;           // +0x2A
     Vector4 m_broadPhaseWorldAabbMin{-500.0f, -500.0f, -500.0f, 0.0f};   // +0x30
     Vector4 m_broadPhaseWorldAabbMax{500.0f, 500.0f, 500.0f, 0.0f};      // +0x40
     float m_collisionTolerance = 0.1f;                  // +0x50

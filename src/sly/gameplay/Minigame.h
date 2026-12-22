@@ -21,8 +21,8 @@ namespace gameplay {
 
 // Base of every minigame (vtable 0x00B21AA0; constructor 0x0047C5D8 builds
 // a state machine of four layers with 0x100 bytes of state data each).
-// Slots 10-21 are the minigame interface; their names are guesses where the
-// callers are not ported.
+// Slots 10-21 are the minigame interface; some of their names are
+// guesses.
 class Minigame : public StateMachine {
 public:
     Minigame() : StateMachine(4, 0x100, 0) {}

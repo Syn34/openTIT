@@ -71,8 +71,12 @@ enum class ShapeKind : uint8_t {
     // `radius` around the y axis between y = -halfExtents.y and +halfExtents.y
     // (hkpCylinderShape; MakeCylinder places one between any two points).
     Cylinder,
-    // A convex hull (`hull`; hkpConvexVerticesShape).
+    // A convex hull (`hull`; hkpConvexVerticesShape), rounded outwards by
+    // `radius`.
     ConvexHull,
+    // Several of the shapes above, each with its own `offset` (`compound`;
+    // hkpListShape, hkpConvexListShape, hkpStaticCompoundShape, ...).
+    Compound,
 };
 
 // A convex hull in the shape's local space: its corners, the outward face
@@ -186,6 +190,8 @@ private:
     std::vector<uint32_t> m_order;
 };
 
+struct CompoundShape;
+
 // A collision shape in the local space of its owner. `offset` places the
 // shape (hkpTransformShape / hkpConvexTranslateShape on the console);
 // `hasOffset` is false for shapes centred on the owner's origin.
@@ -196,6 +202,7 @@ struct Shape {
     bool hasOffset = false;
     std::shared_ptr<const TriangleMesh> mesh;   // ShapeKind::Mesh only
     std::shared_ptr<const ConvexHull> hull;     // ShapeKind::ConvexHull only
+    std::shared_ptr<const CompoundShape> compound;   // ShapeKind::Compound only
     ape::Matrix34 offset{ { 1.0f, 0.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f, 0.0f },
                           { 0.0f, 0.0f, 1.0f, 0.0f }, { 0.0f, 0.0f, 0.0f, 0.0f } };
 
@@ -203,18 +210,48 @@ struct Shape {
     static Shape MakeBox(const ape::Vec3& halfExtents);
     // A capsule of `radius` around the segment from `a` to `b` (local space).
     static Shape MakeCapsule(const ape::Vec3& a, const ape::Vec3& b, float radius);
-    // A static mesh shape (none for an empty mesh).
+    // A static mesh shape (none for an empty mesh). Its triangles may be given a
+    // thickness with `radius`.
     static Shape MakeMesh(std::shared_ptr<const TriangleMesh> mesh);
     // A cylinder of `radius` whose axis runs from `a` to `b` (local space).
     static Shape MakeCylinder(const ape::Vec3& a, const ape::Vec3& b, float radius);
     // A convex hull shape (none for a hull without triangles).
     static Shape MakeConvexHull(std::shared_ptr<const ConvexHull> hull);
+    // All of `parts` together: those of compounds among them one by one, empty
+    // ones left out. A single part is handed back as it is; none: no shape.
+    static Shape MakeCompound(const std::vector<Shape>& parts);
+    // This shape moved along with `frame`.
+    Shape PlacedBy(const ape::Matrix34& frame) const;
+    // Whether it is a mesh or has one among its parts.
+    bool HasMesh() const;
     // Bounds of the shape placed at `frame` (the owner's world transform).
     ape::Aabb WorldBounds(const ape::Matrix34& frame) const;
     // Bounds in the owner's local space.
     ape::Aabb LocalBounds() const;
     // Radius of a sphere around the owner's origin enclosing the shape.
     float BoundingRadius() const;
+};
+
+// The parts of a compound shape; none of them is a compound itself.
+struct CompoundShape {
+    std::vector<Shape> parts;
+    std::vector<ape::Aabb> boxes;   // of the parts, in the compound's space
+    // The convex parts as the contacts use them; null for meshes.
+    std::vector<std::shared_ptr<const hk::ConvexShape>> contactShapes;
+    ape::Aabb bounds{};
+    float radius = 0.0f;   // of a sphere around the origin that encloses all parts
+
+    // Calls `visit(index)` for the parts whose boxes meet `box`, until it answers false.
+    template <class Visit>
+    void ForEachNear(const ape::Aabb& box, Visit&& visit) const
+    {
+        for (size_t i = 0; i < parts.size(); ++i) {
+            const ape::Aabb& b = boxes[i];
+            if (b.min.x <= box.max.x && b.max.x >= box.min.x && b.min.y <= box.max.y && b.max.y >= box.min.y
+                && b.min.z <= box.max.z && b.max.z >= box.min.z && !visit(i))
+                return;
+        }
+    }
 };
 
 // -- small matrix helpers (row vectors, see ApeMatrixOps.h) -----------------
@@ -1060,6 +1097,8 @@ private:
 // created on first use and lives until DestroyWorld (level teardown).
 World* CurrentWorld();
 World& EnsureWorld();
+// The same, with these settings for a new one.
+World& EnsureWorld(const hk::WorldCinfo& info);
 void DestroyWorld();
 
 // Shape tests used by the world and the hook layers.

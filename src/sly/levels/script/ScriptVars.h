@@ -24,7 +24,7 @@ class WorldObject;
 class Spawner;
 class SpawnGroup;
 // Laser objects of the level's laser manager (0x00F657FC, records of 0x150,
-// 0x170 and 0x70 bytes). NOTE: not ported yet; only pointers are held here.
+// 0x170 and 0x70 bytes). Only pointers are held here.
 struct Laser;
 struct LaserField;
 struct LaserGroup;

@@ -31,10 +31,12 @@ hk::Transform ToHk(const ape::Matrix34& frame)
 // A ConvexHull as the hull shape the search walks; it keeps its own transposed copy of the corners.
 class HullShape final : public hk::ConvexVerticesShape {
 public:
-    HullShape(const ConvexHull& hull, float rounding) : hk::ConvexVerticesShape(rounding)
+    // With `isInner` the hull is the inner one already, and its faces lie further out by the rounding.
+    HullShape(const ConvexHull& hull, float rounding, bool isInner) : hk::ConvexVerticesShape(rounding)
     {
         const int count = int(hull.vertices.size());
-        const std::vector<ape::Vec3> corners = rounding > 0.0f ? InnerCorners(hull, rounding) : hull.vertices;
+        const std::vector<ape::Vec3> corners =
+            rounding > 0.0f && !isInner ? InnerCorners(hull, rounding) : hull.vertices;
         m_blocks.resize(std::size_t(count + 3) / 4);
         for (int lane = 0; lane < int(m_blocks.size()) * 4; ++lane) {
             const ape::Vec3& corner = corners[std::size_t(std::min(lane, count - 1))];   // the last one fills up
@@ -49,7 +51,7 @@ public:
         m_aabbCenter = (ToHk(hull.bounds.min) + ToHk(hull.bounds.max)) * 0.5f;
         m_aabbHalfExtents = (ToHk(hull.bounds.max) - ToHk(hull.bounds.min)) * 0.5f;
         for (float* extent : { &m_aabbHalfExtents.x, &m_aabbHalfExtents.y, &m_aabbHalfExtents.z })
-            *extent = std::max(*extent - rounding, 0.0f);
+            *extent = std::max(*extent - (isInner ? 0.0f : rounding), 0.0f);
     }
     int calcSizeForSpu(const hk::CalcSizeForSpuInput&, int) const override { return -1; }
     int getNumCollisionSpheres() const override { return m_numVertices; }
@@ -130,10 +132,11 @@ bool ClosestOfConvexPair(const hk::ConvexShape& a, const hk::Transform& frameA, 
 
 // The triangles whose boxes meet `reach` (in the mesh's space).
 template <class Visit>
-void ForEachTriangleIn(const TriangleMesh& mesh, const hk::Aabb& reach, Visit&& visit)
+void ForEachTriangleIn(const TriangleMesh& mesh, float thickness, const hk::Aabb& reach, Visit&& visit)
 {
     hk::TriangleShape triangle;
     triangle.m_type = hk::kShapeTypeTriangle;
+    triangle.m_radius = thickness;
     mesh.ForEachNear({ FromHk(reach.min), FromHk(reach.max) }, [&](std::size_t i) {
         ape::Vec3 corners[3];
         mesh.Corners(i, corners[0], corners[1], corners[2]);
@@ -165,9 +168,9 @@ void AgainstMesh(const Shape& convex, const ape::Matrix34& owner, const Shape& m
     hk::Transform shapeInMesh;
     shapeInMesh.setMulInverseMul(meshFrame, frame);
     hk::Aabb reach;
-    shape->getAabb(shapeInMesh, maxDistance, reach);
+    shape->getAabb(shapeInMesh, maxDistance + meshShape.radius, reach);
 
-    ForEachTriangleIn(*mesh, reach, [&](const hk::TriangleShape& triangle, uint32_t key) {
+    ForEachTriangleIn(*mesh, meshShape.radius, reach, [&](const hk::TriangleShape& triangle, uint32_t key) {
         ClosestPoint point;
         if (!ClosestOfConvexPair(*shape, frame, triangle, meshFrame, maxDistance, point))
             return;
@@ -177,6 +180,28 @@ void AgainstMesh(const Shape& convex, const ape::Matrix34& owner, const Shape& m
 }
 
 } // namespace
+
+void ForEachPairOfParts(const Shape& a, const ape::Matrix34& frameA, const Shape& b, const ape::Matrix34& frameB,
+                        float reach, const PartPairVisit& visit)
+{
+    const auto forEachPart = [](const Shape& shape, const ape::Matrix34& owner, const auto& visitPart) {
+        if (shape.kind != ShapeKind::Compound)
+            return visitPart(shape, owner, shape.WorldBounds(owner));
+        if (!shape.compound)
+            return;
+        const ape::Matrix34 frame = WorldFrame(shape, owner);
+        for (const Shape& part : shape.compound->parts)
+            visitPart(part, frame, part.WorldBounds(frame));
+    };
+    forEachPart(a, frameA, [&](const Shape& partA, const ape::Matrix34& placedA, const ape::Aabb& boxA) {
+        forEachPart(b, frameB, [&](const Shape& partB, const ape::Matrix34& placedB, const ape::Aabb& boxB) {
+            if (boxA.min.x - reach <= boxB.max.x && boxA.max.x + reach >= boxB.min.x
+                && boxA.min.y - reach <= boxB.max.y && boxA.max.y + reach >= boxB.min.y
+                && boxA.min.z - reach <= boxB.max.z && boxA.max.z + reach >= boxB.min.z)
+                visit(partA, placedA, partB, placedB);
+        });
+    });
+}
 
 ape::Matrix34 WorldFrame(const Shape& shape, const ape::Matrix34& owner)
 {
@@ -204,9 +229,11 @@ std::unique_ptr<hk::ConvexShape> MakeConvexShape(const Shape& shape, float maxRo
     case ShapeKind::ConvexHull: {
         if (!shape.hull || shape.hull->vertices.empty())
             return nullptr;
+        if (shape.radius > 0.0f)
+            return std::make_unique<HullShape>(*shape.hull, shape.radius, true);
         const ape::Vec3 &low = shape.hull->bounds.min, &high = shape.hull->bounds.max;
         const float r = roundingOf(0.5f * std::min({ high.x - low.x, high.y - low.y, high.z - low.z }));
-        return std::make_unique<HullShape>(*shape.hull, r);
+        return std::make_unique<HullShape>(*shape.hull, r, false);
     }
     default: return nullptr;
     }
@@ -215,6 +242,14 @@ std::unique_ptr<hk::ConvexShape> MakeConvexShape(const Shape& shape, float maxRo
 void ForEachClosestPoint(const Shape& a, const ape::Matrix34& frameA, const Shape& b, const ape::Matrix34& frameB,
                          float maxDistance, const std::function<void(const ClosestPoint& point)>& report)
 {
+    if (a.kind == ShapeKind::Compound || b.kind == ShapeKind::Compound) {
+        ForEachPairOfParts(a, frameA, b, frameB, maxDistance,
+                           [&](const Shape& partA, const ape::Matrix34& placedA, const Shape& partB,
+                               const ape::Matrix34& placedB) {
+                               ForEachClosestPoint(partA, placedA, partB, placedB, maxDistance, report);
+                           });
+        return;
+    }
     if (b.kind == ShapeKind::Mesh) {
         AgainstMesh(a, frameA, b, frameB, maxDistance, report);
         return;
@@ -334,11 +369,52 @@ bool FindConvexImpact(ConvexAdvance& pair, const ImpactSettings& settings, float
     return true;
 }
 
+// The box around all places a shape gets to.
+ape::Aabb WayOf(const Shape& shape, const ShapeSweep& sweep)
+{
+    const ape::Aabb a = shape.WorldBounds(sweep.frameAt(0.0f)), b = shape.WorldBounds(sweep.frameAt(1.0f));
+    const float t = sweep.turn;
+    return { { std::min(a.min.x, b.min.x) - t, std::min(a.min.y, b.min.y) - t, std::min(a.min.z, b.min.z) - t, 0.0f },
+             { std::max(a.max.x, b.max.x) + t, std::max(a.max.y, b.max.y) + t, std::max(a.max.z, b.max.z) + t, 0.0f } };
+}
+
+bool Meet(const ape::Aabb& a, const ape::Aabb& b, float reach)
+{
+    return a.min.x - reach <= b.max.x && a.max.x + reach >= b.min.x && a.min.y - reach <= b.max.y
+        && a.max.y + reach >= b.min.y && a.min.z - reach <= b.max.z && a.max.z + reach >= b.min.z;
+}
+
 } // namespace
 
 bool FindImpact(const Shape& a, const ShapeSweep& sweepA, const Shape& b, const ShapeSweep& sweepB,
                 const ImpactSettings& settings, ShapeImpact& out)
 {
+    if (a.kind == ShapeKind::Compound || b.kind == ShapeKind::Compound) {
+        // The first impact of any two parts, which move with their owners.
+        const bool splitA = a.kind == ShapeKind::Compound;
+        const Shape& whole = splitA ? a : b;
+        if (!whole.compound)
+            return false;
+        const ShapeSweep& sweep = splitA ? sweepA : sweepB;
+        ShapeSweep sweepOfParts = sweep;
+        if (whole.hasOffset)
+            sweepOfParts.frameAt = [&](float fraction) { return WorldFrame(whole, sweep.frameAt(fraction)); };
+        const ape::Aabb wayA = WayOf(a, sweepA), wayB = WayOf(b, sweepB);
+        bool found = false;
+        for (const Shape& part : whole.compound->parts) {
+            const ape::Aabb way = WayOf(part, sweepOfParts);
+            if (!Meet(way, splitA ? wayB : wayA, settings.accuracy))
+                continue;
+            ShapeImpact impact;
+            if (!(splitA ? FindImpact(part, sweepOfParts, b, sweepB, settings, impact)
+                         : FindImpact(a, sweepA, part, sweepOfParts, settings, impact))
+                || (found && impact.fraction >= out.fraction))
+                continue;
+            out = impact;
+            found = true;
+        }
+        return found;
+    }
     if (a.kind == ShapeKind::Mesh) {
         if (b.kind == ShapeKind::Mesh || !FindImpact(b, sweepB, a, sweepA, settings, out))
             return false;
@@ -368,7 +444,7 @@ bool FindImpact(const Shape& a, const ShapeSweep& sweepA, const Shape& b, const 
         inMesh.setMulInverseMul(ToHk(WorldFrame(b, sweepB.frameAt(fraction))),
                                 ToHk(WorldFrame(a, sweepA.frameAt(fraction))));
         hk::Aabb box;
-        shapeA->getAabb(inMesh, sweepA.turn + sweepB.turn + settings.accuracy, box);
+        shapeA->getAabb(inMesh, sweepA.turn + sweepB.turn + settings.accuracy + b.radius, box);
         if (fraction == 0.0f) {
             reach = box;
             continue;
@@ -379,7 +455,7 @@ bool FindImpact(const Shape& a, const ShapeSweep& sweepA, const Shape& b, const 
                       std::max(reach.max.z, box.max.z), 0.0f };
     }
     bool found = false;
-    ForEachTriangleIn(*b.mesh, reach, [&](const hk::TriangleShape& triangle, uint32_t key) {
+    ForEachTriangleIn(*b.mesh, b.radius, reach, [&](const hk::TriangleShape& triangle, uint32_t key) {
         ConvexAdvance pair(*shapeA, a, sweepA, triangle, b, sweepB, settings.accuracy);
         ShapeImpact impact;
         if (!FindConvexImpact(pair, settings, found ? out.fraction : 1.0f, impact)

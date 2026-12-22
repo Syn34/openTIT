@@ -8,6 +8,7 @@
 #include "middleware/havok/hkConstraintDataLayouts.h"
 #include "middleware/havok/hkConstraintJacobians.h"
 #include "middleware/havok/hkConstraintMotors.h"
+#include "middleware/havok/hkParametricCurve.h"
 
 namespace sly {
 namespace physics {
@@ -328,6 +329,74 @@ void LimitedHingeConstraint::AddRows(const hk::solver::SchemaBuildInfo& info, hk
     atoms.angMotor.motor = &motor;
     AddSoftenedRows(data, Strength(), info, SolverRuntime(), stream);
     atoms.angMotor.motor = nullptr;   // not the data's to release
+}
+
+DataConstraint::DataConstraint(Body* a, Body* b, const hk::constraint::ConstraintDataBase* data,
+                               std::unique_ptr<hk::LinearParametricCurve> path)
+    : Constraint(a, b), m_data(data), m_path(std::move(path))
+{
+}
+
+DataConstraint::~DataConstraint() { m_data->removeReference(); }
+
+void DataConstraint::Solve(float dt)
+{
+    using Type = hk::constraint::ConstraintDataBase::Type;
+    const auto solveAt = [&](const hk::Vector4& a, const hk::Vector4& b) {
+        BallSocketConstraint pivots(BodyA(), { a.x, a.y, a.z, 0.0f }, BodyB(), { b.x, b.y, b.z, 0.0f });
+        pivots.SetStrength(Strength());
+        pivots.Solve(dt);
+    };
+    const auto solveAtFrames = [&](const hk::constraint::SetLocalTransformsAtom& frames) {
+        solveAt(frames.transformA.translation, frames.transformB.translation);
+    };
+    switch (m_data->getType()) {
+    case Type::BallAndSocket: {
+        const auto& pivots = static_cast<const hk::constraint::BallAndSocketData&>(*m_data).m_atoms.pivots;
+        return solveAt(pivots.translationA, pivots.translationB);
+    }
+    case Type::Hinge: return solveAtFrames(static_cast<const hk::constraint::HingeData&>(*m_data).m_atoms.transforms);
+    case Type::LimitedHinge:
+        return solveAtFrames(static_cast<const hk::constraint::LimitedHingeData&>(*m_data).m_atoms.transforms);
+    case Type::Ragdoll:
+        return solveAtFrames(static_cast<const hk::constraint::RagdollData&>(*m_data).m_atoms.transforms);
+    default: return;
+    }
+}
+
+void DataConstraint::AddRows(const hk::solver::SchemaBuildInfo& info, hk::solver::SchemaStream& stream)
+{
+    using Type = hk::constraint::ConstraintDataBase::Type;
+    if (m_data->getType() == Type::PointToPath) {
+        if (m_path)
+            hk::solver::buildPointToPathJacobian(static_cast<const hk::constraint::PointToPathData&>(*m_data), *m_path,
+                                                 info, *static_cast<hk::solver::PointToPathRuntime*>(SolverRuntime()),
+                                                 stream);
+        return;
+    }
+    if (m_data->getType() == Type::Generic) {
+        // The commands keep their angles in the data, which is this constraint's alone.
+        auto& data = const_cast<hk::constraint::GenericConstraintData&>(
+            static_cast<const hk::constraint::GenericConstraintData&>(*m_data));
+        hk::solver::buildGenericJacobian(data, info, SolverRuntime(), stream);
+        return;
+    }
+    if (m_data->getType() == Type::Breakable)
+        BreakIfOverloaded(static_cast<const hk::constraint::BreakableData&>(*m_data));
+    AddSoftenedRows(*m_data, Strength(), info, SolverRuntime(), stream);
+}
+
+// NOTE: the console looks right after the solver (hk::solver::checkBreakableResults), tells listeners, which the game
+// has none of, and may give the bodies part of their velocities back; here the joint lets go one step later.
+void DataConstraint::BreakIfOverloaded(const hk::constraint::BreakableData& data)
+{
+    auto* const results = static_cast<hk::solver::SolverResult*>(SolverRuntime());
+    auto& own = *reinterpret_cast<hk::solver::BreakableRuntime*>(static_cast<unsigned char*>(SolverRuntime())
+                                                                 + data.m_childRuntimeSize);
+    float impulseSquared = 0.0f;
+    for (int i = 0; i < data.m_childNumSolverResults; ++i)
+        impulseSquared += results[i].impulseApplied * results[i].impulseApplied;
+    own.isBroken = own.isBroken || impulseSquared > data.m_solverResultLimit * data.m_solverResultLimit;
 }
 
 // The link waits in the world's queue while the world is locked.

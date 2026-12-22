@@ -213,7 +213,7 @@ struct RPlaySndSFXRuntime { void* soundName = nullptr; };
 struct RPlayDirScriptRuntime { void* script = nullptr; };
 struct RStartMeleeAttackRuntime { uint32_t boneHash = 0; };
 struct REndMeleeAttackRuntime { uint32_t boneHash = 0; };
-struct RFireProjectileRuntime { uint32_t field_00 = 0; };   // NOTE: set up by Link (not ported)
+struct RFireProjectileRuntime { uint32_t field_00 = 0; };   // set up by Link
 struct RFireWeaponRuntime { bool firing = false; };          // NOTE: name guessed
 
 // Takes the next entry of the list as a runtime entry. Only the low state

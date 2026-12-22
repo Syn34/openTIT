@@ -15,6 +15,7 @@
 #include "ape/world/ApeInstances.h"
 #include "ape/world/ApeScene.h"
 #include "ape/world/ApeSceneSetup.h"
+#include "ape/world/ApeVisibility.h"
 #include "ape/world/ApeDefTypes.h"
 #include "ape/world/ApeWorldHooks.h"
 #include "ape/core/ApeSystem.h"
@@ -133,10 +134,6 @@ constexpr uint32_t kGodRaysTagSet = 0x368DCBE5u;
 
 constexpr float kByteToUnit = 1.0f / 255.0f;
 constexpr float kDegToRad = 0.0174532924f;
-
-// Region mask of the god ray sun object (console 0x01194554). NOTE: the
-// reader is not identified.
-uint32_t g_sunRegionMask = 0;
 
 // The six colours the level look object may override (engine configuration
 // +0x0E0..+0x13C; defaults set on every level start). NOTE: their reader is
@@ -438,7 +435,7 @@ void ApplyGodRaysObject(world::ApeGeomInstance& object, int set, agl::AglGodRays
     rays.sun[2] = position.z;
     rays.sun[3] = object.GetDef()->GetSphere().w;
     object.UpdateWorld(false, false);
-    g_sunRegionMask = object.m_regionMask;
+    world::SetGodRayRegions(object.m_regionMask);
 }
 
 // @func 0x004F05A8 LevelWorld::CreateLevelObjects

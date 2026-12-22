@@ -42,6 +42,12 @@ public:
     LinearParametricCurve* clone() const;
     static void destroyAndFree(LinearParametricCurve* curve);
 
+    void setSmoothing(float smoothingFactor, const Vector4& dirNotParallelToTangent)
+    {
+        m_smoothingFactor = smoothingFactor;
+        m_dirNotParallelToTangentAlongWholePath = dirNotParallelToTangent;
+    }
+    int numPoints() const { return m_points.size(); }
     void setClosedLoop(bool closed) { m_closedLoop = closed; }
     bool isClosedLoop() const { return m_closedLoop; }
     // The parameters of the first and the last point.

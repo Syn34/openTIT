@@ -863,12 +863,13 @@ void WheeledVehicle::OnContact(const void* event)
             return;
         }
     }
-    if (AddedContactWord08(event)) {
-        ++contactCount;
-        contactNormalSum.x += normal.x;
-        contactNormalSum.y += normal.y;
-        contactNormalSum.z += normal.z;
-    }
+    // Counted until OnContactRemoved. (The console leaves out the contacts of
+    // times of impact, event word +0x08, which have no removal; every contact
+    // the PC world reports has one.)
+    ++contactCount;
+    contactNormalSum.x += normal.x;
+    contactNormalSum.y += normal.y;
+    contactNormalSum.z += normal.z;
 }
 
 // @func 0x0023D690 WheeledVehicle::OnContactRemoved

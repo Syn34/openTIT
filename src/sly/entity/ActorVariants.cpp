@@ -1,5 +1,6 @@
 // openTIT - Small actor classes (see ActorVariants.h).
 #include "sly/entity/ActorVariants.h"
+#include "sly/entity/CharacterStateData.h"
 
 #include <algorithm>
 #include <cstring>
@@ -745,14 +746,6 @@ void ScriptObjectActor::HandleMessage(const EntityMessage& msg)
     ActorEntity::HandleMessage(msg);
 }
 
-// Layer 0 data of a character's air state, as far as a launch sets it.
-struct LaunchAirStateView {
-    uint8_t pad[0x30];
-    uint32_t moveFlags;   // +0x30
-    uint8_t pad34[0x1C];
-    float riseTime;       // +0x50 time to reach the launch height
-};
-
 // @func 0x001BE078 ScriptObjectActor::Update
 bool ScriptObjectActor::Update(float dt)
 {
@@ -807,7 +800,7 @@ bool ScriptObjectActor::Update(float dt)
         player->SetState(0, 1);
         player->SetState(1, 1);
 
-        if (auto* air = reinterpret_cast<LaunchAirStateView*>(player->StateData(0))) {
+        if (auto* air = reinterpret_cast<charstate::AirStateData*>(player->StateData(0))) {
             air->moveFlags |= (field_1C8[0] ? 0x40000000u : 0u) | (field_1C8[1] ? 0x00000800u : 0u) |
                               (field_1C8[2] ? 0x00400000u : 0u);
             if (field_1C4 >= 0.0f) {
@@ -815,7 +808,7 @@ bool ScriptObjectActor::Update(float dt)
                 const float gravity = components::g_physicsGravityScalar * physics->gravity.y * physics->gravityFactor;
                 float roots[2];
                 if (SolveQuadratic(gravity * 0.5f, velocity.y, -field_1C4, roots) != 0)
-                    air->riseTime = roots[0];
+                    air->noAirControlTime = roots[0];
             }
         }
 

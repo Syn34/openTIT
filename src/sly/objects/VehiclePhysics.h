@@ -241,7 +241,6 @@ uint32_t AddedContactLayer(const void* event, int index);
 ape::Vec3 AddedContactPosition(const void* event);
 ape::Vec3 AddedContactNormal(const void* event);
 float AddedContactProjectedVelocity(const void* event);
-bool AddedContactWord08(const void* event);
 void AddedContactReject(const void* event);
 // The point has been rejected (status +0x20 = reject).
 bool AddedContactRejected(const void* event);

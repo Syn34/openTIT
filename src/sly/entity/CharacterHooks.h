@@ -95,7 +95,7 @@ void Component15Reset(EntityComponent* component);
 // Component 0x15 (attached props): the world objects it owns (+0xB60, count +0xB80).
 uint32_t Component15ObjectCount(EntityComponent* component);
 ape::world::ApeObj* Component15Object(EntityComponent* component, uint32_t index);
-// Shooting component (type 0x25, not ported): a shot is running (byte +0x150).
+// Shooting component (type 0x25): a shot is running (byte +0x150).
 // NOTE: meaning taken from the binocucom check that refuses it.
 bool ShootingCompBusy(EntityComponent* component);
 // Component 0x03: bit 31 of word +0x28 (set while it holds the character). NOTE: meaning guessed.
@@ -112,8 +112,6 @@ void SetGeomMaterialColor(ape::world::ApeObj* object, const uint8_t color[4]);
 // HUD colour of the character a definition describes (0x004883C0 with the
 // definition's slot 4 value; opaque white when none).
 void CharacterHudColor(const class EntityDef* def, uint8_t out[4]);
-// Easing curve the tint blend runs through (0x004A8320 with 1 - 0x01039360).
-float EaseTint(float t);
 // Animation controller flag word +0x28 and its event sink (+0x3C callback, +0x40 owner).
 void AnimControllerSetFlag(void* controller, uint16_t bit, bool on);
 void AnimControllerSetEventSink(void* controller, Entity* owner);

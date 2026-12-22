@@ -400,7 +400,8 @@ void ConvexHullWind(WindStep& step, const physics::ConvexHull& hull, const ape::
 // Walks a shape placed at `frame`, adding the wind on each primitive.
 // The console recurses through lists, MOPP / BV trees, meshes and the
 // transform / translate wrappers; here the shape's offset is the only
-// wrapper and meshes are walked triangle by triangle.
+// wrapper, compounds stand for the lists and meshes are walked triangle by
+// triangle.
 // @func 0x004ABC28 ShapeWind
 void ShapeWind(WindStep& step, const physics::Shape& shape, const ape::Matrix34& frame)
 {
@@ -436,6 +437,11 @@ void ShapeWind(WindStep& step, const physics::Shape& shape, const ape::Matrix34&
             else
                 ConvexHullWind(step, *shape.hull, placed);
         }
+        break;
+    case physics::ShapeKind::Compound:
+        if (shape.compound)
+            for (const physics::Shape& part : shape.compound->parts)
+                ShapeWind(step, part, placed);
         break;
     default:
         break;
@@ -531,11 +537,7 @@ void WindInstance::ApplyStep(float dt)
     if (!body->IsDynamic())
         return;
     body->ApplyLinearImpulse(WScale(step.force, scale * dt));
-    // NOTE: the port's bodies have no inertia tensor; the angular impulse
-    // uses the same solid-sphere inertia as Body::ApplyPointImpulse.
-    const float radius = std::max(body->GetShape().BoundingRadius(), 0.1f);
-    const float inertia = 0.4f * body->Mass() * radius * radius;
-    body->SetAngularVelocity(WAdd(body->AngularVelocity(), WScale(step.torque, scale * dt / inertia)));
+    body->ApplyAngularImpulse(WScale(step.torque, scale * dt));
 }
 
 namespace {

@@ -1,6 +1,7 @@
 // openTIT - <Wheelchair> component bookkeeping (0x00254040-0x002549F8,
 // 0x002C0D4C).
 #include "sly/components/WheelchairComponent.h"
+#include "sly/entity/CharacterStateData.h"
 
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/core/ApeString.h"
@@ -539,14 +540,8 @@ constexpr bool kTrailSurfaces[] = {
     false, false, true, false, false, false, false, false, true, false,
 };
 
-// Surface kind of the ground under the owner's physics body (console
-// PhysicsComponent +0x198). NOTE: the port's PhysicsComponent does not
-// record the ground surface yet, so no surface counts as a trail surface.
-int GroundSurfaceKind(const PhysicsComponent& physics)
-{
-    (void)physics;
-    return -1;
-}
+// Surface kind of the ground under the owner's physics body.
+int GroundSurfaceKind(const PhysicsComponent& physics) { return int(physics.groundMaterial); }
 
 bool LeavesTrail(int surface)
 {
@@ -554,10 +549,7 @@ bool LeavesTrail(int surface)
 }
 
 // Owner state (layer 0) data the chair reads: the body's sideways roll.
-struct OwnerRollData {
-    uint8_t unknown[0x50];
-    float roll;   // +0x50 NOTE: name inferred from its use (opposite wheel heights)
-};
+using OwnerRollData = entity::charstate::GroundLocoData;
 
 // Character states the chair cares about.
 constexpr uint8_t kState1_Grounded = 0x00;     // layer 1. NOTE: names inferred
@@ -615,7 +607,7 @@ void WheelchairComponent::PostUpdate(float dt)
 
             // The body's roll lifts one wheel and lowers the other.
             const auto* stateData = reinterpret_cast<const OwnerRollData*>(owner->StateData(0));
-            const float height = -(stateData ? stateData->roll : 0.0f) * track;
+            const float height = -(stateData ? stateData->lean : 0.0f) * track;
             attachments[0].height = height;
             attachments[1].height = height;
 
@@ -780,16 +772,9 @@ constexpr uint8_t kState2_DriveRemote = 0x02;
 constexpr uint8_t kRemoteState_Thrown = 1;
 constexpr uint8_t kRemoteState_Detonate = 2;
 
-// Layer-1 state data of the owner while it drives a remote.
-struct DriveRemoteData {
-    uint8_t unknown[0x20];
-    ape::Vec3 velocity;           // +0x20 the remote's steering velocity (copied as the throw velocity)
-    uint8_t pad30[4];
-    float speed;                  // +0x34 launch speed
-    entity::Entity* remote;       // +0x38
-    uint8_t pad3C[4];
-    uint32_t flags;               // +0x40 NOTE: the chair sets the top three bits
-};
+// Layer-1 state data of the owner while it drives a remote (the throw state:
+// the chair sets the top three flags).
+using DriveRemoteData = entity::charstate::ThrowData;
 
 // Shield script: variable holding the shield object, and its states.
 constexpr uint32_t kShieldVar_Object = 0x91BB1369u;
@@ -1089,9 +1074,9 @@ void WheelchairComponent::SpawnRemote()
     if (flags & kFlag_Driven) {
         owner->SetState(1, kState1_DriveRemote);
         if (auto* data = reinterpret_cast<DriveRemoteData*>(owner->StateData(1))) {
-            data->remote = remote;
+            data->thrown = remote;
             data->flags |= 0xE0000000u;
-            data->speed = Length(throwVelocity);
+            data->lastSpeed = Length(throwVelocity);
         }
         owner->SetState(2, kState2_DriveRemote);
     }

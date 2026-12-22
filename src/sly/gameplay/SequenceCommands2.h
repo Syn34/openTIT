@@ -275,27 +275,26 @@ private:
 };
 
 // One variable binding handed to an anim script started by a sequence.
-// NOTE: 0x4C-byte records consumed by 0x0049FCC0; layout not decoded.
 // The 0x4C-byte records are the text fields of the "run script" command
 // (sly/game TextField: text, id, two flags).
 using AnimScriptBinding = TextField;
 // 0x0049FCC0: binds the variables of an anim script instance.
 void AnimScriptBindVariables(ape::ApeAnimScriptInstance* instance,
-                             const std::vector<AnimScriptBinding>& bindings, uint32_t param,
-                             bool flag, bool flagB);
+                             const std::vector<AnimScriptBinding>& bindings,
+                             ape::ApeAnimScriptInstance* source, bool flag, bool flagB);
 
 // Starts an anim script and (when blocking) waits for it (0x00B21070).
 class SeqAnimScriptCommand : public SequenceCommand {
 public:
     SeqAnimScriptCommand(const std::vector<AnimScriptBinding>& bindings, uint32_t scriptHash,
-                         uint32_t libraryHash, bool blocking, uint32_t param, bool flag);
+                         uint32_t libraryHash, bool blocking, ape::ApeAnimScriptInstance* source, bool flag);
     ~SeqAnimScriptCommand() override;
     void Execute() override;
     bool Update(float dt) override;
 
 private:
     std::vector<AnimScriptBinding> m_bindings;          // +0x0C
-    uint32_t m_param = 0;                               // +0x20
+    ape::ApeAnimScriptInstance* m_source = nullptr;     // +0x20 the script the command was queued from
     uint32_t m_scriptHash = 0;                          // +0x24
     uint32_t m_libraryHash = 0;                         // +0x28
     ape::ApeAnimScriptInstance* m_instance = nullptr;   // +0x2C

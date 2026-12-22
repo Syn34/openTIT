@@ -669,6 +669,18 @@ void buildUnmodified(const ConstraintSource& source, const SchemaBuildInfo& info
         const auto& a = static_cast<const PulleyData&>(data).m_atoms;
         return add(a.translations, a.pulley);
     }
+    case Type::Rotational: {
+        const auto& a = static_cast<const RotationalData&>(data).m_atoms;
+        return add(a.rotations, a.ang);
+    }
+    case Type::RackAndPinion: {
+        const auto& a = static_cast<const RackAndPinionData&>(data).m_atoms;
+        return add(a.transforms, a.rackAndPinion);
+    }
+    case Type::CogWheel: {
+        const auto& a = static_cast<const CogWheelData&>(data).m_atoms;
+        return add(a.transforms, a.cogWheels);
+    }
     case Type::HingeLimits: {
         const auto& a = static_cast<const HingeLimitsData&>(data).m_atoms;
         return add(a.rotations, a.angLimit, a.twoDofAngular);

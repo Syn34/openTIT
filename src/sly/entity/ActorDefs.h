@@ -21,8 +21,8 @@ namespace entity {
     }
 
 // Plain actor definitions (base ActorDef).
-// 0x00B152C8, spawns ActorGroup. NOTE: the fields are the defaults of its
-// placements (the definition parser is not ported).
+// 0x00B152C8, spawns ActorGroup. The fields are the defaults of its
+// placements.
 class ActorGroupDef : public ActorDef {
 public:
     explicit ActorGroupDef(const ActorDefDesc& desc) : ActorDef(desc) {}

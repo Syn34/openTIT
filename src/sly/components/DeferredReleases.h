@@ -2,7 +2,8 @@
 // records of 12 bytes, count 0x01057528), kept by the targeting module: a
 // record's entity is released (slot 10) on the second update after it was
 // queued, so that targeting queries of the current frame can still see it.
-// NOTE: the code that queues entities is not ported yet.
+// NOTE: nothing in the game's code adds a record; the queue stays empty on
+// the console too.
 #pragma once
 
 #include <cstdint>

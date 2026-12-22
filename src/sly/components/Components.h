@@ -7,7 +7,7 @@
 // from the entity update list.
 //
 // The component factory (0x002635E8, a switch over the description type)
-// is not ported yet; the classes below are the simple component kinds.
+// is in ComponentFactory.cpp; the classes below are the simple component kinds.
 #pragma once
 
 #include "sly/components/ComponentDescs.h"
@@ -331,7 +331,7 @@ public:
     // locator; a character owner throws the count range of the first plain
     // slot's group (range B with `fromDeathState`, else range A), scaled by
     // EntityComp.Inventory.CoinIncrease.DeathPercent when player 0 has
-    // ability 1 or flag34_30 is set. The interaction component goes to
+    // ability 1 or takedownBonus is set. The interaction component goes to
     // state 4 (0x00268CC8).
     void DropRemaining(bool fromDeathState);
     // World frame entry `index` attaches at (see InventoryEntry), with unit
@@ -361,7 +361,7 @@ public:
     // the other entries look at their first slot.
     uint32_t selectedEntry = 0;
     bool flag34_31 = false;                         // 0x34 bit 31: the entries were built (OnOwnerSpawned)
-    bool flag34_30 = false;                         // 0x34 bit 30. NOTE: role unknown
+    bool takedownBonus = false;                     // 0x34 bit 30: the owner went down to the second takedown variant (more coins)
 };
 
 } // namespace components

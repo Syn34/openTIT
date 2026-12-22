@@ -1068,7 +1068,7 @@ bool DecodeMoverRecord(uint16_t type, uint32_t, replay::ReplaySource* source, vo
 
 namespace navpower::replay {
 namespace {
-// ---- navigator record handlers not ported yet ----------------------------------------
+// ---- helpers of the navigator record handlers ----------------------------------------
 
 int32_t ReadIntId(RecordReader& r, const char* field) {
     int32_t id = -1;

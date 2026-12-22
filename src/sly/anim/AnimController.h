@@ -34,8 +34,8 @@ using AnimEventCallback = void (*)(uint32_t event, bool fromAnnotation, void* us
 // 0xE0-byte records (+0x60): the two-joint IK solvers (<JointTwoSolver>),
 // found by name: a chain of three joints (and an effector joint for layer
 // targets) bent towards a point held in the record's frame, with a weight
-// that moves towards its target. NOTE: the solve state between +0x50 and
-// +0xB0 is only initialised here; the pose code that uses it is not ported.
+// that moves towards its target. The solve state between +0x50 and +0xB0
+// is set up here and used by the pose code (AnimController.cpp).
 struct alignas(16) AnimRecordE0 {
     uint32_t name = 0;                // +0x00 solver name hash
     int16_t joints[5] = {-1, -1, -1, -1, -1};   // +0x10 first, second, end joint (bone indices)

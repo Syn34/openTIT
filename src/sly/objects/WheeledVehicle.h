@@ -328,7 +328,6 @@ public:
     ape::Vec3 field_240{};                          // 0x240 chassis velocity from its change of position (PostUpdate)
     ape::Vec3 field_250{};                          // 0x250 field_240 averaged
     float averageSpeed = 0.0f;                      // 0x260 length of field_240 averaged
-    uint32_t field_260 = 0;                         // 0x260
     RaycastVehicle* vehicle = nullptr;              // 0x264
     uint32_t collisionGroup = 0;                    // 0x268 from the spawn description (+0xC8)
     void* field_26C = nullptr;                      // 0x26C levelling action about the chassis z axis (hkpReorientAction)
@@ -380,7 +379,7 @@ public:
     uint32_t field_3C4 = 0;
     float airTime = 0.0f;                           // 0x3C8 seconds in the air (capped at settings.field_3B4)
     // 0x3CC / 0x3D4: non-zero values pick the script states of
-    // UpdateScriptState. NOTE: their writers (the update) are not ported.
+    // UpdateScriptState. Written by the update.
     float field_3CC = 0.0f;                         // 0x3CC accelerate input (0 or 1)
     float field_3D0 = 0.0f;                         // 0x3D0 seconds accelerate has been held
     float field_3D4 = 0.0f;                         // 0x3D4 brake input (0 or 1; also turns the slope torque around)

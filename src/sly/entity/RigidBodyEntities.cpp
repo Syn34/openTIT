@@ -2542,18 +2542,6 @@ void CompoundEntity::OnStep(const void* event)
     contactCounts.PushBack(1);
 }
 
-namespace {
-// The AI listener of the shooter's enemies (definition 0x659234F5).
-// NOTE: only these fields are known; names from use.
-struct ShooterEnemyListenerView {
-    uint8_t pad[0x160];
-    int32_t state;       // +0x160 6: blown up by a bomb
-    int32_t busy;        // +0x164 a running sequence: bombs leave it alone
-    uint8_t pad168[0x10];
-    uint8_t blownUp;     // +0x178
-};
-} // namespace
-
 // @func 0x00172BD0 CompoundEntity::DropBomb
 // Sets a bomb off: its effect script (holding the Bentley's object), one
 // bomb fewer, and a category 3 knockback hit (fire reaction, 20 damage,
@@ -2604,11 +2592,12 @@ void CompoundEntity::DropBomb()
         if (distance <= 0.0f || distance >= kRadius)
             continue;
         if (owner->def && owner->def->nameHash == kDef_ShooterEnemy) {
-            if (auto* ai = reinterpret_cast<ShooterEnemyListenerView*>(owner->listener)) {
-                if (ai->busy)
+            // The pattern boss: open to one more hit before it staggers.
+            if (auto* ai = dynamic_cast<levels::ai::PatternBossAI*>(owner->listener)) {
+                if (ai->loopScript)
                     return;
-                ai->state = 6;
-                ai->blownUp = 1;
+                ai->hitCount = 6;
+                ai->field_178 = true;
             }
         }
         static_cast<ScriptedEntity*>(owner)->OnHitCategory3(hit);

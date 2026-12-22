@@ -438,7 +438,6 @@ void CharacterHudColor(const EntityDef* def, uint8_t out[4])
     out[2] = color.b;
     out[3] = color.a;
 }
-float EaseTint(float t) { return t; }
 void AnimControllerSetFlag(void* controller, uint16_t bit, bool on)
 {
     if (auto* anim = static_cast<anim::AnimController*>(controller))

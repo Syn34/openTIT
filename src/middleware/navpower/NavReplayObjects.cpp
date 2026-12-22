@@ -98,7 +98,7 @@ void StopPlannerReplay() {
     if (Player* player = api::System().parts_8->Planner()->replayPlayer_20) player->DestroyAll();
 }
 
-// ---- record handlers not ported yet --------------------------------------------------
+// ---- record handlers -------------------------------------------------------------------
 
 Player& ThePlayer() { return *api::System().parts_8->Planner()->replayPlayer_20; }
 

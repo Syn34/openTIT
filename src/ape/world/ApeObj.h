@@ -110,8 +110,8 @@ public:
     virtual void VirtualSlot12(uint32_t value, bool recurse);
     virtual void VirtualSlot13(uint8_t value, bool recurse);
     // Slot 14: a new instance like this one (a new reference), see
-    // ApeCloneFlags. NOTE: pure on the console; the light, emitter and
-    // spline versions are not ported and return null.
+    // ApeCloneFlags. NOTE: pure on the console; every kind of
+    // instance overrides it.
     virtual ApeObj* Clone(uint32_t flags) { (void)flags; return nullptr; }
     // NOTE: slot 15: asks the definition (slot 6) when count > 0 and recurses.
     virtual void VirtualSlot15(int count, int arg);

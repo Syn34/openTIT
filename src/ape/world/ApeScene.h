@@ -123,8 +123,7 @@ protected:
 // scene's slot.
 void AddHierarchyToScene(ApeScene* scene, ApeObj* object);
 
-// The level scene class (console vtable 0x00B24770). Its query virtuals are
-// not ported.
+// The level scene class (console vtable 0x00B24770).
 class ApeLevelScene : public ApeScene {
 public:
     using ApeScene::ApeScene;

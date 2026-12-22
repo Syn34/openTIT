@@ -77,11 +77,8 @@ int CollisionQualityOf(const Body& body)
 
 const hk::ConvexShape* WorldObject::ContactShape() const
 {
-    // The rounding keeps resting shapes from overlapping in their cores, where the search for the closest points is
-    // slow and less sure. NOTE: the console's shapes come with a convex radius of their own, 0.05 for most.
-    constexpr float kRounding = 0.03f;
     if (!m_contactShape)
-        m_contactShape = MakeConvexShape(m_shape, kRounding);
+        m_contactShape = MakeConvexShape(m_shape, kContactRounding);
     return m_contactShape.get();
 }
 
@@ -174,7 +171,7 @@ std::vector<hk::ContactPointId> ContactPoints::Ids() const
 
 ContactPair::ContactPair(Body& a, Body& b) : m_bodies{ &a, &b }
 {
-    if (a.GetShape().kind == ShapeKind::Mesh)
+    if (a.GetShape().HasMesh() && !b.GetShape().HasMesh())
         std::swap(m_bodies[0], m_bodies[1]);
 }
 
@@ -185,6 +182,10 @@ void ContactPair::DropPoints()
     for (TriangleAgent& agent : m_triangles)
         ReleaseAgent(agent);
     m_triangles.clear();
+    for (PartsAgent& agent : m_parts)
+        ReleaseAgent(agent);
+    m_parts.clear();
+    m_compounds[0] = m_compounds[1] = nullptr;
     hk::releaseManifoldPoints(m_convex.manifold, *this, m_owner);
     m_convex = ConvexAgent{};
     hk::AgentEntry entry{};
@@ -201,6 +202,11 @@ void ContactPair::ForgetFeatures()
     m_convex.isNew = true;
     for (TriangleAgent& agent : m_triangles)
         agent.isNew = true;
+    for (PartsAgent& parts : m_parts) {
+        parts.convex.isNew = true;
+        for (TriangleAgent& agent : parts.triangles)
+            agent.isNew = true;
+    }
 }
 
 void ContactPair::Update(const Settings& settings)
@@ -214,13 +220,18 @@ void ContactPair::Update(const ape::Matrix34& frameA, const ape::Matrix34& frame
     const hk::ConvexShape* const convexA = m_bodies[0]->ContactShape();
     const hk::ConvexShape* const convexB = m_bodies[1]->ContactShape();
     const TriangleMesh* const mesh = shapeB.kind == ShapeKind::Mesh ? shapeB.mesh.get() : nullptr;
-    if (convexA != m_shapes[0] || convexB != m_shapes[1] || mesh != m_mesh) {
+    const CompoundShape* const compoundA = shapeA.kind == ShapeKind::Compound ? shapeA.compound.get() : nullptr;
+    const CompoundShape* const compoundB = shapeB.kind == ShapeKind::Compound ? shapeB.compound.get() : nullptr;
+    if (convexA != m_shapes[0] || convexB != m_shapes[1] || mesh != m_mesh || compoundA != m_compounds[0]
+        || compoundB != m_compounds[1]) {
         DropPoints();
+        m_compounds[0] = compoundA;
+        m_compounds[1] = compoundB;
         m_shapes[0] = convexA;
         m_shapes[1] = convexB;
         m_mesh = mesh;
     }
-    if (!convexA || (!convexB && !mesh))
+    if ((!convexA && !compoundA) || (!convexB && !mesh && !compoundB))
         return;
 
     const hk::Transform transforms[2] = { ToHk(WorldFrame(shapeA, frameA)), ToHk(WorldFrame(shapeB, frameB)) };
@@ -244,8 +255,10 @@ void ContactPair::Update(const ape::Matrix34& frameA, const ape::Matrix34& frame
     settings.output->reset();
     settings.output->constraintOwner = &m_owner;
 
-    if (mesh)
-        UpdateMesh(*mesh, input, settings);
+    if (compoundA || compoundB)
+        UpdateParts(frameA, frameB, input, settings);
+    else if (mesh)
+        UpdateMesh(*mesh, shapeB.radius, m_triangles, input, settings);
     else if (shapeA.kind == ShapeKind::Box && shapeB.kind == ShapeKind::Box)
         UpdateBoxes(input, settings);
     else
@@ -340,6 +353,92 @@ void ContactPair::ReleaseAgent(TriangleAgent& agent)
     agent.deepPoint = kNoPoint;
 }
 
+void ContactPair::ReleaseAgent(PartsAgent& agent)
+{
+    hk::releaseManifoldPoints(agent.convex.manifold, *this, m_owner);
+    for (TriangleAgent& triangle : agent.triangles)
+        ReleaseAgent(triangle);
+}
+
+// NOTE: a mesh of A only meets nothing here: two bodies that both have one are not told apart from two meshes.
+void ContactPair::UpdateParts(const ape::Matrix34& frameA, const ape::Matrix34& frameB, hk::Agent3ProcessInput& input,
+                              const Settings& settings)
+{
+    // One shape as the parts of a body: a compound's, or the shape itself.
+    struct Parts {
+        const Shape& shape;
+        ape::Matrix34 frame;   // the one the offsets of the parts count from
+        const CompoundShape* compound;
+        const hk::ConvexShape* convex;
+        Parts(const Body& body, const ape::Matrix34& owner)
+            : shape(body.GetShape()), frame(owner),
+              compound(shape.kind == ShapeKind::Compound ? shape.compound.get() : nullptr), convex(body.ContactShape())
+        {
+            if (compound)
+                frame = WorldFrame(shape, owner);
+        }
+        size_t Count() const { return compound ? compound->parts.size() : 1; }
+        const Shape& Part(size_t i) const { return compound ? compound->parts[i] : shape; }
+        const hk::ConvexShape* Convex(size_t i) const { return compound ? compound->contactShapes[i].get() : convex; }
+    };
+    const Parts a(*m_bodies[0], frameA), b(*m_bodies[1], frameB);
+    std::vector<ape::Aabb> boxesOfB(b.Count());
+    for (size_t i = 0; i < b.Count(); ++i)
+        boxesOfB[i] = b.Part(i).WorldBounds(b.frame);
+
+    for (PartsAgent& agent : m_parts)
+        agent.isNear = false;
+    for (size_t i = 0; i < a.Count(); ++i) {
+        const Shape& partA = a.Part(i);
+        const hk::ConvexShape* const convexA = a.Convex(i);
+        if (!convexA)
+            continue;
+        const ape::Aabb boxA = partA.WorldBounds(a.frame);
+        const hk::Transform transformA = ToHk(WorldFrame(partA, a.frame));
+        for (size_t k = 0; k < b.Count(); ++k) {
+            const ape::Aabb& boxB = boxesOfB[k];
+            const float reach = settings.tolerance;
+            if (boxA.min.x - reach > boxB.max.x || boxA.max.x + reach < boxB.min.x || boxA.min.y - reach > boxB.max.y
+                || boxA.max.y + reach < boxB.min.y || boxA.min.z - reach > boxB.max.z
+                || boxA.max.z + reach < boxB.min.z)
+                continue;
+            const Shape& partB = b.Part(k);
+            const hk::ConvexShape* const convexB = b.Convex(k);
+            const TriangleMesh* const mesh = partB.kind == ShapeKind::Mesh ? partB.mesh.get() : nullptr;
+            if (!convexB && !mesh)
+                continue;
+            auto agent = std::find_if(m_parts.begin(), m_parts.end(), [i, k](const PartsAgent& known) {
+                return known.parts[0] == i && known.parts[1] == k;
+            });
+            if (agent == m_parts.end()) {
+                agent = m_parts.emplace(m_parts.end());
+                agent->parts[0] = i;
+                agent->parts[1] = k;
+            }
+            agent->isNear = true;
+
+            const hk::Transform transformB = ToHk(WorldFrame(partB, b.frame));
+            const hk::CdBody bodyA{ convexA, kNoTriangleKey, &transformA, nullptr };
+            const hk::CdBody bodyB{ convexB, kNoTriangleKey, &transformB, nullptr };
+            input.bodyA = &bodyA;
+            input.bodyB = &bodyB;
+            input.aTb.setMulInverseMul(transformA, transformB);
+            settings.output->firstFreeContactPoint = settings.output->contactPoints;
+            if (mesh)
+                UpdateMesh(*mesh, partB.radius, agent->triangles, input, settings);
+            else
+                UpdateConvex(agent->convex, input, settings);
+        }
+    }
+    m_parts.erase(std::remove_if(m_parts.begin(), m_parts.end(),
+                                 [this](PartsAgent& agent) {
+                                     if (!agent.isNear)
+                                         ReleaseAgent(agent);
+                                     return !agent.isNear;
+                                 }),
+                  m_parts.end());
+}
+
 // Triangles have no inside, so a shape that got well through one is pushed back to the side its middle is on.
 bool ContactPair::UpdateDeepPoint(TriangleAgent& agent, const hk::Agent3ProcessInput& input)
 {
@@ -381,7 +480,7 @@ bool ContactPair::UpdateDeepPoint(TriangleAgent& agent, const hk::Agent3ProcessI
     point.position = hk::transformedPos(frameB, lowest - face * height);
     point.position.w = 0.0f;
     point.separatingNormal = hk::rotatedDir(frameB.rotation, face);
-    point.separatingNormal.w = height - shape.m_radius;
+    point.separatingNormal.w = height - shape.m_radius - triangle.m_radius;
     if (agent.deepPoint == kNoPoint)
         agent.deepPoint = NewPoint(point);
     if (agent.deepPoint != kNoPoint)
@@ -389,22 +488,24 @@ bool ContactPair::UpdateDeepPoint(TriangleAgent& agent, const hk::Agent3ProcessI
     return true;
 }
 
-void ContactPair::UpdateMesh(const TriangleMesh& mesh, hk::Agent3ProcessInput& input, const Settings& settings)
+void ContactPair::UpdateMesh(const TriangleMesh& mesh, float thickness, std::vector<TriangleAgent>& agents,
+                             hk::Agent3ProcessInput& input, const Settings& settings)
 {
     const auto& shape = *static_cast<const hk::ConvexShape*>(input.bodyA->m_shape);
     hk::Transform shapeInMesh;
     shapeInMesh.setMulInverseMul(hk::bodyTransform(*input.bodyB), hk::bodyTransform(*input.bodyA));
     hk::Aabb reach;
-    shape.getAabb(shapeInMesh, settings.tolerance, reach);
+    shape.getAabb(shapeInMesh, settings.tolerance + thickness, reach);
 
     hk::TriangleShape triangle;
     triangle.m_type = hk::kShapeTypeTriangle;
+    triangle.m_radius = thickness;
     triangle.m_weldingType = hk::WeldingUtility::WeldingTypeTwoSided;
     hk::CdBody body = *input.bodyB;
     body.m_shape = &triangle;
     input.bodyB = &body;
 
-    for (TriangleAgent& agent : m_triangles)
+    for (TriangleAgent& agent : agents)
         agent.isNear = false;
     mesh.ForEachNear({ FromHk(reach.min), FromHk(reach.max) }, [&](size_t index) {
         ape::Vec3 corners[3];
@@ -420,10 +521,10 @@ void ContactPair::UpdateMesh(const TriangleMesh& mesh, hk::Agent3ProcessInput& i
         triangle.m_weldingInfo = mesh.welding[index];
         body.m_shapeKey = mesh.triangles[index].key;
 
-        auto agent = std::find_if(m_triangles.begin(), m_triangles.end(),
+        auto agent = std::find_if(agents.begin(), agents.end(),
                                   [index](const TriangleAgent& a) { return a.triangle == index; });
-        if (agent == m_triangles.end()) {
-            agent = m_triangles.emplace(m_triangles.end());
+        if (agent == agents.end()) {
+            agent = agents.emplace(agents.end());
             agent->triangle = index;
         }
         agent->isNear = true;
@@ -436,13 +537,13 @@ void ContactPair::UpdateMesh(const TriangleMesh& mesh, hk::Agent3ProcessInput& i
         UpdateConvex(*agent, input, settings);
         return true;
     });
-    m_triangles.erase(std::remove_if(m_triangles.begin(), m_triangles.end(),
+    agents.erase(std::remove_if(agents.begin(), agents.end(),
                                      [this](TriangleAgent& agent) {
                                          if (!agent.isNear)
                                              ReleaseAgent(agent);
                                          return !agent.isNear;
                                      }),
-                      m_triangles.end());
+                      agents.end());
 }
 
 // ---- points

@@ -39,7 +39,7 @@
 - 0x0055DC18 CoreSystemInit: memstack init, mutex 0x01164CD8, `CreateWorkerThreads`,
   FIOS init 0x00570E08, `MountImageArchive`, `PadSystemInit`, `SetControllerRecordMode(0)`,
   registers 'FORM','PLAT','PROF','PRFE','PRFN' with handlers at 0x007A50B4..0x007A5284
-  (flags 0x18, outside the range), clears `SetUnknownChunkHandler`/`g_iffReaderFlag`, then
+  (flags 0x18, outside the range), clears `SetUnknownChunkHandler`/`g_iffSwapArraysDefault`, then
   0x00559310. Everything except the FORM.. handlers and 0x00559310 now exists.
 - 0x0055E7C0 CoreSystemShutdown: `ApeInputMgr::Shutdown`, UnmountZipArchive(image
   handle), `PlatformFileSystemShutdown`, `AsyncFileSystemShutdown`, then waits for and

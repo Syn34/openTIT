@@ -7,8 +7,8 @@
 // is deferred until the render thread is done with the frame textures.
 //
 // The decoder itself is middleware: the port reaches it through the
-// MovieDecoder interface below (no decoder is installed by default, so
-// opening a movie fails the way a missing file does on the console).
+// MovieDecoder interface below (without an installed decoder, opening a
+// movie fails the way a missing file does on the console).
 #pragma once
 
 #include "agl/AglResources.h"
@@ -51,7 +51,7 @@ void SetMovieDecoderFactory(MovieDecoderFactory factory);
 void SetMovieAudioChannels(int channels);
 
 // One movie frame to draw: a screen-aligned quad in clip space (left/top
-// corner and extent, x right and y up from -1..1), tinted white with the
+// corner and extent, x right and y down from -1..1), tinted white with the
 // movie's opacity, sampling the decoder's frame planes (frameWidth x
 // frameHeight pixels) through the YUV conversion. The console drew it with
 // its own vertex and fragment programs; the port hands it to whatever

@@ -29,7 +29,7 @@ protected:
 
 class LimitedForceConstraintMotor : public ConstraintMotor {
 protected:
-    static constexpr std::uint8_t kTypeSpringDamper = 3;
+    static constexpr std::uint8_t kTypePosition = 1, kTypeVelocity = 2, kTypeSpringDamper = 3;
     float m_minForce = 0.0f;   // +0x0C
     float m_maxForce = 0.0f;   // +0x10
 };
@@ -38,6 +38,10 @@ protected:
 // proportional and constant speeds.
 class PositionConstraintMotor : public LimitedForceConstraintMotor {
 public:
+    struct Settings {
+        float minForce, maxForce, tau, damping, proportionalRecoveryVelocity, constantRecoveryVelocity;
+    };
+    explicit PositionConstraintMotor(const Settings& settings);
     PositionConstraintMotor* clone() const override;
     void toSolverParams(const solver::MotorSolverInput& input, solver::MotorSolverParams& out) const override;
 
@@ -63,6 +67,11 @@ private:
 
 class VelocityConstraintMotor : public LimitedForceConstraintMotor {
 public:
+    struct Settings {
+        float minForce, maxForce, tau, velocityTarget;
+        bool useVelocityTargetFromConstraintTargets;
+    };
+    explicit VelocityConstraintMotor(const Settings& settings);
     VelocityConstraintMotor* clone() const override;
     void toSolverParams(const solver::MotorSolverInput& input, solver::MotorSolverParams& out) const override;
 

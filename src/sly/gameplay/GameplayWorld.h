@@ -138,7 +138,7 @@ WorldObject* PlayerCharacter(int player = 0);
 int PlayerPadIndex(int player = 0);
 
 // ---------------------------------------------------------------------------
-// Game world members (SlyGame) not modelled by sly/game/SlyGame.h yet
+// Game world members (SlyGame) kept outside sly/game/SlyGame.h
 // ---------------------------------------------------------------------------
 struct WorldFlags {
     uint32_t& flags28;   // +0x28 bit 1: HUD hidden, bit 2: input locked
@@ -218,7 +218,7 @@ bool PadPressed(int padIndex, uint32_t mask);
 // state lets the player use.
 uint32_t CharacterAcceptedButtons(WorldObject* character, uint32_t mask);
 
-// Audio helpers not modelled by sly/game/AudioSystem.h yet.
+// Audio helpers kept outside sly/game/AudioSystem.h.
 void StopAllSounds();                          // 0x00449950
 bool IsSoundCategoryPlaying(int category);     // 0x0044D2E0
 bool IsTrackedVoicePlaying(uint32_t key);      // 0x0044D4C8
@@ -498,7 +498,7 @@ void EntityMarkForRemoval(WorldObject* entity);
 // 0x0048F6B0 (event listener base destructor): takes a listener out of
 // every listener group it joined.
 void ListenerLeaveAllGroups(void* listener);
-// Sound playback helpers of the sequencer (audio module, not modelled yet).
+// Sound playback helpers of the sequencer (on the audio module).
 // The VoiceId results are audio::VoiceId values.
 uint32_t PlaySound2D(audio::SoundName* sound, const audio::SoundParams& params);   // 0x0044A374
 uint32_t EntityPlaySound(WorldObject* entity, audio::SoundName* sound,

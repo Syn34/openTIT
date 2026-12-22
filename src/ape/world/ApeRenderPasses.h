@@ -25,8 +25,8 @@ class ApeCameraInstance;
 class ApeRenderObj;
 
 // What a pass view draws into its target (virtual slot 14 of the console
-// object). NOTE: the class is not identified; the pass creator (0x005A9DB0,
-// not ported) stores it in the pass.
+// object). NOTE: the class is not identified; CreateReflectionPass
+// (0x005A9DB0) stores it in the pass.
 class ApeRenderPassSource {
 public:
     virtual ~ApeRenderPassSource() = default;

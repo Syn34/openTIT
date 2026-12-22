@@ -2,8 +2,8 @@
 //
 // Same idea as GameServices.h / ScriptServices.h: each free function stands
 // for a console function or field in a system outside this module (named in
-// its comment), and LevelServices.cpp returns the
-// "missing" value until those systems are ported.
+// its comment); LevelServices.cpp forwards to that
+// system.
 #pragma once
 
 #include "ape/math/ApeMath.h"

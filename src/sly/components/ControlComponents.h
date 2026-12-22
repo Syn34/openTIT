@@ -66,7 +66,7 @@ public:
 
     uint32_t pad = 0;                // 0x50
     uint32_t disabledActions = 0;    // 0x54 bit per action of the table the player may not use
-    bool inputLocked = false;        // 0x58 NOTE: read by the (unported) pad update
+    bool inputLocked = false;        // 0x58 the pad update drops the stick
 };
 
 // Type 7 (vtable 0x00B1C208, 0x50 bytes): a controller with no input source

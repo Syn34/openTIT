@@ -119,7 +119,7 @@ public:
     ~ActorDef() override;
 
 protected:
-    // NOTE: for subclasses whose console constructors are not ported yet.
+    // For subclasses that set every field themselves.
     ActorDef() = default;
 
 public:
@@ -172,7 +172,7 @@ public:
     uint8_t soundFlags = 0;         // 0x18C bit 7: attribute 0xBD75D672
 
 protected:
-    // NOTE: for subclasses whose console constructors are not ported yet.
+    // For subclasses that set every field themselves.
     SoundActorDef() = default;
 };
 

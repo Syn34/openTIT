@@ -159,7 +159,7 @@ void EntityVirtualSwitch54(WorldObject* entity, bool value);
 // Entity behaviour object (+0xF4), may be null.
 void* EntityBrain(WorldObject* entity);
 // 0x0005BA08 on the MsDecibel boss behaviour: two point instances by name
-// projected onto its spline. NOTE: part of the level entity classes, not ported.
+// projected onto its spline.
 void MsDecibelSetRange(void* brain, uint32_t point0, uint32_t point1);
 
 // Health of killable entities: +0x158 maximum, +0x15C current; virtual
@@ -402,7 +402,7 @@ void SequenceAddTransitionPrompt(int32_t playerNum);
 void SequenceAddArcQte(float value, float arcAngle, float lookTime, int32_t playerNum);
 // Sequence Paris chase QTE (0x004360CC).
 void SequenceAddParisChaseQte(uint32_t hash, bool flag10, bool flag11);
-// 0x00439E4C (spawn sequence command, not ported in sly/gameplay).
+// 0x00439E4C (spawn sequence command).
 void SequenceAddSpawnEntity(void* def, const char* entityName, WorldObject* point, uint32_t hash60, uint32_t part,
                             const ape::Vec3& offsetPos, const ape::Vec3& offsetRot, const bool flags[6]);
 // Sequence actor QTE (0x0043554C): one record per actor (entity name, the

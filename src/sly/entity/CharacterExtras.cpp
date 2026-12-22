@@ -1,6 +1,7 @@
 // openTIT - Character helpers of 0x00120000-0x00140000 that reach into the
 // game layer (see Character.h).
 #include "sly/entity/Character.h"
+#include "sly/entity/CharacterStateData.h"
 
 #include "sly/entity/Awards.h"
 #include "sly/entity/GameEntityHooks.h"
@@ -38,18 +39,14 @@ void Character::CountStealthTakedown()
 }
 
 // @func 0x001293C0 Character::IdleStateValue
-uint32_t Character::IdleStateValue(bool requireFlag)
+Entity* Character::IdleStateValue(bool requireFlag)
 {
     if (EntityGetState(this, 0) != 0 || EntityGetState(this, 1) != 0)
-        return 0;
-    const uint8_t* data = EntityStateData(this, 0);
-    if (!data)
-        return 0;
-    uint32_t words[2];
-    std::memcpy(words, data, sizeof words);
-    if (requireFlag && !(words[0] & 0x20000u))
-        return 0;
-    return words[1];
+        return nullptr;
+    const auto* data = reinterpret_cast<const charstate::GroundStateData*>(EntityStateData(this, 1));
+    if (!data || (requireFlag && !(data->flags & charstate::kGround_Takedown)))
+        return nullptr;
+    return data->sneakTarget;
 }
 
 } // namespace entity

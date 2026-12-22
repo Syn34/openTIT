@@ -27,7 +27,6 @@ constexpr uint32_t kAttr_Bit29     = 0x1E0C8C0Cu;
 constexpr uint32_t kElem_Attachments = 0xCDA892E2u;
 constexpr uint32_t kElem_Bindings  = 0xC3B709C0u;
 
-// Placement loaders not ported yet.
 // ParseActorB17990Placement (0x001D7D98) lives in EntityPlacements.cpp.
 
 // Inline in the loader (element 0xEBE54755).

@@ -1,4 +1,4 @@
-// openTIT - Destructors and trivial slots of the unported sequence commands
+// openTIT - Sequence commands of the level scripts
 // (see SequenceCommands3.h).
 #include "sly/gameplay/SequenceCommands3.h"
 

@@ -360,7 +360,7 @@ struct Mover : refs::DetachingHolder {
     void StartWalking(const r8::RangeSettings& range);
     // Walks to `goal` within `range` (unless already there and not `force`d).
     void MoveToGoal(const small::Vec3& goal, const r8::RangeSettings& range, bool force);
-    // Pieces of the step not ported yet (TODO stubs, see NavMoverStep.cpp).
+    // Pieces of the step (NavMoverStep.cpp).
     void ResolveObstacles(float dt);
     // Walks to this follower's slot next to `leader` (see FollowLeader in NavMoverStep.cpp).
     void FollowLeader(Mover* leader, bool force = false);

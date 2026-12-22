@@ -389,8 +389,8 @@ extern ape::TuningFloat g_aiAudioAlertRangeBottle;
 
 // Two fixed frames built at the end of the initialiser (0x00F9BB60 / 0x00F9BBA0):
 // axes (1,0,0),(0,0,-1),(0,1,0) and (1,0,0),(0,0,1),(0,-1,0), no translation.
-// NOTE: used by the Bismarque ice-cave code (not ported); read as +/-90 degree
-// rotations about X.
+// NOTE: nothing reads them, on the console either; +/-90 degree rotations
+// about X.
 extern const ape::Matrix34 g_aiFrameXRotNeg90;
 extern const ape::Matrix34 g_aiFrameXRotPos90;
 

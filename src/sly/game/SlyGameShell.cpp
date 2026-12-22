@@ -714,6 +714,7 @@ void SlyGame::Begin()
     g_startOutputChannels = audio::OutputChannelCount();
     ape::SetMovieAudioChannels(g_startOutputChannels);
     bink::InstallMovieDecoder();  // port: Bink is the GuiMovie decoder
+    bink::InstallMoviePresenter();
     bink::InstallPcSoundOutput();  // port: movie sound queued for the platform mixer
     ResetWindGlobals();
     gameplay::StateMachine::Begin();

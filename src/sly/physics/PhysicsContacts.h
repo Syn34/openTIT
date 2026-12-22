@@ -64,7 +64,7 @@ public:
         hk::ProcessCollisionOutput* output = nullptr;   // the calling thread's
     };
 
-    // A mesh is always the second body.
+    // A mesh, or a compound with one, is always the second body, unless both have one.
     ContactPair(Body& a, Body& b);
     ~ContactPair() override;
 
@@ -143,14 +143,26 @@ private:
         hk::ContactPointId deepPoint = kNoPoint;
         bool isNear = false;
     };
+    struct PartsAgent {   // a part of each body
+        size_t parts[2] = { 0, 0 };
+        ConvexAgent convex;
+        std::vector<TriangleAgent> triangles;   // when B's part is a mesh
+        bool isNear = false;
+    };
 
     void UpdateConvex(ConvexAgent& agent, const hk::Agent3ProcessInput& input, const Settings& settings);
     void ExpandManifold(ConvexAgent& agent, const hk::Agent3ProcessInput& input, const hk::ContactPoint& first,
                         const Settings& settings);
     void UpdateBoxes(const hk::Agent3ProcessInput& input, const Settings& settings);
-    void UpdateMesh(const TriangleMesh& mesh, hk::Agent3ProcessInput& input, const Settings& settings);
+    // `thickness`: how far the surface of the mesh lies around its triangles.
+    void UpdateMesh(const TriangleMesh& mesh, float thickness, std::vector<TriangleAgent>& agents,
+                    hk::Agent3ProcessInput& input, const Settings& settings);
+    // Two shapes of which at least one is a compound: part by part.
+    void UpdateParts(const ape::Matrix34& frameA, const ape::Matrix34& frameB, hk::Agent3ProcessInput& input,
+                     const Settings& settings);
     bool UpdateDeepPoint(TriangleAgent& agent, const hk::Agent3ProcessInput& input);
     void ReleaseAgent(TriangleAgent& agent);
+    void ReleaseAgent(PartsAgent& agent);
     // Moves the points the routines wrote into the constraint.
     void StorePoints(hk::ProcessCollisionOutput& output);
 
@@ -174,6 +186,8 @@ private:
     ConvexAgent m_convex;
     hk::BoxBoxAgent3::Data m_boxes;
     std::vector<TriangleAgent> m_triangles;
+    const CompoundShape* m_compounds[2] = { nullptr, nullptr };
+    std::vector<PartsAgent> m_parts;
     std::vector<hk::ContactPointId> m_addedPoints;   // by solver hooks
     bool m_hasNewPoints = false;
 };

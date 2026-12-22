@@ -6,6 +6,7 @@
 #pragma once
 
 #include "ape/math/ApeMath.h"
+#include "middleware/havok/hkStepInfo.h"
 
 #include <cstdint>
 
@@ -64,12 +65,6 @@ struct VelocityAccumulator {
     ape::Vec4 invMasses{};                 // +0x30 xyz inverse inertia, w inverse mass
     ape::Matrix34 coreFromWorld{};         // +0x40 rotation (translation unused)
     ape::Vec3 centerOfMassInWorld{};       // +0x70
-};
-
-// hkStepInfo as the solver reads it.
-struct StepInfo {
-    float deltaTime = 0.0f;
-    float invDeltaTime = 0.0f;
 };
 
 // hkpVehicleFrictionSolverAxleParams (0x60 bytes): one axle, averaged over its wheels.

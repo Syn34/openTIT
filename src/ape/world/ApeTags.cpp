@@ -21,8 +21,8 @@ constexpr uint32_t kTaggChunk = iff::MakeId('T', 'A', 'G', 'G');
 constexpr uint32_t kAtagChunk = iff::MakeId('A', 'T', 'A', 'G');
 
 // Shared cache of tables (0x01164DE8): groups of (key, table) pairs, both
-// levels kept as arrays. NOTE: the code that fills it is not ported; only
-// its creation and release are.
+// levels kept as arrays. NOTE: nothing in the game fills it; it is only
+// created and released.
 struct TagCacheGroup {
     uint32_t key = 0;
     std::vector<std::pair<uint32_t, ApeTagData*>> tables;

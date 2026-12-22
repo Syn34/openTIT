@@ -130,7 +130,7 @@ public:
     void* collisionShape = nullptr;          // 0x190 the template rigid body (Havok)
 
 protected:
-    // NOTE: for subclasses whose console constructors are not ported yet.
+    // For subclasses that set every field themselves.
     PhysicalEntityDef() = default;
 };
 

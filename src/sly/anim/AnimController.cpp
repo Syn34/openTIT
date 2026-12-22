@@ -735,7 +735,7 @@ void AnimController::BuildLookAt(HkaPose& result, float dt)
         HkQsBlendAddMul(blended, aimed, t);
         HkQsBlendNormalize(blended);
         // NOTE: the console draws the head frames here when Debug.Display.IK
-        // bit 0 is set (debug only, not ported).
+        // bit 0 is set (debug display, no PC meaning).
         result.SetBoneModelSpace(look.headBone, blended, true);
         head = blended;
     }

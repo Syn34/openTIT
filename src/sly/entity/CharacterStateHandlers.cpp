@@ -66,6 +66,8 @@
 #include "sly/physics/PhysicsWorld.h"
 #include "crt/libc/Libc.h"
 #include "ape/world/ApeSkeleton.h"
+#include "sly/entity/CharacterStateData.h"
+#include "sly/objects/TriggerTypes.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -108,6 +110,8 @@ bool Character::HasGroundAtEdge(bool ahead)
     }
     return grounded;
 }
+
+using namespace charstate;
 
 namespace {
 
@@ -160,7 +164,7 @@ void ClearCombatRequest(CombatComponent* combat)
 
 using StateHandler = bool (Character::*)(const Character::StateMessage&);
 
-// One handler per state id (the table at 0x00F64780). Null: not ported yet.
+// One handler per state id (the table at 0x00F64780).
 const StateHandler kStateHandlers[59] = {
     &Character::HandleState0, &Character::HandleState1, &Character::HandleState2, &Character::HandleState3, &Character::HandleState4, &Character::HandleState5, &Character::HandleState6, &Character::HandleState7,   //  0- 7
     &Character::HandleState8, &Character::HandleState9, &Character::HandleState10, &Character::HandleState11, &Character::HandleState12, &Character::HandleState13, &Character::HandleState14, &Character::HandleState15,   //  8-15
@@ -187,16 +191,11 @@ void PlayStateClip(Character* c, uint32_t clip, bool loop)
 
 constexpr int kAbility_53 = 53;   // NOTE: picks the item use variant
 
-// The item component (type 0x12) of a carried entity: `count` items used
-// so far out of `capacity`.
-struct ItemComponentView {
-    uint8_t pad[0x10];
-    uint8_t field_10;    // +0x10 NOTE: set while the item blocks other uses
-    uint8_t pad11[0x13];
-    uint16_t capacity;   // +0x24
-    uint8_t pad26[0x0A];
-    uint32_t used;       // +0x30
-};
+// The item component (type 0x12) of a carried entity: it has items left.
+bool ItemsLeft(const EntityComponent* items)
+{
+    return static_cast<const components::InventoryComponent*>(items)->HasItemsLeft();
+}
 
 // The carried entity's item component is an inventory: use its next item
 // (0x00268300 InventoryComponent::UseItem, components area).
@@ -246,8 +245,7 @@ bool Character::HandleState21(const StateMessage& msg)
         return true;
     if (FramesInState(2) == 0 && carried) {
         EntityComponent* items = EntityComponent12(carried);
-        const auto* view = reinterpret_cast<const ItemComponentView*>(items);
-        if (items && view->used < view->capacity) {
+        if (items && ItemsLeft(items)) {
             const bool fired = ItemComponentUse(items, this, AbilityUsable(kAbility_53));
             word = (word & 0x7FFFFFFFu) | (fired ? 0x80000000u : 0u);
             std::memcpy(layer1, &word, sizeof(word));
@@ -444,10 +442,7 @@ namespace {
 constexpr uint32_t kObjectTag_Entity = 0x02235C33u;
 
 // Data of layer 0 while riding a vehicle: the seat object is at +0x30.
-struct RideStateData {
-    uint8_t pad[0x30];
-    ape::world::ApeObj* seat;   // +0x30 object the rider is attached to (part of the vehicle)
-};
+using RideStateData = AttachSplineData;   // `spline` is the vehicle's attach object
 
 // Data of layer 1 while riding: the vehicle's rider clips.
 struct RideClips {
@@ -472,7 +467,7 @@ bool Character::HandleState45(const StateMessage& msg)
     if (step == 0) {
         // Landing in the seat: look the vehicle's clips up once.
         if (FramesInState(2) == 0) {
-            ape::world::ApeObj* root = ride->seat->GetRoot();
+            ape::world::ApeObj* root = ride->spline->GetRoot();
             if (auto* vehicle = static_cast<Entity*>(root->GetUserData(kObjectTag_Entity))) {
                 const char* name = vehicle->def->name;
                 clips->land = ape::HashNameNoCase(ape::TempFormat("Vehicle_%s_Land", name));
@@ -498,7 +493,7 @@ bool Character::HandleState45(const StateMessage& msg)
 
     // The body keeps the seat's orientation.
     auto* physics = static_cast<components::PhysicsComponent*>(GetComponent00());
-    const ape::Matrix34& seat = ride->seat->GetWorld();
+    const ape::Matrix34& seat = ride->spline->GetWorld();
     physics->field_60.xAxis = seat.xAxis;
     physics->field_60.yAxis = seat.yAxis;
     physics->field_60.zAxis = seat.zAxis;
@@ -514,14 +509,7 @@ constexpr uint32_t kMove_CanGlide = 0x00004000u;
 constexpr uint32_t kMove_ShortFall = 0x20000000u;   // the fall never turns into a long fall
 constexpr uint32_t kMove_LongFall = 0x00008000u;    // set once the long fall plays
 
-struct FallStateData {
-    uint8_t pad[0x28];
-    float speedMaxXZ;     // +0x28 air control limits of this frame
-    float accMaxXZ;       // +0x2C
-    uint32_t moveFlags;   // +0x30
-    uint8_t pad34[0x20];
-    uint32_t moveFlags2;  // +0x54
-};
+using FallStateData = AirStateData;
 
 constexpr int kAbility_AirJump = 3;
 constexpr int kAbility_Glide = 8;
@@ -685,11 +673,7 @@ namespace {
 
 // Layer 0 data as the air states read it: the stick of this frame and the
 // move flags (FallStateData has the rest).
-struct AirMoveData {
-    ape::Vec3 stickDir;   // +0x00 stick direction in world space
-    uint8_t pad10[0x10];
-    float stickMagnitude; // +0x20
-};
+using AirMoveData = AirStateData;
 
 // Layer 1 word of the jump's air phase.
 constexpr uint32_t kAirJump_Kicked = 0x80000000u;     // the stick kick (or a fall/sprint exit) happened
@@ -730,13 +714,9 @@ constexpr uint32_t kClip_AirKick[2][4] = {
     {0x24ABE449u, 0x24ABE44Fu, 0x24ABE445u, 0x24ABE455u},
 };
 
-// NOTE: the class of the guide entities is not identified; their spline
-// instance sits at +0x1AC.
 ape::world::ApeSplineInstance* GuideSpline(Entity* entity)
 {
-    ape::world::ApeSplineInstance* spline = nullptr;
-    std::memcpy(&spline, reinterpret_cast<const uint8_t*>(entity) + 0x1AC, sizeof(spline));
-    return spline;
+    return static_cast<ape::world::ApeSplineInstance*>(static_cast<objects::JumpDirTrigger*>(entity)->GetSpline());
 }
 
 } // namespace
@@ -961,14 +941,7 @@ constexpr uint32_t kClip_LandHard = 0xFC0962BFu;
 namespace {
 
 // Layer 0 data of the ledge sidle (shared with the other spline states).
-struct SidleData {
-    uint8_t pad00[0x30];
-    ape::world::ApeSplineInstance* spline;   // +0x30 the ledge
-    ape::world::ApeSplineInstance* facing;   // +0x34 optional spline the character faces
-    float t;                                 // +0x38
-    uint8_t pad3C[0x1A];
-    uint16_t flags;                          // +0x56
-};
+using SidleData = AttachSplineData;
 constexpr uint16_t kSidle_Reversed = 0x1000;    // the ledge runs against the character's right
 constexpr uint16_t kSidle_ForwardOnly = 0x2000; // NOTE: name from use
 constexpr uint64_t kClass_SidleFrame = 0x2 | 0x8;   // NOTE: bit 3 cleared again when the state ends
@@ -1137,14 +1110,7 @@ struct AttackTargetData {
     uint32_t picks;           // +0x08 targets dropped so far
 };
 // Layer 0 movement data the ground states share.
-struct GroundMoveData {
-    ape::Vec3 moveDir;        // +0x00 wanted movement direction
-    ape::Vec3 faceDir;        // +0x10 wanted facing
-    uint8_t pad20[0x24];
-    float speedMax;           // +0x44
-    uint8_t pad48[0x0C];
-    uint32_t moveFlags2;      // +0x54
-};
+using GroundMoveData = GroundLocoData;
 
 constexpr int kAbility_Attack11 = 15;
 constexpr int kAbility_Jump11 = 3;
@@ -1442,25 +1408,8 @@ bool Character::HandleState10(const StateMessage& msg)
 
 namespace {
 
-// Layer 1 data of the sidle attach.
-struct SidleAttachData {
-    ape::Matrix34 localFrame;                   // +0x00 target frame in the spline's space
-    ape::Vec3 startPosition;                    // +0x40
-    ape::Quat startRotation;                    // +0x50
-    ape::world::ApeSplineInstance* spline;      // +0x60
-    ape::world::ApeSplineInstance* facing;      // +0x64 optional spline the character faces
-    float t;                                    // +0x68
-    uint32_t kind;                              // +0x6C
-};
 // Layer 0 data of the rail state the attach ends in (see CharacterStates.cpp).
-struct RailEntryData {
-    uint8_t pad00[0x30];
-    ape::world::ApeSplineInstance* spline;      // +0x30
-    ape::world::ApeSplineInstance* facing;      // +0x34
-    float t;                                    // +0x38
-    uint8_t pad3C[0x18];
-    uint8_t kind;                               // +0x54
-};
+using RailEntryData = AttachSplineData;
 constexpr float kPi = 3.14159265f;
 constexpr uint32_t kSplineKind_FaceAway = 12;  // NOTE: the body is turned to the spline tangent
 constexpr int kState0_RailAttach = 3;
@@ -1538,7 +1487,7 @@ bool Character::HandleState17(const StateMessage& msg)
         rail->spline = spline;
         rail->facing = facing;
         rail->t = t;
-        rail->kind = uint8_t(kind);
+        rail->jumpKind = uint8_t(kind);
         return false;
     }
 
@@ -1560,17 +1509,6 @@ bool Character::HandleState17(const StateMessage& msg)
 
 namespace {
 
-// Layer 0 data of the disguise swap.
-struct DisguiseSwapData {
-    ape::Vec3 center;            // +0x00 body centre the character turns about
-    ape::Quat startRotation;     // +0x10
-    ape::Quat uprightRotation;   // +0x20
-    EntityDef* newDef;           // +0x30 the disguise (or the character) to become
-    uint32_t clipIn;             // +0x34
-    uint32_t clipOut;            // +0x38
-    float halfTime;              // +0x3C
-    uint32_t flags;              // +0x40 kSwap_*, bits 22-29 the kind
-};
 constexpr uint32_t kSwap_LeaveRequested = 0x40000000u;
 constexpr uint32_t kSwapKind_Special = 3;              // NOTE: meaning unknown
 constexpr uint32_t kMove_FromSwap = 0x00400000u;       // NOTE: names from use
@@ -1688,7 +1626,7 @@ bool Character::HandleState5(const StateMessage& msg)
     move->moveFlags |= kMove_FromSwap;
     if (special) {
         move->moveFlags |= kMove_SwapSpecial;
-        std::memcpy(reinterpret_cast<uint8_t*>(move) + 0x38, &kClip_SwapSpecialFall, sizeof(uint32_t));
+        std::memcpy(&move->regrabTime, &kClip_SwapSpecialFall, sizeof(uint32_t));
     } else {
         move->moveFlags = (move->moveFlags & ~kMove_SwapLeave) | (leave ? kMove_SwapLeave : 0);
     }
@@ -2049,14 +1987,7 @@ constexpr uint32_t kGlide_LoopMask = 0x60000000u;     // loop clip playing (0 st
 constexpr int kGlide_LoopShift = 29;
 
 // Layer 0 data as the glide reads it.
-struct GlideMoveData {
-    ape::Vec3 stickDir;     // +0x00 stick direction in world space
-    uint8_t pad10[0x14];
-    float turn;             // +0x24 signed turn of the stick (radians)
-    uint32_t moveFlags;     // +0x30
-    uint8_t pad34[0x1C];
-    float launchTimer;      // +0x50 see Character::Launch
-};
+using GlideMoveData = AirStateData;
 constexpr uint32_t kMove_Launched = 0x40000000u;   // see kLaunch_Pending in CharacterMethods.cpp
 constexpr uint32_t kMove_GlideAttack = 0x00000800u;   // NOTE: name from use
 constexpr uint32_t kFall_NoAirJump = 0x80000000u;     // layer 1 word of the fall
@@ -2279,7 +2210,7 @@ bool Character::HandleState30(const StateMessage& msg)
                             ape::QuatFromMatrix34(facing, transform);
                             physics->field_50 = facing;
                             SetState(1, 3);
-                            move->launchTimer = -1.0f;
+                            move->noAirControlTime = -1.0f;
                             move->moveFlags |= kMove_Launched | kMove_GlideAttack;
                             return true;
                         }
@@ -2310,8 +2241,8 @@ bool Character::HandleState30(const StateMessage& msg)
 
         // Lean into turns.
         int loop = 0;
-        if (std::fabs(move->turn) >= objects::g_characterMoveAirGlideTurnAngleMin.Get() * 0.017453292f)
-            loop = move->turn >= 0.0f ? 2 : 1;
+        if (std::fabs(move->lean) >= objects::g_characterMoveAirGlideTurnAngleMin.Get() * 0.017453292f)
+            loop = move->lean >= 0.0f ? 2 : 1;
         const int playing = int((data->flags & kGlide_LoopMask) >> kGlide_LoopShift);
         if (AnimOf(this)->IsDone(0, false) || loop != playing) {
             AnimOf(this)->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kClip_GlideLoop[loop], 0, true, -1, 0);
@@ -2686,8 +2617,7 @@ bool Character::UpdateClimbTransitions(const bool open[4])
              cand = targeting->NextTarget(kTargets_Climbable, cand)) {
             // Skip an entity whose items are in use.
             if (EntityComponent* items = EntityComponent12(cand)) {
-                const auto* view = reinterpret_cast<const ItemComponentView*>(items);
-                if (view->used < view->capacity && view->field_10)
+                if (ItemsLeft(items) && items->enabled)
                     continue;
             }
             auto* interaction = static_cast<InteractionComponent*>(EntityInteraction(cand));
@@ -3439,21 +3369,12 @@ struct BinocucomStateData {
     float reloadTime;     // +0x14 NOTE: overlaps facing.w on the console
 };
 
-// The bytes component 0x25 uses to allow its special moves.
-struct SpecialMoveView {
-    uint8_t pad[0xCC];
-    uint8_t enableA;      // +0xCC
-    uint8_t enableB;      // +0xCD
-    uint8_t padCE[0x54];
-    uint8_t enableC;      // +0x122
-};
-
 void SetSpecialMovesEnabled(Character* c, bool enabled)
 {
-    if (auto* special = reinterpret_cast<SpecialMoveView*>(EntityComponent25(c))) {
-        special->enableA = enabled;
-        special->enableC = enabled;
-        special->enableB = enabled;
+    if (auto* special = static_cast<components::ShootingComponent*>(EntityComponent25(c))) {
+        special->canAim = enabled;
+        special->hideReticle = enabled;
+        special->canAttack = enabled;
     }
 }
 
@@ -3641,24 +3562,6 @@ bool Character::HandleState15(const StateMessage& msg)
 
 namespace {
 
-// Layer 0 data of the attach state (state 3) as the grind uses it.
-struct AttachSplineData {
-    ape::Vec3 entryVelocity;                 // +0x00 movement when the attach started (x/z used)
-    ape::Vec3 position;                      // +0x10 point on the spline last frame
-    ape::Vec3 offset;                        // +0x20 body position minus that point
-    ape::world::ApeSplineInstance* spline;   // +0x30 the spline ridden
-    ape::world::ApeSplineInstance* facing;   // +0x34 pole: spline the body faces away from (may be null)
-    float t;                                 // +0x38 position along it, 0..1
-    uint8_t pad3C[4];
-    float turnYaw;                           // +0x40 rail turnaround spin (radians)
-    float pulledTime;                        // +0x44 time the body has been pulled off the attach point
-    ape::ApeAnimScriptInstance* script;      // +0x48 attach FX script (track)
-    float field_4C;                          // +0x4C lowest usable t: blocked towards the start (state 3 end rays)
-    float field_50;                          // +0x50 highest usable t: blocked towards the end
-    uint8_t jumpKind;                        // +0x54 jump kind (2 = rail), also handed to the swing contact (field_28)
-    uint8_t surfaceVar;                      // +0x55 handed to the FX script's 0xBC55788D variable
-    uint16_t flags;                          // +0x56 kSidle_Reversed / kSidle_ForwardOnly
-};
 // Layer 1 data while grinding.
 struct GrindData {
     uint32_t flags;      // +0x00 kGrind_Backward
@@ -5550,17 +5453,7 @@ namespace {
 
 // Layer 0 data the attach jump hands to the air state (FallStateData seen
 // with the fields the launch fills).
-struct AttachLaunchMove {
-    uint8_t pad00[0x30];
-    uint32_t moveFlags;                              // +0x30
-    uint8_t pad34[4];
-    float aaTime;                                    // +0x38 time before air control returns
-    ape::world::ApeSplineInstance* fromSpline;       // +0x3C the spline jumped off
-    ape::world::ApeSplineInstance* continuation;     // +0x40 the spline aimed at, may be null
-    float continuationT;                             // +0x44 position on it
-    uint8_t pad48[8];
-    float preApexTime;                               // +0x50 spring: time until shortly before the apex
-};
+using AttachLaunchMove = AirStateData;
 // Layer 1 data of the super spire arc (layer 1 state 2).
 struct SpireArcData {
     uint8_t pad00[0x60];
@@ -5708,9 +5601,9 @@ bool Character::HandleState47(const StateMessage& msg)
             physics->field_2A0 = launch;
             SetState(0, 1);
             auto* move = reinterpret_cast<AttachLaunchMove*>(StateData(0));
-            move->fromSpline = fromSpline;
-            move->continuation = continuation;
-            move->continuationT = continuationT;
+            move->regrabFrom = fromSpline;
+            move->queuedSpline = continuation;
+            move->queuedT = continuationT;
             move->moveFlags = (move->moveFlags | kMove_NoAirControl) & ~kMove_AttachKindMask;
             move->moveFlags |= kMove_AttachKindJump | kMove_SpireArc;
             SetState(1, 2);
@@ -5765,8 +5658,8 @@ bool Character::HandleState47(const StateMessage& msg)
     SetState(1, 1);
 
     auto* move = reinterpret_cast<AttachLaunchMove*>(StateData(0));
-    move->preApexTime = preApex;
-    move->aaTime = aaTime;
+    move->noAirControlTime = preApex;
+    move->regrabTime = aaTime;
     uint32_t flags = move->moveFlags & ~(kMove_NoAirControl | kMove_AttachKindMask | kMove_Bit00100000 | kMove_FromSuperSpire |
                                          kMove_AlongGuide | kMove_NoStrafeTime | kMove_Bit00400000);
     flags |= kMove_AttachKindJump | kMove_NoKickClip;
@@ -5777,9 +5670,9 @@ bool Character::HandleState47(const StateMessage& msg)
     if (strafeTime) flags |= kMove_NoStrafeTime;
     if (bit400000) flags |= kMove_Bit00400000;
     move->moveFlags = flags;
-    move->fromSpline = fromSpline;
-    move->continuation = continuation;
-    move->continuationT = continuationT;
+    move->regrabFrom = fromSpline;
+    move->queuedSpline = continuation;
+    move->queuedT = continuationT;
 
     uint32_t airWord = 0;
     std::memcpy(&airWord, StateData(1), sizeof(airWord));
@@ -5790,17 +5683,6 @@ bool Character::HandleState47(const StateMessage& msg)
 
 namespace {
 
-// Layer 1 data of the point attach (state 34).
-struct PointData {
-    ape::Vec3 facing;                        // +0x00 wanted facing (flat, unit; zero: keep)
-    audio::VoiceId superVoice;               // +0x10 super spire aim loop sound
-    camera::DefaultCameraMode* superCamera;  // +0x14 default camera whose settings the aim widened
-    ape::world::ApeSplineInstance* superTarget;   // +0x18 highlighted spire the aim would reach
-    float superTargetT;                      // +0x1C position on it
-    float turnAngle;                         // +0x20 signed angle from the facing to `facing`
-    float turnScrub;                         // +0x24 turn clip position (TurnMode 1/2), 0..1
-    uint32_t flags;                          // +0x28 bits 30-31 turn clip playing, bit 29 keep script
-};
 constexpr uint32_t kPoint_TurnShift = 30;
 constexpr uint32_t kPoint_TurnMask = 0xC0000000u;
 constexpr uint32_t kPoint_KeepScript = 0x20000000u;   // NOTE: setter unknown
@@ -6243,21 +6125,9 @@ bool TargetableLetsClimbRaysPass(const TargetableDefC* def)
 }
 
 // Layer 1 data of the kinds whose fields the attach jump takes over.
-struct PointJumpView {
-    uint8_t pad00[0x18];
-    ape::world::ApeSplineInstance* target;   // +0x18 super spire target
-    float field_1C;                          // +0x1C
-    uint8_t pad20[8];
-    uint32_t flags;                          // +0x28
-};
+using PointJumpView = PointData;
 constexpr uint32_t kPointFlag_Jumped = 0x20000000u;
-struct SpringJumpView {
-    uint8_t pad00[0x28];
-    float charge;                            // +0x28
-    uint8_t pad2C[8];
-    ape::world::ApeSplineInstance* target;   // +0x34
-    float field_38;                          // +0x38
-};
+using SpringJumpView = SpringData;
 struct VehicleJumpView {
     uint8_t pad00[8];
     uint32_t field_08;                       // +0x08
@@ -6576,7 +6446,7 @@ bool Character::HandleState3(const StateMessage& msg)
     if (input->WentDown(kAction_AttachJump) && kind != kKind_Track && kind != kKind_Edge && kind != kAttach_Jump) {
         if (!(classBits & kClass_OnSuperSpire))
             jumpPressed = true;
-        else if (kind == kKind_Point && reinterpret_cast<PointJumpView*>(StateData(1))->target)
+        else if (kind == kKind_Point && reinterpret_cast<PointJumpView*>(StateData(1))->superTarget)
             jumpPressed = true;   // on to the super spire target
     }
     if (jumpPressed) {
@@ -6597,16 +6467,16 @@ bool Character::HandleState3(const StateMessage& msg)
             jumpData.charge = 1.0f;
             uint8_t* layer1 = StateData(1);
             if (kind == kKind_Spring)
-                jumpData.charge = reinterpret_cast<SpringJumpView*>(layer1)->charge;
+                jumpData.charge = reinterpret_cast<SpringJumpView*>(layer1)->lean;
             if (kind == kKind_Point) {
                 auto* point = reinterpret_cast<PointJumpView*>(layer1);
-                jumpData.continuation = point->target;
-                jumpData.field_1C = point->field_1C;
+                jumpData.continuation = point->superTarget;
+                jumpData.field_1C = point->superTargetT;
                 point->flags |= kPointFlag_Jumped;
             } else if (kind == kKind_Spring) {
                 auto* spring = reinterpret_cast<SpringJumpView*>(layer1);
                 jumpData.continuation = spring->target;
-                jumpData.field_1C = spring->field_38;
+                jumpData.field_1C = spring->targetT;
             } else if (kind == kKind_Vehicle) {
                 jumpData.field_20 = reinterpret_cast<VehicleJumpView*>(layer1)->field_08;
             }
@@ -6699,21 +6569,6 @@ float ApproachTimeMin(int kind)
     return kTimes[kind - kSpline_Rail]->Get();
 }
 
-// Layer 1 data of the approach (state 27): the character flies to the
-// attach point on a ballistic arc, then snaps onto it.
-struct ApproachData {
-    ape::Vec3 start;                          // +0x00 body centre when the flight started
-    ape::Quat rotation;                       // +0x10 orientation on arrival
-    ape::Vec3 offset;                         // +0x20 feet to attach point, in the arrival frame
-    ape::Vec3 velocity;                       // +0x30 launch velocity of the flight
-    ape::Vec3 drift;                          // +0x40 how far the spline point has moved since
-    ape::Vec3 splinePoint;                    // +0x50 attach point on the spline, last frame
-    ape::world::ApeSplineInstance* spline;    // +0x60 the spline approached
-    ape::world::ApeSplineInstance* facing;    // +0x64 optional spline faced (pole, sidle)
-    float t;                                  // +0x68 attach position along the spline
-    float duration;                           // +0x6C flight time
-    float pushedTime;                         // +0x70 time the body has been held off its path
-};
 
 } // namespace
 
@@ -7178,23 +7033,6 @@ bool Character::HandleState27(const StateMessage& msg)
 
 namespace {
 
-// Layer 1 data of the spring attach (attach kind 9). The attach jump reads
-// `lean` as the jump's charge and `target` / `targetT` as the super spring
-// target (see SpringJumpView).
-struct SpringData {
-    ape::Vec3 ikOffsetL;                     // +0x00 left foot target in the spring frame (Climb.Spring.IKOffset)
-    ape::Vec3 ikOffsetR;                     // +0x10 right foot target (IKOffset mirrored in x)
-    uint32_t legTargetL;                     // +0x20 "<prefix>_Leg_L_Tgt" record
-    uint32_t legTargetR;                     // +0x24 "<prefix>_Leg_R_Tgt" record
-    float lean;                              // +0x28 how far the spring is pushed down, 0..1 (1 while charging)
-    float leanAngle;                         // +0x2C roll of the spring towards the stick (radians)
-    audio::VoiceId chargeVoice;              // +0x30 super spring charge sound
-    ape::world::ApeSplineInstance* target;   // +0x34 highlighted target the super jump would reach
-    float targetT;                           // +0x38 position on it
-    ape::ApeAnimScriptInstance* script;      // +0x3C "<def>_SuperSpring_FX"
-};
-static_assert(offsetof(SpringData, lean) == offsetof(SpringJumpView, charge), "spring charge");
-static_assert(offsetof(SpringData, target) == offsetof(SpringJumpView, target), "spring target");
 
 enum SpringStep : int { kSpring_Land = 0, kSpring_Idle = 1, kSpring_Charge = 2 };
 // NOTE: ability 25's prompt is driven by the lean; its name is unknown.
@@ -7468,17 +7306,6 @@ bool Character::HandleState42(const StateMessage& msg)
 
 namespace {
 
-// Layer 1 data of the throw: the planned flight, shared by the steps.
-struct ThrowData {
-    ape::Vec3 aim;             // +0x00 point the flight is aimed at / ends
-    ape::Vec3 targetVelocity;  // +0x10 the target's velocity (led by the launch)
-    ape::Vec3 velocity;        // +0x20 launch velocity
-    float flightTime;          // +0x30
-    float lastSpeed;           // +0x34 speed of the last free aim (0: none yet), kept for the next one
-    Entity* thrown;            // +0x38 entity being thrown
-    Entity* target;            // +0x3C counted reference
-    uint32_t flags;            // +0x40 kThrow_*
-};
 // Set by whoever enters the state: the thrown entity was handed over and is
 // not held in the hands (it is not dropped, the character changes skin).
 constexpr uint32_t kThrow_External = 0x80000000u;
@@ -7548,13 +7375,6 @@ ape::Vec3 ThrowFramePoint(const ape::Matrix34& frame, float bodyHeight, const fl
 
 namespace {
 
-// Layer 1 data of the air throw (air step 4).
-struct AirThrowData {
-    ape::Vec3 velocity;   // +0x00 launch velocity
-    float flightTime;     // +0x10
-    Entity* target;       // +0x14 counted reference
-    uint32_t flags;       // +0x18 kAirThrow_*
-};
 constexpr uint32_t kAirThrow_Simple = 0x80000000u;      // no aim abilities / limp character: thrown straight down
 constexpr uint32_t kAirThrow_Receptacle = 0x40000000u;  // the target is a receptacle that takes the entity
 // NOTE: set by whoever enters the step; forces the simple throw and impact mode 3.
@@ -8123,51 +7943,12 @@ namespace {
 
 using gameplay::StateMachine;
 
-// Layer 0 movement data of the ground states (see GroundMoveData).
-struct GroundLocoData {
-    ape::Vec3 moveDir;        // +0x00 wanted movement direction
-    ape::Vec3 faceDir;        // +0x10 wanted facing
-    ape::Vec3 up;             // +0x20 smoothed up axis of the body (ground normal when aligning)
-    ape::Vec3 velocity;       // +0x30 velocity requested from the physics this frame
-    float animPhase;          // +0x40 normalised phase of the locomotion cycle
-    float speedMax;           // +0x44 speed the step asks for (reset to 0 before every step)
-    float speed;              // +0x48 current speed along the movement direction
-    float turnAngle;          // +0x4C signed angle (radians) from the facing to the wanted facing
-    float lean;               // +0x50 smoothed sideways lean (radians)
-    uint32_t moveFlags2;      // +0x54
-};
 constexpr uint32_t kMove2_SuperShot = 0x10000000u;     // the shooting component is in its super shot
 constexpr uint32_t kMove2_JumpDown = 0x20000000u;      // the jump button went down this frame
 constexpr uint32_t kMove2_LandedHard = 0x04000000u;    // see HandleState10
 constexpr uint32_t kMove2_MaterialShift = 18;          // bits 18-25: the ground material last reported
 constexpr uint32_t kMove2_MaterialMask = 0xFFu << kMove2_MaterialShift;
 
-// Layer 1 data of the ground state.
-struct GroundStateData {
-    uint32_t flags;           // +0x00 GroundFlags
-    Entity* sneakTarget;      // +0x04 counted: the enemy the character sneaks up on
-    Entity* lastTarget;       // +0x08 counted: the last sneak target
-    uint32_t sprintTaps;      // +0x0C sprint presses counted for the double tap
-    float sprintTapTimer;     // +0x10 time since the last sprint press
-};
-enum GroundFlags : uint32_t {
-    kGround_KeepClip      = 0x80000000u,   // the step does not restart its clip on entry (one frame)
-    kGround_TurnClip      = 0x40000000u,   // the idle turn-offset clip is playing
-    kGround_SneakTarget   = 0x20000000u,   // the sneak target is in reach of an action
-    kGround_NoBlend       = 0x10000000u,   // the next clip starts without blending (one frame)
-    kGround_EdgePeer      = 0x08000000u,   // the edge peer clip is playing
-    kGround_ArmUser       = 0x04000000u,   // registered with the wheelchair arm for the pickpocket
-    kGround_SprintTap     = 0x02000000u,   // sprint was double tapped
-    kGround_SuperSprint   = 0x01000000u,   // the super sprint runs
-    kGround_SuperLevelShift = 22,          // bits 22-23: super sprint level (1-2)
-    kGround_SuperLevelMask  = 0x00C00000u,
-    kGround_SprintAttackShift = 20,        // bits 20-21: sprint attack level (1-2)
-    kGround_SprintAttackMask  = 0x00300000u,
-    kGround_SuperClip     = 0x00080000u,   // the super sprint clip is playing
-    kGround_Pickpocket    = 0x00040000u,   // the sneak target can be pickpocketed
-    kGround_Takedown      = 0x00020000u,   // the sneak target can be taken down
-    kGround_ReplayIdle    = 0x00010000u,   // restart the idle clip (one frame)
-};
 
 // Layer 2 data of the sprint step: the default camera whose field of view
 // the sprint attack widened, the sprint attack HUD element and the super
@@ -8190,30 +7971,10 @@ struct StrafeStepData {
 struct UseTargetData {            // states 5 (item use) and 6 (interaction)
     Entity* target;               // +0x00
 };
-struct TakedownStartData {        // state 4
-    uint8_t pad00[0x60];
-    Entity* target;               // +0x60
-    uint8_t pad64[8];
-    uint32_t flags;               // +0x6C bit 31: the second takedown variant
-};
-struct PickUpStartData {          // state 11
-    uint8_t pad00[0x50];
-    Entity* target;               // +0x50 null: nothing in reach
-};
-struct CrawlStartData {           // state 10
-    uint8_t pad00[0x18];
-    ape::world::ApeSplineInstance* spline;   // +0x18
-    float t;                                 // +0x1C
-    uint8_t pad20[4];
-    uint32_t kindWord;                       // +0x24 kind in the top byte, bit 23 set
-};
-struct SidleStartData {           // state 9 (see SidleAttachData)
-    uint8_t pad00[0x60];
-    ape::world::ApeSplineInstance* spline;   // +0x60
-    ape::world::ApeSplineInstance* facing;   // +0x64
-    float t;                                 // +0x68
-    uint32_t kind;                           // +0x6C
-};
+using TakedownStartData = TakedownData;
+using PickUpStartData = PickUpData;
+using CrawlStartData = CrawlData;
+using SidleStartData = SidleAttachData;
 
 // Layer 1 states the ground state starts.
 enum GroundAction : int {
@@ -8273,7 +8034,6 @@ constexpr uint32_t kTargets_Sneak = 0;
 constexpr uint32_t kTargets_Use = 3;
 constexpr uint32_t kTargets_Carry = 4;
 constexpr uint32_t kGroundMaterial_Special = 15;   // NOTE: reported to the game log
-constexpr uint32_t kSplineKindWord_Attaching = 0x00800000u;
 constexpr uint32_t kHud_SprintAttack = 0x2AC9ADE1u;
 constexpr uint32_t kHud_Prompt = 0x77C531F4u;         // TOC 0xF64D0C
 constexpr uint32_t kScriptEnd = 0x00010CBBu;           // "End"
@@ -8691,7 +8451,8 @@ bool TryCrawl(GroundFrame& g)
         self->SetState(2, 0);
         auto* start = reinterpret_cast<CrawlStartData*>(self->StateData(1));
         start->spline = spline;
-        start->kindWord = (start->kindWord & 0x00FFFFFFu) | (uint32_t(spline->GetKind()) << 24) | kSplineKindWord_Attaching;
+        start->mode = uint8_t(spline->GetKind());
+        start->flags |= kCrawl_EntryClip;
         start->t = t;
         return true;
     }
@@ -9694,26 +9455,6 @@ bool Character::HandleState8(const StateMessage& msg)
 
 namespace {
 
-// Layer 0 data of the air state (FallStateData and AirMoveData are views
-// of the same block).
-struct AirStateData {
-    ape::Vec3 stickDir;                          // +0x00 stick direction in world space
-    ape::Vec3 lastPos;                           // +0x10 position last frame (stuck check)
-    float stickMagnitude;                        // +0x20
-    float lean;                                  // +0x24 signed angle between the stick and the facing
-    float speedMaxXZ;                            // +0x28 air control limits of this frame
-    float accMaxXZ;                              // +0x2C
-    uint32_t moveFlags;                          // +0x30
-    float grabQueueTime;                         // +0x34 time since the queued grab press
-    float regrabTime;                            // +0x38 time in state before a regrab is tried
-    ape::world::ApeSplineInstance* regrabFrom;   // +0x3C spline just let go of (ProjectAttachSpline)
-    ape::world::ApeSplineInstance* queuedSpline; // +0x40 spline to grab without projecting
-    float queuedT;                               // +0x44
-    float stuckTime;                             // +0x48
-    float stuckTimeMax;                          // +0x4C
-    float noAirControlTime;                      // +0x50 no air control until layer 1 has run this long (0: for good)
-    uint32_t moveFlags2;                         // +0x54
-};
 
 // AirStateData::moveFlags bits (besides the kMove_* of the air handlers).
 // NOTE: names from use.
@@ -9794,20 +9535,6 @@ float SafeASin(float sine)
 
 namespace {
 
-// Layer 1 data of the takedown (extends TakedownStartData).
-struct TakedownData {
-    ape::Quat startRot;                    // +0x00 the character at the start
-    ape::Vec3 startPos;                    // +0x10
-    ape::Quat targetStartRot;              // +0x20 the target at the start
-    ape::Vec3 targetStartPos;              // +0x30
-    ape::Quat endRot;                      // +0x40 facing the target, upright
-    ape::Vec3 endPos;                      // +0x50 the character stays where it is
-    Entity* target;                        // +0x60
-    ape::ApeAnimScriptInstance* script;    // +0x64 step 5
-    ape::ApeAnimScriptIntVar* inputVar;    // +0x68 the script's "Input" variable
-    uint32_t flags;                        // +0x6C bit 31: the second takedown variant
-};
-static_assert(offsetof(TakedownData, target) == 0x60, "layout");
 
 enum TakedownStep : int {
     kTakedown_LineUp = 0, kTakedown_KnockOut = 1, kTakedown_Finish = 2,
@@ -9984,9 +9711,8 @@ void TakedownKnockOut(Character* self, TakedownData* data, Entity* target)
         static_cast<components::PhysicsComponent*>(target->GetComponent00())->SetBodyEnabled(false);
     }
     if (EntityComponent* items = EntityComponent12(target)) {
-        auto* view = reinterpret_cast<uint32_t*>(reinterpret_cast<uint8_t*>(items) + 0x34);
-        // NOTE: bit 30 of the item component's word +0x34: hit by the second variant.
-        *view = (*view & ~0x40000000u) | (variant ? 0x40000000u : 0u);
+        // The second variant makes the target drop more coins.
+        static_cast<components::InventoryComponent*>(items)->takedownBonus = variant;
     }
 }
 
@@ -10882,7 +10608,7 @@ bool Character::HandleState1(const StateMessage& msg)
         }
         if (throwNow) {
             SetState(1, kAirStep_Throw);
-            uint32_t& word = *reinterpret_cast<uint32_t*>(StateData(1) + 0x18);
+            uint32_t& word = reinterpret_cast<AirThrowData*>(StateData(1))->flags;
             word = (word & ~0x20000000u) | (throwB ? 0x20000000u : 0u);
             return false;
         }
@@ -11709,19 +11435,6 @@ bool Character::HandleState44(const StateMessage& msg)
 
 namespace {
 
-// Layer 1 data of the crawl space (ground step 10).
-struct CrawlData {
-    ape::Vec3 entryPosition;                 // +0x00 spline origin at the character's height
-    float turnRate;                          // +0x10 degrees per second (eased by Crawl.Accel x)
-    float speed;                             // +0x14 forward speed (eased by Crawl.Accel y)
-    ape::world::ApeSplineInstance* spline;   // +0x18 entry spline
-    float t;                                 // +0x1C entry point on it
-    float savedRadius;                       // +0x20 the body object's bounding radius before crawling
-    uint8_t mode;                            // +0x24 kCrawlMode_*
-    uint8_t flags;                           // +0x25 kCrawl_*
-};
-constexpr uint8_t kCrawlMode_Tangent = 0x10;   // the entry frame follows the spline's tangent
-constexpr uint8_t kCrawl_EntryClip = 0x80;     // the entry clip plays before crawling
 enum CrawlStep : int { kCrawl_Enter = 0, kCrawl_Begin = 1, kCrawl_Move = 2, kCrawl_Leave = 3 };
 // Layer 3 movement kinds; the loop clips are at 0x00ACADE4.
 enum CrawlMove : int { kCrawlMove_Idle = 0, kCrawlMove_Forward = 1, kCrawlMove_TurnLeft = 2, kCrawlMove_TurnRight = 3,
@@ -11935,8 +11648,7 @@ bool Character::HandleState18(const StateMessage& msg)
         for (Entity* cand = targeting->NextTarget(kTargets_Climbable, nullptr); cand;
              cand = targeting->NextTarget(kTargets_Climbable, cand)) {
             if (EntityComponent* items = EntityComponent12(cand)) {
-                const auto* view = reinterpret_cast<const ItemComponentView*>(items);
-                if (view->used < view->capacity && view->field_10)
+                if (ItemsLeft(items) && items->enabled)
                     continue;
             }
             auto* interaction = static_cast<InteractionComponent*>(EntityInteraction(cand));
@@ -12031,17 +11743,6 @@ bool Character::HandleState18(const StateMessage& msg)
 
 namespace {
 
-// Layer 1 data of the pick up (ground step 11).
-struct PickUpData {
-    ape::Quat startRotation;    // +0x00 the character's (turning) or the target's (lifting) rotation at the start
-    ape::Vec3 startOffset;      // +0x10 lift: offset from the arc at the start (zero)
-    ape::Quat endRotation;      // +0x20 rotation turned / lifted to
-    ape::Vec3 endOffset;        // +0x30 lift: offset from the hand at the end (props: centred on the hand)
-    ape::Vec3 startPosition;    // +0x40 lift: where the target was
-    Entity* target;             // +0x50 counted: the entity picked up
-    uint32_t savedRenderId;     // +0x54 the target's render id before it was taken
-    uint32_t flags;             // +0x58 kPickUp_*
-};
 constexpr uint32_t kPickUp_Variant = 0x80000000u;   // ability 98: the second set of clips
 enum PickUpStep : int { kPickUp_Turn = 0, kPickUp_Lift = 1, kPickUp_Attach = 2 };
 constexpr uint32_t kPickUpTurnClips[2] = {0xAA949B3Du, 0xEBAD470Bu};   // 0x00ACAE10
@@ -12742,19 +12443,6 @@ void Character::FallFromChain()
 
 namespace {
 
-// Layer 0 data of the hurt state. Character::ApplyDamage fills the hit
-// part; the death triggers (fall into water / off a cliff) fill the
-// surface height and the trigger flags.
-struct HurtStateData {
-    ape::Vec3 position;                 // +0x00 where the hit was taken
-    ape::Quat rotation;                 // +0x10 the character's rotation then
-    ape::Quat faceRotation;             // +0x20 facing the attacker
-    ape::Vec3 velocity;                 // +0x30 the velocity on entering the state
-    uint32_t flags;                     // +0x40 kHurt_*
-    uint8_t pad44[4];
-    float surfaceHeight;                // +0x48 the water surface (death trigger)
-    camera::CameraMode* deathCamera;    // +0x4C fixed camera of a cliff fall
-};
 // HurtStateData::flags. Bits 29, 28, 25, 24 and 22 are the death trigger's
 // five flags. NOTE: their names are from use.
 constexpr uint32_t kHurt_TurnToFace     = 0x80000000u;   // a hit from the front: turn to face it

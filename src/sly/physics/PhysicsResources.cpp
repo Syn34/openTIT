@@ -1,22 +1,6 @@
 // openTIT - the level's physics resource manager (see PhysicsResources.h).
 //
-// Console layouts read here (Havok 2011.3, 4-byte pointers). The offsets the
-// game code itself touches are marked (game); the rest follow the Havok
-// class layouts and are NOTE-level until checked against the game's data.
-//
-//   hkpPhysicsData    +0x08 m_worldCinfo (game), +0x0C m_systems (game)
-//   hkpWorldCinfo     +0x10 m_gravity
-//   hkpPhysicsSystem  +0x08 m_rigidBodies (game), +0x38 m_name
-//   hkpRigidBody      +0x10 m_collidable.m_shape, +0x2A broad-phase quality
-//                     type, +0x2C collision filter info, +0x78 m_name,
-//                     +0x7C m_properties (game: 16-byte {key, -, u64 value}),
-//                     +0x8C friction, +0x90 restitution, +0xA6 contact point
-//                     callback delay (game, Body::field_A6), +0xE0 motion:
-//                     +0xE8 motion type, +0xF0 transform (three axis columns
-//                     and the translation), +0x194 / +0x196 linear / angular
-//                     damping (hkHalf), +0x19A / +0x19B velocity limits
-//                     (hkUFloat8), +0x1AC inverse mass.
-//   shapes            by class name; see BuildShape.
+// What the packfiles hold is read in PhysicsPackfile.cpp.
 #include "middleware/havok/hkBaseSystem.h"
 #include "middleware/havok/hkUFloat8.h"
 #include "middleware/havok/hkCollisionQueryJobs.h"
@@ -30,6 +14,10 @@
 #include "sly/anim/AnimHavok.h"
 #include "sly/tuning/PhysicsDebugTuning.h"
 #include "sly/anim/AnimStream.h"
+#include "middleware/havok/hkPackfileCheck.h"
+#include "platform/Platform.h"
+#include "sly/physics/PhysicsConstraints.h"
+#include "sly/physics/PhysicsPackfile.h"
 #include "sly/anim/HavokPackfile.h"
 #include "sly/physics/PhysicsWorld.h"
 #include "middleware/havok/hkPairCollisionFilter.h"
@@ -54,317 +42,11 @@ GroupFilter* createGameGroupFilter(); // hkGameCollectors.cpp (0x00341E24)
 namespace sly {
 namespace physics {
 
-using anim::HkObjectView;
-
 namespace {
 
 ResourceManager* g_levelManager = nullptr;   // 0x00F64C98
 uint32_t g_loadedBytes = 0;                  // 0x00F64C84
 uint32_t g_edgeDataBytes = 0;                // 0x00F64C88
-
-ape::Vec3 ReadVec3(const HkObjectView& at, uint32_t field)
-{
-    return { at.F32(field), at.F32(field + 4), at.F32(field + 8), 0.0f };
-}
-
-// hkHalf: the upper 16 bits of a float.
-float ReadHalf(const HkObjectView& at, uint32_t field)
-{
-    const uint32_t bits = uint32_t(at.U16(field)) << 16;
-    float value;
-    std::memcpy(&value, &bits, sizeof value);
-    return value;
-}
-
-// hkTransform: three axis columns and the translation, 16 bytes each.
-ape::Matrix34 ReadTransform(const HkObjectView& at, uint32_t field)
-{
-    ape::Matrix34 m;
-    m.xAxis = ReadVec3(at, field);
-    m.yAxis = ReadVec3(at, field + 0x10);
-    m.zAxis = ReadVec3(at, field + 0x20);
-    m.translation = ReadVec3(at, field + 0x30);
-    return m;
-}
-
-// Places `child` (already in its own frame) with `frame`.
-Shape Placed(Shape child, const ape::Matrix34& frame)
-{
-    child.offset = child.hasOffset ? Concatenate(child.offset, frame) : frame;
-    child.hasOffset = true;
-    return child;
-}
-
-// A box over local bounds (the stand-in for shapes the port has no
-// counterpart of).
-Shape BoxOver(const ape::Aabb& box)
-{
-    const ape::Vec3 half{ (box.max.x - box.min.x) * 0.5f, (box.max.y - box.min.y) * 0.5f,
-                          (box.max.z - box.min.z) * 0.5f, 0.0f };
-    if (half.x < 0.0f || half.y < 0.0f || half.z < 0.0f)
-        return {};
-    Shape shape = Shape::MakeBox(half);
-    ape::Matrix34 frame = IdentityFrame();
-    frame.translation = { (box.max.x + box.min.x) * 0.5f, (box.max.y + box.min.y) * 0.5f,
-                          (box.max.z + box.min.z) * 0.5f, 0.0f };
-    return Placed(shape, frame);
-}
-
-// Appends the triangles of one index list (`stride` indices per triangle,
-// the first three used) to `mesh`; vertex indices are offset by `base`.
-template <typename ReadIndex>
-void AddTriangles(TriangleMesh& mesh, uint32_t base, int32_t indexCount, int stride, uint32_t& nextKey,
-                  ReadIndex readIndex)
-{
-    const uint32_t vertexCount = uint32_t(mesh.vertices.size());
-    for (int32_t i = 0; i + 2 < indexCount; i += stride) {
-        TriangleMesh::Triangle t;
-        for (int k = 0; k < 3; ++k)
-            t.v[k] = base + readIndex(i + k);
-        t.key = nextKey++;
-        if (t.v[0] < vertexCount && t.v[1] < vertexCount && t.v[2] < vertexCount)
-            mesh.triangles.push_back(t);
-    }
-}
-
-void ReadVertices(TriangleMesh& mesh, const HkObjectView& owner, uint32_t field)
-{
-    const HkObjectView data = owner.ArrayData(field);
-    const int32_t count = owner.ArraySize(field);
-    for (int32_t i = 0; i < count; ++i)
-        mesh.vertices.push_back(ReadVec3(data, uint32_t(i) * 0x10));
-}
-
-// Index lists are padded to four entries per triangle when they divide so.
-int IndexStride(int32_t count) { return count % 4 == 0 ? 4 : 3; }
-
-// hkpSimpleMeshShape: +0x18 m_vertices (hkVector4), +0x24 m_triangles
-// (16 bytes: three int32 indices and the welding info). NOTE: Havok class
-// layout, not checked against the game's data.
-std::shared_ptr<TriangleMesh> BuildSimpleMesh(const HkObjectView& shape)
-{
-    auto mesh = std::make_shared<TriangleMesh>();
-    ReadVertices(*mesh, shape, 0x18);
-    const HkObjectView triangles = shape.ArrayData(0x24);
-    const int32_t count = shape.ArraySize(0x24);
-    uint32_t key = 0;
-    AddTriangles(*mesh, 0, count * 4, 4, key,
-                 [&](int32_t i) { return triangles.U32(uint32_t(i / 4) * 0x10 + uint32_t(i % 4) * 4); });
-    return mesh;
-}
-
-// hkpStorageExtendedMeshShape: the mesh sub-part storages (objects of class
-// hkpStorageExtendedMeshShapeMeshSubpartStorage) are found by scanning the
-// shape for the array of pointers to them, since the extended mesh base
-// layout in front of it is not known. Each storage: +0x08 m_vertices,
-// +0x14 m_indices8, +0x20 m_indices16, +0x2C m_indices32 (NOTE: Havok
-// class layout). Keys number the triangles in order; the console key of a
-// triangle in sub-part n > 0 also carries n in its top bits (NOTE: the
-// edge-grab data of single-part meshes, the usual case, matches).
-std::shared_ptr<TriangleMesh> BuildStorageMesh(const HkObjectView& shape)
-{
-    auto mesh = std::make_shared<TriangleMesh>();
-    uint32_t key = 0;
-    for (uint32_t field = 0x10; field < 0x200; field += 4) {
-        const int32_t count = shape.ArraySize(field);
-        if (count <= 0 || count > 4096)
-            continue;
-        const HkObjectView parts = shape.ArrayData(field);
-        if (!parts.Valid() ||
-            std::strcmp(parts.Pointer(0).ClassName(), "hkpStorageExtendedMeshShapeMeshSubpartStorage"))
-            continue;
-        for (int32_t p = 0; p < count; ++p) {
-            const HkObjectView part = parts.Pointer(uint32_t(p) * 4);
-            if (!part.Valid())
-                continue;
-            const uint32_t base = uint32_t(mesh->vertices.size());
-            ReadVertices(*mesh, part, 0x08);
-            const int32_t n8 = part.ArraySize(0x14), n16 = part.ArraySize(0x20), n32 = part.ArraySize(0x2C);
-            const HkObjectView i8 = part.ArrayData(0x14), i16 = part.ArrayData(0x20), i32 = part.ArrayData(0x2C);
-            if (n16 > 0)
-                AddTriangles(*mesh, base, n16, IndexStride(n16), key,
-                             [&](int32_t i) { return uint32_t(i16.U16(uint32_t(i) * 2)); });
-            else if (n32 > 0)
-                AddTriangles(*mesh, base, n32, n32 % 3 == 0 ? 3 : 4, key,
-                             [&](int32_t i) { return i32.U32(uint32_t(i) * 4); });
-            else if (n8 > 0)
-                AddTriangles(*mesh, base, n8, IndexStride(n8), key,
-                             [&](int32_t i) { return uint32_t(i8.U8(uint32_t(i))); });
-        }
-        break;
-    }
-    return mesh;
-}
-
-Shape MeshShape(std::shared_ptr<TriangleMesh> mesh)
-{
-    mesh->Finish();
-    return Shape::MakeMesh(std::move(mesh));
-}
-
-// hkpMoppBvTreeShape: the MOPP code only accelerates queries over the child
-// collection, so the child is converted. Its hkpSingleShapeContainer sits
-// after the MOPP base (+0x14 m_code -> hkpMoppCode); the child pointer is
-// the first pointer past it that leads to a shape. NOTE: found by scanning.
-HkObjectView MoppChild(const HkObjectView& mopp)
-{
-    for (uint32_t field = 0x18; field < 0x60; field += 4) {
-        const HkObjectView child = mopp.Pointer(field);
-        const char* cls = child.Valid() ? child.ClassName() : "";
-        if (!std::strncmp(cls, "hkp", 3) && std::strcmp(cls, "hkpMoppCode"))
-            return child;
-    }
-    return {};
-}
-
-// hkpConvexVerticesShape: +0x40 m_rotatedVertices (hkArray of
-// hkFourTransposedPoints: 48 bytes holding four corners as x[4] y[4] z[4]),
-// +0x4C m_numVertices, +0x50 m_planeEquations (hkArray<hkVector4>, outward
-// normal and offset). NOTE: layout of the Havok 2011 class as the port
-// reads it; checked only against the AABB fields at +0x20/+0x30.
-Shape ConvexVerticesShape(const HkObjectView& shape)
-{
-    const int32_t count = shape.I32(0x4C);
-    const int32_t blocks = shape.ArraySize(0x40);
-    if (count < 4 || blocks * 4 < count)
-        return {};
-    auto hull = std::make_shared<ConvexHull>();
-    const HkObjectView points = shape.ArrayData(0x40);
-    for (int32_t i = 0; i < count; ++i) {
-        const HkObjectView block = points.At(uint32_t(i / 4) * 0x30);
-        const uint32_t lane = uint32_t(i % 4) * 4;
-        hull->vertices.push_back({ block.F32(lane), block.F32(0x10 + lane), block.F32(0x20 + lane), 0.0f });
-    }
-    const HkObjectView planes = shape.ArrayData(0x50);
-    for (int32_t i = 0; i < shape.ArraySize(0x50); ++i) {
-        const HkObjectView plane = planes.At(uint32_t(i) * 0x10);
-        hull->planes.push_back({ plane.F32(0), plane.F32(4), plane.F32(8), plane.F32(0xC) });
-    }
-    if (!hull->Finish())
-        return {};
-    return Shape::MakeConvexHull(std::move(hull));
-}
-
-// Converts an hkpShape tree. Spheres, boxes, capsules and the transform
-// wrappers map directly, as do cylinders and convex hulls (the hull's AABB
-// box when its corners cannot be read), list shapes the box around their children, MOPP trees over simple /
-// storage meshes keep their triangles. NOTE: compressed meshes, non-storage
-// extended meshes and other compound shapes have no PC counterpart and
-// collide with nothing.
-Shape BuildShape(const HkObjectView& shape, int depth = 0)
-{
-    if (!shape.Valid() || depth > 8)
-        return {};
-    const char* cls = shape.ClassName();
-    if (!std::strcmp(cls, "hkpSphereShape"))
-        return Shape::MakeSphere(shape.F32(0x10));
-    if (!std::strcmp(cls, "hkpBoxShape")) {
-        // The convex radius (+0x10) lies around the half extents.
-        const ape::Vec3 half = ReadVec3(shape, 0x20);
-        const float radius = shape.F32(0x10);
-        return Shape::MakeBox({ half.x + radius, half.y + radius, half.z + radius, 0.0f });
-    }
-    if (!std::strcmp(cls, "hkpCapsuleShape"))
-        return Shape::MakeCapsule(ReadVec3(shape, 0x20), ReadVec3(shape, 0x30), shape.F32(0x10));
-    if (!std::strcmp(cls, "hkpCylinderShape"))
-        return Shape::MakeCylinder(ReadVec3(shape, 0x20), ReadVec3(shape, 0x30), shape.F32(0x14));
-    if (!std::strcmp(cls, "hkpConvexTranslateShape")) {
-        ape::Matrix34 frame = IdentityFrame();
-        frame.translation = ReadVec3(shape, 0x20);
-        return Placed(BuildShape(shape.Pointer(0x18), depth + 1), frame);
-    }
-    if (!std::strcmp(cls, "hkpConvexTransformShape"))
-        return Placed(BuildShape(shape.Pointer(0x18), depth + 1), ReadTransform(shape, 0x20));
-    if (!std::strcmp(cls, "hkpTransformShape"))
-        return Placed(BuildShape(shape.Pointer(0x14), depth + 1), ReadTransform(shape, 0x30));
-    if (!std::strcmp(cls, "hkpConvexVerticesShape")) {
-        if (Shape hull = ConvexVerticesShape(shape); hull.kind != ShapeKind::None)
-            return hull;
-        const ape::Vec3 half = ReadVec3(shape, 0x20);
-        const ape::Vec3 centre = ReadVec3(shape, 0x30);
-        return BoxOver({ { centre.x - half.x, centre.y - half.y, centre.z - half.z, 0.0f },
-                         { centre.x + half.x, centre.y + half.y, centre.z + half.z, 0.0f } });
-    }
-    if (!std::strcmp(cls, "hkpMoppBvTreeShape"))
-        return BuildShape(MoppChild(shape), depth + 1);
-    if (!std::strcmp(cls, "hkpSimpleMeshShape"))
-        return MeshShape(BuildSimpleMesh(shape));
-    if (!std::strcmp(cls, "hkpStorageExtendedMeshShape"))
-        return MeshShape(BuildStorageMesh(shape));
-    if (!std::strcmp(cls, "hkpListShape")) {
-        // m_childInfo +0x18: 16-byte entries, the child shape first.
-        const HkObjectView children = shape.ArrayData(0x18);
-        const int32_t count = shape.ArraySize(0x18);
-        bool any = false;
-        ape::Aabb total{};
-        for (int32_t i = 0; i < count; ++i) {
-            const Shape child = BuildShape(children.At(uint32_t(i) * 0x10).Pointer(0), depth + 1);
-            if (child.kind == ShapeKind::None)
-                continue;
-            if (child.kind == ShapeKind::Mesh && count == 1)
-                return child;
-            const ape::Aabb box = child.LocalBounds();
-            if (!any) {
-                total = box;
-                any = true;
-                continue;
-            }
-            total.min = { std::min(total.min.x, box.min.x), std::min(total.min.y, box.min.y),
-                          std::min(total.min.z, box.min.z), 0.0f };
-            total.max = { std::max(total.max.x, box.max.x), std::max(total.max.y, box.max.y),
-                          std::max(total.max.z, box.max.z), 0.0f };
-        }
-        return any ? BoxOver(total) : Shape{};
-    }
-    return {};
-}
-
-MotionType ToMotionType(uint8_t havokType)
-{
-    switch (havokType) {
-    case 4: return MotionType::Keyframed;
-    case 5: return MotionType::Fixed;
-    default: return MotionType::Dynamic;
-    }
-}
-
-// hkUFloat8 velocity limits: an 8-bit index into Havok's exponential table.
-float DecodeUFloat8(uint8_t value)
-{
-    return hk::UFloat8::tableValue(value);
-}
-
-Body* BuildBody(const HkObjectView& rb)
-{
-    BodyInfo info;
-    info.shape = BuildShape(rb.Pointer(0x10));
-    info.transform = ReadTransform(rb, 0xF0);
-    info.motionType = ToMotionType(rb.U8(0xE8));
-    const float inverseMass = rb.F32(0x1AC);
-    info.mass = inverseMass > 0.0f ? 1.0f / inverseMass : 1.0f;
-    info.friction = rb.F32(0x8C);
-    info.restitution = rb.F32(0x90);
-    info.linearDamping = ReadHalf(rb, 0x194);
-    info.angularDamping = ReadHalf(rb, 0x196);
-    info.filterInfo = rb.U32(0x2C);
-    info.qualityType = rb.U8(0x2A);
-
-    Body* body = new Body(info);
-    body->SetName(rb.String(0x78));
-    body->field_A6 = rb.U16(0xA6);
-    if (const uint8_t limit = rb.U8(0x19A))
-        body->SetMaxLinearVelocity(DecodeUFloat8(limit));
-    if (const uint8_t limit = rb.U8(0x19B))
-        body->SetMaxAngularVelocity(DecodeUFloat8(limit));
-    const HkObjectView properties = rb.ArrayData(0x7C);
-    const int32_t count = rb.ArraySize(0x7C);
-    for (int32_t i = 0; i < count; ++i) {
-        const HkObjectView property = properties.At(uint32_t(i) * 0x10);
-        const uint64_t value = uint64_t(property.U32(8)) << 32 | property.U32(12);
-        body->SetProperty(property.U32(0), value);
-    }
-    return body;
-}
 
 } // namespace
 
@@ -376,9 +58,14 @@ float FromUFloat8(uint8_t value)
 
 PhysicsData::~PhysicsData()
 {
-    for (PhysicsSystem& system : systems)
+    for (PhysicsSystem& system : systems) {
+        for (Constraint* constraint : system.constraints)
+            constraint->RemoveReference();
+        for (Phantom* phantom : system.phantoms)
+            phantom->RemoveReference();
         for (Body* body : system.bodies)
             body->RemoveReference();
+    }
 }
 
 // @func 0x009DEE58 hkpPhysicsData::findRigidBodyByName
@@ -401,39 +88,9 @@ Body* PhysicsData::FindRigidBodyByName(const char* name) const
     return nullptr;
 }
 
-std::unique_ptr<PhysicsData> BuildPhysicsData(void* resource)
+std::unique_ptr<PhysicsData> BuildPhysicsData(void* resource, const char* name, uint32_t size)
 {
-    const HkObjectView source = anim::HkResourceFindObject(resource, "hkpPhysicsData");
-    if (!source.Valid())
-        return nullptr;
-    auto data = std::make_unique<PhysicsData>();
-    const HkObjectView cinfo = source.Pointer(0x08);
-    if (cinfo.Valid()) {
-        data->hasWorldInfo = true;
-        data->gravity = ReadVec3(cinfo, 0x10);
-        data->worldBox = { ReadVec3(cinfo, 0x30), ReadVec3(cinfo, 0x40) };
-    }
-    const HkObjectView systems = source.ArrayData(0x0C);
-    const int32_t systemCount = source.ArraySize(0x0C);
-    for (int32_t s = 0; s < systemCount; ++s) {
-        const HkObjectView system = systems.At(uint32_t(s) * 4).Pointer(0);
-        if (!system.Valid())
-            continue;
-        PhysicsSystem out;
-        if (const char* name = system.String(0x38))
-            out.name = name;
-        const HkObjectView bodies = system.ArrayData(0x08);
-        const int32_t bodyCount = system.ArraySize(0x08);
-        for (int32_t b = 0; b < bodyCount; ++b) {
-            const HkObjectView rb = bodies.At(uint32_t(b) * 4).Pointer(0);
-            if (rb.Valid()) {
-                out.bodies.push_back(BuildBody(rb));
-                out.havokMotionTypes.push_back(rb.U8(0xE8));
-            }
-        }
-        data->systems.push_back(std::move(out));
-    }
-    return data;
+    return PackfileReader(name, size).ReadData(anim::HkResourceFindObject(resource, "hkpPhysicsData"));
 }
 
 namespace {
@@ -470,14 +127,16 @@ ResourceManager::ResourceManager(bool createWorld)
 // shared physics::World, so only the gravity applies. The console's world gets its
 // collision agents here; the port fills the shared Havok-compatible dispatcher.
 // @func 0x00342A30 ResourceManager::CreateWorld
-void ResourceManager::CreateWorld()
+void ResourceManager::CreateWorld() { CreateWorld(hk::WorldCinfo()); }
+
+void ResourceManager::CreateWorld(const hk::WorldCinfo& info)
 {
     hk::getDefaultCollisionDispatcher();
     // The hkpWorld constructor sets up the triangle welding table from the cinfo's snap
     // angles (left at Havok's defaults by the game).
     hk::WeldingUtility::initWeldingTable(hk::WeldingUtility::kDefaultEdgeSnapAngle,
                                          hk::WeldingUtility::kDefaultTriangleSnapAngle);
-    m_world = &EnsureWorld();
+    m_world = &EnsureWorld(info);
     m_world->SetGravity(m_gravity.y);
     // A cube of Havok.Default.WorldSize; a level's own data has the box it needs.
     const float half = 0.5f * g_havokDefaultWorldSize.Get();
@@ -492,11 +151,20 @@ ResourceManager::~ResourceManager()
 {
     g_loadedBytes = 0;
     g_edgeDataBytes = 0;
+    for (Action* action : m_actions)
+        m_world->RemoveAction(action);
     for (const std::unique_ptr<PhysicsData>& data : m_data)
-        for (const PhysicsSystem& system : data->systems)
+        for (const PhysicsSystem& system : data->systems) {
+            for (Constraint* constraint : system.constraints)
+                if (constraint->GetWorld())
+                    constraint->GetWorld()->RemoveConstraint(constraint);
+            for (Phantom* phantom : system.phantoms)
+                if (phantom->GetWorld())
+                    phantom->GetWorld()->Remove(phantom);
             for (Body* body : system.bodies)
                 if (body->GetWorld())
                     body->GetWorld()->Remove(body);
+        }
     for (WorldObject* object : m_levelObjects) {
         if (object->GetWorld())
             object->GetWorld()->Remove(object);
@@ -514,6 +182,8 @@ ResourceManager::~ResourceManager()
 void ResourceManager::AddSystems(const PhysicsData& data)
 {
     for (const PhysicsSystem& system : data.systems) {
+        for (const std::unique_ptr<Action>& action : system.actions)
+            m_actions.push_back(action.get());
         havok::WorldAddPhysicsSystem(*m_world, system);
         for (Body* body : system.bodies) {
             // The game finds template bodies by name among the systems.
@@ -651,18 +321,21 @@ void ResourceManager::ExtractEdgeData(Body* body)
 // @func 0x00343CF4 ResourceManager::AddResource
 bool ResourceManager::AddResource(const char* name, void* resource, uint32_t memSize, bool newWorld)
 {
-    (void)name;
     if (!resource)
         return false;
-    std::unique_ptr<PhysicsData> data = BuildPhysicsData(resource);
-    if (!data || !data->hasWorldInfo)
+    std::unique_ptr<PhysicsData> data = BuildPhysicsData(resource, name, memSize);
+    if (!data || !data->hasWorldInfo) {
+        plat::Log(plat::LogLevel::Error, "Physics data \"%s\": %s", name && *name ? name : "(unnamed)",
+                  data ? "no world description, so nothing of it is used" : "no hkpPhysicsData in it");
         return false;
+    }
     if (newWorld || !m_world) {
         // A world made from the data's own construction info; its systems go in below.
         // NOTE: contact points saved along with a system are not restored: the first step finds them again.
         // @func 0x009DF1A8 hkpPhysicsData::createWorld
+        // The port's world is shared with other parts of the game; when one is there already it keeps its settings.
         m_gravity = data->gravity;
-        CreateWorld();
+        CreateWorld(data->worldInfo);
         const ape::Aabb& box = data->worldBox;
         if (box.max.x > box.min.x && box.max.y > box.min.y && box.max.z > box.min.z)
             m_world->SetBroadPhaseBox(box);
@@ -837,21 +510,71 @@ int ResourceManager::PhantomCount() const
 
 uint32_t ResourceManager::EdgeDataBytes() { return g_edgeDataBytes; }
 
+namespace {
+
+// A file that was read already, as a stream.
+class BytesReader final : public anim::HkStreamReader {
+public:
+    explicit BytesReader(const std::vector<uint8_t>& bytes) : m_bytes(bytes) {}
+    bool IsOk() const override { return m_position < m_bytes.size(); }
+    int Read(void* buffer, int size) override
+    {
+        const size_t count = std::min(size_t(std::max(size, 0)), m_bytes.size() - m_position);
+        std::memcpy(buffer, m_bytes.data() + m_position, count);
+        m_position += count;
+        return int(count);
+    }
+    int Skip(int size) override
+    {
+        const size_t count = std::min(size_t(std::max(size, 0)), m_bytes.size() - m_position);
+        m_position += count;
+        return int(count);
+    }
+    bool SeekTellSupported() const override { return false; }
+    int Seek(int, int) override { return 1; }
+    int Tell() const override { return int(m_position); }
+
+private:
+    const std::vector<uint8_t>& m_bytes;
+    size_t m_position = 0;
+};
+
+} // namespace
+
+// The file is looked over before anything follows its offsets.
 // @func 0x0034418C ResourceManager::LoadFile
 bool ResourceManager::LoadFile(const char* path, bool newWorld)
 {
     ape::file::File* file = ape::file::OpenFile(path, "rb");
-    if (!file)
+    if (!file) {
+        plat::Log(plat::LogLevel::Error, "Physics data \"%s\": the file does not open", path);
         return false;
+    }
     const uint32_t size = uint32_t(file->GetSize());
-    void* resource = nullptr;
+    std::vector<uint8_t> bytes(size);
+    size_t numRead = 0;
     {
         anim::FileStreamReader stream(file, false);
-        resource = anim::HkLoadResource(&stream);
+        constexpr int kPiece = 0x10000;
+        while (numRead < bytes.size()) {
+            const int got = stream.Read(&bytes[numRead], int(std::min<size_t>(bytes.size() - numRead, kPiece)));
+            if (got <= 0)
+                break;
+            numRead += size_t(got);
+        }
     }
     file->Close();
-    if (!resource)
+    std::string fault = numRead < bytes.size() ? "the file ends too early" : hk::findPackfileFault(bytes.data(), numRead);
+    if (!fault.empty()) {
+        plat::Log(plat::LogLevel::Error, "Physics data \"%s\": %s", path, fault.c_str());
         return false;
+    }
+    BytesReader stream(bytes);
+    void* const resource = anim::HkLoadResource(&stream);
+    if (!resource) {
+        plat::Log(plat::LogLevel::Error, "Physics data \"%s\": no packfile of the console's kind", path);
+        return false;
+    }
     if (AddResource(path, resource, size, newWorld))
         return true;
     anim::HkDeleteResource(resource);

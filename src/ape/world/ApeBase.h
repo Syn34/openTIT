@@ -8,7 +8,7 @@
 //   * a 6-bit object type (ApeObjType),
 //   * a unique id taken from a global counter,
 //   * a reference to a shared "tag block" (attached parameters, built by the
-//     level's ATAG/TAG2 chunks; not ported yet, see NOTES.md).
+//     level's ATAG/TAG2 chunks, ApeTags.h).
 #pragma once
 
 #include "ape/math/ApeBounds.h"

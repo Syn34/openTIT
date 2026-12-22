@@ -504,9 +504,8 @@ void SeqRunScriptCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScript
     const uint32_t script = uint32_t(ResolveInt(instance, m_hash24, int32_t(m_script)));
     if (script == 0)
         return;
-    // NOTE: the console also passes the running instance (unused by the port).
     gameplay::AddSequenceCommand(
-        new gameplay::SeqAnimScriptCommand(m_texts, script, m_hash28, m_wait, 0, m_ignoreWarnings));
+        new gameplay::SeqAnimScriptCommand(m_texts, script, m_hash28, m_wait, instance, m_ignoreWarnings));
 }
 
 // ---------------------------------------------------------------------------

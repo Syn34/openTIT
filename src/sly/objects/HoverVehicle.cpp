@@ -321,9 +321,10 @@ HoverVehicle::HoverVehicle(HoverVehicleDef* hoverDef, const entity::EntityPlacem
     : VehicleEntity(hoverDef)
 {
     (void)placement;
-    // NOTE: the console copies word +0xC8 of the spawn description here; the
-    // port's spawn parameters do not carry it yet.
-    skinValue = 0;
+    // Every vehicle has a collision group of its own, shared with its weapon
+    // so that its shots pass through it. (On the console Spawn takes it and
+    // hands it over in the spawn description, +0xC8.)
+    collisionGroup = NewCollisionGroup();
 
     if (PhysicsBody* tmpl = hoverDef->bodyTemplate) {
         // The body sits at the definition's offset from the placed object.
@@ -337,6 +338,7 @@ HoverVehicle::HoverVehicle(HoverVehicleDef* hoverDef, const entity::EntityPlacem
 
         body = CloneBody(tmpl, object ? object->GetName() : "<unknown>");
         if (body) {
+            BodySetCollisionFilterInfo(body, (BodyCollisionLayer(body) & 0x1Fu) | (collisionGroup << 16));
             BodySetTransform(body, transform);
             BodySetOwner(body, static_cast<Entity*>(this));
             BodyAddContactListener(body, static_cast<entity::EntityInterface17C*>(this));
@@ -347,7 +349,7 @@ HoverVehicle::HoverVehicle(HoverVehicleDef* hoverDef, const entity::EntityPlacem
 
     skin = entity::EntitySkin(this);
     if (skin)
-        SkinSetValue4D8(skin, skinValue);
+        SkinSetValue4D8(skin, collisionGroup);
     StartTurboScript();
     CreateControllers();
     PlayerSetPowerRate(PlayerSlot(), hoverDef->settings.turboField3A0);

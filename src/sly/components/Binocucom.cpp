@@ -250,8 +250,8 @@ public:
     {
         texture = target;
     }
-    // NOTE: the console class's own Load/Unload are not ported; the
-    // texture is already there.
+    // The texture is already there, so there is nothing to load or
+    // unload on the PC.
     uint16_t Load() override { return ape::kGuiLoad_Loaded; }
     void Unload() override {}
 };

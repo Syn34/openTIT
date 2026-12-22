@@ -10,7 +10,7 @@ namespace gameplay {
 // @func 0x0045CAA0 StateMachine::StateMachine
 // @func 0x0045CBE8 StateMachine::StateMachine (thunk)
 StateMachine::StateMachine(uint16_t layerCount, uint32_t dataSize, uint8_t initialState)
-    : m_layerCount(layerCount), m_dataSize(static_cast<uint16_t>((dataSize + 15) & ~15u))
+    : m_layerCount(layerCount), m_dataSize(static_cast<uint16_t>(((dataSize + 15) & ~15u) * 2))   // twice the console's room: pointers are wider here
 {
     if (layerCount == 0)
         return;

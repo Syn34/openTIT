@@ -7,6 +7,7 @@
 #include <mutex>
 #include <vector>
 
+#include "middleware/havok/hkStepInfo.h"
 #include "middleware/havok/hkBroadPhaseListeners.h"
 #include "middleware/havok/hkReferencedObject.h"
 
@@ -21,13 +22,6 @@ namespace hk {
 
 struct WorldListenerLists;
 
-// hkStepInfo: one step's time window.
-struct StepInfo {
-    float startTime = 0.0f;
-    float endTime = 0.0f;
-    float deltaTime = 0.0f;
-    float invDeltaTime = 0.0f;
-};
 struct CollisionInput;
 class AgentNnTrack;
 

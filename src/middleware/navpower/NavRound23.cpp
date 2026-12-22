@@ -3148,7 +3148,7 @@ void MoverRegistry::RemoveMover(const Mover* mover) {
 }
 
 namespace {
-// NOTE: debug switch at 0x011AE200 +0x2C (writers not ported): colour movers by replay id.
+// NOTE: debug switch at 0x011AE200 +0x2C (nothing sets it): colour movers by replay id.
 bool g_colorMoversByReplayId = false;
 constexpr float kMinMoverStep = 0.0033333334f;  // 1/300 s
 constexpr float kMaxMoverStep = 0.05f;

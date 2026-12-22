@@ -1,5 +1,7 @@
 #include "sly/physics/CharacterContacts.h"
 
+#include "sly/physics/PhysicsClosestPoints.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -139,7 +141,16 @@ float ShapeMaximumProjection(const Shape& shape, const ape::Matrix34& frame, con
         extent = -3.402823466e+38f;
         for (const ape::Vec3& p : *points)
             extent = std::max(extent, Dot(d, p));
+        extent += shape.radius * std::sqrt(Dot(d, d));
         break;
+    }
+    case ShapeKind::Compound: {
+        if (!shape.compound)
+            break;
+        float furthest = -3.402823466e+38f;
+        for (const Shape& part : shape.compound->parts)
+            furthest = std::max(furthest, ShapeMaximumProjection(part, WorldFrame(part, frame), direction));
+        return furthest;
     }
     case ShapeKind::None:
         break;

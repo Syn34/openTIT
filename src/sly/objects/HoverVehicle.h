@@ -219,7 +219,7 @@ public:
 
     PhysicsBody* body = nullptr;                // 0x18C
     ape::Vec3 upVector{};                       // 0x190 (slot 72) NOTE: written by the flight model
-    uint32_t skinValue = 0;                     // 0x1A0 from the spawn parameters, handed to the skin
+    uint32_t collisionGroup = 0;                // 0x1A0 of the body and the weapon's shots
     ape::ApeAnimScriptInstance* field_1A8 = nullptr;   // 0x1A8 NOTE: released (orphaned) with the entity
     uint32_t field_1AC = 0;                     // 0x1AC
     uint32_t field_1B0 = 0;                     // 0x1B0

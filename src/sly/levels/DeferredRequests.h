@@ -24,7 +24,7 @@ struct DeferredRequest {
     uint32_t flag = 0;     // +0x0C
 };
 
-// The global queue (consumer not ported).
+// The global queue (sent by ARServer.cpp).
 std::vector<DeferredRequest>& DeferredRequests();
 
 // Queues an entity state change (0x000AB954).

@@ -213,8 +213,9 @@ RagdollData::RagdollData()
     m_atoms.ragdollMotors.previousTargetAnglesOffset = 0x64;
     m_atoms.angFriction.numFrictionAxes = 3;
 
-    // Cone around the twist axis (stabilised: the angle offset lives in the runtime).
-    m_atoms.coneLimit.memOffsetToAngleOffset = 0x60;
+    // Cone around the twist axis (stabilised: the angle offset lives in the runtime, counted from the limit's
+    // own solver results).
+    atoms::ragdollSetConeLimitStabilization(m_atoms.coneLimit.memOffsetToAngleOffset, true);
     m_atoms.coneLimit.minAngle = -100.0f;
     m_atoms.coneLimit.maxAngle = 1.0f;
 
@@ -223,6 +224,24 @@ RagdollData::RagdollData()
     m_atoms.planesLimit.angleMeasurementMode = 1;
     m_atoms.planesLimit.minAngle = -0.1f;
     m_atoms.planesLimit.maxAngle = 0.1f;
+}
+
+RotationalData::RotationalData()
+{
+    static_cast<Matrix3&>(m_atoms.rotations.rotationA) = Matrix3::identity();
+    static_cast<Matrix3&>(m_atoms.rotations.rotationB) = Matrix3::identity();
+}
+
+RackAndPinionData::RackAndPinionData()
+{
+    m_atoms.transforms.transformA = identityTransform();
+    m_atoms.transforms.transformB = identityTransform();
+}
+
+CogWheelData::CogWheelData()
+{
+    m_atoms.transforms.transformA = identityTransform();
+    m_atoms.transforms.transformB = identityTransform();
 }
 
 // @func 0x00916158 hkpPulleyConstraintData::hkpPulleyConstraintData
@@ -372,6 +391,44 @@ void GenericConstraintScheme::addCommandsInfo(const std::vector<int>& commands,
         info.numSolverElemTemps += c.temps;
         i += c.operands;
     }
+}
+
+bool GenericConstraintScheme::isComplete() const
+{
+    // Per command: operand words and vectors of data.
+    struct Needs { int operands, data; };
+    static constexpr Needs kNeeds[] = {
+        {0, 0}, {0, 1}, {0, 1}, {1, 1}, {1, 1}, {1, 1}, {1, 0}, {0, 0}, {0, 3}, {0, 3}, {0, 0}, {0, 0}, {1, 0},
+        {0, 0}, {1, 1}, {1, 1}, {1, 1}, {1, 1}, {1, 1}, {2, 1}, {1, 1}, {1, 1}, {0, 1}, {0, 0}, {1, 0},
+    };
+    std::size_t nextData = 0, nextModifier = 0;
+    for (std::size_t i = 0; i < commands.size(); ++i) {
+        const int word = commands[i];
+        if (word < 0 || word > int(Command::RunModifier))
+            return false;
+        const auto command = Command(word);
+        if (command == Command::End)
+            return true;
+        const Needs& needs = kNeeds[word];
+        if (i + std::size_t(needs.operands) >= commands.size() || nextData + std::size_t(needs.data) > data.size())
+            return false;
+        if (command == Command::RunModifier) {
+            if (nextModifier++ >= modifiers.size())
+                return false;
+        } else {
+            for (int k = 1; k <= needs.operands; ++k)
+                if (commands[i + std::size_t(k)] < 0 || commands[i + std::size_t(k)] > 2)
+                    return false;
+        }
+        if (command == Command::AngularMotor || command == Command::LinearMotor) {
+            const float index = data[nextData].x;
+            if (!(index >= 0.0f) || !(index < float(motors.size())))
+                return false;
+        }
+        i += std::size_t(needs.operands);
+        nextData += std::size_t(needs.data);
+    }
+    return false;   // no end
 }
 
 // @func 0x00915598 hkpGenericConstraintDataScheme::hkpGenericConstraintDataScheme(hkFinishLoadedObjectFlag)

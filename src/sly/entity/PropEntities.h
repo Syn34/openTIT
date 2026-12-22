@@ -29,7 +29,7 @@ void ReleaseCollisionShape(void* shape);
 
 // Damage taken and push applied per hit category (0 = none) by the rigid
 // body entities (block of 0x28 bytes in their definitions, at +0xC4 or
-// +0xC8). NOTE: filled by the definition parsers (not ported).
+// +0xC8). Filled by the definition parsers.
 struct PropDamageSettings {
     float impactScale = 0.0f;          // +0x00 category 1 damage
     float impactPush = 0.0f;           // +0x04 category 1 push
@@ -874,7 +874,7 @@ public:
     // its side is free: pieces[0..3] for -x, +x, -z, +z (0x001B6C98).
     void UpdateNeighbours();
     // 0x184 compact array of (name hash, entity) records; Update adds the
-    // block itself when a push starts. NOTE: reader not ported.
+    // block itself when a push starts.
     std::vector<std::pair<uint32_t, Entity*>> pushRecords;
     // 0x19C points (block space) the forward rays of a push start from.
     // Filled by the constructor.
@@ -1010,7 +1010,7 @@ public:
     // first sound.
     void PushLink(Entity* source, const ape::Vec3& impulse, float along);
     // 0x001A98B4: `source` plays the chain's second sound (the other kind
-    // of contact message; NOTE: the message kinds are not ported).
+    // of contact message).
     void PlayTouchSound(Entity* source);
     // 0x001A8010: lays the links along the spline's control points (one
     // link per pair) and moves their objects there.
@@ -1216,7 +1216,7 @@ private:
 public:
 
     int32_t holdBone = -1;               // 0x1B8 bone of the linked entity the item flies to
-    ape::world::ApeObj* holdObject = nullptr;   // 0x1BC object it flies to instead (writer not ported)
+    ape::world::ApeObj* holdObject = nullptr;   // 0x1BC object it flies to instead
     // World position of the definition's carry point (field_160) on the
     // linked entity: in holdObject's frame, else in holdBone's; zero without
     // a linked entity (0x002008C0).
@@ -1605,8 +1605,7 @@ public:
     FollowPoint followTail;                  // 0x490
 
     // A path the player draws with the figure (0x54-byte records listed at
-    // +0x678). NOTE: the record's role is read from the figure's draw-mode
-    // update (0x0018A570, not ported).
+    // +0x678). Built by the figure's draw-mode update (0x0018A570).
     struct Trail {
         ape::ApeTArray<ape::Vec3> points{16, nullptr, true};   // +0x00
         ape::ApeTArray<ape::Vec3> field_14{16, nullptr, true}; // +0x14
@@ -1665,7 +1664,7 @@ public:
 
     TargetableB* held = nullptr;             // 0x520
     ape::world::ApeObj* model = nullptr;     // 0x52C
-    // Aiming (written by code not ported yet; names from use).
+    // Aiming (names from use).
     ape::Matrix34 aimFrame{};                // 0x540 frame the aim angle turns in
     ape::Vec3 smoothedUp{0.0f, 1.0f, 0.0f, 0.0f};   // 0x580 ground normal under the feet, eased
     bool aiming = false;                     // 0x590
@@ -1723,8 +1722,7 @@ public:
     int32_t comboScore = 0;                  // 0x674 NOTE: read on the player 0 entity
     bool field_6A4 = false;                  // 0x6A4 set and cleared by messages
     bool startScriptPlayed = false;          // 0x6A5 the player-slot start state (0x63F / 0x65E / 0x26E3B129) went to the script
-    // NOTE: written by code not ported yet (constructor / definition); read as
-    // the gravity factor of the body built in state 1.
+    // The gravity factor of the body built in state 1.
     float bodyGravityFactor = 1.0f;          // 0x5A4
     // Slot 96 pieces (0x00188388): each state's entry work.
     void CreateFigureBody();                 // state 1
@@ -1994,7 +1992,7 @@ public:
     // 0x250: set by the hacking shooter's start (0x003F2BA0) to the ship's
     // starting transform. NOTE: not read in the port.
     ape::Matrix34 startTransform{};
-    // Fields the constructor sets whose use is not ported yet.
+    // NOTE: set by the constructor, use not found.
     ape::Vec3 field_1A0{};         // 0x1A0
     // 0x1B0 the steered point on screen (x/y in 0..1, kept within the
     // tuning's screen bounds); the ship flies to where it projects onto the

@@ -10,6 +10,7 @@
 #include "sly/game/SpawnManager.h"
 
 #include "sly/levels/ai/AIController.h"
+#include "sly/levels/ai/AIBossGrizz.h"
 #include "sly/levels/ai/AIHooks.h"
 #include "sly/game/GameMath.h"
 #include "ape/memory/ApeTArray.h"
@@ -296,8 +297,7 @@ public:
     float field_15C = 40.0f;                           // +0x15C
     uint32_t hitCount = 0;                             // +0x160 hits taken while open (seven stagger it)
     ape::ApeAnimScriptInstance* loopScript = nullptr;   // +0x164
-    // The attack pattern: step names (hashes) run in turn. NOTE: filled by
-    // code not ported yet.
+    // The attack pattern: step names (hashes) run in turn.
     uint32_t patternCount = 0;                         // +0x168
     const uint32_t* pattern = nullptr;                 // +0x16C
     uint32_t patternCursor = 0;                        // +0x170
@@ -604,7 +604,7 @@ public:
     uint32_t lastHitReaction = 0;     // +0x128 reaction of the last hit
     ape::Vec3 hitDirection{};         // +0x150 direction of the last hit (flat, unit)
     float lastDt = 0.0f;              // +0x18C frame time of the last update
-    float field_194 = 0.0f;           // +0x194 counts up every update. NOTE: reader not ported
+    float field_194 = 0.0f;           // +0x194 counts up every update. NOTE: never read
     ape::Vec3 field_160{};            // +0x160 direction faced in the interaction states (9, 10)
     float field_190 = 0.0f;           // +0x190 height of the entity when a knock-down / fall state began
     float attackTimer = 0.0f;         // +0x198 (InitialAttackTime on activation; turret attack interval)
@@ -708,87 +708,8 @@ public:
 // Bosses (vtables 0x00B0E888, 0x00B0E9C0, 0x00B0EAF8, 0x00B0EC30).
 // Bismarque's attack patterns: per fight phase three lists of steps (the
 // normal one and two alternatives picked by the controller's mode bits).
-struct BismarqueStep {          // 0x2C bytes
-    int32_t kind = 0;           // +0x00 0-12, see BismarqueAI::EnterStepState
-    // +0x04 animation choices: each entry names up to three clips (picked by
-    // the caller), `entryCount` of them are used.
-    struct ClipSet {
-        uint32_t clips[3];
-    };
-    ClipSet entries[3] = {};
-    uint32_t entryCount = 0;    // +0x28
-    // The wait and lunge steps (states 0 and 32) keep a time in seconds
-    // in the first word instead of a clip.
-    float Duration() const
-    {
-        float seconds;
-        std::memcpy(&seconds, &entries[0].clips[0], sizeof(seconds));
-        return seconds;
-    }
-};
-struct BismarqueStepList {
-    const BismarqueStep* steps = nullptr;   // +0x00
-    uint32_t field_04 = 0;
-    uint16_t count = 0;                     // +0x08
-    uint16_t field_0A = 0;
-};
-struct BismarquePhase {         // 0x74 bytes
-    float healthScale = 1.0f;   // +0x00 Bismarque's health in this phase (times Entity.Bismarque.Health)
-    void* const* qteSets = nullptr;    // +0x04 the QTE pattern sets (BismarqueAI::QtePatternSet), count at +0x0C
-    uint32_t field_08 = 0;
-    uint16_t field_0C = 0;      // +0x0C
-    uint16_t field_0E = 0;
-    uint8_t field_10[8];
-    BismarqueStepList normal;   // +0x18
-    uint8_t field_24[0x08];
-    // +0x2C names of the barrier attack's parts that spawn the alternative
-    // barrier (BismarqueAI::attackDefs[2]); the other parts spawn attackDefs[1].
-    BismarqueStepList altBarrierParts;     // items are uint32_t names
-    uint8_t field_38[0x08];
-    BismarqueStepList modeB;    // +0x40 controller mode bit 31
-    uint8_t field_4C[0x08];
-    BismarqueStepList modeC;    // +0x54 controller mode bit 30 (wins over bit 31)
-    uint8_t field_60[0x08];
-    uint32_t stalactiteCount = 0;   // +0x68 ground markers BismarqueAI::SpawnStalactiteMarkers places
-    uint32_t splineName = 0;    // +0x6C level spline of the phase (when it has normal steps)
-    float field_70 = 0.0f;      // +0x70 scaled by Entity.Bismarque.Health into BismarqueAI +0x2FC
-};
-// Bismarque's fight description: the component of type 0x30 his character
-// returns from virtual slot 17.
-struct BismarquePattern : entity::EntityComponent {
-    static constexpr uint32_t kComponentType = 0x30;
-    // A level data list: entries and their count.
-    template <class T> struct List {
-        const T* items = nullptr;   // +0x00
-        uint32_t field_04 = 0;
-        uint16_t count = 0;         // +0x08
-        uint16_t field_0A = 0;
-        uint32_t field_0C = 0;
-        uint32_t field_10 = 0;
-    };
-    // Two point instances (by name) making one retreat point.
-    struct RetreatPointNames {
-        uint32_t point = 0;
-        uint32_t partner = 0;
-    };
-    uint8_t field_18[0x08];
-    List<uint32_t> spawnerNames;           // +0x20 spawners the attacks use
-    List<RetreatPointNames> retreatPoints; // +0x34
-    // +0x48 parts of the barrier attack entity (attackDefNames[0]) where
-    // the barriers spawn.
-    struct NameList {
-        const uint32_t* items = nullptr;
-        uint32_t field_04 = 0;
-        uint16_t count = 0;         // +0x08
-        uint16_t field_0A = 0;
-        uint32_t field_0C = 0;
-    };
-    NameList barrierParts;
-    BismarquePhase phases[3];              // +0x58, one per fight phase
-    uint32_t field_1B4 = 0;
-    uint32_t travelSplineName = 0;         // +0x1B8 level spline of the travel steps
-    uint32_t attackDefNames[3] = {};       // +0x1BC entity definitions of the attacks
-};
+using BismarqueStep = GrizzAction;                    // type 0-12, see BismarqueAI::EnterStepState
+using BismarqueStepList = ape::ApeTArray<GrizzAction>;
 
 class BismarqueAI : public AIController {
 public:
@@ -850,9 +771,9 @@ public:
 
     uint32_t modeFlags = 0;                // +0x204 bit 30 mode C, bit 31 mode B
     // Where the player character (when it has type bit 1) will be `dt`
-    // seconds from now, extrapolated with field_210 (NOTE: read as the
-    // player's velocity; its writer is not ported); the origin without a
-    // player (0x007353C8).
+    // seconds from now, extrapolated with field_210 (the
+    // average of the player's last velocities); the origin without a player
+    // (0x007353C8).
     ape::Vec3 PredictPlayerPosition(float dt) const;
     // +0x220 effect manager handles of the two foot trails (the ice
     // skating ribbons; the low half is cleared when one ends).
@@ -863,15 +784,11 @@ public:
     // state 28 or, after the last phase, 30); the foot trails follow his
     // feet while they are at the ice level (0x0003FAE8).
     void TickEntity(float dt) override;
-    // +0x2FC..+0x308 a hit waiting for TickEntity. NOTE: the writer is not
-    // ported.
-    float phaseHealthThreshold = 0.0f;     // +0x2FC
-    Entity* queuedHitSource = nullptr;     // +0x300
+    // +0x2FC..+0x304 the punch waiting for TickEntity (field_308 bit 31 is
+    // set while there is one).
+    float phaseHealthThreshold = 0.0f;     // +0x2FC health at which the phase ends
+    Entity* queuedHitSource = nullptr;     // +0x300 the player who landed the last punch
     float queuedHitAmount = 0.0f;          // +0x304
-    bool hitQueued = false;                // +0x308 bit 31
-    // +0x270 the script whose states mark the beatdown phases. NOTE: the
-    // writer is not ported.
-    ape::ApeAnimScriptInstance* phaseScript = nullptr;
     AICameraMode* fightCamera = nullptr;   // +0x26C the strafe camera mode of the fight
     // Slot 2: sets up the fight: listener groups, health, the playfield
     // centre, the blizzard (off), the pattern and its spawners, retreat
@@ -891,7 +808,7 @@ public:
     uint32_t field_2B8 = 0;                // +0x2B8 index of the QTE button in play
     int32_t currentAttack = -1;            // +0x250 -1 between attacks
     int32_t stepIndex = 0;                 // +0x254
-    const BismarquePattern* pattern = nullptr;   // +0x264
+    const BossGrizzComponent* pattern = nullptr;   // +0x264 the fight data (character slot 17)
     int32_t phase = 0;                     // +0x2CC
     ape::world::ApeObj* markers[2] = {};   // +0x290
     ape::world::ApeObj* anchors[2] = {};   // +0x298
@@ -901,27 +818,6 @@ public:
     template <size_t N> struct Record { uint8_t bytes[N]; };
     // +0x134 the buttons of the QTE game (0x70 bytes each). NOTE: only the
     // fields used by the ported code are named.
-    // One button of a QTE pattern (0x14 bytes).
-    struct QteKey {
-        uint32_t kind;                        // +0x00 which button (0-3, picks the template and script)
-        float time;                           // +0x04 when the button is due
-        uint32_t field_08;
-        uint32_t field_0C;
-        uint8_t field_10;                     // +0x10 NOTE: handed to the button script (0x71FE8003)
-        uint8_t field_11[3];
-    };
-    // A QTE pattern: its keys in order.
-    struct QteKeyList {
-        const QteKey* keys;                   // +0x00
-        uint32_t field_04;
-        uint16_t count;                       // +0x08
-    };
-    // The patterns one QTE round picks from (one at random).
-    struct QtePatternSet {
-        const QteKeyList* const* patterns;    // +0x00
-        uint32_t field_04;
-        uint16_t count;                       // +0x08
-    };
     struct QteButton {
         ape::Vec3 position;                   // +0x00 where it starts moving
         // +0x10 / +0x20 inner control points of the Bezier curve the button
@@ -929,7 +825,7 @@ public:
         ape::Vec3 control1;
         ape::Vec3 control2;
         ape::Vec3 target;                     // +0x30 where it moves to
-        const QteKey* key;                    // +0x40
+        const GrizzQteButton* key;            // +0x40
         ape::world::ApeObj* object;           // +0x44 the button's object
         ape::world::ApeObj* locator;          // +0x48 the child named after the button's kind
         float locatorZ;                       // +0x4C the locator's local z
@@ -953,9 +849,9 @@ public:
     // with their script), the ground markers are shown at their anchors and
     // the new buttons are brought in (0x00043BC0).
     void StartQteRound();
-    // +0x2A0 button templates by key kind (3, 1, 2, 0). NOTE: writer not ported.
+    // +0x2A0 button templates by key kind (3, 1, 2, 0).
     ape::world::ApeObj* qteTemplates[4] = {};
-    int32_t qteSet = 0;                    // +0x2B0 QTE pattern set of the phase. NOTE: writer not ported
+    int32_t qteSet = 0;                    // +0x2B0 QTE pattern set of the phase
     int32_t qteSetCount = 0;               // +0x2B4 number of QTE sets of the phase
     // In state 0x19 and with no cutscene queued: hides (or shows) the two
     // ground markers and switches the attack effect scripts to their hidden
@@ -1118,17 +1014,16 @@ public:
     // The spline the next travel step follows becomes the current one
     // (+0x2D8 / +0x2F0) (inline in ChooseState).
     void TakeNextTravelSpline();
-    ape::world::ApeObj* nextTravelSpline = nullptr;   // +0x2D0 NOTE: writer not ported
+    ape::world::ApeObj* nextTravelSpline = nullptr;   // +0x2D0 the pattern's travelSplineName
     ape::world::ApeObj* travelSpline = nullptr;       // +0x2D8
     float travelLength = 0.0f;             // +0x2F0 length of travelSpline (0 without)
     int32_t qteHudState = 0;               // +0x288 NOTE: 2/3 play the HUD element's state 4 first
-    hud::HudObject* qteHud = nullptr;      // +0x28C NOTE: writer not ported
-    Entity* qteEndTrigger = nullptr;       // +0x2C4 NOTE: writer not ported
+    hud::HudObject* qteHud = nullptr;      // +0x28C
+    Entity* qteEndTrigger = nullptr;       // +0x2C4
     ape::world::ApeObj* playfieldCentre = nullptr;   // +0x25C
     int32_t clipEntry = 0;                 // +0x258 entry of the current step's clip sets
-    ape::ApeAnimScriptInstance* effectScript = nullptr;   // +0x270
+    ape::ApeAnimScriptInstance* effectScript = nullptr;   // +0x270 his own anim script
     void* phaseSpline = nullptr;           // +0x2D4
-    float phaseTimer = 0.0f;               // +0x2FC
     ape::Vec3 field_210{};                 // +0x210 velocity PredictPlayerPosition extrapolates with
     uint16_t field_220 = 0, field_222 = 0; // +0x220
     uint16_t field_224 = 0, field_226 = 0; // +0x224
@@ -1145,8 +1040,6 @@ public:
         kBeat_Looted   = 0x20000000u,
     };
     float punchCooldown = 0.0f;            // +0x2F4
-    Entity* beatdownPuncher = nullptr;     // +0x300 the player who landed the last punch
-    float beatdownDamage = 0.0f;           // +0x304 damage of the pending punch
     // While beaten down: the player's punch buttons (pad 0 bits 4/5), once
     // the cool-down is over, or `forced`, play the next punch clip (sides
     // alternate) and make the player character play the matching idle
@@ -1187,8 +1080,8 @@ public:
     void OnTauntChance() override;
 
     Stage stages[kMaxStages];           // +0x19C
-    // +0x41C NOTE: read as a stage record (ChooseState tests its point);
-    // writer not ported.
+    // +0x41C the stage record of the tower in play (ChooseState tests
+    // its point).
     Stage* field_41C = nullptr;
     // +0x420 the fire rings (five 8-byte records): a ring grows from his
     // proxy point until it passes FireRingRange.
@@ -1318,7 +1211,7 @@ public:
     // (0x0004BE50).
     void UpdateElectricBeam(float dt, uint32_t bone, bool restartVolume);
     // +0x6F4 counts down to a tint flash of El Jefe (7.25, his opacity
-    // colour). NOTE: the writer is not ported.
+    // colour). NOTE: only ever cleared, on the console too.
     float tintTimer = 0.0f;
     float beamTimer = 0.0f;             // +0x6FC a new beam hit volume every half second
     uint8_t field_711 = 0, field_716 = 0;

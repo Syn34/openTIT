@@ -73,7 +73,7 @@ struct LightVolumeDraw {
 void LightVolumeLevelStart();
 // The world renderer's callback list the light volumes are drawn from.
 // NOTE: on the console the list lives in the world renderer (0x0119582C,
-// run by 0x00575C34, not ported); it is kept here until that code is.
+// run by DrawWorldAfterInstances 0x00575C34); the port keeps it here.
 agl::AglRenderCallbackList& LightVolumeRenderCallbacks();
 // Frame start of the projectors' light volumes (0x0028E320): runs the queued
 // releases, then queues a draw of every drawn projector's volume.

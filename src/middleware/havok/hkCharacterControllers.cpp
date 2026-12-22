@@ -1073,7 +1073,7 @@ void CharacterRigidBodyListener::unweldContactPoints(CharacterRigidBody* charact
     const sly::physics::Shape& shape = body->GetShape();
     if (shape.kind != sly::physics::ShapeKind::Capsule)
         return;
-    const ape::Matrix34 frame = shape.hasOffset ? sly::physics::Concatenate(body->Transform(), shape.offset)
+    const ape::Matrix34 frame = shape.hasOffset ? sly::physics::Concatenate(shape.offset, body->Transform())
                                                 : body->Transform();
     const ape::Vec3 top = sly::physics::TransformPoint(frame, {0.0f, shape.halfExtents.y, 0.0f, 0.0f});
     const ape::Vec3 centre = sly::physics::TransformPoint(frame, {0.0f, 0.0f, 0.0f, 0.0f});

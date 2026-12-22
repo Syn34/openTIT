@@ -15,12 +15,23 @@ class ConvexShape;
 namespace sly {
 namespace physics {
 
-// A convex shape for the Havok routines, in its own frame (without `offset`); null for meshes and empty shapes.
-// The edges of boxes, cylinders and hulls are rounded by up to `maxRounding`, as the convex radius does on the console;
-// their faces stay where they are.
+// A convex shape for the Havok routines, in its own frame (without `offset`); null for meshes, compounds and empty
+// shapes. The edges of boxes, cylinders and hulls are rounded by up to `maxRounding`, as the convex radius does on the
+// console; their faces stay where they are. A hull that has a radius of its own keeps that.
 std::unique_ptr<hk::ConvexShape> MakeConvexShape(const Shape& shape, float maxRounding);
+// The rounding the contacts use. It keeps resting shapes from overlapping in their cores, where the search for the
+// closest points is slow and less sure. NOTE: the console's shapes come with a convex radius of their own, 0.05 for
+// most.
+constexpr float kContactRounding = 0.03f;
 // That frame in the world, for an owner at `owner`.
 ape::Matrix34 WorldFrame(const Shape& shape, const ape::Matrix34& owner);
+
+// Calls `visit` for the parts of two shapes whose boxes are within `reach` of each other; a shape that is no
+// compound is its own only part. Each part comes with the frame its offset counts from.
+using PartPairVisit = std::function<void(const Shape& partA, const ape::Matrix34& frameA, const Shape& partB,
+                                         const ape::Matrix34& frameB)>;
+void ForEachPairOfParts(const Shape& a, const ape::Matrix34& frameA, const Shape& b, const ape::Matrix34& frameB,
+                        float reach, const PartPairVisit& visit);
 
 // The key of a hit on a shape that has no children (hkpShapeKey's invalid key).
 constexpr uint32_t kNoTriangleKey = 0xFFFFFFFFu;

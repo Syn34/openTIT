@@ -120,6 +120,13 @@ public:
     // Removes this trigger's camera mode from the game camera and frees it
     // (0x002169C0, called by the camera when it drops the mode).
     void ReleaseCameraMode();
+    // Lets entities other than the players trip the trigger and keep its mode
+    // (BismarqueAI::Attach does it to the strafe triggers).
+    void AcceptAnyEntity()
+    {
+        m_playersOnly = false;
+        m_state &= ~kCamTrig_PlayersOnly;
+    }
 
     // Camera states an occupant can be in (allowed / excluded masks).
     enum CameraState : uint32_t {
@@ -146,13 +153,13 @@ private:
         kCamTrig_Built    = 0x80000000u,   // a spline mode was built
         kCamTrig_Active   = 0x40000000u,   // the mode is on the camera
         kCamTrig_Resolved = 0x20000000u,   // the splines were looked up under their parent
-        kCamTrig_PlayersOnly = 0x10000000u,   // NOTE: only players keep the mode (never set here)
+        kCamTrig_PlayersOnly = 0x10000000u,   // only players keep the mode (the default)
     };
 
     uint16_t m_allowedStates;          // 0x1AC
     uint16_t m_excludedStates;         // 0x1AE
     uint32_t m_behavior;               // 0x1B0
-    uint32_t m_state = 1;              // 0x1B4 (top bits: TriggerCameraFlags)
+    uint32_t m_state = kCamTrig_PlayersOnly;   // 0x1B4 (top bits: TriggerCameraFlags)
     void* m_cameraMode = nullptr;      // 0x1B8
     float m_easeIn;                    // 0x1BC
     float m_easeOut;                   // 0x1C0

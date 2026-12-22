@@ -27,7 +27,7 @@ namespace components {
 // to 100 path points (0x006C0340 / 0x006C1FC0).
 float NavAgentPathLength(void* agent);
 // The radar guide entity's anchor frame (+0x160, 0x00760DBC) and its alpha
-// (virtual slot 71 of the guide's class). NOTE: the guide class is not ported.
+// (virtual slot 71 of the guide's class).
 void RadarGuideSetAnchor(entity::Entity* guide, const ape::Matrix34& frame);
 void RadarGuideSetAlpha(entity::Entity* guide, uint8_t alpha);
 
@@ -51,7 +51,6 @@ agl::AglMaterial* GeomFindMaterial(ape::world::ApeObj* geom, uint32_t name);
 void QueueWorldCallback(int list, void* callback, void* context, entity::Entity* owner);
 // 0x0046B7A4 on the game world: takes `callback(owner, context)` off list `list`.
 void DequeueWorldCallback(int list, void* callback, void* context, entity::Entity* owner);
-// IK component update (0x002934E0) is not ported.
 
 // -- HUD markers ---------------------------------------------------------------------
 // 0x00367900: instance of the HUD template `templateName` registered as
@@ -88,7 +87,7 @@ ape::ApeAnimScriptInstance* EntityStartScript(entity::Entity* entity, ape::ApeAn
 ape::ApeRefCounted* EntityScriptObject(entity::Entity* entity);
 // Entity virtual slot 24 (+0x60): NOTE: busy / engaged flag (base 0x007377D8).
 void EntitySetBusy(entity::Entity* entity, bool busy);
-// A spawned pickup entity (type bit 0x40, class not ported): it cannot be
+// A spawned pickup entity (type bit 0x40): it cannot be
 // collected for `seconds` (+0x24C, +0x1B0 bit 6, +0x250 bit 27). True when
 // its definition's +0x1B4 is set. NOTE: field meanings from 0x00268300 only.
 bool PickupDelayCollection(entity::Entity* pickup, float seconds);
@@ -198,8 +197,6 @@ float RigidEntityMass(entity::Entity* entity);
 void RigidEntitySetMass(entity::Entity* entity, float mass);
 // Gravity of the level's physics world.
 ape::Vec3 PhysicsWorldGravity();
-// Clears the halfword +0x1FE of a rigid body (Havok field not identified).
-void RigidBodyClearHalf1FE(void* body);
 // Marks the culling bounds of the object's render node (byte +0x1C bit 5 of
 // its ApeRenderNodeBounds entry). NOTE: meaning unknown, renderer owned.
 void RenderNodeBoundsSetFlag20(ape::world::ApeObj* object);
@@ -208,7 +205,7 @@ void RenderNodeBoundsSetFlag20(ape::world::ApeObj* object);
 // +0x18C set when a buoyancy component takes them over.
 void EntityTypeBit2MarkFloating(entity::Entity* entity);
 
-// -- character physics component (type 0, vtable 0x00B1BF48, not ported) ---------------
+// -- character physics component (type 0, vtable 0x00B1BF48) ---------------
 // The character's rigid body (hkpCharacterRigidBody::getRigidBody 0x009D19C8
 // on +0x20), null without one.
 void* PhysicsComponentBody(entity::EntityComponent* physics);

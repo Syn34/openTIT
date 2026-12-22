@@ -165,8 +165,8 @@ bool RegisterAnimSkeletonMaps(const char* name, uint32_t nameHash, void* resourc
 // skeleton maps).
 ape::ApeTArray<void*>& AnimSkeletonResources();
 // Counted resources kept beside the control listener registry (0x0106BC58),
-// released at shutdown. NOTE: filled by the skeleton map registration
-// (RegisterAnimSkeletonMaps, not ported), so assumed to be the map files.
+// released at shutdown. Filled by the skeleton map registration
+// (RegisterAnimSkeletonMaps): the map files.
 ape::ApeTArray<void*>& AnimSkeletonMapResources();
 
 // 0x0034AF14: loads a skeleton map from the Havok file `path` and

@@ -13,8 +13,8 @@ namespace ape::world { class ApeObj; }
 namespace sly {
 namespace objects {
 
-// Word +0x28 bit 12 of the entity's component of type 3. NOTE: the
-// component class is not ported; vehicles ignore hits while it is set.
+// Word +0x28 bit 12 of the entity's component of type 3. Vehicles
+// ignore hits while it is set.
 bool VehicleComponent03Blocks(entity::EntityComponent* component);
 // Plays a clip through the character component (0x002775A8, blend 1.0 over
 // 0.25 s), or through entity virtual slot 50 when there is none.

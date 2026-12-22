@@ -1,7 +1,7 @@
 // openTIT - Vehicle entities: the definition and entity base shared by the
 // player vehicles (0x00226A28-0x00229CC4). The three vehicle kinds (vtables
-// 0x00B1B740, 0x00B1B9E8, 0x00B1BC60) derive from this base and live at
-// 0x00229CC4-0x0024EEDC; they are not ported yet.
+// 0x00B1B740, 0x00B1B9E8, 0x00B1BC60) derive from this base (HoverVehicle.h,
+// SimpleWheeledVehicle.h, WheeledVehicle.h; 0x00229CC4-0x0024EEDC).
 #pragma once
 
 #include "sly/camera/CameraHooks.h"
@@ -171,7 +171,7 @@ public:
     uint32_t defFlags = 0;            // 0x2E8 bit 31: entity class bit 5
 
 protected:
-    // NOTE: for the vehicle kinds whose console constructors are not ported.
+    // For subclasses that set every field themselves.
     VehicleDef() = default;
 };
 

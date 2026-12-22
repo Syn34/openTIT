@@ -77,9 +77,9 @@ hk::CpuJobThreadPool* GetHavokJobThreadPool() { return g_havokPool.get(); }
 
 // @func 0x00341A78 SetUpPhysicsJobQueue
 // One worker per spare hardware thread, at most as many as the console's
-// SPUs. NOTE: the console also registers the physics world's job types with
-// the queue here; the port's physics world steps on the game thread and
-// does not take jobs from it yet.
+// SPUs. A step of the physics world is spread over them too
+// (sly/physics/PhysicsStepJobs.h). The level's world registers its query jobs
+// with the Havok queue when it is made (ResourceManager::CreateWorld).
 void SetUpPhysicsJobQueue()
 {
     if (g_physicsJobs)

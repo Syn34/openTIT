@@ -34,6 +34,25 @@ SpringDamperConstraintMotor::SpringDamperConstraintMotor(float springConstant, f
     m_maxForce = maxForce;
 }
 
+PositionConstraintMotor::PositionConstraintMotor(const Settings& settings)
+    : m_tau(settings.tau), m_damping(settings.damping),
+      m_proportionalRecoveryVelocity(settings.proportionalRecoveryVelocity),
+      m_constantRecoveryVelocity(settings.constantRecoveryVelocity)
+{
+    m_type = kTypePosition;
+    m_minForce = settings.minForce;
+    m_maxForce = settings.maxForce;
+}
+
+VelocityConstraintMotor::VelocityConstraintMotor(const Settings& settings)
+    : m_tau(settings.tau), m_velocityTarget(settings.velocityTarget),
+      m_useVelocityTargetFromConstraintTargets(settings.useVelocityTargetFromConstraintTargets)
+{
+    m_type = kTypeVelocity;
+    m_minForce = settings.minForce;
+    m_maxForce = settings.maxForce;
+}
+
 // The motor recovers a share of the position error per second plus a constant speed; what
 // would go beyond that budget is left for later. It never overshoots the target.
 void PositionConstraintMotor::toSolverParams(const solver::MotorSolverInput& input,

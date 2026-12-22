@@ -1,9 +1,8 @@
 // openTIT - The minigame classes (all derived from Minigame, vtables
-// 0x00B20338..0x00B20C30): only their destructors and the small virtual
-// overrides in 0x0077AF08-0x0077F4E8 are ported. Their constructors,
-// updates and message handlers live with the minigame code at
-// 0x003A0000-0x00420000 and are not ported; members are only modelled as far
-// as the destructors need them (array element types are not decoded).
+// 0x00B20338..0x00B20C30). Each game's code is in its own file
+// (BartenderMinigame.cpp, FishingMinigame.cpp, PenguinDodge.cpp, ...); the
+// destructors and small virtual overrides (0x0077AF08-0x0077F4E8) are in
+// MinigameClasses.cpp.
 #pragma once
 
 #include "sly/gameplay/Minigame.h"
@@ -11,6 +10,7 @@
 #include "ape/memory/ApeTArray.h"
 #include "sly/entity/EntityInterfaces.h"
 #include "sly/game/GameMessages.h"
+#include "sly/game/SpawnManager.h"
 #include "sly/game/goals/GoalTypes.h"
 
 #include <array>
@@ -373,7 +373,7 @@ public:
     void UpdateCatching(float dt);
     // 0x003B8338: callback list 0 entry queued every update.
     static void RodCallback(void* unused, void* context);
-    // 0x003B7050: the rod follows the pad's motion (not ported).
+    // 0x003B7050: the rod follows the pad's motion.
     void UpdateRod();
     // 0x003B77D8: the spawn group made `object`: it becomes a catch (up to
     // 0x20), referenced and listening to the fishing messages.
@@ -409,7 +409,7 @@ public:
     float startDelay = 0.0f;           // +0x98 countdown before the start
     // +0xA0 NOTE: copied by Reset from the local player's application input
     // block (app +0xE0 + index * 0x2EC0, not modelled in AppPlayer); no user
-    // is ported.
+    // was found.
     ape::Vec4 field_A0{};
 };
 
@@ -1484,24 +1484,24 @@ struct HackShooterWaveDesc {
     bool used = false;                 // +0x2C set once the wave is added
 };
 
-// One wave of the hacking shooter (field_70 entries; a Spawner of vtable
-// 0x00B20710 on the console, 0xC0 bytes). NOTE: the Spawner base is not
-// modelled; the wave is only built, drawn and deleted here.
-struct HackShooterWave {
+// One wave of the hacking shooter (field_70 entries; vtable 0x00B20710, 0xC0
+// bytes). Its entities take it as their spawner (Entity::field_DC), which is
+// how it hears that they went away.
+struct HackShooterWave : Spawner {
     // 0x003EE694 / 0x003EE91C (deleting): the spawn entries, groups and
     // formations are freed; every spawned entity and enemy forgets the
     // wave and stops updating (kEnt2_NoUpdate).
-    virtual ~HackShooterWave();
+    ~HackShooterWave() override;
     // Spawner slot 2: nothing to do (0x003EFE34). NOTE: the base slot's
     // purpose is unknown.
     // @func 0x003EFE34 HackShooterWave::Slot2
     virtual void Slot2() {}
     // Spawner slot 6 (Activate): always succeeds, nothing to start.
     // @func 0x0077EDCC HackShooterWave::Activate
-    virtual bool Activate() { return true; }
+    bool Activate() override { return true; }
     // Spawner slot 7 (Deactivate): nothing to stop.
     // @func 0x0077EDD4 HackShooterWave::Deactivate
-    virtual void Deactivate(bool immediate) { (void)immediate; }
+    void Deactivate(bool immediate) override { (void)immediate; }
     // Builds the wave from its description (0x003EE968): the spawn
     // schedule (entries kept with their chance, repeats either at fixed
     // times or chained one after another), the groups and the
@@ -1516,7 +1516,7 @@ struct HackShooterWave {
     // Spawner slots 8 and 9 (0x003EFE40 / 0x003EFFA0, identical): `entity`
     // went away. A spawn entry of it is dropped (its chained follower now
     // waits from the current time), otherwise every formation drops it.
-    void OnSpawnedRemoved(entity::Entity* entity);
+    void OnSpawnedRemoved(WorldObject* object) override;
     // Per frame (0x003EF2B8): spawns the entries whose time falls in this
     // frame (an entity of the entry's definition at its level point, or
     // through the level placement of that name); live spawns that came on
@@ -1661,7 +1661,7 @@ public:
     // The two ships (0x00F65820 / 0x00F65824).
     static entity::CompoundEntity* s_ships[2];
     // An id taken lazily from a counter of the app's world (0x00F6581C,
-    // 0x003F11F0 not ported); forgotten when the minigame ends.
+    // 0x003F11F0); forgotten when the minigame ends.
     static uint32_t s_sharedId;
     // Sprite materials made by the start (0x00F6583C / 0x00F65840).
     static agl::AglMaterial* s_materials[2];
@@ -1988,19 +1988,15 @@ public:
     bool countdownDone = false;        // +0x5D
     float countdown = 0.0f;            // +0x60 seconds before the start (late update messages)
     float balanceTime = 0.0f;          // +0x64 seconds balanced so far (configuration word 1 wins)
-    uint32_t field_68 = 0;
     float field_70 = 1.0f;
     float field_74 = 1.0f;
     float motionTilt = 0.0f;           // +0x78 sideways pad tilt (motion sensor), radians added to the foot line
-    uint32_t field_7C = 0;
     ape::Vec3 field_E0{};              // +0xE0
     ape::Vec4 field_F0{0.0f, 0.0f, 0.0f, 1.0f};   // +0xF0 a rotation (identity)
-    uint32_t field_100 = 0;
     float spawnTimer = 1.0f;           // +0x104 counts down to the next penguin (configuration word 16)
     int32_t spawned = 0;               // +0x108 penguins spawned so far
     int32_t penguinsDone = 0;          // +0x10C penguins that jumped off
     ape::ApeTArray<PenguinBalanceRecord*> penguins;   // +0x110
-    uint32_t field_124 = 0;
     entity::Entity* prop = nullptr;    // +0x128 NOTE: a prop placed on the stand-in (FollowStandIn)
     entity::Entity* standIn = nullptr; // +0x12C the player, or the montage's copy of it
     float tilt = 0.0f;                 // +0x130 balance angle (radians) the stand-in leans by

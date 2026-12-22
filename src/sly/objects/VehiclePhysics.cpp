@@ -1,5 +1,5 @@
-// openTIT - Stubs for VehiclePhysics.h (no physics layer yet). The operations
-// that the entity module's physics hooks already cover forward there.
+// openTIT - The vehicles' physics operations on the PC physics world. The
+// ones the entity module's physics hooks already cover forward there.
 #include "sly/objects/VehiclePhysics.h"
 #include "ape/math/ApeMatrixOps.h"
 #include "sly/objects/VehicleKit.h"
@@ -412,7 +412,6 @@ uint32_t AddedContactLayer(const void* event, int index) { return BodyCollisionL
 ape::Vec3 AddedContactPosition(const void* event) { return entity::ContactEventPosition(event); }
 ape::Vec3 AddedContactNormal(const void* event) { return entity::ContactEventNormal(event); }
 float AddedContactProjectedVelocity(const void* event) { return entity::ContactEventProjectedVelocity(event); }
-bool AddedContactWord08(const void* event) { (void)event; return false; }
 void AddedContactReject(const void* event) { entity::ContactEventDisable(event); }
 bool AddedContactRejected(const void* event) { return entity::ContactEventIsDisabled(event); }
 bool ContactRemovedNormal(const void* event, const PhysicsBody* from, ape::Vec3& normal)

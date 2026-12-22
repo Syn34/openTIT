@@ -215,7 +215,7 @@ public:
     void* shape = nullptr;                      // 0x19C NOTE: the body's shape, released with the vehicle
     PhysicsBody* body = nullptr;                // 0x1A0
     float mass = 0.0f;                          // 0x1A4
-    uint32_t field_1A8 = 0;                     // 0x1A8 from the spawn description (+0xC8)
+    uint32_t collisionGroup = 0;                // 0x1A8 collision group of the body
     float field_1AC = 0.0f;                     // 0x1AC steering input (stick x)
     float field_1B0 = 0.0f;                     // 0x1B0 throttle (-1, 0, +1)
     float speed = 0.0f;                         // 0x1B4 forward speed along the chassis (negative: reversing)

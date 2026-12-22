@@ -159,7 +159,14 @@ void WorldRemovePhantomBatch(World& world, Phantom* const* phantoms, int numPhan
 // @func 0x00935E08 hkpWorld::addPhysicsSystem
 void WorldAddPhysicsSystem(World& world, const PhysicsSystem& system)
 {
-    WorldAddEntityBatch(world, system.bodies.data(), int(system.bodies.size()), EntityActivation::Activate);
+    WorldAddEntityBatch(world, system.bodies.data(), int(system.bodies.size()),
+                        system.isActive ? EntityActivation::Activate : EntityActivation::DoNotActivate);
+    for (Constraint* constraint : system.constraints)
+        WorldAddConstraint(world, constraint);
+    for (std::unique_ptr<Action>& action : system.actions)
+        WorldAddAction(world, action.release());
+    system.actions.clear();
+    WorldAddPhantomBatch(world, system.phantoms.data(), int(system.phantoms.size()));
 }
 
 // @func 0x00933938 hkpWorld::addConstraint

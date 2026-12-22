@@ -64,6 +64,15 @@ public:
         ++m_size;
     }
 
+    // hkArray::setDataUserFree: an empty array uses these elements from now on, which stay the caller's.
+    void setDataUserFree(T* elements, int numElements)
+    {
+        clearAndDeallocate();
+        m_data = elements;
+        m_size = numElements;
+        m_capacityAndFlags = numElements | kDontDeallocateFlag;
+    }
+
     // hkArray::clear: destroys the elements and keeps the storage.
     void clear()
     {

@@ -56,7 +56,7 @@ bool RippleGridEnabled();
 void SetRippleGridEnabled(bool enabled);
 
 // GPU buffers of the ripple renderer (0x010AA1B8, three plus one).
-// NOTE: their exact use is in the unported renderer.
+// NOTE: used by the ripple renderer only.
 agl::AglMemBlock* RippleBuffers();       // [3]
 agl::AglMemBlock& RippleExtraBuffer();
 

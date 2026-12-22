@@ -1128,13 +1128,13 @@ void EnemyAI::OnDamaged(float amount, uint32_t kind, const AIDamageInfo* info)
         hitDirection = {pos.x - info->position.x, pos.y - info->position.y, pos.z - info->position.z, 0.0f};
         break;
     case 1:
-        if (const AIHitSource* attack = info->hitSource) {
-            if (attack->AttackKind() == 8)
+        if (const components::CombatAttack* attack = info->attack) {
+            if (attack->type == components::CombatAttack::kType_Sneak)
                 field_180 = 1;
-            const uint32_t side = attack->SwingSide();
-            if (side == 2)
+            const uint32_t side = attack->hitDirection;
+            if (side == components::CombatAttack::kHit_Right)
                 enemyFlagsB |= kEB_HitSide;
-            else if (side == 1)
+            else if (side == components::CombatAttack::kHit_Left)
                 enemyFlagsB &= static_cast<uint8_t>(~(kEB_HitSide | kEB_Projectile));
         }
         if (info->source)

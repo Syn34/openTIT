@@ -596,7 +596,6 @@ void SmokeBombCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptSta
 void RegisterScriptCommandsT()
 {
     auto& prototypes = ape::CommandPrototypes();
-    // #160 "SetSoundRegister" (0x71814B90) is not ported yet.
     prototypes.Add(AnimHash("SetSoundRegister"), new SetSoundRegisterCommand());
     prototypes.Add(0xB6CD6FF1u, new SetGlobalValueCommand());
     prototypes.Add(AnimHash("SetTimeScale"), new SetTimeScaleCommand());

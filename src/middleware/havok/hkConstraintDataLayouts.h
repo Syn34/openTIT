@@ -194,8 +194,11 @@ public:
         Malleable = 13,
         PointToPlane = 14,
         Pulley = 15,
+        Rotational = 16,
         HingeLimits = 18,
         RagdollLimits = 19,
+        RackAndPinion = 21,
+        CogWheel = 22,
         Unknown = -1,
     };
 
@@ -396,6 +399,42 @@ struct CogWheelAtom {
     std::int8_t revolutionCountersOffset = 0;     // +0x0F
 };
 
+// hkpRotationalConstraintData: the bodies keep their orientation to each other.
+class RotationalData : public ConstraintDataBase {
+public:
+    RotationalData();
+    Type getType() const override { return Type::Rotational; }
+
+    struct Atoms {
+        SetLocalRotationsAtom rotations; // +0x10
+        AngAtom ang;                     // +0x80
+    } m_atoms;
+};
+
+// hkpRackAndPinionConstraintData
+class RackAndPinionData : public ConstraintDataBase {
+public:
+    RackAndPinionData();
+    Type getType() const override { return Type::RackAndPinion; }
+
+    struct Atoms {
+        SetLocalTransformsAtom transforms; // +0x10
+        RackAndPinionAtom rackAndPinion;   // +0xA0
+    } m_atoms;
+};
+
+// hkpCogWheelConstraintData
+class CogWheelData : public ConstraintDataBase {
+public:
+    CogWheelData();
+    Type getType() const override { return Type::CogWheel; }
+
+    struct Atoms {
+        SetLocalTransformsAtom transforms; // +0x10
+        CogWheelAtom cogWheels;            // +0xA0
+    } m_atoms;
+};
+
 // hkpHingeLimitsData: only the angular part of a limited hinge.
 class HingeLimitsData : public ConstraintDataBase {
 public:
@@ -545,6 +584,8 @@ struct GenericConstraintScheme {
     std::vector<ReferencedObject*> motors; // +0x34 (each referenced)
     // Loaded from a packfile: recompute the solver needs from the commands.
     explicit GenericConstraintScheme(bool finishing);
+    // Whether the commands come to an end and find every operand, vector and motor they ask for.
+    bool isComplete() const;
     const ConstraintMotor* motor(int index) const { return static_cast<const ConstraintMotor*>(motors[index]); }
     // Adds the needs of every command up to the end marker.
     static void addCommandsInfo(const std::vector<int>& commands, atoms::ConstraintInfo& info);

@@ -19,6 +19,15 @@
 
 #include "ape/math/ApeMath.h"
 
+#include <memory>
+
+namespace hk {
+class LinearParametricCurve;
+} // namespace hk
+namespace hk::constraint {
+class BreakableData;
+class ConstraintDataBase;
+} // namespace hk::constraint
 namespace hk::solver {
 class SchemaStream;
 struct SchemaBuildInfo;
@@ -60,9 +69,12 @@ protected:
     // remembers from step to step (hkpConstraintRuntime).
     void* SolverRuntime() { return m_solverRuntime; }
 
+public:
+    // The largest of the console's runtimes, a ragdoll joint's, with that of a breakable constraint around it.
+    static constexpr int kSolverRuntimeSize = 0xC0;
+
 private:
     friend class World;
-    static constexpr int kSolverRuntimeSize = 0x80;
     alignas(16) unsigned char m_solverRuntime[kSolverRuntimeSize] = {};
     Body* m_bodies[2];
     World* m_world = nullptr;
@@ -140,6 +152,29 @@ private:
     SpringDamperMotor m_motor;
     bool m_hasMotor = false;
     bool m_motorActive = false;
+};
+
+// A joint of the level's physics data: any of Havok's constraint datas between
+// two bodies.
+class DataConstraint : public Constraint {
+public:
+    // Takes over the caller's reference on `data`. `path`: the curve of a
+    // point-to-path constraint.
+    DataConstraint(Body* a, Body* b, const hk::constraint::ConstraintDataBase* data,
+                   std::unique_ptr<hk::LinearParametricCurve> path = nullptr);
+    ~DataConstraint() override;
+
+    const hk::constraint::ConstraintDataBase& Data() const { return *m_data; }
+
+    // NOTE: the direct method only holds the pivots together, for the kinds that have a common one.
+    void Solve(float dt) override;
+    void AddRows(const hk::solver::SchemaBuildInfo& info, hk::solver::SchemaStream& stream) override;
+
+private:
+    void BreakIfOverloaded(const hk::constraint::BreakableData& data);
+
+    const hk::constraint::ConstraintDataBase* m_data;
+    std::unique_ptr<hk::LinearParametricCurve> m_path;
 };
 
 // Moment of inertia of `body` about a world axis through its centre of mass

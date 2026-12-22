@@ -2,6 +2,7 @@
 #include "sly/components/BuoyancyComponent.h"
 
 #include "sly/components/ComponentHooks.h"
+#include "sly/entity/CharacterHooks.h"
 #include "sly/entity/PhysicsHooks.h"
 
 #include "ape/anim/ApeAnimScript.h"
@@ -93,7 +94,7 @@ void BuoyancyComponent::OnOwnerSpawned(entity::Entity* newOwner)
         void* body = OwnerBody();
         entity::RigidBodyAddContactListener(body, static_cast<entity::EntityInterface17C*>(this));
         listening = true;
-        RigidBodyClearHalf1FE(body);
+        entity::RigidBodySetGravityFactor(body, 0.0f);
         entity::RigidBodySetMotionType(body, entity::kMotionType_Keyframed);
         entity::RigidBodyClearHalfA6(body);
         // NOTE: the console also reads the body's construction info into a

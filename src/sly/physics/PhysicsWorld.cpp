@@ -395,8 +395,10 @@ ape::Vec3 Body::LocalInertia() const
     if (m_inertiaKind != InertiaKind::FromShape) {
         const ape::Vec3 diagonal = V(m_inertiaLocal.xAxis.x, m_inertiaLocal.yAxis.y, m_inertiaLocal.zAxis.z);
         const bool isInverse = m_inertiaKind == InertiaKind::Inverse;
+        // An inverse of 0 is an axis the body never turns about.
+        constexpr float kImmovable = 1e30f;
         const auto momentOf = [isInverse](float value) {
-            return value <= 0.0f ? 1.0f : isInverse ? 1.0f / value : value;
+            return isInverse ? (value <= 0.0f ? kImmovable : 1.0f / value) : value <= 0.0f ? 1.0f : value;
         };
         return V(momentOf(diagonal.x), momentOf(diagonal.y), momentOf(diagonal.z));
     }
@@ -462,18 +464,15 @@ ape::Vec3 Body::LocalCenterOfMass() const
 {
     if (m_hasLocalCom)
         return m_localCom;
-    if (m_shape.hasOffset)
-        return m_shape.offset.translation;
-    return V(0.0f, 0.0f, 0.0f);
+    ape::Vec3 centre = V(0.0f, 0.0f, 0.0f);
+    if (m_shape.kind == ShapeKind::Compound && m_shape.compound)
+        centre = Scale(VAdd(m_shape.compound->bounds.min, m_shape.compound->bounds.max), 0.5f);
+    return m_shape.hasOffset ? TransformPoint(m_shape.offset, centre) : centre;
 }
 
 ape::Vec3 Body::CenterOfMass() const
 {
-    if (m_hasLocalCom)
-        return TransformPoint(m_transform, m_localCom);
-    if (m_shape.hasOffset)
-        return TransformPoint(m_transform, m_shape.offset.translation);
-    return m_transform.translation;
+    return TransformPoint(m_transform, LocalCenterOfMass());
 }
 
 ape::Aabb Body::WorldBounds() const
@@ -2213,6 +2212,13 @@ World& EnsureWorld()
 {
     if (!g_world)
         g_world = new World();
+    return *g_world;
+}
+
+World& EnsureWorld(const hk::WorldCinfo& info)
+{
+    if (!g_world)
+        g_world = new World(info);
     return *g_world;
 }
 

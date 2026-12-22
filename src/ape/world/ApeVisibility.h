@@ -29,6 +29,10 @@ struct ApeVisibleDraw;
 struct ApeProjectorFrame;
 
 // What a visibility walk tests against (the job block of the console).
+// Region mask the god rays of the main view are limited to (0: everywhere).
+// Set from the level's god ray object.
+void SetGodRayRegions(uint32_t regionMask);
+
 struct ApeVisibilityContext {
     agl::AglFrustum frustum;              // +0x000 planes, +0x060 grouped planes of the view
     uint32_t frame = 0;                   // +0xBB0 render frame

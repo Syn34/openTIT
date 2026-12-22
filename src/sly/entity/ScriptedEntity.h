@@ -4,8 +4,8 @@
 // egos, world objects) derive from a scripted entity (console vtable
 // 0x00B126B8, constructor 0x000E02D8, code at 0x000E0xxx and 0x00737xxx in the
 // entity module) and mix in the two listener interfaces; their definitions
-// derive from the scripted definition base (vtable 0x00B11D98). Those bases
-// are not ported yet; only what the derived classes need is modelled here.
+// derive from the scripted definition base (vtable 0x00B11D98). Only
+// what the derived classes need of those bases is modelled here.
 #pragma once
 
 #include "sly/entity/Entity.h"
@@ -187,7 +187,7 @@ public:
     uint16_t hitMask = 0;                       // 0xBE damage bits a hit must carry to count
 
 protected:
-    // NOTE: for subclasses whose console constructors are not ported yet.
+    // For subclasses that set every field themselves.
     ScriptedEntityDef() = default;
 };
 

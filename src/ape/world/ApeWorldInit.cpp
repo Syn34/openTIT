@@ -141,7 +141,7 @@ void RecordWorldDebugPrograms()
 }
 
 // Material and box mesh of the world's shadow volume / occluder drawing
-// (0x00F88960 and 0x00F8895C on the console). NOTE: the users are not ported.
+// (0x00F88960 and 0x00F8895C on the console). DrawPassBoundsBox uses them.
 agl::AglMaterial* s_shadowVolumeMaterial = nullptr;
 agl::AglSubMesh* s_shadowVolumeBox = nullptr;
 

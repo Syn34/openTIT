@@ -28,8 +28,8 @@ uint8_t s_sceneCount = 0;                         // 0x01193080
 // Set while a scene is being created/loaded (0x0119300E): draw records
 // are then refreshed at once instead of at the end of the frame.
 bool s_sceneLoading = false;
-// Set while DestroyScene releases objects (0x0116BD05). NOTE: its readers
-// are not ported.
+// Set while DestroyScene releases objects (0x0116BD05). Read by the
+// instance batches.
 bool s_sceneDestroying = false;
 
 // Objects destroyed while a scene still owns them leave its object list

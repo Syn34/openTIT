@@ -440,7 +440,7 @@ void AmbientSoundTrigger::OnSpawn()
 // Sphere: the sound comes from the centre; outside the inner radius its spread
 // narrows to the angle the inner sphere covers. Box: inside the inner box the
 // sound is at the listener; outside it comes from the nearest point of the
-// inner box and its spread shrinks with the cube of the remaining falloff.
+// inner box and its spread shrinks with the fourth power of the remaining falloff.
 void AmbientSoundTrigger::ComputeSoundParams(ape::Vec3& position, float& volume, float& spread)
 {
     volume = 1.0f;
@@ -481,7 +481,7 @@ void AmbientSoundTrigger::ComputeSoundParams(ape::Vec3& position, float& volume,
                          origin.y + local[0] * m.xAxis.y + local[1] * m.yAxis.y + local[2] * m.zAxis.y,
                          origin.z + local[0] * m.xAxis.z + local[1] * m.yAxis.z + local[2] * m.zAxis.z, 0.0f };
             const float remaining = 1.0f - falloff;
-            spread = remaining * remaining * remaining * 360.0f;
+            spread = remaining * remaining * remaining * remaining * 360.0f;
             m_falloff = falloff;
         }
     } else if (m_shapeKind == kVolumeShape_Sphere) {

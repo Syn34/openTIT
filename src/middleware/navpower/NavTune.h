@@ -16,7 +16,7 @@ using replay::NavigatorTune;
 using replay::RadiusData;
 
 // Global upper limits. NOTE: these live in two NavPower settings blocks (0x011AEC18 +4 and
-// 0x011AED78 +0x30); their writers are not ported yet, so they default to "no limit".
+// 0x011AED78 +0x30); their static initialisers leave them at the largest float.
 struct Limits {
     float maxDistance = 3.4e38f;  // 0x011AEC18 +0x04
     float maxBulk = 3.4e38f;      // 0x011AED78 +0x30
@@ -35,10 +35,11 @@ void ValidateNavigatorTune(NavigatorTune* tune);
 
 using replay::MoverTune;
 
-// Mover settings block used by the validator. NOTE: lives at 0x011AE230; writers not ported.
+// Mover settings block used by the validator (0x011AE230), with the values its static
+// initialiser gives it; nothing changes them later.
 struct MoverLimits {
-    float maxPenalty = 3.4e38f;     // +0x00
-    float initialAgentTimer = 0;    // +0x04: a new agent's timer (Mover +0x2C8)
+    float maxPenalty = 3.4028235e38f;     // +0x00
+    float initialAgentTimer = -3.4028235e38f;  // +0x04: a new agent's timer (Mover +0x2C8)
     bool forceNoClientMotion = false;  // +0xDC
 };
 extern MoverLimits g_moverLimits;

@@ -48,7 +48,8 @@ constexpr int kState_Dead = 0x0C;
 namespace {
 constexpr uint32_t kInstance_Arena = 0xF857B41Au;      // NOTE: instance name unknown
 constexpr uint32_t kCollisionLayer_Boss = 9;
-// The entity the pattern boss drives (0x00F55830). NOTE: read by code not ported yet.
+// The entity the pattern boss drives (0x00F55830). NOTE: only ever
+// written, on the console too.
 Entity* g_patternBossEntity = nullptr;
 } // namespace
 

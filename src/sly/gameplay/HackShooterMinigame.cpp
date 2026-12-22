@@ -2,6 +2,7 @@
 #include "sly/gameplay/MinigameClasses.h"
 
 #include "agl/AglDrawList.h"
+#include "ape/anim/ApeAnimScript.h"
 #include "ape/core/ApeString.h"
 #include "agl/AglResources.h"
 #include "agl/AglTexture.h"
@@ -162,10 +163,10 @@ void HackShooterFormation::Build(const HackShooterFormationDesc& desc, HackShoot
         if (!entity)
             continue;
         entity->SetVisibilityDeferred(true, false);
-        // NOTE: the console also sets bit 0x100 of the anim script's flag
-        // word (+0x88); that bit is not modelled on ApeAnimScriptInstance.
+        if (auto* script = static_cast<ape::ApeAnimScriptInstance*>(entity->GetAnimScript()))
+            script->SetActive(true);
         entity->object->SetVisible(false, true);
-        entity->field_DC = wave;
+        entity->field_DC = static_cast<Spawner*>(wave);
 
         auto* enemy = new HackShooterEnemy();
         enemy->entity = entity;
@@ -551,7 +552,7 @@ void HackShooterWave::Update(float dt)
             if (entity::Entity* spawned = def->Spawn(use)) {
                 event->Attach(spawned);
                 event->live = true;
-                spawned->field_DC = this;
+                spawned->field_DC = static_cast<Spawner*>(this);
             }
             continue;
         }
@@ -642,8 +643,9 @@ void HackShooterEventDesc::Parse(ape::xml::XmlElement* element)
 
 // @func 0x003EFE40 HackShooterWave::OnSpawnedRemoved
 // @func 0x003EFFA0 HackShooterWave::OnSpawnedRemoved (slot 9 copy)
-void HackShooterWave::OnSpawnedRemoved(entity::Entity* entity)
+void HackShooterWave::OnSpawnedRemoved(WorldObject* object)
 {
+    auto* entity = reinterpret_cast<entity::Entity*>(object);
     for (size_t i = 0; i < events.Count(); ++i) {
         HackShooterSpawnEvent* event = events[i];
         if (event->spawned != entity)
@@ -1027,8 +1029,9 @@ void MinigameB20748::Reset()
                     continue;
                 entity->SetVisible(false, true, true, true);
                 entity->SetVisibilityDeferred(false, false);
-                // NOTE: the console also clears bit 0x100 of the anim
-                // script's flag word (+0x88); not modelled.
+                // Their scripts rest until the formation is built.
+                if (auto* script = static_cast<ape::ApeAnimScriptInstance*>(entity->GetAnimScript()))
+                    script->SetActive(false);
             }
         }
     }

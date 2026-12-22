@@ -1,6 +1,5 @@
-// openTIT - Sequence commands whose construction and behaviour live in
-// 0x00430A64-0x0043A000 and are not ported yet: only their destructors and
-// trivial slots (0x0077F5F8-0x00781738) are. Each class names its console
+// openTIT - Sequence commands of the level scripts (0x00430A64-0x0043A000,
+// destructors and small slots 0x0077F5F8-0x00781738). Each class names its console
 // vtable and constructor; the level script services build them (see
 // sly/levels/ScriptServices.h).
 #pragma once

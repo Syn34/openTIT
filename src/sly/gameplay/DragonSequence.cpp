@@ -1272,8 +1272,8 @@ void DragonBoss::ResetEncounter()
         static_cast<ape::world::ApeObj*>(object)->SetVisible(false, true);
     for (void* object : objectsA)
         static_cast<ape::world::ApeObj*>(object)->SetVisible(false, true);
-    for (void* body : bodies)
-        DragonBodyDisable(body);
+    for (void* trigger : bodies)
+        entity::TriggerSetEnabled(static_cast<entity::Entity*>(trigger), false);
 
     for (int i = 0; i < kHeadCount; ++i) {
         SetHeadTargetActive(false, heads[i]);
@@ -1511,6 +1511,16 @@ void DragonFlameAction::Start()
     field_28 = part->field_3C;
 }
 
+namespace {
+// Points a trigger variable of `script` at `trigger` (null: none).
+void SetScriptTriggerVar(ape::ApeAnimScriptInstance* script, uint32_t name, entity::Entity* trigger)
+{
+    ape::ApeAnimScriptVar* var = script ? script->FindVar(name) : nullptr;
+    if (var && var->GetType() == static_cast<ape::AnimScriptVarType>(levels::kVarType_Trigger))
+        static_cast<levels::ScriptTriggerVar*>(var)->SetValue(reinterpret_cast<WorldObject*>(trigger));
+}
+} // namespace
+
 // @func 0x002FA680 DragonFlameAction::Update
 // Steps the part's script and the flame effect, then runs the attack:
 //   1 wind-up: once the clip ends, binds the part's group of six dragon
@@ -1575,7 +1585,8 @@ void DragonFlameAction::Update(float dt)
             const uint32_t i = first + k;
             auto* object = static_cast<ape::world::ApeObj*>(i < dragon->objectsB.Count() ? dragon->objectsB[i] : nullptr);
             DragonSetScriptObject(part->script, kVar_Object0 + k, object);
-            DragonSetScriptBodyVar(part->script, kVar_Body0 + k, i < dragon->bodies.Count() ? dragon->bodies[i] : nullptr);
+            SetScriptTriggerVar(part->script, kVar_Body0 + k,
+                                i < dragon->bodies.Count() ? static_cast<entity::Entity*>(dragon->bodies[i]) : nullptr);
         }
         phase = 8;
         return;
@@ -2473,7 +2484,7 @@ void DragonPhase::Reset(bool rearm)
     }
 }
 
-// Hooks (the dragon entity and its models are not ported).
+// Helpers shared with the dragon's other actions.
 void DragonHeadTargetSet(entity::Entity* target, bool active, const ape::Matrix34* placement)
 {
     auto* guide = static_cast<entity::ScriptedObjectB193C8*>(target);
@@ -2484,8 +2495,6 @@ void DragonHeadTargetSet(entity::Entity* target, bool active, const ape::Matrix3
     if (placement)
         guide->SetAnchor(*placement);
 }
-
-void DragonBodyDisable(void* body) { (void)body; }
 
 void DragonHeadSetFlag30(entity::ActorEntity* head, bool on)
 {
@@ -2501,13 +2510,6 @@ void DragonModelSetState(void* model, uint32_t state)
 {
     if (model)
         static_cast<entity::Entity*>(model)->SetTimeScale(state, true);
-}
-
-void DragonSetScriptBodyVar(ape::ApeAnimScriptInstance* script, uint32_t var, void* body)
-{
-    (void)script;
-    (void)var;
-    (void)body;
 }
 
 void DragonSetScriptObject(ape::ApeAnimScriptInstance* script, uint32_t var, ape::world::ApeObj* object)

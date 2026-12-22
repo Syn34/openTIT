@@ -5,6 +5,7 @@
 #include "ape/math/ApeMath.h"
 #include "sly/game/WorldInterface.h"
 #include "sly/game/SpawnManager.h"
+#include "ape/setting/ApeSetting.h"
 #include "sly/levels/ai/AIHooks.h"
 #include "sly/levels/ai/AIProxyPoints.h"
 
@@ -120,12 +121,17 @@ void LoadCharacterSpawnerSetting(const AISpawnerSettings* settings, const char* 
 } // namespace ai
 } // namespace levels
 
-// NOTE: the AI setting's class type and flag 0x00F94B84 are
-// not modelled; character spawners report no enemy kind.
+// Inline in the spawn manager on the console (0x00452884): only an enemy
+// setting counts, split by its Heavy property.
 int CharacterSpawnerEnemyKind(const Spawner* spawner)
 {
-    (void)spawner;
-    return 0;
+    using namespace levels::ai;
+    constexpr uint32_t kSettingType_Enemy = 0x9F641DC8u;
+    const PropertyBlock* block = static_cast<const CharacterSpawner*>(spawner)->aiSettingObjects[0];
+    const auto* setting = reinterpret_cast<const ape::setting::Setting*>(block);
+    if (!setting || !setting->def || setting->def->GetTypeHash() != kSettingType_Enemy)
+        return 0;
+    return PropBool(block, AIProp::Enemy_Heavy) ? 1 : 2;
 }
 
 namespace levels {

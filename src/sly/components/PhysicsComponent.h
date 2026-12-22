@@ -266,8 +266,8 @@ public:
     ape::Vec4 frameRotation = {0.0f, 0.0f, 0.0f, 1.0f};  // 0x240
     ape::Vec3 field_250 = {0.0f, 0.0f, 0.0f, 0.0f};      // 0x250 NOTE: a velocity copy
     ape::Vec3 field_260 = {0.0f, 0.0f, 0.0f, 0.0f};      // 0x260 NOTE: a velocity copy
-    // 0x198 NOTE: material id of the ground stood on (the ground state reads
-    // 15 as a special surface); not filled by the PC ground probe yet.
+    // 0x198 surface kind of the ground stood on (the ground state reads 15 as
+    // a special surface).
     uint32_t groundMaterial = 0;
     ape::Vec3 field_270 = {0.0f, 0.0f, 0.0f, 0.0f};      // 0x270 NOTE: a velocity copy
     float speed = 0.0f;                    // 0x280 length of field_250

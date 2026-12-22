@@ -1,6 +1,8 @@
 // openTIT - Shape tests of the PC physics world (see PhysicsWorld.h).
 #include "sly/physics/PhysicsWorld.h"
 
+#include "middleware/havok/hkConvexShape.h"
+#include "middleware/havok/hkHullRayCast.h"
 #include "middleware/havok/hkWeldingUtility.h"
 #include "sly/physics/PhysicsClosestPoints.h"
 
@@ -44,7 +46,7 @@ Placed Place(const Shape& shape, const ape::Matrix34& owner)
     p.kind = shape.kind == ShapeKind::None ? ShapeKind::Sphere : shape.kind;
     p.frame = shape.hasOffset ? Concatenate(shape.offset, owner) : owner;
     p.radius = shape.kind == ShapeKind::Sphere || shape.kind == ShapeKind::Capsule ||
-                       shape.kind == ShapeKind::Cylinder
+                       shape.kind == ShapeKind::Cylinder || shape.kind == ShapeKind::ConvexHull
                    ? shape.radius
                    : 0.0f;
     p.half = shape.halfExtents;
@@ -340,6 +342,7 @@ bool IsConvexKind(ShapeKind kind) { return kind == ShapeKind::Cylinder || kind =
 struct Solid {
     const Placed* placed = nullptr;
     ape::Vec3 corners[3]{};   // triangle when `placed` is null
+    float thickness = 0.0f;   // of the triangle, to every side
 
     ape::Vec3 Centre() const
     {
@@ -357,7 +360,9 @@ ape::Vec3 Support(const Solid& s, const ape::Vec3& dir)
         for (int i = 1; i < 3; ++i)
             if (Dot(s.corners[i], dir) > Dot(s.corners[best], dir))
                 best = i;
-        return s.corners[best];
+        const float size = std::sqrt(Dot(dir, dir));
+        return s.thickness > 0.0f && size > 1e-8f ? VAdd(s.corners[best], Scale(dir, s.thickness / size))
+                                                  : s.corners[best];
     }
     const Placed& p = *s.placed;
     const ape::Vec3 local = InverseRotateVector(p.frame, dir);
@@ -391,6 +396,9 @@ ape::Vec3 Support(const Solid& s, const ape::Vec3& dir)
             for (const ape::Vec3& v : p.hull->vertices)
                 if (Dot(v, local) > Dot(out, local))
                     out = v;
+            const float len = std::sqrt(Dot(local, local));
+            if (p.radius > 0.0f && len > 1e-8f)
+                out = VAdd(out, Scale(local, p.radius / len));
         }
         break;
     default:
@@ -533,6 +541,11 @@ ape::Vec3 ClosestOnHull(const Placed& h, const ape::Vec3& point)
             closest = q;
         }
     }
+    if (h.radius > 0.0f) {   // on its rounding
+        if (best <= h.radius * h.radius)
+            return point;
+        closest = VAdd(closest, Scale(VSub(local, closest), h.radius / std::sqrt(best)));
+    }
     return TransformPoint(h.frame, closest);
 }
 
@@ -636,6 +649,19 @@ bool RayHull(const ape::Vec3& from, const ape::Vec3& to, const Placed& h, float&
         return false;
     const ape::Vec3 o = InverseTransformPoint(h.frame, from);
     const ape::Vec3 d = InverseRotateVector(h.frame, VSub(to, from));
+    if (h.radius > 0.0f) {
+        std::vector<hk::Vector4> points;
+        points.reserve(h.hull->vertices.size());
+        for (const ape::Vec3& v : h.hull->vertices)
+            points.push_back({ v.x, v.y, v.z, 0.0f });
+        hk::ShapeRayCastOutput output;
+        if (!hk::gsk::castRayAtPoints(points.data(), int(points.size()), h.radius, { o.x, o.y, o.z, 0.0f },
+                                      { o.x + d.x, o.y + d.y, o.z + d.z, 0.0f }, output))
+            return false;
+        fraction = output.hitFraction;
+        normal = RotateVector(h.frame, V(output.normal.x, output.normal.y, output.normal.z));
+        return true;
+    }
     float enter = 0.0f, leave = 1.0f;
     int enterPlane = -1;
     for (size_t i = 0; i < h.hull->planes.size(); ++i) {
@@ -923,6 +949,11 @@ ape::Aabb InverseTransformBounds(const ape::Aabb& box, const ape::Matrix34& fram
     return TransformBounds(box, inverse);
 }
 
+ape::Aabb Grown(const ape::Aabb& box, float by)
+{
+    return { V(box.min.x - by, box.min.y - by, box.min.z - by), V(box.max.x + by, box.max.y + by, box.max.z + by) };
+}
+
 bool BoxesTouch(const ape::Aabb& a, const ape::Aabb& b)
 {
     return a.min.x <= b.max.x && a.max.x >= b.min.x && a.min.y <= b.max.y && a.max.y >= b.min.y &&
@@ -1001,7 +1032,7 @@ bool SegmentTriangle(const ape::Vec3& from, const ape::Vec3& to, const ape::Vec3
 
 // A primitive against one world-space triangle; the normal points from the
 // triangle to the primitive.
-bool PrimitiveTriangle(const Placed& p, const ape::Vec3& a, const ape::Vec3& b, const ape::Vec3& c,
+bool PrimitiveTriangle(const Placed& p, const ape::Vec3& a, const ape::Vec3& b, const ape::Vec3& c, float thickness,
                        ape::Vec3& normal, float& depth)
 {
     const ape::Vec3 faceNormal = Normalized(Cross(VSub(b, a), VSub(c, a)), V(0.0f, 1.0f, 0.0f));
@@ -1010,9 +1041,11 @@ bool PrimitiveTriangle(const Placed& p, const ape::Vec3& a, const ape::Vec3& b, 
         triangle.corners[0] = a;
         triangle.corners[1] = b;
         triangle.corners[2] = c;
+        triangle.thickness = thickness;
         return SolidsOverlap(Solid{ &p }, triangle, normal, depth);
     }
     if (p.kind == ShapeKind::Sphere || p.kind == ShapeKind::Capsule) {
+        const float radius = p.radius + thickness;
         ape::Vec3 centre = p.frame.translation;
         if (p.kind == ShapeKind::Capsule) {
             ape::Vec3 s0, s1;
@@ -1024,7 +1057,7 @@ bool PrimitiveTriangle(const Placed& p, const ape::Vec3& a, const ape::Vec3& b, 
                 const float d0 = Dot(VSub(s0, a), faceNormal), d1 = Dot(VSub(s1, a), faceNormal);
                 const bool up = std::fabs(d0) > std::fabs(d1) ? d0 > 0.0f : d1 > 0.0f;
                 normal = up ? faceNormal : Scale(faceNormal, -1.0f);
-                depth = p.radius + std::min(std::fabs(d0), std::fabs(d1));
+                depth = radius + std::min(std::fabs(d0), std::fabs(d1));
                 return true;
             }
             // Nearest axis point: the end points against the face and the
@@ -1050,12 +1083,12 @@ bool PrimitiveTriangle(const Placed& p, const ape::Vec3& a, const ape::Vec3& b, 
         const ape::Vec3 closest = ClosestOnTriangle(centre, a, b, c);
         const ape::Vec3 d = VSub(centre, closest);
         const float distSq = Dot(d, d);
-        if (distSq > p.radius * p.radius)
+        if (distSq > radius * radius)
             return false;
         const float dist = std::sqrt(distSq);
         normal = dist > 1e-6f ? Scale(d, 1.0f / dist)
                               : (Dot(VSub(centre, a), faceNormal) >= 0.0f ? faceNormal : Scale(faceNormal, -1.0f));
-        depth = p.radius - dist;
+        depth = radius - dist;
         return true;
     }
 
@@ -1083,7 +1116,7 @@ bool PrimitiveTriangle(const Placed& p, const ape::Vec3& a, const ape::Vec3& b, 
         const float boxCentre = Dot(centre, axis);
         const float boxRadius = std::fabs(Dot(p.frame.xAxis, axis)) * p.half.x +
                                 std::fabs(Dot(p.frame.yAxis, axis)) * p.half.y +
-                                std::fabs(Dot(p.frame.zAxis, axis)) * p.half.z;
+                                std::fabs(Dot(p.frame.zAxis, axis)) * p.half.z + thickness;
         float lo = Dot(corners[0], axis), hi = lo;
         for (int i = 1; i < 3; ++i) {
             const float d = Dot(corners[i], axis);
@@ -1118,7 +1151,8 @@ bool PrimitiveMesh(const Shape& primitive, const ape::Matrix34& primitiveFrame, 
         return false;
     const ape::Matrix34 frame = MeshFrame(meshShape, meshOwner);
     const Placed p = Place(primitive, primitiveFrame);
-    const ape::Aabb local = InverseTransformBounds(primitive.WorldBounds(primitiveFrame), frame);
+    const float thickness = meshShape.radius;
+    const ape::Aabb local = Grown(InverseTransformBounds(primitive.WorldBounds(primitiveFrame), frame), thickness);
     if (!BoxesTouch(local, mesh->bounds))
         return false;
     bool hit = false;
@@ -1132,8 +1166,8 @@ bool PrimitiveMesh(const Shape& primitive, const ape::Matrix34& primitiveFrame, 
             return true;
         ape::Vec3 n;
         float d;
-        if (!PrimitiveTriangle(p, TransformPoint(frame, a), TransformPoint(frame, b), TransformPoint(frame, c), n,
-                               d))
+        if (!PrimitiveTriangle(p, TransformPoint(frame, a), TransformPoint(frame, b), TransformPoint(frame, c),
+                               thickness, n, d))
             return true;
         if (d > bestDepth) {
             bestDepth = d;
@@ -1395,9 +1429,11 @@ ape::Aabb Shape::LocalBounds() const
 ape::Aabb Shape::WorldBounds(const ape::Matrix34& frame) const
 {
     if (kind == ShapeKind::Mesh)
-        return mesh ? TransformBounds(mesh->bounds, MeshFrame(*this, frame)) : ape::Aabb{};
+        return mesh ? Grown(TransformBounds(mesh->bounds, MeshFrame(*this, frame)), radius) : ape::Aabb{};
     if (kind == ShapeKind::ConvexHull)
-        return hull ? TransformBounds(hull->bounds, MeshFrame(*this, frame)) : ape::Aabb{};
+        return hull ? Grown(TransformBounds(hull->bounds, MeshFrame(*this, frame)), radius) : ape::Aabb{};
+    if (kind == ShapeKind::Compound)
+        return compound ? TransformBounds(compound->bounds, MeshFrame(*this, frame)) : ape::Aabb{};
     Placed p = Place(*this, frame);
     ape::Aabb box;
     ape::Vec3 extent;
@@ -1435,14 +1471,80 @@ float Shape::BoundingRadius() const
     case ShapeKind::Sphere: return centre + radius;
     case ShapeKind::Box: return centre + std::sqrt(Dot(halfExtents, halfExtents));
     case ShapeKind::Capsule: return centre + halfExtents.y + radius;
-    case ShapeKind::Mesh: return centre + (mesh ? mesh->radius : 0.0f);
+    case ShapeKind::Mesh: return centre + (mesh ? mesh->radius + radius : 0.0f);
     case ShapeKind::Cylinder: return centre + std::sqrt(halfExtents.y * halfExtents.y + radius * radius);
-    case ShapeKind::ConvexHull: return centre + (hull ? hull->radius : 0.0f);
+    case ShapeKind::ConvexHull: return centre + (hull ? hull->radius + radius : 0.0f);
+    case ShapeKind::Compound: return centre + (compound ? compound->radius : 0.0f);
     default: return centre;
     }
 }
 
+// -- compounds ----------------------------------------------------------------------
+
+Shape Shape::PlacedBy(const ape::Matrix34& frame) const
+{
+    Shape placed = *this;
+    placed.offset = hasOffset ? Concatenate(offset, frame) : frame;
+    placed.hasOffset = true;
+    return placed;
+}
+
+bool Shape::HasMesh() const
+{
+    if (kind == ShapeKind::Mesh)
+        return true;
+    return kind == ShapeKind::Compound && compound
+        && std::any_of(compound->parts.begin(), compound->parts.end(), [](const Shape& part) { return part.HasMesh(); });
+}
+
+Shape Shape::MakeCompound(const std::vector<Shape>& parts)
+{
+    auto compound = std::make_shared<CompoundShape>();
+    for (const Shape& part : parts) {
+        if (part.kind == ShapeKind::None)
+            continue;
+        if (part.kind != ShapeKind::Compound) {
+            compound->parts.push_back(part);
+            continue;
+        }
+        if (part.compound)
+            for (const Shape& inner : part.compound->parts)
+                compound->parts.push_back(part.hasOffset ? inner.PlacedBy(part.offset) : inner);
+    }
+    if (compound->parts.empty())
+        return {};
+    if (compound->parts.size() == 1)
+        return compound->parts.front();
+    for (const Shape& part : compound->parts) {
+        const ape::Aabb box = part.LocalBounds();
+        if (compound->boxes.empty())
+            compound->bounds = box;
+        ape::Aabb& all = compound->bounds;
+        all.min = V(std::min(all.min.x, box.min.x), std::min(all.min.y, box.min.y), std::min(all.min.z, box.min.z));
+        all.max = V(std::max(all.max.x, box.max.x), std::max(all.max.y, box.max.y), std::max(all.max.z, box.max.z));
+        compound->boxes.push_back(box);
+        compound->radius = std::max(compound->radius, part.BoundingRadius());
+        compound->contactShapes.push_back(MakeConvexShape(part, kContactRounding));
+    }
+    Shape shape;
+    shape.kind = ShapeKind::Compound;
+    shape.compound = std::move(compound);
+    return shape;
+}
+
 namespace {
+
+// Calls `visit(part, frame)` for the parts of a compound (`frame`: the compound's in the world) whose boxes
+// meet the world box, until it answers false.
+template <class Visit>
+void ForEachPartNear(const Shape& shape, const ape::Matrix34& owner, const ape::Aabb& box, Visit&& visit)
+{
+    if (!shape.compound)
+        return;
+    const ape::Matrix34 frame = WorldFrame(shape, owner);
+    shape.compound->ForEachNear(InverseTransformBounds(box, frame),
+                                [&](size_t i) { return visit(shape.compound->parts[i], frame); });
+}
 
 bool OverlapOnAxes(const Shape& a, const ape::Matrix34& frameA, const Shape& b, const ape::Matrix34& frameB,
                    ape::Vec3* normal, float* depth)
@@ -1491,6 +1593,36 @@ bool OverlapOnAxes(const Shape& a, const ape::Matrix34& frameA, const Shape& b, 
 bool ShapesOverlap(const Shape& a, const ape::Matrix34& frameA, const Shape& b, const ape::Matrix34& frameB,
                    ape::Vec3* normal, float* depth)
 {
+    if (a.kind == ShapeKind::Compound || b.kind == ShapeKind::Compound) {
+        // The deepest contact of any two parts.
+        const bool splitA = a.kind == ShapeKind::Compound;
+        const bool anyWillDo = !normal && !depth;
+        bool hit = false;
+        float deepest = 0.0f;
+        const auto test = [&](const Shape& part, const ape::Matrix34& frame) {
+            ape::Vec3 n;
+            float d = 0.0f;
+            ape::Vec3* const wantedNormal = anyWillDo ? nullptr : &n;
+            float* const wantedDepth = anyWillDo ? nullptr : &d;
+            if (!(splitA ? ShapesOverlap(part, frame, b, frameB, wantedNormal, wantedDepth)
+                         : ShapesOverlap(a, frameA, part, frame, wantedNormal, wantedDepth)))
+                return true;
+            if (!hit || d > deepest) {
+                deepest = d;
+                if (normal)
+                    *normal = n;
+                if (depth)
+                    *depth = d;
+            }
+            hit = true;
+            return !anyWillDo;
+        };
+        if (splitA)
+            ForEachPartNear(a, frameA, b.WorldBounds(frameB), test);
+        else
+            ForEachPartNear(b, frameB, a.WorldBounds(frameA), test);
+        return hit;
+    }
     if (!OverlapOnAxes(a, frameA, b, frameB, normal, depth))
         return false;
     if (a.kind != ShapeKind::Cylinder && b.kind != ShapeKind::Cylinder)
@@ -1501,6 +1633,20 @@ bool ShapesOverlap(const Shape& a, const ape::Matrix34& frameA, const Shape& b, 
 
 ape::Vec3 ClosestPointOnShape(const Shape& shape, const ape::Matrix34& frame, const ape::Vec3& point)
 {
+    if (shape.kind == ShapeKind::Compound && shape.compound) {
+        const ape::Matrix34 placed = WorldFrame(shape, frame);
+        ape::Vec3 closest = placed.translation;
+        float best = 3.4e38f;
+        for (const Shape& part : shape.compound->parts) {
+            const ape::Vec3 q = ClosestPointOnShape(part, placed, point);
+            const ape::Vec3 d = VSub(q, point);
+            if (Dot(d, d) < best) {
+                best = Dot(d, d);
+                closest = q;
+            }
+        }
+        return closest;
+    }
     if (shape.kind == ShapeKind::Mesh)
         return ClosestPointOnMesh(shape, frame, point);
     Placed p = Place(shape, frame);
@@ -1576,6 +1722,20 @@ bool RayShape(const ape::Vec3& from, const ape::Vec3& to, const Shape& shape, co
         return false;
     if (shape.kind == ShapeKind::Mesh)
         return RayMesh(from, to, shape, frame, fraction, normal);
+    if (shape.kind == ShapeKind::Compound) {
+        bool hit = false;
+        ForEachPartNear(shape, frame, TriangleBounds(from, to, to), [&](const Shape& part, const ape::Matrix34& placed) {
+            float t;
+            ape::Vec3 n;
+            if (RayShape(from, to, part, placed, t, n) && (!hit || t < fraction)) {
+                fraction = t;
+                normal = n;
+                hit = true;
+            }
+            return true;
+        });
+        return hit;
+    }
     Placed p = Place(shape, frame);
     if (p.kind == ShapeKind::Sphere)
         return RaySphere(from, to, p.frame.translation, p.radius, fraction, normal);

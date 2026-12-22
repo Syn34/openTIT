@@ -6,11 +6,13 @@
 // hkpPhysicsData and adds its physics systems to the level's hkpWorld; the
 // game then finds template bodies by name among those systems
 // (World::FindNamedBody). The PC manager loads the same packfiles through
-// HkLoadResource and converts each hkpRigidBody into a port physics::Body
-// (shape, transform, motion type, mass, material, filter word, properties).
+// HkLoadResource and converts their objects into the port's: bodies with
+// their shapes, constraints, actions and phantoms (PhysicsPackfile.h).
 #pragma once
 
 #include "middleware/havok/hkBroadPhaseBorder.h"
+#include "middleware/havok/hkWorldCinfo.h"
+#include "sly/physics/PhysicsWorld.h"
 #include "ape/math/ApeBounds.h"
 #include "ape/math/ApeMath.h"
 
@@ -22,15 +24,22 @@
 namespace sly {
 namespace physics {
 
-class Body;
-class Phantom;
-class World;
-class WorldObject;
+class Constraint;
 
-// One hkpPhysicsSystem: its rigid bodies (the system holds a reference).
+// One hkpPhysicsSystem: its rigid bodies (the system holds a
+// reference on them, its constraints and phantoms).
 struct PhysicsSystem {
+    PhysicsSystem() = default;
+    PhysicsSystem(PhysicsSystem&&) noexcept = default;
+    PhysicsSystem& operator=(PhysicsSystem&&) noexcept = default;
+
     std::string name;
+    bool isActive = true;   // its bodies are awake when they enter a world
     std::vector<Body*> bodies;
+    std::vector<Constraint*> constraints;
+    std::vector<Phantom*> phantoms;
+    // What acts on the bodies every step; the world takes them over when the system enters it.
+    mutable std::vector<std::unique_ptr<Action>> actions;
     // The Havok motion type of each body (hkpMotion::m_type, +0xE8 of the
     // rigid body); the port's MotionType folds the inertia kinds into
     // Dynamic, the level set-up still tells them apart.
@@ -42,7 +51,11 @@ struct PhysicsData {
     bool hasWorldInfo = false;
     ape::Vec3 gravity{ 0.0f, -9.81f, 0.0f, 0.0f };   // hkpWorldCinfo::m_gravity
     ape::Aabb worldBox{};                             // hkpWorldCinfo::m_broadPhaseWorldAabb
+    hk::WorldCinfo worldInfo;                         // the whole description
     std::vector<PhysicsSystem> systems;
+    PhysicsData() = default;
+    PhysicsData(const PhysicsData&) = delete;
+    PhysicsData& operator=(const PhysicsData&) = delete;
     ~PhysicsData();
 
     // The first body (system by system) whose name matches, ignoring case; null
@@ -51,8 +64,9 @@ struct PhysicsData {
 };
 
 // Builds the physics data held by a loaded Havok resource (the root
-// container's hkpPhysicsData); null when it holds none.
-std::unique_ptr<PhysicsData> BuildPhysicsData(void* resource);
+// container's hkpPhysicsData); null when it holds none. `name` and `size` (in
+// bytes) are the file's: what is wrong with it goes to the log.
+std::unique_ptr<PhysicsData> BuildPhysicsData(void* resource, const char* name = nullptr, uint32_t size = 0);
 
 // Edge-grab data of one level body ('GBED' chunk): its faces with, per
 // face, which of the three edges can be grabbed and the neighbouring face
@@ -125,6 +139,7 @@ public:
 
 private:
     void AddSystems(const PhysicsData& data);
+    void CreateWorld(const hk::WorldCinfo& info);
 
     World* m_world = nullptr;                              // +0x04
     std::vector<void*> m_resources;                        // +0x08
@@ -134,6 +149,7 @@ private:
     // Phantoms and placed static bodies made by SetUpLevel (the console
     // hands them to the world and keeps no list).
     std::vector<WorldObject*> m_levelObjects;
+    std::vector<Action*> m_actions;   // of the systems, owned by the world
     hk::BroadPhaseBorderSlot m_border;   // hkpWorld's on the console
 };
 

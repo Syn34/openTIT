@@ -4,7 +4,7 @@
 // The mega knight definition (vtable 0x00B1DA78, 0x170 bytes) keeps named
 // behaviours (lists of actions: camera, ground smash, laser, pause, ...) and
 // named stamp sets (lists of stamps: where and when the knight's feet come
-// down). The boss entity and the code that runs these lists are not ported.
+// down). MegaKnight.cpp holds the boss entity and runs these lists.
 #pragma once
 
 #include "ape/memory/ApeTArray.h"
@@ -151,7 +151,7 @@ struct MegaKnightStampSet {
 };
 
 // A camera of the boss fight (records allocated by the definition loader
-// 0x0030743C, not ported, and freed with MemFree).
+// 0x0030743C and freed with MemFree).
 struct MegaKnightCameraDef {
     char nameText[0x20] = {};   // +0x00
     uint32_t name = 0;          // +0x20

@@ -377,9 +377,9 @@ void BuildOccluderVolumes(const Matrix34& camera, const ApeQuadList& quads, std:
     g_worldCounter44B0 = static_cast<uint16_t>(out.size());
 }
 
-// Region mask the god rays of the main view are limited to (0x011914F4,
-// 0: everywhere) and a callback run before the emitter draws (0x011914F8
-// with its argument at 0x011914FC). NOTE: their writers are not ported.
+// Region mask the god rays of the main view are limited to (0x01194554,
+// 0: everywhere) and a callback run before the emitter draws (0x01194558
+// with its argument at 0x0119455C). NOTE: nothing in the game installs one.
 uint32_t s_godRayRegions = 0;
 void (*s_preEmitterCallback)(void*) = nullptr;
 void* s_preEmitterArg = nullptr;
@@ -397,6 +397,11 @@ bool s_geometryJobsUsed = false;
 bool s_emitterJobsUsed = false;
 
 } // namespace
+
+void SetGodRayRegions(uint32_t regionMask)
+{
+    s_godRayRegions = regionMask;
+}
 
 ApeVisibilityContext& GetGeometryVisibilityContext()
 {

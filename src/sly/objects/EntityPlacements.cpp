@@ -1257,7 +1257,7 @@ PhysicalInstanceDesc::PhysicalInstanceDesc(const char* instanceName, EntityDef* 
     : ScriptedInstanceDesc(0, 0, instanceName, ownerDef, nullptr, "", ape::world::kWorldIdentity,
                            ape::world::kWorldUnitScale,
                            (static_cast<const entity::PhysicalEntityDef*>(ownerDef)->defFlags >> 31) & 1,
-                           (static_cast<const entity::PhysicalEntityDef*>(ownerDef)->defFlags >> 29) & 1, false,
+                           (static_cast<const entity::PhysicalEntityDef*>(ownerDef)->defFlags >> 30) & 1, false,
                            true, false, true, false, false, 0, 0xFF, 0)
 {
     typeBits[0] = (typeBits[0] & ~(1u << kType_Scripted)) | 1u;
@@ -1304,7 +1304,7 @@ ActorInstanceDesc::ActorInstanceDesc(const char* instanceName, EntityDef* ownerD
                                      uint32_t group, entity::Entity* cc)
     : ScriptedInstanceDesc(4, 0x80, instanceName, ownerDef, source, "", initialTransform, initialScale,
                            (static_cast<const entity::ActorDef*>(ownerDef)->defFlags >> 31) & 1,
-                           (static_cast<const entity::ActorDef*>(ownerDef)->defFlags >> 29) & 1, false,
+                           (static_cast<const entity::ActorDef*>(ownerDef)->defFlags >> 30) & 1, false,
                            startVisible, bit12, false, false, notListed, field80, 0xFF, 0),
       collisionGroup(group), field_CC(cc)
 {

@@ -7,6 +7,7 @@
 #include "sly/entity/Abilities.h"
 
 #include "sly/objects/TriggerTuning.h"
+#include "sly/game/goals/JobManager.h"
 
 #include "ape/core/ApeString.h"
 #include "ape/xml/ApeXml.h"
@@ -385,9 +386,7 @@ bool JobTrigger::Release(bool immediate)
 
 uint32_t JobField1E8(const void* job)
 {
-    uint32_t value;
-    std::memcpy(&value, static_cast<const uint8_t*>(job) + 0x1E8, sizeof(value));
-    return value;
+    return static_cast<const game::Episode*>(job)->field_1E8;
 }
 
 // @func 0x00221068 JobTrigger::GetJob

@@ -16,12 +16,8 @@ constexpr uint32_t kState_RemoveScripts = 0x80000000u;   // state bit 31
 } // namespace
 
 // @func 0x000E1288 ScriptedEntity::ShowMessages
-// NOTE: the console hands the calling script instance to the variable
-// binding (0x0049FCC0) as its parameter; the port's binding takes a word, so
-// 0 is passed.
 void ScriptedEntity::ShowMessages(const std::vector<TextField>& texts, ape::ApeAnimScriptInstance* caller)
 {
-    (void)caller;
     if (!script)
         return;
     ape::ApeAnimScriptInstance* instance = StartScript(script, 0, true);
@@ -29,7 +25,7 @@ void ScriptedEntity::ShowMessages(const std::vector<TextField>& texts, ape::ApeA
         return;
     if ((stateFlags & kState_PlacementValues) && object)
         ApplyPlacementToScript(instance, object);
-    gameplay::AnimScriptBindVariables(instance, texts, 0, false, false);
+    gameplay::AnimScriptBindVariables(instance, texts, caller, false, false);
     instance->SetRemoveWhenFinished((stateFlags & kState_RemoveScripts) != 0);
     instance->SetStateAndUpdate(kScriptState_Message);
 }
