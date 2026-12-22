@@ -4,6 +4,7 @@
 #include "ape/core/ApeSystem.h"
 #include "ape/sys/ApePlatform.h"
 #include "platform/Platform.h"
+#include "platform/UserFiles.h"
 
 #include <climits>
 #include <cstdio>
@@ -83,7 +84,7 @@ const Sfo& GetSfo()
 
     // PARAM.SFO lies next to USRDIR. (The root ends with a slash: the first
     // parent_path() only drops that.)
-    const std::filesystem::path root = std::filesystem::absolute(plat::GetDataRoot()).lexically_normal().parent_path();
+    const std::filesystem::path root = std::filesystem::absolute(plat::HostPath(plat::GetDataRoot())).lexically_normal().parent_path();
     const std::filesystem::path candidates[] = { root.parent_path(), root };
     for (const std::filesystem::path& dir : candidates) {
         std::ifstream in(dir / "PARAM.SFO", std::ios::binary);
@@ -91,7 +92,7 @@ const Sfo& GetSfo()
             continue;
         const std::vector<uint8_t> data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
         if (ParseSfo(data, s_sfo)) {
-            s_sfo.directory = dir.string();
+            s_sfo.directory = plat::ToUtf8(dir);
             break;
         }
     }
@@ -145,7 +146,7 @@ int32_t BootCheck(GameContentInfo& info)
     info.attributes = 0;
 
     std::error_code ec;
-    const std::filesystem::space_info space = std::filesystem::space(plat::GetDataRoot(), ec);
+    const std::filesystem::space_info space = std::filesystem::space(plat::HostPath(plat::GetUserFolder()), ec);
     const uint64_t freeKB = ec ? 0 : space.available / 1024;
     info.size.hddFreeSizeKB = freeKB > (uint64_t)INT_MAX ? INT_MAX : (int32_t)freeKB;
     info.size.sizeKB = -1;
@@ -161,9 +162,9 @@ int32_t BootCheck(GameContentInfo& info)
 int32_t ContentPermit(char* contentInfoPath, char* usrdirPath)
 {
     const Sfo& sfo = GetSfo();
-    const std::filesystem::path root = std::filesystem::absolute(plat::GetDataRoot()).lexically_normal().parent_path();
-    CopyString(contentInfoPath, 128, sfo.directory.empty() ? root.parent_path().string() : sfo.directory);
-    CopyString(usrdirPath, 128, root.string());
+    const std::filesystem::path root = std::filesystem::absolute(plat::HostPath(plat::GetDataRoot())).lexically_normal().parent_path();
+    CopyString(contentInfoPath, 128, sfo.directory.empty() ? plat::ToUtf8(root.parent_path()) : sfo.directory);
+    CopyString(usrdirPath, 128, plat::ToUtf8(root));
     return kGameResult_Ok;
 }
 

@@ -5,6 +5,8 @@
 // headless: the null GPU device, a pad at rest and the clock-driven sound ring.
 #pragma once
 
+#include <string>
+
 namespace plat {
 
 // Brings up the window system and installs the keyboard/gamepad backend and
@@ -23,6 +25,14 @@ bool HasGameWindow();
 // Handles the window's events; closing it posts the "exit game" system
 // event. Main thread only: other callers return without doing anything.
 void PumpWindowEvents();
+
+// Files and folders dropped on the window, while they are accepted (UTF-8 paths, one per
+// call, empty when there is none).
+void AcceptDroppedFiles(bool accept);
+std::string TakeDroppedFile();
+
+// Shows a message box and waits for it; only logs the text when that is impossible.
+void ShowErrorMessage(const std::string& text);
 
 // OpenGL context of the game window. A context belongs to one thread at a
 // time: whoever makes it current must release it again.

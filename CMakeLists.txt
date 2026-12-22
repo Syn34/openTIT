@@ -28,7 +28,15 @@ set_source_files_properties(${CMAKE_SOURCE_DIR}/src/middleware/audio/SndMp3.cpp 
 find_package(Threads REQUIRED)
 target_link_libraries(opentit PRIVATE Threads::Threads)
 if(WIN32)
-  target_link_libraries(opentit PRIVATE ws2_32)
+  target_link_libraries(opentit PRIVATE ws2_32 shell32)
+  # A window program (no console window; the log goes to a file) with a manifest that makes
+  # UTF-8 the code page and allows long paths.
+  set_target_properties(opentit PROPERTIES WIN32_EXECUTABLE ON)
+  enable_language(RC)
+  target_sources(opentit PRIVATE ${CMAKE_SOURCE_DIR}/src/platform/windows/opentit.rc)
+  if(MSVC)
+    target_link_options(opentit PRIVATE /ENTRY:mainCRTStartup /MANIFEST:NO)
+  endif()
   if(MINGW)
     # One file to hand around: no libstdc++ / winpthread DLLs next to it.
     target_link_options(opentit PRIVATE -static)
@@ -87,4 +95,8 @@ if(MSVC)
 else()
   target_compile_options(opentit PRIVATE -Wall -Wextra -Wno-unused-parameter)
   target_compile_options(opentit_pc PRIVATE -Wall -Wextra -Wno-unused-parameter)
+  # The game looks at some data through several types, which optimised builds must allow for.
+  foreach(target opentit opentit_pc)
+    target_compile_options(${target} PRIVATE $<$<NOT:$<CONFIG:Debug>>:-fno-strict-aliasing>)
+  endforeach()
 endif()

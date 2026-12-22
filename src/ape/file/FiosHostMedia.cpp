@@ -3,6 +3,7 @@
 
 #include "ape/file/FiosPlatform.h"
 #include "ape/file/FiosTrace.h"
+#include "platform/UserFiles.h"
 
 #include <algorithm>
 #include <atomic>
@@ -160,7 +161,7 @@ bool RootExists(const std::string& root)
     if (trace::IsEnabled())
         trace::IoText(0, "cellFsStat", root.c_str());
     std::error_code ec;
-    return std::filesystem::exists(plat::ToHostPath(root.c_str()), ec);
+    return std::filesystem::exists(plat::HostPath(plat::ToHostPath(root.c_str())), ec);
 }
 
 // @func 0x00606374 fios::ps3media::BuildPath
@@ -234,7 +235,7 @@ uint32_t GetDirectoryEntry(const std::string& root, DirectoryCursor& cursor, con
         if (trace::IsEnabled())
             trace::IoText(0, "cellFsOpendir", fullPath);
         std::error_code ec;
-        std::filesystem::directory_iterator it(plat::ToHostPath(fullPath), ec);
+        std::filesystem::directory_iterator it(plat::HostPath(plat::ToHostPath(fullPath)), ec);
         if (ec) {
             cursor.open = false;
             return ec == std::errc::no_such_file_or_directory ? uint32_t(kError_BadPath) : uint32_t(kError_MediaGone);
@@ -515,14 +516,14 @@ uint32_t HostMedia::Execute(MediaRequest& request)
     case MediaCommand::CreateDir:
         if (traced)
             trace::IoText(0, "cellFsMkdir", path);
-        return finish(CreateHostDirectory(plat::ToHostPath(path)));
+        return finish(CreateHostDirectory(plat::ToWritablePath(path)));
 
     case MediaCommand::Unlink: {
         // A listing that is open may hold the name.
         CloseDirectory(m_media->directory);
         if (traced)
             trace::IoText(0, "cellFsUnlink", path);
-        return finish(UnlinkHostPath(plat::ToHostPath(path)));
+        return finish(UnlinkHostPath(plat::ToWritablePath(path)));
     }
 
     case MediaCommand::Prefetch: {

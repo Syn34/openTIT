@@ -7,6 +7,7 @@
 #include "ape/file/FiosStatics.h"
 #include "ape/file/FiosTrace.h"
 #include "platform/Platform.h"
+#include "platform/UserFiles.h"
 
 #if defined(_WIN32)
 #include <malloc.h>
@@ -382,7 +383,7 @@ bool HostMedia::IsAvailable() const
 uint32_t StatHostPath(const std::string& hostPath, StatInfo& out)
 {
     std::error_code ec;
-    const std::filesystem::path fsPath(hostPath);
+    const std::filesystem::path fsPath = plat::HostPath(hostPath);
     const std::filesystem::file_status status = std::filesystem::status(fsPath, ec);
     if (ec || !std::filesystem::exists(status))
         return kError_BadPath;
@@ -407,7 +408,7 @@ uint32_t ReadHostDirEntry(const std::string& hostPath, uint32_t index, DirEntry&
 {
     std::error_code ec;
     std::vector<std::filesystem::directory_entry> entries;
-    for (std::filesystem::directory_iterator it(hostPath, ec), end; !ec && it != end; it.increment(ec))
+    for (std::filesystem::directory_iterator it(plat::HostPath(hostPath), ec), end; !ec && it != end; it.increment(ec))
         entries.push_back(*it);
     if (ec)
         return kError_BadPath;
@@ -417,7 +418,7 @@ uint32_t ReadHostDirEntry(const std::string& hostPath, uint32_t index, DirEntry&
         return kError_EOF;
     const auto& entry = entries[index];
     out = DirEntry{};
-    out.name = entry.path().filename().string();
+    out.name = plat::ToUtf8(entry.path().filename());
     out.isDirectory = entry.is_directory(ec);
     if (!out.isDirectory)
         out.size = entry.file_size(ec);
@@ -427,14 +428,14 @@ uint32_t ReadHostDirEntry(const std::string& hostPath, uint32_t index, DirEntry&
 uint32_t CreateHostDirectory(const std::string& hostPath)
 {
     std::error_code ec;
-    std::filesystem::create_directories(hostPath, ec);
+    std::filesystem::create_directories(plat::HostPath(hostPath), ec);
     return ec ? uint32_t(kError_BadPath) : uint32_t(kError_None);
 }
 
 uint32_t UnlinkHostPath(const std::string& hostPath)
 {
     std::error_code ec;
-    return std::filesystem::remove(hostPath, ec) && !ec ? uint32_t(kError_None) : uint32_t(kError_BadPath);
+    return std::filesystem::remove(plat::HostPath(hostPath), ec) && !ec ? uint32_t(kError_None) : uint32_t(kError_BadPath);
 }
 
 } // namespace ape::fios

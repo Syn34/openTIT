@@ -8,6 +8,7 @@
 #include "sly/physics/PhysicsConstraints.h"
 #include "sly/physics/PhysicsResources.h"
 
+#include <cctype>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -63,9 +64,12 @@ void PackfileReader::Complain(const char* format, ...)
     va_start(args, format);
     std::vsnprintf(text, sizeof text, format, args);
     va_end(args);
+    for (char& c : text)   // names from a damaged file
+        if (c && !std::isprint(static_cast<unsigned char>(c)))
+            c = '?';
     ++m_numProblems;
     if (m_seenProblems.insert(text).second)
-        plat::Log(plat::LogLevel::Warning, "Physics data \"%s\": %s", m_name.c_str(), text);
+        plat::Log(plat::LogLevel::Warning, "Physics data \"%s\": %s\n", m_name.c_str(), text);
 }
 
 PackfileReader::Quantity PackfileReader::ReadArray(const View& at, uint32_t field, uint32_t elementSize, const char* what)
@@ -201,6 +205,8 @@ Body* PackfileReader::ReadBody(const View& source)
         body->SetMaxLinearVelocity(hk::UFloat8::tableValue(limit));
     if (const uint8_t limit = source.U8(kMotionState + 0xAB))
         body->SetMaxAngularVelocity(hk::UFloat8::tableValue(limit));
+    if (const float depth = source.F32(0x5C); depth > 0.0f && std::isfinite(depth))
+        body->SetAllowedPenetrationDepth(depth);
     body->SetName(source.String(0x78));
     body->field_A6 = source.U16(0xA6);
     body->autoRemoveLevel = int8_t(source.U8(0xCC));

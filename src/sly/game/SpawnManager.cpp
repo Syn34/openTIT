@@ -194,8 +194,6 @@ WorldObject* Spawner::SpawnOne()
                             ape::TempHexString(defHash));
             return nullptr;
         }
-        // NOTE: the console also hands the placement this spawner (+0x74);
-        // the port's placement field is 32 bits wide and is left alone.
         entity::EntityPlacement local(objName, def, nullptr, ape::world::kWorldIdentity,
                                       ape::world::kWorldUnitScale, true, false, 0);
         entity::EntityPlacement* placement = &local;
@@ -205,6 +203,7 @@ WorldObject* Spawner::SpawnOne()
         }
         if (!(def->classBits & kDefClass_Launchable)) {
             placement->transform = at;
+            placement->spawner = this;   // the entity finds its spawner through it
             spawned = def->Spawn(placement);
         } else {
             // A target: launched along the (scattered) forward axis.
@@ -216,6 +215,7 @@ WorldObject* Spawner::SpawnOne()
             objects::TargetableCPlacement* use = &physical;
             if (placement->flags & kDefClass_Launchable)
                 use = static_cast<objects::TargetableCPlacement*>(placement);
+            use->spawner = this;
 
             const ape::Vec3& range = settings->scatterRange;
             const ape::Vec3 scatter{ape::RandomRange(-range.x, range.x, ape::g_gameRandom),

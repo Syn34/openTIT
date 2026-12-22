@@ -877,6 +877,22 @@ void DefaultCameraMode::ResetProbe(const ape::Vec3& eye, bool place)
     MoveProbeTo(eye, place);
 }
 
+namespace {
+// Sweeps the sphere phantom `probe` between two points; the nearest contact
+// point in `at`.
+bool SweepProbe(void* probe, const ape::Vec3& from, const ape::Vec3& to, ape::Vec3& at)
+{
+    auto* object = static_cast<physics::WorldObject*>(probe);
+    if (!object || !object->InWorld())
+        return false;
+    std::vector<physics::ShapeCastResult> hits;
+    if (object->AsPhantom()->LinearCastAll(from, to, hits) == 0)
+        return false;
+    at = hits.front().position;
+    return true;
+}
+} // namespace
+
 // @func 0x00103AC0 DefaultCameraMode::MoveProbeTo
 // Puts probe body B at `eye` (no farther from body A than the probe length),
 // its capsule axis (+z) pointing back at body A, at rest. With `place` the
@@ -895,12 +911,10 @@ void DefaultCameraMode::MoveProbeTo(const ape::Vec3& eye, bool place)
     }
 
     if (place) {
-        // NOTE: the console sweeps phantom A (a sphere) from A to the spot
-        // and takes the closest hit point; a ray stands in for the sweep.
-        physics::RayHit hit;
-        if (physics::CastRayClosest(anchor, spot, collisionFilter, hit)) {
-            ape::Vec3 dir = {(spot.x - anchor.x) * hit.fraction, (spot.y - anchor.y) * hit.fraction,
-                             (spot.z - anchor.z) * hit.fraction, 0.0f};
+        // Phantom A (a sphere) swept from A to the spot: its nearest contact.
+        ape::Vec3 at;
+        if (SweepProbe(phantomA, anchor, spot, at)) {
+            ape::Vec3 dir = {at.x - anchor.x, at.y - anchor.y, at.z - anchor.z, 0.0f};
             const float hitDistance = std::sqrt(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);
             if (hitDistance > 1e-5f) {
                 dir.x /= hitDistance;
@@ -1407,14 +1421,9 @@ void DefaultCameraMode::FindClearEye(ape::Vec3& eye)
         return std::sqrt(dx * dx + dy * dy + dz * dz);
     };
     // Distance to the first obstacle, or to the eye when the way is clear.
-    // NOTE: the console sweeps phantom A (a sphere); a ray stands in.
     auto clearance = [&](const ape::Vec3& to) {
-        physics::RayHit hit;
-        if (!physics::CastRayClosest(anchor, to, collisionFilter, hit))
-            return -1.0f;
-        const ape::Vec3 at = {anchor.x + (to.x - anchor.x) * hit.fraction, anchor.y + (to.y - anchor.y) * hit.fraction,
-                              anchor.z + (to.z - anchor.z) * hit.fraction, 0.0f};
-        return distanceFromAnchor(at);
+        ape::Vec3 at;
+        return SweepProbe(phantomA, anchor, to, at) ? distanceFromAnchor(at) : -1.0f;
     };
     const float first = clearance(eye);
     if ((first < 0.0f ? distanceFromAnchor(eye) : first) >= kNearLimit)

@@ -3,6 +3,8 @@
 
 #include "platform/Window.h"
 
+#include "platform/Platform.h"
+
 namespace plat {
 
 bool StartWindowSystem() { return false; }
@@ -11,6 +13,9 @@ bool OpenGameWindow(const char*, int, int) { return false; }
 void CloseGameWindow() {}
 bool HasGameWindow() { return false; }
 void PumpWindowEvents() {}
+void AcceptDroppedFiles(bool) {}
+std::string TakeDroppedFile() { return std::string(); }
+void ShowErrorMessage(const std::string& text) { Log(LogLevel::Error, "%s\n", text.c_str()); }
 bool AcquireGlContext() { return false; }
 void ReleaseGlContext() {}
 void* GetGlFunction(const char*) { return nullptr; }

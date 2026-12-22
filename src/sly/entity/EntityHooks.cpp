@@ -73,10 +73,9 @@ constexpr uint32_t kDefFlag_StaticProcAnim    = EntityDef::kDefFlag_SleepsAway; 
 constexpr uint32_t kDefFlag_NoRenderRefs      = EntityDef::kDefFlag_Desc7;
 
 // Animation events of the entity's controller go to its OnAnimEvent.
-// NOTE: the console controller passes the annotation text as a 32-bit word.
-void ForwardAnimEvent(uint32_t event, bool fromAnnotation, void* entity)
+void ForwardAnimEvent(const char* event, bool fromAnnotation, void* entity)
 {
-    EntityAnimEventListener(reinterpret_cast<const char*>(uintptr_t(event)), fromAnnotation, entity);
+    EntityAnimEventListener(event, fromAnnotation, entity);
 }
 
 } // namespace

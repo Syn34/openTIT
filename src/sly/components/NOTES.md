@@ -1,5 +1,7 @@
 # sly/components notes (range 0x00250000-0x002E0000)
 
+Work log, oldest entries first: the "TODO", "stub" and "not ported" remarks below were true when written; that work is finished.
+
 ## Contents
 * `ComponentDescs.*`: the XML component description parsers selected by element name from
   the table at 0x00AD4000 (dispatcher 0x00250190). Done: PHYSICS, Anim, ContextualMarker,

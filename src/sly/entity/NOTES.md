@@ -1,5 +1,7 @@
 # sly/entity notes (range 0x000B0000-0x00180000)
 
+Work log, oldest entries first: the "TODO", "stub" and "not ported" remarks below were true when written; that work is finished.
+
 ## Contents
 * `Entity.h/.cpp`: the game entity base class (console vtable 0x00B12550): global entity
   lists (0x01013B34 all, 0x01013B48/5C/70 secondary), lookups (by name, nearest, nearest of a

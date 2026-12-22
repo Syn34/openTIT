@@ -95,6 +95,8 @@ private:
 
     // Answers an impact.
     void HandleToi(const ToiEvent& event);
+    // Puts the points where the bodies touch at the impact in the place of its single one.
+    void AddPointsAround(const ToiEvent& event, ContactPair& pair, SolverContact& points) const;
     // The velocities after the impact; `moveOn` gets the bodies whose way is another one now.
     void Respond(const ToiEvent& event, const ContactPointEvent& contact, const SolverContact& points,
                  std::vector<Body*>& moveOn);

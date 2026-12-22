@@ -1,9 +1,8 @@
 // PC sound output for Bink movies.
 //
 // The console hands decoded movie PCM to libaudio through the "sound system" installed
-// with BinkSetSoundSystem. The port has no audio device layer yet, so this output keeps a
-// per-track queue and mixes everything down to interleaved stereo on demand: whatever
-// platform audio device the port grows pulls movie sound with MixMovieSound().
+// with BinkSetSoundSystem. This output keeps a queue per track; the platform's audio device
+// (platform/sdl/SdlAudio.cpp) adds the mix of all of them to what the sound library plays.
 #pragma once
 
 #include "middleware/bink/Bink.h"

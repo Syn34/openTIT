@@ -94,9 +94,9 @@ ape::world::ApeObj* CreateCameraObject(const char* name, GameCamera* owner)
 }
 
 // Animation events of the camera's own controller go to its OnAnimEvent.
-void ForwardCameraAnimEvent(uint32_t event, bool fromAnnotation, void* camera)
+void ForwardCameraAnimEvent(const char* event, bool fromAnnotation, void* camera)
 {
-    EntityAnimEventListener(reinterpret_cast<const char*>(uintptr_t(event)), fromAnnotation, camera);
+    EntityAnimEventListener(event, fromAnnotation, camera);
 }
 
 } // namespace

@@ -31,7 +31,7 @@ struct ScriptedInstanceDesc : EntityInstanceDesc {
     ScriptedInstanceDesc(uint32_t layerCount, uint32_t stateDataSize, const char* instanceName, EntityDef* ownerDef,
                          ape::world::ApeObj* source, const void* field28, const ape::Matrix34& initialTransform,
                          const ape::Vec3& initialScale, bool bit16, bool bit15, bool bit14, bool startVisible,
-                         bool bit12, bool bit9, bool bit8, bool notListed, uint32_t field80, uint8_t player,
+                         bool bit12, bool bit9, bool bit8, bool notListed, void* field80, uint8_t player,
                          uint32_t field8C);
     ScriptedInstanceDesc(const char* instanceName, EntityDef* ownerDef);
     ape::ApeTArray<ScriptPropertyOverride> overridesA{16, nullptr, true};   // 0x90
@@ -50,7 +50,7 @@ struct ActorInstanceDesc : ScriptedInstanceDesc {
     // flags 31/29, type bits 0-2.
     ActorInstanceDesc(const char* instanceName, EntityDef* ownerDef, ape::world::ApeObj* source,
                       const ape::Matrix34& initialTransform, const ape::Vec3& initialScale, bool startVisible,
-                      bool bit12, bool notListed = false, uint32_t field80 = 0, uint32_t collisionGroup = 0,
+                      bool bit12, bool notListed = false, void* field80 = nullptr, uint32_t collisionGroup = 0,
                       entity::Entity* field_CC = nullptr);
     // What the actor spawns pass: no source object, identity transform,
     // unit scale, visible.
@@ -80,7 +80,7 @@ public:
     // defaults from the definition (`defaultField_DC` without one).
     ScriptedEntityPlacement(float defaultField_DC, const char* placementName, EntityDef* ownerDef,
                             ape::world::ApeObj* source, const ape::Matrix34& placementTransform,
-                            const ape::Vec3& scale, bool bit31, bool bit30, uint32_t field74 = 0);
+                            const ape::Vec3& scale, bool bit31, bool bit30, void* field74 = 0);
     // The placement the loaders build: identity transform, unit scale.
     ScriptedEntityPlacement(const char* placementName, EntityDef* ownerDef)
         : ScriptedEntityPlacement(100.0f, placementName, ownerDef, nullptr, ape::world::kWorldIdentity,
@@ -237,7 +237,7 @@ struct TargetableAInstanceDesc : ScriptedInstanceDesc {
                             const ape::Vec3& settings0, const ape::Vec3& rotation, float settings20, float f4,
                             float f8, float fc, float f100, float f104, uint32_t v108, float f10c, bool b110,
                             uint32_t v114, uint32_t v118, bool b11c, int32_t group, uint32_t vC8,
-                            bool startVisible, bool bit12, bool notListed, uint32_t field80, uint8_t player);
+                            bool startVisible, bool bit12, bool notListed, void* field80, uint8_t player);
     uint32_t field_C8 = 0;              // 0xC8
     PhysicalSettings settings;          // 0xD0
     float field_F4 = 0.0f;              // 0xF4
@@ -354,7 +354,7 @@ public:
     // flags; flag 0x1000 marks the class (0x00761590).
     RigidEntityB19198Placement(const char* placementName, EntityDef* ownerDef, ape::world::ApeObj* source,
                                const ape::Matrix34& placementTransform, const ape::Vec3& scale, bool bit31,
-                               bool bit30, uint32_t field74, const PhysicalSettings& physical,
+                               bool bit30, void* field74, const PhysicalSettings& physical,
                                entity::Entity* user, bool flag0, bool flag1, bool flag2);
     ~RigidEntityB19198Placement() override;
     // Slot 2 (0x00204AE0): the scripted copy, the physical settings and the
@@ -760,7 +760,7 @@ public:
     // definition's field_B4.
     PlacementB138E8(const char* placementName, EntityDef* ownerDef, ape::world::ApeObj* source,
                     const ape::Matrix34& placementTransform, const ape::Vec3& scale, bool bit31, bool bit30,
-                    uint32_t field74 = 0);
+                    void* field74 = 0);
     ~PlacementB138E8() override;
     // Slot 2 (0x000DE454): the base copy, the word and the bindings (appended).
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;
@@ -789,7 +789,7 @@ class BreakableChainPlacement : public EntityPlacement {
 public:
     BreakableChainPlacement(const char* placementName, entity::EntityDefB14FD8* ownerDef, ape::world::ApeObj* source,
                             const ape::Matrix34& placementTransform, const ape::Vec3& scale, bool bit31,
-                            bool bit30, uint32_t field74);
+                            bool bit30, void* field74);
     ~BreakableChainPlacement() override;
     // Slot 2 (0x001A5FF4): the base copy and the pieces (appended).
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;
@@ -806,7 +806,7 @@ class ChainPlacement : public EntityPlacement {
 public:
     ChainPlacement(const char* placementName, EntityDef* ownerDef, ape::world::ApeObj* source,
                    const ape::Matrix34& placementTransform, const ape::Vec3& scale, bool bit31, bool bit30,
-                   uint32_t field74, uint32_t valueB4);
+                   void* field74, uint32_t valueB4);
     ~ChainPlacement() override;
     // Slot 2 (0x001A7D48): the base copy and the word.
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;
@@ -823,7 +823,7 @@ class RopePlacement : public EntityPlacement {
 public:
     RopePlacement(const char* placementName, EntityDef* ownerDef, ape::world::ApeObj* source,
                   const ape::Matrix34& placementTransform, const ape::Vec3& scale, bool bit31, bool bit30,
-                  uint32_t field74, ape::world::ApeObj* valueE0, const ape::Vec3& pointC0, const ape::Vec3& pointD0,
+                  void* field74, ape::world::ApeObj* valueE0, const ape::Vec3& pointC0, const ape::Vec3& pointD0,
                   uint32_t valueE4, bool flagE8);
     ~RopePlacement() override;
     // Slot 2 (0x001BB920): the base copy, the two points and words, and the

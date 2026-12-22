@@ -496,7 +496,6 @@ constexpr uint32_t kScript_HitEnd    = 0x08207E72u;   // the active phase ended 
 // Weapons that change what a melee hit does (definition name hashes).
 // NOTE: the weapon names are not known.
 constexpr uint32_t kWeapon_Electric = 0x635FB09Fu;   // hits shock (damage bit 11)
-constexpr uint32_t kWeapon_Plain    = 0xFE11127Cu;
 constexpr uint32_t kWeapon_400      = 0xCBEBC6C2u;   // damage bit 10
 
 constexpr uint32_t kComp_Fx = 0x17;

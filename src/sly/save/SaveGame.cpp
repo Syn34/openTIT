@@ -8,6 +8,7 @@
 #include "sly/game/goals/JobManager.h"
 #include "sly/save/GameSettings.h"
 #include "sly/trophy/TrophyManager.h"
+#include "platform/UserFiles.h"
 
 #include <algorithm>
 #include <atomic>
@@ -55,14 +56,14 @@ char g_details[0x400];                               // 0x00F9D2C5
 
 fs::path SaveRoot()
 {
-    return fs::path(plat::ToHostPath("savedata"));
+    return plat::HostPath(plat::ToWritablePath("savedata"));
 }
 
 bool WriteFile(const fs::path& path, const void* data, size_t size)
 {
     std::error_code ec;
     fs::create_directories(path.parent_path(), ec);
-    FILE* f = std::fopen(path.string().c_str(), "wb");
+    FILE* f = plat::OpenHostFile(plat::ToUtf8(path), "wb");
     if (!f)
         return false;
     const bool ok = std::fwrite(data, 1, size, f) == size;
@@ -72,7 +73,7 @@ bool WriteFile(const fs::path& path, const void* data, size_t size)
 // Returns false (and sets the fail reason) if the file is missing or short.
 bool ReadFile(const fs::path& path, void* out, size_t size)
 {
-    FILE* f = std::fopen(path.string().c_str(), "rb");
+    FILE* f = plat::OpenHostFile(plat::ToUtf8(path), "rb");
     if (!f) {
         g_failReason = kSaveFail_NoData;
         return false;
@@ -595,7 +596,7 @@ void CloudUploadWorker()
 void CloudDownloadWorker()
 {
     std::vector<uint8_t> file(sizeof(CloudHeader) + kSaveGameSize);
-    FILE* f = std::fopen(CloudFile().string().c_str(), "rb");
+    FILE* f = plat::OpenHostFile(plat::ToUtf8(CloudFile()), "rb");
     if (!f) {
         g_failReason = kSaveFail_NoCloudData;
         g_cloudState = kSave_Failed;

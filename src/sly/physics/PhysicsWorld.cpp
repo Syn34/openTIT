@@ -224,6 +224,7 @@ Body* Body::Clone() const
     copy->m_angularVelocity = m_angularVelocity;
     copy->m_inertiaLocal = m_inertiaLocal;
     copy->m_inertiaKind = m_inertiaKind;
+    copy->m_allowedPenetrationDepth = m_allowedPenetrationDepth;
     copy->m_maxLinearVelocity = m_maxLinearVelocity;
     copy->m_maxAngularVelocity = m_maxAngularVelocity;
     copy->m_hasLocalCom = m_hasLocalCom;

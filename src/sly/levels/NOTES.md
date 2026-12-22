@@ -1,5 +1,7 @@
 # sly/levels notes (range 0x00010000-0x000B0000)
 
+Work log, oldest entries first: the "TODO", "stub" and "not ported" remarks below were true when written; that work is finished.
+
 ## Layout
 * `script/`: the game's own anim script commands (about 270 classes, vtables
   0x00B0F068..0x00B10E68, code 0x0006B6E0..0x000A8000). Commands registered #1-#82 of

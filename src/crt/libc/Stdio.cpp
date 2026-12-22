@@ -9,6 +9,7 @@
 // CloseAllFiles(), and clean versions of the callback helpers.
 #include "crt/libc/Libc.h"
 #include "crt/libc/SpuPrintf.h"
+#include "platform/UserFiles.h"
 
 #include <algorithm>
 #include <cctype>
@@ -96,8 +97,9 @@ static void FreeStream(StreamRecord* record)
 // is returned.
 static FILE* OpenStream(StreamRecord* record, const char* path, const char* mode)
 {
-    const std::string hostPath = plat::ToHostPath(path);
-    FILE* stream = std::fopen(hostPath.c_str(), mode);
+    const bool readOnly = mode[0] == 'r' && !std::strchr(mode, '+');
+    const std::string hostPath = readOnly ? plat::ToHostPath(path) : plat::ToWritablePath(path);
+    FILE* stream = plat::OpenHostFile(hostPath, mode);
     if (!stream) {
         FreeStream(record);
         return nullptr;

@@ -926,7 +926,9 @@ void HudLayerShow(HudLayer* layer, bool show)
         reinterpret_cast<SpawnGroup*>(layer)->Deactivate(false);
 }
 
-// -- debug network sockets (no socket layer yet: everything fails) -------------
+// -- debug network sockets ------------------------------------------------------
+// No PC meaning: the console's debug / companion server has nobody to talk to
+// here, so the network reports itself as absent and the servers stay idle.
 bool NetInitialize() { return false; }
 bool NetLocalIpString(char*, size_t) { return false; }
 int NetOpen(NetProtocol) { return -1; }
@@ -953,7 +955,7 @@ uint32_t EntityPlaySound(WorldObject* entity, audio::SoundName* sound, const aud
     audio::SoundParams copy = params;
     return reinterpret_cast<entity::Entity*>(entity)->PlaySound(sound, &copy, attachType, 0, false, true, 0);
 }
-void PrepareSoundRequest() {}
+void PrepareSoundRequest() {}   // the console only fetches a debug string here (0x004440F4)
 uint32_t PlaySoundRequest(audio::SoundRequest* request, const audio::SoundParams& params)
 {
     return audio::ReleaseRequestVoice(request, &params);

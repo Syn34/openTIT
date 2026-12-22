@@ -552,6 +552,8 @@ void Pause(Bink* bink, bool pause) {
         bink->startTimeMs += now - bink->pauseStartMs;  // the paused time does not count
     }
     bink->paused = pause;
+    if (SoundOutput* output = CurrentSoundOutput())
+        output->SetMoviePaused(bink, pause);
 }
 
 // @func 0x007B3F10 BinkSetVolume
@@ -573,6 +575,7 @@ void SetSpeakerVolumes(Bink* bink, uint32_t trackId, const int32_t* levels, int 
         if (t.id != trackId)
             continue;
         for (int i = 0; i < count; ++i) t.speakerLevels[i] = levels[i];
+        t.speakersSet = true;
     }
 }
 

@@ -1,5 +1,7 @@
 # sly/knowledge notes (agent2, 0x0038AD7C-0x00398ED0)
 
+Work log, oldest entries first: the "TODO", "stub" and "not ported" remarks below were true when written; that work is finished.
+
 * `Knowledge.h`: data model of the AI knowledge system. The console keeps a list as one
   block (0x98-byte header, 0x84-byte entries, variable table, timer table, 0x20-byte runtime
   area); the port keeps the same parts as members of `KnowledgeData` and the console offsets

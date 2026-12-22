@@ -3,6 +3,7 @@
 
 #include "ape/file/FiosPlatform.h"
 #include "ape/file/FiosTrace.h"
+#include "platform/UserFiles.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -122,7 +123,7 @@ std::string DiskCache::BlockFileName(int index) const
 std::FILE* DiskCache::OpenCacheFile(const std::string& name, const char* mode) const
 {
     const std::string path = FilePath(name);
-    std::FILE* file = std::fopen(path.c_str(), mode);
+    std::FILE* file = plat::OpenHostFile(path, mode);
     if (!file && std::strchr(mode, 'w'))
         platform::Log("FIOS openCacheFile('%s') failed, err = %d\n", path.c_str(), errno);
     return file;

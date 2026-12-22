@@ -249,7 +249,7 @@ struct EntityInstanceDesc {
                        const char* instanceName, EntityDef* ownerDef, ape::world::ApeObj* source, const void* field28,
                        const ape::Matrix34& initialTransform, const ape::Vec3& initialScale, bool bit16, bool bit15,
                        bool bit14, bool startVisible, bool bit12, bool bit9, bool bit8, bool notListed,
-                       uint32_t field80, uint8_t player, uint32_t field8C);
+                       void* field80, uint8_t player, uint32_t field8C);
     // The arguments every trigger Spawn passes: one state layer, no source
     // object, identity transform, unit scale, no player.
     EntityInstanceDesc(const char* instanceName, EntityDef* ownerDef);
@@ -271,7 +271,7 @@ struct EntityInstanceDesc {
     const void* field_28 = nullptr;     // 0x28 NOTE: triggers pass a global of the entity module
     ape::Matrix34 transform{};          // 0x30
     ape::Vec3 scale{1.0f, 1.0f, 1.0f, 0.0f};   // 0x70 placement field_60
-    uint32_t field_80 = 0;              // 0x80 placement field_74 (entity +0xDC)
+    void* spawner = nullptr;            // 0x80 the placement's spawner (entity +0xDC)
     float field_84 = 1.0f;              // 0x84 (entity +0xD0 squared)
     float field_88 = 1.0f;              // 0x88
     uint32_t renderId = 0;              // 0x8C placement field_88 (kept when that is 0); 0 or -1: a fresh one
@@ -292,13 +292,13 @@ public:
     };
 
     // The full base constructor (inlined into every placement constructor).
-    // NOTE: the meanings of the two bits and `field74` are unknown; most
-    // placements pass true and false.
+    // NOTE: the meanings of the two bits are unknown; most placements pass
+    // true and false. `field74` is the spawner.
     // Without a definition field_7C/80 take `default7C`/`default80`;
     // `playerSlot` goes to bits 21-28 of bits84.
     EntityPlacement(const char* placementName, EntityDef* ownerDef, ape::world::ApeObj* source,
                     const ape::Matrix34& placementTransform, const ape::Vec3& scale, bool bit31,
-                    bool bit30, uint32_t field74, float default7C = -1.0f, float default80 = -1.0f,
+                    bool bit30, void* field74, float default7C = -1.0f, float default80 = -1.0f,
                     uint32_t playerSlot = 0xFF, uint32_t field88 = 0);
     EntityPlacement(const char* placementName, EntityDef* ownerDef);
     // A placement without definition or name (run-time spawns fill it in).
@@ -329,7 +329,7 @@ public:
     ape::Matrix34 transform{};         // 0x20
     ape::Vec3 field_60{1.0f, 1.0f, 1.0f, 0.0f};   // 0x60 scale of the instance (EntityInstanceDesc::scale)
     ape::world::ApeObj* sourceObject = nullptr;   // 0x70 placed object the entity is built from, or null
-    uint32_t field_74 = 0;             // 0x74
+    void* spawner = nullptr;           // 0x74 the Spawner this spawn belongs to (set by it), null for none
     EntityDef* def = nullptr;          // 0x78
     float field_7C = -1.0f;            // 0x7C (from the def, overridable)
     float field_80 = -1.0f;            // 0x80

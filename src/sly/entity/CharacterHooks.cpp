@@ -443,10 +443,9 @@ void AnimControllerSetFlag(void* controller, uint16_t bit, bool on)
     if (auto* anim = static_cast<anim::AnimController*>(controller))
         anim->flags = on ? uint16_t(anim->flags | bit) : uint16_t(anim->flags & ~bit);
 }
-// NOTE: the console controller passes the annotation text as a 32-bit word.
-static void ForwardCharacterAnimEvent(uint32_t event, bool fromAnnotation, void* entity)
+static void ForwardCharacterAnimEvent(const char* event, bool fromAnnotation, void* entity)
 {
-    EntityAnimEventListener(reinterpret_cast<const char*>(uintptr_t(event)), fromAnnotation, entity);
+    EntityAnimEventListener(event, fromAnnotation, entity);
 }
 void AnimControllerSetEventSink(void* controller, Entity* owner)
 {

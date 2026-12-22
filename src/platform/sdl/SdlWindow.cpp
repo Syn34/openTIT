@@ -8,6 +8,8 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <deque>
+#include <string>
 #include <thread>
 
 namespace plat {
@@ -19,6 +21,7 @@ struct WindowState {
     std::thread::id mainThread;
     SDL_Window* window = nullptr;
     SDL_GLContext context = nullptr;
+    std::deque<std::string> dropped;
 };
 WindowState g_window;
 
@@ -50,6 +53,7 @@ bool StartWindowSystem()
         Log(LogLevel::Warning, "No display (%s): running headless\n", SDL_GetError());
         return false;
     }
+    SDL_EventState(SDL_DROPFILE, SDL_DISABLE);   // until AcceptDroppedFiles()
     g_window.started = true;
     g_window.mainThread = std::this_thread::get_id();
     sdl::InstallPads();
@@ -126,11 +130,36 @@ void PumpWindowEvents()
                  (event.key.keysym.sym == SDLK_RETURN && (event.key.keysym.mod & KMOD_ALT))))
                 ToggleFullscreen();
             break;
+        case SDL_DROPFILE:
+            g_window.dropped.emplace_back(event.drop.file ? event.drop.file : "");
+            SDL_free(event.drop.file);
+            break;
         default:
             sdl::HandlePadEvent(event);
             break;
         }
     }
+}
+
+void AcceptDroppedFiles(bool accept)
+{
+    SDL_EventState(SDL_DROPFILE, accept ? SDL_ENABLE : SDL_DISABLE);
+    g_window.dropped.clear();
+}
+
+std::string TakeDroppedFile()
+{
+    if (g_window.dropped.empty())
+        return std::string();
+    std::string path = std::move(g_window.dropped.front());
+    g_window.dropped.pop_front();
+    return path;
+}
+
+void ShowErrorMessage(const std::string& text)
+{
+    Log(LogLevel::Error, "%s\n", text.c_str());
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "openTIT", text.c_str(), g_window.window);
 }
 
 bool AcquireGlContext()

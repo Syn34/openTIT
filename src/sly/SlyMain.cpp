@@ -1,5 +1,6 @@
 // openTIT - Game entry point: engine configuration, boot sequence and main loop.
 #include "sly/SlyApp.h"
+#include "sly/GameSetup.h"
 #include "sly/game/SlyGame.h"
 #include "sly/SlySystemPoll.h"
 #include "sly/LoadingScreen.h"
@@ -15,6 +16,7 @@
 #include "ape/core/ApeSystem.h"
 #include "ape/world/ApeSceneSetup.h"
 #include "platform/Platform.h"
+#include "platform/UserFiles.h"
 #include "platform/Window.h"
 #include "sly/levels/ai/AIController.h"
 
@@ -301,10 +303,17 @@ void ParseCommandLine(int& argc, char** argv)
 // @func 0x00463658 SlyMain
 int SlyMain(int argc, char** argv)
 {
+    // PC: the log, the window with input and sound output (or headless), and the game's files.
+    plat::StartLogFile();
+    plat::InstallCrashReport();
+    ape::SysUtilRegisterCallback(0, OnSystemEvent, nullptr);
+    const bool hasWindowSystem = plat::StartWindowSystem();
+    if (!ChooseGameFolder(argc, argv, hasWindowSystem)) {
+        plat::StopWindowSystem();
+        return 0;
+    }
     ConfigureEngine(ape::g_engineConfig);
     ParseCommandLine(argc, argv);
-    ape::SysUtilRegisterCallback(0, OnSystemEvent, nullptr);
-    plat::StartWindowSystem();   // PC: window, input and sound output (or headless)
 
     ape::SystemInit(ape::kInit_Core);
     if (!PollSystemState())

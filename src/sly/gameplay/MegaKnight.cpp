@@ -58,8 +58,6 @@ namespace gameplay {
 
 namespace {
 const ape::Vec3 kMKUp = {0.0f, 1.0f, 0.0f, 0.0f};   // console global 0x01164B60
-// Marker record values of the boss's marked targets.
-constexpr uint32_t kMarkerType_Boss = 0x7DDC7E2Du;
 } // namespace
 
 // ===========================================================================

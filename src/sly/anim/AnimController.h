@@ -28,7 +28,7 @@ class AnimLayer;
 
 // Animation event callback (controller +0x3C): `event` is the annotation
 // text pointer with bit 0 cleared.
-using AnimEventCallback = void (*)(uint32_t event, bool fromAnnotation, void* userData);
+using AnimEventCallback = void (*)(const char* event, bool fromAnnotation, void* userData);
 
 // Records of the controller's helper arrays (see AnimController::records60..).
 // 0xE0-byte records (+0x60): the two-joint IK solvers (<JointTwoSolver>),

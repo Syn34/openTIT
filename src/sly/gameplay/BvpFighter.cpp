@@ -1718,7 +1718,7 @@ bool BvpPenelope::OnMessage(const Message& message)
         if (clipFinished()) {
             if (hockeyPending) {
                 SetState(0, kState_Idle);
-                battle->SetState(0, BvpBattle::kPhase_HockeyFight);
+                battle->StartHockeyFight();
                 hockeyPending = false;
                 return false;
             }
@@ -1769,10 +1769,10 @@ bool BvpPenelope::OnMessage(const Message& message)
     return true;
 }
 
-// @func 0x003AEC4C BvpPenelope::StartChase
-void BvpPenelope::StartChase()
+// @func 0x003AEC4C BvpBattle::StartHockeyFight
+void BvpBattle::StartHockeyFight()
 {
-    SetState(0, 2);
+    SetState(0, kPhase_HockeyFight);
 }
 
 // @func 0x003B00C0 BvpPenelope::Start

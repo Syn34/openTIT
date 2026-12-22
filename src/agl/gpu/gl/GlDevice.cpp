@@ -15,6 +15,7 @@
 
 namespace agl::gpu::gl {
 std::unique_ptr<Device> CreateGlDevice() { return nullptr; }
+bool ShowImage(const uint8_t*, int, int) { return false; }
 } // namespace agl::gpu::gl
 
 #else
@@ -1231,6 +1232,38 @@ void GlDevice::SaveScreenshot(int width, int height)
 }
 
 } // namespace
+
+bool ShowImage(const uint8_t* pixels, int width, int height)
+{
+    if (!plat::AcquireGlContext())
+        return false;
+    if (!LoadFunctions()) {
+        plat::ReleaseGlContext();
+        return false;
+    }
+    const Functions& gl = g_gl;
+    GLuint texture = 0, framebuffer = 0;
+    gl.GenTextures(1, &texture);
+    gl.BindTexture(GL_TEXTURE_2D, texture);
+    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    gl.PixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+    gl.GenFramebuffers(1, &framebuffer);
+    gl.BindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer);
+    gl.FramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+    gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    int windowWidth = 0, windowHeight = 0;
+    plat::GetWindowPixelSize(&windowWidth, &windowHeight);
+    // GL's first row is the window's bottom one.
+    gl.BlitFramebuffer(0, 0, width, height, 0, windowHeight, windowWidth, 0, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    const bool ok = gl.GetError() == GL_NO_ERROR;
+    plat::SwapGameWindow();
+    gl.BindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    gl.DeleteFramebuffers(1, &framebuffer);
+    gl.DeleteTextures(1, &texture);
+    plat::ReleaseGlContext();
+    return ok;
+}
 
 std::unique_ptr<Device> CreateGlDevice()
 {

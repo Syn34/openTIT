@@ -1,5 +1,6 @@
 // openTIT - <JumpRope> component (see JumpRope.h).
 #include "sly/components/JumpRope.h"
+#include "sly/entity/Character.h"
 
 #include "sly/entity/EntityDef.h"
 #include "ape/math/ApeBounds.h"
@@ -174,9 +175,7 @@ void JumpRopeComponent::Listener::OnGameMessage(const entity::EntityMessage& msg
 void JumpRopeComponent::OnListenerMessage(const ListenerMessage& msg)
 {
     if (msg.message == kMsg_SteppedOn) {
-        // NOTE: the console reads the velocity from the record the argument
-        // points to (+0x10); the port's messages carry no record.
-        OnSteppedOn(msg.sender, {0.0f, 0.0f, 0.0f, 0.0f});
+        OnSteppedOn(msg.sender, entity::LastSwingContact().impulse);
     } else if (msg.message == kMsg_SteppedOff) {
         rider = nullptr;
     }

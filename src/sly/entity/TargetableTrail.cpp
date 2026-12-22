@@ -1,6 +1,7 @@
 // openTIT - TargetableA trails: the paths a minigame figure draws
 // (0x0017FCE8-0x00182B68; see PropEntities.h).
 #include "sly/entity/ScriptedEntity.h"
+#include "sly/game/SpawnManager.h"
 #include "ape/anim/ApeAnimScript.h"
 #include "sly/entity/PropEntities.h"
 
@@ -1144,18 +1145,11 @@ void TargetableA::UpdateControl(float dt)
 }
 
 namespace {
-// The object an entity's field_DC points at (the AI spawner it belongs to);
-// its word +0x50 is non-null while it controls the entity. NOTE: meaning
-// guessed from the knock-back test only.
-struct SpawnerLayout {
-    uint8_t unknown[0x50];
-    void* controlled;
-};
-
+// The entity's spawner leads its spawns along a path (racers).
 bool SpawnerControls(const Entity* entity)
 {
-    const auto* spawner = static_cast<const SpawnerLayout*>(entity->field_DC);
-    return spawner && spawner->controlled;
+    const auto* spawner = static_cast<const Spawner*>(entity->field_DC);
+    return spawner && spawner->path;
 }
 
 constexpr uint32_t kType_Bit1 = 0x002u;        // typeBits[0] bit 1: may be touched while alive-flagged

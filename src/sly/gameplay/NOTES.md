@@ -1,5 +1,7 @@
 # sly/gameplay notes for the lead
 
+Work log, oldest entries first: the "TODO", "stub" and "not ported" remarks below were true when written; that work is finished.
+
 ## Contents
 * `Sequencer.*`: the gameplay sequencer core (0x0042AEE8-0x0042CB0C): sequences,
   the command base class, the entity takeover table, the debug tuning switches.

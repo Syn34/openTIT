@@ -14,11 +14,14 @@ namespace {
 
 std::string text(const char* format, ...)
 {
-    char buffer[256];
+    char buffer[256] = {};
     va_list args;
     va_start(args, format);
     std::vsnprintf(buffer, sizeof buffer, format, args);
     va_end(args);
+    for (char& c : buffer)   // names from a damaged file
+        if (c && (static_cast<unsigned char>(c) < 0x20 || static_cast<unsigned char>(c) > 0x7E))
+            c = '?';
     return buffer;
 }
 

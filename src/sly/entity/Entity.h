@@ -706,7 +706,7 @@ public:
     // Name hash of the definition, 0 without one.
     // @func 0x00755F20 Entity::DefNameHash
     uint32_t DefNameHash() const { return def ? def->nameHash : 0; }
-    void* field_DC = nullptr;                      // 0xDC NOTE: object driven by messages 0x21595665/0x00C73980
+    void* field_DC = nullptr;                      // 0xDC the Spawner the entity belongs to; messages 0x21595665/0x00C73980 start and stop it
     ape::Vec3 rootMotionScale{1.0f, 1.0f, 1.0f, 0.0f};   // 0xE0 (kEnt2_RootMotionDamped)
     float rootMotionWeight = 1.0f;                 // 0xF0 share of the root rotation kept (kEnt2_RootMotionDamped)
     class EntityListener* listener = nullptr;      // 0xF4

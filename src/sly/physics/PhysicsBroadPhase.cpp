@@ -14,7 +14,7 @@ namespace physics {
 namespace {
 
 // Half of the usual collision tolerance: contacts exist before the bodies meet.
-constexpr float kBoxMargin = 0.05f;
+constexpr float kBoxMargin = 0.1f;   // the contacts' reach (hkpWorldCinfo::m_collisionTolerance), so that no pair comes late
 
 hk::Vector4 ToHk(const ape::Vec3& v) { return { v.x, v.y, v.z, 0.0f }; }
 

@@ -60,7 +60,7 @@ RigidEntityB19198Placement::RigidEntityB19198Placement(const char* placementName
                                                        ape::world::ApeObj* source,
                                                        const ape::Matrix34& placementTransform,
                                                        const ape::Vec3& scale, bool bit31, bool bit30,
-                                                       uint32_t field74, const PhysicalSettings& physical,
+                                                       void* field74, const PhysicalSettings& physical,
                                                        entity::Entity* user, bool flag0, bool flag1, bool flag2)
     : ScriptedEntityPlacement(100.0f, placementName, ownerDef, source, placementTransform, scale, bit31, bit30,
                               field74),
@@ -150,7 +150,7 @@ PlacementB16088::~PlacementB16088() = default;
 BreakableChainPlacement::BreakableChainPlacement(const char* placementName, entity::EntityDefB14FD8* ownerDef,
                                                  ape::world::ApeObj* source, const ape::Matrix34& placementTransform,
                                                  const ape::Vec3& scale, bool bit31, bool bit30,
-                                                 uint32_t field74)
+                                                 void* field74)
     : EntityPlacement(placementName, ownerDef, source, placementTransform, scale, bit31, bit30, field74)
 {
     typeBits |= 0x400;
@@ -167,7 +167,7 @@ BreakableChainPlacement::~BreakableChainPlacement() = default;
 // @func 0x0074FA80 ChainPlacement::ChainPlacement
 ChainPlacement::ChainPlacement(const char* placementName, EntityDef* ownerDef, ape::world::ApeObj* source,
                                const ape::Matrix34& placementTransform, const ape::Vec3& scale, bool bit31,
-                               bool bit30, uint32_t field74, uint32_t valueB4)
+                               bool bit30, void* field74, uint32_t valueB4)
     : EntityPlacement(placementName, ownerDef, source, placementTransform, scale, bit31, bit30, field74),
       field_B4(valueB4)
 {
@@ -177,7 +177,7 @@ ChainPlacement::ChainPlacement(const char* placementName, EntityDef* ownerDef, a
 // @func 0x00750680 RopePlacement::RopePlacement
 RopePlacement::RopePlacement(const char* placementName, EntityDef* ownerDef, ape::world::ApeObj* source,
                              const ape::Matrix34& placementTransform, const ape::Vec3& scale, bool bit31,
-                             bool bit30, uint32_t field74, ape::world::ApeObj* valueE0, const ape::Vec3& pointC0,
+                             bool bit30, void* field74, ape::world::ApeObj* valueE0, const ape::Vec3& pointC0,
                              const ape::Vec3& pointD0, uint32_t valueE4, bool flagE8)
     : EntityPlacement(placementName, ownerDef, source, placementTransform, scale, bit31, bit30, field74),
       field_C0(pointC0), field_D0(pointD0), field_E0(valueE0), field_E4(valueE4), field_E8(flagE8)
@@ -279,7 +279,7 @@ void ParsePhysicalSettings(ape::xml::XmlElement* elem, PhysicalSettings& setting
 ScriptedEntityPlacement::ScriptedEntityPlacement(float defaultField_DC, const char* placementName,
                                                  EntityDef* ownerDef, ape::world::ApeObj* source,
                                                  const ape::Matrix34& placementTransform, const ape::Vec3& scale,
-                                                 bool bit31, bool bit30, uint32_t field74)
+                                                 bool bit31, bool bit30, void* field74)
     : EntityPlacement(placementName, ownerDef, source, placementTransform, scale, bit31, bit30, field74)
 {
     // NOTE: the definition is taken to be a scripted one, as on the console.
@@ -1129,7 +1129,7 @@ namespace objects {
 // @func 0x000CBB40 PlacementB138E8::PlacementB138E8
 PlacementB138E8::PlacementB138E8(const char* placementName, EntityDef* ownerDef, ape::world::ApeObj* source,
                                  const ape::Matrix34& placementTransform, const ape::Vec3& scale, bool bit31,
-                                 bool bit30, uint32_t field74)
+                                 bool bit30, void* field74)
     : EntityPlacement(placementName, ownerDef, source, placementTransform, scale, bit31, bit30, field74)
 {
     // NOTE: the definition is taken to be a scripted one, as on the console.
@@ -1229,7 +1229,7 @@ ScriptedInstanceDesc::ScriptedInstanceDesc(uint32_t layerCount, uint32_t dataSiz
                                            EntityDef* ownerDef, ape::world::ApeObj* source, const void* field28,
                                            const ape::Matrix34& initialTransform, const ape::Vec3& initialScale,
                                            bool bit16, bool bit15, bool bit14, bool startVisible, bool bit12,
-                                           bool bit9, bool bit8, bool notListed, uint32_t field80, uint8_t playerSlot,
+                                           bool bit9, bool bit8, bool notListed, void* field80, uint8_t playerSlot,
                                            uint32_t field8C)
     : EntityInstanceDesc(-1.0f, -1.0f, layerCount, dataSize, instanceName, ownerDef, source, field28,
                          initialTransform, initialScale, bit16, bit15, bit14, startVisible, bit12, bit9, bit8,
@@ -1271,7 +1271,7 @@ TargetableAInstanceDesc::TargetableAInstanceDesc(const char* instanceName, Entit
                                                  float fc, float f100, float f104, uint32_t v108, float f10c,
                                                  bool b110, uint32_t v114, uint32_t v118, bool b11c, int32_t group,
                                                  uint32_t vC8, bool startVisible, bool bit12, bool notListed,
-                                                 uint32_t field80, uint8_t player)
+                                                 void* field80, uint8_t player)
     : ScriptedInstanceDesc(5, 0x20, instanceName, ownerDef, source, "", initialTransform, initialScale, false,
                            false, source != nullptr, startVisible, bit12, true, false, notListed, field80, player, 0)
 {
@@ -1300,7 +1300,7 @@ TargetableAInstanceDesc::TargetableAInstanceDesc(const char* instanceName, Entit
 // @func 0x000E44E0 ActorInstanceDesc::ActorInstanceDesc (thunk)
 ActorInstanceDesc::ActorInstanceDesc(const char* instanceName, EntityDef* ownerDef, ape::world::ApeObj* source,
                                      const ape::Matrix34& initialTransform, const ape::Vec3& initialScale,
-                                     bool startVisible, bool bit12, bool notListed, uint32_t field80,
+                                     bool startVisible, bool bit12, bool notListed, void* field80,
                                      uint32_t group, entity::Entity* cc)
     : ScriptedInstanceDesc(4, 0x80, instanceName, ownerDef, source, "", initialTransform, initialScale,
                            (static_cast<const entity::ActorDef*>(ownerDef)->defFlags >> 31) & 1,

@@ -1,5 +1,7 @@
 # sly/camera notes (range 0x000F0000-0x00200000, agent1)
 
+Work log, oldest entries first: the "TODO", "stub" and "not ported" remarks below were true when written; that work is finished.
+
 ## Contents
 * `CameraSprings.*`: the three spring types the game camera eases with (vector, quaternion,
   scalar; 0x000F8C70-0x000F9380). Their own vtables (0x00B13988/98/A8) and destructors live

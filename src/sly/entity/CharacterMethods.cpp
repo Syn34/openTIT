@@ -2257,9 +2257,18 @@ constexpr uint32_t kTypeBit_Chain = 43;
 constexpr uint32_t kTypeBit_Rope = 44;
 } // namespace
 
+namespace {
+CharacterSwingContact s_lastSwingContact;
+} // namespace
+
+const CharacterSwingContact& LastSwingContact()
+{
+    return s_lastSwingContact;
+}
+
 // @func 0x0012CEA8 SwingContactPush
-// NOTE: the listener key is the entity's address and the argument the
-// contact's address (32-bit on the console; truncated here).
+// NOTE: the listener key is the entity's address (its low 32 bits); the
+// contact goes through LastSwingContact.
 void SwingContactPush(const CharacterSwingContact& contact)
 {
     Entity* target = SwingContactEntity(contact);
@@ -2271,8 +2280,8 @@ void SwingContactPush(const CharacterSwingContact& contact)
         static_cast<ChainEntity*>(target)->PushLink(contact.character, contact.impulse, contact.along);
     else if (target->HasTypeBit(kTypeBit_Rope))
         static_cast<RopeEntity*>(target)->PushSegment(contact.impulse, contact.along);
-    PostToListeners(target, reinterpret_cast<uintptr_t>(target) & 0xFFFFFFFFu, 0x2FBD3D56u,
-                    static_cast<uint32_t>(reinterpret_cast<uintptr_t>(&contact)));
+    s_lastSwingContact = contact;
+    PostToListeners(target, reinterpret_cast<uintptr_t>(target) & 0xFFFFFFFFu, 0x2FBD3D56u, 0);
 }
 
 // @func 0x0012CFCC SwingContactTouch
@@ -2287,8 +2296,8 @@ void SwingContactTouch(const CharacterSwingContact& contact)
         static_cast<ChainEntity*>(target)->PlayTouchSound(contact.character);
     else if (target->HasTypeBit(kTypeBit_Rope))
         static_cast<RopeEntity*>(target)->RequestUpdate();
-    PostToListeners(target, reinterpret_cast<uintptr_t>(target) & 0xFFFFFFFFu, 0x340866A4u,
-                    static_cast<uint32_t>(reinterpret_cast<uintptr_t>(&contact)));
+    s_lastSwingContact = contact;
+    PostToListeners(target, reinterpret_cast<uintptr_t>(target) & 0xFFFFFFFFu, 0x340866A4u, 0);
 }
 
 // @func 0x0012D0F0 Character::BeginInteraction

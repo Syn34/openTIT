@@ -1,6 +1,7 @@
 // openTIT - portable implementation of the platform layer (C++17 standard library only).
 #include "platform/Platform.h"
 
+#include "platform/UserFiles.h"
 #include "platform/Window.h"
 
 #include <chrono>
@@ -32,8 +33,12 @@ void LogV(LogLevel level, const char* fmt, va_list args)
     FILE* out = (level == LogLevel::Info) ? stdout : stderr;
     if (level == LogLevel::Warning) std::fputs("[warn] ", out);
     if (level == LogLevel::Error)   std::fputs("[error] ", out);
+    va_list copy;
+    va_copy(copy, args);
     std::vfprintf(out, fmt, args);
     std::fflush(out);
+    WriteLogFile(level == LogLevel::Warning ? "[warn] " : level == LogLevel::Error ? "[error] " : "", fmt, copy);
+    va_end(copy);
 }
 
 void Log(LogLevel level, const char* fmt, ...)
@@ -260,9 +265,9 @@ std::string FindNoCase(const std::string& directory, const std::string& name)
     };
     const std::string wanted = lower(name);
     std::error_code ec;
-    fs::directory_iterator it(directory.empty() ? "." : directory, ec);
+    fs::directory_iterator it(HostPath(directory.empty() ? "." : directory), ec);
     for (const fs::directory_iterator end; !ec && it != end; it.increment(ec)) {
-        std::string candidate = it->path().filename().string();
+        std::string candidate = ToUtf8(it->path().filename());
         if (lower(candidate) == wanted)
             return candidate;
     }
@@ -275,7 +280,7 @@ std::string FindNoCase(const std::string& directory, const std::string& name)
 std::string MatchPathCase(const std::string& root, const std::string& relative)
 {
     std::error_code ec;
-    if (relative.empty() || fs::exists(root + relative, ec))
+    if (relative.empty() || fs::exists(HostPath(root + relative), ec))
         return root + relative;
     std::string path = root;
     size_t start = 0;
@@ -284,7 +289,7 @@ std::string MatchPathCase(const std::string& root, const std::string& relative)
         if (end == std::string::npos)
             end = relative.size();
         std::string part = relative.substr(start, end - start);
-        if (!part.empty() && part != "." && part != ".." && !fs::exists(path + part, ec)) {
+        if (!part.empty() && part != "." && part != ".." && !fs::exists(HostPath(path + part), ec)) {
             const std::string found = FindNoCase(path, part);
             if (found.empty())
                 return path + relative.substr(start);   // a new or a missing file
@@ -309,17 +314,17 @@ std::string WithSlash(std::string path)
 // taken as well.
 std::string FindDataRoot()
 {
-    const char* env = std::getenv("OPENTIT_DATA");
-    const std::string given = WithSlash(env && *env ? env : ".");
+    const std::string env = GetEnvironment("OPENTIT_DATA");
+    const std::string given = WithSlash(env.empty() ? "." : env);
     std::error_code ec;
-    if (!fs::is_directory(given, ec)) {
+    if (!fs::is_directory(HostPath(given), ec)) {
         Log(LogLevel::Error, "OPENTIT_DATA: '%s' is not a folder\n", given.c_str());
         return given;
     }
-    if (!fs::exists(MatchPathCase(given, "Sly4.psarc"), ec)) {
+    if (!fs::exists(HostPath(MatchPathCase(given, "Sly4.psarc")), ec)) {
         for (const char* below : { "USRDIR/", "PS3_GAME/USRDIR/" }) {
             const std::string candidate = WithSlash(MatchPathCase(given, below));
-            if (fs::exists(MatchPathCase(candidate, "Sly4.psarc"), ec)) {
+            if (fs::exists(HostPath(MatchPathCase(candidate, "Sly4.psarc")), ec)) {
                 Log(LogLevel::Info, "Game files found in '%s'\n", candidate.c_str());
                 return candidate;
             }
@@ -327,13 +332,37 @@ std::string FindDataRoot()
     }
     return given;
 }
-} // namespace
 
-const std::string& GetDataRoot()
+std::string& DataRoot()
 {
-    static const std::string root = FindDataRoot();
+    static std::string root = FindDataRoot();
     return root;
 }
+
+// A game path relative to the folder of the game's files.
+std::string RelativeGamePath(const char* gamePath)
+{
+    std::string p = StripDataRoot(gamePath ? gamePath : "");
+    // Strip console mount points; everything lives under the data root.
+    static const char* const kMounts[] = { "/app_home/", "/dev_bdvd/PS3_GAME/USRDIR/", "/dev_hdd0/game/" };
+    for (const char* m : kMounts) {
+        size_t n = std::char_traits<char>::length(m);
+        if (p.compare(0, n, m) == 0) { p.erase(0, n); break; }
+    }
+    while (!p.empty() && p.front() == '/')
+        p.erase(0, 1);
+    return p;
+}
+
+bool IsSaveData(const std::string& relative)
+{
+    return relative.compare(0, 8, "savedata") == 0 && (relative.size() == 8 || relative[8] == '/');
+}
+} // namespace
+
+const std::string& GetDataRoot() { return DataRoot(); }
+
+void SetDataRoot(const std::string& folder) { DataRoot() = WithSlash(folder); }
 
 std::string StripDataRoot(std::string path)
 {
@@ -347,18 +376,27 @@ std::string StripDataRoot(std::string path)
     return path;
 }
 
+std::string FindHostPath(const std::string& folder, const std::string& relative)
+{
+    return MatchPathCase(folder, relative);
+}
+
+std::string ToWritablePath(const char* gamePath)
+{
+    return MatchPathCase(GetUserFolder(), RelativeGamePath(gamePath));
+}
+
 std::string ToHostPath(const char* gamePath)
 {
-    std::string p = StripDataRoot(gamePath ? gamePath : "");
-    // Strip console mount points; everything lives under the data root.
-    static const char* const kMounts[] = { "/app_home/", "/dev_bdvd/PS3_GAME/USRDIR/", "/dev_hdd0/game/" };
-    for (const char* m : kMounts) {
-        size_t n = std::char_traits<char>::length(m);
-        if (p.compare(0, n, m) == 0) { p.erase(0, n); break; }
+    const std::string relative = RelativeGamePath(gamePath);
+    if (!relative.empty()) {
+        // What the game wrote itself comes first.
+        std::string written = MatchPathCase(GetUserFolder(), relative);
+        std::error_code ec;
+        if (IsSaveData(relative) || fs::is_regular_file(HostPath(written), ec))
+            return written;
     }
-    while (!p.empty() && p.front() == '/')
-        p.erase(0, 1);
-    return MatchPathCase(GetDataRoot(), p);
+    return MatchPathCase(GetDataRoot(), relative);
 }
 
 namespace {
@@ -399,12 +437,21 @@ private:
 
 std::unique_ptr<File> File::Open(const char* gamePath, Mode mode)
 {
-    const std::string host = ToHostPath(gamePath);
+    if (mode == Mode::Read)
+        return OpenHost(ToHostPath(gamePath), mode);
+    const std::string host = ToWritablePath(gamePath);
+    std::error_code ec;
+    fs::create_directories(HostPath(host).parent_path(), ec);
+    return OpenHost(host, mode);
+}
+
+std::unique_ptr<File> File::OpenHost(const std::string& hostPath, Mode mode)
+{
     const char* fmode = mode == Mode::Read ? "rb" : mode == Mode::Write ? "wb" : "ab";
     std::error_code ec;
-    if (std::filesystem::is_directory(host, ec))
+    if (fs::is_directory(HostPath(hostPath), ec))
         return nullptr;   // fopen() accepts folders on some systems
-    FILE* f = std::fopen(host.c_str(), fmode);
+    FILE* f = OpenHostFile(hostPath, fmode);
     if (!f)
         return nullptr;
     return std::make_unique<StdFile>(f);
@@ -413,7 +460,7 @@ std::unique_ptr<File> File::Open(const char* gamePath, Mode mode)
 bool FileExists(const char* gamePath)
 {
     std::error_code ec;
-    return std::filesystem::is_regular_file(ToHostPath(gamePath), ec);
+    return fs::is_regular_file(HostPath(ToHostPath(gamePath)), ec);
 }
 
 } // namespace plat

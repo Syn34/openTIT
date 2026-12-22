@@ -545,8 +545,9 @@ public:
     uint8_t QualityType() const { return m_qualityType; }
     void SetQualityType(uint8_t value) { m_qualityType = value; }
     // How far another body may sink into this one before the continuous simulation steps in: no more than
-    // a part of its thinnest side; without limit for fixed bodies.
+    // a part of its thinnest side, unless a depth was set; without limit for fixed bodies.
     float AllowedPenetrationDepth() const;
+    void SetAllowedPenetrationDepth(float depth) { m_allowedPenetrationDepth = depth; }
     // Speed limits applied every step (hkpMotion's hkUFloat8 limits).
     float MaxLinearVelocity() const { return m_maxLinearVelocity; }
     void SetMaxLinearVelocity(float value) { m_maxLinearVelocity = value; }
@@ -617,6 +618,7 @@ private:
     enum class InertiaKind : uint8_t { FromShape, Tensor, Inverse };
     InertiaKind m_inertiaKind = InertiaKind::FromShape;
     uint8_t m_qualityType;
+    float m_allowedPenetrationDepth = -1.0f;   // negative: not set
     float m_maxLinearVelocity = 200.0f;
     float m_maxAngularVelocity = 200.0f;
     bool m_active = true;

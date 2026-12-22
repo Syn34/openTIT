@@ -64,6 +64,8 @@ float Body::AllowedPenetrationDepth() const
     constexpr float kMaxDepth = 0.1f;
     if (IsStatic())
         return 3.40282e38f;
+    if (m_allowedPenetrationDepth > 0.0f)
+        return m_allowedPenetrationDepth;
     const ape::Aabb box = m_shape.LocalBounds();
     const float thickness = std::min({ box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z });
     return thickness >= kThick ? kMaxDepth : thickness * kShareOfThickness;
@@ -427,7 +429,10 @@ void ContinuousSimulation::HandleToi(const ToiEvent& event)
         point.position = contact.position;
         point.normal = contact.normal;
         point.distance = contact.distance;
-        m_world.RunSolverHooks(points);
+        if (m_world.HasSolverHook(&a) || m_world.HasSolverHook(&b))
+            m_world.RunSolverHooks(points);
+        else if (a.GetWorld() == &m_world && b.GetWorld() == &m_world && m_world.m_contacts->Find(a, b) == &pair)
+            AddPointsAround(event, pair, points);
     }
 
     // They may also have taken a body away or put it elsewhere, which ends the matter.
@@ -454,52 +459,211 @@ void ContinuousSimulation::HandleToi(const ToiEvent& event)
         ReintegrateAndRecollide(moveOn, event.time);
 }
 
-// NOTE: an impact does not turn free bodies: there is one point for what may be a whole face. The contact points
-// of the next step let them topple.
+namespace {
+
+// Two bodies that hit each other at several points at once. Every point the bodies approach each other at is thrown
+// back by the restitution; the impulses are found by going round the points until they agree, so that a face that
+// comes down flat stays flat and an edge makes its body turn.
+class ImpactResponse {
+public:
+    // With `isStill` the bodies stop turning, and the impact does not turn them either.
+    ImpactResponse(Body* const (&bodies)[2], const float (&massScale)[2], bool isStill) : m_isStill(isStill)
+    {
+        for (int i = 0; i < 2; ++i) {
+            m_sides[i].body = bodies[i];
+            m_sides[i].scale = massScale[i];
+            m_sides[i].linear = bodies[i]->LinearVelocity();
+            m_sides[i].angular = isStill && bodies[i]->IsDynamic() ? V(0.0f, 0.0f, 0.0f) : bodies[i]->AngularVelocity();
+            m_sides[i].centre = bodies[i]->CenterOfMass();
+        }
+    }
+    const ape::Vec3& Linear(int side) const { return m_sides[side].linear; }
+    const ape::Vec3& Angular(int side) const { return m_sides[side].angular; }
+
+    void Run(const std::vector<SolverPoint>& points, float restitution, float friction, float slowest)
+    {
+        struct Row {
+            const SolverPoint* point;
+            float target, impulse = 0.0f;
+            ape::Vec3 sideways{};   // friction impulse
+        };
+        std::vector<Row> rows;
+        for (const SolverPoint& point : points)
+            rows.push_back({ &point, std::max(-restitution * Along(RelativeVelocity(point.position), point.normal), 0.0f) });
+        for (Row& row : rows)
+            if (Along(RelativeVelocity(row.point->position), row.point->normal) < 0.0f)
+                row.target = std::max(row.target, slowest);
+
+        constexpr int kRounds = 12;
+        for (int round = 0; round < kRounds; ++round)
+            for (Row& row : rows) {
+                const ape::Vec3 &at = row.point->position, &normal = row.point->normal;
+                const float missing = row.target - Along(RelativeVelocity(at), normal);
+                const float before = row.impulse;
+                row.impulse = std::max(before + missing * MassAt(at, normal), 0.0f);
+                Apply(at, normal, row.impulse - before);
+
+                const ape::Vec3 velocity = RelativeVelocity(at);
+                const float along = Along(velocity, normal);
+                const ape::Vec3 slide = V(velocity.x - normal.x * along, velocity.y - normal.y * along,
+                                          velocity.z - normal.z * along);
+                const float speed = Length(slide);
+                if (!(speed > 1e-5f))
+                    continue;
+                const ape::Vec3 direction = V(slide.x / speed, slide.y / speed, slide.z / speed);
+                const float stop = -speed * MassAt(at, direction);
+                const ape::Vec3 old = row.sideways;
+                ape::Vec3 sum = V(old.x + direction.x * stop, old.y + direction.y * stop, old.z + direction.z * stop);
+                const float size = Length(sum), most = friction * row.impulse;
+                if (size > most)
+                    sum = size > 0.0f ? V(sum.x * most / size, sum.y * most / size, sum.z * most / size) : V(0.0f, 0.0f, 0.0f);
+                row.sideways = sum;
+                Apply(at, V(sum.x - old.x, sum.y - old.y, sum.z - old.z), 1.0f);
+            }
+    }
+
+private:
+    struct Side {
+        Body* body = nullptr;
+        float scale = 1.0f;   // on its inverse mass
+        ape::Vec3 linear{}, angular{}, centre{};
+    };
+
+    static float Along(const ape::Vec3& a, const ape::Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+    static ape::Vec3 Cross(const ape::Vec3& a, const ape::Vec3& b)
+    {
+        return V(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
+    }
+    static ape::Vec3 Arm(const Side& side, const ape::Vec3& at)
+    {
+        return V(at.x - side.centre.x, at.y - side.centre.y, at.z - side.centre.z);
+    }
+
+    ape::Vec3 Turn(const Side& side, const ape::Vec3& torque) const
+    {
+        return m_isStill ? V(0.0f, 0.0f, 0.0f) : side.body->InverseInertiaTimes(torque);
+    }
+
+    // Of the first body as the second one sees it.
+    ape::Vec3 RelativeVelocity(const ape::Vec3& at) const
+    {
+        const ape::Vec3 turnA = Cross(m_sides[0].angular, Arm(m_sides[0], at));
+        const ape::Vec3 turnB = Cross(m_sides[1].angular, Arm(m_sides[1], at));
+        const ape::Vec3 &a = m_sides[0].linear, &b = m_sides[1].linear;
+        return V(a.x + turnA.x - b.x - turnB.x, a.y + turnA.y - b.y - turnB.y, a.z + turnA.z - b.z - turnB.z);
+    }
+    // The impulse along `direction` that changes the relative velocity there by one.
+    float MassAt(const ape::Vec3& at, const ape::Vec3& direction) const
+    {
+        float inverse = 0.0f;
+        for (const Side& side : m_sides) {
+            if (!side.body->IsDynamic())
+                continue;
+            const ape::Vec3 torque = Cross(Arm(side, at), direction);
+            inverse += side.scale * (1.0f / side.body->Mass() + Along(torque, Turn(side, torque)));
+        }
+        return inverse > 0.0f ? 1.0f / inverse : 0.0f;
+    }
+    void Apply(const ape::Vec3& at, const ape::Vec3& direction, float impulse)
+    {
+        for (int i = 0; i < 2; ++i) {
+            Side& side = m_sides[i];
+            if (!side.body->IsDynamic())
+                continue;
+            const float size = (i == 0 ? impulse : -impulse) * side.scale, change = size / side.body->Mass();
+            const ape::Vec3 torque = Cross(Arm(side, at), direction);
+            const ape::Vec3 turn = Turn(side, V(torque.x * size, torque.y * size, torque.z * size));
+            side.linear = V(side.linear.x + direction.x * change, side.linear.y + direction.y * change,
+                            side.linear.z + direction.z * change);
+            side.angular = V(side.angular.x + turn.x, side.angular.y + turn.y, side.angular.z + turn.z);
+        }
+    }
+
+    Side m_sides[2];
+    bool m_isStill;
+};
+
+} // namespace
+
+// All points of the pair that are about as deep as the impact's own.
+// NOTE: the console answers an impact at its one point; there the next collision step's points put right what that
+// makes of a face that comes down flat.
+void ContinuousSimulation::AddPointsAround(const ToiEvent& event, ContactPair& pair, SolverContact& points) const
+{
+    constexpr float kSameDepth = 0.02f;
+    pair.Update(pair.BodyA()->m_transform, pair.BodyB()->m_transform, m_world.m_contacts->SettingsFor(pair));
+    SolverContact all;
+    all.bodies[0] = pair.BodyA();
+    all.bodies[1] = pair.BodyB();
+    pair.WriteTo(all);
+    std::vector<SolverPoint> found;
+    const float sign = pair.BodyA() == event.bodies[0] ? 1.0f : -1.0f;
+    for (SolverPoint& point : all.points) {
+        point.normal = V(point.normal.x * sign, point.normal.y * sign, point.normal.z * sign);
+        const float alike = point.normal.x * event.normal.x + point.normal.y * event.normal.y + point.normal.z * event.normal.z;
+        if (std::fabs(point.distance - event.distance) < kSameDepth && alike > 0.9f)
+            found.push_back(point);
+    }
+    if (found.size() > 1)
+        points.points = std::move(found);
+}
+
 void ContinuousSimulation::Respond(const ToiEvent& event, const ContactPointEvent& contact,
                                    const SolverContact& points, std::vector<Body*>& moveOn)
 {
-    namespace sc = hk::simple_constraint;
     Body* const bodies[2] = { event.bodies[0], event.bodies[1] };
     const bool canMove[2] = { bodies[0]->IsDynamic(), bodies[1]->IsDynamic() };
-    hk::Motion motions[2];
-    for (int i = 0; i < 2; ++i) {
-        const Way* const way = WayOf(*bodies[i]);
-        motions[i] = way ? way->motion : hk::motionOf(*bodies[i]);
-        const ape::Vec3 &linear = bodies[i]->m_linearVelocity, &angular = bodies[i]->m_angularVelocity;
-        motions[i].m_linearVelocity = { linear.x, linear.y, linear.z, 0.0f };
-        motions[i].m_angularVelocity = { angular.x, angular.y, angular.z, 0.0f };
-        motions[i].m_inertiaAndMassInv = { 0.0f, 0.0f, 0.0f,
-                                           motions[i].m_inertiaAndMassInv.w * points.invMassScale[i] };
-    }
-
     // The slowest the bodies part by after an impact, so that they do not meet again at once.
     constexpr float kSeparatingVelocity = 0.1f;
-    sc::ToiResult result;
-    for (const SolverPoint& point : points.points) {
-        sc::CollideParams params;
-        params.restitution = contact.restitution >= 0.0f ? contact.restitution
-                                                         : std::max(bodies[0]->m_restitution, bodies[1]->m_restitution);
-        params.friction = contact.friction >= 0.0f ? contact.friction
-                                                   : std::sqrt(std::max(bodies[0]->m_friction, 0.0f)
-                                                               * std::max(bodies[1]->m_friction, 0.0f));
-        params.externalSeparatingVelocity = contact.separatingVelocity;
-        params.extraSeparatingVelocity = kSeparatingVelocity;
-        const hk::modifiers::ContactPoint at{ ToHk(point.position), ToHk(point.normal) };
-        sc::collideAtTime(nullptr, at, event.time, params, motions[0], motions[1], result);
-    }
+    const float restitution = contact.restitution >= 0.0f ? contact.restitution
+                                                          : std::max(bodies[0]->m_restitution, bodies[1]->m_restitution);
+    const float friction = contact.friction >= 0.0f ? contact.friction
+                                                    : std::sqrt(std::max(bodies[0]->m_friction, 0.0f)
+                                                                * std::max(bodies[1]->m_friction, 0.0f));
+    // A fast body that lands on one end after the other would go deeper every time; it stops dead before that.
+    constexpr int kImpactsBeforeStill = 2;
+    const bool isStill = m_impactsOfPair[{ bodies[0], bodies[1] }] > kImpactsBeforeStill;
+    ImpactResponse response(bodies, points.invMassScale, isStill);
+    response.Run(points.points, isStill ? 0.0f : std::clamp(restitution, 0.0f, 1.0f), friction, kSeparatingVelocity);
+
+    // How fast a body on its old way leaves the other one behind, which has its new velocity.
+    const auto sweptVelocity = [&](int side) {
+        ape::Vec3 linear[2], angular[2];
+        for (int i = 0; i < 2; ++i) {
+            linear[i] = response.Linear(i);
+            angular[i] = response.Angular(i);
+            const Way* const way = i == side ? WayOf(*bodies[i]) : nullptr;
+            if (!way)
+                continue;
+            const auto& state = way->motion.m_motionState;
+            const auto &from = state.centerOfMass0_40, &to = state.centerOfMass1_50, &turn = state.deltaAngle_90;
+            const float rate = to.w;
+            linear[i] = V((to.x - from.x) * rate, (to.y - from.y) * rate, (to.z - from.z) * rate);
+            angular[i] = V(turn.x * rate, turn.y * rate, turn.z * rate);
+        }
+        ape::Vec3 relative{};
+        for (int i = 0; i < 2; ++i) {
+            const ape::Vec3 centre = bodies[i]->CenterOfMass(), &w = angular[i];
+            const ape::Vec3 arm = V(event.position.x - centre.x, event.position.y - centre.y, event.position.z - centre.z);
+            const float sign = i == 0 ? 1.0f : -1.0f;
+            relative = V(relative.x + sign * (linear[i].x + w.y * arm.z - w.z * arm.y),
+                         relative.y + sign * (linear[i].y + w.z * arm.x - w.x * arm.z),
+                         relative.z + sign * (linear[i].z + w.x * arm.y - w.y * arm.x));
+        }
+        return relative.x * event.normal.x + relative.y * event.normal.y + relative.z * event.normal.z;
+    };
+    const float sweptA = sweptVelocity(0), sweptB = sweptVelocity(1);
+
     for (int i = 0; i < 2; ++i) {
         if (!canMove[i])
             continue;
-        const auto &linear = motions[i].m_linearVelocity, &angular = motions[i].m_angularVelocity;
         bodies[i]->Activate();
         EnsureWay(*bodies[i], event.time);
-        bodies[i]->SetSolvedVelocities(V(linear.x, linear.y, linear.z), V(angular.x, angular.y, angular.z));
+        bodies[i]->SetSolvedVelocities(response.Linear(i), response.Angular(i));
     }
 
     // A body whose old way does not run into the other one's new velocity may finish it; only one that would has
     // to change course now.
-    const float sweptA = result.velocityOfSweptA, sweptB = result.velocityOfSweptB;
     const bool both = sweptA < 0.0f && sweptB < 0.0f;
     const bool first = !canMove[1] || (canMove[0] && sweptB >= sweptA);
     if (canMove[0] && (both || first))

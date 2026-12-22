@@ -37,6 +37,7 @@ struct AudioTrack {
     uint32_t skipSamples = 0;
     bool starved = false;          // the output ran dry (set by ServiceSoundTracks)
     int32_t volume = 0x8000;        // 0..0x8000 = full
+    bool speakersSet = false;       // speakerLevels were given (else the default routing)
     int32_t speakerLevels[8] = {};  // per output speaker, 0x8000 = full
 };
 
@@ -58,12 +59,15 @@ class SoundOutput {
 public:
     virtual ~SoundOutput() = default;
     // Queues interleaved 16-bit PCM of one track of one movie. `volume` is 0..0x8000 (full),
-    // `speakerLevels` the eight per-speaker shares (0x8000 = full).
+    // `speakerLevels` the eight per-speaker shares (0x8000 = full), null for the default
+    // routing: left and right as they are, one channel to both sides.
     virtual void Submit(const void* movie, uint32_t trackId, const int16_t* pcm, size_t frames,
                         uint32_t channels, uint32_t sampleRate, int32_t volume,
                         const int32_t* speakerLevels) = 0;
     // Frames of the track still waiting to be played.
     virtual size_t Queued(const void* movie, uint32_t trackId) const = 0;
+    // Holds a movie's queued sound back, or lets it go on.
+    virtual void SetMoviePaused(const void* movie, bool paused) = 0;
     // Drops everything queued for a movie (it was closed).
     virtual void Stop(const void* movie) = 0;
 };

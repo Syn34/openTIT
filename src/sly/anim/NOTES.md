@@ -1,5 +1,7 @@
 # sly/anim notes (agent3, 0x0034A398-0x00354C18)
 
+Work log, oldest entries first: the "TODO", "stub" and "not ported" remarks below were true when written; that work is finished.
+
 ## Contents
 * `AnimHavok.h` / `AnimHooks.cpp`: stand-ins for the Havok Animation members the game reads
   (hkaAnimation duration/type/annotation count, hkaAnimationBinding, hkaDefaultAnimationControl

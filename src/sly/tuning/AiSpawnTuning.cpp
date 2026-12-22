@@ -15,7 +15,7 @@ namespace sly {
 
 ape::TuningFloat g_defaultNoSpawnDist("AI.DefaultNoSpawnDist", 2e+01f);
 
-// TODO(0x004570D8 StaticInit_EntityJobCounter)
+// NOTE: no PC meaning, 0x004570D8 StaticInit_EntityJobCounter:
 // Compiler-generated initialiser that follows this file: atomically clears
 // the entity update jobs' counter (0x010B1780). The port runs those jobs
 // (GameEntityHooks.cpp) synchronously and has no counter.

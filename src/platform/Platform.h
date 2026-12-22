@@ -113,16 +113,25 @@ MemoryInfo GetMemoryInfo();
 // directory, can be overridden with the OPENTIT_DATA environment variable
 // (which may also name the disc's or PS3_GAME's folder).
 const std::string& GetDataRoot();
+// Chooses the folder (PS3_GAME/USRDIR) before the file system starts; see sly/GameSetup.
+void SetDataRoot(const std::string& folder);
 // `path` with '/' separators and, when it lies below the data root, relative to it.
 std::string StripDataRoot(std::string path);
 // Translate a game path ("System\\Shaders.Zip", "/dev_hdd0/...") to a host path. Where
 // the host tells upper from lower case, existing files are found whatever the case.
 std::string ToHostPath(const char* gamePath);
+// Where a file the game writes goes: below the user folder (platform/UserFiles.h), never
+// among the game's own files. ToHostPath() finds it there again.
+std::string ToWritablePath(const char* gamePath);
+// `folder` (with its slash) + `relative`, spelled in the case the host has it.
+std::string FindHostPath(const std::string& folder, const std::string& relative);
 
 class File {
 public:
     enum class Mode { Read, Write, Append };
     static std::unique_ptr<File> Open(const char* gamePath, Mode mode);
+    // The same for a path of the host's file system (UTF-8).
+    static std::unique_ptr<File> OpenHost(const std::string& hostPath, Mode mode);
     virtual ~File() = default;
     virtual size_t Read(void* dst, size_t bytes) = 0;
     virtual size_t Write(const void* src, size_t bytes) = 0;

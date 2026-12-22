@@ -44,6 +44,28 @@ float PanPosition(int32_t pan)
     return float(std::clamp(pan, 0, 0x10000)) / 65536.0f;
 }
 
+// How much of a track's left and right channel each side of the stereo output gets.
+struct StereoGains {
+    float leftToLeft = 1.0f, leftToRight = 0.0f;
+    float rightToLeft = 0.0f, rightToRight = 1.0f;
+};
+
+// The speakers in the order front left, front right, centre, low frequencies, then pairs of
+// left and right surround speakers. The game sends each track to some of them; on a stereo
+// output the centre goes to both sides and the surrounds to their own, 3 dB lower.
+StereoGains DownmixSpeakers(const int32_t levels[8], uint32_t channels)
+{
+    constexpr float kHalfPower = 0.70710678f;
+    const auto level = [levels](int speaker) { return float(levels[speaker]) / 32768.0f; };
+    const float middle = (level(2) + level(3)) * kHalfPower;
+    const float left = level(0) + std::max(level(4), level(6)) * kHalfPower;
+    const float right = level(1) + std::max(level(5), level(7)) * kHalfPower;
+    if (channels == 1)
+        return { left + middle, right + middle, 0.0f, 0.0f };   // both channels are the same one
+    // The channels of a stereo track take turns over its speakers.
+    return { left + middle * 0.5f, middle * 0.5f, middle * 0.5f, right + middle * 0.5f };
+}
+
 class PcSoundOutput final : public SoundOutput {
 public:
     void Submit(const void* movie, uint32_t trackId, const int16_t* pcm, size_t frames,
@@ -51,12 +73,7 @@ public:
                 const int32_t* speakerLevels) override {
         if (!pcm || frames == 0 || channels == 0)
             return;
-        // The front left/right speaker shares become the stereo gains.
-        float gainL = 1.0f, gainR = 1.0f;
-        if (speakerLevels) {
-            gainL = float(speakerLevels[0]) / 32768.0f;
-            gainR = float(speakerLevels[1]) / 32768.0f;
-        }
+        const StereoGains gains = speakerLevels ? DownmixSpeakers(speakerLevels, channels) : StereoGains{};
         // Bink volumes run 0..0x8000; the curve takes 0x7FFF as unity.
         const float master = VolumeCurve(std::min(volume, 0x7FFF));
         std::lock_guard<std::mutex> guard(lock_);
@@ -71,8 +88,8 @@ public:
                 else if (c & 1) r += f[c];
                 else l += f[c];
             }
-            q.left.push_back(l * gainL * master);
-            q.right.push_back(r * gainR * master);
+            q.left.push_back((l * gains.leftToLeft + r * gains.rightToLeft) * master);
+            q.right.push_back((l * gains.leftToRight + r * gains.rightToRight) * master);
         }
     }
 
@@ -84,6 +101,8 @@ public:
         const double left = double(it->second.left.size()) - it->second.readPos;
         return left > 0 ? size_t(left) : 0;
     }
+
+    void SetMoviePaused(const void* movie, bool paused) override { SetPaused(movie, paused); }
 
     void Stop(const void* movie) override {
         std::lock_guard<std::mutex> guard(lock_);

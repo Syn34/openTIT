@@ -549,16 +549,40 @@ PsarcArchive::~PsarcArchive()
     psarc::BlockBufferPool::Get().Invalidate(this);
 }
 
-std::unique_ptr<PsarcArchive> PsarcArchive::Open(std::unique_ptr<plat::File> file, const char* path)
+std::unique_ptr<PsarcArchive> PsarcArchive::Open(std::unique_ptr<plat::File> file, const char* path,
+                                                 std::string* problem)
 {
     if (!file)
         return nullptr;
     std::unique_ptr<PsarcArchive> archive(new PsarcArchive());
     archive->m_file = std::move(file);
     archive->m_path = path ? path : "";
-    if (!archive->ReadToc() || !archive->ReadManifest())
+    if (!archive->ReadToc() || !archive->ReadManifest()) {
+        if (problem)
+            *problem = archive->m_problem.empty() ? "its list of files is damaged" : archive->m_problem;
         return nullptr;
+    }
     return archive;
+}
+
+uint64_t PsarcArchive::FileSize() const { return uint64_t(m_file->Size()); }
+
+uint64_t PsarcArchive::RequiredSize() const
+{
+    uint64_t required = 0;
+    for (const Entry& entry : m_entries) {
+        if (entry.size == 0)
+            continue;
+        const bool stored = !m_compressed || entry.firstBlock == kNoBlocks;
+        const uint64_t lastBlock = (entry.size - 1) / m_blockSize;
+        psarc::BlockLocation last;
+        if (stored)
+            required = std::max(required, entry.offset + entry.size);
+        else if (entry.firstBlock + lastBlock < m_blockCount &&
+                 psarc::LocateBlock(m_table, entry.toc, uint32_t(lastBlock), last))
+            required = std::max(required, last.fileOffset + last.storedSize);
+    }
+    return required;
 }
 
 // A block is stored as is when its size slot is 0 (a full block kept
@@ -636,6 +660,7 @@ bool PsarcArchive::ReadToc()
     psarc::Header header;
     auto fail = [this](const char* why) {
         plat::Log(plat::LogLevel::Error, "%s: %s\n", m_path.c_str(), why);
+        m_problem = why;
         return false;
     };
     if (!ReadRaw(0, bytes, sizeof(bytes)))

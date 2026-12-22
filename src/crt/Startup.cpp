@@ -8,6 +8,7 @@
 // all of that by the time our main() runs, so only the hand-off remains.
 #include "crt/libc/Libc.h"
 #include "platform/Platform.h"
+#include "platform/UserFiles.h"
 
 #include <cstdlib>
 
@@ -86,5 +87,6 @@ void RunFinalizers()
 // @func 0x004FC7B4 _start
 int main(int argc, char** argv)
 {
+    plat::UseUtf8Arguments(argc, argv);
     crt::RuntimeStart(argc, argv);
 }

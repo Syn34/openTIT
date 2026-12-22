@@ -76,9 +76,9 @@ void ParseEntityAttachments(ape::xml::XmlElement* root, ape::xml::XmlElement* el
 // @func 0x00735604 EntityPlacement::EntityPlacement
 EntityPlacement::EntityPlacement(const char* placementName, EntityDef* ownerDef, ape::world::ApeObj* source,
                                  const ape::Matrix34& placementTransform, const ape::Vec3& scale,
-                                 bool bit31, bool bit30, uint32_t field74, float default7C, float default80,
+                                 bool bit31, bool bit30, void* field74, float default7C, float default80,
                                  uint32_t playerSlot, uint32_t field88)
-    : transform(placementTransform), field_60(scale), sourceObject(source), field_74(field74), def(ownerDef),
+    : transform(placementTransform), field_60(scale), sourceObject(source), spawner(field74), def(ownerDef),
       field_7C(ownerDef ? ownerDef->field_24 : default7C), field_80(ownerDef ? ownerDef->field_28 : default80),
       field_88(field88)
 {
@@ -124,7 +124,7 @@ void EntityPlacement::FillInstanceDesc(EntityInstanceDesc& desc) const
                                   desc.transform.translation.pad};
     desc.scale = {field_60.x, field_60.y, field_60.z, desc.scale.pad};
     desc.sourceObject = sourceObject;
-    desc.field_80 = field_74;
+    desc.spawner = spawner;
     desc.def = def;
     // Placement bits 29-31 become description flags 11-13.
     constexpr uint32_t kMirrored = EntityInstanceDesc::kDesc_PlacementBit29 | EntityInstanceDesc::kDesc_PlacementBit30 |
@@ -150,9 +150,9 @@ EntityInstanceDesc::EntityInstanceDesc(float field84, float field88, uint32_t la
                                        const void* field28, const ape::Matrix34& initialTransform,
                                        const ape::Vec3& initialScale, bool bit16, bool bit15, bool bit14,
                                        bool startVisible, bool bit12, bool bit9, bool bit8, bool notListed,
-                                       uint32_t field80, uint8_t playerSlot, uint32_t field8C)
+                                       void* field80, uint8_t playerSlot, uint32_t field8C)
     : stateDataSize(dataSize), player(playerSlot), name(instanceName), def(ownerDef), sourceObject(source),
-      field_28(field28), field_80(field80), field_84(ownerDef ? ownerDef->field_24 : field84),
+      field_28(field28), spawner(field80), field_84(ownerDef ? ownerDef->field_24 : field84),
       field_88(ownerDef ? ownerDef->field_28 : field88), renderId(field8C)
 {
     if (ownerDef)

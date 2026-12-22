@@ -6,6 +6,7 @@
 #if defined(OPENTIT_HAS_SDL)
 
 #include "middleware/audio/SndDriver.h"
+#include "middleware/bink/BinkSoundOutput.h"
 #include "platform/Platform.h"
 #include "platform/sdl/SdlBackends.h"
 
@@ -61,7 +62,8 @@ private:
     void Play(float* out, uint32_t bytes)
     {
         const uint32_t channels = m_format.channels;
-        uint32_t frames = bytes / uint32_t(sizeof(float) * channels);
+        const uint32_t total = bytes / uint32_t(sizeof(float) * channels);
+        uint32_t frames = total;
         uint32_t at = m_readFrame.load();
         while (frames != 0) {
             const uint32_t run = std::min(frames, m_ringFrames - at);
@@ -74,7 +76,24 @@ private:
             frames -= run;
             at = (at + run) % m_ringFrames;
         }
+        AddMovieSound(out - size_t(total) * channels, total);
         m_readFrame.store(at);
+    }
+
+    // The sound of movies does not pass through the sound library: it comes on top.
+    void AddMovieSound(float* out, uint32_t frames)
+    {
+        int16_t movie[kHardwareBlockFrames * 2];
+        for (uint32_t done = 0; done < frames;) {
+            const uint32_t run = std::min(frames - done, kHardwareBlockFrames);
+            const size_t played = bink::MixMovieSound(movie, run, kSampleRate);
+            for (size_t i = 0; i < played; ++i) {
+                float* frame = out + (done + i) * m_format.channels;
+                for (int side = 0; side < 2; ++side)
+                    frame[side] = std::clamp(frame[side] + float(movie[i * 2 + side]) / 32768.0f, -1.0f, 1.0f);
+            }
+            done += run;
+        }
     }
 
     RingFormat m_format;

@@ -227,7 +227,9 @@ public:
         kFlag_AbsolutePaths = 2, // names start with '/'
     };
 
-    static std::unique_ptr<PsarcArchive> Open(std::unique_ptr<plat::File> file, const char* path);
+    // `problem` (may be null) receives what is wrong when null is returned.
+    static std::unique_ptr<PsarcArchive> Open(std::unique_ptr<plat::File> file, const char* path,
+                                              std::string* problem = nullptr);
     ~PsarcArchive();
 
     // Looks up a game path; returns the entry index or -1.
@@ -235,6 +237,9 @@ public:
     std::unique_ptr<FileStream> OpenEntry(int index);
 
     size_t EntryCount() const { return m_entries.size(); }
+    // How long the archive file is, and must be to hold every entry (more = cut short).
+    uint64_t FileSize() const;
+    uint64_t RequiredSize() const;
     // Uncompressed size of entry `index` (0 for a bad index).
     uint64_t EntrySize(int index) const;
     // Every named entry: its normalised path (NormalizeArchivePath) and index.
@@ -275,6 +280,7 @@ private:
     std::unique_ptr<plat::File> m_file;
     std::mutex m_fileLock;            // m_file is shared by all entry streams
     std::string m_path;
+    std::string m_problem;            // why ReadToc() or ReadManifest() failed
     static constexpr uint32_t kNoBlocks = 0xFFFFFFFF;   // Entry::firstBlock of a stored entry
     uint32_t m_blockSize = 0;
     uint32_t m_flags = 0;

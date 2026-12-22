@@ -465,8 +465,9 @@ void AnimLayer::Update(float dt, bool /*flag*/, bool noEvents)
                                                          annotations, 16);
         for (uint32_t i = 0; i < count; ++i) {
             if (control->localTime <= annotations[i].time) {
-                const uint32_t event =
-                    uint32_t(reinterpret_cast<uintptr_t>(annotations[i].text) & ~uintptr_t(1));
+                // Bit 0 of the text pointer is a flag of the string's owner.
+                const auto* event =
+                    reinterpret_cast<const char*>(reinterpret_cast<uintptr_t>(annotations[i].text) & ~uintptr_t(1));
                 ctl->eventCallback(event, true, ctl->eventUserData);
             }
         }

@@ -501,14 +501,23 @@ Shape PackfileReader::BuildStaticCompound(const View& shape)
     return Shape::MakeCompound(parts);
 }
 
-Shape PackfileReader::Collect(const hk::ShapeContainer& container, uint32_t endKey)
+namespace {
+std::vector<uint32_t> KeysOf(const hk::ShapeContainer& container)
+{
+    std::vector<uint32_t> keys;
+    for (hk::ShapeKey key = container.getFirstKey(); key != hk::kInvalidShapeKey; key = container.getNextKey(key))
+        keys.push_back(key);
+    return keys;
+}
+} // namespace
+
+Shape PackfileReader::Collect(const hk::ShapeContainer& container, const std::vector<uint32_t>& keys)
 {
     MeshBuilder mesh;
     float meshRadius = 0.0f;
     std::vector<Shape> parts;
     bool isBroken = false;
-    for (hk::ShapeKey key = container.getFirstKey(); key != hk::kInvalidShapeKey && key < endKey;
-         key = container.getNextKey(key)) {
+    for (const uint32_t key : keys) {
         hk::ShapeBuffer buffer;
         const hk::Shape* const child = container.getChildShape(key, buffer);
         if (!child)
@@ -686,10 +695,12 @@ Shape PackfileReader::BuildExtendedMesh(const View& shape)
     mesh.m_numTrianglesSubparts = int(parts.size());
 
     std::vector<Shape> all;
-    // The container cannot start with an empty subpart.
-    const auto firstFull = std::find_if(parts.begin(), parts.end(), [](const auto& part) { return part.numTriangleShapes > 0; });
-    if (firstFull != parts.end())
-        all.push_back(Collect(mesh));
+    // The container's own walk takes it for granted that no subpart is empty.
+    std::vector<uint32_t> keys;
+    for (size_t i = 0; i < parts.size(); ++i)
+        for (int t = 0; t < parts[i].numTriangleShapes; ++t)
+            keys.push_back(uint32_t(i) << (32 - mesh.m_numBitsForSubpartIndex) | uint32_t(t));
+    all.push_back(Collect(mesh, keys));
 
     const Quantity shapeParts = ReadArray(shape, 0xC4, kShapesSize, "extended mesh shape subparts");
     for (int32_t i = 0; i < shapeParts.count; ++i) {
@@ -821,7 +832,7 @@ Shape PackfileReader::BuildCompressedMesh(const View& shape)
     }
     mesh.takeStorage(std::move(storage));
 
-    std::vector<Shape> parts{ Collect(mesh) };
+    std::vector<Shape> parts{ Collect(mesh, KeysOf(mesh)) };
     const Quantity pieces = ReadArray(shape, 0x84, kPieceSize, "hkpCompressedMeshShape convex pieces");
     for (int32_t i = 0; i < pieces.count; ++i) {
         const View source = pieces.data.At(uint32_t(i) * kPieceSize);
@@ -946,7 +957,7 @@ Shape PackfileReader::BuildBvCompressedMesh(const View& shape)
         sectionList.push_back(section);
     }
     tree.sections.setDataUserFree(sectionList.data(), int(sectionList.size()));
-    return Collect(mesh);
+    return Collect(mesh, KeysOf(mesh));
 }
 
 namespace {
@@ -1000,7 +1011,7 @@ Shape PackfileReader::BuildHeightField(const View& source, float radius)
     triangles.m_xRes = field.m_xRes;
     triangles.m_zRes = field.m_zRes;
     triangles.m_radius = std::max(radius, 0.0f);
-    return Collect(triangles);
+    return Collect(triangles, KeysOf(triangles));
 }
 
 } // namespace physics

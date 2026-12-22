@@ -325,7 +325,7 @@ bool ResourceManager::AddResource(const char* name, void* resource, uint32_t mem
         return false;
     std::unique_ptr<PhysicsData> data = BuildPhysicsData(resource, name, memSize);
     if (!data || !data->hasWorldInfo) {
-        plat::Log(plat::LogLevel::Error, "Physics data \"%s\": %s", name && *name ? name : "(unnamed)",
+        plat::Log(plat::LogLevel::Error, "Physics data \"%s\": %s\n", name && *name ? name : "(unnamed)",
                   data ? "no world description, so nothing of it is used" : "no hkpPhysicsData in it");
         return false;
     }
@@ -547,7 +547,7 @@ bool ResourceManager::LoadFile(const char* path, bool newWorld)
 {
     ape::file::File* file = ape::file::OpenFile(path, "rb");
     if (!file) {
-        plat::Log(plat::LogLevel::Error, "Physics data \"%s\": the file does not open", path);
+        plat::Log(plat::LogLevel::Error, "Physics data \"%s\": the file does not open\n", path);
         return false;
     }
     const uint32_t size = uint32_t(file->GetSize());
@@ -566,13 +566,13 @@ bool ResourceManager::LoadFile(const char* path, bool newWorld)
     file->Close();
     std::string fault = numRead < bytes.size() ? "the file ends too early" : hk::findPackfileFault(bytes.data(), numRead);
     if (!fault.empty()) {
-        plat::Log(plat::LogLevel::Error, "Physics data \"%s\": %s", path, fault.c_str());
+        plat::Log(plat::LogLevel::Error, "Physics data \"%s\": %s\n", path, fault.c_str());
         return false;
     }
     BytesReader stream(bytes);
     void* const resource = anim::HkLoadResource(&stream);
     if (!resource) {
-        plat::Log(plat::LogLevel::Error, "Physics data \"%s\": no packfile of the console's kind", path);
+        plat::Log(plat::LogLevel::Error, "Physics data \"%s\": no packfile of the console's kind\n", path);
         return false;
     }
     if (AddResource(path, resource, size, newWorld))

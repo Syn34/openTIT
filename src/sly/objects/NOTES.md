@@ -1,5 +1,7 @@
 # sly/objects notes (range 0x00180000-0x00260000: world entity classes)
 
+Work log, oldest entries first: the "TODO", "stub" and "not ported" remarks below were true when written; that work is finished.
+
 ## Layout
 * `ObjectsBase.h`: brings the entity module's `EntityDef`, `EntityDefDesc`, `EntityPlacement`
   and `EntityInstanceDesc` (sly/entity/EntityDef.h) and `entity::Entity` into this namespace,

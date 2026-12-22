@@ -93,9 +93,9 @@ constexpr uint32_t kButton_Bomb = 0x200u;
 constexpr uint8_t kGameSub_3 = 3, kGameSub_5 = 5, kGameSub_6 = 6;
 
 // Animation events of the ship's controller go to its OnAnimEvent.
-void ForwardAnimEvent(uint32_t event, bool fromAnnotation, void* entity)
+void ForwardAnimEvent(const char* event, bool fromAnnotation, void* entity)
 {
-    EntityAnimEventListener(reinterpret_cast<const char*>(uintptr_t(event)), fromAnnotation, entity);
+    EntityAnimEventListener(event, fromAnnotation, entity);
 }
 
 // Stick values form a square; scaled by max(|cos|, |sin|) of their angle

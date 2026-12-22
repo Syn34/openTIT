@@ -89,8 +89,8 @@ private:
     Shape BuildBvCompressedMesh(const View& shape);
     Shape BuildStaticCompound(const View& shape);
     Shape BuildHeightField(const View& field, float radius);
-    // The triangles and hulls a container hands out, up to `endKey`.
-    Shape Collect(const hk::ShapeContainer& container, uint32_t endKey = 0xFFFFFFFFu);
+    // The triangles and hulls a container hands out for these keys.
+    Shape Collect(const hk::ShapeContainer& container, const std::vector<uint32_t>& keys);
 
     // PhysicsPackfileConstraints.cpp
     struct JointData {

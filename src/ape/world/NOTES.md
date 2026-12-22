@@ -1,5 +1,7 @@
 # ape/world notes (world object layer, range 0x00578000-0x005B0000)
 
+Work log, oldest entries first: the "TODO", "stub" and "not ported" remarks below were true when written; that work is finished.
+
 ## Layout
 * `ApeBase.h/.cpp`: shared base of definitions and instances (console vtable 0x00B242B8):
   16-bit reference count, 6-bit type, unique id (counter 0x01164CD0), tag block pointer.

@@ -37,6 +37,8 @@ class BvpFighter;
 // 0x00B20338, 0x1E0 bytes): the Bentley vs Penelope minigame.
 class BvpBattle : public Minigame {
 public:
+    // Penelope is beaten down: the hockey fight phase starts.
+    void StartHockeyFight();
     // Number of camera parameters blended between the default and the
     // super attack camera.
     static constexpr int kCameraParamCount = 9;
@@ -257,7 +259,6 @@ public:
     // Slot 9 (0x003AECB0).
     bool OnMessage(const Message& message) override;
 
-    void StartChase();
     // Slot 10.
     void Start() override;
     // Slot 11.

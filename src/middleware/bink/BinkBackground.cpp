@@ -254,7 +254,7 @@ void MixSound(Bink* bink) {
         if (out && !bink->paused) {
             const uint32_t ch = t.decoder->Channels() ? t.decoder->Channels() : 1;
             out->Submit(bink, t.id, t.pending.data(), t.pending.size() / ch, ch, t.decoder->SampleRate(),
-                        t.volume, t.speakerLevels);
+                        t.volume, t.speakersSet ? t.speakerLevels : nullptr);
         }
         if (out || !bink->paused)
             t.pending.clear();
