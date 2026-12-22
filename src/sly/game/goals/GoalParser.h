@@ -38,7 +38,7 @@ Goal* ParseGoal(SlyGame* game, Job* job, ape::xml::XmlElement* xml, int32_t inde
 // Frees what ParseGoal allocated in a description.
 void ReleaseGoalDesc(GoalDesc& desc);
 
-// Factories of goal classes that are not ported yet (TODO stubs).
+// Factories of the group and other special goal classes.
 // "GoalSet": a group whose children are the goal elements below it (0x00321EC8).
 Goal* CreateGoalSet(ape::xml::XmlElement* xml, const GoalDesc* desc);
 

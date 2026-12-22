@@ -1,5 +1,6 @@
 // openTIT - Return-treasure microgame.
 #include "sly/gameplay/ReturnTreasure.h"
+#include "sly/entity/PropEntities.h"
 #include "agl/AglColors.h"
 #include "sly/components/RadarComponent.h"
 
@@ -43,15 +44,17 @@ void SetTargetingCarryFlag(entity::EntityComponent* targeting, bool on)
     if (targeting)
         static_cast<components::RadarComponent*>(targeting)->RequestRefresh(on);
 }
-// TODO: targeting component +0x921 bit 4 (set when the treasure is lost).
+// The radar brings its job text up again when the treasure is lost.
 void SetTargetingLostFlag(entity::EntityComponent* targeting)
 {
-    (void)targeting;
+    if (targeting)
+        static_cast<components::RadarComponent*>(targeting)->jobTextPending = true;
 }
-// TODO: the treasure entity's "returned" bit (+0x250 bit 30).
+// The treasure entity's "returned" bit.
 void MarkTreasureReturned(entity::Entity* treasure)
 {
-    (void)treasure;
+    constexpr uint32_t kLinked_Returned = 1u << 30;
+    static_cast<entity::TargetableCLinked*>(treasure)->linkedFlags |= kLinked_Returned;
 }
 
 bool HudShown(const hud::HudObject* element)
@@ -114,19 +117,28 @@ constexpr uint32_t kHud_Timer = 0x04C20F25u;          // "Timer" (0x00F64CD0)
 constexpr uint32_t kState_Grabbed = 0xDED3F9A7u;      // NOTE: treasure script state, name not recovered
 constexpr uint32_t kState_Started = 0x21D1472Fu;      // NOTE: name not recovered
 
-// The treasure remembers who took it (+0x234 of the treasure entity).
-// TODO: the treasure class's field is not modelled.
+// The treasure remembers who took it (a counted reference), unless it already
+// has someone.
 void TreasureSetThief(entity::Entity* treasure, entity::Entity* thief)
 {
-    (void)treasure;
-    (void)thief;
+    auto* item = static_cast<entity::TargetableCLinked*>(treasure);
+    if (item->linked)
+        return;
+    item->linked = thief;
+    ++thief->interactionCount;
 }
-// Treasure virtual slot 99 with (10, 0) and slot 23 with (1, -1); the
-// interaction component's flag 0x200000 (+0x7C) and mode 3 (0x00266E6C).
-// TODO: these entity slots and the interaction component call are not ported.
+// It goes to the "carried" target state, stops colliding and cannot be
+// interacted with.
 void TreasureEnterCarried(entity::Entity* treasure)
 {
-    (void)treasure;
+    constexpr int32_t kTargetState_Carried = 10;
+    constexpr uint32_t kInteract_Bit21 = 1u << 21;   // NOTE: meaning unknown
+    static_cast<entity::TargetableCLinked*>(treasure)->SetTargetState(kTargetState_Carried, 0);
+    if (auto* interaction = static_cast<entity::InteractionComponent*>(entity::EntityInteraction(treasure))) {
+        interaction->interactFlags |= kInteract_Bit21;
+        interaction->SetState(entity::InteractionComponent::kState_Disabled);
+    }
+    treasure->SetFlag80(true, -1);
 }
 
 // `frame` seen from `reference` (both rigid): rotation rows and position in

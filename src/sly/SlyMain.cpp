@@ -17,6 +17,7 @@
 #include "platform/Platform.h"
 #include "sly/levels/ai/AIController.h"
 
+#include <csignal>
 #include <cstdint>
 #include <cstring>
 
@@ -169,6 +170,27 @@ void ServeFrameCapture()
     }
 }
 
+// PC: Ctrl+C or a termination signal is the system asking the game to exit.
+// The handler only notes it; a tick hands it on as the system event.
+volatile std::sig_atomic_t g_quitSignal = 0;
+void OnQuitSignal(int signal)
+{
+    g_quitSignal = 1;
+    std::signal(signal, SIG_DFL);   // a second one ends the process at once
+}
+void InstallQuitSignals()
+{
+    std::signal(SIGINT, OnQuitSignal);
+    std::signal(SIGTERM, OnQuitSignal);
+}
+void ForwardQuitSignal()
+{
+    if (g_quitSignal == 0)
+        return;
+    g_quitSignal = 0;
+    plat::PostSystemEvent(plat::kSystemEvent_RequestExitGame);
+}
+
 [[noreturn]] void ShutdownAndExit()
 {
     AppShutdown(g_app);
@@ -318,6 +340,7 @@ int SlyMain(int argc, char** argv)
     if (g_app.field_0B)
         agl::GetOutlineSystem().enabled = false;
 
+    InstallQuitSignals();
     ape::PreGameInitHook();
     LoadingScreenStart(true);
     if (!PollSystemState())
@@ -339,6 +362,7 @@ int SlyMain(int argc, char** argv)
         if (g_loadingScreenRequest)
             LoadingScreenStart(false);
         g_loadingScreenRequest = false;
+        ForwardQuitSignal();
 
         bool overlapped = false;
         if (!s_firstFrameDone || g_tickWithoutRenderOverlap) {

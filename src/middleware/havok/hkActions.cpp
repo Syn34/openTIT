@@ -24,10 +24,11 @@ void release(ReferencedObject*& object)
 template <class T>
 void Action::freeAction(T* action)
 {
-    const int size = action->m_memSizeAndFlags;
-    action->~T();
-    MemoryRouter::getInstance().heap().blockFree(action, size);
+    delete action;
 }
+
+void* Action::operator new(std::size_t size) { return MemoryRouter::getInstance().heap().blockAlloc(int(size)); }
+void Action::operator delete(void* p, std::size_t size) { MemoryRouter::getInstance().heap().blockFree(p, int(size)); }
 
 // @func 0x0090000C hkpAction::~hkpAction (deleting)
 void Action::destroyAndFree(Action* action) { freeAction(action); }
@@ -382,6 +383,30 @@ SpringAction* SpringAction::clone(const std::vector<ReferencedObject*>& newEntit
         copy->m_onCompression = m_onCompression;
         copy->m_onExtension = m_onExtension;
     }
+    return copy;
+}
+
+namespace {
+template <class T>
+Action* cloneBinaryMapped(const T& source, const ActionCloneMap& map)
+{
+    T* copy = source.clone({map.entity(source.m_entityA), map.entity(source.m_entityB)}, {});
+    if (copy)
+        copy->setBodies(map.body(source.m_bodyA), map.body(source.m_bodyB));
+    return copy;
+}
+} // namespace
+
+Action* AngularDashpotAction::cloneMapped(const ActionCloneMap& map) const { return cloneBinaryMapped(*this, map); }
+Action* DashpotAction::cloneMapped(const ActionCloneMap& map) const { return cloneBinaryMapped(*this, map); }
+Action* SpringAction::cloneMapped(const ActionCloneMap& map) const { return cloneBinaryMapped(*this, map); }
+Action* ReorientAction::cloneMapped(const ActionCloneMap& map) const { return clone({map.body(m_body)}, {}); }
+Action* MotorAction::cloneMapped(const ActionCloneMap& map) const { return clone({map.body(m_body)}, {}); }
+Action* MouseSpringAction::cloneMapped(const ActionCloneMap& map) const
+{
+    MouseSpringAction* copy = clone({map.entity(m_entity)}, {});
+    if (copy)
+        copy->setBody(map.body(m_body));
     return copy;
 }
 

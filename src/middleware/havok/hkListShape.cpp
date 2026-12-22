@@ -36,6 +36,25 @@ Transform identityTransform()
 
 } // namespace
 
+// @func 0x008947A0 hkpListShape::hkpListShape
+ListShape::ListShape(const Shape* const* shapes, int numShapes)
+    : ShapeCollection(8, CollectionType::List)   // hkcdShapeType LIST
+{
+    Aabb total = emptyAabb();
+    for (int i = 0; i < numShapes; ++i) {
+        ChildInfo child;
+        child.shape = shapes[i];
+        if (child.shape) {
+            Aabb box;
+            child.shape->getAabb(identityTransform(), 0.0f, box);
+            includeAabb(total, box);
+        }
+        m_childInfo.pushBack(child);
+    }
+    m_aabbHalfExtents = (total.max - total.min) * 0.5f;
+    m_aabbCenter = (total.max + total.min) * 0.5f;
+}
+
 bool ListShape::isChildEnabled(int index) const
 {
     if (index >= kMaxDisableableChildren)

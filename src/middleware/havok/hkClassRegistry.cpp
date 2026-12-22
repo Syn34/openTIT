@@ -706,6 +706,7 @@ const Class hkaDefaultAnimatedReferenceFrameClass = simpleClass("hkaDefaultAnima
 // @func 0x00A3B01C _GLOBAL__I_hkaInterleavedUncompressedAnimation (static init: hkaInterleavedUncompressedAnimationClass)
 const Class hkaInterleavedUncompressedAnimationClass = simpleClass("hkaInterleavedUncompressedAnimation", &hkaAnimationClass, 64);
 
+// @func 0x00A3B50C hkaQuantizedAnimation static initialiser body (follows its loading constructor)
 // @func 0x00A3B6C8 _GLOBAL__I_hkaQuantizedAnimationTrackCompressionParams (static init: hkaQuantizedAnimationTrackCompressionParamsClass, hkaQuantizedAnimationClass)
 const Class hkaQuantizedAnimationTrackCompressionParamsClass = simpleClass("hkaQuantizedAnimationTrackCompressionParams", nullptr, 16);
 const Class hkaQuantizedAnimationClass = simpleClass("hkaQuantizedAnimation", &hkaAnimationClass, 60);
@@ -715,6 +716,7 @@ const Class hkaSkeletonMapperDataSimpleMappingClass = simpleClass("hkaSkeletonMa
 const Class hkaSkeletonMapperDataChainMappingClass = simpleClass("hkaSkeletonMapperDataChainMapping", nullptr, 112);
 const Class hkaSkeletonMapperDataClass = simpleClass("hkaSkeletonMapperData", nullptr, 112);
 
+// @func 0x00A3C464 hkaSplineCompressedAnimation static initialiser body (follows its loading constructor)
 // @func 0x00A3C6B8 _GLOBAL__I_hkaSplineCompressedAnimationTrackCompressionParams (static init: hkaSplineCompressedAnimationTrackCompressionParamsClass, hkaSplineCompressedAnimationAnimationCompressionParamsClass, hkaSplineCompressedAnimationClass)
 const Class hkaSplineCompressedAnimationTrackCompressionParamsClass = simpleClass("hkaSplineCompressedAnimationTrackCompressionParams", nullptr, 28);
 const Class hkaSplineCompressedAnimationAnimationCompressionParamsClass = simpleClass("hkaSplineCompressedAnimationAnimationCompressionParams", nullptr, 4);

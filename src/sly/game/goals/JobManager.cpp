@@ -142,8 +142,9 @@ uint8_t& ProfilePendingCount(uint8_t profile)
 }
 uint8_t* ProfileNotifyPair(uint8_t profile)
 {
-    static uint8_t pairs[8][2] = {};
-    return pairs[profile & 7];
+    static uint8_t none[2] = {};
+    const size_t at = 1 + size_t(profile) * 2;
+    return g_game && at + 1 < sizeof(g_game->pendingCounts) ? &g_game->pendingCounts[at] : none;
 }
 void GameWorldReloadLevel() { sly::RequestLevelRestart(); }
 void GameWorldSetActivePlayer(uint8_t player)

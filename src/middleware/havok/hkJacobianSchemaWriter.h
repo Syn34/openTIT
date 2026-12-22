@@ -15,6 +15,10 @@
 
 #include "middleware/havok/hkMath.h"
 
+namespace hk {
+class ConstraintMotor;
+}
+
 namespace hk::solver {
 
 // The part of an hkpMotion the jacobian builders read.
@@ -26,10 +30,11 @@ struct SchemaMotion {
 
 // hkpConstraintQueryIn: the step values and the two bodies' motions.
 struct SchemaBuildInfo {
-    float deltaTime = 0.0f;          // +0x10 sub-step length
-    // NOTE: role inferred from use: scales position errors of the angular limit and
-    // spring rows into velocities (an inverse step length).
-    float errorFactor = 0.0f;        // +0x20
+    float subStepDeltaTime = 0.0f;   // +0x00
+    float deltaTime = 0.0f;          // +0x10 length of one solver iteration (micro step)
+    float errorFactor = 0.0f;        // +0x20 the inverse of deltaTime: position error -> velocity
+    float frameDeltaTime = 0.0f;     // +0x30 the whole step
+    float frameInvDeltaTime = 0.0f;  // +0x40
     float rhsFactor = 0.0f;          // +0x80 tau / dt: position error -> velocity
     float virtMassFactor = 1.0f;     // +0x90 softening of the effective mass
     const SchemaMotion* bodyA = nullptr;   // +0xB0
@@ -45,10 +50,11 @@ enum class SchemaType : std::uint8_t {
     LinearLimit1D = 8,      // linear row with a min/max position limit, 0x40
     LinearFriction1D = 9,   // linear row with a target speed and a max impulse, 0x40
     Angular1D = 12,         // one angular row (hkp2AngJacobian), 0x20
-    LinearBounded1D = 10,   // NOTE: name inferred: linear row with min/max terms, 0x50
-    AngularSpring1D = 13,   // NOTE: name inferred: angular row with soft (spring) terms, 0x30
+    LinearSoft1D = 7,       // linear row with its own tau and damping, 0x40
+    LinearMotor1D = 10,     // linear row driven by a motor, 0x50
+    AngularLimit1D = 13,    // angular row with a min/max angle limit, 0x30
     AngularFriction1D = 14, // angular row with a max impulse and the row's index, 0x30
-    AngularLimit1D = 15,    // angular row with min/max terms, 0x40
+    AngularMotor1D = 15,    // angular row driven by a motor, 0x40
     VectorPair = 0x1B,      // NOTE: role inferred: two vectors handed to the solver, 0x20
     VectorAndIndex = 0x1C,  // NOTE: role inferred: a vector and an index, 0x20
     MatrixPair = 0x1D,      // NOTE: role inferred: two 3x3 frames (one per body), 0x60
@@ -116,6 +122,43 @@ private:
 void buildLinearJacobian(const Vector4& pivot, const Vector4& direction, float rhs, const SchemaBuildInfo& info,
                          LinearJacobian& jacobian);
 
+// The same without softening (the inverse of the true effective mass goes to angularA.w and
+// is returned); the rhs is left for the caller.
+float buildLinearJacobianWithEffectiveMass(const Vector4& direction, const Vector4& pivot, const SchemaBuildInfo& info,
+                                           LinearJacobian& jacobian);
+
+// The three rows of a ball socket, along the world axes: they pull `pivotB` (on body B) onto
+// `pivotA` (on body A).
+void buildBallSocketJacobian(const Vector4& pivotA, const Vector4& pivotB, const SchemaBuildInfo& info,
+                             LinearJacobian (&jacobians)[3]);
+// The same for chains, which must not be torn at by a big error: once the pivots are further
+// apart than `maxErrorDistance`, both are moved towards their bodies' centres of mass (the
+// lever arms shrink) and the velocity targets are reduced, by the fourth root of the excess.
+void buildLimitedBallSocketJacobian(const Vector4& pivotA, const Vector4& pivotB, float maxErrorDistance,
+                                    const SchemaBuildInfo& info, LinearJacobian (&jacobians)[3]);
+
+// hkpLinSoftConstraintAtom: one linear row (separation of pivotB from pivotA along the
+// direction) with its own tau and damping.
+struct LinearSoftParams {
+    Vector4 pivotA;
+    Vector4 pivotB;
+    Vector4 direction;
+    float tau = 0.0f;       // +0x30
+    float damping = 0.0f;   // +0x40
+};
+struct LinearSoftRecord {
+    LinearJacobian jacobian;
+    float tau = 0.0f;
+    float damping = 0.0f;
+};
+void writeLinearSoftSchema(const LinearSoftParams& params, const SchemaBuildInfo& info, SchemaStream& stream);
+
+// The angle by which B's plane axis is turned about the common twist axis against A's, for a
+// joint whose twist axes nearly line up. The twist axis used (the mean of the two, or B's when
+// they point against each other) goes to `axisOut`.
+float calcRelativeAngle(const Vector4& twistAxisA, const Vector4& twistAxisB, const Vector4& planeAxisA,
+                        const Vector4& planeAxisB, Vector4& axisOut);
+
 // One linear row whose rhs is the separation of `pivotB` from `pivotA` along the
 // direction, times the info's rhs factor.
 void writeLinearSchema(const Vector4& pivotA, const Vector4& pivotB, const Vector4& direction,
@@ -141,40 +184,53 @@ void writeAngularSchema(const Vector4& errorA, const Vector4& axis, const Vector
 // (0x00A88DB8)
 float buildAngularJacobian(const Vector4& axis, const SchemaBuildInfo& info, AngularJacobian& jacobian);
 
-// hkpAngLimitSchema-style record: the jacobian, then the min and max terms scaled by
-// the step length and three solver values carried over as they are.
-// NOTE: field roles past min/max are not identified.
-struct AngularLimitParams {
-    float error = 0.0f;      // +0x00 scaled by errorFactor into the rhs
-    float value10 = 0.0f;    // +0x10
-    float minimum = 0.0f;    // +0x20
-    float maximum = 0.0f;    // +0x30
-    float value40 = 0.0f;    // +0x40
-    float value50 = 0.0f;    // +0x50
+// hkpMotorSolverParams: what a motor asks of its row (convertMotorToSolverParams).
+struct MotorSolverParams {
+    float error = 0.0f;           // +0x00 position error, scaled by errorFactor into the rhs
+    float targetVelocity = 0.0f;  // +0x10
+    float maxForce = 0.0f;        // +0x20
+    float minForce = 0.0f;        // +0x30
+    float tau = 0.0f;             // +0x40
+    float damping = 0.0f;         // +0x50
 };
-struct AngularLimitRecord {
+struct AngularMotorRecord {
     AngularJacobian jacobian;
-    float minimum = 0.0f;
-    float maximum = 0.0f;
-    float value10 = 0.0f;
-    float value40 = 0.0f;
-    float value50 = 0.0f;
+    float maxImpulse = 0.0f;
+    float minImpulse = 0.0f;
+    float targetVelocity = 0.0f;
+    float tau = 0.0f;
+    float damping = 0.0f;
 };
-// Completes `jacobian` (already built for the limit axis) into an angular limit record.
-void writeAngularLimitSchema(const AngularLimitParams& params, const SchemaBuildInfo& info,
+// Completes `jacobian` (already built for the motor's axis) into an angular motor record.
+void writeAngularMotorSchema(const MotorSolverParams& params, const SchemaBuildInfo& info,
                              const AngularJacobian& jacobian, SchemaStream& stream);
 
-// The linear counterpart of the angular limit record (same parameter block).
-struct LinearBoundedRecord {
+// The linear counterpart of the angular motor record.
+struct LinearMotorRecord {
     LinearJacobian jacobian;
-    float minimum = 0.0f;
-    float maximum = 0.0f;
-    float value10 = 0.0f;
-    float value40 = 0.0f;
-    float value50 = 0.0f;
+    float maxImpulse = 0.0f;
+    float minImpulse = 0.0f;
+    float targetVelocity = 0.0f;
+    float tau = 0.0f;
+    float damping = 0.0f;
 };
-void writeLinearBoundedSchema(const AngularLimitParams& params, const SchemaBuildInfo& info,
-                              const LinearJacobian& jacobian, SchemaStream& stream);
+void writeLinearMotorSchema(const MotorSolverParams& params, const SchemaBuildInfo& info,
+                            const LinearJacobian& jacobian, SchemaStream& stream);
+
+// What a motor is converted from.
+struct MotorSolverInput {
+    float effectiveMass = 1.0f;       // +0x00 of the row, without softening
+    // From the step info:
+    float subStepDeltaTime = 0.0f;    // spring constants act over it
+    float frameDeltaTime = 0.0f;      // the target may be approached by a frame's recovery
+    float frameInvDeltaTime = 0.0f;
+    float previousError = 0.0f;       // +0x24 what the last step left to recover
+    float deltaTarget = 0.0f;         // +0x30 how far the target moved since the last step
+    float positionError = 0.0f;       // +0x40 how far the row is from its target
+};
+// hkpConstraintMotor to solver terms, by the kind of motor (position, velocity,
+// spring-damper). Callback motors fill the terms in themselves; other kinds leave `out` alone.
+void convertMotorToSolverParams(const ConstraintMotor& motor, const MotorSolverInput& input, MotorSolverParams& out);
 
 // Angular friction about each of `numAxes` axes: per axis the jacobian, rhs from that
 // axis' target (scaled by the rhs factor), the shared max impulse (max torque over the
@@ -187,17 +243,16 @@ struct AngularFrictionRecord {
 void writeAngularFrictionSchemas(const Vector4* axes, const float* targetVelocities, int numAxes,
                                  float maxFrictionTorque, const SchemaBuildInfo& info, SchemaStream& stream);
 
-// An angular row with spring terms: `softness` replaces the virtual mass factor and the
-// three error terms are turned into velocities by -errorFactor (the first two also
-// scaled by the softness).
-struct AngularSpringRecord {
+// An angular row that keeps the angle between two limits: `tauFactor` replaces the virtual
+// mass factor and scales the limits' velocity targets.
+struct AngularLimitRecord {
     AngularJacobian jacobian;
-    float term0 = 0.0f;
-    float term1 = 0.0f;
-    float softness = 0.0f;
+    float minimum = 0.0f;
+    float maximum = 0.0f;
+    float tauFactor = 0.0f;
 };
-void writeAngularSpringSchema(const Vector4& axis, float error0, float error1, float error2, float softness,
-                              const SchemaBuildInfo& info, SchemaStream& stream);
+void writeAngularLimitSchema(const Vector4& axis, float minAngle, float maxAngle, float currentAngle, float tauFactor,
+                             const SchemaBuildInfo& info, SchemaStream& stream);
 
 // The record that opens a constraint's schemas: which bodies it joins, how many solver
 // results it writes and where they go.

@@ -245,6 +245,19 @@ void Body::ReplaceShape(const Shape& shape)
     Activate();
 }
 
+// NOTE: the console stores the result in the motion whenever the shape or the centre of mass
+// changes; here it is worked out when asked for.
+// @func 0x0091DFF0 hkpRigidBody::updateCachedShapeInfo
+float Body::ObjectRadius() const
+{
+    const ape::Aabb box = m_shape.LocalBounds();
+    const ape::Vec3 com = LocalCenterOfMass();
+    const auto distance = [&com](const ape::Vec3& corner) {
+        return std::hypot(corner.x - com.x, corner.y - com.y, corner.z - com.z);
+    };
+    return std::max(distance(box.min), distance(box.max));
+}
+
 // @func 0x0091D470 hkpRigidBody::setMotionType
 void Body::SetMotionType(MotionType type)
 {

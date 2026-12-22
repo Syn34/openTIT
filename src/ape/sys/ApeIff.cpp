@@ -1,5 +1,6 @@
 // openTIT - IFF chunk handler registry and chunk reader helpers.
 #include "ape/sys/ApeIff.h"
+#include "ape/sys/ApeFrameClock.h"
 
 #include "ape/file/ApeFile.h"
 #include "platform/Platform.h"
@@ -25,8 +26,6 @@ ApeTArray<void*>* s_objectList = nullptr;
 void* s_objectSlots[2] = {};
 
 UnknownChunkHandler s_unknownChunkHandler = nullptr;
-void (*s_topLevelHook)(void*) = nullptr;
-void* s_topLevelHookArg = nullptr;
 
 uint32_t LE32(const uint8_t* b)
 {
@@ -68,12 +67,6 @@ bool g_iffReaderFlag = false;
 void SetUnknownChunkHandler(UnknownChunkHandler handler)
 {
     s_unknownChunkHandler = handler;
-}
-
-void SetTopLevelChunkHook(void (*hook)(void* arg), void* arg)
-{
-    s_topLevelHook = hook;
-    s_topLevelHookArg = arg;
 }
 
 // --- reader -------------------------------------------------------------------------
@@ -161,8 +154,8 @@ bool IffReader::ParseChunks(void* arg)
         const uint32_t end = done.start + done.size;
         if (stack->top >= 0)
             --stack->top;
-        if (stack->top == 0 && s_topLevelHook)
-            s_topLevelHook(s_topLevelHookArg);
+        if (stack->top == 0)
+            RunFrameClockProgress();   // a loading screen may be up
         file->Seek(end, file::kSeek_Set);
         bytesRead = end;
     } while (GetChunkRemaining() != 0);

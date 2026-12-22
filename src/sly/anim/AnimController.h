@@ -203,7 +203,7 @@ public:
     // 0x0034BDEC: controller for `object`, registered in the global list and
     // given the next update phase.
     explicit AnimController(ape::world::ApeObj* object);
-    // 0x0034BF9C (TODO): releases the rig, the poses, the layers and the
+    // 0x0034BF9C: releases the rig, the poses, the layers and the
     // per-bone objects and leaves the global list.
     virtual ~AnimController();
 
@@ -213,7 +213,7 @@ public:
     // 0x0035133C: creates a layer for `anim`, binds it to the rig and
     // appends it to the layer list.
     AnimLayer* AddLayer(uint32_t anim);
-    // 0x0034F690 (TODO): binds the controller to a skeleton (bone objects,
+    // 0x0034F690: binds the controller to a skeleton (bone objects,
     // per-bone buffers, its own animated skeleton and pose).
     void BindSkeleton(const HkaSkeleton* bones, bool force);
     // 0x00350764: binds the controller (and with `layersToo` every layer)

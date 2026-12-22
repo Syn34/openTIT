@@ -681,6 +681,18 @@ struct FootstepAnalysisInfoContainerImage {
     ObjectHeader header;
     Array<OptionalRef> previewInfo;   // +0x08
 };
+// hkIndexedTransformSet: matrices, inverses, bone order, bone names and index mappings.
+struct MeshBoneIndexMappingImage {
+    Array<std::int16_t> mapping;
+};
+struct IndexedTransformSetImage {
+    ObjectHeader header;
+    Array<Record<0x40>> matrices;                      // +0x08
+    Array<Record<0x40>> inverseMatrices;               // +0x14
+    Array<std::int16_t> matricesOrder;                 // +0x20
+    Array<StringPtr> matricesNames;                    // +0x2C
+    Array<MeshBoneIndexMappingImage> indexMappings;    // +0x38
+};
 // hkMemoryMeshBody: transform, transform set, shape, vertex buffers and name; the
 // destructor body drops the vertex buffers first.
 struct MemoryMeshBodyImage {
@@ -720,6 +732,10 @@ void destroyAndFreeFootstepAnalysisInfoContainer(void* obj)
 {
     destroyAndFreeImage<FootstepAnalysisInfoContainerImage>(obj);
 }
+// @func 0x00A077B8 hkIndexedTransformSet::~hkIndexedTransformSet
+void destroyIndexedTransformSet(void* obj) { destroyImage<IndexedTransformSetImage>(obj); }
+// @func 0x00A07AA8 hkIndexedTransformSet::~hkIndexedTransformSet (deleting)
+void destroyAndFreeIndexedTransformSet(void* obj) { destroyAndFreeImage<IndexedTransformSetImage>(obj); }
 // @func 0x00A08200 hkMemoryMeshBody::~hkMemoryMeshBody
 void destroyMemoryMeshBody(void* obj) { destroyImage<MemoryMeshBodyImage>(obj); }
 // @func 0x00A08080 hkMemoryMeshBody::~hkMemoryMeshBody (deleting)

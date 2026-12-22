@@ -41,6 +41,12 @@ void approxTransformAt(const SweptTransform& swept, float time, Transform& out);
 // taken off (keeps precision for a small offset to a large absolute time).
 void approxTransformAt(const SweptTransform& swept, float time, float deltaTimeAddOn, Transform& out);
 
+// Stops the body where it is at `time` (no earlier than the start of its step): both ends of
+// the step become that pose, and the step has no length. Used for bodies that cannot go on.
+void freezeMotionState(float time, MotionState& state);
+// Ends the body's step at `time` instead: the motion up to there stays the same.
+void backStepMotionState(float time, MotionState& state);
+
 // The poses a body passes through during the step, spaced so that consecutive samples are
 // no more than pi/4 apart in rotation; a box built around each sample's pose and grown by
 // its radius scale (1 / cos of the half-angle it stands for) covers the rotating body.

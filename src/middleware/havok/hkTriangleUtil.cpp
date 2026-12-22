@@ -66,4 +66,29 @@ void calcEdgeLengthInfo(const Vector4* v, EdgeLengthInfo& out)
     out.doubleArea = out.invDoubleArea * normalLengthSq;
 }
 
+// @func 0x008F0EEC hkpCollideTriangleUtil::setupPointTriangleDistanceCache
+void setupPointTriangleCache(const Vector4* vertices, PointTriangleCache& out)
+{
+    const Vector4 p = vertices[0] - vertices[1];
+    const Vector4 q = vertices[2] - vertices[1];
+    const float pp = p.lengthSquared3();
+    const float qq = q.lengthSquared3();
+    const float pq = p.dot3(q);
+    const float invDeterminant = 1.0f / (pp * qq - pq * pq);
+    out.pp = pp * invDeterminant;
+    out.qq = qq * invDeterminant;
+    out.pq = pq * invDeterminant;
+    out.invTriangleNormal = 1.0f / std::sqrt(p.cross(q).lengthSquared3());
+}
+
+Vector4 PointTriangleCache::barycentric(const Vector4& point, const Vector4* vertices) const
+{
+    const Vector4 r = point - vertices[1];
+    const float pr = (vertices[0] - vertices[1]).dot3(r);
+    const float qr = (vertices[2] - vertices[1]).dot3(r);
+    const float u = qq * pr - pq * qr;
+    const float v = pp * qr - pq * pr;
+    return {u, 1.0f - u - v, v, 0.0f};
+}
+
 } // namespace hk::TriangleUtil

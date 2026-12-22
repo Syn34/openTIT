@@ -352,7 +352,7 @@ bool UpdateLogos(SlyGame& game)
         break;
     }
     case 5:
-        if (game.logoIndex == -1) {
+        if (game.logoIndex + 1 < kLogoCount) {
             game.ChangeState(3, 0);
             ++game.logoIndex;
             return false;

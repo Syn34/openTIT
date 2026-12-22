@@ -1050,15 +1050,14 @@ void AdvanceJobViewFrame()
 // @func 0x00548508 StartView
 void StartView(AglRenderTarget* target)
 {
-    AglRenderTarget* view = target->renderCopy;
-    view->BeginRender();
-    RecordJobView(view);
+    target->BeginRender();
+    RecordJobView(target->renderCopy);
 }
 
 // @func 0x00548550 FinishView
 void FinishView(AglRenderTarget* target, void (*done)(AglRenderTarget* target))
 {
-    target->renderCopy->EndRender(done);
+    target->EndRender(done);
     GetOutlineSystem().WaitForDrawJobs();
 }
 

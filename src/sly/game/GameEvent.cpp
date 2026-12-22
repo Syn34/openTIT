@@ -4,15 +4,23 @@
 #include "sly/game/SlyGame.h"
 #include "sly/game/SpawnManager.h"
 #include "sly/game/WorldInterface.h"
+#include "sly/entity/WorldObjectView.h"
 
 namespace sly {
 
-// TODO: the world object layout belongs to the world module. Until it is
-// available these accessors return "no id", which is what the original
-// returns for a null object.
-uint32_t WorldObjectGroupId(const WorldObject* object) { (void)object; return 0; }
-uint32_t WorldObjectId(const WorldObject* object) { (void)object; return 0; }
-uint32_t WorldObjectOwnerId(const WorldObject* object) { (void)object; return 0; }
+// Event sources are entities: the group is the definition's name, the ids are
+// the names of the entity and of the entity it is attached to.
+uint32_t WorldObjectGroupId(const WorldObject* object)
+{
+    const entity::EntityDef* def = AsEntity(object)->def;
+    return def ? def->nameHash : 0;
+}
+uint32_t WorldObjectId(const WorldObject* object) { return AsEntity(object)->nameHash; }
+uint32_t WorldObjectOwnerId(const WorldObject* object)
+{
+    const entity::Entity* parent = AsEntity(object)->attachParent;
+    return parent ? parent->nameHash : 0;
+}
 
 namespace {
 

@@ -910,7 +910,7 @@ public:
     // The front end's Sony logo: its texture, the screen shown (-1 before the
     // first), the alpha it is drawn with and the material that draws it.
     agl::AglTexture* logoTextures[1] = {};      // +0x105C
-    int32_t logoIndex = -1;                     // +0x1060
+    int32_t logoIndex = 0;                      // +0x1060
     uint8_t logoAlpha = 0;                      // +0x1064
     agl::AglMaterial* logoMaterial = nullptr;   // +0x1068
     GamePlayer players[kMaxPlayers];            // +0x1070

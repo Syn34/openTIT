@@ -375,6 +375,21 @@ private:
     const QsTransform& transformOf(std::uint16_t index) const;
 };
 
+// hkpMultiRayShape: a bundle of rays (a wheel's suspension probes) that collides like a shape.
+class MultiRayShape : public Shape {
+public:
+    struct Ray {
+        Vector4 start;
+        Vector4 end;
+    };
+    // The box around all the ray ends. NOTE: neither the tolerance nor the ray penetration
+    // distance goes into it.
+    void getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const override;
+
+    std::vector<Ray> m_rays;               // +0x10
+    float m_rayPenetrationDistance = 0.0f; // +0x1C
+};
+
 // hkpSampledHeightFieldShape, as far as its triangle collection needs it: a grid of
 // m_xRes x m_zRes height samples; sample (x, z) sits at (x, height, z) * m_intToFloatScale.
 class SampledHeightFieldShape : public HeightFieldShape {

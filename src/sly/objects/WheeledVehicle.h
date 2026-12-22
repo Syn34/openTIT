@@ -8,16 +8,6 @@
 // 0x0022F630, parser 0x0022DFD8, constructor 0x0022D44C), entity vtable 0x00B1B740
 // (0x450 bytes) with the contact listener (+0x184, vtable 0x00B1B8F4) and
 // entity listener (+0x188, vtable 0x00B1B91C) interfaces.
-//
-// Ported: destruction and release, the body interface (slots 34-36, 71,
-// 94-99), the reactions to destruction and hits, contact bookkeeping and the
-// controller hand-over, the definition with its bounds, physics templates
-// and Spawn, the vehicle kit set-up (VehicleKit.h, 0x002331C0/0x00232F00 and
-// the component helpers), wheels, effects, scripts, controllers and the
-// trigger proxy, PostUpdate 0x0023C168 with its pieces and the driver input
-// 0x00236348, the constructor 0x00233728. TODO: Update 0x00238F78 (phantom and world-lock work), the wheel
-// visuals 0x002371F8, the transform reset 0x002300D0 and the game's kit
-// component overrides (0x0023D800, 0x0023DF90, 0x0023E0F0).
 #pragma once
 
 #include "ape/math/ApeMath.h"

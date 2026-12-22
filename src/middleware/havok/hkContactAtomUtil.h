@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "middleware/havok/hkConstraintAtoms.h"
 #include "middleware/havok/hkReferencedObject.h"
 
 namespace hk {
@@ -34,6 +35,18 @@ struct SimpleContactConstraintAtom {
     std::uint8_t contactPointPropertiesStriding = 0; // +0x0A
     std::uint16_t maxNumContactPoints = 0;       // +0x0C
     SimpleContactConstraintDataInfo info;        // +0x10
+
+    // The points follow the header, then one properties record per reserved point.
+    static constexpr int kHeaderSize = 0x30;
+    static constexpr int kContactPointSize = 0x20;
+    std::uint8_t* contactPoint(int index) { return bytes() + kHeaderSize + index * kContactPointSize; }
+    std::uint8_t* properties(int index)
+    {
+        return contactPoint(numReservedContactPoints) + index * contactPointPropertiesStriding;
+    }
+
+private:
+    std::uint8_t* bytes() { return reinterpret_cast<std::uint8_t*>(this); }
 };
 
 namespace SimpleContactConstraintAtomUtil {
@@ -42,6 +55,14 @@ namespace SimpleContactConstraintAtomUtil {
 // its size class.
 SimpleContactConstraintAtom* allocateAtom(int numReservedContactPoints, int numUserDatasA,
                                           int numUserDatasB, int maxNumContactPoints);
+// Moves the atom to one with half the room when that still holds its points and
+// `numExtraPoints` more. Returns the atom to use from now on; `atomReallocated` is set when it
+// is another one.
+SimpleContactConstraintAtom* optimizeSize(SimpleContactConstraintAtom* atom, int numExtraPoints,
+                                          bool& atomReallocated);
+// Adds a point (its properties zero, its position not set) at the end, moving the atom to one
+// with twice the room when it is full. Same results as above.
+SimpleContactConstraintAtom* expandOne(SimpleContactConstraintAtom* atom, bool& atomReallocated);
 } // namespace SimpleContactConstraintAtomUtil
 
 // The bodies as the contact data reads them.
@@ -59,7 +80,15 @@ public:
     // Returns the atom block to the heap.
     ~SimpleContactConstraintData();
 
+    // A new contact point of the constraint, with its id; `infoInOut` is what the constraint's
+    // owner has to provide for all its constraints and grows by what the point needs. Fills in
+    // the contact point and its properties, both of which may move with the next change.
+    std::uint16_t allocateContactPoint(atoms::ConstraintInfo& infoInOut, std::uint8_t*& contactPointOut,
+                                       std::uint8_t*& propertiesOut);
+
     std::uintptr_t m_userData = 0;                   // +0x08
+    static constexpr std::uint16_t kFreeId = 0xFF;
+    // Contact point id -> index of the point in the atom, or kFreeId.
     std::vector<std::uint16_t> m_idMgrA;             // +0x0C (inline storage for 8)
     void* m_constraint = nullptr;                    // +0x24
     SimpleContactConstraintAtom* m_atom = nullptr;   // +0x28

@@ -3,6 +3,7 @@
 #pragma once
 #include <deque>
 #include <memory>
+#include <new>
 #include <vector>
 
 #include "middleware/havok/hkMath.h"
@@ -45,6 +46,15 @@ private:
     std::vector<Action*> m_actions;
 };
 
+// Which new object stands for each old one while a whole physics system is cloned; null for
+// objects outside the system.
+class ActionCloneMap {
+public:
+    virtual ~ActionCloneMap() = default;
+    virtual ReferencedObject* entity(ReferencedObject* old) const = 0;
+    virtual sly::physics::Body* body(sly::physics::Body* old) const = 0;
+};
+
 class Action : public ReferencedObject {
 public:
     Action() = default;
@@ -53,9 +63,18 @@ public:
     ~Action() override = default;
     // Deleting destructor: destroys and returns the object's bytes to the heap.
     static void destroyAndFree(Action* action);
+    // Actions live on the Havok heap, whether made with new, by clone() or in place.
+    static void* operator new(std::size_t size);
+    static void* operator new(std::size_t, void* place) { return place; }
+    static void operator delete(void* p, std::size_t size);
+    static void operator delete(void*, void*) {}
 
     // The bodies the action works on (appended to `entitiesOut`).
     virtual void getEntities(std::vector<ReferencedObject*>& entitiesOut) = 0;
+
+    // The clone of this action between the mapped bodies (each kind's clone() below); null for
+    // kinds that cannot be cloned.
+    virtual Action* cloneMapped(const ActionCloneMap&) const { return nullptr; }
 
     void* m_userData = nullptr;   // +0x08
     ActionWorld* m_world = nullptr;   // +0x0C
@@ -110,6 +129,7 @@ public:
     using BinaryAction::BinaryAction;
     ~AngularDashpotAction() override;
     static void destroyAndFree(AngularDashpotAction* action);
+    Action* cloneMapped(const ActionCloneMap& map) const override;
     AngularDashpotAction* clone(const std::vector<ReferencedObject*>& newEntities,
                                 const std::vector<sly::physics::Phantom*>& newPhantoms) const;
 
@@ -131,6 +151,7 @@ public:
     using BinaryAction::BinaryAction;
     ~DashpotAction() override;
     static void destroyAndFree(DashpotAction* action);
+    Action* cloneMapped(const ActionCloneMap& map) const override;
     DashpotAction* clone(const std::vector<ReferencedObject*>& newEntities,
                          const std::vector<sly::physics::Phantom*>& newPhantoms) const;
 
@@ -151,6 +172,7 @@ public:
     using BinaryAction::BinaryAction;
     ~SpringAction() override;
     static void destroyAndFree(SpringAction* action);
+    Action* cloneMapped(const ActionCloneMap& map) const override;
     SpringAction* clone(const std::vector<ReferencedObject*>& newEntities,
                         const std::vector<sly::physics::Phantom*>& newPhantoms) const;
 
@@ -183,6 +205,7 @@ public:
                    float strength, float damping);
     ~ReorientAction() override;
     static void destroyAndFree(ReorientAction* action);
+    Action* cloneMapped(const ActionCloneMap& map) const override;
 
     // hkpAction::applyAction: one step's correcting angular impulse.
     void applyAction(float invDeltaTime);
@@ -210,6 +233,7 @@ public:
     MotorAction(sly::physics::Body* body, const Vector4& axis, float spinRate, float gain);
     ~MotorAction() override;
     static void destroyAndFree(MotorAction* action);
+    Action* cloneMapped(const ActionCloneMap& map) const override;
 
     // hkpAction::applyAction: while active, a torque of gain x (spin rate - current spin
     // about the axis), through the body's inertia, applied over the step.
@@ -237,6 +261,7 @@ public:
     using UnaryAction::UnaryAction;
     ~MouseSpringAction() override;
     static void destroyAndFree(MouseSpringAction* action);
+    Action* cloneMapped(const ActionCloneMap& map) const override;
     // hkpAction::clone: a copy (settings, picked point and callbacks) acting on the
     // single body in `newEntities` (no phantoms allowed); null when the lists do not fit.
     MouseSpringAction* clone(const std::vector<ReferencedObject*>& newEntities,

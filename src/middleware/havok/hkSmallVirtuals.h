@@ -271,13 +271,6 @@ struct hkDataWorldDict {
     void* getTracker();
 };
 
-struct DataObjectHandle {
-    std::uint8_t pad0[0x14];
-    std::uint32_t m_userData;   // +0x14
-
-    static void setUserData(DataObjectHandle** handle, std::uint32_t value);
-};
-
 struct DataSmallEnum16 {
     std::uint16_t value;   // +0x0
 

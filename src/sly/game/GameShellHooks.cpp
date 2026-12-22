@@ -1,5 +1,6 @@
 // openTIT - The game shell's calls into the other modules (see GameShellHooks.h).
 #include "middleware/havok/hkBaseSystem.h"
+#include "ape/sys/ApeFrameClock.h"
 #include "middleware/havok/hkMemorySystem.h"
 #include "sly/LoadingScreen.h"
 #include "sly/components/WheelchairComponent.h"
@@ -68,14 +69,13 @@ void LoadingScreenGuiShow() { LoadingScreenPrepareGui(); }
 agl::AglTextureImage* LoadingScreenGuiResource() { return LoadingScreenGuiImage(); }
 bool AppPollSystemState() { return PollSystemState(); }
 
-namespace {
-void (*g_loadingScreenPump)() = nullptr;   // 0x011DE094 +0x14 (wait callback record)
-} // namespace
-void SetLoadingScreenPump(void (*pump)()) { g_loadingScreenPump = pump; }
-void RunLoadingScreenPump()
+// The frame clock's progress callback: files being opened and chunk files
+// being parsed run it (ape::RunFrameClockProgress).
+void SetLoadingScreenPump(void (*pump)())
 {
-    if (g_loadingScreenPump)
-        g_loadingScreenPump();
+    ape::FrameClock& clock = ape::GetFrameClock();
+    clock.progressArg = reinterpret_cast<void*>(pump);
+    clock.progressCallback = pump ? +[](void* fn) { reinterpret_cast<void (*)()>(fn)(); } : nullptr;
 }
 void PhysicsMemoryGarbageCollect()
 {

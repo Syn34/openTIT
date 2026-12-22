@@ -21,7 +21,7 @@ std::uint32_t ConstrainedEntity::uid() const { return body ? body->uid : 0xFFFFF
 
 ConstrainedEntity* ConstrainedEntity::clone() const
 {
-    auto* copy = ReferencedObject::create<ConstrainedEntity>();
+    auto* copy = new ConstrainedEntity();
     copy->motionType = motionType;
     if (body) {
         copy->body = body->Clone();
@@ -134,7 +134,7 @@ ConstraintInstanceImpl* ConstraintInstanceImpl::clone(ConstrainedEntity* newEnti
         newData = m_data;
         newData->addReference();
     }
-    auto* copy = ReferencedObject::create<ConstraintInstanceImpl>(newEntityA, newEntityB, newData, m_priority);
+    auto* copy = new ConstraintInstanceImpl(newEntityA, newEntityB, newData, m_priority);
     newData->removeReference();   // the instance holds it now
     copy->m_name = m_name;
     return copy;
@@ -252,6 +252,26 @@ void ConstraintChainInstanceAction::getEntities(std::vector<ConstrainedEntity*>&
 void ConstraintChainInstanceAction::entityRemovedCallback(ConstrainedEntity* entity)
 {
     m_constraintInstance->entityRemovedCallback(entity);
+}
+
+// @func 0x0091BEF8 hkpEntity::sortConstraintsSlavesDeterministically
+// @func 0x0091B880 hkAlgorithm::quickSortRecursive<hkpConstraintInstance*> (the sort itself)
+void sortConstraintSlavesDeterministically(const ConstrainedEntity& entity,
+                                           std::vector<ConstraintInstanceImpl*>& slaves)
+{
+    if (!entity.isFixed())
+        return;
+    const auto otherUid = [&entity](const ConstraintInstanceImpl* constraint) {
+        const ConstrainedEntity* other = constraint->m_entities[0] == &entity ? constraint->m_entities[1]
+                                                                             : constraint->m_entities[0];
+        return other ? other->uid() : 0xFFFFFFFFu;
+    };
+    std::sort(slaves.begin(), slaves.end(), [&](const ConstraintInstanceImpl* a, const ConstraintInstanceImpl* b) {
+        return a->m_uid != b->m_uid ? a->m_uid < b->m_uid : otherUid(a) < otherUid(b);
+    });
+    for (std::size_t i = 0; i < slaves.size(); ++i)
+        if (slaves[i]->m_internal)
+            slaves[i]->m_internal->slaveIndex = std::uint16_t(i);
 }
 
 // @func 0x00916240 hkpConstraintCallbackUtil::fireConstraintDeleted

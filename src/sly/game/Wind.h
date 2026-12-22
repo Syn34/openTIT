@@ -201,7 +201,7 @@ struct ThrowCollectibleParams {
 };
 
 void InitThrowCollectibleParams(ThrowCollectibleParams& params);
-// Throws the collectibles of a request (0x004AED50, TODO).
+// Throws the collectibles of a request (0x004AED50).
 void ThrowCollectibles(const ThrowCollectibleParams& params);
 void SetDefaultWindDirection(const ape::Vec3& direction);
 // Current global wind strength (0x010C2478).

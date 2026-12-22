@@ -585,12 +585,46 @@ void RayBundling::bundleRaysInOctant(int octant, int numRays)
     builder.write(*this);
 }
 
+namespace {
+
+// Looks at the shape first when nobody has yet.
+bool mustStayOnPpu(const Collidable& collidable)
+{
+    if (collidable.m_forceCollideOntoPpu == Collidable::kForcePpuShapeUnchecked)
+        updateShapeSizeForSpu(const_cast<Collidable&>(collidable));
+    return collidable.m_forceCollideOntoPpu != 0;
+}
+
+// @func 0x00A86FF0 hkpPairLinearCastJob::setRunsOnSpuOrPpu
+bool pairLinearCastsNeedPpu(const QueryJob& job)
+{
+    const auto* commands = commandsOf<PairLinearCastCommand>(job);
+    return std::any_of(commands, commands + job.numCommands, [](const PairLinearCastCommand& command) {
+        return mustStayOnPpu(*command.collidableA) || mustStayOnPpu(*command.collidableB);
+    });
+}
+
+// @func 0x00A87128 hkpShapeRayCastJob::setRunsOnSpuOrPpu
+bool shapeRayCastsNeedPpu(const QueryJob& job)
+{
+    const auto* commands = commandsOf<ShapeRayCastCommand>(job);
+    return std::any_of(commands, commands + job.numCommands, [](const ShapeRayCastCommand& command) {
+        return std::any_of(command.collidables, command.collidables + command.numCollidables,
+                           [](const Collidable* collidable) { return mustStayOnPpu(*collidable); });
+    });
+}
+
+} // namespace
+
 JobQueueEntry makeEntry(CollisionQuery query, const QueryJob& job)
 {
     JobQueueEntry entry{};
     entry.jobType = kCollisionQueryJobType;
     entry.jobSubType = query;
-    store(entry, job);
+    QueryJob stored = job;
+    if (query == PairLinearCast)
+        stored.ppuOnly = pairLinearCastsNeedPpu(job);
+    store(entry, stored);
     return entry;
 }
 
@@ -599,7 +633,10 @@ JobQueueEntry makeEntry(RayCastQuery query, const QueryJob& job)
     JobQueueEntry entry{};
     entry.jobType = kRayCastQueryJobType;
     entry.jobSubType = query;
-    store(entry, job);
+    QueryJob stored = job;
+    if (query == ShapeRayCast)
+        stored.ppuOnly = shapeRayCastsNeedPpu(job);
+    store(entry, stored);
     return entry;
 }
 

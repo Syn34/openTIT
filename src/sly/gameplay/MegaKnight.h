@@ -7,11 +7,6 @@
 // state switches the script to the state of the same name. When a phase
 // reports it is done the boss picks the next one from the behaviour lists of
 // its definition (MegaKnightBehavior.h).
-//
-// Only part of the boss is ported: the phase framework, the small phase
-// methods, the phase switch and the helpers they use. The big per-frame
-// functions (boss Update 0x0030F798, the phases' updates, the behaviour
-// runner 0x0030E1E0) are TODO.
 #pragma once
 
 #include "sly/entity/ActorEntities.h"
@@ -130,7 +125,7 @@ struct MegaKnightCamera {
     // 0x003055E8: blends the framing values to `def` (the default camera
     // when null) over `ease` seconds, or jumps there when `immediate`.
     void SetCamera(float ease, const MegaKnightCameraDef* def, bool immediate);
-    // 0x00304FD0: advances the blends and updates the mode. TODO.
+    // 0x00304FD0: advances the blends and updates the mode.
     void Update(float dt);
 
     camera::FixedCameraMode* mode = nullptr;            // +0x00
@@ -340,11 +335,11 @@ public:
     void BlendGlowTo(float target);
     // Puts the three ropes back and forgets that they are held.
     void ResetRopes();
-    // 0x0030E1E0: picks the next phase from the behaviour lists. TODO.
+    // 0x0030E1E0: picks the next phase from the behaviour lists.
     uint32_t ChooseNextPhase();
     // 0x00304298: stops the arm marker spawners and releases the marker objects.
     void ClearArmMarkers();
-    // 0x0030EEE0: follows the player (tracking block, arm/rope states). TODO.
+    // 0x0030EEE0: follows the player (tracking block, arm/rope states).
     void UpdateTracking(float dt);
     // 0x003117E0: arm `arm` was destroyed (outer arms count hits and play
     // voice lines; in the second half their physics part leaves the world).
@@ -382,7 +377,7 @@ public:
     // 0x0030FC90: picks the behaviour list for the current half and the
     // number of arms down, from its first action.
     void SelectBehavior();
-    // 0x00309440: hurts and throws the player. TODO.
+    // 0x00309440: hurts and throws the player.
     void HurtPlayer(entity::Entity* source, uint32_t flags, float damage, float dt,
                     const ape::Vec3& direction, float impulse);
     // 0x00311590: the marker object over arm `arm`: the current one is

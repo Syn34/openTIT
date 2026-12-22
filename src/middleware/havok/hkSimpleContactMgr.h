@@ -15,6 +15,13 @@ struct WorldListenerLists;
 class EntityCallbackTarget;
 class ConstraintOwner;
 struct ContactPointProperties;
+struct Collidable;
+struct ProcessCollisionOutput;
+namespace modifiers {
+struct ContactPoint;
+struct BodyInput;
+struct BodyVelocity;
+} // namespace modifiers
 
 class SimpleConstraintContactMgr {
 public:
@@ -41,9 +48,23 @@ public:
     // constraint is being ignored (its first modifier is an ignore-constraint atom).
     bool fireCallbacksForEarliestToi(ToiEvent& toi, float& rotateNormal);
 
+    // hkpContactMgr::processContact: copies the points the agents made for the pair this step
+    // into the contact constraint, telling the contact listeners about all of them first
+    // (unless the entities' callback delay says to skip it).
+    void processContact(const Collidable& collA, const Collidable& collB, ProcessCollisionOutput& output);
+
     // hkpContactMgr::removeToi: a time-of-impact point (id "TOI") is gone; tells the world's
     // and both entities' contact listeners.
     void removeToi(ConstraintOwner& owner, ContactPointProperties& properties);
+
+    // Run the callbacks of the contact constraint's modifiers around a response to one of its
+    // contacts (see hkSimpleConstraintUtil.h).
+    void collisionResponseBegin(const modifiers::ContactPoint& contact, modifiers::BodyInput& inA,
+                                modifiers::BodyVelocity& velA, modifiers::BodyInput& inB,
+                                modifiers::BodyVelocity& velB) const;
+    void collisionResponseEnd(const modifiers::ContactPoint& contact, float impulse, modifiers::BodyInput& inA,
+                              modifiers::BodyVelocity& velA, modifiers::BodyInput& inB,
+                              modifiers::BodyVelocity& velB) const;
 
     // ~hkpSimpleConstraintContactMgr: a contact constraint still holding points is taken
     // out of `world` first; then the embedded `contactConstraint` is destroyed (its
@@ -76,12 +97,15 @@ private:
     std::uint16_t m_memSizeAndFlags = 0;        // +0x04
     std::uint8_t pad06[0x10 - 0x06];
     std::uint8_t m_reservedContactPoints = 0;   // +0x10
-    std::uint8_t pad11[0x20 - 0x11];
+    std::uint8_t pad11 = 0;
+    std::uint16_t m_skipNextNprocessCallbacks = 0;   // +0x12
+    std::uint8_t pad14[0x20 - 0x14];
     static constexpr std::uint8_t kFreeSlot = 0xFF;
     const std::uint8_t* m_idToSlot = nullptr;   // +0x20 hkpDynamicsCpIdMgr: point id -> atom slot
     int m_numIds = 0;                           // +0x24 size of the id table
     std::uint32_t m_idCapacityAndFlags = 0;     // +0x28 (top bit: storage not owned)
-    std::uint8_t pad2C[0x3C - 0x2C];
+    std::uint8_t pad2C[0x38 - 0x2C];
+    ConstraintInstanceImpl* m_constraint = nullptr;   // +0x38 the contact constraint
     ContactAtom* m_atom = nullptr;              // +0x3C
     std::uint8_t pad40[0x54 - 0x40];
     const ModifierLink* m_constraintModifiers = nullptr;   // +0x54 the contact constraint's modifier chain

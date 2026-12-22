@@ -22,6 +22,14 @@ struct CdBody {
 };
 
 struct Collidable : CdBody {
+    // hkpCollidable::ForceCollideOntoPpuReasons: why the body's collisions must not go to an
+    // SPU (any bit set).
+    enum : std::uint8_t {
+        kForcePpuUserRequest = 1,
+        kForcePpuShapeRequest = 2,       // the shape cannot go there
+        kForcePpuModifierRequest = 4,
+        kForcePpuShapeUnchecked = 8,     // not looked at yet (updateShapeSizeForSpu)
+    };
     std::uint8_t m_ownerOffset;
     std::uint8_t m_forceCollideOntoPpu;
     std::uint16_t m_shapeSizeOnSpu;

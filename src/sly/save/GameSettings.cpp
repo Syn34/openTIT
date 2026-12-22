@@ -1,5 +1,7 @@
 // openTIT - The options block kept in the settings save.
 #include "sly/save/GameSettings.h"
+#include "sly/game/SlyGame.h"
+#include "sly/gameplay/DebugNetServer.h"
 
 #include "ape/file/ApeFile.h"
 #include "sly/game/Localization.h"
@@ -14,10 +16,14 @@ void* g_saveIcon = nullptr;
 uint32_t g_saveIconSize = 0;
 bool g_saveAvailable = false;                  // 0x0101278A
 
-// TODO(game world +0x1286A4): the options menu keeps an object there while
-// the display page is open (released through its deleting destructor). It is
-// not modelled yet.
-void ReleaseDisplayPreviewObject() {}
+// Resetting the display settings also ends the AR debug server.
+void StopArServer()
+{
+    if (!g_game)
+        return;
+    delete g_game->arServer;
+    g_game->arServer = nullptr;
+}
 
 } // namespace
 
@@ -40,7 +46,7 @@ void GameSettings::ResetDisplay()
     brightness = 0.5f;
     flags = (flags & ~kDisplayFlagsMask) | kDisplayDefaults;
     screenScale = 1.0f;
-    ReleaseDisplayPreviewObject();
+    StopArServer();
 }
 
 // @func 0x000ADCF8 GameSettings::Reset

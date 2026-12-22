@@ -5,8 +5,7 @@
 // one the player catches, and keeps a list of up to 32 level objects named
 // "<markerBase>NN" for its markers.
 //
-// NOTE: the class name is descriptive. HandleMessage (0x00336AE8) and
-// Update (0x003379A0) are TODO.
+// NOTE: the class name is descriptive.
 #pragma once
 
 #include "sly/game/goals/Goal.h"

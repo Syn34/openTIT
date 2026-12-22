@@ -93,6 +93,11 @@ struct ConstraintInternal {
     std::uint16_t atomsSize = 0;          // +0x10
     std::uint8_t callbackRequest = 0;     // +0x12 solver callbacks asked for (bit set)
     std::uint8_t priority = 0;            // +0x13
+    // What the solver needs for the constraint: schema bytes, results and temporaries.
+    std::uint16_t sizeOfSchemas = 0;      // +0x14
+    std::uint16_t numSolverResults = 0;   // +0x16
+    std::uint16_t numSolverElemTemps = 0; // +0x18
+    std::uint16_t slaveIndex = 0;         // +0x22: place in the other entity's slave list
 };
 
 class ConstraintInstanceImpl : public ReferencedObject {
@@ -156,6 +161,8 @@ public:
     ConstrainedEntity* entityA() const { return m_entities[0]; }
     ConstrainedEntity* entityB() const { return m_entities[1]; }
     const ReferencedObject* getData() const { return m_data; }
+    ConstraintInternal* getInternal() const { return m_internal; }
+    const ModifierLink* getModifiers() const { return m_constraintModifiers; }
 
 private:
     void* m_owner = nullptr;                       // +0x08
@@ -171,6 +178,7 @@ private:
     ConstraintInternal* m_internal = nullptr;      // +0x30
     std::uint32_t m_uid = 0xFFFFFFF0u;             // +0x34
 
+    friend void sortConstraintSlavesDeterministically(const ConstrainedEntity&, std::vector<ConstraintInstanceImpl*>&);
     friend void fireConstraintDeleted(ConstraintInstanceImpl* constraint);
     friend void fireConstraintAdded(ConstraintInstanceImpl* constraint);
     friend void fireConstraintRemoved(ConstraintInstanceImpl* constraint);
@@ -210,6 +218,13 @@ public:
 
     ConstraintChainInstanceImpl* m_constraintInstance = nullptr;   // +0x18
 };
+
+// hkpEntity::sortConstraintsSlavesDeterministically: orders the constraints that hang on a
+// fixed entity (`slaves`, which fill up in whatever order they were added) by constraint
+// number, then by the number of the entity at the other end. Movable entities are left alone:
+// their constraints belong to one island, which keeps its own order.
+void sortConstraintSlavesDeterministically(const ConstrainedEntity& entity,
+                                           std::vector<ConstraintInstanceImpl*>& slaves);
 
 // hkpConstraintCallbackUtil::fireConstraintDeleted: tells every listener (last first)
 // and drops the listeners that removed themselves.

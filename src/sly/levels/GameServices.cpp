@@ -204,8 +204,8 @@ int GameStateCollectableQuery(uint32_t id)
 }
 bool PlayerNotifyFlagIsSet(int playerIndex, uint32_t flag)
 {
-    const PlayerNotifyFlags* flags = PlayerNotifyFlagsOf(playerIndex);
-    return flags && flags->IsSet(flag);
+    const PlayerNotifyFlags flags = PlayerNotifyFlagsOf(playerIndex);
+    return flags && flags.IsSet(flag);
 }
 void CameraBlendWeight(float weight, float duration, float exponent)
 {

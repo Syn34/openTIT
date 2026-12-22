@@ -279,8 +279,8 @@ void SetNotifyFlagCommand::Execute(ApeAnimScriptInstance*, ApeAnimScriptState*)
 {
     if (m_flag == 0)
         return;
-    if (PlayerNotifyFlags* flags = PlayerNotifyFlagsOf(m_playerIdx))
-        flags->Set(m_flag, m_set);
+    if (PlayerNotifyFlags flags = PlayerNotifyFlagsOf(m_playerIdx))
+        flags.Set(m_flag, m_set);
 }
 
 // ---------------------------------------------------------------------------

@@ -247,4 +247,18 @@ const Shape* ConvexPieceMeshShape::getChildShape(ShapeKey key, ShapeBuffer& buff
     return piece;
 }
 
+// @func 0x00A87230 shape key depth of a shape hierarchy
+int shapeKeyDepth(const Shape& shape)
+{
+    const ShapeContainer* container = shape.getContainer();
+    if (!container)
+        return 0;
+    int deepestChild = 0;
+    ShapeBuffer buffer;
+    for (ShapeKey key = container->getFirstKey(); key != kInvalidShapeKey; key = container->getNextKey(key))
+        if (const Shape* child = container->getChildShape(key, buffer))
+            deepestChild = std::max(deepestChild, shapeKeyDepth(*child));
+    return deepestChild + 1;
+}
+
 } // namespace hk

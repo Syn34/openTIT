@@ -108,6 +108,8 @@ void destroyAndFreeSymmetricAgentFlipCollector(void* collector) { freeCollector(
 void destroyAndFreeClosestRayHitCollector(void* collector) { freeCollector(collector, 0x60); }
 // @func 0x0088CBF0 hkpShapeContainer::~hkpShapeContainer (deleting)
 void destroyAndFreeShapeContainer(void* container) { freeCollector(container, 0x4); }
+// @func 0x009022F0 hkpConstraintListener::~hkpConstraintListener (deleting)
+void destroyAndFreeConstraintListener(void* listener) { freeCollector(listener, 0x4); }
 
 } // namespace hk
 

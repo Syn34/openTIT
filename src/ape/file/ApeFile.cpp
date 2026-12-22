@@ -1,5 +1,6 @@
 // openTIT - Ape engine file objects and file system front end.
 #include "ape/file/ApeFile.h"
+#include "ape/sys/ApeFrameClock.h"
 
 #include "ape/core/ApeString.h"
 #include "ape/file/AsyncFile.h"
@@ -51,6 +52,7 @@ File::File(const char* name)
     do {
         m_openTime = plat::GetTimeBase();
     } while (m_openTime == 0);
+    RunFrameClockProgress();   // a loading screen may be up
 }
 
 // One destructor covers the complete and deleting variants the compiler

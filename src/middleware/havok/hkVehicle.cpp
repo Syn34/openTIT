@@ -789,8 +789,23 @@ int RayCastWheelCollide::buildRayCastCommands(const VehicleInstance& vehicle, co
         command.result = &outputs[wheel];
         command.resultsCapacity = 1;
         command.numResultsOut = 0;
+        command.ignored = m_chassis;
     }
     return numWheels;
+}
+
+void RayCastWheelCollide::runRayCastCommand(const sly::physics::World& world, RayCastCommand& command)
+{
+    WorldRayCastInput input;
+    input.m_from = {{command.from.x, command.from.y, command.from.z, 0.0f}};
+    input.m_to = {{command.to.x, command.to.y, command.to.z, 0.0f}};
+    input.m_enableShapeCollectionFilter = true;
+    input.m_filterInfo = command.filterInfo;
+    // NOTE: the ray is cast against the whole world; what the phantom overlaps is all it can
+    // meet, as the phantom's box contains every wheel ray.
+    ClosestNonChassisCollector collector(command.ignored, *command.result);
+    worldCastRay(world, input, collector);
+    command.numResultsOut = command.result->rootCollidable ? 1 : 0;
 }
 
 // @func 0x00A013F0 hkpVehicleRayCastWheelCollide::collideWheels
@@ -1041,38 +1056,6 @@ int LinearCastWheelCollide::getTotalNumCommands() const
 int LinearCastWheelCollide::getNumCommands(int wheel) const
 {
     return int(m_wheelStates[wheel].phantom->Overlaps().size());
-}
-
-namespace {
-constexpr int kJobHeaderSize = 0x10;     // per job
-constexpr int kPerWheelSize = 0x50;      // ray / cast command + output per wheel
-constexpr int kPerCastCommandSize = 0x70;// shape cast command + collector per overlap
-} // namespace
-
-// Per job a header, per vehicle 16-byte aligned bookkeeping (one byte each), per wheel a
-// ray command and its output.
-// @func 0x009FCF60 hkpVehicleRayCastBatchingManager::getBufferSize
-int RayCastBatchingManager::getBufferSize(int numJobs, const std::vector<VehicleInstance*>& vehicles)
-{
-    int numWheels = 0;
-    for (const VehicleInstance* vehicle : vehicles)
-        numWheels += vehicle->m_numWheels;
-    const int vehicleBytes = (int(vehicles.size()) + 15) & ~15;
-    return vehicleBytes + numWheels * kPerWheelSize + numJobs * kJobHeaderSize;
-}
-
-// Per job a header, per wheel its command block and per overlapping body one linear
-// cast command with its collector.
-// @func 0x009FBE48 hkpVehicleLinearCastBatchingManager::getBufferSize
-int LinearCastBatchingManager::getBufferSize(int numJobs, const std::vector<VehicleInstance*>& vehicles)
-{
-    int numCommands = 0;
-    int numWheels = 0;
-    for (const VehicleInstance* vehicle : vehicles) {
-        numCommands += static_cast<const LinearCastWheelCollide*>(vehicle->m_wheelCollide)->getTotalNumCommands();
-        numWheels += vehicle->m_numWheels;
-    }
-    return numJobs * kJobHeaderSize + numCommands * kPerCastCommandSize + numWheels * kPerWheelSize;
 }
 
 } // namespace hk::vehicle

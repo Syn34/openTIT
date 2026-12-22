@@ -740,7 +740,7 @@ void ResetHudElements(bool flagMap);
 // 0x0035AC7C: builds one element per definition (the element class is
 // chosen by the definition's type bits) and registers it by name.
 void BuildHudElements();
-// 0x00363B78: animates the text override (TODO).
+// 0x00363B78: animates the text override.
 void UpdateTextOverride(float dt, HudTextOverride& state);
 void ResetUpdateFlags();                                             // 0x00369500
 bool AnyUpdatingElementVisible();                                    // 0x003695A0

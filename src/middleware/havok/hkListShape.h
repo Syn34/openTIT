@@ -15,6 +15,11 @@ public:
     };
     static constexpr int kMaxDisableableChildren = 256;
 
+    ListShape() = default;
+    // A list of `numShapes` shapes, all of them enabled and with filter info 0.
+    // NOTE: the port's shapes are not reference counted: the caller keeps the children alive.
+    ListShape(const Shape* const* shapes, int numShapes);
+
     // Union of the children's boxes. As a side effect the first call caches the
     // children's box in the shape's own frame (m_aabbHalfExtents / m_aabbCenter).
     void getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const override;

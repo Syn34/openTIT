@@ -49,6 +49,13 @@ void ClassDict::getDeclaredMemberInfo(int index, MemberInfo& infoOut) const
     infoOut.defaultValue = decl.defaultValue;
 }
 
+// @func 0x0084CE88 hkDataClass::getAllDeclaredMemberInfo
+void ClassDict::getAllDeclaredMemberInfo(OutRange<MemberInfo> out) const
+{
+    for (int i = 0; i < getNumDeclaredMembers() && i < out.size; ++i)
+        getDeclaredMemberInfo(i, out.data[i]);
+}
+
 // Walk from the most derived class towards the base: the index lands in the first
 // class whose members cover it once the members after it are discounted.
 // @func 0x008109C0 hkDataClassDict::getMemberInfo
@@ -1242,7 +1249,7 @@ void ObjectDict::setObject(const MemberDecl* member, ObjectImpl* value)
 // @func 0x00814564 hkDataObjectDict::assign(MemberHandle, const char*)
 void ObjectDict::setString(const MemberDecl* member, const char* value)
 {
-    resetValue(member).s = hk::String::strDup(value);
+    resetValue(member).s = value ? hk::String::strDup(value) : nullptr;
 }
 
 // @func 0x0081607C hkDataObjectDict::assign(MemberHandle, hkReal)
@@ -1501,27 +1508,16 @@ void ObjectDict::setClass(const ClassDict* cls)
     m_class = cls;
 }
 
-// NOTE: the console keeps a second per-class object list for this (tracker +0x14);
-// the port re-files the object in its one list.
-// @func 0x00814E78 hkDataWorldDict::castObject
+// NOTE: the console only re-files the object in the tracker and leaves the class the
+// object itself reports; the port moves both, so the two cannot disagree.
+// @func 0x00812910 hkDataWorldDict::castObject
 void WorldDict::castObject(ObjectDict* object, const ClassDict* newClass)
 {
     const ClassDict* oldClass = object->getClass();
-    object->setClass(newClass);
-    if (oldClass)
-        m_tracker->untrackObject(object, oldClass);
-    if (newClass)
-        m_tracker->trackObject(object);
-}
-
-// @func 0x00812910 hkDataWorldDict::refileObject (NOTE: name guessed; vtable slot 21)
-void WorldDict::refileObject(ObjectDict* object, const ClassDict* newClass)
-{
-    const ClassDict* oldClass = object->getClass();
-    if (!oldClass)
+    if (!oldClass || !m_tracker->untrackObject(object, oldClass))
         return;
-    if (m_tracker->untrackObject(object, oldClass))
-        m_tracker->trackObject(object, newClass);
+    object->setClass(newClass);
+    m_tracker->trackObject(object, newClass);
 }
 
 // @func 0x00811134 hkDataWorldDict::newObject
@@ -1559,6 +1555,8 @@ WorldDict::~WorldDict()
             removeObjectsOfClass(classes[i]);
 
     m_tracker->classesByName->clear();
+    for (int i = 0; i < classes.size(); ++i)
+        setClassParent(classes[i], nullptr);   // while every parent is still there
     for (int i = 0; i < classes.size(); ++i)
         delete classes[i];
 
@@ -1598,6 +1596,19 @@ const char* internName(hk::CachedStringMap& pool, const char* name)
     return interned;
 }
 } // namespace
+
+bool ClassCinfo::hasUniqueMemberNames(const WorldDict& world) const
+{
+    const ClassDict* parentClass = parent ? world.findClass(parent) : nullptr;
+    for (std::size_t i = 0; i < members.size(); ++i) {
+        for (std::size_t j = 0; j < i; ++j)
+            if (std::strcmp(members[i].name, members[j].name) == 0)
+                return false;
+        if (parentClass && parentClass->getMemberIndexByName(members[i].name) >= 0)
+            return false;
+    }
+    return true;
+}
 
 // NOTE: the console member name is the interned string's 32-bit address; the port
 // uses the string's hash as the id (member names of one class are assumed not to
@@ -1801,6 +1812,21 @@ void WorldDict::renameClass(ClassDict* cls, const char* newName)
     cls->m_name = hk::String::strDup(newName);
     m_tracker->classesByName->insert(cls->getName(), reinterpret_cast<std::uintptr_t>(cls));
 }
+
+// NOTE: the console also re-files the class in its tracker's list of derived classes
+// per parent (+0x14 .. +0x2C); the port finds derived classes through their parents.
+// @func 0x00814E78 hkDataWorldDict::setClassParent
+void WorldDict::setClassParent(ClassDict* cls, ClassDict* parent)
+{
+    if (parent)
+        parent->addReference();
+    if (cls->m_parent)
+        cls->m_parent->removeReference();
+    cls->m_parent = parent;
+}
+
+// @func 0x00810384 hkDataWorldDict::setClassVersion
+void WorldDict::setClassVersion(ClassDict* cls, int version) { cls->m_version = version; }
 
 // Member handles of `cls` move when its declarations grow (as hkArray storage does on
 // the console); struct arrays of the class are re-pointed.

@@ -332,9 +332,9 @@ void LaserSetupSpline(Laser& laser, ape::setting::Setting* setting, ape::world::
 // 0x0039F3D8: builds a field from its setting (trigger, outline, init type,
 // lifetime script, phantoms, visuals) and applies the start state.
 void LaserFieldSetup(LaserField& field);
-// 0x0039E6F8 (TODO): the field's damage and FX phantoms (Havok).
+// 0x0039E6F8: the field's damage and FX phantoms (Havok).
 void LaserFieldBuildPhantoms(LaserField& field);
-// 0x0039DA30 (TODO): materials, outline geometry and joints along `outline`.
+// 0x0039DA30: materials, outline geometry and joints along `outline`.
 void LaserFieldBuildVisuals(LaserField& field, const ape::ApeTArray<ape::Vec3>& outline);
 
 } // namespace sly

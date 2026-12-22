@@ -9,6 +9,7 @@
 #include "middleware/havok/hkVehicle.h"
 
 #include "ape/math/ApeMatrixOps.h"
+#include "middleware/havok/hkMath.h"
 #include "sly/physics/PhysicsWorld.h"
 
 #include <algorithm>
@@ -481,20 +482,75 @@ void VehicleInstance::applyForcesFromStep(const VehicleJobResults& results)
     }
 }
 
-// @func 0x009FAC40 hkpVehicleInstance::stepVehicle
-void VehicleInstance::stepVehicle(const StepInfo& stepInfo)
+// NOTE: the console compiled updateComponents and simulateVehicle into this copy (and into
+// applyAction below).
+// @func 0x009F0C40 hkpVehicleInstance::stepVehicleUsingWheelCollideOutput
+void VehicleInstance::stepVehicleUsingWheelCollideOutput(const StepInfo& stepInfo,
+                                                         const CollisionDetectionWheelOutput* cdInfo,
+                                                         VehicleJobResults& results)
 {
-    std::vector<CollisionDetectionWheelOutput> cdInfo(m_numWheels);
     std::vector<float> suspensionForceAtWheel(m_numWheels, 0.0f);
     std::vector<float> totalLinearForceAtWheel(m_numWheels, 0.0f);
     AerodynamicsDragOutput aerodynamics;
-    VehicleJobResults results;
+    updateComponents(stepInfo, cdInfo, aerodynamics, suspensionForceAtWheel, totalLinearForceAtWheel);
+    simulateVehicle(stepInfo, aerodynamics, suspensionForceAtWheel, totalLinearForceAtWheel, results);
+}
 
+void VehicleInstance::stepVehicle(const StepInfo& stepInfo)
+{
+    std::vector<CollisionDetectionWheelOutput> cdInfo(m_numWheels);
+    VehicleJobResults results;
     updateBeforeCollisionDetection();
     m_wheelCollide->collideWheels(stepInfo.deltaTime, *this, cdInfo.data());
-    updateComponents(stepInfo, cdInfo.data(), aerodynamics, suspensionForceAtWheel, totalLinearForceAtWheel);
-    simulateVehicle(stepInfo, aerodynamics, suspensionForceAtWheel, totalLinearForceAtWheel, results);
+    stepVehicleUsingWheelCollideOutput(stepInfo, cdInfo.data(), results);
     applyForcesFromStep(results);
+}
+
+// @func 0x009F3098 hkpVehicleInstance::applyAction
+void VehicleInstance::applyAction(const StepInfo& stepInfo) { stepVehicle(stepInfo); }
+
+// @func 0x009EE52C hkpVehicleInstance::calcCurrentPositionAndRotation
+void VehicleInstance::calcCurrentPositionAndRotation(const ape::Matrix34& chassisTransform, int wheel,
+                                                     ape::Vec3& positionOut, ape::Vec4& rotationOut) const
+{
+    const WheelInfo& info = m_wheelsInfo[wheel];
+    const auto column = [](const ape::Vec3& v) { return Vector4{v.x, v.y, v.z, 0.0f}; };
+    const auto times = [](const Quaternion& a, const Quaternion& b) {
+        Quaternion product;
+        product.vec = a.vec.cross(b.vec) + b.vec * a.vec.w + a.vec * b.vec.w;
+        product.vec.w = a.vec.w * b.vec.w - a.vec.dot3(b.vec);
+        return product;
+    };
+
+    Rotation chassis;
+    chassis.col[0] = column(chassisTransform.xAxis);
+    chassis.col[1] = column(chassisTransform.yAxis);
+    chassis.col[2] = column(chassisTransform.zAxis);
+    Quaternion steering;
+    steering.vec = {info.steeringOrientationCs.x, info.steeringOrientationCs.y, info.steeringOrientationCs.z,
+                    info.steeringOrientationCs.w};
+    // From the wheel model's axes to the chassis's.
+    Rotation modelAxes;
+    modelAxes.col[0] = column(chassisAxis(*m_data, 1));
+    modelAxes.col[1] = column(chassisAxis(*m_data, 0));
+    modelAxes.col[2] = column(chassisAxis(*m_data, 2));
+    const Quaternion modelToChassis = quaternionFromRotation(modelAxes);
+    Quaternion roll;
+    roll.setAxisAngle(rotatedInverseDir(modelToChassis, column(info.spinAxisCs)), -info.spinAngle);
+
+    const Quaternion total = times(times(times(quaternionFromRotation(chassis), steering), modelToChassis), roll);
+    rotationOut = {total.vec.x, total.vec.y, total.vec.z, total.vec.w};
+
+    const float length = std::max(info.currentSuspensionLength, 0.0f);
+    positionOut = add(add(toWorld(chassisTransform, m_hardpointsCs[wheel]), chassisTransform.translation),
+                      scale(info.suspensionDirectionWs, length));
+}
+
+// @func 0x009FAC40 hkpVehicleManager::stepVehicleArray
+void VehicleManager::stepVehicleArray(const std::vector<VehicleInstance*>& vehicles, const StepInfo& stepInfo)
+{
+    for (VehicleInstance* vehicle : vehicles)
+        vehicle->stepVehicle(stepInfo);
 }
 
 // @func 0x009FA7B8 hkpVehicleManager::getActiveVehicles
@@ -529,8 +585,7 @@ void VehicleManager::stepVehicles(const StepInfo& stepInfo)
 {
     std::vector<VehicleInstance*> active;
     getActiveVehicles(active);
-    for (VehicleInstance* vehicle : active)
-        vehicle->stepVehicle(stepInfo);
+    stepVehicleArray(active, stepInfo);
 }
 
 } // namespace hk::vehicle

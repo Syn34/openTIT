@@ -396,6 +396,10 @@ public:
     ape::Vec3 LocalCenterOfMass() const;
     void SetLocalCenterOfMass(const ape::Vec3& local) { m_localCom = local; m_hasLocalCom = true; }
     void ClearLocalCenterOfMass() { m_hasLocalCom = false; }
+    // How far the shape reaches from the centre of mass: the distance of the further of the
+    // two extreme corners of its box (hkpMotion's object radius, which bounds how far any
+    // point of the body moves when it turns).
+    float ObjectRadius() const;
 
     ape::Aabb WorldBounds() const override;
 

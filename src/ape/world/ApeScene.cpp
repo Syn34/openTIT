@@ -1,5 +1,6 @@
 // openTIT - Scenes: construction, destruction and creation.
 #include "ape/world/ApeScene.h"
+#include "ape/memory/ApeDebugPrim.h"
 
 #include "agl/AglDeferred.h"
 #include "agl/AglRenderThread.h"
@@ -286,11 +287,6 @@ void FinishSceneLoad(ApeScene* scene)
     agl::SetDeferredDestructionEnabled(true);
 }
 
-// TODO(0x0056B57C ResetDebugDrawBuffers) swaps the debug draw buffers twice.
-static void ResetDebugDrawBuffers()
-{
-}
-
 namespace {
 // Debug hooks of the scene teardown that the shipping build compiled out.
 // @func 0x00556764 MemoryReportHook
@@ -335,7 +331,7 @@ void DestroyScene(ApeScene* scene)
     }
 
     delete scene;
-    ResetDebugDrawBuffers();
+    ApeDebug::Clear();
     MemoryReportHook();
     ApeFreeList::CompactAll();
     s_sceneDestroying = false;

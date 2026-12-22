@@ -1,9 +1,8 @@
 // openTIT - Calls from the world object classes into systems outside this directory.
 //
 // Every function here stands for a console function or object member in another
-// module (physics, navigation, audio, game events, ...). They are TODO stubs that
-// return the "nothing there" value until those modules can be called directly;
-// the comment on each names what it stands for.
+// module (physics, navigation, audio, game events, ...).
+// The comment on each names what it stands for.
 #pragma once
 
 #include "ape/math/ApeBounds.h"

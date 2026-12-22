@@ -7,9 +7,17 @@
 
 namespace hk {
 
+namespace solver {
+struct MotorSolverInput;
+struct MotorSolverParams;
+} // namespace solver
+
 class ConstraintMotor : public ReferencedObject {
 public:
     virtual ConstraintMotor* clone() const = 0;
+    // The motor's part of its solver row for this step (hkJacobianSchemaWriter.h).
+    // NOTE: the console switches on the motor type in one function (0x00A94E50).
+    virtual void toSolverParams(const solver::MotorSolverInput& input, solver::MotorSolverParams& out) const = 0;
 
 protected:
     ConstraintMotor() = default;
@@ -31,6 +39,7 @@ protected:
 class PositionConstraintMotor : public LimitedForceConstraintMotor {
 public:
     PositionConstraintMotor* clone() const override;
+    void toSolverParams(const solver::MotorSolverInput& input, solver::MotorSolverParams& out) const override;
 
 private:
     float m_tau = 0.0f;
@@ -45,6 +54,7 @@ public:
     // [-maxForce, maxForce].
     SpringDamperConstraintMotor(float springConstant, float springDamping, float maxForce);
     SpringDamperConstraintMotor* clone() const override;
+    void toSolverParams(const solver::MotorSolverInput& input, solver::MotorSolverParams& out) const override;
 
 private:
     float m_springConstant = 0.0f;
@@ -54,9 +64,10 @@ private:
 class VelocityConstraintMotor : public LimitedForceConstraintMotor {
 public:
     VelocityConstraintMotor* clone() const override;
+    void toSolverParams(const solver::MotorSolverInput& input, solver::MotorSolverParams& out) const override;
 
 private:
-    float m_tau = 0.0f;
+    float m_tau = 0.0f;   // +0x14
     float m_velocityTarget = 0.0f;
     bool m_useVelocityTargetFromConstraintTargets = false;
 };
@@ -65,10 +76,15 @@ private:
 class CallbackConstraintMotor : public LimitedForceConstraintMotor {
 public:
     CallbackConstraintMotor* clone() const override;
+    void toSolverParams(const solver::MotorSolverInput& input, solver::MotorSolverParams& out) const override;
+
+    // Fills in the solver terms for one step.
+    using CallbackFunc = void (*)(const CallbackConstraintMotor* motor, const solver::MotorSolverInput* input,
+                                  solver::MotorSolverParams* out);
 
 private:
     std::uint32_t m_callbackType = 0;
-    void* m_callbackFunc = nullptr;
+    CallbackFunc m_callbackFunc = nullptr;
     std::uint32_t m_userData0 = 0;
     std::uint32_t m_userData1 = 0;
     std::uint32_t m_userData2 = 0;

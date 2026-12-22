@@ -71,6 +71,7 @@ struct RefCounted {
 };
 
 // hkDataClass::Cinfo: what a new class is built from.
+class WorldDict;
 struct ClassCinfo {
     struct Member {
         const char* name;
@@ -81,6 +82,10 @@ struct ClassCinfo {
     int version = 0;
     const char* parent = nullptr;   // the parent class's name, or null
     std::vector<Member> members;
+
+    // Whether no member name occurs twice, here or in the parent class of `world`.
+    // Values are filed by name, so the file readers refuse classes where this fails.
+    bool hasUniqueMemberNames(const WorldDict& world) const;
 };
 
 class ClassDict {
@@ -105,6 +110,8 @@ public:
     int getNumMembers() const;
     // Member `index` of this class's own declarations.
     void getDeclaredMemberInfo(int index, MemberInfo& infoOut) const;
+    // All of this class's own declarations, in order.
+    void getAllDeclaredMemberInfo(OutRange<MemberInfo> out) const;
     // Member `index` of the full list (base classes first).
     void getMemberInfo(int index, MemberInfo& infoOut) const;
     // All members, base classes first: each class fills the slice just before the
@@ -673,9 +680,6 @@ public:
     // Gives `object` the class `newClass` (versioning changes an object's class) and
     // files it with the objects of its new class.
     void castObject(ObjectDict* object, const ClassDict* newClass);
-    // Files `object` with the objects of `newClass` without touching its class (used
-    // while classes are being patched).
-    void refileObject(ObjectDict* object, const ClassDict* newClass);
 
     // Class edits. newClass registers a class built from `cinfo` (the world owns it);
     // an existing class of that name is returned instead.
@@ -697,6 +701,9 @@ public:
     void findDerivedClasses(const ClassDict* cls, std::vector<ClassDict*>& out) const;
     // Registers `cls` under `newName` (class types follow the class's name).
     void renameClass(ClassDict* cls, const char* newName);
+    // Makes `parent` (or nothing) the class `cls` derives from.
+    void setClassParent(ClassDict* cls, ClassDict* parent);
+    void setClassVersion(ClassDict* cls, int version);
     // Appends a member declaration to `cls` (an existing declaration of that name in
     // `cls` is replaced). Objects read the default until they store a value.
     void addClassMember(ClassDict* cls, const char* name, const Type* type, const void* defaultValue);

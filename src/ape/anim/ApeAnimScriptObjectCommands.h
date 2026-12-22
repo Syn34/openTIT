@@ -1,9 +1,7 @@
 // openTIT - Built-in anim script commands that act on world objects.
 //
 // These commands are parsed by the script module but carry out their work
-// through the entity, render and GUI systems. Only the data side (XML
-// parsing, variable handling) is ported so far; where the effect needs a
-// system outside this module the Execute() is still a TODO.
+// through the entity, render and GUI systems.
 //
 // Object operands are given either as a name ("object", hashed) or as a
 // ready-made hash ("ObjectHash"); they name an object variable of the

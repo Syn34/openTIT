@@ -1177,8 +1177,7 @@ void LaserTestCharacter(LaserManager& manager, entity::Entity* character)
     }
 }
 
-// TODO(game world +0x1285E4): the world render context is not modelled.
-agl::AglDrawList* LaserWorldDrawList() { return nullptr; }
+agl::AglDrawList* LaserWorldDrawList() { return g_game && g_game->frameRing ? g_game->frameRing->current : nullptr; }
 
 // @func 0x0039F840 LaserFieldColorMaterials
 void LaserFieldColorMaterials(const ape::ApeTArray<ape::Vec3>& points, const uint8_t color[4],

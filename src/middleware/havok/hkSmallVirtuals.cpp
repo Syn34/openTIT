@@ -264,13 +264,6 @@ void* hkDataWorldDict::getTracker()
     return &m_tracker;
 }
 
-// stores a value in the object a handle refers to
-// @func 0x00810384 hkDataWorldDict::setUserData
-void DataObjectHandle::setUserData(DataObjectHandle** handle, std::uint32_t value)
-{
-    (*handle)->m_userData = value;
-}
-
 // type descriptor returned by value: always the "void" type (shared by Array/Vec/BasicArrayImplementation)
 // @func 0x0080EF3C ArrayArrayImplementation::getType
 DataSmallEnum16 DataSmallEnum16::zero()

@@ -140,7 +140,11 @@ void DrawLoadingScreen(uint64_t now)
 {
     LoadingScreenState& s = State();
     agl::ClearTargets(1.0f, 0xF3, 0xFF000000u, 0, 0xFF);
-    agl::BindTechniquePrograms(agl::GetDebugMaterial(1)->shaderClass->GetTechnique(0));
+    // Without the shader package there is nothing to draw with: a black screen.
+    const agl::AglMaterial* material = agl::GetDebugMaterial(1);
+    if (!material || !material->shaderClass)
+        return;
+    agl::BindTechniquePrograms(material->shaderClass->GetTechnique(0));
 
     // Zoom cycle; the start time moves on by whole cycles.
     const double ticksPerUsec = double(plat::GetTimeBaseFrequency()) / 1e6;

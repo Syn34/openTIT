@@ -48,13 +48,19 @@ void MutexDestroy(int32_t slot) {
 }
 
 // @func 0x006F5FE0 MutexLock
-void MutexLock(int32_t slot) { g_mutexPool[slot].mutex.lock(); }
+// NOTE: the game installs its file callbacks before the sound system has made its
+// mutexes; the OS call then fails without effect, so an unset slot is ignored.
+void MutexLock(int32_t slot) {
+    if (slot >= 0) g_mutexPool[slot].mutex.lock();
+}
 
 // @func 0x006F5F98 MutexTryLock
-int32_t MutexTryLock(int32_t slot) { return g_mutexPool[slot].mutex.try_lock() ? 0 : kSndErrBusy; }
+int32_t MutexTryLock(int32_t slot) { return slot >= 0 && g_mutexPool[slot].mutex.try_lock() ? 0 : kSndErrBusy; }
 
 // @func 0x006F6038 MutexUnlock
-void MutexUnlock(int32_t slot) { g_mutexPool[slot].mutex.unlock(); }
+void MutexUnlock(int32_t slot) {
+    if (slot >= 0) g_mutexPool[slot].mutex.unlock();
+}
 
 // Creates the wake-up mutex/condition and a joinable thread ("snd_stream_parsing_thread")
 // that runs `entry(this)`. On failure everything is torn down again and -1 is returned.

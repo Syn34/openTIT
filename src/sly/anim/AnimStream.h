@@ -159,7 +159,7 @@ bool RegisterAnimSkeletons(const char* name, uint32_t nameHash, void* resource, 
 // `nameHash`, restores the static values of its quantized clips and
 // registers its skeleton. False on a duplicate or without animations.
 bool RegisterAnimAnimations(const char* name, uint32_t nameHash, void* resource, uint32_t size, bool flag);
-// 0x0034AB90 (TODO): registers the skeleton mapper of a resource.
+// 0x0034AB90: registers the skeleton mapper of a resource.
 bool RegisterAnimSkeletonMaps(const char* name, uint32_t nameHash, void* resource, uint32_t size);
 // Resources kept by the registrations (0x0106BC2C skeletons, 0x0106BC58
 // skeleton maps).

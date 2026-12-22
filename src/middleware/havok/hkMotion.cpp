@@ -1,6 +1,10 @@
 // hkpMotion pose setters (inline in hkMotion.h) and point velocity queries.
 #include "middleware/havok/hkMotion.h"
 
+#include <algorithm>
+
+#include "middleware/havok/hkUFloat8.h"
+
 namespace hk {
 
 namespace {
@@ -130,6 +134,61 @@ void Motion::getProjectedPointVelocitySimd(Kind kind, const Vec4& point, const V
     const ProjectedVelocity p = getProjectedPointVelocity(kind, point, normal);
     velocityOut = {p.velocity, p.velocity, p.velocity, p.velocity};
     invVirtualMassOut = {p.invVirtualMass, p.invVirtualMass, p.invVirtualMass, p.invVirtualMass};
+}
+
+UniformMotion::UniformMotion(MotionType type, const Vec4& position, const Vec4& rotation)
+    : Motion(position, rotation)
+{
+    m_type = type;
+}
+
+// NOTE: on the console the result is built in place in the body's motion member; the kinds
+// differ by their vtable only, so the port returns the common part, told apart by m_type.
+// @func 0x0091D6B0 hkpRigidBody::createDynamicRigidMotion
+Motion createRigidMotion(Motion::MotionType type, const Vec4& position, const Vec4& rotation, float mass,
+                         const Vec4& inertiaDiagonal, const Vec4& centerOfMassLocal, float maxLinearVelocity,
+                         float maxAngularVelocity)
+{
+    const float largest = std::max({inertiaDiagonal.x, inertiaDiagonal.y, inertiaDiagonal.z});
+    const float smallest = std::min({inertiaDiagonal.x, inertiaDiagonal.y, inertiaDiagonal.z});
+    if (type == Motion::MotionDynamic)
+        type = largest * 0.8f >= smallest ? Motion::MotionBoxInertia : Motion::MotionSphereInertia;
+
+    Motion motion;
+    Vec4 inverseInertia{};
+    float inverseMass = 0.0f;
+    switch (type) {
+    case Motion::MotionSphereInertia:
+    case Motion::MotionCharacter:
+        motion = UniformMotion(type, position, rotation);
+        inverseInertia.x = inverseInertia.y = inverseInertia.z = largest > 0.0f ? 1.0f / largest : 0.0f;
+        inverseMass = mass == 0.0f ? 0.0f : 1.0f / mass;
+        break;
+    case Motion::MotionBoxInertia:
+    case Motion::MotionThinBoxInertia:
+        if (type == Motion::MotionBoxInertia)
+            motion = BoxMotion(position, rotation);
+        else
+            motion = ThinBoxMotion(position, rotation);
+        inverseInertia = {1.0f / inertiaDiagonal.x, 1.0f / inertiaDiagonal.y, 1.0f / inertiaDiagonal.z, 0.0f};
+        inverseMass = 1.0f / mass;
+        break;
+    case Motion::MotionKeyframed:
+        motion = KeyframedRigidMotion(position, rotation);
+        maxLinearVelocity = maxAngularVelocity = 1.0e6f;
+        break;
+    default:
+        motion = FixedRigidMotion(position, rotation);
+        break;
+    }
+    motion.m_inertiaAndMassInv = {inverseInertia.x, inverseInertia.y, inverseInertia.z, inverseMass};
+    if (type != Motion::MotionKeyframed)
+        motion.setCenterOfMassInLocal(centerOfMassLocal);
+
+    UFloat8 limit;
+    motion.m_maxLinearVelocity = (limit = maxLinearVelocity).value;
+    motion.m_maxAngularVelocity = (limit = maxAngularVelocity).value;
+    return motion;
 }
 
 } // namespace hk

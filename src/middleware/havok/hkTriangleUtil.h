@@ -22,4 +22,19 @@ struct EdgeLengthInfo {
 };
 void calcEdgeLengthInfo(const Vector4* vertices, EdgeLengthInfo& out);
 
+// What a point's barycentric coordinates in one triangle need, worked out ahead for the
+// sphere-triangle agents: the products of the edges P = v0 - v1 and Q = v2 - v1 over the
+// determinant |P|^2 |Q|^2 - (P.Q)^2, and the inverse of twice the area.
+// NOTE: the layout is hkpCollideTriangleUtil::PointTriangleDistanceCache's; names assumed.
+struct PointTriangleCache {
+    float pp = 0.0f;
+    float qq = 0.0f;
+    float pq = 0.0f;
+    float invTriangleNormal = 0.0f;
+
+    // The weights (of v0, v1, v2) of the point of the triangle's plane closest to `p`.
+    Vector4 barycentric(const Vector4& p, const Vector4* vertices) const;
+};
+void setupPointTriangleCache(const Vector4* vertices, PointTriangleCache& out);
+
 } // namespace hk::TriangleUtil

@@ -1,13 +1,17 @@
 // hkpSimpleConstraintContactMgr; see hkSimpleContactMgr.h.
 #include "middleware/havok/hkSimpleContactMgr.h"
 
+#include <algorithm>
+#include <cstring>
+#include <memory>
+
+#include "middleware/havok/hkCollisionAgents.h"
 #include "middleware/havok/hkConstraintAtoms.h"
 #include "middleware/havok/hkConstraintInstance.h"
 #include "middleware/havok/hkMemory.h"
-
-#include <memory>
 #include "middleware/havok/hkReportContactMgr.h"
 #include "middleware/havok/hkResponseModifier.h"
+#include "middleware/havok/hkSimpleConstraintUtil.h"
 
 namespace hk {
 
@@ -65,6 +69,48 @@ void SimpleConstraintContactMgr::getAllContactPointIds(std::vector<ContactPointI
     }
 }
 
+// @func 0x00979F18 hkpSimpleConstraintContactMgr::processContact
+void SimpleConstraintContactMgr::processContact(const Collidable& collA, const Collidable& collB,
+                                                ProcessCollisionOutput& output)
+{
+    constexpr std::uint8_t kRequestContactProcess = 8;   // NOTE: name a guess
+    const int numPoints = output.numContactPoints();
+    if (m_skipNextNprocessCallbacks == 0) {
+        const auto delayOf = [](const EntityCallbackTarget* entity) {
+            return entity ? entity->m_processContactCallbackDelay : std::uint16_t(0);
+        };
+        m_skipNextNprocessCallbacks = std::min(delayOf(m_entityA), delayOf(m_entityB));
+
+        ProcessCollisionData data;
+        data.m_numContactPoints = numPoints;
+        ContactProcessEvent event;
+        event.m_collidableA = &collA;
+        event.m_collidableB = &collB;
+        event.m_collisionData = &data;
+        event.m_internalContactMgr = this;
+        for (int i = 0; i < numPoints; ++i)
+            event.m_contactPointProperties[i] = static_cast<ContactPointProperties*>(
+                getContactPointProperties(ContactPointId(output.contactPoints[i].contactPointId)));
+        if (m_worldListeners)
+            WorldCallbackUtil::fireContactProcess(*m_worldListeners, event);
+        for (EntityCallbackTarget* entity : {m_entityA, m_entityB}) {
+            if (entity && !entity->m_contactListeners.empty())
+                EntityCallbackUtil::fireContactProcess(entity, event);
+        }
+        // NOTE: the console asks the constraint's owner to do this, which may put it off.
+        if (ConstraintInternal* internal = m_constraint ? m_constraint->getInternal() : nullptr)
+            internal->callbackRequest |= kRequestContactProcess;
+    } else {
+        --m_skipNextNprocessCallbacks;
+    }
+
+    static_assert(sizeof(ContactPoint) == sizeof(hk::ContactPoint));
+    for (int i = 0; i < numPoints; ++i) {
+        const ProcessCdPoint& point = output.contactPoints[i];
+        std::memcpy(getContactPoint(ContactPointId(point.contactPointId)), &point.contact, sizeof(ContactPoint));
+    }
+}
+
 // @func 0x00979E60 hkpSimpleConstraintContactMgr::removeToi
 void SimpleConstraintContactMgr::removeToi(ConstraintOwner& owner, ContactPointProperties& properties)
 {
@@ -100,6 +146,23 @@ bool SimpleConstraintContactMgr::fireCallbacksForEarliestToi(ToiEvent& toi, floa
     if (m_constraintModifiers && m_constraintModifiers->type == kModifierIgnoreConstraint)
         return false;
     return (toi.m_properties.m_flags & ContactPointProperties::kContactIsDisabled) == 0;
+}
+
+// @func 0x009798FC hkpSimpleConstraintContactMgr::collisionResponseBeginCallback
+void SimpleConstraintContactMgr::collisionResponseBegin(const modifiers::ContactPoint& contact,
+                                                        modifiers::BodyInput& inA, modifiers::BodyVelocity& velA,
+                                                        modifiers::BodyInput& inB,
+                                                        modifiers::BodyVelocity& velB) const
+{
+    hk::collisionResponseBegin(m_constraintModifiers, contact, inA, velA, inB, velB);
+}
+
+// @func 0x009798D0 hkpSimpleConstraintContactMgr::collisionResponseEndCallback
+void SimpleConstraintContactMgr::collisionResponseEnd(const modifiers::ContactPoint& contact, float impulse,
+                                                      modifiers::BodyInput& inA, modifiers::BodyVelocity& velA,
+                                                      modifiers::BodyInput& inB, modifiers::BodyVelocity& velB) const
+{
+    hk::collisionResponseEnd(m_constraintModifiers, contact, impulse, inA, velA, inB, velB);
 }
 
 } // namespace hk

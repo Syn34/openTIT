@@ -3,9 +3,9 @@
 //
 // The game keeps one hkaAnimatedSkeleton per animation layer and drives it
 // through hkaDefaultAnimationControl objects (a main control and optionally
-// a secondary one blended on top). Havok itself is middleware and is not
-// ported; these stand-ins only name the members the game touches, at their
-// console offsets, and AnimHooks.cpp holds TODO stubs for the calls.
+// a secondary one blended on top). These
+// PC types name the members the game touches, with their console offsets;
+// AnimHooks.cpp implements the calls.
 #pragma once
 
 #include <memory>
@@ -121,7 +121,8 @@ struct HkaAnimationControl {
     uint8_t* transformTrackWeights = nullptr;   // +0x10 m_transformTrackWeights (data, one byte per bone)
     uint8_t field_14[0x14] = {};        // +0x14 sizes, float track weights
     HkaAnimationBinding* binding = nullptr;     // +0x28 m_binding
-    uint8_t field_2C[0x10] = {};        // +0x2C motion track weight, listeners
+    uint8_t field_2C[0x0C] = {};        // +0x2C listeners
+    float motionTrackWeight = 1.0f;     // +0x38 m_motionTrackWeight
     float masterWeight = 1.0f;          // +0x3C m_masterWeight
     float playbackSpeed = 1.0f;         // +0x40 m_playbackSpeed
     uint32_t overflowCount = 0;         // +0x44 m_overflowCount (completed forward loops)
@@ -258,20 +259,13 @@ void HkQsBlendAddMul(HkQsTransform& sum, const HkQsTransform& t, float weight);
 // degenerate) and resets a vanished scale to 1.
 void HkQsBlendNormalize(HkQsTransform& sum, float totalWeight = 1.0f);
 
-// -- Havok calls (TODO stubs in AnimHooks.cpp) ----------------------------------
+// -- Havok calls (AnimHooks.cpp) ----------------------------------
 
 // hkaAnimatedSkeleton virtual slot 4: advances every control by `dt`.
 void HkSkeletonStepDeltaTime(HkaAnimatedSkeleton* skeleton, float dt);
 // hkaAnimatedSkeleton::addAnimationControl (0x00A45478) / removeAnimationControl (0x00A459B8).
 void HkSkeletonAddControl(HkaAnimatedSkeleton* skeleton, HkaAnimationControl* control);
 void HkSkeletonRemoveControl(HkaAnimatedSkeleton* skeleton, HkaAnimationControl* control);
-// hkaAnimatedSkeleton virtual slot 5 into the local space pose of `pose`
-// (hkaPose::accessUnsyncedPoseLocalSpace 0x00A56CC8 and the float slots +0x2C).
-void HkSkeletonSampleIntoPose(HkaAnimatedSkeleton* skeleton, HkaPose* pose);
-// hkaAnimation virtual slot 16: annotations crossed from `time` over `dt`;
-// returns how many were written (at most `max`).
-uint32_t HkAnimationGetAnnotations(HkaAnimation* animation, float time, float dt, HkaAnnotation* out,
-                                   uint32_t max);
 // new hkaDefaultAnimationControl (0x00A4C600) on `binding`, `maxCycles`
 // loops (-1 for endless); `started` controls begin eased in at full
 // weight, the others eased out (weight 0) until they are eased in.

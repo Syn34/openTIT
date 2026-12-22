@@ -1,5 +1,4 @@
-// openTIT - Calls from the HUD module into systems that are not ported yet
-// (TODO stubs in HudHooks.cpp).
+// openTIT - Calls from the HUD module into other systems.
 #pragma once
 
 #include <cstdint>

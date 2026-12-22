@@ -218,6 +218,8 @@ void AglRenderCallbackList::Run() const
 void DrawRenderItem(AglRenderItem* item)
 {
     AglMaterial* material = item->material;
+    if (!material->shaderClass)
+        return;   // its shader class never loaded (no shader package)
     AglTechnique* technique = material->shaderClass->SelectTechnique(material, item);
     if (const AglRenderTarget* view = GetRenderingView()) {
         if (view->techniqueOverride)
@@ -473,6 +475,8 @@ void DrawItemsWithMaterial(const AglBucketEntry* first, const AglBucketEntry* la
 {
     for (const AglBucketEntry* entry = first; entry != last; ++entry) {
         AglRenderItem* item = entry->item;
+        if (!material->shaderClass)
+            return;
         AglTechnique* technique = material->shaderClass->SelectTechnique(material, item);
         BindTechniquePrograms(technique);
         UploadWorldViewProj(item, 0);

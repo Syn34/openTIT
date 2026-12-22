@@ -24,8 +24,8 @@ uint32_t g_systemEventFlags = 0;
 
 // Game side teardown before the engine's: the loading screen thread and its
 // resources go first (0x000AC03C).
-// TODO: the NP manager callback registered at the end of AppInit is not
-// reconstructed.
+// NOTE: the console also drops the network manager callback of AppInit; the
+// PC build has no such service.
 static void GameTeardown() { LoadingScreenShutdown(); }
 
 // The GUI renders into the full display (no viewport) and is shut down

@@ -49,6 +49,10 @@ struct ContactPointAddedEvent {
     const ProcessCollisionInput* m_collisionInput = nullptr;      // +0x28
     ProcessCollisionOutput* m_collisionOutput = nullptr;          // +0x2C
     float m_toiTime = 0.0f;                                       // +0x30 TOI events only
+    // Manifold events only: the point's id, and how many process callbacks to leave out after
+    // this step (a listener may change it).
+    std::uint16_t m_contactPointId = 0;                           // +0x30
+    std::uint16_t m_nextProcessCallbackDelay = 0;                 // +0x32
 };
 
 // hkpToiEvent: the earliest time of impact of a step, as the contact manager is told.
@@ -93,6 +97,11 @@ public:
     // hkpWorld; the port's factory has no such lists, so they are passed in.
     static ReportContactMgr* create(WorldListenerLists* world, const Collidable& collA, const Collidable& collB);
 
+    static constexpr std::uint16_t kInvalidId = 0xFFFF;
+    // Offers a new contact point to the world's and the entities' listeners. Returns its id
+    // (always 0, nothing is kept) or kInvalidId when one of them rejected it.
+    std::uint16_t addContactPoint(const CdBody& a, const CdBody& b, const ProcessCollisionInput& input,
+                                  ProcessCollisionOutput& output, const void* gskCache, ContactPoint& point);
     void removeContactPoint(std::uint16_t id, ConstraintOwner& owner);
     void removeToi(ConstraintOwner& owner, ContactPointProperties& properties);
     // Offers a time of impact to the world's and the entities' listeners: 0 when they keep
@@ -108,6 +117,7 @@ public:
 
 private:
     // World listeners first, then the entities that have contact listeners.
+    void fireAdded(ContactPointAddedEvent& event);
     void fireRemoved(ContactPointRemovedEvent& event);
     // The smaller of the two entities' callback delays.
     static std::uint16_t callbackDelay(const EntityCallbackTarget* a, const EntityCallbackTarget* b);

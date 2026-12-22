@@ -92,9 +92,6 @@ using ChunkHandler = int (*)(IffReader* reader, void* arg);
 // Called for chunk ids without a handler; parsing stops after it (0x00F8870C).
 using UnknownChunkHandler = void (*)(IffReader* reader, uint32_t id);
 void SetUnknownChunkHandler(UnknownChunkHandler handler);
-// Called each time a top-level chunk has been parsed.
-// NOTE: on the console this is the frame clock's progress callback (0x005DBB60).
-void SetTopLevelChunkHook(void (*hook)(void* arg), void* arg);
 // Default for IffReader::flags bit 1 (0x01164E4C).
 extern bool g_iffReaderFlag;
 

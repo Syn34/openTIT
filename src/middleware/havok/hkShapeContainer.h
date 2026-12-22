@@ -28,6 +28,12 @@ struct CalcSizeForSpuInput {
     bool isFixedOrKeyframed = false;
     bool hasDynamicMotionSaved = false;
 };
+struct Collidable;
+// hkpCollidable::setShapeSizeForSpu: asks the collidable's shape for the bytes it needs on an
+// SPU (stored rounded up to 16). A shape that says no, needs more than 256 bytes or is of a
+// kind only the PPU handles gets the collidable marked kForcePpuShapeRequest. `owner`
+// describes the body that has it (all false for phantoms).
+void updateShapeSizeForSpu(Collidable& collidable, const CalcSizeForSpuInput& owner = {});
 // Scratch storage a container may build a temporary child shape in (hkpShapeBuffer).
 struct ShapeBuffer {
     alignas(16) std::uint8_t data[512];
@@ -293,5 +299,11 @@ private:
     const StreamData* m_convexPieceStream = nullptr;   // +0x18
     const Shape* m_displayMesh = nullptr;              // +0x1C
 };
+
+// How many shape keys it takes to name a leaf of `shape`: 0 for a shape without children, one
+// more than its deepest child otherwise. Contact points keep room for that many when the
+// body's construction info leaves the number open.
+// NOTE: the original name is not recovered.
+int shapeKeyDepth(const Shape& shape);
 
 } // namespace hk

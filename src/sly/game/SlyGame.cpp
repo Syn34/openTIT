@@ -1,5 +1,6 @@
 // openTIT - Game world object: the parts owned by the game shell.
 #include "sly/game/SlyGame.h"
+#include "ape/anim/ApeAnimScriptObjectCommands.h"
 #include "sly/game/EntityModuleApi.h"
 
 #include "ape/core/ApeSystem.h"
@@ -136,6 +137,8 @@ void SlyGame::CreateRenderTargets()
 {
     mainView = agl::AglRenderTarget::CreatePrimary(0, true);
     mainView->drawScene = DrawRendererScene;
+    // The script commands on post-process effects work on this view.
+    ape::GetAnimScriptObjectHooks().postProcView = mainView;
     mainView->AddRenderCallback(1, DrawPostProcessOverlaysCallback, nullptr, 0);
     // The main view's frame gets the morphological antialiasing pass.
     mainView->SetPostAntialias(true);

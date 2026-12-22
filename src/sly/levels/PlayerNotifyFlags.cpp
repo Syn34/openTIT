@@ -1,5 +1,7 @@
 // openTIT - Per-player notification flags.
 #include "sly/levels/PlayerNotifyFlags.h"
+#include "sly/game/SlyGame.h"
+#include "sly/game/goals/JobManager.h"
 
 #include "ape/core/ApeString.h"
 
@@ -36,9 +38,9 @@ void PlayerNotifyFlags::Set(uint32_t nameHash, bool value)
         return;
     }
     if (value)
-        m_bits |= 1u << index;
+        *m_bits |= 1u << index;
     else
-        m_bits &= ~(1u << index);
+        *m_bits &= ~(1u << index);
 }
 
 // @func 0x000AE35C PlayerNotifyFlags::IsSet
@@ -51,14 +53,15 @@ bool PlayerNotifyFlags::IsSet(uint32_t nameHash) const
         ape::TempHexString(nameHash);
         return false;
     }
-    return (m_bits & (1u << index)) != 0;
+    return (*m_bits & (1u << index)) != 0;
 }
 
-// TODO: the player profile records live in the game world (not ported).
-PlayerNotifyFlags* PlayerNotifyFlagsOf(int playerIndex)
+// The record of the profile the player is signed in with.
+PlayerNotifyFlags PlayerNotifyFlagsOf(int playerIndex)
 {
-    (void)playerIndex;
-    return nullptr;
+    if (!g_game || playerIndex < 0 || playerIndex >= int(SlyGame::kMaxPlayers))
+        return PlayerNotifyFlags();
+    return PlayerNotifyFlags(&game::ProfileProgress(g_game->Player(playerIndex).index).notifyBits);
 }
 
 } // namespace levels

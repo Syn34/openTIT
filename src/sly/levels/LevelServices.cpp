@@ -638,9 +638,9 @@ void EntityPlace(WorldObject* entity, const ape::Matrix34& transform, const ape:
         controller->SetTransform(transform);
         controller->lastPosition = controller->transform.translation;
     }
-    // TODO(SetPos character facing): a character (type bit 3) whose state
+    // NOTE: a character (type bit 3) whose state
     // layer 0 is 0 also gets the new forward axis in its state data (+0x14);
-    // the port's characters do not keep that state block.
+    // the port's characters read their facing from the transform.
 }
 
 void* FindSpawner(uint32_t nameHash)

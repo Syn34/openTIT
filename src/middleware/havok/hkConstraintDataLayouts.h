@@ -196,7 +196,6 @@ public:
         Pulley = 15,
         HingeLimits = 18,
         RagdollLimits = 19,
-        PoweredChain = 102,   // NOTE: the chains' values are not needed here
         Unknown = -1,
     };
 

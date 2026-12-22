@@ -332,7 +332,10 @@ public:
         WorldRayCastOutput* result = nullptr;
         int resultsCapacity = 1;
         int numResultsOut = 0;
+        const sly::physics::Body* ignored = nullptr;   // the chassis (on the console never a target)
     };
+    // Casts one command's ray in `world`.
+    static void runRayCastCommand(const sly::physics::World& world, RayCastCommand& command);
     // Fills one command per wheel into `commands` (outputs[i] receives wheel i's
     // hit). Returns the number of commands, 0 when the phantom overlaps nothing.
     int buildRayCastCommands(const VehicleInstance& vehicle, const void* collisionFilter,
@@ -535,9 +538,21 @@ public:
     // heavy, identity frame. `ground` is not looked at.
     virtual void handleFixedGroundAccum(const sly::physics::Body* ground, VelocityAccumulator& accum) const;
 
-    // One simulation step (hkpVehicleInstance::stepVehicle): wheel rays, ground
-    // queries, components, friction, then the new velocities go onto the bodies.
+    // One simulation step: wheel rays, ground queries, components, friction, then the new
+    // velocities go onto the bodies.
     void stepVehicle(const StepInfo& stepInfo);
+    // hkpAction::applyAction: the vehicle as a world action steps itself.
+    void applyAction(const StepInfo& stepInfo);
+    // The part of the step that only touches the vehicle itself, from what the wheels found:
+    // updateComponents, then simulateVehicle. Vehicles may do this in parallel; the results
+    // are applied afterwards.
+    void stepVehicleUsingWheelCollideOutput(const StepInfo& stepInfo, const CollisionDetectionWheelOutput* cdInfo,
+                                            VehicleJobResults& results);
+    // Where to draw wheel `wheel` with the chassis at `chassisTransform`: at the end of its
+    // suspension (never above the hard point), steered and rolled. The wheel model's axes are
+    // the chassis's (forward, up, right).
+    void calcCurrentPositionAndRotation(const ape::Matrix34& chassisTransform, int wheel, ape::Vec3& positionOut,
+                                        ape::Vec4& rotationOut) const;
     // Feeds the step's wheel contacts to every component in turn (driver input,
     // steering, transmission, engine, brakes, suspension, aerodynamics) and sums each
     // wheel's driving and braking torque into a force at the tyre.
@@ -645,15 +660,6 @@ public:
     std::vector<WheelSpringParameters> m_wheelSpringParams;   // +0x14
 };
 
-// The multithreaded vehicle managers batch the wheel queries of all vehicles into one
-// job buffer; getBufferSize is the bytes that buffer needs for `numJobs` jobs.
-struct RayCastBatchingManager {
-    static int getBufferSize(int numJobs, const std::vector<VehicleInstance*>& vehicles);
-};
-struct LinearCastBatchingManager {
-    static int getBufferSize(int numJobs, const std::vector<VehicleInstance*>& vehicles);
-};
-
 // hkpVehicleManager: the vehicles stepped together. The manager holds a reference on
 // each registered vehicle.
 class VehicleManager : public ReferencedObject {
@@ -668,6 +674,8 @@ public:
     virtual void addVehicle(VehicleInstance* vehicle);
     // Unregisters the vehicle (the last one takes its slot) and drops the reference.
     virtual void removeVehicle(VehicleInstance* vehicle);
+    // Steps the given vehicles one after the other.
+    static void stepVehicleArray(const std::vector<VehicleInstance*>& vehicles, const StepInfo& stepInfo);
     // Steps every registered vehicle whose chassis is awake.
     void stepVehicles(const StepInfo& stepInfo);
     // Appends the registered vehicles whose chassis is awake.

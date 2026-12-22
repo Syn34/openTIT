@@ -125,6 +125,11 @@ struct QueryJob {
     WorldRayCastBundleCommand* bundles = nullptr;
     int numBundles = 0;
 
+    // Set by makeEntry for the pair linear casts and shape ray casts: some collidable in the
+    // commands may not go to an SPU, so on the console the job has to run on the PPU.
+    // NOTE: the port's workers take either kind.
+    bool ppuOnly = false;
+
     int numSlices() const { return numCommands <= 0 ? 1 : (numCommands - 1) / numCommandsPerSlice + 1; }
 };
 

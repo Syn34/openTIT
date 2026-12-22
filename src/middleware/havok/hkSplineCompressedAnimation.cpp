@@ -607,4 +607,109 @@ void SplineCompressedAnimation::sampleIndividualFloatTracks(float time, const st
     }
 }
 
+// ---------------------------------------------------------------------------
+// Byte order conversion
+
+namespace {
+
+// Walks a block's track data in order, reversing each multi-byte value it passes.
+class BlockSwapper {
+public:
+    BlockSwapper(std::uint8_t* block, int offset, bool bigEndian)
+        : m_block(block), m_offset(offset), m_bigEndian(bigEndian) {}
+
+    void align(int alignment) { m_offset = alignUp(m_offset, alignment); }
+
+    void swapValues(int count, int size)
+    {
+        for (int i = 0; i < count; ++i, m_offset += size)
+            std::reverse(m_block + m_offset, m_block + m_offset + size);
+    }
+
+    void skip(int bytes) { m_offset += bytes; }
+
+    // A spline's header: the control point count is swapped, the degree and the knots
+    // are bytes. Returns the number of control points.
+    int swapSplineHeader()
+    {
+        const int lastPoint = readU16(m_block + m_offset, m_bigEndian);
+        const int degree = m_block[m_offset + 2];
+        swapValues(1, 2);
+        skip(1 + lastPoint + degree + 2);
+        return lastPoint + 1;
+    }
+
+    void swapVector(std::uint8_t types, int quantization, int numComponents)
+    {
+        const bool anySpline = (types & 0xF0) != 0;
+        const int numPoints = anySpline ? swapSplineHeader() : 0;
+        align(4);
+        int numSplineComponents = 0;
+        for (int c = 0; c < numComponents; ++c) {
+            if (types & (0x10 << c)) {
+                swapValues(2, 4); // minimum and maximum
+                ++numSplineComponents;
+            } else if (types & (1 << c)) {
+                swapValues(1, 4);
+            }
+        }
+        const int numValues = numPoints * numSplineComponents;
+        if (quantization == 0)
+            skip(numValues);
+        else
+            swapValues(numValues, 2);
+        align(4);
+    }
+
+    void swapRotation(std::uint8_t types, int quantization)
+    {
+        if (types == 0)
+            return;
+        const int numPoints = (types & 0xF0) ? swapSplineHeader() : 1;
+        align(SplineCompressedAnimation::rotationAlignment(quantization));
+        switch (quantization) {
+        case SplineCompressedAnimation::kPolar32: swapValues(numPoints, 4); break;
+        case SplineCompressedAnimation::kThreeComp48: swapValues(3 * numPoints, 2); break;
+        // NOTE: the console's routine for this format (0x00AB9D3C) reverses only x, y
+        // and z; w is part of the stored rotation, so the port reverses it as well.
+        case SplineCompressedAnimation::kUncompressed: swapValues(4 * numPoints, 4); break;
+        default: skip(numPoints * SplineCompressedAnimation::rotationSize(quantization)); break;
+        }
+        align(4);
+    }
+
+private:
+    std::uint8_t* m_block;
+    int m_offset;
+    bool m_bigEndian;
+};
+
+} // namespace
+
+// The console runs this from the loading constructor, to its own (big-endian) order.
+// @func 0x00A63BE8 hkaSplineCompressedAnimation::handleEndian
+void SplineCompressedAnimation::convertEndian(std::uint8_t* data, bool bigEndian)
+{
+    m_data = data;
+    if (m_bigEndian == bigEndian)
+        return;
+    for (int b = 0; b < m_numBlocks; ++b) {
+        std::uint8_t* block = data + m_blockOffsets[b];
+        const std::uint8_t* masks = block;
+        const std::uint8_t* floatMasks = masks + 4 * m_numTransformTracks;
+        BlockSwapper swapper(block, m_maskAndQuantizationSize, m_bigEndian);
+        swapper.align(4);
+        for (int track = 0; track < m_numTransformTracks; ++track) {
+            const std::uint8_t* mask = masks + 4 * track;
+            const int quantization = mask[0];
+            swapper.swapVector(mask[1], quantization & 3, 3);
+            swapper.swapRotation(mask[2], (quantization >> 2) & 0xF);
+            swapper.swapVector(mask[3], (quantization >> 6) & 3, 3);
+        }
+        for (int track = 0; track < m_numFloatTracks; ++track)
+            swapper.swapVector(std::uint8_t(floatMasks[track] & 0xF9), (floatMasks[track] >> 1) & 3, 1);
+    }
+    m_bigEndian = bigEndian;
+}
+
 } // namespace hk::anim

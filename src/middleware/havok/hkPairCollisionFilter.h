@@ -95,6 +95,9 @@ protected:
 
 class PairCollisionFilter : public CollisionFilter {
 public:
+    // No pairs listed, no child filter.
+    // @func 0x00904628 hkpPairCollisionFilter::hkpPairCollisionFilter
+    PairCollisionFilter() = default;
     ~PairCollisionFilter() override;
     static void destroy(PairCollisionFilter* filter);
     static void destroyAndFree(PairCollisionFilter* filter);

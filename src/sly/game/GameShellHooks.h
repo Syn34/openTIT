@@ -90,11 +90,9 @@ bool LoadingScreenThreadRunning();
 // The application's system poll (0x0045C6AC): false when it must stop.
 bool AppPollSystemState();
 // Callback run while the main thread blocks on a load (the loading screen
-// sets its pump while it runs; null clears it). NOTE: the console keeps it
-// in an engine wait record (0x011DE094 +0x14); nothing in the port calls
-// RunLoadingScreenPump yet.
+// sets its pump while it runs; null clears it). It is
+// the frame clock's progress callback (0x011DE094 +0x14).
 void SetLoadingScreenPump(void (*pump)());
-void RunLoadingScreenPump();
 // The physics memory system collects its free blocks (Havok
 // hkMemorySystem::getInstance() 0x007D3B80, virtual slot 16).
 void PhysicsMemoryGarbageCollect();

@@ -136,6 +136,13 @@ public:
     ThinBoxMotion(const Vec4& position, const Vec4& rotation);
 };
 
+// hkpSphereMotion / hkpCharacterMotion: one inertia value for every axis (a character's is
+// not used: it does not turn).
+class UniformMotion : public Motion {
+public:
+    UniformMotion(MotionType type, const Vec4& position, const Vec4& rotation);
+};
+
 // hkpKeyframedRigidMotion: moved by the game, not by forces: infinite mass and
 // inertia (all inverses zero).
 class KeyframedRigidMotion : public Motion {
@@ -158,5 +165,14 @@ public:
         out.m_angularVelocity = Vec4{};
     }
 };
+
+// hkpRigidBody::createDynamicRigidMotion: the motion of a new body. Plain dynamic bodies get
+// a sphere's motion when their inertia is about the same around every axis and a box's
+// otherwise. `inertiaDiagonal` is the body-space inertia. The mass properties of keyframed
+// bodies stay infinite, and they are not held to a maximum velocity. The dampings and the time
+// factor (zero here: a body that stands still) are for the caller to set.
+Motion createRigidMotion(Motion::MotionType type, const Motion::Vec4& position, const Motion::Vec4& rotation,
+                         float mass, const Motion::Vec4& inertiaDiagonal, const Motion::Vec4& centerOfMassLocal,
+                         float maxLinearVelocity, float maxAngularVelocity);
 
 } // namespace hk

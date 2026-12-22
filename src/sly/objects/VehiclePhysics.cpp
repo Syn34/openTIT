@@ -637,7 +637,12 @@ void BodyReleaseAttached(PhysicsBody* body)
     for (physics::Constraint* constraint : linked)
         world->RemoveConstraint(constraint);
 }
-uint8_t BodySurfaceMaterial(const PhysicsBody* body) { (void)body; return 0; }
+uint8_t BodySurfaceMaterial(const PhysicsBody* body)
+{
+    constexpr uint32_t kProp_SurfaceMaterial = 0x2CC3F147u;
+    const physics::Body* b = AsBody(body);
+    return b ? uint8_t(b->GetProperty(kProp_SurfaceMaterial, 0)) : 0;
+}
 
 // NOTE: the PC physics world has no character rigid body; the support is
 // found with a ray down from the body's origin through the bottom of its

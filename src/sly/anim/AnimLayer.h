@@ -71,7 +71,7 @@ public:
     // `force`): a fresh animated skeleton and reference pose, then the owner
     // binds its own skeleton.
     void Bind(const HkaSkeleton* bones, bool force);
-    // 0x00350958 (TODO, partly undecodable): plays `binding` as the main
+    // 0x00350958: plays `binding` as the main
     // control: binds a skeleton named after the clip when unbound, eases the
     // other controls out over `blendTime` (unless the clip is additive) and
     // eases the new control in, starting at `startTime` with `speed`.

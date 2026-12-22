@@ -1,6 +1,5 @@
-// openTIT - Calls from the vehicle code into systems that are not ported yet.
-// VehicleHooks.cpp holds TODO stubs with safe defaults; each declaration names
-// the console function or member it stands for.
+// openTIT - Calls from the vehicle code into other systems; each
+// declaration names the console function or member it stands for.
 #pragma once
 
 #include "ape/math/ApeMath.h"

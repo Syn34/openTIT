@@ -92,17 +92,22 @@ float PressureValue(uint16_t raw)
     return std::fabs(v) > 0.01f ? v : 0.0f;
 }
 
+// Used until the platform sets a backend: a PC always has the keyboard, so
+// the first port holds a pad at rest (nothing pressed, sticks centred). With
+// no pad at all the game would stay in its "connect a controller" pause.
 class NullPadBackend final : public PadBackend {
 public:
     bool GetInfo(PadInfo& info) override
     {
         info = PadInfo();
+        info.nowConnect = 1;
+        info.ports[0].status = kPadStatus_Connected;
         return true;
     }
-    bool GetData(int, PadRawData& data) override
+    bool GetData(int port, PadRawData& data) override
     {
         data = PadRawData();
-        return false;
+        return port == 0;
     }
     void SetPortSetting(int, uint32_t) override {}
     void SetActuator(int, const PadActuator&) override {}

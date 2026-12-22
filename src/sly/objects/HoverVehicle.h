@@ -254,8 +254,7 @@ private:
     void StartTurboScript();                    // 0x00240288
     // Pad stick/d-pad reading of the flight model (0x002411B0).
     void ReadSteerInput(float out[3]) const;
-    // Desired direction for this frame (0x00241500). TODO: only the
-    // scripted-input path is ported (the pad path has bad instruction data).
+    // Desired direction for this frame (0x00241500).
     float UpdateMoveDirection();
     void UpdateFlight(float dt);                // 0x002418B0
     void UpdateTurbo(float dt);                 // 0x002428E0

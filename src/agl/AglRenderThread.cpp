@@ -639,8 +639,13 @@ void ReportGpuStall(uint32_t swapLabel)
 // stalls), takes the GPU frame time and flips the frame it drew.
 void EndLoadingScreenFrame()
 {
-    WaitForQueuedFlip();
-    MeasureGpuFrameTime();
+    PublishSwapLabel();
+    if (g_display.flipLabelValue != 0) {
+        WaitForQueuedFlip();
+        MeasureGpuFrameTime();
+    } else {
+        g_display.gpuFrameTimeMs = 0;   // the very first flip: nothing to wait for
+    }
     FlipDisplayBuffer();
 }
 

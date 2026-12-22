@@ -1,6 +1,5 @@
-// openTIT - Havok Animation calls made by the animation layer. Havok is
-// middleware and not ported: each stub stands for the call named in
-// AnimHavok.h and does what the console would do with no Havok objects.
+// openTIT - the Havok Animation calls made by the animation layer, on the PC
+// clip data (see AnimHavok.h).
 #include "sly/anim/AnimHavok.h"
 #include "middleware/havok/hkFieldAccessors.h"
 #include "sly/anim/AnimStream.h"
@@ -40,63 +39,6 @@ ape::Vec4 MulQuat(const ape::Vec4& a, const ape::Vec4& b)
             a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z};
 }
 
-// Weighted accumulation of transforms (Havok's blending: translations and
-// scales are averaged, rotations summed in one hemisphere and renormalised).
-struct BlendAccumulator {
-    HkQsTransform sum;
-    float weight = 0.0f;
-
-    void Clear()
-    {
-        sum.translation = {0.0f, 0.0f, 0.0f, 0.0f};
-        sum.rotation = {0.0f, 0.0f, 0.0f, 0.0f};
-        sum.scale = {0.0f, 0.0f, 0.0f, 0.0f};
-        weight = 0.0f;
-    }
-    void Add(const HkQsTransform& t, float w)
-    {
-        sum.translation.x += t.translation.x * w;
-        sum.translation.y += t.translation.y * w;
-        sum.translation.z += t.translation.z * w;
-        const float sign = Dot4(sum.rotation, t.rotation) < 0.0f ? -w : w;
-        sum.rotation.x += t.rotation.x * sign;
-        sum.rotation.y += t.rotation.y * sign;
-        sum.rotation.z += t.rotation.z * sign;
-        sum.rotation.w += t.rotation.w * sign;
-        sum.scale.x += t.scale.x * w;
-        sum.scale.y += t.scale.y * w;
-        sum.scale.z += t.scale.z * w;
-        weight += w;
-    }
-    HkQsTransform Result() const
-    {
-        HkQsTransform out = sum;
-        const float inv = 1.0f / weight;
-        out.translation.x *= inv; out.translation.y *= inv; out.translation.z *= inv;
-        out.scale.x *= inv; out.scale.y *= inv; out.scale.z *= inv;
-        NormalizeQuat(out.rotation);
-        return out;
-    }
-};
-
-// Blends `delta` (an additive clip's sample) onto `base` with weight `w`.
-void ApplyAdditive(HkQsTransform& base, const HkQsTransform& delta, float w)
-{
-    base.translation.x += delta.translation.x * w;
-    base.translation.y += delta.translation.y * w;
-    base.translation.z += delta.translation.z * w;
-    ape::Vec4 rot = delta.rotation;
-    if (rot.w < 0.0f) { rot.x = -rot.x; rot.y = -rot.y; rot.z = -rot.z; rot.w = -rot.w; }
-    // nlerp from identity
-    rot = {rot.x * w, rot.y * w, rot.z * w, 1.0f - w + rot.w * w};
-    NormalizeQuat(rot);
-    base.rotation = MulQuat(rot, base.rotation);
-    NormalizeQuat(base.rotation);
-    base.scale.x *= 1.0f + (delta.scale.x - 1.0f) * w;
-    base.scale.y *= 1.0f + (delta.scale.y - 1.0f) * w;
-    base.scale.z *= 1.0f + (delta.scale.z - 1.0f) * w;
-}
-
 void LerpTransform(const HkQsTransform& a, const HkQsTransform& b, float t, HkQsTransform& out)
 {
     const float s = 1.0f - t;
@@ -114,19 +56,6 @@ float EvalEaseCurve(const ape::Vec4& c, float t)
 {
     const float s = 1.0f - t;
     return c.x * s * s * s + 3.0f * c.y * t * s * s + 3.0f * c.z * t * t * s + c.w * t * t * t;
-}
-
-// Effective blend weight of a control from its ease state.
-float ControlWeight(const HkaAnimationControl& c)
-{
-    float ease = 1.0f;
-    switch (c.easeStatus) {
-    case HkaAnimationControl::kEase_EasingIn:  ease = EvalEaseCurve(c.easeInCurve, c.easeT); break;
-    case HkaAnimationControl::kEase_EasedIn:   ease = 1.0f; break;
-    case HkaAnimationControl::kEase_EasingOut: ease = EvalEaseCurve(c.easeOutCurve, c.easeT); break;
-    default:                                   ease = 0.0f; break;
-    }
-    return c.masterWeight * ease;
 }
 
 void SyncControls(HkaAnimatedSkeleton* skeleton)
@@ -214,6 +143,8 @@ void HkAnimationSampleAllTracks(const HkaAnimation* animation, float time, HkQsT
                                    transformsOut, uint32_t(std::max(animation->floatTrackCount, 0)), floatsOut);
 }
 
+// The first tracks only: everything is sampled and the start of it copied.
+// @func 0x00A65560 hkaAnimation::samplePartialTracks
 void HkAnimationSamplePartialTracks(const HkaAnimation* animation, float time, uint32_t maxTransformTracks,
                                    HkQsTransform* transformsOut, uint32_t maxFloatTracks, float* floatsOut)
 {
@@ -572,122 +503,6 @@ void HkDeleteAnimatedSkeleton(HkaAnimatedSkeleton* skeleton)
     delete skeleton;
 }
 
-// Havok hkaAnimatedSkeleton::sampleAndCombineAnimations into the local
-// space of the pose: the normal controls are averaged by weight (control
-// weight times the per-track weight byte), the reference pose fills up to
-// the reference pose weight threshold, then additive controls are layered
-// on top in order.
-void HkSkeletonSampleIntoPose(HkaAnimatedSkeleton* skeleton, HkaPose* pose)
-{
-    if (!skeleton || !pose)
-        return;
-    const int32_t boneCount = pose->BoneCount();
-    if (boneCount <= 0)
-        return;
-    std::vector<BlendAccumulator> blend(boneCount);
-    for (auto& b : blend)
-        b.Clear();
-    std::vector<HkQsTransform> samples;
-
-    auto forEachTrack = [&](const HkaAnimationControl& c, float weight, auto&& apply) {
-        const HkaAnimationBinding* binding = c.binding;
-        const HkaAnimation* animation = binding->animation;
-        samples.resize(size_t(std::max(animation->transformTrackCount, 0)));
-        if (samples.empty())
-            return;
-        HkAnimationSampleTracks(animation, c.localTime, samples.data());
-        for (int32_t track = 0; track < animation->transformTrackCount; ++track) {
-            const int32_t bone = binding->trackToBone.empty()
-                                     ? track
-                                     : (track < int32_t(binding->trackToBone.size()) ? binding->trackToBone[track] : -1);
-            if (bone < 0 || bone >= boneCount)
-                continue;
-            float w = weight;
-            if (c.transformTrackWeights && bone < int32_t(c.trackWeightStorage.size()))
-                w *= float(c.transformTrackWeights[bone]) * (1.0f / 255.0f);
-            if (w > 0.0f)
-                apply(bone, samples[size_t(track)], w);
-        }
-    };
-
-    for (int32_t i = 0; i < skeleton->controlCount; ++i) {
-        const HkaAnimationControl& c = *skeleton->controls[i];
-        const float weight = ControlWeight(c);
-        if (weight <= 0.0f || !c.binding || !c.binding->animation ||
-            c.binding->blendHint == HkaAnimationBinding::kBlend_Additive)
-            continue;
-        forEachTrack(c, weight, [&](int32_t bone, const HkQsTransform& t, float w) { blend[bone].Add(t, w); });
-    }
-
-    const HkaSkeleton* bones = pose->skeleton;
-    for (int32_t bone = 0; bone < boneCount; ++bone) {
-        BlendAccumulator& b = blend[bone];
-        const float fill = skeleton->referencePoseWeightThreshold - b.weight;
-        if (fill > 0.0f || b.weight <= 0.0f) {
-            const HkQsTransform reference = (bones && bones->referencePose && bone < bones->referenceCount)
-                                                ? bones->referencePose[bone]
-                                                : HkQsTransform{};
-            b.Add(reference, fill > 0.0f ? fill : 1.0f);
-        }
-        pose->SetBoneLocalSpace(bone, b.Result());
-    }
-
-    // Float slots: weighted average of the normal controls' float tracks,
-    // the reference value filling up to the threshold like the bones.
-    const int32_t slotCount = int32_t(pose->floats.size());
-    if (slotCount > 0) {
-        std::vector<float> sum(size_t(slotCount), 0.0f), total(size_t(slotCount), 0.0f);
-        std::vector<float> values;
-        for (int32_t i = 0; i < skeleton->controlCount; ++i) {
-            const HkaAnimationControl& c = *skeleton->controls[i];
-            const float weight = ControlWeight(c);
-            if (weight <= 0.0f || !c.binding || !c.binding->animation ||
-                c.binding->blendHint == HkaAnimationBinding::kBlend_Additive)
-                continue;
-            const HkaAnimation* animation = c.binding->animation;
-            if (animation->floatTrackCount <= 0)
-                continue;
-            values.resize(size_t(animation->floatTrackCount));
-            HkAnimationSampleFloatTracks(animation, c.localTime, values.data());
-            const auto& map = c.binding->floatTrackToSlot;
-            for (int32_t track = 0; track < animation->floatTrackCount; ++track) {
-                const int32_t slot = map.empty() ? track : (track < int32_t(map.size()) ? map[track] : -1);
-                if (slot < 0 || slot >= slotCount)
-                    continue;
-                sum[size_t(slot)] += values[size_t(track)] * weight;
-                total[size_t(slot)] += weight;
-            }
-        }
-        for (int32_t slot = 0; slot < slotCount; ++slot) {
-            const float reference = (bones && bones->referenceFloats && slot < bones->referenceFloatCount)
-                                        ? bones->referenceFloats[slot]
-                                        : 0.0f;
-            float w = total[size_t(slot)];
-            float v = sum[size_t(slot)];
-            const float fill = skeleton->referencePoseWeightThreshold - w;
-            if (fill > 0.0f || w <= 0.0f) {
-                const float f = fill > 0.0f ? fill : 1.0f;
-                v += reference * f;
-                w += f;
-            }
-            pose->floats[size_t(slot)] = v / w;
-        }
-    }
-
-    for (int32_t i = 0; i < skeleton->controlCount; ++i) {
-        const HkaAnimationControl& c = *skeleton->controls[i];
-        const float weight = ControlWeight(c);
-        if (weight <= 0.0f || !c.binding || !c.binding->animation ||
-            c.binding->blendHint != HkaAnimationBinding::kBlend_Additive)
-            continue;
-        forEachTrack(c, weight, [&](int32_t bone, const HkQsTransform& t, float w) {
-            HkQsTransform local = pose->local[size_t(bone)];
-            ApplyAdditive(local, t, std::min(w, 1.0f));
-            pose->SetBoneLocalSpace(bone, local);
-        });
-    }
-}
-
 // The number of annotations (over every track) whose time lies in [time, time + dt);
 // when that span runs past the end of the clip, those before the wrapped-around end
 // count too.
@@ -706,38 +521,12 @@ uint32_t HkAnimationGetNumAnnotations(const HkaAnimation* animation, float time,
     return count;
 }
 
-// Havok hkaAnimation::getAnnotations: the annotations whose time lies in the
-// span played from `time` over `dt` (wrapping at the clip ends).
-uint32_t HkAnimationGetAnnotations(HkaAnimation* animation, float time, float dt, HkaAnnotation* out,
-                                   uint32_t max)
-{
-    uint32_t count = 0;
-    const float duration = animation->duration;
-    auto collect = [&](float from, float to) {
-        for (const HkaAnnotation& a : animation->annotations) {
-            if (count >= max)
-                return;
-            if (a.time >= from && a.time < to)
-                out[count++] = a;
-        }
-    };
-    float from = time, to = time + dt;
-    if (dt < 0.0f)
-        std::swap(from, to);
-    collect(from, to);
-    if (duration > 0.0f) {
-        if (to > duration)
-            collect(0.0f, to - duration);
-        if (from < 0.0f)
-            collect(from + duration, duration);
-    }
-    return count;
-}
-
 // hkaDefaultAnimationControl::hkaDefaultAnimationControl as the game uses it: weight
 // and master weight 1, speed 1, ease time 1 with a 0.1 s ease duration, eased in when
 // `started` and eased out (weight 0) otherwise; every track weighted fully.
+// The base part binds the clip at time 0 with full weights.
 // @func 0x00A4C600 hkaDefaultAnimationControl::hkaDefaultAnimationControl
+// @func 0x00A4B768 hkaAnimationControl::hkaAnimationControl
 HkaAnimationControl* HkNewDefaultControl(HkaAnimationBinding* binding, int32_t maxCycles, bool started)
 {
     auto* control = new HkaAnimationControl();

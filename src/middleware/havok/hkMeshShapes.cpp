@@ -1159,4 +1159,18 @@ void SampledHeightFieldShape::castSphere(const SphereCastInput& input, const CdB
     castSegment(pointOf(input.m_from) + down, pointOf(input.m_to) + down, input.m_maxExtraPenetration, cdBody, collector);
 }
 
+// @func 0x008B45C8 hkpMultiRayShape::getAabb
+void MultiRayShape::getAabb(const Transform& localToWorld, float /*tolerance*/, Aabb& out) const
+{
+    out = emptyAabb();
+    const auto include = [&out](const Vector4& p) {
+        out.min = {std::min(out.min.x, p.x), std::min(out.min.y, p.y), std::min(out.min.z, p.z), std::min(out.min.w, p.w)};
+        out.max = {std::max(out.max.x, p.x), std::max(out.max.y, p.y), std::max(out.max.z, p.z), std::max(out.max.w, p.w)};
+    };
+    for (const Ray& ray : m_rays) {
+        include(transformedPos(localToWorld, ray.start));
+        include(transformedPos(localToWorld, ray.end));
+    }
+}
+
 } // namespace hk

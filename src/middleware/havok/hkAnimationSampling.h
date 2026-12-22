@@ -168,6 +168,10 @@ public:
                                          QsTransform* transformsOut) const;
     void sampleIndividualFloatTracks(float time, const std::int16_t* tracks, int numTracks, float* floatsOut) const;
 
+    // Rewrites the block data in place in the other byte order when it is not already
+    // `bigEndian`. `data` is the writable block data (m_data is pointed at it).
+    void convertEndian(std::uint8_t* data, bool bigEndian);
+
     float m_duration = 0.0f;                      // +0x0C
     int m_numTransformTracks = 0;                 // +0x10
     int m_numFloatTracks = 0;                     // +0x14

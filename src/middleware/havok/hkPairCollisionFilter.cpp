@@ -44,8 +44,10 @@ int PairCollisionFilter::findPair(const void* lo, const void* hi) const
     }
 }
 
+// @func 0x00908BC0 hkMap<hkpPairFilterKey, hkUint64>::resizeTable
 void PairCollisionFilter::resizePairs(int numSlots)
 {
+    numSlots = numSlots < 8 ? 8 : numSlots;
     PairSlot* oldPairs = m_pairs;
     const int oldSlots = m_hashMod + 1;
     const bool ownedOld = m_numPairsAndFlags >= 0;
@@ -67,7 +69,7 @@ void PairCollisionFilter::insertPair(const void* lo, const void* hi, std::uint64
 {
     if (2 * numPairs() > m_hashMod) {
         int slots = (m_hashMod + 1) * 2;
-        resizePairs(slots < 8 ? 8 : slots);
+        resizePairs(slots);
     }
     int i = int(pairHash(lo, hi) & std::uint32_t(m_hashMod));
     while (m_pairs[i].entityA && m_pairs[i].entityB && !(m_pairs[i].entityA == lo && m_pairs[i].entityB == hi))

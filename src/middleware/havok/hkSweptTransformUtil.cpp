@@ -17,10 +17,9 @@ float approxInvSqrtNear4(float x)
 
 Vector4 lerp(const Vector4& a, const Vector4& b, float t) { return a + (b - a) * t; }
 
-// The pose at step fraction t.
-void transformAtFraction(const SweptTransform& swept, float t, Transform& out)
+// The rotation at step fraction t.
+Quaternion rotationAtFraction(const SweptTransform& swept, float t)
 {
-
     // The mid rotation, then a linear blend over whichever half of the step t falls in.
     const Vector4 sum = swept.rotation0.vec + swept.rotation1.vec;
     const Vector4 mid = sum * approxInvSqrtNear4(sum.dot4(sum));
@@ -31,7 +30,13 @@ void transformAtFraction(const SweptTransform& swept, float t, Transform& out)
         q.vec = lerp(mid, swept.rotation1.vec, 2.0f * t - 1.0f);
     const float len2 = q.vec.dot4(q.vec);
     q.vec = q.vec * (1.0f / std::sqrt(len2));
-    out.rotation.set(q);
+    return q;
+}
+
+// The pose at step fraction t.
+void transformAtFraction(const SweptTransform& swept, float t, Transform& out)
+{
+    out.rotation.set(rotationAtFraction(swept, t));
 
     // Interpolated centre of mass, moved back to the body origin.
     out.translation = lerp(swept.centerOfMass0, swept.centerOfMass1, t);
@@ -50,6 +55,49 @@ void approxTransformAt(const SweptTransform& swept, float time, Transform& out)
 void approxTransformAt(const SweptTransform& swept, float time, float deltaTimeAddOn, Transform& out)
 {
     transformAtFraction(swept, (deltaTimeAddOn + (time - swept.startTime())) * swept.invDeltaTime(), out);
+}
+
+namespace {
+
+// The body's transform from the end of its swept transform.
+void updateTransform(MotionState& state)
+{
+    const SweptTransform& swept = state.sweptTransform;
+    state.transform.rotation.set(swept.rotation1);
+    state.transform.translation =
+        swept.centerOfMass1 - state.transform.rotation.multiply(swept.centerOfMassLocal);
+    state.transform.translation.w = 0.0f;
+}
+
+} // namespace
+
+// @func 0x00A7C140 hkSweptTransformUtil::freezeMotionState
+void freezeMotionState(float time, MotionState& state)
+{
+    SweptTransform& swept = state.sweptTransform;
+    const float freezeTime = std::fmax(time, swept.startTime());
+    const float t = swept.interpolationValue(freezeTime);
+    swept.rotation0 = swept.rotation1 = rotationAtFraction(swept, t);
+    Vector4 centerOfMass = lerp(swept.centerOfMass0, swept.centerOfMass1, t);
+    centerOfMass.w = 0.0f;   // no step length: the body does not move any more
+    swept.centerOfMass1 = centerOfMass;
+    centerOfMass.w = freezeTime;
+    swept.centerOfMass0 = centerOfMass;
+    updateTransform(state);
+}
+
+// @func 0x00A7C388 hkSweptTransformUtil::backStepMotionState
+void backStepMotionState(float time, MotionState& state)
+{
+    constexpr float kSmallestFraction = 1.1920929e-7f;
+    SweptTransform& swept = state.sweptTransform;
+    const float t = std::fmax(swept.interpolationValue(time), kSmallestFraction);
+    const float invDeltaTime = swept.invDeltaTime() / t;
+    swept.rotation1 = rotationAtFraction(swept, t);
+    swept.centerOfMass1 = lerp(swept.centerOfMass0, swept.centerOfMass1, t);
+    swept.centerOfMass1.w = invDeltaTime;
+    state.deltaAngle = state.deltaAngle * t;
+    updateTransform(state);
 }
 
 namespace {

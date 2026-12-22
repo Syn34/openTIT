@@ -124,6 +124,54 @@ void ReportContactMgr::removeToi(ConstraintOwner& owner, ContactPointProperties&
     fireRemoved(event);
 }
 
+void ReportContactMgr::fireAdded(ContactPointAddedEvent& event)
+{
+    WorldCallbackUtil::fireContactPointAdded(*m_world, event);
+    if (hasContactListeners(m_entityA))
+        EntityCallbackUtil::fireContactPointAdded(m_entityA, event);
+    if (hasContactListeners(m_entityB))
+        EntityCallbackUtil::fireContactPointAdded(m_entityB, event);
+}
+
+// @func 0x0097D760 hkpReportContactMgr::addContactPoint
+std::uint16_t ReportContactMgr::addContactPoint(const CdBody& a, const CdBody& b, const ProcessCollisionInput& input,
+                                                ProcessCollisionOutput& output, const void* gskCache,
+                                                ContactPoint& point)
+{
+    const auto velocityAtPoint = [&](const EntityCallbackTarget* entity) {
+        const sly::physics::Body* body = bodyOf(entity);
+        if (body == nullptr)
+            return Vector4{};
+        const auto com = body->CenterOfMass();
+        const auto linear = body->LinearVelocity();
+        const auto angular = body->AngularVelocity();
+        const Vector4 arm = point.position - Vector4{com.x, com.y, com.z, 0.0f};
+        return Vector4{linear.x, linear.y, linear.z, 0.0f} +
+               Vector4{angular.x, angular.y, angular.z, 0.0f}.cross(arm);
+    };
+
+    ContactPointAddedEvent event;
+    event.m_bodyA = &a;
+    event.m_bodyB = &b;
+    event.m_type = ContactPointAddedEvent::TypeManifold;
+    event.m_contactPoint = &point;
+    event.m_gskCache = gskCache;
+    // NOTE: the velocity of B relative to A, as the console has it.
+    event.m_projectedVelocity =
+        point.separatingNormal.dot3(velocityAtPoint(m_entityB) - velocityAtPoint(m_entityA));
+    event.m_internalContactMgr = this;
+    event.m_collisionInput = &input;
+    event.m_collisionOutput = &output;
+    fireAdded(event);
+
+    if (event.m_status == ContactPointAddedEvent::Reject) {
+        removeContactPoint(0, *output.constraintOwner);
+        return kInvalidId;
+    }
+    m_skipNextNprocessCallbacks = event.m_nextProcessCallbackDelay;
+    return event.m_contactPointId;
+}
+
 // @func 0x0097DD90 hkpReportContactMgr::addToi
 int ReportContactMgr::addToi(const CdBody& a, const CdBody& b, const ProcessCollisionInput& input,
                              ProcessCollisionOutput& output, float toi, ContactPoint& point, const void* gskCache,
@@ -146,12 +194,7 @@ int ReportContactMgr::addToi(const CdBody& a, const CdBody& b, const ProcessColl
     event.m_collisionOutput = &output;
     event.m_toiTime = toi;
 
-    WorldCallbackUtil::fireContactPointAdded(*m_world, event);
-    if (hasContactListeners(m_entityA))
-        EntityCallbackUtil::fireContactPointAdded(m_entityA, event);
-    if (hasContactListeners(m_entityB))
-        EntityCallbackUtil::fireContactPointAdded(m_entityB, event);
-
+    fireAdded(event);
     if (event.m_status == ContactPointAddedEvent::Reject) {
         removeToi(*output.constraintOwner, propertiesOut);
         return event.m_status;

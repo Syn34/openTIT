@@ -787,6 +787,7 @@ const TypeInfoRecord hkaSkeletonTypeInfo = {"hkaSkeleton", "!hkaSkeleton", Finis
 const Class reflect::hkaRagdollInstanceClass = Class("hkaRagdollInstance", &reflect::hkReferencedObjectClass, 48, nullptr, 0, nullptr, 0, nullptr, 0, nullptr, nullptr, 0, 0);
 const TypeInfoRecord hkaRagdollInstanceTypeInfo = {"hkaRagdollInstance", "!hkaRagdollInstance", FinishKind::ViaConstructor, CleanupKind::Virtual, nullptr, 48};
 
+// @func 0x00A7D98C hkDefaultClassNameRegistry static initialiser body
 // @func 0x00A7D9E8 _GLOBAL__I_hkDefaultClassNameRegistry (static init: hkDefaultClassNameRegistrySingleton)
 const SingletonRecord hkDefaultClassNameRegistrySingleton = {"hkDefaultClassNameRegistry", true};
 
@@ -1019,6 +1020,7 @@ const TypeInfoRecord hkpCollisionFilterListTypeInfo = {"hkpCollisionFilterList",
 // @func 0x009048C0 _GLOBAL__I_hkpPairCollisionFilter (static init: hkpPairCollisionFilterMapPairFilterKeyOverrideTypeClass, hkpPairCollisionFilterClass, TypeInfo)
 const Class reflect::hkpPairCollisionFilterMapPairFilterKeyOverrideTypeClass = plainClass("hkpPairCollisionFilterMapPairFilterKeyOverrideType", nullptr, 12);
 const Class reflect::hkpPairCollisionFilterClass = plainClass("hkpPairCollisionFilter", &reflect::hkpCollisionFilterClass, 64);
+const TypeInfoRecord hkpPairCollisionFilterTypeInfo = {"hkpPairCollisionFilter", "!hkpPairCollisionFilter", FinishKind::ViaConstructor, CleanupKind::Virtual, nullptr, 64};
 const TypeInfoRecord hkpPairCollisionFilterMapPairFilterKeyOverrideTypeTypeInfo = {"hkpPairCollisionFilterMapPairFilterKeyOverrideType", "!hkpPairCollisionFilter::MapPairFilterKeyOverrideType", FinishKind::None, CleanupKind::Trivial, nullptr, 12};
 
 // @func 0x009024C4 _GLOBAL__I_hkpConstraintCollisionFilter (static init: hkpConstraintCollisionFilterClass, TypeInfo)
@@ -1066,6 +1068,7 @@ const TypeInfoRecord* const kTypeInfoRecords[] = {
     &hkpCompressedSampledHeightFieldShapeTypeInfo,
     &hkpNullCollisionFilterTypeInfo,
     &hkpCollisionFilterListTypeInfo,
+    &hkpPairCollisionFilterTypeInfo,
     &hkpPairCollisionFilterMapPairFilterKeyOverrideTypeTypeInfo,
     &hkpConstraintCollisionFilterTypeInfo,
     &hkpVehicleSuspensionSuspensionWheelParametersTypeInfo,

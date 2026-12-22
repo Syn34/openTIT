@@ -40,6 +40,23 @@ public:
     // turned towards the velocity by the speed-blended influence.
     void resetCamera(const Rotation& chassisRotation, const Vector4& linearVelocity);
 
+    // hkp1dAngularFollowCam::CameraInput / CameraOutput
+    struct CameraInput {
+        Vector4 linearVelocity;       // +0x00 of the chassis
+        Transform chassisTransform;   // +0x20
+        float deltaTime = 0.0f;       // +0x60
+    };
+    struct CameraOutput {
+        Vector4 positionWS;   // +0x00
+        Vector4 lookAtWS;     // +0x10
+        Vector4 upWS;         // +0x20
+        float fov = 1.0f;     // +0x30
+    };
+    // Turns the camera towards its place behind the vehicle, the faster the higher the
+    // speed-blended relaxation, and puts it there: the position turns with the camera, the
+    // point looked at with the chassis.
+    void calculateCamera(const CameraInput& input, CameraOutput& output);
+
     float m_cameraYawAngle = 0.0f;        // +0x08
     float m_yawCorrection = 0.0f;         // +0x0C
     float m_yawSignCorrection = 0.0f;     // +0x10
@@ -48,6 +65,12 @@ public:
     Vector4 m_sideDir{};                  // +0x40 up x forward, unit length
     Vector4 m_backDir{};                  // +0x50 up x side: horizontal, away from forward
     FollowCamCameraSet m_set[2];          // +0x60 slow, +0x90 fast
+
+private:
+    // 0 at the slow set's speed or below, 1 at the fast one's or above.
+    float speedFactor(const Vector4& linearVelocity) const;
+    // The yaw angle that puts the camera behind the vehicle.
+    float idealYawAngle(const Rotation& chassisRotation, const Vector4& linearVelocity, float speedFactor) const;
 };
 
 } // namespace hk

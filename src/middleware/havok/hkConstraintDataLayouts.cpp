@@ -68,7 +68,7 @@ template <class Data>
 Data* copyOf(const ConstraintDataBase& source)
 {
     const auto& from = static_cast<const Data&>(source);
-    Data* copy = ReferencedObject::create<Data>();
+    Data* copy = new Data();
     copy->m_atoms = from.m_atoms;
     copy->m_userData = from.m_userData;
     return copy;
@@ -471,7 +471,7 @@ ConstraintDataBase* deepClone(const ConstraintDataBase& data)
     }
     case Type::PointToPath: {
         const auto& source = static_cast<const PointToPathData&>(data);
-        auto* copy = ReferencedObject::create<PointToPathData>();
+        auto* copy = new PointToPathData();
         copy->m_userData = source.m_userData;
         copy->m_path = source.m_path;
         addReferenceIfAny(copy->m_path);
@@ -486,7 +486,7 @@ ConstraintDataBase* deepClone(const ConstraintDataBase& data)
         ConstraintDataBase* child = deepClone(*source.m_constraintData);
         if (!child)
             return nullptr;
-        auto* copy = ReferencedObject::create<BreakableData>(child);
+        auto* copy = new BreakableData(child);
         child->removeReference();   // the wrapper holds it now
         copy->m_userData = source.m_userData;
         copy->m_solverResultLimit = source.m_solverResultLimit;
@@ -499,7 +499,7 @@ ConstraintDataBase* deepClone(const ConstraintDataBase& data)
         ConstraintDataBase* child = deepClone(*source.getWrappedConstraintData());
         if (!child)
             return nullptr;
-        auto* copy = ReferencedObject::create<MalleableData>(child);
+        auto* copy = new MalleableData(child);
         child->removeReference();
         copy->m_userData = source.m_userData;
         copy->m_strength = source.m_strength;

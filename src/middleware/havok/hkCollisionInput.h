@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "middleware/havok/hkReferencedObject.h"
 #include "middleware/havok/hkMath.h"
 
 namespace hk {
@@ -80,7 +81,95 @@ struct Agent3Funcs {
     Symmetric symmetric = kNotSymmetric;            // +0x30 (set by the dispatcher)
 };
 
+// hkpCollisionQualityInfo: how carefully a pair of bodies is collided. The TOI distances are
+// relative: a pair scales them by the penetration depth its bodies allow.
+// NOTE: member names follow Havok's documentation of the settings; the binary has none.
+struct CollisionQualityInfo {
+    float keepContact = 0.0f;               // +0x00 contacts further apart than this are dropped
+    float create4dContact = 0.0f;           // +0x04 ... closer than this are created
+    float createContact = 0.0f;             // +0x08 (single point contacts)
+    float manifoldTimDistance = 0.0f;       // +0x0C distance at which the manifold is refreshed
+    bool useContinuousPhysics = false;      // +0x10
+    bool useSimplifiedToi = false;          // +0x20
+    float minSeparation = 0.0f;             // +0x24 a TOI is looked for below this distance
+    float minExtraSeparation = 0.0f;        // +0x28 how much deeper every following TOI may be
+    float minSafeDeltaTime = 1.0f;          // +0x2C
+    float minAbsoluteSafeDeltaTime = 1.0f;  // +0x30
+    float toiSeparation = 0.0f;             // +0x34 the depth the TOI is placed at
+    float toiExtraSeparation = 0.0f;        // +0x38
+    float toiAccuracy = 0.0f;               // +0x3C
+    float maxConstraintViolation = 0.0f;    // +0x40
+    float minToiDeltaTime = 1.0f;           // +0x44
+    std::uint16_t constraintPriority = 0;   // +0x48
+    bool field_4A = false;                  // +0x4A NOTE: a world switch copied here; role unknown
+};
+
+// The world settings the quality infos are derived from
+// (hkpCollisionDispatcher::InitCollisionQualityInfo).
+struct InitCollisionQualityInfo {
+    float gravityLength = 9.8f;                      // +0x00
+    float collisionTolerance = 0.1f;                 // +0x04
+    float minDeltaTime = 1.0f / 30.0f;               // +0x08 shortest step expected
+    float maxLinearVelocity = 200.0f;                // +0x0C fastest body expected
+    // How many TOIs a pair may go through until its bodies have sunk in by the whole
+    // allowed penetration depth, per TOI quality.
+    float numToisTillAllowedPenetrationSimplifiedToi = 3.0f;   // +0x10
+    float numToisTillAllowedPenetrationToi = 3.0f;             // +0x14
+    float numToisTillAllowedPenetrationToiHigher = 4.0f;       // +0x18
+    float numToisTillAllowedPenetrationToiForced = 20.0f;      // +0x1C
+    std::uint16_t defaultConstraintPriority = 1;     // +0x20
+    std::uint16_t toiConstraintPriority = 3;         // +0x22
+    std::uint16_t toiHigherConstraintPriority = 4;   // +0x24
+    std::uint16_t toiForcedConstraintPriority = 5;   // +0x26
+    bool wantContinuousCollisionDetection = true;    // +0x28
+    bool enableNegativeManifoldTims = true;          // +0x29
+    bool enableNegativeToleranceToCreateNon4dContacts = true;   // +0x2A
+    bool field_2B = false;                           // +0x2B
+};
+
 struct CollisionDispatcher {
+    CollisionDispatcher() = default;
+    CollisionDispatcher(const CollisionDispatcher&) = delete;
+    CollisionDispatcher& operator=(const CollisionDispatcher&) = delete;
+    // Releases the contact manager factories and the debug tables.
+    ~CollisionDispatcher();
+
+    // hkpMaterial::ResponseType picks the contact manager factory of a new pair.
+    static constexpr int kMaxResponseTypes = 8;
+    // The factory for pairs of the two response types (referenced); null: none registered.
+    ReferencedObject* m_contactMgrFactory[kMaxResponseTypes][kMaxResponseTypes] = {};   // +0x0C
+    // Uses `factory` for every pair in which either body has `responseType`.
+    void registerContactMgrFactoryWithAll(ReferencedObject* factory, int responseType);
+
+    // hkpCollidableQualityType: what a body asks of its collisions.
+    enum CollidableQuality : int {
+        kQualityFixed = 0, kQualityKeyframed, kQualityDebris, kQualityDebrisSimpleToi, kQualityMoving,
+        kQualityCritical, kQualityBullet, kQualityUser, kQualityCharacter, kQualityKeyframedReporting,
+        kMaxCollidableQualities,
+    };
+    // What a pair gets for it.
+    enum CollisionQuality : std::uint8_t {
+        kCollisionQualityNone = 0,        // the pair does not collide
+        kCollisionQualityPsi,             // once per step only
+        kCollisionQualitySimplifiedToi,
+        kCollisionQualityToi,
+        kCollisionQualityToiHigher,
+        kCollisionQualityToiForced,
+        kCollisionQualityCharacter,
+        kCollisionQualityFullTolerance,   // NOTE: name a guess; contacts at the whole tolerance
+        kNumCollisionQualities,
+    };
+    std::uint8_t m_collisionQualityTable[kMaxCollidableQualities][kMaxCollidableQualities] = {};   // +0x1DE0
+    CollisionQualityInfo m_collisionQualityInfo[kNumCollisionQualities];                            // +0x1E50
+    float m_expectedMaxLinearVelocity = 0.0f;   // +0x20F0
+    float m_expectedMinPsiDeltaTime = 0.0f;     // +0x20F4
+    // Fills the quality infos and the table that maps pairs of bodies onto them.
+    void initCollisionQualityInfo(const InitCollisionQualityInfo& input);
+    const CollisionQualityInfo& collisionQualityOf(int qualityA, int qualityB) const
+    {
+        return m_collisionQualityInfo[m_collisionQualityTable[qualityA][qualityB]];
+    }
+
     // A static (agent-less) linear cast of body A along the input's path against B:
     // hits go to castCollector, points already touching at the start to
     // startCollector (when given).

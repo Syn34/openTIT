@@ -211,6 +211,7 @@ void AglDrawList::Replay(AglDrawReplayContext& context)
 {
     AglMaterial* material = nullptr;    // material and technique of the last material packet
     AglTechnique* technique = nullptr;
+    bool drawable = true;
     gpu::CommandList& cmd = Cmd();
 
     const auto readMatrix = [this] {
@@ -227,9 +228,17 @@ void AglDrawList::Replay(AglDrawReplayContext& context)
     const auto switchMaterial = [&](bool withState) {
         Read(kHeaderBytes, 4);
         AglMaterial* next = ReadValue<AglMaterial*>();
-        AglTechnique* nextTechnique = next->shaderClass->SelectTechnique(next, &ReplayItem());
         if (material)
             technique->End(material);
+        // A material whose shader class never loaded (no shader package)
+        // draws nothing.
+        drawable = next->shaderClass != nullptr;
+        if (!drawable) {
+            material = nullptr;
+            technique = nullptr;
+            return;
+        }
+        AglTechnique* nextTechnique = next->shaderClass->SelectTechnique(next, &ReplayItem());
         if (withState) {
             ApplyMaterial(next, nextTechnique);
         } else {
@@ -345,6 +354,8 @@ void AglDrawList::Replay(AglDrawReplayContext& context)
             const auto primitive = static_cast<gpu::PrimitiveType>(words[0] & 0xFF);
             const uint32_t count = words[1] >> 16;
             const uint32_t first = words[2];
+            if (!drawable)
+                break;
             CommitFragmentProgram();
             cmd.DrawArrays(primitive, first, count);
             break;

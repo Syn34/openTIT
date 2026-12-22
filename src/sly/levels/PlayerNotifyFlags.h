@@ -12,11 +12,15 @@
 namespace sly {
 namespace levels {
 
-// NOTE: the class name is not known; only the flag word of the record is
-// reconstructed.
+// Named access to the notification flags of a profile record
+// (PlayerProgress::notifyBits). NOTE: the class name is not known.
 class PlayerNotifyFlags {
 public:
     static constexpr int kFlagCount = 18;
+
+    explicit PlayerNotifyFlags(uint32_t* bits = nullptr) : m_bits(bits) {}
+    // There is a record.
+    explicit operator bool() const { return m_bits != nullptr; }
 
     // Bit index of a flag name, -1 for an unknown name.
     static int FlagIndex(uint32_t nameHash);
@@ -26,14 +30,14 @@ public:
     // True if the named flag is set; false for unknown names (0x000AE35C).
     bool IsSet(uint32_t nameHash) const;
 
-    uint32_t Bits() const { return m_bits; }
+    uint32_t Bits() const { return *m_bits; }
 
 private:
-    uint32_t m_bits = 0;  // record +0x15C
+    uint32_t* m_bits;  // record +0x15C
 };
 
-// Flags of player `playerIndex`'s profile record, null when there is none.
-PlayerNotifyFlags* PlayerNotifyFlagsOf(int playerIndex);
+// Flags of player `playerIndex`'s profile record, empty when there is none.
+PlayerNotifyFlags PlayerNotifyFlagsOf(int playerIndex);
 
 } // namespace levels
 } // namespace sly

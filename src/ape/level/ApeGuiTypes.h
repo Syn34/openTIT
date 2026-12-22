@@ -2,9 +2,7 @@
 //
 // Element names come from the GUI file reader (0x004DE0F8): "frame", "image",
 // "gradient", "label", "ticker", "tile", "group" and "clipregion"; type 8 is
-// only known by its element hash (0x30CF0025). Only the simple
-// members are reconstructed so far; the drawing, layout and cloning code of
-// each class is listed as TODO next to the class.
+// only known by its element hash (0x30CF0025).
 #pragma once
 
 #include "ape/level/ApeGui.h"

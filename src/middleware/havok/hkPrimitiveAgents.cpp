@@ -342,7 +342,8 @@ void SphereTriangleAgent::getClosestPoints(const CdBody& a, const CdBody& b, con
 }
 
 // Contacts on corners and edges are welded with the triangle's welding info.
-// NOTE: the console also caches the triangle's edge data (0x008F0EEC).
+// NOTE: the console also keeps a TriangleUtil::PointTriangleCache per agent; sphereContact() works
+// without one.
 void SphereTriangleAgent::process(const CdBody& sphere, const CdBody& triangle, const ProcessCollisionInput& input,
                                   ProcessCollisionOutput& output, bool flipped)
 {

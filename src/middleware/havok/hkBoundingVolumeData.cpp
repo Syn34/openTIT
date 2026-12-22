@@ -1,6 +1,7 @@
 // hkpCollidable::BoundingVolumeData; see hkBoundingVolumeData.h.
 #include "middleware/havok/hkBoundingVolumeData.h"
 
+#include "middleware/havok/hkCollidable.h"
 #include "middleware/havok/hkMemory.h"
 
 namespace hk {
@@ -34,6 +35,27 @@ void BoundingVolumeData::deallocate()
     numChildShapeAabbs = 0;
     childShapeAabbs = nullptr;
     childShapeKeys = nullptr;
+}
+
+// @func 0x0085F1F0 hkpCollidable::setShapeSizeForSpu
+void updateShapeSizeForSpu(Collidable& collidable, const CalcSizeForSpuInput& owner)
+{
+    constexpr int kSpuShapeBuffer = 0x100;
+    const auto* shape = static_cast<const Shape*>(collidable.m_shape);
+    if (!shape)
+        return;
+    collidable.m_forceCollideOntoPpu &= std::uint8_t(~Collidable::kForcePpuShapeUnchecked);
+    const int size = shape->calcSizeForSpu(owner, kSpuShapeBuffer);
+    // The meshes: their vertices stay in main memory. (hkcdShapeType values.)
+    constexpr std::uint8_t kExtendedMesh = 0x0D, kCompressedMesh = 0x0F, kTriangleCollection = 0x1B;
+    const bool ppuKind = shape->m_type == kExtendedMesh || shape->m_type == kCompressedMesh ||
+                         shape->m_type == kTriangleCollection;
+    if (ppuKind || size < 0 || size > kSpuShapeBuffer) {
+        collidable.m_forceCollideOntoPpu |= Collidable::kForcePpuShapeRequest;
+        return;
+    }
+    collidable.m_shapeSizeOnSpu = std::uint16_t((size + 15) & ~15);
+    collidable.m_forceCollideOntoPpu &= std::uint8_t(~Collidable::kForcePpuShapeRequest);
 }
 
 } // namespace hk

@@ -5,6 +5,7 @@
 #include "middleware/havok/hkCollisionInput.h"
 
 #include <cstdio>
+#include <cstring>
 
 #include "middleware/havok/hkShapeType.h"
 #include "middleware/havok/hkString.h"
@@ -183,6 +184,131 @@ void CollisionDispatcher::registerAlternateShapeType(int primaryType, int altern
             updateHasAlternateType(inheritance.primaryType, primaryType, 1);
     }
     m_shapeInheritance.push_back({primaryType, alternateType});
+}
+
+// @func 0x00881D28 hkpCollisionDispatcher::~hkpCollisionDispatcher (deleting)
+// @func 0x00881FF0 hkpCollisionDispatcher::~hkpCollisionDispatcher
+CollisionDispatcher::~CollisionDispatcher()
+{
+    for (DebugTable* table : {m_debugAgent2Table, m_debugAgent2TablePred, m_debugAgent3Table, m_debugAgent3TablePred})
+        delete[] table;
+    for (auto& row : m_contactMgrFactory)
+        for (ReferencedObject* factory : row)
+            if (factory)
+                factory->removeReference();
+}
+
+// @func 0x008809D0 hkpCollisionDispatcher::registerContactMgrFactoryWithAll
+void CollisionDispatcher::registerContactMgrFactoryWithAll(ReferencedObject* factory, int responseType)
+{
+    const auto put = [factory](ReferencedObject*& slot) {
+        factory->addReference();
+        if (slot)
+            slot->removeReference();
+        slot = factory;
+    };
+    for (int other = 0; other < kMaxResponseTypes; ++other) {
+        put(m_contactMgrFactory[other][responseType]);
+        put(m_contactMgrFactory[responseType][other]);
+    }
+}
+
+namespace {
+
+// The settings of a TOI quality. The first TOI is looked for once the pair has used up
+// `firstShare` of its allowed penetration; the rest of it is spread over the TOIs that may
+// follow within the step.
+void setToiQuality(CollisionQualityInfo& info, float firstShare, float totalShare, float numTois, float deltaTimeShare,
+                   float maxLinearVelocity, std::uint16_t priority)
+{
+    constexpr float kToiShareOfFirst = 0.5f;    // the TOI is placed at half the search depth ...
+    constexpr float kToiShareOfExtra = 0.7f;    // ... and advances a bit slower than it
+    info.useContinuousPhysics = true;
+    info.minSeparation = -firstShare;
+    info.minExtraSeparation = -totalShare / (numTois - 1.0f);
+    info.toiSeparation = -firstShare * kToiShareOfFirst;
+    info.toiExtraSeparation = -totalShare * kToiShareOfExtra / (numTois - 1.0f);
+    info.toiAccuracy = -0.3f * info.toiExtraSeparation;
+    info.maxConstraintViolation = -info.minExtraSeparation;
+    info.minSafeDeltaTime = 5.0f / maxLinearVelocity;
+    info.minAbsoluteSafeDeltaTime = 0.005f / maxLinearVelocity;
+    info.minToiDeltaTime = -info.minExtraSeparation * deltaTimeShare / maxLinearVelocity;
+    info.constraintPriority = priority;
+}
+
+} // namespace
+
+// @func 0x00880AA8 hkpCollisionDispatcher::initCollisionQualityInfo
+void CollisionDispatcher::initCollisionQualityInfo(const InitCollisionQualityInfo& input)
+{
+    m_expectedMinPsiDeltaTime = input.minDeltaTime;
+    m_expectedMaxLinearVelocity = input.maxLinearVelocity;
+
+    // How far a resting body falls in one step.
+    const float fall = 0.5f * input.gravityLength * input.minDeltaTime * input.minDeltaTime;
+
+    CollisionQualityInfo& psi = m_collisionQualityInfo[kCollisionQualityPsi];
+    psi = {};
+    psi.keepContact = input.collisionTolerance;
+    psi.create4dContact = input.collisionTolerance;
+    psi.createContact = input.enableNegativeToleranceToCreateNon4dContacts ? -fall : input.collisionTolerance;
+    psi.manifoldTimDistance = input.enableNegativeManifoldTims ? -2.0f * fall : input.collisionTolerance;
+    // No TOIs: distances no pair ever reaches.
+    psi.minSeparation = psi.minExtraSeparation = -5e19f;
+    psi.toiSeparation = psi.toiExtraSeparation = -1e19f;
+    psi.toiAccuracy = 5e18f;
+    psi.maxConstraintViolation = 3.40282e38f;
+    psi.constraintPriority = input.defaultConstraintPriority;
+    psi.field_4A = input.field_2B;
+
+    // Everything else starts from it.
+    CollisionQualityInfo& fullTolerance = m_collisionQualityInfo[kCollisionQualityFullTolerance];
+    fullTolerance = psi;
+    fullTolerance.create4dContact = fullTolerance.createContact = fullTolerance.manifoldTimDistance =
+        input.collisionTolerance;
+
+    CollisionQualityInfo& simplified = m_collisionQualityInfo[kCollisionQualitySimplifiedToi];
+    CollisionQualityInfo& toi = m_collisionQualityInfo[kCollisionQualityToi];
+    CollisionQualityInfo& higher = m_collisionQualityInfo[kCollisionQualityToiHigher];
+    CollisionQualityInfo& forced = m_collisionQualityInfo[kCollisionQualityToiForced];
+    simplified = toi = higher = forced = psi;
+    if (input.wantContinuousCollisionDetection) {
+        const float speed = input.maxLinearVelocity;
+        setToiQuality(simplified, 0.5f, 0.5f, input.numToisTillAllowedPenetrationSimplifiedToi, 2.0f, speed,
+                      input.toiConstraintPriority);
+        simplified.useSimplifiedToi = true;
+        setToiQuality(toi, 0.5f, 0.5f, input.numToisTillAllowedPenetrationToi, 2.0f, speed,
+                      input.toiConstraintPriority);
+        setToiQuality(higher, 0.5f, 0.5f, input.numToisTillAllowedPenetrationToiHigher, 1.0f, speed,
+                      input.toiHigherConstraintPriority);
+        setToiQuality(forced, 0.4f, 0.6f, input.numToisTillAllowedPenetrationToiForced, 1.0f, speed,
+                      input.toiForcedConstraintPriority);
+    }
+    // NOTE: the console sets this one whether or not continuous collision is wanted.
+    forced.keepContact = input.collisionTolerance;
+
+    // Characters: like the forced TOIs, but contacts are only made when all but touching.
+    CollisionQualityInfo& character = m_collisionQualityInfo[kCollisionQualityCharacter];
+    character = forced;
+    character.create4dContact = 0.01f;
+    character.createContact = 0.001f;
+    character.manifoldTimDistance = input.collisionTolerance;
+
+    // Bodies nobody can push do not collide with each other, debris only once per step.
+    static constexpr std::uint8_t kTable[kMaxCollidableQualities][kMaxCollidableQualities] = {
+        // fixed, keyframed, debris, debris toi, moving, critical, bullet, user, character, reporting
+        {0, 0, 1, 2, 4, 5, 4, 1, 6, 3},   // fixed
+        {0, 0, 1, 1, 3, 3, 3, 1, 3, 3},   // keyframed
+        {1, 1, 1, 1, 1, 1, 3, 1, 1, 1},   // debris
+        {2, 1, 1, 1, 1, 1, 3, 1, 1, 1},   // debris with simplified TOIs
+        {4, 3, 1, 1, 1, 3, 3, 1, 3, 3},   // moving
+        {5, 3, 1, 1, 3, 3, 3, 1, 3, 3},   // critical
+        {4, 3, 3, 3, 3, 3, 3, 1, 3, 3},   // bullet
+        {1, 1, 1, 1, 1, 1, 1, 1, 1, 1},   // user
+        {6, 3, 1, 1, 3, 3, 3, 1, 3, 3},   // character
+        {3, 3, 1, 1, 3, 3, 3, 1, 3, 3},   // keyframed, reporting
+    };
+    std::memcpy(m_collisionQualityTable, kTable, sizeof(kTable));
 }
 
 } // namespace hk
