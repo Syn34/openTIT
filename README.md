@@ -77,21 +77,28 @@ cmake --build build-win -j
 
 ## Running
 
-Start the program in the folder that holds the contents of your own copy's
-`PS3_GAME/USRDIR` (the one with `Sly4.psarc`), or point `OPENTIT_DATA` at it:
+1. Start the program. Its window says "Drag your Sly 4 game folder here".
+2. Drag the folder of your own copy of the game onto it: the disc's folder, `PS3_GAME`,
+   `USRDIR` or `Sly4.psarc` itself. A folder a few levels above works too. On Windows the folder can
+   also be dropped on the icon of `opentit.exe`.
+3. The archive is checked and the game starts in the same window. The folder is remembered, so
+   the next start goes straight in. If the files are missing or damaged, the window says what is
+   wrong and waits for another drop.
 
-```sh
-OPENTIT_DATA=/path/to/PS3_GAME/USRDIR build/opentit
-```
+The game's files are used where they are; nothing is copied to or changed in their folder.
 
-```bat
-set OPENTIT_DATA=D:\Sly4\PS3_GAME\USRDIR
-build\Release\opentit.exe
-```
+The folder is taken from the first of these that is given: a path on the command line (this is also
+saved), `OPENTIT_DATA`, the saved folder, the program's own folder and the current one (with
+`Sly4.psarc`, `USRDIR` or `PS3_GAME` in it).
+
+The settings (`openTIT.ini`), the log (`opentit.log`, and `opentit.previous.log` of the run
+before) and the saves (`savedata`) are kept next to the program, or in `%APPDATA%\openTIT`
+(`~/.local/share/openTIT` on Linux) when that folder cannot be written to.
 
 | Environment variable | |
 |---|---|
-| `OPENTIT_DATA` | Folder with the game's files; the current folder when it is not set. |
+| `OPENTIT_DATA` | Folder of the game, as for the command line, but not saved. |
+| `OPENTIT_USER` | Folder for the settings, the log and the saves. |
 | `OPENTIT_HEADLESS` | `1` runs without a window, sound device or input (nothing is drawn). |
 | `OPENTIT_SCREENSHOT` | `file.bmp[,flip]` saves one frame as a BMP, by default the 120th. |
 
