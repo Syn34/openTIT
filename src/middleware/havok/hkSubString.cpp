@@ -1,4 +1,5 @@
 // hkSubString helpers; see hkSubString.h.
+#include <cstring>
 #include "middleware/havok/hkSubString.h"
 
 #include "middleware/havok/hkString.h"
@@ -69,7 +70,7 @@ int decodeXmlEntities(const SubString& text, StringBuf& out)
         const char* body = cur + 1;
         bool matched = false;
         for (const Named& entity : kNamed) {
-            const int len = int(__builtin_strlen(entity.name));
+            const int len = int(std::strlen(entity.name));
             if (left >= len && String::strNcmp(body, entity.name, len) == 0) {
                 out.append(entity.replacement, 1);
                 cur = body + len;

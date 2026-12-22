@@ -17,9 +17,9 @@ LfoSlot* g_activeLfos = nullptr;
 int32_t g_activeLfoCount = 0;
 
 namespace {
+static_assert(sizeof(LfoSlot) * kLfosPerInstance <= sizeof(hand::SoundInstance::lfos_5C), "LFO slots fit");
 LfoSlot* InstanceLfos(hand::SoundInstance* instance) {
-    // NOTE: the slots live inside SoundInstance at +0x5C (inside its padding there).
-    return reinterpret_cast<LfoSlot*>(reinterpret_cast<uint8_t*>(instance) + 0x5C);
+    return reinterpret_cast<LfoSlot*>(instance->lfos_5C);
 }
 }  // namespace
 

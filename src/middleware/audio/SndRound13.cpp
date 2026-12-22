@@ -143,29 +143,21 @@ void DumpStreamInfo(StreamHandler* handler) {
     ErrorPrintf("numChannels: %d\n", d->numChannels_17);
 }
 
-uint32_t g_streamBufferHandOffs = 0;
-uint32_t g_streamBufferFrees = 0;
 
-// @func 0x006F6830 StreamBufferUser::FreeStreamBuffer
-void StreamBufferUser::FreeStreamBuffer() {
-    if (!holdsBuffer_6B0) return;
-    if (StreamBufferClaim* claim = claim_6AC) {
-        if (claim->owner_0 == this) {
-            claim->owner_0 = claim->thief_4;  // the thief inherits the buffer
-            claim->thief_4 = nullptr;
-            ++g_streamBufferHandOffs;
-        } else if (claim->thief_4 == this) {
-            claim->thief_4 = nullptr;
-            ++g_streamBufferHandOffs;
-        } else {
-            ErrorPrintf("%s(%d) : sndsi_FreeStreamBuffer: but not owner or thief! streamHandler = %p\n",
-                        kStreamFile, 0x163, static_cast<void*>(this));
-        }
-        claim_6AC = nullptr;
+// @func 0x006F8848 StreamHandler::MatchOrAdoptFormat
+bool StreamHandler::MatchOrAdoptFormat(const StreamDesc& file) {
+    if (flag_585 == 0) {
+        flag_585 = file.dataType_14;
+        subStreams_586 = file.bytesPerSample_15;
+        bitStreams_587 = file.field_16;
+        flag_588 = file.numChannels_17;
+        field_580 = file.sampleRate_58;
+        return true;
     }
-    ++g_streamBufferFrees;
-    holdsBuffer_6B0 = 0;
+    return flag_585 == file.dataType_14 && subStreams_586 == file.bytesPerSample_15 &&
+           bitStreams_587 == file.field_16 && flag_588 == file.numChannels_17 && field_580 == file.sampleRate_58;
 }
+
 
 // @func 0x007066D8 SetFpExceptionFlags
 int SetFpExceptionFlags(uint32_t mask) {
@@ -253,10 +245,10 @@ uint32_t g_midiBufferUsedMask = 0;
 uint32_t g_midiBufferFrees = 0;
 
 // @func 0x00700F48 FreeMidiBuffer
-int32_t FreeMidiBuffer(MidiBufferUser* user) {
-    if (!user || !user->buffer_78) return 0;
+int32_t FreeMidiBuffer(StreamDesc* user) {
+    if (!user || !user->midiBuffer_78) return 0;
     constexpr const char* kFile = "src/common/snd_stream_threading.cpp";
-    uint8_t* buffer = user->buffer_78;
+    uint8_t* buffer = user->midiBuffer_78;
     int32_t result = -0x6B;
     uint32_t index = 0;
     while (index < g_midiBufferCount && g_midiBuffers + index * g_midiBufferStride != buffer) ++index;
@@ -269,7 +261,7 @@ int32_t FreeMidiBuffer(MidiBufferUser* user) {
         ++g_midiBufferFrees;
         result = 0;
     }
-    user->buffer_78 = nullptr;
+    user->midiBuffer_78 = nullptr;
     user->flags_11 &= ~1u;
     return result;
 }

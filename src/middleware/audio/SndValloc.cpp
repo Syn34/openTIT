@@ -357,7 +357,7 @@ int32_t SynthGetFreeVoiceBufferId(SynthVoiceContext* ctx) {
     HwVoice* voice = ctx->primary_6C;
     if (voice->play_14->generation_24 != voice->control_10->generation_10) return -1;
     // The buffer is only handed back once the mixer has run a few frames past its submission.
-    if (static_cast<int32_t>(small2::GetGlobal11D8D54() - ctx->submitFrame_64) < 3) return -1;
+    if (static_cast<int32_t>(small2::GetFrameCount() - ctx->submitFrame_64) < 3) return -1;
     auto* host = reinterpret_cast<mod::ModuleHost*>(voice);
     struct Sampler {
         uint32_t id;
@@ -430,7 +430,7 @@ int32_t SynthQueueVoiceBuffer(SynthVoiceContext* ctx, const void* buffer, uint32
         mod::MarkModuleChanged(host, id);
     }
     ctx->bufferId_60 ^= 1;
-    ctx->submitFrame_64 = small2::GetGlobal11D8D54();
+    ctx->submitFrame_64 = small2::GetFrameCount();
     return 1;
 }
 
@@ -688,11 +688,11 @@ void ReleaseFinishedVoices(const uint32_t* finished) {
     }
 }
 
-float g_panFocusFull[32] = {};  // NOTE: 0x00F8E780
+float g_panFocusFull[32] = {SND_ALL_GROUPS(0.85f)};  // NOTE: 0x00F8E780
 uint32_t g_masterPitchFlags = 0;  // NOTE: 0x011D7D48, bit 0: master pitch applies
 float g_masterPitch = 1.0f;       // NOTE: 0x00F8E5EC
 uint32_t g_groupPitchFlags[32] = {};  // NOTE: 0x011D7CC8, bit 0: group pitch applies
-float g_groupPitch[32] = {};          // NOTE: 0x00F8E568
+float g_groupPitch[32] = {SND_ALL_GROUPS(1.0f)};          // NOTE: 0x00F8E568
 
 // @func 0x006EB7A8 VoicePitchRatio
 float VoicePitchRatio(int32_t v) {
@@ -717,7 +717,7 @@ float VoicePitchRatio(int32_t v) {
     return ratio;
 }
 
-float g_panFocusNone[32] = {};  // NOTE: 0x00F8E800
+float g_panFocusNone[32] = {SND_ALL_GROUPS(0.15f)};  // NOTE: 0x00F8E800
 
 namespace {
 bool IsSpeakerCode(int32_t pan) { return pan < 0; }
@@ -771,7 +771,7 @@ void ResolveVoicePan(int32_t v, int32_t* outPan, int32_t* outWidth) {
                     }
                 }
             }
-            pan = int32_t(angle % 360);
+            pan = int32_t((angle + uint32_t(override1)) % 360);
         }
         if (voice::g_groupFlags[owner->group_10] & 8)  // mirrored group
             pan = IsSpeakerCode(pan) ? MirrorSpeaker(pan) : 360 - pan;
@@ -1300,7 +1300,7 @@ uint32_t StartGrainStreamFile(SoundInstance* owner, const uint8_t* grain, const 
     if (const StreamSoundRecord* sound = p.sound_1F4) {
         stream->bendUp_1E51 = static_cast<uint8_t>(sound->bendUp_9 << 7);
         stream->bendDown_1E50 = static_cast<uint8_t>(sound->bendDown_8 << 7);
-        const int32_t level = r8::ResolveParam(reinterpret_cast<const r8::ParamOwner*>(owner), sound->volume_1);
+        const int32_t level = r8::ResolveParam(owner, sound->volume_1);
         stream->field_1E4C = small3::ControllerCurve(static_cast<int8_t>(level), 0);
     }
     StreamPlayParams bound = p;
@@ -1542,7 +1542,6 @@ uint32_t TailHandle(r13::Stream* stream) {
 uint32_t MidiOwnerHandle(r13::Stream* stream) {
     return stream->owner_1ED8 ? stream->owner_1ED8->handle_0 : TailHandle(stream);
 }
-r8::StreamReader& Reader(r13::Stream* root) { return *reinterpret_cast<r8::StreamReader*>(&root->subStreamSet_6B8); }
 
 // Buffers of the root's ring that are filled and not being written.
 int32_t ReadyBuffers(r13::Stream* root) {
@@ -1575,7 +1574,7 @@ int32_t FeedStreamVoices(r13::Stream* root) {
                                 root->subStreamSet_6B8.ring_0.AdvanceReserve();
                                 root->desc_1E60->valid_12 = 0;
                                 if (const int32_t error =
-                                        r13::FreeMidiBuffer(reinterpret_cast<r13::MidiBufferUser*>(root->desc_1E60)))
+                                        r13::FreeMidiBuffer(root->desc_1E60))
                                     return error;
                             }
                             root->desc_1E60 = desc;
@@ -1703,7 +1702,7 @@ uint8_t TickPlayingStream(r13::StreamHandler* handler, uint8_t state, int32_t* r
     }
 
     // Underflow: pause the sound until the reader has refilled the ring.
-    if (g_streamRebuffering && ReadyBuffers(root) <= 0 && !Reader(root).IsIdle()) {
+    if (g_streamRebuffering && ReadyBuffers(root) <= 0 && !r8::IsFilePlayerIdle(*root)) {
         r13::StreamPauseSound(TailHandle(root));
         root->rebufferTicks_1E70 = 0;
         ErrorPrintf("[%d]: SndStreamEx: File I/O traffic causing underflow. Rebuffering...\n", GetTick());
@@ -1767,7 +1766,7 @@ int32_t ProcessStreamTick(SoundInstance* instance) {
     if (instance->flags_4 & 0xE) {
         // Paused (by the app or for rebuffering).
         if (state == kStreamRebuffering) {
-            const bool idle = Reader(root).IsIdle();
+            const bool idle = r8::IsFilePlayerIdle(*root);
             bool full = false;
             if (!idle) {
                 const int32_t ready = ReadyBuffers(root);
@@ -2194,7 +2193,7 @@ int32_t SynthSetVoiceData(SynthVoiceContext* ctx, uint32_t dataOffset, uint32_t 
         }
     }
 
-    ctx->submitFrame_64 = small2::GetGlobal11D8D54();
+    ctx->submitFrame_64 = small2::GetFrameCount();
     SynthSetVoiceParams(ctx, 1.0f, 1.0f, 1.0f, 1.0f, nullptr, voiceFlags);
     ctx->bufferId_60 = 1;
     return 1;

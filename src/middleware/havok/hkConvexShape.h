@@ -101,6 +101,7 @@ public:
     void getSupportingVertex(const Vector4& direction, Vector4& supportingVertexOut) const override;
     // The 8 corners, w = radius.
     const Vector4* getCollisionSpheres(Vector4* buffer) const override;
+    bool castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const override;
     int getNumCollisionSpheres() const override { return 8; }
     int calcSizeForSpu(const CalcSizeForSpuInput&, int) const override { return 0x30; }
     void convertVertexIdsToVertices(const std::uint16_t* ids, int numIds, Vector4* verticesOut) const override;
@@ -127,6 +128,7 @@ public:
     void getSupportingVertex(const Vector4& direction, Vector4& supportingVertexOut) const override;
     // One sphere of the convex radius per vertex.
     const Vector4* getCollisionSpheres(Vector4* buffer) const override;
+    bool castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const override;
     // The hull's vertices one by one, each with its vertex id in w.
     void getOriginalVertices(Array<Vector4>& verticesOut) const;
     // @func 0x0089D4E4 hkpConvexVerticesShape::getPlaneEquations
@@ -158,6 +160,7 @@ public:
     void getSupportingVertex(const Vector4& direction, Vector4& supportingVertexOut) const override;
     // The two end spheres.
     const Vector4* getCollisionSpheres(Vector4* buffer) const override;
+    bool castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const override;
     int getNumCollisionSpheres() const override { return 2; }
     int calcSizeForSpu(const CalcSizeForSpuInput&, int) const override { return 0x40; }
     void convertVertexIdsToVertices(const std::uint16_t* ids, int numIds, Vector4* verticesOut) const override;

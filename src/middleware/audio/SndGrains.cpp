@@ -449,7 +449,7 @@ int32_t ChildSoundValue(const Instance* s, int32_t v, int32_t randomRange) {
     if (v > -1) return v;
     if (v > -5) return s->registers_164[-v - 1];
     if (v == -5) return int32_t(small2::R250Next()) % randomRange;
-    return r8::g_globalRegisters[-v];
+    return api::g_globalRegisters[-v - 6];
 }
 float UnitVolume(int32_t v) { return float(std::clamp(v, 0, 127)) / 127.0f; }
 
@@ -747,7 +747,7 @@ struct ChannelLevelFloats : r16::VoiceEffectRecord {  // type 9: >= 0 literal, <
 
 // A 0..127 parameter (literal, register or random) as a 0..1 level.
 float ParamLevel(const Instance* s, int8_t value) {
-    const int32_t v = r8::ResolveParam(reinterpret_cast<const r8::ParamOwner*>(s), value);
+    const int32_t v = r8::ResolveParam(s, value);
     return float(std::min(v, 127)) / 127.0f;
 }
 // A float channel level: non-negative values are used as they are; negative ones select a
@@ -936,7 +936,7 @@ int32_t TonePitchWord(int8_t centerNote, int8_t centerFine) {
 }
 
 int32_t ToneParam(const Instance* s, int8_t value) {
-    return r8::ResolveParam(reinterpret_cast<const r8::ParamOwner*>(s), value);
+    return r8::ResolveParam(s, value);
 }
 
 }  // namespace
@@ -1125,7 +1125,7 @@ int32_t StreamMultiTrackVolumesEx(Instance* s, const GrainList*, uint8_t* data) 
         if (value < 0) {
             const int reg = -value;
             if (reg < 5) value = s->registers_164[reg - 1];
-            else if (reg > 5 && reg < 0x46) value = r8::g_globalRegisters[reg];
+            else if (reg > 5 && reg < 0x46) value = api::g_globalRegisters[reg - 6];
             else value = static_cast<int8_t>(int16_t(small2::R250Next()) % 128);
             if (value < 0) value = 0;
         }
@@ -1281,10 +1281,10 @@ namespace {
 using Handler = int32_t (*)(Instance*, const GrainList*, uint8_t*);
 
 int32_t NullTrace(Instance* s, const GrainList*, uint8_t*) {
-    return r8::TraceNullGrain(reinterpret_cast<const r8::GrainState*>(s));
+    return r8::TraceNullGrain(s);
 }
 int32_t XrefTrace(Instance* s, const GrainList*, uint8_t*) {
-    return r8::TraceXrefGrain(reinterpret_cast<const r8::GrainState*>(s));
+    return r8::TraceXrefGrain(s);
 }
 int32_t Unsupported(Instance* s, const GrainList*, uint8_t* data) { return UnsupportedRequest(s, nullptr, data); }
 

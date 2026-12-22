@@ -256,13 +256,36 @@ void findClosestPlanePair(const ConvexPolytope& a, const ConvexPolytope& b,
     separatingPlane = dir;
 }
 
+// The smallest height at which faces can be told apart into those `point` lies in front of and the others:
+// no face is just above it. Without this, points nearly in the plane of a face (the sides of boxes and
+// cylinders bring many) would leave the horizon search undecided.
+float ConvexPolytope::separatingTolerance(const Vector4& point) const
+{
+    constexpr float kMargin = 2e-7f;   // twice what findHorizon keeps between the two kinds
+    float tolerance = 0.0f;
+    for (bool raised = true; raised;) {
+        raised = false;
+        for (int i = 0; i < numFaces; ++i) {
+            const Face& face = faces[i];
+            if (face.distance == FLT_MAX)
+                continue;
+            const float d = face.normal.dot3(point - face.edges[0].vertex->position);
+            if (d > tolerance && d <= tolerance + kMargin) {
+                tolerance = d;
+                raised = true;
+            }
+        }
+    }
+    return tolerance;
+}
+
 ConvexPolytope::ExpandResult ConvexPolytope::addVertex(Face* visibleFace, const Vertex& point)
 {
     if (numVertices >= kMaxVertices)
         return kExpandFailed;
 
     clearMarks();
-    planeTolerance = 0.0f;
+    planeTolerance = separatingTolerance(point.position);
     minVisibleDistance = FLT_MAX;
     visibleFace->state = kFaceVisible;
     int horizonCount = 0;
@@ -384,6 +407,27 @@ bool buildTetrahedron(const MinkowskiSupport& support, ConvexPolytope::Vertex* v
 {
     constexpr float kMinGain = 1e-6f;
     static const Vector4 kAxes[3] = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}};
+
+    // Keep only start points that add a dimension: an edge-edge feature, for example, gives
+    // four points of one plane.
+    int kept = 1;
+    for (int i = 1; i < count && kept < 4; ++i) {
+        const Vector4 e = v[i].position - v[0].position;
+        bool adds;
+        if (kept == 1) {
+            adds = e.dot3(e) > kMinGain * kMinGain;
+        } else if (kept == 2) {
+            const Vector4 d = v[1].position - v[0].position, c = d.cross(e);
+            adds = c.dot3(c) > 1e-6f * d.dot3(d) * e.dot3(e);
+        } else {
+            const Vector4 n = (v[1].position - v[0].position).cross(v[2].position - v[0].position);
+            const float h = n.dot3(e);
+            adds = h * h > 1e-6f * n.dot3(n) * e.dot3(e);
+        }
+        if (adds)
+            v[kept++] = v[i];
+    }
+    count = kept;
 
     if (count < 2) {
         // A point: the extreme support along the first axis that moves away from it.

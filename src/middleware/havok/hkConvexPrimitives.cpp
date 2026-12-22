@@ -5,9 +5,11 @@
 #include "middleware/havok/hkCollidable.h"
 #include "middleware/havok/hkConvexShape.h"
 #include "middleware/havok/hkForwarders.h"
+#include "middleware/havok/hkHullRayCast.h"
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace hk {
 
@@ -257,6 +259,7 @@ bool castRayAtOriginSphere(const Vector4& from, const Vector4& to, float radius,
 }
 } // namespace
 
+// @func 0x008A054C hkpSphereShape::castRay
 bool SphereShape::castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const
 {
     const float* a = input.m_from.v;
@@ -274,6 +277,132 @@ int SphereShape::castRayBundle(const ShapeRayBundleCastInput& input, ShapeRayBun
             hits |= 1 << i;
     }
     return hits;
+}
+
+// --- rays against the other primitives ------------------------------------------------------------
+
+namespace {
+Vector4 pointOf(const RayVector& v) { return {v.v[0], v.v[1], v.v[2], 0.0f}; }
+
+bool reportHit(const Vector4& normal, float fraction, ShapeRayCastOutput& output)
+{
+    output.normal = normal;
+    output.hitFraction = fraction;
+    output.setKey(kInvalidShapeKey);
+    return true;
+}
+} // namespace
+
+// Against the box grown by the convex radius (sharp edged). Rays that start inside do not hit.
+// @func 0x00899204 hkpBoxShape::castRay
+bool BoxShape::castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const
+{
+    const Vector4 from = pointOf(input.m_from);
+    const Vector4 path = pointOf(input.m_to) - from;
+    float enter = -std::numeric_limits<float>::max(), leave = std::numeric_limits<float>::max();
+    int side = 0;
+    bool startsInside = true;
+    for (int i = 0; i < 3; ++i) {
+        const float extent = (&m_halfExtents.x)[i] + m_radius;
+        const float start = (&from.x)[i], along = (&path.x)[i];
+        if ((start <= -extent && start + along <= -extent) || (start >= extent && start + along >= extent))
+            return false;
+        startsInside &= std::fabs(start) < extent;
+        if (along == 0.0f)
+            continue;
+        const float a = (-extent - start) / along, b = (extent - start) / along;
+        if (std::min(a, b) > enter) {
+            enter = std::min(a, b);
+            side = i;
+        }
+        leave = std::min(leave, std::max(a, b));
+    }
+    if (startsInside || enter > leave || enter < 0.0f || enter >= output.hitFraction)
+        return false;
+    Vector4 normal;
+    (&normal.x)[side] = (&path.x)[side] > 0.0f ? -1.0f : 1.0f;
+    return reportHit(normal, enter, output);
+}
+
+// The tube between the two ends first, then the sphere of the end the ray meets the tube beyond.
+// output.extraInfo tells what was hit: 0 and 1 the end spheres, 2 the tube.
+// @func 0x00899C74 hkpCapsuleShape::castRay
+bool CapsuleShape::castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const
+{
+    constexpr int kHitTube = 2;
+    const Vector4 from = pointOf(input.m_from);
+    const Vector4 path = pointOf(input.m_to) - from;
+    const Vector4 start = from - m_vertexA;
+    Vector4 axis = m_vertexB - m_vertexA;
+    axis.w = 0.0f;
+    const float length = std::sqrt(axis.lengthSquared3());
+    axis = length > 0.0f ? axis * (1.0f / length) : Vector4{};
+    const float radiusSquared = m_radius * m_radius;
+
+    const float startAlong = start.dot3(axis);
+    const float nearestAlong = std::clamp(startAlong, 0.0f, length);
+    if ((start - axis * nearestAlong).lengthSquared3() < radiusSquared)
+        return false;   // starts inside
+
+    const Vector4 startAcross = start - axis * startAlong;
+    const Vector4 pathAcross = path - axis * path.dot3(axis);
+    const float a = pathAcross.lengthSquared3();
+    float fraction = -1.0f;   // where the ray enters the endless tube
+    if (a > 0.0f) {
+        const float nearest = -startAcross.dot3(pathAcross) / a;
+        const float inside = radiusSquared - (startAcross + pathAcross * nearest).lengthSquared3();
+        if (inside < 0.0f)
+            return false;
+        fraction = nearest - std::sqrt(inside / a);
+    }
+    if (fraction >= output.hitFraction)
+        return false;
+    const float along = startAlong + fraction * path.dot3(axis);
+    if (fraction >= 0.0f && along > 0.0f && along < length) {
+        Vector4 normal = startAcross + pathAcross * fraction;
+        normal = normal * (1.0f / std::sqrt(normal.lengthSquared3()));
+        output.extraInfo = kHitTube;
+        return reportHit(normal, fraction, output);
+    }
+    if (fraction < 0.0f && startAcross.lengthSquared3() > radiusSquared)
+        return false;   // moving away from the tube
+    const int end = along <= 0.0f ? 0 : 1;
+    Vector4 centre = end == 0 ? m_vertexA : m_vertexB;
+    centre.w = 0.0f;
+    if (!castRayAtOriginSphere(from - centre, from + path - centre, m_radius, output))
+        return false;
+    output.extraInfo = end;
+    return true;
+}
+
+// The hull's face planes. NOTE: like the original these leave the convex radius out; only a hull without
+// planes is cast against with it.
+// @func 0x0089DBE0 hkpConvexVerticesShape::castRay
+bool ConvexVerticesShape::castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const
+{
+    const Vector4 from = pointOf(input.m_from), to = pointOf(input.m_to);
+    if (m_planeEquations.size() == 0)
+        return gsk::castRayAtHull(*this, from, to, output);
+    float enter = -1.0f, leave = output.hitFraction;
+    const Vector4* entered = nullptr;
+    for (int i = 0; i < m_planeEquations.size(); ++i) {
+        const Vector4& plane = m_planeEquations[i];
+        const float atStart = plane.dot3(from) + plane.w, atEnd = plane.dot3(to) + plane.w;
+        if (atStart >= 0.0f && atEnd >= 0.0f)
+            return false;
+        if (atStart < 0.0f && atEnd < 0.0f)
+            continue;
+        const float crossing = atStart / (atStart - atEnd);
+        if (atStart < 0.0f) {
+            leave = std::min(leave, crossing);
+        } else if (crossing > enter) {
+            enter = crossing;
+            entered = &plane;
+        }
+    }
+    if (!entered || enter < 0.0f || enter > leave)
+        return false;
+    return reportHit(*entered, enter, output);
 }
 
 } // namespace hk

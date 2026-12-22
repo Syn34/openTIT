@@ -14,7 +14,7 @@ namespace snd::midi { struct MidiClock; }
 namespace snd::small2 {
 
 // Library globals.
-uint32_t GetGlobal11D8D54();  // NOTE: purpose unknown, read-only accessor
+uint32_t GetFrameCount();  // frames the mixer has finished (brb::Proc::frame_54)
 void ResetPairF8DB38();       // clears the two words at 0x00F8DB38 / 0x00F8DB3C
                               // (buss preset table loaded flag and preset count)
 

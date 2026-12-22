@@ -344,15 +344,13 @@ const char* XmlElement::GetString(const char* name) const
 }
 
 // @func 0x004F9768 XmlElement::GetRawAttribute
-// Returns the value storage; for strings that is the hash prefix.
+// Returns the value storage; for strings that is the text (after the hash).
 const void* XmlElement::GetRawAttribute(uint32_t nameHash, AttributeType* outType) const
 {
     *outType = kAttr_None;
     const void* value;
     if (!FindAttribute(nameHash, outType, &value))
         return nullptr;
-    if (*outType == kAttr_String)
-        return static_cast<const uint8_t*>(value) - 4;
     return value;
 }
 

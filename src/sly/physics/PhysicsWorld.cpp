@@ -1,5 +1,6 @@
 // openTIT - The PC physics world (see PhysicsWorld.h).
 #include "sly/physics/PhysicsWorld.h"
+#include "sly/physics/PhysicsClosestPoints.h"
 #include "sly/physics/PhysicsConstraints.h"
 #include "sly/physics/PhysicsIslands.h"
 #include "middleware/havok/hkBodyMotion.h"
@@ -150,6 +151,7 @@ Body::Body(const BodyInfo& info)
 // @func 0x0091C668 hkpEntity::~hkpEntity
 // @func 0x0091C198 hkpEntity::~hkpEntity (base object copy)
 // @func 0x0091D9AC hkpRigidBody::~hkpRigidBody
+// @func 0x0091CB34 hkpEntity::~hkpEntity (deleting)
 // @func 0x0091D928 hkpRigidBody::~hkpRigidBody (deleting)
 Body::~Body()
 {
@@ -158,6 +160,19 @@ Body::~Body()
     for (auto& entry : listeners)
         entry.second->BodyDeleted(*this);
     hk::forgetCallbackTarget(this);
+}
+
+// NOTE: the console's entity also holds lists of its constraints, actions and collision entries; the world
+// keeps those here.
+// @func 0x0091B1F8 hkpEntity::deallocateInternalArrays
+void Body::DeallocateInternalArrays()
+{
+    if (m_contactListeners.empty())
+        m_contactListeners.shrink_to_fit();
+    if (m_entityListeners.empty())
+        m_entityListeners.shrink_to_fit();
+    if (m_properties.empty())
+        m_properties.shrink_to_fit();
 }
 
 // @func 0x0091D208 hkpRigidBody::getCinfo
@@ -197,34 +212,64 @@ Body* Body::Clone() const
     return copy;
 }
 
+// After the body was put somewhere else: a sleeping one wakes, unless it is fixed or its world leaves that to
+// the game.
+// NOTE: the console also moves its box in the broad phase, drops the cached collision data of its pairs and
+// tells the listeners when a sleeping body moved; here the next step looks at where the bodies are anyway.
+// @func 0x0091D038 hkpRigidBody::updateBroadphaseAndResetCollisionInformationOfWarpedBody (NOTE: name from its use)
+void Body::Moved()
+{
+    if (!m_world || m_active) {
+        Activate();   // moving counts as activity
+        return;
+    }
+    if (m_world->CreationInfo().m_shouldActivateOnRigidBodyTransformChange && !IsStatic())
+        Activate();
+}
+
 // @func 0x0091EAB8 hkpRigidBody::setTransform
 void Body::SetTransform(const ape::Matrix34& transform)
 {
     m_transform = transform;
-    Activate();
+    Moved();
 }
 
 // @func 0x0091E8C8 hkpRigidBody::setPosition
 void Body::SetPosition(const ape::Vec3& position)
 {
     m_transform.translation = position;
-    Activate();
+    Moved();
 }
 
 // @func 0x0091ECA8 hkpRigidBody::setPositionAndRotation
 void Body::SetPositionAndRotation(const ape::Vec3& position, const ape::Vec4& rotation)
 {
     ape::Matrix34FromQuat(m_transform, rotation, position);
-    Activate();
+    Moved();
 }
 
-// The console version also refreshes the motion's swept-radius estimate and fires
-// the world's and the entity's shape-set callbacks; the PC world derives bounds
-// and radius from the shape on demand, so only the shape and wake-up remain.
-// @func 0x0091D9DC hkpRigidBody::setShape
+// Queued while the world is locked.
+// NOTE: the console also refreshes the motion's swept radius, the allowed penetration depth and the bounding
+// volume and fires the world's and the entity's shape-set callbacks; here bounds and radius come from the
+// shape when asked for, so only the shape and the wake-up remain.
+// @func 0x0091DCA0 hkpRigidBody::setShape
 void Body::ReplaceShape(const Shape& shape)
 {
-    m_shape = shape;
+    UpdateShape([shape](Shape& current) { current = shape; });
+}
+
+// @func 0x0091D9DC hkpRigidBody::updateShape (with an hkpShapeModifier)
+void Body::UpdateShape(const std::function<void(Shape& shape)>& modify)
+{
+    if (m_world && m_world->CriticalOperationsLocked()) {
+        AddReference();
+        m_world->QueueOperation([this, modify] {
+            UpdateShape(modify);
+            RemoveReference();
+        });
+        return;
+    }
+    modify(m_shape);
     Activate();
 }
 
@@ -613,6 +658,34 @@ void Phantom::GetPenetrations(const std::function<bool(WorldObject& other)>& onP
         const Body* body = other->AsBody();
         if (body && ShapesOverlap(m_shape, m_transform, body->GetShape(), body->Transform()) && !onPenetration(*other))
             return;
+    }
+}
+
+// NOTE: the console asks the bodies in its overlap list, which holds every body whose box meets the
+// phantom's; the port's list only has those whose shapes meet, so the bodies are looked up here.
+// @func 0x0092A8E8 hkpSimpleShapePhantom::getClosestPoints
+// @func 0x009267C0 hkpCachingShapePhantom::getClosestPoints (through its cached agents)
+void Phantom::GetClosestPoints(const std::function<void(WorldObject& other, const ClosestPoint& point)>& onPoint,
+                               float tolerance) const
+{
+    if (!m_world || m_kind != PhantomKind::Shape)
+        return;
+    if (tolerance < 0.0f)
+        tolerance = m_world->CreationInfo().m_collisionTolerance;
+    // Each box is grown by half the tolerance, as in the console's broad phase.
+    const auto grow = [half = 0.5f * tolerance](ape::Aabb box) {
+        box.min = {box.min.x - half, box.min.y - half, box.min.z - half, 0.0f};
+        box.max = {box.max.x + half, box.max.y + half, box.max.z + half, 0.0f};
+        return box;
+    };
+    const ape::Aabb bounds = grow(WorldBounds());
+    const std::vector<Body*>& bodies = m_world->Bodies();
+    for (auto it = bodies.rbegin(); it != bodies.rend(); ++it) {   // the latest first
+        Body& body = **it;
+        if (!m_world->PairAccepts(*this, body) || !ape::AabbOverlaps(bounds, grow(body.WorldBounds())))
+            continue;
+        ForEachClosestPoint(m_shape, m_transform, body.GetShape(), body.Transform(), tolerance,
+                            [&](const ClosestPoint& point) { onPoint(body, point); });
     }
 }
 
@@ -1066,11 +1139,6 @@ void World::ApplyActions(float dt)
         action->Apply(*this, dt);
 }
 
-// The step with worker threads: this thread takes part in the jobs and finishes the step
-// once they are done.
-// NOTE: the console's continuous simulation additionally sub-steps to times of impact; the
-// port's step is a plain one.
-// @func 0x0092F0C8 hkpWorld::stepMultithreaded
 // The bodies a constraint joins take part whether they are awake or not, as an island does.
 void World::StepConstrainedBodies(const hk::StepInfo& stepInfo, std::vector<Body*>& moved)
 {
@@ -1125,17 +1193,20 @@ void World::StepConstrainedBodies(const hk::StepInfo& stepInfo, std::vector<Body
     }
 }
 
-void World::Step(float dt)
+// The actions first (what they queue runs before anything moves), then the bodies: those under constraints
+// together with them, every other awake one on its own.
+// NOTE: the console solves island by island and takes the contacts of the previous step along; here all
+// constraints are solved in one go and the contacts are answered after the move. Its post-integrate callbacks
+// have no listeners in the game.
+// @func 0x00945AD0 hkpSimulation::integrate
+void World::Integrate(float dt)
 {
-    if (dt <= 0.0f)
-        return;
-    if (m_memoryWatchDog) {
-        hk::WorldMemoryUtil::checkHeapBeforeStep(*this, *m_memoryWatchDog);
-        hk::WorldMemoryUtil::watchSolverMemory(*this, *m_memoryWatchDog);
-    }
-    m_stepping = true;
-
     ApplyActions(dt);
+    if (m_criticalLock == 0) {
+        m_stepping = false;
+        ExecutePendingOperations();
+        m_stepping = true;
+    }
 
     // Integration touches only the body itself, so with a level's physics job queue the
     // bodies are integrated in parallel chunks (the console runs its integrate jobs on
@@ -1175,6 +1246,24 @@ void World::Step(float dt)
         for (Body* body : m_bodies)
             integrate(body);
     }
+}
+
+// The step with worker threads: this thread takes part in the jobs and finishes the step
+// once they are done.
+// NOTE: the console's continuous simulation additionally sub-steps to times of impact; the
+// port's step is a plain one.
+// @func 0x0092F0C8 hkpWorld::stepMultithreaded
+void World::Step(float dt)
+{
+    if (dt <= 0.0f)
+        return;
+    if (m_memoryWatchDog) {
+        hk::WorldMemoryUtil::checkHeapBeforeStep(*this, *m_memoryWatchDog);
+        hk::WorldMemoryUtil::watchSolverMemory(*this, *m_memoryWatchDog);
+    }
+    m_stepping = true;
+
+    Integrate(dt);
 
     // Constraints pull their pivots together before the contacts push.
     if (m_constraintMethod == ConstraintMethod::Direct)
@@ -1297,19 +1386,30 @@ void World::QueueOperation(std::function<void()> operation)
     m_pendingOperations.push_back(std::move(operation));
 }
 
-// Operations queued while the queue runs are run in the same pass.
 // @func 0x0092D6E4 hkpWorld::internal_executePendingOperations
 void World::ExecutePendingOperations()
 {
     if (m_executingPending)
-        return;
+        return;   // the pass under way takes them up
     m_executingPending = true;
-    for (std::size_t i = 0; i < m_pendingOperations.size(); ++i) {
-        std::function<void()> op = std::move(m_pendingOperations[i]);
-        op();
-    }
-    m_pendingOperations.clear();
+    RunQueuedOperations();
     m_executingPending = false;
+}
+
+// What an operation queues runs right after it, ahead of the ones that were waiting.
+// NOTE: the console switches over the kind of each operation record and first carries out the merges of
+// islands put off while it was locked; here an operation is a closure and islands are worked out from the
+// contacts and constraints when they are asked for.
+// @func 0x00969658 hkpWorldOperationQueue::executeAllPending
+void World::RunQueuedOperations()
+{
+    std::vector<std::function<void()>> operations;
+    operations.swap(m_pendingOperations);
+    for (std::function<void()>& operation : operations) {
+        operation();
+        if (!m_pendingOperations.empty())
+            RunQueuedOperations();
+    }
 }
 
 void World::QueueBodyOperation(Body* body, int priority, std::function<void(Body& body)> operation)

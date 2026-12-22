@@ -46,6 +46,9 @@ public:
     // The corners (and their extruded copies), w = radius.
     const Vector4* getCollisionSpheres(Vector4* buffer) const override;
     void getFirstVertex(Vector4& vertexOut) const override { vertexOut = m_vertices[0]; }
+    // From either side; the normal faces the start. NOTE: as in the original neither the radius nor the
+    // extrusion counts.
+    bool castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const override;
     // hkpShape vslot 8: casts the rays selected by `activeMask` (bit i = ray i) and
     // returns the mask of rays that hit closer than their output's fraction.
     int castRayBundle(const ShapeRayBundleCastInput& input, ShapeRayBundleCastOutput& output,

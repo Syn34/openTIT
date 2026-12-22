@@ -28,8 +28,8 @@ public:
     bool castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const override;
 
     float m_cylRadius = 0.0f;                               // +0x14
-    // How far in the rim spheres sit for height-field collisions of a cylinder that is as
-    // long as it is wide.
+    // How far in the rim spheres sit for height-field collisions of a cylinder that is at
+    // least as long as it is wide.
     float m_cylBaseRadiusFactorForHeightFieldCollisions = 0.8f;   // +0x18
     Vector4 m_vertexA;          // +0x20
     Vector4 m_vertexB;          // +0x30

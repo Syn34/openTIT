@@ -1662,8 +1662,8 @@ void DragonFlameAction::Update(float dt)
 // @func 0x002FB460 DragonFlameAction::IsDone
 bool DragonFlameAction::IsDone()
 {
-    // Only the end of the flame finishes the action.
-    if (kind != 8)
+    // Only the last phase (the flame went out) can finish the action.
+    if (phase != 8)
         return false;
     return DragonAction::IsDone();
 }

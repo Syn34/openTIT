@@ -391,6 +391,36 @@ int TriangleShape::castRayBundle(const ShapeRayBundleCastInput& input, ShapeRayB
     return hits;
 }
 
+// @func 0x008A0B40 hkpTriangleShape::castRay
+bool TriangleShape::castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const
+{
+    const Vector4 from{input.m_from.v[0], input.m_from.v[1], input.m_from.v[2], 0.0f};
+    const Vector4 to{input.m_to.v[0], input.m_to.v[1], input.m_to.v[2], 0.0f};
+    const Vector4 normal = (m_vertices[1] - m_vertices[0]).cross(m_vertices[2] - m_vertices[0]);
+    const float size = normal.lengthSquared3();
+    const float startDistance = normal.dot3(from - m_vertices[0]);
+    const float endDistance = startDistance + normal.dot3(to - from);
+    // The ends must lie on different sides; a ray may start in the plane but not run in it.
+    if (size <= 0.0f || startDistance * endDistance > 0.0f || endDistance == startDistance)
+        return false;
+    const float fraction = startDistance / (startDistance - endDistance);
+    if (!(fraction < output.hitFraction))
+        return false;
+    // Hits a little outside the edges count, so that rays do not slip between two triangles.
+    const float edgeTolerance = -1.0e-4f * size;
+    const Vector4 point = from + (to - from) * fraction;
+    for (int i = 0; i < 3; ++i) {
+        const Vector4 a = m_vertices[i] - point, b = m_vertices[(i + 1) % 3] - point;
+        if (a.cross(b).dot3(normal) < edgeTolerance)
+            return false;
+    }
+    output.normal = normal * ((std::signbit(startDistance) ? -1.0f : 1.0f) / std::sqrt(size));
+    output.normal.w = 0.0f;
+    output.hitFraction = fraction;
+    output.setKey(kInvalidShapeKey);
+    return true;
+}
+
 // @func 0x008A08C8 hkpTriangleShape::getCentre
 void TriangleShape::getCentre(Vector4& centreOut) const
 {

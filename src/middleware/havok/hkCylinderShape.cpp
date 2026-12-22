@@ -1,5 +1,5 @@
-// hkpCylinderShape; see hkCylinderShape.h. The @func tags of these queries are on the
-// PC-world adapter of the same name in sly/physics/HavokShapeAdapters.cpp.
+// hkpCylinderShape; see hkCylinderShape.h. Most @func tags of these queries are on
+// the PC-world adapter of the same name in sly/physics/HavokShapeAdapters.cpp.
 #include "middleware/havok/hkCylinderShape.h"
 
 #include <algorithm>
@@ -25,8 +25,6 @@ Vector4 normalized(const Vector4& v)
 
 } // namespace
 
-// NOTE: the console only ever loads cylinders from packfiles, which carry the disc axes;
-// how the tools chose them is not known. Any perpendicular pair describes the same shape.
 CylinderShape::CylinderShape(const Vector4& a, const Vector4& b, float cylinderRadius, float convexRadius)
     : m_cylRadius(cylinderRadius), m_vertexA{a.x, a.y, a.z, cylinderRadius + convexRadius},
       m_vertexB{b.x, b.y, b.z, cylinderRadius + convexRadius}
@@ -34,8 +32,7 @@ CylinderShape::CylinderShape(const Vector4& a, const Vector4& b, float cylinderR
     m_type = kShapeType;
     m_radius = convexRadius;
     const Vector4 axis = normalized(b - a);
-    const bool alongX = std::fabs(axis.x) > 0.9f;
-    m_perpendicular1 = normalized(axis.cross(alongX ? Vector4{0, 1, 0, 0} : Vector4{1, 0, 0, 0}));
+    m_perpendicular1 = calculatePerpendicularNormalizedVector(axis);
     m_perpendicular2 = axis.cross(m_perpendicular1);   // so that 1 x 2 points from A to B
     m_perpendicular1.w = m_perpendicular2.w = 0.0f;
 }
@@ -105,13 +102,14 @@ void CylinderShape::convertVertexIdsToVertices(const std::uint16_t* ids, int num
 
 void CylinderShape::getCentre(Vector4& centreOut) const { centreOut = (m_vertexA + m_vertexB) * 0.5f; }
 
+// @func 0x0089F0C8 hkpCylinderShape::getCollisionSpheres
 const Vector4* CylinderShape::getCollisionSpheres(Vector4* buffer) const
 {
     const Vector4 path = m_vertexB - m_vertexA;
     float rim = m_cylRadius;
     float endInset = 0.0f;
-    // As long as it is wide: the two end spheres become one large sphere in the middle.
-    if (path.lengthSquared3() == 4.0f * m_cylRadius * m_cylRadius) {
+    // At least as long as it is wide: a large sphere fits into each end, and the rim can sit further in.
+    if (path.lengthSquared3() >= 4.0f * m_cylRadius * m_cylRadius) {
         rim *= m_cylBaseRadiusFactorForHeightFieldCollisions;
         endInset = m_cylRadius;
     }
@@ -134,6 +132,7 @@ const Vector4* CylinderShape::getCollisionSpheres(Vector4* buffer) const
     return buffer;
 }
 
+// @func 0x0089F3F8 hkpCylinderShape::castRay
 bool CylinderShape::castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const
 {
     const Vector4 from{input.m_from.v[0], input.m_from.v[1], input.m_from.v[2], 0.0f};

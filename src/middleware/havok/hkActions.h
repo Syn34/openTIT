@@ -364,6 +364,34 @@ public:
     std::unique_ptr<std::deque<sly::physics::Body*>> m_addedBodies;   // +0x50
 };
 
+// hkpGravityGun: picks up the bodies in front of the player, carries them and throws them.
+class GravityGun : public GravityGunGrab {
+public:
+    // One frame of the gun held by `character`, whose view looks along the transform's first axis. Fire throws
+    // the body held longest, or gives the nearest one ahead a push when none is held; the other button picks
+    // up the body ahead (or pulls at it when it is too heavy or the hands are full), and lets go of the oldest
+    // when no more can be held. The held bodies then follow their places in front of the view.
+    void stepGun(float timeStep, sly::physics::World* world, sly::physics::Body* character,
+                 const Transform& viewTransform, bool fire, bool fireRmb);
+
+    // NOTE: defaults are the SDK's; loaded guns overwrite them.
+    std::vector<BallGun::Listener*> m_listeners;       // +0x14
+    int m_maxNumObjectsPicked = 10;                    // +0x2C
+    float m_maxMassOfObjectPicked = 200.0f;            // +0x30
+    float m_maxDistOfObjectPicked = 50.0f;             // +0x34
+    float m_impulseAppliedWhenObjectNotPicked = 100.0f;   // +0x38
+    float m_throwVelocity = 30.0f;                     // +0x3C
+    Vector4 m_capturedObjectPosition{2.5f, 0.6f, 0.0f, 0.0f};   // +0x40 of the first body, in the view's frame
+    Vector4 m_capturedObjectsOffset{0.0f, 0.5f, 0.0f, 0.0f};    // +0x50 from each body to the next
+
+private:
+    // The body nearest to the middle of the view that is close enough, in plain sight and not held.
+    sly::physics::Body* bodyAhead(const sly::physics::World& world, const sly::physics::Body* character,
+                                  const Transform& viewTransform) const;
+    void releaseOldest();
+    void carryBodies(float timeStep, const sly::physics::Body& character, const Transform& viewTransform);
+};
+
 // hkpMountedBallGun: a ball gun fired from a fixed mount; its teardown is the ball gun's.
 class MountedBallGun : public BallGun {
 public:

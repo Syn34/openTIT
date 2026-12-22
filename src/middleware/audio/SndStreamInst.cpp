@@ -18,6 +18,10 @@ uint8_t StreamInstance::State() const { return Handler().flag_584; }
 uint8_t StreamInstance::Started() const { return Handler().topOfTree_245; }
 void StreamInstance::MarkPending() { Handler().flag_58A = 1; }
 
+static_assert(offsetof(StreamInstance, channelVolume_3FC) == offsetof(r13::StreamHandler, initialMix_3F8) + 4 &&
+                  offsetof(StreamInstance, channelVolumeStep_4BC) == offsetof(r13::StreamHandler, trackState_4BC),
+              "two views of a stream handler");
+
 namespace {
 // Pushes `params` into the first `count` channels of the stream.
 void PushToChannels(StreamInstance* inst, const ChannelParamSource* params, uint32_t count) {

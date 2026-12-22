@@ -642,7 +642,9 @@ bool ResourceManager::AddResource(const char* name, void* resource, uint32_t mem
     if (!data || !data->hasWorldInfo)
         return false;
     if (newWorld || !m_world) {
-        // A world made from the data's own construction info.
+        // A world made from the data's own construction info; its systems go in below.
+        // NOTE: contact points saved along with a system are not restored: the first step finds them again.
+        // @func 0x009DF1A8 hkpPhysicsData::createWorld
         m_gravity = data->gravity;
         CreateWorld();
     }

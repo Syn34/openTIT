@@ -90,9 +90,13 @@ struct StreamHandler {
     struct Stream* stream_57C;
     uint32_t field_580;
     uint8_t flag_584, flag_585;
-    uint8_t subStreams_586;  // NOTE: format multiplier pair remembered by FormatCache
+    uint8_t subStreams_586;  // NOTE: format multiplier pair, see MatchOrAdoptFormat
     uint8_t bitStreams_587;
     uint8_t flag_588, flag_589, flag_58A, pad_58B;
+
+    // Whether a queued file has the format of the sound (type, channels, rate); the first
+    // file sets it.
+    bool MatchOrAdoptFormat(const struct StreamDesc& file);
 };
 // Stream description (file, format) and the stream that plays it.
 constexpr uint32_t kStreamDescMagic = 0x5AFE2B46;
@@ -263,19 +267,6 @@ StreamHandler* StreamHandlerFromHandle(uint32_t handle);
 // Stream of a root stream handle, or null.
 struct Stream* StreamFromHandle(uint32_t handle);
 
-// Stream buffer ownership: a buffer is held by an owner and optionally lent to a thief.
-struct StreamBufferClaim {
-    void* owner_0;
-    void* thief_4;
-};
-struct StreamBufferUser {
-    uint8_t pad_0[0x6AC];
-    StreamBufferClaim* claim_6AC;
-    uint8_t holdsBuffer_6B0;
-    void FreeStreamBuffer();  // sndsi_FreeStreamBuffer
-};
-extern uint32_t g_streamBufferHandOffs;  // NOTE: synth state +0x38
-extern uint32_t g_streamBufferFrees;     // NOTE: synth state +0x40
 
 // Sets the requested FPSCR-style exception flags (kFpInvalid..kFpInexact) in the
 // floating-point environment, raising the corresponding exceptions.
@@ -315,19 +306,14 @@ struct SortedList {
 };
 
 // MIDI stream buffer pool (snd_stream_threading.cpp).
-struct MidiBufferUser {
-    uint8_t pad_0[0x11];
-    uint8_t flags_11;  // bit 0: holds a MIDI buffer
-    uint8_t pad_12[0x78 - 0x12];
-    uint8_t* buffer_78;
-};
 extern uint8_t* g_midiBuffers;         // NOTE: 0x00F8E950
 extern uint32_t g_midiBufferCount;     // NOTE: 0x011D8B04
 extern uint32_t g_midiBufferStride;    // NOTE: 0x011D8B00
 extern uint32_t g_midiBufferUsedMask;  // NOTE: 0x011D8AFC
 extern uint32_t g_midiBufferFrees;     // NOTE: synth state +0x60
-// Returns the user's buffer to the pool: 0, or -0x6B for an unknown / already free buffer.
-int32_t FreeMidiBuffer(MidiBufferUser* user);
+// Returns a file record's MIDI buffer to the pool: 0, or -0x6B for an unknown / already
+// free buffer.
+int32_t FreeMidiBuffer(StreamDesc* user);
 
 // libm internals of the audio library's own math copy.
 // _FExp: *x = exp(*x) * y * 2^exponentOffset; returns the Dinkumware class code

@@ -319,6 +319,8 @@ public:
     // the new bounds at its next broad-phase update; the body is woken so its
     // contacts are rebuilt against the new shape.
     void ReplaceShape(const Shape& shape);
+    // Changes the shape in place (hkpRigidBody::updateShape). Both are queued while the world is locked.
+    void UpdateShape(const std::function<void(Shape& shape)>& modify);
     const ape::Vec3& Position() const { return m_transform.translation; }
 
     MotionType GetMotionType() const { return m_motionType; }
@@ -443,7 +445,12 @@ public:
     // by it keeps callback order independent of memory addresses.
     uint32_t uid = 0xFFFFFFFFu;
 
+    // Releases the storage of empty listener lists.
+    void DeallocateInternalArrays();
+
 private:
+    // Follows up a change of the body's transform from outside the step.
+    void Moved();
     friend class World;
     ape::Matrix34 m_transform;
     ape::Vec3 m_linearVelocity{ 0.0f, 0.0f, 0.0f, 0.0f };
@@ -489,6 +496,7 @@ enum class PhantomKind : uint8_t {
 };
 
 struct RayResult;
+struct ClosestPoint;
 
 class Phantom : public WorldObject {
 public:
@@ -547,6 +555,10 @@ public:
     // Calls `onPenetration` for the overlapping bodies whose shapes meet the phantom's,
     // until it answers false.
     void GetPenetrations(const std::function<bool(WorldObject& other)>& onPenetration) const;
+    // Reports where the phantom's shape (A) is nearest to each body (B) whose box meets the phantom's, as
+    // far as the surfaces are less than `tolerance` apart (negative: the world's collision tolerance).
+    void GetClosestPoints(const std::function<void(WorldObject& other, const ClosestPoint& point)>& onPoint,
+                          float tolerance = -1.0f) const;
 
     // Gives a shape phantom another shape; its overlaps follow at once. Queued while the
     // world is locked.
@@ -820,6 +832,10 @@ public:
 
 private:
     friend class Phantom;
+    // Runs the actions and moves the awake bodies over the step.
+    void Integrate(float dt);
+    // Runs what is queued now, each operation followed by whatever it queued itself.
+    void RunQueuedOperations();
     // Solves the constraints that have an awake body and moves the bodies they join over the step
     // (`moved` gets them).
     void StepConstrainedBodies(const hk::StepInfo& stepInfo, std::vector<Body*>& moved);

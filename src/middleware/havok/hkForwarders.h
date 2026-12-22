@@ -257,11 +257,21 @@ public:
 
     // Keys of the triangles of every grid cell under the box.
     void queryAabb(const Aabb& aabb, std::vector<ShapeKey>& hits) const override;
+    // Writes at most `maxNumKeys` keys and returns how many were written. Unlike the other one, this query
+    // also covers the space the triangles' extrusion sweeps.
+    int queryAabb(const Aabb& aabb, ShapeKey* hits, int maxNumKeys) const;
     void queryObb(const Transform& obbToTree, const Vector4& halfExtents, float tolerance,
                   std::vector<ShapeKey>& hits) const;
 
 private:
     const Shape& heightField() const;
+    // The grid cells under a box (both ends included).
+    struct CellRange {
+        int x0, x1, z0, z1;
+    };
+    // False when the box (grown by the triangles' radius) misses the field, or lies wholly to one side of
+    // the samples and the rejection test is on.
+    bool cellsUnder(const Aabb& aabb, CellRange& cellsOut) const;
 public:
 
     mutable int m_childSizeForSpu = 0;

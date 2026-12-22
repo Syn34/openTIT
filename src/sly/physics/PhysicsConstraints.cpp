@@ -324,8 +324,9 @@ void LimitedHingeConstraint::AddRows(const hk::solver::SchemaBuildInfo& info, hk
     // An angle never goes past half a turn, so wider limits are none.
     constexpr float kHalfTurn = 3.14159265f;
     atoms.angLimit.isEnabled = m_minAngle > -kHalfTurn || m_maxAngle < kHalfTurn;
-    atoms.angLimit.minAngle = m_minAngle;
-    atoms.angLimit.maxAngle = m_maxAngle;
+    // The rows measure A's turn relative to B, Angle() that of B relative to A.
+    atoms.angLimit.minAngle = -m_maxAngle;
+    atoms.angLimit.maxAngle = -m_minAngle;
     hk::SpringDamperConstraintMotor motor(m_motor.stiffness, m_motor.damping, m_motor.maxForce);
     atoms.angMotor.isEnabled = MotorActive();
     atoms.angMotor.motor = &motor;

@@ -2,6 +2,7 @@
 #include "middleware/audio/SndSmall2.h"
 #include "middleware/audio/SndRound13.h"
 #include "middleware/audio/SndLog.h"
+#include "middleware/audio/SndSession.h"
 
 #include <cfenv>
 #include <cmath>
@@ -14,13 +15,12 @@
 
 namespace snd::small2 {
 
-static uint32_t g_global11D8D54 = 0;
 static uint32_t g_pairF8DB38[2] = {0, 0};
 static bool g_ready = false, g_busy = false;
 static r13::Stream* g_context = nullptr;
 
-// @func 0x0070CE84 GetGlobal11D8D54
-uint32_t GetGlobal11D8D54() { return g_global11D8D54; }
+// @func 0x0070CE84 GetFrameCount
+uint32_t GetFrameCount() { return brb::g_brb.proc.frame_54; }
 
 // @func 0x006D9E14 ResetPairF8DB38
 void ResetPairF8DB38() { g_pairF8DB38[0] = g_pairF8DB38[1] = 0; }

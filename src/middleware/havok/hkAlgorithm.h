@@ -2,6 +2,7 @@
 // sort with it.
 #pragma once
 
+#include <cstring>
 #include <cstdint>
 #include <utility>
 
@@ -68,7 +69,7 @@ inline std::uint32_t orderedFloatBits(float value)
 {
     std::uint32_t bits;
     static_assert(sizeof(bits) == sizeof(value));
-    __builtin_memcpy(&bits, &value, sizeof(bits));
+    std::memcpy(&bits, &value, sizeof(bits));
     return (bits & 0x80000000u) ? ~bits : (bits | 0x80000000u);
 }
 

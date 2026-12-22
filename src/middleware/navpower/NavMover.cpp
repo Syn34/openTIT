@@ -954,10 +954,14 @@ namespace navpower::r23 {
 }  // namespace navpower::r23
 namespace navpower {
 Mover& MoverOf(r23::BehaviourAgent& agent) {
+#if defined(__GNUC__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Winvalid-offsetof"
+#endif
     constexpr size_t kAgentOffset = offsetof(Mover, agent_138);
+#if defined(__GNUC__)
 #pragma GCC diagnostic pop
+#endif
     return *reinterpret_cast<Mover*>(reinterpret_cast<uint8_t*>(&agent) - kAgentOffset);
 }
 const Mover& MoverOf(const r23::BehaviourAgent& agent) { return MoverOf(const_cast<r23::BehaviourAgent&>(agent)); }
@@ -966,28 +970,40 @@ namespace navpower::r23 {
 
 // NOTE: inlined in the original (agent +0x1B0).
 bool BehaviourAgent::ForceClientMotion() const {
+#if defined(__GNUC__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Winvalid-offsetof"
+#endif
     constexpr size_t kAgentOffset = offsetof(Mover, agent_138);
+#if defined(__GNUC__)
 #pragma GCC diagnostic pop
+#endif
     return reinterpret_cast<const Mover*>(reinterpret_cast<const uint8_t*>(this) - kAgentOffset)->forceClientMotion_2E8;
 }
 
 float BehaviourAgent::FollowSpeedScale() const {
+#if defined(__GNUC__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Winvalid-offsetof"
+#endif
     constexpr size_t kAgentOffset = offsetof(Mover, agent_138);
+#if defined(__GNUC__)
 #pragma GCC diagnostic pop
+#endif
     const auto* mover = reinterpret_cast<const Mover*>(reinterpret_cast<const uint8_t*>(this) - kAgentOffset);
     const bool following = mover->leader_2A0 && mover->leader_2A0->object_0;
     return mover->cautionSpeedScale_2C0 * (following ? mover->followWeight_2A4 : 1.0f);
 }
 
 float BehaviourAgent::SpeedScale() const {
+#if defined(__GNUC__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Winvalid-offsetof"
+#endif
     constexpr size_t kAgentOffset = offsetof(Mover, agent_138);
+#if defined(__GNUC__)
 #pragma GCC diagnostic pop
+#endif
     const auto* mover = reinterpret_cast<const Mover*>(reinterpret_cast<const uint8_t*>(this) - kAgentOffset);
     return mover->speedX_2B8;
 }

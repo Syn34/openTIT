@@ -74,8 +74,7 @@ int32_t ServiceStreamRequest() {
                 std::memcpy(request, &parsed, offsetof(r13::StreamDesc, pathBuffer_198));
                 request->path_190 = request->pathBuffer_198;
                 const int previous = handler->subStreams_586 * handler->bitStreams_587;
-                auto* cache = reinterpret_cast<small3::FormatCache*>(handler);
-                if (!cache->MatchOrAdopt(*reinterpret_cast<const small3::FormatDescriptor*>(request))) {
+                if (!handler->MatchOrAdoptFormat(*request)) {
                     ErrorPrintf("%s(%d) : ERROR Queued file of different type or channels or rate.\n",
                                 "src/common/snd_stream_threading.cpp", 0x741);
                     failed = true;
@@ -584,12 +583,7 @@ namespace {
 // Returns a descriptor's MIDI buffer to the pool (FreeMidiBuffer inlined in the original).
 int32_t ReleaseDescMidiBuffer(StreamDesc* desc) {
     if (!desc || !desc->midiBuffer_78) return 0;
-    MidiBufferUser holder{};
-    holder.buffer_78 = desc->midiBuffer_78;
-    const int32_t rc = FreeMidiBuffer(&holder);
-    desc->midiBuffer_78 = nullptr;
-    desc->flags_11 &= ~1u;
-    return rc;
+    return FreeMidiBuffer(desc);
 }
 }  // namespace
 

@@ -11,7 +11,10 @@
 
 #include "middleware/havok/hkBvCompressedMesh.h"
 #include "middleware/havok/hkCollidable.h"
+#include "middleware/havok/hkCollectors.h"
+#include "middleware/havok/hkPairCollisionFilter.h"
 #include "middleware/havok/hkConvexShape.h"
+#include "middleware/havok/hkForwarders.h"
 #include "middleware/havok/hkInterfaceDtors.h"
 #include "middleware/havok/hkMeshShapes.h"
 
@@ -234,6 +237,8 @@ bool StaticCompoundShape::castRayAgainstInstances(const ShapeRayCastInput& input
     const int level = output.shapeKeyIndex;
     for (int i = 0; i < int(m_instances.size()); ++i) {
         const Instance& instance = m_instances[size_t(i)];
+        if ((instance.flags & kFlagInstanceDisabled) || (!instance.shape->getContainer() && !isShapeKeyEnabled(i, 0)))
+            continue;
         const QsTransform& t = instance.transform;
         ShapeRayCastInput local = input;
         const Vector4 from = toInstance(t, toVector(input.m_from));
@@ -268,6 +273,153 @@ bool StaticCompoundShape::castRayAgainstInstances(const ShapeRayCastInput& input
 bool StaticCompoundShape::castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const
 {
     return castRayAgainstInstances(input, output);
+}
+
+namespace {
+
+// Hands the hits of one instance on: finds the collidable node right under the instance, gives it the
+// compound key and the compound's own parent, and corrects the normal for the instance's scale.
+// @func 0x009C3CF0 hkpStaticCompoundShape_Internals::RayCastCollectorWrapper::addRayHit (NOTE: name guessed)
+class InstanceRayHitCollector final : public RayHitCollector {
+public:
+    InstanceRayHitCollector(const StaticCompoundShape& compound, int instance, const ShapeRayCastInput& input,
+                            const CdBody& instanceBody, RayHitCollector& wrapped)
+        : m_compound(compound), m_instance(instance), m_input(input), m_instanceBody(instanceBody), m_wrapped(wrapped)
+    {
+        m_earlyOutHitFraction = wrapped.m_earlyOutHitFraction;
+    }
+
+    void addRayHit(const CdBody& cdBody, const ShapeRayCastCollectorOutput& hitInfo) override
+    {
+        // The nodes from the hit shape up to (not including) the instance; none for a leaf instance.
+        CdBody nodes[ShapeRayCastOutput::kMaxHierarchyDepth];
+        int count = 0;
+        for (const CdBody* node = &cdBody; node != &m_instanceBody; node = node->m_parent)
+            nodes[count++] = *node;
+        const ShapeKey childKey = count > 0 ? nodes[count - 1].m_shapeKey : 0;
+        if (count == 0)
+            nodes[count++] = m_instanceBody;
+        CdBody& top = nodes[count - 1];
+        top.m_shapeKey = (ShapeKey(m_instance) << m_compound.m_numBitsForChildShapeKey) | childKey;
+        top.m_parent = m_instanceBody.m_parent;
+        for (int i = 0; i + 1 < count; ++i)
+            nodes[i].m_parent = &nodes[i + 1];
+
+        const CollisionFilter* filter = m_input.m_rayShapeCollectionFilter;
+        if (filter && !filter->isCollisionEnabled(m_input, m_compound, top.m_shapeKey))
+            return;
+        if (!m_compound.isShapeKeyEnabled(m_instance, childKey))
+            return;
+
+        ShapeRayCastCollectorOutput hit = hitInfo;
+        const Vector4& scale = m_compound.m_instances[size_t(m_instance)].transform.scale;
+        if (scale.x != 1.0f || scale.y != 1.0f || scale.z != 1.0f) {
+            const Rotation& rotation = static_cast<const Transform*>(m_instanceBody.m_motion)->rotation;
+            const Vector4 local = rotation.multiplyTransposed(hit.normal);
+            hit.normal = rotatedDir(rotation, normalized3({local.x / scale.x, local.y / scale.y, local.z / scale.z, 0.0f}));
+        }
+        m_wrapped.addRayHit(nodes[0], hit);
+        m_earlyOutHitFraction = m_wrapped.m_earlyOutHitFraction;
+    }
+
+private:
+    const StaticCompoundShape& m_compound;
+    int m_instance;
+    const ShapeRayCastInput& m_input;
+    const CdBody& m_instanceBody;
+    RayHitCollector& m_wrapped;
+};
+
+} // namespace
+
+// NOTE: the console walks the instance tree and passes over the instances whose boxes the ray misses.
+// @func 0x009C0B18 hkpStaticCompoundShape::castRayWithCollector
+void StaticCompoundShape::castRayWithCollector(const ShapeRayCastInput& input, const CdBody& cdBody,
+                                               RayHitCollector& collector) const
+{
+    const Transform& compoundToWorld = *static_cast<const Transform*>(cdBody.m_motion);
+    for (int i = 0; i < int(m_instances.size()); ++i) {
+        const Instance& instance = m_instances[size_t(i)];
+        if (instance.flags & kFlagInstanceDisabled)
+            continue;
+        ShapeRayCastInput local = input;
+        const Vector4 from = toInstance(instance.transform, toVector(input.m_from));
+        const Vector4 to = toInstance(instance.transform, toVector(input.m_to));
+        local.m_from = {{from.x, from.y, from.z, input.m_from.v[3]}};
+        local.m_to = {{to.x, to.y, to.z, input.m_to.v[3]}};
+        local.m_rayShapeCollectionFilter = nullptr;   // asked with the compound's own keys
+
+        Transform placement;
+        instance.transform.copyToTransformNoScale(placement);
+        Transform instanceToWorld;
+        instanceToWorld.setMul(compoundToWorld, placement);
+        const CdBody instanceBody{instance.shape, kInvalidShapeKey, &instanceToWorld, &cdBody};
+        InstanceRayHitCollector wrapper(*this, i, input, instanceBody, collector);
+        instance.shape->castRayWithCollector(local, instanceBody, wrapper);
+    }
+}
+
+// NOTE: the console finds the instances through its instance tree.
+template <class Visit>
+void StaticCompoundShape::visitLeaves(const Aabb& aabb, Visit visit) const
+{
+    std::vector<ShapeKey> childKeys;
+    for (int i = 0; i < int(m_instances.size()); ++i) {
+        const Instance& instance = m_instances[size_t(i)];
+        if (instance.flags & kFlagInstanceDisabled)
+            continue;
+        // The box as the instance sees it: around its corners in the unplaced, unscaled frame.
+        Transform placement, toLocal;
+        instance.transform.copyToTransformNoScale(placement);
+        toLocal.setInverse(placement);
+        const Aabb turned = transformAabb(toLocal, aabb);
+        const Vector4& s = instance.transform.scale;
+        const Vector4 a{turned.min.x / s.x, turned.min.y / s.y, turned.min.z / s.z, 0.0f};
+        const Vector4 b{turned.max.x / s.x, turned.max.y / s.y, turned.max.z / s.z, 0.0f};
+        const Aabb local{{std::min(a.x, b.x), std::min(a.y, b.y), std::min(a.z, b.z), 0.0f},
+                         {std::max(a.x, b.x), std::max(a.y, b.y), std::max(a.z, b.z), 0.0f}};
+        Aabb box;
+        instance.shape->getAabb(identityTransform(), 0.0f, box);
+        if (box.min.x > local.max.x || box.max.x < local.min.x || box.min.y > local.max.y || box.max.y < local.min.y ||
+            box.min.z > local.max.z || box.max.z < local.min.z)
+            continue;
+
+        childKeys.clear();
+        const ShapeContainer* container = instance.shape->getContainer();
+        if (!container)
+            childKeys.push_back(0);
+        else if (const auto* tree = dynamic_cast<const BvTreeShape*>(instance.shape))
+            tree->queryAabb(local, childKeys);
+        else
+            for (ShapeKey key = container->getFirstKey(); key != kInvalidShapeKey; key = container->getNextKey(key))
+                childKeys.push_back(key);
+        for (ShapeKey childKey : childKeys)
+            if (isShapeKeyEnabled(i, childKey) && !visit(childKey | instanceKey(i)))
+                return;
+    }
+}
+
+// @func 0x009C3A88 hkpStaticCompoundShape::queryAabb
+// @func 0x009C2EC8 hkpStaticCompoundShape_Internals AabbQuery tree walk (into an array)
+void StaticCompoundShape::queryAabb(const Aabb& aabb, std::vector<ShapeKey>& hits) const
+{
+    visitLeaves(aabb, [&hits](ShapeKey key) {
+        hits.push_back(key);
+        return true;
+    });
+}
+
+// @func 0x009C2C50 hkpStaticCompoundShape::queryAabbImpl
+// @func 0x009C20C8 hkpStaticCompoundShape_Internals AabbQuery tree walk (fixed-size output)
+int StaticCompoundShape::queryAabb(const Aabb& aabb, ShapeKey* hits, int maxNumKeys) const
+{
+    int count = 0;
+    visitLeaves(aabb, [&](ShapeKey key) {
+        if (count < maxNumKeys)
+            hits[count++] = key;
+        return count < maxNumKeys;
+    });
+    return count;
 }
 
 // One instance of an AABB cast: the cast is taken into the instance's frame (its box
@@ -322,6 +474,7 @@ void StaticCompoundShape::castAabbAgainstInstance(int index, const Vector4& cent
 }
 
 // @func 0x009C4E38 hkpStaticCompoundShape::castAabbImpl
+// @func 0x009C1DD0 hkpStaticCompoundShape::castAabb (with its own copy of the setup)
 void StaticCompoundShape::castAabb(const Aabb& from, const Vector4& to, AabbCastCollector& collector) const
 {
     // Leaves are passed on through a wrapper that drops switched-off keys.

@@ -1434,7 +1434,9 @@ void WheelchairComponent::SetMode(uint32_t mode)
     }
     if (int32_t(mode) > 0 && int32_t(mode) < 4)
         ++arms[1].users;
+    // A new mode starts at its first step.
     flags = (flags & ~(0xFFu << 15)) | ((mode & 0xFF) << 15);
+    SetPhase(0);
 }
 
 // @func 0x00254108 WheelchairComponent::SetArmValue

@@ -10,6 +10,9 @@ namespace snd::valloc { struct SynthVoiceContext; }
 
 namespace snd::voice {
 
+// Initialiser of a table with one value for all 32 voice groups.
+#define SND_ALL_GROUPS(v) v, v, v, v, v, v, v, v, v, v, v, v, v, v, v, v, v, v, v, v, v, v, v, v, v, v, v, v, v, v, v, v
+
 // Voice slot: one allocated synth voice (0x68 bytes on PS3).
 struct VoiceAlloc {
     VoiceAlloc* next_0;      // active-voice list link

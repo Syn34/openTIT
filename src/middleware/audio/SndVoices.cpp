@@ -33,9 +33,9 @@ uint32_t g_groupVolumeDirty = 0;     // 0x011D86D0
 
 namespace {
 
-int32_t g_groupParams[32] = {};      // 0x00F8E678
+int32_t g_groupParams[32] = {SND_ALL_GROUPS(-1)};      // 0x00F8E678
 float g_masterVolume = 1.0f;         // 0x00F8E5F4
-float g_groupVolumes[31] = {};       // 0x00F8E5F8
+float g_groupVolumes[32] = {SND_ALL_GROUPS(1.0f)};       // 0x00F8E5F8
 // Volume fades stepped by UpdateVolumeFades.
 bool g_fadesEnabled = false;         // NOTE: 0x00F8DE60 (non-zero once the synth runs)
 float g_masterFadeCurrent = 0.0f;    // 0x011D7128 (BSS; set up by the synth init)
@@ -313,8 +313,7 @@ void ApplyDefaultSnapshotToGroups() {
     const auto* def = static_cast<const GmxSnapshotDef*>(GetPendingFadeRequest());
     if (!def) return;
     for (int g = 0; g < 32; ++g) {
-        // NOTE: the original fills all 32 entries; the table has room for 31 groups + master.
-        if (g < 31) g_groupVolumes[g] = r16::PowF(10.0f, def->groups_10[g].levelDb_4 / 20.0f);
+        g_groupVolumes[g] = r16::PowF(10.0f, def->groups_10[g].levelDb_4 / 20.0f);
         g_groupParams[g] = def->groups_10[g].param_1;
     }
     g_masterVolume = r16::PowF(10.0f, def->masterDb_0 / 20.0f);

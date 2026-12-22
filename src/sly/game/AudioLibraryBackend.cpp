@@ -334,6 +334,8 @@ public:
     // ---- reverbs: one per slot, on the aux bus of the same number ----
     void CreateReverbSlots(int count) override
     {
+        if (!m_started)
+            return;
         m_reverbCount = std::min(count, kMaxReverbs);
         for (int i = 0; i < m_reverbCount; ++i) {
             m_reverbs[i] = snd::r16::SynthLr1CreateApi(false);

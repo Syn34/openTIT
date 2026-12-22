@@ -134,10 +134,9 @@ void ReleaseInstance(SoundInstance* instance, int32_t withChildren) {
     instance->sound_54 = nullptr;
     instance->handle_0 &= ~kHandleLive;
     if (hand::HandleType(instance->handle_0) == 5) {
-        // Block sounds own four LFO slots (0x30 bytes from +0x60, active bit at +0x61).
-        const auto* bytes = reinterpret_cast<const uint8_t*>(instance);
+        const auto* lfos = reinterpret_cast<const lfo::LfoSlot*>(instance->lfos_5C);
         for (int i = 0; i < 4; ++i)
-            if (bytes[0x61 + i * 0x30] & 1) ErrorPrintf("%s(%d) : Handler with active LFO\n", kHandFile, 0x2DF);
+            if (lfos[i].state_5 & 1) ErrorPrintf("%s(%d) : Handler with active LFO\n", kHandFile, 0x2DF);
     }
     int32_t& groupCount = hand::g_groupActiveCounts[instance->group_10];
     if (groupCount == 0) ErrorPrintf("%s(%d) : Invalid playing handler count.\n", kHandFile, 0x2EC);
@@ -333,7 +332,7 @@ void ResolveSampleLoop(bool fromHeader, bool loop, uint32_t format, uint8_t** da
     }
 }
 
-uint32_t g_currentPanRouting = 0;
+uint32_t g_currentPanRouting = 1;
 
 // @func 0x006ECDD8 PanPositionAngle
 float PanPositionAngle(uint32_t code) {
@@ -523,11 +522,7 @@ void RunQueuedTransition(r13::Stream* stream, bool onMidiEvent) {
             small2::SetContext(next);
             // NOTE: the sound that started the new stream (its play request owner, kept at
             // +0x1ED8) records the new root instance in its grain state (+0x248).
-            struct OwnerGrainState {
-                uint8_t pad_0[0x248];
-                SoundInstance* streamRoot_248;
-            };
-            if (next->owner_1ED8) reinterpret_cast<OwnerGrainState*>(next->owner_1ED8)->streamRoot_248 = newRoot;
+            if (next->owner_1ED8) next->owner_1ED8->streamChild_248 = reinterpret_cast<void* const*>(newRoot);
         }
     }
     stream->queuedHandle_1E9C = 0;
@@ -826,7 +821,7 @@ r13::StreamHandler* AllocateStreamHandler(const r13::StreamParams& params) {
     return nullptr;
 }
 
-uint32_t g_tickBase = 0;
+uint32_t g_tickBase = 48000;  // 0x00F8E5F0: samples per second
 
 // @func 0x006E7078 TickInstances
 void TickInstances(uint32_t ticks) {
@@ -933,6 +928,7 @@ r13::Stream* StreamAt(int32_t i) { return &ms::g_streamChannels[i]; }
 
 // Gives the stream's pool slot back: it leaves its channel pair (a waiting stream moves up)
 // and the slot is unclaimed.
+// @func 0x006F6830 ReleaseStreamSlot
 void ReleaseStreamSlot(r13::Stream* stream) {
     if (!stream->claimed_6B0) return;
     if (auto* pair = static_cast<StreamChannelPair*>(stream->channelPair_6AC)) {
@@ -1053,7 +1049,7 @@ uint32_t StartStream(const FileToken* token, const StreamTiming* timing, const S
             ErrorPrintf("%s(%d) : ERROR NULL file pathname in FileToken\n", kStreamFile, 0x7F3);
             return 0;
         }
-        if (r8::CheckInterleaveSize(reinterpret_cast<const r8::StreamLayout*>(source)) != 0) return 0;
+        if (r8::CheckInterleaveSize(*source) != 0) return 0;
     }
 
     synth::MySynthLock();
@@ -1209,7 +1205,7 @@ uint32_t StreamQueueFile(uint32_t handle, uint32_t maxQueued, const FileToken* t
             ErrorPrintf("%s(%d) : ERROR NULL file pathname in FileToken\n", kStreamApiFile, 0xA4D);
             return 0;
         }
-        if (r8::CheckInterleaveSize(reinterpret_cast<const r8::StreamLayout*>(source)) != 0) return 0;
+        if (r8::CheckInterleaveSize(*source) != 0) return 0;
     }
     synth::MySynthLock();
     r13::StreamHandler* handler = RootStreamHandler(handle);
@@ -1959,10 +1955,7 @@ int32_t OpenStreamFile(StreamDesc* desc, int64_t startOffset, uint32_t ownerHand
                 ErrorPrintf("%s(%d) : ERROR Unable to allocate midi file buffer.\n", kThreadingFile, 0x1A0);
                 err = -0x72;
             } else if ((err = LoadMidiFile(desc)) != 0) {
-                r13::MidiBufferUser holder{};
-                holder.buffer_78 = desc->midiBuffer_78;
-                r13::FreeMidiBuffer(&holder);
-                desc->midiBuffer_78 = nullptr;
+                r13::FreeMidiBuffer(desc);
             } else {
                 desc->flags_11 |= 1;
             }
@@ -2036,7 +2029,7 @@ uint32_t ResolvePanAngle(const hand::SoundInstance* instance, const PanSource* s
     if (pan >= 0) return uint32_t(pan % 360);
     const uint32_t reg = uint32_t(-pan);
     if (reg < 5) return uint32_t(WrapAngle360(RegisterToDegrees(instance->registers_164[reg - 1])));
-    if (reg > 5 && reg < 0x46) return uint32_t(WrapAngle360(RegisterToDegrees(r8::g_globalRegisters[reg])));
+    if (reg > 5 && reg < 0x46) return uint32_t(WrapAngle360(RegisterToDegrees(api::g_globalRegisters[reg - 6])));
     return uint32_t(WrapAngle360(small2::R250Next() % 360));
 }
 

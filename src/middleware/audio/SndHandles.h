@@ -39,12 +39,13 @@ struct SoundInstance {
     uint8_t pad_34[0x54 - 0x34];
     const void* sound_54;     // sound descriptor this instance plays
     struct Attachment* attachments_58;
-    uint8_t pad_5C[0x11C - 0x5C];  // NOTE: the four LFO slots (lfo::LfoSlot) live here
+    // The four LFO slots (lfo::LfoSlot, see lfo::InstanceLfos); they hold pointers.
+    alignas(void*) uint8_t lfos_5C[sizeof(void*) == 8 ? 4 * 0x40 : 0x11C - 0x5C];
     float baseVolume_11C;
     float volume_120;
     float lfoVolume_124;  // volume multiplier from the instance LFOs
     float field_128;  // NOTE: per-instance float propagated down the child tree
-    int32_t field_12C;  // NOTE: 0..359, or negative = unset (pan/azimuth?)
+    int32_t field_12C;  // azimuth set by the game: added to the voice pan, or a speaker code
     uint32_t userData_130;  // NOTE: value given at allocation
     int32_t lfoPan_134;   // pan from the instance LFOs (degrees)
     int32_t field_138;  // NOTE: per-instance value propagated down the child tree

@@ -91,6 +91,8 @@ struct ConvexPolytope {
     // with no edge to cross).
     Face* walkToOriginFace(Face* start);
 
+    float separatingTolerance(const Vector4& point) const;
+
     // Horizon search for adding `point`: `visibleFace` (already classified visible) is
     // retired (distance FLT_MAX, appended to removedFaces) after its unvisited neighbours
     // are classified against `point` and the visible ones processed recursively. Every

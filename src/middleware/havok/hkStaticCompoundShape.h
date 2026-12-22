@@ -63,6 +63,15 @@ public:
     // Ray against every instance (in the instance's frame); the closest hit's key is
     // the instance index combined with the child's key.
     bool castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const override;
+    // Every hit of every instance, with its compound key and the normal in the world. Child keys that are
+    // switched off or refused by the input's filter are left out.
+    void castRayWithCollector(const ShapeRayCastInput& input, const CdBody& cdBody,
+                              RayHitCollector& collector) const override;
+    // Keys of the leaves in the instances whose boxes meet `aabb`: a child tree is asked for the ones near
+    // the box, every other container gives all its children.
+    void queryAabb(const Aabb& aabb, std::vector<ShapeKey>& hits) const;
+    // Writes at most `maxNumKeys` of them and returns how many were written.
+    int queryAabb(const Aabb& aabb, ShapeKey* hits, int maxNumKeys) const;
     // Sweeps `from` so that its centre moves to `to` and reports every leaf key (an
     // instance, or a child of a container instance) whose bounding box it touches.
     void castAabb(const Aabb& from, const Vector4& to, AabbCastCollector& collector) const;
@@ -81,6 +90,9 @@ public:
     ShapeKeySet m_disabledLargeShapeKeys;        // +0x38
 
 private:
+    // Calls `visit(key)` for the leaves queryAabb reports until it returns false.
+    template <class Visit>
+    void visitLeaves(const Aabb& aabb, Visit visit) const;
     bool castRayAgainstInstances(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const;
     void castAabbAgainstInstance(int index, const Vector4& center, const Vector4& halfExtents,
                                  const Vector4& path, AabbCastCollector& collector) const;

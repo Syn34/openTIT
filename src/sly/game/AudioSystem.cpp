@@ -1160,7 +1160,8 @@ bool AudioInit()
     uint32_t busSize = 0;
     static void* s_busData = nullptr;   // 0x00F65B6C
     s_busData = ape::file::LoadFile("Audio/Sly4.bus", &busSize);
-    if (s_busData && !Backend().StartLibrary(s_busData, busSize))
+    // Without it the library starts without mixer presets.
+    if (!Backend().StartLibrary(s_busData, s_busData ? busSize : 0))
         return false;
     InstallAudioFileInterface();
 

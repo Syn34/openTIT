@@ -594,7 +594,7 @@ SoundInstance* AllocateInstance(SoundInstance* pool, int32_t count, uint32_t typ
         s->field_154 = s->pitchBend_158 = s->lfoFilter_15C = s->field_160 = 0.0f;
         for (int8_t& r : s->registers_164) r = 0;
         lfo::StopInstanceLfos(s);
-        lfo::LfoSlot* lfos = reinterpret_cast<lfo::LfoSlot*>(s->pad_5C);
+        lfo::LfoSlot* lfos = reinterpret_cast<lfo::LfoSlot*>(s->lfos_5C);
         for (int l = 0; l < lfo::kLfosPerInstance; ++l) {
             lfos[l].waveform_0 = 0;
             lfos[l].destination_2 = 0;

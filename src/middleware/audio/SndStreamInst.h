@@ -1,6 +1,7 @@
 #pragma once
 // Stream sound instances: a SoundInstance that drives a multichannel stream, pushing its
 // per-channel volume / azimuth / elevation down to the stream's channel voices.
+#include <cstddef>
 #include <cstdint>
 #include "SndHandles.h"
 #include "SndRound16.h"
@@ -17,9 +18,14 @@ using StreamVoice = r13::Stream;
 using AsyncFilePlayer = r13::StreamDesc;
 
 struct StreamInstance : hand::SoundInstance {
+    // The handler's fields up to its mix flags.
+    uint8_t pad_238[offsetof(r13::StreamHandler, params_248) + offsetof(r13::StreamParams, mixFlags_10) -
+                    sizeof(hand::SoundInstance)];
     ChannelParamSource channelParams_258;  // flags: 0x4 volume, 0x8 azimuth, 0x10 elevation
     hand::SoundParams params_31C;
+    uint32_t field_3F8;
     float channelVolume_3FC[16];      // current per-channel volume (fades toward volume_4 of 0x258)
+    uint32_t panAndSend_43C[2][16];   // the other two channel values of the mix
     float channelVolumeStep_4BC[16];  // per-tick fade step (sign gives the direction)
     // The record is a stream handler (r13::StreamHandler); the handler's own fields are read
     // through that view, so both views agree on them.

@@ -249,15 +249,6 @@ void CopyVoiceStatusChecked(const VoiceParams& in, VoiceStatus& out) {
     out.w28 = in.w28;
 }
 
-// @func 0x006F8848 FormatCache::MatchOrAdopt
-bool FormatCache::MatchOrAdopt(const FormatDescriptor& d) {
-    if (tag_585[0] == 0) {
-        std::memcpy(tag_585, d.tag, 4);
-        word_580 = d.word_58;
-        return true;
-    }
-    return std::memcmp(tag_585, d.tag, 4) == 0 && word_580 == d.word_58;
-}
 
 static BitmapPool g_soundBlockPool;
 BitmapPool& SoundBlockPool() { return g_soundBlockPool; }

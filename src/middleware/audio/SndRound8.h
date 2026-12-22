@@ -11,6 +11,8 @@
 #include "middleware/audio/SndThreads.h"
 
 namespace snd::valloc { struct SynthVoiceContext; }
+namespace snd::hand { struct SoundInstance; }
+namespace snd::r13 { struct Stream; struct StreamDesc; }
 
 namespace snd::r8 {
 
@@ -21,22 +23,12 @@ void* GetApiHandler(uint32_t index);
 // A sound parameter byte: >= 0 is a literal; -1..-4 read one of the owner's four
 // registers, -6..-69 read a global register, and -5 or below -69 picks a random 0..127.
 // Negative results clamp to 0.
-struct ParamOwner {
-    uint8_t pad[0x163];
-    int8_t registers_163[5];  // index 1..4 used
-};
-extern int8_t g_globalRegisters[0x46];  // 0x011B1452
-int32_t ResolveParam(const ParamOwner* owner, int8_t value);
+int32_t ResolveParam(const hand::SoundInstance* owner, int8_t value);
 
 // Stream interleave check: block size * block count must fit the configured maximum.
 extern uint32_t g_maxInterleaveSize;  // stream config +0xA4
 extern const char* g_streamName;
-struct StreamLayout {
-    uint8_t pad[0x5C];
-    uint32_t blockSize_5C;
-    uint32_t blockCount_60;
-};
-int32_t CheckInterleaveSize(const StreamLayout* layout);  // 0 or -0x6D
+int32_t CheckInterleaveSize(const r13::StreamDesc& file);  // 0 or -0x6D
 
 
 
@@ -55,24 +47,13 @@ void SynthPauseVoice(valloc::SynthVoiceContext* ctx);
 void SynthUnpauseVoice(valloc::SynthVoiceContext* ctx);
 
 // MultiStream reader: idle when its request ring is empty, in state 11, with nothing pending.
-struct StreamReader {
-    ms::RingIndex requests;
-    uint8_t pad[0x17AC - sizeof(ms::RingIndex)];
-    uint32_t pending_17AC;
-    int32_t state_17B0;
-    bool IsIdle() const;
-};
+bool IsFilePlayerIdle(const r13::Stream& root);
 
 
 // Grain trace (enabled by g_traceGrains): "<tick>: handle <h>, grain <i>: <kind>".
 extern bool g_traceGrains;  // 0x011D73C4
-struct GrainState {
-    uint32_t handle_0;
-    uint8_t pad[0x232];
-    int16_t grain_236;
-};
-int32_t TraceNullGrain(const GrainState* s);
-int32_t TraceXrefGrain(const GrainState* s);
+int32_t TraceNullGrain(const hand::SoundInstance* s);
+int32_t TraceXrefGrain(const hand::SoundInstance* s);
 
 // The two MultiStream worker threads (stream state +0x1D0 and +0x200).
 extern WorkerThread g_streamThreadA;  // +0x1D0

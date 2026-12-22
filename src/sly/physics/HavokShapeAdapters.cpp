@@ -183,10 +183,7 @@ void CylinderShape::getAabb(const ape::Matrix34& localToWorld, float tolerance, 
 
 // Every convex adapter casts through the PC world's ray-against-shape test in the
 // shape's own frame.
-// @func 0x0089F3F8 hkpCylinderShape::castRay
-// @func 0x00899204 hkpBoxShape::castRay
-// @func 0x008A054C hkpSphereShape::castRay
-// @func 0x00899C74 hkpCapsuleShape::castRay
+// (The originals' own casts are on the hk:: shapes.)
 bool ConvexShapeAdapter::castRay(const ape::Vec3& from, const ape::Vec3& to, float& fractionInOut,
                             ape::Vec3& normalOut) const
 {
@@ -203,7 +200,6 @@ bool ConvexShapeAdapter::castRay(const ape::Vec3& from, const ape::Vec3& to, flo
 
 // Picks the end by the sign of the direction along the axis, then the rim segment whose
 // midpoint lies closest to the direction's projection onto the end disc.
-// @func 0x008A0B40 hkpTriangleShape::castRay
 bool TriangleShape::castRay(const ape::Vec3& from, const ape::Vec3& to, float& fractionInOut,
                             ape::Vec3& normalOut) const
 {
@@ -277,7 +273,7 @@ void CylinderShape::getSupportingVertex(const ape::Vec4& direction, SupportVerte
     convertVertexIdsToVertices(&id, 1, &out.position);
 }
 
-// @func 0x0089F0C8 hkpCylinderShape::getCollisionSpheres
+// The rim and end points of the PC shape; hk::CylinderShape has the original's version.
 ape::Vec4* CylinderShape::getCollisionSpheres(ape::Vec4* spheresOut) const
 {
     constexpr float kDiagonal = 0.70710677f;

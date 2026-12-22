@@ -671,7 +671,7 @@ void HideoutMinigame::ReadInput(const AppPlayer& pad, float dt)
         }
         bool any = false;
         for (int i = kInput_0; i <= kInput_8; ++i)
-            any = any || pressed[i];
+            any = any || (pressed[i] && i != kInput_7);  // kInput_7 does not delay the next input
         if (any)
             inputDelay = g_mechanicHideoutInputDelayTime;
     }

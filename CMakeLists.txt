@@ -23,6 +23,13 @@ target_include_directories(opentit PRIVATE ${CMAKE_SOURCE_DIR}/src)
 
 find_package(Threads REQUIRED)
 target_link_libraries(opentit PRIVATE Threads::Threads)
+if(WIN32)
+  target_link_libraries(opentit PRIVATE ws2_32)
+  if(MINGW)
+    # One file to hand around: no libstdc++ / winpthread DLLs next to it.
+    target_link_options(opentit PRIVATE -static)
+  endif()
+endif()
 
 # Window, input, sound output and the OpenGL renderer need SDL2 (2.0.14 or
 # later). Without it the game still builds and runs headless on the null GPU
@@ -55,6 +62,14 @@ if(OPENTIT_SDL_TARGET)
   # The game has its own main().
   target_compile_definitions(opentit_pc PRIVATE OPENTIT_HAS_SDL SDL_MAIN_HANDLED)
   target_link_libraries(opentit PRIVATE $<LINK_ONLY:${OPENTIT_SDL_TARGET}>)
+  if(WIN32)
+    # Windows looks for the DLL next to the program.
+    get_target_property(OPENTIT_SDL_TYPE ${OPENTIT_SDL_TARGET} TYPE)
+    if(OPENTIT_SDL_TYPE STREQUAL "SHARED_LIBRARY")
+      add_custom_command(TARGET opentit POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                         $<TARGET_FILE:${OPENTIT_SDL_TARGET}> $<TARGET_FILE_DIR:opentit>)
+    endif()
+  endif()
   message(STATUS "openTIT: SDL2 window, input, sound and OpenGL renderer enabled")
 else()
   message(STATUS "openTIT: SDL2 not found, building the headless version only")

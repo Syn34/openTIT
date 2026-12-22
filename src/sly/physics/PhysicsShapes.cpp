@@ -222,15 +222,29 @@ bool CapsuleOther(const Placed& c, const Placed& o, ape::Vec3* normal, float* de
         ClosestSegmentPoints(a, b, oa, ob, nearC, nearO);
         return SphereSphere(SphereAt(c, nearC), SphereAt(o, nearO), normal, depth);
     }
-    // Box: alternate between the box point nearest to the segment point and
-    // the segment point nearest to that box point (converges quickly for a
-    // convex box).
+    // Box: the distance to a convex shape has a single minimum along the segment, found by halving from the
+    // point nearest to the box's centre towards the end it falls to.
+    const ape::Vec3 along = VSub(b, a);
+    const auto slopeAt = [&](const ape::Vec3& point) {
+        const ape::Vec3 local = InverseTransformPoint(o.frame, point);
+        const ape::Vec3 outside = V(local.x - std::clamp(local.x, -o.half.x, o.half.x),
+                                    local.y - std::clamp(local.y, -o.half.y, o.half.y),
+                                    local.z - std::clamp(local.z, -o.half.z, o.half.z));
+        return Dot(RotateVector(o.frame, outside), along);
+    };
     ape::Vec3 onSegment = ClosestOnSegment(a, b, o.frame.translation);
-    for (int i = 0; i < 4; ++i) {
-        ape::Vec3 local = InverseTransformPoint(o.frame, onSegment);
-        ape::Vec3 clamped = V(std::clamp(local.x, -o.half.x, o.half.x), std::clamp(local.y, -o.half.y, o.half.y),
-                              std::clamp(local.z, -o.half.z, o.half.z));
-        onSegment = ClosestOnSegment(a, b, TransformPoint(o.frame, clamped));
+    const float slope = slopeAt(onSegment);
+    if (slope != 0.0f) {
+        ape::Vec3 falling = onSegment, end = slope > 0.0f ? a : b;
+        constexpr int kHalvings = 24;
+        for (int i = 0; i < kHalvings; ++i) {
+            const ape::Vec3 middle = i == 0 ? end : Scale(VAdd(falling, end), 0.5f);
+            if (slopeAt(middle) * slope > 0.0f)
+                falling = middle;
+            else
+                end = middle;
+        }
+        onSegment = end;
     }
     return SphereBox(SphereAt(c, onSegment), o, normal, depth);
 }

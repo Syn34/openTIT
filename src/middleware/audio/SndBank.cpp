@@ -458,7 +458,7 @@ uint32_t PlayBankSound(SoundBank* bank, int32_t index, int8_t group, float volum
         }
         if (victim) r26::StopInstance(victim, 1, 0, 1);
     }
-    hand::SoundInstance* s = hand::AllocateInstance(hand::g_blockSounds, 0x100, 5, 0x24C, sound, instanceFlags,
+    hand::SoundInstance* s = hand::AllocateInstance(hand::g_blockSounds, 0x100, 5, sizeof(hand::SoundInstance), sound, instanceFlags,
                                                     volume, pan, group);
     if (!s) {
         r8::ApiSynthUnlock();

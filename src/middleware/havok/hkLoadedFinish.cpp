@@ -138,6 +138,35 @@ struct ShapePhantomImage : PhantomImage {
     ArrayHeaderImage collisionDetails;
 };
 
+// hkSmallArray header.
+struct SmallArrayImage {
+    void* data;
+    std::uint16_t size;
+    std::uint16_t capacityAndFlags;
+
+    void resetUnowned()
+    {
+        data = nullptr;
+        size = 0;
+        capacityAndFlags = 0x8000;   // DONT_DEALLOCATE, capacity 0
+    }
+};
+
+// hkpEntity (original offsets in comments); hkpRigidBody adds nothing to it.
+struct EntityImage : WorldObjectImage {
+    std::uint8_t material[0xA8 - 0x88];      // material, impulse limit and solver data, kept as loaded
+    SmallArrayImage constraintsMaster;       // +0xA8
+    ArrayHeaderImage constraintsSlave;       // +0xB0
+    ArrayHeaderImage constraintRuntime;      // +0xBC
+    std::uint8_t simulationState[0xE0 - 0xC8];
+    std::uint8_t motion[0x11E];              // +0xE0 (vtable left to the object model)
+    std::uint16_t motionGravityFactor;       // +0x1FE half precision
+    SmallArrayImage contactListeners;        // +0x200
+    SmallArrayImage actions;                 // +0x208
+};
+
+constexpr std::uint16_t kHalfPrecisionOne = 0x3F80;
+
 } // namespace
 
 // The per-contact property stride depends on how many user words each body adds.
@@ -192,6 +221,24 @@ void finishWorldObject(void* obj, int finishing)
     object->multiThreadCheck.reset();
     if (finishing)
         collidable.ownerOffset = -0x10;                   // world object - collidable
+}
+
+// A loaded entity belongs to no constraint, action or listener yet, and its motion feels full gravity.
+// NOTE: the console also gives the motion the vtable of its type here; the port's hk::Motion goes by the type.
+// @func 0x0091AA74 hkpEntity::hkpEntity(hkFinishLoadedObjectFlag) (base object copy)
+// @func 0x0091AC4C hkpEntity::hkpEntity(hkFinishLoadedObjectFlag)
+// @func 0x0091D438 hkpRigidBody::hkpRigidBody(hkFinishLoadedObjectFlag)
+void finishEntity(void* obj, int finishing)
+{
+    finishWorldObject(obj, finishing);
+    auto* entity = static_cast<EntityImage*>(obj);
+    entity->constraintsMaster.resetUnowned();
+    entity->constraintsSlave.resetUnowned();
+    entity->constraintRuntime.resetUnowned();
+    if (finishing)
+        entity->motionGravityFactor = kHalfPrecisionOne;
+    entity->contactListeners.resetUnowned();
+    entity->actions.resetUnowned();
 }
 
 // hkpPhantom level (inlined into the shape phantoms in the original).

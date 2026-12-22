@@ -126,6 +126,7 @@ public:
     static NativeResource* load(const void* bytes, std::size_t size, const TypeInfoRegistry* typeRegistry);
     ~NativeResource() override;
 
+    // @func 0x008498F8 (anonymous namespace)::hkNativeResource::getName
     const char* getName() const override { return "hkNativeResource"; }
     void callDestructors() override;
     void getImportsExports(std::vector<Import>& importsOut, std::vector<Export>& exportsOut) const override;

@@ -125,18 +125,142 @@ MouseSpringAction::~MouseSpringAction() = default;
 // @func 0x009E4674 hkpMouseSpringAction::~hkpMouseSpringAction (deleting)
 void MouseSpringAction::destroyAndFree(MouseSpringAction* action) { freeAction(action); }
 
+namespace {
+
+constexpr float kHeldInvMassScale = 100.0f;   // a held body's inverse mass is scaled up by this
+
+// Undoes the change of mass and gives up the gun's reference.
+void releaseHeldBody(sly::physics::Body* body)
+{
+    const float mass = body->Mass();
+    const float heldInvMass = mass > 0.0f ? 1.0f / mass : 0.0f;
+    body->SetMassInv(heldInvMass / kHeldInvMassScale);
+    body->RemoveReference();
+}
+
+ape::Vec3 toApe(const Vector4& v) { return {v.x, v.y, v.z, 0.0f}; }
+Vector4 fromApe(const ape::Vec3& v) { return {v.x, v.y, v.z, 0.0f}; }
+
+} // namespace
+
 // @func 0x009E15F0 hkpGravityGun::reset (release the grabbed bodies)
 void GravityGunGrab::releaseAll()
 {
-    constexpr float kHeldInvMassScale = 100.0f;   // the grab scaled 1/m up by this
     while (!m_grabbedBodies.empty()) {
         sly::physics::Body* body = m_grabbedBodies.front();
         m_grabbedBodies.erase(m_grabbedBodies.begin());
-        const float mass = body->Mass();
-        const float heldInvMass = mass > 0.0f ? 1.0f / mass : 0.0f;
-        body->SetMassInv(heldInvMass / kHeldInvMassScale);
-        body->RemoveReference();
+        releaseHeldBody(body);
     }
+}
+
+void GravityGun::releaseOldest()
+{
+    sly::physics::Body* body = m_grabbedBodies.front();
+    m_grabbedBodies.erase(m_grabbedBodies.begin());
+    releaseHeldBody(body);
+}
+
+sly::physics::Body* GravityGun::bodyAhead(const sly::physics::World& world, const sly::physics::Body* character,
+                                          const Transform& viewTransform) const
+{
+    constexpr float kNearest = 0.1f;
+    constexpr float kWidestAngle = 0.35f;   // sideways distance over distance ahead
+    constexpr float kTooHeavyPenalty = 0.1f;
+    sly::physics::Body* best = nullptr;
+    float bestAngle = kWidestAngle;
+    for (sly::physics::Body* body : world.Bodies()) {
+        if (body->IsStatic() || body == character)
+            continue;
+        const Vector4 inView = transformedInversePos(viewTransform, fromApe(body->CenterOfMass()));
+        if (inView.x < kNearest || inView.x > m_maxDistOfObjectPicked)
+            continue;
+        float angle = (std::fabs(inView.y) + std::fabs(inView.z)) / (inView.x + 1.0f);
+        if (body->Mass() > m_maxMassOfObjectPicked)
+            angle += kTooHeavyPenalty;
+        if (angle > bestAngle
+            || std::find(m_grabbedBodies.begin(), m_grabbedBodies.end(), body) != m_grabbedBodies.end())
+            continue;
+        sly::physics::RayResult hit;
+        if (world.CastRayClosest(toApe(viewTransform.translation), body->CenterOfMass(), 0, hit) && hit.object != body)
+            continue;   // something is in the way
+        best = body;
+        bestAngle = angle;
+    }
+    return best;
+}
+
+void GravityGun::carryBodies(float timeStep, const sly::physics::Body& character, const Transform& viewTransform)
+{
+    constexpr float kPull = 0.4f;            // share of the way to its place a body makes per step
+    constexpr float kFollow = 0.8f;          // how much of the character's velocity it takes over
+    constexpr float kSpinKept = 0.8f;
+    const Vector4 characterVelocity = fromApe(character.LinearVelocity());
+    for (std::size_t i = 0; i < m_grabbedBodies.size(); ++i) {
+        sly::physics::Body& body = *m_grabbedBodies[i];
+        const Vector4 place =
+            transformedPos(viewTransform, m_capturedObjectPosition + m_capturedObjectsOffset * float(i));
+        const Vector4 own = fromApe(body.LinearVelocity());
+        Vector4 velocity = own + (characterVelocity - own) * kFollow
+                           + (place - fromApe(body.CenterOfMass())) * (kPull / timeStep);
+        const float speed = std::sqrt(velocity.lengthSquared3());
+        if (speed > body.MaxLinearVelocity())
+            velocity = velocity * ((body.MaxLinearVelocity() - 0.01f) / speed);
+        body.Activate();
+        body.SetLinearVelocity(toApe(velocity));
+
+        const Vector4 spin = fromApe(body.AngularVelocity()) * kSpinKept;
+        if (spin.lengthSquared3() > 1.0f)   // slow spins are left alone
+            body.SetAngularVelocity(toApe(spin));
+    }
+}
+
+// NOTE: name and button roles after hkpFirstPersonGun's interface.
+// @func 0x009E16D0 hkpGravityGun::stepGun
+void GravityGun::stepGun(float timeStep, sly::physics::World* world, sly::physics::Body* character,
+                         const Transform& viewTransform, bool fire, bool fireRmb)
+{
+    constexpr std::uint8_t kBulletQuality = 6;
+    const Vector4 ahead = viewTransform.rotation.col[0];
+    const Vector4 characterPosition = fromApe(character->Position());
+    // NOTE: the console hands the listeners no target for a throw or a release; here it is the origin again.
+    const auto tellListeners = [this](const Vector4& from, const Vector4& to) {
+        for (BallGun::Listener* listener : m_listeners)
+            listener->gunFiredCallback(from, to);
+    };
+
+    if (fire) {
+        if (!m_grabbedBodies.empty()) {
+            sly::physics::Body* thrown = m_grabbedBodies.front();
+            releaseOldest();
+            Vector4 velocity = ahead * m_throwVelocity;
+            velocity.y += 0.5f;
+            thrown->Activate();
+            thrown->SetLinearVelocity(toApe(velocity + fromApe(character->LinearVelocity())));
+            thrown->SetQualityType(kBulletQuality);
+        } else if (sly::physics::Body* pushed = bodyAhead(*world, character, viewTransform)) {
+            pushed->Activate();
+            pushed->ApplyLinearImpulse(toApe(ahead * m_impulseAppliedWhenObjectNotPicked));
+        }
+        tellListeners(characterPosition, characterPosition);
+    } else if (fireRmb && int(m_grabbedBodies.size()) == m_maxNumObjectsPicked) {
+        if (!m_grabbedBodies.empty())
+            releaseOldest();
+        tellListeners(characterPosition, characterPosition);
+    } else if (fireRmb) {
+        if (sly::physics::Body* body = bodyAhead(*world, character, viewTransform)) {
+            if (body->IsDynamic() && body->Mass() <= m_maxMassOfObjectPicked
+                && int(m_grabbedBodies.size()) < m_maxNumObjectsPicked) {
+                body->AddReference();
+                m_grabbedBodies.push_back(body);
+                body->SetMassInv(kHeldInvMassScale / body->Mass());
+            } else {
+                body->Activate();
+                body->ApplyLinearImpulse(toApe(ahead * -m_impulseAppliedWhenObjectNotPicked));
+            }
+        }
+        tellListeners(viewTransform.translation, characterPosition);
+    }
+    carryBodies(timeStep, *character, viewTransform);
 }
 
 BallGun::BallGun() : m_addedBodies(std::make_unique<std::deque<sly::physics::Body*>>()) {}
@@ -168,8 +292,6 @@ void BallGun::destroyAndFree(BallGun* gun) { delete gun; }
 void BallGun::reset(sly::physics::World* world) { releaseBalls(world, false); }
 
 namespace {
-ape::Vec3 toApe(const Vector4& v) { return {v.x, v.y, v.z, 0.0f}; }
-Vector4 fromApe(const ape::Vec3& v) { return {v.x, v.y, v.z, 0.0f}; }
 } // namespace
 
 // @func 0x009E1130 hkpBallGun castAim (sphere linear cast along the aim)

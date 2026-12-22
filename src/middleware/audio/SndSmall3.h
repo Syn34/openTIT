@@ -200,18 +200,4 @@ void CopyVoiceStatusChecked(const VoiceParams& in, VoiceStatus& out);
 
 // Remembers a 4-byte format tag and a word on first use; afterwards reports whether a
 // new description matches the remembered one.
-struct FormatDescriptor {
-    uint8_t header[0x14];
-    uint8_t tag[4];
-    uint8_t field_18[0x40];
-    int32_t word_58;
-};
-struct FormatCache {
-    uint8_t header[0x580];
-    int32_t word_580;
-    uint8_t pad_584;
-    uint8_t tag_585[4];  // first byte 0 = nothing remembered yet
-    bool MatchOrAdopt(const FormatDescriptor& d);
-};
-
 }  // namespace snd::small3

@@ -159,7 +159,7 @@ int32_t InitSpeakers(Speakers* speakers, uint32_t maxSpeakers, uint32_t user) {
     return 0;
 }
 
-uint32_t g_maxSpeakers = 0;  // NOTE: 0x00F8EC78
+uint32_t g_maxSpeakers = 8;  // NOTE: 0x00F8EC78
 
 static_assert(offsetof(Speakers, channelMaps_820) == offsetof(r16::OutputRouting, routings_820) &&
                   offsetof(Speakers, active_4) == offsetof(r16::OutputRouting, gainTables_4),

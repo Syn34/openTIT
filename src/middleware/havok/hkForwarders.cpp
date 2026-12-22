@@ -527,8 +527,7 @@ void TriSampledHeightFieldBvTreeShape::queryObb(const Transform& obbToTree, cons
     queryAabb(transformedLocalBox(obbToTree, Vector4{0.0f, 0.0f, 0.0f, 0.0f}, halfExtents, tolerance), hits);
 }
 
-// @func 0x008B2770 hkpTriSampledHeightFieldBvTreeShape::queryAabb
-void TriSampledHeightFieldBvTreeShape::queryAabb(const Aabb& aabb, std::vector<ShapeKey>& hits) const
+bool TriSampledHeightFieldBvTreeShape::cellsUnder(const Aabb& aabb, CellRange& cellsOut) const
 {
     const auto& field = static_cast<const SampledHeightFieldShape&>(heightField());
     const float radius = static_cast<const TriSampledHeightFieldCollection*>(m_child)->m_radius;
@@ -546,10 +545,12 @@ void TriSampledHeightFieldBvTreeShape::queryAabb(const Aabb& aabb, std::vector<S
     hi.x = std::min(hi.x, bounds.max.x);
     hi.z = std::min(hi.z, bounds.max.z);
     if (lo.x >= hi.x || lo.y >= hi.y || lo.z >= hi.z)
-        return;
+        return false;
 
+    // Positions go to the nearest 128th of a cell first, so one just short of a cell counts as in it.
     auto cell = [](float position, float offset, float scale, int resolution) {
-        return int(std::max(0.0f, std::min((position + offset) * scale, float(resolution - 2))));
+        const float inGrid = std::max(0.0f, std::min((position + offset) * scale, float(resolution - 2)));
+        return int(std::nearbyint(inGrid * 128.0f)) >> 7;
     };
     const Vector4& offset = field.m_floatToIntOffsetFloorCorrected;
     const Vector4& scale = field.m_floatToIntScale;
@@ -559,16 +560,9 @@ void TriSampledHeightFieldBvTreeShape::queryAabb(const Aabb& aabb, std::vector<S
     const int x0 = std::min(xa, xb), x1 = std::max(xa, xb);
     const int z0 = std::min(za, zb), z1 = std::max(za, zb);
 
-    const std::size_t numBefore = hits.size();
-    for (int x = x0; x <= x1; ++x) {
-        for (int z = z0; z <= z1; ++z) {
-            const ShapeKey key = (ShapeKey(z) << 16) | (ShapeKey(x) << 1);
-            hits.push_back(key);
-            hits.push_back(key | 1);
-        }
-    }
+    cellsOut = {x0, x1, z0, z1};
     if (!m_wantAabbRejectionTest)
-        return;
+        return true;
 
     // The cells' samples reach one past the last cell in both directions.
     bool allBelow = true;
@@ -580,9 +574,44 @@ void TriSampledHeightFieldBvTreeShape::queryAabb(const Aabb& aabb, std::vector<S
             allAbove = allAbove && height >= hi.y;
         }
     }
-    if (allBelow || allAbove)
-        hits.resize(numBefore);
+    return !allBelow && !allAbove;
 }
+
+// @func 0x008B2770 hkpTriSampledHeightFieldBvTreeShape::queryAabb
+void TriSampledHeightFieldBvTreeShape::queryAabb(const Aabb& aabb, std::vector<ShapeKey>& hits) const
+{
+    CellRange cells;
+    if (!cellsUnder(aabb, cells))
+        return;
+    for (int x = cells.x0; x <= cells.x1; ++x) {
+        for (int z = cells.z0; z <= cells.z1; ++z) {
+            const ShapeKey key = (ShapeKey(z) << 16) | (ShapeKey(x) << 1);
+            hits.push_back(key);
+            hits.push_back(key | 1);
+        }
+    }
+}
+
+// @func 0x008B2FC0 hkpTriSampledHeightFieldBvTreeShape::queryAabb (fixed-size output)
+int TriSampledHeightFieldBvTreeShape::queryAabb(const Aabb& aabb, ShapeKey* hits, int maxNumKeys) const
+{
+    // A triangle reaches the box when the box, moved back along the extrusion, reaches the triangle.
+    const Vector4& extrusion = static_cast<const TriSampledHeightFieldCollection*>(m_child)->m_triangleExtrusion;
+    const Vector4 lo = aabb.min - extrusion, hi = aabb.max - extrusion;
+    Aabb swept;
+    swept.min = {std::min(aabb.min.x, lo.x), std::min(aabb.min.y, lo.y), std::min(aabb.min.z, lo.z), 0.0f};
+    swept.max = {std::max(aabb.max.x, hi.x), std::max(aabb.max.y, hi.y), std::max(aabb.max.z, hi.z), 0.0f};
+    CellRange cells;
+    if (!cellsUnder(swept, cells))
+        return 0;
+    int numKeys = 0;
+    for (int x = cells.x0; x <= cells.x1; ++x)
+        for (int z = cells.z0; z <= cells.z1; ++z)
+            for (ShapeKey triangle = 0; triangle < 2 && numKeys < maxNumKeys; ++triangle)
+                hits[numKeys++] = (ShapeKey(z) << 16) | (ShapeKey(x) << 1) | triangle;
+    return numKeys;
+}
+
 
 // @func 0x00897F80 hkpMoppBvTreeShape::getAabb
 // @func 0x008B2588 hkpTriSampledHeightFieldBvTreeShape::getAabb

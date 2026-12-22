@@ -138,13 +138,25 @@ ExtFloat ExtFromDouble(double value)
     return { exponent + kExtBias - 1, uint64_t(std::ldexp(fraction, 64)) };
 }
 
+namespace {
+// 64 x 64 -> 128 bit product, from 32-bit halves.
+void MultiplyWide(uint64_t a, uint64_t b, uint64_t* high, uint64_t* low)
+{
+    const uint64_t a0 = uint32_t(a), a1 = a >> 32;
+    const uint64_t b0 = uint32_t(b), b1 = b >> 32;
+    const uint64_t p00 = a0 * b0, p01 = a0 * b1, p10 = a1 * b0, p11 = a1 * b1;
+    const uint64_t middle = (p00 >> 32) + uint32_t(p01) + uint32_t(p10);
+    *low = middle << 32 | uint32_t(p00);
+    *high = p11 + (p01 >> 32) + (p10 >> 32) + (middle >> 32);
+}
+} // namespace
+
 // @func 0x0072B244 ExtMultiply
 // Product of two normalised values, rounded to 64 bits (half up).
 ExtFloat ExtMultiply(ExtFloat a, ExtFloat b)
 {
-    const unsigned __int128 product = (unsigned __int128)a.mantissa * b.mantissa;
-    uint64_t high = uint64_t(product >> 64);
-    uint64_t low = uint64_t(product);
+    uint64_t high, low;
+    MultiplyWide(a.mantissa, b.mantissa, &high, &low);
     int32_t exponent = a.exponent + b.exponent - (kExtBias - 1);
     // Normalised inputs leave the leading bit at 127 or 126.
     if (!(high & kLeadingBit)) {

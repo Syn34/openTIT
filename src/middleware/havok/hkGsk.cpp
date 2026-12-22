@@ -329,6 +329,19 @@ constexpr float kRelativeTolerance = 1e-6f;
 bool penetration(const ConvexShape& shapeA, const ConvexShape& shapeB, const Transform& aTb, const Simplex& start,
                  float epsilon, Vector4& normalAndDistanceOut, Simplex& featureOut, Vector4* closestOnA);
 
+// The point of A's core at the closest approach, from the final simplex.
+// NOTE: the console takes a lone vertex of A as it is, steps from a lone vertex of B along the normal, and only
+// falls back on the simplex's own point otherwise; the weights give the same point in every case.
+// @func 0x0099ECC4 hkcdGsk closest point output
+Vector4 nearestPointOnA(const SupportPair* points, int count, const float* weights)
+{
+    Vector4 a{0.0f, 0.0f, 0.0f, 0.0f};
+    for (int i = 0; i < count; ++i)
+        a = a + points[i].a * weights[i];
+    a.w = 0.0f;
+    return a;
+}
+
 // The GJK run behind getClosestFeature and getClosestPoint. `closestOnA` (optional) gets
 // the point of A's core nearest to B's core, in A's space.
 int solveClosest(Simplex& simplex, const ConvexShape& shapeA, const ConvexShape& shapeB, const Transform& aTb,
@@ -382,13 +395,8 @@ int solveClosest(Simplex& simplex, const ConvexShape& shapeA, const ConvexShape&
     // v = a - b: from B towards A.
     normalAndDistanceOut = v * (1.0f / distance);
     normalAndDistanceOut.w = distance;
-    if (closestOnA) {
-        Vector4 a{0.0f, 0.0f, 0.0f, 0.0f};
-        for (int i = 0; i < count; ++i)
-            a = a + points[i].a * weights[i];
-        a.w = 0.0f;
-        *closestOnA = a;
-    }
+    if (closestOnA)
+        *closestOnA = nearestPointOnA(points, count, weights);
     return kStatusOk;
 }
 

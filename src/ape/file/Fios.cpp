@@ -8,6 +8,9 @@
 #include "ape/file/FiosTrace.h"
 #include "platform/Platform.h"
 
+#if defined(_WIN32)
+#include <malloc.h>
+#endif
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
@@ -34,7 +37,11 @@ void* Allocate(size_t size, uint32_t flags, size_t alignment)
         alignment = alignof(std::max_align_t);
     // aligned_alloc wants a size that is a multiple of the alignment.
     const size_t rounded = ((size ? size : 1) + alignment - 1) / alignment * alignment;
+#if defined(_WIN32)
+    return _aligned_malloc(rounded, alignment);   // Windows has no aligned_alloc
+#else
     return std::aligned_alloc(alignment, rounded);
+#endif
 }
 
 // @func 0x005E7D50 fios::Free
@@ -42,7 +49,11 @@ void* Allocate(size_t size, uint32_t flags, size_t alignment)
 // allocator object; the PC heap needs neither.
 void Free(void* memory)
 {
+#if defined(_WIN32)
+    _aligned_free(memory);
+#else
     std::free(memory);
+#endif
 }
 
 Allocator& DefaultAllocator()
