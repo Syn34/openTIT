@@ -1103,7 +1103,7 @@ void BismarqueAI::OnScriptCommand(uint32_t command, uint32_t arg1, uint32_t arg2
     switch (command) {
     case 0x2DAE1199u: SetState(0x1B); break;
     case 0xF3626E10u: SetState(0x19); break;
-    case 0xDE321069u: SetState(0x1D); break;
+    case 0xDE32106Au: SetState(0x1D); break;
     case 0xB9EDFAB5u: phase = 2; StartPhase(); break;
     case 0xB9EDFAB4u: phase = 1; StartPhase(); break;
     case 0xB9EDFAB3u: phase = 0; StartPhase(); break;

@@ -8,6 +8,8 @@
 // the GUI and the two 3D HUD layers.
 #include "sly/game/SlyGame.h"
 
+#include "agl/AglPostProcShaders.h"
+#include "agl/AglSceneDraw.h"
 #include "agl/AglDisplay.h"
 #include "agl/AglDrawList.h"
 #include "agl/AglPostProc.h"
@@ -695,13 +697,10 @@ void DrawFullScene()
 }
 
 // @func 0x0048C874 DrawRendererScene
-// The renderer's own full scene draw (the System Cracker's bottom layer).
-// NOTE: on the console this only calls agl's scene draw 0x00518E78 (not
-// ported, interleaved with SPU jobs); it draws the same buckets as the
-// game's full scene draw, which stands in for it here.
+// Scene draw of the game's main and split screen views: the renderer's own.
 void DrawRendererScene()
 {
-    DrawFullScene();
+    agl::DrawScene();
 }
 
 // @func 0x0048C8A0 DrawHudLayerScene
@@ -743,11 +742,10 @@ extern ape::TuningFloat g_gameDarkScreenMinValue;
 // Blending keeps the frame scaled by the program's alpha; the eye depth is
 // the only texture. Constant 0 holds the camera's depth range, constant 1
 // the distance (>= 0), the ramp (>= 1e-5) and the minimum value (0..1).
-// NOTE: the console binds no program here; the dark screen programs are
-// loaded by the post-process code.
 void SetupDarkScreenPass(SlyGame& game)
 {
     agl::gpu::CommandList& cmd = agl::Cmd();
+    agl::BindPassPrograms(agl::GetPassShaders().darkScreen);
     cmd.SetDepthMask(false);
     cmd.SetDepthTestEnable(false);
     cmd.SetCullFaceEnable(false);

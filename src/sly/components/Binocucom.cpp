@@ -229,7 +229,7 @@ void NotifyPowerChange(float oldPower)
         // its view.
         if (ape::ApeAnimScriptInstance* script =
                 StartObjectScript(g_binocucomPhotoPowerDrainedScript.Get(), nullptr, 0, true))
-            script->Update(0.0177f);
+            script->Update(0.0167f);
         if (g_firstBinocucom && g_firstBinocucom->Mode() != 0)
             g_firstBinocucom->flags |= BinocucomComponent::kFlag_Leaving;
         if (g_gadgetScript)
@@ -1061,7 +1061,7 @@ void BinocucomComponent::SetPowerMax(float power)
     if (std::fabs(g_power) < kPowerEpsilon) {
         if (ape::ApeAnimScriptInstance* script =
                 StartObjectScript(g_binocucomPhotoPowerDrainedScript.Get(), nullptr, 0, true))
-            script->Update(0.0177f);
+            script->Update(0.0167f);
         if (g_firstBinocucom && g_firstBinocucom->Mode() != 0)
             g_firstBinocucom->flags |= kFlag_Leaving;
         if (g_gadgetScript)
@@ -1221,7 +1221,7 @@ void BinocucomComponent::PlayNoPowerScript()
 {
     if (ape::ApeAnimScriptInstance* script =
             StartObjectScript(g_binocucomActivationNoPowerScript.Get(), nullptr, 0, true))
-        script->Update(0.0177f);
+        script->Update(0.0167f);
 }
 
 // @func 0x002AC1B8 BinocucomComponent::RenderCallback8

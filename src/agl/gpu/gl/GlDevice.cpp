@@ -55,6 +55,8 @@ struct FixedState {
     bool alphaTest = false;
     CompareFunc alphaFunc = CompareFunc::Always;
     uint32_t alphaRef = 0;
+    bool depthBoundsTest = false;
+    cmd::DepthBounds depthBounds{ 0.0f, 1.0f };
     bool blend = false;
     cmd::BlendFunc blendFunc{ BlendFactor::One, BlendFactor::Zero, BlendFactor::One, BlendFactor::Zero };
     cmd::BlendEquationCmd blendEquation{ BlendEquation::Add, BlendEquation::Add };
@@ -235,7 +237,6 @@ private:
     GLuint m_vertexArray = 0;
     GLuint m_constantBuffer = 0;
     GLuint m_whiteTexture = 0;
-    GLint m_maxLineWidth = 1;
 
     std::map<std::array<GLuint, kMaxColorTargets + 1>, GLuint> m_framebuffers;
     uint32_t m_framebufferGeneration = 0;
@@ -306,11 +307,6 @@ bool GlDevice::Create()
     gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, white);
     for (int unit = 0; unit < kUsedTextureUnits; ++unit)
         gl.GenSamplers(1, &m_units[unit].sampler);
-
-    // Wide lines do not exist in a core context; some drivers still draw them.
-    GLfloat range[2] = { 1.0f, 1.0f };
-    gl.GetFloatv(GL_ALIASED_LINE_WIDTH_RANGE, range);
-    m_maxLineWidth = GLint(range[1]);
 
     if (const char* wanted = std::getenv("OPENTIT_SCREENSHOT")) {
         m_screenshotPath = wanted;
@@ -573,14 +569,14 @@ void GlDevice::RunCommand(const CommandList& list, const Command& command, int d
                 Warn("blending of the extra colour targets follows the first one");
         },
         [&](const cmd::DepthBoundsTestEnable& c) {
-            if (c.enable)
-                Warn("the depth bounds test is not implemented");
+            m_state.depthBoundsTest = c.enable;   // core GL has none: the shadow program tests by itself
         },
         [&](const cmd::UserClipPlaneControl& c) {
             for (UserClipMode mode : c.plane)
                 if (mode != UserClipMode::Disable)
                     Warn("user clip planes are not implemented");
         },
+        [&](const cmd::DepthBounds& c) { m_state.depthBounds = c; },
         // Performance hints, cache control, waits on finished work.
         [&](const auto&) {},
     }, command);
@@ -737,7 +733,8 @@ void GlDevice::ApplyState()
     gl.FrontFace(s.frontFace == FrontFace::CW ? GL_CCW : GL_CW);   // the picture is upside down
     toggle(GL_POLYGON_OFFSET_FILL, s.polygonOffset.enable);
     gl.PolygonOffset(s.polygonOffset.factor, s.polygonOffset.units);
-    gl.LineWidth(std::clamp(s.lineWidth, 1.0f, float(m_maxLineWidth)));
+    // Core GL only draws thin lines; programs that need wide ones widen them (GlProgram::line).
+    gl.LineWidth(1.0f);
 
     gl.Enable(GL_SCISSOR_TEST);
 }
@@ -902,6 +899,9 @@ const GlProgram* GlDevice::PrepareDraw(uint32_t vertexCount)
     const bool alphaTest = m_state.alphaTest;
     gl.Uniform1i(program->alphaFunc, alphaTest ? GLint(m_state.alphaFunc) - GLint(CompareFunc::Never) : 7);
     gl.Uniform1f(program->alphaRef, float(m_state.alphaRef));
+    if (program->depthBounds >= 0)
+        gl.Uniform2f(program->depthBounds, m_state.depthBoundsTest ? m_state.depthBounds.zMin : 0.0f,
+                     m_state.depthBoundsTest ? m_state.depthBounds.zMax : 1.0f);
     if (m_vertexConstantsDirty) {
         m_vertexConstantsDirty = false;
         gl.BindBuffer(GL_UNIFORM_BUFFER, m_constantBuffer);

@@ -908,7 +908,9 @@ ApeSplineDef* ApeSplineInstance::GetSplineDef() const
 
 ApeTArray<ApeSplineProperty>& GetSplinePropertyTable()
 {
-    static ApeTArray<ApeSplineProperty> s_table;
+    // Path followers keep pointers into the table: it is sized once (0x400
+    // records, as on the console) so that it never moves.
+    static ApeTArray<ApeSplineProperty> s_table(0x400);
     return s_table;
 }
 
@@ -977,17 +979,19 @@ ApeSplineInstance::~ApeSplineInstance()
     table.RemoveAtSwap(index);
     if (index < table.Count()) {
         if (ApeSplineInstance* moved = table[index].owner)
-            moved->m_propertyIndex = m_propertyIndex;
+            moved->SetPropertyIndex(m_propertyIndex);
     }
     m_propertyIndex = -1;
 }
 
+// The instance's record moved to slot `index`: followers of the path point at
+// the new place. The old slot may already be past the end of the table.
 // @func 0x005A8C30 ApeSplineInstance::SetPropertyIndex
 void ApeSplineInstance::SetPropertyIndex(int32_t index)
 {
     ApeTArray<ApeSplineProperty>& table = GetSplinePropertyTable();
     const ApeSplineProperty* previous =
-        m_propertyIndex >= 0 && size_t(m_propertyIndex) < table.Count() ? &table[size_t(m_propertyIndex)] : nullptr;
+        m_propertyIndex >= 0 && table.Count() != 0 ? &table[0] + m_propertyIndex : nullptr;
     const ApeSplineProperty* next = index >= 0 && size_t(index) < table.Count() ? &table[size_t(index)] : nullptr;
     m_propertyIndex = index;
     const ApeRenderNode* node = GetRenderNodeOf(*this);

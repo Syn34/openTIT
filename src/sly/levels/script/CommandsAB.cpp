@@ -61,6 +61,7 @@ constexpr uint32_t kAttrForce = AnimHash("force");
 constexpr uint32_t kAttrLeft = AnimHash("left");
 constexpr uint32_t kAttrRight = AnimHash("Right");
 constexpr uint32_t kAttrHud1F = 0x822AA3ABu;      // NOTE: name unknown
+constexpr uint32_t kAttrHud20 = 0xFF4019A3u;   // NOTE: name unknown
 
 constexpr ape::xml::Color8 kTransparentBlack = {0, 0, 0, 0};
 constexpr ape::xml::Color8 kOpaqueBlack = {0, 0, 0, 0xFF};
@@ -765,6 +766,8 @@ private:
     bool m_force = false;    // +0x1D "force"
     bool m_wait = true;      // +0x1E attribute 0x8488565B
     bool m_flag1F = false;   // +0x1F attribute 0x822AA3AB
+    bool m_flag20 = true;    // +0x20 attribute 0xFF4019A3
+    uint32_t m_entity = 0;   // +0x18 "Entity"
 };
 
 // @func 0x000A3D9C SeqHudTypeCommand::SeqHudTypeCommand
@@ -785,13 +788,15 @@ ApeAnimScriptCommand* SeqHudTypeCommand::Create(XmlElement* element) const
     element->GetHash(kAttrLeft, &command->m_left, command->m_left);
     element->GetHash(kAttrRight, &command->m_right, command->m_right);
     element->GetBool(kAttrHud1F, &command->m_flag1F, command->m_flag1F);
+    element->GetBool(kAttrHud20, &command->m_flag20, command->m_flag20);
+    element->GetHash(kAttrEntity, &command->m_entity, command->m_entity);
     return command;
 }
 
 // @func 0x000A3FD8 SeqHudTypeCommand::Execute
 void SeqHudTypeCommand::Execute(ApeAnimScriptInstance*, ApeAnimScriptState*)
 {
-    SequenceAddHudType(m_type, m_visible, m_force, m_left, m_right, m_wait, m_flag1F);
+    SequenceAddHudType(m_type, m_visible, m_force, m_left, m_right, m_wait, m_flag1F, m_flag20, m_entity);
 }
 
 // ---------------------------------------------------------------------------

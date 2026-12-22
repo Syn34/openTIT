@@ -2,6 +2,7 @@
 #include "sly/levels/ai/AIProxyPoints.h"
 
 #include "ape/core/ApeString.h"
+#include "sly/game/SAISettings.h"
 #include "sly/game/WorldInterface.h"
 #include "sly/levels/GameServices.h"
 #include "sly/levels/ai/AIHooks.h"
@@ -22,6 +23,18 @@ void SetAIProxyPointTable(AIProxyPointTable* table)
 {
     g_proxyPoints = table;
 }
+
+namespace {
+// The proxy point settings register their points through the association hooks.
+void AssociateProxyPoint(ape::setting::Setting* setting, const char* objectName, bool)
+{
+    if (g_proxyPoints)
+        g_proxyPoints->RegisterByName(setting, objectName);
+}
+struct InstallProxyPointAssociation {
+    InstallProxyPointAssociation() { g_saiAssociationHooks.proxyPoint = &AssociateProxyPoint; }
+} s_installProxyPointAssociation;
+} // namespace
 
 // @func 0x00064D48 AIProxyPointTable::Register
 AIProxyPoint* AIProxyPointTable::Register(WorldObject* object, const void* properties)

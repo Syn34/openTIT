@@ -921,7 +921,7 @@ namespace entity {
 namespace {
 constexpr uint32_t kVar_RailDelay = 0x5AD13A0Bu;          // float: the delay. NOTE: name unknown
 constexpr uint32_t kState_RailWaiting = 0xA5724322u;      // a rider arrived at rest: delay runs
-constexpr uint32_t kState_RailExtend = 0x8B3EA8A4u;       // a rider arrived on a moving part
+constexpr uint32_t kState_RailExtend = 0x8B3FA8A4u;       // a rider arrived on a moving part
 constexpr uint32_t kState_RailDelayOver = 0x6C09E0B1u;    // the delay ran out: extending
 constexpr uint32_t kState_RailAbandoned = 0xE0856145u;    // the rider left during the delay
 constexpr uint32_t kState_RailLeftAtEnd = 0x4A1380A0u;    // the last rider left a fully extended part

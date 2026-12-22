@@ -234,6 +234,13 @@ void ResolveJumpLinkObjects(NavManager& nav)
     }
 }
 
+namespace {
+// The jump link settings reach the nav manager through the association hooks.
+struct InstallNavAssociation {
+    InstallNavAssociation() { g_saiAssociationHooks.navJumpLink = &AssociateNavJumpLink; }
+} s_installNavAssociation;
+} // namespace
+
 // @func 0x00010B18 AssociateNavJumpLink
 void AssociateNavJumpLink(ape::setting::Setting* setting, const char* splineName, bool reload)
 {

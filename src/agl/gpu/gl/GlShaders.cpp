@@ -93,10 +93,19 @@ void main()
 #ifdef SCREEN_PASS
     clip = aPosition;
     vColor = vc[1];
+#ifdef CONSTANT_COLOR
+    vColor = vc[CONSTANT_COLOR];
+#endif
+#ifdef UV_SHIFT
+    vTexCoord += vc[UV_SHIFT].zw;
+#endif
 #else
     vec4 position = vec4(aPosition.xyz, 1.0);
 #ifdef POSITION_SCALE
     position.xyz *= vc[POSITION_SCALE].x;
+#endif
+#ifdef EXTRUDE
+    position.xyz += aNormal.xyz * vc[EXTRUDE].w;
 #endif
 #ifdef SKINNED
     // The palette starts at register 0x40, three rows per bone.
@@ -195,6 +204,10 @@ void main()
 
 const char kFragmentHeader[] = R"(
 uniform vec4 fc[34];
+#ifdef READS_VERTEX_CONSTANTS
+layout(std140) uniform VertexConstants { vec4 vc[468]; };
+#endif
+uniform vec2 uDepthBounds;
 #ifdef PIXEL_LIGHTS
 #define LIGHT(i) fc[16 + (i)]
 #endif
@@ -300,9 +313,27 @@ vec4 Environment(vec3 direction)
 #endif
 }
 
+// Two layers of a scrolling map move the texture coordinates. Each layer has a transform of
+// three rows (u axis, v axis, offset) and a strength in constant 1.
+#ifdef WARP_ROW
+vec2 WarpedCoord(vec2 uv)
+{
+    if (!HAS_UNIT(1))
+        return uv;
+    vec2 moved = uv;
+    for (int layer = 0; layer < 2; ++layer) {
+        vec2 at = uv.x * WARP_ROW(layer * 3).xy + uv.y * WARP_ROW(layer * 3 + 1).xy + WARP_ROW(layer * 3 + 2).xy;
+        moved += (SAMPLE(1, at).xy * 2.0 - 1.0) * fc[1][layer];
+    }
+    return moved;
+}
+#else
+vec2 WarpedCoord(vec2 uv) { return uv; }
+#endif
+
 vec4 Material()
 {
-    vec4 color = Texture0(vTexCoord);
+    vec4 color = Texture0(WarpedCoord(vTexCoord));
     vec4 light = vColor;
     vec3 specular = vec3(0.0);
 #ifdef DECAL_UNIT
@@ -355,6 +386,15 @@ vec4 Material()
             weight = color.a;
 #endif
         color.rgb = fc[0].w > 0.5 ? mix(color.rgb, env.rgb, env.a * weight) : color.rgb + env.rgb * weight;
+    }
+#endif
+#ifdef MIRROR_UNIT
+    // The reflected picture, projected onto the surface; laid over (1) or added (0) by constant 0.w.
+    vec4 mirror = vec4(dot(vc[4], vec4(vPosition, 1.0)), dot(vc[5], vec4(vPosition, 1.0)), 0.0,
+                       dot(vc[7], vec4(vPosition, 1.0)));
+    if (HAS_UNIT(MIRROR_UNIT) && mirror.w > 0.0) {
+        vec4 image = SAMPLE(MIRROR_UNIT, mirror.xy / mirror.w) * fc[2];
+        color.rgb = fc[0].w > 0.5 ? mix(color.rgb, image.rgb, image.a) : color.rgb + image.rgb;
     }
 #endif
     color.rgb += specular;
@@ -412,6 +452,118 @@ void main()
 #endif
     float weight = HAS_UNIT(1) ? clamp(away / max(fc[1].y, 0.0001), 0.0, 1.0) : 0.0;
     color = vec4(Texture0(vTexCoord).rgb * fc[0].rgb, fc[0].a * weight);
+#elif defined(FS_CONSTANT)
+    color = fc[FS_CONSTANT];
+#elif defined(FS_DEPTH)
+    gl_FragDepth = texture(uTexture0, vTexCoord * uUnits[0].xy).r;
+#elif defined(FS_SHADOW)
+    // One cascade of the sun's shadow: constant 0 = the shadow colour, 1 = (filter size, distance and
+    // length of the fade), 2 = (1 / near, (near - far) / (near * far)); vertex constants 2..5 take a
+    // pixel and its depth into the shadow map.
+    // NOTE: four samples; the console's soft variants read the depths of the casters as well.
+    float depth = texture(uTexture0, vTexCoord * uUnits[0].xy).r;
+    if (depth < uDepthBounds.x || depth > uDepthBounds.y)
+        discard;
+    vec4 pixel = vec4(vTexCoord, depth, 1.0);
+    vec4 place = vec4(dot(vc[2], pixel), dot(vc[3], pixel), dot(vc[4], pixel), dot(vc[5], pixel));
+    place.xyz /= place.w;
+    float shade = 0.0;
+    if (all(greaterThanEqual(place.xyz, vec3(0.0))) && all(lessThanEqual(place.xyz, vec3(1.0)))) {
+        for (int i = 0; i < 4; ++i) {
+            vec2 offset = (vec2(float(i & 1), float(i >> 1)) - 0.5) * fc[1].xy;
+            shade += texture(uTexture1, (place.xy + offset) * uUnits[1].xy).r < place.z - 0.0005 ? 0.25 : 0.0;
+        }
+    }
+    float away = 1.0 / max(fc[2].x + depth * fc[2].y, 0.000001);
+    shade *= clamp((fc[1].z + fc[1].w - away) / max(fc[1].w, 0.0001), 0.0, 1.0);
+    color = vec4(fc[0].rgb, fc[0].a * shade);
+#elif defined(FS_PROJECTED_LIGHT)
+    // A light texture on whatever is behind the box being drawn: constants 0..3 take a pixel and its
+    // depth into the texture, 4 = the depths between which the light ends.
+    vec2 screen = gl_FragCoord.xy / vec2(textureSize(uTexture0, 0));
+    vec4 pixel = vec4(screen, texelFetch(uTexture0, ivec2(gl_FragCoord.xy), 0).r, 1.0);
+    vec4 place = vec4(dot(fc[0], pixel), dot(fc[1], pixel), dot(fc[2], pixel), dot(fc[3], pixel));
+    place.xyz /= place.w;
+    if (any(lessThan(place.xyz, vec3(0.0))) || any(greaterThan(place.xyz, vec3(1.0))))
+        discard;
+    color = SAMPLE(1, place.xy) * vColor;
+#ifdef DEPTH_CUT
+    color.a *= 1.0 - clamp((place.z - fc[4].x) / max(fc[4].y - fc[4].x, 0.00001), 0.0, 1.0);
+#endif
+#elif defined(FS_DECAL)
+    vec4 at = vec4(vPosition, 1.0);
+    vec4 place = vec4(dot(vc[4], at), dot(vc[5], at), dot(vc[6], at), dot(vc[7], at));
+    place.xyz /= place.w;
+    if (place.w <= 0.0 || any(lessThan(place.xyz, vec3(0.0))) || any(greaterThan(place.xyz, vec3(1.0))))
+        discard;
+    color = SAMPLE(0, place.xy) * vColor;
+#elif defined(FS_SCREEN_WARP)
+    // The frame behind, moved by two scrolling layers of the map in unit 1 (constants 1 and 2:
+    // offset, strength).
+    vec2 shift = vec2(0.0);
+    if (HAS_UNIT(1))
+        for (int layer = 1; layer <= 2; ++layer)
+            shift += (SAMPLE(1, vTexCoord + fc[layer].xy).xy * 2.0 - 1.0) * fc[layer].z;
+    color = vec4(Texture0(gl_FragCoord.xy / vec2(textureSize(uTexture0, 0)) + shift).rgb, vColor.a);
+#elif defined(FS_HEIGHT_FOG)
+    // The surface of a fog volume, denser the deeper the view goes on behind it.
+    // NOTE: constant 1.x (5 by default) is read as the depth at which the fog is full; the ramp
+    // texture and the moving layers are left out.
+    color = HAS_UNIT(1) ? SAMPLE(1, vTexCoord) : vec4(1.0);
+    float behind = texelFetch(uTexture4, ivec2(gl_FragCoord.xy), 0).r;
+    color.a *= clamp((EyeDistance(behind, fc[0]) - EyeDistance(gl_FragCoord.z, fc[0])) / max(fc[1].x, 0.01), 0.0, 1.0);
+#elif defined(FS_SCATTER)
+    // Light smeared away from the sun (constant 0); constant 1 is read as (length, weight, decay, exposure).
+    const int kSteps = 16;
+    vec2 stride = (vTexCoord - fc[0].xy) * fc[1].x / float(kSteps);
+    vec2 at = vTexCoord;
+    float strength = 1.0;
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < kSteps; ++i) {
+        sum += Texture0(at).rgb * strength * fc[1].y;
+        strength *= fc[1].z;
+        at -= stride;
+    }
+    color = vec4(sum * fc[1].w * fc[2].rgb, 1.0);
+#elif defined(FS_SMEAR)
+    vec4 sum = vec4(0.0);
+    for (int i = 0; i < 8; ++i)
+        sum += Texture0(vTexCoord - fc[0].xy * float(i) / 8.0);
+    color = sum / 8.0;
+#elif defined(FS_DARKEN)
+    // What lies beyond a distance darkens: constant 1 = (distance, length of the ramp, lowest brightness).
+    float away = EyeDistance(texture(uTexture0, vTexCoord * uUnits[0].xy).r, fc[0]);
+    color = vec4(0.0, 0.0, 0.0, max(1.0 - clamp((away - fc[1].x) / max(fc[1].y, 0.00001), 0.0, 1.0), fc[1].z));
+#elif defined(FS_NOISE)
+    // Three moving layers of two noise textures (transforms in constants 0..8, weights in 9) in the
+    // colour of constant 10, over the bloom.
+    float noise = 0.0;
+    for (int layer = 0; layer < 3; ++layer) {
+        vec2 at = vTexCoord.x * fc[layer * 3].xy + vTexCoord.y * fc[layer * 3 + 1].xy + fc[layer * 3 + 2].xy;
+        noise += (layer == 1 ? SAMPLE(1, at).r : SAMPLE(0, at).r) * fc[9][layer];
+    }
+    color = noise * fc[10];
+#ifdef WITH_BLOOM
+    color.rgb += SAMPLE(2, vTexCoord).rgb * fc[9].w;
+#endif
+#elif defined(FS_THERMAL)
+    // NOTE: the brightness of a doubled picture in the tint of constant 0, with noise (2) and scan
+    // lines (3); the console's formula is not known.
+    vec3 near = Texture0(vTexCoord + vec2(fc[1].x, 0.0)).rgb;
+    vec3 far = Texture0(vTexCoord - vec2(fc[1].x, 0.0)).rgb;
+    float level = dot(near + far, vec3(0.1495, 0.2935, 0.057));
+    if (HAS_UNIT(1))
+        level *= mix(fc[2].x, fc[2].y, SAMPLE(1, vTexCoord * vc[1].zw + vc[1].xy).r);
+    level *= mix(fc[3].x, fc[3].y, 0.5 + 0.5 * sin(vTexCoord.y * fc[3].z * 3.14159));
+    color = vec4(level * fc[0].rgb * 2.0, 1.0);
+    if (HAS_UNIT(2)) {
+        vec4 cover = SAMPLE(2, vTexCoord);
+        color.rgb = mix(color.rgb, cover.rgb, cover.a);
+    }
+#elif defined(FS_THERMAL_OBJECT)
+    // NOTE: brightest where the surface faces the eye (constant 0).
+    float facing = (uAttributes & 4) != 0 ? abs(dot(normalize(vNormal), normalize(fc[0].xyz - vPosition))) : 1.0;
+    color = vec4(vec3(0.35 + 0.65 * facing), 1.0);
 #endif
 #ifdef SOFT_UNIT
     // Fades out where it comes close to what is behind it.
@@ -512,6 +664,7 @@ GlProgram LinkProgram(const std::string& defines, std::initializer_list<const ch
     program.alphaFunc = gl.GetUniformLocation(program.id, "uAlphaFunc");
     program.alphaRef = gl.GetUniformLocation(program.id, "uAlphaRef");
     program.line = gl.GetUniformLocation(program.id, "uLine");
+    program.depthBounds = gl.GetUniformLocation(program.id, "uDepthBounds");
     gl.UseProgram(program.id);
     for (int unit = 0; unit < kUsedTextureUnits; ++unit) {
         const std::string name = "uTexture" + std::to_string(unit);
@@ -554,17 +707,41 @@ const NamedRecipe kRecipes[] = {
     // NOTE: what the console's program does with constant 6 is inferred from its values.
     { "LineOutline", Support::Approximate,
       "#define WIDE_LINES\n#define CONSTANT_COLOR 4\n#define POSITION_SCALE 5\n#define TOWARDS_EYE 6\n" },
+    { "Outline", Support::Approximate, "#define EXTRUDE 4\n#define FS_CONSTANT 0\n" },
+    { "PostProc_Warp", Support::Exact, "#define FS_TEXTURE_COLOR\n" },
+    { "PostProc_ThermalObject", Support::Approximate, "#define FS_THERMAL_OBJECT\n" },
+    { "PostProc_ThermalObject_N", Support::Approximate, "#define FS_THERMAL_OBJECT\n" },
+    { "ProjTxr_Deferred", Support::Approximate,
+      "#define CONSTANT_COLOR 4\n#define FS_PROJECTED_LIGHT\n#define DEPTH_CUT\n" },
+    { "ProjTxr_Deferred_NF", Support::Approximate, "#define CONSTANT_COLOR 4\n#define FS_PROJECTED_LIGHT\n" },
+    { "SlyProjTxr", Support::Approximate,
+      "#define CONSTANT_COLOR 8\n#define READS_VERTEX_CONSTANTS\n#define FS_DECAL\n" },
+    { "SlyProjTxr_SS", Support::Approximate,
+      "#define CONSTANT_COLOR 8\n#define READS_VERTEX_CONSTANTS\n#define FS_DECAL\n" },
+    { "ProjTxr", Support::Approximate, "#define READS_VERTEX_CONSTANTS\n#define FS_DECAL\n" },
     // Depth only: the colour is masked or does not matter.
     { "ZPass", Support::Exact, "" },
     { "ShadowMap_Depth", Support::Exact, "" },
+    { "StencilShadow", Support::Exact, "" },
+    { "StencilShadow_DrawQuad", Support::Exact, "#define SCREEN_PASS\n#define CONSTANT_COLOR 0\n" },
     // Full screen passes.
     { "PostProc_Copy", Support::Exact, "#define SCREEN_PASS\n#define FS_TEXTURE\n" },
     { "PostProc_Fill", Support::Exact, "#define SCREEN_PASS\n" },
     { "PostProc_RenderTxr", Support::Exact, "#define SCREEN_PASS\n#define FS_TEXTURE_CONSTANT\n" },
-    { "PostProc_CopyScale", Support::Exact, "#define SCREEN_PASS\n#define FS_TEXTURE_CONSTANT\n" },
+    { "PostProc_CopyScale", Support::Exact, "#define SCREEN_PASS\n#define UV_SHIFT 0\n#define FS_TEXTURE_CONSTANT\n" },
     { "PostProc_UpSample4x", Support::Exact, "#define SCREEN_PASS\n#define FS_TEXTURE_CONSTANT\n" },
     { "PostProc_BloomApply", Support::Exact, "#define SCREEN_PASS\n#define FS_TEXTURE_CONSTANT\n" },
     { "PostProc_BloomUpSample4x", Support::Exact, "#define SCREEN_PASS\n#define FS_TEXTURE_CONSTANT\n" },
+    { "PostProc_DownSampleDepth", Support::Approximate, "#define SCREEN_PASS\n#define FS_DEPTH\n" },
+    { "PostProc_GodRaysScatter", Support::Approximate, "#define SCREEN_PASS\n#define FS_SCATTER\n" },
+    { "PostProc_MotionTrailSmear", Support::Approximate, "#define SCREEN_PASS\n#define FS_SMEAR\n" },
+    { "Sly_PostProc_DarkScreen", Support::Approximate, "#define SCREEN_PASS\n#define FS_DARKEN\n" },
+    { "PostProc_BloomNoise", Support::Approximate, "#define SCREEN_PASS\n#define FS_NOISE\n#define WITH_BLOOM\n" },
+    { "PostProc_BloomNoise_NoBloom", Support::Approximate, "#define SCREEN_PASS\n#define FS_NOISE\n" },
+    { "PostProc_ThermalVision", Support::Approximate,
+      "#define SCREEN_PASS\n#define READS_VERTEX_CONSTANTS\n#define FS_THERMAL\n" },
+    { "PostProc_ThermalVision_MN", Support::Approximate,
+      "#define SCREEN_PASS\n#define READS_VERTEX_CONSTANTS\n#define FS_THERMAL\n" },
     { "PostProc_DownSample4x", Support::Approximate, "#define SCREEN_PASS\n#define FS_TEXTURE\n" },
     { "PostProc_BloomDownSample4x", Support::Approximate, "#define SCREEN_PASS\n#define FS_THRESHOLD\n" },
     { "PostProc_BloomCopyThreshold", Support::Approximate, "#define SCREEN_PASS\n#define FS_THRESHOLD\n" },
@@ -605,7 +782,7 @@ const MaterialFamily kMaterialFamilies[] = {
     { "Decal",                -1, 4, true,  0, 0, 0, 0, 0,  0, "" },
     { "EnvMapS",               1, 4, true,  0, 2, 3, 1, 7,  2, "#define EYE_SLOT 5\n" },
     { "SprParticle",          -1, 0, false, 0, 0, 0, 0, 0,  0, "" },
-    { "GeoParticle",          -1, 0, false, 0, 0, 0, 0, 0,  0, "" },
+    { "GeoParticle",          -1, 0, false, 0, 0, 0, 0, 0,  0, "#define CONSTANT_COLOR 4\n" },
     { "Sly2UV",               -1, 4, false, 0, 0, 0, 0, 0,  0, "" },
     { "SlyCaustics",          -1, 4, false, 0, 0, 0, 0, 0,  0, "" },
     { "SlyCharacter2",         2, 4, true,  0, 2, 3, 0, 0,  0, "#define EYE_SLOT 1\n#define RIM_SLOT 3\n" },
@@ -615,16 +792,23 @@ const MaterialFamily kMaterialFamilies[] = {
     { "SlyCharacter",          2, 4, true,  0, 2, 3, 1, 7,  0, "#define EYE_SLOT 1\n" },
     { "SlyDecal",             -1, 4, false, 0, 2, 4, 0, 0,  0, "#define EYE_SLOT 1\n#define DECAL_UNIT 1\n" },
     { "SlyEnvMap",             1, 4, false, 0, 2, 3, 1, 7,  2, "#define EYE_SLOT 5\n#define ENV_MASK_SLOT 1\n" },
+    { "SlyMirror",             1, 8, false, 0, 2, 3, 0, 0,  0, "#define READS_VERTEX_CONSTANTS\n#define MIRROR_UNIT 1\n" },
+    { "SlyTextureWarp",        2, 4, true,  0, 0, 0, 0, 0,  0, "#define READS_VERTEX_CONSTANTS\n#define WARP_ROW(i) vc[6 + (i)]\n" },
+    { "SHO_TextureWarp",       8, 0, false, 0, 0, 0, 0, 0,  0, "#define WARP_ROW(i) fc[2 + (i)]\n" },
+    { "TextureWarp",           8, 0, false, 0, 0, 0, 0, 0,  0, "#define WARP_ROW(i) fc[2 + (i)]\n" },
+    { "SHO_",                  2, 4, false, 0, 0, 0, 0, 0,  0, "" },
+    { "SAC_",                 -1, 4, true,  0, 0, 0, 0, 0,  0, "" },
+    { "SelfLight",            -1, 0, false, 0, 0, 0, 0, 0,  0, "" },
     { "SlyPanorama",           2, 4, false, 0, 1, 2, 0, 0,  0, "#define EYE_SLOT 1\n" },
     { "SlyProp",               2, 4, false, 7, 1, 2, 0, 0,  0, "#define EYE_SLOT 1\n" },
     { "SlyShrub",             -1, 0, false, 0, 0, 0, 0, 0,  0, "#define TINT_ALPHA 4\n" },
     { "SlyTerrainSnow",        0, 4, false, 0, 0, 0, 0, 0,  0, "" },
     { "SlyTerrain",            2, 4, false, 0, 1, 2, 0, 0,  0, "#define EYE_SLOT 1\n" },
-    // NOTE: still water, first layer only: the waves, the moving layers and
-    // the refraction are left out.
+    // NOTE: flat water: the waves, the foam and the refraction are left out, and
+    // of the second and third kind the moving layers as well.
     { "SlyWater2",            -1, 13, true, 33, 0, 0, 0, 0, 0, "#define TINT_ALPHA 33\n" },
     { "SlyWater3",            -1, 13, true, 33, 0, 0, 0, 0, 0, "#define TINT_ALPHA 33\n" },
-    { "SlyWater",             -1, 9, false, 12, 0, 0, 0, 0, 0, "#define TINT_ALPHA 12\n" },
+    { "SlyWater",             -1, 9, false, 12, 0, 0, 0, 0, 0, "#define TINT_ALPHA 12\n#define WARP_ROW(i) fc[2 + (i)]\n" },
 };
 
 bool StartsWith(std::string_view text, std::string_view prefix)
@@ -664,6 +848,22 @@ Recipe ChooseRecipe(std::string_view vertex, std::string_view fragment)
             continue;
         recipe.support = named.support;
         recipe.defines = named.defines + skinned;
+        return recipe;
+    }
+    if (StartsWith(fragment, "ShadowMap_DeferredShadow")) {
+        recipe.support = Support::Approximate;
+        recipe.defines = "#define SCREEN_PASS\n#define READS_VERTEX_CONSTANTS\n#define FS_SHADOW\n";
+        return recipe;
+    }
+    const bool heightFog = StartsWith(fragment, "SlyHeightFog");
+    if (heightFog || fragment == "ScreenWarp" || fragment == "SlyScreenWarp") {
+        recipe.support = Support::Approximate;
+        recipe.defines = heightFog ? "#define WORLD_MATRIX\n#define FS_HEIGHT_FOG\n#define FOG\n#define ALPHA_SLOT 2\n"
+                                   : "#define FS_SCREEN_WARP\n#define FOG\n";
+        if (Contains(vertex, "_UVX"))
+            recipe.defines += "#define UV_TRANSFORM 8\n";
+        if (fragment == "SlyScreenWarp")
+            recipe.defines += "#define CONSTANT_COLOR 4\n";
         return recipe;
     }
     for (const MaterialFamily& family : kMaterialFamilies) {

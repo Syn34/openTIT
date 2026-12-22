@@ -20,7 +20,7 @@ constexpr uint32_t kVar_Owner = 0x0481FA93u;
 // the second holds the entity.
 constexpr uint32_t kProp_A734004D = 0xA734004Du;
 constexpr uint32_t kProp_A734004D_Value = 0x7A30D7E3u;
-constexpr uint32_t kProp_Owner = 0x91C6CF5Bu;
+constexpr uint32_t kProp_Owner = 0x91C7CF5Bu;
 constexpr uint16_t kStateFlag_8000 = 0x8000;
 constexpr uint32_t kComp_OffscreenMarker = 0x1E;
 } // namespace

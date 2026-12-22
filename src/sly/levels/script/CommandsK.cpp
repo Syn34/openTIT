@@ -46,9 +46,9 @@ constexpr uint32_t kAttrSpeedVar = AnimHash("speedVar");
 constexpr uint32_t kAttrPlayAnim48 = 0xA4871DCBu;  // NOTE: name unknown (float variable)
 constexpr uint32_t kAttrChannelMap = AnimHash("ChannelMap");
 constexpr uint32_t kAttrSkeletonMap = AnimHash("SkeletonMap");
-constexpr uint32_t kAttrPlayAnimBit31 = 0xC1B18F57u;  // NOTE: name unknown, default true
-constexpr uint32_t kAttrPlayAnimBit30 = 0xE588ABCCu;  // NOTE: name unknown
-constexpr uint32_t kAttrPlayAnimMode = 0x96987C96u;   // NOTE: name unknown; value "Loop" loops
+constexpr uint32_t kAttrPlayAnimBit31 = 0xC1B28F57u;  // NOTE: name unknown, default true
+constexpr uint32_t kAttrPlayAnimBit30 = 0xE589ABCCu;  // NOTE: name unknown
+constexpr uint32_t kAttrPlayAnimMode = 0x96997C96u;   // NOTE: name unknown; value "Loop" loops
 constexpr uint32_t kValueLoop = AnimHash("Loop");
 constexpr uint32_t kLibraryDefault = AnimHash("Default");
 constexpr uint32_t kAttrPlayerNum = AnimHash("PlayerNum");
@@ -287,7 +287,7 @@ private:
     uint32_t m_clip = 0;         // +0x18 "clip" / "animation"
     uint32_t m_clipVar = 0;      // +0x1C "ClipVar" / "AnimationVar"
     uint32_t m_library = 0;      // +0x24 "Library"
-    bool m_loop = false;         // +0x28 attribute 0x96987C96 == "Loop"
+    bool m_loop = false;         // +0x28 attribute 0x96997C96 == "Loop"
     uint32_t m_layer = 0;        // +0x2C "layer"
     uint32_t m_layerVar = 0;     // +0x30 "LayerVar"
     bool m_flag34 = false;       // +0x34 attribute 0x375509AC
@@ -299,8 +299,8 @@ private:
     uint32_t m_channelMap = 0;   // +0x4C "ChannelMap"
     uint32_t m_skeletonMap = 0;  // +0x50 "SkeletonMap"
     // +0x54 bit field.
-    bool m_bit31 = true;         // bit 31 attribute 0xC1B18F57
-    bool m_bit30 = false;        // bit 30 attribute 0xE588ABCC
+    bool m_bit31 = true;         // bit 31 attribute 0xC1B28F57
+    bool m_bit30 = false;        // bit 30 attribute 0xE589ABCC
 };
 
 // @func 0x0008202C GamePlayAnimCommand::GamePlayAnimCommand

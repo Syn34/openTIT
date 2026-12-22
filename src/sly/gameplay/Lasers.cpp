@@ -61,7 +61,7 @@ constexpr uint32_t kLifetime_FlickerDelayOver = 0x06FEE56Au;
 constexpr uint32_t kLifetime_FlickerOver = 0xCBCB4FE3u;
 constexpr uint32_t kJoint_DisabledAgain = 0xA86F8ED1u;
 constexpr uint32_t kTriggerTypeBit = 0x00400000u;      // NOTE: entity type bit of the trigger classes
-constexpr float kFirstScriptStep = 0.0177f;            // NOTE: 0x3F9119CE as a float
+constexpr float kFirstScriptStep = 0.0167f;            // NOTE: 0x3F9119CE as a float
 
 // Lets a script instance run out on its own: the end state, then the
 // instance manager deletes it once finished.

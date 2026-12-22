@@ -419,7 +419,8 @@ void SequenceAddEnableScriptedEntities(bool enabled);
 // SeqMinigameControlCommand (0x00437D58): six switches.
 void SequenceAddMinigameControl(const bool flags[6]);
 // Sequence HUD type switch (0x00437F24).
-void SequenceAddHudType(uint32_t type, bool visible, bool force, uint32_t left, uint32_t right, bool wait, bool flag);
+void SequenceAddHudType(uint32_t type, bool visible, bool force, uint32_t left, uint32_t right, bool wait, bool flag,
+                        bool flag20, uint32_t entity);
 
 // SeqHudTimerCommand (0x00438498): sequence time limit.
 void SequenceAddTimeLimit(float limit);

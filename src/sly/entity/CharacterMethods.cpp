@@ -1809,7 +1809,7 @@ ape::Vec3 Character::GetLocatorPosition(const ape::Matrix34* locator)
 namespace {
 constexpr uint32_t kMsg_TakeHeld = 0x130E3F81u;          // NOTE: name unknown
 constexpr uint32_t kPart_HeldParent = 0x03D69F9Cu;       // NOTE: name unknown
-constexpr uint32_t kPart_HeldChild = 0x9713A378u;        // NOTE: name unknown
+constexpr uint32_t kPart_HeldChild = 0x9714A378u;        // NOTE: name unknown
 } // namespace
 
 // @func 0x001289B4 Character::HandleMessage

@@ -198,9 +198,9 @@ struct ProcEye {
     uint32_t hash18 = 0;         // +0x18 attribute 0x98247D0B, required. NOTE: name unknown
     bool enableBlink = false;    // +0x1C required
     uint8_t byte1D = 0;          // +0x1D
-    float blinkMin = 0.0f;       // +0x20 attribute 0xD9DE2696 ("...Min"), read with blinking. NOTE: name unknown
-    float blinkMax = 0.0f;       // +0x24 attribute 0xD9DE25A8 ("...Max"). NOTE: name unknown
-    float blink28 = 0.0f;        // +0x28 attribute 0xD211F8D0. NOTE: name unknown
+    float blinkMin = 0.0f;       // +0x20 attribute 0xD9DF2696 ("...Min"), read with blinking. NOTE: name unknown
+    float blinkMax = 0.0f;       // +0x24 attribute 0xD9DF25A8 ("...Max"). NOTE: name unknown
+    float blink28 = 0.0f;        // +0x28 attribute 0xD212F8D0. NOTE: name unknown
     float upperRotPivot[2] = {0.5f, 0.5f};   // +0x2C UpperRotPivotU/V
     float lowerRotPivot[2] = {0.5f, 0.5f};   // +0x34 LowerRotPivotU/V
 };
@@ -282,7 +282,7 @@ struct RadarComponentDesc : ComponentDesc {
     // 0x14: marker type per radar mode (location, entity, binoPhoto,
     // binoRecord, hacking, vehicle, blueprint, follow, switch).
     ape::ApeTArray<uint32_t> markerTypes;
-    ape::ApeTArray<RadarDefEntry> defs;   // 0x28 child elements 0xDE886EE4
+    ape::ApeTArray<RadarDefEntry> defs;   // 0x28 child elements 0xDE88911C
     uint32_t initScript = 0;         // 0x3C
     uint32_t onActivateScript = 0;   // 0x40
     uint32_t hash44 = 0;             // 0x44 attribute 0x7C4EBDF7. NOTE: name unknown
@@ -327,7 +327,7 @@ struct InteractComponentDesc : ComponentDesc {
 
 // <Receptacle> (vtable 0x00B1CE68, 0x40 bytes): slots that accept carried
 // entities (child elements 0xA7E419C2) and the definitions it accepts
-// (child elements 0xD5B4E11B, at most 12).
+// (child elements 0xD5B5E11B, at most 12).
 struct ReceptacleSlot {
     uint32_t name = 0;           // +0x00
     uint32_t part = 0;           // +0x04

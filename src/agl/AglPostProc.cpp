@@ -364,7 +364,7 @@ void AglScreenWarpEffect::DrawGrid()
             constants[col * 4 + row] = m[col];
     }
     gpu::CommandList& cmd = Cmd();
-    cmd.SetVertexProgramConstants(0, 4, constants);
+    cmd.SetVertexProgramConstants(0, 16, constants);
     cmd.SetBlendEnable(false);
     cmd.SetDepthTestEnable(false);
     cmd.SetDepthMask(false);

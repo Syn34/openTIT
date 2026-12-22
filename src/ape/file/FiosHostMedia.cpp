@@ -171,7 +171,8 @@ char* BuildPath(const std::string& root, const char* relative, char* out, size_t
     std::string path = root;
     if (!path.empty() && path.back() != '/')
         path += '/';
-    while (*relative == '/')
+    // Without a root the path is the caller's own, which may be absolute.
+    while (!root.empty() && *relative == '/')
         ++relative;
     path += relative;
     while (path.size() > 1 && path.back() == '/')

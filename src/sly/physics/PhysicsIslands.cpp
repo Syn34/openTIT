@@ -1,5 +1,6 @@
 // openTIT - Simulation islands; see PhysicsIslands.h.
 #include "sly/physics/PhysicsIslands.h"
+#include "sly/physics/PhysicsStepJobs.h"
 
 #include <algorithm>
 #include <map>
@@ -307,6 +308,7 @@ void IslandManager::Deactivate(SimulationIsland* island)
 
 // NOTE: here the console makes sure once more that every body of an island is at rest before it puts it to
 // sleep (the port's rest times say so already), and merges what is left of small islands.
+// @func 0x00957840 hkAlgorithm::quickSortRecursive<hkpSimulationIsland*> (by first entity uid)
 // @func 0x00976DB0 hkpWorldOperationUtil::cleanupDirtyIslands (NOTE: name from its role)
 void IslandManager::CleanUpDirtyIslands()
 {
@@ -342,7 +344,15 @@ bool IslandManager::SplitIfApart(SimulationIsland* island, const std::vector<Isl
     IslandUnionFind groups(int(island->m_entities.size()));
     if (island->IsFullyConnected(groups, edges))
         return false;
+    SplitInto(island, groups);
+    return true;
+}
 
+// The biggest group stays; every other one moves to an island of its own.
+// @func 0x00961A90 hkpMultiThreadedSimulation, splitting an island at once (NOTE: name from its use)
+void IslandManager::SplitInto(SimulationIsland* island, IslandUnionFind& groups)
+{
+    island->MarkForWrite();
     int biggest = groups.Find(0);
     for (int i = 1; i < groups.Count(); ++i) {
         if (groups.GroupSize(i) > groups.GroupSize(biggest))
@@ -358,7 +368,6 @@ bool IslandManager::SplitIfApart(SimulationIsland* island, const std::vector<Isl
             part = group == biggest ? island : NewIsland(island->m_active);
         part->AddEntity(entities[i]);
     }
-    return true;
 }
 
 void IslandManager::Update(const std::vector<IslandEdge>& edges)
@@ -373,15 +382,34 @@ void IslandManager::Update(const std::vector<IslandEdge>& edges)
     for (const IslandEdge& edge : edges)
         if (const SimulationIsland* island = IslandOf(edge.first); island && island == IslandOf(edge.second))
             edgesOf[island].push_back(edge);
-    const size_t count = m_islands.size();
-    for (size_t i = 0; i < count; ++i) {
-        SimulationIsland* island = m_islands[i].get();
+    struct Check {
+        SimulationIsland* island;
+        const std::vector<IslandEdge>* edges;
+        IslandUnionFind groups;
+        bool isConnected = true;
+    };
+    std::vector<Check> checks;
+    for (const auto& island : m_islands) {
         if (!island->m_active)
             continue;
         island->m_splitCheckRequested = false;
         if (island->m_entities.size() > 1)
-            SplitIfApart(island, edgesOf[island]);
+            checks.push_back({ island.get(), &edgesOf[island.get()], IslandUnionFind(int(island->m_entities.size())) });
     }
+    // Looking whether they hold together is spread over the threads; the splitting changes the world's lists.
+    // @func 0x00961B18 hkpMultiThreadedSimulation split island job (NOTE: name from its timer, "TtSplitIsle")
+    constexpr int kIslandsPerJob = 16;
+    StepJobs jobs;
+    jobs.AddRange(int(checks.size()), kIslandsPerJob, [&checks](int first, int last) {
+        for (int i = first; i < last; ++i) {
+            Check& check = checks[size_t(i)];
+            check.isConnected = check.island->IsFullyConnected(check.groups, *check.edges);
+        }
+    });
+    jobs.Run();
+    for (Check& check : checks)
+        if (!check.isConnected)
+            SplitInto(check.island, check.groups);
 }
 
 // ---------------------------------------------------------------------------

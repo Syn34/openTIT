@@ -241,7 +241,7 @@ requests, anim script/driver bits, Havok frees, minigame flag, game camera looku
   +0x3D4..+0x3DD / +0x3E5 timed fade, +0x314 queued script records (in use + script).
 * CharacterDef +0x3D4 is a job id (`Job::field_2D4`); `Character::IsDisguised` (0x00129894).
 * `PhysicalEntityCtor.cpp`: PhysicalEntity constructor (Havok parts are hooks:
-  `PhysicalEntityCreateBody/TriggerBody/Action`, properties 0xA734004D and 0x91C6CF5B);
+  `PhysicalEntityCreateBody/TriggerBody/Action`, properties 0xA734004D and 0x91C7CF5B);
   `PhysicalInstanceDesc(name, def)` is what the plain/projectile spawns build (no state
   layers, type bit 0 only). `PhysicalEntityPlacement::owner` / `PhysicalInstanceDesc::owner`
   replace the old `field_114`/`field_F4` words (set by launchers). Projectile, ProjectileB and

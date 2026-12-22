@@ -134,6 +134,8 @@ public:
     void RequestSplitCheck(SimulationIsland* island);
     // Splits `island` into the groups its joints leave; whether there was more than one.
     bool SplitIfApart(SimulationIsland* island, const std::vector<IslandEdge>& edges);
+    // Splits it into these groups, which are more than one.
+    void SplitInto(SimulationIsland* island, IslandUnionFind& groups);
     const std::vector<SimulationIsland*>& DirtyIslands() const { return m_dirtyIslands; }
     const std::vector<std::unique_ptr<SimulationIsland>>& Islands() const { return m_islands; }
 

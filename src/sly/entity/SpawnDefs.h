@@ -68,7 +68,7 @@ enum SpawnShape : uint8_t {
 // Kind of a spawn volume, decided by the element it was loaded from.
 enum SpawnVolumeKind : uint8_t {
     kSpawnVolume_Base = 0,     // the plain default volume the spawn helpers build on the stack
-    kSpawnVolume_Placed = 1,   // element 0xDA39BEC8 (SpawnVolumeDefA)
+    kSpawnVolume_Placed = 1,   // element 0xDA3ABEC8 (SpawnVolumeDefA)
     kSpawnVolume_Thrown = 2,   // element 0x17260CB7 (SpawnVolumeDefB)
 };
 
@@ -111,7 +111,7 @@ public:
     ape::Vec3 RandomVelocity(const ape::Vec3& direction) const override;
 
     ape::Vec3 field_80;   // +0x80 attribute 0x048ED2F9: base velocity
-    ape::Vec3 field_90;   // +0x90 attribute 0xAAAFF29E: random velocity range per axis
+    ape::Vec3 field_90;   // +0x90 attribute 0xAAB0F29E: random velocity range per axis
 };
 
 // Spawn volume of kind 2 (vtable 0x00B13870, 0xB0 bytes). NOTE: the two

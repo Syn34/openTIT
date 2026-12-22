@@ -80,7 +80,7 @@ constexpr uint32_t kState_PenguinHit = 0xFDBEDF50u;
 // The pterodactyl, its target and the spline flown during the intro.
 constexpr uint32_t kClip_Pterodactyl = 0x8919BDE9u;
 constexpr uint32_t kDef_Target = 0xC5877D2Du;
-constexpr uint32_t kSpline_Intro = 0xE71FC39Cu;
+constexpr uint32_t kSpline_Intro = 0xE720C39Cu;
 // The level's slingshot props, hidden while the game runs.
 constexpr uint32_t kSlingshotProps[] = {
     0x13032ED3u, 0x4D62ABFEu, 0x13032ED4u, 0x4D62ABDDu, 0x4D62ABDEu, 0x4D62ABBEu,

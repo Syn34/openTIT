@@ -47,7 +47,7 @@ constexpr uint32_t kTag_Raycast = 0x65AF9A49u;    // "Raycast"
 constexpr uint32_t kTag_89962D6F = 0x89962D6Fu;   // NOTE: names unknown for the next three
 constexpr uint32_t kTag_8B3AAEC9 = 0x8B3AAEC9u;
 constexpr uint32_t kTag_A78B0427 = 0xA78B0427u;
-constexpr uint32_t kTag_Surface = 0xBC54788Du;    // NOTE: carries the rope's surface type
+constexpr uint32_t kTag_Surface = 0xBC55788Du;    // NOTE: carries the rope's surface type
 
 ape::Vec3 Sub(const ape::Vec3& a, const ape::Vec3& b) { return {a.x - b.x, a.y - b.y, a.z - b.z, 0.0f}; }
 ape::Vec3 Scale(const ape::Vec3& v, float s) { return {v.x * s, v.y * s, v.z * s, 0.0f}; }

@@ -117,10 +117,18 @@ void BvMeshTree::decodeHull(const BvMeshSection& section, const BvMeshPrimitive&
                             float meshRadius, BvMeshHull& out) const
 {
     enum Packing { Shared = 0, Packed32 = 1, Packed16 = 2 };
+    constexpr int kHeaderWords = 3;
+    out.numVertices = 0;
     const int at = int(section.firstSharedIndex) + primitive.indices[0];
+    if (at + kHeaderWords > sharedIndices.size())
+        return;
     const std::uint16_t header = sharedIndices[at];
     const int first = sharedIndices[at + 1];
-    out.numVertices = std::min(header >> 8, BvMeshHull::kMaxVertices);
+    const int perWord = 1 << ((header >> 4) & 3);
+    const int numVertices = std::min(header >> 8, BvMeshHull::kMaxVertices);
+    if (first + (numVertices + perWord - 1) / perWord > sharedVertices.size())
+        return;
+    out.numVertices = numVertices;
     out.radius = meshRadius;
     if ((header >> 6) & 3) {
         const std::uint32_t bits = std::uint32_t(sharedIndices[at + 2]) << 16;
@@ -308,6 +316,8 @@ Aabb BvCompressedMeshShape::triangleAabb(const BvMeshSection& section, const BvM
     if (p.type() == BvMeshPrimitive::Type::Hull) {
         BvMeshHull hull;
         m_tree.decodeHull(section, p, hullBox(section), m_convexRadius, hull);
+        if (hull.numVertices == 0)   // a box nothing overlaps
+            return {{1.0f, 1.0f, 1.0f, 0.0f}, {-1.0f, -1.0f, -1.0f, 0.0f}};
         Aabb box{hull.vertices[0], hull.vertices[0]};
         for (int i = 1; i < hull.numVertices; ++i) {
             const Vector4& v = hull.vertices[i];

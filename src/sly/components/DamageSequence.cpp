@@ -12,7 +12,7 @@ namespace components {
 namespace {
 constexpr uint32_t kVar_This = 0x0027469Eu;      // "this"
 constexpr uint32_t kMsg_Damaged = 0x69988172u;   // posted by ScriptedEntity::Damage
-constexpr float kFirstUpdate = 0.0177f;          // NOTE: 0x3F9119CE as float
+constexpr float kFirstUpdate = 0.0167f;          // NOTE: 0x3F9119CE as float
 constexpr uint32_t kVar_Part = 0x03D1FCFCu;      // NOTE: variable name unknown
 constexpr uint32_t kGroup_DamageSequence = 0xBD27942Du;
 // Script states. NOTE: names unknown.

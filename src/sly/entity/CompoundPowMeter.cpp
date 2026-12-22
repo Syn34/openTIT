@@ -29,7 +29,7 @@ void PlayPowScript(uint32_t level)
 // Bomb icon instances of the HUD, three per player row.
 constexpr uint32_t kBombIcons[2][3] = {
     {0x3704E0B1u, 0x3704E0B2u, 0x3704E0B3u},
-    {0x894E7ECFu, 0x894E8290u, 0x894E8651u},
+    {0x894F7ECFu, 0x894F8290u, 0x894F8651u},
 };
 } // namespace
 

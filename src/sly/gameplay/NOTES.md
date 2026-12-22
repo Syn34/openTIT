@@ -200,7 +200,7 @@
   `Band` (+0xC0: slingshot entity 0x03F0D20B, holder, pull back 0..3, side -3..3, a damped
   spring after release, the pocket position) and a `Flyer` (+0x100: the pterodactyl carrying
   a "Target" entity along one of the three configured splines, speed 0.8-1.5, reversed one
-  time in four; spline 0xE71FC39C during the intro). Penguins walk in from the seat's side,
+  time in four; spline 0xE720C39C during the intro). Penguins walk in from the seat's side,
   sit, ride the band while it is pulled and fly to the closest point of the flyer's spline in
   the aimed direction; a hit knocks the target away with a category-3 hit (amount 20).
   Escaped targets cost lives. Record state 2 is never entered (ported anyway).

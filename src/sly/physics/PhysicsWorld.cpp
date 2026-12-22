@@ -995,8 +995,8 @@ hk::InitCollisionQualityInfo QualitySettings(const hk::WorldCinfo& info)
 
 // NOTE: the console's world also makes a fixed body for constraints to the world itself (here those name no
 // body), its operation queue and constraint managers (members here), its maintenance manager (times here count
-// from the start of each step) and a border around the broad phase, which has no limits here. It takes the
-// filters from the description; the port's world filters by its layer table and pair filter.
+// from the start of each step) and a border around the broad phase, which the level's setup adds (createGameBroadPhaseBorder).
+// It takes the filters from the description; the port's world filters by its layer table and pair filter.
 // @func 0x00933DF8 hkpWorld::hkpWorld
 World::World(const hk::WorldCinfo& info)
     : m_cinfo(std::make_unique<hk::WorldCinfo>(info)),

@@ -63,6 +63,7 @@ constexpr uint32_t kReaction_20EE36 = 0x0020EE36u;     // NOTE: reaction names u
 constexpr uint32_t kReaction_2DA0A51D = 0x2DA0A51Du;   // staggers (state 0x35) and calls for help
 constexpr uint8_t kEA_Bit4 = 0x10;   // NOTE: a grounded enemy with it set is knocked down
 constexpr uint32_t kClip_ProjectileHit = 0x0BB060B5u;
+constexpr uint32_t kLayer_Reaction = 0xB36A8124u;   // the reaction plays over the base layer
 constexpr uint32_t kClip_DeathFromStagger = 0x8182BC9Au;
 } // namespace
 
@@ -1999,7 +2000,8 @@ bool EnemyAI::ReactToHit(Entity* player)
             } else if (enemyFlagsA & kEA_Knockdown) {
                 SetState(0x31);
             } else if ((enemyFlagsB & kEB_Projectile) && CharacterHasClip(characterComp, kClip_ProjectileHit)) {
-                CharacterPlayClip(characterComp, kClip_ProjectileHit);
+                static_cast<components::AnimComponent*>(characterComp)
+                    ->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kClip_ProjectileHit, kLayer_Reaction, false, -1);
                 EntitySetScriptState(entity, kClip_ProjectileHit);
             } else {
                 SetState(0x29);

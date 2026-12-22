@@ -47,8 +47,8 @@
   re-sorted there (0x00930B70) on the console; that part is not reproduced.
 * `GetBounds` (slot 40) world path uses `AabbTransform` of the definition box by the
   object's world matrix (0x005772E4), local path scales the definition box.
-* Ability grade hashes: Bronze/Gold match strings; 0x91C9C70D (30 points) read as Silver and
-  0x9E63B22C (0 points) as Platinum. The award grade attribute name (0xCEBBEB87) is unknown.
+* Ability grade hashes: Bronze/Gold match strings; 0x91CAC70D (30 points) read as Silver and
+  0x9E64B22C (0 points) as Platinum. The award grade attribute name (0xCEBBEB87) is unknown.
 * 0x00353748 / 0x00353780 read as animation length / current time (from the normalised-time
   code); 0x00353CC0 as "pause".
 * `InteractionComponent` fields (+0x44 users, +0x58 player mask) and the player slot in the

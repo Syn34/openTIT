@@ -820,12 +820,11 @@ void SequenceAddMinigameControl(const bool flags[6])
 {
     gameplay::AddSequenceCommand(new gameplay::SeqMinigameControlCommand(flags[0], flags[1], flags[2], flags[3], flags[4], flags[5]));
 }
-void SequenceAddHudType(uint32_t type, bool visible, bool force, uint32_t left, uint32_t right, bool wait, bool flag)
+void SequenceAddHudType(uint32_t type, bool visible, bool force, uint32_t left, uint32_t right, bool wait, bool flag,
+                        bool flag20, uint32_t entity)
 {
-    // NOTE: the script command's +0x20 flag and +0x18 entity hash are never
-    // read from the XML, so they are always clear.
     gameplay::AddSequenceCommand(
-        new gameplay::SeqHudTypeCommand(type, visible, force, left, right, wait, flag, false, 0));
+        new gameplay::SeqHudTypeCommand(type, visible, force, left, right, wait, flag, flag20, entity));
 }
 
 void SequenceAddTimeLimit(float limit) { gameplay::AddSequenceCommand(new gameplay::SeqHudTimerCommand(limit)); }

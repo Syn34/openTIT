@@ -196,9 +196,9 @@ constexpr uint32_t kAttr_EyelidBone      = 0x980FFA7Au;
 constexpr uint32_t kAttr_Eye14           = 0x1A1D3D81u;   // NOTE: name unknown
 constexpr uint32_t kAttr_Eye18           = 0x98247D0Bu;   // NOTE: name unknown
 constexpr uint32_t kAttr_EnableBlink     = 0x2B501799u;
-constexpr uint32_t kAttr_BlinkMin        = 0xD9DE2696u;   // NOTE: name unknown
-constexpr uint32_t kAttr_BlinkMax        = 0xD9DE25A8u;   // NOTE: name unknown
-constexpr uint32_t kAttr_Blink28         = 0xD211F8D0u;   // NOTE: name unknown
+constexpr uint32_t kAttr_BlinkMin        = 0xD9DF2696u;   // NOTE: name unknown
+constexpr uint32_t kAttr_BlinkMax        = 0xD9DF25A8u;   // NOTE: name unknown
+constexpr uint32_t kAttr_Blink28         = 0xD212F8D0u;   // NOTE: name unknown
 constexpr uint32_t kAttr_UpperRotPivotU  = 0xC4E89AA8u;
 constexpr uint32_t kAttr_UpperRotPivotV  = 0xC4E89AA9u;
 constexpr uint32_t kAttr_LowerRotPivotU  = 0x1B750329u;
@@ -246,7 +246,7 @@ constexpr uint32_t kAttr_ActiveDuration  = 0x80244A9Au;
 constexpr uint32_t kAttr_RefreshDuration = 0x1867714Fu;
 constexpr uint32_t kAttr_IgnoreEntities  = 0xC09B3793u;
 constexpr uint32_t kAttr_RadarDefValue   = 0x7BA7CDEFu;   // NOTE: name unknown
-constexpr uint32_t kTag_RadarDef         = 0xDE886EE4u;   // NOTE: element name unknown
+constexpr uint32_t kTag_RadarDef         = 0xDE88911Cu;   // NOTE: element name unknown
 constexpr uint32_t kTag_MarkerType       = 0x5F746274u;
 constexpr uint32_t kMarkerTypeDefault    = 0x7DDC7E2Du;   // NOTE: name unknown
 // Radar modes, read by name from <MarkerType> (0x00F64BF0).
@@ -254,7 +254,7 @@ const char* const kRadarModeNames[9] = {"location", "entity", "binoPhoto", "bino
                                         "vehicle", "blueprint", "follow", "switch"};
 
 constexpr uint32_t kTag_ReceptacleSlot   = 0xA7E419C2u;   // NOTE: element name unknown
-constexpr uint32_t kTag_ReceptacleDef    = 0xD5B4E11Bu;   // NOTE: element name unknown
+constexpr uint32_t kTag_ReceptacleDef    = 0xD5B5E11Bu;   // NOTE: element name unknown
 constexpr uint32_t kAttr_Pos             = 0x00013634u;
 constexpr uint32_t kAttr_Rot             = 0x00013DB7u;
 constexpr uint32_t kAttr_EntityDef       = 0x79F40122u;

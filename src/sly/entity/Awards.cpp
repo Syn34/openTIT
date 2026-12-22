@@ -21,8 +21,8 @@ constexpr uint32_t kHash_Grade  = 0xCEBBEB87u;   // NOTE: attribute name not rec
 
 constexpr uint32_t kGrade_Bronze = 0x7548799Au;  // "Bronze"
 constexpr uint32_t kGrade_Gold   = 0x00217860u;  // "Gold"
-constexpr uint32_t kGrade_Silver = 0x91C9C70Du;  // NOTE: inferred from its 30 points
-constexpr uint32_t kGrade_Platinum = 0x9E63B22Cu; // NOTE: inferred (no points)
+constexpr uint32_t kGrade_Silver = 0x91CAC70Du;  // NOTE: inferred from its 30 points
+constexpr uint32_t kGrade_Platinum = 0x9E64B22Cu; // NOTE: inferred (no points)
 
 struct AwardEntry {
     uint32_t name = 0;

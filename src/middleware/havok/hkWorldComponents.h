@@ -207,8 +207,8 @@ public:
 // hkpMultiThreadedSimulation: the continuous simulation whose collide and solve stages
 // run as jobs. Its job queues' bookkeeping is guarded by four critical sections, and it
 // keeps the pairs added/removed by the broad phase while jobs run.
-// NOTE: the PC port steps on one thread; the class exists so the console's teardown
-// has its counterpart (the job scheduling is not modelled).
+// NOTE: the PC build's threaded step is sly::physics::StepJobs; this class exists so the
+// console's teardown has its counterpart.
 class MultiThreadedSimulation : public ContinuousSimulation {
 public:
     using ContinuousSimulation::ContinuousSimulation;

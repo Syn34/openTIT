@@ -82,3 +82,21 @@ address	size	region	what it does	why the PC build doesn't need it / what replace
 0x007A78C4	444	game	makes room for more entries in the list of emitter definitions	EmitterDefList is a std::vector and grows by itself
 0x007A990C	8	game	stores one pointer in another (link of a free list)	nothing calls it; the compiler put it into its callers
 0x007B05EC	1908	game	appends to a list of directory entries that grows in blocks of 512	the merged directory list uses the standard containers (FiosOverlay.cpp)
+0x008FB0D0	600	havok	destructor of the compressed mesh builder's per-section working arrays (inferred from the array layout; nothing calls it)	members are standard containers and free themselves
+0x00928158	256	havok	caching shape phantom: passes a changed collision filter on to its cached agents	phantoms keep no agents here; the filter is asked at each query
+0x0092D29C	12	havok	piece of a constructor: stores the constant 4 in a member (from the multithreaded simulation's create)	a member initialiser does it
+0x0092DBA8	436	havok	hkpWorld constructor for a world loaded in place from a file (sets vtables, empties arrays)	worlds are built with World's own constructor, never in place over file data
+0x0094A048	1552	havok	continuous simulation: collides the pairs of a changed group of bodies again in mid-step ("Recollide PSI")	World::Collide collides every awake pair at the start of the next step
+0x00953D70	336	havok	allocates one buffer of delayed contact commands per collision job	pairs own their contact points, so jobs delay no commands
+0x00953EC0	264	havok	frees the command buffers of 0x00953D70	same as 0x00953D70
+0x00955EB8	352	havok	queues new pairs whose bodies are in different islands for the thread that owns them	the broad phase and its pair lists run between the parallel parts (World::UpdatePairs)
+0x00956050	464	havok	queues ended pairs of bodies in different islands	same as 0x00955EB8 (World::DropPairs)
+0x00957008	1672	havok	quicksort of those queued pairs	there is no queue; SortedPairs orders the pairs where the order matters
+0x0095ADC8	5016	havok	multithreaded version of 0x0094A048	same as 0x0094A048
+0x009610B0	760	havok	job that runs the delayed contact commands island by island after collision	same as 0x00953D70
+0x00961C50	216	havok	finds which island holds the contact agent of two bodies	contact pairs are kept in one world-wide list (ContactManager), not per island
+0x00980AB0	8	havok	empty function called when a time of impact is solved	does nothing in the original
+0x009E8680	1624	havok	saved contact state: restores the contact points of one agent from file data	contact points are found again in the first step after loading
+0x009E8CD8	7520	havok	puts the saved contact pairs of a loaded physics system back into the world (PhysicsSystemWithContacts)	same as 0x009E8680; the bodies themselves are loaded and added as usual
+0x009EAA38	2816	havok	saved contact state: turns the memory image of a nested agent back into a live agent	same as 0x009E8680; the console's agent layouts don't exist here
+0x009EB538	2744	havok	saved contact state: the same for a pair's top agent	same as 0x009EAA38

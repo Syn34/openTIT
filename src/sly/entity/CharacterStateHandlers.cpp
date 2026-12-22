@@ -8285,7 +8285,7 @@ constexpr uint32_t kClip_GroundIdle = 0x002237D4u;
 constexpr uint32_t kClip_GroundWalk = 0x002889C9u;
 constexpr uint32_t kClip_GroundRun = 0x00013E6Bu;
 constexpr uint32_t kClip_TurnOffset = 0x0ECDBE08u;
-constexpr uint32_t kClip_EdgePeer = 0xB539CAA4u;
+constexpr uint32_t kClip_EdgePeer = 0xB53ACAA4u;
 constexpr uint32_t kClip_Sprint[2] = {0x922FF61Au, 0x3B8B3D35u};          // plain / super (0x00ACB444)
 constexpr uint32_t kClip_Skid[3] = {0x6D198307u, 0x8CC4E914u, 0x8CC4E91Au};   // 0x00ACB468
 // Per step 5-20 (0x00ACB474): strafe, aimed walk, aimed run, aim dodge.

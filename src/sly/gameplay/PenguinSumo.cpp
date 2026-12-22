@@ -39,7 +39,7 @@ constexpr uint32_t kHud_ResultText = 0x35B15B25u;
 constexpr uint32_t kHud_StartText = 0xF6B16611u;
 // Prompt elements that animate once the prompt has been up a moment, and
 // their clips. NOTE: names unknown.
-constexpr uint32_t kHud_ShovePrompt = 0x8679021Fu;
+constexpr uint32_t kHud_ShovePrompt = 0x8687021Fu;
 constexpr uint32_t kHudClip_ShovePrompt = 0x19CF3109u;
 constexpr uint32_t kHud_MashPrompt = 0x392E4B66u;
 constexpr uint32_t kHudClip_MashPrompt = 0x02759C22u;
