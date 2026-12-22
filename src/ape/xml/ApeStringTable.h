@@ -27,6 +27,7 @@ private:
         uint32_t offsetsOffset;  // +0x1C index -> text offset (relative to textOffset)
         uint32_t textOffset;     // +0x20 start of the text blob
     };
+    bool CheckImage();
     const char* FindByHash(uint32_t idHash) const;
 
     std::vector<uint8_t> m_image;

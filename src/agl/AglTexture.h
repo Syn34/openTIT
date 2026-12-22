@@ -156,7 +156,4 @@ void RunMaterialCreateHook(class AglMaterial* material, int phase);
 // Debug switch (0x010C5AC0 bit 7): use the default image for loose textures.
 void SetUseDefaultForLooseTextures(bool enable);
 
-// Package buffer used by ApplyHeader (set while a level package loads).
-void SetTexturePackBuffer(const uint8_t* buffer);
-
 } // namespace agl

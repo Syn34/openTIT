@@ -85,9 +85,8 @@ void* PhysicsCompRigidBody(EntityComponent* component)
 }
 void RigidBodySetCollisionGroup(void* body, uint32_t group) { RigidBodySetFilterGroup(body, group); }
 ape::Vec3 CharacterCompVelocity(EntityComponent* component) { return static_cast<components::PhysicsComponent*>(component)->LastVelocity(); }
-float CharacterCompTurnRate(EntityComponent* component)
+float CharacterCompSpeed(EntityComponent* component)
 {
-    // NOTE: the console reads the speed field here although the caller treats it as a turn rate.
     return static_cast<components::PhysicsComponent*>(component)->speed;
 }
 float RigidBodyGravityFactor(void* body)

@@ -618,8 +618,8 @@ public:
     void Detached(float gravityFactor) override;     // slot 28 (0x00124C94)
     // Slot 35: velocity of the character component (0x0012905C).
     ape::Vec3 GetVelocity() override;
-    // Slot 38: turn rate of the character component (0x001290F0).
-    float GetTurnRate() override;
+    // Slot 38: speed of the character component (0x001290F0).
+    float GetSpeed() override;
     // Slots 89-93: the character's Entity.Character.Damage.* settings.
     // @func 0x007382E0 Character::ProjectileDamageScale
     float ProjectileDamageScale() const override { return damage.projectile; }

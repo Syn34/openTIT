@@ -7,6 +7,7 @@
 #include "ape/core/ApeString.h"
 #include "ape/file/Fios.h"
 #include "middleware/audio/SndFile.h"
+#include "ape/file/FileStream.h"
 #include "platform/Platform.h"
 
 #include <map>
@@ -42,7 +43,7 @@ int32_t AudioFileOpen(const char* path, int32_t* handle, int32_t, int32_t, int32
     char name[0x100];
     ape::StrNCopy(name, path, sizeof(name));
     name[sizeof(name) - 1] = '\0';
-    std::unique_ptr<plat::File> file = plat::File::Open(name, plat::File::Mode::Read);
+    std::unique_ptr<plat::File> file = ape::file::OpenGameFile(name);
     if (!file)
         return kOpenFailed;
     std::lock_guard<std::mutex> guard(g_filesLock);

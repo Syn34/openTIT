@@ -7,6 +7,7 @@
 
 #include "middleware/havok/hkInterfaceDtors.h"
 #include "middleware/havok/hkMeshShapes.h"
+#include "middleware/havok/hkPairCollisionFilter.h"
 
 namespace hk {
 
@@ -409,6 +410,62 @@ void BvCompressedMeshShape::castAabb(const Aabb& from, const Vector4& to, AabbCa
     const Vector4 center = (from.min + from.max) * 0.5f;
     const Vector4 halfExtents = (from.max - from.min) * 0.5f;
     castTree(center, halfExtents, to - center, collector);
+}
+
+// NOTE: the console's sections can hold convex hulls among the triangles, which the port's tree has not; it tests
+// the rays against the packed vertices instead of a triangle shape.
+// @func 0x009CD9C0 hkcdStaticTree RayCastQuery tree walk
+// @func 0x009C9F70 hkcdStaticMeshTree RayCastQuery processLeaf
+template <class Reach, class Visit>
+void BvCompressedMeshShape::visitRay(const ShapeRayCastInput& input, const Reach& reach, const Visit& visit) const
+{
+    const auto toVector = [](const RayVector& v) { return Vector4{v.v[0], v.v[1], v.v[2], 0.0f}; };
+    const Vector4 from = toVector(input.m_from);
+    const Vector4 path = toVector(input.m_to) - from;
+    const auto touches = [&](const Aabb& box) { return sweptBoxTouches(from, {}, path * reach(), box); };
+    walkSections(touches, [&](int sectionIndex) {
+        const BvMeshSection& section = m_tree.sections[sectionIndex];
+        for (int i = 0; i < section.numPrimitives; ++i) {
+            const BvMeshPrimitive& primitive = m_tree.primitives[int(section.firstPrimitive) + i];
+            for (int t = 0; t < primitive.numTriangles(); ++t) {
+                if (!touches(triangleAabb(section, primitive, t)))
+                    continue;
+                const std::uint32_t key = makeKey(sectionIndex, i, t);
+                const CollisionFilter* const filter = input.m_rayShapeCollectionFilter;
+                if (filter && !filter->isCollisionEnabled(input, *this, key))
+                    continue;
+                ShapeBuffer buffer;
+                if (const Shape* const triangle = getChildShape(key, buffer))
+                    visit(key, *triangle);
+            }
+        }
+    });
+}
+
+// @func 0x009CE458 hkpBvCompressedMeshShape::castRay
+bool BvCompressedMeshShape::castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const
+{
+    bool isHit = false;
+    visitRay(input, [&output] { return output.hitFraction; }, [&](std::uint32_t key, const Shape& triangle) {
+        output.changeLevel(+1);
+        const bool hitsTriangle = triangle.castRay(input, output);
+        output.changeLevel(-1);
+        if (hitsTriangle)
+            output.setKey(key);
+        isHit |= hitsTriangle;
+    });
+    return isHit;
+}
+
+// @func 0x009CE1B0 hkpBvCompressedMeshShape::castRayWithCollector
+void BvCompressedMeshShape::castRayWithCollector(const ShapeRayCastInput& input, const CdBody& cdBody,
+                                                 RayHitCollector& collector) const
+{
+    visitRay(input, [&collector] { return collector.m_earlyOutHitFraction; },
+             [&](std::uint32_t key, const Shape& triangle) {
+                 const CdBody child{&triangle, key, cdBody.m_motion, &cdBody};
+                 triangle.castRayWithCollector(input, child, collector);
+             });
 }
 
 } // namespace hk

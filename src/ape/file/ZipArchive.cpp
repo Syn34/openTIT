@@ -453,6 +453,10 @@ bool ZipArchive::Open(const char* mountPrefix, bool scrambled)
     // NOTE: the original carries on (and crashes) without a stream.
     if (!m_stream)
         return false;
+    if (result != kZip_Ok) {
+        plat::Log(plat::LogLevel::Error, "%s: not a zip archive, or a damaged one\n", m_stream->GetName());
+        return false;
+    }
     m_centralDirEnd = centralDirEnd;
     m_baseOffset = (int32_t)(centralDirEnd - (m_centralDirOffset + m_centralDirSize));
 

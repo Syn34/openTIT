@@ -18,12 +18,7 @@ Body* WorldAddEntity(World& world, Body* body, EntityActivation activation)
 {
     if (!body)
         return nullptr;
-    world.Add(body);
-    // World::Add wakes the body; an entity added inactive keeps sleeping as Havok
-    // leaves it in an inactive island.
-    // NOTE: the PC Body has no public way to put a body to sleep, so DoNotActivate
-    // bodies start awake and fall asleep through the normal sleep timer.
-    (void)activation;
+    world.Add(body, activation == EntityActivation::Activate);
     return body;
 }
 

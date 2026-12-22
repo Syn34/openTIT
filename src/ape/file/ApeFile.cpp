@@ -260,7 +260,12 @@ void* LoadFile(const char* path, uint32_t* outSize)
         file->Close(); // NOTE: leaked by the original
         return nullptr;
     }
-    file->Read(data, size);
+    const uint32_t got = file->Read(data, size);
+    if (got < size) {
+        plat::Log(plat::LogLevel::Error, "%s: only %u of %u bytes could be read\n", path, (unsigned)got,
+                  (unsigned)size);
+        std::memset(static_cast<uint8_t*>(data) + got, 0, size - got);
+    }
     if (outSize)
         *outSize = size;
     file->Close();

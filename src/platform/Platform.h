@@ -109,10 +109,14 @@ MemoryInfo GetMemoryInfo();
 // Files
 // ---------------------------------------------------------------------------
 // Root directory that holds the extracted game data (the contents of
-// PS3_GAME/USRDIR). Defaults to the current working directory, can be
-// overridden with the OPENTIT_DATA environment variable.
+// PS3_GAME/USRDIR), with a trailing slash. Defaults to the current working
+// directory, can be overridden with the OPENTIT_DATA environment variable
+// (which may also name the disc's or PS3_GAME's folder).
 const std::string& GetDataRoot();
-// Translate a game path ("System\\Shaders.Zip", "/dev_hdd0/...") to a host path.
+// `path` with '/' separators and, when it lies below the data root, relative to it.
+std::string StripDataRoot(std::string path);
+// Translate a game path ("System\\Shaders.Zip", "/dev_hdd0/...") to a host path. Where
+// the host tells upper from lower case, existing files are found whatever the case.
 std::string ToHostPath(const char* gamePath);
 
 class File {

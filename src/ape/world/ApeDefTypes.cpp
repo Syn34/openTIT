@@ -7,6 +7,8 @@
 
 #include "ape/core/ApeString.h"
 #include "ape/math/ApeBounds.h"
+#include "ape/file/ApeFile.h"
+#include "platform/Platform.h"
 #include "ape/sys/ApeIff.h"
 #include "ape/world/ApeObj.h"
 #include "ape/world/ApeSceneSetup.h"
@@ -288,6 +290,11 @@ int LoadGeomDefLodChunk(iff::IffReader* reader, void* arg)
             g_worldRenderHooks.setMeshOwnerName(mesh, def->GetName());
     } else if (g_worldRenderHooks.getDefaultMesh) {
         mesh = g_worldRenderHooks.getDefaultMesh();
+    }
+    if (def->m_lodCount >= ApeGeomDef::kMaxLods) {
+        plat::Log(plat::LogLevel::Warning, "%s: '%s' has too many detail levels, one is dropped\n",
+                  reader->file->GetName(), def->GetName());
+        return 1;
     }
     ApeGeomLod& lod = def->m_lods[def->m_lodCount++];
     lod.mesh = mesh;

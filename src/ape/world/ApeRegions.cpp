@@ -4,6 +4,8 @@
 
 #include "ape/core/ApeString.h"
 #include "ape/memory/ApeMem.h"
+#include "ape/file/ApeFile.h"
+#include "platform/Platform.h"
 #include "ape/sys/ApeIff.h"
 #include "ape/world/ApeDef.h"
 #include "ape/world/ApeObj.h"
@@ -212,6 +214,8 @@ ApeRegion* FindRegionByNameHash(ApeRegionSet& set, uint32_t nameHash)
 // @func 0x0059AF84 LoadRegionSetChunk
 int LoadRegionSetChunk(iff::IffReader* reader, void* arg)
 {
+    if (!g_regionSet)
+        return 1;   // the scene was created without regions
     g_regionSet->groupBase = g_regionSet->count;
     uint8_t version = 0;
     uint16_t numRegions = 0;
@@ -240,11 +244,17 @@ int LoadRegionChunk(iff::IffReader* reader, void* arg)
     reader->ReadRaw32(name);
     reader->ReadU32(&nameHash);
 
+    if (!g_regionSet)
+        return 1;
     ApeRegionSet& set = *g_regionSet;
     const uint8_t base = set.groupBase;
     if (base != 0) {
         regionId = uint8_t(regionId + base);
         visibleMask <<= (base & 0x3F);
+    }
+    if (set.count >= kMaxRegions) {
+        plat::Log(plat::LogLevel::Warning, "%s: too many regions, one is dropped\n", reader->file->GetName());
+        return 1;
     }
     ApeRegion& region = set.regions[set.count++];
     region.group = set.groupCount;

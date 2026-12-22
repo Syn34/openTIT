@@ -18,6 +18,10 @@
 namespace hk {
 
 class AabbCastCollector;
+class RayHitCollector;
+struct CdBody;
+struct ShapeRayCastInput;
+struct ShapeRayCastOutput;
 
 // hkAabbUtil::calcAabb: the bounding box of `local` placed by `localToWorld`, grown by
 // `extraRadius` on each axis.
@@ -104,7 +108,7 @@ struct BvMeshTree {
     std::uint32_t primitiveData(const BvMeshSection& section, int primitive) const;
 };
 
-class BvCompressedMeshShape {
+class BvCompressedMeshShape : public ShapeContainer {
 public:
     static constexpr std::uint32_t kInvalidKey = 0xFFFFFFFFu;
 
@@ -117,12 +121,13 @@ public:
     // radius), splitting the sections at the median of the longest axis.
     void buildNodes();
 
-    std::uint32_t getNextKey(std::uint32_t key) const;
+    std::uint32_t getFirstKey() const override { return m_tree.sections.size() ? 0 : kInvalidKey; }
+    std::uint32_t getNextKey(std::uint32_t key) const override;
     // Collision filter info of the primitive behind `key` (0 without per-primitive info).
-    std::uint32_t getCollisionFilterInfo(std::uint32_t key) const;
+    std::uint32_t getCollisionFilterInfo(std::uint32_t key) const override;
     void getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const;
     // The triangle behind `key`, built in `buffer` (nullptr for a degenerate primitive).
-    const Shape* getChildShape(std::uint32_t key, ShapeBuffer& buffer) const;
+    const Shape* getChildShape(std::uint32_t key, ShapeBuffer& buffer) const override;
 
     // hkpBvTreeShape queries, in the mesh's own frame.
     // Keys of every triangle whose bounding box overlaps `aabb`.
@@ -133,6 +138,12 @@ public:
     // Sweeps `from` so that its centre moves to `to` and reports every triangle whose
     // bounding box the swept box touches.
     void castAabb(const Aabb& from, const Vector4& to, AabbCastCollector& collector) const;
+    // The nearest triangle the ray hits before `output`'s hit fraction; its key goes to the present level of
+    // the output.
+    bool castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const;
+    // Every triangle the ray hits, as far as the collector still wants them. `cdBody` is the mesh's body: each
+    // triangle becomes a child of it, with its key.
+    void castRayWithCollector(const ShapeRayCastInput& input, const CdBody& cdBody, RayHitCollector& collector) const;
 
 private:
     Aabb triangleAabb(const BvMeshSection& section, const BvMeshPrimitive& p, int triangle) const;
@@ -149,6 +160,10 @@ private:
                      AabbCastCollector& collector) const;
     void castTree(const Vector4& center, const Vector4& halfExtents, const Vector4& path,
                   AabbCastCollector& collector) const;
+    // Calls visit(key, triangle) for every triangle whose box the ray touches within `reach()` of its length and
+    // that the input's filter lets through.
+    template <class Reach, class Visit>
+    void visitRay(const ShapeRayCastInput& input, const Reach& reach, const Visit& visit) const;
 public:
 
     float m_convexRadius = 0.0f;                         // +0x18

@@ -281,13 +281,10 @@ std::unique_ptr<FileStream> MakeHostStream(std::unique_ptr<plat::File> file, con
 
 std::string NormalizeArchivePath(const char* gamePath)
 {
-    std::string p = gamePath ? gamePath : "";
-    for (char& c : p) {
-        if (c == '\\')
-            c = '/';
-        else if (c >= 'A' && c <= 'Z')
+    std::string p = plat::StripDataRoot(gamePath ? gamePath : "");
+    for (char& c : p)
+        if (c >= 'A' && c <= 'Z')
             c = (char)(c - 'A' + 'a');
-    }
     static const char* const kMounts[] = { "/app_home/", "/dev_bdvd/ps3_game/usrdir/", "/dev_hdd0/game/" };
     for (const char* m : kMounts) {
         size_t n = std::strlen(m);
@@ -544,6 +541,8 @@ bool PsarcArchive::EntryStoredUpTo(const Entry& entry, uint64_t end) const
 {
     if (m_blockSize == 0 || end == 0)
         return end == 0;
+    if (!m_compressed || entry.firstBlock == kNoBlocks)
+        return true;   // no slots in the size table: one contiguous piece
     const uint64_t blocks = (std::min(end, entry.size) + m_blockSize - 1) / m_blockSize;
     for (uint64_t i = 0; i < blocks; ++i) {
         const size_t index = size_t(entry.firstBlock) + size_t(i);
@@ -589,13 +588,23 @@ bool PsarcArchive::ReadToc()
 {
     uint8_t bytes[psarc::Header::kSize];
     psarc::Header header;
-    if (ReadRaw(0, bytes, sizeof(bytes)))
-        header.Decode(bytes);
-    if (!header.IsValid()) {
-        plat::Log(plat::LogLevel::Error, "%s: not a PSARC archive\n", m_path.c_str());
+    auto fail = [this](const char* why) {
+        plat::Log(plat::LogLevel::Error, "%s: %s\n", m_path.c_str(), why);
         return false;
-    }
-    if (std::memcmp(header.compression, "zlib", 4) != 0) {
+    };
+    if (!ReadRaw(0, bytes, sizeof(bytes)))
+        return fail("too short for a PSARC archive");
+    header.Decode(bytes);
+    if (std::memcmp(bytes, "NPD", 4) == 0 || std::memcmp(bytes, "SCE", 4) == 0)
+        return fail("the archive is encrypted; decrypt it first");
+    if (std::memcmp(header.magic, "PSAR", 4) != 0)
+        return fail("not a PSARC archive");
+    if (!header.IsValid())
+        return fail("damaged PSARC header");
+    if (header.major != 1)
+        return fail("unsupported PSARC version (only 1.x is)");
+    m_compressed = header.IsCompressed();
+    if (m_compressed && std::memcmp(header.compression, "zlib", 4) != 0) {
         plat::Log(plat::LogLevel::Error, "%s: unsupported compression '%.4s'\n", m_path.c_str(),
                   (const char*)header.compression);
         return false;
@@ -605,8 +614,9 @@ bool PsarcArchive::ReadToc()
     const uint32_t entryCount = header.entryCount;
     m_blockSize = header.blockSize;
     m_flags = header.flags;
-    if (entryCount == 0 || tocLength < 32 || (uint64_t)entrySize * entryCount > tocLength - 32)
-        return false;
+    if (entryCount == 0 || tocLength < 32 || (uint64_t)entrySize * entryCount > tocLength - 32 ||
+        tocLength > (uint64_t)m_file->Size())
+        return fail("damaged PSARC table of contents");
 
     std::vector<uint8_t> toc;
     try {
@@ -623,7 +633,9 @@ bool PsarcArchive::ReadToc()
     // NOTE: the port keeps the TOC in file order (manifest line i names entry i + 1), so
     // it is not sorted by digest here (ArchiveLayout::SortToc).
     const psarc::ArchiveLayout layout(header, nullptr);
+    const uint64_t fileSize = (uint64_t)m_file->Size();
     m_entries.resize(entryCount);
+    unsigned truncated = 0;
     for (uint32_t i = 0; i < entryCount; ++i) {
         const psarc::TocEntryView e{ toc.data() + (size_t)i * entrySize };
         Entry& entry = m_entries[i];
@@ -631,7 +643,11 @@ bool PsarcArchive::ReadToc()
         entry.firstBlock = (uint32_t)e.FirstBlock();
         entry.size = e.UncompressedSize();
         entry.offset = e.FileOffset();
+        truncated += entry.size != 0 && entry.offset >= fileSize;
     }
+    if (truncated)
+        plat::Log(plat::LogLevel::Error, "%s: %u of its %u files lie past the end of the archive; is the copy complete?\n",
+                  m_path.c_str(), truncated, entryCount);
 
     const int width = layout.BlockSizeBytes();
     const size_t tableBytes = toc.size() - (size_t)entrySize * entryCount;
@@ -679,9 +695,14 @@ bool PsarcArchive::DecodeBlock(const Entry& entry, uint32_t block, uint8_t* dst,
 
 bool PsarcArchive::DecodeBlockDirect(const Entry& entry, uint32_t block, uint8_t* dst, size_t length)
 {
+    if (!m_compressed || entry.firstBlock == kNoBlocks)
+        return ReadRaw(entry.offset + (uint64_t)block * m_blockSize, dst, length);
     const size_t index = (size_t)entry.firstBlock + block;
-    if (index >= m_blockSizes.size())
+    if (index >= m_blockSizes.size()) {
+        plat::Log(plat::LogLevel::Error, "%s: '%s' has no block %u in the block table\n", m_path.c_str(),
+                  entry.name.c_str(), (unsigned)block);
         return false;
+    }
     // Blocks of one entry are stored back to back starting at its offset.
     const uint64_t offset = entry.offset + (m_blockStart[index] - m_blockStart[entry.firstBlock]);
 
@@ -776,7 +797,11 @@ std::vector<uint8_t> PsarcArchive::ReadWholeEntry(const Entry& entry)
 // Entry 0 lists the entry paths; each is matched to its entry by digest.
 bool PsarcArchive::ReadManifest()
 {
-    std::vector<uint8_t> manifest = ReadWholeEntry(m_entries[0]);
+    // The manifest cannot decode to more than its blocks hold.
+    const uint64_t limit = m_compressed ? (uint64_t)m_blockSizes.size() * m_blockSize : (uint64_t)m_file->Size();
+    std::vector<uint8_t> manifest;
+    if (m_entries[0].size <= limit)
+        manifest = ReadWholeEntry(m_entries[0]);
     if (manifest.empty() && m_entries[0].size != 0) {
         fios::platform::Log("Reading manifest of '%s' failed! err = %d\n", m_path.c_str(),
                             int(fios::kError_Decompression));

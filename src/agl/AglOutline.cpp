@@ -12,6 +12,7 @@
 #include "ape/core/ApeSystem.h"
 #include "ape/math/ApeMatrixOps.h"
 #include "ape/memory/ApeMem.h"
+#include "ape/file/ApeFile.h"
 #include "ape/sys/ApeIff.h"
 #include "ape/world/ApeDrawParams.h"
 #include "platform/Platform.h"
@@ -404,6 +405,11 @@ int OutlineChunkHandler(IffReader* reader, void* arg)
         topology->outline = CreateOutline(topology);
     AglOutlineData* data = topology->outline->data.Get();
 
+    // One batch per submesh; the submeshes come first in the file.
+    if (!data || data->batchCount >= topology->meshCount) {
+        plat::Log(plat::LogLevel::Warning, "%s: outline without a submesh skipped\n", reader->file->GetName());
+        return 1;
+    }
     void* storage = ape::MemAlloc(sizeof(AglOutlineBatch));
     AglOutlineBatch* batch = storage ? new (storage) AglOutlineBatch() : nullptr;
     data->batches[data->batchCount++] = batch;
@@ -447,6 +453,8 @@ int OutlineHeaderChunkHandler(IffReader* reader, void* arg)
 int OutlineEdgeSetChunkHandler(IffReader* reader, void* arg)
 {
     auto* batch = static_cast<AglOutlineBatch*>(arg);
+    if (batch->edgeSetCount >= batch->edgeSetCapacity || !batch->edgeSets)
+        return 1;   // more sets than the header announced
     AglOutlineEdgeSet* set = &batch->edgeSets[batch->edgeSetCount++];
     *set = AglOutlineEdgeSet();
     reader->ParseChunks(set);
@@ -489,8 +497,11 @@ int OutlineSetHeaderChunkHandler(IffReader* reader, void* arg)
 int OutlineVertexChunkHandler(IffReader* reader, void* arg)
 {
     auto* set = static_cast<AglOutlineEdgeSet*>(arg);
-    reader->Read(set->positions, reader->GetChunkSize());
-    if (reader->flags & ape::iff::kIffReader_Flag02) {
+    if (!set->positions)
+        return 1;
+    // Never more than the header made room for.
+    reader->Read(set->positions, std::min<uint32_t>(reader->GetChunkSize(), RoundUp(set->vertexCount, 8) * 6));
+    if (reader->flags & ape::iff::kIffReader_SwapArrays) {
         for (uint32_t i = 0; i < uint32_t(set->vertexCount) * 3; ++i) {
             const uint16_t v = uint16_t(set->positions[i]);
             set->positions[i] = int16_t(uint16_t((v >> 8) | (v << 8)));
@@ -505,10 +516,12 @@ int OutlineVertexChunkHandler(IffReader* reader, void* arg)
 int OutlineEdgesChunkHandler(IffReader* reader, void* arg)
 {
     auto* set = static_cast<AglOutlineEdgeSet*>(arg);
-    const uint32_t size = reader->GetChunkSize();
+    if (!set->edges)
+        return 1;
+    const uint32_t size = std::min<uint32_t>(reader->GetChunkSize(), RoundUp(set->edgeCount, 16) * 8);
     auto* indices = static_cast<uint16_t*>(ape::MemAlloc(RoundUp(set->edgeCount, 16) * 4 * sizeof(uint16_t)));
     reader->Read(indices, size);
-    if (reader->flags & ape::iff::kIffReader_Flag02) {
+    if (reader->flags & ape::iff::kIffReader_SwapArrays) {
         for (uint32_t i = 0; i < uint32_t(set->edgeCount) * 4; ++i)
             indices[i] = uint16_t((indices[i] >> 8) | (indices[i] << 8));
     }
@@ -531,7 +544,8 @@ int OutlineEdgesChunkHandler(IffReader* reader, void* arg)
 int OutlineBoneIndexChunkHandler(IffReader* reader, void* arg)
 {
     auto* set = static_cast<AglOutlineEdgeSet*>(arg);
-    reader->Read(set->boneIndices, reader->GetChunkSize());
+    if (set->boneIndices)
+        reader->Read(set->boneIndices, std::min<uint32_t>(reader->GetChunkSize(), RoundUp(set->vertexCount, 8) * 4));
     return 1;
 }
 
@@ -539,7 +553,8 @@ int OutlineBoneIndexChunkHandler(IffReader* reader, void* arg)
 int OutlineBoneWeightChunkHandler(IffReader* reader, void* arg)
 {
     auto* set = static_cast<AglOutlineEdgeSet*>(arg);
-    reader->Read(set->boneWeights, reader->GetChunkSize());
+    if (set->boneWeights)
+        reader->Read(set->boneWeights, std::min<uint32_t>(reader->GetChunkSize(), RoundUp(set->vertexCount, 8) * 4));
     return 1;
 }
 

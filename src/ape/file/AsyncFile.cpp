@@ -363,6 +363,11 @@ void OnRequestComplete(AsyncFileRequest* request)
 
 } // namespace
 
+std::unique_ptr<plat::File> OpenGameFile(const char* path)
+{
+    return path && *path ? fios::Scheduler::GetDefault()->Resolve(path, fios::kOpen_Read) : nullptr;
+}
+
 // ---------------------------------------------------------------------------
 // Handles
 // ---------------------------------------------------------------------------
@@ -455,6 +460,8 @@ void ReportRequestError(AsyncFileRequest* request)
     if (error == kAsyncFileError_None || error == kAsyncFileError_Cancelled)
         return;
     const char* path = GetRequestPath(request);
+    if (!path)
+        path = GetHandlePath(request->handle);
     plat::Log(plat::LogLevel::Warning, "%s failed (%s): %s\n", CommandName(request->cmd),
               path ? path : "", GetRequestErrorName(request));
 }

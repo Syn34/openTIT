@@ -32,6 +32,11 @@ protected:
 // Wraps a host file opened through the platform layer.
 std::unique_ptr<FileStream> MakeHostStream(std::unique_ptr<plat::File> file, const char* path);
 
+// Opens a game file for reading the way the file device does: from a mounted
+// PSARC archive when it holds the file, else from the data folder. Null when
+// there is no such file.
+std::unique_ptr<plat::File> OpenGameFile(const char* path);
+
 // Normalises a game path for archive lookups: '\\' -> '/', console mount
 // prefixes and leading slashes removed, ASCII lower case.
 std::string NormalizeArchivePath(const char* gamePath);

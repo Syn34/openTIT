@@ -1,5 +1,6 @@
 // openTIT - Constraints of the PC physics world (see PhysicsConstraints.h).
 #include "sly/physics/PhysicsConstraints.h"
+#include "sly/physics/HavokWorldAdapters.h"
 
 #include <algorithm>
 #include <cmath>
@@ -334,6 +335,10 @@ void LimitedHingeConstraint::AddRows(const hk::solver::SchemaBuildInfo& info, hk
     atoms.angMotor.motor = nullptr;   // not the data's to release
 }
 
+// The link waits in the world's queue while the world is locked.
+// NOTE: the console makes an instance for any constraint data, and adds its action to the world when the data
+// brings one along; the ball socket is the only kind the game makes, and has none.
+// @func 0x009399D0 hkpWorld::createAndAddConstraintInstance
 BallSocketConstraint* CreateBallSocketLink(Body* a, const ape::Vec3& pivotInA, Body* b, const ape::Vec3& pivotInB,
                                            float strength)
 {
@@ -341,7 +346,7 @@ BallSocketConstraint* CreateBallSocketLink(Body* a, const ape::Vec3& pivotInA, B
     link->SetStrength(strength);
     World* world = a && a->GetWorld() ? a->GetWorld() : (b ? b->GetWorld() : nullptr);
     if (world)
-        world->AddConstraint(link);
+        havok::WorldAddConstraint(*world, link);
     return link;
 }
 

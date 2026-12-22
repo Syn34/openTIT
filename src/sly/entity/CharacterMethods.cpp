@@ -3151,11 +3151,11 @@ ape::Vec3 Character::GetVelocity()
     return component ? CharacterCompVelocity(component) : ape::Vec3{ 0.0f, 0.0f, 0.0f, 0.0f };
 }
 
-// @func 0x001290F0 Character::GetTurnRate
-float Character::GetTurnRate()
+// @func 0x001290F0 Character::GetSpeed
+float Character::GetSpeed()
 {
     EntityComponent* component = GetComponent00();
-    return component ? CharacterCompTurnRate(component) : 0.0f;
+    return component ? CharacterCompSpeed(component) : 0.0f;
 }
 
 // An empty hook of the game module run after the interact state was left

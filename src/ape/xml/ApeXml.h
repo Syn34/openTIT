@@ -210,7 +210,7 @@ public:
 
 private:
     void SetError(uint32_t code);
-    void FixupNode(uint32_t nodeOffset);
+    bool FixupNode(uint32_t nodeOffset, int depth);
 
     std::vector<uint8_t> m_image;
     char m_path[0x80] = {};

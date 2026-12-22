@@ -200,6 +200,8 @@ void WorldBroadPhase::Reinsert(WorldObject& object)
 // @func 0x0096D258 hkpWorldOperationUtil::updateEntityBV
 void WorldBroadPhase::Update(WorldObject& object) { Update({ &object }, { object.WorldBounds() }); }
 
+// @func 0x00944ED8 hkpSimulation::collideEntitiesBroadPhaseDiscrete
+// @func 0x0094B510 hkpContinuousSimulation::collideEntitiesBroadPhaseContinuous
 void WorldBroadPhase::Update(const std::vector<WorldObject*>& objects, const std::vector<ape::Aabb>& boxes)
 {
     const Locked lock(*m_tree);

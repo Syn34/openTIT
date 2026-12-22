@@ -13,10 +13,12 @@
 #include "ape/memory/ApeMem.h"
 #include "ape/sys/ApeIff.h"
 #include "ape/sys/ApeUtil.h"
+#include "platform/Platform.h"
 
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <set>
 #include <vector>
 
 namespace agl {
@@ -69,6 +71,14 @@ class AglMemoryBlock : public ape::iff::ApeLoadedData {
 public:
     explicit AglMemoryBlock(uint32_t bytes);
     ~AglMemoryBlock() override;
+
+    // PC: the block holds vertices and indices in the byte order of the file's platform;
+    // each piece is swapped when the first submesh takes it into use. Returns whether the
+    // piece at `offset` is taken for the first time.
+    bool TakePiece(uint32_t offset) { return m_taken.insert(offset).second; }
+
+private:
+    std::set<uint32_t> m_taken;
 };
 
 AglTextureBlock::AglTextureBlock(uint32_t bytes)
@@ -395,7 +405,7 @@ int IndexChunkHandler(ape::iff::IffReader* reader, void* arg)
     const uint32_t size = reader->GetChunkSize();
     reader->Read(target->indices, size);
     // Flag bit 1: the indices are stored with the other byte order.
-    if (reader->flags & ape::iff::kIffReader_Flag02) {
+    if (reader->flags & ape::iff::kIffReader_SwapArrays) {
         uint16_t* index = target->indices;
         for (uint32_t i = 0; i < uint32_t(target->triangleCount) * 3; ++i, ++index)
             *index = static_cast<uint16_t>((*index >> 8) | (*index << 8));
@@ -468,8 +478,10 @@ void SwapVertexData(AglSubMesh* mesh)
 {
     const AglVertexDecl* decl = mesh->vertexDecl;
     auto* base = static_cast<uint8_t*>(mesh->vertices.data);
-    if (!decl || !base)
+    if (!decl || !base || decl->stride == 0)
         return;
+    // Not more vertices than the buffer holds.
+    const uint32_t vertexCount = std::min<uint32_t>(mesh->vertexCount, mesh->vertices.size / decl->stride);
     for (uint32_t attribute : kSwappedAttributes) {
         const AglVertexStream* stream = FindVertexStream(decl->streams, attribute, 0);
         if (!stream)
@@ -477,11 +489,11 @@ void SwapVertexData(AglSubMesh* mesh)
         uint8_t* data = base + stream->offset;
         switch (static_cast<gpu::VertexAttribType>(stream->type)) {
         case gpu::VertexAttribType::Float:
-            SwapVertexWords(mesh->vertexCount, data, stream->size, decl->stride);
+            SwapVertexWords(vertexCount, data, stream->size, decl->stride);
             break;
         case gpu::VertexAttribType::Half:
         case gpu::VertexAttribType::ShortNorm:
-            for (uint32_t v = 0; v < mesh->vertexCount; ++v) {
+            for (uint32_t v = 0; v < vertexCount; ++v) {
                 uint8_t* vertex = data + v * decl->stride;
                 for (uint32_t c = 0; c < stream->size; ++c) {
                     uint16_t value;
@@ -508,7 +520,7 @@ int VertexDataChunkHandler(ape::iff::IffReader* reader, void* arg)
     mesh->AddVertexStream();
     MemBlockAlloc(&mesh->vertices, size, 0x80, gpu::MemoryLocation::Local, 2);
     reader->Read(mesh->vertices.data, size);
-    if (reader->flags & ape::iff::kIffReader_Flag02)
+    if (reader->flags & ape::iff::kIffReader_SwapArrays)
         SwapVertexData(mesh);
     return 1;
 }
@@ -620,17 +632,37 @@ const AglVertexDecl* FindOrCreateVertexDecl(const AglFileVertexElement* elements
 // Points the submesh at its vertex and index data inside the packed memory
 // block ("MBLK", loaded object slot 1) instead of buffers of its own.
 void AttachPackedBuffers(AglSubMesh* mesh, uint32_t vertexOffset, uint32_t vertexSize, uint32_t indexOffset,
-                         uint32_t indexSize, uint32_t stream1Size)
+                         uint32_t indexSize, uint32_t stream1Size, bool swapArrays)
 {
     auto* block = static_cast<AglMemoryBlock*>(ape::iff::GetLoadedObjectSlot(1));
     if (!block || vertexSize == 0)
         return;
+    auto inside = [block](uint32_t offset, uint32_t size) {
+        return offset <= block->size && size <= block->size - offset;
+    };
+    if (!block->data || !inside(vertexOffset, vertexSize) || !inside(indexOffset, indexSize)) {
+        plat::Log(plat::LogLevel::Warning,
+                  "Submesh outside the file's vertex block (vertices %u+%u, indices %u+%u of %u bytes)\n",
+                  (unsigned)vertexOffset, (unsigned)vertexSize, (unsigned)indexOffset, (unsigned)indexSize,
+                  (unsigned)block->size);
+        return;
+    }
     auto* base = static_cast<uint8_t*>(block->data);
     mesh->AddVertexStream();
     mesh->vertices.data = base + vertexOffset;
     mesh->vertices.size = vertexSize;
     mesh->vertices.location = gpu::MemoryLocation::Local;
     mesh->vertices.borrowed = true;
+    // NOTE: pieces are taken to be either the same or apart; the vertices of one piece all
+    // have the layout of the first submesh that uses it.
+    if (swapArrays && block->TakePiece(vertexOffset)) {
+        const auto ownCount = mesh->vertexCount;
+        if (mesh->vertexDecl && mesh->vertexDecl->stride != 0)
+            mesh->vertexCount = decltype(mesh->vertexCount)(
+                std::min<uint32_t>(vertexSize / mesh->vertexDecl->stride, 0xFFFF));
+        SwapVertexData(mesh);
+        mesh->vertexCount = ownCount;
+    }
     if (stream1Size != 0) {
         // NOTE: the console adds a second stream at the vertex data offset
         // (not the stream 1 offset) with the stream 1 size; the PC submesh
@@ -642,6 +674,11 @@ void AttachPackedBuffers(AglSubMesh* mesh, uint32_t vertexOffset, uint32_t verte
         mesh->indices.size = indexSize;
         mesh->indices.location = gpu::MemoryLocation::Local;
         mesh->indices.borrowed = true;
+        if (swapArrays && block->TakePiece(indexOffset)) {
+            auto* indices = reinterpret_cast<uint16_t*>(base + indexOffset);
+            for (uint32_t i = 0; i < indexSize / 2; ++i)
+                indices[i] = Swap16(indices[i]);
+        }
     }
 }
 
@@ -717,7 +754,8 @@ int SubMeshHeaderChunkHandler(ape::iff::IffReader* reader, void* arg)
     mesh->field_6C = visGroup;
     std::memcpy(mesh->boundCenter, boundSphere, sizeof(mesh->boundCenter));
     mesh->boundRadius = boundSphere[3];
-    AttachPackedBuffers(mesh, vertexPackOffset, vertexPackSize, indexPackOffset, indexPackSize, stream1PackSize);
+    AttachPackedBuffers(mesh, vertexPackOffset, vertexPackSize, indexPackOffset, indexPackSize, stream1PackSize,
+                        (reader->flags & ape::iff::kIffReader_SwapArrays) != 0);
     return 1;
 }
 
@@ -738,8 +776,8 @@ int SubMeshIndexChunkHandler(ape::iff::IffReader* reader, void* arg)
     mesh->field_3C = 1;
     MemBlockAlloc(&mesh->indices, count * 2, 0x80, gpu::MemoryLocation::Local, 2);
     auto* indices = static_cast<uint16_t*>(mesh->indices.data);
-    reader->Read(indices, count * 2);
-    if (reader->flags & ape::iff::kIffReader_Flag02) {
+    reader->Read(indices, std::min(count * 2, reader->GetChunkSize()));
+    if (reader->flags & ape::iff::kIffReader_SwapArrays) {
         for (uint32_t i = 0; i < count; ++i)
             indices[i] = Swap16(indices[i]);
     }
@@ -764,7 +802,7 @@ int SkinWeightChunkHandler(ape::iff::IffReader* reader, void* arg)
         };
         std::vector<WideInfluences> wide(vertexCount);
         reader->Read(wide.data(), size);
-        const bool swap = (reader->flags & ape::iff::kIffReader_Flag02) != 0;
+        const bool swap = (reader->flags & ape::iff::kIffReader_SwapArrays) != 0;
         for (uint32_t v = 0; v < vertexCount; ++v) {
             uint8_t* out = mesh->skinWeights + v * 8;
             for (int i = 0; i < 4; ++i) {

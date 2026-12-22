@@ -4,6 +4,7 @@
 #include "middleware/bink/BinkInternal.h"
 
 #include "ape/level/ApeGuiMovie.h"
+#include "ape/file/FileStream.h"
 #include "platform/Platform.h"
 
 #include <algorithm>
@@ -224,7 +225,7 @@ void SimulateReadDelay(Bink* bink, uint32_t bytes, uint32_t startMs) {
 
 // @func 0x007B9508 BinkFileOpen
 bool FileOpen(Bink* bink, const char* path) {
-    bink->file = plat::File::Open(path, plat::File::Mode::Read);
+    bink->file = ape::file::OpenGameFile(path);
     return bink->file != nullptr;
 }
 

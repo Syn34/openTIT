@@ -6,6 +6,8 @@
 #include "ape/core/ApeString.h"
 #include "ape/memory/ApeMemStack.h"
 #include "ape/memory/ApeTFreeList.h"
+#include "ape/sys/ApeIff.h"
+#include "platform/Platform.h"
 
 #include <cstring>
 #include <map>
@@ -20,7 +22,6 @@ uint32_t g_nextTextureId = 0;         // 0x01164CD0
 uint32_t g_nextTextureSerial = 0;     // 0x010DD594
 std::mutex g_textureLock;             // 0x010DDAF4
 AglTexture* g_defaultTextures[kAglTex_DefaultCount] = {};   // 0x010DDADC
-const uint8_t* g_packBuffer = nullptr;                      // 0x01164DEC
 
 using TextureAllocator = ape::ApeTListAllocator<AglTexture>;
 
@@ -133,6 +134,7 @@ AglTexture* AglTexture::Create()
 void AglTexture::Destroy(void* object)
 {
     std::lock_guard<std::mutex> lock(g_textureLock);
+    UnregisterTextureName(static_cast<AglTexture*>(object));
     TextureAllocator::GetAllocator().Delete(static_cast<AglTexture*>(object));
 }
 
@@ -214,8 +216,17 @@ void AglTextureBase::SetHeader(const AglTextureHeader& header)
 void AglTexture::ApplyHeader(const AglTextureHeader& header)
 {
     SetHeader(header);
-    if (g_packBuffer)
-        LoadGtf(g_packBuffer + header.packOffset, header.packSize, true);
+    // The image lies in the texture block ("TBLK") the file started with.
+    const auto* block = static_cast<const ape::iff::ApeLoadedData*>(ape::iff::GetLoadedObjectSlot(0));
+    if (!block || header.packSize == 0)
+        return;
+    if (!block->data || header.packOffset > block->size || header.packSize > block->size - header.packOffset) {
+        plat::Log(plat::LogLevel::Warning, "Texture '%s': image outside the file's texture block (%u+%u of %u bytes)\n",
+                  name, (unsigned)header.packOffset, (unsigned)header.packSize, (unsigned)block->size);
+        UseDefaultImage();
+        return;
+    }
+    LoadGtf(static_cast<const uint8_t*>(block->data) + header.packOffset, header.packSize, true);
 }
 
 // --- loading ----------------------------------------------------------------------
@@ -432,11 +443,6 @@ AglTexture* TextureCreateFromMemory(const void* data, uint32_t size, const char*
 AglTexture* GetDefaultTexture(int index)
 {
     return g_defaultTextures[index];
-}
-
-void SetTexturePackBuffer(const uint8_t* buffer)
-{
-    g_packBuffer = buffer;
 }
 
 // @func 0x0051DA1C CreateDefaultTextures

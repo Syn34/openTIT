@@ -404,6 +404,12 @@ AglTopology* AglTopology::Create()
 // @func 0x005261A0 AglTopology::Destroy
 void AglTopology::Destroy(void* object)
 {
+    {
+        std::lock_guard<std::mutex> guard(g_topologyLock);
+        const auto it = TopologyNames().find(static_cast<AglTopology*>(object)->hash);
+        if (it != TopologyNames().end() && it->second == object)
+            TopologyNames().erase(it);
+    }
     PoolDelete<AglTopology>(object, g_topologyLock);
 }
 

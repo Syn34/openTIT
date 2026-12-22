@@ -316,6 +316,10 @@ int SlyMain(int argc, char** argv)
         params.flags = 0;
         params.urgent = true;
         ape::file::MountDeviceArchive("Sly4.psarc", params);
+    } else {
+        plat::Log(plat::LogLevel::Error,
+                  "Sly4.psarc is not in '%s': set OPENTIT_DATA to the game's PS3_GAME/USRDIR folder\n",
+                  plat::GetDataRoot().c_str());
     }
     if (!PollSystemState())
         return 0;

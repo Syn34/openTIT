@@ -8,6 +8,7 @@
 #include "middleware/audio/MsRing.h"
 #include "middleware/audio/SndLog.h"
 #include "middleware/audio/SndSynth.h"
+#include "ape/file/FileStream.h"
 #include "platform/Platform.h"
 
 namespace snd::file {
@@ -35,7 +36,7 @@ plat::File* Lookup(int32_t fd) {
 }
 
 int32_t OpenImpl(const char* path) {
-    auto f = plat::File::Open(path, plat::File::Mode::Read);
+    auto f = ape::file::OpenGameFile(path);
     return f ? Register(std::move(f)) : -1;
 }
 }  // namespace

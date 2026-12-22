@@ -3,6 +3,7 @@
 
 #include "ape/core/ApeString.h"
 #include "ape/file/ApeFile.h"
+#include "platform/Platform.h"
 
 #include <cassert>
 #include <cstring>
@@ -640,8 +641,15 @@ XmlElement* XmlDocument::AllocHandle(uint8_t depth)
 // image for direct access: the console relocated offsets to pointers; on PC
 // the structural fields are converted from big-endian to native order and
 // offsets are kept relative to the image.
-void XmlDocument::FixupNode(uint32_t nodeOffset)
+// PC: returns false when a part of the element lies outside the image.
+bool XmlDocument::FixupNode(uint32_t nodeOffset, int depth)
 {
+    const uint64_t size = m_image.size();
+    auto inside = [size](uint64_t offset, uint64_t bytes) { return offset + bytes <= size; };
+    constexpr uint64_t kFixedPart = offsetof(XmlNodeData, typeWords);
+    if (depth >= kMaxDepth || !inside(nodeOffset, kFixedPart))
+        return false;
+
     uint8_t* base = m_image.data();
     XmlNodeData* node = reinterpret_cast<XmlNodeData*>(base + nodeOffset);
     SwapInPlace32(&node->nameHash);
@@ -653,6 +661,10 @@ void XmlDocument::FixupNode(uint32_t nodeOffset)
     SwapInPlace32(&node->attributesOffset);
 
     const uint32_t typeWordCount = (node->attributeCount + 7u) / 8u;
+    if (!inside(nodeOffset, kFixedPart + typeWordCount * 4ull) || node->textOffset >= size ||
+        node->nameOffset >= size || !inside(node->attributesOffset, node->attributeCount * 8ull) ||
+        !inside(node->childrenOffset, node->childCount * 4ull))
+        return false;
     for (uint32_t i = 0; i < typeWordCount; ++i)
         SwapInPlace32(&node->typeWords[i]);
 
@@ -661,33 +673,56 @@ void XmlDocument::FixupNode(uint32_t nodeOffset)
         for (uint32_t i = 0; i < node->attributeCount; ++i) {
             SwapInPlace32(&attrs[i].nameHash);
             SwapInPlace32(&attrs[i].valueOffset);
+            // The largest fixed value is three floats; a string only needs its hash (the
+            // image ends with a NUL).
+            const uint32_t type = (node->typeWords[i / 8] >> ((i & 7) * 4)) & 0xF;
+            const uint32_t bytes = type == kAttr_Vec3 ? 12 : type == kAttr_Vec2 ? 8 : 4;
+            if (!inside(attrs[i].valueOffset, bytes))
+                return false;
         }
+    } else {
+        node->attributeCount = 0;
     }
     if (node->childrenOffset) {
         uint32_t* children = reinterpret_cast<uint32_t*>(base + node->childrenOffset);
         for (uint32_t i = 0; i < node->childCount; ++i) {
             SwapInPlace32(&children[i]);
-            FixupNode(children[i]);
+            if (!FixupNode(children[i], depth + 1))
+                return false;
         }
+    } else {
+        node->childCount = 0;
     }
+    return true;
 }
 
 bool XmlDocument::LoadFromMemory(std::vector<uint8_t> image, const char* name)
 {
-    if (image.size() < kHeaderRootsOffset || std::memcmp(image.data(), "XMLB", 4) != 0)
+    auto fail = [name](const char* why) {
+        plat::Log(plat::LogLevel::Warning, "%s: %s\n", name ? name : "", why);
         return false;
+    };
+    if (image.size() < kHeaderRootsOffset || std::memcmp(image.data(), "XMLB", 4) != 0)
+        return fail("not a compiled XML file");
     StrCopyBounded(m_path, name ? name : "", sizeof(m_path));
     m_image = std::move(image);
+    m_image.push_back(0);   // ends a string that runs up to the end of a damaged file
 
     uint8_t* base = m_image.data();
     SwapInPlace16(base + kHeaderRootCountOffset);
     const uint16_t roots = RootCount();
-    for (uint32_t i = 0; i < roots; ++i) {
+    bool ok = kHeaderRootsOffset + roots * 4ull <= m_image.size();
+    for (uint32_t i = 0; ok && i < roots; ++i) {
         uint8_t* entry = base + kHeaderRootsOffset + i * 4;
         SwapInPlace32(entry);
         uint32_t offset;
         std::memcpy(&offset, entry, sizeof(offset));
-        FixupNode(offset);
+        ok = FixupNode(offset, 0);
+    }
+    if (!ok) {
+        m_image.clear();
+        m_valid = false;
+        return fail("damaged compiled XML file");
     }
     m_valid = true;
     return true;
@@ -701,13 +736,11 @@ bool XmlDocument::LoadFromStream(ape::file::File& file, const char* name)
         SetError(kXmlError_Empty);
         return false;
     }
-    // One extra byte keeps the image NUL-terminated like the original buffer.
-    std::vector<uint8_t> image((size_t)size + 1, 0);
+    std::vector<uint8_t> image((size_t)size, 0);
     if (file.Read(image.data(), (size_t)size) != (size_t)size) {
         SetError(kXmlError_ReadFailed);
         return false;
     }
-    image.resize((size_t)size);
     return LoadFromMemory(std::move(image), name);
 }
 

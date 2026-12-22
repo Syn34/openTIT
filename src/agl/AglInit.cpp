@@ -95,6 +95,8 @@ int ShadowEdgeChunkHandler(ape::iff::IffReader* reader, void* arg)
     delete static_cast<AglMeshEdgeSet*>(mesh->platformData);
     auto* set = new AglMeshEdgeSet;
     mesh->platformData = set;
+    // A segment takes 56 bytes at least.
+    count = std::min(count, reader->GetChunkRemaining() / 56);
     set->records.resize(count);
 
     const auto align16 = [](uint32_t size) { return (size + 15u) & ~15u; };
@@ -123,6 +125,7 @@ int ShadowEdgeChunkHandler(ape::iff::IffReader* reader, void* arg)
         record.sectionOffset[2] = size0 + size1;
         record.sectionOffset[3] = size0 + size1 + size2;
 
+        gpuSize = std::min(gpuSize, reader->GetChunkRemaining());
         if (gpuSize != 0) {
             record.gpuData.resize(gpuSize);
             reader->Read(record.gpuData.data(), gpuSize);

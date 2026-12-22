@@ -8,6 +8,8 @@
 #include "ape/memory/ApeMem.h"
 #include "ape/memory/ApeTFreeList.h"
 #include "ape/math/ApeMatrixOps.h"
+#include "ape/file/ApeFile.h"
+#include "platform/Platform.h"
 #include "ape/sys/ApeIff.h"
 #include "ape/world/ApeBase.h"
 #include "ape/world/ApeDefTypes.h"
@@ -373,6 +375,12 @@ int LoadSkeletonDefChunk(iff::IffReader* reader, void* arg)
     uint32_t numBones = 0;
     reader->ReadU8(&version);
     reader->ReadU32(&numBones);
+    // Part masks and skin matrices use 8-bit bone numbers; far more is a damaged file.
+    if (numBones > 0xFFFF / 4) {
+        plat::Log(plat::LogLevel::Warning, "%s: skeleton with %u bones refused\n", reader->file->GetName(),
+                  (unsigned)numBones);
+        return 0;
+    }
     *static_cast<ApeSkeletonDef**>(arg) = ApeSkeletonDef::Create(numBones);
     return 1;
 }
@@ -383,6 +391,8 @@ int LoadSkeletonDefChunk(iff::IffReader* reader, void* arg)
 int LoadSkeletonBonesChunk(iff::IffReader* reader, void* arg)
 {
     ApeSkeletonDef* def = *static_cast<ApeSkeletonDef**>(arg);
+    if (!def || !def->bones)
+        return 0;
     for (uint32_t i = 0; i < def->numBones; ++i) {
         uint32_t nameHash = 0, parentNameHash = 0;
         float xBasis[3] = {}, zBasis[3] = {}, position[3] = {};

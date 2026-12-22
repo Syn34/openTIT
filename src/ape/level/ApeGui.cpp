@@ -15,6 +15,7 @@
 #include "platform/Platform.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 
@@ -314,6 +315,23 @@ uint16_t ReadLE16(const uint8_t* p)
     return (uint16_t)(p[0] | (p[1] << 8));
 }
 
+// Whether `data` is a BMP file whose palette and pixels are all there (rows are read
+// without padding, see ReadBitmapPixel).
+bool IsReadableBitmap(const uint8_t* data, uint32_t size)
+{
+    if (size < 54 || data[0] != 'B' || data[1] != 'M')
+        return false;
+    const uint64_t pixels = ReadLE32(data + 10);
+    const uint64_t palette = 14 + uint64_t(ReadLE32(data + 14));
+    const int64_t width = int32_t(ReadLE32(data + 18));
+    const int64_t height = std::abs(int64_t(int32_t(ReadLE32(data + 22))));
+    const uint32_t bits = ReadLE16(data + 28);
+    if (width <= 0 || height > 0x10000 || width > 0x10000)
+        return false;
+    const uint64_t colors = bits <= 8 ? (1ull << bits) * 4 : 0;
+    return palette + colors <= size && pixels + (uint64_t(width * height) * bits + 7) / 8 <= size;
+}
+
 constexpr uint8_t kMarkerLevel = 0xF0;   // a channel at least this bright marks a pixel
 constexpr uint32_t kMaxGlyphs = 256;
 
@@ -347,7 +365,7 @@ uint16_t ApeGuiBitmapFont::Load()
     uint32_t fileSize = 0;
     auto* data = static_cast<const uint8_t*>(file::LoadFile(m_path, &fileSize));
     if (data) {
-        if (data[0] == 'B' && data[1] == 'M') {
+        if (IsReadableBitmap(data, fileSize)) {
             const uint8_t* pixels = data + ReadLE32(data + 10);
             const uint8_t* palette = data + 14 + ReadLE32(data + 14);
             const int32_t width = (int32_t)ReadLE32(data + 18);

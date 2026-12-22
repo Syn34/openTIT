@@ -37,6 +37,16 @@ char IdChar(uint32_t id, int i)
     return (char)((id >> (8 * i)) & 0xFF);
 }
 
+std::string PrintableId(uint32_t id)
+{
+    std::string text;
+    for (int i = 0; i < 4; ++i) {
+        const char c = IdChar(id, i);
+        text += c >= ' ' && c <= '~' ? c : '?';
+    }
+    return text;
+}
+
 } // namespace
 
 // @func 0x0055902C RegisterChunkHandler
@@ -62,7 +72,7 @@ const ChunkDesc* FindChunkHandler(uint32_t id)
     return it != registry.end() ? &it->second : nullptr;
 }
 
-bool g_iffReaderFlag = false;
+bool g_iffSwapArraysDefault = true;
 
 void SetUnknownChunkHandler(UnknownChunkHandler handler)
 {
@@ -90,7 +100,7 @@ bool IffReader::Open(file::File* newFile, uint8_t newFlags)
 {
     file = newFile;
     bytesRead = 0;
-    flags = (uint8_t)((newFlags & ~kIffReader_Flag02) | (g_iffReaderFlag ? kIffReader_Flag02 : 0));
+    flags = (uint8_t)((newFlags & ~kIffReader_SwapArrays) | (g_iffSwapArraysDefault ? kIffReader_SwapArrays : 0));
     return true;
 }
 
@@ -120,13 +130,28 @@ IffChunk* IffReader::PushChunk()
         return nullptr;
 
     const uint32_t start = (uint32_t)file->GetPosition();
-    if (stack->top < stack->capacity) {
-        IffChunk& chunk = stack->chunks[++stack->top];
-        chunk.id = LE32(header);
-        chunk.start = start;
-        chunk.size = LE32(header + 4) - 4;
+    const uint32_t id = LE32(header);
+    uint32_t size = LE32(header + 4) - 4;
+    // The console trusts the file. Here a chunk ends no later than the one it lies in (or
+    // the file), so a damaged size can neither run away nor go backwards.
+    const IffChunk* parent = CurrentChunk();
+    const uint32_t limit = parent ? parent->start + parent->size : (uint32_t)file->GetSize();
+    if (got != sizeof header || stack->top + 1 >= stack->capacity || start > limit) {
+        plat::Log(plat::LogLevel::Warning, "%s: damaged chunk structure at offset %u, the rest is skipped\n",
+                  file->GetName(), (unsigned)(start - got));
+        return nullptr;
     }
-    return CurrentChunk() ? &stack->chunks[stack->top] : nullptr;
+    if (size > limit - start) {
+        plat::Log(plat::LogLevel::Warning, "%s: chunk '%s' at offset %u says %u bytes, only %u are left\n",
+                  file->GetName(), PrintableId(id).c_str(), (unsigned)(start - got), (unsigned)size,
+                  (unsigned)(limit - start));
+        size = limit - start;
+    }
+    IffChunk& chunk = stack->chunks[++stack->top];
+    chunk.id = id;
+    chunk.start = start;
+    chunk.size = size;
+    return &chunk;
 }
 
 // @func 0x00569388 IffReader::ParseChunks
@@ -141,7 +166,7 @@ bool IffReader::ParseChunks(void* arg)
         if (!chunk)
             break;
 
-        if (const ChunkDesc* desc = FindChunkHandler(chunk->id)) {
+        if (const ChunkDesc* desc = FindChunkHandler(chunk->id); desc && desc->handler) {
             result = desc->handler(this, arg) != 0;
         } else if (s_unknownChunkHandler) {
             s_unknownChunkHandler(this, chunk->id);
@@ -255,7 +280,9 @@ uint32_t IffReader::GetChunkRemaining() const
     const IffChunk* chunk = CurrentChunk();
     if (!chunk)
         return 0;
-    return chunk->start + chunk->size - (uint32_t)file->GetPosition();
+    const uint32_t end = chunk->start + chunk->size;
+    const uint32_t position = (uint32_t)file->GetPosition();
+    return end > position ? end - position : 0;   // a handler may have read past a short chunk
 }
 
 // @func 0x00569638 ParseIncludedFile
@@ -328,7 +355,8 @@ void ClearLoadedObjectSlots()
 void AddLoadedObject(int slot, void* object)
 {
     s_objectSlots[slot] = object;
-    s_objectList->PushBack(object);
+    if (s_objectList)   // NOTE: null outside of a scene load, where the console would crash
+        s_objectList->PushBack(object);
 }
 
 void* GetLoadedObjectSlot(int slot)

@@ -3,6 +3,8 @@
 #include "ape/core/ApeString.h"
 #include "ape/math/ApeMatrixOps.h"
 #include "ape/memory/ApeMem.h"
+#include "ape/file/ApeFile.h"
+#include "platform/Platform.h"
 #include "ape/sys/ApeIff.h"
 #include "ape/world/ApeDef.h"
 #include "ape/world/ApeDefTypes.h"
@@ -101,6 +103,12 @@ int LoadLocatorChunk(iff::IffReader* reader, void* arg)
     reader->ReadRaw32(boneName);
 
     ApeLocatorSet* set = def->m_locators;
+    // The list header announced how many there are (the array's 16-byte header keeps it).
+    if (!set || set->count >= *reinterpret_cast<const uint32_t*>(reinterpret_cast<uint8_t*>(set->locators) - 4)) {
+        plat::Log(plat::LogLevel::Warning, "%s: more locators than announced, one is dropped\n",
+                  reader->file->GetName());
+        return 1;
+    }
     ApeLocator* locator = &set->locators[set->count++];
     locator->nameHash = nameHash;
     const Quat q = {quat[0], quat[1], quat[2], quat[3]};

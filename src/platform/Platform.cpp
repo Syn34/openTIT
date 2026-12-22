@@ -246,23 +246,110 @@ MemoryInfo GetMemoryInfo()
 // ---------------------------------------------------------------------------
 // Files
 // ---------------------------------------------------------------------------
+namespace {
+namespace fs = std::filesystem;
+
+// Looks `name` up in `directory` without regard to case; empty when absent.
+std::string FindNoCase(const std::string& directory, const std::string& name)
+{
+    auto lower = [](std::string text) {
+        for (char& c : text)
+            if (c >= 'A' && c <= 'Z')
+                c = char(c - 'A' + 'a');
+        return text;
+    };
+    const std::string wanted = lower(name);
+    std::error_code ec;
+    fs::directory_iterator it(directory.empty() ? "." : directory, ec);
+    for (const fs::directory_iterator end; !ec && it != end; it.increment(ec)) {
+        std::string candidate = it->path().filename().string();
+        if (lower(candidate) == wanted)
+            return candidate;
+    }
+    return std::string();
+}
+
+// The game spells file names with varying case (its archives and disc do not care). Where
+// the host's file system does, each component that is not there as written is replaced by
+// one that differs in case only; the rest of the path stays as asked for.
+std::string MatchPathCase(const std::string& root, const std::string& relative)
+{
+    std::error_code ec;
+    if (relative.empty() || fs::exists(root + relative, ec))
+        return root + relative;
+    std::string path = root;
+    size_t start = 0;
+    while (start < relative.size()) {
+        size_t end = relative.find('/', start);
+        if (end == std::string::npos)
+            end = relative.size();
+        std::string part = relative.substr(start, end - start);
+        if (!part.empty() && part != "." && part != ".." && !fs::exists(path + part, ec)) {
+            const std::string found = FindNoCase(path, part);
+            if (found.empty())
+                return path + relative.substr(start);   // a new or a missing file
+            part = found;
+        }
+        path += part;
+        if (end < relative.size())
+            path += '/';
+        start = end + 1;
+    }
+    return path;
+}
+
+std::string WithSlash(std::string path)
+{
+    if (!path.empty() && path.back() != '/' && path.back() != '\\')
+        path += '/';
+    return path;
+}
+
+// OPENTIT_DATA should name PS3_GAME/USRDIR; the folder of a whole disc or of PS3_GAME is
+// taken as well.
+std::string FindDataRoot()
+{
+    const char* env = std::getenv("OPENTIT_DATA");
+    const std::string given = WithSlash(env && *env ? env : ".");
+    std::error_code ec;
+    if (!fs::is_directory(given, ec)) {
+        Log(LogLevel::Error, "OPENTIT_DATA: '%s' is not a folder\n", given.c_str());
+        return given;
+    }
+    if (!fs::exists(MatchPathCase(given, "Sly4.psarc"), ec)) {
+        for (const char* below : { "USRDIR/", "PS3_GAME/USRDIR/" }) {
+            const std::string candidate = WithSlash(MatchPathCase(given, below));
+            if (fs::exists(MatchPathCase(candidate, "Sly4.psarc"), ec)) {
+                Log(LogLevel::Info, "Game files found in '%s'\n", candidate.c_str());
+                return candidate;
+            }
+        }
+    }
+    return given;
+}
+} // namespace
+
 const std::string& GetDataRoot()
 {
-    static const std::string root = [] {
-        const char* env = std::getenv("OPENTIT_DATA");
-        std::string r = env ? env : ".";
-        if (!r.empty() && r.back() != '/' && r.back() != '\\')
-            r += '/';
-        return r;
-    }();
+    static const std::string root = FindDataRoot();
     return root;
+}
+
+std::string StripDataRoot(std::string path)
+{
+    std::string root = GetDataRoot();
+    for (std::string* text : { &path, &root })
+        for (char& c : *text)
+            if (c == '\\')
+                c = '/';
+    if (root != "./" && path.compare(0, root.size(), root) == 0)
+        path.erase(0, root.size());
+    return path;
 }
 
 std::string ToHostPath(const char* gamePath)
 {
-    std::string p = gamePath ? gamePath : "";
-    for (char& c : p)
-        if (c == '\\') c = '/';
+    std::string p = StripDataRoot(gamePath ? gamePath : "");
     // Strip console mount points; everything lives under the data root.
     static const char* const kMounts[] = { "/app_home/", "/dev_bdvd/PS3_GAME/USRDIR/", "/dev_hdd0/game/" };
     for (const char* m : kMounts) {
@@ -271,7 +358,7 @@ std::string ToHostPath(const char* gamePath)
     }
     while (!p.empty() && p.front() == '/')
         p.erase(0, 1);
-    return GetDataRoot() + p;
+    return MatchPathCase(GetDataRoot(), p);
 }
 
 namespace {
@@ -314,6 +401,9 @@ std::unique_ptr<File> File::Open(const char* gamePath, Mode mode)
 {
     const std::string host = ToHostPath(gamePath);
     const char* fmode = mode == Mode::Read ? "rb" : mode == Mode::Write ? "wb" : "ab";
+    std::error_code ec;
+    if (std::filesystem::is_directory(host, ec))
+        return nullptr;   // fopen() accepts folders on some systems
     FILE* f = std::fopen(host.c_str(), fmode);
     if (!f)
         return nullptr;

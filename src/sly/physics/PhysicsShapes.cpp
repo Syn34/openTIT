@@ -1,5 +1,6 @@
 // openTIT - Shape tests of the PC physics world (see PhysicsWorld.h).
 #include "sly/physics/PhysicsWorld.h"
+#include "sly/physics/PhysicsClosestPoints.h"
 
 #include <algorithm>
 #include <cmath>
@@ -1271,7 +1272,9 @@ float Shape::BoundingRadius() const
     }
 }
 
-bool ShapesOverlap(const Shape& a, const ape::Matrix34& frameA, const Shape& b, const ape::Matrix34& frameB,
+namespace {
+
+bool OverlapOnAxes(const Shape& a, const ape::Matrix34& frameA, const Shape& b, const ape::Matrix34& frameB,
                    ape::Vec3* normal, float* depth)
 {
     if (a.kind == ShapeKind::Mesh || b.kind == ShapeKind::Mesh) {
@@ -1309,6 +1312,21 @@ bool ShapesOverlap(const Shape& a, const ape::Matrix34& frameA, const Shape& b, 
         return true;
     }
     return BoxBox(pa, pb, normal, depth);
+}
+
+} // namespace
+
+// The axes tried for a round rim are only a selection, so they may miss the one that parts a cylinder from the
+// other shape; the search for the closest points has the last word there.
+bool ShapesOverlap(const Shape& a, const ape::Matrix34& frameA, const Shape& b, const ape::Matrix34& frameB,
+                   ape::Vec3* normal, float* depth)
+{
+    if (!OverlapOnAxes(a, frameA, b, frameB, normal, depth))
+        return false;
+    if (a.kind != ShapeKind::Cylinder && b.kind != ShapeKind::Cylinder)
+        return true;
+    ClosestPoint nearest;
+    return FindClosestPoint(a, frameA, b, frameB, 0.0f, nearest);
 }
 
 ape::Vec3 ClosestPointOnShape(const Shape& shape, const ape::Matrix34& frame, const ape::Vec3& point)

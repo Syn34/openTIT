@@ -81,7 +81,9 @@ const Sfo& GetSfo()
         return s_sfo;
     s_sfo.loaded = true;
 
-    const std::filesystem::path root(plat::GetDataRoot());
+    // PARAM.SFO lies next to USRDIR. (The root ends with a slash: the first
+    // parent_path() only drops that.)
+    const std::filesystem::path root = std::filesystem::absolute(plat::GetDataRoot()).lexically_normal().parent_path();
     const std::filesystem::path candidates[] = { root.parent_path(), root };
     for (const std::filesystem::path& dir : candidates) {
         std::ifstream in(dir / "PARAM.SFO", std::ios::binary);
@@ -159,7 +161,7 @@ int32_t BootCheck(GameContentInfo& info)
 int32_t ContentPermit(char* contentInfoPath, char* usrdirPath)
 {
     const Sfo& sfo = GetSfo();
-    std::filesystem::path root(plat::GetDataRoot());
+    const std::filesystem::path root = std::filesystem::absolute(plat::GetDataRoot()).lexically_normal().parent_path();
     CopyString(contentInfoPath, 128, sfo.directory.empty() ? root.parent_path().string() : sfo.directory);
     CopyString(usrdirPath, 128, root.string());
     return kGameResult_Ok;

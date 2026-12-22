@@ -30,12 +30,39 @@ StringTable::StringTable(const char* path)
         if (file->Read(m_image.data(), size) != size)
             m_image.clear();
     }
+    if (!CheckImage()) {
+        plat::Log(plat::LogLevel::Warning, "%s: damaged string table\n", path);
+        m_image.clear();
+    }
     file->Close();
 }
 
 // @func 0x004F85F0 StringTable::~StringTable
 // @func 0x004F8644 StringTable::~StringTable (deleting)
 StringTable::~StringTable() = default;
+
+// Whether every offset lies inside the image; also ends the last string.
+bool StringTable::CheckImage()
+{
+    if (m_image.empty())
+        return false;
+    m_image.push_back(0);
+    const uint8_t* base = m_image.data();
+    const uint64_t size = m_image.size();
+    const uint64_t count = ReadBE32(base + offsetof(Header, count));
+    const uint64_t pairs = ReadBE32(base + offsetof(Header, pairsOffset));
+    const uint64_t offsets = ReadBE32(base + offsetof(Header, offsetsOffset));
+    const uint64_t text = ReadBE32(base + offsetof(Header, textOffset));
+    if (pairs + count * 8 > size || offsets > size || text > size)
+        return false;
+    for (uint64_t i = 0; i < count; ++i) {
+        const int32_t index = (int32_t)ReadBE32(base + pairs + i * 8 + 4);
+        if (index >= 0 && (offsets + index * 4ull + 4 > size ||
+                           text + ReadBE32(base + offsets + index * 4ull) >= size))
+            return false;
+    }
+    return true;
+}
 
 const char* StringTable::FindByHash(uint32_t idHash) const
 {

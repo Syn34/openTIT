@@ -3,7 +3,9 @@
 #include "sly/game/AudioSystem.h"
 
 #include "ape/core/ApeString.h"
+#include "ape/file/ApeFile.h"
 #include "ape/file/AsyncFile.h"
+#include "ape/file/FileStream.h"
 #include "ape/level/ApeLevelDef.h"
 #include "ape/memory/ApeAllocator.h"
 #include "ape/memory/ApeMem.h"
@@ -396,6 +398,12 @@ void FtdGroup::Fail(const char* fmt, ...)
 bool FtdGroup::IssueRead(uint32_t bytes, uint64_t offset)
 {
     readSize = bytes;
+    const uint64_t fileSize = handle && handle->stream ? handle->stream->Size() : 0;
+    if (offset > fileSize || bytes > fileSize - offset) {
+        Fail("%s is damaged: %u bytes at %llu lie outside its %llu bytes", Path(), (unsigned)bytes,
+             (unsigned long long)offset, (unsigned long long)fileSize);
+        return false;
+    }
     if (bufferCapacity < bytes) {
         if (buffer) {
             ape::MemFree(buffer);
@@ -713,14 +721,24 @@ static void ReadStreamGroups(ape::iff::IffReader* reader)
     uint32_t version = 0;
     reader->ReadU32(&version);
     reader->ReadU32(&s_streaming.groupCount);
-    for (uint32_t g = 0; g < s_streaming.groupCount; ++g) {
+    auto readName = [reader](std::string& out) {
+        uint32_t size = 0;
+        reader->ReadU32(&size);
+        std::string text(std::min(size, reader->GetChunkRemaining()), '\0');
+        reader->Read(text.data(), uint32_t(text.size()));
+        out = text.c_str();
+    };
+    const uint32_t groupCount = s_streaming.groupCount;
+    for (uint32_t g = 0; g < groupCount; ++g) {
+        if (reader->GetChunkRemaining() == 0) {
+            plat::Log(plat::LogLevel::Warning, "%s: the stream table ends after %u of %u groups\n",
+                      reader->file->GetName(), (unsigned)g, (unsigned)groupCount);
+            s_streaming.groupCount = g;
+            break;
+        }
         FtdGroup* group = new FtdGroup();
         if (version == 2) {
-            uint32_t nameSize = 0;
-            reader->ReadU32(&nameSize);
-            std::string name(nameSize, '\0');
-            reader->Read(name.data(), nameSize);
-            group->name = name.c_str();
+            readName(group->name);
             group->flags |= StreamGroup::kGroup_Named;
             group->id = ape::HashNameNoCase(group->name.c_str());
         } else if (version == 1) {
@@ -730,19 +748,17 @@ static void ReadStreamGroups(ape::iff::IffReader* reader)
         reader->ReadU32(&group->type);
         uint32_t fileCount = 0;
         reader->ReadU32(&fileCount);
+        fileCount = std::min(fileCount, reader->GetChunkRemaining() / 12);   // 12 bytes at least each
         group->files.reserve(fileCount);
         for (uint32_t f = 0; f < fileCount; ++f) {
-            uint32_t fileId = 0, fileType = 0, nameSize = 0;
+            uint32_t fileId = 0, fileType = 0;
             reader->ReadU32(&fileId);
             reader->ReadU32(&fileType);
             StreamFileFactory factory = *s_streaming.factories.Find(fileType);
             StreamFile* file = factory ? factory() : new StreamPackedFile(group);
             file->id = fileId;
             file->type = fileType;
-            reader->ReadU32(&nameSize);
-            std::string name(nameSize, '\0');
-            reader->Read(name.data(), nameSize);
-            file->name = name.c_str();
+            readName(file->name);
             file->onLoaded = *s_streaming.onLoaded.Find(fileType);
             file->onUnloaded = *s_streaming.onUnloaded.Find(fileType);
             group->files.push_back(file);

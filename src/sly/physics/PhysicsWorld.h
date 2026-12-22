@@ -702,7 +702,8 @@ public:
     std::vector<std::pair<const Body*, const Body*>> IslandEdges() const;
 
     // hkpWorld::addEntity / removeEntity, addPhantom / removePhantom.
-    void Add(WorldObject* object);
+    // With `activate` false a body goes in asleep.
+    void Add(WorldObject* object, bool activate = true);
     void Remove(WorldObject* object);
     void AddAction(Action* action);       // the world takes ownership
     void RemoveAction(Action* action);
@@ -878,6 +879,8 @@ private:
     // Reports a contact (`contact` names its bodies, normal, distance and place) to the listeners and the solver
     // hooks. False when it is not to be answered; else `solver` gets the points as the hooks left them.
     bool BeginContact(ContactPointEvent& contact, TouchingPairs& touching, SolverContact& solver);
+    // The contacts at the end of the step: reports and answers them, and notices those that are over.
+    void Collide(const std::vector<Body*>& bodies, TouchingPairs& touching);
     // The broad-phase boxes of the bodies the step moved.
     void UpdateMovedBounds();
     // Joins the islands of two bodies that act on each other from now on; put off while the world is locked.

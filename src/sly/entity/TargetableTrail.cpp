@@ -1228,7 +1228,7 @@ void TargetableA::ProcessTouched(float /*dt*/)
 
         if (target->field_29E) {
             target->Damage(target->maxHealth, this, 0);
-        } else if (target->GetRigidBody() && target->GetTurnRate() > 0.0f) {
+        } else if (target->GetRigidBody() && target->GetSpeed() > 0.0f) {
             ape::Vec3 away = {target->transform.translation.x - transform.translation.x,
                               target->transform.translation.y - transform.translation.y,
                               target->transform.translation.z - transform.translation.z, 0.0f};

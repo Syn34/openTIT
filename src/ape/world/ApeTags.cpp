@@ -5,7 +5,9 @@
 #include "ape/memory/ApeMemStack.h"
 #include "ape/sys/ApeIff.h"
 #include "ape/world/ApeBase.h"
+#include "platform/Platform.h"
 
+#include <algorithm>
 #include <cstring>
 #include <memory>
 #include <vector>
@@ -153,6 +155,61 @@ void AssignTagBlock(ApeTagBlock*& slot, ApeTagBlock* value)
         old->Release();
 }
 
+namespace {
+
+uint16_t Swapped16(uint16_t v)
+{
+    return uint16_t((v >> 8) | (v << 8));
+}
+
+uint32_t Swapped32(uint32_t v)
+{
+    return (v >> 24) | ((v >> 8) & 0xFF00u) | ((v << 8) & 0xFF0000u) | (v << 24);
+}
+
+void SwapWords(uint8_t* at, uint32_t bytes)
+{
+    for (uint32_t i = 0; i + 4 <= bytes; i += 4) {
+        uint32_t word;
+        std::memcpy(&word, at + i, 4);
+        word = Swapped32(word);
+        std::memcpy(at + i, &word, 4);
+    }
+}
+
+// Checks that the parts of a packed table lie inside its `size` bytes and brings them to
+// the host's byte order. (The console uses the table as it is stored, in its own order;
+// every value is one 32-bit word, see TagValueSize.) An inconsistent table is emptied.
+void PreparePackedTable(ApeTagHeader& header, uint8_t* packed, uint32_t size, bool swap)
+{
+    const uint32_t count = header.count;
+    if (header.keysOffset + count * 4 > size || header.valueOffsetsOffset + count * 2 > size ||
+        header.valuesOffset > size) {
+        plat::Log(plat::LogLevel::Warning, "TAG2 chunk: damaged tag table %08x dropped (%u entries, %u bytes)\n",
+                  (unsigned)header.id, (unsigned)count, (unsigned)size);
+        header.count = header.keysOffset = header.valueOffsetsOffset = header.valuesOffset = 0;
+        return;
+    }
+    if (swap) {
+        SwapWords(packed + header.keysOffset, count * 4);
+        SwapWords(packed + header.valuesOffset, size - header.valuesOffset);
+    }
+    uint32_t usable = count;
+    for (uint32_t i = 0; i < count; ++i) {
+        uint16_t offset;
+        std::memcpy(&offset, packed + header.valueOffsetsOffset + i * 2, 2);
+        if (swap) {
+            offset = Swapped16(offset);
+            std::memcpy(packed + header.valueOffsetsOffset + i * 2, &offset, 2);
+        }
+        if (header.valuesOffset + offset + 4u > size)
+            usable = std::min(usable, i);
+    }
+    header.count = uint16_t(usable);
+}
+
+} // namespace
+
 // A version byte, the table header, then the packed table filling the rest of
 // the chunk. The table is appended to the object's tag block (created on
 // first use).
@@ -164,21 +221,24 @@ int Tag2ChunkHandler(iff::IffReader* reader, void* arg)
     uint8_t version = 0;
     reader->Read(&version, 1);
     ApeTagHeader header;
-    reader->Read(&header.id, 4);
-    reader->Read(&header.field_04, 4);
-    reader->Read(&header.count, 2);
-    reader->Read(&header.keysOffset, 2);
-    reader->Read(&header.valueOffsetsOffset, 2);
-    reader->Read(&header.valuesOffset, 2);
-    reader->Read(&header.field_10, 2);
-    reader->Read(&header.field_12, 2);
-    reader->Read(&header.field_14, 4);
-    reader->Read(&header.field_18, 4);
+    reader->ReadU32(&header.id);
+    reader->ReadU32(&header.field_04);
+    reader->ReadU16(&header.count);
+    reader->ReadU16(&header.keysOffset);
+    reader->ReadU16(&header.valueOffsetsOffset);
+    reader->ReadU16(&header.valuesOffset);
+    reader->ReadU16(&header.field_10);
+    reader->ReadU16(&header.field_12);
+    reader->ReadU32(&header.field_14);
+    reader->ReadU32(&header.field_18);
 
     const uint32_t packedSize = reader->GetChunkRemaining();
     ApeMemStack* stack = GetMemStack();
     void* packed = stack->Alloc(packedSize);
+    std::memset(packed, 0, packedSize);
     reader->Read(packed, packedSize);
+    PreparePackedTable(header, static_cast<uint8_t*>(packed), packedSize,
+                       (reader->flags & iff::kIffReader_SwapArrays) != 0);
 
     auto* tagData = new ApeTagData();
     tagData->Init(header, packed, packedSize);
@@ -198,16 +258,17 @@ int Tag2ChunkHandler(iff::IffReader* reader, void* arg)
 namespace {
 
 // The older 'ATAG' chunk holds several tables in one directory form
-// (little-endian words):
+// (words in the byte order of the file's platform):
 //   [table count] [per table: id, offset of the table]
 //   table: [entry count] [per entry: key, offset of the value, type]
 // and the values of each table after its entries, running up to the next
 // table's first value (the last table's up to the end of the chunk).
 class AtagChunk {
 public:
-    explicit AtagChunk(std::vector<uint8_t> bytes) : m_bytes(std::move(bytes)) {}
+    AtagChunk(std::vector<uint8_t> bytes, bool bigEndian) : m_bytes(std::move(bytes)), m_bigEndian(bigEndian) {}
 
-    uint32_t TableCount() const { return Word(0); }
+    bool BigEndian() const { return m_bigEndian; }
+    uint32_t TableCount() const { return std::min<uint32_t>(Word(0), uint32_t(m_bytes.size() / 8)); }
     uint32_t TableId(uint32_t table) const { return Word(4 + table * 8); }
     uint32_t EntryCount(uint32_t table) const { return Word(TableOffset(table)); }
     uint32_t Key(uint32_t table, uint32_t entry) const { return Word(EntryAt(table, entry)); }
@@ -222,6 +283,8 @@ public:
             return nullptr;
         const uint32_t first = ValueOffset(table, 0);
         const uint32_t end = table + 1 == TableCount() ? uint32_t(m_bytes.size()) : ValueOffset(table + 1, 0);
+        if (first > end || end > m_bytes.size())
+            return nullptr;   // damaged
         size = end - first;
         return m_bytes.data() + first;
     }
@@ -231,13 +294,17 @@ private:
     uint32_t EntryAt(uint32_t table, uint32_t entry) const { return TableOffset(table) + 4 + entry * 12; }
     uint32_t Word(uint32_t at) const
     {
-        if (at + 4 > m_bytes.size())
+        if (at + 4 > m_bytes.size() || at + 4 < at)
             return 0;
+        if (m_bigEndian)
+            return (uint32_t(m_bytes[at]) << 24) | (uint32_t(m_bytes[at + 1]) << 16) |
+                   (uint32_t(m_bytes[at + 2]) << 8) | uint32_t(m_bytes[at + 3]);
         return uint32_t(m_bytes[at]) | (uint32_t(m_bytes[at + 1]) << 8) | (uint32_t(m_bytes[at + 2]) << 16) |
                (uint32_t(m_bytes[at + 3]) << 24);
     }
 
     std::vector<uint8_t> m_bytes;
+    bool m_bigEndian;
 };
 
 // Packs one table of an 'ATAG' chunk the way TAG2 tables are stored: keys,
@@ -247,9 +314,10 @@ private:
 void PackAtagTable(const AtagChunk& chunk, uint32_t table, ApeTagHeader& header, uint32_t& packedSize,
                    void*& packed)
 {
-    const uint32_t count = chunk.EntryCount(table);
     uint32_t valuesSize = 0;
     const uint8_t* values = chunk.Values(table, valuesSize);
+    // The console packs through fixed buffers of 256 entries.
+    const uint32_t count = values ? std::min<uint32_t>(chunk.EntryCount(table), 256) : 0;
     std::vector<uint32_t> keys(count);
     std::vector<uint16_t> offsets(count);
     const uint32_t firstValue = count ? chunk.ValueOffset(table, 0) : 0;
@@ -277,6 +345,9 @@ void PackAtagTable(const AtagChunk& chunk, uint32_t table, ApeTagHeader& header,
     std::memcpy(bytes + header.valueOffsetsOffset, offsets.data(), count * 2);
     if (valuesSize)
         std::memcpy(bytes + header.valuesOffset, values, valuesSize);
+    PreparePackedTable(header, bytes, packedSize, false);
+    if (chunk.BigEndian())
+        SwapWords(bytes + header.valuesOffset, valuesSize);
     packed = bytes;
 }
 
@@ -290,7 +361,7 @@ int AtagChunkHandler(iff::IffReader* reader, void* arg)
     auto* object = static_cast<ApeBase*>(arg);
     std::vector<uint8_t> bytes(reader->GetChunkRemaining());
     reader->Read(bytes.data(), uint32_t(bytes.size()));
-    const AtagChunk chunk(std::move(bytes));
+    const AtagChunk chunk(std::move(bytes), (reader->flags & iff::kIffReader_SwapArrays) != 0);
 
     for (uint32_t table = chunk.TableCount(); table-- > 0;) {
         ApeTagHeader header;

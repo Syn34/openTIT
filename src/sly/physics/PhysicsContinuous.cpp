@@ -219,8 +219,6 @@ ape::Aabb ContinuousSimulation::SweptBox(const Way& way, float from, float to)
     return box;
 }
 
-// @func 0x0094B510 hkpContinuousSimulation::collideEntitiesBroadPhaseContinuous (the boxes; the broad phase
-// itself is World::UpdateMovedBounds)
 void ContinuousSimulation::SweptBounds(std::vector<WorldObject*>& bodies, std::vector<ape::Aabb>& boxes) const
 {
     for (const Way& way : m_ways) {
@@ -235,6 +233,7 @@ void ContinuousSimulation::SweptBounds(std::vector<WorldObject*>& bodies, std::v
 
 // NOTE: the console's collision agents look for impacts while they work out the contacts; here a pair is only
 // looked at when it moves far enough for one.
+// @func 0x0094CCD8 hkpContinuousSimulation::processAgentCollideContinuous (NOTE: name from its role)
 void ContinuousSimulation::CollidePair(Body& a, Body& b, float from)
 {
     const auto cannotImpact = [](const Body& body) {

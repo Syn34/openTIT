@@ -505,10 +505,9 @@ public:
     // Slot 35 (+0x8C): linear velocity (none by default).
     // @func 0x007436E0 Entity::GetVelocity
     virtual ape::Vec3 GetVelocity() { return {0.0f, 0.0f, 0.0f, 0.0f}; }
-    // Slot 38: turn rate of the physics body (characters). NOTE: name from
-    // the character component field it returns.
-    // @func 0x00743710 Entity::GetTurnRate
-    virtual float GetTurnRate() { return 0.0f; }
+    // Slot 38: length of the velocity (characters; 0 by default).
+    // @func 0x00743710 Entity::GetSpeed
+    virtual float GetSpeed() { return 0.0f; }
     // @func 0x00737394 Entity::Slot41
     virtual int Slot41() { return 0; }
     // @func 0x0073739C Entity::Slot42

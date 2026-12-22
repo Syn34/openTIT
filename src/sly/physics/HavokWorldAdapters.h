@@ -3,8 +3,7 @@
 // On the console the game adds and removes Havok entities, phantoms, actions and
 // constraints through hkpWorld, which defers the operation while the world is locked
 // (critical-operation queue) and keeps the simulation islands and broadphase in step.
-// The PC world has no deferred queue and no islands: each call maps onto the
-// corresponding World operation directly.
+// Each call maps onto the corresponding World operation.
 #pragma once
 
 #include "sly/physics/PhysicsResources.h"

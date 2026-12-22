@@ -37,15 +37,20 @@ int FormChunkHandler(iff::IffReader* reader, void* arg)
     return reader->ParseChunks(arg) ? 1 : 0;
 }
 
-// "PLAT": three platform bytes; marks the file as written for this platform.
+// "PLAT": the platform the file was written for. Platform 0 keeps its arrays
+// little-endian, the others (the PS3) big-endian.
 // @func 0x007A50D4 PlatformChunkHandler
 int PlatformChunkHandler(iff::IffReader* reader, void*)
 {
-    uint8_t version = 0, platform = 0, variant = 0;
+    uint8_t version = 1, platform = 0, variant = 0;
     reader->ReadU8(&version);
     reader->ReadU8(&platform);
-    reader->ReadU8(&variant);
-    reader->flags |= iff::kIffReader_Flag02;
+    if (version >= 1)
+        reader->ReadU8(&variant);
+    if (platform != 0)
+        reader->flags |= iff::kIffReader_SwapArrays;
+    else
+        reader->flags = uint8_t(reader->flags & ~iff::kIffReader_SwapArrays);
     return 1;
 }
 
@@ -113,7 +118,7 @@ bool CoreSystemInit()
     iff::RegisterChunkHandler(kProfileEndChunk, ProfileEndChunkHandler, 0, nullptr, kRootChunkFlags);
     iff::RegisterChunkHandler(kProfileNameChunk, ProfileNameChunkHandler, 0, nullptr, kRootChunkFlags);
     iff::SetUnknownChunkHandler(nullptr);
-    iff::g_iffReaderFlag = false;
+    iff::g_iffSwapArraysDefault = true;   // off on the console, see ApeIff.h
 
     return world::InitTagSystem();
 }

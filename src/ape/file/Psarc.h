@@ -267,8 +267,10 @@ private:
     std::unique_ptr<plat::File> m_file;
     std::mutex m_fileLock;            // m_file is shared by all entry streams
     std::string m_path;
+    static constexpr uint32_t kNoBlocks = 0xFFFFFFFF;   // Entry::firstBlock of a stored entry
     uint32_t m_blockSize = 0;
     uint32_t m_flags = 0;
+    bool m_compressed = true;
     std::vector<Entry> m_entries;
     std::vector<uint32_t> m_blockSizes;
     std::vector<uint64_t> m_blockStart; // running sum of stored block sizes

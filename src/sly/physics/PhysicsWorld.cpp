@@ -953,6 +953,11 @@ hk::InitCollisionQualityInfo QualitySettings(const hk::WorldCinfo& info)
 
 } // namespace
 
+// NOTE: the console's world also makes a fixed body for constraints to the world itself (here those name no
+// body), its operation queue and constraint managers (members here), its maintenance manager (times here count
+// from the start of each step) and a border around the broad phase, which has no limits here. It takes the
+// filters from the description; the port's world filters by its layer table and pair filter.
+// @func 0x00933DF8 hkpWorld::hkpWorld
 World::World(const hk::WorldCinfo& info)
     : m_cinfo(std::make_unique<hk::WorldCinfo>(info)),
       m_solverInfo(std::make_unique<hk::SolverInfo>(info)),
@@ -999,7 +1004,7 @@ std::vector<std::pair<const Body*, const Body*>> World::IslandEdges() const
     return edges;
 }
 
-void World::Add(WorldObject* object)
+void World::Add(WorldObject* object, bool activate)
 {
     if (!object || object->m_world)
         return;
@@ -1009,7 +1014,9 @@ void World::Add(WorldObject* object)
         m_bodies.push_back(body);
         body->uid = ++m_lastEntityUid;
         body->Activate();
-        IslandsOf(*this).AddEntityToIsland(body, true);
+        if (body->IsDynamic())
+            body->m_active = activate;
+        IslandsOf(*this).AddEntityToIsland(body, activate);
     } else {
         m_phantoms.push_back(object->AsPhantom());
     }
@@ -1390,44 +1397,13 @@ void World::Integrate(float dt)
     }
 }
 
-void World::UpdateMovedBounds()
+// `touching` has the pairs that met during the step already.
+// NOTE: the console's collision agents go island by island. Its check for torn constraints and its world
+// listeners, which the game has none of, are left out.
+// @func 0x00945718 hkpSimulation::collide
+// @func 0x00946460 hkpSimulation::collideInternal (NOTE: name from its place in the interface)
+void World::Collide(const std::vector<Body*>& bodies, TouchingPairs& touching)
 {
-    std::vector<WorldObject*> moved;
-    std::vector<ape::Aabb> boxes;
-    m_continuous->SweptBounds(moved, boxes);
-    m_broadPhase->Update(moved, boxes);
-}
-
-// The step with worker threads: this thread takes part in the jobs and finishes the step
-// once they are done.
-// @func 0x0092F0C8 hkpWorld::stepMultithreaded
-void World::Step(float dt)
-{
-    if (dt <= 0.0f)
-        return;
-    if (m_memoryWatchDog) {
-        hk::WorldMemoryUtil::checkHeapBeforeStep(*this, *m_memoryWatchDog);
-        hk::WorldMemoryUtil::watchSolverMemory(*this, *m_memoryWatchDog);
-    }
-    m_stepping = true;
-
-    Integrate(dt);
-
-    // Constraints pull their pivots together before the contacts push.
-    if (m_constraintMethod == ConstraintMethod::Direct)
-        for (Constraint* constraint : m_constraints)
-            constraint->Solve(dt);
-
-    // Referenced copies: listeners may take bodies out of the world.
-    std::vector<Body*> bodies = m_bodies;
-    for (Body* body : bodies)
-        body->AddReference();
-    m_broadPhase->Optimize(dt);
-    UpdateMovedBounds();
-    TouchingPairs touching;
-    m_continuous->AdvanceTime(touching);
-    m_continuous->EndStep();
-
     // Contacts: every dynamic body against every other body it may touch. Being pushed can bring a body
     // near further ones, which then come up later in the walk.
     for (Body* a : bodies) {
@@ -1458,13 +1434,53 @@ void World::Step(float dt)
                                       return pair.first->m_world != this || pair.second->m_world != this;
                                   }),
                    touching.end());
-    for (Body* body : bodies)
-        body->RemoveReference();
     m_touching = std::move(touching);
     EndContacts([this](const ContactPointEvent& e) {
         const std::pair<const Body*, const Body*> pair(e.bodies[0], e.bodies[1]);
         return std::find(m_touching.begin(), m_touching.end(), pair) == m_touching.end();
     });
+}
+
+void World::UpdateMovedBounds()
+{
+    std::vector<WorldObject*> moved;
+    std::vector<ape::Aabb> boxes;
+    m_continuous->SweptBounds(moved, boxes);
+    m_broadPhase->Update(moved, boxes);
+}
+
+// The step with worker threads: this thread takes part in the jobs and finishes the step
+// once they are done.
+// @func 0x0092F0C8 hkpWorld::stepMultithreaded
+void World::Step(float dt)
+{
+    if (dt <= 0.0f)
+        return;
+    if (m_memoryWatchDog) {
+        hk::WorldMemoryUtil::checkHeapBeforeStep(*this, *m_memoryWatchDog);
+        hk::WorldMemoryUtil::watchSolverMemory(*this, *m_memoryWatchDog);
+    }
+    m_stepping = true;
+
+    Integrate(dt);
+
+    // Constraints pull their pivots together before the contacts push.
+    if (m_constraintMethod == ConstraintMethod::Direct)
+        for (Constraint* constraint : m_constraints)
+            constraint->Solve(dt);
+
+    // Referenced copies: listeners may take bodies out of the world.
+    const std::vector<Body*> bodies = m_bodies;
+    for (Body* body : bodies)
+        body->AddReference();
+    m_broadPhase->Optimize(dt);
+    UpdateMovedBounds();
+    TouchingPairs touching;
+    m_continuous->AdvanceTime(touching);
+    m_continuous->EndStep();
+    Collide(bodies, touching);
+    for (Body* body : bodies)
+        body->RemoveReference();
 
     UpdateSleeping(dt);
 

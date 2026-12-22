@@ -43,7 +43,12 @@ struct IffChunkStack {
 };
 
 enum IffReaderFlags : uint8_t {
-    kIffReader_Flag02 = 0x02,    // copied from g_iffReaderFlag; NOTE: meaning unknown
+    // Arrays a chunk stores in the byte order of its platform (indices, vertices, tag
+    // tables, ...) must be swapped after a raw read. The typed reads (ReadU32, ...) never
+    // need it: those fields are little-endian in every file. The "PLAT" chunk at the top
+    // of a file decides. NOTE: the console sets this for little-endian files; the port
+    // runs on little-endian machines, so here it marks the big-endian (PS3) ones.
+    kIffReader_SwapArrays = 0x02,
 };
 
 struct IffReader {
@@ -92,8 +97,9 @@ using ChunkHandler = int (*)(IffReader* reader, void* arg);
 // Called for chunk ids without a handler; parsing stops after it (0x00F8870C).
 using UnknownChunkHandler = void (*)(IffReader* reader, uint32_t id);
 void SetUnknownChunkHandler(UnknownChunkHandler handler);
-// Default for IffReader::flags bit 1 (0x01164E4C).
-extern bool g_iffReaderFlag;
+// Default of kIffReader_SwapArrays for files without a "PLAT" chunk (0x01164E4C):
+// the console takes them to be in its own byte order.
+extern bool g_iffSwapArraysDefault;
 
 // Handler of an "include" chunk: the payload names another file, relative to
 // the directory of the current one, which is parsed with a fresh reader.
