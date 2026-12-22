@@ -58,14 +58,14 @@ public:
     // --- objects (BroadPhaseObjects) ---
     void addObject(TypedBroadPhaseHandle* object, const Aabb& aabb, Pairs& newPairs);
     // The box in the broad phase's 32-bit integer space.
-    void addObject(TypedBroadPhaseHandle* object, const BoundingVolumeData& aabb, Pairs& newPairs);
+    void addObject(TypedBroadPhaseHandle* object, const AabbUint32& aabb, Pairs& newPairs);
     void addObjects(TypedBroadPhaseHandle* const* objects, const Aabb* aabbs, int numObjects,
                     Pairs& newPairs) override;
     void removeObject(TypedBroadPhaseHandle* object, Pairs& delPairs);
     void removeObjects(TypedBroadPhaseHandle* const* objects, int numObjects, Pairs& delPairs) override;
     void updateAabbs(TypedBroadPhaseHandle* const* objects, const Aabb* aabbs, int numObjects, Pairs& newPairs,
                      Pairs& delPairs) override;
-    void updateAabbs(TypedBroadPhaseHandle* const* objects, const BoundingVolumeData* aabbs, int numObjects,
+    void updateAabbs(TypedBroadPhaseHandle* const* objects, const AabbUint32* aabbs, int numObjects,
                      Pairs& newPairs, Pairs& delPairs);
     void reQuerySingleObject(const TypedBroadPhaseHandle& object, Pairs& pairs) const override;
     // Pairs every object the box touches with a null first handle.
@@ -189,7 +189,7 @@ private:
     // The leaf's node has moved to table entry `id`.
     void renumber(std::uint32_t id);
     Aabb storedAabb(const Leaf& leaf) const;
-    Aabb fromInteger(const BoundingVolumeData& aabb) const;
+    Aabb fromInteger(const AabbUint32& aabb) const;
     // Calls visit(handle) for every object under `aabb` in the trees that take part in
     // pair finding (user objects only when asked for).
     template <class Visit>

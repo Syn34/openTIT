@@ -44,7 +44,7 @@ void report(const ConstraintInstanceImpl& constraint, FireWorld fireWorld, FireE
 
 // @func 0x0097B548 hkpCollisionCallbackUtil::constraintAddedCallback
 // @func 0x0097B540 hkpCollisionCallbackUtil::constraintAddedCallback (listener-base thunk)
-void CollisionCallbackUtil::constraintAddedCallback(ConstraintInstanceImpl* constraint)
+void CollisionEventReporter::constraintAddedCallback(ConstraintInstanceImpl* constraint)
 {
     report(
         *constraint, [](WorldListenerLists& w, const CollisionEvent& e) { WorldCallbackUtil::fireCollisionAdded(w, e); },
@@ -56,7 +56,7 @@ void CollisionCallbackUtil::constraintAddedCallback(ConstraintInstanceImpl* cons
 
 // @func 0x0097B6A0 hkpCollisionCallbackUtil::constraintRemovedCallback
 // @func 0x0097B698 hkpCollisionCallbackUtil::constraintRemovedCallback (listener-base thunk)
-void CollisionCallbackUtil::constraintRemovedCallback(ConstraintInstanceImpl* constraint)
+void CollisionEventReporter::constraintRemovedCallback(ConstraintInstanceImpl* constraint)
 {
     report(
         *constraint,

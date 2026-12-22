@@ -21,7 +21,8 @@ namespace snd::driver {
 class OutputRing {
 public:
     virtual ~OutputRing() = default;
-    // Monotonic play position of the main / secondary ring, in hardware units.
+    // Hardware block being played of the main / secondary ring; wraps at the
+    // ring's size (cellAudio's read index).
     virtual uint64_t ReadPosition() = 0;
     virtual uint64_t SecondaryReadPosition() { return 0; }
     // Stop and release the ports (Shutdown). closeSystem: the driver brought the audio
@@ -41,7 +42,7 @@ using RenderFn = void (*)(float* block, float* secondary, uint32_t channels,
                           uint64_t streamTimeUs, void* user, uint32_t flags,
                           uint64_t playTime);
 // Per-block work on the client thread.
-using ClientFn = void (*)(uint32_t channels, void* user);
+using ClientFn = void (*)(uint32_t blockFrames, void* user);
 
 // The driver part of the brb init parameters (brb_Initialize params +0x00..+0x1F).
 struct DriverSettings {
@@ -121,12 +122,24 @@ private:
 
 enum class OutputCoding : uint8_t { Pcm, Ac3, Dts };
 
+// Memory and layout of the ring an output device plays.
+struct RingFormat {
+    float* buffer = nullptr;      // blocks * blockFrames * channels interleaved floats
+    uint32_t blocks = 0;
+    uint32_t blockFrames = 0;
+    uint32_t channels = 0;
+    uint32_t hardwareBlocks = 0;  // the same ring in hardware blocks of 256 frames
+};
+
 // The platform output device as the setup routine sees it.
 struct OutputDevice {
     // Most channels the device can play at 48 kHz with this coding (0: unsupported).
     int32_t (*maxChannels)(OutputCoding coding) = nullptr;
     // Switches the device to this channel count and coding. false on failure.
     bool (*configure)(uint32_t channels, OutputCoding coding) = nullptr;
+    // Port only: starts playing a ring at 48 kHz; null when the device does
+    // not open (the driver then follows the clock and nothing is heard).
+    std::unique_ptr<OutputRing> (*open)(const RingFormat& format) = nullptr;
 };
 extern OutputDevice g_outputDevice;
 

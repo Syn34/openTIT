@@ -84,6 +84,6 @@ extern WorkerThread g_streamThreadA;  // +0x1D0
 extern WorkerThread g_streamThreadB;  // +0x200
 void StopStreamThreads();
 
-void* GetVoiceOwnerChecked(int32_t voice);  // voices 0..31
+int32_t GetGroupActiveCountChecked(int32_t group);  // groups 0..31
 
 }  // namespace snd::r8

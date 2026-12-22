@@ -572,6 +572,7 @@ int32_t StartStreamThreads(const StreamThreadConfig* config) {
 // @func 0x00705F24 TanF
 float TanF(float x) { return std::tan(x); }
 
+// The original also takes a quadrant offset (0 gives the sine instead); the port's sines use std::sin.
 // @func 0x007064C4 CosF
 float CosF(float x) { return std::cos(x); }
 

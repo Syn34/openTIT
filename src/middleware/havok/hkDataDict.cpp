@@ -666,6 +666,24 @@ void fillWithDefault(ArrayImpl& column, const Type* type, const void* value, int
 }
 } // namespace
 
+namespace {
+// The column of a member whose elements cannot be made (its class is not in the world, as
+// in a damaged file): holds nothing and ignores what is stored.
+class EmptyColumn : public ArrayImpl {
+public:
+    explicit EmptyColumn(WorldDict* world) : m_world(world) {}
+    const Type* getType() const override { return m_world->typeManager().getSubType(hk::TypeManager::Void); }
+    void clear() override {}
+    void reserve(int) override {}
+    void setSize(int) override {}
+    int getSize() const override { return 0; }
+    WorldDict* getWorld() const override { return m_world; }
+
+private:
+    WorldDict* m_world;
+};
+} // namespace
+
 // NOTE: for members of a class type the console also fills every element with a new
 // object of that class (hkDataWorldDict::newObject, then the struct column's setObject);
 // the port does not create data objects, so those elements stay empty.
@@ -678,13 +696,13 @@ int StructArray::addColumn(const MemberDecl* member, int size)
     m_columns.pushBack(Column{member, nullptr});
     const int index = m_columns.size() - 1;
     ArrayImpl* array = m_world->newArray(member->type, 0);
+    if (!array)
+        array = new EmptyColumn(m_world);
     m_columns[index].array = array;
-    if (array) {
-        array->addReference();
-        array->setSize(size);
-        if (member->defaultValue)
-            fillWithDefault(*array, member->type, member->defaultValue, size);
-    }
+    array->addReference();
+    array->setSize(size);
+    if (member->defaultValue && array->getSize() == size)
+        fillWithDefault(*array, member->type, member->defaultValue, size);
     return index;
 }
 
@@ -877,6 +895,9 @@ void storeHeld(T* value, void (*store)(ArrayImpl&, int, T*), ArrayImpl& dest, in
 }
 
 } // namespace
+
+// @func 0x0084CF70 hkDataObject::Value::getType
+const Type* MemberValue::getType() const { return member->type; }
 
 // @func 0x0084D040 hkDataArray_setValue (generic value copy into an array element)
 void copyValue(ArrayImpl& dest, int index, const MemberValue& source)
@@ -1333,7 +1354,7 @@ bool isReferenceKind(const Type* type)
 // @func 0x00825490 hkDataObjectDict::assign(MemberHandle, const hkDataObject::Value&)
 void ObjectDict::setValue(const MemberDecl* member, const MemberValue& source)
 {
-    const Type* sourceType = source.member->type;
+    const Type* sourceType = source.getType();
     Value value = static_cast<const ObjectDict*>(source.object)->valueOrDefault(source.member);
     if (isReferenceKind(member->type) != isReferenceKind(sourceType)
         || (member->type->subType == hk::TypeManager::CString) != (sourceType->subType == hk::TypeManager::CString)) {

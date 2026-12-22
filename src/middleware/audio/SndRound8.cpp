@@ -108,13 +108,13 @@ void StopStreamThreads() {
     if (g_streamThreadA.running) g_streamThreadA.Stop();
 }
 
-// @func 0x006D56E8 GetVoiceOwnerChecked
-void* GetVoiceOwnerChecked(int32_t voice) {
-    if (voice < 0 || voice >= 32) {
+// @func 0x006D56E8 GetGroupActiveCountChecked
+int32_t GetGroupActiveCountChecked(int32_t group) {
+    if (group < 0 || group >= 32) {
         ErrorPrintf("%s(%d) : Invalid parameter.\n", "src/common/api.cpp", 0xACF);
-        return nullptr;
+        return 0;
     }
-    return GetVoiceOwner(voice);
+    return GetGroupActiveCount(group);
 }
 
 }  // namespace snd::r8

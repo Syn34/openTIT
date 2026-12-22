@@ -1,5 +1,9 @@
 // Teardown of the pair / constraint collision filters (see hkPairCollisionFilter.h).
 #include "middleware/havok/hkPairCollisionFilter.h"
+
+#include "middleware/havok/hkConstraintInstance.h"
+#include "middleware/havok/hkEntityCallbackUtil.h"
+#include "middleware/havok/hkSimpleContactMgr.h"
 #include "middleware/havok/hkMemory.h"
 #include "middleware/havok/hkWorldListeners.h"
 #include "sly/physics/PhysicsConstraints.h"
@@ -142,10 +146,12 @@ void ConstraintCollisionFilter::init(sly::physics::World* world)
 // @func 0x00907C7C hkpConstraintCollisionFilter::constraintAddedCallback (thunk via constraint listener)
 void ConstraintCollisionFilter::constraintAddedCallback(sly::physics::Constraint* constraint)
 {
-    if (!constraint)
-        return;
-    sly::physics::Body* a = constraint->BodyA();
-    sly::physics::Body* b = constraint->BodyB();
+    if (constraint)
+        joined(constraint->BodyA(), constraint->BodyB());
+}
+
+void ConstraintCollisionFilter::joined(sly::physics::Body* a, sly::physics::Body* b)
+{
     if (!a || !b || a->GetShape().kind == sly::physics::ShapeKind::None ||
         b->GetShape().kind == sly::physics::ShapeKind::None)
         return;
@@ -163,10 +169,12 @@ void ConstraintCollisionFilter::constraintAddedCallback(sly::physics::Constraint
 // @func 0x00907DE8 hkpConstraintCollisionFilter::constraintRemovedCallback (thunk via constraint listener)
 void ConstraintCollisionFilter::constraintRemovedCallback(sly::physics::Constraint* constraint)
 {
-    if (!constraint)
-        return;
-    sly::physics::Body* a = constraint->BodyA();
-    sly::physics::Body* b = constraint->BodyB();
+    if (constraint)
+        separated(constraint->BodyA(), constraint->BodyB());
+}
+
+void ConstraintCollisionFilter::separated(sly::physics::Body* a, sly::physics::Body* b)
+{
     if (!a || !b || a->GetShape().kind == sly::physics::ShapeKind::None ||
         b->GetShape().kind == sly::physics::ShapeKind::None)
         return;
@@ -178,6 +186,52 @@ void ConstraintCollisionFilter::constraintRemovedCallback(sly::physics::Constrai
     if (childFilter() && !world->FilterAccepts(a->FilterInfo(), b->FilterInfo()))
         return;
     world->ReenableCollisionBetween(a, b);
+}
+
+namespace {
+// The body an instance's entity stands for, or null.
+sly::physics::Body* bodyOf(const ConstrainedEntity* entity) { return entity ? entity->body : nullptr; }
+
+bool isContactConstraint(const ConstraintInstanceImpl& constraint)
+{
+    return dynamic_cast<const SimpleContactConstraintData*>(constraint.getData()) != nullptr;
+}
+
+// Runs `change` now, or when the world's critical section ends.
+template <class F>
+void runWhenUnlocked(const ConstraintInstanceImpl& constraint, F change)
+{
+    const sly::physics::Body* a = bodyOf(constraint.entityA());
+    sly::physics::World* world = a ? a->GetWorld() : nullptr;
+    if (world && world->CriticalOperationsLocked())
+        world->QueueOperation(change);
+    else
+        change();
+}
+} // namespace
+
+void ConstraintCollisionFilter::constraintAddedCallback(ConstraintInstanceImpl* constraint)
+{
+    if (constraint && !isContactConstraint(*constraint))
+        joined(bodyOf(constraint->entityA()), bodyOf(constraint->entityB()));
+}
+
+void ConstraintCollisionFilter::constraintRemovedCallback(ConstraintInstanceImpl* constraint)
+{
+    if (constraint && !isContactConstraint(*constraint))
+        separated(bodyOf(constraint->entityA()), bodyOf(constraint->entityB()));
+}
+
+void ConstraintCollisionFilter::constraintBreakingCallback(const ConstraintBrokenEvent& event)
+{
+    ConstraintInstanceImpl* constraint = event.constraintInstance;
+    runWhenUnlocked(*constraint, [this, constraint] { constraintRemovedCallback(constraint); });
+}
+
+void ConstraintCollisionFilter::constraintRepairedCallback(const ConstraintRepairedEvent& event)
+{
+    ConstraintInstanceImpl* constraint = event.constraintInstance;
+    runWhenUnlocked(*constraint, [this, constraint] { constraintAddedCallback(constraint); });
 }
 
 // @func 0x009081A8 hkpConstraintCollisionFilter::constraintBreakingCallback
@@ -582,6 +636,12 @@ DisableEntityCollisionFilter::~DisableEntityCollisionFilter()
     for (sly::physics::Body* body : m_disabledEntities)
         body->RemoveEntityListener(listenerKey);
     m_disabledEntities.clearAndDeallocate();
+}
+
+void DisableEntityCollisionFilter::entityRemovedCallback(EntityCallbackTarget* entity)
+{
+    if (entity->m_body)
+        entityRemovedCallback(entity->m_body);
 }
 
 // @func 0x009DB7D8 hkpDisableEntityCollisionFilter::entityRemovedCallback

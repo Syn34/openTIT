@@ -6,44 +6,15 @@
 #include <cstdint>
 #include <vector>
 
+#include "middleware/havok/hkListeners.h"
+
 namespace sly::physics {
 class Body;
 } // namespace sly::physics
 
 namespace hk {
 
-class EntityCallbackTarget;
 
-// hkpEntityListener
-class EntityListener {
-public:
-    virtual ~EntityListener() = default;
-    virtual void entityAddedCallback(EntityCallbackTarget*) {}
-    virtual void entityRemovedCallback(EntityCallbackTarget*) {}
-    virtual void entityShapeSetCallback(EntityCallbackTarget*) {}
-    virtual void entitySetMotionTypeCallback(EntityCallbackTarget*) {}
-    virtual void entityDeletedCallback(EntityCallbackTarget*) {}
-};
-
-struct ContactPointEvent;
-struct CollisionEvent;
-struct ContactPointAddedEvent;
-struct ContactPointRemovedEvent;
-struct ContactProcessEvent;
-
-// hkpContactListener
-class ContactListener {
-public:
-    virtual ~ContactListener() = default;
-    virtual void contactPointCallback(const ContactPointEvent&) {}
-    virtual void collisionAddedCallback(const CollisionEvent&) {}
-    virtual void collisionRemovedCallback(const CollisionEvent&) {}
-    virtual void contactPointAddedCallback(ContactPointAddedEvent&) {}
-    virtual void contactPointRemovedCallback(ContactPointRemovedEvent&) {}
-    virtual void contactProcessCallback(ContactProcessEvent&) {}
-};
-
-// The listener lists an entity carries.
 // hkpEntityActivationListener
 class EntityActivationListener {
 public:
@@ -52,6 +23,7 @@ public:
     virtual void entityDeactivatedCallback(EntityCallbackTarget*) {}
 };
 
+// The listener lists an entity carries.
 class EntityCallbackTarget {
 public:
     struct ExtendedListeners {
@@ -61,6 +33,9 @@ public:
     // Contact callbacks for this entity's pairs are skipped this many steps after each
     // one delivered (hkpEntity::m_processContactCallbackDelay).
     std::uint16_t m_processContactCallbackDelay = 0;          // +0xA6
+    // How many shape keys of this entity its contact points' properties carry
+    // (hkpEntity::m_numShapeKeysInContactPointProperties).
+    std::uint8_t m_numShapeKeysInContactPointProperties = 0;  // +0xCD
     std::vector<ContactListener*> m_contactListeners;        // +0x200
     ExtendedListeners* m_extendedListeners = nullptr;        // +0x214 (only when used)
     // The port's body this entity stands for (see hkEntityTargets.h); not on the console.

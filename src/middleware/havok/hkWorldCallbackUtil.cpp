@@ -51,37 +51,37 @@ void fireEntitySetMotionType(WorldListenerLists& world, EntityCallbackTarget* en
 }
 
 // @func 0x00964160 hkpWorldCallbackUtil::firePhantomAdded
-void firePhantomAdded(WorldListenerLists& world, void* phantom)
+void firePhantomAdded(WorldListenerLists& world, sly::physics::Phantom* phantom)
 {
     fire(world.phantomListeners, [&](auto* l) { l->phantomAddedCallback(phantom); });
 }
 
 // @func 0x00963F80 hkpWorldCallbackUtil::firePhantomRemoved
-void firePhantomRemoved(WorldListenerLists& world, void* phantom)
+void firePhantomRemoved(WorldListenerLists& world, sly::physics::Phantom* phantom)
 {
     fire(world.phantomListeners, [&](auto* l) { l->phantomRemovedCallback(phantom); });
 }
 
 // @func 0x00963DA0 hkpWorldCallbackUtil::firePhantomShapeSet
-void firePhantomShapeSet(WorldListenerLists& world, void* phantom)
+void firePhantomShapeSet(WorldListenerLists& world, sly::physics::Phantom* phantom)
 {
     fire(world.phantomListeners, [&](auto* l) { l->phantomShapeSetCallback(phantom); });
 }
 
 // @func 0x00929468 hkpWorldCallbackUtil::firePhantomAdded (phantom's own listeners)
-void firePhantomAdded(std::vector<PhantomListener*>& phantomListeners, void* phantom)
+void firePhantomAdded(std::vector<PhantomListener*>& phantomListeners, sly::physics::Phantom* phantom)
 {
     fire(phantomListeners, [&](auto* l) { l->phantomAddedCallback(phantom); });
 }
 
 // @func 0x009295B0 hkpWorldCallbackUtil::firePhantomRemoved (phantom's own listeners)
-void firePhantomRemoved(std::vector<PhantomListener*>& phantomListeners, void* phantom)
+void firePhantomRemoved(std::vector<PhantomListener*>& phantomListeners, sly::physics::Phantom* phantom)
 {
     fire(phantomListeners, [&](auto* l) { l->phantomRemovedCallback(phantom); });
 }
 
 // @func 0x00929320 hkpWorldCallbackUtil::firePhantomShapeSet (phantom's own listeners)
-void firePhantomShapeSet(std::vector<PhantomListener*>& phantomListeners, void* phantom)
+void firePhantomShapeSet(std::vector<PhantomListener*>& phantomListeners, sly::physics::Phantom* phantom)
 {
     fire(phantomListeners, [&](auto* l) { l->phantomShapeSetCallback(phantom); });
 }
@@ -113,19 +113,19 @@ void fireConstraintBroken(WorldListenerLists& world, const ConstraintBrokenEvent
 // @func 0x00965EF0 hkpWorldCallbackUtil::fireWorldDeleted
 void fireWorldDeleted(WorldListenerLists& world)
 {
-    fire(world.worldDeletionListeners, [&](auto* l) { l->worldDeletedCallback(&world); });
+    fire(world.worldDeletionListeners, [&](auto* l) { l->worldDeletedCallback(world.world); });
 }
 
 // @func 0x00965D10 hkpWorldCallbackUtil::fireWorldRemoveAll
 void fireWorldRemoveAll(WorldListenerLists& world)
 {
-    fire(world.worldDeletionListeners, [&](auto* l) { l->worldRemoveAllCallback(&world); });
+    fire(world.worldDeletionListeners, [&](auto* l) { l->worldRemoveAllCallback(world.world); });
 }
 
 // @func 0x00965278 hkpWorldCallbackUtil::fireWorldPostSimulationCallback
 void fireWorldPostSimulationCallback(WorldListenerLists& world)
 {
-    fire(world.worldPostSimulationListeners, [&](auto* l) { l->postSimulationCallback(&world); });
+    fire(world.worldPostSimulationListeners, [&](auto* l) { l->postSimulationCallback(world.world); });
 }
 
 // @func 0x00964710 hkpWorldCallbackUtil::fireInactiveEntityMoved
@@ -231,10 +231,15 @@ void fireContactImpulseLimitBreached(WorldListenerLists& world, const ContactImp
 
 namespace hk {
 
+// The deleting one returns the interface's 4 bytes to the thread heap.
+// @func 0x00759C3C hkpPhantomOverlapListener::~hkpPhantomOverlapListener
+// @func 0x00759C4C hkpPhantomOverlapListener::~hkpPhantomOverlapListener (deleting)
+PhantomOverlapListener::~PhantomOverlapListener() = default;
+
 // @func 0x009CEFD0 hkpPhantomListener::phantomShapeSetCallback
-void PhantomListener::phantomShapeSetCallback(void* phantom)
+void PhantomListener::phantomShapeSetCallback(sly::physics::Phantom* phantom)
 {
-    if (!static_cast<const sly::physics::Phantom*>(phantom)->GetWorld())
+    if (!phantom->GetWorld())
         return;
     phantomRemovedCallback(phantom);
     phantomAddedCallback(phantom);

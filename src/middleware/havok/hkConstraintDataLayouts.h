@@ -375,6 +375,27 @@ public:
     } m_atoms;
 };
 
+// A rack (or nut) on B moved by a pinion (or screw) on A. Offsets are into the runtime, from the
+// atom's own solver results.
+struct RackAndPinionAtom {
+    std::uint16_t type = 21;                      // hkpConstraintAtom::TYPE_RACK_AND_PINION
+    float pinionRadiusOrScrewPitch = 0.0f;        // +0x04
+    bool isScrew = false;                         // +0x08
+    std::int8_t initialAngleOffset = 0;           // +0x09
+    std::int8_t previousAngleOffset = 0;          // +0x0A
+    std::int8_t revolutionCounterOffset = 0;      // +0x0B
+};
+// Two wheels that roll on each other. Each offset leads to a pair of values, A's and B's.
+struct CogWheelAtom {
+    std::uint16_t type = 22;                      // hkpConstraintAtom::TYPE_COG_WHEEL
+    float cogWheelRadiusA = 0.0f;                 // +0x04
+    float cogWheelRadiusB = 0.0f;                 // +0x08
+    bool isScrew = false;                         // +0x0C NOTE: not read by the solver set-up
+    std::int8_t initialAnglesOffset = 0;          // +0x0D
+    std::int8_t previousAnglesOffset = 0;         // +0x0E
+    std::int8_t revolutionCountersOffset = 0;     // +0x0F
+};
+
 // hkpHingeLimitsData: only the angular part of a limited hinge.
 class HingeLimitsData : public ConstraintDataBase {
 public:
@@ -417,10 +438,12 @@ void buildJacobianCallback(ConstraintDataBase* data, const void* params, void* o
 
 class ParametricCurve; // hkpParametricCurve (a ReferencedObject)
 
-// hkpPointToPathConstraintData: B's pivot follows a curve fixed in A's frame.
+// hkpPointToPathConstraintData: A's pivot follows a curve fixed to B.
 class PointToPathData : public ConstraintDataBase {
 public:
-    enum class OrientationType : std::uint8_t { Free = 0, AllowSpin = 1, Fixed = 2 };
+    // How the path guides B's orientation: not at all, spinning about the tangent only, or
+    // fixed to the path's own frame.
+    enum class OrientationType : std::uint8_t { Invalid = 0, None = 1, AllowSpin = 2, ToPath = 3 };
 
     PointToPathData();
     ~PointToPathData() override;   // releases the path
@@ -431,9 +454,9 @@ public:
     BridgeAtom m_atoms;                              // +0x0C
     ReferencedObject* m_path = nullptr;              // +0x18
     float m_maxFrictionForce = 0.0f;                 // +0x1C
-    OrientationType m_angularConstrainedDOF = OrientationType::AllowSpin; // +0x20
-    Transform m_transformOSA;                        // +0x30: path space in A
-    Transform m_transformB;                          // +0x70: pivot frame in B
+    OrientationType m_angularConstrainedDOF = OrientationType::None; // +0x20
+    Transform m_transformOSA;                        // +0x30: pivot frame in A
+    Transform m_transformB;                          // +0x70: path space in B
 };
 
 // hkpBreakableConstraintData: wraps another constraint and breaks it when the solver
@@ -474,16 +497,55 @@ public:
     float m_strength = 0.01f;                        // +0x1C
 };
 
+} // namespace hk::constraint
+namespace hk::solver {
+// What the commands of a generic constraint work on, all in world space.
+struct GenericConstraintWorkspace {
+    Vector4 pivotA;
+    Vector4 pivotB;
+    Vector4 linearDofs[3];                   // +0x20 directions picked by index
+    Matrix3 basisA;                          // +0x50
+    Matrix3 basisB;                          // +0x80
+    const Transform* transformA = nullptr;   // +0xB0
+    const Transform* transformB = nullptr;   // +0xB4
+    int numResults = 0;                      // +0xB8 solver results used so far
+};
+} // namespace hk::solver
+namespace hk::constraint {
+
+// hkpConstraintModifier: lets the owner of a generic constraint change the workspace in the
+// middle of the commands. NOTE: the method's name is a guess.
+class GenericConstraintModifier : public ReferencedObject {
+public:
+    virtual void modify(solver::GenericConstraintWorkspace& workspace, int parameter) = 0;
+};
+
 // hkpGenericConstraintDataScheme: the command stream a generic constraint was built from
 // and the solver needs it adds up to.
 struct GenericConstraintScheme {
+    // Words after a command: the index of a linear direction or basis axis where it needs one
+    // (two for the twist limit). NOTE: the names follow what the commands do.
+    enum class Command : int {
+        End = 0,
+        SetPivotA, SetPivotB,
+        SetLinearDofA, SetLinearDofB, SetLinearDofWorld,
+        ConstrainLinearDof, ConstrainAllLinear,
+        SetAngularBasisA, SetAngularBasisB, SetAngularBasisABodyFrame, SetAngularBasisBBodyFrame,
+        ConstrainToAngularDof, ConstrainAllAngular,
+        AngularMotor, LinearMotor,
+        LinearLimit, AngularLimit, ConeLimit, TwistLimit,
+        AngularFriction, LinearFriction,
+        SetStrength, RestoreStrength,
+        RunModifier,
+    };
     atoms::ConstraintInfo info;          // +0x00 (first four fields)
     std::vector<Vector4> data;           // +0x10: vectors the commands refer to
     std::vector<int> commands;           // +0x1C: command words with inline operands
-    std::vector<void*> modifiers;        // +0x28
+    std::vector<GenericConstraintModifier*> modifiers;   // +0x28
     std::vector<ReferencedObject*> motors; // +0x34 (each referenced)
     // Loaded from a packfile: recompute the solver needs from the commands.
     explicit GenericConstraintScheme(bool finishing);
+    const ConstraintMotor* motor(int index) const { return static_cast<const ConstraintMotor*>(motors[index]); }
     // Adds the needs of every command up to the end marker.
     static void addCommandsInfo(const std::vector<int>& commands, atoms::ConstraintInfo& info);
 };

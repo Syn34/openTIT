@@ -1,7 +1,8 @@
 // See SndRound16.h.
 #include "middleware/audio/SndRound16.h"
 #include "middleware/audio/SndSession.h"
-#include "middleware/audio/SndRackProcs.h"
+#include "middleware/audio/SndMixer.h"
+#include "middleware/audio/SndNativePlugins.h"
 #include "middleware/audio/SndAdsr.h"
 #include "middleware/audio/SndRound26.h"
 
@@ -95,24 +96,23 @@ uint64_t ConsumeModuleState(std::atomic<uint64_t>* word, bool keepArmed, bool ke
 
 // @func 0x00710D44 InitModuleHost
 int32_t InitModuleHost(PoolVoice* host, mod::ModuleVoice* voice, uint8_t* params, uint8_t* states,
-                       uint32_t linkValue, void* slotWords, void* extra, uint32_t extraBytes) {
+                       uint32_t linkId, void* inputBus, void* extra, uint32_t extraBytes, uint32_t index) {
     host->voice_18 = voice;
     host->params_10 = params;
     host->faults_14 = reinterpret_cast<VoiceFaultStatus*>(states);
     host->field_1C = 0;
     const mod::ModuleLayout* layout = voice->layout_18;
-    if (extra) {
-        host->slotWords_20 = slotWords;
-        host->extra_24 = extra;
-    }
+    host->inputBus_20 = static_cast<float*>(inputBus);
+    host->extra_24 = extra;
+    host->extraBytes = extra ? extraBytes : 0;
     auto* stateHeader = reinterpret_cast<StateBlockHeader*>(states);
     stateHeader->self_8 = stateHeader;
-    stateHeader->user_4 = extraBytes;
+    stateHeader->user_4 = index;
     stateHeader->field_C = 0;
     reinterpret_cast<ParamBlockHeader*>(params)->magic_C = 0x49742400;
     if (layout->sid_220 >> 24) {
         auto* pair = reinterpret_cast<uint32_t*>(params + 0x18 + layout->links_248[0].index * 8);
-        pair[0] = linkValue;
+        pair[0] = linkId;
         pair[1] = layout->links_248[0].value;
     }
     return 0;
@@ -164,9 +164,10 @@ int32_t BrbSource::Init(void* memory, const mod::ModuleLayout* layout, uint32_t 
     std::snprintf(moduleVoice.name_1C, sizeof(moduleVoice.name_1C), "%s", name);
     for (uint32_t i = 0; i < count; ++i) {
         new (&voices[i]) PoolVoice();
-        if (InitModuleHost(&voices[i], &moduleVoice, params + i * paramsBytes, states + i * statesBytes, slots,
+        static std::atomic<uint32_t> s_nextLinkId{1};
+        if (InitModuleHost(&voices[i], &moduleVoice, params + i * paramsBytes, states + i * statesBytes, s_nextLinkId++,
                            words ? words + i * slotBytes : nullptr, extra ? extra + i * extraBytes : nullptr,
-                           extraBytes) < 0)
+                           extraBytes, i) < 0)
             return -1;
     }
 
@@ -647,7 +648,6 @@ void UnlinkInstance(mod::ModuleHost* host, uint32_t slot) {
     if (sameChannel) state->SetActive(wasActive);
 }
 
-r13::PositionTable* g_portFormatTable = nullptr;
 
 namespace {
 // Input port formats: top byte = channel layout (< 5), next byte = format record index
@@ -685,7 +685,7 @@ int32_t ConnectPort(mod::ModuleHost* host, uint32_t slot, uintptr_t target) {
         return -11;
     }
     const r13::PositionRef out = FormatRef(outputFormat), in = FormatRef(inputFormat);
-    if (!r13::PositionAtOrAfter(&out, g_portFormatTable, &in)) {
+    if (!r13::PositionAtOrAfter(&out, reinterpret_cast<const r13::PositionTable*>(&g_outputRouting), &in)) {
         mod::BrbLog(1, "brbVoice::ConnectPort(): CHANNEL CONFIG OF SOURCE VOICE PORT IS INCOMPATIBLE WITH INPUT PORT OF TARGET VOICE!");
         return -11;
     }
@@ -1515,6 +1515,9 @@ void UnlockActive(std::atomic<uint32_t>& word) {
 }
 }  // namespace
 
+void BrbChannel::Lock() { LockBusy(lock_20); }
+void BrbChannel::Unlock() { UnlockActive(lock_20); }
+
 // @func 0x0070D6B0 TickRacks
 void TickRacks(uint32_t ticks) {
     const uint32_t flags = r13::g_brbReportFlags;
@@ -1617,6 +1620,7 @@ void BrbChannel::Remove(BrbSource* record, Allocator* allocator) {
     }
     list_0.Remove(&record->node_0);
     UnlockActive(lock_20);
+    mix::ReleaseUnit(*record);
     allocator->Free(record, 0x0FFF0147, 0, 0);
     if (callback) callback(callbackArg);
 }

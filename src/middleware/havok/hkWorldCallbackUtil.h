@@ -20,33 +20,12 @@ public:
     virtual void actionAddedCallback(void* action) {}
     virtual void actionRemovedCallback(void* action) {}
 };
-class PhantomListener {
-public:
-    virtual ~PhantomListener() = default;
-    virtual void phantomAddedCallback(void* phantom) {}
-    virtual void phantomRemovedCallback(void* phantom) {}
-    // By default a new shape is treated as the phantom leaving the world and coming
-    // back (only while it is in a world). The phantom is a sly::physics::Phantom.
-    virtual void phantomShapeSetCallback(void* phantom);
-};
-class WorldDeletionListener {
-public:
-    virtual ~WorldDeletionListener() = default;
-    virtual void worldDeletedCallback(void* world) {}
-    virtual void worldRemoveAllCallback(void* world) {}
-};
 // hkpIslandActivationListener
 class IslandActivationListener {
 public:
     virtual ~IslandActivationListener() = default;
     virtual void islandActivatedCallback(SimulationIsland* island) {}
     virtual void islandDeactivatedCallback(SimulationIsland* island) {}
-};
-class WorldPostSimulationListener {
-public:
-    virtual ~WorldPostSimulationListener() = default;
-    virtual void postSimulationCallback(void* world) {}
-    virtual void inactiveEntityMovedCallback(EntityCallbackTarget* entity) {}
 };
 class WorldStepListener {   // hkpWorldPostIntegrateListener / hkpWorldPostCollideListener
 public:
@@ -67,6 +46,7 @@ public:
 
 // The listener lists of hkpWorld (console offsets in comments).
 struct WorldListenerLists {
+    sly::physics::World* world = nullptr;                                 // the world they belong to
     std::vector<ActionListener*> actionListeners;                         // +0x120
     std::vector<EntityListener*> entityListeners;                         // +0x12C
     std::vector<PhantomListener*> phantomListeners;                       // +0x138
@@ -101,13 +81,13 @@ void fireEntityAdded(WorldListenerLists& world, EntityCallbackTarget* entity);
 void fireEntityRemoved(WorldListenerLists& world, EntityCallbackTarget* entity);
 void fireEntityShapeSet(WorldListenerLists& world, EntityCallbackTarget* entity);
 void fireEntitySetMotionType(WorldListenerLists& world, EntityCallbackTarget* entity);
-void firePhantomAdded(WorldListenerLists& world, void* phantom);
-void firePhantomRemoved(WorldListenerLists& world, void* phantom);
-void firePhantomShapeSet(WorldListenerLists& world, void* phantom);
+void firePhantomAdded(WorldListenerLists& world, sly::physics::Phantom* phantom);
+void firePhantomRemoved(WorldListenerLists& world, sly::physics::Phantom* phantom);
+void firePhantomShapeSet(WorldListenerLists& world, sly::physics::Phantom* phantom);
 // hkpPhantom's own listener list (newest first, cleared slots dropped afterwards).
-void firePhantomAdded(std::vector<PhantomListener*>& phantomListeners, void* phantom);
-void firePhantomRemoved(std::vector<PhantomListener*>& phantomListeners, void* phantom);
-void firePhantomShapeSet(std::vector<PhantomListener*>& phantomListeners, void* phantom);
+void firePhantomAdded(std::vector<PhantomListener*>& phantomListeners, sly::physics::Phantom* phantom);
+void firePhantomRemoved(std::vector<PhantomListener*>& phantomListeners, sly::physics::Phantom* phantom);
+void firePhantomShapeSet(std::vector<PhantomListener*>& phantomListeners, sly::physics::Phantom* phantom);
 void fireConstraintAdded(WorldListenerLists& world, ConstraintInstanceImpl* constraint);
 void fireConstraintRemoved(WorldListenerLists& world, ConstraintInstanceImpl* constraint);
 void fireConstraintViolated(WorldListenerLists& world, ConstraintInstanceImpl* constraint);

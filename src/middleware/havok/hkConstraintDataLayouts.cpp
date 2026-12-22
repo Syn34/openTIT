@@ -341,7 +341,6 @@ void GenericConstraintScheme::addCommandsInfo(const std::vector<int>& commands,
 {
     struct Cost { int schema, results, temps, operands; };
     // Per command: schema bytes, solver results, element temps and operand words.
-    // NOTE: the command names in the comments are best guesses; the costs are the console's.
     static const Cost kCosts[25] = {
         {0, 0, 0, 0},                                   // 0: end of scheme
         {0, 0, 0, 0}, {0, 0, 0, 0},                     // 1-2: pivots
@@ -351,15 +350,15 @@ void GenericConstraintScheme::addCommandsInfo(const std::vector<int>& commands,
         {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, // 8-11: angular bases
         {0x60, 2, 2, 1},                                // 12: constrain to angular
         {0x90, 3, 3, 0},                                // 13: constrain all angular
-        {0x40, 1, 3, 1},                                // 14: linear motor
-        {0x50, 1, 3, 1},                                // 15: angular motor
+        {0x40, 1, 3, 1},                                // 14: angular motor
+        {0x50, 1, 3, 1},                                // 15: linear motor
         {0x40, 1, 1, 1},                                // 16: linear limit
-        {0x30, 1, 1, 1}, {0x30, 1, 1, 1},               // 17-18: angular limit / friction
-        {0x30, 1, 1, 2},                                // 19: linear friction
+        {0x30, 1, 1, 1}, {0x30, 1, 1, 1},               // 17-18: angular limit, cone limit
+        {0x30, 1, 1, 2},                                // 19: twist limit
         {0x30, 1, 2, 1},                                // 20: angular friction
-        {0x40, 1, 2, 1},                                // 21: angular motor (limited)
-        {0, 0, 0, 0}, {0, 0, 0, 0},                     // 22-23: tau / damping
-        {0, 0, 0, 1},                                   // 24: strength
+        {0x40, 1, 2, 1},                                // 21: linear friction
+        {0, 0, 0, 0}, {0, 0, 0, 0},                     // 22-23: set, restore strength
+        {0, 0, 0, 1},                                   // 24: modifier
     };
     for (std::size_t i = 0; i < commands.size(); ++i) {
         const int command = commands[i];

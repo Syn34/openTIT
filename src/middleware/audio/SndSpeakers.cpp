@@ -1,5 +1,6 @@
 #include "SndSpeakers.h"
 
+#include <cstddef>
 #include <cstring>
 
 #include "SndModules.h"
@@ -159,6 +160,10 @@ int32_t InitSpeakers(Speakers* speakers, uint32_t maxSpeakers, uint32_t user) {
 }
 
 uint32_t g_maxSpeakers = 0;  // NOTE: 0x00F8EC78
+
+static_assert(offsetof(Speakers, channelMaps_820) == offsetof(r16::OutputRouting, routings_820) &&
+                  offsetof(Speakers, active_4) == offsetof(r16::OutputRouting, gainTables_4),
+              "two views of one block");
 
 Speakers& GlobalSpeakers() {
     // NOTE: one block, two views; the routing view is the one the port allocates.

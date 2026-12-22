@@ -754,9 +754,6 @@ void ResetEffectPoolC() { ResetPool(g_effectPoolC, UpdateAutoPitch); }
 void ResetEffectPoolD() { ResetPool(g_effectPoolD, UpdateAutoVolume); }
 
 namespace {
-// NOTE: upper bound for group parameter values (0x011D886C); its producer is not ported.
-int32_t g_groupParamLimit = 0x7FFFFFFF;
-
 template <typename Fn>
 void ForEachSoundInGroups(uint32_t groupMask, Fn fn) {
     for (auto* s = reinterpret_cast<hand::SoundInstance*>(GetFirstHandler()); s; s = s->nextActive_224)
@@ -790,7 +787,7 @@ void ContinueGroups(uint32_t groupMask) {
 
 // @func 0x006D54D4 snd_SetGroupParam
 void SetGroupParam(int32_t group, int32_t value) {
-    if (group < 0 || group >= 32 || value <= -2 || value >= g_groupParamLimit) {
+    if (group < 0 || group >= 32 || value <= -2 || value >= r16::g_outputBusCount) {
         InvalidParameter(0x906);
         return;
     }

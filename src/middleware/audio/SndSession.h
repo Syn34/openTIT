@@ -92,9 +92,6 @@ struct Session {
     r16::BrbSource* outputUnit_2B44 = nullptr;  // the "Output Primary" unit
     r16::BrbSource* secondaryUnit_2B48 = nullptr;  // the "Output Secondary" unit
     uint32_t field_2B50 = 0;                 // 10000000, or -1 with init flag bit 2
-    // The built-in "core_plugins" pack (0x00EFC080, 0x5DB0 bytes on the PS3) the session
-    // registers at init. NOTE: the port has no image of it; null unless supplied.
-    const uint32_t* corePluginPack = nullptr;
     int32_t logLevel2_2B94 = 0;
     char pluginPath_2B98[0x100] = {};
     brb::Rack rackNames_[kSessionRackCount] = {};  // names of the four racks (brbRack header view)

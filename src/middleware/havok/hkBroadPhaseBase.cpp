@@ -66,7 +66,7 @@ void BroadPhaseBase::unlock()
 
 // @func 0x00928A48 hkpEntity::setBoundingVolumeData from an AABB (hkAabbUtil::convertAabbToUint32)
 void setBoundingVolumeFromAabb(const float aabbMin[4], const float aabbMax[4], const BroadPhaseQuantization& frame,
-                               BoundingVolumeData& out)
+                               AabbUint32& out)
 {
     // The largest float below 2^31 that survives the integer conversion.
     static constexpr float kMaxCoordinate = 2147352576.0f;
@@ -81,7 +81,7 @@ void setBoundingVolumeFromAabb(const float aabbMin[4], const float aabbMax[4], c
         out.expansionMax[axis] = 0;
     }
     out.expansionShift = 0;
-    out.padding = 0;
+    out.shapeKeyByte = 0;
 }
 
 } // namespace hk

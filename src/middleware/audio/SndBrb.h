@@ -124,8 +124,8 @@ struct Proc {
     void EndFrame(uint32_t elapsed);
     // brbProc::PrepareRackUnit. The original packed an SPU job descriptor (DMA list of the
     // plugin's code module, its param/state blocks and scratch) into `buffer`, replicated
-    // for every voice packet. The port runs plugins on the CPU: the buffer holds a RackJob
-    // that RunRackUnit hands to the class's native proc. 0, or -1 when the class SID is not
+    // for every voice packet. The port renders units on the CPU (SndMixer.h), so the job only
+    // keeps the unit's class and pack. 0, or -1 when the class SID is not
     // registered in the session (or the buffer cannot hold the job).
     int32_t PrepareRackUnit(struct PluginInstance* unit, void* buffer, uint32_t bytes);
 };
@@ -142,7 +142,7 @@ struct PluginInstance {
     RackJob* job_84;               // prepared job, null until PrepareRackUnit
 };
 
-// CPU replacement for the SPU job descriptor: everything a plugin proc needs for one frame.
+// What is left of the SPU job descriptor.
 struct RackJob {
     PluginInstance* unit;
     const PluginClass* cls;
@@ -153,24 +153,7 @@ struct RackJob {
     uint32_t packets;              // proc calls per frame
     uint8_t* scratch;              // the rest of the job buffer, for the proc's own use
     uint32_t scratchBytes;
-    // Port: the bus buffers the SPU job DMA'd in and out. Slot 0 is the input bus (unused by
-    // synths), slots 1..4 the output buses, in PluginClass::ports_248 order. Interleaved
-    // float samples; a null buffer is an unconnected port. Filled by the rack before
-    // RunRackUnit.
-    struct Bus {
-        float* samples = nullptr;
-        uint32_t channels = 0;
-        uint32_t frames = 0;
-    } buses[5];
 };
-// Native implementation of a plugin class's DSP proc (stands in for the SPU entry points
-// procA/procB). `frame` is the brbProc frame counter.
-using NativeRackProc = void (*)(RackJob& job, uint32_t packet, uint32_t frame);
-// Binds a native proc to a class SID (replaces an earlier binding). False when the table is full.
-bool RegisterNativeRackProc(uint32_t sid, NativeRackProc proc);
-// Runs the unit's prepared job on the calling thread, once per voice packet. False when the
-// unit has no job or its class has no native proc (the unit then produces nothing).
-bool RunRackUnit(PluginInstance* unit, uint32_t frame);
 using ProcConfig = Proc;
 
 struct PluginRegistry {

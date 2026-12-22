@@ -146,7 +146,7 @@ uint32_t ElapsedMicroseconds(const small::Stopwatch& sw);
 
 // Number of the area's edges of kind 1 (edge flag bits 13..14).
 int CountKind1Edges(const area::Area& area);
-// Whether polygon corner b directly follows / precedes corner a.
+// Whether polygon corner a directly follows / precedes corner b.
 void EdgeAdjacency(const area::Area& area, int a, int b, bool* isNext, bool* isPrev);
 
 extern void (*g_navFree)(void* block);  // installed NavPower free callback

@@ -1,6 +1,8 @@
 // hkNativeFileSystem; see hkNativeFileSystem.h.
 #include "middleware/havok/hkNativeFileSystem.h"
 
+#include "platform/Directory.h"
+
 namespace hk {
 
 namespace {
@@ -51,6 +53,29 @@ StreamWriter* NativeFileSystem::openWriter(const char* name)
     auto* writer = new BufferedStreamWriter(file, kStreamBufferSize);
     file->removeReference();
     return writer;
+}
+
+// @func 0x007FA7D8 hkNativeFileSystem directory listing (cellFs)
+bool listNativeDirectory(const char* basePath, DirectoryListing& listingOut)
+{
+    StringBuf path;
+    std::vector<plat::DirectoryEntry> found;
+    if (!plat::ListDirectory(g_nativePathConverter(basePath, path), found))
+        return false;
+    for (plat::DirectoryEntry& item : found) {
+        DirectoryListing::Entry entry;
+        entry.name = std::move(item.name);
+        entry.size = item.size;
+        entry.type = item.isDirectory ? DirectoryListing::EntryType::Directory : DirectoryListing::EntryType::File;
+        listingOut.entries.push_back(std::move(entry));
+    }
+    return true;
+}
+
+// @func 0x007DE6AC hkNativeFileSystem::listDirectory
+bool NativeFileSystem::listDirectory(const char* basePath, DirectoryListing& listingOut)
+{
+    return listNativeDirectory(basePath, listingOut);
 }
 
 } // namespace hk

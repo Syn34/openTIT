@@ -19,6 +19,7 @@
 #include "agl/AglRenderThread.h"
 #include "agl/AglResources.h"
 #include "agl/AglShaderClass.h"
+#include "agl/AglStandInPrograms.h"
 #include "agl/AglStencilShadow.h"
 #include "agl/AglTexture.h"
 #include "agl/AglVideo.h"
@@ -462,8 +463,13 @@ bool InitMaterialSystem()
         const char* path = config.shaderArchivePath ? config.shaderArchivePath : kDefaultShaderArchive;
         archive = ape::file::MountZipArchive(path, kShaderMountPrefix);
     }
-    if (archive == 0)
-        return false;
+    // NOTE: the console stops here without the archive. The PC backend draws
+    // with shaders of its own and only needs the programs' names and constant
+    // tables, so it goes on with stand-in programs (AglStandInPrograms.h).
+    if (archive == 0) {
+        plat::Log(plat::LogLevel::Warning, "Shader archive not found: using stand-in programs\n");
+        EnableStandInPrograms();
+    }
 
     InitShaderClassStatics();
     RegisterShaderClasses();
@@ -471,7 +477,8 @@ bool InitMaterialSystem()
     LoadCommonPostProcShaders();
     LoadStencilShadowShaders();
     InitShadowMapShaders();
-    ape::file::UnmountZipArchive(archive);
+    if (archive != 0)
+        ape::file::UnmountZipArchive(archive);
     for (int i = 0; i < 6; ++i)
         GetBuiltinMaterial(i);
     return true;

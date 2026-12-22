@@ -49,7 +49,8 @@ struct Speakers {
     uint32_t magic_8;                // 0xBEEFBEEF once initialised
     uint32_t user_C;
     Speakers* self_10;
-    uint8_t pad_14[4];  // NOTE: 0xC bytes on the PS3
+    // 0xC bytes on the PS3; sized so that the channel maps line up with r16::OutputRouting.
+    uint8_t pad_14[sizeof(void*) == 8 ? 8 : 0xC];
     float gains_20[32];
     LayoutAngles bankA_A0[kLayoutCount];
     LayoutAngles bankB_460[kLayoutCount];

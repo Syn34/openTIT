@@ -513,7 +513,7 @@ AglTexture* TextureCreateColorTarget(uint16_t width, uint16_t height, uint32_t f
     texture->height = height;
     AglSurface* surface = nullptr;
     TextureCreateRenderTarget(&texture->image, width, height, format, &surface);
-    texture->attachment = AglRenderSurface::CreateForTexture(nullptr, depth, texture);
+    texture->attachment = AglRenderSurface::CreateForTexture(surface, depth, texture);
     return texture;
 }
 
@@ -526,7 +526,7 @@ AglTexture* TextureCreateDepthTarget(uint16_t width, uint16_t height, uint32_t f
     texture->height = height;
     AglSurface* surface = nullptr;
     TextureCreateRenderTarget(&texture->image, width, height, format, &surface);
-    texture->attachment = AglRenderSurface::CreateForTexture(nullptr, nullptr, texture);
+    texture->attachment = AglRenderSurface::CreateForTexture(nullptr, surface, texture);
     return texture;
 }
 

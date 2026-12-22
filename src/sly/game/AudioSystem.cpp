@@ -579,7 +579,7 @@ float g_mixBlendElapsed = 0.0f;                    // 0x010AFE8C
 } // namespace
 AudioVolumeSettings g_volumeSettings;
 namespace {
-AudioBusVolumes g_busVolumes;                       // 0x00F8E5F4.. (library side), dirty mask 0x011D86D0
+float g_lastMasterVolume = 1.0f;                    // 0x00F65B8C
 uint32_t g_audioFrame = 0;                          // 0x010B00DC
 
 // Bus groups of the final volume scaling (by bus bit).
@@ -616,8 +616,6 @@ void ApplyMix(float dt)
             g_mixCurrent[i] = (g_mixTarget[i] - g_mixFrom[i]) * g_mixBlendElapsed + g_mixFrom[i];
     }
 
-    AudioBusVolumes& out = g_busVolumes;
-    std::lock_guard<std::mutex> guard(out.lock);
     const AudioVolumeSettings& volume = g_volumeSettings;
     const uint32_t step = 1u << (uint32_t(g_audioGroupVolumeLoadBalanceFactor.Get()) & 31u);
     for (uint32_t bus = g_audioFrame & (step - 1); bus < uint32_t(kMixParamCount); bus += step) {
@@ -629,14 +627,12 @@ void ApplyMix(float dt)
             level = volume.musicScale * level * volume.musicOption;
         if (bit & kDialogBuses)
             level = volume.dialogScale * volume.masterScale * level * volume.dialogOption;
-        out.dirtyMask |= bit;
-        out.bus[bus] = std::clamp(level, 0.0f, 1.0f);
+        Backend().SetGroupVolume(int(bus), std::clamp(level, 0.0f, 1.0f));
     }
     const float master = std::clamp(volume.masterOption, 0.0f, 1.0f);
-    if (std::fabs(out.lastMaster - master) >= 1e-5f) {
-        out.dirtyMask = 0xFFFFFFFFu;
-        out.lastMaster = master;
-        out.master = master;
+    if (std::fabs(g_lastMasterVolume - master) >= 1e-5f) {
+        g_lastMasterVolume = master;
+        Backend().SetGroupVolume(AudioBackend::kMasterGroup, master);
     }
 }
 
@@ -1152,6 +1148,9 @@ static void LoadMixStates(const char* path)
 // @func 0x00448730 AudioInit
 bool AudioInit()
 {
+    if (&Backend() == &g_nullBackend)
+        SetBackend(&SoundLibraryBackend());
+
     // The console asks the AV settings for the best of LPCM 2/6/8 channels
     // and sizes the mixer accordingly (2, 3 or 4 output port pairs).
     if (!Backend().OpenOutput(8))

@@ -9,7 +9,9 @@
 
 #include "middleware/havok/hkArray.h"
 #include "middleware/havok/hkBroadPhaseBorder.h"
+#include "middleware/havok/hkCharacterSupport.h"
 #include "middleware/havok/hkContactEvents.h"
+#include "middleware/havok/hkListeners.h"
 #include "middleware/havok/hkMath.h"
 #include "middleware/havok/hkPairCollisionFilter.h"
 #include "middleware/havok/hkReferencedObject.h"
@@ -26,10 +28,6 @@ struct Shape;
 } // namespace sly::physics
 
 namespace hk {
-
-// Listener interface bases (no state).
-struct ContactListener { virtual ~ContactListener() = default; };
-struct PhantomListener { virtual ~PhantomListener() = default; };
 
 // World-object property keys the controllers use to mark their bodies.
 // NOTE: names are from the Havok property ranges; only the values are certain.
@@ -60,10 +58,10 @@ public:
 
     // hkpContactListener callbacks of the trigger body. Contacts with the trigger are
     // never solved; each callback queues an event for the post-simulation step.
-    void collisionAddedCallback(const CollisionEvent& event);
+    void collisionAddedCallback(const CollisionEvent& event) override;
     static void collisionAddedCallbackFromBase(ContactListener* base, const CollisionEvent& event);
-    void collisionRemovedCallback(const CollisionEvent& event);
-    void contactPointCallback(const ContactPointEvent& event);
+    void collisionRemovedCallback(const CollisionEvent& event) override;
+    void contactPointCallback(const ContactPointEvent& event) override;
     static void collisionRemovedCallbackFromBase(ContactListener* base, const CollisionEvent& event);
     static void contactPointCallbackFromBase(ContactListener* base, const ContactPointEvent& event);
 
@@ -79,10 +77,13 @@ public:
     // hkpEntityListener callbacks of the trigger body. While the trigger is in a world it
     // listens to the world's post-simulation step and keeps the world's collision
     // callback util attached; leaving the world reports every overlapping body as left.
+    void entityAddedCallback(EntityCallbackTarget* entity) override;
+    void entityRemovedCallback(EntityCallbackTarget* entity) override;
     void entityAddedCallback(sly::physics::Body* entity);
     void entityRemovedCallback(sly::physics::Body* entity);
     // The trigger body is being destroyed: detach as above, stop listening to the body
     // and drop the trigger body's reference to this volume.
+    void entityDeletedCallback(EntityCallbackTarget* entity) override;
     void entityDeletedCallback(sly::physics::Body* entity);
     static void entityAddedCallbackFromBase(EntityListener* base, sly::physics::Body* entity);
     static void entityRemovedCallbackFromBase(EntityListener* base, sly::physics::Body* entity);
@@ -91,7 +92,7 @@ public:
     // hkpWorldPostSimulationListener: runs the step's queued events through the
     // per-body state machine, fires the enter / leave callbacks and rebuilds the
     // overlapping-body list (kept sorted by body uid).
-    void postSimulationCallback(sly::physics::World* world);
+    void postSimulationCallback(sly::physics::World* world) override;
     static void postSimulationCallbackFromBase(WorldPostSimulationListener* base, sly::physics::World* world);
 
 private:
@@ -200,6 +201,8 @@ public:
     // something the proxy was touching left the world. The proxy stops listening to it
     // and forgets it, along with its manifold points (and, for a trigger body, the
     // trigger volume it belongs to).
+    void phantomRemovedCallback(sly::physics::Phantom* phantom) override { onPhantomRemoved(phantom); }
+    void entityRemovedCallback(EntityCallbackTarget* entity) override;
     void onPhantomRemoved(sly::physics::Phantom* phantom);
     void onEntityRemoved(sly::physics::Body* body);
 
@@ -282,7 +285,7 @@ class CharacterRigidBodyListener : public ReferencedObject {
 public:
     // After a step: the vertical points added for steep slopes are dropped (they only
     // live for the solve they were added to).
-    virtual void characterCallback(void* world, CharacterRigidBody* character);
+    virtual void characterCallback(sly::physics::World* world, CharacterRigidBody* character);
     // One contact of the character about to be solved: unweld, then slopes, then mass.
     virtual void processActualPoints(sly::physics::World* world, CharacterRigidBody* character,
                                      int self, sly::physics::SolverContact& contact);
@@ -297,16 +300,6 @@ public:
     virtual void considerCollisionEntryForMassModification(sly::physics::World* world,
                                                            CharacterRigidBody* character, int self,
                                                            sly::physics::SolverContact& contact);
-};
-
-// hkpSurfaceInfo: the ground a character stands on.
-struct SurfaceInfo {
-    enum SupportedState { Unsupported = 0, Sliding = 1, Supported = 2 };
-    SupportedState supportedState = Unsupported;
-    ape::Vec3 surfaceNormal{0.0f, 1.0f, 0.0f, 0.0f};
-    ape::Vec3 surfaceVelocity{};
-    float surfaceDistanceExcess = 0.0f;
-    bool surfaceIsDynamic = false;
 };
 
 // hkpCharacterRigidBodyCinfo. The defaults are Havok's documented ones.
@@ -353,6 +346,8 @@ public:
     // hkpEntityListener callbacks for the character's body: while the body is in a
     // world (and a user listener wants the step) the character listens to that world's
     // post-simulation step, and the world holds a reference to the character.
+    void entityAddedCallback(EntityCallbackTarget* entity) override;
+    void entityRemovedCallback(EntityCallbackTarget* entity) override;
     void entityAddedCallback(sly::physics::Body* entity);
     void entityRemovedCallback(sly::physics::Body* entity);
     static void entityAddedCallbackFromBase(EntityListener* base, sly::physics::Body* entity);
@@ -394,8 +389,8 @@ public:
 
     // hkpWorldPostSimulationListener::postSimulationCallback: hands the step to the
     // user listener.
-    void postSimulationCallback(void* world);
-    static void postSimulationCallbackFromBase(WorldPostSimulationListener* base, void* world);
+    void postSimulationCallback(sly::physics::World* world) override;
+    static void postSimulationCallbackFromBase(WorldPostSimulationListener* base, sly::physics::World* world);
 
     // A wall point added for a steep slope (0x30 bytes on the console: position,
     // normal, contact manager).

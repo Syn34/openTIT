@@ -8,7 +8,6 @@
 #include "ape/container/ApeTHandleList.h"
 
 #include <cstdint>
-#include <mutex>
 #include <map>
 #include <vector>
 
@@ -110,6 +109,9 @@ public:
     virtual void UpdateSound(SoundHandle h, const LibraryVoiceParams& params) { (void)h; (void)params; }
     // Sets / clears option kLibOption_Hold on a voice and its sub-voices.
     virtual void SetHold(SoundHandle h, bool hold) { (void)h; (void)hold; }
+    // Volume (0..1) of a voice group, or of everything (kMasterGroup).
+    static constexpr int kMasterGroup = 32;
+    virtual void SetGroupVolume(int group, float volume) { (void)group; (void)volume; }
     // Playback rate of the voices of a group (time scaling).
     virtual void SetGroupPlaybackRate(int group, float rate) { (void)group; (void)rate; }
     // The three reverb slots: preset (by name) and send level.
@@ -176,6 +178,9 @@ struct LibraryVoiceParams {
 
 AudioBackend& Backend();
 void SetBackend(AudioBackend* backend);   // null restores the silent backend
+// The ported sound library (AudioLibraryBackend.cpp). AudioInit selects it unless another
+// backend was set before.
+AudioBackend& SoundLibraryBackend();
 
 // ---------------------------------------------------------------------------
 // Sound definitions and shared references to them
@@ -561,14 +566,6 @@ void SetDynamicRange(uint8_t range);            // 0x0044D9C0
 uint8_t DynamicRange();
 // The volume scales (0x00F65B40.., option volumes 0x010AECF8..).
 extern AudioVolumeSettings g_volumeSettings;
-// Bus volumes handed to the sound library (it re-reads the dirty ones).
-struct AudioBusVolumes {
-    std::mutex lock;              // the library lock (0x006EFD10 / 0x006EFD34)
-    float bus[kMixParamCount] = {};
-    float master = 1.0f;
-    float lastMaster = 1.0f;      // 0x00F65B8C
-    uint32_t dirtyMask = 0;
-};
 
 void SetBaseMix(const MixState* base);
 // Advances the mix blend and hands the bus volumes to the library.

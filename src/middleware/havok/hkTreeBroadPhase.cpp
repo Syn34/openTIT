@@ -537,7 +537,7 @@ TreeBroadPhase::TreeIndex TreeBroadPhase::treeFor(const TypedBroadPhaseHandle& o
 
 Vector4 TreeBroadPhase::linearVelocityOf(const TypedBroadPhaseHandle&) const { return {}; }
 
-Aabb TreeBroadPhase::fromInteger(const BoundingVolumeData& box) const
+Aabb TreeBroadPhase::fromInteger(const AabbUint32& box) const
 {
     const auto toWorld = [this](const std::uint32_t (&v)[3]) {
         return Vector4{float(std::int32_t(v[0])) * m_invScale.x + m_negOffsetLow.x,
@@ -614,7 +614,7 @@ void TreeBroadPhase::addObject(TypedBroadPhaseHandle* object, const Aabb& aabb, 
 }
 
 // @func 0x0098E510 hkpTreeBroadPhase::addObject (integer box)
-void TreeBroadPhase::addObject(TypedBroadPhaseHandle* object, const BoundingVolumeData& aabb, Pairs& newPairs)
+void TreeBroadPhase::addObject(TypedBroadPhaseHandle* object, const AabbUint32& aabb, Pairs& newPairs)
 {
     addObject(object, fromInteger(aabb), newPairs);
 }
@@ -741,12 +741,12 @@ void TreeBroadPhase::updateAabbs(TypedBroadPhaseHandle* const* objects, const Aa
 }
 
 // @func 0x0099AAB8 hkpTreeBroadPhase::updateAabbsUint32
-void TreeBroadPhase::updateAabbs(TypedBroadPhaseHandle* const* objects, const BoundingVolumeData* aabbs,
+void TreeBroadPhase::updateAabbs(TypedBroadPhaseHandle* const* objects, const AabbUint32* aabbs,
                                  int numObjects, Pairs& newPairs, Pairs& delPairs)
 {
     std::vector<Aabb> world(static_cast<std::size_t>(numObjects));
     std::transform(aabbs, aabbs + numObjects, world.begin(),
-                   [this](const BoundingVolumeData& box) { return fromInteger(box); });
+                   [this](const AabbUint32& box) { return fromInteger(box); });
     updateAabbs(objects, world.data(), numObjects, newPairs, delPairs);
 }
 

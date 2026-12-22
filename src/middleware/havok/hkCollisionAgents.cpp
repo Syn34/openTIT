@@ -662,7 +662,7 @@ ContactPointId MapPointsToSubShapeContactMgr::addContactPoint(const CdBody& a, c
 Result MapPointsToSubShapeContactMgr::addToi(const CdBody& a, const CdBody& b, const ProcessCollisionInput& input,
                                              ProcessCollisionOutput& output, float toi, ContactPoint& point,
                                              const void* gskCache, float& projectedVelocity,
-                                             ContactPointProperties& propertiesOut)
+                                             ToiContactPointProperties& propertiesOut)
 {
     CdBody childA, childB;
     if (!mapBothToSubShapes(a, b, gskCache, childA, childB)) {

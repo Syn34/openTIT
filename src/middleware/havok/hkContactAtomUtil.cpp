@@ -6,6 +6,7 @@
 #include <new>
 
 #include "middleware/havok/hkConstraintAtoms.h"
+#include "middleware/havok/hkConstraintData.h"
 #include "middleware/havok/hkConstraintInstance.h"
 #include "middleware/havok/hkMemory.h"
 
@@ -18,11 +19,20 @@ constexpr int kContactPointSize = SimpleContactConstraintAtom::kContactPointSize
 
 // hkpSimpleContactConstraintDataInfo::flags, set for every change of the points.
 constexpr std::uint16_t kInfoPointsChanged = 4;   // NOTE: name a guess
-// hkpContactPointProperties::flags (+0x0F). NOTE: names guesses.
-constexpr std::uint8_t kPropertiesNew = 1;
-constexpr std::uint8_t kPropertiesFollowsBusyPoint = 2;
-constexpr int kPropertiesMaxImpulseOffset = 0xE;
-constexpr int kPropertiesFlagsOffset = 0xF;
+constexpr std::uint16_t kInfoPointsRemoved = 1;   // NOTE: name a guess
+
+// What a contact constraint's `numPoints`-th point adds to its solver needs. Points are solved
+// in pairs: 0x30 bytes for the first of a pair, 0x40 for the second. The second point also
+// brings the friction that turns about the normal.
+struct PointCost {
+    int schema;
+    int results;
+};
+PointCost costOfPoint(int numPoints)
+{
+    const bool bringsFriction = numPoints == 2;
+    return {(numPoints & 1 ? 0x30 : 0x40) + (bringsFriction ? 0x20 : 0), bringsFriction ? 2 : 1};
+}
 
 void freeAtom(SimpleContactConstraintAtom* atom)
 {
@@ -123,27 +133,21 @@ std::uint16_t SimpleContactConstraintData::allocateContactPoint(atoms::Constrain
     bool atomReallocated = false;
     m_atom = SimpleContactConstraintAtomUtil::expandOne(m_atom, atomReallocated);
 
-    std::uint8_t* const properties = m_atom->properties(index);
-    properties[kPropertiesFlagsOffset] = kPropertiesNew;
+    ContactPointProperties& properties = m_atom->pointProperties(index);
+    properties.m_flags = ContactPointProperties::kIsNew;
     if (index > 0) {
-        const std::uint8_t* const previous = m_atom->properties(index - 1);
-        if (!(previous[kPropertiesFlagsOffset] & kPropertiesFollowsBusyPoint) &&
-            previous[kPropertiesMaxImpulseOffset] == 0)
-            properties[kPropertiesFlagsOffset] |= kPropertiesFollowsBusyPoint;
+        const ContactPointProperties& previous = m_atom->pointProperties(index - 1);
+        if (!(previous.m_flags & ContactPointProperties::kUsesSolverPath2) && previous.m_maxImpulse.value == 0)
+            properties.m_flags |= ContactPointProperties::kUsesSolverPath2;
     }
     contactPointOut = m_atom->contactPoint(index);
-    propertiesOut = properties;
+    propertiesOut = m_atom->properties(index);
 
-    // Points are solved in pairs: 0x30 bytes for the first of a pair, 0x40 for the second. The
-    // second point also brings the friction that turns about the normal.
     auto* const constraint = static_cast<ConstraintInstanceImpl*>(m_constraint);
     if (ConstraintInternal* internal = constraint ? constraint->getInternal() : nullptr) {
         const int numPoints = index + 1;
-        const bool firstOfPair = numPoints & 1;
-        const bool bringsFriction = numPoints == 2;
-        const int schema = (firstOfPair ? 0x30 : 0x40) + (bringsFriction ? 0x20 : 0);
-        const int results = bringsFriction ? 2 : 1;
-        const int wholeSchema = 0xA0 + (numPoints / 2) * 0x70 + (firstOfPair ? 0x30 : 0);
+        const auto [schema, results] = costOfPoint(numPoints);
+        const int wholeSchema = 0xA0 + (numPoints / 2) * 0x70 + (numPoints & 1 ? 0x30 : 0);
         infoInOut.maxSizeOfSchema = std::max({infoInOut.maxSizeOfSchema, wholeSchema, schema});
         infoInOut.sizeOfSchemas += schema;
         infoInOut.numSolverResults += results;
@@ -168,6 +172,54 @@ std::uint16_t SimpleContactConstraintData::allocateContactPoint(atoms::Constrain
     }
     m_idMgrA.push_back(std::uint16_t(index));
     return std::uint16_t(m_idMgrA.size() - 1);
+}
+
+void SimpleContactConstraintData::freeContactPoint(std::uint16_t id, atoms::ConstraintInfo& infoInOut)
+{
+    const int index = m_idMgrA[id];
+    m_idMgrA[id] = kFreeId;
+    const SimpleContactConstraintAtom* const oldAtom = m_atom;
+    const int numBefore = m_atom->numContactPoints;
+    const int numAfter = numBefore - 1;
+    m_atom->numContactPoints = std::uint16_t(numAfter);
+    if (index < numAfter) {
+        const std::size_t numMoved = std::size_t(numAfter - index);
+        std::memmove(m_atom->contactPoint(index), m_atom->contactPoint(index + 1), numMoved * kContactPointSize);
+        std::memmove(m_atom->properties(index), m_atom->properties(index + 1),
+                     numMoved * m_atom->contactPointPropertiesStriding);
+        // It has another point in front of it now.
+        m_atom->pointProperties(index).m_flags &= std::uint8_t(~ContactPointProperties::kUsesSolverPath2);
+    }
+    bool atomReallocated = false;
+    m_atom = SimpleContactConstraintAtomUtil::optimizeSize(m_atom, 1, atomReallocated);
+    for (std::uint16_t& slot : m_idMgrA) {
+        if (slot != kFreeId && slot > index)
+            --slot;
+    }
+
+    auto* const constraint = static_cast<ConstraintInstanceImpl*>(m_constraint);
+    if (ConstraintInternal* internal = constraint ? constraint->getInternal() : nullptr) {
+        const auto [schema, results] = costOfPoint(numBefore);
+        infoInOut.sizeOfSchemas -= schema;
+        infoInOut.numSolverResults -= results;
+        infoInOut.numSolverElemTemps -= results;
+        internal->sizeOfSchemas = std::uint16_t(internal->sizeOfSchemas - schema);
+        internal->numSolverResults = std::uint16_t(internal->numSolverResults - results);
+        internal->numSolverElemTemps = std::uint16_t(internal->numSolverElemTemps - results);
+    }
+    if (atomReallocated) {
+        if (constraint)
+            constraint->updateFatherOfMovedAtom(oldAtom, m_atom, m_atom->sizeOfAllAtoms);
+        m_atomSize = m_atom->sizeOfAllAtoms;
+    }
+    m_atom->info.flags |= kInfoPointsChanged | kInfoPointsRemoved;
+}
+
+// @func 0x0097EBA8 hkpSimpleContactConstraintData::getRuntimeInfo
+void SimpleContactConstraintData::getRuntimeInfo(bool, ConstraintRuntimeInfo& out) const
+{
+    out.sizeOfExternalRuntime = 0;
+    out.numSolverResults = 0;
 }
 
 } // namespace hk

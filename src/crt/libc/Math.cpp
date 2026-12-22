@@ -7,6 +7,7 @@
 #include "crt/libc/Libc.h"
 
 #include <cmath>
+#include <limits>
 
 namespace crt {
 
@@ -29,7 +30,12 @@ short ScaleValue(T* value, long exponent)
     // overflowed or underflowed completely anyway.
     const long limit = 100000;
     const int e = (int)(exponent > limit ? limit : (exponent < -limit ? -limit : exponent));
-    *value = std::ldexp(*value, e);
+    const T original = *value;
+    *value = std::ldexp(original, e);
+    // A result that becomes subnormal is truncated, not rounded.
+    if (std::fabs(*value) < 2 * std::numeric_limits<T>::min() &&
+        std::fabs(std::ldexp(*value, -e)) > std::fabs(original))
+        *value = std::nextafter(*value, T(0));
     if (std::isinf(*value))
         return kFloat_Inf;
     if (*value == 0)
@@ -43,7 +49,7 @@ short ScaleValue(T* value, long exponent)
 // _FDscale(): multiplies *value by 2^exponent in place. Overflow gives a
 // signed infinity, total underflow a signed zero. Returns the class of the
 // original value for NaN/infinity/zero, otherwise the class of the result.
-// NOTE: the original truncates when the result becomes subnormal; ldexp rounds.
+// Results that become subnormal are truncated.
 short FloatScale(float* value, long exponent)
 {
     return ScaleValue(value, exponent);

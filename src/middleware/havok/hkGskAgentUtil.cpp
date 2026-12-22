@@ -279,7 +279,7 @@ void calcTimeOfImpact(const Agent3ProcessInput& input, float allowedPenetration,
     const Vector4 travelB = motionB.sweptTransform.centerOfMass1 - motionB.sweptTransform.centerOfMass0;
     float projectedVelocity = (travelA - travelB).dot3(worldNormal) * collisionInput.m_stepInfo.invDeltaTime;
 
-    ContactPointProperties properties = {};
+    ToiContactPointProperties properties;
     if (input.contactMgr->addToi(bodyA, bodyB, collisionInput, output, time, point, &featureCache,
                                  projectedVelocity, properties) != 0)
         return;

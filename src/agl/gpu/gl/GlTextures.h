@@ -1,0 +1,92 @@
+// openTIT - Images of the GL backend: textures uploaded from memory and the
+// render targets that live only on the GPU.
+//
+// The game identifies every image by its address, as the console did. A
+// surface that was drawn into stays a GL texture (its memory is never
+// written back); everything else is uploaded from memory when a draw reads
+// it, and again when its contents change.
+#pragma once
+
+#include "agl/gpu/GpuTypes.h"
+#include "agl/gpu/gl/GlFunctions.h"
+
+#include <cstdint>
+#include <map>
+#include <set>
+
+namespace agl::gpu::gl {
+
+// A colour or depth surface on the GPU. Row 0 of the GL texture is the top
+// row of the console image.
+struct RenderImage {
+    GLuint texture = 0;
+    GLenum format = 0;        // sized internal format
+    bool depth = false;
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t pitch = 0;       // of the memory it stands for
+    uint32_t bytesPerPixel = 4;
+    bool swizzled = false;    // the memory layout (swizzled or linear) it stands for
+    // Made by a copy that did not know the image's real size.
+    bool provisional = false;
+};
+
+// A rectangle's position inside a render image.
+struct ImagePosition {
+    RenderImage* image = nullptr;
+    uint32_t x = 0;
+    uint32_t y = 0;
+};
+
+class TextureCache {
+public:
+    // The GL texture for 'desc': the render image at that address, or the
+    // uploaded image. 0 when the format is not supported (logged once).
+    GLuint Resolve(const TextureDesc& desc);
+
+    // Render image for a surface at 'memory', made (cleared to zero) when
+    // needed. A change of size keeps the overlapping part.
+    RenderImage* GetRenderImage(const void* memory, bool depth, GLenum format, uint32_t bytesPerPixel,
+                                uint32_t width, uint32_t height, uint32_t pitch, bool swizzled);
+    // Render image that contains the address, null for plain memory.
+    ImagePosition FindRenderImage(const void* memory);
+    RenderImage* FindExact(const void* memory);
+
+    // Destination image of a copy to 'memory' (see RenderImage::provisional).
+    RenderImage* GetCopyTarget(const void* memory, const RenderImage& like, uint32_t width, uint32_t height,
+                               uint32_t pitch);
+
+    // A new frame: contents of uploaded textures are looked at again.
+    void NextFrame();
+    // Changes when a render image's GL texture was replaced (frame buffer
+    // objects made for the old one are stale).
+    uint32_t Generation() const { return m_generation; }
+    void Destroy();
+
+private:
+    struct Upload {
+        GLuint texture = 0;
+        TextureDesc desc;
+        uint64_t hash = 0;
+        uint32_t checkedFrame = 0;
+        size_t bytes = 0;
+    };
+
+    void Allocate(RenderImage& image);
+    void Resize(RenderImage& image, uint32_t width, uint32_t height);
+    bool UploadPixels(Upload& upload);
+    void ReportOnce(const char* what, uint32_t format);
+
+    std::map<const uint8_t*, RenderImage> m_images;
+    std::map<const uint8_t*, Upload> m_uploads;
+    std::set<uint32_t> m_reported;
+    uint32_t m_frame = 1;
+    uint32_t m_generation = 0;
+};
+
+// Byte size of an image with all its levels (and cube faces).
+size_t TextureByteSize(const TextureDesc& desc);
+// The GL swizzle (r, g, b, a) of a texture format and its component remap.
+void TextureSwizzle(const TextureDesc& desc, GLint swizzle[4]);
+
+} // namespace agl::gpu::gl

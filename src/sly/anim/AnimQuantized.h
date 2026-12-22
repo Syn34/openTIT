@@ -27,6 +27,16 @@ void QuantizedSamplePartialTracks(const HkaAnimation& animation, const HkaSkelet
 void QuantizedSampleTracks(const HkaAnimation& animation, const HkaSkeleton* skeleton, float time,
                            HkQsTransform* transformsOut, float* floatsOut);
 
+// How many bones the clip's data block describes (0: not a valid block).
+int32_t QuantizedBoneCount(const HkaAnimation& animation);
+
+// The pose at `time` of the skeleton's first `numBones` bones and `numFloats` float slots,
+// each with the weight of its track: 1, or 0 where the clip has none (the value is then the
+// reference one).
+void QuantizedSampleBones(const HkaAnimation& animation, const HkaSkeleton* skeleton, float time, int32_t numBones,
+                          HkQsTransform* transformsOut, float* boneWeightsOut, int32_t numFloats, float* floatsOut,
+                          float* floatWeightsOut);
+
 // Expands every frame of a quantized clip into `frames` / `floatFrames` (and
 // sets frameCount and the track counts), so the clip samples like an
 // uncompressed one. False when the block is not a valid quantized clip.

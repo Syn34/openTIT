@@ -17,6 +17,13 @@ void quickSort(ShapeKeyPair* items, int lo, int hi)
     });
 }
 
+// @func 0x0091FC88 hkAlgorithm::quickSortRecursive<key and index> (by hkpEntityAabbUtil)
+void quickSort(SortKeyIndex* items, int lo, int hi)
+{
+    quickSortRecursive(items, lo, hi,
+                       [](const SortKeyIndex& a, const SortKeyIndex& b) { return a.sortKey < b.sortKey; });
+}
+
 // @func 0x008DE008 hkAlgorithm::quickSortRecursive<32-byte keyed record>
 void quickSort(SortKeyRecord32* items, int lo, int hi)
 {

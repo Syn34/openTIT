@@ -16,21 +16,16 @@ void SetTick(uint32_t tick);
 
 // Speaker/output mode chosen by snd_SetOutputMode (0..4 stereo/surround variants).
 int32_t GetOutputMode();
-void SetOutputMode(int32_t mode);
 
 // Result code of the last snd_BankLoadFromMemEx (0 = ok, 0x103 = misaligned address).
 int32_t GetLastBankLoadError();
-void SetLastBankLoadError(int32_t error);
 
 // Head of the active sound-handler list maintained by sndhand.cpp.
 SoundHandler* GetFirstHandler();
 void SetFirstHandler(SoundHandler* handler);
 
-// Per-voice owner table, indexed by voice number (0 .. voice count-1).
-// NOTE: "owner" is inferred from the voice routines that consult it.
-constexpr int kMaxVoices = 256;
-void* GetVoiceOwner(int voice);
-void SetVoiceOwner(int voice, void* owner);
+// Number of sounds playing in a voice group (0..31).
+int32_t GetGroupActiveCount(int32_t group);
 
 // Nesting count of voice-allocation locks; Unlock never drops below zero.
 void LockVoiceAllocation();

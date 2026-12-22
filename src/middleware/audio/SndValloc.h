@@ -3,6 +3,7 @@
 #pragma once
 
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 
 #include "middleware/audio/SndParams.h"
@@ -60,6 +61,8 @@ void SynthKeyOffVoice(SynthVoiceContext* ctx);
 void SynthSilenceVoice(SynthVoiceContext* ctx);
 // Stops the context's hardware voices and returns the context to its free pool.
 void ReleaseVoiceContext(SynthVoiceContext* ctx);
+// Puts a context into its free pool.
+void AddFreeVoiceContext(SynthVoiceContext* ctx);
 // snd_SynthKeyOnVoice: sends the context's output taps (azimuth from the pan code,
 // elevation, level, spread) to its submix voice when it has one, otherwise to the synth
 // voice's own panner (layout by sampler type), then keys the synth voice on.
@@ -234,9 +237,20 @@ bool HwVoiceIsSounding(const HwVoice* voice);
 void HwVoiceRequestStart(HwVoice* voice);
 // Whether the mixer has taken the voice's current start (play and control generations match).
 bool HwVoiceStarted(const HwVoice* voice);
-// Port: the mixer side of a start request (the SPU kernel's job on the console): the play
-// block takes the control's generation and starts playing. False when none was pending.
-bool HwVoiceAcknowledgeStart(HwVoice* voice);
+// Port: the mixer's side of a voice's control block (the SPU kernel's job on the console).
+struct VoiceCommands {
+    bool start = false, stop = false, keyOff = false, pause = false, resume = false;
+    uint32_t changedModules = 0;  // bit n: parameter module n was written
+};
+// Takes the pending commands. When there are any, the voice's parameter block (`params`,
+// `bytes` long) is copied to `copy` in the same step. False while a writer holds the block:
+// everything then stays pending for the next pass.
+bool TakeVoiceCommands(HwVoice* voice, VoiceCommands* commands, void* copy, const void* params, size_t bytes);
+// Reports a voice as started (its play block takes the control's generation), as paused or
+// running, and as finished.
+void ReportVoiceStarted(HwVoice* voice);
+void ReportVoicePaused(HwVoice* voice, bool paused);
+void ReportVoiceFinished(HwVoice* voice);
 int32_t AllocRackVoice(r16::BrbSource* unit, uint8_t priority, r16::PoolVoice** out, bool untracked);
 void StopRack(void* rack, r16::BrbSource* unit, bool waiting, void (*onRemoved)(void*), void* arg, uint32_t now);
 

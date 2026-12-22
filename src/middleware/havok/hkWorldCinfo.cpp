@@ -62,6 +62,13 @@ void WorldCinfo::setBroadPhaseWorldSize(float size)
     m_broadPhaseWorldAabbMax = {half, half, half, half};
 }
 
+void WorldCinfo::addReferencesToMembers()
+{
+    for (ReferencedObject* member : { m_collisionFilter, m_convexListFilter, m_memoryWatchDog })
+        if (member)
+            member->addReference();
+}
+
 void WorldCinfo::releaseReferencedMembers()
 {
     for (ReferencedObject** member : { &m_memoryWatchDog, &m_convexListFilter, &m_collisionFilter }) {

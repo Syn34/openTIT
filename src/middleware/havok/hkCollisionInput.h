@@ -128,7 +128,6 @@ struct InitCollisionQualityInfo {
 };
 
 struct CollisionDispatcher {
-    CollisionDispatcher() = default;
     CollisionDispatcher(const CollisionDispatcher&) = delete;
     CollisionDispatcher& operator=(const CollisionDispatcher&) = delete;
     // Releases the contact manager factories and the debug tables.
@@ -205,6 +204,13 @@ struct CollisionDispatcher {
         kAltAlwaysCollide = 1u << 26,   // children are never filtered
     };
     static constexpr int kMaxShapeTypes = 64;
+
+    // Every type is an alternate of itself (part of the console's constructor, 0x00881758).
+    CollisionDispatcher()
+    {
+        for (int type = 0; type < 32; ++type)
+            m_hasAlternateType[type] = 1u << type;
+    }
 
     std::uint32_t m_hasAlternateType[kMaxShapeTypes] = {};   // +0x110
     int m_numAgent2Types = 0;                                 // +0x19C

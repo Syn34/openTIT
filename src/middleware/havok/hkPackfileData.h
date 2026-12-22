@@ -50,7 +50,7 @@ public:
     void setName(std::string name) { m_name = std::move(name); }
     void setContents(void* topLevelObject) { m_topLevelObject = topLevelObject; }
     void trackObject(void* object, const char* className);
-    void* allocateChunk(std::size_t bytes);
+    void* allocateChunk(std::size_t bytes);   // zeroed
     void addImport(const char* name, void** location) { m_imports.push_back({name, location}); }
     void addExport(const char* name, void* data) { m_exports.push_back({name, data}); }
     void addPostFinishObject(void* object, const Class& klass) { m_postFinishObjects.push_back({object, &klass}); }

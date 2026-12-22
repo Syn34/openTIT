@@ -720,9 +720,10 @@ void AnimController::BuildLookAt(HkaPose& result, float dt)
         else
             flags &= uint16_t(~kFlag_80);
 
-        // Cap the turn from last frame's head.
-        const ape::Vec4 a = HkQuatNormalizePositiveW(previous.rotation);
-        const ape::Vec4 b = HkQuatNormalizePositiveW(aimed.rotation);
+        // Cap the turn from last frame's head. NOTE: the console measures the angle between
+        // the two rotations' axes, not between the rotations.
+        const ape::Vec4 a = HkQuatAxis(previous.rotation);
+        const ape::Vec4 b = HkQuatAxis(aimed.rotation);
         const float angle = ape::AngleFromCosine(a.x * b.x + a.y * b.y + a.z * b.z);
         const float maxStep = float(g_animationIKLookAtAngVelocityMax) * kDegToRad * dt;
         const float t = angle > maxStep ? maxStep / angle : 1.0f;

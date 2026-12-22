@@ -16,6 +16,7 @@
 
 namespace snd::valloc { struct HwVoice; }
 namespace snd::hand { struct SoundInstance; }
+namespace snd::mix { struct VoiceDsp; }
 
 namespace snd::r16 {
 
@@ -48,13 +49,14 @@ struct StateBlockHeader {
     uint32_t field_C;
 };
 struct PoolVoice;
-// Wires a voice slot (module host) to its owning voice and its blocks: params magic,
-// states self link, `extraBytes` (states +4). With an extra area the slot also keeps the
-// voice's slot words and extra area (the original stores them in params +8 / states +0x1C).
-// If the layout has link slots, the instance pair (links_248[0]) is written into the params
-// prefix as {linkValue, links_248[0].value}. Always 0.
+// Wires a voice slot (module host) to its owning unit and its blocks: params magic, states
+// self link, the voice's `index` (states +4), its input bus and its extra (work) area.
+// A voice that takes input (class kind not 0) gets its input port pair in the params
+// prefix, {linkId, input format}; ConnectPort copies it to the voices that feed it.
+// NOTE: on the console the pair's first word is the input bus's address; the port uses a
+// number unique to the voice and finds the bus through ModuleHost::links_20. Always 0.
 int32_t InitModuleHost(PoolVoice* host, mod::ModuleVoice* voice, uint8_t* params, uint8_t* states,
-                       uint32_t linkValue, void* slotWords, void* extra, uint32_t extraBytes);
+                       uint32_t linkId, void* inputBus, void* extra, uint32_t extraBytes, uint32_t index);
 
 // Size of the work area of a voice pool: `count` voices of the layout, each with its
 // params and states blocks, `extraPerVoice` bytes and `slots * wordsPerSlot` words, plus
@@ -207,8 +209,11 @@ struct PoolVoice {  // 0x30 bytes in the original
     VoiceFaultStatus* faults_14;  // start of the states block
     mod::ModuleVoice* voice_18;
     uint32_t field_1C;
-    void* slotWords_20 = nullptr;  // NOTE: params +8 / states +0x1C in the original (32-bit pointers)
-    void* extra_24 = nullptr;
+    // Port: the original keeps these 32-bit addresses in the voice's params block.
+    float* inputBus_20 = nullptr;  // one block of interleaved samples (null for synth voices)
+    void* extra_24 = nullptr;      // work area
+    uint32_t extraBytes = 0;
+    mix::VoiceDsp* dsp = nullptr;  // the mixer's state of the voice (SndMixer.cpp)
     // Port: the caller's handle AllocVoice handed this voice to (cleared when stolen;
     // NOTE: field_1C in the original).
     PoolVoice** owner = nullptr;
@@ -238,8 +243,6 @@ void UnlinkInstance(mod::ModuleHost* host, uint32_t slot);
 // stage) on the same or a later stage rack, with a valid input format the source format
 // can feed (see r13::PositionAtOrAfter). Returns 0, or -11 after logging the reason.
 int32_t ConnectPort(mod::ModuleHost* host, uint32_t slot, uintptr_t target);
-// Format table used to check port compatibility. NOTE: 0x00F8EC84.
-extern r13::PositionTable* g_portFormatTable;
 
 // Clears every link slot (1..4) of a host, see UnlinkInstance.
 void UnlinkAllInstances(mod::ModuleHost* host);
@@ -511,6 +514,10 @@ struct BrbChannel {
     // Unindexes and unlinks the source, frees it through `allocator` and runs its removal
     // callback.
     void Remove(BrbSource* source, struct Allocator* allocator);
+    // Port: held by the mixer while it runs the rack's units, so that none is added or
+    // freed under it.
+    void Lock();
+    void Unlock();
     // Advances every source to `target` ticks.
     void AdvanceSources(uint32_t target);
 };

@@ -10,7 +10,10 @@ namespace hk {
 
 // hkSerializeUtil::ErrorDetails
 struct SerializeErrorDetails {
-    enum Id : int { None = 0, NotImplemented = 7 };
+    // NOTE: names from the messages that go with them.
+    enum Id : int {
+        None = 0, ReadFailed = 1, UnsupportedFormat = 2, WrongPlatform = 3, VersioningFailed = 4, NotImplemented = 7
+    };
     int id = None;
     StringPtr defaultMessage;
 };

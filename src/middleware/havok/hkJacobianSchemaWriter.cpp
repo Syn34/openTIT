@@ -25,9 +25,9 @@ float angularMass(const Vector4& angular, const Vector4& invInertia)
            angular.z * angular.z * invInertia.z;
 }
 
-// The row for a velocity along `direction` between a point of A at `pivotA` and one of B at
-// `pivotB`, without its rhs. Returns the inverse of the effective mass.
-float fillLinearJacobian(const Vector4& pivotA, const Vector4& pivotB, const Vector4& direction,
+} // namespace
+
+float buildLinearJacobianAtPivots(const Vector4& pivotA, const Vector4& pivotB, const Vector4& direction,
                          const SchemaBuildInfo& info, float virtMassFactor, LinearJacobian& jacobian)
 {
     const SchemaMotion& a = *info.bodyA;
@@ -43,6 +43,8 @@ float fillLinearJacobian(const Vector4& pivotA, const Vector4& pivotB, const Vec
     return diag;
 }
 
+namespace {
+
 const Vector4 kWorldAxes[3] = {{1.0f, 0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f, 0.0f}};
 
 } // namespace
@@ -51,7 +53,7 @@ const Vector4 kWorldAxes[3] = {{1.0f, 0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f, 0.0f
 void buildLinearJacobian(const Vector4& pivot, const Vector4& direction, float rhs, const SchemaBuildInfo& info,
                          LinearJacobian& jacobian)
 {
-    fillLinearJacobian(pivot, pivot, direction, info, info.virtMassFactor, jacobian);
+    buildLinearJacobianAtPivots(pivot, pivot, direction, info, info.virtMassFactor, jacobian);
     jacobian.linear.w = rhs * info.rhsFactor;
 }
 
@@ -59,7 +61,7 @@ void buildLinearJacobian(const Vector4& pivot, const Vector4& direction, float r
 float buildLinearJacobianWithEffectiveMass(const Vector4& direction, const Vector4& pivot, const SchemaBuildInfo& info,
                                            LinearJacobian& jacobian)
 {
-    fillLinearJacobian(pivot, pivot, direction, info, 1.0f, jacobian);
+    buildLinearJacobianAtPivots(pivot, pivot, direction, info, 1.0f, jacobian);
     return jacobian.invJacDiag();
 }
 
@@ -68,7 +70,7 @@ void buildBallSocketJacobian(const Vector4& pivotA, const Vector4& pivotB, const
                              LinearJacobian (&jacobians)[3])
 {
     for (int axis = 0; axis < 3; ++axis) {
-        fillLinearJacobian(pivotA, pivotB, kWorldAxes[axis], info, info.virtMassFactor, jacobians[axis]);
+        buildLinearJacobianAtPivots(pivotA, pivotB, kWorldAxes[axis], info, info.virtMassFactor, jacobians[axis]);
         jacobians[axis].linear.w = kWorldAxes[axis].dot3(pivotB - pivotA) * info.rhsFactor;
     }
 }
@@ -96,7 +98,7 @@ void buildLimitedBallSocketJacobian(const Vector4& pivotA, const Vector4& pivotB
 void writeLinearSoftSchema(const LinearSoftParams& params, const SchemaBuildInfo& info, SchemaStream& stream)
 {
     LinearSoftRecord record;
-    fillLinearJacobian(params.pivotA, params.pivotB, params.direction, info, 1.0f, record.jacobian);
+    buildLinearJacobianAtPivots(params.pivotA, params.pivotB, params.direction, info, 1.0f, record.jacobian);
     record.jacobian.linear.w = params.direction.dot3(params.pivotB - params.pivotA) * info.rhsFactor;
     record.tau = params.tau;
     record.damping = params.damping;
@@ -110,9 +112,9 @@ float calcRelativeAngle(const Vector4& twistAxisA, const Vector4& twistAxisB, co
     const Vector4 sum = twistAxisA + twistAxisB;
     const float length = std::sqrt(sum.lengthSquared3());
     axisOut = length > 1.42109e-14f ? sum * (1.0f / length) : twistAxisB;
-    const Vector4 side = axisOut.cross(planeAxisA);      // a quarter turn from A's plane axis
-    const Vector4 zero = side.cross(axisOut);            // A's plane axis, square to the twist
-    return fastAtan2(side.dot3(planeAxisB), zero.dot3(planeAxisB));
+    const Vector4 side = axisOut.cross(planeAxisB);      // a quarter turn from B's plane axis
+    const Vector4 zero = side.cross(axisOut);            // B's plane axis, square to the twist
+    return fastAtan2(side.dot3(planeAxisA), zero.dot3(planeAxisA));
 }
 
 // @func 0x00A8EBF8 hkpJacobianSchemaBuilder::build1dLinear (pivots)
@@ -139,7 +141,7 @@ void writeLinearLimitSchema(const Vector4& pivotA, const Vector4& pivotB, const 
                             float maxLimit, const SchemaBuildInfo& info, SchemaStream& stream)
 {
     LinearLimitRecord record;
-    buildLinearJacobian(pivotA, direction, 0.0f, info, record.jacobian);
+    buildLinearJacobianAtPivots(pivotA, pivotB, direction, info, info.virtMassFactor, record.jacobian);
     record.jacobian.linear.w = direction.dot3(pivotB - pivotA) * info.rhsFactor;
     record.minRhs = -info.rhsFactor * minLimit;
     record.maxRhs = -info.rhsFactor * maxLimit;
@@ -254,11 +256,11 @@ void writeAngularLimitSchema(const Vector4& axis, float minAngle, float maxAngle
 }
 
 // @func 0x00A88B9C hkpJacobianSchemaBuilder::writeHeader
-void writeHeaderSchema(const SchemaBuildInfo& info, void* solverResults, std::uint8_t numSolverResults,
+void writeHeaderSchema(const SchemaBuildInfo& info, void* solverResults, std::uint8_t solverResultStride,
                        SchemaStream& stream)
 {
     HeaderRecord record;
-    record.numSolverResults = numSolverResults;
+    record.solverResultStride = solverResultStride;
     record.bodyAOffset = info.bodyAOffset;
     record.bodyBOffset = info.bodyBOffset;
     record.solverResults = solverResults;
@@ -269,29 +271,19 @@ void writeHeaderSchema(const SchemaBuildInfo& info, void* solverResults, std::ui
 // @func 0x00A8EA1C hkpJacobianSchemaBuilder::writeVectorPair
 void writeVectorPairSchema(const Vector4& a, const Vector4& b, SchemaStream& stream)
 {
-    struct Record {
-        Vector4 a, b;
-    };
-    stream.append(SchemaType::VectorPair, Record{a, b});
+    stream.append(SchemaType::VectorPair, VectorPairRecord{a, b});
 }
 
 // @func 0x00A8EA4C hkpJacobianSchemaBuilder::writeVectorAndIndex
 void writeVectorAndIndexSchema(const Vector4& v, std::int32_t index, SchemaStream& stream)
 {
-    struct Record {
-        Vector4 v;
-        std::int32_t index;
-    };
-    stream.append(SchemaType::VectorAndIndex, Record{v, index});
+    stream.append(SchemaType::VectorAndIndex, VectorAndIndexRecord{v, index});
 }
 
 // @func 0x00A8E870 hkpJacobianSchemaBuilder::writeMatrixPair
 void writeMatrixPairSchema(const Matrix3& a, const Matrix3& b, SchemaStream& stream)
 {
-    struct Record {
-        Matrix3 a, b;
-    };
-    stream.append(SchemaType::MatrixPair, Record{a, b});
+    stream.append(SchemaType::MatrixPair, MatrixPairRecord{a, b});
 }
 
 } // namespace hk::solver

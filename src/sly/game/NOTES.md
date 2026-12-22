@@ -199,8 +199,8 @@
   spawners named <base>+0..4 (spawn manager map); not ported.
 
 ## agent2: audio mix
-* `ApplyMix` 0x00447860 blends the mix and writes `g_busVolumes` (bus volume table + dirty mask
-  the sound library reads; groups: sfx 0x9FFFFFF9, music 0x60000004, dialogue bit 1). The volume
+* `ApplyMix` 0x00447860 blends the mix and hands the group volumes to the
+  sound library (`AudioBackend::SetGroupVolume`; groups: sfx 0x9FFFFFF9, music 0x60000004, dialogue bit 1). The volume
   sources (0x00F65B40..0x00F65B4C, option volumes 0x010AED90/0x010AEDDC/0x010AEE28/0x010AECF8)
   are `g_volumeSettings`; their writers are not identified. NOTE: GameplayWorld.h calls
   0x00F65B4C the time scale, but here it scales dialogue volume; one of the two is wrong.

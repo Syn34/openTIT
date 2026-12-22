@@ -16,7 +16,8 @@
 #include "middleware/audio/SndBank.h"
 #include "middleware/audio/SndLog.h"
 #include "middleware/audio/SndModules.h"
-#include "middleware/audio/SndRackProcs.h"
+#include "middleware/audio/SndMixer.h"
+#include "middleware/audio/SndNativePlugins.h"
 #include "middleware/audio/SndRound13.h"
 #include "middleware/audio/SndSmall2.h"
 #include "middleware/audio/SndThreads.h"
@@ -78,7 +79,6 @@ void Session::Reset() {
 }
 
 namespace {
-constexpr uint32_t kCorePackBytes = 0x5DB0;
 constexpr const char* kDefaultPluginPath = "/app_home/audio_sys/boomrang/bin/ps3spu/gnu";
 constexpr uint32_t kPrimaryOutputSid = kSidOutputPrimary;
 constexpr uint32_t kSecondaryOutputSid = kSidOutputSecondary;
@@ -90,17 +90,6 @@ uint32_t g_frameBlocks = 0;  // NOTE: 0x00F8EC4C, blocks rendered in the current
 bool IsExpiring(const r16::BrbSource& unit) {
     return (unit.state_80.load(std::memory_order_acquire) & 2) &&
            unit.timeout_4C.now_5C > static_cast<uint32_t>(unit.timeout_4C.start_4C);
-}
-
-// Voices of the unit that still produce sound (playing, or releasing below the 0.2 level).
-uint32_t CountSoundingVoices(const r16::BrbSource& unit) {
-    uint32_t sounding = 0;
-    for (uint32_t i = 0; i < unit.count_98; ++i) {
-        if (!(unit.inUse_A4[i / 32] & (1u << (i % 32)))) continue;
-        const auto* v = reinterpret_cast<const valloc::HwVoice*>(&unit.voices_90[i]);
-        if (valloc::HwVoiceIsSounding(v)) ++sounding;
-    }
-    return sounding;
 }
 
 // Creates one of the internal output units, adds it to the mastering rack and takes its
@@ -132,23 +121,13 @@ int32_t CreateOutputUnit(Session& s, uint32_t sid, const char* name, r16::BrbSou
 }
 }  // namespace
 
-// Runs one rack unit for the current block: its voices' start requests are taken and the
-// unit's processor runs once per packet of sounding voices.
-// NOTE: the original fills an SPU job per packet here (buffer-set load commands for the
-// unit's voice state, DMA list of the voice blocks, the unit's module state) and appends it
-// to the frame's job list; the port runs the unit's native proc directly, so the job
-// description reduces to the packet count. The SPU kernel acknowledged voice starts on the
-// console; the port does it here.
+// Runs one rack unit for the current block.
+// NOTE: the original fills an SPU job per packet of sounding voices here (buffer-set load
+// commands for the unit's voice state, DMA list of the voice blocks, the unit's module
+// state) and appends it to the frame's job list; the port's mixer renders the unit's voices
+// on the driver thread, so no job is left to describe.
 // @func 0x00714CC0 RunRackUnitJob
-void RunRackUnitJob(Session& s, r16::BrbSource* unit) {
-    for (uint32_t v = 0; v < unit->count_98; ++v)
-        valloc::HwVoiceAcknowledgeStart(reinterpret_cast<valloc::HwVoice*>(&unit->voices_90[v]));
-    const uint32_t sounding = CountSoundingVoices(*unit);
-    if (sounding == 0 || !unit->plugin.job_84) return;
-    const uint32_t perPacket = unit->plugin.job_84->voicesPerJob;
-    unit->plugin.job_84->packets = (sounding + perPacket - 1) / perPacket;
-    RunRackUnit(&unit->plugin, s.proc.frame_54);
-}
+void RunRackUnitJob(r16::BrbSource* unit, const mix::Block& block) { mix::RenderUnit(*unit, block); }
 
 // The driver's render callback: one output block of the session's frame. The first block
 // of a driver wake-up begins a processor frame, the last one ends it.
@@ -168,10 +147,12 @@ void ProcessBlock(float* block, float* secondary, uint32_t channels, uint64_t st
     }
     // NOTE: the original queues the block's commands for the SPU kernel here.
     r16::g_sessionProcessing = true;
+    const mix::Block mixBlock{s.blockFrames_1F8, block, channels};
 
     for (uint32_t i = 0; i < kSessionRackCount; ++i) {
         r16::BrbChannel& rack = s.RackAt(i);
         r16::ReapRackUnits(&rack, s.proc.clock_5C, s.allocator_2B30);
+        rack.Lock();
         auto unitOf = [](small3::ListNode* n) { return reinterpret_cast<r16::BrbSource*>(n); };  // node_0 is first
         if (!(flags & kSessionFlag8)) {
             for (small3::ListNode* n = rack.list_0.head; n; n = n->next) {
@@ -187,8 +168,9 @@ void ProcessBlock(float* block, float* secondary, uint32_t channels, uint64_t st
         // order instead of their built processing order.
         for (small3::ListNode* n = rack.list_0.head; n; n = n->next) {
             r16::BrbSource* unit = unitOf(n);
-            if (!IsExpiring(*unit)) RunRackUnitJob(s, unit);
+            if (!IsExpiring(*unit)) RunRackUnitJob(unit, mixBlock);
         }
+        rack.Unlock();
     }
 
     // End of the block: the processing context restarts and the session clock ticks.
@@ -321,31 +303,27 @@ int32_t Initialize(InitParams* p) {
         return rc;
     }
 
-    // brbCore::InitOutput: the internal output plugins and their voices.
-    if (s.corePluginPack) {
-        rc = r16::RegisterPluginPack(&s.Registry(), s.corePluginPack, kCorePackBytes, "core_plugins");
-        if (rc < 0) {
-            mod::BrbLog(1, "brb_Initialize(): Failed to register internal output plugin!");
-            return rc;
-        }
+    // The plugin classes. NOTE: the console registers the output classes here (the library's
+    // "core_plugins" pack) and the synth's four packs in SynthCreateRackUnits; the port has
+    // all of them in one table.
+    rc = RegisterNativePlugins(&s.Registry());
+    if (rc < 0) {
+        mod::BrbLog(1, "brb_Initialize(): Failed to register internal output plugin!");
+        return rc;
     }
-    if (s.Registry().classes_0.Find(kPrimaryOutputSid) < 0) {
-        // Port: without the core plugin pack image there is no output class to instantiate;
-        // the session runs without output units.
-        mod::BrbLog(3, "brb_Initialize(): no core plugin pack, running without output units");
-    } else {
-        rc = CreateOutputUnit(s, kPrimaryOutputSid, "Output Primary", &s.outputUnit_2B44, 0,
-                              "brbCore::InitOutput(): Failed to create rack unit for internal primary output plugin!",
-                              "brbCore::InitOutput(): PRIMARY OUTPUT VOICE ALLOC FAILED!");
-        if (rc >= 0 && (p->driver.flags_1C & kDriverSecondaryOutput))
-            rc = CreateOutputUnit(
-                s, kSecondaryOutputSid, "Output Secondary", &s.secondaryUnit_2B48, 1,
-                "brbCore::InitOutput(): Failed to create rack unit for internal secondary output plugin!",
-                "brbCore::InitOutput(): SECONDARY OUTPUT VOICE ALLOC FAILED!");
-        if (rc < 0) {
-            mod::BrbLog(1, "brb_Initialize(): Failed to initialize the output!");
-            return rc;
-        }
+
+    // brbCore::InitOutput: the internal output units and their voices.
+    rc = CreateOutputUnit(s, kPrimaryOutputSid, "Output Primary", &s.outputUnit_2B44, 0,
+                          "brbCore::InitOutput(): Failed to create rack unit for internal primary output plugin!",
+                          "brbCore::InitOutput(): PRIMARY OUTPUT VOICE ALLOC FAILED!");
+    if (rc >= 0 && (p->driver.flags_1C & kDriverSecondaryOutput))
+        rc = CreateOutputUnit(
+            s, kSecondaryOutputSid, "Output Secondary", &s.secondaryUnit_2B48, 1,
+            "brbCore::InitOutput(): Failed to create rack unit for internal secondary output plugin!",
+            "brbCore::InitOutput(): SECONDARY OUTPUT VOICE ALLOC FAILED!");
+    if (rc < 0) {
+        mod::BrbLog(1, "brb_Initialize(): Failed to initialize the output!");
+        return rc;
     }
     s.proc.field_1C = 0;  // NOTE: the original stores the primary output voice's PS3 address
 
@@ -353,13 +331,13 @@ int32_t Initialize(InitParams* p) {
         // NOTE: the original configures the client's command stream here (StreamDesc).
         rc = 0;
     } else {
-        rc = s.driver.Start(&ProcessBlock, &s, nullptr, nullptr);
+        // The client thread ticks the racks (and through their consumers the synth) once per block.
+        rc = s.driver.Start(&ProcessBlock, &s, [](uint32_t frames, void*) { r16::TickRacks(frames); }, &s);
         if (rc < 0) {
             mod::BrbLog(1, "brb_Initialize(): Failed to kick start the driver!");
             return rc;
         }
     }
-    flags |= kSessionRunning;
     if (!(flags & kSessionQuiet)) Banner("\t\tbrb_Initialize(): OK");
     return rc;
 }
@@ -395,7 +373,7 @@ int32_t StartSession() {
     }
     flags |= kSessionRunning;
     valloc::HwVoice* primary = r16::g_sessionVoices[0];
-    if (!primary) return -1;  // port: no output unit (see Initialize)
+    if (!primary) return -1;
     const uint32_t blockBytes = s.blockFrames_1F8 * s.blockCount_200;
     if (!StartOutputVoice(primary, {0, 0, 0, blockBytes * s.outputChannels_1BC * 4, s.maxSpeakers_1B8})) return -1;
     if (valloc::HwVoice* secondary = r16::g_sessionVoices[1])
@@ -438,7 +416,6 @@ void Shutdown() {
                 node = next;
             }
         }
-        if (s.corePluginPack) r16::UnregisterPluginPack(&s.Registry(), s.corePluginPack);
         s.Capture().Shutdown();
         for (uint32_t i = 0; i < kSessionRackCount; ++i) s.RackAt(i).list_0 = small3::NodeList{nullptr, nullptr, 0};
         s.running_1E40 = 0;
@@ -570,6 +547,7 @@ public:
 };
 SynthAllocator g_synthAllocator;
 
+uint32_t g_voicesPerType[5] = {};    // NOTE: 0x00F8E900..0x00F8E910
 constexpr uint8_t kContextIdle = 0xF0;  // NOTE: context byte +0x69 after allocation
 }  // namespace
 
@@ -602,6 +580,7 @@ bool SynthInit(uint32_t flags, const SynthConfig* cfg) {
     brb::ProcSettings& proc = params.proc_68;
     proc.spurs_0 = cfg->spurs_4;
     const uint32_t* v = cfg->voicesPerType_C;
+    std::copy(v, v + 5, g_voicesPerType);
     proc.jobsPerFrame_4 = v[0] + v[1] + v[2] + v[3] + 2 * v[4] + cfg->outputBuses_20 + 0x12;
     proc.spu_8 = cfg->spu_8;
     proc.priority_C = static_cast<uint32_t>(cfg->priority_9);
@@ -662,9 +641,192 @@ void ShutdownSynthLibrary() {
     snd::SynthLockDestroy();
 }
 
-// TODO(0x006EE120 SynthCreateRackUnits) registers the synth's plugin packs and creates its
-// bus / master / sampler rack units; needs the plugin pack images. Reports success.
-bool SynthCreateRackUnits() { return true; }
+namespace {
+
+void ReportFailure(const char* what, int32_t rc) {
+    if (rc != 0) std::printf("%s failed (returned %i)\n", what, rc);
+}
+
+// Creates one of the synth's rack units and puts it first or last in its rack.
+r16::BrbSource* AddRackUnit(uint32_t sid, uint32_t voices, const char* name, bool first,
+                            r16::BrbSource::Consume tick = nullptr) {
+    r16::BrbSource* unit = nullptr;
+    ReportFailure(name, brb::CreateRackUnit(&sid, voices, 0, tick, nullptr, nullptr, &unit, name, 0));
+    if (unit) ReportFailure(name, r16::InsertRackUnit(unit, nullptr, first ? 1 : 0));
+    return unit;
+}
+
+// Takes a voice of the unit for good (it can not be stolen); null, with a report, if it has
+// none left.
+mod::ModuleHost* TakeVoice(r16::BrbSource* unit) {
+    r16::PoolVoice* voice = nullptr;
+    ReportFailure("AllocVoice( brbVoice::MaxPriority )", valloc::AllocRackVoice(unit, 100, &voice, true));
+    return reinterpret_cast<mod::ModuleHost*>(voice);  // a pool voice is a module host
+}
+
+// Writes the parameters of a bus voice (floats and words, as listed) and keys it on.
+struct ParamWriter {
+    uint8_t* base;
+    void Float(uint32_t offset, std::initializer_list<float> values) {
+        for (float v : values) {
+            std::memcpy(base + offset, &v, 4);
+            offset += 4;
+        }
+    }
+    void Word(uint32_t offset, std::initializer_list<uint32_t> values) {
+        for (uint32_t v : values) {
+            std::memcpy(base + offset, &v, 4);
+            offset += 4;
+        }
+    }
+    // Four equaliser bands, off.
+    void FlatEq(uint32_t offset) {
+        for (int band = 0; band < 4; ++band, offset += 0x10) {
+            Word(offset, {0});
+            Float(offset + 4, {1.0f, 300.0f, 2.0f});
+        }
+    }
+};
+template <typename Fill>
+void StartBusVoice(mod::ModuleHost* voice, const char* name, Fill fill) {
+    void* params = nullptr;
+    ReportFailure(name, r16::ReserveAllModuleParams(voice, &params));
+    if (!params) return;
+    const mod::ModuleLayout* layout = voice->voice_18->layout_18;
+    std::memset(params, 0, layout->paramOffsets_28[31]);
+    ParamWriter writer{static_cast<uint8_t*>(params)};
+    fill(writer);
+    ReportFailure(name, r16::CommitModuleParams(voice, false, 0));
+}
+
+constexpr float kAllAround = 6.2831855f;  // pan spread over every speaker
+
+// The rack slots of s_rackUnits (valloc::g_rackUnits).
+enum RackUnitIndex {
+    kSamplerAdpcm, kSamplerPcm16, kSamplerMp3Mono, kSamplerMp3Stereo, kSamplerMp3Surround,
+    kSubmixMp3Surround, kAuxBusses, kPremasterSubmix, kMasteringSecondary, kMasteringPrimary,
+};
+
+}  // namespace
+
+// Builds the synth's signal chain. From the end: the master voice (into the primary
+// output), an optional headset master, the premaster submixes (one per output bus), the aux
+// buses the reverbs hang on, then one sampler unit per voice data type, whose voices are
+// handed to the synth's voice contexts. Then the session starts. False when it does not.
+// @func 0x006EE120 SynthCreateRackUnits
+bool SynthCreateRackUnits() {
+    r16::BrbSource** const units = valloc::g_rackUnits;
+    // The port registers the plugin packs with the session (see brb::Initialize).
+    const uint32_t speakers = GetStreamChannelCount();
+    const uint32_t lfeChannels = speakers > 2 ? 1 : 0;
+    const uint32_t mainChannels = speakers - lfeChannels;
+    const uint32_t flags = r16::g_synthInitFlags;
+    constexpr uint32_t kInitLfeNone = 0x40, kInitLfeOnly = 0x20, kInitHeadset = 0x80;
+
+    units[kMasteringPrimary] = AddRackUnit(brb::kSidMasterStandard, 1, "Master Speakers", true);
+    if (!units[kMasteringPrimary]) return false;  // NOTE: the console goes on and crashes
+    mod::g_masterHost = TakeVoice(units[kMasteringPrimary]);
+    ReportFailure("s_masterVoicePrimary->ConnectPort", r16::ConnectPort(mod::g_masterHost, 1, 1));
+    StartBusVoice(mod::g_masterHost, "s_masterVoicePrimary", [&](ParamWriter& p) {
+        p.Float(0x00, {120.0f});
+        p.Word(0x04, {8});
+        p.Float(0x08, {1.0f});
+        p.Word(0x0C, {(flags & kInitLfeNone) ? 3u : (flags & kInitLfeOnly) ? 1u : 0u});
+        p.Float(0x10, {1.0f});
+        p.FlatEq(0x14);
+        p.Float(0x64, {0.0f, 1.0f, 0.0f, 0.0f, 0.0f, -100.0f});   // compressors, switched off
+        p.Float(0x7C, {0.0f, 1.0f, 0.0f, 0.0f, 0.0f, -100.0f});
+        p.Word(0x94, {1, 1});                                    // limiter on, at -0.2 dB
+        p.Float(0x9C, {0.0f, -0.2f, 0.0f, 0.0f, -0.2f, 0.0f});
+        p.Word(0xC4, {mainChannels, lfeChannels, 1});
+        p.Float(0xD0, {0.0f, kAllAround, 1.0f, 1.0f});
+        p.Word(0xE0, {1});
+    });
+
+    if (flags & kInitHeadset) {
+        units[kMasteringSecondary] = AddRackUnit(brb::kSidMasterHeadset, 1, "Master Headset", true);
+        if (units[kMasteringSecondary]) {
+            mod::g_headsetHost = TakeVoice(units[kMasteringSecondary]);
+            ReportFailure("s_masterVoiceSecondary->ConnectPort", r16::ConnectPort(mod::g_headsetHost, 1, 2));
+            StartBusVoice(mod::g_headsetHost, "s_masterVoiceSecondary", [](ParamWriter& p) {
+                p.Word(0x00, {1, 1});
+                p.Float(0x08, {0.0f, -0.2f, 0.0f, 1.0f, 1.0f});
+            });
+        }
+    }
+
+    // Premaster submixes, one per output bus.
+    if (r16::g_outputBusCount > 0) {
+        r16::g_outputBusCount = std::min(r16::g_outputBusCount, 16);
+        r16::g_brbChannels[3].muted_1C = 1;
+        units[kPremasterSubmix] = AddRackUnit(brb::kSidPremasterGroupSubmix, static_cast<uint32_t>(r16::g_outputBusCount),
+                                              "Premaster Submixes", true);
+        for (int32_t bus = 0; units[kPremasterSubmix] && bus < r16::g_outputBusCount; ++bus) {
+            mod::ModuleHost* voice = mod::g_busHosts[bus] = TakeVoice(units[kPremasterSubmix]);
+            if (!voice) break;
+            ReportFailure("s_premasterVoices[j]->ConnectPort", r16::ConnectPort(voice, 1, reinterpret_cast<uintptr_t>(mod::g_masterHost)));
+            if (mod::g_headsetHost)
+                ReportFailure("s_premasterVoices[j]->ConnectPort", r16::ConnectPort(voice, 3, reinterpret_cast<uintptr_t>(mod::g_headsetHost)));
+            StartBusVoice(voice, "s_premasterVoices[j]", [&](ParamWriter& p) {
+                p.Float(0x00, {1.0f});
+                p.FlatEq(0x04);
+                p.Float(0x54, {-20.0f, 10.0f, 0.0f, 1000.0f, 0.0f, -100.0f});  // compressors, switched off
+                p.Float(0x6C, {-20.0f, 10.0f, 0.0f, 1000.0f, 0.0f, -100.0f});
+                p.Word(0x94, {mainChannels, lfeChannels, 1});
+                p.Float(0xA0, {0.0f, kAllAround, 1.0f, 1.0f});
+                p.Word(0xB4, {1, 0xFF});
+            });
+        }
+    }
+
+    constexpr uint32_t kMaxLr1Instances = 8;
+    units[kAuxBusses] = AddRackUnit(brb::kSidAuxSinkMono, kMaxLr1Instances, "Aux Busses", false);
+    r16::g_brbChannels[2].muted_1C = 1;
+    for (uint32_t i = 0; units[kAuxBusses] && i < kMaxLr1Instances; ++i) r16::g_lr1BusHosts[i] = TakeVoice(units[kAuxBusses]);
+
+    // Samplers. The first unit created also ticks the synth.
+    struct Sampler {
+        int32_t type;
+        uint32_t sid;
+        const char* name;
+    };
+    static constexpr Sampler kSamplers[] = {
+        {kSamplerMp3Surround, brb::kSidMp3SamplerSurround, "MP3 Surround Sampler"},
+        {kSamplerMp3Stereo, brb::kSidMp3SamplerFatStereo, "MP3 Stereo Sampler"},
+        {kSamplerMp3Mono, brb::kSidMp3SamplerFatMono, "MP3 Mono Sampler"},
+        {kSamplerPcm16, brb::kSidSamplerFatMono, "PCMI16 Sampler"},
+        {kSamplerAdpcm, brb::kSidSamplerFatMono, "ADPCM Sampler"},
+    };
+    static_assert(sizeof(r16::PanVoice) == sizeof(valloc::SynthVoiceContext), "two views of a voice context");
+    auto* contexts = reinterpret_cast<valloc::SynthVoiceContext*>(r16::g_synthContexts);
+    uint32_t next = 0;
+    bool tickRegistered = false;
+    auto tick = [](uint32_t ticks, void*) { return static_cast<uint32_t>(r16::SynthTickWithOutputs(ticks)); };
+    for (const Sampler& sampler : kSamplers) {
+        const uint32_t count = g_voicesPerType[sampler.type];
+        if (count == 0) continue;
+        if (sampler.type == kSamplerMp3Surround) {
+            // Surround voices play through a submix voice of their own.
+            units[kSubmixMp3Surround] = AddRackUnit(brb::kSidSubmixFat, count, "MP3 Surround Submix", false);
+            for (uint32_t i = 0; units[kSubmixMp3Surround] && i < count; ++i)
+                contexts[next + i].secondary_70 = reinterpret_cast<valloc::HwVoice*>(TakeVoice(units[kSubmixMp3Surround]));
+        }
+        r16::BrbSource* unit = units[sampler.type] =
+            AddRackUnit(sampler.sid, count, sampler.name, false, tickRegistered ? nullptr : +tick);
+        tickRegistered = true;
+        for (uint32_t i = 0; unit && i < count; ++i, ++next) {
+            valloc::SynthVoiceContext& context = contexts[next];
+            context.primary_6C = reinterpret_cast<valloc::HwVoice*>(TakeVoice(unit));
+            if (context.secondary_70)
+                ReportFailure("GetSynthVoice()->ConnectPort",
+                              r16::ConnectPort(reinterpret_cast<mod::ModuleHost*>(context.primary_6C), 1,
+                                               reinterpret_cast<uintptr_t>(context.secondary_70)));
+            context.pool_68 = static_cast<uint8_t>(sampler.type);
+            valloc::AddFreeVoiceContext(&context);
+        }
+    }
+    return brb::StartSession() > -1;
+}
 
 namespace {
 // Rate in 240 Hz ticks: 0 when not positive, else clamped to 1..240 when `clamp`.

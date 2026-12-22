@@ -1,6 +1,5 @@
 // Boomrang racks and plugin classes.
 #include "middleware/audio/SndBrb.h"
-#include "middleware/audio/SndRackProcs.h"
 
 #include <cstring>
 #include <new>
@@ -355,7 +354,6 @@ void ProcFree(r16::Allocator* allocator, T*& block) {
 int32_t Proc::Initialize(ProcSettings& settings, r16::Allocator* allocator, prof::ModuleCounterList* buses,
                          r16::SampleRegistry* registry, uint32_t codeAddress, const ProcVoiceConfig* voices,
                          uint32_t globalsAddress, prof::ProfileOwner* profile) {
-    RegisterBuiltInRackProcs();  // port: CPU stand-ins for the embedded SPU plugin procs
     const uint32_t voiceCount = voices->voiceCount_80;
     const uint32_t expectedJobs = static_cast<uint32_t>(static_cast<float>(settings.jobsPerFrame_4) * kJobHeadroom);
     jobsPerVoice_150 = expectedJobs + 2;
@@ -522,33 +520,6 @@ void Proc::EndFrame(uint32_t elapsed) {
 
 namespace snd::brb {
 
-namespace {
-struct NativeProcBinding {
-    uint32_t sid;
-    NativeRackProc proc;
-};
-NativeProcBinding g_nativeProcs[128];
-int g_nativeProcCount = 0;
-
-NativeRackProc FindNativeProc(uint32_t sid) {
-    for (int i = 0; i < g_nativeProcCount; ++i)
-        if (g_nativeProcs[i].sid == sid) return g_nativeProcs[i].proc;
-    return nullptr;
-}
-}  // namespace
-
-bool RegisterNativeRackProc(uint32_t sid, NativeRackProc proc) {
-    for (int i = 0; i < g_nativeProcCount; ++i) {
-        if (g_nativeProcs[i].sid == sid) {
-            g_nativeProcs[i].proc = proc;
-            return true;
-        }
-    }
-    if (g_nativeProcCount == static_cast<int>(sizeof(g_nativeProcs) / sizeof(g_nativeProcs[0]))) return false;
-    g_nativeProcs[g_nativeProcCount++] = {sid, proc};
-    return true;
-}
-
 // @func 0x007148C8 Proc::PrepareRackUnit
 int32_t Proc::PrepareRackUnit(PluginInstance* unit, void* buffer, uint32_t bytes) {
     const PluginClass* cls = unit->class_18;
@@ -576,15 +547,6 @@ int32_t Proc::PrepareRackUnit(PluginInstance* unit, void* buffer, uint32_t bytes
     job->scratchBytes = bytes > jobBytes ? bytes - jobBytes : 0;
     unit->job_84 = job;
     return 0;
-}
-
-bool RunRackUnit(PluginInstance* unit, uint32_t frame) {
-    RackJob* job = unit->job_84;
-    if (!job) return false;
-    const NativeRackProc proc = FindNativeProc(unit->sid_10);
-    if (!proc) return false;
-    for (uint32_t packet = 0; packet < job->packets; ++packet) proc(*job, packet, frame);
-    return true;
 }
 
 }  // namespace snd::brb

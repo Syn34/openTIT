@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "middleware/havok/hkConstraintOwner.h"
+#include "middleware/havok/hkListeners.h"
 #include "middleware/havok/hkReferencedObject.h"
 #include "middleware/havok/hkString.h"
 
@@ -60,23 +62,18 @@ struct WorldLink {
     void (*removeAction)(WorldLink*, ReferencedObject*) = nullptr;
 };
 
-// hkpConstraintListener.
-class ConstraintListener {
-public:
-    virtual ~ConstraintListener() = default;
-    virtual void constraintAddedCallback(ConstraintInstanceImpl*) {}
-    virtual void constraintRemovedCallback(ConstraintInstanceImpl*) {}
-    virtual void constraintDeletedCallback(ConstraintInstanceImpl*) {}
-    virtual void constraintViolatedCallback(ConstraintInstanceImpl*) {}
-    virtual void constraintBreakingCallback(const struct ConstraintBrokenEvent&) {}
-};
-
 // hkpConstraintBrokenEvent
 struct ConstraintBrokenEvent {
     void* world = nullptr;
     ConstraintInstanceImpl* constraintInstance = nullptr;   // +0x04
     float actualImpulse = 0.0f;
     float impulseLimit = 0.0f;
+};
+
+// hkpConstraintRepairedEvent
+struct ConstraintRepairedEvent {
+    void* world = nullptr;
+    ConstraintInstanceImpl* constraintInstance = nullptr;   // +0x04
 };
 
 // hkpModifierConstraintAtom as the instance sees it: a heap block in a chain.
@@ -152,6 +149,13 @@ public:
 
     // A contact constraint borrows its data and entities from its contact manager
     // without counting them; the manager clears them before the instance goes.
+    void borrowMembers(ReferencedObject* data, ConstrainedEntity* entityA, ConstrainedEntity* entityB)
+    {
+        m_data = data;
+        m_entities[0] = entityA;
+        m_entities[1] = entityB;
+        m_uid = 0xFFFFFFFFu;   // contact constraints are not numbered
+    }
     void forgetUncountedMembers()
     {
         m_data = nullptr;
@@ -272,10 +276,14 @@ void processPhysicsCommands(WorldLink* world, const PhysicsCommand* commands, in
 
 // hkpSimulationIsland's hkpConstraintOwner side: an island adds and removes constraints
 // through the world of the constraint's first entity.
-struct IslandConstraintOwner {
-    virtual ~IslandConstraintOwner() = default;
-    virtual void addConstraintToCriticalLockedIsland(ConstraintInstanceImpl* constraint);
-    virtual void removeConstraintFromCriticalLockedIsland(ConstraintInstanceImpl* constraint);
+struct IslandConstraintOwner : CollisionConstraintOwner {
+    void addConstraintToCriticalLockedIsland(ConstraintInstanceImpl* constraint) override;
+    void removeConstraintFromCriticalLockedIsland(ConstraintInstanceImpl* constraint) override;
+    void addCallbackRequest(ConstraintInstanceImpl* constraint, int request) override
+    {
+        if (ConstraintInternal* internal = constraint->getInternal())
+            internal->callbackRequest |= std::uint8_t(request);
+    }
 };
 
 } // namespace hk

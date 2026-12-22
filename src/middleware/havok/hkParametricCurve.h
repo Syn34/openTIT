@@ -43,6 +43,10 @@ public:
     static void destroyAndFree(LinearParametricCurve* curve);
 
     void setClosedLoop(bool closed) { m_closedLoop = closed; }
+    bool isClosedLoop() const { return m_closedLoop; }
+    // The parameters of the first and the last point.
+    float getStart() const { return 0.0f; }
+    float getEnd() const { return float(m_points.size() - 1); }
 
 private:
     float nearestPointFrom(float t, const Vector4& point, Vector4& pointOnCurveOut) const;

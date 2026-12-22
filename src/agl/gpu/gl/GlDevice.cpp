@@ -1,0 +1,1330 @@
+// openTIT - OpenGL 3.3 GPU backend.
+//
+// Commands are executed as they come; fixed-function state is collected in a
+// shadow and sent before the next draw. GL window coordinates are used as
+// the console's (row 0 is the top row of an image), which mirrors the
+// picture vertically: the frame is turned over when it is shown, and the
+// winding of front faces is swapped.
+//
+// Work may be submitted by any thread (start-up on the main thread, frames
+// on the render thread, the loading screen thread), so the GL context is
+// taken for each submission and given back after it.
+#include "agl/gpu/gl/GlDevice.h"
+
+#if !defined(OPENTIT_HAS_SDL)
+
+namespace agl::gpu::gl {
+std::unique_ptr<Device> CreateGlDevice() { return nullptr; }
+} // namespace agl::gpu::gl
+
+#else
+
+#include "agl/gpu/gl/GlFunctions.h"
+#include "agl/gpu/gl/GlShaders.h"
+#include "agl/gpu/gl/GlTextures.h"
+
+#include "platform/Platform.h"
+#include "platform/Window.h"
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+#include <mutex>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace agl::gpu::gl {
+
+namespace {
+
+constexpr int kMaxCallDepth = 8;
+constexpr int kUsedTextureUnits = 1;          // the backend's shaders read unit 0 only
+constexpr GLsizeiptr kStreamBufferBytes = 8 * 1024 * 1024;
+constexpr GLintptr kStreamAlignment = 16;
+
+template <class... Ts> struct Overloaded : Ts... { using Ts::operator()...; };
+template <class... Ts> Overloaded(Ts...) -> Overloaded<Ts...>;
+
+// Fixed-function state as the command lists set it.
+struct FixedState {
+    bool alphaTest = false;
+    CompareFunc alphaFunc = CompareFunc::Always;
+    uint32_t alphaRef = 0;
+    bool blend = false;
+    cmd::BlendFunc blendFunc{ BlendFactor::One, BlendFactor::Zero, BlendFactor::One, BlendFactor::Zero };
+    cmd::BlendEquationCmd blendEquation{ BlendEquation::Add, BlendEquation::Add };
+    uint32_t blendColor = 0;
+    uint32_t colorMask = kColorMask_All;
+    bool depthTest = false;
+    CompareFunc depthFunc = CompareFunc::Less;
+    bool depthMask = true;
+    bool stencilTest = false;
+    uint32_t stencilMask = 0xFF;
+    cmd::StencilFunc stencilFunc{ CompareFunc::Always, 0, 0xFF };
+    cmd::StencilOpCmd stencilOp{ StencilOp::Keep, StencilOp::Keep, StencilOp::Keep };
+    bool cull = false;
+    CullFace cullFace = CullFace::Back;
+    FrontFace frontFace = FrontFace::CCW;
+    cmd::PolygonOffset polygonOffset{ false, 0.0f, 0.0f };
+    float lineWidth = 1.0f;
+    bool restartIndexEnable = false;
+    uint32_t restartIndex = 0xFFFF;
+    Viewport viewport;
+    cmd::Scissor scissor{ 0, 0, 4096, 4096 };
+};
+
+struct TextureUnit {
+    TextureDesc desc;
+    SamplerControl control;
+    SamplerAddress address;
+    SamplerFilter filter;
+    uint32_t borderColor = 0;
+    GLuint sampler = 0;
+    bool samplerDirty = true;
+};
+
+struct VertexStream {
+    uint8_t size = 0;             // components, 0 = off
+    uint8_t stride = 0;
+    VertexAttribType type = VertexAttribType::Float;
+    GpuPtr memory;                // null for the vertices of inline draws
+};
+
+uint32_t ComponentBytes(VertexAttribType type)
+{
+    switch (type) {
+    case VertexAttribType::Float: return 4;
+    case VertexAttribType::ShortNorm: case VertexAttribType::Short: case VertexAttribType::Half: return 2;
+    default: return 1;
+    }
+}
+
+uint32_t AttributeBytes(const VertexStream& stream)
+{
+    return stream.type == VertexAttribType::Packed111110 ? 4u : stream.size * ComponentBytes(stream.type);
+}
+
+struct SurfaceFormatInfo {
+    GLenum format;
+    uint32_t bytesPerPixel;
+};
+
+SurfaceFormatInfo ColorFormat(SurfaceColorFormat format)
+{
+    switch (format) {
+    case SurfaceColorFormat::B8: return { GL_R8, 1 };
+    case SurfaceColorFormat::G8B8: return { GL_RG8, 2 };
+    case SurfaceColorFormat::X1R5G5B5_Z1R5G5B5:
+    case SurfaceColorFormat::X1R5G5B5_O1R5G5B5:
+    case SurfaceColorFormat::R5G6B5: return { GL_RGBA8, 2 };   // drawn with more precision
+    case SurfaceColorFormat::F_W16Z16Y16X16: return { GL_RGBA16F, 8 };
+    case SurfaceColorFormat::F_W32Z32Y32X32: return { GL_RGBA32F, 16 };
+    case SurfaceColorFormat::F_X32: return { GL_R32F, 4 };
+    default: return { GL_RGBA8, 4 };
+    }
+}
+
+GLint WrapMode(TextureWrap wrap)
+{
+    switch (wrap) {
+    case TextureWrap::Wrap: return GL_REPEAT;
+    case TextureWrap::Mirror: return GL_MIRRORED_REPEAT;
+    case TextureWrap::Border: return GL_CLAMP_TO_BORDER;
+    case TextureWrap::MirrorOnceClampToEdge:
+    case TextureWrap::MirrorOnceBorder:
+    case TextureWrap::MirrorOnceClamp:
+        return g_gl.mirrorClampToEdge ? GL_MIRROR_CLAMP_TO_EDGE : GL_CLAMP_TO_EDGE;
+    default: return GL_CLAMP_TO_EDGE;
+    }
+}
+
+GLint MinFilter(TextureMinFilter filter)
+{
+    switch (filter) {
+    case TextureMinFilter::Nearest: return GL_NEAREST;
+    case TextureMinFilter::NearestMipmapNearest: return GL_NEAREST_MIPMAP_NEAREST;
+    case TextureMinFilter::LinearMipmapNearest: return GL_LINEAR_MIPMAP_NEAREST;
+    case TextureMinFilter::NearestMipmapLinear: return GL_NEAREST_MIPMAP_LINEAR;
+    case TextureMinFilter::LinearMipmapLinear: return GL_LINEAR_MIPMAP_LINEAR;
+    default: return GL_LINEAR;
+    }
+}
+
+// 13-bit signed fixed point with 8 fraction bits.
+float LodBias(uint16_t bits)
+{
+    const int value = (bits & 0x1000) ? int(bits & 0x1FFF) - 0x2000 : int(bits & 0x1FFF);
+    return float(value) / 256.0f;
+}
+
+void UnpackArgb(uint32_t argb, float rgba[4])
+{
+    rgba[0] = float((argb >> 16) & 0xFF) / 255.0f;
+    rgba[1] = float((argb >> 8) & 0xFF) / 255.0f;
+    rgba[2] = float(argb & 0xFF) / 255.0f;
+    rgba[3] = float(argb >> 24) / 255.0f;
+}
+
+// Current value of a constant kept in a fragment program's microcode: the
+// two halves of every big-endian word are exchanged (StoreFragmentConstant).
+void ReadFragmentConstant(const uint8_t* slot, float value[4])
+{
+    for (int i = 0; i < 4; ++i, slot += 4) {
+        const uint32_t bits = (uint32_t(slot[2]) << 24) | (uint32_t(slot[3]) << 16) | (uint32_t(slot[0]) << 8) | slot[1];
+        std::memcpy(&value[i], &bits, sizeof(bits));
+    }
+}
+
+// A GL buffer filled front to back; it starts over with fresh memory when full.
+class StreamBuffer {
+public:
+    void Create(GLenum target)
+    {
+        m_target = target;
+        g_gl.GenBuffers(1, &m_buffer);
+        g_gl.BindBuffer(target, m_buffer);
+        g_gl.BufferData(target, kStreamBufferBytes, nullptr, GL_STREAM_DRAW);
+        m_capacity = kStreamBufferBytes;
+    }
+    // Copies the data in (the buffer stays bound); returns its offset.
+    GLintptr Append(const void* data, size_t bytes)
+    {
+        g_gl.BindBuffer(m_target, m_buffer);
+        m_used = (m_used + kStreamAlignment - 1) & ~(kStreamAlignment - 1);
+        if (m_used + GLintptr(bytes) > m_capacity) {
+            m_capacity = std::max<GLsizeiptr>(m_capacity, GLsizeiptr(bytes));
+            g_gl.BufferData(m_target, m_capacity, nullptr, GL_STREAM_DRAW);
+            m_used = 0;
+        }
+        const GLintptr offset = m_used;
+        g_gl.BufferSubData(m_target, offset, GLsizeiptr(bytes), data);
+        m_used += GLintptr(bytes);
+        return offset;
+    }
+    void Destroy()
+    {
+        if (m_buffer)
+            g_gl.DeleteBuffers(1, &m_buffer);
+        m_buffer = 0;
+    }
+
+private:
+    GLenum m_target = 0;
+    GLuint m_buffer = 0;
+    GLsizeiptr m_capacity = 0;
+    GLintptr m_used = 0;
+};
+
+class GlDevice final : public Device {
+public:
+    ~GlDevice() override;
+    // Sets the context up; false when it lacks something.
+    bool Create();
+
+    const char* GetName() const override { return "OpenGL 3.3"; }
+    void Execute(const CommandList& list) override;
+    void WaitIdle() override;
+
+    bool SetDisplayBuffer(uint8_t id, const DisplayBuffer& buffer) override;
+    void SetFlipMode(FlipMode mode) override { m_flipMode = mode; }
+    bool IsFlipDone() const override { return m_flipDone; }
+    void ResetFlipStatus() override { m_flipDone = false; }
+    uint8_t GetCurrentDisplayBuffer() const override { return m_currentBuffer; }
+    void SetGamma(float gamma) override { m_gamma = gamma > 0.0f ? gamma : 1.0f; }
+
+    // GL copies everything a draw needs when it is issued, so work counts as
+    // completed once it was executed.
+    uint32_t GetReference() const override { return m_reference; }
+    uint32_t GetLabel(uint8_t index) const override { return m_labels[index]; }
+    void SetLabel(uint8_t index, uint32_t value) override { m_labels[index] = value; }
+    // NOTE: CPU time at which the stamp was executed, not GPU time.
+    uint64_t GetTimeStamp(uint32_t index) const override { return index < kMaxReportSlots ? m_timeStamps[index].load() : 0; }
+    // The last value that has arrived from the GPU.
+    uint32_t GetReport(uint32_t index) const override { return index < kMaxReportSlots ? m_reports[index].load() : 0; }
+
+    const DeviceStats& GetStats() const override { return m_stats; }
+    void ResetStats() override { m_stats = DeviceStats{}; }
+
+private:
+    // A z-pass report waiting for its occlusion queries.
+    struct PendingReport {
+        uint32_t index;
+        std::vector<GLuint> queries;
+    };
+
+    void Run(const CommandList& list, int depth);
+    void RunCommand(const CommandList& list, const Command& command, int depth, bool& stop);
+    bool SetState(const Command& command);
+    void Warn(const char* what);
+
+    bool BindTargets();
+    GLuint GetFramebuffer(const std::array<GLuint, kMaxColorTargets>& colors, GLuint depth);
+    GLuint GetFramebuffer(const RenderImage& image);
+    void ApplyState();
+    void ApplyViewport(const GlProgram& program);
+    void ApplyTextures(const GlProgram& program);
+    void ApplyFragmentConstants(const GlProgram& program);
+    void Clear(uint32_t mask);
+
+    // One vertex range [first, first + count) of the bound streams, or the
+    // vertices at 'inlineData'.
+    void UploadVertices(uint32_t first, uint32_t count, const uint8_t* inlineData);
+    void UploadAttribute(uint32_t index, const uint8_t* data, uint32_t stride, uint32_t count);
+    const GlProgram* PrepareDraw(uint32_t vertexCount);
+    void DrawArrays(PrimitiveType primitive, uint32_t first, uint32_t count, const uint8_t* inlineData);
+    void DrawIndexed(const cmd::DrawIndexed& draw);
+    void DrawInline(const cmd::DrawInline& draw, const uint8_t* data);
+    // Issues the GL draw; 'indices' null draws the uploaded vertices in order.
+    void Submit(PrimitiveType primitive, uint32_t count, const std::vector<uint32_t>* indices, uint32_t baseVertex);
+
+    void Copy(const cmd::CopyImage& copy);
+    void Scale(const cmd::ScaleImage& scale);
+    void Blit(const RenderImage& from, const GLint fromRect[4], const RenderImage& to, const GLint toRect[4], bool filter);
+    void UploadRows(RenderImage& image, uint32_t x, uint32_t y, const uint8_t* source, uint32_t pitch, uint32_t width,
+                    uint32_t height);
+
+    void EndCounting();
+    void ResolveReports(bool wait);
+    void Present(uint8_t buffer);
+    void SaveScreenshot(int width, int height);
+
+    std::mutex m_mutex;
+    ShaderLibrary m_shaders;
+    TextureCache m_textures;
+    StreamBuffer m_vertexBuffer;
+    StreamBuffer m_indexBuffer;
+    GLuint m_vertexArray = 0;
+    GLuint m_constantBuffer = 0;
+    GLuint m_whiteTexture = 0;
+    GLint m_maxLineWidth = 1;
+
+    std::map<std::array<GLuint, kMaxColorTargets + 1>, GLuint> m_framebuffers;
+    uint32_t m_framebufferGeneration = 0;
+
+    FixedState m_state;
+    bool m_stateDirty = true;
+    float m_clearColor[4] = {};
+    uint32_t m_clearDepthStencil = 0xFFFFFF00;
+    SurfaceDesc m_surface;
+    bool m_surfaceSet = false;
+    bool m_surfaceDirty = true;
+    GLuint m_targetFramebuffer = 0;
+    std::array<TextureUnit, kMaxTextureUnits> m_units;
+    std::array<VertexStream, kMaxVertexAttributes> m_streams;
+    const ProgramInfo* m_vertexProgram = nullptr;
+    const ProgramInfo* m_fragmentProgram = nullptr;
+    GpuPtr m_fragmentCode;
+    std::array<float, size_t(kMaxVertexConstants) * 4> m_vertexConstants{};
+    bool m_vertexConstantsDirty = true;
+
+    bool m_counting = false;                  // z-pass counting is on
+    bool m_queryOpen = false;
+    std::vector<GLuint> m_queries;            // since the count was cleared
+    std::vector<PendingReport> m_pendingReports;
+    std::vector<GLuint> m_retiredQueries;     // cleared, but a pending report may still need them
+    bool m_drawsEnabled = true;
+
+    std::array<DisplayBuffer, 8> m_displayBuffers{};
+    std::array<std::atomic<uint32_t>, kMaxLabels> m_labels{};
+    std::array<std::atomic<uint64_t>, kMaxReportSlots> m_timeStamps{};
+    std::array<std::atomic<uint32_t>, kMaxReportSlots> m_reports{};
+    std::atomic<uint32_t> m_reference{ 0 };
+    std::atomic<FlipMode> m_flipMode{ FlipMode::VSync };
+    int m_swapInterval = -1;
+    std::atomic<bool> m_flipDone{ true };
+    std::atomic<uint8_t> m_currentBuffer{ 0 };
+    std::atomic<float> m_gamma{ 1.0f };
+    DeviceStats m_stats;
+    std::set<std::string> m_warnings;
+    std::chrono::steady_clock::time_point m_start = std::chrono::steady_clock::now();
+
+    std::string m_screenshotPath;
+    uint32_t m_screenshotFlip = 120;
+};
+
+// --- set-up ---------------------------------------------------------------------
+
+bool GlDevice::Create()
+{
+    if (!LoadFunctions())
+        return false;
+    const Functions& gl = g_gl;
+    plat::Log(plat::LogLevel::Info, "OpenGL %s on %s\n", reinterpret_cast<const char*>(gl.GetString(GL_VERSION)),
+              reinterpret_cast<const char*>(gl.GetString(GL_RENDERER)));
+
+    gl.GenVertexArrays(1, &m_vertexArray);
+    gl.BindVertexArray(m_vertexArray);
+    m_vertexBuffer.Create(GL_ARRAY_BUFFER);
+    m_indexBuffer.Create(GL_ELEMENT_ARRAY_BUFFER);
+    gl.GenBuffers(1, &m_constantBuffer);
+    gl.BindBufferBase(GL_UNIFORM_BUFFER, kVertexConstantBinding, m_constantBuffer);
+
+    const uint8_t white[4] = { 0xFF, 0xFF, 0xFF, 0xFF };
+    gl.GenTextures(1, &m_whiteTexture);
+    gl.BindTexture(GL_TEXTURE_2D, m_whiteTexture);
+    gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, white);
+    for (int unit = 0; unit < kUsedTextureUnits; ++unit)
+        gl.GenSamplers(1, &m_units[unit].sampler);
+
+    // Wide lines do not exist in a core context; some drivers still draw them.
+    GLfloat range[2] = { 1.0f, 1.0f };
+    gl.GetFloatv(GL_ALIASED_LINE_WIDTH_RANGE, range);
+    m_maxLineWidth = GLint(range[1]);
+
+    if (const char* wanted = std::getenv("OPENTIT_SCREENSHOT")) {
+        m_screenshotPath = wanted;
+        const size_t comma = m_screenshotPath.rfind(',');
+        if (comma != std::string::npos) {
+            m_screenshotFlip = uint32_t(std::strtoul(m_screenshotPath.c_str() + comma + 1, nullptr, 10));
+            m_screenshotPath.erase(comma);
+        }
+    }
+    return gl.GetError() == GL_NO_ERROR;
+}
+
+GlDevice::~GlDevice()
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (plat::AcquireGlContext()) {
+        const Functions& gl = g_gl;
+        for (const auto& [key, framebuffer] : m_framebuffers)
+            gl.DeleteFramebuffers(1, &framebuffer);
+        for (PendingReport& report : m_pendingReports)
+            gl.DeleteQueries(GLsizei(report.queries.size()), report.queries.data());
+        m_textures.Destroy();
+        m_shaders.Destroy();
+        m_vertexBuffer.Destroy();
+        m_indexBuffer.Destroy();
+        gl.DeleteBuffers(1, &m_constantBuffer);
+        gl.DeleteTextures(1, &m_whiteTexture);
+        gl.DeleteVertexArrays(1, &m_vertexArray);
+        for (int unit = 0; unit < kUsedTextureUnits; ++unit)
+            gl.DeleteSamplers(1, &m_units[unit].sampler);
+        plat::ReleaseGlContext();
+    }
+    plat::CloseGameWindow();
+}
+
+void GlDevice::Warn(const char* what)
+{
+    ++m_stats.validationErrors;
+    if (m_warnings.insert(what).second)
+        plat::Log(plat::LogLevel::Warning, "gpu(gl): %s\n", what);
+}
+
+// --- command execution ------------------------------------------------------------
+
+void GlDevice::Execute(const CommandList& list)
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (!plat::AcquireGlContext()) {
+        Warn("the GL context cannot be used on this thread");
+        return;
+    }
+    ++m_stats.listsExecuted;
+    ResolveReports(false);
+    Run(list, 0);
+    if (g_gl.GetError() != GL_NO_ERROR)
+        Warn("OpenGL reported an error");
+    plat::ReleaseGlContext();
+}
+
+void GlDevice::WaitIdle()
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (!plat::AcquireGlContext())
+        return;
+    g_gl.Finish();
+    ResolveReports(true);
+    plat::ReleaseGlContext();
+}
+
+void GlDevice::Run(const CommandList& list, int depth)
+{
+    if (depth > kMaxCallDepth) {
+        Warn("command list call depth exceeded");
+        return;
+    }
+    bool stop = false;
+    for (const Command& command : list.GetCommands()) {
+        ++m_stats.commands;
+        if (SetState(command)) {
+            ++m_stats.stateChanges;
+            m_stateDirty = true;
+        } else {
+            RunCommand(list, command, depth, stop);
+        }
+        if (stop)
+            break;
+    }
+}
+
+// Fixed-function state only touches the shadow. False for other commands.
+bool GlDevice::SetState(const Command& command)
+{
+    FixedState& s = m_state;
+    bool handled = true;
+    std::visit(Overloaded{
+        [&](const cmd::AlphaTestEnable& c) { s.alphaTest = c.enable; },
+        [&](const cmd::AlphaFunc& c) { s.alphaFunc = c.func; s.alphaRef = c.ref; },
+        [&](const cmd::BlendEnable& c) { s.blend = c.enable; },
+        [&](const cmd::BlendFunc& c) { s.blendFunc = c; },
+        [&](const cmd::BlendEquationCmd& c) { s.blendEquation = c; },
+        [&](const cmd::BlendColor& c) { s.blendColor = c.argb; },
+        [&](const cmd::ColorMaskCmd& c) { s.colorMask = c.mask; },
+        [&](const cmd::DepthTestEnable& c) { s.depthTest = c.enable; },
+        [&](const cmd::DepthFunc& c) { s.depthFunc = c.func; },
+        [&](const cmd::DepthMask& c) { s.depthMask = c.write; },
+        [&](const cmd::StencilTestEnable& c) { s.stencilTest = c.enable; },
+        [&](const cmd::StencilMask& c) { s.stencilMask = c.mask; },
+        [&](const cmd::StencilFunc& c) { s.stencilFunc = c; },
+        [&](const cmd::StencilOpCmd& c) { s.stencilOp = c; },
+        [&](const cmd::CullFaceEnable& c) { s.cull = c.enable; },
+        [&](const cmd::CullFaceCmd& c) { s.cullFace = c.face; },
+        [&](const cmd::FrontFaceCmd& c) { s.frontFace = c.face; },
+        [&](const cmd::PolygonOffset& c) { s.polygonOffset = c; },
+        [&](const cmd::LineWidth& c) { s.lineWidth = c.width; },
+        [&](const cmd::RestartIndexEnable& c) { s.restartIndexEnable = c.enable; },
+        [&](const cmd::RestartIndex& c) { s.restartIndex = c.index; },
+        [&](const cmd::ViewportCmd& c) { s.viewport = c.viewport; },
+        [&](const cmd::Scissor& c) { s.scissor = c; },
+        [&](const auto&) { handled = false; },
+    }, command);
+    return handled;
+}
+
+void GlDevice::RunCommand(const CommandList& list, const Command& command, int depth, bool& stop)
+{
+    std::visit(Overloaded{
+        // Render targets and clears.
+        [&](const cmd::Surface& c) {
+            m_surface = c.desc;
+            m_surfaceSet = true;
+            m_surfaceDirty = true;
+        },
+        [&](const cmd::ClearColor& c) { UnpackArgb(c.argb, m_clearColor); },
+        [&](const cmd::ClearDepthStencil& c) { m_clearDepthStencil = c.value; },
+        [&](const cmd::ClearSurface& c) { Clear(c.mask); },
+        [&](const cmd::AntiAliasingControl& c) {
+            if (c.enable && m_surface.antialias != SurfaceAntialias::Center1)
+                Warn("multisampled surfaces are drawn with one sample");
+        },
+        // Textures.
+        [&](const cmd::Texture& c) {
+            ++m_stats.textureBinds;
+            if (c.unit < kMaxTextureUnits)
+                m_units[c.unit].desc = c.desc;
+        },
+        [&](const cmd::TextureControl& c) {
+            if (c.unit >= kMaxTextureUnits)
+                return;
+            m_units[c.unit].control = c.control;
+            m_units[c.unit].samplerDirty = true;
+        },
+        [&](const cmd::TextureAddress& c) {
+            if (c.unit >= kMaxTextureUnits)
+                return;
+            m_units[c.unit].address = c.address;
+            m_units[c.unit].samplerDirty = true;
+        },
+        [&](const cmd::TextureFilter& c) {
+            if (c.unit >= kMaxTextureUnits)
+                return;
+            m_units[c.unit].filter = c.filter;
+            m_units[c.unit].samplerDirty = true;
+        },
+        [&](const cmd::TextureBorderColor& c) {
+            if (c.unit >= kMaxTextureUnits)
+                return;
+            m_units[c.unit].borderColor = c.argb;
+            m_units[c.unit].samplerDirty = true;
+        },
+        // Programs.
+        [&](const cmd::VertexProgram& c) {
+            ++m_stats.programBinds;
+            m_vertexProgram = c.desc.info;
+        },
+        [&](const cmd::VertexConstants& c) {
+            const size_t first = size_t(c.first) * 4;
+            if (first + c.count > m_vertexConstants.size()) {
+                Warn("vertex constants out of range");
+                return;
+            }
+            std::memcpy(&m_vertexConstants[first], list.GetData(c.dataOffset), c.count * sizeof(float));
+            m_vertexConstantsDirty = true;
+        },
+        [&](const cmd::FragmentProgram& c) {
+            ++m_stats.programBinds;
+            m_fragmentProgram = c.desc.info;
+            m_fragmentCode = c.desc.ucode;
+        },
+        [&](const cmd::FragmentProgramAddress& c) { m_fragmentCode = c.ucode; },
+        // Vertices and draws.
+        [&](const cmd::VertexAttribute& c) {
+            if (c.index >= kMaxVertexAttributes)
+                return;
+            if (c.frequency > 1)
+                Warn("vertex stream frequencies are ignored");
+            m_streams[c.index] = VertexStream{ c.size, c.stride, c.type, c.memory };
+        },
+        [&](const cmd::InlineVertexFormat& c) {
+            if (c.index < kMaxVertexAttributes)
+                m_streams[c.index] = VertexStream{ c.size, c.stride, c.type, GpuPtr{} };
+        },
+        [&](const cmd::DrawArrays& c) { DrawArrays(c.primitive, c.first, c.count, nullptr); },
+        [&](const cmd::DrawIndexed& c) { DrawIndexed(c); },
+        [&](const cmd::DrawInline& c) { DrawInline(c, list.GetData(c.dataOffset)); },
+        // Synchronisation, queries and flow.
+        [&](const cmd::Reference& c) { m_reference = c.value; },
+        [&](const cmd::WriteLabel& c) { m_labels[c.index] = c.value; },
+        [&](const cmd::TimeStamp& c) {
+            if (c.index < m_timeStamps.size())
+                m_timeStamps[c.index] = uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                    std::chrono::steady_clock::now() - m_start).count());
+        },
+        [&](const cmd::ZPassPixelCountEnable& c) {
+            if (!c.enable)
+                EndCounting();
+            m_counting = c.enable;
+        },
+        [&](const cmd::ClearReport& c) {
+            if (c.type != ReportType::ZPassPixelCount)
+                return;
+            EndCounting();
+            m_retiredQueries.insert(m_retiredQueries.end(), m_queries.begin(), m_queries.end());
+            m_queries.clear();
+        },
+        [&](const cmd::GetReport& c) {
+            if (c.type != ReportType::ZPassPixelCount || c.index >= m_reports.size())
+                return;
+            EndCounting();
+            m_pendingReports.push_back({ c.index, m_queries });
+        },
+        [&](const cmd::RenderEnable& c) {
+            m_drawsEnabled = true;
+            if (c.conditional) {
+                ResolveReports(true);
+                m_drawsEnabled = GetReport(c.reportIndex) != 0;
+            }
+        },
+        [&](const cmd::Call& c) {
+            if (c.target)
+                Run(*c.target, depth + 1);
+        },
+        [&](const cmd::Return&) { stop = true; },
+        [&](const cmd::Jump& c) {
+            if (c.target)
+                Run(*c.target, depth);
+            stop = true;
+        },
+        [&](const cmd::Flip& c) { Present(c.buffer); },
+        // Copies.
+        [&](const cmd::InlineTransfer& c) {
+            if (!c.dst.IsNull())
+                std::memcpy(const_cast<void*>(c.dst.data), list.GetData(c.dataOffset), size_t(c.dwordCount) * 4);
+        },
+        [&](const cmd::CopyImage& c) { Copy(c); },
+        [&](const cmd::ScaleImage& c) { Scale(c); },
+        [&](const cmd::TransferScaleSurface&) { Warn("clipped scaled transfers are not implemented"); },
+        [&](const cmd::BlendEnableMrt& c) {
+            if (c.mask)
+                Warn("blending of the extra colour targets follows the first one");
+        },
+        [&](const cmd::DepthBoundsTestEnable& c) {
+            if (c.enable)
+                Warn("the depth bounds test is not implemented");
+        },
+        [&](const cmd::UserClipPlaneControl& c) {
+            for (UserClipMode mode : c.plane)
+                if (mode != UserClipMode::Disable)
+                    Warn("user clip planes are not implemented");
+        },
+        // Performance hints, cache control, waits on finished work.
+        [&](const auto&) {},
+    }, command);
+}
+
+// --- render targets ----------------------------------------------------------------
+
+GLuint GlDevice::GetFramebuffer(const std::array<GLuint, kMaxColorTargets>& colors, GLuint depth)
+{
+    const Functions& gl = g_gl;
+    if (m_framebufferGeneration != m_textures.Generation()) {
+        for (const auto& [key, framebuffer] : m_framebuffers)
+            gl.DeleteFramebuffers(1, &framebuffer);
+        m_framebuffers.clear();
+        m_framebufferGeneration = m_textures.Generation();
+        m_surfaceDirty = true;
+    }
+    std::array<GLuint, kMaxColorTargets + 1> key{};
+    std::copy(colors.begin(), colors.end(), key.begin());
+    key[kMaxColorTargets] = depth;
+    if (const auto it = m_framebuffers.find(key); it != m_framebuffers.end())
+        return it->second;
+
+    GLuint framebuffer = 0;
+    gl.GenFramebuffers(1, &framebuffer);
+    gl.BindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    GLenum buffers[kMaxColorTargets];
+    for (int i = 0; i < kMaxColorTargets; ++i) {
+        buffers[i] = colors[i] ? GLenum(GL_COLOR_ATTACHMENT0 + i) : GLenum(GL_NONE);
+        if (colors[i])
+            gl.FramebufferTexture2D(GL_FRAMEBUFFER, GLenum(GL_COLOR_ATTACHMENT0 + i), GL_TEXTURE_2D, colors[i], 0);
+    }
+    if (depth)
+        gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, depth, 0);
+    gl.DrawBuffers(kMaxColorTargets, buffers);
+    gl.ReadBuffer(buffers[0]);
+    if (gl.CheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+        Warn("incomplete frame buffer");
+    m_framebuffers[key] = framebuffer;
+    return framebuffer;
+}
+
+GLuint GlDevice::GetFramebuffer(const RenderImage& image)
+{
+    return image.depth ? GetFramebuffer({}, image.texture) : GetFramebuffer({ image.texture }, 0);
+}
+
+// Binds the current surface for drawing. False when there is nothing to draw into.
+bool GlDevice::BindTargets()
+{
+    if (!m_surfaceSet)
+        return false;
+    if (m_surfaceDirty || m_framebufferGeneration != m_textures.Generation()) {
+        const SurfaceDesc& s = m_surface;
+        const uint32_t width = uint32_t(s.x) + s.width;
+        const uint32_t height = uint32_t(s.y) + s.height;
+        std::array<GLuint, kMaxColorTargets> colors{};
+        const SurfaceFormatInfo info = ColorFormat(s.colorFormat);
+        bool any = false;
+        for (int i = 0; i < kMaxColorTargets; ++i) {
+            if (!(s.colorTargets & (1u << i)) || s.color[i].IsNull())
+                continue;
+            if (RenderImage* image = m_textures.GetRenderImage(s.color[i].data, false, info.format, info.bytesPerPixel,
+                                                              width, height, s.colorPitch[i], s.swizzled)) {
+                colors[i] = image->texture;
+                any = true;
+            }
+        }
+        GLuint depth = 0;
+        if (!s.depth.IsNull()) {
+            // NOTE: 16-bit depth surfaces get 24 bits as well.
+            const uint32_t bytes = s.depthFormat == SurfaceDepthFormat::Z16 ? 2 : 4;
+            if (RenderImage* image = m_textures.GetRenderImage(s.depth.data, true, GL_DEPTH24_STENCIL8, bytes, width,
+                                                              height, s.depthPitch, s.swizzled)) {
+                depth = image->texture;
+                any = true;
+            }
+        }
+        m_targetFramebuffer = any ? GetFramebuffer(colors, depth) : 0;
+        m_surfaceDirty = false;
+    }
+    if (m_targetFramebuffer == 0)
+        return false;
+    g_gl.BindFramebuffer(GL_FRAMEBUFFER, m_targetFramebuffer);
+    return true;
+}
+
+void GlDevice::Clear(uint32_t mask)
+{
+    ++m_stats.clears;
+    if (!BindTargets())
+        return;
+    const Functions& gl = g_gl;
+    const cmd::Scissor& scissor = m_state.scissor;
+    gl.Enable(GL_SCISSOR_TEST);
+    gl.Scissor(m_surface.x + scissor.x, m_surface.y + scissor.y, scissor.width, scissor.height);
+    GLbitfield bits = 0;
+    if (mask & kClear_Color) {
+        bits |= GL_COLOR_BUFFER_BIT;
+        gl.ColorMask((mask & kClear_R) != 0, (mask & kClear_G) != 0, (mask & kClear_B) != 0, (mask & kClear_A) != 0);
+        gl.ClearColor(m_clearColor[0], m_clearColor[1], m_clearColor[2], m_clearColor[3]);
+    }
+    if (mask & kClear_Depth) {
+        bits |= GL_DEPTH_BUFFER_BIT;
+        gl.DepthMask(GL_TRUE);
+        gl.ClearDepth(double(m_clearDepthStencil >> 8) / 16777215.0);
+    }
+    if (mask & kClear_Stencil) {
+        bits |= GL_STENCIL_BUFFER_BIT;
+        gl.StencilMask(m_state.stencilMask);
+        gl.ClearStencil(GLint(m_clearDepthStencil & 0xFF));
+    }
+    if (bits)
+        gl.Clear(bits);
+    m_stateDirty = true;
+}
+
+// --- draw state ----------------------------------------------------------------------
+
+void GlDevice::ApplyState()
+{
+    if (!m_stateDirty)
+        return;
+    m_stateDirty = false;
+    const Functions& gl = g_gl;
+    const FixedState& s = m_state;
+    const auto toggle = [&gl](GLenum what, bool on) { on ? gl.Enable(what) : gl.Disable(what); };
+
+    toggle(GL_BLEND, s.blend);
+    gl.BlendFuncSeparate(GLenum(s.blendFunc.srcColor), GLenum(s.blendFunc.dstColor), GLenum(s.blendFunc.srcAlpha),
+                         GLenum(s.blendFunc.dstAlpha));
+    gl.BlendEquationSeparate(GLenum(s.blendEquation.color), GLenum(s.blendEquation.alpha));
+    float color[4];
+    UnpackArgb(s.blendColor, color);
+    gl.BlendColor(color[0], color[1], color[2], color[3]);
+    gl.ColorMask((s.colorMask & kColorMask_R) != 0, (s.colorMask & kColorMask_G) != 0, (s.colorMask & kColorMask_B) != 0,
+                 (s.colorMask & kColorMask_A) != 0);
+
+    toggle(GL_DEPTH_TEST, s.depthTest);
+    gl.DepthFunc(GLenum(s.depthFunc));
+    gl.DepthMask(s.depthMask);
+
+    toggle(GL_STENCIL_TEST, s.stencilTest);
+    gl.StencilMask(s.stencilMask);
+    gl.StencilFunc(GLenum(s.stencilFunc.func), s.stencilFunc.ref, s.stencilFunc.mask);
+    gl.StencilOp(GLenum(s.stencilOp.fail), GLenum(s.stencilOp.depthFail), GLenum(s.stencilOp.depthPass));
+
+    toggle(GL_CULL_FACE, s.cull);
+    gl.CullFace(GLenum(s.cullFace));
+    gl.FrontFace(s.frontFace == FrontFace::CW ? GL_CCW : GL_CW);   // the picture is upside down
+    toggle(GL_POLYGON_OFFSET_FILL, s.polygonOffset.enable);
+    gl.PolygonOffset(s.polygonOffset.factor, s.polygonOffset.units);
+    gl.LineWidth(std::clamp(s.lineWidth, 1.0f, float(m_maxLineWidth)));
+
+    gl.Enable(GL_SCISSOR_TEST);
+}
+
+// The console maps clip space to pixels with a scale and an offset per axis;
+// GL with a rectangle. The rest of the mapping goes to the vertex shader.
+void GlDevice::ApplyViewport(const GlProgram& program)
+{
+    const Functions& gl = g_gl;
+    const Viewport& v = m_state.viewport;
+    const cmd::Scissor& scissor = m_state.scissor;
+    gl.Scissor(m_surface.x + scissor.x, m_surface.y + scissor.y, scissor.width, scissor.height);
+    const float width = v.width ? float(v.width) : 1.0f;
+    const float height = v.height ? float(v.height) : 1.0f;
+    gl.Viewport(m_surface.x + v.x, m_surface.y + v.y, GLsizei(width), GLsizei(height));
+    gl.DepthRange(0.0, 1.0);
+    const float scale[4] = { v.scale[0] * 2.0f / width, v.scale[1] * 2.0f / height, v.scale[2] * 2.0f, 1.0f };
+    const float offset[4] = { (v.offset[0] - v.x) * 2.0f / width - 1.0f, (v.offset[1] - v.y) * 2.0f / height - 1.0f,
+                              v.offset[2] * 2.0f - 1.0f, 0.0f };
+    gl.Uniform4fv(program.clipScale, 1, scale);
+    gl.Uniform4fv(program.clipOffset, 1, offset);
+}
+
+void GlDevice::ApplyTextures(const GlProgram& program)
+{
+    if (program.textureScale < 0)
+        return;   // reads no texture
+    const Functions& gl = g_gl;
+    float scale[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+    for (int i = 0; i < kUsedTextureUnits; ++i) {
+        TextureUnit& unit = m_units[i];
+        const GLuint texture = unit.control.enable ? m_textures.Resolve(unit.desc) : 0;
+        gl.ActiveTexture(GLenum(GL_TEXTURE0 + i));
+        gl.BindTexture(GL_TEXTURE_2D, texture ? texture : m_whiteTexture);
+        gl.BindSampler(GLuint(i), unit.sampler);
+        if ((unit.desc.format & kTexFmt_Unnormalized) && unit.desc.width && unit.desc.height) {
+            scale[0] = 1.0f / float(unit.desc.width);
+            scale[1] = 1.0f / float(unit.desc.height);
+        }
+        if (!unit.samplerDirty)
+            continue;
+        unit.samplerDirty = false;
+        gl.SamplerParameteri(unit.sampler, GL_TEXTURE_WRAP_S, WrapMode(unit.address.wrapS));
+        gl.SamplerParameteri(unit.sampler, GL_TEXTURE_WRAP_T, WrapMode(unit.address.wrapT));
+        gl.SamplerParameteri(unit.sampler, GL_TEXTURE_MIN_FILTER, MinFilter(unit.filter.min));
+        gl.SamplerParameteri(unit.sampler, GL_TEXTURE_MAG_FILTER,
+                             unit.filter.mag == TextureMagFilter::Nearest ? GL_NEAREST : GL_LINEAR);
+        gl.SamplerParameterf(unit.sampler, GL_TEXTURE_LOD_BIAS, LodBias(unit.filter.lodBias));
+        gl.SamplerParameterf(unit.sampler, GL_TEXTURE_MIN_LOD, float(unit.control.minLod) / 256.0f);
+        gl.SamplerParameterf(unit.sampler, GL_TEXTURE_MAX_LOD, float(unit.control.maxLod) / 256.0f);
+        float border[4];
+        UnpackArgb(unit.borderColor, border);
+        gl.SamplerParameterfv(unit.sampler, GL_TEXTURE_BORDER_COLOR, border);
+        if (g_gl.maxAnisotropy > 1.0f) {
+            static const float kAnisotropy[8] = { 1, 2, 4, 6, 8, 10, 12, 16 };
+            gl.SamplerParameterf(unit.sampler, GL_TEXTURE_MAX_ANISOTROPY_EXT,
+                                 std::min(kAnisotropy[unit.control.maxAniso & 7], g_gl.maxAnisotropy));
+        }
+    }
+    gl.Uniform4fv(program.textureScale, 1, scale);
+}
+
+void GlDevice::ApplyFragmentConstants(const GlProgram& program)
+{
+    if (program.fragmentConstants < 0 || !m_fragmentProgram || m_fragmentCode.IsNull())
+        return;
+    float values[kMaxFragmentConstants][4] = {};
+    const auto* code = static_cast<const uint8_t*>(m_fragmentCode.data);
+    for (int slot = 0; slot < kMaxFragmentConstants; ++slot) {
+        const uint32_t offset = m_fragmentProgram->constantOffset[slot];
+        if (offset != kNoFragmentConstant)
+            ReadFragmentConstant(code + offset, values[slot]);
+    }
+    g_gl.Uniform4fv(program.fragmentConstants, kMaxFragmentConstants, values[0]);
+}
+
+// Everything but the vertices. Null when the draw cannot or need not happen.
+const GlProgram* GlDevice::PrepareDraw(uint32_t vertexCount)
+{
+    ++m_stats.drawCalls;
+    m_stats.vertices += vertexCount;
+    if (!m_drawsEnabled || vertexCount == 0)
+        return nullptr;
+    const GlProgram* program = m_shaders.Find(m_vertexProgram, m_fragmentProgram);
+    if (!program || !BindTargets())
+        return nullptr;
+    const Functions& gl = g_gl;
+    gl.UseProgram(program->id);
+    // Resolving a texture may replace render images: targets come after it.
+    ApplyTextures(*program);
+    if (!BindTargets())
+        return nullptr;
+    ApplyState();
+    ApplyViewport(*program);
+    ApplyFragmentConstants(*program);
+    const bool alphaTest = m_state.alphaTest;
+    gl.Uniform1i(program->alphaFunc, alphaTest ? GLint(m_state.alphaFunc) - GLint(CompareFunc::Never) : 7);
+    gl.Uniform1f(program->alphaRef, float(m_state.alphaRef));
+    if (m_vertexConstantsDirty) {
+        m_vertexConstantsDirty = false;
+        gl.BindBuffer(GL_UNIFORM_BUFFER, m_constantBuffer);
+        gl.BufferData(GL_UNIFORM_BUFFER, sizeof(m_vertexConstants), m_vertexConstants.data(), GL_STREAM_DRAW);
+    }
+    if (m_counting && !m_queryOpen) {
+        GLuint query = 0;
+        gl.GenQueries(1, &query);
+        gl.BeginQuery(GL_SAMPLES_PASSED, query);
+        m_queries.push_back(query);
+        m_queryOpen = true;
+    }
+    return program;
+}
+
+// --- vertices --------------------------------------------------------------------------
+
+void GlDevice::UploadAttribute(uint32_t index, const uint8_t* data, uint32_t stride, uint32_t count)
+{
+    const Functions& gl = g_gl;
+    const VertexStream& stream = m_streams[index];
+    gl.EnableVertexAttribArray(index);
+    if (stream.type == VertexAttribType::Packed111110) {
+        // GL has no signed 11:11:10 format.
+        std::vector<float> unpacked(size_t(count) * 3);
+        for (uint32_t i = 0; i < count; ++i) {
+            uint32_t word;
+            std::memcpy(&word, data + size_t(i) * stride, 4);
+            unpacked[i * 3 + 0] = std::max(float(int32_t(word << 21) >> 21) / 1023.0f, -1.0f);
+            unpacked[i * 3 + 1] = std::max(float(int32_t(word << 10) >> 21) / 1023.0f, -1.0f);
+            unpacked[i * 3 + 2] = std::max(float(int32_t(word) >> 22) / 511.0f, -1.0f);
+        }
+        const GLintptr offset = m_vertexBuffer.Append(unpacked.data(), unpacked.size() * sizeof(float));
+        gl.VertexAttribPointer(index, 3, GL_FLOAT, GL_FALSE, 0, reinterpret_cast<const void*>(offset));
+        return;
+    }
+    GLenum type = GL_FLOAT;
+    bool normalized = false;
+    switch (stream.type) {
+    case VertexAttribType::ShortNorm: type = GL_SHORT; normalized = true; break;
+    case VertexAttribType::Short: type = GL_SHORT; break;
+    case VertexAttribType::Half: type = GL_HALF_FLOAT; break;
+    case VertexAttribType::UByteNorm: type = GL_UNSIGNED_BYTE; normalized = true; break;
+    case VertexAttribType::UByte: type = GL_UNSIGNED_BYTE; break;
+    default: break;
+    }
+    const size_t bytes = size_t(count - 1) * stride + AttributeBytes(stream);
+    const GLintptr offset = m_vertexBuffer.Append(data, bytes);
+    gl.VertexAttribPointer(index, stream.size, type, normalized, GLsizei(stride), reinterpret_cast<const void*>(offset));
+}
+
+// NOTE: vertices are sent again for every draw. Keeping static meshes in
+// buffers of their own needs to know when the game rewrites their memory.
+void GlDevice::UploadVertices(uint32_t first, uint32_t count, const uint8_t* inlineData)
+{
+    // The attributes of inline vertices follow each other in register order.
+    uint32_t inlineOffset = 0;
+    for (uint32_t i = 0; i < uint32_t(kMaxVertexAttributes); ++i) {
+        const VertexStream& stream = m_streams[i];
+        const bool used = stream.size != 0 && (inlineData || !stream.memory.IsNull());
+        if (!used) {
+            g_gl.DisableVertexAttribArray(i);
+            continue;
+        }
+        if (inlineData) {
+            UploadAttribute(i, inlineData + inlineOffset, stream.stride, count);
+            inlineOffset += (AttributeBytes(stream) + 3) & ~3u;
+        } else {
+            const auto* data = static_cast<const uint8_t*>(stream.memory.data);
+            UploadAttribute(i, data + size_t(first) * stream.stride, stream.stride, count);
+        }
+    }
+}
+
+void GlDevice::Submit(PrimitiveType primitive, uint32_t count, const std::vector<uint32_t>* indices, uint32_t baseVertex)
+{
+    const Functions& gl = g_gl;
+    GLenum mode = GL_TRIANGLES;
+    switch (primitive) {
+    case PrimitiveType::Points: mode = GL_POINTS; break;
+    case PrimitiveType::Lines: mode = GL_LINES; break;
+    case PrimitiveType::LineLoop: mode = GL_LINE_LOOP; break;
+    case PrimitiveType::LineStrip: mode = GL_LINE_STRIP; break;
+    case PrimitiveType::TriangleStrip:
+    case PrimitiveType::QuadStrip: mode = GL_TRIANGLE_STRIP; break;
+    case PrimitiveType::TriangleFan:
+    case PrimitiveType::Polygon: mode = GL_TRIANGLE_FAN; break;
+    default: break;
+    }
+
+    // Quads become two triangles each.
+    std::vector<uint32_t> triangles;
+    if (primitive == PrimitiveType::Quads) {
+        triangles.reserve(size_t(count) / 4 * 6);
+        for (uint32_t quad = 0; quad + 4 <= count; quad += 4)
+            for (uint32_t corner : { 0u, 1u, 2u, 0u, 2u, 3u })
+                triangles.push_back(indices ? (*indices)[quad + corner] : quad + corner);
+        indices = &triangles;
+        count = uint32_t(triangles.size());
+    }
+    if (!indices) {
+        gl.DrawArrays(mode, 0, GLsizei(count));
+        return;
+    }
+    const GLintptr offset = m_indexBuffer.Append(indices->data(), indices->size() * sizeof(uint32_t));
+    gl.DrawElementsBaseVertex(mode, GLsizei(count), GL_UNSIGNED_INT, reinterpret_cast<const void*>(offset),
+                              -GLint(baseVertex));
+}
+
+void GlDevice::DrawArrays(PrimitiveType primitive, uint32_t first, uint32_t count, const uint8_t* inlineData)
+{
+    const GlProgram* program = PrepareDraw(count);
+    if (!program)
+        return;
+    UploadVertices(first, count, inlineData);
+    int attributes = 0;
+    for (int i = 0; i < kMaxVertexAttributes; ++i)
+        if (m_streams[i].size != 0 && (inlineData || !m_streams[i].memory.IsNull()))
+            attributes |= 1 << i;
+    g_gl.Uniform1i(program->attributes, attributes);
+    g_gl.Disable(GL_PRIMITIVE_RESTART);
+    Submit(primitive, count, nullptr, 0);
+}
+
+void GlDevice::DrawInline(const cmd::DrawInline& draw, const uint8_t* data)
+{
+    uint32_t stride = 0;
+    for (const VertexStream& stream : m_streams)
+        if (stream.size != 0)
+            stride = std::max<uint32_t>(stride, stream.stride);
+    if (stride == 0) {
+        Warn("inline vertices without a format");
+        return;
+    }
+    DrawArrays(draw.primitive, 0, draw.dwordCount * 4 / stride, data);
+}
+
+void GlDevice::DrawIndexed(const cmd::DrawIndexed& draw)
+{
+    const GlProgram* program = draw.indices.IsNull() ? nullptr : PrepareDraw(draw.count);
+    if (!program)
+        return;
+    // The indices are widened, and the range of vertices they use is sent.
+    constexpr uint32_t kRestart = 0xFFFFFFFFu;
+    const bool restart = m_state.restartIndexEnable;
+    std::vector<uint32_t> indices(draw.count);
+    uint32_t lowest = kRestart;
+    uint32_t highest = 0;
+    for (uint32_t i = 0; i < draw.count; ++i) {
+        uint32_t index = draw.indexType == IndexType::U16 ? static_cast<const uint16_t*>(draw.indices.data)[i]
+                                                          : static_cast<const uint32_t*>(draw.indices.data)[i];
+        if (restart && index == m_state.restartIndex) {
+            indices[i] = kRestart;
+            continue;
+        }
+        indices[i] = index;
+        lowest = std::min(lowest, index);
+        highest = std::max(highest, index);
+    }
+    if (lowest > highest)
+        return;
+    UploadVertices(lowest, highest - lowest + 1, nullptr);
+    int attributes = 0;
+    for (int i = 0; i < kMaxVertexAttributes; ++i)
+        if (m_streams[i].size != 0 && !m_streams[i].memory.IsNull())
+            attributes |= 1 << i;
+    g_gl.Uniform1i(program->attributes, attributes);
+    if (restart) {
+        g_gl.Enable(GL_PRIMITIVE_RESTART);
+        g_gl.PrimitiveRestartIndex(kRestart);
+    } else {
+        g_gl.Disable(GL_PRIMITIVE_RESTART);
+    }
+    Submit(draw.primitive, draw.count, &indices, lowest);
+}
+
+// --- copies -----------------------------------------------------------------------------
+
+void GlDevice::Blit(const RenderImage& from, const GLint fromRect[4], const RenderImage& to, const GLint toRect[4],
+                    bool filter)
+{
+    if (from.depth != to.depth) {
+        Warn("copy between a colour and a depth image left out");
+        return;
+    }
+    const Functions& gl = g_gl;
+    const GLuint source = GetFramebuffer(from);
+    const GLuint target = GetFramebuffer(to);
+    gl.BindFramebuffer(GL_READ_FRAMEBUFFER, source);
+    gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, target);
+    gl.Disable(GL_SCISSOR_TEST);
+    gl.ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    const GLbitfield bits = from.depth ? GLbitfield(GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT)
+                                       : GLbitfield(GL_COLOR_BUFFER_BIT);
+    gl.BlitFramebuffer(fromRect[0], fromRect[1], fromRect[0] + fromRect[2], fromRect[1] + fromRect[3], toRect[0],
+                       toRect[1], toRect[0] + toRect[2], toRect[1] + toRect[3], bits,
+                       filter && !from.depth ? GL_LINEAR : GL_NEAREST);
+    m_stateDirty = true;
+}
+
+// Pixels of A8R8G8B8 memory into a render image.
+void GlDevice::UploadRows(RenderImage& image, uint32_t x, uint32_t y, const uint8_t* source, uint32_t pitch,
+                          uint32_t width, uint32_t height)
+{
+    if (image.depth || image.format != GL_RGBA8 || image.bytesPerPixel != 4) {
+        Warn("copy from memory into this kind of render target left out");
+        return;
+    }
+    std::vector<uint8_t> pixels(size_t(width) * height * 4);
+    uint8_t* to = pixels.data();
+    for (uint32_t row = 0; row < height; ++row) {
+        const uint8_t* from = source + size_t(row) * pitch;
+        for (uint32_t i = 0; i < width; ++i, from += 4, to += 4) {
+            to[0] = from[1];
+            to[1] = from[2];
+            to[2] = from[3];
+            to[3] = from[0];
+        }
+    }
+    const Functions& gl = g_gl;
+    gl.ActiveTexture(GL_TEXTURE0);
+    gl.BindTexture(GL_TEXTURE_2D, image.texture);
+    gl.PixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    gl.TexSubImage2D(GL_TEXTURE_2D, 0, GLint(x), GLint(y), GLsizei(width), GLsizei(height), GL_RGBA, GL_UNSIGNED_BYTE,
+                     pixels.data());
+}
+
+void GlDevice::Copy(const cmd::CopyImage& copy)
+{
+    if (copy.src.IsNull() || copy.dst.IsNull())
+        return;
+    ImagePosition from = m_textures.FindRenderImage(copy.src.data);
+    if (from.image) {
+        const RenderImage source = *from.image;
+        const ImagePosition inside = m_textures.FindRenderImage(copy.dst.data);
+        const uint32_t right = inside.x + copy.dstX + copy.width;
+        const uint32_t bottom = inside.y + copy.dstY + copy.height;
+        const bool fits = inside.image && !inside.image->provisional && inside.image->width >= right &&
+                          inside.image->height >= bottom;
+        RenderImage* target = fits ? inside.image
+                                   : m_textures.GetCopyTarget(copy.dst.data, source, copy.dstX + uint32_t(copy.width),
+                                                              copy.dstY + uint32_t(copy.height), copy.dstPitch);
+        if (!target)
+            return;
+        const GLint fromRect[4] = { GLint(from.x + copy.srcX), GLint(from.y + copy.srcY), copy.width, copy.height };
+        const GLint toRect[4] = { GLint((fits ? inside.x : 0) + copy.dstX), GLint((fits ? inside.y : 0) + copy.dstY),
+                                  copy.width, copy.height };
+        Blit(source, fromRect, *target, toRect, false);
+        return;
+    }
+    const auto* source = static_cast<const uint8_t*>(copy.src.data) + size_t(copy.srcY) * copy.srcPitch +
+                         size_t(copy.srcX) * copy.bytesPerPixel;
+    if (const ImagePosition to = m_textures.FindRenderImage(copy.dst.data); to.image) {
+        if (to.x + copy.dstX + copy.width <= to.image->width && to.y + copy.dstY + copy.height <= to.image->height)
+            UploadRows(*to.image, to.x + copy.dstX, to.y + copy.dstY, source, copy.srcPitch, copy.width, copy.height);
+        return;
+    }
+    // Memory to memory.
+    auto* target = static_cast<uint8_t*>(const_cast<void*>(copy.dst.data)) + size_t(copy.dstY) * copy.dstPitch +
+                   size_t(copy.dstX) * copy.bytesPerPixel;
+    for (uint32_t row = 0; row < copy.height; ++row)
+        std::memmove(target + size_t(row) * copy.dstPitch, source + size_t(row) * copy.srcPitch,
+                     size_t(copy.width) * copy.bytesPerPixel);
+}
+
+void GlDevice::Scale(const cmd::ScaleImage& scale)
+{
+    const ImagePosition from = m_textures.FindRenderImage(scale.src.data);
+    if (!from.image) {
+        Warn("scaled copies out of plain memory are not implemented");
+        return;
+    }
+    const RenderImage source = *from.image;
+    RenderImage* target = m_textures.GetCopyTarget(scale.dst.data, source, scale.dstWidth, scale.dstHeight, scale.dstPitch);
+    if (!target)
+        return;
+    const GLint fromRect[4] = { GLint(from.x), GLint(from.y), scale.srcWidth, scale.srcHeight };
+    const GLint toRect[4] = { 0, 0, scale.dstWidth, scale.dstHeight };
+    Blit(source, fromRect, *target, toRect, scale.filter);
+}
+
+// --- queries ------------------------------------------------------------------------------
+
+void GlDevice::EndCounting()
+{
+    if (m_queryOpen)
+        g_gl.EndQuery(GL_SAMPLES_PASSED);
+    m_queryOpen = false;
+}
+
+// Publishes the reports whose queries have results, in order; with 'wait'
+// all of them.
+void GlDevice::ResolveReports(bool wait)
+{
+    const Functions& gl = g_gl;
+    size_t done = 0;
+    for (; done < m_pendingReports.size(); ++done) {
+        const PendingReport& report = m_pendingReports[done];
+        if (!wait && !report.queries.empty()) {
+            GLuint available = 0;
+            gl.GetQueryObjectuiv(report.queries.back(), GL_QUERY_RESULT_AVAILABLE, &available);
+            if (!available)
+                break;
+        }
+        uint32_t pixels = 0;
+        for (GLuint query : report.queries) {
+            GLuint value = 0;
+            gl.GetQueryObjectuiv(query, GL_QUERY_RESULT, &value);
+            pixels += value;
+        }
+        m_reports[report.index] = pixels;
+    }
+    m_pendingReports.erase(m_pendingReports.begin(), m_pendingReports.begin() + ptrdiff_t(done));
+    if (m_pendingReports.empty() && !m_retiredQueries.empty()) {
+        gl.DeleteQueries(GLsizei(m_retiredQueries.size()), m_retiredQueries.data());
+        m_retiredQueries.clear();
+    }
+}
+
+// --- display --------------------------------------------------------------------------------
+
+bool GlDevice::SetDisplayBuffer(uint8_t id, const DisplayBuffer& buffer)
+{
+    if (id >= m_displayBuffers.size() || buffer.memory.IsNull() || buffer.width == 0 || buffer.height == 0)
+        return false;
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_displayBuffers[id] = buffer;
+    return true;
+}
+
+// Shows a display buffer in the window, as large as fits with its aspect.
+void GlDevice::Present(uint8_t buffer)
+{
+    ++m_stats.flips;
+    const Functions& gl = g_gl;
+    const DisplayBuffer& display = m_displayBuffers[buffer & 7];
+    const RenderImage* image = m_textures.FindExact(display.memory.data);
+    const GlProgram* program = m_shaders.GetPresentProgram();
+    int width = 0, height = 0;
+    plat::GetWindowPixelSize(&width, &height);
+
+    gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+    for (GLenum off : { GL_SCISSOR_TEST, GL_BLEND, GL_DEPTH_TEST, GL_STENCIL_TEST, GL_CULL_FACE })
+        gl.Disable(off);
+    gl.ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    gl.ClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    gl.Clear(GL_COLOR_BUFFER_BIT);
+    if (!image)
+        Warn("flip to a display buffer nothing was drawn into");
+    if (image && program && width > 0 && height > 0) {
+        const int fitWidth = std::min(width, int(int64_t(height) * display.width / display.height));
+        const int fitHeight = std::min(height, int(int64_t(width) * display.height / display.width));
+        gl.Viewport((width - fitWidth) / 2, (height - fitHeight) / 2, fitWidth, fitHeight);
+        gl.UseProgram(program->id);
+        gl.Uniform1f(program->alphaRef, m_gamma);
+        gl.ActiveTexture(GL_TEXTURE0);
+        gl.BindSampler(0, 0);
+        gl.BindTexture(GL_TEXTURE_2D, image->texture);
+        gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        for (uint32_t i = 0; i < uint32_t(kMaxVertexAttributes); ++i)
+            gl.DisableVertexAttribArray(i);
+        gl.DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    }
+    if (!m_screenshotPath.empty() && m_stats.flips >= m_screenshotFlip)
+        SaveScreenshot(width, height);
+
+    const int interval = m_flipMode == FlipMode::VSync ? 1 : 0;
+    if (interval != m_swapInterval) {
+        m_swapInterval = interval;
+        plat::SetSwapInterval(interval);
+    }
+    plat::SwapGameWindow();
+    m_stateDirty = true;
+    m_textures.NextFrame();
+    m_currentBuffer = buffer;
+    m_flipDone = true;
+}
+
+// Writes the window's picture as a 24-bit BMP file, once.
+void GlDevice::SaveScreenshot(int width, int height)
+{
+    const uint32_t rowBytes = (uint32_t(width) * 3 + 3) & ~3u;
+    std::vector<uint8_t> pixels(size_t(rowBytes) * uint32_t(height));
+    g_gl.PixelStorei(GL_PACK_ALIGNMENT, 4);
+    g_gl.ReadBuffer(GL_BACK);
+    g_gl.ReadPixels(0, 0, width, height, GL_BGR, GL_UNSIGNED_BYTE, pixels.data());
+
+    uint8_t header[54] = { 'B', 'M' };
+    const auto put = [&header](int at, uint32_t value) {
+        for (int i = 0; i < 4; ++i)
+            header[at + i] = uint8_t(value >> (8 * i));
+    };
+    put(2, uint32_t(sizeof(header) + pixels.size()));
+    put(10, sizeof(header));
+    put(14, 40);
+    put(18, uint32_t(width));
+    put(22, uint32_t(height));
+    put(26, 1u | (24u << 16));   // one plane, 24 bits
+    put(34, uint32_t(pixels.size()));
+    if (std::FILE* file = std::fopen(m_screenshotPath.c_str(), "wb")) {
+        std::fwrite(header, 1, sizeof(header), file);
+        std::fwrite(pixels.data(), 1, pixels.size(), file);
+        std::fclose(file);
+        plat::Log(plat::LogLevel::Info, "Screenshot of flip %u: %s (%u draws, %u left out or failed checks so far)\n",
+                  m_stats.flips, m_screenshotPath.c_str(), m_stats.drawCalls, m_stats.validationErrors);
+    }
+    m_screenshotPath.clear();
+}
+
+} // namespace
+
+std::unique_ptr<Device> CreateGlDevice()
+{
+    constexpr int kWindowWidth = 1280;
+    constexpr int kWindowHeight = 720;
+    if (!plat::OpenGameWindow("openTIT", kWindowWidth, kWindowHeight))
+        return nullptr;
+    auto device = std::make_unique<GlDevice>();
+    const bool ready = plat::AcquireGlContext() && device->Create();
+    plat::ReleaseGlContext();
+    if (!ready) {
+        plat::Log(plat::LogLevel::Warning, "The OpenGL device cannot be used: running without graphics\n");
+        return nullptr;
+    }
+    return device;
+}
+
+} // namespace agl::gpu::gl
+
+#endif

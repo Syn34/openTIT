@@ -47,10 +47,17 @@ struct SortKeyRecord32 {
 };
 static_assert(sizeof(SortKeyRecord32) == 32);
 
+// Where an item goes in the order of a key.
+struct SortKeyIndex {
+    std::uint32_t sortKey;
+    std::uint32_t index;
+};
+
 // The instantiations the binary contains.
 void quickSort(std::uint32_t* items, int lo, int hi);
 void quickSort(ShapeKeyPair* items, int lo, int hi);
 void quickSort(SortKeyRecord32* items, int lo, int hi);
+void quickSort(SortKeyIndex* items, int lo, int hi);
 
 // Stable sort of `items` by their top 16 bits (two 8-bit counting passes through `buffer`,
 // which must hold `count` entries). The result ends up back in `items`.

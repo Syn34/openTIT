@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <memory>
 
+#include "middleware/havok/hkBoundingVolumeData.h"
 #include "middleware/havok/hkCriticalSection.h"
 
 namespace hk {
@@ -38,21 +39,10 @@ struct BroadPhaseQuantization {
     float scale[4];        // +0xA0
 };
 
-// hkpCollidable::BoundingVolumeData: an object's box in broad-phase integer space plus
-// per-axis expansion bytes (used for swept objects; zero for a plain box).
-struct BoundingVolumeData {
-    std::uint32_t min[3];
-    std::uint8_t expansionMin[3];
-    std::uint8_t expansionShift;
-    std::uint32_t max[3];
-    std::uint8_t expansionMax[3];
-    std::uint8_t padding;
-};
-
 // Quantises a world-space box (min, max) into `out`, clamped to the broad phase's
 // integer range, with no expansion.
 void setBoundingVolumeFromAabb(const float aabbMin[4], const float aabbMax[4], const BroadPhaseQuantization& frame,
-                               BoundingVolumeData& out);
+                               AabbUint32& out);
 
 class BroadPhaseBase {
 public:

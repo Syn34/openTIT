@@ -57,6 +57,10 @@ public:
     // a job can be handed out or nothing is queued or running any more.
     enum class WaitStatus { DontWait = 0, WaitUntilAllJobsFinished = 1 };
 
+    // What a waiting thread does once nothing is queued or running: leave with
+    // AllJobsFinished, or go on waiting (more jobs are coming) until the policy changes.
+    enum class WaitPolicy { UntilAllWorkComplete = 0, Indefinitely = 1 };
+
     // Runs one job; returns what the worker should do next.
     using ProcessJobFunc = JobStatus (*)(JobQueue& queue, JobQueueEntry& job);
 
@@ -88,8 +92,13 @@ public:
 
     void registerJobHandler(int jobType, JobHandlerFuncs funcs);
 
-    // Queues a job (copied). High priority jobs are handed out first.
+    // Queues a job (copied). High priority jobs are handed out first, the newest of them
+    // before the others.
     void addJob(const JobQueueEntry& job, JobPriority priority);
+    // The same from a pop hook, which runs with the queue locked.
+    void addJobLocked(const JobQueueEntry& job, JobPriority priority);
+    // Going back to UntilAllWorkComplete wakes every waiting thread.
+    void setWaitPolicy(WaitPolicy policy);
     // Takes the next job; NoJobsAvailable when every FIFO is empty (or, when waiting,
     // AllJobsFinished once the queue has drained and no job is running).
     JobStatus getNextJob(JobQueueEntry& jobOut, WaitStatus wait = WaitStatus::DontWait);
@@ -122,6 +131,7 @@ private:
     std::condition_variable m_changed;               // the console's per-thread semaphores
     std::deque<JobQueueEntry> m_queues[2];           // per JobPriority
     int m_numActiveJobs = 0;
+    WaitPolicy m_waitPolicy = WaitPolicy::UntilAllWorkComplete;
 };
 
 // The SPU job thread pool (hkSpuJobThreadPool) as CPU workers: processAllJobs starts

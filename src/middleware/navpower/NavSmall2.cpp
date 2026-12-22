@@ -267,7 +267,7 @@ int BoundedPtrList::IndexOf(const void* p) const {
 // @func 0x0065725C EdgeAdjacency
 void EdgeAdjacency(const area::Area& area, int a, int b, bool* isNext, bool* isPrev) {
     const int n = static_cast<int>(area.EdgeCount());
-    int d = ((b - a) + n) % n;
+    int d = ((a - b) + n) % n;
     *isNext = d == 1;
     *isPrev = d == n - 1;
 }

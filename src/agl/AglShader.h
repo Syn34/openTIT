@@ -20,7 +20,7 @@
 
 namespace agl {
 
-constexpr int kMaxShaderParams = 34;
+constexpr int kMaxShaderParams = gpu::kMaxFragmentConstants;
 
 // A named constant every fragment program may use, mapped to a fixed slot.
 struct AglGlobalShaderParam {
@@ -49,6 +49,7 @@ struct AglFragmentProgram {
     float constants[kMaxShaderParams][4] = {};
     AglShaderParam params[kMaxShaderParams];
     gpu::FragmentProgramDesc desc;
+    gpu::ProgramInfo info;             // port only: identifies the program to the GPU backend
 };
 
 struct AglVertexProgram {
@@ -57,6 +58,7 @@ struct AglVertexProgram {
     uint16_t ucodeSize = 0;
     uint16_t attributeInputMask = 0;   // vertex attributes the program reads
     int32_t refCount = 1;
+    gpu::ProgramInfo info;             // port only: identifies the program to the GPU backend
     // Pre-recorded "load this program" block; binding calls it.
     gpu::CommandList commands{"AglVertexProgram"};
 };
@@ -77,8 +79,9 @@ struct AglShader {
 };
 
 // Program creation from loaded Cg images (the image must stay alive).
-AglVertexProgram* CreateVertexProgram(gpu::CgProgram* program);
-AglFragmentProgram* CreateFragmentProgram(gpu::CgProgram* program);
+// 'name' is the shader's file name.
+AglVertexProgram* CreateVertexProgram(gpu::CgProgram* program, const char* name);
+AglFragmentProgram* CreateFragmentProgram(gpu::CgProgram* program, const char* name);
 
 // Resolves the global parameter table (plus an optional null-terminated
 // extra table) against the program and builds its patch table.

@@ -28,10 +28,10 @@ bool isNnTimEntry(const AgentEntry& entry)
     return (entry.streamCommand & 0xF7) == 4;
 }
 
-void* nnAgentData(AgentNnEntry& entry)
+void* nnAgentData(AgentNnStreamEntry& entry)
 {
     auto* bytes = reinterpret_cast<std::uint8_t*>(&entry);
-    return bytes + (isNnTimEntry(entry) ? sizeof(AgentNnTimEntry) : sizeof(AgentNnEntry));
+    return bytes + (isNnTimEntry(entry) ? sizeof(AgentNnTimEntry) : sizeof(AgentNnStreamEntry));
 }
 
 // @func 0x008E7FF0 hkAgentNnMachine_getAgentType
@@ -59,13 +59,13 @@ void agentNnMachineGetAgentType(const CdBody& a, const CdBody& b, const Collisio
 // hkpSimulation's agent visitor (used when the world rebases time): invalidates the
 // cached TOI of one agent; the first argument is the visitor's unused context.
 // @func 0x00943714 hkpSimulation invalidateTim agent visitor
-void simulationInvalidateTimVisitor(void* /*context*/, AgentNnEntry& entry, const CollisionInput& input)
+void simulationInvalidateTimVisitor(void* /*context*/, AgentNnStreamEntry& entry, const CollisionInput& input)
 {
     agentNnMachineInvalidateTimInAgent(entry, input);
 }
 
 // @func 0x008E81C8 hkAgentNnMachine_InvalidateTimInAgent
-void agentNnMachineInvalidateTimInAgent(AgentNnEntry& entry, const CollisionInput& input)
+void agentNnMachineInvalidateTimInAgent(AgentNnStreamEntry& entry, const CollisionInput& input)
 {
     if (isNnTimEntry(entry)) {
         auto& tim = static_cast<AgentNnTimEntry&>(entry);
@@ -79,7 +79,7 @@ void agentNnMachineInvalidateTimInAgent(AgentNnEntry& entry, const CollisionInpu
 }
 
 // @func 0x008E7EC8 hkAgentNnMachine_WarpTimeInAgent
-void agentNnMachineWarpTimeInAgent(AgentNnEntry& entry, float oldTime, float newTime, const CollisionInput& input)
+void agentNnMachineWarpTimeInAgent(AgentNnStreamEntry& entry, float oldTime, float newTime, const CollisionInput& input)
 {
     if (isNnTimEntry(entry)) {
         entry.timeOfSeparatingNormal = entry.timeOfSeparatingNormal == oldTime ? newTime : kInvalidTime;

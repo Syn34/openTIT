@@ -1,6 +1,7 @@
 // hkpWorld adapters (see hkWorld.h).
 #include "middleware/havok/hkWorld.h"
 
+#include "middleware/havok/hkWorldCinfo.h"
 #include "sly/physics/PhysicsWorld.h"
 
 namespace hk {
@@ -10,6 +11,18 @@ namespace hk {
 void setWorldGravity(sly::physics::World* world, const Vector4& gravity)
 {
     world->SetGravity(gravity.y);
+}
+
+// NOTE: the console forgets the snap angle at concave edges: it writes it over the one for
+// convex edges. Here both keep their own.
+// @func 0x0092DD5C hkpWorld::getCinfo
+void getWorldCinfo(const sly::physics::World& world, WorldCinfo& infoOut)
+{
+    WorldCinfo info = world.CreationInfo();
+    info.m_gravity = {0.0f, world.Gravity(), 0.0f, 0.0f};
+    info.addReferencesToMembers();
+    infoOut.releaseReferencedMembers();
+    infoOut = info;
 }
 
 // NOTE: the four empty hkpWorld functions are assigned from their callers: the

@@ -113,7 +113,8 @@ void NullDevice::Run(const CommandList& list, int depth)
                 if (c.desc.instructionCount == 0)
                     Report("empty vertex program");
                 m_state.vertexProgram = true;
-                m_state.vertexInputMask = c.desc.inputMask;
+                // A stand-in program accepts every attribute but needs none.
+                m_state.vertexInputMask = c.desc.info && c.desc.info->standIn ? 0 : c.desc.inputMask;
             },
             [&](const cmd::VertexConstants& c) {
                 if (c.first * 4 + c.count > uint32_t(kMaxVertexConstants) * 4)

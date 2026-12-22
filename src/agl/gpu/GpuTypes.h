@@ -320,6 +320,27 @@ struct SurfaceDesc {
 
 // --- programs ------------------------------------------------------------
 
+constexpr int kMaxFragmentConstants = 34;   // constant slots of a fragment program
+constexpr uint32_t kNoFragmentConstant = 0xFFFFFFFFu;
+
+// What a backend needs to know about a program to replace its console
+// microcode by a shader of its own: the shader's name and, for fragment
+// programs, where the current value of each constant slot sits in the
+// microcode (see StoreFragmentConstant for its layout). Owned by the program.
+struct ProgramInfo {
+    char name[48] = {};
+    // Made by the port because the shader archive is missing: there is no
+    // real microcode behind it.
+    bool standIn = false;
+    uint32_t constantOffset[kMaxFragmentConstants];
+
+    ProgramInfo()
+    {
+        for (uint32_t& offset : constantOffset)
+            offset = kNoFragmentConstant;
+    }
+};
+
 // A vertex program ready for the GPU. 'ucode' points at instructionCount
 // 16-byte instructions in the console microcode format.
 struct VertexProgramDesc {
@@ -329,6 +350,7 @@ struct VertexProgramDesc {
     uint32_t registerCount = 0;
     uint32_t inputMask = 0;     // vertex attributes read
     uint32_t outputMask = 0;    // interpolants written
+    const ProgramInfo* info = nullptr;
 };
 
 // A fragment program image in GPU-visible memory.
@@ -343,6 +365,7 @@ struct FragmentProgramDesc {
     bool outputFromH0 = false;       // half precision output
     bool depthReplace = false;
     bool pixelKill = false;
+    const ProgramInfo* info = nullptr;
 };
 
 // --- miscellaneous -------------------------------------------------------

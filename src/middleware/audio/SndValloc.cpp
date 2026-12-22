@@ -12,6 +12,7 @@
 #include "middleware/audio/SndModules.h"
 #include "middleware/audio/SndSmall2.h"
 #include "middleware/audio/SndVoices.h"
+#include "middleware/audio/SndVoiceMemory.h"
 #include "middleware/audio/SndGlobals.h"
 #include "middleware/audio/SndRound16.h"
 #include "middleware/audio/SndRound26.h"
@@ -205,11 +206,43 @@ void HwVoiceRequestStart(HwVoice* voice) { voice->control_10->state_0.fetch_or(k
 
 bool HwVoiceStarted(const HwVoice* voice) { return voice->play_14->generation_24 == voice->control_10->generation_10; }
 
-bool HwVoiceAcknowledgeStart(HwVoice* voice) {
-    if (!(voice->control_10->state_0.fetch_and(~kCtrlStartRequest) & kCtrlStartRequest)) return false;
-    voice->play_14->generation_24 = voice->control_10->generation_10;
-    voice->play_14->flags_0.fetch_or(1, std::memory_order_release);
+bool TakeVoiceCommands(HwVoice* voice, VoiceCommands* commands, void* copy, const void* params, size_t bytes) {
+    constexpr uint64_t kBusy = 0xFC000000u, kAllBusy = 0x80000000u;
+    constexpr uint64_t kStart = 0x1, kStartSynced = 0x2, kKeyOff = 0x4, kPause = 0x8, kResume = 0x10, kStop = 0x20;
+    std::atomic<uint64_t>& state = voice->control_10->state_0;
+    *commands = {};
+    uint64_t cur = state.load();
+    do {
+        if (cur == 0) return true;
+        if (cur & kBusy) return false;
+    } while (!state.compare_exchange_weak(cur, kAllBusy));
+    std::memcpy(copy, params, bytes);
+    state.fetch_and(~kBusy);
+    // NOTE: synced starts (two voices keyed on in the same block) begin at once: every voice
+    // is looked at once per block anyway.
+    commands->start = (cur & (kStart | kStartSynced | kCtrlStartRequest)) != 0;
+    commands->stop = (cur & kStop) != 0;
+    commands->keyOff = (cur & kKeyOff) != 0;
+    commands->pause = (cur & kPause) != 0;
+    commands->resume = (cur & kResume) != 0;
+    commands->changedModules = static_cast<uint32_t>(cur >> 32);
     return true;
+}
+
+void ReportVoiceStarted(HwVoice* voice) {
+    voice->play_14->generation_24 = voice->control_10->generation_10;
+    voice->play_14->flags_0.store(1, std::memory_order_release);
+}
+
+void ReportVoicePaused(HwVoice* voice, bool paused) {
+    if (paused) voice->play_14->flags_0.fetch_or(4, std::memory_order_release);
+    else voice->play_14->flags_0.fetch_and(~4u, std::memory_order_release);
+}
+
+void ReportVoiceFinished(HwVoice* voice) {
+    // Past the 0.2 level the library treats the voice as silent; it frees the voice itself.
+    if (voice->play_14->generation_24 == voice->control_10->generation_10) voice->control_10->level_C = 1.0e6f;
+    voice->play_14->flags_0.store(0, std::memory_order_release);
 }
 
 // @func 0x0070DFA4 StopRack
@@ -390,7 +423,7 @@ int32_t SynthQueueVoiceBuffer(SynthVoiceContext* ctx, const void* buffer, uint32
     }
     // NOTE: the context's +0x6C pointer is the sampler's module host.
     auto* host = reinterpret_cast<mod::ModuleHost*>(ctx->primary_6C);
-    const auto address = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(buffer));
+    const auto address = voicemem::AddressOf(buffer);
     void* data = nullptr;
     if (ctx->pool_68 >= 2 && ctx->pool_68 <= 4) {
         const uint32_t id = 0x0001CB8F;  // MP3 sampler buffer queue
@@ -459,6 +492,10 @@ void ReleaseVoiceContext(SynthVoiceContext* ctx) {
     if (playing || !faded) HwVoiceRequestStop(primary, true);
     if (ctx->secondary_70) HwVoiceRequestStop(ctx->secondary_70, true);
 
+    AddFreeVoiceContext(ctx);
+}
+
+void AddFreeVoiceContext(SynthVoiceContext* ctx) {
     ContextPool& pool = g_contextPools[ctx->pool_68];
     if (pool.count != pool.capacity) pool.items[pool.count++] = ctx;
 }
@@ -1458,8 +1495,7 @@ int32_t PlayStreamVoice(r13::StreamHandler* handler, r13::Stream* channel, int32
     req.bendDown = uint32_t(int8_t(root->bendDown_1E50)) << 7;
     req.flags = channel->mode_1ED0;
     req.outputDest = static_cast<int32_t>(handler->instance_0.streamUserData_21C);
-    // NOTE: the voice data address is a 32-bit word in the request (as for tone voices).
-    req.dataOffset = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(data));
+    req.dataOffset = voicemem::AddressOf(data);
     req.size = size;
     req.dataType = format;
     req.header = header;
@@ -2042,7 +2078,8 @@ int32_t SynthSetVoiceData(SynthVoiceContext* ctx, uint32_t dataOffset, uint32_t 
     } else if (type >= kVoiceMp3First && type <= kVoiceMp3Last) {
         if (!header) {
             // NOTE: the header leads the data in voice data memory.
-            header = reinterpret_cast<const CompressedVoiceHeader*>(static_cast<uintptr_t>(data));
+            header = reinterpret_cast<const CompressedVoiceHeader*>(voicemem::Resolve(data).data);
+            if (!header) return 0;
             size -= 0x80;
             data += 0x80;
         }

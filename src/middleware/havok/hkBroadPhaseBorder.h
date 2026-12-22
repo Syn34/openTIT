@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include "middleware/havok/hkArray.h"
+#include "middleware/havok/hkListeners.h"
 #include "middleware/havok/hkReferencedObject.h"
 
 namespace sly::physics {
@@ -14,21 +15,6 @@ class WorldObject;
 } // namespace sly::physics
 
 namespace hk {
-
-// Listener interface bases (no state).
-struct WorldDeletionListener {
-    virtual ~WorldDeletionListener() = default;
-    // hkpWorldDeletionListener::worldRemoveAllCallback: every object is about to be
-    // taken out of the world (default: nothing to do).
-    virtual void worldRemoveAllCallback(sly::physics::World* world) { (void)world; }
-};
-struct PhantomOverlapListener { virtual ~PhantomOverlapListener() = default; };
-struct WorldPostSimulationListener {
-    virtual ~WorldPostSimulationListener() = default;
-    // hkpWorldPostSimulationListener::inactiveEntityMovedCallback: an entity of a
-    // deactivated island was moved by the user (default: nothing to do).
-    virtual void inactiveEntityMovedCallback(sly::physics::Body* entity) { (void)entity; }
-};
 
 class BroadPhaseBorder : public ReferencedObject,
                          public WorldDeletionListener,
@@ -50,7 +36,7 @@ public:
 
     // hkpWorldDeletionListener::worldDeletedCallback: the border stops listening to
     // the world and drops the reference the world held.
-    void worldDeletedCallback(sly::physics::World* world);
+    void worldDeletedCallback(sly::physics::World* world) override;
     static void worldDeletedCallbackFromBase(WorldDeletionListener* base, sly::physics::World* world);
 
     // What happens to an entity that leaves the broad phase (hkpWorldCinfo::BroadPhaseBorderBehaviour).
@@ -60,7 +46,7 @@ public:
     // border phantoms. Entities are handled at once, or queued (with a reference) when
     // callbacks are postponed to the end of the step. (The port's phantoms report the
     // owning world object rather than its collidable.)
-    void collidableAddedCallback(sly::physics::WorldObject* owner);
+    void collidableAddedCallback(sly::physics::WorldObject* owner) override;
     static void collidableAddedCallbackFromBase(PhantomOverlapListener* base, sly::physics::WorldObject* owner);
     // Applies the border behaviour: freeze the entity or take it out of the world.
     virtual void maxPositionExceededCallback(sly::physics::Body* body);
@@ -70,7 +56,7 @@ public:
     // hkpWorldPostSimulationListener::postSimulationCallback: handles the entities
     // queued during the step, in entity-uid order so the outcome does not depend on
     // the order the phantoms reported them, then drops the queue's references.
-    void postSimulationCallback(sly::physics::World* world);
+    void postSimulationCallback(sly::physics::World* world) override;
     static void postSimulationCallbackFromBase(WorldPostSimulationListener* base, sly::physics::World* world);
 
 private:

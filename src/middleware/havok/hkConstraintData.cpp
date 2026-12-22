@@ -23,10 +23,10 @@ float BallSocketConstraintBase::getMaximumLinearImpulse() const { return m_setti
 // @func 0x0090C644 hkpHingeConstraintData::getInertiaStabilizationFactor
 // @func 0x0090C9CC hkpLimitedHingeConstraintData::getInertiaStabilizationFactor
 // @func 0x0090FBB0 hkpRagdollConstraintData::getInertiaStabilizationFactor
-Result BallSocketConstraintBase::getInertiaStabilizationFactor(float& factorOut) const
+ConstraintDataResult BallSocketConstraintBase::getInertiaStabilizationFactor(float& factorOut) const
 {
     factorOut = m_settings.inertiaStabilizationFactor;
-    return Result::Success;
+    return ConstraintDataResult::Success;
 }
 
 // @func 0x0090C178 hkpBallAndSocketConstraintData::setBodyToNotify
@@ -138,9 +138,6 @@ void RackAndPinionConstraintData::getRuntimeInfo(bool, ConstraintRuntimeInfo& ou
 void HingeLimitsData::getRuntimeInfo(bool, ConstraintRuntimeInfo& out) const { setInfo(out, 0x1C, 3); }
 // @func 0x009132A8 hkpRagdollLimitsData::getRuntimeInfo
 void RagdollLimitsData::getRuntimeInfo(bool, ConstraintRuntimeInfo& out) const { setInfo(out, 0x1C, 3); }
-// Contacts keep their solver results in the contact manager, so nothing is needed here.
-// @func 0x0097EBA8 hkpSimpleContactConstraintData::getRuntimeInfo
-void SimpleContactConstraintData::getRuntimeInfo(bool, ConstraintRuntimeInfo& out) const { setInfo(out, 0, 0); }
 
 // @func 0x00913F58 hkpGenericConstraintData::getRuntimeInfo
 void GenericConstraintData::getRuntimeInfo(bool, ConstraintRuntimeInfo& out) const
@@ -154,29 +151,16 @@ void BreakableConstraintData::getRuntimeInfo(bool, ConstraintRuntimeInfo& out) c
     setInfo(out, childRuntimeSize + kOwnRuntimeSize, childNumSolverResults);
 }
 
-// @func 0x009797B0 hkpSimpleConstraintContactMgr::getConstraintInstance
-ConstraintInstance* SimpleConstraintContactMgr::getConstraintInstance()
-{
-    return reinterpret_cast<ConstraintInstance*>(m_constraint);
-}
-
-// @func 0x009797BC hkpSimpleConstraintContactMgr::getConstraintInstance_const
-const ConstraintInstance* SimpleConstraintContactMgr::getConstraintInstance() const
-{
-    return reinterpret_cast<const ConstraintInstance*>(m_constraint);
-}
-
-
 // @func 0x0090C1E8 hkpBallAndSocketConstraintData::setInertiaStabilizationFactor
 // @func 0x0090C654 hkpHingeConstraintData::setInertiaStabilizationFactor
 // @func 0x0090C9DC hkpLimitedHingeConstraintData::setInertiaStabilizationFactor
 // @func 0x0090FBC0 hkpRagdollConstraintData::setInertiaStabilizationFactor
-Result BallSocketConstraintBase::setInertiaStabilizationFactor(float factor)
+ConstraintDataResult BallSocketConstraintBase::setInertiaStabilizationFactor(float factor)
 {
     if (factor < 0.0f)
         factor = 0.0f;
     m_settings.inertiaStabilizationFactor = factor > 1.0f ? 1.0f : factor;
-    return Result::Success;
+    return ConstraintDataResult::Success;
 }
 
 // Other method values are ignored.

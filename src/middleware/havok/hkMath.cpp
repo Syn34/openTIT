@@ -1,6 +1,7 @@
 // Havok math compat layer (hkVector4, hkQuaternion, hkRotation, hkTransform, hkQsTransform).
 #include "middleware/havok/hkMath.h"
 
+#include <cfloat>
 #include <cmath>
 
 namespace hk {
@@ -17,8 +18,8 @@ bool near3(const Vector4& a, const Vector4& b, float eps)
 Vector4 calculatePerpendicularNormalizedVector(const Vector4& v)
 {
     const Vector4 crossX = v.cross({1.0f, 0.0f, 0.0f, 0.0f});
-    const Vector4 crossY = v.cross({0.0f, 1.0f, 0.0f, 0.0f});
-    Vector4 p = crossY.lengthSquared3() > crossX.lengthSquared3() ? crossY : crossX;
+    const Vector4 crossOnes = v.cross({1.0f, 1.0f, 1.0f, 0.0f});
+    Vector4 p = crossX.lengthSquared3() > crossOnes.lengthSquared3() ? crossX : crossOnes;
     p = p * invSqrtOrZero(p.lengthSquared3());
     p.w = 0.0f;
     return p;
@@ -73,7 +74,8 @@ bool Rotation::isOrthonormal(float epsilon) const
 {
     for (const Vector4& c : col)
     {
-        if (std::fabs(c.lengthSquared3() - 1.0f) > epsilon)
+        // Only columns that are too long fail here; short ones show up in the cross product.
+        if (c.lengthSquared3() - 1.0f > epsilon)
             return false;
     }
     return near3(col[0].cross(col[1]), col[2], epsilon);
@@ -337,22 +339,23 @@ void decomposeMatrix(const float* m, MatrixDecomposition& out)
         if (converged)
             break;
     }
+    for (int c = 0; c < 3; ++c)
+        out.basis.col[c] = q.col[c];
     for (Vector4& c : q.col)
         c = c * invSqrtOrZero(c.lengthSquared3());
 
+    // A mirroring matrix gives up its X axis: the flip ends up as a negative X scale.
     out.flips = q.determinant() < 0.0f;
     if (out.flips)
-        q.setMul(-1.0f, q);
+        q.col[0] = q.col[0] * -1.0f;
 
     Rotation rotation;
     static_cast<Matrix3&>(rotation) = q;
     out.rotation = quaternionFromRotation(rotation);
+    out.rotation.normalize();
     // Use the renormalized quaternion's matrix so the residual is computed against
     // exactly the rotation that is reported.
     rotation.set(out.rotation);
-    if (out.flips)
-        rotation.setMul(-1.0f, rotation);
-    out.basis = rotation;
 
     // Scale and skew: what remains after removing the rotation, S = R^T * M.
     Matrix3 rotationInverse = rotation;
@@ -364,10 +367,11 @@ void decomposeMatrix(const float* m, MatrixDecomposition& out)
     out.hasScale = std::fabs(out.scale.x - 1.0f) > kEpsilon || std::fabs(out.scale.y - 1.0f) > kEpsilon ||
                    std::fabs(out.scale.z - 1.0f) > kEpsilon;
 
+    // Skew: the residual with each row divided by its scale.
     Matrix3 skew = scaleAndSkew;
-    const float scales[3] = {out.scale.x, out.scale.y, out.scale.z};
-    for (int c = 0; c < 3; ++c)
-        skew.col[c] = skew.col[c] * (scales[c] != 0.0f ? 1.0f / scales[c] : 0.0f);
+    const Vector4 inverseScale = {1.0f / out.scale.x, 1.0f / out.scale.y, 1.0f / out.scale.z, 1.0f};
+    for (Vector4& c : skew.col)
+        c = {c.x * inverseScale.x, c.y * inverseScale.y, c.z * inverseScale.z, 0.0f};
     out.hasSkew = !skew.isApproximatelyEqual(Matrix3::identity(), kEpsilon);
 
     for (int c = 0; c < 3; ++c)
@@ -492,7 +496,7 @@ bool Matrix3::diagonalizeSymmetric(Rotation& eigenVectors, Vector4& eigenValues,
             p = 1, q = 2;
         const float theta = (a[q][q] - a[p][p]) / (2.0f * a[p][q]);
         const float root = std::sqrt(theta * theta + 1.0f);
-        const float t = theta > 0.0f ? 1.0f / (theta + root) : 1.0f / (theta - root);
+        const float t = theta >= 0.0f ? 1.0f / (theta + root) : 1.0f / (theta - root);
         const float cosine = 1.0f / std::sqrt(t * t + 1.0f);
         const float sine = t * cosine;
         for (int k = 0; k < 3; ++k) {
@@ -534,7 +538,7 @@ void Matrix3::invertSymmetric()
     const Vector4 r1 = col[2].cross(col[0]);
     const Vector4 r2 = col[0].cross(col[1]);
     const float det = col[0].dot3(r0);
-    const float tiny = 1.0e-12f; // NOTE: the console's threshold is a cubed epsilon
+    const float tiny = FLT_EPSILON * FLT_EPSILON * FLT_EPSILON;
     const float invDet = det > tiny ? 1.0f / det : 0.0f;
     col[0] = r0 * invDet;
     col[1] = r1 * invDet;

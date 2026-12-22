@@ -241,11 +241,11 @@ void IslandManager::MergeInto(SimulationIsland* target, SimulationIsland* source
 // (the PC world keeps one track) and its actions and constraints (the PC actions are
 // not tied to islands for stepping); entity order inside a group is kept.
 // @func 0x00971608 hkpWorldOperationUtil::splitSimulationIsland
-void IslandManager::SplitIsland(SimulationIsland* island, const std::vector<IslandEdge>& edges)
+bool IslandManager::SplitIfApart(SimulationIsland* island, const std::vector<IslandEdge>& edges)
 {
     IslandUnionFind groups(int(island->m_entities.size()));
     if (island->IsFullyConnected(groups, edges))
-        return;
+        return false;
 
     std::map<int, SimulationIsland*> islandOfGroup;
     std::vector<Body*> keep;
@@ -269,6 +269,7 @@ void IslandManager::SplitIsland(SimulationIsland* island, const std::vector<Isla
         part->m_entities.push_back(body);
     }
     island->m_entities = std::move(keep);
+    return true;
 }
 
 void IslandManager::RemoveEmptyIslands()
@@ -341,7 +342,7 @@ void IslandManager::Update(const std::vector<Body*>& bodies, const std::vector<I
     for (size_t i = 0; i < count; ++i) {
         SimulationIsland* island = m_islands[i].get();
         if (island->m_active && island->m_entities.size() > 1)
-            SplitIsland(island, edges);
+            SplitIfApart(island, edges);
     }
 }
 
@@ -448,8 +449,10 @@ void WorldMemoryWatchDog::ReduceConstraintsInIsland(const MemUsageInfo& info, in
     if (!island || island->Entities().empty())
         return;
     Body* body = island->Entities().front();
-    if (World* world = island->GetWorld())
+    if (World* world = island->GetWorld()) {
+        IslandsOf(*world).RemoveEntityFromIsland(body);
         world->Remove(body);
+    }
 }
 
 IslandManager& IslandsOf(World& world)

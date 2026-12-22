@@ -23,6 +23,12 @@ ape::TuningFloat g_audioSpeakerHpfCutoff("Audio.SpeakerEffect.HPFCutoffFrequency
 ape::TuningFloat g_audioSpeakerHpfResonance("Audio.SpeakerEffect.HPFResonance", 1.5f);
 ape::TuningFloat g_audioSpeakerLpfCutoff("Audio.SpeakerEffect.LPFCutoffFrequency", 4000.0f);
 ape::TuningFloat g_audioSpeakerLpfResonance("Audio.SpeakerEffect.LPFResonance", 1.5f);
+ape::TuningFloat g_audioFrsCompressorThresholdDb("Audio.SpeakerEffect.FRSCompressorThresholdDB", -4.0f);
+ape::TuningFloat g_audioFrsCompressorRatio("Audio.SpeakerEffect.FRSCompressorRatio", 4.0f);
+ape::TuningFloat g_audioFrsCompressorAttackTimeMs("Audio.SpeakerEffect.FRSCompressorAttackTimeMS", 5.0f);
+ape::TuningFloat g_audioFrsCompressorReleaseTimeMs("Audio.SpeakerEffect.FRSCompressorReleaseTimeMS", 250.0f);
+ape::TuningFloat g_audioFrsCompressorMakeUpGainDb("Audio.SpeakerEffect.FRSCompressorMakeUpGainDB", 2.0f);
+ape::TuningFloat g_audioFrsCompressorPassThruGainDb("Audio.SpeakerEffect.FRSCompressorPassThruGainDB", 0.0f);
 ape::TuningFloat g_audioDopplerSpeedExaggeration("Audio.DopplerSpeedExaggeration", 3.0f);
 ape::TuningBool g_audioTimeScaleEnableOverride("Audio.TimeScale.EnableOverride", false);
 ape::TuningFloat g_audioTimeScaleOverrideValue("Audio.TimeScale.OverrideValue", 0.5f);

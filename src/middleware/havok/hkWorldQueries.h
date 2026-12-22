@@ -73,4 +73,36 @@ public:
     const LinearCastCollisionInput* m_input = nullptr;   // +0x20 (embedded on the console)
 };
 
+// The collectors behind hkpWorldRayCaster: they cast world rays (cast `castIndex` of the broad
+// phase is m_inputs[castIndex]) against the shapes of the collidables the broad phase finds.
+// NOTE: the port's world queries walk its bodies themselves (WorldRayCaster above); these serve
+// casts straight into a Havok-style broad phase.
+class WorldRayCastBroadPhaseCollector : public BroadPhaseHandleCollector {
+public:
+    WorldRayCastBroadPhaseCollector(const WorldRayCastInput* inputs, const CollisionFilter* filter,
+                                    WorldRayCastOutput* outputs)
+        : m_inputs(inputs), m_filter(filter), m_outputs(outputs) {}
+    // Keeps the nearest hit of every ray; returns its fraction.
+    float addBroadPhaseHandle(const TypedBroadPhaseHandle* handle, int castIndex) override;
+
+private:
+    const WorldRayCastInput* m_inputs;   // +0x04
+    const CollisionFilter* m_filter;     // +0x08
+    WorldRayCastOutput* m_outputs;       // +0x0C
+};
+class WorldRayCastCollectorBroadPhaseCollector : public BroadPhaseHandleCollector {
+public:
+    WorldRayCastCollectorBroadPhaseCollector(const WorldRayCastInput* inputs, const CollisionFilter* filter,
+                                             RayHitCollector* const* collectors)
+        : m_inputs(inputs), m_filter(filter), m_collectors(collectors) {}
+    // Hands every hit to the ray's collector; returns how much of the ray that still wants.
+    float addBroadPhaseHandle(const TypedBroadPhaseHandle* handle, int castIndex) override;
+
+private:
+    const WorldRayCastInput* m_inputs;   // +0x04
+    const CollisionFilter* m_filter;     // +0x08
+    // NOTE: the console has the collectors in an array of any stride (+0x0C, +0x10).
+    RayHitCollector* const* m_collectors;
+};
+
 } // namespace hk

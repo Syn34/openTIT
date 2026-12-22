@@ -220,6 +220,8 @@ public:
                                   ShapeKeyCollector& collector) const;
     MaterialIndex getSubShapeMaterialIndex(const ShapeHeader& shape, ShapeKey key) const;
     Material* getShapeKeyMaterial(const ShapeHeader& shape, ShapeKey key) const;
+    void getSubShapeMaterialIndices(const ShapeHeader& shape, const Array<ShapeKey>& keys,
+                                    Array<MaterialIndex>& out) const;
     // Builds the inverse mapping (sub-shape ids = subpart keys), then stores in the
     // low bits of each id the index of the subpart's last key, as
     // getShapeKeysForSubShapes expects. `container` is the shape's key container.

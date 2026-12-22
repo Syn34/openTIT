@@ -1485,7 +1485,7 @@ Vec3 ClosestPointOnAreaRef(const spaces::AreaRef& ref, const Vec3& worldPoint, C
 
 // Rotation (w first) of the frame whose x axis is `forward` and whose z axis is `up` made
 // orthogonal to it (y = forward x up).
-small3::QuatWxyz QuatFromForwardUp(const Vec3& forward, const Vec3& up);
+small3::QuatWxyz QuatFromForwardUp(const Vec3& forward, const Vec3& side);
 
 // Public API: simulates `simTime` seconds, through the scheduler when it runs the
 // simulation asynchronously (the step is queued as a value handle), else directly.

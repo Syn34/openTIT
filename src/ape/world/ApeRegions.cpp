@@ -66,8 +66,10 @@ void BuildBoxPlanes(Plane planes[6], const Aabb& box, const Matrix34& m)
         const float originAlong = n.x * m.translation.x + n.y * m.translation.y + n.z * m.translation.z;
         const float minAlong = originAlong + mins[axis] * length;
         const float maxAlong = originAlong + maxs[axis] * length;
-        planes[axis * 2] = {n.x, n.y, n.z, -minAlong};
-        planes[axis * 2 + 1] = {-n.x, -n.y, -n.z, maxAlong};
+        // Plane order of the original: +x, -x, -y, +y, +z, -z faces.
+        const int minFace = axis * 2 + (axis == 1 ? 0 : 1);
+        planes[minFace] = {n.x, n.y, n.z, -minAlong};
+        planes[minFace ^ 1] = {-n.x, -n.y, -n.z, maxAlong};
     }
 }
 

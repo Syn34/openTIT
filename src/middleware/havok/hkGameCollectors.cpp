@@ -137,18 +137,18 @@ public:
             world->Remove(body);
     }
 
-    void collidableAdded(sly::physics::WorldObject* owner)
+    void collidableAddedCallback(sly::physics::WorldObject* owner) override
     {
         if (sly::physics::Body* body = owner ? owner->AsBody() : nullptr)
             maxPositionExceededCallback(body);
     }
 
     // Phantom-overlap removals need no handling.
-    void collidableRemoved(sly::physics::WorldObject*) {}
+    void collidableRemovedCallback(sly::physics::WorldObject*) override {}
 
     // The world going away is the one the border watches: stop listening and drop the
     // reference the world held.
-    void worldDeleted(sly::physics::World* world)
+    void worldDeletedCallback(sly::physics::World* world) override
     {
         removeWorldDeletionListener(world, this);
         removeReference();
@@ -165,32 +165,32 @@ void gameBorderMaxPositionExceeded(BroadPhaseBorder* border, sly::physics::Body*
 // @func 0x007713C0 GameBroadPhaseBorder::collidableAddedCallback
 void gameBorderCollidableAdded(BroadPhaseBorder* border, sly::physics::WorldObject* owner)
 {
-    static_cast<GameBroadPhaseBorder*>(border)->collidableAdded(owner);
+    static_cast<GameBroadPhaseBorder*>(border)->GameBroadPhaseBorder::collidableAddedCallback(owner);
 }
 
 // @func 0x0077142C GameBroadPhaseBorder::collidableAddedCallback (thunk via phantom overlap listener)
 void gameBorderCollidableAddedFromBase(PhantomOverlapListener* base, sly::physics::WorldObject* owner)
 {
-    static_cast<GameBroadPhaseBorder*>(static_cast<BroadPhaseBorder*>(base))->collidableAdded(owner);
+    static_cast<GameBroadPhaseBorder*>(static_cast<BroadPhaseBorder*>(base))->GameBroadPhaseBorder::collidableAddedCallback(owner);
 }
 
 // @func 0x007714A0 GameBroadPhaseBorder::collidableRemovedCallback
 // @func 0x007714A4 GameBroadPhaseBorder::collidableRemovedCallback (thunk via phantom overlap listener)
 void gameBorderCollidableRemoved(BroadPhaseBorder* border, sly::physics::WorldObject* owner)
 {
-    static_cast<GameBroadPhaseBorder*>(border)->collidableRemoved(owner);
+    static_cast<GameBroadPhaseBorder*>(border)->GameBroadPhaseBorder::collidableRemovedCallback(owner);
 }
 
 // @func 0x007714A8 GameBroadPhaseBorder::worldDeletedCallback
 void gameBorderWorldDeleted(BroadPhaseBorder* border, sly::physics::World* world)
 {
-    static_cast<GameBroadPhaseBorder*>(border)->worldDeleted(world);
+    static_cast<GameBroadPhaseBorder*>(border)->GameBroadPhaseBorder::worldDeletedCallback(world);
 }
 
 // @func 0x007714F0 GameBroadPhaseBorder::worldDeletedCallback (thunk via world deletion listener)
 void gameBorderWorldDeletedFromBase(WorldDeletionListener* base, sly::physics::World* world)
 {
-    static_cast<GameBroadPhaseBorder*>(static_cast<BroadPhaseBorder*>(base))->worldDeleted(world);
+    static_cast<GameBroadPhaseBorder*>(static_cast<BroadPhaseBorder*>(base))->GameBroadPhaseBorder::worldDeletedCallback(world);
 }
 
 // The listener slots the border leaves at the interfaces' empty defaults (the

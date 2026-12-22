@@ -112,20 +112,6 @@ int ShapeSlot4Default(const ReferencedObject*) { return 0; }
 // @func 0x00759C34 hkpShape::slot15
 const void* ShapeSlot15Default(const ReferencedObject*) { return nullptr; }
 
-// hkpPhantomOverlapListener (vtable 0x00B194F8): a 4-byte pure interface with the
-// collidableAdded/collidableRemoved callbacks and a virtual destructor. The
-// destructor only rewinds the vtable; the deleting one returns its 4 bytes to the
-// thread heap.
-struct PhantomOverlapListener {
-    virtual void collidableAddedCallback(const void* event) = 0;
-    virtual void collidableRemovedCallback(const void* event) = 0;
-    virtual ~PhantomOverlapListener();
-    static void operator delete(void* p) { ::operator delete(p); }
-};
-// @func 0x00759C3C hkpPhantomOverlapListener::~hkpPhantomOverlapListener
-// @func 0x00759C4C hkpPhantomOverlapListener::~hkpPhantomOverlapListener (deleting)
-PhantomOverlapListener::~PhantomOverlapListener() = default;
-
 // hkMassProperties' constructor, emitted for the game's rigid body setup (the
 // targetable minigame figure): volume, mass, centre of mass and inertia tensor all
 // start at zero.

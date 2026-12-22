@@ -75,6 +75,9 @@ public:
 struct MemberValue {
     const ObjectImpl* object;
     const MemberDecl* member;
+
+    // The declared type of the member.
+    const Type* getType() const;
 };
 
 // Copies `source` into element `index` of `dest`, converting through the

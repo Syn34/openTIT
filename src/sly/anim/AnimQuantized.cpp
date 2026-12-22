@@ -290,21 +290,13 @@ void BlendFloats(float* out, const float* a, const float* b, float weight, int c
 
 } // namespace
 
-// The console decodes only the frame it needs when the time sits within 0.001
-// of a frame, and both frames otherwise.
-// @func 0x00A5BE00 hkaQuantizedAnimation::samplePartialTracks
-// NOTE: 0x00A5B238 is the same sampling working from data chunks that were
-// copied out of the clip (the job / SPU path); the port samples the clip itself.
-// @func 0x00A5B238 hkaQuantizedAnimation::samplePartialWithDataChunks
-void QuantizedSamplePartialTracks(const HkaAnimation& animation, const HkaSkeleton* skeleton, float time,
-                                  uint32_t maxTransformTracks, HkQsTransform* transformsOut,
-                                  uint32_t maxFloatTracks, float* floatsOut)
-{
-    const Block block(animation.data);
-    QuantizedHeader h;
-    if (!ReadHeader(block, h))
-        return;
+namespace {
 
+// Every bone and float slot at `time`. The console decodes only the frame it needs when
+// the time sits within 0.001 of a frame, and both frames otherwise.
+void SampleBlock(const Block& block, const QuantizedHeader& h, const HkaSkeleton* skeleton, float time,
+                 std::vector<float>& pose, std::vector<float>& floats)
+{
     int frame = 0;
     float t = 0.0f;
     if (h.numFrames > 1 && h.duration > 0.0f) {
@@ -313,7 +305,6 @@ void QuantizedSamplePartialTracks(const HkaAnimation& animation, const HkaSkelet
         t = std::min(std::max(position - float(frame), 0.0f), 1.0f);
     }
 
-    std::vector<float> pose, floats;
     ReferencePose(h, skeleton, pose, floats);
     if (t <= 0.001f || t >= 0.999f) {
         DecodeFrame(block, h, t >= 0.999f ? frame + 1 : frame, pose.data(), floats.data());
@@ -324,6 +315,27 @@ void QuantizedSamplePartialTracks(const HkaAnimation& animation, const HkaSkelet
         BlendPose(pose.data(), nextPose.data(), h.numBones, t);
         BlendFloats(floats.data(), floats.data(), nextFloats.data(), t, int(floats.size()), FloatBlendMode::Normal);
     }
+}
+
+} // namespace
+
+int32_t QuantizedBoneCount(const HkaAnimation& animation)
+{
+    QuantizedHeader h;
+    return ReadHeader(Block(animation.data), h) ? h.numBones : 0;
+}
+
+// @func 0x00A5BE00 hkaQuantizedAnimation::samplePartialTracks
+void QuantizedSamplePartialTracks(const HkaAnimation& animation, const HkaSkeleton* skeleton, float time,
+                                  uint32_t maxTransformTracks, HkQsTransform* transformsOut,
+                                  uint32_t maxFloatTracks, float* floatsOut)
+{
+    const Block block(animation.data);
+    QuantizedHeader h;
+    if (!ReadHeader(block, h))
+        return;
+    std::vector<float> pose, floats;
+    SampleBlock(block, h, skeleton, time, pose, floats);
 
     uint32_t written = 0;
     for (int bone = 0; transformsOut && bone < h.numBones && written < maxTransformTracks; ++bone)
@@ -333,6 +345,32 @@ void QuantizedSamplePartialTracks(const HkaAnimation& animation, const HkaSkelet
     for (int slot = 0; floatsOut && slot < h.numFloatSlots && written < maxFloatTracks; ++slot)
         if (FloatIsTrack(block, h, slot))
             floatsOut[written++] = floats[size_t(slot)];
+}
+
+// NOTE: the console works from data chunks copied out of the clip (it can run on an SPU);
+// the port samples the clip itself.
+// @func 0x00A5B238 hkaQuantizedAnimation::samplePartialWithDataChunks
+void QuantizedSampleBones(const HkaAnimation& animation, const HkaSkeleton* skeleton, float time, int32_t numBones,
+                          HkQsTransform* transformsOut, float* boneWeightsOut, int32_t numFloats, float* floatsOut,
+                          float* floatWeightsOut)
+{
+    std::fill_n(boneWeightsOut, std::max(numBones, 0), 0.0f);
+    std::fill_n(floatWeightsOut, std::max(numFloats, 0), 0.0f);
+    const Block block(animation.data);
+    QuantizedHeader h;
+    if (!ReadHeader(block, h))
+        return;
+    std::vector<float> pose, floats;
+    SampleBlock(block, h, skeleton, time, pose, floats);
+
+    for (int bone = 0; bone < std::min<int>(numBones, h.numBones); ++bone) {
+        ToTransform(&pose[size_t(bone) * kScalarsPerBone], transformsOut[bone]);
+        boneWeightsOut[bone] = BoneIsTrack(block, bone) ? 1.0f : 0.0f;
+    }
+    for (int slot = 0; slot < std::min<int>(numFloats, h.numFloatSlots); ++slot) {
+        floatsOut[slot] = floats[size_t(slot)];
+        floatWeightsOut[slot] = FloatIsTrack(block, h, slot) ? 1.0f : 0.0f;
+    }
 }
 
 // @func 0x00A5D330 hkaQuantizedAnimation::sampleTracks

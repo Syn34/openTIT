@@ -152,6 +152,11 @@ namespace hk {
 void ReferencedObject::deleteWithTrivialDestructor(ReferencedObject* object)
 {
     const int size = object->m_memSizeAndFlags;
+    if (size == 0xffff) {
+        // Made by a plain new, which leaves the size to the class.
+        delete object;
+        return;
+    }
     object->ReferencedObject::~ReferencedObject();
     MemoryRouter::getInstance().heap().blockFree(object, size);
 }

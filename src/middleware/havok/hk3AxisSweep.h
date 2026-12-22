@@ -23,14 +23,14 @@ public:
 
     // --- objects (BroadPhaseObjects) ---
     void addObject(TypedBroadPhaseHandle* object, const Aabb& aabb, Pairs& newPairs);
-    void addObject(TypedBroadPhaseHandle* object, const BoundingVolumeData& aabb, Pairs& newPairs);
+    void addObject(TypedBroadPhaseHandle* object, const AabbUint32& aabb, Pairs& newPairs);
     void addObjects(TypedBroadPhaseHandle* const* objects, const Aabb* aabbs, int numObjects,
                     Pairs& newPairs) override;
     void removeObject(TypedBroadPhaseHandle* object, Pairs& delPairs);
     void removeObjects(TypedBroadPhaseHandle* const* objects, int numObjects, Pairs& delPairs) override;
     void updateAabbs(TypedBroadPhaseHandle* const* objects, const Aabb* aabbs, int numObjects, Pairs& newPairs,
                      Pairs& delPairs) override;
-    void updateAabbs(TypedBroadPhaseHandle* const* objects, const BoundingVolumeData* aabbs, int numObjects,
+    void updateAabbs(TypedBroadPhaseHandle* const* objects, const AabbUint32* aabbs, int numObjects,
                      Pairs& newPairs, Pairs& delPairs);
     void reQuerySingleObject(const TypedBroadPhaseHandle& object, Pairs& pairs) const override;
     // Pairs every object the box touches with a null first handle.
@@ -94,8 +94,8 @@ private:
     static constexpr int kCacheBytesPerNode = 0x18;
 
     QuantizedBox quantize(const Aabb& aabb) const;
-    static QuantizedBox quantize(const BoundingVolumeData& aabb);
-    BoundingVolumeData toInteger(const Aabb& aabb) const;
+    static QuantizedBox quantize(const AabbUint32& aabb);
+    AabbUint32 toInteger(const Aabb& aabb) const;
     Aabb boxOf(const Node& node) const;
     static bool overlap(const Node& a, const Node& b);
     std::uint16_t& pointIndex(const EndPoint& point, int axis)

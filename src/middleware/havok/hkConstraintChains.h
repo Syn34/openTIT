@@ -3,10 +3,8 @@
 // body with its two neighbours, so the system J M^-1 J^T x = b is block tridiagonal and is
 // factorised and solved from one end of the chain to the other.
 //
-// NOTE: as for the jacobian schemas (hkJacobianSchemaWriter.h) the PC solver has no chains yet
-// and nothing in the port builds one; the matrices, their factorisation and the solution are
-// complete and work on their own. On the console the matrices follow a schema record in the
-// solver's stream.
+// NOTE: nothing in the port makes a chain constraint yet. On the console the matrices follow a
+// schema record in the solver's stream; here the record points at the chain object.
 #pragma once
 #include <cstdint>
 #include <vector>
@@ -83,6 +81,7 @@ public:
     ChainSolverParams m_params;
     std::vector<Link> m_links;
     std::vector<int> m_bodyIndices;
+    std::vector<int> m_solverSlots;   // of the bodies in the solver's array, first to last
     struct Block {
         Matrix3 lower;             // the coupling to the previous link
         Matrix3 inverseDiagonal;   // of what elimination leaves of the diagonal block
@@ -105,6 +104,7 @@ public:
     ChainSolverParams m_params;
     std::vector<LinearJacobian> m_links;
     std::vector<int> m_bodyIndices;
+    std::vector<int> m_solverSlots;   // of the bodies in the solver's array, first to last
     struct Block {
         float lower;      // coupling to the previous link
         float diagonal;   // what elimination leaves of the diagonal
@@ -190,6 +190,7 @@ public:
     std::vector<Link> m_links;
     std::vector<LinkMotors> m_motors;
     std::vector<int> m_bodyIndices;   // one more than links
+    std::vector<int> m_solverSlots;   // of the bodies in the solver's array, first to last
     struct Block {
         Matrix6 lower;             // +0x000 coupling to the previous link, held rows cleared
         Matrix6 inverseDiagonal;   // +0x0C0
@@ -212,6 +213,7 @@ private:
 struct ChainBodies {
     std::vector<SchemaMotion> motions;
     std::vector<Transform> transforms;   // body to world
+    std::vector<int> solverSlots;        // their places in the solver's body array
 };
 
 struct BallSocketChainLink {

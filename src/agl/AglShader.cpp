@@ -1,6 +1,7 @@
 // openTIT - Agl shader programs: loading, caching and fragment constant patching.
 #include "agl/AglShader.h"
 
+#include "agl/AglStandInPrograms.h"
 #include "agl/AglState.h"
 #include "ape/core/ApeString.h"
 #include "ape/file/ApeFile.h"
@@ -74,7 +75,7 @@ const AglGlobalShaderParam* GetGlobalShaderParams()
 }
 
 // @func 0x00533EE4 AglVertexProgram::Create
-AglVertexProgram* CreateVertexProgram(gpu::CgProgram* program)
+AglVertexProgram* CreateVertexProgram(gpu::CgProgram* program, const char* name)
 {
     AglVertexProgram* vp = new AglVertexProgram();
     gpu::FixupEndian(program);
@@ -85,13 +86,15 @@ AglVertexProgram* CreateVertexProgram(gpu::CgProgram* program)
     vp->refCount = 1;
     // Record the load once; binding the program is a call to this block.
     vp->commands.Reset();
-    vp->commands.SetVertexProgram(*program, vp->ucode);
+    ape::StrCopyBounded(vp->info.name, name, sizeof(vp->info.name));
+    vp->info.standIn = StandInProgramsEnabled();
+    vp->commands.SetVertexProgram(*program, vp->ucode, &vp->info);
     vp->commands.Return();
     return vp;
 }
 
 // @func 0x00533BC0 AglFragmentProgram::Create
-AglFragmentProgram* CreateFragmentProgram(gpu::CgProgram* program)
+AglFragmentProgram* CreateFragmentProgram(gpu::CgProgram* program, const char* name)
 {
     AglFragmentProgram* fp = new AglFragmentProgram();
     gpu::FixupEndian(program);
@@ -103,6 +106,9 @@ AglFragmentProgram* CreateFragmentProgram(gpu::CgProgram* program)
     MemBlockAlloc(&fp->ucode, fp->ucodeSize, 0x80, gpu::MemoryLocation::Main, kAglMem_Shader);
     std::memcpy(fp->ucode.data, ucode, fp->ucodeSize);
     fp->refCount = 1;
+    ape::StrCopyBounded(fp->info.name, name, sizeof(fp->info.name));
+    fp->info.standIn = StandInProgramsEnabled();
+    fp->desc.info = &fp->info;
     gpu::GetFragmentProgramDesc(program, &fp->desc, fp->ucode.Ptr());
     return fp;
 }
@@ -123,6 +129,13 @@ void BindShaderParams(AglFragmentProgram* fp, const AglGlobalShaderParam* extra)
             p.constant = static_cast<int32_t>(fp->constantCount++);
     }
     BuildPatchTable(fp);
+    // For the GPU backend: every copy of a constant holds the same value, so
+    // the first one is enough to read it back.
+    for (int slot = 0; slot < kMaxShaderParams; ++slot) {
+        const AglShaderParam& p = fp->params[slot];
+        if (p.param)
+            fp->info.constantOffset[slot] = gpu::GetEmbeddedConsts(fp->program, p.param)->ucodeOffset[0];
+    }
 }
 
 // @func 0x0053378C AglFragmentProgram::BuildPatchTable
@@ -156,10 +169,11 @@ AglVertexProgram* LoadVertexProgram(const char* name)
     auto it = g_vertexPrograms.find(hash);
     if (it != g_vertexPrograms.end())
         return it->second;
-    gpu::CgProgram* image = LoadProgramImage("System\\Shaders\\%s_V.vpo", name);
+    gpu::CgProgram* image = StandInProgramsEnabled() ? MakeStandInVertexImage(name)
+                                                     : LoadProgramImage("System\\Shaders\\%s_V.vpo", name);
     if (!image)
         return nullptr;
-    AglVertexProgram* vp = CreateVertexProgram(image);
+    AglVertexProgram* vp = CreateVertexProgram(image, name);
     g_vertexPrograms[hash] = vp;
     vp->attributeInputMask = gpu::GetVertexAttribInputMask(vp->program);
     return vp;
@@ -172,10 +186,11 @@ AglFragmentProgram* LoadFragmentProgram(const char* name, const AglGlobalShaderP
     auto it = g_fragmentPrograms.find(hash);
     if (it != g_fragmentPrograms.end())
         return it->second;
-    gpu::CgProgram* image = LoadProgramImage("System\\Shaders\\%s.fpo", name);
+    gpu::CgProgram* image = StandInProgramsEnabled() ? MakeStandInFragmentImage(kGlobalParams, extra)
+                                                     : LoadProgramImage("System\\Shaders\\%s.fpo", name);
     if (!image)
         return nullptr;
-    AglFragmentProgram* fp = CreateFragmentProgram(image);
+    AglFragmentProgram* fp = CreateFragmentProgram(image, name);
     g_fragmentPrograms[hash] = fp;
     BindShaderParams(fp, extra);
     return fp;

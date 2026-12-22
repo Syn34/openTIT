@@ -1,17 +1,14 @@
 #include "SndGlobals.h"
+#include "middleware/audio/SndApi.h"
+#include "middleware/audio/SndHandles.h"
 #include "middleware/audio/SndSpeakers.h"
 
 namespace snd {
 
 namespace {
 uint32_t gTick = 0;
-int32_t gOutputMode = 0;
-int32_t gLastBankLoadError = 0;
 SoundHandler* gFirstHandler = nullptr;
-void* gVoiceOwners[kMaxVoices] = {};
 int32_t gVoiceLockDepth = 0;
-
-bool ValidVoice(int voice) { return voice >= 0 && voice < kMaxVoices; }
 }  // namespace
 
 // @func 0x006D4F74 GetTick
@@ -21,26 +18,18 @@ uint32_t GetTick() { return gTick; }
 void SetTick(uint32_t tick) { gTick = tick; }
 
 // @func 0x006D4F80 GetOutputMode
-int32_t GetOutputMode() { return gOutputMode; }
-
-void SetOutputMode(int32_t mode) { gOutputMode = mode; }
+int32_t GetOutputMode() { return api::g_apiSpeakerMode; }
 
 // @func 0x006D585C GetLastBankLoadError
-int32_t GetLastBankLoadError() { return gLastBankLoadError; }
-
-void SetLastBankLoadError(int32_t error) { gLastBankLoadError = error; }
+int32_t GetLastBankLoadError() { return static_cast<int32_t>(g_lastBankLoadError); }
 
 // @func 0x006E6AA0 GetFirstHandler
 SoundHandler* GetFirstHandler() { return gFirstHandler; }
 
 void SetFirstHandler(SoundHandler* handler) { gFirstHandler = handler; }
 
-// @func 0x006EAF04 GetVoiceOwner
-void* GetVoiceOwner(int voice) { return ValidVoice(voice) ? gVoiceOwners[voice] : nullptr; }
-
-void SetVoiceOwner(int voice, void* owner) {
-    if (ValidVoice(voice)) gVoiceOwners[voice] = owner;
-}
+// @func 0x006EAF04 GetGroupActiveCount
+int32_t GetGroupActiveCount(int32_t group) { return hand::g_groupActiveCounts[group]; }
 
 void LockVoiceAllocation() { ++gVoiceLockDepth; }
 

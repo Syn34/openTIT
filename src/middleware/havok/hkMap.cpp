@@ -79,6 +79,8 @@ void HashMap<Key>::clearAndDeallocate(MemoryAllocator& alloc)
 
 // @func 0x007CD668 hkMap<hkUint32,hkUint32>::resizeTable
 // @func 0x007CDE08 hkMap<hkUint64,hkUint64>::resizeTable
+// @func 0x00825C30 hkMap<hkDataObject::Handle,int>::resizeTable (hkDataObjectToNative's maps,
+// @func 0x00826360 hkMap<hkDataObject::Handle,ObjectInfo>::resizeTable   keyed by object in the port)
 // @func 0x00A7B3B0 hkMap<int,int>::resizeTable (copy on the NavPower side's allocator; it
 // does not enforce the 8-slot minimum, which its only caller never goes below)
 template <typename Key>

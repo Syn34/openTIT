@@ -120,13 +120,14 @@ public:
     void RemoveIslandFromDirtyList(SimulationIsland* island);
     // Asks for `island` to be checked for falling apart at the end of the step.
     void RequestSplitCheck(SimulationIsland* island);
+    // Splits `island` into the groups its joints leave; whether there was more than one.
+    bool SplitIfApart(SimulationIsland* island, const std::vector<IslandEdge>& edges);
     const std::vector<SimulationIsland*>& DirtyIslands() const { return m_dirtyIslands; }
     const std::vector<std::unique_ptr<SimulationIsland>>& Islands() const { return m_islands; }
 
 private:
     SimulationIsland* NewIsland();
     void MergeInto(SimulationIsland* target, SimulationIsland* source);
-    void SplitIsland(SimulationIsland* island, const std::vector<IslandEdge>& edges);
     void RemoveEmptyIslands();
 
     World* m_world;

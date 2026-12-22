@@ -3,8 +3,13 @@
 ## Layout
 
 * `gpu/` is the backend boundary. `CommandList` records typed commands (the libgcm
-  helpers 0x005DF950-0x005E5000 became its methods), `Device` executes them, and
-  `NullDevice` is the only backend: it validates and counts, and draws nothing.
+  helpers 0x005DF950-0x005E5000 became its methods), `Device` executes them.
+  `gl/` is the OpenGL 3.3 backend (needs SDL2, see `platform/Window.h`); `NullDevice`
+  validates and counts, and draws nothing (headless runs).
+  Console microcode is never run: `gl/GlShaders.cpp` picks a GLSL program by the console
+  program's name (exact, approximated or left out; the last two are logged). Programs carry
+  a `ProgramInfo` (name, places of the fragment constants) for that.
+  `AglStandInPrograms.*` makes up program images when `System\Shaders.Zip` is missing.
   `CgProgram` parses the shipped Cg binary images (.vpo/.fpo).
 * `AglTypes.h` / `AglSurface.cpp`: GPU memory blocks, the format and AA tables,
   render surfaces (`AglSurface`, the 0x3C console struct), texture images.

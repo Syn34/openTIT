@@ -21,7 +21,7 @@ struct alignas(16) Vector4 {
     Vector4 operator*(float s) const { return {x * s, y * s, z * s, w * s}; }
 };
 
-// Returns a unit vector perpendicular to `v` (w = 0): the longer of v x X and v x Y.
+// Returns a unit vector perpendicular to `v` (w = 0): the longer of v x X and v x (1, 1, 1).
 // NOTE: the name is a guess (hkVector4Util family).
 Vector4 calculatePerpendicularNormalizedVector(const Vector4& v);
 
@@ -134,10 +134,10 @@ struct MatrixDecomposition {
     Vector4 scale;
     bool hasScale = false;
     bool hasSkew = false;
-    bool flips = false; // the matrix mirrors (negative determinant)
+    bool flips = false; // the matrix mirrors: rotation is that of the X-flipped matrix, scale.x is negated
     Matrix4 scaleAndSkew;
-    Matrix4 skew;
-    Rotation basis;
+    Matrix4 skew;   // scaleAndSkew with each row divided by its scale
+    Rotation basis; // the orthogonal matrix the polar decomposition converged to (mirroring kept)
 };
 
 // hkMatrixDecomposition::decomposeMatrix: polar decomposition of `m` (column major

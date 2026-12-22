@@ -395,13 +395,14 @@ void SetVertexParameterDefault(CommandList& list, const CgProgram& program, cons
 
 // @func 0x005E20AC cellGcmSetVertexProgram
 // @func 0x005E5914 cellGcmSetVertexProgram (unchecked)
-void CommandList::SetVertexProgram(const CgProgram& program, const void* ucode)
+void CommandList::SetVertexProgram(const CgProgram& program, const void* ucode, const ProgramInfo* info)
 {
     VertexProgramDesc desc;
     if (!GetVertexProgramDesc(&program, &desc))
         return;
     if (ucode)
         desc.ucode = static_cast<const uint32_t*>(ucode);
+    desc.info = info;
     SetVertexProgram(desc);
 
     // Uniforms and constants with default values are initialised right away.

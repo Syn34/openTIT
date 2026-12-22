@@ -2,6 +2,7 @@
 #include "agl/gpu/Device.h"
 
 #include "agl/gpu/NullDevice.h"
+#include "agl/gpu/gl/GlDevice.h"
 
 #include <memory>
 
@@ -22,9 +23,9 @@ Device* GetDevice()
 // @func 0x005E0530 cellGcmInit
 bool InitDevice(size_t commandBudget)
 {
-    // Only the null backend exists so far; a real backend would be chosen
-    // here (command line or configuration).
-    g_device = std::make_unique<NullDevice>();
+    g_device = gl::CreateGlDevice();
+    if (!g_device)
+        g_device = std::make_unique<NullDevice>();   // headless
     g_commandBudget = commandBudget;
     return g_device != nullptr;
 }

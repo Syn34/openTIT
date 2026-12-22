@@ -69,13 +69,10 @@ public:
     static void release(sly::physics::World* world);
 
 private:
-    // hkpEndOfStepCallbackUtil: queues collision events for delivery after the step.
-    struct EndOfStepCallbackUtil : WorldPostSimulationListener {
-        // Starts with empty event queues (the port delivers events directly).
-        // @func 0x0097BBC8 hkpEndOfStepCallbackUtil::hkpEndOfStepCallbackUtil
-        EndOfStepCallbackUtil() = default;
-    };
-    EndOfStepCallbackUtil m_endOfStepCallbackUtil;
+    // The place of the end-of-step part (hkEndOfStepCallbackUtil.h) in the world's lists.
+    // NOTE: the port's world reports contacts directly and does not run it.
+    struct EndOfStepListener : WorldPostSimulationListener {};
+    EndOfStepListener m_endOfStepListener;
 };
 
 } // namespace hk

@@ -1170,39 +1170,38 @@ void* findAgent(const LinkedCollidable& a, const LinkedCollidable& b)
     return nullptr;
 }
 
-// @func 0x00A0D254 hkStorageSkinnedMeshShape::getMeshSection
-void StorageSkinnedMeshShape::getMeshSection(int index, MeshSection& sectionOut) const
+// @func 0x00A0D254 hkStorageSkinnedMeshShape::getBoneSection
+void StorageSkinnedMeshShape::getBoneSection(int index, BoneSection& sectionOut) const
 {
-    const MeshSection& section = m_meshSections[index];
-    if (section.meshBuffer)
-        section.meshBuffer->addReference();
-    if (sectionOut.meshBuffer)
-        sectionOut.meshBuffer->removeReference();
-    sectionOut.meshBuffer = section.meshBuffer;
-    sectionOut.first = section.first;
-    sectionOut.count = section.count;
+    const BoneSection& section = m_boneSections[std::size_t(index)];
+    if (section.meshShape)
+        section.meshShape->addReference();
+    if (sectionOut.meshShape)
+        sectionOut.meshShape->removeReference();
+    sectionOut = section;
 }
 
-// @func 0x00A0D50C hkStorageSkinnedMeshShape::addMeshSection
-void StorageSkinnedMeshShape::addMeshSection(ReferencedObject* meshBuffer, std::uint16_t first, std::uint16_t count)
+// @func 0x00A0D50C hkStorageSkinnedMeshShape::addBoneSection
+void StorageSkinnedMeshShape::addBoneSection(ReferencedObject* meshShape, std::uint16_t startBone,
+                                             std::uint16_t numBones)
 {
-    if (meshBuffer)
-        meshBuffer->addReference();
-    m_meshSections.push_back(MeshSection{meshBuffer, first, count});
+    if (meshShape)
+        meshShape->addReference();
+    m_boneSections.push_back(BoneSection{meshShape, startBone, numBones});
 }
 
 // The console bubble-sorts in place; a stable sort gives the same order.
-// @func 0x00A0D2F0 hkStorageSkinnedMeshShape::sortBoneSections
-void StorageSkinnedMeshShape::sortBoneSections()
+// @func 0x00A0D2F0 hkStorageSkinnedMeshShape::sortParts
+void StorageSkinnedMeshShape::sortParts()
 {
-    std::stable_sort(m_boneSections.begin(), m_boneSections.end(),
-                     [](const BoneSection& a, const BoneSection& b) { return a.firstBone < b.firstBone; });
+    std::stable_sort(m_parts.begin(), m_parts.end(),
+                     [](const Part& a, const Part& b) { return a.boneIndex < b.boneIndex; });
 }
 
-// @func 0x00A0D1A8 hkStorageSkinnedMeshShape::addBoneSection
-void StorageSkinnedMeshShape::addBoneSection(const BoneSection& section)
+// @func 0x00A0D1A8 hkStorageSkinnedMeshShape::addPart
+void StorageSkinnedMeshShape::addPart(const Part& part)
 {
-    m_boneSections.push_back(section);
+    m_parts.push_back(part);
 }
 
 } // namespace hk

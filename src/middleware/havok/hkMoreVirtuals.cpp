@@ -12,7 +12,6 @@ bool hkpStiffSpringConstraintData::isValid() const { return m_springLength > 0.0
 float hkpLinearParametricCurve::getEnd() const { return float(m_numPoints - 1); }
 
 // @func 0x008F10B4 hkpGskBaseAgent::cleanup
-// @func 0x00979754 hkpSimpleConstraintContactMgr::cleanup
 // @func 0x0097D5D8 hkpReportContactMgr::cleanup
 void deleteSelf(BaseObject* self) { delete self; }
 

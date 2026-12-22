@@ -188,6 +188,7 @@ public:
     HkaAnimation* BuildAnimation(const Location& at);
     std::vector<uint32_t> U32Array(const Location& field) const;
     void DecodeSplineAnimation(const Location& at, HkaAnimation& animation) const;
+    void DecodePredictiveAnimation(const Location& at, HkaAnimation& animation);
     HkaAnimationBinding* BuildBinding(const Location& at);
     HkaAnimationContainer* BuildContainer(const Location& at);
     HkaSkeletonMapper* BuildMapper(const Location& at);
@@ -455,6 +456,8 @@ HkaAnimation* HkPackfileResource::BuildAnimation(const Location& at)
             animation->frameCount = floatCount / animation->floatTrackCount;
     } else if (className == "hkaSplineCompressedAnimation") {
         DecodeSplineAnimation(at, *animation);
+    } else if (className == "hkaPredictiveCompressedAnimation") {
+        DecodePredictiveAnimation(at, *animation);
     } else if (className == "hkaQuantizedAnimation") {
         // m_data +0x28 (bytes), kept for the registration's fix-up.
         const Location data = ArrayData(At(at, 0x28));
@@ -538,6 +541,91 @@ void HkPackfileResource::DecodeSplineAnimation(const Location& at, HkaAnimation&
                                    floats ? &animation.floatFrames[size_t(f) * size_t(floats)] : nullptr);
         for (int32_t t = 0; t < transforms; ++t) {
             const hk::QsTransform& in = pose[size_t(t)];
+            HkQsTransform& out = animation.frames[size_t(f) * size_t(transforms) + size_t(t)];
+            out.translation = {in.translation.x, in.translation.y, in.translation.z, 0.0f};
+            out.rotation = {in.rotation.vec.x, in.rotation.vec.y, in.rotation.vec.z, in.rotation.vec.w};
+            out.scale = {in.scale.x, in.scale.y, in.scale.z, 0.0f};
+        }
+    }
+    animation.frameCount = frames;
+}
+
+// PC: as with the spline clips, every frame becomes a key frame. Fields: m_compressedData
+// +0x28, m_intData +0x34 (16-bit), m_intArrayOffsets +0x40, m_floatData +0x64,
+// m_floatArrayOffsets +0x70, m_numBones +0x7C, m_numFloatSlots +0x80, m_numFrames +0x84,
+// m_firstFloatBlockScaleAndOffsetIndex +0x88, m_skeleton +0x8C.
+void HkPackfileResource::DecodePredictiveAnimation(const Location& at, HkaAnimation& animation)
+{
+    if (!InSection(at, 0x90))
+        return;
+    const Location dataAt = ArrayData(At(at, 0x28));
+    const int32_t dataSize = ArraySize(At(at, 0x28));
+    const Location intAt = ArrayData(At(at, 0x34));
+    const int32_t intCount = ArraySize(At(at, 0x34));
+    const std::vector<uint32_t> floatBits = U32Array(At(at, 0x64));
+    std::vector<float> floats(floatBits.size());
+    if (!floats.empty())
+        std::memcpy(floats.data(), floatBits.data(), floats.size() * sizeof(float));
+    if (dataSize < 0 || intCount <= 0 || !InSection(intAt, uint32_t(intCount) * 2) ||
+        (dataSize > 0 && !InSection(dataAt, uint32_t(dataSize))))
+        return;
+    std::vector<uint16_t> ints(static_cast<size_t>(intCount));
+    for (int32_t i = 0; i < intCount; ++i)
+        ints[size_t(i)] = U16(At(intAt, uint32_t(i) * 2));
+
+    hk::anim::PredictiveCompressedAnimation clip;
+    clip.m_duration = animation.duration;
+    clip.m_compressedData = dataSize > 0 ? Bytes(dataAt) : nullptr;
+    clip.m_compressedDataSize = uint32_t(dataSize);
+    clip.m_intData = ints.data();
+    clip.m_intDataSize = intCount;
+    clip.m_floatData = floats.data();
+    clip.m_floatDataSize = int(floats.size());
+    int* const intTables[] = {&clip.m_frameOffsetsBegin, &clip.m_frameOffsetsEnd,   &clip.m_animatedBitsBegin,
+                              &clip.m_scaleMasksBegin,   &clip.m_dynamicBoneBegin,  &clip.m_dynamicFloatBegin,
+                              &clip.m_staticBoneBegin,   &clip.m_staticFloatBegin,  &clip.m_renormalizeBegin};
+    for (uint32_t i = 0; i < 9; ++i)
+        *intTables[i] = I32(At(at, 0x40 + 4 * i));
+    int* const floatTables[] = {&clip.m_staticValuesBegin, &clip.m_scalesBegin, &clip.m_offsetsBegin};
+    for (uint32_t i = 0; i < 3; ++i)
+        *floatTables[i] = I32(At(at, 0x70 + 4 * i));
+    clip.m_numBones = I32(At(at, 0x7C));
+    clip.m_numFloatSlots = I32(At(at, 0x80));
+    clip.m_numFrames = I32(At(at, 0x84));
+    clip.m_firstFloatScale = I32(At(at, 0x88));
+    if (!clip.isConsistent())
+        return;
+
+    const HkaSkeleton* skeleton = BuildSkeleton(Pointer(At(at, 0x8C)));
+    std::vector<hk::QsTransform> reference;
+    hk::anim::PredictiveCompressedAnimation::ReferencePose pose;
+    if (skeleton) {
+        for (int32_t i = 0; i < skeleton->referenceCount; ++i) {
+            const HkQsTransform& in = skeleton->referencePose[i];
+            hk::QsTransform t;
+            t.translation = {in.translation.x, in.translation.y, in.translation.z, 0.0f};
+            t.rotation.vec = {in.rotation.x, in.rotation.y, in.rotation.z, in.rotation.w};
+            t.scale = {in.scale.x, in.scale.y, in.scale.z, 0.0f};
+            reference.push_back(t);
+        }
+        pose = {reference.data(), skeleton->referenceFloats, int(reference.size()), skeleton->referenceFloatCount};
+    }
+
+    // The clip itself says how many bones and slots it has.
+    const int32_t transforms = clip.countAnimated(0, clip.m_numBones);
+    const int32_t slots = clip.countAnimated(clip.firstFloatSlotBit(), clip.m_numFloatSlots);
+    const int32_t frames = clip.m_numFrames;
+    animation.transformTrackCount = transforms;
+    animation.floatTrackCount = slots;
+    animation.frames.resize(size_t(frames) * size_t(transforms));
+    animation.floatFrames.resize(size_t(frames) * size_t(slots));
+    std::vector<hk::QsTransform> sampled(static_cast<size_t>(transforms));
+    for (int32_t f = 0; f < frames; ++f) {
+        const float time = frames > 1 ? animation.duration * float(f) / float(frames - 1) : 0.0f;
+        clip.sampleTracks(time, pose, sampled.data(),
+                          slots ? &animation.floatFrames[size_t(f) * size_t(slots)] : nullptr);
+        for (int32_t t = 0; t < transforms; ++t) {
+            const hk::QsTransform& in = sampled[size_t(t)];
             HkQsTransform& out = animation.frames[size_t(f) * size_t(transforms) + size_t(t)];
             out.translation = {in.translation.x, in.translation.y, in.translation.z, 0.0f};
             out.rotation = {in.rotation.vec.x, in.rotation.vec.y, in.rotation.vec.z, in.rotation.vec.w};

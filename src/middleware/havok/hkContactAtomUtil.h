@@ -5,12 +5,15 @@
 #include <cstdint>
 #include <vector>
 
+#include "middleware/havok/hkCollectors.h"
 #include "middleware/havok/hkConstraintAtoms.h"
+#include "middleware/havok/hkContactEvents.h"
 #include "middleware/havok/hkReferencedObject.h"
 
 namespace hk {
 
 class DynamicsContactMgr;
+struct ConstraintRuntimeInfo;
 
 // hkpSimpleContactConstraintDataInfo
 struct SimpleContactConstraintDataInfo {
@@ -43,6 +46,17 @@ struct SimpleContactConstraintAtom {
     std::uint8_t* properties(int index)
     {
         return contactPoint(numReservedContactPoints) + index * contactPointPropertiesStriding;
+    }
+    // The same, typed.
+    ContactPoint& point(int index) { return *reinterpret_cast<ContactPoint*>(contactPoint(index)); }
+    ContactPointProperties& pointProperties(int index)
+    {
+        return *reinterpret_cast<ContactPointProperties*>(properties(index));
+    }
+    // The point's extended user data: the words for body A, then those for body B.
+    std::uint32_t* extendedUserDatas(int index)
+    {
+        return reinterpret_cast<std::uint32_t*>(properties(index) + sizeof(ContactPointProperties));
     }
 
 private:
@@ -85,6 +99,12 @@ public:
     // the contact point and its properties, both of which may move with the next change.
     std::uint16_t allocateContactPoint(atoms::ConstraintInfo& infoInOut, std::uint8_t*& contactPointOut,
                                        std::uint8_t*& propertiesOut);
+
+    // Takes a contact point out of the constraint; its id becomes free. The points after it
+    // move up. `infoInOut` as above.
+    void freeContactPoint(std::uint16_t id, atoms::ConstraintInfo& infoInOut);
+    // Contact constraints keep nothing in the constraint's runtime.
+    void getRuntimeInfo(bool wantRuntime, ConstraintRuntimeInfo& out) const;
 
     std::uintptr_t m_userData = 0;                   // +0x08
     static constexpr std::uint16_t kFreeId = 0xFF;

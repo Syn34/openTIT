@@ -40,6 +40,13 @@ public:
     // allocator (the matching release is deleteWithTrivialDestructor / a deleting dtor,
     // which hand back m_memSizeAndFlags bytes).
     static void* allocate(std::size_t size);
+    // new and delete use the same heap, whichever way the object was made. A thread
+    // without a Havok memory router (none is installed before start-up) uses the host heap.
+    // NOTE: such an object has to go before the thread gets a router, and the other way round.
+    static void* operator new(std::size_t size) { return allocate(size); }
+    static void* operator new(std::size_t, void* place) { return place; }
+    static void operator delete(void* p, std::size_t size);
+    static void operator delete(void*, void*) {}
     // allocate + construct; records the allocation size in m_memSizeAndFlags afterwards
     // (the console's operator new stores it before the constructor runs).
     template <class T, class... Args>

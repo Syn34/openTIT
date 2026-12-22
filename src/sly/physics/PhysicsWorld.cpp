@@ -2,6 +2,13 @@
 #include "sly/physics/PhysicsWorld.h"
 #include "sly/physics/PhysicsConstraints.h"
 #include "sly/physics/PhysicsIslands.h"
+#include "middleware/havok/hkBodyMotion.h"
+#include "middleware/havok/hkRigidMotionUtil.h"
+#include "middleware/havok/hkSimpleConstraintUtil.h"
+#include "middleware/havok/hkSolverInfo.h"
+#include "middleware/havok/hkWorldCinfo.h"
+#include "middleware/havok/hkWorldComponents.h"
+#include "middleware/havok/hkWorldMemoryUtil.h"
 #include "middleware/havok/hkWorldQueries.h"
 #include "middleware/havok/hkEntityTargets.h"
 
@@ -31,33 +38,6 @@ ape::Vec3 Cross(const ape::Vec3& a, const ape::Vec3& b)
 {
     return V(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
 }
-ape::Vec3 Normalized(const ape::Vec3& v, const ape::Vec3& fallback)
-{
-    float len = std::sqrt(Dot(v, v));
-    return len > 1e-6f ? Scale(v, 1.0f / len) : fallback;
-}
-
-// Rotates the frame's axes by the rotation vector `w * dt` and keeps them orthonormal.
-void IntegrateRotation(ape::Matrix34& frame, const ape::Vec3& w, float dt)
-{
-    float angle = std::sqrt(Dot(w, w)) * dt;
-    if (angle < 1e-7f)
-        return;
-    ape::Vec3 axis = Normalized(w, V(0.0f, 1.0f, 0.0f));
-    float c = std::cos(angle), s = std::sin(angle);
-    auto rotate = [&](const ape::Vec3& v) {
-        // Rodrigues' formula.
-        return VAdd(VAdd(Scale(v, c), Scale(Cross(axis, v), s)), Scale(axis, Dot(axis, v) * (1.0f - c)));
-    };
-    ape::Vec3 x = rotate(frame.xAxis), y = rotate(frame.yAxis);
-    x = Normalized(x, V(1.0f, 0.0f, 0.0f));
-    ape::Vec3 z = Normalized(Cross(x, y), V(0.0f, 0.0f, 1.0f));
-    y = Cross(z, x);
-    frame.xAxis = x;
-    frame.yAxis = y;
-    frame.zAxis = z;
-}
-
 World* g_world = nullptr;
 
 // Bodies slower than this for kSleepDelay seconds stop being simulated until woken.
@@ -298,25 +278,35 @@ void Body::ApplyAngularImpulse(const ape::Vec3& impulse)
     Activate();
 }
 
+// Velocities that stay the same are not set again, so that a body kept in place can sleep.
+// @func 0x009DD41C hkpKeyFrameUtility::applyHardKeyFrame
 void Body::ApplyHardKeyFrame(const ape::Vec3& position, const ape::Vec4& rotation, float invDt)
 {
-    m_linearVelocity = Scale(VSub(position, CenterOfMass()), invDt);
-
-    // Angular velocity: the rotation from the current orientation to the
-    // target, as an axis-angle vector per 1/invDt seconds.
+    constexpr float kSmallestChange = 1e-05f;
+    const auto differs = [](const ape::Vec3& a, const ape::Vec3& b) {
+        const ape::Vec3 d = VSub(a, b);
+        return std::max({std::fabs(d.x), std::fabs(d.y), std::fabs(d.z)}) > kSmallestChange;
+    };
     ape::Matrix34 target;
     ape::Matrix34FromQuat(target, rotation, position);
-    // Relative rotation R = current^T * target, axis from its skew part.
-    ape::Vec3 axis = V(0.0f, 0.0f, 0.0f);
-    const ape::Vec3* cur[3] = { &m_transform.xAxis, &m_transform.yAxis, &m_transform.zAxis };
-    const ape::Vec3* tgt[3] = { &target.xAxis, &target.yAxis, &target.zAxis };
-    for (int i = 0; i < 3; ++i)
-        axis = VAdd(axis, Cross(*cur[i], *tgt[i]));
-    float sinTimes2 = std::sqrt(Dot(axis, axis));
-    float trace = Dot(*cur[0], *tgt[0]) + Dot(*cur[1], *tgt[1]) + Dot(*cur[2], *tgt[2]);
-    float angle = std::atan2(sinTimes2, trace - 1.0f);
-    m_angularVelocity = sinTimes2 > 1e-6f ? Scale(axis, angle * invDt / sinTimes2) : V(0.0f, 0.0f, 0.0f);
-    Activate();
+    const ape::Vec3 linear = Scale(VSub(TransformPoint(target, LocalCenterOfMass()), CenterOfMass()), invDt);
+    if (differs(linear, m_linearVelocity))
+        SetLinearVelocity(linear);
+
+    // The turn from where the body is, the short way round.
+    const hk::Motion::Vec4 now = hk::motionOf(*this).m_motionState.rotation1_70;
+    const ape::Vec3 from = V(now.x, now.y, now.z);
+    const ape::Vec3 to = V(rotation.x, rotation.y, rotation.z);
+    const float cosHalf = rotation.w * now.w + Dot(to, from);
+    const ape::Vec3 axis = VAdd(VSub(Scale(to, now.w), Scale(from, rotation.w)), Cross(from, to));
+    const float sinHalf = std::sqrt(Dot(axis, axis));
+    ape::Vec3 angular = V(0.0f, 0.0f, 0.0f);
+    if (sinHalf > 1.0e-7f) {
+        const float angle = 2.0f * std::atan2(sinHalf, std::fabs(cosHalf));
+        angular = Scale(axis, (cosHalf < 0.0f ? -angle : angle) * invDt / sinHalf);
+    }
+    if (differs(angular, m_angularVelocity))
+        SetAngularVelocity(angular);
 }
 
 ape::Vec3 Body::LocalCenterOfMass() const
@@ -613,7 +603,7 @@ int Phantom::LinearCastOverlaps(const WorldObject& object, const ape::Matrix34& 
 }
 
 // @func 0x0092AA90 hkpSimpleShapePhantom::getPenetrations
-// @func 0x009267C0 hkpCachingShapePhantom::getPenetrations
+// @func 0x00926644 hkpCachingShapePhantom::getPenetrations
 void Phantom::GetPenetrations(const std::function<bool(WorldObject& other)>& onPenetration) const
 {
     for (WorldObject* other : m_overlaps) {
@@ -797,8 +787,23 @@ void Phantom::UpdateOverlaps(World& world)
 // World
 // ===========================================================================
 
-World::World()
+World::World() : World([] {
+    hk::WorldCinfo info;
+    info.m_gravity.y = -9.81f;
+    return info;
+}())
 {
+}
+
+// NOTE: the console's constructor (0x00933DF8) also builds the broad phase, the dispatcher and
+// the simulation; here the world does that work itself. The cinfo's filters stay with the
+// description: the port's world filters by its layer table and pair filter.
+World::World(const hk::WorldCinfo& info)
+    : m_cinfo(std::make_unique<hk::WorldCinfo>(info)),
+      m_solverInfo(std::make_unique<hk::SolverInfo>(info)),
+      m_gravity(info.m_gravity.y)
+{
+    m_cinfo->addReferencesToMembers();
     for (uint32_t& mask : m_layerMask)
         mask = 0xFFFFFFFFu;
 }
@@ -817,6 +822,17 @@ World::~World()
         Remove(m_bodies.back());
     for (Body* body : m_namedBodies)
         body->RemoveReference();
+    for (PendingBodyOperation& operation : m_pendingBodyOperations)
+        operation.body->RemoveReference();
+    m_cinfo->releaseReferencedMembers();
+}
+
+std::vector<std::pair<const Body*, const Body*>> World::IslandEdges() const
+{
+    std::vector<IslandEdge> edges(m_touching.begin(), m_touching.end());
+    for (const Constraint* constraint : m_constraints)
+        edges.emplace_back(constraint->BodyA(), constraint->BodyB());
+    return edges;
 }
 
 void World::Add(WorldObject* object)
@@ -994,32 +1010,35 @@ bool World::ResolveContact(Body& a, Body& b, std::vector<std::pair<const Body*, 
     const float invSum = invA + invB;
     if (invSum <= 0.0f)
         return true;
+
+    // NOTE: the port knows only one, roughly placed point per pair, which says nothing about
+    // where the bodies really press on each other; so its response does not turn them (their
+    // inverse inertia is left at zero).
+    namespace sc = hk::simple_constraint;
+    const auto toHk = [](const ape::Vec3& v) { return hk::Vector4{v.x, v.y, v.z, 0.0f}; };
+    const auto toApe = [](const hk::Vector4& v) { return V(v.x, v.y, v.z); };
+    sc::BodyInput inputA{}, inputB{};
+    inputA.invMasses.w = invA;
+    inputB.invMasses.w = invB;
     for (const SolverPoint& p : contact.points) {
         // Push the dynamic side(s) apart in proportion to their inverse masses.
         const float pointDepth = std::max(-p.distance, 0.0f);
         a.m_transform.translation = VAdd(a.m_transform.translation, Scale(p.normal, pointDepth * invA / invSum));
         b.m_transform.translation = VSub(b.m_transform.translation, Scale(p.normal, pointDepth * invB / invSum));
 
-        const ape::Vec3 relative = VSub(a.m_linearVelocity, b.m_linearVelocity);
-        const float approach = Dot(relative, p.normal);
-        if (approach >= 0.0f)
+        sc::CollideParams params;
+        params.restitution = event.restitution >= 0.0f ? event.restitution : std::max(a.m_restitution, b.m_restitution);
+        params.friction = event.friction >= 0.0f
+                              ? event.friction
+                              : std::sqrt(std::max(a.m_friction, 0.0f) * std::max(b.m_friction, 0.0f));
+        sc::Info info;
+        sc::initInfo(inputA, inputB, sc::contactFrame(toHk(p.normal)), info);
+        sc::BodyVelocity velocityA{toHk(a.m_linearVelocity), toHk(a.m_angularVelocity)};
+        sc::BodyVelocity velocityB{toHk(b.m_linearVelocity), toHk(b.m_angularVelocity)};
+        if (sc::collide(info, params, velocityA, velocityB) == 0.0f)
             continue;   // already separating
-        float restitution = event.restitution >= 0.0f ? event.restitution : std::max(a.m_restitution, b.m_restitution);
-        float impulse = -(1.0f + restitution) * approach / invSum;
-        ape::Vec3 normalImpulse = Scale(p.normal, impulse);
-        // Coulomb friction on the tangential part, limited by the normal impulse.
-        ape::Vec3 tangent = VSub(relative, Scale(p.normal, approach));
-        float tangentSpeed = std::sqrt(Dot(tangent, tangent));
-        ape::Vec3 frictionImpulse = V(0.0f, 0.0f, 0.0f);
-        if (tangentSpeed > 1e-6f) {
-            float friction = event.friction >= 0.0f ? event.friction
-                                                    : std::sqrt(std::max(a.m_friction, 0.0f) * std::max(b.m_friction, 0.0f));
-            float magnitude = std::min(friction * impulse, tangentSpeed / invSum);
-            frictionImpulse = Scale(tangent, -magnitude / tangentSpeed);
-        }
-        ape::Vec3 total = VAdd(normalImpulse, frictionImpulse);
-        a.m_linearVelocity = VAdd(a.m_linearVelocity, Scale(total, invA));
-        b.m_linearVelocity = VSub(b.m_linearVelocity, Scale(total, invB));
+        a.m_linearVelocity = toApe(velocityA.linear);
+        b.m_linearVelocity = toApe(velocityB.linear);
         a.Activate();
         b.Activate();
     }
@@ -1053,6 +1072,10 @@ void World::Step(float dt)
 {
     if (dt <= 0.0f)
         return;
+    if (m_memoryWatchDog) {
+        hk::WorldMemoryUtil::checkHeapBeforeStep(*this, *m_memoryWatchDog);
+        hk::WorldMemoryUtil::watchSolverMemory(*this, *m_memoryWatchDog);
+    }
     m_stepping = true;
 
     ApplyActions(dt);
@@ -1060,25 +1083,16 @@ void World::Step(float dt)
     // Integration touches only the body itself, so with a level's physics job queue the
     // bodies are integrated in parallel chunks (the console runs its integrate jobs on
     // the SPUs the same way); contacts and callbacks below stay on this thread.
-    auto integrate = [this, dt](Body* body) {
+    const hk::StepInfo stepInfo{m_currentTime, m_currentTime + dt, dt, 1.0f / dt};
+    const hk::Vector4 gravityStep{0.0f, m_gravity * dt, 0.0f, 0.0f};
+    auto integrate = [&](Body* body) {
         if (body->IsStatic() || !body->m_active)
             return;
-        if (body->IsDynamic()) {
-            body->m_linearVelocity.y += m_gravity * body->m_gravityFactor * dt;
-            body->m_linearVelocity = Scale(body->m_linearVelocity, 1.0f / (1.0f + dt * body->m_linearDamping));
-            body->m_angularVelocity =
-                Scale(body->m_angularVelocity, 1.0f / (1.0f + dt * body->m_angularDamping));
-        }
-        auto clampSpeed = [](ape::Vec3& v, float limit) {
-            const float speedSq = Dot(v, v);
-            if (speedSq > limit * limit)
-                v = Scale(v, limit / std::sqrt(speedSq));
-        };
-        clampSpeed(body->m_linearVelocity, body->m_maxLinearVelocity);
-        clampSpeed(body->m_angularVelocity, body->m_maxAngularVelocity);
-        body->m_transform.translation = VAdd(body->m_transform.translation, Scale(body->m_linearVelocity, dt));
-        body->m_transform.translation.pad = 0.0f;
-        IntegrateRotation(body->m_transform, body->m_angularVelocity, dt);
+        hk::Motion motion = hk::motionOf(*body);
+        hk::Motion* const motions[1] = {&motion};
+        hk::RigidMotionUtil::applyForcesAndStep(*m_solverInfo, stepInfo, gravityStep, motions, 1);
+        hk::copyPoseTo(motion, *body);
+        hk::copyVelocitiesTo(motion, *body);
     };
     constexpr size_t kMinBodiesPerJob = 32;
     sly::PhysicsJobQueue* jobs = sly::GetPhysicsJobQueue();
@@ -1155,11 +1169,8 @@ void World::Step(float dt)
             body->m_sleepTime = 0.0f;
     }
     {
-        std::vector<IslandEdge> edges(m_touching.begin(), m_touching.end());
-        for (const Constraint* constraint : m_constraints)
-            edges.emplace_back(constraint->BodyA(), constraint->BodyB());
         IslandManager& islands = IslandsOf(*this);
-        islands.Update(m_bodies, edges);
+        islands.Update(m_bodies, IslandEdges());
         for (const auto& island : islands.Islands()) {
             bool anyAwake = false;
             bool allRested = true;
@@ -1236,21 +1247,31 @@ void World::ExecutePendingOperations()
     m_executingPending = false;
 }
 
-void World::QueueBodyOperation(std::function<void()> operation)
+void World::QueueBodyOperation(Body* body, int priority, std::function<void(Body& body)> operation)
 {
-    m_pendingBodyOperations.push_back(std::move(operation));
+    body->AddReference();
+    m_pendingBodyOperations.push_back({body, priority, std::move(operation)});
 }
 
-// The queue is taken over before it runs, so operations queued by the
-// operations themselves wait for the next pass.
+// Operations that the operations queue themselves run in the next round.
 // @func 0x0092D718 hkpWorld::internal_executePendingBodyOperations
+// @func 0x00968990 hkpWorldOperationQueue::executeAllPendingBodyOperations
+// @func 0x00968218 hkAlgorithm::quickSortRecursive<hkpBodyOperationEntry>
 void World::ExecutePendingBodyOperations()
 {
     std::lock_guard<std::recursive_mutex> guard(m_worldLock);
-    std::vector<std::function<void()>> operations;
-    operations.swap(m_pendingBodyOperations);
-    for (auto& op : operations)
-        op();
+    while (!m_pendingBodyOperations.empty()) {
+        std::vector<PendingBodyOperation> operations;
+        operations.swap(m_pendingBodyOperations);
+        std::stable_sort(operations.begin(), operations.end(),
+                         [](const PendingBodyOperation& a, const PendingBodyOperation& b) {
+                             return a.body->uid != b.body->uid ? a.body->uid < b.body->uid : a.priority > b.priority;
+                         });
+        for (PendingBodyOperation& operation : operations)
+            operation.run(*operation.body);
+        for (PendingBodyOperation& operation : operations)
+            operation.body->RemoveReference();
+    }
 }
 
 // @func 0x0092D5A8 hkpWorld::lock

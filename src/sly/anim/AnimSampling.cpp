@@ -3,6 +3,7 @@
 
 #include "middleware/havok/hkAnimationSampling.h"
 #include "sly/anim/AnimIk.h"
+#include "sly/anim/AnimQuantizedBlend.h"
 
 #include <algorithm>
 #include <cmath>
@@ -471,18 +472,29 @@ void Combine(const HkaAnimatedSkeleton& skeleton, HkQsTransform* pose, int32_t n
 
 } // namespace
 
-// NOTE: when every control plays a quantized clip the console hands the whole job to its
-// SPU-style sample-and-blend pipeline; the result is the same.
+// Skeletons playing only quantized clips go through the sample-and-blend job instead.
 // @func 0x00A45C30 hkaAnimatedSkeleton::sampleAndCombinePartialAnimations
 void SampleAndCombinePartialAnimations(const HkaAnimatedSkeleton& skeleton, HkQsTransform* poseLocal,
                                        int32_t numTransforms, float* floats, int32_t numFloats)
 {
-    Combine(skeleton, poseLocal, numTransforms, floats, numFloats, false);
+    if (!CanUseQuantizedBlendJob(skeleton)) {
+        Combine(skeleton, poseLocal, numTransforms, floats, numFloats, false);
+        return;
+    }
+    std::vector<HkQsTransform> pose(size_t(std::max(skeleton.skeleton->boneCount, 0)));
+    std::vector<float> slots(size_t(std::max(skeleton.skeleton->floatSlotCount, 0)));
+    RunQuantizedBlendJob(BuildQuantizedBlendJob(skeleton, pose.data(), slots.data()));
+    std::copy_n(pose.data(), std::clamp(numTransforms, 0, int32_t(pose.size())), poseLocal);
+    std::copy_n(slots.data(), std::clamp(numFloats, 0, int32_t(slots.size())), floats);
 }
 
 // @func 0x00A46C28 hkaAnimatedSkeleton::sampleAndCombineAnimations
 void SampleAndCombineAnimations(const HkaAnimatedSkeleton& skeleton, HkQsTransform* poseLocal, float* floats)
 {
+    if (CanUseQuantizedBlendJob(skeleton)) {
+        RunQuantizedBlendJob(BuildQuantizedBlendJob(skeleton, poseLocal, floats));
+        return;
+    }
     Combine(skeleton, poseLocal, skeleton.skeleton->boneCount, floats, floats ? skeleton.skeleton->floatSlotCount : 0,
             true);
 }

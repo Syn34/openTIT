@@ -6,9 +6,9 @@
 // cellGcmGetTimeStamp, cellGcmGetReport, the control register's reference
 // value, ...).
 //
-// The only backend in the tree is NullDevice (NullDevice.h), which validates
-// and accounts for the commands without drawing anything. A D3D, GL or Vulkan
-// backend implements the same interface.
+// Two backends implement it: gl::GlDevice (gl/GlDevice.h) draws with OpenGL
+// 3.3 into the game window, NullDevice (NullDevice.h) validates and accounts
+// for the commands without drawing anything (headless runs).
 #pragma once
 
 #include "agl/gpu/CommandList.h"

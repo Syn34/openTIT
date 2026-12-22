@@ -249,8 +249,9 @@ struct HkCcdIkSolver {
 };
 
 // Inlined Havok math of the pose builder:
-// hkQuaternion normalize keeping w >= 0 (0x0076F618).
-ape::Vec4 HkQuatNormalizePositiveW(const ape::Vec4& q);
+// hkQuaternion::getAxis (0x0076F618): the unit rotation axis for the turn of at most half a
+// circle (w is scaled along and has no meaning).
+ape::Vec4 HkQuatAxis(const ape::Vec4& q);
 // hkQsTransform::blendAddMul (0x0076F6B8): sum += t * weight, the rotation
 // flipped onto the sum's hemisphere first.
 void HkQsBlendAddMul(HkQsTransform& sum, const HkQsTransform& t, float weight);

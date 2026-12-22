@@ -71,9 +71,42 @@ public:
     const SkeletonTrackCounts* m_skeleton = nullptr;   // +0x38
 };
 
-// hkaPredictiveCompressedAnimation, as far as loading goes.
+// hkaPredictiveCompressedAnimation. Every scalar of the pose (12 per bone: translation,
+// rotation, scale, 4 each) and every float slot is absent (reference value), static (one
+// value) or dynamic. Dynamic scalars go in groups of 16 ("channels"), frames in blocks of
+// 15 plus the first frame of the next one; a group's 16 x 16 samples are stored as third
+// differences, with as few bits as they need.
+//
+// m_intData holds, one after the other, tables of 16-bit values, m_floatData three tables
+// of floats; the m_...Begin members tell where each starts.
 class PredictiveCompressedAnimation {
 public:
+    PredictiveCompressedAnimation() = default;
+
+    // What scalars that the clip does not have come from; either may be null.
+    struct ReferencePose {
+        const QsTransform* transforms = nullptr;
+        const float* floats = nullptr;
+        int numTransforms = 0;
+        int numFloats = 0;
+    };
+    // The pose at `time`: the bones the clip has, in order and without gaps, then the same
+    // for its float slots.
+    void sampleTracks(float time, const ReferencePose& reference, QsTransform* transformsOut,
+                      float* floatsOut) const;
+
+    // How many of `count` bones or slots the clip has, from a bit of m_animatedBitsBegin on.
+    int countAnimated(int firstBit, int count) const;
+    int firstFloatSlotBit() const { return (m_numBones + 15) / 16 * 16; }
+    // Whether every table lies within the data (to be checked for clips from files).
+    bool isConsistent() const;
+
+    static constexpr int kChannels = 16;
+    // One frame (0..15) of a group of 16 channels, and the frame after it when `next` is
+    // given. Returns where the following group starts, or null when `end` cuts the data off.
+    static const std::uint8_t* unpackGroup(const std::uint8_t* data, const std::uint8_t* end, int frame,
+                                           std::int16_t values[kChannels], std::int16_t* next);
+
     int getMaxDecompressionTempBytes() const;
     // Loaded from a packfile: recompute the largest compressed frame.
     PredictiveCompressedAnimation(bool finishing);
@@ -86,21 +119,39 @@ public:
     static constexpr std::uint32_t kObjectSize = 0x94;
 
     const std::uint8_t* m_compressedData = nullptr;    // +0x28
+    std::uint32_t m_compressedDataSize = 0;            // +0x2C
     const std::uint16_t* m_intData = nullptr;          // +0x34
     int m_intDataSize = 0;                             // +0x38
     int m_frameOffsetsBegin = 0;                       // +0x40: block end offsets in m_intData (32-bit, two halves)
-    int m_frameOffsetsEnd = 0;                         // +0x44
+    int m_frameOffsetsEnd = 0;                         // +0x44; the next table: where in each block the float slots' groups start
+    int m_animatedBitsBegin = 0;                       // +0x48: a bit per bone, then per float slot (16 per value)
+    int m_scaleMasksBegin = 0;                         // +0x4C: per group, which channels have a scale and offset
+    int m_dynamicBoneBegin = 0;                        // +0x50: pose scalar of each dynamic channel
+    int m_dynamicFloatBegin = 0;                       // +0x54: float slot of each
+    int m_staticBoneBegin = 0;                         // +0x58: pose scalar of each static value
+    int m_staticFloatBegin = 0;                        // +0x5C: float slot of each
+    int m_renormalizeBegin = 0;                        // +0x60: bones with an animated rotation; the table is
+                                                       //        followed by 8 values of padding
+    static constexpr int kIntPadding = 8;
     const float* m_floatData = nullptr;                // +0x64
     int m_floatDataSize = 0;                           // +0x68
+    int m_staticValuesBegin = 0;                       // +0x70
+    int m_scalesBegin = 0;                             // +0x74
+    int m_offsetsBegin = 0;                            // +0x78
+    int m_numBones = 0;                                // +0x7C
+    int m_numFloatSlots = 0;                           // +0x80
+    int m_numFrames = 0;                               // +0x84
+    int m_firstFloatScale = 0;                         // +0x88: scale of the group the float slots start in
+    float m_duration = 0.0f;                           // +0x0C
     int m_maxCompressedBytesPerFrame = 0;              // +0x90
     const SkeletonTrackCounts* m_skeleton = nullptr;   // +0x8C
 
 private:
     std::uint32_t blockEnd(int block) const
     {
-        const std::uint16_t* offsets = m_intData + m_frameOffsetsBegin + 2 * block;
-        return offsets[0] | (std::uint32_t(offsets[1]) << 16);
+        return wide(m_frameOffsetsBegin + 2 * block);
     }
+    std::uint32_t wide(int at) const { return m_intData[at] | (std::uint32_t(m_intData[at + 1]) << 16); }
 };
 
 // hkaSplineCompressedAnimation: frames are grouped in blocks; inside a block every

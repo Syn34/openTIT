@@ -2,6 +2,8 @@
 // hkCharacterControllers.h.
 #include "middleware/havok/hkCharacterControllers.h"
 
+#include "middleware/havok/hkEntityCallbackUtil.h"
+
 #include <algorithm>
 #include <vector>
 #include "middleware/havok/hkWorldListeners.h"
@@ -107,6 +109,38 @@ void TriggerVolume::collisionRemovedCallbackFromBase(ContactListener* base, cons
 void TriggerVolume::contactPointCallbackFromBase(ContactListener* base, const ContactPointEvent& event)
 {
     static_cast<TriggerVolume*>(base)->contactPointCallback(event);
+}
+
+// Entity events name the callback target; the port's work goes by the body behind it.
+void TriggerVolume::entityAddedCallback(EntityCallbackTarget* entity)
+{
+    if (entity->m_body)
+        entityAddedCallback(entity->m_body);
+}
+void TriggerVolume::entityRemovedCallback(EntityCallbackTarget* entity)
+{
+    if (entity->m_body)
+        entityRemovedCallback(entity->m_body);
+}
+void TriggerVolume::entityDeletedCallback(EntityCallbackTarget* entity)
+{
+    if (entity->m_body)
+        entityDeletedCallback(entity->m_body);
+}
+void CharacterProxy::entityRemovedCallback(EntityCallbackTarget* entity)
+{
+    if (entity->m_body)
+        onEntityRemoved(entity->m_body);
+}
+void CharacterRigidBody::entityAddedCallback(EntityCallbackTarget* entity)
+{
+    if (entity->m_body)
+        entityAddedCallback(entity->m_body);
+}
+void CharacterRigidBody::entityRemovedCallback(EntityCallbackTarget* entity)
+{
+    if (entity->m_body)
+        entityRemovedCallback(entity->m_body);
 }
 
 // @func 0x009D9174 hkpTriggerVolume::entityAddedCallback
@@ -788,10 +822,10 @@ const ape::Vec3& CharacterRigidBody::getLinearVelocity() const { return m_charac
 const ape::Vec3& CharacterRigidBody::getAngularVelocity() const { return m_character->AngularVelocity(); }
 
 // @func 0x009D1980 hkpCharacterRigidBody::postSimulationCallback
-void CharacterRigidBody::postSimulationCallback(void* world) { m_listener->characterCallback(world, this); }
+void CharacterRigidBody::postSimulationCallback(sly::physics::World* world) { m_listener->characterCallback(world, this); }
 
 // @func 0x009D1978 hkpCharacterRigidBody::postSimulationCallback (thunk via world post-simulation listener)
-void CharacterRigidBody::postSimulationCallbackFromBase(WorldPostSimulationListener* base, void* world)
+void CharacterRigidBody::postSimulationCallbackFromBase(WorldPostSimulationListener* base, sly::physics::World* world)
 {
     static_cast<CharacterRigidBody*>(base)->postSimulationCallback(world);
 }
@@ -991,8 +1025,8 @@ void CharacterRigidBody::getGround(const Array<SupportInfo>& supportInfo, bool u
     const float lengthSq = normal.lengthSquared3();
     normal = lengthSq > 0.0f ? normal * (1.0f / std::sqrt(lengthSq)) : Vector4{};
     const float share = 1.0f / float(count);
-    ground.surfaceNormal = rbVec3(normal);
-    ground.surfaceVelocity = rbVec3(velocity * share);
+    ground.surfaceNormal = normal;
+    ground.surfaceVelocity = velocity * share;
     distance *= share;
     // A dynamic ground may move under the character: claim a small fixed gap.
     ground.surfaceDistanceExcess = ground.surfaceIsDynamic ? 0.01f : distance - m_hardSupportDistance;
@@ -1021,7 +1055,7 @@ float characterSign(int self) { return self == 0 ? 1.0f : -1.0f; }
 // NOTE: on the console this also walks the body's collision entries and calls
 // processActualPoints for each contact manager; the port does that from the world's
 // contact solver hook, during the solve, so only the vertical-point discard is left.
-void CharacterRigidBodyListener::characterCallback(void* /*world*/, CharacterRigidBody* character)
+void CharacterRigidBodyListener::characterCallback(sly::physics::World* /*world*/, CharacterRigidBody* character)
 {
     character->verticalContactPoints().clearAndDeallocate();
 }

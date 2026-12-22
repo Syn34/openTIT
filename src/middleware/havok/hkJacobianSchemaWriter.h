@@ -2,11 +2,8 @@
 // into a stream of solver records ("schemas") that the SPU solver walks. This is a PC
 // rewrite of the record builders as a stand-alone, typed stream.
 //
-// NOTE: nothing in the port consumes the stream yet. The PC solver
-// (sly/physics/PhysicsConstraints) is a direct sequential-impulse solver that builds its
-// own per-constraint rows; this builder exists so constraint setup code ported from the
-// console has its counterpart and can be switched over later. The console stores each
-// record's type in the low byte of its first float; here it is an explicit header.
+// hkSolver.h reads the stream. The console stores each record's type in the low byte of its
+// first float; here it is an explicit header.
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -17,14 +14,17 @@
 
 namespace hk {
 class ConstraintMotor;
+struct SimpleContactConstraintDataInfo;
 }
 
 namespace hk::solver {
 
 // The part of an hkpMotion the jacobian builders read.
 struct SchemaMotion {
+    Vector4 linearVelocity;      // +0x10
+    Vector4 angularVelocity;     // +0x20 in the body's own inertia frame
     Vector4 invInertiaAndMass;   // +0x30 xyz: local inverse inertia, w: inverse mass
-    Matrix3 rotation;            // +0x40 columns
+    Matrix3 rotation;            // +0x40 columns: world directions to the inertia frame
     Vector4 centerOfMass;        // +0x70 world space
 };
 
@@ -36,9 +36,19 @@ struct SchemaBuildInfo {
     float frameDeltaTime = 0.0f;     // +0x30 the whole step
     float frameInvDeltaTime = 0.0f;  // +0x40
     float rhsFactor = 0.0f;          // +0x80 tau / dt: position error -> velocity
+    float maxFrictionFactor = 0.0f;  // +0x60 contact impulse and friction -> friction impulse limit
     float virtMassFactor = 1.0f;     // +0x90 softening of the effective mass
+    float frictionRhsFactor = 0.0f;  // +0xA0 the same for contact friction
     const SchemaMotion* bodyA = nullptr;   // +0xB0
     const SchemaMotion* bodyB = nullptr;   // +0xC0
+    const Transform* transformA = nullptr; // +0xD0 body to world
+    const Transform* transformB = nullptr; // +0xE0
+    float tau = 0.0f;                // +0xF0 the solver's own stiffness ...
+    float damping = 0.0f;            // +0x100 ... and damping
+    // Ball sockets torn further apart than this (squared) are put on the list, when there is one.
+    float maxConstraintErrorSquared = 0.0f;            // +0x110
+    std::vector<const void*>* violatedConstraints = nullptr;   // +0x130
+    static constexpr std::size_t kMaxViolatedConstraints = 128;
     const void* constraintInstance = nullptr;   // +0x120
     std::uint16_t bodyAOffset = 0;        // +0x140 the bodies' slots in the solver's body array
     std::uint16_t bodyBOffset = 0;        // +0x150
@@ -46,6 +56,20 @@ struct SchemaBuildInfo {
 
 enum class SchemaType : std::uint8_t {
     Header = 1,             // starts each constraint's records, 0x10
+    Skip = 3,               // nothing to solve; steps over the results of a switched-off atom, 0x10
+    LinearLimited1D = 6,    // linear row with a max impulse in place of its diagonal, 0x30
+    Pulley = 11,            // one row over a rope between the bodies, 0x40
+    StabilizedBallSocket = 16,   // a ball socket whose rows the solver builds itself, 0x40
+    // Contacts. The odd one of each pair of types ends a group of eight points.
+    Contact = 0x12,                  // 0x30
+    ContactEndOfGroup = 0x13,
+    ContactMaxImpulse = 0x14,        // max impulse in place of the diagonal, 0x30
+    ContactMaxImpulseEndOfGroup = 0x15,
+    ContactPair = 0x16,              // two points solved together, 0x70
+    ContactPairEndOfGroup = 0x17,
+    Friction2D = 0x18,               // both friction directions at the contact centre, 0x70
+    Friction3D = 0x19,               // ... and turning about the normal, 0x90
+    RollingFriction2D = 0x1A,        // 0x50
     Linear1D = 5,           // one linear row (hkp1Lin2AngJacobian), 0x30
     LinearLimit1D = 8,      // linear row with a min/max position limit, 0x40
     LinearFriction1D = 9,   // linear row with a target speed and a max impulse, 0x40
@@ -55,9 +79,12 @@ enum class SchemaType : std::uint8_t {
     AngularLimit1D = 13,    // angular row with a min/max angle limit, 0x30
     AngularFriction1D = 14, // angular row with a max impulse and the row's index, 0x30
     AngularMotor1D = 15,    // angular row driven by a motor, 0x40
-    VectorPair = 0x1B,      // NOTE: role inferred: two vectors handed to the solver, 0x20
-    VectorAndIndex = 0x1C,  // NOTE: role inferred: a vector and an index, 0x20
-    MatrixPair = 0x1D,      // NOTE: role inferred: two 3x3 frames (one per body), 0x60
+    VectorPair = 0x1B,      // the bodies' inverse inertia and mass from here on, 0x20
+    VectorAndIndex = 0x1C,  // a velocity added to one of the bodies, 0x20
+    StiffSpringChain = 0x1F,
+    BallSocketChain = 0x20,
+    PoweredChain = 0x21,
+    MatrixPair = 0x1D,      // per body: angular velocity to a change of linear velocity, 0x60
 };
 
 // hkp1Lin2AngJacobian: direction (rhs in w), body A's angular part (inverse effective
@@ -89,6 +116,70 @@ struct LinearFrictionRecord {
     float maxImpulse = 0.0f;
 };
 
+// Two contact points that are solved together.
+struct ContactPairRecord {
+    LinearJacobian first;
+    LinearJacobian second;    // the diagonals of both hold the inverted 2x2 effective mass
+    float offDiagonal = 0.0f;
+};
+
+struct SkipRecord {
+    std::uint8_t numResults = 1;
+};
+struct PulleyRecord {
+    Vector4 linearA;    // w: rhs
+    Vector4 linearB;    // scaled by the leverage
+    Vector4 angularA;   // w: inverse effective mass
+    Vector4 angularB;
+};
+struct StabilizedBallSocketRecord {
+    Vector4 maxImpulseSquared;   // in every lane
+    Vector4 armA;                // unit lever arm in A's inertia frame, w: its length
+    Vector4 armB;
+    float rhsFactor = 0.0f;
+    float stabilizationLimit = 0.0f;
+    float weightedArmA = 0.0f;   // the lengths, shortened for bodies that would spin too easily
+    float weightedArmB = 0.0f;
+};
+struct Friction2DRecord {
+    LinearJacobian first;
+    LinearJacobian second;
+    float offDiagonal = 0.0f;
+    float maxImpulse = 0.0f;
+    SimpleContactConstraintDataInfo* info = nullptr;
+};
+struct Friction3DRecord {
+    LinearJacobian first;
+    LinearJacobian second;
+    AngularJacobian aboutNormal;   // angularB.w: rhs
+    float offDiagonal = 0.0f;
+    float maxImpulse = 0.0f;
+    float contactRadius = 0.0f;
+    SimpleContactConstraintDataInfo* info = nullptr;
+};
+struct RollingFrictionRecord {
+    AngularJacobian first;
+    AngularJacobian second;
+    float maxImpulse = 0.0f;
+    SimpleContactConstraintDataInfo* info = nullptr;
+    std::uint16_t rollingFrictionMultiplier = 0;   // hkHalf
+};
+struct VectorPairRecord {
+    Vector4 a, b;
+};
+struct VectorAndIndexRecord {
+    Vector4 v;
+    std::int32_t index = 0;   // 0: the first body, 1: the second
+};
+struct MatrixPairRecord {
+    Matrix3 a, b;
+};
+// A chain's links are solved together; its matrices live outside the stream (hkConstraintChains.h).
+template <class Chain>
+struct ChainRecord {
+    Chain* chain = nullptr;
+};
+
 class SchemaStream {
 public:
     // The records written so far, each a SchemaType byte padded to 16 bytes and the
@@ -100,6 +191,27 @@ public:
         m_bytes.clear();
         m_numRecords = 0;
     }
+
+    // Walks the records: type() of the current one, then take() its body.
+    class Reader {
+    public:
+        explicit Reader(const SchemaStream& stream) : m_bytes(stream.m_bytes) {}
+        bool atEnd() const { return m_at >= m_bytes.size(); }
+        SchemaType type() const { return SchemaType(m_bytes[m_at]); }
+        // The body of the current record; moves on to the next one.
+        template <class Record>
+        Record take()
+        {
+            Record record;
+            std::memcpy(&record, m_bytes.data() + m_at + kHeaderSize, sizeof(Record));
+            m_at += kHeaderSize + sizeof(Record);
+            return record;
+        }
+
+    private:
+        const std::vector<std::uint8_t>& m_bytes;
+        std::size_t m_at = 0;
+    };
 
     template <class Record>
     void append(SchemaType type, const Record& record)
@@ -116,6 +228,11 @@ private:
     std::vector<std::uint8_t> m_bytes;
     std::size_t m_numRecords = 0;
 };
+
+// The row for a velocity along `direction` between a point of A at `pivotA` and one of B at
+// `pivotB`; the rhs is left zero. Returns the inverse of the effective mass.
+float buildLinearJacobianAtPivots(const Vector4& pivotA, const Vector4& pivotB, const Vector4& direction,
+                                  const SchemaBuildInfo& info, float virtMassFactor, LinearJacobian& jacobian);
 
 // Fills `jacobian` for a linear row along `direction` acting at `pivot` (both bodies'
 // lever arms taken from it), with `rhs` as the velocity target.
@@ -153,7 +270,7 @@ struct LinearSoftRecord {
 };
 void writeLinearSoftSchema(const LinearSoftParams& params, const SchemaBuildInfo& info, SchemaStream& stream);
 
-// The angle by which B's plane axis is turned about the common twist axis against A's, for a
+// The angle by which A's plane axis is turned about the common twist axis against B's, for a
 // joint whose twist axes nearly line up. The twist axis used (the mean of the two, or B's when
 // they point against each other) goes to `axisOut`.
 float calcRelativeAngle(const Vector4& twistAxisA, const Vector4& twistAxisB, const Vector4& planeAxisA,
@@ -254,16 +371,16 @@ struct AngularLimitRecord {
 void writeAngularLimitSchema(const Vector4& axis, float minAngle, float maxAngle, float currentAngle, float tauFactor,
                              const SchemaBuildInfo& info, SchemaStream& stream);
 
-// The record that opens a constraint's schemas: which bodies it joins, how many solver
-// results it writes and where they go.
+// The record that opens a constraint's schemas: which bodies it joins, where its solver
+// results go and how far apart they are.
 struct HeaderRecord {
-    std::uint8_t numSolverResults = 0;
+    std::uint8_t solverResultStride = 0;
     std::uint16_t bodyAOffset = 0;
     std::uint16_t bodyBOffset = 0;
     void* solverResults = nullptr;
     const void* constraintInstance = nullptr;
 };
-void writeHeaderSchema(const SchemaBuildInfo& info, void* solverResults, std::uint8_t numSolverResults,
+void writeHeaderSchema(const SchemaBuildInfo& info, void* solverResults, std::uint8_t solverResultStride,
                        SchemaStream& stream);
 
 void writeVectorPairSchema(const Vector4& a, const Vector4& b, SchemaStream& stream);

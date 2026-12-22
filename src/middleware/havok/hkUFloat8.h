@@ -12,7 +12,8 @@ struct UFloat8 {
 
     static float tableValue(int index);
     float toFloat() const { return tableValue(value); }
-    // The smallest encoding not below `f` (clamped to the table's top entry).
+    // The smallest encoding not below `f` (clamped to the table's top entry; values below
+    // the first non-zero entry become zero).
     UFloat8& operator=(float f);
 };
 

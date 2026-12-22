@@ -209,6 +209,14 @@ int SplineCompressedAnimation::rotationAlignment(int quantization)
 // The compressor's side of POLAR32: component signs, the radius sqrt(1 - |w|) on
 // ten bits, and the direction of (|x|, |y|, |z|) as a point on the quarter-sphere
 // grid (row from the polar angle, column from the azimuth within the row).
+// The cubic arc tangent the encoder uses (off by up to 0.004 rad), for y, x >= 0.
+static float encoderAtan2(float y, float x)
+{
+    constexpr float kTiny = 1.1920929e-7f;
+    auto atan01 = [](float t) { return t + t * t * (-0.12107899f + t * -0.093522f); };
+    return y <= x ? atan01(y / (x + kTiny)) : 1.57079633f - atan01(x / (y + kTiny));
+}
+
 // @func 0x00ABA508 hkaSplineCompressedAnimation pack POLAR32
 void SplineCompressedAnimation::packPolar32(const float q[4], bool bigEndian, std::uint8_t out[4])
 {
@@ -231,7 +239,7 @@ void SplineCompressedAnimation::packPolar32(const float q[4], bool bigEndian, st
             rowStart = row * row;
             columns = float(2 * row);
         }
-        const float azimuth = std::atan2(ny, nx);
+        const float azimuth = encoderAtan2(ny, nx);
         const int column = int(azimuth / halfPi * columns + 0.5f);
         const int radius = int(std::sqrt(std::max(0.0f, 1.0f - w)) * 1023.0f + 0.5f);
         packed |= std::uint32_t(radius) << 18;

@@ -78,7 +78,7 @@ void fireToiContactPointCallbacks(WorldListenerLists& world, ToiEvent& toi, floa
     event.m_contactPointProperties = &toi.m_properties;
     event.m_separatingVelocity = &toi.m_separatingVelocity;
     event.m_rotateNormal = &rotateNormal;
-    event.m_shapeKeyStorage = &toi.m_extendedUserDatas;
+    event.m_shapeKeyStorage = toi.m_properties.m_extendedUserDatas;
     WorldCallbackUtil::fireContactPointCallback(world, event);
 
     for (int side = 0; side < 2; ++side) {
@@ -175,11 +175,13 @@ std::uint16_t ReportContactMgr::addContactPoint(const CdBody& a, const CdBody& b
 // @func 0x0097DD90 hkpReportContactMgr::addToi
 int ReportContactMgr::addToi(const CdBody& a, const CdBody& b, const ProcessCollisionInput& input,
                              ProcessCollisionOutput& output, float toi, ContactPoint& point, const void* gskCache,
-                             float& projectedVelocity, ContactPointProperties& propertiesOut)
+                             float& projectedVelocity, ToiContactPointProperties& propertiesOut)
 {
-    // A fresh point: only the "new" flag set in the material flags.
-    std::fill(std::begin(propertiesOut.pad0) + 0xC, std::end(propertiesOut.pad0), std::uint8_t(0));
-    propertiesOut.m_flags = 1;
+    // A fresh point without material.
+    propertiesOut.m_friction = {};
+    propertiesOut.m_restitution = 0;
+    propertiesOut.m_maxImpulse = {};
+    propertiesOut.m_flags = ContactPointProperties::kIsNew;
 
     ContactPointAddedEvent event;
     event.m_bodyA = &a;

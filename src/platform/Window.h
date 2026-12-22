@@ -1,0 +1,36 @@
+// openTIT - The PC platform layer: window, OpenGL context, input and sound output.
+//
+// Implemented on SDL2 (platform/sdl). In a build without SDL, or when it
+// cannot open a display, StartWindowSystem() returns false and the game runs
+// headless: the null GPU device, a pad at rest and the clock-driven sound ring.
+#pragma once
+
+namespace plat {
+
+// Brings up the window system and installs the keyboard/gamepad backend and
+// the sound output. Call once, on the main thread, before anything else in
+// this header. False when the game runs headless (no SDL in this build, no
+// display, or OPENTIT_HEADLESS set in the environment).
+bool StartWindowSystem();
+void StopWindowSystem();
+
+// Opens the game window with an OpenGL 3.3 core context (main thread). The
+// context is current on no thread afterwards.
+bool OpenGameWindow(const char* title, int width, int height);
+void CloseGameWindow();
+bool HasGameWindow();
+
+// Handles the window's events; closing it posts the "exit game" system
+// event. Main thread only: other callers return without doing anything.
+void PumpWindowEvents();
+
+// OpenGL context of the game window. A context belongs to one thread at a
+// time: whoever makes it current must release it again.
+bool AcquireGlContext();
+void ReleaseGlContext();
+void* GetGlFunction(const char* name);
+void SetSwapInterval(int interval);
+void SwapGameWindow();
+void GetWindowPixelSize(int* width, int* height);
+
+} // namespace plat

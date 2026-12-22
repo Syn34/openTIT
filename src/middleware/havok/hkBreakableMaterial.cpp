@@ -301,6 +301,13 @@ Material* ExtendedMeshMaterial::getShapeKeyMaterial(const ShapeHeader& shape, Sh
     return subMaterial(getSubShapeMaterialIndex(shape, key));
 }
 
+// @func 0x009192D8 hkpExtendedMeshShapeBreakableMaterial::getSubShapeMaterialIndices
+void ExtendedMeshMaterial::getSubShapeMaterialIndices(const ShapeHeader& shape, const Array<ShapeKey>& keys,
+                                                      Array<MaterialIndex>& out) const
+{
+    appendIndices(keys, out, [&](ShapeKey key) { return getSubShapeMaterialIndex(shape, key); });
+}
+
 // --- inverse mapping ---------------------------------------------------------------
 
 // @func 0x00918050 hkpBreakableMultiMaterial::createInverseMapping

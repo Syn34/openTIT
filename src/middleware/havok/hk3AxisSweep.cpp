@@ -128,7 +128,7 @@ ThreeAxisSweep::QuantizedBox ThreeAxisSweep::quantize(const Aabb& aabb) const
     return box;
 }
 
-ThreeAxisSweep::QuantizedBox ThreeAxisSweep::quantize(const BoundingVolumeData& aabb)
+ThreeAxisSweep::QuantizedBox ThreeAxisSweep::quantize(const AabbUint32& aabb)
 {
     QuantizedBox box;
     for (int i = 0; i < 3; ++i) {
@@ -139,9 +139,9 @@ ThreeAxisSweep::QuantizedBox ThreeAxisSweep::quantize(const BoundingVolumeData& 
     return box;
 }
 
-BoundingVolumeData ThreeAxisSweep::toInteger(const Aabb& aabb) const
+AabbUint32 ThreeAxisSweep::toInteger(const Aabb& aabb) const
 {
-    BoundingVolumeData box{};
+    AabbUint32 box{};
     for (int i = 0; i < 3; ++i) {
         const float scale = component(m_scale32, i);
         box.min[i] = std::uint32_t(toGrid(component(aabb.min, i), component(m_offsetLow32, i), scale, kMax32));
@@ -258,7 +258,7 @@ void ThreeAxisSweep::addObject(TypedBroadPhaseHandle* object, const Aabb& aabb, 
 }
 
 // @func 0x0086E350 hkp3AxisSweep::addObject (integer box)
-void ThreeAxisSweep::addObject(TypedBroadPhaseHandle* object, const BoundingVolumeData& aabb, Pairs& newPairs)
+void ThreeAxisSweep::addObject(TypedBroadPhaseHandle* object, const AabbUint32& aabb, Pairs& newPairs)
 {
     const QuantizedBox box = quantize(aabb);
     addQuantized(&object, &box, 1, newPairs);
@@ -386,7 +386,7 @@ void ThreeAxisSweep::updateAabbs(TypedBroadPhaseHandle* const* objects, const Aa
 }
 
 // @func 0x0086CB58 hkp3AxisSweep::updateAabbsUint32
-void ThreeAxisSweep::updateAabbs(TypedBroadPhaseHandle* const* objects, const BoundingVolumeData* aabbs,
+void ThreeAxisSweep::updateAabbs(TypedBroadPhaseHandle* const* objects, const AabbUint32* aabbs,
                                  int numObjects, Pairs& newPairs, Pairs& delPairs)
 {
     std::vector<QuantizedBox> boxes;

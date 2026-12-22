@@ -62,8 +62,7 @@ struct ToiEvent {
     EntityCallbackTarget* m_entities[2] = {};             // +0x0C
     DynamicsContactMgr* m_contactMgr = nullptr;           // +0x14
     ContactPoint m_contactPoint;                          // +0x20
-    ContactPointProperties m_properties{};                // +0x40
-    void* m_extendedUserDatas = nullptr;                  // +0x54 (its address is passed on)
+    ToiContactPointProperties m_properties;               // +0x40
 };
 
 // hkpProcessCollisionData as the report manager reads it: how many contact points the
@@ -108,7 +107,7 @@ public:
     // it (projectedVelocity takes their value), 1 when one rejected it (it is removed again).
     int addToi(const CdBody& a, const CdBody& b, const ProcessCollisionInput& input, ProcessCollisionOutput& output,
                float toi, ContactPoint& point, const void* gskCache, float& projectedVelocity,
-               ContactPointProperties& propertiesOut);
+               ToiContactPointProperties& propertiesOut);
     // Reports the pair's points of this step, unless the entities' callback delay says
     // to skip it.
     void processContact(const Collidable& collA, const Collidable& collB, ProcessCollisionData& data);

@@ -1,0 +1,172 @@
+// openTIT - Window and OpenGL context on SDL2.
+#if defined(OPENTIT_HAS_SDL)
+
+#include "platform/Window.h"
+
+#include "platform/Platform.h"
+#include "platform/sdl/SdlBackends.h"
+
+#include <cstdlib>
+#include <cstring>
+#include <thread>
+
+namespace plat {
+
+namespace {
+
+struct WindowState {
+    bool started = false;
+    std::thread::id mainThread;
+    SDL_Window* window = nullptr;
+    SDL_GLContext context = nullptr;
+};
+WindowState g_window;
+
+bool EnvironmentFlag(const char* name)
+{
+    const char* value = std::getenv(name);
+    return value && *value && std::strcmp(value, "0") != 0;
+}
+
+void ToggleFullscreen()
+{
+    const bool fullscreen = (SDL_GetWindowFlags(g_window.window) & SDL_WINDOW_FULLSCREEN_DESKTOP) != 0;
+    SDL_SetWindowFullscreen(g_window.window, fullscreen ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
+}
+
+} // namespace
+
+bool StartWindowSystem()
+{
+    if (g_window.started)
+        return true;
+    if (EnvironmentFlag("OPENTIT_HEADLESS"))
+        return false;
+    // The game keeps its own main(), so SDL must not expect to own it; its
+    // Ctrl+C handling would replace the game's.
+    SDL_SetMainReady();
+    SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) {
+        Log(LogLevel::Warning, "No display (%s): running headless\n", SDL_GetError());
+        return false;
+    }
+    g_window.started = true;
+    g_window.mainThread = std::this_thread::get_id();
+    sdl::InstallPads();
+    sdl::InstallAudio();
+    return true;
+}
+
+void StopWindowSystem()
+{
+    if (!g_window.started)
+        return;
+    sdl::RemoveAudio();
+    sdl::RemovePads();
+    CloseGameWindow();
+    g_window.started = false;
+    SDL_Quit();
+}
+
+bool OpenGameWindow(const char* title, int width, int height)
+{
+    if (!g_window.started || g_window.window)
+        return g_window.window != nullptr;
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG);
+    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0);   // the game draws into textures
+
+    g_window.window = SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height,
+                                       SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
+    if (!g_window.window) {
+        Log(LogLevel::Warning, "Cannot open the game window: %s\n", SDL_GetError());
+        return false;
+    }
+    g_window.context = SDL_GL_CreateContext(g_window.window);
+    if (!g_window.context) {
+        Log(LogLevel::Warning, "OpenGL 3.3 is not available: %s\n", SDL_GetError());
+        CloseGameWindow();
+        return false;
+    }
+    SDL_GL_MakeCurrent(g_window.window, nullptr);
+    return true;
+}
+
+void CloseGameWindow()
+{
+    if (g_window.context)
+        SDL_GL_DeleteContext(g_window.context);
+    if (g_window.window)
+        SDL_DestroyWindow(g_window.window);
+    g_window.context = nullptr;
+    g_window.window = nullptr;
+}
+
+bool HasGameWindow()
+{
+    return g_window.window != nullptr;
+}
+
+void PumpWindowEvents()
+{
+    if (!g_window.started || std::this_thread::get_id() != g_window.mainThread)
+        return;
+    SDL_Event event;
+    while (SDL_PollEvent(&event)) {
+        switch (event.type) {
+        case SDL_QUIT:
+            PostSystemEvent(kSystemEvent_RequestExitGame);
+            break;
+        case SDL_KEYDOWN:
+            if (!event.key.repeat && g_window.window &&
+                (event.key.keysym.sym == SDLK_F11 ||
+                 (event.key.keysym.sym == SDLK_RETURN && (event.key.keysym.mod & KMOD_ALT))))
+                ToggleFullscreen();
+            break;
+        default:
+            sdl::HandlePadEvent(event);
+            break;
+        }
+    }
+}
+
+bool AcquireGlContext()
+{
+    return g_window.context && SDL_GL_MakeCurrent(g_window.window, g_window.context) == 0;
+}
+
+void ReleaseGlContext()
+{
+    if (g_window.window)
+        SDL_GL_MakeCurrent(g_window.window, nullptr);
+}
+
+void* GetGlFunction(const char* name)
+{
+    return SDL_GL_GetProcAddress(name);
+}
+
+void SetSwapInterval(int interval)
+{
+    SDL_GL_SetSwapInterval(interval);
+}
+
+void SwapGameWindow()
+{
+    if (g_window.window)
+        SDL_GL_SwapWindow(g_window.window);
+}
+
+void GetWindowPixelSize(int* width, int* height)
+{
+    *width = *height = 0;
+    if (g_window.window)
+        SDL_GL_GetDrawableSize(g_window.window, width, height);
+}
+
+} // namespace plat
+
+#endif

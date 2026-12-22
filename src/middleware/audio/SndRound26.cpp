@@ -22,6 +22,7 @@
 #include "middleware/audio/SndRound8.h"
 #include "middleware/audio/SndValloc.h"
 #include "middleware/audio/SndVoices.h"
+#include "middleware/audio/SndVoiceMemory.h"
 #include "middleware/audio/SndStreamEx.h"
 #include "middleware/audio/SndApi.h"
 #include "middleware/audio/SndRound22.h"
@@ -555,6 +556,7 @@ int32_t StreamShutdown() {
     r8::StopStreamThreads();
     if (g_streamMemory) {
         ++g_streamMemoryFrees;
+        voicemem::Unregister(g_streamMemory);
         // The aligned block keeps the address of the raw allocation just before it.
         g_externalFree(static_cast<void**>(g_streamMemory)[-1]);
         g_streamMemory = nullptr;
@@ -698,6 +700,7 @@ int32_t StreamInitialize(uint32_t streamCount, uint32_t bufferSize, const Stream
         (reinterpret_cast<uintptr_t>(raw) + sizeof(void*) + kAlign - 1) & ~uintptr_t(kAlign - 1));
     reinterpret_cast<void**>(base)[-1] = raw;
     g_streamMemory = base;
+    voicemem::Register(base, total);  // the read buffers hold voice data
 
     uint8_t* cursor = base;
     ms::g_streamChannels = reinterpret_cast<r13::Stream*>(cursor);
@@ -757,6 +760,7 @@ int32_t StreamInitialize(uint32_t streamCount, uint32_t bufferSize, const Stream
     threads.stackSize_20 = config->stackSize_20;
     if (r22::StartStreamThreads(&threads) != 0) {
         ++g_streamMemoryFrees;
+        voicemem::Unregister(g_streamMemory);
         g_externalFree(raw);
         g_streamMemory = nullptr;
         ResetStreamGlobals();

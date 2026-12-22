@@ -9,6 +9,7 @@
 #include "middleware/havok/hkReferencedObject.h"
 #include "middleware/havok/hkArray.h"
 #include "middleware/havok/hkCollidable.h"
+#include "middleware/havok/hkListeners.h"
 #include "middleware/havok/hkShapeContainer.h"
 
 namespace sly { namespace physics { class Body; class World; class Constraint; } }
@@ -151,9 +152,6 @@ private:
     const CollisionFilter* m_childFilter = nullptr;
 };
 
-// hkpConstraintListener: interface base, no state.
-struct ConstraintListener { virtual ~ConstraintListener() = default; };
-
 // hkpConstraintBrokenEvent / hkpConstraintRepairedEvent: the world and the constraint.
 struct ConstraintEvent {
     sly::physics::World* world;
@@ -166,6 +164,13 @@ public:
 
     // Starts listening to the world's constraints (once).
     void init(sly::physics::World* world);
+
+    // hkpConstraintListener, for constraints made as Havok instances: the same as below for
+    // the bodies of the instance's entities.
+    void constraintAddedCallback(ConstraintInstanceImpl* constraint) override;
+    void constraintRemovedCallback(ConstraintInstanceImpl* constraint) override;
+    void constraintBreakingCallback(const ConstraintBrokenEvent& event) override;
+    void constraintRepairedCallback(const ConstraintRepairedEvent& event) override;
 
     // A constraint between two bodies disables their collisions while it exists.
     virtual void constraintAddedCallback(sly::physics::Constraint* constraint);
@@ -193,6 +198,10 @@ public:
     static void destroyAndFreeFromBase(RayShapeCollectionFilter* base);
     static void destroyAndFreeFromBase(RayCollidableFilter* base);
     static void destroyAndFreeFromBase(ConstraintListener* base);
+
+private:
+    void joined(sly::physics::Body* a, sly::physics::Body* b);
+    void separated(sly::physics::Body* a, sly::physics::Body* b);
 };
 
 // hkpConstrainedSystemFilter: disables collisions between bodies connected by
@@ -225,6 +234,7 @@ public:
 
     // A new non-contact constraint drops the contact agent already running between
     // its bodies.
+    using ConstraintListener::constraintAddedCallback;
     virtual void constraintAddedCallback(sly::physics::Constraint* constraint);
     static void constraintAddedCallbackFromBase(ConstraintListener* base, sly::physics::Constraint* constraint);
 
@@ -248,9 +258,6 @@ public:
     static void destroyAndFreeFromBase(RayShapeCollectionFilter* base);
     static void destroyAndFreeFromBase(RayCollidableFilter* base);
 };
-
-// hkpEntityListener: interface base, no state.
-struct EntityListener { virtual ~EntityListener() = default; };
 
 // The two group filters only own the plain-data group/layer bit tables, so their
 // destructors just unwind to hkpCollisionFilter.
@@ -353,6 +360,7 @@ public:
 
     // hkpEntityListener: a listed body leaving the world drops off the list and
     // stops being listened to.
+    void entityRemovedCallback(EntityCallbackTarget* entity) override;
     void entityRemovedCallback(sly::physics::Body* entity);
     static void entityRemovedCallbackFromBase(EntityListener* base, sly::physics::Body* entity);
 

@@ -42,11 +42,11 @@ float UFloat8::tableValue(int index)
     return f;
 }
 
-// Binary search over the monotonic table.
+// Binary search over the monotonic table; anything below the first non-zero entry is zero.
 // @func 0x007EE08C hkUFloat8::operator=(float)
 UFloat8& UFloat8::operator=(float f)
 {
-    if (f <= tableValue(0)) {
+    if (f < tableValue(1)) {
         value = 0;
         return *this;
     }

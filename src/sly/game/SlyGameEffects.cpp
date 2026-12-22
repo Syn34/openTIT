@@ -8,6 +8,7 @@
 #include "agl/AglResources.h"
 #include "agl/AglPostProc.h"
 #include "agl/gpu/GpuTypes.h"
+#include "ape/math/ApeMatrixOps.h"
 #include "ape/world/ApeBase.h"
 #include "agl/AglRenderTarget.h"
 #include "agl/AglDisplay.h"
@@ -431,17 +432,40 @@ void SlyGame::ApplyLevelDof()
     effect->SetEnabled(levelDef->dofEnable);
 }
 
+namespace {
+
+// Places full screen geometry: the draw list works in world space, so points
+// of the screen (clip space x, y, almost at the far plane) are taken back
+// through the inverse of the view's view-projection.
+class ScreenToWorld {
+public:
+    explicit ScreenToWorld(const agl::AglRenderTarget& view)
+    {
+        ape::Matrix44SetInverse(m_clipToWorld, view.renderCopy->viewProj);
+    }
+    void Place(agl::AglDrawVertex& vertex, float x, float y) const
+    {
+        constexpr float kFarZ = 0.9999f;
+        ape::Vec4 point = {x, y, kFarZ, 1.0f};
+        ape::Vec4MulMatrix44InPlace(point, m_clipToWorld);
+        vertex.position[0] = point.x / point.w;
+        vertex.position[1] = point.y / point.w;
+        vertex.position[2] = point.z / point.w;
+    }
+
+private:
+    ape::Matrix44 m_clipToWorld;
+};
+
+} // namespace
+
 // @func 0x004583F8 SlyGame::DrawScreenGradient
 // A full screen quad at the far end of the depth range, `top` colour at
 // the top edge, `bottom` at the bottom, drawn with the built-in vertex
 // colour material into the frame's draw list.
-// NOTE: the console also unprojects the four screen corners through the
-// view's inverse view-projection but then draws in clip space; the result
-// is unused and the view only matters for that.
 void SlyGame::DrawScreenGradient(agl::AglRenderTarget* view, const uint8_t top[4], const uint8_t bottom[4])
 {
-    (void)view;
-    constexpr float kFarZ = 0.9999f;
+    const ScreenToWorld toWorld(*view);
     agl::AglDrawList& list = agl::GetDrawList();   // NOTE: the game world's frame list (+0x1285E4)
     list.SetMaterial(agl::GetBuiltinMaterial(3), 0);
     list.SetWorldMatrix(ape::world::kWorldIdentity, 0);
@@ -453,9 +477,7 @@ void SlyGame::DrawScreenGradient(agl::AglRenderTarget* view, const uint8_t top[4
     } corners[4] = {{-1.0f, -1.0f, bottom}, {1.0f, -1.0f, bottom}, {1.0f, 1.0f, top}, {-1.0f, 1.0f, top}};
     for (int i = 0; i < 4; ++i) {
         agl::AglDrawVertex& v = primitive.vertices[i];
-        v.position[0] = corners[i].x;
-        v.position[1] = corners[i].y;
-        v.position[2] = kFarZ;
+        toWorld.Place(v, corners[i].x, corners[i].y);
         for (int c = 0; c < 4; ++c)
             v.color[c] = corners[i].color[c];
     }
@@ -465,11 +487,9 @@ void SlyGame::DrawScreenGradient(agl::AglRenderTarget* view, const uint8_t top[4
 // @func 0x004578F8 SlyGame::DrawScreenQuad
 void SlyGame::DrawScreenQuad(agl::AglRenderTarget* view, agl::AglMaterial* material, const uint8_t color[4])
 {
-    // NOTE: the console also un-projects four (uninitialised) corners through
-    // the view's inverse view-projection; the result is never used.
     if (view == nullptr || logoMaterial == nullptr)
         return;
-    constexpr float kFarZ = 0.9999f;
+    const ScreenToWorld toWorld(*view);
     agl::AglDrawList& list = agl::GetDrawList();
     list.SetMaterial(material, 0);
     list.SetWorldMatrix(ape::world::kWorldIdentity, 0);
@@ -480,9 +500,7 @@ void SlyGame::DrawScreenQuad(agl::AglRenderTarget* view, agl::AglMaterial* mater
     } corners[4] = {{-1.0f, -1.0f, 0.0f, 1.0f}, {1.0f, -1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f, 0.0f}, {-1.0f, 1.0f, 0.0f, 0.0f}};
     for (int i = 0; i < 4; ++i) {
         agl::AglDrawVertex& vertex = primitive.vertices[i];
-        vertex.position[0] = corners[i].x;
-        vertex.position[1] = corners[i].y;
-        vertex.position[2] = kFarZ;
+        toWorld.Place(vertex, corners[i].x, corners[i].y);
         for (int c = 0; c < 4; ++c)
             vertex.color[c] = color[c];
         vertex.uv[0] = corners[i].u;

@@ -117,7 +117,17 @@ void assignReference(const ReferencedObject*& slot, const ReferencedObject* valu
 
 void* ReferencedObject::allocate(std::size_t size)
 {
-    return MemoryRouter::getInstance().heap().blockAlloc(static_cast<int>(size));
+    if (MemoryRouter* router = MemoryRouter::getInstancePtr())
+        return router->heap().blockAlloc(static_cast<int>(size));
+    return ::operator new(size);
+}
+
+void ReferencedObject::operator delete(void* p, std::size_t size)
+{
+    if (MemoryRouter* router = MemoryRouter::getInstancePtr())
+        router->heap().blockFree(p, static_cast<int>(size));
+    else
+        ::operator delete(p);
 }
 
 } // namespace hk

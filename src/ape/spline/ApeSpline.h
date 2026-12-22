@@ -31,7 +31,8 @@ void BezierEvaluate(float t, Vec3& out, const BezierSegment& curve);
 // Unit length tangent at t. t is clamped to [0.0001, 0.9999] so the
 // derivative never degenerates at a collapsed end handle.
 void BezierTangent(float t, Vec3& out, const BezierSegment& curve);
-// de Casteljau subdivision at t = 0.5.
+// Halves the curve for the arc length estimate: de Casteljau subdivision at
+// t = 0.5, except that the halves meet at the middle of the inner control points.
 void BezierSplit(const BezierSegment& curve, BezierSegment& first, BezierSegment& second);
 // Arc length estimate: the control polygon length, refined by recursive
 // halving while (polygon - chord)^2 exceeds the tolerance (halved per level,
@@ -138,9 +139,7 @@ private:
 };
 
 // Returned by evaluations of splines with fewer than two points.
-// NOTE: the console reads these from globals at 0x01164B40 (position) and
-// 0x01164B60 (tangent). The first is the zero vector; the second is set up by
-// a static initialiser that has not been found, the unit Y axis is a guess.
+// The zero vector and the unit Y axis, as on the console.
 extern const Vec3 kSplineDefaultPosition;
 extern const Vec3 kSplineDefaultTangent;
 

@@ -1,6 +1,7 @@
 // openTIT - Ape engine string helpers.
 #include "ape/core/ApeString.h"
 #include "ape/core/ApeThread.h"
+#include "crt/libc/Libc.h"
 
 #include <atomic>
 #include <cstdarg>
@@ -42,25 +43,19 @@ char* StrCopy(char* dst, const char* src)
 // @func 0x00555D94 StrCmp
 int StrCmp(const char* a, const char* b)
 {
-    return std::strcmp(a, b);
+    return crt::StrCmp(a, b);
 }
 
 // @func 0x00555DB8 StrNCmp
 int StrNCmp(const char* a, const char* b, size_t count)
 {
-    return std::strncmp(a, b, count);
+    return crt::StrNCmp(a, b, count);
 }
 
 // @func 0x00555D70 StrICmp
 int StrICmp(const char* a, const char* b)
 {
-    for (;; ++a, ++b) {
-        int ca = (unsigned char)*a, cb = (unsigned char)*b;
-        if (ca >= 'A' && ca <= 'Z') ca += 'a' - 'A';
-        if (cb >= 'A' && cb <= 'Z') cb += 'a' - 'A';
-        if (ca != cb || ca == 0)
-            return ca - cb;
-    }
+    return crt::StrCaseCmp(a, b);
 }
 
 namespace {
@@ -174,7 +169,7 @@ char* StrFindAny(const char* s, const char* set)
 // @func 0x005566CC StrToUInt
 uint32_t StrToUInt(const char* s)
 {
-    return (uint32_t)std::strtoul(s, nullptr, 10);
+    return crt::StrToUL(s, nullptr, 10);
 }
 
 // @func 0x005566FC StrToFloat
@@ -186,8 +181,8 @@ float StrToFloat(const char* s)
 // @func 0x0055672C StrToInt
 long StrToInt(const char* s, int base)
 {
-    char* end = nullptr;
-    return std::strtol(s, &end, base);
+    // The console's long is 32 bits, so out of range numbers saturate there.
+    return crt::StrToL(s, nullptr, base);
 }
 
 // @func 0x0056A710 HashNameNoCase

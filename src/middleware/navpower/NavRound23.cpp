@@ -2134,12 +2134,15 @@ Vec3 ClosestPointOnAreaRef(const spaces::AreaRef& ref, const Vec3& worldPoint, C
     return small3::TransformPoint(ref.space->toWorld_3C, closest);
 }
 
+// Rotation whose rows are the forward axis, the second axis made
+// perpendicular to it, and their cross product; (1,0,0), (0,1,0) gives the
+// identity. NOTE: despite the function's (made up) name the second argument
+// is the second row, i.e. the side axis, not the up axis.
 // @func 0x0067C024 QuatFromForwardUp
-small3::QuatWxyz QuatFromForwardUp(const Vec3& forwardIn, const Vec3& upIn) {
+small3::QuatWxyz QuatFromForwardUp(const Vec3& forwardIn, const Vec3& sideIn) {
     const Vec3 forward = NormalizedOrZero(forwardIn);
-    const Vec3 up0 = NormalizedOrZero(upIn);
-    const Vec3 side = NormalizedOrZero(Cross(forward, up0));
-    const Vec3 up = NormalizedOrZero(Cross(side, forward));
+    const Vec3 up = NormalizedOrZero(Cross(forward, NormalizedOrZero(sideIn)));
+    const Vec3 side = NormalizedOrZero(Cross(up, forward));
     small3::Mat44 m;
     small3::BuildAffine(m, forward, side, up, small::g_defaultVector);
     return QuatFromMatrix(m);

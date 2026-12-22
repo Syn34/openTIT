@@ -69,11 +69,29 @@ JobQueue::~JobQueue() = default;
 // @func 0x007E6590 hkJobQueue::addJob (NOTE: second inlined copy, used by the physics step 0x0095E7D0)
 void JobQueue::addJob(const JobQueueEntry& job, JobPriority priority)
 {
+    std::lock_guard<std::mutex> guard(m_lock);
+    addJobLocked(job, priority);
+}
+
+// @func 0x007E5B48 hkJobQueue::addJob (queue already locked)
+void JobQueue::addJobLocked(const JobQueueEntry& job, JobPriority priority)
+{
+    if (priority == JobPriority::High)
+        m_queues[0].push_front(job);
+    else
+        m_queues[1].push_back(job);
+    m_changed.notify_one();
+}
+
+// @func 0x007E3458 hkJobQueue::setWaitPolicy
+void JobQueue::setWaitPolicy(WaitPolicy policy)
+{
     {
         std::lock_guard<std::mutex> guard(m_lock);
-        m_queues[priority == JobPriority::High ? 0 : 1].push_back(job);
+        m_waitPolicy = policy;
     }
-    m_changed.notify_one();
+    if (policy == WaitPolicy::UntilAllWorkComplete)
+        m_changed.notify_all();
 }
 
 // A job type's pop hook may split a big job: the caller gets a piece and the rest stays
@@ -93,7 +111,7 @@ JobQueue::JobStatus JobQueue::getNextJob(JobQueueEntry& jobOut, WaitStatus wait)
             ++m_numActiveJobs;
             return JobStatus::GotNextJob;
         }
-        if (m_numActiveJobs == 0)
+        if (m_numActiveJobs == 0 && m_waitPolicy == WaitPolicy::UntilAllWorkComplete)
             return JobStatus::AllJobsFinished;
         if (wait == WaitStatus::DontWait)
             return JobStatus::NoJobsAvailable;
@@ -108,10 +126,10 @@ void JobQueue::finishJob(const JobQueueEntry& job)
     AddJobOutput followUp;
     if (finish)
         finish(*this, nullptr, job, &followUp);
-    if (followUp.addJob)
-        addJob(followUp.job, followUp.priority);
     {
         std::lock_guard<std::mutex> guard(m_lock);
+        if (followUp.addJob)
+            addJobLocked(followUp.job, followUp.priority);
         --m_numActiveJobs;
     }
     // Waiters re-check: either a follow-up job was queued or everything is done.

@@ -9,6 +9,7 @@
 #include <mutex>
 #include <vector>
 
+#include "middleware/havok/hkConstraintData.h"
 #include "middleware/havok/hkHeightFieldShape.h"
 #include "middleware/havok/hkCollectors.h"
 #include "middleware/havok/hkConvexShape.h"
@@ -513,139 +514,6 @@ public:
     bool m_inGskMode = false;   // +0x78
 };
 
-// ---- constraints ----------------------------------------------------------------------
-
-// hkpConstraintData::isValid for the constraint kinds that check their set-up.
-class ConstraintDataValidity {
-public:
-    // hkpConstraintData::RuntimeInfo: the size and alignment of the solver results a
-    // constraint instance has to provide.
-    struct RuntimeInfo {
-        int sizeOfExternalRuntime = 0;
-        int numSolverResults = 0;
-    };
-    virtual ~ConstraintDataValidity() = default;
-    virtual bool isValid() const = 0;
-    virtual void getRuntimeInfo(bool wantRuntime, RuntimeInfo& infoOut) const
-    {
-        (void)wantRuntime;
-        infoOut = RuntimeInfo{};
-    }
-};
-
-class PulleyConstraintData : public ConstraintDataValidity {
-public:
-    bool isValid() const override;
-    float m_ropeLength = 0.0f;        // +0x70
-    float m_leverageOnBodyB = 0.0f;   // +0x74
-};
-
-class PointToPathConstraintData : public ConstraintDataValidity {
-public:
-    bool isValid() const override;
-    const void* m_path = nullptr;                  // +0x18
-    std::int8_t m_angularConstrainedDOF = 0;       // +0x20 (non-zero once set up)
-};
-
-// Constraints whose set-up is two constraint-space bases (one per body); they are
-// valid when both bases are orthonormal (hkpPointToPlaneConstraintData,
-// hkpRotationalConstraintData, hkpHingeLimitsData).
-class TwoBasisConstraintData : public ConstraintDataValidity {
-public:
-    bool isValid() const override;
-    Rotation m_basisA;   // +0x20
-    Rotation m_basisB;   // +0x50 (+0x60 when the bases carry a pivot)
-};
-
-// The two-basis constraints that also check their limits or gear set-up. Each is
-// valid when both constraint-space bases are orthonormal and its own parameters are
-// consistent (see the isValid bodies). Members are listed at their console offsets.
-class BallAndSocketConstraintData : public ConstraintDataValidity {
-public:
-    bool isValid() const override;
-    // NOTE: two set-up flags of the atoms; either one marks the pivots as set.
-    std::int8_t m_pivotsSet = 0;            // +0x42
-    std::uint8_t m_stabilizationSet = 0;    // +0x52
-};
-
-class HingeConstraintData : public TwoBasisConstraintData {
-public:
-    bool isValid() const override;
-    std::int8_t m_transformsSet = 0;        // +0xA2
-    std::uint8_t m_stabilizationSet = 0;    // +0xB6
-};
-
-class LimitedHingeConstraintData : public TwoBasisConstraintData {
-public:
-    bool isValid() const override;
-    std::int8_t m_transformsSet = 0;        // +0xA2
-    std::uint8_t m_angularLimitsEnabled = 0;// +0xB2 (NOTE: role inferred)
-    std::uint8_t m_frictionEnabled = 0;     // +0xD2 (NOTE: role inferred)
-    std::uint8_t m_stabilizationSet = 0;    // +0xE6
-};
-
-class CogWheelConstraintData : public TwoBasisConstraintData {
-public:
-    bool isValid() const override;
-    float m_cogWheelRadiusA = 0.0f;         // +0xA4
-    float m_cogWheelRadiusB = 0.0f;         // +0xA8
-};
-
-class RackAndPinionConstraintData : public TwoBasisConstraintData {
-public:
-    bool isValid() const override;
-    float m_pinionRadiusOrScrewPitch = 0.0f;   // +0xA4
-};
-
-class PrismaticConstraintData : public TwoBasisConstraintData {
-public:
-    bool isValid() const override;
-    float m_minLinearLimit = 0.0f;          // +0xC8
-    float m_maxLinearLimit = 0.0f;          // +0xCC
-};
-
-// Cone/twist/plane limits shared by hkpRagdollConstraintData and hkpRagdollLimitsData.
-struct RagdollLimits {
-    float m_planesMinAngle = 0.0f;
-    float m_planesMaxAngle = 0.0f;
-    float m_coneMinAngle = 0.0f;   // must be the "unused" marker -100
-    float m_coneMaxAngle = 0.0f;
-    float m_twistMinAngle = 0.0f;
-    float m_twistMaxAngle = 0.0f;
-};
-
-class RagdollConstraintData : public TwoBasisConstraintData {
-public:
-    bool isValid() const override;
-    std::int8_t m_transformsSet = 0;        // +0xA2
-    std::uint8_t m_stabilizationSet = 0;    // +0x14A
-    RagdollLimits m_limits;
-};
-
-class RagdollLimitsData : public TwoBasisConstraintData {
-public:
-    bool isValid() const override;
-    RagdollLimits m_limits;
-};
-
-class WheelConstraintData : public TwoBasisConstraintData {
-public:
-    bool isValid() const override;
-    float m_suspensionMin = 0.0f;           // +0xA4
-    float m_suspensionMax = 0.0f;           // +0xA8
-    Rotation m_steeringBasis;               // +0xD0 (axle / steering axes)
-    Rotation m_suspensionBasis;             // +0x100
-};
-
-// hkpBreakableConstraintData / hkpMalleableConstraintData wrap another constraint.
-class WrappingConstraintData : public ConstraintDataValidity {
-public:
-    bool isValid() const override;
-    // The wrapped constraint decides what runtime data is needed.
-    void getRuntimeInfo(bool wantRuntime, RuntimeInfo& infoOut) const override;
-    const ConstraintDataValidity* m_constraintData = nullptr;
-};
-
 // ---- animation ------------------------------------------------------------------------
 
 // hkaAnimatedReferenceFrame: the motion extracted from a clip's root.
@@ -699,41 +567,41 @@ public:
     Vector4 m_emissiveColor;   // +0x50
 };
 
-// hkStorageSkinnedMeshShape: bone sections (a range of the bone set per mesh section).
+// hkStorageSkinnedMeshShape: a skinned mesh as bone sections (a mesh and the range of bones
+// it is skinned to) and parts (a run of triangles that follows one bone).
+// NOTE: member names from hkSkinnedMeshShape's debug print (0x00A0D980).
 class StorageSkinnedMeshShape {
 public:
-    struct BoneSection {
-        std::uint32_t meshBuffer;          // +0x00
-        std::uint32_t startBoneSetId;      // +0x04
-        std::uint32_t numBoneSets;         // +0x08
-        std::uint32_t meshSection;         // +0x0C
-        std::uint16_t firstBone;           // +0x10
-        std::uint16_t numBones;            // +0x12
+    struct Part {
+        std::uint32_t startVertex;         // +0x00
+        std::uint32_t numVertices;         // +0x04
+        std::uint32_t startIndex;          // +0x08
+        std::uint32_t numIndices;          // +0x0C
+        std::uint16_t boneIndex;           // +0x10
+        std::uint16_t meshSectionIndex;    // +0x12: section of the bone section's mesh
         std::uint8_t pad14[0x0C];
-        Vector4 bounds;                    // +0x20
+        Vector4 boundingSphere;            // +0x20
     };
-    // @func 0x00A0D124 hkStorageSkinnedMeshShape::getBoneSection
-    void getBoneSection(int index, BoneSection& sectionOut) const { sectionOut = m_boneSections[std::size_t(index)]; }
-    void addBoneSection(const BoneSection& section);
+    // @func 0x00A0D124 hkStorageSkinnedMeshShape::getPart
+    void getPart(int index, Part& partOut) const { partOut = m_parts[std::size_t(index)]; }
+    void addPart(const Part& part);
 
-    // A mesh section: the shared buffer it draws from (counted reference) and its
-    // range in it.
-    // NOTE: the two 16-bit members are named from their use as a range.
-    struct MeshSection {
-        ReferencedObject* meshBuffer = nullptr;
-        std::uint16_t first = 0;
-        std::uint16_t count = 0;
+    // The mesh is a counted reference.
+    struct BoneSection {
+        ReferencedObject* meshShape = nullptr;
+        std::uint16_t startBone = 0;
+        std::uint16_t numBones = 0;
     };
-    // Copies section `index` into `sectionOut`, moving its buffer reference over.
-    void getMeshSection(int index, MeshSection& sectionOut) const;
-    // Appends a section drawing `count` entries from `first` of `meshBuffer` (the shape
-    // takes a reference on it).
-    void addMeshSection(ReferencedObject* meshBuffer, std::uint16_t first, std::uint16_t count);
-    // Orders the bone sections by their first bone (stable).
-    void sortBoneSections();
+    // Copies section `index` into `sectionOut`, moving its mesh reference over.
+    void getBoneSection(int index, BoneSection& sectionOut) const;
+    // Appends a section for `numBones` bones from `startBone` (the shape takes a
+    // reference on the mesh).
+    void addBoneSection(ReferencedObject* meshShape, std::uint16_t startBone, std::uint16_t numBones);
+    // Orders the parts by their bone (stable).
+    void sortParts();
 
-    std::vector<MeshSection> m_meshSections;   // +0x08
-    std::vector<BoneSection> m_boneSections;   // +0x14
+    std::vector<BoneSection> m_boneSections;   // +0x08
+    std::vector<Part> m_parts;                 // +0x14
 };
 
 // hkp3AxisSweep: the extents of the swept world.

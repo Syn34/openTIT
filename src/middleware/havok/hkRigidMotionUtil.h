@@ -10,6 +10,7 @@
 
 namespace hk {
 
+struct SolverInfo;
 struct StepInfo;
 
 // hkpVelocityAccumulator: a body as the constraint solver works on it. The angular velocity
@@ -24,7 +25,14 @@ struct SolverAccumulator {
     Vector4 angularVelocity;               // +0x20
     Vector4 invMasses;                     // +0x30 xyz inverse inertia, w inverse mass
     Rotation coreFromWorld;                // +0x40
+    // The same as a quaternion, once the solver has started (+0x60 on the console).
+    Quaternion coreFromWorldRotation;
     Vector4 centerOfMassInWorld;           // +0x70
+    // What the solver leaves: the velocities to move the body by, means over its sub steps
+    // (angular: core space again). The velocities above are those at the end of the step.
+    // NOTE: the console keeps them in place of coreFromWorld, at +0x40 and +0x50.
+    Vector4 integrationLinearVelocity;
+    Vector4 integrationAngularVelocity;
 };
 
 namespace RigidMotionUtil {
@@ -41,6 +49,16 @@ void applyDampingAndBuildAccumulators(const StepInfo& stepInfo, Motion* const* m
 // the start pose. Speeds are held to the motions' limits (and to 0.9 of a half turn a step);
 // velocities that are not numbers become zero.
 void step(const StepInfo& stepInfo, Motion* const* motions, int count);
+
+// The end of a solved step: the bodies take the accumulators' velocities and move, as step()
+// does, by the integration velocities. Returns for how many of its deactivation checks the
+// least restful body has been at rest.
+int applyAccumulatorsAndStep(const SolverInfo& solverInfo, const StepInfo& stepInfo,
+                             const SolverAccumulator* accumulators, Motion* const* motions, int count);
+// The step of bodies without constraints: gravity (`gravityStep` is the velocity it gives a body
+// over the step), damping, then as above.
+int applyForcesAndStep(const SolverInfo& solverInfo, const StepInfo& stepInfo, const Vector4& gravityStep,
+                       Motion* const* motions, int count);
 
 // Whether every body has moved so little since its longer standing reference that the island
 // may sleep.

@@ -17,6 +17,7 @@
 #include "middleware/audio/SndPlugins.h"
 #include "middleware/audio/SndSmall2.h"
 #include "middleware/audio/SndValloc.h"
+#include "middleware/audio/SndVoiceMemory.h"
 #include "middleware/audio/SndVoices.h"
 
 namespace snd::grain {
@@ -1012,16 +1013,16 @@ int32_t PlayTone(Instance* s, const GrainList*, uint8_t* data) {
     req.bendDown = uint32_t(tone->bendDown_8) << 7;
     req.flags = voiceFlags;
     req.outputDest = static_cast<int32_t>(s->streamUserData_21C);
-    req.dataOffset = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(sample));
-    req.loopAddress = static_cast<uint32_t>(loopStart);
+    req.dataOffset = voicemem::AddressOf(sample);
+    // MP3 data has no loop address, only a flag (1).
+    req.loopAddress = loopStart > 1 ? voicemem::AddressOf(reinterpret_cast<const void*>(loopStart))
+                                    : static_cast<uint32_t>(loopStart);
     req.quality = quality ? static_cast<int8_t>(ToneParam(s, quality->quality_8)) : 0;
     req.size = size;
     req.dataType = static_cast<int32_t>(format);
     req.header = header;
     req.owner = s;
     req.callback = r26::BlockSoundVoiceCallback;
-    // NOTE: the PS3 passes 32-bit data addresses; the port keeps the same truncation as
-    // the other voice-data paths.
     const int32_t voice = valloc::AllocateVoice(req);
     if (voice < 0) return 0;
 

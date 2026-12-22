@@ -508,7 +508,7 @@ SchemaBuildInfo infoOfLink(const SchemaBuildInfo& info, const ChainBodies& bodie
     return out;
 }
 
-constexpr std::uint8_t kChainSolverResults = 8;
+constexpr std::uint8_t kChainResultStride = 8;
 
 Quaternion times(const Quaternion& a, const Quaternion& b)
 {
@@ -534,13 +534,15 @@ void buildBallSocketChain(const std::vector<BallSocketChainLink>& links, const C
                           const ChainBodies& bodies, const SchemaBuildInfo& info, SchemaStream& stream,
                           BallSocketChain& chain)
 {
-    writeHeaderSchema(info, nullptr, kChainSolverResults, stream);
+    writeHeaderSchema(info, nullptr, kChainResultStride, stream);
     std::vector<BallSocketChain::Link> rows(links.size());
     for (std::size_t i = 0; i < links.size(); ++i)
         buildBallSocketJacobian(transformedPos(bodies.transforms[i], links[i].pivotInA),
                                 transformedPos(bodies.transforms[i + 1], links[i].pivotInB),
                                 infoOfLink(info, bodies, i), rows[i].rows);
     chain.build(params, rows, bodyOrder(bodies), accumulatorsOf(bodies).data());
+    chain.m_solverSlots = bodies.solverSlots;
+    stream.append(SchemaType::BallSocketChain, ChainRecord<BallSocketChain>{&chain});
 }
 
 // @func 0x00913684 hkpStiffSpringChainData::buildJacobian
@@ -548,7 +550,7 @@ void buildStiffSpringChain(const std::vector<StiffSpringChainLink>& links, const
                            const ChainBodies& bodies, const SchemaBuildInfo& info, SchemaStream& stream,
                            StiffSpringChain& chain)
 {
-    writeHeaderSchema(info, nullptr, kChainSolverResults, stream);
+    writeHeaderSchema(info, nullptr, kChainResultStride, stream);
     std::vector<LinearJacobian> rows(links.size());
     for (std::size_t i = 0; i < links.size(); ++i) {
         const Vector4 pivotA = transformedPos(bodies.transforms[i], links[i].pivotInA);
@@ -559,6 +561,8 @@ void buildStiffSpringChain(const std::vector<StiffSpringChainLink>& links, const
         buildLinearJacobian(pivotA, direction, links[i].springLength - length, infoOfLink(info, bodies, i), rows[i]);
     }
     chain.build(params, rows, bodyOrder(bodies), accumulatorsOf(bodies).data());
+    chain.m_solverSlots = bodies.solverSlots;
+    stream.append(SchemaType::StiffSpringChain, ChainRecord<StiffSpringChain>{&chain});
 }
 
 // @func 0x00912498 hkpPoweredChainData::buildJacobian
@@ -566,7 +570,7 @@ void buildPoweredChain(const std::vector<PoweredChainLink>& links, const Powered
                        float maxErrorDistance, const ChainBodies& bodies, const SchemaBuildInfo& info,
                        PoweredChainRuntime& runtime, SchemaStream& stream, PoweredChain& chain)
 {
-    writeHeaderSchema(info, nullptr, kChainSolverResults, stream);
+    writeHeaderSchema(info, nullptr, kChainResultStride, stream);
     runtime.limits.resize(links.size() * 3, PoweredChain::Limit::Free);
     runtime.previousTargets.resize(links.size(), Quaternion{Vector4{}});
     runtime.previousErrors.resize(links.size() * 3, 0.0f);
@@ -624,6 +628,8 @@ void buildPoweredChain(const std::vector<PoweredChainLink>& links, const Powered
         }
     }
     chain.build(params, rows, motors, bodyOrder(bodies), accumulatorsOf(bodies).data());
+    chain.m_solverSlots = bodies.solverSlots;
+    stream.append(SchemaType::PoweredChain, ChainRecord<PoweredChain>{&chain});
 }
 
 } // namespace hk::solver

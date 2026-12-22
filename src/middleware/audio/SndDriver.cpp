@@ -39,12 +39,14 @@ namespace {
 // advances with the wall clock in 256-frame blocks at 48 kHz.
 class ClockRing : public OutputRing {
 public:
+    explicit ClockRing(uint32_t hardwareBlocks) : blocks_(hardwareBlocks) {}
     uint64_t ReadPosition() override {
         const auto elapsed = std::chrono::steady_clock::now() - start_;
         const double seconds = std::chrono::duration<double>(elapsed).count();
-        return static_cast<uint64_t>(seconds * 48000.0 / 256.0);
+        return static_cast<uint64_t>(seconds * 48000.0 / 256.0) % blocks_;
     }
 private:
+    uint32_t blocks_;
     std::chrono::steady_clock::time_point start_ = std::chrono::steady_clock::now();
 };
 constexpr uint32_t kHardwareBlockFrames = 256;
@@ -92,13 +94,14 @@ int Driver::Initialize(DriverSettings& settings) {
     blockPeriodUs = static_cast<double>(frames) * 1e6 / static_cast<double>(settings.sampleRate_10);
     positionScale = 1.0f / hwPerBlock;
 
-    if (!ring) {
-        ownedRing_ = std::make_unique<ClockRing>();
-        ring = ownedRing_.get();
-    }
     if (!buffer) {
         ownedBuffer_.assign(size_t(ringBlocks) * blockSamples * channels, 0.0f);
         buffer = ownedBuffer_.data();
+    }
+    if (!ring) {
+        if (g_outputDevice.open) ownedRing_ = g_outputDevice.open({buffer, ringBlocks, blockSamples, channels, hwBlocks});
+        if (!ownedRing_) ownedRing_ = std::make_unique<ClockRing>(hwBlocks);
+        ring = ownedRing_.get();
     }
     return 0;
 }
@@ -210,7 +213,7 @@ void Driver::ClientLoop() {
             event = events_.front();
             events_.pop_front();
         }
-        for (uint32_t i = 0; i < event.count; ++i) client_(channels, clientUser_);
+        for (uint32_t i = 0; i < event.count; ++i) client_(blockSamples, clientUser_);
     }
 }
 

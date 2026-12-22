@@ -1,6 +1,8 @@
 // hkpWorld queries on the port world (see hkWorldQueries.h).
 #include "middleware/havok/hkWorldQueries.h"
 
+#include <algorithm>
+#include <iterator>
 #include <memory>
 #include <mutex>
 #include <unordered_map>
@@ -204,6 +206,62 @@ float BroadPhaseCastCollector::addBroadPhaseHandle(const TypedBroadPhaseHandle* 
         cast(*m_castCollidable, *collidable, *m_input, *m_castCollector, m_startCollector);
     }
     return m_castCollector->m_earlyOutDistance;
+}
+
+namespace {
+
+// A world ray as `collidable`'s shape sees it.
+ShapeRayCastInput rayInShapeOf(const Collidable& collidable, const WorldRayCastInput& ray, const CollisionFilter* filter)
+{
+    const auto toLocal = [&](const RayVector& p) {
+        const Vector4 local = transformedInversePos(*static_cast<const Transform*>(collidable.m_motion),
+                                                    {p.v[0], p.v[1], p.v[2], 0.0f});
+        return RayVector{{local.x, local.y, local.z, 0.0f}};
+    };
+    ShapeRayCastInput input{};
+    input.m_from = toLocal(ray.m_from);
+    input.m_to = toLocal(ray.m_to);
+    input.m_filterInfo = ray.m_filterInfo;
+    input.m_userData = ray.m_userData;
+    input.m_rayShapeCollectionFilter = ray.m_enableShapeCollectionFilter ? filter : nullptr;
+    return input;
+}
+
+} // namespace
+
+// @func 0x00A8637C hkpWorldRayCaster::addBroadPhaseHandle
+float WorldRayCastBroadPhaseCollector::addBroadPhaseHandle(const TypedBroadPhaseHandle* handle, int castIndex)
+{
+    const Collidable& collidable = *handle->collidable();
+    const WorldRayCastInput& ray = m_inputs[castIndex];
+    WorldRayCastOutput& output = m_outputs[castIndex];
+    if (!collidable.m_shape || !m_filter->isCollisionEnabled(ray, collidable))
+        return output.hitFraction;
+
+    ShapeRayCastOutput hit;
+    hit.hitFraction = output.hitFraction;
+    if (static_cast<const Shape*>(collidable.m_shape)->castRay(rayInShapeOf(collidable, ray, m_filter), hit)) {
+        static_cast<ShapeRayCastCollectorOutput&>(output) = hit;
+        output.normal = rotatedDir(static_cast<const Transform*>(collidable.m_motion)->rotation, hit.normal);
+        std::copy(std::begin(hit.shapeKeys), std::end(hit.shapeKeys), output.shapeKeys);
+        output.shapeKeyIndex = hit.shapeKeyIndex;
+        output.rootCollidable = &collidable;
+    }
+    return output.hitFraction;
+}
+
+// NOTE: the console takes the start point of the first ray for all of them (the broad phase
+// casts bundles from one point); here each ray uses its own.
+// @func 0x00A86C60 hkpWorldRayCaster::addBroadPhaseHandle (with a collector)
+float WorldRayCastCollectorBroadPhaseCollector::addBroadPhaseHandle(const TypedBroadPhaseHandle* handle, int castIndex)
+{
+    const Collidable& collidable = *handle->collidable();
+    const WorldRayCastInput& ray = m_inputs[castIndex];
+    RayHitCollector& collector = *m_collectors[castIndex];
+    if (collidable.m_shape && m_filter->isCollisionEnabled(ray, collidable))
+        static_cast<const Shape*>(collidable.m_shape)
+            ->castRayWithCollector(rayInShapeOf(collidable, ray, m_filter), collidable, collector);
+    return collector.m_earlyOutHitFraction;
 }
 
 } // namespace hk

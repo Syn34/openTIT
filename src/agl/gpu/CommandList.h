@@ -240,7 +240,7 @@ public:
     void SetVertexProgram(const VertexProgramDesc& program);
     // Loads a vertex program described by a Cg binary, then applies the
     // default values of its uniform parameters.
-    void SetVertexProgram(const CgProgram& program, const void* ucode);
+    void SetVertexProgram(const CgProgram& program, const void* ucode, const ProgramInfo* info = nullptr);
     // Uploads 'count' floats to the vertex constant registers starting at
     // register 'first' (4 floats per register).
     void SetVertexProgramConstants(uint32_t first, uint32_t count, const float* values);

@@ -17,6 +17,13 @@ extern ape::TuningFloat g_audioSpeakerHpfCutoff;         // 0x010B0450
 extern ape::TuningFloat g_audioSpeakerHpfResonance;      // 0x010B04A0
 extern ape::TuningFloat g_audioSpeakerLpfCutoff;         // 0x010B04F0
 extern ape::TuningFloat g_audioSpeakerLpfResonance;      // 0x010B0540
+// The compressor behind dialogue played through a loudspeaker (0x010B0590..0x010B0720).
+extern ape::TuningFloat g_audioFrsCompressorThresholdDb;
+extern ape::TuningFloat g_audioFrsCompressorRatio;
+extern ape::TuningFloat g_audioFrsCompressorAttackTimeMs;
+extern ape::TuningFloat g_audioFrsCompressorReleaseTimeMs;
+extern ape::TuningFloat g_audioFrsCompressorMakeUpGainDb;
+extern ape::TuningFloat g_audioFrsCompressorPassThruGainDb;
 extern ape::TuningFloat g_audioDopplerSpeedExaggeration; // 0x010B0770
 extern ape::TuningBool g_audioTimeScaleEnableOverride;   // 0x010B07C0
 extern ape::TuningFloat g_audioTimeScaleOverrideValue;   // 0x010B0810

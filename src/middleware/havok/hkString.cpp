@@ -1,5 +1,6 @@
 #include "middleware/havok/hkString.h"
 
+#include "crt/libc/Libc.h"
 #include "middleware/havok/hkMemory.h"
 
 #include <cstdio>
@@ -22,7 +23,7 @@ int String::strLen(const char* s) { return static_cast<int>(std::strlen(s)); }
 char* String::strCpy(char* dst, const char* src) { return std::strcpy(dst, src); }
 
 // @func 0x007CE128 hkString::memCmp
-int String::memCmp(const void* a, const void* b, int numBytes) { return std::memcmp(a, b, std::size_t(numBytes)); }
+int String::memCmp(const void* a, const void* b, int numBytes) { return crt::MemCmp(a, b, std::size_t(numBytes)); }
 
 // @func 0x007CE154 hkString::memSet
 // @func 0x007D40D0 hkMemUtil::memSet (identical copy)
@@ -45,15 +46,16 @@ const char* String::strStr(const char* haystack, const char* needle) { return st
 long long String::atoll(const char* s, int base) { return std::strtoll(s, nullptr, base); }
 
 // @func 0x007CE3A0 hkString::strNcmp
-int String::strNcmp(const char* a, const char* b, int n) { return std::strncmp(a, b, std::size_t(n)); }
+int String::strNcmp(const char* a, const char* b, int n) { return crt::StrNCmp(a, b, std::size_t(n)); }
 
 // @func 0x007CE478 hkString::strCasecmp
 int String::strCasecmp(const char* a, const char* b)
 {
-    auto lower = [](unsigned char c) { return (c >= 'A' && c <= 'Z') ? c + ('a' - 'A') : int(c); };
+    // Characters compare as signed bytes here, unlike strCmp.
+    auto lower = [](signed char c) { return (c >= 'A' && c <= 'Z') ? c + ('a' - 'A') : int(c); };
     for (;; ++a, ++b) {
-        const int ca = lower(static_cast<unsigned char>(*a));
-        const int cb = lower(static_cast<unsigned char>(*b));
+        const int ca = lower(static_cast<signed char>(*a));
+        const int cb = lower(static_cast<signed char>(*b));
         if (ca < cb)
             return -1;
         if (ca > cb)
@@ -64,13 +66,13 @@ int String::strCasecmp(const char* a, const char* b)
 }
 
 // @func 0x007CE3CC hkString::strCmp
-int String::strCmp(const char* a, const char* b) { return std::strcmp(a, b); }
+int String::strCmp(const char* a, const char* b) { return crt::StrCmp(a, b); }
 
 // @func 0x007CE24C hkString::atof
 float String::atof(const char* s) { return float(std::strtod(s, nullptr)); }
 
 // @func 0x007CE2A8 hkString::atoi (unsigned parse)
-unsigned long String::strToUl(const char* s, int base) { return std::strtoul(s, nullptr, base); }
+unsigned long String::strToUl(const char* s, int base) { return crt::StrToUL(s, nullptr, base); }
 
 // @func 0x007CE2D8 hkString::strNcpy
 void String::strNcpy(char* dst, const char* src, int n)

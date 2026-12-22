@@ -115,9 +115,12 @@ public:
     const Vector4& projectionPlane() const { return m_projectionPlane; }
 
     Vector4 worldPosition(const Vertex& vertex) const;
+    // Which input point the vertex came from (needs setSourceIndices).
+    int sourceIndex(int vertex) const;
     // Mean of the (snapped) vertices.
     const Vector4& centroid();
 
+    int gridSize = (1 << 13) - 1;
     int dimensions = -1;
     std::uint32_t id = 0;                  // printed by the error messages
     bool hasIndices = false;
@@ -162,6 +165,11 @@ public:
     // Builds the hull of the points; returns its dimension, or -1.
     int build(const StridedVertices& points, const BuildConfig& config);
     int build(const Vector4* points, int count, const BuildConfig& config);
+    // Grid coordinates run to +-size. The console's 13 bits (the default) keep plane normals
+    // in 32 bits; the 64-bit ones here allow up to kFineGrid.
+    void setGridSize(int size) { m_data->gridSize = size; }
+    static constexpr int kDefaultGrid = (1 << 13) - 1;
+    static constexpr int kFineGrid = (1 << 18) - 1;
     // Computes the mass properties if they are not there yet; false when there is
     // no hull to compute them for.
     bool buildMassProperties();

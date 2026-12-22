@@ -74,8 +74,10 @@ void PackfileData::trackObject(void* object, const char* className)
 
 void* PackfileData::allocateChunk(std::size_t bytes)
 {
-    m_chunks.emplace_back((bytes + sizeof(std::max_align_t) - 1) / sizeof(std::max_align_t));
-    return m_chunks.back().data();
+    auto& chunk = m_chunks.emplace_back((bytes + sizeof(std::max_align_t) - 1) / sizeof(std::max_align_t));
+    // The elements have padding, which constructing them does not clear.
+    std::memset(static_cast<void*>(chunk.data()), 0, chunk.size() * sizeof chunk[0]);
+    return chunk.data();
 }
 
 // @func 0x00829998 hkPackfileData::callDestructors

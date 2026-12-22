@@ -78,13 +78,13 @@ void CollisionCallbackUtil::release(sly::physics::World* world)
 void CollisionCallbackUtil::performAttachments(sly::physics::World* world)
 {
     addConstraintListener(world, this);
-    addWorldPostSimulationListener(world, &m_endOfStepCallbackUtil);
+    addWorldPostSimulationListener(world, &m_endOfStepListener);
 }
 
 // @func 0x0097B488 hkpCollisionCallbackUtil::performDetachments
 void CollisionCallbackUtil::performDetachments(sly::physics::World* world)
 {
-    removeWorldPostSimulationListener(world, &m_endOfStepCallbackUtil);
+    removeWorldPostSimulationListener(world, &m_endOfStepListener);
     removeConstraintListener(world, this);
 }
 

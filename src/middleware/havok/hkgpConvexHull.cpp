@@ -16,10 +16,9 @@ namespace hk::gpconvexhull {
 
 namespace {
 
-constexpr float kGridMax = 8191.0f;
-constexpr float kGridMin = -8192.0f;
 constexpr float kMinHalfExtent = 1e-5f;    // flat input still gets a grid of this size
 constexpr float kPlaneTolerance = 1e-4f;   // allowed error of a unit normal's length
+constexpr std::uint32_t kSourceIndexTag = 0x3F000000u;
 constexpr int kMaxDiagonalizeIterations = 128;
 
 const char* const kInternalsFile =
@@ -239,6 +238,13 @@ Vector4 HullImpl::worldPosition(const Vertex& v) const
             float(v.grid[2]) * q.inverseScale.z + q.origin.z, 0.0f};
 }
 
+int HullImpl::sourceIndex(int vertex) const
+{
+    std::uint32_t tagged;
+    std::memcpy(&tagged, &m_vertices[vertex].position.w, sizeof(tagged));
+    return int(tagged & ~kSourceIndexTag);
+}
+
 const Vector4& HullImpl::centroid()
 {
     if (!m_hasCentroid) {
@@ -276,7 +282,7 @@ void HullImpl::setQuantization(const Vector4* points, int count)
         }
         const float half = (high[k] - low[k]) * 0.5f;
         origin[k] = low[k] + half;
-        scale[k] = kGridMax / half;
+        scale[k] = float(gridSize) / half;
     }
     m_quantization.origin = {origin[0], origin[1], origin[2], 0.0f};
     m_quantization.scale = {scale[0], scale[1], scale[2], 0.0f};
@@ -285,8 +291,9 @@ void HullImpl::setQuantization(const Vector4* points, int count)
 
 void HullImpl::quantize(const Vector4* points, int count, std::vector<Vertex>& out) const
 {
-    const auto snap = [](float value) {
-        return std::int32_t(std::lround(std::clamp(value, kGridMin, kGridMax)));
+    const float high = float(gridSize), low = -high - 1.0f;
+    const auto snap = [low, high](float value) {
+        return std::int32_t(std::lround(std::clamp(value, low, high)));
     };
     out.resize(count);
     for (int i = 0; i < count; ++i) {
@@ -297,7 +304,7 @@ void HullImpl::quantize(const Vector4* points, int count, std::vector<Vertex>& o
         v.grid[1] = snap((points[i].y - m_quantization.origin.y) * m_quantization.scale.y);
         v.grid[2] = snap((points[i].z - m_quantization.origin.z) * m_quantization.scale.z);
         if (config.setSourceIndices) {
-            const std::uint32_t tagged = 0x3F000000u | std::uint32_t(i);
+            const std::uint32_t tagged = kSourceIndexTag | std::uint32_t(i);
             std::memcpy(&v.position.w, &tagged, sizeof(tagged));
         }
     }
@@ -424,9 +431,11 @@ int HullImpl::buildSolid(std::vector<Vertex>& input)
         if (corner[2] < 0)
             return corner[1] < 0 ? 0 : 1;
         // Flat: remember the plane for the outline.
-        const Vector4 normal = normalized({float(base.normal[0]) * m_quantization.scale.x,
-                                           float(base.normal[1]) * m_quantization.scale.y,
-                                           float(base.normal[2]) * m_quantization.scale.z, 0.0f});
+        const double n[3] = {double(base.normal[0]) * m_quantization.scale.x,
+                             double(base.normal[1]) * m_quantization.scale.y,
+                             double(base.normal[2]) * m_quantization.scale.z};
+        const double length = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+        const Vector4 normal{float(n[0] / length), float(n[1] / length), float(n[2] / length), 0.0f};
         m_projectionPlane = planeThrough(normal, worldPosition(input[0]));
         return 2;
     }

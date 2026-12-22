@@ -15,6 +15,7 @@
 #include "ape/core/ApeSystem.h"
 #include "ape/world/ApeSceneSetup.h"
 #include "platform/Platform.h"
+#include "platform/Window.h"
 #include "sly/levels/ai/AIController.h"
 
 #include <csignal>
@@ -195,6 +196,7 @@ void ForwardQuitSignal()
 {
     AppShutdown(g_app);
     ape::PostGameShutdownHook();
+    plat::StopWindowSystem();
     plat::ExitProcess(0);
 }
 
@@ -302,6 +304,7 @@ int SlyMain(int argc, char** argv)
     ConfigureEngine(ape::g_engineConfig);
     ParseCommandLine(argc, argv);
     ape::SysUtilRegisterCallback(0, OnSystemEvent, nullptr);
+    plat::StartWindowSystem();   // PC: window, input and sound output (or headless)
 
     ape::SystemInit(ape::kInit_Core);
     if (!PollSystemState())

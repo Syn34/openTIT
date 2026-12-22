@@ -31,6 +31,11 @@
 #include <mutex>
 #include <vector>
 
+namespace hk {
+struct SolverInfo;
+struct WorldCinfo;
+} // namespace hk
+
 namespace sly {
 namespace physics {
 
@@ -169,6 +174,7 @@ enum class ObjectType : uint8_t {
 // user property list and the world the object is in. A WorldObject pointer
 // is what the hook layers hand around as a "collidable".
 class Constraint;
+class WorldMemoryWatchDog;
 
 class WorldObject {
 public:
@@ -208,6 +214,7 @@ public:
     virtual ape::Aabb WorldBounds() const = 0;
 
 protected:
+    // @func 0x0093FFA0 hkpWorldObject::hkpWorldObject
     explicit WorldObject(ObjectType type) : m_type(type) {}
 
     friend class World;
@@ -323,6 +330,14 @@ public:
     const ape::Vec3& AngularVelocity() const { return m_angularVelocity; }
     void SetLinearVelocity(const ape::Vec3& v) { m_linearVelocity = v; Activate(); }
     void SetAngularVelocity(const ape::Vec3& v) { m_angularVelocity = v; Activate(); }
+    // Velocities a solver worked out for the body: unlike the setters above, they do not wake it.
+    void SetSolvedVelocities(const ape::Vec3& linear, const ape::Vec3& angular)
+    {
+        m_linearVelocity = linear;
+        m_angularVelocity = angular;
+    }
+    // The same for where the step took it.
+    void SetSolvedTransform(const ape::Matrix34& transform) { m_transform = transform; }
     void ApplyLinearImpulse(const ape::Vec3& impulse);
     // An impulse at a world point: linear part plus the turn it gives about
     // the centre of mass (the shape is treated as a solid sphere).
@@ -631,8 +646,22 @@ struct SolverContact {
 
 class World {
 public:
+    // A world with Havok's default settings, and one made from a description.
     World();
+    explicit World(const hk::WorldCinfo& info);
     ~World();
+
+    // What the world was made from (without what changed since; see hk::getWorldCinfo).
+    const hk::WorldCinfo& CreationInfo() const { return *m_cinfo; }
+    const hk::SolverInfo& SolverSettings() const { return *m_solverInfo; }
+
+    // Gives up bodies when a step would run out of memory (hkpWorld::m_memoryWatchDog); none
+    // by default. The world does not own it.
+    void SetMemoryWatchDog(const WorldMemoryWatchDog* watchDog) { m_memoryWatchDog = watchDog; }
+    const WorldMemoryWatchDog* MemoryWatchDog() const { return m_memoryWatchDog; }
+
+    // What joins bodies into islands: the contacts of the last step and the constraints.
+    std::vector<std::pair<const Body*, const Body*>> IslandEdges() const;
 
     // hkpWorld::addEntity / removeEntity, addPhantom / removePhantom.
     void Add(WorldObject* object);
@@ -720,9 +749,10 @@ public:
     void ExecutePendingOperations();
     bool HasPendingOperations() const { return !m_pendingOperations.empty(); }
     // Body changes (motion type, shape, mass) deferred while the world is
-    // locked (hkpWorld's pending body operations): queued per call and run
-    // together, in queue order, when the world is unlocked.
-    void QueueBodyOperation(std::function<void()> operation);
+    // locked (hkpWorld's pending body operations): run together when the world is
+    // unlocked.
+    // Order: by the body's uid; for one body the highest priority first, then as queued.
+    void QueueBodyOperation(Body* body, int priority, std::function<void(Body& body)> operation);
     void ExecutePendingBodyOperations();
 
     // Multithreading lock around world access (hkpWorld::lock / unlock): a
@@ -788,6 +818,9 @@ private:
     // Returns true when the bodies touch.
     bool ResolveContact(Body& a, Body& b, std::vector<std::pair<const Body*, const Body*>>& touching);
 
+    std::unique_ptr<hk::WorldCinfo> m_cinfo;
+    std::unique_ptr<hk::SolverInfo> m_solverInfo;
+    const WorldMemoryWatchDog* m_memoryWatchDog = nullptr;
     std::vector<Body*> m_bodies;
     std::vector<Phantom*> m_phantoms;
     std::vector<std::unique_ptr<Action>> m_actions;
@@ -815,7 +848,12 @@ private:
     int m_criticalLock = 0;
     bool m_executingPending = false;
     std::vector<std::function<void()>> m_pendingOperations;
-    std::vector<std::function<void()>> m_pendingBodyOperations;
+    struct PendingBodyOperation {   // hkpBodyOperationEntry; keeps a reference on the body
+        Body* body;
+        int priority;
+        std::function<void(Body& body)> run;
+    };
+    std::vector<PendingBodyOperation> m_pendingBodyOperations;
     std::recursive_mutex m_worldLock;
     int m_lockCount = 0;
     uint32_t m_lastGroup = 0;

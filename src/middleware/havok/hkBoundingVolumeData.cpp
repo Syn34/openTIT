@@ -7,7 +7,7 @@
 namespace hk {
 
 // @func 0x0085F388 hkpCollidable::BoundingVolumeData::BoundingVolumeData
-BoundingVolumeData::BoundingVolumeData()
+BoundingVolumeData::BoundingVolumeData() : AabbUint32{}
 {
     min[0] = 1;
     max[0] = 0;

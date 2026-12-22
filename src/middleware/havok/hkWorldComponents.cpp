@@ -6,8 +6,10 @@
 #include "middleware/havok/hkFreeListAllocator.h"
 #include "sly/physics/PhysicsIslands.h"
 #include "middleware/havok/hkMemory.h"
+#include "middleware/havok/hkMemorySystem.h"
 #include "middleware/havok/hkStaticState.h"
 #include "middleware/havok/hkWorldCallbackUtil.h"
+#include "middleware/havok/hkWorldMemoryUtil.h"
 
 #include <algorithm>
 #include <cmath>
@@ -38,6 +40,12 @@ Simulation::StepResult Simulation::advanceTime()
 
     m_previousStepResult = StepSuccess;
     return StepSuccess;
+}
+
+void Simulation::checkHeapBeforeStep()
+{
+    if (m_memoryWatchDog && m_world)
+        WorldMemoryUtil::checkHeapBeforeStep(*m_world, *m_memoryWatchDog);
 }
 
 // @func 0x00943740 hkpSimulation::stepDeltaTime (stage state machine)

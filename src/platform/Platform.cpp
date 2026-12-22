@@ -1,6 +1,8 @@
 // openTIT - portable implementation of the platform layer (C++17 standard library only).
 #include "platform/Platform.h"
 
+#include "platform/Window.h"
+
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -114,6 +116,7 @@ namespace { void DispatchDialogAnswer(); }
 
 void DispatchSystemCallbacks()
 {
+    PumpWindowEvents();
     std::deque<PendingEvent> events;
     CallbackSlot slots[kNumSystemCallbackSlots];
     {

@@ -45,6 +45,12 @@ struct ProcessCollisionInput : CollisionInput {
         float toiTargetDistanceFactor = 0.0f;      // +0x38 x allowed penetration, plus the current distance
     };
     const AgentConfig* m_config = nullptr;
+    // hkpSolverInfo::m_contactRestingVelocity (the console reaches it through m_dynamicsInfo,
+    // +0x114): slower contacts are brought to rest by the solver.
+    float m_contactRestingVelocity = 1.0f;
+    // Console +0x119: a new contact point without restitution and without listeners needs no
+    // callback from the solver.
+    bool m_allowToSkipConfirmedCallbacks = false;
     // Console +0x118: new GSK points may wait as potential contacts (id 0xFFFF) instead of
     // going to the contact manager at once. NOTE: name is the port's.
     bool m_allowPotentialContacts = false;
@@ -91,7 +97,7 @@ struct ProcessCollisionOutput {
         float time = 3.40282e38f;                        // +0x20 FLT_MAX: none
         float separatingVelocity = 0.0f;                 // +0x30 along the normal (negative: closing)
         std::uint8_t gskCache[0x10] = {};                // +0x40 the pair's hkpGskCache at the impact
-        ContactPointProperties properties = {};          // +0x50 filled by the contact manager
+        ToiContactPointProperties properties;            // +0x50 filled by the contact manager
     };
 
     static constexpr int kMaxContactPoints = 64;
@@ -458,7 +464,7 @@ public:
     // it, filling the point's properties.
     virtual Result addToi(const CdBody& a, const CdBody& b, const ProcessCollisionInput& input,
                           ProcessCollisionOutput& output, float toi, ContactPoint& point, const void* gskCache,
-                          float& projectedVelocity, ContactPointProperties& propertiesOut) = 0;
+                          float& projectedVelocity, ToiContactPointProperties& propertiesOut) = 0;
     virtual void removeToi(ConstraintOwner& owner, ContactPointProperties& properties) = 0;
     // NOTE: name uncertain (slot after removeToi).
     virtual void cleanup() = 0;
@@ -482,7 +488,7 @@ public:
                                    ContactPoint& point) override;
     Result addToi(const CdBody& a, const CdBody& b, const ProcessCollisionInput& input,
                   ProcessCollisionOutput& output, float toi, ContactPoint& point, const void* gskCache,
-                  float& projectedVelocity, ContactPointProperties& propertiesOut) override;
+                  float& projectedVelocity, ToiContactPointProperties& propertiesOut) override;
     Result reserveContactPoints(int numPoints) override;
     void removeContactPoint(ContactPointId id, ConstraintOwner& owner) override;
     void processContact(const void* collidableA, const void* collidableB, const ProcessCollisionInput& input,

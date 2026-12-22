@@ -90,6 +90,8 @@ public:
     // NOTE: hkpWorld::m_memoryWatchDog (+0x50) on the console; kept here because the
     // port's world has no Havok-side slot for it.
     const sly::physics::WorldMemoryWatchDog* m_memoryWatchDog = nullptr;
+    // WorldMemoryUtil::checkHeapBeforeStep for the world, when it has a watchdog.
+    void checkHeapBeforeStep();
     // hkpWorld::getMemoryWatchDog (read where the watchdog's world lives on the console).
     // @func 0x0092D4A8 hkpWorld::getMemoryWatchDog
     const sly::physics::WorldMemoryWatchDog* getMemoryWatchDog() const { return m_memoryWatchDog; }

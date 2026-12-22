@@ -333,11 +333,11 @@ void HkPoseSetModelSpaceTransforms(HkaPose* pose, const std::vector<HkQsTransfor
     }
 }
 
-// @func 0x0076F618 HkQuatNormalizePositiveW
-ape::Vec4 HkQuatNormalizePositiveW(const ape::Vec4& q)
+// @func 0x0076F618 HkQuatAxis
+ape::Vec4 HkQuatAxis(const ape::Vec4& q)
 {
-    const float lengthSq = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w;
-    // A zero quaternion stays zero (no division by zero).
+    const float lengthSq = q.x * q.x + q.y * q.y + q.z * q.z;
+    // No rotation, no axis: everything is zero.
     float scale = lengthSq > 0.0f ? 1.0f / std::sqrt(lengthSq) : 0.0f;
     if (q.w < 0.0f)
         scale = -scale;

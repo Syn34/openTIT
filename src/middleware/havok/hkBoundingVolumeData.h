@@ -8,17 +8,18 @@
 
 namespace hk {
 
-// hkAabbUint32: a quantized box (32 bytes).
+// hkAabbUint32: a box in the broad phase's integer space (32 bytes). The expansions, shifted left
+// by expansionShift, take it to the box of the whole step.
 struct AabbUint32 {
     std::uint32_t min[3];
     std::uint8_t expansionMin[3];
     std::uint8_t expansionShift;
     std::uint32_t max[3];
     std::uint8_t expansionMax[3];
-    std::uint8_t shapeKeyByte;
+    std::uint8_t shapeKeyByte;     // child boxes: the low byte of the shape key
 };
 
-struct BoundingVolumeData {
+struct BoundingVolumeData : AabbUint32 {
     // An invalid volume (min above max) without child boxes.
     BoundingVolumeData();
 
@@ -28,12 +29,6 @@ struct BoundingVolumeData {
     // Frees the child boxes and keys and clears the counts.
     void deallocate();
 
-    std::uint32_t min[3];
-    std::uint8_t expansionMin[3];
-    std::uint8_t expansionShift;
-    std::uint32_t max[3];
-    std::uint8_t expansionMax[3];
-    std::uint8_t padding;
     std::uint16_t numChildShapeAabbs = 0;       // +0x20
     std::uint16_t capacityChildShapeAabbs = 0;  // +0x22
     AabbUint32* childShapeAabbs = nullptr;      // +0x24

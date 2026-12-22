@@ -76,7 +76,10 @@ void BezierSplit(const BezierSegment& c, BezierSegment& first, BezierSegment& se
     const Vec3 p23 = Mid(c.p[2], c.p[3]);
     const Vec3 p012 = Mid(p01, p12);
     const Vec3 p123 = Mid(p12, p23);
-    const Vec3 middle = Mid(p012, p123);
+    // The engine joins the halves at the middle of the inner control points rather
+    // than at the true curve point Mid(p012, p123). Every arc length, and with it
+    // every spline parameter, was authored against this.
+    const Vec3& middle = p12;
 
     SetXYZ(first.p[0], c.p[0]);
     SetXYZ(first.p[1], p01);
