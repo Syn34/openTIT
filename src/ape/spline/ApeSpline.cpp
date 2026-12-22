@@ -98,7 +98,9 @@ float BezierLength(float tolerance, const BezierSegment& curve)
     for (int i = 0; i < 3; ++i)
         polygon += Distance(curve.p[i + 1], curve.p[i]);
     const float error = polygon - Distance(curve.p[3], curve.p[0]);
-    if (error * error <= tolerance)
+    // PC: points of a damaged file (not a number, or far outside any level) end the search too.
+    constexpr float kLongestCurve = 1.0e7f;
+    if (error * error <= tolerance || !(polygon < kLongestCurve))
         return polygon;
 
     BezierSegment first, second;

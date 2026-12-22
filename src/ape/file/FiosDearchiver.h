@@ -16,6 +16,8 @@
 
 namespace ape::file { class PsarcArchive; }
 
+namespace ape::file { class FileStream; }
+
 namespace ape::fios {
 
 class DearchiverLayer : public MediaLayer {
@@ -38,6 +40,9 @@ public:
     uint32_t MountArchive(const std::string& path);
     // Drops one reference; the archive goes when the last one does.
     uint32_t UnmountArchive(const std::string& path);
+    // Requests this layer answers from its archives; the rest goes to the media below.
+    uint32_t Execute(MediaRequest& request) override;
+    uint32_t ExecuteImmediate(MediaRequest& request) override;
     size_t MountedCount() const;
     // Frees what the archives build on demand (the sorted path tables); it
     // is rebuilt when next needed.
@@ -75,6 +80,12 @@ private:
                                std::string* child);
     // First manifest path index below `directory`, or -1 (lock held).
     static int FindFirstChild(const Archive& archive, const std::string& directory);
+    // For a file kept in an archive (or in an archive inside one): the archive's path and
+    // where the wanted bytes lie in it.
+    bool PathToBlocks(std::string& path, uint64_t& offset, uint64_t& length);
+    uint32_t Prefetch(MediaRequest& request);
+    // Reads `bytes` at `offset` of a file inside an archive.
+    size_t ReadArchiveFile(file::FileStream& stream, uint64_t offset, void* dst, size_t bytes);
     // Entry `index` of `archive` = file `child` of a listed directory.
     uint32_t MakeDirEntry(const Archive& archive, size_t index, const std::string& child, DirEntry& out);
     // Directory `directory` of `archive` (relative to its root), entry `index`.

@@ -440,7 +440,7 @@ void SubtitleTextHold(ape::ApeGuiObject* text, bool hold)
 ape::ApeRefCounted* WorldObjectScriptRef(ape::world::ApeObj* object) { return object; }
 bool ProjectileFinished(const entity::Entity* projectile)
 {
-    return static_cast<const entity::PhysicalEntity*>(projectile)->physState == entity::PhysicalEntity::kPhys_InWorld;
+    return static_cast<const entity::PhysicalEntity*>(projectile)->physState != entity::PhysicalEntity::kPhys_InWorld;
 }
 int PlayerComponent25State(entity::Entity* player)
 {

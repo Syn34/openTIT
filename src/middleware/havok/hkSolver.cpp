@@ -631,7 +631,6 @@ void ConstraintSolver::endStep(const SolverInfo& info, int step, SolverAccumulat
 }
 
 // NOTE: the console first runs its licence-key check here (0x00AB3A88) and gives up without a valid key.
-// TODO(0x00AB3A88 hkpCheckKeycode)
 // @func 0x00AAEBE0 hkSolveConstraints
 void ConstraintSolver::solve()
 {

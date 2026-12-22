@@ -7,15 +7,12 @@
 
 #include "middleware/havok/hkArray.h"
 #include "middleware/havok/hkCollectors.h"
+#include "middleware/havok/hkAabb.h"
 #include "middleware/havok/hkMath.h"
 #include "middleware/havok/hkShapeContainer.h"
 
 namespace hk {
 
-struct Aabb {
-    Vector4 min;
-    Vector4 max;
-};
 
 // hkVector4::setInt24W / getInt24W: a vertex id kept in the w component of a point as a
 // float of the form 0x3F00xxxx (so it stays a harmless number in [0.5, 1)).

@@ -54,14 +54,87 @@ Vector4 normalized3(const Vector4& v)
 }
 } // namespace
 
+int WeldingUtility::codeOf(float angle)
+{
+    const int code = int(std::lround((angle + kPi) * (15.0f / kPi)));
+    return std::clamp(code, 0, kNumAngles - 1);
+}
+
+// Two-sided triangles are seen from the side the normal comes from; from the back a ridge is a valley. The normal
+// may lean over an edge as far as the surface of the neighbour there, not at all towards a flat or rising one. A
+// corner has two edges to look at. When it leans further the neighbour has the contact and this one goes; only a
+// shape whose core is inside the triangle, where the normal says little, has it turned back to that limit.
+// NOTE: the console does this with a classification into sectors, four at a time.
+TriangleShape::WeldResult TriangleShape::weldTwoSided(const std::uint16_t* featureIds, int numFeatures,
+                                                      const Vector4& contactPointWs, const Transform& triangleToWorld,
+                                                      const ConvexShape* collidingShape,
+                                                      const Transform* collidingToWorld,
+                                                      Vector4& separatingNormal) const
+{
+    if (numFeatures >= 3)
+        return WeldResult::AcceptUnmodified;
+    const Vector4 face = normalized3((m_vertices[1] - m_vertices[0]).cross(m_vertices[2] - m_vertices[0]));
+    const Vector4 local = rotatedInverseDir(triangleToWorld.rotation, separatingNormal);
+    const float side = local.dot3(face) < 0.0f ? -1.0f : 1.0f;
+    const Vector4 upwards = face * side;
+
+    const int corner = featureIds[0] % 3;
+    int edges[2] = {corner, (corner + 2) % 3};   // the ones that start and end in the corner
+    int numEdges = 2;
+    if (numFeatures == 2) {
+        const int other = featureIds[1] % 3;
+        if (corner == other)
+            return WeldResult::AcceptUnmodified;
+        edges[0] = (corner + 1) % 3 == other ? corner : other;
+        numEdges = 1;
+    }
+
+    constexpr float kTolerance = 0.1f;       // about half the step between two codes
+    constexpr float kFlatTolerance = 0.02f;
+    float worst = 0.0f, limit = 0.0f;
+    bool isValley = false;
+    Vector4 outward;
+    for (int i = 0; i < numEdges; ++i) {
+        const int code = (m_weldingInfo >> (5 * edges[i])) & 0x1F;
+        if (code == WeldingUtility::kNoWeldingCode)
+            continue;
+        const Vector4 direction = normalized3(m_vertices[(edges[i] + 1) % 3] - m_vertices[edges[i]]);
+        const Vector4 out = direction.cross(face);
+        const float neighbour = side * (float(code) * (kPi / 15.0f) - kPi);
+        const float lean = std::atan2(local.dot3(out), local.dot3(upwards));
+        const float excess = lean - std::max(neighbour, 0.0f)
+                           - (std::fabs(neighbour) < kFlatTolerance ? kFlatTolerance : kTolerance);
+        if (excess > worst) {
+            worst = excess;
+            limit = std::max(neighbour, 0.0f);
+            isValley = neighbour < -kTolerance;
+            outward = out;
+        }
+    }
+    if (worst <= 0.0f)
+        return WeldResult::AcceptUnmodified;
+    if (isValley || !collidingShape || !collidingToWorld || separatingNormal.w > -collidingShape->m_radius)
+        return WeldResult::Reject;
+
+    const Vector4 snapped =
+        rotatedDir(triangleToWorld.rotation, normalized3(upwards * std::cos(limit) + outward * std::sin(limit)));
+    Vector4 support;
+    collidingShape->getSupportingVertex(rotatedInverseDir(collidingToWorld->rotation, snapped * -1.0f), support);
+    const float distance =
+        snapped.dot3(transformedPos(*collidingToWorld, support) - contactPointWs) - collidingShape->m_radius;
+    if (distance > std::max(separatingNormal.w, 0.0f))
+        return WeldResult::Reject;
+    separatingNormal = snapped;
+    separatingNormal.w = distance;
+    return WeldResult::AcceptModified;
+}
+
 // The contact lies on a corner or an edge (feature ids are vertex ids; 3 ids = the face,
 // left alone). The edge is (corner, next corner); its welding code says at which angle
 // the neighbouring triangle continues. A normal leaning further out over the edge than
 // the neighbour's surface allows is replaced by the snap normal of that code (in the
 // triangle's frame: face normal * cos + outward edge direction * sin), with the distance
 // along the new normal.
-// NOTE: two-sided triangles take the side the normal comes from and are then handled as
-// anticlockwise ones; the console runs a four-lane sector classification for them.
 // @func 0x008A10A8 hkpTriangleShape::weldContactPoint
 TriangleShape::WeldResult TriangleShape::weldContactPoint(std::uint16_t* featureIds, std::uint8_t& numFeatures,
                                                           const Vector4& contactPointWs,
@@ -72,6 +145,9 @@ TriangleShape::WeldResult TriangleShape::weldContactPoint(std::uint16_t* feature
 {
     if (m_weldingType == WeldingUtility::WeldingTypeNone || numFeatures == 0)
         return WeldResult::AcceptUnmodified;
+    if (m_weldingType == WeldingUtility::WeldingTypeTwoSided)
+        return weldTwoSided(featureIds, numFeatures, contactPointWs, triangleToWorld, collidingShape, collidingToWorld,
+                            separatingNormal);
 
     auto cornerOf = [](int vertexId) { return vertexId % 3; };
     int corner = cornerOf(featureIds[0]);
@@ -105,16 +181,7 @@ TriangleShape::WeldResult TriangleShape::weldContactPoint(std::uint16_t* feature
 
     const Vector4 localNormal = rotatedInverseDir(triangleToWorld.rotation, separatingNormal);
     float cosAngle = localNormal.dot3(faceNormal);
-    std::uint8_t type = m_weldingType;
-    if (type == WeldingUtility::WeldingTypeTwoSided) {
-        if (cosAngle < 0.0f) {
-            faceNormal = faceNormal * -1.0f;
-            outward = outward * -1.0f;
-            cosAngle = -cosAngle;
-        }
-        type = WeldingUtility::WeldingTypeAnticlockwise;
-    }
-
+    const std::uint8_t type = m_weldingType;
     float snapCos, snapSin;
     bool needsSnap;
     if (type == WeldingUtility::WeldingTypeAnticlockwise) {

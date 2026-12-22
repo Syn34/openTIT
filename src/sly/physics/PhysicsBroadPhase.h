@@ -16,6 +16,10 @@
 #include <memory>
 #include <vector>
 
+namespace hk {
+struct Aabb;
+} // namespace hk
+
 namespace sly {
 namespace physics {
 
@@ -61,6 +65,7 @@ private:
 
     Entry* Find(const WorldObject& object) const;
     void Apply(const ChangedPairs& changes);
+    bool StillFits(const Entry& entry, const hk::Aabb& box) const;
     static std::vector<WorldObject*> InOrder(std::vector<Entry*>& entries);
 
     std::unique_ptr<Tree> m_tree;

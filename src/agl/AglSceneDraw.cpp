@@ -110,30 +110,9 @@ void DrawAdditiveEmitters(AglRenderTarget* view)
 } // namespace
 
 // @func 0x00518610 DrawSceneOutlines
-// NOTE: with SPU bucket sorting the console reserves a command buffer slot
-// here that 0x00517880 fills later; the PC draws at once.
 void DrawSceneOutlines()
 {
     GetOutlineSystem().Draw();
-}
-
-// The SPU bucket sort of the console. When a view's scene settings ask for it
-// (bit 0x20 of the settings byte at +0x6F0) the first bucket is terminated and
-// handed to an SPU sort job (StartSceneDrawJob), and the PPU draws are left in
-// reserved command blocks that 0x00517880 stitches into the sorted stream
-// afterwards. The PC always sorts the buckets on the CPU (BeginRenderView), so
-// the sort is never started and there is nothing to stitch: neither function
-// is ported.
-// TODO(0x0051A6D4 BeginSpuBucketSort)
-bool BeginSpuBucketSort()
-{
-    return false;
-}
-
-// TODO(0x00517880 StitchSpuSortedBuckets)
-void StitchSpuSortedBuckets()
-{
-    // Only does work after BeginSpuBucketSort started a sort (never on PC).
 }
 
 // @func 0x00518E78 DrawScene
@@ -144,11 +123,11 @@ void StitchSpuSortedBuckets()
 // and emitters, the screen space buckets, the draw list, the first
 // post-processing pass, the world's late callbacks, the late
 // post-processing, the occlusion queries and the UI.
-// NOTE: the console can have SPU jobs sort the buckets (0x00F66F94, see
-// DrawStencilShadowPass); it then reserves command buffer slots for the
-// PPU draws (0x00537DD4) and fills them afterwards (0x00517880, which does
-// nothing without SPU sorting). GPU progress labels (0x7E..0x92) are not
-// emitted here.
+// NOTE: the console can have SPU jobs sort the buckets (0x0051A6D4); it then
+// reserves command buffer slots for the draws in between and fills them
+// afterwards (0x00517880). The buckets are sorted on the CPU here and
+// everything is drawn in order. GPU progress labels (0x7E..0x92) are not
+// emitted.
 void DrawScene()
 {
     AglRenderTarget* view = GetRenderingView();

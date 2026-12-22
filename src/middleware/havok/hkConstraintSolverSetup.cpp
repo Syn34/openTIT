@@ -93,6 +93,14 @@ std::vector<SolverAccumulator> makeAccumulators(const StepInfo& stepInfo, Motion
     return bodies;
 }
 
+void buildConstraint(const SolverConstraint& constraint, const SchemaBuildInfo& buildInfo,
+                     const SolverAccumulator* bodies, Motion* const* motions, SchemaStream& stream)
+{
+    const auto motionOf = [&](int body) { return body == SolverConstraint::kFixedBody ? nullptr : motions[body]; };
+    build(constraint, buildInfo, bodies, slotOf(constraint.bodyA), slotOf(constraint.bodyB),
+          motionOf(constraint.bodyA), motionOf(constraint.bodyB), stream);
+}
+
 // NOTE: the console also takes memory from the solver allocator, sized by the island, and brings the bodies'
 // broad-phase boxes up to date afterwards; the port's bodies have none to keep.
 // @func 0x00982070 hkpConstraintSolverSetup::solve
@@ -102,14 +110,12 @@ int solveAndStep(const SolverInfo& solverInfo, const StepInfo& stepInfo,
 {
     std::vector<SolverAccumulator> bodies = makeAccumulators(stepInfo, motions, numMotions);
     const SchemaBuildInfo buildInfo = makeBuildInfo(solverInfo, stepInfo);
-    const auto motionOf = [&](int body) { return body == SolverConstraint::kFixedBody ? nullptr : motions[body]; };
 
     SchemaStream stream;
     for (const bool late : {false, true})
         for (const SolverConstraint& constraint : constraints)
             if (constraint.isLate == late)
-                build(constraint, buildInfo, bodies.data(), slotOf(constraint.bodyA), slotOf(constraint.bodyB),
-                      motionOf(constraint.bodyA), motionOf(constraint.bodyB), stream);
+                buildConstraint(constraint, buildInfo, bodies.data(), motions, stream);
 
     ElementTemps temps;
     ConstraintSolver solver(solverInfo, stream, bodies.data(), int(bodies.size()), temps);

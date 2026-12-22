@@ -140,8 +140,6 @@ AglSurface* CreateDisplayView(const AglSurface* source, uint16_t width, uint16_t
 void CreateStereoDisplayViews(AglRenderSurface* backBuffer);
 // Creates the back buffer and all of its display views.
 void CreateDisplaySurfaces();
-// Releases the tile and z-cull regions of the back buffer surfaces.
-void UnbindDisplayTiles();
 // Switches the video output to 'resolution' and registers the display
 // buffers of the current layout with the device. Returns false when the
 // output cannot be configured.

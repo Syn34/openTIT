@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <shared_mutex>
 #include <string>
 #include <vector>
 
@@ -90,6 +91,13 @@ void CloseDirectory(DirectoryCursor& cursor);
 // directory. kError_EOF past the last entry.
 uint32_t GetDirectoryEntry(const std::string& root, DirectoryCursor& cursor, const char* relative, uint32_t index,
                            std::string& outName, bool& outIsDirectory);
+
+// State of one host media: its open listing, and the lock that keeps requests out while the
+// files of a lost media are opened again.
+struct MediaState {
+    DirectoryCursor directory;
+    std::shared_mutex recoverLock;
+};
 
 // After the media was lost: waits until the root is back, then reopens every
 // open file record. Returns kError_None when all files came back.

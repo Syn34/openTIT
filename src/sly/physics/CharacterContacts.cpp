@@ -72,29 +72,30 @@ int RayMeshTriangle(const Shape& shape, const ape::Matrix34& frame, const ape::V
     const ape::Vec3 dir = Sub(InverseTransformPoint(frame, to), origin);
     int best = -1;
     float bestT = 1.0f;
-    for (size_t i = 0; i < mesh.triangles.size(); ++i) {
+    mesh.ForEachAlong(origin, InverseTransformPoint(frame, to), bestT, [&](size_t i) {
         ape::Vec3 a, b, c;
         mesh.Corners(i, a, b, c);
         const ape::Vec3 e1 = Sub(b, a), e2 = Sub(c, a);
         const ape::Vec3 p = Cross(dir, e2);
         const float det = Dot(e1, p);
         if (std::fabs(det) < 1e-12f)
-            continue;
+            return true;
         const float inv = 1.0f / det;
         const ape::Vec3 s = Sub(origin, a);
         const float u = Dot(s, p) * inv;
         if (u < 0.0f || u > 1.0f)
-            continue;
+            return true;
         const ape::Vec3 q = Cross(s, e1);
         const float v = Dot(dir, q) * inv;
         if (v < 0.0f || u + v > 1.0f)
-            continue;
+            return true;
         const float t = Dot(e2, q) * inv;
         if (t >= 0.0f && t <= bestT) {
             bestT = t;
             best = int(i);
         }
-    }
+        return true;
+    });
     return best;
 }
 

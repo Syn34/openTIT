@@ -648,7 +648,7 @@ void EnemyAI::UpdateAimPose()
     if (!(aimWeight > 0.0f))
         return;
 
-    // A third of the pitch for each spine bone, about the bone's own x axis.
+    // A third of the pitch for each spine bone, about the bone's own -x axis.
     static const uint32_t kSpineBones[3] = {0xB3521F35u, 0xB3521F36u, 0xB3521F37u};
     const float angle = aimPitch / 3.0f * aimWeight * 0.5f;
     for (uint32_t boneName : kSpineBones) {
@@ -656,8 +656,7 @@ void EnemyAI::UpdateAimPose()
         const int bone = skeleton ? skeleton->FindBone(boneName) : -1;
         if (bone < 0)
             continue;
-        // NOTE: console constant 0x01164B80, assumed the x axis.
-        ape::Vec3 axis = {1.0f, 0.0f, 0.0f, 0.0f};
+        ape::Vec3 axis = {-1.0f, 0.0f, 0.0f, 0.0f};   // 0x01164B80
         ape::Matrix34InvRotateVectorInPlace(axis, skeleton->model[bone]);
         const float inverseLength = 1.0f / std::sqrt(ape::Vec3LengthSq(axis));
         const float sine = ape::FastSin(angle);

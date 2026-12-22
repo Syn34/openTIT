@@ -39,7 +39,7 @@ struct PathCostSample {
 void ExpandSearchArea(const area::Area* area, PathSearchJob& job, KeyedMinHeap& open);
 // Runs the A* search of `job` on the PPU (cheapest open area first until the goal is taken
 // or the open list runs dry).
-void RunPathSearchOnPpu(PathSearchJob& job);
+void RunPathSearch(PathSearchJob& job);
 // Cheapest chain of areas from `start` (entered at `from`) to `goal` (reached at `to`), as a
 // new word array of area words start first; null when there is none.
 r13::CopiedWordArray* FindAreaPath(const Vec3& from, const area::Area* start, const Vec3& to,

@@ -13,7 +13,8 @@ namespace physics {
 
 namespace {
 
-constexpr float kBoxMargin = 0.01f;
+// Half of the usual collision tolerance: contacts exist before the bodies meet.
+constexpr float kBoxMargin = 0.05f;
 
 hk::Vector4 ToHk(const ape::Vec3& v) { return { v.x, v.y, v.z, 0.0f }; }
 
@@ -200,6 +201,18 @@ void WorldBroadPhase::Reinsert(WorldObject& object)
 // @func 0x0096D258 hkpWorldOperationUtil::updateEntityBV
 void WorldBroadPhase::Update(WorldObject& object) { Update({ &object }, { object.WorldBounds() }); }
 
+// The tree's box, which has a margin, still covers the object and is not much too large for it either.
+bool WorldBroadPhase::StillFits(const Entry& entry, const hk::Aabb& box) const
+{
+    constexpr float kMostSlack = 4.0f * kBoxMargin;
+    hk::Aabb stored;
+    m_tree->getAabb(entry, stored);
+    const hk::Vector4 below = box.min - stored.min, above = stored.max - box.max;
+    const auto fits = [](float a, float b) { return a >= 0.0f && b >= 0.0f && a + b <= kMostSlack; };
+    return fits(below.x, above.x) && fits(below.y, above.y) && fits(below.z, above.z);
+}
+
+// Most objects of a step move so little that the tree need not hear of it.
 // @func 0x00944ED8 hkpSimulation::collideEntitiesBroadPhaseDiscrete
 // @func 0x0094B510 hkpContinuousSimulation::collideEntitiesBroadPhaseContinuous
 void WorldBroadPhase::Update(const std::vector<WorldObject*>& objects, const std::vector<ape::Aabb>& boxes)
@@ -208,10 +221,14 @@ void WorldBroadPhase::Update(const std::vector<WorldObject*>& objects, const std
     std::vector<hk::TypedBroadPhaseHandle*> handles;
     std::vector<hk::Aabb> tight;
     for (std::size_t i = 0; i < objects.size(); ++i) {
-        if (Entry* const entry = Find(*objects[i])) {
-            handles.push_back(entry);
-            tight.push_back(UsableBox(boxes[i]));   // the tree adds the margin
-        }
+        Entry* const entry = Find(*objects[i]);
+        if (!entry)
+            continue;
+        const hk::Aabb box = UsableBox(boxes[i]);
+        if (StillFits(*entry, box))
+            continue;
+        handles.push_back(entry);
+        tight.push_back(box);   // the tree adds the margin
     }
     if (handles.empty())
         return;

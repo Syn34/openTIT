@@ -4,6 +4,8 @@
 #include "sly/physics/PhysicsBroadPhase.h"
 #include "sly/physics/PhysicsClosestPoints.h"
 #include "sly/physics/PhysicsConstraints.h"
+#include "sly/physics/PhysicsContacts.h"
+#include "sly/physics/PhysicsStepJobs.h"
 
 #include "middleware/havok/hkBodyMotion.h"
 #include "middleware/havok/hkCollisionInput.h"
@@ -48,19 +50,6 @@ ape::Vec3 CenterAt(const hk::Motion& motion, float time)
     return V(from.x + t * (to.x - from.x), from.y + t * (to.y - from.y), from.z + t * (to.z - from.z));
 }
 float TurnOf(const hk::Motion& motion) { return motion.m_motionState.deltaAngle_90.w; }   // its angle
-
-// The quality type a pair is looked up by. NOTE: the port's bodies start with quality 0, which is the one of
-// fixed bodies; on others it stands for "not set", and those become keyframed and debris bodies as the console's
-// constructor makes them.
-int QualityOf(const Body& body)
-{
-    using Dispatcher = hk::CollisionDispatcher;
-    if (body.IsStatic())
-        return Dispatcher::kQualityFixed;
-    if (body.QualityType() == 0 || body.QualityType() >= Dispatcher::kMaxCollidableQualities)
-        return body.IsKeyframed() ? Dispatcher::kQualityKeyframed : Dispatcher::kQualityDebris;
-    return body.QualityType();
-}
 
 bool IsRunning(const Body& body) { return body.IsActive() && !body.IsStatic(); }
 
@@ -177,7 +166,7 @@ ape::Matrix34 ContinuousSimulation::FrameAt(const Body& body, float time)
     return way ? FrameAt(*way, time) : body.m_transform;
 }
 
-ShapeSweep ContinuousSimulation::SweepOf(const Body& body, float from)
+ShapeSweep ContinuousSimulation::SweepOf(const Body& body, float from) const
 {
     // The blend between two rotations does not turn quite evenly.
     constexpr float kUnevenTurning = 1.1f;
@@ -219,14 +208,25 @@ ape::Aabb ContinuousSimulation::SweptBox(const Way& way, float from, float to)
     return box;
 }
 
-void ContinuousSimulation::SweptBounds(std::vector<WorldObject*>& bodies, std::vector<ape::Aabb>& boxes) const
+// Runs right after the bodies moved. NOTE: the console works out the contacts for the next step in the same pass
+// (World::Collide here) and tells the islands' post-collide listeners, which the game has none of.
+// @func 0x0094E9C0 hkpContinuousSimulation::collideInternal (NOTE: name from its place in the interface)
+// @func 0x0095CDF0 hkpMultiThreadedSimulation broad phase job (NOTE: name from its timer, "TtBroadphase")
+void ContinuousSimulation::Collide()
 {
+    std::vector<Body*> bodies;
+    std::vector<WorldObject*> objects;
+    std::vector<ape::Aabb> boxes;
     for (const Way& way : m_ways) {
         if (!way.isRecorded || way.body->GetWorld() != &m_world)
             continue;
         bodies.push_back(way.body);
+        objects.push_back(way.body);
         boxes.push_back(SweptBox(way, m_stepInfo.startTime, m_stepInfo.endTime));
     }
+    m_world.m_broadPhase->Update(objects, boxes);
+    if (m_wantImpacts)
+        CollideBodies(bodies, m_stepInfo.startTime);
 }
 
 // --- impacts ----------------------------------------------------------------------------------------
@@ -234,23 +234,16 @@ void ContinuousSimulation::SweptBounds(std::vector<WorldObject*>& bodies, std::v
 // NOTE: the console's collision agents look for impacts while they work out the contacts; here a pair is only
 // looked at when it moves far enough for one.
 // @func 0x0094CCD8 hkpContinuousSimulation::processAgentCollideContinuous (NOTE: name from its role)
-void ContinuousSimulation::CollidePair(Body& a, Body& b, float from)
+bool ContinuousSimulation::FindImpactOf(Body& a, Body& b, float from, ToiEvent& event) const
 {
-    const auto cannotImpact = [](const Body& body) {
-        return body.GetShape().kind == ShapeKind::None || body.GetWorld() == nullptr;
-    };
-    if (cannotImpact(a) || cannotImpact(b) || (!a.IsDynamic() && !b.IsDynamic()))
-        return;
-    const hk::CollisionQualityInfo& quality = m_world.Dispatcher().collisionQualityOf(QualityOf(a), QualityOf(b));
-    if (!quality.useContinuousPhysics)
-        return;
+    const hk::CollisionQualityInfo& quality = m_world.Dispatcher().collisionQualityOf(CollisionQualityOf(a), CollisionQualityOf(b));
     const float depth = std::min(a.AllowedPenetrationDepth(), b.AllowedPenetrationDepth());
     const float minExtraDepth = -quality.minExtraSeparation * depth;
     const ShapeSweep sweepA = SweepOf(a, from), sweepB = SweepOf(b, from);
     const float reach = Length(V(sweepA.travel.x - sweepB.travel.x, sweepA.travel.y - sweepB.travel.y,
                                  sweepA.travel.z - sweepB.travel.z)) + sweepA.turn + sweepB.turn;
-    if (!(reach > minExtraDepth) || m_ignoredPairs.count({ &a, &b }) || !m_world.PairAccepts(a, b))
-        return;
+    if (!(reach > minExtraDepth))
+        return false;
 
     // Every impact a pair has had lets it sink in a little deeper before the next one.
     const auto count = m_impactsOfPair.find({ &a, &b });
@@ -262,8 +255,7 @@ void ContinuousSimulation::CollidePair(Body& a, Body& b, float from)
     settings.minExtraDepth = minExtraDepth;
     ShapeImpact impact;
     if (!FindImpact(a.GetShape(), sweepA, b.GetShape(), sweepB, settings, impact))
-        return;
-    ToiEvent event;
+        return false;
     event.time = from + impact.fraction * (m_stepInfo.endTime - from);
     event.bodies[0] = &a;
     event.bodies[1] = &b;
@@ -271,27 +263,62 @@ void ContinuousSimulation::CollidePair(Body& a, Body& b, float from)
     event.normal = impact.point.normal;
     event.distance = impact.point.distance;
     event.allowedPenetration = depth;
-    m_events.push_back(event);
+    return true;
+}
+
+bool ContinuousSimulation::CanImpact(const Body& a, const Body& b) const
+{
+    const auto cannotImpact = [](const Body& body) {
+        return body.GetShape().kind == ShapeKind::None || body.GetWorld() == nullptr;
+    };
+    if (cannotImpact(a) || cannotImpact(b) || (!a.IsDynamic() && !b.IsDynamic()))
+        return false;
+    if (!m_world.Dispatcher().collisionQualityOf(CollisionQualityOf(a), CollisionQualityOf(b)).useContinuousPhysics)
+        return false;
+    return !m_ignoredPairs.count({ &a, &b }) && m_world.PairAccepts(a, b);
+}
+
+// Spread over the threads; the impacts found come in the order of the pairs.
+// @func 0x0094C050 hkpContinuousSimulation::processAgentNnEntriesNarrowPhaseContinuous (NOTE: name from its role)
+// @func 0x00956BE0 hkpMultiThreadedSimulation, adding a job's impacts to the queue ("TtAgentJob.addToi")
+void ContinuousSimulation::CollidePairs(const std::vector<BodyPair>& pairs, float from)
+{
+    constexpr int kPairsPerJob = 8;
+    std::vector<ToiEvent> events(pairs.size());
+    std::vector<char> isImpact(pairs.size(), 0);
+    StepJobs jobs;
+    jobs.AddRange(int(pairs.size()), kPairsPerJob, [&](int first, int last) {
+        for (int i = first; i < last; ++i) {
+            const std::size_t at = std::size_t(i);
+            isImpact[at] = FindImpactOf(*pairs[at].first, *pairs[at].second, from, events[at]);
+        }
+    });
+    jobs.Run();
+    for (std::size_t i = 0; i < pairs.size(); ++i)
+        if (isImpact[i])
+            m_events.push_back(events[i]);
 }
 
 // A pair of two of the bodies is looked at once.
 // @func 0x0094C520 hkpContinuousSimulation::collideEntitiesNarrowPhaseContinuous
+// @func 0x00959EA8 hkpMultiThreadedSimulation::collideEntitiesNarrowPhaseContinuous
 void ContinuousSimulation::CollideBodies(const std::vector<Body*>& bodies, float from)
 {
-    std::set<const Body*> done;
+    std::vector<BodyPair> pairs;
+    const uint32_t mark = ++m_lastMark;
     for (Body* body : bodies) {
-        done.insert(body);
+        body->m_collideMark = mark;
         for (WorldObject* object : m_world.m_broadPhase->Partners(*body)) {
             Body* const other = object->AsBody();
-            if (!other || done.count(other))
+            if (!other || other->m_collideMark == mark)
                 continue;
             // As at the end of the step, the body that was added first comes first.
-            if (body->uid < other->uid)
-                CollidePair(*body, *other, from);
-            else
-                CollidePair(*other, *body, from);
+            const BodyPair pair = body->uid < other->uid ? BodyPair(body, other) : BodyPair(other, body);
+            if (CanImpact(*pair.first, *pair.second))
+                pairs.push_back(pair);
         }
     }
+    CollidePairs(pairs, from);
 }
 
 void ContinuousSimulation::RemoveEventsOf(const std::vector<Body*>& bodies)
@@ -304,11 +331,24 @@ void ContinuousSimulation::RemoveEventsOf(const std::vector<Body*>& bodies)
                    m_events.end());
 }
 
-// NOTE: the port keeps no collision data of a pair from step to step that would have to be reset, too.
+void ContinuousSimulation::RemoveEventsOfPair(const Body& a, const Body& b)
+{
+    m_events.erase(std::remove_if(m_events.begin(), m_events.end(),
+                                  [&](const ToiEvent& e) {
+                                      return (e.bodies[0] == &a && e.bodies[1] == &b)
+                                          || (e.bodies[0] == &b && e.bodies[1] == &a);
+                                  }),
+                   m_events.end());
+}
+
+// The closest features of the body's pairs are looked for afresh, too.
+// @func 0x009470C0 hkpSimulation::resetCollisionInformationForEntities
 // @func 0x0094BC18 hkpContinuousSimulation::resetCollisionInformationForEntities
 void ContinuousSimulation::ResetCollisionInformation(const Body& body)
 {
     RemoveEventsOf({ const_cast<Body*>(&body) });
+    for (ContactPair* pair : body.m_contactPairs)
+        pair->ForgetFeatures();
     if (Way* way = WayOf(body))
         way->isRecorded = false;
 }
@@ -335,21 +375,15 @@ bool ContinuousSimulation::TakeEarliestEvent(ToiEvent& out)
 // NOTE: the console can stop between two impacts, when the game asks for a time inside the step, and before
 // them when memory runs out; neither happens here. Its world time is that of the impact in the meantime.
 // @func 0x0094D030 hkpContinuousSimulation::advanceTime
-void ContinuousSimulation::AdvanceTime(World::TouchingPairs& touching)
+void ContinuousSimulation::AdvanceTime()
 {
     if (!m_wantImpacts)
         return;
-    std::vector<Body*> bodies;
-    for (const Way& way : m_ways)
-        if (way.isRecorded && way.body->GetWorld() == &m_world)
-            bodies.push_back(way.body);
-    CollideBodies(bodies, m_stepInfo.startTime);
-
     const float stepStart = m_world.m_currentTime;
     ToiEvent event;
     while (TakeEarliestEvent(event)) {
         m_world.m_currentTime = stepStart + event.time;
-        HandleToi(event, touching);
+        HandleToi(event);
         ++m_numImpacts;
     }
     m_world.m_currentTime = stepStart;
@@ -357,7 +391,7 @@ void ContinuousSimulation::AdvanceTime(World::TouchingPairs& touching)
 
 void ContinuousSimulation::MoveToEnd(Way& way) { way.body->m_transform = FrameAt(way, m_stepInfo.endTime); }
 
-void ContinuousSimulation::HandleToi(const ToiEvent& event, World::TouchingPairs& touching)
+void ContinuousSimulation::HandleToi(const ToiEvent& event)
 {
     Body& a = *event.bodies[0];
     Body& b = *event.bodies[1];
@@ -382,7 +416,19 @@ void ContinuousSimulation::HandleToi(const ToiEvent& event, World::TouchingPairs
         Body::SeparatingVelocity(a, b, a.CenterOfMass(), b.CenterOfMass(), event.position, event.normal);
     SolverContact points;
     const bool hadWay[2] = { WayOf(a) != nullptr, WayOf(b) != nullptr };
-    const bool isAnswered = m_world.BeginContact(contact, touching, points);
+    ContactPair& pair = m_world.m_contacts->FindOrMake(a, b);
+    const bool isAnswered = m_world.ReportContact(contact, pair);
+    if (isAnswered) {
+        points.bodies[0] = &a;
+        points.bodies[1] = &b;
+        points.invMassScale[0] = contact.invMassScale[0];
+        points.invMassScale[1] = contact.invMassScale[1];
+        SolverPoint& point = points.points.emplace_back();
+        point.position = contact.position;
+        point.normal = contact.normal;
+        point.distance = contact.distance;
+        m_world.RunSolverHooks(points);
+    }
 
     // They may also have taken a body away or put it elsewhere, which ends the matter.
     const auto isGone = [&](const Body& body, bool hadOne) {
@@ -408,8 +454,8 @@ void ContinuousSimulation::HandleToi(const ToiEvent& event, World::TouchingPairs
         ReintegrateAndRecollide(moveOn, event.time);
 }
 
-// NOTE: like the contacts at the end of the step, an impact does not turn the bodies: there is one point for
-// what may be a whole face.
+// NOTE: an impact does not turn free bodies: there is one point for what may be a whole face. The contact points
+// of the next step let them topple.
 void ContinuousSimulation::Respond(const ToiEvent& event, const ContactPointEvent& contact,
                                    const SolverContact& points, std::vector<Body*>& moveOn)
 {
@@ -532,6 +578,18 @@ private:
     hk::SimpleContactConstraintAtom& m_atom;
 };
 
+// In an order that does not depend on how the pairs came about.
+// @func 0x00949BC8 hkpContinuousSimulation entity pair sort predicate
+// @func 0x0094A8B8 hkAlgorithm::quickSortRecursive<hkpEntity*> (in solveToi)
+// @func 0x0094AED8 hkAlgorithm::quickSortRecursive<hkpConstraintInstance*> (in solveToi; NOTE: element types from the use)
+std::vector<ContactPair*> SortedPairs(const Body& body, std::vector<ContactPair*> pairs)
+{
+    std::sort(pairs.begin(), pairs.end(), [&body](const ContactPair* a, const ContactPair* b) {
+        return a->Other(body)->uid < b->Other(body)->uid;
+    });
+    return pairs;
+}
+
 // The solver's settings for an impact: one soft sub step as long as a whole step.
 hk::SolverInfo ImpactSolverInfo(const hk::SolverInfo& world, const hk::StepInfo& stepInfo)
 {
@@ -553,14 +611,19 @@ hk::SolverInfo ImpactSolverInfo(const hk::SolverInfo& world, const hk::StepInfo&
 
 } // namespace
 
-// NOTE: the console solves every impact that is not of the "simplified" quality this way, together with the
-// other contacts of its bodies too; here contacts are no constraints, so only bodies that are linked need it.
+// NOTE: the console solves every impact that is not of the "simplified" quality this way; here only those of bodies
+// that a link or another contact holds.
 // @func 0x0094FC60 hkpContinuousSimulation::solveToi (NOTE: name from its timer, "StSolveToi")
 bool ContinuousSimulation::SolveToi(const ToiEvent& event, float friction, std::vector<Body*>& moveOn)
 {
-    const auto isLinked = [this](const Body* body) {
+    const auto isOther = [&event](const ContactPair* pair) {
+        return pair->isTouching && pair->isAnswered && pair->NumPoints() > 0
+            && !(pair->Other(*event.bodies[0]) == event.bodies[1] && pair->Other(*event.bodies[1]) == event.bodies[0]);
+    };
+    const auto isLinked = [&](const Body* body) {
         return std::any_of(m_world.m_constraints.begin(), m_world.m_constraints.end(),
-                           [body](const Constraint* c) { return c->Involves(body); });
+                           [body](const Constraint* c) { return c->Involves(body); })
+            || std::any_of(body->m_contactPairs.begin(), body->m_contactPairs.end(), isOther);
     };
     if (m_world.m_constraintMethod != World::ConstraintMethod::Iterative
         || std::none_of(moveOn.begin(), moveOn.end(), isLinked))
@@ -612,16 +675,23 @@ bool ContinuousSimulation::SolveToi(const ToiEvent& event, float friction, std::
         return body && !body->IsStatic() ? memberOf(body).slot : hk::solver::SolverConstraint::kFixedBody;
     };
 
-    struct Joint {
-        Constraint* constraint;
+    struct Joint {   // a constraint, or a contact with what the solver knew of it
+        const void* instance;
+        Body* bodies[2];
         int number;
+        ContactPair* contact = nullptr;
+        std::vector<hk::ContactPointProperties> results;
     };
     std::vector<Joint> joints;
+    const auto isKnown = [&joints](const void* instance) {
+        return std::any_of(joints.begin(), joints.end(),
+                           [instance](const Joint& joint) { return joint.instance == instance; });
+    };
+    constexpr int kContactPriority = 1;
     const auto activate = [&](Body* body) {
         memberOf(body).isActive = true;
         for (Constraint* constraint : m_world.m_constraints) {
-            const auto isThis = [constraint](const Joint& joint) { return joint.constraint == constraint; };
-            if (!constraint->Involves(body) || std::any_of(joints.begin(), joints.end(), isThis))
+            if (!constraint->Involves(body) || isKnown(constraint))
                 continue;
             hk::solver::SolverConstraint entry;
             entry.bodyA = slotOf(constraint->BodyA());
@@ -630,7 +700,22 @@ bool ContinuousSimulation::SolveToi(const ToiEvent& event, float friction, std::
             entry.build = [constraint](const hk::solver::SchemaBuildInfo& info, hk::solver::SchemaStream& stream) {
                 constraint->AddRows(info, stream);
             };
-            joints.push_back({ constraint, solver.addConstraint(entry, { kJointPriority, 0, 0 }, event.allowedPenetration) });
+            joints.push_back({ constraint, { constraint->BodyA(), constraint->BodyB() },
+                               solver.addConstraint(entry, { kJointPriority, 0, 0 }, event.allowedPenetration), nullptr, {} });
+        }
+        for (ContactPair* pair : SortedPairs(*body, body->m_contactPairs)) {
+            if (!isOther(pair) || isKnown(pair))
+                continue;
+            Body *const a = pair->BodyA(), *const b = pair->BodyB();
+            pair->Update(FrameAt(*a, event.time), FrameAt(*b, event.time), m_world.m_contacts->SettingsFor(*pair));
+            if (pair->NumPoints() == 0)
+                continue;
+            Joint joint{ pair, { a, b }, 0, pair, pair->SaveResults() };
+            hk::solver::SolverConstraint entry = pair->MakeSolverConstraint();
+            entry.bodyA = slotOf(a);
+            entry.bodyB = slotOf(b);
+            joint.number = solver.addConstraint(entry, { kContactPriority, 0, 0 }, event.allowedPenetration);
+            joints.push_back(std::move(joint));
         }
     };
     for (Body* body : moveOn)
@@ -647,7 +732,7 @@ bool ContinuousSimulation::SolveToi(const ToiEvent& event, float friction, std::
 
     // Bodies that the active ones would be torn off from become active too.
     const auto isTornAt = [&](const Joint& joint) {
-        constexpr int kMaxRows = 16;
+        constexpr int kMaxRows = 64;
         float velocities[kMaxRows];
         const int numRows = solver.rowVelocities(joint.number, kMaxRows, velocities);
         const float limit = solver.allowedPenetration(joint.number)
@@ -662,7 +747,7 @@ bool ContinuousSimulation::SolveToi(const ToiEvent& event, float friction, std::
             solver.solveOnce(walk == 0 && round > 0 ? Restart::OnlyNew : Restart::AllConstraints);
         std::vector<Body*> torn;
         for (const Joint& joint : joints)
-            for (Body* body : { joint.constraint->BodyA(), joint.constraint->BodyB() })
+            for (Body* body : joint.bodies)
                 if (body && body->IsDynamic() && !memberOf(body).isActive && isTornAt(joint))
                     torn.push_back(body);
         if (torn.empty())
@@ -672,6 +757,10 @@ bool ContinuousSimulation::SolveToi(const ToiEvent& event, float friction, std::
     }
     for (int walk = 0; walk < kFinalWalks; ++walk)
         solver.solveOnce(Restart::AllConstraints);
+    // The next step goes on from what the last one left.
+    for (Joint& joint : joints)
+        if (joint.contact)
+            joint.contact->RestoreResults(joint.results);
 
     moveOn.clear();
     for (const auto& member : members) {

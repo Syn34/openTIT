@@ -64,6 +64,12 @@ public:
                                 const Transform& triangleToWorld, const ConvexShape* collidingShape,
                                 const Transform* collidingToWorld, Vector4& separatingNormal) const;
 
+private:
+    WeldResult weldTwoSided(const std::uint16_t* featureIds, int numFeatures, const Vector4& contactPointWs,
+                            const Transform& triangleToWorld, const ConvexShape* collidingShape,
+                            const Transform* collidingToWorld, Vector4& separatingNormal) const;
+
+public:
     std::uint16_t m_weldingInfo = 0;
     std::uint8_t m_weldingType = 0;
     bool m_isExtruded = false;

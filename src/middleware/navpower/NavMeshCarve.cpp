@@ -571,40 +571,9 @@ bool HalfEdgeMesh::CarveRegion(uint32_t region) {
     return failed;
 }
 
-namespace {
-
-constexpr int32_t kSpuTaskFailed = 4;
-constexpr int32_t kSpuUnavailable = 5;
-
-// Block handed to the SPU carving task.
-struct SpuCarveJob {
-    HalfEdgeMesh* mesh;
-    const uint32_t* region;
-    uint32_t vertexChunks, edgeChunks, faceChunks;
-};
-
-// TODO(0x0065C9EC RunCarveTaskOnSpu)
-// The original creates a SPURS task running the carving program on the job interface's task
-// set and returns its exit code (kSpuTaskFailed when the task cannot be created). The port
-// has no SPUs.
-[[maybe_unused]] int32_t RunCarveTaskOnSpu(SpuCarveJob* /*job*/, const void* /*program*/) { return kSpuTaskFailed; }
-
-// TODO(0x0065CB58 TryCarveRegionOnSpu)
-// The original needs the job interface (system +0x44) to have SPURS and a task set, and the
-// mesh pools to fit the task (at most five chunks each); it then reserves five chunks per
-// pool and runs the task. The port has no job interface, so the SPU path is unavailable.
-int32_t TryCarveRegionOnSpu(HalfEdgeMesh* /*mesh*/, const uint32_t* /*region*/, const void* /*program*/) {
-    return kSpuUnavailable;
-}
-
-}  // namespace
-
 // @func 0x0065CE6C HalfEdgeMesh::CarveRegionAnywhere
 int32_t HalfEdgeMesh::CarveRegionAnywhere(uint32_t region) {
-    const uint32_t regionCopy = region;
-    int32_t result = TryCarveRegionOnSpu(this, &regionCopy, nullptr);
-    if (result == kSpuTaskFailed || result == kSpuUnavailable) result = CarveRegion(regionCopy) ? 2 : 0;
-    return result;
+    return CarveRegion(region) ? 2 : 0;  // the console tries an SPU first
 }
 
 namespace {
@@ -1165,8 +1134,7 @@ int32_t CarveConvexShape(HalfEdgeMesh& mesh, const r23::ShapeSnapshot& shape) {
 int32_t CarveShapeAnywhere(HalfEdgeMesh& mesh, const obstacles::Obstacle& source, float value) {
     auto* shape = new (r8::Memory().Allocate(sizeof(r23::ShapeSnapshot), r13::g_wordArrayCategory)) r23::ShapeSnapshot;
     shape->Capture(source, value);
-    int32_t result = TryCarveRegionOnSpu(&mesh, &shape->sourceId_0, nullptr);
-    if (result == kSpuTaskFailed || result == kSpuUnavailable) result = CarveConvexShape(mesh, *shape);
+    const int32_t result = CarveConvexShape(mesh, *shape);  // the console tries an SPU first
     r8::Memory().Free(shape);
     return result;
 }

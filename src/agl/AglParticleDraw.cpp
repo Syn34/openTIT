@@ -7,14 +7,14 @@
 // particle into the shared particle quad buffers (sprites, six alignments)
 // or draws the particle meshes one by one (mesh particles).
 //
-// NOTE: the console hands emitters without a path to SPU builders when they
-// are enabled (0x010F0A40: 0x005077B4 sprites, 0x005073F8 meshes, job
-// records built by 0x00528130). The PC always builds the particles here.
+// In the level's scene the building is done ahead by jobs (StartEmitterJobs);
+// emitters that follow a path are always built by their own draw.
 #include "agl/AglParticleEmitter.h"
 
 #include "agl/AglDrawBucket.h"
 #include "agl/AglInit.h"
 #include "agl/AglPrimitives.h"
+#include "agl/AglRenderQueue.h"
 #include "agl/AglRenderTarget.h"
 #include "agl/AglResources.h"
 #include "agl/AglShaderClass.h"
@@ -22,12 +22,16 @@
 #include "agl/gpu/CommandList.h"
 
 #include "ape/math/ApeMatrixOps.h"
+#include "platform/Platform.h"
 #include "ape/spline/ApeSpline.h"
 #include "ape/sys/ApeGeometry.h"
+#include "ape/sys/ApeJobs.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
+#include <new>
 
 namespace agl {
 
@@ -144,16 +148,15 @@ void UploadWorldViewProjection(const ape::Matrix34& world, const ape::Matrix44& 
     Cmd().SetVertexProgramConstants(0, 16, columns);
 }
 
-// Draws the indices written since the last batch (the end of every
-// sprite builder).
-void FlushParticleQuads(AglParticleGeometry& geometry)
+// Draws a range of the quad indices.
+void DrawParticleQuads(const AglParticleGeometry& geometry, uint32_t first, uint32_t count)
 {
-    if (geometry.drawCount == 0)
+    if (count == 0)
         return;
     BindVertexArrays(&geometry.decl, geometry.vertices[geometry.frame].Ptr());
     CommitFragmentProgram();
-    Cmd().DrawIndexArray(gpu::PrimitiveType::Triangles, geometry.drawCount, gpu::IndexType::U16,
-                         geometry.indices[geometry.frame].Ptr(geometry.drawFirst * sizeof(uint16_t)));
+    Cmd().DrawIndexArray(gpu::PrimitiveType::Triangles, count, gpu::IndexType::U16,
+                         geometry.indices[geometry.frame].Ptr(first * sizeof(uint16_t)));
 }
 
 // The quad corners of a particle relative to its centre, in the order the
@@ -178,12 +181,15 @@ QuadCorners ParticleCorners(const AglParticleDrawPacket& packet, float size)
 
 // Writes one quad per drawn particle (last particle first) through
 // 'placeCorner(particle, cornerX, cornerY)', which returns the vertex
-// position, then draws them.
+// position. The quads become the geometry's current batch.
 template <class PlaceCorner>
 void BuildQuads(const AglParticleDrawPacket& packet, PlaceCorner placeCorner)
 {
     AglParticleGeometry* geometry = GetParticleGeometry();
-    if (!geometry || !geometry->vertexCursor)
+    if (!geometry)
+        return;
+    geometry->drawCount = 0;
+    if (!geometry->vertexCursor)
         return;
     const uint32_t stride = geometry->stride;
     uint32_t base = uint32_t(geometry->vertexCursor - geometry->vertexBase) / stride;
@@ -218,7 +224,6 @@ void BuildQuads(const AglParticleDrawPacket& packet, PlaceCorner placeCorner)
 
     geometry->drawFirst = uint32_t(firstIndex - geometry->indexBase);
     geometry->drawCount = uint32_t(geometry->indexCursor - firstIndex);
-    FlushParticleQuads(*geometry);
 }
 
 // Quads in a plane: the corner offsets run along rows 'xRow' and 'yRow' of
@@ -341,6 +346,12 @@ void VelocityFrame(const ape::Vec4& velocity, const ape::Vec3& reference, const 
     const ape::Vec3& ref = std::fabs(Dot(along, reference)) > kParallelCos ? fallback : reference;
     normal = Normalized(Cross(along, ref));
     across = Cross(normal, along);
+}
+
+void ParticleColor(uint32_t index, float color[4])
+{
+    for (int c = 0; c < 4; ++c)
+        color[c] = float(g_scratch.color[index][c]) * (1.0f / 255.0f);
 }
 
 } // namespace
@@ -505,10 +516,15 @@ void AglParticleEmitter::BindParticleMesh(uint32_t slot) const
 // @func 0x00504F68 AglParticleEmitter::DrawParticleMesh
 void AglParticleEmitter::DrawParticleMesh(uint32_t slot, uint32_t index, const ape::Matrix44& viewProj) const
 {
-    UploadWorldViewProjection(g_scratch.rotation[index], viewProj);
     float color[4];
-    for (int c = 0; c < 4; ++c)
-        color[c] = float(g_scratch.color[index][c]) * (1.0f / 255.0f);
+    ParticleColor(index, color);
+    DrawPlacedMesh(slot, g_scratch.rotation[index], color, viewProj);
+}
+
+void AglParticleEmitter::DrawPlacedMesh(uint32_t slot, const ape::Matrix34& world, const float color[4],
+                                        const ape::Matrix44& viewProj) const
+{
+    UploadWorldViewProjection(world, viewProj);
     gpu::CommandList& cmd = Cmd();
     cmd.SetVertexProgramConstants(4, 4, color);
 
@@ -521,6 +537,11 @@ void AglParticleEmitter::DrawParticleMesh(uint32_t slot, uint32_t index, const a
         cmd.DrawArrays(primitive, 0, mesh->vertexCount);
 }
 
+uint32_t AglParticleEmitter::PickParticleMesh(uint32_t index) const
+{
+    return (uint32_t(m_props->meshCount) * g_scratch.meshPick[index]) >> 8;
+}
+
 // @func 0x005052FC AglParticleEmitter::DrawMeshParticles
 void AglParticleEmitter::DrawMeshParticles(const AglParticleDrawPacket& packet, const ape::Matrix44& viewProj)
 {
@@ -530,7 +551,7 @@ void AglParticleEmitter::DrawMeshParticles(const AglParticleDrawPacket& packet, 
     BindParticleMesh(0);
     std::memset(g_scratch.meshListCount, 0, sizeof(g_scratch.meshListCount));
     for (uint32_t n = packet.drawnCount; n-- > 0;) {
-        const uint32_t pick = (meshCount * g_scratch.meshPick[n]) >> 8;
+        const uint32_t pick = PickParticleMesh(n);
         if (pick == 0) {
             DrawParticleMesh(0, n, viewProj);
         } else {
@@ -546,17 +567,29 @@ void AglParticleEmitter::DrawMeshParticles(const AglParticleDrawPacket& packet, 
     }
 }
 
-// @func 0x00505518 AglParticleEmitter::BuildMeshParticles
-void AglParticleEmitter::BuildMeshParticles(const AglParticleDrawPacket& packet, const ape::Matrix44& viewProj)
+void AglParticleEmitter::PlaceMeshParticles(const AglParticleDrawPacket& packet, bool alongVelocity)
 {
     for (uint32_t n = packet.drawnCount; n-- > 0;) {
         ape::Matrix34& world = g_scratch.rotation[n];
         const float size = g_scratch.size[n];
         ape::Matrix34ScaleColumns(world, { size, size, size, 0.0f });
         world.translation = XYZ(g_scratch.world[n]);
+        if (alongVelocity) {
+            // The mesh's Y axis follows the motion.
+            ape::Matrix34 frame = {};
+            VelocityFrame(g_scratch.velocity[n], kAxisX, kAxisY, frame.xAxis, frame.yAxis, frame.zAxis);
+            const ape::Matrix34 spun = world;
+            ape::Matrix34MulRotationKeepTranslation(world, frame, spun);
+        }
         if (!m_transform)
             ape::Matrix34PostMultiply(world, packet.matrix);
     }
+}
+
+// @func 0x00505518 AglParticleEmitter::BuildMeshParticles
+void AglParticleEmitter::BuildMeshParticles(const AglParticleDrawPacket& packet, const ape::Matrix44& viewProj)
+{
+    PlaceMeshParticles(packet, false);
     DrawMeshParticles(packet, viewProj);
 }
 
@@ -564,27 +597,35 @@ void AglParticleEmitter::BuildMeshParticles(const AglParticleDrawPacket& packet,
 void AglParticleEmitter::BuildVelocityMeshParticles(const AglParticleDrawPacket& packet,
                                                     const ape::Matrix44& viewProj)
 {
-    for (uint32_t n = packet.drawnCount; n-- > 0;) {
-        ape::Matrix34& world = g_scratch.rotation[n];
-        const float size = g_scratch.size[n];
-        ape::Matrix34ScaleColumns(world, { size, size, size, 0.0f });
-        world.translation = XYZ(g_scratch.world[n]);
-
-        // The mesh's Y axis follows the motion.
-        ape::Matrix34 frame = {};
-        VelocityFrame(g_scratch.velocity[n], kAxisX, kAxisY, frame.xAxis, frame.yAxis, frame.zAxis);
-        const ape::Matrix34 spun = world;
-        ape::Matrix34MulRotationKeepTranslation(world, frame, spun);
-        if (!m_transform)
-            ape::Matrix34PostMultiply(world, packet.matrix);
-    }
+    PlaceMeshParticles(packet, true);
     DrawMeshParticles(packet, viewProj);
 }
 
+void AglParticleEmitter::BuildSprites(const AglParticleDrawPacket& packet)
+{
+    switch (packet.alignment) {
+    case 1: BuildXYSprites(packet); break;
+    case 2: BuildXZSprites(packet); break;
+    case 3: BuildYZSprites(packet); break;
+    case 4: BuildYawSprites(packet); break;
+    case 5: BuildVelocitySprites(packet); break;
+    default: BuildViewSprites(packet); break;
+    }
+}
+
 // @func 0x00507B18 AglParticleEmitter::Draw
-bool AglParticleEmitter::Draw(const ape::Matrix34* matrix, const AglLight* light, uint32_t arg, void* /*job*/)
+bool AglParticleEmitter::Draw(const ape::Matrix34* matrix, const AglLight* light, uint32_t arg,
+                              const AglParticleJobOutput* built)
 {
     const AglEmitProperties& props = *m_props.Get();
+    if (built && !props.path) {
+        if (props.emitsMeshes)
+            DrawJobMeshes(*built);
+        else
+            DrawJobSprites(*matrix, *built);
+        return true;
+    }
+
     AglParticleDrawPacket packet = {};
     if (!BuildDrawPacket(packet, *matrix, light, arg))
         return false;
@@ -606,27 +647,161 @@ bool AglParticleEmitter::Draw(const ape::Matrix34* matrix, const AglLight* light
 
     BeginSpriteDraw(*matrix);
     if (CanBuildParticles(int(packet.drawnCount))) {
-        switch (packet.alignment) {
-        case 1: BuildXYSprites(packet); break;
-        case 2: BuildXZSprites(packet); break;
-        case 3: BuildYZSprites(packet); break;
-        case 4: BuildYawSprites(packet); break;
-        case 5: BuildVelocitySprites(packet); break;
-        default: BuildViewSprites(packet); break;
-        }
+        BuildSprites(packet);
+        if (const AglParticleGeometry* geometry = GetParticleGeometry())
+            DrawParticleQuads(*geometry, geometry->drawFirst, geometry->drawCount);
     }
     if (props.field_45)
         Cmd().SetStencilTestEnable(false);
     return true;
 }
 
+// --- particle jobs -------------------------------------------------------------------------
+
+// @func 0x0050809C AglParticleEmitter::BuildDrawJob
+bool AglParticleEmitter::BuildDrawJob(AglParticleDrawPacket& packet, const ape::Matrix34& matrix,
+                                      const AglLight* light, uint32_t arg, AglParticleJobOutput* output)
+{
+    if (!output)
+        return false;
+    *output = AglParticleJobOutput();
+    // Emitters on a path build their particles when they are drawn. NOTE: the console
+    // prepares them as well and ignores what the job built.
+    if (m_props->path || !BuildDrawPacket(packet, matrix, light, arg))
+        return false;
+    auto* job = new (FrameScratchAlloc(sizeof(AglParticleJob))) AglParticleJob();
+    job->emitter = this;
+    job->output = output;
+    job->cull = m_cullVolumes;
+    packet.job = job;
+    return true;
+}
+
+void AglParticleEmitter::RunDrawJob(AglParticleDrawPacket& packet)
+{
+    const AglParticleJob& job = *packet.job;
+    AglParticleJobOutput& output = *job.output;
+    EvaluateParticles(packet, GetRenderingView()->view, job.cull);
+    if (packet.drawnCount == 0)
+        return;
+
+    if (!packet.emitsMeshes) {
+        const AglParticleGeometry* geometry = GetParticleGeometry();
+        if (!geometry || !CanBuildParticles(int(packet.drawnCount)))
+            return;
+        BuildSprites(packet);
+        output.firstIndex = geometry->drawFirst;
+        output.indexCount = geometry->drawCount;
+        return;
+    }
+
+    PlaceMeshParticles(packet, packet.alignment == 5);
+    const uint32_t meshCount = std::min<uint32_t>(m_props->meshCount, AglParticleJobOutput::kMaxMeshes);
+    for (uint32_t n = 0; n < packet.drawnCount; ++n) {
+        const uint32_t pick = PickParticleMesh(n);
+        if (pick < meshCount)
+            ++output.particleCount[pick];
+    }
+    for (uint32_t mesh = 0; mesh < meshCount; ++mesh) {
+        if (output.particleCount[mesh] != 0)
+            output.particles[mesh] = static_cast<AglMeshParticle*>(
+                FrameScratchAlloc(output.particleCount[mesh] * sizeof(AglMeshParticle)));
+        output.particleCount[mesh] = 0;
+    }
+    for (uint32_t n = packet.drawnCount; n-- > 0;) {
+        const uint32_t pick = PickParticleMesh(n);
+        if (pick >= meshCount)
+            continue;
+        AglMeshParticle& particle = output.particles[pick][output.particleCount[pick]++];
+        particle.world = g_scratch.rotation[n];
+        ParticleColor(n, particle.color);
+    }
+}
+
+// @func 0x005077B4 AglParticleEmitter::DrawJobSprites
+void AglParticleEmitter::DrawJobSprites(const ape::Matrix34& matrix, const AglParticleJobOutput& built)
+{
+    const AglParticleGeometry* geometry = GetParticleGeometry();
+    if (built.indexCount == 0 || !geometry)
+        return;
+    BeginSpriteDraw(matrix);
+    DrawParticleQuads(*geometry, built.firstIndex, built.indexCount);
+    if (m_props->field_45)
+        Cmd().SetStencilTestEnable(false);
+}
+
+// @func 0x005073F8 AglParticleEmitter::DrawJobMeshes
+void AglParticleEmitter::DrawJobMeshes(const AglParticleJobOutput& built)
+{
+    const uint32_t* counts = built.particleCount;
+    if (std::all_of(counts, counts + AglParticleJobOutput::kMaxMeshes, [](uint32_t count) { return count == 0; }))
+        return;
+    auto* material = static_cast<AglMaterial*>(m_props->meshes[0]->owner);
+    ApplyMaterial(material, material->shaderClass->GetTechnique(0));
+    ApplyParticleStencilMask(m_props->field_45);
+    const ape::Matrix44& viewProj = GetViewConstants().viewProj;
+    for (uint32_t mesh = 0; mesh < AglParticleJobOutput::kMaxMeshes; ++mesh) {
+        if (counts[mesh] == 0)
+            continue;
+        BindParticleMesh(mesh);
+        for (uint32_t i = 0; i < counts[mesh]; ++i)
+            DrawPlacedMesh(mesh, built.particles[mesh][i].world, built.particles[mesh][i].color, viewProj);
+    }
+}
+
+namespace {
+
+std::atomic<uint32_t> g_particleJobsRunning{0};   // 0x010DDC00
+
+// The particle job: builds each packet of the element array.
+void ParticleJobKernel(const ape::JobDescriptor& descriptor)
+{
+    const ape::ArrayJobArgs args = ape::GetArrayJobArgs(descriptor);
+    auto* packets = static_cast<AglParticleDrawPacket*>(const_cast<void*>(args.elements));
+    for (uint32_t i = 0; i < *args.count; ++i)
+        packets[i].job->emitter->RunDrawJob(packets[i]);
+}
+
+} // namespace
+
+// The packets of the emitters that have particles to show are handed out in
+// jobs of at most 16. (The console's job context block holds the view and
+// the free ranges of the quad buffers; here the jobs use both directly.)
+// @func 0x00528130 StartEmitterJobs
+void StartEmitterJobs()
+{
+    AglEmitterDrawQueue& queue = GetEmitterDrawQueue();
+    if (queue.entryCount == 0)
+        return;
+    static const bool registered = (ape::RegisterJobKernel(ape::JobProgram::Particles, ParticleJobKernel), true);
+    (void)registered;
+
+    auto* outputs = static_cast<AglParticleJobOutput*>(FrameScratchAlloc(queue.entryCount * sizeof(AglParticleJobOutput)));
+    auto* packets = static_cast<AglParticleDrawPacket*>(FrameScratchAlloc(queue.entryCount * sizeof(AglParticleDrawPacket)));
+    uint32_t prepared = 0;
+    for (uint32_t i = 0; i < queue.entryCount; ++i) {
+        const AglEmitterDrawEntry& entry = queue.entries[i];
+        new (&outputs[i]) AglParticleJobOutput();
+        auto* packet = new (&packets[prepared]) AglParticleDrawPacket();
+        if (entry.emitter->BuildDrawJob(*packet, entry.matrix, entry.light, entry.field_48, &outputs[i]))
+            ++prepared;
+    }
+    queue.jobOutputs = outputs;
+
+    static const uint32_t kPacketStride = sizeof(AglParticleDrawPacket);
+    constexpr uint32_t kPacketsPerJob = 16;
+    for (uint32_t first = 0; first < prepared; first += kPacketsPerJob) {
+        const uint32_t count = std::min(prepared - first, kPacketsPerJob);
+        ape::StartParticleJob(ape::ArrayJobArgs{ packets + first, &count, &kPacketStride, nullptr }, &g_particleJobsRunning);
+    }
+}
+
 // --- emitter lists -------------------------------------------------------------------------
 
 namespace {
 
-// Draws the entries of one queued list far to near and empties it.
-// NOTE: the console first waits for the SPU particle jobs (0x010DDC00) and
-// hands each emitter its job record.
+// Draws the entries of one queued list far to near and empties it, once the
+// particle jobs are done.
 bool DrawEmitterList(AglEmitterDrawListId id)
 {
     AglEmitterDrawQueue& queue = GetEmitterDrawQueue();
@@ -636,9 +811,12 @@ bool DrawEmitterList(AglEmitterDrawListId id)
     AglEmitterDrawRef* refs = queue.lists[id];
     std::stable_sort(refs, refs + count,
                      [](const AglEmitterDrawRef& a, const AglEmitterDrawRef& b) { return a.sortKey < b.sortKey; });
+    while (g_particleJobsRunning.load() != 0)
+        plat::SleepUsec(300);
     for (uint32_t i = 0; i < count; ++i) {
         AglEmitterDrawEntry& entry = *refs[i].entry;
-        entry.emitter->Draw(&entry.matrix, entry.light, entry.field_48, nullptr);
+        entry.emitter->Draw(&entry.matrix, entry.light, entry.field_48,
+                            queue.jobOutputs ? &queue.jobOutputs[entry.index] : nullptr);
     }
     count = 0;
     return true;

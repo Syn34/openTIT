@@ -502,11 +502,10 @@ bool SeqParisChaseQteCommand::Update(float dt)
             rider.moved->object->UpdateWorld(false, false);
         }
         ape::Matrix34 frame = rider.anchor->transform;
-        // NOTE: the console's up vector here is the global axis 0x01164B90 (+y).
-        const ape::Vec3 up{0.0f, 1.0f, 0.0f, 0.0f};
+        const ape::Vec3 down{0.0f, -1.0f, 0.0f, 0.0f};   // 0x01164B90
         const ape::Vec3& forward = frame.zAxis;
-        const ape::Vec3 side{forward.y * up.z - forward.z * up.y, forward.z * up.x - forward.x * up.z,
-                             forward.x * up.y - forward.y * up.x, 0.0f};
+        const ape::Vec3 side{forward.y * down.z - forward.z * down.y, forward.z * down.x - forward.x * down.z,
+                             forward.x * down.y - forward.y * down.x, 0.0f};
         frame.translation.x += side.x * deviation;
         frame.translation.y += side.y * deviation;
         frame.translation.z += side.z * deviation;

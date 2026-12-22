@@ -234,14 +234,22 @@ MediaLayer::~MediaLayer()
 
 std::unique_ptr<plat::File> MediaLayer::Open(const std::string& path, uint32_t openFlags)
 {
-    return Lower() ? Lower()->Open(path, openFlags) : nullptr;
+    std::unique_ptr<plat::File> file;
+    MediaRequest request;
+    request.command = MediaCommand::Open;
+    request.path = path;
+    request.openFlags = openFlags;
+    request.outFile = &file;
+    if (!Lower() || Lower()->Execute(request) != kError_None)
+        return nullptr;
+    return file;
 }
 
 // @func 0x00606834 fios::HostMedia::HostMedia
 // The console's ps3media: a cellFs file system rooted at a mount directory
 // (its locks and descriptor tables have no PC counterpart).
 // The console also installs the ps3media event callback here.
-HostMedia::HostMedia(const char* root) : Media("ps3media"), m_root(root ? root : "")
+HostMedia::HostMedia(const char* root) : Media("ps3media"), m_root(root ? root : ""), m_media(std::make_unique<hostmedia::MediaState>())
 {
     while (!m_root.empty() && (m_root.back() == '/' || m_root.back() == '\\'))
         m_root.pop_back();
@@ -249,19 +257,8 @@ HostMedia::HostMedia(const char* root) : Media("ps3media"), m_root(root ? root :
 
 // @func 0x006071E0 fios::ps3media::~ps3media
 // @func 0x00607138 fios::ps3media::~ps3media (deleting)
-// The console closes the media's cached directory handle and tears down its
-// locks; the PC media keeps no directory state, the base class does the rest.
+// The open listing and the locks go with the media's state.
 HostMedia::~HostMedia() = default;
-
-std::unique_ptr<plat::File> HostMedia::Open(const std::string& path, uint32_t openFlags)
-{
-    std::string full = m_root;
-    if (path.empty() || (path.front() != '/' && path.front() != '\\'))
-        full += '/';
-    full += path;
-    const plat::File::Mode mode = (openFlags & kOpen_Write) ? plat::File::Mode::Write : plat::File::Mode::Read;
-    return plat::File::Open(full.c_str(), mode);
-}
 
 // ---------------------------------------------------------------------------
 // Media requests other than open
@@ -277,61 +274,98 @@ uint32_t Media::Stat(const std::string& path, StatInfo& out)
     return kError_None;
 }
 
+uint32_t Media::Execute(MediaRequest& request)
+{
+    switch (request.command) {
+    case MediaCommand::Init:
+        request.info->available = IsAvailable();
+        ++request.info->layers;
+        request.error = kError_None;
+        break;
+    case MediaCommand::InitTimes: request.error = kError_None; break;
+    case MediaCommand::Open:
+        *request.outFile = Open(request.path, request.openFlags);
+        request.error = *request.outFile ? kError_None : kError_BadPath;
+        break;
+    case MediaCommand::Stat: request.error = Stat(request.path, *request.outStat); break;
+    case MediaCommand::ReadDir:
+        request.error = ReadDirEntry(request.path, uint32_t(request.offset), *request.outEntry);
+        break;
+    case MediaCommand::CreateDir: request.error = MakeDirectory(request.path); break;
+    case MediaCommand::Unlink: request.error = Unlink(request.path); break;
+    default: request.error = m_lower ? m_lower->Execute(request) : uint32_t(kError_BadParam); break;
+    }
+    return request.error;
+}
+
+// @func 0x007B054C fios::media::executeImmediate
+uint32_t Media::ExecuteImmediate(MediaRequest& request)
+{
+    request.flags |= MediaRequest::kFlag_Immediate;
+    return Execute(request);
+}
+
+// @func 0x005F8104 fios::media::init
+uint32_t InitMedia(Media* media, MediaInfo* info)
+{
+    if (!Media::IsValid(media))
+        return kError_BadParam;
+    MediaRequest request;
+    request.command = MediaCommand::Init;
+    request.info = info;
+    const uint32_t error = media->Execute(request);
+    media->Mount();
+    return error;
+}
+
+// @func 0x005F75AC fios::media::getInitialEstimates
+uint32_t QueryServiceTimes(Media* media, ServiceTimes* times)
+{
+    if (!Media::IsValid(media))
+        return kError_BadParam;
+    MediaRequest request;
+    request.command = MediaCommand::InitTimes;
+    request.times = times;
+    return media->Execute(request);
+}
+
 uint32_t Media::ReadDirEntry(const std::string&, uint32_t, DirEntry&) { return kError_BadPath; }
 uint32_t Media::MakeDirectory(const std::string&) { return kError_BadPath; }
 uint32_t Media::Unlink(const std::string&) { return kError_BadPath; }
 
 uint32_t MediaLayer::Stat(const std::string& path, StatInfo& out)
 {
-    return Lower() ? Lower()->Stat(path, out) : uint32_t(kError_BadPath);
+    MediaRequest request;
+    request.command = MediaCommand::Stat;
+    request.path = path;
+    request.outStat = &out;
+    return Lower() ? Lower()->Execute(request) : uint32_t(kError_BadPath);
 }
 
 uint32_t MediaLayer::ReadDirEntry(const std::string& path, uint32_t index, DirEntry& out)
 {
-    return Lower() ? Lower()->ReadDirEntry(path, index, out) : uint32_t(kError_BadPath);
+    MediaRequest request;
+    request.command = MediaCommand::ReadDir;
+    request.path = path;
+    request.offset = index;
+    request.outEntry = &out;
+    return Lower() ? Lower()->Execute(request) : uint32_t(kError_BadPath);
 }
 
 uint32_t MediaLayer::MakeDirectory(const std::string& path)
 {
-    return Lower() ? Lower()->MakeDirectory(path) : uint32_t(kError_BadPath);
+    MediaRequest request;
+    request.command = MediaCommand::CreateDir;
+    request.path = path;
+    return Lower() ? Lower()->Execute(request) : uint32_t(kError_BadPath);
 }
 
 uint32_t MediaLayer::Unlink(const std::string& path)
 {
-    return Lower() ? Lower()->Unlink(path) : uint32_t(kError_BadPath);
-}
-
-namespace {
-
-std::string JoinRoot(const std::string& root, const std::string& path)
-{
-    std::string full = root;
-    if (path.empty() || (path.front() != '/' && path.front() != '\\'))
-        full += '/';
-    full += path;
-    return full;
-}
-
-} // namespace
-
-uint32_t HostMedia::Stat(const std::string& path, StatInfo& out)
-{
-    return StatHostPath(plat::ToHostPath(JoinRoot(m_root, path).c_str()), out);
-}
-
-uint32_t HostMedia::ReadDirEntry(const std::string& path, uint32_t index, DirEntry& out)
-{
-    return ReadHostDirEntry(plat::ToHostPath(JoinRoot(m_root, path).c_str()), index, out);
-}
-
-uint32_t HostMedia::MakeDirectory(const std::string& path)
-{
-    return CreateHostDirectory(plat::ToHostPath(JoinRoot(m_root, path).c_str()));
-}
-
-uint32_t HostMedia::Unlink(const std::string& path)
-{
-    return UnlinkHostPath(plat::ToHostPath(JoinRoot(m_root, path).c_str()));
+    MediaRequest request;
+    request.command = MediaCommand::Unlink;
+    request.path = path;
+    return Lower() ? Lower()->Execute(request) : uint32_t(kError_BadPath);
 }
 
 // The console's ps3media checks its mount root with cellFsStat

@@ -102,18 +102,20 @@ Vec3 Cross(const Vec3& a, const Vec3& b)
     return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x, 0.0f};
 }
 Vec3 Normalized(const Vec3& v) { return Scale(v, 1.0f / std::sqrt(LengthSq(v))); }
-// Unit vector, or zero for a (nearly) zero one.
-Vec3 NormalizedOrZero(const Vec3& v)
+const Vec3 kForward = {0.0f, 0.0f, 1.0f, 0.0f};   // 0x01164B70
+// Unit vector, or the world's forward axis for a (nearly) zero one.
+Vec3 NormalizedOrForward(const Vec3& v)
 {
     const float lengthSq = LengthSq(v);
     if (std::fabs(lengthSq) < 1e-5f)
-        return {0.0f, 0.0f, 0.0f, 0.0f};
+        return kForward;
     return Scale(v, 1.0f / std::sqrt(lengthSq));
 }
 Vec3 Flattened(const Vec3& v) { return {v.x, 0.0f, v.z, 0.0f}; }
 float AngleBetween(const Vec3& a, const Vec3& b) { return crt::ACosF(ape::Clamp(Dot(a, b), -1.0f, 1.0f)); }
 
 const Vec3 kUp = {0.0f, 1.0f, 0.0f, 0.0f};
+const Vec3 kDown = {0.0f, -1.0f, 0.0f, 0.0f};     // 0x01164B90
 const ape::Quat kIdentityQuat = {0.0f, 0.0f, 0.0f, 1.0f};
 
 entity::GameCamera* Camera() { return g_game ? g_game->camera : nullptr; }
@@ -282,13 +284,13 @@ ShootingComponent::ShootingComponent(const ShootingComponentDesc* desc)
     if (maxHeading >= 0.0f) {
         if (headingEntity) {
             if (entity::Entity* reference = entity::FindEntity(headingEntity))
-                headingReference = NormalizedOrZero(Flattened(reference->transform.zAxis));
+                headingReference = NormalizedOrForward(Flattened(reference->transform.zAxis));
         } else if (std::fabs(desc->angle94) < 1e8f) {
             Matrix34 rotation;
             ape::Matrix34RotationY(-desc->angle94, rotation);
             headingReference = rotation.zAxis;
         } else if (owner) {
-            headingReference = NormalizedOrZero(Flattened(owner->transform.zAxis));
+            headingReference = NormalizedOrForward(Flattened(owner->transform.zAxis));
         }
     }
 
@@ -577,11 +579,11 @@ void ShootingComponent::BeginAim(bool autoTarget)
 {
     if (aiming)
         return;
-    aimDirection = {0.0f, 0.0f, 0.0f, 0.0f};
+    aimDirection = kForward;
     SetTarget(nullptr);
     entity::GameCamera* camera = Camera();
     if (camera && character && (character->classBits & kClass_Player)) {
-        SetAimDirection(NormalizedOrZero(Flattened(camera->transform.zAxis)));
+        SetAimDirection(NormalizedOrForward(Flattened(camera->transform.zAxis)));
         if (!cameraMode)
             cameraMode = new camera::ShoulderCameraMode(camera, character);
         if (const camera::ShoulderSettings* settings = CharacterShoulderSettings(character)) {
@@ -652,10 +654,7 @@ void ShootingComponent::SetAimDirection(const Vec3& direction)
     if (maxHeading >= 0.0f) {
         if (headingEntity) {
             if (entity::Entity* reference = entity::FindEntity(headingEntity)) {
-                const Vec3 facing = Flattened(reference->transform.zAxis);
-                const float lengthSq = LengthSq(facing);
-                headingReference = std::fabs(lengthSq) < 1e-5f ? Vec3{0.0f, 0.0f, 0.0f, 0.0f}
-                                                               : Scale(facing, 1.0f / std::sqrt(lengthSq));
+                headingReference = NormalizedOrForward(Flattened(reference->transform.zAxis));
             }
         }
         aimDirection = ClampHeadingToward(maxHeading, headingReference, aimDirection);
@@ -698,12 +697,13 @@ bool ShootingComponent::UpdateAimInput(float dt)
     if (g_game->settings.flags & GameSettings::kFlag_InvertCameraY)
         pitch = -pitch;
 
-    // Pitch about the side axis, then yaw about the world up.
+    // Pitch about the side axis, then yaw about the vertical: both turn about
+    // the world's down axis, so the stick's right and up are positive.
     Matrix34 rotation;
-    ape::MatrixAxisAngle(pitch, rotation, Normalized(Cross(aimDirection, kUp)));
+    ape::MatrixAxisAngle(pitch, rotation, Normalized(Cross(aimDirection, kDown)));
     Vec3 direction = aimDirection;
     ape::Matrix34RotateVectorInPlace(direction, rotation);
-    ape::MatrixAxisAngle(yaw, rotation, kUp);
+    ape::MatrixAxisAngle(yaw, rotation, kDown);
     ape::Matrix34RotateVectorInPlace(direction, rotation);
 
     // Lock-on assist: near the target the aim is pulled onto it as seen
@@ -1399,14 +1399,14 @@ uint32_t CombatWord(const entity::Entity* character)
 }
 
 // The aim turned by `pitch` about its side axis, then by `yaw` about the
-// world up.
+// vertical (both about the world's down axis, like UpdateAimInput).
 Vec3 TurnAim(const Vec3& aim, float yaw, float pitch)
 {
     Matrix34 rotation;
-    ape::MatrixAxisAngle(pitch, rotation, Normalized(Cross(aim, kUp)));
+    ape::MatrixAxisAngle(pitch, rotation, Normalized(Cross(aim, kDown)));
     Vec3 direction = aim;
     ape::Matrix34RotateVectorInPlace(direction, rotation);
-    ape::MatrixAxisAngle(yaw, rotation, kUp);
+    ape::MatrixAxisAngle(yaw, rotation, kDown);
     ape::Matrix34RotateVectorInPlace(direction, rotation);
     return direction;
 }

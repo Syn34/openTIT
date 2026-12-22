@@ -97,6 +97,12 @@ struct ClosestPointInput {
 // NOTE: the console returns 1 for "no point" and 0 for a point.
 bool getClosestPoint(const ClosestPointInput& input, GskFeatureCache& cache, Vector4& normalOut, Vector4& pointOut);
 
+// How far two features are apart: `dimA` vertices of A (1 to 3) against `dimB` of B, all in one space. `direction`
+// is roughly the normal, from B to A. The normal and the distance along it come out exactly, together with the
+// point of A's feature that is nearest to B's. False for combinations that are no contact feature.
+bool featureSeparation(int dimA, int dimB, const Vector4* a, const Vector4* b, const Vector4& direction,
+                       Vector4& normalAndDistanceOut, Vector4& pointOnAOut);
+
 // Stores the simplex's feature in the cache: A's ids then B's, each in descending order.
 void storeFeature(const Simplex& simplex, GskFeatureCache& cache);
 

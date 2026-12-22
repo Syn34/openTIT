@@ -133,6 +133,46 @@ struct DirEntry {
     bool isDirectory = false;
 };
 
+// What a media tells the scheduler it is given to (FIOS mediainfo_t). Layers add to what the
+// media below them answered.
+struct MediaInfo {
+    uint32_t sectorSize = 512;
+    uint32_t layers = 0;          // media in the stack
+    bool available = false;
+};
+// First guesses of the scheduler's service-time model, in microseconds.
+struct ServiceTimes {
+    double perOp = 0.0, perPath = 0.0, perKiB = 0.0;
+};
+
+// Commands a media serves, numbered as the operations they come from (OpKind).
+enum class MediaCommand : uint8_t {
+    Init = 0, InitTimes = 1, PathToBlocks = 4, ReadDir = 5, Stat = 8, Open = 9, Read = 10, Write = 11, Sync = 12,
+    Close = 13, CreateDir = 14, Unlink = 15, Prefetch = 17,
+};
+
+// One request to a media (FIOS mediarequest_t): the command, what it works on and where the
+// answer goes. Only the fields of its command are used.
+struct MediaRequest {
+    static constexpr uint32_t kFlag_Immediate = 1;   // goes straight to the bottom of the stack
+
+    MediaCommand command = MediaCommand::Init;
+    uint32_t flags = 0;
+    uint32_t error = 0x80010701;                     // kError_InProgress until it is served
+    std::string path;
+    uint32_t openFlags = 0;
+    std::unique_ptr<plat::File>* outFile = nullptr;  // Open
+    int32_t fd = -1;                                 // Read, Write, Sync, Close: record of the bottom media
+    void* buffer = nullptr;
+    const void* source = nullptr;
+    uint64_t offset = 0, length = 0;                 // ReadDir: `offset` is the entry index
+    uint64_t transferred = 0;
+    StatInfo* outStat = nullptr;
+    DirEntry* outEntry = nullptr;
+    MediaInfo* info = nullptr;
+    ServiceTimes* times = nullptr;
+};
+
 // Media event callback (FIOS mediacallback_t): `event` is a media event code,
 // `param` its argument. Returns an error code.
 using MediaCallback = int32_t (*)(void* context, Media* media, uint8_t event, void* param);
@@ -156,6 +196,11 @@ public:
     virtual uint32_t ReadDirEntry(const std::string& path, uint32_t index, DirEntry& out);
     virtual uint32_t MakeDirectory(const std::string& path);
     virtual uint32_t Unlink(const std::string& path);
+    // Serves one request and returns its error (also left in the request). The default hands
+    // it to the methods above.
+    virtual uint32_t Execute(MediaRequest& request);
+    // The same, past the layers that would only pass it on.
+    virtual uint32_t ExecuteImmediate(MediaRequest& request);
     // Brings the stack up from the bottom and adds this media to the media
     // list.
     virtual void Mount();
@@ -223,8 +268,15 @@ public:
     bool IsAvailable() const override;
 };
 
+// Asks `media` what it is (kError_BadPath when its device is not there) and mounts it.
+uint32_t InitMedia(Media* media, MediaInfo* info);
+// The first service times of `media` for the scheduler's estimates.
+uint32_t QueryServiceTimes(Media* media, ServiceTimes* times);
+
+namespace hostmedia { struct MediaState; }
+
 // Files of the platform file system under a root directory (the console's
-// cellFs media, constructed on a mount path).
+// cellFs media, constructed on a mount path). Everything goes through Execute.
 class HostMedia : public Media {
 public:
     explicit HostMedia(const char* root);
@@ -234,11 +286,13 @@ public:
     uint32_t ReadDirEntry(const std::string& path, uint32_t index, DirEntry& out) override;
     uint32_t MakeDirectory(const std::string& path) override;
     uint32_t Unlink(const std::string& path) override;
+    uint32_t Execute(MediaRequest& request) override;
     bool IsAvailable() const override;
     const std::string& Root() const { return m_root; }
 
 private:
     std::string m_root;
+    std::unique_ptr<hostmedia::MediaState> m_media;
 };
 
 // Host file system access shared by the media (paths already host paths).

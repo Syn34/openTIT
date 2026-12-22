@@ -3,8 +3,8 @@
 #pragma once
 
 #include <cstdint>
-#include <vector>
 
+#include "middleware/navpower/NavRefArray.h"
 #include "middleware/navpower/NavReplayRead.h"
 #include "middleware/navpower/NavSpaces.h"
 
@@ -19,9 +19,18 @@ struct PlaybackGoal {
     spaces::AreaRef area;
     uint64_t userData = 0;
     bool skip = false;
+
+    void MoveTo(PlaybackGoal& empty) {
+        empty.goalPos = goalPos;
+        empty.area.InitFrom(area);
+        empty.userData = userData;
+        empty.skip = skip;
+        ReleaseReferences();
+    }
+    void ReleaseReferences() { area.Clear(); }
 };
 // Inverse of WriteMultiPathGoals; resizes `goals` to the recorded count.
-void ReadMultiPathGoals(RecordReader& r, std::vector<PlaybackGoal>& goals);
+void ReadMultiPathGoals(RecordReader& r, RefArray<PlaybackGoal>& goals);
 
 // ---- planner API calls replayed by the player ---------------------------------------------
 // Each Play* function reads the arguments of one recorded call and repeats the call on the

@@ -159,6 +159,7 @@ void ConstraintCollisionFilter::joined(sly::physics::Body* a, sly::physics::Body
         return;
     if (sly::physics::World* world = a->GetWorld()) {
         world->LockCriticalOperations();
+        world->DropCollisionBetween(a, b);
         world->UnlockCriticalOperations();
     }
 }
@@ -197,6 +198,17 @@ bool isContactConstraint(const ConstraintInstanceImpl& constraint)
     return dynamic_cast<const SimpleContactConstraintData*>(constraint.getData()) != nullptr;
 }
 
+// What the world's operation queue does for a constraint that broke or was repaired.
+// @func 0x00907B48 hkpConstraintCollisionFilter, a queued change (NOTE: name not recovered)
+template <class AnyConstraint>
+void applyQueuedChange(ConstraintCollisionFilter& filter, AnyConstraint* constraint, bool isRepaired)
+{
+    if (isRepaired)
+        filter.constraintAddedCallback(constraint);
+    else
+        filter.constraintRemovedCallback(constraint);
+}
+
 // Runs `change` now, or when the world's critical section ends.
 template <class F>
 void runWhenUnlocked(const ConstraintInstanceImpl& constraint, F change)
@@ -225,13 +237,13 @@ void ConstraintCollisionFilter::constraintRemovedCallback(ConstraintInstanceImpl
 void ConstraintCollisionFilter::constraintBreakingCallback(const ConstraintBrokenEvent& event)
 {
     ConstraintInstanceImpl* constraint = event.constraintInstance;
-    runWhenUnlocked(*constraint, [this, constraint] { constraintRemovedCallback(constraint); });
+    runWhenUnlocked(*constraint, [this, constraint] { applyQueuedChange(*this, constraint, false); });
 }
 
 void ConstraintCollisionFilter::constraintRepairedCallback(const ConstraintRepairedEvent& event)
 {
     ConstraintInstanceImpl* constraint = event.constraintInstance;
-    runWhenUnlocked(*constraint, [this, constraint] { constraintAddedCallback(constraint); });
+    runWhenUnlocked(*constraint, [this, constraint] { applyQueuedChange(*this, constraint, true); });
 }
 
 // @func 0x009081A8 hkpConstraintCollisionFilter::constraintBreakingCallback
@@ -239,7 +251,7 @@ void ConstraintCollisionFilter::constraintBreakingCallback(const ConstraintEvent
 {
     sly::physics::Constraint* constraint = event.constraint;
     if (event.world->CriticalOperationsLocked())
-        event.world->QueueOperation([this, constraint] { constraintRemovedCallback(constraint); });
+        event.world->QueueOperation([this, constraint] { applyQueuedChange(*this, constraint, false); });
     else
         constraintRemovedCallback(constraint);
 }
@@ -249,7 +261,7 @@ void ConstraintCollisionFilter::constraintRepairedCallback(const ConstraintEvent
 {
     sly::physics::Constraint* constraint = event.constraint;
     if (event.world->CriticalOperationsLocked())
-        event.world->QueueOperation([this, constraint] { constraintAddedCallback(constraint); });
+        event.world->QueueOperation([this, constraint] { applyQueuedChange(*this, constraint, true); });
     else
         constraintAddedCallback(constraint);
 }

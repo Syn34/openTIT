@@ -2,16 +2,17 @@
 // that split a job when it is popped and that react when a job finishes; the queue's
 // own pop/finish hooks look the handler up by the job's type byte and forward.
 //
-// On the console the queue is a lock-protected set of per-priority FIFOs shared by the
-// PPU threads and the SPU job thread pool (SPURS tasks). The port keeps the same
-// interface on the CPU: jobs wait in one FIFO per priority, every thread that calls
-// processAllJobs() pops and runs jobs until the queue is drained, and the "SPU" pool
-// is a set of workers on sly::GetPhysicsJobQueue().
+// On the console the queue is a lock-protected set of queues shared by the PPU threads and
+// the SPU job thread pool (SPURS tasks). The port keeps the same interface on the CPU: every
+// job type has a queue of its own (high priority jobs go to its front), every thread that
+// calls processAllJobs() takes and runs jobs until the queue is drained, and the "SPU" pool
+// is a set of workers on sly::GetPhysicsJobQueue(). A kind of job can be reserved for one
+// CPU thread type, and the master thread can be told to wait for some job types only.
 #pragma once
 #include <condition_variable>
 #include <cstdint>
-#include <deque>
 #include <mutex>
+#include <vector>
 
 namespace hk {
 
@@ -45,9 +46,31 @@ struct JobQueueEntry {
     std::uint8_t data[0x7E];
 };
 
+// Queued jobs of one kind: a ring that doubles when full and keeps its memory.
+class JobRing {
+public:
+    bool empty() const { return m_count == 0; }
+    int size() const { return m_count; }
+    int capacity() const { return int(m_jobs.size()); }
+    JobQueueEntry& front() { return m_jobs[std::size_t(m_first)]; }
+    void reserve(int capacity);
+    void pushFront(const JobQueueEntry& job);
+    void pushBack(const JobQueueEntry& job);
+    void popFront();
+
+private:
+    void makeRoom();
+    std::vector<JobQueueEntry> m_jobs;
+    int m_first = 0;
+    int m_count = 0;
+};
+
+class CpuJobThreadPool;
+
 class JobQueue {
 public:
     static constexpr int kMaxJobTypes = 21;
+    static constexpr int kMaxReservedKinds = 8;   // registerJobWithCpuThreadType
     // Passed to a pool's processAllJobs to mean "every job type".
     static constexpr int kAllJobTypes = kMaxJobTypes;
 
@@ -60,6 +83,10 @@ public:
     // What a waiting thread does once nothing is queued or running: leave with
     // AllJobsFinished, or go on waiting (more jobs are coming) until the policy changes.
     enum class WaitPolicy { UntilAllWorkComplete = 0, Indefinitely = 1 };
+
+    // What the pool's workers do when no job is left for them: wait inside the queue until
+    // all work is complete, or leave and be started again when jobs turn up.
+    enum class WorkerPolicy { WaitInQueue = 0, StartOnDemand = 1 };
 
     // Runs one job; returns what the worker should do next.
     using ProcessJobFunc = JobStatus (*)(JobQueue& queue, JobQueueEntry& job);
@@ -92,8 +119,35 @@ public:
 
     void registerJobHandler(int jobType, JobHandlerFuncs funcs);
 
-    // Queues a job (copied). High priority jobs are handed out first, the newest of them
-    // before the others.
+    // Jobs of this type and subtype are only handed to threads of CPU type `threadType`,
+    // which look for them before anything else (e.g. work bound to the main thread).
+    void registerJobWithCpuThreadType(int jobType, int jobSubType, int threadType);
+    // Makes room for `capacity` queued jobs of a type (and of every reserved kind), so
+    // that adding them later does not allocate.
+    void reserveQueue(int jobType, int capacity);
+
+    // Number of the calling thread: 0 is the master thread, the pool's workers count from
+    // 1. A thread's CPU type is its number modulo the number of CPU types.
+    static void setThreadNumber(int number);
+    static int getThreadNumber();
+    void setNumCpuTypes(int count) { m_numCpuTypes = count; }
+
+    // The job types (one bit each) the master thread waits for: it leaves getNextJob as
+    // soon as no job of these is queued or running, whatever else goes on. All by default.
+    void setMasterThreadFinishingFlags(std::uint32_t jobTypes);
+    // @func 0x007E29C0 hkJobQueue::getMasterThreadFinishingFlags
+    std::uint32_t getMasterThreadFinishingFlags() const { return m_masterFinishingFlags; }
+
+    // Changes the worker policy and returns the old one. Threads already waiting are woken
+    // when the policy changes to or from starting on demand.
+    WorkerPolicy setWorkerPolicy(WorkerPolicy policy);
+    // The pool that works on this queue and how many of its workers are running.
+    void setThreadPool(CpuJobThreadPool* pool) { m_pool = pool; }
+    void setNumActiveWorkers(int count);
+    void workerLeft();
+
+    // Queues a job (copied). Within a type, high priority jobs are handed out first, the
+    // newest of them before the others; types go in the order of nextQueueFor.
     void addJob(const JobQueueEntry& job, JobPriority priority);
     // The same from a pop hook, which runs with the queue locked.
     void addJobLocked(const JobQueueEntry& job, JobPriority priority);
@@ -126,11 +180,28 @@ public:
     static int defaultFinishJob(JobQueue&, void*, const JobQueueEntry&, void*);
 
 private:
+    struct ReservedKind {
+        int jobType;
+        int jobSubType;
+        int threadType;
+        JobRing queue;
+    };
+    JobRing& queueOf(const JobQueueEntry& job);
+    JobRing* nextQueueFor(int threadNumber);
+    bool isBusy(std::uint32_t jobTypes) const;
+    void startWorkersLocked();
+
     JobHandlerFuncs m_jobFuncs[kMaxJobTypes] = {};   // +0x5AC
     mutable std::mutex m_lock;                       // +0x10 critical section
     std::condition_variable m_changed;               // the console's per-thread semaphores
-    std::deque<JobQueueEntry> m_queues[2];           // per JobPriority
-    int m_numActiveJobs = 0;
+    JobRing m_queues[kMaxJobTypes];
+    std::vector<ReservedKind> m_reservedKinds;       // +0x7A8
+    int m_numActiveJobs[kMaxJobTypes] = {};
+    int m_numCpuTypes = 1;                           // +0x7C
+    std::uint32_t m_masterFinishingFlags = (1u << kMaxJobTypes) - 1;
+    WorkerPolicy m_workerPolicy = WorkerPolicy::WaitInQueue;   // +0x78
+    CpuJobThreadPool* m_pool = nullptr;              // +0x7A4
+    int m_numActiveWorkers = 0;
     WaitPolicy m_waitPolicy = WaitPolicy::UntilAllWorkComplete;
 };
 
@@ -148,10 +219,15 @@ public:
     int getNumThreads() const { return m_numThreads; }
     void setNumThreads(int numThreads) { m_numThreads = numThreads; }
 
+    // Starts one more worker on the queue being processed. False when the pool is not
+    // processing (or has no threads to run it on).
+    bool startWorker();
+
 private:
     int m_numThreads;              // +0x0C
     bool m_isProcessing = false;   // +0x10
     JobQueue* m_queue = nullptr;   // +0x1C
+    int m_nextWorker = 0;
 };
 
 } // namespace hk

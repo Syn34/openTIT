@@ -156,14 +156,14 @@ bool ConstrainedSystemFilter::isCollisionEnabledFromBase(const CollidableCollida
 
 // On the console a non-contact constraint looks up the collision agent between its two
 // bodies and removes it from the world, so the bodies stop pushing each other apart before
-// the filter is consulted again. The port's world runs no persistent agents: contacts are
-// rebuilt every step from the filter, so a constrained pair simply stops colliding on the
-// next step and there is nothing to tear down here.
+// the filter is consulted again.
 // @func 0x009DAF50 hkpConstrainedSystemFilter::constraintAddedCallback
 void ConstrainedSystemFilter::constraintAddedCallback(sly::physics::Constraint* constraint)
 {
     if (!constraint || !constraint->BodyA() || !constraint->BodyB())
         return;
+    if (sly::physics::World* const world = constraint->BodyA()->GetWorld())
+        world->DropCollisionBetween(constraint->BodyA(), constraint->BodyB());
 }
 
 // @func 0x009DAF48 hkpConstrainedSystemFilter::constraintAddedCallback (thunk via constraint listener)

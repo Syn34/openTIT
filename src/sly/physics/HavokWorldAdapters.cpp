@@ -1,5 +1,6 @@
 // openTIT - hkpWorld entry points as thin adapters onto sly::physics::World.
 #include "sly/physics/HavokWorldAdapters.h"
+#include "middleware/havok/hkCollisionQueryJobs.h"
 
 #include "sly/physics/PhysicsConstraints.h"
 
@@ -172,18 +173,24 @@ Constraint* WorldAddConstraint(World& world, Constraint* constraint)
 void WorldUpdateCollisionFilterOnEntity(World& world, Body* body)
 {
     changeEach(world, &body, 1, [&world](Body* changed) {
-        if (changed->GetWorld() == &world)
-            refreshAllPhantoms(world);
+        if (changed->GetWorld() != &world)
+            return;
+        world.RefilterContacts(changed);
+        refreshAllPhantoms(world);
     });
 }
 
 // @func 0x00937A60 hkpWorld::updateCollisionFilterOnWorld
 void WorldUpdateCollisionFilterOnWorld(World& world)
 {
-    if (world.CriticalOperationsLocked())
-        world.QueueOperation([&world] { refreshAllPhantoms(world); });
-    else
+    const auto refilter = [&world] {
+        world.RefilterContacts(nullptr);
         refreshAllPhantoms(world);
+    };
+    if (world.CriticalOperationsLocked())
+        world.QueueOperation(refilter);
+    else
+        refilter();
 }
 
 // @func 0x0093D8E8 hkpWorld::setCollisionFilter
@@ -192,6 +199,15 @@ void WorldSetCollisionFilter(World& world, World::PairFilter filter, bool runUpd
     world.SetPairFilter(std::move(filter));
     if (runUpdateFilterOnWorld)
         WorldUpdateCollisionFilterOnWorld(world);
+}
+
+// NOTE: the console also hands the queue the functions that take, split and finish the jobs of a step, and the SPU
+// programs for them; the port's step has a job list of its own over the same threads (PhysicsStepJobs.h).
+// @func 0x0094059C hkpWorld::registerWithJobQueue
+void WorldRegisterWithJobQueue(World&, hk::JobQueue& queue)
+{
+    hk::query_jobs::registerCollisionQueryJobs(queue);
+    hk::query_jobs::registerRayCastQueryJobs(queue);
 }
 
 } // namespace havok

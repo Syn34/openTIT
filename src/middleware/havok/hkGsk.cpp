@@ -114,6 +114,61 @@ void Simplex::load(const GskFeatureCache& cache, const ConvexShape& shapeA, cons
 }
 
 // @func 0x0099EB38 hkcdGsk::storeFeature
+// A point against a triangle and two edges have a normal of their own, turned to the side `direction` is on; so
+// do two points that are apart. Everything else, and edges that are nearly parallel, takes `direction`.
+// @func 0x0099ED38 hkcdGsk feature separation (NOTE: name not recovered)
+bool featureSeparation(int dimA, int dimB, const Vector4* a, const Vector4* b, const Vector4& direction,
+                       Vector4& normalAndDistanceOut, Vector4& pointOnAOut)
+{
+    constexpr float kTiny = 1e-3f;
+    const auto towards = [&direction](const Vector4& v) {
+        const float scale = (v.dot3(direction) < 0.0f ? -1.0f : 1.0f) / std::sqrt(v.lengthSquared3());
+        return Vector4{v.x * scale, v.y * scale, v.z * scale, 0.0f};
+    };
+    Vector4 normal{direction.x, direction.y, direction.z, 0.0f};
+    const Vector4 apart = a[0] - b[0];
+    pointOnAOut = a[0];
+    switch (dimA * 4 + dimB) {
+    case 1 * 4 + 1:
+        if (apart.lengthSquared3() > kTiny * std::fabs(direction.dot3(apart)))
+            normal = towards(apart);
+        break;
+    case 1 * 4 + 2: break;
+    case 1 * 4 + 3: {
+        const Vector4 face = (b[1] - b[0]).cross(b[2] - b[0]);
+        if (face.lengthSquared3() > 0.0f)
+            normal = towards(face);
+        break;
+    }
+    case 2 * 4 + 1: pointOnAOut = b[0] + normal * normal.dot3(apart); break;
+    case 3 * 4 + 1: {
+        const Vector4 face = (a[1] - a[0]).cross(a[2] - a[0]);
+        if (face.lengthSquared3() > 0.0f)
+            normal = towards(face);
+        pointOnAOut = b[0] + normal * normal.dot3(apart);
+        break;
+    }
+    case 2 * 4 + 2: {
+        const Vector4 edgeA = a[1] - a[0], edgeB = b[1] - b[0];
+        const Vector4 across = edgeA.cross(edgeB);
+        const float aa = edgeA.lengthSquared3(), bb = edgeB.lengthSquared3(), ab = edgeA.dot3(edgeB);
+        const float determinant = aa * bb - ab * ab;
+        if (across.lengthSquared3() * kTiny > (aa + bb) * (aa + bb) * 1e-9f)
+            normal = towards(across);
+        if (determinant > 1e-6f * aa * bb) {
+            const float t = (ab * edgeB.dot3(apart) - bb * edgeA.dot3(apart)) / determinant;
+            pointOnAOut = a[0] + edgeA * std::clamp(t, 0.0f, 1.0f);
+        }
+        break;
+    }
+    default: return false;
+    }
+    pointOnAOut.w = 0.0f;
+    normalAndDistanceOut = normal;
+    normalAndDistanceOut.w = normal.dot3(apart);
+    return true;
+}
+
 void storeFeature(const Simplex& simplex, GskFeatureCache& cache)
 {
     auto storeSorted = [](const Vector4* points, int count, std::uint16_t* out) {
@@ -161,7 +216,8 @@ struct Problem {
 
 // Solves the k x k (k <= 3) symmetric system m * x = r; false when singular. (In double precision: the
 // edges of thin, wide shapes differ a thousandfold in length, and the products square that.)
-bool solve(int k, const double m[3][3], const double r[3], double x[3])
+// `flatness` is how small the determinant may be against the product of the diagonal.
+bool solve(int k, const double m[3][3], const double r[3], double x[3], double flatness = 1e-12)
 {
     if (k == 1) {
         if (std::fabs(m[0][0]) < 1e-12)
@@ -171,7 +227,7 @@ bool solve(int k, const double m[3][3], const double r[3], double x[3])
     }
     if (k == 2) {
         const double det = m[0][0] * m[1][1] - m[0][1] * m[1][0];
-        if (std::fabs(det) < 1e-12 * (m[0][0] * m[1][1] + 1e-30))
+        if (std::fabs(det) < flatness * (m[0][0] * m[1][1] + 1e-30))
             return false;
         x[0] = (r[0] * m[1][1] - m[0][1] * r[1]) / det;
         x[1] = (m[0][0] * r[1] - r[0] * m[1][0]) / det;
@@ -181,7 +237,7 @@ bool solve(int k, const double m[3][3], const double r[3], double x[3])
     const double c01 = m[1][2] * m[2][0] - m[1][0] * m[2][2];
     const double c02 = m[1][0] * m[2][1] - m[1][1] * m[2][0];
     const double det = m[0][0] * c00 + m[0][1] * c01 + m[0][2] * c02;
-    if (std::fabs(det) < 1e-12 * (m[0][0] * m[1][1] * m[2][2] + 1e-30))
+    if (std::fabs(det) < flatness * (m[0][0] * m[1][1] * m[2][2] + 1e-30))
         return false;
     // Cramer's rule.
     double inv[3][3];
@@ -201,13 +257,22 @@ bool solve(int k, const double m[3][3], const double r[3], double x[3])
 
 // The point of the simplex's hull closest to the origin. The simplex is reduced to the
 // smallest sub-simplex that contains that point (its barycentric weights all positive).
-Vector4 closestOnSimplex(SupportPair* points, int& count, float* weightsOut)
+// When that is the whole simplex, there is nothing better and the parts need no look - unless it is so flat that
+// the answer may be off. Only parts with the point `mustHave` are looked at (-1: all).
+Vector4 closestOnSimplex(SupportPair* points, int& count, float* weightsOut, int mustHave = -1)
 {
+    const int whole = (1 << count) - 1;
+    const int required = mustHave < 0 ? 0 : 1 << mustHave;
     int bestMask = 0;
     float bestWeights[4] = {};
     float bestDistance = 0.0f;
     Vector4 best;
-    for (int mask = 1; mask < (1 << count); ++mask) {
+    constexpr double kFlat = 1e-5;
+    for (int turn = 0; turn <= whole; ++turn) {
+        const bool isWholeFirst = turn == 0;
+        const int mask = isWholeFirst ? whole : turn;
+        if ((mask & required) != required)
+            continue;
         int members[4];
         int k = 0;
         for (int i = 0; i < count; ++i) {
@@ -232,7 +297,7 @@ Vector4 closestOnSimplex(SupportPair* points, int& count, float* weightsOut)
                 r[i] = -dot(edges[i], base);
             }
             double mu[3];
-            if (!solve(k - 1, m, r, mu))
+            if (!solve(k - 1, m, r, mu, isWholeFirst ? kFlat : 1e-12))
                 continue;
             lambda[0] = 1.0;
             for (int i = 1; i < k; ++i) {
@@ -260,7 +325,11 @@ Vector4 closestOnSimplex(SupportPair* points, int& count, float* weightsOut)
             best = v;
             std::transform(lambda, lambda + k, bestWeights, [](double weight) { return float(weight); });
         }
+        if (isWholeFirst)
+            break;
     }
+    if (bestMask == 0 && mustHave >= 0)
+        return closestOnSimplex(points, count, weightsOut);
     if (bestMask == 0) {
         // Every sub-simplex degenerate: keep the nearest single point.
         int nearest = 0;
@@ -384,8 +453,20 @@ int solveClosest(Simplex& simplex, const ConvexShape& shapeA, const ConvexShape&
             repeated = repeated || (sameVertex(points[i].a, next.a) && sameVertex(points[i].b, next.b));
         if (repeated)
             break;
+        SupportPair before[4];
+        float weightsBefore[4];
+        std::copy(points, points + count, before);
+        std::copy(weights, weights + count, weightsBefore);
+        const int countBefore = count;
         points[count++] = next;
-        v = closestOnSimplex(points, count, weights);
+        const Vector4 nearer = closestOnSimplex(points, count, weights, count - 1);
+        if (nearer.lengthSquared3() >= distanceSquared) {   // as good as it gets in single precision
+            count = countBefore;
+            std::copy(before, before + count, points);
+            std::copy(weightsBefore, weightsBefore + count, weights);
+            break;
+        }
+        v = nearer;
     }
 
     if (overlapping) {
@@ -476,6 +557,35 @@ ConvexPolytope::Vertex toVertex(const SupportPair& p)
     return v;
 }
 
+// A way out along one of A's axes, for shapes the search below cannot deal with: of the six directions the one
+// that takes the shortest push. It is never too short, but may be longer than needed.
+// @func 0x009B17B0 hkcdGsk::getPenetration, the axis directions (NOTE: name not recovered)
+void penetrationAlongAxes(const Problem& problem, Vector4& normalAndDistanceOut, Simplex& featureOut,
+                          Vector4* closestOnA)
+{
+    float best = -3.40282e38f;
+    SupportPair deepest;
+    for (int axis = 0; axis < 3; ++axis) {
+        for (const float sign : {1.0f, -1.0f}) {
+            const Vector4 normal{axis == 0 ? sign : 0.0f, axis == 1 ? sign : 0.0f, axis == 2 ? sign : 0.0f, 0.0f};
+            // A's lowest point and B's highest one along the normal.
+            const SupportPair pair = problem.support(negated(normal));
+            const float distance = normal.dot3(pair.w);
+            if (distance <= best)
+                continue;
+            best = distance;
+            deepest = pair;
+            normalAndDistanceOut = normal;
+        }
+    }
+    normalAndDistanceOut.w = best;
+    toFeature(&deepest, 1, featureOut);
+    if (closestOnA) {
+        *closestOnA = deepest.a;
+        closestOnA->w = 0.0f;
+    }
+}
+
 bool penetration(const ConvexShape& shapeA, const ConvexShape& shapeB, const Transform& aTb, const Simplex& start,
                  float epsilon, Vector4& normalAndDistanceOut, Simplex& featureOut, Vector4* closestOnA)
 {
@@ -492,8 +602,10 @@ bool penetration(const ConvexShape& shapeA, const ConvexShape& shapeB, const Tra
     // ~12 KB: keep it off the stack.
     thread_local ConvexPolytope polytope;
     PenetrationResult result;
-    if (!solvePenetration(support, startVertices, numStart, epsilon, polytope, result))
+    if (!solvePenetration(support, startVertices, numStart, epsilon, polytope, result)) {
+        penetrationAlongAxes(problem, normalAndDistanceOut, featureOut, closestOnA);
         return false;
+    }
 
     // The polytope face nearest the origin: A leaves B by moving against its normal.
     normalAndDistanceOut = negated(result.normal);

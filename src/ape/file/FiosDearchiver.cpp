@@ -31,15 +31,9 @@ public:
         m_layer->ReleaseFile(static_cast<DearchiverLayer::Archive*>(m_archive));
     }
 
-    // @func 0x005F3904 fios::dearchiver::executeRead
-    // Past the end of the entry a read returns what is left (EOF for the op).
     size_t Read(void* dst, size_t bytes) override
     {
-        const uint64_t size = m_stream->Size();
-        if (m_position >= size)
-            return 0;
-        const size_t want = size_t(std::min<uint64_t>(bytes, size - m_position));
-        const size_t got = m_stream->ReadAt(m_position, dst, want);
+        const size_t got = m_layer->ReadArchiveFile(*m_stream, m_position, dst, bytes);
         m_position += got;
         return got;
     }
@@ -61,6 +55,117 @@ private:
     std::unique_ptr<file::FileStream> m_stream;
     uint64_t m_position = 0;
 };
+
+// Past the end of the entry a read returns what is left (EOF for the op). The archive stays
+// while its files are read (the console holds the archive lock for that).
+// @func 0x005F13CC fios::dearchiver::executeRead
+size_t DearchiverLayer::ReadArchiveFile(file::FileStream& stream, uint64_t offset, void* dst, size_t bytes)
+{
+    const uint64_t size = stream.Size();
+    if (offset >= size || bytes == 0)
+        return 0;
+    const size_t want = size_t(std::min<uint64_t>(bytes, size - offset));
+    const size_t got = stream.ReadAt(offset, dst, want);
+    if (got < want)
+        platform::Log("fios read archive failed: '%s', %lu of %lu bytes at %llu\n", stream.Path().c_str(),
+                      (unsigned long)got, (unsigned long)want, (unsigned long long)offset);
+    return got;
+}
+
+// @func 0x005F344C fios::dearchiver::executePathToBlocks
+bool DearchiverLayer::PathToBlocks(std::string& path, uint64_t& offset, uint64_t& length)
+{
+    std::shared_lock<std::shared_mutex> guard(m_archiveLock);
+    // The path may be an archive itself: those bytes are the media's own.
+    if (FindArchiveByName(path))
+        return true;
+    bool inside = false;
+    for (Location location = FindFile(path); location.archive; location = FindFile(path)) {
+        uint64_t begin = 0, end = 0;
+        if (!location.archive->psarc->FileRange(location.entry, offset, length, &begin, &end))
+            return false;
+        // An archive can lie in another one: its bytes are looked up in turn.
+        path = location.archive->path;
+        offset = begin;
+        length = end - begin;
+        inside = true;
+        if (FindFile(path).archive == location.archive)
+            break;   // it lists itself
+    }
+    return inside;
+}
+
+// The blocks of the archive that hold the wanted bytes are prefetched in their place.
+// @func 0x005F3904 fios::dearchiver::executePrefetch
+uint32_t DearchiverLayer::Prefetch(MediaRequest& request)
+{
+    StatInfo stat;
+    if (request.length == 0 && Stat(request.path, stat) == kError_None)
+        request.length = stat.size - std::min(stat.size, request.offset);
+    if (request.length == 0)
+        return request.error = kError_EOF;
+    MediaRequest below;
+    below.command = MediaCommand::Prefetch;
+    below.path = request.path;
+    below.offset = request.offset;
+    below.length = request.length;
+    PathToBlocks(below.path, below.offset, below.length);
+    request.error = Lower() ? Lower()->Execute(below) : uint32_t(kError_BadPath);
+    if (request.error == kError_None)
+        request.transferred = request.length;
+    return request.error;
+}
+
+// @func 0x005F63D8 fios::dearchiver::execute
+uint32_t DearchiverLayer::Execute(MediaRequest& request)
+{
+    if (request.flags & MediaRequest::kFlag_Immediate)
+        return ExecuteImmediate(request);
+    switch (request.command) {
+    case MediaCommand::Init:
+        request.error = Lower() ? Lower()->Execute(request) : uint32_t(kError_BadPath);
+        if (request.error == kError_None)
+            ++request.info->layers;
+        return request.error;
+    case MediaCommand::InitTimes:
+        request.error = Lower() ? Lower()->Execute(request) : uint32_t(kError_BadPath);
+        // Most files come out of an archive: a KiB costs its decompression on top of the
+        // read. NOTE: a guess the scheduler's measurements soon replace.
+        if (request.error == kError_None)
+            request.times->perKiB += 5.0;
+        return request.error;
+    case MediaCommand::PathToBlocks: {
+        const bool found = PathToBlocks(request.path, request.offset, request.length);
+        if (!found) {
+            StatInfo stat;
+            return request.error = MediaLayer::Stat(request.path, stat);   // a file of the media below
+        }
+        return request.error = kError_None;
+    }
+    case MediaCommand::Prefetch:
+        return Prefetch(request);
+    case MediaCommand::Open:
+        *request.outFile = Open(request.path, request.openFlags);
+        return request.error = *request.outFile ? kError_None : kError_BadPath;
+    case MediaCommand::Stat:
+        return request.error = Stat(request.path, *request.outStat);
+    case MediaCommand::ReadDir:
+        return request.error = ReadDirEntry(request.path, uint32_t(request.offset), *request.outEntry);
+    case MediaCommand::Write:
+        if (request.fd < 0)
+            return request.error = kError_ReadOnly;   // archives cannot be written
+        break;
+    default:
+        break;
+    }
+    return request.error = Lower() ? Lower()->Execute(request) : uint32_t(kError_BadPath);
+}
+
+// @func 0x005EEF70 fios::dearchiver::executeImmediate
+uint32_t DearchiverLayer::ExecuteImmediate(MediaRequest& request)
+{
+    return Lower() ? Lower()->ExecuteImmediate(request) : (request.error = kError_BadPath);
+}
 
 // @func 0x005EFDD8 fios::dearchiver::dearchiver
 DearchiverLayer::DearchiverLayer(Media* lower) : MediaLayer("dearchiver", lower)

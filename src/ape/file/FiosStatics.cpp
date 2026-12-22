@@ -200,7 +200,7 @@ platform::Cond& OpWaitCond()
     return *GetStatics().opWaitCond;
 }
 
-// TODO(0x0060B6C8 fios::platform::loadSystemModules)
+// fios::platform::loadSystemModules (0x0060B6C8) is not needed on the PC, see docs/not_needed_on_pc.tsv.
 // The console loads the PRX modules FIOS needs (cellSysmoduleLoadModule for
 // each id in a 0xFFFF-terminated table); the PC links everything statically.
 static void LoadSystemModules()

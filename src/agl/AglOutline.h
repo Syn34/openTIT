@@ -11,10 +11,8 @@
 // "LineOutline" material.
 //
 // On the console the silhouette search ran as SPU jobs and the draw command
-// generation too; the PPU only queued the work. That SPU program is not part
-// of the PPU binary, so the port keeps the queue (AglOutlineJob) but has no
-// generator yet: until one is written, every edge set reports no geometry
-// and the outline pass draws nothing.
+// generation too; the PPU only queued the work. The port keeps the queue
+// (AglOutlineJob) and runs both as CPU jobs.
 #pragma once
 
 #include "agl/AglPrimitives.h"
@@ -124,13 +122,16 @@ struct AglOutlineGeometry {
     uint8_t* base = nullptr;           // +0xB4 start of the buffer in use
     uint8_t* cursor = nullptr;         // +0xB8 next free byte
     // +0x100: end of the buffer in use. The jobs reserve space by moving it
-    // down atomically.
+    // down atomically (Reserve).
     std::atomic<uint8_t*> end{nullptr};
 
     // Starts writing into the other buffer (start of a render frame).
     void Flip();
     // Records the free space left and stops writing (end of a render frame).
     void Close();
+    // Room for 'count' vertices of this frame (null when the buffer is
+    // full); 'first' becomes the number of the first one.
+    int16_t* Reserve(uint32_t count, uint32_t& first);
 };
 
 // Per-batch outline work of one frame. On the console this was the 0x50
@@ -144,18 +145,24 @@ struct AglOutlineJob {
     uint16_t boneCount = 0;            // skinned batches: the draw's bone palette
     const float* bones = nullptr;      // 3x4 matrices
     AglOutlineGeometry* geometry = nullptr;
-    // Results per edge set (vertex count written, 0 when the set produced
-    // nothing; the console marks unused entries with 0xFFFF).
+    // Results per edge set (the console marks unused entries with 0xFFFF).
     struct SetOutput {
-        float vertScale = 1.0f;
-        uint16_t vertexCount = 0;
-        uint32_t vertexOffset = 0;
+        float vertScale = 1.0f;        // of the quantised positions; the lines are written at half of it
+        uint16_t lineCount = 0;        // silhouette edges found
+        uint32_t firstVertex = 0;      // two vertices per line
     };
     SetOutput sets[kMaxEdgeSets];
     uint16_t edgeSetCount = 0;         // job data +0x100
     ape::Matrix34 world;               // job data +0x110
-    uint8_t color[4] = {};             // job data +0x150; alpha holds the integer line width
+    uint8_t color[4] = {};             // job data +0x150 RGBA
     float thickness = 0.0f;            // job data +0x154 width after the distance fade
+};
+
+// The outline draw jobs of one pass (0x1C bytes on the console): the job
+// data blocks with lines are gathered and handed out in runs.
+struct AglOutlineDrawBatch {
+    AglOutlineJob* const* jobs = nullptr;    // the elements of the run being gathered
+    uint32_t count = 0;
 };
 
 // What QueueOutline passes on for one draw of an outlined topology.
@@ -209,6 +216,10 @@ public:
 private:
     // Draws the generated lines (0x00516CD0).
     void DrawLines();
+    // Hands every job that found lines to a draw job (0x00516970).
+    void StartDrawJobs();
+    // Starts the draw job of one run of outlines (0x0051669C).
+    void StartDrawJob(const AglOutlineDrawBatch& batch);
 };
 
 AglOutlineSystem& GetOutlineSystem();

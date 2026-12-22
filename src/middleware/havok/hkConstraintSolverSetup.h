@@ -40,6 +40,11 @@ SchemaBuildInfo makeBuildInfo(const SolverInfo& solverInfo, const StepInfo& step
 // Accumulators for the motions behind the one of the fixed body, which is in slot 0.
 std::vector<SolverAccumulator> makeAccumulators(const StepInfo& stepInfo, Motion* const* motions, int count);
 
+// Adds one constraint's rows to `stream`. `bodies` has the fixed body first (see makeAccumulators), the motions
+// have not.
+void buildConstraint(const SolverConstraint& constraint, const SchemaBuildInfo& buildInfo,
+                     const SolverAccumulator* bodies, Motion* const* motions, SchemaStream& stream);
+
 // hkpConstraintSolverSetup::solve: the step of bodies joined by constraints: solves the constraints and moves
 // the bodies. Returns for how many deactivation checks the least restful body has been at rest (see
 // RigidMotionUtil::applyAccumulatorsAndStep); `breaches` gets the constraints at their impulse limits.

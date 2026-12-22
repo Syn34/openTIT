@@ -301,7 +301,7 @@ void InventoryComponentDesc::InsertItem(InventoryItemDesc* item)
     // Before the first item with a higher priority, else at the end.
     int position = -1;
     for (uint32_t i = 0; i < items.Count(); ++i) {
-        if (item->priority < items[i]->priority) {
+        if (uint32_t(item->priority) < uint32_t(items[i]->priority)) {   // negative ones come last
             position = int(i);
             break;
         }

@@ -759,6 +759,12 @@ void GlDevice::ApplyViewport(const GlProgram& program)
                               v.offset[2] * 2.0f - 1.0f, 0.0f };
     gl.Uniform4fv(program.clipScale, 1, scale);
     gl.Uniform4fv(program.clipOffset, 1, offset);
+    if (program.line >= 0) {
+        // The widened lines are triangles without a front.
+        const float line[4] = { m_state.lineWidth, width, height, 0.0f };
+        gl.Uniform4fv(program.line, 1, line);
+        gl.Disable(GL_CULL_FACE);
+    }
 }
 
 GLuint GlDevice::SnapshotDepth()

@@ -36,6 +36,9 @@ struct WeldingUtility {
     // The row of `code`; the table is set up with Havok's default world angles on first
     // use if nothing initialised it.
     static const SinCosTableEntry& entry(int code);
+    // The code for the angle by which the neighbour's normal is turned away from the triangle's, over
+    // their common edge: positive on a ridge, zero on flat ground, negative in a valley.
+    static int codeOf(float angle);
 
     // hkpWorldCinfo defaults (snapCollisionToConvexEdgeThreshold / ...ConcaveEdge...).
     static constexpr float kDefaultEdgeSnapAngle = 0.524f;

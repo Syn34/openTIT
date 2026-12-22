@@ -463,7 +463,7 @@ const char* TrophyCommId()
     return "NPWR03581";
 }
 
-// TODO(0x0048A680 NpCommunicationPassphrase)
+// NpCommunicationPassphrase (0x0048A680) is not needed on the PC, see docs/not_needed_on_pc.tsv.
 // The 128-byte network passphrase that goes with the communication id
 // (the save module opens its online score context with both).
 // NOTE: the console's passphrase is not reproduced: the PC build has no

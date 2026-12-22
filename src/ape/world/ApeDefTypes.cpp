@@ -78,7 +78,7 @@ ApeGeomDef::~ApeGeomDef()
     for (uint32_t i = 0; i < m_lodCount; ++i)
         ReleaseMesh(m_lods[i].mesh);
     // A shadow mesh stored past the visible LODs is owned as well.
-    if (m_shadowLod != 0 && m_shadowLod != m_lodCount - 1u)
+    if (m_shadowLod != 0 && m_shadowLod < kMaxLods && m_shadowLod != m_lodCount - 1u)
         ReleaseMesh(m_lods[m_shadowLod].mesh);
     if (m_skeletonDef) {
         ApeSkeletonDef* skeleton = m_skeletonDef;
@@ -214,7 +214,7 @@ ApeGeomDef* ApeGeomDef::Clone() const
     copy->m_shadowLod = m_shadowLod;
     copy->m_shadowZCullDist = m_shadowZCullDist;
     copy->m_minNearFadeAlpha = m_minNearFadeAlpha;
-    if (m_shadowLod != 0 && m_shadowLod != m_lodCount - 1u)
+    if (m_shadowLod != 0 && m_shadowLod < kMaxLods && m_shadowLod != m_lodCount - 1u)
         cloneLod(m_shadowLod);
     return copy;
 }

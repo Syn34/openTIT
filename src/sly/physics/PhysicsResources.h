@@ -10,6 +10,8 @@
 // (shape, transform, motion type, mass, material, filter word, properties).
 #pragma once
 
+#include "middleware/havok/hkBroadPhaseBorder.h"
+#include "ape/math/ApeBounds.h"
 #include "ape/math/ApeMath.h"
 
 #include <cstdint>
@@ -39,6 +41,7 @@ struct PhysicsSystem {
 struct PhysicsData {
     bool hasWorldInfo = false;
     ape::Vec3 gravity{ 0.0f, -9.81f, 0.0f, 0.0f };   // hkpWorldCinfo::m_gravity
+    ape::Aabb worldBox{};                             // hkpWorldCinfo::m_broadPhaseWorldAabb
     std::vector<PhysicsSystem> systems;
     ~PhysicsData();
 
@@ -131,6 +134,7 @@ private:
     // Phantoms and placed static bodies made by SetUpLevel (the console
     // hands them to the world and keeps no list).
     std::vector<WorldObject*> m_levelObjects;
+    hk::BroadPhaseBorderSlot m_border;   // hkpWorld's on the console
 };
 
 // The level's manager (0x00F64C98); null outside a level.

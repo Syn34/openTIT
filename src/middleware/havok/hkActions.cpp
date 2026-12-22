@@ -645,22 +645,8 @@ void MotorAction::applyAction(float deltaTime)
     const Vector4 localSpin{spin.dot3(xAxis), spin.dot3(yAxis), spin.dot3(zAxis), 0.0f};
     const Vector4 wanted = m_axis * ((m_spinRate - m_axis.dot3(localSpin)) * m_gain);
 
-    // Through the body-space inertia (stored inverted on some bodies).
-    bool isInverse = false;
-    const ape::Matrix34& inertia = body.InertiaLocal(isInverse);
-    const Vector4 r0 = toVector4(inertia.xAxis), r1 = toVector4(inertia.yAxis), r2 = toVector4(inertia.zAxis);
-    Vector4 localTorque;
-    if (!isInverse) {
-        localTorque = Vector4{r0.dot3(wanted), r1.dot3(wanted), r2.dot3(wanted), 0.0f};
-    } else {
-        // Solve inverse * torque = wanted (Cramer's rule).
-        const float det = r0.dot3(r1.cross(r2));
-        if (det == 0.0f)
-            return;
-        const float invDet = 1.0f / det;
-        localTorque = Vector4{wanted.dot3(r1.cross(r2)), r0.dot3(wanted.cross(r2)), r0.dot3(r1.cross(wanted)), 0.0f} *
-                      invDet;
-    }
+    const ape::Vec3 inertia = body.LocalInertia();
+    const Vector4 localTorque{inertia.x * wanted.x, inertia.y * wanted.y, inertia.z * wanted.z, 0.0f};
     const Vector4 torque = bodyToWorld(body, localTorque);
     body.Activate();
     body.ApplyAngularImpulse(toVec3(torque * deltaTime));
@@ -877,14 +863,13 @@ void MouseSpringAction::applyAction(float deltaTime)
     const float massInv = 1.0f / body.Mass();
 
     // How an impulse at the point changes its velocity: I / m - [r] J^-1 [r].
-    // NOTE: J is the solid-sphere inertia the port's bodies turn with, not a full tensor.
-    const float radius = std::max(body.GetShape().BoundingRadius(), 0.1f);
-    const float inertiaInv = massInv / (0.4f * radius * radius);
     Matrix3 cross;
     cross.setCrossSkewSymmetric(arm);
+    Matrix3 inertiaInvTimesCross;
+    for (int i = 0; i < 3; ++i)
+        inertiaInvTimesCross.col[i] = toVector4(body.InverseInertiaTimes(toVec3(cross.col[i])));
     Matrix3 turning;
-    turning.setMul(cross, cross);
-    turning.mul(inertiaInv);
+    turning.setMul(cross, inertiaInvTimesCross);
     Matrix3 response = Matrix3::identity();
     response.mul(massInv);
     response.sub(turning);

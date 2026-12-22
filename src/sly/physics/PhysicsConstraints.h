@@ -143,8 +143,7 @@ private:
 };
 
 // Moment of inertia of `body` about a world axis through its centre of mass
-// (the body-space inertia tensor when one was given, else the solid-sphere
-// inertia the solver uses).
+// (from Body::LocalInertia).
 float MomentOfInertiaAbout(const Body* body, const ape::Vec3& worldAxis);
 
 // A ball-and-socket link between two bodies with the given strength, added

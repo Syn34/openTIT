@@ -1,0 +1,84 @@
+address	size	region	what it does	why the PC build doesn't need it / what replaces it
+0x00642A7C	680	navpower	runs one area path search as a SPURS job and waits for it (then falls back to the CPU search)	the caller waited for the result anyway: FindAreaPath runs the same search (RunPathSearch) on its own thread
+0x0065C9EC	364	navpower	starts the mesh carving program as a SPURS task and waits for its exit code	the carve runs on the calling thread (HalfEdgeMesh::CarveRegion, CarveConvexShape)
+0x0065CB58	476	navpower	checks that a mesh fits an SPU's memory, reserves its pools and runs the carving task	same as 0x0065C9EC; the pools grow on demand
+0x0067CEC8	712	navpower	creates the SPURS task set and event flag of NavPower's SPU jobs (or takes them down)	no NavPower job runs on an SPU in the port
+0x007DBD20	16	havok	hkSpursInterface: returns the SPURS task set of the job pool	the port's job pool runs on host threads (hk::CpuJobThreadPool on sly::PhysicsJobQueue); no SPURS task set exists
+0x007DBD30	152	havok	joins (or tries to join) all 128 task slots of the job pool's SPURS task set	CpuJobThreadPool::waitForCompletion waits for the worker threads
+0x007DBDC8	544	havok	thread body of the SPU support server: receives SPU events, takes the buffer lock and calls the memory or print handler	SPU programs ask for main memory and text output this way; native workers call the allocator and the log directly
+0x007DBFE8	352	havok	joins all tasks and destroys the SPURS task set	the port's job pool runs on host threads (hk::CpuJobThreadPool on sly::PhysicsJobQueue); no SPURS task set exists
+0x007DC148	456	havok	creates one SPURS task with a job type's SPU program	CpuJobThreadPool::startWorker starts a worker thread instead
+0x007DC310	512	havok	creates the job pool's SPURS task set with its priorities	the port's job pool runs on host threads (hk::CpuJobThreadPool on sly::PhysicsJobQueue); no SPURS task set exists
+0x007DC510	584	havok	hkSpuUtil: attaches the SPU print event queue to its hard-coded SPURS port	no SPU prints anything
+0x007DC758	1240	havok	hkSpuUtil: creates the memory server thread, its event queue and buffers and attaches them to SPURS	native workers allocate from the memory router directly
+0x007DCC30	1072	havok	detaches and destroys the SPU print server's event queue	counterpart of 0x007DC510
+0x007DD060	1024	havok	detaches and destroys the SPU memory server's event queue and thread	counterpart of 0x007DC758
+0x007E0738	272	havok	merged static set-up and tear-down of Havok's debugger socket: loads the PS3 network modules, ends cellNetCtl and sys_net	the host's sockets need no system modules; the visual debugger server is not part of the retail game
+0x007E29A8	24	havok	hkJobQueue: SPU program registered for a job type	the port has no SPU programs; job types register CPU functions (registerJobHandler)
+0x007E35F8	472	havok	hkJobQueue: picks the SPU program of the first job type that has work, for the first SPU task	every worker thread can run every job type
+0x007E4838	2032	havok	hkJobQueue: registers the SPU program of a job type and enlarges the queues shared with the SPUs	no SPU programs; the queues grow on demand (JobQueue::reserveQueue enlarges them ahead of time)
+0x007FA468	648	havok	hkSpuMonitorCache: translates the string addresses in an SPU's timer stream from its program image to main memory	timer strings are ordinary pointers in the port (SpuJobThreadPoolTimers::appendTimerData)
+0x00A12218	40	havok	sort predicate of the hull merge: candidate edges by their rating	GeomConvexHullBuilder::buildHull builds the hull of the whole range at once with the exact-integer builder of hkgpConvexHull (same result, no float retries), so there are no halves to wrap together
+0x00A12240	40	havok	sort predicate of the hull merge: candidate vertices by their angle	GeomConvexHullBuilder::buildHull builds the hull of the whole range at once with the exact-integer builder of hkgpConvexHull (same result, no float retries), so there are no halves to wrap together
+0x00A12558	1776	havok	quicksort of the hull merge's candidate vertices	GeomConvexHullBuilder::buildHull builds the hull of the whole range at once with the exact-integer builder of hkgpConvexHull (same result, no float retries), so there are no halves to wrap together
+0x00A132D0	2288	havok	quicksort of the hull merge's candidate edges	GeomConvexHullBuilder::buildHull builds the hull of the whole range at once with the exact-integer builder of hkgpConvexHull (same result, no float retries), so there are no halves to wrap together
+0x00A13FD0	2984	havok	hull merge: finds and rates the edges that can bridge the two half hulls	GeomConvexHullBuilder::buildHull builds the hull of the whole range at once with the exact-integer builder of hkgpConvexHull (same result, no float retries), so there are no halves to wrap together
+0x00A15558	672	havok	hull merge: unit normal of an edge at right angles to the vertical (or to x for a vertical edge)	GeomConvexHullBuilder::buildHull builds the hull of the whole range at once with the exact-integer builder of hkgpConvexHull (same result, no float retries), so there are no halves to wrap together
+0x00A157F8	2888	havok	hull merge: orders the vertices around a wrapping edge by the angle of the face they would give	GeomConvexHullBuilder::buildHull builds the hull of the whole range at once with the exact-integer builder of hkgpConvexHull (same result, no float retries), so there are no halves to wrap together
+0x00A0D980	2808	havok	hkSkinnedMeshShape debug print: writes the bone sections, parts, vertices and triangles to the Havok console stream (virtual slot 8)	debug text output only, it changes no state; the PC class is not virtual and nothing in the PC build asks for the dump (virtual calls in the console code were not traced)
+0x00AB3A80	8	havok	licence check of hkpPhysics: fixed answer about the key's date	the port is not linked against the licensed library; there is no key to check
+0x00AB3A88	856	havok	checks the physics key code string (expiry date and customer hash) before the solver and long-ray queries run	the port is not linked against the licensed library; there is no key to check
+0x00AB82AC	84	havok	current time for the key code checks, merged with a static initialiser	the port is not linked against the licensed library; there is no key to check
+0x00ABC3A8	8	havok	licence check of hkaAnimation: fixed answer about the key's date	the port is not linked against the licensed library; there is no key to check
+0x00ABC3B0	848	havok	checks the animation key code string before predictive and quantized clips are decoded	the port is not linked against the licensed library; there is no key to check
+0x00ABD4C8	36	havok	virtual of the std::bad_alloc exception class (slot after what()): hands the exception to the handler that ends the program	part of the console C++ runtime; the PC compiler and its standard library supply their own bad_alloc and terminate handling
+0x0005FA00	8	game	tail of the function before it: padding and constant data the function list split off	not a function: nothing calls or reaches it; the function before it is ported
+0x00092D00	12	game	tail of the function before it: padding and constant data the function list split off	not a function: nothing calls or reaches it; the function before it is ported
+0x000BD73C	12	game	tail of the function before it: padding and constant data the function list split off	not a function: nothing calls or reaches it; the function before it is ported
+0x001136D8	8	game	tail of the function before it: padding and constant data the function list split off	not a function: nothing calls or reaches it; the function before it is ported
+0x0022A78C	36	game	tail of the function before it: padding and constant data the function list split off	not a function: nothing calls or reaches it; the function before it is ported
+0x0023B614	20	game	tail of the function before it: padding and constant data the function list split off	not a function: nothing calls or reaches it; the function before it is ported
+0x00249684	60	game	tail of the function before it: padding and constant data the function list split off	not a function: nothing calls or reaches it; the function before it is ported
+0x002ABE50	12	game	tail of the function before it: padding and constant data the function list split off	not a function: nothing calls or reaches it; the function before it is ported
+0x002C9690	24	game	tail of the function before it: padding and constant data the function list split off	not a function: nothing calls or reaches it; the function before it is ported
+0x002CBB34	12	game	tail of the function before it: padding and constant data the function list split off	not a function: nothing calls or reaches it; the function before it is ported
+0x00336AD4	20	game	tail of the function before it: padding and constant data the function list split off	not a function: nothing calls or reaches it; the function before it is ported
+0x0034B6B8	12	game	tail of the function before it: padding and constant data the function list split off	not a function: nothing calls or reaches it; the function before it is ported
+0x00399D90	24	game	tail of the function before it: padding and constant data the function list split off	not a function: nothing calls or reaches it; the function before it is ported
+0x0039BC40	8	game	tail of the function before it: padding and constant data the function list split off	not a function: nothing calls or reaches it; the function before it is ported
+0x0042EE84	12	game	tail of the function before it: padding and constant data the function list split off	not a function: nothing calls or reaches it; the function before it is ported
+0x004464E8	8	game	tail of the function before it: padding and constant data the function list split off	not a function: nothing calls or reaches it; the function before it is ported
+0x0045A9A8	16	game	tail of the function before it: padding and constant data the function list split off	not a function: nothing calls or reaches it; the function before it is ported
+0x0047222C	8	game	tail of the function before it: padding and constant data the function list split off	not a function: nothing calls or reaches it; the function before it is ported
+0x004829E4	12	game	tail of the function before it: padding and constant data the function list split off	not a function: nothing calls or reaches it; the function before it is ported
+0x00487FF8	12	game	tail of the function before it: padding and constant data the function list split off	not a function: nothing calls or reaches it; the function before it is ported
+0x004905D8	28	game	tail of the function before it: padding and constant data the function list split off	not a function: nothing calls or reaches it; the function before it is ported
+0x00517FAC	12	game	tail of the function before it: padding and constant data the function list split off	not a function: nothing calls or reaches it; the function before it is ported
+0x00518B5C	8	game	tail of the function before it: padding and constant data the function list split off	not a function: nothing calls or reaches it; the function before it is ported
+0x00581D30	24	game	tail of the function before it: padding and constant data the function list split off	not a function: nothing calls or reaches it; the function before it is ported
+0x000AF8E4	1456	game	swaps the byte order of every field of the cloud save block	the cloud file is little-endian, and so is the PC: the block is written as it is
+0x004570D8	40	game	static initialiser: zeroes the entity job counter	the counter is a std::atomic with an initial value
+0x0048A680	48	game	returns the 128-byte passphrase of the PSN communication id	there is no PSN service to present it to; the cloud save is a local file
+0x004FC7D8	40	game	clears the request to start another executable on exit	a PC process never starts another executable on exit
+0x00517880	1832	game	fills the command buffer slots kept free between the buckets that an SPU sorted	the buckets are sorted on the CPU and DrawScene draws everything in order
+0x0051A6D4	200	game	hands the first scene bucket to an SPU sort job	AglDrawBucket::Sort sorts every bucket on the CPU before it is drawn
+0x005311D8	268	game	releases the tile and z-cull regions of the back buffers	memory tiling is hidden in the PC graphics driver
+0x00532D3C	32	game	flip handler: counts displayed frames	nothing reads the counter
+0x00537824	856	game	fills the SPURS job descriptor of one Edge geometry segment (its DMA list and room for its draw commands)	the PC keeps the full vertex and index buffers, and the GPU does the skinning and culling (AglSubMesh::Draw)
+0x0053BC14	640	game	copies the finished frame into the main memory images of the SPU antialiasing job	MlaaHandler::Prepare takes its own copy of the frame
+0x0056C0B4	208	game	loads the PSN module, gives it memory and starts it	there is no PSN on the PC; the online layer reports itself as not available
+0x005AD15C	744	game	static destructor of the world module: frees its lists and surfaces	the lists are C++ containers and are freed with the process
+0x005AD444	1476	game	static initialiser of the world module: default values of its global state	the globals have initial values where they are defined
+0x0060B6C8	256	game	loads the system modules FIOS uses	the PC build is linked with everything it needs
+0x0060DDF0	148	game	creates the SPURS task that inflates archive blocks	the decompressor threads inflate them (FiosDecompressor.cpp)
+0x00716D88	56	sonyaudio	starts the cellFsAio service for the disc	files are read through the platform file layer
+0x00716DC0	56	sonyaudio	stops the cellFsAio service	files are read through the platform file layer
+0x007170B4	6984	sonyaudio	debug check of a SPURS job command list (commandlistchecker.cpp of the SDK); only runs with a debug flag	the PC build writes no SPURS command lists
+0x00719774	52	sdk	sets the ready count of the SPURS workload of the audio jobs	the audio jobs run on the mixer thread
+0x00727250	52	sdk	C library heap: finds the segment that holds an address	the host allocator is used
+0x00727284	232	sdk	C library heap: tells whether an address is a valid block of the heap	the host allocator is used
+0x0072736C	100	sdk	C library heap: sets the top free block	the host allocator is used
+0x007273D0	48	sdk	C library heap: empties the free lists	the host allocator is used
+0x007A78C4	444	game	makes room for more entries in the list of emitter definitions	EmitterDefList is a std::vector and grows by itself
+0x007A990C	8	game	stores one pointer in another (link of a free list)	nothing calls it; the compiler put it into its callers
+0x007B05EC	1908	game	appends to a list of directory entries that grows in blocks of 512	the merged directory list uses the standard containers (FiosOverlay.cpp)

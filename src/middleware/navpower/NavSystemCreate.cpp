@@ -144,15 +144,14 @@ void SystemStorage::SetContext(const r23::AxisContext& context) {
 }  // namespace
 
 // @func 0x0067B670 CreateSystem
-// The memory manager works on `allocator` when given, otherwise on the arena (the port's
-// heap is host backed either way). Errors go to the warning log from here on.
+// The memory manager works on `allocator` when given, otherwise on a heap in the arena (or of
+// its own memory without one). Errors go to the warning log from here on.
 small::NavSystem* CreateSystem(void* arena, uint32_t arenaSize, const r23::AxisContext& context,
                                mem::UserAllocator* allocator) {
-    (void)arenaSize;
     if (allocator)
         r8::Memory().Init(nullptr, allocator, false);
     else
-        r8::Memory().Init(arena, nullptr, context.flag_8 != 0);
+        r8::Memory().Init(mem::OpenHeap(arena, arenaSize), nullptr, context.flag_8 != 0);
 
     void* memory = r8::Memory().Allocate(sizeof(SystemStorage), small2::g_defaultTag);
     g_systemStorage = new (memory) SystemStorage();
@@ -171,7 +170,10 @@ void DestroySystem() {
     r8::Memory().Free(system);
     g_systemStorage = nullptr;
     small::g_navSystem = nullptr;
+    mem::Heap* heap = r8::Memory().heap_10;
     r8::Memory().Shutdown();
+    r8::Memory().heap_10 = nullptr;
+    if (heap) mem::CloseHeap(heap);
 }
 
 namespace api {

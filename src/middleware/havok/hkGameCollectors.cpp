@@ -129,6 +129,11 @@ void destroyNoCollideCollisionFilterFromBaseA(void* base)
 namespace {
 class GameBroadPhaseBorder : public BroadPhaseBorder {
 public:
+    explicit GameBroadPhaseBorder(sly::physics::World* world) : BroadPhaseBorder(world, Behaviour::DoNothing, false)
+    {
+        m_memSizeAndFlags = std::uint16_t(sizeof(GameBroadPhaseBorder));   // counted
+    }
+
     void maxPositionExceededCallback(sly::physics::Body* body) override
     {
         if (!body || !body->IsDynamic())
@@ -155,6 +160,9 @@ public:
     }
 };
 } // namespace
+
+// Part of ResourceManager::SetUpLevel (0x003451C0) on the console.
+BroadPhaseBorder* createGameBroadPhaseBorder(sly::physics::World* world) { return new GameBroadPhaseBorder(world); }
 
 // @func 0x00771344 GameBroadPhaseBorder::maxPositionExceededCallback
 void gameBorderMaxPositionExceeded(BroadPhaseBorder* border, sly::physics::Body* body)

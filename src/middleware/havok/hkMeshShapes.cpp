@@ -409,6 +409,57 @@ void ExtendedMeshShape::calcShapesSubpartAabb(const ShapesSubpart& part, Aabb& o
     }
 }
 
+void ExtendedMeshShape::growCachedAabb(const Aabb& by)
+{
+    if (m_numTrianglesSubparts + m_numShapesSubparts == 1) {
+        m_cachedAabb = by;
+        return;
+    }
+    Aabb& box = m_cachedAabb;
+    box.min = {std::min(box.min.x, by.min.x), std::min(box.min.y, by.min.y), std::min(box.min.z, by.min.z), 0.0f};
+    box.max = {std::max(box.max.x, by.max.x), std::max(box.max.y, by.max.y), std::max(box.max.z, by.max.z), 0.0f};
+}
+
+// @func 0x008924E8 hkpExtendedMeshShape::getNumDegenerateTriangles (NOTE: name from what it counts)
+int ExtendedMeshShape::numDegenerateTriangles(int trianglesSubpart) const
+{
+    int count = 0;
+    const int numTriangles = m_trianglesSubparts[trianglesSubpart].numTriangleShapes;
+    for (int t = 0; t < numTriangles; ++t) {
+        const std::uint32_t key = (std::uint32_t(trianglesSubpart) << (32 - m_numBitsForSubpartIndex)) | std::uint32_t(t);
+        count += isValidChild(key) ? 0 : 1;
+    }
+    return count;
+}
+
+// @func 0x00892C88 hkpExtendedMeshShape::addTrianglesSubpart (NOTE: overload, name from its use)
+int ExtendedMeshShape::addTrianglesSubpart(const TrianglesSubpart& part)
+{
+    const int numChildren = getNumChildShapes();
+    addTrianglesSubpart() = part;
+    const int index = m_numTrianglesSubparts - 1;
+    Aabb box;
+    calcTrianglesSubpartAabb(part, box);
+    const Vector4 radius{m_triangleRadius, m_triangleRadius, m_triangleRadius, 0.0f};
+    growCachedAabb({box.min - radius, box.max + radius});
+    m_cachedNumChildShapes = numChildren + part.numTriangleShapes - numDegenerateTriangles(index);
+    return index;
+}
+
+// NOTE: the console's list of child shapes is an array of its own with references; the port's shapes are not
+// counted.
+// @func 0x00891FF0 hkpExtendedMeshShape::addShapesSubpart (NOTE: overload, name from its use)
+int ExtendedMeshShape::addShapesSubpart(const ShapesSubpart& part)
+{
+    const int numChildren = getNumChildShapes();
+    addShapesSubpart() = part;
+    Aabb box;
+    calcShapesSubpartAabb(part, box);
+    growCachedAabb(box);
+    m_cachedNumChildShapes = numChildren + part.numChildShapes;
+    return m_numShapesSubparts - 1;
+}
+
 void ExtendedMeshShape::ownTrianglesSubparts()
 {
     if (m_trianglesSubparts == m_ownedTrianglesSubparts.data() &&

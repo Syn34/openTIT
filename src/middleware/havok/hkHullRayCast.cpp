@@ -155,4 +155,61 @@ bool castRayAtHull(const ConvexShape& hull, const Vector4& from, const Vector4& 
     return true;
 }
 
+namespace {
+
+// Loose points as a shape: just what the search above asks of one.
+class PointCloud final : public ConvexShape {
+public:
+    PointCloud(const Vector4* points, int count, float radius) : m_points(points), m_count(count) { m_radius = radius; }
+    void getSupportingVertex(const Vector4& direction, Vector4& out) const override
+    {
+        int best = 0;
+        for (int i = 1; i < m_count; ++i)
+            if (m_points[i].dot3(direction) > m_points[best].dot3(direction))
+                best = i;
+        out = m_points[best];
+    }
+    void getFirstVertex(Vector4& out) const override { out = m_points[0]; }
+    void convertVertexIdsToVertices(const std::uint16_t* ids, int numIds, Vector4* out) const override
+    {
+        for (int i = 0; i < numIds; ++i)
+            out[i] = m_points[ids[i]];
+    }
+    int getNumCollisionSpheres() const override { return m_count; }
+    const Vector4* getCollisionSpheres(Vector4* buffer) const override
+    {
+        for (int i = 0; i < m_count; ++i)
+            buffer[i] = {m_points[i].x, m_points[i].y, m_points[i].z, m_radius};
+        return buffer;
+    }
+    void getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const override
+    {
+        for (int i = 0; i < m_count; ++i) {
+            const Vector4 p = transformedPos(localToWorld, m_points[i]);
+            const float r = m_radius + tolerance;
+            const Vector4 low{p.x - r, p.y - r, p.z - r, 0.0f}, high{p.x + r, p.y + r, p.z + r, 0.0f};
+            if (i == 0) {
+                out = {low, high};
+                continue;
+            }
+            out.min = {std::fmin(out.min.x, low.x), std::fmin(out.min.y, low.y), std::fmin(out.min.z, low.z), 0.0f};
+            out.max = {std::fmax(out.max.x, high.x), std::fmax(out.max.y, high.y), std::fmax(out.max.z, high.z), 0.0f};
+        }
+    }
+    int calcSizeForSpu(const CalcSizeForSpuInput&, int) const override { return -1; }
+
+private:
+    const Vector4* m_points;
+    int m_count;
+};
+
+} // namespace
+
+// @func 0x008F2C08 hkcdGsk::rayCast (hull of points)
+bool castRayAtPoints(const Vector4* points, int count, float radius, const Vector4& from, const Vector4& to,
+                     ShapeRayCastOutput& output)
+{
+    return count > 0 && castRayAtHull(PointCloud(points, count, radius), from, to, output);
+}
+
 } // namespace hk::gsk

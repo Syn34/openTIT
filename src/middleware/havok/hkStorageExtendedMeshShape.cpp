@@ -75,8 +75,6 @@ void StorageExtendedMeshShape::copyMaterials(const Subpart& source, int numChild
 }
 
 // @func 0x00895C48 hkpStorageExtendedMeshShape::addTrianglesSubpart
-// NOTE: the console also grows the shape's cached AABB by the new subpart; the port
-// computes mesh bounds on demand.
 int StorageExtendedMeshShape::addTrianglesSubpart(const TrianglesSubpart& source)
 {
     auto storage = std::make_unique<MeshSubpartStorage>();
@@ -122,14 +120,13 @@ int StorageExtendedMeshShape::addTrianglesSubpart(const TrianglesSubpart& source
 
     copyMaterials(source, source.numTriangleShapes, *storage, part);
 
-    ExtendedMeshShape::addTrianglesSubpart() = part;
     m_meshStorage.push_back(std::move(storage));
-    return m_numTrianglesSubparts - 1;
+    return ExtendedMeshShape::addTrianglesSubpart(part);
 }
 
 // @func 0x00895330 hkpStorageExtendedMeshShape::addShapesSubpart
 // NOTE: port shapes are not reference counted, so the copied child list does not
-// reference its shapes as the console's does; the console also grows the cached AABB.
+// reference its shapes as the console's does.
 int StorageExtendedMeshShape::addShapesSubpart(const ShapesSubpart& source)
 {
     auto storage = std::make_unique<ShapeSubpartStorage>();
@@ -139,9 +136,8 @@ int StorageExtendedMeshShape::addShapesSubpart(const ShapesSubpart& source)
     part.childShapes = storage->shapes.data();
     copyMaterials(source, source.numChildShapes, *storage, part);
 
-    ExtendedMeshShape::addShapesSubpart() = part;
     m_shapesStorage.push_back(std::move(storage));
-    return m_numShapesSubparts - 1;
+    return ExtendedMeshShape::addShapesSubpart(part);
 }
 
 } // namespace hk

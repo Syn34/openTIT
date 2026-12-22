@@ -95,6 +95,9 @@ void main()
     vColor = vc[1];
 #else
     vec4 position = vec4(aPosition.xyz, 1.0);
+#ifdef POSITION_SCALE
+    position.xyz *= vc[POSITION_SCALE].x;
+#endif
 #ifdef SKINNED
     // The palette starts at register 0x40, three rows per bone.
     // NOTE: the bone index attribute is assumed to hold plain bone numbers.
@@ -116,6 +119,13 @@ void main()
     position = vec4(dot(vc[4], position), dot(vc[5], position), dot(vc[6], position), 1.0);
 #endif
     clip = vec4(dot(vc[0], position), dot(vc[1], position), dot(vc[2], position), dot(vc[3], position));
+#ifdef TOWARDS_EYE
+    // Depth of a point a little closer to the eye: with the eye distance w the depth is a + b / w.
+    float a = dot(vc[2].xyz, vc[3].xyz) / max(dot(vc[3].xyz, vc[3].xyz), 1e-12);
+    float b = vc[2].w - a * vc[3].w;
+    if (clip.w > 2.0 * vc[TOWARDS_EYE].x)
+        clip.z = (a + b / (clip.w - vc[TOWARDS_EYE].x)) * clip.w;
+#endif
     vColor = (uAttributes & 8) != 0 ? aColor : vec4(1.0);
 #ifdef CONSTANT_COLOR
     vColor = vc[CONSTANT_COLOR];
@@ -144,6 +154,42 @@ void main()
 #endif
 #endif
     gl_Position = clip * uClipScale + clip.w * uClipOffset;
+}
+)";
+
+// Lines of any width: core GL only draws thin ones. Each line becomes a rectangle that reaches
+// half its width past both ends, which also closes the corners between lines.
+const char kWideLineRename[] = "#define vColor vLineColor\n";
+const char kWideLineSource[] = R"(
+layout(lines) in;
+layout(triangle_strip, max_vertices = 4) out;
+in vec4 vLineColor[];
+out vec4 vColor;
+uniform vec4 uLine;      // line width, viewport size (pixels)
+void main()
+{
+    vec4 a = gl_in[0].gl_Position;
+    vec4 b = gl_in[1].gl_Position;
+    // Cut off what lies behind the eye.
+    const float kNear = 0.01;
+    if (a.w < kNear && b.w < kNear)
+        return;
+    if (a.w < kNear)
+        a = mix(a, b, (kNear - a.w) / (b.w - a.w));
+    else if (b.w < kNear)
+        b = mix(b, a, (kNear - b.w) / (a.w - b.w));
+    vec2 along = (b.xy / b.w - a.xy / a.w) * uLine.yz;
+    float size = length(along);
+    along = size > 0.0001 ? along / size : vec2(1.0, 0.0);
+    vec2 ahead = along * uLine.x / uLine.yz;
+    vec2 aside = vec2(-along.y, along.x) * uLine.x / uLine.yz;
+    vColor = vLineColor[0];
+    gl_Position = vec4(a.xy + (aside - ahead) * a.w, a.zw); EmitVertex();
+    gl_Position = vec4(a.xy - (aside + ahead) * a.w, a.zw); EmitVertex();
+    vColor = vLineColor[1];
+    gl_Position = vec4(b.xy + (aside + ahead) * b.w, b.zw); EmitVertex();
+    gl_Position = vec4(b.xy + (ahead - aside) * b.w, b.zw); EmitVertex();
+    EndPrimitive();
 }
 )";
 
@@ -430,13 +476,18 @@ GLuint CompileStage(GLenum stage, const std::string& defines, std::initializer_l
 }
 
 GlProgram LinkProgram(const std::string& defines, std::initializer_list<const char*> vertexBody,
-                      std::initializer_list<const char*> fragmentBody)
+                      std::initializer_list<const char*> fragmentBody, const char* geometryBody = nullptr)
 {
     const Functions& gl = g_gl;
     GlProgram program;
     const GLuint vertex = CompileStage(GL_VERTEX_SHADER, defines, vertexBody);
     const GLuint fragment = CompileStage(GL_FRAGMENT_SHADER, defines, fragmentBody);
     program.id = gl.CreateProgram();
+    if (geometryBody) {
+        const GLuint geometry = CompileStage(GL_GEOMETRY_SHADER, defines, { geometryBody });
+        gl.AttachShader(program.id, geometry);
+        gl.DeleteShader(geometry);
+    }
     gl.AttachShader(program.id, vertex);
     gl.AttachShader(program.id, fragment);
     gl.LinkProgram(program.id);
@@ -460,6 +511,7 @@ GlProgram LinkProgram(const std::string& defines, std::initializer_list<const ch
     program.cubeUnit = gl.GetUniformLocation(program.id, "uCubeUnit");
     program.alphaFunc = gl.GetUniformLocation(program.id, "uAlphaFunc");
     program.alphaRef = gl.GetUniformLocation(program.id, "uAlphaRef");
+    program.line = gl.GetUniformLocation(program.id, "uLine");
     gl.UseProgram(program.id);
     for (int unit = 0; unit < kUsedTextureUnits; ++unit) {
         const std::string name = "uTexture" + std::to_string(unit);
@@ -498,6 +550,10 @@ const NamedRecipe kRecipes[] = {
     { "SimpleColorTxr", Support::Exact, "#define CONSTANT_COLOR 4\n#define FS_TEXTURE_COLOR\n" },
     { "SimpleColorTxrUV", Support::Exact,
       "#define CONSTANT_COLOR 6\n#define UV_TRANSFORM 4\n#define FS_TEXTURE_COLOR\n#define ALPHA_SLOT 0\n" },
+    // The ink lines of the outline pass: colour, position scale and the pull towards the eye.
+    // NOTE: what the console's program does with constant 6 is inferred from its values.
+    { "LineOutline", Support::Approximate,
+      "#define WIDE_LINES\n#define CONSTANT_COLOR 4\n#define POSITION_SCALE 5\n#define TOWARDS_EYE 6\n" },
     // Depth only: the colour is masked or does not matter.
     { "ZPass", Support::Exact, "" },
     { "ShadowMap_Depth", Support::Exact, "" },
@@ -664,9 +720,12 @@ Recipe ChooseRecipe(std::string_view vertex, std::string_view fragment)
 const GlProgram* ShaderLibrary::Build(const std::string& defines)
 {
     auto it = m_programs.find(defines);
-    if (it == m_programs.end())
-        it = m_programs.emplace(defines, LinkProgram(defines, { kVertexHeader, kLightSource, kVertexSource },
-                                                             { kFragmentHeader, kLightSource, kFragmentSource })).first;
+    if (it == m_programs.end()) {
+        const bool wideLines = defines.find("#define WIDE_LINES") != std::string::npos;
+        it = m_programs.emplace(defines, LinkProgram(defines, { wideLines ? kWideLineRename : "", kVertexHeader, kLightSource, kVertexSource },
+                                                { kFragmentHeader, kLightSource, kFragmentSource },
+                                                wideLines ? kWideLineSource : nullptr)).first;
+    }
     return it->second.id ? &it->second : nullptr;
 }
 

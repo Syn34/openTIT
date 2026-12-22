@@ -367,15 +367,6 @@ void CreateDisplaySurfaces()
     CreateStereoDisplayViews(backBuffer);
 }
 
-// TODO(0x005311D8 UnbindDisplayTiles)
-// NOTE: the console releases the tile regions of the back buffer surfaces
-// (and the z-cull region of its depth buffers, plus the multisampled pair in
-// AA modes above 1) before the output changes layout. Tile and z-cull
-// regions are bookkeeping only on PC and are simply rebound afterwards.
-void UnbindDisplayTiles()
-{
-}
-
 namespace {
 // Tile (and z-cull) regions of the display surfaces of one output layout.
 void BindLayoutTiles(const AglRenderSurface& backBuffer, bool framePacked)
@@ -418,8 +409,9 @@ bool ConfigureVideoOut(uint8_t resolution, bool unbindTiles, bool registerBuffer
     // window takes the size of whatever is flipped to it.
     (void)resolution;
 
-    if (unbindTiles)
-        UnbindDisplayTiles();
+    // The console first releases the tile and z-cull regions of the old layout here
+    // (0x005311D8); on the PC they are only numbers and are simply given again.
+    (void)unbindTiles;
     if (registerBuffers)
         BindLayoutTiles(*backBuffer, framePacked);
 

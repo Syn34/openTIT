@@ -181,7 +181,7 @@ bool OverlayLayer::TranslatePath(const Overlay& overlay, const std::string& requ
 // @func 0x005F9288 fios::overlay::executeOnScheduler
 // Each media request becomes the matching operation on the overlay's
 // scheduler (marked as issued by an overlay), and the layer waits for it.
-uint32_t OverlayLayer::Forward(const Overlay& overlay, MediaRequest& request)
+uint32_t OverlayLayer::Forward(const Overlay& overlay, OverlayRequest& request)
 {
     Scheduler* scheduler = overlay.scheduler;
     if (!scheduler) {
@@ -221,7 +221,7 @@ uint32_t OverlayLayer::Forward(const Overlay& overlay, MediaRequest& request)
 // @func 0x005F9D44 fios::overlay::executeOnMedia
 // The console wraps an open in a file record of its own before handing the
 // request to the media; here the media's plat::File is that record.
-uint32_t OverlayLayer::ExecuteOnMedia(Media* media, MediaRequest& request, const OpAttributes* attr)
+uint32_t OverlayLayer::ExecuteOnMedia(Media* media, OverlayRequest& request, const OpAttributes* attr)
 {
     if (!media)
         return request.error = kError_BadPath;
@@ -246,13 +246,13 @@ uint32_t OverlayLayer::ExecuteOnMedia(Media* media, MediaRequest& request, const
     return request.error;
 }
 
-uint32_t OverlayLayer::ExecuteBelow(MediaRequest& request)
+uint32_t OverlayLayer::ExecuteBelow(OverlayRequest& request)
 {
     return ExecuteOnMedia(Lower(), request);
 }
 
 // @func 0x005FA0D8 fios::overlay::execute
-uint32_t OverlayLayer::Execute(MediaRequest& request, Scheduler* scheduler, Media* media)
+uint32_t OverlayLayer::Execute(OverlayRequest& request, Scheduler* scheduler, Media* media)
 {
     if (scheduler) {
         Overlay target;
@@ -268,7 +268,7 @@ uint32_t OverlayLayer::Execute(MediaRequest& request, Scheduler* scheduler, Medi
 // @func 0x005FA1C8 fios::overlay::statOnTarget
 uint32_t OverlayLayer::StatOnTarget(Scheduler* scheduler, Media* media, const std::string& physicalPath, StatInfo& out)
 {
-    MediaRequest request;
+    OverlayRequest request;
     request.kind = OpKind::Stat;
     request.path = physicalPath;
     request.outStat = &out;
@@ -277,14 +277,14 @@ uint32_t OverlayLayer::StatOnTarget(Scheduler* scheduler, Media* media, const st
 
 // @func 0x005FA77C fios::overlay::executeBroadcast
 // Path requests go through Dispatch; only path-less ones reach every overlay.
-uint32_t OverlayLayer::Broadcast(MediaRequest& request)
+uint32_t OverlayLayer::Broadcast(OverlayRequest& request)
 {
     if (!request.path.empty())
         return Dispatch(request, -1);
     {
         std::shared_lock<std::shared_mutex> guard(m_overlayLock);
         for (const Overlay& overlay : m_overlays) {
-            MediaRequest copy = request;
+            OverlayRequest copy = request;
             Execute(copy, nullptr, overlay.media);
         }
     }
@@ -296,7 +296,7 @@ uint32_t OverlayLayer::Broadcast(MediaRequest& request)
 // answers (a not-found result moves on to the next). With tracing on, each
 // step is reported as overlay-none / overlay-search / overlay-found /
 // overlay-empty.
-uint32_t OverlayLayer::Dispatch(MediaRequest& request, int32_t opId)
+uint32_t OverlayLayer::Dispatch(OverlayRequest& request, int32_t opId)
 {
     const std::string logical = request.path;
     {
@@ -329,7 +329,7 @@ uint32_t OverlayLayer::Dispatch(MediaRequest& request, int32_t opId)
 std::unique_ptr<plat::File> OverlayLayer::Open(const std::string& path, uint32_t openFlags)
 {
     std::unique_ptr<plat::File> file;
-    MediaRequest request;
+    OverlayRequest request;
     request.kind = OpKind::Open;
     request.path = path;
     request.openFlags = openFlags;
@@ -340,7 +340,7 @@ std::unique_ptr<plat::File> OverlayLayer::Open(const std::string& path, uint32_t
 
 uint32_t OverlayLayer::Stat(const std::string& path, StatInfo& out)
 {
-    MediaRequest request;
+    OverlayRequest request;
     request.kind = OpKind::Stat;
     request.path = path;
     request.outStat = &out;
@@ -349,7 +349,7 @@ uint32_t OverlayLayer::Stat(const std::string& path, StatInfo& out)
 
 uint32_t OverlayLayer::ReadDirEntry(const std::string& path, uint32_t index, DirEntry& out)
 {
-    MediaRequest request;
+    OverlayRequest request;
     request.kind = OpKind::ReadDir;
     request.path = path;
     request.index = index;
@@ -358,7 +358,7 @@ uint32_t OverlayLayer::ReadDirEntry(const std::string& path, uint32_t index, Dir
 }
 
 // @func 0x005FBE10 fios::overlay::executeIOP
-uint32_t OverlayLayer::ExecuteRequest(MediaRequest& request, int32_t opId)
+uint32_t OverlayLayer::ExecuteRequest(OverlayRequest& request, int32_t opId)
 {
     if (request.path.empty())
         return Broadcast(request);
@@ -403,7 +403,7 @@ uint32_t OverlayLayer::ReadMergedDirEntry(const std::string& path, uint32_t inde
                     trace::Event(opId, "overlay-search", it->media->Name().c_str(), physical.c_str());
                 const Overlay& overlay = *it;
                 collect([&](uint32_t i, DirEntry& entry) {
-                    MediaRequest request;
+                    OverlayRequest request;
                     request.kind = OpKind::ReadDir;
                     request.path = physical;
                     request.index = i;
@@ -413,7 +413,7 @@ uint32_t OverlayLayer::ReadMergedDirEntry(const std::string& path, uint32_t inde
             }
         }
         collect([&](uint32_t i, DirEntry& entry) {
-            MediaRequest request;
+            OverlayRequest request;
             request.kind = OpKind::ReadDir;
             request.path = path;
             request.index = i;
@@ -449,7 +449,7 @@ void OverlayLayer::ReleaseDirectoryListings(bool locked)
 
 uint32_t OverlayLayer::MakeDirectory(const std::string& path)
 {
-    MediaRequest request;
+    OverlayRequest request;
     request.kind = OpKind::CreateDir;
     request.path = path;
     return Dispatch(request, -1);
@@ -457,7 +457,7 @@ uint32_t OverlayLayer::MakeDirectory(const std::string& path)
 
 uint32_t OverlayLayer::Unlink(const std::string& path)
 {
-    MediaRequest request;
+    OverlayRequest request;
     request.kind = OpKind::Unlink;
     request.path = path;
     return Dispatch(request, -1);

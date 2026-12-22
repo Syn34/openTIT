@@ -42,6 +42,14 @@ void SpuJobThreadPoolTimers::clearTimerData()
         buffer->reset();
 }
 
+// The samples lie between the start of the buffer and the start of what is still free.
+// @func 0x007E1B34 hkSpuJobThreadPool::appendTimerData
+void SpuJobThreadPoolTimers::appendTimerData(std::vector<TimerData>& timers) const
+{
+    for (const SpuMonitorBuffer* buffer : m_monitorBuffers)
+        timers.push_back({buffer->m_buffer.start, buffer->m_free.start});
+}
+
 namespace {
 void* s_spursInstance = nullptr;
 }

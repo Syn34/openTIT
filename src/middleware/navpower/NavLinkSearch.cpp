@@ -96,13 +96,6 @@ float RaiseBy(float value, float extra, int32_t capPercent) {
 }
 }  // namespace
 
-// TODO(0x00642A7C RunPathSearchJobOnSpu)
-int32_t RunPathSearchJobOnSpu(PathSearchJob*) {
-    // The original asks the NavPower system's job interface for SPURS and its task set,
-    // starts the search program on an SPU and waits for it; any failure returns 2.
-    return 2;
-}
-
 // @func 0x00642F28 AreaStepCost
 uint32_t AreaStepCost(const PathCostGraph* graph, const area::Area* from, const area::Area* to,
                       const small3::SampleOut& params, const LinkType* link, bool integerCost) {

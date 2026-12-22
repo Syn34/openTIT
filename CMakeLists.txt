@@ -21,6 +21,10 @@ list(REMOVE_ITEM OPENTIT_SOURCES ${OPENTIT_PC_SOURCES})
 add_executable(opentit ${OPENTIT_SOURCES})
 target_include_directories(opentit PRIVATE ${CMAKE_SOURCE_DIR}/src)
 
+# minimp3 (third_party/minimp3) decodes MP3 sound data; only this file sees it.
+set_source_files_properties(${CMAKE_SOURCE_DIR}/src/middleware/audio/SndMp3.cpp PROPERTIES
+                            INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/third_party)
+
 find_package(Threads REQUIRED)
 target_link_libraries(opentit PRIVATE Threads::Threads)
 if(WIN32)

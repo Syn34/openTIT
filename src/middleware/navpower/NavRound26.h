@@ -32,6 +32,20 @@ struct WorldCorner {
     refs::RefPtr link_14{nullptr};
     spaces::AreaRef area_18;
     bool oneWayLink_20 = false;
+
+    void MoveTo(WorldCorner& empty) {
+        empty.position_0 = position_0;
+        empty.flag_C = flag_C;
+        empty.kind_10 = kind_10;
+        empty.link_14.InitFrom(link_14);
+        empty.area_18.InitFrom(area_18);
+        empty.oneWayLink_20 = oneWayLink_20;
+        ReleaseReferences();
+    }
+    void ReleaseReferences() {
+        link_14.Release();
+        area_18.Clear();
+    }
 };
 // Appends path marker `marker` as a corner (its area from the path's area chain, its link
 // from the marker's step) and adds the length of the new leg (from `start` for the first

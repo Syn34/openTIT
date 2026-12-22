@@ -165,8 +165,8 @@ void AglEmitter::MarkDrawn()
 }
 
 // @func 0x007A08A4 AglEmitter::BuildDrawJob
-bool AglEmitter::BuildDrawJob(const ape::Matrix34* /*matrix*/, const AglLight* /*light*/,
-                              uint32_t /*arg*/, void* /*job*/)
+bool AglEmitter::BuildDrawJob(AglParticleDrawPacket& /*packet*/, const ape::Matrix34& /*matrix*/,
+                              const AglLight* /*light*/, uint32_t /*arg*/, AglParticleJobOutput* /*output*/)
 {
     return false;
 }
@@ -545,7 +545,8 @@ void QueueEmitterDraw(AglEmitter* emitter, const ape::Matrix34& matrix, const Ag
         queue.listCount[list] >= AglEmitterDrawQueue::kMaxEntries)
         return;
 
-    AglEmitterDrawEntry& entry = queue.entries[queue.entryCount++];
+    AglEmitterDrawEntry& entry = queue.entries[queue.entryCount];
+    entry.index = queue.entryCount++;
     CopyXYZ(entry.matrix.xAxis, matrix.xAxis);
     CopyXYZ(entry.matrix.yAxis, matrix.yAxis);
     CopyXYZ(entry.matrix.zAxis, matrix.zAxis);
@@ -553,7 +554,6 @@ void QueueEmitterDraw(AglEmitter* emitter, const ape::Matrix34& matrix, const Ag
     entry.emitter = emitter;
     entry.light = light;
     entry.field_48 = 0;
-    entry.sortKey = -sortKey;
     queue.lists[list][queue.listCount[list]++] = { -sortKey, &entry };
 }
 

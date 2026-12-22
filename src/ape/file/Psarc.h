@@ -127,6 +127,7 @@ struct BlockTableView {
     uint32_t entryCount = 0;
     uint32_t blockSize = 0;
     uint8_t sizeBytes = 2;               // bytes per block-size slot
+    uint64_t slotCount = 0;              // slots of the size table
     const uint8_t* checkpoints = nullptr; // optional, 5 bytes per 32 blocks
     bool compressed = true;              // archive compression != none
 
@@ -137,6 +138,10 @@ struct BlockTableView {
         return toc + size_t(entrySize) * entryCount + size_t(block) * sizeBytes;
     }
 };
+
+// Fills the checkpoint index of `table` (5 bytes for every 32nd block, see
+// BlockTableView::checkpoints): the file offset of each such block that belongs to an entry.
+void BuildCheckpoints(const BlockTableView& table, std::vector<uint8_t>& checkpoints);
 
 // Where block `blockIndex` of `entry` lives: its stored size, file offset and
 // whether it is a compressed block. False when the entry has no such block.
@@ -238,12 +243,15 @@ public:
     // Whether bytes [0, end) of entry `index` are stored as is (no block
     // up to there is compressed), so they can be read straight from the file.
     bool IsStoredUpTo(int index, uint64_t end) const;
+    // The bytes of the archive file that hold bytes [offset, offset + length) of entry
+    // `index`: whole blocks when they are compressed.
+    bool FileRange(int index, uint64_t offset, uint64_t length, uint64_t* begin, uint64_t* end) const;
     // Reads stored bytes of entry `index` straight from the archive file.
     bool ReadStored(int index, uint64_t offset, void* dst, size_t bytes);
 
 private:
     struct Entry {
-        uint8_t md5[16];
+        psarc::TocEntryView toc;
         uint32_t firstBlock;
         uint64_t size;
         uint64_t offset;
@@ -272,8 +280,10 @@ private:
     uint32_t m_flags = 0;
     bool m_compressed = true;
     std::vector<Entry> m_entries;
-    std::vector<uint32_t> m_blockSizes;
-    std::vector<uint64_t> m_blockStart; // running sum of stored block sizes
+    std::vector<uint8_t> m_toc;          // the table of contents and block sizes as stored
+    std::vector<uint8_t> m_checkpoints;
+    psarc::BlockTableView m_table;
+    size_t m_blockCount = 0;             // slots of the block size table
     std::unordered_map<std::string, int> m_byName;
 };
 

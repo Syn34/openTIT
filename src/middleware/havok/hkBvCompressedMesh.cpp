@@ -1,6 +1,8 @@
 #include "middleware/havok/hkBvCompressedMesh.h"
+#include "middleware/havok/hkHullRayCast.h"
 
 #include <algorithm>
+#include <cstring>
 #include <cmath>
 #include <cstdio>
 #include <new>
@@ -97,9 +99,62 @@ void BvCompressedMeshShape::getAabb(const Transform& localToWorld, float toleran
     out = calcAabb(localToWorld, m_tree.domain, Vector4{tolerance, tolerance, tolerance, tolerance});
 }
 
+// @func 0x0099E140 hkcdStaticMeshTree shared vertex decoder (NOTE: name not recovered)
+BvMeshVertexCodec::BvMeshVertexCodec(const Aabb& domain)
+    : offset(domain.min),
+      scale{(domain.max.x - domain.min.x) * (1.0f / 2097151.0f), (domain.max.y - domain.min.y) * (1.0f / 2097151.0f),
+            (domain.max.z - domain.min.z) * (1.0f / 4194303.0f), 0.0f}
+{
+}
+
+Vector4 BvMeshVertexCodec::decode(std::uint64_t packed) const
+{
+    return {offset.x + float(packed & 0x1FFFFF) * scale.x, offset.y + float((packed >> 21) & 0x1FFFFF) * scale.y,
+            offset.z + float(packed >> 42) * scale.z, 0.0f};
+}
+
+void BvMeshTree::decodeHull(const BvMeshSection& section, const BvMeshPrimitive& primitive, const Aabb& box,
+                            float meshRadius, BvMeshHull& out) const
+{
+    enum Packing { Shared = 0, Packed32 = 1, Packed16 = 2 };
+    const int at = int(section.firstSharedIndex) + primitive.indices[0];
+    const std::uint16_t header = sharedIndices[at];
+    const int first = sharedIndices[at + 1];
+    out.numVertices = std::min(header >> 8, BvMeshHull::kMaxVertices);
+    out.radius = meshRadius;
+    if ((header >> 6) & 3) {
+        const std::uint32_t bits = std::uint32_t(sharedIndices[at + 2]) << 16;
+        std::memcpy(&out.radius, &bits, sizeof bits);
+    }
+    const Vector4 extent = box.max - box.min;
+    const auto place = [&](float x, float y, float z) {
+        return Vector4{box.min.x + x * extent.x, box.min.y + y * extent.y, box.min.z + z * extent.z, 0.0f};
+    };
+    const BvMeshVertexCodec shared(domain);
+    for (int i = 0; i < out.numVertices; ++i) {
+        switch ((header >> 4) & 3) {
+        case Shared: out.vertices[i] = shared.decode(sharedVertices[first + i]); break;
+        case Packed32: {   // two to a word, in memory order
+            const std::uint32_t v = std::uint32_t(sharedVertices[first + i / 2] >> (32 * (i % 2)));
+            out.vertices[i] = place(float(v & 0x7FF) / 2047.0f, float((v >> 11) & 0x7FF) / 2047.0f,
+                                    float(v >> 22) / 1023.0f);
+            break;
+        }
+        case Packed16: {
+            const std::uint32_t v = std::uint32_t(sharedVertices[first + i / 4] >> (16 * (i % 4))) & 0xFFFF;
+            out.vertices[i] = place(float(v & 0x1F) / 31.0f, float((v >> 5) & 0x1F) / 31.0f, float(v >> 10) / 63.0f);
+            break;
+        }
+        default:   // the console reports the unknown packing
+            out.numVertices = 0;
+            return;
+        }
+    }
+}
+
 // Packed vertices: x bits 0-10, y 11-21, z 22-31 scaled into the section's box.
 // Shared vertices: x bits 0-20, y 21-41, z 42-63 scaled into the tree's domain
-// (hkcdStaticMeshTree decoder 0x0099E140: offset = domain min, scale = extent / 2^21 or 2^22).
+// (BvMeshVertexCodec).
 Vector4 BvMeshTree::vertex(const BvMeshSection& section, int index) const
 {
     if (index < section.numPackedVertices) {
@@ -110,18 +165,11 @@ Vector4 BvMeshTree::vertex(const BvMeshSection& section, int index) const
                 section.codecOffset.z + q[2] * section.codecScale.z, 0.0f};
     }
     const int shared = sharedIndices[int(section.firstSharedIndex) + index - section.numPackedVertices];
-    const std::uint64_t v = sharedVertices[(int(section.page) << 16) + shared];
-    const Vector4 extent = domain.max - domain.min;
-    return {domain.min.x + float(v & 0x1FFFFF) * extent.x * (1.0f / 2097152.0f),
-            domain.min.y + float((v >> 21) & 0x1FFFFF) * extent.y * (1.0f / 2097152.0f),
-            domain.min.z + float(v >> 42) * extent.z * (1.0f / 4194304.0f), 0.0f};
+    return BvMeshVertexCodec(domain).decode(sharedVertices[(int(section.page) << 16) + shared]);
 }
 
 // Decodes the primitive's corners and hands out the selected triangle: a triangle
 // primitive is (a, b, c), the two halves of a quad are (a, b, c) and (a, c, d).
-// NOTE: the console also builds an hkpConvexVerticesShape for convex-piece primitives
-// ("Compression method # not implemented" for unknown codecs); the port's meshes only
-// carry triangles and quads, so that path is not modelled.
 // @func 0x00A88A8C hkcdStaticTree::Codec3Axis6::decompress
 Aabb decodeCodecNodeBox(const Aabb& parent, const std::uint8_t codes[3])
 {
@@ -148,6 +196,47 @@ const Shape* BvCompressedMeshShape::getChildShape(std::uint32_t key, ShapeBuffer
     const BvMeshPrimitive& p = m_tree.primitives[int(section.firstPrimitive) + primitiveIndex];
     if (p.type() == BvMeshPrimitive::Type::Degenerate)
         return nullptr;
+    if (p.type() == BvMeshPrimitive::Type::Hull) {
+        // As many vertices as the buffer has room for.
+        BvMeshHull hull;
+        m_tree.decodeHull(section, p, hullBox(section), m_convexRadius, hull);
+        static_assert(sizeof(ConvexVerticesShape) < sizeof(ShapeBuffer), "the hull must fit the shape buffer");
+        using Block = ConvexVerticesShape::FourVectors;
+        constexpr std::size_t kBlocksAt = (sizeof(ConvexVerticesShape) + 15) / 16 * 16;
+        constexpr int kMaxBlocks = int((sizeof(ShapeBuffer) - kBlocksAt) / sizeof(Block));
+        const int count = std::min(hull.numVertices, 4 * kMaxBlocks);
+        if (count == 0)
+            return nullptr;
+        class ChildHull final : public ConvexVerticesShape {
+        public:
+            using ConvexVerticesShape::ConvexVerticesShape;
+            int calcSizeForSpu(const CalcSizeForSpuInput&, int) const override { return -1; }
+            int getNumCollisionSpheres() const override { return m_numVertices; }
+            void getFirstVertex(Vector4& out) const override
+            {
+                const Block& block = m_rotatedVertices[0];
+                out = {block.x.x, block.y.x, block.z.x, 0.0f};
+            }
+        };
+        static_assert(sizeof(ChildHull) == sizeof(ConvexVerticesShape), "no members of its own");
+        auto* const shape = new (buffer.data) ChildHull(hull.radius);
+        auto* const blocks = new (buffer.data + kBlocksAt) Block[std::size_t((count + 3) / 4)];
+        Aabb box{hull.vertices[0], hull.vertices[0]};
+        for (int i = 0; i < (count + 3) / 4 * 4; ++i) {
+            const Vector4& v = hull.vertices[std::min(i, count - 1)];
+            (&blocks[i / 4].x.x)[i % 4] = v.x;
+            (&blocks[i / 4].y.x)[i % 4] = v.y;
+            (&blocks[i / 4].z.x)[i % 4] = v.z;
+            box.min = {std::min(box.min.x, v.x), std::min(box.min.y, v.y), std::min(box.min.z, v.z), 0.0f};
+            box.max = {std::max(box.max.x, v.x), std::max(box.max.y, v.y), std::max(box.max.z, v.z), 0.0f};
+        }
+        shape->m_aabbCenter = (box.min + box.max) * 0.5f;
+        shape->m_aabbHalfExtents = (box.max - box.min) * 0.5f;
+        shape->m_rotatedVertices = blocks;
+        shape->m_numRotatedVertices = (count + 3) / 4;
+        shape->m_numVertices = count;
+        return shape;
+    }
 
     int corners[3] = {p.indices[0], p.indices[1], p.indices[2]};
     if (p.type() == BvMeshPrimitive::Type::Quad && (key & 1)) {
@@ -207,8 +296,27 @@ bool sweptBoxTouches(const Vector4& center, const Vector4& halfExtents, const Ve
 
 } // namespace
 
+Aabb BvCompressedMeshShape::hullBox(const BvMeshSection& section)
+{
+    const Vector4& scale = section.codecScale;
+    return {section.codecOffset,
+            section.codecOffset + Vector4{2047.0f * scale.x, 2047.0f * scale.y, 1023.0f * scale.z, 0.0f}};
+}
+
 Aabb BvCompressedMeshShape::triangleAabb(const BvMeshSection& section, const BvMeshPrimitive& p, int triangle) const
 {
+    if (p.type() == BvMeshPrimitive::Type::Hull) {
+        BvMeshHull hull;
+        m_tree.decodeHull(section, p, hullBox(section), m_convexRadius, hull);
+        Aabb box{hull.vertices[0], hull.vertices[0]};
+        for (int i = 1; i < hull.numVertices; ++i) {
+            const Vector4& v = hull.vertices[i];
+            box.min = {std::min(box.min.x, v.x), std::min(box.min.y, v.y), std::min(box.min.z, v.z), 0.0f};
+            box.max = {std::max(box.max.x, v.x), std::max(box.max.y, v.y), std::max(box.max.z, v.z), 0.0f};
+        }
+        const Vector4 r{hull.radius, hull.radius, hull.radius, 0.0f};
+        return {box.min - r, box.max + r};
+    }
     const int corners[3] = {p.indices[0], triangle ? p.indices[2] : p.indices[1],
                             triangle ? p.indices[3] : p.indices[2]};
     Aabb box;
@@ -412,8 +520,7 @@ void BvCompressedMeshShape::castAabb(const Aabb& from, const Vector4& to, AabbCa
     castTree(center, halfExtents, to - center, collector);
 }
 
-// NOTE: the console's sections can hold convex hulls among the triangles, which the port's tree has not; it tests
-// the rays against the packed vertices instead of a triangle shape.
+// NOTE: the console tests the rays against the packed vertices instead of a triangle shape.
 // @func 0x009CD9C0 hkcdStaticTree RayCastQuery tree walk
 // @func 0x009C9F70 hkcdStaticMeshTree RayCastQuery processLeaf
 template <class Reach, class Visit>
@@ -442,13 +549,28 @@ void BvCompressedMeshShape::visitRay(const ShapeRayCastInput& input, const Reach
     });
 }
 
+// Hulls are tested with all their vertices, of which the child shape may have had to leave some out.
+bool BvCompressedMeshShape::castRayAtChild(std::uint32_t key, const Shape& child, const ShapeRayCastInput& input,
+                                           ShapeRayCastOutput& output) const
+{
+    const BvMeshSection& section = m_tree.sections[int(key >> 8)];
+    const BvMeshPrimitive& p = m_tree.primitives[int(section.firstPrimitive) + int((key >> 1) & 0x7F)];
+    if (p.type() != BvMeshPrimitive::Type::Hull)
+        return child.castRay(input, output);
+    BvMeshHull hull;
+    m_tree.decodeHull(section, p, hullBox(section), m_convexRadius, hull);
+    const Vector4 from{input.m_from.v[0], input.m_from.v[1], input.m_from.v[2], 0.0f};
+    const Vector4 to{input.m_to.v[0], input.m_to.v[1], input.m_to.v[2], 0.0f};
+    return gsk::castRayAtPoints(hull.vertices, hull.numVertices, hull.radius, from, to, output);
+}
+
 // @func 0x009CE458 hkpBvCompressedMeshShape::castRay
 bool BvCompressedMeshShape::castRay(const ShapeRayCastInput& input, ShapeRayCastOutput& output) const
 {
     bool isHit = false;
     visitRay(input, [&output] { return output.hitFraction; }, [&](std::uint32_t key, const Shape& triangle) {
         output.changeLevel(+1);
-        const bool hitsTriangle = triangle.castRay(input, output);
+        const bool hitsTriangle = castRayAtChild(key, triangle, input, output);
         output.changeLevel(-1);
         if (hitsTriangle)
             output.setKey(key);

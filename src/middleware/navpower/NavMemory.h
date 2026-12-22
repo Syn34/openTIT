@@ -2,11 +2,11 @@
 // either forwards to an allocator supplied by the game or uses its own heap, optionally
 // adding debug headers (guard word, allocation serial, category), fill patterns and a
 // trailing guard, and keeping per-category statistics.
-// NOTE: the original's own heap is a dlmalloc-style allocator; the port backs it with the
-// host heap (a hidden size prefix stands in for the dlmalloc block header).
 #pragma once
 
 #include <cstdint>
+
+#include "middleware/navpower/NavHeap.h"
 
 namespace navpower::mem {
 
@@ -36,7 +36,7 @@ struct MemoryManager {
     using OutOfMemoryHandler = void (*)();
 
     uint8_t name_0[16] = {};
-    void* heap_10 = nullptr;  // own heap region (NOTE: unused by the port's host-backed heap)
+    Heap* heap_10 = nullptr;  // the manager's own heap (none with a game allocator)
     UserAllocator* userAllocator_14 = nullptr;
     OutOfMemoryHandler outOfMemory_18 = nullptr;
     uint32_t field_1C = 0;
@@ -51,15 +51,14 @@ struct MemoryManager {
 
     // Resets the manager for a heap region and/or a game allocator; `trackCategories` adds
     // the category header and clears the statistics.
-    void Init(void* heap, UserAllocator* user, bool trackCategories);
+    void Init(Heap* heap, UserAllocator* user, bool trackCategories);
     void* Allocate(uint32_t size, uint32_t category);
     // Allocation with an explicit alignment; a misaligned block from the game allocator is
     // reported (the original then crashes on purpose).
     void* AllocateAligned(uint32_t alignment, uint32_t size, uint32_t category);
     void Free(void* block);
     // End of the system: with allocation serials on, reports every block still allocated on the
-    // own heap. NOTE: the original also destroys the manager's own mutex (field_1C); the
-    // port's heap needs none.
+    // own heap (which the caller then closes).
     void Shutdown();
     // Reports a still-allocated own-heap block (raw start, header included) when it carries
     // an allocation serial: "BFX LEAK: {serial} at <user pointer>, <size> bytes long."
@@ -69,9 +68,6 @@ private:
     void* HeapAllocate(uint32_t size, uint32_t category, uint32_t alignment);
     void HeapFree(void* block);
 };
-
-// Calls `visit` for every block allocated on the own heap (newest first).
-void VisitHeapBlocks(void (*visit)(const void* rawBlock, void* user), void* user);
 
 [[noreturn]] void DefaultOutOfMemory();
 

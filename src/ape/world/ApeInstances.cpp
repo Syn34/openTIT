@@ -1,4 +1,6 @@
 // openTIT - Placed world objects: render object base and instance types.
+#include "platform/Platform.h"
+#include "ape/file/ApeFile.h"
 #include "ape/world/ApeInstances.h"
 #include "ape/world/ApeProcAnim.h"
 #include "ape/world/ApeRenderNode.h"
@@ -87,6 +89,16 @@ T* LoadInstance(iff::IffReader* reader, ApeObj* parent)
     T* obj = ApeTInstanceList<T>::Create();
     ApeTInstanceList<T>::RunLoadCallback(obj, 0);
     reader->ParseChunks(obj);
+    const uint32_t type = obj->GetType();
+    if (!obj->GetDef() && (type == kObjType_GeomInstance || type == kObjType_LightInstance ||
+                           type == kObjType_EmitterInstance)) {
+        // PC: nothing can be drawn without one, and the console would read through null.
+        plat::Log(plat::LogLevel::Warning, "%s: instance '%s' has no definition and is left out\n",
+                  reader->file->GetName(), obj->GetName());
+        obj->SetSceneSlot(0);
+        obj->Release();
+        return nullptr;
+    }
     ApeTInstanceList<T>::RunLoadCallback(obj, 1);
     if (!parent) {
         obj->m_local.translation.x += g_levelInstanceOffset.x;
@@ -1149,6 +1161,8 @@ int CollectSplinesNear(ApeTArray<ApeSplineInstance*>& out, const Vec3& point, Ap
 int LoadGeomInstanceChunk(iff::IffReader* reader, void* arg)
 {
     ApeGeomInstance* obj = LoadInstance<ApeGeomInstance>(reader, static_cast<ApeObj*>(arg));
+    if (!obj)
+        return 1;
     obj->m_flags142 &= ~0x20;
     if (obj->GetDrawMode() == kDrawMode_Named)
         ApeTInstanceList<ApeGeomInstance>::Register(obj);
@@ -1159,6 +1173,8 @@ int LoadGeomInstanceChunk(iff::IffReader* reader, void* arg)
 int LoadLightInstanceChunk(iff::IffReader* reader, void* arg)
 {
     ApeLightInstance* obj = LoadInstance<ApeLightInstance>(reader, static_cast<ApeObj*>(arg));
+    if (!obj)
+        return 1;
     ApeTInstanceList<ApeLightInstance>::Register(obj);
     return 1;
 }
@@ -1167,6 +1183,8 @@ int LoadLightInstanceChunk(iff::IffReader* reader, void* arg)
 int LoadEmitterInstanceChunk(iff::IffReader* reader, void* arg)
 {
     ApeEmitterInstance* obj = LoadInstance<ApeEmitterInstance>(reader, static_cast<ApeObj*>(arg));
+    if (!obj)
+        return 1;
     ApeTInstanceList<ApeEmitterInstance>::Register(obj);
     return 1;
 }
@@ -1175,6 +1193,8 @@ int LoadEmitterInstanceChunk(iff::IffReader* reader, void* arg)
 int LoadCameraInstanceChunk(iff::IffReader* reader, void* arg)
 {
     ApeCameraInstance* obj = LoadInstance<ApeCameraInstance>(reader, static_cast<ApeObj*>(arg));
+    if (!obj)
+        return 1;
     ApeTInstanceList<ApeCameraInstance>::Register(obj);
     return 1;
 }
@@ -1183,6 +1203,8 @@ int LoadCameraInstanceChunk(iff::IffReader* reader, void* arg)
 int LoadPointInstanceChunk(iff::IffReader* reader, void* arg)
 {
     ApePointInstance* obj = LoadInstance<ApePointInstance>(reader, static_cast<ApeObj*>(arg));
+    if (!obj)
+        return 1;
     ApeTInstanceList<ApePointInstance>::Register(obj);
     return 1;
 }
@@ -1191,6 +1213,8 @@ int LoadPointInstanceChunk(iff::IffReader* reader, void* arg)
 int LoadSplineInstanceChunk(iff::IffReader* reader, void* arg)
 {
     ApeSplineInstance* obj = LoadInstance<ApeSplineInstance>(reader, static_cast<ApeObj*>(arg));
+    if (!obj)
+        return 1;
     ApeTInstanceList<ApeSplineInstance>::Register(obj);
     return 1;
 }

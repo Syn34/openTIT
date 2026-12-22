@@ -32,18 +32,23 @@ Aabb transformAabb(const Transform& localToWorld, const Aabb& local);
 struct BvMeshPrimitive {
     std::uint8_t indices[4];
 
-    enum class Type { Degenerate, Triangle, Quad };
+    enum class Type { Degenerate, Triangle, Quad, Hull };
+    // NOTE: a primitive whose last three indices are equal is of the console's third kind; it is taken for a hull
+    // when the first one, which finds its header, is another.
     Type type() const
     {
         if (indices[2] != indices[3])
             return Type::Quad;
-        return indices[1] == indices[3] ? Type::Degenerate : Type::Triangle;
+        if (indices[1] != indices[3])
+            return Type::Triangle;
+        return indices[0] == indices[1] ? Type::Degenerate : Type::Hull;
     }
     int numTriangles() const
     {
         switch (type()) {
         case Type::Triangle: return 1;
         case Type::Quad: return 2;
+        case Type::Hull: return 1;   // one key, though it is no triangle
         default: return 0;
         }
     }
@@ -89,6 +94,22 @@ struct BvMeshNode {
 // parent's extent), so small children near an edge stay precise.
 Aabb decodeCodecNodeBox(const Aabb& parent, const std::uint8_t codes[3]);
 
+// The vertices all sections share are packed into the tree's box: 21 bits for x and y, 22 for z.
+struct BvMeshVertexCodec {
+    Vector4 offset;
+    Vector4 scale;
+    explicit BvMeshVertexCodec(const Aabb& domain);
+    Vector4 decode(std::uint64_t packed) const;
+};
+
+// A convex hull among the triangles.
+struct BvMeshHull {
+    static constexpr int kMaxVertices = 255;
+    Vector4 vertices[kMaxVertices];
+    int numVertices = 0;
+    float radius = 0.0f;
+};
+
 struct BvMeshTree {
     Aabb domain;                          // tree +0x10
     std::vector<BvMeshNode> nodes;        // tree +0x30 (root first; empty: walk every section)
@@ -101,6 +122,13 @@ struct BvMeshTree {
 
     // The decoded position of vertex `index` of a primitive of `section`.
     Vector4 vertex(const BvMeshSection& section, int index) const;
+
+    // The hull behind a primitive of that type. Its header is three words of `sharedIndices`: the number of
+    // vertices (upper byte), how they are packed (bits 4-5) and whether it has a radius of its own (bits 6-7);
+    // where its vertices start in `sharedVertices`; the upper half of that radius. `box` is the primitive's box,
+    // which the two coarser packings are scaled into.
+    void decodeHull(const BvMeshSection& section, const BvMeshPrimitive& primitive, const Aabb& box, float meshRadius,
+                    BvMeshHull& out) const;
 
     // hkcdStaticMeshTree::getPrimitiveDataRun: the data value of primitive `primitive`
     // of `section` (binary search of the section's runs). Reports an error and
@@ -146,6 +174,9 @@ public:
     void castRayWithCollector(const ShapeRayCastInput& input, const CdBody& cdBody, RayHitCollector& collector) const;
 
 private:
+    // The box hulls of a section are packed into. NOTE: on the console that of the hull's own leaf; the port's
+    // tree ends with the sections, so their packed vertices' box stands for it.
+    static Aabb hullBox(const BvMeshSection& section);
     Aabb triangleAabb(const BvMeshSection& section, const BvMeshPrimitive& p, int triangle) const;
     Aabb sectionAabb(int section) const;
     int buildNodes(std::vector<int>& sections, int begin, int end, const std::vector<Aabb>& boxes);
@@ -160,6 +191,8 @@ private:
                      AabbCastCollector& collector) const;
     void castTree(const Vector4& center, const Vector4& halfExtents, const Vector4& path,
                   AabbCastCollector& collector) const;
+    bool castRayAtChild(std::uint32_t key, const Shape& child, const ShapeRayCastInput& input,
+                        ShapeRayCastOutput& output) const;
     // Calls visit(key, triangle) for every triangle whose box the ray touches within `reach()` of its length and
     // that the input's filter lets through.
     template <class Reach, class Visit>

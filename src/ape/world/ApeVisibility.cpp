@@ -3,6 +3,7 @@
 #include "ape/sys/ApeJobs.h"
 #include "ape/world/ApeVisibility.h"
 
+#include "agl/AglParticleEmitter.h"
 #include "agl/AglMlaa.h"
 #include "agl/AglPostProc.h"
 #include "agl/AglRenderThread.h"
@@ -20,7 +21,10 @@
 #include "ape/world/ApeWorldMath.h"
 #include "ape/sys/ApeGeometry.h"
 
+#include "platform/Platform.h"
+
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 
 namespace ape::world {
@@ -683,6 +687,16 @@ void LevelCullKernel(const JobDescriptor& job)
         context.scene->ApeScene::CullGeometry();
 }
 
+// Cull jobs that have not finished yet.
+std::atomic<uint32_t> s_geometryJobsRunning{0};   // 0x0117E200
+std::atomic<uint32_t> s_emitterJobsRunning{0};    // 0x0118BF80
+
+void WaitForJobs(const std::atomic<uint32_t>& running)
+{
+    while (running.load() != 0)
+        plat::SleepUsec(300);
+}
+
 // Runs one cull job over the whole record list of 'scene'.
 void RunLevelCullJob(ApeLevelScene* scene, bool emitters)
 {
@@ -690,10 +704,23 @@ void RunLevelCullJob(ApeLevelScene* scene, bool emitters)
     (void)registered;
     static const uint32_t kNoElements = 0;
     const LevelCullJobContext context{ scene, emitters };
-    StartVisibilityCullJob(ArrayJobArgs{ nullptr, &kNoElements, &kNoElements, &context }, nullptr);
+    StartVisibilityCullJob(ArrayJobArgs{ nullptr, &kNoElements, &kNoElements, &context },
+                           emitters ? &s_emitterJobsRunning : &s_geometryJobsRunning);
 }
 
 } // namespace
+
+// @func 0x00599804 ApeLevelScene::WaitForGeometryJobs
+void ApeLevelScene::WaitForGeometryJobs()
+{
+    WaitForJobs(s_geometryJobsRunning);
+}
+
+// @func 0x00599FA8 ApeLevelScene::WaitForEmitterJobs
+void ApeLevelScene::WaitForEmitterJobs()
+{
+    WaitForJobs(s_emitterJobsRunning);
+}
 
 // @func 0x00599154 ApeLevelScene::BuildVisibilityContext
 // The console also packs the view's frustum, inverse camera matrices and the
@@ -705,14 +732,14 @@ void ApeLevelScene::BuildVisibilityContext()
 }
 
 // @func 0x00599864 ApeLevelScene::DrawVisibleGeometry
-// After an SPU walk the console starts a level draw job over the job lists
-// (outlines queued, the first bucket terminated and handed to the SPU bucket
-// sort, 0x0051A6D4, and the emitter bucket job 0x00528130) and draws the
-// objects the jobs could not; the PC walk always fills the visible list, so
-// the base draw covers it.
+// After a job walk the console also starts a level draw job over the job lists,
+// queues the outlines those found and hands the first bucket to an SPU sort
+// (0x0051A6D4); here the walk always fills the visible list, which the base draw
+// covers. The queued emitters are built by jobs from here on.
 void ApeLevelScene::DrawVisibleGeometry()
 {
     ApeScene::DrawVisibleGeometry();
+    agl::StartEmitterJobs();
 }
 
 // @func 0x005996BC ApeLevelScene::CullGeometry

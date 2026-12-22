@@ -645,14 +645,11 @@ bool PlayMoverCalculateNextNCorners(RecordReader& r) {
     const uint32_t id = ReadReplayId(r);
     int32_t maxNumCorners = 0;
     r.ReadInt("maxNumCorners", &maxNumCorners);
-    std::vector<r26::WorldCorner> corners(size_t(std::max(maxNumCorners, 0)));
+    RefArray<r26::WorldCorner> corners;
+    corners.Resize(maxNumCorners);
     // NOTE: the original runs the query with a null mover when the id is unknown.
     if (Mover* mover = FindObject<Mover>(g_moverReplayIds, id))
         MoverCalculateNextNCorners(mover, maxNumCorners, corners.data());
-    for (r26::WorldCorner& c : corners) {
-        c.link_14.Release();
-        c.area_18.Clear();
-    }
     return true;
 }
 
@@ -797,15 +794,12 @@ bool PlayNavigatorCalculateNextNCorners(RecordReader& r) {
     r.EndStruct();
     int32_t maxNumCorners = 0;
     r.ReadInt("maxNumCorners", &maxNumCorners);
-    std::vector<r26::WorldCorner> corners(size_t(std::max(maxNumCorners, 0)));
+    RefArray<r26::WorldCorner> corners;
+    corners.Resize(maxNumCorners);
     // NOTE: the original runs the query with a null navigator when the id is unknown.
     if (auto* nav = FindObject<r23::NavigatorGoal>(g_navigatorReplayIds, uint32_t(id)))
         r23::NavigatorCalculateNextNCorners(nav, &spec, maxNumCorners,
                                             corners.data());
-    for (r26::WorldCorner& c : corners) {
-        c.link_14.Release();
-        c.area_18.Clear();
-    }
     return true;
 }
 

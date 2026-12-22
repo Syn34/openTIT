@@ -9,6 +9,10 @@
 #include "sly/physics/PhysicsResources.h"
 #include "sly/physics/PhysicsWorld.h"
 
+namespace hk {
+class JobQueue;
+} // namespace hk
+
 namespace sly {
 namespace physics {
 namespace havok {
@@ -59,6 +63,9 @@ void WorldUpdateCollisionFilterOnWorld(World& world);
 // hkpWorld::setCollisionFilter: another pair filter, applied to what overlaps now unless
 // `runUpdateFilterOnWorld` is false.
 void WorldSetCollisionFilter(World& world, World::PairFilter filter, bool runUpdateFilterOnWorld);
+
+// The world's kinds of jobs become known to the level's Havok job queue.
+void WorldRegisterWithJobQueue(World& world, hk::JobQueue& queue);
 
 } // namespace havok
 } // namespace physics

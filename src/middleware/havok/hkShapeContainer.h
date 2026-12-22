@@ -6,6 +6,8 @@
 #include <memory>
 #include <vector>
 
+#include "middleware/havok/hkAabb.h"
+
 namespace hk {
 
 using ShapeKey = std::uint32_t;
@@ -193,6 +195,15 @@ public:
     // Appends a default triangles subpart / shapes subpart and returns it for filling.
     TrianglesSubpart& addTrianglesSubpart();
     ShapesSubpart& addShapesSubpart();
+    // The same for a subpart that is filled in already: the mesh's box and its number of children grow
+    // with it. What it points to stays the caller's. Returns its index.
+    int addTrianglesSubpart(const TrianglesSubpart& part);
+    int addShapesSubpart(const ShapesSubpart& part);
+    // How many triangles of a subpart are too thin to collide with.
+    int numDegenerateTriangles(int trianglesSubpart) const;
+    // The box around all subparts (hkpExtendedMeshShape::m_aabbCenter / m_aabbHalfExtents); empty (min above
+    // max) while there are none.
+    const Aabb& cachedAabb() const { return m_cachedAabb; }
     // Selects the welding model. Any model but "none" gets one welding entry per
     // triangle (numbered through each triangles subpart's triangleOffset); "none"
     // drops them.
@@ -220,7 +231,10 @@ private:
     // Whether the child for `key` is usable (triangles must not be degenerate).
     bool isValidChild(ShapeKey key) const;
 
+    void growCachedAabb(const Aabb& by);
+
     mutable std::int32_t m_cachedNumChildShapes = -1;   // +0xE4, negative until counted
+    Aabb m_cachedAabb;                                  // +0x90 / +0xA0
 
     // Owned copies of the subpart / welding arrays once the shape is edited; the
     // pointers above then point into these.

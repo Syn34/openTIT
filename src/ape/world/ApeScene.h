@@ -132,14 +132,9 @@ public:
     // @func 0x007A9BDC ApeLevelScene::~ApeLevelScene
     // @func 0x007A9D48 ApeLevelScene::~ApeLevelScene (deleting)
     ~ApeLevelScene() override = default;
-    // Slots 4 and 8: wait until the scene's visibility jobs are done (the
-    // console sleeps 300 us at a time while their counters at 0x0117E200 /
-    // 0x0118BF80 are non-zero, when jobs are enabled at 0x00F88944). The PC
-    // runs that work synchronously, so there is never anything to wait for.
-    // TODO(0x00599804 ApeLevelScene::WaitForGeometryJobs)
-    void WaitForGeometryJobs() override {}
-    // TODO(0x00599FA8 ApeLevelScene::WaitForEmitterJobs)
-    void WaitForEmitterJobs() override {}
+    // Slots 4 and 8: wait until the scene's visibility jobs are done.
+    void WaitForGeometryJobs() override;
+    void WaitForEmitterJobs() override;
     // The walks and light refreshes choose between the SPU jobs and the
     // base versions (ApeVisibility.cpp).
     void BuildVisibilityContext() override;

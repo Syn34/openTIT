@@ -180,6 +180,7 @@ EntityInstanceDesc::EntityInstanceDesc(const char* instanceName, EntityDef* owne
 {
 }
 
+// @func 0x0078756C EntityInstanceDesc::~EntityInstanceDesc
 EntityInstanceDesc::~EntityInstanceDesc()
 {
     delete attachments;

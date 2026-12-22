@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <cstring>
 #include <new>
+#include <vector>
 
 namespace agl {
 
@@ -52,13 +53,101 @@ uint32_t RoundUp(uint32_t value, uint32_t multiple)
     return (value + multiple - 1) & ~(multiple - 1);
 }
 
-// The silhouette search of one job. NOTE: this was an SPU program on the
-// console, which is not part of the PPU binary; until a CPU version exists
-// every edge set reports no vertices.
+struct EdgePoint {
+    float x, y, z;
+};
+EdgePoint operator-(const EdgePoint& a, const EdgePoint& b) { return { a.x - b.x, a.y - b.y, a.z - b.z }; }
+EdgePoint Cross(const EdgePoint& a, const EdgePoint& b)
+{
+    return { a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x };
+}
+float Dot(const EdgePoint& a, const EdgePoint& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+
+constexpr float kShortNormScale = 1.0f / 32767.0f;
+
+// The vertices of an edge set in object space, blended by their bones when
+// the set is skinned (weights in 1/255, bones as three rows of four).
+void PlaceEdgeSet(const AglOutlineJob& job, const AglOutlineEdgeSet& set, std::vector<EdgePoint>& out)
+{
+    out.resize(set.vertexCount);
+    const float scale = job.batch->vertScale * kShortNormScale;
+    const bool skinned = job.batch->skinned && set.boneIndices && set.boneWeights && job.bones && job.boneCount != 0;
+    for (uint16_t v = 0; v < set.vertexCount; ++v) {
+        const int16_t* q = set.positions + size_t(v) * 3;
+        const float p[4] = { float(q[0]) * scale, float(q[1]) * scale, float(q[2]) * scale, 1.0f };
+        if (!skinned) {
+            out[v] = { p[0], p[1], p[2] };
+            continue;
+        }
+        float placed[3] = {};
+        for (int k = 0; k < 4; ++k) {
+            const uint8_t weight = set.boneWeights[size_t(v) * 4 + k];
+            const uint8_t bone = set.boneIndices[size_t(v) * 4 + k];
+            if (weight == 0 || bone >= job.boneCount)
+                continue;
+            const float* rows = job.bones + size_t(bone) * 12;
+            for (int r = 0; r < 3; ++r)
+                placed[r] += (rows[r * 4] * p[0] + rows[r * 4 + 1] * p[1] + rows[r * 4 + 2] * p[2] + rows[r * 4 + 3]) *
+                             float(weight) * (1.0f / 255.0f);
+        }
+        out[v] = { placed[0], placed[1], placed[2] };
+    }
+}
+
+// An edge is on the silhouette when one of its triangles faces the camera
+// and the other does not: the plane through the edge and the camera then has
+// the far corners of both triangles on the same side.
+bool OnSilhouette(const EdgePoint& start, const EdgePoint& end, const EdgePoint& farA, const EdgePoint& farB,
+                  const EdgePoint& camera)
+{
+    const EdgePoint edge = start - end;
+    const EdgePoint towards = start - camera;
+    const float sideA = Dot(Cross(edge, farA - end), towards);
+    const float sideB = Dot(Cross(edge, start - farB), towards);
+    return sideA * sideB < 0.0f;
+}
+
+// The silhouette search of one job: the lines of every edge set go into the
+// shared vertex buffer as pairs of quantised vertices at half the set's
+// scale (skinned vertices may lie outside of the resting range).
 void GenerateOutlineGeometry(AglOutlineJob& job)
 {
-    for (uint16_t i = 0; i < job.edgeSetCount; ++i)
-        job.sets[i].vertexCount = 0;
+    static thread_local std::vector<EdgePoint> points;
+    static thread_local std::vector<uint16_t> lines;
+    const EdgePoint camera = { job.cameraPos.x, job.cameraPos.y, job.cameraPos.z };
+
+    for (uint16_t s = 0; s < job.edgeSetCount; ++s) {
+        AglOutlineJob::SetOutput& output = job.sets[s];
+        output.lineCount = 0;
+        const AglOutlineEdgeSet& set = job.batch->edgeSets[s];
+        if (!set.positions || !set.edges || !job.geometry || output.vertScale <= 0.0f)
+            continue;
+        PlaceEdgeSet(job, set, points);
+        lines.clear();
+        for (uint16_t e = 0; e < set.edgeCount; ++e) {
+            const AglOutlineEdge& edge = set.edges[e];
+            const uint16_t v[4] = { edge.Index(0), edge.Index(1), edge.Index(2), edge.Index(3) };
+            if (std::any_of(v, v + 4, [&](uint16_t index) { return index >= set.vertexCount; }))
+                continue;
+            if (OnSilhouette(points[v[0]], points[v[1]], points[v[2]], points[v[3]], camera)) {
+                lines.push_back(v[1]);
+                lines.push_back(v[0]);
+            }
+        }
+        if (lines.empty())
+            continue;
+        int16_t* out = job.geometry->Reserve(uint32_t(lines.size()), output.firstVertex);
+        if (!out)
+            continue;
+        const float quantise = 32767.0f / (2.0f * output.vertScale);
+        for (uint16_t index : lines) {
+            const EdgePoint& p = points[index];
+            for (float value : { p.x, p.y, p.z })
+                *out++ = int16_t(std::clamp(value * quantise, -32767.0f, 32767.0f));
+            *out++ = 0;
+        }
+        output.lineCount = uint16_t(lines.size() / 2);
+    }
 }
 
 // Waits for a job counter to drop to zero (the console polled every 300 us).
@@ -170,6 +259,18 @@ void AglOutlineGeometry::Flip()
     base = static_cast<uint8_t*>(vertices[frame].data);
     cursor = base;
     end.store(base + vertexBytes);
+}
+
+int16_t* AglOutlineGeometry::Reserve(uint32_t count, uint32_t& first)
+{
+    const ptrdiff_t bytes = ptrdiff_t(count) * stride;
+    uint8_t* top = end.load();
+    do {
+        if (!base || top - cursor < bytes)
+            return nullptr;
+    } while (!end.compare_exchange_weak(top, top - bytes));
+    first = uint32_t(top - bytes - base) / stride;
+    return reinterpret_cast<int16_t*>(top - bytes);
 }
 
 void AglOutlineGeometry::Close()
@@ -309,7 +410,7 @@ void AglOutlineSystem::QueueBatches(const AglOutlineData& data, const AglOutline
         job->thickness = thickness;
         for (uint16_t s = 0; s < job->edgeSetCount; ++s) {
             job->sets[s].vertScale = batch->vertScale;
-            job->sets[s].vertexCount = 0;
+            job->sets[s].lineCount = 0;
         }
 
         if (jobs.Count() < kMaxJobs)
@@ -330,19 +431,105 @@ void AglOutlineSystem::Draw()
     DrawLines();
 }
 
-// Sets up the line pass: the LineOutline programs, vertex constant 6 =
+namespace {
+
+// The view of an outline draw job.
+struct OutlineDrawContext {
+    ape::Matrix44 viewProj;
+    const AglOutlineGeometry* geometry;
+};
+
+// The outline draw job: the draw state and lines of each job data block.
+// Vertex constants 0-3 hold the transform to clip space, 4 the line colour
+// and 5.x the scale of the vertices.
+// NOTE: the console draws every end point again as a round dot 0.8 times as
+// wide as the line; the port's line program closes the corners itself.
+void OutlineDrawKernel(const ape::JobDescriptor& descriptor)
+{
+    const ape::ArrayJobArgs args = ape::GetArrayJobArgs(descriptor);
+    const auto* jobs = static_cast<AglOutlineJob* const*>(args.elements);
+    const auto& context = *static_cast<const OutlineDrawContext*>(args.context);
+    gpu::CommandList& cmd = Cmd();
+
+    cmd.SetStencilTestEnable(false);
+    cmd.SetAlphaTestEnable(false);
+    cmd.SetBlendEnable(true);
+    cmd.SetBlendFunc(gpu::BlendFactor::SrcAlpha, gpu::BlendFactor::OneMinusSrcAlpha,
+                     gpu::BlendFactor::SrcAlpha, gpu::BlendFactor::OneMinusSrcAlpha);
+    cmd.SetBlendEquation(gpu::BlendEquation::Add, gpu::BlendEquation::Add);
+    BindVertexArrays(&context.geometry->decl, context.geometry->vertices[context.geometry->frame].Ptr());
+
+    for (uint32_t i = 0; i < *args.count; ++i) {
+        const AglOutlineJob& job = *jobs[i];
+        ape::Matrix44 world = {};
+        const ape::Vec3* const axes[4] = { &job.world.xAxis, &job.world.yAxis, &job.world.zAxis, &job.world.translation };
+        for (int r = 0; r < 4; ++r)
+            world.rows[r] = { axes[r]->x, axes[r]->y, axes[r]->z, r == 3 ? 1.0f : 0.0f };
+        ape::Matrix44 toClip;
+        ape::Matrix44Mul(toClip, world, context.viewProj);
+        float constants[20];
+        for (int c = 0; c < 4; ++c)
+            for (int r = 0; r < 4; ++r)
+                constants[c * 4 + r] = (&toClip.rows[r].x)[c];
+        for (int c = 0; c < 4; ++c)
+            constants[16 + c] = float(job.color[c]) * (1.0f / 255.0f);
+        cmd.SetVertexProgramConstants(0, 20, constants);
+        cmd.SetLineWidth(job.thickness);
+
+        for (uint16_t s = 0; s < job.edgeSetCount; ++s) {
+            const AglOutlineJob::SetOutput& set = job.sets[s];
+            if (set.lineCount == 0)
+                continue;
+            const float scale[4] = { 2.0f * set.vertScale, 0.0f, 0.0f, 1.0f };
+            cmd.SetVertexProgramConstants(5, 4, scale);
+            cmd.DrawArrays(gpu::PrimitiveType::Lines, set.firstVertex, uint32_t(set.lineCount) * 2);
+        }
+    }
+    cmd.SetLineWidth(1.0f);
+}
+
+} // namespace
+
+// @func 0x0051669C AglOutlineSystem::StartDrawJob
+void AglOutlineSystem::StartDrawJob(const AglOutlineDrawBatch& batch)
+{
+    static const bool registered = (ape::RegisterJobKernel(ape::JobProgram::OutlineDraw, OutlineDrawKernel), true);
+    (void)registered;
+    static const uint32_t kStride = sizeof(AglOutlineJob*);
+    const OutlineDrawContext context{ GetViewConstants().viewProj, geometry };
+    ape::StartOutlineDrawJob(ape::ArrayJobArgs{ batch.jobs, &batch.count, &kStride, &context }, &pendingDrawJobs);
+}
+
+// NOTE: the console starts one job per outline; the port gathers runs of
+// neighbouring ones, as the job list itself serves as the element array.
+// @func 0x00516970 AglOutlineSystem::StartDrawJobs
+void AglOutlineSystem::StartDrawJobs()
+{
+    AglOutlineDrawBatch batch;
+    for (uint16_t i = 0; i < jobs.Count(); ++i) {
+        AglOutlineJob* const& job = jobs[i];
+        const bool hasLines = std::any_of(job->sets, job->sets + job->edgeSetCount,
+                                          [](const AglOutlineJob::SetOutput& set) { return set.lineCount != 0; });
+        if (hasLines) {
+            if (batch.count == 0)
+                batch.jobs = &job;
+            ++batch.count;
+        }
+        if (batch.count != 0 && (!hasLines || i + 1 == jobs.Count())) {
+            StartDrawJob(batch);
+            batch = AglOutlineDrawBatch();
+        }
+    }
+}
+
+// Sets up the line pass: the LineOutline programs and vertex constant 6 =
 // {0.05, 0, 1 / zNear, (zNear - zFar) / (zNear * zFar)} of the view being
-// drawn; the render state is forgotten after. (The console also binds the
-// geometry buffer's vertex layout here; on the PC a draw of the buffer
-// would pass the layout itself, see DrawInlineVertices.)
-// NOTE: the console then starts SPU jobs (0x00516970 / 0x0051669C) that
-// write one line draw per generated edge set into the command buffer; the
-// PC generates no outline geometry yet (GenerateOutlineGeometry), so there
-// is nothing to draw.
-// @func 0x00516CD0 DrawOutlineLines
+// drawn, then starts the jobs that draw the lines; the render state is
+// forgotten after.
+// @func 0x00516CD0 AglOutlineSystem::DrawLines
 void AglOutlineSystem::DrawLines()
 {
-    if (jobs.Count() == 0 || !material || !geometry)
+    if (jobs.Count() == 0 || !material || !material->shaderClass || !geometry)
         return;
     BindTechniquePrograms(material->shaderClass->GetTechnique(0));
     const AglRenderTarget* view = GetRenderingView();
@@ -352,6 +539,7 @@ void AglOutlineSystem::DrawLines()
     Cmd().SetVertexProgramConstants(6, 4, depthParams);
     CommitFragmentProgram();
     pendingDrawJobs.store(0);
+    StartDrawJobs();
     InvalidateRenderState();
 }
 
@@ -417,7 +605,7 @@ int OutlineChunkHandler(IffReader* reader, void* arg)
     // Character materials set their own fade distance (float constant 4).
     const AglSubMesh* part = topology->meshes[data->batchCount - 1].mesh;
     const auto* material = static_cast<const AglMaterial*>(part->owner);
-    const uint32_t classHash = material->shaderClass->GetNameHash();
+    const uint32_t classHash = material && material->shaderClass ? material->shaderClass->GetNameHash() : 0;
     if (classHash == ape::HashNameNoCase("SlyCharacter") || classHash == ape::HashNameNoCase("SlyCharacter2"))
         batch->fadeStart = material->constants ? material->constants[4] : 0.0f;
 
@@ -446,6 +634,9 @@ int OutlineHeaderChunkHandler(IffReader* reader, void* arg)
     batch->skinned = isSkinned != 0;
     const size_t bytes = size_t(numBatches) * sizeof(AglOutlineEdgeSet);
     batch->edgeSets = static_cast<AglOutlineEdgeSet*>(ape::SysAlloc(0x10, bytes, 0, 0));
+    // The file may hold fewer sets than it announces; all are looked at when they are freed.
+    for (uint16_t i = 0; batch->edgeSets && i < numBatches; ++i)
+        new (&batch->edgeSets[i]) AglOutlineEdgeSet();
     return 1;
 }
 

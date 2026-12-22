@@ -3,16 +3,15 @@
 
 #include <algorithm>
 
-#include "middleware/audio/SndLog.h"
 #include "middleware/audio/SndVoiceMemory.h"
 
 namespace snd::mix {
 
-VoiceSource::VoiceSource(const SourceRegion& region, uint32_t channels) : m_channels(std::clamp(channels, 1u, 2u)) {
+VoiceSource::VoiceSource(const SourceRegion& region, uint32_t channels) : m_channels(std::clamp(channels, 1u, kMaxChannels)) {
     Begin(region);
     // The window starts on the first sample.
     for (int i = 1; i < 4; ++i) {
-        float frame[2] = {};
+        float frame[kMaxChannels] = {};
         if (!NextFrame(frame)) ++m_tail;
         for (uint32_t c = 0; c < m_channels; ++c) m_window[c][i] = frame[c];
     }
@@ -22,14 +21,14 @@ void VoiceSource::Begin(const SourceRegion& region) {
     m_region = region;
     m_position = 0;
     m_blockIndex = 0xFFFFFFFFu;
-    // NOTE: MP3 voice data is not decoded yet: such a voice is silent for its length when
-    // that is known, else it ends at once.
     if (region.format == SourceFormat::Mp3) {
-        static bool s_reported = false;
-        if (!s_reported) ErrorPrintf("Mixer: MP3 voice data is not supported, playing silence\n");
-        s_reported = true;
-        m_region.samples = region.mp3Samples;
-        m_region.loopEnd = region.mp3Samples;
+        // Without a length the data plays to its end.
+        m_region.samples = m_region.loopEnd = region.mp3Samples ? region.mp3Samples : UINT32_MAX;
+        m_region.loopStart = 0;
+        if (!m_mp3) m_mp3 = std::make_unique<Mp3Decoder>(m_channels);
+        m_mp3Offset = 0;
+        m_mp3Skip = region.mp3Skip;
+        m_mp3At = m_mp3->Samples();
     }
     const size_t available = voicemem::Resolve(region.data).bytes;
     if (region.format == SourceFormat::Adpcm)
@@ -68,9 +67,40 @@ bool VoiceSource::DecodeAdpcmBlock(uint32_t index) {
     return true;
 }
 
+void VoiceSource::RestartMp3() {
+    m_mp3->Reset();
+    m_mp3Offset = m_mp3At = 0;
+    m_mp3Skip = m_region.mp3Skip;
+}
+
+bool VoiceSource::NextMp3Frame(float* frame) {
+    for (;;) {
+        // The encoder's and decoder's delay in front of the sound is dropped.
+        const uint32_t dropped = std::min(m_mp3Skip, m_mp3->Samples() - m_mp3At);
+        m_mp3Skip -= dropped;
+        m_mp3At += dropped;
+        if (m_mp3At < m_mp3->Samples()) break;
+        const voicemem::Span span = voicemem::Resolve(m_region.data + m_mp3Offset);
+        size_t left = span.bytes;
+        if (m_region.bytes != 0) left = std::min<size_t>(left, m_region.bytes - std::min(m_mp3Offset, m_region.bytes));
+        const size_t used = left ? m_mp3->Decode(span.data, left) : 0;
+        m_mp3At = 0;
+        if (used == 0) {
+            m_mp3At = m_mp3->Samples();
+            return false;
+        }
+        m_mp3Offset += uint32_t(used);
+    }
+    for (uint32_t c = 0; c < m_channels; ++c) frame[c] = m_mp3->Channel(c)[m_mp3At];
+    ++m_mp3At;
+    return true;
+}
+
 bool VoiceSource::NextFrame(float* frame) {
     if (m_region.loops && m_position >= m_region.loopEnd) {
         m_position = m_region.loopStart;
+        // NOTE: every pass of an MP3 loop plays the same stretch, delay left out again.
+        if (m_region.format == SourceFormat::Mp3) RestartMp3();
         // Loops start on a block of the predictor, which carries on from the loop's end.
         if (m_blockIndex != m_position / kBlockSamples || m_region.format != SourceFormat::Adpcm)
             m_blockIndex = 0xFFFFFFFFu;
@@ -94,8 +124,16 @@ bool VoiceSource::NextFrame(float* frame) {
         break;
     }
     case SourceFormat::Mp3:
-        frame[0] = frame[1] = 0.0f;
-        break;
+        if (NextMp3Frame(frame)) break;
+        // The data ended before the length given (or none was).
+        if (m_region.loops && m_position > 0) {
+            RestartMp3();
+            m_position = 0;
+            if (NextMp3Frame(frame)) break;
+        }
+        m_region.loops = false;
+        m_region.samples = 0;
+        return m_hasQueued && NextFrame(frame);
     }
     ++m_position;
     ++m_played;
@@ -120,7 +158,7 @@ bool VoiceSource::Read(float* const* out, uint32_t frames, float rate) {
         m_fraction += rate;
         while (m_fraction >= 1.0) {
             m_fraction -= 1.0;
-            float frame[2] = {};
+            float frame[kMaxChannels] = {};
             // Past the end the last samples leave the window before the voice stops.
             if (!NextFrame(frame) && ++m_tail >= 3) m_ended = true;
             for (uint32_t c = 0; c < m_channels; ++c) {

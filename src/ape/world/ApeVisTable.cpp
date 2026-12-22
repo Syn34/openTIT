@@ -215,7 +215,7 @@ void FillVisRecord(ApeVisRecord& record, ApeRenderObj& obj)
         record.nearFadeRange = 0;
         record.minNearFadeAlpha = 0;
         record.lodCount = 1;
-        record.lodDist[0] = -emitter->m_particleDef->emitterFarCull;
+        record.lodDist[0] = emitter->m_particleDef ? -emitter->m_particleDef->emitterFarCull : 0.0f;
     }
 
     record.shadowMesh = nullptr;

@@ -4,6 +4,8 @@
 #include "ape/file/FiosPlatform.h"
 #include "ape/file/FiosTrace.h"
 
+#include <algorithm>
+#include <atomic>
 #include <bitset>
 #include <filesystem>
 #include <cstdio>
@@ -35,8 +37,9 @@ struct RecordPool {
 
 RecordPool& Pool()
 {
-    static RecordPool pool;
-    return pool;
+    // Never destroyed: files can still be closed while the program's statics go.
+    static RecordPool* pool = new RecordPool;
+    return *pool;
 }
 
 } // namespace
@@ -156,7 +159,8 @@ bool RootExists(const std::string& root)
 {
     if (trace::IsEnabled())
         trace::IoText(0, "cellFsStat", root.c_str());
-    return plat::FileExists(root.c_str());
+    std::error_code ec;
+    return std::filesystem::exists(plat::ToHostPath(root.c_str()), ec);
 }
 
 // @func 0x00606374 fios::ps3media::BuildPath
@@ -241,6 +245,7 @@ uint32_t GetDirectoryEntry(const std::string& root, DirectoryCursor& cursor, con
                 name += '/';
             cursor.names.push_back(std::move(name));
         }
+        std::sort(cursor.names.begin(), cursor.names.end());   // the host's order is not stable
         cursor.path = relative;
         cursor.open = true;
     }
@@ -261,8 +266,13 @@ uint32_t RecoverMedia(const std::string& root)
 {
     if (!RootExists(root)) {
         platform::Log("Waiting for media %s\n", root.c_str());
-        while (!RootExists(root))
+        // The console waits for as long as it takes. NOTE: the port gives up after a minute,
+        // so that a drive that is gone for good ends in an error and not in a hang.
+        for (int tries = 0; !RootExists(root); ++tries) {
+            if (tries == 600)
+                return kError_MediaGone;
             plat::SleepUsec(100000);
+        }
     }
 
     RecordPool& pool = Pool();
@@ -288,3 +298,303 @@ uint32_t RecoverMedia(const std::string& root)
 }
 
 } // namespace ape::fios::hostmedia
+
+namespace ape::fios {
+
+using namespace hostmedia;
+
+namespace {
+
+constexpr int kMaxRetries = 3;
+
+// A file of a host media: a record of its pool, read and written by requests, so that a
+// file whose drive went away and came back goes on where it was.
+class RecordFile final : public plat::File {
+public:
+    RecordFile(HostMedia* media, int32_t fd, uint64_t size, bool writable)
+        : m_media(media), m_fd(fd), m_size(size), m_writable(writable) {}
+    ~RecordFile() override
+    {
+        MediaRequest request;
+        request.command = MediaCommand::Close;
+        request.fd = m_fd;
+        m_media->Execute(request);
+    }
+    size_t Read(void* dst, size_t bytes) override
+    {
+        MediaRequest request;
+        request.command = MediaCommand::Read;
+        request.buffer = dst;
+        return size_t(Transfer(request, bytes));
+    }
+    size_t Write(const void* src, size_t bytes) override
+    {
+        if (!m_writable)
+            return 0;
+        MediaRequest request;
+        request.command = MediaCommand::Write;
+        request.source = src;
+        const uint64_t done = Transfer(request, bytes);
+        m_size = std::max(m_size, m_position);
+        return size_t(done);
+    }
+    bool Seek(int64_t offset, int whence) override
+    {
+        const int64_t base = whence == SEEK_CUR ? int64_t(m_position) : whence == SEEK_END ? int64_t(m_size) : 0;
+        if (base + offset < 0)
+            return false;
+        m_position = uint64_t(base + offset);
+        return true;
+    }
+    int64_t Tell() const override { return int64_t(m_position); }
+    int64_t Size() const override { return int64_t(m_size); }
+
+private:
+    uint64_t Transfer(MediaRequest& request, size_t bytes)
+    {
+        request.fd = m_fd;
+        request.offset = m_position;
+        request.length = bytes;
+        m_media->Execute(request);
+        m_position += request.transferred;
+        return request.transferred;
+    }
+
+    HostMedia* m_media;
+    int32_t m_fd;
+    uint64_t m_size;
+    uint64_t m_position = 0;
+    bool m_writable;
+};
+
+std::atomic<int32_t> s_nextFd{ 0 };
+
+} // namespace
+
+// Every command of the bottom media. One that fails because the drive is gone waits for it
+// (RecoverMedia opens the files again) and is tried again.
+// NOTE: loading SPU and PRX images (commands 18 and 19 of the console) has no PC meaning.
+// @func 0x00607AB0 fios::ps3media::execute
+uint32_t HostMedia::Execute(MediaRequest& request)
+{
+    char path[512];
+    const std::string relative = m_root.empty() ? plat::StripDataRoot(request.path) : request.path;
+    BuildPath(m_root, relative.c_str(), path, sizeof(path));
+    const bool traced = trace::IsEnabled();
+    auto finish = [&request](uint32_t error) { return request.error = error; };
+    // Whether a failed command should be tried again: the root is gone and came back.
+    int retries = 0;
+    auto recovered = [&] {
+        if (RootExists(m_root) || retries++ >= kMaxRetries)
+            return false;
+        std::unique_lock<std::shared_mutex> guard(m_media->recoverLock);
+        const bool back = RecoverMedia(m_root) == kError_None;
+        if (back && traced)
+            trace::Retry(0);
+        return back;
+    };
+
+    switch (request.command) {
+    case MediaCommand::Init:
+        request.info->sectorSize = 512;
+        request.info->available = RootExists(m_root);
+        ++request.info->layers;
+        return finish(kError_None);
+
+    case MediaCommand::InitTimes:
+        // NOTE: values for a PC's drive; the console gives those of its disc and hard disk.
+        request.times->perOp = 200.0;
+        request.times->perPath = 2000.0;
+        request.times->perKiB = 30.0;
+        return finish(kError_None);
+
+    case MediaCommand::Open: {
+        if (traced)
+            trace::IoText(0, "cellFsOpen", path);
+        const bool writable = (request.openFlags & kOpen_Write) != 0;
+        std::unique_ptr<plat::File> file = plat::File::Open(path, ToHostMode(request.openFlags));
+        if (!file)
+            return finish(kError_BadPath);
+        FileRecord* record = AllocateRecord();
+        if (!record) {
+            platform::Log("%s: more than %d files are open\n", path, kMaxOpenFiles);
+            return finish(kError_NoMem);
+        }
+        record->openFlags = request.openFlags;
+        platform::StrLCopy(record->path, relative.c_str(), sizeof(record->path));
+        record->size = uint64_t(std::max<int64_t>(file->Size(), 0));
+        record->file = std::move(file);
+        const int32_t fd = s_nextFd++ & 0x7FFFFFFF;
+        *request.outFile = std::make_unique<RecordFile>(this, fd, record->size, writable);
+        record->fd = fd;
+        return finish(kError_None);
+    }
+
+    case MediaCommand::Close: {
+        FileRecord* record = FindRecord(request.fd);
+        if (!record)
+            return finish(kError_BadHandle);
+        if (traced)
+            trace::IoText(0, "cellFsClose", record->path);
+        ReleaseRecord(record);
+        return finish(kError_None);
+    }
+
+    case MediaCommand::Read:
+    case MediaCommand::Write: {
+        const bool reading = request.command == MediaCommand::Read;
+        for (;;) {
+            uint64_t expected = request.length;
+            {
+                std::shared_lock<std::shared_mutex> guard(m_media->recoverLock);
+                FileRecord* record = FindRecord(request.fd);
+                if (!record)
+                    return finish(kError_BadHandle);
+                BuildPath(m_root, record->path, path, sizeof(path));
+                if (reading) {
+                    if (request.offset >= record->size && !(record->openFlags & kOpen_Write))
+                        return finish(kError_EOF);
+                    expected = std::min(expected, record->size - std::min(request.offset, record->size));
+                }
+                if (record->file) {
+                    // Reads that go on where the last one ended need no seek.
+                    const uint64_t at = request.offset + request.transferred;
+                    if (record->position != int64_t(at) || !reading)
+                        record->position = record->file->Seek(int64_t(at), SEEK_SET) ? int64_t(at) : -1;
+                    if (record->position >= 0) {
+                        const size_t left = size_t(expected - request.transferred);
+                        if (traced)
+                            trace::IoWithLength(0, reading ? "cellFsRead" : "cellFsWrite", left, path);
+                        const size_t done =
+                            reading ? record->file->Read(static_cast<uint8_t*>(request.buffer) + request.transferred, left)
+                                    : record->file->Write(static_cast<const uint8_t*>(request.source) + request.transferred, left);
+                        request.transferred += done;
+                        record->position += int64_t(done);
+                        if (!reading)
+                            record->size = std::max(record->size, uint64_t(record->position));
+                    }
+                }
+            }
+            if (request.transferred == expected)
+                return finish(expected == request.length ? kError_None : kError_EOF);
+            platform::Log("Short %s at offset %lld: xfer was only %lld of %lld bytes: %s\n", reading ? "read" : "write",
+                          (long long)request.offset, (long long)request.transferred, (long long)expected, path);
+            if (!recovered())
+                return finish(RootExists(m_root) ? uint32_t(reading ? kError_EOF : fios::kError_Access)
+                                                 : uint32_t(kError_MediaGone));
+        }
+    }
+
+    case MediaCommand::Sync: {
+        // Writes go to the host right away.
+        return finish(FindRecord(request.fd) ? kError_None : kError_BadHandle);
+    }
+
+    case MediaCommand::Stat:
+        if (traced)
+            trace::IoText(0, "cellFsStat", path);
+        return finish(StatHostPath(plat::ToHostPath(path), *request.outStat));
+
+    case MediaCommand::ReadDir: {
+        std::string name;
+        bool isDirectory = false;
+        const uint32_t error = GetDirectoryEntry(m_root, m_media->directory, request.path.c_str(),
+                                                 uint32_t(request.offset), name, isDirectory);
+        if (error != kError_None)
+            return finish(error);
+        *request.outEntry = DirEntry{};
+        request.outEntry->name = name;
+        request.outEntry->isDirectory = isDirectory;
+        StatInfo stat;
+        if (!isDirectory && StatHostPath(plat::ToHostPath((std::string(path) + "/" + name).c_str()), stat) == kError_None)
+            request.outEntry->size = stat.size;
+        return finish(kError_None);
+    }
+
+    case MediaCommand::CreateDir:
+        if (traced)
+            trace::IoText(0, "cellFsMkdir", path);
+        return finish(CreateHostDirectory(plat::ToHostPath(path)));
+
+    case MediaCommand::Unlink: {
+        // A listing that is open may hold the name.
+        CloseDirectory(m_media->directory);
+        if (traced)
+            trace::IoText(0, "cellFsUnlink", path);
+        return finish(UnlinkHostPath(plat::ToHostPath(path)));
+    }
+
+    case MediaCommand::Prefetch: {
+        // Reading the bytes once leaves them in the host's file cache.
+        std::unique_ptr<plat::File> file = plat::File::Open(path, plat::File::Mode::Read);
+        if (!file)
+            return finish(kError_BadPath);
+        std::vector<uint8_t> scratch(0x10000);
+        file->Seek(int64_t(request.offset), SEEK_SET);
+        while (request.transferred < request.length) {
+            const size_t want = size_t(std::min<uint64_t>(scratch.size(), request.length - request.transferred));
+            const size_t got = file->Read(scratch.data(), want);
+            request.transferred += got;
+            if (got < want)
+                break;
+        }
+        return finish(kError_None);
+    }
+
+    case MediaCommand::PathToBlocks:
+        // Files of the host have no blocks to name.
+        return finish(kError_None);
+    }
+    return finish(kError_BadParam);
+}
+
+// The media's file requests, one by one.
+
+std::unique_ptr<plat::File> HostMedia::Open(const std::string& path, uint32_t openFlags)
+{
+    std::unique_ptr<plat::File> file;
+    MediaRequest request;
+    request.command = MediaCommand::Open;
+    request.path = path;
+    request.openFlags = openFlags;
+    request.outFile = &file;
+    Execute(request);
+    return file;
+}
+
+uint32_t HostMedia::Stat(const std::string& path, StatInfo& out)
+{
+    MediaRequest request;
+    request.command = MediaCommand::Stat;
+    request.path = path;
+    request.outStat = &out;
+    return Execute(request);
+}
+
+uint32_t HostMedia::ReadDirEntry(const std::string& path, uint32_t index, DirEntry& out)
+{
+    MediaRequest request;
+    request.command = MediaCommand::ReadDir;
+    request.path = path;
+    request.offset = index;
+    request.outEntry = &out;
+    return Execute(request);
+}
+
+uint32_t HostMedia::MakeDirectory(const std::string& path)
+{
+    MediaRequest request;
+    request.command = MediaCommand::CreateDir;
+    request.path = path;
+    return Execute(request);
+}
+
+uint32_t HostMedia::Unlink(const std::string& path)
+{
+    MediaRequest request;
+    request.command = MediaCommand::Unlink;
+    request.path = path;
+    return Execute(request);
+}
+
+} // namespace ape::fios

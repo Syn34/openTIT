@@ -60,6 +60,9 @@ public:
         if (running)
             navpower::r23::SystemStop();
         running = false;
+        // Everything NavPower still holds lies in the arena, which is about to be freed.
+        if (navpower::small::g_navSystem)
+            navpower::DestroySystem();
     }
 
     void Simulate(float dt) override

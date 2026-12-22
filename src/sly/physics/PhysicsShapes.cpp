@@ -1,9 +1,12 @@
 // openTIT - Shape tests of the PC physics world (see PhysicsWorld.h).
 #include "sly/physics/PhysicsWorld.h"
+
+#include "middleware/havok/hkWeldingUtility.h"
 #include "sly/physics/PhysicsClosestPoints.h"
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 
 namespace sly {
 namespace physics {
@@ -706,6 +709,9 @@ ape::Matrix34 Concatenate(const ape::Matrix34& a, const ape::Matrix34& b)
 void TriangleMesh::Finish()
 {
     radius = 0.0f;
+    m_nodes.clear();
+    m_order.clear();
+    welding.clear();
     if (vertices.empty()) {
         bounds = {};
         return;
@@ -716,6 +722,156 @@ void TriangleMesh::Finish()
         bounds.max = V(std::max(bounds.max.x, v.x), std::max(bounds.max.y, v.y), std::max(bounds.max.z, v.z));
         radius = std::max(radius, std::sqrt(Dot(v, v)));
     }
+    BuildTree();
+    BuildWelding();
+}
+
+// Halves the triangles at the middle of the longest side of their centres' box.
+void TriangleMesh::BuildTree()
+{
+    constexpr uint32_t kLeafSize = 4;
+    const size_t count = triangles.size();
+    if (count == 0)
+        return;
+    std::vector<ape::Aabb> boxes(count);
+    m_order.resize(count);
+    for (size_t i = 0; i < count; ++i) {
+        ape::Vec3 a, b, c;
+        Corners(i, a, b, c);
+        boxes[i] = { V(std::min({ a.x, b.x, c.x }), std::min({ a.y, b.y, c.y }), std::min({ a.z, b.z, c.z })),
+                     V(std::max({ a.x, b.x, c.x }), std::max({ a.y, b.y, c.y }), std::max({ a.z, b.z, c.z })) };
+        m_order[i] = uint32_t(i);
+    }
+    const auto grow = [](ape::Aabb& box, const ape::Aabb& by) {
+        box.min = V(std::min(box.min.x, by.min.x), std::min(box.min.y, by.min.y), std::min(box.min.z, by.min.z));
+        box.max = V(std::max(box.max.x, by.max.x), std::max(box.max.y, by.max.y), std::max(box.max.z, by.max.z));
+    };
+    const auto centreOf = [&boxes](uint32_t triangle, int axis) {   // (twice)
+        return Component(boxes[triangle].min, axis) + Component(boxes[triangle].max, axis);
+    };
+    // The middle one splits every range, so the tree is never deeper than the count has bits.
+    const std::function<void(uint32_t, uint32_t)> build = [&](uint32_t first, uint32_t last) {
+        const size_t index = m_nodes.size();
+        m_nodes.emplace_back();
+        ape::Aabb box = boxes[m_order[first]];
+        for (uint32_t i = first + 1; i < last; ++i)
+            grow(box, boxes[m_order[i]]);
+        m_nodes[index].box = box;
+        if (last - first <= kLeafSize) {
+            m_nodes[index].first = first;
+            m_nodes[index].count = last - first;
+            return;
+        }
+        const ape::Vec3 size = VSub(box.max, box.min);
+        const int axis = size.x >= size.y && size.x >= size.z ? 0 : size.y >= size.z ? 1 : 2;
+        const uint32_t middle = first + (last - first) / 2;
+        std::nth_element(m_order.begin() + first, m_order.begin() + middle, m_order.begin() + last,
+                         [&](uint32_t a, uint32_t b) { return centreOf(a, axis) < centreOf(b, axis); });
+        build(first, middle);
+        m_nodes[index].first = uint32_t(m_nodes.size());
+        build(middle, last);
+    };
+    build(0, uint32_t(count));
+}
+
+// Triangles are neighbours over an edge when its ends are in the same places, whatever their vertex numbers.
+// The console reads the codes from the mesh. An edge of three or more triangles gets none.
+void TriangleMesh::BuildWelding()
+{
+    const size_t count = triangles.size();
+    welding.assign(count, 0);
+
+    // One number for all vertices in the same place.
+    std::vector<uint32_t> byPlace(vertices.size()), place(vertices.size());
+    for (size_t i = 0; i < vertices.size(); ++i)
+        byPlace[i] = uint32_t(i);
+    const auto isBefore = [this](uint32_t a, uint32_t b) {
+        const ape::Vec3 &p = vertices[a], &q = vertices[b];
+        return p.x != q.x ? p.x < q.x : p.y != q.y ? p.y < q.y : p.z < q.z;
+    };
+    std::sort(byPlace.begin(), byPlace.end(), isBefore);
+    for (size_t i = 0; i < byPlace.size(); ++i)
+        place[byPlace[i]] = i > 0 && !isBefore(byPlace[i - 1], byPlace[i]) ? place[byPlace[i - 1]] : byPlace[i];
+
+    struct Side {
+        uint32_t low, high;   // the places it joins
+        uint32_t triangle;
+        int edge;
+        bool isReversed;      // the triangle runs along it from high to low
+    };
+    std::vector<Side> sides;
+    sides.reserve(count * 3);
+    for (size_t i = 0; i < count; ++i)
+        for (int e = 0; e < 3; ++e) {
+            const uint32_t from = place[triangles[i].v[e]], to = place[triangles[i].v[(e + 1) % 3]];
+            sides.push_back({ std::min(from, to), std::max(from, to), uint32_t(i), e, from > to });
+        }
+    std::sort(sides.begin(), sides.end(), [](const Side& a, const Side& b) {
+        return a.low != b.low ? a.low < b.low : a.high != b.high ? a.high < b.high : a.triangle < b.triangle;
+    });
+
+    const auto normalOf = [this](uint32_t triangle) {
+        ape::Vec3 a, b, c;
+        Corners(triangle, a, b, c);
+        return Cross(VSub(b, a), VSub(c, a));
+    };
+    const auto setCode = [this](const Side& side, int code) {
+        welding[side.triangle] = uint16_t(welding[side.triangle] | (code << (5 * side.edge)));
+    };
+    for (size_t first = 0, last; first < sides.size(); first = last) {
+        for (last = first + 1; last < sides.size() && sides[last].low == sides[first].low
+                               && sides[last].high == sides[first].high; ++last) {
+        }
+        if (last - first != 2) {
+            for (size_t i = first; i < last; ++i)
+                setCode(sides[i], hk::WeldingUtility::kNoWeldingCode);
+            continue;
+        }
+        for (int i = 0; i < 2; ++i) {
+            const Side &own = sides[first + size_t(i)], &other = sides[first + size_t(1 - i)];
+            const ape::Vec3 normal = normalOf(own.triangle);
+            ape::Vec3 neighbour = normalOf(other.triangle);
+            if (own.isReversed == other.isReversed)   // wound the other way round
+                neighbour = Scale(neighbour, -1.0f);
+            const Triangle& t = triangles[own.triangle];
+            const ape::Vec3 along = VSub(vertices[t.v[(own.edge + 1) % 3]], vertices[t.v[own.edge]]);
+            const ape::Vec3 outward = Cross(along, normal);
+            const float across = std::sqrt(Dot(outward, outward)), up = std::sqrt(Dot(normal, normal));
+            const bool isFlat = across <= 0.0f || up <= 0.0f || Dot(neighbour, neighbour) <= 0.0f;
+            const float angle = isFlat ? 0.0f
+                                       : std::atan2(Dot(neighbour, outward) / across, Dot(neighbour, normal) / up);
+            setCode(own, hk::WeldingUtility::codeOf(angle));
+        }
+    }
+}
+
+bool TriangleMesh::SegmentMeets(const ape::Aabb& box, const ape::Vec3& from, const ape::Vec3& to, float end)
+{
+    constexpr float kMargin = 1e-4f;
+    float enter = 0.0f, leave = end;
+    for (int axis = 0; axis < 3; ++axis) {
+        const float start = Component(from, axis), way = Component(to, axis) - start;
+        const float low = Component(box.min, axis) - kMargin, high = Component(box.max, axis) + kMargin;
+        if (std::fabs(way) < 1e-12f) {
+            if (start < low || start > high)
+                return false;
+            continue;
+        }
+        const float a = (low - start) / way, b = (high - start) / way;
+        enter = std::max(enter, std::min(a, b));
+        leave = std::min(leave, std::max(a, b));
+        if (enter > leave)
+            return false;
+    }
+    return true;
+}
+
+float TriangleMesh::DistanceSquared(const ape::Aabb& box, const ape::Vec3& point)
+{
+    const auto beyond = [](float p, float low, float high) { return std::max({ low - p, 0.0f, p - high }); };
+    const float x = beyond(point.x, box.min.x, box.max.x), y = beyond(point.y, box.min.y, box.max.y),
+                z = beyond(point.z, box.min.z, box.max.z);
+    return x * x + y * y + z * z;
 }
 
 void TriangleMesh::Corners(size_t index, ape::Vec3& a, ape::Vec3& b, ape::Vec3& c) const
@@ -968,24 +1124,24 @@ bool PrimitiveMesh(const Shape& primitive, const ape::Matrix34& primitiveFrame, 
     bool hit = false;
     float bestDepth = -1.0f;
     ape::Vec3 bestNormal = V(0.0f, 1.0f, 0.0f);
-    for (size_t i = 0; i < mesh->triangles.size(); ++i) {
+    const bool anyWillDo = !normal && !depth;
+    mesh->ForEachNear(local, [&](size_t i) {
         ape::Vec3 a, b, c;
         mesh->Corners(i, a, b, c);
         if (!BoxesTouch(local, TriangleBounds(a, b, c)))
-            continue;
+            return true;
         ape::Vec3 n;
         float d;
         if (!PrimitiveTriangle(p, TransformPoint(frame, a), TransformPoint(frame, b), TransformPoint(frame, c), n,
                                d))
-            continue;
-        if (!normal && !depth)
             return true;
         if (d > bestDepth) {
             bestDepth = d;
             bestNormal = n;
             hit = true;
         }
-    }
+        return !anyWillDo;
+    });
     if (hit) {
         if (normal)
             *normal = bestNormal;
@@ -1007,23 +1163,22 @@ bool RayMesh(const ape::Vec3& from, const ape::Vec3& to, const Shape& shape, con
     if (!BoxesTouch(rayBox, mesh->bounds))
         return false;
     bool hit = false;
-    float best = 2.0f;
+    float best = 1.0001f;
     ape::Vec3 bestNormal = V(0.0f, 1.0f, 0.0f);
     const ape::Vec3 dir = VSub(localTo, localFrom);
-    for (size_t i = 0; i < mesh->triangles.size(); ++i) {
+    mesh->ForEachAlong(localFrom, localTo, best, [&](size_t i) {
         ape::Vec3 a, b, c;
         mesh->Corners(i, a, b, c);
-        if (!BoxesTouch(rayBox, TriangleBounds(a, b, c)))
-            continue;
         float t;
         if (!SegmentTriangle(localFrom, localTo, a, b, c, t) || t >= best)
-            continue;
+            return true;
         best = t;
         bestNormal = Normalized(Cross(VSub(b, a), VSub(c, a)), V(0.0f, 1.0f, 0.0f));
         if (Dot(bestNormal, dir) > 0.0f)
             bestNormal = Scale(bestNormal, -1.0f);   // meshes are two-sided
         hit = true;
-    }
+        return true;
+    });
     if (!hit)
         return false;
     fraction = best;
@@ -1040,7 +1195,7 @@ ape::Vec3 ClosestPointOnMesh(const Shape& shape, const ape::Matrix34& owner, con
     const ape::Vec3 local = InverseTransformPoint(frame, point);
     float best = 3.4e38f;
     ape::Vec3 closest = local;
-    for (size_t i = 0; i < mesh->triangles.size(); ++i) {
+    mesh->ForEachAround(local, best, [&](size_t i) {
         ape::Vec3 a, b, c;
         mesh->Corners(i, a, b, c);
         const ape::Vec3 q = ClosestOnTriangle(local, a, b, c);
@@ -1049,7 +1204,7 @@ ape::Vec3 ClosestPointOnMesh(const Shape& shape, const ape::Matrix34& owner, con
             best = Dot(d, d);
             closest = q;
         }
-    }
+    });
     return TransformPoint(frame, closest);
 }
 
@@ -1146,18 +1301,32 @@ bool ConvexHull::Finish()
                 }
     }
 
-    // Each face: the corners on its plane, ordered around their centre and
-    // cut into a fan.
+    BuildFaces(eps * 10.0f);
+    return !triangles.empty();
+}
+
+// Each face: the corners on its plane, ordered around their centre and cut into a fan. The planes are put in the
+// order of the faces, with those that touch no face last.
+// NOTE: on the console the faces are an object of their own (hkpConvexVerticesConnectivity: corners per face and
+// their numbers), made when the wind first asks for them.
+// @func 0x0089C778 hkpConvexVerticesConnectivityUtil::createConnectivity
+// @func 0x0089E4F8 hkpConvexVerticesShape::setConnectivity
+void ConvexHull::BuildFaces(float tolerance)
+{
+    std::vector<ape::Vec4> ofFaces, others;
     for (const ape::Vec4& plane : planes) {
         std::vector<uint32_t> face;
         ape::Vec3 centre = V(0.0f, 0.0f, 0.0f);
         for (size_t i = 0; i < vertices.size(); ++i)
-            if (std::fabs(PlaneDistance(plane, vertices[i])) <= eps * 10.0f) {
+            if (std::fabs(PlaneDistance(plane, vertices[i])) <= tolerance) {
                 face.push_back(uint32_t(i));
                 centre = VAdd(centre, vertices[i]);
             }
-        if (face.size() < 3)
+        if (face.size() < 3) {
+            others.push_back(plane);
             continue;
+        }
+        ofFaces.push_back(plane);
         centre = Scale(centre, 1.0f / float(face.size()));
         const ape::Vec3 n = V(plane.x, plane.y, plane.z);
         const ape::Vec3 u = Normalized(VSub(vertices[face[0]], centre), V(1.0f, 0.0f, 0.0f));
@@ -1172,7 +1341,8 @@ bool ConvexHull::Finish()
             triangles.push_back(face[i + 1]);
         }
     }
-    return !triangles.empty();
+    planes = std::move(ofFaces);
+    planes.insert(planes.end(), others.begin(), others.end());
 }
 
 // @func 0x0089FE70 hkpSphereShape::hkpSphereShape

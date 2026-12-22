@@ -63,13 +63,13 @@ float invMassOf(const sly::physics::Body& body)
     return body.IsDynamic() && body.Mass() > 0.0f ? 1.0f / body.Mass() : 0.0f;
 }
 
-// The port's rotational response of a non-vehicle body: a solid sphere around its shape.
+// How readily a non-vehicle body turns; the accumulator below is in world axes, so one value stands for all three.
 float invInertiaOf(const sly::physics::Body& body)
 {
     if (!body.IsDynamic())
         return 0.0f;
-    const float radius = std::max(body.GetShape().BoundingRadius(), 0.1f);
-    return 1.0f / (0.4f * body.Mass() * radius * radius);
+    const ape::Vec3 moments = body.LocalInertia();
+    return 3.0f / (moments.x + moments.y + moments.z);
 }
 
 void setIdentity(ape::Matrix34& m)

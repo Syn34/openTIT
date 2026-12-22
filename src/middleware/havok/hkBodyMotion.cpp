@@ -57,14 +57,13 @@ void setState(Motion& motion, const MotionState& state)
 
 Motion motionOf(const sly::physics::Body& body)
 {
-    const float radius = std::max(body.GetShape().BoundingRadius(), 0.1f);
-    const float inertia = 0.4f * body.Mass() * radius * radius;
+    const ape::Vec3 inertia = body.LocalInertia();
     const auto type = body.IsStatic()      ? Motion::MotionFixed
                       : body.IsKeyframed() ? Motion::MotionKeyframed
-                                           : Motion::MotionSphereInertia;
+                                           : Motion::MotionDynamic;
     const ape::Vec3 com = body.LocalCenterOfMass();
     const Motion::Vec4 centerOfMass{com.x, com.y, com.z, 0.0f};
-    Motion motion = createRigidMotion(type, {}, {0.0f, 0.0f, 0.0f, 1.0f}, body.Mass(), {inertia, inertia, inertia, 0.0f},
+    Motion motion = createRigidMotion(type, {}, {0.0f, 0.0f, 0.0f, 1.0f}, body.Mass(), {inertia.x, inertia.y, inertia.z, 0.0f},
                                       centerOfMass, body.MaxLinearVelocity(), body.MaxAngularVelocity());
     motion.setCenterOfMassInLocal(centerOfMass);
     const ape::Matrix34& frame = body.Transform();

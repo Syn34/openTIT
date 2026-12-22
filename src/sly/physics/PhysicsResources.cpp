@@ -28,6 +28,7 @@
 
 #include "ape/file/ApeFile.h"
 #include "sly/anim/AnimHavok.h"
+#include "sly/tuning/PhysicsDebugTuning.h"
 #include "sly/anim/AnimStream.h"
 #include "sly/anim/HavokPackfile.h"
 #include "sly/physics/PhysicsWorld.h"
@@ -257,8 +258,12 @@ Shape BuildShape(const HkObjectView& shape, int depth = 0)
     const char* cls = shape.ClassName();
     if (!std::strcmp(cls, "hkpSphereShape"))
         return Shape::MakeSphere(shape.F32(0x10));
-    if (!std::strcmp(cls, "hkpBoxShape"))
-        return Shape::MakeBox(ReadVec3(shape, 0x20));
+    if (!std::strcmp(cls, "hkpBoxShape")) {
+        // The convex radius (+0x10) lies around the half extents.
+        const ape::Vec3 half = ReadVec3(shape, 0x20);
+        const float radius = shape.F32(0x10);
+        return Shape::MakeBox({ half.x + radius, half.y + radius, half.z + radius, 0.0f });
+    }
     if (!std::strcmp(cls, "hkpCapsuleShape"))
         return Shape::MakeCapsule(ReadVec3(shape, 0x20), ReadVec3(shape, 0x30), shape.F32(0x10));
     if (!std::strcmp(cls, "hkpCylinderShape"))
@@ -406,6 +411,7 @@ std::unique_ptr<PhysicsData> BuildPhysicsData(void* resource)
     if (cinfo.Valid()) {
         data->hasWorldInfo = true;
         data->gravity = ReadVec3(cinfo, 0x10);
+        data->worldBox = { ReadVec3(cinfo, 0x30), ReadVec3(cinfo, 0x40) };
     }
     const HkObjectView systems = source.ArrayData(0x0C);
     const int32_t systemCount = source.ArraySize(0x0C);
@@ -473,12 +479,11 @@ void ResourceManager::CreateWorld()
                                          hk::WeldingUtility::kDefaultTriangleSnapAngle);
     m_world = &EnsureWorld();
     m_world->SetGravity(m_gravity.y);
-    // hkpWorld::registerWithJobQueue: the query job types. NOTE: the simulation step's
-    // own job types are not registered, the port steps on the game thread.
-    if (hk::JobQueue* queue = sly::GetHavokJobQueue()) {
-        hk::query_jobs::registerCollisionQueryJobs(*queue);
-        hk::query_jobs::registerRayCastQueryJobs(*queue);
-    }
+    // A cube of Havok.Default.WorldSize; a level's own data has the box it needs.
+    const float half = 0.5f * g_havokDefaultWorldSize.Get();
+    m_world->SetBroadPhaseBox({ { -half, -half, -half, 0.0f }, { half, half, half, 0.0f } });
+    if (hk::JobQueue* queue = sly::GetHavokJobQueue())
+        havok::WorldRegisterWithJobQueue(*m_world, *queue);
 }
 
 // @func 0x00344398 ResourceManager::~ResourceManager
@@ -583,9 +588,20 @@ void ResourceManager::ExtractEdgeData(Body* body)
 
         FaceEdges edges{ mesh.triangles[face].key, 0, { kNoFace, kNoFace, kNoFace } };
         int adjacentIndex[3] = { -1, -1, -1 };
-        for (size_t other = 0; other < mesh.triangles.size(); ++other) {
-            if (other == face)
-                continue;
+        std::vector<size_t> near;
+        const float reach = std::sqrt(joinDistSq);
+        const auto [lowX, highX] = std::minmax({ corner[0].x, corner[1].x, corner[2].x });
+        const auto [lowY, highY] = std::minmax({ corner[0].y, corner[1].y, corner[2].y });
+        const auto [lowZ, highZ] = std::minmax({ corner[0].z, corner[1].z, corner[2].z });
+        mesh.ForEachNear({ { lowX - reach, lowY - reach, lowZ - reach, 0.0f },
+                           { highX + reach, highY + reach, highZ + reach, 0.0f } },
+                         [&](size_t other) {
+                             if (other != face)
+                                 near.push_back(other);
+                             return true;
+                         });
+        std::sort(near.begin(), near.end());
+        for (const size_t other : near) {
             ape::Vec3 oc[3];
             mesh.Corners(other, oc[0], oc[1], oc[2]);
             for (int e = 0; e < 3; ++e) {
@@ -647,6 +663,9 @@ bool ResourceManager::AddResource(const char* name, void* resource, uint32_t mem
         // @func 0x009DF1A8 hkpPhysicsData::createWorld
         m_gravity = data->gravity;
         CreateWorld();
+        const ape::Aabb& box = data->worldBox;
+        if (box.max.x > box.min.x && box.max.y > box.min.y && box.max.z > box.min.z)
+            m_world->SetBroadPhaseBox(box);
     }
     AddSystems(*data);
     m_data.push_back(std::move(data));
@@ -707,9 +726,8 @@ Phantom* ResourceManager::ReplaceWithPhantom(Body* body, uint32_t layer, bool aa
 }
 
 // NOTE: the console also installs the game's collision filter (a 0x110-byte
-// filter made by 0x00341E24, kept at +0x60) and a broad-phase border that
-// ignores bodies leaving the world (hkpBroadPhaseBorder, "do nothing"); the
-// PC world has its own layer table and no broad-phase border.
+// filter made by 0x00341E24, kept at +0x60); the PC world has its own layer
+// table. The border takes bodies that leave the world's box out of it.
 // @func 0x003451C0 ResourceManager::SetUpLevel
 void ResourceManager::SetUpLevel(const ape::Vec3& gravity)
 {
@@ -725,6 +743,11 @@ void ResourceManager::SetUpLevel(const ape::Vec3& gravity)
         for (uint32_t a = 0; a < 32; ++a)
             for (uint32_t b = a; b < 32; ++b)
                 m_world->EnableLayerPair(a, b, filter->isCollisionEnabled(a, b));
+    }
+
+    if (hk::BroadPhaseBorder* const border = hk::createGameBroadPhaseBorder(m_world)) {
+        m_border.set(border);
+        border->removeReference();   // the slot has its own
     }
 
     // Trigger volumes become phantoms, other bodies get their layer.

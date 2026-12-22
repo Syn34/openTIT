@@ -615,7 +615,8 @@ const AglVertexDecl* FindOrCreateVertexDecl(const AglFileVertexElement* elements
     uint32_t streamCount = 0;
     for (uint32_t i = 0; i < count; ++i) {
         AglVertexStream stream;
-        if (ConvertVertexElement(&stream, elements[i]))
+        // There are 16 attribute registers; an element past them is a damaged one.
+        if (ConvertVertexElement(&stream, elements[i]) && stream.attribute + stream.attributeOffset < 16)
             streams.push_back(stream);
         if (elements[i].stream < AglVertexDecl::kMaxStreams)
             entry->streamStrides[elements[i].stream] = elements[i].stride;

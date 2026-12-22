@@ -3,8 +3,10 @@
 #include "sly/physics/PhysicsBroadPhase.h"
 #include "sly/physics/PhysicsClosestPoints.h"
 #include "sly/physics/PhysicsConstraints.h"
+#include "sly/physics/PhysicsContacts.h"
 #include "sly/physics/PhysicsContinuous.h"
 #include "sly/physics/PhysicsIslands.h"
+#include "sly/physics/PhysicsStepJobs.h"
 #include "middleware/havok/hkBodyMotion.h"
 #include "middleware/havok/hkCollisionInput.h"
 #include "middleware/havok/hkConstraintSolverSetup.h"
@@ -13,6 +15,7 @@
 #include "middleware/havok/hkSolverInfo.h"
 #include "middleware/havok/hkWorldCinfo.h"
 #include "middleware/havok/hkWorldComponents.h"
+#include "middleware/havok/hkWorldListeners.h"
 #include "middleware/havok/hkWorldMemoryUtil.h"
 #include "middleware/havok/hkWorldQueries.h"
 #include "middleware/havok/hkEntityTargets.h"
@@ -25,8 +28,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <unordered_map>
-#include <unordered_set>
 
 namespace sly {
 namespace components {
@@ -222,7 +223,7 @@ Body* Body::Clone() const
     copy->m_linearVelocity = m_linearVelocity;
     copy->m_angularVelocity = m_angularVelocity;
     copy->m_inertiaLocal = m_inertiaLocal;
-    copy->m_inertiaIsInverse = m_inertiaIsInverse;
+    copy->m_inertiaKind = m_inertiaKind;
     copy->m_maxLinearVelocity = m_maxLinearVelocity;
     copy->m_maxAngularVelocity = m_maxAngularVelocity;
     copy->m_hasLocalCom = m_hasLocalCom;
@@ -299,6 +300,7 @@ void Body::UpdateShape(const std::function<void(Shape& shape)>& modify)
         return;
     }
     modify(m_shape);
+    m_contactShape.reset();
     BoundsChanged();
     if (m_world)
         m_world->m_continuous->ResetCollisionInformation(*this);
@@ -371,20 +373,58 @@ void Body::ApplyPointImpulse(const ape::Vec3& impulse, const ape::Vec3& point)
     if (!IsDynamic())
         return;
     ApplyLinearImpulse(impulse);
-    const float radius = std::max(m_shape.BoundingRadius(), 0.1f);
-    const float inertia = 0.4f * m_mass * radius * radius;
     const ape::Vec3 arm = VSub(point, CenterOfMass());
-    m_angularVelocity = VAdd(m_angularVelocity, Scale(Cross(arm, impulse), 1.0f / inertia));
+    m_angularVelocity = VAdd(m_angularVelocity, InverseInertiaTimes(Cross(arm, impulse)));
 }
 
 void Body::ApplyAngularImpulse(const ape::Vec3& impulse)
 {
     if (!IsDynamic())
         return;
-    const float radius = std::max(m_shape.BoundingRadius(), 0.1f);
-    const float inertia = 0.4f * m_mass * radius * radius;
-    m_angularVelocity = VAdd(m_angularVelocity, Scale(impulse, 1.0f / inertia));
+    m_angularVelocity = VAdd(m_angularVelocity, InverseInertiaTimes(impulse));
     Activate();
+}
+
+// NOTE: on the console the tensor comes with the body's description, worked out by hkpInertiaTensorComputer when
+// the level was made; the port's bodies keep none. Shapes other than balls are taken for their boxes, less what
+// their round sides leave out.
+ape::Vec3 Body::LocalInertia() const
+{
+    constexpr float kSmallestRadius = 0.1f;
+    constexpr float kSmallestShare = 0.1f;   // of the largest moment, which keeps rods and plates calm
+    if (m_inertiaKind != InertiaKind::FromShape) {
+        const ape::Vec3 diagonal = V(m_inertiaLocal.xAxis.x, m_inertiaLocal.yAxis.y, m_inertiaLocal.zAxis.z);
+        const bool isInverse = m_inertiaKind == InertiaKind::Inverse;
+        const auto momentOf = [isInverse](float value) {
+            return value <= 0.0f ? 1.0f : isInverse ? 1.0f / value : value;
+        };
+        return V(momentOf(diagonal.x), momentOf(diagonal.y), momentOf(diagonal.z));
+    }
+    if (m_shape.kind == ShapeKind::Sphere || m_shape.kind == ShapeKind::None) {
+        const float radius = std::max(m_shape.radius, kSmallestRadius);
+        const float moment = 0.4f * m_mass * radius * radius;
+        return V(moment, moment, moment);
+    }
+    const float solidity = m_shape.kind == ShapeKind::Box        ? 1.0f
+                           : m_shape.kind == ShapeKind::Cylinder ? 0.85f
+                                                                 : 0.75f;
+    const ape::Aabb box = m_shape.LocalBounds();
+    const ape::Vec3 size = VSub(box.max, box.min);
+    const float scale = solidity * m_mass / 12.0f;
+    const float x = size.x * size.x, y = size.y * size.y, z = size.z * size.z;
+    const ape::Vec3 moments = V(scale * (y + z), scale * (z + x), scale * (x + y));
+    const float least = std::max(kSmallestShare * std::max({ moments.x, moments.y, moments.z }),
+                                 0.4f * m_mass * kSmallestRadius * kSmallestRadius);
+    return V(std::max(moments.x, least), std::max(moments.y, least), std::max(moments.z, least));
+}
+
+ape::Vec3 Body::InverseInertiaTimes(const ape::Vec3& impulse) const
+{
+    if (!IsDynamic())
+        return V(0.0f, 0.0f, 0.0f);
+    const ape::Vec3 moments = LocalInertia();
+    const ape::Vec3 local = InverseRotateVector(m_transform, impulse);
+    return RotateVector(m_transform, V(local.x / moments.x, local.y / moments.y, local.z / moments.z));
 }
 
 // Velocities that stay the same are not set again, so that a body kept in place can sleep.
@@ -457,9 +497,9 @@ void World::ReenableCollisionBetween(Body* a, Body* b)
         QueueOperation([this, a, b] { ReenableCollisionBetween(a, b); });
         return;
     }
-    // Nothing persistent to rebuild: pairs are not cached between steps.
-    (void)a;
-    (void)b;
+    // The next step pairs them again, once one of them is awake.
+    if (a && b && a->IsDynamic() + b->IsDynamic() > 0 && !IsMoving(*a) && !IsMoving(*b))
+        (a->IsDynamic() ? a : b)->Activate();
 }
 
 // @func 0x0092E780 hkpWorld::activateRegion
@@ -963,6 +1003,7 @@ World::World(const hk::WorldCinfo& info)
       m_solverInfo(std::make_unique<hk::SolverInfo>(info)),
       m_dispatcher(std::make_unique<hk::CollisionDispatcher>()),
       m_broadPhase(std::make_unique<WorldBroadPhase>()),
+      m_contacts(std::make_unique<ContactManager>(*this)),
       m_gravity(info.m_gravity.y)
 {
     constexpr uint8_t kDiscreteSimulation = 1;   // hkpWorldCinfo::SimulationType
@@ -978,6 +1019,11 @@ World::World(const hk::WorldCinfo& info)
 // @func 0x0093BC10 hkpWorld::~hkpWorld (deleting)
 World::~World()
 {
+    const std::vector<hk::WorldDeletionListener*> deletionListeners = hk::worldDeletionListeners(this);
+    for (hk::WorldDeletionListener* listener : deletionListeners)
+        if (listener)
+            listener->worldDeletedCallback(this);
+    hk::forgetWorldListeners(this);
     while (!m_constraints.empty())
         RemoveConstraint(m_constraints.back());
     while (!m_phantoms.empty())
@@ -998,7 +1044,10 @@ World::~World()
 
 std::vector<std::pair<const Body*, const Body*>> World::IslandEdges() const
 {
-    std::vector<IslandEdge> edges(m_touching.begin(), m_touching.end());
+    std::vector<IslandEdge> edges;
+    for (const auto& pair : m_contacts->Pairs())
+        if (pair->isTouching)
+            edges.emplace_back(pair->BodyA(), pair->BodyB());
     for (const Constraint* constraint : m_constraints)
         edges.emplace_back(constraint->BodyA(), constraint->BodyB());
     return edges;
@@ -1023,22 +1072,17 @@ void World::Add(WorldObject* object, bool activate)
     m_broadPhase->Add(*object);
 }
 
-template <class Ended>
-void World::EndContacts(Ended ended)
+void World::EndContact(ContactPair& pair)
 {
-    std::vector<ContactPointEvent> over;
-    for (size_t i = 0; i < m_liveContacts.size();) {
-        if (ended(m_liveContacts[i])) {
-            over.push_back(m_liveContacts[i]);
-            m_liveContacts.erase(m_liveContacts.begin() + ptrdiff_t(i));
-        } else {
-            ++i;
-        }
-    }
-    for (ContactPointEvent& event : over) {
-        event.bodies[0]->FireContact(event, true);
-        event.bodies[1]->FireContact(event, true);
-    }
+    if (!pair.isTouching)
+        return;
+    pair.isTouching = false;
+    if (!pair.isReported)
+        return;
+    pair.isReported = false;
+    ContactPointEvent event = pair.firstEvent;
+    event.bodies[0]->FireContact(event, true);
+    event.bodies[1]->FireContact(event, true);
 }
 
 void World::Remove(WorldObject* object)
@@ -1047,7 +1091,13 @@ void World::Remove(WorldObject* object)
         return;
     if (Body* body = object->AsBody()) {
         WakePartners(*body);
-        EndContacts([body](const ContactPointEvent& e) { return e.bodies[0] == body || e.bodies[1] == body; });
+        while (!body->m_contactPairs.empty()) {
+            ContactPair& pair = *body->m_contactPairs.back();
+            m_contacts->Remove(pair);
+            EndContact(pair);   // (in the bin: the listeners may change the world)
+        }
+        if (!m_stepping)
+            m_contacts->EmptyBin();
         for (size_t i = m_constraints.size(); i-- > 0;)
             if (i < m_constraints.size() && m_constraints[i]->Involves(body))
                 RemoveConstraint(m_constraints[i]);
@@ -1055,9 +1105,6 @@ void World::Remove(WorldObject* object)
         m_continuous->ResetCollisionInformation(*body);
         IslandsOf(*this).RemoveEntityFromIsland(body);
         SetContactSolverHook(body, nullptr);
-        m_touching.erase(std::remove_if(m_touching.begin(), m_touching.end(),
-                                        [body](const auto& pair) { return pair.first == body || pair.second == body; }),
-                         m_touching.end());
         for (Phantom* phantom : m_phantoms)
             phantom->DropOverlap(body);
     } else {
@@ -1164,105 +1211,81 @@ bool World::PairAccepts(const WorldObject& a, const WorldObject& b) const
     return !m_pairFilter || m_pairFilter(a, b);
 }
 
-bool World::BeginContact(ContactPointEvent& event, TouchingPairs& touching, SolverContact& contact)
+bool World::ReportContact(ContactPointEvent& event, ContactPair& pair)
 {
-    Body& a = *event.bodies[0];
-    Body& b = *event.bodies[1];
-    const std::pair<const Body*, const Body*> pair(&a, &b);
-    const auto isIn = [&pair](const TouchingPairs& pairs) {
-        return std::find(pairs.begin(), pairs.end(), pair) != pairs.end();
-    };
-    const bool isKnown = isIn(touching);   // from an impact earlier in the step
-    event.firstContact = !isKnown && !isIn(m_touching);
-    if (!isKnown)
-        touching.push_back(pair);
-    a.FireContact(event);
-    b.FireContact(event);
+    event.firstContact = !pair.isTouching;
+    pair.isTouching = true;
+    event.bodies[0]->FireContact(event);
+    event.bodies[1]->FireContact(event);
+    pair.isAnswered = !event.disabled;
     if (event.disabled)
         return false;
-    if (event.firstContact)
-        m_liveContacts.push_back(event);
+    if (event.firstContact && pair.isTouching) {
+        pair.firstEvent = event;
+        pair.isReported = true;
+    }
+    return true;
+}
 
-    // The pair's solver points: the collision's one point, then whatever the
-    // bodies' solver hooks make of it.
-    contact.bodies[0] = &a;
-    contact.bodies[1] = &b;
-    contact.invMassScale[0] = event.invMassScale[0];
-    contact.invMassScale[1] = event.invMassScale[1];
-    SolverPoint point;
-    point.position = event.position;
-    point.normal = event.normal;
-    point.distance = event.distance;
-    contact.points.push_back(point);
+bool World::HasSolverHook(const Body* body) const
+{
+    return std::any_of(m_solverHooks.begin(), m_solverHooks.end(),
+                       [body](const auto& hook) { return hook.first == body; });
+}
+
+void World::RunSolverHooks(SolverContact& contact)
+{
     for (int self = 0; self < 2; ++self)
         for (auto& hook : m_solverHooks)
             if (hook.first == contact.bodies[self])
                 hook.second(*this, self, contact);
-    return true;
 }
 
-void World::ResolveContact(Body& a, Body& b, TouchingPairs& touching)
+// NOTE: the console's listeners hear of every new contact point by itself, and of all points of a pair again
+// after the time given by the body's callback delay; here they hear of the pair in every step, with the point its
+// bodies get to first.
+void World::MeetPair(ContactPair& pair, float dt)
 {
-    ape::Vec3 normal;
-    float depth = 0.0f;
-    if (!ShapesOverlap(a.m_shape, a.m_transform, b.m_shape, b.m_transform, &normal, &depth))
+    // Bodies touch when they would by the end of the step, give or take what the solver leaves between them.
+    constexpr float kTouch = 0.005f;
+    constexpr float kPart = 0.02f;
+    Body &a = *pair.BodyA(), &b = *pair.BodyB();
+    ContactPair::Approach at;
+    const bool isNear = pair.FindApproach(dt, at);
+    if (!isNear || (at.distanceAhead > kTouch && (!pair.isTouching || at.distance > kPart))) {
+        EndContact(pair);
         return;
+    }
 
     ContactPointEvent event;
-    event.bodies[0] = &a;
-    event.bodies[1] = &b;
-    event.normal = normal;
-    event.distance = -depth;
-    event.position = VSub(a.CenterOfMass(), Scale(normal, a.m_shape.BoundingRadius()));
-    event.separatingVelocity = Dot(VSub(a.m_linearVelocity, b.m_linearVelocity), normal);
-    SolverContact contact;
-    if (!BeginContact(event, touching, contact))
+    const bool isInOrder = a.uid < b.uid;   // the body that was added first comes first
+    event.bodies[0] = isInOrder ? &a : &b;
+    event.bodies[1] = isInOrder ? &b : &a;
+    event.normal = isInOrder ? at.normal : Scale(at.normal, -1.0f);
+    event.position = at.position;
+    event.distance = at.distance;
+    event.separatingVelocity = at.separatingVelocity;
+    const bool isAnswered = ReportContact(event, pair);
+    if (!isAnswered || a.m_world != this || b.m_world != this)
         return;
 
-    const float invA = a.IsDynamic() ? contact.invMassScale[0] / a.m_mass : 0.0f;
-    const float invB = b.IsDynamic() ? contact.invMassScale[1] / b.m_mass : 0.0f;
-    const float invSum = invA + invB;
-    if (invSum <= 0.0f)
-        return;
-
-    // NOTE: the port knows only one, roughly placed point per pair, which says nothing about
-    // where the bodies really press on each other; so its response does not turn them (their
-    // inverse inertia is left at zero).
-    namespace sc = hk::simple_constraint;
-    const auto toHk = [](const ape::Vec3& v) { return hk::Vector4{v.x, v.y, v.z, 0.0f}; };
-    const auto toApe = [](const hk::Vector4& v) { return V(v.x, v.y, v.z); };
-    sc::BodyInput inputA{}, inputB{};
-    inputA.invMasses.w = invA;
-    inputB.invMasses.w = invB;
-    for (const SolverPoint& p : contact.points) {
-        // Push the dynamic side(s) apart in proportion to their inverse masses.
-        const float pointDepth = std::max(-p.distance, 0.0f);
-        a.m_transform.translation = VAdd(a.m_transform.translation, Scale(p.normal, pointDepth * invA / invSum));
-        b.m_transform.translation = VSub(b.m_transform.translation, Scale(p.normal, pointDepth * invB / invSum));
-
-        sc::CollideParams params;
-        params.restitution = event.restitution >= 0.0f ? event.restitution : std::max(a.m_restitution, b.m_restitution);
-        params.friction = event.friction >= 0.0f
-                              ? event.friction
-                              : std::sqrt(std::max(a.m_friction, 0.0f) * std::max(b.m_friction, 0.0f));
-        sc::Info info;
-        sc::initInfo(inputA, inputB, sc::contactFrame(toHk(p.normal)), info);
-        sc::BodyVelocity velocityA{toHk(a.m_linearVelocity), toHk(a.m_angularVelocity)};
-        sc::BodyVelocity velocityB{toHk(b.m_linearVelocity), toHk(b.m_angularVelocity)};
-        if (sc::collide(info, params, velocityA, velocityB) == 0.0f)
-            continue;   // already separating
-        a.m_linearVelocity = toApe(velocityA.linear);
-        b.m_linearVelocity = toApe(velocityB.linear);
+    pair.SetMaterial(event.friction, event.restitution);
+    pair.invMassScale[0] = event.invMassScale[isInOrder ? 0 : 1];
+    pair.invMassScale[1] = event.invMassScale[isInOrder ? 1 : 0];
+    if (HasSolverHook(&a) || HasSolverHook(&b)) {
+        SolverContact contact;
+        pair.WriteTo(contact);
+        contact.invMassScale[0] = pair.invMassScale[0];
+        contact.invMassScale[1] = pair.invMassScale[1];
+        RunSolverHooks(contact);
+        pair.TakeOver(contact);
     }
-    // A sleeping body wakes when something runs into it. One on a moving keyframed body stays awake; a push that
-    // only holds a body where it is does not keep it from coming to rest.
+
+    // A sleeping body wakes when something runs into it. One on a moving keyframed body stays awake.
     for (Body* body : {&a, &b}) {
         const Body& other = body == &a ? b : a;
-        if (!body->IsDynamic())
-            continue;
-        if (!body->m_active || (other.IsKeyframed() && IsMoving(other)))
+        if (body->IsDynamic() && (!body->m_active || (other.IsKeyframed() && IsMoving(other))))
             body->Activate();
-        body->BoundsChanged();
     }
 }
 
@@ -1285,18 +1308,8 @@ void World::ApplyActions(float dt)
 }
 
 // The bodies a constraint joins take part whether they are awake or not, as an island does.
-void World::StepConstrainedBodies(const hk::StepInfo& stepInfo, std::vector<Body*>& moved)
+void World::AddSolverGroups(StepJobs& jobs, std::vector<Body*>& grouped)
 {
-    std::vector<hk::solver::SolverConstraint> toSolve;
-    std::unordered_map<const Body*, int> slots;
-    const auto slotOf = [&](Body* body) {
-        if (!body)
-            return hk::solver::SolverConstraint::kFixedBody;
-        const auto [it, isNew] = slots.try_emplace(body, int(moved.size()));
-        if (isNew)
-            moved.push_back(body);
-        return it->second;
-    };
     const auto isAwake = [](const Body* body) { return body && body->IsDynamic() && body->m_active; };
     // Every awake body wakes the ones it is linked to, along the whole chain.
     for (bool wokeOne = true; wokeOne;) {
@@ -1310,40 +1323,104 @@ void World::StepConstrainedBodies(const hk::StepInfo& stepInfo, std::vector<Body
                 }
         }
     }
-    for (Constraint* constraint : m_constraints) {
-        if (!isAwake(constraint->BodyA()) && !isAwake(constraint->BodyB()))
+
+    // What takes part. The contacts come last: that two bodies stay apart matters more than that a link holds
+    // exactly. A body that is only near a sleeping one leaves it alone.
+    std::vector<Constraint*> constraints;
+    if (m_constraintMethod == ConstraintMethod::Iterative)
+        for (Constraint* constraint : m_constraints)
+            if (isAwake(constraint->BodyA()) || isAwake(constraint->BodyB()))
+                constraints.push_back(constraint);
+    std::vector<ContactPair*> contacts;
+    for (const auto& pair : m_contacts->Pairs()) {
+        Body *const a = pair->BodyA(), *const b = pair->BodyB();
+        if (!pair->isAnswered || pair->NumPoints() == 0 || (!isAwake(a) && !isAwake(b)))
             continue;
-        hk::solver::SolverConstraint& entry = toSolve.emplace_back();
-        entry.bodyA = slotOf(constraint->BodyA());
-        entry.bodyB = slotOf(constraint->BodyB());
+        if ((a->IsDynamic() && !a->m_active) || (b->IsDynamic() && !b->m_active))
+            continue;
+        contacts.push_back(pair.get());
+    }
+
+    // Bodies that are to be solved together.
+    const auto number = [&grouped](Body* body) {
+        if (body && body->IsDynamic() && body->m_solverSlot < 0) {
+            body->m_solverSlot = int(grouped.size());
+            grouped.push_back(body);
+        }
+    };
+    for (Constraint* constraint : constraints) {
+        number(constraint->BodyA());
+        number(constraint->BodyB());
+    }
+    for (ContactPair* pair : contacts) {
+        number(pair->BodyA());
+        number(pair->BodyB());
+    }
+    IslandUnionFind together{int(grouped.size())};
+    const auto join = [&together](const Body* a, const Body* b) {
+        if (a && b && a->IsDynamic() && b->IsDynamic())
+            together.Union(a->m_solverSlot, b->m_solverSlot);
+    };
+    for (const Constraint* constraint : constraints)
+        join(constraint->BodyA(), constraint->BodyB());
+    for (const ContactPair* pair : contacts)
+        join(pair->BodyA(), pair->BodyB());
+
+    std::vector<StepJobs::Group> groups;
+    std::vector<int> groupOf(grouped.size(), -1);   // by the number of the group's first body
+    std::vector<int> slotInGroup(grouped.size(), 0);
+    for (size_t i = 0; i < grouped.size(); ++i) {
+        int& group = groupOf[size_t(together.Find(int(i)))];
+        if (group < 0) {
+            group = int(groups.size());
+            groups.emplace_back();
+        }
+        slotInGroup[i] = int(groups[size_t(group)].bodies.size());
+        groups[size_t(group)].bodies.push_back(grouped[i]);
+    }
+    const auto groupFor = [&](const Body* a, const Body* b) -> StepJobs::Group& {
+        const Body* const pushed = a && a->IsDynamic() ? a : b;
+        return groups[size_t(groupOf[size_t(together.Find(pushed->m_solverSlot))])];
+    };
+    const auto slotIn = [&](StepJobs::Group& group, Body* body) {
+        if (!body)
+            return hk::solver::SolverConstraint::kFixedBody;
+        if (body->IsDynamic())
+            return slotInGroup[size_t(body->m_solverSlot)];
+        auto at = std::find(group.others.begin(), group.others.end(), body);
+        if (at == group.others.end())
+            at = group.others.insert(at, body);
+        return int(group.bodies.size() + size_t(at - group.others.begin()));
+    };
+    for (Constraint* constraint : constraints) {
+        StepJobs::Group& group = groupFor(constraint->BodyA(), constraint->BodyB());
+        hk::solver::SolverConstraint& entry = group.constraints.emplace_back();
+        entry.bodyA = slotIn(group, constraint->BodyA());
+        entry.bodyB = slotIn(group, constraint->BodyB());
         entry.instance = constraint;
         entry.build = [constraint](const hk::solver::SchemaBuildInfo& info, hk::solver::SchemaStream& stream) {
             constraint->AddRows(info, stream);
         };
     }
-    if (toSolve.empty())
-        return;
-
-    std::vector<hk::Motion> motions;
-    motions.reserve(moved.size());
-    std::vector<hk::Motion*> pointers;
-    for (const Body* body : moved)
-        pointers.push_back(&motions.emplace_back(hk::motionOf(*body)));
-    hk::solver::solveAndStep(*m_solverInfo, stepInfo, toSolve, pointers.data(), int(pointers.size()));
-    for (std::size_t i = 0; i < moved.size(); ++i) {
-        if (moved[i]->IsStatic())
-            continue;
-        m_continuous->RecordWay(*moved[i], motions[i]);
-        hk::copyPoseTo(motions[i], *moved[i]);
-        hk::copyVelocitiesTo(motions[i], *moved[i]);
+    for (ContactPair* pair : contacts) {
+        Body *const a = pair->BodyA(), *const b = pair->BodyB();
+        StepJobs::Group& group = groupFor(a, b);
+        group.contacts.push_back(pair);
+        hk::solver::SolverConstraint& entry = group.constraints.emplace_back(pair->MakeSolverConstraint());
+        entry.bodyA = slotIn(group, a->IsStatic() ? nullptr : a);
+        entry.bodyB = slotIn(group, b->IsStatic() ? nullptr : b);
     }
+    for (StepJobs::Group& group : groups)
+        jobs.AddGroup(std::move(group), [this](Body& body, const hk::Motion& motion) {
+            m_continuous->RecordWay(body, motion);
+            hk::copyPoseTo(motion, body);
+            hk::copyVelocitiesTo(motion, body);
+        });
 }
 
 // The actions first (what they queue runs before anything moves), then the bodies: those under constraints
 // together with them, every other awake one on its own.
-// NOTE: the console solves island by island and takes the contacts of the previous step along; here all
-// constraints are solved in one go and the contacts are answered after the move. Its post-integrate callbacks
-// have no listeners in the game.
+// NOTE: the console's post-integrate callbacks have no listeners in the game.
 // @func 0x00945AD0 hkpSimulation::integrate
 void World::Integrate(float dt)
 {
@@ -1354,99 +1431,196 @@ void World::Integrate(float dt)
         m_stepping = true;
     }
 
-    // Integration touches only the body itself, so with a level's physics job queue the
-    // bodies are integrated in parallel chunks (the console runs its integrate jobs on
-    // the SPUs the same way); contacts and callbacks below stay on this thread.
     // (Times count from the start of the step.)
     const hk::StepInfo stepInfo{0.0f, dt, dt, 1.0f / dt};
+    for (Body* body : m_bodies)
+        body->m_stepStart = body->m_transform;
     m_continuous->BeginStep(stepInfo);
     m_solverInfo->setStep(stepInfo, {0.0f, m_gravity, 0.0f, 0.0f});
     const hk::Vector4 gravityStep = m_solverInfo->gravityStep;
-    std::vector<Body*> constrained;
-    if (m_constraintMethod == ConstraintMethod::Iterative && !m_constraints.empty())
-        StepConstrainedBodies(stepInfo, constrained);
-    const std::unordered_set<const Body*> isConstrained(constrained.begin(), constrained.end());
-    auto integrate = [&](Body* body) {
-        if (body->IsStatic() || !body->m_active)
-            return;
-        if (isConstrained.count(body))
-            return;   // moved with its constraints
-        hk::Motion motion = hk::motionOf(*body);
-        hk::Motion* const motions[1] = {&motion};
-        hk::RigidMotionUtil::applyForcesAndStep(*m_solverInfo, stepInfo, gravityStep, motions, 1);
-        m_continuous->RecordWay(*body, motion);
-        hk::copyPoseTo(motion, *body);
-        hk::copyVelocitiesTo(motion, *body);
-    };
-    constexpr size_t kMinBodiesPerJob = 32;
-    sly::PhysicsJobQueue* jobs = sly::GetPhysicsJobQueue();
-    if (jobs && jobs->WorkerCount() > 1 && m_bodies.size() >= 2 * kMinBodiesPerJob) {
-        const size_t chunks = std::min<size_t>(size_t(jobs->WorkerCount()), m_bodies.size() / kMinBodiesPerJob);
-        const size_t perChunk = (m_bodies.size() + chunks - 1) / chunks;
-        for (size_t first = 0; first < m_bodies.size(); first += perChunk) {
-            const size_t last = std::min(first + perChunk, m_bodies.size());
-            jobs->Push([this, &integrate, first, last] {
-                for (size_t i = first; i < last; ++i)
-                    integrate(m_bodies[i]);
-            });
+
+    StepJobs jobs(*m_solverInfo, stepInfo);
+    std::vector<Body*> grouped;
+    AddSolverGroups(jobs, grouped);
+    std::vector<Body*> alone;
+    for (Body* body : m_bodies)
+        if (!body->IsStatic() && body->m_active && body->m_solverSlot < 0)
+            alone.push_back(body);
+    constexpr int kBodiesPerJob = 32;
+    jobs.AddRange(int(alone.size()), kBodiesPerJob, [&](int first, int last) {
+        for (int i = first; i < last; ++i) {
+            Body* const body = alone[size_t(i)];
+            hk::Motion motion = hk::motionOf(*body);
+            hk::Motion* const motions[1] = {&motion};
+            hk::RigidMotionUtil::applyForcesAndStep(*m_solverInfo, stepInfo, gravityStep, motions, 1);
+            m_continuous->RecordWay(*body, motion);
+            hk::copyPoseTo(motion, *body);
+            hk::copyVelocitiesTo(motion, *body);
         }
-        jobs->WaitIdle();
-    } else {
-        for (Body* body : m_bodies)
-            integrate(body);
-    }
+    });
+    jobs.Run();
+    for (Body* body : grouped)
+        body->m_solverSlot = -1;
 }
 
-// `touching` has the pairs that met during the step already.
-// NOTE: the console's collision agents go island by island. Its check for torn constraints and its world
-// listeners, which the game has none of, are left out.
+// NOTE: the console's collision agents go island by island, and look at the pairs at the end of the step, for the
+// next one; done at its start this takes in what the game did in between. Its check for torn constraints and its
+// world listeners, which the game has none of, are left out.
 // @func 0x00945718 hkpSimulation::collide
 // @func 0x00946460 hkpSimulation::collideInternal (NOTE: name from its place in the interface)
-void World::Collide(const std::vector<Body*>& bodies, TouchingPairs& touching)
+void World::Collide(float dt)
 {
-    // Contacts: every dynamic body against every other body it may touch. Being pushed can bring a body
-    // near further ones, which then come up later in the walk.
-    for (Body* a : bodies) {
-        if (a->m_shape.kind == ShapeKind::None)
-            continue;
-        uint64_t last = m_broadPhase->OrderOf(*a);
-        while (WorldObject* const near = a->m_world == this ? m_broadPhase->NextPartner(*a, last) : nullptr) {
-            Body* const b = near->AsBody();
-            if (!b || b->m_shape.kind == ShapeKind::None || (!a->IsDynamic() && !b->IsDynamic()))
-                continue;
-            if (!IsMoving(*a) && !IsMoving(*b))
-                continue;
-            if (!PairAccepts(*a, *b))
-                continue;
-            if (!ape::AabbOverlaps(a->WorldBounds(), b->WorldBounds()))
-                continue;
-            ResolveContact(*a, *b, touching);
-        }
-    }
-    // Bodies that sleep on each other still touch.
-    for (const auto& pair : m_touching)
-        if (pair.first->m_world == this && pair.second->m_world == this && !IsMoving(*pair.first)
-            && !IsMoving(*pair.second) && std::find(touching.begin(), touching.end(), pair) == touching.end())
-            touching.push_back(pair);
-    // Pairs whose bodies left the world during the callbacks are dropped.
-    touching.erase(std::remove_if(touching.begin(), touching.end(),
-                                  [this](const auto& pair) {
-                                      return pair.first->m_world != this || pair.second->m_world != this;
-                                  }),
-                   touching.end());
-    m_touching = std::move(touching);
-    EndContacts([this](const ContactPointEvent& e) {
-        const std::pair<const Body*, const Body*> pair(e.bodies[0], e.bodies[1]);
-        return std::find(m_touching.begin(), m_touching.end(), pair) == m_touching.end();
-    });
+    // Referenced copies: listeners may take bodies out of the world.
+    const std::vector<Body*> bodies = m_bodies;
+    for (Body* body : bodies)
+        body->AddReference();
+    const uint32_t update = ++m_contacts->updateCount;
+    std::vector<ContactPair*> pairs;
+    for (Body* body : bodies)
+        FindPairs(*body, false, pairs);
+    UpdatePairs(pairs, dt);
+    // Pairs of bodies that rest stay as they are; others were near enough to be looked at, or are over.
+    std::vector<ContactPair*> over;
+    for (const auto& pair : m_contacts->Pairs())
+        if (pair->lastUpdate != update && (IsMoving(*pair->BodyA()) || IsMoving(*pair->BodyB())))
+            over.push_back(pair.get());
+    DropPairs(over);
+    m_contacts->EmptyBin();
+    for (Body* body : bodies)
+        body->RemoveReference();
 }
 
-void World::UpdateMovedBounds()
+void World::FindPairs(Body& a, bool allPartners, std::vector<ContactPair*>& pairs)
 {
-    std::vector<WorldObject*> moved;
-    std::vector<ape::Aabb> boxes;
-    m_continuous->SweptBounds(moved, boxes);
-    m_broadPhase->Update(moved, boxes);
+    if (a.m_shape.kind == ShapeKind::None || a.m_world != this)
+        return;
+    const float tolerance = m_cinfo->m_collisionTolerance;
+    ape::Aabb box = a.WorldBounds();
+    box.min = VSub(box.min, V(tolerance, tolerance, tolerance));
+    box.max = VAdd(box.max, V(tolerance, tolerance, tolerance));
+    uint64_t last = allPartners ? 0 : m_broadPhase->OrderOf(a);
+    while (WorldObject* const near = m_broadPhase->NextPartner(a, last)) {
+        Body* const b = near->AsBody();
+        if (!b || b->m_shape.kind == ShapeKind::None || (!a.IsDynamic() && !b->IsDynamic()))
+            continue;
+        if (!allPartners && !IsMoving(a) && !IsMoving(*b))
+            continue;
+        if (!ape::AabbOverlaps(box, b->WorldBounds()) || !PairAccepts(a, *b))
+            continue;
+        ContactPair& pair = m_contacts->FindOrMake(a, *b);
+        if (pair.lastUpdate == m_contacts->updateCount)
+            continue;   // found from the other side
+        pair.lastUpdate = m_contacts->updateCount;
+        pairs.push_back(&pair);
+    }
+}
+
+// The points of different pairs have nothing in common, so that part is spread over the threads; the listeners
+// then hear of them one after the other.
+// @func 0x0095C250 hkpMultiThreadedSimulation agent job (NOTE: name from its timer, "TtNarrowPhase")
+void World::UpdatePairs(const std::vector<ContactPair*>& pairs, float dt)
+{
+    for (const ContactPair* pair : pairs) {   // made when first asked for
+        pair->BodyA()->ContactShape();
+        pair->BodyB()->ContactShape();
+    }
+    constexpr int kPairsPerJob = 16;
+    StepJobs jobs;
+    jobs.AddRange(int(pairs.size()), kPairsPerJob, [&](int first, int last) {
+        for (int i = first; i < last; ++i)
+            m_contacts->Update(*pairs[size_t(i)]);
+    });
+    jobs.Run();
+    for (ContactPair* pair : pairs)
+        if (!pair->isOver)
+            MeetPair(*pair, dt);
+}
+
+void World::DropPairs(const std::vector<ContactPair*>& pairs)
+{
+    for (ContactPair* pair : pairs) {
+        if (pair->isOver)
+            continue;   // a listener took one of its bodies away
+        m_continuous->RemoveEventsOfPair(*pair->BodyA(), *pair->BodyB());
+        m_contacts->Remove(*pair);
+        EndContact(*pair);
+    }
+}
+
+// @func 0x00962480 hkpWorldAgentUtil::removeAgentAndItsToiEvents
+void World::DropCollisionBetween(Body* a, Body* b)
+{
+    ContactPair* const pair = a && b && a->m_world == this && b->m_world == this ? m_contacts->Find(*a, *b) : nullptr;
+    if (!pair)
+        return;
+    for (const Body* body : {a, b})
+        if (body->m_island)
+            IslandsOf(*this).RequestSplitCheck(body->m_island);
+    DropPairs({pair});
+    if (!m_stepping)
+        m_contacts->EmptyBin();
+}
+
+void World::RefilterContacts(Body* body)
+{
+    std::vector<std::pair<Body*, Body*>> refused;
+    const auto check = [&](const ContactPair& pair) {
+        if (!PairAccepts(*pair.BodyA(), *pair.BodyB()))
+            refused.emplace_back(pair.BodyA(), pair.BodyB());
+    };
+    if (body) {
+        for (const ContactPair* pair : body->m_contactPairs)
+            check(*pair);
+    } else {
+        for (const auto& pair : m_contacts->Pairs())
+            check(*pair);
+    }
+    for (const auto& [a, b] : refused)
+        DropCollisionBetween(a, b);
+}
+
+// @func 0x009482D0 hkpSimulation::collideEntitiesDiscrete
+void World::CollideEntities(const std::vector<Body*>& bodies)
+{
+    for (Body* body : bodies)
+        if (body->m_world == this)
+            body->BoundsChanged();
+    const uint32_t update = ++m_contacts->updateCount;
+    std::vector<ContactPair*> pairs, over;
+    for (Body* body : bodies)
+        FindPairs(*body, true, pairs);
+    UpdatePairs(pairs, m_lastDeltaTime);
+    for (const Body* body : bodies)
+        for (ContactPair* pair : body->m_contactPairs)
+            if (pair->lastUpdate != update && std::find(over.begin(), over.end(), pair) == over.end())
+                over.push_back(pair);
+    DropPairs(over);
+    if (!m_stepping)
+        m_contacts->EmptyBin();
+}
+
+// NOTE: the console takes a body back along its last stretch, which may begin at an impact.
+// @func 0x00947510 hkpSimulation::reintegrateAndRecollideEntities
+void World::ReintegrateAndRecollide(const std::vector<Body*>& bodies, uint32_t stages)
+{
+    if (stages & kReintegrate) {
+        const float dt = m_lastDeltaTime;
+        const hk::StepInfo stepInfo{0.0f, dt, dt, 1.0f / dt};
+        for (Body* body : bodies) {
+            if (body->m_world != this || body->IsStatic())
+                continue;
+            body->m_transform = body->m_stepStart;
+            hk::Motion motion = hk::motionOf(*body);
+            hk::Motion* const motions[1] = {&motion};
+            hk::RigidMotionUtil::step(stepInfo, motions, 1);
+            hk::copyPoseTo(motion, *body);
+        }
+    }
+    if (stages & kBroadPhase)
+        for (Body* body : bodies)
+            body->BoundsChanged();
+    if (stages & kNarrowPhase)
+        CollideEntities(bodies);
 }
 
 // The step with worker threads: this thread takes part in the jobs and finishes the step
@@ -1461,7 +1635,9 @@ void World::Step(float dt)
         hk::WorldMemoryUtil::watchSolverMemory(*this, *m_memoryWatchDog);
     }
     m_stepping = true;
+    m_lastDeltaTime = dt;
 
+    Collide(dt);
     Integrate(dt);
 
     // Constraints pull their pivots together before the contacts push.
@@ -1469,18 +1645,11 @@ void World::Step(float dt)
         for (Constraint* constraint : m_constraints)
             constraint->Solve(dt);
 
-    // Referenced copies: listeners may take bodies out of the world.
-    const std::vector<Body*> bodies = m_bodies;
-    for (Body* body : bodies)
-        body->AddReference();
     m_broadPhase->Optimize(dt);
-    UpdateMovedBounds();
-    TouchingPairs touching;
-    m_continuous->AdvanceTime(touching);
+    m_continuous->Collide();
+    m_continuous->AdvanceTime();
     m_continuous->EndStep();
-    Collide(bodies, touching);
-    for (Body* body : bodies)
-        body->RemoveReference();
+    m_contacts->EmptyBin();
 
     UpdateSleeping(dt);
 
@@ -1500,6 +1669,10 @@ void World::Step(float dt)
     m_stepping = false;
     if (m_criticalLock == 0)
         ExecutePendingOperations();
+    const std::vector<hk::WorldPostSimulationListener*> listeners = hk::worldPostSimulationListeners(this);
+    for (hk::WorldPostSimulationListener* listener : listeners)
+        if (listener)
+            listener->postSimulationCallback(this);
 }
 
 // Sleeping, island by island (hkpSimulationIsland): each body tracks how long it
@@ -1632,18 +1805,25 @@ int World::ContactsOf(const Body& body, std::vector<BodyContact>& out) const
             continue;
         if (!PairAccepts(body, *other))
             continue;
-        if (!ape::AabbOverlaps(bounds, other->WorldBounds()))
-            continue;
-        ape::Vec3 normal;
-        float depth = 0.0f;
-        // ShapesOverlap's normal points from its second shape to its first.
-        if (!ShapesOverlap(body.m_shape, body.m_transform, other->m_shape, other->m_transform, &normal, &depth))
-            continue;
         BodyContact contact;
-        contact.normal = normal;
-        contact.depth = depth;
-        contact.position = VSub(body.CenterOfMass(), Scale(normal, body.m_shape.BoundingRadius()));
         contact.other = other;
+        // ShapesOverlap's normal points from its second shape to its first.
+        if (ape::AabbOverlaps(bounds, other->WorldBounds())
+            && ShapesOverlap(body.m_shape, body.m_transform, other->m_shape, other->m_transform, &contact.normal,
+                             &contact.depth)) {
+            contact.position = VSub(body.CenterOfMass(), Scale(contact.normal, body.m_shape.BoundingRadius()));
+            out.push_back(contact);
+            ++count;
+            continue;
+        }
+        constexpr float kResting = 0.02f;
+        const ContactPair* const pair = m_contacts->Find(body, *other);
+        ClosestPoint point;
+        if (!pair || !pair->isTouching
+            || !FindClosestPoint(body.m_shape, body.m_transform, other->m_shape, other->m_transform, kResting, point))
+            continue;
+        contact.normal = point.normal;
+        contact.position = point.position;
         out.push_back(contact);
         ++count;
     }
@@ -2022,6 +2202,12 @@ uint32_t CollisionLayerFromName(uint32_t nameHash)
 }
 
 World* CurrentWorld() { return g_world; }
+
+void World::SetBroadPhaseBox(const ape::Aabb& box)
+{
+    m_cinfo->m_broadPhaseWorldAabbMin = {box.min.x, box.min.y, box.min.z, 0.0f};
+    m_cinfo->m_broadPhaseWorldAabbMax = {box.max.x, box.max.y, box.max.z, 0.0f};
+}
 
 World& EnsureWorld()
 {

@@ -93,7 +93,8 @@ void QueueEndOfFrameRelease(class AglOcclusionQuery* query);
 void ResetEndOfFrameReleases();
 // Frame the render thread is drawing (materials update animations once per frame).
 uint32_t GetRenderFrame();
-// Frame the main thread is building (0x010DDA78).
+// Counts the views rendered (0x010DDA78): AglRenderTarget::BeginRender and EndRender both
+// advance it, so what is done once per view compares against it.
 uint32_t GetFrame();
 void AdvanceFrame();
 

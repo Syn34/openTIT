@@ -4,6 +4,7 @@
 // binary's strings do not give them.
 #pragma once
 #include <cstdint>
+#include <vector>
 
 namespace hk {
 
@@ -45,6 +46,12 @@ struct SpuMonitorBuffer {
     void freeStorage();
 };
 
+// The samples one processor recorded, as the profiler takes them (hkTimerData).
+struct TimerData {
+    const char* streamBegin = nullptr;
+    const char* streamEnd = nullptr;
+};
+
 // The part of hkSpuJobThreadPool that owns the per-SPU timer buffers.
 struct SpuJobThreadPoolTimers {
     static constexpr int kMaxSpus = 6;
@@ -52,6 +59,8 @@ struct SpuJobThreadPoolTimers {
 
     // hkJobThreadPool::clearTimerData: resets every SPU's buffer.
     void clearTimerData();
+    // hkJobThreadPool::appendTimerData: adds every SPU's recorded samples to `timers`.
+    void appendTimerData(std::vector<TimerData>& timers) const;
 };
 
 // The SPURS instance the SPU helpers run on (set once by hkSpuUtil's constructor and

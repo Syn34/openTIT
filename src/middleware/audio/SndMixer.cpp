@@ -528,8 +528,9 @@ uint32_t* SourceStates(PoolVoice& voice, const SamplerLayout& layout) {
 
 void StartSampler(PoolVoice& voice, VoiceDsp& dsp, const SamplerLayout& layout) {
     const SourceRegion region = RegionOf(layout, dsp.params);
-    const uint32_t channels = !layout.mp3 ? 1
-        : reinterpret_cast<const valloc::Mp3VoiceParams*>(dsp.params)->format_20 == 2 ? 2 : 1;
+    // The surround sampler's format word is taken as its channel count (up to 5.1).
+    const uint32_t format = layout.mp3 ? reinterpret_cast<const valloc::Mp3VoiceParams*>(dsp.params)->format_20 : 1;
+    const uint32_t channels = format == 2 ? 2 : layout.mp3 && layout.output == 0 ? std::clamp(format, 1u, 6u) : 1;
     dsp.source = std::make_unique<VoiceSource>(region, channels);
     dsp.envelope.Start();
     dsp.envelopeLevel = 0.0f;
@@ -543,8 +544,9 @@ bool RenderSampler(PoolVoice& voice, VoiceDsp& dsp, const SamplerLayout& layout,
     const auto& out = *reinterpret_cast<const valloc::VoiceOutputParams*>(dsp.params + layout.output);
     const uint32_t channels = dsp.source->Channels();
 
-    float samples[2][kMaxFrames];
-    float* outputs[2] = {samples[0], samples[1]};
+    float samples[kMaxMp3Channels][kMaxFrames];
+    float* outputs[kMaxMp3Channels];
+    for (uint32_t c = 0; c < kMaxMp3Channels; ++c) outputs[c] = samples[c];
     const float pitch = *reinterpret_cast<const float*>(dsp.params + layout.pitch);
     const bool more = dsp.source->Read(outputs, block.frames, std::clamp(std::fabs(pitch), 0.0f, 16.0f));
 
@@ -583,17 +585,24 @@ bool RenderSampler(PoolVoice& voice, VoiceDsp& dsp, const SamplerLayout& layout,
             samples[0][i] = frames[i * 2];
             samples[1][i] = frames[i * 2 + 1];
         }
-    } else {
+    } else if (channels == 1) {
         for (Biquad& filter : dsp.filters) filter.Process(samples[0], block.frames, 1);
-    }
+    }   // surround: the submix voice filters
 
     if (layout.output == 0) {
         // Surround sampler: its channels go straight into the submix voice's bus.
-        // NOTE: only the front pair is produced (see SndSampleSource.h on MP3 channels).
-        if (PoolVoice* target = Target(voice, 1))
-            for (uint32_t i = 0; i < block.frames; ++i)
-                for (uint32_t c = 0; c < channels; ++c)
-                    target->inputBus[i * InputChannels(*target) + c + (channels == 2 ? 1 : 0)] += samples[c][i];
+        // Channel order of the data: front left, front right, centre, LFE, surround left and
+        // right (the library's own speaker table for 5.1 streams); that of the bus is the 5.1
+        // map's, see RenderSubmix. A lone channel is the centre.
+        static constexpr uint32_t kBusOf[6] = {1, 4, 0, 5, 2, 3};
+        if (PoolVoice* target = Target(voice, 1)) {
+            const uint32_t width = InputChannels(*target);
+            for (uint32_t c = 0; c < channels; ++c) {
+                const uint32_t slot = channels == 1 ? 0 : kBusOf[c];
+                if (slot >= width) continue;
+                for (uint32_t i = 0; i < block.frames; ++i) target->inputBus[i * width + slot] += samples[c][i];
+            }
+        }
     } else {
         // NOTE: the output stage names of VoiceOutputParams start one word off: tapCount_6C
         // and what follows is the mixer setup, ranges_78 the pan taps, distortionMode_5C..

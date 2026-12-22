@@ -11,8 +11,7 @@ class Body;
 
 namespace hk {
 
-// The motion of `body` at the end of its last step. Dynamic bodies turn like the solid sphere
-// their impulses take them for (see Body::ApplyPointImpulse).
+// The motion of `body` at the end of its last step (its inertia: Body::LocalInertia).
 Motion motionOf(const sly::physics::Body& body);
 // Puts the body where the motion's last step took it. A body that did not turn keeps its axes
 // exactly as they were.

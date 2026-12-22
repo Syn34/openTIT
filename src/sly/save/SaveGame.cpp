@@ -549,7 +549,7 @@ fs::path CloudFile()
 // and the Vita's little-endian one around every transfer (one swap per
 // field, 0x000AF8E4). The PC block is stored in host order and the cloud
 // file is written and read by the same build, so there is nothing to swap.
-// TODO(0x000AF8E4 ConvertCloudByteOrder)
+// ConvertCloudByteOrder (0x000AF8E4) is not needed on the PC, see docs/not_needed_on_pc.tsv.
 void ConvertCloudByteOrder(void* /*block*/)
 {
 }

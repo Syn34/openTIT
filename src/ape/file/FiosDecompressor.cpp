@@ -223,7 +223,7 @@ void InflateQueue::Shutdown()
     m_maxEntries = 0;
 }
 
-// TODO(0x0060DDF0 edgeZlibCreateInflateTask)
+// edgeZlibCreateInflateTask (0x0060DDF0) is not needed on the PC, see docs/not_needed_on_pc.tsv.
 uint32_t InflateQueue::CreateTask()
 {
     return 0;

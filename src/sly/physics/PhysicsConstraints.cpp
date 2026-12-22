@@ -49,11 +49,11 @@ ape::Vec3 Normalized(const ape::Vec3& v)
     return len > 1e-12f ? Scaled(v, 1.0f / len) : ape::Vec3{1.0f, 0.0f, 0.0f, 0.0f};
 }
 
-// Solid-sphere inertia, as Body::ApplyAngularImpulse uses it.
-float SphereInertia(const Body* body)
+// The mean of the body's moments of inertia.
+float MeanInertia(const Body* body)
 {
-    const float radius = std::max(body->GetShape().BoundingRadius(), 0.1f);
-    return 0.4f * body->Mass() * radius * radius;
+    const ape::Vec3 moments = body->LocalInertia();
+    return (moments.x + moments.y + moments.z) / 3.0f;
 }
 
 // How much an angular impulse turns the body (0 for bodies that do not give).
@@ -61,7 +61,7 @@ float InverseInertia(const Body* body)
 {
     if (!body || !body->IsDynamic())
         return 0.0f;
-    const float inertia = SphereInertia(body);
+    const float inertia = MeanInertia(body);
     return inertia > 0.0f ? 1.0f / inertia : 0.0f;
 }
 
@@ -183,13 +183,8 @@ float MomentOfInertiaAbout(const Body* body, const ape::Vec3& worldAxis)
     if (!body)
         return 0.0f;
     const ape::Vec3 axis = InverseRotateVector(body->Transform(), Normalized(worldAxis));
-    bool isInverse = false;
-    const ape::Matrix34& tensor = body->InertiaLocal(isInverse);
-    const ape::Vec3 t = {Dot3(tensor.xAxis, axis), Dot3(tensor.yAxis, axis), Dot3(tensor.zAxis, axis), 0.0f};
-    const float projected = Dot3(axis, t);
-    if (projected <= 0.0f)
-        return SphereInertia(body);
-    return isInverse ? 1.0f / projected : projected;
+    const ape::Vec3 moments = body->LocalInertia();
+    return axis.x * axis.x * moments.x + axis.y * axis.y * moments.y + axis.z * axis.z * moments.z;
 }
 
 LimitedHingeConstraint::LimitedHingeConstraint(Body* a, Body* b, const ape::Vec3& pivotWorld,

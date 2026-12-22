@@ -47,30 +47,6 @@ const char* const kVariableNames[kVar_Count] = { "op", "path", "kib" };
 // Serial numbers of operations, shared by every scheduler.
 std::atomic<uint32_t> s_nextOpId{0};
 
-// The default media: game paths as the platform layer maps them.
-class PlatformMedia : public Media {
-public:
-    PlatformMedia() : Media("platform") {}
-    std::unique_ptr<plat::File> Open(const std::string& path, uint32_t openFlags) override
-    {
-        const plat::File::Mode mode = (openFlags & kOpen_Write) ? plat::File::Mode::Write : plat::File::Mode::Read;
-        return plat::File::Open(path.c_str(), mode);
-    }
-    uint32_t Stat(const std::string& path, StatInfo& out) override
-    {
-        return StatHostPath(plat::ToHostPath(path.c_str()), out);
-    }
-    uint32_t ReadDirEntry(const std::string& path, uint32_t index, DirEntry& out) override
-    {
-        return ReadHostDirEntry(plat::ToHostPath(path.c_str()), index, out);
-    }
-    uint32_t MakeDirectory(const std::string& path) override
-    {
-        return CreateHostDirectory(plat::ToHostPath(path.c_str()));
-    }
-    uint32_t Unlink(const std::string& path) override { return UnlinkHostPath(plat::ToHostPath(path.c_str())); }
-};
-
 bool IsPathOp(OpKind kind)
 {
     switch (kind) {
@@ -496,13 +472,22 @@ void Scheduler::SetDefault(Scheduler* scheduler)
 Scheduler::Scheduler(Media* media) : m_state(std::make_unique<State>())
 {
     if (!media) {
-        m_state->ownedMedia = std::make_unique<PlatformMedia>();
+        m_state->ownedMedia = std::make_unique<HostMedia>("");
         media = m_state->ownedMedia.get();
     }
     m_state->media = media;
     m_state->dearchiver = std::make_unique<DearchiverLayer>(media);
     m_state->overlay = std::make_unique<OverlayLayer>(m_state->dearchiver.get());
     m_state->overlay->SetScheduler(this);
+    // What the media is and the first guesses of its speed.
+    MediaInfo info;
+    InitMedia(m_state->dearchiver.get(), &info);
+    ServiceTimes times;
+    if (QueryServiceTimes(m_state->dearchiver.get(), &times) == kError_None && times.perOp > 0.0) {
+        m_state->weights[kVar_Op] = times.perOp;
+        m_state->weights[kVar_Path] = times.perPath;
+        m_state->weights[kVar_KiB] = times.perKiB;
+    }
     for (int i = 0; i < kIoSlotCount; ++i) {
         m_state->slots[i].index = i;
         m_state->slots[i].thread = std::thread(&Scheduler::IoSlotEntry, &m_state->slots[i], this);
@@ -1487,6 +1472,16 @@ void Scheduler::Execute(Op* op)
         op->m_error = kError_None;
         return;
     case OpKind::Prefetch: {
+        if (!m_state->cache && !m_state->diskCache) {
+            // Without a cache of its own the scheduler leaves it to the media.
+            MediaRequest request;
+            request.command = MediaCommand::Prefetch;
+            request.path = op->m_path;
+            request.offset = op->m_offset;
+            request.length = op->m_requested;
+            op->m_error = media->Execute(request);
+            return;
+        }
         std::unique_ptr<plat::File> file = media->Open(op->m_path, kOpen_Read);
         if (!file) {
             op->m_error = kError_BadPath;

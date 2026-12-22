@@ -124,8 +124,8 @@ void ExpandSearchArea(const Area* area, PathSearchJob& job, KeyedMinHeap& open) 
     }
 }
 
-// @func 0x006438BC RunPathSearchOnPpu
-void RunPathSearchOnPpu(PathSearchJob& job) {
+// @func 0x006438BC RunPathSearch
+void RunPathSearch(PathSearchJob& job) {
     KeyedMinHeap open;
     open.slots.category = small2::g_defaultTag;
     open.slots.Reserve(100);
@@ -151,7 +151,7 @@ r13::CopiedWordArray* FindAreaPath(const Vec3& from, const Area* start, const Ve
 
     edgewalk::StampRegistry* registry = nullptr;
     edgewalk::AcquireVisitStamp(&registry);
-    uint32_t stamp = registry->stamp_18;
+    const uint32_t stamp = registry->stamp_18;
 
     // Costs are in thousandths of the current context's unit.
     const float scale = 1000.0f / small2::GetCurrentContextValue();
@@ -181,12 +181,7 @@ r13::CopiedWordArray* FindAreaPath(const Vec3& from, const Area* start, const Ve
     job->goal_4 = goal;
     job->useHeuristic_40 = 1;
     job->maxCost_3C = maxCost;
-    if (RunPathSearchJobOnSpu(job) != 0) {
-        edgewalk::AdvanceVisitStamp(&registry);
-        stamp = registry->stamp_18;
-        job->stamp_14 = stamp;
-        RunPathSearchOnPpu(*job);
-    }
+    RunPathSearch(*job);  // the console tries an SPU first
     r8::Memory().Free(job);
 
     HeapArray<const Area*> path;

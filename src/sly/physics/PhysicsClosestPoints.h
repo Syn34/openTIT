@@ -6,9 +6,21 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
+
+namespace hk {
+class ConvexShape;
+} // namespace hk
 
 namespace sly {
 namespace physics {
+
+// A convex shape for the Havok routines, in its own frame (without `offset`); null for meshes and empty shapes.
+// The edges of boxes, cylinders and hulls are rounded by up to `maxRounding`, as the convex radius does on the console;
+// their faces stay where they are.
+std::unique_ptr<hk::ConvexShape> MakeConvexShape(const Shape& shape, float maxRounding);
+// That frame in the world, for an owner at `owner`.
+ape::Matrix34 WorldFrame(const Shape& shape, const ape::Matrix34& owner);
 
 // The key of a hit on a shape that has no children (hkpShapeKey's invalid key).
 constexpr uint32_t kNoTriangleKey = 0xFFFFFFFFu;

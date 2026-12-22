@@ -312,11 +312,7 @@ struct PathCostGraph {
 // crowding percent, centi18 = cap in percent (0: none), weight = distance scale).
 uint32_t AreaStepCost(const PathCostGraph* graph, const area::Area* from, const area::Area* to,
                       const small3::SampleOut& params, const LinkType* link, bool integerCost);
-// Runs a path search job on an SPU (SPURS job with the search program); 0 on success, 2
-// when the job could not be run, in which case the caller searches on the PPU.
-// NOTE: the port has no SPUs: the job is always reported as not run.
 struct PathSearchJob;
-int32_t RunPathSearchJobOnSpu(PathSearchJob* job);
 // Area filter extended with the custom link types a search may use.
 struct LinkSearchFilter : spatial::AreaFilter {
     uint32_t linkTypes_C;
@@ -1752,13 +1748,15 @@ Vec3 NavigatorGetPos(NavigatorGoal* navigator);
 spaces::AreaRef* NavigatorGetArea(spaces::AreaRef* out, NavigatorGoal* navigator);
 // Where a navigator's path is `spec.distAlongPath` ahead (world space): GetPosAlongPath result.
 struct PosAlongPathResult {
-    Vec3 position_0;
-    int32_t kind_C;            // 0 on the path, 1 at a custom link, 2 at the end
+    // @func 0x00760CE0 PosAlongPathResult::PosAlongPathResult
+    PosAlongPathResult() = default;
+    Vec3 position_0{};
+    int32_t kind_C = 0;            // 0 on the path, 1 at a custom link, 2 at the end
     spaces::AreaRef area_10;   // area there (not at a link)
-    bool oneWayLink_18;
+    bool oneWayLink_18 = false;
     refs::RefPtr link_1C{nullptr};  // user object of the link reached (kind 1)
-    float distance_20;         // path length to the point
-    Vec3 direction_24;
+    float distance_20 = 0.0f;  // path length to the point
+    Vec3 direction_24{};
 };
 // Public API (navigator GetPosAlongPath): fills `out` for the point `spec` names on the
 // navigator's path; false when the path does not reach that far (`out` still holds the

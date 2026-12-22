@@ -7,9 +7,6 @@ namespace agl {
 // The renderer's full scene draw (the drawScene callback of the shadow map
 // target and of the main pass views).
 void DrawScene();
-// The console's SPU bucket sort (never used on PC: always false / nothing to do).
-bool BeginSpuBucketSort();
-void StitchSpuSortedBuckets();
 // Scene draw of a view of another pass than the main one: the buckets
 // without the stencil shadows and emitters, the draw list and the
 // post-processing.

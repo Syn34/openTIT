@@ -2,9 +2,12 @@
 #include "middleware/havok/hkGskAgentUtil.h"
 
 #include "middleware/havok/hkConstraintOwner.h"
+#include "middleware/havok/hkMeshShapes.h"
 #include "middleware/havok/hkSweptTransformUtil.h"
+#include "middleware/havok/hkWeldingUtility.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 namespace hk {
@@ -35,9 +38,9 @@ void manifoldVertices(const GskManifold& manifold, const ConvexShape& shapeA, co
 
 } // namespace
 
-// NOTE: the console welds the closest point against a triangle's neighbours here (the
-// triangle shape's weld virtual) and drops or flags it; the port's triangle shapes carry no
-// welding data, so every point is kept unwelded.
+// The closest point is welded against a triangle's neighbours first: a normal that would only push the shape
+// against the seam between two triangles is turned back or, when the neighbour has the contact, dropped.
+// NOTE: only two-sided welding, the kind the port's meshes make, is looked at here.
 // @func 0x009A7CD0 hkpGskAgentUtil_processCollisionNoTim
 void processGskCollisionNoTim(const Agent3ProcessInput& input, AgentEntry* entry, void* agentData,
                               GskFeatureCache& featureCache, GskManifold& manifold, Vector4& separatingNormal,
@@ -66,6 +69,23 @@ void processGskCollisionNoTim(const Agent3ProcessInput& input, AgentEntry* entry
         if (manifold.m_numContactPoints)
             releaseManifoldPoints(manifold, mgr, owner);
         return;
+    }
+    if (shapeB.m_type == kShapeTypeTriangle) {
+        const auto& triangle = static_cast<const TriangleShape&>(shapeB);
+        if (triangle.m_weldingType == WeldingUtility::WeldingTypeTwoSided) {
+            std::uint16_t ids[3] = {};
+            std::uint8_t numIds = std::uint8_t(std::min<int>(featureCache.dimB, 3));
+            std::copy_n(featureCache.vertices + featureCache.dimA, numIds, ids);
+            const auto welded = triangle.weldContactPoint(ids, numIds, point, bodyTransform(bodyB), &shapeA,
+                                                          &transformA, separatingNormal);
+            if (welded == TriangleShape::WeldResult::Reject) {
+                if (manifold.m_numContactPoints)
+                    releaseManifoldPoints(manifold, mgr, owner);
+                return;
+            }
+            if (welded == TriangleShape::WeldResult::AcceptModified)
+                featureCache.flags |= kFlagWelded;
+        }
     }
 
     const ManifoldMatch match = matchManifoldPoint(manifold, featureCache);
@@ -242,6 +262,18 @@ void calcTimeOfImpact(const Agent3ProcessInput& input, float allowedPenetration,
         const int status = gsk::getClosestFeature(simplex, shapeA, shapeB, aTb, local, closestOnA);
         if (simplex.featureChanged)
             gsk::storeFeature(simplex, featureCache);
+        if (status != gsk::kStatusPenetrating) {
+            // From the feature itself rather than from the search, which stops a little early.
+            Vector4 verticesB[4];
+            for (int i = 0; i < simplex.dimB; ++i)
+                verticesB[i] = transformedPos(aTb, simplex.verticesB[i]);
+            Vector4 exact, onA;
+            if (gsk::featureSeparation(simplex.dimA, simplex.dimB, simplex.verticesA, verticesB, local, exact, onA)
+                && std::fabs(exact.w - local.w) < 1e-3f) {
+                local = exact;
+                closestOnA = onA;
+            }
+        }
         if (status == gsk::kStatusPenetrating) {
             // Overshot into the cores: report the impact here with the last normal.
             impact = true;

@@ -119,12 +119,38 @@ struct AglParticleDrawPacket {
     const AglSizeProperty* size;                // +0x64
     const AglTexAnimProperty* texAnim;          // +0x68
     const AglRotationProperty* rotation;        // +0x6C
-    void* job;                                  // +0x70 SPU job record (0x0050809C)
+    struct AglParticleJob* job;                 // +0x70 job record (BuildDrawJob)
     uint8_t tint[4];                            // +0x74 RGBA
     uint32_t field_78;                          // +0x78 caller value, meaning unknown
     uint32_t drawnCount;                        // +0x7C particles built (filled by the builder)
     uint8_t alignment;                          // +0x80 props alignment (selects the builder)
     bool emitsMeshes;                           // +0x81
+};
+
+// One mesh particle built by a job.
+struct AglMeshParticle {
+    ape::Matrix34 world;
+    float color[4];
+};
+
+// What the particle job of one emitter built (0x20 bytes on the console, where a mesh
+// particle job writes one block of draw commands per mesh). Zero when nothing was built.
+struct AglParticleJobOutput {
+    static constexpr uint32_t kMaxMeshes = 4;
+    // Sprites: the range of the shared quad index buffer.
+    uint32_t firstIndex = 0;
+    uint32_t indexCount = 0;
+    // Mesh particles, grouped by mesh.
+    AglMeshParticle* particles[kMaxMeshes] = {};
+    uint32_t particleCount[kMaxMeshes] = {};
+};
+
+class AglParticleEmitter;
+// Job record of one emitter (console: 0x20 bytes for sprites, 0x80 for meshes).
+struct AglParticleJob {
+    AglParticleEmitter* emitter = nullptr;             // +0x00
+    AglParticleJobOutput* output = nullptr;            // +0x08
+    const struct AglParticleCullVolumes* cull = nullptr;   // +0x0C the boxes and their count
 };
 
 class AglEmitter {
@@ -140,12 +166,15 @@ public:
     virtual void Update(float dt);
     // Slot 3: draws the live particles for an instance with object matrix
     // 'matrix' and its lights. 'arg' is passed through to the draw packet;
-    // 'job' is the SPU job record of the console path (unused here). False
-    // when there was nothing to draw.
-    virtual bool Draw(const ape::Matrix34* matrix, const AglLight* light, uint32_t arg, void* job) = 0;
-    // Slot 4: SPU job record for the particle builders (0x0050809C on the
-    // concrete class); none by default.
-    virtual bool BuildDrawJob(const ape::Matrix34* matrix, const AglLight* light, uint32_t arg, void* job);
+    // 'built' is what the emitter's job built this frame, null when it had
+    // none. False when there was nothing to draw.
+    virtual bool Draw(const ape::Matrix34* matrix, const AglLight* light, uint32_t arg,
+                      const AglParticleJobOutput* built) = 0;
+    // Slot 4: prepares the draw for a particle job: fills the packet and
+    // gives it a job record that writes to 'output'. False when the emitter
+    // has nothing to build (the default).
+    virtual bool BuildDrawJob(AglParticleDrawPacket& packet, const ape::Matrix34& matrix, const AglLight* light,
+                              uint32_t arg, AglParticleJobOutput* output);
     // Slot 5: a new emitter of the same kind on the same properties.
     virtual AglEmitter* Clone() const = 0;
     // Slot 6: destroys the emitter.
@@ -246,7 +275,13 @@ public:
     ~AglParticleEmitter() override;
 
     void Update(float dt) override;
-    bool Draw(const ape::Matrix34* matrix, const AglLight* light, uint32_t arg, void* job) override;
+    bool Draw(const ape::Matrix34* matrix, const AglLight* light, uint32_t arg,
+              const AglParticleJobOutput* built) override;
+    bool BuildDrawJob(AglParticleDrawPacket& packet, const ape::Matrix34& matrix, const AglLight* light,
+                      uint32_t arg, AglParticleJobOutput* output) override;
+    // Body of the particle job: evaluates the particles of a prepared packet
+    // and builds their quads or mesh matrices into the packet's job output.
+    void RunDrawJob(AglParticleDrawPacket& packet);
     AglEmitter* Clone() const override;
     void Destroy() override;
 
@@ -281,6 +316,16 @@ private:
     // world to camera transform of the view being drawn.
     void EvaluateParticles(AglParticleDrawPacket& packet, const ape::Matrix34& view,
                            const AglParticleCullVolumes* cull);
+    // Draws the quads / mesh particles a job built.
+    void DrawJobSprites(const ape::Matrix34& matrix, const AglParticleJobOutput& built);
+    void DrawJobMeshes(const AglParticleJobOutput& built);
+    // Runs the sprite builder of the packet's alignment; the quads are left
+    // in the geometry's drawFirst / drawCount range.
+    void BuildSprites(const AglParticleDrawPacket& packet);
+    // World matrices of the evaluated mesh particles (into the scratch).
+    void PlaceMeshParticles(const AglParticleDrawPacket& packet, bool alongVelocity);
+    // Mesh a particle picked with its seed.
+    uint32_t PickParticleMesh(uint32_t index) const;
     // Material, vertex transform and stencil set-up of sprite particles.
     void BeginSpriteDraw(const ape::Matrix34& matrix);
     // The sprite builders, one per alignment: quads facing the camera (0),
@@ -302,6 +347,9 @@ private:
     void BindParticleMesh(uint32_t slot) const;
     // Draws particle 'index' with mesh 'slot'.
     void DrawParticleMesh(uint32_t slot, uint32_t index, const ape::Matrix44& viewProj) const;
+    // The same for any world matrix and colour.
+    void DrawPlacedMesh(uint32_t slot, const ape::Matrix34& world, const float color[4],
+                        const ape::Matrix44& viewProj) const;
 };
 
 // Per-particle values written by EvaluateParticles and read by the
@@ -336,8 +384,8 @@ struct AglEmitterDrawEntry {
     ape::Matrix34 matrix;                // +0x00 object matrix of the instance
     AglEmitter* emitter;                 // +0x40
     const AglLight* light;               // +0x44
-    uint32_t field_48;                   // +0x48 0 when queued (set by the frame pass)
-    int32_t sortKey;                     // +0x4C negated distance key
+    uint32_t field_48;                   // +0x48 0 when queued; passed on to Draw
+    uint32_t index;                      // +0x4C position in the queue: selects the job output
 };
 struct AglEmitterDrawRef {
     int32_t sortKey;
@@ -355,11 +403,17 @@ struct AglEmitterDrawQueue {
     uint32_t entryCount = 0;
     AglEmitterDrawRef lists[kEmitterListCount][kMaxEntries];
     uint32_t listCount[kEmitterListCount] = {};
+    // Outputs of the particle jobs by entry index (0x00F66FD8), null when no
+    // job ran for the view (0x010F0A40).
+    AglParticleJobOutput* jobOutputs = nullptr;
 };
 AglEmitterDrawQueue& GetEmitterDrawQueue();
 // Queues an emitter for drawing with the instance's matrix and lights;
 // 'sortKey' grows with the distance to the camera.
 void QueueEmitterDraw(AglEmitter* emitter, const ape::Matrix34& matrix, const AglLight* light, int sortKey);
+// Builds the particles of every queued emitter in jobs of up to 16 emitters
+// (0x00528130); the list draws then only draw what the jobs built.
+void StartEmitterJobs();
 // Level switch that sends every sprite emitter to the additive list
 // (0x010F0A41, set with the level's AI switches).
 void SetSingleSpriteEmitterList(bool single);

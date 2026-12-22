@@ -340,7 +340,7 @@ bool PlayCreateMultiPath(RecordReader& r) {
     Vec3 startPos{};
     PathSpec spec = DefaultPathSpec();
     MultiPathSpec multiSpec{false, 0xFFFFFFFFu};
-    std::vector<PlaybackGoal> goals;
+    RefArray<PlaybackGoal> goals;
     r.ReadU32("spaceID", &spaceId, 0);
     r.ReadVec3("startPos", &startPos);
     r.ReadU32("layer", &layer, 0);
@@ -349,9 +349,8 @@ bool PlayCreateMultiPath(RecordReader& r) {
     ReadMultiPathGoals(r, goals);
     refs::RefPtr result = api::SearchToMultipleGoalsInSpaceHandle(
         spaces::FindSpaceRef(static_cast<int32_t>(spaceId)), &startPos, layer, &spec, &multiSpec,
-        goals.empty() ? nullptr : goals.data(), static_cast<int32_t>(goals.size()));
+        goals.data(), goals.Count());
     result.Release();
-    for (size_t i = goals.size(); i-- > 0;) goals[i].area.Clear();
     return true;
 }
 
@@ -361,17 +360,16 @@ bool PlayCreateMultiPathFromArea(RecordReader& r) {
     Vec3 startPos{};
     PathSpec spec = DefaultPathSpec();
     MultiPathSpec multiSpec{false, 0xFFFFFFFFu};
-    std::vector<PlaybackGoal> goals;
+    RefArray<PlaybackGoal> goals;
     ReadAreaHandle(r, area);
     r.ReadVec3("startPos", &startPos);
     ReadPathSpec(r, spec);
     ReadMultiPathSpec(r, multiSpec);
     ReadMultiPathGoals(r, goals);
     refs::RefPtr result = api::SearchToMultipleGoalsHandle(area, &startPos, &spec, &multiSpec,
-                                                           goals.empty() ? nullptr : goals.data(),
-                                                           static_cast<int32_t>(goals.size()));
+                                                           goals.data(),
+                                                           goals.Count());
     result.Release();
-    for (size_t i = goals.size(); i-- > 0;) goals[i].area.Clear();
     area.Clear();
     return true;
 }

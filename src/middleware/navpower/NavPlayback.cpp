@@ -74,14 +74,11 @@ void ReadAreaHandle(RecordReader& r, spaces::AreaRef& out) {
 }
 
 // @func 0x0063C9D8 ReadMultiPathGoals
-void ReadMultiPathGoals(RecordReader& r, std::vector<PlaybackGoal>& goals) {
+void ReadMultiPathGoals(RecordReader& r, RefArray<PlaybackGoal>& goals) {
     r.BeginStruct("MultiPathGoal");
     int32_t numGoals = 0;
     r.ReadInt("numGoals", &numGoals);
-    if (static_cast<int32_t>(goals.size()) > numGoals) {
-        for (size_t i = numGoals < 0 ? 0 : size_t(numGoals); i < goals.size(); ++i) goals[i].area.Clear();
-    }
-    goals.resize(numGoals > 0 ? size_t(numGoals) : 0);
+    goals.Resize(numGoals);
     for (PlaybackGoal& g : goals) {
         r.ReadVec3("m_goalPos", &g.goalPos);
         ReadAreaHandle(r, g.area);

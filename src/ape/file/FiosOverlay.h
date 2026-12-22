@@ -16,7 +16,7 @@
 namespace ape::fios {
 
 // A media request as the overlay forwards it to another scheduler.
-struct MediaRequest {
+struct OverlayRequest {
     OpKind kind = OpKind::Open;
     std::string path;                       // physical path on the target
     uint32_t openFlags = 0;
@@ -66,22 +66,23 @@ public:
     // `path` mapped through `overlay` when it lies below its logical prefix.
     static bool TranslatePath(const Overlay& overlay, const std::string& path, std::string& out);
     // Runs `request` on the overlay's scheduler and waits for it.
-    static uint32_t Forward(const Overlay& overlay, MediaRequest& request);
+    static uint32_t Forward(const Overlay& overlay, OverlayRequest& request);
     // Runs `request` directly on `media` (no scheduler in between). An open
     // keeps the file the media hands out. `attr` replaces the attributes the
     // request carries for the duration of the call when given.
-    static uint32_t ExecuteOnMedia(Media* media, MediaRequest& request, const OpAttributes* attr = nullptr);
+    static uint32_t ExecuteOnMedia(Media* media, OverlayRequest& request, const OpAttributes* attr = nullptr);
     // Sends `request` to `scheduler` when given, else straight to `media`
     // when given, else to the media below this layer.
-    uint32_t Execute(MediaRequest& request, Scheduler* scheduler, Media* media);
+    using Media::Execute;
+    uint32_t Execute(OverlayRequest& request, Scheduler* scheduler, Media* media);
     // Stats `physicalPath` on a target (scheduler or media) into `out`.
     uint32_t StatOnTarget(Scheduler* scheduler, Media* media, const std::string& physicalPath, StatInfo& out);
     // A request without a path (media state, init) goes to every overlay's
     // media and then the media below; the lower media's answer is returned.
-    uint32_t Broadcast(MediaRequest& request);
+    uint32_t Broadcast(OverlayRequest& request);
     // The layer's request entry point: directory reads go to the merged
     // listing, everything else through Dispatch.
-    uint32_t ExecuteRequest(MediaRequest& request, int32_t opId);
+    uint32_t ExecuteRequest(OverlayRequest& request, int32_t opId);
     // Drops the merged directory listings (`locked`: readdir lock already
     // held for writing).
     void ReleaseDirectoryListings(bool locked);
@@ -89,8 +90,8 @@ public:
 private:
     // Runs `request` (whose path is logical) on the newest overlay that has
     // the path, else on the media below. Returns the request's error.
-    uint32_t Dispatch(MediaRequest& request, int32_t opId);
-    uint32_t ExecuteBelow(MediaRequest& request);
+    uint32_t Dispatch(OverlayRequest& request, int32_t opId);
+    uint32_t ExecuteBelow(OverlayRequest& request);
     // Entry `index` of the union of `path`'s listings on every overlay that
     // has it and on the media below (newest overlay wins on equal names).
     uint32_t ReadMergedDirEntry(const std::string& path, uint32_t index, DirEntry& out, int32_t opId);

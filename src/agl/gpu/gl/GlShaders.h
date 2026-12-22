@@ -38,6 +38,7 @@ struct GlProgram {
     GLint cubeUnit = -1;
     GLint alphaFunc = -1;
     GLint alphaRef = -1;
+    GLint line = -1;             // width of the lines the geometry stage widens
     uint32_t usedUnits = 0;      // bit per texture unit the program reads
 };
 

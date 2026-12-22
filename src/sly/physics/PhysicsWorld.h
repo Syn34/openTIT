@@ -11,11 +11,11 @@
 //   * ray casts, box queries and linear sweeps.
 // This module is a small implementation of exactly that, so that ported game
 // logic runs on the PC. It uses the Havok parts of middleware/havok where they
-// fit: the broad phase tree, the integration, the constraint solver and the
-// collision response. Contacts are simpler than Havok's: after each step bodies
-// are pushed out of what they touch, one point per pair; fast bodies are stopped
-// at their time of impact (PhysicsContinuous.h). Phantoms test overlap against
-// body shapes.
+// fit: the broad phase tree, the contact manifolds, the integration, the
+// constraint solver and the collision response. Every step looks for contacts
+// first (PhysicsContacts.h), solves them together with the constraints and moves
+// the bodies; fast bodies are stopped at their time of impact
+// (PhysicsContinuous.h). Phantoms test overlap against body shapes.
 //
 // Objects are reference counted like hkReferencedObject: a new object holds
 // one reference for its creator; the world holds another while the object is
@@ -35,6 +35,7 @@
 
 namespace hk {
 struct CollisionDispatcher;
+class ConvexShape;
 struct StepInfo;
 struct SolverInfo;
 struct WorldCinfo;
@@ -46,6 +47,9 @@ namespace physics {
 class World;
 class WorldBroadPhase;
 class ContinuousSimulation;
+class ContactManager;
+class ContactPair;
+class StepJobs;
 class SimulationIsland;
 class IslandManager;
 class Body;
@@ -85,6 +89,9 @@ struct ConvexHull {
     // planes are given; then `planes` too), `bounds` and `radius`. False
     // when the corners do not make a solid hull.
     bool Finish();
+
+private:
+    void BuildFaces(float tolerance);
 };
 
 // Triangles of a mesh shape in the shape's local space. Each triangle keeps
@@ -98,13 +105,85 @@ struct TriangleMesh {
     std::vector<Triangle> triangles;
     ape::Aabb bounds{};
     float radius = 0.0f;   // largest vertex distance from the origin
+    // Per triangle, how the surface goes on over its three edges: codes of hk::WeldingUtility, five
+    // bits each (hkpExtendedMeshShape's m_weldingInfo).
+    std::vector<uint16_t> welding;
 
-    // Recomputes `bounds` and `radius` from the vertices.
+    // Recomputes everything above from the vertices and triangles, and the search tree below. Must
+    // follow every change of them.
     void Finish();
+    // Calls `visit(index)` for the triangles whose boxes may touch `box`, until it answers false.
+    template <class Visit>
+    void ForEachNear(const ape::Aabb& box, Visit&& visit) const
+    {
+        Walk([&box](const ape::Aabb& b) {
+            return b.min.x <= box.max.x && b.max.x >= box.min.x && b.min.y <= box.max.y && b.max.y >= box.min.y
+                && b.min.z <= box.max.z && b.max.z >= box.min.z;
+        }, visit);
+    }
+    // The same for those the segment may touch. `end` is how much of it counts, from 0 to 1; `visit` may
+    // bring it closer.
+    template <class Visit>
+    void ForEachAlong(const ape::Vec3& from, const ape::Vec3& to, const float& end, Visit&& visit) const
+    {
+        Walk([&](const ape::Aabb& b) { return SegmentMeets(b, from, to, end); }, visit);
+    }
+    // Calls `visit(index)` for triangles from near to far while their boxes are within `distanceSquared` of
+    // the point; `visit` may bring that closer.
+    template <class Visit>
+    void ForEachAround(const ape::Vec3& point, const float& distanceSquared, Visit&& visit) const
+    {
+        Walk([&](const ape::Aabb& b) { return DistanceSquared(b, point) < distanceSquared; },
+             [&](size_t index) { visit(index); return true; }, &point);
+    }
     // Corners of triangle `index`.
     void Corners(size_t index, ape::Vec3& a, ape::Vec3& b, ape::Vec3& c) const;
     // Index of the triangle with shape key `key` (-1 when none).
     int FindKey(uint32_t key) const;
+
+private:
+    // A tree of boxes over the triangles (the job of the console's MOPP code).
+    struct Node {
+        ape::Aabb box;
+        uint32_t first = 0;   // leaves: into m_order; others: the second child (the first one follows the node)
+        uint32_t count = 0;   // triangles of a leaf, 0 for others
+    };
+    static constexpr int kMaxDepth = 64;
+    static bool SegmentMeets(const ape::Aabb& box, const ape::Vec3& from, const ape::Vec3& to, float end);
+    static float DistanceSquared(const ape::Aabb& box, const ape::Vec3& point);
+    void BuildTree();
+    void BuildWelding();
+
+    // Goes down where `isWanted(box)`; the nearer child of `point` first, when there is one.
+    template <class IsWanted, class Visit>
+    void Walk(const IsWanted& isWanted, Visit&& visit, const ape::Vec3* point = nullptr) const
+    {
+        if (m_nodes.empty())
+            return;
+        uint32_t open[kMaxDepth];
+        int numOpen = 0;
+        open[numOpen++] = 0;
+        while (numOpen > 0) {
+            const uint32_t index = open[--numOpen];
+            const Node& node = m_nodes[index];
+            if (!isWanted(node.box))
+                continue;
+            if (node.count > 0) {
+                for (uint32_t i = 0; i < node.count; ++i)
+                    if (!visit(size_t(m_order[node.first + i])))
+                        return;
+                continue;
+            }
+            uint32_t next = index + 1, later = node.first;
+            if (point && DistanceSquared(m_nodes[later].box, *point) < DistanceSquared(m_nodes[next].box, *point))
+                std::swap(next, later);
+            open[numOpen++] = later;
+            open[numOpen++] = next;
+        }
+    }
+
+    std::vector<Node> m_nodes;
+    std::vector<uint32_t> m_order;
 };
 
 // A collision shape in the local space of its owner. `offset` places the
@@ -216,7 +295,14 @@ public:
     const std::vector<std::pair<uint32_t, uint64_t>>& Properties() const { return m_properties; }
 
     const Shape& GetShape() const { return m_shape; }
-    void SetShape(const Shape& shape) { m_shape = shape; BoundsChanged(); }
+    void SetShape(const Shape& shape)
+    {
+        m_shape = shape;
+        m_contactShape.reset();
+        BoundsChanged();
+    }
+    // The shape as the contacts use it; null for meshes and empty shapes.
+    const hk::ConvexShape* ContactShape() const;
 
     // World-space bounds of the object.
     virtual ape::Aabb WorldBounds() const = 0;
@@ -238,6 +324,7 @@ protected:
     uint32_t m_filterInfo = 0;
     std::string m_name;
     Shape m_shape;
+    mutable std::shared_ptr<const hk::ConvexShape> m_contactShape;   // made from m_shape when needed
     std::vector<std::pair<uint32_t, uint64_t>> m_properties;
     size_t m_broadPhaseIndex = size_t(-1);
 };
@@ -360,11 +447,15 @@ public:
     void SetSolvedTransform(const ape::Matrix34& transform) { m_transform = transform; }
     void ApplyLinearImpulse(const ape::Vec3& impulse);
     // An impulse at a world point: linear part plus the turn it gives about
-    // the centre of mass (the shape is treated as a solid sphere).
+    // the centre of mass.
     void ApplyPointImpulse(const ape::Vec3& impulse, const ape::Vec3& point);
-    // An angular impulse (world space) about the centre of mass, with the same
-    // solid-sphere inertia ApplyPointImpulse uses (hkpRigidBody::applyAngularImpulse).
+    // An angular impulse (world space) about the centre of mass (hkpRigidBody::applyAngularImpulse).
     void ApplyAngularImpulse(const ape::Vec3& impulse);
+    // The moments of inertia about the body's axes through its centre of mass, which are taken for the
+    // principal ones; unless some were set, those of a solid of the shape's kind and size.
+    ape::Vec3 LocalInertia() const;
+    // The angular velocity an angular impulse gives (both in world space); nothing for bodies that cannot turn.
+    ape::Vec3 InverseInertiaTimes(const ape::Vec3& impulse) const;
     // Velocities that take the body to `position`/`rotation` in 1/invDt seconds
     // (hkpKeyFrameUtility::applyHardKeyFrame).
     void ApplyHardKeyFrame(const ape::Vec3& position, const ape::Vec4& rotation, float invDt);
@@ -396,14 +487,12 @@ public:
     // which the PC body keeps as its unit-mass fallback).
     // @func 0x0091D5D4 hkpRigidBody::setMassInv
     void SetMassInv(float massInv) { SetMass(massInv > 0.0f ? 1.0f / massInv : 0.0f); }
-    // hkpRigidBody::setInertiaLocal / setInertiaInvLocal hand the body-space inertia
-    // tensor (or its inverse) to the motion. The PC solver derives rotation response
-    // from the shape, so the tensor is only kept for callers that read it back.
+    // hkpRigidBody::setInertiaLocal / setInertiaInvLocal: the body-space inertia tensor, or its inverse, in
+    // place of the one made from the shape. NOTE: only its diagonal is used (see LocalInertia).
     // @func 0x0091D590 hkpRigidBody::setInertiaLocal
-    void SetInertiaLocal(const ape::Matrix34& inertia) { m_inertiaLocal = inertia; m_inertiaIsInverse = false; }
+    void SetInertiaLocal(const ape::Matrix34& inertia) { m_inertiaLocal = inertia; m_inertiaKind = InertiaKind::Tensor; }
     // @func 0x0091D54C hkpRigidBody::setInertiaInvLocal
-    void SetInertiaInvLocal(const ape::Matrix34& inertiaInv) { m_inertiaLocal = inertiaInv; m_inertiaIsInverse = true; }
-    const ape::Matrix34& InertiaLocal(bool& isInverse) const { isInverse = m_inertiaIsInverse; return m_inertiaLocal; }
+    void SetInertiaInvLocal(const ape::Matrix34& inertiaInv) { m_inertiaLocal = inertiaInv; m_inertiaKind = InertiaKind::Inverse; }
     float Friction() const { return m_friction; }
     // @func 0x0091D694 hkpEntity::setFriction
     void SetFriction(float value) { m_friction = value; }
@@ -475,15 +564,21 @@ private:
     friend class ContinuousSimulation;
     friend class IslandManager;
     friend class SimulationIsland;
+    friend class ContactManager;
     SimulationIsland* m_island = nullptr;
     int m_islandIndex = -1;   // among the island's entities (hkpEntity::m_storageIndex, +0xA4)
+    std::vector<ContactPair*> m_contactPairs;   // of its world (hkpEntity's linked collidable)
+    int m_solverSlot = -1;                       // its number while the world solves a step
+    uint32_t m_collideMark = 0;                  // of the continuous simulation: it had its turn
     ape::Matrix34 m_transform;
+    ape::Matrix34 m_stepStart = IdentityFrame();   // where the last step found it
     ape::Vec3 m_linearVelocity{ 0.0f, 0.0f, 0.0f, 0.0f };
     ape::Vec3 m_angularVelocity{ 0.0f, 0.0f, 0.0f, 0.0f };
     MotionType m_motionType;
     float m_mass, m_friction, m_restitution, m_linearDamping, m_angularDamping, m_gravityFactor;
     ape::Matrix34 m_inertiaLocal = IdentityFrame();
-    bool m_inertiaIsInverse = false;
+    enum class InertiaKind : uint8_t { FromShape, Tensor, Inverse };
+    InertiaKind m_inertiaKind = InertiaKind::FromShape;
     uint8_t m_qualityType;
     float m_maxLinearVelocity = 200.0f;
     float m_maxAngularVelocity = 200.0f;
@@ -691,6 +786,8 @@ public:
 
     // What the world was made from (without what changed since; see hk::getWorldCinfo).
     const hk::WorldCinfo& CreationInfo() const { return *m_cinfo; }
+    // The part of space the world is meant for, which only its border looks at (hkBroadPhaseBorder.h).
+    void SetBroadPhaseBox(const ape::Aabb& box);
     const hk::SolverInfo& SolverSettings() const { return *m_solverInfo; }
 
     // Gives up bodies when a step would run out of memory (hkpWorld::m_memoryWatchDog); none
@@ -732,6 +829,18 @@ public:
     // world pairs overlapping bodies each step, so the pair is picked up by the
     // next Step once the filter accepts it.
     void ReenableCollisionBetween(Body* a, Body* b);
+    // The other way round: the bodies collide no more. Their contact is over, and so are impacts that were
+    // still to come.
+    void DropCollisionBetween(Body* a, Body* b);
+    // Asks the filters again about everything `body` touches, or everything there is (null).
+    void RefilterContacts(Body* body);
+
+    // hkpWorld::reintegrateAndRecollideEntities: takes bodies that something changed after the step back to
+    // its start and lets them do it again with the velocities they have now.
+    enum RecollideStages : uint32_t { kReintegrate = 1, kBroadPhase = 2, kNarrowPhase = 4, kAllStages = 7 };
+    void ReintegrateAndRecollide(const std::vector<Body*>& bodies, uint32_t stages = kAllStages);
+    // The contacts of these bodies where they are now (hkpSimulation::collideEntitiesDiscrete).
+    void CollideEntities(const std::vector<Body*>& bodies);
     // Re-runs a phantom's overlap query now (after its filter word changed),
     // firing its enter/leave listeners for objects it gained or lost.
     void RefreshPhantom(Phantom* phantom);
@@ -767,7 +876,7 @@ public:
 
     // Runs every action of the world for this step (before integration).
     void ApplyActions(float dt);
-    // Advances the simulation: actions, integration, times of impact, contacts, phantoms.
+    // Advances the simulation: contacts, actions, solving and moving, times of impact, phantoms.
     void Step(float dt);
     // The level's per-frame physics update (0x00345EB8): a character body
     // of this frame's list that moves towards another character body it
@@ -845,8 +954,9 @@ public:
     void RunQueuedRayCasts();
 
     // The bodies `body` overlaps now, filtered by the collision filter
-    // (contact points of hkpCharacterRigidBody on the console). Appends to
-    // `out` and returns the number found.
+    // (contact points of hkpCharacterRigidBody on the console), and those it
+    // touched in the last step and still rests against, with a depth of 0.
+    // Appends to `out` and returns the number found.
     int ContactsOf(const Body& body, std::vector<BodyContact>& out) const;
 
     // Template bodies of the level's physics data, by name (the bodies of the
@@ -870,19 +980,26 @@ private:
     void Integrate(float dt);
     // Runs what is queued now, each operation followed by whatever it queued itself.
     void RunQueuedOperations();
-    // Solves the constraints that have an awake body and moves the bodies they join over the step
-    // (`moved` gets them).
-    void StepConstrainedBodies(const hk::StepInfo& stepInfo, std::vector<Body*>& moved);
-    using TouchingPairs = std::vector<std::pair<const Body*, const Body*>>;
-    // Pushes the bodies apart when they touch.
-    void ResolveContact(Body& a, Body& b, TouchingPairs& touching);
-    // Reports a contact (`contact` names its bodies, normal, distance and place) to the listeners and the solver
-    // hooks. False when it is not to be answered; else `solver` gets the points as the hooks left them.
-    bool BeginContact(ContactPointEvent& contact, TouchingPairs& touching, SolverContact& solver);
-    // The contacts at the end of the step: reports and answers them, and notices those that are over.
-    void Collide(const std::vector<Body*>& bodies, TouchingPairs& touching);
-    // The broad-phase boxes of the bodies the step moved.
-    void UpdateMovedBounds();
+    // Sorts the bodies that constraints and contacts with an awake body hold together into groups, which `jobs`
+    // is to solve and move. `grouped` gets the bodies.
+    void AddSolverGroups(StepJobs& jobs, std::vector<Body*>& grouped);
+    // Reports a contact (`contact` names its bodies, normal, distance and place) to the listeners. False when it
+    // is not to be answered.
+    bool ReportContact(ContactPointEvent& contact, ContactPair& pair);
+    // The bodies' solver hooks have their way with the points.
+    bool HasSolverHook(const Body* body) const;
+    void RunSolverHooks(SolverContact& contact);
+    // A pair whose points are up to date: tells the listeners when its bodies touch or part.
+    void MeetPair(ContactPair& pair, float dt);
+    // The bodies touch no more.
+    void EndContact(ContactPair& pair);
+    // The contacts at the start of the step: brings all pairs up to date and drops those that are over.
+    void Collide(float dt);
+    // Finds the pairs of `a` with its partners - all, or those added after it - and appends them to `pairs`.
+    void FindPairs(Body& a, bool allPartners, std::vector<ContactPair*>& pairs);
+    // Their contact points.
+    void UpdatePairs(const std::vector<ContactPair*>& pairs, float dt);
+    void DropPairs(const std::vector<ContactPair*>& pairs);
     // Joins the islands of two bodies that act on each other from now on; put off while the world is locked.
     void JoinIslands(Body* a, Body* b);
     // Wakes the sleeping bodies near one that goes away or is put elsewhere.
@@ -913,12 +1030,9 @@ private:
         bool firstHitOnly = false;           // +0x3D (+0x3C holds the opposite)
     };
     std::vector<QueuedRayCast> m_rayQueue;   // +0x38 (0x40-byte commands)
-    std::vector<std::pair<const Body*, const Body*>> m_touching;   // pairs in contact after the last step
-    // First events of the contacts that last (what the removal reports).
-    std::vector<ContactPointEvent> m_liveContacts;
-    // Reports the end of the live contacts `ended` picks.
-    template <class Ended> void EndContacts(Ended ended);
+    std::unique_ptr<ContactManager> m_contacts;
     float m_gravity = -9.81f;
+    float m_lastDeltaTime = 1.0f / 60.0f;
     float m_currentTime = 0.0f;
     float m_currentPsiTime = 0.0f;
     int m_criticalLock = 0;

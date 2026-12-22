@@ -46,11 +46,6 @@ private:
     std::unique_ptr<plat::File> m_file;
 };
 
-uint32_t ReadBE(const uint8_t* p, int bytes)
-{
-    return uint32_t(psarc::ReadBigEndian(p, bytes));
-}
-
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -249,6 +244,36 @@ bool LocateBlock(const BlockTableView& table, const TocEntryView& entry, uint32_
     return true;
 }
 
+// Every entry is walked once from its file offset, adding up the stored block sizes; blocks
+// of entries that fit one block are reached without the index.
+// @func 0x0060D0A8 fios::psarc::BuildCheckpoints
+void BuildCheckpoints(const BlockTableView& table, std::vector<uint8_t>& checkpoints)
+{
+    const uint8_t* slots = table.toc + size_t(table.entrySize) * table.entryCount;
+    const uint64_t slotCount = table.slotCount;
+    const uint64_t fullBlock = uint64_t(1) << (table.sizeBytes * 8);
+    checkpoints.assign(size_t((slotCount + BlockTableView::kCheckpointStride - 1) / BlockTableView::kCheckpointStride) * 5, 0);
+    for (uint32_t i = 0; i < table.entryCount; ++i) {
+        const TocEntryView entry{ table.toc + size_t(i) * table.entrySize };
+        const uint64_t size = entry.UncompressedSize();
+        const int32_t first = entry.FirstBlock();
+        if (size == 0 || first == -1)
+            continue;
+        const uint64_t begin = uint32_t(first);
+        const uint64_t end = std::min<uint64_t>(slotCount, begin + (size - 1) / table.blockSize + 1);
+        uint64_t offset = entry.FileOffset();
+        for (uint64_t block = begin; block < end; ++block) {
+            if (block % BlockTableView::kCheckpointStride == 0) {
+                uint8_t* out = &checkpoints[size_t(block / BlockTableView::kCheckpointStride) * 5];
+                for (int byte = 0; byte < 5; ++byte)
+                    out[byte] = uint8_t(offset >> (32 - 8 * byte));
+            }
+            const uint64_t stored = ReadBigEndian(slots + block * table.sizeBytes, table.sizeBytes);
+            offset += stored ? stored : fullBlock;
+        }
+    }
+}
+
 // @func 0x0060CCD4 fios::psarc::IsRangeStored
 bool IsRangeStored(const BlockTableView& table, const TocEntryView& entry, uint64_t offset,
                    uint64_t length)
@@ -369,8 +394,10 @@ namespace psarc {
 
 BlockBufferPool& BlockBufferPool::Get()
 {
-    static BlockBufferPool s_pool;
-    return s_pool;
+    // Never destroyed: archives still mounted at exit give their buffers back after the
+    // static objects of this file are gone.
+    static BlockBufferPool* s_pool = new BlockBufferPool;
+    return *s_pool;
 }
 
 // @func 0x005EF07C fios::dearchiver::allocateBlockBuffer
@@ -544,12 +571,9 @@ bool PsarcArchive::EntryStoredUpTo(const Entry& entry, uint64_t end) const
     if (!m_compressed || entry.firstBlock == kNoBlocks)
         return true;   // no slots in the size table: one contiguous piece
     const uint64_t blocks = (std::min(end, entry.size) + m_blockSize - 1) / m_blockSize;
-    for (uint64_t i = 0; i < blocks; ++i) {
-        const size_t index = size_t(entry.firstBlock) + size_t(i);
-        if (index >= m_blockSizes.size() || m_blockSizes[index] != 0)
-            return false;
-    }
-    return true;
+    if (entry.firstBlock + blocks > m_blockCount)
+        return false;
+    return psarc::IsRangeStored(m_table, entry.toc, 0, std::min(end, entry.size));
 }
 
 bool PsarcArchive::IsStoredUpTo(int index, uint64_t end) const
@@ -574,6 +598,28 @@ bool PsarcArchive::ReadStored(int index, uint64_t offset, void* dst, size_t byte
     if (offset + bytes > entry.size || !EntryStoredUpTo(entry, offset + bytes))
         return false;
     return ReadStoredRange(entry, offset, dst, bytes);
+}
+
+bool PsarcArchive::FileRange(int index, uint64_t offset, uint64_t length, uint64_t* begin, uint64_t* end) const
+{
+    if (index < 0 || size_t(index) >= m_entries.size())
+        return false;
+    const Entry& entry = m_entries[size_t(index)];
+    if (offset >= entry.size || length == 0)
+        return false;
+    length = std::min(length, entry.size - offset);
+    const uint64_t firstBlock = offset / m_blockSize, lastBlock = (offset + length - 1) / m_blockSize;
+    if (entry.firstBlock != kNoBlocks && entry.firstBlock + lastBlock >= m_blockCount)
+        return false;
+    psarc::BlockLocation first, last;
+    if (!psarc::LocateBlock(m_table, entry.toc, uint32_t(firstBlock), first) ||
+        !psarc::LocateBlock(m_table, entry.toc, uint32_t(lastBlock), last))
+        return false;
+    // A stored block starts and ends where the bytes do.
+    *begin = first.fileOffset + (first.compressed ? 0 : offset % m_blockSize);
+    *end = last.compressed ? last.fileOffset + last.storedSize
+                           : last.fileOffset + (offset + length - 1) % m_blockSize + 1;
+    return true;
 }
 
 bool PsarcArchive::ReadRaw(uint64_t offset, void* dst, size_t bytes)
@@ -618,7 +664,7 @@ bool PsarcArchive::ReadToc()
         tocLength > (uint64_t)m_file->Size())
         return fail("damaged PSARC table of contents");
 
-    std::vector<uint8_t> toc;
+    std::vector<uint8_t>& toc = m_toc;
     try {
         toc.resize(tocLength - 32);
     } catch (const std::bad_alloc&) {
@@ -639,7 +685,7 @@ bool PsarcArchive::ReadToc()
     for (uint32_t i = 0; i < entryCount; ++i) {
         const psarc::TocEntryView e{ toc.data() + (size_t)i * entrySize };
         Entry& entry = m_entries[i];
-        std::memcpy(entry.md5, e.Digest(), 16);
+        entry.toc = e;
         entry.firstBlock = (uint32_t)e.FirstBlock();
         entry.size = e.UncompressedSize();
         entry.offset = e.FileOffset();
@@ -650,14 +696,17 @@ bool PsarcArchive::ReadToc()
                   m_path.c_str(), truncated, entryCount);
 
     const int width = layout.BlockSizeBytes();
-    const size_t tableBytes = toc.size() - (size_t)entrySize * entryCount;
-    const uint8_t* table = toc.data() + (size_t)entrySize * entryCount;
-    m_blockSizes.resize(tableBytes / width);
-    m_blockStart.resize(m_blockSizes.size() + 1);
-    m_blockStart[0] = 0;
-    for (size_t i = 0; i < m_blockSizes.size(); ++i) {
-        m_blockSizes[i] = ReadBE(table + i * width, width);
-        m_blockStart[i + 1] = m_blockStart[i] + (m_blockSizes[i] ? m_blockSizes[i] : m_blockSize);
+    m_blockCount = (toc.size() - (size_t)entrySize * entryCount) / size_t(width);
+    m_table.toc = toc.data();
+    m_table.entrySize = entrySize;
+    m_table.entryCount = entryCount;
+    m_table.blockSize = m_blockSize;
+    m_table.sizeBytes = uint8_t(width);
+    m_table.slotCount = m_blockCount;
+    m_table.compressed = m_compressed;
+    if (m_compressed) {
+        psarc::BuildCheckpoints(m_table, m_checkpoints);
+        m_table.checkpoints = m_checkpoints.data();
     }
     return true;
 }
@@ -698,16 +747,15 @@ bool PsarcArchive::DecodeBlockDirect(const Entry& entry, uint32_t block, uint8_t
     if (!m_compressed || entry.firstBlock == kNoBlocks)
         return ReadRaw(entry.offset + (uint64_t)block * m_blockSize, dst, length);
     const size_t index = (size_t)entry.firstBlock + block;
-    if (index >= m_blockSizes.size()) {
+    psarc::BlockLocation where;
+    if (index >= m_blockCount || !psarc::LocateBlock(m_table, entry.toc, block, where)) {
         plat::Log(plat::LogLevel::Error, "%s: '%s' has no block %u in the block table\n", m_path.c_str(),
                   entry.name.c_str(), (unsigned)block);
         return false;
     }
-    // Blocks of one entry are stored back to back starting at its offset.
-    const uint64_t offset = entry.offset + (m_blockStart[index] - m_blockStart[entry.firstBlock]);
-
-    const uint32_t stored = m_blockSizes[index] ? m_blockSizes[index] : m_blockSize;
-    if (stored == length && m_blockSizes[index] == 0) {
+    const uint64_t offset = where.fileOffset;
+    const uint32_t stored = uint32_t(where.storedSize);
+    if (stored == length && !where.compressed && stored == m_blockSize) {
         if (fios::trace::IsEnabled())
             fios::trace::PsarcUncompressedRead(-1, offset, length, m_path.c_str());
         return ReadRaw(offset, dst, length);
@@ -798,7 +846,7 @@ std::vector<uint8_t> PsarcArchive::ReadWholeEntry(const Entry& entry)
 bool PsarcArchive::ReadManifest()
 {
     // The manifest cannot decode to more than its blocks hold.
-    const uint64_t limit = m_compressed ? (uint64_t)m_blockSizes.size() * m_blockSize : (uint64_t)m_file->Size();
+    const uint64_t limit = m_compressed ? (uint64_t)m_blockCount * m_blockSize : (uint64_t)m_file->Size();
     std::vector<uint8_t> manifest;
     if (m_entries[0].size <= limit)
         manifest = ReadWholeEntry(m_entries[0]);
@@ -828,7 +876,7 @@ bool PsarcArchive::ReadManifest()
     // archives whose table was sorted by hash.
     std::unordered_map<std::string, int> byHash;
     for (size_t i = 1; i < m_entries.size(); ++i)
-        byHash.emplace(std::string((const char*)m_entries[i].md5, 16), (int)i);
+        byHash.emplace(std::string((const char*)m_entries[i].toc.Digest(), 16), (int)i);
 
     for (size_t n = 0; n < names.size(); ++n) {
         const Md5Digest digest = Md5Path(names[n].c_str(), (m_flags & kFlag_IgnoreCase) != 0);

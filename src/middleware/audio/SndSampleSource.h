@@ -1,9 +1,12 @@
-// Sample sources of the synth's voices: decode PCM and ADPCM voice data at a playback rate,
+// Sample sources of the synth's voices: decode PCM, ADPCM and MP3 voice data at a playback rate,
 // with loops and queued follow-up buffers (streams).
 #pragma once
 
 #include <array>
 #include <cstdint>
+#include <memory>
+
+#include "middleware/audio/SndMp3.h"
 
 namespace snd::mix {
 
@@ -12,7 +15,8 @@ enum class SourceFormat : uint8_t { Adpcm, Pcm16, Mp3 };
 constexpr uint32_t kQueueBuffer = 2;  // SourceRegion::command: play after the current region
 
 // A stretch of voice data (addresses as in SndVoiceMemory.h). PCM is 16-bit big-endian and
-// ADPCM the SPU's 16-byte blocks of 28 samples, as in the game's files.
+// ADPCM the SPU's 16-byte blocks of 28 samples, as in the game's files. MP3 data is whole
+// frames; its length comes from its header and a loop goes over all of it.
 struct SourceRegion {
     SourceFormat format = SourceFormat::Adpcm;
     uint32_t data = 0;
@@ -42,10 +46,13 @@ public:
 
 private:
     static constexpr uint32_t kBlockSamples = 28;
+    static constexpr uint32_t kMaxChannels = kMaxMp3Channels;
 
     bool NextFrame(float* frame);   // next source sample of every channel
     void Begin(const SourceRegion& region);
     bool DecodeAdpcmBlock(uint32_t block);
+    void RestartMp3();
+    bool NextMp3Frame(float* frame);  // false at the end of the region's data
 
     SourceRegion m_region;
     SourceRegion m_queued;
@@ -59,8 +66,15 @@ private:
     uint32_t m_blockIndex = 0xFFFFFFFFu;
     float m_previous[2] = {};
 
+    // MP3: the decoded frame and what is left of the region. The decoder goes on from one
+    // queued buffer to the next, as a stream's frames lean on the earlier ones.
+    std::unique_ptr<Mp3Decoder> m_mp3;
+    uint32_t m_mp3Offset = 0;       // bytes of the region used
+    uint32_t m_mp3At = 0;           // next sample of the decoded frame
+    uint32_t m_mp3Skip = 0;         // samples still to drop
+
     // Interpolation window: two samples on either side of the output position.
-    float m_window[2][4] = {};
+    float m_window[kMaxChannels][4] = {};
     double m_fraction = 0.0;
     int m_tail = 0;                 // silent samples fed after the end
     bool m_ended = false;

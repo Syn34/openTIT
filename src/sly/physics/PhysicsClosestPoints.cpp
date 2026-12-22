@@ -31,12 +31,13 @@ hk::Transform ToHk(const ape::Matrix34& frame)
 // A ConvexHull as the hull shape the search walks; it keeps its own transposed copy of the corners.
 class HullShape final : public hk::ConvexVerticesShape {
 public:
-    explicit HullShape(const ConvexHull& hull) : hk::ConvexVerticesShape(0.0f)
+    HullShape(const ConvexHull& hull, float rounding) : hk::ConvexVerticesShape(rounding)
     {
         const int count = int(hull.vertices.size());
+        const std::vector<ape::Vec3> corners = rounding > 0.0f ? InnerCorners(hull, rounding) : hull.vertices;
         m_blocks.resize(std::size_t(count + 3) / 4);
         for (int lane = 0; lane < int(m_blocks.size()) * 4; ++lane) {
-            const ape::Vec3& corner = hull.vertices[std::size_t(std::min(lane, count - 1))];   // the last one fills up
+            const ape::Vec3& corner = corners[std::size_t(std::min(lane, count - 1))];   // the last one fills up
             FourVectors& block = m_blocks[std::size_t(lane / 4)];
             (&block.x.x)[lane % 4] = corner.x;
             (&block.y.x)[lane % 4] = corner.y;
@@ -47,6 +48,8 @@ public:
         m_numVertices = count;
         m_aabbCenter = (ToHk(hull.bounds.min) + ToHk(hull.bounds.max)) * 0.5f;
         m_aabbHalfExtents = (ToHk(hull.bounds.max) - ToHk(hull.bounds.min)) * 0.5f;
+        for (float* extent : { &m_aabbHalfExtents.x, &m_aabbHalfExtents.y, &m_aabbHalfExtents.z })
+            *extent = std::max(*extent - rounding, 0.0f);
     }
     int calcSizeForSpu(const hk::CalcSizeForSpuInput&, int) const override { return -1; }
     int getNumCollisionSpheres() const override { return m_numVertices; }
@@ -56,28 +59,48 @@ public:
     }
 
 private:
+    // The corners of the hull with every face moved in by `depth`. Where more than three faces meet, as well as
+    // they can go together.
+    static std::vector<ape::Vec3> InnerCorners(const ConvexHull& hull, float depth)
+    {
+        constexpr float kOnFace = 1e-3f;
+        constexpr float kFurthest = 3.0f;   // times the depth: sharp corners stay a little outside
+        std::vector<ape::Vec3> corners = hull.vertices;
+        for (ape::Vec3& corner : corners) {
+            // The least squares solution of normal . move = -depth over the corner's faces.
+            hk::Matrix3 sum;
+            sum.col[0] = { 1e-4f, 0.0f, 0.0f, 0.0f };
+            sum.col[1] = { 0.0f, 1e-4f, 0.0f, 0.0f };
+            sum.col[2] = { 0.0f, 0.0f, 1e-4f, 0.0f };
+            hk::Vector4 wanted{};
+            for (const ape::Vec4& plane : hull.planes) {
+                if (std::fabs(plane.x * corner.x + plane.y * corner.y + plane.z * corner.z + plane.w) > kOnFace)
+                    continue;
+                const hk::Vector4 normal{ plane.x, plane.y, plane.z, 0.0f };
+                sum.col[0] = sum.col[0] + normal * plane.x;
+                sum.col[1] = sum.col[1] + normal * plane.y;
+                sum.col[2] = sum.col[2] + normal * plane.z;
+                wanted = wanted - normal * depth;
+            }
+            const hk::Vector4 c12 = sum.col[1].cross(sum.col[2]), c20 = sum.col[2].cross(sum.col[0]),
+                              c01 = sum.col[0].cross(sum.col[1]);
+            const float determinant = sum.col[0].dot3(c12);
+            if (!(determinant > 0.0f))
+                continue;
+            hk::Vector4 move = hk::Vector4{ c12.dot3(wanted), c20.dot3(wanted), c01.dot3(wanted), 0.0f }
+                             * (1.0f / determinant);
+            const float length = std::sqrt(move.lengthSquared3());
+            if (length > kFurthest * depth)
+                move = move * (kFurthest * depth / length);
+            corner = { corner.x + move.x, corner.y + move.y, corner.z + move.z, 0.0f };
+        }
+        return corners;
+    }
+
     std::vector<FourVectors> m_blocks;
 };
 
-// The convex shape in its own frame (without `offset`); null for meshes and empty shapes.
-std::unique_ptr<hk::ConvexShape> MakeConvex(const Shape& shape)
-{
-    const hk::Vector4 top{ 0.0f, shape.halfExtents.y, 0.0f, 0.0f };
-    switch (shape.kind) {
-    case ShapeKind::Sphere: return std::make_unique<hk::SphereShape>(shape.radius);
-    case ShapeKind::Box: return std::make_unique<hk::BoxShape>(ToHk(shape.halfExtents), 0.0f);
-    case ShapeKind::Capsule: return std::make_unique<hk::CapsuleShape>(top * -1.0f, top, shape.radius);
-    case ShapeKind::Cylinder: return std::make_unique<hk::CylinderShape>(top * -1.0f, top, shape.radius, 0.0f);
-    case ShapeKind::ConvexHull:
-        return shape.hull && !shape.hull->vertices.empty() ? std::make_unique<HullShape>(*shape.hull) : nullptr;
-    default: return nullptr;
-    }
-}
-
-ape::Matrix34 WorldFrame(const Shape& shape, const ape::Matrix34& owner)
-{
-    return shape.hasOffset ? Concatenate(shape.offset, owner) : owner;
-}
+std::unique_ptr<hk::ConvexShape> MakeConvex(const Shape& shape) { return MakeConvexShape(shape, 0.0f); }
 
 bool ClosestOfConvexPair(const hk::ConvexShape& a, const hk::Transform& frameA, const hk::ConvexShape& b,
                          const hk::Transform& frameB, float maxDistance, ClosestPoint& out)
@@ -111,7 +134,7 @@ void ForEachTriangleIn(const TriangleMesh& mesh, const hk::Aabb& reach, Visit&& 
 {
     hk::TriangleShape triangle;
     triangle.m_type = hk::kShapeTypeTriangle;
-    for (std::size_t i = 0; i < mesh.triangles.size(); ++i) {
+    mesh.ForEachNear({ FromHk(reach.min), FromHk(reach.max) }, [&](std::size_t i) {
         ape::Vec3 corners[3];
         mesh.Corners(i, corners[0], corners[1], corners[2]);
         const auto [lowX, highX] = std::minmax({ corners[0].x, corners[1].x, corners[2].x });
@@ -119,11 +142,12 @@ void ForEachTriangleIn(const TriangleMesh& mesh, const hk::Aabb& reach, Visit&& 
         const auto [lowZ, highZ] = std::minmax({ corners[0].z, corners[1].z, corners[2].z });
         if (lowX > reach.max.x || highX < reach.min.x || lowY > reach.max.y || highY < reach.min.y ||
             lowZ > reach.max.z || highZ < reach.min.z)
-            continue;
+            return true;
         for (int corner = 0; corner < 3; ++corner)
             triangle.m_vertices[corner] = ToHk(corners[corner]);
         visit(triangle, mesh.triangles[i].key);
-    }
+        return true;
+    });
 }
 
 // Every triangle of `mesh` near the convex shape; the normals point from the mesh to it.
@@ -153,6 +177,40 @@ void AgainstMesh(const Shape& convex, const ape::Matrix34& owner, const Shape& m
 }
 
 } // namespace
+
+ape::Matrix34 WorldFrame(const Shape& shape, const ape::Matrix34& owner)
+{
+    return shape.hasOffset ? Concatenate(shape.offset, owner) : owner;
+}
+
+std::unique_ptr<hk::ConvexShape> MakeConvexShape(const Shape& shape, float maxRounding)
+{
+    constexpr float kLargestShare = 0.2f;   // of the thinnest half
+    const auto roundingOf = [maxRounding](float thinnest) { return std::min(maxRounding, kLargestShare * thinnest); };
+    const ape::Vec3& half = shape.halfExtents;
+    hk::Vector4 top{ 0.0f, half.y, 0.0f, 0.0f };
+    switch (shape.kind) {
+    case ShapeKind::Sphere: return std::make_unique<hk::SphereShape>(shape.radius);
+    case ShapeKind::Box: {
+        const float r = roundingOf(std::min({ half.x, half.y, half.z }));
+        return std::make_unique<hk::BoxShape>(hk::Vector4{ half.x - r, half.y - r, half.z - r, 0.0f }, r);
+    }
+    case ShapeKind::Capsule: return std::make_unique<hk::CapsuleShape>(top * -1.0f, top, shape.radius);
+    case ShapeKind::Cylinder: {
+        const float r = roundingOf(std::min(half.y, shape.radius));
+        top.y -= r;
+        return std::make_unique<hk::CylinderShape>(top * -1.0f, top, shape.radius - r, r);
+    }
+    case ShapeKind::ConvexHull: {
+        if (!shape.hull || shape.hull->vertices.empty())
+            return nullptr;
+        const ape::Vec3 &low = shape.hull->bounds.min, &high = shape.hull->bounds.max;
+        const float r = roundingOf(0.5f * std::min({ high.x - low.x, high.y - low.y, high.z - low.z }));
+        return std::make_unique<HullShape>(*shape.hull, r);
+    }
+    default: return nullptr;
+    }
+}
 
 void ForEachClosestPoint(const Shape& a, const ape::Matrix34& frameA, const Shape& b, const ape::Matrix34& frameB,
                          float maxDistance, const std::function<void(const ClosestPoint& point)>& report)

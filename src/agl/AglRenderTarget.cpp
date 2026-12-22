@@ -901,6 +901,7 @@ float GetViewLightLimit()
 void AglRenderTarget::BeginRender()
 {
     g_rendering = this;
+    AdvanceFrame();
     AglRenderTarget* view = renderCopy;
     view->UpdateMatrices(true);
     UpdateFogConstants(view->fog[0]);
@@ -909,8 +910,7 @@ void AglRenderTarget::BeginRender()
     view->ApplyViewport();
 
     // NOTE: the console also resets the render thread's stack allocator
-    // (0x010DD718) here, and BeginRender and EndRender both advance the
-    // counter at 0x010DDA78 (GetFrame()).
+    // (0x010DD718) here.
     GetStencilShadowCasters().clear();
     EndBucketDraw();
     for (int i = 0; i < GetSceneBucketCount(); ++i) {
@@ -929,8 +929,12 @@ void AglRenderTarget::BeginRender()
     GetAnimationClock().field_C = animate ? g_groupAnimationScale[group & 7] : 0.0f;
 
     // The emitter queues start empty for the view.
+    // NOTE: where the console empties the outline list was not located; the lines are
+    // made for one camera, so every view starts its own list.
+    GetOutlineSystem().jobs.Clear();
     AglEmitterDrawQueue& emitters = GetEmitterDrawQueue();
     emitters.entryCount = 0;
+    emitters.jobOutputs = nullptr;
     for (uint32_t& count : emitters.listCount)
         count = 0;
 
@@ -1096,6 +1100,7 @@ void AglRenderTarget::EndRender(void (*done)(AglRenderTarget* target))
         SetViewportRect(viewportRect);
     }
     g_rendering = nullptr;
+    AdvanceFrame();
     if (done)
         done(this);
 }
