@@ -160,6 +160,8 @@ void ClearActiveSnapshots() {
 
 }  // namespace
 
+void SetGmxTickDivisor(uint32_t divisor) { g_gmxTickDivisor = divisor; }
+
 // @func 0x006E1AD8 GmxApplySnapshots
 // Recomputes the group levels from the active snapshots and starts fades to them that take
 // `fadeTime` seconds.

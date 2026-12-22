@@ -312,7 +312,8 @@ struct StreamPlayParams {
     uint32_t field_1DC;           // the sound's stream flags (bits 1..3 cleared without a child stream)
     float pitch_1E0;
     int32_t pan_1E4;
-    uint8_t pad_1E8[0x1F0 - 0x1E8];
+    float volume_1E8;             // stream handler base volume (StartGrainStream)
+    int32_t azimuth_1EC;          // stream handler userData_130 (StartGrainStream)
     uint32_t userData_1F0;        // the owner's streamUserData_21C
     const StreamSoundRecord* sound_1F4;
     const uint8_t* extra_1F8;  // words +4..+0xF and +0x10..+0x23 go to the stream
@@ -334,6 +335,24 @@ void ApplyStreamPlayParamsToChildren(hand::SoundInstance* handler, const StreamP
 // params on the stream handler and all its sub-handlers. Ignored for unknown, non-root or
 // stream-less handles.
 void ReapplyStreamGrain(uint32_t handle, hand::SoundInstance* owner, const snd::GrainList* list);
+// Starts the file of a Stream grain as a new stream sound (SndStreamExPlayFile) and binds
+// it to the grain: voice settings from the effect records, the sound's bend ranges and
+// volume curve, the owner's tree values, and the owner learns its stream root. The handle,
+// or 0.
+uint32_t StartGrainStreamFile(hand::SoundInstance* owner, const uint8_t* grain, const StreamPlayParams& params);
+// MultiStream plugin entry for Stream grains: by the sound's stream flags (bits 1..3) the
+// request starts a new stream (0), queues the file after the running child stream (2, or 6
+// with up to 7 waiting) or queues a synced transition to it (8). The new handle, or 0.
+uint32_t StartGrainStream(StreamPlayParams* params);
+// Starts the synth voice of a stream channel on its first ready buffer; 0 or a negative
+// error (see SndValloc.cpp).
+int32_t PlayStreamVoice(r13::StreamHandler* handler, r13::Stream* channel, int32_t channelIndex);
+extern int32_t g_streamVoicesStarted;
+// snd_ProcessStreamTick: the stream handler type's poll (root stream state machine).
+int32_t ProcessStreamTick(hand::SoundInstance* instance);
+extern uint32_t g_maxStreamTickUsec;
+extern int32_t g_streamsStoppedByTick;
+extern uint8_t g_streamRebuffering;
 // Unlinks a voice from the active list, updates group/type counters, releases its synth
 // context (unless `keepContext`) and resets the slot.
 void FreeVoice(int32_t voice, bool keepContext);
@@ -375,6 +394,9 @@ void MoveInstanceVoicesToGroup(hand::SoundInstance* instance, int8_t group);
 // Per-tick refresh of the voices with pending volume/pan/pitch/parameter requests.
 void UpdateVoiceOutputs();
 extern uint32_t g_pitchUpdateAll;  // NOTE: 0x011D86A0
+extern uint32_t g_minStealAgeTicks;  // NOTE: 0x00F8E888, playing voices younger than this are never stolen
+extern uint32_t g_masterPitchFlags;     // NOTE: 0x011D7D48
+extern uint32_t g_groupPitchFlags[32];  // NOTE: 0x011D7CC8
 extern float g_masterPitch;        // NOTE: 0x00F8E5EC
 
 // Runs the queued per-voice requests (pause/unpause, key-on, silence, key-off) and clears

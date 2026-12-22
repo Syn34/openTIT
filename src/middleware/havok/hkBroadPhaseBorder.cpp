@@ -169,4 +169,16 @@ void BroadPhaseBorder::postSimulationCallbackFromBase(WorldPostSimulationListene
     static_cast<BroadPhaseBorder*>(base)->postSimulationCallback(world);
 }
 
+// @func 0x0092D9B0 hkpWorld::setBroadPhaseBorder
+void BroadPhaseBorderSlot::set(BroadPhaseBorder* border)
+{
+    if (m_border) {
+        m_border->deactivate();
+        m_border->removeReference();
+    }
+    m_border = border;
+    if (border)
+        border->addReference();
+}
+
 } // namespace hk

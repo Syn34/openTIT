@@ -5,6 +5,9 @@
 
 #include <cstddef>
 
+#include "middleware/havok/hkMemory.h"
+#include "middleware/havok/hkVertexFormat.h"
+
 namespace hk {
 namespace {
 
@@ -353,6 +356,7 @@ void finishCollisionFilterList(void* obj, int finishing) { setFilterType(obj, fi
 // @func 0x0087EEC0 hkpNamedMeshMaterial::finishLoadedObject
 // @func 0x008FAC70 hkcdStaticMeshTreeBase::finishLoadedObject
 // @func 0x0099DFA8 hkpBvCompressedMeshShapeTree::finishLoadedObject
+// @func 0x0099DA98 hkcdStaticMeshTree<hkpBvCompressedMeshShapeTree config>::finishLoadedObject (the template base's copy)
 // @func 0x00A3A4A4 hkaAnnotationTrack::Annotation::finishLoadedObject
 // @func 0x00A3B704 hkaSkeletonMapperData::finishLoadedObject
 void finishSerialisedOnly(void*, int) {}
@@ -410,6 +414,121 @@ void finishProjectileGun(void* obj, int finishing)
 {
     finishFirstPersonGun(obj, finishing);
     static_cast<ProjectileGunImage*>(obj)->projectiles.resetUnowned();
+}
+
+namespace {
+// hkMemoryMeshShape: sections index into two shared index buffers (16- and 32-bit);
+// their pointers were not serialised.
+struct MemoryMeshSectionImage {
+    std::uint8_t pad0[8];
+    std::uint8_t primitiveType;     // +0x08 hkMeshSection::PrimitiveType
+    std::uint8_t pad9[3];
+    std::int32_t numPrimitives;     // +0x0C
+    std::uint8_t indexType;         // +0x10 1: 16-bit, 2: 32-bit
+    std::uint8_t pad11[3];
+    void* indices;                  // +0x14
+    std::uint8_t pad18[8];
+};
+static_assert(sizeof(void*) != 4 || sizeof(MemoryMeshSectionImage) == 0x20, "section size");
+struct MemoryMeshShapeImage {
+    std::uint8_t header[8];
+    MemoryMeshSectionImage* sections;   // +0x08
+    std::int32_t numSections;           // +0x0C
+    std::uint32_t sectionsCapacity;
+    std::uint16_t* indices16;           // +0x14
+    std::uint8_t pad18[8];
+    std::uint32_t* indices32;           // +0x20
+};
+} // namespace
+
+// Each section takes the next run of its index buffer, in section order.
+// @func 0x00A08C90 hkMemoryMeshShape::hkMemoryMeshShape(hkFinishLoadedObjectFlag)
+void finishMemoryMeshShape(void* obj, int finishing)
+{
+    if (!finishing)
+        return;
+    auto* mesh = static_cast<MemoryMeshShapeImage*>(obj);
+    std::uint16_t* next16 = mesh->indices16;
+    std::uint32_t* next32 = mesh->indices32;
+    for (int i = 0; i < mesh->numSections; ++i) {
+        MemoryMeshSectionImage& section = mesh->sections[i];
+        const int numIndices = MeshPrimitiveUtil::calculateNumIndices(
+            MeshPrimitiveUtil::PrimitiveType(section.primitiveType), section.numPrimitives);
+        if (section.indexType == 1) {
+            section.indices = next16;
+            next16 += numIndices;
+        } else if (section.indexType == 2) {
+            section.indices = next32;
+            next32 += numIndices;
+        }
+    }
+}
+
+namespace {
+// hkpBallGun: the queue of fired balls is runtime only; a finished gun gets a fresh one
+// with room for m_maxBulletsInWorld balls.
+struct BallQueueImage {
+    void** data;
+    std::int32_t capacity;
+    std::int32_t head;
+    std::int32_t tail;
+    std::int32_t count;
+};
+struct BallGunImage {
+    std::uint8_t header[8];
+    std::uint8_t type;                 // +0x08 hkpFirstPersonGun::Type
+    std::uint8_t pad9[0x30 - 0x9];
+    std::int32_t maxBulletsInWorld;    // +0x30
+    std::uint8_t pad34[0x50 - 0x34];
+    BallQueueImage* addedBodies;       // +0x50
+};
+constexpr std::uint8_t kGunTypeBallGun = 1;
+constexpr std::uint8_t kGunTypeMountedBallGun = 4;
+} // namespace
+
+// @func 0x009DF878 hkpBallGun::hkpBallGun(hkFinishLoadedObjectFlag)
+// @func 0x009E08F8 hkpBallGun::hkpBallGun(hkFinishLoadedObjectFlag) (identical copy)
+void finishBallGun(void* obj, int finishing)
+{
+    finishFirstPersonGun(obj, finishing);
+    if (!finishing)
+        return;
+    auto* gun = static_cast<BallGunImage*>(obj);
+    gun->type = kGunTypeBallGun;
+    MemoryAllocator& heap = MemoryRouter::getInstance().heap();
+    auto* queue = static_cast<BallQueueImage*>(heap.blockAlloc(int(sizeof(BallQueueImage))));
+    *queue = BallQueueImage{nullptr, 0, 0, 0, 0};
+    if (gun->maxBulletsInWorld > 0) {
+        queue->data = static_cast<void**>(heap.blockAlloc(gun->maxBulletsInWorld * int(sizeof(void*))));
+        queue->capacity = gun->maxBulletsInWorld;
+    }
+    gun->addedBodies = queue;
+}
+
+// @func 0x009E24B4 hkpMountedBallGun::hkpMountedBallGun(hkFinishLoadedObjectFlag)
+void finishMountedBallGun(void* obj, int finishing)
+{
+    finishBallGun(obj, finishing);
+    if (finishing)
+        static_cast<BallGunImage*>(obj)->type = kGunTypeMountedBallGun;
+}
+
+namespace {
+struct VehicleWheelCollideImage {
+    std::uint8_t header[8];
+    std::uint8_t alreadyUsed;   // +0x08
+    std::uint8_t type;          // +0x09 hkpVehicleWheelCollide::WheelCollideType
+};
+constexpr std::uint8_t kRayCastWheelCollide = 1;
+} // namespace
+
+// The embedded reject-chassis listener (+0x14) only needs its vtables, which the C++
+// object model owns; the wheel-collide type is runtime only.
+// @func 0x009F958C hkpVehicleRayCastWheelCollide::hkpVehicleRayCastWheelCollide(hkFinishLoadedObjectFlag)
+void finishVehicleRayCastWheelCollide(void* obj, int finishing)
+{
+    if (finishing)
+        static_cast<VehicleWheelCollideImage*>(obj)->type = kRayCastWheelCollide;
 }
 
 } // namespace hk

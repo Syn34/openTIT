@@ -73,6 +73,9 @@ struct MoverCreationSettings {
     float maxCreateDistance = 1.0e30f;   // +0x30: farther from the graph counts as off it
     bool keepClientStart = false;        // +0x29: with the debug start flag, keep the exact start
     float defaultColor[4] = {};          // 0x011AE7BC +0x70: initial override colour
+    // +0x0C: a "huge" value: a puppet's repulsor bulk (it never gives way) and the starting
+    // distance of the custom-link reach check. NOTE: runtime value; the port assumes FLT_MAX.
+    float huge = 3.4e38f;
 };
 extern MoverCreationSettings g_moverCreation;
 
@@ -386,7 +389,41 @@ struct Mover {
     void ReleaseHeldObstacle();
     // ReleaseHeldObstacle, then drops the handle.
     void DropHeldObstacle();
+    // Replaces the mover's tune with a validated copy of `tune` and applies it: repulsor
+    // radii/type/flags, a plan layer switch (re-attaching to the closest area of the new layer,
+    // or going off the graph when it is empty), the auto obstacle (released when switched
+    // off), the ground probe (created, retimed or freed) and the route state's path spec,
+    // flags and layer.
+    void SetTune(const replay::MoverTune& tune);
+    // Puppet mode: the client drives the mover's transform. Entering remembers the mode it
+    // left (field_40C), drops the path and makes the repulsor body area-less with the puppet
+    // bulk; leaving re-attaches to the graph (LeavePuppetMode) and resumes the goal given
+    // while in puppet mode, else what the mover was doing before.
+    void SetPuppetMode(bool enable);
+    // Back from puppet mode: snaps the client's transform onto the closest area of the plan
+    // layer (obstacles ignored when the tune lets puppets exit inside them), resumes there
+    // in the deferring behaviour and gives the repulsor back its bulk and area.
+    void LeavePuppetMode();
+    // Re-applies a state saved with SaveGoalState (on a replacement mover): the goto / stop /
+    // move-in-direction goal, the facing request, the freeze flags and puppet mode.
+    void RestoreGoalState(const MoverGoalState& state);
+    // Custom-link mode (the client animates the jump of a custom link). Enabling needs a
+    // walking mover within the link's approach range of its entry (the link not full) or a
+    // mover already jumping; false (reported) otherwise. Disabling finishes the link, or
+    // resumes the goal given meanwhile.
+    bool SetCustomLinkMode(bool enable);
 };
+// Public API (mover EnableCustomLinkMode): locked and logged Mover::SetCustomLinkMode.
+bool MoverEnableCustomLinkMode(Mover* mover, bool enable);
+// Public API (mover EnablePuppetMode): locked and logged Mover::SetPuppetMode.
+void MoverEnablePuppetMode(Mover* mover, bool enable);
+// Public API (mover TeleportToSpace): rebuilds the mover in place in `space` at the world pose
+// pos / rot (same tune, flock and replay id), teleports it with `vel` (and onto `area` when it
+// belongs to that space) and restores its goal state. Nothing happens when the space is gone.
+void MoverTeleportToSpace(Mover* mover, const small3::SharedRef& space, const small::Vec3& pos,
+                          const replay::Rotation& rot, const small::Vec3& vel, const spaces::AreaRef* area);
+// Public API (mover SetTune): locked and logged Mover::SetTune.
+void MoverSetTune(Mover* mover, const replay::MoverTune* tune);
 
 // Locked API entry: logs the destruction for replay and destroys the mover.
 // NOTE: with profiling enabled the original also times this call into a profiler slot.

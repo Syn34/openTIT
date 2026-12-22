@@ -790,4 +790,42 @@ ShapeKey TriSampledHeightFieldCollection::getNextKey(ShapeKey key) const
     return (ShapeKey(z) << 16) | (ShapeKey(x) << 1);
 }
 
+// @func 0x008B3920 hkpTriSampledHeightFieldCollection::getChildShape
+// @func 0x008B3918 hkpTriSampledHeightFieldCollection::getChildShape (thunk via hkpShapeContainer)
+const Shape* TriSampledHeightFieldCollection::getChildShape(ShapeKey key, ShapeBuffer& buffer) const
+{
+    const auto& field = *static_cast<const SampledHeightFieldShape*>(m_heightfield);
+    const int x = int((key >> 1) & 0x7FFF);
+    const int z = int(key >> 16);
+    const int triangle = int(key & 1);
+
+    // The cell's corners: 0 = (x, z), 1 = (x, z + 1), 2 = (x + 1, z), 3 = (x + 1, z + 1).
+    const Vector4& scale = field.m_intToFloatScale;
+    auto corner = [&](int cx, int cz) {
+        return Vector4{float(cx) * scale.x, field.getHeightAt(cx, cz) * scale.y, float(cz) * scale.z, 0.0f};
+    };
+    const Vector4 corners[4] = {corner(x, z), corner(x, z + 1), corner(x + 1, z), corner(x + 1, z + 1)};
+
+    // Unflipped cells split along 1-2 into (0, 1, 2) and (3, 2, 1); flipped cells along
+    // 0-3 into (0, 1, 3) and (0, 3, 2).
+    static const int kCornerOf[2][2][3] = {{{0, 1, 2}, {3, 2, 1}}, {{0, 1, 3}, {0, 3, 2}}};
+    const int* pick = kCornerOf[field.getTriangleFlip() ? 1 : 0][triangle];
+
+    TriangleShape* shape = newTriangle(buffer);
+    shape->m_radius = m_radius;
+    for (int i = 0; i < 3; ++i)
+        shape->m_vertices[i] = corners[pick[i]];
+    if (m_weldingInfo) {
+        shape->m_weldingInfo = std::uint16_t(m_weldingInfo[(z * (m_xRes - 1) + x) * 2 + triangle]);
+        shape->m_weldingType = 0;   // hkpWeldingUtility::WELDING_TYPE_ANTICLOCKWISE
+    } else {
+        shape->m_weldingInfo = 0;
+        shape->m_weldingType = kWeldingTypeNone;
+    }
+    const Vector4& e = m_triangleExtrusion;
+    shape->m_isExtruded = e.x * e.x + e.y * e.y + e.z * e.z > 0.0f;
+    shape->m_extrusion = e;
+    return shape;
+}
+
 } // namespace hk

@@ -8,8 +8,10 @@
 #include "middleware/audio/SndSmall2.h"
 #include "middleware/audio/SndHandles.h"
 #include "middleware/audio/MsRing.h"
+#include "middleware/audio/SndMidiClock.h"
 
 namespace snd::file { struct FileInterface; }
+namespace snd::r16 { struct VoiceEffectRecord; }
 
 namespace snd::r13 {
 
@@ -46,17 +48,11 @@ struct StreamChannelTable {
 };
 
 // MultiStream voice callback bookkeeping (snd_stream_scream.cpp).
-struct StreamVoiceOwner {
-    uint8_t pad_0[0x1E94];
-    int32_t voiceId_1E94;
-};
-struct StreamVoiceSink {
-    uint8_t pad_0[0x23C];
-    StreamVoiceOwner* owner_23C;
-};
 extern int32_t g_streamVoicesReleased;  // NOTE: synth state (0x00F8E958) +0x30
 // Callback types 1, 2 and 4 release the owner's voice id; 3 and 5 are ignored.
-void StreamVoiceCallback(void* unused, StreamVoiceSink* sink, int32_t type);
+// `owner` is the stream handler (sound instance) the voice was started for; the voice id
+// lives in its stream (Stream::field_1E94).
+void StreamVoiceCallback(void* unused, hand::SoundInstance* owner, int32_t type);
 
 // NOTE: the former DecodeState view of the brb globals is brb::Proc (SndBrb.h).
 
@@ -141,7 +137,7 @@ struct StreamDesc {
     uint32_t pad_2B4;
     struct Stream* stream_2B8;  // stream the queued file is for
     int32_t result_2BC;  // queued: parse-queue slot + 1 (port; the original kept the slot's address)
-    uint8_t pad_2C0[0x2C8 - 0x2C0];
+    uint64_t startPosition_2C0;  // stream position when this record became the playing one
     uint32_t samplesPlayed_2C8;
     uint32_t field_2CC;  // NOTE: reported by SndStreamExGetBufferInfo
     uint32_t pad_2D0;
@@ -171,8 +167,12 @@ struct SubStreamSet {
 struct Stream {
     uint32_t field_0;
     int32_t id_4;  // channel id passed to the file player
-    StreamChannelTable channelTable_8;
-    uint8_t pad_11C[0x6A8 - 0x11C];
+    // The channel's buffer ring: the same 0x6A0 bytes seen as channel table (flag entries and
+    // channel ids) by the stream code and as buffer manager (read slots) by the file player.
+    union {
+        StreamChannelTable channelTable_8;
+        ms::StreamManager manager_8;
+    };
     StreamHandler* handlers_6A8;  // chain of the stream's handlers (sound instances)
     void* channelPair_6AC;        // NOTE: channel-pair record the stream was given (0x6F8248)
     uint8_t claimed_6B0;          // the pool slot is in use
@@ -185,10 +185,12 @@ struct Stream {
     SubStreamSet subStreamSet_6B8;  // sub-stream bookkeeping (0x6F852C)
     Stream* channels_1DC8[16];    // channel streams (root only)
     int32_t request_1E08;         // file-player request stream, -1 when closed
-    uint8_t pad_1E0C[0x1E20 - 0x1E0C];
+    uint8_t pad_1E0C[0x1E18 - 0x1E0C];
+    uint64_t bufferPosition_1E18;   // stream position of the buffer queued last (its slot's +0x48)
     StreamSettings settings_1E20;   // envelope times (adsr::AdsrTimes)
     float field_1E4C;               // NOTE: starts at 1.0
-    uint8_t pad_1E50[0x1E54 - 0x1E50];
+    uint8_t bendDown_1E50, bendUp_1E51;  // pitch-bend ranges of a grain-started stream (semitones << 7)
+    uint8_t pad_1E52[2];
     // File descriptor records the stream holds (each may own a MIDI buffer).
     StreamDesc* desc_1E54;  // file player in use
     StreamDesc* desc_1E58;  // first player attached since the last reset
@@ -197,7 +199,7 @@ struct Stream {
     int32_t outstanding_1E64;  // reads still queued
     int32_t state_1E68;  // 10: closed / waiting for the parse of a queued file, then 11 ...
     int32_t opened_1E6C;  // number of times a player was attached
-    uint32_t pad_1E70;
+    uint32_t rebufferTicks_1E70;  // ticks spent rebuffering
     int32_t field_1E74;
     uint8_t flag_1E78;
     uint8_t numChannels_1E79;
@@ -221,18 +223,16 @@ struct Stream {
     uint32_t syncPeriod_1ECC;    // act every n-th unit
     uint32_t mode_1ED0;          // bit 0 from start flag 2, 0x80 from start flag 0x10
     float volume_1ED4;
-    uint32_t field_1ED8, field_1EDC, field_1EE0, field_1EE4;
-    // MIDI player state (0x68 bytes at +0x1EE8).
-    uint8_t midiPlayer_1EE8[0x1F24 - 0x1EE8];
-    uint32_t ticksPerQuarter_1F24;
-    uint32_t pad_1F28;
-    uint32_t tick_1F2C;
-    uint32_t beat_1F30;
-    uint32_t measure_1F34;
-    uint32_t field_1F38;  // NOTE: counter of unit 4 (marker / section?)
-    uint32_t events_1F3C;  // units crossed this update: 1 tick, 2 beat, 4 measure, 0x100 unit 4, 0x40 any
-    uint8_t midiPlayerTail_1F40[0x1F50 - 0x1F40];
-    uint32_t field_1F50, field_1F54;
+    // The play request the stream was started from (native pointers; 32-bit words on the PS3).
+    hand::SoundInstance* owner_1ED8;            // sound that started the stream
+    const uint8_t* grain_1EDC;                  // its stream grain
+    const r16::VoiceEffectRecord* effects_1EE0; // voice effects of the grain, or null
+    void* bank_1EE4;                            // SoundBank of the owner
+    // MIDI player of the stream's MIDI file (0x68 bytes at +0x1EE8). Its flags_54 are the
+    // units crossed this update: 1 tick, 2 beat, 4 measure, 0x100 note-length marker, 0x40 any.
+    midi::MidiClock midiClock_1EE8;
+    uint32_t pendingEvents_1F50;  // events of a loop restart, reported with the next update
+    uint32_t field_1F54;
 
     void AdvanceState10To11();  // closed (10) -> reopened (11)
     // Makes `player` current (and first / base player where those are still unset).

@@ -19,7 +19,7 @@ int32_t ClaimRing::TryClaimWrite() {
     Slot& s = slots[writeIndex];
     if (s.readClaimed || s.writeClaimed) return -1;
     s.writeClaimed = 1;
-    return fill;
+    return static_cast<int32_t>(writeIndex);
 }
 
 // @func 0x007050E4 ClaimRing::TryClaimRead
@@ -29,7 +29,7 @@ int32_t ClaimRing::TryClaimRead() {
     Slot& s = slots[readIndex];
     if (s.readClaimed || s.writeClaimed) return -1;
     s.readClaimed = 1;
-    return fill;
+    return static_cast<int32_t>(readIndex);
 }
 
 // @func 0x00705274 ClaimRing::CountWriteClaimedPending

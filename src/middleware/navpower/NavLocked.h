@@ -8,8 +8,10 @@
 
 #include <cstdint>
 #include <mutex>
+#include <vector>
 
 #include "middleware/navpower/NavArray.h"
+#include "middleware/navpower/NavAsync.h"
 #include "middleware/navpower/NavComponent.h"
 #include "middleware/navpower/NavMoverTypes.h"
 #include "middleware/navpower/NavRefs.h"
@@ -165,19 +167,50 @@ struct SystemParts : r23::ComponentSet {
 SystemParts& InitSystemComponents();
 // Public API: attaches NavPower to a SPURS instance (no-op beyond logging on PC).
 void SetSpursData(const replay::SpursData* data);
-// Asynchronous (threaded) simulation driver (system +0x40).
-struct AsyncSimulator {
-    virtual ~AsyncSimulator() = default;
-    virtual void SimulateAsync(float simTime, const replay::AsyncSimSpec* spec) = 0;  // slot 2
-    virtual void EnableAsyncSimulation(bool enable) = 0;                              // slot 6
-    // NOTE: slots 7..9 named from their use by the obstacle destroy API.
-    // Slot 7: true while an asynchronous step is running (objects must not be destroyed).
-    virtual bool IsSimulating() const { return false; }
-    // Slot 8: takes the handle and destroys its object once the running step has finished.
-    virtual void DeferDestroy(refs::TrackedHandle* handle) { delete handle; }
-    // Slot 9: drops a creation still queued for the next step.
-    virtual void CancelPendingCreation(refs::RefBlock* block) { (void)block; }
+// Asynchronous simulation driver (system +0x40, vtable 0x00F2C488). Work that must not run
+// while a step is in flight (the step itself, deferred destructions and deferred creations)
+// is queued as tracked handles; RunQueued runs and deletes them in queue order. With
+// asynchronous simulation enabled, SimulateAsync queues the step and kicks the worker thread
+// to run the queue; otherwise the step runs on the calling thread.
+class AsyncSimulator {
+public:
+    using CompletionCallback = void (*)();
+    AsyncSimulator() = default;
+    ~AsyncSimulator();
+    AsyncSimulator(const AsyncSimulator&) = delete;
+    AsyncSimulator& operator=(const AsyncSimulator&) = delete;
+    static void operator delete(void* p);
+
+    // Slot 2: simulates `simTime` seconds; asynchronously (on a worker started with `spec`'s
+    // thread settings, restarted when they change) while enabled.
+    void SimulateAsync(float simTime, const replay::AsyncSimSpec* spec);
+    // Slot 3: runs and deletes every queued handle (oldest first).
+    void RunQueued();
+    // Slot 4 / 5: the hook run after each asynchronous step.
+    void SetCompletionCallback(CompletionCallback callback);
+    void InvokeCompletionCallback() const;
+    // Slot 6: switching off runs (cancels) everything still queued.
+    void EnableAsyncSimulation(bool enable);
+    // Slot 7: true while asynchronous simulation is enabled; objects must then not be
+    // created or destroyed directly but through Queue.
+    bool IsSimulating() const;
+    // Slot 8: queues `handle`; it is run and deleted by the next RunQueued.
+    void Queue(refs::TrackedHandle* handle);
+    // Slot 9: deletes (without running) the queued handle on `block`.
+    void CancelPendingCreation(refs::RefBlock* block);
+
+    // NOTE: older call sites name slot 8 after its use for destructions.
+    void DeferDestroy(refs::TrackedHandle* handle) { Queue(handle); }
+
+private:
+    std::vector<refs::TrackedHandle*> queue_4;  // newest at the back
+    async::AsyncSimThread* thread_8 = nullptr;
+    replay::AsyncSimSpec spec_C{false, 0, 3};    // settings the worker was started with
+    bool enabled_18 = true;
+    CompletionCallback completion_1C = nullptr;
 };
+// Creates the system's asynchronous simulation driver.
+AsyncSimulator* CreateAsyncSimulator();
 // SPU job modules (system +0x44).
 struct SpuModules {
     virtual ~SpuModules() = default;
@@ -217,10 +250,22 @@ void DestroyLink(r23::LinkType* link);
 bool GetLinkEdges(const refs::RefPtr& link, small::Vec3 entryEdge[2], small::Vec3 exitEdge[2]);
 // Public obstacle API: creates a box obstacle at a world position/rotation in `space` and
 // carves it into the affected plan layers. Null when the space is gone or creation failed.
+// CreateObstacle, or while an asynchronous step runs a queued creation (PendingObstacleCreation);
+// either way a counted handle whose block receives the obstacle. The second form uses the
+// default space.
+refs::RefPtr CreateObstacleAsync(const small3::SharedRef& space, const replay::Vec3* pos, const replay::Rotation* rot,
+                                 const replay::Slot14Value* boxExtents, const obstacles::ObstacleSettings* settings);
+refs::RefPtr CreateObstacleAsync(const replay::Vec3* pos, const replay::Rotation* rot,
+                                 const replay::Slot14Value* boxExtents, const obstacles::ObstacleSettings* settings);
 obstacles::Obstacle* CreateObstacle(const small3::SharedRef& space, const replay::Vec3* pos,
                                     const replay::Rotation* rot, const replay::Slot14Value* boxExtents,
                                     const obstacles::ObstacleSettings* settings);
 void EnableBatchProbeProcessing(bool enable);
+// Public API: hands NavPower the client's answers to its batched ground probes. Results are
+// matched in order against the oldest outstanding probe items (by request id; a result
+// that does not match the oldest item is skipped); each answered item takes the hit flag
+// and the hit point (into its space) and moves to the front of the item list.
+void SupplyProbeResults(const replay::ProbeRequest* results, int32_t count);
 void EnableDistributedSteeringUpdates(bool enable);
 void ForceSnapToNavgraphForCreateAndTeleport(bool enable);
 void NavigatorEnableConstraintSolver(bool enable);

@@ -75,8 +75,8 @@ struct SoundInstance {
     uint16_t grainFlags_23E;       // bit 0: stop requested (jump to the on-stop marker)
     void* bank_240;                // SoundBank the sound was started from
     const void* parentSound_244;   // NOTE: descriptor of the owning (parent) sound
-    // Stream child started by a Stream grain (NOTE: its first word is the MultiStream stream
-    // the multitrack-volume grains address).
+    // Root sound instance of the stream child a Stream grain started (its first word is the
+    // child's handle; set by valloc::StartGrainStream).
     void* const* streamChild_248;
 };
 // NOTE: 0x24C bytes on PS3 (32-bit pointers); offsets in field names refer to that layout.

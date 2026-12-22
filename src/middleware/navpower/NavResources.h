@@ -21,7 +21,6 @@ struct LoadedResource : refs::DetachingHolderF2C3A0 {
 // Resource manager (NavPower system +0x54).
 struct ResourceManager {
     r22::ResourceHandlerTable handlers_0;
-    uint32_t pad_8[2];
     spatial::PodArray<LoadedResource*> resources_10;  // every image added so far
 
     // Validates `image` and hands each of its top-level blocks, with `owner` and `user`, to

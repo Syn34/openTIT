@@ -174,6 +174,13 @@ SpaceNavigators* NavigatorModuleOf(Space* space) {
 }
 }  // namespace
 
+// @func 0x006CA5DC SpaceNavigators::UpdateVelocities
+void SpaceNavigators::UpdateVelocities(float dt) {
+    // (constraint solver over bodies_18 when dt != 0 and Navigators()->constraintSolver_2C:
+    // not ported, see the header)
+    for (int32_t i = 0; i < navigators_8.count; ++i) navigators_8.data[i]->UpdateVelocity(dt);
+}
+
 // @func 0x006CCB50 SpaceNavigators::DrawBodies
 void SpaceNavigators::DrawBodies() const {
     const Axes& axes = *broadphase_28->axes_0;

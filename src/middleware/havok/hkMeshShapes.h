@@ -347,6 +347,19 @@ private:
     const QsTransform& transformOf(std::uint16_t index) const;
 };
 
+// hkpSampledHeightFieldShape, as far as its triangle collection needs it: a grid of
+// m_xRes x m_zRes height samples; sample (x, z) sits at (x, height, z) * m_intToFloatScale.
+class SampledHeightFieldShape : public Shape {
+public:
+    virtual float getHeightAt(int x, int z) const = 0;
+    // True when each grid cell is split along its other diagonal.
+    virtual bool getTriangleFlip() const = 0;
+
+    int m_xRes = 0;
+    int m_zRes = 0;
+    Vector4 m_intToFloatScale{1.0f, 1.0f, 1.0f, 0.0f};   // +0x40
+};
+
 // hkpTriSampledHeightFieldCollection: a sampled height field seen as a collection of
 // triangles. Key layout: bit 0 picks one of the two triangles of a grid cell, bits
 // 1-15 the cell's x and bits 16-31 its z.
@@ -358,6 +371,9 @@ public:
     void getAabb(const Transform& localToWorld, float tolerance, Aabb& out) const override;
     int calcSizeForSpu(const CalcSizeForSpuInput& input, int spuBufferSizeLeft) const override;
     void setWeldingInfo(ShapeKey key, std::int16_t weldingInfo);
+    // One triangle of a grid cell, built in `buffer` (m_heightfield must be a
+    // SampledHeightFieldShape).
+    const Shape* getChildShape(ShapeKey key, ShapeBuffer& buffer) const override;
     // The wrapped height field.
     // @func 0x008B37C4 hkpTriSampledHeightFieldCollection::getHeightFieldShape
     const Shape* getHeightFieldShape() const { return m_heightfield; }

@@ -127,12 +127,6 @@ struct Vtbl00F2C4B8 {
     uint32_t slot3() const;
 };
 
-// vtable at 0x00F2C488
-struct Vtbl00F2C488 {
-    uint8_t pad_0[0x18];
-    uint8_t field_18;
-    uint8_t slot7() const;
-};
 
 // vtable at 0x00F2C590
 struct Vtbl00F2C590 {

@@ -100,6 +100,8 @@ struct MoverBehaviour {
     virtual bool HasLanded() { return false; }                     // slot 23: the flight is over
     virtual void SetCustomLinkPos(const small::Vec3&) {}           // slot 26
     virtual void SetCustomLinkRot(const small::Vec4&) {}           // slot 27
+    // slot 28: client-driven custom-link mode on/off (the jump waits for the client)
+    virtual void SetCustomLinkMode(bool) {}
     virtual bool IsInCustomLink() { return false; }                // slot 29
     // slot 30: leave custom-link mode through the default jump (speed may be null)
     virtual void SwapToDefaultJump(const float*) {}

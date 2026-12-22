@@ -1100,6 +1100,43 @@ void SurfaceContact::SetArea(const area::Area* area) {
     UpdateOrientation();
 }
 
+// @func 0x0068C4B0 SurfaceContact::CrossOntoArea
+void SurfaceContact::CrossOntoArea(const area::Area& from, const area::Area& to, const Vec3& hingeAxis) {
+    small3::Mat44 oldFrame, newFrame;
+    BuildAreaFrame(from, oldFrame);
+    BuildAreaFrame(to, newFrame);
+    ignoreSlopeOverride_8D = static_cast<uint8_t>(to.ids_30 >> 31);
+
+    auto areaNormal = [](const area::Area& a) {
+        const Vec3& c0 = a.Corner(0);
+        const Vec3& c1 = a.Corner(1);
+        const Vec3& cn = a.Corner(a.NormalVertex());
+        return NormalizedOrZero(Cross({c1.x - c0.x, c1.y - c0.y, c1.z - c0.z},
+                                      {cn.x - c0.x, cn.y - c0.y, cn.z - c0.z}));
+    };
+
+    // Rotate the world heading about the hinge from the old surface into the new one.
+    const Vec3 world = small3::TransformPoint(oldFrame, {std::cos(angle_C), std::sin(angle_C), 0.0f});
+    const Vec3 oldUp{oldFrame.m[2][0], oldFrame.m[2][1], oldFrame.m[2][2]};
+    const Vec3 newNormal = areaNormal(to);
+    const Vec3 heading = r13::ReframeAroundAxis(world, hingeAxis, oldUp, newNormal);
+    angle_C = std::atan2(Dot(heading, Vec3{newFrame.m[1][0], newFrame.m[1][1], newFrame.m[1][2]}),
+                         Dot(heading, Vec3{newFrame.m[0][0], newFrame.m[0][1], newFrame.m[0][2]}));
+    frame_1C = newFrame;
+
+    // Blend time proportional to the angle between the surface normals.
+    const float cosAngle = std::fmin(std::fmax(Dot(areaNormal(from), newNormal), -1.0f), 1.0f);
+    const float duration = settings_4->normalBlendSeconds_F0 * (std::acos(cosAngle) / 3.1415927f);
+    const bool startBlend = blending_8C ? (blendDuration_88 - blendTime_84 < duration) : duration > 0.01f;
+    if (startBlend) {
+        blendDuration_88 = duration;
+        previousRotation_74 = QuatFromMatrix(orientation_90);
+        blending_8C = 1;
+        blendTime_84 = 0.0f;
+    }
+    UpdateOrientation();
+}
+
 TrackedItemRegistry g_trackedItems;
 
 // @func 0x00667F44 TrackedItem::Detach
@@ -1647,6 +1684,9 @@ float g_jumpDefaultDuration = 0.0f;
 
 void JumpingBehavior::CurrentTransform(small3::Mat44* out) const { small3::BuildTransform(*out, rotation_78, position_60); }
 
+// @func 0x00A78EBC JumpingBehavior::SetCustomLinkMode
+void JumpingBehavior::SetCustomLinkMode(bool on) { waiting_9D = flag_9E = on; }
+
 // @func 0x006BDA70 JumpingBehavior::Slot20
 void JumpingBehavior::Slot20() {}
 
@@ -2136,20 +2176,18 @@ small3::QuatWxyz QuatFromForwardUp(const Vec3& forwardIn, const Vec3& upIn) {
     return QuatFromMatrix(m);
 }
 
-SimulationScheduler* g_simScheduler = nullptr;
-
 // @func 0x0067C1F4 SystemSimulate
 void SystemSimulate(float simTime) {
     {
         api::NavLock lock;
         replay::LogSystemSimulate(simTime);
-        if (g_simScheduler->RunsAsync())
-            g_simScheduler->Submit(refs::NewValueHandle(simTime));
+        if (api::System().asyncSim_40->IsSimulating())
+            api::System().asyncSim_40->Queue(refs::NewValueHandle(simTime));
         else
             CoreSystemSimulate(simTime);
     }
-    g_simScheduler->AfterSubmit();
-    g_simScheduler->Kick();
+    api::System().asyncSim_40->RunQueued();
+    api::System().asyncSim_40->InvokeCompletionCallback();
 }
 
 float FastAtan2(float y, float x) {
@@ -3042,7 +3080,7 @@ void SystemStop() {
         async::ReportError("SystemStop() called without the system running. Ignoring.\n");
         return;
     }
-    g_simScheduler->AfterSubmit();
+    api::System().asyncSim_40->RunQueued();
     if (g_systemObjects && reinterpret_cast<const small3::PendingList*>(g_systemObjects)->AnyPending())
         g_systemObjects->RemoveFirstUnkept();  // NOTE: same list viewed as PendingList
     RunShutdownCallbacks();

@@ -39,6 +39,16 @@ struct PointLinkType final : LinkType {
     void EntryEdge(Vec3 out[2]) const override;
     void ExitEdge(Vec3 out[2]) const override;
 
+    // Vtable slot 6: debug drawing of the links on the plan layers in `layerMask`: a line
+    // between the two ends with a box on each (usable colour when either half can be
+    // taken, an arrow head on the end of a one-way link), or the type's own start-end line
+    // when it has no links there; with the planner's debug flags, crosses on the end points
+    // and the type bits as text.
+    void DebugDraw(const small3::Mat44& frame, uint32_t layerMask) const;
+    // Vtable slot 7: circles of the approach range and the jump reach around both ends of
+    // each link on the layers in `layerMask`, in the plane of the end's area.
+    void DrawRanges(const small3::Mat44& frame, uint32_t layerMask) const;
+
     Vec3 start_64{};
     Vec3 end_70{};
 };
@@ -69,6 +79,7 @@ public:
     using RefTrackedHandle::RefTrackedHandle;
     // Vtable slot 2: creates the link now (under the system lock) and links the handle block.
     virtual void Create();
+    void Run() override { Create(); }
 
     small::Vec3 start_C{};
     small::Vec3 end_18{};

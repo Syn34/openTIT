@@ -10,6 +10,7 @@
 #include "middleware/navpower/NavLocked.h"
 #include "middleware/navpower/NavObstacleCarve.h"
 #include "middleware/navpower/NavObstacles.h"
+#include "middleware/navpower/NavPointLink.h"
 #include "middleware/navpower/NavReplayObjects.h"
 #include "middleware/navpower/NavReplaySpecs.h"
 #include "middleware/navpower/NavRound23.h"
@@ -365,3 +366,36 @@ void PendingObstacleCreation::Create() {
 }
 
 }  // namespace navpower::obstacles
+
+namespace navpower::api {
+
+// @func 0x00637E8C CreateObstacleAsync
+refs::RefPtr CreateObstacleAsync(const small3::SharedRef& space, const replay::Vec3* pos, const replay::Rotation* rot,
+                                 const replay::Slot14Value* boxExtents, const obstacles::ObstacleSettings* settings) {
+    NavLock lock;
+    AsyncSimulator* async = System().asyncSim_40;
+    refs::RefBlock* block = NewEmptyRefBlock();
+    if (async && async->IsSimulating()) {
+        auto* pending = new (r8::Memory().Allocate(sizeof(obstacles::PendingObstacleCreation), small2::g_defaultTag))
+            obstacles::PendingObstacleCreation(block);
+        reinterpret_cast<small3::SharedRef&>(pending->ref_8).Assign(space);  // same one-word slot
+        pending->position_C = *pos;
+        pending->rotation_18 = *rot;
+        pending->extents_28 = {boxExtents->x, boxExtents->y, boxExtents->z};
+        pending->settings_38 = *settings;
+        async->Queue(pending);  // runs PendingObstacleCreation::Create after the step
+    } else {
+        reinterpret_cast<async::TrackedState*>(block)->Link(
+            reinterpret_cast<async::LinkPartner*>(CreateObstacle(space, pos, rot, boxExtents, settings)));
+    }
+    block->refsAndFlags_4 += refs::RefBlock::kCountUnit;
+    return refs::RefPtr{block};
+}
+
+// @func 0x006382A8 CreateObstacleAsync
+refs::RefPtr CreateObstacleAsync(const replay::Vec3* pos, const replay::Rotation* rot,
+                                 const replay::Slot14Value* boxExtents, const obstacles::ObstacleSettings* settings) {
+    return CreateObstacleAsync(spaces::DefaultSpaceFor("CreateObstacleAsync"), pos, rot, boxExtents, settings);
+}
+
+}  // namespace navpower::api

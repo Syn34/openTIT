@@ -11,7 +11,9 @@
 
 namespace sly::physics {
 class Body;
+class World;
 class Phantom;
+class WorldObject;
 } // namespace sly::physics
 
 namespace hk {
@@ -248,7 +250,25 @@ public:
     public:
         virtual ~Listener() = default;
         virtual void projectileRemovedCallback(sly::physics::Body* projectile) = 0;
+        // NOTE: names inferred from the arguments fireGun passes (slots +0x10 / +0x18).
+        virtual void projectileCreatedCallback(sly::physics::Body* /*projectile*/) {}
+        virtual void gunFiredCallback(const Vector4& /*from*/, const Vector4& /*to*/) {}
     };
+
+    // Where a shot aimed along [from, to] first meets something.
+    struct AimHit {
+        Vector4 position;
+        Vector4 normal;
+        sly::physics::WorldObject* object = nullptr;
+    };
+    // Sweeps a sphere of `radius` from `from` to `to` through `world`; true with the
+    // first contact in `hit`, false (with `hit` at `to`) when the way is free.
+    static bool castAim(const sly::physics::World& world, const Vector4& from, float radius,
+                        const Vector4& to, AimHit& hit);
+    // Launch velocity of `speed` from `from` that, with `gravity` pulling over the
+    // flight time, heads for `to`: the straight-line velocity plus half the gravity
+    // drop, the correction capped at `speed`.
+    static Vector4 velocityTowards(const Vector4& from, const Vector4& to, const Vector4& gravity, float speed);
 
     BallGun();
     BallGun(const BallGun&) = delete;
@@ -256,8 +276,33 @@ public:
     // Removes every fired ball, oldest first: listeners are told (last added first),
     // the ball leaves its world and the gun's reference is released.
     virtual ~BallGun();
+    static void destroyAndFree(BallGun* gun);
+    // hkpBallGun::reset: drops every fired ball as the destructor does, but only takes
+    // balls out of `world` (balls in another world, or none, are just released).
+    virtual void reset(sly::physics::World* world);
+    // hkpFirstPersonGun::quitGun: leaving the world resets the gun.
+    // NOTE: name from the vtable slot before getName; the body only calls reset.
+    // @func 0x009E0BA4 hkpFirstPersonGun::quitGun
+    void quitGun(sly::physics::World* world) { reset(world); }
+    // hkpBallGun::fireGun: launches a ball from one unit in front of the eye (plus
+    // m_bulletOffsetFromCenter) along the view direction, or lobbed at what the aim
+    // ray hits within 200 units, then keeps at most m_maxBulletsInWorld balls.
+    virtual void fireGun(sly::physics::World* world, const Transform& viewTransform);
 
     std::vector<Listener*> m_listeners;                         // +0x14
+    // NOTE: defaults are the SDK's hkpBallGun ones; loaded guns overwrite them.
+    float m_bulletRadius = 0.2f;                                // +0x20
+    float m_bulletVelocity = 40.0f;                             // +0x24
+    float m_bulletMass = 50.0f;                                 // +0x28
+    float m_damageMultiplier = 50.0f;                           // +0x2C
+    int m_maxBulletsInWorld = 100;                              // +0x30
+    Vector4 m_bulletOffsetFromCenter;                           // +0x40
+protected:
+    void releaseBalls(sly::physics::World* onlyWorld, bool anyWorld);
+    // Builds, announces and adds one ball, then retires the oldest over the limit.
+    void launchBall(sly::physics::World* world, const Vector4& position, const Vector4& velocity);
+
+public:
     std::unique_ptr<std::deque<sly::physics::Body*>> m_addedBodies;   // +0x50
 };
 
@@ -266,12 +311,52 @@ class MountedBallGun : public BallGun {
 public:
     ~MountedBallGun() override;
     static void destroyAndFree(MountedBallGun* gun);
+    // hkpMountedBallGun::fireGun: the ball starts at the mount; the player's view only
+    // picks the target (the aim ray uses a thin 0.05 sphere).
+    void fireGun(sly::physics::World* world, const Transform& viewTransform) override;
+
+    Vector4 m_position;   // +0x60 the mount
+};
+
+// hkpGunProjectile: a projectile owned (referenced) by its gun until it is destroyed.
+class GunProjectile : public ReferencedObject {
+public:
+    bool isDestroyed() const { return m_destroyed; }
+    // Marks the projectile destroyed after letting it clean up.
+    void destroy()
+    {
+        onDestroy();
+        m_destroyed = true;
+    }
+    // Ages the projectile, then lets it move.
+    void advance(float timeStep)
+    {
+        m_existenceTime += timeStep;
+        update(timeStep);
+    }
+    void clearHit() { m_hit = false; }
+
+protected:
+    virtual void onDestroy() {}
+    virtual void update(float timeStep) { (void)timeStep; }
+
+    bool m_destroyed = false;      // +0xC bit 0
+    bool m_hit = false;            // +0xC bit 1: set during an update, cleared after it
+    float m_existenceTime = 0.0f;  // +0x14
 };
 
 // hkpProjectileGun: a gun that has to reload between shots.
 class ProjectileGun {
 public:
-    virtual ~ProjectileGun() = default;
+    // Destroys every live projectile and releases them all.
+    virtual ~ProjectileGun();
+    static void destroyAndFree(ProjectileGun* gun);
+    // Destroys and releases every projectile (hkpProjectileGun::reset).
+    // NOTE: name from the slot's position (before slot 10); the body clears the list.
+    void clearProjectiles();
+    // Advances the live projectiles, clears their hit flags, then drops the ones that
+    // were destroyed (the last one takes a dropped one's slot).
+    void updateProjectiles(float timeStep);
     // Fires unless the gun is still reloading; a shot starts the reload.
     virtual void fireGun(void* world, const Transform& viewTransform);
     // Counts the reload down, then lets the gun update its projectiles.
@@ -285,6 +370,7 @@ protected:
 
     float m_reloadTime = 0.0f;   // +0x24
     float m_reload = 0.0f;       // +0x28: time left until the next shot
+    std::vector<GunProjectile*> m_projectiles;   // +0x2C
 };
 
 } // namespace hk

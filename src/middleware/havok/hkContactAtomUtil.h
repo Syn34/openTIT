@@ -67,6 +67,11 @@ public:
     // The contact manager this data belongs to. On the console the data is a member of
     // its hkpSimpleConstraintContactMgr (at +0x14), so the manager is found by address.
     DynamicsContactMgr* m_contactMgr = nullptr;
+
+    // hkpSimpleContactConstraintData::getSimpleConstraintContactMgr (the console steps
+    // back 0x14 bytes from the embedded data to its manager).
+    // @func 0x0097EBC0 hkpSimpleContactConstraintData::getSimpleConstraintContactMgr
+    DynamicsContactMgr* getContactMgr() const { return m_contactMgr; }
 };
 
 } // namespace hk

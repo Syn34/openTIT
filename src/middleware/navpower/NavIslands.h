@@ -64,6 +64,12 @@ void AssignIslands(RegionGraph& graph, const spatial::PodArray<area::Area*>& are
 // boundaries (and theirs) that has none yet.
 void AssignIslandsFrom(RegionGraph& graph, area::Area& seed);
 
+// Debug dump (DebugPrintf): one line "island -> adjacent islands" per island in use.
+void PrintIslandAdjacency(RegionGraph& graph);
+// Debug dump: histogram of the sizes of the groups of mutually connected islands (buckets of
+// five, the last one open ended up to the largest group).
+void PrintIslandGroupHistogram(RegionGraph& graph);
+
 // Recomputes the custom-link connections of `island` by flooding its areas from `area`: every
 // usable link into another island adds (or extends) a connection carrying the link's type
 // bits; connections no link supports any more are dropped on both sides.

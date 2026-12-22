@@ -98,8 +98,6 @@ uint32_t Owner::GetList418FirstField4() const { return field_418->field_0->field
 void SimpleFields::ClearField4() { field_4 = 0; }
 // @func 0x00624318 SimpleFields::GetFieldC
 int SimpleFields::GetFieldC() const { return field_C; }
-// @func 0x0067C490 SimpleFields::SetField1C
-void SimpleFields::SetField1C(uint32_t v) { field_1C = v; }
 
 // ---- small records -------------------------------------------------------------------
 // @func 0x006A2000 TripleBytes::SetSecondOnly
@@ -182,8 +180,6 @@ bool AgentState::IsByte14Changed() const { return *field_10 != byte_14; }
 float AgentState::GetDelta50_94() const { return field_50 - field_94; }
 // @func 0x00A79084 AgentState::IsField28Positive
 bool AgentState::IsField28Positive() const { return field_28 > 0.0f; }
-// @func 0x00A78EBC AgentState::SetBytes9D9E
-void AgentState::SetBytes9D9E(uint8_t v) { byte_9D = byte_9E = v; }
 // @func 0x00A78B24 AgentState::SetVecC
 void AgentState::SetVecC(const Vec3& v) { vec_C = v; }
 // @func 0x006BDAF4 AgentState::SetVec60

@@ -5,6 +5,8 @@
 #include <cstddef>
 #include <cstdint>
 
+namespace snd::r13 { struct Stream; struct StreamDesc; }
+
 namespace snd::ms {
 
 // Ring buffer of `capacity` slots whose indices run modulo 2*capacity, so "full" and "empty"
@@ -62,14 +64,14 @@ struct StreamSlot {
     int32_t received_34;     // bytes delivered
     int32_t aioResult_38;    // < 0 failed, > 0 finished, 0 pending
     int32_t field_3C;
-    int32_t field_40;
+    struct r13::StreamDesc* desc_40;  // file record the read is for (32-bit word on the PS3)
     int32_t field_44;
     int32_t field_48;
     int32_t field_4C;
     int32_t field_50;
     int32_t field_54;
 };
-static_assert(sizeof(StreamSlot) == 0x58);
+// NOTE: 0x58 bytes on the PS3.
 
 struct ManagerEntry12 {
     int32_t value;
@@ -83,9 +85,13 @@ struct StreamManager {
     ManagerEntry12 entries[16];  // 0x14
     int32_t perStream[17];       // 0xD4
     StreamSlot slots[16];        // 0x118
-    int32_t field_698;
-    int32_t field_69C;
+    // NOTE: the PS3 keeps the 32-bit buffer address here and absolute addresses in the
+    // entries; the port keeps the native base and the entries' offsets from it.
+    uint8_t* bufferBase_698;
+    int32_t field_69C;  // bytes of one buffer
 
+    // Start of buffer `index`.
+    uint8_t* EntryData(int index) const { return bufferBase_698 + entries[index].value; }
     // @func 0x006FB034 StreamManager::GetEntryValue
     int32_t GetEntryValue(int index) const { return entries[index].value; }
     // @func 0x00705438 StreamManager::SetEntryValue
@@ -106,9 +112,9 @@ struct StreamManager {
     // @func 0x006FB1A4 StreamManager::GetSlot
     StreamSlot* GetSlot(int index) { return &slots[index]; }
     // @func 0x006FB1F0 StreamManager::GetSlot40
-    int32_t GetSlot40(int i) const { return slots[i].field_40; }
+    r13::StreamDesc* GetSlot40(int i) const { return slots[i].desc_40; }
     // @func 0x006FB218 StreamManager::SetSlot40
-    void SetSlot40(int i, int32_t v) { slots[i].field_40 = v; }
+    void SetSlot40(int i, r13::StreamDesc* desc) { slots[i].desc_40 = desc; }
     // @func 0x006FB104 StreamManager::GetSlot44
     int32_t GetSlot44(int i) const { return slots[i].field_44; }
     // @func 0x006FB12C StreamManager::SetSlot44
@@ -126,21 +132,14 @@ struct StreamManager {
 
     // Clears the manager and splits [base, base + size) into `count` equal 128-byte aligned
     // per-stream buffers; returns the buffer size.
-    uint32_t Init(uint32_t base, uint32_t size, uint32_t count);
+    uint32_t Init(uint8_t* base, uint32_t size, uint32_t count);
 };
 static_assert(offsetof(StreamManager, slots) == 0x118);
-static_assert(offsetof(StreamManager, field_69C) == 0x69C);
 
-// One MultiStream channel record (0x1F58 bytes in the original) of the channel table.
-struct StreamChannelRecord {
-    uint32_t field_0, field_4;
-    StreamManager manager_8;
-    const uint32_t* status_6A8;  // bit 31 of the first word: channel active
-    uint8_t* readPtr_1EDC;
-    uint8_t* writePtr_1EE0;
-    uint8_t* field_1EE4;
-};
-extern StreamChannelRecord* g_streamChannels;  // NOTE: 0x00F8E94C
+// The MultiStream channel table: one r13::Stream record (0x1F58 bytes in the original) per
+// channel; its buffer manager is Stream::manager_8.
+using StreamChannelRecord = r13::Stream;
+extern r13::Stream* g_streamChannels;  // NOTE: 0x00F8E94C
 extern int32_t g_streamChannelCount;           // NOTE: 0x011D8AF8
 
 // sndHost_FileAsyncIsReadComplete: state of the async read of `slot` on `channel`. Failed

@@ -211,11 +211,29 @@ private:
 class ConvexPieceShape : public Shape, public ShapeContainer {
 public:
     const ShapeContainer* getContainer() const override { return this; }
+    // Child keys number the display triangles.
+    ShapeKey getFirstKey() const override { return m_numDisplayShapeKeys > 0 ? 0 : kInvalidShapeKey; }
+    ShapeKey getNextKey(ShapeKey key) const override
+    {
+        return int(key) + 1 < m_numDisplayShapeKeys ? key + 1 : kInvalidShapeKey;
+    }
+    std::uint32_t getCollisionFilterInfo(ShapeKey key) const override
+    {
+        return m_displayMesh->getContainer()->getCollisionFilterInfo(m_displayShapeKeys[key]);
+    }
     const Shape* getChildShape(ShapeKey key, ShapeBuffer& buffer) const override;
 
-private:
+    ConvexPieceShape() = default;
+    // hkpConvexPieceShape::hkpConvexPieceShape(radius): an empty piece (type 0x17).
+    // @func 0x008A40D0 hkpConvexPieceShape::hkpConvexPieceShape
+    explicit ConvexPieceShape(float radius) : m_radius(radius) { m_type = 0x17; }
+
+    float m_radius = 0.0f;                         // +0x10
+    const Vector4* m_vertices = nullptr;           // +0x18
+    int m_numVertices = 0;                         // +0x1C
     const Shape* m_displayMesh = nullptr;          // +0x20
     const ShapeKey* m_displayShapeKeys = nullptr;  // +0x24
+    int m_numDisplayShapeKeys = 0;                 // +0x28
 };
 
 // hkpConvexPieceMeshShape: convex pieces built over a display mesh. Child keys number
@@ -231,7 +249,11 @@ public:
 
     // A piece reports the filter info of its first display triangle.
     std::uint32_t getCollisionFilterInfo(ShapeKey key) const override;
+    // Builds the piece (or lone triangle) as an hkpConvexPieceShape in `buffer`; its
+    // vertices are stored in the buffer right behind it.
+    const Shape* getChildShape(ShapeKey key, ShapeBuffer& buffer) const override;
 
+    float m_radius = 0.0f;                             // +0x20
 private:
     const StreamData* m_convexPieceStream = nullptr;   // +0x18
     const Shape* m_displayMesh = nullptr;              // +0x1C

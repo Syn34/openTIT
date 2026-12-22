@@ -41,6 +41,10 @@ struct PhysicsData {
     ape::Vec3 gravity{ 0.0f, -9.81f, 0.0f, 0.0f };   // hkpWorldCinfo::m_gravity
     std::vector<PhysicsSystem> systems;
     ~PhysicsData();
+
+    // The first body (system by system) whose name matches, ignoring case; null
+    // when none does (hkpPhysicsData::findRigidBodyByName).
+    Body* FindRigidBodyByName(const char* name) const;
 };
 
 // Builds the physics data held by a loaded Havok resource (the root

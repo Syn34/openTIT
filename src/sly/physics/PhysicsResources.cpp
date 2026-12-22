@@ -20,6 +20,8 @@
 #include "middleware/havok/hkUFloat8.h"
 #include "sly/physics/PhysicsResources.h"
 
+#include <cctype>
+
 #include "ape/file/ApeFile.h"
 #include "sly/anim/AnimHavok.h"
 #include "sly/anim/AnimStream.h"
@@ -368,6 +370,26 @@ PhysicsData::~PhysicsData()
     for (PhysicsSystem& system : systems)
         for (Body* body : system.bodies)
             body->RemoveReference();
+}
+
+// @func 0x009DEE58 hkpPhysicsData::findRigidBodyByName
+Body* PhysicsData::FindRigidBodyByName(const char* name) const
+{
+    const auto sameIgnoringCase = [](const char* a, const char* b) {
+        for (; *a && *b; ++a, ++b) {
+            if (std::tolower(static_cast<unsigned char>(*a)) != std::tolower(static_cast<unsigned char>(*b)))
+                return false;
+        }
+        return *a == *b;
+    };
+    for (const PhysicsSystem& system : systems) {
+        for (Body* body : system.bodies) {
+            const char* bodyName = body->Name();
+            if (bodyName && *bodyName && sameIgnoringCase(bodyName, name))
+                return body;
+        }
+    }
+    return nullptr;
 }
 
 std::unique_ptr<PhysicsData> BuildPhysicsData(void* resource)

@@ -9,6 +9,10 @@
 
 #include "middleware/audio/SndApi.h"
 #include "middleware/audio/SndGlobals.h"
+#include "middleware/audio/SndHandles.h"
+#include "middleware/audio/SndDucker.h"
+#include "middleware/audio/SndLfo.h"
+#include "middleware/audio/SndGrains.h"
 #include "middleware/audio/SndBank.h"
 #include "middleware/audio/SndLog.h"
 #include "middleware/audio/SndModules.h"
@@ -648,6 +652,95 @@ void ShutdownSynthLibrary() {
     snd::MutexDestroy(valloc::g_contextPoolMutex);
     brb::Shutdown();
     snd::SynthLockDestroy();
+}
+
+// TODO(0x006EE120 SynthCreateRackUnits) registers the synth's plugin packs and creates its
+// bus / master / sampler rack units; needs the plugin pack images. Reports success.
+bool SynthCreateRackUnits() { return true; }
+
+namespace {
+// Rate in 240 Hz ticks: 0 when not positive, else clamped to 1..240 when `clamp`.
+uint32_t RateTicks(float rate, bool clamp) {
+    if (rate <= 0.0f) return 0;
+    const auto ticks = static_cast<uint32_t>(rate * 240.0f);
+    if (!clamp) return ticks;
+    return ticks < 1 ? 1 : (ticks > 240 ? 240 : ticks);
+}
+}  // namespace
+
+// @func 0x006D4808 snd_StartSoundSystem
+int32_t StartSoundSystem(const SoundSystemConfig* cfg) {
+    constexpr const char* kApiFile = "src/common/api.cpp";
+    if (!cfg || !cfg->synth_28.spurs_4) {
+        ErrorPrintf("%s(%d) : Invalid parameter.\n", kApiFile, 0x1A0);
+        return -4;  // NOTE: the original traps here when flag 8 asked for it
+    }
+    if (g_soundSystemState != -1) return -1;
+    g_keepGroupVolumes = 0;
+    if (!cfg->alloc_1C || !cfg->free_20) {
+        ErrorPrintf("%s(%d) : External memory functions are required for this platform.\n", kApiFile, 0x1BC);
+        return -1;
+    }
+    g_externalAlloc = cfg->alloc_1C;
+    g_externalFree = cfg->free_20;
+
+    // Tick, pitch and fast-forward state back to rest.
+    grain::g_grainFastForwardBudget = 0;
+    grain::g_grainFastForward = 0;
+    voice::g_pendingSynthTicks = 0;
+    valloc::g_masterPitch = 1.0f;
+    valloc::g_masterPitchFlags = 0;
+    for (int g = 0; g < 32; ++g) {
+        valloc::g_groupPitch[g] = 1.0f;
+        valloc::g_groupPitchFlags[g] = 0;
+    }
+    SetTick(0);
+
+    r13::g_brbMuted = (cfg->flags_0 & 2) ? 1 : 0;
+    // NOTE: flags 4 / 8 (carry on after errors, trap on errors) are console debugging aids.
+    lfo::g_maxActiveLfos = cfg->maxActiveLfos_8;
+    valloc::g_minStealAgeTicks = RateTicks(cfg->stealAge_18, false);
+    g_loadedBankSlots = cfg->bankSlots_5C;
+    g_loadedBankTable = static_cast<void**>(g_externalAlloc(g_loadedBankSlots * sizeof(void*)));
+    if (g_loadedBankTable) std::memset(g_loadedBankTable, 0, g_loadedBankSlots * sizeof(void*));
+    lfo::g_lfoTickScale = static_cast<int32_t>(RateTicks(cfg->lfoRate_C, true));
+    duck::g_duckerTickDivisor = RateTicks(cfg->duckerRate_10, true);
+    voice::SetGmxTickDivisor(RateTicks(cfg->groupMixerRate_14, true));
+    r13::g_voiceHandleRelease = cfg->voiceRelease_24;
+
+    if (!SynthInit(cfg->flags_0, &cfg->synth_28)) return -4;
+    InitExternalMemory();
+    const bool builtinGmx = cfg->gmxFile_68 == reinterpret_cast<const void*>(intptr_t(-1));
+    voice::InitGroupMixer(cfg->gmxFile_68, cfg->gmxMaxActive_64, builtinGmx ? 1u : 0u);
+    if (cfg->bfgData_6C && cfg->bfgSize_70) small2::BfgInitialize(cfg->bfgData_6C, cfg->bfgSize_70);
+    // The allocator reads the per-type voice counts and the polyphony out of the same block.
+    valloc::VoiceAllocatorConfig allocatorConfig{};
+    for (int t = 0; t < 5; ++t) allocatorConfig.perTypeVoices_34[t] = static_cast<int32_t>(cfg->synth_28.voicesPerType_C[t]);
+    allocatorConfig.voiceCount_60 = cfg->voiceCount_60;
+    if (!valloc::InitVoiceAllocator(allocatorConfig)) return -4;
+    hand::InitBlockSounds();
+    api::ResetEffectPoolD();
+    api::ResetEffectPoolA();
+    api::ResetEffectPoolB();
+    api::ResetEffectPoolC();
+    if (!SynthCreateRackUnits()) {
+        voice::ShutdownGroupMixer();
+        voice::FreeVoiceTable();
+        return -4;
+    }
+    g_soundSystemState = 1;
+
+    if (cfg->speakerMode_4 == 6)
+        r16::SynthSetSpeakerMode(api::g_apiSpeakerMode, nullptr);
+    else
+        api::SndSetSpeakerMode(cfg->speakerMode_4, nullptr);
+    if (!g_keepGroupVolumes) {
+        for (int32_t g = 0; g < 31; ++g) voice::SetGroupVolume(g, 1.0f);
+        voice::SetGroupVolume(32, 1.0f);
+    }
+    ErrorPrintf("SCREAM Version %d.%d.%d ", 7, 0, 0x75);
+    ErrorPrintf("Built on %s at %s\n", "May 16 2012", "14:14:29");
+    return 0;
 }
 
 // @func 0x006D4E90 snd_StopSoundSystem

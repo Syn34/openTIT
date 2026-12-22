@@ -5,6 +5,7 @@
 #include <new>
 
 #include "middleware/navpower/NavAsync.h"
+#include "middleware/navpower/NavDebugDraw.h"
 #include "middleware/navpower/NavLocked.h"
 #include "middleware/navpower/NavRound18.h"
 #include "middleware/navpower/NavRound8.h"
@@ -240,3 +241,82 @@ refs::RefPtr CreateLinkAsync(const small::Vec3& start, const small::Vec3& end, c
 }
 
 }  // namespace navpower::api
+
+namespace navpower::r23 {
+
+LinkDebugColours g_linkColours;
+
+namespace {
+bool OnLayers(const LinkHalf& half, uint32_t layerMask) { return (layerMask >> half.layer_34->field_4) & 1u; }
+small3::Segment BoxAround(const Vec3& c, float half) {
+    return {{c.x - half, c.y - half, c.z - half}, {c.x + half, c.y + half, c.z + half}};
+}
+const small3::Mat44 kIdentity{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
+}  // namespace
+
+// @func 0x00611B78 PointLinkType::DebugDraw
+void PointLinkType::DebugDraw(const small3::Mat44& frame, uint32_t layerMask) const {
+    if (!(layers_20 & layerMask)) return;
+    const api::PlannerSettings& planner = *api::System().parts_8->Planner();
+    bool drewLink = false;
+    for (int32_t i = 0; i < links_C.count; ++i) {
+        const LinkHalf& half = *links_C.data[i];
+        if (!OnLayers(half, layerMask)) continue;
+        const LinkHalf& partner = *half.partner_24;
+        const Vec3 a = half.entry_8.p0;
+        const Vec3 b = partner.entry_8.p0;
+        const bool aUsable = half.Usable(), bUsable = partner.Usable();
+        const debugdraw::Colour& colour = (aUsable || bUsable) ? g_linkColours.usable : g_linkColours.unusable;
+        const Vec3 line[2] = {a, b};
+        debugdraw::DrawLines(frame, line, 2, colour);
+        const float size = small2::GetCurrentContextValue() * 0.08f;
+        debugdraw::DrawBox(frame, kIdentity, BoxAround(a, size), colour);
+        debugdraw::DrawBox(frame, kIdentity, BoxAround(b, size), colour);
+        // One-way links get an arrow head pointing the way they can be taken.
+        if (aUsable && !bUsable)
+            debugdraw::DrawArrowHead(frame, a, b, colour);
+        else if (bUsable && !aUsable)
+            debugdraw::DrawArrowHead(frame, b, a, colour);
+        drewLink = true;
+    }
+
+    const float size = small2::GetCurrentContextValue() * 0.15f;
+    if (!drewLink && !planner.field_3B) {
+        const Vec3 line[2] = {start_64, end_70};
+        debugdraw::DrawLines(frame, line, 2, g_linkColours.unusable);
+        debugdraw::DrawBox(frame, kIdentity, BoxAround(start_64, size), g_linkColours.unusable);
+        debugdraw::DrawBox(frame, kIdentity, BoxAround(end_70, size), g_linkColours.unusable);
+    }
+    if (planner.flags_24.flags[11]) {
+        debugdraw::DrawCross(frame, start_64, size, g_linkColours.endMarker);
+        debugdraw::DrawCross(frame, end_70, size, g_linkColours.endMarker);
+    }
+    if (planner.flags_24.flags[10]) {
+        const Vec3 middle{(start_64.x + end_70.x) * 0.5f, (start_64.y + end_70.y) * 0.5f, (start_64.z + end_70.z) * 0.5f};
+        debugdraw::DrawText(frame, middle, "%08x", typeBits_2C);
+    }
+}
+
+// @func 0x00614AAC PointLinkType::DrawRanges
+void PointLinkType::DrawRanges(const small3::Mat44& frame, uint32_t layerMask) const {
+    if (!(layers_20 & layerMask)) return;
+    for (int32_t i = 0; i < links_C.count; ++i) {
+        const LinkHalf& half = *links_C.data[i];
+        if (!OnLayers(half, layerMask)) continue;
+        const LinkHalf& partner = *half.partner_24;
+        if (approachRange_38 > 0.0f) {
+            debugdraw::DrawCircleAt(frame, half.entry_8.p0, spatial::AreaNormal(*half.owner_20), approachRange_38,
+                                    g_linkColours.approachRange);
+            debugdraw::DrawCircleAt(frame, partner.entry_8.p0, spatial::AreaNormal(*partner.owner_20), approachRange_38,
+                                    g_linkColours.approachRange);
+        }
+        if (jumpReach_3C > 0.0f) {
+            debugdraw::DrawCircleAt(frame, half.entry_8.p0, spatial::AreaNormal(*half.owner_20), jumpReach_3C,
+                                    g_linkColours.jumpReach);
+            debugdraw::DrawCircleAt(frame, partner.entry_8.p0, spatial::AreaNormal(*partner.owner_20), jumpReach_3C,
+                                    g_linkColours.jumpReach);
+        }
+    }
+}
+
+}  // namespace navpower::r23

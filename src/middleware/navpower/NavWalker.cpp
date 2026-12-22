@@ -25,6 +25,70 @@ Vec3 WalkerBehavior::ClientVelocity() {
     return field_188;
 }
 
+// @func 0x00699234 WalkerBehavior::GetGoal
+bool WalkerBehavior::GetGoal(small3::GoalInfo* out) {
+    if (!frames_58) return false;
+    BehaviourAgent& agent = *agent_4;
+    const Vec3 pos = agent.point_10.position_4;
+    Vec3 goal;
+    if (state_120 == 4) {
+        const float reach = 10.0f * small2::GetCurrentContextValue();
+        goal = {pos.x + field_88.x * reach, pos.y + field_88.y * reach, pos.z + field_88.z * reach};
+    } else if (state_120 == 1) {
+        goal = small3::TransformPoint(frames_58->frames_BE8[frames_58->current_1368], field_30);
+    } else {
+        return false;
+    }
+    const replay::MoverTune& tune = *agent.tune_4;
+    const Vec3 velocity = tune.clientMotion_FC ? ClientVelocity() : velocity_14;
+    const float angle = agent.contact_7C.AngleToFacingTarget(pos, velocity, goal);
+    if (!out) return true;
+    constexpr float kRadToDeg = 57.29578f;
+    out->turnDegrees = -(angle * kRadToDeg);
+    out->turnSeconds = std::fabs(angle / (tune.turnSpeed_CC * 0.017453292f));
+    Vec3 dir{goal.x - pos.x, goal.y - pos.y, goal.z - pos.z};
+    const float length = std::sqrt(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);
+    const float inv = length >= 1.0842022e-19f ? 1.0f / length : 0.0f;
+    dir = {dir.x * inv, dir.y * inv, dir.z * inv};
+    out->point = small3::TransformByRows(agent.space_0->ToWorldRotation(), dir);
+    return true;
+}
+
+// @func 0x00692C90 WalkerBehavior::SetTarget
+void WalkerBehavior::SetTarget(void* forwardArg) {
+    RefreshFrames(false);
+    if (!GetGoal(nullptr)) return;
+    BehaviourAgent& agent = *agent_4;
+    Vec3 dir;
+    if (const auto* forward = static_cast<const Vec3*>(forwardArg)) {
+        dir = *forward;
+    } else {
+        const Vec3 goal = frames_58 ? small3::TransformPoint(frames_58->frames_BE8[frames_58->current_1368], field_30)
+                                    : field_30;
+        const Vec3 velocity = agent.tune_4->clientMotion_FC ? ClientVelocity() : velocity_14;
+        dir = agent.contact_7C.FacingTarget(Position(), velocity, goal);
+    }
+    agent.contact_7C.FaceDirection(dir);
+
+    if (state_120 == 1) {
+        SetState(2);
+    } else if (state_120 == 4) {
+        if (flags_13C[1]) {
+            SurfaceContact& contact = agent.contact_7C;
+            switch (facingAfterTurn_140) {
+            case 0: contact.FaceDirectionOfTravel(); break;
+            case 1: contact.FaceStrictlyDirectionOfTravel(); break;
+            case 2: contact.FacePoint(facingAfterTurnValue_144); break;
+            case 3: contact.FaceFixedDirection(facingAfterTurnValue_144); break;
+            default: break;
+            }
+        }
+        flags_13C[1] = 0;
+        flag_124 = 1;
+        SetState(0);
+    }
+}
+
 // @func 0x006927B8 WalkerBehavior::TurnInPlace
 void WalkerBehavior::TurnInPlace(float dt) {
     BehaviourAgent& agent = *agent_4;

@@ -4,6 +4,7 @@
 #include <cstring>
 
 #include "middleware/audio/SndFile.h"
+#include "middleware/audio/SndRound13.h"
 #include "middleware/audio/SndSmall2.h"
 
 namespace snd::ms {
@@ -68,20 +69,20 @@ void LapCursors::AdvanceRead() {
 uint32_t LapCursors::LapsAhead() const { return writeLap - readLap; }
 
 // @func 0x006FAEF4 StreamManager::Init
-uint32_t StreamManager::Init(uint32_t base, uint32_t size, uint32_t count) {
+uint32_t StreamManager::Init(uint8_t* base, uint32_t size, uint32_t count) {
     std::memset(this, 0, sizeof *this);
-    field_698 = static_cast<int32_t>(base);
+    bufferBase_698 = base;
     field_69C = static_cast<int32_t>((size / count) & ~0x7Fu);
     // The manager starts with the flag entry table (entries at +0x14).
     auto* flags = reinterpret_cast<small2::FlagEntryTable*>(this);
     flags->Init(count);
-    for (uint32_t i = 0; i < count; ++i) SetEntryValue(static_cast<int>(i), static_cast<int32_t>(base + i * field_69C));
+    for (uint32_t i = 0; i < count; ++i) SetEntryValue(static_cast<int>(i), static_cast<int32_t>(i * field_69C));
     flags->Reset();
     for (int i = 0; i < 16; ++i) perStream[i] = -1;
     return static_cast<uint32_t>(field_69C);
 }
 
-StreamChannelRecord* g_streamChannels = nullptr;
+r13::Stream* g_streamChannels = nullptr;
 int32_t g_streamChannelCount = 0;
 
 // @func 0x00703B58 FileAsyncIsReadComplete

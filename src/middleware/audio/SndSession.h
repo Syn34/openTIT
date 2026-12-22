@@ -17,6 +17,7 @@
 #include "middleware/audio/SndBrb.h"
 #include "middleware/audio/SndCapture.h"
 #include "middleware/audio/SndDriver.h"
+#include "middleware/audio/SndLog.h"
 #include "middleware/audio/SndProfile.h"
 #include "middleware/audio/SndRound16.h"
 #include "middleware/audio/SndSmall3.h"
@@ -164,6 +165,31 @@ bool SynthInit(uint32_t flags, const SynthConfig* config);
 // The synth library's shutdown tail: frees the voice contexts and the free-context pools,
 // destroys the synth mutex, shuts brb down and drops the synth lock.
 void ShutdownSynthLibrary();
+// snd_StartSoundSystem settings (SndSystemParams).
+struct SoundSystemConfig {
+    uint32_t flags_0;               // 2: mute brb reports, 4: carry on after errors, 8: trap on errors
+    int32_t speakerMode_4;          // SndSetSpeakerMode mode; 6 = keep the synth's choice
+    int32_t maxActiveLfos_8;
+    float lfoRate_C;                // the rates below are in 240 Hz ticks per unit (<= 0: off)
+    float duckerRate_10;
+    float groupMixerRate_14;
+    float stealAge_18;              // seconds a playing voice is protected from stealing
+    ExternalAllocFunc alloc_1C;     // required
+    ExternalFreeFunc free_20;       // required
+    r13::VoiceHandleReleaseFn voiceRelease_24;
+    SynthConfig synth_28;           // +0x28 (its voice counts are +0x34)
+    uint32_t bankSlots_5C;          // loaded bank table capacity
+    uint32_t voiceCount_60;         // voice allocator polyphony
+    uint32_t gmxMaxActive_64;
+    const void* gmxFile_68;         // (const void*)-1 = built-in blank snapshots
+    const uint8_t* bfgData_6C;
+    uint32_t bfgSize_70;
+};
+// snd_StartSoundSystem: takes the memory hooks and rates, resets pitch and tick state,
+// allocates the bank table, starts the synth (SynthInit), the group mixer, the BFG presets,
+// the voice allocator, block sounds and effect pools and the synth's rack units, then sets
+// the speaker mode and full group volumes. 0, -1 when already running, -4 on failure.
+int32_t StartSoundSystem(const SoundSystemConfig* config);
 // snd_StopSoundSystem: unloads every bank, shuts the synth down, silences the groups,
 // closes the group mixer and the voice table and frees the bank table. 0, or -2 when the
 // sound system was not started.

@@ -6,6 +6,7 @@
 #include "middleware/audio/MsRing.h"
 #include "middleware/audio/SndFile.h"
 #include "middleware/audio/SndHandles.h"
+#include "middleware/audio/SndRound13.h"
 
 namespace snd::r26 {
 
@@ -90,7 +91,7 @@ constexpr uint32_t kInitNoMultiStreams = 0x8;
 
 // Queue of files waiting to be parsed (NOTE: synth state +0xBC ring, +0xCC slots). Clients
 // queue at the ring's "read" cursor; the parse thread consumes at its "write" cursor.
-constexpr int kParseQueueSlots = 16;  // NOTE: capacity set at init; 16 is an upper bound
+constexpr int kParseQueueSlots = 64;  // capacity set by StreamInitialize
 extern ms::RingIndex g_parseQueue;
 extern r13::StreamDesc* g_parseQueueSlots[kParseQueueSlots];
 
@@ -105,7 +106,7 @@ extern uint32_t g_streamMemoryFrees;           // NOTE: synth state +0x50
 }  // namespace snd::r26
 namespace snd::valloc { struct StreamPlayParams; }
 namespace snd::r26 {
-struct MidiSyncPosition;  // MIDI player position block (Stream + 0x1EE8)
+using MidiSyncPosition = midi::MidiClock;  // MIDI player a Wait For Sync Event grain follows
 struct StreamPlugin {
     // Stream grain: starts a child stream sound; its handle, or 0.
     uint32_t (*startStream_0)(valloc::StreamPlayParams* playParams);
@@ -119,6 +120,31 @@ struct StreamPlugin {
 };
 extern const StreamPlugin* g_streamPlugin;
 int32_t StreamShutdown();
+
+// SndStreamInitialize configuration (0x28 bytes; size_0 must be 0x28). The thread fields
+// are the ones StartStreamThreads reads.
+struct StreamSystemConfig {
+    uint32_t size_0;
+    int32_t threadPriority_4;
+    int32_t threadCore_8;
+    uint32_t midiBufferCount_C;   // 0: no MIDI buffers
+    uint32_t midiBufferSize_10;   // 0 selects 2 KB
+    uint32_t flags_14;            // 4: short file records, 8: SND_SS_INIT_NO_MULTISTREAMS
+    uint32_t fileRecordCount_18;  // client file records (StreamDesc-like) to reserve
+    uint32_t buffersPerStream_1C; // 0 selects 8; 1 and > 16 are invalid
+    uint32_t stackSize_20;
+    uint32_t extraStreams_24;     // extra streams for stealing (at most streamCount)
+};
+// SndStreamInitialize: sets MultiStream up for `streamCount` concurrent stream sounds with
+// `bufferSize` bytes of read buffer each. One block holds the channel records (streamCount
+// + extra), the channel pairs, the handlers, the read buffers, the file records and the MIDI
+// buffers. Starts the stream threads, registers the stream handler type and plugs the
+// stream grain entry points into the synth. 0, -3 (out of memory / too many handlers), -4
+// (threads failed), -5 (already running) or -7 (bad parameters).
+int32_t StreamInitialize(uint32_t streamCount, uint32_t bufferSize, const StreamSystemConfig* config);
+extern uint8_t* g_streamFileRecords;      // NOTE: synth state +0xB8
+extern uint32_t g_streamFileRecordSize;   // NOTE: synth state +0xB0 (0x298, or 0x198 with flag 4)
+extern uint32_t g_streamFileRecordCount;  // NOTE: synth state +0xB4
 
 // Reads the header of the stream file (RIFF/WAVE, VPK, XVAG, VAG ...) into the description;
 // non-zero when the file was recognised and parsed.
@@ -161,13 +187,50 @@ struct StreamTiming {
 // sub-stream slot. 0, or -1 (parse thread dead, queue full, out of MIDI buffers).
 int32_t QueueStreamFile(r13::StreamHandler* handler, const FileToken* token, const StreamTiming* timing,
                         const r13::StreamDesc* source, r13::StreamDesc* desc, bool advance);
+// SndStartParams of a stream sound: the stream part, then the sound parameters (+0xD4).
+struct StreamStartParams {
+    r13::StreamParams stream;
+    hand::SoundParams sound;
+};
+// Starts a stream sound: takes a stream for `params`, sets up its first sub-stream for the
+// file (`token`, or the already parsed `source`, see QueueStreamFile), applies the sound
+// and per-channel parameters and activates it (paused when start flag 1 is set). Returns
+// the sound handle, or 0 (bad parameters, no stream free, the file could not be queued).
+uint32_t StartStream(const FileToken* token, const StreamTiming* timing, const StreamStartParams* params,
+                     uint32_t userData, const r13::StreamDesc* source);
+// SndStreamExPlayFile: starts a stream sound for a file token. The sound handle, or 0.
+uint32_t StreamPlayFile(const FileToken* token, const StreamStartParams* params, uint32_t userData);
+// SndSyncParams: when a queued stream sound takes over (see Stream::transition*).
+struct StreamSyncParams {
+    uint32_t flags_0;    // bit 0: start at once, bit 1: start (not stop) on a stop event
+    int32_t unit_4;      // 0..4
+    uint32_t period_8;   // 0 = 1
+};
+// SndStreamExQueueTransition: starts `token` paused as the next sound of the stream sound
+// `handle` (replacing a sound queued before), with the given sync and fades (mode, fade in
+// in/out times and levels); without a live stream it starts at once when
+// sync flag 1 is set. The new sound's handle, or 0.
+struct StreamFadeParams {
+    uint32_t mode_0;  // 1: fade the old sound out, 2: stop it
+    float fadeInTime_4, fadeInLevel_8, fadeOutTime_C, fadeOutLevel_10;
+};
+uint32_t StreamQueueTransition(uint32_t handle, const StreamSyncParams* sync, const StreamFadeParams* fades,
+                               const FileToken* token, const StreamStartParams* params);
+// SndStreamExQueueFile: queues a file to play after the current one on the stream sound
+// `handle` (at most `maxQueued` waiting; a parsed `source` must match the stream's
+// format). Without a live stream, `params` (if given) starts a new sound instead. The
+// handle in use, or 0.
+uint32_t StreamQueueFile(uint32_t handle, uint32_t maxQueued, const FileToken* token, const StreamTiming* timing,
+                         const StreamStartParams* params, const r13::StreamDesc* source);
+uint32_t StreamQueueFileApi(uint32_t handle, uint32_t maxQueued, const FileToken* token,
+                            const StreamStartParams* params);  // public entry (token required)
 // Takes and initialises a free stream handler for `params`; null when all are busy.
 r13::StreamHandler* AllocateStreamHandler(const r13::StreamParams& params);
 extern int32_t g_streamHandlersAllocated;  // NOTE: synth state (0x00F8E958) +0x44
 struct StreamChannelPair {  // 0x10 bytes
     r13::Stream* primary_0;    // stream using the pair's buffers
     r13::Stream* secondary_4;  // stream waiting to take it over
-    uint32_t bufferBase_8;
+    uint8_t* bufferBase_8;
     uint32_t bufferSize_C;
 };
 struct StreamPoolStats {

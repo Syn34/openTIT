@@ -121,6 +121,23 @@ Vector4 BvMeshTree::vertex(const BvMeshSection& section, int index) const
 // NOTE: the console also builds an hkpConvexVerticesShape for convex-piece primitives
 // ("Compression method # not implemented" for unknown codecs); the port's meshes only
 // carry triangles and quads, so that path is not modelled.
+// @func 0x00A88A8C hkcdStaticTree::Codec3Axis6::decompress
+Aabb decodeCodecNodeBox(const Aabb& parent, const std::uint8_t codes[3])
+{
+    constexpr float kStep = 1.0f / 226.0f;
+    const Vector4 extent = (parent.max - parent.min) * kStep;
+    const auto inset = [](std::uint8_t code, bool high) {
+        const float n = float(high ? (code >> 4) : (code & 0xF));
+        return n * n;
+    };
+    Aabb box;
+    box.min = {parent.min.x + extent.x * inset(codes[0], true), parent.min.y + extent.y * inset(codes[1], true),
+               parent.min.z + extent.z * inset(codes[2], true), parent.min.w};
+    box.max = {parent.max.x - extent.x * inset(codes[0], false), parent.max.y - extent.y * inset(codes[1], false),
+               parent.max.z - extent.z * inset(codes[2], false), parent.max.w};
+    return box;
+}
+
 // @func 0x009C8BA8 hkpBvCompressedMeshShape::getChildShape
 // @func 0x009C8BA0 hkpBvCompressedMeshShape::getChildShape (thunk via hkpShapeContainer)
 const Shape* BvCompressedMeshShape::getChildShape(std::uint32_t key, ShapeBuffer& buffer) const

@@ -444,6 +444,13 @@ float chassisSpeed(const sly::physics::Body& chassis)
 }
 } // namespace
 
+// @func 0x009ECB54 hkpVehicleInstance::hkpVehicleInstance
+VehicleInstance::VehicleInstance(sly::physics::Body* chassis) : m_chassis(chassis) {}
+
+// @func 0x009ED188 hkpVehicleInstance::~hkpVehicleInstance
+// @func 0x009EE2A0 hkpVehicleInstance::~hkpVehicleInstance (base object copy)
+VehicleInstance::~VehicleInstance() = default;
+
 // m/s to km/h: / 1000 m * 3600 s.
 // @func 0x009ECCE8 hkpVehicleInstance::calcKMPH
 float VehicleInstance::calcKMPH() const { return chassisSpeed(*m_chassis) / 1000.0f * 3600.0f; }

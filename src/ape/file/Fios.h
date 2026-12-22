@@ -274,14 +274,27 @@ enum OpFlags : uint32_t {
 // scheduler's free list.
 class FileHandle {
 public:
+    FileHandle() = default;
+    explicit FileHandle(Scheduler* owner);
+    ~FileHandle();
+    FileHandle(const FileHandle&) = delete;
+    FileHandle& operator=(const FileHandle&) = delete;
     const std::string& Path() const { return m_path; }
     uint64_t Size() const;
     uint32_t OpenFlags() const { return m_openFlags; }
     Scheduler* Owner() const { return m_owner; }
     static bool IsValid(const FileHandle* handle);
+    // Moves the handle's file position (whence 0 set, 1 current, 2 end) and stores the
+    // position (also on failure) in `newOffset` when given. kError_BadHandle for a dead
+    // handle, kError_BadParam for another whence, kError_BadOffset for a position outside
+    // 0..size.
+    uint32_t Seek(int64_t offset, int whence, int64_t* newOffset);
+    int64_t Offset() const;
 
 private:
     friend class Scheduler;
+    mutable std::mutex m_positionLock;
+    int64_t m_offset = 0;
     std::string m_path;
     uint32_t m_openFlags = 0;
     Scheduler* m_owner = nullptr;

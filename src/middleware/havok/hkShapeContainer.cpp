@@ -5,6 +5,7 @@
 
 #include "middleware/havok/hkCollidable.h"
 #include "middleware/havok/hkConvexShape.h"
+#include "middleware/havok/hkMeshShapes.h"
 #include "middleware/havok/hkPairCollisionFilter.h"
 
 namespace hk {
@@ -120,6 +121,57 @@ std::uint32_t ConvexPieceMeshShape::getCollisionFilterInfo(ShapeKey key) const
         displayKey = stream.m_convexPieceSingleTriangles[key - stream.m_numConvexPieceOffsets];
     }
     return m_displayMesh->getContainer()->getCollisionFilterInfo(displayKey);
+}
+
+// @func 0x008A3278 hkpConvexPieceMeshShape::getChildShape
+// @func 0x008A326C hkpConvexPieceMeshShape::getChildShape (thunk via hkpShapeContainer)
+const Shape* ConvexPieceMeshShape::getChildShape(ShapeKey key, ShapeBuffer& buffer) const
+{
+    static_assert(sizeof(ConvexPieceShape) + 16 * sizeof(Vector4) <= sizeof(ShapeBuffer),
+                  "piece and its vertices must fit the shape buffer");
+    auto* piece = new (buffer.data) ConvexPieceShape(m_radius);
+    piece->m_displayMesh = m_displayMesh;
+    // The vertices follow the piece, 16-byte aligned.
+    const std::size_t vertexStart = (sizeof(ConvexPieceShape) + 15) & ~std::size_t(15);
+    auto* vertices = reinterpret_cast<Vector4*>(buffer.data + vertexStart);
+    const std::size_t maxVertices = (sizeof(ShapeBuffer) - vertexStart) / sizeof(Vector4);
+    piece->m_vertices = vertices;
+    piece->m_numVertices = 0;
+
+    const StreamData& stream = *m_convexPieceStream;
+    const ShapeContainer& display = *m_displayMesh->getContainer();
+    ShapeBuffer triangleBuffer;
+
+    if (key >= stream.m_numConvexPieceOffsets) {
+        // A lone triangle: a piece of one display triangle with all three corners.
+        piece->m_displayShapeKeys = &stream.m_convexPieceSingleTriangles[key - stream.m_numConvexPieceOffsets];
+        piece->m_numDisplayShapeKeys = 1;
+        const auto* triangle =
+            static_cast<const TriangleShape*>(display.getChildShape(piece->m_displayShapeKeys[0], triangleBuffer));
+        for (int i = 0; i < 3; ++i)
+            vertices[i] = triangle->m_vertices[i];
+        piece->m_numVertices = 3;
+        return piece;
+    }
+
+    // A piece in the stream: its triangle count, its display keys, then a bit field
+    // (31 bits per word) saying which triangle corners are vertices of the piece.
+    const std::uint32_t* entry = &stream.m_convexPieceStream[stream.m_convexPieceOffsets[key]];
+    const int numTriangles = int(entry[0]);
+    const std::uint32_t* displayKeys = entry + 1;
+    const std::uint32_t* cornerBits = displayKeys + numTriangles;
+    piece->m_displayShapeKeys = displayKeys;
+    piece->m_numDisplayShapeKeys = numTriangles;
+
+    for (int t = 0; t < numTriangles; ++t) {
+        const auto* triangle = static_cast<const TriangleShape*>(display.getChildShape(displayKeys[t], triangleBuffer));
+        for (int corner = 0; corner < 3; ++corner) {
+            const unsigned bit = unsigned(3 * t + corner);
+            if ((cornerBits[bit / 31] & (1u << (bit % 31))) && std::size_t(piece->m_numVertices) < maxVertices)
+                vertices[piece->m_numVertices++] = triangle->m_vertices[corner];
+        }
+    }
+    return piece;
 }
 
 } // namespace hk

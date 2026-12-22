@@ -140,8 +140,6 @@ uint32_t Vtbl00F2C4B8::slot2() const { return field_C; }
 // @func 0x00A77388 Vtbl00F2C4B8::slot3
 uint32_t Vtbl00F2C4B8::slot3() const { return field_10; }
 
-// @func 0x00A773B8 Vtbl00F2C488::slot7
-uint8_t Vtbl00F2C488::slot7() const { return field_18; }
 
 // @func 0x00A77BE0 Vtbl00F2C590::slot5
 uint32_t Vtbl00F2C590::slot5() const { return field_4; }

@@ -673,18 +673,6 @@ int32_t StopChildSound(Instance* s, const GrainList*, uint8_t* data) {
 
 }  // namespace snd::grain
 namespace snd::r26 {
-// Position block of the MIDI player a Wait For Sync Event grain follows. NOTE: the same
-// members as Stream +0x1F24.. (player at Stream +0x1EE8).
-struct MidiSyncPosition {
-    uint8_t pad_0[0x3C];
-    uint32_t ticksPerQuarter_3C;
-    uint32_t pad_40;
-    uint32_t tick_44;
-    uint32_t beat_48;
-    uint32_t measure_4C;
-    uint32_t unit4_50;
-    uint32_t events_54;  // units crossed this update: 1 tick, 2 beat, 4 measure, 0x100 unit 4, 0x40 any
-};
 }  // namespace snd::r26
 namespace snd::grain {
 
@@ -709,20 +697,20 @@ int32_t WaitForSyncEvent(Instance* s, const GrainList*, uint8_t* data) {
     const r26::MidiSyncPosition* player = r26::g_streamPlugin->syncPlayer_14();
     if (!player) return (flags & 1) ? 0 : -1;
 
-    const uint32_t events = player->events_54;
+    const uint32_t events = player->flags_54;
     uint32_t phase = 1;  // non-zero: not on a boundary of the period
     switch (unit) {
     case 1:
-        if (events & 1) phase = (player->tick_44 * 24 / player->ticksPerQuarter_3C + 1) % period;
+        if (events & 1) phase = (player->tickInBeat_44 * 24 / player->ticksPerBeat_3C + 1) % period;
         break;
     case 2:
-        if (events & 2) phase = (player->beat_48 + 1) % period;
+        if (events & 2) phase = (player->beatInMeasure_48 + 1) % period;
         break;
     case 3:
         if (events & 4) phase = player->measure_4C % period;
         break;
     case 4:
-        if (events & 0x100) phase = player->unit4_50 % period;
+        if (events & 0x100) phase = player->noteLengthMarkers_50 % period;
         break;
     default:
         break;
@@ -1109,7 +1097,8 @@ int32_t Stream(Instance* s, const GrainList* list, uint8_t* data) {
 int32_t StreamMultiTrackVolumesEx(Instance* s, const GrainList*, uint8_t* data) {
     Trace(s, "Stream MultiTrack Volumes Ex");
     if (!r26::g_streamPlugin || !s->streamChild_248) return 0;
-    void* stream = *s->streamChild_248;
+    // The plugin addresses the child stream by its root sound instance.
+    void* stream = const_cast<void**>(s->streamChild_248);
     const uint32_t offset = (uint32_t(data[1]) << 16) | (uint32_t(data[2]) << 8) | data[3];
     const auto* record = static_cast<const uint8_t*>(BankSection34(static_cast<SoundBank*>(s->bank_240))) + offset;
     const uint16_t mask = *reinterpret_cast<const uint16_t*>(record + 2);

@@ -45,6 +45,17 @@ struct StripLinkType final : LinkType {
     void EntryEdge(Vec3 out[2]) const override;
     void ExitEdge(Vec3 out[2]) const override;
 
+    // Vtable slot 6: debug drawing of the links on the plan layers in `layerMask`: the quad
+    // between the two entry edges (usable colour when either half can be taken), arrow heads
+    // along a one-way link, boxes on the corners of a link neither way can take; the type's
+    // own quad and diagonals when it has no links there; with the planner's debug flags, the
+    // strips with crosses on their ends and the type bits as text.
+    void DebugDraw(const small3::Mat44& frame, uint32_t layerMask) const;
+    // Vtable slot 7: capsules of the approach range and the jump reach around both strips, in
+    // the plane of the areas their link halves lie in (length-weighted average normal; the
+    // system up vector without links).
+    void DrawRanges(const small3::Mat44& frame, uint32_t layerMask) const;
+
     small3::Segment start_64{};
     small3::Segment end_7C{};
     bool field_94 = true;  // NOTE: set on creation, never read by the code ported so far
@@ -70,6 +81,7 @@ public:
     using RefTrackedHandle::RefTrackedHandle;
     // Vtable slot 2: creates the link now (under the system lock) and links the handle block.
     virtual void Create();
+    void Run() override { Create(); }
 
     small::Vec3 start_C[2]{};
     small::Vec3 end_24[2]{};

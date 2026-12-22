@@ -139,6 +139,10 @@ void finishLinkedCollidable(void* obj, int finishing);
 void finishNullCollisionFilter(void* obj, int finishing);
 void finishGroupFilter(void* obj, int finishing);
 void finishCollisionFilterList(void* obj, int finishing);
+void finishMemoryMeshShape(void* obj, int finishing);
+void finishBallGun(void* obj, int finishing);
+void finishMountedBallGun(void* obj, int finishing);
+void finishVehicleRayCastWheelCollide(void* obj, int finishing);
 
 // The integer round-up threshold the cylinder's support mapping uses (computed once).
 extern float g_cylinderIntRoundUpThreshold;

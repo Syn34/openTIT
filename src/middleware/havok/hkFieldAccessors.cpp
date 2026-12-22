@@ -175,6 +175,14 @@ std::int32_t hkStorageSkinnedMeshShape::slot4() const { return fieldC; }
 std::int32_t hkStorageSkinnedMeshShape::slot6() const { return field18; }
 
 // returns the member at +0x30
+// @func 0x00A0A1EC hkMultipleVertexBuffer element info sort predicate
+bool hkMultipleVertexBuffer::elementInfoLess(const ElementInfo& a, const ElementInfo& b)
+{
+    if (a.vertexBufferIndex != b.vertexBufferIndex)
+        return a.vertexBufferIndex < b.vertexBufferIndex;
+    return a.elementIndex < b.elementIndex;
+}
+
 // @func 0x00A43E60 hkaDefaultAnimatedReferenceFrame::getReferenceFrame
 void hkaDefaultAnimatedReferenceFrame::getReferenceFrame(float time, hk::QsTransform& motionOut) const
 {
@@ -199,6 +207,94 @@ void hkaDefaultAnimatedReferenceFrame::getReferenceFrame(float time, hk::QsTrans
     motionOut.translation = sample;
     motionOut.rotation.setAxisAngle(m_up, sample.w);
     motionOut.scale = hk::Vector4{1.0f, 1.0f, 1.0f, 1.0f};
+}
+
+namespace {
+// Rigid motions (unit scale) as used by reference-frame extraction.
+hk::Quaternion quatMul(const hk::Quaternion& a, const hk::Quaternion& b)
+{
+    const hk::Vector4& p = a.vec;
+    const hk::Vector4& q = b.vec;
+    hk::Quaternion r;
+    r.vec = q * p.w + p * q.w + p.cross(q);
+    r.vec.w = p.w * q.w - p.dot3(q);
+    return r;
+}
+
+hk::Quaternion quatConjugate(const hk::Quaternion& a)
+{
+    hk::Quaternion r;
+    r.vec = {-a.vec.x, -a.vec.y, -a.vec.z, a.vec.w};
+    return r;
+}
+
+hk::Vector4 quatRotate(const hk::Quaternion& q, const hk::Vector4& v)
+{
+    hk::Quaternion p;
+    p.vec = {v.x, v.y, v.z, 0.0f};
+    hk::Vector4 out = quatMul(quatMul(q, p), quatConjugate(q)).vec;
+    out.w = 0.0f;
+    return out;
+}
+
+// The motion that takes `from` to `to`: from^-1 * to.
+hk::QsTransform motionBetween(const hk::QsTransform& from, const hk::QsTransform& to)
+{
+    const hk::Quaternion inverse = quatConjugate(from.rotation);
+    hk::QsTransform r;
+    r.translation = quatRotate(inverse, to.translation - from.translation);
+    r.rotation = quatMul(inverse, to.rotation);
+    return r;
+}
+
+// a followed by b (both in a's start frame): a * b.
+hk::QsTransform appendMotion(const hk::QsTransform& a, const hk::QsTransform& b)
+{
+    hk::QsTransform r;
+    r.translation = a.translation + quatRotate(a.rotation, b.translation);
+    r.rotation = quatMul(a.rotation, b.rotation);
+    return r;
+}
+} // namespace
+
+// @func 0x00A44198 hkaAnimatedReferenceFrame::getDeltaReferenceFrame
+void hkaDefaultAnimatedReferenceFrame::getDeltaReferenceFrame(float time, float nextTime, float cropStartAmount,
+                                                              float cropEndAmount, int loops,
+                                                              hk::QsTransform& deltaMotionOut) const
+{
+    const float clipEnd = field30 - cropEndAmount;
+    if (cropStartAmount >= clipEnd) {
+        deltaMotionOut = hk::QsTransform{};
+        return;
+    }
+    hk::QsTransform atTime, atNextTime;
+    getReferenceFrame(time, atTime);
+    getReferenceFrame(nextTime, atNextTime);
+    if (loops == 0) {
+        deltaMotionOut = motionBetween(atTime, atNextTime);
+        return;
+    }
+
+    hk::QsTransform atStart, atEnd;
+    if (cropStartAmount != 0.0f)
+        getReferenceFrame(cropStartAmount, atStart);
+    getReferenceFrame(clipEnd, atEnd);
+
+    // Forwards: to the clip end, whole cycles start->end, then start->nextTime.
+    // Backwards the same with the ends swapped.
+    const hk::QsTransform& exitFrame = loops > 0 ? atEnd : atStart;
+    const hk::QsTransform& entryFrame = loops > 0 ? atStart : atEnd;
+    const hk::QsTransform cycle = motionBetween(entryFrame, exitFrame);
+    hk::QsTransform motion = motionBetween(atTime, exitFrame);
+    const int wholeCycles = (loops > 0 ? loops : -loops) - 1;
+    for (int i = 0; i < wholeCycles; ++i) {
+        motion = appendMotion(motion, cycle);
+        if ((i & 0xF) == 0xF)
+            motion.rotation.normalize();   // keep long accumulations unit length
+    }
+    motion = appendMotion(motion, motionBetween(entryFrame, atNextTime));
+    motion.rotation.normalize();
+    deltaMotionOut = motion;
 }
 
 // @func 0x00A43E58 hkaDefaultAnimatedReferenceFrame::slot6

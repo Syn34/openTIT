@@ -80,6 +80,41 @@ void Header::Decode(const uint8_t* b)
     flags = uint32_t(ReadBigEndian(b + 28, 4));
 }
 
+// @func 0x0060D3FC fios::psarc::ArchiveLayout::ArchiveLayout
+ArchiveLayout::ArchiveLayout(const Header& header, const uint8_t* extended) : m_header(header)
+{
+    if (header.major > 2 && extended) {
+        m_tocOffset = ReadBigEndian(extended, 8);
+        m_tocSize = ReadBigEndian(extended + 8, 8);
+    } else {
+        // Older archives: the TOC length counts the 32-byte header in front of it.
+        m_header.tocLength = header.tocLength > Header::kSize ? header.tocLength - uint32_t(Header::kSize) : 0;
+        m_tocOffset = Header::kSize;
+        m_tocSize = m_header.tocLength;
+    }
+    if (header.blockSize <= 0x100)
+        m_blockSizeBytes = 1;
+    else if (header.blockSize <= 0x10000)
+        m_blockSizeBytes = 2;
+    else if (header.blockSize <= 0x1000000)
+        m_blockSizeBytes = 3;
+    else
+        m_blockSizeBytes = 4;
+    m_sorted = (header.flags & kFlagTocSorted) != 0;
+}
+
+// @func 0x0060D398 fios::psarc::ArchiveLayout::~ArchiveLayout
+// @func 0x0060D368 fios::psarc::ArchiveLayout::~ArchiveLayout (deleting)
+ArchiveLayout::~ArchiveLayout() = default;
+
+// @func 0x0060D3A4 fios::psarc::ArchiveLayout::SortToc
+void ArchiveLayout::SortToc(uint8_t* entries)
+{
+    if (!(m_header.flags & kFlagTocSorted))
+        std::qsort(entries, m_header.entryCount, m_header.entrySize, CompareDigests);
+    m_sorted = true;
+}
+
 // @func 0x0060C830 fios::psarc::Header::IsValid
 bool Header::IsValid() const
 {
@@ -585,6 +620,9 @@ bool PsarcArchive::ReadToc()
         return false;
     }
 
+    // NOTE: the port keeps the TOC in file order (manifest line i names entry i + 1), so
+    // it is not sorted by digest here (ArchiveLayout::SortToc).
+    const psarc::ArchiveLayout layout(header, nullptr);
     m_entries.resize(entryCount);
     for (uint32_t i = 0; i < entryCount; ++i) {
         const psarc::TocEntryView e{ toc.data() + (size_t)i * entrySize };
@@ -595,10 +633,7 @@ bool PsarcArchive::ReadToc()
         entry.offset = e.FileOffset();
     }
 
-    // Width of a block size field: enough bytes for blockSize - 1.
-    int width = 1;
-    while (width < 4 && ((uint64_t)1 << (8 * width)) < m_blockSize)
-        ++width;
+    const int width = layout.BlockSizeBytes();
     const size_t tableBytes = toc.size() - (size_t)entrySize * entryCount;
     const uint8_t* table = toc.data() + (size_t)entrySize * entryCount;
     m_blockSizes.resize(tableBytes / width);

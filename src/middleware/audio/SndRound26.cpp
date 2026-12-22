@@ -24,6 +24,8 @@
 #include "middleware/audio/SndVoices.h"
 #include "middleware/audio/SndStreamEx.h"
 #include "middleware/audio/SndApi.h"
+#include "middleware/audio/SndRound22.h"
+#include "middleware/audio/SndStreamInst.h"
 
 namespace snd::r26 {
 
@@ -431,22 +433,22 @@ uint8_t* AllocateMidiBuffer() {
 void ApplyMidiSyncedAction(r13::Stream* stream) {
     const uint32_t handle = stream->syncedHandle_1EC0;
     if (!handle) return;
-    const uint32_t events = stream->events_1F3C;
+    const uint32_t events = stream->midiClock_1EE8.flags_54;
     const uint32_t period = stream->syncPeriod_1ECC;
     // Position within the period of the unit that was just crossed (0 = on the boundary).
     uint32_t phase = 1;
     switch (stream->syncUnit_1EC8) {
     case 1:
-        if (events & 1) phase = (stream->tick_1F2C * 24 / stream->ticksPerQuarter_1F24 + 1) % period;
+        if (events & 1) phase = (stream->midiClock_1EE8.tickInBeat_44 * 24 / stream->midiClock_1EE8.ticksPerBeat_3C + 1) % period;
         break;
     case 2:
-        if (events & 2) phase = (stream->beat_1F30 + 1) % period;
+        if (events & 2) phase = (stream->midiClock_1EE8.beatInMeasure_48 + 1) % period;
         break;
     case 3:
-        if (events & 4) phase = stream->measure_1F34 % period;
+        if (events & 4) phase = stream->midiClock_1EE8.measure_4C % period;
         break;
     case 4:
-        if (events & 0x100) phase = stream->field_1F38 % period;
+        if (events & 0x100) phase = stream->midiClock_1EE8.noteLengthMarkers_50 % period;
         break;
     default:
         break;
@@ -472,21 +474,21 @@ void RunQueuedTransition(r13::Stream* stream, bool onMidiEvent) {
     if (!onMidiEvent) {
         start = stream->transitionFlags_1EA0 & 1;
     } else {
-        const uint32_t events = stream->events_1F3C;
+        const uint32_t events = stream->midiClock_1EE8.flags_54;
         const uint32_t period = stream->transitionPeriod_1EA8;
         uint32_t phase = 1;
         switch (stream->transitionUnit_1EA4) {
         case 1:
-            if (events & 1) phase = (stream->tick_1F2C * 24 / stream->ticksPerQuarter_1F24 + 1) % period;
+            if (events & 1) phase = (stream->midiClock_1EE8.tickInBeat_44 * 24 / stream->midiClock_1EE8.ticksPerBeat_3C + 1) % period;
             break;
         case 2:
-            if (events & 2) phase = (stream->beat_1F30 + 1) % period;
+            if (events & 2) phase = (stream->midiClock_1EE8.beatInMeasure_48 + 1) % period;
             break;
         case 3:
-            if (events & 4) phase = stream->measure_1F34 % period;
+            if (events & 4) phase = stream->midiClock_1EE8.measure_4C % period;
             break;
         case 4:
-            if (events & 0x100) phase = stream->field_1F38 % period;
+            if (events & 0x100) phase = stream->midiClock_1EE8.noteLengthMarkers_50 % period;
             break;
         default:
             break;
@@ -524,15 +526,14 @@ void RunQueuedTransition(r13::Stream* stream, bool onMidiEvent) {
         else
             handOver = false;
         if (handOver) {
-            small2::SetContext(reinterpret_cast<small2::Context1EE8*>(next));
+            small2::SetContext(next);
             // NOTE: the sound that started the new stream (its play request owner, kept at
             // +0x1ED8) records the new root instance in its grain state (+0x248).
             struct OwnerGrainState {
                 uint8_t pad_0[0x248];
                 SoundInstance* streamRoot_248;
             };
-            if (next->field_1ED8)
-                reinterpret_cast<OwnerGrainState*>(static_cast<uintptr_t>(next->field_1ED8))->streamRoot_248 = newRoot;
+            if (next->owner_1ED8) reinterpret_cast<OwnerGrainState*>(next->owner_1ED8)->streamRoot_248 = newRoot;
         }
     }
     stream->queuedHandle_1E9C = 0;
@@ -574,6 +575,214 @@ int32_t StreamShutdown() {
     r13::g_midiBufferStride = 0;
     r13::g_midiBufferCount = 0;
     r13::g_midiBuffers = nullptr;
+    return 0;
+}
+
+uint8_t* g_streamFileRecords = nullptr;
+uint32_t g_streamFileRecordSize = 0;
+uint32_t g_streamFileRecordCount = 0;
+
+namespace {
+
+constexpr uint32_t kStreamRecordMagic = 0xA1559ABF;
+constexpr uint32_t Align128(uint32_t n) { return (n + 0x7F) & ~0x7Fu; }
+
+// Plugin entry adapters: the grain code addresses a stream by its root sound instance.
+uint32_t RootHandle(void* stream) { return static_cast<hand::SoundInstance*>(stream)->handle_0; }
+struct GrainTrackLevels {
+    int32_t count;
+    float levels[16];
+};
+int32_t PluginGetTracks(void* stream, void* info, uint32_t* trackCount) {
+    streamex::StreamChannelInfo channels{};
+    int32_t count = 0;
+    const uint32_t result = streamex::GetChannelInfo(RootHandle(stream), &channels, &count);
+    auto* out = static_cast<GrainTrackLevels*>(info);
+    for (int i = 0; i < 16; ++i) out->levels[i] = channels.volume[i];
+    *trackCount = static_cast<uint32_t>(count);
+    return static_cast<int32_t>(result);
+}
+void PluginSetTrackVolumes(void* stream, const void* volumes, uint32_t trackCount, const float* pans,
+                           const int32_t* flags) {
+    const auto* in = static_cast<const GrainTrackLevels*>(volumes);
+    streamex::StreamChannelInfo mix{};
+    mix.structSize = static_cast<uint32_t>(in->count);
+    for (int i = 0; i < 16; ++i) mix.volume[i] = in->levels[i];
+    streamex::SetChannelMix(RootHandle(stream), &mix, trackCount, const_cast<float*>(pans),
+                            reinterpret_cast<const uint32_t*>(flags));
+}
+const MidiSyncPosition* PluginSyncPlayer() { return small2::GetContextSub1EE8(); }
+
+// The entry points MultiStream gives the SCREAM grain handlers (0x00F8EC0C).
+const StreamPlugin kStreamPlugin = {
+    valloc::StartGrainStream,
+    {reinterpret_cast<void*>(&valloc::ReapplyStreamGrain), reinterpret_cast<void*>(&r16::RelocateStreamBuffers)},
+    PluginGetTracks,
+    PluginSetTrackVolumes,
+    PluginSyncPlayer,
+};
+
+int32_t StreamHandlerTick(hand::SoundInstance* instance) {
+    return streaminst::UpdateChannelVolumeFades(static_cast<streaminst::StreamInstance*>(instance));
+}
+int32_t StreamHandlerStop(hand::SoundInstance* instance, int32_t force) {
+    return streaminst::RequestStreamUpdate(instance, force != 0);
+}
+void StreamHandlerPauseChanged(hand::SoundInstance*, int32_t) {}
+
+void ResetStreamGlobals() {
+    ms::g_streamChannels = nullptr;
+    r13::g_streamHandlers = nullptr;
+    ms::g_streamChannelCount = 0;
+    r13::g_streamHandlerCount = 0;
+    file::g_fileInterface = &file::g_defaultFileInterface;
+}
+
+}  // namespace
+
+// @func 0x006F6C50 StreamInitialize
+int32_t StreamInitialize(uint32_t streamCount, uint32_t bufferSize, const StreamSystemConfig* config) {
+    static const char* const kFile = "src/common/snd_stream.cpp";
+    if (streamCount == 0 || bufferSize == 0 || !config) {
+        ErrorPrintf("%s(%d) : Invalid parameter.\n", kFile, 0x432);
+        return -7;
+    }
+    ErrorPrintf("SndStream Version %d.%d.%d ", 7, 0, 0x75);
+    ErrorPrintf("Built on %s at %s\n", "Jun 23 2012", "14:47:26");
+
+    g_streamPoolStats = {};
+    g_streamInitFlags = config->flags_14;
+    g_parseQueue.Init(kParseQueueSlots);
+    valloc::g_streamRebuffering = 1;
+    if (ms::g_streamChannelCount != 0) return -5;
+    if (config->size_0 != sizeof(StreamSystemConfig) && config->size_0 != 0x28) return -7;
+    if (config->buffersPerStream_1C == 1 || config->buffersPerStream_1C > 16) return -7;
+
+    // Streams: one per sound plus the extras that may be stolen.
+    uint32_t streams = streamCount + config->extraStreams_24;
+    if (config->extraStreams_24 > streamCount) {
+        ErrorPrintf("%s(%d) : Too many extraStreamsForStealing = %d. Can only use 2*handleCount in worst case.\n",
+                    kFile, 0x2A3, config->extraStreams_24);
+        streams = 2 * streamCount;
+    }
+    // Handlers: one per stream, or 1.5x when streams may carry sub-streams.
+    uint32_t handlers = streams;
+    if (!(config->flags_14 & kInitNoMultiStreams)) handlers = (3 * streams + 3) / 2;
+    if (handlers > 0xFF) {
+        ErrorPrintf("%s(%d) : ERROR number of SndStreamTreeNodes %d exceeds HANDLER_MAX_INDEX.\n", kFile, 0x2BC,
+                    handlers);
+        ResetStreamGlobals();
+        return -3;
+    }
+    g_buffersPerStream = static_cast<uint8_t>(config->buffersPerStream_1C > 1 ? config->buffersPerStream_1C : 8);
+
+    // One block for everything, each part 128-byte aligned.
+    const size_t streamBytes = Align128(uint32_t(streams * sizeof(r13::Stream)));
+    const size_t pairBytes = Align128(uint32_t(streamCount * sizeof(StreamChannelPair)));
+    const size_t handlerBytes = Align128(uint32_t(handlers * sizeof(r13::StreamHandler)));
+    const uint32_t buffer = Align128(bufferSize);
+    const size_t bufferBytes = size_t(buffer) * streamCount;
+    g_streamFileRecordSize = (config->flags_14 & 4) ? 0x198 : 0x298;
+    g_streamFileRecordCount = config->fileRecordCount_18;
+    const size_t recordBytes = size_t(g_streamFileRecordSize) * g_streamFileRecordCount;
+    size_t midiBytes = 0;
+    r13::g_midiBufferCount = 0;
+    if (config->midiBufferCount_C) {
+        r13::g_midiBufferCount = std::min<uint32_t>(config->midiBufferCount_C, std::min<uint32_t>(streams * 8, 32));
+        r13::g_midiBufferStride = config->midiBufferSize_10 ? Align128(config->midiBufferSize_10) : 0x800;
+        midiBytes = size_t(r13::g_midiBufferCount) * r13::g_midiBufferStride;
+    }
+    const size_t total = streamBytes + pairBytes + handlerBytes + bufferBytes + recordBytes + midiBytes;
+
+    // The aligned block keeps the raw allocation's address just before it (see StreamShutdown).
+    constexpr size_t kAlign = 128;
+    void* raw = g_externalAlloc(static_cast<uint32_t>(total + kAlign + sizeof(void*)));
+    if (!raw) {
+        ResetStreamGlobals();
+        return -3;
+    }
+    auto* base = reinterpret_cast<uint8_t*>(
+        (reinterpret_cast<uintptr_t>(raw) + sizeof(void*) + kAlign - 1) & ~uintptr_t(kAlign - 1));
+    reinterpret_cast<void**>(base)[-1] = raw;
+    g_streamMemory = base;
+
+    uint8_t* cursor = base;
+    ms::g_streamChannels = reinterpret_cast<r13::Stream*>(cursor);
+    cursor += streamBytes;
+    g_streamChannelPairs = reinterpret_cast<StreamChannelPair*>(cursor);
+    cursor += pairBytes;
+    r13::g_streamHandlers = reinterpret_cast<r13::StreamHandler*>(cursor);
+    cursor += handlerBytes;
+    uint8_t* buffers = cursor;
+    cursor += bufferBytes;
+    g_streamFileRecords = g_streamFileRecordCount ? cursor : nullptr;
+    if (g_streamFileRecords) std::memset(g_streamFileRecords, 0, recordBytes);
+    cursor += recordBytes;
+    r13::g_midiBuffers = r13::g_midiBufferCount ? cursor : nullptr;
+
+    // Channel pairs: each owns one read buffer.
+    for (uint32_t i = 0; i < streamCount; ++i) {
+        StreamChannelPair& pair = g_streamChannelPairs[i];
+        pair.primary_0 = pair.secondary_4 = nullptr;
+        pair.bufferBase_8 = buffers + size_t(i) * buffer;
+        pair.bufferSize_C = buffer;
+    }
+    r8::g_maxInterleaveSize = ms::DivideAligned128(buffer, g_buffersPerStream);
+
+    // Channel records: closed, with eight idle sub-stream slots each.
+    for (uint32_t i = 0; i < streams; ++i) {
+        r13::Stream& stream = ms::g_streamChannels[i];
+        std::memset(static_cast<void*>(&stream), 0, sizeof(stream));
+        stream.field_0 = kStreamRecordMagic;
+        stream.id_4 = static_cast<int32_t>(i);
+        stream.request_1E08 = -1;
+        stream.state_1E68 = 10;
+        stream.field_1E4C = 1.0f;
+        stream.subStreamSet_6B8.ring_0.Init(8);
+        for (r13::SubStream& sub : stream.subStreamSet_6B8.subStreams_10) {
+            std::memset(static_cast<void*>(&sub), 0, sizeof(sub));
+            sub.desc.stream_2B8 = &stream;
+            sub.state_2DC = 30;
+        }
+    }
+    for (uint32_t i = 0; i < handlers; ++i)
+        std::memset(static_cast<void*>(&r13::g_streamHandlers[i]), 0, sizeof(r13::StreamHandler));
+    // NOTE: the original also stores each handler's index at +0x234; the port's handle
+    // allocation derives the slot itself.
+    g_streamChannelPairCount = static_cast<int32_t>(streamCount);
+    ms::g_streamChannelCount = static_cast<int32_t>(streams);
+    r13::g_streamHandlerCount = handlers;
+
+    synth::MySynthLock();
+    file::g_fileInterface = &file::g_defaultFileInterface;
+    synth::MySynthUnlock();
+
+    r22::StreamThreadConfig threads{};
+    threads.field_0 = config->size_0;
+    threads.priority_4 = config->threadPriority_4;
+    threads.field_8 = config->threadCore_8;
+    threads.stackSize_20 = config->stackSize_20;
+    if (r22::StartStreamThreads(&threads) != 0) {
+        ++g_streamMemoryFrees;
+        g_externalFree(raw);
+        g_streamMemory = nullptr;
+        ResetStreamGlobals();
+        return -4;
+    }
+
+    g_streamHandlerType.typeIndex_4 = 4;
+    g_streamHandlerType.count_8 = static_cast<int32_t>(handlers);
+    g_streamHandlerType.stride_C = static_cast<int32_t>(sizeof(r13::StreamHandler));
+    g_streamHandlerType.instances_10 = reinterpret_cast<uint8_t*>(r13::g_streamHandlers);
+    g_streamHandlerType.poll_18 = valloc::ProcessStreamTick;
+    g_streamHandlerType.tick_1C = StreamHandlerTick;
+    g_streamHandlerType.stop_20 = StreamHandlerStop;
+    g_streamHandlerType.onPauseChanged_24 = StreamHandlerPauseChanged;
+    hand::RegisterHandlerType(&g_streamHandlerType);
+
+    synth::MySynthLock();
+    g_streamPlugin = &kStreamPlugin;
+    synth::MySynthUnlock();
     return 0;
 }
 
@@ -666,30 +875,33 @@ void Stream::Reset() {
     for (Stream*& c : channels_1DC8) c = nullptr;
     request_1E08 = -1;
     std::memset(pad_1E0C, 0, sizeof(pad_1E0C));
+    bufferPosition_1E18 = 0;
     field_1E4C = 1.0f;
-    std::memset(pad_1E50, 0, sizeof(pad_1E50));
+    bendDown_1E50 = bendUp_1E51 = 0;
     desc_1E54 = desc_1E58 = desc_1E5C = desc_1E60 = nullptr;
     outstanding_1E64 = 0;
     state_1E68 = 10;
     opened_1E6C = 0;
-    pad_1E70 = 0;
+    rebufferTicks_1E70 = 0;
     field_1E74 = 0;
     flag_1E78 = 0;
     numChannels_1E79 = 0;
     std::memset(pad_1E7A, 0, sizeof(pad_1E7A));
 
-    std::memset(midiPlayer_1EE8, 0, sizeof(midiPlayer_1EE8));
-    ticksPerQuarter_1F24 = pad_1F28 = tick_1F2C = beat_1F30 = measure_1F34 = field_1F38 = events_1F3C = 0;
-    std::memset(midiPlayerTail_1F40, 0, sizeof(midiPlayerTail_1F40));
+    midiClock_1EE8 = midi::MidiClock{};
+    std::memset(static_cast<void*>(&midiClock_1EE8), 0, sizeof(midiClock_1EE8));
     flag_6B1 = flag_6B2 = readPending_6B4 = 0;
     field_1E88 = 0;
     field_1E90 = 0;
-    field_1ED8 = field_1EDC = field_1EE0 = field_1EE4 = 0;
+    owner_1ED8 = nullptr;
+    grain_1EDC = nullptr;
+    effects_1EE0 = nullptr;
+    bank_1EE4 = nullptr;
     field_1F54 = 0;
     field_1E94 = -1;
     queuedHandle_1E9C = 0;
     syncedHandle_1EC0 = 0;
-    field_1F50 = 0;
+    pendingEvents_1F50 = 0;
     field_1E98 = 0;
     // Default envelope: the SPU registers 0x80FF / 0xDFE0.
     adsr::AdsrToTimes(0x80FF, 0xDFE0, reinterpret_cast<adsr::AdsrTimes*>(&settings_1E20));
@@ -716,7 +928,7 @@ uint8_t g_buffersPerStream = 0;      // NOTE: synth state +0x238
 StreamPoolStats g_streamPoolStats;   // NOTE: synth state +0x34..+0x48
 
 namespace {
-r13::Stream* StreamAt(int32_t i) { return reinterpret_cast<r13::Stream*>(&ms::g_streamChannels[i]); }
+r13::Stream* StreamAt(int32_t i) { return &ms::g_streamChannels[i]; }
 
 // Gives the stream's pool slot back: it leaves its channel pair (a waiting stream moves up)
 // and the slot is unclaimed.
@@ -822,6 +1034,237 @@ int32_t QueueStreamFile(r13::StreamHandler* handler, const FileToken* token, con
     return 0;
 }
 
+// @func 0x006F8C44 StartStream
+uint32_t StartStream(const FileToken* token, const StreamTiming* timing, const StreamStartParams* params,
+                     uint32_t userData, const r13::StreamDesc* source) {
+    constexpr const char* kStreamFile = "src/common/snd_stream.cpp";
+    if (!params) {
+        ErrorPrintf("%s(%d) : Invalid SndStartParams.\n", kStreamFile, 0x7E1);
+        return 0;
+    }
+    constexpr uint32_t kMixMaskBits = 0x4 | 0x8 | 0x10;
+    if (params->stream.mixFlags_10 & ~kMixMaskBits) {
+        ErrorPrintf("%s(%d) : ERROR stray bits in SndStartParams.bitstreamParams.mask = 0x%08X\n", kStreamFile, 0x7E9,
+                    params->stream.mixFlags_10);
+        return 0;
+    }
+    if (source) {
+        if (!source->path_190) {
+            ErrorPrintf("%s(%d) : ERROR NULL file pathname in FileToken\n", kStreamFile, 0x7F3);
+            return 0;
+        }
+        if (r8::CheckInterleaveSize(reinterpret_cast<const r8::StreamLayout*>(source)) != 0) return 0;
+    }
+
+    synth::MySynthLock();
+    uint8_t subStreams = 1, bitStreams = 1;
+    if (source) {
+        subStreams = source->bytesPerSample_15;
+        bitStreams = source->field_16;
+    }
+    r13::Stream* stream = AllocateStream(params->stream);
+    r13::StreamHandler* handler = stream ? stream->handlers_6A8 : nullptr;
+    auto fail = [&]() -> uint32_t {
+        if (handler) StopInstance(&handler->instance_0, 1, 1, 0);
+        synth::MySynthUnlock();
+        return 0;
+    };
+    if (!stream) return fail();
+    handler->topOfTree_245 = 1;
+    handler->stream_57C = stream;
+    handler->flag_585 = 0;
+    if (source) {
+        handler->flag_585 = source->dataType_14;
+        handler->flag_588 = source->numChannels_17;
+        handler->bitStreams_587 = source->field_16;
+        handler->subStreams_586 = source->bytesPerSample_15;
+        handler->field_580 = source->sampleRate_58;
+    }
+    hand::ApplySoundParams(&handler->instance_0, &params->sound);
+    stream->Init(params->stream, userData);
+
+    // The stream is its own first channel; its first sub-stream gets the file.
+    stream->channels_1DC8[stream->numChannels_1E79++] = stream;
+    r13::SubStreamSet& set = stream->subStreamSet_6B8;
+    r13::SubStream& sub = set.subStreams_10[set.ring_0.ReadSlot()];
+    sub = r13::SubStream{};
+    sub.desc.stream_2B8 = stream;
+    sub.state_2DC = 30;
+    stream->SetDefaultTargets(&sub.desc);
+    if (QueueStreamFile(handler, token, timing, source, &sub.desc, true) != 0) return fail();
+
+    handler->subStreams_586 = subStreams;
+    handler->bitStreams_587 = bitStreams;
+    if (params->stream.flags_0 & 8) handler->instance_0.flags_4 |= 0x40000;
+    hand::ActivateInstance(&handler->instance_0);
+    handler->busy_240 = handler->instance_0.handle_0;
+    if (params->stream.flags_0 & 1) hand::PauseInstance(&handler->instance_0, false, 2);
+    if (subStreams * bitStreams > 1 && AddSubStreams(stream, stream, subStreams, bitStreams, 1) != 0) return fail();
+
+    // Sound and per-channel mix parameters now reach every channel of the tree.
+    hand::ApplySoundParams(&handler->instance_0, &params->sound);
+    if (r13::Stream* owner = handler->stream_57C) {
+        const uint32_t channels = owner->numChannels_1E79 < 16 ? owner->numChannels_1E79 : 16;
+        // NOTE: the mix block (flags, 16 volumes, pans, sends) has the channel-source layout.
+        const auto* mix = reinterpret_cast<const r16::ChannelParamSource*>(&handler->params_248.mixFlags_10);
+        for (uint32_t c = 0; c < channels; ++c)
+            r16::ApplyChannelParams(&owner->channels_1DC8[c]->handlers_6A8->instance_0, mix, static_cast<int32_t>(c),
+                                    handler->instance_0.parent_228);
+        const uint32_t mixFlags = handler->params_248.mixFlags_10;
+        if (mixFlags & 0x4) hand::QueueTreeVolumeUpdate(&handler->instance_0);
+        if (mixFlags & 0x18) hand::QueueTreeUpdate(&handler->instance_0);
+    }
+    if (source) stream->AdvanceState10To11();
+    handler->flag_589 = 1;
+    const uint32_t handle = handler->instance_0.handle_0;
+    synth::MySynthUnlock();
+    return handle;
+}
+
+namespace {
+constexpr const char* kStreamApiFile = "src/common/snd_stream.cpp";
+bool ValidFileToken(const FileToken* token) {
+    if (!token || !token->path_0) {
+        ErrorPrintf("%s(%d) : Invalid SndFileParams.\n", kStreamApiFile, 0x88E);
+        return false;
+    }
+    return file::ValidateFileInterface(token->fileOps_4) >= 0;
+}
+// The root handler of a stream sound handle; null (logged) for bad or non-root handles.
+r13::StreamHandler* RootStreamHandler(uint32_t handle) {
+    r13::StreamHandler* handler = r13::StreamHandlerFromHandle(handle);
+    if (handler && !handler->topOfTree_245) {
+        ErrorPrintf("%s(%d) : ERROR SndStreamEx 0x%08X handle not top of tree.\n", kStreamApiFile, 0xEB, handle);
+        return nullptr;
+    }
+    return handler;
+}
+bool SameFormat(const r13::StreamHandler& h, const r13::StreamDesc& d) {
+    return h.flag_585 == d.dataType_14 && h.flag_588 == d.numChannels_17 && h.bitStreams_587 == d.field_16 &&
+           h.subStreams_586 == d.bytesPerSample_15 && h.field_580 == d.sampleRate_58;
+}
+}  // namespace
+
+// @func 0x006F9108 SndStreamExPlayFile
+uint32_t StreamPlayFile(const FileToken* token, const StreamStartParams* params, uint32_t userData) {
+    if (!token || !token->path_0) {
+        ErrorPrintf("%s(%d) : Invalid SndFileParams.\n", kStreamApiFile, 0x88E);
+        return 0;
+    }
+    if (file::ValidateFileInterface(token->fileOps_4) < 0) return 0;
+    return StartStream(token, nullptr, params, userData, nullptr);
+}
+
+// @func 0x006F91B8 SndStreamExQueueTransition
+uint32_t StreamQueueTransition(uint32_t handle, const StreamSyncParams* sync, const StreamFadeParams* fades,
+                               const FileToken* token, const StreamStartParams* params) {
+    if (!handle || !sync || !fades || !token || !params) {
+        ErrorPrintf("%s(%d) : Invalid parameter.\n", kStreamApiFile, 0x9AE);
+        return 0;
+    }
+    if (sync->flags_0 & ~3u) {
+        ErrorPrintf("%s(%d) : ERROR stray bits in SndSyncParams.syncFlags = 0x%08X\n", kStreamApiFile, 0x9B7,
+                    sync->flags_0);
+        return 0;
+    }
+    if (static_cast<uint32_t>(sync->unit_4) > 4) {
+        ErrorPrintf("%s(%d) : ERROR invalid SndSyncParams.syncUnit = %d\n", kStreamApiFile, 0x9BF, sync->unit_4);
+        return 0;
+    }
+    synth::MySynthLock();
+    uint32_t started = 0;
+    r13::StreamHandler* handler = RootStreamHandler(handle);
+    r13::Stream* stream = handler ? handler->stream_57C : nullptr;
+    if (stream && stream->handlers_6A8 && stream->handlers_6A8->busy_240) {
+        // Replace whatever was queued, then queue the new sound paused.
+        if (stream->queuedHandle_1E9C & 0x80000000u) {
+            StopSoundHandle(stream->queuedHandle_1E9C, 1);
+            stream->queuedHandle_1E9C = 0;
+        }
+        if (ValidFileToken(token)) started = StartStream(token, nullptr, params, 0xFFFFFFFFu, nullptr);
+        if (started) {
+            r13::StreamPauseSound(started);
+            stream->queuedHandle_1E9C = started;
+            stream->transitionMode_1EAC = fades->mode_0;
+            stream->fadeInTime_1EB0 = fades->fadeInTime_4;
+            stream->fadeInLevel_1EB4 = fades->fadeInLevel_8;
+            stream->fadeOutTime_1EB8 = fades->fadeOutTime_C;
+            stream->fadeOutLevel_1EBC = fades->fadeOutLevel_10;
+            stream->transitionFlags_1EA0 = sync->flags_0;
+            stream->transitionUnit_1EA4 = sync->unit_4;
+            stream->transitionPeriod_1EA8 = sync->period_8 ? sync->period_8 : 1;
+        }
+    } else if ((sync->flags_0 & 1) && ValidFileToken(token)) {
+        started = StartStream(token, nullptr, params, 0xFFFFFFFFu, nullptr);
+    }
+    synth::MySynthUnlock();
+    return started;
+}
+
+// @func 0x006F9580 SndStreamExQueueFile
+uint32_t StreamQueueFile(uint32_t handle, uint32_t maxQueued, const FileToken* token, const StreamTiming* timing,
+                         const StreamStartParams* params, const r13::StreamDesc* source) {
+    if (source) {
+        if (!source->path_190) {
+            ErrorPrintf("%s(%d) : ERROR NULL file pathname in FileToken\n", kStreamApiFile, 0xA4D);
+            return 0;
+        }
+        if (r8::CheckInterleaveSize(reinterpret_cast<const r8::StreamLayout*>(source)) != 0) return 0;
+    }
+    synth::MySynthLock();
+    r13::StreamHandler* handler = RootStreamHandler(handle);
+    if (!handler || !handler->busy_240) {
+        synth::MySynthUnlock();
+        return params ? StartStream(token, timing, params, 0xFFFFFFFFu, source) : 0;
+    }
+    const uint32_t current = handler->instance_0.handle_0;
+    auto fail = []() -> uint32_t {
+        synth::MySynthUnlock();
+        return 0;
+    };
+    if (source) {
+        if (!handler->flag_585) {
+            handler->flag_585 = source->dataType_14;
+            handler->flag_588 = source->numChannels_17;
+            handler->bitStreams_587 = source->field_16;
+            handler->subStreams_586 = source->bytesPerSample_15;
+            handler->field_580 = source->sampleRate_58;
+        } else if (!SameFormat(*handler, *source)) {
+            ErrorPrintf("%s(%d) : File of incompatible type queued to stream: %s\n", kStreamApiFile, 0xA65,
+                        source->path_190);
+            return fail();
+        }
+    }
+    r13::Stream* stream = handler->stream_57C;
+    r13::SubStreamSet& set = stream->subStreamSet_6B8;
+    if (maxQueued >= 7 && set.ring_0.IsReserveFull()) {
+        ErrorPrintf("%s(%d) : Queue limit exceeded.\n", kStreamApiFile, 0xA23);
+        return fail();
+    }
+    if (static_cast<uint32_t>(set.ring_0.ReadMinusReserve()) > maxQueued) {
+        ErrorPrintf("%s(%d) ERROR Inserting into the middle of a queue is not currently supported!\n", kStreamApiFile,
+                    0xA2D);
+        return fail();
+    }
+    r13::SubStream& sub = set.subStreams_10[set.ring_0.ReadSlot()];
+    sub = r13::SubStream{};
+    sub.desc.stream_2B8 = stream;
+    sub.state_2DC = 30;
+    if (QueueStreamFile(handler, token, timing, source, &sub.desc, true) != 0) return fail();
+    synth::MySynthUnlock();
+    return current;
+}
+
+// @func 0x006F9988 SndStreamExQueueFileApi
+uint32_t StreamQueueFileApi(uint32_t handle, uint32_t maxQueued, const FileToken* token,
+                            const StreamStartParams* params) {
+    if (!token || !token->path_0) {
+        ErrorPrintf("%s(%d) : Invalid parameter.\n", kStreamApiFile, 0xABA);
+        return 0;
+    }
+    return StreamQueueFile(handle, maxQueued, token, nullptr, params, nullptr);
+}
+
 // @func 0x006F8248 AllocateStream
 // Takes a stream handler and a free stream for `params` and gives the stream a channel pair
 // (buffer memory). With every pair in use, the lowest-priority stream that does not keep its
@@ -874,7 +1317,7 @@ r13::Stream* AllocateStream(const r13::StreamParams& params) {
         return nullptr;
     }
     stream->channelPair_6AC = pair;
-    reinterpret_cast<ms::StreamChannelRecord*>(stream)->manager_8.Init(pair->bufferBase_8, pair->bufferSize_C,
+    stream->manager_8.Init(pair->bufferBase_8, pair->bufferSize_C,
                                                                       g_buffersPerStream);
     handler->ownerStream_23C = stream;
     stream->handlers_6A8 = handler;
@@ -913,9 +1356,9 @@ int32_t AddSubStreams(r13::Stream* root, r13::Stream* stream, uint8_t count, uin
         r13::StreamHandler* subHandler = sub->handlers_6A8;
         subHandler->topOfTree_245 = 0;
         sub->Init(params, stream->handlers_6A8->instance_0.streamUserData_21C);
-        sub->field_1ED8 = stream->field_1ED8;
-        sub->field_1EDC = stream->field_1EDC;
-        sub->field_1EE0 = stream->field_1EE0;
+        sub->owner_1ED8 = stream->owner_1ED8;
+        sub->grain_1EDC = stream->grain_1EDC;
+        sub->effects_1EE0 = stream->effects_1EE0;
         sub->mode_1ED0 = stream->mode_1ED0;
         // Same positional and mix state as the stream's own handler.
         const hand::SoundInstance& from = stream->handlers_6A8->instance_0;

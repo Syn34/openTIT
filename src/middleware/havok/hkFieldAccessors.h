@@ -160,6 +160,15 @@ struct hkMultipleVertexBuffer {
     std::int32_t field134;
 
     std::int32_t slot7() const;
+
+    // hkMultipleVertexBuffer::ElementInfo: which source buffer and which element of it
+    // a combined element comes from.
+    struct ElementInfo {
+        std::uint8_t vertexBufferIndex;
+        std::uint8_t elementIndex;
+    };
+    // Sort order of element infos: by source buffer, then by element within it.
+    static bool elementInfoLess(const ElementInfo& a, const ElementInfo& b);
 };
 
 struct hkPackfileData {
@@ -226,6 +235,11 @@ struct hkaDefaultAnimatedReferenceFrame {
     // hkaAnimatedReferenceFrame::getReferenceFrame: the motion at `time`, the samples
     // linearly interpolated (clamped to the first / last sample outside the clip).
     void getReferenceFrame(float time, hk::QsTransform& motionOut) const;
+    // hkaAnimatedReferenceFrame::getDeltaReferenceFrame: the motion from `time` to
+    // `nextTime` when the clip (cropped by the two amounts) wrapped `loops` times on
+    // the way (negative: played backwards). Identity when the crop leaves nothing.
+    void getDeltaReferenceFrame(float time, float nextTime, float cropStartAmount, float cropEndAmount, int loops,
+                                hk::QsTransform& deltaMotionOut) const;
 };
 
 struct hkaPredictiveCompressedAnimation {

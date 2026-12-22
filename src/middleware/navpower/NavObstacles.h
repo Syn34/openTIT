@@ -133,6 +133,7 @@ public:
     using RefTrackedHandle::RefTrackedHandle;
     // Vtable slot 2: creates the obstacle now (under the system lock) and links the block.
     virtual void Create();
+    void Run() override { Create(); }
 
     small::Vec3 position_C{};
     Rotation rotation_18{};

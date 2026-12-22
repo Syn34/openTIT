@@ -56,6 +56,8 @@ public:
     explicit TrackedHandle(RefBlock* block);
     virtual ~TrackedHandle();
     static void operator delete(void* p);
+    // Vtable slot 2: the deferred action, run by the asynchronous simulator's queue.
+    virtual void Run() {}
 
     RefBlock* block_4;
 };
@@ -68,6 +70,7 @@ public:
     // Vtable slot 2: destroys the obstacle when it is still alive; otherwise marks the block
     // (kind 4) so the destruction is not lost.
     void DestroyTarget();
+    void Run() override { DestroyTarget(); }
 };
 class TrackedHandleF2C458 : public TrackedHandle {
 public:
@@ -76,6 +79,7 @@ public:
     float value_8 = 0.0f;  // simulation time step
     // Vtable slot 2: runs the core system simulation for value_8 seconds.
     void Simulate();
+    void Run() override { Simulate(); }
 };
 // Obstacle destruction through its reference block: a created obstacle (block kind 2) is
 // destroyed, one whose creation is still queued (kind 1) is cancelled and marked kind 4.

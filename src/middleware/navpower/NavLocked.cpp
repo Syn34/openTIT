@@ -101,6 +101,33 @@ void EnableMultiNavGraphStreamConnections(bool enable) {
     System().parts_8->Planner()->multiNavGraphStreamConnections_39 = enable;
 }
 
+// @func 0x006687A0 SupplyProbeResults
+void SupplyProbeResults(const replay::ProbeRequest* results, int32_t count) {
+    NavLock lock;
+    replay::LogSupplyProbeResults(results, count);
+    r18::PooledList* list = r23::g_trackedItems.list_10;
+    r18::PooledList::Node* sentinel = list->sentinel_8;
+    for (int32_t i = 0; i < count; ++i) {
+        r18::PooledList::Node* node = sentinel->prev_4;  // oldest outstanding item
+        if (node == sentinel) break;
+        auto* item = reinterpret_cast<r23::TrackedItem*>(node->value_0);
+        const replay::ProbeRequest& result = results[i];
+        if (static_cast<int32_t>(item->id_40) != result.requestId) continue;
+        const auto* space = item->ref_0.block ? static_cast<const Space*>(static_cast<const void*>(item->ref_0.block->object_0))
+                                              : nullptr;
+        item->done_30 = 1;
+        item->hit_31 = result.collided;
+        item->hit_34 = space ? small3::TransformPoint(space->transform_7C, result.collidePos) : result.collidePos;
+        // Answered: move the node to the front so the next result meets the next item.
+        node->prev_4->next_8 = node->next_8;
+        node->next_8->prev_4 = node->prev_4;
+        node->prev_4 = sentinel;
+        node->next_8 = sentinel->next_8;
+        sentinel->next_8->prev_4 = node;
+        sentinel->next_8 = node;
+    }
+}
+
 // @func 0x006686D8 EnableBatchProbeProcessing
 void EnableBatchProbeProcessing(bool enable) {
     NavLock lock;

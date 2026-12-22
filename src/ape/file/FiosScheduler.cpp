@@ -6,6 +6,7 @@
 // and peak counts, a serial number per operation, completion that wakes
 // waiters and runs the op's callback, cancellation, and reads that are
 // served from another read of the same file range.
+#include <cassert>
 #include "ape/file/Fios.h"
 
 #include "ape/file/FiosCache.h"
@@ -84,6 +85,39 @@ bool IsPathOp(OpKind kind)
 bool IsReadOp(OpKind kind) { return kind == OpKind::Read || kind == OpKind::ReadBlocks; }
 
 } // namespace
+
+// @func 0x0060D760 fios::filehandle::filehandle
+FileHandle::FileHandle(Scheduler* owner) : m_owner(owner) {}
+
+// @func 0x0060D830 fios::filehandle::seek
+uint32_t FileHandle::Seek(int64_t offset, int whence, int64_t* newOffset)
+{
+    if (!IsValid(this) || !Scheduler::IsValid(m_owner))
+        return kError_BadHandle;
+    std::lock_guard<std::mutex> guard(m_positionLock);
+    const int64_t size = int64_t(Size());
+    uint32_t error = kError_None;
+    int64_t target = offset;
+    switch (whence) {
+    case 0: break;
+    case 1: target = m_offset + offset; break;
+    case 2: target = size + offset; break;
+    default: error = kError_BadParam; break;
+    }
+    if (target < 0 || target > size)
+        error = kError_BadOffset;
+    else if (error == kError_None)
+        m_offset = target;
+    if (newOffset)
+        *newOffset = m_offset;
+    return error;
+}
+
+int64_t FileHandle::Offset() const
+{
+    std::lock_guard<std::mutex> guard(m_positionLock);
+    return m_offset;
+}
 
 uint64_t FileHandle::Size() const
 {
@@ -533,6 +567,13 @@ bool FileHandle::IsValid(const FileHandle* handle)
     return handle && handle->m_stamp.IsValid();
 }
 
+// The handle must still carry its stamp when it goes (its platform object then retires it).
+// @func 0x0060D724 fios::filehandle::~filehandle
+FileHandle::~FileHandle()
+{
+    assert(IsValid(this));
+}
+
 // @func 0x007B05C4 fios::op::isValid
 bool Op::IsValid(const Op* op)
 {
@@ -674,8 +715,9 @@ FileHandle* Scheduler::AllocateHandle(const std::string& path, uint32_t openFlag
         handle = m_state->freeHandles.back();
         m_state->freeHandles.pop_back();
     } else {
-        handle = new FileHandle();
+        handle = new FileHandle(this);
     }
+    handle->m_offset = 0;
     handle->m_path = path;
     handle->m_openFlags = openFlags;
     handle->m_owner = this;

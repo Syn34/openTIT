@@ -86,6 +86,8 @@ void UnpauseGroups(uint32_t groupMask);
 void GmxApplySnapshots(float fadeTime);
 int32_t InitGroupMixer(const void* file, uint32_t maxActive, uint32_t flags);
 void ShutdownGroupMixer();
+// Group mixer fade resolution (NOTE: 0x00F8DEF4; 240 / divisor = fade steps per second).
+void SetGmxTickDivisor(uint32_t divisor);
 void ApplyDefaultSnapshotToGroups();
 
 }  // namespace snd::voice

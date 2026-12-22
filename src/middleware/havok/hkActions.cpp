@@ -140,8 +140,7 @@ void GravityGunGrab::releaseAll()
 
 BallGun::BallGun() : m_addedBodies(std::make_unique<std::deque<sly::physics::Body*>>()) {}
 
-// @func 0x009DFF88 hkpBallGun::~hkpBallGun
-BallGun::~BallGun()
+void BallGun::releaseBalls(sly::physics::World* onlyWorld, bool anyWorld)
 {
     if (!m_addedBodies)
         return;
@@ -150,10 +149,141 @@ BallGun::~BallGun()
         m_addedBodies->pop_front();
         for (auto it = m_listeners.rbegin(); it != m_listeners.rend(); ++it)
             (*it)->projectileRemovedCallback(ball);
-        if (sly::physics::World* world = ball->GetWorld())
+        sly::physics::World* world = ball->GetWorld();
+        if (world && (anyWorld || world == onlyWorld))
             world->Remove(ball);
         ball->RemoveReference();
     }
+}
+
+// @func 0x009DFD68 hkpBallGun::~hkpBallGun
+// @func 0x009DFF88 hkpBallGun::~hkpBallGun (base object copy, run by the mounted ball gun)
+BallGun::~BallGun() { releaseBalls(nullptr, true); }
+
+// @func 0x009DFB10 hkpBallGun::~hkpBallGun (deleting)
+void BallGun::destroyAndFree(BallGun* gun) { delete gun; }
+
+// @func 0x009DF700 hkpBallGun::reset
+void BallGun::reset(sly::physics::World* world) { releaseBalls(world, false); }
+
+namespace {
+ape::Vec3 toApe(const Vector4& v) { return {v.x, v.y, v.z, 0.0f}; }
+Vector4 fromApe(const ape::Vec3& v) { return {v.x, v.y, v.z, 0.0f}; }
+} // namespace
+
+// @func 0x009E1130 hkpBallGun castAim (sphere linear cast along the aim)
+bool BallGun::castAim(const sly::physics::World& world, const Vector4& from, float radius, const Vector4& to,
+                      AimHit& hit)
+{
+    ape::Matrix34 frame = sly::physics::IdentityFrame();
+    frame.translation = toApe(from);
+    std::vector<sly::physics::ShapeCastResult> contacts;
+    const int count = world.CastShapeAll(sly::physics::Shape::MakeSphere(radius), frame, toApe(to), 0, nullptr,
+                                         contacts);
+    if (count == 0) {
+        hit.position = to;
+        hit.normal = Vector4{};
+        hit.object = nullptr;
+        return false;
+    }
+    hit.position = fromApe(contacts.front().position);
+    hit.normal = fromApe(contacts.front().normal);
+    hit.object = contacts.front().object;
+    return true;
+}
+
+// @func 0x009E0DC8 hkpBallGun velocityTowards (aim velocity with gravity lead)
+Vector4 BallGun::velocityTowards(const Vector4& from, const Vector4& to, const Vector4& gravity, float speed)
+{
+    constexpr float kEpsilon = 1.1920929e-7f;
+    Vector4 offset = to - from;
+    offset.w = 0.0f;
+    const float distance = std::sqrt(offset.lengthSquared3());
+    if (distance <= kEpsilon)
+        return offset;
+    // Over the flight time distance/speed gravity drops the ball by g t^2 / 2:
+    // aim higher by g t / 2, but never by more than the launch speed.
+    const float flightTime = distance / speed;
+    Vector4 lift = gravity * (-0.5f * flightTime);
+    lift.w = 0.0f;
+    const float liftLength = std::sqrt(lift.lengthSquared3());
+    if (speed < liftLength)
+        lift = lift * (speed / liftLength);
+    return offset * (speed / distance) + lift;
+}
+
+void BallGun::launchBall(sly::physics::World* world, const Vector4& position, const Vector4& velocity)
+{
+    sly::physics::BodyInfo info;
+    info.shape = sly::physics::Shape::MakeSphere(m_bulletRadius);
+    info.transform.translation = toApe(position);
+    info.mass = m_bulletMass;
+    info.linearDamping = 0.0f;
+    info.angularDamping = 0.4f;
+    info.restitution = 0.2f;   // NOTE: the console cinfo also sets 0.01 allowed penetration
+    info.qualityType = 6;      // bullet quality: continuous collision against everything
+    auto* ball = new sly::physics::Body(info);
+    ball->SetLinearVelocity(toApe(velocity));
+    // NOTE: m_damageMultiplier goes to hkpEntity::m_damageMultiplier on the console;
+    // the port's bodies have no damage field, so it is not carried over.
+    for (Listener* listener : m_listeners)
+        listener->projectileCreatedCallback(ball);
+    world->Add(ball);
+    m_addedBodies->push_back(ball);
+
+    if (int(m_addedBodies->size()) > m_maxBulletsInWorld) {
+        sly::physics::Body* oldest = m_addedBodies->front();
+        m_addedBodies->pop_front();
+        for (auto it = m_listeners.rbegin(); it != m_listeners.rend(); ++it)
+            (*it)->projectileRemovedCallback(oldest);
+        if (sly::physics::World* home = oldest->GetWorld())
+            home->Remove(oldest);
+        oldest->RemoveReference();
+    }
+}
+
+// @func 0x009E01A8 hkpBallGun::fireGun
+void BallGun::fireGun(sly::physics::World* world, const Transform& viewTransform)
+{
+    constexpr float kAimRange = 200.0f;
+    const Vector4& forward = viewTransform.rotation.col[0];
+    const Vector4 muzzle = viewTransform.translation + forward;
+    const Vector4 aimEnd = muzzle + forward * kAimRange;
+    const Vector4 start = muzzle + m_bulletOffsetFromCenter;
+
+    AimHit hit;
+    Vector4 velocity;
+    if (castAim(*world, muzzle, m_bulletRadius, aimEnd, hit)) {
+        const Vector4 gravity{0.0f, world->Gravity(), 0.0f, 0.0f};
+        velocity = velocityTowards(start, hit.position, gravity, m_bulletVelocity);
+    } else {
+        velocity = forward * m_bulletVelocity;
+    }
+    for (Listener* listener : m_listeners)
+        listener->gunFiredCallback(viewTransform.translation, hit.position);
+    launchBall(world, start, velocity);
+}
+
+// @func 0x009E2538 hkpMountedBallGun::fireGun
+void MountedBallGun::fireGun(sly::physics::World* world, const Transform& viewTransform)
+{
+    constexpr float kAimRange = 200.0f;
+    constexpr float kAimRadius = 0.05f;
+    const Vector4& forward = viewTransform.rotation.col[0];
+    const Vector4 muzzle = viewTransform.translation + forward;
+    const Vector4 aimEnd = muzzle + forward * kAimRange;
+
+    AimHit hit;
+    Vector4 velocity;
+    if (castAim(*world, muzzle, kAimRadius, aimEnd, hit)) {
+        const Vector4 gravity{0.0f, world->Gravity(), 0.0f, 0.0f};
+        velocity = velocityTowards(m_position, hit.position, gravity, m_bulletVelocity);
+    } else {
+        velocity = forward * m_bulletVelocity;
+    }
+    for (Listener* listener : m_listeners)
+        listener->gunFiredCallback(m_position, hit.position);
+    launchBall(world, m_position, velocity);
 }
 
 // @func 0x009E2508 hkpMountedBallGun::~hkpMountedBallGun
@@ -416,6 +546,43 @@ void MotorAction::destroyAndFree(MotorAction* action) { freeAction(action); }
 SpringAction::~SpringAction() = default;
 // @func 0x009E4A30 hkpSpringAction::~hkpSpringAction (deleting)
 void SpringAction::destroyAndFree(SpringAction* action) { freeAction(action); }
+
+// @func 0x009E2F88 hkpProjectileGun::reset (clear projectiles)
+void ProjectileGun::clearProjectiles()
+{
+    for (GunProjectile* projectile : m_projectiles) {
+        if (!projectile->isDestroyed())
+            projectile->destroy();
+        projectile->removeReference();
+    }
+    m_projectiles.clear();
+}
+
+// @func 0x009E3220 hkpProjectileGun::~hkpProjectileGun
+ProjectileGun::~ProjectileGun() { clearProjectiles(); }
+
+// @func 0x009E3080 hkpProjectileGun::~hkpProjectileGun (deleting)
+void ProjectileGun::destroyAndFree(ProjectileGun* gun) { delete gun; }
+
+// @func 0x009E2DD0 hkpProjectileGun::updateProjectiles
+void ProjectileGun::updateProjectiles(float timeStep)
+{
+    for (GunProjectile* projectile : m_projectiles) {
+        if (!projectile->isDestroyed())
+            projectile->advance(timeStep);
+    }
+    for (GunProjectile* projectile : m_projectiles)
+        projectile->clearHit();
+    for (std::size_t i = 0; i < m_projectiles.size();) {
+        if (!m_projectiles[i]->isDestroyed()) {
+            ++i;
+            continue;
+        }
+        m_projectiles[i]->removeReference();
+        m_projectiles[i] = m_projectiles.back();
+        m_projectiles.pop_back();
+    }
+}
 
 // @func 0x009E2C80 hkpProjectileGun::fireGun
 void ProjectileGun::fireGun(void* world, const Transform& viewTransform)

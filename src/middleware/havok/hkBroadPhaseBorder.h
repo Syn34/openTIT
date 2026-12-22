@@ -81,4 +81,18 @@ private:
     Array<sly::physics::Body*> m_entitiesExitingBroadPhase;
 };
 
+// The world's border slot (hkpWorld::m_broadPhaseBorder, +0x1CC on the console). The
+// port's sly::physics::World has no Havok-side field for it, so whoever installs a
+// border keeps one of these next to the world.
+class BroadPhaseBorderSlot {
+public:
+    BroadPhaseBorder* get() const { return m_border; }
+    // hkpWorld::setBroadPhaseBorder: the current border is deactivated and released,
+    // the new one (may be null) referenced.
+    void set(BroadPhaseBorder* border);
+
+private:
+    BroadPhaseBorder* m_border = nullptr;
+};
+
 } // namespace hk

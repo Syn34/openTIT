@@ -3,6 +3,7 @@
 #include "middleware/navpower/NavIslands.h"
 
 #include <algorithm>
+#include <cstdio>
 
 #include "middleware/navpower/NavAsync.h"
 #include "middleware/navpower/NavEdgeWalk.h"
@@ -11,6 +12,7 @@
 #include "middleware/navpower/NavReplaySpecs.h"
 #include "middleware/navpower/NavRound13.h"
 #include "middleware/navpower/NavRound18.h"
+#include "middleware/navpower/NavRound22.h"
 #include "middleware/navpower/NavRound23.h"
 #include "middleware/navpower/NavRound8.h"
 
@@ -543,3 +545,50 @@ void LinkType::SetLinkData(const replay::LinkData& data) {
 }
 
 }  // namespace navpower::r23
+
+namespace navpower::islands {
+
+// @func 0x006620C4 PrintIslandAdjacency
+void PrintIslandAdjacency(RegionGraph& graph) {
+    r22::DebugPrintf("Island Adjacencies\n");
+    r22::DebugPrintf("island -> adjacent islands\n");
+    for (int32_t id = 0; id <= graph.field_10; ++id) {
+        if (uint32_t(id) > spatial::kMaxRegion) continue;
+        const RegionNode* node = graph.NodeFor(uint32_t(id));
+        if (!node || !node->field_C) continue;
+        char line[0x400];
+        int length = std::snprintf(line, sizeof line, "%d -> ", int(node->region_8));
+        for (int32_t i = 0; i < node->linkCount_1C && length > 0 && length < int(sizeof line); ++i)
+            length += std::snprintf(line + length, sizeof line - size_t(length), i ? ",%d" : "%d",
+                                    int(node->links_18[i].node_0->region_8));
+        r22::DebugPrintf("%s\n", line);
+    }
+}
+
+// @func 0x0066236C PrintIslandGroupHistogram
+void PrintIslandGroupHistogram(RegionGraph& graph) {
+    r22::DebugPrintf("Island Group Size Histogram\n");
+    r22::DebugPrintf("\n");
+    const uint32_t stamp = ++graph.stamp_28;
+    int32_t counts[10] = {};
+    int32_t largest = 0;
+    HeapArray<r23::LinkedNode*> group;
+    group.category = 2;
+    for (int32_t id = 0; id <= graph.field_10; ++id) {
+        if (uint32_t(id) > spatial::kMaxRegion) continue;
+        RegionNode* node = graph.NodeFor(uint32_t(id));
+        if (!node || !node->field_C || node->stamp_4 == stamp) continue;
+        group.count = 0;
+        // NOTE: r23::LinkedNode is the flood view of a RegionNode (stamp +4, links +0x18).
+        r23::CollectConnected(reinterpret_cast<r23::LinkedNode*>(node), stamp, group);
+        largest = std::max(largest, group.count);
+        counts[std::min(std::max(group.count / 5, 0), 9)]++;
+    }
+    r22::DebugPrintf("group size        num groups\n");
+    for (int32_t bucket = 0; bucket < 9; ++bucket)
+        r22::DebugPrintf("%3d -%3d          %3d\n", bucket * 5, bucket * 5 + 4, counts[bucket]);
+    r22::DebugPrintf("%3d -%3d          %3d\n", 45, std::max(largest, 49), counts[9]);
+    if (group.data) r8::Memory().Free(group.data);
+}
+
+}  // namespace navpower::islands

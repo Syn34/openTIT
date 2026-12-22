@@ -49,6 +49,7 @@ small::NavSystem* CreateSystem(void* arena, uint32_t arenaSize, const r23::AxisC
     small2::SetCurrentContext(&s.currentContext);
     s.axes.SetContext(context);
     r22::g_systemReferenceVector = s.vectors.up_0;
+    api::System().asyncSim_40 = api::CreateAsyncSimulator();  // NOTE: done by the system ctor 0x0066B948
     // NOTE: the original also fills a default for system +0xC from +0x10 here; neither
     // object is modelled in the port.
     return small::g_navSystem;

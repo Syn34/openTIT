@@ -495,6 +495,15 @@ class DefaultVelocityDamper;
 // hkpVehicleInstance as a world action: the chassis body plus the wheel collision.
 class VehicleInstance : public ReferencedObject {
 public:
+    VehicleInstance() = default;
+    // hkpVehicleInstance(chassis): a vehicle on `chassis` with no set-up or components
+    // yet, every state zeroed and no wheels (init() fills them in).
+    explicit VehicleInstance(sly::physics::Body* chassis);
+    // The console releases the chassis, the wheel collide and every component here;
+    // the port instance holds no references on them (see clone), so only its own
+    // per-wheel arrays go.
+    ~VehicleInstance() override;
+
     // Speed of the chassis in km/h and in miles per hour.
     float calcKMPH() const;
     float calcMPH() const;

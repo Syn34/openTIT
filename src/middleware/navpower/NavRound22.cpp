@@ -23,14 +23,6 @@
 
 namespace navpower::r22 {
 
-// @func 0x0067C67C PooledListOwner::Add
-void PooledListOwner::Add(r18::PooledItem* value) { list_4->PushFront(value); }
-
-// @func 0x0067C654 PooledListOwner::DestroyAll
-void PooledListOwner::DestroyAll() { list_4->DestroyAll(); }
-
-// @func 0x00A773C0 PooledListOwner::RemoveByKey
-void PooledListOwner::RemoveByKey(uint32_t key) { list_4->RemoveByKey(key); }
 
 // @func 0x00A78B98 StoredPose::ToMatrix
 void StoredPose::ToMatrix(small3::Mat44& out) const { small3::BuildTransform(out, rotation_18, position_C); }
@@ -55,21 +47,6 @@ Vec3* GetSystemReferenceVector(Vec3* out) {
     return out;
 }
 
-// @func 0x00A77BD0 ListTableHolder::Table
-r18::ListTableOwner* ListTableHolder::Table() const { return table_10; }
-
-// @func 0x006806B4 ListTableHolder::~ListTableHolder
-// @func 0x006805F8 ListTableHolder::~ListTableHolder  (deleting destructor)
-ListTableHolder::~ListTableHolder() {
-    r8::Memory().Free(block_4);
-    block_4 = nullptr;
-    field_8 = 0;
-    if (table_10) {
-        table_10->Clear();
-        r8::Memory().Free(table_10);
-    }
-    table_10 = nullptr;
-}
 
 // @func 0x0068765C StayTimer::Update
 void StayTimer::Update(const Vec3& pos, float speed, float maxRadius, float dt) {
@@ -155,37 +132,6 @@ void ChainAndNodesOwner::Release() {
 
 namespace navpower::r22 {
 
-// @func 0x0067CE04 CreatePooledListHolder
-PooledListHolder* CreatePooledListHolder() {
-    auto* holder = new (r8::Memory().Allocate(sizeof(PooledListHolder), small2::g_defaultTag)) PooledListHolder();
-    auto* list = static_cast<r18::PooledList*>(r8::Memory().Allocate(sizeof(r18::PooledList), small2::g_defaultTag));
-    list->Init();
-    holder->list_4 = list;
-    return holder;
-}
-
-// @func 0x0067C6A4 PooledListHolder::~PooledListHolder
-// @func 0x0067C764 PooledListHolder::~PooledListHolder  (deleting destructor)
-PooledListHolder::~PooledListHolder() {
-    if (owned_8) owned_8->Destroy();
-    owned_8 = nullptr;
-    if (list_4) {
-        list_4->Release();
-        r8::Memory().Free(list_4);
-    }
-    list_4 = nullptr;
-}
-
-// @func 0x0067C5D0 PooledListHolder::SetActive
-void PooledListHolder::SetActive(bool active) {
-    if (active) {
-        active_18 = true;
-        return;
-    }
-    if (!active_18) return;
-    list_4->DestroyAll();
-    active_18 = false;
-}
 
 DebugOutput* g_debugOutput = nullptr;
 uint32_t g_debugChannel = 0;
@@ -283,6 +229,22 @@ LinkReservation::~LinkReservation() {
 
 const int32_t* g_componentSlots = nullptr;
 
+// @func 0x00676C64 ResourceHandlerTable::Register
+bool ResourceHandlerTable::Register(uint32_t key, Handler handler, const void* versionCheck, const void* remove) {
+    for (int32_t i = 0; i < count_4; ++i)
+        if (entries_0[i].key == key) return false;
+    if (count_4 == capacity_8) {
+        const int32_t capacity = capacity_8 ? capacity_8 * 2 : 1;
+        auto* grown = static_cast<Entry*>(r8::Memory().Allocate(sizeof(Entry) * capacity, category_C));
+        for (int32_t i = 0; i < count_4; ++i) grown[i] = entries_0[i];
+        r8::Memory().Free(entries_0);
+        entries_0 = grown;
+        capacity_8 = capacity;
+    }
+    entries_0[count_4++] = {key, handler, versionCheck, remove};
+    return true;
+}
+
 // @func 0x00676A30 ResourceHandlerTable::AddResource
 bool ResourceHandlerTable::AddResource(void* resource, uint32_t key, void* arg0, void* arg1) const {
     for (int32_t i = 0; i < count_4; ++i)
@@ -314,6 +276,49 @@ void PoseWithRotation78::ToMatrix(small3::Mat44& out) const {
     out.m[3][0] = position_60.x;
     out.m[3][1] = position_60.y;
     out.m[3][2] = position_60.z;
+}
+
+ProfileSlotRegistry g_profileSlots;
+
+// @func 0x0068034C FrameProfiler::FrameProfiler
+FrameProfiler::FrameProfiler() {
+    count_8 = g_profileSlots.count_30;
+    entries_4 = static_cast<Entry*>(r8::Memory().Allocate(sizeof(Entry) * count_8, small2::g_defaultTag));
+    for (const ProfileSlot* slot = g_profileSlots.head_34; slot; slot = slot->next_0) {
+        Entry& e = entries_4[slot->index_C];
+        e = {};
+        e.name_0 = slot->name_8;
+    }
+    auto* table = static_cast<r18::ListTableOwner*>(r8::Memory().Allocate(sizeof(r18::ListTableOwner), small2::g_defaultTag));  // NOTE: 0x38 bytes (one more flag) in the original
+    *table = {};
+    table->array_0.category = table->lists_10.category = small2::g_defaultTag;
+    table_10 = table;
+}
+
+// @func 0x006806B4 FrameProfiler::~FrameProfiler
+// @func 0x006805F8 FrameProfiler::~FrameProfiler  (deleting destructor)
+FrameProfiler::~FrameProfiler() {
+    r8::Memory().Free(entries_4);
+    entries_4 = nullptr;
+    count_8 = 0;
+    if (table_10) {
+        table_10->Clear();
+        r8::Memory().Free(table_10);
+    }
+    table_10 = nullptr;
+}
+
+// @func 0x00A77BD0 FrameProfiler::Table
+r18::ListTableOwner* FrameProfiler::Table() const { return table_10; }
+
+// @func 0x00680030 FrameProfiler::Reset
+void FrameProfiler::Reset() {
+    for (int32_t i = 0; i < count_8; ++i) {
+        Entry& e = entries_4[i];
+        e.frameCalls_20 = e.frameTime_24 = e.totalCalls_28 = e.totalTime_2C = 0;
+        e.maxCalls_30 = e.maxTime_34 = e.maxCallTime_38 = 0;
+    }
+    frames_C = 1;
 }
 
 // @func 0x0068018C FrameProfiler::Report
@@ -666,6 +671,80 @@ bool PlayMoverTeleport(RecordReader& r) {
     ReadAreaHandle(r, area);
     if (Mover* mover = FindObject<Mover>(g_moverReplayIds, id)) MoverTeleport(mover, pos, rot, vel, &area);
     area.Clear();
+    return true;
+}
+
+// @func 0x006B3B08 PlayMoverSetTune
+bool PlayMoverSetTune(RecordReader& r) {
+    const uint32_t id = ReadReplayId(r);
+    MoverTune tune;
+    r18::InitMoverTune(&tune);
+    ReadMoverTune(r, tune);
+    // NOTE: the original calls MoverSetTune with a null mover when the id is unknown.
+    if (Mover* mover = FindObject<Mover>(g_moverReplayIds, id)) MoverSetTune(mover, &tune);
+    return true;
+}
+
+// @func 0x006B2374 PlayMoverTeleportToSpace
+bool PlayMoverTeleportToSpace(RecordReader& r) {
+    const uint32_t id = ReadReplayId(r);
+    int32_t spaceId = 0;
+    r.ReadInt("spaceID", &spaceId);
+    Vec3 pos{}, vel{};
+    Rotation rot{};
+    r.ReadVec3("newPos", &pos);
+    r.ReadRotation("newRot", &rot);
+    r.ReadVec3("newVel", &vel);
+    spaces::AreaRef area;
+    ReadAreaHandle(r, area);
+    const auto& space = spaces::FindSpaceRef(spaceId);
+    // NOTE: the original calls MoverTeleportToSpace with a null mover when the id is unknown.
+    if (Mover* mover = FindObject<Mover>(g_moverReplayIds, id)) MoverTeleportToSpace(mover, space, pos, rot, vel, &area);
+    area.Clear();
+    return true;
+}
+
+// @func 0x006B4E20 PlayCreateMover
+bool PlayCreateMover(RecordReader& r) {
+    uint32_t spaceId = 0;
+    r.ReadU32("spaceID", &spaceId, 0);
+    uint32_t id = 0;
+    r.ReadU32("replayID", &id, 0);
+    Vec3 pos{};
+    Rotation rot{};
+    r.ReadVec3("pos", &pos);
+    r.ReadRotation("rot", &rot);
+    MoverTune tune;
+    r18::InitMoverTune(&tune);
+    ReadMoverTune(r, tune);
+    uint32_t flockId = 0;
+    r.ReadU32("flockID", &flockId, 0);
+    Mover* mover = CreateMover(spaces::FindSpaceRef(int32_t(spaceId)), pos, rot, tune, flockId);
+    if (g_moverReplayIds) g_moverReplayIds->Set(id, mover);
+    return true;
+}
+
+// @func 0x006B51BC PlayMoverReplayPosRecords
+// Recorded mover positions: the space's mover module measures how far its movers have
+// drifted from them (replay divergence).
+bool PlayMoverReplayPosRecords(RecordReader& r) {
+    uint32_t spaceId = 0;
+    r.ReadU32("spaceID", &spaceId, 0);
+    uint32_t count = 0;
+    r.ReadU32("numRecords", &count, 0);
+    std::vector<r23::MoverPositionRecord> records;
+    records.reserve(count);
+    for (uint32_t i = 0; i < count; ++i) {
+        r23::MoverPositionRecord record{};
+        r.ReadU32("replayID", &record.replayId_0, 0);
+        r.ReadVec3("pos", &record.position_4);
+        records.push_back(record);
+    }
+    // NOTE: the original reads the space's mover module without checking the space.
+    if (const auto* space = spaces::SpaceOf(spaces::FindSpaceRef(int32_t(spaceId)))) {
+        const r23::MoverPositionList list{records.data(), static_cast<int32_t>(records.size())};
+        static_cast<r23::MoverRegistry*>(space->Module(kMoverModule))->MeasureDeviation(list);
+    }
     return true;
 }
 

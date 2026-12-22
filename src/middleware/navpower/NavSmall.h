@@ -99,7 +99,6 @@ struct SimpleFields {
     uint32_t field_1C = 0;
     void ClearField4();
     int GetFieldC() const;
-    void SetField1C(uint32_t v);
 };
 
 struct TripleBytes {
@@ -160,7 +159,6 @@ struct AgentState {
     bool IsByte14Changed() const;
     float GetDelta50_94() const;
     bool IsField28Positive() const;
-    void SetBytes9D9E(uint8_t v);
     void SetVecC(const Vec3& v);
     void SetVec60(const Vec3& v);
     void SetQuat18(const Vec4& q);

@@ -26,14 +26,6 @@ uint32_t OwnerRef::OwnerValue() const { return owner_BC->value_C; }
 uint32_t ReturnZero() { return 0; }
 
 // NOTE: this item also holds a following TU static initializer.
-// @func 0x00680030 AccumulatorTable::ResetAll
-void AccumulatorTable::ResetAll() {
-    for (int32_t i = 0; i < count_8; ++i)
-        for (uint32_t& s : entries_4[i].sums) s = 0;
-    dirty_C = 1;
-}
-
-// NOTE: this item also holds a following TU static initializer.
 // @func 0x006A1E10 ScaledContextValue
 void ScaledContextValue(float* out) { *out = small2::GetCurrentContextValue() * 20.0f; }
 

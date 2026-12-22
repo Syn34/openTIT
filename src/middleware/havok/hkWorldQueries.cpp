@@ -6,6 +6,10 @@
 #include <unordered_map>
 #include <vector>
 
+#include "middleware/havok/hkBroadPhaseListeners.h"
+#include "middleware/havok/hkCollisionInput.h"
+#include "middleware/havok/hkPairCollisionFilter.h"
+#include "middleware/havok/hkShapeContainer.h"
 #include "sly/physics/PhysicsWorld.h"
 
 namespace hk {
@@ -186,6 +190,20 @@ void worldLinearCast(const sly::physics::World& world, const Collidable& collA, 
                      CdPointCollector& castCollector, CdPointCollector* startCollector)
 {
     WorldLinearCaster::linearCast(world, collA, input, castCollector, startCollector);
+}
+
+// @func 0x00A86638 hkpBroadPhaseCastCollector::addBroadPhaseHandle
+float BroadPhaseCastCollector::addBroadPhaseHandle(const TypedBroadPhaseHandle* handle, int /*castIndex*/)
+{
+    const Collidable* collidable = handle->collidable();
+    if (collidable->m_shape && collidable != m_castCollidable &&
+        m_filter->isCollisionEnabled(*m_castCollidable, *collidable)) {
+        const auto* shape = static_cast<const Shape*>(collidable->m_shape);
+        const CollisionDispatcher::LinearCastFunc cast =
+            m_input->m_dispatcher->getLinearCastFunc(m_castShapeType, shape->m_type);
+        cast(*m_castCollidable, *collidable, *m_input, *m_castCollector, m_startCollector);
+    }
+    return m_castCollector->m_earlyOutDistance;
 }
 
 } // namespace hk

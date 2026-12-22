@@ -20,6 +20,12 @@
 #include "middleware/audio/SndRound13.h"
 #include "middleware/audio/SndStreamInst.h"
 #include "middleware/audio/SndSynth.h"
+#include "middleware/audio/SndSmall3.h"
+#include "middleware/audio/SndSmall.h"
+#include "middleware/audio/SndTrivial.h"
+#include "middleware/audio/SndMisc.h"
+#include "middleware/audio/SndThreads.h"
+#include "middleware/audio/SndStreamEx.h"
 #include <cstring>
 
 #include <algorithm>
@@ -922,9 +928,9 @@ int32_t InitVoiceAllocator(const VoiceAllocatorConfig& config) {
     return 1;
 }
 
+uint32_t g_minStealAgeTicks = 0xF0;  // 0x00F8E888: younger playing voices are never stolen
 namespace {
 constexpr int32_t kVoiceStolen = 1;
-constexpr uint32_t kMinStealAgeTicks = 0xF0;  // 0x00F8E888: younger playing voices are never stolen
 constexpr uint32_t kVoiceUnstealable = 1;     // allocation flag bit 0
 
 // Pops a free synth context of the pool (0x006EFE44 does the same on its own copy).
@@ -990,7 +996,7 @@ int32_t AllocateVoice(const VoiceRequest& req) {
         for (int32_t v = first; v < end; ++v) {
             const VoiceSlot& slot = Slots()[v];
             if (slot.inUse_10 == 0) continue;
-            if (slot.inUse_10 == 1 && now - slot.startTick_14 < kMinStealAgeTicks) continue;
+            if (slot.inUse_10 == 1 && now - slot.startTick_14 < g_minStealAgeTicks) continue;
             if (!req.owner || slot.owner_28 == req.owner || (slot.field_18 & kVoiceUnstealable)) continue;
             if (!ctx && slot.dataType_B != type) continue;  // its context will be reused
             if (victim < 0) {
@@ -1117,11 +1123,10 @@ void ApplyStreamPlayParams(SoundInstance* handlerInstance, const StreamPlayParam
     if (!stream || stream->field_1E94 < 0) return;
     SoundInstance* streamInstance = &stream->handlers_6A8->instance_0;
     stream->mode_1ED0 |= params.streamMode_1D8;
-    stream->field_1EE0 = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(params.effects_1FC));
-    stream->field_1EE4 = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(params.owner_0->bank_240));
+    stream->effects_1EE0 = params.effects_1FC;
+    stream->bank_1EE4 = params.owner_0->bank_240;
     streamInstance->group_10 = params.group_2C;
-    stream->field_1ED8 = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(params.owner_0));
-    // NOTE: the port keeps these pointer-valued words truncated like the PS3 32-bit fields.
+    stream->owner_1ED8 = params.owner_0;
 
     for (int32_t v = hand::FindNextOwnedVoice(handlerInstance, 0); v >= 0;
          v = hand::FindNextOwnedVoice(handlerInstance, v + 1)) {
@@ -1170,8 +1175,7 @@ void ReapplyStreamGrain(uint32_t handle, SoundInstance* owner, const snd::GrainL
     r13::StreamHandler* handler = r13::StreamHandlerFromHandle(handle);
     if (!handler || !handler->topOfTree_245 || !handler->stream_57C) return;
     r13::Stream* stream = handler->stream_57C;
-    // NOTE: the stream keeps its grain as a 32-bit word (field_1EDC), like the PS3 field.
-    const auto* grain = reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(stream->field_1EDC));
+    const uint8_t* grain = stream->grain_1EDC;
     const auto& envelope = reinterpret_cast<const r16::SamplerEnvelope&>(stream->settings_1E20);
     StreamPlayParams params;
     grain::BuildStreamPlayParams(owner, list, grain, &params);
@@ -1180,6 +1184,628 @@ void ReapplyStreamGrain(uint32_t handle, SoundInstance* owner, const snd::GrainL
                                            &params.channels_38, stream->numChannels_1E79);
     ApplyStreamPlayParams(&handler->instance_0, params, envelope);
     ApplyStreamPlayParamsToChildren(&handler->instance_0, params, envelope);
+}
+
+namespace {
+
+const char* const kScreamFile = "src/common/snd_stream_scream.cpp";
+
+// The request's file token and start parameters (the PS3 request holds them inline at +8
+// and +0x28; the port builds them from the named fields).
+r26::FileToken GrainFileToken(const StreamPlayParams& p) {
+    r26::FileToken token{};
+    token.path_0 = p.path_8;
+    token.fileOps_4 = nullptr;  // field_C: always the current file interface
+    token.flags_8 = p.deferred_10;
+    token.field_C = p.field_14;
+    token.timeOffset_18 = 0.0f;  // cleared by the plugin entry before any start
+    token.context_1C = static_cast<int32_t>(p.ownerField8_24);
+    return token;
+}
+r26::StreamStartParams GrainStartParams(const StreamPlayParams& p) {
+    r26::StreamStartParams start{};
+    start.stream.flags_0 = p.flags_28;
+    start.stream.group_4 = p.group_2C;
+    start.stream.priority_5 = p.priority_2D;
+    start.stream.volume_8 = p.volume_30;
+    start.stream.mixFlags_10 = p.channels_38.flags_0;
+    for (int i = 0; i < 16; ++i) {
+        start.stream.trackVolumes_14[i] = p.channels_38.volume_4[i];
+        start.stream.trackPans_54[i] = static_cast<int32_t>(p.channels_38.azimuth_44[i]);
+        start.stream.trackSends_94[i] = static_cast<int32_t>(p.channels_38.elevation_84[i]);
+    }
+    start.sound.field_0 = p.field_FC;
+    start.sound.mask = p.field_100;
+    start.sound.volume = p.ownerVolume_10C;
+    start.sound.field_14 = p.ownerField12C_110;
+    start.sound.field_18 = p.ownerField13C_114;
+    start.sound.positional = p.positional_124;
+    return start;
+}
+
+// Binds a stream sound to the grain that started it: effect block, stream mode bits, the
+// owner's bank and the owner's tree values on the stream handler.
+void BindStreamToGrain(r13::Stream* stream, const StreamPlayParams& p) {
+    SoundInstance* owner = p.owner_0;
+    SoundInstance* handler = &stream->handlers_6A8->instance_0;
+    stream->effects_1EE0 = p.effects_1FC;
+    stream->mode_1ED0 |= p.streamMode_1D8;
+    stream->bank_1EE4 = owner ? owner->bank_240 : nullptr;
+    handler->baseVolume_11C = p.volume_1E8;
+    handler->userData_130 = static_cast<uint32_t>(p.azimuth_1EC);
+    handler->field_128 = owner ? owner->field_128 : 1.0f;
+    handler->field_138 = owner ? owner->field_138 : 0;
+    handler->field_160 = owner ? owner->field_160 : 0.0f;
+    handler->field_150 = owner ? owner->field_150 : 0;
+    stream->owner_1ED8 = owner;
+    stream->grain_1EDC = p.grain_4;
+}
+
+void SetOwnerStreamRoot(SoundInstance* owner, SoundInstance* root) {
+    // NOTE: streamChild_248's first word is the root's handle, which the multitrack grains read.
+    if (owner) owner->streamChild_248 = reinterpret_cast<void* const*>(root);
+}
+
+// The running child stream of the grain's owner; logs and returns null when the request
+// does not belong to it (other owner or bank).
+r13::Stream* MatchingChildStream(const StreamPlayParams& p, const char* differentParent, int parentLine,
+                                 const char* differentBank, int bankLine) {
+    r13::Stream* stream = r13::StreamFromHandle(*reinterpret_cast<const uint32_t*>(p.streamChild_200));
+    if (!stream) return nullptr;
+    if (stream->owner_1ED8 != p.owner_0) {
+        ErrorPrintf(differentParent, kScreamFile, parentLine);
+        return nullptr;
+    }
+    if (stream->bank_1EE4 != p.owner_0->bank_240) {
+        ErrorPrintf(differentBank, kScreamFile, bankLine);
+        return nullptr;
+    }
+    return stream;
+}
+
+}  // namespace
+
+// @func 0x006FDB38 StartGrainStreamFile
+uint32_t StartGrainStreamFile(SoundInstance* owner, const uint8_t* grain, const StreamPlayParams& p) {
+    const r26::FileToken token = GrainFileToken(p);
+    const r26::StreamStartParams start = GrainStartParams(p);
+    const uint32_t handle = r26::StreamPlayFile(&token, &start, p.userData_1F0);
+
+    // Voice settings for the stream: record 10 (direct) or record 4 (checked copy).
+    if (const auto* effects = reinterpret_cast<const small2::Chunk*>(p.effects_1FC)) {
+        const small2::Chunk* direct = small2::FindChunk(effects, 10);
+        const small2::Chunk* checked = small2::FindChunk(effects, 4);
+        small3::VoiceStatus status{};
+        if (direct) {
+            small3::CopyVoiceStatus(*reinterpret_cast<const small3::VoiceSettings*>(direct), status);
+            streamex::SetSettings(handle, reinterpret_cast<const r13::StreamSettings*>(&status));
+        } else if (checked) {
+            small3::CopyVoiceStatusChecked(*reinterpret_cast<const small3::VoiceParams*>(checked), status);
+            streamex::SetSettings(handle, reinterpret_cast<const r13::StreamSettings*>(&status));
+        }
+    }
+    r13::Stream* stream = r13::StreamFromHandle(handle);
+    if (!stream) return handle;
+    if (const StreamSoundRecord* sound = p.sound_1F4) {
+        stream->bendUp_1E51 = static_cast<uint8_t>(sound->bendUp_9 << 7);
+        stream->bendDown_1E50 = static_cast<uint8_t>(sound->bendDown_8 << 7);
+        const int32_t level = r8::ResolveParam(reinterpret_cast<const r8::ParamOwner*>(owner), sound->volume_1);
+        stream->field_1E4C = small3::ControllerCurve(static_cast<int8_t>(level), 0);
+    }
+    StreamPlayParams bound = p;
+    bound.owner_0 = owner;
+    bound.grain_4 = grain;
+    BindStreamToGrain(stream, bound);
+    SetOwnerStreamRoot(owner, hand::GetSoundInstance(handle));
+    return handle;
+}
+
+// @func 0x006FDD8C StartGrainStream
+uint32_t StartGrainStream(StreamPlayParams* params) {
+    StreamPlayParams& p = *params;
+    p.field_18 &= 0xFFFFFFFF00000000ull;  // NOTE: the token's time offset word (+0x20) is cleared
+    const r26::FileToken token = GrainFileToken(p);
+    const r26::StreamStartParams start = GrainStartParams(p);
+    const uint32_t childHandle = p.streamChild_200 ? *reinterpret_cast<const uint32_t*>(p.streamChild_200) : 0;
+
+    switch (p.field_1DC & 0xE) {
+    case 2:
+    case 6: {  // queue the file after the running child stream
+        r13::Stream* stream = r13::StreamFromHandle(childHandle);
+        if (!stream) {
+            ErrorPrintf("%s(%d) : Stream grain no longer active for queueing.\n", kScreamFile, 0x68C);
+            return 0;
+        }
+        stream = MatchingChildStream(p, "%s(%d) : Attempt to queue to streaming grain with different parent.\n",
+                                     0x692, "%s(%d) : Attempt to queue to streaming grain with different blockID.\n",
+                                     0x698);
+        if (!stream) return 0;
+        const uint32_t maxQueued = (p.field_1DC & 0xE) == 6 ? 7 : 0;
+        if (r26::StreamQueueFileApi(childHandle, maxQueued, &token, &start) == childHandle) return 0;
+        // The child had ended in the meantime and the queue call started a fresh stream.
+        ErrorPrintf("%s(%d) : Queued stream grain started new stream.\n", kScreamFile, 0x6A0);
+        BindStreamToGrain(stream, p);
+        SetOwnerStreamRoot(p.owner_0, &stream->handlers_6A8->instance_0);
+        return 0;
+    }
+    case 8: {  // synced transition to a new stream sound
+        r26::StreamSyncParams sync{3, 0, 1};
+        r26::StreamFadeParams fades{2, 0.0f, 1.0f, 0.25f, 0.0f};
+        if (p.extra_1F8) {
+            std::memcpy(&sync, p.extra_1F8 + 4, sizeof(sync));
+            std::memcpy(&fades, p.extra_1F8 + 0x10, sizeof(fades));
+        }
+        uint32_t handle = 0;
+        if (r13::StreamFromHandle(childHandle)) {
+            r13::Stream* stream =
+                MatchingChildStream(p, "%s(%d) : Attempt to transition to streaming grain with different parent.\n",
+                                    0x6DE, "%s(%d) : Attempt to transition to streaming grain with different blockID.\n",
+                                    0x6E4);
+            if (!stream) return 0;
+            if (stream->grain_1EDC == p.grain_4) {
+                // Same grain again: drop a transition queued before.
+                if (stream->queuedHandle_1E9C) {
+                    r26::StopSoundHandle(stream->queuedHandle_1E9C, 1);
+                    stream->queuedHandle_1E9C = 0;
+                }
+                return 0;
+            }
+            handle = r26::StreamQueueTransition(childHandle, &sync, &fades, &token, &start);
+        } else {
+            if (!(sync.flags_0 & 1)) return 0;
+            handle = r26::StreamPlayFile(&token, &start, 0xFFFFFFFFu);
+            if (r13::Stream* started = r13::StreamFromHandle(handle))
+                SetOwnerStreamRoot(p.owner_0, &started->handlers_6A8->instance_0);
+        }
+        if (handle)
+            if (r13::Stream* stream = r13::StreamFromHandle(handle)) BindStreamToGrain(stream, p);
+        return handle;
+    }
+    default:
+        return StartGrainStreamFile(p.owner_0, p.grain_4, p);
+    }
+}
+
+int32_t g_streamVoicesStarted = 0;  // NOTE: synth state (0x00F8E958) +0x2C
+
+namespace {
+
+// The channel's buffer ring at Stream+8 in its three views.
+small3::ClaimRing& ChannelClaims(r13::Stream* s) { return *reinterpret_cast<small3::ClaimRing*>(&s->channelTable_8); }
+ms::LapCursors& ChannelLaps(r13::Stream* s) { return *reinterpret_cast<ms::LapCursors*>(&s->channelTable_8); }
+
+// A speaker map word of an XVAG "cpan" entry: 0x8000 | code is a speaker code (kept with the
+// high bits set), otherwise a pan angle.
+uint32_t SpeakerWord(uint16_t v) { return (v & 0x8000) ? (0xFFFF0000u | v) : (v & 0x7FFFu); }
+
+}  // namespace
+
+// @func 0x006FEFD0 PlayStreamVoice
+// Starts the synth voice of channel stream `channel` (index `channelIndex` of its root's
+// file) on the first ready buffer of its ring: the stream's file record gives the codec,
+// channels per sub-stream and speaker map; the voice takes the channel's priority, volume,
+// mode, effects and the root's bend ranges and envelope. 0, or -0x6B (no data / no file
+// record), -0x69 (unknown format), -0x71 (no voice).
+int32_t PlayStreamVoice(r13::StreamHandler* handler, r13::Stream* channel, int32_t channelIndex) {
+    r13::Stream* root = handler->stream_57C;
+    small3::ClaimRing& claims = ChannelClaims(channel);
+    ms::StreamManager& buffers = channel->manager_8;
+    small2::FlagEntryTable& flags = channel->channelTable_8.flags;
+
+    const int32_t slot = claims.TryClaimRead();
+    if (slot < 0) {
+        ErrorPrintf("%s(%d) ERROR No audio data available to start scream voice!\n", kScreamFile, 0x1F6);
+        return -0x6B;
+    }
+    r13::StreamDesc* desc = root->desc_1E58;
+    if (!desc || desc->magic_0 != r13::kStreamDescMagic) {
+        ErrorPrintf("%s(%d) : ERROR sndsi_PlayStreamVoice failed! FileToken not allocated.\n", kScreamFile, 0x201);
+        return -0x6B;
+    }
+    uint8_t* data = buffers.EntryData(slot);
+    uint32_t size = static_cast<uint32_t>(buffers.EntryField04(slot));
+    const int32_t channelsPerSub = desc->numChannels_17 / desc->field_16;
+    const bool surround = channelsPerSub > 1 && !(handler->params_248.flags_0 & 0x20);
+
+    // Speaker placement from the XVAG channel map (mono: pan word; 2 / 6 channels: the
+    // speaker slots of the multichannel layout).
+    uint32_t speakers[8] = {};
+    if (desc->field_7C) {
+        const uint16_t* map = &desc->channelMap_90[channelIndex * channelsPerSub];
+        static constexpr int kStereoSlots[2] = {1, 6};
+        static constexpr int kSurroundSlots[6] = {1, 6, 0, 7, 2, 5};
+        if (channelsPerSub == 1) {
+            speakers[0] = SpeakerWord(map[0]);
+        } else if (channelsPerSub == 2) {
+            for (int i = 0; i < 2; ++i) speakers[kStereoSlots[i]] = SpeakerWord(map[i]);
+        } else if (channelsPerSub == 6) {
+            for (int i = 0; i < 6; ++i) speakers[kSurroundSlots[i]] = SpeakerWord(map[i]);
+        }
+    }
+
+    // Decoder format; XVAG MP3 also needs its "mpin" header (with this buffer's size).
+    const uint8_t codec = desc->dataType_14;
+    int32_t format = -1;
+    uint32_t mpin[15] = {};
+    const CompressedVoiceHeader* header = nullptr;
+    if (codec >= 1 && codec <= 4) {
+        format = small3::StreamFormatFor(codec, channelsPerSub);
+    } else if (codec == 6) {
+        std::memcpy(mpin, desc->mpin_18, sizeof(mpin));
+        format = small3::StreamFormatFor(codec, static_cast<int32_t>(mpin[6]));
+        if (size < mpin[13]) mpin[9] = 0;
+        mpin[13] = size;
+        header = reinterpret_cast<const CompressedVoiceHeader*>(mpin);
+    } else {
+        flags.ClearFlagB(slot);
+        return -0x69;
+    }
+    if (format < 0) {
+        ErrorPrintf("%s(%d) : ERROR sndsi_PlayStreamVoice failed! Unrecognized file type!\n", kScreamFile, 0x23D);
+        return -0x69;
+    }
+
+    VoiceRequest req;
+    req.group = channel->handlers_6A8->instance_0.group_10;
+    req.priority = channel->priority_6B3;
+    req.weight = channel->volume_1ED4;
+    req.level = root->field_1E4C;
+    req.pan = channelsPerSub == 1 ? static_cast<int32_t>(speakers[0]) : 0;
+    req.width = channelsPerSub > 1 ? 360 : 0;
+    req.surround = surround;
+    req.speakerCodes = desc->field_7C ? speakers : nullptr;
+    req.bendUp = uint32_t(int8_t(root->bendUp_1E51)) << 7;
+    req.bendDown = uint32_t(int8_t(root->bendDown_1E50)) << 7;
+    req.flags = channel->mode_1ED0;
+    req.outputDest = static_cast<int32_t>(handler->instance_0.streamUserData_21C);
+    // NOTE: the voice data address is a 32-bit word in the request (as for tone voices).
+    req.dataOffset = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(data));
+    req.size = size;
+    req.dataType = format;
+    req.header = header;
+    req.owner = &channel->handlers_6A8->instance_0;
+    req.callback = reinterpret_cast<VoiceEventCallback>(&r13::StreamVoiceCallback);
+    const int32_t voice = AllocateVoice(req);
+    if (voice == -1) {
+        if (reinterpret_cast<const small2::VoiceBitmap*>(&channel->handlers_6A8->instance_0.voiceBits_14)->Any())
+            SilenceInstanceVoices(&channel->handlers_6A8->instance_0);
+        flags.ClearFlagB(slot);
+        ErrorPrintf("%s(%d) : ERROR sndsi_PlayStreamVoice failed! Could not allocate voice for type %d\n",
+                    kScreamFile, 0x265, format);
+        return -0x71;
+    }
+    ++g_streamVoicesStarted;
+
+    if (handler->stream_57C == channel) {
+        // The root tracks which file record is playing and where its buffers start.
+        if (root->desc_1E58 != desc) {
+            desc->samplesPlayed_2C8 = 0;
+            desc->startPosition_2C0 = root->bufferPosition_1E18;
+            root->desc_1E58 = desc;
+        }
+        root->bufferPosition_1E18 = static_cast<uint64_t>(buffers.GetSlot48(slot));
+    }
+    buffers.SetPerStream(0, slot);
+    ChannelLaps(channel).AdvanceRead();
+
+    // Output gains from the stream grain's sound record (unit gains without one).
+    float gains[3] = {1.0f, 1.0f, 1.0f};
+    if (channel->owner_1ED8 && channel->grain_1EDC) {
+        const uint32_t offset = (uint32_t(channel->grain_1EDC[1]) << 16) | (uint32_t(channel->grain_1EDC[2]) << 8) |
+                                channel->grain_1EDC[3];
+        const auto* sound = reinterpret_cast<const StreamSoundRecord*>(
+            static_cast<const uint8_t*>(BankSection34(static_cast<SoundBank*>(channel->owner_1ED8->bank_240))) +
+            offset);
+        if (sound->flags_E & 0x4000) gains[0] = sound->level_24;
+        if (sound->flags_E & 0x8000) {
+            gains[1] = sound->level_28;
+            gains[2] = sound->level_2C;
+        }
+    }
+    SetVoiceGains(voice, gains[0], gains[1], gains[2]);
+    SetVoiceSource(voice, channel->bank_1EE4, channel->grain_1EDC);
+    if (channel->effects_1EE0) ApplyVoiceEffectsApi(voice, channel->effects_1EE0, &channel->handlers_6A8->instance_0);
+    StartVoiceWithEnvelope(voice, reinterpret_cast<const r16::SamplerEnvelope*>(&root->settings_1E20),
+                           static_cast<float>(desc->sampleRate_58), &channel->handlers_6A8->instance_0);
+    channel->field_1E94 = voice;
+    channel->field_1E90 = 0;
+    return 0;
+}
+
+uint32_t g_maxStreamTickUsec = 0;   // NOTE: synth state (0x00F8E958) +0x6C
+int32_t g_streamsStoppedByTick = 0;  // NOTE: synth state +0x70
+uint8_t g_streamRebuffering = 1;     // NOTE: synth state +0x239, rebuffer on underflow
+
+namespace {
+
+enum StreamTickState : uint8_t {
+    kStreamStarting = 1,     // waiting for every channel's first buffer
+    kStreamPlaying = 2,
+    kStreamRebuffering = 3,  // paused until the rings refill
+    kStreamStopping = 4,
+    kStreamStopped = 5,
+};
+
+uint32_t TailHandle(r13::Stream* stream) {
+    return small2::FindTerminatorOrTail(&stream->handlers_6A8->instance_0)->handle_0;
+}
+uint32_t MidiOwnerHandle(r13::Stream* stream) {
+    return stream->owner_1ED8 ? stream->owner_1ED8->handle_0 : TailHandle(stream);
+}
+r8::StreamReader& Reader(r13::Stream* root) { return *reinterpret_cast<r8::StreamReader*>(&root->subStreamSet_6B8); }
+
+// Buffers of the root's ring that are filled and not being written.
+int32_t ReadyBuffers(r13::Stream* root) {
+    return int32_t(ChannelLaps(root).LapsAhead()) - int32_t(ChannelClaims(root).CountWriteClaimedPending());
+}
+
+// Moves every finished synth buffer of the channel voices back to their rings and queues
+// the next ready buffers. 0, or the error that stops the stream.
+int32_t FeedStreamVoices(r13::Stream* root) {
+    for (uint32_t ch = 0; ch < root->numChannels_1E79; ++ch) {
+        r13::Stream* channel = root->channels_1DC8[ch];
+        if (hand::FindNextOwnedVoice(&channel->handlers_6A8->instance_0, 0) < 0) return 1;  // voice ended
+        const bool isRoot = channel == root;
+        ms::StreamManager& buffers = channel->manager_8;
+        if (channel->field_1E94 == -1) return -0x6B;
+        SynthVoiceContext* ctx = Slots()[channel->field_1E94].context_60;
+        if (!ctx) return -0x71;
+        // Give back the buffers the sampler is done with.
+        for (int32_t id; (id = SynthGetFreeVoiceBufferId(ctx)) >= 0;) {
+            const int32_t slot = buffers.GetPerStream(id);
+            if (slot >= 0) {
+                buffers.SetPerStream(id, -1);
+                if (channel->channelTable_8.flags.ClearFlagB(slot) == 0) {
+                    channel->flag_6B1 = 0;
+                    if (isRoot) {
+                        // A file record whose buffers are all consumed is released.
+                        r13::StreamDesc* desc = buffers.GetSlot40(slot);
+                        if (root->desc_1E60 != desc) {
+                            if (root->desc_1E60) {
+                                root->subStreamSet_6B8.ring_0.AdvanceReserve();
+                                root->desc_1E60->valid_12 = 0;
+                                if (const int32_t error =
+                                        r13::FreeMidiBuffer(reinterpret_cast<r13::MidiBufferUser*>(root->desc_1E60)))
+                                    return error;
+                            }
+                            root->desc_1E60 = desc;
+                        }
+                    }
+                }
+            }
+            // Queue the next ready buffer in its place.
+            const int32_t next = ChannelClaims(channel).TryClaimRead();
+            if (next < 0) break;
+            const r13::StreamDesc* desc = buffers.GetSlot40(next);
+            const uint32_t extra = desc->dataType_14 == 7 ? uint32_t(buffers.GetSlot4C(next))
+                                                          : uint32_t(buffers.GetSlot48(next));
+            if (!SynthQueueVoiceBuffer(ctx, buffers.EntryData(next), uint32_t(buffers.EntryField04(next)),
+                                       uint32_t(buffers.GetSlot44(next)), extra)) {
+                ErrorPrintf("%s(%d) : Failed to queue buffer to synth.\n", kScreamFile, 0x3DD);
+                break;
+            }
+            if (isRoot) {
+                r13::StreamDesc* queued = buffers.GetSlot40(next);
+                if (root->desc_1E58 != queued) {
+                    queued->samplesPlayed_2C8 = 0;
+                    queued->startPosition_2C0 = root->bufferPosition_1E18;
+                    root->desc_1E58 = queued;
+                }
+                root->bufferPosition_1E18 += uint64_t(uint32_t(buffers.GetSlot48(next)));
+            }
+            buffers.SetPerStream(id, next);
+            ChannelLaps(channel).AdvanceRead();
+        }
+    }
+    return 0;
+}
+
+// Advances the MIDI player by the samples played since the last update (sample rate of the
+// handler) and fires the MIDI-synced actions.
+void AdvanceStreamMidi(r13::StreamHandler* top, r13::StreamDesc* desc, int64_t played) {
+    r13::Stream* stream = top->stream_57C;
+    if (!(desc->flags_11 & 1)) {
+        r26::RunQueuedTransition(stream, false);
+        return;
+    }
+    const int64_t delta = played - int64_t(int32_t(desc->samplesPlayed_2C8));
+    if (delta > 0) {
+        stream->midiClock_1EE8.AddTime(uint64_t(delta) * 1000000000ull / top->field_580);
+        stream->midiClock_1EE8.flags_54 |= stream->pendingEvents_1F50;
+        stream->pendingEvents_1F50 = 0;
+        r26::ApplyMidiSyncedAction(stream);
+        r26::RunQueuedTransition(stream, true);
+    } else {
+        stream->midiClock_1EE8.AddTime(0);
+    }
+}
+
+// Playing: feeds the voices, tracks the play position across file records and loops,
+// drives the MIDI player and starts rebuffering on underflow. The next state.
+uint8_t TickPlayingStream(r13::StreamHandler* handler, uint8_t state, int32_t* result) {
+    r13::Stream* root = handler->stream_57C;
+    if (root->numChannels_1E79 != 0) {
+        const int32_t error = FeedStreamVoices(root);
+        if (error != 0) {
+            *result = 1;
+            if (error < 0) ++g_streamsStoppedByTick;
+            return kStreamStopping;
+        }
+    }
+    r13::StreamDesc* playing = root->desc_1E5C;
+    r13::StreamDesc* queued = root->desc_1E58;
+    auto* top = reinterpret_cast<r13::StreamHandler*>(small2::FindLastBeforeTerminator(&root->handlers_6A8->instance_0));
+    SynthVoiceContext* ctx = root->field_1E94 != -1 ? Slots()[root->field_1E94].context_60 : nullptr;
+    if (!ctx) {
+        if (r13::SubStreamOf(playing)->state_2DC == 0x1F) {
+            misc::DispatchSynthEvent(int32_t(top->instance_0.handle_0), 6, playing->userContext_C, 0);
+            r13::SubStreamOf(playing)->state_2DC = 0x20;
+        }
+    } else {
+        const uint32_t length = SynthGetVoicePlaybackLength(ctx);
+        root->field_1E88 += uint64_t(int64_t(int32_t(length - root->field_1E90)));
+        root->field_1E90 = length;
+        const uint64_t total = root->field_1E88;
+        // The next file record takes over once its first sample has played.
+        if (queued != playing && total >= queued->startPosition_2C0) {
+            playing = queued;
+            root->desc_1E5C = queued;
+        }
+        int64_t position = int64_t(total - playing->startPosition_2C0);
+        if (position < 0) {
+            position = 0;
+        } else if (position >= int64_t(playing->totalSamples_68)) {
+            const int32_t loops = int32_t(playing->field_2CC);
+            if (loops >= 0 && int32_t(playing->field_2D4) >= loops) {
+                // Played out: report the end once.
+                position = playing->totalSamples_68;
+                if (r13::SubStreamOf(playing)->state_2DC == 0x1F) {
+                    misc::DispatchSynthEvent(int32_t(top->instance_0.handle_0), 6, playing->userContext_C, 0);
+                    r13::SubStreamOf(playing)->state_2DC = 0x20;
+                }
+            } else {
+                // Loop: the file starts again; the MIDI player finishes the old pass first.
+                playing->startPosition_2C0 += playing->totalSamples_68;
+                position -= playing->totalSamples_68;
+                ++playing->field_2D4;
+                r13::Stream* midiStream = top->stream_57C;
+                if (playing->flags_11 & 1) {
+                    r13::Stream* s = midiStream;
+                    const int64_t rest = int64_t(playing->totalSamples_68) - int64_t(int32_t(playing->samplesPlayed_2C8));
+                    if (rest > 0) {
+                        s->midiClock_1EE8.AddTime(uint64_t(rest) * 1000000000ull / top->field_580);
+                        s->pendingEvents_1F50 = s->midiClock_1EE8.flags_54 & ~0x40u;
+                    } else {
+                        s->midiClock_1EE8.AddTime(0);
+                    }
+                    s->midiClock_1EE8.Open(playing->midiBuffer_78, MidiOwnerHandle(s));
+                    s->pendingEvents_1F50 |= s->midiClock_1EE8.flags_54;
+                }
+                misc::DispatchSynthEvent(int32_t(top->instance_0.handle_0), 5, playing->userContext_C, 0);
+            }
+        }
+        AdvanceStreamMidi(top, playing, position);
+        if (position > 0 && r13::SubStreamOf(playing)->state_2DC == 0x1E) {
+            misc::DispatchSynthEvent(int32_t(top->instance_0.handle_0), 4, playing->userContext_C, 0);
+            r13::SubStreamOf(playing)->state_2DC = 0x1F;
+        }
+        playing->samplesPlayed_2C8 = uint32_t(position);
+    }
+
+    // Underflow: pause the sound until the reader has refilled the ring.
+    if (g_streamRebuffering && ReadyBuffers(root) <= 0 && !Reader(root).IsIdle()) {
+        r13::StreamPauseSound(TailHandle(root));
+        root->rebufferTicks_1E70 = 0;
+        ErrorPrintf("[%d]: SndStreamEx: File I/O traffic causing underflow. Rebuffering...\n", GetTick());
+        return kStreamRebuffering;
+    }
+    return state;
+}
+
+// Starting: once every channel has data, starts their voices, the MIDI player and a queued
+// transition. The next state.
+uint8_t TickStartingStream(r13::StreamHandler* handler, uint8_t state, int32_t* result) {
+    r13::Stream* root = handler->stream_57C;
+    if (!handler->flag_589) return state;
+    for (uint32_t ch = 0; ch < root->numChannels_1E79; ++ch)
+        if (!root->channels_1DC8[ch]->flag_6B1) return state;
+    r13::StreamDesc* desc = root->desc_1E5C;
+    misc::DispatchSynthEvent(int32_t(handler->instance_0.handle_0), 2, desc->userContext_C, 0);
+    for (uint32_t ch = 0; ch < root->numChannels_1E79; ++ch) {
+        r13::Stream* channel = root->channels_1DC8[ch];
+        const int32_t error = PlayStreamVoice(handler, channel, int32_t(ch));
+        if (error < 0) {
+            ErrorPrintf("%s(%d) ERROR Could not start Scream voice, STOPPING, err = %d\n", kScreamFile, 0x41D, error);
+            ++g_streamsStoppedByTick;
+            *result = 1;
+            return kStreamStopping;
+        }
+        channel->field_1E98 = GetTick();
+    }
+    if (root->paramFlag8_6B5) {
+        small2::SetContext(root);
+        root->paramFlag8_6B5 = 0;
+    }
+    if (desc->flags_11 & 1) {
+        root->midiClock_1EE8.Open(desc->midiBuffer_78, MidiOwnerHandle(root));
+        r26::ApplyMidiSyncedAction(root);
+        r26::RunQueuedTransition(root, true);
+    } else {
+        r26::RunQueuedTransition(root, false);
+    }
+    return kStreamPlaying;
+}
+
+}  // namespace
+
+// @func 0x006FF984 ProcessStreamTick
+// snd_ProcessStreamTick, the stream handler type's poll: runs the stream state machine of
+// a root stream handler (starting, playing, rebuffering, stopping). Non-zero once the sound
+// has finished and should be stopped.
+int32_t ProcessStreamTick(SoundInstance* instance) {
+    auto* handler = reinterpret_cast<r13::StreamHandler*>(instance);
+    const uint32_t start = GetTimeUsec32();
+    if (!handler->topOfTree_245) return 0;
+    if (!reinterpret_cast<const small::BusyWord240*>(&handler->busy_240)->IsBusy()) {
+        ErrorPrintf("snd_ProcessStreamTick: topTreeNode not allocated!\n");
+        return 1;
+    }
+    r13::Stream* root = handler->stream_57C;
+    uint8_t state = handler->flag_584;
+    int32_t result = 0;
+
+    if (instance->flags_4 & 0xE) {
+        // Paused (by the app or for rebuffering).
+        if (state == kStreamRebuffering) {
+            const bool idle = Reader(root).IsIdle();
+            bool full = false;
+            if (!idle) {
+                const int32_t ready = ReadyBuffers(root);
+                const auto count = int32_t(reinterpret_cast<const trivial::DirectCalls*>(&root->channelTable_8)->Fn00705258());
+                full = ready > 0 && count == ready + int32_t(ChannelClaims(root).CountReadClaimedFree());
+            }
+            if (idle || full) {
+                r13::StreamUnpauseSound(TailHandle(root));
+                ErrorPrintf("[%d]: SndStreamEx: Rebuffering stopped. Continuing.\n", GetTick());
+                state = kStreamPlaying;
+            } else if (++root->rebufferTicks_1E70 > 0x960) {
+                ErrorPrintf("[%d]: SndStreamEx: Gave up rebuffering. Just stop the sound.\n", GetTick());
+                r26::StopSoundHandle(TailHandle(root), 1);
+            } else if ((GetTick() & 0x3F) == 0) {
+                ErrorPrintf("[%d]: SndStreamEx: Rebuffering....\n", GetTick());
+            }
+        }
+    } else {
+        switch (state) {
+        case kStreamStopped:
+            result = 1;
+            break;
+        case kStreamStopping:
+            if (reinterpret_cast<const small::BusyWord240*>(&handler->busy_240)->IsBusy()) instance->flags_4 &= ~0xEu;
+            state = kStreamStopped;
+            result = 1;
+            break;
+        case kStreamRebuffering:
+            ErrorPrintf("[%d]: snd_ProcessStreamTick: App unpaused while rebuffering!\n", GetTick());
+            state = kStreamPlaying;
+            break;
+        case kStreamPlaying:
+            state = TickPlayingStream(handler, state, &result);
+            break;
+        case kStreamStarting:
+            state = TickStartingStream(handler, state, &result);
+            break;
+        default:
+            ErrorPrintf("%s(%d) ERROR AUDIO snd_ProcessStreamTick unrecognized state = %d!\n", kScreamFile, 0x57A, state);
+            ++g_streamsStoppedByTick;
+            state = kStreamStopping;
+            result = 1;
+            break;
+        }
+    }
+    g_maxStreamTickUsec = std::max(g_maxStreamTickUsec, GetTimeUsec32() - start);
+    handler->flag_584 = state;
+    return result;
 }
 
 uint32_t g_pitchUpdateAll = 0;  // NOTE: 0x011D86A0, refresh every voice's pitch once

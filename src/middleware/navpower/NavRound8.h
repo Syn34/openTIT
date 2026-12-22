@@ -32,19 +32,6 @@ struct OwnerRef {
 
 uint32_t ReturnZero();
 
-// Table of 64-byte entries whose accumulators (+0x20..+0x38) are cleared together.
-struct AccumulatorTable {
-    struct Entry {
-        uint8_t pad[0x20];
-        uint32_t sums[7];
-        uint8_t pad2[4];
-    };
-    uint32_t field_0;
-    Entry* entries_4;
-    int32_t count_8;
-    uint32_t dirty_C;
-    void ResetAll();
-};
 
 void ScaledContextValue(float* out);  // current context value * 20
 

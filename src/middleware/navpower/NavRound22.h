@@ -19,14 +19,6 @@ namespace navpower::r22 {
 
 using small::Vec3;
 
-// Object holding a pooled value list at +4.
-struct PooledListOwner {
-    uint32_t pad_0;
-    r18::PooledList* list_4;
-    void Add(r18::PooledItem* value);  // pushes to the front of the list
-    void DestroyAll();                 // destroys every item of the list
-    void RemoveByKey(uint32_t key);
-};
 
 // Pose stored as a translation (+0xC) and a rotation (+0x18).
 struct StoredPose {
@@ -53,16 +45,6 @@ r18::SearchWorkspace* CreateSearchWorkspace(void* owner);
 extern Vec3 g_systemReferenceVector;
 Vec3* GetSystemReferenceVector(Vec3* out);
 
-// Object (vtable 0x00F2C548) owning one heap block and an optional list table.
-struct ListTableHolder {
-    virtual ~ListTableHolder();
-    void* block_4 = nullptr;
-    uint32_t field_8 = 0;
-    uint32_t pad_C = 0;
-    r18::ListTableOwner* table_10 = nullptr;
-    static void operator delete(void* p) { r8::Memory().Free(p); }
-    r18::ListTableOwner* Table() const;  // vtable slot 5
-};
 
 // Creates the asynchronous simulation worker; null when its thread could not be started.
 async::AsyncSimThread* CreateAsyncSimThread(const async::AsyncSimThread::Config& config);
@@ -204,10 +186,18 @@ struct ResourceHandlerTable {
     struct Entry {  // 0x10 bytes
         uint32_t key;
         Handler handler;
-        uint32_t pad[2];
+        // NOTE: the two other per-type hooks (a header version check and the removal
+        // handler) are kept as opaque pointers until their users are ported.
+        const void* versionCheck;
+        const void* remove;
     };
     Entry* entries_0 = nullptr;
     int32_t count_4 = 0;
+    int32_t capacity_8 = 0;
+    uint32_t category_C = 0;
+    // Registers the hooks for resource type `key`; false (nothing changes) when the type
+    // already has them.
+    bool Register(uint32_t key, Handler handler, const void* versionCheck, const void* remove);
     // Hands a resource to the loader registered for `key`; logs and returns false when the
     // component or the resource type is unknown.
     bool AddResource(void* resource, uint32_t key, void* arg0, void* arg1) const;
@@ -236,11 +226,34 @@ struct PoseWithRotation78 {
     void ToMatrix(small3::Mat44& out) const;  // rotation rows, then the position row
 };
 
-// Per-system frame profiler: each entry accumulates calls and time per frame.
+// A named profiling slot, registered (by static initialisers) in the profile-slot registry.
+struct ProfileSlot {
+    ProfileSlot* next_0 = nullptr;
+    uint32_t pad_4 = 0;
+    const char* name_8 = nullptr;
+    int32_t index_C = 0;  // entry of the profiler that times this slot
+};
+// The registry (NavPower global 0x011ADDB0: count +0x30, list head +0x34). NOTE: nothing in
+// the port registers slots yet.
+struct ProfileSlotRegistry {
+    int32_t count_30 = 0;
+    ProfileSlot* head_34 = nullptr;
+    void Register(ProfileSlot* slot) {
+        slot->index_C = count_30++;
+        slot->next_0 = head_34;
+        head_34 = slot;
+    }
+};
+extern ProfileSlotRegistry g_profileSlots;
+
+// Per-system frame profiler (vtable 0x00F2C548): one 0x40-byte entry per registered profile
+// slot accumulates calls and time per frame; it also owns a call-stack table.
 struct FrameProfiler {
     struct Entry {  // 0x40 bytes
         const char* name_0;
-        uint8_t pad_4[0x1C];
+        uint32_t pad_4;
+        bool active_8;
+        uint8_t pad_9[0x17];
         uint32_t frameCalls_20;
         uint32_t frameTime_24;
         uint32_t totalCalls_28;
@@ -250,14 +263,22 @@ struct FrameProfiler {
         uint32_t maxCallTime_38;  // NOTE: maintained elsewhere
         uint32_t pad_3C;
     };
-    uint32_t pad_0;
+    // One entry per slot of g_profileSlots (named after it, all numbers zero), frame count 1
+    // and an empty call-stack table.
+    FrameProfiler();
+    virtual ~FrameProfiler();
+    static void operator delete(void* p) { r8::Memory().Free(p); }
     Entry* entries_4 = nullptr;
     int32_t count_8 = 0;
-    uint32_t frames_C = 0;
-    // Folds this frame's numbers into the totals and peaks, writes the per-system table
-    // (average / peak frame time and count, average / peak call time) to `out` and starts
-    // a new frame.
+    uint32_t frames_C = 1;
+    r18::ListTableOwner* table_10 = nullptr;
+    // Slot 2: folds this frame's numbers into the totals and peaks, writes the per-system
+    // table (average / peak frame time and count, average / peak call time) to `out` and
+    // starts a new frame.
     void Report(small3::TextSink& out);
+    // Slot 4: clears every entry's numbers and restarts the frame count.
+    void Reset();
+    r18::ListTableOwner* Table() const;  // slot 5
 };
 
 // Steering output filter: the desired velocity is kept on the surface the agent stands on
@@ -297,25 +318,6 @@ struct PositionTrail {
 extern spatial::AreaFilter g_snapFilter;  // NOTE: NavPower global 0x011AD1AC
 void SnapIntoClosestArea(spatial::SpaceGraphs& layer, Vec3* point, float radius);
 
-// Creates an empty pooled list owner (vtable 0x00F2C488) with its list.
-struct PooledListHolder : small::Base00F2C4D8 {
-    ~PooledListHolder() override;
-    static void operator delete(void* p) { small::FreeNavObject(p); }
-    struct Owned {  // destroyed through vtable slot 1
-        virtual void Slot0() {}
-        virtual void Destroy() = 0;
-    };
-    r18::PooledList* list_4 = nullptr;
-    Owned* owned_8 = nullptr;
-    bool field_C = false;
-    uint32_t field_10 = 0;
-    int32_t field_14 = 3;
-    bool active_18 = true;
-    uint32_t field_1C = 0;
-    // Switching off destroys every item of the list.
-    void SetActive(bool active);
-};
-PooledListHolder* CreatePooledListHolder();
 
 // Debug text output (system +0x34): formatted text goes to the sink's slot 2 when enabled.
 struct DebugTextSink {
@@ -367,6 +369,10 @@ bool PlayMoverStop(RecordReader& r);
 bool PlayMoverFollowMover(RecordReader& r);
 bool PlayMoverGetClosestReachablePos(RecordReader& r);
 bool PlayMoverTeleport(RecordReader& r);
+bool PlayMoverSetTune(RecordReader& r);
+bool PlayCreateMover(RecordReader& r);
+bool PlayMoverReplayPosRecords(RecordReader& r);
+bool PlayMoverTeleportToSpace(RecordReader& r);
 bool PlayMoverCalculateNextNCorners(RecordReader& r);
 bool PlayMoverMoveInDirection(RecordReader& r);
 bool PlayRepulsorSetRadiusData(RecordReader& r);

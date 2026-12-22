@@ -34,4 +34,16 @@ void SimpleLocalFrame::getNearbyFrames(const Vector4& target, float maxDistance,
         child->getNearbyFrames(localTarget, maxDistance, collector);
 }
 
+// @func 0x007EE490 hkLocalFrame::getDescendants
+void LocalFrame::getDescendants(std::vector<const LocalFrame*>& descendantsOut) const
+{
+    for (int i = 0; i < getNumChildFrames(); ++i) {
+        const LocalFrame* child = getChildFrame(i);
+        if (!child)
+            continue;
+        descendantsOut.push_back(child);
+        child->getDescendants(descendantsOut);
+    }
+}
+
 } // namespace hk

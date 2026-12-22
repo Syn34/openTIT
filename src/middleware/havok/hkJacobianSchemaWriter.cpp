@@ -100,6 +100,81 @@ void writeAngularSchema(const Vector4& errorA, const Vector4& axis, const Vector
     stream.append(SchemaType::Angular1D, jacobian);
 }
 
+// @func 0x00A88DB8 hkp2AngJacobian::setAngularRhs (angular jacobian about an axis)
+float buildAngularJacobian(const Vector4& axis, const SchemaBuildInfo& info, AngularJacobian& jacobian)
+{
+    const SchemaMotion& a = *info.bodyA;
+    const SchemaMotion& b = *info.bodyB;
+    jacobian.angularA = applyColumns(a.rotation, axis);
+    jacobian.angularB = applyColumns(b.rotation, Vector4{-axis.x, -axis.y, -axis.z, 0.0f});
+    const float invMass = 1.0f / (angularMass(jacobian.angularA, a.invInertiaAndMass) +
+                                  angularMass(jacobian.angularB, b.invInertiaAndMass) + kDiagEpsilon);
+    jacobian.angularA.w = invMass;
+    jacobian.angularB.w = 0.0f;
+    return invMass;
+}
+
+// @func 0x00A88B30 hkpJacobianSchemaBuilder::build1dAngularLimit
+void writeAngularLimitSchema(const AngularLimitParams& params, const SchemaBuildInfo& info,
+                             const AngularJacobian& jacobian, SchemaStream& stream)
+{
+    AngularLimitRecord record;
+    record.jacobian = jacobian;
+    record.jacobian.angularB.w = params.error * info.errorFactor;
+    record.minimum = params.minimum * info.deltaTime;
+    record.maximum = params.maximum * info.deltaTime;
+    record.value10 = params.value10;
+    record.value40 = params.value40;
+    record.value50 = params.value50;
+    stream.append(SchemaType::AngularLimit1D, record);
+}
+
+// @func 0x00A94C58 hkpJacobianSchemaBuilder::build1dLinearBounded
+void writeLinearBoundedSchema(const AngularLimitParams& params, const SchemaBuildInfo& info,
+                              const LinearJacobian& jacobian, SchemaStream& stream)
+{
+    LinearBoundedRecord record;
+    record.jacobian = jacobian;
+    record.jacobian.linear.w = params.error * info.errorFactor;
+    record.minimum = params.minimum * info.deltaTime;
+    record.maximum = params.maximum * info.deltaTime;
+    record.value10 = params.value10;
+    record.value40 = params.value40;
+    record.value50 = params.value50;
+    stream.append(SchemaType::LinearBounded1D, record);
+}
+
+// NOTE: the console reads each axis' value from the second float of an 8-byte
+// solver-result pair; here the caller passes the values directly.
+// @func 0x00A88BD8 hkpJacobianSchemaBuilder::build1dAngularFriction
+void writeAngularFrictionSchemas(const Vector4* axes, const float* targetVelocities, int numAxes,
+                                 float maxFrictionTorque, const SchemaBuildInfo& info, SchemaStream& stream)
+{
+    for (int i = 0; i < numAxes; ++i) {
+        AngularFrictionRecord record;
+        buildAngularJacobian(axes[i], info, record.jacobian);
+        record.jacobian.angularB.w = targetVelocities[i] * info.rhsFactor;
+        record.maxImpulse = maxFrictionTorque * info.deltaTime;
+        record.axisIndex = i;
+        stream.append(SchemaType::AngularFriction1D, record);
+    }
+}
+
+// @func 0x00A88EBC hkpJacobianSchemaBuilder::build1dAngularSpring
+void writeAngularSpringSchema(const Vector4& axis, float error0, float error1, float error2, float softness,
+                              const SchemaBuildInfo& info, SchemaStream& stream)
+{
+    AngularSpringRecord record;
+    const float invMass = buildAngularJacobian(axis, info, record.jacobian);
+    record.jacobian.angularA.w = softness * invMass;
+    const float toVelocity = -info.errorFactor;
+    record.jacobian.angularB.w = toVelocity * error2;
+    record.term0 = softness * (toVelocity * error0);
+    record.term1 = softness * (toVelocity * error1);
+    record.softness = softness;
+    stream.append(SchemaType::AngularSpring1D, record);
+}
+
 // @func 0x00A88B9C hkpJacobianSchemaBuilder::writeHeader
 void writeHeaderSchema(const SchemaBuildInfo& info, void* solverResults, std::uint8_t numSolverResults,
                        SchemaStream& stream)

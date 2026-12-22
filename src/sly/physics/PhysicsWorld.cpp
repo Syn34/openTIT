@@ -160,6 +160,7 @@ Body::Body(const BodyInfo& info)
 // The body's deletion listeners hear about it first (hkpEntityCallbackUtil::
 // fireEntityDeleted); the members go afterwards. `delete` covers the deleting variant.
 // @func 0x0091C668 hkpEntity::~hkpEntity
+// @func 0x0091C198 hkpEntity::~hkpEntity (base object copy)
 // @func 0x0091D9AC hkpRigidBody::~hkpRigidBody
 // @func 0x0091D928 hkpRigidBody::~hkpRigidBody (deleting)
 Body::~Body()
@@ -468,6 +469,7 @@ Phantom::Phantom(const Shape& shape, const ape::Matrix34& transform)
 // @func 0x0092B300 hkpSimpleShapePhantom::~hkpSimpleShapePhantom
 // @func 0x0092B3B8 hkpSimpleShapePhantom::~hkpSimpleShapePhantom (deleting)
 // @func 0x009286D8 hkpCachingShapePhantom::~hkpCachingShapePhantom
+// @func 0x00928008 hkpCachingShapePhantom::~hkpCachingShapePhantom (base object copy)
 // @func 0x00928548 hkpCachingShapePhantom::~hkpCachingShapePhantom (deleting)
 Phantom::~Phantom()
 {

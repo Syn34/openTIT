@@ -29,10 +29,6 @@ void CallSlot2IfPresent(VirtualObject* obj) {
     if (obj) obj->Slot2();
 }
 
-// @func 0x0067C498 SelfCallback::Invoke
-void SelfCallback::Invoke() {
-    if (callback_1C) callback_1C(this);
-}
 
 // @func 0x006CB5B8 QueryHook::Query
 void QueryHook::Query(uint32_t* out) const {

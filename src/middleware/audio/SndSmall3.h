@@ -30,8 +30,8 @@ struct ClaimRing {
     Slot slots[1];  // NOTE: `capacity` entries inline in the original
 
     int32_t Pending() const { return static_cast<int32_t>(writeCount - readCount); }
-    int32_t TryClaimWrite();  // fill level, or -1 when full or the slot is busy
-    int32_t TryClaimRead();   // fill level, or -1 when empty or the slot is busy
+    int32_t TryClaimWrite();  // claimed slot (the write index), or -1 when full or the slot is busy
+    int32_t TryClaimRead();   // claimed slot (the read index), or -1 when empty or the slot is busy
     uint32_t CountWriteClaimedPending() const;
     uint32_t CountReadClaimedFree() const;
     int32_t FirstReadyFromRead() const;          // written but not yet read, or -1

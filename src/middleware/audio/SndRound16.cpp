@@ -322,11 +322,16 @@ void RelocateStreamBuffers(const uint8_t* start, uint32_t size, std::ptrdiff_t d
     const uint8_t* end = start + size;
     auto inside = [&](const uint8_t* p) { return p >= start && p < end; };
     for (int32_t i = 0; i < ms::g_streamChannelCount; ++i) {
-        ms::StreamChannelRecord& ch = ms::g_streamChannels[i];
-        if (!ch.status_6A8 || !(ch.status_6A8[0] & 0x80000000u)) continue;
-        if (inside(ch.writePtr_1EE0)) ch.writePtr_1EE0 += delta;
-        if (inside(ch.field_1EE4)) ch.field_1EE4 += delta * 64;
-        if (inside(ch.readPtr_1EDC)) ch.readPtr_1EDC += delta;
+        r13::Stream& ch = ms::g_streamChannels[i];
+        // Only streams whose sound instance is live (bit 31 of its handle) are playing.
+        if (!ch.handlers_6A8 || !(ch.handlers_6A8->instance_0.handle_0 & 0x80000000u)) continue;
+        // The grain, its effect block and the owner's bank all live in the moved bank.
+        if (inside(reinterpret_cast<const uint8_t*>(ch.effects_1EE0)))
+            ch.effects_1EE0 = reinterpret_cast<const r16::VoiceEffectRecord*>(
+                reinterpret_cast<const uint8_t*>(ch.effects_1EE0) + delta);
+        if (inside(static_cast<const uint8_t*>(ch.bank_1EE4)))
+            ch.bank_1EE4 = static_cast<uint8_t*>(ch.bank_1EE4) + delta * 64;  // NOTE: as the original (scaled shift)
+        if (inside(ch.grain_1EDC)) ch.grain_1EDC += delta;
     }
 }
 

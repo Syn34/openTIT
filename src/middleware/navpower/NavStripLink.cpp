@@ -316,3 +316,110 @@ refs::RefPtr CreateLinkStripAsync(const small::Vec3 start[2], const small::Vec3 
 }
 
 }  // namespace navpower::api
+
+namespace navpower::r23 {
+
+namespace {
+small3::Segment BoxAround(const Vec3& c, float half) {
+    return {{c.x - half, c.y - half, c.z - half}, {c.x + half, c.y + half, c.z + half}};
+}
+const small3::Mat44 kIdentity{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
+float Length(const Vec3& a, const Vec3& b) {
+    const float x = b.x - a.x, y = b.y - a.y, z = b.z - a.z;
+    return std::sqrt(x * x + y * y + z * z);
+}
+Vec3 NormalizedOrZero(const Vec3& v) {
+    const float length = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+    const float inv = length >= 1.0842022e-19f ? 1.0f / length : 0.0f;
+    return {v.x * inv, v.y * inv, v.z * inv};
+}
+}  // namespace
+
+// @func 0x006113C8 StripLinkType::DebugDraw
+void StripLinkType::DebugDraw(const small3::Mat44& frame, uint32_t layerMask) const {
+    if (!(layers_20 & layerMask)) return;
+    const api::PlannerSettings& planner = *api::System().parts_8->Planner();
+    bool drewLink = false;
+    for (int32_t i = 0; i < links_C.count; ++i) {
+        const LinkHalf& half = *links_C.data[i];
+        if (!((layerMask >> half.layer_34->field_4) & 1u)) continue;
+        const LinkHalf& partner = *half.partner_24;
+        const small3::Segment& a = half.entry_8;
+        const small3::Segment& b = partner.entry_8;
+        const bool aUsable = half.Usable(), bUsable = partner.Usable();
+        const debugdraw::Colour& colour = (aUsable || bUsable) ? g_linkColours.usable : g_linkColours.unusable;
+        debugdraw::DrawSegmentQuad(frame, a, b, colour);
+        if (aUsable && !bUsable) {
+            debugdraw::DrawArrowHead(frame, a.p0, b.p0, colour);
+            debugdraw::DrawArrowHead(frame, a.p1, b.p1, colour);
+        } else if (bUsable && !aUsable) {
+            debugdraw::DrawArrowHead(frame, b.p0, a.p0, colour);
+            debugdraw::DrawArrowHead(frame, b.p1, a.p1, colour);
+        } else if (!aUsable && !bUsable) {
+            const float size = small2::GetCurrentContextValue() * 0.15f;
+            for (const Vec3* corner : {&a.p0, &b.p0, &a.p1, &b.p1})
+                debugdraw::DrawBox(frame, kIdentity, BoxAround(*corner, size), g_linkColours.unusable);
+        }
+        drewLink = true;
+    }
+
+    if (!drewLink && !planner.field_3B) {
+        debugdraw::DrawSegmentQuad(frame, start_64, end_7C, g_linkColours.unusable);
+        const Vec3 diagonal1[2] = {start_64.p0, end_7C.p1};
+        debugdraw::DrawLines(frame, diagonal1, 2, g_linkColours.unusable);
+        const Vec3 diagonal2[2] = {start_64.p1, end_7C.p0};
+        debugdraw::DrawLines(frame, diagonal2, 2, g_linkColours.unusable);
+    }
+    if (planner.flags_24.flags[11]) {
+        const float size = small2::GetCurrentContextValue() * 0.15f;
+        const Vec3 startLine[2] = {start_64.p0, start_64.p1};
+        debugdraw::DrawLines(frame, startLine, 2, g_linkColours.endMarker);
+        const Vec3 endLine[2] = {end_7C.p0, end_7C.p1};
+        debugdraw::DrawLines(frame, endLine, 2, g_linkColours.endMarker);
+        for (const Vec3* corner : {&start_64.p0, &start_64.p1, &end_7C.p0, &end_7C.p1})
+            debugdraw::DrawCross(frame, *corner, size, g_linkColours.endMarker);
+    }
+    if (planner.flags_24.flags[10]) {
+        const Vec3 centre{(start_64.p0.x + start_64.p1.x + end_7C.p0.x + end_7C.p1.x) * 0.25f,
+                          (start_64.p0.y + start_64.p1.y + end_7C.p0.y + end_7C.p1.y) * 0.25f,
+                          (start_64.p0.z + start_64.p1.z + end_7C.p0.z + end_7C.p1.z) * 0.25f};
+        debugdraw::DrawText(frame, centre, "%08x", typeBits_2C);
+    }
+}
+
+// @func 0x00614390 StripLinkType::DrawRanges
+void StripLinkType::DrawRanges(const small3::Mat44& frame, uint32_t layerMask) const {
+    if (!(layers_20 & layerMask)) return;
+    Vec3 startUp, endUp;
+    r22::GetSystemReferenceVector(&startUp);
+    r22::GetSystemReferenceVector(&endUp);
+    if (links_C.count > 0) {
+        // Each half counts for the strip its entry edge lies closer to.
+        Vec3 startSum{}, endSum{};
+        auto add = [](Vec3& sum, const LinkHalf& h) {
+            const Vec3 n = spatial::AreaNormal(*h.owner_20);
+            const float weight = Length(h.entry_8.p0, h.entry_8.p1);
+            sum = {sum.x + n.x * weight, sum.y + n.y * weight, sum.z + n.z * weight};
+        };
+        for (int32_t i = 0; i < links_C.count; ++i) {
+            const LinkHalf& half = *links_C.data[i];
+            const LinkHalf& partner = *half.partner_24;
+            const bool nearStart = r13::DistancePointToSegment(half.entry_8.p0, start_64.p0, start_64.p1) <
+                                   r13::DistancePointToSegment(half.entry_8.p0, end_7C.p0, end_7C.p1);
+            add(nearStart ? startSum : endSum, half);
+            add(nearStart ? endSum : startSum, partner);
+        }
+        startUp = NormalizedOrZero(startSum);
+        endUp = NormalizedOrZero(endSum);
+    }
+    if (approachRange_38 > 0.0f) {
+        debugdraw::DrawCapsuleOutline(frame, start_64, approachRange_38, startUp, g_linkColours.stripApproach);
+        debugdraw::DrawCapsuleOutline(frame, end_7C, approachRange_38, endUp, g_linkColours.stripApproach);
+    }
+    if (jumpReach_3C > 0.0f) {
+        debugdraw::DrawCapsuleOutline(frame, start_64, jumpReach_3C, startUp, g_linkColours.stripReach);
+        debugdraw::DrawCapsuleOutline(frame, end_7C, jumpReach_3C, endUp, g_linkColours.stripReach);
+    }
+}
+
+}  // namespace navpower::r23

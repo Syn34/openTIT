@@ -25,6 +25,16 @@ public:
     virtual void setLocalTransform(const Transform& t) = 0;
     // The frame's origin in its parent's space.
     virtual void getLocalPosition(Vector4& out) const;
+    // The frame's direct children (none by default).
+    virtual int getNumChildFrames() const { return 0; }
+    virtual LocalFrame* getChildFrame(int index) const
+    {
+        (void)index;
+        return nullptr;
+    }
+    // Appends every frame below this one, depth first (each child before its own
+    // descendants); null children are skipped.
+    void getDescendants(std::vector<const LocalFrame*>& descendantsOut) const;
 };
 
 class SimpleLocalFrame : public LocalFrame {
@@ -34,6 +44,8 @@ public:
     // @func 0x007EE6A4 hkSimpleLocalFrame::getLocalPosition
     void getLocalPosition(Vector4& out) const override { out = m_transform.translation; }
     void getNearbyFrames(const Vector4& target, float maxDistance, LocalFrameCollector& collector) const override;
+    int getNumChildFrames() const override { return int(m_children.size()); }
+    LocalFrame* getChildFrame(int index) const override { return m_children[std::size_t(index)]; }
 
 private:
     Transform m_transform;

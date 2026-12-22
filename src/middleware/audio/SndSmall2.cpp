@@ -1,5 +1,6 @@
 #include <array>
 #include "middleware/audio/SndSmall2.h"
+#include "middleware/audio/SndRound13.h"
 #include "middleware/audio/SndLog.h"
 
 #include <cfenv>
@@ -16,7 +17,7 @@ namespace snd::small2 {
 static uint32_t g_global11D8D54 = 0;
 static uint32_t g_pairF8DB38[2] = {0, 0};
 static bool g_ready = false, g_busy = false;
-static Context1EE8* g_context = nullptr;
+static r13::Stream* g_context = nullptr;
 
 // @func 0x0070CE84 GetGlobal11D8D54
 uint32_t GetGlobal11D8D54() { return g_global11D8D54; }
@@ -186,8 +187,8 @@ void SetReadyFlags(bool ready, bool busy) {
 }
 
 // @func 0x006FEA98 GetContextSub1EE8
-void* GetContextSub1EE8() { return g_context ? &g_context->sub_1EE8 : nullptr; }
-void SetContext(Context1EE8* ctx) { g_context = ctx; }
+midi::MidiClock* GetContextSub1EE8() { return g_context ? &g_context->midiClock_1EE8 : nullptr; }
+void SetContext(r13::Stream* stream) { g_context = stream; }
 void ClearContextIf(const void* ctx) {
     if (g_context == ctx) g_context = nullptr;
 }

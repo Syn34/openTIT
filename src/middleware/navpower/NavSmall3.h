@@ -23,11 +23,6 @@ struct VirtualObject {
 void CallSlot1IfPresent(VirtualObject* obj);
 void CallSlot2IfPresent(VirtualObject* obj);
 
-// Object with an optional plain callback at +0x1C that receives the object itself.
-struct SelfCallback {
-    void (*callback_1C)(SelfCallback* self);
-    void Invoke();
-};
 
 // Query forwarded to an installed handler (+0x60) with its user data (+0x6C);
 // without a handler the answer is 0.

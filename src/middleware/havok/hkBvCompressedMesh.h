@@ -79,6 +79,12 @@ struct BvMeshNode {
     bool isLeaf() const { return section >= 0; }
 };
 
+// hkcdStaticTree::Codec3Axis6 decode: a child node's box stored as three bytes, one
+// per axis, each holding two 4-bit codes; the high nibble pulls the minimum in from
+// the parent's and the low nibble the maximum, quadratically (code^2 / 226 of the
+// parent's extent), so small children near an edge stay precise.
+Aabb decodeCodecNodeBox(const Aabb& parent, const std::uint8_t codes[3]);
+
 struct BvMeshTree {
     Aabb domain;                          // tree +0x10
     std::vector<BvMeshNode> nodes;        // tree +0x30 (root first; empty: walk every section)

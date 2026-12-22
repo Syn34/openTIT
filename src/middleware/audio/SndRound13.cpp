@@ -70,13 +70,14 @@ void StreamChannelTable::Reset() {
 int32_t g_streamVoicesReleased = 0;
 
 // @func 0x006FEABC StreamVoiceCallback
-void StreamVoiceCallback(void*, StreamVoiceSink* sink, int32_t type) {
+void StreamVoiceCallback(void*, hand::SoundInstance* owner, int32_t type) {
     switch (type) {
     case 1:
     case 2:
     case 4:
-        if (StreamVoiceOwner* owner = sink->owner_23C; owner && owner->voiceId_1E94 != -1) {
-            owner->voiceId_1E94 = -1;
+        if (Stream* stream = reinterpret_cast<StreamHandler*>(owner)->ownerStream_23C;
+            stream && stream->field_1E94 != -1) {
+            stream->field_1E94 = -1;
             ++g_streamVoicesReleased;
         }
         break;

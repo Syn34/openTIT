@@ -34,6 +34,9 @@ struct SlopeSettings {
     uint8_t pad_0[0xE8];
     float maxSlopeDegrees_E8;  // surfaces within this angle of "up" count as flat
     uint8_t alwaysUseUp_EC;
+    uint8_t pad_ED[3];
+    // Seconds the orientation blend takes for a half turn (180 degrees) of surface normal.
+    float normalBlendSeconds_F0;
 };
 // Contact of an agent with the surface it stands on: a heading angle measured in the frame
 // of the current area (rows 0 and 1 span the heading plane; row 2 is compared with "up"),
@@ -81,6 +84,11 @@ struct SurfaceContact {
     // Moves onto `area`: the heading keeps its world direction in the new area frame.
     // The slope override follows the area's bit 31 of ids_30.
     void SetArea(const area::Area* area);
+    // Crosses from area `from` onto area `to` over a hinge along `hingeAxis` (unit vector):
+    // the heading direction is rotated about the hinge from the old surface plane into the
+    // new one, the frame switches to `to`, and the orientation starts (or extends) a blend
+    // whose length grows with the angle between the two surface normals.
+    void CrossOntoArea(const area::Area& from, const area::Area& to, const Vec3& hingeAxis);
 
     // Facing rules (see facingMode_8); point and direction requests also clear settled_14.
     void FaceDirectionOfTravel();
@@ -133,6 +141,7 @@ private:
 }  // namespace navpower::r23
 
 #include "middleware/navpower/NavSpatial.h"
+#include "middleware/navpower/NavDebugDraw.h"
 #include "middleware/navpower/NavRefs.h"
 #include "middleware/navpower/NavSpaces.h"
 #include "middleware/navpower/NavLocked.h"
@@ -231,6 +240,19 @@ struct LinkType {
     uint32_t maxSimultaneous_50 = 0;
     bool enabled_58 = true;
 };
+// Debug colours of custom links. NOTE: NavPower colour blocks 0x011ACD04 (+0x14 / +0xA4 /
+// +0xC4) and 0x011ACDD8 (+0x00 / +0x10), runtime-initialised; the port's values are placeholders.
+struct LinkDebugColours {
+    debugdraw::Colour unusable{0.5f, 0.5f, 0.5f, 1};  // neither half usable (and the bare type)
+    debugdraw::Colour usable{0, 1, 1, 1};             // a link that can be taken
+    debugdraw::Colour endMarker{1, 1, 0, 1};          // crosses on the type's end points
+    debugdraw::Colour approachRange{0, 1, 0, 1};      // approach range circles
+    debugdraw::Colour jumpReach{1, 0.5f, 0, 1};       // jump reach circles
+    debugdraw::Colour stripApproach{0, 1, 0, 1};      // strip links: approach range capsules (+0xD4)
+    debugdraw::Colour stripReach{1, 0.5f, 0, 1};      // strip links: jump reach capsules (+0xE4)
+};
+extern LinkDebugColours g_linkColours;
+
 // One end of a custom link, chained (next_28) into the list its area keeps at +8.
 struct LinkHalf {
     virtual void Slot0() {}
@@ -660,6 +682,7 @@ struct WalkerSettings {
     uint8_t useVelocityObstacles_174 = 0;
     uint8_t sidestepToFreeHeading_190 = 0;
     uint8_t checkVelocityObstacles_1AC = 0;
+    debugdraw::Colour turnCircleColour_94{1, 0, 1, 1};  // NOTE: runtime value (+0x94)
 };
 extern WalkerSettings g_walkerSettings;
 // NOTE: a debug switch of the NavPower system (system +8 -> +0x10 -> +0x20, byte 5) in the
@@ -753,6 +776,19 @@ struct WalkerBehavior : navpower::MoverBehaviour {
     // `start` carries the start position at +0x30.
     WalkerBehavior(const uint8_t* start, BehaviourAgent* agent);
     void SyncPosition() override;  // startPos_8 = the agent's probed position
+    // Debug drawing: the two circles the walker would turn on at its current speed (radius
+    // speed^2 / (3 x path acceleration)), either side of it.
+    void DrawTurningCircles();
+    // Vtable slot 27 (Mover::TurnToEnd): with a walk going on, faces `forward` (a space-local
+    // direction; null: the facing rule's direction towards the current goal), heading
+    // towards field_30 switches to path following and a turn in place ends (its final facing
+    // applied, the walker stops).
+    void SetTarget(void* forward) override;
+    // Vtable slot 17: while turning towards field_30 (state 1) or in place towards field_88
+    // (state 4), and with a moving frame, the turn still to do (degrees, seconds at the
+    // tune's turn speed) and the world direction it ends facing; false otherwise. `out` may
+    // be null (just the answer).
+    bool GetGoal(small3::GoalInfo* out) override;
 
     BehaviourAgent* agent_4;
     Vec3 startPos_8;
@@ -1140,6 +1176,8 @@ struct JumpingBehavior : small::Base00F2C668, navpower::MoverBehaviour {
     bool HasLanded() override { return phase_98 == 2; }
     bool HasLinkInfo() override { return waiting_9D != 0; }     // slot 25
     bool IsInCustomLink() override { return flag_9E != 0; }     // slot 29
+    // Slot 28: the client drives the link (waiting and custom-link flags together).
+    void SetCustomLinkMode(bool on) override;
 };
 // `start` is the start transform (rows = axes, row 3 = position).
 PuppetBehavior* NewPuppetBehavior(const small3::Mat44& start, BehaviourContext* context);
@@ -1385,20 +1423,6 @@ Vec3 ClosestPointOnAreaRef(const spaces::AreaRef& ref, const Vec3& worldPoint, C
 // orthogonal to it (y = forward x up).
 small3::QuatWxyz QuatFromForwardUp(const Vec3& forward, const Vec3& up);
 
-// Scheduler that can run the simulation step on another thread (system +0x40). Only the
-// slots SystemSimulate uses are declared; NOTE: their exact purposes are inferred.
-struct SimulationScheduler {
-    virtual void Slot0() {}
-    virtual void Slot1() {}
-    virtual void Slot2() {}
-    virtual void AfterSubmit() = 0;            // slot 3
-    virtual void Slot4() {}
-    virtual void Kick() = 0;                   // slot 5
-    virtual void Slot6() {}
-    virtual bool RunsAsync() = 0;              // slot 7
-    virtual void Submit(refs::TrackedHandleF2C458* step) = 0;  // slot 8
-};
-extern SimulationScheduler* g_simScheduler;
 // Public API: simulates `simTime` seconds, through the scheduler when it runs the
 // simulation asynchronously (the step is queued as a value handle), else directly.
 void SystemSimulate(float simTime);
@@ -1617,7 +1641,25 @@ struct NavigatorGoal : spaces::NavigatorObject {
     // Sets the second target (requested at +0x38) and returns with the resolved point
     // stored at +0x2C. NOTE: field names of the navigator body are not modelled.
     void SetTargetPos(const Vec3& pos, WeakTarget* object);
+    // Debug drawing, by the navigator module's feature flags and g_navigatorDebug: the
+    // agent cone, the goal boxes and goal line, the name, the next path corners (labelled),
+    // the replay id, the last collision-free wedges and the position trail.
+    void DebugDraw() const;
 };
+// Navigator debug settings (NavPower block 0x011AEC18). NOTE: written at runtime by code
+// not ported; the port's colours are placeholders and every switch starts off.
+struct NavigatorDebugSettings {
+    debugdraw::Colour goalColour_18{0, 1, 0, 1};       // goal box and goal line
+    debugdraw::Colour coneColour_88{0, 0.5f, 1, 1};    // agent cone
+    debugdraw::Colour targetColour_98{1, 0, 1, 1};     // resolved target box
+    bool drawWedges_E0 = false;
+    bool drawCorners_FC = false;
+    bool drawId_118 = false;
+};
+extern NavigatorDebugSettings g_navigatorDebug;
+// NOTE: further NavPower debug colours (0x011AEC60: path corner lines, 0x011AECA0: trail).
+extern debugdraw::Colour g_navigatorCornerColour;
+extern debugdraw::Colour g_navigatorTrailColour;
 // Public API (navigator SetPos): moves the navigator to the world position `worldPos`. An area
 // from another space is reported; the area is otherwise only checked, not used.
 void NavigatorSetPos(NavigatorGoal* navigator, const Vec3& worldPos, const spaces::AreaRef* area);

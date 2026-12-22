@@ -164,11 +164,18 @@ struct SpaceNavigators {
     // Vtable slot 5: rebalances the bodies' reach. NOTE: not virtual in the port.
     // @func 0x006CA328 SpaceNavigators::Update
     void Update(float dt) { broadphase_28->Update(dt); }
+    // Vtable slot 3: every navigator of the space updates its velocity for `dt` seconds.
+    // With the navigator module's constraint solver on (and dt non-zero) the bodies are
+    // first relaxed against each other. NOTE: that solver (0x006D3750, 3.5 KB) is not
+    // ported; the port skips it.
+    void UpdateVelocities(float dt);
 
     // Debug drawing of the space's bodies: radius and cushion circles of every body (when
     // the navigator module's draw-repulsors flag is set) and the broadphase boxes (when
     // debugdraw::g_drawBroadphaseBoxes is set).
     void DrawBodies() const;
+    // Vtable slot 4: DrawBodies, then every navigator's debug drawing.
+    void DebugDraw() const;
 };
 
 // Keeps the body of `side` within `maxDistance` of the side's position, pulling it in

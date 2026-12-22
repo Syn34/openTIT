@@ -175,7 +175,7 @@ int32_t CollectCompletedReads(StreamVoice* master) {
         StreamVoice* channel = master->channels_1DC8[ch];
         // The channel's buffer ring at +8, seen as claim ring, entry table and flag table.
         auto* ring = reinterpret_cast<small3::ClaimRing*>(&channel->channelTable_8);
-        auto* entries = reinterpret_cast<ms::StreamManager*>(&channel->channelTable_8);
+        auto* entries = &channel->manager_8;
         auto* flags = &channel->channelTable_8.flags;
         result = 0;
         for (int32_t slot = ring->FirstReadyFromRead(); slot >= 0 && result >= 0; slot = ring->NextReadyAfter(slot)) {
@@ -193,7 +193,7 @@ int32_t CollectCompletedReads(StreamVoice* master) {
                 continue;
             }
             // NOTE: the entry value holds the slot buffer address (32-bit in the original).
-            auto* data = reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(static_cast<uint32_t>(entries->GetEntryValue(slot))));
+            uint8_t* data = entries->EntryData(slot);
             if (player->dataType_14 == 1 && g_swapPcm16 && player->sampleBytes_13 == 2) {
                 const uint32_t samples = static_cast<uint32_t>(entries->EntryField04(slot)) / 2;
                 for (uint32_t i = 0; i < samples; ++i) std::swap(data[2 * i], data[2 * i + 1]);

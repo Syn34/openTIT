@@ -55,6 +55,34 @@ struct Header {
     bool IsCompressed() const;
 };
 
+// What the dearchiver derives from an archive header when it mounts the archive (FIOS
+// class with vtable 0x00F17820): where the TOC lies, how wide the block-size slots are and
+// whether the TOC is sorted by digest.
+class ArchiveLayout {
+public:
+    // `extended` holds the 64-bit TOC offset and size that follow the header of archives
+    // newer than version 2 (ignored for older ones, whose TOC directly follows the header).
+    ArchiveLayout(const Header& header, const uint8_t* extended);
+    virtual ~ArchiveLayout();
+
+    const Header& ArchiveHeader() const { return m_header; }
+    uint64_t TocOffset() const { return m_tocOffset; }
+    uint64_t TocSize() const { return m_tocSize; }
+    // Bytes of one block-size slot: enough for the block size (1..4).
+    int BlockSizeBytes() const { return m_blockSizeBytes; }
+    bool IsSorted() const { return m_sorted; }
+    // Sorts the loaded TOC `entries` by digest unless the archive says it already is.
+    void SortToc(uint8_t* entries);
+
+private:
+    Header m_header;
+    uint64_t m_tocOffset = 0;
+    uint64_t m_tocSize = 0;
+    uint8_t m_blockSizeBytes = 4;
+    bool m_sorted = false;
+};
+constexpr uint32_t kFlagTocSorted = 4;  // archive flag: TOC stored sorted by digest
+
 // One raw TOC entry: md5[16], u32 firstBlock, u40 size, u40 offset.
 struct TocEntryView {
     const uint8_t* bytes = nullptr;

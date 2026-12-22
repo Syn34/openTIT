@@ -52,4 +52,25 @@ void worldCastRay(const sly::physics::World& world, const WorldRayCastInput& inp
 void worldLinearCast(const sly::physics::World& world, const Collidable& collA, const LinearCastInput& input,
                      CdPointCollector& castCollector, CdPointCollector* startCollector = nullptr);
 
+// hkpBroadPhaseCastCollector: receives the broad-phase handles a linear cast's swept box
+// overlaps and runs the narrow-phase cast against each one the filter allows.
+struct TypedBroadPhaseHandle;
+struct LinearCastCollisionInput;
+class BroadPhaseCastCollector {
+public:
+    virtual ~BroadPhaseCastCollector() = default;
+    // One overlapped handle: casts the cast body against its collidable (unless it is the
+    // cast body itself, has no shape, or the filter rejects the pair) with the static
+    // cast function for the two shape types. Returns the collector's early-out distance,
+    // which lets the broad phase shorten the remaining sweep.
+    virtual float addBroadPhaseHandle(const TypedBroadPhaseHandle* handle, int castIndex);
+
+    const CollisionFilter* m_filter = nullptr;      // +0x08
+    CdPointCollector* m_castCollector = nullptr;    // +0x0C
+    CdPointCollector* m_startCollector = nullptr;   // +0x10
+    const Collidable* m_castCollidable = nullptr;   // +0x14
+    std::uint8_t m_castShapeType = 0;               // +0x18
+    const LinearCastCollisionInput* m_input = nullptr;   // +0x20 (embedded on the console)
+};
+
 } // namespace hk

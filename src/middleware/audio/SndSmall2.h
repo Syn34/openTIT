@@ -8,6 +8,8 @@
 #include <cstdint>
 
 namespace snd::hand { struct SoundInstance; }
+namespace snd::r13 { struct Stream; }
+namespace snd::midi { struct MidiClock; }
 
 namespace snd::small2 {
 
@@ -45,11 +47,9 @@ int32_t ApplyHeadsetMasterPreset(const void* data, uint32_t arg, const char* nam
 bool IsReadyAndNotBusy();     // byte 0x011D88F0 set and byte 0x011D88F1 clear
 void SetReadyFlags(bool ready, bool busy);
 
-struct Context1EE8 {
-    uint8_t sub_1EE8;  // embedded sub-object; only its address is used
-};
-void* GetContextSub1EE8();  // null when no context exists (0x00F8EBDC)
-void SetContext(Context1EE8* ctx);
+// The stream whose MIDI player Wait For Sync Event grains follow (0x00F8EBDC).
+midi::MidiClock* GetContextSub1EE8();  // its MIDI player, or null
+void SetContext(r13::Stream* stream);
 // Forgets the current context when it is `ctx` (a stream being released).
 void ClearContextIf(const void* ctx);
 

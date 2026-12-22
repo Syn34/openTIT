@@ -162,7 +162,8 @@ void DropWeakHandle(spaces::Trackable* const*& slot) {
 
 // @func 0x006AB3C8 Mover::~Mover
 // @func 0x006AB3C0 Mover::~Mover  (thunk: entered through the secondary base at +8)
-// TODO(0x006B0538 Mover::~Mover)  (deleting destructor)
+// @func 0x006B0538 Mover::~Mover  (deleting destructor; the complete destructor inlined)
+// @func 0x006B0530 Mover::~Mover  (deleting thunk: entered through the secondary base at +8)
 // Takes the mover out of the space: repulsor off, behaviour destroyed, followers list,
 // trail and helper freed, registry entry and held obstacle dropped, then every counted and
 // weak reference released before the agent part is torn down.
@@ -278,6 +279,93 @@ void Mover::Teleport(const small::Vec3& pos, const small3::QuatWxyz& rot, const 
     // Unless snapping is forced the ground probe keeps the teleported height.
     const bool keepHeight = !api::System().parts_8->Movers()->forceSnapToNavgraph_29;
     ResumeAfterLink(transform, area, velocity, false, keepHeight);
+}
+
+namespace {
+// The route state's path spec for a mover tune.
+replay::PathSpec TunePathSpec(const replay::MoverTune& tune) {
+    replay::PathSpec spec{};
+    spec.obstacleMode = tune.obstacleMode_48;
+    spec.obstacleBlockageFlags = tune.obstacleBlockageFlags_4C;
+    spec.areaUsageFlags = tune.areaUsageFlags_F8;
+    spec.linkUsageFlags = tune.linkUsageFlags_80;
+    spec.usePathSharingPenalty = tune.pathSharingPenalty_40 > 0.0f;
+    spec.pathSharingPenalty = tune.pathSharingPenalty_40;
+    spec.maxPathSharingPenalty = tune.maxPathSharingPenalty_44;
+    spec.maxSearchDist = 0;
+    return spec;
+}
+}  // namespace
+
+// @func 0x006AF3D8 Mover::SetTune
+void Mover::SetTune(const replay::MoverTune& tune) {
+    const uint32_t oldLayer = activeTune_2F0->planLayer_3C;
+    const bool hadAutoObstacle = activeTune_2F0->autoCreateObstacle_50;
+    tune_18 = tune;
+    tune::ValidateMoverTune(&tune_18);
+    const replay::MoverTune& t = *activeTune_2F0;
+
+    if (sap::Body* body = agent_138.repulsor_60) {
+        body->radius_28 = t.radius_8.radius;
+        body->outerCushion_2C = t.radius_8.outerCushion;
+        body->innerCushion_30 = t.radius_8.innerCushion;
+        body->bulk_34 = t.bulk_14;
+        body->type_38 = static_cast<uint32_t>(t.repulsorType_20);
+        // NOTE: same flag order as EnableRepulsor.
+        body->identityFlags_40 = t.repulsorBlockageFlags_78;
+        body->blockageFlags_44 = t.repulsorIdentityFlags_7C;
+    }
+
+    // A new plan layer: re-attach on the closest area of that layer (puppets stay put).
+    if (t.planLayer_3C != oldLayer && behaviours_2F4.mode_0 != kMoverModePuppet) {
+        const Vec3 pos = behaviours_2F4.active_18->Position();
+        const spatial::AreaFilter filter{t.obstacleMode_48, t.obstacleBlockageFlags_4C, t.areaUsageFlags_F8};
+        const area::Area* area =
+            spatial::FindClosestAreaInLayer(*space_10->PlanLayers(), pos, t.planLayer_3C, &filter);
+        if (area) {
+            small3::Mat44 transform;
+            behaviours_2F4.active_18->GetTransform(&transform);
+            ResumeAfterLink(transform, area, velocity_440, false, false);
+        } else {
+            async::ReportError("Mover switched to empty layer %u", t.planLayer_3C);
+            agent_138.point_10.Set(pos, nullptr);
+            agent_138.targets_64->SetFirst(pos, nullptr);
+            createdOffGraph_14 = true;
+        }
+        agent_138.targets_64->SetLayer(t.planLayer_3C);
+    }
+
+    if (!t.autoCreateObstacle_50 && hadAutoObstacle) ReleaseHeldObstacle();
+
+    if (t.probeForGround_A0) {
+        if (r23::GroundProbe* probe = agent_138.probe_14C) {
+            // NOTE: the original reads the interval from the caller's tune, not the copy.
+            reinterpret_cast<small2::TimedRecord*>(probe)->duration_4 = tune.probeInterval_A4;
+        } else {
+            auto* record = static_cast<small2::TimedRecord*>(r8::Memory().Allocate(0x30, r23::g_behaviourCategory));
+            record->Init(agent_138.tune_4->probeInterval_A4, agent_138.tune_4->CollisionUserData());
+            agent_138.probe_14C = reinterpret_cast<r23::GroundProbe*>(record);  // NOTE: TimedRecord = GroundProbe
+        }
+    } else if (r23::GroundProbe* probe = agent_138.probe_14C) {
+        probe->ReleaseItem();
+        r8::Memory().Free(probe);
+        agent_138.probe_14C = nullptr;
+    }
+
+    r23::TargetPair& route = *agent_138.targets_64;
+    route.SetPathSpec(TunePathSpec(t));
+    const auto& options = t.pathCreation_84;
+    const uint8_t flags[3] = {options.performInitialNavProbe, options.performAdditionalSmoothing,
+                              options.forceFirstPosOntoNavGraph};
+    route.SetFlags(flags);
+    route.SetLayer(t.planLayer_3C);
+}
+
+// @func 0x006A3E3C MoverSetTune
+void MoverSetTune(Mover* mover, const replay::MoverTune* tune) {
+    api::NavLock lock;
+    replay::LogMoverSetTune(mover->replayId_140, tune);
+    mover->SetTune(*tune);
 }
 
 // @func 0x006A3130 MoverTeleport
@@ -980,5 +1068,280 @@ void Mover::ConstructAgent(api::Space* space, const replay::MoverTune* tune, uin
     }
 }
 
+
+}  // namespace navpower
+
+namespace navpower {
+
+namespace {
+// Walks to the goto goal `goal` (kind 1) again, `restart`ing the walk when asked, and records
+// it as the current goto goal (translation unfrozen).
+void ResumeGotoGoal(Mover& mover, const MoverGoal& goal, bool restart) {
+    const r8::RangeSettings range = goal.range_1C;
+    mover.MoveToGoal(goal.direction_4, range, restart);
+    mover.lastPos_32C = goal.direction_4;
+    mover.range_36C = range;
+    mover.flags_388 = (mover.flags_388 | Mover::kFlagHasGotoGoal) & ~Mover::kFlagTranslationFrozen;
+}
+// Re-issues the stop of `goal` (kind 2): the walker stops, a move-in-direction mover defers
+// where it stands; following ends either way.
+void ResumeStop(Mover& mover, const MoverGoal& goal) {
+    replay::StopSpec request{};
+    request.stopImmediately = goal.stop_3B.a;
+    request.stopRequested = goal.stop_3B.b;
+    if (mover.EnsureOnGraph()) {
+        r23::BehaviourSlots& slots = mover.behaviours_2F4;
+        if (slots.mode_0 == r23::BehaviourSlots::kWalker)
+            slots.walker_4->Stop(request);
+        else if (slots.mode_0 == r23::BehaviourSlots::kMoveInDirection)
+            slots.SetMode(r23::BehaviourSlots::kDeferring, CurrentTransform(mover.agent_138), mover.CurrentArea(),
+                          &mover.agent_138);
+    }
+    mover.StopFollowing();
+}
+}  // namespace
+
+// @func 0x006AE2B4 Mover::LeavePuppetMode
+void Mover::LeavePuppetMode() {
+    const replay::MoverTune& tune = *activeTune_2F0;
+    small3::Mat44 transform;
+    behaviours_2F4.active_18->GetTransform(&transform);
+    const uint32_t blockage = tune.exitPuppetInObstacles_98 ? 0u : tune.obstacleBlockageFlags_4C;
+    const spatial::AreaFilter filter{tune.obstacleMode_48, blockage, tune.areaUsageFlags_F8};
+    const Vec3 pos{transform.m[3][0], transform.m[3][1], transform.m[3][2]};
+    if (const area::Area* area =
+            spatial::FindClosestAreaInLayer(*space_10->PlanLayers(), pos, tune.planLayer_3C, &filter)) {
+        const Vec3 snapped = spatial::ClosestPointOnArea(*area, pos, nullptr);
+        transform.m[3][0] = snapped.x;
+        transform.m[3][1] = snapped.y;
+        transform.m[3][2] = snapped.z;
+        ResumeAfterLink(transform, area, velocity_440, tune.exitPuppetInObstacles_98, false);
+        EnsureOnGraph();
+    }
+    small3::Mat44 resume;
+    behaviours_2F4.active_18->GetTransform(&resume);
+    behaviours_2F4.SetMode(r23::BehaviourSlots::kDeferring, resume, CurrentArea(), &agent_138);
+
+    if (sap::Body* body = agent_138.repulsor_60) {
+        body->bulk_34 = activeTune_2F0->bulk_14;
+        r23::WeakProxy* old = body->area_50;
+        body->area_50 = point_area_target(agent_138.point_10)
+                            ? r23::AcquireWeakProxy(agent_138.point_10.area_10->target_0)
+                            : nullptr;
+        if (old) r23::ReleaseWeakProxy(old);
+    }
+}
+
+// @func 0x006AE5F8 Mover::SetPuppetMode
+void Mover::SetPuppetMode(bool enable) {
+    if (enable) {
+        arrivalPending_38C = false;
+        if (behaviours_2F4.mode_0 == kMoverModePuppet) return;
+        small3::Mat44 transform;
+        behaviours_2F4.active_18->GetTransform(&transform);
+        // Remember what to go back to; a walk or jump that was being stopped is not resumed.
+        field_40C = static_cast<uint32_t>(behaviours_2F4.mode_0);
+        if ((behaviours_2F4.mode_0 == r23::BehaviourSlots::kWalker ||
+             behaviours_2F4.mode_0 == r23::BehaviourSlots::kJumping) &&
+            goal_3BC.kind_0 == MoverGoal::kStop)
+            field_40C = 0;
+        createdOffGraph_14 = false;
+        behaviours_2F4.SetMode(r23::BehaviourSlots::kPuppet, transform, nullptr, &agent_138);
+        ReleasePath();
+        if (sap::Body* body = agent_138.repulsor_60) {
+            body->bulk_34 = g_moverCreation.huge;
+            if (body->area_50) r23::ReleaseWeakProxy(body->area_50);
+            body->area_50 = nullptr;
+        }
+        flags_388 &= ~kFlagTurningToLink;
+        goalPendingInPuppet_409 = false;
+        return;
+    }
+
+    if (behaviours_2F4.mode_0 != kMoverModePuppet) return;
+    LeavePuppetMode();
+    if (goalPendingInPuppet_409) {
+        // A goal given while in puppet mode.
+        switch (goal_3BC.kind_0) {
+        case 1:
+            ResumeGotoGoal(*this, goal_3BC, true);
+            StopFollowing();
+            break;
+        case MoverGoal::kStop: ResumeStop(*this, goal_3BC); break;
+        case MoverGoal::kMoveInDirection:
+            ApplyMoveInDirectionGoal();
+            StopFollowing();
+            break;
+        case MoverGoal::kTarget: StartFollowing(goal_3BC); break;
+        default: break;
+        }
+    } else {
+        // Carry on with what the mover did before puppet mode.
+        switch (field_40C) {
+        case r23::BehaviourSlots::kWalker:
+        case r23::BehaviourSlots::kJumping:
+            if (goal_3BC.kind_0 == MoverGoal::kTarget)
+                StartFollowing(goal_3BC);
+            else
+                ResumeGotoGoal(*this, goal_3BC, true);
+            break;
+        case r23::BehaviourSlots::kMoveInDirection: ApplyMoveInDirectionGoal(); break;
+        default: break;
+        }
+    }
+    goalPendingInPuppet_409 = false;
+}
+
+// @func 0x006ADEDC Mover::SetCustomLinkMode
+bool Mover::SetCustomLinkMode(bool enable) {
+    r23::BehaviourSlots& slots = behaviours_2F4;
+    if (!enable) {
+        if (slots.mode_0 != r23::BehaviourSlots::kJumping || !slots.jumping_C->IsInCustomLink()) return true;
+        if (!goalPendingInCustomLink_408) {
+            FinishCustomLink();
+        } else {
+            switch (goal_3BC.kind_0) {
+            case 1: FinishCustomLink(); break;
+            case MoverGoal::kStop: LeaveCustomLink(); break;
+            case MoverGoal::kMoveInDirection: LeaveCustomLinkMovingInDirection(); break;
+            default: break;
+            }
+        }
+        goalPendingInCustomLink_408 = false;
+        return true;
+    }
+
+    arrivalPending_38C = false;
+    if (slots.mode_0 == r23::BehaviourSlots::kJumping && slots.jumping_C->IsInCustomLink()) return true;
+    const auto* link = linkRef_318 ? static_cast<const r23::LinkHalf*>(static_cast<const void*>(linkRef_318->object_0))
+                                   : nullptr;
+    // A walker that has no link to go for restarts its walk to the goto goal first.
+    if (slots.mode_0 == r23::BehaviourSlots::kWalker && !link) MoveToGoal(lastPos_32C, range_36C, true);
+
+    float reach = 0.0f;
+    float distanceSq = g_moverCreation.huge;
+    if (link) {
+        reach = link->type_30->approachRange_38;
+        const Vec3 entry = small3::ClosestPointOnSegment(link->entry_8, slots.active_18->Position());
+        const Vec3 pos = slots.active_18->Position();
+        const Vec3 d{entry.x - pos.x, entry.y - pos.y, entry.z - pos.z};
+        distanceSq = d.x * d.x + d.y * d.y + d.z * d.z;
+    }
+
+    if (slots.mode_0 == r23::BehaviourSlots::kWalker) {
+        if (!link || !(reach * reach > distanceSq)) {
+            async::ReportError("EnableCustomLinkMode(true) ignored (too far from link)\n");
+            return false;
+        }
+        const auto* holder = reinterpret_cast<r18::LimitedHolder* const*>(&linkRef_318);
+        if (r18::IsLimitReached(&holder)) return false;
+        StartCustomLinkJump(true);
+    } else if (slots.mode_0 != r23::BehaviourSlots::kJumping) {
+        async::ReportError("EnableCustomLinkMode(true) ignored (called while not walking)\n");
+        return false;
+    }
+    slots.jumping_C->SetCustomLinkMode(true);
+    goalPendingInCustomLink_408 = false;
+    return true;
+}
+
+// @func 0x006A45B0 MoverEnableCustomLinkMode
+bool MoverEnableCustomLinkMode(Mover* mover, bool enable) {
+    api::NavLock lock;
+    replay::LogMoverEnableCustomLinkMode(mover->replayId_140, enable);
+    return mover->SetCustomLinkMode(enable);
+}
+
+// @func 0x006A48C4 MoverEnablePuppetMode
+void MoverEnablePuppetMode(Mover* mover, bool enable) {
+    api::NavLock lock;
+    replay::LogMoverEnablePuppetMode(mover->replayId_140, enable);
+    mover->SetPuppetMode(enable);
+}
+
+// @func 0x006AEC74 Mover::RestoreGoalState
+// NOTE: the move-in-direction case resumes goal_3BC (not the saved goal), as the original.
+void Mover::RestoreGoalState(const MoverGoalState& state) {
+    const MoverGoal& goal = state.goal_0;
+    switch (goal.kind_0) {
+    case 1: {
+        bool restart = goal.field_14;
+        if (flags_388 & kFlagHasGotoGoal) {
+            const r8::RangeSettings& range = goal.range_1C;
+            if (behaviours_2F4.mode_0 == r23::BehaviourSlots::kWalker)
+                restart = restart || range.range_0 != range_36C.range_0 ||
+                          range.arriveRadius_4 != range_36C.arriveRadius_4 || range.enabled_8 != range_36C.enabled_8 ||
+                          range.flag_9 != range_36C.flag_9 || range.checkFacing_A != range_36C.checkFacing_A;
+            else
+                restart = restart || range.range_0 < range_36C.range_0 || range.arriveRadius_4 < range_36C.arriveRadius_4;
+        }
+        ResumeGotoGoal(*this, goal, restart);
+        StopFollowing();
+        break;
+    }
+    case MoverGoal::kStop: ResumeStop(*this, goal); break;
+    case MoverGoal::kMoveInDirection:
+        ApplyMoveInDirectionGoal();
+        StopFollowing();
+        break;
+    default: break;
+    }
+
+    // Facing: stored first, so only the target-position and direction requests are re-sent.
+    agent_138.facing_6C = state.facing_4C;
+    agent_138.facingPoint_70 = state.facingPoint_50;
+    switch (state.facing_4C) {
+    case kFaceDirectionOfTravel: ApplyOrientInDirectionOfTravel(); break;
+    case kFaceStrictlyDirectionOfTravel: ApplyOrientStrictlyInDirectionOfTravel(); break;
+    case 2: ApplyOrientTowardsTargetPos(state.facingPoint_50); break;
+    case 3: ApplyOrientInDirection(state.facingPoint_50); break;
+    default: break;
+    }
+
+    if (state.frozen_5C) flags_388 |= kFlagFrozen;
+    if (state.translationFrozen_5D) flags_388 |= kFlagTranslationFrozen;
+    if (state.inPuppetMode_5E) SetPuppetMode(true);
+}
+
+// @func 0x006A5924 MoverTeleportToSpace
+void MoverTeleportToSpace(Mover* mover, const small3::SharedRef& space, const small::Vec3& pos,
+                          const replay::Rotation& rot, const small::Vec3& vel, const spaces::AreaRef* area) {
+    api::NavLock lock;
+    replay::LogMoverTeleportToSpace(mover->replayId_140, reinterpret_cast<replay::SpaceHandle>(&space), &pos, &rot,
+                                    &vel, reinterpret_cast<const area::AreaHandle*>(area));
+    auto* target = const_cast<api::Space*>(spaces::SpaceOf(space));
+    if (!target) return;
+
+    // Keep what the mover is and does, then rebuild it in place in the new space.
+    const replay::MoverTune tune = *mover->activeTune_2F0;
+    const uint32_t flockId = mover->agent_138.flockId_68;
+    const uint32_t replayId = mover->replayId_140;
+    MoverGoalState saved;
+    mover->SaveGoalState(&saved);
+    mover->~Mover();
+
+    const small::Vec3 localPos = small3::TransformPoint(target->transform_7C, pos);
+    // NOTE: the rotation's four words are taken in order as (w, x, y, z), as the original does.
+    small3::QuatWxyz q{rot.x, rot.y, rot.z, rot.w};
+    small3::QuatNormalize(q);
+    const small3::QuatWxyz localRot = small3::QuatMultiply(target->rotation_28, q);
+    new (mover) Mover(target, localPos, localRot, tune, flockId, replayId);
+
+    const bool areaLive = area && area->proxy && area->proxy->target;
+    if (vel.x != 0.0f || vel.y != 0.0f || vel.z != 0.0f || areaLive) {
+        const area::Area* onArea = nullptr;
+        if (areaLive) {
+            if (area->space != reinterpret_cast<const area::Space*>(target))
+                async::ReportError(
+                    "TeleportToSpace called with AreaHandle from a different space.  Ignoring area.");
+            else
+                onArea = static_cast<const area::Area*>(area->proxy->target);
+        }
+        const small::Vec3 localVel = small3::TransformByRows(target->Rotation(), vel);
+        mover->Teleport(localPos, localRot, localVel, onArea);
+    }
+    mover->RestoreGoalState(saved);
+    saved.goal_0.DropTarget();
+}
 
 }  // namespace navpower

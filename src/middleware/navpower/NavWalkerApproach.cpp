@@ -214,6 +214,21 @@ namespace navpower::r23 {
 WalkerSettings g_walkerSettings{-FLT_MAX, FLT_MAX, {0, 1, 0, 1}, {1, 1, 0, 1}, {0, 0, 1}, 0};
 bool g_drawFlockingLines = false;
 
+// @func 0x00690528 WalkerBehavior::DrawTurningCircles
+void WalkerBehavior::DrawTurningCircles() {
+    const float speed = std::sqrt(velocity_14.x * velocity_14.x + velocity_14.y * velocity_14.y +
+                                  velocity_14.z * velocity_14.z);
+    const float radius = speed * speed / (agent_4->tune_4->pathAcc_2C * 3.0f);
+    small3::Mat44 left, right;
+    GetTransform(&left);
+    right = left;
+    small3::TranslateLocal(left, Vec3{0, radius, 0});
+    small3::TranslateLocal(right, Vec3{0, -radius, 0});
+    const small3::Mat44& frame = agent_4->space_0->toWorld_3C;
+    debugdraw::DrawCircle(frame, left, radius, g_walkerSettings.turnCircleColour_94);
+    debugdraw::DrawCircle(frame, right, radius, g_walkerSettings.turnCircleColour_94);
+}
+
 // @func 0x006961B8 WalkerBehavior::ShouldDropApproach
 bool WalkerBehavior::ShouldDropApproach(const Vec3& corner, const Vec3& waypoint, bool lenient) const {
     const BehaviourAgent& agent = *agent_4;
