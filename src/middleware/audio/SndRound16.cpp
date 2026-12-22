@@ -94,6 +94,10 @@ uint64_t ConsumeModuleState(std::atomic<uint64_t>* word, bool keepArmed, bool ke
     }
 }
 
+static_assert(offsetof(PoolVoice, links_20) == offsetof(mod::ModuleHost, links_20) &&
+                  sizeof(PoolVoice) >= sizeof(mod::ModuleHost),
+              "a pool voice is used as a module host");
+
 // @func 0x00710D44 InitModuleHost
 int32_t InitModuleHost(PoolVoice* host, mod::ModuleVoice* voice, uint8_t* params, uint8_t* states,
                        uint32_t linkId, void* inputBus, void* extra, uint32_t extraBytes, uint32_t index) {
@@ -102,8 +106,8 @@ int32_t InitModuleHost(PoolVoice* host, mod::ModuleVoice* voice, uint8_t* params
     host->faults_14 = reinterpret_cast<VoiceFaultStatus*>(states);
     host->field_1C = 0;
     const mod::ModuleLayout* layout = voice->layout_18;
-    host->inputBus_20 = static_cast<float*>(inputBus);
-    host->extra_24 = extra;
+    host->inputBus = static_cast<float*>(inputBus);
+    host->extra = extra;
     host->extraBytes = extra ? extraBytes : 0;
     auto* stateHeader = reinterpret_cast<StateBlockHeader*>(states);
     stateHeader->self_8 = stateHeader;
@@ -126,7 +130,8 @@ uint32_t ComputeVoicePoolSize(const mod::ModuleLayout* layout, uint32_t count, u
     const uint32_t paramsBytes = (layout->paramOffsets_28[31] + prefix + 0x97) & ~0x7Fu;
     const uint32_t statesBytes = (layout->stateOffsets_A8[31] + prefix + 0xA7) & ~0x7Fu;
     const uint32_t perVoice = paramsBytes + statesBytes + extraPerVoice + slots * 4 * wordsPerSlot;
-    const uint32_t total = align(small::BitmapAllocSize(count) + 0xA8) + align(count) + perVoice * count + count * 48;
+    const uint32_t total = align(small::BitmapAllocSize(count) + 0xA8) + align(count) + perVoice * count +
+                           count * uint32_t(sizeof(PoolVoice));  // 48 bytes each on the PS3
     return align(total);
 }
 

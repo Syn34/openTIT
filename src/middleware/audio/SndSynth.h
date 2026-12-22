@@ -7,10 +7,12 @@
 #include "middleware/audio/SndParams.h"
 #include "middleware/audio/SndRound8.h"
 
+namespace snd::valloc { struct SynthVoiceContext; }
+
 namespace snd::synth {
 
 // True once the voice behind `ctx` has stopped (or has faded below 0.2 after key-off).
-bool IsVoiceContextFinished(r8::VoiceContext* ctx);
+bool IsVoiceContextFinished(valloc::SynthVoiceContext* ctx);
 // Maps a bank data type (0..4, or the 0x8000000x aliases) to the synth voice type; -1 if unknown.
 int32_t GetVoiceType(int32_t dataType);
 

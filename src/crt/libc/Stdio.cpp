@@ -599,20 +599,21 @@ int ExactDecimalDigits(double value, std::string& digits)
     return int(text.size()) - 1 - pointShift;
 }
 
-// Rounds the digit string to `keep` digits (round half to even on exact
-// ties, like the console's default rounding mode). A carry out of the first
-// digit bumps the exponent.
+// Rounds the digit string to `keep` digits, but never to more than 17: later places
+// show as zeros. The first dropped digit alone decides (5 rounds up). A carry out of
+// the first digit bumps the exponent.
 void RoundDigits(std::string& digits, int& exponent, int keep)
 {
     if (keep < 0) {
         digits.clear();
         return;
     }
+    constexpr int kMaxSignificantDigits = 17;
+    keep = std::min(keep, kMaxSignificantDigits);
     if ((size_t)keep >= digits.size())
         return;
     const char next = digits[(size_t)keep];
-    const bool tail = digits.find_first_not_of('0', (size_t)keep + 1) != std::string::npos;
-    bool up = next > '5' || (next == '5' && (tail || (keep > 0 && (digits[(size_t)keep - 1] - '0') % 2 == 1)));
+    const bool up = next >= '5';
     digits.resize((size_t)keep);
     if (!up)
         return;

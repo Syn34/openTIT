@@ -6,26 +6,41 @@
 #include <cstdint>
 
 namespace snd::hand { struct SoundInstance; }
+namespace snd::valloc { struct SynthVoiceContext; }
 
 namespace snd::voice {
 
-// Per-voice allocation record (0x68 bytes on PS3).
+// Voice slot: one allocated synth voice (0x68 bytes on PS3).
 struct VoiceAlloc {
-    uint8_t pad_0[8];
+    VoiceAlloc* next_0;      // active-voice list link
+    int32_t index_4;         // own index in the table
     int8_t priority_8;       // requested priority
     int8_t livePriority_9;   // priority lowered as the voice gets quieter
-    int8_t group_A;
-    int8_t pad_B;
-    float velocity_C;        // 0..1
+    int8_t group_A;          // playing group, -1/out of range = none
+    int8_t dataType_B;       // 0..4
+    float stealWeight_C;     // how much a quiet voice loses priority (0..1)
     int32_t inUse_10;
-    uint8_t pad_14[0x28 - 0x14];
+    uint32_t startTick_14;   // tick the voice was started
+    int32_t field_18;
+    int32_t field_1C;
+    uint32_t bendUpRange_20;    // pitch bend range up / down (1/128 semitones)
+    uint32_t bendDownRange_24;
     hand::SoundInstance* owner_28;
-    uint8_t pad_2C[4];
-    float volume_30;         // 0..1
-    uint8_t pad_34[0x60 - 0x34];
-    void* context_60;        // the voice's synth context (valloc::SynthVoiceContext)
-    uint8_t pad_64[4];
+    void (*callback_2C)(void* voiceSlot, hand::SoundInstance* owner, int32_t event);
+    float volume_30;         // 0..1, set from the play request
+    float mixVolume_34;      // last effective volume sent to the mixer
+    int32_t pan_38;          // degrees, or a speaker code (bit 31 set)
+    int32_t panFlags_3C;     // resolved pan sent to the mixer (ResolveVoicePan)
+    int32_t width_40;        // pan spread (degrees)
+    int32_t panParam_44;
+    float pitch_48;          // base pitch ratio
+    float pitchRatio_4C;     // last pitch sent to the sampler
+    float gain_50[3];        // reset to 1.0
+    void* bank_5C;           // bank of the tone that started the voice
+    valloc::SynthVoiceContext* context_60;
+    const uint8_t* grain_64; // the tone grain
 };
+static_assert(sizeof(void*) != 4 || sizeof(VoiceAlloc) == 0x68, "PS3 layout");
 extern VoiceAlloc* g_voiceAllocs;      // 0x00F8E880
 extern uint32_t& g_voiceCount;         // 0x011D86A4 (same variable as small2::g_voiceBitCount)
 extern uint32_t g_resumeVoiceMask[8];  // 0x011D8520: voices to unpause next tick

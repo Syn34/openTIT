@@ -4,6 +4,10 @@
 #include <algorithm>
 #include <cmath>
 
+#include "middleware/havok/hkConstraintDataLayouts.h"
+#include "middleware/havok/hkConstraintJacobians.h"
+#include "middleware/havok/hkConstraintMotors.h"
+
 namespace sly {
 namespace physics {
 
@@ -63,6 +67,19 @@ float InverseInertia(const Body* body)
 void AddAngularVelocity(Body* body, const ape::Vec3& delta)
 {
     body->SetAngularVelocity(AddScaled(body->AngularVelocity(), delta, 1.0f));
+}
+
+hk::Vector4 ToHk(const ape::Vec3& v) { return {v.x, v.y, v.z, 0.0f}; }
+
+// The rows of a constraint of the given strength (hkpMalleableConstraintData).
+void AddSoftenedRows(const hk::constraint::ConstraintDataBase& data, float strength,
+                     const hk::solver::SchemaBuildInfo& info, void* runtime, hk::solver::SchemaStream& stream)
+{
+    if (strength <= 0.0f)
+        return;
+    hk::solver::SchemaBuildInfo softened = info;
+    softened.virtMassFactor *= strength;
+    hk::solver::buildConstraintJacobian({nullptr, &data}, nullptr, softened, runtime, stream);
 }
 
 } // namespace
@@ -151,6 +168,13 @@ void BallSocketConstraint::Solve(float dt)
         m.translation = AddScaled(m.translation, gap, -share * wb);
         b->SetTransform(m);
     }
+}
+
+void BallSocketConstraint::AddRows(const hk::solver::SchemaBuildInfo& info, hk::solver::SchemaStream& stream)
+{
+    hk::constraint::BallAndSocketData data;
+    data.setInBodySpace(ToHk(m_pivots[0]), ToHk(m_pivots[1]));
+    AddSoftenedRows(data, Strength(), info, SolverRuntime(), stream);
 }
 
 float MomentOfInertiaAbout(const Body* body, const ape::Vec3& worldAxis)
@@ -289,6 +313,24 @@ void LimitedHingeConstraint::Solve(float dt)
         AddAngularVelocity(a, Scaled(correction, ia));
     if (ib > 0.0f)
         AddAngularVelocity(b, Scaled(correction, -ib));
+}
+
+void LimitedHingeConstraint::AddRows(const hk::solver::SchemaBuildInfo& info, hk::solver::SchemaStream& stream)
+{
+    hk::constraint::LimitedHingeData data;
+    data.setInBodySpace(ToHk(m_pivots[0]), ToHk(m_pivots[1]), ToHk(m_axes[0]), ToHk(m_axes[1]), ToHk(m_refs[0]),
+                        ToHk(m_refs[1]));
+    auto& atoms = data.m_atoms;
+    // An angle never goes past half a turn, so wider limits are none.
+    constexpr float kHalfTurn = 3.14159265f;
+    atoms.angLimit.isEnabled = m_minAngle > -kHalfTurn || m_maxAngle < kHalfTurn;
+    atoms.angLimit.minAngle = m_minAngle;
+    atoms.angLimit.maxAngle = m_maxAngle;
+    hk::SpringDamperConstraintMotor motor(m_motor.stiffness, m_motor.damping, m_motor.maxForce);
+    atoms.angMotor.isEnabled = MotorActive();
+    atoms.angMotor.motor = &motor;
+    AddSoftenedRows(data, Strength(), info, SolverRuntime(), stream);
+    atoms.angMotor.motor = nullptr;   // not the data's to release
 }
 
 BallSocketConstraint* CreateBallSocketLink(Body* a, const ape::Vec3& pivotInA, Body* b, const ape::Vec3& pivotInB,

@@ -1,4 +1,5 @@
 #include "middleware/audio/SndRound8.h"
+#include "middleware/audio/SndValloc.h"
 
 #include "middleware/audio/SndGlobals.h"
 #include "middleware/audio/SndLog.h"
@@ -65,23 +66,23 @@ bool IsBankLoaded(const SoundBank* bank) {
 }
 
 // @func 0x006F22FC SynthPauseVoice
-void SynthPauseVoice(VoiceContext* ctx) {
+void SynthPauseVoice(valloc::SynthVoiceContext* ctx) {
     if (!ctx) {
         ErrorPrintf("snd_SynthPauseVoice(): %s(%d) : Invalid voice context.\n",
                     "src\\common\\boomrang\\snd_synth_interface.cpp", 0xDAC);
         return;
     }
-    ctx->voice_6C.flags->RaiseFlag3();
+    small::FlagOwner{reinterpret_cast<small::AtomicFlags64*>(ctx->primary_6C->control_10)}.RaiseFlag3();
 }
 
 // @func 0x006F2358 SynthUnpauseVoice
-void SynthUnpauseVoice(VoiceContext* ctx) {
+void SynthUnpauseVoice(valloc::SynthVoiceContext* ctx) {
     if (!ctx) {
         ErrorPrintf("snd_SynthUnpauseVoice(): %s(%d) : Invalid voice context.\n",
                     "src\\common\\boomrang\\snd_synth_interface.cpp", 0xDC5);
         return;
     }
-    ctx->voice_6C.ack->Acknowledge();
+    small2::AtomicFlags10{reinterpret_cast<std::atomic<uint64_t>*>(ctx->primary_6C->control_10)}.Acknowledge();
 }
 
 // @func 0x00700EE8 StreamReader::IsIdle

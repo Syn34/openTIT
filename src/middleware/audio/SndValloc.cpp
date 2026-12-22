@@ -55,41 +55,10 @@ using hand::SoundInstance;
 constexpr int32_t kVoiceReleased = 2;
 constexpr int32_t kVoiceKeyedOff = 3;
 
-// Full voice slot (0x68 bytes on PS3).
-struct VoiceSlot;
+using VoiceSlot = voice::VoiceAlloc;
 using VoiceCallback = VoiceEventCallback;
-struct VoiceSlot {
-    VoiceSlot* next_0;       // active-voice list link
-    int32_t index_4;         // own index in the table
-    int8_t field_8;          // NOTE: priority (set from the play request)
-    int8_t field_9;
-    int8_t group_A;          // playing group, -1/out of range = none
-    int8_t dataType_B;       // 0..4
-    float volume_C;
-    int32_t inUse_10;
-    uint32_t startTick_14;   // tick the voice was started
-    int32_t field_18;
-    int32_t field_1C;
-    uint32_t bendUpRange_20;    // pitch bend range up / down (1/128 semitones)
-    uint32_t bendDownRange_24;
-    SoundInstance* owner_28;
-    VoiceCallback callback_2C;
-    float pitchBase_30;      // NOTE: set from the play request (+0x1E0)
-    float mixVolume_34;      // last effective volume sent to the mixer
-    int32_t pan_38;          // degrees, or a speaker code (bit 31 set)
-    int32_t panFlags_3C;     // resolved pan sent to the mixer (ResolveVoicePan)
-    int32_t width_40;        // pan spread (degrees)
-    int32_t panParam_44;
-    float pitch_48;          // base pitch ratio
-    float pitchRatio_4C;     // last pitch sent to the sampler
-    float gain_50[3];        // reset to 1.0
-    void* bank_5C;           // bank of the tone that started the voice
-    SynthVoiceContext* context_60;
-    const uint8_t* grain_64; // the tone grain
-};
-static_assert(sizeof(void*) != 4 || sizeof(VoiceSlot) == 0x68, "PS3 layout");
 
-VoiceSlot* Slots() { return reinterpret_cast<VoiceSlot*>(voice::g_voiceAllocs); }
+VoiceSlot* Slots() { return voice::g_voiceAllocs; }
 
 VoiceSlot* g_activeVoices = nullptr;       // 0x00F8E884
 int32_t g_freeVoicesByType[5] = {};        // 0x011D86BC
@@ -192,6 +161,12 @@ void HwVoiceRequestStop(HwVoice* voice, bool immediate) {
             next = old | kKeyOff;
         }
     } while (!control->state_0.compare_exchange_weak(old, next));
+}
+
+bool HwVoiceFinished(const HwVoice* voice) {
+    const bool playing = voice->play_14->flags_0.load(std::memory_order_acquire) & 1;
+    if (voice->play_14->generation_24 == voice->control_10->generation_10) return !playing;
+    return !playing && voice->control_10->level_C >= 0.2f;
 }
 
 bool HwVoiceIsSounding(const HwVoice* voice) {
@@ -627,7 +602,7 @@ void ResetVoice(int32_t v) {
     if (!ValidVoice(v)) Report("%s(%d) : Invalid parameter.\n", 0xB1);
     VoiceSlot& slot = Slots()[v];
     slot = VoiceSlot{};
-    slot.field_8 = slot.field_9 = slot.dataType_B = -1;
+    slot.priority_8 = slot.livePriority_9 = slot.dataType_B = -1;
     slot.field_1C = -1;
     slot.gain_50[0] = slot.gain_50[1] = slot.gain_50[2] = 1.0f;
 
@@ -998,7 +973,6 @@ int8_t EffectivePriority(int8_t priority, float weight, float level, const Sound
 // type when its context must be reused. The stolen voice's owner hears "stolen". The new
 // voice records the request and gets its data through SynthSetVoiceData. Returns the voice
 // index or -1.
-// NOTE: the slot fields set from `weight` / `level` are named volume_C / pitchBase_30.
 int32_t AllocateVoice(const VoiceRequest& req) {
     if (req.group < 0 || req.group >= 31 || req.priority < 0) {
         Report("%s(%d) : Invalid parameter.\n", 0x297);
@@ -1037,11 +1011,11 @@ int32_t AllocateVoice(const VoiceRequest& req) {
             if (!req.owner || slot.owner_28 == req.owner || (slot.field_18 & kVoiceUnstealable)) continue;
             if (!ctx && slot.dataType_B != type) continue;  // its context will be reused
             if (victim < 0) {
-                if (slot.field_9 <= priority) victim = v;
+                if (slot.livePriority_9 <= priority) victim = v;
                 continue;
             }
             const VoiceSlot& best = Slots()[victim];
-            if (slot.field_9 < best.field_9 || (slot.field_9 == best.field_9 && slot.startTick_14 < best.startTick_14))
+            if (slot.livePriority_9 < best.livePriority_9 || (slot.livePriority_9 == best.livePriority_9 && slot.startTick_14 < best.startTick_14))
                 victim = v;
         }
         if (victim < 0) {
@@ -1071,9 +1045,9 @@ int32_t AllocateVoice(const VoiceRequest& req) {
     VoiceSlot& slot = Slots()[voice];
     slot.inUse_10 = 2;  // allocated, not started
     slot.startTick_14 = GetTick();
-    slot.field_8 = req.priority;
-    slot.field_9 = priority;
-    slot.volume_C = req.weight;
+    slot.priority_8 = req.priority;
+    slot.livePriority_9 = priority;
+    slot.stealWeight_C = req.weight;
     slot.group_A = static_cast<int8_t>(req.group);
     slot.owner_28 = req.owner;
     slot.callback_2C = req.callback;
@@ -1081,7 +1055,7 @@ int32_t AllocateVoice(const VoiceRequest& req) {
     const uint32_t groupFlags = voice::g_groupFlags[req.group];
     slot.field_18 = static_cast<int32_t>(req.flags | ((groupFlags & 1) ? 0x20 : 0) | ((groupFlags & 4) ? 0x40 : 0));
     slot.field_1C = req.outputDest == -2 ? voice::GroupParam(req.group) : req.outputDest;
-    slot.pitchBase_30 = req.level;
+    slot.volume_30 = req.level;
     slot.pan_38 = req.pan;
     slot.width_40 = req.width;
     slot.gain_50[0] = slot.gain_50[1] = slot.gain_50[2] = 1.0f;
@@ -1168,10 +1142,10 @@ void ApplyStreamPlayParams(SoundInstance* handlerInstance, const StreamPlayParam
     for (int32_t v = hand::FindNextOwnedVoice(handlerInstance, 0); v >= 0;
          v = hand::FindNextOwnedVoice(handlerInstance, v + 1)) {
         VoiceSlot& slot = Slots()[v];
-        slot.pitchBase_30 = params.pitch_1E0;
+        slot.volume_30 = params.pitch_1E0;
         slot.pan_38 = params.pan_1E4;
-        slot.field_8 = params.priority_2D;
-        slot.volume_C = params.volume_30;
+        slot.priority_8 = params.priority_2D;
+        slot.stealWeight_C = params.volume_30;
         if (const StreamSoundRecord* sound = params.sound_1F4) {
             slot.gain_50[0] = (sound->flags_E & 0x4000) ? sound->level_24 : 1.0f;
             slot.gain_50[1] = (sound->flags_E & 0x8000) ? sound->level_28 : 1.0f;
@@ -1933,8 +1907,6 @@ void FlushVoiceRequests() {
             Report("%s(%d) : Invalid parameter.\n", 0xAE6);
         }
     }
-    // NOTE: the synth contexts double as the r8 pause/unpause view.
-    auto pauseView = [](SynthVoiceContext* ctx) { return reinterpret_cast<r8::VoiceContext*>(ctx); };
     VoiceSlot* slots = Slots();
     for (int w = 0; w < words; ++w) {
         const int first = w * 32;
@@ -1942,8 +1914,8 @@ void FlushVoiceRequests() {
         if (voice::g_pauseVoiceMask[w] || voice::g_resumeVoiceMask[w]) {
             for (int v = first; v < last; ++v) {
                 const uint32_t bit = 1u << (v - first);
-                if (voice::g_pauseVoiceMask[w] & bit) r8::SynthPauseVoice(pauseView(slots[v].context_60));
-                else if (voice::g_resumeVoiceMask[w] & bit) r8::SynthUnpauseVoice(pauseView(slots[v].context_60));
+                if (voice::g_pauseVoiceMask[w] & bit) r8::SynthPauseVoice(slots[v].context_60);
+                else if (voice::g_resumeVoiceMask[w] & bit) r8::SynthUnpauseVoice(slots[v].context_60);
             }
         }
         if (g_silenceMask[w] || g_waitingMask[w] || g_keyOffMask[w]) {

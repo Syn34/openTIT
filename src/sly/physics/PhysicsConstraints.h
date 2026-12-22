@@ -5,9 +5,12 @@
 // is the camera's probe link: a ball-and-socket constraint
 // (hkpBallAndSocketConstraintData, 0x0090D190) wrapped in a malleable
 // constraint (hkpMalleableConstraintData, 0x0090EBDC) that softens it, added
-// with hkpWorld::createAndAddConstraintInstance (0x009399D0). This module is
-// the PC replacement, new code rather than a port of Havok's solver: each
-// world step, after the bodies have moved, every constraint pulls its two
+// with hkpWorld::createAndAddConstraintInstance (0x009399D0).
+//
+// The world solves them in one of two ways (World::SetConstraintMethod). As on
+// the console every constraint becomes rows for the iterative solver
+// (hkSolver.h), which works out the velocities all linked bodies move by. The
+// older, direct way moves the bodies first; then every constraint pulls its two
 // pivots together (velocities first, then positions), shared by the bodies'
 // inverse masses (fixed and keyframed bodies do not give).
 #pragma once
@@ -15,6 +18,11 @@
 #include "sly/physics/PhysicsWorld.h"
 
 #include "ape/math/ApeMath.h"
+
+namespace hk::solver {
+class SchemaStream;
+struct SchemaBuildInfo;
+} // namespace hk::solver
 
 namespace sly {
 namespace physics {
@@ -40,14 +48,22 @@ public:
     float Strength() const { return m_strength; }
     void SetStrength(float strength);
 
-    // One solver pass for a step of `dt` seconds.
+    // One pass of the direct method for a step of `dt` seconds.
     virtual void Solve(float dt) = 0;
+    // The constraint's rows for the iterative solver.
+    virtual void AddRows(const hk::solver::SchemaBuildInfo& info, hk::solver::SchemaStream& stream) = 0;
 
 protected:
     Constraint(Body* a, Body* b);
 
+    // What the iterative solver gave the constraint in the last step and what the constraint
+    // remembers from step to step (hkpConstraintRuntime).
+    void* SolverRuntime() { return m_solverRuntime; }
+
 private:
     friend class World;
+    static constexpr int kSolverRuntimeSize = 0x80;
+    alignas(16) unsigned char m_solverRuntime[kSolverRuntimeSize] = {};
     Body* m_bodies[2];
     World* m_world = nullptr;
     int m_refCount = 1;
@@ -69,6 +85,7 @@ public:
     ape::Vec3 WorldPivotB() const;
 
     void Solve(float dt) override;
+    void AddRows(const hk::solver::SchemaBuildInfo& info, hk::solver::SchemaStream& stream) override;
 
 private:
     ape::Vec3 m_pivots[2];
@@ -112,6 +129,7 @@ public:
     ape::Vec3 WorldAxis() const;
 
     void Solve(float dt) override;
+    void AddRows(const hk::solver::SchemaBuildInfo& info, hk::solver::SchemaStream& stream) override;
 
 private:
     ape::Vec3 m_pivots[2];  // pivot in A's and B's frames

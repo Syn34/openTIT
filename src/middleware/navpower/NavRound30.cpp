@@ -24,9 +24,10 @@ Vec3 ClipSegmentAtLinePlane(const Vec3& from, const Vec3& to, const Vec3& p0, co
     const float inv = len >= kTinyLength ? 1.0f / len : 0.0f;
     n = {n.x * inv, n.y * inv, n.z * inv};
     const float denom = Dot(n, d);
-    if (denom == 0.0f) return to;
+    if (denom == 0.0f) return from;
     const float t = Dot(n, Sub(p0, from)) / denom;
-    if (t < 0.0f || t > 1.0f) return to;
+    if (t < 0.0f) return from;
+    if (t > 1.0f) return to;
     return {from.x + d.x * t, from.y + d.y * t, from.z + d.z * t};
 }
 

@@ -32,6 +32,7 @@
 #include <vector>
 
 namespace hk {
+struct StepInfo;
 struct SolverInfo;
 struct WorldCinfo;
 } // namespace hk
@@ -673,6 +674,10 @@ public:
     void AddConstraint(Constraint* constraint);
     void RemoveConstraint(Constraint* constraint);
     const std::vector<Constraint*>& Constraints() const { return m_constraints; }
+    // How the constraints are solved (see PhysicsConstraints.h).
+    enum class ConstraintMethod { Iterative, Direct };
+    ConstraintMethod GetConstraintMethod() const { return m_constraintMethod; }
+    void SetConstraintMethod(ConstraintMethod method) { m_constraintMethod = method; }
 
     const std::vector<Body*>& Bodies() const { return m_bodies; }
     const std::vector<Phantom*>& Phantoms() const { return m_phantoms; }
@@ -815,6 +820,9 @@ public:
 
 private:
     friend class Phantom;
+    // Solves the constraints that have an awake body and moves the bodies they join over the step
+    // (`moved` gets them).
+    void StepConstrainedBodies(const hk::StepInfo& stepInfo, std::vector<Body*>& moved);
     // Returns true when the bodies touch.
     bool ResolveContact(Body& a, Body& b, std::vector<std::pair<const Body*, const Body*>>& touching);
 
@@ -825,6 +833,7 @@ private:
     std::vector<Phantom*> m_phantoms;
     std::vector<std::unique_ptr<Action>> m_actions;
     std::vector<Constraint*> m_constraints;
+    ConstraintMethod m_constraintMethod = ConstraintMethod::Iterative;
     std::vector<Body*> m_namedBodies;
     std::vector<Body*> m_frameBodies;
     struct QueuedRayCast {

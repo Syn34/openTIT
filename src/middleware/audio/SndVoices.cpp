@@ -421,7 +421,7 @@ float VoiceEffectiveVolume(int32_t voice) {
     if (owner) {
         int32_t priority = slot.priority_8;
         float volume = slot.volume_30;
-        const float velocity = slot.velocity_C;
+        const float velocity = slot.stealWeight_C;
         if (priority < 0 || volume < 0.0f || volume > 1.0f || velocity < 0.0f || velocity > 1.0f) {
             InvalidParameter(0x807);
             priority = 0;
@@ -460,8 +460,8 @@ int32_t SynthTick(uint32_t ticks) {
 
     uint32_t finished[8] = {};
     for (uint32_t v = 0; v < g_voiceCount; ++v) {
-        void* ctx = g_voiceAllocs[v].context_60;
-        if (ctx && synth::IsVoiceContextFinished(static_cast<r8::VoiceContext*>(ctx))) finished[v / 32] |= 1u << (v % 32);
+        valloc::SynthVoiceContext* ctx = g_voiceAllocs[v].context_60;
+        if (ctx && synth::IsVoiceContextFinished(ctx)) finished[v / 32] |= 1u << (v % 32);
     }
     valloc::ReleaseFinishedVoices(finished);
     r26::StopFinishedInstances();

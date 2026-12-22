@@ -498,6 +498,7 @@ int32_t CreateRackUnit(const uint32_t* sid, uint32_t polyphony, uint32_t tag, r1
         mod::BrbLog(1, "brb_CreateRackUnit(): OUT OF MEM for SID 0x%X!", *sid);
         return -6;
     }
+    std::memset(memory, 0, headerBytes + poolBytes + jobBytes);
     auto* unit = new (memory) r16::BrbSource();
     uint8_t* pool = static_cast<uint8_t*>(memory) + headerBytes;
     unit->Init(pool, layout, polyphony, s.blockFrames_1F8, channels, s.blockCount_200, tag, name, workArea);

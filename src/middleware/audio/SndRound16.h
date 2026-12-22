@@ -209,9 +209,10 @@ struct PoolVoice {  // 0x30 bytes in the original
     VoiceFaultStatus* faults_14;  // start of the states block
     mod::ModuleVoice* voice_18;
     uint32_t field_1C;
+    mod::ModuleHost* links_20[8] = {};  // voices its output ports feed (the slot is a mod::ModuleHost)
     // Port: the original keeps these 32-bit addresses in the voice's params block.
-    float* inputBus_20 = nullptr;  // one block of interleaved samples (null for synth voices)
-    void* extra_24 = nullptr;      // work area
+    float* inputBus = nullptr;  // one block of interleaved samples (null for synth voices)
+    void* extra = nullptr;         // work area
     uint32_t extraBytes = 0;
     mix::VoiceDsp* dsp = nullptr;  // the mixer's state of the voice (SndMixer.cpp)
     // Port: the caller's handle AllocVoice handed this voice to (cleared when stolen;

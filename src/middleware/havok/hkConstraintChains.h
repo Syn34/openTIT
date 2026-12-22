@@ -169,7 +169,9 @@ public:
     void factorize(int firstChanged);
     // First half of the solution: the eliminated right-hand sides.
     void solveForward();
-    // Second half. When motors ask for more than 1.05 times their limits, the one furthest
+    // Second half.
+    void solveBackward();
+    // The same. When motors ask for more than 1.05 times their limits, the one furthest
     // beyond them is marked as held there and returned.
     MotorRow solveBackwardAndHoldWorst();
     // Of the held motors whose row the rest of the chain now moves further than the motor was

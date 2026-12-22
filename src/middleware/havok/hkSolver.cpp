@@ -847,6 +847,7 @@ void ConstraintSolver::exportResults(std::vector<ImpulseLimitBreach>& breaches)
             const PoweredChain& chain = *reader.take<ChainRecord<PoweredChain>>().chain;
             for (std::size_t i = 0; i < chain.m_links.size(); ++i) {
                 p = linkOf(chain.m_solverSlots, i, m_bodies);
+                // NOTE: the console puts all three linear rows into the first of their results.
                 for (const LinearJacobian& row : chain.m_links[i].linear)
                     results.put(*temps++, rest(row, 1.0f));
                 for (int k = 0; k < 3; ++k) {
@@ -903,9 +904,10 @@ int calcRowVelocities(const SchemaStream& stream, const SolverAccumulator* bodie
             const auto socket = reader.take<StabilizedBallSocketRecord>();
             if (count + 3 > maxRows)
                 return count;
-            const auto pivotVelocity = [](const Body& body, const Vector4& arm) {
+            // NOTE: like the console, takes B's arm to be as long as A's.
+            const auto pivotVelocity = [&](const Body& body, const Vector4& arm) {
                 return body.linearVelocity +
-                       rotatedInverseDir(body.coreFromWorldRotation, body.angularVelocity.cross(xyz(arm) * arm.w));
+                       rotatedInverseDir(body.coreFromWorldRotation, body.angularVelocity.cross(xyz(arm) * socket.armA.w));
             };
             const Vector4 between = pivotVelocity(a, socket.armA) - pivotVelocity(b, socket.armB);
             for (int i = 0; i < 3; ++i)

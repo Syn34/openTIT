@@ -425,7 +425,7 @@ uint32_t InputChannels(const PoolVoice& voice) {
 // The voice connected to output port `port` (1..4); null when it takes no input.
 PoolVoice* Target(PoolVoice& voice, int port) {
     auto* target = reinterpret_cast<PoolVoice*>(HostOf(voice)->links_20[port - 1]);
-    return target && target->inputBus_20 ? target : nullptr;
+    return target && target->inputBus ? target : nullptr;
 }
 
 // Mixes one channel into a voice's bus, spread over the speakers; the gains glide from the
@@ -433,7 +433,7 @@ PoolVoice* Target(PoolVoice& voice, int port) {
 void MixToSpeakers(const float* samples, uint32_t frames, SlotGains& last, const SlotGains& now, PoolVoice* target) {
     if (!target) return;
     const uint32_t channels = InputChannels(*target);
-    float* bus = target->inputBus_20;
+    float* bus = target->inputBus;
     const float step = 1.0f / float(frames);
     if (channels != kSlots) {
         float gain = 0.0f;
@@ -457,7 +457,7 @@ void MixMono(const float* samples, uint32_t frames, float& last, float now, Pool
         float gain = last;
         const float slope = (now - last) / float(frames);
         for (uint32_t i = 0; i < frames; ++i, gain += slope)
-            for (uint32_t c = 0; c < channels; ++c) target->inputBus_20[i * channels + c] += samples[i] * gain;
+            for (uint32_t c = 0; c < channels; ++c) target->inputBus[i * channels + c] += samples[i] * gain;
     }
     last = now;
 }
@@ -468,7 +468,7 @@ void MixBus(const float* samples, uint32_t frames, float level, float lfe, PoolV
     const uint32_t channels = InputChannels(*target);
     for (uint32_t i = 0; i < frames; ++i) {
         const float* in = samples + size_t(i) * kSlots;
-        float* out = target->inputBus_20 + size_t(i) * channels;
+        float* out = target->inputBus + size_t(i) * channels;
         if (channels == kSlots) {
             for (int slot = 0; slot < kSlots; ++slot) out[slot] += in[slot] * (slot == kLfe ? lfe : level);
         } else {
@@ -593,7 +593,7 @@ bool RenderSampler(PoolVoice& voice, VoiceDsp& dsp, const SamplerLayout& layout,
         if (PoolVoice* target = Target(voice, 1))
             for (uint32_t i = 0; i < block.frames; ++i)
                 for (uint32_t c = 0; c < channels; ++c)
-                    target->inputBus_20[i * InputChannels(*target) + c + (channels == 2 ? 1 : 0)] += samples[c][i];
+                    target->inputBus[i * InputChannels(*target) + c + (channels == 2 ? 1 : 0)] += samples[c][i];
     } else {
         // NOTE: the output stage names of VoiceOutputParams start one word off: tapCount_6C
         // and what follows is the mixer setup, ranges_78 the pan taps, distortionMode_5C..
@@ -630,7 +630,7 @@ bool RenderSampler(PoolVoice& voice, VoiceDsp& dsp, const SamplerLayout& layout,
 // ---- effect, bus and output voices ---------------------------------------------------------------
 
 void RenderAuxSink(PoolVoice& voice, VoiceDsp& dsp, const Block& block) {
-    MixMono(voice.inputBus_20, block.frames, dsp.sendGains[0], *reinterpret_cast<const float*>(dsp.params),
+    MixMono(voice.inputBus, block.frames, dsp.sendGains[0], *reinterpret_cast<const float*>(dsp.params),
             Target(voice, 1));
 }
 
@@ -642,7 +642,7 @@ void RenderReverb(PoolVoice& voice, VoiceDsp& dsp, const Block& block) {
         dsp.filters[0].Set(p.filter_54);
     }
     float left[kMaxFrames], right[kMaxFrames];
-    dsp.reverb->Process(voice.inputBus_20, left, right, block.frames);
+    dsp.reverb->Process(voice.inputBus, left, right, block.frames);
     float frames[kMaxFrames * 2];
     for (uint32_t i = 0; i < block.frames; ++i) {
         frames[i * 2] = left[i] * p.level_0;
@@ -676,7 +676,7 @@ void Scale(float* samples, size_t count, float gain) {
 
 void RenderPremaster(PoolVoice& voice, VoiceDsp& dsp, const Block& block) {
     const auto& p = *reinterpret_cast<const PremasterParams*>(dsp.params);
-    float* bus = voice.inputBus_20;
+    float* bus = voice.inputBus;
     if (dsp.stale)
         for (int b = 0; b < 4; ++b) dsp.filters[b].Set(p.eq_4[b]);
     Scale(bus, size_t(block.frames) * kSlots, p.preGain_0);
@@ -689,7 +689,7 @@ void RenderPremaster(PoolVoice& voice, VoiceDsp& dsp, const Block& block) {
 
 void RenderMaster(PoolVoice& voice, VoiceDsp& dsp, const Block& block) {
     const auto& p = *reinterpret_cast<const MasterParams*>(dsp.params);
-    float* bus = voice.inputBus_20;
+    float* bus = voice.inputBus;
     if (dsp.stale)
         for (int b = 0; b < 4; ++b) dsp.filters[b].Set(p.eq_14[b]);
     Scale(bus, size_t(block.frames) * kSlots, p.preGain_10);
@@ -706,7 +706,7 @@ void RenderMaster(PoolVoice& voice, VoiceDsp& dsp, const Block& block) {
 // speakers never get anything on the slots they lack, except from multichannel sounds.
 void RenderOutput(PoolVoice& voice, const Block& block) {
     constexpr float kFold = 0.70710678f;
-    const float* in = voice.inputBus_20;
+    const float* in = voice.inputBus;
     float* out = block.output;
     for (uint32_t i = 0; i < block.frames; ++i, in += kSlots, out += block.outputChannels) {
         float channels[8] = {in[kFrontLeft], in[kFrontRight], in[kCentre], in[kLfe],
@@ -743,10 +743,10 @@ void RenderSubmix(PoolVoice& voice, VoiceDsp& dsp, const Block& block) {
     if (dsp.stale)
         for (int f = 0; f < 5; ++f)
             dsp.filters[f].Set(*reinterpret_cast<const r16::FilterParams*>(dsp.params + 0xC + f * 0x10));
-    for (Biquad& filter : dsp.filters) filter.Process(voice.inputBus_20, block.frames, 6);
+    for (Biquad& filter : dsp.filters) filter.Process(voice.inputBus, block.frames, 6);
     for (uint32_t i = 0; i < block.frames; ++i)
         for (int c = 0; c < 6; ++c)
-            target->inputBus_20[i * kSlots + kSlotOf[c]] += voice.inputBus_20[i * 6 + c] * taps[0].level;
+            target->inputBus[i * kSlots + kSlotOf[c]] += voice.inputBus[i * 6 + c] * taps[0].level;
 }
 
 void RenderVoice(uint32_t sid, PoolVoice& voice, const Block& block) {
@@ -810,8 +810,8 @@ void RenderVoice(uint32_t sid, PoolVoice& voice, const Block& block) {
         dsp.stale = false;
     }
     // The next block's mix starts from silence.
-    if (voice.inputBus_20)
-        std::fill(voice.inputBus_20, voice.inputBus_20 + size_t(block.frames) * InputChannels(voice), 0.0f);
+    if (voice.inputBus)
+        std::fill(voice.inputBus, voice.inputBus + size_t(block.frames) * InputChannels(voice), 0.0f);
 }
 
 }  // namespace

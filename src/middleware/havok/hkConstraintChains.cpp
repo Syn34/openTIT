@@ -368,17 +368,24 @@ void PoweredChain::solveForward()
     }
 }
 
+void PoweredChain::solveBackward()
+{
+    for (std::size_t i = m_blocks.size(); i-- > 0;) {
+        m_impulses[i] = m_eliminated[i];
+        if (i + 1 < m_blocks.size())
+            m_impulses[i] = m_impulses[i] - m_blocks[i].upper * m_impulses[i + 1];
+    }
+}
+
 // @func 0x00A90B98 hkpPoweredChain back substitution, worst motor (NOTE: name not recovered)
 PoweredChain::MotorRow PoweredChain::solveBackwardAndHoldWorst()
 {
     constexpr float kTolerance = 1.05f;
     MotorRow worst;
     float worstExcess = 0.0f;
+    solveBackward();
     for (int i = int(m_blocks.size()) - 1; i >= 0; --i) {
         Vector6& impulse = m_impulses[std::size_t(i)];
-        impulse = m_eliminated[std::size_t(i)];
-        if (i + 1 < int(m_blocks.size()))
-            impulse = impulse - m_blocks[std::size_t(i)].upper * m_impulses[std::size_t(i) + 1];
         for (int k = 0; k < 3; ++k) {
             const Motor& motor = m_motors[std::size_t(i)].motors[k];
             if (motor.limit != Limit::Free)
@@ -456,21 +463,29 @@ const std::vector<Vector6>& PoweredChain::solve(const ChainBody* bodies, float i
         for (int k = 0; k < 3; ++k)
             if (m_motors[std::size_t(i)].motors[k].limit != Limit::Free)
                 holdMotorRow({i, k});
-    for (int iteration = 0;; ++iteration) {
+    // First the motors that were held before and need not be now, then the ones that reach a limit.
+    int changesLeft = maxIterations;
+    for (;;) {
         solveForward();
-        MotorRow changed = solveBackwardAndHoldWorst();
-        if (changed) {
-            holdMotorRow(changed);
-        } else {
-            changed = releaseMostOverdriven(bodies, inverseSubSteps, deltaTime);
-            if (!changed)
-                break;
-            computeMotorRhs(changed, bodies, inverseSubSteps, deltaTime);
-        }
-        factorize(changed.link);
-        if (iteration >= maxIterations) {
+        solveBackward();
+        const MotorRow freed = releaseMostOverdriven(bodies, inverseSubSteps, deltaTime);
+        if (!freed)
+            break;
+        factorize(freed.link);
+        computeMotorRhs(freed, bodies, inverseSubSteps, deltaTime);
+        if (--changesLeft < 0)
+            break;
+    }
+    for (;;) {
+        solveForward();
+        const MotorRow held = solveBackwardAndHoldWorst();
+        if (!held)
+            break;
+        factorize(held.link);
+        holdMotorRow(held);
+        if (--changesLeft < 0) {
             solveForward();
-            solveBackwardAndHoldWorst();
+            solveBackward();
             break;
         }
     }

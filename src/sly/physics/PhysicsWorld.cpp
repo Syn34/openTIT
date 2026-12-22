@@ -3,6 +3,7 @@
 #include "sly/physics/PhysicsConstraints.h"
 #include "sly/physics/PhysicsIslands.h"
 #include "middleware/havok/hkBodyMotion.h"
+#include "middleware/havok/hkConstraintSolverSetup.h"
 #include "middleware/havok/hkRigidMotionUtil.h"
 #include "middleware/havok/hkSimpleConstraintUtil.h"
 #include "middleware/havok/hkSolverInfo.h"
@@ -20,6 +21,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <unordered_map>
+#include <unordered_set>
 
 namespace sly {
 namespace components {
@@ -1068,6 +1071,60 @@ void World::ApplyActions(float dt)
 // NOTE: the console's continuous simulation additionally sub-steps to times of impact; the
 // port's step is a plain one.
 // @func 0x0092F0C8 hkpWorld::stepMultithreaded
+// The bodies a constraint joins take part whether they are awake or not, as an island does.
+void World::StepConstrainedBodies(const hk::StepInfo& stepInfo, std::vector<Body*>& moved)
+{
+    std::vector<hk::solver::SolverConstraint> toSolve;
+    std::unordered_map<const Body*, int> slots;
+    const auto slotOf = [&](Body* body) {
+        if (!body)
+            return hk::solver::SolverConstraint::kFixedBody;
+        const auto [it, isNew] = slots.try_emplace(body, int(moved.size()));
+        if (isNew)
+            moved.push_back(body);
+        return it->second;
+    };
+    const auto isAwake = [](const Body* body) { return body && body->IsDynamic() && body->m_active; };
+    // Every awake body wakes the ones it is linked to, along the whole chain.
+    for (bool wokeOne = true; wokeOne;) {
+        wokeOne = false;
+        for (Constraint* constraint : m_constraints) {
+            Body* const pair[2] = {constraint->BodyA(), constraint->BodyB()};
+            for (int i = 0; i < 2; ++i)
+                if (isAwake(pair[i]) && pair[1 - i] && pair[1 - i]->IsDynamic() && !pair[1 - i]->m_active) {
+                    pair[1 - i]->Activate();
+                    wokeOne = true;
+                }
+        }
+    }
+    for (Constraint* constraint : m_constraints) {
+        if (!isAwake(constraint->BodyA()) && !isAwake(constraint->BodyB()))
+            continue;
+        hk::solver::SolverConstraint& entry = toSolve.emplace_back();
+        entry.bodyA = slotOf(constraint->BodyA());
+        entry.bodyB = slotOf(constraint->BodyB());
+        entry.instance = constraint;
+        entry.build = [constraint](const hk::solver::SchemaBuildInfo& info, hk::solver::SchemaStream& stream) {
+            constraint->AddRows(info, stream);
+        };
+    }
+    if (toSolve.empty())
+        return;
+
+    std::vector<hk::Motion> motions;
+    motions.reserve(moved.size());
+    std::vector<hk::Motion*> pointers;
+    for (const Body* body : moved)
+        pointers.push_back(&motions.emplace_back(hk::motionOf(*body)));
+    hk::solver::solveAndStep(*m_solverInfo, stepInfo, toSolve, pointers.data(), int(pointers.size()));
+    for (std::size_t i = 0; i < moved.size(); ++i) {
+        if (moved[i]->IsStatic())
+            continue;
+        hk::copyPoseTo(motions[i], *moved[i]);
+        hk::copyVelocitiesTo(motions[i], *moved[i]);
+    }
+}
+
 void World::Step(float dt)
 {
     if (dt <= 0.0f)
@@ -1084,10 +1141,17 @@ void World::Step(float dt)
     // bodies are integrated in parallel chunks (the console runs its integrate jobs on
     // the SPUs the same way); contacts and callbacks below stay on this thread.
     const hk::StepInfo stepInfo{m_currentTime, m_currentTime + dt, dt, 1.0f / dt};
-    const hk::Vector4 gravityStep{0.0f, m_gravity * dt, 0.0f, 0.0f};
+    m_solverInfo->setStep(stepInfo, {0.0f, m_gravity, 0.0f, 0.0f});
+    const hk::Vector4 gravityStep = m_solverInfo->gravityStep;
+    std::vector<Body*> constrained;
+    if (m_constraintMethod == ConstraintMethod::Iterative && !m_constraints.empty())
+        StepConstrainedBodies(stepInfo, constrained);
+    const std::unordered_set<const Body*> isConstrained(constrained.begin(), constrained.end());
     auto integrate = [&](Body* body) {
         if (body->IsStatic() || !body->m_active)
             return;
+        if (isConstrained.count(body))
+            return;   // moved with its constraints
         hk::Motion motion = hk::motionOf(*body);
         hk::Motion* const motions[1] = {&motion};
         hk::RigidMotionUtil::applyForcesAndStep(*m_solverInfo, stepInfo, gravityStep, motions, 1);
@@ -1113,8 +1177,9 @@ void World::Step(float dt)
     }
 
     // Constraints pull their pivots together before the contacts push.
-    for (Constraint* constraint : m_constraints)
-        constraint->Solve(dt);
+    if (m_constraintMethod == ConstraintMethod::Direct)
+        for (Constraint* constraint : m_constraints)
+            constraint->Solve(dt);
 
     // Contacts: every dynamic body against every other body it may touch.
     // Listeners may take bodies out of the world: work on a referenced copy.

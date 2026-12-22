@@ -10,6 +10,8 @@
 #include "middleware/audio/SndSmall2.h"
 #include "middleware/audio/SndThreads.h"
 
+namespace snd::valloc { struct SynthVoiceContext; }
+
 namespace snd::r8 {
 
 // api.cpp: 16 registered handlers; index 16 means "none".
@@ -49,15 +51,8 @@ extern SoundBank* g_firstLoadedBank;  // 0x00F8E330
 bool IsBankLoaded(const SoundBank* bank);
 
 // snd_synth_interface.cpp voice pause / unpause.
-struct VoiceContext {
-    uint8_t pad[0x6C];
-    union {
-        small::FlagOwner* flags;
-        small2::AtomicFlags10* ack;
-    } voice_6C;
-};
-void SynthPauseVoice(VoiceContext* ctx);
-void SynthUnpauseVoice(VoiceContext* ctx);
+void SynthPauseVoice(valloc::SynthVoiceContext* ctx);
+void SynthUnpauseVoice(valloc::SynthVoiceContext* ctx);
 
 // MultiStream reader: idle when its request ring is empty, in state 11, with nothing pending.
 struct StreamReader {

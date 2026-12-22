@@ -233,6 +233,8 @@ int32_t SynthQueueVoiceBuffer(SynthVoiceContext* ctx, const void* buffer, uint32
 // *out back to null. 0, or -1 when no voice could be had.
 // Whether the hardware voice still produces sound: playing, or releasing below the 0.2 level.
 bool HwVoiceIsSounding(const HwVoice* voice);
+// Whether it has played out: stopped, or keyed on but silenced before the mixer took it.
+bool HwVoiceFinished(const HwVoice* voice);
 // Asks the mixer to start the voice (control bit 0x40).
 void HwVoiceRequestStart(HwVoice* voice);
 // Whether the mixer has taken the voice's current start (play and control generations match).
