@@ -2,6 +2,8 @@
 #include "ape/file/GameFolder.h"
 
 #include "ape/file/Psarc.h"
+#include "ape/file/PsarcExport.h"
+#include "ape/sys/ApeNameBook.h"
 #include "platform/Platform.h"
 #include "platform/UserFiles.h"
 
@@ -104,6 +106,12 @@ GameFolder CheckArchive(const fs::path& archivePath)
         return result;
     }
     result.usable = true;
+    WriteArchiveFileList(*archive);
+    for (const auto& [path, index] : archive->NamedEntries()) {
+        const std::string file = path.substr(path.rfind('/') + 1);
+        RememberName(file);
+        RememberName(std::string_view(file).substr(0, file.find('.')));
+    }
     result.root = plat::ToUtf8(archivePath.parent_path());
     plat::Log(plat::LogLevel::Info, "Game found: '%s', %s, %zu files\n", name.c_str(),
               SizeText(archive->FileSize()).c_str(), archive->EntryCount());

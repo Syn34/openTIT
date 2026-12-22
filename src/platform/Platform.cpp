@@ -1,9 +1,12 @@
 // openTIT - portable implementation of the platform layer (C++17 standard library only).
 #include "platform/Platform.h"
 
+#include "platform/CrashReport.h"
+#include "platform/LogFile.h"
 #include "platform/UserFiles.h"
 #include "platform/Window.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -28,17 +31,22 @@ namespace plat {
 // ---------------------------------------------------------------------------
 void LogV(LogLevel level, const char* fmt, va_list args)
 {
+    va_list again;
+    va_copy(again, args);
+    std::string whole(size_t(std::max(std::vsnprintf(nullptr, 0, fmt, args), 0)), '\0');
+    std::vsnprintf(whole.data(), whole.size() + 1, fmt, again);
+    va_end(again);
+    const char* const text = whole.c_str();
+#if !defined(_WIN32)
+    // On Windows what is printed goes to the log anyway (LogFile.h).
     static std::mutex s_logMutex;
     std::lock_guard<std::mutex> lock(s_logMutex);
     FILE* out = (level == LogLevel::Info) ? stdout : stderr;
-    if (level == LogLevel::Warning) std::fputs("[warn] ", out);
-    if (level == LogLevel::Error)   std::fputs("[error] ", out);
-    va_list copy;
-    va_copy(copy, args);
-    std::vfprintf(out, fmt, args);
+    std::fputs(level == LogLevel::Warning ? "[warn] " : level == LogLevel::Error ? "[error] " : "", out);
+    std::fputs(text, out);
     std::fflush(out);
-    WriteLogFile(level == LogLevel::Warning ? "[warn] " : level == LogLevel::Error ? "[error] " : "", fmt, copy);
-    va_end(copy);
+#endif
+    WriteLogFile(level, fmt, text);
 }
 
 void Log(LogLevel level, const char* fmt, ...)
@@ -123,6 +131,7 @@ namespace { void DispatchDialogAnswer(); }
 
 void DispatchSystemCallbacks()
 {
+    Heartbeat();
     PumpWindowEvents();
     std::deque<PendingEvent> events;
     CallbackSlot slots[kNumSystemCallbackSlots];
@@ -145,29 +154,75 @@ void DispatchSystemCallbacks()
 namespace {
 struct MessageDialogState {
     bool open = false;
+    bool asked = false;           // the box is up, or was
     bool answerPending = false;
+    uint32_t number = 0;          // tells a dialog from the one opened after it
     int answer = kDialog_Other;
+    std::string text;
+    MessageDialogStyle style;
     MessageDialogCallback callback = nullptr;
     void* userdata = nullptr;
 };
 MessageDialogState g_dialog;
+uint32_t g_dialogCount = 0;
 
-bool OpenDialog(DialogButtons buttons, MessageDialogCallback callback, void* userdata)
+// Gets the answer of the open dialog. No lock is held while the box is up: the other threads
+// go on.
+void AskDialog()
 {
+    std::string text;
+    MessageDialogStyle style;
+    uint32_t number = 0;
+    {
+        std::lock_guard<std::mutex> lock(g_eventMutex);
+        if (!g_dialog.open || g_dialog.asked || g_dialog.style.buttons == DialogButtons::None)
+            return;
+        if (HasGameWindow() && !IsWindowThread())
+            return;   // the window's thread will
+        g_dialog.asked = true;
+        text = g_dialog.text;
+        style = g_dialog.style;
+        number = g_dialog.number;
+    }
+    const bool yesNo = style.buttons == DialogButtons::YesNo;
+    WatchPause pause;
+    MessageAnswer answer = AskInWindow(text, yesNo, style.defaultNo);
+    const bool shown = answer != MessageAnswer::Unavailable;
+    if (!shown)
+        answer = yesNo && style.defaultNo ? MessageAnswer::No : MessageAnswer::Yes;
+    const bool yes = answer == MessageAnswer::Yes;
+    Log(LogLevel::Info, "[dialog] answer: %s%s\n", yesNo ? (yes ? "yes" : "no") : "ok",
+        shown ? "" : " (nobody was asked: there is no window)");
     std::lock_guard<std::mutex> lock(g_eventMutex);
-    if (g_dialog.open)
-        return false;
-    g_dialog.open = true;
-    g_dialog.callback = callback;
-    g_dialog.userdata = userdata;
-    g_dialog.answerPending = buttons != DialogButtons::None;
-    g_dialog.answer = kDialog_Yes;
+    if (!g_dialog.open || g_dialog.number != number)
+        return;   // taken down meanwhile
+    g_dialog.answer = yes ? kDialog_Yes : kDialog_No;
+    g_dialog.answerPending = true;
+}
+
+bool OpenDialog(const std::string& text, const MessageDialogStyle& style, MessageDialogCallback callback, void* userdata)
+{
+    {
+        std::lock_guard<std::mutex> lock(g_eventMutex);
+        if (g_dialog.open)
+            return false;
+        g_dialog = MessageDialogState{};
+        g_dialog.open = true;
+        g_dialog.number = ++g_dialogCount;
+        g_dialog.text = text;
+        g_dialog.style = style;
+        g_dialog.callback = callback;
+        g_dialog.userdata = userdata;
+    }
+    Log(LogLevel::Info, "[dialog] %s%s\n", style.buttons == DialogButtons::None ? "(notice) " : "", text.c_str());
+    AskDialog();
     return true;
 }
 
 // Runs the answer of the open dialog, if there is one waiting.
 void DispatchDialogAnswer()
 {
+    AskDialog();
     MessageDialogCallback callback = nullptr;
     void* userdata = nullptr;
     int answer = kDialog_Other;
@@ -175,11 +230,10 @@ void DispatchDialogAnswer()
         std::lock_guard<std::mutex> lock(g_eventMutex);
         if (!g_dialog.open || !g_dialog.answerPending)
             return;
-        g_dialog.answerPending = false;
-        g_dialog.open = false;
         callback = g_dialog.callback;
         userdata = g_dialog.userdata;
         answer = g_dialog.answer;
+        g_dialog = MessageDialogState{};
     }
     if (callback)
         callback(answer, userdata);
@@ -189,18 +243,14 @@ void DispatchDialogAnswer()
 bool OpenMessageDialog(const char* text, const MessageDialogStyle& style, MessageDialogCallback callback,
                        void* userdata)
 {
-    if (!OpenDialog(style.buttons, callback, userdata))
-        return false;
-    Log(LogLevel::Info, "[dialog] %s", text ? text : "");
-    return true;
+    return OpenDialog(text ? text : "", style, callback, userdata);
 }
 
 bool OpenErrorDialog(uint32_t errorCode, MessageDialogCallback callback, void* userdata)
 {
-    if (!OpenDialog(DialogButtons::Ok, callback, userdata))
-        return false;
-    Log(LogLevel::Info, "[dialog] system error 0x%08X", errorCode);
-    return true;
+    char text[64];
+    std::snprintf(text, sizeof(text), "The system reported an error (%08X).", errorCode);
+    return OpenDialog(text, MessageDialogStyle{}, callback, userdata);
 }
 
 void CloseMessageDialog()
@@ -220,6 +270,7 @@ void AbortMessageDialog()
 // ---------------------------------------------------------------------------
 void ExitProcess(int code)
 {
+    FinishLogFile();
     std::fflush(nullptr);
     std::exit(code);
 }

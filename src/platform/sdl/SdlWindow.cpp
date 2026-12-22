@@ -31,6 +31,29 @@ bool EnvironmentFlag(const char* name)
     return value && *value && std::strcmp(value, "0") != 0;
 }
 
+// Message boxes do not break long lines everywhere.
+std::string WrapText(const std::string& text)
+{
+    constexpr size_t kLineLength = 72;
+    std::string wrapped;
+    size_t lineStart = 0, lastSpace = std::string::npos;
+    for (const char c : text) {
+        wrapped += c;
+        if (c == '\n') {
+            lineStart = wrapped.size();
+            lastSpace = std::string::npos;
+        } else if (c == ' ') {
+            lastSpace = wrapped.size() - 1;
+        }
+        if (wrapped.size() - lineStart > kLineLength && lastSpace != std::string::npos) {
+            wrapped[lastSpace] = '\n';
+            lineStart = lastSpace + 1;
+            lastSpace = std::string::npos;
+        }
+    }
+    return wrapped;
+}
+
 void ToggleFullscreen()
 {
     const bool fullscreen = (SDL_GetWindowFlags(g_window.window) & SDL_WINDOW_FULLSCREEN_DESKTOP) != 0;
@@ -49,6 +72,8 @@ bool StartWindowSystem()
     // Ctrl+C handling would replace the game's.
     SDL_SetMainReady();
     SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
+    // A message box over the full screen window must not make it go away.
+    SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0");
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) {
         Log(LogLevel::Warning, "No display (%s): running headless\n", SDL_GetError());
         return false;
@@ -160,6 +185,38 @@ void ShowErrorMessage(const std::string& text)
 {
     Log(LogLevel::Error, "%s\n", text.c_str());
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "openTIT", text.c_str(), g_window.window);
+}
+
+bool IsWindowThread()
+{
+    return g_window.window && std::this_thread::get_id() == g_window.mainThread;
+}
+
+MessageAnswer AskInWindow(const std::string& text, bool yesNo, bool defaultNo)
+{
+    if (!IsWindowThread())
+        return MessageAnswer::Unavailable;
+    constexpr int kYes = 1, kNo = 2;
+    constexpr Uint32 kReturn = SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT;
+    constexpr Uint32 kEscape = SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT;
+    const SDL_MessageBoxButtonData ok[] = { { kReturn | kEscape, kYes, "OK" } };
+    const SDL_MessageBoxButtonData yesOrNo[] = { { defaultNo ? 0 : kReturn, kYes, "Yes" },
+                                                 { defaultNo ? kReturn | kEscape : kEscape, kNo, "No" } };
+    const std::string message = WrapText(text);
+    SDL_MessageBoxData box = {};
+    box.flags = yesNo ? SDL_MESSAGEBOX_WARNING : SDL_MESSAGEBOX_INFORMATION;
+    box.flags |= SDL_MESSAGEBOX_BUTTONS_LEFT_TO_RIGHT;
+    box.window = g_window.window;
+    box.title = "openTIT";
+    box.message = message.c_str();
+    box.numbuttons = yesNo ? 2 : 1;
+    box.buttons = yesNo ? yesOrNo : ok;
+    int pressed = -1;
+    if (SDL_ShowMessageBox(&box, &pressed) != 0) {
+        Log(LogLevel::Warning, "Cannot show a message box: %s\n", SDL_GetError());
+        return MessageAnswer::Unavailable;
+    }
+    return pressed == kYes || !yesNo ? MessageAnswer::Yes : MessageAnswer::No;
 }
 
 bool AcquireGlContext()

@@ -778,6 +778,8 @@ void QueueObjectFadeDraw(ape::world::ApeObj* object, agl::AglMaterial* const* ma
     ape::ApeCallBuffer* calls = buffers->current;
     auto* renderObj = static_cast<ape::world::ApeRenderObj*>(object);
     auto* def = static_cast<ape::world::ApeGeomDef*>(object->GetDef());
+    if (!def || !def->m_lods[0].mesh)
+        return;
     // In stereo the second LOD of a skinned object gives the part layout.
     // NOTE: the draw itself still asks for LOD 0.
     int lodIndex = 0;

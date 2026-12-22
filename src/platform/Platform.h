@@ -83,8 +83,11 @@ enum DialogResult : int { kDialog_Other = 0, kDialog_Yes = 1, kDialog_No = 2 };
 using MessageDialogCallback = void (*)(int result, void* userdata);
 // Opens a dialog with `text` (or the system text of `errorCode`); the
 // callback runs from DispatchSystemCallbacks once it is answered. False
-// when a dialog is already open. On PC the dialog is logged and a dialog
-// with buttons answers "yes"/"ok" at the next dispatch.
+// when a dialog is already open. On PC a dialog with buttons is a message box
+// over the game window: the call waits for the answer when it comes from the
+// window's thread, otherwise that thread asks at its next dispatch. Without a
+// window the answer is the style's default ("ok", "no" where the cursor starts
+// on it). A dialog without buttons is a notice and only logged.
 bool OpenMessageDialog(const char* text, const MessageDialogStyle& style, MessageDialogCallback callback,
                        void* userdata);
 bool OpenErrorDialog(uint32_t errorCode, MessageDialogCallback callback, void* userdata);

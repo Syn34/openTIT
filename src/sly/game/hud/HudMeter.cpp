@@ -69,8 +69,8 @@ agl::AglMaterialAnim* FillAnim(ape::world::ApeObj* geom)
     auto* def = static_cast<ape::world::ApeGeomDef*>(geom->GetDef());
     // NOTE: the world layer's opaque AglMesh is the renderer's topology.
     auto* topology = reinterpret_cast<agl::AglTopology*>(def->m_lods[0].mesh);
-    agl::AglMaterial* material = topology->meshes[0].material;
-    return material->anim;
+    agl::AglMaterial* material = topology && topology->meshCount ? topology->meshes[0].material : nullptr;
+    return material ? material->anim : nullptr;
 }
 
 // Takes a fill geometry: `out` is set to it and its U scroll is handed to

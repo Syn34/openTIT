@@ -107,6 +107,9 @@ void SetShaderConstant(uint32_t slot, const float value[4]);
 // of it from the patch buffer.
 void UploadFragmentConstants(AglFragmentProgram* fp);
 
+// PC only: names the programs the shader archive did not have, in one line.
+void LogMissingPrograms();
+
 // Per-frame patch buffer management.
 void InitShaderPatchBuffer(uint32_t size);
 void ResetShaderPatchBuffer();

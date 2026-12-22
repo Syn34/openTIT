@@ -1752,15 +1752,12 @@ uint32_t g_guiPadMask = 3;
 
 namespace {
 
-// NOTE: a byte flag (0x00F9D1C4) that, when 1, keeps the pad input from the
-// menus' copy; its writer is outside the ported code.
-uint8_t g_menuInputBlocked = 0;
-
 // The game's GUI pad filter: hands the GUI the input of the local pads in
 // the GUI pad mask, unless a main state transition runs (without a time
 // source), the hideout menu is busy, the game holds the frame, the start-up
 // screens or the save prompt pages are up. The input is also recorded for
-// the menus (cleared buttons when menu input is blocked).
+// the menus (cleared buttons while a cloud transfer, an auto save of the
+// extras or a system dialog runs).
 // @func 0x0048AFC4 GamePadFilter
 bool GamePadFilter(uint32_t pad, ape::GuiPadInput* input)
 {
@@ -1789,7 +1786,8 @@ bool GamePadFilter(uint32_t pad, ape::GuiPadInput* input)
     if (g_game->GetState(0) == 0 && (g_game->GetState(1) == 0x18 || g_game->GetState(1) == 0x19) &&
         g_game->GetState(2) > 0)
         return false;
-    if (g_game->menu == 0x0F || (g_game->menu == 0x0E && g_game->field_20 != 0))
+    // The movie pages take no input while a movie of theirs starts or plays.
+    if ((g_game->menu == 0x0E || g_game->menu == 0x0F) && g_game->field_20 != 0)
         return false;
 
     const AppPlayer& player = GetAppRuntime().players[pad];
@@ -1801,7 +1799,7 @@ bool GamePadFilter(uint32_t pad, ape::GuiPadInput* input)
     if (player.field_B5 & 0x80)
         input->flags |= ape::kGuiPadInput_Cursor;
 
-    const bool blocked = g_menuInputBlocked == 1 || g_game->field_1054[2] == 1 ||
+    const bool blocked = IsCloudTransferBusy() || g_game->field_1054[2] == 1 ||
                          (g_systemEventFlags & kSysFlag_Suspend100);
     if (blocked) {
         input->buttons = 0;

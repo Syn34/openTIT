@@ -12,6 +12,7 @@
 #include "ape/world/ApeSkeleton.h"
 #include "ape/memory/ApeMem.h"
 #include "sly/anim/AnimStream.h"
+#include "sly/game/ObjectHelpers.h"
 
 #include <vector>
 
@@ -241,8 +242,10 @@ Entity* SpawnFromDef(EntityDef* def, EntityPlacement& placement)
 Entity* SpawnEntity(uint32_t defName, EntityPlacement& placement)
 {
     EntityDef* def = FindEntityDef(defName);
-    if (!def)
+    if (!def) {
+        LogMissing("entity definition", nullptr, defName, placement.name);
         return nullptr;
+    }
     placement.AdoptDef(def);
     return def->Spawn(&placement);
 }

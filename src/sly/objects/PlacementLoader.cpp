@@ -6,6 +6,7 @@
 #include "sly/objects/TriggerEnv.h"
 #include "sly/objects/TriggerFx.h"
 #include "sly/objects/TriggerTypes.h"
+#include "sly/game/ObjectHelpers.h"
 
 #include "ape/core/ApeString.h"
 #include "ape/xml/ApeXml.h"
@@ -161,6 +162,8 @@ EntityPlacement* LoadEntityPlacement(ape::xml::XmlElement* root, ape::xml::XmlEl
     const char* defName = elem->GetString("associatedDef");
     if (defName && defName[0] != '\0')
         associated = entity::FindEntityDef(ape::HashNameNoCase(defName));
+    if (defName && *defName && !associated)
+        LogMissing("entity definition", defName, 0, elem->GetString("name"));
 
     const uint32_t element = elem->GetNameHash();
     EntityPlacement* placement = nullptr;

@@ -476,6 +476,7 @@ void UpdateNewGame(SlyGame& game)
         break;
     case 3:
         game.progress.Reset();
+        StartNewSaveSlot();
         SaveGameToList(&game.progress, kSaveGameSize);
         game.ChangeState(2, 4);
         break;

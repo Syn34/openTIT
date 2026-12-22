@@ -72,6 +72,7 @@ void SaveSystemInit()
 // @func 0x000AE660 SaveSystemShutdown
 void SaveSystemShutdown()
 {
+    WaitForSaveWorker();
     g_saveAvailable = false;
     if (g_saveIcon) {
         ape::file::FreeFileData(g_saveIcon);

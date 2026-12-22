@@ -34,6 +34,13 @@ std::string TakeDroppedFile();
 // Shows a message box and waits for it; only logs the text when that is impossible.
 void ShowErrorMessage(const std::string& text);
 
+// A question over the game window; waits for the answer. Only the thread that owns the window
+// can ask: elsewhere, and without a window, the result is Unavailable. Closing the box counts
+// as "no", or as "ok" when that is the only button.
+enum class MessageAnswer { Unavailable, Yes, No };
+MessageAnswer AskInWindow(const std::string& text, bool yesNo, bool defaultNo);
+bool IsWindowThread();
+
 // OpenGL context of the game window. A context belongs to one thread at a
 // time: whoever makes it current must release it again.
 bool AcquireGlContext();

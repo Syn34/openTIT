@@ -16,6 +16,8 @@ void PumpWindowEvents() {}
 void AcceptDroppedFiles(bool) {}
 std::string TakeDroppedFile() { return std::string(); }
 void ShowErrorMessage(const std::string& text) { Log(LogLevel::Error, "%s\n", text.c_str()); }
+MessageAnswer AskInWindow(const std::string&, bool, bool) { return MessageAnswer::Unavailable; }
+bool IsWindowThread() { return false; }
 bool AcquireGlContext() { return false; }
 void ReleaseGlContext() {}
 void* GetGlFunction(const char*) { return nullptr; }

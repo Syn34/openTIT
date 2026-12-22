@@ -266,6 +266,8 @@ void* LoadFile(const char* path, uint32_t* outSize)
                   (unsigned)size);
         std::memset(static_cast<uint8_t*>(data) + got, 0, size - got);
     }
+    if (size == 0)
+        plat::Log(plat::LogLevel::Warning, "%s: the file is empty\n", path);
     if (outSize)
         *outSize = size;
     file->Close();

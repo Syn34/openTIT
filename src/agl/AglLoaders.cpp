@@ -12,6 +12,7 @@
 #include "ape/file/ApeFile.h"
 #include "ape/memory/ApeMem.h"
 #include "ape/sys/ApeIff.h"
+#include "ape/sys/ApeNameBook.h"
 #include "ape/sys/ApeUtil.h"
 #include "platform/Platform.h"
 
@@ -357,6 +358,9 @@ int MeshChunkHandler(ape::iff::IffReader* reader, void* /*arg*/)
                 material->AddRef();
         }
     }
+    if (topology->meshCount == 0)
+        plat::Log(plat::LogLevel::Warning, "%s: mesh %s has no parts\n", reader->file->GetName(),
+                  ape::NameOfHash(topology->hash).c_str());
     RegisterTopology(topology);
     return 1;
 }

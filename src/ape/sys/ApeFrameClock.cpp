@@ -3,6 +3,7 @@
 
 #include "ape/math/ApeMath.h"
 #include "ape/memory/ApeMemStack.h"
+#include "platform/CrashReport.h"
 
 namespace ape {
 
@@ -23,6 +24,7 @@ float FrameDeltaTime()
 // @func 0x005DBB60 RunFrameClockProgress
 void RunFrameClockProgress()
 {
+    plat::Heartbeat();
     FrameClock& clock = GetFrameClock();
     if (clock.progressCallback)
         clock.progressCallback(clock.progressArg);

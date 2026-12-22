@@ -191,8 +191,12 @@ ApeGeomDef* ApeGeomDef::Clone() const
     ApeGeomDef* copy = ApeTDefList<ApeGeomDef>::Create();
     copy->ApeDef::CopyFrom(*this);
 
-    auto cloneLod = [copy, this](uint32_t i) {
-        copy->m_lods[i].mesh = g_worldRenderHooks.cloneMesh ? g_worldRenderHooks.cloneMesh(m_lods[i].mesh) : nullptr;
+    // The copies of the meshes share one copy of each material.
+    agl::AglTopology::MaterialCloneMap materials;
+    auto cloneLod = [copy, this, &materials](uint32_t i) {
+        const auto* mesh = reinterpret_cast<const agl::AglTopology*>(m_lods[i].mesh);
+        copy->m_lods[i].mesh =
+            mesh ? reinterpret_cast<AglMesh*>(agl::AglTopology::Clone(*mesh, materials)) : nullptr;
         copy->m_lods[i].switchDist = m_lods[i].switchDist;
     };
     copy->m_lodCount = m_lodCount;

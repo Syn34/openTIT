@@ -23,6 +23,7 @@
 #include "agl/AglStencilShadow.h"
 #include "agl/AglTexture.h"
 #include "agl/AglVideo.h"
+#include "ape/sys/ApeNameBook.h"
 #include "agl/gpu/Device.h"
 
 #include "ape/core/ApeSystem.h"
@@ -148,7 +149,12 @@ AglTopology* ToTopology(ape::world::AglMesh* mesh)
 void InstallWorldRenderHooks()
 {
     ape::world::ApeWorldRenderHooks& hooks = ape::world::g_worldRenderHooks;
-    hooks.findMesh = [](uint32_t nameHash) { return ToMesh(FindTopology(nameHash)); };
+    hooks.findMesh = [](uint32_t nameHash) {
+        AglTopology* mesh = FindTopology(nameHash);
+        if (!mesh && nameHash != 0)
+            ape::ReportNotLoaded("mesh", nameHash);
+        return ToMesh(mesh);
+    };
     hooks.getDefaultMesh = []() { return ToMesh(GetDefaultMesh()); };
     hooks.createLightLink = []() { return reinterpret_cast<ape::world::AglLightLink*>(CreateLight()); };
     hooks.freeLightLink = [](ape::world::AglLightLink* link) { FreeLight(reinterpret_cast<AglLight*>(link)); };
@@ -470,7 +476,7 @@ bool InitMaterialSystem()
     // with shaders of its own and only needs the programs' names and constant
     // tables, so it goes on with stand-in programs (AglStandInPrograms.h).
     if (archive == 0) {
-        plat::Log(plat::LogLevel::Warning, "Shader archive not found: using stand-in programs\n");
+        plat::Log(plat::LogLevel::Warning, "System\\Shaders.Zip is missing or damaged: using stand-in programs\n");
         EnableStandInPrograms();
     }
 
@@ -480,6 +486,7 @@ bool InitMaterialSystem()
     LoadCommonPostProcShaders();
     LoadStencilShadowShaders();
     InitShadowMapShaders();
+    LogMissingPrograms();
     if (archive != 0)
         ape::file::UnmountZipArchive(archive);
     for (int i = 0; i < 6; ++i)

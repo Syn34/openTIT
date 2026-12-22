@@ -5,10 +5,13 @@
 #include "agl/AglState.h"
 #include "ape/core/ApeString.h"
 #include "ape/file/ApeFile.h"
+#include "platform/Platform.h"
 
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <string>
+#include <vector>
 
 namespace agl {
 
@@ -43,8 +46,12 @@ gpu::CgProgram* LoadProgramImage(const char* format, const char* name)
     char path[256];
     std::snprintf(path, sizeof(path), format, name);
     uint32_t size = 0;
+    ape::file::QuietScope quiet;   // what is missing is reported together (LogMissingPrograms)
     return static_cast<gpu::CgProgram*>(ape::file::LoadFile(path, &size));
 }
+
+std::vector<std::string> g_missingPrograms;   // file names
+uint32_t g_requestedPrograms = 0;
 
 // Parameter types whose values can be patched into the microcode: float
 // vectors and the other embedded constant types the shaders use.
@@ -87,7 +94,6 @@ AglVertexProgram* CreateVertexProgram(gpu::CgProgram* program, const char* name)
     // Record the load once; binding the program is a call to this block.
     vp->commands.Reset();
     ape::StrCopyBounded(vp->info.name, name, sizeof(vp->info.name));
-    vp->info.standIn = StandInProgramsEnabled();
     vp->commands.SetVertexProgram(*program, vp->ucode, &vp->info);
     vp->commands.Return();
     return vp;
@@ -107,7 +113,6 @@ AglFragmentProgram* CreateFragmentProgram(gpu::CgProgram* program, const char* n
     std::memcpy(fp->ucode.data, ucode, fp->ucodeSize);
     fp->refCount = 1;
     ape::StrCopyBounded(fp->info.name, name, sizeof(fp->info.name));
-    fp->info.standIn = StandInProgramsEnabled();
     fp->desc.info = &fp->info;
     gpu::GetFragmentProgramDesc(program, &fp->desc, fp->ucode.Ptr());
     return fp;
@@ -169,11 +174,18 @@ AglVertexProgram* LoadVertexProgram(const char* name)
     auto it = g_vertexPrograms.find(hash);
     if (it != g_vertexPrograms.end())
         return it->second;
-    gpu::CgProgram* image = StandInProgramsEnabled() ? MakeStandInVertexImage(name)
-                                                     : LoadProgramImage("System\\Shaders\\%s_V.vpo", name);
-    if (!image)
-        return nullptr;
+    // NOTE: the console leaves a program that is not in the archive out; the game's archive
+    // lacks those of the engine's own material classes. A stand-in keeps materials of such a
+    // class drawable.
+    gpu::CgProgram* image = StandInProgramsEnabled() ? nullptr : LoadProgramImage("System\\Shaders\\%s_V.vpo", name);
+    const bool standIn = !image;
+    ++g_requestedPrograms;
+    if (standIn) {
+        g_missingPrograms.push_back(std::string(name) + "_V.vpo");
+        image = MakeStandInVertexImage(name);
+    }
     AglVertexProgram* vp = CreateVertexProgram(image, name);
+    vp->info.standIn = standIn;
     g_vertexPrograms[hash] = vp;
     vp->attributeInputMask = gpu::GetVertexAttribInputMask(vp->program);
     return vp;
@@ -186,11 +198,15 @@ AglFragmentProgram* LoadFragmentProgram(const char* name, const AglGlobalShaderP
     auto it = g_fragmentPrograms.find(hash);
     if (it != g_fragmentPrograms.end())
         return it->second;
-    gpu::CgProgram* image = StandInProgramsEnabled() ? MakeStandInFragmentImage(kGlobalParams, extra)
-                                                     : LoadProgramImage("System\\Shaders\\%s.fpo", name);
-    if (!image)
-        return nullptr;
+    gpu::CgProgram* image = StandInProgramsEnabled() ? nullptr : LoadProgramImage("System\\Shaders\\%s.fpo", name);
+    const bool standIn = !image;
+    ++g_requestedPrograms;
+    if (standIn) {
+        g_missingPrograms.push_back(std::string(name) + ".fpo");
+        image = MakeStandInFragmentImage(kGlobalParams, extra);
+    }
     AglFragmentProgram* fp = CreateFragmentProgram(image, name);
+    fp->info.standIn = standIn;
     g_fragmentPrograms[hash] = fp;
     BindShaderParams(fp, extra);
     return fp;
@@ -271,6 +287,17 @@ void UploadFragmentConstants(AglFragmentProgram* fp)
     uint8_t* copy = static_cast<uint8_t*>(buffer.data) + g_patch.freeOffset;
     std::memcpy(copy, ucode, fp->ucodeSize);
     Cmd().SetFragmentProgramAddress(buffer.Ptr(static_cast<size_t>(g_patch.freeOffset)));
+}
+
+void LogMissingPrograms()
+{
+    if (StandInProgramsEnabled() || g_requestedPrograms == 0)
+        return;
+    std::string names;
+    for (const std::string& name : g_missingPrograms)
+        names += (names.empty() ? ": " : ", ") + name;
+    plat::Log(plat::LogLevel::Info, "Shader programs: %u asked for, %u not in System\\Shaders.Zip (stand-ins are used)%s\n",
+              g_requestedPrograms, uint32_t(g_missingPrograms.size()), names.c_str());
 }
 
 void InitShaderPatchBuffer(uint32_t size)

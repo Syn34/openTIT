@@ -1,6 +1,7 @@
 // openTIT - Game entry point: engine configuration, boot sequence and main loop.
 #include "sly/SlyApp.h"
 #include "sly/GameSetup.h"
+#include "sly/TestFileExport.h"
 #include "sly/game/SlyGame.h"
 #include "sly/SlySystemPoll.h"
 #include "sly/LoadingScreen.h"
@@ -15,8 +16,10 @@
 #include "ape/core/ApeSysUtil.h"
 #include "ape/core/ApeSystem.h"
 #include "ape/world/ApeSceneSetup.h"
+#include "platform/CrashReport.h"
+#include "platform/LogFile.h"
 #include "platform/Platform.h"
-#include "platform/UserFiles.h"
+#include "platform/SystemInfo.h"
 #include "platform/Window.h"
 #include "sly/levels/ai/AIController.h"
 
@@ -211,6 +214,7 @@ void ForwardQuitSignal()
 [[noreturn]] void EndDuringStart()
 {
     plat::Log(plat::LogLevel::Info, "== Closed during start-up\n");
+    plat::FinishLogFile();
     std::fflush(nullptr);
     std::_Exit(0);
 }
@@ -319,10 +323,16 @@ int SlyMain(int argc, char** argv)
     // PC: the log, the window with input and sound output (or headless), and the game's files.
     plat::StartLogFile();
     plat::InstallCrashReport();
+    plat::LogSystemInfo();
     ape::SysUtilRegisterCallback(0, OnSystemEvent, nullptr);
     const bool hasWindowSystem = plat::StartWindowSystem();
-    if (!ChooseGameFolder(argc, argv, hasWindowSystem)) {
+    const bool exportOnly = TakeExportSwitch(argc, argv);
+    const bool chosen = ChooseGameFolder(argc, argv, hasWindowSystem);
+    if (chosen && exportOnly)
+        ExportTestFiles(hasWindowSystem);
+    if (!chosen || exportOnly) {
         plat::StopWindowSystem();
+        plat::FinishLogFile();
         return 0;
     }
     ConfigureEngine(ape::g_engineConfig);

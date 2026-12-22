@@ -11472,7 +11472,7 @@ ape::Matrix34 CrawlCameraView(const ape::Matrix34& frame)
 template <typename Fn> void ForEachGeomMaterial(ape::world::ApeObj* object, Fn fn)
 {
     auto* geom = static_cast<ape::world::ApeGeomDef*>(object->GetDef());
-    for (int lod = 0; lod < geom->m_lodCount; ++lod)
+    for (int lod = 0; geom && lod < geom->m_lodCount; ++lod)
         for (int i = 0; i < geom->GetLodMeshCount(lod); ++i)
             fn(geom->GetLodMaterial(lod, i));
 }

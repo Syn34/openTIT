@@ -26,8 +26,6 @@ struct ApeWorldRenderHooks {
     void (*releaseMesh)(AglMesh* mesh) = nullptr;
     // Marks a mesh as shadow caster (0x0050A214 with arguments 1, 0, 0).
     void (*enableMeshShadows)(AglMesh* mesh) = nullptr;
-    // Duplicates a mesh for a cloned definition (0x005095C0).
-    AglMesh* (*cloneMesh)(AglMesh* mesh) = nullptr;
     // Queues a mesh for drawing with the given draw parameters (0x005099B8).
     void (*drawMesh)(AglMesh* mesh, void* drawParams) = nullptr;
     // Propagates a value to the mesh (0x0050A19C). NOTE: purpose unknown.

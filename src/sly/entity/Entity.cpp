@@ -996,7 +996,7 @@ void ObjectSetTint(float amount, ape::world::ApeObj* object, const uint8_t color
     if (!object || object->GetType() != ape::world::kObjType_GeomInstance)
         return;
     auto* def = static_cast<ape::world::ApeGeomDef*>(object->GetDef());
-    for (uint32_t i = 0; i < def->m_lodCount; ++i) {
+    for (uint32_t i = 0; def && i < def->m_lodCount; ++i) {
         if (def->m_lods[i].mesh)
             MeshSetTint(def->m_lods[i].mesh, color, amount);
     }

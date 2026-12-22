@@ -21,6 +21,16 @@ list(REMOVE_ITEM OPENTIT_SOURCES ${OPENTIT_PC_SOURCES})
 add_executable(opentit ${OPENTIT_SOURCES})
 target_include_directories(opentit PRIVATE ${CMAKE_SOURCE_DIR}/src)
 
+# The log names the commit the program was built from. Give it by hand for sources without
+# their Git folder.
+set(OPENTIT_COMMIT "" CACHE STRING "Commit named in the log (empty: ask Git)")
+add_custom_target(opentit_commit
+  COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${CMAKE_SOURCE_DIR} -DOUTPUT=${CMAKE_BINARY_DIR}/generated/opentit_commit.h
+          -DCOMMIT=${OPENTIT_COMMIT} -P ${CMAKE_SOURCE_DIR}/tools/build_commit.cmake
+  BYPRODUCTS ${CMAKE_BINARY_DIR}/generated/opentit_commit.h)
+add_dependencies(opentit opentit_commit)
+target_include_directories(opentit PRIVATE ${CMAKE_BINARY_DIR}/generated)
+
 # minimp3 (third_party/minimp3) decodes MP3 sound data; only this file sees it.
 set_source_files_properties(${CMAKE_SOURCE_DIR}/src/middleware/audio/SndMp3.cpp PROPERTIES
                             INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/third_party)

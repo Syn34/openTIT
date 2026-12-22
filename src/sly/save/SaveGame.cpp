@@ -5,6 +5,7 @@
 #include "ape/level/ApeGui.h"
 #include "ape/xml/ApeStringTable.h"
 #include "platform/Platform.h"
+#include "sly/game/SystemMessages.h"
 #include "sly/game/goals/JobManager.h"
 #include "sly/save/GameSettings.h"
 #include "sly/trophy/TrophyManager.h"
@@ -59,26 +60,58 @@ fs::path SaveRoot()
     return plat::HostPath(plat::ToWritablePath("savedata"));
 }
 
+// Writes a new file next to `path` and puts it in its place once it is
+// complete, so an interrupted save leaves the old one intact.
 bool WriteFile(const fs::path& path, const void* data, size_t size)
 {
     std::error_code ec;
     fs::create_directories(path.parent_path(), ec);
-    FILE* f = plat::OpenHostFile(plat::ToUtf8(path), "wb");
+    fs::path fresh = path;
+    fresh += ".new";
+    FILE* f = plat::OpenHostFile(plat::ToUtf8(fresh), "wb");
     if (!f)
         return false;
-    const bool ok = std::fwrite(data, 1, size, f) == size;
-    return std::fclose(f) == 0 && ok;
+    bool ok = std::fwrite(data, 1, size, f) == size;
+    ok = std::fclose(f) == 0 && ok;
+    if (ok)
+        fs::rename(fresh, path, ec);
+    if (ok && !ec)
+        return true;
+    fs::remove(fresh, ec);
+    return false;
 }
 
-// Returns false (and sets the fail reason) if the file is missing or short.
+// The console's save utility protects the files with its own check values;
+// on the PC the data file ends with the CRC-32 of the data. Files without
+// it (the first PC builds) are accepted as they are.
+constexpr uint32_t kCheckTag = 0x4B434853u;   // "SHCK"
+struct CheckValue {
+    uint32_t tag = kCheckTag;
+    uint32_t crc = 0;
+};
+
+uint32_t DataCrc(const uint8_t* data, size_t size)
+{
+    uint32_t crc = 0xFFFFFFFFu;
+    for (size_t i = 0; i < size; ++i) {
+        crc ^= data[i];
+        for (int bit = 0; bit < 8; ++bit)
+            crc = (crc >> 1) ^ ((crc & 1) ? 0xEDB88320u : 0u);
+    }
+    return ~crc;
+}
+
+// Returns false if the file is missing (no fail reason: kSaveFail_NoData
+// means another user's data to the callers) or short (corrupt).
 bool ReadFile(const fs::path& path, void* out, size_t size)
 {
     FILE* f = plat::OpenHostFile(plat::ToUtf8(path), "rb");
-    if (!f) {
-        g_failReason = kSaveFail_NoData;
+    if (!f)
         return false;
-    }
-    const bool ok = std::fread(out, 1, size, f) == size;
+    bool ok = std::fread(out, 1, size, f) == size;
+    CheckValue check;
+    if (ok && std::fread(&check, 1, sizeof(check), f) == sizeof(check))
+        ok = check.tag == kCheckTag && check.crc == DataCrc(static_cast<const uint8_t*>(out), size);
     std::fclose(f);
     if (!ok)
         g_failReason = kSaveFail_Corrupt;
@@ -89,7 +122,13 @@ bool WriteSave(const char* folder, const char* fileName, const void* data, size_
 {
     const fs::path dir = SaveRoot() / folder;
     const std::string param = std::string(g_title) + "\n" + g_subtitle + "\n" + g_details + "\n";
-    return WriteFile(dir / fileName, data, size) && WriteFile(dir / kParamFile, param.data(), param.size());
+    CheckValue check;
+    check.crc = DataCrc(static_cast<const uint8_t*>(data), size);
+    std::vector<uint8_t> file(size + sizeof(check));
+    std::memcpy(file.data(), data, size);
+    std::memcpy(file.data() + size, &check, sizeof(check));
+    return WriteFile(dir / fileName, file.data(), file.size()) &&
+           WriteFile(dir / kParamFile, param.data(), param.size());
 }
 
 // Starts `worker` on its own thread unless an operation is already running.
@@ -208,7 +247,11 @@ std::vector<SaveFolderEntry> ListSaveFolders()
         if (entry.name.compare(0, std::strlen(kSavePrefix), kSavePrefix) != 0 &&
             entry.name != kSettingsDir)
             continue;
-        entry.modified = e.last_write_time(ec);
+        // The date of the data file: a folder's own date need not change when
+        // a file in it is replaced.
+        entry.modified = fs::last_write_time(e.path() / (entry.name == kSettingsDir ? kSettingsFile : kGameFile), ec);
+        if (ec)
+            entry.modified = e.last_write_time(ec);
         for (const fs::directory_entry& f : fs::directory_iterator(e.path(), ec))
             if (f.is_regular_file(ec))
                 entry.bytes += f.file_size(ec);
@@ -229,13 +272,30 @@ struct SaveStepState {
 };
 SaveStepState g_step;
 
+// Folder picked in the chooser below (empty: the newest).
+std::string g_chosenFolder;
+
+// A game save with its data file.
+bool IsLoadableSave(const SaveFolderEntry& entry)
+{
+    std::error_code ec;
+    return entry.name.compare(0, std::strlen(kSavePrefix), kSavePrefix) == 0 &&
+           fs::exists(SaveRoot() / entry.name / kGameFile, ec);
+}
+
 // @func 0x000B1310 SelectLoadFolder
 // List step of "load": the newest game save. Also records whether the
 // player has any save at all.
+// (the player's choice when there are several, see SaveChooser).
 bool SelectLoadFolder(const std::vector<SaveFolderEntry>& list)
 {
+    if (!g_chosenFolder.empty()) {
+        g_step.folder = g_chosenFolder;
+        g_savedThisSession = true;
+        return true;
+    }
     for (const SaveFolderEntry& entry : list) {
-        if (entry.name.compare(0, std::strlen(kSavePrefix), kSavePrefix) == 0) {
+        if (IsLoadableSave(entry)) {
             g_step.folder = entry.name;
             g_savedThisSession = true;
             return true;
@@ -255,7 +315,9 @@ bool CheckLoadFolder(const std::string& folder, const char* fileName, size_t siz
     g_step.fileSize = size;
     std::error_code ec;
     const fs::path file = SaveRoot() / folder / fileName;
-    g_step.corrupt = fs::exists(file, ec) && fs::file_size(file, ec) != size;
+    const bool exists = fs::exists(file, ec);
+    const uintmax_t length = exists ? fs::file_size(file, ec) : 0;
+    g_step.corrupt = exists && length != size && length != size + sizeof(CheckValue);
     if (g_step.corrupt)
         g_failReason = kSaveFail_Corrupt;
     return !g_step.corrupt;
@@ -291,7 +353,6 @@ bool SelectContinueFolder(const std::vector<SaveFolderEntry>& list)
             return true;
         }
     }
-    g_failReason = kSaveFail_NoData;
     return false;
 }
 
@@ -410,14 +471,98 @@ int32_t ComputeRequiredSpace(const std::vector<SaveFolderEntry>& list)
 
 // -- workers -------------------------------------------------------------------
 
+// The console's save browser lets the player pick the save to load or to
+// delete. The PC asks for one save after the other, the newest first, with
+// the description stored next to it. Runs on the game's thread, polled.
+class SaveChooser {
+public:
+    enum Result { kPending, kChosen, kCancelled };
+
+    bool Active() const { return m_active; }
+    // Starts asking; false when there is nothing to ask (`minimum` saves are
+    // needed) or no dialog can be shown.
+    bool Begin(const char* question, size_t minimum)
+    {
+        m_question = question;
+        m_folders.clear();
+        m_index = 0;
+        for (const SaveFolderEntry& entry : ListSaveFolders()) {
+            if (IsLoadableSave(entry))
+                m_folders.push_back(entry.name);
+        }
+        m_active = m_folders.size() >= minimum && Ask();
+        return m_active;
+    }
+    Result Poll()
+    {
+        const int answer = PollSystemMessage();
+        if (answer == kSystemMessage_Open)
+            return kPending;
+        if (answer == kSystemMessage_Yes) {
+            g_chosenFolder = m_folders[m_index];
+            m_active = false;
+            return kChosen;
+        }
+        if (++m_index < m_folders.size() && Ask())
+            return kPending;
+        m_active = false;
+        return kCancelled;
+    }
+
+private:
+    bool Ask() const
+    {
+        std::string text;
+        if (FILE* f = plat::OpenHostFile(plat::ToUtf8(SaveRoot() / m_folders[m_index] / kParamFile), "rb")) {
+            char buffer[0x500];
+            text.assign(buffer, std::fread(buffer, 1, sizeof(buffer), f));
+            std::fclose(f);
+        }
+        text += "\n";
+        text += m_question;
+        if (m_folders.size() > 1)
+            text += " (" + std::to_string(m_index + 1) + "/" + std::to_string(m_folders.size()) + ")";
+        return ShowSystemMessage(text.c_str(), kMessage_YesNo);
+    }
+
+    std::vector<std::string> m_folders;
+    size_t m_index = 0;
+    const char* m_question = "";
+    bool m_active = false;
+};
+SaveChooser g_chooser;
+
+// Runs the chooser in front of an operation. True while it holds the call
+// back, with the call's result in `result`; the operation starts otherwise.
+bool ChooseSave(const char* question, size_t minimum, int32_t& result)
+{
+    if (!g_chooser.Active()) {
+        if (g_state != kSave_Idle)
+            return false;
+        g_chosenFolder.clear();
+        if (!g_chooser.Begin(question, minimum))
+            return false;
+        g_state = kSave_Busy;
+        result = kSave_Busy;
+        return true;
+    }
+    result = kSave_Busy;
+    const SaveChooser::Result choice = g_chooser.Poll();
+    if (choice == SaveChooser::kPending)
+        return true;
+    g_state = kSave_Idle;
+    if (choice == SaveChooser::kChosen)
+        return false;
+    g_failReason = kSaveFail_None;
+    result = kSave_Failed;
+    return true;
+}
+
 // @func 0x000B01F4 ListLoadWorker
-// The console lets the player pick a save in the system browser; the PC
-// version loads the most recently written save.
 void ListLoadWorker()
 {
     std::memset(g_buffer, 0, sizeof(g_buffer));
     if (!SelectLoadFolder(ListSaveFolders())) {
-        g_failReason = kSaveFail_NoData;
         g_state = kSave_Failed;
         return;
     }
@@ -450,13 +595,16 @@ void AutoSaveWorker()
 }
 
 // @func 0x000B0B84 DeleteWorker
-// The console opens the system delete dialog; on PC the current save folder is removed.
+// The console opens the system delete dialog; on PC the save picked in the
+// chooser is removed.
 void DeleteWorker()
 {
-    if (g_currentFolder[0]) {
+    if (!g_chosenFolder.empty()) {
         std::error_code ec;
-        fs::remove_all(SaveRoot() / g_currentFolder, ec);
-        g_currentFolder[0] = '\0';
+        fs::remove_all(SaveRoot() / g_chosenFolder, ec);
+        if (g_chosenFolder == g_currentFolder)
+            g_currentFolder[0] = '\0';
+        g_chosenFolder.clear();
     }
     g_state = kSave_Success;
 }
@@ -748,6 +896,9 @@ int32_t SaveGameToList(const void* data, size_t size)
 // @func 0x000AEEC0 LoadGameFromList
 int32_t LoadGameFromList(void* out)
 {
+    int32_t result = kSave_Busy;
+    if (ChooseSave("Load this saved game?", 2, result))
+        return result;
     const int32_t state = g_state.load();
     if (state == kSave_Success)
         std::memcpy(out, g_buffer, kSaveGameSize);
@@ -776,6 +927,9 @@ int32_t AutoSaveGame(const void* data, size_t size)
 // @func 0x000AF0E4 DeleteGame
 int32_t DeleteGame()
 {
+    int32_t result = kSave_Busy;
+    if (ChooseSave("Delete this saved game?", 1, result))
+        return result;
     return PollOperation([] {
         g_savedThisSession = false;
         RunWorker(DeleteWorker);
@@ -787,7 +941,10 @@ int32_t ContinueGame(void* out)
 {
     if (g_state.load() == kSave_Success)
         std::memcpy(out, g_buffer, kSaveGameSize);
-    return PollOperation([] { RunWorker(ContinueWorker); });
+    return PollOperation([] {
+        g_failReason = kSaveFail_None;
+        RunWorker(ContinueWorker);
+    });
 }
 
 // @func 0x000AF274 ContinueSaveAvailable
@@ -839,11 +996,29 @@ int32_t LoadSettings(void* out)
 {
     if (g_state.load() == kSave_Success)
         std::memcpy(out, g_buffer, kSettingsSize);
-    return PollOperation([] { RunWorker(SettingsLoadWorker); });
+    return PollOperation([] {
+        // NOTE: the console keeps the previous operation's reason here.
+        g_failReason = kSaveFail_None;
+        RunWorker(SettingsLoadWorker);
+    });
+}
+
+void StartNewSaveSlot()
+{
+    if (g_state.load() != kSave_Busy)
+        g_currentFolder[0] = '\0';
+}
+
+void WaitForSaveWorker()
+{
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while ((g_state == kSave_Busy || g_cloudState == kSave_Busy) && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
 }
 
 SaveFailReason GetLastSaveFailReason() { return g_failReason; }
 bool IsSaveInProgress() { return g_saveInProgress; }
+bool IsCloudTransferBusy() { return g_cloudBusy; }
 int32_t SaveSystemState() { return g_state.load(); }
 bool HasSavedThisSession() { return g_savedThisSession; }
 const char* GetCurrentSaveFolder() { return g_currentFolder; }

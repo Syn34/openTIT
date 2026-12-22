@@ -29,7 +29,7 @@ enum SaveFailReason : int32_t {
     kSaveFail_None    = 0,
     kSaveFail_Canceled  = 1,   // cloud: the network start dialog was cancelled
     kSaveFail_NoCloudData = 2, // cloud: nothing stored for this account
-    kSaveFail_NoData  = 3,
+    kSaveFail_NoData  = 3,    // the data belongs to another user (a missing save gives kSaveFail_None)
     kSaveFail_NotSignedIn = 4, // cloud: account not signed in / restricted
     kSaveFail_Corrupt = 5,
 };
@@ -58,8 +58,14 @@ int32_t LoadSettings(void* out);
 int32_t CloudUploadSave(const void* data, size_t size);
 int32_t CloudDownloadSave(void* out, size_t size);
 
+// The next SaveGameToList makes a new slot instead of writing the current one
+// (a new game; the console's save browser offers the new slot itself).
+void StartNewSaveSlot();
+// Lets a running save finish (at most five seconds) before the game ends.
+void WaitForSaveWorker();
 SaveFailReason GetLastSaveFailReason();
 bool IsSaveInProgress();           // drives the "saving" icon
+bool IsCloudTransferBusy();        // a cloud transfer runs (menus take no input)
 // The operation state (SaveResult; console global 0x00F9D1A8).
 int32_t SaveSystemState();
 bool HasSavedThisSession();

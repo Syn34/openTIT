@@ -54,7 +54,8 @@ protected:
 // (loadCount); the data is loaded on the first load reference.
 class ApeGuiResource : public ApeGuiRefCounted {
 public:
-    // 'path' may contain "$<var>" references; see SetGuiLanguagePath().
+    // 'path' may contain a "$<var>" reference: the texture type becomes "tga",
+    // an unknown name nothing.
     // 'owner' is the GUI file that created the resource.
     ApeGuiResource(const char* name, const char* path, void* owner);
     ~ApeGuiResource() override;
@@ -186,9 +187,6 @@ public:
 // Creates a font set from a <fontset name scale preload> element with
 // <page name scale tracking> children naming existing fonts.
 ApeGuiFontSet* CreateGuiFontSet(xml::XmlDocument* doc, xml::XmlElement* element, void* owner);
-
-// Value substituted for "$<language variable>" in resource paths.
-void SetGuiLanguagePath(const char* path);
 
 // ---------------------------------------------------------------------------
 // Objects

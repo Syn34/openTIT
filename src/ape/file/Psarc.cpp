@@ -930,6 +930,37 @@ uint64_t PsarcArchive::EntrySize(int index) const
     return index > 0 && index < (int)m_entries.size() ? m_entries[size_t(index)].size : 0;
 }
 
+std::vector<uint8_t> PsarcArchive::ReadEntry(int index)
+{
+    return index > 0 && index < (int)m_entries.size() ? ReadWholeEntry(m_entries[size_t(index)]) : std::vector<uint8_t>();
+}
+
+bool PsarcArchive::GetStoredEntry(int index, StoredEntry& out) const
+{
+    if (index <= 0 || index >= (int)m_entries.size())
+        return false;
+    const Entry& entry = m_entries[size_t(index)];
+    out = StoredEntry{};
+    out.name = entry.name;
+    std::memcpy(out.digest, entry.toc.Digest(), sizeof(out.digest));
+    out.size = entry.size;
+    out.offset = entry.offset;
+    out.hasBlocks = m_compressed && entry.firstBlock != kNoBlocks;
+    if (!out.hasBlocks) {
+        out.storedSize = entry.size;
+        return true;
+    }
+    const uint64_t blocks = (entry.size + m_blockSize - 1) / m_blockSize;
+    if (entry.firstBlock + blocks > m_blockCount)
+        return false;
+    for (uint64_t i = 0; i < blocks; ++i) {
+        const uint32_t slot = uint32_t(psarc::ReadBigEndian(m_table.SizeSlot(entry.firstBlock + uint32_t(i)), m_table.sizeBytes));
+        out.blockSizes.push_back(slot);
+        out.storedSize += slot ? slot : m_blockSize;
+    }
+    return true;
+}
+
 std::vector<std::pair<std::string, int>> PsarcArchive::NamedEntries() const
 {
     return { m_byName.begin(), m_byName.end() };

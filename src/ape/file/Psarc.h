@@ -245,6 +245,24 @@ public:
     // Every named entry: its normalised path (NormalizeArchivePath) and index.
     std::vector<std::pair<std::string, int>> NamedEntries() const;
     const std::string& Path() const { return m_path; }
+    // The whole decoded entry; empty when it cannot be decoded.
+    std::vector<uint8_t> ReadEntry(int index);
+
+    // An entry as the archive stores it, for copying it into another archive.
+    struct StoredEntry {
+        std::string name;               // as the manifest spells it
+        uint8_t digest[16] = {};
+        uint64_t size = 0;              // decoded
+        uint64_t offset = 0;            // of its bytes in the archive file
+        uint64_t storedSize = 0;
+        bool hasBlocks = false;         // false: stored whole, without slots in the size table
+        std::vector<uint32_t> blockSizes; // the slots: stored size of each block, 0 = a full one
+    };
+    bool GetStoredEntry(int index, StoredEntry& out) const;
+    // Bytes of the archive file.
+    bool ReadBytes(uint64_t offset, void* dst, size_t bytes) { return ReadRaw(offset, dst, bytes); }
+    uint32_t BlockSize() const { return m_blockSize; }
+    uint32_t ArchiveFlags() const { return m_flags; }
     // Whether bytes [0, end) of entry `index` are stored as is (no block
     // up to there is compressed), so they can be read straight from the file.
     bool IsStoredUpTo(int index, uint64_t end) const;

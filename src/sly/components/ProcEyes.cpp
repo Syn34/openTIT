@@ -12,6 +12,7 @@
 #include "ape/world/ApeSkeleton.h"
 #include "ape/math/ApeMath.h"
 #include "sly/game/SlyGame.h"
+#include "sly/game/ObjectHelpers.h"
 
 #include <algorithm>
 
@@ -25,6 +26,8 @@ void ProcEyesComponent::LoadMaterial(Eye& eye, uint32_t materialName)
     ape::world::ApeObj* object = owner ? owner->object : nullptr;
     if (object && materialName && object->GetType() == ape::world::kObjType_GeomInstance)
         eye.material = GeomFindMaterial(object, materialName);
+    if (!eye.material && materialName)
+        LogMissing("eye material", nullptr, materialName, owner && owner->def ? owner->def->name : "");
     if (!eye.material)
         return;
     agl::AglMaterial* m = eye.material;

@@ -53,6 +53,7 @@
 #include "sly/entity/Character.h"
 #include "sly/objects/Trigger.h"
 #include "sly/gameplay/MinigameClasses.h"
+#include "sly/game/ObjectHelpers.h"
 
 #include <vector>
 
@@ -148,8 +149,13 @@ void EntitySetUpObject(Entity* entity, const EntityInstanceDesc& desc)
     }
 
     ape::world::ApeObj* object = entity->object;
-    if (!object)
-        return;   // NOTE: the console prints the missing name here
+    if (!object) {
+        // The console prints the missing name here.
+        const char* wanted = hasGeomName ? geomName : "";
+        if (objectHash != 0 || geomHash != 0 || hasGeomName)
+            LogMissing("model", wanted, objectHash ? objectHash : geomHash, desc.name);
+        return;
+    }
     object->field_118 = entity;
     object->field_114 = reinterpret_cast<void*>(uintptr_t(kObjectTag_Entity));
     object->SetVisible((desc.flags & EntityInstanceDesc::kDesc_PlacementBit31) != 0, true);
@@ -187,6 +193,8 @@ void EntitySetUpObject(Entity* entity, const EntityInstanceDesc& desc)
     if (def->havokSkeleton != 0) {
         if (void* skeleton = anim::FindAnimSkeleton(def->havokSkeleton))
             controller->BindSkeleton(static_cast<const anim::HkaSkeleton*>(skeleton), false);
+        else
+            LogMissing("animation skeleton", nullptr, def->havokSkeleton, desc.name);
     }
 }
 // EntityApplyAttachments (0x000D1B10) lives in Entity.cpp.
@@ -479,9 +487,9 @@ void QueueObjectFlash(ape::world::ApeObj* object, const uint8_t color[4], bool a
 {
     if (object->GetType() == ape::world::kObjType_GeomInstance) {
         FrameBufferPair* buffers = g_game ? g_game->openPassBuffers : nullptr;
-        if (buffers && buffers->current) {
+        auto* def = static_cast<ape::world::ApeGeomDef*>(object->GetDef());
+        if (def && def->m_lods[0].mesh && buffers && buffers->current) {
             ape::ApeCallBuffer* calls = buffers->current;
-            auto* def = static_cast<ape::world::ApeGeomDef*>(object->GetDef());
             // In stereo the second LOD of a skinned object gives the part
             // layout. NOTE: the draw itself still asks for LOD 0.
             int lodIndex = 0;

@@ -135,7 +135,7 @@ agl::AglMaterialAnim* FillAnim(ape::world::ApeObj* geom)
         return nullptr;
     auto* def = static_cast<ape::world::ApeGeomDef*>(geom->GetDef());
     auto* topology = reinterpret_cast<agl::AglTopology*>(def->m_lods[0].mesh);
-    return topology ? topology->meshes[0].material->anim : nullptr;
+    return topology && topology->meshCount ? topology->meshes[0].material->anim : nullptr;
 }
 
 } // namespace

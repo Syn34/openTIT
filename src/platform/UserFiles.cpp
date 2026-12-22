@@ -4,8 +4,7 @@
 #include "platform/Platform.h"
 
 #include <cstdlib>
-#include <ctime>
-#include <mutex>
+#include <cwchar>
 #include <vector>
 
 #if defined(_WIN32)
@@ -24,8 +23,6 @@ namespace fs = std::filesystem;
 namespace {
 
 const char* const kSettingsFile = "openTIT.ini";
-const char* const kLogFile = "opentit.log";
-const char* const kPreviousLogFile = "opentit.previous.log";
 
 #if defined(_WIN32)
 std::wstring ToWide(const std::string& utf8)
@@ -128,17 +125,6 @@ std::vector<Setting> LoadSettings()
         start = end + 1;
     }
     return settings;
-}
-
-struct LogFile {
-    std::mutex lock;
-    std::FILE* file = nullptr;
-    bool lineStart = true;   // the next text begins a line, which starts with the time (seconds)
-};
-LogFile& TheLogFile()
-{
-    static LogFile* const s_log = new LogFile;   // used until the very end of the process
-    return *s_log;
 }
 
 } // namespace
@@ -250,87 +236,5 @@ bool WriteSetting(const std::string& key, const std::string& value)
         std::fprintf(file, "%s=%s\n", setting.key.c_str(), setting.value.c_str());
     return std::fclose(file) == 0;
 }
-
-// --- log --------------------------------------------------------------------------------
-
-void StartLogFile()
-{
-    const std::string name = GetUserFolder() + kLogFile;
-    LogFile& log = TheLogFile();
-    std::lock_guard<std::mutex> lock(log.lock);
-    if (log.file)
-        return;
-    std::error_code ec;
-    fs::rename(HostPath(name), HostPath(GetUserFolder() + kPreviousLogFile), ec);
-    log.file = OpenHostFile(name, "wb");
-    if (!log.file)
-        return;
-    const std::time_t now = std::time(nullptr);
-    char date[64] = "";
-    std::strftime(date, sizeof(date), "%Y-%m-%d %H:%M:%S", std::localtime(&now));
-    std::fprintf(log.file, "openTIT log, %s\n", date);
-    std::fflush(log.file);
-}
-
-void WriteLogFile(const char* prefix, const char* fmt, va_list args)
-{
-    LogFile& log = TheLogFile();
-    std::lock_guard<std::mutex> lock(log.lock);
-    if (!log.file)
-        return;
-    char text[4096];
-    const int length = std::vsnprintf(text, sizeof(text), fmt, args);
-    if (log.lineStart)
-        std::fprintf(log.file, "%8.3f ", double(GetSystemTimeUsec()) / 1e6);
-    std::fputs(prefix, log.file);
-    std::fputs(text, log.file);
-    if (length > 0)
-        log.lineStart = size_t(length) >= sizeof(text) || text[length - 1] == '\n';
-    std::fflush(log.file);
-}
-
-// --- crashes ------------------------------------------------------------------------------
-
-#if defined(_WIN32)
-namespace {
-
-LONG WINAPI ReportCrash(EXCEPTION_POINTERS* info)
-{
-    static volatile LONG s_reported = 0;
-    if (InterlockedExchange(&s_reported, 1))
-        return EXCEPTION_CONTINUE_SEARCH;
-    // Offsets into the program do not depend on where it was loaded.
-    const auto base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
-    const auto offset = [base](const void* address) {
-        return static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(address) - base);
-    };
-    const EXCEPTION_RECORD& record = *info->ExceptionRecord;
-    Log(LogLevel::Error, "CRASH: exception %08lX at program offset %llX\n", record.ExceptionCode,
-        offset(record.ExceptionAddress));
-#if defined(_M_X64) || defined(__x86_64__)
-    CONTEXT context = *info->ContextRecord;
-    for (int depth = 0; depth < 32 && context.Rip; ++depth) {
-        Log(LogLevel::Error, "  called from offset %llX\n", offset(reinterpret_cast<void*>(context.Rip)));
-        DWORD64 imageBase = 0;
-        PRUNTIME_FUNCTION function = RtlLookupFunctionEntry(context.Rip, &imageBase, nullptr);
-        if (!function)
-            break;
-        void* handlerData = nullptr;
-        DWORD64 frame = 0;
-        RtlVirtualUnwind(UNW_FLAG_NHANDLER, imageBase, context.Rip, function, &context, &handlerData, &frame, nullptr);
-    }
-#endif
-    const std::wstring text = L"The game stopped because of an error. What happened is written in\n\n" +
-                              ToWide(GetUserFolder() + kLogFile);
-    MessageBoxW(nullptr, text.c_str(), L"openTIT", MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
-    return EXCEPTION_EXECUTE_HANDLER;
-}
-
-} // namespace
-
-void InstallCrashReport() { SetUnhandledExceptionFilter(ReportCrash); }
-#else
-void InstallCrashReport() {}
-#endif
 
 } // namespace plat

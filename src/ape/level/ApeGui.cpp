@@ -23,9 +23,9 @@ namespace ape {
 
 namespace {
 
-// NOTE: hash of the "$..." path variable replaced by the language folder;
-// the variable's spelling is not known.
-constexpr uint32_t kLanguageVarHash = 0x243084BD;
+// The "$..." path variable that stands for the texture type of the platform.
+// NOTE: its spelling is not known, only its hash.
+constexpr uint32_t kTextureTypeVarHash = 0x243084BD;
 constexpr uint32_t kPreloadHash = 0x17CFF9E9;      // "preload"
 constexpr uint32_t kZTestHash = 0x051B7FEC;         // "ztest"
 constexpr uint32_t kTextureFlagBHash = 0x2E8401A3;
@@ -39,7 +39,7 @@ constexpr uint32_t kFontSetPageHash = 0x00255A8F;
 constexpr uint32_t kFontTrackingHash = 0x7A600EB7;   // "tracking"
 
 
-const char* s_languagePath = "";                    // 0x00F668A4
+const char* const kTextureType = "tga";               // 0x00F668A4 (nothing changes it)
 ApeGuiObject* s_rootObjects = nullptr;              // 0x00F66868
 StringTable* s_stringTable = nullptr;               // 0x00F6687C
 
@@ -108,8 +108,8 @@ ApeGuiResource::ApeGuiResource(const char* name, const char* path, void* owner)
             }
             variable[n] = '\0';
             // The character that ended the name is handled normally.
-            if (HashNameNoCase(variable) == kLanguageVarHash) {
-                for (const char* s = s_languagePath; *s && length < 0x3F && length < capacity; ++s)
+            if (HashNameNoCase(variable) == kTextureTypeVarHash) {
+                for (const char* s = kTextureType; *s && length < 0x3F && length < capacity; ++s)
                     m_path[length++] = *s;
             }
             continue;
@@ -183,11 +183,6 @@ ApeGuiResource* ApeGuiResource::FindByName(uint32_t nameHash)
         if (r->m_nameHash == nameHash)
             return r;
     return nullptr;
-}
-
-void SetGuiLanguagePath(const char* path)
-{
-    s_languagePath = path ? path : "";
 }
 
 // ---------------------------------------------------------------------------

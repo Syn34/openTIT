@@ -7,6 +7,8 @@
 
 #include <cstring>
 #include <map>
+#include <mutex>
+#include <set>
 #include <string>
 
 namespace ape::iff {
@@ -168,9 +170,20 @@ bool IffReader::ParseChunks(void* arg)
 
         if (const ChunkDesc* desc = FindChunkHandler(chunk->id); desc && desc->handler) {
             result = desc->handler(this, arg) != 0;
+            if (!result)
+                plat::Log(plat::LogLevel::Info, "%s: chunk '%s' at offset %u ended the reading of its parent\n",
+                          file->GetName(), PrintableId(stack->chunks[stack->top].id).c_str(),
+                          (unsigned)stack->chunks[stack->top].start);
         } else if (s_unknownChunkHandler) {
             s_unknownChunkHandler(this, chunk->id);
             result = false;
+        } else {
+            static std::set<uint32_t> s_seen;
+            static std::mutex s_seenLock;
+            std::lock_guard<std::mutex> lock(s_seenLock);
+            if (s_seen.insert(chunk->id).second)
+                plat::Log(plat::LogLevel::Info, "%s: nothing reads chunks of type '%s'\n", file->GetName(),
+                          PrintableId(chunk->id).c_str());
         }
 
         // Close the chunk and continue right after it, whatever the handler read.

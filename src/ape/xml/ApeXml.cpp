@@ -2,6 +2,7 @@
 #include "ape/xml/ApeXml.h"
 
 #include "ape/core/ApeString.h"
+#include "ape/sys/ApeNameBook.h"
 #include "ape/file/ApeFile.h"
 #include "platform/Platform.h"
 
@@ -725,6 +726,7 @@ bool XmlDocument::LoadFromMemory(std::vector<uint8_t> image, const char* name)
         return fail("damaged compiled XML file");
     }
     m_valid = true;
+    RememberNamesIn(m_image.data(), m_image.size());
     return true;
 }
 

@@ -5,6 +5,7 @@
 #include "ape/file/ApeFile.h"
 #include "ape/memory/ApeMem.h"
 #include "ape/sys/ApeIff.h"
+#include "platform/Platform.h"
 
 #include <cstring>
 
@@ -72,6 +73,8 @@ AglTexture* TextureLoadFile(const char* path, bool useDefaultOnFailure)
         texture->name[sizeof(texture->name) - 1] = '\0';
         texture->nameHash = ape::HashNameNoCase(texture->name);
         if (!texture->Load(data, size, extension)) {
+            plat::Log(plat::LogLevel::Warning, "%s: cannot use this image (%u bytes): damaged or of an unknown kind\n",
+                      path, size);
             texture->Release();
             texture = nullptr;
         }

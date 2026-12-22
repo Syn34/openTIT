@@ -9,6 +9,7 @@
 #include "ape/math/ApeMatrixOps.h"
 #include "ape/world/ApeObj.h"
 #include "sly/entity/EntityHooks.h"
+#include "sly/game/ObjectHelpers.h"
 
 #include <cmath>
 
@@ -46,7 +47,10 @@ bool Entity::PlayClip(float speed, float blend, float duration, void* clip, uint
 bool Entity::PlayClipByHash(float speed, float blend, float duration, uint32_t clip, uint32_t layer, bool loop,
                             uint32_t listener)
 {
-    return PlayClip(speed, blend, duration, FindAnimClip(clip), layer, loop, listener);
+    void* found = FindAnimClip(clip);
+    if (!found && clip != 0)
+        LogMissing("animation clip", nullptr, clip, def ? def->name : "");
+    return PlayClip(speed, blend, duration, found, layer, loop, listener);
 }
 
 // @func 0x000DC0F8 Entity::PlayClipByName

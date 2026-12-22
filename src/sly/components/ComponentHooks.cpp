@@ -111,7 +111,9 @@ void QueueMaterialOverrideDraw(ape::world::ApeObj* object, agl::AglMaterial* mat
 {
     const auto& hooks = ape::world::g_worldRenderHooks;
     auto* def = static_cast<ape::world::ApeGeomDef*>(object->GetDef());
-    ape::world::AglMesh* mesh = def->m_lods[0].mesh;
+    ape::world::AglMesh* mesh = def ? def->m_lods[0].mesh : nullptr;
+    if (!mesh)
+        return;
     const bool flagged = (hooks.getMeshPartMaterialFlags(mesh, 0) & agl::AglMaterial::kFlag_20) != 0;
     FrameBufferPair* buffers = g_game ? g_game->openPassBuffers : nullptr;
     if (flagged && buffers && buffers->current) {

@@ -13,6 +13,7 @@
 #include "ape/math/ApeMath.h"
 #include "ape/sys/ApeGeometry.h"
 #include "ape/sys/ApeIff.h"
+#include "ape/sys/ApeNameBook.h"
 #include "ape/world/ApeInstances.h"
 
 #include <cmath>
@@ -365,8 +366,11 @@ void AglMaterial::Setup(AglMaterialDesc* desc)
 {
     nameHash = desc->nameHash;
     AglTexture* texture = FindTexture(desc->field_0);
-    if (!texture)
+    if (!texture) {
+        if (desc->field_0 != 0)
+            ape::ReportNotLoaded("texture", desc->field_0, "of material " + ape::NameOfHash(nameHash) + ", white instead");
         texture = GetDefaultTexture(kAglTex_White);
+    }
     AddTexture(texture);
 
     for (int i = 0; i < 4; ++i) {
@@ -422,8 +426,11 @@ void AglMaterial::Setup(AglMaterialDesc* desc)
     do {
         const uint32_t requested = desc->replacementClass;
         cls = FindShaderClass(requested);
-        if (!cls)
+        if (!cls) {
+            if (requested != 0)
+                ape::ReportNotLoaded("material class", requested, "of material " + ape::NameOfHash(nameHash));
             cls = FindShaderClass(kDefaultClassHash);
+        }
         accepted = cls->SetupMaterial(this, desc);
         if (!accepted && requested == desc->replacementClass)
             desc->replacementClass = kDefaultClassHash;

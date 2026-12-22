@@ -213,6 +213,21 @@ const NamedCode kErrorNames[] = {
     { 0x80029513, "SCE_NP_DRM_ERROR_NO_ENTITLEMENT" },
 };
 
+// What an error means, for people who do not know FIOS.
+const char* ExplainError(int cmd, uint32_t error)
+{
+    switch (error) {
+    // FIOS has no other code for a file that is not there.
+    case kAsyncFileError_BadPath:
+        return cmd == kAsyncFileCmd_Open ? ", there is no such file in the archive or the game's folder" : "";
+    case kAsyncFileError_Decompress: return ", the data in the archive is damaged";
+    case kAsyncFileError_EOF: return ", the file is shorter than it should be";
+    case kAsyncFileError_Access: return ", the system does not let us read it";
+    case kAsyncFileError_NoMem: return ", out of memory";
+    default: return "";
+    }
+}
+
 const char* CommandName(int cmd)
 {
     if (cmd >= 0 && cmd < (int)(sizeof(kCommandNames) / sizeof(kCommandNames[0])))
@@ -462,8 +477,8 @@ void ReportRequestError(AsyncFileRequest* request)
     const char* path = GetRequestPath(request);
     if (!path)
         path = GetHandlePath(request->handle);
-    plat::Log(plat::LogLevel::Warning, "%s failed (%s): %s\n", CommandName(request->cmd),
-              path ? path : "", GetRequestErrorName(request));
+    plat::Log(plat::LogLevel::Warning, "%s failed (%s): %s%s\n", CommandName(request->cmd), path ? path : "",
+              GetRequestErrorName(request), ExplainError(request->cmd, error));
 }
 
 // @func 0x00561450 AsyncFileRequest_WaitAndReport

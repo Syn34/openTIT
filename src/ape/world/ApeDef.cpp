@@ -4,6 +4,7 @@
 #include "ape/core/ApeString.h"
 #include "ape/memory/ApeMem.h"
 #include "ape/sys/ApeIff.h"
+#include "ape/sys/ApeNameBook.h"
 #include "ape/world/ApeObj.h"
 
 #include <cfloat>
@@ -135,14 +136,19 @@ ApeDef* FindDef(uint32_t nameHash, uint32_t type)
 {
     if (nameHash == 0)
         return nullptr;
+    static const char* const kKindNames[] = { "model", "light", "emitter", "camera", "point", "spline" };
     const int kind = KindIndex(type);
-    if (kind >= 0)
-        return FindDefOfKind(nameHash, kind);
-    if (ApeDef* def = FindDefOfKind(nameHash, kGeom))
-        return def;
-    if (ApeDef* def = FindDefOfKind(nameHash, kLight))
-        return def;
-    return FindDefOfKind(nameHash, kEmitter);
+    ApeDef* def = nullptr;
+    if (kind >= 0) {
+        def = FindDefOfKind(nameHash, kind);
+    } else {
+        for (int k : { kGeom, kLight, kEmitter })
+            if (!def)
+                def = FindDefOfKind(nameHash, k);
+    }
+    if (!def)
+        ReportNotLoaded(kind < 0 ? "model, light or emitter" : kind <= kSpline ? kKindNames[kind] : "definition", nameHash);
+    return def;
 }
 
 // @func 0x005801A0 FindGeomInstance

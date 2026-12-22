@@ -12,7 +12,12 @@
 #include "ape/world/ApeInstances.h"
 #include "ape/world/ApeObj.h"
 
+#include "platform/Platform.h"
+
 #include <cstring>
+#include <mutex>
+#include <set>
+#include <string>
 
 namespace sly {
 
@@ -77,9 +82,31 @@ bool FindByNameVisitor(ape::world::ApeObj* object, void* arg)
 
 } // namespace
 
+void LogMissing(const char* what, const char* name, uint32_t hash, const char* user)
+{
+    // Each one once: the same prop may be spawned hundreds of times.
+    static std::mutex lock;
+    static std::set<std::string> reported;
+    std::lock_guard<std::mutex> guard(lock);
+    // Clips may be asked for every frame: known hashes end here.
+    static std::set<std::pair<const char*, uint32_t>> reportedHashes;
+    if (!(name && name[0] != '\0') && !reportedHashes.insert({what, hash}).second)
+        return;
+    char text[0x100];
+    if (name && name[0] != '\0')
+        ape::StrPrintf(text, sizeof(text), "%s '%s' is missing", what, name);
+    else
+        ape::StrPrintf(text, sizeof(text), "%s 0x%08X is missing", what, hash);
+    if (reported.insert(text).second)
+        plat::Log(plat::LogLevel::Warning, "%s (used by '%s')\n", text, user ? user : "");
+}
+
 // @func 0x004A59B4 FindGeomMaterial
 agl::AglMaterial* FindGeomMaterial(ape::world::ApeObj* geom, uint32_t materialHash)
 {
+    // PC: an object without a model has no materials.
+    if (!geom || geom->GetType() != ape::world::kObjType_GeomInstance || !geom->GetDef())
+        return nullptr;
     agl::AglMaterial* found = nullptr;
     ForEachMaterial(GeomDefOf(geom), [&](agl::AglMaterial* material) {
         if (material->nameHash != materialHash)
@@ -163,7 +190,7 @@ ape::world::ApeObj* FindByDefAnimHash(ape::world::ApeObj* object, uint32_t animH
 {
     if (object == nullptr)
         return nullptr;
-    if (object->GetDef()->GetAnimHash() == animHash)
+    if (object->GetDef() && object->GetDef()->GetAnimHash() == animHash)
         return object;
     if (ape::world::ApeObj* found = FindByDefAnimHash(object->GetNextSibling(), animHash))
         return found;

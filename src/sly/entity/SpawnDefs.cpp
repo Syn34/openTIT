@@ -9,6 +9,7 @@
 #include "ape/math/ApeMatrixOps.h"
 #include "ape/world/ApeBase.h"
 #include "sly/entity/EntityTuning.h"
+#include "sly/game/ObjectHelpers.h"
 
 #include "ape/core/ApeString.h"
 #include "ape/sys/ApeGeometry.h"
@@ -443,8 +444,11 @@ void SpawnEntitiesInVolume(const SpawnFrame& frame, const SpawnVolumeDef& volume
     EntityDef* def = request.def;
     if (!def && request.group.defName != 0)
         def = FindEntityDef(request.group.defName);
-    if (!def)
+    if (!def) {
+        if (request.group.defName != 0)
+            LogMissing("entity definition", nullptr, request.group.defName, request.name ? request.name : "a spawn");
         return;
+    }
 
     // The spawn's own frame: the frame's orientation turned at random,
     // moved by its offset plus a random amount, inside the frame transform.

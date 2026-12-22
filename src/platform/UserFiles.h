@@ -8,7 +8,6 @@
 // user's application data folder. The game's files are never written to.
 #pragma once
 
-#include <cstdarg>
 #include <cstdio>
 #include <filesystem>
 #include <string>
@@ -30,13 +29,5 @@ const std::string& GetUserFolder();
 // One value of the settings file; empty when it is not there.
 std::string ReadSetting(const std::string& key);
 bool WriteSetting(const std::string& key, const std::string& value);
-
-// Starts opentit.log in the user folder; the log of the run before is kept as
-// opentit.previous.log. Everything given to plat::Log goes there too.
-void StartLogFile();
-void WriteLogFile(const char* prefix, const char* fmt, va_list args);
-
-// Has a crash written to the log and shown in a message box (Windows only).
-void InstallCrashReport();
 
 } // namespace plat

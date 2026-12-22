@@ -12,6 +12,11 @@ namespace agl { class AglMaterial; }
 
 namespace sly {
 
+// PC: something a level refers to is not there. Logged once per thing, with
+// its name (or its hash when only that is known) and what asked for it.
+void LogMissing(const char* what, const char* name, uint32_t hash, const char* user);
+
+
 // Material with name hash 'materialHash' used by any LOD of a geometry
 // instance (searched in LOD then part order), or null.
 agl::AglMaterial* FindGeomMaterial(ape::world::ApeObj* geom, uint32_t materialHash);
