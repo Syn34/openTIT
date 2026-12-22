@@ -2,6 +2,7 @@
 // tracks, the costume state), the timed fade and the queued scripts
 // (0x00129000-0x0013C000; see Character.h).
 #include "sly/entity/Character.h"
+#include "ape/core/ApeShift.h"
 #include "sly/entity/CharacterStateData.h"
 
 #include "ape/anim/ApeAnimScript.h"
@@ -317,7 +318,7 @@ int Character::MoveInputQuadrant() const
 // @func 0x001655D0 CharacterSplineFilter
 bool CharacterSplineFilter(ape::world::ApeSplineInstance* spline, const CharacterSplineQuery* query)
 {
-    if (!(query->kindMask & (1u << spline->GetKind())) || !spline->IsVisible())
+    if (!(query->kindMask & ape::BitMask(spline->GetKind())) || !spline->IsVisible())
         return false;
     if (const ape::world::ApeObj* parent = spline->GetParent()) {
         if (!parent->IsVisible())
@@ -551,7 +552,7 @@ void RunClimbHighlightScan(const ape::JobDescriptor& job)
     ape::ApeTArray<ape::world::ApeSplineProperty>& table = ape::world::GetSplinePropertyTable();
     for (uint32_t i = 0; i < table.Count() && nearbyCount < kMaxSearchSplines; ++i) {
         const ape::world::ApeSplineProperty& prop = table[i];
-        if (!(search.kindMask & (1u << prop.kind)) || prop.owner == search.exclude || !(prop.flags & 0x80))
+        if (!(search.kindMask & ape::BitMask(prop.kind)) || prop.owner == search.exclude || !(prop.flags & 0x80))
             continue;
         const float dx = prop.bounds.x - centre.x;
         const float dy = prop.bounds.y - centre.y;

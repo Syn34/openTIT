@@ -5,6 +5,7 @@
 // component and the game world's profile records are reached through
 // CharacterHooks.h.
 #include "sly/entity/Character.h"
+#include "ape/core/ApeShift.h"
 #include "sly/entity/CharacterStateData.h"
 #include "sly/entity/PropObjectEntity.h"
 #include "sly/physics/PhysicsQuery.h"
@@ -1497,7 +1498,7 @@ ape::world::ApeSplineInstance* Character::ProjectAttachSpline(float* outT, float
     // Start velocity, steered by the stick while air control is allowed.
     ape::Vec3 velocity = GetVelocity();
     if (field_17C && GetState(0) == kState0_Air &&
-        !(*reinterpret_cast<const uint32_t*>(StateData(0) + 0x30) & kAir_NoControl)) {
+        !(reinterpret_cast<const charstate::AirStateData*>(StateData(0))->moveFlags & kAir_NoControl)) {
         const auto* input = static_cast<const components::ControlComponent::Input*>(field_17C->DataBlockB());
         const float push = input->magnitude * objects::g_characterAttachProjectStickVelXZ.Get();
         velocity = {velocity.x + input->move.x * push, velocity.y + input->move.y * push,
@@ -1544,7 +1545,7 @@ ape::world::ApeSplineInstance* Character::ProjectAttachSpline(float* outT, float
         if (mode & kAttachMode_Highlights) {
             for (int i = 0; i < 8 && highlightSplines[i]; ++i) {
                 ape::world::ApeSplineInstance* spline = highlightSplines[i];
-                if (!(kindMask & (1u << spline->GetKind())) || !spline->IsVisible())
+                if (!(kindMask & ape::BitMask(spline->GetKind())) || !spline->IsVisible())
                     continue;
                 splines.PushBack(spline);
                 params.PushBack(highlightT[i]);

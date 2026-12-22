@@ -1,6 +1,7 @@
 // openTIT - Character state table (0x00F64780) and the state handlers of
 // the movement states that are ported (0x00131798-0x00165198).
 #include "sly/entity/Character.h"
+#include "ape/core/ApeShift.h"
 #include "sly/entity/RopeEntity.h"
 #include "ape/core/ApeString.h"
 #include "ape/anim/ApeAnimScript.h"
@@ -6051,7 +6052,7 @@ bool Character::HandleState34(const StateMessage& msg)
                     CopyVec4(physics->field_50, facing);
                     SetState(0, 1);
                     SetState(1, 3);
-                    uint32_t& moveFlags = *reinterpret_cast<uint32_t*>(StateData(0) + 0x30);
+                    uint32_t& moveFlags = reinterpret_cast<charstate::AirStateData*>(StateData(0))->moveFlags;
                     moveFlags |= 0x40000000u | 0x800u;   // launched (see Character::Launch), NOTE: 0x800 unknown
                     combat->state = (combat->state & 0x03FFFFFFu) | 0x20000000u | 0x04000000u;
                     combat->queuedAttack = attack;
@@ -6302,7 +6303,7 @@ bool Character::HandleState3(const StateMessage& msg)
     if (spline) {
         const bool usable = spline->GetRefCount() > 0 && spline->IsVisible() &&
                             (!spline->GetParent() || spline->GetParent()->IsVisible()) &&
-                            (AbilityControlMask(abilities, GetState(0)) & (1u << spline->GetKind()));
+                            (AbilityControlMask(abilities, GetState(0)) & ape::BitMask(spline->GetKind()));
         if (!usable) {
             dropToAir(nullptr);
             return false;
@@ -6700,7 +6701,7 @@ bool Character::HandleState27(const StateMessage& msg)
     ape::world::ApeSplineInstance* spline = data->spline;
     const bool usable = spline->GetRefCount() > 0 && spline->IsVisible() &&
                         (!spline->GetParent() || spline->GetParent()->IsVisible()) &&
-                        (AbilityControlMask(abilities, GetState(0)) & (1u << spline->GetKind()));
+                        (AbilityControlMask(abilities, GetState(0)) & ape::BitMask(spline->GetKind()));
     if (!usable)
         return dropToAir();
 

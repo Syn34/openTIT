@@ -1,6 +1,7 @@
 // openTIT - Job manager construction and the episode list loader
 // (0x002DB968-0x002DDD24).
 #include "sly/game/goals/JobManager.h"
+#include "ape/core/ApeShift.h"
 #include "sly/game/SlyGame.h"
 
 #include "ape/file/ApeFile.h"
@@ -500,7 +501,7 @@ void JobManager::ActivateMaskSpawner(Spawner* spawner, const uint16_t* maskBits)
                                 slot, PlayerProgress::kEpisodeSlots);
                 return;
             }
-            if ((maskBits[slot] & (1u << (mask->bit & 0x3F))) == 0)
+            if ((maskBits[slot] & ape::BitMask(mask->bit & 0x3F)) == 0)
                 spawner->Activate();
             return;
         }
@@ -531,7 +532,7 @@ void JobManager::ActivateTreasureSpawner(Spawner* spawner, const uint16_t* treas
                         slot, PlayerProgress::kEpisodeSlots);
         return;
     }
-    const bool missing = (treasureBits[slot] & (1u << (treasure->bit & 0x3F))) == 0;
+    const bool missing = (treasureBits[slot] & ape::BitMask(treasure->bit & 0x3F)) == 0;
     const bool activate = inHideout ? !(currentJob && missing) : missing;
     if (activate)
         spawner->Activate();

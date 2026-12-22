@@ -2,6 +2,7 @@
 // display, the cutscene queue, GUI helpers used by the menus, player blocks.
 #include "ape/level/ApeGuiMovie.h"
 #include "sly/game/SlyGame.h"
+#include "sly/game/SlyGameStateData.h"
 #include "sly/game/SlyGameRender.h"
 
 #include "agl/AglDisplay.h"
@@ -301,7 +302,7 @@ void SlyGame::RestartLevelState()
 {
     RequestMainState(3);
     if (uint8_t* data = StateData(0))
-        std::memset(data, 0, 0x34);
+        std::memset(data, 0, sizeof(MovieStateData));   // 0x34 bytes on the console
 }
 
 // Sub state data of the job-complete screen (sub state 7).

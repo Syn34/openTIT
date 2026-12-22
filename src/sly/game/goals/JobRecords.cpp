@@ -1,6 +1,7 @@
 // openTIT - The job manager's 0x35C-byte records: per-profile progress,
 // collectible counts and the completion formula (0x002DA734-0x002DB8B0).
 #include "sly/game/Upgrades.h"
+#include "ape/core/ApeShift.h"
 #include "sly/game/goals/JobManager.h"
 
 #include "ape/core/ApeString.h"
@@ -536,7 +537,7 @@ void JobManager::MarkEpisodeEntityFound(uint32_t entity) const
     if (!index || !*index)
         return;
     PlayerProgress& progress = CurrentProgress();
-    progress.entityBits[job->episode] |= (uint8_t)(1u << (**index & 0x3F));
+    progress.entityBits[job->episode] |= (uint8_t)ape::BitMask(**index & 0x3F);
     int found = 0;
     for (uint32_t i = 0; i < jobCount; ++i)
         found += CountBits(progress.entityBits[jobs[i].episode]);
@@ -768,7 +769,7 @@ bool JobManager::MaskSpawnerAvailable(const Spawner* spawner, uint8_t profile) c
                                 job.maskSlot, PlayerProgress::kEpisodeSlots);
                 return false;
             }
-            return (ProfileProgress(profile).maskBits[job.maskSlot] & (1u << (mask->bit & 0x3F))) == 0;
+            return (ProfileProgress(profile).maskBits[job.maskSlot] & ape::BitMask(mask->bit & 0x3F)) == 0;
         }
     }
     ape::TempFormat("Couldn't find mask spawner '%s' in the mask info map! Please have an engineer check.",
@@ -1017,7 +1018,7 @@ void JobManager::CollectMask(entity::Entity* pickup)
     const uint32_t name = WorldObjectKey(spawner->spawnPoint);
     const CollectibleRecord* mask = name ? *MaskTable().Find(name) : nullptr;
     if (mask)
-        progress.maskBits[slot] |= uint16_t(1u << mask->bit);
+        progress.maskBits[slot] |= uint16_t(ape::BitMask(mask->bit & 0x3F));
     else
         ape::TempFormat("Couldn't find mask '%s' with associated spawner '%s' in the mask info map! Please have "
                         "an engineer check the name or add it to the list!",

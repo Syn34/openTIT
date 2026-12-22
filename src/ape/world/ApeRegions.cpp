@@ -1,5 +1,6 @@
 // openTIT - Visibility regions and portal quads of a level.
 #include "ape/world/ApeRegions.h"
+#include "ape/core/ApeShift.h"
 #include "ape/world/ApeVisibility.h"
 
 #include "ape/core/ApeString.h"
@@ -149,7 +150,7 @@ uint32_t ApeRegionSet::ComputeObjectMask(const ApeObj& object) const
             inside = AabbContainsBox(region.bounds, worldBox);
         }
         if (inside)
-            mask |= 1u << (region.id & 0x3F);
+            mask |= BitMask(region.id & 0x3F);
     }
     return mask;
 }
@@ -197,7 +198,7 @@ uint32_t ComputeRegionMask(const ApeRegionSet& set, const Aabb& worldBox)
             continue;
         if ((region.flags & kRegionFlag_Oriented) && !FrustumContainsAabb(region.planes, worldBox))
             continue;
-        mask |= 1u << (region.id & 0x3F);
+        mask |= BitMask(region.id & 0x3F);
     }
     return mask;
 }
@@ -259,7 +260,7 @@ int LoadRegionChunk(iff::IffReader* reader, void* arg)
     ApeRegion& region = set.regions[set.count++];
     region.group = set.groupCount;
     region.id = regionId;
-    region.visibleMask = visibleMask | (1u << (regionId & 0x3F));
+    region.visibleMask = visibleMask | BitMask(regionId & 0x3F);
     const Aabb box = {{minPoint[0], minPoint[1], minPoint[2], 0.0f}, {maxPoint[0], maxPoint[1], maxPoint[2], 0.0f}};
     BuildRegionVolume(region, box, {rotation[0], rotation[1], rotation[2], rotation[3]}, g_levelInstanceOffset);
     StrCopyBounded(region.name, name, sizeof(region.name));

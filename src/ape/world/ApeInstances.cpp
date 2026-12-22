@@ -1,6 +1,7 @@
 // openTIT - Placed world objects: render object base and instance types.
 #include "platform/Platform.h"
 #include "ape/file/ApeFile.h"
+#include "ape/core/ApeShift.h"
 #include "ape/world/ApeInstances.h"
 #include "ape/world/ApeProcAnim.h"
 #include "ape/world/ApeRenderNode.h"
@@ -314,7 +315,7 @@ void ApeRenderObj::UpdateRegionMask(bool resolvePinned)
         if (!resolvePinned)
             return;
         const ApeRegion* region = FindRegionByNameHash(set, m_regionMask);
-        mask = region ? 1u << (region->id & 0x3F) : 0;
+        mask = region ? BitMask(region->id & 0x3F) : 0;
     }
     if (m_regionMask != mask) {
         m_regionMask = mask;

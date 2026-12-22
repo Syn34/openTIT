@@ -35,6 +35,8 @@ void ForEachMaterial(ape::world::ApeGeomDef* def, Fn&& fn)
 {
     for (int lod = 0; lod < def->m_lodCount; ++lod) {
         agl::AglTopology* topology = LodTopology(def->m_lods[lod]);
+        if (!topology)
+            continue;   // PC: the level's mesh is missing
         for (uint16_t i = 0; i < topology->meshCount; ++i) {
             agl::AglMaterial* material = topology->meshes[i].material;
             if (material && fn(material))

@@ -1,5 +1,6 @@
 // openTIT - Game entities: lists, lookups, components, children (see Entity.h).
 #include "sly/entity/Entity.h"
+#include "ape/core/ApeShift.h"
 
 #include "sly/entity/EntityHooks.h"
 #include "sly/entity/CharacterHooks.h"
@@ -1590,7 +1591,7 @@ void Entity::OnInteractStart(Entity* other, int kind)
     if (kind != kInteract_Player || !(other->classBits & 1))
         return;
     if (auto* comp = static_cast<InteractionComponent*>(GetComponent(kComp_Interaction)))
-        comp->playerMask |= 1u << other->PlayerSlot();
+        comp->playerMask |= ape::BitMask(other->PlayerSlot());
 }
 
 // @func 0x000DFB48 Entity::OnInteractEnd
@@ -1600,7 +1601,7 @@ void Entity::OnInteractEnd(Entity* other, int kind)
     if (kind != kInteract_Player || !(other->classBits & 1))
         return;
     if (auto* comp = static_cast<InteractionComponent*>(GetComponent(kComp_Interaction)))
-        comp->playerMask &= ~(1u << other->PlayerSlot());
+        comp->playerMask &= ~ape::BitMask(other->PlayerSlot());
 }
 
 // @func 0x000D74C0 Entity::Release

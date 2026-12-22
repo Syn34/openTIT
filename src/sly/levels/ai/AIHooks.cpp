@@ -44,6 +44,8 @@
 #include "sly/game/GameEvent.h"
 #include "sly/game/SpawnManager.h"
 
+#include <algorithm>
+
 namespace sly {
 namespace levels {
 namespace ai {
@@ -74,7 +76,12 @@ const ape::DTDValue* PropValue(const PropertyBlock* block, AIProp prop)
         default: return nullptr;
         }
     }
-    return &reinterpret_cast<const ape::setting::Setting*>(block)->Value(*param);
+    // PC: a setting of another class may have fewer columns (the console
+    // reads past them).
+    const auto* setting = reinterpret_cast<const ape::setting::Setting*>(block);
+    if (param->Column() >= setting->def->dtd->GetColumnCount())
+        return nullptr;
+    return &setting->Value(*param);
 }
 } // namespace
 
@@ -91,7 +98,9 @@ uint32_t PropHash(const PropertyBlock* block, AIProp prop)
 bool PropBool(const PropertyBlock* block, AIProp prop)
 {
     const ape::DTDValue* value = PropValue(block, prop);
-    return value && value->b;
+    // The byte is tested, not read as a bool: it can be part of a value of
+    // another type when the setting is of another class.
+    return value && *reinterpret_cast<const uint8_t*>(&value->b) != 0;
 }
 float PropFloat(const PropertyBlock* block, AIProp prop)
 {
