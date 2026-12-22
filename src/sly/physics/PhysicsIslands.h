@@ -8,8 +8,9 @@
 // again when the joint goes away (checked for active islands only, since sleeping
 // bodies generate no contacts).
 //
-// The PC world keeps its islands beside it (one IslandManager per World) and rebuilds
-// membership at the end of each step from the step's contacts and constraints.
+// The PC world keeps its islands beside it (one IslandManager per World). A body gets its
+// island when it enters the world, a constraint joins two at once, and the contacts of a
+// step join (or no longer hold together) islands at its end.
 // Fixed and keyframed bodies never join an island (they do not carry motion across).
 #pragma once
 #include <memory>
@@ -60,6 +61,7 @@ public:
     // entity. NOTE: the console adds the island's constraint schema / Jacobian sizes
     // and solver results; the PC island keeps no constraint info, so those are absent.
     int RequiredSolverBufferSize() const;
+    // -1 when the body is not in here.
     int IndexOf(const Body* body) const;
     // Island order used when islands are sorted for determinism: by the uid of their
     // first entity, with missing islands first.
@@ -89,8 +91,8 @@ private:
     std::vector<Body*> m_entities;
     std::vector<Action*> m_actions;           // +0x3C
     bool m_active = true;
+    bool m_shouldBeActive = true;             // what the island is to be after the next clean-up
     bool m_actionListCleanupNeeded = false;
-    bool m_dirty = false;                     // island needs re-checking
     bool m_splitCheckRequested = false;
     int m_dirtyListIndex = -1;                // +0x22: slot in the manager's dirty list
 };
@@ -99,20 +101,30 @@ class IslandManager {
 public:
     explicit IslandManager(World* world) : m_world(world) {}
 
-    // Brings membership up to date with the world's bodies and this step's joints:
-    // bodies that left the world drop out, new dynamic bodies get an island, joined
-    // islands merge (an active and a sleeping island merge into an active one) and
-    // active islands that fell apart split.
-    void Update(const std::vector<Body*>& bodies, const std::vector<IslandEdge>& edges);
+    // Gives a body that enters the world an island of its own, awake or asleep; bodies that
+    // nothing can push get none (null). In a world without separate islands all bodies share one.
+    SimulationIsland* AddEntityToIsland(Body* body, bool active);
+    // Two bodies act on each other from now on: their islands become one. When just one of
+    // them was awake, the other wakes up.
+    void MergeIslands(Body* a, Body* b);
 
-    // The island of `body` (null for fixed / keyframed bodies and bodies not seen yet).
+    // The end of a step: merges the islands that its joints connect and splits the active ones
+    // that they no longer hold together.
+    void Update(const std::vector<IslandEdge>& edges);
+    // Asks for the island to be woken or put to sleep at the next clean-up.
+    void RequestActivity(SimulationIsland* island, bool active);
+    // Goes through the dirty list, in the order of the islands' first bodies: tidies the action
+    // lists and carries out the requests above.
+    void CleanUpDirtyIslands();
+
+    // The island of `body` (null for fixed / keyframed bodies and bodies outside the world).
     SimulationIsland* IslandOf(const Body* body) const;
 
     // Takes `body` out of its island; an island left empty is destroyed (and dropped
-    // from the dirty list).
+    // from the dirty list), another one is checked for falling apart.
     void RemoveEntityFromIsland(Body* body);
 
-    // Queues `island` for the end-of-step check (split / clean-up), once.
+    // Queues `island` for the end-of-step clean-up, once.
     void PutIslandOnDirtyList(SimulationIsland* island);
     // The same from a worker thread (under the manager's lock).
     void PutIslandOnDirtyListLocked(SimulationIsland* island);
@@ -126,9 +138,11 @@ public:
     const std::vector<std::unique_ptr<SimulationIsland>>& Islands() const { return m_islands; }
 
 private:
-    SimulationIsland* NewIsland();
+    SimulationIsland* NewIsland(bool active);
+    void Destroy(SimulationIsland* island);
     void MergeInto(SimulationIsland* target, SimulationIsland* source);
-    void RemoveEmptyIslands();
+    void Activate(SimulationIsland* island);
+    void Deactivate(SimulationIsland* island);
 
     World* m_world;
     std::vector<std::unique_ptr<SimulationIsland>> m_islands;

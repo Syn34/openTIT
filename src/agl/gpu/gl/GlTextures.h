@@ -42,7 +42,8 @@ class TextureCache {
 public:
     // The GL texture for 'desc': the render image at that address, or the
     // uploaded image. 0 when the format is not supported (logged once).
-    GLuint Resolve(const TextureDesc& desc);
+    // 'target' receives its kind (2D or cube map).
+    GLuint Resolve(const TextureDesc& desc, GLenum& target);
 
     // Render image for a surface at 'memory', made (cleared to zero) when
     // needed. A change of size keeps the overlapping part.
@@ -66,6 +67,7 @@ public:
 private:
     struct Upload {
         GLuint texture = 0;
+        GLenum target = 0;
         TextureDesc desc;
         uint64_t hash = 0;
         uint32_t checkedFrame = 0;
@@ -84,6 +86,9 @@ private:
     uint32_t m_generation = 0;
 };
 
+// Contents fingerprint. Large images are sampled: 8 bytes out of every 64.
+// NOTE: a change that misses every sample is not noticed.
+uint64_t HashBytes(const uint8_t* data, size_t size);
 // Byte size of an image with all its levels (and cube faces).
 size_t TextureByteSize(const TextureDesc& desc);
 // The GL swizzle (r, g, b, a) of a texture format and its component remap.

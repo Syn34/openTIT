@@ -20,11 +20,19 @@ struct NamedImage {
     StringPtr name;
 };
 
+// Plain members in front of a destroyed one; nothing at all for zero bytes.
+template <int HeaderBytes>
+struct ImageHeader {
+    std::uint8_t header[HeaderBytes];
+};
+template <>
+struct ImageHeader<0> {
+};
+
 // One counted reference after `HeaderBytes` bytes; `Checked` selects whether a null
 // reference is tolerated (the classes that never hold null release unconditionally).
 template <int HeaderBytes, bool Checked>
-struct OwnedReferenceImage {
-    std::uint8_t header[HeaderBytes];
+struct OwnedReferenceImage : ImageHeader<HeaderBytes> {
     const ReferencedObject* object;
 
     ~OwnedReferenceImage()

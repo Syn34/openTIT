@@ -1101,39 +1101,6 @@ void AnimationExtractedMotion::getExtractedMotionDeltaReferenceFrame(float time,
 
 // ---- scene / mesh data ----------------------------------------------------------------
 
-// @func 0x00A084C8 hkMemoryMeshMaterial::getColors
-void MemoryMeshMaterial::getColors(Vector4& diffuse, Vector4& ambient, Vector4& specular, Vector4& emissive) const
-{
-    diffuse = m_diffuseColor;
-    ambient = m_ambientColor;
-    specular = m_specularColor;
-    emissive = m_emissiveColor;
-}
-
-// @func 0x00A08468 hkMemoryMeshMaterial::createCompatibleVertexFormat
-int MemoryMeshMaterial::createCompatibleVertexFormat(const VertexFormat& format, VertexFormat& formatOut) const
-{
-    formatOut = format;
-    return 0;
-}
-
-// @func 0x00A08404 hkMemoryMeshMaterial::createCompatibleVertexBuffer
-ReferencedObject* MemoryMeshMaterial::createCompatibleVertexBuffer(ReferencedObject* buffer) const
-{
-    buffer->addReference();
-    return buffer;
-}
-
-// @func 0x00A08494 hkMemoryMeshMaterial::setColors
-void MemoryMeshMaterial::setColors(const Vector4& diffuse, const Vector4& ambient, const Vector4& specular,
-                                   const Vector4& emissive)
-{
-    m_diffuseColor = diffuse;
-    m_ambientColor = ambient;
-    m_specularColor = specular;
-    m_emissiveColor = emissive;
-}
-
 // @func 0x0086824C hkp3AxisSweep::getExtents
 void AxisSweep3::getExtents(Vector4& worldMin, Vector4& worldMax) const
 {

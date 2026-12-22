@@ -1,9 +1,12 @@
 // openTIT - The PC physics world (see PhysicsWorld.h).
 #include "sly/physics/PhysicsWorld.h"
+#include "sly/physics/PhysicsBroadPhase.h"
 #include "sly/physics/PhysicsClosestPoints.h"
 #include "sly/physics/PhysicsConstraints.h"
+#include "sly/physics/PhysicsContinuous.h"
 #include "sly/physics/PhysicsIslands.h"
 #include "middleware/havok/hkBodyMotion.h"
+#include "middleware/havok/hkCollisionInput.h"
 #include "middleware/havok/hkConstraintSolverSetup.h"
 #include "middleware/havok/hkRigidMotionUtil.h"
 #include "middleware/havok/hkSimpleConstraintUtil.h"
@@ -42,6 +45,19 @@ ape::Vec3 Cross(const ape::Vec3& a, const ape::Vec3& b)
 {
     return V(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
 }
+ape::Aabb BoxAround(const ape::Aabb& a, const ape::Aabb& b)
+{
+    return { V(std::min(a.min.x, b.min.x), std::min(a.min.y, b.min.y), std::min(a.min.z, b.min.z)),
+             V(std::max(a.max.x, b.max.x), std::max(a.max.y, b.max.y), std::max(a.max.z, b.max.z)) };
+}
+// A body whose contacts have to be looked at: one that is simulated, or that the game moves along.
+bool IsMoving(const Body& body)
+{
+    if (body.IsDynamic())
+        return body.IsActive();
+    const ape::Vec3 &v = body.LinearVelocity(), &w = body.AngularVelocity();
+    return body.IsKeyframed() && (Dot(v, v) > 0.0f || Dot(w, w) > 0.0f);
+}
 World* g_world = nullptr;
 
 // Bodies slower than this for kSleepDelay seconds stop being simulated until woken.
@@ -66,6 +82,12 @@ static bool CastShapeAgainstBody(const Shape& shape, const ape::Matrix34& from, 
 WorldObject::~WorldObject()
 {
     hk::forgetCollidable(this);
+}
+
+void WorldObject::BoundsChanged()
+{
+    if (m_world)
+        m_world->m_broadPhase->Update(*this);
 }
 
 Body* WorldObject::AsBody() { return m_type == ObjectType::Body ? static_cast<Body*>(this) : nullptr; }
@@ -214,11 +236,18 @@ Body* Body::Clone() const
 
 // After the body was put somewhere else: a sleeping one wakes, unless it is fixed or its world leaves that to
 // the game.
-// NOTE: the console also moves its box in the broad phase, drops the cached collision data of its pairs and
-// tells the listeners when a sleeping body moved; here the next step looks at where the bodies are anyway.
+// NOTE: the console also tells the listeners when a sleeping body moved.
 // @func 0x0091D038 hkpRigidBody::updateBroadphaseAndResetCollisionInformationOfWarpedBody (NOTE: name from its use)
 void Body::Moved()
 {
+    if (m_world && !IsDynamic())
+        m_world->WakePartners(*this);   // what lay on it must not stay behind
+    BoundsChanged();
+    if (m_world) {
+        m_world->m_continuous->ResetCollisionInformation(*this);
+        if (!IsDynamic())
+            m_world->WakePartners(*this);
+    }
     if (!m_world || m_active) {
         Activate();   // moving counts as activity
         return;
@@ -270,6 +299,9 @@ void Body::UpdateShape(const std::function<void(Shape& shape)>& modify)
         return;
     }
     modify(m_shape);
+    BoundsChanged();
+    if (m_world)
+        m_world->m_continuous->ResetCollisionInformation(*this);
     Activate();
 }
 
@@ -286,15 +318,44 @@ float Body::ObjectRadius() const
     return std::max(distance(box.min), distance(box.max));
 }
 
+// A fixed body stands still; the motion state stays otherwise. A body that can be pushed now gets an island, and
+// the bodies its constraints link it to join it; one that no longer can leaves its own, which may fall apart
+// without it. What it can collide with changes too.
+// NOTE: the console keeps a keyframed body's dynamic motion inside its new one, to give it back later, takes the
+// body's constraints and actions out and puts them in again, and fires no callback for the change here. A
+// body's mass and dampings do not depend on its motion type in the port, and constraints look at their bodies
+// anew every step.
 // @func 0x0091D470 hkpRigidBody::setMotionType
+// @func 0x00973600 hkpWorldOperationUtil::setRigidBodyMotionType
 void Body::SetMotionType(MotionType type)
 {
+    if (m_world && m_world->CriticalOperationsLocked()) {
+        AddReference();
+        m_world->QueueOperation([this, type] {
+            SetMotionType(type);
+            RemoveReference();
+        });
+        return;
+    }
+    const bool couldBePushed = IsDynamic();
     m_motionType = type;
-    if (!IsDynamic() && type == MotionType::Fixed) {
+    if (IsStatic()) {
         m_linearVelocity = V(0.0f, 0.0f, 0.0f);
         m_angularVelocity = V(0.0f, 0.0f, 0.0f);
     }
     Activate();
+    if (!m_world || couldBePushed == IsDynamic())
+        return;
+    IslandManager& islands = IslandsOf(*m_world);
+    if (couldBePushed) {
+        islands.RemoveEntityFromIsland(this);
+    } else {
+        islands.AddEntityToIsland(this, true);
+        for (Constraint* constraint : m_world->Constraints())
+            if (constraint->Involves(this))
+                islands.MergeIslands(constraint->BodyA(), constraint->BodyB());
+    }
+    m_world->m_broadPhase->Reinsert(*this);
 }
 
 void Body::ApplyLinearImpulse(const ape::Vec3& impulse)
@@ -574,7 +635,7 @@ float Phantom::GrowSphere(float extra)
     const float oldRadius = m_shape.radius;
     if (std::fabs(extra) < 1e-5f)
         return oldRadius;
-    m_shape = Shape::MakeSphere(oldRadius + extra);
+    SetShape(Shape::MakeSphere(oldRadius + extra));
     return oldRadius;
 }
 
@@ -597,6 +658,7 @@ bool Phantom::GrowBox(const ape::Vec3& minOffset, const ape::Vec3& maxOffset, ap
     m_shape = Shape::MakeBox(Scale(VSub(hi, lo), 0.5f));
     const ape::Vec3 centre = Scale(VAdd(hi, lo), 0.5f);
     m_transform.translation = TransformPoint(m_transform, centre);
+    BoundsChanged();
     return true;
 }
 
@@ -610,15 +672,14 @@ int Phantom::LinearCastAll(const ape::Vec3& position, const ape::Vec3& to, std::
     if (m_kind == PhantomKind::Aabb) {
         // An AABB phantom sweeps its box, keeping its size.
         ape::Vec3 half = Scale(VSub(m_box.max, m_box.min), 0.5f);
-        m_box.min = VSub(position, half);
-        m_box.max = VAdd(position, half);
+        SetBox({ VSub(position, half), VAdd(position, half) });
         if (!m_world)
             return 0;
         ape::Matrix34 frame = IdentityFrame();
         frame.translation = position;
         return m_world->CastShapeAll(Shape::MakeBox(half), frame, to, m_filterInfo, this, out);
     }
-    m_transform.translation = position;
+    SetPosition(position);
     if (!m_world)
         return 0;
     return m_world->CastShapeAll(m_shape, m_transform, to, m_filterInfo, this, out);
@@ -700,7 +761,7 @@ void Phantom::ReplaceShape(const Shape& shape)
         });
         return;
     }
-    m_shape = shape;
+    SetShape(shape);
     if (m_world)
         m_world->RefreshPhantom(this);
 }
@@ -837,8 +898,9 @@ void Phantom::UpdateOverlaps(World& world)
 {
     std::vector<WorldObject*> now;
     ape::Aabb bounds = WorldBounds();
-    for (Body* body : world.Bodies()) {
-        if (!world.PairAccepts(*this, *body))
+    for (WorldObject* object : world.BroadPhase().Partners(*this)) {
+        Body* const body = object->AsBody();
+        if (!body || !world.PairAccepts(*this, *body))
             continue;
         if (!ape::AabbOverlaps(bounds, body->WorldBounds()))
             continue;
@@ -871,14 +933,36 @@ World::World() : World([] {
 {
 }
 
-// NOTE: the console's constructor (0x00933DF8) also builds the broad phase, the dispatcher and
-// the simulation; here the world does that work itself. The cinfo's filters stay with the
-// description: the port's world filters by its layer table and pair filter.
+namespace {
+
+hk::InitCollisionQualityInfo QualitySettings(const hk::WorldCinfo& info)
+{
+    hk::InitCollisionQualityInfo settings;
+    settings.gravityLength = std::sqrt(info.m_gravity.lengthSquared3());
+    if (settings.gravityLength == 0.0f)
+        settings.gravityLength = 9.81f;
+    settings.collisionTolerance = info.m_collisionTolerance;
+    settings.minDeltaTime = info.m_expectedMinPsiDeltaTime;
+    settings.maxLinearVelocity = info.m_expectedMaxLinearVelocity;
+    settings.numToisTillAllowedPenetrationSimplifiedToi = info.m_numToisTillAllowedPenetrationSimplifiedToi;
+    settings.numToisTillAllowedPenetrationToi = info.m_numToisTillAllowedPenetrationToi;
+    settings.numToisTillAllowedPenetrationToiHigher = info.m_numToisTillAllowedPenetrationToiHigher;
+    settings.numToisTillAllowedPenetrationToiForced = info.m_numToisTillAllowedPenetrationToiForced;
+    return settings;
+}
+
+} // namespace
+
 World::World(const hk::WorldCinfo& info)
     : m_cinfo(std::make_unique<hk::WorldCinfo>(info)),
       m_solverInfo(std::make_unique<hk::SolverInfo>(info)),
+      m_dispatcher(std::make_unique<hk::CollisionDispatcher>()),
+      m_broadPhase(std::make_unique<WorldBroadPhase>()),
       m_gravity(info.m_gravity.y)
 {
+    constexpr uint8_t kDiscreteSimulation = 1;   // hkpWorldCinfo::SimulationType
+    m_continuous = std::make_unique<ContinuousSimulation>(*this, info.m_simulationType != kDiscreteSimulation);
+    m_dispatcher->initCollisionQualityInfo(QualitySettings(info));
     m_cinfo->addReferencesToMembers();
     for (uint32_t& mask : m_layerMask)
         mask = 0xFFFFFFFFu;
@@ -889,7 +973,6 @@ World::World(const hk::WorldCinfo& info)
 // @func 0x0093BC10 hkpWorld::~hkpWorld (deleting)
 World::~World()
 {
-    ReleaseIslands(*this);
     while (!m_constraints.empty())
         RemoveConstraint(m_constraints.back());
     while (!m_phantoms.empty())
@@ -900,6 +983,11 @@ World::~World()
         body->RemoveReference();
     for (PendingBodyOperation& operation : m_pendingBodyOperations)
         operation.body->RemoveReference();
+    for (auto& [a, b] : m_pendingIslandMerges) {
+        a->RemoveReference();
+        b->RemoveReference();
+    }
+    ReleaseIslands(*this);
     m_cinfo->releaseReferencedMembers();
 }
 
@@ -921,9 +1009,11 @@ void World::Add(WorldObject* object)
         m_bodies.push_back(body);
         body->uid = ++m_lastEntityUid;
         body->Activate();
+        IslandsOf(*this).AddEntityToIsland(body, true);
     } else {
         m_phantoms.push_back(object->AsPhantom());
     }
+    m_broadPhase->Add(*object);
 }
 
 template <class Ended>
@@ -949,11 +1039,14 @@ void World::Remove(WorldObject* object)
     if (!object || object->m_world != this)
         return;
     if (Body* body = object->AsBody()) {
+        WakePartners(*body);
         EndContacts([body](const ContactPointEvent& e) { return e.bodies[0] == body || e.bodies[1] == body; });
         for (size_t i = m_constraints.size(); i-- > 0;)
             if (i < m_constraints.size() && m_constraints[i]->Involves(body))
                 RemoveConstraint(m_constraints[i]);
         m_bodies.erase(std::find(m_bodies.begin(), m_bodies.end(), body));
+        m_continuous->ResetCollisionInformation(*body);
+        IslandsOf(*this).RemoveEntityFromIsland(body);
         SetContactSolverHook(body, nullptr);
         m_touching.erase(std::remove_if(m_touching.begin(), m_touching.end(),
                                         [body](const auto& pair) { return pair.first == body || pair.second == body; }),
@@ -967,6 +1060,7 @@ void World::Remove(WorldObject* object)
             phantom->DropOverlap(other);
         m_phantoms.erase(std::find(m_phantoms.begin(), m_phantoms.end(), phantom));
     }
+    m_broadPhase->Remove(*object);
     object->m_world = nullptr;
     object->RemoveReference();
 }
@@ -978,6 +1072,27 @@ void World::AddConstraint(Constraint* constraint)
     constraint->m_world = this;
     constraint->AddReference();
     m_constraints.push_back(constraint);
+    JoinIslands(constraint->BodyA(), constraint->BodyB());
+}
+
+void World::WakePartners(const Body& body)
+{
+    for (WorldObject* object : m_broadPhase->Partners(body))
+        if (Body* const partner = object->AsBody(); partner && partner->IsDynamic() && !partner->m_active)
+            partner->Activate();
+}
+
+void World::JoinIslands(Body* a, Body* b)
+{
+    if (!a || !b || a->m_world != this || b->m_world != this)
+        return;
+    if (!CriticalOperationsLocked()) {
+        IslandsOf(*this).MergeIslands(a, b);
+        return;
+    }
+    a->AddReference();
+    b->AddReference();
+    m_pendingIslandMerges.emplace_back(a, b);
 }
 
 void World::RemoveConstraint(Constraint* constraint)
@@ -986,6 +1101,8 @@ void World::RemoveConstraint(Constraint* constraint)
     if (it == m_constraints.end())
         return;
     m_constraints.erase(it);
+    if (Body* a = constraint->BodyA(); a && a->m_island && a->m_world == this)
+        IslandsOf(*this).RequestSplitCheck(a->m_island);
     constraint->m_world = nullptr;
     constraint->RemoveReference();
 }
@@ -1040,52 +1157,66 @@ bool World::PairAccepts(const WorldObject& a, const WorldObject& b) const
     return !m_pairFilter || m_pairFilter(a, b);
 }
 
-bool World::ResolveContact(Body& a, Body& b, std::vector<std::pair<const Body*, const Body*>>& touching)
+bool World::BeginContact(ContactPointEvent& event, TouchingPairs& touching, SolverContact& contact)
 {
-    ape::Vec3 normal;
-    float depth = 0.0f;
-    if (!ShapesOverlap(a.m_shape, a.m_transform, b.m_shape, b.m_transform, &normal, &depth))
-        return false;
-    touching.emplace_back(&a, &b);
-
-    ContactPointEvent event;
-    event.firstContact = std::find(m_touching.begin(), m_touching.end(), std::make_pair<const Body*, const Body*>(&a, &b)) == m_touching.end();
-    event.bodies[0] = &a;
-    event.bodies[1] = &b;
-    event.normal = normal;
-    event.distance = -depth;
-    event.position = VSub(a.CenterOfMass(), Scale(normal, a.m_shape.BoundingRadius()));
-    ape::Vec3 relative = VSub(a.m_linearVelocity, b.m_linearVelocity);
-    event.separatingVelocity = Dot(relative, normal);
+    Body& a = *event.bodies[0];
+    Body& b = *event.bodies[1];
+    const std::pair<const Body*, const Body*> pair(&a, &b);
+    const auto isIn = [&pair](const TouchingPairs& pairs) {
+        return std::find(pairs.begin(), pairs.end(), pair) != pairs.end();
+    };
+    const bool isKnown = isIn(touching);   // from an impact earlier in the step
+    event.firstContact = !isKnown && !isIn(m_touching);
+    if (!isKnown)
+        touching.push_back(pair);
     a.FireContact(event);
     b.FireContact(event);
     if (event.disabled)
-        return true;
+        return false;
     if (event.firstContact)
         m_liveContacts.push_back(event);
 
     // The pair's solver points: the collision's one point, then whatever the
     // bodies' solver hooks make of it.
-    SolverContact contact;
     contact.bodies[0] = &a;
     contact.bodies[1] = &b;
     contact.invMassScale[0] = event.invMassScale[0];
     contact.invMassScale[1] = event.invMassScale[1];
     SolverPoint point;
     point.position = event.position;
-    point.normal = normal;
-    point.distance = -depth;
+    point.normal = event.normal;
+    point.distance = event.distance;
     contact.points.push_back(point);
     for (int self = 0; self < 2; ++self)
         for (auto& hook : m_solverHooks)
             if (hook.first == contact.bodies[self])
                 hook.second(*this, self, contact);
+    return true;
+}
+
+void World::ResolveContact(Body& a, Body& b, TouchingPairs& touching)
+{
+    ape::Vec3 normal;
+    float depth = 0.0f;
+    if (!ShapesOverlap(a.m_shape, a.m_transform, b.m_shape, b.m_transform, &normal, &depth))
+        return;
+
+    ContactPointEvent event;
+    event.bodies[0] = &a;
+    event.bodies[1] = &b;
+    event.normal = normal;
+    event.distance = -depth;
+    event.position = VSub(a.CenterOfMass(), Scale(normal, a.m_shape.BoundingRadius()));
+    event.separatingVelocity = Dot(VSub(a.m_linearVelocity, b.m_linearVelocity), normal);
+    SolverContact contact;
+    if (!BeginContact(event, touching, contact))
+        return;
 
     const float invA = a.IsDynamic() ? contact.invMassScale[0] / a.m_mass : 0.0f;
     const float invB = b.IsDynamic() ? contact.invMassScale[1] / b.m_mass : 0.0f;
     const float invSum = invA + invB;
     if (invSum <= 0.0f)
-        return true;
+        return;
 
     // NOTE: the port knows only one, roughly placed point per pair, which says nothing about
     // where the bodies really press on each other; so its response does not turn them (their
@@ -1115,10 +1246,17 @@ bool World::ResolveContact(Body& a, Body& b, std::vector<std::pair<const Body*, 
             continue;   // already separating
         a.m_linearVelocity = toApe(velocityA.linear);
         b.m_linearVelocity = toApe(velocityB.linear);
-        a.Activate();
-        b.Activate();
     }
-    return true;
+    // A sleeping body wakes when something runs into it. One on a moving keyframed body stays awake; a push that
+    // only holds a body where it is does not keep it from coming to rest.
+    for (Body* body : {&a, &b}) {
+        const Body& other = body == &a ? b : a;
+        if (!body->IsDynamic())
+            continue;
+        if (!body->m_active || (other.IsKeyframed() && IsMoving(other)))
+            body->Activate();
+        body->BoundsChanged();
+    }
 }
 
 void World::SetContactSolverHook(Body* body, ContactSolverHook hook)
@@ -1188,6 +1326,7 @@ void World::StepConstrainedBodies(const hk::StepInfo& stepInfo, std::vector<Body
     for (std::size_t i = 0; i < moved.size(); ++i) {
         if (moved[i]->IsStatic())
             continue;
+        m_continuous->RecordWay(*moved[i], motions[i]);
         hk::copyPoseTo(motions[i], *moved[i]);
         hk::copyVelocitiesTo(motions[i], *moved[i]);
     }
@@ -1211,7 +1350,9 @@ void World::Integrate(float dt)
     // Integration touches only the body itself, so with a level's physics job queue the
     // bodies are integrated in parallel chunks (the console runs its integrate jobs on
     // the SPUs the same way); contacts and callbacks below stay on this thread.
-    const hk::StepInfo stepInfo{m_currentTime, m_currentTime + dt, dt, 1.0f / dt};
+    // (Times count from the start of the step.)
+    const hk::StepInfo stepInfo{0.0f, dt, dt, 1.0f / dt};
+    m_continuous->BeginStep(stepInfo);
     m_solverInfo->setStep(stepInfo, {0.0f, m_gravity, 0.0f, 0.0f});
     const hk::Vector4 gravityStep = m_solverInfo->gravityStep;
     std::vector<Body*> constrained;
@@ -1226,6 +1367,7 @@ void World::Integrate(float dt)
         hk::Motion motion = hk::motionOf(*body);
         hk::Motion* const motions[1] = {&motion};
         hk::RigidMotionUtil::applyForcesAndStep(*m_solverInfo, stepInfo, gravityStep, motions, 1);
+        m_continuous->RecordWay(*body, motion);
         hk::copyPoseTo(motion, *body);
         hk::copyVelocitiesTo(motion, *body);
     };
@@ -1248,10 +1390,16 @@ void World::Integrate(float dt)
     }
 }
 
+void World::UpdateMovedBounds()
+{
+    std::vector<WorldObject*> moved;
+    std::vector<ape::Aabb> boxes;
+    m_continuous->SweptBounds(moved, boxes);
+    m_broadPhase->Update(moved, boxes);
+}
+
 // The step with worker threads: this thread takes part in the jobs and finishes the step
 // once they are done.
-// NOTE: the console's continuous simulation additionally sub-steps to times of impact; the
-// port's step is a plain one.
 // @func 0x0092F0C8 hkpWorld::stepMultithreaded
 void World::Step(float dt)
 {
@@ -1270,23 +1418,27 @@ void World::Step(float dt)
         for (Constraint* constraint : m_constraints)
             constraint->Solve(dt);
 
-    // Contacts: every dynamic body against every other body it may touch.
-    // Listeners may take bodies out of the world: work on a referenced copy.
-    std::vector<std::pair<const Body*, const Body*>> touching;
+    // Referenced copies: listeners may take bodies out of the world.
     std::vector<Body*> bodies = m_bodies;
     for (Body* body : bodies)
         body->AddReference();
-    for (size_t i = 0; i < bodies.size(); ++i) {
-        Body* a = bodies[i];
+    m_broadPhase->Optimize(dt);
+    UpdateMovedBounds();
+    TouchingPairs touching;
+    m_continuous->AdvanceTime(touching);
+    m_continuous->EndStep();
+
+    // Contacts: every dynamic body against every other body it may touch. Being pushed can bring a body
+    // near further ones, which then come up later in the walk.
+    for (Body* a : bodies) {
         if (a->m_shape.kind == ShapeKind::None)
             continue;
-        for (size_t j = i + 1; j < bodies.size() && a->m_world == this; ++j) {
-            Body* b = bodies[j];
-            if (b->m_world != this)
+        uint64_t last = m_broadPhase->OrderOf(*a);
+        while (WorldObject* const near = a->m_world == this ? m_broadPhase->NextPartner(*a, last) : nullptr) {
+            Body* const b = near->AsBody();
+            if (!b || b->m_shape.kind == ShapeKind::None || (!a->IsDynamic() && !b->IsDynamic()))
                 continue;
-            if (b->m_shape.kind == ShapeKind::None || (!a->IsDynamic() && !b->IsDynamic()))
-                continue;
-            if ((!a->m_active || !a->IsDynamic()) && (!b->m_active || !b->IsDynamic()))
+            if (!IsMoving(*a) && !IsMoving(*b))
                 continue;
             if (!PairAccepts(*a, *b))
                 continue;
@@ -1295,6 +1447,11 @@ void World::Step(float dt)
             ResolveContact(*a, *b, touching);
         }
     }
+    // Bodies that sleep on each other still touch.
+    for (const auto& pair : m_touching)
+        if (pair.first->m_world == this && pair.second->m_world == this && !IsMoving(*pair.first)
+            && !IsMoving(*pair.second) && std::find(touching.begin(), touching.end(), pair) == touching.end())
+            touching.push_back(pair);
     // Pairs whose bodies left the world during the callbacks are dropped.
     touching.erase(std::remove_if(touching.begin(), touching.end(),
                                   [this](const auto& pair) {
@@ -1309,49 +1466,7 @@ void World::Step(float dt)
         return std::find(m_touching.begin(), m_touching.end(), pair) == m_touching.end();
     });
 
-    // Sleeping, island by island (hkpSimulationIsland): each body tracks how long it
-    // has been slow; an island deactivates only when all of its bodies have rested
-    // long enough, and one awake body wakes its whole island.
-    for (Body* body : m_bodies) {
-        if (!body->IsDynamic() || !body->m_active)
-            continue;
-        float speedSq = Dot(body->m_linearVelocity, body->m_linearVelocity) +
-                        Dot(body->m_angularVelocity, body->m_angularVelocity);
-        if (speedSq < kSleepSpeed * kSleepSpeed)
-            body->m_sleepTime += dt;
-        else
-            body->m_sleepTime = 0.0f;
-    }
-    {
-        IslandManager& islands = IslandsOf(*this);
-        islands.Update(m_bodies, IslandEdges());
-        for (const auto& island : islands.Islands()) {
-            bool anyAwake = false;
-            bool allRested = true;
-            for (const Body* body : island->Entities()) {
-                anyAwake = anyAwake || body->m_active;
-                allRested = allRested && (!body->m_active || body->m_sleepTime >= kSleepDelay);
-            }
-            if (anyAwake && !allRested) {
-                // hkpWorldOperationUtil::markIslandActive: the whole island runs.
-                island->SetActive(true);
-                for (Body* body : island->Entities()) {
-                    if (!body->m_active)
-                        body->Activate();
-                }
-            } else if (anyAwake) {
-                // Every body has rested: the island goes to sleep together.
-                island->SetActive(false);
-                for (Body* body : island->Entities()) {
-                    body->m_active = false;
-                    body->m_linearVelocity = V(0.0f, 0.0f, 0.0f);
-                    body->m_angularVelocity = V(0.0f, 0.0f, 0.0f);
-                }
-            } else {
-                island->SetActive(false);
-            }
-        }
-    }
+    UpdateSleeping(dt);
 
     // Phantoms report what entered and left them (a copy: listeners may
     // remove phantoms from the world).
@@ -1369,6 +1484,32 @@ void World::Step(float dt)
     m_stepping = false;
     if (m_criticalLock == 0)
         ExecutePendingOperations();
+}
+
+// Sleeping, island by island (hkpSimulationIsland): each body tracks how long it
+// has been slow; an island deactivates only when all of its bodies have rested
+// long enough, and one awake body wakes its whole island.
+void World::UpdateSleeping(float dt)
+{
+    for (Body* body : m_bodies) {
+        if (!body->IsDynamic() || !body->m_active)
+            continue;
+        const float speedSq = Dot(body->m_linearVelocity, body->m_linearVelocity) +
+                              Dot(body->m_angularVelocity, body->m_angularVelocity);
+        if (speedSq < kSleepSpeed * kSleepSpeed)
+            body->m_sleepTime += dt;
+        else
+            body->m_sleepTime = 0.0f;
+    }
+    IslandManager& islands = IslandsOf(*this);
+    islands.Update(IslandEdges());
+    for (const auto& island : islands.Islands()) {
+        const std::vector<Body*>& entities = island->Entities();
+        islands.RequestActivity(island.get(), std::any_of(entities.begin(), entities.end(), [](const Body* body) {
+                                    return body->m_active && body->m_sleepTime < kSleepDelay;
+                                }));
+    }
+    islands.CleanUpDirtyIslands();
 }
 
 void World::UnlockCriticalOperations()
@@ -1397,17 +1538,27 @@ void World::ExecutePendingOperations()
 }
 
 // What an operation queues runs right after it, ahead of the ones that were waiting.
-// NOTE: the console switches over the kind of each operation record and first carries out the merges of
-// islands put off while it was locked; here an operation is a closure and islands are worked out from the
-// contacts and constraints when they are asked for.
+// The islands to be merged come first, in an order that does not depend on who asked for it.
+// NOTE: the console switches over the kind of each operation record; here an operation is a closure.
 // @func 0x00969658 hkpWorldOperationQueue::executeAllPending
+// @func 0x00968D50 hkAlgorithm::quickSortRecursive<hkWorldOperation::BiggestOperation> (the merges)
 void World::RunQueuedOperations()
 {
+    std::vector<std::pair<Body*, Body*>> merges;
+    merges.swap(m_pendingIslandMerges);
+    std::sort(merges.begin(), merges.end(), [](const auto& x, const auto& y) {
+        return x.first->uid != y.first->uid ? x.first->uid < y.first->uid : x.second->uid < y.second->uid;
+    });
+    for (const auto& [a, b] : merges) {
+        IslandsOf(*this).MergeIslands(a, b);   // (nothing for bodies that have left since)
+        a->RemoveReference();
+        b->RemoveReference();
+    }
     std::vector<std::function<void()>> operations;
     operations.swap(m_pendingOperations);
     for (std::function<void()>& operation : operations) {
         operation();
-        if (!m_pendingOperations.empty())
+        if (HasPendingOperations())
             RunQueuedOperations();
     }
 }
@@ -1459,8 +1610,9 @@ int World::ContactsOf(const Body& body, std::vector<BodyContact>& out) const
         return 0;
     int count = 0;
     const ape::Aabb bounds = body.WorldBounds();
-    for (Body* other : m_bodies) {
-        if (other == &body || other->m_shape.kind == ShapeKind::None)
+    for (WorldObject* object : m_broadPhase->NearBox(bounds)) {
+        Body* const other = object->AsBody();
+        if (!other || other == &body || other->m_shape.kind == ShapeKind::None)
             continue;
         if (!PairAccepts(body, *other))
             continue;
@@ -1498,8 +1650,9 @@ int World::CastRayAll(const ape::Vec3& from, const ape::Vec3& to, uint32_t filte
     std::vector<RayResult> hits;
     ape::Aabb rayBox{ V(std::min(from.x, to.x), std::min(from.y, to.y), std::min(from.z, to.z)),
                       V(std::max(from.x, to.x), std::max(from.y, to.y), std::max(from.z, to.z)) };
-    for (Body* body : m_bodies) {
-        if (filterInfo && !FilterAccepts(filterInfo, body->FilterInfo()))
+    for (WorldObject* object : m_broadPhase->NearSegment(from, to)) {
+        Body* const body = object->AsBody();
+        if (!body || (filterInfo && !FilterAccepts(filterInfo, body->FilterInfo())))
             continue;
         if (!ape::AabbOverlaps(rayBox, body->WorldBounds()))
             continue;
@@ -1517,14 +1670,13 @@ int World::CastRayAll(const ape::Vec3& from, const ape::Vec3& to, uint32_t filte
 
 void World::QueryAabb(const ape::Aabb& box, bool includePhantoms, std::vector<WorldObject*>& out) const
 {
-    for (Body* body : m_bodies)
-        if (ape::AabbOverlaps(box, body->WorldBounds()))
-            out.push_back(body);
-    if (!includePhantoms)
-        return;
-    for (Phantom* phantom : m_phantoms)
-        if (ape::AabbOverlaps(box, phantom->WorldBounds()))
-            out.push_back(phantom);
+    std::vector<WorldObject*> phantoms;   // these go last
+    for (WorldObject* object : m_broadPhase->NearBox(box)) {
+        const bool isPhantom = object->AsPhantom() != nullptr;
+        if ((!isPhantom || includePhantoms) && ape::AabbOverlaps(box, object->WorldBounds()))
+            (isPhantom ? phantoms : out).push_back(object);
+    }
+    out.insert(out.end(), phantoms.begin(), phantoms.end());
 }
 
 float World::LinearCast(const Body& body, const ape::Matrix34& from, const ape::Vec3& to) const
@@ -1533,11 +1685,15 @@ float World::LinearCast(const Body& body, const ape::Matrix34& from, const ape::
     if (shape.kind == ShapeKind::None)
         return 1.0f;
 
+    ape::Matrix34 target = from;
+    target.translation = V(to.x, to.y, to.z);
+    const std::vector<WorldObject*> nearby = m_broadPhase->NearBox(BoxAround(shape.WorldBounds(from), shape.WorldBounds(target)));
     auto blockedAt = [&](float t) {
         ape::Matrix34 frame = from;
         frame.translation = VAdd(from.translation, Scale(VSub(to, from.translation), t));
-        for (Body* other : m_bodies) {
-            if (other == &body || other->GetShape().kind == ShapeKind::None)
+        for (WorldObject* object : nearby) {
+            Body* const other = object->AsBody();
+            if (!other || other == &body || other->GetShape().kind == ShapeKind::None)
                 continue;
             if (!PairAccepts(body, *other))
                 continue;
@@ -1583,11 +1739,7 @@ static bool CastShapeAgainstBody(const Shape& shape, const ape::Matrix34& from, 
         return frame;
     };
     // The swept bounds: the shape's bounds at both ends.
-    ape::Aabb start = shape.WorldBounds(from), end = shape.WorldBounds(frameAt(1.0f));
-    ape::Aabb swept{ V(std::min(start.min.x, end.min.x), std::min(start.min.y, end.min.y),
-                       std::min(start.min.z, end.min.z)),
-                     V(std::max(start.max.x, end.max.x), std::max(start.max.y, end.max.y),
-                       std::max(start.max.z, end.max.z)) };
+    const ape::Aabb swept = BoxAround(shape.WorldBounds(from), shape.WorldBounds(frameAt(1.0f)));
     if (!ape::AabbOverlaps(swept, body.WorldBounds()))
         return false;
     auto touches = [&](float t) { return ShapesOverlap(shape, frameAt(t), body.GetShape(), body.Transform()); };
@@ -1631,9 +1783,12 @@ int World::CastShapeAll(const Shape& shape, const ape::Matrix34& from, const ape
                         const WorldObject* ignore, std::vector<ShapeCastResult>& out) const
 {
     out.clear();
-    for (Body* body : m_bodies) {
+    ape::Matrix34 target = from;
+    target.translation = V(to.x, to.y, to.z);
+    for (WorldObject* object : m_broadPhase->NearBox(BoxAround(shape.WorldBounds(from), shape.WorldBounds(target)))) {
+        Body* const body = object->AsBody();
         ShapeCastResult hit;
-        if (body != ignore && (!filterInfo || FilterAccepts(filterInfo, body->FilterInfo()))
+        if (body && body != ignore && (!filterInfo || FilterAccepts(filterInfo, body->FilterInfo()))
             && CastShapeAgainstBody(shape, from, to, *body, hit))
             out.push_back(hit);
     }

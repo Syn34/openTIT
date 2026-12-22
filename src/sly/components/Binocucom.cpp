@@ -1369,7 +1369,7 @@ void BinocucomComponent::ApplyVision(agl::AglRenderTarget* view, const Binocucom
 // @func 0x002ABF18 BinocucomComponent::Render8
 // The help text lines are drawn in the world, on the "bicom text" object of
 // the geometry (turned to face the camera: its x and y axes flipped); the
-// second line takes the first one's colour.
+// second line takes the first one's colour and sits a little lower.
 void BinocucomComponent::Render8()
 {
     if (!bicomText)
@@ -1388,6 +1388,7 @@ void BinocucomComponent::Render8()
     if (helpTextSecondary) {
         if (helpText)
             helpTextSecondary->SetColor(helpText->GetColor());
+        frame.translation.y += g_binocucomDefaultHelpTextSecondaryYOffset;
         draw(helpTextSecondary);
     }
 }

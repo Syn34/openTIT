@@ -93,13 +93,6 @@ struct hkMemoryMeshBody {
     std::uint32_t slot4() const;
 };
 
-struct hkMemoryMeshMaterial {
-    std::uint8_t pad0[0x10];
-    std::int32_t field10;
-
-    std::int32_t slot10() const;
-};
-
 struct hkMemoryMeshShape {
     std::uint8_t pad0[0xC];
     std::int32_t fieldC;

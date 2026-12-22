@@ -932,67 +932,59 @@ void CharacterRigidBody::setLinearVelocity(const ape::Vec3& velocity, float time
     m_character->SetLinearVelocity(velocity);
 }
 
-// NOTE: the console builds the surface planes from the contact points of the body's
-// contact managers and runs Havok's simplex solver on them; the port takes the
-// character contacts the port's physics reports (CollectCharacterContacts, which gives
-// no separation, so the distances are zero) and pushes the downward velocity off the
-// planes it runs into until none blocks it. The console wraps this in a
-// "TtgetSupportInfo" monitor timer.
+// Lets a point fall by the support distance onto the planes of the character's contacts: held still it is
+// supported, sent sideways it slides.
+// NOTE: the console takes the planes from the contact points of the body's contact managers; the port takes the
+// character contacts the port's physics reports (CollectCharacterContacts, which gives no separation, so the
+// distances are zero). The console wraps this in a "TtgetSupportInfo" monitor timer.
 // @func 0x009D2580 hkpCharacterRigidBody::getSupportInfo
 SurfaceInfo::SupportedState CharacterRigidBody::getSupportInfo(float stepDeltaTime, Array<SupportInfo>& supportInfo)
 {
     std::vector<sly::physics::CharacterContact> contacts;
     sly::physics::CollectCharacterContacts(*m_character, m_up, m_supportDistance, contacts);
 
-    struct Plane {
-        SupportInfo support;
-        bool touched = false;
-    };
-    std::vector<Plane> planes;
+    std::vector<SupportInfo> supports;
+    std::vector<SurfaceConstraintInfo> planes;
     for (const sly::physics::CharacterContact& contact : contacts) {
-        Plane plane;
-        plane.support.position = rbVector4(contact.position);
-        plane.support.normal = rbVector4(contact.normal);
-        plane.support.body = contact.other;
+        SupportInfo& support = supports.emplace_back();
+        support.position = rbVector4(contact.position);
+        support.normal = rbVector4(contact.normal);
+        support.body = contact.other;
         if (contact.other && !contact.other->IsStatic())
-            plane.support.surfaceVelocity = bodyPointVelocity(*contact.other, plane.support.position);
-        planes.push_back(plane);
+            support.surfaceVelocity = bodyPointVelocity(*contact.other, support.position);
+
+        SurfaceConstraintInfo& plane = planes.emplace_back();
+        plane.plane = support.normal;
+        plane.priority = !contact.other || contact.other->IsStatic() ? 2 : contact.other->IsKeyframed() ? 1 : 0;
     }
 
-    // The push down that would cover the support distance this step.
-    const Vector4 down = rbVector4(m_up) * (-m_supportDistance / stepDeltaTime);
-    Vector4 velocity = down;
-    for (size_t pass = 0; pass < planes.size(); ++pass) {
-        bool blocked = false;
-        for (Plane& plane : planes) {
-            const Vector4& normal = plane.support.normal;
-            const float approach = (velocity - plane.support.surfaceVelocity).dot3(normal);
-            if (approach < 0.0f) {
-                velocity = velocity - normal * approach;
-                plane.touched = true;
-                blocked = true;
-            }
-        }
-        if (!blocked)
-            break;
-    }
+    const float maxSpeed = m_maxSpeedForSimplexSolver;
+    SimplexSolverInput input;
+    input.velocity = rbVector4(m_up) * (-m_supportDistance / stepDeltaTime);
+    input.maxSurfaceVelocity = {maxSpeed, maxSpeed, maxSpeed, maxSpeed};
+    input.upVector = rbVector4(m_up);
+    input.deltaTime = input.minDeltaTime = stepDeltaTime;
+    input.constraints = planes.data();
+    input.numConstraints = int(planes.size());
+    SimplexSolverOutput output;
+    simplexSolverSolve(input, output);
 
-    const Vector4 change = velocity - down;
+    const Vector4& velocity = output.velocity;
+    const Vector4 change = velocity - input.velocity;
     if (std::fabs(change.x) <= 1e-3f && std::fabs(change.y) <= 1e-3f && std::fabs(change.z) <= 1e-3f)
         return SurfaceInfo::Unsupported;
-
     const SurfaceInfo::SupportedState state =
         velocity.lengthSquared3() < 1e-3f ? SurfaceInfo::Supported : SurfaceInfo::Sliding;
 
-    // Surfaces that stopped the push and face up hold the character.
-    int supports = 0;
-    for (const Plane& plane : planes) {
-        if (!plane.touched || plane.support.normal.dot3(rbVector4(m_up)) <= 0.08f)
+    // Surfaces that stopped the fall and face up hold the character.
+    int numSupports = 0;
+    for (std::size_t i = 0; i < supports.size(); ++i) {
+        if (!output.planeInteractions[i].touched || supports[i].normal.dot3(input.upVector) <= 0.08f)
             continue;
-        supportInfo.pushBack(plane.support);
-        ++supports;
+        supportInfo.pushBack(supports[i]);
+        ++numSupports;
     }
-    return supports > 0 ? state : SurfaceInfo::Unsupported;
+    return numSupports > 0 ? state : SurfaceInfo::Unsupported;
 }
 
 // NOTE: the console wraps this in a "TtgetGround" monitor timer.

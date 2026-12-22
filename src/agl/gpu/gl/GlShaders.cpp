@@ -5,15 +5,59 @@
 
 #include "platform/Platform.h"
 
+#include <initializer_list>
 #include <string_view>
+#include <vector>
 
 namespace agl::gpu::gl {
 
 namespace {
 
 // Vertex attributes: 0 position, 1 bone weights, 2 normal, 3 colour,
-// 7 bone indices, 8 texture coordinates. The vertex constant registers are
-// the ones the port's technique code uploads to (AglShaderClasses.cpp).
+// 7 bone indices, 8 texture coordinates, 14 tangent, 15 binormal. The vertex
+// and fragment constant registers are the ones the port's technique code
+// uploads to (AglShaderClasses.cpp).
+
+// Shared by both stages: the light constants as UploadLightBlock lays them
+// out (ambient, sun colour, direction towards the sun, then position,
+// colour and attenuation of each local light), all in the item's space.
+const char kLightSource[] = R"(
+uniform int uAttributes;
+
+#ifdef LIGHT
+vec3 LocalLight(int first, vec3 position, vec3 normal)
+{
+    vec4 place = LIGHT(first);
+    vec4 fall = LIGHT(first + 2);
+    // Directional lights come in the same slots, as a unit vector and an
+    // attenuation of (1, 0, 0, w).
+    // NOTE: told apart by those values; the console's test is not known.
+    float size = dot(place.xyz, place.xyz);
+    if (fall.x == 1.0 && fall.y == 0.0 && abs(size - 1.0) < 0.001)
+        return LIGHT(first + 1).rgb * max(dot(normal, place.xyz), 0.0) * fall.w;
+    vec3 towards = place.xyz - position;
+    float range = max(length(towards), 0.0001);
+    float strength = max(fall.w / max(fall.x + fall.y * range, 0.0001), 0.0);
+    return LIGHT(first + 1).rgb * max(dot(normal, towards / range), 0.0) * strength;
+}
+
+vec3 Lights(vec3 position, vec3 normal)
+{
+    vec3 sum = LIGHT(0).rgb + LIGHT(1).rgb * max(dot(normal, LIGHT(2).xyz), 0.0);
+    for (int i = 0; i < LOCAL_LIGHTS; ++i)
+        sum += LocalLight(3 + 3 * i, position, normal);
+    return sum;
+}
+#endif
+)";
+
+const char kVertexHeader[] = R"(
+layout(std140) uniform VertexConstants { vec4 vc[468]; };
+#ifdef VERTEX_LIGHTS
+#define LIGHT(i) vc[16 + (i)]
+#endif
+)";
+
 const char kVertexSource[] = R"(
 layout(location = 0) in vec4 aPosition;
 layout(location = 1) in vec4 aWeights;
@@ -21,25 +65,36 @@ layout(location = 2) in vec4 aNormal;
 layout(location = 3) in vec4 aColor;
 layout(location = 7) in vec4 aBones;
 layout(location = 8) in vec4 aTexCoord;
-layout(std140) uniform VertexConstants { vec4 vc[468]; };
+layout(location = 14) in vec4 aTangent;
+layout(location = 15) in vec4 aBinormal;
 uniform vec4 uClipScale;
 uniform vec4 uClipOffset;
-uniform int uAttributes;
 out vec4 vColor;
 out vec2 vTexCoord;
+out vec2 vLayerCoord;
 out float vFog;
+out vec3 vPosition;      // in the item's space, as the lights
+out vec3 vNormal;
+out vec3 vTangent;
+out vec3 vBinormal;
+out vec3 vReflection;    // in view space
 
 void main()
 {
     vec4 clip;
     vTexCoord = aTexCoord.xy;
+    vLayerCoord = aTexCoord.xy;
     vFog = 0.0;
+    vPosition = aPosition.xyz;
+    vNormal = aNormal.xyz;
+    vTangent = aTangent.xyz;
+    vBinormal = aBinormal.xyz;
+    vReflection = vec3(0.0, 0.0, 1.0);
 #ifdef SCREEN_PASS
     clip = aPosition;
     vColor = vc[1];
 #else
     vec4 position = vec4(aPosition.xyz, 1.0);
-    vec3 normal = aNormal.xyz;
 #ifdef SKINNED
     // The palette starts at register 0x40, three rows per bone.
     // NOTE: the bone index attribute is assumed to hold plain bone numbers.
@@ -50,7 +105,15 @@ void main()
             rows[r] += vc[min(bone + r, 467)] * aWeights[i];
     }
     position = vec4(dot(rows[0], position), dot(rows[1], position), dot(rows[2], position), 1.0);
-    normal = vec3(dot(rows[0].xyz, normal), dot(rows[1].xyz, normal), dot(rows[2].xyz, normal));
+    mat3 turn = transpose(mat3(rows[0].xyz, rows[1].xyz, rows[2].xyz));
+    vNormal = turn * vNormal;
+    vTangent = turn * vTangent;
+    vBinormal = turn * vBinormal;
+#endif
+    vPosition = position.xyz;
+#ifdef WORLD_MATRIX
+    // Registers 0..3 are the view-projection alone.
+    position = vec4(dot(vc[4], position), dot(vc[5], position), dot(vc[6], position), 1.0);
 #endif
     clip = vec4(dot(vc[0], position), dot(vc[1], position), dot(vc[2], position), dot(vc[3], position));
     vColor = (uAttributes & 8) != 0 ? aColor : vec4(1.0);
@@ -60,16 +123,22 @@ void main()
 #ifdef TINT
     vColor.rgb *= vc[TINT].rgb;
 #endif
+#ifdef TINT_ALPHA
+    vColor.a *= vc[TINT_ALPHA].a;
+#endif
 #ifdef UV_TRANSFORM
-    vTexCoord = aTexCoord.x * vc[4].xy + aTexCoord.y * vc[5].xy + vc[4].zw;
+    vTexCoord = aTexCoord.x * vc[UV_TRANSFORM].xy + aTexCoord.y * vc[UV_TRANSFORM + 1].xy + vc[UV_TRANSFORM].zw;
 #endif
-#ifdef LIT
-    // Ambient, sun colour and the direction towards the sun; the local lights are left out.
     if ((uAttributes & 4) != 0) {
-        float sun = max(dot(normalize(normal), vc[18].xyz), 0.0);
-        vColor.rgb *= vc[16].rgb + vc[17].rgb * sun;
-    }
+        vec3 normal = normalize(vNormal);
+#ifdef VERTEX_LIGHTS
+        vColor.rgb *= Lights(vPosition, normal);
 #endif
+#ifdef ENV_VERTEX_BASIS
+        vec3 mirrored = reflect(normalize(vPosition - vc[ENV_VERTEX_BASIS + 3].xyz), normal);
+        vReflection = mat3(vc[ENV_VERTEX_BASIS].xyz, vc[ENV_VERTEX_BASIS + 1].xyz, vc[ENV_VERTEX_BASIS + 2].xyz) * mirrored;
+#endif
+    }
 #ifdef FOG
     vFog = clamp((clip.w - vc[32].x) * vc[32].y, 0.0, 1.0) * vc[32].w;
 #endif
@@ -78,18 +147,51 @@ void main()
 }
 )";
 
+const char kFragmentHeader[] = R"(
+uniform vec4 fc[34];
+#ifdef PIXEL_LIGHTS
+#define LIGHT(i) fc[16 + (i)]
+#endif
+)";
+
 const char kFragmentSource[] = R"(
 in vec4 vColor;
 in vec2 vTexCoord;
+in vec2 vLayerCoord;
 in float vFog;
-uniform vec4 fc[34];
-uniform vec4 uTextureScale;
+in vec3 vPosition;
+in vec3 vNormal;
+in vec3 vTangent;
+in vec3 vBinormal;
+in vec3 vReflection;
+// Of each unit: the scale of its coordinates (images addressed in texels),
+// whether it is stored in sRGB, whether it has an image at all.
+uniform vec4 uUnits[6];
 uniform sampler2D uTexture0;
+uniform sampler2D uTexture1;
+uniform sampler2D uTexture2;
+uniform sampler2D uTexture3;
+uniform sampler2D uTexture4;
+uniform sampler2D uTexture5;
+uniform samplerCube uCube;
+uniform int uCubeUnit;     // the unit whose image is the cube, -1 = none
 uniform int uAlphaFunc;
 uniform float uAlphaRef;
 layout(location = 0) out vec4 oColor;
 
-vec4 Texture0(vec2 uv) { return texture(uTexture0, uv * uTextureScale.xy); }
+vec4 Decode(vec4 texel, int unit)
+{
+    if (uUnits[unit].z < 0.5)
+        return texel;
+    vec3 low = texel.rgb / 12.92;
+    vec3 high = pow((texel.rgb + 0.055) / 1.055, vec3(2.4));
+    return vec4(mix(high, low, vec3(lessThanEqual(texel.rgb, vec3(0.04045)))), texel.a);
+}
+#define SAMPLE_(unit, uv) Decode(texture(uTexture##unit, (uv) * uUnits[unit].xy), unit)
+#define SAMPLE(unit, uv) SAMPLE_(unit, uv)
+#define HAS_UNIT(unit) (uUnits[unit].w > 0.5)
+
+vec4 Texture0(vec2 uv) { return SAMPLE(0, uv); }
 
 bool AlphaTestPasses(float alpha)
 {
@@ -106,10 +208,123 @@ bool AlphaTestPasses(float alpha)
     }
 }
 
+#ifdef MATERIAL
+vec3 SurfaceNormal()
+{
+    vec3 normal = normalize(vNormal);
+#ifdef NORMAL_UNIT
+    // Constant 0: x = depth of the bumps.
+    // NOTE: only the first two channels are used; the third one is rebuilt.
+    if (HAS_UNIT(NORMAL_UNIT)) {
+        vec3 bump = vec3(SAMPLE(NORMAL_UNIT, vTexCoord).xy * 2.0 - 1.0, 0.0);
+        bump.z = sqrt(max(1.0 - dot(bump.xy, bump.xy), 0.0));
+        bump.xy *= fc[0].x;
+        vec3 tangent = vTangent;
+        vec3 binormal = vBinormal;
+        if ((uAttributes & 0xC000) != 0xC000) {
+            // No tangents in the mesh: from how the coordinates run.
+            vec3 px = dFdx(vPosition), py = dFdy(vPosition);
+            vec2 tx = dFdx(vTexCoord), ty = dFdy(vTexCoord);
+            vec3 a = cross(py, normal), b = cross(normal, px);
+            tangent = a * tx.x + b * ty.x;
+            binormal = a * tx.y + b * ty.y;
+            float size = max(dot(tangent, tangent), dot(binormal, binormal));
+            float scale = size > 0.0 ? inversesqrt(size) : 0.0;
+            tangent *= scale;
+            binormal *= scale;
+        }
+        normal = normalize(tangent * bump.x + binormal * bump.y + normal * bump.z);
+    }
+#endif
+    return normal;
+}
+
+// NOTE: read as a sphere map, by its view space basis and the "S" in the
+// names of the environment programs.
+vec4 Environment(vec3 direction)
+{
+#ifdef ENV_UNIT
+    if (uCubeUnit == ENV_UNIT)
+        return Decode(texture(uCube, direction), ENV_UNIT);
+    float m = 2.0 * length(direction + vec3(0.0, 0.0, 1.0));
+    vec2 uv = direction.xy / max(m, 0.0001);
+    return SAMPLE(ENV_UNIT, vec2(0.5 + uv.x, 0.5 - uv.y));
+#else
+    return vec4(0.0);
+#endif
+}
+
+vec4 Material()
+{
+    vec4 color = Texture0(vTexCoord);
+    vec4 light = vColor;
+    vec3 specular = vec3(0.0);
+#ifdef DECAL_UNIT
+    // NOTE: the switch in constant 3 is read as alpha blending (1) or
+    // adding (0), after the material blend mode numbers.
+    if (HAS_UNIT(DECAL_UNIT)) {
+        vec4 decal = SAMPLE(DECAL_UNIT, vTexCoord);
+        vec3 base = Texture0(vLayerCoord).rgb;
+        color.a = Texture0(vLayerCoord).a;
+        color.rgb = fc[3].x > 0.5 ? mix(base, decal.rgb, decal.a) : base + decal.rgb * decal.a;
+    }
+#endif
+    vec3 normal = vec3(0.0, 0.0, 1.0);
+    if ((uAttributes & 4) != 0)
+        normal = SurfaceNormal();
+#ifdef PIXEL_LIGHTS
+    if ((uAttributes & 4) != 0) {
+        vec3 lit = Lights(vPosition, normal);
+#ifdef EYE_SLOT
+        vec3 towardsEye = normalize(fc[EYE_SLOT].xyz - vPosition);
+#ifdef SPECULAR_UNIT
+        // Constant 0: y = the exponent, z = the strength.
+        // NOTE: Blinn's highlight of the sun alone; the console's formula is not known.
+        if (HAS_UNIT(SPECULAR_UNIT)) {
+            float shine = max(dot(normal, normalize(towardsEye + LIGHT(2).xyz)), 0.0);
+            specular = SAMPLE(SPECULAR_UNIT, vTexCoord).rgb * LIGHT(1).rgb * fc[0].z * pow(shine, max(fc[0].y, 1.0));
+        }
+#endif
+#ifdef RIM_SLOT
+        specular += fc[RIM_SLOT].rgb * pow(1.0 - clamp(dot(normal, towardsEye), 0.0, 1.0), max(fc[RIM_SLOT].w, 0.01));
+#endif
+#endif
+        light.rgb *= lit;
+    }
+#endif
+    color *= light;
+#ifdef ENV_UNIT
+    if ((uAttributes & 4) != 0 && (uCubeUnit == ENV_UNIT || HAS_UNIT(ENV_UNIT))) {
+        vec3 direction = vReflection;
+#ifdef ENV_FRAGMENT_BASIS
+        vec3 mirrored = reflect(normalize(vPosition - fc[ENV_FRAGMENT_BASIS + 3].xyz), normal);
+        direction = mat3(fc[ENV_FRAGMENT_BASIS].xyz, fc[ENV_FRAGMENT_BASIS + 1].xyz, fc[ENV_FRAGMENT_BASIS + 2].xyz) * mirrored;
+#endif
+        vec4 env = Environment(normalize(direction));
+        // NOTE: constant 0.w is read as alpha blending (1) or adding (0),
+        // the mask as the alpha of the first texture.
+        float weight = 1.0;
+#ifdef ENV_MASK_SLOT
+        if (fc[ENV_MASK_SLOT].z > 0.5)
+            weight = color.a;
+#endif
+        color.rgb = fc[0].w > 0.5 ? mix(color.rgb, env.rgb, env.a * weight) : color.rgb + env.rgb * weight;
+    }
+#endif
+    color.rgb += specular;
+    return color;
+}
+#endif
+
+// Distance from the eye of a depth buffer value; 'terms' = (.., .., 1 / near, (near - far) / (near * far)).
+float EyeDistance(float depth, vec4 terms) { return 1.0 / max(depth * terms.w + terms.z, 0.000001); }
+
 void main()
 {
     vec4 color = vColor;
-#if defined(FS_TEXTURE)
+#if defined(MATERIAL)
+    color = Material();
+#elif defined(FS_TEXTURE)
     color = Texture0(vTexCoord);
 #elif defined(FS_TEXTURE_COLOR)
     color = Texture0(vTexCoord) * vColor;
@@ -135,6 +350,30 @@ void main()
     grey = 1.0 - grey;
 #endif
     color = vec4(grey * vColor.rgb, vColor.a);
+#elif defined(FS_FOCUS)
+    // The blurred frame, weighted by how far the pixel (depth in unit 1) is
+    // out of focus: constant 1 = (focus distance, range, ..).
+    float depth = texture(uTexture1, vTexCoord * uUnits[1].xy).r;
+#ifdef DIRECTIONAL
+    vec4 place = vec4(vTexCoord, depth, 1.0);
+    vec4 view = vec4(dot(fc[2], place), dot(fc[3], place), dot(fc[4], place), dot(fc[5], place));
+    float away = dot(view.xyz / view.w, fc[6].xyz) - fc[1].x;
+#else
+    float away = EyeDistance(depth, fc[1]) - fc[1].x;
+#endif
+#ifdef BOTH_SIDES
+    away = abs(away);
+#endif
+    float weight = HAS_UNIT(1) ? clamp(away / max(fc[1].y, 0.0001), 0.0, 1.0) : 0.0;
+    color = vec4(Texture0(vTexCoord).rgb * fc[0].rgb, fc[0].a * weight);
+#endif
+#ifdef SOFT_UNIT
+    // Fades out where it comes close to what is behind it.
+    // NOTE: the distance over which the console fades is not known.
+    if (HAS_UNIT(SOFT_UNIT)) {
+        float behind = texelFetch(uTexture1, ivec2(gl_FragCoord.xy), 0).r;
+        color.a *= clamp((EyeDistance(behind, fc[0]) - EyeDistance(gl_FragCoord.z, fc[0])) * 2.0, 0.0, 1.0);
+    }
 #endif
 #ifdef ALPHA_SLOT
     // (blending forced, alpha): an opaque material faded by its item only
@@ -171,12 +410,14 @@ void main()
 }
 )";
 
-GLuint CompileStage(GLenum stage, const std::string& defines, const char* body)
+// The 'bodies' follow the version line and the defines.
+GLuint CompileStage(GLenum stage, const std::string& defines, std::initializer_list<const char*> bodies)
 {
     const Functions& gl = g_gl;
     const GLuint shader = gl.CreateShader(stage);
-    const char* parts[] = { "#version 330 core\n", defines.c_str(), body };
-    gl.ShaderSource(shader, 3, parts, nullptr);
+    std::vector<const char*> parts = { "#version 330 core\n", defines.c_str() };
+    parts.insert(parts.end(), bodies.begin(), bodies.end());
+    gl.ShaderSource(shader, GLsizei(parts.size()), parts.data(), nullptr);
     gl.CompileShader(shader);
     GLint ok = 0;
     gl.GetShaderiv(shader, GL_COMPILE_STATUS, &ok);
@@ -188,7 +429,8 @@ GLuint CompileStage(GLenum stage, const std::string& defines, const char* body)
     return shader;
 }
 
-GlProgram LinkProgram(const std::string& defines, const char* vertexBody, const char* fragmentBody)
+GlProgram LinkProgram(const std::string& defines, std::initializer_list<const char*> vertexBody,
+                      std::initializer_list<const char*> fragmentBody)
 {
     const Functions& gl = g_gl;
     GlProgram program;
@@ -214,13 +456,21 @@ GlProgram LinkProgram(const std::string& defines, const char* vertexBody, const 
     program.clipOffset = gl.GetUniformLocation(program.id, "uClipOffset");
     program.attributes = gl.GetUniformLocation(program.id, "uAttributes");
     program.fragmentConstants = gl.GetUniformLocation(program.id, "fc");
-    program.textureScale = gl.GetUniformLocation(program.id, "uTextureScale");
+    program.units = gl.GetUniformLocation(program.id, "uUnits");
+    program.cubeUnit = gl.GetUniformLocation(program.id, "uCubeUnit");
     program.alphaFunc = gl.GetUniformLocation(program.id, "uAlphaFunc");
     program.alphaRef = gl.GetUniformLocation(program.id, "uAlphaRef");
     gl.UseProgram(program.id);
-    const GLint texture = gl.GetUniformLocation(program.id, "uTexture0");
-    if (texture >= 0)
-        gl.Uniform1i(texture, 0);
+    for (int unit = 0; unit < kUsedTextureUnits; ++unit) {
+        const std::string name = "uTexture" + std::to_string(unit);
+        const GLint texture = gl.GetUniformLocation(program.id, name.c_str());
+        if (texture < 0)
+            continue;
+        gl.Uniform1i(texture, unit);
+        program.usedUnits |= 1u << unit;
+    }
+    if (const GLint cube = gl.GetUniformLocation(program.id, "uCube"); cube >= 0)
+        gl.Uniform1i(cube, kCubeBindingUnit);
     const GLuint block = gl.GetUniformBlockIndex(program.id, "VertexConstants");
     if (block != GL_INVALID_INDEX)
         gl.UniformBlockBinding(program.id, block, kVertexConstantBinding);
@@ -247,7 +497,7 @@ const NamedRecipe kRecipes[] = {
     { "PrimNoTxr", Support::Exact, "" },
     { "SimpleColorTxr", Support::Exact, "#define CONSTANT_COLOR 4\n#define FS_TEXTURE_COLOR\n" },
     { "SimpleColorTxrUV", Support::Exact,
-      "#define CONSTANT_COLOR 6\n#define UV_TRANSFORM\n#define FS_TEXTURE_COLOR\n#define ALPHA_SLOT 0\n" },
+      "#define CONSTANT_COLOR 6\n#define UV_TRANSFORM 4\n#define FS_TEXTURE_COLOR\n#define ALPHA_SLOT 0\n" },
     // Depth only: the colour is masked or does not matter.
     { "ZPass", Support::Exact, "" },
     { "ShadowMap_Depth", Support::Exact, "" },
@@ -266,30 +516,59 @@ const NamedRecipe kRecipes[] = {
     { "PostProc_GuassianBlur11V", Support::Approximate, "#define SCREEN_PASS\n#define FS_BLUR 11\n" },
     { "PostProc_GuassianBlur03H", Support::Approximate, "#define SCREEN_PASS\n#define FS_BLUR 3\n" },
     { "PostProc_GuassianBlur03V", Support::Approximate, "#define SCREEN_PASS\n#define FS_BLUR 3\n" },
+    { "PostProc_DofApply", Support::Approximate, "#define SCREEN_PASS\n#define FS_FOCUS\n" },
+    { "PostProc_DofApply_NB", Support::Approximate, "#define SCREEN_PASS\n#define FS_FOCUS\n#define BOTH_SIDES\n" },
+    { "PostProc_DofApply_DIR", Support::Approximate, "#define SCREEN_PASS\n#define FS_FOCUS\n#define DIRECTIONAL\n" },
+    { "PostProc_DofApply_DIR_NB", Support::Approximate,
+      "#define SCREEN_PASS\n#define FS_FOCUS\n#define DIRECTIONAL\n#define BOTH_SIDES\n" },
     { "PostProc_Monochrome", Support::Approximate, "#define SCREEN_PASS\n#define FS_MONOCHROME\n" },
     { "PostProc_InvMonochrome", Support::Approximate, "#define SCREEN_PASS\n#define FS_MONOCHROME\n#define INVERT\n" },
 };
 
-// Material classes drawn as "first texture times colour": the name their
-// fragment programs start with and the constant slot of the item alpha.
+// Material classes: the name their fragment programs start with, the
+// constants their techniques upload (AglShaderClasses.cpp) and what their
+// SetupMaterial puts into the texture units.
+// NOTE: the "detail" layers are read as a normal map and a specular map: the
+// level format calls the slots so, and a missing first one is replaced by
+// the default normal map.
 struct MaterialFamily {
     const char* prefix;
-    int alphaSlot;        // -1: ignores the item alpha
-    bool alwaysMovesUv;   // uploads the texture coordinate transform for every material
-    int tintRegister;     // vertex constant of the item tint, 0 = none
+    int alphaSlot;          // item alpha, -1: ignores it
+    int uvRegister;         // texture coordinate transform of the "_UVX" programs, 0 = none
+    bool alwaysMovesUv;     // uploads the transform for every material
+    int tintRegister;       // vertex constant of the item tint, 0 = none
+    int normalUnit;         // of the per-pixel lit programs, 0 = none
+    int specularUnit;       // of the "_Spec" programs, 0 = none
+    int environmentUnit;    // 0 = none
+    int environmentBasis;   // vertex constant of the environment basis
+    int pixelBasis;         // fragment constant of it when lit per pixel, 0 = the vertex one
+    const char* extra;
 };
 const MaterialFamily kMaterialFamilies[] = {
-    { "Diffuse", 2, true, 0 },
-    { "Decal", -1, true, 0 },
-    { "SprParticle", -1, false, 0 },
-    { "GeoParticle", -1, false, 0 },
-    { "SlyCharacter", 2, false, 0 },
-    { "SlyDecal", -1, false, 0 },
-    { "SlyEnvMap", 1, false, 0 },
-    { "SlyPanorama", 2, false, 0 },
-    { "SlyProp", 2, false, 7 },
-    { "SlyTerrainSnow", 0, false, 0 },
-    { "SlyTerrain", 2, false, 0 },
+    { "Diffuse",               2, 4, true,  0, 1, 2, 0, 0,  0, "#define EYE_SLOT 1\n" },
+    { "Decal",                -1, 4, true,  0, 0, 0, 0, 0,  0, "" },
+    { "EnvMapS",               1, 4, true,  0, 2, 3, 1, 7,  2, "#define EYE_SLOT 5\n" },
+    { "SprParticle",          -1, 0, false, 0, 0, 0, 0, 0,  0, "" },
+    { "GeoParticle",          -1, 0, false, 0, 0, 0, 0, 0,  0, "" },
+    { "Sly2UV",               -1, 4, false, 0, 0, 0, 0, 0,  0, "" },
+    { "SlyCaustics",          -1, 4, false, 0, 0, 0, 0, 0,  0, "" },
+    { "SlyCharacter2",         2, 4, true,  0, 2, 3, 0, 0,  0, "#define EYE_SLOT 1\n#define RIM_SLOT 3\n" },
+    { "SlyCharacterFakeFur",   2, 4, true,  0, 3, 4, 0, 0,  0, "#define EYE_SLOT 1\n#define RIM_SLOT 3\n" },
+    { "SlyCharacterEye",       2, 0, false, 0, 0, 0, 0, 0,  0, "" },
+    { "SlyCharacterFur",       2, 0, false, 0, 0, 0, 0, 0,  0, "" },
+    { "SlyCharacter",          2, 4, true,  0, 2, 3, 1, 7,  0, "#define EYE_SLOT 1\n" },
+    { "SlyDecal",             -1, 4, false, 0, 2, 4, 0, 0,  0, "#define EYE_SLOT 1\n#define DECAL_UNIT 1\n" },
+    { "SlyEnvMap",             1, 4, false, 0, 2, 3, 1, 7,  2, "#define EYE_SLOT 5\n#define ENV_MASK_SLOT 1\n" },
+    { "SlyPanorama",           2, 4, false, 0, 1, 2, 0, 0,  0, "#define EYE_SLOT 1\n" },
+    { "SlyProp",               2, 4, false, 7, 1, 2, 0, 0,  0, "#define EYE_SLOT 1\n" },
+    { "SlyShrub",             -1, 0, false, 0, 0, 0, 0, 0,  0, "#define TINT_ALPHA 4\n" },
+    { "SlyTerrainSnow",        0, 4, false, 0, 0, 0, 0, 0,  0, "" },
+    { "SlyTerrain",            2, 4, false, 0, 1, 2, 0, 0,  0, "#define EYE_SLOT 1\n" },
+    // NOTE: still water, first layer only: the waves, the moving layers and
+    // the refraction are left out.
+    { "SlyWater2",            -1, 13, true, 33, 0, 0, 0, 0, 0, "#define TINT_ALPHA 33\n" },
+    { "SlyWater3",            -1, 13, true, 33, 0, 0, 0, 0, 0, "#define TINT_ALPHA 33\n" },
+    { "SlyWater",             -1, 9, false, 12, 0, 0, 0, 0, 0, "#define TINT_ALPHA 12\n" },
 };
 
 bool StartsWith(std::string_view text, std::string_view prefix)
@@ -300,6 +579,24 @@ bool StartsWith(std::string_view text, std::string_view prefix)
 bool Contains(std::string_view text, std::string_view part)
 {
     return text.find(part) != std::string_view::npos;
+}
+
+bool EndsWith(std::string_view text, std::string_view suffix)
+{
+    return text.size() >= suffix.size() && text.substr(text.size() - suffix.size()) == suffix;
+}
+
+// Local lights of a lit program: the number at the end of its name (before
+// the "_SK", "_UVX" and "_D" of vertex programs).
+int LocalLightCount(std::string_view name)
+{
+    for (std::string_view suffix : { "_SK", "_UVX", "_D" })
+        if (EndsWith(name, suffix))
+            name.remove_suffix(suffix.size());
+    if (name.size() < 2 || name[name.size() - 2] != '_')
+        return 0;
+    const char digit = name.back();
+    return digit >= '1' && digit <= '4' ? digit - '0' : 0;
 }
 
 Recipe ChooseRecipe(std::string_view vertex, std::string_view fragment)
@@ -320,17 +617,43 @@ Recipe ChooseRecipe(std::string_view vertex, std::string_view fragment)
         if (Contains(fragment, "FurFin") || Contains(vertex, "FurFin"))
             return recipe;
         recipe.support = Support::Approximate;
-        recipe.defines = "#define FS_TEXTURE_COLOR\n" + skinned;
-        if (family.alwaysMovesUv || Contains(vertex, "_UVX"))
-            recipe.defines += "#define UV_TRANSFORM\n";
-        if (Contains(vertex, "_Lit") || Contains(vertex, "PP"))
-            recipe.defines += "#define LIT\n";
+        recipe.defines = "#define MATERIAL\n" + skinned + family.extra;
+        const auto define = [&recipe](const char* name, int value) {
+            recipe.defines += std::string("#define ") + name + " " + std::to_string(value) + "\n";
+        };
+        if (family.uvRegister != 0 && (family.alwaysMovesUv || Contains(vertex, "_UVX")))
+            define("UV_TRANSFORM", family.uvRegister);
+        const bool perPixel = Contains(fragment, "PP_Lit");
+        if (perPixel) {
+            recipe.defines += "#define PIXEL_LIGHTS\n";
+            define("LOCAL_LIGHTS", LocalLightCount(fragment));
+            const bool layered = !StartsWith(fragment, "SlyCharacter2") && !StartsWith(fragment, "SlyCharacterFakeFur");
+            if (family.normalUnit != 0 && (layered || Contains(fragment, "_Nrm")))
+                define("NORMAL_UNIT", family.normalUnit);
+            if (family.specularUnit != 0 && Contains(fragment, "_Spec"))
+                define("SPECULAR_UNIT", family.specularUnit);
+        } else if (Contains(vertex, "_Lit") || Contains(vertex, "Water2_0") || (LocalLightCount(vertex) != 0 && !StartsWith(vertex, "SlyWater_")) ||
+                   Contains(vertex, "Water3_0") || Contains(vertex, "Fur_0") || Contains(vertex, "Fur_S_0")) {
+            recipe.defines += "#define VERTEX_LIGHTS\n";
+            define("LOCAL_LIGHTS", LocalLightCount(vertex));
+        }
+        if (family.environmentUnit != 0) {
+            define("ENV_UNIT", family.environmentUnit);
+            if (perPixel && family.pixelBasis != 0)
+                define("ENV_FRAGMENT_BASIS", family.pixelBasis);
+            else
+                define("ENV_VERTEX_BASIS", family.environmentBasis);
+        }
+        if (Contains(fragment, "Particle_Soft"))
+            define("SOFT_UNIT", 1);
+        if (StartsWith(vertex, "SlyWater") && EndsWith(vertex, "_D"))
+            recipe.defines += "#define WORLD_MATRIX\n";
         if (!Contains(vertex, "_NoFog") && !Contains(fragment, "Particle"))
             recipe.defines += "#define FOG\n";
         if (family.alphaSlot >= 0)
-            recipe.defines += "#define ALPHA_SLOT " + std::to_string(family.alphaSlot) + "\n";
+            define("ALPHA_SLOT", family.alphaSlot);
         if (family.tintRegister != 0)
-            recipe.defines += "#define TINT " + std::to_string(family.tintRegister) + "\n";
+            define("TINT", family.tintRegister);
         return recipe;
     }
     return recipe;
@@ -342,7 +665,8 @@ const GlProgram* ShaderLibrary::Build(const std::string& defines)
 {
     auto it = m_programs.find(defines);
     if (it == m_programs.end())
-        it = m_programs.emplace(defines, LinkProgram(defines, kVertexSource, kFragmentSource)).first;
+        it = m_programs.emplace(defines, LinkProgram(defines, { kVertexHeader, kLightSource, kVertexSource },
+                                                             { kFragmentHeader, kLightSource, kFragmentSource })).first;
     return it->second.id ? &it->second : nullptr;
 }
 
@@ -367,7 +691,7 @@ const GlProgram* ShaderLibrary::Find(const ProgramInfo* vertex, const ProgramInf
 const GlProgram* ShaderLibrary::GetPresentProgram()
 {
     if (m_present.id == 0)
-        m_present = LinkProgram("", kPresentVertexSource, kPresentFragmentSource);
+        m_present = LinkProgram("", { kPresentVertexSource }, { kPresentFragmentSource });
     return m_present.id ? &m_present : nullptr;
 }
 

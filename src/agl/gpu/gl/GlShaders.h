@@ -5,9 +5,11 @@
 //
 //  * Exact    the shader does what the port's code feeding it says it does
 //             (primitives, GUI, copies, fills, scaled copies);
-//  * Approximate  a simplified look: material classes show their first
-//             texture times the vertex colour, item alpha, simple vertex
-//             lighting and fog; filters use kernels of the port's own;
+//  * Approximate  a look put together from the constants and textures the
+//             port's code uploads: material classes show their first
+//             texture times the vertex colour, the lights (per vertex or per
+//             pixel), normal, specular and environment maps, item alpha and
+//             fog; filters use kernels of the port's own;
 //  * Unsupported  the draw is left out.
 //
 // The first use of every Approximate or Unsupported program is logged.
@@ -32,12 +34,16 @@ struct GlProgram {
     GLint clipOffset = -1;
     GLint attributes = -1;
     GLint fragmentConstants = -1;
-    GLint textureScale = -1;
+    GLint units = -1;
+    GLint cubeUnit = -1;
     GLint alphaFunc = -1;
     GLint alphaRef = -1;
+    uint32_t usedUnits = 0;      // bit per texture unit the program reads
 };
 
 constexpr GLuint kVertexConstantBinding = 0;
+constexpr int kUsedTextureUnits = 6;    // units the programs may read
+constexpr int kCubeBindingUnit = 8;     // GL unit of the one cube texture of a draw
 
 class ShaderLibrary {
 public:

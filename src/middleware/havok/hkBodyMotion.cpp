@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstring>
 
+#include "middleware/havok/hkSweptTransformUtil.h"
 #include "sly/physics/PhysicsWorld.h"
 
 namespace hk {
@@ -16,6 +17,40 @@ std::uint16_t halfFromFloat(float value)
     std::uint32_t bits;
     std::memcpy(&bits, &value, sizeof bits);
     return std::uint16_t(bits >> 16);
+}
+
+Vector4 toHk(const Motion::Vec4& v) { return {v.x, v.y, v.z, v.w}; }
+Motion::Vec4 fromHk(const Vector4& v) { return {v.x, v.y, v.z, v.w}; }
+
+// The motion's own state (hkMotion.h) as the one of hkSweptTransformUtil.h, and back.
+MotionState stateOf(const Motion& motion)
+{
+    const auto& from = motion.m_motionState;
+    MotionState state;
+    for (int i = 0; i < 3; ++i)
+        state.transform.rotation.col[i] = toHk(from.rotation[i]);
+    state.transform.translation = toHk(from.translation_30);
+    state.sweptTransform.centerOfMass0 = toHk(from.centerOfMass0_40);
+    state.sweptTransform.centerOfMass1 = toHk(from.centerOfMass1_50);
+    state.sweptTransform.rotation0.vec = toHk(from.rotation0_60);
+    state.sweptTransform.rotation1.vec = toHk(from.rotation1_70);
+    state.sweptTransform.centerOfMassLocal = toHk(from.centerOfMassLocal_80);
+    state.deltaAngle = toHk(from.deltaAngle_90);
+    state.objectRadius = motion.m_objectRadius;
+    return state;
+}
+
+void setState(Motion& motion, const MotionState& state)
+{
+    auto& to = motion.m_motionState;
+    for (int i = 0; i < 3; ++i)
+        to.rotation[i] = fromHk(state.transform.rotation.col[i]);
+    to.translation_30 = fromHk(state.transform.translation);
+    to.centerOfMass0_40 = fromHk(state.sweptTransform.centerOfMass0);
+    to.centerOfMass1_50 = fromHk(state.sweptTransform.centerOfMass1);
+    to.rotation0_60 = fromHk(state.sweptTransform.rotation0.vec);
+    to.rotation1_70 = fromHk(state.sweptTransform.rotation1.vec);
+    to.deltaAngle_90 = fromHk(state.deltaAngle);
 }
 
 } // namespace
@@ -75,6 +110,20 @@ void copyVelocitiesTo(const Motion& motion, sly::physics::Body& body)
     const Motion::Vec4& linear = motion.m_linearVelocity;
     const Motion::Vec4& angular = motion.m_angularVelocity;
     body.SetSolvedVelocities({linear.x, linear.y, linear.z, 0.0f}, {angular.x, angular.y, angular.z, 0.0f});
+}
+
+Transform poseAt(const Motion& motion, float time)
+{
+    Transform pose;
+    approxTransformAt(stateOf(motion).sweptTransform, time, pose);
+    return pose;
+}
+
+void backStep(Motion& motion, float time)
+{
+    MotionState state = stateOf(motion);
+    backStepMotionState(time, state);
+    setState(motion, state);
 }
 
 } // namespace hk

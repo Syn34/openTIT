@@ -87,9 +87,8 @@ void RigidBodySetCollisionGroup(void* body, uint32_t group) { RigidBodySetFilter
 ape::Vec3 CharacterCompVelocity(EntityComponent* component) { return static_cast<components::PhysicsComponent*>(component)->LastVelocity(); }
 float CharacterCompTurnRate(EntityComponent* component)
 {
-    float rate = 0.0f;
-    std::memcpy(&rate, &static_cast<components::PhysicsComponent*>(component)->field_280, sizeof rate);
-    return rate;
+    // NOTE: the console reads the speed field here although the caller treats it as a turn rate.
+    return static_cast<components::PhysicsComponent*>(component)->speed;
 }
 float RigidBodyGravityFactor(void* body)
 {

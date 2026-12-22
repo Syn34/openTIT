@@ -220,8 +220,43 @@ std::vector<uint8_t> UnpackLevel(const TextureDesc& desc, const LevelLayout& lev
     return out;
 }
 
-// Contents fingerprint. Large images are sampled: 8 bytes out of every 64.
-// NOTE: a change that misses every sample is not noticed.
+// Uploads all levels of an image (or of one face of a cube) at 'source'.
+void UploadFace(const TextureDesc& desc, GLenum target, const uint8_t* source)
+{
+    const Functions& gl = g_gl;
+    const TextureFormat format = BaseFormat(desc);
+    size_t offset = 0;
+    for (uint32_t i = 0; i < LevelCount(desc); ++i) {
+        const LevelLayout level = GetLevel(desc, i, offset);
+        offset += level.bytes;
+        if (!IsBlockCompressed(format)) {
+            const std::vector<uint8_t> pixels = UnpackLevel(desc, level, source);
+            const GlFormat upload = UploadFormat(format);
+            gl.TexImage2D(target, GLint(i), GLint(upload.internal), GLsizei(level.width), GLsizei(level.height), 0,
+                          upload.layout, upload.type, pixels.data());
+            continue;
+        }
+        const GLenum internal = format == TextureFormat::DXT1 ? GL_COMPRESSED_RGBA_S3TC_DXT1_EXT
+                              : format == TextureFormat::DXT3 ? GL_COMPRESSED_RGBA_S3TC_DXT3_EXT
+                                                              : GL_COMPRESSED_RGBA_S3TC_DXT5_EXT;
+        const uint32_t rowBytes = level.columns * ElementBytes(format);
+        std::vector<uint8_t> packed(size_t(rowBytes) * level.rows);
+        for (uint32_t row = 0; row < level.rows; ++row)
+            std::memcpy(packed.data() + size_t(row) * rowBytes, source + level.offset + size_t(row) * level.pitch,
+                        rowBytes);
+        gl.CompressedTexImage2D(target, GLint(i), internal, GLsizei(level.width), GLsizei(level.height), 0,
+                                GLsizei(packed.size()), packed.data());
+    }
+}
+
+bool SameImage(const TextureDesc& a, const TextureDesc& b)
+{
+    return a.format == b.format && a.width == b.width && a.height == b.height && a.pitch == b.pitch &&
+           a.mipmaps == b.mipmaps && a.cubemap == b.cubemap && a.dimension == b.dimension && a.remap == b.remap;
+}
+
+} // namespace
+
 uint64_t HashBytes(const uint8_t* data, size_t size)
 {
     constexpr size_t kFullHashLimit = 256 * 1024;
@@ -235,14 +270,6 @@ uint64_t HashBytes(const uint8_t* data, size_t size)
     }
     return hash;
 }
-
-bool SameImage(const TextureDesc& a, const TextureDesc& b)
-{
-    return a.format == b.format && a.width == b.width && a.height == b.height && a.pitch == b.pitch &&
-           a.mipmaps == b.mipmaps && a.cubemap == b.cubemap && a.dimension == b.dimension && a.remap == b.remap;
-}
-
-} // namespace
 
 size_t TextureByteSize(const TextureDesc& desc)
 {
@@ -274,8 +301,8 @@ bool TextureCache::UploadPixels(Upload& upload)
     const Functions& gl = g_gl;
     const TextureDesc& desc = upload.desc;
     const TextureFormat format = BaseFormat(desc);
-    if (ElementBytes(format) == 0 || desc.dimension == TextureDimension::Tex3D || desc.cubemap) {
-        ReportOnce("unsupported texture left unbound", desc.format | (desc.cubemap ? 0x100u : 0u));
+    if (ElementBytes(format) == 0 || desc.dimension == TextureDimension::Tex3D) {
+        ReportOnce("unsupported texture left unbound", desc.format);
         return false;
     }
     if (IsBlockCompressed(format) && !gl.s3tc) {
@@ -283,48 +310,37 @@ bool TextureCache::UploadPixels(Upload& upload)
         return false;
     }
 
+    const GLenum target = desc.cubemap ? GL_TEXTURE_CUBE_MAP : GL_TEXTURE_2D;
+    if (upload.texture && upload.target != target) {
+        gl.DeleteTextures(1, &upload.texture);
+        upload.texture = 0;
+    }
     if (!upload.texture)
         gl.GenTextures(1, &upload.texture);
+    upload.target = target;
     gl.ActiveTexture(GL_TEXTURE0);
-    gl.BindTexture(GL_TEXTURE_2D, upload.texture);
+    gl.BindTexture(target, upload.texture);
     gl.PixelStorei(GL_UNPACK_ALIGNMENT, 1);
     const auto* source = static_cast<const uint8_t*>(desc.memory.data);
     const uint32_t levels = LevelCount(desc);
-    size_t offset = 0;
-    for (uint32_t i = 0; i < levels; ++i) {
-        const LevelLayout level = GetLevel(desc, i, offset);
-        offset += level.bytes;
-        if (IsBlockCompressed(format)) {
-            const GLenum internal = format == TextureFormat::DXT1 ? GL_COMPRESSED_RGBA_S3TC_DXT1_EXT
-                                  : format == TextureFormat::DXT3 ? GL_COMPRESSED_RGBA_S3TC_DXT3_EXT
-                                                                  : GL_COMPRESSED_RGBA_S3TC_DXT5_EXT;
-            const uint32_t rowBytes = level.columns * ElementBytes(format);
-            std::vector<uint8_t> packed(size_t(rowBytes) * level.rows);
-            for (uint32_t row = 0; row < level.rows; ++row)
-                std::memcpy(packed.data() + size_t(row) * rowBytes, source + level.offset + size_t(row) * level.pitch,
-                            rowBytes);
-            gl.CompressedTexImage2D(GL_TEXTURE_2D, GLint(i), internal, GLsizei(level.width), GLsizei(level.height), 0,
-                                    GLsizei(packed.size()), packed.data());
-        } else {
-            const std::vector<uint8_t> pixels = UnpackLevel(desc, level, source);
-            const GlFormat target = UploadFormat(format);
-            gl.TexImage2D(GL_TEXTURE_2D, GLint(i), GLint(target.internal), GLsizei(level.width),
-                          GLsizei(level.height), 0, target.layout, target.type, pixels.data());
-        }
-    }
-    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
-    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, GLint(levels - 1));
+    // The faces of a cube follow each other in GL's order (+X, -X, +Y, ..).
+    for (uint32_t face = 0; face < (desc.cubemap ? 6u : 1u); ++face)
+        UploadFace(desc, desc.cubemap ? GLenum(GL_TEXTURE_CUBE_MAP_POSITIVE_X + face) : target,
+                   source + face * FaceBytes(desc));
+    gl.TexParameteri(target, GL_TEXTURE_BASE_LEVEL, 0);
+    gl.TexParameteri(target, GL_TEXTURE_MAX_LEVEL, GLint(levels - 1));
     GLint swizzle[4];
     TextureSwizzle(desc, swizzle);
-    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R, swizzle[0]);
-    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_G, swizzle[1]);
-    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_B, swizzle[2]);
-    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_A, swizzle[3]);
+    gl.TexParameteri(target, GL_TEXTURE_SWIZZLE_R, swizzle[0]);
+    gl.TexParameteri(target, GL_TEXTURE_SWIZZLE_G, swizzle[1]);
+    gl.TexParameteri(target, GL_TEXTURE_SWIZZLE_B, swizzle[2]);
+    gl.TexParameteri(target, GL_TEXTURE_SWIZZLE_A, swizzle[3]);
     return true;
 }
 
-GLuint TextureCache::Resolve(const TextureDesc& desc)
+GLuint TextureCache::Resolve(const TextureDesc& desc, GLenum& target)
 {
+    target = GL_TEXTURE_2D;
     if (desc.memory.IsNull() || desc.width == 0 || desc.height == 0)
         return 0;
     const auto* memory = static_cast<const uint8_t*>(desc.memory.data);
@@ -357,8 +373,10 @@ GLuint TextureCache::Resolve(const TextureDesc& desc)
 
     Upload& upload = m_uploads[memory];
     const bool same = upload.checkedFrame != 0 && SameImage(upload.desc, desc);
-    if (same && upload.checkedFrame == m_frame)
+    if (same && upload.checkedFrame == m_frame) {
+        target = upload.target;
         return upload.texture;
+    }
     const size_t bytes = same ? upload.bytes : TextureByteSize(desc);
     const uint64_t hash = HashBytes(memory, bytes);
     const bool changed = !same || hash != upload.hash;
@@ -371,6 +389,7 @@ GLuint TextureCache::Resolve(const TextureDesc& desc)
             g_gl.DeleteTextures(1, &upload.texture);
         upload.texture = 0;
     }
+    target = upload.target;
     return upload.texture;
 }
 

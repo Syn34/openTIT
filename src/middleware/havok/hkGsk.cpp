@@ -159,31 +159,32 @@ struct Problem {
     }
 };
 
-// Solves the k x k (k <= 3) symmetric system m * x = r; false when singular.
-bool solve(int k, const float m[3][3], const float r[3], float x[3])
+// Solves the k x k (k <= 3) symmetric system m * x = r; false when singular. (In double precision: the
+// edges of thin, wide shapes differ a thousandfold in length, and the products square that.)
+bool solve(int k, const double m[3][3], const double r[3], double x[3])
 {
     if (k == 1) {
-        if (std::fabs(m[0][0]) < 1e-12f)
+        if (std::fabs(m[0][0]) < 1e-12)
             return false;
         x[0] = r[0] / m[0][0];
         return true;
     }
     if (k == 2) {
-        const float det = m[0][0] * m[1][1] - m[0][1] * m[1][0];
-        if (std::fabs(det) < 1e-12f * (m[0][0] * m[1][1] + 1e-30f))
+        const double det = m[0][0] * m[1][1] - m[0][1] * m[1][0];
+        if (std::fabs(det) < 1e-12 * (m[0][0] * m[1][1] + 1e-30))
             return false;
         x[0] = (r[0] * m[1][1] - m[0][1] * r[1]) / det;
         x[1] = (m[0][0] * r[1] - r[0] * m[1][0]) / det;
         return true;
     }
-    const float c00 = m[1][1] * m[2][2] - m[1][2] * m[2][1];
-    const float c01 = m[1][2] * m[2][0] - m[1][0] * m[2][2];
-    const float c02 = m[1][0] * m[2][1] - m[1][1] * m[2][0];
-    const float det = m[0][0] * c00 + m[0][1] * c01 + m[0][2] * c02;
-    if (std::fabs(det) < 1e-12f * (m[0][0] * m[1][1] * m[2][2] + 1e-30f))
+    const double c00 = m[1][1] * m[2][2] - m[1][2] * m[2][1];
+    const double c01 = m[1][2] * m[2][0] - m[1][0] * m[2][2];
+    const double c02 = m[1][0] * m[2][1] - m[1][1] * m[2][0];
+    const double det = m[0][0] * c00 + m[0][1] * c01 + m[0][2] * c02;
+    if (std::fabs(det) < 1e-12 * (m[0][0] * m[1][1] * m[2][2] + 1e-30))
         return false;
     // Cramer's rule.
-    float inv[3][3];
+    double inv[3][3];
     inv[0][0] = c00;
     inv[1][0] = c01;
     inv[2][0] = c02;
@@ -215,22 +216,25 @@ Vector4 closestOnSimplex(SupportPair* points, int& count, float* weightsOut)
         }
         // Affine hull: v = p0 + sum mu_i (p_i - p0), v orthogonal to every edge.
         const Vector4& base = points[members[0]].w;
-        float lambda[4] = {1.0f, 0.0f, 0.0f, 0.0f};
+        double lambda[4] = {1.0, 0.0, 0.0, 0.0};
         if (k > 1) {
             Vector4 edges[3];
             for (int i = 1; i < k; ++i)
                 edges[i - 1] = points[members[i]].w - base;
-            float m[3][3];
-            float r[3];
+            const auto dot = [](const Vector4& p, const Vector4& q) {
+                return double(p.x) * q.x + double(p.y) * q.y + double(p.z) * q.z;
+            };
+            double m[3][3];
+            double r[3];
             for (int i = 0; i < k - 1; ++i) {
                 for (int j = 0; j < k - 1; ++j)
-                    m[i][j] = edges[i].dot3(edges[j]);
-                r[i] = -edges[i].dot3(base);
+                    m[i][j] = dot(edges[i], edges[j]);
+                r[i] = -dot(edges[i], base);
             }
-            float mu[3];
+            double mu[3];
             if (!solve(k - 1, m, r, mu))
                 continue;
-            lambda[0] = 1.0f;
+            lambda[0] = 1.0;
             for (int i = 1; i < k; ++i) {
                 lambda[i] = mu[i - 1];
                 lambda[0] -= mu[i - 1];
@@ -238,19 +242,23 @@ Vector4 closestOnSimplex(SupportPair* points, int& count, float* weightsOut)
         }
         bool inside = true;
         for (int i = 0; i < k; ++i)
-            inside = inside && lambda[i] > 0.0f;
+            inside = inside && lambda[i] > 0.0;
         if (!inside)
             continue;
-        Vector4 v{0.0f, 0.0f, 0.0f, 0.0f};
-        for (int i = 0; i < k; ++i)
-            v = v + points[members[i]].w * lambda[i];
-        v.w = 0.0f;
+        double sum[3] = {};
+        for (int i = 0; i < k; ++i) {
+            const Vector4& corner = points[members[i]].w;
+            sum[0] += corner.x * lambda[i];
+            sum[1] += corner.y * lambda[i];
+            sum[2] += corner.z * lambda[i];
+        }
+        const Vector4 v{float(sum[0]), float(sum[1]), float(sum[2]), 0.0f};
         const float distance = v.lengthSquared3();
         if (bestMask == 0 || distance < bestDistance) {
             bestMask = mask;
             bestDistance = distance;
             best = v;
-            std::copy(lambda, lambda + k, bestWeights);
+            std::transform(lambda, lambda + k, bestWeights, [](double weight) { return float(weight); });
         }
     }
     if (bestMask == 0) {

@@ -20,6 +20,7 @@ std::unique_ptr<Device> CreateGlDevice() { return nullptr; }
 #else
 
 #include "agl/gpu/gl/GlFunctions.h"
+#include "agl/gpu/gl/GlGeometry.h"
 #include "agl/gpu/gl/GlShaders.h"
 #include "agl/gpu/gl/GlTextures.h"
 
@@ -45,9 +46,6 @@ namespace agl::gpu::gl {
 namespace {
 
 constexpr int kMaxCallDepth = 8;
-constexpr int kUsedTextureUnits = 1;          // the backend's shaders read unit 0 only
-constexpr GLsizeiptr kStreamBufferBytes = 8 * 1024 * 1024;
-constexpr GLintptr kStreamAlignment = 16;
 
 template <class... Ts> struct Overloaded : Ts... { using Ts::operator()...; };
 template <class... Ts> Overloaded(Ts...) -> Overloaded<Ts...>;
@@ -89,27 +87,6 @@ struct TextureUnit {
     GLuint sampler = 0;
     bool samplerDirty = true;
 };
-
-struct VertexStream {
-    uint8_t size = 0;             // components, 0 = off
-    uint8_t stride = 0;
-    VertexAttribType type = VertexAttribType::Float;
-    GpuPtr memory;                // null for the vertices of inline draws
-};
-
-uint32_t ComponentBytes(VertexAttribType type)
-{
-    switch (type) {
-    case VertexAttribType::Float: return 4;
-    case VertexAttribType::ShortNorm: case VertexAttribType::Short: case VertexAttribType::Half: return 2;
-    default: return 1;
-    }
-}
-
-uint32_t AttributeBytes(const VertexStream& stream)
-{
-    return stream.type == VertexAttribType::Packed111110 ? 4u : stream.size * ComponentBytes(stream.type);
-}
 
 struct SurfaceFormatInfo {
     GLenum format;
@@ -182,46 +159,6 @@ void ReadFragmentConstant(const uint8_t* slot, float value[4])
     }
 }
 
-// A GL buffer filled front to back; it starts over with fresh memory when full.
-class StreamBuffer {
-public:
-    void Create(GLenum target)
-    {
-        m_target = target;
-        g_gl.GenBuffers(1, &m_buffer);
-        g_gl.BindBuffer(target, m_buffer);
-        g_gl.BufferData(target, kStreamBufferBytes, nullptr, GL_STREAM_DRAW);
-        m_capacity = kStreamBufferBytes;
-    }
-    // Copies the data in (the buffer stays bound); returns its offset.
-    GLintptr Append(const void* data, size_t bytes)
-    {
-        g_gl.BindBuffer(m_target, m_buffer);
-        m_used = (m_used + kStreamAlignment - 1) & ~(kStreamAlignment - 1);
-        if (m_used + GLintptr(bytes) > m_capacity) {
-            m_capacity = std::max<GLsizeiptr>(m_capacity, GLsizeiptr(bytes));
-            g_gl.BufferData(m_target, m_capacity, nullptr, GL_STREAM_DRAW);
-            m_used = 0;
-        }
-        const GLintptr offset = m_used;
-        g_gl.BufferSubData(m_target, offset, GLsizeiptr(bytes), data);
-        m_used += GLintptr(bytes);
-        return offset;
-    }
-    void Destroy()
-    {
-        if (m_buffer)
-            g_gl.DeleteBuffers(1, &m_buffer);
-        m_buffer = 0;
-    }
-
-private:
-    GLenum m_target = 0;
-    GLuint m_buffer = 0;
-    GLsizeiptr m_capacity = 0;
-    GLintptr m_used = 0;
-};
-
 class GlDevice final : public Device {
 public:
     ~GlDevice() override;
@@ -273,16 +210,12 @@ private:
     void ApplyFragmentConstants(const GlProgram& program);
     void Clear(uint32_t mask);
 
-    // One vertex range [first, first + count) of the bound streams, or the
-    // vertices at 'inlineData'.
-    void UploadVertices(uint32_t first, uint32_t count, const uint8_t* inlineData);
-    void UploadAttribute(uint32_t index, const uint8_t* data, uint32_t stride, uint32_t count);
     const GlProgram* PrepareDraw(uint32_t vertexCount);
     void DrawArrays(PrimitiveType primitive, uint32_t first, uint32_t count, const uint8_t* inlineData);
     void DrawIndexed(const cmd::DrawIndexed& draw);
     void DrawInline(const cmd::DrawInline& draw, const uint8_t* data);
-    // Issues the GL draw; 'indices' null draws the uploaded vertices in order.
-    void Submit(PrimitiveType primitive, uint32_t count, const std::vector<uint32_t>* indices, uint32_t baseVertex);
+    // A copy of the bound depth image for programs that read it.
+    GLuint SnapshotDepth();
 
     void Copy(const cmd::CopyImage& copy);
     void Scale(const cmd::ScaleImage& scale);
@@ -298,8 +231,7 @@ private:
     std::mutex m_mutex;
     ShaderLibrary m_shaders;
     TextureCache m_textures;
-    StreamBuffer m_vertexBuffer;
-    StreamBuffer m_indexBuffer;
+    GeometryCache m_geometry;
     GLuint m_vertexArray = 0;
     GLuint m_constantBuffer = 0;
     GLuint m_whiteTexture = 0;
@@ -316,6 +248,9 @@ private:
     bool m_surfaceSet = false;
     bool m_surfaceDirty = true;
     GLuint m_targetFramebuffer = 0;
+    RenderImage m_targetDepth;                // texture 0: none
+    RenderImage m_depthCopy;
+    bool m_depthCopyStale = true;
     std::array<TextureUnit, kMaxTextureUnits> m_units;
     std::array<VertexStream, kMaxVertexAttributes> m_streams;
     const ProgramInfo* m_vertexProgram = nullptr;
@@ -361,8 +296,7 @@ bool GlDevice::Create()
 
     gl.GenVertexArrays(1, &m_vertexArray);
     gl.BindVertexArray(m_vertexArray);
-    m_vertexBuffer.Create(GL_ARRAY_BUFFER);
-    m_indexBuffer.Create(GL_ELEMENT_ARRAY_BUFFER);
+    m_geometry.Create();
     gl.GenBuffers(1, &m_constantBuffer);
     gl.BindBufferBase(GL_UNIFORM_BUFFER, kVertexConstantBinding, m_constantBuffer);
 
@@ -400,8 +334,9 @@ GlDevice::~GlDevice()
             gl.DeleteQueries(GLsizei(report.queries.size()), report.queries.data());
         m_textures.Destroy();
         m_shaders.Destroy();
-        m_vertexBuffer.Destroy();
-        m_indexBuffer.Destroy();
+        m_geometry.Destroy();
+        if (m_depthCopy.texture)
+            gl.DeleteTextures(1, &m_depthCopy.texture);
         gl.DeleteBuffers(1, &m_constantBuffer);
         gl.DeleteTextures(1, &m_whiteTexture);
         gl.DeleteVertexArrays(1, &m_vertexArray);
@@ -724,6 +659,9 @@ bool GlDevice::BindTargets()
                 any = true;
             }
         }
+        if (m_targetDepth.texture != depth)
+            m_depthCopyStale = true;
+        m_targetDepth = depth ? *m_textures.FindExact(s.depth.data) : RenderImage{};
         m_targetFramebuffer = any ? GetFramebuffer(colors, depth) : 0;
         m_surfaceDirty = false;
     }
@@ -750,6 +688,7 @@ void GlDevice::Clear(uint32_t mask)
     }
     if (mask & kClear_Depth) {
         bits |= GL_DEPTH_BUFFER_BIT;
+        m_depthCopyStale = true;
         gl.DepthMask(GL_TRUE);
         gl.ClearDepth(double(m_clearDepthStencil >> 8) / 16777215.0);
     }
@@ -822,27 +761,83 @@ void GlDevice::ApplyViewport(const GlProgram& program)
     gl.Uniform4fv(program.clipOffset, 1, offset);
 }
 
+GLuint GlDevice::SnapshotDepth()
+{
+    const Functions& gl = g_gl;
+    RenderImage& copy = m_depthCopy;
+    if (copy.texture && copy.width == m_targetDepth.width && copy.height == m_targetDepth.height && !m_depthCopyStale)
+        return copy.texture;
+    if (!copy.texture || copy.width != m_targetDepth.width || copy.height != m_targetDepth.height) {
+        if (!copy.texture)
+            gl.GenTextures(1, &copy.texture);
+        copy.depth = true;
+        copy.format = m_targetDepth.format;
+        copy.width = m_targetDepth.width;
+        copy.height = m_targetDepth.height;
+        gl.ActiveTexture(GL_TEXTURE0);
+        gl.BindTexture(GL_TEXTURE_2D, copy.texture);
+        gl.TexImage2D(GL_TEXTURE_2D, 0, GLint(copy.format), GLsizei(copy.width), GLsizei(copy.height), 0,
+                      GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8, nullptr);
+        gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+    }
+    const GLint whole[4] = { 0, 0, GLint(copy.width), GLint(copy.height) };
+    Blit(m_targetDepth, whole, copy, whole, false);
+    m_depthCopyStale = false;
+    return copy.texture;
+}
+
 void GlDevice::ApplyTextures(const GlProgram& program)
 {
-    if (program.textureScale < 0)
-        return;   // reads no texture
+    if (program.usedUnits == 0)
+        return;
     const Functions& gl = g_gl;
-    float scale[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+    // Uploads bind their texture to unit 0, so all of them come first.
+    GLuint textures[kUsedTextureUnits] = {};
+    GLenum targets[kUsedTextureUnits] = {};
+    for (int i = 0; i < kUsedTextureUnits; ++i) {
+        if (!(program.usedUnits & (1u << i)) || !m_units[i].control.enable)
+            continue;
+        textures[i] = m_textures.Resolve(m_units[i].desc, targets[i]);
+        // GL does not allow reading the image that is drawn into.
+        if (textures[i] != 0 && textures[i] == m_targetDepth.texture)
+            textures[i] = SnapshotDepth();
+    }
+
+    float units[kUsedTextureUnits][4] = {};
+    int cubeUnit = -1;
     for (int i = 0; i < kUsedTextureUnits; ++i) {
         TextureUnit& unit = m_units[i];
-        const GLuint texture = unit.control.enable ? m_textures.Resolve(unit.desc) : 0;
+        units[i][0] = units[i][1] = 1.0f;
+        if (!(program.usedUnits & (1u << i)))
+            continue;
+        const bool cube = textures[i] != 0 && targets[i] == GL_TEXTURE_CUBE_MAP;
+        if (cube && (program.cubeUnit < 0 || cubeUnit >= 0))
+            Warn("a cube texture was bound for a shader that does not expect it");
+        else if (cube)
+            cubeUnit = i;
+        if (cube && cubeUnit == i) {
+            gl.ActiveTexture(GLenum(GL_TEXTURE0 + kCubeBindingUnit));
+            gl.BindTexture(GL_TEXTURE_CUBE_MAP, textures[i]);
+            gl.BindSampler(GLuint(kCubeBindingUnit), unit.sampler);
+        }
+        const bool flat = textures[i] != 0 && !cube;
         gl.ActiveTexture(GLenum(GL_TEXTURE0 + i));
-        gl.BindTexture(GL_TEXTURE_2D, texture ? texture : m_whiteTexture);
+        gl.BindTexture(GL_TEXTURE_2D, flat ? textures[i] : m_whiteTexture);
         gl.BindSampler(GLuint(i), unit.sampler);
         if ((unit.desc.format & kTexFmt_Unnormalized) && unit.desc.width && unit.desc.height) {
-            scale[0] = 1.0f / float(unit.desc.width);
-            scale[1] = 1.0f / float(unit.desc.height);
+            units[i][0] = 1.0f / float(unit.desc.width);
+            units[i][1] = 1.0f / float(unit.desc.height);
         }
+        // NOTE: the flag is a bit per component; the shader decodes the three
+        // colour components together, after filtering.
+        units[i][2] = unit.address.gamma != 0 ? 1.0f : 0.0f;
+        units[i][3] = flat ? 1.0f : 0.0f;
         if (!unit.samplerDirty)
             continue;
         unit.samplerDirty = false;
         gl.SamplerParameteri(unit.sampler, GL_TEXTURE_WRAP_S, WrapMode(unit.address.wrapS));
         gl.SamplerParameteri(unit.sampler, GL_TEXTURE_WRAP_T, WrapMode(unit.address.wrapT));
+        gl.SamplerParameteri(unit.sampler, GL_TEXTURE_WRAP_R, WrapMode(unit.address.wrapR));
         gl.SamplerParameteri(unit.sampler, GL_TEXTURE_MIN_FILTER, MinFilter(unit.filter.min));
         gl.SamplerParameteri(unit.sampler, GL_TEXTURE_MAG_FILTER,
                              unit.filter.mag == TextureMagFilter::Nearest ? GL_NEAREST : GL_LINEAR);
@@ -858,7 +853,9 @@ void GlDevice::ApplyTextures(const GlProgram& program)
                                  std::min(kAnisotropy[unit.control.maxAniso & 7], g_gl.maxAnisotropy));
         }
     }
-    gl.Uniform4fv(program.textureScale, 1, scale);
+    gl.Uniform4fv(program.units, kUsedTextureUnits, units[0]);
+    if (program.cubeUnit >= 0)
+        gl.Uniform1i(program.cubeUnit, cubeUnit);
 }
 
 void GlDevice::ApplyFragmentConstants(const GlProgram& program)
@@ -892,6 +889,8 @@ const GlProgram* GlDevice::PrepareDraw(uint32_t vertexCount)
     if (!BindTargets())
         return nullptr;
     ApplyState();
+    if (m_state.depthTest && m_state.depthMask)
+        m_depthCopyStale = true;
     ApplyViewport(*program);
     ApplyFragmentConstants(*program);
     const bool alphaTest = m_state.alphaTest;
@@ -912,113 +911,43 @@ const GlProgram* GlDevice::PrepareDraw(uint32_t vertexCount)
     return program;
 }
 
-// --- vertices --------------------------------------------------------------------------
+// --- draws ----------------------------------------------------------------------------
 
-void GlDevice::UploadAttribute(uint32_t index, const uint8_t* data, uint32_t stride, uint32_t count)
-{
-    const Functions& gl = g_gl;
-    const VertexStream& stream = m_streams[index];
-    gl.EnableVertexAttribArray(index);
-    if (stream.type == VertexAttribType::Packed111110) {
-        // GL has no signed 11:11:10 format.
-        std::vector<float> unpacked(size_t(count) * 3);
-        for (uint32_t i = 0; i < count; ++i) {
-            uint32_t word;
-            std::memcpy(&word, data + size_t(i) * stride, 4);
-            unpacked[i * 3 + 0] = std::max(float(int32_t(word << 21) >> 21) / 1023.0f, -1.0f);
-            unpacked[i * 3 + 1] = std::max(float(int32_t(word << 10) >> 21) / 1023.0f, -1.0f);
-            unpacked[i * 3 + 2] = std::max(float(int32_t(word) >> 22) / 511.0f, -1.0f);
-        }
-        const GLintptr offset = m_vertexBuffer.Append(unpacked.data(), unpacked.size() * sizeof(float));
-        gl.VertexAttribPointer(index, 3, GL_FLOAT, GL_FALSE, 0, reinterpret_cast<const void*>(offset));
-        return;
-    }
-    GLenum type = GL_FLOAT;
-    bool normalized = false;
-    switch (stream.type) {
-    case VertexAttribType::ShortNorm: type = GL_SHORT; normalized = true; break;
-    case VertexAttribType::Short: type = GL_SHORT; break;
-    case VertexAttribType::Half: type = GL_HALF_FLOAT; break;
-    case VertexAttribType::UByteNorm: type = GL_UNSIGNED_BYTE; normalized = true; break;
-    case VertexAttribType::UByte: type = GL_UNSIGNED_BYTE; break;
-    default: break;
-    }
-    const size_t bytes = size_t(count - 1) * stride + AttributeBytes(stream);
-    const GLintptr offset = m_vertexBuffer.Append(data, bytes);
-    gl.VertexAttribPointer(index, stream.size, type, normalized, GLsizei(stride), reinterpret_cast<const void*>(offset));
-}
+namespace {
 
-// NOTE: vertices are sent again for every draw. Keeping static meshes in
-// buffers of their own needs to know when the game rewrites their memory.
-void GlDevice::UploadVertices(uint32_t first, uint32_t count, const uint8_t* inlineData)
+GLenum DrawMode(PrimitiveType primitive)
 {
-    // The attributes of inline vertices follow each other in register order.
-    uint32_t inlineOffset = 0;
-    for (uint32_t i = 0; i < uint32_t(kMaxVertexAttributes); ++i) {
-        const VertexStream& stream = m_streams[i];
-        const bool used = stream.size != 0 && (inlineData || !stream.memory.IsNull());
-        if (!used) {
-            g_gl.DisableVertexAttribArray(i);
-            continue;
-        }
-        if (inlineData) {
-            UploadAttribute(i, inlineData + inlineOffset, stream.stride, count);
-            inlineOffset += (AttributeBytes(stream) + 3) & ~3u;
-        } else {
-            const auto* data = static_cast<const uint8_t*>(stream.memory.data);
-            UploadAttribute(i, data + size_t(first) * stream.stride, stream.stride, count);
-        }
-    }
-}
-
-void GlDevice::Submit(PrimitiveType primitive, uint32_t count, const std::vector<uint32_t>* indices, uint32_t baseVertex)
-{
-    const Functions& gl = g_gl;
-    GLenum mode = GL_TRIANGLES;
     switch (primitive) {
-    case PrimitiveType::Points: mode = GL_POINTS; break;
-    case PrimitiveType::Lines: mode = GL_LINES; break;
-    case PrimitiveType::LineLoop: mode = GL_LINE_LOOP; break;
-    case PrimitiveType::LineStrip: mode = GL_LINE_STRIP; break;
+    case PrimitiveType::Points: return GL_POINTS;
+    case PrimitiveType::Lines: return GL_LINES;
+    case PrimitiveType::LineLoop: return GL_LINE_LOOP;
+    case PrimitiveType::LineStrip: return GL_LINE_STRIP;
     case PrimitiveType::TriangleStrip:
-    case PrimitiveType::QuadStrip: mode = GL_TRIANGLE_STRIP; break;
+    case PrimitiveType::QuadStrip: return GL_TRIANGLE_STRIP;
     case PrimitiveType::TriangleFan:
-    case PrimitiveType::Polygon: mode = GL_TRIANGLE_FAN; break;
-    default: break;
+    case PrimitiveType::Polygon: return GL_TRIANGLE_FAN;
+    default: return GL_TRIANGLES;     // quads are turned into them
     }
-
-    // Quads become two triangles each.
-    std::vector<uint32_t> triangles;
-    if (primitive == PrimitiveType::Quads) {
-        triangles.reserve(size_t(count) / 4 * 6);
-        for (uint32_t quad = 0; quad + 4 <= count; quad += 4)
-            for (uint32_t corner : { 0u, 1u, 2u, 0u, 2u, 3u })
-                triangles.push_back(indices ? (*indices)[quad + corner] : quad + corner);
-        indices = &triangles;
-        count = uint32_t(triangles.size());
-    }
-    if (!indices) {
-        gl.DrawArrays(mode, 0, GLsizei(count));
-        return;
-    }
-    const GLintptr offset = m_indexBuffer.Append(indices->data(), indices->size() * sizeof(uint32_t));
-    gl.DrawElementsBaseVertex(mode, GLsizei(count), GL_UNSIGNED_INT, reinterpret_cast<const void*>(offset),
-                              -GLint(baseVertex));
 }
+
+} // namespace
 
 void GlDevice::DrawArrays(PrimitiveType primitive, uint32_t first, uint32_t count, const uint8_t* inlineData)
 {
     const GlProgram* program = PrepareDraw(count);
     if (!program)
         return;
-    UploadVertices(first, count, inlineData);
-    int attributes = 0;
-    for (int i = 0; i < kMaxVertexAttributes; ++i)
-        if (m_streams[i].size != 0 && (inlineData || !m_streams[i].memory.IsNull()))
-            attributes |= 1 << i;
-    g_gl.Uniform1i(program->attributes, attributes);
-    g_gl.Disable(GL_PRIMITIVE_RESTART);
-    Submit(primitive, count, nullptr, 0);
+    const Functions& gl = g_gl;
+    gl.Uniform1i(program->attributes, GLint(m_geometry.BindVertices(m_streams, first, count, inlineData)));
+    gl.Disable(GL_PRIMITIVE_RESTART);
+    if (primitive != PrimitiveType::Quads) {
+        gl.DrawArrays(DrawMode(primitive), 0, GLsizei(count));
+        return;
+    }
+    IndexRange indices;
+    m_geometry.BindQuadIndices(count, indices);
+    gl.DrawElementsBaseVertex(GL_TRIANGLES, GLsizei(indices.count), GL_UNSIGNED_INT,
+                              reinterpret_cast<const void*>(indices.offset), 0);
 }
 
 void GlDevice::DrawInline(const cmd::DrawInline& draw, const uint8_t* data)
@@ -1039,38 +968,23 @@ void GlDevice::DrawIndexed(const cmd::DrawIndexed& draw)
     const GlProgram* program = draw.indices.IsNull() ? nullptr : PrepareDraw(draw.count);
     if (!program)
         return;
-    // The indices are widened, and the range of vertices they use is sent.
-    constexpr uint32_t kRestart = 0xFFFFFFFFu;
+    const Functions& gl = g_gl;
     const bool restart = m_state.restartIndexEnable;
-    std::vector<uint32_t> indices(draw.count);
-    uint32_t lowest = kRestart;
-    uint32_t highest = 0;
-    for (uint32_t i = 0; i < draw.count; ++i) {
-        uint32_t index = draw.indexType == IndexType::U16 ? static_cast<const uint16_t*>(draw.indices.data)[i]
-                                                          : static_cast<const uint32_t*>(draw.indices.data)[i];
-        if (restart && index == m_state.restartIndex) {
-            indices[i] = kRestart;
-            continue;
-        }
-        indices[i] = index;
-        lowest = std::min(lowest, index);
-        highest = std::max(highest, index);
-    }
-    if (lowest > highest)
+    IndexRange indices;
+    if (!m_geometry.BindIndices(draw, restart ? &m_state.restartIndex : nullptr, indices))
         return;
-    UploadVertices(lowest, highest - lowest + 1, nullptr);
-    int attributes = 0;
-    for (int i = 0; i < kMaxVertexAttributes; ++i)
-        if (m_streams[i].size != 0 && !m_streams[i].memory.IsNull())
-            attributes |= 1 << i;
-    g_gl.Uniform1i(program->attributes, attributes);
+    // Only the vertices the indices name are sent.
+    const uint32_t attributes = m_geometry.BindVertices(m_streams, indices.lowest, indices.highest - indices.lowest + 1,
+                                                        nullptr);
+    gl.Uniform1i(program->attributes, GLint(attributes));
     if (restart) {
-        g_gl.Enable(GL_PRIMITIVE_RESTART);
-        g_gl.PrimitiveRestartIndex(kRestart);
+        gl.Enable(GL_PRIMITIVE_RESTART);
+        gl.PrimitiveRestartIndex(GeometryCache::kRestart);
     } else {
-        g_gl.Disable(GL_PRIMITIVE_RESTART);
+        gl.Disable(GL_PRIMITIVE_RESTART);
     }
-    Submit(draw.primitive, draw.count, &indices, lowest);
+    gl.DrawElementsBaseVertex(DrawMode(draw.primitive), GLsizei(indices.count), GL_UNSIGNED_INT,
+                              reinterpret_cast<const void*>(indices.offset), -GLint(indices.lowest));
 }
 
 // --- copies -----------------------------------------------------------------------------
@@ -1272,6 +1186,7 @@ void GlDevice::Present(uint8_t buffer)
     plat::SwapGameWindow();
     m_stateDirty = true;
     m_textures.NextFrame();
+    m_geometry.NextFrame();
     m_currentBuffer = buffer;
     m_flipDone = true;
 }
@@ -1301,8 +1216,10 @@ void GlDevice::SaveScreenshot(int width, int height)
         std::fwrite(header, 1, sizeof(header), file);
         std::fwrite(pixels.data(), 1, pixels.size(), file);
         std::fclose(file);
-        plat::Log(plat::LogLevel::Info, "Screenshot of flip %u: %s (%u draws, %u left out or failed checks so far)\n",
-                  m_stats.flips, m_screenshotPath.c_str(), m_stats.drawCalls, m_stats.validationErrors);
+        plat::Log(plat::LogLevel::Info, "Screenshot of flip %u: %s (%u draws, %u left out or failed checks so far, %u static vertex and "
+                  "index ranges)\n",
+                  m_stats.flips, m_screenshotPath.c_str(), m_stats.drawCalls, m_stats.validationErrors,
+                  m_geometry.GetStats().staticRanges);
     }
     m_screenshotPath.clear();
 }

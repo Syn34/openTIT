@@ -9,11 +9,13 @@
 //   * phantoms (trigger volumes) that report the bodies entering and leaving
 //     them;
 //   * ray casts, box queries and linear sweeps.
-// This module is a small, self-contained implementation of exactly that, so
-// that ported game logic runs on the PC. It is NOT a port of Havok: bodies
-// are spheres or (offset) boxes, dynamic bodies are integrated with a simple
-// explicit Euler step and pushed out of the static/keyframed bodies they
-// touch, and phantoms test overlap against body shapes.
+// This module is a small implementation of exactly that, so that ported game
+// logic runs on the PC. It uses the Havok parts of middleware/havok where they
+// fit: the broad phase tree, the integration, the constraint solver and the
+// collision response. Contacts are simpler than Havok's: after each step bodies
+// are pushed out of what they touch, one point per pair; fast bodies are stopped
+// at their time of impact (PhysicsContinuous.h). Phantoms test overlap against
+// body shapes.
 //
 // Objects are reference counted like hkReferencedObject: a new object holds
 // one reference for its creator; the world holds another while the object is
@@ -32,6 +34,7 @@
 #include <vector>
 
 namespace hk {
+struct CollisionDispatcher;
 struct StepInfo;
 struct SolverInfo;
 struct WorldCinfo;
@@ -41,6 +44,10 @@ namespace sly {
 namespace physics {
 
 class World;
+class WorldBroadPhase;
+class ContinuousSimulation;
+class SimulationIsland;
+class IslandManager;
 class Body;
 class Phantom;
 
@@ -209,10 +216,16 @@ public:
     const std::vector<std::pair<uint32_t, uint64_t>>& Properties() const { return m_properties; }
 
     const Shape& GetShape() const { return m_shape; }
-    void SetShape(const Shape& shape) { m_shape = shape; }
+    void SetShape(const Shape& shape) { m_shape = shape; BoundsChanged(); }
 
     // World-space bounds of the object.
     virtual ape::Aabb WorldBounds() const = 0;
+    // Tells the world's broad phase that they are others now.
+    void BoundsChanged();
+
+    // The object's place in its world's broad phase (kept by WorldBroadPhase).
+    size_t BroadPhaseIndex() const { return m_broadPhaseIndex; }
+    void SetBroadPhaseIndex(size_t index) { m_broadPhaseIndex = index; }
 
 protected:
     // @func 0x0093FFA0 hkpWorldObject::hkpWorldObject
@@ -226,6 +239,7 @@ protected:
     std::string m_name;
     Shape m_shape;
     std::vector<std::pair<uint32_t, uint64_t>> m_properties;
+    size_t m_broadPhaseIndex = size_t(-1);
 };
 
 // -- contact and entity listeners ----------------------------------------------
@@ -324,7 +338,10 @@ public:
     const ape::Vec3& Position() const { return m_transform.translation; }
 
     MotionType GetMotionType() const { return m_motionType; }
+    // Queued while the world is locked.
     void SetMotionType(MotionType type);
+    // The island the body is simulated in; null for bodies nothing can push and outside a world.
+    SimulationIsland* Island() const { return m_island; }
     bool IsStatic() const { return m_motionType == MotionType::Fixed; }
     bool IsKeyframed() const { return m_motionType == MotionType::Keyframed; }
     bool IsDynamic() const { return m_motionType != MotionType::Fixed && m_motionType != MotionType::Keyframed; }
@@ -401,6 +418,9 @@ public:
     void SetGravityFactor(float value) { m_gravityFactor = value; }
     uint8_t QualityType() const { return m_qualityType; }
     void SetQualityType(uint8_t value) { m_qualityType = value; }
+    // How far another body may sink into this one before the continuous simulation steps in: no more than
+    // a part of its thinnest side; without limit for fixed bodies.
+    float AllowedPenetrationDepth() const;
     // Speed limits applied every step (hkpMotion's hkUFloat8 limits).
     float MaxLinearVelocity() const { return m_maxLinearVelocity; }
     void SetMaxLinearVelocity(float value) { m_maxLinearVelocity = value; }
@@ -452,6 +472,11 @@ private:
     // Follows up a change of the body's transform from outside the step.
     void Moved();
     friend class World;
+    friend class ContinuousSimulation;
+    friend class IslandManager;
+    friend class SimulationIsland;
+    SimulationIsland* m_island = nullptr;
+    int m_islandIndex = -1;   // among the island's entities (hkpEntity::m_storageIndex, +0xA4)
     ape::Matrix34 m_transform;
     ape::Vec3 m_linearVelocity{ 0.0f, 0.0f, 0.0f, 0.0f };
     ape::Vec3 m_angularVelocity{ 0.0f, 0.0f, 0.0f, 0.0f };
@@ -509,14 +534,14 @@ public:
     PhantomKind Kind() const { return m_kind; }
     const ape::Aabb& Box() const { return m_box; }
     // @func 0x00924B90 hkpAabbPhantom::setAabb
-    void SetBox(const ape::Aabb& box) { m_box = box; }
+    void SetBox(const ape::Aabb& box) { m_box = box; BoundsChanged(); }
     const ape::Matrix34& Transform() const { return m_transform; }
     // @func 0x00929E98 hkpShapePhantom::setTransform
-    void SetTransform(const ape::Matrix34& transform) { m_transform = transform; }
+    void SetTransform(const ape::Matrix34& transform) { m_transform = transform; BoundsChanged(); }
     // Moves a shape phantom, keeping its rotation (the overlaps follow at the next step;
     // the console's extra AABB tolerance has no use here).
     // @func 0x00929FDC hkpShapePhantom::setPosition
-    void SetPosition(const ape::Vec3& position) { m_transform.translation = position; }
+    void SetPosition(const ape::Vec3& position) { m_transform.translation = position; BoundsChanged(); }
 
     ape::Aabb WorldBounds() const override;
 
@@ -691,6 +716,11 @@ public:
     ConstraintMethod GetConstraintMethod() const { return m_constraintMethod; }
     void SetConstraintMethod(ConstraintMethod method) { m_constraintMethod = method; }
 
+    // What is near what (PhysicsBroadPhase.h).
+    const WorldBroadPhase& BroadPhase() const { return *m_broadPhase; }
+    // How carefully two bodies are collided, by their quality types.
+    const hk::CollisionDispatcher& Dispatcher() const { return *m_dispatcher; }
+
     const std::vector<Body*>& Bodies() const { return m_bodies; }
     const std::vector<Phantom*>& Phantoms() const { return m_phantoms; }
     // Wakes every body whose bounds overlap `region` (hkpWorld::activateRegion).
@@ -734,9 +764,9 @@ public:
     // A fresh system group (the group filter's counter).
     uint32_t NewCollisionGroup() { return ++m_lastGroup; }
 
-    // Advances the simulation: actions, integration, contacts, phantoms.
     // Runs every action of the world for this step (before integration).
     void ApplyActions(float dt);
+    // Advances the simulation: actions, integration, times of impact, contacts, phantoms.
     void Step(float dt);
     // The level's per-frame physics update (0x00345EB8): a character body
     // of this frame's list that moves towards another character body it
@@ -764,7 +794,7 @@ public:
     bool CriticalOperationsLocked() const { return m_criticalLock > 0 || m_stepping; }
     void QueueOperation(std::function<void()> operation);
     void ExecutePendingOperations();
-    bool HasPendingOperations() const { return !m_pendingOperations.empty(); }
+    bool HasPendingOperations() const { return !m_pendingOperations.empty() || !m_pendingIslandMerges.empty(); }
     // Body changes (motion type, shape, mass) deferred while the world is
     // locked (hkpWorld's pending body operations): run together when the world is
     // unlocked.
@@ -832,6 +862,9 @@ public:
 
 private:
     friend class Phantom;
+    friend class Body;
+    friend class WorldObject;
+    friend class ContinuousSimulation;
     // Runs the actions and moves the awake bodies over the step.
     void Integrate(float dt);
     // Runs what is queued now, each operation followed by whatever it queued itself.
@@ -839,11 +872,26 @@ private:
     // Solves the constraints that have an awake body and moves the bodies they join over the step
     // (`moved` gets them).
     void StepConstrainedBodies(const hk::StepInfo& stepInfo, std::vector<Body*>& moved);
-    // Returns true when the bodies touch.
-    bool ResolveContact(Body& a, Body& b, std::vector<std::pair<const Body*, const Body*>>& touching);
+    using TouchingPairs = std::vector<std::pair<const Body*, const Body*>>;
+    // Pushes the bodies apart when they touch.
+    void ResolveContact(Body& a, Body& b, TouchingPairs& touching);
+    // Reports a contact (`contact` names its bodies, normal, distance and place) to the listeners and the solver
+    // hooks. False when it is not to be answered; else `solver` gets the points as the hooks left them.
+    bool BeginContact(ContactPointEvent& contact, TouchingPairs& touching, SolverContact& solver);
+    // The broad-phase boxes of the bodies the step moved.
+    void UpdateMovedBounds();
+    // Joins the islands of two bodies that act on each other from now on; put off while the world is locked.
+    void JoinIslands(Body* a, Body* b);
+    // Wakes the sleeping bodies near one that goes away or is put elsewhere.
+    void WakePartners(const Body& body);
+    // Which bodies came to rest and which must run on.
+    void UpdateSleeping(float dt);
 
     std::unique_ptr<hk::WorldCinfo> m_cinfo;
     std::unique_ptr<hk::SolverInfo> m_solverInfo;
+    std::unique_ptr<hk::CollisionDispatcher> m_dispatcher;
+    std::unique_ptr<WorldBroadPhase> m_broadPhase;
+    std::unique_ptr<ContinuousSimulation> m_continuous;   // null: contacts are only looked for once per step
     const WorldMemoryWatchDog* m_memoryWatchDog = nullptr;
     std::vector<Body*> m_bodies;
     std::vector<Phantom*> m_phantoms;
@@ -873,6 +921,8 @@ private:
     int m_criticalLock = 0;
     bool m_executingPending = false;
     std::vector<std::function<void()>> m_pendingOperations;
+    // Islands to join once the world is unlocked (hkpWorldOperationQueue::m_islandMerges); keeps references.
+    std::vector<std::pair<Body*, Body*>> m_pendingIslandMerges;
     struct PendingBodyOperation {   // hkpBodyOperationEntry; keeps a reference on the body
         Body* body;
         int priority;

@@ -7,6 +7,7 @@
 #include "middleware/havok/hkSphereShape.h"
 
 #include <algorithm>
+#include <cmath>
 #include <memory>
 #include <vector>
 
@@ -104,6 +105,27 @@ bool ClosestOfConvexPair(const hk::ConvexShape& a, const hk::Transform& frameA, 
     return true;
 }
 
+// The triangles whose boxes meet `reach` (in the mesh's space).
+template <class Visit>
+void ForEachTriangleIn(const TriangleMesh& mesh, const hk::Aabb& reach, Visit&& visit)
+{
+    hk::TriangleShape triangle;
+    triangle.m_type = hk::kShapeTypeTriangle;
+    for (std::size_t i = 0; i < mesh.triangles.size(); ++i) {
+        ape::Vec3 corners[3];
+        mesh.Corners(i, corners[0], corners[1], corners[2]);
+        const auto [lowX, highX] = std::minmax({ corners[0].x, corners[1].x, corners[2].x });
+        const auto [lowY, highY] = std::minmax({ corners[0].y, corners[1].y, corners[2].y });
+        const auto [lowZ, highZ] = std::minmax({ corners[0].z, corners[1].z, corners[2].z });
+        if (lowX > reach.max.x || highX < reach.min.x || lowY > reach.max.y || highY < reach.min.y ||
+            lowZ > reach.max.z || highZ < reach.min.z)
+            continue;
+        for (int corner = 0; corner < 3; ++corner)
+            triangle.m_vertices[corner] = ToHk(corners[corner]);
+        visit(triangle, mesh.triangles[i].key);
+    }
+}
+
 // Every triangle of `mesh` near the convex shape; the normals point from the mesh to it.
 void AgainstMesh(const Shape& convex, const ape::Matrix34& owner, const Shape& meshShape,
                  const ape::Matrix34& meshOwner, float maxDistance,
@@ -121,25 +143,13 @@ void AgainstMesh(const Shape& convex, const ape::Matrix34& owner, const Shape& m
     hk::Aabb reach;
     shape->getAabb(shapeInMesh, maxDistance, reach);
 
-    hk::TriangleShape triangle;
-    triangle.m_type = hk::kShapeTypeTriangle;
-    for (std::size_t i = 0; i < mesh->triangles.size(); ++i) {
-        ape::Vec3 corners[3];
-        mesh->Corners(i, corners[0], corners[1], corners[2]);
-        const auto [lowX, highX] = std::minmax({ corners[0].x, corners[1].x, corners[2].x });
-        const auto [lowY, highY] = std::minmax({ corners[0].y, corners[1].y, corners[2].y });
-        const auto [lowZ, highZ] = std::minmax({ corners[0].z, corners[1].z, corners[2].z });
-        if (lowX > reach.max.x || highX < reach.min.x || lowY > reach.max.y || highY < reach.min.y ||
-            lowZ > reach.max.z || highZ < reach.min.z)
-            continue;
-        for (int corner = 0; corner < 3; ++corner)
-            triangle.m_vertices[corner] = ToHk(corners[corner]);
+    ForEachTriangleIn(*mesh, reach, [&](const hk::TriangleShape& triangle, uint32_t key) {
         ClosestPoint point;
         if (!ClosestOfConvexPair(*shape, frame, triangle, meshFrame, maxDistance, point))
-            continue;
-        point.keyB = mesh->triangles[i].key;
+            return;
+        point.keyB = key;
         report(point);
-    }
+    });
 }
 
 } // namespace
@@ -177,6 +187,148 @@ bool FindClosestPoint(const Shape& a, const ape::Matrix34& frameA, const Shape& 
     ForEachClosestPoint(a, frameA, b, frameB, maxDistance, [&](const ClosestPoint& point) {
         if (!found || point.distance < out.distance)
             out = point;
+        found = true;
+    });
+    return found;
+}
+
+namespace {
+
+// Two convex shapes that move towards each other in small, safe steps: they never go further than the gap
+// between them allows at the greatest speed it can close with (conservative advancement).
+class ConvexAdvance {
+public:
+    ConvexAdvance(const hk::ConvexShape& a, const Shape& ownerA, const ShapeSweep& sweepA, const hk::ConvexShape& b,
+                  const Shape& ownerB, const ShapeSweep& sweepB, float accuracy)
+        : m_a(a), m_b(b), m_ownerA(ownerA), m_ownerB(ownerB), m_sweepA(sweepA), m_sweepB(sweepB),
+          m_travel{ sweepA.travel.x - sweepB.travel.x, sweepA.travel.y - sweepB.travel.y,
+                    sweepA.travel.z - sweepB.travel.z, 0.0f },
+          m_turn(sweepA.turn + sweepB.turn), m_accuracy(accuracy)
+    {
+        m_reach = std::sqrt(m_travel.x * m_travel.x + m_travel.y * m_travel.y + m_travel.z * m_travel.z) + m_turn
+                + accuracy;
+    }
+
+    // Looks at the shapes at `fraction`. False when they are too far apart ever to meet.
+    bool MoveTo(float fraction)
+    {
+        m_fraction = fraction;
+        return ClosestOfConvexPair(m_a, ToHk(WorldFrame(m_ownerA, m_sweepA.frameAt(fraction))), m_b,
+                                   ToHk(WorldFrame(m_ownerB, m_sweepB.frameAt(fraction))), m_reach, m_point);
+    }
+    // Goes on until they are `separation` apart; false when that does not happen before `end`.
+    bool AdvanceTo(float separation, float end)
+    {
+        constexpr int kMaxSteps = 100;
+        for (int step = 0; step < kMaxSteps; ++step) {
+            const float gap = m_point.distance - separation;
+            if (gap <= m_accuracy)
+                return true;
+            const float closing = Approach() + m_turn;
+            if (closing * (end - m_fraction) < gap)
+                return false;
+            if (!MoveTo(m_fraction + gap / closing))
+                return false;
+        }
+        return true;   // all but there
+    }
+    // How far they would get towards each other over the whole time, going by the present normal.
+    float Approach() const
+    {
+        const ape::Vec3& n = m_point.normal;
+        return -(m_travel.x * n.x + m_travel.y * n.y + m_travel.z * n.z);
+    }
+    float Fraction() const { return m_fraction; }
+    const ClosestPoint& Point() const { return m_point; }
+
+private:
+    const hk::ConvexShape& m_a;
+    const hk::ConvexShape& m_b;
+    const Shape& m_ownerA;
+    const Shape& m_ownerB;
+    const ShapeSweep& m_sweepA;
+    const ShapeSweep& m_sweepB;
+    ape::Vec3 m_travel;   // of A as B sees it
+    float m_turn;
+    float m_accuracy;
+    float m_reach = 0.0f;
+    float m_fraction = 0.0f;
+    ClosestPoint m_point;
+};
+
+// Only impacts before `end` count.
+bool FindConvexImpact(ConvexAdvance& pair, const ImpactSettings& settings, float end, ShapeImpact& out)
+{
+    if (!pair.MoveTo(0.0f))
+        return false;
+    if (pair.Point().distance <= settings.minSeparation) {
+        if (pair.Approach() * end <= settings.minExtraDepth)
+            return false;
+        out = { 0.0f, pair.Point() };
+        return true;
+    }
+    if (!pair.AdvanceTo(settings.separation, end))
+        return false;
+    const ShapeImpact impact{ pair.Fraction(), pair.Point() };
+    if (!pair.AdvanceTo(settings.minSeparation, 1.0f))
+        return false;
+    out = impact;
+    return true;
+}
+
+} // namespace
+
+bool FindImpact(const Shape& a, const ShapeSweep& sweepA, const Shape& b, const ShapeSweep& sweepB,
+                const ImpactSettings& settings, ShapeImpact& out)
+{
+    if (a.kind == ShapeKind::Mesh) {
+        if (b.kind == ShapeKind::Mesh || !FindImpact(b, sweepB, a, sweepA, settings, out))
+            return false;
+        const ClosestPoint found = out.point;   // the same from the other side
+        out.point.position = found.PositionOnA();
+        out.point.normal = { -found.normal.x, -found.normal.y, -found.normal.z, 0.0f };
+        std::swap(out.point.keyA, out.point.keyB);
+        return true;
+    }
+    const std::unique_ptr<hk::ConvexShape> shapeA = MakeConvex(a);
+    if (!shapeA)
+        return false;
+    if (b.kind != ShapeKind::Mesh) {
+        const std::unique_ptr<hk::ConvexShape> shapeB = MakeConvex(b);
+        if (!shapeB)
+            return false;
+        ConvexAdvance pair(*shapeA, a, sweepA, *shapeB, b, sweepB, settings.accuracy);
+        return FindConvexImpact(pair, settings, 1.0f, out);
+    }
+    if (!b.mesh)
+        return false;
+
+    // The box around A's way, as the mesh sees it.
+    hk::Aabb reach;
+    for (const float fraction : { 0.0f, 1.0f }) {
+        hk::Transform inMesh;
+        inMesh.setMulInverseMul(ToHk(WorldFrame(b, sweepB.frameAt(fraction))),
+                                ToHk(WorldFrame(a, sweepA.frameAt(fraction))));
+        hk::Aabb box;
+        shapeA->getAabb(inMesh, sweepA.turn + sweepB.turn + settings.accuracy, box);
+        if (fraction == 0.0f) {
+            reach = box;
+            continue;
+        }
+        reach.min = { std::min(reach.min.x, box.min.x), std::min(reach.min.y, box.min.y),
+                      std::min(reach.min.z, box.min.z), 0.0f };
+        reach.max = { std::max(reach.max.x, box.max.x), std::max(reach.max.y, box.max.y),
+                      std::max(reach.max.z, box.max.z), 0.0f };
+    }
+    bool found = false;
+    ForEachTriangleIn(*b.mesh, reach, [&](const hk::TriangleShape& triangle, uint32_t key) {
+        ConvexAdvance pair(*shapeA, a, sweepA, triangle, b, sweepB, settings.accuracy);
+        ShapeImpact impact;
+        if (!FindConvexImpact(pair, settings, found ? out.fraction : 1.0f, impact)
+            || (found && impact.fraction >= out.fraction))
+            return;
+        out = impact;
+        out.point.keyB = key;
         found = true;
     });
     return found;

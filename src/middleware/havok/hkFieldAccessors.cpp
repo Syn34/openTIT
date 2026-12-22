@@ -67,10 +67,6 @@ std::uint32_t hkLargeBlockAllocator::slot18() const { return fieldD8; }
 // @func 0x00A07E60 hkMemoryMeshBody::slot4
 std::uint32_t hkMemoryMeshBody::slot4() const { return field54; }
 
-// returns the member at +0x10
-// @func 0x00A083E0 hkMemoryMeshMaterial::slot10
-std::int32_t hkMemoryMeshMaterial::slot10() const { return field10; }
-
 // returns the member at +0xC
 // @func 0x00A08C80 hkMemoryMeshShape::slot4
 std::int32_t hkMemoryMeshShape::slot4() const { return fieldC; }

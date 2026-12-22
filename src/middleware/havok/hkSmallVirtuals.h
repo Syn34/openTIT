@@ -77,23 +77,6 @@ struct hkMemoryMeshBodyRef {
     std::uint32_t slot14() const;
 };
 
-struct hkMemoryMeshMaterial {
-    std::uint8_t pad0[0x8];
-    StringPtr m_name;   // +0x8
-    void** m_textures;   // +0xC
-    std::int32_t m_numTextures;   // +0x10
-    std::uint8_t pad14[0xC];
-    float m_colors[4][4];   // +0x20 diffuse, ambient, specular, emissive
-
-    // Same name, the very same textures in the same order and equal colours.
-    // `other` is null when the other material is not an hkMemoryMeshMaterial (the
-    // console checks its class type).
-    bool equals(const hkMemoryMeshMaterial* other) const;
-    const char* getName() const;
-    void* getTexture(int i) const;
-    void setName(const char* name);
-};
-
 // hkMeshSectionCinfo: one section of a mesh shape as it is stored (0x20 bytes).
 struct hkMeshSectionCinfo {
     const void* m_vertexBuffer;      // +0x00 hkMeshVertexBuffer

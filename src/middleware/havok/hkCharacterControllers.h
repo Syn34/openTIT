@@ -7,6 +7,7 @@
 #pragma once
 #include <cstdint>
 
+#include "middleware/havok/hkSimplexSolver.h"
 #include "middleware/havok/hkArray.h"
 #include "middleware/havok/hkBroadPhaseBorder.h"
 #include "middleware/havok/hkCharacterSupport.h"
@@ -153,17 +154,6 @@ public:
     virtual void processConstraintsCallback(CharacterProxy* proxy, void* manifold, void* input) {}
     virtual void contactPointAddedCallback(CharacterProxy* proxy, const void* point) {}
     virtual void contactPointRemovedCallback(CharacterProxy* proxy, const void* point) {}
-};
-
-// hkSurfaceConstraintInfo: one plane the character's simplex solver must respect.
-struct SurfaceConstraintInfo {
-    Vector4 plane;                         // normal, w = distance
-    Vector4 velocity;                      // of the surface
-    float staticFriction = 0.0f;           // +0x20
-    float extraUpStaticFriction = 0.0f;    // +0x24
-    float extraDownStaticFriction = 0.0f;  // +0x28
-    float dynamicFriction = 0.0f;          // +0x2C
-    int priority = 0;                      // +0x30: 0 dynamic, 1 keyframed, 2 fixed
 };
 
 // hkpCharacterProxy: a shape phantom that sweeps a character through the world.

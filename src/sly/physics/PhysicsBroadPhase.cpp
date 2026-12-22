@@ -1,0 +1,287 @@
+// openTIT - Broad phase of the physics world; see PhysicsBroadPhase.h.
+#include "sly/physics/PhysicsBroadPhase.h"
+
+#include "sly/physics/PhysicsWorld.h"
+
+#include "middleware/havok/hkTreeBroadPhase.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace sly {
+namespace physics {
+
+namespace {
+
+constexpr float kBoxMargin = 0.01f;
+
+hk::Vector4 ToHk(const ape::Vec3& v) { return { v.x, v.y, v.z, 0.0f }; }
+
+// A body that went to nowhere must not take the whole tree along.
+hk::Aabb UsableBox(const ape::Aabb& box)
+{
+    for (const ape::Vec3& corner : { box.min, box.max })
+        if (!std::isfinite(corner.x) || !std::isfinite(corner.y) || !std::isfinite(corner.z))
+            return { {}, {} };
+    return { ToHk(box.min), ToHk(box.max) };
+}
+
+hk::Aabb GrownBox(const ape::Aabb& box)
+{
+    const hk::Vector4 margin{ kBoxMargin, kBoxMargin, kBoxMargin, 0.0f };
+    const hk::Aabb usable = UsableBox(box);
+    return { usable.min - margin, usable.max + margin };
+}
+
+bool CanCollide(WorldObject& a, WorldObject& b)
+{
+    const Body* const bodyA = a.AsBody();
+    const Body* const bodyB = b.AsBody();
+    if (bodyA && bodyB)
+        return bodyA->IsDynamic() || bodyB->IsDynamic();
+    return bodyA || bodyB;
+}
+
+// Tree changes come from the game's threads too, and its lock may be taken twice.
+class Locked {
+public:
+    explicit Locked(hk::BroadPhaseBase& broadPhase) : m_broadPhase(broadPhase) { m_broadPhase.lock(); }
+    ~Locked() { m_broadPhase.unlock(); }
+
+private:
+    hk::BroadPhaseBase& m_broadPhase;
+};
+
+} // namespace
+
+struct WorldBroadPhase::Entry : hk::TypedBroadPhaseHandle {
+    WorldObject* object = nullptr;
+    std::size_t index = 0;
+    std::uint64_t order = 0;          // counts up with every object added
+    std::vector<Entry*> partners;     // sorted by order
+    static bool Before(const Entry* a, const Entry* b) { return a->order < b->order; }
+
+    void AddPartner(Entry* partner)
+    {
+        const auto at = std::lower_bound(partners.begin(), partners.end(), partner, Before);
+        if (at == partners.end() || *at != partner)
+            partners.insert(at, partner);
+    }
+    void DropPartner(Entry* partner)
+    {
+        const auto at = std::lower_bound(partners.begin(), partners.end(), partner, Before);
+        if (at != partners.end() && *at == partner)
+            partners.erase(at);
+    }
+};
+
+struct WorldBroadPhase::ChangedPairs {
+    hk::BroadPhaseObjects::Pairs added, removed;
+};
+
+// Bodies that do not move by themselves have a tree of their own, whose boxes also cover
+// where a keyframed body is going.
+class WorldBroadPhase::Tree final : public hk::TreeBroadPhase {
+protected:
+    TreeIndex treeFor(const hk::TypedBroadPhaseHandle& handle) const override
+    {
+        const Body* const body = static_cast<const Entry&>(handle).object->AsBody();
+        return !body ? PhantomTree : body->IsDynamic() ? DynamicTree : FixedTree;
+    }
+    hk::Vector4 linearVelocityOf(const hk::TypedBroadPhaseHandle& handle) const override
+    {
+        const Body* const body = static_cast<const Entry&>(handle).object->AsBody();
+        return body && !body->IsStatic() ? ToHk(body->LinearVelocity()) : hk::Vector4{};
+    }
+};
+
+class WorldBroadPhase::Collector final : public hk::BroadPhaseHandleCollector {
+public:
+    float addBroadPhaseHandle(const hk::TypedBroadPhaseHandle* handle, int) override
+    {
+        found.push_back(const_cast<Entry*>(static_cast<const Entry*>(handle)));
+        return 1.0f;
+    }
+    std::vector<Entry*> found;
+};
+
+WorldBroadPhase::WorldBroadPhase() : m_tree(std::make_unique<Tree>())
+{
+    constexpr int kSpinCount = 1000;
+    m_tree->enableMultiThreading(kSpinCount);
+}
+
+WorldBroadPhase::~WorldBroadPhase() = default;
+
+std::size_t WorldBroadPhase::NumObjects() const { return m_entries.size(); }
+
+WorldBroadPhase::Entry* WorldBroadPhase::Find(const WorldObject& object) const
+{
+    const std::size_t index = object.BroadPhaseIndex();
+    return index < m_entries.size() && m_entries[index]->object == &object ? m_entries[index].get() : nullptr;
+}
+
+void WorldBroadPhase::Apply(const ChangedPairs& changes)
+{
+    for (const hk::BroadPhaseHandlePair& pair : changes.removed) {
+        auto* const a = static_cast<Entry*>(pair.a);
+        auto* const b = static_cast<Entry*>(pair.b);
+        a->DropPartner(b);
+        b->DropPartner(a);
+    }
+    for (const hk::BroadPhaseHandlePair& pair : changes.added) {
+        auto* const a = static_cast<Entry*>(pair.a);
+        auto* const b = static_cast<Entry*>(pair.b);
+        if (!CanCollide(*a->object, *b->object))
+            continue;
+        a->AddPartner(b);
+        b->AddPartner(a);
+    }
+}
+
+// NOTE: the console leaves out bodies without a shape and hands the new pairs to its dispatcher,
+// which makes a collision agent for each; here a pair is just remembered.
+// @func 0x0096B0C8 hkpWorldOperationUtil::addEntityBV
+// @func 0x0096DC98 hkpWorldOperationUtil::addPhantomBV
+void WorldBroadPhase::Add(WorldObject& object)
+{
+    const Locked lock(*m_tree);
+    if (Find(object))
+        return;
+    auto entry = std::make_unique<Entry>();
+    entry->id = 0;
+    entry->type = std::uint8_t(object.AsBody() ? hk::BroadPhaseType::Entity : hk::BroadPhaseType::Phantom);
+    entry->ownerOffset = 0;
+    entry->object = &object;
+    entry->index = m_entries.size();
+    entry->order = ++m_lastOrder;
+    object.SetBroadPhaseIndex(entry->index);
+    ChangedPairs changes;
+    m_tree->addObject(entry.get(), GrownBox(object.WorldBounds()), changes.added);
+    m_entries.push_back(std::move(entry));
+    Apply(changes);
+}
+
+// @func 0x0096DA50 hkpWorldOperationUtil::removeEntityBV
+// @func 0x0096D858 hkpWorldOperationUtil::removePhantomBV
+void WorldBroadPhase::Remove(WorldObject& object)
+{
+    const Locked lock(*m_tree);
+    Entry* const entry = Find(object);
+    if (!entry)
+        return;
+    hk::BroadPhaseObjects::Pairs gone;   // the partners know it already
+    m_tree->removeObject(entry, gone);
+    for (Entry* partner : entry->partners)
+        partner->DropPartner(entry);
+    const std::size_t index = entry->index;
+    if (index + 1 != m_entries.size()) {
+        std::swap(m_entries[index], m_entries.back());
+        m_entries[index]->index = index;
+        m_entries[index]->object->SetBroadPhaseIndex(index);
+    }
+    m_entries.pop_back();
+}
+
+void WorldBroadPhase::Reinsert(WorldObject& object)
+{
+    const Locked lock(*m_tree);
+    Entry* const entry = Find(object);
+    if (!entry)
+        return;
+    ChangedPairs changes;
+    m_tree->removeObject(entry, changes.removed);
+    Apply(changes);
+    changes = {};
+    m_tree->addObject(entry, GrownBox(object.WorldBounds()), changes.added);
+    Apply(changes);
+}
+
+// @func 0x0096D258 hkpWorldOperationUtil::updateEntityBV
+void WorldBroadPhase::Update(WorldObject& object) { Update({ &object }, { object.WorldBounds() }); }
+
+void WorldBroadPhase::Update(const std::vector<WorldObject*>& objects, const std::vector<ape::Aabb>& boxes)
+{
+    const Locked lock(*m_tree);
+    std::vector<hk::TypedBroadPhaseHandle*> handles;
+    std::vector<hk::Aabb> tight;
+    for (std::size_t i = 0; i < objects.size(); ++i) {
+        if (Entry* const entry = Find(*objects[i])) {
+            handles.push_back(entry);
+            tight.push_back(UsableBox(boxes[i]));   // the tree adds the margin
+        }
+    }
+    if (handles.empty())
+        return;
+    ChangedPairs changes;
+    m_tree->updateAabbs(handles.data(), tight.data(), int(handles.size()), changes.added, changes.removed);
+    Apply(changes);
+}
+
+void WorldBroadPhase::Optimize(float dt)
+{
+    const Locked lock(*m_tree);
+    if (!m_entries.empty())
+        m_tree->optimizeTrees(dt);
+}
+
+std::uint64_t WorldBroadPhase::OrderOf(const WorldObject& object) const
+{
+    const Entry* const entry = Find(object);
+    return entry ? entry->order : 0;
+}
+
+WorldObject* WorldBroadPhase::NextPartner(const WorldObject& object, std::uint64_t& last) const
+{
+    const Entry* const entry = Find(object);
+    if (!entry)
+        return nullptr;
+    const auto next = std::upper_bound(entry->partners.begin(), entry->partners.end(), last,
+                                       [](std::uint64_t order, const Entry* partner) { return order < partner->order; });
+    if (next == entry->partners.end())
+        return nullptr;
+    last = (*next)->order;
+    return (*next)->object;
+}
+
+std::vector<WorldObject*> WorldBroadPhase::Partners(const WorldObject& object) const
+{
+    std::vector<WorldObject*> out;
+    if (const Entry* const entry = Find(object))
+        for (const Entry* partner : entry->partners)
+            out.push_back(partner->object);
+    return out;
+}
+
+std::vector<WorldObject*> WorldBroadPhase::InOrder(std::vector<Entry*>& entries)
+{
+    std::sort(entries.begin(), entries.end(), Entry::Before);
+    std::vector<WorldObject*> out;
+    out.reserve(entries.size());
+    for (const Entry* entry : entries)
+        out.push_back(entry->object);
+    return out;
+}
+
+std::vector<WorldObject*> WorldBroadPhase::NearBox(const ape::Aabb& box) const
+{
+    const Locked lock(*m_tree);
+    Collector collector;
+    m_tree->querySingleAabb({ ToHk(box.min), ToHk(box.max) }, collector);
+    return InOrder(collector.found);
+}
+
+std::vector<WorldObject*> WorldBroadPhase::NearSegment(const ape::Vec3& from, const ape::Vec3& to) const
+{
+    const Locked lock(*m_tree);
+    Collector collector;
+    const hk::Vector4 end = ToHk(to);
+    hk::BroadPhaseCastRayInput input;
+    input.from = ToHk(from);
+    input.to = &end;
+    m_tree->castRay(input, collector);
+    return InOrder(collector.found);
+}
+
+} // namespace physics
+} // namespace sly

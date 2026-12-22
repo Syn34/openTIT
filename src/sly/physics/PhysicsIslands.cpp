@@ -4,10 +4,10 @@
 #include <algorithm>
 #include <map>
 #include <unordered_map>
-#include <unordered_set>
 
 #include "sly/physics/PhysicsWorld.h"
 #include "middleware/havok/hkMemorySystem.h"
+#include "middleware/havok/hkWorldCinfo.h"
 
 namespace sly::physics {
 
@@ -65,6 +65,10 @@ SimulationIsland::SimulationIsland(World* world)
 // @func 0x00987164 hkpSimulationIsland::~hkpSimulationIsland (deleting; the PC build deletes through unique_ptr)
 SimulationIsland::~SimulationIsland()
 {
+    for (Body* body : m_entities) {
+        body->m_island = nullptr;
+        body->m_islandIndex = -1;
+    }
     m_actions.clear();
     m_entities.clear();
 }
@@ -84,7 +88,6 @@ void SimulationIsland::RemoveAction(Action* action)
     if (it != m_actions.end())
         *it = nullptr;
     m_actionListCleanupNeeded = true;
-    m_dirty = true;
 }
 
 void SimulationIsland::CleanUpActionList()
@@ -95,13 +98,14 @@ void SimulationIsland::CleanUpActionList()
 
 int SimulationIsland::IndexOf(const Body* body) const
 {
-    const auto it = std::find(m_entities.begin(), m_entities.end(), body);
-    return it == m_entities.end() ? -1 : int(it - m_entities.begin());
+    return body && body->m_island == this ? body->m_islandIndex : -1;
 }
 
 // @func 0x009866E4 hkpSimulationIsland::internalAddEntity
 void SimulationIsland::AddEntity(Body* body)
 {
+    body->m_island = this;
+    body->m_islandIndex = int(m_entities.size());
     m_entities.push_back(body);
 }
 
@@ -111,8 +115,11 @@ void SimulationIsland::RemoveEntity(Body* body)
     const int index = IndexOf(body);
     if (index < 0)
         return;
+    m_entities.back()->m_islandIndex = index;
     m_entities[size_t(index)] = m_entities.back();
     m_entities.pop_back();
+    body->m_island = nullptr;
+    body->m_islandIndex = -1;
 }
 
 // The console walks each entity's constraints, then its collision agents (contacts),
@@ -149,10 +156,36 @@ bool SimulationIsland::IsFullyConnected(const std::vector<IslandEdge>& edges) co
 // ---------------------------------------------------------------------------
 // IslandManager
 
-SimulationIsland* IslandManager::NewIsland()
+SimulationIsland* IslandManager::NewIsland(bool active)
 {
     m_islands.push_back(std::make_unique<SimulationIsland>(m_world));
+    m_islands.back()->m_active = m_islands.back()->m_shouldBeActive = active;
     return m_islands.back().get();
+}
+
+void IslandManager::Destroy(SimulationIsland* island)
+{
+    RemoveIslandFromDirtyList(island);
+    const auto it = std::find_if(m_islands.begin(), m_islands.end(),
+                                 [island](const auto& owned) { return owned.get() == island; });
+    if (it != m_islands.end()) {
+        std::swap(*it, m_islands.back());
+        m_islands.pop_back();
+    }
+}
+
+// NOTE: the console also puts single bodies together in "sparse" islands of up to the world's desired size,
+// to give its solver jobs enough work each, and has islands for keyframed and fixed bodies; neither would do
+// anything here.
+// @func 0x0096A870 hkpWorldOperationUtil::addEntityToIsland (NOTE: name from its role)
+SimulationIsland* IslandManager::AddEntityToIsland(Body* body, bool active)
+{
+    if (!JoinsIslands(body))
+        return nullptr;
+    const bool shared = !m_world->CreationInfo().m_enableSimulationIslands && !m_islands.empty();
+    SimulationIsland* island = shared ? m_islands.front().get() : NewIsland(active);
+    island->AddEntity(body);
+    return island;
 }
 
 // The slot is cleared rather than erased so indices of the other islands stay valid.
@@ -172,15 +205,10 @@ void IslandManager::RemoveEntityFromIsland(Body* body)
     if (!island)
         return;
     island->RemoveEntity(body);
-    if (!island->m_entities.empty())
-        return;
-    RemoveIslandFromDirtyList(island);
-    const auto it = std::find_if(m_islands.begin(), m_islands.end(),
-                                 [island](const auto& owned) { return owned.get() == island; });
-    if (it != m_islands.end()) {
-        *it = std::move(m_islands.back());
-        m_islands.pop_back();
-    }
+    if (island->m_entities.empty())
+        Destroy(island);
+    else
+        RequestSplitCheck(island);
 }
 
 // NOTE: the console also clears one of the island's flag bits here.
@@ -208,30 +236,96 @@ void IslandManager::RequestSplitCheck(SimulationIsland* island)
     PutIslandOnDirtyList(island);
 }
 
-SimulationIsland* IslandManager::IslandOf(const Body* body) const
-{
-    for (const auto& island : m_islands) {
-        if (island->IndexOf(body) >= 0)
-            return island.get();
-    }
-    return nullptr;
-}
+SimulationIsland* IslandManager::IslandOf(const Body* body) const { return body ? body->m_island : nullptr; }
 
-// Moves every entity of `source` into `target`. A sleeping island that merges with
-// an awake one wakes up (the console fires islandActivated for it).
 // @func 0x0096DF18 hkpWorldOperationUtil::internalMergeTwoIslands
 void IslandManager::MergeInto(SimulationIsland* target, SimulationIsland* source)
 {
     if (target == source)
         return;
-    target->m_entities.insert(target->m_entities.end(), source->m_entities.begin(), source->m_entities.end());
+    target->MarkForWrite();
+    source->MarkForWrite();
+    for (Body* body : source->m_entities)
+        target->AddEntity(body);
     source->m_entities.clear();
     for (Action* action : source->m_actions) {
         if (action)
             target->AddAction(action);
     }
     source->m_actions.clear();
-    target->m_active = target->m_active || source->m_active;
+    // Whatever was asked of the source still has to be done.
+    if (source->m_dirtyListIndex != -1)
+        PutIslandOnDirtyList(target);
+    target->m_actionListCleanupNeeded |= source->m_actionListCleanupNeeded;
+    target->m_splitCheckRequested |= source->m_splitCheckRequested;
+    target->m_shouldBeActive |= source->m_shouldBeActive;
+    Destroy(source);
+}
+
+// The bigger island takes the other one in.
+// NOTE: the console adds the merge to its queue when the world is locked; World::JoinIslands does so.
+// @func 0x00970988 hkpWorldOperationUtil::mergeIslands (NOTE: name from its role)
+void IslandManager::MergeIslands(Body* a, Body* b)
+{
+    SimulationIsland* target = IslandOf(a);
+    SimulationIsland* source = IslandOf(b);
+    if (!target || !source || target == source)
+        return;
+    if (target->m_entities.size() < source->m_entities.size())
+        std::swap(target, source);
+    if (target->m_active != source->m_active)
+        Activate(target->m_active ? source : target);
+    MergeInto(target, source);
+}
+
+void IslandManager::RequestActivity(SimulationIsland* island, bool active)
+{
+    island->m_shouldBeActive = active;
+    if (island->m_active != active)
+        PutIslandOnDirtyList(island);
+}
+
+// NOTE: on the console these also move the bodies' collision data to the present time and tell the world's
+// island listeners, which the game has none of.
+void IslandManager::Activate(SimulationIsland* island)
+{
+    island->m_active = island->m_shouldBeActive = true;
+    for (Body* body : island->m_entities)
+        if (!body->m_active)
+            body->Activate();
+}
+
+void IslandManager::Deactivate(SimulationIsland* island)
+{
+    island->m_active = island->m_shouldBeActive = false;
+    for (Body* body : island->m_entities) {
+        body->m_active = false;
+        body->m_linearVelocity = {};
+        body->m_angularVelocity = {};
+    }
+}
+
+// NOTE: here the console makes sure once more that every body of an island is at rest before it puts it to
+// sleep (the port's rest times say so already), and merges what is left of small islands.
+// @func 0x00976DB0 hkpWorldOperationUtil::cleanupDirtyIslands (NOTE: name from its role)
+void IslandManager::CleanUpDirtyIslands()
+{
+    std::vector<SimulationIsland*> islands;
+    islands.swap(m_dirtyIslands);
+    islands.erase(std::remove(islands.begin(), islands.end(), nullptr), islands.end());   // destroyed since
+    std::sort(islands.begin(), islands.end(), SimulationIsland::UidLess);
+    for (SimulationIsland* island : islands)
+        island->m_dirtyListIndex = -1;
+    for (SimulationIsland* island : islands) {
+        if (island->m_actionListCleanupNeeded)
+            island->CleanUpActionList();
+        if (island->m_shouldBeActive == island->m_active)
+            continue;
+        if (island->m_shouldBeActive)
+            Activate(island);
+        else
+            Deactivate(island);
+    }
 }
 
 // Splits an island whose entities no longer form one connected group: the biggest
@@ -241,108 +335,52 @@ void IslandManager::MergeInto(SimulationIsland* target, SimulationIsland* source
 // (the PC world keeps one track) and its actions and constraints (the PC actions are
 // not tied to islands for stepping); entity order inside a group is kept.
 // @func 0x00971608 hkpWorldOperationUtil::splitSimulationIsland
+// @func 0x0096B5E8 hkpWorldOperationUtil::splitSimulationIsland (the multithreaded simulation's copy)
+// @func 0x0096EB18 hkpWorldOperationUtil::splitSimulationIsland (copy that also takes the island off the check list)
 bool IslandManager::SplitIfApart(SimulationIsland* island, const std::vector<IslandEdge>& edges)
 {
     IslandUnionFind groups(int(island->m_entities.size()));
     if (island->IsFullyConnected(groups, edges))
         return false;
 
-    std::map<int, SimulationIsland*> islandOfGroup;
-    std::vector<Body*> keep;
-    int first = groups.Find(0);
+    int biggest = groups.Find(0);
     for (int i = 1; i < groups.Count(); ++i) {
-        if (groups.GroupSize(i) > groups.GroupSize(first))
-            first = groups.Find(i);
+        if (groups.GroupSize(i) > groups.GroupSize(biggest))
+            biggest = groups.Find(i);
     }
-    for (size_t i = 0; i < island->m_entities.size(); ++i) {
-        Body* body = island->m_entities[i];
+    std::map<int, SimulationIsland*> islandOfGroup;
+    std::vector<Body*> entities;
+    entities.swap(island->m_entities);
+    for (size_t i = 0; i < entities.size(); ++i) {
         const int group = groups.Find(int(i));
-        if (group == first) {
-            keep.push_back(body);
-            continue;
-        }
         SimulationIsland*& part = islandOfGroup[group];
-        if (!part) {
-            part = NewIsland();
-            part->m_active = island->m_active;
-        }
-        part->m_entities.push_back(body);
+        if (!part)
+            part = group == biggest ? island : NewIsland(island->m_active);
+        part->AddEntity(entities[i]);
     }
-    island->m_entities = std::move(keep);
     return true;
 }
 
-void IslandManager::RemoveEmptyIslands()
+void IslandManager::Update(const std::vector<IslandEdge>& edges)
 {
-    m_islands.erase(std::remove_if(m_islands.begin(), m_islands.end(),
-                                   [](const auto& island) { return island->m_entities.empty(); }),
-                    m_islands.end());
-}
-
-void IslandManager::Update(const std::vector<Body*>& bodies, const std::vector<IslandEdge>& edges)
-{
-    // Islands touched since the last step get their action lists compacted.
-    for (SimulationIsland* island : m_dirtyIslands) {
-        if (!island)
-            continue;   // destroyed since it was queued
-        if (island->m_actionListCleanupNeeded)
-            island->CleanUpActionList();
-        island->m_dirty = false;
-        island->m_splitCheckRequested = false;   // Update re-checks every active island
-        island->m_dirtyListIndex = -1;
-    }
-    m_dirtyIslands.clear();
-
-    // Membership follows the world: departed or no-longer-dynamic bodies drop out.
-    std::unordered_set<const Body*> inWorld;
-    for (const Body* body : bodies) {
-        if (JoinsIslands(body))
-            inWorld.insert(body);
-    }
-    std::unordered_map<const Body*, SimulationIsland*> islandOf;
-    for (const auto& island : m_islands) {
-        const std::vector<Body*> members = island->m_entities;
-        for (Body* body : members) {
-            if (inWorld.count(body) == 0 || islandOf.count(body) != 0)
-                island->RemoveEntity(body);
-            else
-                islandOf[body] = island.get();
-        }
-    }
-    // New dynamic bodies start in their own island, awake like the body.
-    for (Body* body : bodies) {
-        if (!JoinsIslands(body) || islandOf.count(body))
-            continue;
-        SimulationIsland* island = NewIsland();
-        island->AddEntity(body);
-        island->m_active = body->IsActive();
-        islandOf[body] = island;
-    }
-
-    // Merge the islands that a joint connects (bigger island absorbs the smaller).
-    for (const IslandEdge& edge : edges) {
-        if (!JoinsIslands(edge.first) || !JoinsIslands(edge.second))
-            continue;
-        auto itA = islandOf.find(edge.first);
-        auto itB = islandOf.find(edge.second);
-        if (itA == islandOf.end() || itB == islandOf.end() || itA->second == itB->second)
-            continue;
-        SimulationIsland* target = itA->second;
-        SimulationIsland* source = itB->second;
-        if (target->m_entities.size() < source->m_entities.size())
-            std::swap(target, source);
-        for (Body* body : source->m_entities)
-            islandOf[body] = target;
-        MergeInto(target, source);
-    }
-    RemoveEmptyIslands();
+    for (const IslandEdge& edge : edges)
+        MergeIslands(const_cast<Body*>(edge.first), const_cast<Body*>(edge.second));
 
     // Active islands may have fallen apart; sleeping ones keep their shape.
+    if (!m_world->CreationInfo().m_enableSimulationIslands)
+        return;
+    std::unordered_map<const SimulationIsland*, std::vector<IslandEdge>> edgesOf;
+    for (const IslandEdge& edge : edges)
+        if (const SimulationIsland* island = IslandOf(edge.first); island && island == IslandOf(edge.second))
+            edgesOf[island].push_back(edge);
     const size_t count = m_islands.size();
     for (size_t i = 0; i < count; ++i) {
         SimulationIsland* island = m_islands[i].get();
-        if (island->m_active && island->m_entities.size() > 1)
-            SplitIfApart(island, edges);
+        if (!island->m_active)
+            continue;
+        island->m_splitCheckRequested = false;
+        if (island->m_entities.size() > 1)
+            SplitIfApart(island, edgesOf[island]);
     }
 }
 

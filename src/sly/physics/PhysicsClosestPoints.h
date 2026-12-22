@@ -37,5 +37,28 @@ void ForEachClosestPoint(const Shape& a, const ape::Matrix34& frameA, const Shap
 bool FindClosestPoint(const Shape& a, const ape::Matrix34& frameA, const Shape& b, const ape::Matrix34& frameB,
                       float maxDistance, ClosestPoint& out);
 
+// A shape on its way, over a stretch of time that is measured from 0 to 1.
+struct ShapeSweep {
+    std::function<ape::Matrix34(float fraction)> frameAt;   // the owner's frame
+    ape::Vec3 travel{ 0.0f, 0.0f, 0.0f, 0.0f };             // how far its centre gets (in a straight line)
+    float turn = 0.0f;   // no point of the shape gets further than this by the owner's turning
+};
+
+// What counts as an impact of two moving shapes. Separations are signed distances (negative: overlap).
+struct ImpactSettings {
+    float minSeparation = 0.0f;   // it is one when they would get this close ...
+    float separation = 0.0f;      // ... and it is placed where they are this close: a bit before
+    float accuracy = 0.001f;
+    // Shapes that are that close from the start: how much further they would have to move into each other.
+    float minExtraDepth = 0.0f;
+};
+struct ShapeImpact {
+    float fraction = 0.0f;
+    ClosestPoint point;
+};
+// The first impact of the shapes (a mesh's triangles count one by one). False when there is none.
+bool FindImpact(const Shape& a, const ShapeSweep& sweepA, const Shape& b, const ShapeSweep& sweepB,
+                const ImpactSettings& settings, ShapeImpact& out);
+
 } // namespace physics
 } // namespace sly

@@ -72,44 +72,6 @@ std::uint32_t hkMemoryMeshBodyRef::slot14() const
     return m_shapeInfo->m_value38;
 }
 
-// @func 0x00A083D4 hkMemoryMeshMaterial::getName
-const char* hkMemoryMeshMaterial::getName() const
-{
-    return m_name.cString();
-}
-
-// @func 0x00A083EC hkMemoryMeshMaterial::getTexture
-void* hkMemoryMeshMaterial::getTexture(int i) const
-{
-    return m_textures[i];
-}
-
-// @func 0x00A08500 hkMemoryMeshMaterial::equals
-bool hkMemoryMeshMaterial::equals(const hkMemoryMeshMaterial* other) const
-{
-    if (!other)
-        return false;
-    const char* name = m_name.cString();
-    const char* otherName = other->m_name.cString();
-    if ((name == nullptr) != (otherName == nullptr))
-        return false;
-    if (name && std::strcmp(name, otherName) != 0)
-        return false;
-    if (m_numTextures != other->m_numTextures)
-        return false;
-    for (int i = m_numTextures - 1; i >= 0; --i) {
-        if (m_textures[i] != other->m_textures[i])
-            return false;
-    }
-    for (int c = 0; c < 4; ++c) {
-        for (int k = 0; k < 4; ++k) {
-            if (m_colors[c][k] != other->m_colors[c][k])
-                return false;
-        }
-    }
-    return true;
-}
-
 // @func 0x00A08B94 hkMemoryMeshShape::lockSection
 void hkMemoryMeshShape::lockSection(int sectionIndex, std::uint8_t accessFlags, hkMeshSection& sectionOut) const
 {
@@ -784,8 +746,6 @@ std::uint32_t hkpConvexPieceShape::getNextKeyViaContainer(const void* const* con
 
 // @func 0x00A07E88 hkMemoryMeshBody::setName
 void hkMemoryMeshBody::setName(const char* name) { m_name = name; }
-// @func 0x00A0843C hkMemoryMeshMaterial::setName
-void hkMemoryMeshMaterial::setName(const char* name) { m_name = name; }
 // @func 0x00A08B68 hkMemoryMeshShape::setName
 void hkMemoryMeshShape::setName(const char* name) { m_name = name; }
 // @func 0x00A0D17C hkStorageSkinnedMeshShape::setName

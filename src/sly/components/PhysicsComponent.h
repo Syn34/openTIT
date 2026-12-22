@@ -185,6 +185,7 @@ public:
     enum Flags : uint32_t {
         kFlag_BodyEnabled = 0x80000000u,
         kFlag_ModeMask    = 0x70000000u,
+        kFlag_Sliding     = 0x04000000u,   // dynamic friction and full gravity in Update
     };
 
     void* listenerBase = nullptr;          // 0x18 Havok listener vtable (not modelled)
@@ -269,7 +270,7 @@ public:
     // 15 as a special surface); not filled by the PC ground probe yet.
     uint32_t groundMaterial = 0;
     ape::Vec3 field_270 = {0.0f, 0.0f, 0.0f, 0.0f};      // 0x270 NOTE: a velocity copy
-    uint32_t field_280 = 0;                // 0x280
+    float speed = 0.0f;                    // 0x280 length of field_250
     ape::Vec3 gravity = {0.0f, -9.81f, 0.0f, 0.0f};      // 0x290 the physics world's gravity
     ape::Vec3 field_2A0 = {0.0f, 0.0f, 0.0f, 0.0f};      // 0x2A0
     ape::Vec3 requestedVelocity = {0.0f, 0.0f, 0.0f, 0.0f};   // 0x2B0 last velocity set through SetVelocity
@@ -293,6 +294,10 @@ private:
     // Support right under the character (the contact points of the body
     // with walkable surfaces): fills the ground state. True when supported.
     bool CheckSupport(float dt);
+    // Input back to its defaults after a step; every request lasts one frame.
+    void ResetFrameInput();
+    // Feet beyond an edge: starts sliding and applies the corner push.
+    void SlideOffEdge();
     // Ground below the character within the air ray range (only while in
     // the air; other modes answer true): fills the ground state with the
     // closest walkable hit and the height above it. True with ground found.

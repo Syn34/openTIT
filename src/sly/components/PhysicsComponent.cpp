@@ -544,74 +544,174 @@ bool PhysicsComponent::ProbeGround(float dt)
     return hasGround;
 }
 
+namespace {
+// Class bit (+0xB8) of an owner whose body left the physics world.
+constexpr uint64_t kClassBit_BodyOutOfWorld = 0x4000000000ull;
+} // namespace
+
+// Requests last one frame: once the step is done the velocities, scales,
+// air friction and one-frame flags (frozen, falling started, keep mode) go
+// back to their defaults.
+void PhysicsComponent::ResetFrameInput()
+{
+    const ape::Vec3 zero = {0.0f, 0.0f, 0.0f, 0.0f};
+    gravityFactor = 1.0f;
+    timeScale = 1.0f;
+    lastStep = 0.0f;
+    input.field_D8 = 1.0f;
+    input.field_DC = 1.0f;
+    input.airFrictionXZ = g_physicsInputAirFrictionXZ;
+    input.airFrictionY = g_physicsInputAirFrictionY;
+    input.flags &= ~(0x80000000u | 0x20000000u | 0x10000000u);
+    velocity = zero;
+    field_A0 = zero;
+    field_B0 = {0.0f, 0.0f, 0.0f, 1.0f};
+}
+
+// Standing with the feet beyond an edge: the ground right below is out of
+// the walk ray's range although the body still touches something. The
+// character slides off, pushed away from the edge when CornerPushVel says
+// so (the more the steeper the contact is).
+void PhysicsComponent::SlideOffEdge()
+{
+    groundBit29 = true;
+    const float push = g_physicsInputCornerPushVel;
+    const float flat = std::sqrt(groundNormal.x * groundNormal.x + groundNormal.z * groundNormal.z);
+    if (push == 0.0f || flat < 1e-5f)
+        return;
+    const float speed = std::acos(std::min(std::max(flat, -1.0f), 1.0f)) * 0.63661975f * push;
+    field_250.x += groundNormal.x / flat * speed;
+    field_250.z += groundNormal.z / flat * speed;
+}
+
 // @func 0x0026C920 PhysicsComponent::PostUpdate
-// NOTE: the console also handles a body without a world (resets the
-// velocities and the input state), a large mismatch between the body's
-// velocity and the requested one (re-drives the body) and a ground phantom
-// based mode (+0x30); the PC body is always driven by the character model.
+// PC: the body is keyframed and moved by the character model, so the
+// velocity reached comes from the model's result (lastMove) instead of the
+// body, and corrections to it take effect through the next Update.
+// NOTE: at an edge the console also copies the "ledge found" bit to the bit
+// below it when auto catch applies (EdgeGrab.AutoCatch, HeightMin); nothing
+// in the game reads that copy, so it is not kept.
 void PhysicsComponent::PostUpdate(float dt)
 {
+    if (!IsBodyEnabled())
+        return;
     verticalSpeed += dt;
-    const ape::Vec3 zero = {0.0f, 0.0f, 0.0f, 0.0f};
     if (!body || !body->InWorld()) {
+        if (owner)
+            owner->classBits |= kClassBit_BodyOutOfWorld;
+        return;
+    }
+
+    const auto takeBodyPosition = [this](ape::Matrix34& frame) {
+        const ape::Vec3 bodyPos = body->Position();
+        ape::Matrix34FromQuat(frame, rotation, bodyPos);
+        return ape::Vec3{bodyPos.x - frame.yAxis.x * standHeight, bodyPos.y - frame.yAxis.y * standHeight,
+                         bodyPos.z - frame.yAxis.z * standHeight, 0.0f};
+    };
+    ape::Matrix34 frame;
+    const ape::Vec3 feet = takeBodyPosition(frame);
+
+    if (groundPhantom) {
+        const ape::Vec3 size = ToVec3(g_physicsGroundPhantomSize.Get());
+        ape::Aabb box;
+        box.min = {feet.x - size.x, feet.y - (size.y + size.z), feet.z - size.x, 0.0f};
+        box.max = {feet.x + size.x, feet.y + (size.y - size.z), feet.z + size.x, 0.0f};
+        groundPhantom->SetBox(box);
+    }
+
+    const bool stepped = MovementMode() != kPhysMode_None && dt >= 1e-5f;
+
+    // Velocity driven directly: only the position and the ground/air mode.
+    if (input.flags & 0x02000000u) {
+        if (stepped) {
+            position = feet;
+            frameTranslation = feet;
+            frameRotation = rotation;
+            if (field_250.y > 0.0f) {
+                supportContact = false;
+            } else {
+                CheckSupport(dt);
+                if (supportContact && !groundBit29 && MovementMode() == kPhysMode_Ground) {
+                    position = {groundPoint.x, groundPoint.y, groundPoint.z, 0.0f};
+                    ape::Matrix34 bodyFrame = frame;
+                    bodyFrame.translation = {position.x + frame.yAxis.x * standHeight,
+                                             position.y + frame.yAxis.y * standHeight,
+                                             position.z + frame.yAxis.z * standHeight, 0.0f};
+                    body->SetTransform(bodyFrame);
+                } else {
+                    ProbeGround(dt);
+                }
+            }
+            if (supportContact && !groundBit29) {
+                if (MovementMode() == kPhysMode_Air)
+                    SetMovementMode(kPhysMode_Ground);
+            } else if (MovementMode() == kPhysMode_Ground) {
+                SetMovementMode(kPhysMode_Air);
+            }
+        }
+        ResetFrameInput();
+        return;
+    }
+
+    if (!stepped) {
+        const ape::Vec3 zero = {0.0f, 0.0f, 0.0f, 0.0f};
         field_250 = zero;
         field_260 = zero;
         field_270 = zero;
-        field_280 = 0;
+        speed = 0.0f;
+        ResetFrameInput();
         return;
     }
-    if (dt < 1e-5f)
-        return;
 
     // The character follows the body: the feet are one standing height
-    // below the body centre along the frame's up axis.
-    const ape::Vec3 bodyPos = body->Position();
-    const ape::Vec3 up = (supportOffset.x == 0.0f && supportOffset.y == 0.0f && supportOffset.z == 0.0f)
-                             ? kWorldUp
-                             : supportOffset;
-    const float height = CollisionSize().y;
-    position = {bodyPos.x - up.x * height, bodyPos.y - up.y * height, bodyPos.z - up.z * height, 0.0f};
-    frameTranslation = position;
-    frameRotation = rotation;
-    const float invScale = timeScale > 0.0f ? 1.0f / timeScale : 1.0f;
+    // below the body centre along the character's up axis.
+    position = feet;
+    const float invScale = 1.0f / timeScale;
     field_250 = {lastMove.velocity.x * invScale, lastMove.velocity.y * invScale, lastMove.velocity.z * invScale,
                  0.0f};
     field_270 = angularVelocity;
 
-    // Velocity driven directly: nothing else to do.
-    if (input.flags & 0x02000000u)
-        return;
+    // The world may change the requested velocity only by so much.
+    const ape::Vec3 change = V3Sub(field_250, requestedVelocity);
+    const float changeLength = std::sqrt(V3Dot(change, change));
+    if (changeLength > g_physicsMaxLinearAccel)
+        field_250 = V3Add(requestedVelocity, V3Scale(change, g_physicsMaxLinearAccel / changeLength));
 
-    const PhysicsMovementMode mode = MovementMode();
-    if (mode != kPhysMode_Climb && mode != kPhysMode_WallClimb) {
-        bool grounded = CheckSupport(dt);
-        if (!grounded)
-            grounded = ProbeGround(dt) && hasGround && heightAboveGround <= groundStickDistance;
-
-        // Velocity relative to the ground under the character.
-        field_260 = {field_250.x - field_150.x, field_250.y - field_150.y, field_250.z - field_150.z, 0.0f};
-        if (mode == kPhysMode_Ground && !grounded) {
-            SetMovementMode(kPhysMode_Air);
-        } else if (mode == kPhysMode_Air && grounded) {
-            // Land only while not moving away from the ground.
-            const float away = field_260.x * groundNormal.x + field_260.y * groundNormal.y
-                               + field_260.z * groundNormal.z;
-            if (away <= 0.0f) {
-                SetMovementMode(kPhysMode_Ground);
-                // Drop the part of the velocities going into the ground.
-                const auto flatten = [this](ape::Vec3& v) {
-                    const float d = v.x * groundNormal.x + v.y * groundNormal.y + v.z * groundNormal.z;
-                    v = {v.x - groundNormal.x * d, v.y - groundNormal.y * d, v.z - groundNormal.z * d, 0.0f};
-                };
-                flatten(velocity);
-                flatten(field_250);
-                flatten(field_260);
-            }
-        }
-    } else {
-        field_260 = field_250;
+    if (MovementMode() != kPhysMode_Climb && MovementMode() != kPhysMode_WallClimb) {
+        const bool supported = CheckSupport(dt);
+        const bool groundBelow = !g_physicsRaycastEnable || ProbeGround(dt);
+        if (supported && (!groundBelow || heightAboveGround > g_physicsWalkRayRange))
+            SlideOffEdge();
     }
-    field_280 = 0;
+
+    frameXAxis = frame.xAxis;
+    supportOffset = frame.yAxis;
+    frameZAxis = frame.zAxis;
+    frameTranslation = position;
+    frameRotation = rotation;
+    speed = std::sqrt(V3Dot(field_250, field_250));
+    // Velocity relative to the ground under the character.
+    field_260 = supportContact ? V3Sub(field_250, field_150) : ape::Vec3{0.0f, 0.0f, 0.0f, 0.0f};
+    flags &= ~kFlag_Sliding;
+
+    if (supportContact) {
+        // Land, but not in the frame a fall started nor right after a jump.
+        if (MovementMode() == kPhysMode_Air && !(input.flags & 0x20000000u) &&
+            (!(input.flags & 0x40000000u) || verticalSpeed >= g_physicsJumpTimeMin) && !groundBit29) {
+            SetMovementMode(kPhysMode_Ground);
+            // Drop the part of the velocities going into the ground.
+            const ape::Vec3 normal = hasGround ? groundNormal : kWorldUp;
+            for (ape::Vec3* v : {&velocity, &field_250, &field_260})
+                *v = V3Sub(*v, V3Scale(normal, V3Dot(*v, normal)));
+            input.flags &= ~0x04000000u;
+        }
+        if (groundBit29)
+            flags |= kFlag_Sliding;
+    } else if ((MovementMode() == kPhysMode_Ground || MovementMode() == kPhysMode_PlayDead) &&
+               !(input.flags & 0x10000000u)) {
+        SetMovementMode(kPhysMode_Air);
+    }
+    ResetFrameInput();
 }
 
 // @func 0x00269860 PhysicsComponent::Update
@@ -689,7 +789,7 @@ void PhysicsComponent::Update(float dt)
         const ape::Vec3 gravityAlong = {up.x * normalGravity, up.y * normalGravity, up.z * normalGravity, 0.0f};
         float limit;
         float gravityEffect;
-        if (flags & 0x04000000u) {
+        if (flags & kFlag_Sliding) {
             // Sliding: dynamic friction, full gravity.
             limit = input.groundFrictionDyn * dt;
             gravityEffect = 1.0f;
@@ -926,7 +1026,7 @@ void PhysicsComponent::ResetState()
     field_250 = zero;
     field_260 = zero;
     field_270 = zero;
-    field_280 = 0;
+    speed = 0.0f;
     field_2A0 = zero;
     flags &= ~0x00800000u;
     velocity = zero;

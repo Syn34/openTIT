@@ -560,23 +560,6 @@ public:
     Matrix4 m_transform;   // +0x10
 };
 
-// hkMemoryMeshMaterial: the four lighting colours.
-class MemoryMeshMaterial {
-public:
-    void getColors(Vector4& diffuse, Vector4& ambient, Vector4& specular, Vector4& emissive) const;
-    void setColors(const Vector4& diffuse, const Vector4& ambient, const Vector4& specular,
-                   const Vector4& emissive);
-    // Memory materials take any vertex format and buffer as they are: the format is
-    // copied (returns 0, HK_SUCCESS) and the buffer shared (one more reference).
-    int createCompatibleVertexFormat(const struct VertexFormat& format, struct VertexFormat& formatOut) const;
-    ReferencedObject* createCompatibleVertexBuffer(ReferencedObject* buffer) const;
-
-    Vector4 m_diffuseColor;    // +0x20
-    Vector4 m_ambientColor;    // +0x30
-    Vector4 m_specularColor;   // +0x40
-    Vector4 m_emissiveColor;   // +0x50
-};
-
 // hkStorageSkinnedMeshShape: a skinned mesh as bone sections (a mesh and the range of bones
 // it is skinned to) and parts (a run of triangles that follows one bone).
 // NOTE: member names from hkSkinnedMeshShape's debug print (0x00A0D980).

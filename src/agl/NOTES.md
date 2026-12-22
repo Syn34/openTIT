@@ -426,3 +426,20 @@ The full link was failing because of files outside `src/agl`: missing
 * `CloseParticleGeometry` 0x00510554 (free-space low watermarks `minFreeVertexBytes` /
   `minFreeIndexBytes`, old field_DC/field_E0); its caller 0x005105E0 is not ported.
 * `ThermalObjectTechnique::BeginMaterial` 0x0054CE80 / `Draw` 0x0054D23C.
+
+## GL backend: units, lights, buffers
+
+* `gl/GlShaders.cpp` builds the material shaders from a table (`kMaterialFamilies`): which unit
+  holds the normal, specular and environment map, and in which constants the technique code puts
+  the item alpha, the eye and the environment basis. Lights come from vertex constants 0x10.. or,
+  for the "PP_Lit" programs, fragment constants 0x10..; the number of local lights is the digit in
+  the program's name. The formulas are the port's own (every guess has a NOTE there).
+* Every texture unit carries its coordinate scale, an sRGB flag and a "has an image" flag.
+  The game itself always passes 0 as the sRGB mask, so the decode is there but unused.
+* Cube maps are uploaded and used where an environment map is expected; no class was seen
+  binding one.
+* A program that reads the depth image it is tested against gets a copy (`SnapshotDepth`).
+* `gl/GlGeometry.*`: a vertex or index range moves into a buffer of its own once it is drawn
+  with the same contents in a second frame; ranges that keep changing stay in the stream buffer.
+* Still left out: mirrors, height fog, warps, projected textures, shadow maps, thermal vision,
+  motion trails, god rays, bloom noise, fur fins, `SHO_*`/`SAC_*`; waves and refraction of water.
