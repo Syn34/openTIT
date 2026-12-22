@@ -397,10 +397,6 @@ void RequestGameTransition(uint32_t target)
         menu->PlayTransition();
 }
 
-namespace {
-float g_timeScale = 1.0f;    // 0x00F65B4C
-} // namespace
-
 void SetScreenFade(float distance, float ramp, float minValue, bool enable)
 {
     SetDarkScreen(distance, ramp, minValue, enable);
@@ -491,7 +487,7 @@ void StartCameraMover(uint32_t command, uint32_t arg1, uint32_t arg2, float valu
     if (levels::ai::AIManager* manager = levels::ai::GetAIManager())
         manager->BroadcastScriptCommand(command, arg1, arg2, value);
 }
-void SetGameTimeScale(float scale) { g_timeScale = scale; }
+void SetGameTimeScale(float scale) { audio::g_volumeSettings.musicFade = scale; }   // 0x00F65B4C, a volume scale
 
 bool PadPressed(int padIndex, uint32_t mask)
 {

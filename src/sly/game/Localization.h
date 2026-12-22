@@ -74,7 +74,5 @@ struct LocalizationState {
 void SetLanguage(LocalizationState& state, int32_t language);
 // Loads the GUI string table for the current language.
 ape::StringTable* LoadLanguageStrings();
-// Debug override that keeps the requested language (0x010B8A64).
-void SetForceLanguage(bool force);
 
 } // namespace sly

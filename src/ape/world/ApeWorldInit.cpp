@@ -1,6 +1,7 @@
 // openTIT - Start-up of the world object module: object pools, name maps and
 // the level chunk handlers of every definition and instance type.
 #include "ape/world/ApeWorldInit.h"
+#include "ape/world/ApeWorldHooks.h"
 #include "ape/world/ApeProjectors.h"
 #include "ape/world/ApeVisTable.h"
 #include "ape/world/ApeSceneSetup.h"
@@ -338,6 +339,15 @@ void InitLightInstances()
     SizeInstancePool<ApeLightInstance>(g_engineConfig.lightInstanceCapacity, 0x80);
     RegisterChunkHandler(MakeId('L', 'I', 'N', 'S'), &LoadLightInstanceChunk, 0, nullptr, 0);
     RegisterChunkHandler(MakeId('L', 'I', 'N', 'H'), &LoadRenderInstanceRecordChunk, 0, nullptr, 0);
+    // Light relinking distances of levels that give none.
+    if (g_engineConfig.lightNoRescanDist == 0.0f)
+        g_engineConfig.lightNoRescanDist = 40.0f;
+    if (g_engineConfig.lightNoUpdateDist == 0.0f)
+        g_engineConfig.lightNoUpdateDist = 75.0f;
+    g_lightNoRescanDist = g_engineConfig.lightNoRescanDist;
+    g_lightNoUpdateDist = g_engineConfig.lightNoUpdateDist;
+    g_lightNoRescanDistSq = g_lightNoRescanDist * g_lightNoRescanDist;
+    g_lightNoUpdateDistSq = g_lightNoUpdateDist * g_lightNoUpdateDist;
 }
 
 // @func 0x00587574 InitEmitterInstances

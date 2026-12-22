@@ -24,7 +24,7 @@ namespace ape::world {
 
 ApeWorldRenderHooks g_worldRenderHooks;
 Vec3 g_lodCameraPosition = {0.0f, 0.0f, 0.0f, 0.0f};
-float g_defaultMinNearFadeAlpha = 0.0f;
+float g_defaultMinNearFadeAlpha = 0.25f;   // set by main (EngineConfig +0x38)
 float g_defaultLightFadeDist = 0.0f;
 float g_lightNoRescanDist = 0.0f;
 float g_lightNoUpdateDist = 0.0f;

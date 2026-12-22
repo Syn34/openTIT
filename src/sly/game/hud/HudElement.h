@@ -81,8 +81,8 @@ public:
     void* yesUser = nullptr;          // +0x198
     void* noUser = nullptr;           // +0x19C
     entity::Entity* player = nullptr; // +0x1A0 the player the prompt is for
-    bool field_1A4 = true;        // +0x1A4 NOTE: prompt options, meaning unknown
-    bool field_1A5 = true;        // +0x1A5
+    bool takesYes = true;         // +0x1A4 Cross answers the prompt
+    bool takesNo = true;          // +0x1A5 Circle does
 };
 
 // The plain element the element factory (0x0035AC7C, 0x003677C4) builds

@@ -4807,7 +4807,7 @@ bool TargetableCLinked::PostUpdate(float dt)
                 } else {
                     progress.notifyBits |= kNotify_TreasureSeen;
                     g_game->ShowPrompt(linked, "$HIDEOUT_MESSAGE_TREASURE01", "$BUTTON_X $STR_CONTINUE", nullptr,
-                                       nullptr, nullptr, nullptr, false, false);
+                                       nullptr, nullptr, nullptr, true, false);
                     kill = false;
                 }
             }

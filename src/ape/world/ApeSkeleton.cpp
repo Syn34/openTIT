@@ -21,7 +21,7 @@
 namespace ape::world {
 
 ApeSkeletonQueue g_skeletonQueue;
-uint8_t g_skeletonBoundsInterval = 0;
+uint8_t g_skeletonBoundsInterval = 4;   // set by main (EngineConfig +0x9A)
 
 namespace {
 

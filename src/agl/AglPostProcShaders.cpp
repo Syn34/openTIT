@@ -8,6 +8,7 @@
 #include "agl/AglShaderClass.h"
 #include "agl/AglState.h"
 #include "agl/AglRenderTarget.h"
+#include "ape/core/ApeString.h"
 #include "ape/math/ApeMatrixOps.h"
 
 #include <algorithm>
@@ -372,8 +373,8 @@ void LoadThermalVisionShaders()
     g_shaders.thermalVisionVP = LoadVertexProgram("PostProc_ThermalVision");
     g_shaders.thermalVisionFP[0] = LoadFragmentProgram("PostProc_ThermalVision", kThermalVisionParams);
     g_shaders.thermalVisionFP[1] = LoadFragmentProgram("PostProc_ThermalVision_MN", kThermalVisionParams);
-    // NOTE: the console also registers the thermal vision shader class
-    // (static object 0x011640F0) here; its class code is outside Agl.
+    if (!FindShaderClass(ape::HashNameNoCase("PostProc_ThermalObject")))
+        RegisterShaderClass(&g_thermalObjectClass);
     EnsureFragmentRegisters(g_shaders.thermalVisionFP[0], 32);
     EnsureFragmentRegisters(g_shaders.thermalVisionFP[1], 32);
 }

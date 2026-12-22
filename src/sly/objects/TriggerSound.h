@@ -106,12 +106,12 @@ private:
     // Volume shape of the sound, filled by SetUpShape.
     float m_innerRadius = 0.0f;           // 0x1E8 sphere: full volume inside
     float m_outerRadius = 0.0f;           // 0x1EC sphere: silent beyond
-    ape::Vec3 m_innerMin{};               // 0x1F0 box: full volume inside (local space)
-    ape::Vec3 m_innerMax{};               // 0x200
+    ape::Vec3 m_innerMin{3.4028235e38f, 3.4028235e38f, 3.4028235e38f, 0.0f};               // 0x1F0 box: full volume inside (local space)
+    ape::Vec3 m_innerMax{-3.4028235e38f, -3.4028235e38f, -3.4028235e38f, 0.0f};               // 0x200
     ape::Vec3 m_falloffMax{};             // 0x230 box: falloff distance past m_innerMax (positive)
     ape::Vec3 m_falloffMin{};             // 0x240 box: falloff distance past m_innerMin (negative)
-    ape::Vec3 m_falloffBoxMin{};          // 0x210 box: inner box grown by the falloff
-    ape::Vec3 m_falloffBoxMax{};          // 0x220
+    ape::Vec3 m_falloffBoxMin{3.4028235e38f, 3.4028235e38f, 3.4028235e38f, 0.0f};          // 0x210 box: inner box grown by the falloff
+    ape::Vec3 m_falloffBoxMax{-3.4028235e38f, -3.4028235e38f, -3.4028235e38f, 0.0f};          // 0x220
     // 0x250 where a box phantom is put by RebuildVolume (SetUpShape).
     ape::Vec3 m_boxPosition{};
     float m_falloff = 0.0f;               // 0x260 0 inside, 1 at the edge of the falloff
@@ -181,12 +181,12 @@ private:
     // Fade shape, filled by SetUpShape.
     float m_innerRadius = 0.0f;           // 0x1E8 sphere: full weight inside
     float m_outerRadius = 0.0f;           // 0x1EC sphere: zero weight beyond
-    ape::Vec3 m_innerMin{};               // 0x1F0 box: full weight inside (local space)
-    ape::Vec3 m_innerMax{};               // 0x200
+    ape::Vec3 m_innerMin{3.4028235e38f, 3.4028235e38f, 3.4028235e38f, 0.0f};               // 0x1F0 box: full weight inside (local space)
+    ape::Vec3 m_innerMax{-3.4028235e38f, -3.4028235e38f, -3.4028235e38f, 0.0f};               // 0x200
     ape::Vec3 m_falloffMax{};             // 0x230 box: fade distance past m_innerMax (positive)
     ape::Vec3 m_falloffMin{};             // 0x240 box: fade distance past m_innerMin (negative)
-    ape::Vec3 m_falloffBoxMin{};          // 0x210 box: inner box grown by the fade distance
-    ape::Vec3 m_falloffBoxMax{};          // 0x220
+    ape::Vec3 m_falloffBoxMin{3.4028235e38f, 3.4028235e38f, 3.4028235e38f, 0.0f};          // 0x210 box: inner box grown by the fade distance
+    ape::Vec3 m_falloffBoxMax{-3.4028235e38f, -3.4028235e38f, -3.4028235e38f, 0.0f};          // 0x220
     // 0x250 where a box phantom is put by RebuildVolume (SetUpShape).
     ape::Vec3 m_boxPosition{};
     bool m_fades = false;                 // 0x264: the zone fades in over a distance

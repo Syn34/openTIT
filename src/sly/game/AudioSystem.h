@@ -455,8 +455,8 @@ int OutputChannelCount();
 // rate per second; 0x010AF09C / 0x010AF0A8 / 0x010AF0B4). FadeBusVolume
 // moves one of them. NOTE: its index check allows a fourth entry.
 struct MusicRegister {
-    float current = 1.0f;
-    float target = 1.0f;
+    float current = 0.0f;
+    float target = 0.0f;
     float rate = 0.0f;
 };
 MusicRegister* MusicRegisters();

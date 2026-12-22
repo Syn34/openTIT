@@ -127,8 +127,8 @@ void FillPrompt(hud::HudObject* prompt, entity::Entity* player, const char* text
     element->yesUser = yesUser;
     element->noUser = noUser;
     element->player = player;
-    element->field_1A4 = optionA;
-    element->field_1A5 = optionB;
+    element->takesYes = optionA;
+    element->takesNo = optionB;
 }
 
 // The prompt element can take a new prompt: it exists, is not busy with

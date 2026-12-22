@@ -1,6 +1,8 @@
 // openTIT - Per-frame services (end-of-frame flips and callbacks).
 #include "sly/frame/FrameServices.h"
 
+#include "ape/world/ApeRenderPasses.h"
+
 #include "ape/sys/ApeCallBuffer.h"
 
 #include <vector>
@@ -29,8 +31,6 @@ std::vector<PendingCallback> g_endOfFrameCallbacks;   // 0x010BB854 (count at 0x
 FrameBufferPair* g_gameFrameBuffers = nullptr;        // 0x00F65C90
 FrameBufferPair* g_debugFrameBuffers = nullptr;       // 0x010AA614
 bool g_debugSwapRequested = false;                    // bit 4 of 0x010AA1B0
-uint32_t g_frameCounters[2] = {};                     // 0x01195090
-uint32_t g_frameCounterIndex = 0;                     // 0x01195098
 DebugDrawBlend g_debugDrawBlend;                      // 0x010AA208
 
 } // namespace
@@ -55,20 +55,20 @@ FrameBufferPair* GetGameFrameBuffers() { return g_gameFrameBuffers; }
 void SetGameFrameBuffers(FrameBufferPair* pair) { g_gameFrameBuffers = pair; }
 
 // @func 0x005AC60C FlipFrameCounters
+// The view counts of the render passes: the finished bank goes to drawing.
 void FlipFrameCounters()
 {
-    g_frameCounterIndex ^= 1;
-    g_frameCounters[g_frameCounterIndex] = 0;
+    ape::world::ApeRenderPassTable& table = ape::world::GetRenderPassTable();
+    table.bank ^= 1;
+    table.viewCounts[table.bank] = 0;
 }
 
 // @func 0x005AC634 ResetFrameCounters
 void ResetFrameCounters()
 {
-    g_frameCounters[0] = 0;
-    g_frameCounters[1] = 0;
+    ape::world::ApeRenderPassTable& table = ape::world::GetRenderPassTable();
+    table.viewCounts[0] = table.viewCounts[1] = 0;
 }
-
-uint32_t& CurrentFrameCounter() { return g_frameCounters[g_frameCounterIndex]; }
 
 void RequestDebugBufferSwap() { g_debugSwapRequested = true; }
 void CancelDebugBufferSwap() { g_debugSwapRequested = false; }

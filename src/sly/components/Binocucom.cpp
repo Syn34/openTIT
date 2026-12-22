@@ -590,9 +590,9 @@ void BinocucomComponent::Open(bool open, uint32_t viewType, bool smooth)
     }
     if (subtitle) {
         subtitle->SetVisible(true);
-        // NOTE: the console looks up the style named 0; 0x01164CC4 (its
-        // fallback) is assumed white.
-        ape::xml::Color8 color(0xFF, 0xFF, 0xFF, 0xFF);
+        // NOTE: the console looks up the style named 0; the fallback is
+        // yellow (0x01164CC4).
+        ape::xml::Color8 color(0xFF, 0xFF, 0x00, 0xFF);
         if (hud::HudColorStyle* style = static_cast<hud::HudColorStyle*>(*hud::Hud().defBuffers.Find(0)))
             color = ape::xml::Color8(style->colors[2][0], style->colors[2][1], style->colors[2][2], style->colors[2][3]);
         field_190 = 1.0f;
@@ -2817,8 +2817,8 @@ void BinocucomComponent::UpdateSubtitle(float dt)
     if (subtitlePending) {
         if (subtitle) {
             subtitle->SetVisible(true);
-            // NOTE: fallback colour 0x01164CC4 assumed white (as in Open).
-            ape::xml::Color8 color(0xFF, 0xFF, 0xFF, 0xFF);
+            // The fallback colour is yellow (0x01164CC4).
+            ape::xml::Color8 color(0xFF, 0xFF, 0x00, 0xFF);
             if (hud::HudColorStyle* style = static_cast<hud::HudColorStyle*>(*hud::Hud().defBuffers.Find(subtitleHash)))
                 color = ape::xml::Color8(style->colors[2][0], style->colors[2][1], style->colors[2][2], style->colors[2][3]);
             field_190 = 1.0f;

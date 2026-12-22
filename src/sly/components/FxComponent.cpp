@@ -28,8 +28,8 @@ namespace components {
 namespace {
 
 // Mode switches named in modeMask wait for the component sync list
-// (0x0105BC20). NOTE: its writer is not identified; off until then.
-bool s_deferModeSwitches = false;
+// ("EntityComp.FX.DeferSync", 0x0105BC20).
+constexpr bool s_deferModeSwitches = true;
 constexpr uint32_t kCharacterTypeBit = 3;
 // NOTE: class bit 0 marks entities driven by a player.
 constexpr uint64_t kClass_Player = 0x1;

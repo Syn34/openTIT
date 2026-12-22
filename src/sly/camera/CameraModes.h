@@ -349,12 +349,12 @@ public:
     ape::Matrix34 lastView = { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }, { 0, 0, 0, 0 } };
     float lastStickTime = 0.0f;          // 0x1B0 frame clock total time of the last stick input
     Entity* secondaryTarget = nullptr;   // 0x1B8 (not counted)
-    float dofDistance = 0.0f;            // 0x1BC eased depth-of-field focus distance (Target.DOF.*)
+    float dofDistance = 100.0f;          // 0x1BC eased depth-of-field focus distance (Target.DOF.*)
     ape::Vec3 lastLocator{};             // 0x1D0 anchored locator position of the last focus update
     ape::Vec3 locatorVelocity{};         // 0x1E0 smoothed velocity of lastLocator (look-ahead)
     float angleInterp = 0.0f;            // 0x1F0
     ape::Vec3 wantedDirection{};         // 0x200 TurnToward
-    float turnTime = 0.0f;               // 0x210 TurnToward
+    float turnTime = -1.0f;              // 0x210 TurnToward
     bool field_214 = false;              // 0x214
     int32_t overrideCount = 0;           // 0x218
     CameraSettings* overrides[kMaxOverrides] = {};   // 0x21C

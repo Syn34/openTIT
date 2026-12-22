@@ -1093,7 +1093,7 @@ void HudType10000::UpdateBlips()
     // edge blip at the view's border pointing at them.
     entity::Entity* player = g_game ? g_game->players[0].character : nullptr;
     auto* radar = player ? static_cast<components::RadarComponent*>(entity::EntityTargeting(player)) : nullptr;
-    uint8_t defaultColor[4] = {0xFF, 0x80, 0x00, 0xFF};   // 0x01164CBC (orange)
+    uint8_t defaultColor[4] = {0xFF, 0xA5, 0x00, 0xFF};   // 0x01164CBC (orange)
     if (player) {
         const ape::xml::Color8 c = CharacterColor(player);
         defaultColor[0] = c.r;

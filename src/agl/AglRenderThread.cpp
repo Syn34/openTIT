@@ -21,6 +21,7 @@
 #include "agl/gpu/Device.h"
 
 #include "ape/sys/ApeFrameClock.h"
+#include "ape/world/ApeInstances.h"
 
 #include "ape/core/ApeThread.h"
 
@@ -247,6 +248,10 @@ void EndFrame(int phase)
         g_frames.renderFrame = g_frames.pendingFrame;
         g_frames.bufferIndex ^= 1;
         g_frames.pendingFrame = g_frames.frame;
+        // The world code's view of the same counters.
+        ape::world::g_renderFrameCounter = g_frames.renderFrame;
+        ape::world::g_renderWriteBuffer = g_frames.bufferIndex;
+        ape::world::g_renderReadBuffer = g_frames.renderBufferIndex;
     }
     if (phase == 3) {
         AglRenderTarget::UpdateAll();

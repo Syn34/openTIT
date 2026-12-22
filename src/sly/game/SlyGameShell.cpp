@@ -522,7 +522,7 @@ namespace {
 // The game's trophy set.
 constexpr const char* kTrophyCommId = "NPWR03581";
 // Output channels of the audio device when the game started (0x00F66844).
-int g_startOutputChannels = 0;
+int g_startOutputChannels = 2;
 
 // GUI element and GUI type of the game's own GUI class (the typewriter label).
 constexpr uint32_t kGuiElement_TypewriterLabel = 0xBDDD8ECDu;

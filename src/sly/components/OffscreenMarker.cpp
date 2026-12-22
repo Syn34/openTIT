@@ -190,7 +190,7 @@ void OffscreenMarkerComponent::SetOption(bool on)
 
 namespace {
 
-constexpr uint8_t kWhite[4] = {0xFF, 0xFF, 0xFF, 0xFF};   // console colour 0x01164CA4
+constexpr uint8_t kNoTint[4] = {0, 0, 0, 0};   // console colour 0x01164CA4
 constexpr int kCallbackList_ColorOverride = 6;
 constexpr float kOffScreenMargin = 0.05f;
 
@@ -241,7 +241,7 @@ void OffscreenMarkerComponent::UpdateOnscreenMarker(const ape::Vec3& hudPosition
     const bool hidden = IsHidden(marker);
     const bool offscreen = target->IsOffScreen(kOffScreenMargin);
     if (!offscreen && hidden)
-        marker->ShowText(-1.0f, nullptr, true, false, nullptr, kWhite);
+        marker->ShowText(-1.0f, nullptr, true, false, nullptr, kNoTint);
     else if (offscreen && !hidden)
         marker->Show(false, true, false);
     if (offscreen && IsHidden(marker))
@@ -272,7 +272,7 @@ void OffscreenMarkerComponent::UpdateOffscreenMarker(float facing, const ape::Ve
     }
     if (target->IsOffScreen(kOffScreenMargin) && inRange && !offscreenSuppressed) {
         if (hidden)
-            marker->ShowText(-1.0f, nullptr, true, false, nullptr, kWhite);
+            marker->ShowText(-1.0f, nullptr, true, false, nullptr, kNoTint);
     } else {
         if (!hidden)
             marker->Show(false, true, false);

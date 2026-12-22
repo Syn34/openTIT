@@ -908,8 +908,11 @@ void PhysicsComponent::Update(float dt)
         }
     }
 
-    const ape::Vec3 bodyVelocity = {requestedVelocity.x * scale, requestedVelocity.y * scale,
-                                    requestedVelocity.z * scale, 0.0f};
+    // The body never moves faster than MaxLinearVelocity (falls included).
+    const float requestedSpeed = std::sqrt(V3Dot(requestedVelocity, requestedVelocity));
+    const float capped = requestedSpeed > g_physicsMaxLinearVelocity ? g_physicsMaxLinearVelocity / requestedSpeed : 1.0f;
+    const ape::Vec3 bodyVelocity = {requestedVelocity.x * scale * capped, requestedVelocity.y * scale * capped,
+                                    requestedVelocity.z * scale * capped, 0.0f};
     MoveCharacter(bodyVelocity, dt);
     // The body turns with the character; the rotation itself is applied
     // here, the capsule being symmetric about its axis.

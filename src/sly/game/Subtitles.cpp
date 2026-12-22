@@ -30,8 +30,8 @@ struct SubtitleState {
 };
 SubtitleState g_subtitle;
 
-// Default subtitle colour (0x01164CC4). NOTE: value assumed (opaque white).
-const ape::xml::Color8 kDefaultColor{0xFF, 0xFF, 0xFF, 0xFF};
+// Default subtitle colour (0x01164CC4, yellow).
+const ape::xml::Color8 kDefaultColor{0xFF, 0xFF, 0x00, 0xFF};
 
 void ReleaseSound(SubtitleState& state)
 {

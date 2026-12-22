@@ -117,9 +117,10 @@ constexpr uint32_t kBoneRegister = 0x40;
 // Bones a mesh can use (the console's stack buffer holds 64).
 constexpr uint32_t kMaxMeshBones = 64;
 
-// Set when meshes with GPU side buffers draw through their platform path
-// (0x00F674FC). NOTE: the console sets it outside this module.
-bool g_usePlatformMeshPath = false;
+// Meshes with "MEDG" segments go through the SPU culling jobs (0x00F674FC, on by default on the
+// console, where it saves the GPU work). Off here: the plain path draws the same triangles with
+// all their attributes.
+constexpr bool g_usePlatformMeshPath = false;
 
 // @func 0x005382C0 AglSubMesh::DrawPlatform
 // Meshes whose parts carry "MEDG" segment data (platformData). The console

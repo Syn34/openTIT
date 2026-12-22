@@ -207,6 +207,7 @@ WestBossDefDesc::WestBossDefDesc(const EntityDefDesc& loader)
     damageFlags = 0x8200;
     for (int i = 0; i < 5; ++i)
         stageHealth[i] = float(((damageFlags >> 4) & 0xF) - i);
+    bodyOffset = halfExtents = ape::world::kWorldUnitScale;
 }
 
 // @func 0x00743BEC WestBossDefDesc::~WestBossDefDesc

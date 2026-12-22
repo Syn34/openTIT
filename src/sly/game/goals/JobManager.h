@@ -833,9 +833,6 @@ MovieEntry* FindMovieEntry(uint32_t key);
 // current episode runs a job) the episode's +0x32C; with no level, the
 // profile's running job value or the default (0x002E29B0).
 uint32_t RunningLevelJobValue();
-// 0x010683D4: job value used when nothing else names one. NOTE: written
-// outside this module.
-extern uint32_t g_defaultJobValue;
 // Index of each entity named by the element 0x9A5AAD6E (load order).
 ape::ApeTSortedMap<uint8_t*>& EpisodeEntityIndices(); // 0x010681CC
 // Unlockables (array 0x010681FC, count 0x01068204; key at record +0x60).

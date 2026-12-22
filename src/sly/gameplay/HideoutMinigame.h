@@ -323,7 +323,7 @@ public:
     uint32_t field_84 = 0;
     uint32_t field_88 = 0;
     ViewTarget characterView;                     // +0x90 (+0xB0 is the blend time, 0.25)
-    float characterBlend = 0.25f;                 // +0xB0
+    float characterBlend = 0.0f;                  // +0xB0
     ape::world::ApeObj* upgradeMarker = nullptr;  // +0xB4 copy of geometry 0x98A083BF (a new upgrade waits)
     // +0xB8: the prompt shown in the hint element 0x8D2C4D64 when the
     // character select was entered (2 ThiefNet, 3 replay, 4 time travel,
@@ -388,7 +388,7 @@ public:
     entity::Entity* treasures[Mechanic::kTreasureGroups][Mechanic::kTreasuresPerGroup] = {};
     bool selectLatched = false;                   // +0x488 X was pressed while the camera moved
     ViewTarget treasureView;                      // +0x490 the hidden view object over the treasure
-    float treasureViewBlend = 0.25f;              // +0x4B0
+    float treasureViewBlend = 0.0f;               // +0x4B0
     uint32_t field_4B4[2] = {};
     // +0x4BC: the copy of the selected treasure held in front of the camera
     // (under the HUD 3D view), and +0x4C0 its state: 0 none, 1 flying in,
@@ -397,7 +397,7 @@ public:
     int32_t heldState = 0;
     ape::Matrix34 field_4D0{};                    // +0x4D0 where the copy started (over the shelf)
     ape::Vec3 heldFrom{};                         // +0x510 position the current flight starts from
-    float heldScale = 1.0f;                       // +0x520 the copy's scale over the shelf
+    float heldScale = 0.0f;                       // +0x520 the copy's scale over the shelf
     ape::Vec4 heldFromRotation{0.0f, 0.0f, 0.0f, 1.0f};   // +0x530
     float heldTime = 0.0f;                        // +0x540 time into the flight
     float heldCurrentScale = 1.0f;                // +0x544

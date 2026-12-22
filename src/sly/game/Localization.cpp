@@ -6,6 +6,7 @@
 #include "ape/sys/ApePlatform.h"
 #include "ape/xml/ApeStringTable.h"
 #include "sly/game/AudioSystem.h"
+#include "sly/tuning/GameTuning.h"
 
 namespace sly {
 
@@ -53,7 +54,6 @@ const int32_t kSupportedLanguages[] = {
 constexpr int kSupportedCount = (int)(sizeof(kSupportedLanguages) / sizeof(kSupportedLanguages[0]));
 
 int32_t g_currentLanguage = kLang_English;   // 0x010C5A48
-bool g_forceLanguage = false;                // 0x010B8A64
 
 ape::StringTable* CreateStringTable(int32_t language)
 {
@@ -131,15 +131,10 @@ void ApplySystemLanguage(int32_t language)
     ape::OnGameLanguageChanged(language);
 }
 
-void SetForceLanguage(bool force)
-{
-    g_forceLanguage = force;
-}
-
 // @func 0x0046E89C SetLanguage
 void SetLanguage(LocalizationState& state, int32_t language)
 {
-    if (!g_forceLanguage)
+    if (!g_gameLanguageSelectEnabled.Get())
         language = GetSystemLanguage();
     if (!IsLanguageSupported(language)) {
         const int32_t system = GetSystemLanguage();

@@ -56,7 +56,7 @@ void GameWorldShowPlayerMessage(uint32_t player, const char* message, const char
 {
     if (g_game)
         g_game->ShowPrompt(g_game->PlayerCharacter(int(player)), message, buttons, nullptr, nullptr, nullptr,
-                           nullptr, false, false);
+                           nullptr, true, false);
 }
 int g_debugOpenSafes = 0;
 void GameWorldRestartState()
@@ -1362,7 +1362,7 @@ void JobManager::UpdateGoalHud()
 {
     constexpr uint32_t kGoalTicker = 0x937B5F0Au;          // console global 0x00F64CCC. NOTE: name unknown
     constexpr uint32_t kSave_Announce = 0x08000000u;       // goal save word bit 27
-    static const uint8_t kWhite[4] = {0xFF, 0xFF, 0xFF, 0xFF};   // console colour 0x01164CA4
+    static const uint8_t kNoTint[4] = {0, 0, 0, 0};   // console colour 0x01164CA4
 
     ape::ApeGuiObject* gui = ape::FindGuiObject("InGame.HUD", nullptr);
     if (!gui)
@@ -1384,7 +1384,7 @@ void JobManager::UpdateGoalHud()
                     const char* text = goal->GetDescription();
                     if (text && text[0])
                         ticker->ShowText(g_goalTickerDisplayTime, ape::TempFormat("%s", text), true, false, nullptr,
-                                         kWhite);
+                                         kNoTint);
                 }
             }
             if (goal->showDescription) {
@@ -1410,7 +1410,7 @@ constexpr uint32_t kSave_Announce = 0x08000000u;        // goal save word bit 27
 constexpr uint32_t kGoalFlag_AutoStart = 0x08u;          // NOTE: name assumed
 constexpr uint32_t kJobFlag_ShowCounters = 1u << 27;    // see SetGoalCountersSuppressed. NOTE: polarity unclear
 constexpr uint32_t kJobFlag_GoalStarted = 1u << 28;
-const uint8_t kCounterWhite[4] = {0xFF, 0xFF, 0xFF, 0xFF};   // console colour 0x01164CA4
+const uint8_t kCounterNoTint[4] = {0, 0, 0, 0};   // console colour 0x01164CA4
 
 uint32_t ReadSaveWord(const uint32_t* slot) { return *slot; }
 
@@ -1439,7 +1439,7 @@ void ShowGoalCounter(Goal* goal)
     if (counter->stateFlags & hud::HudObject::kState_Shown)
         hud::SetFieldText(counter, text, 0);
     else
-        counter->ShowText(-1.0f, text, true, false, nullptr, kCounterWhite);
+        counter->ShowText(-1.0f, text, true, false, nullptr, kCounterNoTint);
     if (second)
         counter->SetFieldText(second, 1);
 }

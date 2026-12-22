@@ -703,7 +703,7 @@ bool UpdatePlay(SlyGame& game, float dt, bool& endFrame)
         }
         if ((game.progress.notifyBits & 2) && game.levelParams && (game.levelParams->flags & 0x08000000u)) {
             g_game->ShowPrompt(nullptr, "$HUD_PROMPT_GADGET_GRID_PS3", "$BUTTON_X $STR_CONTINUE", nullptr, nullptr,
-                               nullptr, nullptr, false, false);
+                               nullptr, nullptr, true, true);
             game.progress.notifyBits &= ~2u;
         }
         game.field_1285A4 = 0;
@@ -1065,7 +1065,7 @@ void UpdateTravel(SlyGame& game)
                 g_game->ShowPrompt(g_game->players[0].character, "$HUD_PROMPT_HIDEOUT",
                                    "$BUTTON_X $STR_YES $BUTTON_CIRCLE $STR_NO",
                                    [](void*) { SlyGame::AcceptTravel(); }, nullptr,
-                                   [](void*) { SlyGame::DeclineTravel(); }, nullptr, false, false);
+                                   [](void*) { SlyGame::DeclineTravel(); }, nullptr, true, true);
             }
             break;
         }

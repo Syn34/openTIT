@@ -90,7 +90,7 @@ constexpr uint32_t kAward_CrackShot = 0x924F24D5u;        // NOTE: award name no
 constexpr uint32_t kHit_SuperShot = 0x92686A97u;          // reaction of the super shot hit. NOTE: name unknown
 constexpr int kHitCategory_Projectile = 4;
 
-constexpr uint8_t kWhite[4] = {0xFF, 0xFF, 0xFF, 0xFF};   // console colour 0x01164CA4
+constexpr uint8_t kNoTint[4] = {0, 0, 0, 0};   // console colour 0x01164CA4
 
 Vec3 Add(const Vec3& a, const Vec3& b) { return {a.x + b.x, a.y + b.y, a.z + b.z, 0.0f}; }
 Vec3 Sub(const Vec3& a, const Vec3& b) { return {a.x - b.x, a.y - b.y, a.z - b.z, 0.0f}; }
@@ -1262,7 +1262,7 @@ void ShootingComponent::UpdateReticle(float dt)
     }
     auto* script = static_cast<ape::ApeAnimScriptInstance*>(reticle->animScript);
     if (!reticleShown) {
-        reticle->ShowText(-1.0f, nullptr, true, false, nullptr, kWhite);
+        reticle->ShowText(-1.0f, nullptr, true, false, nullptr, kNoTint);
         if (script)
             script->SetStateAndUpdate(hasTarget ? kState_ReticleOnTarget : kState_ReticleFree);
         // The reticle sits at the centre of the 3D HUD view.
@@ -1293,7 +1293,7 @@ void ShootingComponent::ShowMarkerCounter(bool show)
     if (!markerCounter)
         return;
     if (show)
-        markerCounter->ShowText(-1.0f, nullptr, true, false, nullptr, kWhite);
+        markerCounter->ShowText(-1.0f, nullptr, true, false, nullptr, kNoTint);
     else
         markerCounter->Show(true, true, false);
 }
@@ -1307,7 +1307,7 @@ void ShootingComponent::ShowLockHud(bool show)
         lockHud->Show(true, true, false);
         return;
     }
-    lockHud->ShowText(-1.0f, nullptr, true, false, nullptr, kWhite);
+    lockHud->ShowText(-1.0f, nullptr, true, false, nullptr, kNoTint);
     lockHudIndex = -1;
     if (!(lockHud->stateFlags & hud::HudObject::kState_Shown))
         return;

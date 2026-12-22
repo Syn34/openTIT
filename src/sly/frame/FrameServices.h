@@ -33,7 +33,6 @@ void SetGameFrameBuffers(FrameBufferPair* pair);
 void FlipFrameCounters();
 // Zeroes both counters (world shutdown).
 void ResetFrameCounters();
-uint32_t& CurrentFrameCounter();
 
 // Debug-draw style buffers (pointer at 0x010AA614) that are only swapped on
 // frames where something requested it. NOTE: the only user is the wave

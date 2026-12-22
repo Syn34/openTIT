@@ -43,7 +43,7 @@ public:
     ape::Vec3 targetVelocity{};
     float timeLeft = 0.0f;
     bool useTargetVelocity = false;
-    float damping = 0.0f;
+    float damping = 1.1f;         // "Camera.Ease.Damping"
 };
 
 // Orientation spring; velocity is an angular velocity (axis * radians/s).
@@ -61,7 +61,7 @@ public:
     ape::Vec3 targetAngularVelocity{};
     float timeLeft = 0.0f;
     bool useTargetVelocity = false;
-    float damping = 0.0f;
+    float damping = 1.1f;         // "Camera.Ease.Damping"
 };
 
 // Scalar spring that tracks a moving target and derives the target's
@@ -80,7 +80,7 @@ public:
     float targetVelocity = 0.0f;  // +0x10
     float timeLeft = 0.0f;        // +0x14
     bool useTargetVelocity = false;   // +0x18
-    float damping = 0.0f;         // +0x1C
+    float damping = 1.1f;         // +0x1C "Camera.Ease.Damping"
 };
 
 // Angular velocity that turns `from` into `to` within `time` seconds

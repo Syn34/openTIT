@@ -66,8 +66,8 @@ struct WorldUpdateMasks {
     // 0x01194570: emitter definitions update when bit (definition +0x78,
     // 1 for dynamic instances) is set (0x005902B8); the shell's 2 keeps
     // only the dynamic ones running under the menus.
-    uint8_t emitterClasses = 0;
-    uint8_t render = 0;          // 0x010DDA70
+    uint8_t emitterClasses = 0xFF;
+    uint8_t render = 0xFF;       // 0x010DDA70
 };
 const WorldUpdateMasks& GetUpdateMasks();
 // Frame time of the last world update (0x01194560; also copied to the

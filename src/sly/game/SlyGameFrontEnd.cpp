@@ -51,16 +51,16 @@ namespace {
 
 // Pause and start buttons of the app players (AppPlayer::inputFlags).
 constexpr uint32_t kPad_Start = 0x4000;
-constexpr uint32_t kPad_Cross = 0x40;
-constexpr uint32_t kPad_Circle = 0x80;
+constexpr uint32_t kPad_Circle = 0x40;
+constexpr uint32_t kPad_Cross = 0x80;
 constexpr uint32_t kPad_AnyFace = 0x40F0;
 // Main menu page (the hideout menu's start page). NOTE: page names unknown.
 constexpr uint32_t kPage_Main = 0x0023FDB9u;
 // The front end's prompt element (type 0x20000, 0x00F64D4C).
 constexpr uint32_t kPromptElement = 0xA6910223u;
 // Scripts of the prompt element's answers.
-constexpr uint32_t kPromptState_No = 0x72BAA908u;
-constexpr uint32_t kPromptState_Yes = 0x760D227Au;
+constexpr uint32_t kPromptState_Yes = 0x72BAA908u;
+constexpr uint32_t kPromptState_No = 0x760D227Au;
 // The title's language variable.
 constexpr uint32_t kVar_Language = 0xCE788358u;
 // The front end's director script and the characters it shows (their
@@ -497,7 +497,7 @@ void UpdateNewGame(SlyGame& game)
         g_game->ShowFrontEndPrompt(g_game->players[0].character, "$HUD_PROMPT_BUMPER",
                                    "$BUTTON_X $STR_YES $BUTTON_CIRCLE $STR_NO",
                                    [](void* user) { static_cast<SlyGame*>(user)->AnswerYes(); }, &game,
-                                   [](void* user) { static_cast<SlyGame*>(user)->AnswerNo(); }, &game, false, false);
+                                   [](void* user) { static_cast<SlyGame*>(user)->AnswerNo(); }, &game, true, true);
         break;
     case 6:
         SaveFade(game);
@@ -584,11 +584,11 @@ void UpdateFrontEndPrompt(SlyGame& game, float dt)
         if (HudShowing(prompt)) {
             const AppPlayer& pad = game.players[0].Pad();
             const uint32_t pressed = pad.inputFlags & pad.inputMask;
-            if (pressed & kPad_Circle) {
-                prompt->SetScriptState(kPromptState_No);
-                prompt->AnswerYes();
-            } else if (pressed & kPad_Cross) {
+            if (pressed & kPad_Cross) {
                 prompt->SetScriptState(kPromptState_Yes);
+                prompt->AnswerYes();
+            } else if (pressed & kPad_Circle) {
+                prompt->SetScriptState(kPromptState_No);
                 prompt->AnswerNo();
             }
         }

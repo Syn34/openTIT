@@ -54,7 +54,7 @@ void ReadTagBit(const ape::world::ApeTagData* table, uint32_t key, uint32_t& fla
 
 const ape::Vec3 kAxisX = { 1.0f, 0.0f, 0.0f, 0.0f };   // 0x01164B50
 const ape::Vec3 kAxisZ = { 0.0f, 0.0f, 1.0f, 0.0f };   // 0x01164B70
-const uint8_t kDefaultColor[4] = { 0x80, 0x80, 0x80, 0x80 };   // NOTE: value of 0x01164CA8 assumed
+const uint8_t kDefaultColor[4] = { 0x00, 0x00, 0x00, 0xFF };   // 0x01164CA8 (black)
 
 } // namespace
 

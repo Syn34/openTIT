@@ -642,7 +642,7 @@ public:
     void* phantomB = nullptr;                 // 0x274
     int32_t seatBone = -1;                    // 0x264 bone the user sits at (-1: seatObject)
     ape::world::ApeObj* seatObject = nullptr; // 0x268 object the user sits at
-    int32_t turretMode = 0;                   // 0x2C0 NOTE: modes 4 and 5 ignore projectiles
+    int32_t turretMode = -1;                  // 0x2C0 NOTE: modes 4 and 5 ignore projectiles
     uint32_t savedCollisionFilter = 0;        // 0x2C8 low filter word restored when the user leaves
     hud::HudObject* hudPrompt = nullptr;      // 0x2CC
     hud::HudObject* hudTextA = nullptr;       // 0x2D0

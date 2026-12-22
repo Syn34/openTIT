@@ -539,6 +539,10 @@ int SubMeshChunkHandler(ape::iff::IffReader* reader, void* arg)
     topology->AddMesh(mesh, static_cast<AglMaterial*>(mesh->owner));
     mesh->Release();
     reader->ParseChunks(mesh);
+    if (!mesh->vertices.data || !mesh->vertexDecl)
+        plat::Log(plat::LogLevel::Warning, "%s: part %u of a mesh has no plain vertices (%u in its header%s), it cannot be drawn\n",
+                  reader->file->GetName(), unsigned(topology->meshCount - 1), unsigned(mesh->vertexCount),
+                  mesh->platformData ? ", has packed segments" : "");
     return 1;
 }
 

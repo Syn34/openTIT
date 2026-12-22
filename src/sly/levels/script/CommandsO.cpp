@@ -481,15 +481,19 @@ SetMarkerCommand::SetMarkerCommand(XmlElement* element)
     element->GetHash(kAttrTargetEntity, &m_targetEntity, m_targetEntity);
     element->GetColor(kAttrColorOverride, &m_color, &m_color);
     element->GetVec3(kAttrOffset, &m_offset.x, &m_offset.x);
-    bool unused = false;
-    element->GetBool(kAttrMarkerUnused, &unused, false);
+    bool both = false;
+    element->GetBool(kAttrMarkerUnused, &both, false);
     element->GetBool(kAttrMarker38, &m_flag38, false);
     element->GetBool(kAttrMarker39, &m_flag39, false);
     element->GetBool(kAttrMarker3A, &m_flag3A, false);
     element->GetBool(kAttrMarker3B, &m_flag3B, false);
     element->GetHash(kAttrMarkerDef, &m_markerDef, 0);
-    element->GetBool(kAttrMarker3C, &m_flag3C, false);
-    element->GetBool(kAttrMarker3D, &m_flag3D, false);
+    if (both) {
+        m_flag3C = m_flag3D = true;
+    } else {
+        element->GetBool(kAttrMarker3C, &m_flag3C, false);
+        element->GetBool(kAttrMarker3D, &m_flag3D, false);
+    }
     element->GetBool(kAttrIgnoreWarnings, &m_ignoreWarnings, m_ignoreWarnings);
 }
 

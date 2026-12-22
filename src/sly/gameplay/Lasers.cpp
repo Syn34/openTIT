@@ -1836,6 +1836,9 @@ void LaserFieldBuildVisuals(LaserField& field, const ape::ApeTArray<ape::Vec3>& 
     entity::EntityDef* jointDef =
         (jointName && *jointName) ? entity::FindEntityDef(ape::HashNameNoCase(jointName)) : nullptr;
 
+    const float ownJointY = setting->Value(JointYOffset).f;
+    const float jointY = ownJointY != 0.0f ? ownJointY : float(g_laserFieldDefaultJointYOffset);
+
     const ape::Vec3 first = outline[0];
     for (uint32_t i = 0; i < outline.Count(); ++i) {
         const ape::Vec3 start = outline[i];
@@ -1865,11 +1868,14 @@ void LaserFieldBuildVisuals(LaserField& field, const ape::ApeTArray<ape::Vec3>& 
             field.outlines.PushBack(object);
         }
         if (jointDef) {
+            const auto spawnJoint = [&](const ape::Vec3& at) {
+                field.SpawnJoint(jointDef, {at.x, at.y + jointY, at.z, 0.0f});
+            };
             if (i == 0) {
-                field.SpawnJoint(jointDef, start);
-                field.SpawnJoint(jointDef, end);
+                spawnJoint(start);
+                spawnJoint(end);
             } else if (end.x != first.x || end.y != first.y || end.z != first.z) {
-                field.SpawnJoint(jointDef, end);
+                spawnJoint(end);
             }
         }
     }

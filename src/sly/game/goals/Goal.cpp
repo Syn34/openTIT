@@ -26,9 +26,8 @@ constexpr uint32_t kHintState_Complete = 0x264D6485;
 constexpr uint32_t kMsg_GoalEvent = 0x71445310;
 // Checkpoint name that matches the player character.
 constexpr uint32_t kCheckpoint_Sly = 0x00014120;       // "Sly"
-// NOTE: fade time of the cycling texts. The console reads it from a global
-// (0x0106B2AC) whose initialiser was not found; 0.5 s is an assumption.
-constexpr float kCycleFadeTime = 0.5f;
+// Fade time of the cycling texts ("UI.Binocucom.HelpTextFadeTime").
+constexpr float kCycleFadeTime = 1.0f;
 // First update of a freshly started anim script.
 constexpr float kFirstUpdateStep = 1.0f / 60.0f;
 

@@ -169,11 +169,6 @@ void main()
 #ifdef TINT
     vColor.rgb *= vc[TINT].rgb;
 #endif
-#ifdef SUN
-    // Fur in the sun: its colour, then its direction. Light reaches round the hairs.
-    // NOTE: how much is the port's choice.
-    vColor.rgb *= vc[SUN].rgb * (0.5 + 0.5 * dot(normalize(vNormal), vc[SUN + 1].xyz));
-#endif
 #ifdef FIN_EYE
     // Fins stand on the surface and only show where one looks along it.
     {
@@ -190,7 +185,20 @@ void main()
     if ((uAttributes & 4) != 0) {
         vec3 normal = normalize(vNormal);
 #ifdef VERTEX_LIGHTS
-        vColor.rgb *= Lights(vPosition, normal);
+        vec3 light = Lights(vPosition, normal);
+#ifdef SUN
+        // Fur also gets the scene's sun (colour, direction), which reaches round the hairs, and
+        // the ambient cube, already in the material's tint.
+        // NOTE: how these add up is the port's choice.
+        light += vc[SUN].rgb * (0.5 + 0.5 * dot(normal, vc[SUN + 1].xyz));
+#ifdef AMBIENT_CUBE
+        vec3 world = normalize(vec3(dot(vc[WORLD_ROWS].xyz, normal), dot(vc[WORLD_ROWS + 1].xyz, normal), dot(vc[WORLD_ROWS + 2].xyz, normal)));
+        ivec3 side = ivec3(lessThan(world, vec3(0.0)));
+        light += world.x * world.x * vc[AMBIENT_CUBE + side.x].rgb + world.y * world.y * vc[AMBIENT_CUBE + 2 + side.y].rgb +
+                 world.z * world.z * vc[AMBIENT_CUBE + 4 + side.z].rgb;
+#endif
+#endif
+        vColor.rgb *= light;
 #endif
 #ifdef ENV_VERTEX_BASIS
         vec3 mirrored = reflect(normalize(vPosition - vc[ENV_VERTEX_BASIS + 3].xyz), normal);
@@ -467,11 +475,19 @@ vec4 Material()
         color = vec4(mix(under, color.rgb, clamp(color.a, 0.0, 1.0)), 1.0);
     }
 #endif
+#ifdef FUR_EYE
+    // Constant 1: colour and exponent of the rim light ("gps_vRimParams"); the eye is a vertex
+    // constant. Unlit fur leaves it at zero.
+    if ((uAttributes & 4) != 0) {
+        vec3 view = normalize(vc[FUR_EYE].xyz - vPosition);
+        specular += fc[1].rgb * pow(1.0 - clamp(dot(normal, view), 0.0, 1.0), max(fc[1].w, 0.01));
+    }
+#endif
 #ifdef SHELL
     // Constant 0: place of the shell (0 = skin, 1 = tips), brightness there.
     // NOTE: read from how the values are made; the hairs thin out towards the tips.
     color.rgb *= fc[0].y;
-    color.a *= 1.0 - fc[0].x;
+    color.a *= (1.0 - fc[0].x) * SAMPLE(1, vTexCoord * vc[5].xy).a;
 #endif
     color.rgb += specular;
     return color;
@@ -490,7 +506,7 @@ void main()
     // A ramp of colours by the angle at which the surface is seen (constant 3: the direction of
     // the view in the item's space).
     // NOTE: constant 0 (the material's first three values) is read as a tint when it has one.
-    color = Texture0(vec2(abs(dot(normalize(vNormal), normalize(fc[3].xyz))), 0.5));
+    color = SAMPLE(1, vec2(abs(dot(normalize(vNormal), normalize(fc[3].xyz))), 0.5));
     if (dot(fc[0].rgb, fc[0].rgb) > 0.0)
         color.rgb *= fc[0].rgb;
     color *= vColor;
@@ -499,7 +515,12 @@ void main()
 #elif defined(FS_TEXTURE_COLOR)
     color = Texture0(vTexCoord) * vColor;
 #elif defined(FS_TEXTURE_CONSTANT)
-    color = Texture0(vTexCoord) * fc[0];
+    color = Texture0(vTexCoord);
+#ifdef SHOW_ALPHA
+    // NOTE: read from the name: the alpha channel as a grey picture.
+    color = vec4(color.aaa, 1.0);
+#endif
+    color *= fc[0];
 #elif defined(FS_THRESHOLD)
     color = vec4(max(Texture0(vTexCoord).rgb - fc[0].rgb, 0.0), 1.0);
 #elif defined(FS_BLUR)
@@ -867,6 +888,7 @@ const NamedRecipe kRecipes[] = {
     { "PostProc_Copy", Support::Exact, "#define SCREEN_PASS\n#define FS_TEXTURE\n" },
     { "PostProc_Fill", Support::Exact, "#define SCREEN_PASS\n" },
     { "PostProc_RenderTxr", Support::Exact, "#define SCREEN_PASS\n#define FS_TEXTURE_CONSTANT\n" },
+    { "PostProc_RenderAlphaTxr", Support::Approximate, "#define SCREEN_PASS\n#define FS_TEXTURE_CONSTANT\n#define SHOW_ALPHA\n" },
     { "PostProc_CopyScale", Support::Exact, "#define SCREEN_PASS\n#define UV_SHIFT 0\n#define FS_TEXTURE_CONSTANT\n" },
     { "PostProc_UpSample4x", Support::Exact, "#define SCREEN_PASS\n#define FS_TEXTURE_CONSTANT\n" },
     { "PostProc_BloomApply", Support::Exact, "#define SCREEN_PASS\n#define FS_TEXTURE_CONSTANT\n" },
@@ -928,8 +950,8 @@ const MaterialFamily kMaterialFamilies[] = {
     { "SlyCharacterFakeFur",   2, 4, true,  0, 3, 4, 0, 0,  0, "#define EYE_SLOT 1\n#define RIM_SLOT 3\n" },
     { "SlyCharacterEye",       2, 0, false, 0, 0, 0, 0, 0,  0, "" },
     { "SlyCharacterFurFin",   -1, 0, false, 0, 0, 0, 0, 0,  0, "#define SUN 5\n" },
-    { "SlyCharacterFur_S",     2, 0, false, 0, 0, 0, 0, 0,  0, "#define SUN 6\n#define SHELL 4\n" },
-    { "SlyCharacterFur",       2, 0, false, 0, 0, 0, 0, 0,  0, "#define SUN 6\n" },
+    { "SlyCharacterFur_S",    -1, 0, false, 0, 0, 0, 0, 0,  0, "#define SUN 6\n#define SHELL 4\n#define AMBIENT_CUBE 37\n#define WORLD_ROWS 33\n#define READS_VERTEX_CONSTANTS\n#define FUR_EYE 9\n" },
+    { "SlyCharacterFur",      -1, 0, false, 0, 0, 0, 0, 0,  0, "#define SUN 6\n#define AMBIENT_CUBE 37\n#define WORLD_ROWS 33\n#define READS_VERTEX_CONSTANTS\n#define FUR_EYE 9\n" },
     { "SlyCharacter",          2, 4, true,  0, 2, 3, 1, 7,  0, "#define EYE_SLOT 1\n" },
     { "SlyDecal",             -1, 4, false, 0, 2, 4, 0, 0,  0, "#define EYE_SLOT 1\n#define DECAL_UNIT 1\n" },
     { "SlyEnvMap",             1, 4, false, 0, 2, 3, 1, 7,  2, "#define EYE_SLOT 5\n#define ENV_MASK_SLOT 1\n" },
@@ -938,8 +960,9 @@ const MaterialFamily kMaterialFamilies[] = {
     { "SHO_TextureWarp",       8, 0, false, 0, 0, 0, 0, 0,  0, "#define WARP_ROW(i) fc[2 + (i)]\n" },
     { "TextureWarp",           8, 0, false, 0, 0, 0, 0, 0,  0, "#define WARP_ROW(i) fc[2 + (i)]\n" },
     { "SHO_",                  2, 4, false, 0, 0, 0, 0, 0,  0, "" },
-    { "SAC_",                 -1, 4, true,  0, 0, 0, 0, 0,  0, "" },
-    { "SelfLight",            -1, 0, false, 0, 0, 0, 0, 0,  0, "" },
+    { "SAC_EnvMap",            1, 4, true,  0, 0, 0, 0, 0,  0, "" },
+    { "SAC_",                  2, 4, true,  0, 0, 0, 0, 0,  0, "" },
+    { "SelfLight",             2, 0, false, 0, 0, 0, 0, 0,  0, "" },
     { "SlyPanorama",           2, 4, false, 0, 1, 2, 0, 0,  0, "#define EYE_SLOT 1\n" },
     { "SlyProp",               2, 4, false, 7, 1, 2, 0, 0,  0, "#define EYE_SLOT 1\n" },
     { "SlyShrub",             -1, 0, false, 0, 0, 0, 0, 0,  0, "#define TINT_ALPHA 4\n" },
@@ -1000,13 +1023,15 @@ Recipe ChooseRecipe(std::string_view vertex, std::string_view fragment)
         return recipe;
     }
     const bool heightFog = StartsWith(fragment, "SlyHeightFog");
-    if (heightFog || fragment == "ScreenWarp" || fragment == "SlyScreenWarp") {
+    const bool screenWarp = StartsWith(fragment, "ScreenWarp") || StartsWith(fragment, "SlyScreenWarp");
+    if (heightFog || screenWarp) {
         recipe.support = Support::Approximate;
         recipe.defines = heightFog ? "#define WORLD_MATRIX\n#define FS_HEIGHT_FOG\n#define FOG\n#define ALPHA_SLOT 2\n"
                                    : "#define FS_SCREEN_WARP\n#define FOG\n";
         if (Contains(vertex, "_UVX"))
             recipe.defines += "#define UV_TRANSFORM 8\n";
-        if (fragment == "SlyScreenWarp")
+        // NOTE: the lights of the "_Lit" programs are left out: the picture behind is lit already.
+        if (StartsWith(fragment, "SlyScreenWarp"))
             recipe.defines += "#define CONSTANT_COLOR 4\n";
         return recipe;
     }

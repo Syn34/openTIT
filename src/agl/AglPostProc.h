@@ -273,15 +273,15 @@ public:
     // bit 7: the sun is visible this frame.
     uint8_t flags14 = 0;
     float screenRect[4] = { 0.0f, 0.0f, 1.0f, 1.0f };   // 0x18 x0, y0, x1, y1 the sun may show in
-    float sun[4] = {};             // 0x30 world position and radius of the sun
+    float sun[4] = { 0.0f, 0.0f, 0.0f, 200.0f };   // 0x30 world position and radius of the sun
     float sunScreen[4] = {};       // 0x40 its projected centre (texture space)
     float sunScreenRadius = 0.0f;  // 0x50
     float visibility = 0.0f;       // 0x54 eased towards targetVisibility
     float targetVisibility = 0.0f; // 0x58
-    float scatter[4] = {};         // 0x60 scatter pass parameters (w is scaled by the visibility)
-    uint8_t color[4] = {};         // 0x70 ray colour
+    float scatter[4] = { 0.172f, 0.159f, 0.94f, 0.42f };   // 0x60 scatter pass parameters (w is scaled by the visibility)
+    uint8_t color[4] = { 0xFF, 0xFF, 0xFF, 0xFF };   // 0x70 ray colour
     // Written by the game's god ray fade (sly::GodRayFade).
-    float strength = 1.0f;         // 0x74 0..1 NOTE: default not confirmed
+    float strength = 1.0f;         // 0x74 0..1
     // 0x78 bit 6: the light sources were drawn this frame (the rays are
     // scattered on the next one), bit 7: rays have been scattered.
     uint8_t flags78 = 0;
@@ -292,7 +292,7 @@ public:
     ~AglBlurBase() override;
 
     // Settings written by the game's blur animation (sly::SlyGame).
-    uint8_t quality = 1;           // 0x14 1..5 NOTE: blur passes
+    uint8_t quality = 4;           // 0x14 1..5 NOTE: blur passes
     float amount = 0.0f;           // 0x18 0..1
 };
 class AglDofBase : public AglPostProcEffect {            // vtable 0x00B2356C
@@ -302,9 +302,9 @@ public:
 
     // Settings written by the game (level defaults, DoF animations).
     bool nearBlur = false;         // 0x14 picks the "_NB" fragment programs NOTE: name guessed
-    float focusDistance = 0.0f;    // 0x18
-    float focusRange = 1.0f;       // 0x1C clamped to 0.01..999 by the game
-    float intensity = 0.0f;        // 0x20
+    float focusDistance = 10.0f;   // 0x18
+    float focusRange = 2.0f;       // 0x1C clamped to 0.01..999 by the game
+    float intensity = 1.0f;        // 0x20
     // World space direction of the directional variant; the zero vector
     // selects the plain depth blur (nobody in the game is seen setting it).
     float direction[3] = {};       // 0x30
@@ -318,9 +318,9 @@ public:
     ~AglRadialBlurBase() override;
 
     // Settings written by the anim script command SetPostProc.
-    uint8_t times = 0;             // 0x14 NOTE: number of blur steps
-    float uvIncrement = 0.0f;      // 0x18 0..1
-    float alphaStart = 0.0f;       // 0x1C 0..1
+    uint8_t times = 1;             // 0x14 NOTE: number of blur steps
+    float uvIncrement = 0.05f;     // 0x18 0..1
+    float alphaStart = 0.9f;       // 0x1C 0..1
 };
 class AglDesaturationBase : public AglPostProcEffect {   // vtable 0x00B2353C
 public:
@@ -329,8 +329,8 @@ public:
     bool IsActive() const override;
 
     // Settings written by the game's desaturation fades.
-    float amount = 0.0f;           // 0x14 0..1
-    float color[3] = {};           // 0x20 tint colour, 0..255 per channel
+    float amount = 1.0f;           // 0x14 0..1
+    float color[3] = { 255.0f, 255.0f, 255.0f };   // 0x20 tint colour, 0..255 per channel
     uint32_t blendModeA = 0;       // 0x30 NOTE: modes 0..15, meanings unknown
     uint32_t blendModeB = 0;       // 0x34
 };
@@ -343,9 +343,9 @@ public:
     // Takes over the enable flag and the bloom parameters of `other`.
     virtual void CopyBloomSettings(const AglBloomBase& other);
 
-    float threshold[3] = {};       // 0x20 colour threshold, 0..255 per channel
-    float intensity = 0.0f;        // 0x30
-    uint8_t passes = 0;            // 0x34
+    float threshold[3] = { 64.0f, 64.0f, 64.0f };   // 0x20 colour threshold, 0..255 per channel
+    float intensity = 3.0f;        // 0x30
+    uint8_t passes = 4;            // 0x34
 };
 // Bloom noise (vtable 0x00B235DC): copies its settings from another chain's.
 class AglBloomNoiseBase : public AglPostProcEffect {
@@ -362,26 +362,28 @@ public:
     struct Layer {
         float values[6] = {};
     };
-    Layer layers[3];               // 0x14
-    uint8_t field_5C[4] = {};      // 0x5C noise colour (gps_vNoiseColorTint)
-    float field_60 = 0.0f;         // 0x60 scale of the colour's rgb
-    float field_64 = 0.0f;         // 0x64 scale of its alpha (times pulseAmount)
+    Layer layers[3] = { { { 0.5f, 0.5f, 0.007f, -0.009f, 0.0f, 0.5f } },           // 0x14
+                        { { 0.75f, 0.75f, -0.035f, 0.0375f, -0.2f, 0.25f } },
+                        { { 1.0f, 1.0f, -0.05f, -0.06f, 0.3f, 0.125f } } };
+    uint8_t field_5C[4] = { 127, 102, 51, 229 };   // 0x5C noise colour (gps_vNoiseColorTint)
+    float field_60 = 4.0f;         // 0x60 scale of the colour's rgb
+    float field_64 = 1.0f;         // 0x64 scale of its alpha (times pulseAmount)
     AglTexture* noiseTexture = nullptr;          // 0x68 texture unit 0
     // Screen mask (gps_vMaskParamsX / Y): x = field_7C / field_80 and
     // y = field_6C / field_70 (both times pulseAmount), z = field_74 /
     // field_78 times the total game time.
-    float field_6C = 0.0f;         // 0x6C
-    float field_70 = 0.0f;         // 0x70
-    float field_74 = 0.0f;         // 0x74
-    float field_78 = 0.0f;         // 0x78
-    float field_7C = 0.0f;         // 0x7C
-    float field_80 = 0.0f;         // 0x80
+    float field_6C = 150.0f;       // 0x6C
+    float field_70 = 225.0f;       // 0x70
+    float field_74 = 4.0f;         // 0x74
+    float field_78 = 4.0f;         // 0x78
+    float field_7C = 0.002f;       // 0x7C
+    float field_80 = 0.002f;       // 0x80
     AglTexture* noiseTexture2 = nullptr;         // 0x84 texture unit 1
-    float field_90 = 0.0f;         // 0x90..0x98 bloom threshold, 0..255 per channel
-    float field_94 = 0.0f;         // 0x94
-    float field_98 = 0.0f;         // 0x98
-    float field_A0 = 0.0f;         // 0xA0 bloom intensity (no bloom when <= 0)
-    float pulseAmount = 0.0f;      // 0xA4 ramped by the game's noise pulse
+    float field_90 = 64.0f;        // 0x90..0x98 bloom threshold, 0..255 per channel
+    float field_94 = 64.0f;        // 0x94
+    float field_98 = 64.0f;        // 0x98
+    float field_A0 = 3.0f;         // 0xA0 bloom intensity (no bloom when <= 0)
+    float pulseAmount = 1.0f;      // 0xA4 ramped by the game's noise pulse
 };
 
 // The game's bloom, desaturation and radial blur effects.

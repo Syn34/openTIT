@@ -2132,11 +2132,11 @@ void InteractivePropC::InteractionEnd(bool completed)
     InteractionCancel();
 }
 
-// HUD time and texts of the turret prompts (globals 0x01052EC0, 0x01052F0C,
-// 0x01052FD4). NOTE: their writers are not identified; empty defaults.
-float g_turretPromptTime = 0.0f;
-const char* g_turretPromptTextA = nullptr;
-const char* g_turretPromptTextB = nullptr;
+// HUD time and texts of the turret prompts ("Entity.PlayerTurret.MsgDisplayTime",
+// "MsgFire" and "MsgMove").
+float g_turretPromptTime = 5.0f;
+const char* g_turretPromptTextA = "$BUTTON_R1_ANIM $STR_SHOOT";
+const char* g_turretPromptTextB = "$GENERICSTICK_CIRCLE_ANIM $STR_AIM";
 
 // @func 0x001E3A90 InteractivePropC::InteractionBegin
 bool InteractivePropC::InteractionBegin(Entity* user)

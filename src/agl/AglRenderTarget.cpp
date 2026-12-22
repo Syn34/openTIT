@@ -25,6 +25,7 @@
 #include "ape/memory/ApeTFreeList.h"
 #include "ape/sys/ApeGeometry.h"
 #include "ape/world/ApeSceneSetup.h"
+#include "ape/world/ApeWorldHooks.h"
 
 #include <cmath>
 #include <cstring>
@@ -49,7 +50,6 @@ uint32_t g_nextResourceId = 0;                 // 0x01164CD0 (shared with other 
 AglRenderTarget* g_primary = nullptr;          // 0x00F66FC4
 AglRenderSurface* g_backBuffer = nullptr;      // 0x00F66FBC
 AglRenderTarget* g_rendering = nullptr;        // 0x010DDA74
-uint32_t g_renderSerial = 0;                   // 0x010DDA78
 AglViewConstants g_viewConstants;              // 0x010DD780
 std::thread::id g_mainThread = std::this_thread::get_id();   // 0x011DE290
 
@@ -745,6 +745,9 @@ void AglRenderTarget::PublishViewConstants()
     // Transposed view rotation with the eye position (camera translation)
     // in the last row.
     c.viewRotationT = RigidInverse(view);
+    const ape::Vec3& eye = c.viewRotationT.translation;
+    SetViewEyePosition(&eye.x);
+    ape::world::g_lodCameraPosition = { eye.x, eye.y, eye.z, 0.0f };
     c.previousCamera = previousCamera;
     c.cameraRotation = cameraRotation;
     c.yawRotation = yawRotation;
@@ -762,7 +765,7 @@ void AglRenderTarget::PublishViewConstants()
         c.ambient[i] = { color[0] * s, color[1] * s, color[2] * s, color[3] * s };
     }
     c.field_A50 = { 0.0f, 1.0f, 0.0f, 0.0f };
-    c.frame = g_renderSerial;
+    c.frame = GetFrame();
 }
 
 // @func 0x00522D18 AglRenderTarget::RunPostProcess

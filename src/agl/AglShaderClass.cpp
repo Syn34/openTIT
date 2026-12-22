@@ -151,6 +151,9 @@ void ResetShaderClasses()
         for (; *list; ++list)
             (*list)->ReleaseTechniques();
     }
+    // The thermal vision registers a class of its own.
+    for (uint32_t i = 0; i < Registry().Count(); ++i)
+        Registry()[i]->ReleaseTechniques();
     Registry().Clear(true);
 }
 } // namespace

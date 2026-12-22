@@ -31,6 +31,7 @@
 #include "ape/sys/ApeIff.h"
 #include "ape/sys/ApePlatform.h"
 #include "platform/Platform.h"
+#include "ape/world/ApeDef.h"
 #include "ape/world/ApeWorldHooks.h"
 
 #include <algorithm>
@@ -170,6 +171,8 @@ void InstallWorldRenderHooks()
         return material ? material->flags : uint8_t(0);
     };
     hooks.releaseParticleDef = [](void* particleDef) { static_cast<AglEmitProperties*>(particleDef)->Release(); };
+    // World objects outlive the frame the render thread is still drawing.
+    ape::world::g_deferredDestroy = &ScheduleDestroy;
 }
 
 } // namespace

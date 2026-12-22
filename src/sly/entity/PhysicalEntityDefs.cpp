@@ -62,7 +62,9 @@ PhysicalEntityDefDesc::PhysicalEntityDefDesc(const EntityDefDesc& loader)
     for (int i = 0; i < 5; ++i)
         stageHealth[i] = float(((damageFlags >> 4) & 0xF) - i);
     field_14C = 0xA77EB5E9u;   // "projectile"
-    field_150[0] = 1.0f;
+    field_164[0] = 0.5f;
+    field_164[1] = 1.0f;
+    field_164[2] = 30.0f;
 }
 
 // @func 0x000C4020 PhysicalEntityDefDesc::Parse

@@ -36,10 +36,9 @@ constexpr uint32_t kAction_Pause       = 0x04862DD6u;   // "Pause"
 constexpr uint32_t kAction_Laser       = 0x044DC6ABu;   // "Laser"
 constexpr uint32_t kAction_StampMove   = 0xD9ABF25Du;
 
-// NOTE: start-up globals whose values are not known (0x01069B38 laser time,
-// 0x01069EF8 last movement parameter); assumed 0.
-constexpr float kDefaultLaserTime = 0.0f;
-constexpr float kDefaultMoveParam = 0.0f;
+// "Entity.MegaKnight.Laser.DefaultDuration" and "Entity.MegaKnight.Missile.LeadDist".
+constexpr float kDefaultLaserTime = 10.0f;
+constexpr float kDefaultMoveParam = 5.0f;
 
 // The console copies names unbounded into 32-byte buffers.
 void CopyName(char (&dst)[0x20], const char* src)

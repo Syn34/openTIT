@@ -440,8 +440,8 @@ ape::ApeTArray<AnimController*>& AnimControllers();
 struct AnimSettings {
     bool enabled = true;          // 0x0106BBE4 animation runs at all
     bool distanceLod = true;      // 0x0106BD64
-    uint8_t lodPhases = 4;        // 0x0106BCCC frames between LOD updates. NOTE: start-up value unknown
-    float defaultLodDistance = 0.0f;  // 0x0106BD18 (controllers start with it)
+    uint8_t lodPhases = 2;        // 0x0106BCCC frames between LOD updates ("Animation.LoadBalanceFrames")
+    float defaultLodDistance = 45.0f; // 0x0106BD18 (controllers start with it; "Animation.LoadBalanceDistDefault")
     uint8_t nextPhase = 0;        // 0x0106BC6C phase handed to the next controller
 };
 AnimSettings& Anim();

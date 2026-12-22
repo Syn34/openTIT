@@ -16,7 +16,7 @@
 
 namespace ape::file {
 
-bool g_disableImageArchive = false;
+bool g_disableImageArchive = true;   // set by main (EngineConfig +0x5C)
 
 namespace {
 

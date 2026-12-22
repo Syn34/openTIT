@@ -411,8 +411,6 @@ const PlayerProgress& ProgressOrCurrent(const PlayerProgress* progress)
 
 } // namespace
 
-uint32_t g_defaultJobValue = 0;
-
 // @func 0x002E1900 JobManager::CurrentStageJobForCharacter
 Episode* JobManager::CurrentStageJobForCharacter(uint32_t character) const
 {
@@ -503,7 +501,7 @@ void JobManager::CollectHideoutCharacters(ape::ApeTArray<Episode::HideoutCharact
 uint32_t RunningLevelJobValue()
 {
     const PlayerProgress& progress = CurrentProgress();
-    const uint32_t profileValue = progress.field_A0 ? progress.field_A0 : g_defaultJobValue;
+    const uint32_t profileValue = progress.field_A0 ? progress.field_A0 : g_gameEpisodeDefaultDisguise.Get();
     uint32_t value = 0;
     if (!CurrentLevelJobValue(&value))
         return profileValue;

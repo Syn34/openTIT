@@ -207,6 +207,8 @@ void WriteLogFile(LogLevel level, const char* format, const char* text)
     if (!addition.empty())
         whole.insert(whole.back() == '\n' ? whole.size() - 1 : whole.size(), addition);
     whole.insert(0, Prefix(level));
+    if (level != LogLevel::Info && whole.back() != '\n')
+        whole += '\n';
     if (log.bytes < (level == LogLevel::Error ? kMaxErrorBytes : kMaxFileBytes)) {
         Put(log, whole);
         return;

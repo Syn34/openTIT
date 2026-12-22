@@ -87,11 +87,11 @@ constexpr uint32_t kQuickMenuElement = 0x5CB6389Bu;
 constexpr uint32_t kPromptElement = 0xA6910223u;
 constexpr uint32_t kHintElement = 0x0001447Bu;
 // Script states of the prompt's two answers.
-constexpr uint32_t kPromptState_No = 0x72BAA908u;
-constexpr uint32_t kPromptState_Yes = 0x760D227Au;
+constexpr uint32_t kPromptState_Yes = 0x72BAA908u;
+constexpr uint32_t kPromptState_No = 0x760D227Au;
 // Pad bits.
-constexpr uint32_t kPad_Cross = 0x40;
-constexpr uint32_t kPad_Circle = 0x80;
+constexpr uint32_t kPad_Circle = 0x40;
+constexpr uint32_t kPad_Cross = 0x80;
 constexpr uint32_t kPad_QuickMenu = 0x8000;
 // Sly's character (the wheel's "own character" entry).
 constexpr uint32_t kChar_Sly = 0x00014120u;
@@ -214,7 +214,7 @@ bool SlyGame::UpdateLevelGate(float dt)
         if (quick && HudObjectVisible(quick)) {
             UpdateWorld(dt);
             if (HudBusy(quick) && menu != kPage_CloseQuickMenu &&
-                (Pressed(FirstPad(*this)) & (kPad_QuickMenu | kPad_Cross)))
+                (Pressed(FirstPad(*this)) & (kPad_QuickMenu | kPad_Circle)))
                 OpenMenu(kPage_CloseQuickMenu, 0);
         }
         return false;
@@ -228,12 +228,12 @@ bool SlyGame::UpdateLevelGate(float dt)
         if (!HudShowing(prompt) || menu == kPage_ClosePrompt)
             return false;
         const uint32_t pressed = Pressed(FirstPad(*this));
-        if ((pressed & kPad_Circle) && prompt->field_1A4) {
-            prompt->SetScriptState(kPromptState_No);
+        if ((pressed & kPad_Cross) && prompt->takesYes) {
+            prompt->SetScriptState(kPromptState_Yes);
             field_1285C4 = 1;
             OpenMenu(kPage_ClosePrompt, 0);
-        } else if ((pressed & kPad_Cross) && prompt->field_1A5) {
-            prompt->SetScriptState(kPromptState_Yes);
+        } else if ((pressed & kPad_Circle) && prompt->takesNo) {
+            prompt->SetScriptState(kPromptState_No);
             field_1285C4 = 2;
             OpenMenu(kPage_ClosePrompt, 0);
         }
@@ -364,7 +364,7 @@ bool SlyGame::ClosePauseMenu(float dt)
     switch (field_22) {
     case kAction_QuitToFrontEnd:
         if (g_game->ShowPrompt(player, "$HUD_PROMPT_FRONTEND", kPromptButtons,
-                               [](void*) { g_game->QuitToFrontEnd(); }, nullptr, nullptr, nullptr, false, false))
+                               [](void*) { g_game->QuitToFrontEnd(); }, nullptr, nullptr, nullptr, true, true))
             return false;
         jobs->EndJob(false);
         SetLetterboxVisible(false);
@@ -379,7 +379,7 @@ bool SlyGame::ClosePauseMenu(float dt)
         const bool levelHideout = levelParams && levelParams->hashes158C[4] != 0;
         if (episodeHideout || levelHideout) {
             if (g_game->ShowPrompt(player, text, kPromptButtons, [](void*) { SlyGame::ReturnToHideout(); }, nullptr,
-                                   nullptr, nullptr, false, false))
+                                   nullptr, nullptr, true, true))
                 return false;
         }
         ReturnToHideout();
@@ -388,14 +388,14 @@ bool SlyGame::ClosePauseMenu(float dt)
 
     case kAction_RestartCheckpoint:
         if (g_game->ShowPrompt(player, "$HUD_PROMPT_CHECKPOINT", kPromptButtons,
-                               [](void*) { sly::RequestLevelRestart(); }, nullptr, nullptr, nullptr, false, false))
+                               [](void*) { sly::RequestLevelRestart(); }, nullptr, nullptr, nullptr, true, true))
             return false;
         g_game->RequestLevelRestart(false);
         return false;
 
     case kAction_SkipCinematic:
         if (g_game->ShowPrompt(player, "$HUD_PROMPT_SKIP_CINEMATIC", kPromptButtons,
-                               [](void*) { g_game->OnCinematicSkipped(); }, nullptr, nullptr, nullptr, false, false))
+                               [](void*) { g_game->OnCinematicSkipped(); }, nullptr, nullptr, nullptr, true, true))
             return false;
         g_game->RequestLevelRestart(false);
         return false;
