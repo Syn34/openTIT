@@ -30,5 +30,7 @@ const std::vector<WorldPostSimulationListener*>& worldPostSimulationListeners(co
 
 // Forgets every list of `world` (when the world itself goes away).
 void forgetWorldListeners(const sly::physics::World* world);
+// Drops the empty slots removed listeners left (not while a list is walked).
+void compactWorldListeners(const sly::physics::World* world);
 
 } // namespace hk

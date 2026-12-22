@@ -7,6 +7,7 @@
 #include "sly/physics/PhysicsContinuous.h"
 #include "sly/physics/PhysicsIslands.h"
 #include "sly/physics/PhysicsStepJobs.h"
+#include "middleware/havok/hkAgentNnTrack.h"
 #include "middleware/havok/hkBodyMotion.h"
 #include "middleware/havok/hkCollisionInput.h"
 #include "middleware/havok/hkConstraintSolverSetup.h"
@@ -18,7 +19,9 @@
 #include "middleware/havok/hkWorldListeners.h"
 #include "middleware/havok/hkWorldMemoryUtil.h"
 #include "middleware/havok/hkWorldQueries.h"
+#include "middleware/havok/hkEntityCallbackUtil.h"
 #include "middleware/havok/hkEntityTargets.h"
+#include "middleware/havok/hkWorldExtension.h"
 
 #include "ape/math/ApeMatrixOps.h"
 #include "ape/tuning/ApeTuning.h"
@@ -1024,6 +1027,7 @@ World::~World()
         if (listener)
             listener->worldDeletedCallback(this);
     hk::forgetWorldListeners(this);
+    hk::forgetWorldExtensions(this);
     while (!m_constraints.empty())
         RemoveConstraint(m_constraints.back());
     while (!m_phantoms.empty())
@@ -1039,6 +1043,11 @@ World::~World()
         b->RemoveReference();
     }
     ReleaseIslands(*this);
+    // The registries are keyed by the world's address: nothing may be left for
+    // the next world, which can get the same one.
+    hk::forgetWorldListeners(this);
+    hk::forgetWorldExtensions(this);
+    hk::forgetAgentTrack(this);
     m_cinfo->releaseReferencedMembers();
 }
 
@@ -1070,6 +1079,8 @@ void World::Add(WorldObject* object, bool activate)
         m_phantoms.push_back(object->AsPhantom());
     }
     m_broadPhase->Add(*object);
+    if (hk::EntityCallbackTarget* target = object->AsBody() ? hk::findCallbackTarget(object->AsBody()) : nullptr)
+        hk::EntityCallbackUtil::fireEntityAdded(target);
 }
 
 void World::EndContact(ContactPair& pair)
@@ -1090,6 +1101,15 @@ void World::Remove(WorldObject* object)
     if (!object || object->m_world != this)
         return;
     if (Body* body = object->AsBody()) {
+        if (hk::EntityCallbackTarget* target = hk::findCallbackTarget(body)) {
+            // Listeners may drop their references to the body.
+            body->AddReference();
+            hk::EntityCallbackUtil::fireEntityRemoved(target);
+            const bool removed = body->m_world != this;
+            body->RemoveReference();
+            if (removed)
+                return;
+        }
         WakePartners(*body);
         while (!body->m_contactPairs.empty()) {
             ContactPair& pair = *body->m_contactPairs.back();
@@ -1685,10 +1705,13 @@ void World::Step(float dt)
     m_stepping = false;
     if (m_criticalLock == 0)
         ExecutePendingOperations();
-    const std::vector<hk::WorldPostSimulationListener*> listeners = hk::worldPostSimulationListeners(this);
-    for (hk::WorldPostSimulationListener* listener : listeners)
-        if (listener)
+    // Listeners may come and go in the callbacks: one that left has an empty
+    // slot, a new one is at the end and waits for the next step.
+    const size_t listenerCount = hk::worldPostSimulationListeners(this).size();
+    for (size_t i = 0; i < listenerCount; ++i)
+        if (hk::WorldPostSimulationListener* listener = hk::worldPostSimulationListeners(this)[i])
             listener->postSimulationCallback(this);
+    hk::compactWorldListeners(this);
 }
 
 // Sleeping, island by island (hkpSimulationIsland): each body tracks how long it

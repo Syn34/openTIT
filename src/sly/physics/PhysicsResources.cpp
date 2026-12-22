@@ -175,6 +175,12 @@ ResourceManager::~ResourceManager()
     for (void* resource : m_resources)
         anim::HkDeleteResource(resource);
     m_resources.clear();
+    // The world belongs to the level (what it holds lies on the level's Havok heap):
+    // the next level gets a new one.
+    m_border.set(nullptr);
+    if (m_world && m_world == CurrentWorld())
+        DestroyWorld();
+    m_world = nullptr;
     if (g_levelManager == this)
         g_levelManager = nullptr;
 }

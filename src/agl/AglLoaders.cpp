@@ -495,6 +495,10 @@ void SwapVertexData(AglSubMesh* mesh)
         case gpu::VertexAttribType::Float:
             SwapVertexWords(vertexCount, data, stream->size, decl->stride);
             break;
+        // NOTE: the console leaves these words alone, as its data never needs swapping.
+        case gpu::VertexAttribType::Packed111110:
+            SwapVertexWords(vertexCount, data, 1, decl->stride);
+            break;
         case gpu::VertexAttribType::Half:
         case gpu::VertexAttribType::ShortNorm:
             for (uint32_t v = 0; v < vertexCount; ++v) {
@@ -552,7 +556,9 @@ namespace {
 struct AglFileVertexElement {
     uint8_t usage = 0;          // position, normal, colour, texture coordinate...
     uint8_t usageIndex = 0;     // n-th element of that usage (added to the attribute)
-    uint8_t type = 0;           // 0 float, 2 ubyte, 3 normalised ubyte, 7 normalised short
+    // 0 float, 2 ubyte, 4 normalised ubyte, 7 and 25 normalised short, 24 half float,
+    // 26 three components in one word (11:11:10)
+    uint8_t type = 0;
     uint8_t size = 0;           // components
     uint8_t stream = 0;         // vertex buffer the element is read from
     uint8_t stride = 0;         // vertex size of that buffer
@@ -569,8 +575,11 @@ uint8_t ElementAttribType(uint8_t type, uint8_t size)
     switch (type) {
     case 0: return (size >= 1 && size <= 4) ? uint8_t(gpu::VertexAttribType::Float) : 0;
     case 2: return size == 4 ? uint8_t(gpu::VertexAttribType::UByte) : 0;
-    case 3: return size == 4 ? uint8_t(gpu::VertexAttribType::UByteNorm) : 0;
+    case 4: return size == 4 ? uint8_t(gpu::VertexAttribType::UByteNorm) : 0;
     case 7: return (size >= 2 && size <= 4) ? uint8_t(gpu::VertexAttribType::ShortNorm) : 0;
+    case 24: return (size >= 1 && size <= 4) ? uint8_t(gpu::VertexAttribType::Half) : 0;
+    case 25: return (size >= 1 && size <= 4) ? uint8_t(gpu::VertexAttribType::ShortNorm) : 0;
+    case 26: return size == 1 ? uint8_t(gpu::VertexAttribType::Packed111110) : 0;
     default: return 0;
     }
 }

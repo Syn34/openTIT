@@ -299,6 +299,15 @@ private:
     std::set<std::string> m_warnings;
     std::chrono::steady_clock::time_point m_start = std::chrono::steady_clock::now();
 
+    // For developers: with OPENTIT_TRACE=file set, creating "file.go" has the next frame's draws
+    // written to the file: programs, state, textures, constants, and a small picture of the
+    // target after each draw (file.N.ppm).
+    void TraceDraw(const char* kind, const GlProgram* program, PrimitiveType primitive, uint32_t count);
+    void TraceFlip();
+    std::string m_tracePath;
+    std::FILE* m_traceFile = nullptr;
+    int m_traceDraw = 0;
+
     std::string m_screenshotPath;
     uint32_t m_screenshotFlip = 120;
 };
@@ -326,6 +335,8 @@ bool GlDevice::Create()
     for (int unit = 0; unit < kUsedTextureUnits; ++unit)
         gl.GenSamplers(1, &m_units[unit].sampler);
 
+    if (const char* wanted = std::getenv("OPENTIT_TRACE"))
+        m_tracePath = wanted;
     if (const char* wanted = std::getenv("OPENTIT_SCREENSHOT")) {
         m_screenshotPath = wanted;
         const size_t comma = m_screenshotPath.rfind(',');
@@ -972,9 +983,83 @@ GLenum DrawMode(PrimitiveType primitive)
 
 } // namespace
 
+void GlDevice::TraceDraw(const char* kind, const GlProgram* program, PrimitiveType primitive, uint32_t count)
+{
+    if (!m_traceFile)
+        return;
+    std::FILE* const f = m_traceFile;
+    const FixedState& s = m_state;
+    const int number = m_traceDraw++;
+    std::fprintf(f, "#%d %s prim %d count %u  %s | %s%s\n", number, kind, int(primitive), count,
+                 m_vertexProgram ? m_vertexProgram->name : "?", m_fragmentProgram ? m_fragmentProgram->name : "?",
+                 program ? "" : "  LEFT OUT");
+    std::fprintf(f, "   target %p depth %p %ux%u  blend %d %X %X eq %X mask %X  depth %d func %X write %d  stencil %d  cull %d %X front %X  alpha %d %X %u\n",
+                 m_surface.color[0].data, m_surface.depth.data, m_surface.width, m_surface.height, s.blend,
+                 unsigned(s.blendFunc.srcColor), unsigned(s.blendFunc.dstColor), unsigned(s.blendEquation.color), s.colorMask,
+                 s.depthTest, unsigned(s.depthFunc), s.depthMask, s.stencilTest, s.cull, unsigned(s.cullFace),
+                 unsigned(s.frontFace), s.alphaTest, unsigned(s.alphaFunc), s.alphaRef);
+    for (int i = 0; i < kUsedTextureUnits; ++i)
+        if (m_units[i].control.enable)
+            std::fprintf(f, "   unit %d %p %ux%u format %X mips %u gamma %X\n", i, m_units[i].desc.memory.data,
+                         m_units[i].desc.width, m_units[i].desc.height, unsigned(m_units[i].desc.format),
+                         m_units[i].desc.mipmaps, unsigned(m_units[i].address.gamma));
+    for (int i = 0; i < kMaxVertexAttributes; ++i)
+        if (m_streams[size_t(i)].size)
+            std::fprintf(f, "   attribute %d size %u type %d stride %u\n", i, m_streams[size_t(i)].size,
+                         int(m_streams[size_t(i)].type), m_streams[size_t(i)].stride);
+    for (int i = 0; i < 48; ++i) {
+        const float* v = &m_vertexConstants[size_t(i) * 4];
+        if (v[0] != 0 || v[1] != 0 || v[2] != 0 || v[3] != 0)
+            std::fprintf(f, "   vc[%d] %g %g %g %g\n", i, v[0], v[1], v[2], v[3]);
+    }
+    if (m_fragmentProgram && !m_fragmentCode.IsNull()) {
+        for (int slot = 0; slot < kMaxFragmentConstants; ++slot) {
+            const uint32_t offset = m_fragmentProgram->constantOffset[slot];
+            if (offset == kNoFragmentConstant)
+                continue;
+            float v[4];
+            ReadFragmentConstant(static_cast<const uint8_t*>(m_fragmentCode.data) + offset, v);
+            std::fprintf(f, "   fc[%d] %g %g %g %g\n", slot, v[0], v[1], v[2], v[3]);
+        }
+    }
+    if (!program || m_targetFramebuffer == 0 || m_surface.color[0].IsNull())
+        return;
+    const int width = m_surface.width, height = m_surface.height, step = std::max(1, width / 320);
+    std::vector<uint8_t> pixels(size_t(width) * size_t(height) * 4);
+    g_gl.PixelStorei(GL_PACK_ALIGNMENT, 4);
+    g_gl.ReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+    const std::string name = m_tracePath + "." + std::to_string(number) + ".ppm";
+    if (std::FILE* image = std::fopen(name.c_str(), "wb")) {
+        std::fprintf(image, "P6 %d %d 255\n", width / step, height / step);
+        for (int y = 0; y + step <= height / step * step; y += step)
+            for (int x = 0; x + step <= width / step * step; x += step)
+                std::fwrite(&pixels[(size_t(y) * size_t(width) + size_t(x)) * 4], 1, 3, image);
+        std::fclose(image);
+    }
+}
+
+void GlDevice::TraceFlip()
+{
+    if (m_traceFile) {
+        std::fclose(m_traceFile);
+        m_traceFile = nullptr;
+    }
+    if (!m_tracePath.empty() && std::remove((m_tracePath + ".go").c_str()) == 0) {
+        m_traceFile = std::fopen(m_tracePath.c_str(), "w");
+        m_traceDraw = 0;
+    }
+}
+
 void GlDevice::DrawArrays(PrimitiveType primitive, uint32_t first, uint32_t count, const uint8_t* inlineData)
 {
     const GlProgram* program = PrepareDraw(count);
+    struct Trace {
+        GlDevice& device;
+        const GlProgram* program;
+        PrimitiveType primitive;
+        uint32_t count;
+        ~Trace() { device.TraceDraw("arrays", program, primitive, count); }
+    } trace{ *this, program, primitive, count };
     if (!program)
         return;
     const Functions& gl = g_gl;
@@ -1025,6 +1110,7 @@ void GlDevice::DrawIndexed(const cmd::DrawIndexed& draw)
     }
     gl.DrawElementsBaseVertex(DrawMode(draw.primitive), GLsizei(indices.count), GL_UNSIGNED_INT,
                               reinterpret_cast<const void*>(indices.offset), -GLint(indices.lowest));
+    TraceDraw("indexed", program, draw.primitive, draw.count);
 }
 
 // --- copies -----------------------------------------------------------------------------
@@ -1238,6 +1324,7 @@ GLuint GlDevice::SmoothFrame(const RenderImage& image)
 void GlDevice::Present(uint8_t buffer)
 {
     ++m_stats.flips;
+    TraceFlip();
     const Functions& gl = g_gl;
     const DisplayBuffer& display = m_displayBuffers[buffer & 7];
     const RenderImage* image = m_textures.FindExact(display.memory.data);

@@ -42,24 +42,10 @@ TriggerVolume::~TriggerVolume()
 
 void TriggerVolume::destroy(TriggerVolume* volume) { volume->~TriggerVolume(); }
 
-namespace {
-// hkpEntity::m_uid stand-in: a stable number per body, given on first use.
-std::uint32_t bodyUid(const sly::physics::Body* body)
-{
-    static std::unordered_map<const sly::physics::Body*, std::uint32_t> uids;
-    const auto it = uids.find(body);
-    if (it != uids.end())
-        return it->second;
-    const std::uint32_t uid = std::uint32_t(uids.size()) + 1;
-    uids.emplace(body, uid);
-    return uid;
-}
-} // namespace
-
 void TriggerVolume::queueEvent(sly::physics::Body* body, Operation operation)
 {
     EventInfo info;
-    info.sortValue = (std::uint64_t(bodyUid(body)) << 32) | m_sequenceNumber++;
+    info.sortValue = (std::uint64_t(body->uid) << 32) | m_sequenceNumber++;
     info.body = body;
     info.operation = operation;
     m_eventQueue.pushBack(info);
@@ -228,12 +214,12 @@ void TriggerVolume::postSimulationCallback(sly::physics::World*)
 
     while (event != eventEnd) {
         sly::physics::Body* body = event->body;
-        const std::uint32_t uid = bodyUid(body);
-        while (old != oldEnd && bodyUid(*old) < uid)
+        const std::uint32_t uid = body->uid;
+        while (old != oldEnd && (*old)->uid < uid)
             overlapping.push_back(*old++);
 
         int state;
-        if (old != oldEnd && bodyUid(*old) == uid) {
+        if (old != oldEnd && (*old)->uid == uid) {
             state = StateInside;      // the old list's reference carries over
             ++old;
         } else {
@@ -785,8 +771,10 @@ CharacterRigidBody::~CharacterRigidBody()
 {
     if (m_listener)
         m_listener->removeReference();
-    if (sly::physics::World* world = m_character->GetWorld())
+    if (sly::physics::World* world = m_character->GetWorld()) {
         world->SetContactSolverHook(m_character, nullptr);
+        removeWorldPostSimulationListener(world, this);
+    }
     m_character->RemoveEntityListener(static_cast<const EntityListener*>(this));
     m_character->RemoveProperty(kPropertyCharacterRigidBody);
     m_character->RemoveReference();

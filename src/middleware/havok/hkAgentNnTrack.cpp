@@ -152,6 +152,18 @@ AgentNnTrack& agentTrackOf(const sly::physics::World* world)
     return *slot;
 }
 
+void forgetAgentTrack(const sly::physics::World* world)
+{
+    std::unique_ptr<AgentNnTrack> dropped;
+    Registry& r = registry();
+    std::lock_guard<std::mutex> guard(r.lock);
+    const auto it = r.tracks.find(world);
+    if (it == r.tracks.end())
+        return;
+    dropped = std::move(it->second);
+    r.tracks.erase(it);
+}
+
 // The bare form used by the broad-phase listener, which has no collision input: an
 // entry without agent.
 AgentNnEntry* addAgent(AgentNnTrack& track, LinkedCollidable& a, LinkedCollidable& b)

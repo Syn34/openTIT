@@ -17,11 +17,34 @@ constexpr uint32_t kHeaderVersion = 2;
 constexpr uint32_t kUsedFlag = 1;
 
 // Sum of the 32-bit words of the image body (as stored).
-uint32_t BodyChecksum(const uint32_t* image, uint32_t bytes) {
+uint32_t Swapped(uint32_t word) {
+    small2::ByteSwapWordInPlace(&word);
+    return word;
+}
+
+// `foreign`: the image is in the other byte order (the sum is over the words as written).
+uint32_t BodyChecksum(const uint32_t* image, uint32_t bytes, bool foreign) {
     const uint32_t* word = image + 6;  // body starts after the 0x18-byte header
     uint32_t sum = 0;
-    for (uint32_t i = 0; i < bytes / 4; ++i) sum += word[i];
+    for (uint32_t i = 0; i < bytes / 4; ++i) sum += foreign ? Swapped(word[i]) : word[i];
     return sum;
+}
+
+// The order marks (0 or all ones) only say whether the builder wrote for its target's byte
+// order, so an image built for the PS3 claims to be in host order here. The version word
+// tells the two apart: the marks of such an image and of its blocks are cleared, which
+// sends it through NavPower's own byte order conversion.
+void MarkConsoleImage(uint32_t* image) {
+    if (image[0] != 0xFFFFFFFFu || Swapped(image[1]) != kHeaderVersion) return;
+    image[0] = 0;
+    auto* at = reinterpret_cast<uint8_t*>(image + 6);
+    const uint8_t* const end = at + Swapped(image[2]);
+    while (at + sizeof(r23::BlockReader::BlockHeader) < end) {
+        auto* block = reinterpret_cast<r23::BlockReader::BlockHeader*>(at);
+        const uint32_t size = Swapped(block->size_4);
+        if (size >= 4) *reinterpret_cast<uint32_t*>(block + 1) = 0;
+        at += sizeof *block + size;
+    }
 }
 
 // NOTE: allocation category of the resource records (0x011ADD84), not modelled.
@@ -58,6 +81,7 @@ LoadedResource* ResourceManager::AddResource(void* owner, uint32_t* image, void*
             return nullptr;
         }
     }
+    MarkConsoleImage(image);
     uint32_t mark = image[0];
     small2::ByteSwapWordInPlace(&mark);
     if (image[0] == kGetPtrMark || mark == kGetPtrMark) {
@@ -80,7 +104,7 @@ LoadedResource* ResourceManager::AddResource(void* owner, uint32_t* image, void*
             "This resource has been used previously and cannot be added again. AddResource aborted.\n");
         return nullptr;
     }
-    if (BodyChecksum(image, header.header.base_8) != header.header.field_C) {
+    if (BodyChecksum(image, header.header.base_8, image[0] == 0) != header.header.field_C) {
         async::ReportError("Checksum error. AddResource aborted.\n");
         return nullptr;
     }

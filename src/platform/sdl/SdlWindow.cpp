@@ -154,6 +154,8 @@ void PumpWindowEvents()
                 (event.key.keysym.sym == SDLK_F11 ||
                  (event.key.keysym.sym == SDLK_RETURN && (event.key.keysym.mod & KMOD_ALT))))
                 ToggleFullscreen();
+            else
+                sdl::HandlePadEvent(event);
             break;
         case SDL_DROPFILE:
             g_window.dropped.emplace_back(event.drop.file ? event.drop.file : "");

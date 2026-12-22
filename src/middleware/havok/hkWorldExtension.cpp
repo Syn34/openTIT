@@ -56,6 +56,20 @@ void removeWorldExtension(sly::physics::World* world, WorldExtension* extension)
         registry().erase(world);
 }
 
+void forgetWorldExtensions(sly::physics::World* world)
+{
+    const auto it = registry().find(world);
+    if (it == registry().end())
+        return;
+    const std::vector<WorldExtension*> extensions = std::move(it->second);
+    registry().erase(it);
+    for (WorldExtension* extension : extensions) {
+        extension->performDetachments(world);
+        extension->m_world = nullptr;
+        extension->removeReference();
+    }
+}
+
 void CollisionCallbackUtil::require(sly::physics::World* world)
 {
     WorldExtension* util = findWorldExtension(world, kWorldExtensionCollisionCallback);

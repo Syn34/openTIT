@@ -29,6 +29,12 @@ void clearSlot(std::vector<T*>& list, T* listener)
     if (it != list.end())
         *it = nullptr;
 }
+
+template <typename T>
+void dropEmpty(std::vector<T*>& list)
+{
+    list.erase(std::remove(list.begin(), list.end(), nullptr), list.end());
+}
 } // namespace
 
 // @func 0x0092D8BC hkpWorld::addConstraintListener
@@ -80,6 +86,16 @@ const std::vector<WorldDeletionListener*>& worldDeletionListeners(const sly::phy
 const std::vector<WorldPostSimulationListener*>& worldPostSimulationListeners(const sly::physics::World* world)
 {
     return listsOf(world).postSimulation;
+}
+
+void compactWorldListeners(const sly::physics::World* world)
+{
+    const auto it = registry().find(world);
+    if (it == registry().end())
+        return;
+    dropEmpty(it->second.constraint);
+    dropEmpty(it->second.worldDeletion);
+    dropEmpty(it->second.postSimulation);
 }
 
 void forgetWorldListeners(const sly::physics::World* world) { registry().erase(world); }

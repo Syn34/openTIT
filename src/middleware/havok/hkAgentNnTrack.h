@@ -83,6 +83,8 @@ void forgetLinkedCollidable(const Collidable& collidable);
 // The agent track of a world (the port has one per world; the console has one
 // narrow-phase track per simulation island).
 AgentNnTrack& agentTrackOf(const sly::physics::World* world);
+// The world is going: its track and agents go too.
+void forgetAgentTrack(const sly::physics::World* world);
 
 // The collision input new pairs are created with (default dispatcher, world tolerance).
 const CollisionInput& worldCollisionInput();

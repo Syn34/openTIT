@@ -156,6 +156,9 @@ public:
     void worldDeletedCallback(sly::physics::World* world) override
     {
         removeWorldDeletionListener(world, this);
+        // The console leaves the post-simulation entry to die with the world; the border
+        // can also be taken off a world that stays.
+        removeWorldPostSimulationListener(world, this);
         removeReference();
     }
 };

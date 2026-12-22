@@ -126,9 +126,7 @@ void WorldAddEntityBatch(World& world, Body* const* bodies, int numBodies, Entit
     changeEach(world, bodies, numBodies, [&world, activation](Body* body) {
         if (body->InWorld())
             return;
-        WorldAddEntity(world, body, activation);
-        if (hk::EntityCallbackTarget* target = hk::findCallbackTarget(body))
-            hk::EntityCallbackUtil::fireEntityAdded(target);
+        WorldAddEntity(world, body, activation);   // (fires the entity-added callbacks)
     });
 }
 
@@ -136,11 +134,8 @@ void WorldAddEntityBatch(World& world, Body* const* bodies, int numBodies, Entit
 void WorldRemoveEntityBatch(World& world, Body* const* bodies, int numBodies)
 {
     changeEach(world, bodies, numBodies, [&world](Body* body) {
-        if (body->GetWorld() != &world)
-            return;
-        if (hk::EntityCallbackTarget* target = hk::findCallbackTarget(body))
-            hk::EntityCallbackUtil::fireEntityRemoved(target);
-        world.Remove(body);
+        if (body->GetWorld() == &world)
+            world.Remove(body);   // (fires the entity-removed callbacks)
     });
 }
 

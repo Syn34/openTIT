@@ -38,6 +38,7 @@ public:
 private:
     friend void addWorldExtension(sly::physics::World* world, WorldExtension* extension);
     friend void removeWorldExtension(sly::physics::World* world, WorldExtension* extension);
+    friend void forgetWorldExtensions(sly::physics::World* world);
 
     sly::physics::World* m_world = nullptr;
     int m_id;
@@ -50,6 +51,8 @@ WorldExtension* findWorldExtension(const sly::physics::World* world, int id);
 void addWorldExtension(sly::physics::World* world, WorldExtension* extension);
 // Detaches and releases the extension.
 void removeWorldExtension(sly::physics::World* world, WorldExtension* extension);
+// The world is going: detaches and releases every extension.
+void forgetWorldExtensions(sly::physics::World* world);
 
 // hkpCollisionCallbackUtil: the extension that makes a world report collision-added /
 // removed events to contact listeners. The PC world reports them anyway; the object only

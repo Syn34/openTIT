@@ -550,6 +550,21 @@ std::vector<uint32_t> HkPackfileResource::U32Array(const Location& field) const
     return values;
 }
 
+// PC: some clips of the game (Streaming/Remodeling_IGC_Alarms.ftd, the door) have tracks
+// whose value ranges are not numbers. On the console such bones just do not show; here the
+// values would spread to bounds and collision, so the bone gets a vanishing size instead.
+static bool HideBrokenTransform(HkQsTransform& t)
+{
+    const auto finite = [](const auto& v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); };
+    if (finite(t.translation) && finite(t.scale) && finite(t.rotation) && std::isfinite(t.rotation.w))
+        return false;
+    constexpr float kVanishing = 1e-5f;
+    t.translation = {0.0f, 0.0f, 0.0f, 0.0f};
+    t.rotation = {0.0f, 0.0f, 0.0f, 1.0f};
+    t.scale = {kVanishing, kVanishing, kVanishing, 0.0f};
+    return true;
+}
+
 // PC: a spline compressed clip is expanded into one key frame per original frame
 // with the middleware's spline sampler (hk::anim::SplineCompressedAnimation), so
 // it plays through the port's key-frame sampler. Fields: m_numFrames +0x28,
@@ -604,6 +619,7 @@ void HkPackfileResource::DecodeSplineAnimation(const Location& at, HkaAnimation&
     animation.frames.resize(size_t(frames) * size_t(transforms));
     animation.floatFrames.resize(size_t(frames) * size_t(floats));
     std::vector<hk::QsTransform> pose(static_cast<size_t>(transforms));
+    int64_t numBroken = 0;
     for (int32_t f = 0; f < frames; ++f) {
         const float time = frames > 1 ? animation.duration * float(f) / float(frames - 1) : 0.0f;
         spline.samplePartialTracks(time, transforms, pose.data(), floats,
@@ -614,9 +630,12 @@ void HkPackfileResource::DecodeSplineAnimation(const Location& at, HkaAnimation&
             out.translation = {in.translation.x, in.translation.y, in.translation.z, 0.0f};
             out.rotation = {in.rotation.vec.x, in.rotation.vec.y, in.rotation.vec.z, in.rotation.vec.w};
             out.scale = {in.scale.x, in.scale.y, in.scale.z, 0.0f};
+            numBroken += HideBrokenTransform(out) ? 1 : 0;
         }
     }
     animation.frameCount = frames;
+    if (numBroken != 0)
+        Complain("a clip has transforms that are no numbers; those bones are shrunk away");
 }
 
 // PC: as with the spline clips, every frame becomes a key frame. Fields: m_compressedData

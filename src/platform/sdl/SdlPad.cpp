@@ -24,6 +24,10 @@ using namespace ape::input;
 constexpr uint32_t kRumbleMs = 200;   // the engine renews the request every frame
 constexpr int kTriggerThreshold = 0x2000;
 
+// A press shorter than a frame is still seen once by the game, unless
+// nobody asked for this long (the game was loading).
+constexpr uint32_t kMissedPressMs = 1000;
+
 // A digital button of the pad: the bit in one of the two button words and
 // the pressure value that goes with it (null for the ones without).
 struct PadButton {
@@ -32,22 +36,41 @@ struct PadButton {
     uint16_t PadRawData::*pressure;
 };
 
-const PadButton kUp = { &PadRawData::digital1, kPadCtrl_Up, &PadRawData::pressUp };
-const PadButton kDown = { &PadRawData::digital1, kPadCtrl_Down, &PadRawData::pressDown };
-const PadButton kLeft = { &PadRawData::digital1, kPadCtrl_Left, &PadRawData::pressLeft };
-const PadButton kRight = { &PadRawData::digital1, kPadCtrl_Right, &PadRawData::pressRight };
-const PadButton kStart = { &PadRawData::digital1, kPadCtrl_Start, nullptr };
-const PadButton kSelect = { &PadRawData::digital1, kPadCtrl_Select, nullptr };
-const PadButton kL3 = { &PadRawData::digital1, kPadCtrl_L3, nullptr };
-const PadButton kR3 = { &PadRawData::digital1, kPadCtrl_R3, nullptr };
-const PadButton kTriangle = { &PadRawData::digital2, kPadCtrl_Triangle, &PadRawData::pressTriangle };
-const PadButton kCircle = { &PadRawData::digital2, kPadCtrl_Circle, &PadRawData::pressCircle };
-const PadButton kCross = { &PadRawData::digital2, kPadCtrl_Cross, &PadRawData::pressCross };
-const PadButton kSquare = { &PadRawData::digital2, kPadCtrl_Square, &PadRawData::pressSquare };
-const PadButton kL1 = { &PadRawData::digital2, kPadCtrl_L1, &PadRawData::pressL1 };
-const PadButton kR1 = { &PadRawData::digital2, kPadCtrl_R1, &PadRawData::pressR1 };
-const PadButton kL2 = { &PadRawData::digital2, kPadCtrl_L2, &PadRawData::pressL2 };
-const PadButton kR2 = { &PadRawData::digital2, kPadCtrl_R2, &PadRawData::pressR2 };
+const PadButton kButtons[] = {
+    { &PadRawData::digital1, kPadCtrl_Up, &PadRawData::pressUp },
+    { &PadRawData::digital1, kPadCtrl_Down, &PadRawData::pressDown },
+    { &PadRawData::digital1, kPadCtrl_Left, &PadRawData::pressLeft },
+    { &PadRawData::digital1, kPadCtrl_Right, &PadRawData::pressRight },
+    { &PadRawData::digital1, kPadCtrl_Start, nullptr },
+    { &PadRawData::digital1, kPadCtrl_Select, nullptr },
+    { &PadRawData::digital1, kPadCtrl_L3, nullptr },
+    { &PadRawData::digital1, kPadCtrl_R3, nullptr },
+    { &PadRawData::digital2, kPadCtrl_Triangle, &PadRawData::pressTriangle },
+    { &PadRawData::digital2, kPadCtrl_Circle, &PadRawData::pressCircle },
+    { &PadRawData::digital2, kPadCtrl_Cross, &PadRawData::pressCross },
+    { &PadRawData::digital2, kPadCtrl_Square, &PadRawData::pressSquare },
+    { &PadRawData::digital2, kPadCtrl_L1, &PadRawData::pressL1 },
+    { &PadRawData::digital2, kPadCtrl_R1, &PadRawData::pressR1 },
+    { &PadRawData::digital2, kPadCtrl_L2, &PadRawData::pressL2 },
+    { &PadRawData::digital2, kPadCtrl_R2, &PadRawData::pressR2 },
+};
+constexpr size_t kButtonCount = sizeof(kButtons) / sizeof(kButtons[0]);
+const PadButton& kUp = kButtons[0];
+const PadButton& kDown = kButtons[1];
+const PadButton& kLeft = kButtons[2];
+const PadButton& kRight = kButtons[3];
+const PadButton& kStart = kButtons[4];
+const PadButton& kSelect = kButtons[5];
+const PadButton& kL3 = kButtons[6];
+const PadButton& kR3 = kButtons[7];
+const PadButton& kTriangle = kButtons[8];
+const PadButton& kCircle = kButtons[9];
+const PadButton& kCross = kButtons[10];
+const PadButton& kSquare = kButtons[11];
+const PadButton& kL1 = kButtons[12];
+const PadButton& kR1 = kButtons[13];
+const PadButton& kL2 = kButtons[14];
+const PadButton& kR2 = kButtons[15];
 
 struct KeyBinding {
     SDL_Scancode key;
@@ -135,7 +158,31 @@ public:
             ReadController(m_controllers[port], data);
         if (port == 0)
             ReadKeyboard(data);
+        AddMissedPresses(port, data);
         return true;
+    }
+
+    // A key or button went down (from the window's events).
+    void NotePress(int port, const PadButton& button)
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_pressed[port][size_t(&button - kButtons)] = SDL_GetTicks() | 1u;
+    }
+
+    void NoteControllerPress(SDL_JoystickID id, uint8_t sdlButton)
+    {
+        int port = -1;
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            for (int i = 0; i < kMaxPadPorts; ++i)
+                if (m_controllers[i] && SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(m_controllers[i])) == id)
+                    port = i;
+        }
+        if (port < 0)
+            return;
+        for (const ControllerBinding& b : kControllerButtons)
+            if (b.button == sdlButton)
+                NotePress(port, *b.pad);
     }
 
     void SetPortSetting(int port, uint32_t setting) override
@@ -180,6 +227,17 @@ public:
     }
 
 private:
+    void AddMissedPresses(int port, PadRawData& data)
+    {
+        const uint32_t now = SDL_GetTicks();
+        for (size_t i = 0; i < kButtonCount; ++i) {
+            uint32_t& pressed = m_pressed[port][i];
+            if (pressed && now - pressed < kMissedPressMs && !(data.*kButtons[i].word & kButtons[i].bit))
+                Press(data, kButtons[i]);
+            pressed = 0;
+        }
+    }
+
     static void ReadController(SDL_GameController* controller, PadRawData& data)
     {
         for (const ControllerBinding& b : kControllerButtons)
@@ -218,6 +276,7 @@ private:
     std::mutex m_mutex;
     std::array<SDL_GameController*, kMaxPadPorts> m_controllers{};
     std::array<uint32_t, kMaxPadPorts> m_settings{};
+    uint32_t m_pressed[kMaxPadPorts][kButtonCount]{};   // when, 0 = seen or not pressed
 };
 
 SdlPads* g_pads = nullptr;
@@ -248,6 +307,12 @@ void HandlePadEvent(const SDL_Event& event)
         g_pads->Connect(event.cdevice.which);
     else if (event.type == SDL_CONTROLLERDEVICEREMOVED)
         g_pads->Disconnect(event.cdevice.which);
+    else if (event.type == SDL_CONTROLLERBUTTONDOWN)
+        g_pads->NoteControllerPress(event.cbutton.which, event.cbutton.button);
+    else if (event.type == SDL_KEYDOWN && !event.key.repeat)
+        for (const KeyBinding& b : kKeys)
+            if (b.key == event.key.keysym.scancode)
+                g_pads->NotePress(0, *b.button);
 }
 
 } // namespace plat::sdl
