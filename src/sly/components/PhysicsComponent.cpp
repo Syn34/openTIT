@@ -117,8 +117,10 @@ constexpr int32_t kCharacterVdbColor = int32_t(0xA0FF0000u);
 // The one character listener all physics components share (0x0105C8E0).
 CharacterContactListener& SharedCharacterListener()
 {
-    static CharacterContactListener* listener = new CharacterContactListener();
-    return *listener;
+    // Not made with new: that is the level's Havok heap, which goes away with
+    // the level while this one is used by every level.
+    static CharacterContactListener listener;
+    return listener;
 }
 
 // Hands the contact points of a character body to its component (the
