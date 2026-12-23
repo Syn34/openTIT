@@ -309,7 +309,6 @@ CharacterMoveResult CharacterBody::Move(const ape::Vec3& velocity, float dt)
     // Keep to the ground going down steps and slopes, unless moving away
     // from it.
     if (m_settings.snapToGround && before.supported && Dot(velocity, up) <= 0.0f) {
-        World* world = m_body->GetWorld();
         ape::Matrix34 frame = m_body->Transform();
         const ape::Vec3 drop = Mul(up, -(m_settings.stepHeight + m_settings.skinWidth));
         const float f = FreeWay(frame, Add(frame.translation, drop));

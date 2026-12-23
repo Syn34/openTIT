@@ -49,7 +49,12 @@ agl::AglDrawVertex* BeginGuiQuad(const ApeGuiObject* object, agl::AglMaterial* m
 {
     agl::AglDrawList& list = GetGuiDrawList();
     list.SetMaterial(material, kGuiDrawTag);
-    list.SetWorldMatrix(object->GetWorldMatrix(), kGuiDrawTag);
+    // In flat views the quads lie on the near plane, whatever their depth.
+    Matrix34 world = object->GetWorldMatrix();
+    const agl::AglRenderTarget* target = GetGuiDrawTarget();
+    if (target && target->projectionType != agl::kAglProjection_Perspective)
+        world.translation.z = -1.0f;
+    list.SetWorldMatrix(world, kGuiDrawTag);
     object->GetLayoutSize(size);
     origin[0] = size[0] * -0.5f * AlignH(object->flags);
     origin[1] = size[1] * -0.5f * AlignV(object->flags);
