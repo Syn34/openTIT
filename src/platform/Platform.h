@@ -36,6 +36,11 @@ uint64_t GetTimeBase();
 uint64_t GetTimeBaseFrequency();
 void SleepUsec(uint64_t usec);
 
+// Puts the calling thread ahead of the game's own threads (the console gave
+// its sound threads high priorities), so that loading a level cannot starve
+// the sound output. Nothing changes where the system refuses.
+void RaiseThreadPriority();
+
 // ---------------------------------------------------------------------------
 // Synchronisation
 // ---------------------------------------------------------------------------

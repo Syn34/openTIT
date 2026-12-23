@@ -63,10 +63,10 @@ void ForEachChild(const Entity* entity, Fn fn)
 template <class Fn>
 void ForEachComponent(const Entity* entity, Fn fn)
 {
-    if (!entity->components)
-        return;
-    for (EntityComponent* component : *entity->components)
-        fn(component);
+    // A component may take itself or another one off the list meanwhile, so
+    // the list is looked at again each time (as on the console).
+    for (uint32_t i = 0; entity->components && i < entity->components->Count(); ++i)
+        fn((*entity->components)[i]);
 }
 
 struct NameSearch {

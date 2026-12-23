@@ -1,6 +1,8 @@
 // See SndDriver.h.
 #include "middleware/audio/SndDriver.h"
 
+#include "platform/Platform.h"
+
 #include <chrono>
 #include <cmath>
 
@@ -151,6 +153,7 @@ bool Driver::PostBlocks(uint32_t count, uint64_t batchTimeUs) {
 // Driver thread: once per block period, render every ring block the hardware has freed.
 // @func 0x00712930 Driver::DriverLoop
 void Driver::DriverLoop() {
+    plat::RaiseThreadPriority();
     streamTimeUs_ = 0.0;
     const uint32_t mask = ringBlocks - 1;
     const uint32_t blockFloats = blockSamples * channels;
@@ -204,6 +207,7 @@ void Driver::DriverLoop() {
 // Client thread: runs the client callback once per block the driver reported.
 // @func 0x00712D4C Driver::ClientLoop
 void Driver::ClientLoop() {
+    plat::RaiseThreadPriority();
     for (;;) {
         BlockEvent event;
         {

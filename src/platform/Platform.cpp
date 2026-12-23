@@ -22,6 +22,10 @@
 #include <windows.h>
 #else
 #include <unistd.h>
+#if defined(__linux__)
+#include <sys/resource.h>
+#include <sys/syscall.h>
+#endif
 #endif
 
 namespace plat {
@@ -84,6 +88,15 @@ uint64_t GetTimeBaseFrequency()
 void SleepUsec(uint64_t usec)
 {
     std::this_thread::sleep_for(std::chrono::microseconds(usec));
+}
+
+void RaiseThreadPriority()
+{
+#if defined(_WIN32)
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+#elif defined(__linux__)
+    setpriority(PRIO_PROCESS, id_t(syscall(SYS_gettid)), -10);   // needs the right to do so
+#endif
 }
 
 // ---------------------------------------------------------------------------

@@ -66,12 +66,15 @@ void MutexUnlock(int32_t slot) {
 // that runs `entry(this)`. On failure everything is torn down again and -1 is returned.
 // @func 0x00703F10 WorkerThread::Start
 int32_t WorkerThread::Start(int32_t priority, uint32_t stackSize, Entry entry) {
-    (void)priority;
+    (void)priority;    // the stream threads always run ahead of the game's
     (void)stackSize;
     failed = 0;
     signalled = false;
     try {
-        thread = std::thread([this, entry] { entry(this); });
+        thread = std::thread([this, entry] {
+            plat::RaiseThreadPriority();
+            entry(this);
+        });
     } catch (...) {
         return -1;
     }
