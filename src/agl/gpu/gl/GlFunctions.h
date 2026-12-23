@@ -69,6 +69,7 @@ namespace agl::gpu::gl {
     X(ShaderSource, PFNGLSHADERSOURCEPROC)                              \
     X(Uniform1f, PFNGLUNIFORM1FPROC)                                    \
     X(Uniform2f, PFNGLUNIFORM2FPROC)                                    \
+    X(Uniform2fv, PFNGLUNIFORM2FVPROC)                                  \
     X(Uniform1i, PFNGLUNIFORM1IPROC)                                    \
     X(Uniform4fv, PFNGLUNIFORM4FVPROC)                                  \
     X(UniformBlockBinding, PFNGLUNIFORMBLOCKBINDINGPROC)                \

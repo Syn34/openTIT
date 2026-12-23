@@ -844,16 +844,18 @@ void GlDevice::ApplyTextures(const GlProgram& program)
     // Uploads bind their texture to unit 0, so all of them come first.
     GLuint textures[kUsedTextureUnits] = {};
     GLenum targets[kUsedTextureUnits] = {};
+    ImagePosition windows[kUsedTextureUnits];
     for (int i = 0; i < kUsedTextureUnits; ++i) {
         if (!(program.usedUnits & (1u << i)) || !m_units[i].control.enable)
             continue;
-        textures[i] = m_textures.Resolve(m_units[i].desc, targets[i]);
+        textures[i] = m_textures.Resolve(m_units[i].desc, targets[i], windows[i]);
         // GL does not allow reading the image that is drawn into.
         if (textures[i] != 0 && textures[i] == m_targetDepth.texture)
             textures[i] = SnapshotDepth();
     }
 
     float units[kUsedTextureUnits][4] = {};
+    float offsets[kUsedTextureUnits][2] = {};
     int cubeUnit = -1;
     for (int i = 0; i < kUsedTextureUnits; ++i) {
         TextureUnit& unit = m_units[i];
@@ -877,6 +879,12 @@ void GlDevice::ApplyTextures(const GlProgram& program)
         if ((unit.desc.format & kTexFmt_Unnormalized) && unit.desc.width && unit.desc.height) {
             units[i][0] = 1.0f / float(unit.desc.width);
             units[i][1] = 1.0f / float(unit.desc.height);
+        }
+        if (const RenderImage* image = windows[i].image) {
+            units[i][0] *= float(unit.desc.width) / float(image->width);
+            units[i][1] *= float(unit.desc.height) / float(image->height);
+            offsets[i][0] = float(windows[i].x) / float(image->width);
+            offsets[i][1] = float(windows[i].y) / float(image->height);
         }
         // NOTE: the flag is a bit per component; the shader decodes the three
         // colour components together, after filtering.
@@ -904,6 +912,8 @@ void GlDevice::ApplyTextures(const GlProgram& program)
         }
     }
     gl.Uniform4fv(program.units, kUsedTextureUnits, units[0]);
+    if (program.unitOffsets >= 0)
+        gl.Uniform2fv(program.unitOffsets, kUsedTextureUnits, offsets[0]);
     if (program.cubeUnit >= 0)
         gl.Uniform1i(program.cubeUnit, cubeUnit);
 }
@@ -997,10 +1007,11 @@ void GlDevice::TraceDraw(const char* kind, const GlProgram* program, PrimitiveTy
     std::fprintf(f, "#%d %s prim %d count %u  %s | %s%s\n", number, kind, int(primitive), count,
                  m_vertexProgram ? m_vertexProgram->name : "?", m_fragmentProgram ? m_fragmentProgram->name : "?",
                  program ? "" : "  LEFT OUT");
-    std::fprintf(f, "   target %p depth %p %ux%u  blend %d %X %X eq %X mask %X  depth %d func %X write %d  stencil %d  cull %d %X front %X  alpha %d %X %u\n",
+    std::fprintf(f, "   target %p depth %p %ux%u  blend %d %X %X eq %X mask %X  depth %d func %X write %d  stencil %d func %X ref %X mask %X write %X  cull %d %X front %X  alpha %d %X %u\n",
                  m_surface.color[0].data, m_surface.depth.data, m_surface.width, m_surface.height, s.blend,
                  unsigned(s.blendFunc.srcColor), unsigned(s.blendFunc.dstColor), unsigned(s.blendEquation.color), s.colorMask,
-                 s.depthTest, unsigned(s.depthFunc), s.depthMask, s.stencilTest, s.cull, unsigned(s.cullFace),
+                 s.depthTest, unsigned(s.depthFunc), s.depthMask, s.stencilTest,
+                 unsigned(s.stencilFunc.func), unsigned(s.stencilFunc.ref), s.stencilFunc.mask, s.stencilMask, s.cull, unsigned(s.cullFace),
                  unsigned(s.frontFace), s.alphaTest, unsigned(s.alphaFunc), s.alphaRef);
     for (int i = 0; i < kUsedTextureUnits; ++i)
         if (m_units[i].control.enable)

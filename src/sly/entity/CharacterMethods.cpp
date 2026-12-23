@@ -817,11 +817,11 @@ void Character::SetActive(bool active)
 {
     if (EntityComponent* physics = GetComponent00()) {
         if (!(classBits & 1)) {
-            PhysicsCompSetDisabled(physics, !active);
+            PhysicsCompSetBodyEnabled(physics, !active);
         } else {
             physics->SetOption(!active);
             if (!active)
-                PhysicsCompSetDisabled(physics, true);
+                PhysicsCompSetBodyEnabled(physics, true);
             else
                 field_17C = controller;
         }
@@ -1823,7 +1823,7 @@ void Character::HandleMessage(const EntityMessage& msg)
         if (held && (held->typeBits[0] & 0x10) && held->listener && !ListenerIsHeavy(held->listener)) {
             levels::ai::SignalAIControllerOn(held);
             if (EntityComponent* physics = held->GetComponent00())
-                PhysicsCompSetDisabled(physics, false);
+                PhysicsCompSetBodyEnabled(physics, false);
             EntityChildLink link;
             link.child = held;
             link.offset = {0.0f, 0.0f, 0.0f, 0.0f};

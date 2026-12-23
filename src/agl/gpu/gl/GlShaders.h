@@ -36,6 +36,7 @@ struct GlProgram {
     GLint branches = -1;         // switches of the vertex program
     GLint fragmentConstants = -1;
     GLint units = -1;
+    GLint unitOffsets = -1;
     GLint cubeUnit = -1;
     GLint alphaFunc = -1;
     GLint alphaRef = -1;

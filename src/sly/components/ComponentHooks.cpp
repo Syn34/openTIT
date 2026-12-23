@@ -11,6 +11,7 @@
 #include "sly/entity/PhysicalEntity.h"
 #include "sly/entity/PhysicsHooks.h"
 #include "sly/entity/PropEntities.h"
+#include "sly/game/hud/HudHooks.h"
 #include "sly/game/AppRuntime.h"
 #include "sly/game/goals/Goal.h"
 #include "sly/game/goals/JobManager.h"
@@ -472,13 +473,12 @@ entity::Entity* GameCameraEntity()
 {
     return g_game ? static_cast<entity::Entity*>(g_game->camera) : nullptr;
 }
-// Draw function 0x005A1524 (ape::world::DrawObjectCallback). NOTE: the console records the draw on the world's render call buffer; the
-// PC renderer draws at once. The objects queued here are render objects
-// (geometry instances).
+// Draw function 0x005A1524 (ape::world::DrawObjectCallback), recorded in the
+// call buffer of the pass that is open; the objects queued here are render
+// objects (geometry instances) without children to draw.
 void QueueObjectDraw(ape::world::ApeObj* object)
 {
-    if (object)
-        ape::world::DrawObjectCallback(static_cast<ape::world::ApeRenderObj*>(object));
+    hud::HudQueueObjectDraw(object, false);
 }
 void RequestFrameCapture(agl::AglTexture* target) { AppRequestFrameCapture(1, &target->image); }
 

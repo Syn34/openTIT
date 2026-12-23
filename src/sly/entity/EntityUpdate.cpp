@@ -45,10 +45,10 @@ const ape::Vec3 kNoOffset = { 0.0f, 0.0f, 0.0f, 0.0f };     // 0x01164B40
 } // namespace
 
 // @func 0x000DD778 QueuedUpdateTransform
-void QueuedUpdateTransform(void* owner, Entity* entity)
+void QueuedUpdateTransform(void* owner, Entity* entity, float dt)
 {
     (void)owner;
-    entity->UpdateTransform();
+    entity->UpdateTransform(dt);
 }
 
 // @func 0x000CEA48 Entity::AttachTransform

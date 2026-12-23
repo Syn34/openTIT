@@ -1467,11 +1467,11 @@ void SimpleWheeledVehicle::PlaceWheels(float dt)
 }
 
 // @func 0x0024C784 SimpleWheeledVehicle::QueuedUpdateTransform
-void SimpleWheeledVehicle::QueuedUpdateTransform(void* unused, void* context)
+void SimpleWheeledVehicle::QueuedUpdateTransform(void* unused, void* context, float dt)
 {
     (void)unused;
     if (auto* vehicle = static_cast<SimpleWheeledVehicle*>(context))
-        vehicle->UpdateTransform();
+        vehicle->UpdateTransform(dt);
 }
 
 // @func 0x0024D6B0 SimpleWheeledVehicle::UpdateTransform

@@ -273,7 +273,7 @@ private:
     void UpdateScriptState();                   // 0x00248BB0
     // Script state of the current motion (driving, idle or airborne).
     uint32_t MotionState() const;
-    static void QueuedUpdateTransform(void* unused, void* context);   // 0x0024C784
+    static void QueuedUpdateTransform(void* unused, void* context, float dt);   // 0x0024C784
     void UpdateDriving(float dt);               // 0x0024A4D0
     void UpdateTargetMarker();                  // 0x00249C18 (VehicleTargetMarker.h)
     void ProbeAhead(float dt);                  // 0x00248E00

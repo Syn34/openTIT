@@ -106,7 +106,7 @@ void PhysicsCompResetAfterSwap(EntityComponent* component)
 {
     static_cast<components::PhysicsComponent*>(component)->SetMovementMode(components::kPhysMode_Ground);
 }
-void PhysicsCompSetDisabled(EntityComponent* component, bool disabled) { PhysicsOf(component)->SetBodyEnabled(!disabled); }
+void PhysicsCompSetBodyEnabled(EntityComponent* component, bool enabled) { PhysicsOf(component)->SetBodyEnabled(enabled); }
 // Foot IK set `event` is switched off.
 void CharacterCompSendAnimEvent(EntityComponent* component, uint32_t event)
 {
@@ -161,6 +161,11 @@ void RenderObjectSetLodField(ape::world::ApeObj* object, int32_t value)
         static_cast<ape::world::ApeRenderObj*>(object)->SetLodField(uint32_t(value));
 }
 void GameWorldQueueCallback(int list, WorldCallback fn, void* owner, Entity* entity)
+{
+    if (g_game)
+        g_game->AddCallback(list, reinterpret_cast<void*>(fn), owner, entity);
+}
+void GameWorldQueueCallback(int list, TimedWorldCallback fn, void* owner, Entity* entity)
 {
     if (g_game)
         g_game->AddCallback(list, reinterpret_cast<void*>(fn), owner, entity);

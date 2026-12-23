@@ -57,7 +57,7 @@ void RigidBodySetGravityFactor(void* body, float factor);
 // enabling/disabling its body (0x00260C14).
 void PhysicsCompReset(EntityComponent* component);
 void PhysicsCompResetAfterSwap(EntityComponent* component);
-void PhysicsCompSetDisabled(EntityComponent* component, bool disabled);
+void PhysicsCompSetBodyEnabled(EntityComponent* component, bool enabled);
 // Sends an animation event to the character component's controller (+0x24, 0x0035327C).
 void CharacterCompSendAnimEvent(EntityComponent* component, uint32_t event);
 // The character component's animation controller (+0x24) is present, and its
@@ -201,6 +201,9 @@ int32_t RenderObjectLodField(const ape::world::ApeObj* object);   // bits 18-23 
 // Game world callback lists (0x0046B5F8): `fn(owner, entity)` runs later.
 using WorldCallback = void (*)(void* owner, Entity* entity);
 void GameWorldQueueCallback(int list, WorldCallback fn, void* owner, Entity* entity);
+// The same for one that needs the frame time.
+using TimedWorldCallback = void (*)(void* owner, Entity* entity, float dt);
+void GameWorldQueueCallback(int list, TimedWorldCallback fn, void* owner, Entity* entity);
 // Takes the callbacks of `owner` off a game world list (0x0046B7A4).
 void GameWorldDequeueCallbacks(int list, void* owner);
 // Minigame reaction when the Bentley rewinds to its track (0x003F2990).

@@ -42,8 +42,10 @@ class TextureCache {
 public:
     // The GL texture for 'desc': the render image at that address, or the
     // uploaded image. 0 when the format is not supported (logged once).
-    // 'target' receives its kind (2D or cube map).
-    GLuint Resolve(const TextureDesc& desc, GLenum& target);
+    // 'target' receives its kind (2D or cube map). 'window' receives the
+    // render image and the place in it when the texture is only a part of a
+    // larger surface (a shadow cascade); otherwise its image is null.
+    GLuint Resolve(const TextureDesc& desc, GLenum& target, ImagePosition& window);
 
     // Render image for a surface at 'memory', made (cleared to zero) when
     // needed. A change of size keeps the overlapping part.

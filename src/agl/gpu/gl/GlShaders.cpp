@@ -174,6 +174,7 @@ uniform int uAttributes;
 // Of each unit: the scale of its coordinates (images addressed in texels),
 // whether it is stored in sRGB, whether it has an image at all.
 uniform vec4 uUnits[6];
+uniform vec2 uUnitOffsets[6];   // where a texture that is part of a surface starts in it
 uniform sampler2D uTexture0;
 uniform sampler2D uTexture1;
 uniform sampler2D uTexture2;
@@ -194,7 +195,7 @@ vec4 Decode(vec4 texel, int unit)
     vec3 high = pow((texel.rgb + 0.055) / 1.055, vec3(2.4));
     return vec4(mix(high, low, vec3(lessThanEqual(texel.rgb, vec3(0.04045)))), texel.a);
 }
-#define SAMPLE_(unit, uv) Decode(texture(uTexture##unit, (uv) * uUnits[unit].xy), unit)
+#define SAMPLE_(unit, uv) Decode(texture(uTexture##unit, (uv) * uUnits[unit].xy + uUnitOffsets[unit]), unit)
 #define SAMPLE(unit, uv) SAMPLE_(unit, uv)
 #define HAS_UNIT(unit) (uUnits[unit].w > 0.5)
 
@@ -312,7 +313,7 @@ void main()
     if (all(greaterThanEqual(place.xyz, vec3(0.0))) && all(lessThanEqual(place.xyz, vec3(1.0)))) {
         for (int i = 0; i < 4; ++i) {
             vec2 offset = (vec2(float(i & 1), float(i >> 1)) - 0.5) * fc[1].xy;
-            shade += texture(uTexture1, (place.xy + offset) * uUnits[1].xy).r < place.z - 0.0005 ? 0.25 : 0.0;
+            shade += texture(uTexture1, clamp(place.xy + offset, 0.0, 1.0) * uUnits[1].xy + uUnitOffsets[1]).r < place.z - 0.0005 ? 0.25 : 0.0;
         }
     }
     float away = 1.0 / max(fc[2].x + depth * fc[2].y, 0.000001);
@@ -543,6 +544,7 @@ GlProgram LinkProgram(const std::string& defines, std::initializer_list<const ch
     program.branches = gl.GetUniformLocation(program.id, "uBranches");
     program.fragmentConstants = gl.GetUniformLocation(program.id, "fc");
     program.units = gl.GetUniformLocation(program.id, "uUnits");
+    program.unitOffsets = gl.GetUniformLocation(program.id, "uUnitOffsets");
     program.cubeUnit = gl.GetUniformLocation(program.id, "uCubeUnit");
     program.alphaFunc = gl.GetUniformLocation(program.id, "uAlphaFunc");
     program.alphaRef = gl.GetUniformLocation(program.id, "uAlphaRef");

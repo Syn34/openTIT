@@ -657,10 +657,10 @@ void RopeEntity::ApplySolver()
 }
 
 // @func 0x001BD614 RopeQueuedUpdateTransform
-void RopeQueuedUpdateTransform(void* owner, Entity* rope)
+void RopeQueuedUpdateTransform(void* owner, Entity* rope, float dt)
 {
     (void)owner;
-    rope->UpdateTransform();
+    rope->UpdateTransform(dt);
 }
 
 } // namespace entity

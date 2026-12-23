@@ -769,7 +769,7 @@ void EntityAnimEventListener(const char* name, uint32_t argument, void* user);
 
 // Game world callback that runs the entity's slot 12 (UpdateTransform)
 // later in the frame (lists 0 and 2) (0x000DD778).
-void QueuedUpdateTransform(void* owner, Entity* entity);
+void QueuedUpdateTransform(void* owner, Entity* entity, float dt);
 
 // One entity's share of the frame: the update step (flags, slot 4, child
 // transforms, motion) and the post-update step (slot 5, world object sync,

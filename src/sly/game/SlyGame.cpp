@@ -480,14 +480,12 @@ void SlyGame::RemoveCallback(int list, void* context, entity::Entity* owner)
 // @func 0x0045900C SlyGame::RunCallbacks
 void SlyGame::RunCallbacks(int list, float dt, bool clear)
 {
-    // NOTE: the console passes the frame time in a float register next to
-    // the context; the port's callbacks take (unused, context) only.
-    (void)dt;
-    using Fn = void (*)(void* unused, void* context);
+    // The frame time comes last; most callbacks have no use for it and do not declare it.
+    using Fn = void (*)(void* unused, void* context, float dt);
     ape::ApeTArray<WorldCallback>& callbacks = callbackLists[list];
     for (size_t i = 0; i < callbacks.Count(); ++i) {
         const WorldCallback& entry = callbacks[i];
-        reinterpret_cast<Fn>(entry.function)(nullptr, entry.context);
+        reinterpret_cast<Fn>(entry.function)(nullptr, entry.context, dt);
     }
     if (clear)
         callbacks.Clear();

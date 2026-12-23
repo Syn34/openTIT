@@ -133,7 +133,7 @@ public:
 
 // Game world callback queued by the rope: its slot 12 later in the frame
 // (0x001BD614).
-void RopeQueuedUpdateTransform(void* owner, Entity* rope);
+void RopeQueuedUpdateTransform(void* owner, Entity* rope, float dt);
 
 } // namespace entity
 } // namespace sly

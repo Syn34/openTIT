@@ -338,9 +338,10 @@ bool TextureCache::UploadPixels(Upload& upload)
     return true;
 }
 
-GLuint TextureCache::Resolve(const TextureDesc& desc, GLenum& target)
+GLuint TextureCache::Resolve(const TextureDesc& desc, GLenum& target, ImagePosition& window)
 {
     target = GL_TEXTURE_2D;
+    window = {};
     if (desc.memory.IsNull() || desc.width == 0 || desc.height == 0)
         return 0;
     const auto* memory = static_cast<const uint8_t*>(desc.memory.data);
@@ -351,10 +352,12 @@ GLuint TextureCache::Resolve(const TextureDesc& desc, GLenum& target)
         RenderImage& image = it->second;
         if (image.swizzled ? !IsLinear(desc) : IsLinear(desc) && desc.pitch == image.pitch) {
             if (image.width != desc.width || image.height != desc.height) {
-                if (!image.provisional)
-                    ReportOnce("render target read with another size", desc.format | 0x200u);
-                else
+                if (image.provisional)
                     Resize(image, desc.width, desc.height);
+                else if (desc.width <= image.width && desc.height <= image.height)
+                    window = { &image, 0, 0 };
+                else
+                    ReportOnce("render target read with another size", desc.format | 0x200u);
                 image.provisional = false;
             }
             if (image.format == GL_RGBA8) {
@@ -369,6 +372,15 @@ GLuint TextureCache::Resolve(const TextureDesc& desc, GLenum& target)
         g_gl.DeleteTextures(1, &image.texture);
         m_images.erase(it);
         ++m_generation;
+    }
+    // A part of a surface that does not start at its first pixel.
+    if (IsLinear(desc)) {
+        const ImagePosition part = FindRenderImage(memory);
+        if (part.image && !part.image->swizzled && part.image->pitch == desc.pitch &&
+            part.x + desc.width <= part.image->width && part.y + desc.height <= part.image->height) {
+            window = part;
+            return part.image->texture;
+        }
     }
 
     Upload& upload = m_uploads[memory];
