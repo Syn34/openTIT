@@ -308,6 +308,7 @@ TriggerBase::TriggerBase(const TriggerInstanceDesc& desc, uint16_t capacity, boo
     m_aabbVolume = desc.aabbVolume;
     m_ownsVolume = desc.ownsVolume;
     m_volume = desc.volume;
+    field_D0 = 0.0f;   // never suspended for its distance: a volume can reach far beyond its middle
 
     ChangeEnabled(desc.startEnabled);
     if (!m_ownsVolume)

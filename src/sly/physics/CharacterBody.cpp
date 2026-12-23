@@ -265,13 +265,17 @@ ape::Vec3 CharacterBody::SlideMove(const ape::Vec3& delta, CharacterMoveResult& 
                 continue;
             }
             result.hitWall = true;
-            // Never climb a steep slope by sliding: keep the slide horizontal
-            // when moving into it.
-            if (upness > 0.0f && Dot(remaining, up) <= 0.0f) {
+            // Never climb a steep slope by walking into it: where sliding along it would lead up, go
+            // across it instead. (Only then: treated as upright always, a slope below would stop
+            // every way down, and with it the way across.)
+            if (!m_settings.climbSteepSlopes && upness > 0.0f && Dot(remaining, up) <= 0.0f
+                && Dot(RemoveAlong(remaining, normal), up) > 0.0f) {
                 ape::Vec3 flat = RemoveAlong(normal, up);
                 const float flatLength = Length(flat);
-                if (flatLength > 1e-5f)
+                if (flatLength > 1e-5f) {
                     normal = Mul(flat, 1.0f / flatLength);
+                    remaining = RemoveAlong(remaining, up);
+                }
             }
         }
         remaining = RemoveAlong(remaining, normal);

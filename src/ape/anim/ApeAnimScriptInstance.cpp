@@ -303,10 +303,10 @@ void ApeAnimScriptInstance::UpdateAll(float dt)
             instance->Update(dt);
         if (instance->m_removeWhenFinished && instance->IsFinished(false)) {
             // Nobody else has it any more; what it spawned goes with it.
+            // It leaves the list first: deleting it can end other scripts, which changes the list.
             instances[i] = instances.back();
-            instances.back() = instance;
-            delete instance;
             instances.pop_back();
+            delete instance;
             --i;
         }
     }
@@ -319,8 +319,9 @@ void ApeAnimScriptInstance::DestroyAllInstances()
         return;
     std::vector<ApeAnimScriptInstance*>& instances = All();
     while (!instances.empty()) {
-        delete instances.back();
+        ApeAnimScriptInstance* instance = instances.back();
         instances.pop_back();
+        delete instance;
     }
 }
 
@@ -331,11 +332,9 @@ void ApeAnimScriptInstance::DestroyInstance(ApeAnimScriptInstance* instance)
     for (size_t i = 0; i < instances.size(); ++i) {
         if (instances[i] != instance)
             continue;
-        // Swap with the last entry, delete, drop the last entry.
         instances[i] = instances.back();
-        instances.back() = instance;
-        delete instance;
         instances.pop_back();
+        delete instance;
         return;
     }
 }

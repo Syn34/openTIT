@@ -219,6 +219,8 @@ void PhysicsComponent::MoveCharacter(const ape::Vec3& bodyVelocity, float dt)
     const PhysicsMovementMode mode = MovementMode();
     character.Settings().snapToGround = mode == kPhysMode_Ground || mode == kPhysMode_Crawl
                                         || mode == kPhysMode_PlayDead;
+    // Attached to something, the character goes where the attachment has it.
+    character.Settings().climbSteepSlopes = mode == kPhysMode_Climb || mode == kPhysMode_WallClimb;
     lastMove = character.Move(bodyVelocity, dt);
 }
 
@@ -528,8 +530,12 @@ bool PhysicsComponent::CheckSupport(float dt)
 bool PhysicsComponent::ProbeGround(float dt)
 {
     (void)dt;
+    // On foot only the owners that grab ledges (the players) look for the ground, just below them.
     float range = 0.0f;
-    if (MovementMode() == kPhysMode_Air) {
+    const uint32_t mode = MovementMode();
+    if ((input.flags & 0x00800000u) && (mode == kPhysMode_Ground || mode == kPhysMode_Crawl || mode == kPhysMode_PlayDead))
+        range = g_physicsWalkRayRange;
+    if (mode == kPhysMode_Air) {
         range = input.airRayRange;
         if (!hasGround)
             heightAboveGround = range;

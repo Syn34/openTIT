@@ -86,7 +86,9 @@ void ReportNotLoaded(const char* what, uint32_t nameHash, const std::string& det
         if (!book.reported.emplace(what, nameHash).second)
             return;
     }
-    plat::Log(plat::LogLevel::Warning, "Not loaded: %s %s%s%s\n", what, NameOfHash(nameHash).c_str(),
+    // Every level brings the definitions of all characters and gadgets but only the models it
+    // needs, so most of these are as they should be.
+    plat::Log(plat::LogLevel::Info, "Not in the loaded files: %s %s%s%s\n", what, NameOfHash(nameHash).c_str(),
               detail.empty() ? "" : ", ", detail.c_str());
 }
 

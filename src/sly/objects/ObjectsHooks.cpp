@@ -765,7 +765,7 @@ void EntityTakeHit(Entity* target, EntityHit& hit)
     record.vec10 = hit.direction;
     record.data.knock.amount = hit.amount;
     record.data.knock.knockback = hit.knockback;
-    static_cast<entity::ScriptedEntity*>(target)->ReceiveHit(record);
+    static_cast<entity::ScriptedEntity*>(target)->OnHitCategory3(record);   // slot 86 (+0x158)
     hit.accepted = (record.flags & entity::EntityHitRecord::kHit_Fatal) != 0;
 }
 bool ListenerHasDeathReactions(entity::EntityListener* listener)

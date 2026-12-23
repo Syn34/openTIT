@@ -17,12 +17,12 @@ namespace objects {
 
 namespace {
 constexpr uint32_t kAttr_ScriptLifetimeName = 0xF89FDD94;   // "ScriptLifetime"
-// Sounds of the fall kind. NOTE: names unknown.
-constexpr uint32_t kFallSound = 0xA7012382;
-constexpr uint32_t kFallSound2 = 0x734A2E83;
-// Collision filter words of the volume: the fall kind collides with one more layer.
+// Splash sounds of the water kind. NOTE: names unknown.
+constexpr uint32_t kSplashSound = 0xA7012382;
+constexpr uint32_t kSplashSound2 = 0x734A2E83;
+// Collision filter words of the volume: the water kind collides with one more layer.
 constexpr uint32_t kDeathFilter = 0x14;
-constexpr uint32_t kFallDeathFilter = 0x18;
+constexpr uint32_t kWaterDeathFilter = 0x18;
 
 bool ReadBool(ape::xml::XmlElement* elem, uint32_t attr, bool fallback)
 {
@@ -159,9 +159,9 @@ DeathTrigger::DeathTrigger(const DeathTriggerInstanceDesc& desc)
         }
     }
     if (m_deathKind == 0) {
-        m_fallSound = FindSoundName(kFallSound, 0);
-        m_fallSound2 = FindSoundName(kFallSound2, 0);
-        VolumeSetCollisionFilter(m_volume, kFallDeathFilter);
+        m_splashSound = FindSoundName(kSplashSound, 0);
+        m_splashSound2 = FindSoundName(kSplashSound2, 0);
+        VolumeSetCollisionFilter(m_volume, kWaterDeathFilter);
     } else {
         VolumeSetCollisionFilter(m_volume, kDeathFilter);
     }
@@ -179,8 +179,8 @@ DeathTrigger::DeathTrigger(const DeathTriggerInstanceDesc& desc)
 // @func 0x0021C72C DeathTrigger::~DeathTrigger (deleting)
 DeathTrigger::~DeathTrigger()
 {
-    audio::SoundNameRelease(m_fallSound);
-    audio::SoundNameRelease(m_fallSound2);
+    audio::SoundNameRelease(m_splashSound);
+    audio::SoundNameRelease(m_splashSound2);
     if (m_script)
         ScriptInstanceSetPaused(m_script, true);
 }
@@ -235,28 +235,28 @@ void DeathTrigger::OnEnter(Entity* entity)
     constexpr uint32_t kTypeBit_Physical = 1;
     constexpr uint32_t kTypeBit_Character = 3;
     constexpr uint32_t kTypeBit_13 = 13;
-    constexpr uint32_t kKind_Fall = 0;
-    constexpr uint32_t kKind_Physics = 1;
+    constexpr uint32_t kKind_Water = 0;
+    constexpr uint32_t kKind_Cliff = 1;
     const ape::Vec3& position = entity->transform.translation;
 
     if (entity->HasTypeBit(kTypeBit_Character)) {
-        if (m_deathKind == kKind_Fall || m_deathKind == kKind_Physics) {
+        if (m_deathKind == kKind_Water || m_deathKind == kKind_Cliff) {
             const float surface = SurfaceHeight(entity);
             entity::EntityListener* listener = entity->listener;
             if (listener && !entity::ListenerIsAlly(listener) && ListenerHasDeathReactions(listener)) {
                 // The character plays the reaction itself.
-                constexpr uint32_t kReaction_Fall = 0x146D7244u;
+                constexpr uint32_t kReaction_Drown = 0x146D7244u;
                 constexpr uint32_t kReaction_Physics = 0xFB74B593u;
-                if (m_deathKind == kKind_Fall) {
-                    entity::PlayEntitySound(m_fallSound, &position, nullptr);
-                    ListenerPlayReaction(listener, kReaction_Fall, surface);
+                if (m_deathKind == kKind_Water) {
+                    entity::PlayEntitySound(m_splashSound, &position, nullptr);
+                    ListenerPlayReaction(listener, kReaction_Drown, surface);
                 } else {
                     ListenerPlayReaction(listener, kReaction_Physics, 0.0f);
                 }
                 return;
             }
 
-            // Dying state (layer 0 state 2) with the fall (3) or physics (4)
+            // Dying state (layer 0 state 2) with the water (3) or cliff (4)
             // death, unless the character is already dying some other way.
             constexpr int kState_Dying = 2;
             if (entity::EntityGetState(entity, 0) == kState_Dying) {
@@ -264,11 +264,11 @@ void DeathTrigger::OnEnter(Entity* entity)
                 if (how == 1 || (how > 2 && how <= 5))
                     return;
             }
-            if (m_deathKind == kKind_Fall)
-                entity::PlayEntitySound(m_fallSound, &position, nullptr);
+            if (m_deathKind == kKind_Water)
+                entity::PlayEntitySound(m_splashSound, &position, nullptr);
             entity::EntitySetState(entity, 0, kState_Dying);
-            entity::EntitySetState(entity, 1, m_deathKind == kKind_Fall ? 3 : 4);
-            CharacterSetDeathParams(entity, surface, m_flags, m_damage, m_deathKind == kKind_Fall);
+            entity::EntitySetState(entity, 1, m_deathKind == kKind_Water ? 3 : 4);
+            CharacterSetDeathParams(entity, surface, m_flags, m_damage, m_deathKind == kKind_Water);
             constexpr uint32_t kScriptState_Killed = 0xDC175839u;
             if (m_script)
                 ScriptInstanceSetStateAndUpdate(m_script, kScriptState_Killed);
@@ -296,9 +296,9 @@ void DeathTrigger::OnEnter(Entity* entity)
     hit.direction = {0.0f, 1.0f, 0.0f, 0.0f};
     hit.amount = static_cast<entity::ScriptedEntity*>(entity)->maxHealth;
     EntityTakeHit(entity, hit);
-    if (hit.accepted && m_deathKind == kKind_Fall) {
+    if (hit.accepted && m_deathKind == kKind_Water) {
         constexpr uint32_t kScript_FellIn = 0x5DF7BE29u;
-        entity::PlayEntitySound(m_fallSound2, &position, nullptr);
+        entity::PlayEntitySound(m_splashSound2, &position, nullptr);
         entity->StartScript(kScript_FellIn, 0, true);
     }
 }

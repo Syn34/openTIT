@@ -271,16 +271,7 @@ void Character::AttachWeapon(uint32_t defName)
     if (!weaponDef)
         return;
 
-    EntityPlacement placement;
-    ape::StrCopyBounded(placement.name, ape::TempFormat("%s_Weapon", object ? object->GetName() : "<unknown>"),
-                        sizeof(placement.name));
-    if (weaponDef->attachments && weaponDef->attachments->Count() != 0) {
-        for (const EntityAttachmentDesc& desc : *weaponDef->attachments) {
-            if (!placement.attachments)
-                placement.attachments = new EntityAttachmentList(4);
-            placement.attachments->PushBack(desc);
-        }
-    }
+    EntityPlacement placement(ape::TempFormat("%s_Weapon", object ? object->GetName() : "<unknown>"), weaponDef);
     if (Entity* weapon = weaponDef->Spawn(&placement))
         EntityAttachSpawned(this, placement, weapon);
 }

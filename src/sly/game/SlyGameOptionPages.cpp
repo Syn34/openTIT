@@ -2094,8 +2094,10 @@ bool SlyGame::OnFrontMainEvent(const ape::GuiEvent& event)
             ChangeState(1, kFront_Cinematics);
             break;
         case kButton_Load:
-            if (LoadGameFromList(&progress) == kSave_Busy)
-                LoadGameFromList(&progress);
+            // NOTE: the console calls this twice in a row; its save browser answers frames
+            // later. A message box answers at once, and the second call would take the
+            // answer from the load page.
+            LoadGameFromList(&progress);
             PauseFade(*this, false);
             ChangeState(1, kFront_Load);
             break;

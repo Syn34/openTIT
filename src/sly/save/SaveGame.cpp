@@ -480,7 +480,8 @@ public:
 
     bool Active() const { return m_active; }
     // Starts asking; false when there is nothing to ask (`minimum` saves are
-    // needed) or no dialog can be shown.
+    // needed) or no dialog can be shown. Without any save the player is told
+    // so, as the console's browser does.
     bool Begin(const char* question, size_t minimum)
     {
         m_question = question;
@@ -490,7 +491,10 @@ public:
             if (IsLoadableSave(entry))
                 m_folders.push_back(entry.name);
         }
-        m_active = m_folders.size() >= minimum && Ask();
+        if (m_folders.empty())
+            m_active = ShowSystemMessage("There is no saved data.", kMessage_Ok);
+        else
+            m_active = m_folders.size() >= minimum && Ask();
         return m_active;
     }
     Result Poll()
@@ -498,7 +502,7 @@ public:
         const int answer = PollSystemMessage();
         if (answer == kSystemMessage_Open)
             return kPending;
-        if (answer == kSystemMessage_Yes) {
+        if (answer == kSystemMessage_Yes && m_index < m_folders.size()) {
             g_chosenFolder = m_folders[m_index];
             m_active = false;
             return kChosen;

@@ -18,7 +18,7 @@ void RememberNamesIn(const uint8_t* data, size_t size);
 // 'Name' when it is known, else the hash as 0x12345678.
 std::string NameOfHash(uint32_t hash);
 
-// Logs once that something the game asks for by name is not there: "Not loaded: <what> <name>".
+// Logs once that something the game asks for by name is not there: "Not in the loaded files: <what> <name>".
 // `detail` may say who asks or what is used instead.
 void ReportNotLoaded(const char* what, uint32_t nameHash, const std::string& detail = std::string());
 

@@ -1072,8 +1072,13 @@ void UpdateGui(float dt)
             s_lastCursor[pad][0] = input.cursor[0];
             s_lastCursor[pad][1] = input.cursor[1];
             auto* held = static_cast<ApeGuiObject*>(s_slots[pad]);
-            if (rests && held && held->IsVisible() && held->HasFlag(ApeGuiObject::kFlag_30))
+            if (rests && held && held->IsVisible() && held->HasFlag(ApeGuiObject::kFlag_30)) {
                 focus = held;
+                // The search below asks whether an entry can have the focus in every frame; some
+                // pages (saving, the cloud transfers) take their steps on that event.
+                constexpr uint32_t kGuiEvent_CanFocus = 3;
+                SendGuiEvent(kGuiEvent_CanFocus, pad, held, 0);
+            }
         }
         if (!focus && (input.flags & kGuiPadInput_Cursor) != 0) {
             float screen[2];

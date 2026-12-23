@@ -106,6 +106,9 @@ before), the list of the archive's files (`opentit_files.txt`) and the saves (`s
 `opentit --export-test-files` copies part of the user's own archive (the interface, scripts,
 front end and first level, up to 3 GB) into smaller archives of less than 380 MB in the folder
 `test_files` of the game, for testing with real files. The game itself is only read.
+`opentit --export-more-levels` does the same for a second set in `test_files_more_levels`: one
+level of each minigame, and the main level, the hideout and one mission level of every other
+episode, without anything the first set has.
 
 A crash is written to the log as offsets into the program.
 `python3 tools/resolve_crash.py opentit.log --symbols FOLDER` names the functions, given the

@@ -24,6 +24,7 @@ struct CharacterSettings {
     ape::Vec3 up{ 0.0f, 1.0f, 0.0f, 0.0f };   // the character's up direction (unit)
     float maxSlopeCos = 0.70710678f;          // cos of the steepest walkable slope
     float stepHeight = 0.3f;                  // highest ledge the character steps onto
+    bool climbSteepSlopes = false;            // the way asked for is followed up steep slopes too
     float supportDistance = 0.1f;             // how far below the feet support is looked for
     float skinWidth = 0.01f;                  // gap kept between the capsule and the level
     bool snapToGround = true;                 // follow the ground down while supported

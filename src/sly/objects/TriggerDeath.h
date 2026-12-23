@@ -25,12 +25,11 @@ constexpr uint32_t kAttr_DeathFlag2 = 0x945416B0;
 constexpr uint32_t kAttr_DeathFlag3 = 0xF1D47360;
 constexpr uint32_t kAttr_DeathFlag4 = 0xF403C89E;
 
-// Death kinds (table 0x00AD3654). Index 0 is the fall/pit kind that plays the
-// two fall sounds; the default is index 3 (hash 0x03D3CDC0).
-// NOTE: names of kinds 0 and 3 unknown.
+// Death kinds (table 0x00AD3654): drowning (plays the two splash sounds), the fall off
+// a cliff (the default), then reactions that come as a fatal hit.
 constexpr uint32_t kDeathTypes[6] = {
-    0x419905DF, 0x07DC7227 /* "Physics" */, 0x04E8CCF7 /* "Water" */,
-    0x03D3CDC0, 0x2DA0A51D /* "Electric" */, 0x0020EE36 /* "Fire" */,
+    0x04E8CCF7 /* "Water" */, 0x03D3CDC0 /* "Cliff" */, 0x2DA0A51D /* "Electric" */,
+    0x0020EE36 /* "Fire" */,  0x8CFF6308 /* "Poison" */, 0x00011A6B /* "Ice" */,
 };
 constexpr uint32_t kDefaultDeathType = 0x03D3CDC0;
 
@@ -98,8 +97,8 @@ public:
 
 private:
     void* m_script = nullptr;                  // 0x1AC script instance of the definition
-    audio::SoundName* m_fallSound = nullptr;   // 0x1B0 (kind 0 only)
-    audio::SoundName* m_fallSound2 = nullptr;  // 0x1B4
+    audio::SoundName* m_splashSound = nullptr;   // 0x1B0 (kind 0 only)
+    audio::SoundName* m_splashSound2 = nullptr;  // 0x1B4
     uint32_t m_deathKind = 1;                  // 0x1B8 index into kDeathTypes
     int m_physicsState = -1;                   // 0x1BC
     float m_damage = 0.0f;                     // 0x1C0
