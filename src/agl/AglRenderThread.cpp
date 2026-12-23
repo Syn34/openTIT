@@ -306,11 +306,11 @@ bool AglUpdate()
 // @func 0x005325D8 BeginGpuFrame
 void BeginGpuFrame(bool clearBackBuffer)
 {
-    // NOTE: the console also waits for the previous flip and recycles the
-    // shader constant patch buffer (reporting its free space); the PC device
-    // does that itself. Recording moves to the other command list half.
-
+    // NOTE: the console also waits for the previous flip; the PC device does that itself.
+    // Recording moves to the other command list half, and the fragment programs of this frame's
+    // draws are patched into the other buffer.
     SwapFrameCommandBuffers();
+    ResetShaderPatchBuffer();
     // Gamma may have been set out of range; re-applying clamps and sends it.
     SetDisplayGamma(GetDisplayGamma());
     ResetRenderState();

@@ -54,28 +54,6 @@ const ApeTagData* FindLightAnimTags(const ApeObj& object)
     return nullptr;
 }
 
-// Value of `key` in a packed tag table (keys ascending), or null.
-const uint8_t* FindTagValue(const ApeTagData& table, uint32_t key)
-{
-    for (uint16_t i = 0; i < table.count; ++i) {
-        if (table.keys[i] == key)
-            return table.values + table.valueOffsets[i];
-        if (table.keys[i] > key)
-            break;
-    }
-    return nullptr;
-}
-
-template <class T>
-bool ReadTag(const ApeTagData& table, uint32_t key, T& out)
-{
-    const uint8_t* value = FindTagValue(table, key);
-    if (!value)
-        return false;
-    std::memcpy(&out, value, sizeof(T));
-    return true;
-}
-
 // Cosine with the engine's parabolic sine approximation, any angle.
 float ParabolicCos(float angle)
 {
@@ -95,16 +73,16 @@ float ParabolicCos(float angle)
 void ReadLightAnimTags(ApeLightAnim& anim, const ApeTagData* tags, int32_t lightType)
 {
     if (tags) {
-        ReadTag(*tags, kTag_AnimMode, anim.mode);
-        ReadTag(*tags, kTag_IntensityOffset, anim.offset);
+        ReadTag(tags, kTag_AnimMode, anim.mode);
+        ReadTag(tags, kTag_IntensityOffset, anim.offset);
         float top;
-        if (ReadTag(*tags, kTag_IntensityAmplitude, top))
+        if (ReadTag(tags, kTag_IntensityAmplitude, top))
             anim.amplitude = top - anim.offset;
-        if (ReadTag(*tags, kTag_IntensityPeriod, anim.period) && anim.period == 0.0f)
+        if (ReadTag(tags, kTag_IntensityPeriod, anim.period) && anim.period == 0.0f)
             anim.offset = 0.0f;   // NOTE: a zero period also clears the offset (console behaviour)
-        ReadTag(*tags, kTag_IntensityVariance, anim.variance);
+        ReadTag(tags, kTag_IntensityVariance, anim.variance);
         uint8_t randomStart;
-        if (ReadTag(*tags, kTag_IntensityRandomStart, randomStart) && randomStart)
+        if (ReadTag(tags, kTag_IntensityRandomStart, randomStart) && randomStart)
             anim.time = RandomUnit(g_gameRandom) * anim.period;
     }
 
@@ -116,7 +94,7 @@ void ReadLightAnimTags(ApeLightAnim& anim, const ApeTagData* tags, int32_t light
     }
     float radius = kDefaultLinkRadius;
     if (tags)
-        ReadTag(*tags, kTag_LinkRadius, radius);
+        ReadTag(tags, kTag_LinkRadius, radius);
     anim.linkRadius = radius;
     anim.linkRadiusSq = radius * radius;
     anim.fullRateRadiusSq = (radius - kLinkFadeBand) * (radius - kLinkFadeBand);

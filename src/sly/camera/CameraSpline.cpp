@@ -28,28 +28,11 @@ const ape::world::ApeTagData* FindTagSet(const ape::world::ApeObj* object, uint3
     return nullptr;
 }
 
-// Value of `key` in a packed tag table (keys sorted ascending), or null.
-const uint8_t* FindTagValue(const ape::world::ApeTagData* table, uint32_t key)
-{
-    for (uint16_t i = 0; i < table->count; ++i) {
-        if (table->keys[i] == key)
-            return table->values + table->valueOffsets[i];
-        if (table->keys[i] > key)
-            break;
-    }
-    return nullptr;
-}
-
-void ReadTag(const ape::world::ApeTagData* table, uint32_t key, float& out)
-{
-    if (const uint8_t* value = FindTagValue(table, key))
-        std::memcpy(&out, value, sizeof(out));
-}
-
 void ReadTagBit(const ape::world::ApeTagData* table, uint32_t key, uint32_t& flags, int bit)
 {
-    if (const uint8_t* value = FindTagValue(table, key))
-        flags = (flags & ~(1u << bit)) | (uint32_t(*value & 1u) << bit);
+    uint8_t value;
+    if (ape::world::ReadTag(table, key, value))
+        flags = (flags & ~(1u << bit)) | (uint32_t(value & 1u) << bit);
 }
 
 const ape::Vec3 kAxisX = { 1.0f, 0.0f, 0.0f, 0.0f };   // 0x01164B50
@@ -88,23 +71,23 @@ SplineCameraMode::SplineCameraMode(GameCamera* owner, Entity* targetEntity, ape:
     SetTarget(targetEntity);
 
     if (const ape::world::ApeTagData* tags = FindTagSet(positionSpline, kTagSet_SplineCamera)) {
-        ReadTag(tags, 0xAF9EDBBDu, speedMax);
-        ReadTag(tags, 0x216839FBu, speedInterp);
-        ReadTag(tags, 0x000110ADu, splineFov);
-        ReadTag(tags, 0x216C76DAu, panAngleMaxH);
-        ReadTag(tags, 0x216C76E8u, panAngleMaxV);
-        ReadTag(tags, 0x66BCC076u, panResistance);
-        ReadTag(tags, 0x6A96433Au, panSpeedMax);
-        ReadTag(tags, 0x492B3B23u, panDampingH);
-        ReadTag(tags, 0x492B3B31u, panDampingV);
-        ReadTag(tags, 0x9A056C52u, targetBlend);
-        ReadTag(tags, 0xEE3F6AE0u, easeIn);
-        ReadTag(tags, 0x230A334Du, easeOut);
+        ape::world::ReadTag(tags, 0xAF9EDBBDu, speedMax);
+        ape::world::ReadTag(tags, 0x216839FBu, speedInterp);
+        ape::world::ReadTag(tags, 0x000110ADu, splineFov);
+        ape::world::ReadTag(tags, 0x216C76DAu, panAngleMaxH);
+        ape::world::ReadTag(tags, 0x216C76E8u, panAngleMaxV);
+        ape::world::ReadTag(tags, 0x66BCC076u, panResistance);
+        ape::world::ReadTag(tags, 0x6A96433Au, panSpeedMax);
+        ape::world::ReadTag(tags, 0x492B3B23u, panDampingH);
+        ape::world::ReadTag(tags, 0x492B3B31u, panDampingV);
+        ape::world::ReadTag(tags, 0x9A056C52u, targetBlend);
+        ape::world::ReadTag(tags, 0xEE3F6AE0u, easeIn);
+        ape::world::ReadTag(tags, 0x230A334Du, easeOut);
         ReadTagBit(tags, 0x9C5022BEu, splineFlags, 28);
         ReadTagBit(tags, 0x791455E7u, splineFlags, 26);
-        ReadTag(tags, 0x2F3F8EDBu, tagOffset.x);
-        ReadTag(tags, 0x2F3F8EDCu, tagOffset.y);
-        ReadTag(tags, 0x2F3F8EDDu, tagOffset.z);
+        ape::world::ReadTag(tags, 0x2F3F8EDBu, tagOffset.x);
+        ape::world::ReadTag(tags, 0x2F3F8EDCu, tagOffset.y);
+        ape::world::ReadTag(tags, 0x2F3F8EDDu, tagOffset.z);
         ReadTagBit(tags, 0x6199CD19u, splineFlags, 27);
     }
     // Without a target spline the camera looks at the target alone.

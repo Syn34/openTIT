@@ -806,12 +806,12 @@ void DefaultCameraMode::UpdateProbeLink()
 {
     if (!probeBodyA || !probeBodyB || !static_cast<physics::Body*>(probeBodyB)->InWorld())
         return;
-    const ape::Vec3 pivotA{0.0f, 0.0f, 0.5f, 0.0f};
-    const ape::Vec3 pivotB{probeEndX, probeEndY, probeLength, 0.0f};
+    const ape::Vec3 nearEnd{0.0f, 0.0f, 0.5f, 0.0f};
+    const ape::Vec3 farEnd{probeEndX, probeEndY, probeLength, 0.0f};
     if (probeLink)
-        SetProbeLinkPivots(probeLink, pivotA, pivotB);
+        SetProbeLinkSegment(probeLink, nearEnd, farEnd);
     else
-        probeLink = CreateProbeLink(probeBodyA, pivotA, probeBodyB, pivotB);
+        probeLink = CreateProbeLink(probeBodyA, probeBodyB, nearEnd, farEnd);
 }
 
 // @func 0x00104310 DefaultCameraMode::SetProbeLength
@@ -1369,9 +1369,8 @@ void DefaultCameraMode::UpdateStage3(float dt, CameraViewState& view)
                                   (locator.z - anchor.z) * invDt * timeScale, 0.0f});
     }
     if (bodyB->InWorld()) {
-        // NOTE: the console also puts body B's centre of mass at (0, 0,
-        // span) in its own frame (on body A's end); physics::Body has no
-        // local centre of mass to set.
+        // Body B's mass sits at body A's end of the probe, so it turns about the target.
+        bodyB->SetLocalCenterOfMass({0.0f, 0.0f, along(anchor, probeEnd), 0.0f});
         bodyB->SetLinearVelocity({(eye.x - probeEnd.x) * invDt * timeScale, (eye.y - probeEnd.y) * invDt * timeScale,
                                   (eye.z - probeEnd.z) * invDt * timeScale, 0.0f});
     }

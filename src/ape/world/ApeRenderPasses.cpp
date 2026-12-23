@@ -52,28 +52,11 @@ constexpr uint32_t kTagFogStart[2]  = { 0xCE12C35Cu, 0xCE12C35Du };   // default
 constexpr uint32_t kTagFogEnd[2]    = { 0x37BFDA6Fu, 0x37BFDA70u };   // default 100
 constexpr uint32_t kTagFogColor[2]  = { 0xBBDF536Bu, 0xBBDF536Cu };   // default colour
 
-// The value bytes of tag 'key' (keys are sorted ascending), or null.
-const uint8_t* FindTagValue(const ApeTagData* tags, uint32_t key)
-{
-    if (!tags)
-        return nullptr;
-    for (uint16_t i = 0; i < tags->count; ++i) {
-        if (tags->keys[i] == key)
-            return tags->values + tags->valueOffsets[i];
-        if (tags->keys[i] > key)
-            break;
-    }
-    return nullptr;
-}
-
 float TagFloat(const ApeTagData* tags, uint32_t key, float fallback)
 {
-    const uint8_t* value = FindTagValue(tags, key);
-    if (!value)
-        return fallback;
-    float result;
-    std::memcpy(&result, value, sizeof(result));
-    return result;
+    float value = fallback;
+    ReadTag(tags, key, value);
+    return value;
 }
 
 } // namespace

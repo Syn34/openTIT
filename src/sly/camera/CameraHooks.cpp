@@ -233,22 +233,22 @@ uint32_t CharacterCollisionGroup(entity::Entity* entity)
     void* body = entity->GetRigidBody();
     return body ? entity::RigidBodyFilterInfo(body) >> 16 : 0;
 }
-void* CreateProbeLink(void* bodyA, const ape::Vec3& pivotA, void* bodyB, const ape::Vec3& pivotB)
+void* CreateProbeLink(void* bodyA, void* bodyB, const ape::Vec3& from, const ape::Vec3& to)
 {
     physics::Body* a = bodyA ? AsObject(bodyA)->AsBody() : nullptr;
     physics::Body* b = bodyB ? AsObject(bodyB)->AsBody() : nullptr;
-    return physics::CreateBallSocketLink(a, pivotA, b, pivotB);
+    return physics::CreateSegmentLink(a, b, from, to);
 }
-void SetProbeLinkPivots(void* link, const ape::Vec3& pivotA, const ape::Vec3& pivotB)
+void SetProbeLinkSegment(void* link, const ape::Vec3& from, const ape::Vec3& to)
 {
     if (link)
-        static_cast<physics::BallSocketConstraint*>(link)->SetPivots(pivotA, pivotB);
+        physics::SetLinkSegment(*static_cast<physics::DataConstraint*>(link), from, to);
 }
 void ReleaseProbeLink(void* link)
 {
     if (!link)
         return;
-    auto* constraint = static_cast<physics::BallSocketConstraint*>(link);
+    auto* constraint = static_cast<physics::DataConstraint*>(link);
     if (physics::World* world = constraint->GetWorld())
         world->RemoveConstraint(constraint);
     constraint->RemoveReference();
@@ -292,6 +292,13 @@ bool CameraStickControlsTarget(entity::Entity* entity)
 {
     if (!entity || !(entity->classBits & 1u))
         return false;
+    // A character while its controls are on (a cutscene or a menu turns them
+    // off); any other target needs its own type bit (vehicles and the like).
+    if (entity->typeBits[0] & 0x8u) {
+        const auto* controller = static_cast<const entity::Character*>(entity)->controller;
+        if (controller && controller->enabled)
+            return true;
+    }
     return (entity->typeBits[2] & 0x400u) != 0;
 }
 float PadAxis(void* pad, int axis)

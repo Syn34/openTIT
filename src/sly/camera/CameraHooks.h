@@ -124,13 +124,13 @@ void SetEntityCollisionFilter(void* entity, uint32_t filter);
 void SetPhantomCollisionFilter(void* phantom, uint32_t filter);
 // Collision group of a character (skin component's shape filter word >> 16), 0 otherwise.
 uint32_t CharacterCollisionGroup(entity::Entity* entity);
-// Joins two bodies at a point given in each body's frame: a ball-and-socket
-// constraint (0x0090D190) wrapped in a malleable one (0x0090EBDC) added to
-// the world (0x009399D0). Returns a physics::BallSocketConstraint the caller
-// owns; release it with ReleaseProbeLink.
-void* CreateProbeLink(void* bodyA, const ape::Vec3& pivotA, void* bodyB, const ape::Vec3& pivotB);
-// New joint points of an existing link (0x0090D55C, 0x0090E9FC).
-void SetProbeLinkPivots(void* link, const ape::Vec3& pivotA, const ape::Vec3& pivotB);
+// Lets body A slide along the segment `from`..`to` of body B's frame and
+// nowhere else: a two-point path (0x0090D190) in a point-to-path constraint
+// (0x0090EBDC) added to the world (0x009399D0). Returns a
+// physics::DataConstraint the caller owns; release it with ReleaseProbeLink.
+void* CreateProbeLink(void* bodyA, void* bodyB, const ape::Vec3& from, const ape::Vec3& to);
+// Another segment for an existing link (0x0090D55C, 0x0090E9FC).
+void SetProbeLinkSegment(void* link, const ape::Vec3& from, const ape::Vec3& to);
 // Takes a link made by CreateProbeLink out of its world and drops the
 // caller's reference.
 void ReleaseProbeLink(void* link);

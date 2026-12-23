@@ -68,18 +68,6 @@ const ape::world::ApeTagData* FindTagSet(const ape::world::ApeObj& object, uint3
     return nullptr;
 }
 
-// Value of `key` in a packed tag table (keys ascending), or null.
-const uint8_t* FindTagValue(const ape::world::ApeTagData& table, uint32_t key)
-{
-    for (uint16_t i = 0; i < table.count; ++i) {
-        if (table.keys[i] == key)
-            return table.values + table.valueOffsets[i];
-        if (table.keys[i] > key)
-            break;
-    }
-    return nullptr;
-}
-
 } // namespace
 
 // @func 0x004A1244 SplineKindOf
@@ -88,9 +76,8 @@ int SplineKindOf(const ape::world::ApeObj& spline)
     // Only the first table is the one looked at when the tag set is found
     // (the console stops at the first "spline" set).
     if (const ape::world::ApeTagData* tags = FindTagSet(spline, kTagSet_Spline)) {
-        if (const uint8_t* value = FindTagValue(*tags, kTag_Type)) {
-            int32_t type;
-            std::memcpy(&type, value, sizeof(type));
+        int32_t type;
+        if (ape::world::ReadTag(tags, kTag_Type, type)) {
             if (type >= 0 && size_t(type) < sizeof(kKindOfTypeValue))
                 return kKindOfTypeValue[type];
             return 0;

@@ -144,9 +144,10 @@ void EntityJobSelectSuspended(const EntitySuspendJobParams& params, std::vector<
         const Entity* entity = EntityAt(kList_All, i);
         if (!entity || !entity->IsAlive())
             continue;
-        bool near = (entity->classBits & 1) || (entity->flags & kEnt_08);
+        // A distance of zero means never: the game camera and the players have it.
+        bool near = (entity->classBits & 1) || (entity->flags & kEnt_08) || entity->field_D0 == 0.0f;
         if (!near) {
-            const float limit = entity->field_D0 >= 0.0f ? entity->field_D0 : params.distanceSq;
+            const float limit = entity->field_D0 > 0.0f ? entity->field_D0 : params.distanceSq;
             const ape::Vec3& at = entity->Position();
             near = DistanceSq(at, params.camera.translation) <= limit ||
                    DistanceSq(at, params.player.translation) <= limit;

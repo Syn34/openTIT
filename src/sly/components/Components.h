@@ -351,6 +351,9 @@ public:
     // puts the interaction into state 4. True when a loot pickup was
     // spawned that counts (0x00268300).
     bool UseItem(entity::Entity* user, bool refuseLootTables);
+    // PC: `item` leaves the game on its own, e.g. because its body fell out of
+    // the world. The console goes on using what is left of it.
+    void ForgetItem(const entity::Entity* item);
     // Whether the selected entry is still within the entry list.
     // @func 0x0074E754 InventoryComponent::HasItemsLeft
     bool HasItemsLeft() const { return selectedEntry < uint32_t(entries.Count()); }

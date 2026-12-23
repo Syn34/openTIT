@@ -471,28 +471,6 @@ int FindTagSet(const ApeTagBlock& tags, uint32_t id)
     return -1;
 }
 
-// Value of 'key' in a packed table (keys ascending), or null.
-const uint8_t* FindTagValue(const ApeTagData& table, uint32_t key)
-{
-    for (uint16_t i = 0; i < table.count; ++i) {
-        if (table.keys[i] == key)
-            return table.values + table.valueOffsets[i];
-        if (table.keys[i] > key)
-            break;
-    }
-    return nullptr;
-}
-
-template <class T>
-bool ReadTag(const ApeTagData* table, uint32_t key, T& out)
-{
-    const uint8_t* value = table ? FindTagValue(*table, key) : nullptr;
-    if (!value)
-        return false;
-    std::memcpy(&out, value, sizeof(T));
-    return true;
-}
-
 bool ReadFlag(const ApeTagData* table, uint32_t key)
 {
     uint8_t value = 0;

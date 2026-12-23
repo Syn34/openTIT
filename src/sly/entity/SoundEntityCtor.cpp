@@ -21,18 +21,6 @@ constexpr uint32_t kTag_TwoD = 0xC33D2173u;
 constexpr uint32_t kTag_AutoPlay = 0x1EF59619u;
 constexpr uint32_t kObjType_SoundInstance = 0x0C;   // NOTE: object type 12 carries the sound tags
 
-// Value of `key` in a packed tag table (keys sorted ascending), or null.
-const uint8_t* FindTagValue(const ape::world::ApeTagData* table, uint32_t key)
-{
-    for (uint16_t i = 0; i < table->count; ++i) {
-        if (table->keys[i] == key)
-            return table->values + table->valueOffsets[i];
-        if (table->keys[i] > key)
-            break;
-    }
-    return nullptr;
-}
-
 const ape::world::ApeTagData* FindTagSet(const ape::world::ApeObj* object, uint32_t id)
 {
     const ape::world::ApeTagBlock* tags = object->GetTags();
@@ -54,16 +42,16 @@ SoundEntity::SoundEntity(const SoundEntityInstanceDesc& desc)
     autoPlay = true;
     if (object && object->GetType() == kObjType_SoundInstance) {
         if (const ape::world::ApeTagData* tags = FindTagSet(object, kTagSet_Sound)) {
-            if (const uint8_t* name = FindTagValue(tags, kTag_Name)) {
+            if (const uint8_t* name = ape::world::FindTagValue(tags, kTag_Name)) {
                 if (name[0] != '\0')
                     soundName = ape::HashNameNoCase(reinterpret_cast<const char*>(name));
             }
-            if (const uint8_t* value = FindTagValue(tags, kTag_Volume))
-                std::memcpy(&volume, value, sizeof volume);
-            if (const uint8_t* value = FindTagValue(tags, kTag_TwoD))
-                nonPositional = *value != 0;
-            if (const uint8_t* value = FindTagValue(tags, kTag_AutoPlay))
-                autoPlay = (*value & 1) != 0;
+            ape::world::ReadTag(tags, kTag_Volume, volume);
+            uint8_t flag;
+            if (ape::world::ReadTag(tags, kTag_TwoD, flag))
+                nonPositional = flag != 0;
+            if (ape::world::ReadTag(tags, kTag_AutoPlay, flag))
+                autoPlay = (flag & 1) != 0;
         }
     }
     if (soundName)

@@ -862,6 +862,17 @@ void InventoryComponent::OnOwnerSpawned(entity::Entity*)
         static_cast<entity::InteractionComponent*>(interaction)->SetState(selectedEntry < entries.Count() ? 0 : 4);
 }
 
+void InventoryComponent::ForgetItem(const entity::Entity* item)
+{
+    for (InventoryEntry* entry : entries) {
+        for (InventoryHeldItem& held : entry->held)
+            if (held.entity == item)
+                held.entity = nullptr;
+        if (entry->entity == item)
+            entry->entity = nullptr;
+    }
+}
+
 // @func 0x00267CCC InventoryComponent::SetVisible
 void InventoryComponent::SetVisible(bool visible, bool immediate)
 {

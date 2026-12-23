@@ -129,18 +129,6 @@ constexpr uint32_t kTag_89962D6F = 0x89962D6Fu;    // NOTE: names unknown for th
 constexpr uint32_t kTag_A78B0427 = 0xA78B0427u;
 constexpr uint32_t kTag_8B3AAEC9 = 0x8B3AAEC9u;
 
-// Value of `key` in a packed tag table (keys sorted ascending), or null.
-const uint8_t* FindTagValue(const ape::world::ApeTagData* table, uint32_t key)
-{
-    for (uint16_t i = 0; i < table->count; ++i) {
-        if (table->keys[i] == key)
-            return table->values + table->valueOffsets[i];
-        if (table->keys[i] > key)
-            break;
-    }
-    return nullptr;
-}
-
 const ape::world::ApeTagData* FindTagSet(const ape::world::ApeObj* object, uint32_t id)
 {
     const ape::world::ApeTagBlock* tags = object->GetTags();
@@ -200,9 +188,8 @@ void SpawnRopes()
         float length = -1.0f;
         uint8_t tag89962D6F = 0, tagA78B0427 = 0, tag8B3AAEC9 = 0, raycast = 0;
         if (const ape::world::ApeTagData* tags = FindTagSet(point, kTagSet_Rope)) {
-            if (const uint8_t* value = FindTagValue(tags, kTag_Def)) {
-                uint32_t defName;
-                std::memcpy(&defName, value, sizeof defName);
+            uint32_t defName;
+            if (ape::world::ReadTag(tags, kTag_Def, defName)) {
                 EntityDef* named = defName ? FindEntityDef(defName) : nullptr;
                 if (named && (named->typeBits & kTypeBit_Rope))
                     def = named;
@@ -211,16 +198,11 @@ void SpawnRopes()
                                     "using '%s'",
                                     name, defaultDef->name);
             }
-            if (const uint8_t* value = FindTagValue(tags, kTag_Length))
-                std::memcpy(&length, value, sizeof length);
-            if (const uint8_t* value = FindTagValue(tags, kTag_89962D6F))
-                tag89962D6F = *value;
-            if (const uint8_t* value = FindTagValue(tags, kTag_A78B0427))
-                tagA78B0427 = *value;
-            if (const uint8_t* value = FindTagValue(tags, kTag_8B3AAEC9))
-                tag8B3AAEC9 = *value;
-            if (const uint8_t* value = FindTagValue(tags, kTag_Raycast))
-                raycast = *value;
+            ape::world::ReadTag(tags, kTag_Length, length);
+            ape::world::ReadTag(tags, kTag_89962D6F, tag89962D6F);
+            ape::world::ReadTag(tags, kTag_A78B0427, tagA78B0427);
+            ape::world::ReadTag(tags, kTag_8B3AAEC9, tag8B3AAEC9);
+            ape::world::ReadTag(tags, kTag_Raycast, raycast);
         }
         const auto* ropeDef = static_cast<const EntityDefRope*>(def);
 

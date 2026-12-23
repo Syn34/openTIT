@@ -23,6 +23,7 @@
 #include "sly/camera/CameraHooks.h"
 #include "sly/game/AudioSystem.h"
 #include "sly/components/AnimComponent.h"
+#include "sly/components/Components.h"
 
 #include <cfloat>
 #include <cmath>
@@ -1635,8 +1636,11 @@ bool Entity::Release(bool kill)
         SpawnerEntityReleased(field_DC, this);
         field_DC = nullptr;
     }
-    if (attachParent)
+    if (attachParent) {
+        if (EntityComponent* inventory = EntityComponent12(attachParent))
+            static_cast<components::InventoryComponent*>(inventory)->ForgetItem(this);
         attachParent->DetachChild(this);
+    }
 
     if (children) {
         for (EntityChildLink& link : *children) {

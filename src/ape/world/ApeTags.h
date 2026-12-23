@@ -9,7 +9,11 @@
 // Packed layout of a table (offsets from the start of the data block):
 //   keys     u32[count]   name hashes of the parameters
 //   offsets  u16[count]   offset of every value inside the value area
-//   values   ...          the parameter values themselves
+//   values   ...          the parameter values themselves: words, floats,
+//                         RGBA colours, single bytes and strings, packed
+// PC: only the keys and offsets are brought to the host's byte order when a
+// table is loaded. The values keep the file's order, because their types are
+// known only to the code that reads them; the readers below convert words.
 #pragma once
 
 #include <cstdint>
@@ -46,6 +50,7 @@ struct ApeTagData {
     const uint8_t* values = nullptr;
     uint8_t* data = nullptr;                // owned copy of the packed table
     uint32_t size = 0;
+    bool bigEndianValues = false;           // PC: words in `values` are big-endian
 
     // Takes the header and a copy of `size` bytes of packed data.
     void Init(const ApeTagHeader& header, const void* packed, uint32_t packedSize);
@@ -97,6 +102,16 @@ bool ReadTagFloat(const ApeTagBlock* tags, int set, uint32_t key, float* out);
 bool ReadTagColor(const ApeTagBlock* tags, int set, uint32_t key, uint8_t out[4]);
 bool ReadTagByte(const ApeTagBlock* tags, int set, uint32_t key, uint8_t* out);
 bool ReadTagUInt(const ApeTagBlock* tags, int set, uint32_t key, uint32_t* out);
+// The value bytes of parameter 'key' of one table (keys ascending), or null
+// (also without a table). Bytes, colours and strings can be used as they
+// are; words and floats go through ReadTag.
+const uint8_t* FindTagValue(const ApeTagData* table, uint32_t key);
+// Reads a word, float or byte parameter of one table; false (and 'out'
+// unchanged) without the parameter.
+bool ReadTag(const ApeTagData* table, uint32_t key, uint32_t& out);
+bool ReadTag(const ApeTagData* table, uint32_t key, int32_t& out);
+bool ReadTag(const ApeTagData* table, uint32_t key, float& out);
+bool ReadTag(const ApeTagData* table, uint32_t key, uint8_t& out);
 // Index of the table with set id 'id' in the block, -1 without one.
 int FindTagSet(const ApeTagBlock* tags, uint32_t id);
 

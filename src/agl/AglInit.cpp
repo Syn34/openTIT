@@ -710,6 +710,10 @@ bool AglInit()
         display.maxLights = 20;
 
     const ape::EngineConfig& config = ape::g_engineConfig;
+    // Every draw with constants of its own gets a patched copy of its fragment program. Without
+    // room for it, draws share one copy and all get the values of the last one.
+    // PC: 8 MB instead of the console's 512 KB (configuration +0x1D4), so that never happens.
+    InitShaderPatchBuffer(8u << 20);
     EnsureRenderSurfacePool();
 
     RegisterTextureImageChunks();

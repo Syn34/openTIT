@@ -21,6 +21,10 @@ ape::Vec3 RemoveAlong(const ape::Vec3& v, const ape::Vec3& n) { return Sub(v, Mu
 
 constexpr int kMaxSlides = 4;
 constexpr int kMaxDepenetrationPasses = 4;
+constexpr int kPushIterations = 8;
+// How fast a body gets out of what it is stuck in (m/s). NOTE: stands in for the solver's
+// own recovery, which is as gradual on the console.
+constexpr float kRecoverySpeed = 5.0f;
 
 } // namespace
 
@@ -117,29 +121,49 @@ CharacterSupport CharacterBody::CheckSupport() const
     return support;
 }
 
-bool CharacterBody::Depenetrate()
+bool CharacterBody::Depenetrate(float maxDistance)
 {
     if (!m_body || !m_body->GetWorld())
         return false;
     World* world = m_body->GetWorld();
-    bool moved = false;
+    const ape::Matrix34 start = m_body->Transform();
+    ape::Vec3 moved = V(0.0f, 0.0f, 0.0f);
+    std::vector<BodyContact> contacts;
     for (int pass = 0; pass < kMaxDepenetrationPasses; ++pass) {
-        std::vector<BodyContact> contacts;
+        contacts.clear();
         if (world->ContactsOf(*m_body, contacts) == 0)
             break;
-        // Push out along the deepest contact (plus the skin).
-        const BodyContact* deepest = &contacts[0];
-        for (const BodyContact& c : contacts)
-            if (c.depth > deepest->depth)
-                deepest = &c;
-        if (deepest->depth <= 0.0f)
-            break;   // it only rests on them
-        ape::Matrix34 frame = m_body->Transform();
-        frame.translation = Add(frame.translation, Mul(deepest->normal, deepest->depth + m_settings.skinWidth));
+        // The push that leaves all of them (plus the skin). Contacts that push against each
+        // other meet half way, so a body in a heap is not thrown out of one side of it.
+        ape::Vec3 push = V(0.0f, 0.0f, 0.0f);
+        for (int iteration = 0; iteration < kPushIterations; ++iteration) {
+            ape::Vec3 sum = V(0.0f, 0.0f, 0.0f);
+            int pushing = 0;
+            for (const BodyContact& c : contacts) {
+                const float missing = c.depth > 0.0f ? c.depth + m_settings.skinWidth - Dot(push, c.normal) : 0.0f;
+                if (missing <= 1e-5f)
+                    continue;   // it only rests on this one, or is out of it already
+                sum = Add(sum, Mul(c.normal, missing));
+                ++pushing;
+            }
+            if (pushing == 0)
+                break;
+            push = Add(push, Mul(sum, 1.0f / float(pushing)));
+        }
+        if (Length(push) < 1e-5f)
+            break;
+        moved = Add(moved, push);
+        const float length = Length(moved);
+        const bool atLimit = length >= maxDistance;
+        if (atLimit)
+            moved = Mul(moved, maxDistance / length);
+        ape::Matrix34 frame = start;
+        frame.translation = Add(start.translation, moved);
         m_body->SetTransform(frame);
-        moved = true;
+        if (atLimit)
+            break;
     }
-    return moved;
+    return Length(moved) > 0.0f;
 }
 
 bool CharacterBody::TryStep(const ape::Vec3& delta)
@@ -259,7 +283,7 @@ CharacterMoveResult CharacterBody::Move(const ape::Vec3& velocity, float dt)
 
     const ape::Vec3& up = m_settings.up;
     const CharacterSupport before = CheckSupport();
-    Depenetrate();
+    Depenetrate(kRecoverySpeed * dt);
     const ape::Matrix34 startFrame = m_body->Transform();
     const ape::Vec3 start = startFrame.translation;
     SlideMove(Mul(velocity, dt), result);

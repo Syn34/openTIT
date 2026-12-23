@@ -395,6 +395,8 @@ void DataConstraint::SetModifiers(std::vector<hk::solver::ConstraintModifier> mo
         m_modifiers[i].child = i + 1 < m_modifiers.size() ? &m_modifiers[i + 1] : nullptr;
 }
 
+void DataConstraint::SetPath(std::unique_ptr<hk::LinearParametricCurve> path) { m_path = std::move(path); }
+
 // NOTE: the console looks right after the solver (hk::solver::checkBreakableResults), tells listeners, which the game
 // has none of, and may give the bodies part of their velocities back; here the joint lets go one step later.
 void DataConstraint::BreakIfOverloaded(const hk::constraint::BreakableData& data)
@@ -421,6 +423,33 @@ BallSocketConstraint* CreateBallSocketLink(Body* a, const ape::Vec3& pivotInA, B
     if (world)
         havok::WorldAddConstraint(*world, link);
     return link;
+}
+
+namespace {
+
+std::unique_ptr<hk::LinearParametricCurve> SegmentCurve(const ape::Vec3& from, const ape::Vec3& to)
+{
+    auto curve = std::make_unique<hk::LinearParametricCurve>();
+    curve->addPoint(ToHk(from));
+    curve->addPoint(ToHk(to));
+    return curve;
+}
+
+} // namespace
+
+DataConstraint* CreateSegmentLink(Body* a, Body* b, const ape::Vec3& from, const ape::Vec3& to)
+{
+    // Both pivots at the bodies' origins and no hold on how they turn: the data as it is made.
+    auto* link = new DataConstraint(a, b, new hk::constraint::PointToPathData(), SegmentCurve(from, to));
+    World* world = a && a->GetWorld() ? a->GetWorld() : (b ? b->GetWorld() : nullptr);
+    if (world)
+        havok::WorldAddConstraint(*world, link);
+    return link;
+}
+
+void SetLinkSegment(DataConstraint& link, const ape::Vec3& from, const ape::Vec3& to)
+{
+    link.SetPath(SegmentCurve(from, to));
 }
 
 // @func 0x003556AC ActivateConstrainedBodies

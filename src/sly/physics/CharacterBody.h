@@ -73,8 +73,8 @@ public:
     CharacterMoveResult Move(const ape::Vec3& velocity, float dt);
 
     // Pushes the body out of whatever it overlaps (after a teleport or a
-    // shape change). Returns true when it had to move.
-    bool Depenetrate();
+    // shape change), by `maxDistance` at most. Returns true when it had to move.
+    bool Depenetrate(float maxDistance);
 
 private:
     // Moves by `delta` with sliding; returns the motion left unmade.

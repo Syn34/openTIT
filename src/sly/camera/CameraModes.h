@@ -288,8 +288,8 @@ public:
     // Camera.Default.ColMaxAngularVelocity (0x00106FB8). NOTE: called by the
     // characters and the level AI.
     void TurnToward(const ape::Vec3& direction);
-    // Joins the far end of probe body B (probeEnd) to probe body A, or moves
-    // the joint of an existing link there (0x000FE050).
+    // Keeps probe body A on probe body B's axis, between 0.5 and the probe
+    // length from B; an existing link gets the new length (0x000FE050).
     void UpdateProbeLink();
     // Probe length from `distance` (kept within 0.5..16, plus 1): stretches
     // body B's capsule and its link to body A when it changes (0x00104310).

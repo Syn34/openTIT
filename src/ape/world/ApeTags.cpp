@@ -177,9 +177,10 @@ void SwapWords(uint8_t* at, uint32_t bytes)
     }
 }
 
-// Checks that the parts of a packed table lie inside its `size` bytes and brings them to
-// the host's byte order. (The console uses the table as it is stored, in its own order;
-// every value is one 32-bit word, see TagValueSize.) An inconsistent table is emptied.
+// Checks that the parts of a packed table lie inside its `size` bytes and brings the keys
+// and value offsets to the host's byte order. (The console uses the table as it is stored,
+// in its own order.) The values stay as they are, see ApeTagData::bigEndianValues. An
+// inconsistent table is emptied.
 void PreparePackedTable(ApeTagHeader& header, uint8_t* packed, uint32_t size, bool swap)
 {
     const uint32_t count = header.count;
@@ -192,7 +193,6 @@ void PreparePackedTable(ApeTagHeader& header, uint8_t* packed, uint32_t size, bo
     }
     if (swap) {
         SwapWords(packed + header.keysOffset, count * 4);
-        SwapWords(packed + header.valuesOffset, size - header.valuesOffset);
     }
     uint32_t usable = count;
     for (uint32_t i = 0; i < count; ++i) {
@@ -202,7 +202,7 @@ void PreparePackedTable(ApeTagHeader& header, uint8_t* packed, uint32_t size, bo
             offset = Swapped16(offset);
             std::memcpy(packed + header.valueOffsetsOffset + i * 2, &offset, 2);
         }
-        if (header.valuesOffset + offset + 4u > size)
+        if (header.valuesOffset + offset >= size)
             usable = std::min(usable, i);
     }
     header.count = uint16_t(usable);
@@ -242,6 +242,7 @@ int Tag2ChunkHandler(iff::IffReader* reader, void* arg)
 
     auto* tagData = new ApeTagData();
     tagData->Init(header, packed, packedSize);
+    tagData->bigEndianValues = (reader->flags & iff::kIffReader_SwapArrays) != 0;
 
     if (!object->GetTags()) {
         auto* block = new ApeTagBlock();
@@ -346,8 +347,6 @@ void PackAtagTable(const AtagChunk& chunk, uint32_t table, ApeTagHeader& header,
     if (valuesSize)
         std::memcpy(bytes + header.valuesOffset, values, valuesSize);
     PreparePackedTable(header, bytes, packedSize, false);
-    if (chunk.BigEndian())
-        SwapWords(bytes + header.valuesOffset, valuesSize);
     packed = bytes;
 }
 
@@ -370,6 +369,7 @@ int AtagChunkHandler(iff::IffReader* reader, void* arg)
         PackAtagTable(chunk, table, header, packedSize, packed);
         auto* tagData = new ApeTagData();
         tagData->Init(header, packed, packedSize);
+        tagData->bigEndianValues = chunk.BigEndian();
         if (packed)
             GetMemStack()->Free(packed);
         if (!object->GetTags()) {
@@ -411,31 +411,62 @@ void ReleaseCachedTags()
     }
 }
 
-namespace {
-
-// Value of 'key' in table 'set' (keys ascending), or null.
-const uint8_t* FindTagValue(const ApeTagBlock* tags, int set, uint32_t key)
+const uint8_t* FindTagValue(const ApeTagData* table, uint32_t key)
 {
-    if (set < 0)
+    if (!table)
         return nullptr;
-    const ApeTagData& table = *tags->entries[set];
-    for (uint16_t i = 0; i < table.count; ++i) {
-        if (table.keys[i] == key)
-            return table.values + table.valueOffsets[i];
-        if (key < table.keys[i])
+    for (uint16_t i = 0; i < table->count; ++i) {
+        if (table->keys[i] == key)
+            return table->values + table->valueOffsets[i];
+        if (table->keys[i] > key)
             break;
     }
     return nullptr;
 }
 
-template <size_t N>
-bool CopyTagValue(const ApeTagBlock* tags, int set, uint32_t key, void* out)
+bool ReadTag(const ApeTagData* table, uint32_t key, uint32_t& out)
 {
-    const uint8_t* value = FindTagValue(tags, set, key);
+    const uint8_t* value = FindTagValue(table, key);
+    if (!value || value + sizeof(out) > table->data + table->size)
+        return false;
+    std::memcpy(&out, value, sizeof(out));
+    if (table->bigEndianValues)
+        out = Swapped32(out);
+    return true;
+}
+
+bool ReadTag(const ApeTagData* table, uint32_t key, int32_t& out)
+{
+    uint32_t word;
+    if (!ReadTag(table, key, word))
+        return false;
+    out = int32_t(word);
+    return true;
+}
+
+bool ReadTag(const ApeTagData* table, uint32_t key, float& out)
+{
+    uint32_t word;
+    if (!ReadTag(table, key, word))
+        return false;
+    std::memcpy(&out, &word, sizeof(out));
+    return true;
+}
+
+bool ReadTag(const ApeTagData* table, uint32_t key, uint8_t& out)
+{
+    const uint8_t* value = FindTagValue(table, key);
     if (!value)
         return false;
-    std::memcpy(out, value, N);
+    out = *value;
     return true;
+}
+
+namespace {
+
+const ApeTagData* TableOf(const ApeTagBlock* tags, int set)
+{
+    return tags && set >= 0 ? tags->entries[set] : nullptr;
 }
 
 } // namespace
@@ -443,25 +474,30 @@ bool CopyTagValue(const ApeTagBlock* tags, int set, uint32_t key, void* out)
 // @func 0x00799C90 ReadTagFloat
 bool ReadTagFloat(const ApeTagBlock* tags, int set, uint32_t key, float* out)
 {
-    return CopyTagValue<sizeof(float)>(tags, set, key, out);
+    return ReadTag(TableOf(tags, set), key, *out);
 }
 
 // @func 0x00799D2C ReadTagColor
 bool ReadTagColor(const ApeTagBlock* tags, int set, uint32_t key, uint8_t out[4])
 {
-    return CopyTagValue<4>(tags, set, key, out);
+    const ApeTagData* table = TableOf(tags, set);
+    const uint8_t* value = FindTagValue(table, key);
+    if (!value || value + 4 > table->data + table->size)
+        return false;
+    std::memcpy(out, value, 4);
+    return true;
 }
 
 // @func 0x00799DE0 ReadTagByte
 bool ReadTagByte(const ApeTagBlock* tags, int set, uint32_t key, uint8_t* out)
 {
-    return CopyTagValue<1>(tags, set, key, out);
+    return ReadTag(TableOf(tags, set), key, *out);
 }
 
 // @func 0x00799E74 ReadTagUInt
 bool ReadTagUInt(const ApeTagBlock* tags, int set, uint32_t key, uint32_t* out)
 {
-    return CopyTagValue<sizeof(uint32_t)>(tags, set, key, out);
+    return ReadTag(TableOf(tags, set), key, *out);
 }
 
 int FindTagSet(const ApeTagBlock* tags, uint32_t id)

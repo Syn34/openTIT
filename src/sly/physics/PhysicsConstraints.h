@@ -179,6 +179,8 @@ public:
     // Changes to how it is solved, from the outside in (hkpModifierConstraintAtom): masses, centres of mass, the
     // stiffness, or not at all.
     void SetModifiers(std::vector<hk::solver::ConstraintModifier> modifiers);
+    // Another curve for a point-to-path constraint (hkpPointToPathConstraintData::setPath 0x0090E9FC).
+    void SetPath(std::unique_ptr<hk::LinearParametricCurve> path);
 
     // NOTE: the direct method only holds the pivots together, for the kinds that have a common one.
     void Solve(float dt) override;
@@ -202,6 +204,13 @@ float MomentOfInertiaAbout(const Body* body, const ape::Vec3& worldAxis);
 // the world keeps the link until it is removed or one body leaves).
 BallSocketConstraint* CreateBallSocketLink(Body* a, const ape::Vec3& pivotInA, Body* b, const ape::Vec3& pivotInB,
                                            float strength = 1.0f);
+
+// A link that lets the centre of `a` slide along the segment `from`..`to` of
+// `b`'s frame and nowhere else; the bodies turn freely. Added to the bodies'
+// world and owned by the caller, as above.
+DataConstraint* CreateSegmentLink(Body* a, Body* b, const ape::Vec3& from, const ape::Vec3& to);
+// Gives such a link another segment.
+void SetLinkSegment(DataConstraint& link, const ape::Vec3& from, const ape::Vec3& to);
 
 // Wakes `body` and the body it is linked to (0x003556AC).
 void ActivateConstrainedBodies(Body* body);
