@@ -438,7 +438,8 @@ void* NavCreatePoint(const ape::Vec3& position, const NavQuery& query);
 // A path exists from `from` to the player's last nav mesh point (the nav
 // manager's tracker) (0x006320AC).
 bool NavPathToPlayerExists(void* from, const NavQuery& query);
-void NavPointRelease(void* point);
+// (null afterwards; null allowed)
+void NavPointRelease(void*& point);
 // The nav mesh point found by walking from the point handle `from` towards
 // `to` with the query settings (0x006308AC, 0x0062D25C); false when the walk
 // finds none.

@@ -68,6 +68,10 @@ public:
     void updateAabbs(TypedBroadPhaseHandle* const* objects, const AabbUint32* aabbs, int numObjects,
                      Pairs& newPairs, Pairs& delPairs);
     void reQuerySingleObject(const TypedBroadPhaseHandle& object, Pairs& pairs) const override;
+    // PC: moves objects without working out what that changes (for a tree without a child).
+    void setAabbs(TypedBroadPhaseHandle* const* objects, const Aabb* aabbs, int numObjects);
+    // PC: the object's pairs as an update would report them: wanted ones, not with itself.
+    void findPairs(TypedBroadPhaseHandle& object, Pairs& pairs) const;
     // Pairs every object the box touches with a null first handle.
     void querySingleAabb(const Aabb& aabb, Pairs& pairs) const;
     void getAllAabbs(std::vector<Aabb>& out) const override;
@@ -181,6 +185,10 @@ protected:
     // lead to one, so owners that know better override these.
     virtual TreeIndex treeFor(const TypedBroadPhaseHandle& object) const;
     virtual Vector4 linearVelocityOf(const TypedBroadPhaseHandle& object) const;
+
+protected:
+    // PC: whether the user of the tree wants to hear of this pair at all; asked for every overlap found.
+    virtual bool isPairWanted(const TypedBroadPhaseHandle& /*a*/, const TypedBroadPhaseHandle& /*b*/) const { return true; }
 
 private:
     Leaf& leafOf(const TypedBroadPhaseHandle& object) { return m_leaves[object.id]; }

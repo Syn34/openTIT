@@ -58,12 +58,13 @@ navpower::r23::NavigatorGoal* NavigatorOf(NavAgent* agent)
 
 bool NavPointIsValid(void* point) { return NavReady() && point && IsLive(*AreaOf(point)); }
 
-void NavPointRelease(void* point)
+void NavPointRelease(void*& point)
 {
     if (!point)
         return;
     AreaOf(point)->Clear();
     delete AreaOf(point);
+    point = nullptr;
 }
 
 void* NavCreatePoint(const ape::Vec3& position, const NavQuery& query)

@@ -1,5 +1,6 @@
 // openTIT - The game world state machine's calls into the other modules
 // (see GameStateHooks.h).
+#include "sly/SlyApp.h"
 #include "sly/physics/PhysicsResources.h"
 #include "sly/game/HavokMemory.h"
 #include "middleware/havok/hkBaseSystem.h"
@@ -357,10 +358,12 @@ void ScriptVarObjectSetDistance(ape::ApeAnimScriptVar* var, float distance)
         object->SetBoundingRadius(distance);
 }
 int32_t SaveErrorCode() { return 0; }
+// While a level loads its loading screen has the display: no frame of the game is drawn.
+// The game update sets the same flag when a change of level begins.
 // @func 0x00787DB0 SetAppLoading
 void SetAppLoading(bool on)
 {
-    GetAppRuntime().loading = on;
+    g_tickWithoutRenderOverlap = on;
 }
 void SetFrameInterval(uint32_t interval)
 {

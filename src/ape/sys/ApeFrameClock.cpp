@@ -38,7 +38,7 @@ void BeginClockFrame()
     RandomUnit(g_gameRandom);
     FrameClock& clock = GetFrameClock();
     ++clock.frame;
-    const float longest = 4.0f / clock.field_0C;
+    const float longest = 4.0f / clock.refreshRate;
     float dt = g_measuredFrameTime < longest ? g_measuredFrameTime : longest;
     if (dt < 0.0f)
         dt = 0.0f;

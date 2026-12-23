@@ -38,7 +38,8 @@ bool SystemInit(uint32_t flags)
     // (0x0118E0D0) and the frame clock in a table of engine globals
     // (0x011972E0..0x011972E8) for code outside the main executable.
     FrameClock& clock = GetFrameClock();
-    clock.field_0C = g_engineConfig.field_014;
+    if (g_engineConfig.refreshRate > 0.0f)
+        clock.refreshRate = g_engineConfig.refreshRate;
     static bool scratchCreated = false;
     if (!scratchCreated) {
         scratchCreated = true;

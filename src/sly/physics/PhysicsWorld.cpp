@@ -29,6 +29,7 @@
 #include "middleware/havok/hkJobQueue.h"
 
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
 #include <cstring>
 
@@ -1005,7 +1006,7 @@ World::World(const hk::WorldCinfo& info)
     : m_cinfo(std::make_unique<hk::WorldCinfo>(info)),
       m_solverInfo(std::make_unique<hk::SolverInfo>(info)),
       m_dispatcher(std::make_unique<hk::CollisionDispatcher>()),
-      m_broadPhase(std::make_unique<WorldBroadPhase>()),
+      m_broadPhase(std::make_unique<WorldBroadPhase>(*this)),
       m_contacts(std::make_unique<ContactManager>(*this)),
       m_gravity(info.m_gravity.y)
 {
@@ -1194,6 +1195,22 @@ void World::RemoveAction(Action* action)
                     m_actions.end());
 }
 
+void World::RefilterObjects()
+{
+    if (m_layersChanged)
+        m_broadPhase->RefilterAll();
+    m_layersChanged = false;
+}
+
+void WorldObject::SetFilterInfo(uint32_t info)
+{
+    if (info == m_filterInfo)
+        return;
+    m_filterInfo = info;
+    if (m_world)
+        m_world->m_broadPhase->Refilter(*this);
+}
+
 bool World::LayersCollide(uint32_t a, uint32_t b) const
 {
     return (m_layerMask[a & 0x1F] >> (b & 0x1F)) & 1u;
@@ -1203,6 +1220,8 @@ void World::EnableLayerPair(uint32_t a, uint32_t b, bool enable)
 {
     a &= 0x1F;
     b &= 0x1F;
+    if (LayersCollide(a, b) != enable)
+        m_layersChanged = true;
     if (enable) {
         m_layerMask[a] |= 1u << b;
         m_layerMask[b] |= 1u << a;
@@ -1672,6 +1691,7 @@ void World::Step(float dt)
     }
     m_stepping = true;
     m_lastDeltaTime = dt;
+    RefilterObjects();
 
     Collide(dt);
     Integrate(dt);
@@ -1914,6 +1934,37 @@ void World::QueryAabb(const ape::Aabb& box, bool includePhantoms, std::vector<Wo
     out.insert(out.end(), phantoms.begin(), phantoms.end());
 }
 
+namespace {
+
+ShapeSweep StraightSweep(const ape::Matrix34& from, const ape::Vec3& to)
+{
+    ShapeSweep sweep;
+    sweep.travel = VSub(to, from.translation);
+    sweep.frameAt = [from, travel = sweep.travel](float fraction) {
+        ape::Matrix34 frame = from;
+        frame.translation = VAdd(from.translation, Scale(travel, fraction));
+        return frame;
+    };
+    return sweep;
+}
+
+ShapeSweep Standing(const ape::Matrix34& frame)
+{
+    ShapeSweep sweep;
+    sweep.frameAt = [frame](float) { return frame; };
+    return sweep;
+}
+
+// A cast stops at the first touch; what it touches from the start counts wherever it goes.
+ImpactSettings CastSettings()
+{
+    ImpactSettings settings;
+    settings.minExtraDepth = -FLT_MAX;
+    return settings;
+}
+
+} // namespace
+
 float World::LinearCast(const Body& body, const ape::Matrix34& from, const ape::Vec3& to) const
 {
     const Shape& shape = body.GetShape();
@@ -1923,43 +1974,18 @@ float World::LinearCast(const Body& body, const ape::Matrix34& from, const ape::
     ape::Matrix34 target = from;
     target.translation = V(to.x, to.y, to.z);
     const std::vector<WorldObject*> nearby = m_broadPhase->NearBox(BoxAround(shape.WorldBounds(from), shape.WorldBounds(target)));
-    auto blockedAt = [&](float t) {
-        ape::Matrix34 frame = from;
-        frame.translation = VAdd(from.translation, Scale(VSub(to, from.translation), t));
-        for (WorldObject* object : nearby) {
-            Body* const other = object->AsBody();
-            if (!other || other == &body || other->GetShape().kind == ShapeKind::None)
-                continue;
-            if (!PairAccepts(body, *other))
-                continue;
-            if (ShapesOverlap(shape, frame, other->GetShape(), other->Transform()))
-                return true;
-        }
-        return false;
-    };
-
-    // March in steps of half the shape's size, then bisect the first blocked step.
-    float length = std::sqrt(Dot(VSub(to, from.translation), VSub(to, from.translation)));
-    float stepLength = std::max(shape.BoundingRadius() * 0.5f, 0.05f);
-    int steps = std::clamp((int)std::ceil(length / stepLength), 1, 64);
-    float free = 0.0f;
-    for (int i = 1; i <= steps; ++i) {
-        float t = (float)i / (float)steps;
-        if (!blockedAt(t)) {
-            free = t;
+    // The first body in the way sets how far it gets.
+    const ShapeSweep sweep = StraightSweep(from, to);
+    float free = 1.0f;
+    for (WorldObject* object : nearby) {
+        Body* const other = object->AsBody();
+        if (!other || other == &body || other->GetShape().kind == ShapeKind::None || !PairAccepts(body, *other))
             continue;
-        }
-        float blocked = t;
-        for (int k = 0; k < 8; ++k) {
-            float mid = 0.5f * (free + blocked);
-            if (blockedAt(mid))
-                blocked = mid;
-            else
-                free = mid;
-        }
-        return free;
+        ShapeImpact impact;
+        if (FindImpact(shape, sweep, other->GetShape(), Standing(other->Transform()), CastSettings(), impact))
+            free = std::min(free, impact.fraction);
     }
-    return 1.0f;
+    return free;
 }
 
 static bool CastShapeAgainstBody(const Shape& shape, const ape::Matrix34& from, const ape::Vec3& to, Body& body,
@@ -1967,49 +1993,24 @@ static bool CastShapeAgainstBody(const Shape& shape, const ape::Matrix34& from, 
 {
     if (shape.kind == ShapeKind::None || body.GetShape().kind == ShapeKind::None)
         return false;
-    ape::Vec3 move = VSub(to, from.translation);
-    auto frameAt = [&](float t) {
-        ape::Matrix34 frame = from;
-        frame.translation = VAdd(from.translation, Scale(move, t));
-        return frame;
-    };
+    const ShapeSweep sweep = StraightSweep(from, to);
     // The swept bounds: the shape's bounds at both ends.
-    const ape::Aabb swept = BoxAround(shape.WorldBounds(from), shape.WorldBounds(frameAt(1.0f)));
+    const ape::Aabb swept = BoxAround(shape.WorldBounds(from), shape.WorldBounds(sweep.frameAt(1.0f)));
     if (!ape::AabbOverlaps(swept, body.WorldBounds()))
         return false;
-    auto touches = [&](float t) { return ShapesOverlap(shape, frameAt(t), body.GetShape(), body.Transform()); };
-
-    // March to the first touching step, then bisect for the first touch.
-    float length = std::sqrt(Dot(move, move));
-    float stepLength = std::max(shape.BoundingRadius() * 0.5f, 0.05f);
-    int steps = std::clamp((int)std::ceil(length / stepLength), 1, 256);
-    float hitAt = touches(0.0f) ? 0.0f : -1.0f;
-    float free = 0.0f;
-    for (int i = 1; i <= steps && hitAt < 0.0f; ++i) {
-        float t = (float)i / (float)steps;
-        if (!touches(t)) {
-            free = t;
-            continue;
-        }
-        float blocked = t;
-        for (int k = 0; k < 10; ++k) {
-            float mid = 0.5f * (free + blocked);
-            if (touches(mid))
-                blocked = mid;
-            else
-                free = mid;
-        }
-        hitAt = blocked;
-    }
-    if (hitAt < 0.0f)
+    ShapeImpact impact;
+    if (!FindImpact(shape, sweep, body.GetShape(), Standing(body.Transform()), CastSettings(), impact))
         return false;
-
-    hit.fraction = hitAt;
+    hit.fraction = impact.fraction;
     hit.object = &body;
-    ape::Matrix34 frame = frameAt(hitAt);
-    ShapesOverlap(shape, frame, body.GetShape(), body.Transform(), &hit.normal, nullptr);
-    ape::Vec3 centre = shape.hasOffset ? TransformPoint(Concatenate(shape.offset, frame), V(0.0f, 0.0f, 0.0f))
-                                       : frame.translation;
+    hit.normal = impact.point.normal;
+    // Shapes that touch from the start meet where they are deepest in each other.
+    if (impact.fraction <= 0.0f)
+        ShapesOverlap(shape, from, body.GetShape(), body.Transform(), &hit.normal, nullptr);
+    const ape::Matrix34 frame = sweep.frameAt(impact.fraction);
+    const ape::Vec3 centre = shape.hasOffset
+                               ? TransformPoint(Concatenate(shape.offset, frame), V(0.0f, 0.0f, 0.0f))
+                               : frame.translation;
     hit.position = ClosestPointOnShape(body.GetShape(), body.Transform(), centre);
     return true;
 }

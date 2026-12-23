@@ -275,6 +275,13 @@ agl::AglTextureImage* LoadingScreenGuiImage()
 void LoadingScreenShutdown()
 {
     LoadingScreenState& s = State();
+    // PC: the window can be closed while a level loads; the thread must not draw any more when
+    // the shaders go.
+    if (s.thread.joinable()) {
+        s.running = false;
+        s.thread.join();
+        agl::SetGpuContextOwner(std::this_thread::get_id());
+    }
     audio::FreeSoundBank(s.bank);
     s.bank = nullptr;
     s.gui = nullptr;

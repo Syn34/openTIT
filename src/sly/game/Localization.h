@@ -44,6 +44,8 @@ struct LanguageInfo {
 const LanguageInfo& GetLanguageInfo(int32_t language);
 // Folder under Audio/Stream/VO used for a language's voice-over.
 const char* VoiceOverFolder(int32_t language);
+// The language's part in the file name of the publisher's logo.
+const char* LogoLanguageCode(int32_t language);
 
 // Current language (0x010C5A48).
 int32_t CurrentLanguage();

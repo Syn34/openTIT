@@ -184,8 +184,7 @@ void SetAIManager(AIManager* manager) { g_aiManager = manager; }
 // @func 0x0073839C AIController::~AIController (deleting)
 AIController::~AIController()
 {
-    if (navPoint)
-        NavPointRelease(navPoint);
+    NavPointRelease(navPoint);
 }
 
 // -- geometry helpers -----------------------------------------------------------------
@@ -496,8 +495,7 @@ void AIController::Detach()
 {
     DropTarget();
     flags0 &= static_cast<uint8_t>(~(kF0_Leashed | kF0_NavMoving));
-    if (NavPointIsValid(navPoint))
-        NavPointRelease(navPoint);
+    NavPointRelease(navPoint);
     if (navAgent) {
         NavAgentDestroy(navAgent);
         navAgent = nullptr;
@@ -750,8 +748,10 @@ ape::Vec3 AIController::NavSnapPoint(const ape::Vec3& point)
     NavQuery query;
     query.filter = NavFilter();
     query.searchRadius = NavSearchRadius();
-    if (!NavPointIsValid(navPoint))
+    if (!NavPointIsValid(navPoint)) {
+        NavPointRelease(navPoint);
         navPoint = NavCreatePoint(transform.translation, query);
+    }
     if (NavPointIsValid(navPoint)) {
         ape::Vec3 found;
         if (NavPointMoveToward(navPoint, point, query, found))
@@ -770,8 +770,10 @@ bool AIController::TargetReachable()
     NavQuery query;
     query.filter = NavFilter();
     query.searchRadius = NavSearchRadius();
-    if (!NavPointIsValid(navPoint))
+    if (!NavPointIsValid(navPoint)) {
+        NavPointRelease(navPoint);
         navPoint = NavCreatePoint(transform.translation, query);   // NOTE: position assumed
+    }
     if (!NavPointIsValid(navPoint))
         return true;
     NavManager* nav = GetNavManager();
@@ -965,8 +967,7 @@ void AIController::CreateNavAgent()
     desc.filter = NavFilter();
     ape::Vec3 placed;
     navAgent = NavAgentCreate(desc, placed);
-    if (navPoint)
-        NavPointRelease(navPoint);
+    NavPointRelease(navPoint);
     NavQuery query;
     query.filter = desc.filter;   // NOTE: the console passes the agent's query block
     navPoint = NavCreatePoint(placed, query);
@@ -982,8 +983,7 @@ void AIController::UpdateNavigation()
     NavAgentSetPosition(navAgent, transform.translation);
     if (!(stateTime > 0.0f))
         return;
-    if (navPoint)
-        NavPointRelease(navPoint);
+    NavPointRelease(navPoint);
     navPoint = NavAgentCurrentPoint(navAgent);
 
     NavPathStep step;

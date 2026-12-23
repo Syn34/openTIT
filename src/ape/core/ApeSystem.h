@@ -20,7 +20,7 @@ enum SystemInitFlags : uint32_t {
 // their byte offsets in the name until their meaning is known.
 struct EngineConfig {
     const char* gameName = nullptr;   // +0x000 "Sly4"
-    float    field_014 = 0.0f;        // +0x014 copied into the runtime context by SystemInit
+    float    refreshRate = 0.0f;      // +0x014 of the display, for the frame clock (0: keeps the clock's own)
     bool     field_022 = false;       // +0x022 changes render/tick ordering in the main loop
     bool     field_024 = false;       // +0x024
     bool     field_025 = false;       // +0x025

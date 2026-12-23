@@ -44,6 +44,12 @@ const char* const kVoiceOverFolders[kLanguageCount] = {
     "Czech", "Greek", "English", "BrazilianPortuguese", "English", "English",
 };
 
+// 0x00F65D38: the publisher's logo per language (GUI/Screens/Sony_%s.tga).
+const char* const kLogoCodes[kLanguageCount] = {
+    "EN", "FR", "IT", "DE", "ES", "NL", "PT", "FI", "SV", "DA",
+    "NO", "PL", "RU", "EN", "EN", "EN", "EN", "PT", "EN", "EN",
+};
+
 // 0x00F65D90 / 0x00F65DD0: languages offered by this build, default first.
 const int32_t kSupportedLanguages[] = {
     kLang_EnglishUk, kLang_French, kLang_Italian, kLang_German, kLang_Spanish,
@@ -85,6 +91,13 @@ const char* VoiceOverFolder(int32_t language)
     if (language < 0 || language >= kLanguageCount)
         language = kLang_English;
     return kVoiceOverFolders[language];
+}
+
+const char* LogoLanguageCode(int32_t language)
+{
+    if (language < 0 || language >= kLanguageCount)
+        language = kLang_English;
+    return kLogoCodes[language];
 }
 
 int32_t CurrentLanguage()

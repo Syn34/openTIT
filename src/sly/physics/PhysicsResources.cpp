@@ -434,6 +434,7 @@ void ResourceManager::SetUpLevel(const ape::Vec3& gravity)
         for (uint32_t a = 0; a < 32; ++a)
             for (uint32_t b = a; b < 32; ++b)
                 m_world->EnableLayerPair(a, b, filter->isCollisionEnabled(a, b));
+        m_world->RefilterObjects();
     }
 
     if (hk::BroadPhaseBorder* const border = hk::createGameBroadPhaseBorder(m_world)) {

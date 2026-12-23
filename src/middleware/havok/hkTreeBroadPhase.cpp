@@ -601,7 +601,7 @@ void TreeBroadPhase::collectPairs(TypedBroadPhaseHandle* const* objects, int num
     for (int i = 0; i < numObjects; ++i) {
         visitOverlaps(storedAabb(m_leaves[objects[i]->id]), false, [&](TypedBroadPhaseHandle* other) {
             const BroadPhaseHandlePair pair{objects[i], other};
-            if (other != objects[i] && (numObjects == 1 || seen.insert(pairKey(pair)).second))
+            if (other != objects[i] && isPairWanted(*objects[i], *other) && (numObjects == 1 || seen.insert(pairKey(pair)).second))
                 pairs.push_back(pair);
         });
     }
@@ -704,6 +704,18 @@ void TreeBroadPhase::updateStoredAabb(TypedBroadPhaseHandle* object, const Aabb&
         stored.max = aabb.max + margin;
     }
     m_trees[leaf.tree()].reinsert(std::uint16_t(leaf.node()), stored);
+}
+
+void TreeBroadPhase::findPairs(TypedBroadPhaseHandle& object, Pairs& pairs) const
+{
+    TypedBroadPhaseHandle* const objects[1] = {&object};
+    collectPairs(objects, 1, pairs);
+}
+
+void TreeBroadPhase::setAabbs(TypedBroadPhaseHandle* const* objects, const Aabb* aabbs, int numObjects)
+{
+    for (int i = 0; i < numObjects; ++i)
+        updateStoredAabb(objects[i], aabbs[i]);
 }
 
 // Without a child, the overlap changes are the difference between what the objects'

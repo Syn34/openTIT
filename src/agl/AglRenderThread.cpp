@@ -677,6 +677,7 @@ void SetGpuContextOwner(std::thread::id owner)
 void SetDisplayRefreshRate(float hz)
 {
     g_display.refreshRate = hz;
+    ape::GetFrameClock().refreshRate = hz;
 }
 
 void ResetDisplayFlipState()

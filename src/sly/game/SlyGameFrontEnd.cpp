@@ -283,7 +283,7 @@ bool UpdateLogos(SlyGame& game)
         ReadyForMovie(game);
         audio::SetPauseAll(true);
         game.logoTextures[0] = agl::TextureLoadFile(
-            ape::TempFormat("GUI/Screens/Sony_%s.tga", GetLanguageInfo(CurrentLanguage()).code), 0);
+            ape::TempFormat("GUI/Screens/Sony_%s.tga", LogoLanguageCode(CurrentLanguage())), 0);
         if (agl::AglMaterial* builtin = agl::GetBuiltinMaterial(4))
             game.logoMaterial = agl::AglMaterial::Clone(*builtin);
         game.ChangeState(2, 1);

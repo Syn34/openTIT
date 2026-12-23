@@ -327,7 +327,7 @@ public:
     bool InWorld() const { return m_world != nullptr; }
 
     uint32_t FilterInfo() const { return m_filterInfo; }
-    void SetFilterInfo(uint32_t info) { m_filterInfo = info; }
+    void SetFilterInfo(uint32_t info);
 
     // hkpWorldObject properties: 64-bit values keyed by name hashes.
     bool HasProperty(uint32_t key) const;
@@ -902,6 +902,8 @@ public:
     // collide do so, too.
     bool ChildrenAccept(const WorldObject& a, uint32_t childOfA, const WorldObject& b, uint32_t childOfB) const;
     void EnableLayerPair(uint32_t a, uint32_t b, bool enable);
+    // To be called after EnableLayerPair on a world with objects in it (the next step does it otherwise).
+    void RefilterObjects();
     // Full filter test (groups and layers).
     bool FilterAccepts(uint32_t infoA, uint32_t infoB) const;
     // An extra pair test the game can install (an hkpCollisionFilter of its own
@@ -1101,6 +1103,7 @@ private:
     uint32_t m_lastGroup = 0;
     uint32_t m_lastEntityUid = 0;   // hkpWorld::m_lastEntityUid
     uint32_t m_layerMask[32];
+    bool m_layersChanged = false;
     PairFilter m_pairFilter;
     std::vector<std::pair<Body*, ContactSolverHook>> m_solverHooks;
     bool m_stepping = false;
