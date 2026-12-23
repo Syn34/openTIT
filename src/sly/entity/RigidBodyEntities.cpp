@@ -198,12 +198,18 @@ ape::Vec3 RigidBodyEntity::BodyVelocity() const
     return rigidBody ? RigidBodyLinearVelocity(rigidBody) : ape::Vec3{ 0.0f, 0.0f, 0.0f, 0.0f };
 }
 
+// Attacks look for people first: a prop's targeting score counts this much
+// more (the lowest score comes first).
+constexpr float kAttackScoreScale = 5.0f;
+
 bool RigidBodyEntity::CanBePickedUp(Entity* other, int kind, const PropDamageSettings& settings,
                                     const Entity* refused, float* priority)
 {
     if (kind == 0) {
         if (!settings.CanHurt() || (other && other == refused))
             return false;
+        if (priority)
+            *priority *= kAttackScoreScale;
     } else if (kind != 4) {
         return false;
     }
@@ -656,6 +662,8 @@ bool AlterEgoEntity::CanInteractWith(Entity* other, int kind, float* priority)
             return false;
         if (other && other == refusedPartner)
             return false;
+        if (priority)
+            *priority *= kAttackScoreScale;
         break;
     case 3:
         break;

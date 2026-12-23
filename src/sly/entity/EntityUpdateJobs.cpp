@@ -210,6 +210,10 @@ void ResetEntityModule(bool unload)
         if (entity && entity->interactionCount > 0 && (entity->flags & kEnt_Alive))
             entity->Release(true);
     }
+    // PC: dying triggers have just reported who left them. The entities of those
+    // reports go now, so nothing of it may wait for the next frame (the console
+    // reads the freed entities then).
+    objects::ClearTriggerReports();
     for (uint32_t i = 0; i < EntityCount(kList_All); ++i) {
         Entity* entity = EntityAt(kList_All, i);
         if (!entity)
@@ -220,6 +224,7 @@ void ResetEntityModule(bool unload)
         delete entity;
     }
     ClearEntityList(kList_All);
+    objects::DropTriggerReports();
     components::LiveComponents().clear();
 
     if (unload) {

@@ -162,6 +162,21 @@ bool ApeAnimScriptInstance::SetStateAndUpdate(uint32_t stateHash)
     return true;
 }
 
+namespace {
+// Keeps the state that runs alive while its commands may replace it.
+class RunningState {
+public:
+    explicit RunningState(ApeAnimScriptState* state) : m_state(state) { m_state->AddRef(); }
+    ~RunningState() { m_state->Release(); }
+    RunningState(const RunningState&) = delete;
+    RunningState& operator=(const RunningState&) = delete;
+    ApeAnimScriptState* operator->() const { return m_state; }
+
+private:
+    ApeAnimScriptState* m_state;
+};
+} // namespace
+
 // @func 0x004CF710 ApeAnimScriptInstance::Update
 void ApeAnimScriptInstance::Update(float dt)
 {
@@ -169,7 +184,7 @@ void ApeAnimScriptInstance::Update(float dt)
         return;
 
     if (m_state) {
-        m_state->Update(dt, this);
+        RunningState(m_state)->Update(dt, this);
         // A state without conditional events ends when its clock runs out.
         const AnimScriptEventMap* events = m_state->GetEvents();
         if (m_state->GetDuration() <= m_state->GetTime() && (!events || events->Count() < 1) &&
@@ -205,7 +220,7 @@ void ApeAnimScriptInstance::SendEvent(uint32_t eventHash)
     if (!m_active)
         return;
     if (m_state)
-        m_state->FireEvent(this, eventHash);
+        RunningState(m_state)->FireEvent(this, eventHash);
     for (size_t i = 0; i < m_children.size(); ++i)
         if (m_children[i])
             m_children[i]->SendEvent(eventHash);

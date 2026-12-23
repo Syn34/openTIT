@@ -465,22 +465,33 @@ void ApeAnimScriptState::FireTimedEvents(float from, float to, ApeAnimScriptInst
          !m_timedEvents->AtEnd() && m_timedEvents->CurrentKey() <= to; event = m_timedEvents->Next()) {
         if (event != m_lastTimedEvent)
             event->Execute(instance, this);
+        if (instance->GetState() != this)
+            return;
         m_lastTimedEvent = event;
     }
 }
 
+// A command can switch the instance to another state (a gadget's script that
+// sets its own gadget's state). Then the rest of this one does not run. The
+// console finds its event maps gone; here the instance keeps the state alive
+// until the update is over.
 // @func 0x004BC7C8 ApeAnimScriptState::Update
 void ApeAnimScriptState::Update(float dt, ApeAnimScriptInstance* instance)
 {
     m_lastDelta = dt;
     if (m_events) {
         for (ApeAnimScriptEvent* event = m_events->First(); event; event = m_events->Next())
-            if (event->Check(instance, this))
+            if (event->Check(instance, this)) {
                 event->Execute(instance, this);
+                if (instance->GetState() != this)
+                    return;
+            }
     }
 
     if (!m_done)
         FireTimedEvents(m_time, m_time + dt, instance);
+    if (instance->GetState() != this)
+        return;
 
     if (!m_hold || m_time <= m_duration)
         m_time += dt;

@@ -77,7 +77,7 @@ void FlushTriggerReports()
         const TriggerReport report = reports[i];
         if (report.heldRef)
             report.entity->Release(false);
-        if (report.trigger->IsAlive())
+        if (report.trigger && report.trigger->IsAlive())
             report.trigger->ApplyReport(report.entity, report.key, report.enter, report.heldRef);
     }
     reports.clear();
@@ -91,6 +91,22 @@ void ClearTriggerReports()
         if (report.heldRef)
             report.entity->Release(false);
     Reports().clear();
+}
+
+void DropTriggerReports()
+{
+    Reports().clear();
+}
+
+// PC: a trigger that is deleted while reports wait for it (a script that kills
+// triggers) must not be asked any more. The console still finds the dead
+// trigger's flags in the freed memory. The entries stay, so that the queue can
+// be on its way through them.
+static void ForgetTriggerReports(const TriggerBase* trigger)
+{
+    for (TriggerReport& report : Reports())
+        if (report.trigger == trigger)
+            report.trigger = nullptr;
 }
 
 void TriggerBase::ApplyReport(Entity* entity, uint32_t key, bool enter, bool heldRef)
@@ -355,6 +371,7 @@ TriggerBase::TriggerBase(const TriggerInstanceDesc& desc, uint16_t capacity, boo
 // @func 0x0075A250 TriggerBase::~TriggerBase (deleting, copy 2)
 TriggerBase::~TriggerBase()
 {
+    ForgetTriggerReports(this);
     NavRemoveObstacle(m_navHandle);
     ReleaseTriggerWatcher(this);
 }

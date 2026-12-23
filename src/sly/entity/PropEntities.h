@@ -85,7 +85,7 @@ public:
     static void MoveBody(void* body, const ape::Matrix34& transform);
     // Interaction kinds 0 and 4 of the props that can be picked up: kind 0
     // needs some damage reaction and refuses `refused`; other kinds fail.
-    // NOTE: the console also multiplies the caller's score by 5 for kind 0.
+    // Kind 0 also scales the caller's targeting score.
     bool CanBePickedUp(Entity* other, int kind, const PropDamageSettings& settings, const Entity* refused,
                        float* priority = nullptr);
     // Sets a body's linear velocity unless it is keyframed or fixed or out of the world.

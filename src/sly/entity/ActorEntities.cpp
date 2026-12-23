@@ -1088,7 +1088,12 @@ bool SoundActorB17270::Release(bool kill)
 // @func 0x001CE8B0 SoundActorB17270::CanInteractWith
 bool SoundActorB17270::CanInteractWith(Entity* other, int kind, float* priority)
 {
-    return kind == 0 && Entity::CanInteractWith(other, kind, priority);
+    constexpr float kScoreScale = 0.3f;   // these are targeted before others
+    if (kind != 0)
+        return false;
+    if (priority)
+        *priority *= kScoreScale;
+    return Entity::CanInteractWith(other, kind, priority);
 }
 
 // @func 0x001CEC8C SoundActorB17270::OnStruck

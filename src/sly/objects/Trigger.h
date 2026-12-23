@@ -219,6 +219,8 @@ uint32_t EntityId(const Entity* entity);
 void PostTriggerReport(TriggerBase* trigger, Entity* entity, bool enter);
 void FlushTriggerReports();
 void ClearTriggerReports();
+// PC: empties the queue once every entity is gone (nothing to give back).
+void DropTriggerReports();
 
 // Owner entity of a collidable overlapping a volume (0x0020DB54).
 Entity* CollidableOwner(const void* collidable);

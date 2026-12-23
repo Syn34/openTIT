@@ -162,13 +162,11 @@ void TargetList::Consider(const ape::Matrix34& aim, entity::Entity* candidate, T
     const float halfAngle = range->angle * 0.5f;
     if (distance > range->radius || angle > halfAngle)
         return;
-    const float score = (angle / halfAngle) * range->value14 + (distance / range->radius) * (1.0f - range->value14);
+    float score = (angle / halfAngle) * range->value14 + (distance / range->radius) * (1.0f - range->value14);
 
-    if (!skipCheck) {
-        float priority = 0.0f;
-        if (!candidate->CanInteractWith(owner->owner, static_cast<int>(kind), &priority))
-            return;
-    }
+    // The candidate can refuse, or scale its score (lower comes first).
+    if (!skipCheck && !candidate->CanInteractWith(owner->owner, static_cast<int>(kind), &score))
+        return;
     const int32_t capacity = range->maxTargets;
     if (!(score < candidates[capacity - 1].score))
         return;
