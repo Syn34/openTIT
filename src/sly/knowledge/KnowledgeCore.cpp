@@ -140,9 +140,9 @@ void InitCauseDef(KTypeDef* def, int16_t index, const char* name, uint8_t flags)
         def->defBlock->field_02 |= flags;
     }
     ape::DTDAttribute* fireOnce = def->dtd->AddAttribute("FireOnce", ape::kDTD_Bool, 1);
-    fireOnce->defaultValue.u = 0;
+    fireOnce->defaultValue.str = nullptr;
     ape::DTDAttribute* debugBreak = def->dtd->AddAttribute("DebugBreak", ape::kDTD_Hash, 1);
-    debugBreak->defaultValue.u = 0;
+    debugBreak->defaultValue.str = nullptr;
     debugBreak->AllocEnumNames(2);
     debugBreak->AddEnumName("OnEvaluate");
     debugBreak->AddEnumName("OnActivate");
@@ -347,7 +347,7 @@ static void AllocCauseData(KTypeDef* def, KnowledgeList* owner, XmlElement* elem
     s_pool->records[*out].tag = kTag_CauseData;
     data->valueCount = (uint8_t)columns;
     for (int i = 0; i < columns && i < kBlockValues; ++i)
-        data->values[i].u = 0;
+        data->values[i].str = nullptr;   // all eight bytes: blocks are used again
     if (g_causeTypes[def->typeIndex].setDefaults && defBlock->field_03)
         g_causeTypes[def->typeIndex].setDefaults(data, defBlock->slots);
     ReadRuleAttributes(data, element, def->dtd);
@@ -375,7 +375,7 @@ static void AllocResultData(KTypeDef* def, KnowledgeList* owner, uint32_t kind, 
     s_pool->records[*out].tag = kTag_ResultData;
     data->valueCount = (uint8_t)columns;
     for (int i = 0; i < columns && i < kBlockValues; ++i)
-        data->values[i].u = 0;
+        data->values[i].str = nullptr;
     if (g_resultTypes[def->typeIndex].setDefaults && defBlock->field_02)
         g_resultTypes[def->typeIndex].setDefaults(data, defBlock->slots);
     ReadRuleAttributes(data, element, def->dtd);
@@ -488,7 +488,7 @@ static bool BuildResultContainer(KnowledgeList* list, XmlElement* element)
     unit.isContainer = true;
     unit.result.type = 0;   // result count
     unit.result.defBlock = 0;
-    unit.resultState = 0;
+    unit.currentResult = nullptr;   // clears both
     unit.containerKind = kContainer_Unknown;
     unit.result.dataBlock = -1;
     unit.containerFlags &= 0x3F;
@@ -610,7 +610,7 @@ static bool BuildUnit(KnowledgeList* list, XmlElement* element, const char* stat
             return false;
         unit.result.defBlock = g_resultTypes[unit.result.type].def->defBlockIndex;
         unit.result.runtime = -1;
-        unit.resultState = 0;
+        unit.currentResult = nullptr;   // clears both
         ++data->entryCount;
     }
     AllocUnitRuntime(&unit, data);
@@ -731,7 +731,7 @@ static bool ReadVariables(KnowledgeData* data, XmlElement* element, uint16_t cou
                 Warn("Error to read int value KVarData (%s)", name);
             break;
         }
-        data->vars.values[i].u = 0;
+        data->vars.values[i].str = nullptr;
     }
     return true;
 }
@@ -866,7 +866,7 @@ void FreeKnowledgeList(KnowledgeList* list)
             if (!unit.isContainer) {
                 if (KRefFn reset = g_resultTypes[unit.result.type].reset)
                     reset(&unit.result, data);
-                unit.resultState = 0;
+                unit.currentResult = nullptr;   // clears both
             } else {
                 ResetContainer(&unit, data);
             }

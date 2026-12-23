@@ -26,7 +26,7 @@ struct EngineConfig {
     bool     field_025 = false;       // +0x025
     float    field_038 = 0.0f;        // +0x038
     float    lodYInfluence = 1.0f;    // +0x03C weight of height differences in LOD distances
-    bool     debugDrawEnabled = false;   // +0x052 world debug shapes (regions, occluders)
+    bool     projectorsEnabled = false;  // +0x052 projected lights and decals, light cones; AglInit turns it on
     // Shader archive: an already open stream (+0x054) or a path (+0x058,
     // "System\\Shaders.Zip" when null). Read by the Agl start-up.
     void*    shaderArchiveStream = nullptr;  // +0x054 (an ape::file::File*)

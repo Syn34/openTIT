@@ -62,9 +62,9 @@ void SizeInstancePool(uint16_t configured, uint32_t defaultSize)
     (void)GetInstanceMap(T::kInstanceType);
 }
 
-// Debug drawing of the world module (regions, occluders): two shader
-// classes, a translucent material of the first and a position-only vertex
-// layout (0x0119509C / 0x0119509D, 0x00F88964..0x00F8896C, 0x0116BE00).
+// Projected lights and decals (and the world module's debug shapes): two
+// shader classes, a translucent material of the first and a position-only
+// vertex layout (0x0119509C / 0x0119509D, 0x00F88964..0x00F8896C, 0x0116BE00).
 struct WorldDebugDraw {
     bool initialised = false;
     bool disabled = false;
@@ -89,7 +89,7 @@ bool InitWorldDebugMaterials()
         return true;
     debug.lineClass = agl::GetShaderClass(ape::NameHash("SlyProjTxr"));  // NOTE: class names unknown
     debug.solidClass = agl::GetShaderClass(ape::NameHash("ProjTxr_Deferred"));
-    if (!g_engineConfig.debugDrawEnabled || !debug.lineClass || !debug.solidClass)
+    if (!g_engineConfig.projectorsEnabled || !debug.lineClass || !debug.solidClass)
         return false;
     debug.counts[0] = debug.counts[1] = debug.counts[2] = 0;
     agl::AglMaterial* material = agl::AglMaterial::CreateWithClass(debug.lineClass);

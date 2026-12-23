@@ -75,7 +75,7 @@ void CIsVarLink(KRef* ref, KnowledgeData* list)
         return;
     }
     KValue& value = runtime->payload.var.value;
-    value.u = 0;
+    value.str = nullptr;
     switch (type) {
     case kVar_Hash: value.u = CauseValue(ref, kHValue).u; break;
     case kVar_Bool: value.b = CauseValue(ref, kBValue).b; break;

@@ -745,9 +745,10 @@ bool AglInit()
     InitOcclusionQueries();
     InstallWorldRenderHooks();
 
-    // NOTE: 0x010C5A72 is set here and 0x010C5A08/0x010C5A0C cleared; their
-    // readers are not identified (0x010C5A08 is the deferred release list
-    // of AglRenderThread.cpp, already empty at this point).
+    // Projected lights, decals and light cones may be drawn (the world's
+    // start-up reads it). NOTE: the console also clears 0x010C5A08/0x010C5A0C,
+    // the deferred release list of AglRenderThread.cpp, already empty here.
+    ape::g_engineConfig.projectorsEnabled = true;
     return true;
 }
 

@@ -410,9 +410,8 @@ agl::AglRenderCallbackList& WorldDebugRenderCallbacks()
 }
 
 // @func 0x00575C34 DrawWorldAfterInstances
-// NOTE: on the console the light volume list (0x0119582C) is only run with
-// debug drawing enabled (engine configuration +0x052), as here; no writer of
-// that flag has been found, so its name may be wrong.
+// The light volume list (0x0119582C) and the projectors are only drawn with
+// the engine configuration's projector switch (+0x052, set by AglInit).
 void DrawWorldAfterInstances()
 {
     if (!WorldDebugDrawReady())
@@ -421,7 +420,7 @@ void DrawWorldAfterInstances()
     if (!view || !(view->field_100 & 2) || !view->mainView)
         return;
     g_worldDebugCallbacks.Run();
-    if (!g_engineConfig.debugDrawEnabled)
+    if (!g_engineConfig.projectorsEnabled)
         return;
     if (LightProjectorCount() > 0)
         DrawProjectedLightTextures();

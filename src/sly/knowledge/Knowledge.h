@@ -222,8 +222,8 @@ struct KUnit {
     KRef cause;                      // +0x12
     KRef result;                     // +0x1C (container: result.type = result count)
     union {                          // +0x24
-        uint32_t resultState = 0;
-        KResultEntry* currentResult; // containers running one result at a time
+        uint32_t resultState;
+        KResultEntry* currentResult = nullptr; // containers running one result at a time
     };
     int32_t containerKind = 0;       // +0x28 KContainerKind
     uint8_t containerFlags = 0;      // +0x2C bit 7: broken
