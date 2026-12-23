@@ -37,7 +37,7 @@ void* InstanceMarker(uint32_t templateName)
 // Shader class of the private material copies (hash 0x0FD7FF3E).
 constexpr uint32_t kMarkerOverrideClass = 0x0FD7FF3Eu;
 
-// The first material flagged kFlag_10 among the geometry of `object` (its
+// The first material flagged kFlag_20 among the geometry of `object` (its
 // LOD 0 mesh), else of its geometry children, depth first.
 // @func 0x00257828 FindMarkerMaterial
 agl::AglMaterial* FindMarkerMaterial(ape::world::ApeObj* object)
@@ -46,7 +46,7 @@ agl::AglMaterial* FindMarkerMaterial(ape::world::ApeObj* object)
     if (auto* topology = def ? reinterpret_cast<agl::AglTopology*>(def->m_lods[0].mesh) : nullptr) {
         for (uint16_t i = 0; i < topology->meshCount; ++i) {
             agl::AglMaterial* material = topology->meshes[i].material;
-            if (material->flags & agl::AglMaterial::kFlag_10)
+            if (material->flags & agl::AglMaterial::kFlag_20)
                 return material;
         }
     }
