@@ -269,7 +269,7 @@ void BroadcastBlast(EntityHitRecord& hit)
 
         ape::Vec3 offset{};
         if (body)
-            offset = body->CenterOfMass();
+            offset = body->Position();   // the body's origin (+0x120), not its centre of mass
         else
             offset = target->Position();
         offset = {offset.x - centre.x, offset.y - centre.y, offset.z - centre.z, 0.0f};

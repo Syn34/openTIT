@@ -60,7 +60,8 @@ constexpr uint32_t kCollisionTypeLayers[] = {8, 9, 0, 0, 0, 0, 0};
 // @func 0x00261FE0 PhysicsComponent::PhysicsComponent
 // Tuning copy, collision filter (layer from the collision type, the
 // owner's collision group), then the three character rigid bodies
-// (CreateBodies) and the reset into the starting mode.
+// (CreateBodies), the reset into the starting mode, and the body into the
+// world.
 PhysicsComponent::PhysicsComponent(const PhysicsComponentDesc* desc)
     : EntityComponent(desc)
 {
@@ -103,6 +104,9 @@ PhysicsComponent::PhysicsComponent(const PhysicsComponentDesc* desc)
 
     CreateBodies();
     ResetState();
+    // In the world from the start: the AI controller attached next remembers
+    // this and restores it whenever the entity is resumed.
+    SetBodyEnabled(desc->enabled);
 }
 
 namespace {

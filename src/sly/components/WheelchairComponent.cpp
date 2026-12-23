@@ -745,7 +745,7 @@ constexpr uint32_t kBone_RemoteHold = 0x0408E092u;
 // Abilities (character ability indices).
 constexpr int kAbility_RemoteType1 = 0x63;    // 0x63-0x67: remote types 1-5 (the last usable one wins)
 constexpr int kAbility_RemoteType5 = 0x67;
-constexpr int kAbility_RemoteTrigger = 0x5C;  // the remotes can be set off (and stick: placement flag 1)
+constexpr int kAbility_RemoteTrigger = 0x5C;  // the button sets the remotes off, and they have no fuse (placement flag 1)
 constexpr int kAbility_RemoteMulti = 0x5D;    // more than one remote out (up to the definition's maxInstances)
 constexpr int kAbility_RemoteFlag2 = 0x61;    // placement flag 2. NOTE: meaning unknown
 constexpr int kAbility_KeepMoves = 0x60;      // abilities 2 and 4 stay usable while the chair is busy
