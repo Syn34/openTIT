@@ -457,10 +457,6 @@ uint32_t Swap32(uint32_t v)
     return (v >> 24) | ((v >> 8) & 0xFF00u) | ((v << 8) & 0xFF0000u) | (v << 24);
 }
 
-// Vertex attributes whose data may need its byte order swapped (the
-// console checks this list of attribute registers, 0x00F67190).
-constexpr uint32_t kSwappedAttributes[] = { 0, 2, 3, 8, 14, 15, 1, 7, 5, 6 };
-
 } // namespace
 
 // @func 0x00525174 SwapVertexWords
@@ -491,10 +487,10 @@ void SwapVertexData(AglSubMesh* mesh)
         return;
     // Not more vertices than the buffer holds.
     const uint32_t vertexCount = std::min<uint32_t>(mesh->vertexCount, mesh->vertices.size / decl->stride);
-    for (uint32_t attribute : kSwappedAttributes) {
-        const AglVertexStream* stream = FindVertexStream(decl->streams, attribute, 0);
-        if (!stream)
-            continue;
+    // NOTE: the console goes by a list of attribute registers (0x00F67190) and
+    // takes the first element of each: a second texture coordinate would stay
+    // as it is. Its data never needs swapping; here every mesh's does.
+    for (const AglVertexStream* stream = decl->streams; stream->size != 0; ++stream) {
         uint8_t* data = base + stream->offset;
         switch (static_cast<gpu::VertexAttribType>(stream->type)) {
         case gpu::VertexAttribType::Float:
