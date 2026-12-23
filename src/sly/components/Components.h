@@ -297,13 +297,14 @@ class InventoryComponent : public EntityComponent {
 public:
     explicit InventoryComponent(const InventoryComponentDesc* desc);
     ~InventoryComponent() override;
-    // Slot 5 (once): builds one entry per item description: its attach
+    // Slot 6 (first update only, so that an inventory swapped in by a script
+    // fills itself too): builds one entry per item description: its attach
     // point, one held entity per slot of its group (loot tables roll; held
     // entities after the first start hidden and at StartScale), and the
     // item's own entity (hash2C instead of hash28 when a loot table dropped
     // something or the item asks for it). Then the interaction becomes
     // available (state 0), or done (4) when nothing is selectable.
-    void OnOwnerSpawned(entity::Entity* spawnedOwner) override;
+    void Update(float dt) override;
     // Slot 12: only the held entity on show is visible; the item's own
     // entity shows when nothing is on show or the shown slot asks for it.
     void SetVisible(bool visible, bool immediate) override;
@@ -363,7 +364,7 @@ public:
     // 0x30 entry whose current held slot decides about hiding its item;
     // the other entries look at their first slot.
     uint32_t selectedEntry = 0;
-    bool flag34_31 = false;                         // 0x34 bit 31: the entries were built (OnOwnerSpawned)
+    bool flag34_31 = false;                         // 0x34 bit 31: the entries were built (first Update)
     bool takedownBonus = false;                     // 0x34 bit 30: the owner went down to the second takedown variant (more coins)
 };
 

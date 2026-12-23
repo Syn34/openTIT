@@ -117,7 +117,7 @@ public:
     uint32_t RequestedKind() const { return state >> 29; }
     uint32_t HeldKind() const { return (state >> 26) & 7; }
     // 0x28 combat word: bit 31 attacking, 30 reacting, 29 the reaction
-    // started in the air, 28 nothing requested, 25-27 the queued attack
+    // started in the air, 28 the request was let go, 25-27 the queued attack
     // kind, 17-24 the attack phase, 16 free to act, 15 combo window, 14 /
     // 13 / 12 attack switches passed to the character code, 11 the start
     // loop is playing, 7-10 the hit volume count, 6 a finishable target was

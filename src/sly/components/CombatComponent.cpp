@@ -701,10 +701,11 @@ void CombatComponent::Update(float dt)
     do {
         done = true;
         field_28 &= ~kWord_13;
-        // Whether something is requested; the queued kind stays unless
-        // nothing is (then it is the request, i.e. none).
-        auto noteRequest = [this, &setBit]() {
-            setBit(kWord_NoRequest, RequestedKind() == 0);
+        // Once the request that started the attack was let go (the bit
+        // stays set for the whole attack), the next request is queued.
+        auto noteRequest = [this]() {
+            if (RequestedKind() == 0)
+                field_28 |= kWord_NoRequest;
             if ((field_28 & kWord_NoRequest) && QueuedKind() == 0)
                 SetQueuedKind(RequestedKind());
         };
@@ -735,7 +736,8 @@ void CombatComponent::Update(float dt)
         }
 
         case 4: {   // recovery: a queued attack chains once past the mark
-            setBit(kWord_NoRequest, RequestedKind() == 0);
+            if (RequestedKind() == 0)
+                field_28 |= kWord_NoRequest;
             if ((field_28 & kWord_NoRequest) && QueuedKind() == 0)
                 SetQueuedKind(RequestedKind() | (attack()->autoNext & 3));
             // NOTE: when the queued kind has no attack, the console drops it

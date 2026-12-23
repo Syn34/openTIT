@@ -782,8 +782,8 @@ InventoryComponent::~InventoryComponent()
     entries.Clear();
 }
 
-// @func 0x00267058 InventoryComponent::OnOwnerSpawned
-void InventoryComponent::OnOwnerSpawned(entity::Entity*)
+// @func 0x00267058 InventoryComponent::Update
+void InventoryComponent::Update(float)
 {
     if (flag34_31)
         return;
