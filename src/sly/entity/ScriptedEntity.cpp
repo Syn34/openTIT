@@ -44,6 +44,9 @@ constexpr uint32_t kMsgKey_Damage = 0xBD27942Du;
 constexpr uint32_t kMsg_Damaged = 0x69988172u;
 constexpr uint32_t kDamage_Sleep = 0x04B536B7u;      // "Sleep"
 
+constexpr uint32_t kLayer_Ignored = 5;               // collision layer everything passes through
+constexpr uint32_t kType_HasController = 0x10;       // typeBits[0]: the entity has an AI
+
 constexpr uint32_t kState_Spawn = 0x04B6FB5Bu;     // "Spawn"
 constexpr uint32_t kState_Damaged = 0x77C17F6Fu;   // NOTE: names unknown
 constexpr uint32_t kState_StageBase = 0x806E6EA1u; // + stage number
@@ -567,9 +570,11 @@ bool ScriptedEntity::PostUpdate(float dt)
             SpawnerEntityKilled(field_DC, this);
         EntitySendGameEvent(killerEntity, this, kEvent_Killed, 0, true);
         EntityPostScriptMessage(this, kMsgKey_Killed, kMsg_Killed, nameHash);
-        // Things that never move do not count.
+        // What everything else passes through (collision layer 5) does not
+        // count, nor do entities with an AI: those report their own end.
         void* ownBody = GetRigidBody();
-        const bool skipStat = (ownBody && RigidBodyMotionType(ownBody) == kMotionType_Fixed) || (typeBits[0] & 0x10);
+        const bool skipStat = (ownBody && (RigidBodyFilterInfo(ownBody) & 0x1Fu) == kLayer_Ignored) ||
+                              (typeBits[0] & kType_HasController);
         if (!skipStat)
             GameWorldPostEntityEvent(StatPlayerOf(killerEntity), 0x01, this);
         stateFlags &= ~uint32_t(kState_Killed);

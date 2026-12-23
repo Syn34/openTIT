@@ -287,8 +287,8 @@ void FxComponent::StartPower(Effect& effect, const PowerFx& power)
         SetProcAnimEnabled(owner, false);
     }
 
-    // NOTE: 0x000DCD20 is called with (0, 0) here.
-    effect.script = static_cast<ape::ApeAnimScriptInstance*>(entity::EntityPlayDirectorScriptInstance(owner, power.script));
+    // Not entered in the list by StartScript: that is done here (twice would delete it twice).
+    effect.script = owner->StartScript(power.script, 0, false);
     if (effect.script != nullptr) {
         effect.script->SetRemoveWhenFinished(false);
         ape::ApeAnimScriptInstance::Register(effect.script);
