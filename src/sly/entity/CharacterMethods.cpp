@@ -1295,7 +1295,7 @@ void Character::ApplyDamage(float amount, Entity* attacker, EntityHitRecord& hit
         if (amount >= health || category == 3) {
             shooting->CancelAttack();
             shooting->canAttack = false;
-            shooting->hideReticle = false;
+            shooting->reticleAllowed = false;
             shooting->canAim = false;
             shooting->cooldownTimer = 0.0f;
             shooting->cooldownRunning = true;

@@ -485,7 +485,7 @@ bool Character::HandleState45(const StateMessage& msg)
         // Seated: the rider may aim and shoot; the idle loops.
         if (shooting) {
             shooting->canAim = true;
-            shooting->hideReticle = true;
+            shooting->reticleAllowed = true;
             shooting->canAttack = true;
         }
         if (FramesInState(2) == 0 || anim->IsDone(0, false))
@@ -1795,7 +1795,7 @@ bool Character::HandleState9(const StateMessage& msg)
             if (auto* shooting = static_cast<components::ShootingComponent*>(EntityComponent25(this))) {
                 const bool allow = msg.type == StateMachine::kMsg_Exit;
                 shooting->canAim = allow;
-                shooting->hideReticle = allow;
+                shooting->reticleAllowed = allow;
                 shooting->canAttack = allow;
             }
         }
@@ -3374,7 +3374,7 @@ void SetSpecialMovesEnabled(Character* c, bool enabled)
 {
     if (auto* special = static_cast<components::ShootingComponent*>(EntityComponent25(c))) {
         special->canAim = enabled;
-        special->hideReticle = enabled;
+        special->reticleAllowed = enabled;
         special->canAttack = enabled;
     }
 }
@@ -3747,7 +3747,7 @@ bool Character::HandleState40(const StateMessage& msg)
             SetState(2, kGrind_Loop);
             if (shooting && GetState(2) == kGrind_Loop) {
                 shooting->canAim = true;
-                shooting->hideReticle = true;
+                shooting->reticleAllowed = true;
                 shooting->canAttack = true;
             }
         }
@@ -4347,7 +4347,7 @@ bool Character::HandleState33(const StateMessage& msg)
 
     if (shooting) {
         shooting->canAim = true;
-        shooting->hideReticle = true;
+        shooting->reticleAllowed = true;
         shooting->canAttack = true;
     }
 
@@ -5105,7 +5105,7 @@ bool Character::HandleState41(const StateMessage& msg)
     auto clearShootingFlags = [&](bool on) {
         if (shooting) {
             shooting->canAim = on;
-            shooting->hideReticle = on;
+            shooting->reticleAllowed = on;
             shooting->canAttack = on;
         }
     };
@@ -5892,7 +5892,7 @@ bool Character::HandleState34(const StateMessage& msg)
         }
         if (shooting) {
             shooting->canAim = true;
-            shooting->hideReticle = true;
+            shooting->reticleAllowed = true;
             shooting->canAttack = true;
         }
         SetAbilityBits3(kAbility_PointSuper, 1);
@@ -6216,7 +6216,7 @@ bool Character::HandleState3(const StateMessage& msg)
                 combat->ResetState();
             if (shooting) {
                 shooting->canAim = false;
-                shooting->hideReticle = false;
+                shooting->reticleAllowed = false;
                 shooting->canAttack = false;
             }
             skinMode = kSkin_Default;
@@ -8337,7 +8337,7 @@ void GroundAimInput(GroundFrame& g)
     if (g.Carrying()) {
         shooting->canAim = false;
         shooting->canAttack = false;
-        shooting->hideReticle = false;
+        shooting->reticleAllowed = false;
         return;
     }
     // The pad goes to the shooting component's input record.
@@ -8364,7 +8364,7 @@ void GroundAimInput(GroundFrame& g)
     if (shooting->aimChanged && !shooting->aiming)
         g.loco->moveDir = shooting->AimDirection();
     shooting->canAim = true;
-    shooting->hideReticle = true;
+    shooting->reticleAllowed = true;
     shooting->canAttack = true;
     if (shooting->aiming && g.stick > 0.0f)
         AimMoveAdjust(g.self, g.loco->faceDir, g.stick);
@@ -10455,7 +10455,7 @@ bool Character::HandleState1(const StateMessage& msg)
             data->moveFlags &= ~(kAir_GrabQueued | kAir_GrabPressed);
             data->grabQueueTime = 0.0f;
             if (shooting) {
-                shooting->hideReticle = false;
+                shooting->reticleAllowed = false;
                 shooting->canAttack = false;
             }
         }
@@ -11520,7 +11520,7 @@ bool Character::HandleState18(const StateMessage& msg)
     auto setShooting = [&](bool on) {
         if (auto* shooting = static_cast<components::ShootingComponent*>(EntityComponent25(this))) {
             shooting->canAim = on;
-            shooting->hideReticle = on;
+            shooting->reticleAllowed = on;
             shooting->canAttack = on;
         }
     };

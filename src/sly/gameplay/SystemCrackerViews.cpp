@@ -253,11 +253,36 @@ void DrawSystemCrackerCompLayer()
     DrawSystemCrackerBottomLayer();
 }
 
+// -- layer view hand-over between the threads ----------------------------------
+
+namespace {
+// The layer views of one frame (0x14 bytes on the console, two of them at
+// 0x01089D08 with the write and read pointers after them).
+struct SystemCrackerFrameViews {
+    agl::AglRenderTarget* view = nullptr;          // +0x00 the frame's main view
+    agl::AglRenderTarget* topLayer = nullptr;      // +0x04
+    agl::AglRenderTarget* bottomLayer = nullptr;   // +0x08
+    agl::AglRenderTarget* compLayer = nullptr;     // +0x0C
+    bool layered = false;                          // +0x10 bit 7: draw the three layers
+};
+SystemCrackerFrameViews g_frameViews[2];
+SystemCrackerFrameViews* g_writeViews = &g_frameViews[0];   // 0x01089D30 filled by the main thread
+SystemCrackerFrameViews* g_readViews = nullptr;             // 0x01089D34 drawn by the render thread
+
+void ForgetFrameViews()
+{
+    for (SystemCrackerFrameViews& record : g_frameViews)
+        record = {};
+    g_readViews = nullptr;
+}
+} // namespace
+
 // @func 0x003DCB40 MinigameB20630::CreateLayerViews
 // NOTE: the console also sets bit 4 of the bottom layer's stereo flags
 // (+0x6F0, meaning unknown).
 void MinigameB20630::CreateLayerViews()
 {
+    ForgetFrameViews();   // an earlier game's views are gone; nothing draws from the records yet
     const agl::AglDisplaySettings& display = agl::GetDisplaySettings();
     agl::AglRenderSurface* backBuffer = agl::GetBackBuffer();
     topLayerTexture = agl::TextureCreateColorTarget(display.width, display.height, 3,
@@ -288,30 +313,6 @@ void MinigameB20630::CreateLayerViews()
     layerViewsCreated = true;
 }
 
-// -- layer view hand-over between the threads ----------------------------------
-
-namespace {
-// The layer views of one frame (0x14 bytes on the console, two of them at
-// 0x01089D08 with the write and read pointers after them).
-struct SystemCrackerFrameViews {
-    agl::AglRenderTarget* view = nullptr;          // +0x00 the frame's main view
-    agl::AglRenderTarget* topLayer = nullptr;      // +0x04
-    agl::AglRenderTarget* bottomLayer = nullptr;   // +0x08
-    agl::AglRenderTarget* compLayer = nullptr;     // +0x0C
-    bool layered = false;                          // +0x10 bit 7: draw the three layers
-};
-SystemCrackerFrameViews g_frameViews[2];
-SystemCrackerFrameViews* g_writeViews = &g_frameViews[0];   // 0x01089D30 filled by the main thread
-SystemCrackerFrameViews* g_readViews = nullptr;             // 0x01089D34 drawn by the render thread
-
-void ForgetFrameViews()
-{
-    for (SystemCrackerFrameViews& record : g_frameViews)
-        record = {};
-    g_readViews = nullptr;
-}
-} // namespace
-
 // @func 0x003DCEB8 MinigameB20630::~MinigameB20630
 // @func 0x003DD170 MinigameB20630::~MinigameB20630 (deleting)
 // @func 0x003DD204 MinigameB20630::~MinigameB20630 (thunk, +0x38)
@@ -330,8 +331,9 @@ MinigameB20630::~MinigameB20630()
             (*layer)->Release();
         *layer = nullptr;
     }
-    // The next hacking level starts with empty frame records.
-    ForgetFrameViews();
+    // The frame records stay as they are: the render thread may still be
+    // drawing the last frame from them, and released views live for some
+    // frames more. CreateLayerViews empties them for the next game.
     layerViewsCreated = false;
 }
 

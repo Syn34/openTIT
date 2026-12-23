@@ -288,7 +288,7 @@ public:
     ape::ApeAnimScriptInstance* ownerScript = nullptr;  // 0x11C desc hash134
     bool hasTarget = false;                      // 0x120
     bool reticleShown = false;                   // 0x121
-    bool hideReticle = false;                    // 0x122
+    bool reticleAllowed = false;                 // 0x122 set by the movement states that aim
     bool targetInSight = false;                  // 0x123
     TargetingComponent* targeting = nullptr;     // 0x124 "CompTargeting_Shooting", added to the owner
     entity::Entity* target = nullptr;            // 0x128 (one reference held)
