@@ -12,7 +12,9 @@
 #include "platform/Platform.h"
 #include "platform/sdl/SdlBackends.h"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <mutex>
 
 namespace plat::sdl {
@@ -115,6 +117,17 @@ void Press(PadRawData& data, const PadButton& button, uint16_t pressure = 0xFF)
         data.*button.pressure = pressure;
 }
 
+// The pad's motion sensors: 10 bits around 512, this many steps per g and per 90 degrees a second.
+constexpr float kSensorPerG = 113.0f;
+constexpr float kSensorPerQuarterTurn = 123.0f;
+
+bool HasMotion(SDL_GameController* controller)
+{
+    return controller && SDL_GameControllerHasSensor(controller, SDL_SENSOR_ACCEL);
+}
+
+uint16_t SensorFromSteps(float steps) { return uint16_t(std::clamp(int(std::lround(512.0f + steps)), 0, 1023)); }
+
 uint16_t StickFromAxis(int value)   // -32768..32767 to 0..255
 {
     return uint16_t((value + 32768) >> 8);
@@ -138,10 +151,14 @@ public:
                 continue;
             PadPortInfo& p = info.ports[port];
             p.status = kPadStatus_Connected;
-            p.setting = m_settings[port] & kPadSetting_PressMode;   // no motion sensors
+            p.setting = m_settings[port] & kPadSetting_PressMode;
             p.capability = kPadCap_PS3Conformity | kPadCap_PressMode | kPadCap_HpAnalogStick;
             if (m_controllers[port])
                 p.capability |= kPadCap_Actuator;
+            if (HasMotion(m_controllers[port])) {
+                p.setting |= m_settings[port] & kPadSetting_SensorMode;
+                p.capability |= kPadCap_SensorMode;
+            }
             ++info.nowConnect;
         }
         return true;
@@ -209,8 +226,13 @@ public:
             if (slot)
                 continue;
             slot = SDL_GameControllerOpen(deviceIndex);
-            if (slot)
-                Log(LogLevel::Info, "Controller connected: %s\n", SDL_GameControllerName(slot));
+            if (slot) {
+                bool motion = HasMotion(slot) && SDL_GameControllerSetSensorEnabled(slot, SDL_SENSOR_ACCEL, SDL_TRUE) == 0;
+                if (SDL_GameControllerHasSensor(slot, SDL_SENSOR_GYRO))
+                    SDL_GameControllerSetSensorEnabled(slot, SDL_SENSOR_GYRO, SDL_TRUE);
+                Log(LogLevel::Info, "Controller connected: %s (%s)\n", SDL_GameControllerName(slot),
+                    motion ? "with motion sensors" : "no motion sensors: the left stick tilts");
+            }
             return;
         }
     }
@@ -254,6 +276,28 @@ private:
             Press(data, kL2, uint16_t(left >> 7));
         if (right > kTriggerThreshold)
             Press(data, kR2, uint16_t(right >> 7));
+        ReadMotion(controller, data);
+    }
+
+    // NOTE: the signs are not checked with a real pad. Held level, SDL reads +1 g on y (it measures the push
+    // of the hands) and the PS3 pad -1 g (399); x and z are taken as turned round in the same way. That makes
+    // x grow when the pad's right side goes down and z when its near side goes down, the way the games use
+    // them (the fishing game puts them in the place of the left stick's x and y). If tilting works the wrong
+    // way round, turn the sign of that axis here. No game of Sly 4 reads the turn rate (sensorG).
+    static void ReadMotion(SDL_GameController* controller, PadRawData& data)
+    {
+        float accel[3] = {};
+        if (SDL_GameControllerIsSensorEnabled(controller, SDL_SENSOR_ACCEL)
+            && SDL_GameControllerGetSensorData(controller, SDL_SENSOR_ACCEL, accel, 3) == 0) {
+            constexpr float kSteps = -kSensorPerG / SDL_STANDARD_GRAVITY;
+            data.sensorX = SensorFromSteps(accel[0] * kSteps);
+            data.sensorY = SensorFromSteps(accel[1] * kSteps);
+            data.sensorZ = SensorFromSteps(accel[2] * kSteps);
+        }
+        float gyro[3] = {};
+        if (SDL_GameControllerIsSensorEnabled(controller, SDL_SENSOR_GYRO)
+            && SDL_GameControllerGetSensorData(controller, SDL_SENSOR_GYRO, gyro, 3) == 0)
+            data.sensorG = SensorFromSteps(gyro[1] * -kSensorPerQuarterTurn / 1.5707964f);
     }
 
     static void ReadKeyboard(PadRawData& data)
@@ -285,6 +329,10 @@ SdlPads* g_pads = nullptr;
 
 void InstallPads()
 {
+    // Over Bluetooth a PS4 or PS5 pad only shakes and reports its motion in its full mode. (It stays in it until
+    // it is switched off; the environment variable of the same name keeps it out.)
+    SDL_SetHintWithPriority(SDL_HINT_JOYSTICK_HIDAPI_PS4_RUMBLE, "1", SDL_HINT_DEFAULT);
+    SDL_SetHintWithPriority(SDL_HINT_JOYSTICK_HIDAPI_PS5_RUMBLE, "1", SDL_HINT_DEFAULT);
     if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) != 0)
         Log(LogLevel::Warning, "No game controllers: %s\n", SDL_GetError());
     g_pads = new SdlPads();

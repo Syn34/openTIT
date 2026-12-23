@@ -66,14 +66,3 @@ void* CharacterSupportBody(Entity* character);
 
 } // namespace entity
 } // namespace sly
-
-namespace sly {
-struct AppPlayer;
-namespace entity {
-// The motion sensor samples of a local player's pad over the last `window`
-// seconds (0x0046426C on the player's sample history, app player +0x50,
-// after the pad's slot 12 says it has a sensor). Fills up to `maxSamples`
-// and returns how many; false without sensor data.
-bool AppPlayerMotionSamples(AppPlayer& player, float window, ape::Vec3* out, int maxSamples, int& count);
-} // namespace entity
-} // namespace sly

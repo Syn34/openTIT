@@ -522,21 +522,9 @@ void PenguinBalanceMinigame::UpdateStandIn(bool readMotion)
     if (readMotion) {
         GetGame()->AddCallback(0, reinterpret_cast<void*>(&PenguinBalanceMinigame::FollowCallback), this, nullptr);
         // Sideways tilt of the pad, averaged over the last quarter second.
-        float side = 0.0f;
-        AppPlayer& pad = GetGame()->Player(0).Pad();
-        if (pad.pad && pad.pad->IsPad()) {
-            static ape::Vec3 samples[PadMotionHistory::kSamples * 2];
-            uint32_t count = 0;
-            if (pad.motion.Collect(0.25f, samples, &count)) {
-                ape::Vec3 sum = {0.0f, 0.0f, 0.0f, 0.0f};
-                for (uint32_t i = 0; i < count; ++i)
-                    sum = Add(sum, samples[i], 1.0f);
-                const float n = float(count);
-                sum = {sum.x / n, sum.y / n, sum.z / n, 0.0f};
-                const float length = std::sqrt(sum.x * sum.x + sum.y * sum.y + sum.z * sum.z);
-                side = length > 1e-5f ? sum.x / length : sum.x;
-            }
-        }
+        ape::Vec3 tilt;
+        GetGame()->Player(0).Pad().Tilt(tilt);
+        const float side = tilt.x;
         // The board pivot leans the same way.
         const float leanInv = 1.0f / std::sqrt(side * side + 1.0f);
         const ape::Vec3 leaned = {side * leanInv, leanInv, 0.0f, 0.0f};

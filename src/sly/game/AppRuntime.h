@@ -58,6 +58,11 @@ struct AppPlayer {
     // Analog value `index` of the pad (0 without a pad, for an index the
     // player may not use, or past the last analog).
     float GetAnalog(uint32_t index) const;
+    // PC: how the pad was held in the last quarter second: the averaged motion samples as a direction (x grows
+    // with the right side down, z with the near side down). A pad without motion sensors reads nothing at all
+    // (a lying one still has its weight on y): the left stick stands in for it then, and `sensed` is false.
+    // False without a pad (`tilt` is zero then).
+    bool Tilt(ape::Vec3& tilt, bool* sensed = nullptr) const;
     bool IsPadConnected() const;
     // The pause menu holds the pad (padFlags bit 15).
     void SetMenuHold(bool held);

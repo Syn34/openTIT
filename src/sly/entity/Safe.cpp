@@ -296,22 +296,12 @@ void Safe::ReadInput(float& target)
         target += speed * pad.GetAnalog(2);
         break;
     case kControl_Tilt: {
-        static constexpr int kMaxSamples = 360;
-        static ape::Vec3 samples[kMaxSamples];
-        int count = 0;
-        if (!AppPlayerMotionSamples(pad, 0.25f, samples, kMaxSamples, count) || count <= 0)
+        ape::Vec3 tilt;
+        bool sensed = false;
+        if (!pad.Tilt(tilt, &sensed))
             return;
-        ape::Vec3 sum = {0.0f, 0.0f, 0.0f, 0.0f};
-        for (int i = 0; i < count; ++i) {
-            sum.x += samples[i].x;
-            sum.y += samples[i].y;
-            sum.z += samples[i].z;
-        }
-        const float n = float(count);
-        const float x = sum.x / n, y = sum.y / n, z = sum.z / n;
-        const float length = std::sqrt(x * x + y * y + z * z);
-        const float tilt = length > 1e-05f ? x / length : x;
-        target -= speed * tilt;
+        // PC: without motion sensors the stick turns it as in the left stick's control.
+        target += sensed ? -speed * tilt.x : speed * pad.GetAnalog(0);
         break;
     }
     default:
@@ -590,27 +580,9 @@ void Safe::UpdateViewAndTilt()
         return;
 
     // NOTE: the console reads the first local player's pad here, not the user's.
-    float tiltX = 0.0f, tiltZ = 0.0f;
-    static constexpr int kMaxSamples = 360;
-    static ape::Vec3 samples[kMaxSamples];
-    int count = 0;
-    if (AppPlayerMotionSamples(FirstAppPlayer(), 0.25f, samples, kMaxSamples, count) && count > 0) {
-        ape::Vec3 sum = {0.0f, 0.0f, 0.0f, 0.0f};
-        for (int i = 0; i < count; ++i) {
-            sum.x += samples[i].x;
-            sum.y += samples[i].y;
-            sum.z += samples[i].z;
-        }
-        const float n = float(count);
-        tiltX = sum.x / n;
-        const float avgY = sum.y / n;
-        tiltZ = sum.z / n;
-        const float length = std::sqrt(tiltX * tiltX + avgY * avgY + tiltZ * tiltZ);
-        if (length > 1e-05f) {
-            tiltX /= length;
-            tiltZ /= length;
-        }
-    }
+    ape::Vec3 held;
+    FirstAppPlayer().Tilt(held);
+    const float tiltX = held.x, tiltZ = held.z;
     const ape::Vec3 up = {0.0f, 1.0f, 0.0f, 0.0f};
     const ape::Quat roll = RotationBetween(up, Normalized(tiltX, 1.0f, 0.0f));
     const ape::Quat pitch = RotationBetween(up, Normalized(0.0f, 1.0f, -tiltZ));

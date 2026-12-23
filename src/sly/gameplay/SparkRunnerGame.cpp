@@ -114,7 +114,6 @@ constexpr float kShortDelay = 0.1f;
 constexpr float kStartTextDelay = 0.8f;
 constexpr float kAttachParamLimit = 0.5f;
 constexpr float kBonusPerSecond = 10.0f;
-constexpr float kStickTilt = 0.6f;                      // PC: sine of the tilt at full stick (about 37 degrees)
 constexpr int kTableRows = 5;
 constexpr int kLetters = 4;
 const uint8_t kNoTint[4] = {0, 0, 0, 0};                // 0x01164CA4
@@ -1068,32 +1067,10 @@ ape::Vec3 MinigameB206A8::TiltGravity()
     auto* ball = character && character->HasTypeBit(kTypeBit_Ball) ? static_cast<entity::RigidProp*>(character)
                                                                      : nullptr;
     // The average tilt of the last quarter second.
-    float x = 0.0f;
-    float z = 0.0f;
-    bool hasTilt = false;
-    const AppPlayer& app = FirstAppPlayer();
-    if (app.pad && app.pad->IsPad()) {
-        static ape::Vec3 samples[PadMotionHistory::kSamples];
-        uint32_t count = 0;
-        if (app.motion.Collect(0.25f, samples, &count) && count != 0) {
-            ape::Vec3 sum = kZero;
-            for (uint32_t i = 0; i < count; ++i)
-                sum = Sum(sum, samples[i]);
-            sum = Scaled(sum, 1.0f / float(count));
-            const float length = Length(sum);
-            if (length > 1e-05f) {
-                x = sum.x / length;
-                z = sum.z / length;
-                hasTilt = true;
-            }
-        }
-        // PC: a pad without motion sensors reads nothing at all (a lying one still has the weight on y). The
-        // left stick tilts the board then; the jumps between rails use it too, but only while on a rail.
-        if (!hasTilt) {
-            x = app.GetAnalog(0) * kStickTilt;
-            z = app.GetAnalog(1) * kStickTilt;
-        }
-    }
+    ape::Vec3 tilt;
+    FirstAppPlayer().Tilt(tilt);
+    const float x = tilt.x;
+    const float z = tilt.z;
 
     ape::Vec3 gravity{-x, -1.0f, -z, 0.0f};
     gravity = Scaled(gravity, g_mechanicSparkRunnerGravity.Get() * 2.0f / Length(gravity));

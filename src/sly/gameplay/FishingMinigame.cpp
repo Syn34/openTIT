@@ -532,29 +532,11 @@ void FishingMinigame::SteerFish()
 
     float input[2] = {0.0f, 0.0f};   // x and z
     bool fromMotion = false;
-    if (config->input_D671941C && pad.pad && pad.pad->IsPad()) {
-        static ape::Vec3 samples[PadMotionHistory::kSamples * 2];
-        uint32_t count = 0;
-        if (pad.motion.Collect(0.25f, samples, &count)) {
-            ape::Vec3 sum = {0.0f, 0.0f, 0.0f, 0.0f};
-            for (uint32_t i = 0; i < count; ++i) {
-                sum.x += samples[i].x;
-                sum.y += samples[i].y;
-                sum.z += samples[i].z;
-            }
-            const float n = float(count);
-            sum.x /= n;
-            sum.y /= n;
-            sum.z /= n;
-            const float length = std::sqrt(sum.x * sum.x + sum.y * sum.y + sum.z * sum.z);
-            if (length > 1e-5f) {
-                sum.x /= length;
-                sum.z /= length;
-            }
-            input[0] = sum.x;
-            input[1] = sum.z;
-            fromMotion = true;
-        }
+    if (config->input_D671941C) {
+        ape::Vec3 tilt;
+        pad.Tilt(tilt, &fromMotion);
+        input[0] = tilt.x;
+        input[1] = tilt.z;
     }
     if (!fromMotion) {
         input[0] = pad.GetAnalog(0);
@@ -810,30 +792,10 @@ void FishingMinigame::UpdateRod()
     if (!rod || rod->m_pivot == &ape::world::kWorldIdentity)
         return;
 
-    float leanX = 0.0f;
-    float leanZ = 0.0f;
-    AppPlayer& pad = GetAppRuntime().players[0];
-    if (pad.pad && pad.pad->IsPad()) {
-        static ape::Vec3 samples[PadMotionHistory::kSamples * 2];
-        uint32_t count = 0;
-        if (pad.motion.Collect(0.25f, samples, &count)) {
-            ape::Vec3 sum = {0.0f, 0.0f, 0.0f, 0.0f};
-            for (uint32_t i = 0; i < count; ++i) {
-                sum.x += samples[i].x;
-                sum.y += samples[i].y;
-                sum.z += samples[i].z;
-            }
-            const float n = float(count);
-            leanX = sum.x / n;
-            leanZ = sum.z / n;
-            const float y = sum.y / n;
-            const float length = std::sqrt(leanX * leanX + y * y + leanZ * leanZ);
-            if (length > 1e-5f) {
-                leanX /= length;
-                leanZ /= length;
-            }
-        }
-    }
+    ape::Vec3 lean;
+    GetAppRuntime().players[0].Tilt(lean);
+    const float leanX = lean.x;
+    const float leanZ = lean.z;
 
     const ape::Quat sideways = ShortestArc(kUp, {leanX, 1.0f, 0.0f, 0.0f});
     const ape::Quat forward = ShortestArc(kUp, {0.0f, 1.0f, leanZ, 0.0f});

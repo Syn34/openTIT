@@ -217,6 +217,31 @@ bool PadMotionHistory::Collect(float seconds, ape::Vec3* out, uint32_t* count) c
     return n == wanted;
 }
 
+bool AppPlayer::Tilt(ape::Vec3& tilt, bool* sensed) const
+{
+    constexpr float kStickTilt = 0.6f;   // sine of the tilt at full stick (about 37 degrees)
+    tilt = {0.0f, 0.0f, 0.0f, 0.0f};
+    if (sensed)
+        *sensed = false;
+    if (!pad || !pad->IsPad())
+        return false;
+    ape::Vec3 samples[PadMotionHistory::kSamples];
+    uint32_t count = 0;
+    if (motion.Collect(0.25f, samples, &count)) {
+        for (uint32_t i = 0; i < count; ++i)
+            tilt = {tilt.x + samples[i].x, tilt.y + samples[i].y, tilt.z + samples[i].z, 0.0f};
+        const float length = std::sqrt(tilt.x * tilt.x + tilt.y * tilt.y + tilt.z * tilt.z);
+        if (length > 1e-5f * float(count)) {
+            tilt = {tilt.x / length, tilt.y / length, tilt.z / length, 0.0f};
+            if (sensed)
+                *sensed = true;
+            return true;
+        }
+    }
+    tilt = {GetAnalog(ape::input::kAnalog_LeftX) * kStickTilt, 0.0f, GetAnalog(ape::input::kAnalog_LeftY) * kStickTilt, 0.0f};
+    return true;
+}
+
 AppRuntime& GetAppRuntime()
 {
     return g_appRuntime;

@@ -1443,7 +1443,13 @@ void QteShakeDetector::Update(float dt)
     const float z = pad.GetAnalog(0x14);
     if (timer >= timeout)
         return;
-    if (std::sqrt(x * x + y * y + z * z) > threshold) {
+    // PC: nothing at all comes from a pad without motion sensors; pushing the left stick over is the shake then.
+    float strength = std::sqrt(x * x + y * y + z * z);
+    if (strength == 0.0f) {
+        const float stickX = pad.GetAnalog(0), stickY = pad.GetAnalog(1);
+        strength = std::sqrt(stickX * stickX + stickY * stickY);
+    }
+    if (strength > threshold) {
         timer = 0.0f;
         triggered = true;
     } else {

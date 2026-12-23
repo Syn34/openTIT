@@ -129,15 +129,5 @@ void* CharacterSupportBody(Entity* character)
     return physics->groundBody;
 }
 
-bool AppPlayerMotionSamples(AppPlayer& player, float window, ape::Vec3* out, int maxSamples, int& count)
-{
-    static ape::Vec3 samples[PadMotionHistory::kSamples * 2];
-    uint32_t found = 0;
-    const bool complete = player.motion.Collect(window, samples, &found);
-    count = std::min(int(found), maxSamples);
-    std::copy_n(samples, count, out);
-    return complete;
-}
-
 } // namespace entity
 } // namespace sly
