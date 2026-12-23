@@ -819,7 +819,7 @@ void WheeledVehicle::OnContact(const void* event)
         AddedContactReject(event);
         return;
     }
-    // Which side is the chassis; the normal is turned to point away from it.
+    // Which side is the chassis; the normal is turned to point towards it.
     PhysicsBody* chassis = Chassis();
     const int self = AddedContactBody(event, 0) == chassis ? 0 : 1;
     const int other = 1 - self;

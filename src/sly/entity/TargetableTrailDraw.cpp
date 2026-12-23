@@ -338,9 +338,10 @@ void RememberFlashVisibility(TargetableA& targetable)
 void TargetableA::UpdateFade()
 {
     Entity::UpdateFade();
-    // While flashing the fade blinks off five times a second.
-    const bool blinkOff = flashing && std::cos(flashTime * kPi * 2.0f / 0.2f) >= 0.0f;
-    if (health > 0.0f && !blinkOff && (flags & kEnt_Visible)) {
+    // Only a flashing figure gets the colour drawn over it, blinking five
+    // times a second.
+    const bool blinkOn = flashing && std::cos(flashTime * kPi * 2.0f / 0.2f) >= 0.0f;
+    if (health > 0.0f && blinkOn && (flags & kEnt_Visible)) {
         EntityApplyFade(this, flashFade, true);
         RememberFlashVisibility(*this);
         SetVisible(false, true, true, false);

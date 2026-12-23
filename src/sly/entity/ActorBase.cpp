@@ -837,7 +837,7 @@ void ActorEntity::OnStep(const void* contactEvent)
     void* bodyB = ContactEventBody(contactEvent, 1);
     void* mine = nullptr;
     void* other = nullptr;
-    ape::Vec3 normal = ContactEventNormal(contactEvent);   // from body A to body B
+    ape::Vec3 normal = ContactEventNormal(contactEvent);   // from body B to body A
     for (const Part& part : *parts) {
         if (part.body == bodyA) {
             mine = bodyA;

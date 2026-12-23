@@ -981,7 +981,7 @@ EntityDef* CreateChainDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem
 // object per link).
 class ChainEntity : public Entity {
 public:
-    static constexpr int kMaxLinks = 15;
+    static constexpr int kMaxLinks = 16;
     // A link (0x60 bytes; the same layout as a rope segment).
     struct Link {
         // +0x00 frame of the link: y points back to the previous spline

@@ -601,14 +601,14 @@ void* ContactEventBody(const void* event, int index)
     return e && (index == 0 || index == 1) ? e->bodies[index] : nullptr;
 }
 
-// Havok's contact normal points from body 0 to body 1; the PC world's event
-// keeps the opposite direction.
+// The contact normal points from body 1 to body 0, as Havok's does (its
+// separating velocity is normal . (velocity 0 - velocity 1), 0x009155FC).
 ape::Vec3 ContactEventNormal(const void* event)
 {
     const auto* e = static_cast<const physics::ContactPointEvent*>(event);
     if (!e)
-        return { 0.0f, -1.0f, 0.0f, 0.0f };
-    return { -e->normal.x, -e->normal.y, -e->normal.z, 0.0f };
+        return { 0.0f, 1.0f, 0.0f, 0.0f };
+    return { e->normal.x, e->normal.y, e->normal.z, 0.0f };
 }
 
 float ContactEventProjectedVelocity(const void* event)

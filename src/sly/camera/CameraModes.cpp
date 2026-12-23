@@ -1791,7 +1791,11 @@ void DefaultCameraMode::OnStep(const void* info)
     const float along = axis.x * (point.x - probeBPosition.x) + axis.y * (point.y - probeBPosition.y) +
                         axis.z * (point.z - probeBPosition.z);
     if (along <= probeFarLimit) {
-        const ape::Vec3 n = entity::ContactEventNormal(event);
+        // From the obstacle towards the probe. NOTE: the console takes the
+        // normal as it is; its probe is always body 0 there.
+        ape::Vec3 n = entity::ContactEventNormal(event);
+        if (event->bodies[0] != bodyA && event->bodies[0] != bodyB)
+            n = {-n.x, -n.y, -n.z, 0.0f};
         const float facing = -(probeDirection.x * n.x + probeDirection.y * n.y + probeDirection.z * n.z);
         probeFacing = std::max(probeFacing, facing);
     }

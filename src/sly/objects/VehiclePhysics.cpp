@@ -421,7 +421,7 @@ bool ContactRemovedNormal(const void* event, const PhysicsBody* from, ape::Vec3&
     if (!point)
         return false;
     // The event's normal runs from body 1 to body 0.
-    const float sign = Raw(from) == static_cast<const physics::WorldObject*>(point->bodies[0]) ? -1.0f : 1.0f;
+    const float sign = Raw(from) == static_cast<const physics::WorldObject*>(point->bodies[0]) ? 1.0f : -1.0f;
     normal = {point->normal.x * sign, point->normal.y * sign, point->normal.z * sign, 0.0f};
     return true;
 }

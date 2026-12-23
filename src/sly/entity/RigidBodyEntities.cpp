@@ -4353,7 +4353,7 @@ void TargetableCBase::Interface17CSlot5(const void* event)
         ListenerOnContact(listener, event);
 
     // Sort the two sides into ours and the other one; the normal is made
-    // to point from our body towards the other.
+    // to point from the other body towards ours.
     const float speed = -ContactEventProjectedVelocity(event);
     ape::Vec3 normal = ContactEventNormal(event);
     void* mine = ContactEventBody(event, 0);

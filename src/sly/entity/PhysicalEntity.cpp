@@ -541,7 +541,7 @@ bool PhysicalEntity::HandleBodyContact(const void* event, void* ownBody)
         return true;
     }
 
-    // Normal pointing from our body to the other one.
+    // Normal pointing from the other body to ours.
     ape::Vec3 normal = ContactEventNormal(event);
     void* otherBody;
     if (ContactEventBody(event, 0) == ownBody) {

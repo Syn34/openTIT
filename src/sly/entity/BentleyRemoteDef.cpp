@@ -552,7 +552,7 @@ void RigidEntityB19198::OnContact(const void* event)
     const float speed = -ContactEventProjectedVelocity(event);
     void* bodyA = ContactEventBody(event, 0);
     void* bodyB = ContactEventBody(event, 1);
-    ape::Vec3 normal = ContactEventNormal(event);   // from body A to body B
+    ape::Vec3 normal = ContactEventNormal(event);   // from body B to body A
     void* mine = bodyA;
     void* other = bodyB;
     if (bodyA != rigidBody) {

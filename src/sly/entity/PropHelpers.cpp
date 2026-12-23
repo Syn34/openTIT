@@ -3,19 +3,20 @@
 
 #include "sly/entity/Awards.h"
 #include "sly/game/SlyGame.h"
-#include "sly/gameplay/Minigame.h"
+#include "sly/gameplay/MinigameClasses.h"
 
 namespace sly {
 namespace entity {
 
 // @func 0x001882F8 MinigameFlagFigureHit
-// A running minigame whose flags1C bit 8 is set hears that a figure was hit.
+// The System Cracker game (the only one with flags1C bit 8) copies the
+// level's effect settings into its layer views again after a figure was hit.
 // NOTE: name from the caller (TargetableA slot 96).
 void MinigameFlagFigureHit()
 {
     gameplay::Minigame* minigame = g_game->minigame;
     if (minigame && (minigame->flags1C & 0x100u))
-        minigame->field_135 = 1;
+        static_cast<gameplay::MinigameB20630*>(minigame)->levelEffectsPending = true;
 }
 
 // @func 0x00175CF0 CompoundEntity::FinishMinigame

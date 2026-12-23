@@ -3271,7 +3271,7 @@ MinigameB20630::MinigameB20630(SlyGame* gameIn, const uint32_t* desc, void* owne
 {
     constexpr uint32_t kListenGroup = 0x93BE1B3Fu;
     flags1C |= 0x100u;
-    field_135 = 1;
+    levelEffectsPending = true;
     crowd.Reset();
     RegisterListener(static_cast<GameEventListener*>(this), kListenGroup, false);
     CreateLayerViews();
