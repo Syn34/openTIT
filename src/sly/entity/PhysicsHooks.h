@@ -95,8 +95,9 @@ struct TargetableBodySettings {
 // 0x81D42737, else 5 with hit flag 31, 2 fixed, 3 keyframed, 4 otherwise.
 void* TargetableDefCCreateBody(const TargetableBodySettings& settings);
 // The template body of a prop object definition (inline in 0x000C6648):
-// the named level body built from its construction info (mass 0 or less:
-// fixed on layer 2; friction replaced when not negative; `contactCallback`
+// the named level body built from its construction info (with its own layer
+// property its motion stays; fixed or keyframed in the level, or mass 0 or
+// less: fixed on layer 2; else dynamic on layer 4; friction replaced when not negative; `contactCallback`
 // asks for contact point callbacks), carrying its name and ten of its
 // properties; without a name a shape of kind `shapeKind` ("Box" 0x000101AB
 // from the half extents `offset`, 0x4BBADE0D a capsule) placed by a

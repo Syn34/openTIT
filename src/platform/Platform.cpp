@@ -85,9 +85,49 @@ uint64_t GetTimeBaseFrequency()
     return 1000000000ull;
 }
 
+#if defined(_WIN32)
+namespace {
+// Windows sleeps in steps of a millisecond at best, up to sixteen by default. Its high resolution
+// timers (Windows 10 1803 and later) are good to about half a millisecond.
+struct PreciseTimer {
+    HANDLE handle = CreateWaitableTimerExW(nullptr, nullptr, 0x00000002 /* CREATE_WAITABLE_TIMER_HIGH_RESOLUTION */,
+                                           TIMER_ALL_ACCESS);
+    ~PreciseTimer()
+    {
+        if (handle)
+            CloseHandle(handle);
+    }
+};
+} // namespace
+
+void SleepUsec(uint64_t usec)
+{
+    thread_local PreciseTimer timer;
+    LARGE_INTEGER due;
+    due.QuadPart = -int64_t(usec) * 10;   // negative: from now on, in 100 ns
+    if (timer.handle && usec != 0 && SetWaitableTimer(timer.handle, &due, 0, nullptr, nullptr, FALSE))
+        WaitForSingleObject(timer.handle, INFINITE);
+    else
+        std::this_thread::sleep_for(std::chrono::microseconds(usec));
+}
+#else
 void SleepUsec(uint64_t usec)
 {
     std::this_thread::sleep_for(std::chrono::microseconds(usec));
+}
+#endif
+
+void WaitForZero(const std::atomic<uint32_t>& counter)
+{
+    // The jobs waited for are short: giving the time away is enough most of the time, and a sleep
+    // costs more than it asks for.
+    for (int i = 0; i < 200; ++i) {
+        if (counter.load(std::memory_order_acquire) == 0)
+            return;
+        std::this_thread::yield();
+    }
+    while (counter.load(std::memory_order_acquire) != 0)
+        SleepUsec(100);
 }
 
 void RaiseThreadPriority()

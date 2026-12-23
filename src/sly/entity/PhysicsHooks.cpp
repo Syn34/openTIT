@@ -899,12 +899,18 @@ void* PropObjectDefCreateBody(const char* bodyName, uint32_t shapeKind, const ap
     (void)contactCallback;   // NOTE: the PC world reports contacts for every body
     physics::World& world = physics::EnsureWorld();
     physics::Body* body = nullptr;
+    bool ownLayer = false;       // the level body names its own collision layer
+    uint32_t ownLayerFlags = 0;
+    bool fixedInLevel = false;   // fixed or keyframed in the level's physics data
     if (bodyName && bodyName[0]) {
         physics::Body* source = TakeTemplateBody(world, bodyName);
         if (!source)
             return nullptr;
         body = CloneNamed(*source, source->Name());
         CopyTemplateProperties(*body, *source);
+        ownLayer = source->HasProperty(kProp_CollisionLayer);
+        ownLayerFlags = static_cast<uint32_t>(source->GetProperty(kProp_CollisionLayer));
+        fixedInLevel = source->IsStatic() || source->IsKeyframed();
     } else {
         if (offset.x == 0.0f && offset.y == 0.0f && offset.z == 0.0f)
             return nullptr;
@@ -918,7 +924,12 @@ void* PropObjectDefCreateBody(const char* bodyName, uint32_t shapeKind, const ap
             info.shape = physics::Shape::MakeBox({ std::fabs(offset.x), std::fabs(offset.y), std::fabs(offset.z), 0.0f });
         body = new physics::Body(info);
     }
-    if (mass <= 0.0f) {
+    if (ownLayer) {
+        // The level body chose its layer: its motion and mass stay as made.
+        body->SetFilterInfo(ownLayerFlags);
+    } else if (fixedInLevel || mass <= 0.0f) {
+        // What stands fixed in the level stays so, whatever the mass says
+        // (lamps, windows, flower boxes) (0x000C6D24).
         body->SetMotionType(physics::MotionType::Fixed);
         body->SetQualityType(0);
         body->SetFilterInfo(2);

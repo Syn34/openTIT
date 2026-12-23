@@ -162,8 +162,7 @@ void GenerateOutlineGeometry(AglOutlineJob& job)
 // Waits for a job counter to drop to zero (the console polled every 300 us).
 void WaitForZero(const std::atomic<uint32_t>& counter)
 {
-    while (counter.load() != 0)
-        plat::SleepUsec(300);
+    plat::WaitForZero(counter);
 }
 
 } // namespace

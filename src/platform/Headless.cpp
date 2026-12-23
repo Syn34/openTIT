@@ -23,6 +23,7 @@ void ReleaseGlContext() {}
 void* GetGlFunction(const char*) { return nullptr; }
 void SetSwapInterval(int) {}
 void SwapGameWindow() {}
+bool PaceGameWindow(double) { return false; }
 void GetWindowPixelSize(int* width, int* height) { *width = *height = 0; }
 
 } // namespace plat

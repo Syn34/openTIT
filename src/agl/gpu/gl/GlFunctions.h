@@ -32,6 +32,7 @@ namespace agl::gpu::gl {
     X(BufferData, PFNGLBUFFERDATAPROC)                                  \
     X(BufferSubData, PFNGLBUFFERSUBDATAPROC)                            \
     X(CheckFramebufferStatus, PFNGLCHECKFRAMEBUFFERSTATUSPROC)          \
+    X(ClientWaitSync, PFNGLCLIENTWAITSYNCPROC)                          \
     X(CompileShader, PFNGLCOMPILESHADERPROC)                            \
     X(CompressedTexImage2D, PFNGLCOMPRESSEDTEXIMAGE2DPROC)              \
     X(CreateProgram, PFNGLCREATEPROGRAMPROC)                            \
@@ -42,12 +43,14 @@ namespace agl::gpu::gl {
     X(DeleteQueries, PFNGLDELETEQUERIESPROC)                            \
     X(DeleteSamplers, PFNGLDELETESAMPLERSPROC)                          \
     X(DeleteShader, PFNGLDELETESHADERPROC)                              \
+    X(DeleteSync, PFNGLDELETESYNCPROC)                                  \
     X(DeleteVertexArrays, PFNGLDELETEVERTEXARRAYSPROC)                  \
     X(DisableVertexAttribArray, PFNGLDISABLEVERTEXATTRIBARRAYPROC)      \
     X(DrawBuffers, PFNGLDRAWBUFFERSPROC)                                \
     X(DrawElementsBaseVertex, PFNGLDRAWELEMENTSBASEVERTEXPROC)          \
     X(EnableVertexAttribArray, PFNGLENABLEVERTEXATTRIBARRAYPROC)        \
     X(EndQuery, PFNGLENDQUERYPROC)                                      \
+    X(FenceSync, PFNGLFENCESYNCPROC)                                    \
     X(FramebufferTexture2D, PFNGLFRAMEBUFFERTEXTURE2DPROC)              \
     X(GenBuffers, PFNGLGENBUFFERSPROC)                                  \
     X(GenFramebuffers, PFNGLGENFRAMEBUFFERSPROC)                        \

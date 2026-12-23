@@ -26,7 +26,11 @@
 #include "ape/core/ApeThread.h"
 
 #include "platform/Platform.h"
+#include "platform/Window.h"
 
+#include <cmath>
+#include <chrono>
+#include <algorithm>
 #include <condition_variable>
 #include <cstdio>
 #include <mutex>
@@ -475,6 +479,8 @@ void WaitForPreviousFlip()
     gpu::Device* device = gpu::GetDevice();
     if (expected == 0 || !device)
         return;
+    if (plat::HasGameWindow())
+        return;   // PC: the frames are timed after the flip (PaceFlip)
     if (device->GetLabel(kFlipLabel) == expected) {
         // NOTE: the console polls the time of the last flip until it changes.
         const uint32_t refresh = VBlankCount();
@@ -491,6 +497,39 @@ void WaitForPreviousFlip()
             waitStart = now;
         }
     }
+}
+
+// PC: one flip at most every 'frameInterval' refreshes of the game's own 60 Hz, whatever the
+// monitor does. Every half minute the log gets the frame rate.
+void PaceFlip()
+{
+    using Clock = std::chrono::steady_clock;
+    static Clock::time_point s_last{}, s_reportStart{};
+    static uint32_t s_frames = 0, s_late = 0;
+    static double s_worstMs = 0.0, s_busyMs = 0.0;
+
+    const Clock::time_point flipped = Clock::now();
+    if (!plat::PaceGameWindow(double(std::max(g_display.frameInterval, 1u)) / double(g_display.refreshRate)))
+        return;
+    const Clock::time_point now = Clock::now();
+    if (s_last != Clock::time_point{}) {
+        const auto ms = [](Clock::duration d) { return std::chrono::duration<double, std::milli>(d).count(); };
+        const double frameMs = ms(now - s_last);
+        s_busyMs += ms(flipped - s_last);
+        s_worstMs = std::max(s_worstMs, frameMs);
+        s_late += frameMs > 1500.0 * double(std::max(g_display.frameInterval, 1u)) / double(g_display.refreshRate);
+        ++s_frames;
+        if (const double reportMs = ms(now - s_reportStart); reportMs >= 30000.0) {
+            plat::Log(plat::LogLevel::Info, "Frames: %.1f a second; %.1f ms of work each, the longest took %.0f ms, %u were late\n",
+                      1000.0 * s_frames / reportMs, s_busyMs / s_frames, s_worstMs, s_late);
+            s_reportStart = now;
+            s_frames = s_late = 0;
+            s_worstMs = s_busyMs = 0.0;
+        }
+    } else {
+        s_reportStart = now;
+    }
+    s_last = now;
 }
 
 // @func 0x00531A40 FlipDisplayBuffer
@@ -517,6 +556,7 @@ void FlipDisplayBuffer()
     cmd.WaitFlip();
     cmd.WriteBackEndLabel(kFlipLabel, ++g_display.flipLabelValue);
     gpu::Flush(cmd);
+    PaceFlip();
 
     uint32_t next = CurrentDisplayBuffer() ^ 1u;
     if (AglRenderSurface* backBuffer = GetBackBuffer()) {
@@ -534,7 +574,7 @@ void FlipDisplayBuffer()
 void PaceToFrameInterval()
 {
     const uint32_t interval = g_display.frameInterval;
-    if (interval <= 1)
+    if (interval <= 1 || plat::HasGameWindow())
         return;
     const uint32_t target = g_display.lastPacedVBlank + interval - 1;
     uint32_t now = VBlankCount();
@@ -551,6 +591,19 @@ void PaceToFrameInterval()
 // ended, in seconds (one refresh for the first frame).
 void PublishMeasuredFrameTime()
 {
+    if (plat::HasGameWindow()) {
+        // PC: counting whole refreshes of a clock that is not the monitor's would call evenly
+        // spaced frames now one, now two refreshes long.
+        static uint64_t s_lastFrameUsec = 0;
+        const uint64_t nowUsec = plat::GetSystemTimeUsec();
+        const double passed = s_lastFrameUsec != 0 ? double(nowUsec - s_lastFrameUsec) / 1000000.0 : 0.0;
+        s_lastFrameUsec = nowUsec;
+        const float refreshes = std::max(float(std::max(g_display.frameInterval, 1u)),
+                                         float(std::lround(passed * double(g_display.refreshRate))));
+        ape::g_measuredFrameTime = refreshes / g_display.refreshRate;
+        g_display.lastFrameVBlank = VBlankCount();
+        return;
+    }
     const uint32_t now = VBlankCount();
     const float refreshes = g_display.lastFrameVBlank != 0 ? float(now - g_display.lastFrameVBlank) : 1.0f;
     ape::g_measuredFrameTime = refreshes / g_display.refreshRate;

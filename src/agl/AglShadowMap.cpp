@@ -457,8 +457,7 @@ void AglShadowMapBase::DrawCasterRecords() const
 // frame as rendered.
 void AglShadowSettings::RenderCascades()
 {
-    while (field_80.load() != 0)
-        plat::SleepUsec(300);
+    plat::WaitForZero(field_80);
 
     bool anyCasters = false;
     for (uint8_t i = 0; i < cascadeCount && !anyCasters; ++i)

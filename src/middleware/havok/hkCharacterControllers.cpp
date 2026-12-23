@@ -865,7 +865,8 @@ public:
 // @func 0x009D32E0 hkpCharacterRigidBody::hkpCharacterRigidBody
 CharacterRigidBody::CharacterRigidBody(const CharacterRigidBodyCinfo& info)
 {
-    constexpr std::uint8_t kCollidableQualityCharacter = 7;
+    // (7, next to it on the console, is the motion type of characters.)
+    constexpr std::uint8_t kCollidableQualityCharacter = 8;
 
     sly::physics::BodyInfo body;
     if (info.shape)

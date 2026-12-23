@@ -1432,8 +1432,15 @@ void GlDevice::Present(uint8_t buffer)
         m_swapInterval = interval;
         plat::SetSwapInterval(interval);
     }
-    if (image)
+    if (image) {
         plat::SwapGameWindow();   // otherwise what was shown last stays
+        // Drivers like to collect several frames before they show one, and every one of them
+        // makes the controls answer later: this frame has to be drawn before the next begins.
+        if (GLsync drawn = gl.FenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0)) {
+            gl.ClientWaitSync(drawn, GL_SYNC_FLUSH_COMMANDS_BIT, 100000000);   // a tenth of a second at most
+            gl.DeleteSync(drawn);
+        }
+    }
     m_stateDirty = true;
     m_textures.NextFrame();
     m_geometry.NextFrame();

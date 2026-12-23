@@ -811,8 +811,7 @@ bool DrawEmitterList(AglEmitterDrawListId id)
     AglEmitterDrawRef* refs = queue.lists[id];
     std::stable_sort(refs, refs + count,
                      [](const AglEmitterDrawRef& a, const AglEmitterDrawRef& b) { return a.sortKey < b.sortKey; });
-    while (g_particleJobsRunning.load() != 0)
-        plat::SleepUsec(300);
+    plat::WaitForZero(g_particleJobsRunning);
     for (uint32_t i = 0; i < count; ++i) {
         AglEmitterDrawEntry& entry = *refs[i].entry;
         entry.emitter->Draw(&entry.matrix, entry.light, entry.field_48,

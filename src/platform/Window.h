@@ -46,8 +46,13 @@ bool IsWindowThread();
 bool AcquireGlContext();
 void ReleaseGlContext();
 void* GetGlFunction(const char* name);
+// 1 asks for the monitor's own rhythm. It is used on monitors of 60 Hz only; on any other the
+// frames are timed (PaceGameWindow).
 void SetSwapInterval(int interval);
 void SwapGameWindow();
+// After a swap: waits until 'seconds' have passed since the frame before, unless the monitor has
+// done that already. False without a window.
+bool PaceGameWindow(double seconds);
 void GetWindowPixelSize(int* width, int* height);
 
 } // namespace plat

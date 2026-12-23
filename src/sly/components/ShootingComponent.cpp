@@ -484,7 +484,7 @@ entity::Entity* ShootingComponent::FindAutoTarget(float maxAngle) const
         const bool shootable = candidate->HasTypeBit(kTypeBit_Target);
         const bool bit5 = candidate->HasTypeBit(kTypeBit_5);
         const bool physical = candidate->HasTypeBit(kTypeBit_Physical);
-        if (!character && !shootable && !bit5 && !physical)
+        if (!character && !shootable)
             continue;
         if (bit5 && EntityShootingIgnored(candidate))
             continue;

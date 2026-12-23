@@ -6,6 +6,8 @@
 #include "platform/Platform.h"
 #include "platform/sdl/SdlBackends.h"
 
+#include <chrono>
+#include <atomic>
 #include <cstdlib>
 #include <cstring>
 #include <deque>
@@ -60,6 +62,36 @@ void ToggleFullscreen()
     SDL_SetWindowFullscreen(g_window.window, fullscreen ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
 }
 
+} // namespace
+
+namespace {
+// Refresh rate of the monitor the window is on; looked up on the window's thread.
+std::atomic<int> g_monitorHz{0};
+bool g_followMonitor = false;    // the game asked for the monitor's rhythm
+int g_swapInterval = -1;         // what the context is set to
+
+void LookUpMonitorRate()
+{
+    static uint32_t s_nextLook = 0;
+    const uint32_t now = SDL_GetTicks();
+    if (!g_window.window || int32_t(now - s_nextLook) < 0)
+        return;
+    s_nextLook = now + 1000;
+    SDL_DisplayMode mode{};
+    const int display = SDL_GetWindowDisplayIndex(g_window.window);
+    if (display < 0 || SDL_GetCurrentDisplayMode(display, &mode) != 0)
+        return;
+    if (g_monitorHz.exchange(mode.refresh_rate) != mode.refresh_rate)
+        Log(LogLevel::Info, "Monitor: %dx%d at %d Hz\n", mode.w, mode.h, mode.refresh_rate);
+}
+
+// The game runs at 60 frames a second at most. Only a monitor of the same rate can time them:
+// on a faster one waiting for it gives an uneven picture, and a wrong speed on top.
+bool MonitorTimesFrames()
+{
+    const int hz = g_monitorHz.load();
+    return g_followMonitor && hz >= 59 && hz <= 61;
+}
 } // namespace
 
 bool StartWindowSystem()
@@ -143,6 +175,7 @@ void PumpWindowEvents()
 {
     if (!g_window.started || std::this_thread::get_id() != g_window.mainThread)
         return;
+    LookUpMonitorRate();
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
         switch (event.type) {
@@ -239,13 +272,45 @@ void* GetGlFunction(const char* name)
 
 void SetSwapInterval(int interval)
 {
-    SDL_GL_SetSwapInterval(interval);
+    g_followMonitor = interval != 0;
 }
 
 void SwapGameWindow()
 {
-    if (g_window.window)
-        SDL_GL_SwapWindow(g_window.window);
+    if (!g_window.window)
+        return;
+    const int interval = MonitorTimesFrames() ? 1 : 0;
+    if (interval != g_swapInterval) {
+        g_swapInterval = interval;
+        SDL_GL_SetSwapInterval(interval);
+    }
+    SDL_GL_SwapWindow(g_window.window);
+}
+
+bool PaceGameWindow(double seconds)
+{
+    if (!g_window.window)
+        return false;
+    using Clock = std::chrono::steady_clock;
+    static Clock::time_point s_next{};
+    const bool byMonitor = MonitorTimesFrames();
+    // The monitor's rhythm is not exactly the clock's: a little less is asked for, so that this
+    // wait never makes a frame miss the refresh it was meant for.
+    const auto length = std::chrono::duration_cast<Clock::duration>(
+        std::chrono::duration<double>(byMonitor ? seconds - 0.001 : seconds));
+    Clock::time_point now = Clock::now();
+    if (now - s_next > length)
+        s_next = now;   // the first frame, or one that came late
+    while (now < s_next) {
+        const auto left = std::chrono::duration_cast<std::chrono::microseconds>(s_next - now).count();
+        if (left > 1200)
+            SleepUsec(uint64_t(left - 700));
+        else
+            std::this_thread::yield();
+        now = Clock::now();
+    }
+    s_next = (byMonitor ? now : s_next) + length;
+    return true;
 }
 
 void GetWindowPixelSize(int* width, int* height)

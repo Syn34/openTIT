@@ -9,6 +9,7 @@
 // Platform.cpp built on the C++ standard library.
 #pragma once
 
+#include <atomic>
 #include <cstdarg>
 #include <cstddef>
 #include <cstdint>
@@ -35,6 +36,8 @@ uint64_t GetSystemTimeUsec();
 uint64_t GetTimeBase();
 uint64_t GetTimeBaseFrequency();
 void SleepUsec(uint64_t usec);
+// Waits for a counter of running jobs to reach zero (the console polled it every 300 us).
+void WaitForZero(const std::atomic<uint32_t>& counter);
 
 // Puts the calling thread ahead of the game's own threads (the console gave
 // its sound threads high priorities), so that loading a level cannot starve

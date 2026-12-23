@@ -698,8 +698,7 @@ std::atomic<uint32_t> s_emitterJobsRunning{0};    // 0x0118BF80
 
 void WaitForJobs(const std::atomic<uint32_t>& running)
 {
-    while (running.load() != 0)
-        plat::SleepUsec(300);
+    plat::WaitForZero(running);
 }
 
 // Runs one cull job over the whole record list of 'scene'.
