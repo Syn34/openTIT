@@ -444,7 +444,7 @@ void WeaponComponent::Fire(uint32_t point, entity::Entity* at)
             ape::Matrix34FromQuat(rotation, turn, {0.0f, 0.0f, 0.0f, 0.0f});
             ape::Matrix34 frame;
             ape::Matrix34MulRotationKeepTranslation(frame, rotation, muzzle);
-            TrackShot(SpawnHomingProjectile(0.0f, weapon.projectile, owner, frame, frame.zAxis, ownerGroup,
+            TrackShot(SpawnHomingProjectile(shot.speed, weapon.projectile, owner, frame, frame.zAxis, ownerGroup,
                                             homingTarget, nullptr));
         }
     };
@@ -460,9 +460,9 @@ void WeaponComponent::Fire(uint32_t point, entity::Entity* at)
         if (!setup.requireTarget && weapon.projectile) {
             if (spread == 0) {
                 const ape::Matrix34 follow = AttachedTransform();
-                entity::Entity* shot = SpawnHomingProjectile(0.0f, weapon.projectile, owner, muzzle, direction,
+                entity::Entity* fired = SpawnHomingProjectile(shot.speed, weapon.projectile, owner, muzzle, direction,
                                                              ownerGroup, nullptr, attached ? nullptr : &follow);
-                TrackShot(shot);
+                TrackShot(fired);
             } else {
                 fan(nullptr);
             }
@@ -475,7 +475,7 @@ void WeaponComponent::Fire(uint32_t point, entity::Entity* at)
             break;
         case 3:
             if (spread == 0)
-                TrackShot(SpawnHomingProjectile(0.0f, weapon.projectile, owner, muzzle, direction, ownerGroup, at,
+                TrackShot(SpawnHomingProjectile(shot.speed, weapon.projectile, owner, muzzle, direction, ownerGroup, at,
                                                 nullptr));
             else
                 fan(at);
@@ -484,7 +484,7 @@ void WeaponComponent::Fire(uint32_t point, entity::Entity* at)
             // Aimed at the target's frame.
             ape::Matrix34 frame{};
             AimFrame(frame, point, at);
-            TrackShot(SpawnHomingProjectile(0.0f, weapon.projectile, owner, muzzle, frame.zAxis, ownerGroup, at,
+            TrackShot(SpawnHomingProjectile(shot.speed, weapon.projectile, owner, muzzle, frame.zAxis, ownerGroup, at,
                                             &frame));
             break;
         }

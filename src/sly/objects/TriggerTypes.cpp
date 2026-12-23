@@ -86,6 +86,8 @@ Entity* AlertTriggerDef::Spawn(EntityPlacement* placement)
     if (TriggerPlacementSkips(placement, (placement->typeBits & kTrigType_Alert) != 0))
         return nullptr;
     TriggerInstanceDesc desc(InstanceName(placement), this);
+    desc.typeBits[0] |= 0x00400000u;
+    desc.typeBits[1] |= 0x8u;
     PrepareDesc(desc, placement);
     AlertTrigger* trigger = new AlertTrigger(desc);
     trigger->OnSpawn();
@@ -140,6 +142,8 @@ Entity* CrawlTriggerDef::Spawn(EntityPlacement* placement)
     if (TriggerPlacementSkips(placement, (placement->typeBits & kTrigType_Crawl) != 0))
         return nullptr;
     TriggerInstanceDesc desc(InstanceName(placement), this);
+    desc.typeBits[0] |= 0x00400000u;
+    desc.typeBits[1] |= 0x4u;
     PrepareDesc(desc, placement);
     CrawlTrigger* trigger = new CrawlTrigger(desc);
     trigger->OnSpawn();
@@ -205,6 +209,8 @@ Entity* FilteredTriggerDef::Spawn(EntityPlacement* placement)
     if (TriggerPlacementSkips(placement, (placement->typeBits & kTrigType_Filtered) != 0))
         return nullptr;
     FilteredTriggerInstanceDesc desc(InstanceName(placement), this);
+    desc.typeBits[0] |= 0x00400000u;
+    desc.typeBits[1] |= 0x10u;
     PrepareDesc(desc, placement);
     FilteredTrigger* trigger = new FilteredTrigger(desc);
     trigger->OnSpawn();
@@ -316,6 +322,7 @@ Entity* JobTriggerDef::Spawn(EntityPlacement* placement)
     if (TriggerPlacementSkips(placement, (placement->flags & kPlace_Job) != 0))
         return nullptr;
     JobTriggerInstanceDesc desc(InstanceName(placement), this);
+    desc.typeBits[0] |= 0x40400000u;
     PrepareDesc(desc, placement);
     JobTrigger* trigger = new JobTrigger(desc);
     trigger->OnSpawn();
@@ -493,6 +500,8 @@ Entity* JumpDirTriggerDef::Spawn(EntityPlacement* placement)
         const char* suffix = TriggerNameSuffix(TriggerPlacementObjectName(placement));
         splineHash = ape::HashNameNoCase(ape::TempFormat("Spline_JumpDir_%s", suffix));
     }
+    desc.typeBits[0] |= 0x00400000u;
+    desc.typeBits[1] |= 0x20u;
     PrepareDesc(desc, placement);
     JumpDirTrigger* trigger = new JumpDirTrigger(desc, splineHash);
     trigger->OnSpawn();
@@ -553,6 +562,8 @@ Entity* UpdateEnableTriggerDef::Spawn(EntityPlacement* placement)
     if (TriggerPlacementSkips(placement, (placement->typeBits & kTrigType_UpdateEnable) != 0))
         return nullptr;
     TriggerInstanceDesc desc(InstanceName(placement), this);
+    desc.typeBits[0] |= 0x00400000u;
+    desc.typeBits[1] |= 0x80u;
     PrepareDesc(desc, placement);
     UpdateEnableTrigger* trigger = new UpdateEnableTrigger(desc);
     trigger->OnSpawn();

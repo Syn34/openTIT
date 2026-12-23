@@ -85,6 +85,7 @@ Entity* DeathTriggerDef::Spawn(EntityPlacement* placement)
     if (TriggerPlacementSkips(placement, (placement->flags & kTrigType_Death) != 0))
         return nullptr;
     DeathTriggerInstanceDesc desc(InstanceName(placement), this);
+    desc.typeBits[0] |= 0x10400000u;
     placement->FillInstanceDesc(desc);
     DeathTrigger* trigger = new DeathTrigger(desc);
     trigger->OnSpawn();

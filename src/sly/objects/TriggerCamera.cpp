@@ -111,6 +111,7 @@ Entity* CameraTriggerDef::Spawn(EntityPlacement* placement)
         return nullptr;
     CameraTriggerInstanceDesc desc(InstanceName(placement), this);
     const char* objectName = TriggerPlacementObjectName(placement);
+    desc.typeBits[0] |= 0x00C00000u;
     placement->FillInstanceDesc(desc);
     // Spline cameras default to "Spline_Camera_Pos<suffix>"/"Spline_Camera_Tgt<suffix>".
     if (desc.behavior == kCameraBehavior_Spline) {

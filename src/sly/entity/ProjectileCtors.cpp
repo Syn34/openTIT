@@ -27,9 +27,10 @@ float WrapAngle(float angle)
 // The spawn every projectile definition shares: the physical description,
 // filled by the placement, then the entity.
 template <class T>
-Entity* SpawnPhysical(PhysicalEntityDef* def, EntityPlacement* placement)
+Entity* SpawnPhysical(PhysicalEntityDef* def, EntityPlacement* placement, uint32_t typeBits)
 {
     objects::PhysicalInstanceDesc desc(def->InstanceName(placement), def);
+    desc.typeBits[0] |= typeBits;
     placement->FillInstanceDesc(desc);
     T* entity = new T(desc);
     entity->OnSpawn();
@@ -56,7 +57,7 @@ Projectile::Projectile(const objects::PhysicalInstanceDesc& desc)
 // @func 0x000F27D0 ProjectileDef::Spawn
 Entity* ProjectileDef::Spawn(EntityPlacement* placement)
 {
-    return SpawnPhysical<Projectile>(this, placement);
+    return SpawnPhysical<Projectile>(this, placement, 0x6002);
 }
 
 ProjectileB::ProjectileB(const objects::PhysicalInstanceDesc& desc)
@@ -74,7 +75,7 @@ ProjectileB::ProjectileB(const objects::PhysicalInstanceDesc& desc)
 // @func 0x000F39D0 ProjectileBDef::Spawn
 Entity* ProjectileBDef::Spawn(EntityPlacement* placement)
 {
-    return SpawnPhysical<ProjectileB>(this, placement);
+    return SpawnPhysical<ProjectileB>(this, placement, 0x12002);
 }
 
 // @func 0x000F4A08 EntityProjectileMine::EntityProjectileMine
@@ -93,7 +94,7 @@ EntityProjectileMine::EntityProjectileMine(const objects::PhysicalInstanceDesc& 
 // @func 0x000F4B40 ProjectileMineDef::Spawn
 Entity* ProjectileMineDef::Spawn(EntityPlacement* placement)
 {
-    return SpawnPhysical<EntityProjectileMine>(this, placement);
+    return SpawnPhysical<EntityProjectileMine>(this, placement, 0x22002);
 }
 
 } // namespace entity

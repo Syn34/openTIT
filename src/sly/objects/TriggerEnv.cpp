@@ -147,6 +147,7 @@ Entity* DamageTriggerDef::Spawn(EntityPlacement* placement)
     if (TriggerPlacementSkips(placement, (placement->flags & kDefClass_DamageTrigger) != 0))
         return nullptr;
     DamageTriggerInstanceDesc desc(InstanceName(placement), this);
+    desc.typeBits[0] |= 0x08400000u;
     placement->FillInstanceDesc(desc);
     DamageTrigger* trigger = new DamageTrigger(desc);
     trigger->OnSpawn();
@@ -393,6 +394,8 @@ Entity* WindTriggerDef::Spawn(EntityPlacement* placement)
     if (TriggerPlacementSkips(placement, (placement->typeBits & kTrigType_Wind) != 0))
         return nullptr;
     TriggerInstanceDesc desc(InstanceName(placement), this);
+    desc.typeBits[0] |= 0x00400000u;
+    desc.typeBits[1] |= 0x2u;
     placement->FillInstanceDesc(desc);
     WindTrigger* trigger = new WindTrigger(desc);
     trigger->OnSpawn();

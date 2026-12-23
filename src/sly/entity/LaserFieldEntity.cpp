@@ -36,6 +36,7 @@ LaserFieldDef::~LaserFieldDef()
 Entity* LaserFieldDef::Spawn(EntityPlacement* placement)
 {
     LaserFieldInstanceDesc desc(InstanceName(placement), this);
+    desc.typeBits[0] |= 0x200000u;
     placement->FillInstanceDesc(desc);
     auto* field = new LaserFieldEntity(desc);
     field->OnSpawn();

@@ -112,6 +112,10 @@ ActorGroup::ActorGroup(const objects::ActorGroupInstanceDesc& desc)
 Entity* ActorGroupDef::Spawn(EntityPlacement* placement)
 {
     objects::ActorGroupInstanceDesc desc(InstanceName(placement), this);
+    desc.typeBits[1] |= 0x2000u;
+    for (int i = 0; i < 4; ++i)
+        desc.field_D0[i] = field_130[i];
+    desc.field_E0 = field_140;
     placement->FillInstanceDesc(desc);
     auto* group = new ActorGroup(desc);
     group->OnSpawn();
@@ -253,6 +257,10 @@ HitCounterActor::HitCounterActor(const objects::HitCounterActorInstanceDesc& des
 Entity* HitCounterActorDef::Spawn(EntityPlacement* placement)
 {
     objects::HitCounterActorInstanceDesc desc(InstanceName(placement), this);
+    desc.typeBits[1] |= 0x4000u;
+    for (int i = 0; i < 5; ++i)
+        desc.field_D0[i] = field_130[i];
+    desc.flags_E4 = (desc.flags_E4 & 0x3FFFFFFFu) | (flags_148 & 0xC0000000u);
     placement->FillInstanceDesc(desc);
     auto* actor = new HitCounterActor(desc);
     actor->OnSpawn();
@@ -398,6 +406,7 @@ WatchActor::WatchActor(const objects::ActorInstanceDesc& desc) : ActorEntity(des
 Entity* WatchActorDef::Spawn(EntityPlacement* placement)
 {
     objects::ActorInstanceDesc desc(InstanceName(placement), this);
+    desc.typeBits[1] |= 0x8000u;
     placement->FillInstanceDesc(desc);
     auto* actor = new WatchActor(desc);
     actor->OnSpawn();
@@ -484,6 +493,11 @@ SignalActor::SignalActor(const objects::SignalActorInstanceDesc& desc)
 Entity* SignalActorDef::Spawn(EntityPlacement* placement)
 {
     objects::SignalActorInstanceDesc desc(InstanceName(placement), this);
+    desc.typeBits[1] |= 0x40000u;
+    desc.field_D0[0] = field_15C;
+    desc.field_D0[1] = field_160;
+    desc.field_D0[2] = field_168;
+    desc.flags_DC = (desc.flags_DC & 0x3FFFFFFFu) | ((flags_174 & 0x00C00000u) << 8);
     placement->FillInstanceDesc(desc);
     auto* actor = new SignalActor(desc);
     actor->OnSpawn();
@@ -744,6 +758,8 @@ ScriptObjectActor::ScriptObjectActor(const objects::ScriptObjectActorInstanceDes
 Entity* ScriptObjectActorDef::Spawn(EntityPlacement* placement)
 {
     objects::ScriptObjectActorInstanceDesc desc(InstanceName(placement), this);
+    desc.typeBits[1] |= 0x200u;
+    desc.flags |= 0x10000u;
     placement->FillInstanceDesc(desc);
     auto* actor = new ScriptObjectActor(desc);
     actor->OnSpawn();
@@ -1019,6 +1035,9 @@ ActorB15E60::ActorB15E60(const objects::ActorB15E60InstanceDesc& desc)
 Entity* ActorB15E60Def::Spawn(EntityPlacement* placement)
 {
     objects::ActorB15E60InstanceDesc desc(InstanceName(placement), this);
+    desc.typeBits[1] |= 0x10000u;
+    for (int i = 0; i < 5; ++i)
+        desc.field_D0[i] = field_13C[i];
     placement->FillInstanceDesc(desc);
     auto* actor = new ActorB15E60(desc);
     actor->OnSpawn();

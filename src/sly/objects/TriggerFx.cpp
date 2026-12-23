@@ -113,6 +113,7 @@ Entity* FxTriggerDef::Spawn(EntityPlacement* placement)
     if (TriggerPlacementSkips(placement, (placement->flags & kDefClass_FxTrigger) != 0))
         return nullptr;
     FxTriggerInstanceDesc desc(InstanceName(placement), this);
+    desc.typeBits[0] |= 0x80400000u;
     placement->FillInstanceDesc(desc);
     FxTrigger* trigger = new ScriptedFxTrigger(desc);
     trigger->OnSpawn();
@@ -400,6 +401,8 @@ Entity* PushBlockTriggerDef::Spawn(EntityPlacement* placement)
     if (TriggerPlacementSkips(placement, (placement->typeBits & kTrigType_PushBlock) != 0))
         return nullptr;
     FxTriggerInstanceDesc desc(InstanceName(placement), this);
+    desc.typeBits[0] |= 0x80400000u;
+    desc.typeBits[1] |= 0x1u;
     placement->FillInstanceDesc(desc);
     PushBlockTrigger* trigger = new PushBlockTrigger(desc);
     trigger->OnSpawn();

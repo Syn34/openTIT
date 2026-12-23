@@ -131,6 +131,7 @@ InteractivePropA::~InteractivePropA() = default;
 Entity* InteractivePropAUseDef::Spawn(EntityPlacement* placement)
 {
     objects::ActorInstanceDesc desc(InstanceName(placement), this);
+    desc.typeBits[2] |= 0x4u;
     placement->FillInstanceDesc(desc);
     auto* prop = new InteractivePropA(desc);
     prop->OnSpawn();
@@ -169,6 +170,7 @@ SearchlightActor::SearchlightActor(const objects::ActorInstanceDesc& desc) : Act
 Entity* SearchlightDef::Spawn(EntityPlacement* placement)
 {
     objects::ActorInstanceDesc desc(InstanceName(placement), this);
+    desc.typeBits[1] |= 0x20000000u;
     placement->FillInstanceDesc(desc);
     auto* light = new SearchlightActor(desc);
     light->OnSpawn();
@@ -2098,6 +2100,14 @@ InteractivePropB::InteractivePropB(const objects::InteractivePropBInstanceDesc& 
 Entity* InteractivePropBDef::Spawn(EntityPlacement* placement)
 {
     objects::InteractivePropBInstanceDesc desc(InstanceName(placement), this);
+    desc.typeBits[2] |= 0x10u;
+    desc.field_D0 = field_130;
+    desc.field_E0 = field_140;
+    desc.rotation = rotation;
+    desc.field_100 = field_160[0];
+    desc.field_104 = field_160[1];
+    desc.field_108 = field_160[2];
+    desc.field_10C = field_16C;
     placement->FillInstanceDesc(desc);
     auto* prop = new InteractivePropB(desc);
     prop->OnSpawn();

@@ -414,6 +414,7 @@ Entity* AmbientSoundTriggerDef::Spawn(EntityPlacement* placement)
     if (IsAudioDisabled())
         return nullptr;
     TriggerInstanceDesc desc(InstanceName(placement), this);
+    desc.typeBits[0] |= 0x02400000u;
     placement->FillInstanceDesc(desc);
     AmbientSoundTrigger* trigger = new AmbientSoundTrigger(desc);
     trigger->OnSpawn();
@@ -585,6 +586,7 @@ Entity* SoundZoneTriggerDef::Spawn(EntityPlacement* placement)
     if (IsAudioDisabled())
         return nullptr;
     TriggerInstanceDesc desc(InstanceName(placement), this);
+    desc.typeBits[0] |= 0x04400000u;
     placement->FillInstanceDesc(desc);
     SoundZoneTrigger* trigger = new SoundZoneTrigger(desc);
     trigger->OnSpawn();

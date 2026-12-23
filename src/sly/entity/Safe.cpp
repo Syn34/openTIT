@@ -76,7 +76,13 @@ void HideHud(hud::HudObject* element)
 Entity* SafeDef::Spawn(EntityPlacement* placement)
 {
     objects::SafeInstanceDesc desc(InstanceName(placement), this);
+    desc.typeBits[1] |= 0x10000000u;
+    desc.rewardDefName = rewardDefName;
+    for (int i = 0; i < 3; ++i)
+        desc.rewardOffset[i] = rewardOffset[i];
+    desc.openScript = openScript;
     placement->FillInstanceDesc(desc);
+    desc.flags |= 0x10000u;
     auto* safe = new Safe(desc);
     safe->OnSpawn();
     return safe;

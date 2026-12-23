@@ -227,6 +227,7 @@ bool TriggerPlacementSkips(const EntityPlacement* placement, bool typeMatches)
 Entity* TriggerDef::Spawn(EntityPlacement* placement)
 {
     TriggerInstanceDesc desc(InstanceName(placement), this);
+    desc.typeBits[0] |= 0x00400000u;
     placement->FillInstanceDesc(desc);
     Trigger* trigger = new Trigger(desc);
     trigger->OnSpawn();

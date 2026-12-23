@@ -145,6 +145,8 @@ Entity* EntityDefB19378::Spawn(EntityPlacement* placement)
     objects::InstanceDescB193A8 desc(-1.0f, -1.0f, 0, 0, InstanceName(placement), this, nullptr, "",
                                      ape::world::kWorldIdentity, ape::world::kWorldUnitScale, false, false, false,
                                      true, true, false, false, false, 0, 0xFF, 0);
+    desc.typeBits[2] |= 0x80u;
+    desc.flags |= 0x280u;
     placement->FillInstanceDesc(desc);
     auto* guide = new ScriptedObjectB193C8(desc);
     guide->OnSpawn();

@@ -100,6 +100,7 @@ PhysicalEntity::PhysicalEntity(const objects::PhysicalInstanceDesc& desc)
 Entity* PhysicalEntityDef::Spawn(EntityPlacement* placement)
 {
     objects::PhysicalInstanceDesc desc(InstanceName(placement), this);
+    desc.typeBits[0] |= 0x2002u;
     placement->FillInstanceDesc(desc);
     auto* entity = new PlainPhysicalEntity(desc);
     entity->OnSpawn();

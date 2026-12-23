@@ -81,7 +81,7 @@ void PatternBossAI::Attach(Entity* newEntity)
         auto* actor = static_cast<entity::ActorEntity*>(entity);
         actor->SetCollisionFilterLow(kCollisionLayer_Boss);
         actor->projectileFilter = &PatternBossAI::HitFromFront;
-        actor->actorFlags |= 0x80000000u;
+        actor->field_18C |= int32_t(0x80000000u);   // its keyframed bodies are left alone (word +0x18C)
         actor->health = std::max(actor->maxHealth, 0.0f);
         if (auto* meter = static_cast<hud::HudMeter*>(hud::Hud().meterA))
             meter->SetFill(1.0f);

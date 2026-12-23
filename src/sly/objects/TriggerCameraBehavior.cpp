@@ -326,6 +326,7 @@ Entity* CameraBehaviorTriggerDef::Spawn(EntityPlacement* placement)
     if (TriggerPlacementSkips(placement, (placement->flags & kDefClass_CameraBehaviorTrigger) != 0))
         return nullptr;
     TriggerInstanceDesc desc(InstanceName(placement), this);
+    desc.typeBits[0] |= 0x01400000u;
     placement->FillInstanceDesc(desc);
     CameraBehaviorTrigger* trigger = new CameraBehaviorTrigger(desc);
     trigger->OnSpawn();
