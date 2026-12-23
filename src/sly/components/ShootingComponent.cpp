@@ -1268,7 +1268,7 @@ void ShootingComponent::UpdateReticle(float dt)
         // The reticle sits at the centre of the 3D HUD view.
         float position[3] = {0.0f, 0.0f, 0.0f};
         if (g_game->hud3dView)
-            g_game->hud3dView->ClipToCamera(position, {0.5f, 0.5f, 0.0f, 0.0f});
+            g_game->hud3dView->ScreenToWorld(position, 0.5f, 0.5f);
         if (reticle->object)
             reticle->object->SetPosition({position[0], position[1], position[2], 0.0f});
         reticleShown = true;

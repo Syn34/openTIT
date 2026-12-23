@@ -291,7 +291,7 @@ Entity* TargetableDefC::Spawn(EntityPlacement* placement)
     // NOTE: the console passes an empty string as the description's field_28.
     objects::TargetableCInstanceDesc desc(0, 0, InstanceName(placement), this, nullptr, nullptr,
                                           ape::world::kWorldIdentity, ape::world::kWorldUnitScale,
-                                          (hitFlags & 0x00400000u) != 0, false, false, true, false, true, false,
+                                          (hitFlags & 0x00800000u) != 0, false, false, true, false, true, false,
                                           false, 0, 0xFF, 0);
     desc.field_F4 = -1.0f;
     desc.field_F8 = FLT_MAX;
@@ -425,7 +425,7 @@ Entity* TargetableCLinkedDef::Spawn(EntityPlacement* placement)
     // NOTE: the console passes an empty string as the description's field_28.
     objects::TargetableCLinkedInstanceDesc desc(0, 0, InstanceName(placement), this, nullptr, nullptr,
                                                 ape::world::kWorldIdentity, ape::world::kWorldUnitScale,
-                                                (hitFlags & 0x00400000u) != 0, false, false, true, false, true,
+                                                (hitFlags & 0x00800000u) != 0, false, false, true, false, true,
                                                 false, false, 0, 0xFF, 0);
     desc.field_F4 = -1.0f;
     desc.field_F8 = FLT_MAX;

@@ -98,7 +98,7 @@ int ExportTestFiles(TestFileSet set, bool hasWindow)
     using namespace ape::file;
     const SetNames& names = set == TestFileSet::MoreLevels ? kSets[1] : kSets[0];
     SetupScreenText text;
-    text.heading = "Collecting test files...";
+    text.heading = set == TestFileSet::MoreLevels ? "Collecting more levels..." : "Collecting test files...";
     text.body = "Choosing the files. This takes a moment.";
     text.footer = "Your game files are only read, never changed. Close the window to stop.";
     if (hasWindow)
@@ -136,7 +136,10 @@ int ExportTestFiles(TestFileSet set, bool hasWindow)
                 : ChooseTestFiles(*archive, kStartMaxTotal, kStartMaxFile, look);
         plat::Log(plat::LogLevel::Info, "Export: %zu files to %s\n", files.size(), folder.c_str());
         int shownPercent = -1;
-        if (!stopped)
+        if (files.empty())
+            result.problem = set == TestFileSet::MoreLevels ? "Sly4.psarc has no levels besides those of the first set."
+                                                            : "Sly4.psarc has none of the files.";
+        else if (!stopped)
             result = ExportEntries(*archive, files, folder, names.stem, kMaxPart, [&](const ExportProgress& p) {
                 const int percent = p.bytesTotal ? int(p.bytesDone * 100 / p.bytesTotal) : 100;
                 if (percent != shownPercent) {

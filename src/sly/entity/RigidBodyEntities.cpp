@@ -3773,15 +3773,14 @@ void TargetableCLinked::UpdateHudFlight(float dt)
         const float e = (ape::FastCos(3.14159265f * (1.0f - progress)) + 1.0f) * 0.5f;   // ease in-out
         const float u = 1.0f - e;
         const float w0 = u * u * u, w1 = 3.0f * u * u * e, w2 = 3.0f * u * e * e, w3 = e * e * e;
-        const ape::Vec4 clip = {
+        const float point[2] = {
             w0 * hudPath[0].x + w1 * hudPath[1].x + w2 * hudPath[2].x + w3 * hudPath[3].x,
-            w0 * hudPath[0].y + w1 * hudPath[1].y + w2 * hudPath[2].y + w3 * hudPath[3].y,
-            0.0f, 0.0f};   // NOTE: the console leaves z/w of this point unset
+            w0 * hudPath[0].y + w1 * hudPath[1].y + w2 * hudPath[2].y + w3 * hudPath[3].y};
 
         const float savedNear = view->zNear;
         view->SetNear(1.0f);
         float local[3];
-        view->ClipToCamera(local, clip);
+        view->ScreenToWorld(local, point[0], point[1]);
         view->SetNear(savedNear);
 
         // In front of the camera, turned like it.

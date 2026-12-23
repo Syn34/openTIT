@@ -689,10 +689,11 @@ void AglRenderTarget::WorldToScreen(float out[4], const ape::Vec3& position)
     out[3] = clip.w;
 }
 
-// @func 0x00522838 AglRenderTarget::ClipToCamera
-// @func 0x0052296C AglRenderTarget::ClipToCamera (wrapper)
-void AglRenderTarget::ClipToCamera(float out[3], const ape::Vec4& clip)
+// @func 0x00522838 AglRenderTarget::ScreenToWorld
+void AglRenderTarget::ScreenToWorld(float out[3], const ape::Vec4& screen)
 {
+    const ape::Vec4 clip = {(screen.x * 2.0f - 1.0f) * screen.w, (1.0f - screen.y * 2.0f) * screen.w,
+                            screen.z, screen.w};
     UpdateMatrices(false);
     ape::Matrix44 inverse;
     ape::Matrix44SetInverse(inverse, screenMatrix);
@@ -708,6 +709,12 @@ void AglRenderTarget::ClipToCamera(float out[3], const ape::Vec4& clip)
     out[0] = p.x * invW;
     out[1] = p.y * invW;
     out[2] = p.z * invW;
+}
+
+// @func 0x0052296C AglRenderTarget::ScreenToWorld
+void AglRenderTarget::ScreenToWorld(float out[3], float x, float y)
+{
+    ScreenToWorld(out, {x, y, 0.0f, zNear});
 }
 
 // --- render callbacks ---------------------------------------------------

@@ -219,19 +219,24 @@ BodyInfo Body::Info() const
     return info;
 }
 
+void Body::TakeMassProperties(const Body& source)
+{
+    m_inertiaLocal = source.m_inertiaLocal;
+    m_inertiaKind = source.m_inertiaKind;
+    m_allowedPenetrationDepth = source.m_allowedPenetrationDepth;
+    m_maxLinearVelocity = source.m_maxLinearVelocity;
+    m_maxAngularVelocity = source.m_maxAngularVelocity;
+    m_hasLocalCom = source.m_hasLocalCom;
+    m_localCom = source.m_localCom;
+}
+
 // @func 0x0091EE98 hkpRigidBody::clone
 Body* Body::Clone() const
 {
     Body* copy = new Body(Info());
     copy->m_linearVelocity = m_linearVelocity;
     copy->m_angularVelocity = m_angularVelocity;
-    copy->m_inertiaLocal = m_inertiaLocal;
-    copy->m_inertiaKind = m_inertiaKind;
-    copy->m_allowedPenetrationDepth = m_allowedPenetrationDepth;
-    copy->m_maxLinearVelocity = m_maxLinearVelocity;
-    copy->m_maxAngularVelocity = m_maxAngularVelocity;
-    copy->m_hasLocalCom = m_hasLocalCom;
-    copy->m_localCom = m_localCom;
+    copy->TakeMassProperties(*this);
     copy->m_properties = m_properties;
     copy->m_name = m_name;
     copy->field_A6 = field_A6;

@@ -100,7 +100,7 @@ void MegaKnightFloorRipple::Init(MegaKnight* owner, uint32_t entityName)
 {
     boss = owner;
     if (entity::Entity* found = entity::FindEntity(entityName))
-        entity = (found->classBits & 0x4) ? found : nullptr;
+        entity = (found->typeBits[0] & 0x4u) ? found : nullptr;
     if (!entity || !entity->object)
         return;
     for (ape::world::ApeObj* ring = entity->object->GetFirstChild(); ring; ring = ring->GetNextSibling())
@@ -146,9 +146,9 @@ void MegaKnightFloorRipple::Update(float dt)
             continue;
         e->Release(false);
         const float push = g_megaKnightFloorRippleImpulseStr.Get();
-        if (e && (e->classBits & entity::kClass_20))
+        if (e && (e->typeBits[0] & 0x20u))
             MKRippleKnock(e, {kUp.x * push, kUp.y * push, kUp.z * push, 0.0f});
-        auto* scripted = (e->classBits & 0x2) ? static_cast<entity::ScriptedEntity*>(e) : nullptr;
+        auto* scripted = (e->typeBits[0] & 0x2u) ? static_cast<entity::ScriptedEntity*>(e) : nullptr;
         scripted->Damage(scripted->maxHealth, nullptr, 0);
         spawned.RemoveAtSwap(uint32_t(i));
         --i;

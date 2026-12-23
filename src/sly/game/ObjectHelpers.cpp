@@ -225,7 +225,7 @@ ape::Vec3 ScreenToWorldPoint(const float screen[2], float distance)
     const float savedNear = view->zNear;
     view->SetNear(1.0f);
     float onPlane[3];
-    view->ClipToCamera(onPlane, ape::Vec4{screen[0], screen[1], 0.0f, 0.0f});
+    view->ScreenToWorld(onPlane, screen[0], screen[1]);
     view->SetNear(savedNear);
     // ...gives the direction from the camera; scale it to `distance`.
     const ape::Vec3& eye = view->camera.translation;

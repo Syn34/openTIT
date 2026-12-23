@@ -44,8 +44,9 @@ public:
     virtual bool IsLootTable() const;
     // Slot 3: entity definition the entry spawns.
     virtual uint32_t GetEntityDefName(int entry) const = 0;
-    // Slot 4: attach bone/part of an entry (falls back to the slot's).
-    virtual uint32_t GetAttachName(int entry) const;
+    // Slot 4: the definition that hangs on the owner until the entry is taken (falls back to the slot's);
+    // 0: nothing to see. Slot 3 is what comes out: a pickup, which would expire or be collected on the belt.
+    virtual uint32_t GetPocketDefName(int entry) const;
     // Slots 5/6: placement of an entry (falls back to the slot's).
     virtual ape::Vec3 GetOffset(int entry) const;
     virtual ape::Vec4 GetRotation(int entry) const;
@@ -55,7 +56,7 @@ public:
     // 0x04..0x0C NOTE: not touched by the parser.
     ape::Vec4 rotation = {0.0f, 0.0f, 0.0f, 1.0f};    // 0x10 from Euler degrees (attribute 0x693D7F03)
     ape::Vec3 offset = {0.0f, 0.0f, 0.0f, 0.0f};      // 0x20 attribute 0xE5BD03C7
-    uint32_t attachName = 0;     // 0x30 attribute 0x8A47BB3C. NOTE: name unknown, role assumed (bone/part)
+    uint32_t pocketDefName = 0;     // 0x30 attribute 0x8A47BB3C (NOTE: name unknown): the entity shown in the pocket
     int32_t countMin = 1;        // 0x34 attribute 0xD458E73E (negative values ignored)
     int32_t countMax = 1;        // 0x38 attribute 0xD458E650 (kept only when >= countMin)
     bool flag3C = false;         // 0x3C attribute 0xC8F7AAD1. NOTE: name unknown
@@ -77,7 +78,7 @@ public:
 struct InventoryLootEntry {
     ape::Vec4 rotation;          // 0x00 identity when not given
     ape::Vec3 offset;            // 0x10 zero when not given
-    uint32_t attachName;         // 0x20 0 = use the slot's
+    uint32_t pocketDefName;         // 0x20 0 = use the slot's
     float weight;                // 0x24 "weight"
     uint32_t entityDefName;      // 0x28 "EntityDefName"
 };
@@ -90,7 +91,7 @@ public:
 
     bool IsLootTable() const override;
     uint32_t GetEntityDefName(int entry) const override;
-    uint32_t GetAttachName(int entry) const override;
+    uint32_t GetPocketDefName(int entry) const override;
     ape::Vec3 GetOffset(int entry) const override;
     ape::Vec4 GetRotation(int entry) const override;
     // Rolls the table: -1 when nothing drops (chance failed or no weight),

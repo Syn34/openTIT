@@ -68,12 +68,24 @@ private:
     EntityInterface180* m_target;
 };
 
+// A body made from another one's construction info (hkpRigidBody::getCinfo).
 physics::Body* CloneNamed(const physics::Body& source, const char* name)
 {
-    physics::BodyInfo info = source.Info();
-    auto* body = new physics::Body(info);
+    auto* body = new physics::Body(source.Info());
+    body->TakeMassProperties(source);
     body->SetName(name);
     return body;
+}
+
+// Properties of a template body that the bodies made from it get too (0x00AC6838).
+constexpr uint32_t kTemplateProperties[10] = { 0x2CC3F147u, 0x89EEC189u, 0xB96D7A4Au, 0xC2928F03u, 0x418F096Fu,
+                                               0x15E9DC74u, 0xCEFFA2BEu, 0x67E6342Bu, 0xA78B0427u, 0x31893CA2u };
+
+void CopyTemplateProperties(physics::Body& to, const physics::Body& from)
+{
+    for (uint32_t key : kTemplateProperties)
+        if (from.HasProperty(key))
+            to.SetProperty(key, from.GetProperty(key));
 }
 
 // The level's own copy of a body that a definition asks for by name: it only
@@ -95,48 +107,104 @@ constexpr uint32_t kProp_StaticNav = 0x67E6342Bu;
 constexpr uint32_t kProp_CollisionLayer = 0x81D42737u;   // the template chose its own layer
 constexpr uint32_t kPartFlag_Bit29 = 0x20000000u;        // NOTE: meaning unknown; puts the body on layer 5
 
+constexpr uint32_t kPartFlag_Bit30 = 0x40000000u;        // NOTE: name unknown; a keyframed part's quality
+
 // Collision layer of a part's body (inline in 0x000C79C0): the template's
 // own layer property, else the part's layer name, else a layer by kind:
 // keyframed parts 3, bit 29 parts 5, massless bodies 2; bodies with mass
-// go by the part's field_70 (positive: 26 for bone-constrained parts,
+// go by the part's mass setting (positive: 26 for bone-constrained parts,
 // otherwise 4; zero: 2; negative: 3).
-uint32_t PartCollisionLayer(const ActorPartDesc& part, const physics::Body& source)
+uint32_t PartCollisionLayer(const ActorPartDesc& part, const physics::Body* source)
 {
-    if (source.HasProperty(kProp_CollisionLayer))
-        return uint32_t(source.GetProperty(kProp_CollisionLayer, 0));
+    if (source && source->HasProperty(kProp_CollisionLayer))
+        return uint32_t(source->GetProperty(kProp_CollisionLayer, 0));
     if (part.field_78)
         return physics::CollisionLayerFromName(part.field_78);
     if (part.partFlags & ActorDef::kPartFlag_Keyframed)
         return 3;
     if (part.partFlags & kPartFlag_Bit29)
         return 5;
-    if (!(source.Mass() > 0.0f))
+    if (source && !(source->Mass() > 0.0f))
         return 2;
-    const float kind = part.field_60[4];
-    if (kind > 0.0f)
+    const float mass = part.field_60[4];
+    if (mass > 0.0f)
         return (part.partFlags & ActorDef::kPartFlag_BoneConstraint) ? 26 : 4;
-    return kind == 0.0f ? 2 : 3;
+    return mass == 0.0f ? 2 : 3;
+}
+
+// How a part moves: keyframed parts and those with a negative mass setting
+// follow the animation, bit 29 parts, massless ones and those with a mass
+// setting of 0 stay put, the others are simulated with the part's own mass
+// and, where set, its speed limits, damping and gravity.
+void ApplyPartMotion(physics::Body& body, const ActorPartDesc& part)
+{
+    constexpr uint8_t kQuality_Fixed = 0, kQuality_Keyframed = 1, kQuality_Moving = 4, kQuality_KeyframedReporting = 9;
+    const auto keyframe = [&]() {
+        body.SetMotionType(physics::MotionType::Keyframed);
+        body.SetQualityType((part.partFlags & kPartFlag_Bit30) ? kQuality_KeyframedReporting : kQuality_Keyframed);
+    };
+    const auto fix = [&]() {
+        body.SetMotionType(physics::MotionType::Fixed);
+        body.SetQualityType(kQuality_Fixed);
+    };
+    if (part.partFlags & ActorDef::kPartFlag_Keyframed)
+        return keyframe();
+    if ((part.partFlags & kPartFlag_Bit29) || !(body.Mass() > 0.0f))
+        return fix();
+
+    const float maxSpeed = part.field_60[0], linearDamping = part.field_60[1], maxTurn = part.field_60[2];
+    const float angularDamping = part.field_60[3], mass = part.field_60[4], gravity = part.field_60[5];
+    if (maxSpeed >= 0.0f)
+        body.SetMaxLinearVelocity(maxSpeed);
+    if (linearDamping >= 0.0f)
+        body.SetLinearDamping(linearDamping);
+    if (maxTurn >= 0.0f)
+        body.SetMaxAngularVelocity(maxTurn);
+    if (angularDamping >= 0.0f)
+        body.SetAngularDamping(angularDamping);
+    if (gravity >= 0.0f)
+        body.SetGravityFactor(gravity);
+    if (mass == 0.0f)
+        return fix();
+    if (mass < 0.0f)
+        return keyframe();
+    body.SetMotionType(physics::MotionType::Dynamic);
+    body.SetQualityType(kQuality_Moving);
+    body.SetMass(mass);
 }
 
 } // namespace
 
+// (part of 0x000C79C0) The body a definition keeps for one part: made from
+// the level's template body of that name or, without a name, a box of the
+// part's half extents standing on its origin.
 void* ActorPartCreateBody(const ActorPartDesc& part, uint32_t navMode)
 {
-    physics::World* world = physics::CurrentWorld();
-    if (!world || !part.bodyName || !part.bodyName[0])
-        return nullptr;
-    physics::Body* source = TakeTemplateBody(*world, part.bodyName);
-    if (!source)
-        return nullptr;
-    physics::Body* body = CloneNamed(*source, part.bodyName);
-    // The template's collision properties come along with the clone.
-    // NOTE: the console copies ten fixed keys; here every property is copied.
-    for (uint32_t key : { physics::kProp_OwnerType, physics::kProp_OwnerPtr })
-        body->RemoveProperty(key);
+    physics::Body* source = nullptr;
+    physics::Body* body = nullptr;
+    if (part.bodyName && part.bodyName[0]) {
+        physics::World* world = physics::CurrentWorld();
+        source = world ? TakeTemplateBody(*world, part.bodyName) : nullptr;
+        if (!source)
+            return nullptr;
+        body = CloneNamed(*source, part.bodyName);
+    } else {
+        const ape::Vec3& half = part.offset;
+        if (half.x == 0.0f && half.y == 0.0f && half.z == 0.0f)
+            return nullptr;
+        physics::BodyInfo info;
+        ape::Matrix34 raised = physics::IdentityFrame();
+        raised.translation = {0.0f, half.y, 0.0f, 0.0f};
+        info.shape = physics::Shape::MakeBox({half.x, half.y, half.z, 0.0f}).PlacedBy(raised);
+        body = new physics::Body(info);
+    }
+    const uint32_t layer = PartCollisionLayer(part, source);
+    ApplyPartMotion(*body, part);
+    if (source)
+        CopyTemplateProperties(*body, *source);
     if (navMode == kNavMode_Static1 || navMode == kNavMode_Static2)
         body->SetProperty(kProp_StaticNav, 1);
-    body->SetFilterInfo(physics::MakeFilterInfo(PartCollisionLayer(part, *source),
-                                                physics::FilterGroup(body->FilterInfo())));
+    body->SetFilterInfo(physics::MakeFilterInfo(layer, 0));
     return body;
 }
 
@@ -761,9 +829,6 @@ void* PushBlockDefCreateBody(const char* bodyName)
 void* TargetableDefCCreateBody(const TargetableBodySettings& settings)
 {
     constexpr uint32_t kProp_CollisionLayer = 0x81D42737u;
-    static constexpr uint32_t kCopiedProperties[10] = { 0x2CC3F147u, 0x89EEC189u, 0xB96D7A4Au, 0xC2928F03u,
-                                                        0x418F096Fu, 0x15E9DC74u, 0xCEFFA2BEu, 0x67E6342Bu,
-                                                        0xA78B0427u, 0x31893CA2u };
     physics::World& world = physics::EnsureWorld();
     physics::Body* source = nullptr;
     physics::Body* body = nullptr;
@@ -772,9 +837,7 @@ void* TargetableDefCCreateBody(const TargetableBodySettings& settings)
         if (!source)
             return nullptr;
         body = CloneNamed(*source, source->Name());
-        for (uint32_t key : kCopiedProperties)
-            if (source->HasProperty(key))
-                body->SetProperty(key, source->GetProperty(key));
+        CopyTemplateProperties(*body, *source);
     } else {
         const ape::Vec3& o = settings.offset;
         if (o.x == 0.0f && o.y == 0.0f && o.z == 0.0f)
@@ -824,9 +887,6 @@ void* TargetableDefCCreateBody(const TargetableBodySettings& settings)
 void* PropObjectDefCreateBody(const char* bodyName, uint32_t shapeKind, const ape::Vec3& offset, float mass,
                               float friction, bool contactCallback, uint32_t navMode)
 {
-    static constexpr uint32_t kCopiedProperties[10] = { 0x2CC3F147u, 0x89EEC189u, 0xB96D7A4Au, 0xC2928F03u,
-                                                        0x418F096Fu, 0x15E9DC74u, 0xCEFFA2BEu, 0x67E6342Bu,
-                                                        0xA78B0427u, 0x31893CA2u };
     (void)contactCallback;   // NOTE: the PC world reports contacts for every body
     physics::World& world = physics::EnsureWorld();
     physics::Body* body = nullptr;
@@ -835,9 +895,7 @@ void* PropObjectDefCreateBody(const char* bodyName, uint32_t shapeKind, const ap
         if (!source)
             return nullptr;
         body = CloneNamed(*source, source->Name());
-        for (uint32_t key : kCopiedProperties)
-            if (source->HasProperty(key))
-                body->SetProperty(key, source->GetProperty(key));
+        CopyTemplateProperties(*body, *source);
     } else {
         if (offset.x == 0.0f && offset.y == 0.0f && offset.z == 0.0f)
             return nullptr;

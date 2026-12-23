@@ -1572,7 +1572,7 @@ namespace entity {
 
 // @func 0x000DF960 Entity::CanInteractWith
 // Kind-3 interactions need an enabled interaction component with at most one
-// user. When the other side is a player (class bit 0), what this entity
+// user. When the other side can take part (type bit 0), what this entity
 // needs from it must all be offered by it.
 bool Entity::CanInteractWith(Entity* other, int kind, float* priority)
 {
@@ -1583,7 +1583,7 @@ bool Entity::CanInteractWith(Entity* other, int kind, float* priority)
     }
     if (listener && !listener->AllowsInteraction())
         return false;
-    if (other && (other->classBits & 1)) {
+    if (other && (other->typeBits[0] & 1u)) {
         const uint32_t needs = InteractionNeeds(kind, other);
         if (needs != 0)
             return (other->InteractionOffer(kind, this) & needs) == needs;

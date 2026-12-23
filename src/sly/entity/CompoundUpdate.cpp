@@ -520,7 +520,7 @@ bool CompoundEntity::ProjectScreenPos(ape::Vec3& out) const
     const float savedNear = mainView->zNear;
     mainView->SetNear(1.0f);
     ape::Vec3 nearPoint{};
-    mainView->ClipToCamera(&nearPoint.x, {screenPos.x, screenPos.y, 0.0f, mainView->zNear});
+    mainView->ScreenToWorld(&nearPoint.x, screenPos.x, screenPos.y);
     mainView->SetNear(savedNear);
 
     ape::Vec3 ray;

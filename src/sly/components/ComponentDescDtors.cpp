@@ -203,8 +203,8 @@ InventorySlotDesc::~InventorySlotDesc() = default;
 // @func 0x00762B0C InventorySlotDesc::IsLootTable
 bool InventorySlotDesc::IsLootTable() const { return false; }
 
-// @func 0x00762B14 InventorySlotDesc::GetAttachName
-uint32_t InventorySlotDesc::GetAttachName(int) const { return attachName; }
+// @func 0x00762B14 InventorySlotDesc::GetPocketDefName
+uint32_t InventorySlotDesc::GetPocketDefName(int) const { return pocketDefName; }
 
 // @func 0x00762B1C InventorySlotDesc::GetOffset
 ape::Vec3 InventorySlotDesc::GetOffset(int) const { return offset; }

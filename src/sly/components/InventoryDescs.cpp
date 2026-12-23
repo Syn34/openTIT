@@ -28,7 +28,7 @@ constexpr uint32_t kAttr_GroupFlag28     = 0x8A511493u;   // NOTE: name unknown
 constexpr uint32_t kAttr_EntityDefName   = 0x700F12ADu;   // "EntityDefName"
 constexpr uint32_t kAttr_SlotRot         = 0x693D7F03u;   // NOTE: name unknown
 constexpr uint32_t kAttr_SlotOffset      = 0xE5BD03C7u;   // NOTE: name unknown
-constexpr uint32_t kAttr_SlotAttach      = 0x8A47BB3Cu;   // NOTE: name unknown
+constexpr uint32_t kAttr_SlotPocket      = 0x8A47BB3Cu;   // NOTE: name unknown
 constexpr uint32_t kAttr_SlotCountMin    = 0xD458E73Eu;   // NOTE: name unknown
 constexpr uint32_t kAttr_SlotCountMax    = 0xD458E650u;   // NOTE: name unknown
 constexpr uint32_t kAttr_SlotFlag3C      = 0xC8F7AAD1u;   // NOTE: name unknown
@@ -91,7 +91,7 @@ void ReadSlotCommon(XmlElement* elem, InventorySlotDesc* slot, InventoryGroupDes
 {
     slot->rotation = ReadEulerRotation(elem, kAttr_SlotRot);
     elem->GetVec3(kAttr_SlotOffset, &slot->offset.x, &slot->offset.x);
-    elem->GetHash(kAttr_SlotAttach, &slot->attachName, 0);
+    elem->GetHash(kAttr_SlotPocket, &slot->pocketDefName, 0);
     ReadRangeMin(elem, kAttr_SlotCountMin, slot->countMin, 1);
     ReadRangeMax(elem, kAttr_SlotCountMax, slot->countMin, slot->countMax, slot->countMin);
     elem->GetBool(kAttr_SlotFlag3C, &slot->flag3C, slot->flag3C);
@@ -121,7 +121,7 @@ InventorySlotDesc* ParseLootSlot(XmlElement* elem)
         entry.rotation = ReadEulerRotation(child, kAttr_SlotRot);
         entry.offset = {0.0f, 0.0f, 0.0f, 0.0f};
         child->GetVec3(kAttr_SlotOffset, &entry.offset.x, &entry.offset.x);
-        child->GetHash(kAttr_SlotAttach, &entry.attachName, 0);
+        child->GetHash(kAttr_SlotPocket, &entry.pocketDefName, 0);
         child->GetFloat(kAttr_Weight, &entry.weight, 0.0f);
         child->GetHash(kAttr_EntityDefName, &entry.entityDefName, 0);
         slot->entries.PushBack(entry);
@@ -174,11 +174,11 @@ uint32_t InventoryLootSlotDesc::GetEntityDefName(int entry) const
     return entry != -1 ? entries[entry].entityDefName : 0;
 }
 
-// @func 0x00264DA4 InventoryLootSlotDesc::GetAttachName
-uint32_t InventoryLootSlotDesc::GetAttachName(int entry) const
+// @func 0x00264DA4 InventoryLootSlotDesc::GetPocketDefName
+uint32_t InventoryLootSlotDesc::GetPocketDefName(int entry) const
 {
-    const uint32_t name = entry != -1 ? entries[entry].attachName : 0;
-    return name != 0 ? name : attachName;
+    const uint32_t name = entry != -1 ? entries[entry].pocketDefName : 0;
+    return name != 0 ? name : pocketDefName;
 }
 
 // @func 0x00264DE8 InventoryLootSlotDesc::GetOffset

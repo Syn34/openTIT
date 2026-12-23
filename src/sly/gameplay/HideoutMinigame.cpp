@@ -969,7 +969,7 @@ void HideoutMinigame::PinHudToInstance(uint32_t hudName, uint32_t instanceName)
     float screen[4];
     g_game->mainView->WorldToScreen(screen, at);
     float camera[3];
-    g_game->hud3dView->ClipToCamera(camera, {screen[0], screen[1], screen[2], screen[3]});
+    g_game->hud3dView->ScreenToWorld(camera, {screen[0], screen[1], screen[2], screen[3]});
     frame.translation = {camera[0], camera[1], depth, frame.translation.pad};
     element->object->SetLocal(frame);
     element->object->MarkDirty();

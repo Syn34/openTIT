@@ -536,6 +536,9 @@ public:
     void SetMassInv(float massInv) { SetMass(massInv > 0.0f ? 1.0f / massInv : 0.0f); }
     // hkpRigidBody::setInertiaLocal / setInertiaInvLocal: the body-space inertia tensor, or its inverse, in
     // place of the one made from the shape. NOTE: only its diagonal is used (see LocalInertia).
+    // The parts of the construction info that BodyInfo leaves out: inertia tensor, centre of mass, speed limits
+    // and allowed penetration (for bodies made from another one's Info()).
+    void TakeMassProperties(const Body& source);
     // @func 0x0091D590 hkpRigidBody::setInertiaLocal
     void SetInertiaLocal(const ape::Matrix34& inertia) { m_inertiaLocal = inertia; m_inertiaKind = InertiaKind::Tensor; }
     // @func 0x0091D54C hkpRigidBody::setInertiaInvLocal

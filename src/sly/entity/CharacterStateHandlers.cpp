@@ -4666,7 +4666,7 @@ bool Character::HandleState35(const StateMessage& msg)
         ape::Matrix34RotateVectorInPlace(onScreen, g_game->mainView->view);
         onScreen.z = 0.0f;
         ape::Vec3Normalize(onScreen);
-        const ape::Vec3 push{input->move.x, -input->move.z, 0.0f, 0.0f};
+        const ape::Vec3 push{input->stick.x, -input->stick.z, 0.0f, 0.0f};
         const float along = Dot3(onScreen, push);
         const float* limit = g_characterMoveClimbPoleInputAngleLimit.Get();
         const float off = ape::AngleFromCosine(std::fabs(along));
@@ -8650,7 +8650,8 @@ Entity* FindSneakTarget(GroundFrame& g, bool& currentHidden)
         if (!candidate->HasTypeBit(kTypeBit_Character) || TeamOf(candidate) == TeamOf(self) ||
             static_cast<Character*>(candidate)->IsDisguised() || !Sneakable(candidate))
             continue;
-        const ape::Vec3 d = Delta(candidate->transform.translation, self->transform.translation);
+        // From the enemy to the one who sneaks.
+        const ape::Vec3 d = Delta(self->transform.translation, candidate->transform.translation);
         const float distSq = LengthSq(d);
         if (std::fabs(d.y) > objects::g_characterSneakHeightDiffMax.Get() || distSq > radiusMid * radiusMid)
             continue;

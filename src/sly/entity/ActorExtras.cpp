@@ -252,7 +252,7 @@ void InteractivePropC::UpdateCrosshair()
     float screen[4];
     g_game->mainView->WorldToScreen(screen, point);
     float onHud[3];
-    g_game->hud3dView->ClipToCamera(onHud, ape::Vec4{screen[0], screen[1], 0.0f, 0.0f});
+    g_game->hud3dView->ScreenToWorld(onHud, screen[0], screen[1]);
     if (!hudPrompt || !hudPrompt->object)
         return;
     ape::world::ApeObj* crosshair = hudPrompt->object;

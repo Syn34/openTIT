@@ -320,6 +320,9 @@ std::string NormalizeArchivePath(const char* gamePath)
     }
     while (!p.empty() && p.front() == '/')
         p.erase(0, 1);
+    // Some sounds are named "Audio//Stream/...": repeated slashes count as one.
+    for (size_t at; (at = p.find("//")) != std::string::npos;)
+        p.erase(at, 1);
     while (p.compare(0, 2, "./") == 0)
         p.erase(0, 2);
     return p;

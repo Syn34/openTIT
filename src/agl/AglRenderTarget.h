@@ -168,8 +168,11 @@ public:
     // Projects a world position to normalized screen coordinates
     // (0..1, y down) in out[0..1]; out[2], out[3] are clip z and w.
     void WorldToScreen(float out[4], const ape::Vec3& position);
-    // Direction (camera space) through a point given in clip space.
-    void ClipToCamera(float out[3], const ape::Vec4& clip);
+    // The reverse of WorldToScreen: the world position of a point given by its normalized
+    // screen coordinates (x, y) and its clip z and w (z, w).
+    void ScreenToWorld(float out[3], const ape::Vec4& screen);
+    // The same for a point of the near plane.
+    void ScreenToWorld(float out[3], float x, float y);
 
     // --- render callbacks ---
     // Adds a callback before (list 0) or after (list 1) the scene.

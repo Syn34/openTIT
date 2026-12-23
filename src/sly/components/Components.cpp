@@ -818,7 +818,7 @@ void InventoryComponent::OnOwnerSpawned(entity::Entity*)
 
             entity::Entity* spawned = nullptr;
             float scale = 1.0f;
-            if (const uint32_t defName = slot->GetEntityDefName(lootEntry)) {
+            if (const uint32_t defName = slot->GetPocketDefName(lootEntry)) {
                 ape::Matrix34 identity{};
                 identity.xAxis.x = identity.yAxis.y = identity.zAxis.z = 1.0f;
                 entity::EntityPlacement placement(nullptr, nullptr, nullptr, identity, kUnitScale, true, false, 0);
