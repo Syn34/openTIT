@@ -4500,7 +4500,7 @@ bool Character::HandleState33(const StateMessage& msg)
         if (objects::g_characterMoveClimbRailTurnaroundAnim) {
             if (FramesInState(2) == 0)
                 anim->PlayAnim(1.0f, turnTime * 0.25f, 0.0f, turnTime, kClip_RailTurnaround, 0, false, -1, 0);
-            if (StopAnim(0, false)) {
+            if (IsAnimDone(0, false)) {
                 data->flags ^= kSidle_Reversed;
                 SetState(2, kRail_Idle);
                 return false;

@@ -627,8 +627,8 @@ public:
     void SetAnimElapsed(float time, bool normalized, uint32_t anim);
     void SetAnimWeight(float weight, uint32_t anim);
     void SetAnimPaused(uint32_t anim, bool paused);
-    bool IsAnimFinished(uint32_t anim) const;
-    bool StopAnim(uint32_t anim, bool blend);
+    bool IsAnimLooping(uint32_t anim) const;
+    bool IsAnimDone(uint32_t anim, bool countLoops);
 
     void* FindPlayingAnim(uint32_t anim) const;
     // Player slot kept in the top byte of the flags (bits 24-29).

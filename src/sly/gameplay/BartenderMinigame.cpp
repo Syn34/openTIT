@@ -638,7 +638,7 @@ void BartenderMinigame::UpdateSeats(float dt)
             const float ratio = seat.patienceLimit > 0.0f ? seat.patience / seat.patienceLimit : 1.0f;
             seat.SetPatienceFill(ratio);
             if (seat.state == kSeat_Drinking) {
-                if (seat.customer && seat.customer->StopAnim(0, false)) {
+                if (seat.customer && seat.customer->IsAnimDone(0, false)) {
                     if (seat.heldBeer) {
                         seat.customer->DetachChild(seat.heldBeer);
                         seat.heldBeer->Release(true);
@@ -663,7 +663,7 @@ void BartenderMinigame::UpdateSeats(float dt)
         }
         if (seat.state != kSeat_Arriving && seat.state != kSeat_Leaving)
             continue;
-        if (seat.customer && !seat.customer->StopAnim(0, false))
+        if (seat.customer && !seat.customer->IsAnimDone(0, false))
             continue;
         if (seat.state == kSeat_Arriving) {
             seat.state = kSeat_Waiting;
@@ -815,7 +815,7 @@ void BartenderMinigame::UpdateBartender(float dt)
 
     // The throw clip ended: back to idle.
     if (playerState == kPlayer_Throwing && bartender &&
-        bartender->StopAnim(config->player_5533B0E5, false)) {
+        bartender->IsAnimDone(config->player_5533B0E5, false)) {
         playerState = kPlayer_Idle;
         throwServed = false;
         PlayClip(bartender, config->playerIdleAnim, 0.0f, kDefaultBlend, true);

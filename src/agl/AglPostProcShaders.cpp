@@ -8,6 +8,7 @@
 #include "agl/AglShaderClass.h"
 #include "agl/AglState.h"
 #include "agl/AglRenderTarget.h"
+#include "agl/gpu/Device.h"
 #include "ape/core/ApeString.h"
 #include "ape/math/ApeMatrixOps.h"
 
@@ -122,6 +123,7 @@ void UploadBlurKernel(AglFragmentProgram* fp, float stepX, float stepY)
 void LoadPair(AglShaderPair* pair, const char* name, const AglGlobalShaderParam* extra)
 {
     LoadShaderPrograms(&pair->vertex, &pair->fragment, name, extra);
+    gpu::PrepareProgram(name, name);
 }
 
 } // namespace
@@ -222,7 +224,10 @@ void LoadShadowMapShaders()
         g_shaders.deferredShadowFP[i] = kDeferredShadowNames[i]
             ? LoadFragmentProgram(kDeferredShadowNames[i], kDeferredShadowParams)
             : nullptr;
+        gpu::PrepareProgram(kDeferredShadowNames[0], kDeferredShadowNames[i]);
     }
+    gpu::PrepareProgram("ShadowMap_Depth", "ShadowMap_Depth");
+    gpu::PrepareProgram("ShadowMap_Depth_SK", "ShadowMap_Depth");
 }
 
 // @func 0x0054CDB0 AglShadowMap::InitShaders

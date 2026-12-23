@@ -36,6 +36,12 @@ void ShutdownDevice()
     g_device.reset();
 }
 
+void PrepareProgram(const char* vertex, const char* fragment)
+{
+    if (g_device && vertex && fragment)
+        g_device->PrepareProgram(vertex, fragment);
+}
+
 // @func 0x005E17BC cellGcmFlush
 void Flush(CommandList& list)
 {

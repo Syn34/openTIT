@@ -2007,7 +2007,7 @@ bool QteMinigame::OnMessage(const Message& message)
     // controllable's animation is over it returns to the level's idle.
     if (guiFrame)
         guiFrame->SetVisible(!g_mechanicQTEGameDebugHideUI);
-    if (controllable && controllable->StopAnim(0, false)) {
+    if (controllable && controllable->IsAnimDone(0, false)) {
         if (flags & kFlag_AnimsLocked)
             flags = (flags | kFlag_Running) & ~kFlag_AnimsLocked;
         if (promptLevel >= 0 && promptLevel < 3)
@@ -2068,14 +2068,14 @@ void QteMinigame::UpdatePlaying(float dt)
     // sequence once the result clip is over.
     if (field_1DC) {
         entity::GameCamera* camera = game->camera;
-        if (camera && camera->StopAnim(0, false)) {
+        if (camera && camera->IsAnimDone(0, false)) {
             camera->PlayClipByHash(1.0f, 0.25f, 0.0f, field_1E0, 0, true);
             field_1DC = 0;
         }
     }
     if (field_1DD) {
         entity::GameCamera* camera = game->camera;
-        if (camera && camera->StopAnim(0, false)) {
+        if (camera && camera->IsAnimDone(0, false)) {
             SetSequenceEnabled(config->seqScript, true, true);
             field_1DD = 0;
         }

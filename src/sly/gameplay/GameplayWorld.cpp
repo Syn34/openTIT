@@ -774,7 +774,7 @@ bool EntityPlayClip(WorldObject* entity, uint32_t clipHash, uint32_t layer, floa
         return anim->PlayAnim(speed, blend, 0.0f, 0.0f, clipHash, layer, loop, int(listener));
     return AsEntity(entity)->PlayClipByHash(speed, blend, 0.0f, clipHash, layer, loop, listener);
 }
-bool EntityClipDone(WorldObject* entity, uint32_t clipHash) { return AsEntity(entity)->StopAnim(clipHash, true); }
+bool EntityClipDone(WorldObject* entity, uint32_t clipHash) { return AsEntity(entity)->IsAnimDone(clipHash, true); }
 void EntityClipFailed(WorldObject* entity)
 {
     (void)AsEntity(entity)->GetDebugName();   // for a warning the shipped game compiled out

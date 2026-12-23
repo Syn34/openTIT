@@ -212,11 +212,8 @@ void BuildSaveDescription(const PlayerProgress* progress)
     const int32_t bottles = WholePercent(jobs->BottlePercent(progress));
     const int32_t treasures = WholePercent(jobs->TreasurePercent(progress));
     const int32_t safes = WholePercent(jobs->SafePercent(progress));
-    // NOTE: the console also evaluates the mask percentage but does not pass
-    // it to the format.
-    (void)jobs->MaskPercent(progress);
-    ape::StrPrintf(g_details, sizeof(g_details), format, completion, progress->coins, bottles, treasures,
-                   safes);
+    const int32_t masks = WholePercent(jobs->MaskPercent(progress));
+    ape::StrPrintf(g_details, sizeof(g_details), format, completion, progress->coins, bottles, treasures, safes, masks);
 }
 
 // -- save-data utility steps ---------------------------------------------------

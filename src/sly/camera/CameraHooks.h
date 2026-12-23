@@ -68,7 +68,6 @@ void AnimPrepareClip(void* controller, uint32_t clip);
 void AnimStartClip(float blend, void* controller, void* clip, bool loop);
 void AnimCrossfadeClip(float blend, void* playing, void* clip, bool loop);
 // True once a playing (non-looping) clip has reached its end (0x00353EB0 with 0).
-// NOTE: EntityHooks.h names the same function AnimStop.
 bool AnimReachedEnd(void* playing);
 
 // -- world objects ------------------------------------------------------------

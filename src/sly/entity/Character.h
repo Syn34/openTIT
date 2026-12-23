@@ -171,9 +171,9 @@ public:
     void SetActive(bool active) override;            // slot 44 (0x00124598)
     void SetRenderId(uint32_t id) override;          // slot 26 (0x00124A04)
 
-    // Slot 13: follows the root animation's motion (0x0012852C).
-    // NOTE: the entity base slot (0x000D8954) is not declared on Entity.
-    virtual void ApplyRootMotion();
+    // Slot 13: moved by the root animation only while kEnt_RootMotion is set
+    // (0x0012852C): the mover or the AI places a character otherwise.
+    void ApplyRootMotion(float dt) override;
     void* FindAnimClip(uint32_t nameHash) override;          // slot 47
     void* FindAnimClipByName(const char* name) override;     // slot 48
     // Slots 72/73: axes of the surface the physics component moves on

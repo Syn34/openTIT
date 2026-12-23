@@ -347,7 +347,7 @@ Entity* PlayerEntity(int index)
 // The "playing animation" handles are animation layers (sly/anim/AnimLayer.h).
 // NOTE: the hook names predate the layer port: AnimSetWeight sets the
 // playback speed (0x003541E0), AnimSetPaused is AnimLayer::Stop
-// (0x00353CC0) and AnimStop is AnimLayer::IsDone (0x00353EB0).
+// (0x00353CC0) and AnimIsDone is AnimLayer::IsDone (0x00353EB0).
 void* AnimFindPlaying(void* controller, uint32_t anim)
 {
     return static_cast<anim::AnimController*>(controller)->FindLayer(anim);
@@ -357,11 +357,14 @@ float AnimElapsed(void* playing) { return static_cast<anim::AnimLayer*>(playing)
 void AnimSetElapsed(void* playing, float time) { static_cast<anim::AnimLayer*>(playing)->SetLocalTime(time); }
 void AnimSetWeight(void* playing, float value) { static_cast<anim::AnimLayer*>(playing)->SetPlaybackSpeed(value); }
 void AnimSetPaused(void* playing, bool flag) { static_cast<anim::AnimLayer*>(playing)->Stop(flag); }
-bool AnimIsFinished(void* playing)
+bool AnimIsLooping(void* playing)
 {
     return (static_cast<anim::AnimLayer*>(playing)->flags & anim::AnimLayer::kFlag_Looping) != 0;
 }
-bool AnimStop(void* playing, bool flag) { return static_cast<anim::AnimLayer*>(playing)->IsDone(flag); }
+bool AnimIsDone(void* playing, bool countLoops)
+{
+    return static_cast<anim::AnimLayer*>(playing)->IsDone(countLoops);
+}
 
 void WorldObjectSetVisible(ape::world::ApeObj* object, bool visible, bool recurse)
 {

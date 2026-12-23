@@ -1549,19 +1549,19 @@ void Entity::SetAnimPaused(uint32_t anim, bool paused)
         AnimSetPaused(playing, paused);
 }
 
-// @func 0x000D86F8 Entity::IsAnimFinished
-bool Entity::IsAnimFinished(uint32_t anim) const
+// @func 0x000D86F8 Entity::IsAnimLooping
+bool Entity::IsAnimLooping(uint32_t anim) const
 {
     void* playing = FindPlayingAnim(anim);
-    return playing && AnimIsFinished(playing);
+    return playing && AnimIsLooping(playing);
 }
 
-// @func 0x000D8760 Entity::StopAnim
-// True (nothing to do) when the animation is not playing.
-bool Entity::StopAnim(uint32_t anim, bool blend)
+// @func 0x000D8760 Entity::IsAnimDone
+// Also true when the animation is not playing at all.
+bool Entity::IsAnimDone(uint32_t anim, bool countLoops)
 {
     void* playing = FindPlayingAnim(anim);
-    return playing ? AnimStop(playing, blend) : true;
+    return playing ? AnimIsDone(playing, countLoops) : true;
 }
 
 } // namespace entity

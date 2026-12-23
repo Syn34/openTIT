@@ -43,6 +43,9 @@ bool LoadFunctions()
             gl.mirrorClampToEdge = true;
         else if (std::strcmp(extension, "GL_EXT_texture_filter_anisotropic") == 0)
             gl.GetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &gl.maxAnisotropy);
+        else if (std::strcmp(extension, "GL_KHR_parallel_shader_compile") == 0 ||
+                 std::strcmp(extension, "GL_ARB_parallel_shader_compile") == 0)
+            gl.parallelCompile = true;
         else if (std::strcmp(extension, "GL_KHR_debug") == 0)
             gl.DebugMessageCallback =
                 reinterpret_cast<PFNGLDEBUGMESSAGECALLBACKPROC>(plat::GetGlFunction("glDebugMessageCallback"));

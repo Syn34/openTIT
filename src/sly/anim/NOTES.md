@@ -18,7 +18,7 @@ Work log, oldest entries first: the "TODO", "stub" and "not ported" remarks belo
   skeleton / bone weight list registries.
 * `sly/entity/EntityHooks.cpp` anim hooks now forward here. Their old names are kept but do
   not match: AnimSetWeight = playback speed (0x003541E0), AnimSetPaused = AnimLayer::Stop
-  (0x00353CC0), AnimStop = AnimLayer::IsDone (0x00353EB0), AnimIsFinished = layer flag bit 27
+  (0x00353CC0), AnimIsDone = AnimLayer::IsDone (0x00353EB0), AnimIsLooping = layer flag bit 27
   (which the layer code treats as "looping").
 
 ## Not done

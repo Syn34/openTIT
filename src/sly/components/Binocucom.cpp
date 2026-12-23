@@ -243,12 +243,14 @@ void NotifyPowerChange(float oldPower)
 }
 
 // The photo GUI texture: a GUI texture resource around the render target
-// (console vtable 0x00B22618), loaded from the start.
+// (console vtable 0x00B22618). It counts as loaded from the start: an image
+// asks for that before it takes the texture and its reference.
 class PhotoGuiTexture : public ape::ApeGuiTexture {
 public:
     PhotoGuiTexture(const char* name, agl::AglTexture* target) : ape::ApeGuiTexture(name, name, nullptr)
     {
         texture = target;
+        m_loadState = ape::kGuiLoad_Loaded;
     }
     // The texture is already there, so there is nothing to load or
     // unload on the PC.
@@ -2599,7 +2601,7 @@ void BinocucomComponent::UpdateView(float dt)
         for (hud::HudModelSlot& slot : modelSlots) {
             if (!slot.style || !slot.entity)
                 continue;
-            if (slot.entity->StopAnim(0, false))
+            if (slot.entity->IsAnimDone(0, false))
                 slot.entity->PlayClipByHash(1.0f, 0.25f, 0.0f, slot.style->field_18, 0, true);
         }
     };

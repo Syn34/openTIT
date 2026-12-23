@@ -3,6 +3,7 @@
 
 #include "agl/AglStandInPrograms.h"
 #include "agl/AglState.h"
+#include "agl/gpu/Device.h"
 #include "ape/core/ApeString.h"
 #include "ape/file/ApeFile.h"
 #include "platform/Platform.h"
@@ -226,6 +227,8 @@ void ShaderLoad(AglShader* shader, const char* name, const char* fragmentName, c
     ape::StrCopyBounded(shader->name, name, sizeof(shader->name));
     shader->vertexProgram = LoadVertexProgram(name);
     shader->fragmentProgram = LoadFragmentProgram(fragmentName ? fragmentName : name, extra);
+    if (shader->vertexProgram && !shader->vertexProgram->info.standIn)   // no material uses the missing ones
+        gpu::PrepareProgram(name, fragmentName ? fragmentName : name);
 }
 
 // @func 0x0053ABB8 AglShader::LinkPrograms

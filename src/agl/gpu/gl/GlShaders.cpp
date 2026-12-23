@@ -6,6 +6,8 @@
 #include "agl/gpu/gl/GlMaterials.h"
 #include "platform/Platform.h"
 
+#include <algorithm>
+#include <chrono>
 #include <initializer_list>
 #include <string_view>
 #include <vector>
@@ -522,43 +524,51 @@ GLuint CompileStage(GLenum stage, const std::string& defines, std::initializer_l
     parts.insert(parts.end(), bodies.begin(), bodies.end());
     gl.ShaderSource(shader, GLsizei(parts.size()), parts.data(), nullptr);
     gl.CompileShader(shader);
-    GLint ok = 0;
-    gl.GetShaderiv(shader, GL_COMPILE_STATUS, &ok);
-    if (!ok) {
-        char log[1024] = {};
-        gl.GetShaderInfoLog(shader, sizeof(log), nullptr, log);
-        plat::Log(plat::LogLevel::Error, "gpu(gl): shader does not compile:\n%s%s\n", defines.c_str(), log);
-    }
     return shader;
 }
 
-GlProgram LinkProgram(const std::string& defines, std::initializer_list<const char*> vertexBody,
-                      std::initializer_list<const char*> fragmentBody, const char* geometryBody = nullptr)
+// Hands a program to the driver. Nothing is asked about it here: that would wait until it is
+// done, which FinishProgram does.
+GlProgram StartProgram(const std::string& defines, std::initializer_list<const char*> vertexBody,
+                       std::initializer_list<const char*> fragmentBody, const char* geometryBody = nullptr)
 {
     const Functions& gl = g_gl;
     GlProgram program;
-    const GLuint vertex = CompileStage(GL_VERTEX_SHADER, defines, vertexBody);
-    const GLuint fragment = CompileStage(GL_FRAGMENT_SHADER, defines, fragmentBody);
     program.id = gl.CreateProgram();
-    if (geometryBody) {
-        const GLuint geometry = CompileStage(GL_GEOMETRY_SHADER, defines, { geometryBody });
-        gl.AttachShader(program.id, geometry);
-        gl.DeleteShader(geometry);
-    }
-    gl.AttachShader(program.id, vertex);
-    gl.AttachShader(program.id, fragment);
+    std::vector<GLuint> stages = { CompileStage(GL_VERTEX_SHADER, defines, vertexBody),
+                                   CompileStage(GL_FRAGMENT_SHADER, defines, fragmentBody) };
+    if (geometryBody)
+        stages.push_back(CompileStage(GL_GEOMETRY_SHADER, defines, { geometryBody }));
+    for (const GLuint stage : stages)
+        gl.AttachShader(program.id, stage);
     gl.LinkProgram(program.id);
-    gl.DeleteShader(vertex);
-    gl.DeleteShader(fragment);
+    for (const GLuint stage : stages)
+        gl.DeleteShader(stage);     // goes with the program
+    program.clipPlanes = defines.find("#define CLIP_PLANES") != std::string::npos;
+    return program;
+}
+
+// Looks a started program's uniforms up; one that failed is reported and gets the id 0.
+void FinishProgram(GlProgram& program, const std::string& defines)
+{
+    const Functions& gl = g_gl;
     GLint ok = 0;
     gl.GetProgramiv(program.id, GL_LINK_STATUS, &ok);
     if (!ok) {
         char log[1024] = {};
         gl.GetProgramInfoLog(program.id, sizeof(log), nullptr, log);
-        plat::Log(plat::LogLevel::Error, "gpu(gl): program does not link:\n%s\n", log);
+        plat::Log(plat::LogLevel::Error, "gpu(gl): program does not link:\n%s%s\n", defines.c_str(), log);
+        GLuint stages[3] = {};
+        GLsizei count = 0;
+        gl.GetAttachedShaders(program.id, 3, &count, stages);
+        for (GLsizei i = 0; i < count; ++i) {
+            gl.GetShaderInfoLog(stages[i], sizeof(log), nullptr, log);
+            if (log[0])
+                plat::Log(plat::LogLevel::Error, "gpu(gl): its shader:\n%s\n", log);
+        }
         gl.DeleteProgram(program.id);
         program.id = 0;
-        return program;
+        return;
     }
     program.clipScale = gl.GetUniformLocation(program.id, "uClipScale");
     program.clipOffset = gl.GetUniformLocation(program.id, "uClipOffset");
@@ -572,7 +582,6 @@ GlProgram LinkProgram(const std::string& defines, std::initializer_list<const ch
     program.alphaRef = gl.GetUniformLocation(program.id, "uAlphaRef");
     program.line = gl.GetUniformLocation(program.id, "uLine");
     program.depthBounds = gl.GetUniformLocation(program.id, "uDepthBounds");
-    program.clipPlanes = defines.find("#define CLIP_PLANES") != std::string::npos;
     gl.UseProgram(program.id);
     for (int unit = 0; unit < kUsedTextureUnits; ++unit) {
         const std::string name = "uTexture" + std::to_string(unit);
@@ -587,8 +596,16 @@ GlProgram LinkProgram(const std::string& defines, std::initializer_list<const ch
     const GLuint block = gl.GetUniformBlockIndex(program.id, "VertexConstants");
     if (block != GL_INVALID_INDEX)
         gl.UniformBlockBinding(program.id, block, kVertexConstantBinding);
+}
+
+GlProgram LinkProgram(std::initializer_list<const char*> vertexBody, std::initializer_list<const char*> fragmentBody)
+{
+    GlProgram program = StartProgram("", vertexBody, fragmentBody);
+    FinishProgram(program, "");
     return program;
 }
+
+constexpr GLenum kCompletionStatus = 0x91B1;    // GL_COMPLETION_STATUS_KHR
 
 // What a program name means: the #defines that build its replacement.
 struct Recipe {
@@ -720,20 +737,76 @@ Recipe ChooseRecipe(std::string_view vertex, std::string_view fragment)
 
 } // namespace
 
-const GlProgram* ShaderLibrary::Build(const std::string& defines)
+ShaderLibrary::Entry& ShaderLibrary::Start(const std::string& defines)
 {
-    auto it = m_programs.find(defines);
-    if (it == m_programs.end()) {
+    const auto [it, isNew] = m_programs.try_emplace(defines);
+    if (isNew) {
         const bool wideLines = defines.find("#define WIDE_LINES") != std::string::npos;
         const bool material = defines.find("#define MATERIAL") == 0;
-        const GlProgram program = material
-            ? LinkProgram(defines, { kVertexHeader, kMaterialLightSource, kMaterialVertexSource },
-                          { kFragmentHeader, kMaterialLightSource, kFragmentCommon, kMaterialFragmentSource })
-            : LinkProgram(defines, { wideLines ? kWideLineRename : "", kVertexHeader, kVertexSource },
-                          { kFragmentHeader, kFragmentCommon, kFragmentSource }, wideLines ? kWideLineSource : nullptr);
-        it = m_programs.emplace(defines, program).first;
+        it->second.program = material
+            ? StartProgram(defines, { kVertexHeader, kMaterialLightSource, kMaterialVertexSource },
+                           { kFragmentHeader, kMaterialLightSource, kFragmentCommon, kMaterialFragmentSource })
+            : StartProgram(defines, { wideLines ? kWideLineRename : "", kVertexHeader, kVertexSource },
+                           { kFragmentHeader, kFragmentCommon, kFragmentSource }, wideLines ? kWideLineSource : nullptr);
     }
-    return it->second.id ? &it->second : nullptr;
+    return it->second;
+}
+
+const GlProgram* ShaderLibrary::Build(const std::string& defines)
+{
+    Entry& entry = Start(defines);
+    if (!entry.ready) {
+        FinishProgram(entry.program, defines);
+        entry.ready = true;
+    }
+    return entry.program.id ? &entry.program : nullptr;
+}
+
+void ShaderLibrary::Want(const char* vertexName, const char* fragmentName)
+{
+    Recipe recipe = ChooseRecipe(vertexName, fragmentName);
+    if (recipe.support != Support::Unsupported && m_asked.insert(recipe.defines).second)
+        m_wanted.push_back(std::move(recipe.defines));
+}
+
+void ShaderLibrary::WantEffects()
+{
+    for (const NamedRecipe& named : kRecipes)
+        Want(named.name, named.name);
+}
+
+void ShaderLibrary::Advance()
+{
+    if (m_wanted.empty() && m_building.empty())
+        return;
+    using Clock = std::chrono::steady_clock;
+    constexpr auto kLongest = std::chrono::milliseconds(3);
+    const Clock::time_point start = Clock::now();
+    if (!g_gl.parallelCompile) {
+        // One at least; the driver may take longer than the time left for it.
+        do {
+            Build(m_wanted.front());
+            m_wanted.pop_front();
+        } while (!m_wanted.empty() && Clock::now() - start < kLongest);
+        return;
+    }
+    // The driver has threads for this: all are handed over, and taken as they are done.
+    while (!m_wanted.empty() && Clock::now() - start < kLongest) {
+        m_building.push_back({ &Start(m_wanted.front()), m_wanted.front() });
+        m_wanted.pop_front();
+    }
+    const auto finished = [&](const Building& b) {
+        if (b.entry->ready)
+            return true;
+        if (Clock::now() - start >= kLongest)
+            return false;
+        GLint done = 0;
+        g_gl.GetProgramiv(b.entry->program.id, kCompletionStatus, &done);
+        if (done)
+            Build(b.defines);
+        return done != 0;
+    };
+    m_building.erase(std::remove_if(m_building.begin(), m_building.end(), finished), m_building.end());
 }
 
 const GlProgram* ShaderLibrary::Find(const ProgramInfo* vertex, const ProgramInfo* fragment)
@@ -757,14 +830,14 @@ const GlProgram* ShaderLibrary::Find(const ProgramInfo* vertex, const ProgramInf
 const GlProgram* ShaderLibrary::GetPresentProgram()
 {
     if (m_present.id == 0)
-        m_present = LinkProgram("", { kPresentVertexSource }, { kPresentFragmentSource });
+        m_present = LinkProgram({ kPresentVertexSource }, { kPresentFragmentSource });
     return m_present.id ? &m_present : nullptr;
 }
 
 const GlProgram* ShaderLibrary::GetSmoothProgram()
 {
     if (m_smooth.id == 0)
-        m_smooth = LinkProgram("", { kPresentVertexSource }, { kSmoothFragmentSource });
+        m_smooth = LinkProgram({ kPresentVertexSource }, { kSmoothFragmentSource });
     return m_smooth.id ? &m_smooth : nullptr;
 }
 
@@ -773,8 +846,11 @@ void ShaderLibrary::Destroy()
     if (m_smooth.id)
         g_gl.DeleteProgram(m_smooth.id);
     m_smooth = GlProgram{};
-    for (auto& [defines, program] : m_programs)
-        g_gl.DeleteProgram(program.id);
+    for (auto& [defines, entry] : m_programs)
+        g_gl.DeleteProgram(entry.program.id);
+    m_wanted.clear();
+    m_building.clear();
+    m_asked.clear();
     if (m_present.id)
         g_gl.DeleteProgram(m_present.id);
     m_programs.clear();

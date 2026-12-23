@@ -501,7 +501,7 @@ bool VehicleEntity::PostUpdate(float dt)
     if (!ScriptedEntity::PostUpdate(dt))
         return false;
     if (entity::EntityGetState(this, 0) == kState_Destroyed &&
-        entity::EntityGetState(this, 1) == kDestroy_Animating && StopAnim(0, false)) {
+        entity::EntityGetState(this, 1) == kDestroy_Animating && IsAnimDone(0, false)) {
         // The destruction animation is over: the wreck has no health left.
         health = std::clamp(0.0f, 0.0f, std::max(maxHealth, 0.0f));
         entity::EntitySetState(this, 1, kDestroy_Done);

@@ -19,9 +19,11 @@
 #include "agl/gpu/gl/GlFunctions.h"
 
 #include <cstdint>
+#include <deque>
 #include <map>
 #include <set>
 #include <string>
+#include <vector>
 
 namespace agl::gpu::gl {
 
@@ -52,9 +54,15 @@ constexpr int kCubeBindingUnit = 8;     // GL unit of the one cube texture of a 
 
 class ShaderLibrary {
 public:
-    // The GLSL program for a pair, compiled on first use; null when the pair
-    // is not supported.
+    // The GLSL program for a pair, compiled on first use unless it is ready
+    // already; null when the pair is not supported.
     const GlProgram* Find(const ProgramInfo* vertex, const ProgramInfo* fragment);
+    // A pair that will be drawn with: its program is made ahead of time by Advance.
+    void Want(const char* vertexName, const char* fragmentName);
+    // The same for every effect that has a replacement of its own.
+    void WantEffects();
+    // Goes on with the wanted programs, a few milliseconds at most. Once a frame or so.
+    void Advance();
     // The program that shows the finished frame in the window.
     const GlProgram* GetPresentProgram();
     // The antialiasing pass over the finished frame.
@@ -62,9 +70,23 @@ public:
     void Destroy();
 
 private:
+    struct Entry {
+        GlProgram program;
+        bool ready = false;     // checked, and the uniforms looked up
+    };
+
+    struct Building {
+        Entry* entry;
+        std::string defines;
+    };
+
+    Entry& Start(const std::string& defines);
     const GlProgram* Build(const std::string& defines);
 
-    std::map<std::string, GlProgram> m_programs;                       // by #define block
+    std::map<std::string, Entry> m_programs;                           // by #define block
+    std::deque<std::string> m_wanted;                                  // not started yet
+    std::vector<Building> m_building;                                  // started, the driver works on them
+    std::set<std::string> m_asked;                                     // all that were ever wanted
     std::map<std::pair<const ProgramInfo*, const ProgramInfo*>, const GlProgram*> m_pairs;
     std::set<std::string> m_reported;
     GlProgram m_present;

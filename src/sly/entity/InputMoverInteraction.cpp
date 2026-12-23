@@ -344,19 +344,19 @@ void ActorB17990::UpdateCrank(float dt)
 
     // A full turn's animation has to end first.
     if (scriptState == kCrank_FullTurn) {
-        if (user->StopAnim(0, true))
+        if (user->IsAnimDone(0, true))
             EnterScriptState(kCrank_AfterTurn);
         return;
     }
     bool canTurn = true;
     if (scriptState == kCrank_Grab) {
-        if (user->StopAnim(0, true))
+        if (user->IsAnimDone(0, true))
             EnterScriptState(kCrank_Turning);
         else
             canTurn = false;
     }
     if (scriptState == kCrank_Release) {
-        if (user->StopAnim(0, true))
+        if (user->IsAnimDone(0, true))
             EnterScriptState(kCrank_Released);
         else
             canTurn = false;
@@ -626,7 +626,7 @@ bool ActorB17990::Update(float dt)
     const auto* moverDef = static_cast<const ActorB17990Def*>(def);
     Entity* user = InteractionUser(EntityInteraction(this));
     // The user has to finish its animation (true when there is none to wait for).
-    const auto userAnimDone = [user]() { return !user || user->StopAnim(0, true); };
+    const auto userAnimDone = [user]() { return !user || user->IsAnimDone(0, true); };
     // The user gets its component 0x0D back and leaves.
     const auto letGo = [this, user](bool held) {
         if (user)

@@ -983,7 +983,7 @@ void CombatComponent::Update(float dt)
                 phaseEnd = 0.0f;
                 PlayScript(nullptr, true);
             }
-            if (Phase() == 1 && character && character->StopAnim(attack()->layer, false) &&
+            if (Phase() == 1 && character && character->IsAnimDone(attack()->layer, false) &&
                 !(field_28 & kWord_StartLoop)) {
                 // The start animation is over: the charge loop plays.
                 a = attack();

@@ -1661,15 +1661,14 @@ void Character::SetTransformAll(const ape::Matrix34& m)
 }
 
 // @func 0x0012852C Character::ApplyRootMotion
-void Character::ApplyRootMotion()
+// Called for every AI character each frame, moving or not: without the flag
+// the character's own transform must stay as the AI left it.
+void Character::ApplyRootMotion(float dt)
 {
     if (animController) {
-        ape::Matrix34 delta;
-        EntityRootMotionDelta(this, delta, false);
+        const ape::Matrix34 delta = EntityRootMotionDelta(this, dt);
         const bool moved = !ape::Matrix34Equal(0.0f, delta, kIdentity);
         if (moved && (flags & kEnt_RootMotion)) {
-            // NOTE: the console multiplies in place with an AltiVec helper;
-            // the delta is taken as local to the current transform.
             ape::Matrix34 world;
             ape::world::Matrix34Mul(world, delta, transform);
             EntitySetWorldTransform(this, world);
@@ -1677,7 +1676,7 @@ void Character::ApplyRootMotion()
         }
     }
     // The root animation ended: stop following it.
-    if (StopAnim(0, false) && !IsAnimFinished(0))
+    if (IsAnimDone(0, false) && !IsAnimLooping(0))
         flags &= ~kEnt_RootMotion;
 }
 

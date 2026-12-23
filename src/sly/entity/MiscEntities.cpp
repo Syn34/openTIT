@@ -526,7 +526,7 @@ bool EntityB15028::PostUpdate(float dt)
         Piece& piece = pieces[i];
         if (!(piece.flags & kPiece_Marked) || !piece.entity || !top)
             continue;
-        if (!top->StopAnim(0, false))
+        if (!top->IsAnimDone(0, false))
             continue;
         piece.flags &= ~kPiece_Marked;
         EnterPieceState(piece, kPiece_Regrow, piece.values[2]);

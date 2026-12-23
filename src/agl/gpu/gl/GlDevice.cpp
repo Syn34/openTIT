@@ -173,6 +173,7 @@ public:
     const char* GetName() const override { return "OpenGL 3.3"; }
     void Execute(const CommandList& list) override;
     void WaitIdle() override;
+    void PrepareProgram(const char* vertex, const char* fragment) override;
 
     bool SetDisplayBuffer(uint8_t id, const DisplayBuffer& buffer) override;
     void SetFlipMode(FlipMode mode) override { m_flipMode = mode; }
@@ -379,6 +380,7 @@ bool GlDevice::Create()
             m_screenshotPath.erase(comma);
         }
     }
+    m_shaders.WantEffects();
     return gl.GetError() == GL_NO_ERROR;
 }
 
@@ -428,6 +430,7 @@ void GlDevice::Execute(const CommandList& list)
     }
     ++m_stats.listsExecuted;
     ResolveReports(false);
+    m_shaders.Advance();
     Run(list, 0);
     if (const GLenum error = g_gl.GetError(); error != GL_NO_ERROR)
         Warn(error == GL_INVALID_ENUM        ? "OpenGL reported an error: invalid enum"
@@ -436,6 +439,12 @@ void GlDevice::Execute(const CommandList& list)
              : error == GL_OUT_OF_MEMORY     ? "OpenGL reported an error: out of memory"
                                              : "OpenGL reported an error");
     plat::ReleaseGlContext();
+}
+
+void GlDevice::PrepareProgram(const char* vertex, const char* fragment)
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_shaders.Want(vertex, fragment);
 }
 
 void GlDevice::WaitIdle()

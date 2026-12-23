@@ -170,7 +170,7 @@ void PlayerBlockDisguiseEnded(uint32_t player);
 float EntityStateTime(Entity* entity, uint32_t layer);
 void EntitySetStateTime(Entity* entity, uint32_t layer, float time);
 // Entity virtual slot 52 (+0xD0): motion of the root animation this frame.
-void EntityRootMotionDelta(Entity* entity, ape::Matrix34& out, bool consume);
+ape::Matrix34 EntityRootMotionDelta(Entity* entity, float dt);   // slot 52
 // Entity virtual slot 21 (+0x54): takes a new world transform.
 void EntitySetWorldTransform(Entity* entity, const ape::Matrix34& transform);
 // Entity virtual slot 7 (+0x1C): state of a layer.

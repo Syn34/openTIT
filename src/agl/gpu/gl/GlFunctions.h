@@ -60,8 +60,8 @@ namespace agl::gpu::gl {
     X(GetProgramInfoLog, PFNGLGETPROGRAMINFOLOGPROC)                    \
     X(GetProgramiv, PFNGLGETPROGRAMIVPROC)                              \
     X(GetQueryObjectuiv, PFNGLGETQUERYOBJECTUIVPROC)                    \
+    X(GetAttachedShaders, PFNGLGETATTACHEDSHADERSPROC)                  \
     X(GetShaderInfoLog, PFNGLGETSHADERINFOLOGPROC)                      \
-    X(GetShaderiv, PFNGLGETSHADERIVPROC)                                \
     X(GetStringi, PFNGLGETSTRINGIPROC)                                  \
     X(GetUniformBlockIndex, PFNGLGETUNIFORMBLOCKINDEXPROC)              \
     X(GetUniformLocation, PFNGLGETUNIFORMLOCATIONPROC)                  \
@@ -93,6 +93,7 @@ struct Functions {
     bool mirrorClampToEdge = false;  // wrap mode
     float maxAnisotropy = 1.0f;
     PFNGLDEBUGMESSAGECALLBACKPROC DebugMessageCallback = nullptr;   // GL_KHR_debug
+    bool parallelCompile = false;    // GL_KHR_parallel_shader_compile: the driver compiles on its own threads
 };
 
 // The functions of the current context (valid after LoadFunctions).

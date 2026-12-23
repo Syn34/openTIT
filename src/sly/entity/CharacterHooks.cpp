@@ -264,7 +264,6 @@ void* AnimMapFindClip(EntityComponent* animMap, uint32_t name)
 {
     return static_cast<components::AnimMapComponent*>(animMap)->FindClip(name);
 }
-void EntityRootMotionDelta(Entity* entity, ape::Matrix34& out, bool consume) { entity->RootMotionDelta(out, consume, 0, 0.0f); }
 void EntitySetWorldTransform(Entity* entity, const ape::Matrix34& transform) { entity->SetTransform(transform); }
 ape::ApeAnimScriptInstance* EntityStartScript(Entity* entity, ape::ApeAnimScript* script, bool flag, bool attach)
 {

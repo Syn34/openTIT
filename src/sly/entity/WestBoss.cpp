@@ -597,7 +597,7 @@ bool WestBossEntity::AnimDone(bool countLoops)
 {
     if (animComponent)
         return static_cast<components::AnimComponent*>(animComponent)->IsDone(0, countLoops);
-    return StopAnim(0, countLoops);
+    return IsAnimDone(0, countLoops);
 }
 
 void WestBossEntity::Script(uint32_t state)

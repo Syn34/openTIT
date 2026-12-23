@@ -105,10 +105,11 @@ void AnimSetElapsed(void* playing, float time);     // 0x00354150
 void AnimSetWeight(void* playing, float weight);    // 0x003541E0
 // NOTE: 0x00353CC0 takes one flag; read as "paused".
 void AnimSetPaused(void* playing, bool paused);
-// True when the playing animation has its "finished" bit (+0x0C bit 27) set.
-bool AnimIsFinished(void* playing);
-// Stops a playing animation (0x00353EB0); returns the console's result.
-bool AnimStop(void* playing, bool blend);
+// True when the playing animation loops (layer flags +0x0C, bit 27).
+bool AnimIsLooping(void* playing);
+// True when the animation has reached its end (0x00353EB0); with `countLoops`
+// a looping one counts as done after each round.
+bool AnimIsDone(void* playing, bool countLoops);
 
 // -- world objects -----------------------------------------------------------
 // Visibility of a world object (virtual slot 10 of ApeObj, +0x28).

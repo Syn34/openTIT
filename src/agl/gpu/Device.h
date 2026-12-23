@@ -53,6 +53,9 @@ public:
     virtual void Execute(const CommandList& list) = 0;
     // Blocks until all executed work has completed.
     virtual void WaitIdle() = 0;
+    // PC: names a pair of programs that will be drawn with later. A device that builds its own
+    // shader for a pair does it ahead of time then, not in the middle of the game.
+    virtual void PrepareProgram(const char* /*vertex*/, const char* /*fragment*/) {}
 
     // Display.
     virtual bool SetDisplayBuffer(uint8_t id, const DisplayBuffer& buffer) = 0;
@@ -86,6 +89,9 @@ Device* GetDevice();
 // budget of the frame lists (0 = unlimited).
 bool InitDevice(size_t commandBudget);
 void ShutdownDevice();
+
+// Device::PrepareProgram of the current device.
+void PrepareProgram(const char* vertex, const char* fragment);
 
 // Submits the commands recorded so far and empties the list.
 void Flush(CommandList& list);

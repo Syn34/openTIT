@@ -351,7 +351,7 @@ bool GameCamera::PostUpdate(float dt)
         additiveTransform = additiveObject->GetWorld();
         ape::Matrix34NormalizeAxes(additiveTransform);
         void* playing = AnimFindPlaying(cameraAnim, 0);
-        if (playing && !AnimIsFinished(playing) && camera::AnimReachedEnd(playing))
+        if (playing && !AnimIsLooping(playing) && camera::AnimReachedEnd(playing))
             additivePlaying = false;
     }
     return true;
