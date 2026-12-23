@@ -980,8 +980,9 @@ public:
     // Objects whose bounds overlap the box (phantoms only with `includePhantoms`).
     void QueryAabb(const ape::Aabb& box, bool includePhantoms, std::vector<WorldObject*>& out) const;
     // Moves `body`'s shape from `from` towards `to` against the other bodies;
-    // returns the reached fraction (1 when the way is free).
-    float LinearCast(const Body& body, const ape::Matrix34& from, const ape::Vec3& to) const;
+    // returns the reached fraction (1 when the way is free). Dynamic bodies
+    // lighter than `minMass` are not in the way.
+    float LinearCast(const Body& body, const ape::Matrix34& from, const ape::Vec3& to, float minMass = 0.0f) const;
     // Moves `shape` (placed with its owner's frame `from`) to the position
     // `to` and reports every body it touches on the way whose filter word is
     // accepted against `filterInfo` (0 accepts everything), one contact per

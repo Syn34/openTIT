@@ -126,11 +126,13 @@ void Op::Reset()
 // State
 // ---------------------------------------------------------------------------
 
-// Number of I/O slots: ops served at the same time. The last slot is kept
-// for reads the disk cache can serve, so cache hits are not stuck behind a
-// slow media read.
-constexpr int kIoSlotCount = 2;
-constexpr int kCacheSlot = kIoSlotCount - 1;
+// Number of I/O slots: ops served at the same time. One slot is kept for
+// reads the disk cache can serve, so cache hits are not stuck behind a slow
+// media read. The PC adds one for the sound streams: a level load queues
+// urgent reads without a pause, and the music would run dry behind them.
+constexpr int kIoSlotCount = 3;
+constexpr int kCacheSlot = 1;
+constexpr int kStreamSlot = 2;
 // How far down the queue the cache slot looks for a cached read.
 constexpr int kCacheLookahead = 16;
 
@@ -387,7 +389,8 @@ void Scheduler::StartOp(Op* op, IoSlot& slot)
 // Each idle slot takes the first queued op it may serve: not one whose
 // cancel is pending, and not a close while ops on its handle are still in
 // flight. The cache slot only takes reads the disk cache can serve, looking
-// a few ops down the queue for one.
+// a few ops down the queue for one; the stream slot only reads of sound
+// streams.
 bool Scheduler::DispatchOps()
 {
     std::vector<Op*>& queue = m_state->queue;
@@ -410,6 +413,9 @@ bool Scheduler::DispatchOps()
                 if (op->m_cancelRequested)
                     continue;
                 if (op->m_kind == OpKind::Close && op->m_handle && op->m_handle->m_inFlight != 0)
+                    continue;
+                if (slot.index == kStreamSlot &&
+                    (!IsReadOp(op->m_kind) || !(op->m_attr.opFlags & kOpFlag_SoundStream)))
                     continue;
                 pick = i;
                 break;
@@ -1231,22 +1237,20 @@ void Scheduler::Run()
 {
     for (;;) {
         std::vector<Op*> cancelled;
-        bool idleWithWork = false;
         {
             std::unique_lock<std::mutex> guard(m_state->lock);
             m_state->wake.wait(guard, [this] { return HasWork(); });
             if (m_state->quit)
                 break;
             RescheduleQueue(cancelled);
-            // Nothing could start (e.g. only cached-read slot idle, or a
-            // close waiting for its handle): sleep until a slot finishes.
-            idleWithWork = !DispatchOps();
+            // Nothing could start (e.g. only the cached-read slot idle, or a
+            // close waiting for its handle): sleep until a slot is free again
+            // or an op arrives. The lock is kept from the look at the slots to
+            // the wait, so that neither can slip through in between.
+            if (!DispatchOps() && cancelled.empty())
+                m_state->wake.wait_for(guard, std::chrono::milliseconds(5));
         }
         CancelOpList(cancelled);
-        if (idleWithWork) {
-            std::unique_lock<std::mutex> guard(m_state->lock);
-            m_state->finished.wait_for(guard, std::chrono::milliseconds(5));
-        }
     }
     for (IoSlot& slot : m_state->slots)
         slot.start.notify_all();

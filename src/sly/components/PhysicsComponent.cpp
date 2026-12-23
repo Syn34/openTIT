@@ -198,7 +198,8 @@ void PhysicsComponent::CreateBodies()
 
     physics::CharacterSettings& settings = character.Settings();
     settings.maxSlopeCos = std::cos(input.groundSlopeMax * 0.017453292f);
-    settings.supportDistance = std::max(input.airRayRange, 0.1f);
+    // What touches the character; the longer look down is ProbeGround's.
+    settings.supportDistance = info.supportDistance;
 }
 
 // PC: the character model takes the place of Havok's character solver.

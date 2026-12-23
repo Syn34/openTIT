@@ -1197,10 +1197,13 @@ void Entity::SetActive(bool active)
 }
 
 // @func 0x000DA138 Entity::SetRenderId
+// The id is also the collision group of the entity's body, which is how an
+// entity never collides with what it carries. (The console clears filter
+// bits 5-15 as well.)
 void Entity::SetRenderId(uint32_t id)
 {
-    // NOTE: the console also writes the id into bits 16-31 of the render
-    // object's word +0x2C and re-sorts it in its render list (0x00930B70).
+    if (void* body = GetRigidBody())
+        RigidBodySetFilterGroup(body, id);
     renderId = id;
     ForEachChild(this, [id](EntityChildLink& link) {
         if (link.child)
@@ -1209,11 +1212,10 @@ void Entity::SetRenderId(uint32_t id)
 }
 
 // @func 0x000DA0DC Entity::GetRenderId
-// NOTE: the console reads the id back from the render object (+0x2C bits
-// 16-31) when there is one; SetRenderId keeps both in step.
 uint32_t Entity::GetRenderId()
 {
-    return renderId;
+    void* body = GetRigidBody();
+    return body ? RigidBodyFilterInfo(body) >> 16 : renderId;
 }
 
 // @func 0x000DA550 Entity::SetHighlight

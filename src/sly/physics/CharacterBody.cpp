@@ -22,6 +22,8 @@ ape::Vec3 RemoveAlong(const ape::Vec3& v, const ape::Vec3& n) { return Sub(v, Mu
 constexpr int kMaxSlides = 4;
 constexpr int kMaxDepenetrationPasses = 4;
 constexpr int kPushIterations = 8;
+// Bodies lighter than this share of the character's mass give way to it.
+constexpr float kPushedMassShare = 0.1f;
 // How fast a body gets out of what it is stuck in (m/s). NOTE: stands in for the solver's
 // own recovery, which is as gradual on the console.
 constexpr float kRecoverySpeed = 5.0f;
@@ -49,6 +51,23 @@ float CharacterBody::FootOffset() const
     return Dot(Sub(centre, frame.translation), up) - extent;
 }
 
+float CharacterBody::FreeWay(const ape::Matrix34& frame, const ape::Vec3& to) const
+{
+    return m_body->GetWorld()->LinearCast(*m_body, frame, to, kPushedMassShare * m_body->Mass());
+}
+
+void CharacterBody::Contacts(std::vector<BodyContact>& out) const
+{
+    m_body->GetWorld()->ContactsOf(*m_body, out);
+    const float lightest = kPushedMassShare * m_body->Mass();
+    out.erase(std::remove_if(out.begin(), out.end(),
+                             [lightest](const BodyContact& contact) {
+                                 return contact.other && contact.other->IsDynamic()
+                                        && contact.other->Mass() < lightest;
+                             }),
+              out.end());
+}
+
 bool CharacterBody::BlockingNormal(const ape::Matrix34& frame, const ape::Vec3& push, ape::Vec3& normal) const
 {
     World* world = m_body->GetWorld();
@@ -61,7 +80,7 @@ bool CharacterBody::BlockingNormal(const ape::Matrix34& frame, const ape::Vec3& 
     probe.translation = Add(frame.translation, push);
     m_body->SetTransform(probe);
     std::vector<BodyContact> contacts;
-    world->ContactsOf(*m_body, contacts);
+    Contacts(contacts);
     m_body->SetTransform(saved);
 
     float best = 1.0f;
@@ -92,7 +111,7 @@ CharacterSupport CharacterBody::CheckSupport() const
     const ape::Matrix34& frame = m_body->Transform();
     const float range = m_settings.supportDistance + m_settings.skinWidth;
     const ape::Vec3 down = Mul(up, -range);
-    const float fraction = world->LinearCast(*m_body, frame, Add(frame.translation, down));
+    const float fraction = FreeWay(frame, Add(frame.translation, down));
     if (fraction >= 1.0f)
         return support;
 
@@ -131,7 +150,8 @@ bool CharacterBody::Depenetrate(float maxDistance)
     std::vector<BodyContact> contacts;
     for (int pass = 0; pass < kMaxDepenetrationPasses; ++pass) {
         contacts.clear();
-        if (world->ContactsOf(*m_body, contacts) == 0)
+        Contacts(contacts);
+        if (contacts.empty())
             break;
         // The push that leaves all of them (plus the skin). Contacts that push against each
         // other meet half way, so a body in a heap is not thrown out of one side of it.
@@ -168,28 +188,27 @@ bool CharacterBody::Depenetrate(float maxDistance)
 
 bool CharacterBody::TryStep(const ape::Vec3& delta)
 {
-    World* world = m_body->GetWorld();
     const ape::Vec3& up = m_settings.up;
     const ape::Matrix34 start = m_body->Transform();
 
     // Up by the step height (as far as the ceiling allows).
     ape::Matrix34 frame = start;
     const ape::Vec3 rise = Mul(up, m_settings.stepHeight);
-    float f = world->LinearCast(*m_body, frame, Add(frame.translation, rise));
+    float f = FreeWay(frame, Add(frame.translation, rise));
     frame.translation = Add(frame.translation, Mul(rise, f));
     if (f * m_settings.stepHeight < m_settings.skinWidth)
         return false;
 
     // Along the horizontal part of the motion; it must clear the ledge.
     const ape::Vec3 across = RemoveAlong(delta, up);
-    f = world->LinearCast(*m_body, frame, Add(frame.translation, across));
+    f = FreeWay(frame, Add(frame.translation, across));
     if (f < 1.0f)
         return false;
     frame.translation = Add(frame.translation, across);
 
     // Back down onto the ledge, which must be walkable.
     const ape::Vec3 drop = Mul(up, -(m_settings.stepHeight + m_settings.skinWidth));
-    f = world->LinearCast(*m_body, frame, Add(frame.translation, drop));
+    f = FreeWay(frame, Add(frame.translation, drop));
     if (f >= 1.0f)
         return false;
     frame.translation = Add(frame.translation, Mul(drop, f));
@@ -204,7 +223,6 @@ bool CharacterBody::TryStep(const ape::Vec3& delta)
 
 ape::Vec3 CharacterBody::SlideMove(const ape::Vec3& delta, CharacterMoveResult& result)
 {
-    World* world = m_body->GetWorld();
     const ape::Vec3& up = m_settings.up;
     ape::Vec3 remaining = delta;
     ape::Vec3 firstNormal{ 0.0f, 0.0f, 0.0f, 0.0f };
@@ -215,7 +233,7 @@ ape::Vec3 CharacterBody::SlideMove(const ape::Vec3& delta, CharacterMoveResult& 
             break;
         ape::Matrix34 frame = m_body->Transform();
         const ape::Vec3 target = Add(frame.translation, remaining);
-        const float f = world->LinearCast(*m_body, frame, target);
+        const float f = FreeWay(frame, target);
         if (f >= 1.0f) {
             frame.translation = target;
             m_body->SetTransform(frame);
@@ -294,7 +312,7 @@ CharacterMoveResult CharacterBody::Move(const ape::Vec3& velocity, float dt)
         World* world = m_body->GetWorld();
         ape::Matrix34 frame = m_body->Transform();
         const ape::Vec3 drop = Mul(up, -(m_settings.stepHeight + m_settings.skinWidth));
-        const float f = world->LinearCast(*m_body, frame, Add(frame.translation, drop));
+        const float f = FreeWay(frame, Add(frame.translation, drop));
         if (f < 1.0f) {
             ape::Matrix34 landed = frame;
             landed.translation = Add(frame.translation, Mul(drop, f));

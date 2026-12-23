@@ -77,6 +77,11 @@ public:
     bool Depenetrate(float maxDistance);
 
 private:
+    // How far the body gets from `frame` to `to`, and what it touches, not
+    // counting loose bodies much lighter than the character: those are
+    // pushed out of its way and never stop or move it.
+    float FreeWay(const ape::Matrix34& frame, const ape::Vec3& to) const;
+    void Contacts(std::vector<BodyContact>& out) const;
     // Moves by `delta` with sliding; returns the motion left unmade.
     ape::Vec3 SlideMove(const ape::Vec3& delta, CharacterMoveResult& result);
     // Tries to climb a ledge in front: up, along `delta`, then down.

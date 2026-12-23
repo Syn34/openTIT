@@ -832,9 +832,9 @@ void Character::SetActive(bool active)
     if (active) {
         DropCarried(true);
         if (EntityComponent* holder = EntityComponent03(this))
-            holder->OnOwnerSpawned(this);
+            holder->ResetState();
         if (EntityComponent* comp25 = EntityComponent25(this))
-            comp25->OnOwnerSpawned(this);
+            comp25->ResetState();
         if (EntityComponent* comp24 = GetComponent(kComp_24))
             Component24Reset(comp24);
         ResetFade();

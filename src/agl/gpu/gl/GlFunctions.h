@@ -10,6 +10,7 @@ namespace agl::gpu::gl {
     X(BindTexture) X(BlendFunc) X(Clear) X(ClearColor) X(ClearDepth) X(ClearStencil) X(ColorMask)     \
     X(CullFace) X(DeleteTextures) X(DepthFunc) X(DepthMask) X(DepthRange) X(Disable) X(DrawArrays)    \
     X(Enable) X(Finish) X(FrontFace) X(GenTextures) X(GetError) X(GetFloatv) X(GetIntegerv)           \
+    X(GetTexImage) X(GetTexLevelParameteriv)                                                          \
     X(GetString) X(LineWidth) X(PixelStorei) X(PolygonOffset) X(ReadBuffer) X(ReadPixels) X(Scissor)  \
     X(StencilFunc) X(StencilMask) X(StencilOp) X(TexImage2D) X(TexParameteri) X(TexSubImage2D)        \
     X(Viewport)

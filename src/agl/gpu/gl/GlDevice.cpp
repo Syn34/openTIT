@@ -304,10 +304,12 @@ private:
     // written to the file: programs, state, textures, constants, and a small picture of the
     // target after each draw (file.N.ppm).
     void TraceDraw(const char* kind, const GlProgram* program, PrimitiveType primitive, uint32_t count);
+    void TraceTexture(const TextureDesc& desc);
     void TraceFlip();
     std::string m_tracePath;
     std::FILE* m_traceFile = nullptr;
     int m_traceDraw = 0;
+    std::set<const void*> m_tracedTextures;
 
     std::string m_screenshotPath;
     uint32_t m_screenshotFlip = 120;
@@ -1018,6 +1020,9 @@ void GlDevice::TraceDraw(const char* kind, const GlProgram* program, PrimitiveTy
             std::fprintf(f, "   unit %d %p %ux%u format %X mips %u gamma %X\n", i, m_units[i].desc.memory.data,
                          m_units[i].desc.width, m_units[i].desc.height, unsigned(m_units[i].desc.format),
                          m_units[i].desc.mipmaps, unsigned(m_units[i].address.gamma));
+    for (int i = 0; program && i < kUsedTextureUnits; ++i)
+        if (m_units[i].control.enable && (program->usedUnits & (1u << i)))
+            TraceTexture(m_units[i].desc);
     for (int i = 0; i < kMaxVertexAttributes; ++i)
         if (m_streams[size_t(i)].size)
             std::fprintf(f, "   attribute %d size %u type %d stride %u\n", i, m_streams[size_t(i)].size,
@@ -1037,18 +1042,63 @@ void GlDevice::TraceDraw(const char* kind, const GlProgram* program, PrimitiveTy
             std::fprintf(f, "   fc[%d] %g %g %g %g\n", slot, v[0], v[1], v[2], v[3]);
         }
     }
-    if (!program || m_targetFramebuffer == 0 || m_surface.color[0].IsNull())
+    if (!program || m_targetFramebuffer == 0)
         return;
     const int width = m_surface.width, height = m_surface.height, step = std::max(1, width / 320);
     std::vector<uint8_t> pixels(size_t(width) * size_t(height) * 4);
     g_gl.PixelStorei(GL_PACK_ALIGNMENT, 4);
-    g_gl.ReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+    if (!m_surface.color[0].IsNull()) {
+        g_gl.ReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+    } else {
+        // Depth only (a shadow map): the depth as grey.
+        std::vector<float> depth(size_t(width) * size_t(height));
+        g_gl.ReadPixels(0, 0, width, height, GL_DEPTH_COMPONENT, GL_FLOAT, depth.data());
+        for (size_t i = 0; i < depth.size(); ++i)
+            pixels[i * 4] = pixels[i * 4 + 1] = pixels[i * 4 + 2] = uint8_t(depth[i] * 255.0f);
+    }
     const std::string name = m_tracePath + "." + std::to_string(number) + ".ppm";
     if (std::FILE* image = std::fopen(name.c_str(), "wb")) {
         std::fprintf(image, "P6 %d %d 255\n", width / step, height / step);
         for (int y = 0; y + step <= height / step * step; y += step)
             for (int x = 0; x + step <= width / step * step; x += step)
                 std::fwrite(&pixels[(size_t(y) * size_t(width) + size_t(x)) * 4], 1, 3, image);
+        std::fclose(image);
+    }
+}
+
+// Each texture a traced draw reads, once: colour left, alpha right (file.tex_ADDRESS.ppm).
+void GlDevice::TraceTexture(const TextureDesc& desc)
+{
+    if (!m_tracedTextures.insert(desc.memory.data).second)
+        return;
+    GLenum target = 0;
+    ImagePosition window;
+    const GLuint texture = m_textures.Resolve(desc, target, window);
+    if (texture == 0 || target != GL_TEXTURE_2D || window.image)
+        return;
+    GLint width = 0, height = 0;
+    g_gl.ActiveTexture(GL_TEXTURE0);
+    g_gl.BindTexture(GL_TEXTURE_2D, texture);
+    g_gl.GetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &width);
+    g_gl.GetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &height);
+    if (width <= 0 || height <= 0)
+        return;
+    std::vector<uint8_t> pixels(size_t(width) * size_t(height) * 4);
+    g_gl.PixelStorei(GL_PACK_ALIGNMENT, 4);
+    g_gl.GetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+    char suffix[40];
+    std::snprintf(suffix, sizeof(suffix), ".tex_%p.ppm", desc.memory.data);
+    if (std::FILE* image = std::fopen((m_tracePath + suffix).c_str(), "wb")) {
+        std::fprintf(image, "P6 %d %d 255\n", width * 2, height);
+        for (int y = 0; y < height; ++y) {
+            const uint8_t* row = &pixels[size_t(y) * size_t(width) * 4];
+            for (int x = 0; x < width; ++x)
+                std::fwrite(row + size_t(x) * 4, 1, 3, image);
+            for (int x = 0; x < width; ++x) {
+                const uint8_t grey[3] = { row[size_t(x) * 4 + 3], row[size_t(x) * 4 + 3], row[size_t(x) * 4 + 3] };
+                std::fwrite(grey, 1, 3, image);
+            }
+        }
         std::fclose(image);
     }
 }
@@ -1062,6 +1112,7 @@ void GlDevice::TraceFlip()
     if (!m_tracePath.empty() && std::remove((m_tracePath + ".go").c_str()) == 0) {
         m_traceFile = std::fopen(m_tracePath.c_str(), "w");
         m_traceDraw = 0;
+        m_tracedTextures.clear();
     }
 }
 

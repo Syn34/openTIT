@@ -76,6 +76,17 @@ physics::Body* CloneNamed(const physics::Body& source, const char* name)
     return body;
 }
 
+// The level's own copy of a body that a definition asks for by name: it only
+// serves to make the entities' bodies from, so it leaves the world (they all
+// lie in a heap around the world's origin).
+physics::Body* TakeTemplateBody(const physics::World& world, const char* name)
+{
+    physics::Body* body = world.FindNamedBody(name);
+    if (body && body->GetWorld())
+        body->GetWorld()->Remove(body);
+    return body;
+}
+
 // Navigation modes of actor definitions that make their bodies static
 // obstacles (see ActorPartCreateBody).
 constexpr uint32_t kNavMode_Static1 = 0x29846DDAu;
@@ -114,7 +125,7 @@ void* ActorPartCreateBody(const ActorPartDesc& part, uint32_t navMode)
     physics::World* world = physics::CurrentWorld();
     if (!world || !part.bodyName || !part.bodyName[0])
         return nullptr;
-    physics::Body* source = world->FindNamedBody(part.bodyName);
+    physics::Body* source = TakeTemplateBody(*world, part.bodyName);
     if (!source)
         return nullptr;
     physics::Body* body = CloneNamed(*source, part.bodyName);
@@ -180,7 +191,7 @@ void* PhysicalDefCreateBody(const char* bodyName, const ape::Vec3& offset, float
     physics::World& world = physics::EnsureWorld();
     physics::BodyInfo info;
     if (bodyName && bodyName[0]) {
-        if (physics::Body* source = world.FindNamedBody(bodyName))
+        if (physics::Body* source = TakeTemplateBody(world, bodyName))
             info = source->Info();
         else
             info.shape = physics::Shape::MakeSphere(kFallbackRadius);
@@ -641,10 +652,8 @@ void* RigidBodyClone(void* templateBody, const char* name)
 void* RigidPropDefCreateBody(const char* bodyName, float mass, float friction, float restitution)
 {
     physics::World& world = physics::EnsureWorld();
-    physics::Body* body = world.FindNamedBody(bodyName);
+    physics::Body* body = TakeTemplateBody(world, bodyName);
     if (body) {
-        if (body->GetWorld())
-            body->GetWorld()->Remove(body);
         body->AddReference();
     } else {
         // NOTE: no level physics data on the PC; a stand-in shape.
@@ -677,7 +686,7 @@ void* RigidPropDefCreateBody(const char* bodyName, float mass, float friction, f
 void* AlterEgoDefCreateBody(const char* bodyName, float mass)
 {
     physics::World& world = physics::EnsureWorld();
-    physics::Body* source = world.FindNamedBody(bodyName);
+    physics::Body* source = TakeTemplateBody(world, bodyName);
     physics::Body* body = nullptr;
     if (source) {
         body = CloneNamed(*source, source->Name());
@@ -708,7 +717,7 @@ void* AlterEgoDefCreateBody(const char* bodyName, float mass)
 void* TargetableDefCreateBody(const char* bodyName, float mass, float friction, float restitution)
 {
     physics::World& world = physics::EnsureWorld();
-    physics::Body* source = world.FindNamedBody(bodyName);
+    physics::Body* source = TakeTemplateBody(world, bodyName);
     if (!source)
         return nullptr;
     physics::Body* body = CloneNamed(*source, source->Name());
@@ -737,7 +746,7 @@ void* PushBlockDefCreateBody(const char* bodyName)
     constexpr uint32_t kPushBlockFilterInfo = 0x1C;
     constexpr float kSpeedLimit = 255.0f;
     physics::World& world = physics::EnsureWorld();
-    physics::Body* source = world.FindNamedBody(bodyName);
+    physics::Body* source = TakeTemplateBody(world, bodyName);
     if (!source)
         return nullptr;
     physics::Body* body = CloneNamed(*source, source->Name());
@@ -759,7 +768,7 @@ void* TargetableDefCCreateBody(const TargetableBodySettings& settings)
     physics::Body* source = nullptr;
     physics::Body* body = nullptr;
     if (settings.bodyName && settings.bodyName[0]) {
-        source = world.FindNamedBody(settings.bodyName);
+        source = TakeTemplateBody(world, settings.bodyName);
         if (!source)
             return nullptr;
         body = CloneNamed(*source, source->Name());
@@ -822,7 +831,7 @@ void* PropObjectDefCreateBody(const char* bodyName, uint32_t shapeKind, const ap
     physics::World& world = physics::EnsureWorld();
     physics::Body* body = nullptr;
     if (bodyName && bodyName[0]) {
-        physics::Body* source = world.FindNamedBody(bodyName);
+        physics::Body* source = TakeTemplateBody(world, bodyName);
         if (!source)
             return nullptr;
         body = CloneNamed(*source, source->Name());
@@ -862,7 +871,7 @@ void* BentleyDefCreateBody(const char* bodyName, float friction, float restituti
     constexpr uint8_t kBentleyQuality = 8;   // NOTE: Havok quality type, meaning not checked
     constexpr uint32_t kBentleyFilterInfo = 8;
     physics::World& world = physics::EnsureWorld();
-    physics::Body* source = world.FindNamedBody(bodyName);
+    physics::Body* source = TakeTemplateBody(world, bodyName);
     if (!source)
         return nullptr;
     physics::Body* body = CloneNamed(*source, source->Name());

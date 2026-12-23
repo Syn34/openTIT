@@ -1,5 +1,6 @@
 // openTIT - Agl render context: the command list being recorded and the GPU state shadow.
 #include "agl/AglState.h"
+#include "agl/AglDrawBucket.h"
 #include "agl/AglTexture.h"
 
 #include "agl/AglDisplay.h"
@@ -22,10 +23,9 @@ gpu::CommandList g_fallbackList{"AglDefault"};
 
 void SetFullTargetViewport(uint16_t width, uint16_t height)
 {
-    // The console used a [0, 1] depth range with the viewport transform
-    // computed by libgcm for the whole target.
-    const float scale[4] = { width * 0.5f, height * -0.5f, 0.5f, 0.0f };
-    const float offset[4] = { width * 0.5f, height * 0.5f, 0.5f, 0.0f };
+    // Clip depth runs from 0 to 1 and goes into the depth buffer as it is.
+    const float scale[4] = { width * 0.5f, height * -0.5f, 1.0f, 0.0f };
+    const float offset[4] = { width * 0.5f, height * 0.5f, 0.0f, 0.0f };
     Cmd().SetViewport(0, 0, width, height, 0.0f, 1.0f, scale, offset);
     Cmd().SetScissor(0, 0, width, height);
 }
@@ -259,8 +259,8 @@ void SetViewportRect(const uint16_t rect[4])
     const uint16_t y = rect[1];
     const uint16_t w = rect[2];
     const uint16_t h = rect[3];
-    const float scale[4] = { w * 0.5f, h * -0.5f, 0.5f, 0.0f };
-    const float offset[4] = { x + w * 0.5f, y + h * 0.5f, 0.5f, 0.0f };
+    const float scale[4] = { w * 0.5f, h * -0.5f, 1.0f, 0.0f };
+    const float offset[4] = { x + w * 0.5f, y + h * 0.5f, 0.0f, 0.0f };
     Cmd().SetViewport(x, y, w, h, 0.0f, 1.0f, scale, offset);
     Cmd().SetScissor(x, y, w, h);
 }
@@ -584,6 +584,10 @@ void InvalidateRenderState()
     st.stencilFront = AglStencilState();
     st.stencilBack = AglStencilState();
     GetDrawList().InvalidateCache();
+    // The blend, depth and cull state last taken from a material: whoever
+    // sets these directly (the ink outlines, full screen passes) ends here,
+    // and the next material must not take its own state for being set.
+    InvalidateMaterialStateCache();
 }
 
 // @func 0x004FCC34 UploadViewSpaceMatrix

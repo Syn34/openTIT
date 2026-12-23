@@ -1987,7 +1987,7 @@ ImpactSettings CastSettings()
 
 } // namespace
 
-float World::LinearCast(const Body& body, const ape::Matrix34& from, const ape::Vec3& to) const
+float World::LinearCast(const Body& body, const ape::Matrix34& from, const ape::Vec3& to, float minMass) const
 {
     const Shape& shape = body.GetShape();
     if (shape.kind == ShapeKind::None)
@@ -2002,6 +2002,8 @@ float World::LinearCast(const Body& body, const ape::Matrix34& from, const ape::
     for (WorldObject* object : nearby) {
         Body* const other = object->AsBody();
         if (!other || other == &body || other->GetShape().kind == ShapeKind::None || !PairAccepts(body, *other))
+            continue;
+        if (other->IsDynamic() && other->Mass() < minMass)
             continue;
         ShapeImpact impact;
         if (FindImpact(shape, sweep, other->GetShape(), Standing(other->Transform()), CastSettings(), impact))

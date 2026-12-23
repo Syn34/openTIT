@@ -321,7 +321,8 @@ enum OpFlags : uint32_t {
     kOpFlag_NoCache     = 0x0002,   // bypass the RAM block cache
     kOpFlag_Overlay     = 0x0080,   // issued by an overlay on behalf of another scheduler
     kOpFlag_DontPrefetch = 0x0800,
-    kOpFlag_ValidMask   = 0x38FF,
+    kOpFlag_SoundStream = 0x4000,   // PC only: a sound stream's read, served beside the others
+    kOpFlag_ValidMask   = 0x78FF,   // 0x38FF on the console
 };
 
 // An open file. Owned by the scheduler from a successful open until its

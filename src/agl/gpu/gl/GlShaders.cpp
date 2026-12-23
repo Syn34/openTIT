@@ -301,8 +301,10 @@ void main()
 #elif defined(FS_SHADOW)
     // One cascade of the sun's shadow: constant 0 = the shadow colour, 1 = (filter size, distance and
     // length of the fade), 2 = (1 / near, (near - far) / (near * far)); vertex constants 2..5 take a
-    // pixel and its depth into the shadow map.
-    // NOTE: four samples; the console's soft variants read the depths of the casters as well.
+    // pixel and its depth into the shadow map. TAPS samples (the fifth or third in the middle), each
+    // blended from four compared texels as the console's shadow filter did.
+    // CASTER_NEAR: weaker close to the caster (constant 7.x = where it is full; characters shade
+    // themselves with it). CASTER_FAR: weaker far from it (7.w = where it starts, 7.z = how long).
     float depth = texture(uTexture0, vTexCoord * uUnits[0].xy).r;
     if (depth < uDepthBounds.x || depth > uDepthBounds.y)
         discard;
@@ -311,13 +313,33 @@ void main()
     place.xyz /= place.w;
     float shade = 0.0;
     if (all(greaterThanEqual(place.xyz, vec3(0.0))) && all(lessThanEqual(place.xyz, vec3(1.0)))) {
-        for (int i = 0; i < 4; ++i) {
-            vec2 offset = (vec2(float(i & 1), float(i >> 1)) - 0.5) * fc[1].xy;
-            shade += texture(uTexture1, clamp(place.xy + offset, 0.0, 1.0) * uUnits[1].xy + uUnitOffsets[1]).r < place.z - 0.0005 ? 0.25 : 0.0;
+        float casters = 1.0;
+        for (int i = 0; i < TAPS; ++i) {
+            vec2 offset = i == 4 || (TAPS & 1) == 1 && i == TAPS - 1 ? vec2(0.0)
+                        : (i < 2 ? vec2(1.0) : vec2(1.0, -1.0)) * ((i & 1) == 0 ? 1.0 : -1.0);
+            offset *= fc[1].xy * (TAPS == 2 ? 0.5 : 1.0);
+            vec2 texel = (clamp(place.xy + offset, 0.0, 1.0) * uUnits[1].xy + uUnitOffsets[1]) *
+                         vec2(textureSize(uTexture1, 0)) - 0.5;
+            ivec2 base = ivec2(floor(texel));
+            ivec2 last = textureSize(uTexture1, 0) - 1;
+            vec4 depths = vec4(texelFetch(uTexture1, clamp(base, ivec2(0), last), 0).r,
+                               texelFetch(uTexture1, clamp(base + ivec2(1, 0), ivec2(0), last), 0).r,
+                               texelFetch(uTexture1, clamp(base + ivec2(0, 1), ivec2(0), last), 0).r,
+                               texelFetch(uTexture1, clamp(base + ivec2(1, 1), ivec2(0), last), 0).r);
+            vec4 behind = vec4(lessThan(depths, vec4(place.z)));
+            vec2 part = fract(texel);
+            shade += mix(mix(behind.x, behind.y, part.x), mix(behind.z, behind.w, part.x), part.y);
+            casters = min(casters, min(min(depths.x, depths.y), min(depths.z, depths.w)));
         }
+        shade /= float(TAPS);
+#if defined(CASTER_NEAR)
+        shade *= clamp((place.z - casters) / max(fc[7].x, 0.000001), 0.0, 1.0);
+#elif defined(CASTER_FAR)
+        shade *= 1.0 - clamp((place.z - casters - fc[7].w) / max(fc[7].z, 0.000001), 0.0, 1.0);
+#endif
     }
     float away = 1.0 / max(fc[2].x + depth * fc[2].y, 0.000001);
-    shade *= clamp((fc[1].z + fc[1].w - away) / max(fc[1].w, 0.0001), 0.0, 1.0);
+    shade *= 1.0 - clamp((away - fc[1].z) / max(fc[1].w, 0.0001), 0.0, 1.0);
     color = vec4(fc[0].rgb, fc[0].a * shade);
 #elif defined(FS_PROJECTED_LIGHT)
     // A light texture on whatever is behind the box being drawn: constants 0..3 take a pixel and its
@@ -670,8 +692,15 @@ Recipe ChooseRecipe(std::string_view vertex, std::string_view fragment)
         return recipe;
     }
     if (StartsWith(fragment, "ShadowMap_DeferredShadow")) {
-        recipe.support = Support::Approximate;
+        recipe.support = Support::Exact;
         recipe.defines = "#define SCREEN_PASS\n#define READS_VERTEX_CONSTANTS\n#define FS_SHADOW\n";
+        // The last character is the number of samples, one without it.
+        const char last = fragment.back();
+        recipe.defines += "#define TAPS " + std::string(1, last >= '2' && last <= '5' ? last : '1') + "\n";
+        if (Contains(fragment, "_ONF"))
+            recipe.defines += "#define CASTER_NEAR\n";
+        else if (Contains(fragment, "_OFRF"))
+            recipe.defines += "#define CASTER_FAR\n";
         return recipe;
     }
     if (StartsWith(fragment, "ScreenWarp") || StartsWith(fragment, "SlyScreenWarp")) {

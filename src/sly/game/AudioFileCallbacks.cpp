@@ -129,6 +129,7 @@ ape::fios::OpAttributes StreamAttributes(int32_t priority, uint32_t deadlineMs)
     ape::fios::OpAttributes attr;
     attr.priority = SchedulerPriority(priority);
     attr.deadline = ape::fios::DeadlineIn(deadlineMs);
+    attr.opFlags = ape::fios::kOpFlag_SoundStream;
     return attr;
 }
 
