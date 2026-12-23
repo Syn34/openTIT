@@ -16,6 +16,22 @@
 
 namespace agl::gpu::gl {
 
+// When contents that may be rewritten at any time are compared again: every
+// frame while they are new, small or changing; after having kept still for a
+// while only every few frames, or at once when graphics memory was allocated
+// or freed (the address may hold something else since).
+class ContentWatch {
+public:
+    bool Due(uint32_t frame, const void* data, size_t bytes) const;
+    // The result of a comparison made in 'frame'.
+    void Compared(uint32_t frame, bool still);
+
+private:
+    uint32_t m_frame = 0;         // of the last comparison
+    uint32_t m_generation = 0;    // MemoryGeneration() then
+    uint32_t m_still = 0;         // comparisons without a change in a row
+};
+
 // A colour or depth surface on the GPU. Row 0 of the GL texture is the top
 // row of the console image.
 struct RenderImage {
@@ -72,7 +88,8 @@ private:
         GLenum target = 0;
         TextureDesc desc;
         uint64_t hash = 0;
-        uint32_t checkedFrame = 0;
+        uint32_t checkedFrame = 0;    // the last frame that used it
+        ContentWatch watch;
         size_t bytes = 0;
     };
 

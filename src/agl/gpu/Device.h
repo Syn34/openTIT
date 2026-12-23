@@ -93,4 +93,10 @@ void Flush(CommandList& list);
 // GPU has reached it.
 void Finish(CommandList& list, uint32_t reference);
 
+// PC: called whenever memory the GPU reads was allocated or freed. A backend
+// that keeps copies of images and vertices finds new contents by comparing
+// them now and then; a new number here has it compare at once.
+void NoteMemoryChange();
+uint32_t MemoryGeneration();
+
 } // namespace agl::gpu

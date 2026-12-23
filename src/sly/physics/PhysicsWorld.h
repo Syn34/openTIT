@@ -713,7 +713,9 @@ public:
     // every contact (nearest first); returns the count, 0 when the phantom is
     // not in a world (hkpShapePhantom::setPositionAndLinearCast with an
     // hkpAllCdPointCollector).
-    int LinearCastAll(const ape::Vec3& position, const ape::Vec3& to, std::vector<ShapeCastResult>& out);
+    // `withStart` also reports what it overlaps before it moves (the console's start collector), at fraction 0.
+    int LinearCastAll(const ape::Vec3& position, const ape::Vec3& to, std::vector<ShapeCastResult>& out,
+                      bool withStart = false);
     // The same, taking over a new rotation too (hkpShapePhantom::setTransformAndLinearCast).
     int SetTransformAndLinearCastAll(const ape::Matrix34& transform, const ape::Vec3& to,
                                      std::vector<ShapeCastResult>& out);
@@ -982,7 +984,8 @@ public:
     // Moves `body`'s shape from `from` towards `to` against the other bodies;
     // returns the reached fraction (1 when the way is free). Dynamic bodies
     // lighter than `minMass` are not in the way.
-    float LinearCast(const Body& body, const ape::Matrix34& from, const ape::Vec3& to, float minMass = 0.0f) const;
+    float LinearCast(const Body& body, const ape::Matrix34& from, const ape::Vec3& to, float minMass = 0.0f,
+                     ape::Vec3* normal = nullptr) const;
     // Moves `shape` (placed with its owner's frame `from`) to the position
     // `to` and reports every body it touches on the way whose filter word is
     // accepted against `filterInfo` (0 accepts everything), one contact per
@@ -990,7 +993,7 @@ public:
     // number of contacts (hkpShapePhantom::setPositionAndLinearCast with an
     // all-hits collector on the console).
     int CastShapeAll(const Shape& shape, const ape::Matrix34& from, const ape::Vec3& to, uint32_t filterInfo,
-                     const WorldObject* ignore, std::vector<ShapeCastResult>& out) const;
+                     const WorldObject* ignore, std::vector<ShapeCastResult>& out, bool withStart = false) const;
 
     // Calls `onPenetration` for every object whose shape meets `object`'s (placed where it
     // is) and that the filter lets collide with it, until it answers false. `object` need

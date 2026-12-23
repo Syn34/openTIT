@@ -300,7 +300,7 @@ const physics::EdgeFace* FindEdgeFace(const physics::Body& body, uint32_t key)
         static_cast<uintptr_t>(body.GetProperty(physics::kProp_EdgeData, 0)));
     if (!data)
         return nullptr;
-    key &= 0x1FFFu;   // the faces keep 13 bits of the key
+    key &= 0xFFFFu;   // the faces keep 13 bits of the key: a face with a higher one is never found
     const auto it = std::lower_bound(data->faces.begin(), data->faces.end(), key,
                                      [](const physics::EdgeFace& face, uint32_t k) { return face.FaceKey() < k; });
     if (it == data->faces.end() || it->FaceKey() != key)
@@ -369,6 +369,7 @@ bool PhysicsComponent::CheckSupport(float dt)
         supportContact = false;
         groundBit29 = false;
         atLedge = false;
+        catchLedge = false;
         return false;
     }
 
@@ -401,6 +402,7 @@ bool PhysicsComponent::CheckSupport(float dt)
     supportContact = state != 0;
     groundBit29 = state == 1;
     atLedge = false;
+    catchLedge = false;
     if (!supportContact)
         return false;
 
@@ -599,9 +601,15 @@ void PhysicsComponent::ResetFrameInput()
 // Standing with the feet beyond an edge: the ground right below is out of
 // the walk ray's range although the body still touches something. The
 // character slides off, pushed away from the edge when CornerPushVel says
-// so (the more the steeper the contact is).
+// so (the more the steeper the contact is). A ledge found there is caught:
+// from the air when the drop is deep enough (EdgeGrab.HeightMin), from a
+// walk when EdgeGrab.AutoCatch says so.
 void PhysicsComponent::SlideOffEdge()
 {
+    const bool deepDrop = MovementMode() == kPhysMode_Air && heightAboveGround >= g_characterEdgeGrabHeightMin.Get();
+    if (deepDrop || (MovementMode() == kPhysMode_Ground && g_characterEdgeGrabAutoCatch.Get()))
+        catchLedge = atLedge;
+
     groundBit29 = true;
     const float push = g_physicsInputCornerPushVel;
     const float flat = std::sqrt(groundNormal.x * groundNormal.x + groundNormal.z * groundNormal.z);
@@ -616,9 +624,6 @@ void PhysicsComponent::SlideOffEdge()
 // PC: the body is keyframed and moved by the character model, so the
 // velocity reached comes from the model's result (lastMove) instead of the
 // body, and corrections to it take effect through the next Update.
-// NOTE: at an edge the console also copies the "ledge found" bit to the bit
-// below it when auto catch applies (EdgeGrab.AutoCatch, HeightMin); nothing
-// in the game reads that copy, so it is not kept.
 void PhysicsComponent::PostUpdate(float dt)
 {
     if (!IsBodyEnabled())

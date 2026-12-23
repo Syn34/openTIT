@@ -232,6 +232,9 @@ public:
     // ground contacts: field_160 the point, ledgeAlong the edge direction,
     // field_180 pointing away from the ledge's face, ledgeBody its body.
     bool atLedge = false;
+    // 0x110 bit 27 (0x08000000): the character hangs over that ledge (nothing
+    // to stand on right below) and should catch it; what the edge grab asks.
+    bool catchLedge = false;
     // 0x110 bit 29: sliding (supported on a surface steeper than
     // GroundSlopeMax, or with zero ground friction); the air state cancels
     // the combat's attack while it is set.

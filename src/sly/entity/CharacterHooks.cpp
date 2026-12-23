@@ -239,7 +239,7 @@ void RecordMeleeHit(Entity* victim, const EntityHitRecord& hit)
 bool ListenerIgnoresDamage(EntityListener* listener)
 {
     auto* controller = dynamic_cast<levels::ai::AIController*>(listener);
-    return controller && (controller->flags1 & 0x08u);
+    return controller && (controller->flags1 & levels::ai::AIController::kF1_HitLocked);
 }
 bool ListenerAllowsUpdate(EntityListener* listener)
 {

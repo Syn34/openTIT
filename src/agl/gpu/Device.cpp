@@ -4,6 +4,7 @@
 #include "agl/gpu/NullDevice.h"
 #include "agl/gpu/gl/GlDevice.h"
 
+#include <atomic>
 #include <memory>
 
 namespace agl::gpu {
@@ -41,6 +42,20 @@ void Flush(CommandList& list)
     if (g_device)
         g_device->Execute(list);
     list.Reset(g_commandBudget);
+}
+
+namespace {
+std::atomic<uint32_t> g_memoryGeneration{ 1 };
+}
+
+void NoteMemoryChange()
+{
+    g_memoryGeneration.fetch_add(1, std::memory_order_relaxed);
+}
+
+uint32_t MemoryGeneration()
+{
+    return g_memoryGeneration.load(std::memory_order_relaxed);
 }
 
 // @func 0x005E3B84 cellGcmFinish

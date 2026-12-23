@@ -53,9 +53,9 @@ float CharacterBody::FootOffset() const
     return Dot(Sub(centre, frame.translation), up) - extent;
 }
 
-float CharacterBody::FreeWay(const ape::Matrix34& frame, const ape::Vec3& to) const
+float CharacterBody::FreeWay(const ape::Matrix34& frame, const ape::Vec3& to, ape::Vec3* normal) const
 {
-    return m_body->GetWorld()->LinearCast(*m_body, frame, to, kPushedMassShare * m_body->Mass());
+    return m_body->GetWorld()->LinearCast(*m_body, frame, to, kPushedMassShare * m_body->Mass(), normal);
 }
 
 void CharacterBody::Contacts(std::vector<BodyContact>& out) const
@@ -235,7 +235,8 @@ ape::Vec3 CharacterBody::SlideMove(const ape::Vec3& delta, CharacterMoveResult& 
             break;
         ape::Matrix34 frame = m_body->Transform();
         const ape::Vec3 target = Add(frame.translation, remaining);
-        const float f = FreeWay(frame, target);
+        ape::Vec3 met;
+        const float f = FreeWay(frame, target, &met);
         if (f >= 1.0f) {
             frame.translation = target;
             m_body->SetTransform(frame);
@@ -249,9 +250,10 @@ ape::Vec3 CharacterBody::SlideMove(const ape::Vec3& delta, CharacterMoveResult& 
         m_body->SetTransform(frame);
         remaining = Mul(dir, length - travel);
 
+        // (Ground that rises very gently has no contact yet that close by: what the cast met tells then.)
         ape::Vec3 normal;
-        if (!BlockingNormal(frame, Mul(dir, 2.0f * m_settings.skinWidth), normal))
-            break;
+        if (!BlockingNormal(frame, Mul(dir, 2.0f * m_settings.skinWidth), normal) || Dot(normal, dir) >= 0.0f)
+            normal = met;
         const float upness = Dot(normal, up);
         if (upness < -0.5f) {
             result.hitCeiling = true;

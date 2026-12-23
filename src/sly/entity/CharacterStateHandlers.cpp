@@ -10371,7 +10371,7 @@ bool Character::HandleState0(const StateMessage& msg)
 
     // Edge grab: standing at a ledge while idle, starting to walk or
     // skidding, not moving away from it too fast.
-    if (objects::g_characterEdgeGrabEnabled.Get() && physics->atLedge && AbilityUsable(kAbility_EdgeGrab) &&
+    if (objects::g_characterEdgeGrabEnabled.Get() && physics->catchLedge && AbilityUsable(kAbility_EdgeGrab) &&
         !(loco->moveFlags2 & kAir2_NoEdgeGrab) && !(classBits & kClass_AirCarrying)) {
         const ape::Vec3 velocity = GetVelocity();
         if (ape::Vec3Dot(physics->field_180, velocity) <= objects::g_characterEdgeGrabVelMax.Get() && GetState(1) == 0) {
@@ -10500,7 +10500,7 @@ bool Character::HandleState1(const StateMessage& msg)
     }
     if (mode == components::kPhysMode_Air) {
         const int step = GetState(1);
-        if (objects::g_characterEdgeGrabEnabled.Get() && physics->atLedge && step != kAirStep_Attack &&
+        if (objects::g_characterEdgeGrabEnabled.Get() && physics->catchLedge && step != kAirStep_Attack &&
             step != kAirStep_Approach && AbilityUsable(kAbility_EdgeGrab) && !(data->moveFlags & kAir_NoEdgeGrab) &&
             !(classBits & kClass_AirCarrying)) {
             const ape::Vec3 velocity = GetVelocity();

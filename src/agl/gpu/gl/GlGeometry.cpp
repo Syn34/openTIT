@@ -151,11 +151,17 @@ GeometryCache::Use GeometryCache::Look(GLenum target, const Key& key, Range*& ra
     }
     if (r.changes >= kChangesOfDynamicData && m_frame - r.checkedFrame < kDynamicPause)
         return Use::Stream;
+    if (r.buffer && !r.watch.Due(m_frame, std::get<0>(key), std::get<1>(key))) {
+        g_gl.BindBuffer(target, r.buffer);
+        ++m_stats.staticDraws;
+        return Use::Ready;
+    }
 
     const uint64_t hash = HashBytes(std::get<0>(key), std::get<1>(key));
     const bool still = r.checkedFrame != 0 && r.hash == hash;
     r.changes = r.checkedFrame == 0 || still ? 0 : r.changes + 1;
     r.checkedFrame = m_frame;
+    r.watch.Compared(m_frame, still);
     r.hash = hash;
     if (!still) {
         // Rewritten: back to the stream until it keeps still again.

@@ -396,6 +396,9 @@ void WatchMainThread()
     uint64_t reportedBeat = 0;
     for (int reports = 0; reports < kMaxStandstillReports;) {
         std::this_thread::sleep_for(std::chrono::seconds(1));
+        // After a crash the main thread stands still behind its message box.
+        if (g_reported)
+            return;
         const uint64_t beat = g_lastBeat;
         if (g_watchPauses != 0 || beat == reportedBeat || GetSystemTimeUsec() - beat < kStandstillUsec)
             continue;

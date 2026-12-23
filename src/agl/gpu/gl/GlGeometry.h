@@ -3,12 +3,13 @@
 // The game draws from its own memory and never says when it changed. A range
 // is sent through a stream buffer the first time it is drawn; when a later
 // frame draws it again with the same contents it moves into a buffer of its
-// own, and from then on only its fingerprint is taken once per frame.
+// own, and from then on only its fingerprint is taken (see ContentWatch).
 #pragma once
 
 #include "agl/gpu/CommandList.h"
 #include "agl/gpu/GpuTypes.h"
 #include "agl/gpu/gl/GlFunctions.h"
+#include "agl/gpu/gl/GlTextures.h"
 
 #include <array>
 #include <cstddef>
@@ -91,6 +92,7 @@ private:
         GLuint buffer = 0;        // 0: still streamed
         uint64_t hash = 0;
         uint32_t checkedFrame = 0;
+        ContentWatch watch;
         uint32_t usedFrame = 0;
         uint32_t changes = 0;     // times it was found changed
         IndexRange indices;

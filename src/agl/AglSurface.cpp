@@ -1,6 +1,8 @@
 // openTIT - Agl GPU memory blocks, image formats, render surfaces and texture images.
 #include "agl/AglTypes.h"
 
+#include "agl/gpu/Device.h"
+
 #include "ape/memory/ApeMem.h"
 
 #include <cstring>
@@ -100,6 +102,7 @@ void MemBlockAlloc(AglMemBlock* block, uint32_t size, uint32_t align, gpu::Memor
     block->borrowed = false;
     block->location = location;
     block->data = ape::SysAlloc(align, size, MemClassFor(location), category);
+    gpu::NoteMemoryChange();
 }
 
 // @func 0x0052EFE0 AglMemBlock::Free
@@ -109,6 +112,7 @@ void MemBlockFree(AglMemBlock* block)
         return;
     ape::SysFree(block->data, MemClassFor(block->location), block->category);
     block->data = nullptr;
+    gpu::NoteMemoryChange();
 }
 
 void MemBlockMakeView(AglMemBlock* block, const AglMemBlock& source)

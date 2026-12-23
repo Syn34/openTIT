@@ -302,7 +302,7 @@ bool CombatComponent::UpdateHitVolumes(float dt, const ape::Matrix34* offset, co
         contacts.filterInfo = (volume->FilterInfo() & 0xFFFF0000u) | rayLayer;
         contacts.dt = dt;
         const ape::Vec3 at = volume->Transform().translation;
-        volume->LinearCastAll(at, at, results);
+        volume->LinearCastAll(at, at, results, true);
         for (const physics::ShapeCastResult& contact : results)
             contacts.AddContact(contact);
         volume->SetTransform(frame);

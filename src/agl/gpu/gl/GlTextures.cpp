@@ -3,6 +3,8 @@
 
 #include "agl/gpu/gl/GlTextures.h"
 
+#include "agl/gpu/Device.h"
+
 #include "platform/Platform.h"
 
 #include <algorithm>
@@ -257,6 +259,23 @@ bool SameImage(const TextureDesc& a, const TextureDesc& b)
 
 } // namespace
 
+bool ContentWatch::Due(uint32_t frame, const void* data, size_t bytes) const
+{
+    constexpr size_t kSmall = 512;
+    constexpr uint32_t kStillEnough = 8;
+    if (m_frame == 0 || bytes <= kSmall || m_still < kStillEnough || m_generation != MemoryGeneration())
+        return true;
+    // Every 4 to 11 frames, by the address, so that not all come together.
+    return frame - m_frame >= 4 + uint32_t((reinterpret_cast<uintptr_t>(data) >> 7) & 7);
+}
+
+void ContentWatch::Compared(uint32_t frame, bool still)
+{
+    m_frame = frame;
+    m_generation = MemoryGeneration();
+    m_still = still ? m_still + 1 : 0;
+}
+
 uint64_t HashBytes(const uint8_t* data, size_t size)
 {
     constexpr size_t kFullHashLimit = 256 * 1024;
@@ -389,9 +408,15 @@ GLuint TextureCache::Resolve(const TextureDesc& desc, GLenum& target, ImagePosit
         target = upload.target;
         return upload.texture;
     }
+    if (same && !upload.watch.Due(m_frame, memory, upload.bytes)) {
+        upload.checkedFrame = m_frame;
+        target = upload.target;
+        return upload.texture;
+    }
     const size_t bytes = same ? upload.bytes : TextureByteSize(desc);
     const uint64_t hash = HashBytes(memory, bytes);
     const bool changed = !same || hash != upload.hash;
+    upload.watch.Compared(m_frame, !changed);
     upload.desc = desc;
     upload.bytes = bytes;
     upload.hash = hash;

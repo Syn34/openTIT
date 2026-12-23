@@ -709,7 +709,8 @@ bool Phantom::GrowBox(const ape::Vec3& minOffset, const ape::Vec3& maxOffset, ap
 // against what that box touches; the port's world does the same selection itself.
 // @func 0x0092A3A8 hkpSimpleShapePhantom::setPositionAndLinearCast
 // @func 0x00926C30 hkpCachingShapePhantom::setPositionAndLinearCast
-int Phantom::LinearCastAll(const ape::Vec3& position, const ape::Vec3& to, std::vector<ShapeCastResult>& out)
+int Phantom::LinearCastAll(const ape::Vec3& position, const ape::Vec3& to, std::vector<ShapeCastResult>& out,
+                           bool withStart)
 {
     out.clear();
     if (m_kind == PhantomKind::Aabb) {
@@ -720,12 +721,12 @@ int Phantom::LinearCastAll(const ape::Vec3& position, const ape::Vec3& to, std::
             return 0;
         ape::Matrix34 frame = IdentityFrame();
         frame.translation = position;
-        return m_world->CastShapeAll(Shape::MakeBox(half), frame, to, m_filterInfo, this, out);
+        return m_world->CastShapeAll(Shape::MakeBox(half), frame, to, m_filterInfo, this, out, withStart);
     }
     SetPosition(position);
     if (!m_world)
         return 0;
-    return m_world->CastShapeAll(m_shape, m_transform, to, m_filterInfo, this, out);
+    return m_world->CastShapeAll(m_shape, m_transform, to, m_filterInfo, this, out, withStart);
 }
 
 // @func 0x0092BC60 hkpSimpleShapePhantom::setTransformAndLinearCast
@@ -1987,7 +1988,8 @@ ImpactSettings CastSettings()
 
 } // namespace
 
-float World::LinearCast(const Body& body, const ape::Matrix34& from, const ape::Vec3& to, float minMass) const
+float World::LinearCast(const Body& body, const ape::Matrix34& from, const ape::Vec3& to, float minMass,
+                        ape::Vec3* normal) const
 {
     const Shape& shape = body.GetShape();
     if (shape.kind == ShapeKind::None)
@@ -2010,8 +2012,12 @@ float World::LinearCast(const Body& body, const ape::Matrix34& from, const ape::
         for (WorldObject* object : nearby) {
             ShapeImpact impact;
             const Body* const other = blocks(object);
-            if (other && FindImpact(shape, sweep, other->GetShape(), Standing(other->Transform()), settings, impact))
-                free = std::min(free, impact.fraction);
+            if (other && FindImpact(shape, sweep, other->GetShape(), Standing(other->Transform()), settings, impact)
+                && impact.fraction < free) {
+                free = impact.fraction;
+                if (normal)
+                    *normal = impact.point.normal;
+            }
         }
         return free;
     };
@@ -2059,8 +2065,22 @@ static bool CastShapeAgainstBody(const Shape& shape, const ape::Matrix34& from, 
     return true;
 }
 
+// Whether the shape is in the body from the start; `hit` is where it is deepest.
+static bool TouchesAtStart(const Shape& shape, const ape::Matrix34& from, Body& body, ShapeCastResult& hit)
+{
+    ClosestPoint point;
+    if (body.GetShape().kind == ShapeKind::None
+        || !FindClosestPoint(shape, from, body.GetShape(), body.Transform(), 0.0f, point))
+        return false;
+    hit.fraction = 0.0f;
+    hit.object = &body;
+    hit.normal = point.normal;
+    hit.position = point.position;
+    return true;
+}
+
 int World::CastShapeAll(const Shape& shape, const ape::Matrix34& from, const ape::Vec3& to, uint32_t filterInfo,
-                        const WorldObject* ignore, std::vector<ShapeCastResult>& out) const
+                        const WorldObject* ignore, std::vector<ShapeCastResult>& out, bool withStart) const
 {
     out.clear();
     ape::Matrix34 target = from;
@@ -2069,7 +2089,7 @@ int World::CastShapeAll(const Shape& shape, const ape::Matrix34& from, const ape
         Body* const body = object->AsBody();
         ShapeCastResult hit;
         if (body && body != ignore && (!filterInfo || FilterAccepts(filterInfo, body->FilterInfo()))
-            && CastShapeAgainstBody(shape, from, to, *body, hit))
+            && ((withStart && TouchesAtStart(shape, from, *body, hit)) || CastShapeAgainstBody(shape, from, to, *body, hit)))
             out.push_back(hit);
     }
     std::sort(out.begin(), out.end(),

@@ -7,6 +7,7 @@
 #include "agl/AglResources.h"
 #include "agl/AglState.h"
 #include "agl/AglTexture.h"
+#include "agl/gpu/Device.h"
 
 #include "ape/core/ApeString.h"
 #include "ape/file/ApeFile.h"
@@ -86,6 +87,7 @@ AglTextureBlock::AglTextureBlock(uint32_t bytes)
 {
     data = ape::SysAlloc(0x80, bytes, ape::kMemClass_HeapA, 1);
     size = bytes;
+    gpu::NoteMemoryChange();
 }
 
 // @func 0x007A3A08 AglTextureBlock::~AglTextureBlock
@@ -93,12 +95,14 @@ AglTextureBlock::AglTextureBlock(uint32_t bytes)
 AglTextureBlock::~AglTextureBlock()
 {
     ape::SysFree(data, ape::kMemClass_HeapA, 1);
+    gpu::NoteMemoryChange();
 }
 
 AglMemoryBlock::AglMemoryBlock(uint32_t bytes)
 {
     data = ape::SysAlloc(0x80, bytes, ape::kMemClass_HeapA, 1);
     size = bytes;
+    gpu::NoteMemoryChange();
 }
 
 // @func 0x007A3B1C AglMemoryBlock::~AglMemoryBlock
@@ -106,6 +110,7 @@ AglMemoryBlock::AglMemoryBlock(uint32_t bytes)
 AglMemoryBlock::~AglMemoryBlock()
 {
     ape::SysFree(data, ape::kMemClass_HeapA, 1);
+    gpu::NoteMemoryChange();
 }
 
 // @func 0x00542630 TextureBlockChunkHandler

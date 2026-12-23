@@ -80,7 +80,7 @@ private:
     // How far the body gets from `frame` to `to`, and what it touches, not
     // counting loose bodies much lighter than the character: those are
     // pushed out of its way and never stop or move it.
-    float FreeWay(const ape::Matrix34& frame, const ape::Vec3& to) const;
+    float FreeWay(const ape::Matrix34& frame, const ape::Vec3& to, ape::Vec3* normal = nullptr) const;
     void Contacts(std::vector<BodyContact>& out) const;
     // Moves by `delta` with sliding; returns the motion left unmade.
     ape::Vec3 SlideMove(const ape::Vec3& delta, CharacterMoveResult& result);

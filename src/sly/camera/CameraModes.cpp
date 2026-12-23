@@ -1313,6 +1313,7 @@ void DefaultCameraMode::UpdateStage2(float dt, CameraViewState& view)
     view.transform.translation.y = focus.y - dir.y * radius;
     view.transform.translation.z = focus.z - dir.z * radius;
     LookAlong(dir, view.transform);
+    if (getenv("TMPDBG")) fprintf(stderr, "DBG stage2 dir %.3f %.3f %.3f stick %.2f %.2f radius %.2f eye %.2f %.2f %.2f\n", dir.x, dir.y, dir.z, stickX, stickY, radius, view.transform.translation.x, view.transform.translation.y, view.transform.translation.z);
 }
 
 
@@ -1781,6 +1782,7 @@ void DefaultCameraMode::OnStep(const void* info)
         const float facing = -(probeDirection.x * n.x + probeDirection.y * n.y + probeDirection.z * n.z);
         probeFacing = std::max(probeFacing, facing);
     }
+    if (getenv("TMPDBG")) { const ape::Vec3 q = entity::ContactEventNormal(event); fprintf(stderr, "DBG contact along %.2f far %.2f span %.2f n %.2f %.2f %.2f pdir %.2f %.2f %.2f facing %.2f radius %.2f\n", along, probeFarLimit, probeSpan, q.x, q.y, q.z, probeDirection.x, probeDirection.y, probeDirection.z, probeFacing, current.gimbalRadius); }
     if (along < probeSpan) {
         event->disabled = false;
         ++probeContacts;
