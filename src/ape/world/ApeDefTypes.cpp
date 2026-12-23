@@ -302,7 +302,9 @@ int LoadGeomDefLodChunk(iff::IffReader* reader, void* arg)
     // get one more; the console releases those once too often.
     if (mesh) {
         auto* topology = reinterpret_cast<agl::AglTopology*>(mesh);
-        if (topology->name)
+        if (topology->loaderReference)
+            topology->loaderReference = false;
+        else
             topology->AddRef();
         if (g_worldRenderHooks.setMeshOwnerName)
             g_worldRenderHooks.setMeshOwnerName(mesh, def->GetName());

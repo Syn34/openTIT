@@ -347,8 +347,20 @@ AglTopology* GetDefaultMesh()
 
 void RegisterTopology(AglTopology* topology)
 {
-    std::lock_guard<std::mutex> guard(g_topologyLock);
-    TopologyNames()[topology->hash] = topology;
+    AglTopology* unused = nullptr;
+    {
+        std::lock_guard<std::mutex> guard(g_topologyLock);
+        AglTopology*& entry = TopologyNames()[topology->hash];
+        // A second mesh of the same name: nobody can find the first one any more.
+        if (entry && entry != topology && entry->loaderReference)
+            unused = entry;
+        entry = topology;
+        topology->loaderReference = true;
+    }
+    if (unused) {
+        unused->loaderReference = false;
+        unused->Release();
+    }
 }
 
 // @func 0x004FED94 FindTopology

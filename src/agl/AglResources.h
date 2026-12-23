@@ -157,6 +157,8 @@ public:
     // Storage of the entries beyond the inline ones (a pooled 40-entry
     // block on the console).
     std::vector<MeshEntry> meshBlock;
+    // PC: the loader's reference is still there to be taken over by the first model.
+    bool loaderReference = false;
 };
 
 // The topology dictionary (0x010DDC80): topologies by name hash, filled as
