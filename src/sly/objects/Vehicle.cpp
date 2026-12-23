@@ -8,6 +8,7 @@
 #include "sly/entity/GameEntityHooks.h"
 #include "sly/objects/CharacterMoveTuning.h"
 #include "sly/objects/VehicleHooks.h"
+#include "sly/objects/VehiclePhysics.h"
 #include "sly/objects/VehicleTuning.h"
 
 #include "ape/core/ApeString.h"
@@ -440,12 +441,21 @@ VehicleDef::VehicleDef(const VehicleDefDesc& desc)
 // ===========================================================================
 // VehicleEntity
 
-// @func 0x00228AC0 VehicleEntity::VehicleEntity
-// NOTE: the scripted entity base constructor (0x000E02D8) runs first on the
-// console and takes the definition from the spawn parameters.
-VehicleEntity::VehicleEntity(VehicleDef* vehicleDef)
+// NOTE: written out in each of the three Spawn functions on the console.
+VehicleInstanceDesc::VehicleInstanceDesc(VehicleDef* def, uint32_t kindBits, entity::EntityPlacement* placement)
+    : ScriptedInstanceDesc(4, 0x80, def->InstanceName(placement), def, nullptr, "", ape::world::kWorldIdentity,
+                           ape::world::kWorldUnitScale, def->flag2D8, false, false, true, false, true, false, false,
+                           nullptr, 0xFF, 0)
 {
-    def = vehicleDef;
+    typeBits[2] |= kindBits;
+    placement->FillInstanceDesc(*this);
+    collisionGroup = NewCollisionGroup();
+}
+
+// @func 0x00228AC0 VehicleEntity::VehicleEntity
+VehicleEntity::VehicleEntity(const VehicleInstanceDesc& desc) : ScriptedEntity(desc)
+{
+    const auto* vehicleDef = static_cast<const VehicleDef*>(def);
     invulnerableTimer = 0.0f;
     vehicleFlags = (vehicleFlags & ~uint32_t(kVehicle_FlashPending)) | kVehicle_Enabled |
                    kVehicle_ShowHelp;

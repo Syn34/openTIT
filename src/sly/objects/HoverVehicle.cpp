@@ -301,14 +301,12 @@ void HoverVehicleDef::ResolveBodyTemplate()
 }
 
 // @func 0x00240C64 HoverVehicleDef::Spawn
-// NOTE: the console builds the scripted entity spawn description first
-// (0x000DFDF8) and lets the spawn parameters complete it (slot 2); the port
-// passes the parameters straight to the constructor. The physics world's
-// body counter (+0x74, +0x30) is advanced before the template is resolved.
 Entity* HoverVehicleDef::Spawn(entity::EntityPlacement* placement)
 {
+    constexpr uint32_t kKindBits = 0x1400;
+    const VehicleInstanceDesc desc(this, kKindBits, placement);
     ResolveBodyTemplate();
-    auto* vehicle = new HoverVehicle(this, *placement);
+    auto* vehicle = new HoverVehicle(desc);
     vehicle->OnSpawn();
     return vehicle;
 }
@@ -317,14 +315,11 @@ Entity* HoverVehicleDef::Spawn(entity::EntityPlacement* placement)
 // Entity
 
 // @func 0x002404F0 HoverVehicle::HoverVehicle
-HoverVehicle::HoverVehicle(HoverVehicleDef* hoverDef, const entity::EntityPlacement& placement)
-    : VehicleEntity(hoverDef)
+HoverVehicle::HoverVehicle(const VehicleInstanceDesc& desc)
+    : VehicleEntity(desc)
 {
-    (void)placement;
-    // Every vehicle has a collision group of its own, shared with its weapon
-    // so that its shots pass through it. (On the console Spawn takes it and
-    // hands it over in the spawn description, +0xC8.)
-    collisionGroup = NewCollisionGroup();
+    const auto* hoverDef = static_cast<const HoverVehicleDef*>(def);
+    collisionGroup = desc.collisionGroup;   // shared with the weapon, so that its shots pass through the vehicle
 
     if (PhysicsBody* tmpl = hoverDef->bodyTemplate) {
         // The body sits at the definition's offset from the placed object.

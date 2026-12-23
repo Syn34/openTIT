@@ -35,12 +35,12 @@ hk::Aabb GrownBox(const ape::Aabb& box)
     return { usable.min - margin, usable.max + margin };
 }
 
-bool CanCollide(WorldObject& a, WorldObject& b)
+bool CanCollide(const World& world, WorldObject& a, WorldObject& b)
 {
     const Body* const bodyA = a.AsBody();
     const Body* const bodyB = b.AsBody();
     if (bodyA && bodyB)
-        return bodyA->IsDynamic() || bodyB->IsDynamic();
+        return world.QualitiesMeet(*bodyA, *bodyB);
     return bodyA || bodyB;
 }
 
@@ -90,7 +90,7 @@ protected:
     {
         WorldObject& objectA = *static_cast<const Entry&>(a).object;
         WorldObject& objectB = *static_cast<const Entry&>(b).object;
-        return CanCollide(objectA, objectB) && m_world.FilterAccepts(objectA.FilterInfo(), objectB.FilterInfo());
+        return CanCollide(m_world, objectA, objectB) && m_world.FilterAccepts(objectA.FilterInfo(), objectB.FilterInfo());
     }
     TreeIndex treeFor(const hk::TypedBroadPhaseHandle& handle) const override
     {

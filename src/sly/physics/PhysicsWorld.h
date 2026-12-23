@@ -559,7 +559,7 @@ public:
     float GravityFactor() const { return m_gravityFactor; }
     void SetGravityFactor(float value) { m_gravityFactor = value; }
     uint8_t QualityType() const { return m_qualityType; }
-    void SetQualityType(uint8_t value) { m_qualityType = value; }
+    void SetQualityType(uint8_t value);
     // How far another body may sink into this one before the continuous simulation steps in: no more than
     // a part of its thinnest side, unless a depth was set; without limit for fixed bodies.
     float AllowedPenetrationDepth() const;
@@ -927,6 +927,9 @@ public:
     using PairFilter = std::function<bool(const WorldObject& a, const WorldObject& b)>;
     void SetPairFilter(PairFilter filter) { m_pairFilter = std::move(filter); }
     bool HasPairFilter() const { return static_cast<bool>(m_pairFilter); }
+    // What the two bodies' quality types say: false for two that nobody can push, unless one of them asks to be
+    // told what it runs into (keyframed reporting: push blocks, some movers).
+    bool QualitiesMeet(const Body& a, const Body& b) const;
     // FilterAccepts on the objects' filter words, then the pair filter.
     bool PairAccepts(const WorldObject& a, const WorldObject& b) const;
 

@@ -285,12 +285,12 @@ void SimpleWheeledVehicleDef::ResolveBodyTemplate()
 }
 
 // @func 0x00247EE4 SimpleWheeledVehicleDef::Spawn
-// NOTE: as for the hover vehicle, the console builds the scripted spawn
-// description first (0x000DFDF8) and lets the parameters complete it.
 Entity* SimpleWheeledVehicleDef::Spawn(entity::EntityPlacement* placement)
 {
+    constexpr uint32_t kKindBits = 0x2400;
+    const VehicleInstanceDesc desc(this, kKindBits, placement);
     ResolveBodyTemplate();
-    auto* vehicle = new SimpleWheeledVehicle(this, *placement);
+    auto* vehicle = new SimpleWheeledVehicle(desc);
     vehicle->OnSpawn();
     return vehicle;
 }
@@ -382,13 +382,10 @@ bool VehicleHelpText::OnMessage(const Message& message)
 // Entity
 
 // @func 0x00247AB8 SimpleWheeledVehicle::SimpleWheeledVehicle
-SimpleWheeledVehicle::SimpleWheeledVehicle(SimpleWheeledVehicleDef* wheeledDef, const entity::EntityPlacement& placement)
-    : VehicleEntity(wheeledDef)
+SimpleWheeledVehicle::SimpleWheeledVehicle(const VehicleInstanceDesc& desc)
+    : VehicleEntity(desc)
 {
-    (void)placement;
-    // Every vehicle has a collision group of its own. (On the console Spawn
-    // takes it and hands it over in the spawn description, +0xC8.)
-    collisionGroup = NewCollisionGroup();
+    collisionGroup = desc.collisionGroup;
     helpText.owner = nullptr;
     fadeActive = false;
     fadeVisible = true;

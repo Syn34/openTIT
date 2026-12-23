@@ -416,7 +416,7 @@ protected:
     // levelling actions, effects, scripts, wheels, the hidden object and the
     // gun, sounds, trigger proxy, power meter rate and controllers
     // (0x00233728).
-    WheeledVehicle(WheeledVehicleDef* def, const entity::EntityPlacement& placement);
+    explicit WheeledVehicle(const VehicleInstanceDesc& desc);
     // The part of the constructor that gives the four histories their
     // storage (ten samples each).
     void SizeHistories();

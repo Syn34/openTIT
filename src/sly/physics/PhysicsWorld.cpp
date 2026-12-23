@@ -1235,6 +1235,15 @@ void World::RefilterObjects()
     m_layersChanged = false;
 }
 
+void Body::SetQualityType(uint8_t value)
+{
+    if (value == m_qualityType)
+        return;
+    m_qualityType = value;
+    if (m_world && !IsDynamic())
+        m_world->m_broadPhase->Refilter(*this);
+}
+
 void WorldObject::SetFilterInfo(uint32_t info)
 {
     if (info == m_filterInfo)
@@ -1247,6 +1256,13 @@ void WorldObject::SetFilterInfo(uint32_t info)
 bool World::LayersCollide(uint32_t a, uint32_t b) const
 {
     return (m_layerMask[a & 0x1F] >> (b & 0x1F)) & 1u;
+}
+
+bool World::QualitiesMeet(const Body& a, const Body& b) const
+{
+    return a.IsDynamic() || b.IsDynamic()
+        || Dispatcher().m_collisionQualityTable[CollisionQualityOf(a)][CollisionQualityOf(b)]
+               != hk::CollisionDispatcher::kCollisionQualityNone;
 }
 
 void World::EnableLayerPair(uint32_t a, uint32_t b, bool enable)
@@ -1617,7 +1633,9 @@ void World::FindPairs(Body& a, bool allPartners, std::vector<ContactPair*>& pair
     uint64_t last = allPartners ? 0 : m_broadPhase->OrderOf(a);
     while (WorldObject* const near = m_broadPhase->NextPartner(a, last)) {
         Body* const b = near->AsBody();
-        if (!b || b->m_shape.kind == ShapeKind::None || (!a.IsDynamic() && !b->IsDynamic()))
+        if (!b || b->m_shape.kind == ShapeKind::None)
+            continue;
+        if (!QualitiesMeet(a, *b))   // (the listeners hear of two that nobody can push; the solver leaves them alone)
             continue;
         if (!allPartners && !IsMoving(a) && !IsMoving(*b))
             continue;

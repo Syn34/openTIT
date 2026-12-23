@@ -819,7 +819,7 @@ void* TargetableDefCreateBody(const char* bodyName, float mass, float friction, 
 
 void* PushBlockDefCreateBody(const char* bodyName)
 {
-    constexpr uint8_t kPushBlockQuality = 9;   // NOTE: Havok quality type, meaning not checked
+    constexpr uint8_t kPushBlockQuality = 9;   // keyframed, but reports what it runs into
     constexpr uint32_t kPushBlockFilterInfo = 0x1C;
     constexpr float kSpeedLimit = 255.0f;
     physics::World& world = physics::EnsureWorld();

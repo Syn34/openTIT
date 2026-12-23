@@ -7,6 +7,7 @@
 #include "sly/camera/CameraHooks.h"
 #include "sly/camera/CameraSettings.h"
 #include "sly/entity/ScriptedEntity.h"
+#include "sly/objects/EntityPlacements.h"
 
 #include <cstdint>
 
@@ -175,6 +176,14 @@ protected:
     VehicleDef() = default;
 };
 
+// Instance description of the vehicles (scripted description + 4 bytes): built by the kinds' Spawn functions
+// with four state layers, 0x80 bytes of state data and the kind's class bits, completed by the placement, with a
+// collision group of its own for every vehicle.
+struct VehicleInstanceDesc : ScriptedInstanceDesc {
+    VehicleInstanceDesc(VehicleDef* def, uint32_t kindBits, entity::EntityPlacement* placement);
+    uint32_t collisionGroup = 0;       // 0xC8
+};
+
 // Vehicle entity base (vtable 0x00B1B500): a scripted entity with damage
 // scaled per hit category, a short invulnerability after each hit and a
 // destruction sequence driven by layer 0/1 states:
@@ -189,7 +198,7 @@ public:
     };
 
     // 0x00228AC0
-    explicit VehicleEntity(VehicleDef* vehicleDef);
+    explicit VehicleEntity(const VehicleInstanceDesc& desc);
     ~VehicleEntity() override;
 
     bool Update(float dt) override;                                     // slot 4

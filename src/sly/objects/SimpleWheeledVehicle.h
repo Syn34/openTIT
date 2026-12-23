@@ -149,7 +149,7 @@ public:
     enum DriveMode : uint8_t { kDrive_Idle = 0, kDrive_Forward = 1, kDrive_Backward = 2 };
 
     // 0x00247AB8
-    SimpleWheeledVehicle(SimpleWheeledVehicleDef* def, const entity::EntityPlacement& placement);
+    explicit SimpleWheeledVehicle(const VehicleInstanceDesc& desc);
     ~SimpleWheeledVehicle() override;
 
     bool Update(float dt) override;                       // slot 4

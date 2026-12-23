@@ -1441,15 +1441,13 @@ void WheeledVehicleDef::ResolvePhysicsTemplates(uint32_t collisionGroup)
 }
 
 // @func 0x00234324 WheeledVehicleDef::Spawn
-// NOTE: as for the other vehicle kinds, the console builds the scripted
-// spawn description first (0x000DFDF8, flags 0xC00 added) and lets the
-// placement complete it; the port passes the placement to the constructor.
-// Every spawn takes a new collision group, though only the first one builds
-// the templates.
+// Every spawn takes a new collision group, though only the first one builds the templates.
 Entity* WheeledVehicleDef::Spawn(entity::EntityPlacement* placement)
 {
-    ResolvePhysicsTemplates(NewCollisionGroup());
-    auto* vehicle = new WheeledVehicle(this, *placement);
+    constexpr uint32_t kKindBits = 0xC00;
+    const VehicleInstanceDesc desc(this, kKindBits, placement);
+    ResolvePhysicsTemplates(desc.collisionGroup);
+    auto* vehicle = new WheeledVehicle(desc);
     vehicle->OnSpawn();
     return vehicle;
 }
@@ -1525,12 +1523,12 @@ void NormalizeIfLong(ape::Vec3& v)
 // the chassis wheel count (a deque here). The spawn description's
 // collision group (+0xC8) is not carried by the port's placement; a new
 // group is taken instead.
-WheeledVehicle::WheeledVehicle(WheeledVehicleDef* def, const entity::EntityPlacement& placement)
-    : VehicleEntity(def), wheeledDef(def)
+WheeledVehicle::WheeledVehicle(const VehicleInstanceDesc& desc)
+    : VehicleEntity(desc), wheeledDef(static_cast<WheeledVehicleDef*>(def))
 {
-    (void)placement;
+    auto* const def = static_cast<WheeledVehicleDef*>(this->def);
     SizeHistories();
-    collisionGroup = NewCollisionGroup();
+    collisionGroup = desc.collisionGroup;
     if (!def)
         return;
 

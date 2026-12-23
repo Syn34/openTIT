@@ -155,7 +155,7 @@ public:
     static constexpr uint32_t kTurboState_EndOff = ape::NameHash("EndOff");
 
     // 0x002404F0
-    HoverVehicle(HoverVehicleDef* def, const entity::EntityPlacement& placement);
+    explicit HoverVehicle(const VehicleInstanceDesc& desc);
     ~HoverVehicle() override;
 
     bool Update(float dt) override;                       // slot 4
