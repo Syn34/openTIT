@@ -128,7 +128,14 @@ CharacterContactListener& SharedCharacterListener()
 class PhysicsComponentContactAdapter : public physics::ContactListener {
 public:
     explicit PhysicsComponentContactAdapter(PhysicsComponent* component) : m_component(component) {}
-    void ContactPointAdded(physics::ContactPointEvent& event) override { m_component->OnBodyContact(event); }
+    void ContactPointAdded(physics::ContactPointEvent& event) override
+    {
+        // hkpContactListener::collisionAddedCallback when the two bodies meet,
+        // then contactPointCallback for the point.
+        if (event.firstContact)
+            m_component->OnBodyContact(event);
+        m_component->OnContactPoint(event);
+    }
 
 private:
     PhysicsComponent* m_component;
@@ -185,6 +192,7 @@ void PhysicsComponent::CreateBodies()
         rigidBody->AddContactListener(this, std::make_unique<PhysicsComponentContactAdapter>(this));
 
         rigidBody->SetMotionType(physics::MotionType::Keyframed);
+        rigidBody->isCharacter = true;
         rigidBody->SetGravityFactor(0.0f);
         rigidBody->SetMaxAngularVelocity(0.0f);
         rigidBody->AddReference();

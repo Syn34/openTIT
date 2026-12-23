@@ -27,6 +27,7 @@
 #include "ape/tuning/ApeTuning.h"
 #include "sly/game/PhysicsJobQueue.h"
 #include "middleware/havok/hkJobQueue.h"
+#include "crt/libc/Libc.h"
 
 #include <algorithm>
 #include <cmath>
@@ -1304,6 +1305,34 @@ bool World::ReportContact(ContactPointEvent& event, ContactPair& pair)
     return true;
 }
 
+bool World::ReportCharacterContact(Body& character, Body& other, const ape::Vec3& position, const ape::Vec3& normal,
+                                   float separatingVelocity, bool isFirst)
+{
+    if (character.m_world != this || other.m_world != this)
+        return true;
+    if (const ContactPair* const pair = m_contacts->Find(character, other); pair && pair->isTouching)
+        return true;
+    ContactPointEvent event;
+    const bool isInOrder = character.uid < other.uid;
+    event.bodies[0] = isInOrder ? &character : &other;
+    event.bodies[1] = isInOrder ? &other : &character;
+    event.normal = isInOrder ? normal : Scale(normal, -1.0f);
+    event.position = position;
+    event.separatingVelocity = separatingVelocity;
+    event.firstContact = isFirst;
+    // The listeners are not to change the world here, as during a step.
+    const bool wasStepping = m_stepping;
+    m_stepping = true;
+    character.AddReference();
+    other.AddReference();
+    event.bodies[0]->FireContact(event);
+    event.bodies[1]->FireContact(event);
+    character.RemoveReference();
+    other.RemoveReference();
+    m_stepping = wasStepping;
+    return !event.disabled;
+}
+
 bool World::HasSolverHook(const Body* body) const
 {
     return std::any_of(m_solverHooks.begin(), m_solverHooks.end(),
@@ -1994,7 +2023,7 @@ ImpactSettings CastSettings()
 } // namespace
 
 float World::LinearCast(const Body& body, const ape::Matrix34& from, const ape::Vec3& to, float minMass,
-                        ape::Vec3* normal) const
+                        ape::Vec3* normal, Body** met, const std::vector<Body*>* passed) const
 {
     const Shape& shape = body.GetShape();
     if (shape.kind == ShapeKind::None)
@@ -2005,10 +2034,11 @@ float World::LinearCast(const Body& body, const ape::Matrix34& from, const ape::
     const std::vector<WorldObject*> nearby = m_broadPhase->NearBox(BoxAround(shape.WorldBounds(from), shape.WorldBounds(target)));
     // The first body in the way sets how far it gets.
     const ShapeSweep sweep = StraightSweep(from, to);
-    const auto blocks = [&](WorldObject* object) -> const Body* {
+    const auto blocks = [&](WorldObject* object) -> Body* {
         Body* const other = object->AsBody();
         if (!other || other == &body || other->GetShape().kind == ShapeKind::None || !PairAccepts(body, *other)
-            || (other->IsDynamic() && other->Mass() < minMass))
+            || (other->IsDynamic() && other->Mass() < minMass)
+            || (passed && std::find(passed->begin(), passed->end(), other) != passed->end()))
             return nullptr;
         return other;
     };
@@ -2016,12 +2046,14 @@ float World::LinearCast(const Body& body, const ape::Matrix34& from, const ape::
         float free = 1.0f;
         for (WorldObject* object : nearby) {
             ShapeImpact impact;
-            const Body* const other = blocks(object);
+            Body* const other = blocks(object);
             if (other && FindImpact(shape, sweep, other->GetShape(), Standing(other->Transform()), settings, impact)
                 && impact.fraction < free) {
                 free = impact.fraction;
                 if (normal)
                     *normal = impact.point.normal;
+                if (met)
+                    *met = other;
             }
         }
         return free;
@@ -2135,13 +2167,14 @@ void World::RegisterNamedBody(Body* body)
 
 // @func 0x0034654C World::FindNamedBody
 // NOTE: the console asks each physics system of the level in turn for a
-// rigid body of that name; an empty name finds nothing.
+// rigid body of that name, upper and lower case alike (the data often differ
+// from the definitions there); an empty name finds nothing.
 Body* World::FindNamedBody(const char* name) const
 {
     if (!name || !name[0])
         return nullptr;
     for (Body* body : m_namedBodies)
-        if (std::strcmp(body->Name(), name) == 0)
+        if (crt::StrCaseCmp(body->Name(), name) == 0)
             return body;
     return nullptr;
 }

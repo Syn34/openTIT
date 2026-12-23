@@ -53,9 +53,31 @@ float CharacterBody::FootOffset() const
     return Dot(Sub(centre, frame.translation), up) - extent;
 }
 
-float CharacterBody::FreeWay(const ape::Matrix34& frame, const ape::Vec3& to, ape::Vec3* normal) const
+float CharacterBody::FreeWay(const ape::Matrix34& frame, const ape::Vec3& to, ape::Vec3* normal, Body** met) const
 {
-    return m_body->GetWorld()->LinearCast(*m_body, frame, to, kPushedMassShare * m_body->Mass(), normal);
+    return m_body->GetWorld()->LinearCast(*m_body, frame, to, kPushedMassShare * m_body->Mass(), normal, met,
+                                          &m_passed);
+}
+
+bool CharacterBody::Touch(Body& other, const ape::Vec3& normal, const ape::Vec3& velocity)
+{
+    const auto has = [&other](const std::vector<uint32_t>& uids) {
+        return std::find(uids.begin(), uids.end(), other.uid) != uids.end();
+    };
+    if (has(m_touching))
+        return true;   // told of it already
+    m_touching.push_back(other.uid);
+    const ape::Vec3 centre = m_body->CenterOfMass();
+    const ape::Vec3 at = Sub(centre, Mul(normal, m_body->GetShape().BoundingRadius()));
+    const float separating = Dot(Sub(velocity, other.LinearVelocity()), normal);
+    if (m_body->GetWorld()->ReportCharacterContact(*m_body, other, at, normal, separating, !has(m_wasTouching)))
+        return true;
+    // NOTE: on the console two characters whose contact is not answered are kept apart by World::StepFrame, from
+    // the frame after; here they don't get into each other to begin with.
+    if (other.isCharacter)
+        return true;
+    m_passed.push_back(&other);
+    return false;
 }
 
 void CharacterBody::Contacts(std::vector<BodyContact>& out) const
@@ -63,9 +85,11 @@ void CharacterBody::Contacts(std::vector<BodyContact>& out) const
     m_body->GetWorld()->ContactsOf(*m_body, out);
     const float lightest = kPushedMassShare * m_body->Mass();
     out.erase(std::remove_if(out.begin(), out.end(),
-                             [lightest](const BodyContact& contact) {
-                                 return contact.other && contact.other->IsDynamic()
-                                        && contact.other->Mass() < lightest;
+                             [this, lightest](const BodyContact& contact) {
+                                 return contact.other
+                                        && ((contact.other->IsDynamic() && contact.other->Mass() < lightest)
+                                            || std::find(m_passed.begin(), m_passed.end(), contact.other)
+                                                   != m_passed.end());
                              }),
               out.end());
 }
@@ -223,7 +247,7 @@ bool CharacterBody::TryStep(const ape::Vec3& delta)
     return true;
 }
 
-ape::Vec3 CharacterBody::SlideMove(const ape::Vec3& delta, CharacterMoveResult& result)
+ape::Vec3 CharacterBody::SlideMove(const ape::Vec3& delta, const ape::Vec3& velocity, CharacterMoveResult& result)
 {
     const ape::Vec3& up = m_settings.up;
     ape::Vec3 remaining = delta;
@@ -236,7 +260,12 @@ ape::Vec3 CharacterBody::SlideMove(const ape::Vec3& delta, CharacterMoveResult& 
         ape::Matrix34 frame = m_body->Transform();
         const ape::Vec3 target = Add(frame.translation, remaining);
         ape::Vec3 met;
-        const float f = FreeWay(frame, target, &met);
+        Body* inTheWay = nullptr;
+        const float f = FreeWay(frame, target, &met, &inTheWay);
+        if (f < 1.0f && inTheWay && !Touch(*inTheWay, met, velocity)) {
+            --slide;   // (each body lets it through once)
+            continue;
+        }
         if (f >= 1.0f) {
             frame.translation = target;
             m_body->SetTransform(frame);
@@ -307,12 +336,15 @@ CharacterMoveResult CharacterBody::Move(const ape::Vec3& velocity, float dt)
         return result;
     }
 
+    m_wasTouching.swap(m_touching);
+    m_touching.clear();
+    m_passed.clear();
     const ape::Vec3& up = m_settings.up;
     const CharacterSupport before = CheckSupport();
     Depenetrate(kRecoverySpeed * dt);
     const ape::Matrix34 startFrame = m_body->Transform();
     const ape::Vec3 start = startFrame.translation;
-    SlideMove(Mul(velocity, dt), result);
+    SlideMove(Mul(velocity, dt), velocity, result);
 
     // Keep to the ground going down steps and slopes, unless moving away
     // from it.
@@ -332,6 +364,8 @@ CharacterMoveResult CharacterBody::Move(const ape::Vec3& velocity, float dt)
 
     result.position = m_body->Position();
     result.support = CheckSupport();
+    if (result.support.touching && result.support.ground)
+        Touch(*result.support.ground, result.support.normal, velocity);
     ape::Vec3 moved = Mul(Sub(result.position, start), 1.0f / dt);
     // Steps and snapping are not motion the character should keep.
     if (result.stepped || result.support.supported)

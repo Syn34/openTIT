@@ -17,6 +17,8 @@
 
 #include "ape/math/ApeMath.h"
 
+#include <vector>
+
 namespace sly {
 namespace physics {
 
@@ -81,10 +83,14 @@ private:
     // How far the body gets from `frame` to `to`, and what it touches, not
     // counting loose bodies much lighter than the character: those are
     // pushed out of its way and never stop or move it.
-    float FreeWay(const ape::Matrix34& frame, const ape::Vec3& to, ape::Vec3* normal = nullptr) const;
+    float FreeWay(const ape::Matrix34& frame, const ape::Vec3& to, ape::Vec3* normal = nullptr,
+                  Body** met = nullptr) const;
+    // Tells the listeners of both bodies that the character, moving at `velocity`, runs into `other`. False when
+    // one of them does not want it stopped there (it breaks): the body is let through then, in this move.
+    bool Touch(Body& other, const ape::Vec3& normal, const ape::Vec3& velocity);
     void Contacts(std::vector<BodyContact>& out) const;
-    // Moves by `delta` with sliding; returns the motion left unmade.
-    ape::Vec3 SlideMove(const ape::Vec3& delta, CharacterMoveResult& result);
+    // Moves by `delta` with sliding, telling what it runs into at `velocity`; returns the motion left unmade.
+    ape::Vec3 SlideMove(const ape::Vec3& delta, const ape::Vec3& velocity, CharacterMoveResult& result);
     // Tries to climb a ledge in front: up, along `delta`, then down.
     bool TryStep(const ape::Vec3& delta);
     // First blocking contact normal at `frame`'s position nudged by `push`.
@@ -94,6 +100,9 @@ private:
 
     Body* m_body = nullptr;
     CharacterSettings m_settings;
+    std::vector<uint32_t> m_touching;     // uids of the bodies touched in this move
+    std::vector<uint32_t> m_wasTouching;  // and in the one before
+    std::vector<Body*> m_passed;          // those that do not stop the character in this move
 };
 
 } // namespace physics

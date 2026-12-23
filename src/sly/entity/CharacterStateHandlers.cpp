@@ -5546,7 +5546,8 @@ bool Character::HandleState47(const StateMessage& msg)
     if (fromSpline) {
         const float* powers = &tuning.climbJumpPowerMaxRail;
         power = powers[attach->jumpKind - 2];
-        const float height = (from == kAttachFrom_Spring && !(classBits & kClass_0800)) ? surface.value_08 : surface.value_04;
+        // A spring's second height tag is for the charged jump.
+        const float height = (from == kAttachFrom_Spring && (classBits & kClass_0800)) ? surface.value_08 : surface.value_04;
         if (height >= 0.0f)
             power = std::sqrt(-(2.0f * height * gravity));
         flag10 = flag10 || (surface.flags & physics::SplineSurface::kFlag_1DFF78B4);

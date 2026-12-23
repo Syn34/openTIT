@@ -604,6 +604,8 @@ public:
     // hkpEntity::m_uid (+0xD0): handed out by the world on add, in add order; sorting
     // by it keeps callback order independent of memory addresses.
     uint32_t uid = 0xFFFFFFFFu;
+    // The body of a character (hkpMotion type 7, MOTION_CHARACTER, on the console): physics::CharacterBody moves it.
+    bool isCharacter = false;
 
     // Releases the storage of empty listener lists.
     void DeallocateInternalArrays();
@@ -986,9 +988,16 @@ public:
     void QueryAabb(const ape::Aabb& box, bool includePhantoms, std::vector<WorldObject*>& out) const;
     // Moves `body`'s shape from `from` towards `to` against the other bodies;
     // returns the reached fraction (1 when the way is free). Dynamic bodies
-    // lighter than `minMass` are not in the way.
+    // lighter than `minMass` and those in `passed` are not in the way; `met`
+    // gets the body that is.
     float LinearCast(const Body& body, const ape::Matrix34& from, const ape::Vec3& to, float minMass = 0.0f,
-                     ape::Vec3* normal = nullptr) const;
+                     ape::Vec3* normal = nullptr, Body** met = nullptr,
+                     const std::vector<Body*>* passed = nullptr) const;
+    // A character's body runs into `other` (`normal` points from that one towards the character): both bodies'
+    // listeners hear of it as in a step, and the hits they give wait for the end of the next one. False when one
+    // of them does not want the contact answered. Nothing happens for bodies that the step itself reports.
+    bool ReportCharacterContact(Body& character, Body& other, const ape::Vec3& position, const ape::Vec3& normal,
+                                float separatingVelocity, bool isFirst);
     // Moves `shape` (placed with its owner's frame `from`) to the position
     // `to` and reports every body it touches on the way whose filter word is
     // accepted against `filterInfo` (0 accepts everything), one contact per
