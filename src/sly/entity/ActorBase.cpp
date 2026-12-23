@@ -496,6 +496,8 @@ bool ActorEntity::PostUpdate(float dt)
 }
 
 // @func 0x000E7810 ActorEntity::ApplyRootMotion
+// As the base's, but the bodies are not placed here: Update drives them to
+// their parts.
 void ActorEntity::ApplyRootMotion(float dt)
 {
     if (animController) {
@@ -503,6 +505,7 @@ void ActorEntity::ApplyRootMotion(float dt)
         if (!SameTransform(delta, ape::world::kWorldIdentity)) {
             ape::Matrix34 moved;
             ape::world::Matrix34Mul(moved, delta, transform);
+            Entity::SetTransform(moved);
             SetLocalTransform(moved);
         }
     }

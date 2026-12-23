@@ -944,12 +944,14 @@ void BendPreviewAlong(const TrajectoryResult& out, const TrajectoryQuery& q)
         ape::Vec3 z = along;
         if (length >= kEpsilon)
             z = TrajScale(toPrevious, 1.0f / length);
-        ape::Matrix34& f = frames[i];
+        // Walking back from the end: the last bone, the arrow's head, comes first.
+        const uint32_t bone = segments - 1 - i;
+        ape::Matrix34& f = frames[bone];
         f.xAxis = side;
         f.zAxis = z;
         f.yAxis = TrajCross(z, side);
         f.translation = previous;
-        lengths[i] = length;
+        lengths[bone] = length;
         previous = point;
     }
 
