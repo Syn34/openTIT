@@ -1060,6 +1060,17 @@ void UpdateGui(float dt)
                 SendGuiEvent(4, pad, focus, reinterpret_cast<uintptr_t>(s_slots[pad]));
         }
         if (!focus && (input.flags & kGuiPadInput_Cursor) != 0) {
+            // PC: a page can still slide into its place after its first entry got the focus and
+            // the cursor. While nobody moves the cursor, the entry keeps the focus.
+            static float s_lastCursor[kGuiSlotCount][2];
+            const bool rests = input.cursor[0] == s_lastCursor[pad][0] && input.cursor[1] == s_lastCursor[pad][1];
+            s_lastCursor[pad][0] = input.cursor[0];
+            s_lastCursor[pad][1] = input.cursor[1];
+            auto* held = static_cast<ApeGuiObject*>(s_slots[pad]);
+            if (rests && held && held->IsVisible() && held->HasFlag(ApeGuiObject::kFlag_30))
+                focus = held;
+        }
+        if (!focus && (input.flags & kGuiPadInput_Cursor) != 0) {
             float screen[2];
             GetGuiScreenSize(screen);
             const float point[2] = { (input.cursor[0] + 1.0f) * screen[0] * 0.5f,

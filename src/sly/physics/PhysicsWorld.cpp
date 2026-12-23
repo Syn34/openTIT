@@ -935,34 +935,56 @@ void Phantom::DropOverlap(WorldObject* object)
         entry.second->OverlapRemoved(*this, *object);
 }
 
+static bool Contains(const ape::Aabb& outer, const ape::Aabb& inner)
+{
+    return outer.min.x <= inner.min.x && outer.min.y <= inner.min.y && outer.min.z <= inner.min.z &&
+           outer.max.x >= inner.max.x && outer.max.y >= inner.max.y && outer.max.z >= inner.max.z;
+}
+
 // NOTE: the console moves the phantom's box in the broad phase and hears which pairs begin
 // and end, so its overlaps are those of the boxes; the port tests the shapes themselves.
 // @func 0x00928CA8 hkpPhantom::updateBroadPhase
 void Phantom::UpdateOverlaps(World& world)
 {
+    const ape::Aabb bounds = WorldBounds();
     std::vector<WorldObject*> now;
-    ape::Aabb bounds = WorldBounds();
     for (WorldObject* object : world.BroadPhase().Partners(*this)) {
         Body* const body = object->AsBody();
         if (!body || !world.PairAccepts(*this, *body))
             continue;
-        if (!ape::AabbOverlaps(bounds, body->WorldBounds()))
+        const ape::Aabb box = body->WorldBounds();
+        if (!ape::AabbOverlaps(bounds, box))
             continue;
-        bool inside = m_kind == PhantomKind::Aabb
-                          ? ShapeOverlapsAabb(body->GetShape(), body->Transform(), m_box)
-                          : ShapesOverlap(m_shape, m_transform, body->GetShape(), body->Transform());
-        if (inside)
+        const bool isAabb = m_kind == PhantomKind::Aabb;
+        if (isAabb && Contains(m_box, box))   // most of what is in the large ones
+            now.push_back(body);
+        else if (isAabb ? ShapeOverlapsAabb(body->GetShape(), body->Transform(), m_box)
+                        : ShapesOverlap(m_shape, m_transform, body->GetShape(), body->Transform()))
             now.push_back(body);
     }
-    // Report leavers first, then newcomers.
-    std::vector<WorldObject*> previous = m_overlaps;
-    for (WorldObject* object : previous)
-        if (std::find(now.begin(), now.end(), object) == now.end())
-            DropOverlap(object);
-    for (WorldObject* object : now) {
+
+    // Large phantoms hold hundreds of bodies, so both lists are compared by marks. Everything is
+    // decided before the first listener is called: it may take objects away.
+    const uint32_t before = ++world.m_overlapMark;
+    for (WorldObject* object : m_overlaps)
+        object->m_overlapMark = before;
+    std::vector<WorldObject*> newcomers;
+    for (WorldObject* object : now)
+        if (object->m_overlapMark != before)
+            newcomers.push_back(object);
+    const uint32_t inside = ++world.m_overlapMark;
+    for (WorldObject* object : now)
+        object->m_overlapMark = inside;
+    std::vector<WorldObject*> leavers;
+    for (WorldObject* object : m_overlaps)
+        if (object->m_overlapMark != inside)
+            leavers.push_back(object);
+
+    for (WorldObject* object : leavers)
+        DropOverlap(object);
+    for (WorldObject* object : newcomers)
         if (!IsOverlapping(object))
             AddOverlap(object);
-    }
 }
 
 // ===========================================================================

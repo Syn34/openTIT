@@ -363,6 +363,7 @@ protected:
     explicit WorldObject(ObjectType type) : m_type(type) {}
 
     friend class World;
+    friend class Phantom;
     ObjectType m_type;
     int m_refCount = 1;
     World* m_world = nullptr;
@@ -372,6 +373,7 @@ protected:
     mutable std::shared_ptr<const hk::ConvexShape> m_contactShape;   // made from m_shape when needed
     std::vector<std::pair<uint32_t, uint64_t>> m_properties;
     size_t m_broadPhaseIndex = size_t(-1);
+    uint32_t m_overlapMark = 0;   // of Phantom::UpdateOverlaps
 };
 
 // -- contact and entity listeners ----------------------------------------------
@@ -1104,6 +1106,7 @@ private:
     uint32_t m_lastEntityUid = 0;   // hkpWorld::m_lastEntityUid
     uint32_t m_layerMask[32];
     bool m_layersChanged = false;
+    uint32_t m_overlapMark = 0;              // of Phantom::UpdateOverlaps
     PairFilter m_pairFilter;
     std::vector<std::pair<Body*, ContactSolverHook>> m_solverHooks;
     bool m_stepping = false;
