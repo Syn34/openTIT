@@ -234,6 +234,7 @@ float PhysicsWorldGravity();
 // Gravity of the physics world a body is in (hkpWorld::setGravity 0x0092D2A8
 // with (0, g, 0)); nothing for a body outside a world.
 void RigidBodySetWorldGravity(void* body, float gravity);
+void RigidBodySetWorldGravity(void* body, const ape::Vec3& gravity);
 // Collision group of a body (filter word +0x2C bits 16-31).
 uint32_t RigidBodyCollisionGroup(void* body);
 // Adds an action to the game physics world (hkpWorld::addAction 0x0092E9D8).

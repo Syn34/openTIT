@@ -28,6 +28,7 @@ namespace hk::game_copies { void registerGameProductFeatures(); }
 #include "sly/anim/AnimStream.h"
 #include "ape/level/ApeGuiMovie.h"
 #include "sly/game/LevelEditorPieces.h"
+#include "sly/game/AlterEgoParams.h"
 #include "sly/game/GameStateHooks.h"
 #include "sly/levels/ai/AIController.h"
 #include "sly/gameplay/MinigameClasses.h"
@@ -252,7 +253,37 @@ gameplay::Minigame* CreateLevelMode3(SlyGame& game, const void* params)
 // shooter, configured by the level's mechanic block, with no owner entity.
 gameplay::Minigame* CreateLevelMode4(SlyGame& game, const void* params)
 {
-    return new gameplay::MinigameB20748(&game, static_cast<const gameplay::MinigameB20748::Config*>(params), nullptr);
+    // PC: the level keeps the block with its lists as vectors; the minigame takes pointers and counts.
+    const auto& mechanic = *static_cast<const LevelParams::Mechanic*>(params);
+    gameplay::MinigameB20748::Config config{};
+    config.field_00 = mechanic.character;
+    config.cameraTarget = mechanic.camera;
+    config.cameraSpline = mechanic.spline;
+    config.cameraSpeedLeft = mechanic.speedMin;
+    config.cameraSpeedRight = mechanic.speedMax;
+    config.screenMin = mechanic.field_14;
+    config.screenMax = mechanic.field_18;
+    config.shipSpeedScale = mechanic.field_1C;
+    config.damping = mechanic.damping;
+    if (AlterEgoWaves* const data = mechanic.alterEgo.get()) {
+        data->views.clear();
+        for (const AlterEgoWaveDesc& wave : data->waves) {
+            gameplay::HackShooterWaveDesc& view = data->views.emplace_back();
+            view.splineParam = wave.splineParam;
+            view.eventCount = int32_t(wave.events.size());
+            view.groupCount = int32_t(wave.groups.size());
+            view.formationCount = int32_t(wave.formations.size());
+            view.setsSpeed = wave.setsSpeed;
+            view.speed = wave.speed;
+            view.events = wave.events.data();
+            view.formations = wave.formations.data();
+        }
+        config.waveCount = uint32_t(data->views.size());
+        config.waves = data->views.data();
+        config.nodeCount = uint32_t(data->tags.size());
+        config.nodeNames = data->tags.data();
+    }
+    return new gameplay::MinigameB20748(&game, &config, nullptr);
 }
 entity::GameCamera* CreateDefaultGameCamera(agl::AglRenderTarget* view)
 {

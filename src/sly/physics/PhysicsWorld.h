@@ -903,7 +903,9 @@ public:
 
     // Gravity along the world's up axis (y); negative pulls down.
     float Gravity() const { return m_gravity; }
-    void SetGravity(float g) { m_gravity = g; }
+    void SetGravity(float g) { m_gravity = g; m_sideGravity = {0.0f, 0.0f, 0.0f, 0.0f}; }
+    // The whole vector (hkpWorld::setGravity): a tilted board pulls sideways too.
+    void SetGravity(const ape::Vec3& g) { m_gravity = g.y; m_sideGravity = {g.x, 0.0f, g.z, 0.0f}; }
 
     // Collision layer table: whether objects on layers a and b collide.
     bool LayersCollide(uint32_t a, uint32_t b) const;
@@ -1102,6 +1104,7 @@ private:
     std::vector<QueuedRayCast> m_rayQueue;   // +0x38 (0x40-byte commands)
     std::unique_ptr<ContactManager> m_contacts;
     float m_gravity = -9.81f;
+    ape::Vec3 m_sideGravity{ 0.0f, 0.0f, 0.0f, 0.0f };   // the x and z of the gravity
     float m_lastDeltaTime = 1.0f / 60.0f;
     float m_currentTime = 0.0f;
     float m_currentPsiTime = 0.0f;

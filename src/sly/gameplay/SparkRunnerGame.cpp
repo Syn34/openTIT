@@ -114,6 +114,7 @@ constexpr float kShortDelay = 0.1f;
 constexpr float kStartTextDelay = 0.8f;
 constexpr float kAttachParamLimit = 0.5f;
 constexpr float kBonusPerSecond = 10.0f;
+constexpr float kStickTilt = 0.6f;                      // PC: sine of the tilt at full stick (about 37 degrees)
 constexpr int kTableRows = 5;
 constexpr int kLetters = 4;
 const uint8_t kNoTint[4] = {0, 0, 0, 0};                // 0x01164CA4
@@ -180,20 +181,8 @@ void* BallBody(entity::RigidProp* ball) { return ball->GetRigidBody(); }
 
 void StopBall(void* body) { entity::RigidBodySetLinearVelocity(body, kZero); }
 
-// Gravity of the board. NOTE: the console sets the whole gravity vector of
-// the physics world (hkpWorld::setGravity); the port's physics world only
-// has gravity along y, so the part in the board's plane is added to the
-// ball's velocity here instead (see the CROSS-AREA note of this file).
-void SetBoardGravity(void* body, const ape::Vec3& gravity, float dt)
-{
-    entity::RigidBodySetWorldGravity(body, gravity.y);
-    if (dt > 0.0f && (gravity.x != 0.0f || gravity.z != 0.0f)) {
-        ape::Vec3 velocity = entity::RigidBodyLinearVelocity(body);
-        velocity.x += gravity.x * dt;
-        velocity.z += gravity.z * dt;
-        entity::RigidBodySetLinearVelocity(body, velocity);
-    }
-}
+// Gravity of the board: that of the whole physics world (hkpWorld::setGravity).
+void SetBoardGravity(void* body, const ape::Vec3& gravity) { entity::RigidBodySetWorldGravity(body, gravity); }
 
 } // namespace
 
@@ -556,7 +545,7 @@ void MinigameB206A8::Update(entity::RigidProp* ball, float dt)
         if (!CutsceneOrSequence() && TimeInState(0) > kShortDelay)
             SetState(0, kState_Countdown);
         StopBall(BallBody(ball));
-        SetBoardGravity(BallBody(ball), kZero, 0.0f);
+        SetBoardGravity(BallBody(ball), kZero);
         break;
     case kState_Countdown:
         UpdateCountdown(ball);
@@ -648,7 +637,7 @@ void MinigameB206A8::UpdateStart(entity::RigidProp* ball)
     }
     void* body = BallBody(ball);
     StopBall(body);
-    SetBoardGravity(body, kZero, 0.0f);
+    SetBoardGravity(body, kZero);
 }
 
 // State 2: the board tilts with the input. At full speed the gravity loses
@@ -689,7 +678,7 @@ void MinigameB206A8::UpdateRolling(entity::RigidProp* ball, float dt)
                 gravity = Difference(gravity, Scaled(velocity, along / speedSq));
         }
     }
-    SetBoardGravity(body, gravity, dt);
+    SetBoardGravity(body, gravity);
 
     // Fell off the board.
     if (GetState(0) != kState_Fallen && ball->Position().y < kFallHeight) {
@@ -752,7 +741,7 @@ void MinigameB206A8::EndRound(entity::RigidProp* ball)
     }
     HideElement(kHud_PlayHud);
     StopBall(body);
-    SetBoardGravity(body, kZero, 0.0f);
+    SetBoardGravity(body, kZero);
 }
 
 // States 3 and 5: the ball is pulled onto the rail (at the rail speed, or
@@ -788,7 +777,7 @@ void MinigameB206A8::UpdateToRail(entity::RigidProp* ball, float dt, int state)
     } else {
         position = Sum(position, Scaled(toRail, step));
         entity::RigidBodySetGravityFactor(body, 0.0f);
-        SetBoardGravity(body, kZero, 0.0f);
+        SetBoardGravity(body, kZero);
         StopBall(body);
         camera::SetHavokEntityPosition(body, position);
         ball->SetTransform(entity::RigidBodyTransform(body));
@@ -845,7 +834,7 @@ void MinigameB206A8::UpdateOnRail(entity::RigidProp* ball, float dt)
     rail->EvaluatePosition(railParam, here, false);
     camera::SetHavokEntityPosition(body, here);
     entity::RigidBodySetGravityFactor(body, 0.0f);
-    SetBoardGravity(body, kZero, 0.0f);
+    SetBoardGravity(body, kZero);
     StopBall(body);
 
     // Rails within jump reach, one per stick direction.
@@ -909,7 +898,7 @@ void MinigameB206A8::UpdateFallen(entity::RigidProp* ball, float dt)
         g_game->ChangeState(1, 5);
     void* body = BallBody(ball);
     StopBall(body);
-    SetBoardGravity(body, kZero, 0.0f);
+    SetBoardGravity(body, kZero);
     inputDirection = kZero;
 }
 
@@ -1013,7 +1002,7 @@ void MinigameB206A8::UpdateCountdown(entity::RigidProp* ball)
         hud::ReshowText(-1.0f, startText, nullptr, true);
     }
     StopBall(body);
-    SetBoardGravity(body, kZero, 0.0f);
+    SetBoardGravity(body, kZero);
     inputDirection = kZero;
 }
 
@@ -1022,7 +1011,7 @@ void MinigameB206A8::HoldBall(entity::RigidProp* ball)
     void* body = BallBody(ball);
     camera::SetHavokEntityPosition(body, holdPosition);
     entity::RigidBodySetGravityFactor(body, 0.0f);
-    SetBoardGravity(body, kZero, 0.0f);
+    SetBoardGravity(body, kZero);
     StopBall(body);
 }
 
@@ -1081,6 +1070,7 @@ ape::Vec3 MinigameB206A8::TiltGravity()
     // The average tilt of the last quarter second.
     float x = 0.0f;
     float z = 0.0f;
+    bool hasTilt = false;
     const AppPlayer& app = FirstAppPlayer();
     if (app.pad && app.pad->IsPad()) {
         static ape::Vec3 samples[PadMotionHistory::kSamples];
@@ -1094,7 +1084,14 @@ ape::Vec3 MinigameB206A8::TiltGravity()
             if (length > 1e-05f) {
                 x = sum.x / length;
                 z = sum.z / length;
+                hasTilt = true;
             }
+        }
+        // PC: a pad without motion sensors reads nothing at all (a lying one still has the weight on y). The
+        // left stick tilts the board then; the jumps between rails use it too, but only while on a rail.
+        if (!hasTilt) {
+            x = app.GetAnalog(0) * kStickTilt;
+            z = app.GetAnalog(1) * kStickTilt;
         }
     }
 

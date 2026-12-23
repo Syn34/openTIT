@@ -2823,7 +2823,9 @@ void EnemyAI::OnContact(physics::ContactPointEvent& event)
         if (otherEntity && player && player->HasTypeBit(1) && otherEntity == player)
             PostGameMessage(otherEntity, entity, kMsg_Squash, 0, true);
     }
-    if (state == kState_Grabbed)
+    // PC: the character model meets the ground in the frame of the throw itself, before the state changes
+    // to thrown (on the console the world steps after that): pushed off, he is held no more.
+    if (state == kState_Grabbed && !(enemyFlagsA & kEA_Bit1))
         event.disabled = true;
     if (state != kState_Thrown || (enemyFlagsA & kEA_WallHit))
         return;

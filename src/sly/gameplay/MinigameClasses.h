@@ -1567,11 +1567,14 @@ public:
         uint32_t field_00;
         uint32_t cameraTarget;     // +0x04 (+0x40) camera definition whose view the camera starts with
         uint32_t cameraSpline;     // +0x08 (+0x44) name of the spline the camera follows
-        uint32_t field_0C[4];
-        // +0x1C (+0x58): the ships' speed scale. The config is handed to the
-        // ships as their tuning record (entity::CompoundEntity::Tuning).
-        float shipSpeedScale;
-        uint32_t field_20;
+        // The config is handed to the ships as their tuning record
+        // (entity::CompoundEntity::Tuning), which has these at the same places.
+        float cameraSpeedLeft;     // +0x0C (+0x48)
+        float cameraSpeedRight;    // +0x10 (+0x4C)
+        float screenMin;           // +0x14 (+0x50)
+        float screenMax;           // +0x18 (+0x54)
+        float shipSpeedScale;      // +0x1C (+0x58)
+        float damping;             // +0x20 (+0x5C)
         uint32_t waveCount;        // +0x24 (+0x60)
         HackShooterWaveDesc* waves;   // +0x28 (+0x64)
         uint32_t nodeCount;        // +0x2C (+0x68) checkpoints in `nodes`

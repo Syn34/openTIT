@@ -357,6 +357,13 @@ void RigidBodySetWorldGravity(void* body, float gravity)
             world->SetGravity(gravity);
     }
 }
+void RigidBodySetWorldGravity(void* body, const ape::Vec3& gravity)
+{
+    if (body) {
+        if (physics::World* world = static_cast<physics::WorldObject*>(body)->GetWorld())
+            world->SetGravity(gravity);
+    }
+}
 
 float PhysicsWorldGravity()
 {

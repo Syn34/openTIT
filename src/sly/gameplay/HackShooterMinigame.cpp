@@ -1020,6 +1020,8 @@ void MinigameB20748::Reset()
         HackShooterWaveDesc& wave = config.waves[w];
         wave.used = false;
         for (int32_t f = 0; f < wave.formationCount; ++f) {
+            if (f >= config.waves[0].formationCount)
+                break;   // PC: past the end of the first wave's list
             const HackShooterFormationDesc& formation = config.waves[0].formations[f];
             if (formation.count <= 0)
                 continue;

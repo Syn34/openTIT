@@ -409,7 +409,7 @@ void BallRollComponent::PoseBone()
 // @func 0x002D2E9C BallRollComponent::OnContactPointAdded (thunk, +0x18)
 void BallRollComponent::OnContactPointAdded(const void* event)
 {
-    // The other side of the contact; the normal points from the ball to it.
+    // The other side of the contact; the normal points from it to the ball.
     const bool ballIsFirst = objects::AddedContactBody(event, 0) == body;
     PhysicsBody* other = objects::AddedContactBody(event, ballIsFirst ? 1 : 0);
     const ape::Vec3 position = objects::AddedContactPosition(event);

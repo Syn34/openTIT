@@ -1367,12 +1367,20 @@ void PhysicsComponent::StopMotion()
 }
 
 // @func 0x002696E0 PhysicsComponent::SetVelocity
+// PC: the world carries a keyframed body through everything, so the new velocity goes through the
+// character model like the one of Update (a guard slammed down went through the street otherwise).
+// NOTE: attached to something (climbing), it is set as it is: the attachment has the character's place.
 void PhysicsComponent::SetVelocity(const ape::Vec3& newVelocity, float dt)
 {
     field_250 = {newVelocity.x, newVelocity.y, newVelocity.z, 0.0f};
     requestedVelocity = field_250;
-    if (body && body->InWorld() && dt >= 1e-5f)
+    if (!body || !body->InWorld() || dt < 1e-5f)
+        return;
+    const uint32_t mode = MovementMode();
+    if (mode == kPhysMode_Climb || mode == kPhysMode_WallClimb)
         body->SetLinearVelocity(field_250);
+    else
+        MoveCharacter(field_250, dt);
 }
 
 // @func 0x0026E2F8 PhysicsComponent::HitTouchingEntities

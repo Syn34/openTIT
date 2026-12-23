@@ -1543,7 +1543,7 @@ void World::Integrate(float dt)
     for (Body* body : m_bodies)
         body->m_stepStart = body->m_transform;
     m_continuous->BeginStep(stepInfo);
-    m_solverInfo->setStep(stepInfo, {0.0f, m_gravity, 0.0f, 0.0f});
+    m_solverInfo->setStep(stepInfo, {m_sideGravity.x, m_gravity, m_sideGravity.z, 0.0f});
     const hk::Vector4 gravityStep = m_solverInfo->gravityStep;
 
     StepJobs jobs(*m_solverInfo, stepInfo);
