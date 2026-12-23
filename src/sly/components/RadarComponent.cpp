@@ -748,8 +748,8 @@ float RadarComponent::UpdatePath(float dt, RadarPath* path, int32_t& order)
         }
     }
 
-    // Where the marker is: the entity (its aim point for players, its
-    // bounds for physical ones), the point instance or ahead on the spline.
+    // Where the marker is: the entity (its aim point for players, the floor of
+    // a trigger), the point instance or ahead on the spline.
     ape::Vec3 target{0.0f, 0.0f, 0.0f, 0.0f};
     if (showGuide || sweepShown || showPieces) {
         ape::Matrix34 from = ape::world::kWorldIdentity;
@@ -762,11 +762,10 @@ float RadarComponent::UpdatePath(float dt, RadarPath* path, int32_t& order)
                 from.translation = entity->GetAimPoint();
                 to.translation = entity->Position();
             } else if (entity->typeBits[0] & 0x00400000u) {
-                // NOTE: the console takes x and z of the bounds' centre and
-                // the height from their extent; the port uses the centre.
+                // A trigger: the floor of its volume.
                 const ape::Aabb bounds = entity->GetBounds(false);
-                from.translation = {(bounds.min.x + bounds.max.x) * 0.5f, (bounds.min.y + bounds.max.y) * 0.5f,
-                                    (bounds.min.z + bounds.max.z) * 0.5f, 0.0f};
+                from.translation = entity->Position();
+                from.translation.y -= (bounds.max.y - bounds.min.y) * 0.5f;
                 to = from;
             } else {
                 from.translation = entity->Position();
