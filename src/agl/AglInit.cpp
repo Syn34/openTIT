@@ -237,15 +237,13 @@ void CopySurfaceRect(const AglTextureImage* image, const AglSurface* source, int
 }
 
 // @func 0x00537C18 GetCaptureSourceSurface
-// NOTE: the console picks the surface holding the finished frame from its
-// display record: the resolve surface while the back buffer renders
-// multisampled (field_94 bit 6), else the current display buffer of the
-// output mode (mono, or the left/right image of the stereo layout). On the
-// PC the back buffer's colour surface is the finished frame.
+// The picture being shown: the resolve surface of a multisampled frame, else
+// the current display buffer of the output mode (2D, or one eye). Not the back
+// buffer's own surface: that one is as tall as two eyes.
 const AglSurface* GetCaptureSourceSurface()
 {
-    const AglRenderSurface* backBuffer = GetBackBuffer();
-    return backBuffer ? backBuffer->color : nullptr;
+    const AglTextureImage* frame = GetFrameImage();
+    return frame ? frame->surface : nullptr;
 }
 
 // @func 0x00537118 CopySurface
