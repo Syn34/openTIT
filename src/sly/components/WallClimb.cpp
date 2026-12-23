@@ -480,19 +480,19 @@ bool WallClimbComponent::FindCornerWall(int side, float firstStep, float maxDist
     const ape::Vec3 start{frame.translation.x + frame.yAxis.x * height, frame.translation.y + frame.yAxis.y * height,
                           frame.translation.z + frame.yAxis.z * height, 0.0f};
 
-    // How far the character's body can go that way. NOTE: the console casts
-    // the body's collidable and keeps the nearest contact with a rigid body
-    // that has an owner; World::LinearCast stops at any other body.
-    void* bodyObject = CharacterBody();
-    const physics::World* world = physics::CurrentWorld();
-    physics::Body* body = bodyObject ? static_cast<physics::WorldObject*>(bodyObject)->AsBody() : nullptr;
-    if (world && body) {
-        ape::Matrix34 from = frame;
-        from.translation = start;
+    // How far a ray gets that way before it meets a body.
+    if (void* bodyObject = CharacterBody()) {
         const ape::Vec3 to{start.x + direction.x * maxDistance, start.y + direction.y * maxDistance,
                            start.z + direction.z * maxDistance, 0.0f};
-        const float fraction = world->LinearCast(*body, from, to);
-        maxDistance = std::min(maxDistance, maxDistance * fraction);
+        physics::RayHit hits[8];
+        const int count = physics::CastRayAll(start, to, hits, 8, entity::RigidBodyFilterInfo(bodyObject));
+        float fraction = 1.0f;
+        for (int i = 0; i < count; ++i) {
+            const auto* object = static_cast<const physics::WorldObject*>(hits[i].body);
+            if (object && object->Type() == physics::ObjectType::Body)
+                fraction = std::min(fraction, hits[i].fraction);
+        }
+        maxDistance *= fraction;
     }
     if (maxDistance < firstStep)
         return false;
@@ -561,8 +561,6 @@ bool WallClimbComponent::RefreshClimbFrame(float dt)
     constexpr int kState_Climbing = 7;
     if (!owner || entity::EntityGetState(owner, 0) != kState_Climbing)
         return false;
-    // NOTE: the console builds the new frame in storage handed out by the
-    // physics component's slot 2; a local frame does the same job.
     const ape::Vec3 origin = owner->transform.translation;
     ape::Vec3 point{0.0f, 0.0f, 0.0f, 0.0f};
     ape::Vec3 normal{0.0f, 0.0f, 1.0f, 0.0f};
@@ -587,6 +585,8 @@ bool WallClimbComponent::RefreshClimbFrame(float dt)
     climbFrame.yAxis = y;
     climbFrame.zAxis = z;
     climbFrame.translation = {origin.x + normal.x * off, origin.y + normal.y * off, origin.z + normal.z * off, 0.0f};
+    // The frame is where the physics component moves the body next.
+    static_cast<PhysicsComponent*>(owner->GetComponent00())->field_60 = climbFrame;
     return true;
 }
 
@@ -604,7 +604,7 @@ bool WallClimbComponent::GroundBelow(float depth)
     physics::RayHit hits[8];
     const int count = physics::CastRayAll(from, to, hits, 8, entity::RigidBodyFilterInfo(body));
     for (int i = 0; i < count; ++i)
-        if (hits[i].entity)
+        if (static_cast<const physics::WorldObject*>(hits[i].body)->Type() == physics::ObjectType::Body)
             return true;
     return false;
 }

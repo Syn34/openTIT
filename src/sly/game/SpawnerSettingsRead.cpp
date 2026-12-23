@@ -34,6 +34,9 @@ const char* StringValue(const Setting& s, const ape::setting::SettingParam& para
 // The parameters both spawner definitions share.
 void ReadCommonSpawnerSettings(const Setting& s, SpawnerSettings& out)
 {
+    out.spawnObjName = StringValue(s, p::SpawnObjName);
+    out.forceSpawnerNameAsObjName = BoolValue(s, p::ForceUseSpawnerNameAsObjName);
+    out.lockToWorldY = BoolValue(s, p::LockToWorldY);
     out.useAltSpawnPoint = BoolValue(s, p::IsSpawnField);
     out.useGroupSpawnPoint = BoolValue(s, p::UseSpawnerGroupSpawnField);
     out.flatSpawn = BoolValue(s, p::UseSpawnFieldCenterPlane);
@@ -97,7 +100,6 @@ void AssociateAISpawnerSetting(Setting* setting, const char* spawnPointName, boo
         return;
     levels::ai::AISpawnerSettings* settings = CachedSettings(g_aiSpawnerSettings, setting);
     ReadCommonSpawnerSettings(*setting, *settings);
-    settings->spawnObjName = StringValue(*setting, p::SpawnObjName);
     settings->aiSettingName = StringValue(*setting, p::SpawnAISettingName);
     settings->aiSettingNameAlt1 = StringValue(*setting, p::AISettingNameAlt1);
     settings->aiSettingNameAlt2 = StringValue(*setting, p::AISettingNameAlt2);
@@ -135,9 +137,6 @@ struct InstallAssociations {
 void ReadSpawnerSettings(const Setting& setting, SpawnerSettings& out)
 {
     ReadCommonSpawnerSettings(setting, out);
-    out.spawnObjName = StringValue(setting, p::SpawnObjName);
-    out.forceSpawnerNameAsObjName = BoolValue(setting, p::ForceUseSpawnerNameAsObjName);
-    out.lockToWorldY = BoolValue(setting, p::LockToWorldY);
     out.entityDefName = StringValue(setting, p::EntityDefName);
     out.settingNames[0] = StringValue(setting, p::SettingName);
     out.settingNames[1] = StringValue(setting, p::SettingNameAlt1);

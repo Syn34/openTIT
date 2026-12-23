@@ -61,11 +61,9 @@ Character::Character(const objects::ScriptedInstanceDesc& desc) : ScriptedEntity
         c = 0x19;
     opacityColor[3] = 0xFF;
 
-    // The restore point starts with the placement's orientation, at the origin.
-    restoreTransform = {};
-    restoreTransform.xAxis = desc.transform.xAxis;
-    restoreTransform.yAxis = desc.transform.yAxis;
-    restoreTransform.zAxis = desc.transform.zAxis;
+    // Until the character has stood somewhere safe, it goes back to where it
+    // was placed.
+    restoreTransform = desc.transform;
 
     flags = (flags & ~0x00C00000u) | ((charDef->flags_E4 & 3u) << 22);
     if (charDef->disguise.episode != 0)
