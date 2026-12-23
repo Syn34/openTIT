@@ -322,12 +322,18 @@ void InitPointDefs()
 }
 
 // @func 0x00587A40 InitGeomInstances
-// Geometry instances also bring the skeleton chunks.
+// Geometry instances also bring the skeleton chunks and the queue of posed
+// skeletons whose skinning matrices are rebuilt at the end of the frame.
 void InitGeomInstances()
 {
+    constexpr uint32_t kMaxQueuedSkeletons = 0x100;
     SizeInstancePool<ApeGeomInstance>(g_engineConfig.geomInstanceCapacity, 0x400);
     RegisterChunkHandler(MakeId('G', 'I', 'N', 'S'), &LoadGeomInstanceChunk, 0, nullptr, 0);
     RegisterChunkHandler(MakeId('G', 'I', 'N', 'H'), &LoadGeomInstanceRecordChunk, 0, nullptr, 0);
+    if (!g_skeletonQueue.items)
+        g_skeletonQueue.items = new ApeSkeleton*[kMaxQueuedSkeletons];
+    g_skeletonQueue.count = 0;
+    g_skeletonQueue.capacity = kMaxQueuedSkeletons;
     RegisterChunkHandler(MakeId('S', 'K', 'E', 'L'), &LoadSkeletonContainerChunk, 0, nullptr, 0);
     RegisterChunkHandler(MakeId('S', 'K', 'H', 'D'), &LoadSkeletonDefChunk, 0, nullptr, 0);
     RegisterChunkHandler(MakeId('B', 'O', 'N', 'S'), &LoadSkeletonBonesChunk, 0, nullptr, 0);
@@ -434,13 +440,14 @@ bool ShutdownWorld()
 {
     GetVisibleDynamicObjectList().Clear(true);
     // NOTE: the console first releases the object at 0x00F88938 (its
-    // creator is not identified) and, after the box mesh, frees the
-    // skeleton queue (0x01194590, owned by the ProcAnim manager) and clears
-    // the render node table and animated light list pointers.
+    // creator is not identified) and clears the render node table and
+    // animated light list pointers.
     if (s_shadowVolumeBox) {
         s_shadowVolumeBox->Release();
         s_shadowVolumeBox = nullptr;
     }
+    delete[] g_skeletonQueue.items;
+    g_skeletonQueue = {};
     if (s_worldDebug.initialised && s_worldDebug.material)
         s_worldDebug.material->Release();
     GetLightTable().records.clear();

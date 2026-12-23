@@ -502,7 +502,7 @@ void HudHideoutMenu::DrawMap()
     cornerPos[1].y += 0.15f;
     const float width = (cornerPos[0].x - cornerPos[2].x) / mapSize.x;
 
-    agl::AglDrawList& list = agl::GetDrawList();   // NOTE: the game world's frame list (+0x1285E4)
+    agl::AglDrawList& list = *g_game->frameRing->current;
     list.SetMaterial(mapMaterial, 0);
     list.SetWorldMatrix(ape::world::kWorldIdentity, 0);
 

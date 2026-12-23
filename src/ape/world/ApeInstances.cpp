@@ -9,6 +9,7 @@
 #include "agl/AglParticleEmitter.h"
 
 #include "agl/AglRenderTarget.h"
+#include "agl/AglResources.h"
 #include "ape/math/ApeBounds.h"
 #include "ape/math/ApeMatrixOps.h"
 #include "ape/sys/ApeIff.h"
@@ -873,9 +874,10 @@ void ApeGeomInstance::SetDef(ApeDef* def)
             OnBoundsChanged();
         }
     }
-    // NOTE: bit 6 mirrors bit 7 of byte 0x36 of the first LOD's mesh (a
-    // renderer flag, probably "skinned"); meshes are opaque here.
-    m_flags142 &= ~0x40;
+    // Bit 6: the first LOD's mesh was marked as a shadow caster when it was
+    // loaded (AglTopology::SetFlags, bit 7).
+    const auto* mesh = reinterpret_cast<const agl::AglTopology*>(geomDef->m_lods[0].mesh);
+    m_flags142 = uint8_t((m_flags142 & ~0x40) | (mesh && (mesh->flags & 0x80) ? 0x40 : 0));
     const float reach = geomDef->m_lods[geomDef->m_lodCount > 0 ? geomDef->m_lodCount - 1 : 0].switchDist +
                         geomDef->m_sphere.w;
     m_drawDistSq = reach * reach;

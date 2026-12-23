@@ -119,44 +119,59 @@ float DistanceSq(const ape::Vec3& a, const ape::Vec3& b)
     return dx * dx + dy * dy + dz * dz;
 }
 
-// Entities the frame passes run on: alive and not suspended.
+// Entities the frame passes run on: alive, neither hidden nor suspended
+// (read from the SPU jobs' loops at 0x00CBC528 and 0x00CA0B38).
 bool RunsThisFrame(const Entity* entity)
 {
-    return entity && entity->IsAlive() && !(entity->flags & kEnt_Suspended);
+    return entity && (entity->flags & (kEnt_Alive | kEnt_Hidden | kEnt_Suspended)) == kEnt_Alive;
+}
+
+// The update pass also leaves out entities that are not shown: neither
+// visible nor kEnt_10000, or hidden by bits 5 / 6 unless kEnt_8000
+// forces them (0x00CA0B4C-0x00CA0BF4).
+constexpr uint32_t kHiddenByOthers = 0x20 | 0x40;
+bool UpdatesThisFrame(const Entity* entity)
+{
+    if (!RunsThisFrame(entity) || !(entity->flags & (kEnt_Visible | kEnt_10000)))
+        return false;
+    return !(entity->flags & kHiddenByOthers) || (entity->flags & kEnt_8000);
 }
 } // namespace
 
 // @func 0x00456918 EntityJobSelectSuspended
-// An entity is near when it is within its suspension distance of the camera
-// or of the local player. The distance is the instance's own (+0xD0, already
-// squared; negative for none; NOTE: inferred from its setup) or the level's. Players and entities whose
-// transform is driven by someone else (kEnt_08) always count as near. Far
-// entities that run are suspended, near ones that are suspended resume.
-// NOTE: the job also receives the camera's axes; whether it uses them (a
-// view cone) is not known, only the distances are used here.
+// The rule of the SPU job (image 0x00C6B100, loop at +0x524): the distance
+// is measured to the camera, or to the local player for entities whose
+// second flag word holds 1 in its top two bits (kEnt2_4000); 2 and 3 count
+// as distance 0. The limit is the instance's own (+0xD0, squared; negative:
+// the level's; 0: never looked at). Entities placed by someone else
+// (kEnt_08) are left as they are. A running entity is suspended 25 beyond
+// the squared limit, a suspended one resumes inside it.
 void EntityJobSelectSuspended(const EntitySuspendJobParams& params, std::vector<uint16_t>& suspend,
                               std::vector<uint16_t>& resume)
 {
+    constexpr float kSuspendMarginSq = 25.0f;
     suspend.clear();
     resume.clear();
     const uint32_t count = EntityCount(kList_All);
     for (uint32_t i = 0; i < count; ++i) {
         const Entity* entity = EntityAt(kList_All, i);
-        if (!entity || !entity->IsAlive())
+        if (!entity || !entity->IsAlive() || (entity->flags & kEnt_08))
             continue;
-        // A distance of zero means never: the game camera and the players have it.
-        bool near = (entity->classBits & 1) || (entity->flags & kEnt_08) || entity->field_D0 == 0.0f;
-        if (!near) {
-            const float limit = entity->field_D0 > 0.0f ? entity->field_D0 : params.distanceSq;
-            const ape::Vec3& at = entity->Position();
-            near = DistanceSq(at, params.camera.translation) <= limit ||
-                   DistanceSq(at, params.player.translation) <= limit;
-        }
-        const bool suspended = (entity->flags & kEnt_Suspended) != 0;
-        if (!near && !suspended)
+        const float limit = entity->field_D0 < 0.0f ? params.distanceSq : entity->field_D0;
+        if (!(limit > 0.0f))
+            continue;
+        const uint32_t reference = (entity->flags2 >> 14) & 3;
+        float distance = 0.0f;
+        if (reference == 0)
+            distance = DistanceSq(entity->Position(), params.camera.translation);
+        else if (reference == 1)
+            distance = DistanceSq(entity->Position(), params.player.translation);
+        if (entity->flags & kEnt_Suspended) {
+            if (limit > distance)
+                resume.push_back(uint16_t(i));
+        } else if (!(limit + kSuspendMarginSq > distance)) {
             suspend.push_back(uint16_t(i));
-        else if (near && suspended)
-            resume.push_back(uint16_t(i));
+        }
     }
 }
 
@@ -180,7 +195,7 @@ void EntityJobSelectForUpdate(std::vector<Entity*>& out)
 {
     const uint32_t count = EntityCount(kList_All);
     for (uint32_t i = 0; i < count; ++i)
-        if (Entity* entity = EntityAt(kList_All, i); RunsThisFrame(entity))
+        if (Entity* entity = EntityAt(kList_All, i); UpdatesThisFrame(entity))
             out.push_back(entity);
 }
 

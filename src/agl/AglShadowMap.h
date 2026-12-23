@@ -169,9 +169,13 @@ struct alignas(16) AglShadowViewInfo {
 struct AglShadowCasterDraw {
     ape::Matrix34 world;                    // object to world
     const AglSubMesh* mesh = nullptr;
-    const AglMaterial* material = nullptr;  // casts only when kFlag_10 is set
+    const AglMaterial* material = nullptr;  // casts only when kFlag_20 (the part is shown) is set
     uint32_t drawArg = 0;                   // passed to the platform mesh path
     const void* matrixKey = nullptr;        // the matrix is uploaded again when this changes
+    // PC: the skeleton's matrices of a skinned caster (the console's platform
+    // mesh path finds them through the instance).
+    const ape::Matrix34* bones = nullptr;
+    uint32_t boneCount = 0;
 };
 
 // One object found to cast into a cascade (a 16-byte record on the console:

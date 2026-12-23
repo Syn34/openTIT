@@ -734,7 +734,7 @@ void FxTrailEffect::Update()
     const uint16_t count = PointCount();
     if (count < 2)
         return;
-    agl::AglDrawList& list = agl::GetDrawList();
+    agl::AglDrawList& list = *g_game->frameRing->current;
     const int strips = StripCount();
     if (!list.HasRoomFor(uint32_t(strips) * 2 * count))
         return;
@@ -969,7 +969,7 @@ void FxGeoDisplayEffect::Update()
     s_material->cullFrontFace = 0;
     s_material->depthTest = false;
 
-    agl::AglDrawList& list = agl::GetDrawList();
+    agl::AglDrawList& list = *g_game->frameRing->current;
     list.SetMaterial(s_material, 0);
 
     // The offset placed on the bone (its model frame carried by the entity,

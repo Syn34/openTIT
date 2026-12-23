@@ -1208,7 +1208,7 @@ void HudType10000::DrawRecords()
 void HudType10000::DrawMap()
 {
     const HudObjectDef::MapDef& info = def->map;
-    agl::AglDrawList& list = agl::GetDrawList();   // NOTE: the game world's frame list (+0x1285E4)
+    agl::AglDrawList& list = *g_game->frameRing->current;
 
     // The frame: a quad between the four corner instances in their colours.
     if (frameMaterial) {

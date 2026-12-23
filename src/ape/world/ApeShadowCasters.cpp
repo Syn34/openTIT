@@ -13,6 +13,7 @@
 #include "ape/world/ApeObj.h"
 #include "ape/world/ApeRegions.h"
 #include "ape/world/ApeScene.h"
+#include "ape/world/ApeSkeleton.h"
 #include "ape/world/ApeVisTable.h"
 
 #include <algorithm>
@@ -166,7 +167,7 @@ void AddShadowCaster(const ApeVisRecord* record, const ApeShadowCasterJob& job)
         return;
     const float fade = std::clamp((maxDistance - depth) / kCasterFadeLength, 0.0f, 1.0f);
 
-    const ApeRenderObj* owner = record->owner;
+    ApeRenderObj* owner = record->owner;
     const ApeDef* def = owner ? owner->GetDef() : nullptr;
     if (!owner || !def)
         return;
@@ -176,6 +177,10 @@ void AddShadowCaster(const ApeVisRecord* record, const ApeShadowCasterJob& job)
     caster.mesh = reinterpret_cast<const agl::AglTopology*>(record->shadowMesh);
     caster.fade = fade;
     caster.opacity = record->byteA8;
+    if (const ApeSkeleton* skeleton = owner->GetSkeleton()) {
+        caster.bones = skeleton->skin;
+        caster.boneCount = skeleton->numBones;
+    }
 
     const Vec3 center = { sphere.x, sphere.y, sphere.z, 0.0f };
     for (agl::AglShadowMap* cascade : job.cascades) {

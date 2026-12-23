@@ -308,8 +308,8 @@ void DrawRenderObject(ApeRenderObj* obj, uint32_t flags)
     const Sphere& sphere = obj->m_worldBounds;
     bool inView = SphereInFrustum(frustum, sphere, sphere.w);
     if (!inView && (obj->m_flags142 & 0x40)) {
-        // Skinned meshes may reach out of their bounds: retry with the
-        // mesh's shadow volume length added to the radius.
+        // A shadow can reach into the view when its caster is outside:
+        // retry with the mesh's shadow volume length added to the radius.
         const auto* def = static_cast<const ApeGeomDef*>(obj->GetDef());
         const auto* mesh = reinterpret_cast<const agl::AglTopology*>(def->m_lods[0].mesh);
         inView = SphereInFrustum(frustum, sphere, sphere.w + mesh->GetShadowExtrusion());

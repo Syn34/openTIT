@@ -255,6 +255,8 @@ void AglShadowMapBase::AddCaster(const AglShadowCasterRecord& record)
         draw.material = part.material;
         draw.drawArg = 0;
         draw.matrixKey = record.world;
+        draw.bones = record.bones;
+        draw.boneCount = record.boneCount;
         casterDraws.push_back(draw);
     }
 }
@@ -360,25 +362,30 @@ void AglShadowMapBase::BindCasterPrograms(const AglSubMesh* mesh)
 // the mesh is drawn with whatever vertex layout it has.
 // NOTE: meshes drawn through their GPU side buffers go to the platform
 // mesh path on the console (with the job record of the current buffer),
-// which fed the SPUs; here they draw from their own vertices.
+// which fed the SPUs; here they draw from their own (or posed) vertices.
 void AglShadowMapBase::DrawCasters() const
 {
     gpu::CommandList& cmd = Cmd();
     const size_t count = std::min<size_t>(casterDraws.size(), kMaxCasterDraws);
     const void* uploadedKey = nullptr;
+    AglDrawParams params;
     for (size_t i = 0; i < count; ++i) {
         const AglShadowCasterDraw& caster = casterDraws[i];
-        if (!caster.material || !(caster.material->flags & AglMaterial::kFlag_10))
+        if (!caster.material || !(caster.material->flags & AglMaterial::kFlag_20))
             continue;
         if (caster.matrixKey != uploadedKey) {
             uploadedKey = caster.matrixKey;
-            const ape::Matrix44 m = Transposed(AffineTimes(caster.world, lightViewProj));
+            params = AglDrawParams{};
+            params.matrix = caster.world;
+            if (caster.bones && caster.boneCount)
+                SetDrawBonePalette(params, caster.bones, caster.boneCount);
+            const ape::Matrix44 m = Transposed(AffineTimes(params.matrix, lightViewProj));
             cmd.SetVertexProgramConstants(kCasterMatrixRegister, 16, &m.rows[0].x);
         }
         const AglSubMesh* mesh = caster.mesh;
         if (!mesh)
             continue;
-        BindVertexArrays(mesh->vertexDecl, mesh->vertices.Ptr());
+        BindVertexArrays(mesh->vertexDecl, DrawVertices(*mesh, params.bonePalette, params.boneCount));
         CommitFragmentProgram();
         const auto prim = static_cast<gpu::PrimitiveType>(mesh->primitive);
         if (mesh->indexCount == 0)
@@ -437,7 +444,7 @@ void AglShadowMapBase::DrawCasterRecords() const
         const AglTopology& mesh = *record.mesh;
         for (int part = int(mesh.meshCount) - 1; part >= 0; --part) {
             const AglTopology::MeshEntry& entry = mesh.meshes[part];
-            if (!entry.material || !(entry.material->flags & AglMaterial::kFlag_10) || !entry.mesh)
+            if (!entry.material || !(entry.material->flags & AglMaterial::kFlag_20) || !entry.mesh)
                 continue;
             DrawCasterSubMesh(*entry.mesh, params.bonePalette, params.boneCount);
         }

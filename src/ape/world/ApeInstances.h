@@ -120,7 +120,7 @@ public:
     uint8_t m_sortOffset = 0;             // 0x140
     uint8_t m_flags141 = 0;               // bit 0 fog group, bit 1 dynamic
     uint8_t m_lodField = 0;               // 6 bits (console bits 18..23 of word 0x140)
-    uint8_t m_flags142 = 0;               // bit 7 instance flag 0x10, bit 6 skinned mesh, bit 5 new
+    uint8_t m_flags142 = 0;               // bit 7 instance flag 0x10 (casts shadows), bit 6 the mesh can cast one, bit 5 new
     uint8_t m_drawMode = 0;               // 4 bits (console bits 9..12 of word 0x140)
     uint32_t m_regionMask = 0;            // 0x144 (a region name hash while kXform_80 is set)
     uint16_t field_148 = 2;

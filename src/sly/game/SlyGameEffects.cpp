@@ -466,7 +466,7 @@ private:
 void SlyGame::DrawScreenGradient(agl::AglRenderTarget* view, const uint8_t top[4], const uint8_t bottom[4])
 {
     const ScreenToWorld toWorld(*view);
-    agl::AglDrawList& list = agl::GetDrawList();   // NOTE: the game world's frame list (+0x1285E4)
+    agl::AglDrawList& list = *frameRing->current;
     list.SetMaterial(agl::GetBuiltinMaterial(3), 0);
     list.SetWorldMatrix(ape::world::kWorldIdentity, 0);
     agl::AglDrawPrimitive primitive;
@@ -490,6 +490,7 @@ void SlyGame::DrawScreenQuad(agl::AglRenderTarget* view, agl::AglMaterial* mater
     if (view == nullptr || logoMaterial == nullptr)
         return;
     const ScreenToWorld toWorld(*view);
+    // Called while the render thread draws the main view, so this one goes into its list.
     agl::AglDrawList& list = agl::GetDrawList();
     list.SetMaterial(material, 0);
     list.SetWorldMatrix(ape::world::kWorldIdentity, 0);
