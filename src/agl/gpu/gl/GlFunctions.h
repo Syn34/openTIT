@@ -92,6 +92,7 @@ struct Functions {
     bool s3tc = false;               // DXT textures
     bool mirrorClampToEdge = false;  // wrap mode
     float maxAnisotropy = 1.0f;
+    PFNGLDEBUGMESSAGECALLBACKPROC DebugMessageCallback = nullptr;   // GL_KHR_debug
 };
 
 // The functions of the current context (valid after LoadFunctions).

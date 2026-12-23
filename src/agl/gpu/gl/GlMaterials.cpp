@@ -184,6 +184,10 @@ void main()
     // Snow is tinted from its dark to its light colour, by the side the sun is on.
     vColor.rgb *= mix(vc[SNOW_COLORS + 1].rgb, vc[SNOW_COLORS].rgb, clamp(0.5 + 0.5 * dot(normal, LIGHT(2).xyz), 0.0, 1.0));
 #endif
+#ifdef PROP_TINT
+    // The object's own colour, over its light: markers of the map, the arrow at the player's feet.
+    vColor.rgb *= vc[PROP_TINT].rgb;
+#endif
 #ifdef FUR_VERTEX
     // From here: the shadow's colour, its direction, (shells) how they fade, the eye.
     vShade = vec4(vc[FUR_VERTEX].rgb, Facing(normal, vc[FUR_VERTEX + 1].xyz) * vc[FUR_VERTEX].w);
@@ -695,7 +699,7 @@ const Family kFamilies[] = {
     { "SlyHeightFog", "#define HEIGHT_FOG\n#define WORLD_MATRIX\n#define WAVES 11\n#define FOG\n", 8, false, 0, 0, 0 },
     { "SlyMirror", "#define MIRROR\n#define FOG\n", 8, false, 2, 3, 6 },
     { "SlyPanorama", kPlain, 4, false, 1, 2, 1 },
-    { "SlyProp", kPlain, 4, false, 1, 2, 1 },
+    { "SlyProp", "#define PROP_TINT 7\n#define ALPHA_SLOT 2\n#define FOG\n", 4, false, 1, 2, 1 },
     { "SlyShrub", "#define TINT 4\n#define SWAY 6\n#define FOG\n", 0, false, 0, 0, 0 },
     { "SlyTerrainSnowDecal", "#define LAYERS_VERTEX 8\n#define MASK_UNIT 2\n#define FIRST_DECAL 3\n#define SECOND_DECAL 4\n#define SNOW_COLORS 6\n#define ALPHA_SLOT 0\n#define FOG\n",
       4, false, 0, 0, 0 },

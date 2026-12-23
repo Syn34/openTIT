@@ -118,8 +118,10 @@ void AglDrawList::BeginFrame()
     m_replayBuffer = m_currentBuffer;
     m_vertexUsed = 0;
     if (m_ring) {
-        m_cursor = 0;
-        m_readCursor = 0;
+        // Not at 0: that is BeginView's answer for "nothing recorded" (the
+        // console returns an address).
+        m_cursor = 16;
+        m_readCursor = 16;
     }
 }
 

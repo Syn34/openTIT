@@ -5,6 +5,7 @@
 #include "sly/SlyApp.h"
 
 #include "agl/AglDisplay.h"
+#include "agl/AglDrawList.h"
 #include "agl/AglRenderTarget.h"
 #include "ape/core/ApeString.h"
 #include "ape/core/ApeSysUtil.h"
@@ -253,9 +254,11 @@ int32_t AppTick(SlyApp& app)
     UpdateSystemOverlay(rt);
 
     ape::BeginClockFrame();
-    // NOTE: the console also opens the frame's draw list of the game world's
-    // frame ring (+0x1285E4) here and closes it after SubmitFrame; on PC the
-    // renderer owns the frame's draw list.
+    // This frame's list of the frame ring is open until SubmitFrame is done.
+    if (SlyGame::FrameRing* ring = game.frameRing) {
+        ring->field_14 = 1;
+        ring->current->BeginFrame();
+    }
     if (g_debugFrameStall && (ape::g_gameRandom.seed & 1)) {
         RandomUnit(ape::g_gameRandom);
         plat::SleepUsec(16000);
@@ -289,6 +292,10 @@ int32_t AppTick(SlyApp& app)
         ape::UpdateGui(dt);
     audio::UpdateAudio(dt, game.listener);
     SubmitFrame(game);
+    if (SlyGame::FrameRing* ring = game.frameRing) {
+        ring->field_14 = 0;
+        ring->current->CloseVertexArea();
+    }
     ape::EngineUpdate();
 
     // Entering or leaving the suspension pauses the audio (unless the game

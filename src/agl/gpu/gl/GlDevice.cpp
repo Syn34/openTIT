@@ -40,6 +40,7 @@ bool ShowImage(const uint8_t*, int, int) { return false; }
 #include <mutex>
 #include <set>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace agl::gpu::gl {
@@ -317,6 +318,32 @@ private:
 
 // --- set-up ---------------------------------------------------------------------
 
+namespace {
+
+// What the driver has to say about errors, undefined behaviour and slow paths goes to the log:
+// every kind of message once, 30 lines at most. It may call from threads of its own.
+void APIENTRY OnDriverMessage(GLenum source, GLenum type, GLuint id, GLenum severity, GLsizei /*length*/,
+                              const GLchar* text, const void* /*user*/)
+{
+    if (type == GL_DEBUG_TYPE_OTHER || type == GL_DEBUG_TYPE_MARKER || type == GL_DEBUG_TYPE_PUSH_GROUP ||
+        type == GL_DEBUG_TYPE_POP_GROUP || severity == GL_DEBUG_SEVERITY_NOTIFICATION)
+        return;
+    constexpr size_t kMostLines = 30;
+    static std::mutex mutex;
+    static std::set<std::tuple<GLenum, GLenum, GLuint>> seen;
+    std::lock_guard<std::mutex> lock(mutex);
+    if (seen.size() >= kMostLines || !seen.insert({ source, type, id }).second)
+        return;
+    const char* const kind = type == GL_DEBUG_TYPE_ERROR                 ? "error"
+                             : type == GL_DEBUG_TYPE_UNDEFINED_BEHAVIOR  ? "undefined behaviour"
+                             : type == GL_DEBUG_TYPE_PERFORMANCE         ? "slow"
+                             : type == GL_DEBUG_TYPE_PORTABILITY         ? "portability"
+                                                                         : "deprecated";
+    plat::Log(plat::LogLevel::Warning, "gpu(gl): driver, %s %u: %.300s\n", kind, unsigned(id), text ? text : "");
+}
+
+} // namespace
+
 bool GlDevice::Create()
 {
     if (!LoadFunctions())
@@ -324,6 +351,10 @@ bool GlDevice::Create()
     const Functions& gl = g_gl;
     plat::Log(plat::LogLevel::Info, "OpenGL %s on %s\n", reinterpret_cast<const char*>(gl.GetString(GL_VERSION)),
               reinterpret_cast<const char*>(gl.GetString(GL_RENDERER)));
+    if (gl.DebugMessageCallback) {
+        gl.DebugMessageCallback(OnDriverMessage, nullptr);
+        gl.Enable(GL_DEBUG_OUTPUT);
+    }
 
     gl.GenVertexArrays(1, &m_vertexArray);
     gl.BindVertexArray(m_vertexArray);
@@ -398,8 +429,12 @@ void GlDevice::Execute(const CommandList& list)
     ++m_stats.listsExecuted;
     ResolveReports(false);
     Run(list, 0);
-    if (g_gl.GetError() != GL_NO_ERROR)
-        Warn("OpenGL reported an error");
+    if (const GLenum error = g_gl.GetError(); error != GL_NO_ERROR)
+        Warn(error == GL_INVALID_ENUM        ? "OpenGL reported an error: invalid enum"
+             : error == GL_INVALID_VALUE     ? "OpenGL reported an error: invalid value"
+             : error == GL_INVALID_OPERATION ? "OpenGL reported an error: invalid operation"
+             : error == GL_OUT_OF_MEMORY     ? "OpenGL reported an error: out of memory"
+                                             : "OpenGL reported an error");
     plat::ReleaseGlContext();
 }
 
@@ -775,7 +810,9 @@ void GlDevice::ApplyState()
     gl.CullFace(GLenum(s.cullFace));
     gl.FrontFace(s.frontFace == FrontFace::CW ? GL_CCW : GL_CW);   // the picture is upside down
     toggle(GL_POLYGON_OFFSET_FILL, s.polygonOffset.enable);
-    gl.PolygonOffset(s.polygonOffset.factor, s.polygonOffset.units);
+    // The units are steps of the surface's own depth format; its image here always has 24 bits.
+    const float unitScale = m_surface.depthFormat == SurfaceDepthFormat::Z16 ? 256.0f : 1.0f;
+    gl.PolygonOffset(s.polygonOffset.factor, s.polygonOffset.units * unitScale);
     // Core GL only draws thin lines; programs that need wide ones widen them (GlProgram::line).
     gl.LineWidth(1.0f);
 
