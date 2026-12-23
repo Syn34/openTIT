@@ -378,9 +378,9 @@ constexpr uint32_t kProp_0022034D = 0x0022034Du;   // NOTE: name unknown
 constexpr uint32_t kTriggerLayer = 26;
 constexpr uint32_t kDefaultLayer = 1;
 
-// Havok motion types the level set-up looks at.
-constexpr uint8_t kHavokBoxInertia = 3;
-constexpr uint8_t kHavokFixed = 5;
+// Havok shape types the level set-up looks at (hkcdShapeType).
+constexpr uint8_t kHavokShape_Box = 3;
+constexpr uint8_t kHavokShape_ConvexVertices = 5;
 
 bool StartsWith(const char* name, const char* prefix)
 {
@@ -451,12 +451,12 @@ void ResourceManager::SetUpLevel(const ape::Vec3& gravity)
                     body->SetFilterInfo(uint32_t(body->GetProperty(kProp_CollisionLayer, kDefaultLayer)));
                     continue;
                 }
-                const uint8_t motion = i < system.havokMotionTypes.size() ? system.havokMotionTypes[i] : 0;
+                const uint8_t shape = i < system.havokShapeTypes.size() ? system.havokShapeTypes[i] : uint8_t(0xFF);
                 bool aabb = false;
-                if (motion == kHavokBoxInertia) {
+                if (shape == kHavokShape_Box) {
                     // An unrotated box is covered exactly by its bounds.
                     aabb = ape::Matrix34RotationEqual(0.01f, body->Transform(), IdentityFrame());
-                } else if (motion == kHavokFixed) {
+                } else if (shape == kHavokShape_ConvexVertices) {
                     aabb = !body->HasProperty(kProp_0022034D) && !body->HasProperty(kProp_000130CF);
                 }
                 ReplaceWithPhantom(body, kTriggerLayer, aabb);

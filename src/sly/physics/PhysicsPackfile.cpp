@@ -329,7 +329,8 @@ std::unique_ptr<PhysicsData> PackfileReader::ReadData(const View& source)
             const View body = bodies.data.Pointer(uint32_t(b) * 4);
             if (Body* const made = ReadBody(body)) {
                 out.bodies.push_back(made);
-                out.havokMotionTypes.push_back(body.U8(0xE8));
+                const View shape = body.Pointer(0x10);
+                out.havokShapeTypes.push_back(shape.Valid() ? shape.U8(0x08) : uint8_t(0xFF));
             }
         }
         const Quantity constraints = ReadArray(system, 0x14, 4, "constraints");

@@ -225,17 +225,7 @@ void DrawGadgetView(SlyGame& game, agl::AglRenderTarget* view, void* gadget, uin
         return;
     GadgetCamera camera;
     if (GadgetViewCamera(gadget, index, camera)) {
-        const ape::Matrix34& m = camera.transform;
-        ape::Matrix34 viewMatrix{};
-        viewMatrix.xAxis = {-m.xAxis.x, m.yAxis.x, -m.zAxis.x, 0.0f};
-        viewMatrix.yAxis = {-m.xAxis.y, m.yAxis.y, -m.zAxis.y, 0.0f};
-        viewMatrix.zAxis = {-m.xAxis.z, m.yAxis.z, -m.zAxis.z, 0.0f};
-        const ape::Vec3& p = m.translation;
-        viewMatrix.translation = {-(p.x * viewMatrix.xAxis.x + p.y * viewMatrix.yAxis.x + p.z * viewMatrix.zAxis.x),
-                                  -(p.x * viewMatrix.xAxis.y + p.y * viewMatrix.yAxis.y + p.z * viewMatrix.zAxis.y),
-                                  -(p.x * viewMatrix.xAxis.z + p.y * viewMatrix.yAxis.z + p.z * viewMatrix.zAxis.z),
-                                  0.0f};
-        view->SetViewMatrix(viewMatrix);
+        view->SetCameraMatrix(camera.transform);
         view->SetFov(camera.fov);
         view->SetNear(0.1f);
     }

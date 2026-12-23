@@ -40,10 +40,10 @@ struct PhysicsSystem {
     std::vector<Phantom*> phantoms;
     // What acts on the bodies every step; the world takes them over when the system enters it.
     mutable std::vector<std::unique_ptr<Action>> actions;
-    // The Havok motion type of each body (hkpMotion::m_type, +0xE8 of the
-    // rigid body); the port's MotionType folds the inertia kinds into
-    // Dynamic, the level set-up still tells them apart.
-    std::vector<uint8_t> havokMotionTypes;
+    // The Havok type of each body's shape (hkcdShape::m_type, +0x08 of the
+    // shape; 0xFF without one): the level set-up picks the kind of a trigger
+    // volume by it.
+    std::vector<uint8_t> havokShapeTypes;
 };
 
 // One hkpPhysicsData: the world construction values and its systems.
