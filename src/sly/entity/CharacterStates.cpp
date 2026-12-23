@@ -55,10 +55,10 @@ namespace {
 
 // Movement states the helpers recognise (layer 0 / layer 1 of the
 // character's state machine). NOTE: names from what the data holds.
-constexpr int kState0_Track = 1;       // with layer 1 kState1_OnTrack: moving along a track spline
+constexpr int kState0_Air = 1;         // with layer 1 kState1_Approach: flying to the spline it attaches to
 constexpr int kState0_Rail = 3;        // standing on a rail (spline)
-constexpr int kState1_OnTrack = 2;
-constexpr int kState1_Costume = 7;     // with layer 0 kState0_Track: the costume swap
+constexpr int kState1_Approach = 2;
+constexpr int kState1_Costume = 7;     // with layer 0 kState0_Air: the costume swap
 
 constexpr uint64_t kClass_Disguised = 0x20;          // class bit 5
 constexpr uint64_t kClass_AlwaysDisguised = 1ull << 24;
@@ -109,7 +109,7 @@ ape::world::ApeSplineInstance* Character::AttachedSpline(float* t, ape::Matrix34
             *kind = rail->jumpKind;
         return rail->spline;
     }
-    if (state0 != kState0_Track || EntityGetState(this, 1) != kState1_OnTrack)
+    if (state0 != kState0_Air || EntityGetState(this, 1) != kState1_Approach)
         return nullptr;
     const TrackStateData* track = StateDataAs<TrackStateData>(this, 1);
     if (!track)
@@ -131,7 +131,7 @@ bool Character::IsDisguised() const
     if (classBits & kClass_AlwaysDisguised)
         return true;
     auto* self = const_cast<Character*>(this);
-    if (EntityGetState(self, 0) == kState0_Track && EntityGetState(self, 1) == kState1_Costume)
+    if (EntityGetState(self, 0) == kState0_Air && EntityGetState(self, 1) == kState1_Costume)
         return true;
     const game::JobManager* jobs = game::GetJobManager();
     const game::Job* episode = jobs ? jobs->CurrentEpisode() : nullptr;
@@ -602,15 +602,16 @@ void SearchClimbHighlights(Character* c)
     for (int i = 0; i < kClimbHighlightCount; ++i)
         list[i] = ClimbHighlightCandidate{};
 
-    // Highlights show on the ground (not in layer 1 state 10), on a track,
-    // and while attached; never while the character is busy.
+    // Highlights show on the ground (not in layer 1 state 10), in the air
+    // until the character flies to one, and while attached; never while the
+    // character is busy.
     const int state0 = EntityGetState(c, 0);
     const int state1 = EntityGetState(c, 1);
     bool active = false;
     if (state0 == 0)
         active = state1 != kState1_NoHighlights;
-    else if (state0 == kState0_Track)
-        active = state1 == kState1_OnTrack;
+    else if (state0 == kState0_Air)
+        active = state1 != kState1_Approach;
     else if (state0 == kState0_Rail)
         active = true;
     if (c->classBits & kClass_HighlightsOff)

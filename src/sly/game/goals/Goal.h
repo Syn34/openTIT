@@ -16,6 +16,7 @@
 
 #include "ape/memory/ApeTArray.h"
 #include "sly/game/GameEvent.h"
+#include "sly/game/GameMessages.h"
 
 #include <cstdint>
 
@@ -241,14 +242,15 @@ struct GoalBlob {
     uint32_t extra = 0;
 };
 
-class Goal {
+class Goal : public GameEventListener {
 public:
     // Copies the parse description (script lists, hints, blobs and cycle
     // texts are deep-copied) and takes the next save slot of the job.
     explicit Goal(const struct GoalDesc* desc);
-    virtual ~Goal();
+    ~Goal() override;
 
-    // slot 2 (+0x08)
+    // slot 2 (+0x08): on the PC the message is copied, its layout differs with 64-bit pointers.
+    void OnGameMessage(const entity::EntityMessage& msg) override;
     virtual void HandleMessage(const GoalMessage& msg);
     // slot 3: per class type id.
     // @func 0x00769A20 Goal::TypeId

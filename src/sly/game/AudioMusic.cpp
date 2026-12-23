@@ -158,8 +158,8 @@ void StartPendingMusic()
 }
 
 // @func 0x0044A970 UpdateMusic
-// The levels rise while their condition holds (sneak: the player is a
-// character; excite: the AI is alerted) and fall otherwise; crossing the
+// The levels rise while their condition holds (sneak: the player
+// sneaks; excite: the AI is alerted) and fall otherwise; crossing the
 // thresholds changes state and starts the table's register fades. Queued
 // music waits until the current music no longer streams more than four
 // streams, then replaces it.
@@ -168,7 +168,7 @@ void UpdateMusic(float dt)
     if (g_statesEnabled) {
         const entity::Entity* player = g_game ? g_game->PlayerCharacter(0) : nullptr;
         const levels::ai::AIManager* ai = levels::ai::GetAIManager();
-        const bool raised[3] = { true, player && (player->classBits & entity::kClass_Character),
+        const bool raised[3] = { true, player && (player->classBits & entity::kClass_Sneaking),
                                  ai && ai->alert };
         const float increment[3] = { 0.0f, g_musicSneakIncrement, g_musicExciteIncrement };
         const float decay[3] = { 0.0f, g_musicSneakDecay, g_musicExciteDecay };

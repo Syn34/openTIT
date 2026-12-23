@@ -157,6 +157,41 @@ std::string LevelOf(const std::string& path)
     return end == std::string::npos ? std::string() : path.substr(at, end - at);
 }
 
+// Whether a file belongs to the level folder `level` ("episode/level", lower case).
+bool InLevel(const std::string& path, const std::string& level)
+{
+    const std::string folder = "levels/" + level + "/";
+    const size_t at = path.find(folder);
+    return at != std::string::npos && (at == 0 || path[at - 1] == '/');
+}
+
+bool IsMovie(const std::string& path)
+{
+    return HasAny(path, { ".bik" });
+}
+
+// Spoken lines in another language than English.
+bool IsOtherLanguage(const std::string& path)
+{
+    return path.find("/vo/") != std::string::npos && !HasAny(path, { "/vo/en", "/vo/us", "/vo/uk" });
+}
+
+// The second set: for each episode the folder its shared files have, and the level folders
+// taken: the main level, the hideout and the first level a mission goes to. The minigames come
+// first, the first mission of the game needs one of them.
+struct EpisodeChoice {
+    const char* episode;
+    const char* levels[3];
+};
+constexpr EpisodeChoice kMoreLevels[] = {
+    { "minigames", { "systemcracker01", "alterego01", "sparkrunner01" } },
+    { "japan", { "village", "hideout", "prison" } },
+    { "west", { "town", "hideout", "presidio" } },
+    { "iceage", { "village", "hideout", "arena" } },
+    { "england", { "village", "hideout", "tavern" } },
+    { "arabia", { "village", "hideout", "lampshop" } },
+};
+
 // How the choice of test files goes: groups of files in order of importance, each group's
 // small files first.
 class TestFileChooser {
@@ -178,34 +213,55 @@ public:
 
     std::vector<int> Choose()
     {
-        const auto isMovie = [](const std::string& p) { return HasAny(p, { ".bik" }); };
-        const auto otherLanguage = [](const std::string& p) {
-            return p.find("/vo/") != std::string::npos && !HasAny(p, { "/vo/en", "/vo/us", "/vo/uk" });
-        };
         const auto wantedLevel = [](const std::string& p) {
             return HasAny(p, { "frontend", "front_end", "paris", "prologue", "tutorial" });
         };
         // 1: what every start reads.
         Take([&](const std::string& p) {
-            return !isMovie(p) && LevelOf(p).empty() &&
+            return !IsMovie(p) && LevelOf(p).empty() &&
                    (HasAny(p, { "gui/", "system/", "loading", "font", "strings" }) || p.compare(0, 8, "scripts/") == 0);
         });
         // 2: the front end and the first level.
         const size_t levelsBegin = m_chosen.size();
-        Take([&](const std::string& p) { return !isMovie(p) && !otherLanguage(p) && wantedLevel(p); });
+        Take([&](const std::string& p) { return !IsMovie(p) && !IsOtherLanguage(p) && wantedLevel(p); });
         // 3: what these files name, and what that names.
         if (!TakeReferences(levelsBegin))
             return {};
         // 4: everything shared by all levels.
-        Take([&](const std::string& p) { return !isMovie(p) && !otherLanguage(p) && LevelOf(p).empty() && HasAny(p, { "global", "common", "shared" }); });
+        Take([&](const std::string& p) { return !IsMovie(p) && !IsOtherLanguage(p) && LevelOf(p).empty() && HasAny(p, { "global", "common", "shared" }); });
         // 5: the other levels' descriptions (small text files), for checks of the readers.
-        Take([&](const std::string& p) { return !isMovie(p) && HasAny(p, { ".xmb", "navgraph" }); });
+        Take([&](const std::string& p) { return !IsMovie(p) && HasAny(p, { ".xmb", "navgraph" }); });
         // 6: whatever else is shared, as far as there is room.
-        Take([&](const std::string& p) { return !isMovie(p) && !otherLanguage(p) && LevelOf(p).empty(); });
-        std::vector<int> indices;
-        for (size_t i : m_chosen)
-            indices.push_back(m_files[i].index);
-        return indices;
+        Take([&](const std::string& p) { return !IsMovie(p) && !IsOtherLanguage(p) && LevelOf(p).empty(); });
+        return Indices();
+    }
+
+    // After Choose: the files of the second set, without any that Choose took.
+    std::vector<int> ChooseMoreLevels(uint64_t maxBytes, uint64_t maxFileBytes)
+    {
+        m_chosen.clear();
+        m_seen.clear();
+        m_left = maxBytes;
+        m_maxFile = maxFileBytes;
+        m_maxScanned = maxFileBytes;
+        m_englishOnly = true;
+        for (const EpisodeChoice& choice : kMoreLevels) {
+            const std::string episode = choice.episode;
+            const size_t begin = m_chosen.size();
+            for (const char* level : choice.levels) {
+                Take([&](const std::string& p) {
+                    return !IsMovie(p) && !IsOtherLanguage(p) && InLevel(p, episode + "/" + level);
+                });
+            }
+            // What the levels name, then the episode's sounds and other shared files.
+            if (!TakeReferences(begin))
+                return {};
+            Take([&](const std::string& p) {
+                return !IsMovie(p) && !IsOtherLanguage(p) && LevelOf(p).empty() &&
+                       p.find("/" + episode + "/") != std::string::npos;
+            });
+        }
+        return Indices();
     }
 
 private:
@@ -215,6 +271,14 @@ private:
         uint64_t stored;
         bool taken;
     };
+
+    std::vector<int> Indices() const
+    {
+        std::vector<int> indices;
+        for (size_t i : m_chosen)
+            indices.push_back(m_files[i].index);
+        return indices;
+    }
 
     static constexpr size_t kMinName = 4;   // shorter texts in binary data are chance
 
@@ -259,7 +323,7 @@ private:
         for (size_t i : it->second) {
             const std::string& candidate = m_files[i].path;
             const bool sameFolder = !folder.empty() && candidate.find(folder) != std::string::npos;
-            if (HasAny(candidate, { ".bik" }))
+            if (IsMovie(candidate) || (m_englishOnly && IsOtherLanguage(candidate)))
                 continue;
             if (sameFolder || (few && (isPath || LevelOf(candidate).empty())))
                 TakeFile(i);
@@ -268,12 +332,11 @@ private:
 
     bool TakeReferences(size_t first)
     {
-        constexpr uint64_t kMaxScanned = 64u << 20;
         for (size_t at = first; at < m_chosen.size(); ++at) {
             if (!m_goOn(at - first))
                 return false;
             const FileInfo file = m_files[m_chosen[at]];
-            if (!HasAny(file.path, { ".xmb", ".san", ".ftd", ".cooked", ".xml" }) || file.stored > kMaxScanned)
+            if (!HasAny(file.path, { ".xmb", ".san", ".ftd", ".cooked", ".xml" }) || file.stored > m_maxScanned)
                 continue;
             const std::vector<uint8_t> data = m_archive.ReadEntry(file.index);
             size_t start = 0;
@@ -295,6 +358,8 @@ private:
     PsarcArchive& m_archive;
     uint64_t m_left;
     uint64_t m_maxFile;
+    uint64_t m_maxScanned = 64u << 20;
+    bool m_englishOnly = false;
     const std::function<bool(size_t)>& m_goOn;
     std::vector<FileInfo> m_files;
     std::unordered_map<std::string, size_t> m_byPath;
@@ -309,6 +374,20 @@ std::vector<int> ChooseTestFiles(PsarcArchive& archive, uint64_t maxBytes, uint6
                                  const std::function<bool(size_t)>& goOn)
 {
     return TestFileChooser(archive, maxBytes, maxFileBytes, goOn).Choose();
+}
+
+std::vector<int> ChooseMoreLevelFiles(PsarcArchive& archive, uint64_t firstMaxBytes, uint64_t firstMaxFileBytes,
+                                      uint64_t maxBytes, uint64_t maxFileBytes,
+                                      const std::function<bool(size_t)>& goOn)
+{
+    bool stopped = false;
+    const std::function<bool(size_t)> watch = [&](size_t looked) {
+        stopped = stopped || !goOn(looked);
+        return !stopped;
+    };
+    TestFileChooser chooser(archive, firstMaxBytes, firstMaxFileBytes, watch);
+    chooser.Choose();
+    return stopped ? std::vector<int>() : chooser.ChooseMoreLevels(maxBytes, maxFileBytes);
 }
 
 ExportResult ExportEntries(PsarcArchive& archive, const std::vector<int>& indices, const std::string& folder,

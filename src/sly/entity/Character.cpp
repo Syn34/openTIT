@@ -245,7 +245,7 @@ constexpr int32_t kFootstepPitchPerStep = 127;
 // @func 0x0012BD94 Character::PlayFootstep
 void Character::PlayFootstep(bool rightFoot, uint32_t attachKind)
 {
-    if ((classBits & kClass_Character) && audio::SoundNameHasDef(sounds[1])) {
+    if ((classBits & kClass_Sneaking) && audio::SoundNameHasDef(sounds[1])) {
         PlaySound(sounds[1], attachKind, 0, true, true, footstepStep * kFootstepPitchPerStep, 0);
         const int choice = ape::RandomInt(ape::g_gameRandom, 0, 5);
         const int row = kFootstepRowOfStep[std::clamp(footstepStep, -12, 12) + 12];

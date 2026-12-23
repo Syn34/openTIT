@@ -257,7 +257,9 @@ void EndPassView(agl::AglRenderTarget* target)
 // @func 0x005ABE5C RenderPassView
 void RenderPassView(const ApeRenderPassView& view)
 {
-    agl::AglRenderTarget* target = view.target->renderCopy;
+    // NOTE: the console starts the target's render copy, whose own copy pointer leads back to
+    // itself; here a view is always started by its owner.
+    agl::AglRenderTarget* target = view.target;
     agl::StartView(target);
 
     agl::gpu::CommandList& cmd = agl::Cmd();

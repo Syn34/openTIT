@@ -8015,7 +8015,6 @@ enum GroundInput : uint32_t {
 constexpr uint64_t kClass_IsPlayer = 0x1;
 constexpr uint64_t kClass_FaceTarget = 0x2;          // walking towards a target (sneak / scripted)
 constexpr uint64_t kClass_CombatStance = 0x4;        // strafing at combat speed
-constexpr uint64_t kClass_Sneaking = 0x8;            // NOTE: the bit the definitions call Character
 constexpr uint64_t kClass_LocoBusy = 0x80;           // see kClass_StateBusy
 constexpr uint64_t kClass_CarryingEntity = 0x8000;
 constexpr uint64_t kClass_AimMode = 0x80000;

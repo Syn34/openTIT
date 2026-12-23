@@ -767,26 +767,40 @@ DefaultCameraMode::DefaultCameraMode(GameCamera* owner, Entity* entity) : Camera
     infoA.transform.translation = start;
     infoA.mass = 1000.0f;
     infoA.linearDamping = 0.1f;
-    infoA.angularDamping = 0.1f;
+    infoA.angularDamping = 0.0f;
     infoA.gravityFactor = 0.0f;
     infoA.friction = 0.0f;
+    infoA.restitution = 0.0f;
     infoA.filterInfo = (group << 16) | 0x1A;
     auto* bodyA = new physics::Body(infoA);
+    bodyA->SetInertiaLocal(physics::IdentityFrame());
+    bodyA->SetMaxAngularVelocity(3.14159274f);
+    bodyA->SetAllowedPenetrationDepth(0.1f);
     world.Add(bodyA);
     probeBodyA = bodyA;
 
-    // NOTE: the console also caps body B's angular speed by a time-scaled
-    // tuning value; the PC body keeps its default limit.
+    // Next to nothing in mass, but as hard to turn as a ball of 4.5 m radius:
+    // the level then stops the eye end without throwing it back. UpdateStage3
+    // caps the turning speed.
+    constexpr float kProbeMass = 0.01f;
+    constexpr float kProbeInertiaRadius = 4.5f;
     physics::BodyInfo infoB;
     infoB.shape = physics::Shape::MakeCapsule({0.0f, 0.0f, 0.0f, 0.0f}, {probeEndX, probeEndY, probeLength, 0.0f},
                                               current.colRadius);
     infoB.transform.translation = start;
-    infoB.mass = 4.5f;
-    infoB.friction = 0.01f;
+    infoB.mass = kProbeMass;
+    infoB.angularDamping = 7.0f;
+    infoB.friction = 0.0f;
+    infoB.restitution = 0.0f;
     infoB.gravityFactor = 0.0f;
     infoB.filterInfo = collisionFilter;
     infoB.qualityType = 5;
     auto* bodyB = new physics::Body(infoB);
+    const float inertia = 0.4f * kProbeMass * kProbeInertiaRadius * kProbeInertiaRadius;   // of a solid ball
+    ape::Matrix34 tensor = physics::IdentityFrame();
+    tensor.xAxis.x = tensor.yAxis.y = tensor.zAxis.z = inertia;
+    bodyB->SetInertiaLocal(tensor);
+    bodyB->SetAllowedPenetrationDepth(current.colRadius * 0.25f);
     world.Add(bodyB);
     probeBodyB = bodyB;
     // NOTE: two properties of unknown meaning (0xA734004D = 0x7A30D7E3,
@@ -976,7 +990,7 @@ void DefaultCameraMode::UpdateFocus(float dt)
     const ape::Vec3 targetForward = target->transform.zAxis;
 
     bool settled = false;   // the target stands on something: anchor follows, followHeight off
-    if (target->classBits & entity::kClass_Character) {
+    if (IsCharacterEntity(target)) {
         if (field_C1) {
             followHeight = true;
         } else {
@@ -1313,7 +1327,6 @@ void DefaultCameraMode::UpdateStage2(float dt, CameraViewState& view)
     view.transform.translation.y = focus.y - dir.y * radius;
     view.transform.translation.z = focus.z - dir.z * radius;
     LookAlong(dir, view.transform);
-    if (getenv("TMPDBG")) fprintf(stderr, "DBG stage2 dir %.3f %.3f %.3f stick %.2f %.2f radius %.2f eye %.2f %.2f %.2f\n", dir.x, dir.y, dir.z, stickX, stickY, radius, view.transform.translation.x, view.transform.translation.y, view.transform.translation.z);
 }
 
 
@@ -1782,7 +1795,6 @@ void DefaultCameraMode::OnStep(const void* info)
         const float facing = -(probeDirection.x * n.x + probeDirection.y * n.y + probeDirection.z * n.z);
         probeFacing = std::max(probeFacing, facing);
     }
-    if (getenv("TMPDBG")) { const ape::Vec3 q = entity::ContactEventNormal(event); fprintf(stderr, "DBG contact along %.2f far %.2f span %.2f n %.2f %.2f %.2f pdir %.2f %.2f %.2f facing %.2f radius %.2f\n", along, probeFarLimit, probeSpan, q.x, q.y, q.z, probeDirection.x, probeDirection.y, probeDirection.z, probeFacing, current.gimbalRadius); }
     if (along < probeSpan) {
         event->disabled = false;
         ++probeContacts;

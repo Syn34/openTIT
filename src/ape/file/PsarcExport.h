@@ -40,6 +40,15 @@ ExportResult ExportEntries(PsarcArchive& archive, const std::vector<int>& indice
 std::vector<int> ChooseTestFiles(PsarcArchive& archive, uint64_t maxBytes, uint64_t maxFileBytes,
                                  const std::function<bool(size_t)>& goOn);
 
+// Chooses a second set for tests of the other episodes: a level of each kind of minigame, then
+// for each episode the main level, the hideout and one mission level, with what they name and
+// the episode's sounds. Everything the first set takes is left out: that set is worked out
+// again here from its limits (`firstMaxBytes`, `firstMaxFileBytes`), so the same archive always
+// gives two sets without a common file.
+std::vector<int> ChooseMoreLevelFiles(PsarcArchive& archive, uint64_t firstMaxBytes, uint64_t firstMaxFileBytes,
+                                      uint64_t maxBytes, uint64_t maxFileBytes,
+                                      const std::function<bool(size_t)>& goOn);
+
 // Writes opentit_files.txt (every file of the archive with its size, and the totals of each
 // folder) into the user folder, unless it is there for this archive already.
 void WriteArchiveFileList(const PsarcArchive& archive);

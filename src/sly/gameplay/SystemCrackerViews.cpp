@@ -443,7 +443,7 @@ void MinigameB20630::SetupLayerViews(agl::AglRenderTarget* view)
 
 // @func 0x003DD974 SystemCrackerRenderViews
 // Render thread: without layers this frame the plain scene view of `view`;
-// otherwise the scene views of the top and bottom layers' render copies,
+// otherwise the scene views of the top and bottom layers,
 // then the composite layer runs the ripple grid.
 void SystemCrackerRenderViews(agl::AglRenderTarget* view)
 {
@@ -454,9 +454,11 @@ void SystemCrackerRenderViews(agl::AglRenderTarget* view)
         DrawSceneView(*g_game, view);
         return;
     }
-    agl::AglRenderTarget* comp = views->compLayer->renderCopy;
-    DrawSceneView(*g_game, views->topLayer->renderCopy);
-    DrawSceneView(*g_game, views->bottomLayer->renderCopy);
+    // NOTE: the console starts the render copies, whose own copy pointer leads back to
+    // themselves; here a view is always started by its owner.
+    agl::AglRenderTarget* comp = views->compLayer;
+    DrawSceneView(*g_game, views->topLayer);
+    DrawSceneView(*g_game, views->bottomLayer);
     agl::StartView(comp);
     RippleGridExecute();
     agl::FinishView(comp, nullptr);

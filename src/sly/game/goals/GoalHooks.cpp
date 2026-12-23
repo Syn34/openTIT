@@ -279,8 +279,8 @@ void GoalReportStat(void* object, uint32_t category, uint32_t stat, int amount)
 {
     PostToListeners(static_cast<entity::Entity*>(object), category, stat, uint32_t(amount));
 }
-void GoalListenTo(Goal* goal, uint32_t group) { RegisterListener(goal, group, false); }
-void GoalStopListening(Goal* goal) { UnregisterListener(goal, false); }
+void GoalListenTo(Goal* goal, uint32_t group) { RegisterListener(static_cast<GameEventListener*>(goal), group, false); }
+void GoalStopListening(Goal* goal) { UnregisterListener(static_cast<GameEventListener*>(goal), false); }
 // The helper appears at a point instance of the level.
 void* SpawnMousetrapHelper()
 {

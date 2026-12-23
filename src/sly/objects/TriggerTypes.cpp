@@ -98,9 +98,9 @@ AlertTrigger::~AlertTrigger() = default;
 // @func 0x00212C28 AlertTrigger::OnEnter
 void AlertTrigger::OnEnter(Entity* entity)
 {
-    // Undisguised players (not riding anything: class bit 3) raise the alarm.
+    // Undisguised players (not sneaking) raise the alarm.
     if (entity && entity->HasTypeBit(kType_Character) && EntityIsPlayer(entity) &&
-        !(entity->classBits & 8)) {
+        !(entity->classBits & entity::kClass_Sneaking)) {
         const AlertTriggerDef* alertDef = static_cast<const AlertTriggerDef*>(def);
         if (alertDef->ignoreDisguise || !IsCharacterDisguised(entity))
             PostTriggerEvent(kTriggerEvent_Alert, this, EntityPlayerIndex(entity));

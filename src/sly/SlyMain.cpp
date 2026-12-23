@@ -248,7 +248,8 @@ void ParseCommandLine(int& argc, char** argv)
     g_app.optV = false;
     g_app.field_0B = false;
 
-    for (int i = 0; i < argc; ++i) {
+    // argv[0] is the program (a full path may start with '/').
+    for (int i = 1; i < argc; ++i) {
         const char* arg = argv[i];
         if (arg[0] != '-' && arg[0] != '/')
             continue;
@@ -327,10 +328,11 @@ int SlyMain(int argc, char** argv)
     plat::LogSystemInfo();
     ape::SysUtilRegisterCallback(0, OnSystemEvent, nullptr);
     const bool hasWindowSystem = plat::StartWindowSystem();
-    const bool exportOnly = TakeExportSwitch(argc, argv);
+    const TestFileSet exportSet = TakeExportSwitch(argc, argv);
+    const bool exportOnly = exportSet != TestFileSet::None;
     const bool chosen = ChooseGameFolder(argc, argv, hasWindowSystem);
     if (!chosen || exportOnly) {
-        const int result = !exportOnly ? 0 : chosen ? ExportTestFiles(hasWindowSystem) : 2;
+        const int result = !exportOnly ? 0 : chosen ? ExportTestFiles(exportSet, hasWindowSystem) : 2;
         plat::StopWindowSystem();
         plat::FinishLogFile();
         return result;

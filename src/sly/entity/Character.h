@@ -753,7 +753,7 @@ public:
     // 0x394 NOTE: built with capacity 2 and its own comparator (0x00F32D90).
     ape::ApeTSortedMap<uint32_t> field_394{2};
     // 0x3AC: [0] the footstep sound of the idle layer state, [1] the
-    // pitched footstep of characters (kClass_Character).
+    // pitched footstep of characters (kClass_Sneaking).
     audio::SoundName* sounds[7] = {};
     uint8_t flags3C8 = 0;                           // 0x3C8 Flags3C8
     uint8_t fadeColor[4] = {0, 0, 0, 0xFF};         // 0x3C9 flash colour of the fade (opaque black)

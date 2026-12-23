@@ -492,9 +492,9 @@ uint8_t GoalSpawnerHunt::Update(int playerIndex, const GameEvent& e)
 void GoalSpawnerHunt::SetStatus(uint8_t newStatus, bool force)
 {
     if (status == kGoal_Active)
-        UnregisterListener(this, false);
+        UnregisterListener(static_cast<GameEventListener*>(this), false);
     if (newStatus == kGoal_Active) {
-        RegisterListener(this, kHuntMessageGroup, false);
+        RegisterListener(static_cast<GameEventListener*>(this), kHuntMessageGroup, false);
         if (status != newStatus)
             remaining = kSpawnerCount;
         field_A4A = true;

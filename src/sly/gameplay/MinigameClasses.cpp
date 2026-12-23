@@ -3511,7 +3511,7 @@ void PenguinMinigame::Reset()
     }
     SlyGame* world = GetGame();
     entity::Entity* player = world ? world->PlayerCharacter() : nullptr;
-    if (player && (player->classBits & entity::kClass_Character)) {
+    if (player && (player->typeBits[0] & 0x8u)) {
         auto* character = static_cast<entity::Character*>(player);
         character->ReleaseCullHandle();
         character->EndScript19C();

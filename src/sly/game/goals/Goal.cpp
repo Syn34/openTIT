@@ -3,6 +3,7 @@
 
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/core/ApeString.h"
+#include "sly/entity/Entity.h"
 #include "sly/game/FileStreaming.h"
 #include "sly/game/SpawnManager.h"
 #include "sly/game/goals/GoalHooks.h"
@@ -184,9 +185,6 @@ Goal::Goal(const GoalDesc* desc)
     CopyText(field_99D, desc->field_120, sizeof(field_99D));
 }
 
-// NOTE: the console goal derives from the event-listener base (vtable
-// 0x00B21A30) whose destructor 0x0048F6B0 leaves every listener group the
-// object joined; GoalStopListening stands in for it.
 // @func 0x00769480 Goal::~Goal
 // @func 0x00769744 Goal::~Goal (deleting)
 Goal::~Goal()
@@ -211,7 +209,15 @@ Goal::~Goal()
     }
     delete hints;
     hints = nullptr;
-    GoalStopListening(this);
+}
+
+void Goal::OnGameMessage(const entity::EntityMessage& msg)
+{
+    GoalMessage message;
+    message.sender = msg.sender;
+    message.id = msg.id;
+    message.arg = msg.argument;
+    HandleMessage(message);
 }
 
 // @func 0x00321BE4 Goal::HandleMessage

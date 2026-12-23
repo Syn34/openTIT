@@ -324,7 +324,7 @@ enum EntityFlags2 : uint16_t {
 
 // Class bits (+0xB8, 64 bits on the console).
 enum EntityClassBits : uint64_t {
-    kClass_Character = 0x08,
+    kClass_Sneaking  = 0x08,         // NOTE: named from its uses: the sneak music level and the soft footsteps
     kClass_20        = 0x20,
     kClass_400000    = 0x400000,     // has a transform even without a world object
 };

@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -20,10 +21,22 @@ namespace sly {
 
 namespace {
 
-const char* const kSwitch = "--export-test-files";
-constexpr uint64_t kMaxTotal = 3000000000ull;
+struct SetNames {
+    TestFileSet set;
+    const char* option;
+    const char* folder;   // in the game's folder
+    const char* stem;     // of the parts
+};
+constexpr SetNames kSets[] = {
+    { TestFileSet::Start, "--export-test-files", "test_files", "Sly4" },
+    { TestFileSet::MoreLevels, "--export-more-levels", "test_files_more_levels", "Sly4-more" },
+};
+// The first set's limits also decide what the second one leaves out: they must stay as they are.
+constexpr uint64_t kStartMaxTotal = 3000000000ull;
+constexpr uint64_t kStartMaxFile = 200000000ull;
+constexpr uint64_t kMoreMaxTotal = 6000000000ull;
 constexpr uint64_t kMaxPart = 375000000ull;     // under 380 MB
-constexpr uint64_t kMaxFile = 200000000ull;
+constexpr uint64_t kMoreMaxFile = kMaxPart - (1u << 20);
 
 void Show(const SetupScreenText& text)
 {
@@ -65,22 +78,25 @@ bool WriteReadMe(const std::string& folder)
 
 } // namespace
 
-bool TakeExportSwitch(int& argc, char** argv)
+TestFileSet TakeExportSwitch(int& argc, char** argv)
 {
     for (int i = 1; i < argc; ++i) {
-        if (std::strcmp(argv[i], kSwitch) != 0)
-            continue;
-        for (int k = i; k + 1 < argc; ++k)
-            argv[k] = argv[k + 1];
-        --argc;
-        return true;
+        for (const SetNames& names : kSets) {
+            if (std::strcmp(argv[i], names.option) != 0)
+                continue;
+            for (int k = i; k + 1 < argc; ++k)
+                argv[k] = argv[k + 1];
+            --argc;
+            return names.set;
+        }
     }
-    return false;
+    return TestFileSet::None;
 }
 
-int ExportTestFiles(bool hasWindow)
+int ExportTestFiles(TestFileSet set, bool hasWindow)
 {
     using namespace ape::file;
+    const SetNames& names = set == TestFileSet::MoreLevels ? kSets[1] : kSets[0];
     SetupScreenText text;
     text.heading = "Collecting test files...";
     text.body = "Choosing the files. This takes a moment.";
@@ -94,7 +110,7 @@ int ExportTestFiles(bool hasWindow)
         return !stopped;
     };
     const std::string archiveName = plat::FindHostPath(plat::GetDataRoot(), "Sly4.psarc");
-    const std::string folder = plat::ToUtf8(OuterGameFolder(plat::GetDataRoot()) / "test_files") + "/";
+    const std::string folder = plat::ToUtf8(OuterGameFolder(plat::GetDataRoot()) / names.folder) + "/";
     std::string why;
     const std::unique_ptr<PsarcArchive> archive =
         PsarcArchive::Open(plat::File::OpenHost(archiveName, plat::File::Mode::Read), archiveName.c_str(), &why);
@@ -105,7 +121,7 @@ int ExportTestFiles(bool hasWindow)
         result.problem = "Nothing can be written to " + folder + ". Is the folder write protected?";
     } else {
         uint64_t shownAt = 0;
-        const std::vector<int> files = ChooseTestFiles(*archive, kMaxTotal, kMaxFile, [&](size_t looked) {
+        const std::function<bool(size_t)> look = [&](size_t looked) {
             const uint64_t now = plat::GetSystemTimeUsec();
             if (hasWindow && now - shownAt > 500000) {
                 shownAt = now;
@@ -113,11 +129,15 @@ int ExportTestFiles(bool hasWindow)
                 Show(text);
             }
             return goOn();
-        });
+        };
+        const std::vector<int> files =
+            set == TestFileSet::MoreLevels
+                ? ChooseMoreLevelFiles(*archive, kStartMaxTotal, kStartMaxFile, kMoreMaxTotal, kMoreMaxFile, look)
+                : ChooseTestFiles(*archive, kStartMaxTotal, kStartMaxFile, look);
         plat::Log(plat::LogLevel::Info, "Export: %zu files to %s\n", files.size(), folder.c_str());
         int shownPercent = -1;
         if (!stopped)
-            result = ExportEntries(*archive, files, folder, "Sly4", kMaxPart, [&](const ExportProgress& p) {
+            result = ExportEntries(*archive, files, folder, names.stem, kMaxPart, [&](const ExportProgress& p) {
                 const int percent = p.bytesTotal ? int(p.bytesDone * 100 / p.bytesTotal) : 100;
                 if (percent != shownPercent) {
                     shownPercent = percent;
