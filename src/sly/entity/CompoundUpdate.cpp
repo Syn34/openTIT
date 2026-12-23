@@ -69,7 +69,7 @@ constexpr uint32_t kFx_LoseLevel = 0xF4114055u;
 constexpr uint32_t kFx_LosePips = ape::NameHash("Damage");
 // Movement clips, played through PlayPowerUpFx: (aiming, not aiming).
 constexpr uint32_t kFx_Idle[2] = {ape::NameHash("Idle"), ape::NameHash("Shoot")};
-constexpr uint32_t kFx_Forward[2] = {ape::NameHash("forward"), 0x7A96CC7Au};
+constexpr uint32_t kFx_Forward[2] = {ape::NameHash("forward"), ape::NameHash("ForwardShoot")};
 constexpr uint32_t kFx_Backward[2] = {0x001EFCE7u, 0xF6C18778u};
 constexpr uint32_t kFx_Up[2] = {ape::NameHash("Down"), ape::NameHash("DownShoot")};
 constexpr uint32_t kFx_Down[2] = {0x00000A9Bu, 0x1DA8EA44u};

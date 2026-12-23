@@ -69,7 +69,7 @@ bool ParseAnimGroup(ape::xml::XmlDocument&, XmlElement* element, LevelParams::An
     constexpr uint32_t kElem_Point = ape::NameHash("DeathTrigger");
     constexpr float kDegToRad = 0.017453292f;
     static const float kZero[3] = {0.0f, 0.0f, 0.0f};
-    static const uint32_t kPointFlags[7] = {ape::NameHash("isAabb"), 0x25320E69u, 0x98FD6F46u, 0x945416B0u,
+    static const uint32_t kPointFlags[7] = {ape::NameHash("isAabb"), ape::NameHash("ForceDeath"), 0x98FD6F46u, 0x945416B0u,
                                             0xF1D47360u, 0x6BDA9D05u, 0xF403C89Eu};
     for (XmlElement* child = element->FirstChildElement(); child; child = child->NextSiblingElement()) {
         if (!child->IsValid())
@@ -331,7 +331,7 @@ void ParseAlterEgoMechanic(ape::xml::XmlDocument&, XmlElement* element, LevelPar
 
         AlterEgoWaveDesc& wave = data->waves.emplace_back();
         child->GetHash(ape::NameHash("Name"), &wave.name, wave.name);
-        child->GetHash(0xA19D58C3u, &wave.trigger, wave.trigger);
+        child->GetHash(ape::NameHash("TriggerSpawn"), &wave.trigger, wave.trigger);
         wave.setsSpeed = true;
         child->GetFloat(0x443CE5D7u, &wave.speed, 1.0f);
 
@@ -503,7 +503,7 @@ static void ParseMechanic(ape::xml::XmlDocument& document, XmlElement* element, 
         element->GetHash(ape::NameHash("spline"), &mechanic.spline, 0);
         element->GetFloat(ape::NameHash("SpeedMin"), &mechanic.speedMin, 2.0f);
         element->GetFloat(ape::NameHash("SpeedMax"), &mechanic.speedMax, 10.0f);
-        element->GetFloat(0x313AA4BFu, &mechanic.field_14, 0.05f);
+        element->GetFloat(ape::NameHash("OffsetMin"), &mechanic.field_14, 0.05f);
         element->GetFloat(ape::NameHash("offsetMax"), &mechanic.field_18, 0.95f);
         element->GetFloat(0x00F35D02u, &mechanic.field_1C, 0.2f);
         element->GetFloat(ape::NameHash("damping"), &mechanic.damping, 0.0f);

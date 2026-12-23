@@ -954,7 +954,7 @@ constexpr uint32_t kState_RailAbandoned = 0xE0856145u;    // the rider left duri
 constexpr uint32_t kState_RailLeftAtEnd = ape::NameHash("onRetractFromRest");  // the last rider left a fully extended part
 constexpr uint32_t kState_RailLeft = ape::NameHash("onRetract");  // the last rider left a moving part
 constexpr uint32_t kState_RailExtended = ape::NameHash("onPullEnd");  // reached maxExtent
-constexpr uint32_t kState_RailRetracted = 0x6DDCBD59u;    // back at minExtent
+constexpr uint32_t kState_RailRetracted = ape::NameHash("onRetractEnd");  // back at minExtent
 constexpr int kState0_Rail = 3;                           // character layer 0 rail state
 
 // `world` expressed in the frame `parent` (inverse of a rigid transform).

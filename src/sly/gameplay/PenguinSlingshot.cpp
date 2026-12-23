@@ -77,7 +77,7 @@ constexpr uint32_t kClip_PenguinFly = ape::NameHash("JumpAir");
 constexpr uint32_t kClip_PenguinHit = ape::NameHash("Penguin_Punch_Hit");
 constexpr uint32_t kVar_Transform = ape::NameHash("Matrix");
 constexpr uint32_t kState_PenguinLaunched = ape::NameHash("slingshotair");
-constexpr uint32_t kState_PenguinHit = 0xFDBEDF50u;
+constexpr uint32_t kState_PenguinHit = ape::NameHash("SlingshotHit");
 // The pterodactyl, its target and the spline flown during the intro.
 constexpr uint32_t kClip_Pterodactyl = ape::NameHash("PterodactylBaby_Fly");
 constexpr uint32_t kDef_Target = 0xC5877D2Du;

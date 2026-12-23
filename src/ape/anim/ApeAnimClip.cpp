@@ -87,7 +87,7 @@ constexpr uint32_t kAnimNone = NameHash("None");
 constexpr uint32_t kOp_ControlLessEqual = ape::NameHash("LessEqualThan");  // default
 constexpr uint32_t kOp_ControlGreaterEqual = ape::NameHash("LargerEqualThan");
 constexpr uint32_t kOp_LessThan = NameHash("LessThan");
-constexpr uint32_t kOp_ControlGreater = 0x9791C2B8;
+constexpr uint32_t kOp_ControlGreater = ape::NameHash("LargerThan");
 constexpr uint32_t kOp_NotEqual = NameHash("NotEqual");
 static_assert(kOp_LessThan == 0xAB426ABA && kOp_NotEqual == ape::NameHash("NotEqual"), "operator hashes");
 

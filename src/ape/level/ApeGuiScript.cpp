@@ -57,7 +57,7 @@ constexpr uint32_t kLoopNames[3] = { Hash("none"), Hash("repeat"), Hash("pingpon
 constexpr uint32_t kMessageNames[17] = {
     0,           0x019B17DD,  0x31C7FB76,  0x07397D4A,   0x07367489,  Hash("accept"),
     Hash("cancel"), ape::NameHash("Options"), ape::NameHash("Tools"), Hash("start"), Hash("inc"), Hash("dec"),
-    Hash("init"), 0x80FF616F, ape::NameHash("Shutdown"),  ape::NameHash("ShutdownCB"),   ape::NameHash("Refresh"),
+    Hash("init"), ape::NameHash("InitCB"), ape::NameHash("Shutdown"),  ape::NameHash("ShutdownCB"),   ape::NameHash("Refresh"),
 };
 
 GuiScript* s_scripts = nullptr;          // 0x00F6689C

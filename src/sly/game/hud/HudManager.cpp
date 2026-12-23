@@ -1227,7 +1227,7 @@ void SetVisibleMeterState(HudObject* meter, uint32_t state)
 // @func 0x003697E0 hud::SetMeterBState
 void SetMeterBState(bool on)
 {
-    SetVisibleMeterState(Hud().meterB, on ? 0xDCDC6875u : ape::NameHash("offSneak"));  // NOTE: state names unknown
+    SetVisibleMeterState(Hud().meterB, on ? ape::NameHash("OnSneak") : ape::NameHash("offSneak"));  // NOTE: state names unknown
 }
 
 // @func 0x00369874 hud::SetMeterBVariant

@@ -20,7 +20,7 @@ const float kZero[3] = {0.0f, 0.0f, 0.0f};
 
 // The option attributes shared by the entity goals, highest bit first.
 constexpr uint32_t kOptionAttrs[6] = {
-    ape::NameHash("HideMarker"), 0x9446A097, 0xD9159FE7, 0x09DA53D5, 0x04656B91, 0x310F51B2,
+    ape::NameHash("HideMarker"), ape::NameHash("HideMarkerFooter"), 0xD9159FE7, 0x09DA53D5, 0x04656B91, 0x310F51B2,
 };
 
 uint32_t ReadOptions(ape::xml::XmlElement* xml, const uint32_t* attrs, int count, int topBit)
@@ -389,7 +389,7 @@ Goal* GoalMarkEntity::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
     // NOTE: assumed bit order: the shared options in bits 31-26, then the
     // goal's own 0x37785A87 in bit 25 (the only bit it tests).
     static const uint32_t kAttrs[7] = {
-        ape::NameHash("HideMarker"), 0x9446A097, 0xD9159FE7, 0x09DA53D5, 0x04656B91, 0x310F51B2, 0x37785A87,
+        ape::NameHash("HideMarker"), ape::NameHash("HideMarkerFooter"), 0xD9159FE7, 0x09DA53D5, 0x04656B91, 0x310F51B2, 0x37785A87,
     };
     uint32_t value = 0;
     xml->GetHash(ape::NameHash("MarkerDef"), &value, 0);

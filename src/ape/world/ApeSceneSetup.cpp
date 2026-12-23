@@ -1,5 +1,6 @@
 // openTIT - Scene set-up passes (see ApeSceneSetup.h).
 #include "ape/world/ApeSceneSetup.h"
+#include "ape/core/ApeString.h"
 
 #include "agl/AglRenderTarget.h"
 #include "agl/AglResources.h"
@@ -275,7 +276,7 @@ void SetupObjectLighting()
 }
 
 namespace {
-constexpr uint32_t kCullBoxTagSet = 0x6D9FF6F9u;   // NOTE: name unknown
+constexpr uint32_t kCullBoxTagSet = ape::NameHash("CullBox");
 constexpr uint32_t kCullBoxRangeKey = 0xDD759EC7u; // NOTE: name unknown
 
 bool IsCullBoxPoint(const ApeObj& point)

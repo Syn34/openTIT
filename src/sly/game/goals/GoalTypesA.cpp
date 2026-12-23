@@ -452,7 +452,7 @@ Goal* GoalEntityChild::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
     GoalEntityChild* goal = NewGoal<GoalEntityChild>(desc);
     static const float kZero[3] = {0.0f, 0.0f, 0.0f};
     static const uint32_t kOptionAttrs[6] = {
-        ape::NameHash("HideMarker"), 0x9446A097, 0xD9159FE7, 0x09DA53D5, 0x04656B91, 0x310F51B2,
+        ape::NameHash("HideMarker"), ape::NameHash("HideMarkerFooter"), 0xD9159FE7, 0x09DA53D5, 0x04656B91, 0x310F51B2,
     };
     for (ape::xml::XmlElement* child = xml->FirstChildElement(kAttr_Target); child;
          child = child->NextSiblingElement(kAttr_Target)) {

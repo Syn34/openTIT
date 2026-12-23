@@ -28,8 +28,8 @@ constexpr uint32_t kListenerGroup_PropsB = 0x8A4EAD63u;
 
 // Float attributes of the damage block, in PropDamageSettings order.
 constexpr uint32_t kAttr_Damage[10] = {
-    0x824F3B6Fu, 0x6B5A442Du, 0xAD6099F3u, 0xA274B629u, 0x9AB17C61u,
-    0x9FF13A0Au, 0x4AD59CEFu, 0x825857B0u, 0x6C74B00Cu, 0x86D97BF8u,
+    0x824F3B6Fu, 0x6B5A442Du, 0xAD6099F3u, 0xA274B629u, ape::NameHash("ImpactDamageScalar"),
+    0x9FF13A0Au, ape::NameHash("ImpactDamageMax"), 0x825857B0u, 0x6C74B00Cu, 0x86D97BF8u,
 };
 constexpr uint32_t kAttr_Hashes[5] = { 0x3A1D39ECu, 0x184052F5u, 0x3A19AD9Du, 0x08F05365u, 0x098591A0u };
 

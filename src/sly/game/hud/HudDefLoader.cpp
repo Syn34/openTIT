@@ -603,7 +603,7 @@ HudObjectDef* CreatePowMeterDef(XmlElement* e)
     ParseDefCommon(def, e);
     HudObjectDef::PowMeterDef& pow = def->pow;
     e->GetHash(ape::NameHash("POWMeter"), &pow.fillA, pow.fillA);
-    e->GetHash(0xC9566036u, &pow.fillB, pow.fillB);
+    e->GetHash(ape::NameHash("POWMeterBG"), &pow.fillB, pow.fillB);
     e->GetHash(attr::kText, &pow.field_F0, pow.field_F0);
     e->GetHash(0x577E6D38u, &pow.introScript, pow.introScript);
     e->GetHash(0x59E72E8Au, &pow.field_F8, pow.field_F8);
@@ -634,7 +634,7 @@ HudObjectDef* CreateMeterDef(XmlElement* e)
     bool flag = meter.useOwner != 0;
     e->GetBool(0xA9CD4232u, &flag, flag);
     meter.useOwner = flag ? 1 : 0;
-    e->GetHash(0xB741B705u, &meter.fillA, meter.fillA);
+    e->GetHash(ape::NameHash("MeterHealth"), &meter.fillA, meter.fillA);
     e->GetHash(0xEDB0120Au, &meter.fillB, meter.fillB);
     e->GetHash(0x41F6E0FEu, &meter.frame, meter.frame);
     flag = meter.showFill != 0;
@@ -864,7 +864,7 @@ HudObjectDef* CreateMenuDef(XmlElement* e)
     e->GetFloat(0xC9037FF5u, &menu.field_D0, menu.field_D0);
     e->GetHash(0x62AA4B26u, &menu.childName, menu.childName);
     e->GetHash(ape::NameHash("backButton"), &menu.backButton, menu.backButton);
-    e->GetHash(0x5AD97285u, &menu.selectButton, menu.selectButton);
+    e->GetHash(ape::NameHash("FwdButton"), &menu.selectButton, menu.selectButton);
     return def;
 }
 

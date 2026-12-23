@@ -67,7 +67,7 @@ constexpr uint32_t kFalloffLinear = AnimHash("Linear");
 constexpr uint32_t kAttrObject = AnimHash("object");
 constexpr uint32_t kAttrChild = AnimHash("Child");
 constexpr uint32_t kAttrDamage14 = 0x61CAD819u;  // NOTE: name unknown
-constexpr uint32_t kAttrDamage18 = 0x806E6EC3u;  // NOTE: name unknown
+constexpr uint32_t kAttrDamage18 = ape::NameHash("DamageR");
 constexpr uint32_t kAttrDamage = AnimHash("Damage");
 constexpr uint32_t kAttrType = AnimHash("Type");
 constexpr uint32_t kAttrDamage20 = ape::NameHash("KnockbackImpulse");
@@ -579,9 +579,9 @@ void RegisterScriptCommandsX()
     prototypes.Add(AnimHash("SeqActivateMixState"), new SeqActivateMixStateCommand());
     prototypes.Add(0xA1DF0C27u, new SeqLinkCommand());
     prototypes.Add(0xFC622478u, new SeqPostEventCommand());
-    prototypes.Add(0x91B5C0DDu, new SeqCameraCutCommand());
+    prototypes.Add(ape::NameHash("CameraCut"), new SeqCameraCutCommand());
     prototypes.Add(0x99F875FEu, new SeqCameraReleaseCommand());
-    prototypes.Add(0x053879BEu, new SeqCameraShakeCommand());
+    prototypes.Add(ape::NameHash("CameraShakeSeq"), new SeqCameraShakeCommand());
     prototypes.Add(ape::NameHash("Climb"), new SeqMoveToPointCommand());
     prototypes.Add(AnimHash("SeqDamage"), new SeqDamageCommand());
     prototypes.Add(0xFF8D82F5u, new SeqAttachCommand());

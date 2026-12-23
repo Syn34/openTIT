@@ -126,7 +126,7 @@ Matrix34 DefaultCameraTransform()
 // Level look objects: geometry instances whose tags override the level's
 // settings (names and tag sets known by hash only).
 constexpr uint32_t kEnvObject = ape::NameHash("STATIC_EnvProps");  // camera, fog, bloom, shadows, sun
-constexpr uint32_t kEnvTagSet = 0xB525BCA3u;
+constexpr uint32_t kEnvTagSet = ape::NameHash("EnvProps");
 constexpr uint32_t kBloomNoiseObject = ape::NameHash("STATIC_BloomNoise");
 constexpr uint32_t kBloomNoiseTagSet = ape::NameHash("BloomNoise");
 constexpr uint32_t kGodRaysObject = ape::NameHash("STATIC_LightRays");  // also the sun's position and size

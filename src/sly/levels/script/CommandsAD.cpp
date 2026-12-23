@@ -164,9 +164,9 @@ void SeqLevelHeadlineCommand::Execute(ApeAnimScriptInstance*, ApeAnimScriptState
 
 namespace {
 constexpr uint32_t kAttrSpawnDef = AnimHash("EntityDef");
-constexpr uint32_t kAttrSpawnDefVar = 0xD2111EA5u;      // NOTE: name unknown (int variable)
+constexpr uint32_t kAttrSpawnDefVar = ape::NameHash("EntityDefVar");  // NOTE: name unknown (int variable)
 constexpr uint32_t kAttrSpawnPoint = ape::NameHash("SpawnPT");
-constexpr uint32_t kAttrSpawnPointVar = 0x6D45B808u;    // NOTE: name unknown (int variable)
+constexpr uint32_t kAttrSpawnPointVar = ape::NameHash("SpawnPTVar");  // NOTE: name unknown (int variable)
 constexpr uint32_t kAttrSpawn60 = ape::NameHash("ParentEntity");
 constexpr uint32_t kAttrSpawnFlags[6] = {ape::NameHash("SyncAnimation"), 0x3E3F7E94u, 0x639A3FE5u,
                                          0x5D4879B3u, 0x3D1FC26Cu, 0x3E496BEBu};   // NOTE: names unknown

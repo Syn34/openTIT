@@ -25,7 +25,7 @@ public:
     static constexpr uint32_t kState_TurnBeginLeft  = ape::NameHash("onStartTurnLeft");
     static constexpr uint32_t kState_TurnBeginRight = ape::NameHash("onStartTurnRight");
     static constexpr uint32_t kState_TurnEnd        = ape::NameHash("onStopTurn");
-    static constexpr uint32_t kState_TurnEndLeft    = 0xA7BD9B65u;
+    static constexpr uint32_t kState_TurnEndLeft    = ape::NameHash("onStopTurnLeft");
     static constexpr uint32_t kState_TurnEndRight   = ape::NameHash("onStopTurnRight");
 
     enum Turn : uint32_t { kTurn_None = 0, kTurn_Left = 1, kTurn_Right = 2 };

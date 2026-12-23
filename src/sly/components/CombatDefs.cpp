@@ -67,7 +67,7 @@ constexpr uint32_t kHitScript = ape::NameHash("HitScript");
 constexpr uint32_t kAutoNext = ape::NameHash("autoNext");
 constexpr uint32_t kMoveLimit = ape::NameHash("MoveLimit");
 constexpr uint32_t kAttackSound = 0xB2465998u;     // NOTE: name unknown (a sound)
-constexpr uint32_t kNextAttacks[3] = {0xCD04676Cu, 0xCD047116u, 0xCD042E6Eu};   // NOTE: names unknown
+constexpr uint32_t kNextAttacks[3] = {ape::NameHash("AttackNextPri"), ape::NameHash("AttackNextSec"), ape::NameHash("AttackNextAlt")};
 constexpr uint32_t kAttackCharge = ape::NameHash("AttackCharge");
 constexpr uint32_t kAttackLand = ape::NameHash("AttackLand");
 constexpr uint32_t kAttackSneak = ape::NameHash("AttackSneak");
@@ -114,7 +114,7 @@ constexpr uint32_t kDamageTypes[CombatAttack::kDamageTypeCount] = {
 // Attack kinds ("Type", 0x00AD4D70), hit volume shapes (0x00AD4D98), move
 // limits (0x00AD4DA4) and hit directions (0x00AD4D64).
 constexpr uint32_t kAttackTypes[10] = {
-    ape::NameHash("ground_primary"), ape::NameHash("ground_secondary"), 0x00ABCAB3u, ape::NameHash("air_primary"), ape::NameHash("air_secondary"), 0xFB038270u,
+    ape::NameHash("ground_primary"), ape::NameHash("ground_secondary"), 0x00ABCAB3u, ape::NameHash("air_primary"), ape::NameHash("air_secondary"), ape::NameHash("AirAlternate"),
     ape::NameHash("Charge"),
     ape::NameHash("Land"),
     ape::NameHash("Sneak"),
@@ -145,11 +145,11 @@ bool IsUnset(const ape::Vec3& v)
 // Stance names of the shooting attacks (0x00AD5534).
 constexpr uint32_t kStanceNames[9] = {
     ape::NameHash("ground"),
-    0x663CDE6Du, ape::NameHash("ground_supershot"),
+    ape::NameHash("Ground_Aim"), ape::NameHash("ground_supershot"),
     ape::NameHash("AIR"),
-    0xEFB68490u, 0xABBE3000u,
+    ape::NameHash("Air_Aim"), 0xABBE3000u,
     ape::NameHash("CLIMB"),
-    ape::NameHash("climb_aim"), 0x829677ABu,
+    ape::NameHash("climb_aim"), ape::NameHash("Climb_supershot"),
 };
 
 } // namespace

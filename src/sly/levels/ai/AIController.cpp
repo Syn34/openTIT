@@ -113,7 +113,7 @@ constexpr uint32_t kScriptLibrary_Shared = 0x7719A548u; // NOTE: name unknown; f
 constexpr uint32_t kMsg_SetFlag = 0x7B5D8742u;
 constexpr uint32_t kMsg_ClearFlag = 0xFB303547u;
 constexpr uint32_t kMsg_BodyOn = ape::NameHash("EnablePhysics");
-constexpr uint32_t kMsg_BodyOff = 0x55BE125Fu;
+constexpr uint32_t kMsg_BodyOff = ape::NameHash("DisablePhysics");
 constexpr uint32_t kMsg_Comp0DOff = ape::NameHash("DisableAI");
 constexpr uint32_t kMsg_Comp0DOn = ape::NameHash("EnableAI");
 constexpr uint32_t kMsg_NotifyGame = 0x9A986484u;
@@ -1385,7 +1385,7 @@ void AIManager::BroadcastScriptCommand(uint32_t command, uint32_t arg1, uint32_t
 void AlertEnemies(Entity* source, int noise, bool loud)
 {
     constexpr uint32_t kGroup_Enemies = ape::NameHash("Enemies");
-    constexpr uint32_t kEvent_Noise = 0x795BCF46u;       // NOTE: event names unknown
+    constexpr uint32_t kEvent_Noise = ape::NameHash("AudioAlert");  // NOTE: event names unknown
     constexpr uint32_t kEvent_LoudNoise = 0x39EE3E3Au;
     float range = 0.0f;
     if (noise == kNoise_Normal)

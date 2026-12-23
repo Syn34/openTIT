@@ -273,7 +273,7 @@ void ElJefeAI::KnockOutSpawned()
 
 namespace {
 constexpr uint32_t kGridScript_Land = ape::NameHash("Impact");  // NOTE: script state names unknown
-constexpr uint32_t kGridScript_Burn = 0x2D0C9231u;
+constexpr uint32_t kGridScript_Burn = ape::NameHash("StartDamage");
 constexpr uint32_t kGridScript_BurnOut = ape::NameHash("StartDamageDisabled");
 constexpr uint32_t kReaction_Knockdown = ape::NameHash("Electric");
 } // namespace

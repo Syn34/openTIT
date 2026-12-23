@@ -487,7 +487,7 @@ constexpr uint32_t kReact_DefaultDeath = ape::NameHash("Death");
 
 // Combat script states.
 constexpr uint32_t kScript_Start     = ape::NameHash("ChargeStart");  // the attack starts
-constexpr uint32_t kScript_StartLoop = 0x717B5B58u;   // the start animation is over, charging
+constexpr uint32_t kScript_StartLoop = ape::NameHash("ChargeLoop");  // the start animation is over, charging
 constexpr uint32_t kScript_Windup    = ape::NameHash("WindUp");
 constexpr uint32_t kScript_Active    = ape::NameHash("ACTIVE");
 constexpr uint32_t kScript_Recover   = ape::NameHash("FollowThrough");

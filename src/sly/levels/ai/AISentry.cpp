@@ -46,7 +46,7 @@ constexpr uint32_t kMsg_VisionOn = ape::NameHash("EnableVision");
 constexpr uint32_t kMsg_EscalateOn = 0x2AB6986Cu;
 constexpr uint32_t kMsg_EscalateOff = 0x0E546CEEu;
 constexpr uint32_t kMsg_NoiseA = ape::NameHash("BombAlert");
-constexpr uint32_t kMsg_NoiseB = 0x795BCF46u;
+constexpr uint32_t kMsg_NoiseB = ape::NameHash("AudioAlert");
 constexpr uint32_t kMsg_NoiseLoud = 0x39EE3E3Au;     // heard at any height
 constexpr uint32_t kMsg_PlayerCaught = 0x9A986484u;
 
@@ -483,7 +483,7 @@ void SentryAI::OnScriptCommand(uint32_t command, uint32_t arg1, uint32_t arg2, f
 {
     (void)value;
     constexpr uint32_t kCmd_Alert = ape::NameHash("follow");
-    constexpr uint32_t kCmd_PlayClip = 0x2D1F6F46u;
+    constexpr uint32_t kCmd_PlayClip = ape::NameHash("PlayAnimOnce");
     constexpr uint32_t kCmd_IdleA = ape::NameHash("Idle");
     constexpr uint32_t kCmd_IdleB = ape::NameHash("PlayAnim");
     constexpr uint32_t kCmd_GoToPoint = ape::NameHash("FollowPath");

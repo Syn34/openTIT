@@ -156,7 +156,7 @@ constexpr uint32_t kAttr_JobName   = ape::NameHash("JobName");
 constexpr uint32_t kAttr_StartGoal = ape::NameHash("StartGoal");
 // NOTE: names of these job placement attributes were not recovered.
 constexpr uint32_t kAttr_Job_C4    = 0x95098150;
-constexpr uint32_t kAttr_Job_C5    = 0x9446A097;
+constexpr uint32_t kAttr_Job_C5    = ape::NameHash("HideMarkerFooter");
 constexpr uint32_t kAttr_Job_C8    = 0x45BF4CC0;   // hash: prompt confirmation id
 constexpr uint32_t kAttr_Job_Text  = ape::NameHash("AbilityPromptText");  // string: prompt text
 

@@ -57,7 +57,7 @@ constexpr uint32_t kCatchLost = ape::NameHash("OnExitTrack");
 constexpr uint32_t kCatchSnapped = 0xF8AD2842u;
 constexpr uint32_t kCatchTooFast = ape::NameHash("onCaptureTimeout");
 // Lost while in a tracking band (none for the last band).
-constexpr uint32_t kEscapeStates[3] = {ape::NameHash("onExitTrackLow"), ape::NameHash("onExitTrackMed"), 0xE99C2A70u};
+constexpr uint32_t kEscapeStates[3] = {ape::NameHash("onExitTrackLow"), ape::NameHash("onExitTrackMed"), ape::NameHash("OnExitTrackHigh")};
 
 ape::ApeAnimScriptInstance* ScriptOf(entity::Entity* entity)
 {

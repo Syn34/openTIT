@@ -30,9 +30,9 @@ struct ShaderClassAlias {
     uint32_t to;
 };
 constexpr ShaderClassAlias kAliases[] = {
-    { 0xCD407FA6u, ape::NameHash("ParticleMaterial") },
-    { 0x3C7C5C8Bu, ape::NameHash("ParticleMaterial") },
-    { 0xDECB5640u, ape::NameHash("Shadow") },
+    { ape::NameHash("SlyParticle"), ape::NameHash("ParticleMaterial") },
+    { ape::NameHash("SHO_Particle"), ape::NameHash("ParticleMaterial") },
+    { ape::NameHash("SlyShadow"), ape::NameHash("Shadow") },
     { ape::NameHash("Standard"), ape::NameHash("Diffuse") },
 };
 

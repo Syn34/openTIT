@@ -81,7 +81,7 @@ ape::TuningHash g_gamePlayerSpawnPointName5("Game.PlayerSpawnPointName5", ape::N
 ape::TuningHash g_gamePlayerSpawnPointName6("Game.PlayerSpawnPointName6", ape::NameHash("Spawn_Player_Default6"));
 ape::TuningHash g_gamePlayerSpawnPointName7("Game.PlayerSpawnPointName7", ape::NameHash("Spawn_Player_Default7"));
 ape::TuningHash g_gamePlayerSpawnPointName8("Game.PlayerSpawnPointName8", ape::NameHash("Spawn_Player_Default8"));
-ape::TuningHash g_gamePlayerSpawnPointName9("Game.PlayerSpawnPointName9", 0xE0F0ECF2u);
+ape::TuningHash g_gamePlayerSpawnPointName9("Game.PlayerSpawnPointName9", ape::NameHash("SPAWN_Player_Default9"));
 ape::TuningVec3 g_gamePlayerSpawnPos("Game.PlayerSpawnPos", 0.0f, 0.0f, 0.0f);
 ape::TuningBool g_gameStartScreensEnabled("Game.StartScreensEnabled", true);
 ape::TuningBool g_gameLanguageSelectEnabled("Game.LanguageSelectEnabled", true);

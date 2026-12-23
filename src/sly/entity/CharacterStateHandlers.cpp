@@ -212,7 +212,7 @@ bool Character::HandleState4(const StateMessage& msg)
 {
     if (msg.type != gameplay::StateMachine::kMsg_Update)
         return true;
-    static constexpr uint32_t kClips[5] = {ape::NameHash("Idle"), 0x4457E8ECu, ape::NameHash("Reverse"), 0xD0AC7145u, 0x2873006Eu};
+    static constexpr uint32_t kClips[5] = {ape::NameHash("Idle"), ape::NameHash("Speed_Idle"), ape::NameHash("Reverse"), ape::NameHash("Jump_Idle"), 0x2873006Eu};
     const int sub = GetState(1);
     if (sub < 0 || sub > 4 || FramesInState(1) != 0)
         return true;
@@ -711,7 +711,7 @@ constexpr uint32_t kClip_AirSprint = ape::NameHash("AirSprint_Loop");
 // Stick kick clips (0x00ACAEBC): by jump (first, double) and stick quadrant
 // (forward, right, back, left).
 constexpr uint32_t kClip_AirKick[2][4] = {
-    {0x8318A475u, ape::NameHash("Jump_L"), 0x8318A471u, ape::NameHash("Jump_R")},
+    {ape::NameHash("Jump_F"), ape::NameHash("Jump_L"), ape::NameHash("Jump_B"), ape::NameHash("Jump_R")},
     {0x24ABE449u, 0x24ABE44Fu, 0x24ABE445u, 0x24ABE455u},
 };
 
@@ -2009,7 +2009,7 @@ constexpr uint32_t kGliderExitScript = ape::NameHash("release");  // NOTE: passe
 constexpr uint32_t kGliderSpawnState = ape::NameHash("Spawn");  // anim script state of a new glider
 constexpr uint32_t kClip_GlideStart = ape::NameHash("Glide_Start");
 // Character loop clips (0x00ACB010): straight, left, right.
-constexpr uint32_t kClip_GlideLoop[3] = {ape::NameHash("Glide_Loop"), 0x8898736Bu, 0x88987371u};
+constexpr uint32_t kClip_GlideLoop[3] = {ape::NameHash("Glide_Loop"), ape::NameHash("Glide_Loop_L"), ape::NameHash("Glide_Loop_R")};
 // Clip names of the glider ("<name>Glider" + suffix, table 0x00F649E4).
 const char* const kGliderClipSuffixes[5] = {"_Glide_Loop", "_Glide_Loop_L", "_Glide_Loop_R", "_Glide_Start",
                                            "_Glide_Exit"};
@@ -2423,7 +2423,7 @@ void PlayClimbClip(Character* c, uint32_t clip)
 }
 
 constexpr uint32_t kClip_ClimbGrab = ape::NameHash("WallClimb_Idle");
-constexpr uint32_t kClip_ClimbGrabCornerLeft = 0xB8E15655u;    // NOTE: side names assumed
+constexpr uint32_t kClip_ClimbGrabCornerLeft = ape::NameHash("WallClimb_Idle_L");  // NOTE: side names assumed
 constexpr uint32_t kClip_ClimbGrabCornerRight = ape::NameHash("WallClimb_Idle_R");
 
 } // namespace
@@ -2722,10 +2722,10 @@ constexpr int kClimbMove_StopFast = 32;
 constexpr uint32_t kClimbStartClips[8] = {0, 0, ape::NameHash("WallClimb_Right_Start"), 0, 0, 0, ape::NameHash("WallClimb_Left_Start"), 0};
 constexpr uint32_t kClimbLoopClips[2][8] = {
     {0x8064F46Cu, ape::NameHash("WallClimb_UpRight_Short"), ape::NameHash("WallClimb_Right_Short"), 0xE0F20943u, 0x0DBF4833u, ape::NameHash("WallClimb_DownLeft_Short"), ape::NameHash("WallClimb_Left_Short"), ape::NameHash("WallClimb_UpLeft_Short")},
-    {0x5AC5BC4Fu, ape::NameHash("WallClimb_UpRight"), ape::NameHash("WallClimb_Right"), 0x9C9CFE66u, 0xC0403156u, ape::NameHash("WallClimb_DownLeft"), ape::NameHash("WallClimb_Left"), ape::NameHash("WallClimb_UpLeft")},
+    {ape::NameHash("WallClimb_Up"), ape::NameHash("WallClimb_UpRight"), ape::NameHash("WallClimb_Right"), 0x9C9CFE66u, ape::NameHash("WallClimb_Down"), ape::NameHash("WallClimb_DownLeft"), ape::NameHash("WallClimb_Left"), ape::NameHash("WallClimb_UpLeft")},
 };
 constexpr uint32_t kClimbStopClips[2][8] = {
-    {ape::NameHash("WallClimb_Up_Short_Finish"), ape::NameHash("WallClimb_UpRight_Short_Finish"), ape::NameHash("WallClimb_Right_Short_Finish"), ape::NameHash("WallClimb_DownRight_Short_Finish"), ape::NameHash("WallClimb_Down_Short_Finish"), 0x1F9CCC78u, ape::NameHash("WallClimb_Left_Short_Finish"), ape::NameHash("WallClimb_UpLeft_Short_Finish")},
+    {ape::NameHash("WallClimb_Up_Short_Finish"), ape::NameHash("WallClimb_UpRight_Short_Finish"), ape::NameHash("WallClimb_Right_Short_Finish"), ape::NameHash("WallClimb_DownRight_Short_Finish"), ape::NameHash("WallClimb_Down_Short_Finish"), ape::NameHash("WallClimb_DownLeft_Short_Finish"), ape::NameHash("WallClimb_Left_Short_Finish"), ape::NameHash("WallClimb_UpLeft_Short_Finish")},
     {ape::NameHash("WallClimb_Up_Finish"), ape::NameHash("WallClimb_UpRight_Finish"), ape::NameHash("WallClimb_Right_Finish"), ape::NameHash("WallClimb_DownRight_Finish"), ape::NameHash("WallClimb_Down_Finish"), ape::NameHash("WallClimb_DownLeft_Finish"), ape::NameHash("WallClimb_Left_Finish"), ape::NameHash("WallClimb_UpLeft_Finish")},
 };
 
@@ -2919,7 +2919,7 @@ bool Character::HandleState51(const StateMessage& msg)
     const bool lean = phase == kCorner_LeanLeft || phase == kCorner_LeanRight;
     if (FramesInState(2) == 0) {
         if (lean)
-            PlayClimbClip(this, left ? 0xD2145B4Fu : ape::NameHash("WallClimb_Lean_Right_Start"));
+            PlayClimbClip(this, left ? ape::NameHash("WallClimb_Lean_Left_Start") : ape::NameHash("WallClimb_Lean_Right_Start"));
         else
             AnimOf(this)->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, left ? ape::NameHash("WallClimb_Lean_Left") : ape::NameHash("WallClimb_Lean_Right"), 0, true, -1, 0);
         return true;
@@ -3043,7 +3043,7 @@ bool Character::HandleState52(const StateMessage& msg)
         }
         physics->velocity = {0.0f, 0.0f, 0.0f, 0.0f};
         if (FramesInState(2) == 0) {
-            AnimOf(this)->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, left ? 0x7A17F157u : ape::NameHash("WallClimb_Jump_R_Land_Finish"), 0, true, -1, 0);
+            AnimOf(this)->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, left ? ape::NameHash("WallClimb_Jump_L_Land_Finish") : ape::NameHash("WallClimb_Jump_R_Land_Finish"), 0, true, -1, 0);
         } else if (AnimOf(this)->IsDone(0, false)) {
             SetState(1, kClimb_Idle);
             return false;
@@ -11033,7 +11033,7 @@ namespace entity {
 
 namespace {
 
-constexpr uint32_t kClip_WallAttachJump = 0x8318A475u;
+constexpr uint32_t kClip_WallAttachJump = ape::NameHash("Jump_F");
 constexpr uint32_t kClip_WallAttachLand = ape::NameHash("WallClimb_Attach");
 constexpr uint32_t kClip_WallAttachIdle = ape::NameHash("WallClimb_Idle");
 constexpr float kWallAttachArriveDistance = 0.1f;
@@ -12140,10 +12140,10 @@ constexpr uint32_t kPlayDead_CrouchHeld = 0x80000000u;
 constexpr uint32_t kPlayDead_StickHeld = 0x40000000u;   // stick held since entry
 enum PlayDeadStep : int { kPD_Drop = 0, kPD_Idle = 1, kPD_Forward = 2, kPD_Right = 3, kPD_Left = 4,
                           kPD_Back = 5, kPD_GetUp = 6, kPD_Pounce = 7 };
-const uint32_t kPlayDeadClips[6] = {0, ape::NameHash("PlayDead_Idle"), 0x976FC35Fu, 0x976FC365u, 0x976FC36Bu, ape::NameHash("PlayDead_B")};
+const uint32_t kPlayDeadClips[6] = {0, ape::NameHash("PlayDead_Idle"), ape::NameHash("PlayDead_F"), ape::NameHash("PlayDead_L"), ape::NameHash("PlayDead_R"), ape::NameHash("PlayDead_B")};
 const uint32_t kPlayDeadScriptStates[6] = {ape::NameHash("Intro"), ape::NameHash("Idle"), ape::NameHash("Crawl_F"), ape::NameHash("Crawl_L"), ape::NameHash("Crawl_R"), ape::NameHash("Crawl_B")};
 constexpr uint32_t kClip_PlayDeadDrop = ape::NameHash("PlayDead_Start");
-constexpr uint32_t kClip_PlayDeadGetUp = 0x09EF5A4Fu;
+constexpr uint32_t kClip_PlayDeadGetUp = ape::NameHash("PlayDead_Stand");
 constexpr uint32_t kClip_PounceStart = ape::NameHash("Pounce_Start");
 constexpr uint32_t kScriptState_PlayDeadStart = ape::NameHash("Spawn");
 constexpr uint32_t kScriptState_PlayDeadEnd = 0x00010CBBu;
@@ -12516,7 +12516,7 @@ constexpr uint32_t kPhysInput_Frozen = 0x80000000u;   // PhysicsComponent::input
 constexpr uint32_t kHud_Rewind = ape::NameHash("FX_RewindStatic");
 constexpr uint32_t kMsg_CharacterDied = ape::NameHash("Teleport");
 constexpr uint32_t kClip_Splash = ape::NameHash("Damage_Water_Wriggle");
-constexpr uint32_t kClip_Drown = 0xA793BB4Cu;
+constexpr uint32_t kClip_Drown = ape::NameHash("Death_Water");
 constexpr uint32_t kClip_CliffFall = ape::NameHash("Fall_Death");
 constexpr uint32_t kClip_RewindStart = ape::NameHash("Jump");
 constexpr uint32_t kClip_RewindLoop = 0x0020CF7Bu;

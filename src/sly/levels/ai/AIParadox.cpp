@@ -270,8 +270,8 @@ uint32_t PhaseSequence(int phase)
 {
     static const uint32_t kPhaseSequences[16] = {
         ape::NameHash("ParadoxFencingSeq1"), ape::NameHash("ParadoxFencingSeq2"), ape::NameHash("ParadoxFencingSeq3"), 0xC27D9DF6u, 0xC27D9DF7u, 0xC27D9DF8u,
-        0xC27D9DF9u, 0xC27D9DFAu, 0xC27D9DFBu, 0x8D36209Du, 0x8D36209Eu, 0x8D36209Fu,
-        0x8D3620A0u, 0x8D3620A1u, 0x8D3620A2u, 0x8D3620A3u,
+        0xC27D9DF9u, 0xC27D9DFAu, 0xC27D9DFBu, ape::NameHash("ParadoxFencingSeq10"), ape::NameHash("ParadoxFencingSeq11"), ape::NameHash("ParadoxFencingSeq12"),
+        ape::NameHash("ParadoxFencingSeq13"), ape::NameHash("ParadoxFencingSeq14"), ape::NameHash("ParadoxFencingSeq15"), ape::NameHash("ParadoxFencingSeq16"),
     };
     if (g_paradoxDebugTestSequence)
         return ape::NameHash("ParadoxFencingSeqTest");

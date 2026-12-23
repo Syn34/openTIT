@@ -36,7 +36,7 @@ namespace {
 constexpr uint32_t kMsg_PhaseOne[3] = {ape::NameHash("StartWestBossPhase1Round1"), ape::NameHash("StartWestBossPhase1Round2"), ape::NameHash("StartWestBossPhase1Round3")};
 constexpr uint32_t kMsg_PhaseTwo[3] = {0xAD36B458u, 0xAD36B459u, 0xAD36B45Au};
 constexpr uint32_t kMsg_PhaseTwoDone[3] = {0x662AFE51u, 0x662AFE52u, 0x662AFE53u};
-constexpr uint32_t kMsg_Defeated = 0x997AB20Eu;
+constexpr uint32_t kMsg_Defeated = ape::NameHash("WestBossFinished");
 constexpr uint32_t kEventGroup = ape::NameHash("EntityWestBossGroup");
 constexpr uint32_t kScriptLibrary = 0x7719A548u;   // library of the timeline scripts
 constexpr uint32_t kDef_Sly = ape::NameHash("Sly");

@@ -19,8 +19,8 @@ namespace {
 constexpr uint32_t kDefClass_TargetableA = 0x100;
 
 constexpr uint32_t kAttr_Damage[10] = {
-    0x824F3B6Fu, 0x6B5A442Du, 0xAD6099F3u, 0xA274B629u, 0x9AB17C61u,
-    0x9FF13A0Au, 0x4AD59CEFu, 0x825857B0u, 0x6C74B00Cu, 0x86D97BF8u,
+    0x824F3B6Fu, 0x6B5A442Du, 0xAD6099F3u, 0xA274B629u, ape::NameHash("ImpactDamageScalar"),
+    0x9FF13A0Au, ape::NameHash("ImpactDamageMax"), 0x825857B0u, 0x6C74B00Cu, 0x86D97BF8u,
 };
 
 float* DamageField(PropDamageSettings& damage, int index)
@@ -634,7 +634,7 @@ EntityDef* CreateTargetableCLinkedDef(ape::xml::XmlElement* root, ape::xml::XmlE
     elem->GetFloat(ape::NameHash("NoCollectTime"), &desc.field_178, defaults.field_178);
     // The value is read as the kind says (the description's own value, zero,
     // is the default). NOTE: the console's float default is a stale register.
-    constexpr uint32_t kAttr_RewardValue = 0xEC544287u;
+    constexpr uint32_t kAttr_RewardValue = ape::NameHash("CollectValue");
     if (elem->GetHash(ape::NameHash("CollectType"), &desc.rewardKind, defaults.rewardKind) == ape::xml::kQuery_Ok) {
         switch (desc.rewardKind) {
         case kReward_Health:

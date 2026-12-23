@@ -26,7 +26,7 @@ constexpr uint32_t kAttr_Field7C   = ape::NameHash("CullDist");
 constexpr uint32_t kAttr_Field80   = 0x01B6B516u;
 constexpr uint32_t kAttr_Bit29     = 0x1E0C8C0Cu;
 constexpr uint32_t kElem_Attachments = 0xCDA892E2u;
-constexpr uint32_t kElem_Bindings  = 0xC3B709C0u;
+constexpr uint32_t kElem_Bindings  = ape::NameHash("ScriptLifetimeVars");
 
 // ParseActorB17990Placement (0x001D7D98) lives in EntityPlacements.cpp.
 
@@ -96,7 +96,7 @@ const ClassEntry kClassLoaders[] = {
     {ape::NameHash("Rope"), ParseRopePlacement, kWord_Type, 0x1000},
     {ape::NameHash("TgtRange"), ParseTweenActorPlacement, kWord_Registry, 0x8},
     {ape::NameHash("Springboard"), ParseScriptObjectActorPlacement, kWord_Type, 0x200},
-    {0x3F0EA991u, ParseAlterEgoPlacement, kWord_Class, 0x800},
+    {ape::NameHash("AlterEgoEnemy"), ParseAlterEgoPlacement, kWord_Class, 0x800},
     {0x24A57117u, ParseSoundActorB168E0Placement, kWord_Type, 0x200000},
     {0x2190D8D7u, ParseSoundActorB16B48Placement, kWord_Type, 0x1000000},
     {0x201FA54Fu, ParseActorGroupPlacement, kWord_Type, 0x2000},
@@ -118,13 +118,13 @@ const TriggerEntry kTriggerLoaders[] = {
     {ape::NameHash("TriggerDeath"), ParseDeathTriggerPlacement},
     {ape::NameHash("TriggerJob"), ParseJobTriggerPlacement},
     {ape::NameHash("TriggerFx"), ParseFxTriggerPlacement},
-    {0x77A6CF07u, ParseDamageTriggerPlacement},
+    {ape::NameHash("TriggerDamage"), ParseDamageTriggerPlacement},
     {ape::NameHash("TriggerCamera"), ParseCameraTriggerPlacement},
     // The plain trigger loader serves every other trigger element.
     {ape::NameHash("TriggerAlert"), ParseTriggerPlacement},
     {0x8782E7E5u, ParseTriggerPlacement},
     {ape::NameHash("TriggerUpdateEnable"), ParseTriggerPlacement},
-    {0xA0BCC96Fu, ParseTriggerPlacement},
+    {ape::NameHash("TriggerCrawl"), ParseTriggerPlacement},
     {ape::NameHash("TriggerJumpDir"), ParseTriggerPlacement},
     {ape::NameHash("TriggerCameraBehavior"), ParseTriggerPlacement},
     {ape::NameHash("Trigger"), ParseTriggerPlacement},

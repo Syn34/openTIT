@@ -205,7 +205,7 @@ constexpr ConfigParam kSlingshotParams[] = {
     {4, ParamType::Hash, 0xA2A0911A, 0},  {5, ParamType::Hash, ape::NameHash("PenguinSpawn"), 0},
     {6, ParamType::Hash, ape::NameHash("Spline1"), 0},  {7, ParamType::Hash, ape::NameHash("Spline2"), 0},
     {8, ParamType::Hash, ape::NameHash("Spline3"), 0},  {9, ParamType::Hash, ape::NameHash("Slingshot"), 0},
-    {10, ParamType::Hash, 0xBA1A6687, 0}, {11, ParamType::Hash, 0x8A223FF8, 0},
+    {10, ParamType::Hash, 0xBA1A6687, 0}, {11, ParamType::Hash, ape::NameHash("SlingshotSpawn"), 0},
     {12, ParamType::Hash, ape::NameHash("Target"), 0}, {13, ParamType::Float, 0x33BEF09B, 0},
     {14, ParamType::Int, ape::NameHash("NumHits"), 0},  {15, ParamType::Int, 0xBE36FB14, 0},
     {16, ParamType::Int, 0x1B6E6190, 3},  {17, ParamType::Float, 0x4359F70E, 0},
@@ -229,7 +229,7 @@ constexpr ConfigParam kWhackParams[] = {
     {2, ParamType::Hash, 0x987C585E, 0},  {3, ParamType::Hash, 0x9AE17203, 0},
     {4, ParamType::Hash, 0x7D754C8B, 0},  {6, ParamType::Hash, ape::NameHash("Camera"), 0},
     {7, ParamType::Float, 0x000110AD, 0}, {8, ParamType::Float, ape::NameHash("EaseIn"), 0},
-    {9, ParamType::Float, 0xED3A6C6F, 0}, {10, ParamType::Float, ape::NameHash("holdSpeed"), 0},
+    {9, ParamType::Float, ape::NameHash("EnterSpeed"), 0}, {10, ParamType::Float, ape::NameHash("holdSpeed"), 0},
     {11, ParamType::Float, 0x1C3937F0, 0}, {12, ParamType::Float, ape::NameHash("Duration"), 0},
     {13, ParamType::Int, ape::NameHash("totalSpawned"), 0},  {14, ParamType::Int, 0x29DD8505, 0},
     {15, ParamType::Int, 0x1B6E6190, 3},  {5, ParamType::Hash, 0x12380FB5, 0},
@@ -472,12 +472,12 @@ Goal* GoalFishingGame::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
             break;
         case kFish_Move:
             ReadVec3(child, 0x9B49D0E5u, config.move_9B49D0E5);
-            ReadVec3(child, 0xC629C924u, config.move_C629C924);
+            ReadVec3(child, ape::NameHash("TrackDistOffset"), config.move_C629C924);
             if (child->GetFloat(ape::NameHash("TrackDist"), &config.trackDistSq, config.trackDistSq) == 0)
                 config.trackDistSq *= config.trackDistSq;
             child->GetFloat(ape::NameHash("MOVEYOffset"), &config.moveYOffset, 0.0f);
             child->GetFloat(ape::NameHash("TrackSpeedScale"), &config.trackSpeedScale, 1.0f);
-            child->GetFloat(0x810AA162u, &config.move_810AA162, 0.1f);
+            child->GetFloat(ape::NameHash("TrackSpeedScaleInterp"), &config.move_810AA162, 0.1f);
             child->GetFloat(0xAE23BF2Fu, &config.move_AE23BF2F, 0.0f);
             child->GetFloat(ape::NameHash("MaxStunTime"), &config.maxStunTime, 0.0f);
             child->GetFloat(0xA4C44A18u, &config.move_A4C44A18, 0.0f);
@@ -989,10 +989,10 @@ bool ReadQteEventData(ape::xml::XmlElement* child, GoalQteGame::Event& event, fl
         const float endTime = floatOf(d[9]) + offset;
         std::memcpy(&d[9], &endTime, sizeof(endTime));
         readHash(ape::NameHash("ShakeAnim"), d[0]);
-        readHash(0xA3DA62B5u, d[1]);
-        readHash(0x97A319B0u, d[2]);
+        readHash(ape::NameHash("ShakeAnimIntro"), d[1]);
+        readHash(ape::NameHash("ShakeCameraAnimIntro"), d[2]);
         readHash(ape::NameHash("ShakeCameraAnim"), d[3]);
-        readHash(0x97FAD54Fu, d[4]);
+        readHash(ape::NameHash("ShakeCameraAnimOutro"), d[4]);
         readHash(kQte_SuccessAnim, d[5]);
         readHash(kQte_FailAnim, d[6]);
         readFloat(0x65B86615u, d[10]);  // duration

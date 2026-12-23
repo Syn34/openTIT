@@ -45,7 +45,7 @@ constexpr uint32_t kAttr_GroupStopOnCompletion = 0x9412EDCD; // NOTE: name unkno
 constexpr uint32_t kAttr_MinCount = ape::NameHash("MinCount");
 constexpr uint32_t kAttr_TargetName = ape::NameHash("GuidanceSpline");  // NOTE: "GuidanceSpline"?
 constexpr uint32_t kAttr_TargetFlag = 0x49D7FB54;            // NOTE: name unknown
-constexpr uint32_t kAttr_Field20 = 0x343CE318;               // NOTE: name unknown
+constexpr uint32_t kAttr_Field20 = ape::NameHash("GuidanceSplineMover");
 constexpr uint32_t kAttr_CounterType = ape::NameHash("CounterType");
 constexpr uint32_t kAttr_CounterOffset = ape::NameHash("CounterOffset");
 constexpr uint32_t kAttr_LifetimeScript = ape::NameHash("LifetimeScript");
@@ -187,7 +187,7 @@ const GoalElement kGoalElements[] = {
 // Elements that are recognised but make no goal.
 constexpr uint32_t kNoGoalElements[] = {
     ape::NameHash("GoalHUB"),  // NOTE: "GoalHUB"?
-    0x5CEC06CA,   // NOTE: name unknown
+    ape::NameHash("GoalHUBSpoke"),
 };
 // Child elements of a goal that are skipped when they appear as goals.
 constexpr uint32_t kGoalChildElements[] = {
@@ -616,7 +616,7 @@ Goal* GoalOperationMousetrap::Create(XmlElement* xml, const GoalDesc* desc)
     GoalGroupSetup setup;
     ParseGoalGroupSetup(xml, &setup);
     constexpr uint32_t kSetANames[3] = {0x7DCA6B6Au, 0x7DCA6B6Bu, 0x7DCA6B6Cu};   // NOTE: base name unknown
-    constexpr uint32_t kSetBNames[3] = {ape::NameHash("Gear1"), 0x0408E083u, ape::NameHash("Gear3")};
+    constexpr uint32_t kSetBNames[3] = {ape::NameHash("Gear1"), ape::NameHash("Gear2"), ape::NameHash("Gear3")};
     ape::ApeTArray<uint32_t> setA(3, nullptr, true);
     ape::ApeTArray<uint32_t> setB(3, nullptr, true);
     for (uint32_t attribute : kSetANames) {

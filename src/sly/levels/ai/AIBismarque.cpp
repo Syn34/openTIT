@@ -518,7 +518,7 @@ void BismarqueAI::RestartQteButtons(int skip)
 namespace {
 constexpr uint32_t kCmd_Idle = ape::NameHash("Idle");
 constexpr uint32_t kScript_QteGameEnd = ape::NameHash("QTEGameEnd");  // NOTE: effect script state names unknown
-constexpr uint32_t kScript_QteFailEnd = 0x8EE99063u;
+constexpr uint32_t kScript_QteFailEnd = ape::NameHash("BeatdownEnd");
 constexpr uint32_t kHudClip_QteClose = ape::NameHash("SkateMenu_OutroMurray");
 constexpr int kState_QteGame = 25;
 constexpr int kState_QteFail = 27;
@@ -632,7 +632,7 @@ constexpr uint32_t kScript_State12 = ape::NameHash("PreStopWhaleSplashAttack");
 constexpr uint32_t kScript_State13 = ape::NameHash("StartWhaleSplashAttack");
 constexpr uint32_t kScript_State15 = ape::NameHash("StartTantrumAttack");
 constexpr uint32_t kScript_GroundSmash = ape::NameHash("StartGroundPoundAttack");
-constexpr uint32_t kScript_State23 = 0x04E9A74Eu;
+constexpr uint32_t kScript_State23 = ape::NameHash("QTEGameStart");
 constexpr uint32_t kScript_State24 = ape::NameHash("QTEGameStartFromFail");
 constexpr uint32_t kScript_QteFail = ape::NameHash("BeatdownStart");
 constexpr uint32_t kBarrierScript_Throw = 0xB4273E10u;

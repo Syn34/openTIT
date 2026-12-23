@@ -31,7 +31,7 @@ constexpr uint32_t kAttr_FxDelay2      = 0x49786225;
 constexpr uint32_t kAttr_FxDelay2Min   = 0xD02659ED;
 constexpr uint32_t kAttr_FxDelay2Max   = 0xD02658FF;
 constexpr uint32_t kAttr_FxMessage     = ape::NameHash("JobVar");  // text id shown by the trigger
-constexpr uint32_t kElem_FxTexts       = 0xC3B709C0;  // child element holding text fields
+constexpr uint32_t kElem_FxTexts       = ape::NameHash("ScriptLifetimeVars");  // child element holding text fields
 // The three FX option flags (table 0x00AD37C0; the placement table 0x00AD37E8
 // lists the same names).
 constexpr uint32_t kFxFlagAttrs[3] = {0xA8C8CA8F, 0x86FCD30D, 0xF0DAFF39};

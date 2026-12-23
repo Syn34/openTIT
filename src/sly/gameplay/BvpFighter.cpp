@@ -153,7 +153,7 @@ constexpr uint32_t kComp_PilotA = 0xAF05502Fu;
 constexpr uint32_t kComp_PilotB = ape::NameHash("CompProcAnim_PenelopeTail");
 // The player character turns into this definition for the fight.
 constexpr uint32_t kDef_PlayerFight = ape::NameHash("SlyRobin");
-constexpr uint32_t kClip_PlayerWatch = 0x9C2E354Du;
+constexpr uint32_t kClip_PlayerWatch = ape::NameHash("SlyRobin_Pinned");
 constexpr uint32_t kMeter_Bentley = 0x1D88DEE8u;
 // Arena entities that start following Bentley.
 constexpr uint32_t kEntity_WatcherA = ape::NameHash("TriggerWeather_AirDebris01");

@@ -392,9 +392,9 @@ bool CharacterMatches(uint32_t jobCharacter, uint32_t character)
 {
     struct Alias { uint32_t name, variant; };
     static constexpr Alias kAliases[] = {
-        {ape::NameHash("Bentley"), 0x9AA76568u},
-        {ape::NameHash("Sly"), 0x1D5B6571u},
-        {ape::NameHash("CarmelitaFox"), 0xB4D78147u},
+        {ape::NameHash("Bentley"), ape::NameHash("BentleyUltimate")},
+        {ape::NameHash("Sly"), ape::NameHash("SlyUltimate")},
+        {ape::NameHash("CarmelitaFox"), ape::NameHash("CarmelitaUltimate")},
         {ape::NameHash("Murray"), ape::NameHash("MurrayMarine")},
     };
     for (const Alias& alias : kAliases) {
@@ -952,7 +952,7 @@ void JobManager::UpdateBottleHud(bool pickup)
     const uint32_t total = uint32_t(g_defaultBottleCount);
     auto* script = static_cast<ape::ApeAnimScriptInstance*>(counter->animScript);
     if (script && total != 0 && total <= collectedBottles)
-        script->SetStateAndUpdate(pickup ? ape::NameHash("OnSafeUnlocked") : 0x3143F570u);  // NOTE: state names unknown
+        script->SetStateAndUpdate(pickup ? ape::NameHash("OnSafeUnlocked") : ape::NameHash("SafeUnlocked"));  // NOTE: state names unknown
     if (currentJob && currentJob->numBottles == 0)
         return;
     char text[32];

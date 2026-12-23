@@ -287,14 +287,14 @@ void VehicleDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* ele
         if (name == kElem_Camera) {
             ParseCamera(child);
         } else if (name == kElem_Damage) {
-            ReadFloat(child, 0x9AB17C61u, damage.collisionScale);
-            ReadFloat(child, 0x4AD59CEFu, damage.collisionMax);
+            ReadFloat(child, ape::NameHash("ImpactDamageScalar"), damage.collisionScale);
+            ReadFloat(child, ape::NameHash("ImpactDamageMax"), damage.collisionMax);
             ReadFloat(child, 0x9FF13A0Au, damage.collisionThreshold);
             ReadFloat(child, 0x824F3B6Fu, damage.impactScale);
             ReadFloat(child, 0xAD6099F3u, damage.blastScale);
             ReadFloat(child, 0x825857B0u, damage.meleeScale);
             ReadFloat(child, 0x86D97BF8u, damage.projectileScale);
-            ReadFloat(child, 0x0E2D1692u, damage.meleeScaleSpecial);
+            ReadFloat(child, ape::NameHash("WaterDamageScalar"), damage.meleeScaleSpecial);
         }
     }
     flags[0] = true;
@@ -341,8 +341,8 @@ void VehicleDefDesc::ParseCamera(ape::xml::XmlElement* elem)
         for (ape::xml::XmlElement* child = elem->FirstChildElement(); child; child = child->NextSiblingElement()) {
             if (!child->IsValid() || child->GetNameHash() != kElem_HeadingReturn)
                 continue;
-            ReadFloat(child, 0xEE54A942u, c.headingReturnMinTimeDefault);
-            ReadFloat(child, 0x44B11134u, c.headingReturnMinTimeFwd);
+            ReadFloat(child, ape::NameHash("MinTimeDefault"), c.headingReturnMinTimeDefault);
+            ReadFloat(child, ape::NameHash("MinTimeFwd"), c.headingReturnMinTimeFwd);
             ReadFloat(child, 0xD3CF25E3u, c.headingReturnMinTimeReverse);
             ReadFloat(child, 0x39D67A60u, c.headingReturnLowMaxRotSpeed);
             ReadFloat(child, 0xF2721B32u, c.headingReturnHighMaxRotSpeed);

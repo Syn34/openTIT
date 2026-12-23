@@ -40,7 +40,7 @@ constexpr uint32_t kHud_ResultText = 0x35B15B25u;
 constexpr uint32_t kHud_StartText = ape::NameHash("CountDown");
 // Prompt elements that animate once the prompt has been up a moment, and
 // their clips. NOTE: names unknown.
-constexpr uint32_t kHud_ShovePrompt = 0x8687021Fu;
+constexpr uint32_t kHud_ShovePrompt = ape::NameHash("ButtonCircleSquare");
 constexpr uint32_t kHudClip_ShovePrompt = ape::NameHash("ButtonCircleSquare_Mash");
 constexpr uint32_t kHud_MashPrompt = ape::NameHash("ButtonX");
 constexpr uint32_t kHudClip_MashPrompt = ape::NameHash("ButtonX_Mash");
@@ -60,7 +60,7 @@ constexpr uint32_t kPad_MashButton = 0x80;
 constexpr uint32_t kPad_FaceButtons = 0xF0;
 // Clips (both sides use the same names). NOTE: names guessed from use.
 constexpr uint32_t kClip_Idle = ape::NameHash("Sumo_Start");
-constexpr uint32_t kClip_Ready = 0x21B0C54Eu;
+constexpr uint32_t kClip_Ready = ape::NameHash("Sumo_Clinch");
 constexpr uint32_t kClip_GripA = ape::NameHash("Sumo_ClinchAdvantage");  // the two holds between exchanges
 constexpr uint32_t kClip_GripB = ape::NameHash("Sumo_ClinchDisadvantage");
 constexpr uint32_t kClip_DuelReady = ape::NameHash("Sumo_ClinchLosingWindup");

@@ -1699,7 +1699,7 @@ bool MKPhaseTowerShake::UpdatePhase(float dt)
             const entity::Entity* player = MKPlayerCharacter();
             const bool variant = (player->classBits & entity::kClass_20) != 0;
             const MKSequenceBinding bindings[2] = {
-                {0x91FAB2C5u, variant ? ape::NameHash("SlyRobin") : 0x00014120u},
+                {ape::NameHash("SlyDef"), variant ? ape::NameHash("SlyRobin") : 0x00014120u},
                 {0xAA90B7DDu, variant ? ape::NameHash("SKELMAP_SlyToSlyRobin") : 0u},
             };
             const uint32_t sequence = igcSequence;

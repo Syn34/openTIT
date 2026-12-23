@@ -21,7 +21,7 @@ namespace {
 constexpr uint32_t kAttr_Name = ape::NameHash("name");
 constexpr uint32_t kAttr_Alpha = ape::NameHash("Alpha");
 constexpr uint32_t kAttr_ChannelMap = ape::NameHash("ChannelMap");
-constexpr uint32_t kAttr_HoldLastFrame = 0xEDD6EBDFu; // NOTE: name unknown
+constexpr uint32_t kAttr_HoldLastFrame = ape::NameHash("HoldAlpha");
 constexpr uint32_t kAttr_From = ape::NameHash("from");
 constexpr uint32_t kAttr_To = ape::NameHash("to");
 constexpr uint32_t kAttr_Blend = ape::NameHash("blend");

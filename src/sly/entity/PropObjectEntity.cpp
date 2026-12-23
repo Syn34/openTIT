@@ -107,7 +107,7 @@ void PropObjectDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* 
         templateName = "";
 
     elem->GetVec3(ape::NameHash("ColSize"), &bodyOffset.x, &defaults.bodyOffset.x);
-    elem->GetHash(0x095EAE21u, &shapeKind, defaults.shapeKind);
+    elem->GetHash(ape::NameHash("ColShape"), &shapeKind, defaults.shapeKind);
     const char* body = elem->GetString("colObjName");
     bodyName = body ? body : defaults.bodyName;
     elem->GetFloat(ape::NameHash("Mass"), &mass, defaults.mass);
@@ -115,7 +115,7 @@ void PropObjectDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* 
     elem->GetFloat(ape::NameHash("GravityScalar"), &field_70, defaults.field_70);
     elem->GetFloat(ape::NameHash("maxAngularVelocity"), &field_74, defaults.field_74);
     elem->GetHash(ape::NameHash("ScriptLifetime"), &scriptName, defaults.scriptName);
-    elem->GetHash(0x9CFBC6A7u, &contactScriptName, defaults.contactScriptName);
+    elem->GetHash(ape::NameHash("ScriptCollision"), &contactScriptName, defaults.contactScriptName);
     elem->GetFloat(ape::NameHash("LifetimeMax"), &lifetime, defaults.lifetime);
     elem->GetHash(0x5B1E4A49u, &navMode, defaults.navMode);
     elem->GetVec3(ape::NameHash("NavObstacleSize"), &navObstacleSize.x, &defaults.navObstacleSize.x);

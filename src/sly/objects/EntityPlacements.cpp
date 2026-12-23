@@ -223,7 +223,7 @@ constexpr uint32_t kAttr_Field_DC  = 0xA7D74568u;
 constexpr uint32_t kAttr_Field_E0  = ape::NameHash("ScriptLifetime");
 constexpr uint32_t kAttr_Field_E4  = 0x7973EFA5u;
 constexpr uint32_t kAttr_Field_E8  = 0x2243757Fu;
-constexpr uint32_t kElem_BindingsA = 0xC3B709C0u;
+constexpr uint32_t kElem_BindingsA = ape::NameHash("ScriptLifetimeVars");
 constexpr uint32_t kElem_BindingsB = 0xB921AB51u;
 constexpr uint32_t kAttr_PhysicalVecA = ape::NameHash("Velocity");
 constexpr uint32_t kAttr_PhysicalVecB = 0x0948D097u;   // in degrees
@@ -596,7 +596,7 @@ EntityPlacement* ParseSignalActorPlacement(ape::xml::XmlElement* root, ape::xml:
 EntityPlacement* ParseActorB15E60Placement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                            const char* name, EntityDef* def)
 {
-    static const uint32_t kAttrs[5] = {ape::NameHash("startDistance"), ape::NameHash("maxDistance"), ape::NameHash("pullSpeed"), 0x0B0BD5E6u, 0x285C1380u};
+    static const uint32_t kAttrs[5] = {ape::NameHash("startDistance"), ape::NameHash("maxDistance"), ape::NameHash("pullSpeed"), ape::NameHash("RetractSpeed"), 0x285C1380u};
     static const float kDefaults[5] = {1.0f, 2.0f, 1.0f, 1.0f, 0.0f};
     (void)root;
     auto* placement = new ActorB15E60Placement(name, def);
@@ -858,7 +858,7 @@ void ActorB17990Placement::Parse(ape::xml::XmlElement* elem)
     ActorPlacement::Parse(elem);
     auto setBit = [](uint32_t& word, uint32_t bit, bool on) { word = on ? (word | bit) : (word & ~bit); };
     elem->GetVec3(ape::NameHash("CamOffset"), &field_F0.x, &field_F0.x);
-    static constexpr uint32_t kValueAttrs[4] = {ape::NameHash("CamFOV"), 0x176EDFCFu, 0x440242A6u, 0x7D51873Bu};
+    static constexpr uint32_t kValueAttrs[4] = {ape::NameHash("CamFOV"), ape::NameHash("CamEaseInTime"), 0x440242A6u, 0x7D51873Bu};
     for (int i = 0; i < 4; ++i)
         elem->GetFloat(kValueAttrs[i], &field_110[i], field_110[i]);
     uint32_t kind = 0;
@@ -916,7 +916,7 @@ void ActorB17990Placement::Parse(ape::xml::XmlElement* elem)
         }
         case 0x89F1FF19u: {   // stick
             uint32_t stickName = 0;
-            if (child->GetHash(0xB456B7AAu, &stickName, 0) == ape::xml::kQuery_Ok) {
+            if (child->GetHash(ape::NameHash("StickType"), &stickName, 0) == ape::xml::kQuery_Ok) {
                 switch (stickName) {
                 case 0x46BDBD35u: block.stick.stick = 1; break;
                 case 0x842320BBu: block.stick.stick = 3; break;

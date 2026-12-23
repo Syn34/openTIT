@@ -55,7 +55,7 @@ constexpr uint32_t kMaxPieces = 64;
 constexpr uint32_t kMaxSprays = 3;
 
 // "Pattern1".."Pattern3" (0x00F557E0).
-constexpr uint32_t kPatternElems[3] = { ape::NameHash("Pattern1"), 0x78EA76C2u, ape::NameHash("Pattern3") };
+constexpr uint32_t kPatternElems[3] = { ape::NameHash("Pattern1"), ape::NameHash("Pattern2"), ape::NameHash("Pattern3") };
 
 // Action element names by GrizzActionType (0x00F557FC).
 constexpr uint32_t kActionElems[kGrizzActionTypeCount] = {
@@ -68,7 +68,7 @@ constexpr uint32_t kActionElems[kGrizzActionTypeCount] = {
     ape::NameHash("Taunt"),
     ape::NameHash("ButtStomp"),
     ape::NameHash("IceBarrierIdle"),
-    0xE8C8744Bu,
+    ape::NameHash("IceBarrierTantrum"),
     0x42F06AE3u,
     ape::NameHash("IceBarrierTaunt"),
     0xA31C3B3Fu,

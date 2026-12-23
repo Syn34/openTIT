@@ -33,7 +33,7 @@ namespace sly {
 namespace game {
 
 enum FxEffectKind : uint32_t {
-    kFx_ObjShake    = 0x489EBD81u,
+    kFx_ObjShake    = ape::NameHash("ObjShakeFX"),
     kFx_Trail       = 0xEB2F2138u,
     kFx_GeoDisplay  = 0xD0E940EFu,
     kFx_MotionTrail = 0x996564D0u,

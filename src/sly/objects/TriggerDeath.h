@@ -20,7 +20,7 @@ constexpr uint32_t kTrigType_Death = 0x10000000;
 constexpr uint32_t kAttr_DeathType     = ape::NameHash("DeathType");  // NOTE: name unknown (hash of the death kind)
 constexpr uint32_t kAttr_DamageAmount  = ape::NameHash("DamageAmount");
 // NOTE: the five flags below have no recovered names.
-constexpr uint32_t kAttr_DeathFlag0 = 0x25320E69;
+constexpr uint32_t kAttr_DeathFlag0 = ape::NameHash("ForceDeath");
 constexpr uint32_t kAttr_DeathFlag1 = 0x98FD6F46;
 constexpr uint32_t kAttr_DeathFlag2 = 0x945416B0;
 constexpr uint32_t kAttr_DeathFlag3 = 0xF1D47360;

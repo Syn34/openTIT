@@ -25,8 +25,8 @@ constexpr uint32_t kDefClass_AlterEgo = 0x800;
 constexpr float kDegToRad = 3.1415f / 180.0f;
 
 constexpr uint32_t kAttr_Damage[10] = {
-    0x824F3B6Fu, 0x6B5A442Du, 0xAD6099F3u, 0xA274B629u, 0x9AB17C61u,
-    0x9FF13A0Au, 0x4AD59CEFu, 0x825857B0u, 0x6C74B00Cu, 0x86D97BF8u,
+    0x824F3B6Fu, 0x6B5A442Du, 0xAD6099F3u, 0xA274B629u, ape::NameHash("ImpactDamageScalar"),
+    0x9FF13A0Au, ape::NameHash("ImpactDamageMax"), 0x825857B0u, 0x6C74B00Cu, 0x86D97BF8u,
 };
 // Flag attributes for bits 15 down to 10 of the description's flag word.
 constexpr uint32_t kAttr_Flags[6] = { 0x9EB9A73Du, 0xB5D9033Cu, 0xAB0BE3EDu, 0x7A3FBFFBu, 0xB0D191A7u, 0xBA6158CDu };

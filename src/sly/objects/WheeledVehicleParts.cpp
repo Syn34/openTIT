@@ -324,11 +324,11 @@ void WheeledVehicleWheelDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEle
                 float angle = -1.0f;
                 if (point->GetFloat(ape::NameHash("lowAngle"), &angle, lowAngle) == ape::xml::kQuery_Ok)
                     lowAngle = angle * kDegToRad;
-                point->GetFloat(0xFD2FC1F9u, &lowFriction, friction);
+                point->GetFloat(ape::NameHash("lowAngleFriction"), &lowFriction, friction);
                 point->GetFloat(0xEF327CDFu, &lowMaxFriction, maxFriction);
                 if (point->GetFloat(ape::NameHash("highAngle"), &angle, lowAngle) == ape::xml::kQuery_Ok)
                     highAngle = angle * kDegToRad;
-                point->GetFloat(0xFD66764Bu, &highFriction, friction);
+                point->GetFloat(ape::NameHash("highAngleFriction"), &highFriction, friction);
                 point->GetFloat(0xCD348F4Du, &highMaxFriction, maxFriction);
             }
             break;
@@ -431,7 +431,7 @@ void WheeledVehicleChassisDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlE
     ReadFloat(elem, ape::NameHash("normalClippingAngleCos"), normalClippingAngleCos);
     ReadFloat(elem, ape::NameHash("maxFrictionSolverMassRatio"), maxFrictionSolverMassRatio);
     ReadFloat(elem, ape::NameHash("chassisMass"), chassisMass);
-    ReadFloat(elem, 0xF3AC7300u, field_68);
+    ReadFloat(elem, ape::NameHash("ChassisFriction"), field_68);
     ReadVec3(elem, ape::NameHash("chassisCenterOfMass"), field_70);
     ReadFloat(elem, 0xA1F1C684u, field_80);
 

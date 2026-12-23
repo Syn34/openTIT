@@ -33,7 +33,7 @@ struct FlagAttr {
 };
 constexpr FlagAttr kFlagAttrs[] = {
     {0xBA6158CDu, 31}, {0xA499B8DAu, 30}, {0x0264927Cu, 29}, {0x4E552307u, 28}, {0x023E5375u, 27},
-    {ape::NameHash("reflectEnable"), 26}, {0xAA5EBEECu, 25}, {0xE0C44379u, 24}, {0x579B202Bu, 23}, {ape::NameHash("OrientToVelocity"), 22},
+    {ape::NameHash("reflectEnable"), 26}, {ape::NameHash("reflectAlways"), 25}, {0xE0C44379u, 24}, {0x579B202Bu, 23}, {ape::NameHash("OrientToVelocity"), 22},
     {0x92A78501u, 19}, {0x6BEE8F45u, 17}, {0x56FD4A4Du, 16}, {ape::NameHash("NoTarget"), 15}, {ape::NameHash("IgnoreOwner"), 14},
     {0xAFD54C62u, 13}, {0x002700BAu, 12}, {0x0BC0A396u, 11}, {0x0F5DE5C0u, 10}, {ape::NameHash("NoThrowAt"), 9},
     {0x884ECC2Au, 21}, {0x909A908Du, 20},
@@ -154,7 +154,7 @@ void PhysicalEntityDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEleme
         field_134 *= field_134;
     elem->GetFloat(0xF58DBE1Fu, &field_138, defaults.field_138);
     elem->GetHash(ape::NameHash("FlybySound"), &impactSoundName, defaults.impactSoundName);
-    elem->GetHash(0xC8E6EA68u, &field_140, defaults.field_140);
+    elem->GetHash(ape::NameHash("FlybySoundMode"), &field_140, defaults.field_140);
     elem->GetHash(0x51D7D9E6u, &carriedDefName, defaults.carriedDefName);
     for (const FlagAttr& flag : kFlagAttrs)
         ReadBit(elem, flag.attr, defFlags, defaults.defFlags, flag.bit);

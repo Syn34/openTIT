@@ -119,7 +119,7 @@ void PenguinSlingshotMinigame::Slot23()
 namespace {
 constexpr uint32_t kSumoCounter = ape::NameHash("SumoCounter");
 constexpr uint32_t kSumoScript = 0x74128921u;
-constexpr uint32_t kSumoClip_Finish = 0x21B0C54Eu;
+constexpr uint32_t kSumoClip_Finish = ape::NameHash("Sumo_Clinch");
 } // namespace
 
 // @func 0x00419CB8 PenguinSumoMinigame::Slot23

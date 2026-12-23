@@ -122,14 +122,14 @@ const DefClass kDefClasses[] = {
     {0x906A55EAu, CreateSignalActorDef},
     {0x8CD0E8E8u, CreateActorB15E60Def},
     {ape::NameHash("Marker"), CreateEntityDefB19378},  // the radar path guide
-    {0xA0BCC96Fu, objects::CreateCrawlTriggerDef},
+    {ape::NameHash("TriggerCrawl"), objects::CreateCrawlTriggerDef},
     {ape::NameHash("TriggerAlert"), objects::CreateAlertTriggerDef},
     {ape::NameHash("TriggerFiltered"), objects::CreateFilteredTriggerDef},
     {ape::NameHash("Turret"), CreateSoundActorB17270Def},
     {ape::NameHash("TriggerUpdateEnable"), objects::CreateUpdateEnableTriggerDef},
     {ape::NameHash("SimpleWheeledVehicle"), objects::CreateSimpleWheeledVehicleDef},
     {ape::NameHash("TriggerDeath"), objects::CreateDeathTriggerDef},
-    {0xB266AD6Cu, gameplay::CreateMegaKnightDef},
+    {ape::NameHash("MegaKnightBoss"), gameplay::CreateMegaKnightDef},
     {0xB2221492u, CreateHitCounterActorDef},
     {ape::NameHash("BreakableChain"), CreateBreakableChainDef},
     {ape::NameHash("HoverVehicle"), objects::CreateHoverVehicleDef},
@@ -164,7 +164,7 @@ const DefClass kDefClasses[] = {
     {0x1B733030u, CreateLaserFieldDef},                 // laser field
     {0x184A4683u, objects::CreateSoundZoneTriggerDef},
     {0x4F590DD4u, CreateSoundActorB17008Def},
-    {0x3F0EA991u, CreateAlterEgoDef},
+    {ape::NameHash("AlterEgoEnemy"), CreateAlterEgoDef},
     {ape::NameHash("ItemCollect"), CreateTargetableCLinkedDef},
     {0x24A57117u, CreateSoundActorB168E0Def},
     {ape::NameHash("WestBoss"), CreateWestBossDef},
@@ -184,7 +184,7 @@ const DefClass kDefClasses[] = {
     {ape::NameHash("TriggerFx"), objects::CreateFxTriggerDef},
     {ape::NameHash("Gadget"), CreateSoundActorDef},
     {ape::NameHash("PushBlock"), CreatePushBlockDef},
-    {0x77A6CF07u, objects::CreateDamageTriggerDef},
+    {ape::NameHash("TriggerDamage"), objects::CreateDamageTriggerDef},
 };
 
 } // namespace
@@ -333,11 +333,11 @@ constexpr uint32_t kAttr_ActorField88       = ape::NameHash("LifetimeMax");
 constexpr uint32_t kAttr_NavMode            = 0x5B1E4A49u;   // also per part
 constexpr uint32_t kAttr_NavObstacleSize    = ape::NameHash("NavObstacleSize");
 constexpr uint32_t kAttr_InheritParts       = 0xFE139BBCu;
-constexpr uint32_t kElem_Part               = 0x6364B153u;
+constexpr uint32_t kElem_Part               = ape::NameHash("ColPart");
 // Damage scales in ActorDefDesc::damage order (impact .. interaction
 // priority). The fourth is only read while the third is positive.
-constexpr uint32_t kAttr_Damage[15] = {0x824F3B6Fu, 0x6B5A442Du, 0xAD6099F3u, 0xA274B629u, 0x9AB17C61u,
-                                       0x9FF13A0Au, 0x4AD59CEFu, 0x825857B0u, 0x6C74B00Cu, 0x86D97BF8u,
+constexpr uint32_t kAttr_Damage[15] = {0x824F3B6Fu, 0x6B5A442Du, 0xAD6099F3u, 0xA274B629u, ape::NameHash("ImpactDamageScalar"),
+                                       0x9FF13A0Au, ape::NameHash("ImpactDamageMax"), 0x825857B0u, 0x6C74B00Cu, 0x86D97BF8u,
                                        0x30003446u, 0x3E44F9F5u, 0xFDA86B42u, 0x0D5F7C08u, 0x55B0EB25u};
 // Definition flags 31 down to 22.
 constexpr uint32_t kAttr_DefFlags[10] = {0xBA6158CDu, 0xA499B8DAu, 0xB0D191A7u, 0xF03E41A4u, 0xBD23F15Du,
@@ -347,8 +347,8 @@ constexpr uint32_t kAttr_PartOffset         = ape::NameHash("ColSize");
 constexpr uint32_t kAttr_PartField10        = ape::NameHash("ColOffset");
 constexpr uint32_t kAttr_PartField24        = ape::NameHash("PartName");
 constexpr uint32_t kAttr_PartField30        = 0x07A80994u;
-constexpr uint32_t kAttr_PartField40[7] = {0x46206B53u, ape::NameHash("dampingRatio"), ape::NameHash("maxAngle"), 0x9538DE99u,
-                                           0x9533AB5Au, 0x040C1D75u, 0x69FE7274u};
+constexpr uint32_t kAttr_PartField40[7] = {0x46206B53u, ape::NameHash("dampingRatio"), ape::NameHash("maxAngle"), ape::NameHash("maxAngleSoft"),
+                                           ape::NameHash("maxAngleHard"), 0x040C1D75u, 0x69FE7274u};
 constexpr uint32_t kAttr_PartField60[6] = {ape::NameHash("maxLinearVelocity"), ape::NameHash("linearDamping"), ape::NameHash("maxAngularVelocity"), ape::NameHash("angularDamping"),
                                            ape::NameHash("Mass"), ape::NameHash("gravityFactor")};
 constexpr uint32_t kAttr_PartField78        = 0x725B9AF2u;

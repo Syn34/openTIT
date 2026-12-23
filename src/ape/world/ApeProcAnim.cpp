@@ -422,7 +422,7 @@ constexpr uint32_t kTag_UpdateBounds = 0x363B25FFu;     // NOTE: name unknown (r
 constexpr uint32_t kTag_Disabled = ape::NameHash("Disabled");
 
 constexpr uint32_t kTag_Path = ape::NameHash("Path");
-constexpr uint32_t kTag_AimPath = 0x45187468u;          // NOTE: name unknown
+constexpr uint32_t kTag_AimPath = ape::NameHash("AlignmentPath");
 constexpr uint32_t kTag_StartTime = ape::NameHash("StartTime");
 constexpr uint32_t kTag_Duration = ape::NameHash("Duration");
 constexpr uint32_t kTag_Delay = ape::NameHash("Delay");

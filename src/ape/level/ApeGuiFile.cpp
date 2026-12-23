@@ -27,7 +27,7 @@ constexpr uint32_t kElemGui = Hash("gui");
 constexpr uint32_t kElemAssets = Hash("assets");
 constexpr uint32_t kElemTexture = Hash("texture");
 // NOTE: element of the bitmap fonts, name unknown.
-constexpr uint32_t kElemBitmapFont = 0x447D9F5E;
+constexpr uint32_t kElemBitmapFont = ape::NameHash("fontPage");
 constexpr uint32_t kElemFontSet = Hash("font");
 constexpr uint32_t kElemScripts = Hash("scripts");
 constexpr uint32_t kElemScript = Hash("script");

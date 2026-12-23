@@ -41,7 +41,7 @@ constexpr uint32_t kAttrLineDimension = AnimHash("LineDimension");
 constexpr uint32_t kAttrCullDist = AnimHash("CullDist");
 // Shake attributes whose names were not recovered, in field order (+0x68..).
 constexpr uint32_t kShakeFloatAttrs[8] = {
-    ape::NameHash("XOffsetFrequency"), ape::NameHash("YOffsetFrequency"), ape::NameHash("ZOffsetFrequency"), 0, ape::NameHash("yScale"), 0x9E453910u, 0x2C56B9AAu, 0x863223EBu,
+    ape::NameHash("XOffsetFrequency"), ape::NameHash("YOffsetFrequency"), ape::NameHash("ZOffsetFrequency"), 0, ape::NameHash("yScale"), ape::NameHash("ZScale"), 0x2C56B9AAu, ape::NameHash("yScaleFrequency"),
 };
 constexpr uint32_t kAttrShake88 = 0xE00D8E2Cu;
 constexpr uint32_t kShakeFlagAttrs[4] = {0x7280543Du, 0x0626FA2Cu, 0xB960A308u, 0x3E58C7C1u};

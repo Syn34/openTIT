@@ -36,7 +36,7 @@ constexpr uint32_t kField_AB0 = 0x0A1A79FBu;
 constexpr uint32_t kMarkerBase = 0xBFB1D754u;
 constexpr uint32_t kField_A4C = ape::NameHash("MarkerDef");
 constexpr uint32_t kOffset = ape::NameHash("MarkerOffset");
-constexpr uint32_t kField_A60 = 0x9446A097u;
+constexpr uint32_t kField_A60 = ape::NameHash("HideMarkerFooter");
 } // namespace attr
 
 constexpr uint32_t kDefaultField_A2C = ape::NameHash("PenguinCog");

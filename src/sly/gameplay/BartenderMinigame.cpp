@@ -43,7 +43,7 @@ namespace {
 constexpr uint32_t kListenGroup = 0x63352675u;
 // The throw clip's events: a beer appears in the hand / leaves it.
 constexpr uint32_t kEvent_PickUpBeer = ape::NameHash("AttachBeer");
-constexpr uint32_t kEvent_ReleaseBeer = 0xD4B61643u;
+constexpr uint32_t kEvent_ReleaseBeer = ape::NameHash("DetachBeer");
 
 // Body properties of a thrown beer: the slot it was thrown at, and whether
 // it counts as served (no miss when it is lost).

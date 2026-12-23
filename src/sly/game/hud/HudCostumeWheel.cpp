@@ -31,7 +31,7 @@ namespace {
 
 constexpr uint32_t kGlowObject = ape::NameHash("STATIC_WheelMenuHandleC");
 constexpr uint32_t kField_Info = ape::NameHash("Info");
-constexpr uint32_t kField_Warning = 0x04293944u;   // NOTE: name unknown; costume warnings
+constexpr uint32_t kField_Warning = ape::NameHash("Info2");  // NOTE: name unknown; costume warnings
 constexpr float kPageOn = 180.0f;                  // turn angle of the selected page
 // World callback lists of the wheel.
 constexpr int kCallbackList_Draw = 8;

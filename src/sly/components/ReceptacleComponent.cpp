@@ -21,7 +21,7 @@ namespace {
 constexpr uint32_t kTypeScripted = 0x2u;    // entity type bit 1
 constexpr uint32_t kTypeRigidBody = 0x20u;  // entity type bit 5
 constexpr uint32_t kStateHeld = 0x10000000u;
-constexpr uint32_t kState_Removed = 0x3E5C25CDu;   // NOTE: name unknown
+constexpr uint32_t kState_Removed = ape::NameHash("ItemRemoved");
 constexpr float kNoLimit = 3.40282347e+38f;
 constexpr uint32_t kState_Arrived = ape::NameHash("itemAdded");
 constexpr float kPi = 3.14159274f;

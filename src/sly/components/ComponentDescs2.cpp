@@ -27,7 +27,7 @@ const float kZero3[3] = {0.0f, 0.0f, 0.0f};   // 0x01164B40
 // -- Projector -------------------------------------------------------------
 constexpr uint32_t kAttr_Part            = ape::NameHash("Part");
 constexpr uint32_t kAttr_OffsetPos       = ape::NameHash("OffsetPos");
-constexpr uint32_t kAttr_Projector30     = 0xC333F453u;   // NOTE: name unknown
+constexpr uint32_t kAttr_Projector30     = ape::NameHash("OffsetAngles");
 constexpr uint32_t kAttr_LightPart       = ape::NameHash("LightPart");
 constexpr uint32_t kAttr_Projector50     = 0x6D1FA88Bu;   // NOTE: name unknown
 constexpr uint32_t kAttr_Projector60     = 0x7AB1927Au;   // NOTE: name unknown
@@ -88,14 +88,14 @@ constexpr uint32_t kAttr_PointRot10      = 0x25DA775Au;   // NOTE: name unknown
 constexpr uint32_t kAttr_PointRot20      = 0x0A283BAAu;   // NOTE: name unknown
 constexpr uint32_t kAttr_Point30         = 0x3C395DA0u;   // NOTE: name unknown
 constexpr uint32_t kAttr_Point40         = 0xEE3D09AEu;   // NOTE: name unknown
-constexpr uint32_t kAttr_Point50         = 0x69ACF13Bu;   // NOTE: name unknown
+constexpr uint32_t kAttr_Point50         = ape::NameHash("projFireFromPartName");
 constexpr uint32_t kAttr_Point54         = 0xE3D1D420u;   // NOTE: name unknown
 constexpr uint32_t kAttr_Point58         = 0x3B25897Au;   // NOTE: name unknown
 constexpr uint32_t kAttr_ProjDefName     = ape::NameHash("ProjDefName");
 constexpr uint32_t kAttr_SpeedOverride   = ape::NameHash("SpeedOverride");
 constexpr uint32_t kAttr_Point8C         = ape::NameHash("sprayCount");
-constexpr uint32_t kAttr_Point84Min      = 0xC59F0A85u;   // NOTE: name unknown
-constexpr uint32_t kAttr_Point84Max      = 0xC59F0997u;   // NOTE: name unknown
+constexpr uint32_t kAttr_Point84Min      = ape::NameHash("SprayMin");
+constexpr uint32_t kAttr_Point84Max      = ape::NameHash("SprayMax");
 constexpr uint32_t kAttr_LaunchType      = ape::NameHash("LaunchType");
 constexpr uint32_t kAttr_LaunchAngle     = ape::NameHash("LaunchAngle");
 constexpr uint32_t kAttr_MaxRange        = ape::NameHash("MaxRange");
@@ -176,7 +176,7 @@ constexpr uint32_t kVisionTypes[2] = {ape::NameHash("NORMAL") /* Normal */, ape:
 
 // -- Shooting ------------------------------------------------------------------
 // Anim types (0x00AD5568): "default", "CHARGE", two unknown.
-constexpr uint32_t kShootingAnimTypes[4] = {ape::NameHash("Default"), ape::NameHash("Charge"), ape::NameHash("upgrade1"), 0x838099B6u};
+constexpr uint32_t kShootingAnimTypes[4] = {ape::NameHash("Default"), ape::NameHash("Charge"), ape::NameHash("upgrade1"), ape::NameHash("Upgrade2")};
 
 template <class Desc>
 Desc* NewDesc(XmlElement* root, XmlElement* elem, uint8_t scope, const char** nameOut = nullptr)
@@ -658,13 +658,13 @@ ComponentDesc* ParseShootingComponentDesc(XmlElement* root, XmlElement* elem, ui
         return nullptr;
     // Attack animation sets per physics state.
     elem->GetHash(ape::NameHash("AttackGround"), &d->attackGround, d->attackGround);
-    elem->GetHash(0xFB929CF6u, &d->hash18, d->hash18);
+    elem->GetHash(ape::NameHash("AttackGroundAim"), &d->hash18, d->hash18);
     elem->GetHash(0x0BE3E3E6u, &d->hash1C, d->hash1C);
     elem->GetHash(ape::NameHash("AttackAir"), &d->attackAir, d->attackAir);
-    elem->GetHash(0xBF170403u, &d->hash24, d->hash24);
+    elem->GetHash(ape::NameHash("AttackAirAim"), &d->hash24, d->hash24);
     elem->GetHash(0x6DF00D33u, &d->hash28, d->hash28);
     elem->GetHash(ape::NameHash("AttackClimb"), &d->attackClimb, d->attackClimb);
-    elem->GetHash(0xB52544B8u, &d->hash30, d->hash30);
+    elem->GetHash(ape::NameHash("AttackClimbAim"), &d->hash30, d->hash30);
     elem->GetHash(0x17163228u, &d->hash34, d->hash34);
 
     // NOTE: these four defaults are pi/4 used as a value in degrees.

@@ -832,7 +832,7 @@ void PingPongMinigame::Player::UpdatePadGameWon(float dt)
     if (stateTime == 0.0f) {
         if (index == 0) {
             StartObjectScript(ape::NameHash("PingPongWin"), nullptr, 0, true);
-            StartObjectScript(0xACB71673u, nullptr, 0, true);
+            StartObjectScript(ape::NameHash("PingPongWin_Sly"), nullptr, 0, true);
         }
         ForceClip(kClip_Cheer);
     }
@@ -1479,9 +1479,9 @@ constexpr uint64_t kClass_InQte = 0x40000000u;        // NOTE: class bit of the 
 constexpr uint32_t kQteSoundCategory = 3;
 constexpr uint32_t kState_ButtonFailed = ape::NameHash("inputFail");  // button object script
 constexpr uint32_t kState_ButtonHit = ape::NameHash("inputSuccess");  // button object script
-constexpr uint32_t kState_EventFailed = 0x32510150u;    // director
+constexpr uint32_t kState_EventFailed = ape::NameHash("ButtonFail");  // director
 constexpr uint32_t kState_SetHit = ape::NameHash("rewardButtonSuccess");  // director: a hit counted for a set
-constexpr uint32_t kState_ButtonHitAlone = 0x32221471u; // director: a hit outside any set
+constexpr uint32_t kState_ButtonHitAlone = ape::NameHash("ButtonSuccess");  // director: a hit outside any set
 
 // Director states of the prompt levels (low, medium, high).
 constexpr uint32_t kState_LevelEnter[3] = {ape::NameHash("StartLowMood"), ape::NameHash("StartMedMood"), ape::NameHash("StartHighMood")};
@@ -2563,7 +2563,7 @@ constexpr uint32_t kClip_HitA = 0xA6C90455u;
 constexpr uint32_t kClip_HitB = 0x32ADE76Eu;     // after an odd number of fencer attacks
 constexpr uint32_t kClip_OpponentKnockedOff = 0xB462C357u;
 constexpr uint32_t kClip_FencerKnockedOff = 0x872BE0D3u;
-constexpr uint32_t kClip_Clash = 0x9FDF3C9Fu;
+constexpr uint32_t kClip_Clash = ape::NameHash("Fencing_Clash_Start");
 constexpr uint32_t kClip_CameraClash = ape::NameHash("Camera_Fencing_Clash_Start");
 constexpr uint32_t kClip_ClashLost = 0xFDC6C157u;   // the clash timed out
 constexpr uint32_t kClip_ClashWon = ape::NameHash("Fencing_Clash_Sly_Hit");

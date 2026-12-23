@@ -195,9 +195,9 @@ constexpr uint32_t kNoTargetLevels[] = {
     0x3B677F58u, 0x3B677F59u, 0x3B677F5Au, ape::NameHash("System Cracker05"), 0x3B677F5Cu, ape::NameHash("System Cracker07"), ape::NameHash("System Cracker08"), 0x3B677F5Fu,
     0x3B677F75u, ape::NameHash("System Cracker08b"), ape::NameHash("System Cracker08c"), ape::NameHash("System Cracker08d"), ape::NameHash("System Cracker09Multi"), 0xE3607734u, 0xE3607735u, 0xE3607736u,
     0xE3607737u, 0xE3607738u, 0xE3607739u, 0xE360773Au, ape::NameHash("Alter Ego01"), ape::NameHash("Alter Ego02"), ape::NameHash("Alter Ego03"), ape::NameHash("Alter Ego04"),
-    ape::NameHash("Alter Ego05"), ape::NameHash("Alter Ego06"), ape::NameHash("Alter Ego07"), ape::NameHash("Alter Ego08"), 0x264C560Cu, 0xA33E6B59u, ape::NameHash("Alter Ego06bMulti"), 0xA33E6B5Au,
-    ape::NameHash("Alter Ego06cMulti"), ape::NameHash("Alter Ego06d"), ape::NameHash("Alter Ego06dMulti"), ape::NameHash("Alter Ego06Multi"), 0xA33E6B6Fu, ape::NameHash("Alter Ego06xMulti"), 0xA33E6B78u, ape::NameHash("Alter Ego07bMulti"),
-    0xA33E6B79u, ape::NameHash("Alter Ego07cMulti"), 0xA33E6B7Au, ape::NameHash("Alter Ego07dMulti"), ape::NameHash("Alter Ego07x"), 0x40C17A4Bu, 0xBF6EBD4Fu, ape::NameHash("Japan Rooftops"),
+    ape::NameHash("Alter Ego05"), ape::NameHash("Alter Ego06"), ape::NameHash("Alter Ego07"), ape::NameHash("Alter Ego08"), 0x264C560Cu, ape::NameHash("Alter Ego06B"), ape::NameHash("Alter Ego06bMulti"), ape::NameHash("Alter Ego06C"),
+    ape::NameHash("Alter Ego06cMulti"), ape::NameHash("Alter Ego06d"), ape::NameHash("Alter Ego06dMulti"), ape::NameHash("Alter Ego06Multi"), 0xA33E6B6Fu, ape::NameHash("Alter Ego06xMulti"), ape::NameHash("Alter Ego07B"), ape::NameHash("Alter Ego07bMulti"),
+    ape::NameHash("Alter Ego07C"), ape::NameHash("Alter Ego07cMulti"), ape::NameHash("Alter Ego07D"), ape::NameHash("Alter Ego07dMulti"), ape::NameHash("Alter Ego07x"), 0x40C17A4Bu, ape::NameHash("Alter Ego07Multi"), ape::NameHash("Japan Rooftops"),
     0xDE07516Fu, ape::NameHash("England Bakery"), 0x85EA7462u,
 };
 constexpr uint32_t kNoTargetJobs[] = {ape::NameHash("England_OperationMousetrap"), ape::NameHash("IceAge_GettingStronger"), ape::NameHash("Arabia_UpInSmoke")};

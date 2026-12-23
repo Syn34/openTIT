@@ -25,7 +25,7 @@ constexpr uint32_t kAttr_Name   = ape::NameHash("Name");
 constexpr uint32_t kAttr_Target = ape::NameHash("Entity");
 
 // Hint script variables/state of the camera goal.
-constexpr uint32_t kVar_Binocucom     = 0xEB336A2D;
+constexpr uint32_t kVar_Binocucom     = ape::NameHash("BinocucomActive");
 constexpr uint32_t kVar_TargetName    = ape::NameHash("Target");
 constexpr uint32_t kState_NewTarget   = ape::NameHash("OnEnter");
 // Vertical field of view assumed for the size test (degrees).
@@ -238,7 +238,7 @@ Goal* GoalInteraction::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
     goal->check = check;
 
     static const uint32_t kOptionAttrs[6] = {
-        ape::NameHash("HideMarker"), 0x9446A097, 0xD9159FE7, 0x09DA53D5, 0x04656B91, 0x310F51B2,
+        ape::NameHash("HideMarker"), ape::NameHash("HideMarkerFooter"), 0xD9159FE7, 0x09DA53D5, 0x04656B91, 0x310F51B2,
     };
     for (ape::xml::XmlElement* child = xml->FirstChildElement(kAttr_Target); child;
          child = child->NextSiblingElement(kAttr_Target)) {
@@ -382,10 +382,10 @@ namespace {
 // Comparisons ("op", table 0x00ADBB18), in GoalScore::Compare order.
 constexpr uint32_t kCompareNames[5] = {
     ape::NameHash("Less"),
-    0xF6F514EE,   // NOTE: name unknown (at most)
+    ape::NameHash("Less_Equal"),  // NOTE: name unknown (at most)
     ape::NameHash("Equal"),  // "Equal" (within "range")
     ape::NameHash("greater"),
-    0x037AFE6F,   // NOTE: name unknown (at least)
+    ape::NameHash("greater_Equal"),  // NOTE: name unknown (at least)
 };
 constexpr uint32_t kAttr_ScoreOp = ape::NameHash("op");
 constexpr uint32_t kAttr_ScoreTarget = ape::NameHash("Target");
@@ -405,7 +405,7 @@ constexpr uint32_t kAttr_Offset = ape::NameHash("MarkerOffset");
 constexpr uint32_t kAttr_ShowMarker = ape::NameHash("ShowMarker");  // "ShowMarker", bit 31
 constexpr uint32_t kAttr_Unmark = 0x0137F514;          // bit 30 (default on)
 constexpr uint32_t kAttr_HideMarker = ape::NameHash("HideMarker");  // "HideMarker", bit 28
-constexpr uint32_t kAttr_Bit27 = 0x9446A097;
+constexpr uint32_t kAttr_Bit27 = ape::NameHash("HideMarkerFooter");
 constexpr uint32_t kAttr_Bit26 = 0xD9159FE7;
 constexpr uint32_t kAttr_Bit25 = 0x09DA53D5;
 constexpr uint32_t kAttr_Both = 0x3B66FD69;            // sets bits 29 and 24
@@ -843,7 +843,7 @@ Goal* GoalBinocucomPhoto::Create(ape::xml::XmlElement* xml, const GoalDesc* desc
         if (child->GetHash(kPhotoAttr_Name, &t.name, 0) != ape::xml::kQuery_Ok)
             continue;   // the console warns with the document path
         child->GetHash(ape::NameHash("TargetPart"), &t.bone, t.bone);
-        ReadPhotoVec3(child, 0xB095DE33u, t.angles, t.angles);
+        ReadPhotoVec3(child, ape::NameHash("TargetPartRot"), t.angles, t.angles);
         child->GetFloat(ape::NameHash("ANGLE"), &t.angle, g_binocucomPhotoDefaultAngle.Get());
         child->GetFloat(ape::NameHash("DistMin"), &t.distMin, g_binocucomPhotoDefaultDistMin.Get());
         child->GetFloat(ape::NameHash("DistMax"), &t.distMax, g_binocucomPhotoDefaultDistMax.Get());
@@ -862,7 +862,7 @@ Goal* GoalBinocucomPhoto::Create(ape::xml::XmlElement* xml, const GoalDesc* desc
 
         ReadPhotoOption(child, 0x3B66FD69u, t.options, kTarget_Option3B66FD69);
         ReadPhotoOption(child, ape::NameHash("HideMarker"), t.options, kTarget_Option5D28E3FC);
-        ReadPhotoOption(child, 0x9446A097u, t.options, kTarget_Option9446A097);
+        ReadPhotoOption(child, ape::NameHash("HideMarkerFooter"), t.options, kTarget_Option9446A097);
         ReadPhotoOption(child, 0xD9159FE7u, t.options, kTarget_OptionD9159FE7);
         ReadPhotoOption(child, 0x09DA53D5u, t.options, kTarget_Option09DA53D5);
         ReadPhotoOption(child, 0x65567820u, t.options, kTarget_Option65567820);

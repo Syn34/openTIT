@@ -896,7 +896,7 @@ void PenguinBalanceMinigame::UpdatePenguins(float dt, bool allowSpawn)
 namespace {
 
 constexpr uint32_t kHud_StartText = ape::NameHash("CountDown");
-constexpr uint32_t kClip_StandInStart = 0x96C32576u;
+constexpr uint32_t kClip_StandInStart = ape::NameHash("Platform_Start");
 constexpr uint32_t kClip_StandInBalance = ape::NameHash("Platform_Idle");
 constexpr uint32_t kScript_StandInSink = ape::NameHash("Destroy");  // anim script state of the fallen player
 constexpr int kConfig_WinTime = 1;

@@ -51,7 +51,7 @@ namespace {
 // Entity definitions of the six remote gadgets (0x00AD4828). NOTE: their
 // names are not among the executable's strings.
 constexpr uint32_t kRemoteDefs[WheelchairComponent::kRemoteTypeCount] = {
-    ape::NameHash("Bentley_Bomb_Explosive"), ape::NameHash("Bentley_Bomb_Sleep"), ape::NameHash("Bentley_Bomb_Electric"), ape::NameHash("Bentley_Bomb_Confusion"), ape::NameHash("Bentley_Bomb_Shrink"), 0xF3FF712Du,
+    ape::NameHash("Bentley_Bomb_Explosive"), ape::NameHash("Bentley_Bomb_Sleep"), ape::NameHash("Bentley_Bomb_Electric"), ape::NameHash("Bentley_Bomb_Confusion"), ape::NameHash("Bentley_Bomb_Shrink"), ape::NameHash("Bentley_defensepod"),
 };
 
 // Animation layer of the arms on the owner's anim component.
@@ -778,7 +778,7 @@ using DriveRemoteData = entity::charstate::ThrowData;
 // Shield script: variable holding the shield object, and its states.
 constexpr uint32_t kShieldVar_Object = ape::NameHash("Shield");
 constexpr uint32_t kShieldScript_On = ape::NameHash("shieldOn");
-constexpr uint32_t kShieldScript_Off = 0xD938F946u;
+constexpr uint32_t kShieldScript_Off = ape::NameHash("ShieldOff");
 // Collision layer of the shield body.
 constexpr uint32_t kShieldLayer = 9;
 

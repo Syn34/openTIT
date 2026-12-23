@@ -613,9 +613,9 @@ void HackShooterEventDesc::Parse(ape::xml::XmlElement* element)
     if (follows) {
         element->GetFloat(ape::NameHash("SpeedMin"), &speedMin, 0.0f);
         element->GetFloat(ape::NameHash("SpeedMax"), &speedMax, 0.0f);
-        element->GetFloat(0xF72711F4u, &spinRateMin, 0.0f);
-        element->GetFloat(0xF7271106u, &spinRateMax, 0.0f);
-        element->GetFloat(0x313AA4BFu, &value64Min, 0.0f);
+        element->GetFloat(ape::NameHash("RotationMin"), &spinRateMin, 0.0f);
+        element->GetFloat(ape::NameHash("RotationMax"), &spinRateMax, 0.0f);
+        element->GetFloat(ape::NameHash("OffsetMin"), &value64Min, 0.0f);
         element->GetFloat(ape::NameHash("offsetMax"), &value64Max, 0.0f);
         element->GetBool(ape::NameHash("Directional"), &followFlag31, false);
         element->GetFloat(0xBD63705Cu, &chaseRange, 0.0f);

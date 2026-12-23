@@ -96,7 +96,7 @@ constexpr uint32_t kMinAngleScale = ape::NameHash("minAngleScale");
 constexpr uint32_t kMaxAngleScale = ape::NameHash("maxAngleScale");
 constexpr uint32_t kMaxSpeedTurbo = ape::NameHash("MaxSpeedTurbo");
 constexpr uint32_t kMaxAccelTurbo = ape::NameHash("MaxAccelTurbo");
-constexpr uint32_t kField3E4 = 0xF7740920u;
+constexpr uint32_t kField3E4 = ape::NameHash("MaxAccelTurboZ");
 constexpr uint32_t kField3E8 = 0x7F1D654Bu;
 } // namespace attr
 namespace elem {

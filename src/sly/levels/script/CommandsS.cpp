@@ -161,11 +161,11 @@ constexpr uint32_t kAttrScale[3] = {AnimHash("ScaleX"), AnimHash("ScaleY"), Anim
 constexpr uint32_t kAttrRot[3] = {AnimHash("RotX"), AnimHash("RotY"), AnimHash("RotZ")};
 constexpr uint32_t kAttrVarPos[3] = {AnimHash("VarPosX"), AnimHash("VarPosY"), AnimHash("VarPosZ")};
 constexpr uint32_t kAttrVarRot[3] = {AnimHash("VarRotX"), AnimHash("VarRotY"), AnimHash("VarRotZ")};
-constexpr uint32_t kAttrRefRotation = 0x73C52BD3u;  // NOTE: name unknown
-constexpr uint32_t kAttrRefOffset = 0x486464F7u;    // NOTE: name unknown
-constexpr uint32_t kAttrSetPosRefObject = 0x73C53923u;  // NOTE: name unknown
+constexpr uint32_t kAttrRefRotation = ape::NameHash("TgtEntityRot");
+constexpr uint32_t kAttrRefOffset = ape::NameHash("TgtEntityOffset");
+constexpr uint32_t kAttrSetPosRefObject = ape::NameHash("TgtEntityVar");
 constexpr uint32_t kAttrRefEntity = ape::NameHash("TgtEntity");
-constexpr uint32_t kAttrRefPart = 0x04DF3157u;      // NOTE: name unknown
+constexpr uint32_t kAttrRefPart = ape::NameHash("TgtEntityPart");
 constexpr uint32_t kAttrRefreshCamera = 0x850EFA8Bu;  // NOTE: name unknown
 
 constexpr float kSetPosDegToRad = 0.0174532924f;

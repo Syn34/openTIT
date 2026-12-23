@@ -1262,7 +1262,7 @@ void WheeledVehicleDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEleme
             child->GetHash(0x60A7CE08u, &s.field_3B0, s.field_3B0);
             ReadFloat(child, 0x88D30792u, s.field_3B4);
             ReadVec3(child, ape::NameHash("TargetingOffset"), s.aimOffset);
-            ReadVec3(child, 0x118A5989u, s.hitImpulse);
+            ReadVec3(child, ape::NameHash("HitReactImpulse"), s.hitImpulse);
             child->GetBool(0x87D992E4u, &s.limitContacts, s.limitContacts);
             break;
         case kElem_DriverInput:
@@ -2104,7 +2104,7 @@ void WheeledVehicle::PlayContactEffect()
     // Script states by the side of the vehicle that was hit.
     constexpr uint32_t kState_Front = ape::NameHash("chassisFront");
     constexpr uint32_t kState_Back = ape::NameHash("chassisBack");
-    constexpr uint32_t kState_Top = 0xBB175D6Fu;
+    constexpr uint32_t kState_Top = ape::NameHash("ChassisTop");
     constexpr uint32_t kState_Side = ape::NameHash("Wheels");  // also the underside
     constexpr uint32_t kVar_Frame = ape::NameHash("Ac9C");
     constexpr uint32_t kVar_112CB2A1 = ape::NameHash("impactSpeed");

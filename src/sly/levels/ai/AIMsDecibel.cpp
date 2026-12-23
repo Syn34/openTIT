@@ -1509,7 +1509,7 @@ void MsDecibelAI::EnterState()
     case 6: playClip(ape::NameHash("DazedRecover")); break;
     case 7: playClip(phase == kPhase_Final ? ape::NameHash("LobProjectiles2") : ape::NameHash("LobProjectiles")); break;
     case 8: playClip(ape::NameHash("TrunkSwipeCombo")); break;
-    case kState_CounterAttack: playClip(0x01C0DB48u); break;
+    case kState_CounterAttack: playClip(ape::NameHash("TrunkSwipeSpin")); break;
     case 10: playClip(ape::NameHash("AirAttack")); break;
     case kState_Bounce1:
         playClip(ape::NameHash("BellyFlop"));

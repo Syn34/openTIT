@@ -19,7 +19,7 @@ constexpr float kDegToRad = 0.017453292f;
 // Element names: the rounds, the furnaces and the five action kinds
 // (0x00F646C0, 0x00F646CC, 0x00F646D8).
 constexpr uint32_t kRoundNames[3] = {ape::NameHash("Round1"), ape::NameHash("Round2"), ape::NameHash("Round3")};
-constexpr uint32_t kFurnaceNames[3] = {ape::NameHash("Furnace1"), 0x885B0DFAu, ape::NameHash("Furnace3")};
+constexpr uint32_t kFurnaceNames[3] = {ape::NameHash("Furnace1"), ape::NameHash("Furnace2"), ape::NameHash("Furnace3")};
 constexpr uint32_t kActionNames[5] = {0x3805FA2Cu, 0xF37ADFC7u, 0x3B7F1879u, 0x00273BB1u, ape::NameHash("Idle")};
 
 constexpr uint32_t kElem_Phase1 = ape::NameHash("Phase1");
@@ -145,7 +145,7 @@ void ParseActions(ape::xml::XmlElement* elem, ape::ApeTArray<WestBossAction>& ac
 // @func 0x000BA084 WestBossDefDesc::ParseMines
 void ParseMines(ape::xml::XmlElement* elem, const WestBossMinesDesc& defaults, WestBossMinesDesc& out)
 {
-    ReadVec3(elem, 0x6A8E77E1u, out.offset, defaults.offset);
+    ReadVec3(elem, ape::NameHash("SpawnPartOffset"), out.offset, defaults.offset);
     elem->GetHash(ape::NameHash("SpawnPart"), &out.spawnPart, defaults.spawnPart);
     elem->GetHash(ape::NameHash("LaserField"), &out.laserField, defaults.laserField);
     elem->GetHash(0x9E7F122Fu, &out.entityDef, defaults.entityDef);
@@ -279,7 +279,7 @@ void WestBossDefDesc::ParsePhase1(ape::xml::XmlElement* elem, const WestBossDefD
         switch (IndexOf(kActionNames, 5, hash)) {
         case WestBossAction::kThrow: {
             const WestBossThrowDesc& d = defaults.throwAttack;
-            ReadVec3(child, 0x6A8E77E1u, throwAttack.offset, d.offset);
+            ReadVec3(child, ape::NameHash("SpawnPartOffset"), throwAttack.offset, d.offset);
             child->GetHash(ape::NameHash("SpawnPart"), &throwAttack.spawnPart, d.spawnPart);
             child->GetHash(0xAEDAEEADu, &throwAttack.entityDef, d.entityDef);
             child->GetFloat(0xB9D556E7u, &throwAttack.radius, d.radius);

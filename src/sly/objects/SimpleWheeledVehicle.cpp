@@ -180,7 +180,7 @@ constexpr uint32_t kHandling[10] = {0xF477B0ACu, 0x985F9B85u, 0x985F5D44u, 0x739
                                     0xB4DA8649u, 0x69458C5Cu, 0xBCED0D42u, 0x2D820FE8u, 0xE0C6D2DDu};
 constexpr uint32_t kTurboPowerThreshold = ape::NameHash("TurboPowerThreshold");
 constexpr uint32_t kField3C0[5] = {0x834837A3u, 0x281281D6u, 0xC6B383E2u, 0xDF855E88u, 0x0FCF303Du};
-constexpr uint32_t kField3E0 = 0x118A5989u;
+constexpr uint32_t kField3E0 = ape::NameHash("HitReactImpulse");
 constexpr uint32_t kProbeMinSpeed = 0xF62C2C29u;
 constexpr uint32_t kProbeMinSpeed2 = 0x45E5E8A8u;
 constexpr uint32_t kProbeReversing = 0x1F25286Du;

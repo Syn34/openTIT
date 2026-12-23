@@ -57,8 +57,8 @@ constexpr uint32_t kAttr_Sound = 0x5D1A6CBAu;
 constexpr uint32_t kAttr_Projectile = ape::NameHash("projectile");
 // Names of the six remote kinds (0x00AD2C54). NOTE: the strings are not in
 // the executable.
-constexpr uint32_t kRemoteTypeNames[6] = {0xEA3F0E68u, ape::NameHash("bomb_sleep"), ape::NameHash("bomb_electric"),
-                                          ape::NameHash("bomb_confusion"), 0x59722A46u, ape::NameHash("defensepod")};
+constexpr uint32_t kRemoteTypeNames[6] = {ape::NameHash("Bomb_Explosive"), ape::NameHash("bomb_sleep"), ape::NameHash("bomb_electric"),
+                                          ape::NameHash("bomb_confusion"), ape::NameHash("Bomb_Shrink"), ape::NameHash("defensepod")};
 } // namespace
 
 // The class defaults (inline in the factory and the parser).

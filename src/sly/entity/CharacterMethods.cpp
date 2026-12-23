@@ -1159,7 +1159,7 @@ namespace {
 // Hit reactions by the side the hit came from (front, back, left, right),
 // light and heavy (more than half the maximum health) (0x00ACA8F4).
 constexpr uint32_t kDirectionalReaction[2][4] = {
-    {ape::NameHash("light_F"), ape::NameHash("light_B"), 0x34F5E343u, 0x34F5E349u},
+    {ape::NameHash("light_F"), ape::NameHash("light_B"), ape::NameHash("Light_L"), ape::NameHash("Light_R")},
     {ape::NameHash("heavy_F"), ape::NameHash("heavy_B"), ape::NameHash("heavy_L"), ape::NameHash("heavy_R")},
 };
 // Reaction 0x20CE2C3A plays the poison reaction; a melee hit on an enemy

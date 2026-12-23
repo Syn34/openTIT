@@ -71,7 +71,7 @@ namespace {
 
 constexpr uint32_t kClip_EventAlert = ape::NameHash("SneakSyncReact");  // NOTE: clip names unknown
 constexpr uint32_t kClip_DodgeA = ape::NameHash("CombatDodgeSide");
-constexpr uint32_t kClip_DodgeB = 0xBCD6F543u;
+constexpr uint32_t kClip_DodgeB = ape::NameHash("CombatDodge");
 constexpr uint32_t kScriptState_Alarm = ape::NameHash("TargetLost");
 constexpr uint32_t kGroup_Enemies = ape::NameHash("Enemies");
 constexpr uint32_t kEvent_CallForHelp = 0x752CA457u;
@@ -1498,7 +1498,7 @@ void EnemyAI::EnterState()
         return;
     }
     case 0x15:     // counter attack
-        PlayClip((enemyFlagsB & 0x80) ? 0x2F9F9852u : kClip_CounterAttack);
+        PlayClip((enemyFlagsB & 0x80) ? ape::NameHash("PostHitReactCounterB") : kClip_CounterAttack);
         flags1 |= kF1_HitLocked;
         return;
     case 0x16:
@@ -2602,7 +2602,7 @@ namespace ai {
 namespace {
 // Enemy messages. NOTE: the names are not in the binary; named after their effect.
 constexpr uint32_t kMsg_PlayerCaught = 0x9A986484u;
-constexpr uint32_t kMsg_Noise = 0x795BCF46u;          // heard within Enemy.AudioAlertHeightMin..Max
+constexpr uint32_t kMsg_Noise = ape::NameHash("AudioAlert");  // heard within Enemy.AudioAlertHeightMin..Max
 constexpr uint32_t kMsg_LoudNoise = 0x39EE3E3Au;      // heard at any height
 constexpr uint32_t kMsg_LookAtOn = ape::NameHash("EnableLookAtTarget");
 constexpr uint32_t kMsg_LookAtOff = 0xFA81ADEBu;

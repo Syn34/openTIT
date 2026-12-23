@@ -271,10 +271,10 @@ constexpr TurretClips kTurretMode0Clips = {ape::NameHash("Interact_CannonA_Start
 constexpr TurretClips kTurretMode5Clips = {ape::NameHash("Interact_CannonA_Defeat"), ape::NameHash("Interact_Defeat")};
 // Modes 1-4 by overheat state 0-2.
 constexpr TurretClips kTurretOverheatClips[4][3] = {
-    {{0xF020F7B8u, 0x5960DC3Du}, {ape::NameHash("Interact_CannonA_IdleL"), ape::NameHash("Interact_IdleL")}, {ape::NameHash("Interact_CannonA_IdleR"), ape::NameHash("Interact_IdleR")}},  // mode 1
-    {{0xF01FAE1Au, 0x595F929Fu}, {0x13D61572u, ape::NameHash("Interact_FireL")}, {0x13D61578u, ape::NameHash("Interact_FireR")}},  // mode 2
-    {{0x9F4C9EA8u, 0xE54CB8ADu}, {ape::NameHash("Interact_CannonA_OverheatL"), ape::NameHash("Interact_OverheatL")}, {ape::NameHash("Interact_CannonA_OverheatR"), 0xC44A5D45u}},  // mode 3
-    {{0xEEF8C057u, 0xD997B732u}, {ape::NameHash("Interact_CannonA_EndL"), 0x595F2F5Au}, {ape::NameHash("Interact_CannonA_EndR"), ape::NameHash("Interact_EndR")}},  // mode 4
+    {{0xF020F7B8u, ape::NameHash("Interact_Idle")}, {ape::NameHash("Interact_CannonA_IdleL"), ape::NameHash("Interact_IdleL")}, {ape::NameHash("Interact_CannonA_IdleR"), ape::NameHash("Interact_IdleR")}},  // mode 1
+    {{0xF01FAE1Au, ape::NameHash("Interact_Fire")}, {0x13D61572u, ape::NameHash("Interact_FireL")}, {0x13D61578u, ape::NameHash("Interact_FireR")}},  // mode 2
+    {{0x9F4C9EA8u, ape::NameHash("Interact_Overheat")}, {ape::NameHash("Interact_CannonA_OverheatL"), ape::NameHash("Interact_OverheatL")}, {ape::NameHash("Interact_CannonA_OverheatR"), 0xC44A5D45u}},  // mode 3
+    {{0xEEF8C057u, ape::NameHash("Interact_End")}, {ape::NameHash("Interact_CannonA_EndL"), 0x595F2F5Au}, {ape::NameHash("Interact_CannonA_EndR"), ape::NameHash("Interact_EndR")}},  // mode 4
 };
 
 void PlayTurretClip(Entity* entity, uint32_t clip)

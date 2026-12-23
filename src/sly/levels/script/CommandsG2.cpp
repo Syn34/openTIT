@@ -47,7 +47,7 @@ const EntityFlagName kEntityFlagNames[kEntityFlagNameCount] = {
     {AnimHash("SuperGrind"), 0x00000400u},   {AnimHash("SuperSpring"), 0x00000800u},
     {AnimHash("SuperTrack"), 0x00001000u},   {ape::NameHash("NoGravity"), 0x00004000u},
     {AnimHash("Carry"), 0x00008000u},        {ape::NameHash("NoCarry"), 0x00010000u},
-    {AnimHash("Invulnerable"), 0x00020000u}, {0xDA743E78u, 0x00040000u},
+    {AnimHash("Invulnerable"), 0x00020000u}, {ape::NameHash("ScriptInvulnerable"), 0x00040000u},
     {ape::NameHash("Aiming"), 0x00080000u},              {AnimHash("Glide"), 0x00100000u},
     {AnimHash("Hover"), 0x00200000u},        {AnimHash("HealthMeter"), 0x00400000u},
     {0xCA4460B7u, 0x00800000u},              {AnimHash("PlayDead"), 0x01000000u},

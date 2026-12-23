@@ -2187,7 +2187,7 @@ bool HideoutMinigame::UpdateLevelView(float dt)
 {
     constexpr uint32_t kHud_PageHintA = ape::NameHash("ReplayMenuHeader");  // pinned over instance 0x18B57004
     constexpr uint32_t kHud_PageHintB = ape::NameHash("EpisodeMenuHeader");  // pinned over instance 0x21E834F7
-    constexpr uint32_t kClip_BoardZoomIn = ape::NameHash("Hideout_Open"), kClip_BoardZoomOut = 0xACC89967u;
+    constexpr uint32_t kClip_BoardZoomIn = ape::NameHash("Hideout_Open"), kClip_BoardZoomOut = ape::NameHash("Hideout_shut");
     constexpr uint32_t kClip_GangZoomIn = ape::NameHash("Hideout_TimeMachine_Open"), kClip_GangZoomOut = 0x32A80D4Cu;
     constexpr uint32_t kState_PageTurn = ape::NameHash("SwitchVanSelection");
     if (!g_mechanicHideoutVanEnable)

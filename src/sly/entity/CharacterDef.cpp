@@ -140,7 +140,7 @@ void ParseMovement(const XmlElement* elem, MoveSettingsBlock& m)
     Read(elem, AnimHash("ClimbPoleSpeedMax"), m.climbPoleSpeedMax);
     Read(elem, 0x73B8B51Bu, m.climbPoleAnimSpeed);
     Read(elem, AnimHash("ClimbZiplineOffset"), m.climbZiplineOffset);
-    Read(elem, 0x47A4333Cu, m.climbHookSwingOffset);
+    Read(elem, ape::NameHash("ClimbSwingOffset"), m.climbHookSwingOffset);
     Read(elem, AnimHash("ClimbSidleSpeedMax"), m.climbSidleSpeedMax);
     Read(elem, AnimHash("ClimbSidleSpeedHiMin"), m.climbSidleSpeedHiMin);
     Read(elem, AnimHash("ClimbSidleAnimSpeedLo"), m.climbSidleAnimSpeedLo);

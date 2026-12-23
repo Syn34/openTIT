@@ -1369,7 +1369,7 @@ void TweenActor::ShowReticleHud(bool show, bool force)
 {
     constexpr uint32_t kShown = 0x00080000u;               // tween flag 19
     constexpr uint32_t kScripted = 0x04000000u;            // tween flag 26
-    constexpr uint32_t kIntroScript = 0xEAD85853u;
+    constexpr uint32_t kIntroScript = ape::NameHash("FadeInReticle");
     constexpr uint32_t kOutroScript = ape::NameHash("FadeOutReticle");
     const bool shown = (tweenFlags & kShown) != 0;
     if (shown != show || force) {

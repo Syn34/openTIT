@@ -118,7 +118,7 @@ constexpr uint32_t kElem_UnPrime         = ape::NameHash("UnPrime");
 constexpr uint32_t kElem_FireballHoming  = ape::NameHash("FireballHoming");
 constexpr uint32_t kElem_Ignored         = ape::NameHash("Smash");
 constexpr uint32_t kElem_Thread          = ape::NameHash("Thread");
-constexpr uint32_t kElem_Collection      = 0x21E81828;
+constexpr uint32_t kElem_Collection      = ape::NameHash("ThreadCollection");
 
 // Action states.
 constexpr uint32_t kActionState[13] = {
@@ -195,8 +195,8 @@ constexpr uint32_t kScript_Laser = 0x96C0E3B0u;
 constexpr uint32_t kVar_Dragon = 0x0027469Eu;      // object: the dragon's world object
 constexpr uint32_t kVar_Layer = ape::NameHash("Layer");  // int: the part's animation layer
 constexpr uint32_t kVar_PartId = ape::NameHash("Part");  // int: the part id
-constexpr uint32_t kVar_NeckBone = 0x5F4494D2u;    // int: the neck bone name
-constexpr uint32_t kVar_HeadObject = 0x929EB5C3u;  // object: the head entity's world object
+constexpr uint32_t kVar_NeckBone = ape::NameHash("NeckPart");  // int: the neck bone name
+constexpr uint32_t kVar_HeadObject = ape::NameHash("HeadEntity");  // object: the head entity's world object
 constexpr uint32_t kVar_PartSpeed = ape::NameHash("AnimSpeed");  // float
 constexpr uint32_t kVar_HeadMaterial = 0xE6048E1Fu;
 constexpr uint32_t kHeadMaterial0 = 0xEB54E7AAu;   // + head index
@@ -558,7 +558,7 @@ enum DragonMessage : uint32_t {
     kDragonMsg_StopRumble = 0xC5EFE200u,
     kDragonMsg_FireballFirst = ape::NameHash("FireballA"),  // 0x952A45AC-AE: fireball kinds; argument: head layer
     kDragonMsg_FireballLast = ape::NameHash("FireballC"),
-    kDragonMsg_WindOn = 0x995FE93Au,
+    kDragonMsg_WindOn = ape::NameHash("WindStart"),
 };
 constexpr uint32_t kDragonEntityName = ape::NameHash("INST_Dragon01");
 constexpr uint32_t kHeadLayerBase = 0x5DF8CDD3u;         // animation layer of head 0 (DragonBodyPart::field_28)
@@ -866,9 +866,9 @@ constexpr uint32_t kPartState_DownMode1 = 0x1D69E19Bu;
 constexpr uint32_t kPartState_DownMode2 = 0x1D69E19Cu;
 constexpr uint32_t kRootState_HeadLost = 0x5AB22C79u;
 constexpr uint32_t kModelState_Released = 0x2D15D466u;
-constexpr uint32_t kModelState_B1BC9747 = 0xB1BC9747u;      // NOTE: name unknown; such a model is kept
-constexpr uint32_t kDragonState_Defeated = 0x8CB2B324u;     // script state of the dragon (slot 32)
-constexpr uint32_t kDragonState_Reset = 0x8CB23EC5u;
+constexpr uint32_t kModelState_B1BC9747 = ape::NameHash("DamageFinal");  // NOTE: name unknown; such a model is kept
+constexpr uint32_t kDragonState_Defeated = ape::NameHash("Phase2End");  // script state of the dragon (slot 32)
+constexpr uint32_t kDragonState_Reset = ape::NameHash("Phase1End");
 constexpr uint32_t kEvent_DragonDefeated = ape::NameHash("Dragon_Phase2End");
 constexpr uint32_t kEvent_DragonMode1Done = ape::NameHash("Dragon_Phase1End");
 constexpr uint32_t kResumeScript = 0x4CBF9462u;
@@ -1471,7 +1471,7 @@ void DragonFlameAction::Start()
     constexpr uint32_t kStateWindUp = 0x09544C16u;
     constexpr uint32_t kStateFlame = 0x94EEF450u;
     constexpr uint32_t kStateEndBurnt = 0x9F104FB6u;
-    constexpr uint32_t kStateEnd = 0x5762718Fu;
+    constexpr uint32_t kStateEnd = ape::NameHash("Flame_End");
 
     DragonAction::Start();
     field_24 = field_1C;
@@ -1541,7 +1541,7 @@ void DragonFlameAction::Update(float dt)
     constexpr uint32_t kStateRecover = 0x42FCDB09u;
     constexpr uint32_t kStateFlameEnd = 0xE0E8884Cu;
     constexpr uint32_t kStateFlameLoop = 0x1FAFDA65u;
-    constexpr uint32_t kStateEnd = 0x5762718Fu;
+    constexpr uint32_t kStateEnd = ape::NameHash("Flame_End");
     constexpr uint32_t kHelpLine = 0xCC1574B5u;
     constexpr uint32_t kGroupA = ape::NameHash("HeadA");
     constexpr uint32_t kGroupB = ape::NameHash("HeadC");
@@ -2233,7 +2233,7 @@ void DragonThread::Parse(ape::xml::XmlElement* xml)
         case kElem_UnPrime:    command = new Cmd(this, "UnPrime", Cmd::kAction_UnPrime); break;
         case kElem_Flame: {
             auto* flame = new Cmd(this, "Flame", Cmd::kAction_Flame);
-            child->GetFloat(0x771571A7u, &flame->flameA, 0.0f);
+            child->GetFloat(ape::NameHash("FlameDuration"), &flame->flameA, 0.0f);
             child->GetFloat(0x5AC9E44Eu, &flame->flameB, 0.0f);
             command = flame;
             break;

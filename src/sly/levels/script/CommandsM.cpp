@@ -37,9 +37,9 @@ constexpr uint32_t kAttrBinocucomMode = 0x19AD5C28u;  // NOTE: name unknown
 constexpr int kScoreEventTypeCount = 33;
 constexpr uint32_t kScoreEventTypes[kScoreEventTypeCount] = {
     0x00000000u, ape::NameHash("Destroy"), ape::NameHash("Collect"), ape::NameHash("Alert"), 0xA0D76C20u, 0x57C506B6u, ape::NameHash("Timer"),
-    ape::NameHash("BinocucomPhoto"), ape::NameHash("BinocucomRecord"), 0x1EE967E4u, 0xBE52171Eu, ape::NameHash("SwitchOn"), ape::NameHash("SwitchOff"), ape::NameHash("gameMechanicComplete"),
+    ape::NameHash("BinocucomPhoto"), ape::NameHash("BinocucomRecord"), ape::NameHash("BinocucomShow"), ape::NameHash("BinocucomTimer"), ape::NameHash("SwitchOn"), ape::NameHash("SwitchOff"), ape::NameHash("gameMechanicComplete"),
     0xAC70D594u, ape::NameHash("rollerFinished"), 0x69988172u, 0xFE2D0293u, 0x65631C62u, ape::NameHash("hitByPushBlock"), 0xDFEA6076u,
-    ape::NameHash("pushBlockLocked"), 0xB1BC9747u, ape::NameHash("proxyPointReached"), ape::NameHash("damageMoverComplete"), ape::NameHash("damageChainMoverComplete"), ape::NameHash("AttachSpline"), ape::NameHash("entitySleep"),
+    ape::NameHash("pushBlockLocked"), ape::NameHash("DamageFinal"), ape::NameHash("proxyPointReached"), ape::NameHash("damageMoverComplete"), ape::NameHash("damageChainMoverComplete"), ape::NameHash("AttachSpline"), ape::NameHash("entitySleep"),
     ape::NameHash("Custom"), ape::NameHash("BombPocket"), 0xFB0005EAu, 0x5E503067u, ape::NameHash("knockedOffBall"),
 };
 } // namespace

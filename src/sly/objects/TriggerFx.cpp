@@ -211,7 +211,7 @@ constexpr uint32_t kScriptStateFirstEnter = 0xD126CD47;
 constexpr uint32_t kScriptStateEnter = ape::NameHash("OnEnter");
 constexpr uint32_t kScriptStateFirstExit = 0x0F0164AF;
 constexpr uint32_t kScriptStateExit = ape::NameHash("OnExit");
-constexpr uint32_t kScriptStateRepeatEmpty = 0x17728358;
+constexpr uint32_t kScriptStateRepeatEmpty = ape::NameHash("OnExitRepeat");
 constexpr uint32_t kScriptStateRepeatOccupied = ape::NameHash("onEnterRepeat");
 // Entity flag bit 18: the entity can be decloaked by FX triggers. NOTE: name from use.
 constexpr uint32_t kEntFlag_Decloakable = 0x40000;
