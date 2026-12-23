@@ -354,7 +354,8 @@ bool FindConvexImpact(ConvexAdvance& pair, const ImpactSettings& settings, float
 {
     if (!pair.MoveTo(0.0f))
         return false;
-    if (pair.Point().distance <= settings.minSeparation) {
+    // (Within the accuracy counts as well: a shape that slides along another one keeps that gap.)
+    if (pair.Point().distance <= settings.minSeparation + settings.accuracy) {
         if (pair.Approach() * end <= settings.minExtraDepth)
             return false;
         out = { 0.0f, pair.Point() };

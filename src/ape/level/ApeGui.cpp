@@ -48,6 +48,7 @@ void* s_padFilterData = nullptr;                    // 0x00F66870
 GuiFilter s_filter = nullptr;                       // 0x00F66874
 void* s_filterData = nullptr;                       // 0x00F66878
 void* s_slots[kGuiSlotCount] = {};                  // 0x010C2AD8
+bool s_slotGiven[kGuiSlotCount] = {};               // PC: the game gave the focus since the last update
 
 agl::AglRenderTarget* s_guiTarget = nullptr;        // 0x00F6684C
 agl::AglRenderTarget* s_gui3dTarget = nullptr;      // 0x00F66850
@@ -814,8 +815,10 @@ void SetGuiFilter(GuiFilter filter, void* userData)
 // @func 0x004D5714 SetGuiSlot
 void SetGuiSlot(int index, void* value)
 {
-    if (index >= 0 && index < kGuiSlotCount)
+    if (index >= 0 && index < kGuiSlotCount) {
         s_slots[index] = value;
+        s_slotGiven[index] = value != nullptr;
+    }
 }
 
 // @func 0x004D5728 GetGuiSlot
@@ -1061,9 +1064,11 @@ void UpdateGui(float dt)
         }
         if (!focus && (input.flags & kGuiPadInput_Cursor) != 0) {
             // PC: a page can still slide into its place after its first entry got the focus and
-            // the cursor. While nobody moves the cursor, the entry keeps the focus.
+            // the cursor (the GUI takes no input until it has). While nobody moves the cursor,
+            // the entry keeps the focus.
             static float s_lastCursor[kGuiSlotCount][2];
-            const bool rests = input.cursor[0] == s_lastCursor[pad][0] && input.cursor[1] == s_lastCursor[pad][1];
+            const bool rests = s_slotGiven[pad] || (input.cursor[0] == s_lastCursor[pad][0] && input.cursor[1] == s_lastCursor[pad][1]);
+            s_slotGiven[pad] = false;
             s_lastCursor[pad][0] = input.cursor[0];
             s_lastCursor[pad][1] = input.cursor[1];
             auto* held = static_cast<ApeGuiObject*>(s_slots[pad]);

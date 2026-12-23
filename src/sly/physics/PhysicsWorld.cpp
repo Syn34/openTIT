@@ -29,7 +29,6 @@
 #include "middleware/havok/hkJobQueue.h"
 
 #include <algorithm>
-#include <cfloat>
 #include <cmath>
 #include <cstring>
 
@@ -1977,11 +1976,12 @@ ShapeSweep Standing(const ape::Matrix34& frame)
     return sweep;
 }
 
-// A cast stops at the first touch; what it touches from the start counts wherever it goes.
+// A cast stops at the first touch. What it touches from the start only counts when it goes
+// further into it (hkpWorld::linearCast): a body on the ground can move along it or leave it.
 ImpactSettings CastSettings()
 {
     ImpactSettings settings;
-    settings.minExtraDepth = -FLT_MAX;
+    settings.minExtraDepth = 1e-4f;
     return settings;
 }
 

@@ -162,7 +162,7 @@ void ResetRenderState()
     cmd.SetBlendEnable(false);
     cmd.SetRenderEnable(false, 0); // unconditional rendering
 
-    g_state.vertexLayoutDirty = true;
+    g_state.inlineLayout = nullptr;
     g_state.streamCount = 0;
     g_state.vertexStride = 0;
     g_state.fragmentProgram = nullptr;
@@ -416,6 +416,7 @@ void BindVertexArrays(const AglVertexDecl* decl, gpu::GpuPtr base)
         return;
     gpu::CommandList& cmd = Cmd();
     state.boundVertexBuffer = base.data;
+    state.inlineLayout = nullptr;
     // Only the attributes both the layout and the bound program use.
     const uint16_t programInputs = state.vertexProgram ? state.vertexProgram->attributeInputMask : 0xFFFF;
     const uint16_t used = uint16_t(programInputs & decl->attributeMask);
@@ -467,16 +468,15 @@ constexpr uint16_t kScreenQuadAttributes = (1u << 0) | (1u << 8);
 // @func 0x0053539C AglRenderState::CommitDrawState
 // Draws the full screen quad of a 2D pass with the program and textures set
 // up by the caller: the fragment program is committed, the vertex input is
-// switched to the quad's inline layout when a mesh draw (or a state reset)
-// changed it, and the quad is drawn.
+// switched to the quad's inline layout when anything else changed it, and the quad is drawn.
 void CommitDrawState()
 {
     gpu::CommandList& cmd = Cmd();
     CommitFragmentProgram();
 
-    if (g_state.boundVertexBuffer || g_state.vertexLayoutDirty) {
+    if (g_state.inlineLayout != kScreenQuadStreams) {
         g_state.boundVertexBuffer = nullptr;
-        g_state.vertexLayoutDirty = false;
+        g_state.inlineLayout = kScreenQuadStreams;
         for (const AglVertexStream* stream = kScreenQuadStreams; stream->size != 0; ++stream) {
             const uint32_t attribute = stream->attribute + stream->attributeOffset;
             if (stream->skip || !(kScreenQuadAttributes & (1u << attribute)))
@@ -504,9 +504,9 @@ void DrawInlineVertices(gpu::PrimitiveType primitive, uint32_t vertexCount, cons
     gpu::CommandList& cmd = Cmd();
     CommitFragmentProgram();
 
-    if (g_state.boundVertexBuffer || g_state.vertexLayoutDirty) {
+    if (g_state.inlineLayout != &decl) {
         g_state.boundVertexBuffer = nullptr;
-        g_state.vertexLayoutDirty = false;
+        g_state.inlineLayout = &decl;
         const uint16_t attributes = decl.attributeMask;
         for (const AglVertexStream* stream = decl.streams; stream->size != 0; ++stream) {
             const uint32_t attribute = stream->attribute + stream->attributeOffset;
@@ -569,6 +569,7 @@ void InvalidateRenderState()
     AglRenderState& st = g_state;
     st.field_10A4 = 0;
     st.boundVertexBuffer = nullptr;
+    st.inlineLayout = nullptr;
     st.boundVertexDecl = nullptr;
     st.vertexProgram = nullptr;
     st.vertexProgramBlock = nullptr;

@@ -148,7 +148,7 @@ void ProcAnimComponent::Simulate(float dt)
 {
     constexpr float kAnchorDistance = 0.1f;
     constexpr float kMinStep = 1e-05f;
-    if (!enabled || !(owner->flags & entity::kEnt_4000))
+    if (!enabled || !(owner->flags & entity::kEnt_Alive))
         return;
     ape::world::ApeObj* object = owner->object;
     if (!object || !(dt > 0.0f) || boneCount == 0)

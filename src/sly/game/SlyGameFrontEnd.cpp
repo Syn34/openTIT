@@ -576,12 +576,13 @@ void UpdateFrontEndPrompt(SlyGame& game, float dt)
     game.UpdateWorld(dt);
     if (auto* prompt = static_cast<hud::HudArElement*>(hud::FindType20000(kPromptElement))) {
         hud::HudHideoutMenu* menu = FrontEndMenu();
-        if (!HudShownFlag(prompt) && menu && HudGone(menu)) {
+        const bool answered = game.StateData(1)[0] != 0;
+        if (!answered && !HudShownFlag(prompt) && menu && HudGone(menu)) {
             SetHudShownFlag(prompt, true);
             static const uint8_t kNoTint[4] = {0, 0, 0, 0};
             prompt->ShowTimed(-1.0f, nullptr, false, nullptr, kNoTint);
         }
-        if (HudShowing(prompt)) {
+        if (!answered && HudShowing(prompt)) {
             const AppPlayer& pad = game.players[0].Pad();
             const uint32_t pressed = pad.inputFlags & pad.inputMask;
             if (pressed & kPad_Cross) {
@@ -591,6 +592,10 @@ void UpdateFrontEndPrompt(SlyGame& game, float dt)
                 prompt->SetScriptState(kPromptState_No);
                 prompt->AnswerNo();
             }
+            // PC: the prompt leaves as the one in the game does; else its text stays in the
+            // picture the loading screen is made of.
+            if (game.StateData(1)[0] != 0)
+                prompt->PlayIntro(false, false);
         }
     }
     if (game.StateData(1)[0] != 0)

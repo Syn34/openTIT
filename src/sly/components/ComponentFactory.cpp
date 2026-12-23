@@ -67,8 +67,16 @@ EntityComponent* CreateComponent(ComponentDesc* desc)
     if (!desc)
         return nullptr;
     switch (desc->type) {
-    case kCompDesc_Physics:
-        return new PhysicsComponent(static_cast<PhysicsComponentDesc*>(desc));
+    case kCompDesc_Physics: {
+        // The body starts where its owner stands; players and other characters are on
+        // collision layers of their own.
+        auto* physics = static_cast<PhysicsComponentDesc*>(desc);
+        if (const entity::Entity* owner = physics->owner) {
+            physics->transform = owner->transform;
+            physics->field60 = (owner->classBits & 1) ? 0 : 1;
+        }
+        return new PhysicsComponent(physics);
+    }
     case kCompDesc_Targeting:
         return new TargetingComponent(static_cast<TargetingComponentDesc*>(desc));
     case kCompDesc_Combat:

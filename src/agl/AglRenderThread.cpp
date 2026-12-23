@@ -734,6 +734,7 @@ void EndRenderFrame()
         cmd.DisableVertexAttribute(attribute);
     AglRenderState& state = GetRenderState();
     state.boundVertexBuffer = nullptr;
+    state.inlineLayout = nullptr;
     state.meshAttributes = 0;
     state.field_10A4 = 0;
 

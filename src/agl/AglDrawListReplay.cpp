@@ -61,6 +61,7 @@ void ResetVertexArrays()
         cmd.DisableVertexAttribute(uint8_t(attribute));
     AglRenderState& st = GetRenderState();
     st.boundVertexBuffer = nullptr;
+    st.inlineLayout = nullptr;
     st.meshAttributes = 0;
 }
 

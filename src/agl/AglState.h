@@ -50,7 +50,9 @@ struct AglRenderState {
     uint16_t vertexStride = 0;
     uint16_t attributeMask = 0;                      // attributes the layout provides
     uint16_t enabledAttributes = 0xFFFF;             // attributes enabled on the GPU
-    bool vertexLayoutDirty = false;
+    // PC: the layout of inline vertices the attributes are set to; null once anything else
+    // (a mesh, a reset) has set them.
+    const void* inlineLayout = nullptr;
     gpu::GpuPtr vertexBuffer;
 
     // Programs.

@@ -74,7 +74,7 @@ void PresentFrame(const ape::MovieFrameQuad& quad) {
         { { x0, y1, 0.0f }, { 255, 255, 255, 255 }, { 0.0f, 1.0f } },
         { { x1, y1, 0.0f }, { 255, 255, 255, 255 }, { 1.0f, 1.0f } },
     };
-    agl::GetRenderState().vertexLayoutDirty = true;
+    agl::GetRenderState().inlineLayout = nullptr;
     agl::DrawInlineVertices(agl::gpu::PrimitiveType::TriangleStrip, 4, vertices, *agl::GetDebugVertexDecl(false));
 }
 

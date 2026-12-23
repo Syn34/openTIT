@@ -343,6 +343,10 @@ Entity::~Entity()
         WorldObjectSetUserData(object, kUserTag_ReleasedEntity, renderId);
         object->Release();
     }
+    // A character released once more than it was held queues a world callback that nobody
+    // takes back (the console leaves it to read freed memory), so the lists forget it here.
+    GameWorldForgetEntity(this);
+    UnregisterEntity(kList_B, this);
     delete children;
     delete watchers;
     delete components;
