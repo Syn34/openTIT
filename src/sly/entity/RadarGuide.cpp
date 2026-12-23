@@ -173,6 +173,7 @@ ScriptedObjectB193C8::ScriptedObjectB193C8(const objects::InstanceDescB193A8& de
             ape::ApeAnimScriptVar* var = script->FindVar(kVar_Transform);
             if (var && var->GetType() == ape::AnimScriptVarType::Matrix)
                 static_cast<ape::ApeAnimScriptMatrixVar*>(var)->SetMatrix(desc.transform);
+            script->SetRemoveWhenFinished(false);   // it stays as long as the guide does
         }
     }
 
