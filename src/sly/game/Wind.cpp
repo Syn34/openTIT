@@ -38,18 +38,16 @@ namespace sly {
 namespace {
 
 
-// Cached wind globals cleared by ResetWindGlobals (0x00F65F74..0x00F65F80,
-// 0x010C2488). The two resources are looked up lazily by name hash
+// Cached definitions, dropped by ResetWindGlobals whenever a level goes
+// (0x00F65F74..0x00F65F80). The two resources are looked up lazily by name hash
 // (0x42361175 and 0x02D45643).
 void* g_windResourceA = nullptr;
 void* g_windResourceB = nullptr;
 // 0x00F65F74 the coin definition (0xF214F06E), cached by PlayerHasSlyWrench
 // and ThrowCollectibles.
 void* g_windResourceC = nullptr;
-uint32_t g_windGlobal74 = 0;
 // 0x00F65F80 seconds until a thrown health pickup may appear again.
 float g_healthSpawnCooldown = 0.0f;
-uint32_t g_windGlobal2488 = 0;
 
 void WarnInvalidState(WindState state)
 {
@@ -1153,10 +1151,12 @@ bool PlayerHasSlyWrench(const entity::Entity* entity)
 }
 
 // @func 0x004AE458 ResetWindGlobals
+// Collectibles still waiting to appear and the cached definitions belong to
+// the level that goes.
 void ResetWindGlobals()
 {
-    g_windGlobal74 = 0;
-    g_windGlobal2488 = 0;
+    g_collectibleSpawnRequests.Clear();
+    g_windResourceC = nullptr;
     g_windResourceA = nullptr;
     g_windResourceB = nullptr;
     g_healthSpawnCooldown = 0.0f;
