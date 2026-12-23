@@ -325,6 +325,25 @@ public:
         }
         return true;   // all but there
     }
+    // Whether they really get as close as `separation` before `end`. The present normal alone doesn't tell: a
+    // foot that rolls on to the next triangle of a flat floor comes nearer to that one's edge, but never below
+    // the floor. Along a straight way the distance is a convex function, so its tangents never overshoot.
+    bool GetsBelow(float separation, float end)
+    {
+        constexpr int kMaxSteps = 32;
+        constexpr float kFine = 1e-5f;
+        for (int step = 0; step < kMaxSteps; ++step) {
+            const float gap = m_point.distance - separation;
+            if (gap <= kFine)
+                return true;
+            const float closing = Approach() + m_turn;
+            if (closing * (end - m_fraction) < gap)
+                return false;
+            if (!MoveTo(m_fraction + gap / closing))
+                return false;
+        }
+        return true;
+    }
     // How far they would get towards each other over the whole time, going by the present normal.
     float Approach() const
     {
@@ -356,9 +375,12 @@ bool FindConvexImpact(ConvexAdvance& pair, const ImpactSettings& settings, float
         return false;
     // (Within the accuracy counts as well: a shape that slides along another one keeps that gap.)
     if (pair.Point().distance <= settings.minSeparation + settings.accuracy) {
-        if (pair.Approach() * end <= settings.minExtraDepth)
+        const ClosestPoint start = pair.Point();
+        const float deepest = std::min({ pair.Point().distance, settings.minSeparation, settings.startDepth })
+                            - settings.minExtraDepth;
+        if (pair.Approach() * end <= settings.minExtraDepth || !pair.GetsBelow(deepest, end))
             return false;
-        out = { 0.0f, pair.Point() };
+        out = { 0.0f, start };
         return true;
     }
     if (!pair.AdvanceTo(settings.separation, end))

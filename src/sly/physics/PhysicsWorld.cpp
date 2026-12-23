@@ -1998,18 +1998,38 @@ float World::LinearCast(const Body& body, const ape::Matrix34& from, const ape::
     const std::vector<WorldObject*> nearby = m_broadPhase->NearBox(BoxAround(shape.WorldBounds(from), shape.WorldBounds(target)));
     // The first body in the way sets how far it gets.
     const ShapeSweep sweep = StraightSweep(from, to);
-    float free = 1.0f;
-    for (WorldObject* object : nearby) {
+    const auto blocks = [&](WorldObject* object) -> const Body* {
         Body* const other = object->AsBody();
-        if (!other || other == &body || other->GetShape().kind == ShapeKind::None || !PairAccepts(body, *other))
-            continue;
-        if (other->IsDynamic() && other->Mass() < minMass)
-            continue;
-        ShapeImpact impact;
-        if (FindImpact(shape, sweep, other->GetShape(), Standing(other->Transform()), CastSettings(), impact))
-            free = std::min(free, impact.fraction);
+        if (!other || other == &body || other->GetShape().kind == ShapeKind::None || !PairAccepts(body, *other)
+            || (other->IsDynamic() && other->Mass() < minMass))
+            return nullptr;
+        return other;
+    };
+    const auto freeWay = [&](const ImpactSettings& settings) {
+        float free = 1.0f;
+        for (WorldObject* object : nearby) {
+            ShapeImpact impact;
+            const Body* const other = blocks(object);
+            if (other && FindImpact(shape, sweep, other->GetShape(), Standing(other->Transform()), settings, impact))
+                free = std::min(free, impact.fraction);
+        }
+        return free;
+    };
+    ImpactSettings settings = CastSettings();
+    const float free = freeWay(settings);
+    if (free > 0.0f)
+        return free;
+
+    // Held from the start. A body that rests a little inside the floor meets the edges of the floor's next
+    // triangles, and of the next floor, as if they stood in its way: they don't if it gets no deeper there.
+    constexpr float kDeepestRest = 0.02f;
+    for (WorldObject* object : nearby) {
+        ClosestPoint point;
+        const Body* const other = blocks(object);
+        if (other && FindClosestPoint(shape, from, other->GetShape(), other->Transform(), 0.0f, point))
+            settings.startDepth = std::min(settings.startDepth, std::max(point.distance, -kDeepestRest));
     }
-    return free;
+    return settings.startDepth < 0.0f ? freeWay(settings) : free;
 }
 
 static bool CastShapeAgainstBody(const Shape& shape, const ape::Matrix34& from, const ape::Vec3& to, Body& body,

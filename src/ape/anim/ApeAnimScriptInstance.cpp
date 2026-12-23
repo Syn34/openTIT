@@ -301,10 +301,11 @@ void ApeAnimScriptInstance::UpdateAll(float dt)
         ApeAnimScriptInstance* instance = instances[i];
         if (instance->m_active && !instance->m_finished)
             instance->Update(dt);
-        // NOTE: finished instances are only dropped from the list; their
-        // owner deletes them.
         if (instance->m_removeWhenFinished && instance->IsFinished(false)) {
+            // Nobody else has it any more; what it spawned goes with it.
             instances[i] = instances.back();
+            instances.back() = instance;
+            delete instance;
             instances.pop_back();
             --i;
         }
