@@ -288,26 +288,6 @@ void MinigameB20630::CreateLayerViews()
     layerViewsCreated = true;
 }
 
-// @func 0x003DCEB8 MinigameB20630::~MinigameB20630
-// @func 0x003DD170 MinigameB20630::~MinigameB20630 (deleting)
-// @func 0x003DD204 MinigameB20630::~MinigameB20630 (thunk, +0x38)
-// @func 0x003DD1B8 MinigameB20630::~MinigameB20630 (deleting thunk, +0x38)
-// The layer views and their texture go; the crowd lists and the base parts
-// clean up after themselves (NOTE: the console also empties its unread
-// free list at +0x94).
-MinigameB20630::~MinigameB20630()
-{
-    delete topLayerTexture;
-    topLayerTexture = nullptr;
-    delete topLayer;
-    topLayer = nullptr;
-    delete bottomLayer;
-    bottomLayer = nullptr;
-    delete compLayer;
-    compLayer = nullptr;
-    layerViewsCreated = false;
-}
-
 // -- layer view hand-over between the threads ----------------------------------
 
 namespace {
@@ -323,7 +303,37 @@ struct SystemCrackerFrameViews {
 SystemCrackerFrameViews g_frameViews[2];
 SystemCrackerFrameViews* g_writeViews = &g_frameViews[0];   // 0x01089D30 filled by the main thread
 SystemCrackerFrameViews* g_readViews = nullptr;             // 0x01089D34 drawn by the render thread
+
+void ForgetFrameViews()
+{
+    for (SystemCrackerFrameViews& record : g_frameViews)
+        record = {};
+    g_readViews = nullptr;
+}
 } // namespace
+
+// @func 0x003DCEB8 MinigameB20630::~MinigameB20630
+// @func 0x003DD170 MinigameB20630::~MinigameB20630 (deleting)
+// @func 0x003DD204 MinigameB20630::~MinigameB20630 (thunk, +0x38)
+// @func 0x003DD1B8 MinigameB20630::~MinigameB20630 (deleting thunk, +0x38)
+// The layer views and their texture go; the crowd lists and the base parts
+// clean up after themselves (NOTE: the console also empties its unread
+// free list at +0x94).
+MinigameB20630::~MinigameB20630()
+{
+    // Shared, counted objects of the renderer's pools: released, never deleted.
+    if (topLayerTexture)
+        topLayerTexture->Release();
+    topLayerTexture = nullptr;
+    for (agl::AglRenderTarget** layer : {&topLayer, &bottomLayer, &compLayer}) {
+        if (*layer)
+            (*layer)->Release();
+        *layer = nullptr;
+    }
+    // The next hacking level starts with empty frame records.
+    ForgetFrameViews();
+    layerViewsCreated = false;
+}
 
 // @func 0x003DDA50 SystemCrackerEndFrame
 // The frame's layer views go to the render thread; the other record is

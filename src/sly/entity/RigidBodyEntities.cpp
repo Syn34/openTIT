@@ -2715,9 +2715,7 @@ PushBlock::PushBlock(const objects::InstanceDescB16088& desc) : ScriptedEntity(d
     // The attached pieces are named by the definition. NOTE: a missing one
     // only produces a debug message on the console.
     for (int i = 0; i < 4; ++i)
-        pieces[i] = blockDef->field_D4[i]
-                        ? reinterpret_cast<Piece*>(FindInHierarchy(object, blockDef->field_D4[i]))
-                        : nullptr;
+        pieces[i] = blockDef->field_D4[i] ? FindInHierarchy(object, blockDef->field_D4[i]) : nullptr;
 
     hasNavObstacle = false;
     AddNavObstacle();
@@ -2783,11 +2781,10 @@ void PushBlock::UpdateNeighbours()
         }
     }
 
-    // NOTE: the pieces' slot 10 (modelled as OnOwnerBroken) takes whether
-    // the side is free, then 1.
+    // Only the parts of the free sides are shown.
     for (int i = 0; i < 4; ++i)
         if (pieces[i])
-            pieces[i]->OnOwnerBroken(sides[i].free ? 1 : 0, 1);
+            pieces[i]->SetVisible(sides[i].free, true);
 }
 
 // @func 0x001B4848 PushBlock::AddNavObstacle
@@ -2955,9 +2952,9 @@ void PushBlock::Break(bool feedback)
 
     if (animScript)
         animScript->SetStateAndUpdate(kAnimState_Break);
-    for (Piece* piece : pieces)
+    for (ape::world::ApeObj* piece : pieces)
         if (piece)
-            piece->OnOwnerBroken(0, 1);
+            piece->SetVisible(false, true);
 }
 
 // @func 0x001B6638 PushBlock::Update
@@ -3019,9 +3016,9 @@ bool PushBlock::Update(float dt)
             hasNavObstacle = false;
             SetState(1, 1);
         } else if (phase == 1) {
-            for (Piece* piece : pieces)
+            for (ape::world::ApeObj* piece : pieces)
                 if (piece)
-                    piece->OnOwnerBroken(0, 1);
+                    piece->SetVisible(false, true);
             SetState(1, 2);
         }
         DriveBody(dt, pushSpeed, kPushAccel, push->direction);
@@ -3078,9 +3075,9 @@ bool PushBlock::PostUpdate(float dt)
                 word = (word & 0x3FFFFFFFu) | (request & (kSettle_Break | kSettle_Feedback));
                 std::memcpy(data, &word, sizeof(word));
             }
-            for (Piece* piece : pieces)
+            for (ape::world::ApeObj* piece : pieces)
                 if (piece)
-                    piece->OnOwnerBroken(0, 1);
+                    piece->SetVisible(false, true);
         } else {
             // Onto the ground, at rest.
             ape::Matrix34 placed = transform;

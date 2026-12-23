@@ -871,8 +871,8 @@ public:
     // from each probe point, turned to face the side, a ray of
     // Entity.PushBlock.RaycastForwardDist beyond the half size goes out
     // until one hits. Push blocks found are told about this one (it goes into
-    // their records unless they are in ours). Each piece then learns whether
-    // its side is free: pieces[0..3] for -x, +x, -z, +z (0x001B6C98).
+    // their records unless they are in ours). Each piece is then shown
+    // when its side is free: pieces[0..3] for -x, +x, -z, +z (0x001B6C98).
     void UpdateNeighbours();
     // 0x184 compact array of (name hash, entity) records; Update adds the
     // block itself when a push starts.
@@ -880,10 +880,9 @@ public:
     // 0x19C points (block space) the forward rays of a push start from.
     // Filled by the constructor.
     ape::ApeTArray<ape::Vec3> probePoints;
-    // NOTE: class unknown; Break calls their virtual slot 10 with (0, 1),
-    // modelled as OnOwnerBroken.
-    struct Piece { virtual ~Piece() = default; virtual void OnOwnerBroken(int a, int b) = 0; };
-    Piece* pieces[4] = {};              // 0x1B0
+    // Parts of the block's own model (not referenced), one per side: shown
+    // while that side is free, hidden while it moves and when it breaks.
+    ape::world::ApeObj* pieces[4] = {}; // 0x1B0
     // Layer 0 state data while pushed (state 2): the push direction in the
     // world and the same direction as a local axis (+-x or +-z).
     struct PushStateData {
