@@ -23,6 +23,8 @@ constexpr int kMaxSlides = 4;
 constexpr int kMaxDepenetrationPasses = 4;
 constexpr int kPushIterations = 8;
 // Bodies lighter than this share of the character's mass give way to it.
+// NOTE: a rule of the port. The console's characters are rigid bodies that Havok's solver moves, so
+// they push light things away by their weight; the share is a guess.
 constexpr float kPushedMassShare = 0.1f;
 // How fast a body gets out of what it is stuck in (m/s). NOTE: stands in for the solver's
 // own recovery, which is as gradual on the console.

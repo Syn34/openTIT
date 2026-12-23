@@ -18,6 +18,7 @@
 #include "platform/Platform.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <new>
 #include <vector>
@@ -139,6 +140,14 @@ void GenerateOutlineGeometry(AglOutlineJob& job)
         int16_t* out = job.geometry->Reserve(uint32_t(lines.size()), output.firstVertex);
         if (!out)
             continue;
+        // PC: a pose can carry the vertices further from the instance than twice
+        // the resting range (Bentley in the opening scene, whose root stays
+        // behind); the range then grows with them instead of cutting them off.
+        for (uint16_t index : lines) {
+            const EdgePoint& p = points[index];
+            const float reach = std::max({ std::fabs(p.x), std::fabs(p.y), std::fabs(p.z) });
+            output.vertScale = std::max(output.vertScale, reach * 0.5f);
+        }
         const float quantise = 32767.0f / (2.0f * output.vertScale);
         for (uint16_t index : lines) {
             const EdgePoint& p = points[index];
