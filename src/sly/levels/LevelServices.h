@@ -6,6 +6,7 @@
 // system.
 #pragma once
 
+#include "ape/core/ApeString.h"
 #include "ape/math/ApeMath.h"
 #include "ape/xml/ApeXml.h"
 #include "agl/AglStencilShadow.h"
@@ -301,7 +302,7 @@ bool EntityIsInputMover(const WorldObject* entity);
 void InputMoverSetPoints(WorldObject* mover, float points, bool flag);
 void InputMoverReset(WorldObject* mover);
 // The decibel meter entity of the MS level and its update (0x0005BB08).
-constexpr uint32_t kDecibelMeterEntity = 0xCD4F65FCu;  // NOTE: name unknown
+constexpr uint32_t kDecibelMeterEntity = ape::NameHash("MsDecibel");
 bool EntityHasListener(const WorldObject* entity);   // listener +0xF4
 void DecibelMeterTrigger(WorldObject* meter);
 // Health of a killable entity (+0x158) and damage (virtual slot 88, no

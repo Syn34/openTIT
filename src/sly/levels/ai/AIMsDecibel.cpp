@@ -49,8 +49,8 @@ namespace levels {
 namespace ai {
 
 namespace {
-constexpr uint32_t kCmd_Phase3 = 0x0464F605u;   // NOTE: command names unknown
-constexpr uint32_t kCmd_Phase8 = 0x8839CACDu;
+constexpr uint32_t kCmd_Phase3 = ape::NameHash("Music");  // NOTE: command names unknown
+constexpr uint32_t kCmd_Phase8 = ape::NameHash("music2");
 constexpr int kPhase_Ground = 9;               // NOTE: the phase in which gravity applies
 } // namespace
 
@@ -106,11 +106,11 @@ void MsDecibelAI::SetSplineStretch(uint32_t from, uint32_t to)
 }
 
 namespace {
-constexpr uint32_t kBone_LaneRoot = 0x047052BEu;        // NOTE: bone name unknown
+constexpr uint32_t kBone_LaneRoot = ape::NameHash("Nose1");  // NOTE: bone name unknown
 constexpr int kLaneBones = 37;
 constexpr float kLaneOffsets[5] = {-2.0f, -4.0f, 0.0f, 4.0f, 8.0f};
-constexpr uint32_t kScriptState_Rig1 = 0x8839CACCu;     // NOTE: names unknown
-constexpr uint32_t kScriptState_Rig2 = 0x8839CACDu;
+constexpr uint32_t kScriptState_Rig1 = ape::NameHash("music1");
+constexpr uint32_t kScriptState_Rig2 = ape::NameHash("music2");
 } // namespace
 
 // @func 0x000533A0 MsDecibelAI::BuildLaneSplines
@@ -279,8 +279,8 @@ int MsDecibelAI::NextPatternState()
 // @func 0x00057848 MsDecibelAI::ChooseState
 void MsDecibelAI::ChooseState()
 {
-    constexpr uint32_t kClip_Intro = 0x0464F605u;   // NOTE: clip names unknown
-    constexpr uint32_t kClip_Open = 0x03DD24DCu;
+    constexpr uint32_t kClip_Intro = ape::NameHash("Music");  // NOTE: clip names unknown
+    constexpr uint32_t kClip_Open = ape::NameHash("Dazed");
     switch (state) {
     case 3:
         // The intro pose, unless a cut-scene is queued; she faces along her
@@ -354,7 +354,7 @@ void MsDecibelAI::ExitState()
         entity->SetCullDistance(1.0f, false);
         break;
     case 3: {
-        constexpr uint32_t kScriptState_Fight = 0x879F2BDAu;   // NOTE: name unknown
+        constexpr uint32_t kScriptState_Fight = ape::NameHash("Destroy");
         stageEntities[0]->SetVisible(false, true, true, true);
         stageEntities[1]->SetVisible(false, true, true, true);
         for (ape::world::ApeObj* object : stageObjectsB)
@@ -369,7 +369,7 @@ void MsDecibelAI::ExitState()
         break;
     }
     case 2: {
-        constexpr uint32_t kScriptState_Down = 0x03D3BE2Du;   // NOTE: name unknown
+        constexpr uint32_t kScriptState_Down = ape::NameHash("Clear");
         for (auto& row : glassBlocks[phase >= 6 ? 1 : 0]) {
             for (GlassBlock& glass : row) {
                 if (!glass.block)
@@ -569,12 +569,12 @@ void MsDecibelAI::UpdateMusicNotes(float dt)
 void MsDecibelAI::OnMessage(const entity::EntityMessage& msg)
 {
     // NOTE: the message names are not in the binary.
-    constexpr uint32_t kMsg_ShockWave = 0x4A6B8FC0u;
+    constexpr uint32_t kMsg_ShockWave = ape::NameHash("LargeShockwave");
     constexpr uint32_t kMsg_ShockWave2 = 0xB94DFB74u;
-    constexpr uint32_t kMsg_FlagOff = 0xBAC4B348u;
-    constexpr uint32_t kMsg_FlagOn = 0x4A1B522Du;
-    constexpr uint32_t kMsg_PreviousPoint = 0xF1BD7912u;
-    constexpr uint32_t kMsg_FinalPoint = 0xCE762E1Cu;
+    constexpr uint32_t kMsg_FlagOff = ape::NameHash("vulnerable");
+    constexpr uint32_t kMsg_FlagOn = ape::NameHash("Invulnerable");
+    constexpr uint32_t kMsg_PreviousPoint = ape::NameHash("TraverseD");
+    constexpr uint32_t kMsg_FinalPoint = ape::NameHash("StartFinalFight");
     constexpr uint32_t kFinalPointKey = 0x2F700979u;
 
     auto moveTo = [this](AIProxyPoint* point) {
@@ -624,11 +624,11 @@ void MsDecibelAI::SyncPhaseWithGoal()
     case 0x9A087C42u: target = 2; break;
     case 0x85800157u: target = 3; break;
     case 0x9A087C43u: target = 4; break;
-    case 0x3ECD0DB6u: target = 5; break;
-    case 0xDBE13084u: target = 6; break;
+    case ape::NameHash("Get to the next platform"): target = 5; break;
+    case ape::NameHash("Decibel Glass Fight2"): target = 6; break;
     case 0x9A087C44u: target = 7; break;
-    case 0x2A8029BBu: target = 8; break;
-    case 0x9FBBC0E8u: target = 9; break;
+    case ape::NameHash("Decibel Music Fight2"): target = 8; break;
+    case ape::NameHash("Final Fight Decibel"): target = 9; break;
     case 0xE7A66BC9u:
         if (state != 0x19)
             SetState(0x19);
@@ -679,7 +679,7 @@ void MsDecibelAI::GlassBlock::Update(float dt)
             arm->DetachChild(block);
             state = 1;
             timer = g_msDecibelGlassResonateTime;
-            EntitySetScriptState(block, 0x1A4E47B3u);
+            EntitySetScriptState(block, ape::NameHash("Resonate"));
             if (PlayerPlayingScript())
                 EntitySetScriptState(block, 0x84AEED65u);
         }
@@ -697,19 +697,19 @@ void MsDecibelAI::GlassBlock::Update(float dt)
         entity::EntityChildLink link;
         link.offset = {0.0f, 18.0f, 0.0f, 0.0f};
         link.rotation = {0.0f, 0.0f, 0.0f, 1.0f};
-        link.partName = 0xA2255F9Du;
+        link.partName = ape::NameHash("STATIC_GlassBlockArmAD");
         link.child = block;
         arm->AttachChild(link);
         state = 2;
         timer = g_msDecibelGlassResetTime;
-        EntitySetScriptState(block, PlayerPlayingScript() ? 0x964D4422u : 0xF499EED6u);
-        EntitySetScriptState(block, 0xA53D8DB9u);
-        EntitySetScriptState(arm, 0x00201CA2u);
+        EntitySetScriptState(block, PlayerPlayingScript() ? ape::NameHash("ShatterSoundSloMo") : ape::NameHash("ShatterSound"));
+        EntitySetScriptState(block, ape::NameHash("shatter"));
+        EntitySetScriptState(arm, ape::NameHash("Down"));
         break;
     }
     case 2:   // shattered: reset
         if (timer < 0.0f && !g_msDecibelGlassResetAllAtOnce) {
-            EntitySetScriptState(block, 0x04A4252Fu);
+            EntitySetScriptState(block, ape::NameHash("Reset"));
             EntitySetScriptState(arm, 0x00000A9Bu);
             state = 3;
             timer = 0.5f;
@@ -774,7 +774,7 @@ void ResetPass(RenderPass& pass)
 // @func 0x00055558 MsDecibelAI::SpawnStage
 void MsDecibelAI::SpawnStage()
 {
-    if (entity::EntityDef* screenDef = entity::FindEntityDef(0x459E5C35u)) {
+    if (entity::EntityDef* screenDef = entity::FindEntityDef(ape::NameHash("JumboTronA"))) {
         ape::Matrix34 at;
         ape::Matrix34FromTranslation(at, {0.0f, 0.0f, 0.0f, 0.0f});
         entity::EntityPlacement placement("INST_JumboTronA0", screenDef, nullptr, at, {1.0f, 1.0f, 1.0f, 0.0f}, true,
@@ -782,7 +782,7 @@ void MsDecibelAI::SpawnStage()
         jumboTron = entity::SpawnFromDef(screenDef, placement);
     }
 
-    spline = FindLevelSplineInstance(0x2102BA9Eu);
+    spline = FindLevelSplineInstance(ape::NameHash("spline_JumboTron"));
     jumboTronParam = 0.0f;
     if (spline) {
         stretchStart = stretchFrom ? spline->FindClosestParam(stretchFrom->GetLocal().translation, nullptr, nullptr)
@@ -792,10 +792,10 @@ void MsDecibelAI::SpawnStage()
 
     screenView = g_game->silhouetteView;
     stageCamera = static_cast<ape::world::ApeCameraDef*>(
-        ape::world::FindDef(0x55519E27u, ape::world::kObjType_CameraDef));
-    screenGeom = ape::world::FindGeomInstance(0xA5C3BEA6u);
+        ape::world::FindDef(ape::NameHash("Camera_JumboTargetParadox"), ape::world::kObjType_CameraDef));
+    screenGeom = ape::world::FindGeomInstance(ape::NameHash("STATIC_JumbotronA"));
     if (screenGeom)
-        screenMaterial = FindMaterialInHierarchy(screenGeom, 0xE0228A41u);
+        screenMaterial = FindMaterialInHierarchy(screenGeom, ape::NameHash("Mat_JumbotronAScreenA"));
     singer = nullptr;
     if (AIManager* manager = GetAIManager())
         manager->listener = this;
@@ -804,7 +804,7 @@ void MsDecibelAI::SpawnStage()
         screenEntity = field_1824->FindDescendant(0x4245F7C0u);
         screenEntity->object->SetBoundingRadius(40.0f);
     }
-    singer = entity::FindEntity(0xFB7FA14Du);
+    singer = entity::FindEntity(ape::NameHash("Paradox"));
 }
 
 bool MsDecibelAI::ScreenViewReady() const
@@ -864,9 +864,9 @@ void MsDecibelAI::OnRenderFrame()
 void MsDecibelAI::SetUpFight()
 {
     field_140 = true;
-    field_1824 = entity::FindEntity(0x03C5B722u);
+    field_1824 = entity::FindEntity(ape::NameHash("Blimp"));
     for (int i = 0; i < 4; ++i) {
-        Entity* satellite = entity::FindEntity(0x8FA1420Bu + uint32_t(i));
+        Entity* satellite = entity::FindEntity(ape::NameHash("Radar1") + uint32_t(i));
         satellites[i] = satellite && satellite->HasTypeBit(1) ? satellite : nullptr;
     }
     SpawnStage();
@@ -1027,7 +1027,7 @@ void MsDecibelAI::RaiseGlassBlocks()
             glass.block->SetVisible(true, true, true, true);
             glass.arm->SetVisibilityDeferred(true, false);
             glass.arm->SetVisible(true, true, true, true);
-            glass.arm->SetScriptState(0x00000A9Bu);   // "Up"
+            glass.arm->SetScriptState(ape::NameHash("Up"));
             glass.arm->SetAnimElapsed(1.0f, true, 0);
             glass.state = 3;
             glass.timer = 0.5f;
@@ -1109,10 +1109,10 @@ void SetStrafeTarget(camera::StrafeSettings& target, float interp, float gimbalR
 } // namespace
 
 namespace {
-constexpr uint32_t kScriptState_NoteLaunch = 0x76F894FCu;   // NOTE: script state names unknown
-constexpr uint32_t kScriptState_NoteFade = 0x879F2BDAu;
+constexpr uint32_t kScriptState_NoteLaunch = ape::NameHash("Create");  // NOTE: script state names unknown
+constexpr uint32_t kScriptState_NoteFade = ape::NameHash("Destroy");
 constexpr uint32_t kScriptState_NoteHit = 0x00011773u;
-constexpr uint32_t kReaction_NoteKnockback = 0x2DA0A51Du;
+constexpr uint32_t kReaction_NoteKnockback = ape::NameHash("Electric");
 constexpr float kLaneVisibleRadius = 100.0f;
 
 // The glass group (0..2) of each block: character `row` of the tuning
@@ -1175,14 +1175,14 @@ void MsDecibelAI::Attach(Entity* attached)
     }
     glassSequenceTime = 0.0f;
     glassGroup = 0;
-    musicNoteDef = entity::FindEntityDef(0x6ED5FCC6u);
+    musicNoteDef = entity::FindEntityDef(ape::NameHash("ShieldNoteA"));
     musicNoteTime = 0.0f;
     releasedCount = 0;
     noteSpawnTimer = 0.0f;
 
     // The two platform rigs start hidden, visible from far away.
-    stageEntities[0] = entity::FindEntity(0x7B564BF7u);
-    stageEntities[1] = entity::FindEntity(0x7B564BF8u);
+    stageEntities[0] = entity::FindEntity(ape::NameHash("INST_MusicBarA1"));
+    stageEntities[1] = entity::FindEntity(ape::NameHash("INST_MusicBarA2"));
     if (stageEntities[0] && stageEntities[1]) {
         for (Entity* rig : stageEntities)
             rig->SetVisible(false, true, true, true);
@@ -1205,9 +1205,9 @@ void MsDecibelAI::Attach(Entity* attached)
             def->InitFromHeader(header);
     }
     laneTags = nullptr;
-    if (ape::world::ApeObj* tagged = ape::world::FindObject(0xD7B5B5E2u, ape::world::kObjType_SplineInstance)) {
+    if (ape::world::ApeObj* tagged = ape::world::FindObject(ape::NameHash("spline_AutoAttach"), ape::world::kObjType_SplineInstance)) {
         const ape::world::ApeTagBlock* tags = tagged->GetTags();
-        const int set = ape::world::FindTagSet(tags, 0x922D3BD1u);
+        const int set = ape::world::FindTagSet(tags, ape::NameHash("Spline"));
         if (set >= 0)
             laneTags = tags->entries[set];
     }
@@ -1221,7 +1221,7 @@ void MsDecibelAI::Attach(Entity* attached)
     }
 
     // The lane notes.
-    entity::EntityDef* noteDef = entity::FindEntityDef(0xEF3D5BAAu);
+    entity::EntityDef* noteDef = entity::FindEntityDef(ape::NameHash("MusicNoteA"));
     for (int i = 0; i < kMaxSpawned; ++i) {
         spawned[i] = nullptr;
         if (!noteDef)
@@ -1444,16 +1444,16 @@ void MsDecibelAI::EnterState()
         entity->SetVisible(false, true, true, true);
         break;
     case 1:
-        PlayClip(phase == 0 || phase == 4 || phase == 5 ? 0x00288AF9u : 0x002237D4u);
+        PlayClip(phase == 0 || phase == 4 || phase == 5 ? 0x00288AF9u : ape::NameHash("Idle"));
         break;
     case 2:
         RaiseGlassBlocks();
-        PlayClip(0x040C0F5Cu);
+        PlayClip(ape::NameHash("Glass"));
         faceAlongPatrolPoint();
         break;
     case kState_Intro: {
         if (!g_game || g_game->cutsceneQueue.Count() == 0) {
-            playClip(0x0464F605u);
+            playClip(ape::NameHash("Music"));
             faceAlongPatrolPoint();
         }
         noteHead = noteTail = 0;
@@ -1484,7 +1484,7 @@ void MsDecibelAI::EnterState()
     }
     case 4: {
         // The shield burst: eight pairs of notes around her.
-        playClip(0xA5A75A0Au);
+        playClip(ape::NameHash("shields"));
         turnRate = 360.0f;
         const ape::Vec3 up = {0.0f, 1.0f, 0.0f, 0.0f};
         for (float angle = 0.0f; angle < 6.28319f; angle += 0.785398f) {
@@ -1506,44 +1506,44 @@ void MsDecibelAI::EnterState()
         break;
     }
     case kState_Stunned: hitsTaken = 0; break;
-    case 6: playClip(0xB4A7A4E8u); break;
-    case 7: playClip(phase == kPhase_Final ? 0xA1055A87u : 0xEC6B870Bu); break;
-    case 8: playClip(0x3578AF28u); break;
+    case 6: playClip(ape::NameHash("DazedRecover")); break;
+    case 7: playClip(phase == kPhase_Final ? ape::NameHash("LobProjectiles2") : ape::NameHash("LobProjectiles")); break;
+    case 8: playClip(ape::NameHash("TrunkSwipeCombo")); break;
     case kState_CounterAttack: playClip(0x01C0DB48u); break;
-    case 10: playClip(0xAA06D7F2u); break;
+    case 10: playClip(ape::NameHash("AirAttack")); break;
     case kState_Bounce1:
-        playClip(0x7466C1DDu);
+        playClip(ape::NameHash("BellyFlop"));
         verticalRootMotion();
         break;
     case kState_Bounce2:
-        playClip(phase == kPhase_Final ? 0xA1651283u : 0x1D4AC6D0u);
+        playClip(phase == kPhase_Final ? 0xA1651283u : ape::NameHash("BounceAttack"));
         verticalRootMotion();
         break;
-    case 13: playClip(0xC6BC5FF9u); break;
+    case 13: playClip(ape::NameHash("ProjectileStart")); break;
     case 14:
         turnRate = phase == kPhase_Final ? float(g_msDecibelFinalProjectileRotationRate)
                                          : float(g_msDecibelPlatformProjectileRotationRate);
-        playClip(0xBC13580Du);
+        playClip(ape::NameHash("ProjectileLoop"));
         break;
-    case 15: playClip(0x92742232u); break;
-    case 16: playClip(0xFC7BF819u); break;
-    case 17: playClip(0x002889C9u); break;
+    case 15: playClip(ape::NameHash("ProjectileEnd")); break;
+    case 16: playClip(ape::NameHash("WalkStart")); break;
+    case 17: playClip(ape::NameHash("Walk")); break;
     case kState_Charge:
         game::SetPlayersTargeting(true);
-        playClip(0x6894CFF0u);
+        playClip(ape::NameHash("DashStart"));
         break;
-    case 19: playClip(0x98018D36u); break;
-    case 20: playClip(0x9804CE94u); break;
+    case 19: playClip(ape::NameHash("DashLoop")); break;
+    case 20: playClip(ape::NameHash("DashStop")); break;
     case 21:
         if (Entity* player = FightPlayer())
             static_cast<entity::Character*>(player)->StopScriptedAnimation();
-        playClip(0x80C62EA1u);
+        playClip(ape::NameHash("DashHit"));
         break;
-    case kState_Lost: playClip(0xBE1B8E9Au); break;
+    case kState_Lost: playClip(ape::NameHash("DashBellyBump")); break;
     case kState_Cutscene:
         static_cast<components::PhysicsComponent*>(body)->SetBodyEnabled(false);
         break;
-    case kState_Won: playClip(0x45C135F2u); break;
+    case kState_Won: playClip(ape::NameHash("Victory")); break;
     case kState_Gone:
         entity->SetScriptState(0xB39ED94Du);
         entity->SetVisible(false, true, true, true);
@@ -1553,7 +1553,7 @@ void MsDecibelAI::EnterState()
             delete fightCamera;
             fightCamera = nullptr;
         }
-        PostTowerDownEvent(character, character->def ? character->def->nameHash : 0, 0x03FCC956u);
+        PostTowerDownEvent(character, character->def ? character->def->nameHash : 0, ape::NameHash("Final"));
         break;
     default:
         break;
@@ -1657,7 +1657,7 @@ void MsDecibelAI::UpdateState(float dt)
         // by six degrees, fast enough to cover the distance.
         const float speed = dist * 1.5f + (ape::RandomUnit(ape::g_gameRandom) * 10.0f - 5.0f);
         if (musicNoteTime > 1.0f / 30.0f) {
-            ape::Matrix34 frame = character->BoneTransformByName(0x899A0533u, true, true);
+            ape::Matrix34 frame = character->BoneTransformByName(ape::NameHash("Nose11"), true, true);
             musicNoteTime = 0.0f;
             constexpr float kSpread = 0.10472f;
             const float angle = -kSpread + 2.0f * kSpread * ape::RandomUnit(ape::g_gameRandom) + 1.5708f;
@@ -1879,9 +1879,9 @@ void MsDecibelAI::Update(float dt)
 }
 
 namespace {
-constexpr uint32_t kScriptState_Hit = 0x04190F85u;    // NOTE: script state names unknown
-constexpr uint32_t kClip_Stagger = 0x2E19AE0Cu;
-constexpr uint32_t kClip_StaggerOtherSide = 0xD90D3BF7u;
+constexpr uint32_t kScriptState_Hit = ape::NameHash("HitFX");  // NOTE: script state names unknown
+constexpr uint32_t kClip_Stagger = ape::NameHash("LeftHit");
+constexpr uint32_t kClip_StaggerOtherSide = ape::NameHash("RightHit");
 } // namespace
 
 // @func 0x00057E30 MsDecibelAI::Think
@@ -1909,23 +1909,23 @@ bool MsDecibelAI::Think(float dt)
     float threshold = 0.0f;
     uint32_t goalEvent = 0, jumpClip = 0, jumpPoint = 0;
     switch (phase) {
-    case 9: goalEvent = 0x03FCC956u; break;
-    case 8: goalEvent = 0x0464F605u; break;
+    case 9: goalEvent = ape::NameHash("Final"); break;
+    case 8: goalEvent = ape::NameHash("Music"); break;
     case 7:
         threshold = g_msDecibelPlatform3HealthThreshold;
-        goalEvent = 0x040C0F5Cu;
-        jumpClip = 0xF1BD7912u;
-        jumpPoint = 0x110CDBABu;
+        goalEvent = ape::NameHash("Glass");
+        jumpClip = ape::NameHash("TraverseD");
+        jumpPoint = ape::NameHash("SPAWN_MsDecibel_TraverseD");
         break;
     case 4:
         threshold = g_msDecibelPlatform2HealthThreshold;
-        goalEvent = 0x0464F605u;
-        jumpClip = 0xF1BD7911u;
-        jumpPoint = 0x110CDBAAu;
+        goalEvent = ape::NameHash("Music");
+        jumpClip = ape::NameHash("TraverseC");
+        jumpPoint = ape::NameHash("SPAWN_MsDecibel_TraverseC");
         break;
     case 2:
         threshold = g_msDecibelPlatform1HealthThreshold;
-        goalEvent = 0x040C0F5Cu;
+        goalEvent = ape::NameHash("Glass");
         break;
     default:
         break;

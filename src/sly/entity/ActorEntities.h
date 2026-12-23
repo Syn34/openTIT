@@ -5,6 +5,7 @@
 // not known); the console vtable is given for each.
 #pragma once
 
+#include "ape/core/ApeString.h"
 #include "ape/memory/ApeTArray.h"
 #include "sly/entity/ScriptedEntity.h"
 #include "sly/game/AudioSystem.h"
@@ -104,8 +105,8 @@ public:
         kPartFlag_Keyframed      = 0x80000000,
     };
     // Parts and definitions with this nav mode block navigation.
-    static constexpr uint32_t kNavMode_Obstacle = 0xA970EC1Fu;
-    static constexpr uint32_t kNavMode_None = 0x0024A738u;   // "None"
+    static constexpr uint32_t kNavMode_Obstacle = ape::NameHash("Dynamic");
+    static constexpr uint32_t kNavMode_None = ape::NameHash("None");
     // Definition flags (+0x12C).
     enum Flags : uint32_t {
         kDefFlag_FollowObject   = 1u << 22,  // NOTE: actors always follow their object
@@ -766,8 +767,8 @@ class SoundActor : public ActorEntity {
 public:
     // Slot names (0x00AD139C); they double as the anim script's state names.
     // NOTE: the strings are not known.
-    static constexpr uint32_t kSlotNames[7] = {0xB9B6CE5Du, 0xCE7C29A3u, 0x8FA5922Du, 0xDCDF15C3u,
-                                               0x8B3C3A33u, 0x047DC27Cu, 0x3C8207B4u};
+    static constexpr uint32_t kSlotNames[7] = {ape::NameHash("Startup"), ape::NameHash("OffIdle"), ape::NameHash("RampUp"), ape::NameHash("OnStart"),
+                                               ape::NameHash("OnIdle"), ape::NameHash("OnEnd"), ape::NameHash("RampDown")};
     // The seven slot sounds of the definition with the instance's durations
     // (unset ones from the definition), the slot states, the starting slot
     // and the held flag (0x001ADD08).

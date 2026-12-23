@@ -36,9 +36,9 @@ constexpr int kDestroy_Exploding = 2;
 constexpr int kDestroy_Done = 3;
 
 // Script state the entity's own script switches to when it blows up.
-constexpr uint32_t kScriptState_Destroy = 0x879F2BDAu;   // "destroy"
+constexpr uint32_t kScriptState_Destroy = ape::NameHash("destroy");
 // Script variable bound to the vehicle's world object.
-constexpr uint32_t kScriptVar_This = 0x0027469Eu;        // "this"
+constexpr uint32_t kScriptVar_This = ape::NameHash("this");
 
 // Controllers built by code.
 constexpr uint32_t kControlType_RadarPad = 0x0B;
@@ -59,52 +59,52 @@ bool IsWorldLayer(uint32_t layer) { return layer == 0 || layer > 4; }
 
 // Attribute and element hashes of the hover settings.
 namespace attr {
-constexpr uint32_t kMass = 0x0023FEF4u;
-constexpr uint32_t kAngularDamping = 0x8933D0E0u;
-constexpr uint32_t kDeadZone = 0x4CB13E10u;
+constexpr uint32_t kMass = ape::NameHash("Mass");
+constexpr uint32_t kAngularDamping = ape::NameHash("angularDamping");
+constexpr uint32_t kDeadZone = ape::NameHash("deadZone");
 constexpr uint32_t kDpadScaleY = 0x824119DCu;
 constexpr uint32_t kDpadScaleX = 0x2CA6B8AFu;
 constexpr uint32_t kStickScaleY = 0x92AC6682u;
 constexpr uint32_t kStickScaleX = 0x24EC3F49u;
 constexpr uint32_t kField32C = 0x6C3A7CD2u;
 constexpr uint32_t kField3F0 = 0x0F05FBBFu;
-constexpr uint32_t kRejectCollisions = 0xA7A23860u;
+constexpr uint32_t kRejectCollisions = ape::NameHash("rejectCollisions");
 constexpr uint32_t kFlightEnabled = 0x88CBF571u;
-constexpr uint32_t kType = 0x0027873Au;
-constexpr uint32_t kMinSpeed = 0xDE326D35u;
-constexpr uint32_t kMaxSpeed = 0x48110963u;
-constexpr uint32_t kMaxAccel = 0x470D7204u;
-constexpr uint32_t kMaxDecel = 0x4738A145u;
+constexpr uint32_t kType = ape::NameHash("Type");
+constexpr uint32_t kMinSpeed = ape::NameHash("MinSpeed");
+constexpr uint32_t kMaxSpeed = ape::NameHash("MaxSpeed");
+constexpr uint32_t kMaxAccel = ape::NameHash("MaxAccel");
+constexpr uint32_t kMaxDecel = ape::NameHash("maxDecel");
 constexpr uint32_t kField344 = 0x8E0994A0u;
 constexpr uint32_t kField348 = 0x332715B6u;
 constexpr uint32_t kField34C = 0xBD488CBDu;
 constexpr uint32_t kField350 = 0x7694E8F2u;
-constexpr uint32_t kMaxRotAccel = 0xF32CD2B5u;
-constexpr uint32_t kMaxRotDecel = 0xF35801F6u;
-constexpr uint32_t kMaxAngle = 0x471281EFu;
-constexpr uint32_t kMinAngle = 0xDD33E5C1u;
-constexpr uint32_t kAngleScale = 0x31BC0857u;
-constexpr uint32_t kMaxRate = 0x5D292C24u;
+constexpr uint32_t kMaxRotAccel = ape::NameHash("MaxRotAccel");
+constexpr uint32_t kMaxRotDecel = ape::NameHash("MaxRotDecel");
+constexpr uint32_t kMaxAngle = ape::NameHash("maxAngle");
+constexpr uint32_t kMinAngle = ape::NameHash("minAngle");
+constexpr uint32_t kAngleScale = ape::NameHash("AngleScale");
+constexpr uint32_t kMaxRate = ape::NameHash("MaxRate");
 constexpr uint32_t kStartCost = 0xBEDAEF09u;
-constexpr uint32_t kPowerCostRate = 0xED971A12u;
+constexpr uint32_t kPowerCostRate = ape::NameHash("PowerCostRate");
 constexpr uint32_t kField3A0 = 0xA2F8435Au;
-constexpr uint32_t kMinTime = 0x6A440BFFu;
-constexpr uint32_t kMaxTime = 0x5D2A3211u;
+constexpr uint32_t kMinTime = ape::NameHash("MinTime");
+constexpr uint32_t kMaxTime = ape::NameHash("MaxTime");
 constexpr uint32_t kMinPower = 0x6F625C15u;
-constexpr uint32_t kScript = 0x9178C4CBu;
-constexpr uint32_t kMinAngleScale = 0x7E7B9C09u;
-constexpr uint32_t kMaxAngleScale = 0x11DD6C9Bu;
-constexpr uint32_t kMaxSpeedTurbo = 0x23E3F27Bu;
-constexpr uint32_t kMaxAccelTurbo = 0xAD24C67Au;
+constexpr uint32_t kScript = ape::NameHash("Script");
+constexpr uint32_t kMinAngleScale = ape::NameHash("minAngleScale");
+constexpr uint32_t kMaxAngleScale = ape::NameHash("maxAngleScale");
+constexpr uint32_t kMaxSpeedTurbo = ape::NameHash("MaxSpeedTurbo");
+constexpr uint32_t kMaxAccelTurbo = ape::NameHash("MaxAccelTurbo");
 constexpr uint32_t kField3E4 = 0xF7740920u;
 constexpr uint32_t kField3E8 = 0x7F1D654Bu;
 } // namespace attr
 namespace elem {
-constexpr uint32_t kMovement = 0x48D1D90Eu;
-constexpr uint32_t kAltMovement = 0x22CB5538u;
-constexpr uint32_t kPitch = 0x0489CB20u;
-constexpr uint32_t kRoll = 0x0026787Du;
-constexpr uint32_t kTurboBoost = 0xD6E3A445u;
+constexpr uint32_t kMovement = ape::NameHash("kinematics");
+constexpr uint32_t kAltMovement = ape::NameHash("AltMovement");
+constexpr uint32_t kPitch = ape::NameHash("Pitch");
+constexpr uint32_t kRoll = ape::NameHash("Roll");
+constexpr uint32_t kTurboBoost = ape::NameHash("TurboBoost");
 constexpr uint32_t kAngles = 0x94174CE7u;
 } // namespace elem
 

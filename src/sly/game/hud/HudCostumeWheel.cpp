@@ -29,8 +29,8 @@ namespace hud {
 
 namespace {
 
-constexpr uint32_t kGlowObject = 0x6D1B6072u;
-constexpr uint32_t kField_Info = 0x00225CAEu;      // "Info"
+constexpr uint32_t kGlowObject = ape::NameHash("STATIC_WheelMenuHandleC");
+constexpr uint32_t kField_Info = ape::NameHash("Info");
 constexpr uint32_t kField_Warning = 0x04293944u;   // NOTE: name unknown; costume warnings
 constexpr float kPageOn = 180.0f;                  // turn angle of the selected page
 // World callback lists of the wheel.
@@ -48,9 +48,9 @@ uint32_t ClipName(const char* prefix, const char* suffix)
 uint32_t SetBit(uint32_t word, uint32_t bit, bool on) { return on ? (word | bit) : (word & ~bit); }
 
 // Script states of the wheel itself.
-constexpr uint32_t kScript_Blocked = 0xF674815Bu;   // NOTE: name unknown; no other page can be chosen
+constexpr uint32_t kScript_Blocked = ape::NameHash("selectInvalid");  // NOTE: name unknown; no other page can be chosen
 // Script state per page (pages 0..4). NOTE: names unknown.
-const uint32_t kPageStates[5] = {0x04B55E03u, 0x04B55E04u, 0x04B55E05u, 0x04B55E06u, 0x04B55E07u};
+const uint32_t kPageStates[5] = {ape::NameHash("SlotA"), ape::NameHash("SlotB"), ape::NameHash("SlotC"), ape::NameHash("SlotD"), ape::NameHash("SlotE")};
 constexpr uint32_t kInput_Left = 0x04;
 constexpr uint32_t kInput_Right = 0x08;
 

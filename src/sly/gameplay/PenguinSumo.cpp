@@ -2,6 +2,7 @@
 // rounds (wait, shove, prompt duel or mash, ring out), the game's message
 // handler, montage frame, camera follow and constructor.
 #include "sly/gameplay/MinigameClasses.h"
+#include "ape/core/ApeString.h"
 
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/math/ApeMath.h"
@@ -34,15 +35,15 @@ namespace gameplay {
 
 namespace {
 
-constexpr uint32_t kHud_SumoCounter = 0x6D7DA1D8u;
+constexpr uint32_t kHud_SumoCounter = ape::NameHash("SumoCounter");
 constexpr uint32_t kHud_ResultText = 0x35B15B25u;
-constexpr uint32_t kHud_StartText = 0xF6B16611u;
+constexpr uint32_t kHud_StartText = ape::NameHash("CountDown");
 // Prompt elements that animate once the prompt has been up a moment, and
 // their clips. NOTE: names unknown.
 constexpr uint32_t kHud_ShovePrompt = 0x8687021Fu;
-constexpr uint32_t kHudClip_ShovePrompt = 0x19CF3109u;
-constexpr uint32_t kHud_MashPrompt = 0x392E4B66u;
-constexpr uint32_t kHudClip_MashPrompt = 0x02759C22u;
+constexpr uint32_t kHudClip_ShovePrompt = ape::NameHash("ButtonCircleSquare_Mash");
+constexpr uint32_t kHud_MashPrompt = ape::NameHash("ButtonX");
+constexpr uint32_t kHudClip_MashPrompt = ape::NameHash("ButtonX_Mash");
 // Global script run whenever the prompts change (and at the round's start
 // and end). NOTE: the name is a guess; it hides the prompt elements.
 constexpr uint32_t kScript_SumoHud = 0x74128921u;
@@ -58,28 +59,28 @@ constexpr uint32_t kPad_DuelButtons[4] = {0x80, 0x40, 0x20, 0x10};
 constexpr uint32_t kPad_MashButton = 0x80;
 constexpr uint32_t kPad_FaceButtons = 0xF0;
 // Clips (both sides use the same names). NOTE: names guessed from use.
-constexpr uint32_t kClip_Idle = 0xA7247FC7u;
+constexpr uint32_t kClip_Idle = ape::NameHash("Sumo_Start");
 constexpr uint32_t kClip_Ready = 0x21B0C54Eu;
-constexpr uint32_t kClip_GripA = 0x2CA2AA7Du;      // the two holds between exchanges
-constexpr uint32_t kClip_GripB = 0xC3B92BABu;
-constexpr uint32_t kClip_DuelReady = 0x3B55C203u;
+constexpr uint32_t kClip_GripA = ape::NameHash("Sumo_ClinchAdvantage");  // the two holds between exchanges
+constexpr uint32_t kClip_GripB = ape::NameHash("Sumo_ClinchDisadvantage");
+constexpr uint32_t kClip_DuelReady = ape::NameHash("Sumo_ClinchLosingWindup");
 constexpr uint32_t kClip_DuelReadyPenguin = 0xD8E1A885u;
-constexpr uint32_t kClip_DuelWin = 0xDFBB2F0Du;    // the prompt was answered
+constexpr uint32_t kClip_DuelWin = ape::NameHash("Sumo_ClinchLosingBlock");  // the prompt was answered
 constexpr uint32_t kClip_DuelWinPenguin = 0x81B7704Bu;
-constexpr uint32_t kClip_DuelLose = 0x712EA213u;   // late or wrong
+constexpr uint32_t kClip_DuelLose = ape::NameHash("Sumo_ClinchLosingHit");  // late or wrong
 constexpr uint32_t kClip_DuelLosePenguin = 0xB3261AD1u;
-constexpr uint32_t kClip_Mash = 0x05642823u;
-constexpr uint32_t kClip_PushedOut = 0x055E16F9u;
-constexpr uint32_t kClip_Cheer = 0x71CDB228u;
+constexpr uint32_t kClip_Mash = ape::NameHash("Sumo_Slap");
+constexpr uint32_t kClip_PushedOut = ape::NameHash("Sumo_Fail");
+constexpr uint32_t kClip_Cheer = ape::NameHash("Sumo_Success");
 // Anim script transform variable and states.
-constexpr uint32_t kVar_Transform = 0x87208BC1u;
-constexpr uint32_t kState_Fall = 0xC65270FFu;
-constexpr uint32_t kState_Shove = 0x76F558B7u;
-constexpr uint32_t kState_Mash = 0xC65881CCu;
+constexpr uint32_t kVar_Transform = ape::NameHash("Matrix");
+constexpr uint32_t kState_Fall = ape::NameHash("sumofall");
+constexpr uint32_t kState_Shove = ape::NameHash("sumoclinch");
+constexpr uint32_t kState_Mash = ape::NameHash("sumoslap");
 constexpr uint32_t kState_DuelWin = 0x2496BD80u;
 constexpr uint32_t kState_DuelLose = 0xB6931B97u;
 // Part of the player hidden while the stand-in plays.
-constexpr uint32_t kPart_Hidden = 0x435538CBu;
+constexpr uint32_t kPart_Hidden = ape::NameHash("CavemanCooperBone");
 
 // Pushes per press and per second (scaled by the configured push).
 constexpr float kDuelPushScale = 0.007f;

@@ -3,6 +3,7 @@
 // Values were extracted from the disassembly of the static initialiser (Ghidra
 // loses most float arguments).
 #include "sly/levels/ai/AITuning.h"
+#include "ape/core/ApeString.h"
 
 namespace sly {
 namespace levels {
@@ -195,22 +196,22 @@ ape::TuningHash g_elJefeStage1("Entity.ElJefe.Stage1", 0x75742F36u);  // 00F9809
 ape::TuningHash g_elJefeStage2("Entity.ElJefe.Stage2", 0x75742F36u);  // 00F980E0
 ape::TuningHash g_elJefeStage3("Entity.ElJefe.Stage3", 0x75742F35u);  // 00F9812C
 ape::TuningHash g_elJefeStage4("Entity.ElJefe.Stage4", 0x75742F35u);  // 00F98178
-ape::TuningHash g_elJefeStage5("Entity.ElJefe.Stage5", 0x0A211E20u);  // 00F981C4
-ape::TuningHash g_elJefeStage6("Entity.ElJefe.Stage6", 0x93D8EE68u);  // 00F98210
-ape::TuningHash g_elJefeStage7("Entity.ElJefe.Stage7", 0x0A211E20u);  // 00F9825C
+ape::TuningHash g_elJefeStage5("Entity.ElJefe.Stage5", ape::NameHash("Burst6NoDirect"));  // 00F981C4
+ape::TuningHash g_elJefeStage6("Entity.ElJefe.Stage6", ape::NameHash("Tower1"));  // 00F98210
+ape::TuningHash g_elJefeStage7("Entity.ElJefe.Stage7", ape::NameHash("Burst6NoDirect"));  // 00F9825C
 ape::TuningHash g_elJefeStage8("Entity.ElJefe.Stage8", 0x75742F34u);  // 00F982A8
 ape::TuningHash g_elJefeStage9("Entity.ElJefe.Stage9", 0x75742F34u);  // 00F982F4
-ape::TuningHash g_elJefeStage10("Entity.ElJefe.Stage10", 0x93D8EE69u);  // 00F98340
+ape::TuningHash g_elJefeStage10("Entity.ElJefe.Stage10", ape::NameHash("Tower2"));  // 00F98340
 ape::TuningHash g_elJefeStage11("Entity.ElJefe.Stage11", 0x75742F35u);  // 00F9838C
 ape::TuningHash g_elJefeStage12("Entity.ElJefe.Stage12", 0x75742F35u);  // 00F983D8
-ape::TuningHash g_elJefeStage13("Entity.ElJefe.Stage13", 0x93D8EE6Au);  // 00F98424
-ape::TuningHash g_elJefeStage14("Entity.ElJefe.Stage14", 0x13234CFFu);  // 00F98470
-ape::TuningHash g_elJefeStage15("Entity.ElJefe.Stage15", 0x13234CFFu);  // 00F984BC
-ape::TuningHash g_elJefeStage16("Entity.ElJefe.Stage16", 0x13234CFFu);  // 00F98508
-ape::TuningHash g_elJefeStage17("Entity.ElJefe.Stage17", 0x13234CFFu);  // 00F98554
-ape::TuningHash g_elJefeStage18("Entity.ElJefe.Stage18", 0x13234CFFu);  // 00F985A0
-ape::TuningHash g_elJefeStage19("Entity.ElJefe.Stage19", 0x13234CFFu);  // 00F985EC
-ape::TuningHash g_elJefeStage20("Entity.ElJefe.Stage20", 0x13234CFFu);  // 00F98638
+ape::TuningHash g_elJefeStage13("Entity.ElJefe.Stage13", ape::NameHash("Tower3"));  // 00F98424
+ape::TuningHash g_elJefeStage14("Entity.ElJefe.Stage14", ape::NameHash("Sequential"));  // 00F98470
+ape::TuningHash g_elJefeStage15("Entity.ElJefe.Stage15", ape::NameHash("Sequential"));  // 00F984BC
+ape::TuningHash g_elJefeStage16("Entity.ElJefe.Stage16", ape::NameHash("Sequential"));  // 00F98508
+ape::TuningHash g_elJefeStage17("Entity.ElJefe.Stage17", ape::NameHash("Sequential"));  // 00F98554
+ape::TuningHash g_elJefeStage18("Entity.ElJefe.Stage18", ape::NameHash("Sequential"));  // 00F985A0
+ape::TuningHash g_elJefeStage19("Entity.ElJefe.Stage19", ape::NameHash("Sequential"));  // 00F985EC
+ape::TuningHash g_elJefeStage20("Entity.ElJefe.Stage20", ape::NameHash("Sequential"));  // 00F98638
 ape::TuningFloat g_elJefeHealth("Entity.ElJefe.Health", 1000.0f);  // 00F98768
 ape::TuningFloat g_elJefeSpawnHealthRate("Entity.ElJefe.SpawnHealthRate", 0.25f);  // 00F987B4
 ape::TuningInt g_elJefeHitsToDizzy("Entity.ElJefe.HitsToDizzy", 1);  // 00F98800
@@ -389,7 +390,7 @@ ape::TuningFloat g_aiSneakAttackWindow("AI.SneakAttackWindow", 0.6f);  // 00F9CA
 ape::TuningBool g_bismarqueIceCaveSearchTowardsPlayer("Entity.BismarqueIceCave.SearchTowardsPlayer", false);  // 00F9B7CC
 ape::TuningFloat g_bismarqueIceCaveMinTimeBetweenActions("Entity.BismarqueIceCave.MinTimeBetweenActions", 2.0f);  // 00F9B818
 ape::TuningFloat g_bismarqueIceCaveMaxTimeBetweenActions("Entity.BismarqueIceCave.MaxTimeBetweenActions", 4.0f);  // 00F9B864
-ape::TuningHash g_bismarqueIceCaveDiggingMachineInst("Entity.BismarqueIceCave.DiggingMachineInst", 0x6263D7FFu);  // 00F9B8B0
+ape::TuningHash g_bismarqueIceCaveDiggingMachineInst("Entity.BismarqueIceCave.DiggingMachineInst", ape::NameHash("INST_DiggingMachineA01"));  // 00F9B8B0
 ape::TuningFloat g_bismarqueIceCaveImpatientAnimationWeight("Entity.BismarqueIceCave.ImpatientAnimationWeight", 3.0f);  // 00F9B8FC
 ape::TuningFloat g_bismarqueIceCaveLookForPlayerWeight("Entity.BismarqueIceCave.LookForPlayerWeight", 1.0f);  // 00F9B948
 ape::TuningFloat g_bismarqueIceCaveApproachPlayerWeight("Entity.BismarqueIceCave.ApproachPlayerWeight", 1.0f);  // 00F9B994

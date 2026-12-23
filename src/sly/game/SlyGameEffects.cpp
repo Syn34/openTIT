@@ -513,19 +513,19 @@ void SlyGame::DrawScreenQuad(agl::AglRenderTarget* view, agl::AglMaterial* mater
 namespace {
 
 // Pickup types (definition +0x1AC).
-constexpr uint32_t kPickupHealth = 0x7EC7F65C;   // "Health"
-constexpr uint32_t kPickupCoins = 0x1AD44BCD;    // NOTE: name unknown; shows the profile's coins
-constexpr uint32_t kPickupTime = 0x00274ACD;     // "Time"
-constexpr uint32_t kPickupMask = 0x0023FEEC;     // "mask"
-constexpr uint32_t kPickupBomb = 0x001F32A2;     // "Bomb"
-constexpr uint32_t kPickupPower = 0x8D057FB5;    // NOTE: name unknown; refills the POW meter
-constexpr uint32_t kPickupAbility = 0xE33D410Au;  // NOTE: name unknown; the value is an ability name hash
+constexpr uint32_t kPickupHealth = ape::NameHash("Health");
+constexpr uint32_t kPickupCoins = ape::NameHash("Monetary");  // NOTE: name unknown; shows the profile's coins
+constexpr uint32_t kPickupTime = ape::NameHash("Time");
+constexpr uint32_t kPickupMask = ape::NameHash("mask");
+constexpr uint32_t kPickupBomb = ape::NameHash("Bomb");
+constexpr uint32_t kPickupPower = ape::NameHash("powBit");  // NOTE: name unknown; refills the POW meter
+constexpr uint32_t kPickupAbility = ape::NameHash("Ability");  // NOTE: name unknown; the value is an ability name hash
 
 // HUD elements the pickups update.
-constexpr uint32_t kHudCoinCounter = 0xAC86E62B;   // "CoinCounter" (0x00F64CDC)
-constexpr uint32_t kHudMaskCounter = 0xB47A8170;   // "MaskCounter" (0x00F64CD8)
-constexpr uint32_t kHudBombCounter = 0x8A25D4FA;   // "BombCounter" (0x00F64CE0)
-constexpr uint32_t kHudTimeBonus = 0x660B7222;     // NOTE: name unknown
+constexpr uint32_t kHudCoinCounter = ape::NameHash("CoinCounter");  // "CoinCounter" (0x00F64CDC)
+constexpr uint32_t kHudMaskCounter = ape::NameHash("MaskCounter");  // "MaskCounter" (0x00F64CD8)
+constexpr uint32_t kHudBombCounter = ape::NameHash("BombCounter");  // "BombCounter" (0x00F64CE0)
+constexpr uint32_t kHudTimeBonus = ape::NameHash("SRTimerPickup");
 
 } // namespace
 

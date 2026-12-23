@@ -1,5 +1,6 @@
 // openTIT - Agl materials: construction, textures and the constant block.
 #include "agl/AglResources.h"
+#include "ape/core/ApeString.h"
 #include "agl/AglOutline.h"
 
 #include "agl/AglShaderClass.h"
@@ -339,7 +340,7 @@ constexpr uint16_t kClampModeWrap[3] = { 1, 3, 2 };
 constexpr uint16_t kCullModeFace[3] = {
     static_cast<uint16_t>(gpu::FrontFace::CW), static_cast<uint16_t>(gpu::FrontFace::CW), 0,
 };
-constexpr uint32_t kDefaultClassHash = 0x03DE9E33u;   // 0x00F66FB4
+constexpr uint32_t kDefaultClassHash = ape::NameHash("Debug");  // 0x00F66FB4
 
 // Draw order group by the stored sort layer value.
 uint8_t SortGroup(uint8_t layer)
@@ -445,10 +446,10 @@ AglMaterial* GetBuiltinMaterial(int index)
     if (slot)
         return slot;
     // Class name hashes of the debug/primitive shader classes.
-    constexpr uint32_t kTexturedClass = 0x1808E1E8;
-    constexpr uint32_t kClass3 = 0x38FF7607;
-    constexpr uint32_t kClass2 = 0x05199F6B;
-    constexpr uint32_t kColorClass = 0x03DE9E33;
+    constexpr uint32_t kTexturedClass = ape::NameHash("PrimTxr");
+    constexpr uint32_t kClass3 = ape::NameHash("PrimNoTxr");
+    constexpr uint32_t kClass2 = ape::NameHash("ZPass");
+    constexpr uint32_t kColorClass = ape::NameHash("Debug");
     AglTexture* texture = nullptr;
     uint32_t classHash = kColorClass;
     uint16_t cull = static_cast<uint16_t>(gpu::FrontFace::CW);
@@ -478,8 +479,8 @@ AglMaterial* GetBuiltinMaterial(int index)
 AglMaterial* CreateSpriteMaterial(AglTexture* texture)
 {
     // Same shader classes as the textured / plain built-in materials.
-    constexpr uint32_t kTexturedClass = 0x1808E1E8;
-    constexpr uint32_t kUntexturedClass = 0x38FF7607;
+    constexpr uint32_t kTexturedClass = ape::NameHash("PrimTxr");
+    constexpr uint32_t kUntexturedClass = ape::NameHash("PrimNoTxr");
     AglMaterial* material = AglMaterial::Create();
     if (!texture) {
         material->shaderClass = FindShaderClass(kUntexturedClass);

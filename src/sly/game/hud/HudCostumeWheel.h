@@ -9,6 +9,7 @@
 // outro; flag word +0xD8.
 #pragma once
 
+#include "ape/core/ApeString.h"
 #include "sly/game/hud/HudManager.h"
 
 namespace ape::world { class ApeObj; }
@@ -36,10 +37,10 @@ public:
         float field_08 = 0.0f;
     };
     // Kinds of wheel (definition +0xD8).
-    static constexpr uint32_t kKind_Costume = 0x63C971C0u;   // "Costume"
-    static constexpr uint32_t kKind_Bentley = 0x1D8C2817u;   // "Bentley"
-    static constexpr uint32_t kKind_Murray = 0x88397820u;    // "Murray"
-    static constexpr uint32_t kKind_DF0611F9 = 0xDF0611F9u;  // NOTE: a third character, name unknown
+    static constexpr uint32_t kKind_Costume = ape::NameHash("Costume");
+    static constexpr uint32_t kKind_Bentley = ape::NameHash("Bentley");
+    static constexpr uint32_t kKind_Murray = ape::NameHash("Murray");
+    static constexpr uint32_t kKind_DF0611F9 = ape::NameHash("CarmelitaFox");  // NOTE: a third character, name unknown
 
     // 0x003599C4.
     explicit HudCostumeWheel(HudObjectDef* def);

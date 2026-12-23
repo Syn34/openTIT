@@ -1,6 +1,7 @@
 // openTIT - TargetableA trails: the paths a minigame figure draws
 // (0x0017FCE8-0x00182B68; see PropEntities.h).
 #include "sly/entity/ScriptedEntity.h"
+#include "ape/core/ApeString.h"
 #include "sly/game/SpawnManager.h"
 #include "ape/anim/ApeAnimScript.h"
 #include "sly/entity/PropEntities.h"
@@ -161,7 +162,7 @@ bool TargetableA::Trail::CastAlong(TargetableA* owner)
 {
     constexpr uint32_t kTypeBit_Scripted = 1;
     constexpr uint32_t kTypeBit_StackBlock = 9;   // TargetableB
-    constexpr uint32_t kScript_TrailHit = 0xDC7411DBu;
+    constexpr uint32_t kScript_TrailHit = ape::NameHash("OnLasso");
     constexpr float kSegmentMin = 0.01f;
 
     if (points.Count() < 2)
@@ -473,7 +474,7 @@ void TargetableA::UpdateBeam(float dt)
 // @func 0x00187690 TargetableA::PostUpdate
 bool TargetableA::PostUpdate(float dt)
 {
-    constexpr uint32_t kScript_Play = 0x80F43146u;
+    constexpr uint32_t kScript_Play = ape::NameHash("Impact");
     if (!ScriptedEntity::PostUpdate(dt))
         return false;
 
@@ -597,10 +598,10 @@ void TargetableA::Trail::CaptureInside(TargetableA* owner)
 {
     constexpr uint32_t kTypeBit_Scripted = 1;
     constexpr uint32_t kTypeBit_StackBlock = 9;   // TargetableB
-    constexpr uint32_t kScript_TrailHit = 0xDC7411DBu;
-    constexpr uint32_t kScript_Captured = 0xB700D707u;
-    constexpr uint32_t kVar_CaptureTarget = 0x92F6B529u;   // hash var: name of the entity told about the capture
-    constexpr uint32_t kVar_CaptureCount = 0x63E2E1DCu;    // int var on that entity, counts captures
+    constexpr uint32_t kScript_TrailHit = ape::NameHash("OnLasso");
+    constexpr uint32_t kScript_Captured = ape::NameHash("OnLassoClosed");
+    constexpr uint32_t kVar_CaptureTarget = ape::NameHash("triggerTarget");  // hash var: name of the entity told about the capture
+    constexpr uint32_t kVar_CaptureCount = ape::NameHash("Counter");  // int var on that entity, counts captures
     constexpr float kMeshRadius = 0.05f;
     constexpr float kSamePoint = 0.01f;
 
@@ -747,11 +748,11 @@ void TargetableA::Trail::CaptureInside(TargetableA* owner)
 // @func 0x0018A570 TargetableA::UpdateDrawing
 void TargetableA::UpdateDrawing(float dt)
 {
-    constexpr uint32_t kScript_Draw = 0x058837CFu;
-    constexpr uint32_t kState_DrawStart = 0x748AE5CEu;
-    constexpr uint32_t kState_DrawEnd = 0xCA75B5ECu;
+    constexpr uint32_t kScript_Draw = ape::NameHash("LaserLoop");
+    constexpr uint32_t kState_DrawStart = ape::NameHash("BeamOn");
+    constexpr uint32_t kState_DrawEnd = ape::NameHash("BeamReleased");
     constexpr uint32_t kState_DrawHit = 0xB015B844u;
-    constexpr uint32_t kState_DrawLoop = 0xB17621DBu;
+    constexpr uint32_t kState_DrawLoop = ape::NameHash("BeamClosed");
     constexpr uint32_t kPad_DrawButtons = 0x0200u | 0x0800u;   // R1, R2
     constexpr float kPowerPerFrame = 0.2f;
     constexpr float kLoopCloseDistance = 1.5f;
@@ -1013,9 +1014,9 @@ void TargetableA::MoveTo(float dt)
 // @func 0x0018ADA0 TargetableA::UpdateControl
 void TargetableA::UpdateControl(float dt)
 {
-    constexpr uint32_t kScript_EngineStart = 0x961DD18Au;
-    constexpr uint32_t kScript_EngineStop = 0x732A8FF1u;
-    constexpr uint32_t kVar_EngineSound = 0x141455F8u;
+    constexpr uint32_t kScript_EngineStart = ape::NameHash("ShipMoving");
+    constexpr uint32_t kScript_EngineStop = ape::NameHash("ShipStopped");
+    constexpr uint32_t kVar_EngineSound = ape::NameHash("snd_Engine");
     constexpr float kEdgeLow = 0.1f, kEdgeHigh = 0.9f;
     constexpr float kOffScreenDamping = 20.0f;
 
@@ -1172,9 +1173,9 @@ void TargetableB::Knock(const ape::Vec3& direction)
 // @func 0x00189590 TargetableA::ProcessTouched
 void TargetableA::ProcessTouched(float /*dt*/)
 {
-    constexpr uint32_t kScript_PickedUp = 0xB94AE51Bu;
-    constexpr uint32_t kMsgKey_PickUp = 0x0C8B8AB8u;
-    constexpr uint32_t kMsg_PickUp = 0x047DD800u;
+    constexpr uint32_t kScript_PickedUp = ape::NameHash("OnPickup");
+    constexpr uint32_t kMsgKey_PickUp = ape::NameHash("SystemCracker");
+    constexpr uint32_t kMsg_PickUp = ape::NameHash("OnKey");
 
     for (int i = 0; i < field_68C.size; ++i) {
         auto* target = static_cast<TargetableB*>(field_68C.data[i]);

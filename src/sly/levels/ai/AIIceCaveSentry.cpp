@@ -20,14 +20,14 @@ namespace {
 constexpr int kState_Idle = 1;
 constexpr int kState_Alerted = 4;   // NOTE: entered when damage with flag bit 12 lands
 
-constexpr uint32_t kClip_Impatient = 0x81DD9D41u;   // NOTE: clip names unknown
+constexpr uint32_t kClip_Impatient = ape::NameHash("Impatient");  // NOTE: clip names unknown
 constexpr uint32_t kClip_Look = 0x0025695Bu;
 
 // Component broadcasts (entity slot 32) on a hit.
 constexpr uint32_t kMode_ButtHit = 0x5640C070u;
 constexpr uint32_t kMode_Deflected = 0xA0885876u;
 
-constexpr uint32_t kEvent_Alerted = 0x59C04B13u;
+constexpr uint32_t kEvent_Alerted = ape::NameHash("TargetDetected");
 
 // Horizontal unit direction from `from` to `to`.
 ape::Vec3 FlatDirection(const ape::Vec3& from, const ape::Vec3& to)

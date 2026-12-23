@@ -2,6 +2,7 @@
 // 0x0020A298, vtable 0x00B19378) and entity (0x0020A688-0x0020BB9C, vtable
 // 0x00B193C8).
 #include "sly/entity/MiscEntities.h"
+#include "ape/core/ApeString.h"
 
 #include "sly/components/ComponentHooks.h"
 #include "sly/entity/EntityHooks.h"
@@ -29,16 +30,16 @@ namespace {
 constexpr uint32_t kAttr_4C = 0x3D6A1C6Cu;
 constexpr uint32_t kAttr_AttachName = 0xBD10D20Cu;
 constexpr uint32_t kAttr_LabelColor = 0xC9796122u;
-constexpr uint32_t kAttr_Script = 0xF89FDD94u;
-constexpr uint32_t kAttr_ScaleDistMin = 0x0F8DA662u;   // "ScaleDistMin"
-constexpr uint32_t kAttr_ScaleDistMax = 0x0F8DA574u;   // "ScaleDistMax"
-constexpr uint32_t kAttr_ScaleMin = 0xF97D90C8u;       // "ScaleMin"
-constexpr uint32_t kAttr_ScaleMax = 0xF97D8FDAu;       // "ScaleMax"
-constexpr uint32_t kAttr_NoScale = 0xA9A5F809u;        // "noScale"
-constexpr uint32_t kAttr_InheritRot = 0xDF472EFCu;     // "inheritRot"
+constexpr uint32_t kAttr_Script = ape::NameHash("ScriptLifetime");
+constexpr uint32_t kAttr_ScaleDistMin = ape::NameHash("ScaleDistMin");
+constexpr uint32_t kAttr_ScaleDistMax = ape::NameHash("ScaleDistMax");
+constexpr uint32_t kAttr_ScaleMin = ape::NameHash("ScaleMin");
+constexpr uint32_t kAttr_ScaleMax = ape::NameHash("ScaleMax");
+constexpr uint32_t kAttr_NoScale = ape::NameHash("noScale");
+constexpr uint32_t kAttr_InheritRot = ape::NameHash("inheritRot");
 constexpr uint32_t kAttr_SpinRate = 0x291411AEu;
 constexpr uint32_t kAttr_72 = 0xD41AD6F9u;
-constexpr uint32_t kVar_Transform = 0x8ED5551Cu;      // matrix variable of the guide script
+constexpr uint32_t kVar_Transform = ape::NameHash("FooterMatrix");  // matrix variable of the guide script
 constexpr int kCallbackList_Guide = 10;
 constexpr float kDegToRad = 0.017453292f;
 

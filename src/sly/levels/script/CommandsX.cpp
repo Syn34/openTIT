@@ -34,7 +34,7 @@ constexpr uint32_t kAttrLink50 = 0xF4F1A270u;
 constexpr uint32_t kAttrLink54 = 0xF91B96E2u;
 constexpr uint32_t kAttrLink60 = 0x1F1D93C2u;
 constexpr uint32_t kAttrLink70 = 0xA4F068E8u;
-constexpr uint32_t kAttrLink80 = 0x36E7D729u;
+constexpr uint32_t kAttrLink80 = ape::NameHash("SyncAnimation");
 constexpr uint32_t kAttrLink81 = 0x3E3F7E94u;
 constexpr uint32_t kAttrLink82 = 0xD1A6825Eu;
 constexpr uint32_t kAttrLink83 = 0x3E496BEBu;
@@ -46,15 +46,15 @@ constexpr uint32_t kTypeFloat = AnimHash("Float");
 constexpr uint32_t kTypeHash = AnimHash("hash");
 constexpr uint32_t kTypeInt = AnimHash("int");
 constexpr uint32_t kAttrCameraDef = AnimHash("CameraDef");
-constexpr uint32_t kAttrPtName = 0x8D47DA8Fu;   // NOTE: name unknown (point instance name)
+constexpr uint32_t kAttrPtName = ape::NameHash("PtName");  // NOTE: name unknown (point instance name)
 constexpr uint32_t kAttrFov = AnimHash("FOV");
-constexpr uint32_t kAttrReleaseTime = 0x230A334Du;  // NOTE: name unknown
-constexpr uint32_t kAttrSeqWait = 0x8488565Bu;      // NOTE: name unknown; shared by several Seq commands
+constexpr uint32_t kAttrReleaseTime = ape::NameHash("EaseOutTime");
+constexpr uint32_t kAttrSeqWait = ape::NameHash("waitUntilFinished");  // NOTE: name unknown; shared by several Seq commands
 constexpr uint32_t kAttrEntity = AnimHash("Entity");
 constexpr uint32_t kAttrRadius = AnimHash("radius");
 constexpr uint32_t kAttrDuration = AnimHash("duration");
 constexpr uint32_t kAttrMagnitude = AnimHash("Magnitude");
-constexpr uint32_t kAttrStartMagnitude = 0x793E3FEEu;  // NOTE: name unknown
+constexpr uint32_t kAttrStartMagnitude = ape::NameHash("StartMagnitude");
 constexpr uint32_t kAttrFalloffMode = AnimHash("FalloffMode");
 constexpr uint32_t kAttrFalloffStartTime = AnimHash("FalloffStartTime");
 constexpr uint32_t kAttrPitch = AnimHash("Pitch");
@@ -70,7 +70,7 @@ constexpr uint32_t kAttrDamage14 = 0x61CAD819u;  // NOTE: name unknown
 constexpr uint32_t kAttrDamage18 = 0x806E6EC3u;  // NOTE: name unknown
 constexpr uint32_t kAttrDamage = AnimHash("Damage");
 constexpr uint32_t kAttrType = AnimHash("Type");
-constexpr uint32_t kAttrDamage20 = 0x1B75F0DAu;  // NOTE: name unknown
+constexpr uint32_t kAttrDamage20 = ape::NameHash("KnockbackImpulse");
 
 constexpr float kDegToRad = 0.017453292f;
 const ape::Vec3 kZero = {0.0f, 0.0f, 0.0f, 0.0f};  // NOTE: console global 0x01164B40
@@ -582,7 +582,7 @@ void RegisterScriptCommandsX()
     prototypes.Add(0x91B5C0DDu, new SeqCameraCutCommand());
     prototypes.Add(0x99F875FEu, new SeqCameraReleaseCommand());
     prototypes.Add(0x053879BEu, new SeqCameraShakeCommand());
-    prototypes.Add(0x03D3CE95u, new SeqMoveToPointCommand());
+    prototypes.Add(ape::NameHash("Climb"), new SeqMoveToPointCommand());
     prototypes.Add(AnimHash("SeqDamage"), new SeqDamageCommand());
     prototypes.Add(0xFF8D82F5u, new SeqAttachCommand());
 }

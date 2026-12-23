@@ -56,9 +56,9 @@ namespace {
 const ape::Vec3 kZero{0.0f, 0.0f, 0.0f, 0.0f};
 
 // A vehicle destroyed by water freezes where it sank.
-constexpr uint32_t kDamage_Water = 0x04E8CCF7u;
+constexpr uint32_t kDamage_Water = ape::NameHash("Water");
 // Script state of a hit that did not destroy the vehicle.
-constexpr uint32_t kScript_Hit = 0x707A34ABu;
+constexpr uint32_t kScript_Hit = ape::NameHash("onHitReact");
 // Game event sent to a character the vehicle runs into.
 constexpr uint32_t kEvent_RunOver = 0xCABD90E7u;   // NOTE: name unknown
 // Collision layers the contact code tells apart. NOTE: names from use.
@@ -479,9 +479,9 @@ void WheeledVehicle::CreateWheels()
 
 namespace {
 
-constexpr uint32_t kScriptVar_This = 0x0027469Eu;   // "this"
-constexpr uint32_t kGunState_On = 0x000009DFu;      // "On"
-constexpr uint32_t kGunState_End = 0x00010CBBu;     // "End"
+constexpr uint32_t kScriptVar_This = ape::NameHash("this");
+constexpr uint32_t kGunState_On = ape::NameHash("On");
+constexpr uint32_t kGunState_End = ape::NameHash("End");
 
 // A new instance of the library's script `name` with its "this" variable
 // bound to `entity`; null when the library has no such script.
@@ -899,20 +899,20 @@ namespace {
 // ground, three in the air, the rider's "out" state, and the exit states some
 // of them pass through when left. NOTE: only "Idle" is a known name.
 constexpr uint32_t kDrive_Ground = ape::AnimHash("Idle");
-constexpr uint32_t kDrive_Ground3D4 = 0x594B024Bu;
-constexpr uint32_t kDrive_Ground3CC = 0xCE2E6B3Du;
-constexpr uint32_t kDrive_Air = 0x0D94B291u;
+constexpr uint32_t kDrive_Ground3D4 = ape::NameHash("StartDriveBackward");
+constexpr uint32_t kDrive_Ground3CC = ape::NameHash("StartDriveForward");
+constexpr uint32_t kDrive_Air = ape::NameHash("idleInAir");
 constexpr uint32_t kDrive_Air3D4 = 0xAB6ADA7Au;
-constexpr uint32_t kDrive_Air3CC = 0xE15D38C8u;
-constexpr uint32_t kDrive_RiderOut = 0x7D22E5CDu;
+constexpr uint32_t kDrive_Air3CC = ape::NameHash("startDriveForwardInAir");
+constexpr uint32_t kDrive_RiderOut = ape::NameHash("StartOff");
 
 struct DriveExit {
     uint32_t state;
     uint32_t exit;
 };
 constexpr DriveExit kDriveExits[5] = {
-    {kDrive_Ground3CC, 0x9B04BE36u}, {kDrive_Ground3D4, 0x273F0E72u}, {kDrive_Air3CC, 0x4090D96Fu},
-    {kDrive_Air3D4, 0x32AB4EB3u},    {kDrive_RiderOut, 0x7A29A6B4u},
+    {kDrive_Ground3CC, ape::NameHash("EndDriveForward")}, {kDrive_Ground3D4, ape::NameHash("EndDriveBackward")}, {kDrive_Air3CC, 0x4090D96Fu},
+    {kDrive_Air3D4, ape::NameHash("endDriveBackwardInAir")},    {kDrive_RiderOut, ape::NameHash("EndOff")},
 };
 
 uint32_t DriveState(bool airborne, float field3CC, float field3D4)
@@ -959,8 +959,8 @@ bool IsVehicleDefComponent(uint32_t type)
     }
 }
 
-constexpr uint32_t kObjectTag_Entity = 0x02235C33u;   // HashNameNoCase("pEntity")
-constexpr uint32_t kScriptState_Spawned = 0x3F2950FFu;
+constexpr uint32_t kObjectTag_Entity = ape::NameHash("pEntity");
+constexpr uint32_t kScriptState_Spawned = ape::NameHash("Disguise");
 
 } // namespace
 
@@ -1140,25 +1140,25 @@ void ResolveWheeledVehicleDefLinks(WheeledVehicleDefLink* link)
 namespace {
 
 // Child elements of a wheeled vehicle definition.
-constexpr uint32_t kElem_Sounds = 0x92234D44u;
-constexpr uint32_t kElem_Controls = 0x0CDB36B6u;
-constexpr uint32_t kElem_Effects = 0xBD7C04E2u;
-constexpr uint32_t kElem_Chassis = 0x56D96206u;          // "Chassis"
-constexpr uint32_t kElem_Engine = 0x7A2AEE42u;
-constexpr uint32_t kElem_Transmission = 0x8396A9E4u;
+constexpr uint32_t kElem_Sounds = ape::NameHash("Sounds");
+constexpr uint32_t kElem_Controls = ape::NameHash("Controls");
+constexpr uint32_t kElem_Effects = ape::NameHash("Effects");
+constexpr uint32_t kElem_Chassis = ape::NameHash("Chassis");
+constexpr uint32_t kElem_Engine = ape::NameHash("engine");
+constexpr uint32_t kElem_Transmission = ape::NameHash("transmission");
 constexpr uint32_t kElem_Body = 0xC539E29Cu;             // NOTE: name unknown (chassisColDefName, hit reactions)
-constexpr uint32_t kElem_DriverInput = 0xCB932C82u;      // "driverInput"
-constexpr uint32_t kElem_Steering = 0x833E1871u;         // "Steering"
-constexpr uint32_t kElem_Brake = 0x03C8530Bu;            // "brake"
-constexpr uint32_t kElem_Aerodynamics = 0x9B104075u;     // "Aerodynamics"
-constexpr uint32_t kElem_VelocityDamper = 0x8D8E0AAAu;   // "VelocityDamper"
-constexpr uint32_t kElem_TyreMarks = 0x2F963EAEu;        // "TyreMarks"
-constexpr uint32_t kElem_Disguise = 0x3F2950FFu;         // "Disguise"
-constexpr uint32_t kElem_Collision = 0x169B5712u;        // "Collision"
-constexpr uint32_t kElem_5F0 = 0x27AFC5F7u;              // NOTE: name unknown
-constexpr uint32_t kElem_Reorient = 0x13A2F438u;         // "Reorient"
-constexpr uint32_t kElem_Combat = 0x76D1F2F4u;           // "Combat"
-constexpr uint32_t kAttr_Script = 0x9178C4CBu;           // "script"
+constexpr uint32_t kElem_DriverInput = ape::NameHash("driverInput");
+constexpr uint32_t kElem_Steering = ape::NameHash("Steering");
+constexpr uint32_t kElem_Brake = ape::NameHash("brake");
+constexpr uint32_t kElem_Aerodynamics = ape::NameHash("Aerodynamics");
+constexpr uint32_t kElem_VelocityDamper = ape::NameHash("VelocityDamper");
+constexpr uint32_t kElem_TyreMarks = ape::NameHash("TyreMarks");
+constexpr uint32_t kElem_Disguise = ape::NameHash("Disguise");
+constexpr uint32_t kElem_Collision = ape::NameHash("Collision");
+constexpr uint32_t kElem_5F0 = ape::NameHash("Landing");
+constexpr uint32_t kElem_Reorient = ape::NameHash("Reorient");
+constexpr uint32_t kElem_Combat = ape::NameHash("Combat");
+constexpr uint32_t kAttr_Script = ape::NameHash("script");
 
 constexpr float kDegToRad = 0.0174532925f;
 constexpr float kMphToMetresPerSecond = 0.44704f;
@@ -1261,29 +1261,29 @@ void WheeledVehicleDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEleme
             ReadVec3(child, 0x9D34EB3Bu, s.field_3A0);
             child->GetHash(0x60A7CE08u, &s.field_3B0, s.field_3B0);
             ReadFloat(child, 0x88D30792u, s.field_3B4);
-            ReadVec3(child, 0xCC0D6864u, s.aimOffset);
+            ReadVec3(child, ape::NameHash("TargetingOffset"), s.aimOffset);
             ReadVec3(child, 0x118A5989u, s.hitImpulse);
             child->GetBool(0x87D992E4u, &s.limitContacts, s.limitContacts);
             break;
         case kElem_DriverInput:
-            ReadFloat(child, 0x6D8739A3u, s.slopeChangePointX);
-            ReadFloat(child, 0x72CCD0E7u, s.initialSlope);
-            ReadFloat(child, 0x4CB13E10u, s.deadzone);
-            child->GetBool(0x0BBF1633u, &s.autoReverse, s.autoReverse);
+            ReadFloat(child, ape::NameHash("slopeChangePointX"), s.slopeChangePointX);
+            ReadFloat(child, ape::NameHash("initialSlope"), s.initialSlope);
+            ReadFloat(child, ape::NameHash("deadZone"), s.deadzone);
+            child->GetBool(ape::NameHash("autoReverse"), &s.autoReverse, s.autoReverse);
             break;
         case kElem_Steering:
             ReadFloat(child, 0x8A11092Eu, s.maxSpeedFullSteeringAngle);
-            if (child->GetFloat(0xDA300C1Eu, &s.maxSteeringAngle, s.maxSteeringAngle) == ape::xml::kQuery_Ok)
+            if (child->GetFloat(ape::NameHash("maxSteeringAngle"), &s.maxSteeringAngle, s.maxSteeringAngle) == ape::xml::kQuery_Ok)
                 s.maxSteeringAngle *= kDegToRad;
             break;
         case kElem_Brake:
-            ReadFloat(child, 0xB00CD06Bu, s.wheelsMinTimeToBlock);
+            ReadFloat(child, ape::NameHash("wheelsMinTimeToBlock"), s.wheelsMinTimeToBlock);
             break;
         case kElem_Aerodynamics:
-            ReadFloat(child, 0x1BA1E05Eu, s.airDensity);
-            ReadFloat(child, 0x2C8D3E81u, s.frontalArea);
-            ReadFloat(child, 0x98BD8F61u, s.dragCoefficient);
-            ReadFloat(child, 0x8361512Au, s.liftCoefficient);
+            ReadFloat(child, ape::NameHash("airDensity"), s.airDensity);
+            ReadFloat(child, ape::NameHash("frontalArea"), s.frontalArea);
+            ReadFloat(child, ape::NameHash("dragCoefficient"), s.dragCoefficient);
+            ReadFloat(child, ape::NameHash("liftCoefficient"), s.liftCoefficient);
             ReadVec3(child, 0x54BE2A18u, s.extraGravity);
             ReadVec3(child, 0x5196205Bu, s.field_570);
             ReadFloat(child, 0x90C9F34Eu, s.field_580);
@@ -1291,31 +1291,31 @@ void WheeledVehicleDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEleme
                 s.field_584 = ape::FastCos(s.field_580 * kDegToRad);
             break;
         case kElem_VelocityDamper:
-            ReadFloat(child, 0xCB727319u, s.normalSpinDamping);
-            ReadFloat(child, 0x3FE3D40Eu, s.collisionSpinDamping);
-            ReadFloat(child, 0x945A7179u, s.collisionThreshold);
+            ReadFloat(child, ape::NameHash("normalSpinDamping"), s.normalSpinDamping);
+            ReadFloat(child, ape::NameHash("collisionSpinDamping"), s.collisionSpinDamping);
+            ReadFloat(child, ape::NameHash("collisionThreshold"), s.collisionThreshold);
             break;
         case kElem_TyreMarks:
-            ReadFloat(child, 0xF69E13BFu, s.minTyremarkEnergy);
-            ReadFloat(child, 0x6CA14B51u, s.maxTyremarkEnergy);
+            ReadFloat(child, ape::NameHash("minTyremarkEnergy"), s.minTyremarkEnergy);
+            ReadFloat(child, ape::NameHash("maxTyremarkEnergy"), s.maxTyremarkEnergy);
             child->GetInt(0x9318184Eu, &s.tyremarkPoints, s.tyremarkPoints);
             ReadFloat(child, 0xE65EDF26u, s.field_5AC);
             ReadFloat(child, 0xE8727A38u, s.field_5B0);
             child->GetHash(0xA3E926E0u, &s.tyremarkTexture, s.tyremarkTexture);
             break;
         case kElem_Disguise:
-            child->GetHash(0x000107E5u, &s.linkedDef.name, s.linkedDef.name);   // "def"
+            child->GetHash(ape::NameHash("def"), &s.linkedDef.name, s.linkedDef.name);
             ReadFloat(child, 0x00573D73u, s.field_5BC);
             ReadFloat(child, 0x5EEC96C0u, s.field_5C0);
-            ReadFloat(child, 0x1D6C16D5u, s.jumpHeight);
+            ReadFloat(child, ape::NameHash("JumpHeight"), s.jumpHeight);
             child->GetBool(0x6AC01BD5u, &s.field_5C8, s.field_5C8);
             break;
         case kElem_Collision:
             child->GetHash(kAttr_Script, &s.collisionScript, s.collisionScript);
             ReadFloat(child, 0xD7D971C4u, s.contactEffectInterval);
             ReadFloat(child, 0x5C5F952Fu, s.contactEffectSpeed);
-            ReadFloat(child, 0x2AA46FC8u, s.triggerProxyRadius);
-            ReadVec3(child, 0x25CD67C9u, s.triggerProxyOffset);
+            ReadFloat(child, ape::NameHash("triggerProxyRadius"), s.triggerProxyRadius);
+            ReadVec3(child, ape::NameHash("triggerProxyOffset"), s.triggerProxyOffset);
             break;
         case kElem_5F0:
             child->GetHash(kAttr_Script, &s.script5F0, s.script5F0);
@@ -1326,7 +1326,7 @@ void WheeledVehicleDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEleme
             break;
         case kElem_Combat:
             ReadFloat(child, 0xDE42FB0Cu, s.contactDropInterval);
-            ReadFloat(child, 0xDE326D35u, s.contactDropSpeedSq);   // "MinSpeed"
+            ReadFloat(child, ape::NameHash("MinSpeed"), s.contactDropSpeedSq);
             if (s.contactDropSpeedSq >= 0.0f) {
                 const float speed = s.contactDropSpeedSq * kMphToMetresPerSecond;
                 s.contactDropSpeedSq = speed * speed;
@@ -2102,12 +2102,12 @@ void WheeledVehicle::PlayContactEffect()
         return;
 
     // Script states by the side of the vehicle that was hit.
-    constexpr uint32_t kState_Front = 0x51F1D7C3u;
-    constexpr uint32_t kState_Back = 0xA7CBEBEDu;
+    constexpr uint32_t kState_Front = ape::NameHash("chassisFront");
+    constexpr uint32_t kState_Back = ape::NameHash("chassisBack");
     constexpr uint32_t kState_Top = 0xBB175D6Fu;
-    constexpr uint32_t kState_Side = 0x988CA478u;   // also the underside
-    constexpr uint32_t kVar_Frame = 0x001E8ECCu;
-    constexpr uint32_t kVar_112CB2A1 = 0x112CB2A1u;
+    constexpr uint32_t kState_Side = ape::NameHash("Wheels");  // also the underside
+    constexpr uint32_t kVar_Frame = ape::NameHash("Ac9C");
+    constexpr uint32_t kVar_112CB2A1 = ape::NameHash("impactSpeed");
 
     // A frame with the normal as its y axis, x across a reference axis.
     const ape::Vec3& n = contactEffectNormal;

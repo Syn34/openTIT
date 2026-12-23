@@ -27,7 +27,7 @@ const char* const kNameAttribute = "Name";
 const char* const kInheritAttribute = "Inherit";
 
 // Root element of tag setting documents. NOTE: only the hash is known.
-constexpr uint32_t kTagSettingRootHash = 0xC53F7E26;
+constexpr uint32_t kTagSettingRootHash = ape::NameHash("GAMEPlAY");
 
 // Name of the setting file being loaded, set by the header chunk (0x00F668D4).
 const char* g_settingFileName = nullptr;

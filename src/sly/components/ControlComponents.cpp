@@ -1,5 +1,6 @@
 // openTIT - Control components built by code (0x0027C290-0x00280628).
 #include "sly/components/ControlComponents.h"
+#include "ape/core/ApeString.h"
 #include "sly/entity/CharacterStateData.h"
 
 #include "sly/entity/ScriptedEntity.h"
@@ -37,57 +38,57 @@ enum PadButton : uint32_t {
 
 // Player character actions (table 0x00F64A78).
 constexpr ActionBinding kPlayerActions[] = {
-    {0x0022EC2Eu, kPad_Cross},     // "Jump"
-    {0x1AF3AD1Au, kPad_Circle},    // "ClimbAttach"
-    {0x1F3ED668u, kPad_Triangle},  // "ClimbDetach"
-    {0x922FF61Au, kPad_R1},        // "Sprint"
-    {0x898CCF3Fu, kPad_Square},    // "AttackPri"
-    {0x898CD8E9u, kPad_Triangle},  // "AttackSec"
-    {0x898C9641u, kPad_Circle},    // "AttackAlt"
-    {0xDAD5A4F7u, kPad_Circle},    // "Pickpocket"
-    {0x57F4FA42u, kPad_Circle},    // "InteractEnter"
-    {0xD98C2C54u, kPad_Circle},    // "InteractExit"
-    {0xB260869Du, kPad_R3},        // "BinocEnter"
-    {0x81A02899u, kPad_R3},        // "BinocExit"
-    {0xB32303E4u, kPad_R1},        // "BinocShoot"
-    {0xB694FD32u, kPad_R2},        // "SuperAbil1"
-    {0xB694FD33u, kPad_R2},        // "SuperAbil2"
-    {0x3F2950FFu, kPad_L2},        // "Disguise"
-    {0x040C2B85u, kPad_R1},        // "Glide"
-    {0x0000FD25u, kPad_L1},        // "Aim"
-    {0x04B38BFFu, kPad_R1},        // "Shoot"
-    {0x001F32A2u, kPad_Triangle},  // "Bomb"
-    {0x00000A9Bu, kPad_Up},        // "Up"
-    {0x00201CA2u, kPad_Down},      // "Down"
-    {0x00239807u, kPad_Left},      // "Left"
-    {0x04A5C9FCu, kPad_Right},     // "Right"
-    {0x375599D9u, kPad_L3},        // "RadarActivate"
-    {0xF91ADF94u, kPad_R2},        // "CrackShot"
-    {0x0026772Eu, kPad_R2},        // "Roar"
-    {0xBC885EFCu, kPad_R2},        // "BallRoll"
-    {0xEE1B444Eu, kPad_R2},        // "SlowTime"
-    {0x924B3E09u, kPad_R2},        // "SuperJump"
-    {0x6DB2AC20u, kPad_R2},        // "Detonate"
+    {ape::NameHash("Jump"), kPad_Cross},
+    {ape::NameHash("ClimbAttach"), kPad_Circle},
+    {ape::NameHash("ClimbDetach"), kPad_Triangle},
+    {ape::NameHash("Sprint"), kPad_R1},
+    {ape::NameHash("AttackPri"), kPad_Square},
+    {ape::NameHash("AttackSec"), kPad_Triangle},
+    {ape::NameHash("AttackAlt"), kPad_Circle},
+    {ape::NameHash("Pickpocket"), kPad_Circle},
+    {ape::NameHash("InteractEnter"), kPad_Circle},
+    {ape::NameHash("InteractExit"), kPad_Circle},
+    {ape::NameHash("BinocEnter"), kPad_R3},
+    {ape::NameHash("BinocExit"), kPad_R3},
+    {ape::NameHash("BinocShoot"), kPad_R1},
+    {ape::NameHash("SuperAbil1"), kPad_R2},
+    {ape::NameHash("SuperAbil2"), kPad_R2},
+    {ape::NameHash("Disguise"), kPad_L2},
+    {ape::NameHash("Glide"), kPad_R1},
+    {ape::NameHash("Aim"), kPad_L1},
+    {ape::NameHash("Shoot"), kPad_R1},
+    {ape::NameHash("Bomb"), kPad_Triangle},
+    {ape::NameHash("Up"), kPad_Up},
+    {ape::NameHash("Down"), kPad_Down},
+    {ape::NameHash("Left"), kPad_Left},
+    {ape::NameHash("Right"), kPad_Right},
+    {ape::NameHash("RadarActivate"), kPad_L3},
+    {ape::NameHash("CrackShot"), kPad_R2},
+    {ape::NameHash("Roar"), kPad_R2},
+    {ape::NameHash("BallRoll"), kPad_R2},
+    {ape::NameHash("SlowTime"), kPad_R2},
+    {ape::NameHash("SuperJump"), kPad_R2},
+    {ape::NameHash("Detonate"), kPad_R2},
 };
 
 // Vehicle actions (table 0x00AD46A8).
 constexpr ActionBinding kVehicleActions[] = {
-    {0x13A2F438u, kPad_Triangle},  // "Reorient"
-    {0xCC2E66DDu, kPad_Cross},     // "Accelerate"
-    {0xAD399676u, kPad_Square},    // "BrakeAndReverse"
-    {0xA96387FCu, kPad_R2},        // "Handbrake"
-    {0x5F69EA3Eu, kPad_Left},      // "CycleControlLeft"
-    {0x8E29BEA5u, kPad_Right},     // "CycleControlRight"
-    {0x04B38BFFu, kPad_R1},        // "Shoot"
-    {0x3F2950FFu, kPad_L2},        // "Disguise"
-    {0x04C795FEu, kPad_L1},        // "Turbo"
-    {0x0021ED83u, kPad_Circle},    // "Horn"
-    {0x0021ED83u, kPad_L3},        // "Radar" (the hash repeats in the table)
+    {ape::NameHash("Reorient"), kPad_Triangle},
+    {ape::NameHash("Accelerate"), kPad_Cross},
+    {ape::NameHash("BrakeAndReverse"), kPad_Square},
+    {ape::NameHash("Handbrake"), kPad_R2},
+    {ape::NameHash("CycleControlLeft"), kPad_Left},
+    {ape::NameHash("CycleControlRight"), kPad_Right},
+    {ape::NameHash("Shoot"), kPad_R1},
+    {ape::NameHash("Disguise"), kPad_L2},
+    {ape::NameHash("Turbo"), kPad_L1},
+    {ape::NameHash("Horn"), kPad_Circle},
+    {ape::NameHash("Horn"), kPad_L3},  // "Radar" (the hash repeats in the table)
 };
 
 // Radar controller actions (table 0x00AD481C).
 constexpr ActionBinding kRadarActions[] = {
-    {0x0021ED83u, kPad_L3},        // "Radar"
+    {ape::NameHash("Horn"), kPad_L3},  // "Radar"
 };
 
 constexpr int kPlayerActionCount = int(sizeof(kPlayerActions) / sizeof(kPlayerActions[0]));
@@ -442,7 +443,7 @@ void ControlScriptedComponent::LaunchOwnerTo(const ape::Vec3& to, uint32_t extra
     // NOTE: bit 30 of the input flags marks a pending launch (inferred).
     physics->input.flags |= 0x40000000u;
     if (auto* anim = static_cast<AnimComponent*>(owner->GetCharacterComponent()))
-        anim->PlayAnim(1.0f, 0.0f, 0.0f, 0.0f, 0x0022EC2Eu, 0, false, -1);
+        anim->PlayAnim(1.0f, 0.0f, 0.0f, 0.0f, ape::NameHash("Jump"), 0, false, -1);
     owner->SetState(0, 1);
     owner->SetState(1, 1);
     OrOwnerJumpFlags(owner, 0x40000000u | extraJumpFlags);

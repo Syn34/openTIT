@@ -438,8 +438,8 @@ VortexComponent::~VortexComponent() = default;
 
 namespace {
 constexpr uint32_t kTargetState_InVortex = 200;          // TargetableA state while held in the eye
-constexpr uint32_t kVortexHitReaction = 0x0020EE36u;
-constexpr uint32_t kVortexOwnerState_Caught = 0x1B0EEB27u;
+constexpr uint32_t kVortexHitReaction = ape::NameHash("Fire");
+constexpr uint32_t kVortexOwnerState_Caught = ape::NameHash("OnSpitOut");
 constexpr float kVortexEyeKnockback = 5.0f;
 constexpr float kVortexHeight = 4.0f;                    // the box reaches this far above the owner
 constexpr float kVortexMinDistance = 0.01f;
@@ -568,7 +568,7 @@ ScoringComponent::~ScoringComponent() = default;
 void ScoringComponent::Update(float dt) { (void)dt; }
 
 namespace {
-constexpr uint32_t kScorePopupTemplate = 0xC07487ECu;   // HUD element copied for each popup
+constexpr uint32_t kScorePopupTemplate = ape::NameHash("PointPickup");  // HUD element copied for each popup
 constexpr uint32_t kLevelFlag_ScorePopups = 1u << 20;   // level attribute 0x258F3428. NOTE: name unknown
 uint32_t g_scorePopupSerial = 0;                         // 0x00F64C1C
 } // namespace
@@ -638,11 +638,11 @@ void ScoringComponent::ShowScore(int points, uint32_t multiplier)
 // ===========================================================================
 
 namespace {
-constexpr uint32_t kMoverPoint_Entity = 0x7A30D7E3u;    // "Entity": a named entity
+constexpr uint32_t kMoverPoint_Entity = ape::NameHash("Entity");  // "Entity": a named entity
 constexpr uint32_t kMoverPoint_Nearest = 0x70E8DC96u;   // nearest entity of a definition. NOTE: name unknown
 constexpr uint32_t kMoverPoint_Owner = 0xA9CDB8F9u;     // relative to the owner. NOTE: name unknown
 constexpr uint32_t kMoverPath_Default = 0xE2E902C9u;    // NOTE: name unknown
-constexpr uint32_t kMoverPath_Forward = 0x026F1EA5u;    // "Forward"
+constexpr uint32_t kMoverPath_Forward = ape::NameHash("Forward");
 } // namespace
 
 // @func 0x00258008 MoverComponent::MoverComponent
@@ -944,12 +944,12 @@ namespace {
 // Item definitions that count as pickpocket kinds (0x00AD4CC8), bit order
 // of the profile word PlayerProgress::field_134. NOTE: names unknown.
 constexpr uint32_t kPickpocketDefs[18] = {
-    0xDDB1889Cu, 0x4F78B455u, 0x1D0B2B76u, 0x1387BAB3u, 0x65FBC6A0u, 0x20367DB2u,
-    0xEF66D836u, 0x2EDCF318u, 0xAF77C801u, 0x872715F0u, 0xEF30924Fu, 0x6D0337F8u,
-    0xFD50D0D9u, 0x9B490DBBu, 0x88C2C986u, 0x9A355780u, 0x6E4EF71Bu, 0x4C3E730Au,
+    ape::NameHash("SwissCheese"), 0x4F78B455u, 0x1D0B2B76u, ape::NameHash("KabukiMask"), ape::NameHash("MahjongTile"), ape::NameHash("IvoryChopsticks"),
+    ape::NameHash("GoldNugget"), ape::NameHash("DeputyBadge"), ape::NameHash("SilverBuckle"), ape::NameHash("FlintSpearhead"), 0xEF30924Fu, ape::NameHash("PenguinMask"),
+    ape::NameHash("PocketWatch"), ape::NameHash("PlatinumGear"), ape::NameHash("ReptileEye"), ape::NameHash("PearlEarring"), ape::NameHash("ScorpionTail"), ape::NameHash("RubyRing"),
 };
-constexpr uint32_t kAward_PickpocketDefs1 = 0x7FDEFA2Au;
-constexpr uint32_t kAward_PickpocketDefs2 = 0x7FDEFA2Bu;
+constexpr uint32_t kAward_PickpocketDefs1 = ape::NameHash("PickpocketA");
+constexpr uint32_t kAward_PickpocketDefs2 = ape::NameHash("PickpocketB");
 } // namespace
 
 // @func 0x00268158 InventoryComponent::RecordPickpocketedDef

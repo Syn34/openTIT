@@ -1,5 +1,6 @@
 // openTIT - Game services of the later script commands (ScriptServices.h).
 #include "sly/levels/ScriptServices.h"
+#include "ape/core/ApeString.h"
 #include "sly/levels/LevelServices.h"
 
 #include <vector>
@@ -368,7 +369,7 @@ void GameWorldResetValue48C840()
 }
 void* FindObject35B908()
 {
-    constexpr uint32_t kQuickMenuElement = 0x5CB6389Bu;   // 0x00F64D48
+    constexpr uint32_t kQuickMenuElement = ape::NameHash("MapMenu");  // 0x00F64D48
     return hud::FindType10000(kQuickMenuElement);
 }
 void Object35B908SetFlag(void* object, bool value)

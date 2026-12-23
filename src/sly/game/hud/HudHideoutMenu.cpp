@@ -33,14 +33,14 @@ namespace {
 // Menu clips. The transition and closing clips are picked by the page's
 // clip set pair (a, b): a == b -> table "same" by a; a == 0 -> table
 // "fromNone" by b; else table "from" by a (index 0 is never used).
-constexpr uint32_t kClip_Open = 0x8D7B75C2u;
-constexpr uint32_t kClip_ClosePlain = 0x8DD33161u;
-const uint32_t kTransitionFrom[3] = {0, 0xB2F82A59u, 0xB2F82A5Au};       // 0x00ADC65C
-const uint32_t kTransitionFromNone[3] = {0, 0x1AD95738u, 0x1AD95739u};   // 0x00ADC674
-const uint32_t kTransitionSame[3] = {0, 0xEB029F3Cu, 0xEB029F3Du};       // 0x00ADC68C
-const uint32_t kCloseFrom[3] = {0, 0xBCFA3661u, 0xBCFA3662u};            // 0x00ADC668
-const uint32_t kCloseFromNone[3] = {0, 0xB143A780u, 0xB143A781u};        // 0x00ADC680
-const uint32_t kCloseSame[3] = {0, 0x1C3AFE84u, 0x1C3AFE85u};            // 0x00ADC698
+constexpr uint32_t kClip_Open = ape::NameHash("PauseMenu_Intro");
+constexpr uint32_t kClip_ClosePlain = ape::NameHash("PauseMenu_Outro");
+const uint32_t kTransitionFrom[3] = {0, ape::NameHash("PauseMenu_XExpandA"), ape::NameHash("PauseMenu_XExpandB")};  // 0x00ADC65C
+const uint32_t kTransitionFromNone[3] = {0, ape::NameHash("PauseMenu_YExpandA"), ape::NameHash("PauseMenu_YExpandB")};  // 0x00ADC674
+const uint32_t kTransitionSame[3] = {0, ape::NameHash("PauseMenu_XYExpandA"), ape::NameHash("PauseMenu_XYExpandB")};  // 0x00ADC68C
+const uint32_t kCloseFrom[3] = {0, ape::NameHash("PauseMenu_XContractA"), ape::NameHash("PauseMenu_XContractB")};  // 0x00ADC668
+const uint32_t kCloseFromNone[3] = {0, ape::NameHash("PauseMenu_YContractA"), ape::NameHash("PauseMenu_YContractB")};  // 0x00ADC680
+const uint32_t kCloseSame[3] = {0, ape::NameHash("PauseMenu_XYContractA"), ape::NameHash("PauseMenu_XYContractB")};  // 0x00ADC698
 
 const uint8_t kNoTint[4] = {0, 0, 0, 0};
 constexpr uint32_t kGuiEvent_Shutdown = 0x0E;   // NOTE: event sent with the page switch

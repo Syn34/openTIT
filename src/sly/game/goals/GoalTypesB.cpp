@@ -1,5 +1,6 @@
 // openTIT - Camera entity and interaction goals.
 #include "sly/game/goals/GoalTypes.h"
+#include "ape/core/ApeString.h"
 
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/anim/ApeAnimScriptVars.h"
@@ -20,13 +21,13 @@ namespace goals {
 
 namespace {
 
-constexpr uint32_t kAttr_Name   = 0x0024728B;   // "Name"
-constexpr uint32_t kAttr_Target = 0x7A30D7E3;
+constexpr uint32_t kAttr_Name   = ape::NameHash("Name");
+constexpr uint32_t kAttr_Target = ape::NameHash("Entity");
 
 // Hint script variables/state of the camera goal.
 constexpr uint32_t kVar_Binocucom     = 0xEB336A2D;
-constexpr uint32_t kVar_TargetName    = 0x93116591;
-constexpr uint32_t kState_NewTarget   = 0xDC175839;
+constexpr uint32_t kVar_TargetName    = ape::NameHash("Target");
+constexpr uint32_t kState_NewTarget   = ape::NameHash("OnEnter");
 // Vertical field of view assumed for the size test (degrees).
 constexpr float kCameraFov = 55.0f;
 
@@ -54,7 +55,7 @@ Goal* GoalCameraEntity::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
     float cooldown = 15.0f;
     float timer = 0.0f;
     xml->GetFloat(0xDBDD1EA5u, &cooldown, 15.0f);
-    xml->GetFloat(0x71F634BFu, &timer, 0.0f);
+    xml->GetFloat(ape::NameHash("initialDelay"), &timer, 0.0f);
 
     GoalCameraEntity* goal = new GoalCameraEntity(desc);
     goal->countsForGroup = false;
@@ -66,14 +67,14 @@ Goal* GoalCameraEntity::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
         if (child->GetHash(kAttr_Name, &target.name, 0) != 0)
             continue;   // the console warns about the missing name
         float offset[3];
-        child->GetVec3(0x8ACA5893u, offset, kZero);
+        child->GetVec3(ape::NameHash("offset"), offset, kZero);
         SetVec3(target.offset, offset);
         child->GetFloat(0xBBBB80B0u, &target.screenRadius, target.screenRadius);
-        child->GetFloat(0x8E727ACCu, &target.minSize, target.minSize);
+        child->GetFloat(ape::NameHash("DistMin"), &target.minSize, target.minSize);
         // NOTE: the console reads this attribute into the screen radius slot
         // again (overwriting 0xBBBB80B0); the maximum size stays 50.
-        child->GetFloat(0x8E7279DEu, &target.screenRadius, target.screenRadius);
-        child->GetBool(0x1EE7AC93u, &target.binocucomOnly, false);
+        child->GetFloat(ape::NameHash("DistMax"), &target.screenRadius, target.screenRadius);
+        child->GetBool(ape::NameHash("binocucomOnly"), &target.binocucomOnly, false);
         if (goal->targetCount >= kMaxTargets)
             break;
         target.entity = nullptr;
@@ -214,7 +215,7 @@ void GoalCameraEntity::SetStatus(uint8_t newStatus, bool force)
 
 namespace {
 // Check names (table 0x00ADB918), in Check order.
-constexpr uint32_t kCheckNames[5] = {0x7A599AA9, 0x9F632718, 0x72C27306, 0x3ECC2A7C, 0xA5E5BC74};
+constexpr uint32_t kCheckNames[5] = {ape::NameHash("Available"), ape::NameHash("InRange"), ape::NameHash("ACTIVE"), ape::NameHash("Disabled"), ape::NameHash("Deactivate")};
 constexpr uint32_t kAttr_Type = 0x000009E1;
 } // namespace
 
@@ -237,7 +238,7 @@ Goal* GoalInteraction::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
     goal->check = check;
 
     static const uint32_t kOptionAttrs[6] = {
-        0x5D28E3FC, 0x9446A097, 0xD9159FE7, 0x09DA53D5, 0x04656B91, 0x310F51B2,
+        ape::NameHash("HideMarker"), 0x9446A097, 0xD9159FE7, 0x09DA53D5, 0x04656B91, 0x310F51B2,
     };
     for (ape::xml::XmlElement* child = xml->FirstChildElement(kAttr_Target); child;
          child = child->NextSiblingElement(kAttr_Target)) {
@@ -245,9 +246,9 @@ Goal* GoalInteraction::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
         if (child->GetHash(kAttr_Name, &link.name, 0) != 0)
             continue;   // the console warns about the missing name
         float offset[3];
-        child->GetVec3(0x4A4D4D4Du, offset, kZero);
+        child->GetVec3(ape::NameHash("MarkerOffset"), offset, kZero);
         SetVec3(link.offset, offset);
-        child->GetBool(0x76E96977u, &link.showMarker, false);
+        child->GetBool(ape::NameHash("ShowMarker"), &link.showMarker, false);
         bool unused = false;
         child->GetBool(0x3B66FD69u, &unused, false);
         for (int i = 0; i < 6; ++i) {
@@ -354,10 +355,10 @@ namespace goals {
 // GoalScore
 
 namespace {
-constexpr uint32_t kScore_StateScored  = 0x04B14672;
+constexpr uint32_t kScore_StateScored  = ape::NameHash("score");
 constexpr uint32_t kScore_StatCategory = 0xA8B960FF;
 constexpr uint32_t kScore_StatName     = 0x36FB367F;
-constexpr uint32_t kScore_TargetEvent  = 0x879F2BDA;   // kGameEventNames[1]
+constexpr uint32_t kScore_TargetEvent  = ape::NameHash("Destroy");  // kGameEventNames[1]
 
 // Adds `delta` to a completion count, clamped to the score range when set.
 uint8_t ClampProgress(uint32_t value, const GoalScore& goal)
@@ -380,30 +381,30 @@ uint8_t ClampProgress(uint32_t value, const GoalScore& goal)
 namespace {
 // Comparisons ("op", table 0x00ADBB18), in GoalScore::Compare order.
 constexpr uint32_t kCompareNames[5] = {
-    0x00239999,   // "Less"
+    ape::NameHash("Less"),
     0xF6F514EE,   // NOTE: name unknown (at most)
-    0x03F26F14,   // "Equal" (within "range")
-    0x3BB2F7DA,   // "greater"
+    ape::NameHash("Equal"),  // "Equal" (within "range")
+    ape::NameHash("greater"),
     0x037AFE6F,   // NOTE: name unknown (at least)
 };
-constexpr uint32_t kAttr_ScoreOp = 0x000009E1;         // "op"
-constexpr uint32_t kAttr_ScoreTarget = 0x93116591;     // "Target"
-constexpr uint32_t kAttr_Range = 0x04A2411D;           // "range"
-constexpr uint32_t kAttr_Min = 0x00012A32;             // "Min"
-constexpr uint32_t kAttr_Max = 0x00012944;             // "Max"
+constexpr uint32_t kAttr_ScoreOp = ape::NameHash("op");
+constexpr uint32_t kAttr_ScoreTarget = ape::NameHash("Target");
+constexpr uint32_t kAttr_Range = ape::NameHash("range");
+constexpr uint32_t kAttr_Min = ape::NameHash("Min");
+constexpr uint32_t kAttr_Max = ape::NameHash("Max");
 constexpr uint32_t kAttr_NotifyAdvance = 0x512CF5D9;   // NOTE: name unknown
 constexpr uint32_t kAttr_ReportStat = 0x58FA06CA;      // NOTE: name unknown
-constexpr uint32_t kElem_Value = 0x0027873A;           // "Type": points per event group
-constexpr uint32_t kAttr_Count = 0x03D558EF;           // "Count"
-constexpr uint32_t kAttr_Parent = 0x8C3DFCAA;          // NOTE: name unknown
-constexpr uint32_t kAttr_Data = 0x001FE7AA;            // "Data"
-constexpr uint32_t kAttr_MarkerDef = 0x6E6EDD6B;       // NOTE: "markerDef"
-constexpr uint32_t kAttr_Offset = 0x4A4D4D4D;
+constexpr uint32_t kElem_Value = ape::NameHash("Type");  // "Type": points per event group
+constexpr uint32_t kAttr_Count = ape::NameHash("Count");
+constexpr uint32_t kAttr_Parent = ape::NameHash("parent");
+constexpr uint32_t kAttr_Data = ape::NameHash("Data");
+constexpr uint32_t kAttr_MarkerDef = ape::NameHash("markerDef");  // NOTE: "markerDef"
+constexpr uint32_t kAttr_Offset = ape::NameHash("MarkerOffset");
 // Source flag attributes, bit 31 downwards (bits 29 and 24 come from
 // 0x3B66FD69 when it is set).
-constexpr uint32_t kAttr_ShowMarker = 0x76E96977;      // "ShowMarker", bit 31
+constexpr uint32_t kAttr_ShowMarker = ape::NameHash("ShowMarker");  // "ShowMarker", bit 31
 constexpr uint32_t kAttr_Unmark = 0x0137F514;          // bit 30 (default on)
-constexpr uint32_t kAttr_HideMarker = 0x5D28E3FC;      // "HideMarker", bit 28
+constexpr uint32_t kAttr_HideMarker = ape::NameHash("HideMarker");  // "HideMarker", bit 28
 constexpr uint32_t kAttr_Bit27 = 0x9446A097;
 constexpr uint32_t kAttr_Bit26 = 0xD9159FE7;
 constexpr uint32_t kAttr_Bit25 = 0x09DA53D5;
@@ -780,11 +781,11 @@ GoalBinocucomPhoto* s_currentPhotoGoal = nullptr;   // 0x00F64C40
 agl::AglOcclusionQuery* s_photoQuery = nullptr;     // 0x00F64C44
 int s_currentPhotoTarget = 0;                       // 0x0106B544
 
-constexpr uint32_t kPhotoAttr_Name = 0x0024728Bu;            // "Name"
-constexpr uint32_t kPhotoAttr_Entity = 0x7A30D7E3u;          // "Entity" (child element)
-constexpr uint32_t kPhotoAttr_Offset = 0x8ACA5893u;          // "Offset"
-constexpr uint32_t kPhotoAttr_MarkerOffset = 0x4A4D4D4Du;
-constexpr uint32_t kPhotoAttr_DisplayName = 0xE68DF62Du;     // "DisplayName"
+constexpr uint32_t kPhotoAttr_Name = ape::NameHash("Name");
+constexpr uint32_t kPhotoAttr_Entity = ape::NameHash("Entity");  // "Entity" (child element)
+constexpr uint32_t kPhotoAttr_Offset = ape::NameHash("Offset");
+constexpr uint32_t kPhotoAttr_MarkerOffset = ape::NameHash("MarkerOffset");
+constexpr uint32_t kPhotoAttr_DisplayName = ape::NameHash("DisplayName");
 constexpr float kPhotoDegToRad = 0.017453292f;
 
 void DropPhotoQuery()
@@ -841,17 +842,17 @@ Goal* GoalBinocucomPhoto::Create(ape::xml::XmlElement* xml, const GoalDesc* desc
         t.options = kTarget_OptionDE86C5DE | kTarget_Option9896A7D0 | kTarget_OptionFAA75B88;
         if (child->GetHash(kPhotoAttr_Name, &t.name, 0) != ape::xml::kQuery_Ok)
             continue;   // the console warns with the document path
-        child->GetHash(0x39F79104u, &t.bone, t.bone);
+        child->GetHash(ape::NameHash("TargetPart"), &t.bone, t.bone);
         ReadPhotoVec3(child, 0xB095DE33u, t.angles, t.angles);
-        child->GetFloat(0x03B880B3u, &t.angle, g_binocucomPhotoDefaultAngle.Get());
-        child->GetFloat(0x8E727ACCu, &t.distMin, g_binocucomPhotoDefaultDistMin.Get());
-        child->GetFloat(0x8E7279DEu, &t.distMax, g_binocucomPhotoDefaultDistMax.Get());
-        child->GetFloat(0x37FA4A8Cu, &t.distMinClose, g_binocucomPhotoDefaultDistMinClose.Get());
-        child->GetFloat(0xA1D8E6BAu, &t.distMaxClose, g_binocucomPhotoDefaultDistMaxClose.Get());
-        child->GetFloat(0x3FD88018u, &t.distCull, g_binocucomPhotoDefaultDistCull.Get());
+        child->GetFloat(ape::NameHash("ANGLE"), &t.angle, g_binocucomPhotoDefaultAngle.Get());
+        child->GetFloat(ape::NameHash("DistMin"), &t.distMin, g_binocucomPhotoDefaultDistMin.Get());
+        child->GetFloat(ape::NameHash("DistMax"), &t.distMax, g_binocucomPhotoDefaultDistMax.Get());
+        child->GetFloat(ape::NameHash("DistMinClose"), &t.distMinClose, g_binocucomPhotoDefaultDistMinClose.Get());
+        child->GetFloat(ape::NameHash("DistMaxClose"), &t.distMaxClose, g_binocucomPhotoDefaultDistMaxClose.Get());
+        child->GetFloat(ape::NameHash("DistCull"), &t.distCull, g_binocucomPhotoDefaultDistCull.Get());
         ReadPhotoVec3(child, kPhotoAttr_Offset, t.offset, zero);
-        child->GetFloat(0x001D691Du, &t.displayTime, g_binocucomPhotoDefaultDisplayTime.Get());
-        child->GetFloat(0x3450503Fu, &t.occlusionRadius, g_binocucomPhotoDefaultOcclusionRadius.Get());
+        child->GetFloat(ape::NameHash("PhotoDisplayTime"), &t.displayTime, g_binocucomPhotoDefaultDisplayTime.Get());
+        child->GetFloat(ape::NameHash("OcclusionRadius"), &t.occlusionRadius, g_binocucomPhotoDefaultOcclusionRadius.Get());
         child->GetFloat(0x6E3DE0E2u, &t.visibleFraction, 1.0f);
         if (t.visibleFraction > 1.0f)
             t.visibleFraction = 1.0f;
@@ -860,7 +861,7 @@ Goal* GoalBinocucomPhoto::Create(ape::xml::XmlElement* xml, const GoalDesc* desc
         ReadPhotoVec3(child, kPhotoAttr_MarkerOffset, t.markerOffset, t.markerOffset);
 
         ReadPhotoOption(child, 0x3B66FD69u, t.options, kTarget_Option3B66FD69);
-        ReadPhotoOption(child, 0x5D28E3FCu, t.options, kTarget_Option5D28E3FC);
+        ReadPhotoOption(child, ape::NameHash("HideMarker"), t.options, kTarget_Option5D28E3FC);
         ReadPhotoOption(child, 0x9446A097u, t.options, kTarget_Option9446A097);
         ReadPhotoOption(child, 0xD9159FE7u, t.options, kTarget_OptionD9159FE7);
         ReadPhotoOption(child, 0x09DA53D5u, t.options, kTarget_Option09DA53D5);

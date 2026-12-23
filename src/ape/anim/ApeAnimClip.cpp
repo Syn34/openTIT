@@ -67,16 +67,16 @@ constexpr uint32_t kAttr_ClipName = NameHash("ClipName");
 constexpr uint32_t kAttr_AdjustAnimSpeed = NameHash("AdjustAnimSpeed");
 constexpr uint32_t kAttr_Percentage = NameHash("Percentage");
 constexpr uint32_t kAttr_Size = NameHash("Size");
-constexpr uint32_t kAttr_ClipFlag04 = 0x57BAF55F;          // NOTE: name unknown
+constexpr uint32_t kAttr_ClipFlag04 = ape::NameHash("RandomStart");
 constexpr uint32_t kAttr_TransitionClip = 0x91EEB2F8;      // NOTE: transition clip of a blend rule
 constexpr uint32_t kAttr_SetChannelMap = 0xA80F1E14;       // NOTE: channel map override of a set
 constexpr uint32_t kAttr_ClipCountHint = 0xE98F593E;       // NOTE: name unknown
 constexpr uint32_t kAttr_EventInt = 0x1EAA8FE1;            // NOTE: name unknown
 constexpr uint32_t kAttr_EventFloat = 0x27819325;          // NOTE: name unknown
 constexpr uint32_t kAttr_EventHash = 0xF7B7EBB0;           // NOTE: name unknown
-constexpr uint32_t kAttr_EventFlag18 = 0x0D17F9B7;         // NOTE: name unknown
-constexpr uint32_t kAttr_EventBool = 0x8B3AB37D;           // NOTE: name unknown
-constexpr uint32_t kAttr_BlendParam = 0x044DDD31;          // NOTE: name unknown
+constexpr uint32_t kAttr_EventFlag18 = ape::NameHash("FireOnce");
+constexpr uint32_t kAttr_EventBool = ape::NameHash("OnExit");
+constexpr uint32_t kAttr_BlendParam = ape::NameHash("Layer");
 
 constexpr uint32_t kBlendLinear = NameHash("Linear");
 constexpr uint32_t kBlendSlow = NameHash("Slow");
@@ -84,12 +84,12 @@ constexpr uint32_t kAnimNone = NameHash("None");
 
 // Comparison operators of selection elements: the control value against the
 // element's value. NOTE: only "LessThan" and "NotEqual" are known by name.
-constexpr uint32_t kOp_ControlLessEqual = 0x34212D3C;     // default
-constexpr uint32_t kOp_ControlGreaterEqual = 0xC83F23FE;
+constexpr uint32_t kOp_ControlLessEqual = ape::NameHash("LessEqualThan");  // default
+constexpr uint32_t kOp_ControlGreaterEqual = ape::NameHash("LargerEqualThan");
 constexpr uint32_t kOp_LessThan = NameHash("LessThan");
 constexpr uint32_t kOp_ControlGreater = 0x9791C2B8;
 constexpr uint32_t kOp_NotEqual = NameHash("NotEqual");
-static_assert(kOp_LessThan == 0xAB426ABA && kOp_NotEqual == 0x8CF17841, "operator hashes");
+static_assert(kOp_LessThan == 0xAB426ABA && kOp_NotEqual == ape::NameHash("NotEqual"), "operator hashes");
 
 AnimClipElement* EntryElement(AnimClipEntry* entry) { return entry ? &entry->element : nullptr; }
 

@@ -4,6 +4,7 @@
 // Definition vtable 0x00B19FB0, entity 0x00B19FE0.
 #pragma once
 
+#include "ape/core/ApeString.h"
 #include "sly/objects/Trigger.h"
 #include "sly/camera/CameraModes.h"
 #include "sly/camera/CameraSettings.h"
@@ -41,10 +42,10 @@ class CameraBehaviorTriggerDef : public TriggerDef {
 public:
     // Behaviour kinds (name hashes; the names are not recovered). Each
     // changes the deepest camera mode of its kind while a player is inside.
-    static constexpr uint32_t kBehavior_Type1Mode = 0x7BF02FB1u;    // the Follow mode's settings (characters)
-    static constexpr uint32_t kBehavior_Vehicle = 0x3F2F1B0Cu;      // the vehicle camera's target settings (vehicles)
-    static constexpr uint32_t kBehavior_Track = 0x04C5F92Bu;        // the track camera's offsets (characters)
-    static constexpr uint32_t kBehavior_Override = 0x86DF6221u;     // a default camera settings override
+    static constexpr uint32_t kBehavior_Type1Mode = ape::NameHash("follow");  // the Follow mode's settings (characters)
+    static constexpr uint32_t kBehavior_Vehicle = ape::NameHash("Vehicle");  // the vehicle camera's target settings (vehicles)
+    static constexpr uint32_t kBehavior_Track = ape::NameHash("Track");  // the track camera's offsets (characters)
+    static constexpr uint32_t kBehavior_Override = ape::NameHash("Default");  // a default camera settings override
 
     // 0x00216AB0: the block of the behaviour kind is kept.
     explicit CameraBehaviorTriggerDef(const CameraBehaviorTriggerDefDesc& desc);

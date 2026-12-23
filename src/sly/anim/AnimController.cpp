@@ -894,14 +894,14 @@ ape::Matrix34 MatrixFromQs(const HkQsTransform& t)
 namespace {
 // Float tracks the controller forwards to the camera's depth of field
 // (non-skeleton objects only): slot name hashes.
-constexpr uint32_t kTrack_DofNearBlur = 0x2E09C6B8;
-constexpr uint32_t kTrack_DofRange = 0x04A2411D;
+constexpr uint32_t kTrack_DofNearBlur = ape::NameHash("allowNearBlur");
+constexpr uint32_t kTrack_DofRange = ape::NameHash("Range");
 constexpr uint32_t kTrack_CameraFov = 0x000110AD;   // camera instances: field of view
-constexpr uint32_t kTrack_DofFocus = 0xE4AEB56B;
-constexpr uint32_t kTrack_DofIntensity = 0x94D887AD;
+constexpr uint32_t kTrack_DofFocus = ape::NameHash("FocalDist");
+constexpr uint32_t kTrack_DofIntensity = ape::NameHash("BlendAlpha");
 // The camera rig's animated bone (hash of its name without the exporter
 // prefix).
-constexpr uint32_t kCameraBone = 0x760CB725;
+constexpr uint32_t kCameraBone = ape::NameHash("Camera");
 
 } // namespace
 
@@ -1402,8 +1402,8 @@ void AnimController::SetRecordWeight(uint32_t name, float weight, bool immediate
 // @func 0x0035327C AnimController::SetFootIkEnabled
 void AnimController::SetFootIkEnabled(uint32_t name, bool enabled)
 {
-    constexpr uint32_t kBoth = 0x001F3381u;                          // "Both"
-    static const uint32_t kSides[2] = {0x00239807u, 0x04A5C9FCu};    // "left", "right" (0x00ADC0B8)
+    constexpr uint32_t kBoth = ape::NameHash("Both");
+    static const uint32_t kSides[2] = {ape::NameHash("left"), ape::NameHash("right")};  // "left", "right" (0x00ADC0B8)
     if (!records6C)
         return;
     for (uint32_t i = 0; i < records6C->Count(); ++i) {

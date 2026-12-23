@@ -48,16 +48,16 @@ namespace gameplay {
 namespace {
 
 // Script states of the fishing game. NOTE: names unknown.
-constexpr uint32_t kFishSwimSlow = 0x002237D4u;
-constexpr uint32_t kFishSwimFast = 0x7B2E3209u;
-constexpr uint32_t kTrackBandStates[3] = {0x623497B4u, 0x37E2E82Cu, 0x68D46DA2u};
-constexpr uint32_t kCatchLanded = 0x7CA1A33Fu;
+constexpr uint32_t kFishSwimSlow = ape::NameHash("Idle");
+constexpr uint32_t kFishSwimFast = ape::NameHash("faster");
+constexpr uint32_t kTrackBandStates[3] = {ape::NameHash("LowTrackThreshold"), ape::NameHash("MedTrackThreshold"), ape::NameHash("HighTrackThreshold")};
+constexpr uint32_t kCatchLanded = ape::NameHash("OnCaptureFish");
 constexpr uint32_t kCatchLandedLast = 0x096F2755u;   // director script, enough fish landed
-constexpr uint32_t kCatchLost = 0xB690EBCEu;
+constexpr uint32_t kCatchLost = ape::NameHash("OnExitTrack");
 constexpr uint32_t kCatchSnapped = 0xF8AD2842u;
-constexpr uint32_t kCatchTooFast = 0x6236A6FAu;
+constexpr uint32_t kCatchTooFast = ape::NameHash("onCaptureTimeout");
 // Lost while in a tracking band (none for the last band).
-constexpr uint32_t kEscapeStates[3] = {0x6AA200A6u, 0x6AA2031Eu, 0xE99C2A70u};
+constexpr uint32_t kEscapeStates[3] = {ape::NameHash("onExitTrackLow"), ape::NameHash("onExitTrackMed"), 0xE99C2A70u};
 
 ape::ApeAnimScriptInstance* ScriptOf(entity::Entity* entity)
 {
@@ -312,8 +312,8 @@ void FishingMinigame::EndCatch(bool caught, bool snapped, bool tooFast)
 // @func 0x003B5388 FishingMinigame::PublishTrackValue
 void FishingMinigame::PublishTrackValue()
 {
-    constexpr uint32_t kVar_Track = 0xE965B9B4u;
-    constexpr uint32_t kState_Track = 0xAAC9DC92u;
+    constexpr uint32_t kVar_Track = ape::NameHash("MaxTrackTime");
+    constexpr uint32_t kState_Track = ape::NameHash("OnEnterTrack");
     auto publish = [this](ape::ApeAnimScriptInstance* target) {
         if (!target)
             return;
@@ -473,9 +473,9 @@ FishingMinigame::Catch* FishingMinigame::FindNearestCatch(const ape::Vec3& point
 bool FishingMinigame::OnMessage(const Message& message)
 {
     constexpr uint32_t kMsgKey_Fishing = 0x96C4050Cu;
-    constexpr uint32_t kMsg_FishingLost = 0x9CB5529Eu;
-    constexpr uint32_t kScript_Start = 0xCBF1C4F3u;
-    constexpr uint32_t kHud_CapturePrompt = 0x569F957Fu;
+    constexpr uint32_t kMsg_FishingLost = ape::NameHash("Scatter");
+    constexpr uint32_t kScript_Start = ape::NameHash("Activate");
+    constexpr uint32_t kHud_CapturePrompt = ape::NameHash("FX_PS3Controller");
     static const uint8_t kNoTint[4] = {0, 0, 0, 0};   // 0x01164CA4
 
     const auto* goal = static_cast<const goals::Goal*>(owner);
@@ -573,9 +573,9 @@ void FishingMinigame::UpdateCatching(float dt)
 {
     constexpr uint32_t kButton_Land = 0x80u;
     constexpr uint32_t kMsgKey_Fishing = 0x96C4050Cu;
-    constexpr uint32_t kMsg_CatchReleased = 0x9CB5529Eu;   // NOTE: name from use (sent when a catch ends)
-    constexpr uint32_t kState_LandPrompt = 0x8053F8CDu;
-    constexpr uint32_t kAICommand_Landed = 0x03DE9A54u;
+    constexpr uint32_t kMsg_CatchReleased = ape::NameHash("Scatter");  // NOTE: name from use (sent when a catch ends)
+    constexpr uint32_t kState_LandPrompt = ape::NameHash("OnEnterCapture");
+    constexpr uint32_t kAICommand_Landed = ape::NameHash("Death");
     // Mechanic.Fishing.ExitCaptureOnSingleInput: any single button press
     // during the reaction time loses the catch at once.
     const bool anyPressLoses = g_mechanicFishingExitCaptureOnSingleInput;
@@ -786,7 +786,7 @@ ape::Quat ShortestArc(const ape::Vec3& from, const ape::Vec3& to)
 // NOTE: the rotation is applied to the pivot every frame, as on the console.
 void FishingMinigame::UpdateRod()
 {
-    constexpr uint32_t kObject_Rod = 0x45A6A51Au;
+    constexpr uint32_t kObject_Rod = ape::NameHash("STATIC_PS3ControllerObject");
     const ape::Vec3 kUp = {0.0f, 1.0f, 0.0f, 0.0f};   // 0x01164B60
     ape::world::ApeObj* rod = ape::world::FindInstance(kObject_Rod, 0);
     if (!rod || rod->m_pivot == &ape::world::kWorldIdentity)
@@ -812,7 +812,7 @@ void FishingMinigame::UpdateRod()
 // @func 0x003B4670 FishingMinigame::Slot21
 void FishingMinigame::Slot21()
 {
-    constexpr uint32_t kHud_CapturePrompt = 0x569F957Fu;
+    constexpr uint32_t kHud_CapturePrompt = ape::NameHash("FX_PS3Controller");
     hud::ShowByName(kHud_CapturePrompt, false, true, false);
     if (fish && (fish->flags & entity::kEnt_Alive)) {
         fish->Release(true);
@@ -900,7 +900,7 @@ void FishingMinigame::LineCallback(void* unused, void* context)
 // the bone's current position as the aim frame's origin.
 void FishingMinigame::UpdateLine()
 {
-    constexpr uint32_t kBone_Line = 0x906C1024u;
+    constexpr uint32_t kBone_Line = ape::NameHash("Rope_1");
     constexpr uint32_t kBone_CatchMouth = 0x0021C5E0u;
     if (!hooked || !fish)
         return;

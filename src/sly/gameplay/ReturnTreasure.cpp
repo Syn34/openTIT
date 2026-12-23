@@ -30,12 +30,12 @@ namespace gameplay {
 namespace {
 
 constexpr uint32_t kScript_ReturnTreasure = 0x9F90E54Fu;
-constexpr uint32_t kVar_Treasure = 0x811B12AFu;      // "Treasure"
-constexpr uint32_t kVar_Carrier = 0xCBC95E9Eu;       // NOTE: name not recovered
+constexpr uint32_t kVar_Treasure = ape::NameHash("Treasure");
+constexpr uint32_t kVar_Carrier = ape::NameHash("TreasureCollector");  // NOTE: name not recovered
 constexpr uint32_t kState_End = 0x00010CBBu;
-constexpr uint32_t kState_Returned = 0x4CF84295u;
-constexpr uint32_t kState_Lost = 0xE26489ECu;
-constexpr uint32_t kHud_TreasureStatus = 0x937B5F0Au; // HUD element (0x00F64CCC), name not recovered
+constexpr uint32_t kState_Returned = ape::NameHash("OnTreasureSuccess");
+constexpr uint32_t kState_Lost = ape::NameHash("OnTreasureKill");
+constexpr uint32_t kHud_TreasureStatus = ape::NameHash("Ticker");  // HUD element (0x00F64CCC), name not recovered
 constexpr uint32_t kHud_Message = 0x0001447Bu;
 
 // The radar's refresh (0x0029D838; `on` forces it even while it runs).
@@ -113,8 +113,8 @@ void ReturnTreasureMicrogame::Reset()
 
 namespace {
 
-constexpr uint32_t kHud_Timer = 0x04C20F25u;          // "Timer" (0x00F64CD0)
-constexpr uint32_t kState_Grabbed = 0xDED3F9A7u;      // NOTE: treasure script state, name not recovered
+constexpr uint32_t kHud_Timer = ape::NameHash("Timer");  // "Timer" (0x00F64CD0)
+constexpr uint32_t kState_Grabbed = ape::NameHash("treasureCollectStart");  // NOTE: treasure script state, name not recovered
 constexpr uint32_t kState_Started = 0x21D1472Fu;      // NOTE: name not recovered
 
 // The treasure remembers who took it (a counted reference), unless it already
@@ -330,7 +330,7 @@ void ReturnTreasureMicrogame::OnEntityRemoved(entity::Entity* entity)
 
 namespace {
 
-constexpr uint32_t kState_Carried = 0xC4E55EE8u;   // NOTE: state name not recovered
+constexpr uint32_t kState_Carried = ape::NameHash("MoveToBackEnd");  // NOTE: state name not recovered
 constexpr float kPi = 3.14159265f;
 
 // Ease in and out: 0..1 over 0..duration (cosine).

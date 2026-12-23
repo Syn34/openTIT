@@ -24,7 +24,7 @@ namespace {
 
 // Object variable of the phase scripts that refers to the boss.
 constexpr uint32_t kScriptVar_Boss = 0x0027469Eu;
-constexpr uint32_t kScriptState_Spawn = 0x04B6FB5Bu;   // "Spawn"
+constexpr uint32_t kScriptState_Spawn = ape::NameHash("Spawn");
 
 // State names of the phases (string tables 0x00AD9970..0x00AD9B6C).
 const char* const kIdleStates[] = {"None", "Idle", "Done"};
@@ -63,7 +63,7 @@ constexpr uint32_t kScript_TowerShake = 0x27AD9D6Bu;
 // Spline the rope phase's laser follows.
 constexpr uint32_t kSpline_RopeLaser = 0xE9F0AB3Fu;
 // Default fight camera of most phases.
-constexpr uint32_t kCamera_Default = 0xDB8DE820u;
+constexpr uint32_t kCamera_Default = ape::NameHash("Platform_Idle");
 
 ape::Vec3 TuningVector(const ape::TuningVec3& v)
 {
@@ -1699,8 +1699,8 @@ bool MKPhaseTowerShake::UpdatePhase(float dt)
             const entity::Entity* player = MKPlayerCharacter();
             const bool variant = (player->classBits & entity::kClass_20) != 0;
             const MKSequenceBinding bindings[2] = {
-                {0x91FAB2C5u, variant ? 0xFEE2E46Au : 0x00014120u},
-                {0xAA90B7DDu, variant ? 0x7411A023u : 0u},
+                {0x91FAB2C5u, variant ? ape::NameHash("SlyRobin") : 0x00014120u},
+                {0xAA90B7DDu, variant ? ape::NameHash("SKELMAP_SlyToSlyRobin") : 0u},
             };
             const uint32_t sequence = igcSequence;
             b->ClearArmMarkers();

@@ -1,6 +1,7 @@
 // openTIT - Game shell helpers of the game world: options applied to the
 // display, the cutscene queue, GUI helpers used by the menus, player blocks.
 #include "ape/level/ApeGuiMovie.h"
+#include "ape/core/ApeString.h"
 #include "sly/game/SlyGame.h"
 #include "sly/game/SlyGameStateData.h"
 #include "sly/game/SlyGameRender.h"
@@ -181,15 +182,15 @@ void SlyGame::ShowPlayerPower(uint32_t player) const
 uint32_t ContextualMarkerFor(uint32_t characterHash)
 {
     switch (characterHash) {
-    case 0x00014120u: return g_gameContextualSly.Get();            // "Sly"
-    case 0x88397820u: return g_gameContextualMurray.Get();
-    case 0x1D8C2817u: return g_gameContextualBentley.Get();
-    case 0x72CC3493u: return g_gameContextualRioichi.Get();
-    case 0x933D1EE0u: return g_gameContextualKidCooper.Get();
-    case 0xCAC02187u: return g_gameContextualCavemanCooper.Get();
-    case 0xE08BB723u: return g_gameContextualSirGalleth.Get();
-    case 0x04B05162u: return g_gameContextualSalim.Get();
-    case 0xDF0611F9u: return g_gameContextualCarmelita.Get();     // "CarmelitaFox"
+    case ape::NameHash("Sly"): return g_gameContextualSly.Get();
+    case ape::NameHash("Murray"): return g_gameContextualMurray.Get();
+    case ape::NameHash("Bentley"): return g_gameContextualBentley.Get();
+    case ape::NameHash("Rioichi"): return g_gameContextualRioichi.Get();
+    case ape::NameHash("KidCooper"): return g_gameContextualKidCooper.Get();
+    case ape::NameHash("CavemanCooper"): return g_gameContextualCavemanCooper.Get();
+    case ape::NameHash("SirGalleth"): return g_gameContextualSirGalleth.Get();
+    case ape::NameHash("Salim"): return g_gameContextualSalim.Get();
+    case ape::NameHash("CarmelitaFox"): return g_gameContextualCarmelita.Get();
     default: return g_gameContextualSly.Get();
     }
 }
@@ -198,7 +199,7 @@ uint32_t ContextualMarkerFor(uint32_t characterHash)
 // @func 0x004829F0 SlyGame::LoadLevelParams
 void SlyGame::LoadLevelParams(ape::file::File& file)
 {
-    constexpr uint32_t kLevelParamsElement = 0x1AF675EAu;
+    constexpr uint32_t kLevelParamsElement = ape::NameHash("LevelParams");
     ape::xml::XmlDocument document;
     if (!document.LoadFromStream(file, nullptr))
         return;

@@ -3,6 +3,7 @@
 // Hits push the body and hurt the prop by the definition's per-category
 // scales; destroyed props stay in state 7.
 #include "sly/entity/PropEntities.h"
+#include "ape/core/ApeString.h"
 
 #include "sly/entity/CharacterHooks.h"
 #include "sly/entity/EntityHits.h"
@@ -25,7 +26,7 @@ namespace {
 
 // Messages that pay out the prop's score to whoever destroyed it.
 constexpr uint32_t kMsg_Killed = 0xCCF83851u;
-constexpr uint32_t kMsg_B94AE51B = 0xB94AE51Bu;   // NOTE: name unknown
+constexpr uint32_t kMsg_B94AE51B = ape::NameHash("OnPickup");
 constexpr uint32_t kComp_Scoring = 0x28;
 // Entity type bit 1: entities that record what they attack (+0x174).
 constexpr uint32_t kType_Attacker = 0x02;
@@ -80,7 +81,7 @@ void RigidProp::HandleMessage(const EntityMessage& msg)
 void RigidProp::UpdateTransform(float dt)
 {
     Entity::UpdateTransform(dt);
-    constexpr uint32_t kSpinObject = 0x45A6A51Au;
+    constexpr uint32_t kSpinObject = ape::NameHash("STATIC_PS3ControllerObject");
     ape::world::ApeObj* spinner = ape::world::FindInstance(kSpinObject, 0);
     if (!spinner || spinner->m_pivot == &ape::world::kWorldIdentity)
         return;
@@ -187,7 +188,7 @@ float RigidProp::ProjectileDamageScale() const
 // @func 0x001693D0 RigidProp::PostUpdate
 bool RigidProp::PostUpdate(float dt)
 {
-    constexpr uint32_t kScript_Bump = 0x80F43146u;   // NOTE: name from use
+    constexpr uint32_t kScript_Bump = ape::NameHash("Impact");  // NOTE: name from use
     constexpr uint32_t kComp_Scoring = 0x28;
     constexpr float kPartnerPushSpeed = 80.0f;
 

@@ -83,7 +83,7 @@ CombatComponent::~CombatComponent()
 // @func 0x00274EB0 CombatComponent::PlayScript
 ape::ApeAnimScriptInstance* CombatComponent::PlayScript(ape::ApeAnimScript* combatScript, bool restart)
 {
-    constexpr uint32_t kScriptState_End = 0x00010CBBu;   // "End"
+    constexpr uint32_t kScriptState_End = ape::NameHash("End");
     if (script && (combatScript || restart)) {
         script->SetState(kScriptState_End);
         script->SetRemoveWhenFinished(true);
@@ -94,7 +94,7 @@ ape::ApeAnimScriptInstance* CombatComponent::PlayScript(ape::ApeAnimScript* comb
     script = owner->StartScript(combatScript, 0, true);
     if (!script)
         return nullptr;
-    constexpr uint32_t kVar_CollisionGroup = 0x25431D90u;   // NOTE: variable name not known
+    constexpr uint32_t kVar_CollisionGroup = ape::NameHash("SystemGroup");  // NOTE: variable name not known
     ape::ApeAnimScriptVar* var = script->FindVar(kVar_CollisionGroup);
     if (var && var->GetType() == ape::AnimScriptVarType::Int) {
         if (entity::EntityComponent* physics = owner->GetComponent00())
@@ -317,7 +317,7 @@ void CombatComponent::ResetState()
 {
     // Hit reactions whose FX mode (slow time, freeze, ...) ends with them.
     // NOTE: the reaction type names are not known.
-    constexpr uint32_t kFxReactions[] = {0x2DA0A51Du, 0x0020EE36u, 0x00011A6Bu, 0x8CFF6308u};
+    constexpr uint32_t kFxReactions[] = {ape::NameHash("Electric"), ape::NameHash("Fire"), 0x00011A6Bu, ape::NameHash("Poison")};
     constexpr uint32_t kState_Reacting = 0x40000000u;   // field_28 bit 30
     constexpr uint32_t kState_Attacking = 0x80000000u;  // field_28 bit 31
     constexpr uint32_t kComp_Fx = 0x17;
@@ -478,25 +478,25 @@ void CombatComponent::Rumble(float strength, float duration) const
 namespace {
 // Hit reactions that put the owner into an FX mode while they run.
 // NOTE: the reaction type names are not known; the modes say what they are.
-constexpr uint32_t kReact_Electric = 0x2DA0A51Du;
-constexpr uint32_t kReact_Fire     = 0x0020EE36u;
+constexpr uint32_t kReact_Electric = ape::NameHash("Electric");
+constexpr uint32_t kReact_Fire     = ape::NameHash("Fire");
 constexpr uint32_t kReact_Ice      = 0x00011A6Bu;
-constexpr uint32_t kReact_Poison   = 0x8CFF6308u;
+constexpr uint32_t kReact_Poison   = ape::NameHash("Poison");
 // Fallback death reaction of the owner's own table. NOTE: name not known.
-constexpr uint32_t kReact_DefaultDeath = 0x03DE9A54u;
+constexpr uint32_t kReact_DefaultDeath = ape::NameHash("Death");
 
 // Combat script states.
-constexpr uint32_t kScript_Start     = 0xBE54C60Eu;   // the attack starts
+constexpr uint32_t kScript_Start     = ape::NameHash("ChargeStart");  // the attack starts
 constexpr uint32_t kScript_StartLoop = 0x717B5B58u;   // the start animation is over, charging
-constexpr uint32_t kScript_Windup    = 0x989ED0A3u;
-constexpr uint32_t kScript_Active    = 0x72C27306u;
-constexpr uint32_t kScript_Recover   = 0x3B0E0DD4u;
+constexpr uint32_t kScript_Windup    = ape::NameHash("WindUp");
+constexpr uint32_t kScript_Active    = ape::NameHash("ACTIVE");
+constexpr uint32_t kScript_Recover   = ape::NameHash("FollowThrough");
 constexpr uint32_t kScript_HitEnd    = 0x08207E72u;   // the active phase ended on a hit
 
 // Weapons that change what a melee hit does (definition name hashes).
 // NOTE: the weapon names are not known.
-constexpr uint32_t kWeapon_Electric = 0x635FB09Fu;   // hits shock (damage bit 11)
-constexpr uint32_t kWeapon_400      = 0xCBEBC6C2u;   // damage bit 10
+constexpr uint32_t kWeapon_Electric = ape::NameHash("ColeAmp");  // hits shock (damage bit 11)
+constexpr uint32_t kWeapon_400      = ape::NameHash("RatchetWrench");  // damage bit 10
 
 constexpr uint32_t kComp_Fx = 0x17;
 constexpr uint32_t kTypeBit_Character = 3;

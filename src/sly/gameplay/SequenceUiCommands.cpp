@@ -13,7 +13,7 @@ namespace gameplay {
 namespace {
 
 // HUD element animated by SeqHudElementCommand.
-constexpr uint32_t kHudElementHash = 0xF6B16611;
+constexpr uint32_t kHudElementHash = ape::NameHash("CountDown");
 
 // GUI screen and scripts of the cutscene letterbox.
 constexpr const char* kLetterboxScreen = "InGame.Cutscene.Letterbox";

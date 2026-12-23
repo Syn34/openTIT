@@ -50,14 +50,14 @@ namespace {
 // Script states of the page states (0x00F65018). Only "NONE", "Intro",
 // "OnUpdate" and "Outro" are known by name.
 constexpr uint32_t kPageScriptStates[HudType10000::kMap_StateCount] = {
-    0x0024A738u,   // "NONE"
-    0x04296E4Cu,   // "Intro"
-    0xC2361368u,   // "OnUpdate"
+    ape::NameHash("NONE"),
+    ape::NameHash("Intro"),
+    ape::NameHash("OnUpdate"),
     0x8DFFF0E8u,   // map page (plays the "_Idle" clip)
     0xB666CCC6u,   // status page
     0x7AFEC1B4u,   // turning to the map
     0x1F92B87Au,   // turning to the status page
-    0x048129EBu,   // "Outro"
+    ape::NameHash("Outro"),
 };
 
 // The sounds of the HUD bank the element plays.
@@ -67,26 +67,26 @@ constexpr uint32_t kSound_Zoom = 0x34C6B374u;
 // Text record ids the status page fills in.
 constexpr uint32_t kRecord_Level = 0x2A650554u;
 constexpr uint32_t kRecord_MapNote = 0xED264556u;
-constexpr uint32_t kRecord_Episode = 0xEB9FD13Du;
+constexpr uint32_t kRecord_Episode = ape::NameHash("EpisodeTitle");
 constexpr uint32_t kRecord_TimePeriod = 0x9865DF4Au;
-constexpr uint32_t kRecord_Job = 0xCF8544BBu;
-constexpr uint32_t kRecord_Goal = 0x225F2705u;
-constexpr uint32_t kRecord_GameComplete = 0x6BCA532Bu;
-constexpr uint32_t kRecord_EpisodeComplete = 0x26DA6014u;
-constexpr uint32_t kRecord_Bottles = 0xDE006FF7u;
+constexpr uint32_t kRecord_Job = ape::NameHash("JobTitle");
+constexpr uint32_t kRecord_Goal = ape::NameHash("GoalTitle");
+constexpr uint32_t kRecord_GameComplete = ape::NameHash("GameComplete");
+constexpr uint32_t kRecord_EpisodeComplete = ape::NameHash("EpisodeComplete");
+constexpr uint32_t kRecord_Bottles = ape::NameHash("Bottles_Numerator");
 constexpr uint32_t kRecord_BottleTotal = 0xF1FB3454u;
-constexpr uint32_t kRecord_Masks = 0xF17AEB11u;
-constexpr uint32_t kRecord_MaskTotal = 0x10C350EEu;
+constexpr uint32_t kRecord_Masks = ape::NameHash("Masks_Numerator");
+constexpr uint32_t kRecord_MaskTotal = ape::NameHash("Masks_Denominator");
 constexpr uint32_t kRecord_Treasures = 0x0BBAEF6Eu;
-constexpr uint32_t kRecord_TreasureTotal = 0x9B13B20Bu;
-constexpr uint32_t kRecord_Safe = 0xC1CE33D0u;
-constexpr uint32_t kRecord_SafeTotal = 0x196765EDu;
+constexpr uint32_t kRecord_TreasureTotal = ape::NameHash("Treasures_Denominator");
+constexpr uint32_t kRecord_Safe = ape::NameHash("Safes_Numerator");
+constexpr uint32_t kRecord_SafeTotal = ape::NameHash("Safes_Denominator");
 
 // The back button prompt the hideout shows next to the map (0x00F64CE4).
 // NOTE: element name unknown.
-constexpr uint32_t kBackPromptElement = 0xB4D251F9u;
+constexpr uint32_t kBackPromptElement = ape::NameHash("LeftButton");
 // Spawn group of the clue bottles. NOTE: name unknown.
-constexpr uint32_t kBottleSpawnGroup = 0xFE71E1BBu;
+constexpr uint32_t kBottleSpawnGroup = ape::NameHash("SSpawnerGroup_Bottle");
 // Episode icon instances per episode id (0x00F64F48). NOTE: the instance
 // names are not recovered; the last entry repeats the first instance.
 struct EpisodeIcon {
@@ -94,9 +94,9 @@ struct EpisodeIcon {
     uint32_t instance;
 };
 constexpr EpisodeIcon kEpisodeIconTable[HudType10000::kEpisodeIcons] = {
-    {0xC04EF95Cu, 0x95E8C160u}, {0x04318BE6u, 0x95E8C0B5u}, {0x002899AFu, 0x95E8C24Fu},
-    {0x80624694u, 0x95E8C087u}, {0xCB3407A9u, 0x95E8C018u}, {0x738D14AAu, 0x95E8BFA0u},
-    {0xD598818Bu, 0x95E8C160u},
+    {ape::NameHash("Paris Prologue"), ape::NameHash("STATIC_MapMenuMaskIconPA")}, {ape::NameHash("Japan"), ape::NameHash("STATIC_MapMenuMaskIconJP")}, {0x002899AFu, ape::NameHash("STATIC_MapMenuMaskIconWW")},
+    {ape::NameHash("IceAge"), ape::NameHash("STATIC_MapMenuMaskIconIA")}, {ape::NameHash("England"), ape::NameHash("STATIC_MapMenuMaskIconEN")}, {ape::NameHash("Arabia"), ape::NameHash("STATIC_MapMenuMaskIconAR")},
+    {ape::NameHash("Paris Epilogue"), ape::NameHash("STATIC_MapMenuMaskIconPA")},
 };
 
 // Pad buttons of the map pages (application player block +0xB8).

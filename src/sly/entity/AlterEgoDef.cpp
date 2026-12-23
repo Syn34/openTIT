@@ -1,6 +1,7 @@
 // openTIT - Alter ego definitions and their entities' construction
 // (0x00175DB0-0x00177AD0; see PropEntities.h).
 #include "sly/entity/PropEntities.h"
+#include "ape/core/ApeString.h"
 
 #include "ape/world/ApeBase.h"
 #include "ape/world/ApeInstances.h"
@@ -96,16 +97,16 @@ void AlterEgoDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* el
 
     const char* body = elem->GetString("colObjName");
     bodyName = body ? body : defaults.bodyName;
-    elem->GetFloat(0x0023FEF4u, &mass, defaults.mass);
-    elem->GetFloat(0xD9BA76FAu, &friction, defaults.friction);
-    elem->GetFloat(0x5AF2884Au, &restitution, defaults.restitution);
-    elem->GetFloat(0xA1FDE21Du, &linearDamping, defaults.linearDamping);
-    elem->GetFloat(0x8933D0E0u, &angularDamping, defaults.angularDamping);
-    elem->GetFloat(0xCEDD379Au, &field_94, defaults.field_94);
-    elem->GetFloat(0x43B894DBu, &field_98, defaults.field_98);
+    elem->GetFloat(ape::NameHash("Mass"), &mass, defaults.mass);
+    elem->GetFloat(ape::NameHash("friction"), &friction, defaults.friction);
+    elem->GetFloat(ape::NameHash("restitution"), &restitution, defaults.restitution);
+    elem->GetFloat(ape::NameHash("linearDamping"), &linearDamping, defaults.linearDamping);
+    elem->GetFloat(ape::NameHash("angularDamping"), &angularDamping, defaults.angularDamping);
+    elem->GetFloat(ape::NameHash("GravityScalar"), &field_94, defaults.field_94);
+    elem->GetFloat(ape::NameHash("LifetimeMax"), &field_98, defaults.field_98);
     for (int i = 0; i < 10; ++i)
         elem->GetFloat(kAttr_Damage[i], DamageField(damage, i), *DamageField(defaults.damage, i));
-    elem->GetFloat(0x07EC64FFu, &field_C4, defaults.field_C4);
+    elem->GetFloat(ape::NameHash("FadeOutTime"), &field_C4, defaults.field_C4);
     elem->GetFloat(0x28672FC6u, &angleMin, defaults.angleMin);
     elem->GetFloat(0xBBC90058u, &angleMax, defaults.angleMax);
     angleMin = angleMin * 3.1415f / 180.0f;
@@ -227,13 +228,13 @@ void AlterEgoBentleyDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElem
 
     const char* body = elem->GetString("colObjName");
     bodyName = body ? body : defaults.bodyName;
-    elem->GetFloat(0x0023FEF4u, &mass, defaults.mass);
-    elem->GetFloat(0xD9BA76FAu, &friction, defaults.friction);
-    elem->GetFloat(0x5AF2884Au, &restitution, defaults.restitution);
-    elem->GetFloat(0x43B894DBu, &field_8C, defaults.field_8C);
+    elem->GetFloat(ape::NameHash("Mass"), &mass, defaults.mass);
+    elem->GetFloat(ape::NameHash("friction"), &friction, defaults.friction);
+    elem->GetFloat(ape::NameHash("restitution"), &restitution, defaults.restitution);
+    elem->GetFloat(ape::NameHash("LifetimeMax"), &field_8C, defaults.field_8C);
     for (int i = 0; i < 10; ++i)
         elem->GetFloat(kAttr_Damage[i], DamageField(damage, i), *DamageField(defaults.damage, i));
-    elem->GetHash(0x3A15BFABu, &field_BC, defaults.field_BC);
+    elem->GetHash(ape::NameHash("SoundBank"), &field_BC, defaults.field_BC);
     flags[0] = true;
 }
 

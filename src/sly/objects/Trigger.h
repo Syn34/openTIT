@@ -13,6 +13,7 @@
 //   * the entity (TriggerBase, vtable 0x00B19558; plain Trigger 0x00B19698).
 #pragma once
 
+#include "ape/core/ApeString.h"
 #include "sly/objects/ObjectsBase.h"
 #include "sly/objects/ObjectsHooks.h"
 
@@ -24,8 +25,8 @@ namespace sly {
 namespace objects {
 
 // Trigger attribute name hashes (HashNameNoCase).
-constexpr uint32_t kAttr_StartEnabled = 0xBEF25C9F;   // "StartEnabled"
-constexpr uint32_t kAttr_NavObstacle  = 0x778A1C92;   // "NavObstacle"
+constexpr uint32_t kAttr_StartEnabled = ape::NameHash("StartEnabled");
+constexpr uint32_t kAttr_NavObstacle  = ape::NameHash("NavObstacle");
 // NOTE: the two flags below have no recovered name. The first restricts the
 // trigger to players, the second posts the enter/leave events for every entity
 // (not only players) with player index 0.

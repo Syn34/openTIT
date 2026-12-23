@@ -14,10 +14,10 @@ namespace goals {
 namespace {
 
 // Hint script variables and states of a progress group.
-constexpr uint32_t kVar_LastCompleted  = 0x502765C7;
-constexpr uint32_t kVar_CompletedCount = 0x4D9D2995;
+constexpr uint32_t kVar_LastCompleted  = ape::NameHash("LastCompletedChild");
+constexpr uint32_t kVar_CompletedCount = ape::NameHash("numChildCompleted");
 constexpr uint32_t kVar_AllComplete    = 0xD808DBB9;
-constexpr uint32_t kState_ChildDone    = 0xB35324B5;
+constexpr uint32_t kState_ChildDone    = ape::NameHash("newChildComplete");
 constexpr uint32_t kState_AllComplete  = 0xD808DBB9;
 
 void SetIntVar(ape::ApeAnimScriptInstance* instance, uint32_t name, int32_t value)

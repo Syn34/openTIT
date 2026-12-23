@@ -1,5 +1,6 @@
 // openTIT - GUI files: the resource that loads a GUI XML file.
 #include "ape/level/ApeGuiFile.h"
+#include "ape/core/ApeString.h"
 
 #include "ape/level/ApeGuiCreate.h"
 #include "ape/level/ApeGuiScript.h"
@@ -31,8 +32,8 @@ constexpr uint32_t kElemFontSet = Hash("font");
 constexpr uint32_t kElemScripts = Hash("scripts");
 constexpr uint32_t kElemScript = Hash("script");
 // NOTE: element holding the object tree, name unknown.
-constexpr uint32_t kElemObjects = 0xA7D40E5E;
-static_assert(kElemAssets == 0x73A36783u, "assets element hash");
+constexpr uint32_t kElemObjects = ape::NameHash("instances");
+static_assert(kElemAssets == ape::NameHash("Assets"), "assets element hash");
 
 } // namespace
 

@@ -1,5 +1,6 @@
 // openTIT - Scripted actors (see ActorEntities.h).
 #include "sly/entity/ActorEntities.h"
+#include "ape/core/ApeString.h"
 #include "sly/entity/EntityTuning.h"
 #include <cstdio>
 #include "agl/AglResources.h"
@@ -454,8 +455,8 @@ namespace {
 bool TimerExpired(float elapsed, float duration) { return duration < 0.0f || duration <= elapsed; }
 // State names of the switch positions (0x00F64A18 / 0x00F64A20). NOTE:
 // strings unknown; 0x00F64A10/14 next to them are "Off"/"On".
-constexpr uint32_t kSwitchSlot4States[2] = { 0xDA129A8Fu, 0xD57C789Fu };
-constexpr uint32_t kSwitchSlot1States[2] = { 0x0181FDFFu, 0x39DAE72Fu };
+constexpr uint32_t kSwitchSlot4States[2] = { 0xDA129A8Fu, ape::NameHash("onIdle_switchOn") };
+constexpr uint32_t kSwitchSlot1States[2] = { ape::NameHash("offIdle_switchOff"), 0x39DAE72Fu };
 // Interaction kind mask offered by the switch per position.
 constexpr uint32_t kSwitchInteraction[2] = { 4, 0 };
 } // namespace
@@ -499,7 +500,7 @@ void SoundActorB16B48::SetLight(bool on)
 }
 
 namespace {
-constexpr uint32_t kVar_LightToucher = 0x8CD18EE1u;   // NOTE: name unknown
+constexpr uint32_t kVar_LightToucher = ape::NameHash("Player");
 
 ape::world::ApeObj* FindLightObject(ActorEntity& actor, uint32_t name)
 {
@@ -724,7 +725,7 @@ void SoundActorB16678::Refresh()
 void SoundActorB16678::HandleMessage(const EntityMessage& msg)
 {
     constexpr uint32_t kMsg_Unlock = 0x4DA1B5C3u;   // NOTE: names unknown
-    constexpr uint32_t kMsg_Lock = 0x59676D2Au;
+    constexpr uint32_t kMsg_Lock = ape::NameHash("ForceLockSwitch");
     if (msg.id == kMsg_Unlock)
         switchFlags &= ~0x20;
     else if (msg.id == kMsg_Lock)
@@ -995,7 +996,7 @@ namespace {
 // Alternative slot states of SoundActorB17270. NOTE: names unknown; the
 // plain ones are the slot names.
 constexpr uint32_t kB17270_Slot2Engaged = 0xDBA69E75u;
-constexpr uint32_t kB17270_Slot6Alt = 0x8C7121FCu;
+constexpr uint32_t kB17270_Slot6Alt = ape::NameHash("attackRampdown");
 constexpr float kScriptStep = 1.0f / 60.0f;
 
 bool B17270Waiting(SoundActorB17270* actor, float elapsed, float duration, bool coolDown)
@@ -1257,10 +1258,10 @@ ObjectActor::~ObjectActor()
 
 namespace {
 
-constexpr uint32_t kTweenReticleHud = 0x2AC9ADE1u;      // NOTE: the lock-on HUD element (+0x350)
-constexpr uint32_t kTweenReticlePart = 0x2C33A9C1u;     // first of the four reticle parts (+i)
-constexpr uint32_t kTweenReticleMaterial = 0x9F2A3C90u;
-constexpr uint32_t kTweenDefaultName398 = 0xF0223814u;
+constexpr uint32_t kTweenReticleHud = ape::NameHash("FX_SlyRobinFocus");  // NOTE: the lock-on HUD element (+0x350)
+constexpr uint32_t kTweenReticlePart = ape::NameHash("STATIC_SlyRobinReticlePulseA");  // first of the four reticle parts (+i)
+constexpr uint32_t kTweenReticleMaterial = ape::NameHash("Mat_SlyRobinPulse");
+constexpr uint32_t kTweenDefaultName398 = ape::NameHash("ArrowBucketB_AttachArrow");
 constexpr uint32_t kTweenFiredDefClass = kDefClass_Physical;
 constexpr uint32_t kTweenOfferedDefType = 0x1000u;      // definition type bit 12
 constexpr uint32_t kTweenPhantomLayer = 6;
@@ -1369,7 +1370,7 @@ void TweenActor::ShowReticleHud(bool show, bool force)
     constexpr uint32_t kShown = 0x00080000u;               // tween flag 19
     constexpr uint32_t kScripted = 0x04000000u;            // tween flag 26
     constexpr uint32_t kIntroScript = 0xEAD85853u;
-    constexpr uint32_t kOutroScript = 0x9E42A8A2u;
+    constexpr uint32_t kOutroScript = ape::NameHash("FadeOutReticle");
     const bool shown = (tweenFlags & kShown) != 0;
     if (shown != show || force) {
         if (reticleHud) {
@@ -1408,7 +1409,7 @@ Entity* TweenActor::SpawnRopePiece(EntityDef* pieceDef, uint32_t segments, const
 void TweenActor::CutRope(uint32_t segment)
 {
     constexpr uint32_t kCutScript = 0x88F3C164u;
-    constexpr uint32_t kCutFrameVar = 0x7729DA2Fu;
+    constexpr uint32_t kCutFrameVar = ape::NameHash("CutMtx");
     for (Entity*& piece : field_33C) {
         if (piece)
             piece->Release(true);
@@ -1624,8 +1625,8 @@ ape::Matrix34 TweenActor::FireFrame() const
 // @func 0x001F0694 TweenActor::StartUserPropScript
 void TweenActor::StartUserPropScript()
 {
-    constexpr uint32_t kUserProp = 0x366FD481u;
-    constexpr uint32_t kVarThis = 0x0027469Eu;   // "this"
+    constexpr uint32_t kUserProp = ape::NameHash("SlyRobinArrow_01");
+    constexpr uint32_t kVarThis = ape::NameHash("this");
     if (!field_358 || FindEntity(kUserProp))
         return;
     ape::ApeAnimScript* script = ape::ApeAnimScriptLibrary::FindScriptAnywhere(field_390[2], 0, true);
@@ -1672,7 +1673,7 @@ void TweenActor::ApplyVisibility(bool visible)
 namespace {
 // Script message posted when an interaction with the tween actor begins.
 // NOTE: names unknown.
-constexpr uint32_t kMsgKey_TweenBegin = 0x55B67D7Cu;
+constexpr uint32_t kMsgKey_TweenBegin = ape::NameHash("TgtRange");
 constexpr uint32_t kMsg_TweenBegin = 0x57C66C13u;
 constexpr uint32_t kMsg_Damaged = 0x69988172u;
 } // namespace
@@ -1718,7 +1719,7 @@ void TweenActor::TakeUser(Entity* user)
     ++field_358->interactionCount;
     EntityComponent* character = field_358->GetCharacterComponent();
     if (character && CharacterCompHasController(character)) {
-        static constexpr uint32_t kBones[3] = {0xB3521F35u, 0xB3521F36u, 0xB3521F37u};
+        static constexpr uint32_t kBones[3] = {ape::NameHash("Spine_1"), ape::NameHash("Spine_2"), ape::NameHash("Spine_3")};
         for (int i = 0; i < 3; ++i)
             userBones[i] = field_358->FindBone(kBones[i]);
         CharacterCompSetPoseHook(character, &TweenActor::UserPoseHook, this);
@@ -1882,7 +1883,7 @@ void TweenActor::ReleaseUserProp()
 {
     if (!field_358)
         return;
-    if (Entity* prop = field_358->FindDescendant(0x366FD481u)) {
+    if (Entity* prop = field_358->FindDescendant(ape::NameHash("SlyRobinArrow_01"))) {
         prop->SetVisible(false, true, true, true);
         prop->Release(true);
     }
@@ -1937,8 +1938,8 @@ bool InteractivePropB::OnMessage(const Message& message)
 bool InteractivePropB::UpdateUseState()
 {
     constexpr uint32_t kUseClip = 0xBDBF4061u;
-    constexpr uint32_t kVar_Usable = 0xDD61613Cu;     // see CanInteractWith
-    constexpr uint32_t kReleaseScriptState = 0x69290FD4u;
+    constexpr uint32_t kVar_Usable = ape::NameHash("StealSafe");  // see CanInteractWith
+    constexpr uint32_t kReleaseScriptState = ape::NameHash("StealSuccess");
     constexpr uint32_t kKnockEvent = 0x10BD7285u;
     Entity* user = InteractionUser(EntityInteraction(this));
     if (user && !user->HasTypeBit(3))
@@ -2073,7 +2074,7 @@ void InteractivePropB::ApplyVisibility(bool visible)
 // @func 0x001F6808 InteractivePropB::CanInteractWith
 bool InteractivePropB::CanInteractWith(Entity* other, int kind, float* priority)
 {
-    constexpr uint32_t kVar_Usable = 0xDD61613Cu;   // NOTE: name unknown
+    constexpr uint32_t kVar_Usable = ape::NameHash("StealSafe");
     if (EntityGetState(this, 0) != 0 || !attached)
         return false;
     if (useTime <= 0.0f) {
@@ -2093,7 +2094,7 @@ InteractivePropB::InteractivePropB(const objects::InteractivePropBInstanceDesc& 
         SpawnAttached();
         EntitySetState(this, 0, 0);
     }
-    EntityJoinListenerGroup(this, 0x6927A078u, true);
+    EntityJoinListenerGroup(this, ape::NameHash("TimedSteal"), true);
 }
 
 // @func 0x001F5660 InteractivePropBDef::Spawn
@@ -2414,9 +2415,9 @@ void TweenActor::Reset(bool completed)
     Entity* user = InteractionUser(interaction);
     if (!user)
         return;
-    user->SetTimeScale(0x002237D4u, false);   // NOTE: slot 32 with these arguments
+    user->SetTimeScale(ape::NameHash("Idle"), false);  // NOTE: slot 32 with these arguments
     InteractionClearFlag20(interaction);
-    EntityPostScriptMessage(this, 0x55B67D7Cu, 0xEE3E52C5u, 0);
+    EntityPostScriptMessage(this, ape::NameHash("TgtRange"), 0xEE3E52C5u, 0);
     PlayerBlockSetValue10D8(user->PlayerSlot(), field_3C8);
     if (completed) {
         if (field_358) {
@@ -2439,7 +2440,7 @@ void TweenActor::SetUserObjectVisible(bool visible)
         return;
     // NOTE: the script variable holds a world object (the script layer hands
     // objects out as reference-counted handles).
-    if (auto* object = reinterpret_cast<ape::world::ApeObj*>(script->ResolveObject(0x03BA7BE9u, false)))
+    if (auto* object = reinterpret_cast<ape::world::ApeObj*>(script->ResolveObject(ape::NameHash("ARROW"), false)))
         object->SetVisible(visible, false);
 }
 

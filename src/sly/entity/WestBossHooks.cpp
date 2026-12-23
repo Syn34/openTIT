@@ -1,5 +1,6 @@
 // openTIT - What the West boss asks of other systems (see WestBossHooks.h).
 #include "sly/entity/WestBossHooks.h"
+#include "ape/core/ApeString.h"
 #include "sly/entity/PhysicalEntity.h"
 #include "sly/entity/Character.h"
 #include "sly/components/PhysicsComponent.h"
@@ -20,9 +21,9 @@ void CharacterSetDefaultControl(Entity* character, bool enabled)
 }
 
 namespace {
-constexpr uint32_t kProp_OwnerType = 0xA734004Du;     // "OwnerType"
-constexpr uint32_t kProp_OwnerPtr = 0x91C7CF5Bu;      // "OwnerPtr"
-constexpr uint32_t kOwnerType_Entity = 0x7A30D7E3u;   // "Entity"
+constexpr uint32_t kProp_OwnerType = ape::NameHash("OwnerType");
+constexpr uint32_t kProp_OwnerPtr = ape::NameHash("OwnerPtr");
+constexpr uint32_t kOwnerType_Entity = ape::NameHash("Entity");
 constexpr uint32_t kBossBodyLayer = 3;
 constexpr uint8_t kBossBodyQuality = 9;
 } // namespace

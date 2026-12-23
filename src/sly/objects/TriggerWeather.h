@@ -4,6 +4,7 @@
 // Vtables: definition 0x00B1AE70, entity 0x00B1AEA0.
 #pragma once
 
+#include "ape/core/ApeString.h"
 #include "sly/objects/Trigger.h"
 
 #include <cstdint>
@@ -15,7 +16,7 @@ namespace objects {
 
 constexpr uint32_t kDefClass_WeatherTrigger = 0x20000000;
 constexpr uint32_t kAttr_WeatherScript = 0xF988A90E;     // NOTE: name unknown (script of the default library)
-constexpr uint32_t kAttr_WeatherBlendTime = 0x41A94847;  // NOTE: name unknown (seconds, default 15)
+constexpr uint32_t kAttr_WeatherBlendTime = ape::NameHash("GridSize");  // NOTE: name unknown (seconds, default 15)
 
 struct WeatherTriggerDefDesc : TriggerDefDesc {
     uint32_t script = 0;         // 0x54

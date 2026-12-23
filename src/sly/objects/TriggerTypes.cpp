@@ -21,13 +21,13 @@ namespace objects {
 namespace {
 // Physics states a filtered trigger can require (table 0x00AD3FE4).
 constexpr uint32_t kPhysicsStateHashes[7] = {
-    0x0024A738,   // "None"
-    0x7DD0CD87,   // "Ground"
-    0x0000FD2A,   // "Air"
-    0x03D3CE95,   // "Climb"
-    0x03D66C07,   // "Crawl"
-    0x9EA8BD98,   // "PlayDead"
-    0x419905DF,   // "ClimbWall"
+    ape::NameHash("None"),
+    ape::NameHash("Ground"),
+    ape::NameHash("Air"),
+    ape::NameHash("Climb"),
+    ape::NameHash("Crawl"),
+    ape::NameHash("PlayDead"),
+    ape::NameHash("ClimbWall"),
 };
 
 // Builds the instance description for a Create: name, placement data.

@@ -1,5 +1,6 @@
 // openTIT - The PC physics world (see PhysicsWorld.h).
 #include "sly/physics/PhysicsWorld.h"
+#include "ape/core/ApeString.h"
 #include "sly/physics/PhysicsBroadPhase.h"
 #include "sly/physics/PhysicsClosestPoints.h"
 #include "sly/physics/PhysicsConstraints.h"
@@ -169,6 +170,8 @@ Body::Body(const BodyInfo& info)
       m_gravityFactor(info.gravityFactor),
       m_qualityType(info.qualityType)
 {
+    m_maxLinearVelocity = info.maxLinearVelocity;
+    m_maxAngularVelocity = info.maxAngularVelocity;
     m_shape = info.shape;
     m_filterInfo = info.filterInfo;
 }
@@ -217,6 +220,8 @@ BodyInfo Body::Info() const
     info.gravityFactor = m_gravityFactor;
     info.filterInfo = m_filterInfo;
     info.qualityType = m_qualityType;
+    info.maxLinearVelocity = m_maxLinearVelocity;
+    info.maxAngularVelocity = m_maxAngularVelocity;
     return info;
 }
 
@@ -2331,10 +2336,10 @@ void World::RunQueuedRayCasts()
 uint32_t CollisionLayerFromName(uint32_t nameHash)
 {
     static constexpr uint32_t kLayerNames[] = {
-        0x03DE9E33, 0x9260C26E, 0x03FCEF54, 0x4FDDAF96, 0xA970EC1F, 0x77F51D7B, 0xA77EB5E9, 0xA5E5FC40,
-        0x8CD18EE1, 0x03F0D768, 0x0A210FE7, 0x3A00E74D, 0xB7BC028F, 0x4D0D4D5E, 0xD0F5D7B2, 0x16E57A97,
-        0x760CB725, 0x6E2FCD45, 0xA0D734D0, 0x8CC1BC14, 0x57C3E0EE, 0x6E2FC83F, 0x6E2F94E9, 0x34BCCF8D,
-        0x04E8CCF7, 0x05C3A339, 0x3ECC2A7C, 0x6A3FDA1F, 0x786E8593,
+        ape::NameHash("Debug"), ape::NameHash("static"), ape::NameHash("Fixed"), ape::NameHash("Keyframed"), ape::NameHash("Dynamic"), ape::NameHash("Debris"), ape::NameHash("Projectile"), 0xA5E5FC40,
+        ape::NameHash("Player"), ape::NameHash("Enemy"), 0x0A210FE7, 0x3A00E74D, 0xB7BC028F, 0x4D0D4D5E, 0xD0F5D7B2, 0x16E57A97,
+        ape::NameHash("Camera"), 0x6E2FCD45, 0xA0D734D0, 0x8CC1BC14, 0x57C3E0EE, 0x6E2FC83F, 0x6E2F94E9, ape::NameHash("Invisible"),
+        ape::NameHash("Water"), 0x05C3A339, ape::NameHash("Disabled"), 0x6A3FDA1F, ape::NameHash("PushBlock"),
     };
     constexpr uint32_t kDefaultLayer = 23;
     for (uint32_t layer = 0; layer < sizeof(kLayerNames) / sizeof(kLayerNames[0]); ++layer)

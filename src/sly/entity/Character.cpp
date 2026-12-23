@@ -30,14 +30,14 @@ namespace {
 constexpr uint32_t kCompType_PadControl = 0x05;       // components::ControlPlayerComponent
 constexpr uint32_t kCompType_ScriptedControl = 0x08;  // components::ControlScriptedA
 
-constexpr uint32_t kClip_Idle = 0x002237D4u;          // "Idle"
+constexpr uint32_t kClip_Idle = ape::NameHash("Idle");
 
 // Per-character sounds besides the footsteps (sounds[2..6]). NOTE: the
 // sound names behind the hashes are unknown; Bentley has his own [2].
 constexpr uint32_t kSound2_Default = 0x9BEDC3A5u;
 constexpr uint32_t kSound2_Bentley = 0xB9B21D7Du;
-constexpr uint32_t kSounds3To6[4] = {0x14E7B305u, 0x4B758A58u, 0x734A2E83u, 0x35D7BD3Bu};
-constexpr uint32_t kChar_Bentley = 0x1D8C2817u;       // "Bentley"
+constexpr uint32_t kSounds3To6[4] = {0x14E7B305u, 0x4B758A58u, 0x734A2E83u, ape::NameHash("CliffFall")};
+constexpr uint32_t kChar_Bentley = ape::NameHash("Bentley");
 
 // Tint the model starts with (Character::tintAmount). NOTE: the scale of the
 // amount is not known; the console uses 7.25 here.
@@ -295,7 +295,7 @@ void Character::SetForceOpaque(bool on)
 // @func 0x0012999C Character::IsVariant04318BE6
 bool Character::IsVariant04318BE6() const
 {
-    return (classBits & 0x20) && CharacterDefWord3D4(def) == 0x04318BE6u;
+    return (classBits & 0x20) && CharacterDefWord3D4(def) == ape::NameHash("Japan");
 }
 
 // @func 0x00129BC0 Character::StopScriptedAnimation

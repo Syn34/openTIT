@@ -15,6 +15,7 @@
 // The trail (update) and geometry display (drawing) are only partly ported.
 #pragma once
 
+#include "ape/core/ApeString.h"
 #include "sly/game/FxManager.h"
 
 namespace ape::world { class ApeDef; struct ApeSkeletonBone; }
@@ -53,7 +54,7 @@ struct FxObjShakeDesc : FxEffectDesc {
     float duration = 1.0f;                    // +0x10 negative: until stopped
     float magnitude = 1.0f;                   // +0x14
     float startMagnitude = 0.0f;              // +0x18
-    uint32_t falloffMode = 0x85D98325u;       // +0x1C FxShakeFalloff
+    uint32_t falloffMode = ape::NameHash("Linear");  // +0x1C FxShakeFalloff
     float falloffStartTime = 0.0f;            // +0x20
     float angles[3] = {1.0f, 0.0f, 1.0f};     // +0x24 pitch, yaw, roll amplitude (degrees)
     float frequencies[3] = {4.0f, 6.5f, 2.5f};// +0x30 per axis (Hz)
@@ -66,10 +67,10 @@ struct FxObjShakeDesc : FxEffectDesc {
 
 // Fall-off curves of an object shake once falloffStartTime has passed.
 enum FxShakeFalloff : uint32_t {
-    kShakeFalloff_Linear      = 0x85D98325u,   // "Linear"
-    kShakeFalloff_Smooth      = 0x920469AEu,   // "Smooth" (half sine)
-    kShakeFalloff_Exponential = 0x17197D25u,   // "Exponential" (squared)
-    kShakeFalloff_ToStart     = 0x9F9D6710u,   // NOTE: name unknown; blends towards startMagnitude
+    kShakeFalloff_Linear      = ape::NameHash("Linear"),
+    kShakeFalloff_Smooth      = ape::NameHash("Smooth"),  // "Smooth" (half sine)
+    kShakeFalloff_Exponential = ape::NameHash("Exponential"),  // "Exponential" (squared)
+    kShakeFalloff_ToStart     = ape::NameHash("Inverse"),  // NOTE: name unknown; blends towards startMagnitude
 };
 
 // Trail ribbon between two bones (the FxTrail script command's block from

@@ -43,22 +43,22 @@ namespace sly {
 namespace entity {
 
 namespace {
-constexpr uint32_t kAttr_Type = 0x0027873Au;            // "Type"
-constexpr uint32_t kAttr_MaxInstances = 0xBF93119Au;    // NOTE: name read from the hash
-constexpr uint32_t kAttr_Lifetime = 0x43B894DBu;
-constexpr uint32_t kAttr_ColRadius = 0x2060DDF2u;       // "ColRadius"
-constexpr uint32_t kAttr_Mass = 0x0023FEF4u;
-constexpr uint32_t kAttr_Restitution = 0x5AF2884Au;
-constexpr uint32_t kAttr_Friction = 0xD9BA76FAu;
-constexpr uint32_t kAttr_GravityFactor = 0xCEDD379Au;
-constexpr uint32_t kAttr_LinearDamping = 0xA1FDE21Du;   // "linearDamping"
-constexpr uint32_t kAttr_AngularDamping = 0x8933D0E0u;  // "angularDamping"
+constexpr uint32_t kAttr_Type = ape::NameHash("Type");
+constexpr uint32_t kAttr_MaxInstances = ape::NameHash("MaxInstances");  // NOTE: name read from the hash
+constexpr uint32_t kAttr_Lifetime = ape::NameHash("LifetimeMax");
+constexpr uint32_t kAttr_ColRadius = ape::NameHash("ColRadius");
+constexpr uint32_t kAttr_Mass = ape::NameHash("Mass");
+constexpr uint32_t kAttr_Restitution = ape::NameHash("restitution");
+constexpr uint32_t kAttr_Friction = ape::NameHash("friction");
+constexpr uint32_t kAttr_GravityFactor = ape::NameHash("GravityScalar");
+constexpr uint32_t kAttr_LinearDamping = ape::NameHash("linearDamping");
+constexpr uint32_t kAttr_AngularDamping = ape::NameHash("angularDamping");
 constexpr uint32_t kAttr_Sound = 0x5D1A6CBAu;
-constexpr uint32_t kAttr_Projectile = 0xA77EB5E9u;      // "projectile"
+constexpr uint32_t kAttr_Projectile = ape::NameHash("projectile");
 // Names of the six remote kinds (0x00AD2C54). NOTE: the strings are not in
 // the executable.
-constexpr uint32_t kRemoteTypeNames[6] = {0xEA3F0E68u, 0x44F4CADAu, 0xD4587A1Au,
-                                          0xA7169E89u, 0x59722A46u, 0x0D606805u};
+constexpr uint32_t kRemoteTypeNames[6] = {0xEA3F0E68u, ape::NameHash("bomb_sleep"), ape::NameHash("bomb_electric"),
+                                          ape::NameHash("bomb_confusion"), 0x59722A46u, ape::NameHash("defensepod")};
 } // namespace
 
 // The class defaults (inline in the factory and the parser).
@@ -158,8 +158,8 @@ Entity* BentleyRemoteDef::Spawn(EntityPlacement* placement)
 // -- the remote entity -----------------------------------------------------------
 
 namespace {
-constexpr uint32_t kVar_Seeker = 0x918F1125u;   // "SEEKER"
-constexpr uint32_t kVar_Power = 0x048C90E5u;    // "POWER"
+constexpr uint32_t kVar_Seeker = ape::NameHash("SEEKER");
+constexpr uint32_t kVar_Power = ape::NameHash("POWER");
 // Ability of the user that powers the remote up. NOTE: entry 104 of the
 // ability table (named "CombatUp14" there).
 constexpr int kAbility_RemotePower = 104;
@@ -209,10 +209,10 @@ RigidEntityB19198::RigidEntityB19198(const objects::RigidEntityB19198InstanceDes
 }
 
 namespace {
-constexpr uint32_t kType_Blast = 0x03C599D8u;
-constexpr uint32_t kType_Environment = 0x811B1D5Eu;
-constexpr uint32_t kType_Projectile = 0xA77EB5E9u;   // "projectile"
-constexpr uint32_t kReaction_04E8CCF7 = 0x04E8CCF7u;
+constexpr uint32_t kType_Blast = ape::NameHash("Blast");
+constexpr uint32_t kType_Environment = ape::NameHash("environmental");
+constexpr uint32_t kType_Projectile = ape::NameHash("projectile");
+constexpr uint32_t kReaction_04E8CCF7 = ape::NameHash("Water");
 constexpr uint32_t kTypeBit_28 = 28;
 constexpr int kState_Knocked = 4;   // NOTE: layer 0 state set by the special knock; name assumed
 
@@ -283,8 +283,8 @@ void RigidEntityB19198::OnHitCategory4(EntityHitRecord& hit)
 }
 
 namespace {
-constexpr uint32_t kType_Impact = 0x80F43146u;      // NOTE: damage type of collisions (name unknown)
-constexpr uint32_t kType_Melee = 0x045D9554u;       // NOTE: damage type of melee hits (name unknown)
+constexpr uint32_t kType_Impact = ape::NameHash("Impact");  // NOTE: damage type of collisions (name unknown)
+constexpr uint32_t kType_Melee = ape::NameHash("Melee");  // NOTE: damage type of melee hits (name unknown)
 constexpr uint32_t kLayer_NoStick = 16;             // collision layer the remote ignores
 constexpr uint32_t kTypeBit_Stickable = 1;          // entities the remote can stick to...
 constexpr uint32_t kTypeBit_NotStickable = 12;      // ...unless they are remotes themselves
@@ -474,7 +474,7 @@ void RigidEntityB19198::OnHitCategory1(EntityHitRecord& hit)
 // @func 0x00206580 RigidEntityB19198::PostUpdate
 bool RigidEntityB19198::PostUpdate(float dt)
 {
-    constexpr uint32_t kScriptState_Stuck = 0x73B1E245u;   // NOTE: state name unknown
+    constexpr uint32_t kScriptState_Stuck = ape::NameHash("Attach");  // NOTE: state name unknown
     constexpr uint32_t kMsg_RemoteStuck = 0xF0DDDE46u;      // NOTE: message name unknown
     if (!ScriptedEntity::PostUpdate(dt))
         return false;
@@ -615,9 +615,9 @@ enum RemoteState : uint8_t {
     kRemote_Explode = 3,
     kRemote_Gone = 4,       // removed without a blast
 };
-constexpr uint32_t kStateScripts[5] = {0x04B6FB5Bu, 0x0000FE3Cu, 0xEB9EE198u, 0xDCC384C1u, 0x04E8CCF7u};
+constexpr uint32_t kStateScripts[5] = {ape::NameHash("Spawn"), 0x0000FE3Cu, ape::NameHash("Trigger"), ape::NameHash("Explode"), ape::NameHash("Water")};
 // Blast reaction of each bomb remote type (0x00AD2C98).
-constexpr uint32_t kBlastReactions[5] = {0x92686A97u, 0x04B536B7u, 0x2DA0A51Du, 0x76D3D3E6u, 0x91BF3A09u};
+constexpr uint32_t kBlastReactions[5] = {ape::NameHash("Strong"), ape::NameHash("Sleep"), ape::NameHash("Electric"), ape::NameHash("Confusion"), ape::NameHash("Shrink")};
 constexpr uint16_t kBlastDamageBits = 0x40;
 constexpr uint32_t kScriptState_Flag25 = 0x00233246u;
 // Pod behaviour (layer 1) of the type 5 remote.

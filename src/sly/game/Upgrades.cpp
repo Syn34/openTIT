@@ -54,21 +54,21 @@ void TextField::Reset(uint32_t newId)
 ScriptBindingType ScriptBindingTypeFromName(uint32_t nameHash)
 {
     switch (nameHash) {
-    case 0x00014B07u: return kBinding_Var;           // "var"
-    case 0x7A30D7E3u: return kBinding_Entity;        // "entity"
-    case 0xEB9EE198u: return kBinding_Trigger;       // "trigger"
-    case 0xB2E59948u: return kBinding_Spawner;       // "Spawner"
-    case 0xE89DF217u: return kBinding_SpawnerGroup;  // "SpawnerGroup"
-    case 0x044DC6ABu: return kBinding_Laser;         // "laser"
-    case 0xAB27550Fu: return kBinding_LaserField;    // "LaserField"
-    case 0xAB39AA94u: return kBinding_LaserGroup;    // "laserGroup"
-    case 0x0021B90Eu: return kBinding_Hash;          // "hash"
-    case 0x92685411u: return kBinding_String;        // "string"
-    case 0x03FE2A3Cu: return kBinding_Float;         // "float"
-    case 0x0027BF5Au: return kBinding_UInt;          // "uint"
-    case 0x001F32EAu: return kBinding_Bool;          // "bool"
-    case 0x0028233Fu: return kBinding_Vec3;          // "vec3"
-    case 0x87208BC1u: return kBinding_Matrix;        // "matrix"
+    case ape::NameHash("var"): return kBinding_Var;
+    case ape::NameHash("entity"): return kBinding_Entity;
+    case ape::NameHash("trigger"): return kBinding_Trigger;
+    case ape::NameHash("Spawner"): return kBinding_Spawner;
+    case ape::NameHash("SpawnerGroup"): return kBinding_SpawnerGroup;
+    case ape::NameHash("laser"): return kBinding_Laser;
+    case ape::NameHash("LaserField"): return kBinding_LaserField;
+    case ape::NameHash("laserGroup"): return kBinding_LaserGroup;
+    case ape::NameHash("hash"): return kBinding_Hash;
+    case ape::NameHash("string"): return kBinding_String;
+    case ape::NameHash("float"): return kBinding_Float;
+    case ape::NameHash("uint"): return kBinding_UInt;
+    case ape::NameHash("bool"): return kBinding_Bool;
+    case ape::NameHash("vec3"): return kBinding_Vec3;
+    case ape::NameHash("matrix"): return kBinding_Matrix;
     default: return kBinding_None;
     }
 }
@@ -76,8 +76,8 @@ ScriptBindingType ScriptBindingTypeFromName(uint32_t nameHash)
 // @func 0x0049EC08 ParseScriptBinding
 bool ParseScriptBinding(ape::xml::XmlElement* element, TextField* binding)
 {
-    constexpr uint32_t kAttrName = 0x0024728Bu;    // NOTE: the variable name attribute
-    constexpr uint32_t kAttrValue = 0x04DA9951u;   // NOTE: the value attribute
+    constexpr uint32_t kAttrName = ape::NameHash("Name");  // NOTE: the variable name attribute
+    constexpr uint32_t kAttrValue = ape::NameHash("Value");  // NOTE: the value attribute
     using ape::xml::kQuery_Ok;
     if (!element || !binding)
         return false;
@@ -386,20 +386,20 @@ namespace {
 
 uint32_t s_upgradeCount = 0;   // 0x010C1A9C
 
-constexpr uint32_t kElem_Upgrades = 0x838099D7u;   // "Upgrades"
-constexpr uint32_t kElem_Upgrade = 0x1D0425FCu;    // "Upgrade"
-constexpr uint32_t kAttr_Id = 0x0000091Bu;         // "id"
+constexpr uint32_t kElem_Upgrades = ape::NameHash("Upgrades");
+constexpr uint32_t kElem_Upgrade = ape::NameHash("Upgrade");
+constexpr uint32_t kAttr_Id = ape::NameHash("id");
 constexpr uint32_t kAttr_Item = 0x08F12FA5u;       // NOTE: name unknown
-constexpr uint32_t kAttr_Type = 0x0027873Au;       // "type"
-constexpr uint32_t kAttr_Cost = 0x001FA7CDu;       // "cost"
+constexpr uint32_t kAttr_Type = ape::NameHash("type");
+constexpr uint32_t kAttr_Cost = ape::NameHash("cost");
 constexpr uint32_t kAttr_UnlockJob = 0xC87D4DFCu;  // NOTE: name unknown
-constexpr uint32_t kAttr_Name = 0xDCE08553u;       // NOTE: name unknown
+constexpr uint32_t kAttr_Name = ape::NameHash("TitleId");
 constexpr uint32_t kAttr_Desc = 0x77FC9F6Cu;       // NOTE: name unknown
 constexpr uint32_t kAttr_NotAbility = 0xC5E921C2u; // NOTE: name unknown
 
 // Trophies of the shop. NOTE: award names unknown.
-constexpr uint32_t kAward_FirstUpgrade = 0xE5FEEEF1u;
-constexpr uint32_t kAward_AllUpgrades = 0x4E8EB622u;
+constexpr uint32_t kAward_FirstUpgrade = ape::NameHash("ThiefNetBuyFirst");
+constexpr uint32_t kAward_AllUpgrades = ape::NameHash("ThiefNetBuyAll");
 
 // Notification bit raised when an upgrade becomes new.
 constexpr uint32_t kNotify_NewUpgrade = 0x80;

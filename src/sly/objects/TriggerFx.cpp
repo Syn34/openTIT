@@ -18,13 +18,13 @@ namespace sly {
 namespace objects {
 
 namespace {
-constexpr uint32_t kAttr_ScriptLifetimeName = 0xF89FDD94;  // "ScriptLifetime"
+constexpr uint32_t kAttr_ScriptLifetimeName = ape::NameHash("ScriptLifetime");
 constexpr size_t kFxTextCapacity = 16;
 // Script variable / states of the lifetime script. NOTE: names unknown.
-constexpr uint32_t kScriptVarStaying = 0x2C73353E;
-constexpr uint32_t kScriptStateStay = 0xF89061F1;
-constexpr uint32_t kScriptStateDisabled = 0xF6239C09;
-constexpr uint32_t kScriptStateEnabled = 0xA6CB0022;
+constexpr uint32_t kScriptVarStaying = ape::NameHash("LastEntityEntered");
+constexpr uint32_t kScriptStateStay = ape::NameHash("OnCostumeChange");
+constexpr uint32_t kScriptStateDisabled = ape::NameHash("onDisable");
+constexpr uint32_t kScriptStateEnabled = ape::NameHash("onEnable");
 // Collision filter of push-block volumes.
 constexpr uint32_t kPushBlockFilter = 0x15;
 // Entity type bit (+0xC4) of push blocks.
@@ -204,15 +204,15 @@ FxTrigger::~FxTrigger()
 namespace {
 // Script variables / states of the lifetime script. NOTE: names unknown.
 constexpr uint32_t kScriptVarLeaving = 0x1ABD6576;
-constexpr uint32_t kScriptVarPlayer = 0xA212C671;     // 1 / 2 for the two players, 0 otherwise
+constexpr uint32_t kScriptVarPlayer = ape::NameHash("PlayerIndex");  // 1 / 2 for the two players, 0 otherwise
 constexpr uint32_t kScriptVarOccupants = 0x1BE4F82D;
-constexpr uint32_t kScriptStateStarted = 0x04B6FB5B;
+constexpr uint32_t kScriptStateStarted = ape::NameHash("Spawn");
 constexpr uint32_t kScriptStateFirstEnter = 0xD126CD47;
-constexpr uint32_t kScriptStateEnter = 0xDC175839;
+constexpr uint32_t kScriptStateEnter = ape::NameHash("OnEnter");
 constexpr uint32_t kScriptStateFirstExit = 0x0F0164AF;
-constexpr uint32_t kScriptStateExit = 0x8B3AB37D;
+constexpr uint32_t kScriptStateExit = ape::NameHash("OnExit");
 constexpr uint32_t kScriptStateRepeatEmpty = 0x17728358;
-constexpr uint32_t kScriptStateRepeatOccupied = 0xAA57AB14;
+constexpr uint32_t kScriptStateRepeatOccupied = ape::NameHash("onEnterRepeat");
 // Entity flag bit 18: the entity can be decloaked by FX triggers. NOTE: name from use.
 constexpr uint32_t kEntFlag_Decloakable = 0x40000;
 

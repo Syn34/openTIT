@@ -1,5 +1,6 @@
 // openTIT - Parameter descriptors of the AI setting classes (see AISettingParams.h).
 #include "sly/levels/ai/AISettingParams.h"
+#include "ape/core/ApeString.h"
 
 namespace sly {
 namespace levels {
@@ -22,7 +23,7 @@ namespace {
 // Hash defaults: 0x002237D4 "Idle", 0x0021C5E0 "Head", 0x00013E6B "Run"; the other
 // anim names are not in the executable.
 SettingParam Sentry_SpawnAnimClip("SpawnAnimClip", kDTD_Hash, 1, SettingHash(0x00000000u));  // 00F952AC
-SettingParam Sentry_IdleAnimClip("IdleAnimClip", kDTD_Hash, 1, SettingHash(0x002237D4u));  // 00F952C4
+SettingParam Sentry_IdleAnimClip("IdleAnimClip", kDTD_Hash, 1, SettingHash(ape::NameHash("Idle")));  // 00F952C4
 SettingVec3Param Sentry_FormationOffset("FormationOffset", 1, 0.0f, 0.0f, -5.0f);  // 00F952E0
 SettingParam Sentry_Awareness("Awareness", kDTD_Bool, 1, SettingBool(true));  // 00F95320
 SettingParam Sentry_AudioAlertRadius("AudioAlertRadius", kDTD_Float, 1, SettingFloat(11.0f));  // 00F95338
@@ -93,14 +94,14 @@ SettingParam Enemy_PatrolInteractionMinTime("PatrolInteractionMinTime", kDTD_Flo
 SettingParam Enemy_PatrolInteractionMinDist("PatrolInteractionMinDist", kDTD_Float, 1, SettingFloat(5.0f));  // 00F94C64
 SettingParam Enemy_PatrolInteractionMaxDist("PatrolInteractionMaxDist", kDTD_Float, 1, SettingFloat(7.0f));  // 00F94C7C
 SettingParam Enemy_Scale("Scale", kDTD_Float, 1, SettingFloat(1.0f));  // 00F94D6C
-SettingParam Enemy_IdleAnimClip("IdleAnimClip", kDTD_Hash, 1, SettingHash(0x5340E61Cu));  // 00F94C94
+SettingParam Enemy_IdleAnimClip("IdleAnimClip", kDTD_Hash, 1, SettingHash(ape::NameHash("PatrolCheck")));  // 00F94C94
 SettingParam Enemy_SpawnAnimClip("SpawnAnimClip", kDTD_Hash, 1, SettingHash(0x00000000u));  // 00F94CAC
 SettingParam Enemy_MovementAnim("MovementAnim", kDTD_Hash, 1, SettingHash(0x00000000u));  // 00F94CC4
-SettingParam Enemy_CombatAttackCloseAnim("CombatAttackCloseAnim", kDTD_Hash, 1, SettingHash(0x69109D1Cu));  // 00F94CDC
+SettingParam Enemy_CombatAttackCloseAnim("CombatAttackCloseAnim", kDTD_Hash, 1, SettingHash(ape::NameHash("CombatAttackClose")));  // 00F94CDC
 SettingParam Enemy_CombatAttackMidAnim("CombatAttackMidAnim", kDTD_Hash, 1, SettingHash(0x70CAE26Cu));  // 00F94CF4
-SettingParam Enemy_CombatAttackFarAnim("CombatAttackFarAnim", kDTD_Hash, 1, SettingHash(0x70CAC73Bu));  // 00F94D0C
-SettingParam Enemy_CombatAttackRangedAnim("CombatAttackRangedAnim", kDTD_Hash, 1, SettingHash(0xD2001403u));  // 00F94D24
-SettingParam Enemy_CombatOtherAnim("CombatOtherAnim", kDTD_Hash, 1, SettingHash(0xBD744C7Cu));  // 00F94D3C
+SettingParam Enemy_CombatAttackFarAnim("CombatAttackFarAnim", kDTD_Hash, 1, SettingHash(ape::NameHash("CombatAttackFar")));  // 00F94D0C
+SettingParam Enemy_CombatAttackRangedAnim("CombatAttackRangedAnim", kDTD_Hash, 1, SettingHash(ape::NameHash("CombatAttackRanged")));  // 00F94D24
+SettingParam Enemy_CombatOtherAnim("CombatOtherAnim", kDTD_Hash, 1, SettingHash(ape::NameHash("CombatOther")));  // 00F94D3C
 SettingParam Enemy_CombatMovementAnim("CombatMovementAnim", kDTD_Hash, 1, SettingHash(0x00013E6Bu));  // 00F94D54
 SettingParam Enemy_OptimalTargetRangeMin("OptimalTargetRangeMin", kDTD_Float, 1, SettingFloat(4.0f));  // 00F94D84
 SettingParam Enemy_OptimalTargetRangeMax("OptimalTargetRangeMax", kDTD_Float, 1, SettingFloat(8.0f));  // 00F94D9C

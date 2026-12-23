@@ -2,6 +2,7 @@
 // definition, its factory and Spawn (0x000B76E4-0x000BB4B0, 0x007430AC;
 // see WestBoss.h).
 #include "sly/entity/WestBoss.h"
+#include "ape/core/ApeString.h"
 
 #include "ape/xml/ApeXml.h"
 #include "ape/world/ApeBase.h"
@@ -17,18 +18,18 @@ constexpr float kDegToRad = 0.017453292f;
 
 // Element names: the rounds, the furnaces and the five action kinds
 // (0x00F646C0, 0x00F646CC, 0x00F646D8).
-constexpr uint32_t kRoundNames[3] = {0x906E7483u, 0x906E7484u, 0x906E7485u};     // "Round1".."Round3"
-constexpr uint32_t kFurnaceNames[3] = {0x885B0DF9u, 0x885B0DFAu, 0x885B0DFBu};   // "Furnace1".."Furnace3"
-constexpr uint32_t kActionNames[5] = {0x3805FA2Cu, 0xF37ADFC7u, 0x3B7F1879u, 0x00273BB1u, 0x002237D4u};   // ..., "Idle"
+constexpr uint32_t kRoundNames[3] = {ape::NameHash("Round1"), ape::NameHash("Round2"), ape::NameHash("Round3")};
+constexpr uint32_t kFurnaceNames[3] = {ape::NameHash("Furnace1"), 0x885B0DFAu, ape::NameHash("Furnace3")};
+constexpr uint32_t kActionNames[5] = {0x3805FA2Cu, 0xF37ADFC7u, 0x3B7F1879u, 0x00273BB1u, ape::NameHash("Idle")};
 
-constexpr uint32_t kElem_Phase1 = 0x8C991A36u;
-constexpr uint32_t kElem_Phase2 = 0x8C991A37u;
-constexpr uint32_t kElem_Intro = 0x3A2B1B5Eu;
-constexpr uint32_t kElem_Valve = 0x04DA9970u;
-constexpr uint32_t kElem_TrapDoor = 0x7B14285Bu;
-constexpr uint32_t kElem_MinePoint = 0xD03BFCFDu;
+constexpr uint32_t kElem_Phase1 = ape::NameHash("Phase1");
+constexpr uint32_t kElem_Phase2 = ape::NameHash("Phase2");
+constexpr uint32_t kElem_Intro = ape::NameHash("Tutorial");
+constexpr uint32_t kElem_Valve = ape::NameHash("Valve");
+constexpr uint32_t kElem_TrapDoor = ape::NameHash("TrapDoor");
+constexpr uint32_t kElem_MinePoint = ape::NameHash("MinePoint");
 constexpr uint32_t kElem_MineCenter = 0x4856CB5Fu;
-constexpr uint32_t kAttr_Name = 0x0024728Bu;
+constexpr uint32_t kAttr_Name = ape::NameHash("Name");
 constexpr uint32_t kAttr_Delay = 0xA7E295B8u;
 
 int IndexOf(const uint32_t* names, int count, uint32_t hash)
@@ -124,7 +125,7 @@ void ParseActions(ape::xml::XmlElement* elem, ape::ApeTArray<WestBossAction>& ac
             break;
         case WestBossAction::kGrab:
             child->GetFloat(0x6C038E80u, &p[0].f, 0.0f);
-            ReadAngle(child, 0x2D3AC4D0u, p[1].f, 0.0f);
+            ReadAngle(child, ape::NameHash("rotSpeed"), p[1].f, 0.0f);
             break;
         case WestBossAction::kMines:
             child->GetInt(0xF0150938u, &p[0].i, 0);
@@ -133,7 +134,7 @@ void ParseActions(ape::xml::XmlElement* elem, ape::ApeTArray<WestBossAction>& ac
                 p[0].i = p[1].i;
             break;
         default:   // kTaunt, kWait
-            child->GetFloat(0x00274ACDu, &p[0].f, 0.0f);
+            child->GetFloat(ape::NameHash("Time"), &p[0].f, 0.0f);
             break;
         }
         actions.PushBack(action);
@@ -145,10 +146,10 @@ void ParseActions(ape::xml::XmlElement* elem, ape::ApeTArray<WestBossAction>& ac
 void ParseMines(ape::xml::XmlElement* elem, const WestBossMinesDesc& defaults, WestBossMinesDesc& out)
 {
     ReadVec3(elem, 0x6A8E77E1u, out.offset, defaults.offset);
-    elem->GetHash(0x8FE931CEu, &out.spawnPart, defaults.spawnPart);
-    elem->GetHash(0xAB27550Fu, &out.laserField, defaults.laserField);
+    elem->GetHash(ape::NameHash("SpawnPart"), &out.spawnPart, defaults.spawnPart);
+    elem->GetHash(ape::NameHash("LaserField"), &out.laserField, defaults.laserField);
     elem->GetHash(0x9E7F122Fu, &out.entityDef, defaults.entityDef);
-    elem->GetFloat(0x39E5B2A5u, &out.mineRadius, defaults.mineRadius);
+    elem->GetFloat(ape::NameHash("MineRadius"), &out.mineRadius, defaults.mineRadius);
     elem->GetFloat(0x562C2C1Cu, &out.flightTime, defaults.flightTime);
     elem->GetFloat(0xC3D02A1Au, &out.growTime, defaults.growTime);
     elem->GetFloat(0x8078D810u, &out.startRadius, defaults.startRadius);
@@ -170,26 +171,26 @@ void ParseRound(ape::xml::XmlElement* elem, const WestBossRound& defaults, WestB
         switch (ElementHash(child)) {
         case 0x51EA2F9Bu:
             event.kind = WestBossEvent::kScript;
-            child->GetHash(0x9178C4CBu, &event.script, 0);
+            child->GetHash(ape::NameHash("Script"), &event.script, 0);
             break;
         case 0x0A7CBA70u:
             event.kind = WestBossEvent::kFireAtPlayer;
-            child->GetFloat(0xE6DF8EF6u, &event.speed, 0.0f);
-            child->GetFloat(0x43B894DBu, &event.timeout, 0.0f);
+            child->GetFloat(ape::NameHash("MoveSpeed"), &event.speed, 0.0f);
+            child->GetFloat(ape::NameHash("LifetimeMax"), &event.timeout, 0.0f);
             break;
         case 0xA14FA55Bu:
             event.kind = WestBossEvent::kFire;
-            child->GetFloat(0x04B70827u, &event.speed, 0.0f);
-            child->GetHash(0x04C14205u, &event.target, 0);
+            child->GetFloat(ape::NameHash("Speed"), &event.speed, 0.0f);
+            child->GetHash(ape::NameHash("TgtPt"), &event.target, 0);
             break;
         default:
             continue;
         }
         child->GetFloat(0x89979442u, &event.delay, 0.0f);
-        child->GetHash(0xB9B6CDC6u, &event.point, 0);
+        child->GetHash(ape::NameHash("StartPt"), &event.point, 0);
         out.events.PushBack(event);
     }
-    elem->GetFloat(0x8F61D65Bu, &out.vulnerableTime, defaults.vulnerableTime);
+    elem->GetFloat(ape::NameHash("StuckTimeMax"), &out.vulnerableTime, defaults.vulnerableTime);
     elem->GetFloat(0x564F61BCu, &out.healthLeft, defaults.healthLeft);
     elem->GetInt(0x15219E72u, &out.minLeaps, defaults.minLeaps);
     elem->GetInt(0x15219D84u, &out.maxLeaps, defaults.maxLeaps);
@@ -263,7 +264,7 @@ void WestBossDefDesc::ParsePhase1(ape::xml::XmlElement* elem, const WestBossDefD
     for (ape::xml::XmlElement* child = elem->FirstChildElement(); child; child = child->NextSiblingElement()) {
         const uint32_t hash = ElementHash(child);
         if (hash == kElem_Valve) {
-            ReadNameInto(child, 0x7A30D7E3u, valves);
+            ReadNameInto(child, ape::NameHash("Entity"), valves);
             continue;
         }
         if (hash == kElem_TrapDoor) {
@@ -279,7 +280,7 @@ void WestBossDefDesc::ParsePhase1(ape::xml::XmlElement* elem, const WestBossDefD
         case WestBossAction::kThrow: {
             const WestBossThrowDesc& d = defaults.throwAttack;
             ReadVec3(child, 0x6A8E77E1u, throwAttack.offset, d.offset);
-            child->GetHash(0x8FE931CEu, &throwAttack.spawnPart, d.spawnPart);
+            child->GetHash(ape::NameHash("SpawnPart"), &throwAttack.spawnPart, d.spawnPart);
             child->GetHash(0xAEDAEEADu, &throwAttack.entityDef, d.entityDef);
             child->GetFloat(0xB9D556E7u, &throwAttack.radius, d.radius);
             child->GetFloat(0xE998BF37u, &throwAttack.spread, d.spread);
@@ -308,9 +309,9 @@ void WestBossDefDesc::ParsePhase2(ape::xml::XmlElement* elem, const WestBossDefD
 {
     ReadVec3(elem, 0x0A146036u, bodyOffset, d.bodyOffset);
     ReadVec3(elem, 0xCF76A788u, triggerOffset, d.triggerOffset);
-    ReadVec3(elem, 0x63662D61u, halfExtents, d.halfExtents);
+    ReadVec3(elem, ape::NameHash("ColSize"), halfExtents, d.halfExtents);
     elem->GetHash(0x6F830E8Au, &damageType, d.damageType);
-    elem->GetFloat(0x7D873487u, &damageAmount, d.damageAmount);
+    elem->GetFloat(ape::NameHash("DamageAmount"), &damageAmount, d.damageAmount);
     elem->GetFloat(0x3000B249u, &damageKnockback, d.damageKnockback);
     elem->GetFloat(kAttr_Delay, &phase2Delay, d.phase2Delay);
     elem->GetFloat(0xE7E0104Fu, &leapHeight, d.leapHeight);
@@ -346,7 +347,7 @@ void WestBossDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* el
         defaults.CopyFrom(*static_cast<const WestBossDef*>(parent));
 
     elem->GetHash(0x26327DB9u, &arena, defaults.arena);
-    elem->GetHash(0x0F1D568Du, &hudContext, defaults.hudContext);
+    elem->GetHash(ape::NameHash("HealthMeter"), &hudContext, defaults.hudContext);
     elem->GetFloat(0xA7A2BFFCu, &minThrowDistance, defaults.minThrowDistance);
     for (ape::xml::XmlElement* child = elem->FirstChildElement(); child; child = child->NextSiblingElement()) {
         const uint32_t hash = ElementHash(child);
@@ -359,7 +360,7 @@ void WestBossDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* el
         const int furnace = IndexOf(kFurnaceNames, 3, hash);
         if (furnace >= 0) {
             child->GetHash(kAttr_Name, &furnaces[furnace].name, defaults.furnaces[furnace].name);
-            child->GetHash(0x4EC26F09u, &furnaces[furnace].point, defaults.furnaces[furnace].point);
+            child->GetHash(ape::NameHash("AttachPt"), &furnaces[furnace].point, defaults.furnaces[furnace].point);
             continue;
         }
         if (hash == kElem_Phase1)

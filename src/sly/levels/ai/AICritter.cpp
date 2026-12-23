@@ -26,30 +26,30 @@ namespace ai {
 
 namespace {
 
-constexpr uint32_t kClip_Idle = 0x002237D4u;   // "Idle"
-constexpr uint32_t kClip_Move = 0x002433D1u;   // "MOVE"
-constexpr uint32_t kListenerGroup_Critters = 0xA306714Cu;   // NOTE: name unknown
+constexpr uint32_t kClip_Idle = ape::NameHash("Idle");
+constexpr uint32_t kClip_Move = ape::NameHash("MOVE");
+constexpr uint32_t kListenerGroup_Critters = ape::NameHash("Critters");
 
 // Critter messages (EntityMessage::id). NOTE: names unknown.
-constexpr uint32_t kMsg_Kill = 0x03DE9A54u;
+constexpr uint32_t kMsg_Kill = ape::NameHash("Death");
 constexpr uint32_t kMsg_Hit1 = 0xF00B0E9Bu;
 constexpr uint32_t kMsg_Hit2 = 0x61F07A50u;
-constexpr uint32_t kMsg_Hit3 = 0x0665919Fu;
-constexpr uint32_t kMsg_Scare1 = 0x9CB5529Eu;
+constexpr uint32_t kMsg_Hit3 = ape::NameHash("MeleeHit");
+constexpr uint32_t kMsg_Scare1 = ape::NameHash("Scatter");
 constexpr uint32_t kMsg_Scare2 = 0x04861257u;
-constexpr uint32_t kMsg_PointOfInterest = 0xC248AB03u;
-constexpr uint32_t kMsg_Distract = 0x5E74BA3Fu;
+constexpr uint32_t kMsg_PointOfInterest = ape::NameHash("SwarmToLight");
+constexpr uint32_t kMsg_Distract = ape::NameHash("SwarmBack");
 
 // Script commands (OnScriptCommand). NOTE: names from what they do.
 constexpr uint32_t kCmd_GoToPointIdle = 0xDD152036u;
 constexpr uint32_t kCmd_TeleportToPoint = 0xAFAA98B7u;
-constexpr uint32_t kCmd_PlayClip = 0x9EA78345u;
-constexpr uint32_t kCmd_Resume = 0x8FE13130u;
-constexpr uint32_t kCmd_Attack = 0x73B1E248u;
-constexpr uint32_t kCmd_GoToPointMove = 0x376E1DF1u;
-constexpr uint32_t kCmd_Idle = 0x002237D4u;          // "Idle"
-constexpr uint32_t kCmd_SetSpawner = 0xF309EAC6u;
-constexpr uint32_t kReaction_CritterBite = 0x2DA0A51Du;   // NOTE: name unknown
+constexpr uint32_t kCmd_PlayClip = ape::NameHash("PlayAnim");
+constexpr uint32_t kCmd_Resume = ape::NameHash("Return");
+constexpr uint32_t kCmd_Attack = ape::NameHash("Attack");
+constexpr uint32_t kCmd_GoToPointMove = ape::NameHash("GoToPos");
+constexpr uint32_t kCmd_Idle = ape::NameHash("Idle");
+constexpr uint32_t kCmd_SetSpawner = ape::NameHash("SetSpawner");
+constexpr uint32_t kReaction_CritterBite = ape::NameHash("Electric");
 
 const ape::Vec3 kUp = {0.0f, 1.0f, 0.0f, 0.0f};          // 0x01164B60
 const ape::Vec3 kForward = {0.0f, 0.0f, 1.0f, 0.0f};     // 0x01164B70 (assumed)
@@ -594,9 +594,9 @@ void CritterAI::QuickTurn(const Entity& player)
 void CritterAI::UpdateFlightClip()
 {
     constexpr uint32_t kClip_FlyUp = 0x739C20CAu;       // NOTE: names from use
-    constexpr uint32_t kClip_FlyDown = 0x8797408Au;
-    constexpr uint32_t kClip_BankRight = 0xBFE11843u;
-    constexpr uint32_t kClip_BankLeft = 0x3C985140u;
+    constexpr uint32_t kClip_FlyDown = ape::NameHash("descend");
+    constexpr uint32_t kClip_BankRight = ape::NameHash("BankLeft");
+    constexpr uint32_t kClip_BankLeft = ape::NameHash("BankRight");
     uint32_t clip = moveClip;
     if (CharacterHasClip(characterComp, kClip_FlyUp))
         clip = transform.translation.y < homePosition.y ? kClip_FlyUp : kClip_FlyDown;
@@ -911,13 +911,13 @@ namespace {
 constexpr uint32_t kClip_GoTo = 0x376E1DE7u;
 constexpr uint32_t kClip_Wait = 0x0001362Au;
 constexpr uint32_t kClip_Return = 0x9C2D2710u;
-constexpr uint32_t kClip_Run = 0x2874B3ADu;
-constexpr uint32_t kClip_Attack = 0x73B1E248u;
-constexpr uint32_t kClip_Notice = 0x04B72EEEu;
-constexpr uint32_t kClip_Dead = 0x03DE9A54u;
-constexpr uint32_t kClip_Land = 0x0487F222u;
+constexpr uint32_t kClip_Run = ape::NameHash("MoveFast");
+constexpr uint32_t kClip_Attack = ape::NameHash("Attack");
+constexpr uint32_t kClip_Notice = ape::NameHash("Spook");
+constexpr uint32_t kClip_Dead = ape::NameHash("Death");
+constexpr uint32_t kClip_Land = ape::NameHash("Perch");
 constexpr uint32_t kClip_TakeOff = 0x1C0A21EBu;
-constexpr uint32_t kClip_Hit = 0xE0F679CCu;
+constexpr uint32_t kClip_Hit = ape::NameHash("HitReact");
 
 ape::Vec3 Cross(const ape::Vec3& a, const ape::Vec3& b)
 {

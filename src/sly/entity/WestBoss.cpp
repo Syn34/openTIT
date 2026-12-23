@@ -34,16 +34,16 @@ namespace entity {
 namespace {
 // Event messages (game event listener group 0xAFEE1340) that start a phase
 // of each round (0x00F646EC-0x00F6471B).
-constexpr uint32_t kMsg_PhaseOne[3] = {0x78507917u, 0x78507918u, 0x78507919u};
+constexpr uint32_t kMsg_PhaseOne[3] = {ape::NameHash("StartWestBossPhase1Round1"), ape::NameHash("StartWestBossPhase1Round2"), ape::NameHash("StartWestBossPhase1Round3")};
 constexpr uint32_t kMsg_PhaseTwo[3] = {0xAD36B458u, 0xAD36B459u, 0xAD36B45Au};
 constexpr uint32_t kMsg_PhaseOneDone[3] = {0x3144C310u, 0x3144C311u, 0x3144C312u};
 constexpr uint32_t kMsg_PhaseTwoDone[3] = {0x662AFE51u, 0x662AFE52u, 0x662AFE53u};
 constexpr uint32_t kMsg_Defeated = 0x997AB20Eu;
-constexpr uint32_t kMsg_Restart = 0x8A93253Cu;
+constexpr uint32_t kMsg_Restart = ape::NameHash("StartWestBossTutorial");
 constexpr uint32_t kMsg_ValveTurned = 0x35A7B402u;
 constexpr uint32_t kMsg_EntityReleased = 0xCCF83851u;
 constexpr uint32_t kMsg_MinesLanded = 0xC8C4545Bu;
-constexpr uint32_t kEventGroup = 0xAFEE1340u;
+constexpr uint32_t kEventGroup = ape::NameHash("EntityWestBossGroup");
 // Layer 1 step of each action kind (0x00F6471C).
 constexpr int kActionStep[5] = {2, 3, 4, 1, 0};
 

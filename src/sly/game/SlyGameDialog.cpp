@@ -8,6 +8,7 @@
 // count the amount up, and once the count ends the coins fly to the coin
 // counter. The dialog ends with the element's outro.
 #include "sly/game/SlyGame.h"
+#include "ape/core/ApeString.h"
 
 #include <cstdio>
 
@@ -28,9 +29,9 @@ constexpr uint32_t kDialogOption = 0x80000000u;
 constexpr uint32_t kDialogBusy = 0x40000000u;
 constexpr uint32_t kDialogCountSound = 0x20000000u;
 
-constexpr uint32_t kHudCoinCounter = 0xAC86E62Bu;      // "CoinCounter" (0x00F64CDC)
+constexpr uint32_t kHudCoinCounter = ape::NameHash("CoinCounter");  // "CoinCounter" (0x00F64CDC)
 // Integer variable of the element's anim script that receives the amount.
-constexpr uint32_t kAmountVar = 0xE7CEA5A4u;
+constexpr uint32_t kAmountVar = ape::NameHash("MonetaryValue");
 // Sounds of the default menu bank.
 constexpr uint32_t kSoundCountStart = 0x1EF09B4Du;
 constexpr uint32_t kSoundCountDone = 0x27B8586Fu;

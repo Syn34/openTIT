@@ -26,11 +26,11 @@ constexpr uint32_t kAttrVarName = AnimHash("VarName");
 constexpr uint32_t kAttrSoundGroup = AnimHash("SoundGroup");
 constexpr uint32_t kAttrExclusivityGroup = AnimHash("ExclusivityGroup");
 constexpr uint32_t kAttrStopSound14 = 0x06FA4B5Fu;  // NOTE: name unknown
-constexpr uint32_t kAttrStopMusicFade = 0x83F172B0u;  // NOTE: name unknown
+constexpr uint32_t kAttrStopMusicFade = ape::NameHash("KeyOff");
 constexpr uint32_t kAttrDef = AnimHash("def");
-constexpr uint32_t kAttrDef14 = 0x00D8E5D6u;        // NOTE: name unknown
+constexpr uint32_t kAttrDef14 = ape::NameHash("noTransition");
 constexpr uint32_t kAttrDef15 = 0xA18DAB9Fu;        // NOTE: name unknown
-constexpr uint32_t kAttrSeqWait = 0x8488565Bu;      // NOTE: name unknown
+constexpr uint32_t kAttrSeqWait = ape::NameHash("waitUntilFinished");
 constexpr uint32_t kAttrEnable = AnimHash("enable");
 constexpr uint32_t kAttrDistance = AnimHash("distance");
 constexpr uint32_t kAttrRamp = AnimHash("Ramp");
@@ -38,13 +38,13 @@ constexpr uint32_t kAttrMinValue = AnimHash("MinValue");
 constexpr uint32_t kAttrFadeTime = AnimHash("FadeTime");
 constexpr uint32_t kAttrRefObject = AnimHash("RefObject");
 constexpr uint32_t kAttrChild = AnimHash("Child");
-constexpr uint32_t kAttrState1D = 0xF0CA0A04u;      // NOTE: name unknown
+constexpr uint32_t kAttrState1D = ape::NameHash("AllowRepeat");
 constexpr uint32_t kAttrObject = AnimHash("object");
 constexpr uint32_t kAttrObjectHash = AnimHash("ObjectHash");
 constexpr uint32_t kAttrPart = AnimHash("part");
 constexpr uint32_t kAttrVisible = AnimHash("visible");
 constexpr uint32_t kAttrVisible16 = 0x6334AE6Fu;    // NOTE: name unknown
-constexpr uint32_t kAttrVisible17 = 0x834744B0u;    // NOTE: name unknown
+constexpr uint32_t kAttrVisible17 = ape::NameHash("SetDirty");
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -165,10 +165,10 @@ void SeqLevelHeadlineCommand::Execute(ApeAnimScriptInstance*, ApeAnimScriptState
 namespace {
 constexpr uint32_t kAttrSpawnDef = AnimHash("EntityDef");
 constexpr uint32_t kAttrSpawnDefVar = 0xD2111EA5u;      // NOTE: name unknown (int variable)
-constexpr uint32_t kAttrSpawnPoint = 0xB2E59A9Fu;       // NOTE: name unknown
+constexpr uint32_t kAttrSpawnPoint = ape::NameHash("SpawnPT");
 constexpr uint32_t kAttrSpawnPointVar = 0x6D45B808u;    // NOTE: name unknown (int variable)
-constexpr uint32_t kAttrSpawn60 = 0xE7E52D0Du;          // NOTE: name unknown
-constexpr uint32_t kAttrSpawnFlags[6] = {0x36E7D729u, 0x3E3F7E94u, 0x639A3FE5u,
+constexpr uint32_t kAttrSpawn60 = ape::NameHash("ParentEntity");
+constexpr uint32_t kAttrSpawnFlags[6] = {ape::NameHash("SyncAnimation"), 0x3E3F7E94u, 0x639A3FE5u,
                                          0x5D4879B3u, 0x3D1FC26Cu, 0x3E496BEBu};   // NOTE: names unknown
 } // namespace
 

@@ -9,6 +9,7 @@
 // slot, and the interface slot then holds a this-adjusting thunk of the same
 // method (tagged on the method as "thunk").
 #include "sly/entity/PropEntities.h"
+#include "ape/core/ApeString.h"
 
 #include "sly/entity/PhysicsHooks.h"
 #include "sly/levels/nav/NavGraph.h"
@@ -228,14 +229,14 @@ void PushBlock::Interface180Slot6(void* body)
 //    0x00B18F60) ---------------------------------------------------------------------
 
 namespace {
-constexpr uint32_t kNavType_None = 0x0024A738u;      // "None"
-constexpr uint32_t kNavType_A970EC1F = 0xA970EC1Fu;  // NOTE: name unknown
+constexpr uint32_t kNavType_None = ape::NameHash("None");
+constexpr uint32_t kNavType_A970EC1F = ape::NameHash("Dynamic");
 } // namespace
 
 // @func 0x001FA238 TargetableCBase::TargetableCBase
 TargetableCBase::TargetableCBase(const objects::TargetableCInstanceDesc& desc) : ScriptedEntity(desc)
 {
-    constexpr uint32_t kProp_CollisionLayer = 0x81D42737u;   // the template chose its own layer
+    constexpr uint32_t kProp_CollisionLayer = ape::NameHash("rbColFlags");  // the template chose its own layer
     constexpr uint8_t kQuality_Moving = 2;                    // NOTE: Havok quality type, meaning not checked
     const TargetableDefC* targetDef = Def();
     targetFlags &= 0x000Fu;
@@ -305,7 +306,7 @@ Entity* TargetableDefC::Spawn(EntityPlacement* placement)
 // @func 0x00190158 TargetableB::TargetableB
 TargetableB::TargetableB(const objects::TargetableBInstanceDesc& desc) : RigidBodyEntity(desc)
 {
-    constexpr uint32_t kListenerGroup_Targets = 0x93BE1B3Fu;   // NOTE: name unknown
+    constexpr uint32_t kListenerGroup_Targets = ape::NameHash("SystemCrackerLevelFinish");
     collisionGroup = desc.field_124;
     std::memcpy(flashFade, ape::world::g_defaultObjectColor, sizeof(flashFade));
     const TargetableDefB* targetDef = Def();
@@ -449,10 +450,10 @@ TargetableCLinked::~TargetableCLinked() = default;
 uint32_t TargetableDefC::DefSlot6() const
 {
     switch (navType) {
-    case 0x9260C26Eu:   // "Static"
-    case 0x41EB0AA3u:
-    case 0x29846DDAu:
-    case 0x4438A28Fu:   // "Obstacle"
+    case ape::NameHash("Static"):
+    case ape::NameHash("walkable"):
+    case ape::NameHash("blocker"):
+    case ape::NameHash("Obstacle"):
         return 1;
     default:
         return 0;

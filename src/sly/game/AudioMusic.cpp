@@ -4,6 +4,7 @@
 // - plus the level audio resets that put it back to the calm state
 // (0x0044A0C0, 0x004495D8).
 #include "sly/game/AudioSystem.h"
+#include "ape/core/ApeString.h"
 #include "sly/game/AudioVoices.h"
 
 #include "sly/game/AudioTuning.h"
@@ -40,7 +41,7 @@ enum MusicState : int32_t {
 };
 
 constexpr int kRegisters = 3;
-constexpr uint32_t kDefaultTableHash = 0x86DF6221u;   // "Default"
+constexpr uint32_t kDefaultTableHash = ape::NameHash("Default");
 constexpr int kMaxStreamsToSwitch = 4;
 
 // Built-in table (0x00AE43D8): every change sets the registers to 127.

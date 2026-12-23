@@ -1,5 +1,6 @@
 // openTIT - Timed text HUD element (vtable 0x00B1F988).
 #include "sly/game/hud/HudSubtitle.h"
+#include "ape/core/ApeString.h"
 
 #include "sly/game/hud/HudHooks.h"
 
@@ -27,7 +28,7 @@ HudSubtitle::~HudSubtitle()
             fieldObject->SetVisible(false);
     }
     if (animScript)
-        static_cast<ape::ApeAnimScriptInstance*>(animScript)->SetStateAndUpdate(0x90C77BBDu);   // "visibleOFF"
+        static_cast<ape::ApeAnimScriptInstance*>(animScript)->SetStateAndUpdate(ape::NameHash("visibleOFF"));
 }
 
 // @func 0x003814E0 HudSubtitle::Update

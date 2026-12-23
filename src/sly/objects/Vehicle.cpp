@@ -29,15 +29,15 @@ namespace {
 
 // Damage types handed to Damage() per hit category (the same values the
 // actor base uses).
-constexpr uint32_t kType_Collision = 0x80F43146u;
-constexpr uint32_t kType_Impact = 0x045D9554u;
-constexpr uint32_t kType_Blast = 0x03C599D8u;
-constexpr uint32_t kType_Melee = 0x811B1D5Eu;
+constexpr uint32_t kType_Collision = ape::NameHash("Impact");
+constexpr uint32_t kType_Impact = ape::NameHash("Melee");
+constexpr uint32_t kType_Blast = ape::NameHash("Blast");
+constexpr uint32_t kType_Melee = ape::NameHash("environmental");
 // Melee reaction that uses the definition's second melee scale.
-constexpr uint32_t kReaction_MeleeSpecial = 0x04E8CCF7u;
+constexpr uint32_t kReaction_MeleeSpecial = ape::NameHash("Water");
 
-constexpr uint32_t kScript_Destroyed = 0xD2C2058Du;   // NOTE: state names unknown
-constexpr uint32_t kScript_Hit = 0x707A34ABu;
+constexpr uint32_t kScript_Destroyed = ape::NameHash("onDeathStart");  // NOTE: state names unknown
+constexpr uint32_t kScript_Hit = ape::NameHash("onHitReact");
 
 // Damage large enough to destroy any vehicle ("Entity.Vehicle.DestroyMe").
 constexpr float kDestroyDamage = 666666.0f;
@@ -78,25 +78,25 @@ const char* VehicleDef::GetDisplayName() const
 namespace {
 
 // Elements and attributes of the vehicle definitions.
-constexpr uint32_t kElem_Camera = 0x760CB725u;          // "Camera"
-constexpr uint32_t kElem_Damage = 0x77C17F6Fu;          // "Damage"
-constexpr uint32_t kElem_HeadingInterp = 0xF44CC376u;   // "HeadingInterp"
-constexpr uint32_t kElem_HeadingReturn = 0x0329C992u;   // "HeadingReturn"
-constexpr uint32_t kAttr_DeathAnim = 0x63C00A65u;       // "DeathAnim"
-constexpr uint32_t kAttr_InvulnerableTime = 0x4AC3BE7Au;
+constexpr uint32_t kElem_Camera = ape::NameHash("Camera");
+constexpr uint32_t kElem_Damage = ape::NameHash("Damage");
+constexpr uint32_t kElem_HeadingInterp = ape::NameHash("HeadingInterp");
+constexpr uint32_t kElem_HeadingReturn = ape::NameHash("HeadingReturn");
+constexpr uint32_t kAttr_DeathAnim = ape::NameHash("DeathAnim");
+constexpr uint32_t kAttr_InvulnerableTime = ape::NameHash("InvulnerableTime");
 constexpr uint32_t kAttr_Flag298 = 0xBA6158CDu;         // NOTE: name unknown
-constexpr uint32_t kAttr_Team = 0x00273A5Du;            // "Team"
-constexpr uint32_t kAttr_ClassBit5 = 0x4F07753Bu;       // NOTE: name unknown
-constexpr uint32_t kAttr_OffsetPos = 0x313AB0C1u;       // "OffsetPos"
-constexpr uint32_t kAttr_Behavior = 0x88B4A252u;        // "behavior"
-constexpr uint32_t kAttr_FOV = 0x000110ADu;             // "FOV"
+constexpr uint32_t kAttr_Team = ape::NameHash("Team");
+constexpr uint32_t kAttr_ClassBit5 = ape::NameHash("IsDisguised");
+constexpr uint32_t kAttr_OffsetPos = ape::NameHash("OffsetPos");
+constexpr uint32_t kAttr_Behavior = ape::NameHash("behavior");
+constexpr uint32_t kAttr_FOV = ape::NameHash("FOV");
 
 // "Team" values, by team number (0x00AD3C58).
-constexpr uint32_t kTeamNames[4] = {0xD9D3D8ABu /* Friendly */, 0x6C486CDAu /* Hostile */,
-                                    0x98B9A9A7u /* Neutral */, 0x001F336Du /* Boss */};
+constexpr uint32_t kTeamNames[4] = {ape::NameHash("Friendly") /* Friendly */, ape::NameHash("Hostile") /* Hostile */,
+                                    ape::NameHash("Neutral") /* Neutral */, ape::NameHash("Boss") /* Boss */};
 // "behavior" values, by VehicleCameraBlock::Behavior (0x00F64A38).
-constexpr uint32_t kBehaviorNames[4] = {0x8999B0E7u /* Normal */, 0x86DF6221u /* default */,
-                                        0x04157519u /* Havok */, 0x047FCB98u /* Ortho */};
+constexpr uint32_t kBehaviorNames[4] = {ape::NameHash("NORMAL") /* Normal */, ape::NameHash("Default") /* default */,
+                                        ape::NameHash("Havok") /* Havok */, ape::NameHash("Ortho") /* Ortho */};
 
 constexpr float kZeroVec[3] = {0.0f, 0.0f, 0.0f};
 
@@ -317,27 +317,27 @@ void VehicleDefDesc::ParseCamera(ape::xml::XmlElement* elem)
     case VehicleCameraBlock::kNormal: {
         VehicleChaseCameraDesc& c = camera.chase;
         ReadFloat(elem, kAttr_FOV, c.fov);
-        ReadVec3(elem, 0x8F9D2CF0u, c.localLookAtOffset);         // "LocalLookAtOffset"
-        ReadFloat(elem, 0x926B1348u, c.horzInputRotScalar);
-        ReadFloat(elem, 0x81FE2A70u, c.horzInputRotInterp);
-        ReadFloat(elem, 0x238FD5A8u, c.lookAtXZInterp);
-        ReadFloat(elem, 0x44BEE5F6u, c.lookAtYUpInterp);
-        ReadFloat(elem, 0xDF8310FDu, c.lookAtYDownInterp);
-        ReadFloat(elem, 0xEF5ED774u, c.gimbalRadius);
-        ReadFloat(elem, 0x2808107Fu, c.vertGimbalMin);
-        ReadFloat(elem, 0x28080F91u, c.vertGimbalMax);
-        ReadFloat(elem, 0x864E9D9Bu, c.vertGimbalRestShift);
-        ReadVec3(elem, 0xEA87CF75u, c.gimbalOffset);              // "GimbalOffset"
-        ReadFloat(elem, 0x109E476Au, c.vertInputRotScalar);
-        ReadFloat(elem, 0x935F311Eu, c.vertInputRotAccelInterp);
-        ReadFloat(elem, 0xB1275893u, c.vertInputRotVelInterp);
-        ReadFloat(elem, 0x9134FDA6u, c.gimbalReturnInterp);
-        ReadFloat(elem, 0x2060DDF2u, c.colRadius);
-        ReadFloat(elem, 0x8DC57651u, c.colFractHS);
-        ReadFloat(elem, 0x11C3A874u, c.colInterp);
-        ReadFloat(elem, 0xEAAC3ACFu, c.colConeMin);
-        ReadFloat(elem, 0x8661F9E4u, c.colMomentMax);
-        ReadFloat(elem, 0xF3738581u, c.colRetract);
+        ReadVec3(elem, ape::NameHash("LocalLookAtOffset"), c.localLookAtOffset);
+        ReadFloat(elem, ape::NameHash("HorzInputRotScalar"), c.horzInputRotScalar);
+        ReadFloat(elem, ape::NameHash("HorzInputRotInterp"), c.horzInputRotInterp);
+        ReadFloat(elem, ape::NameHash("LookAtXZInterp"), c.lookAtXZInterp);
+        ReadFloat(elem, ape::NameHash("LookAtYUpInterp"), c.lookAtYUpInterp);
+        ReadFloat(elem, ape::NameHash("LookAtYDownInterp"), c.lookAtYDownInterp);
+        ReadFloat(elem, ape::NameHash("GimbalRadius"), c.gimbalRadius);
+        ReadFloat(elem, ape::NameHash("VertGimbalMin"), c.vertGimbalMin);
+        ReadFloat(elem, ape::NameHash("VertGimbalMax"), c.vertGimbalMax);
+        ReadFloat(elem, ape::NameHash("VertGimbalRestShift"), c.vertGimbalRestShift);
+        ReadVec3(elem, ape::NameHash("GimbalOffset"), c.gimbalOffset);
+        ReadFloat(elem, ape::NameHash("VertInputRotScalar"), c.vertInputRotScalar);
+        ReadFloat(elem, ape::NameHash("VertInputRotAccelInterp"), c.vertInputRotAccelInterp);
+        ReadFloat(elem, ape::NameHash("VertInputRotVelInterp"), c.vertInputRotVelInterp);
+        ReadFloat(elem, ape::NameHash("GimbalReturnInterp"), c.gimbalReturnInterp);
+        ReadFloat(elem, ape::NameHash("ColRadius"), c.colRadius);
+        ReadFloat(elem, ape::NameHash("ColFractHS"), c.colFractHS);
+        ReadFloat(elem, ape::NameHash("ColInterp"), c.colInterp);
+        ReadFloat(elem, ape::NameHash("ColConeMin"), c.colConeMin);
+        ReadFloat(elem, ape::NameHash("ColMomentMax"), c.colMomentMax);
+        ReadFloat(elem, ape::NameHash("ColRetract"), c.colRetract);
         for (ape::xml::XmlElement* child = elem->FirstChildElement(); child; child = child->NextSiblingElement()) {
             if (!child->IsValid() || child->GetNameHash() != kElem_HeadingReturn)
                 continue;
@@ -346,42 +346,42 @@ void VehicleDefDesc::ParseCamera(ape::xml::XmlElement* elem)
             ReadFloat(child, 0xD3CF25E3u, c.headingReturnMinTimeReverse);
             ReadFloat(child, 0x39D67A60u, c.headingReturnLowMaxRotSpeed);
             ReadFloat(child, 0xF2721B32u, c.headingReturnHighMaxRotSpeed);
-            ReadFloat(child, 0xC213B9FFu, c.headingReturnLowAngle);
-            ReadFloat(child, 0x7CE4E051u, c.headingReturnHighAngle);
+            ReadFloat(child, ape::NameHash("lowAngle"), c.headingReturnLowAngle);
+            ReadFloat(child, ape::NameHash("highAngle"), c.headingReturnHighAngle);
             ReadFloat(child, 0xBD2D6031u, c.headingReturnFullSpeedElapsedTime);
         }
         break;
     }
     case VehicleCameraBlock::kDefault: {
         camera::CameraSettings& c = camera.follow;
-        ReadFloat(elem, 0x98596F83u, c.interp);                   // "CamInterp"
+        ReadFloat(elem, ape::NameHash("CamInterp"), c.interp);
         ReadFloat(elem, kAttr_FOV, c.fov);
-        ReadVec3(elem, 0xFD50EAC3u, c.posAdjust);                 // "PosAdjust"
-        ReadFloat(elem, 0xC1AF1C10u, c.posAdjustTime);
-        ReadFloat(elem, 0xEF5ED774u, c.gimbalRadius);
-        ReadFloat(elem, 0x7D74DC12u, c.angleHome);
-        ReadFloat(elem, 0xFBCA089Fu, c.angleMin);
-        ReadFloat(elem, 0xFBCA07B1u, c.angleMax);
-        ReadFloat(elem, 0xB3E244E4u, c.lookAheadXZ);
-        ReadFloat(elem, 0x47DE0237u, c.lookAheadY);
+        ReadVec3(elem, ape::NameHash("PosAdjust"), c.posAdjust);
+        ReadFloat(elem, ape::NameHash("posAdjustTime"), c.posAdjustTime);
+        ReadFloat(elem, ape::NameHash("GimbalRadius"), c.gimbalRadius);
+        ReadFloat(elem, ape::NameHash("AngleHome"), c.angleHome);
+        ReadFloat(elem, ape::NameHash("AngleMin"), c.angleMin);
+        ReadFloat(elem, ape::NameHash("AngleMax"), c.angleMax);
+        ReadFloat(elem, ape::NameHash("LookAheadXZ"), c.lookAheadXZ);
+        ReadFloat(elem, ape::NameHash("LookAheadY"), c.lookAheadY);
         ReadFloat(elem, 0x057EB549u, c.targetYMinSoft);
         ReadFloat(elem, 0x057E9877u, c.targetYMaxSoft);
-        ReadFloat(elem, 0x926B1348u, c.horzInputRotScalar);
-        ReadFloat(elem, 0x238FD5A8u, c.lookAtXZInterp);
-        ReadFloat(elem, 0x44BEE5F6u, c.lookAtYUpInterp);
-        ReadFloat(elem, 0xDF8310FDu, c.lookAtYDownInterp);
-        ReadFloat(elem, 0x109E476Au, c.vertInputRotScalar);
-        ReadFloat(elem, 0xB1275893u, c.vertInputRotVelInterp);
-        ReadFloat(elem, 0x2060DDF2u, c.colRadius);
-        elem->GetInt(0x6EAA19FEu, &c.lookAheadVelMode, c.lookAheadVelMode);   // "LookAheadVelMode"
+        ReadFloat(elem, ape::NameHash("HorzInputRotScalar"), c.horzInputRotScalar);
+        ReadFloat(elem, ape::NameHash("LookAtXZInterp"), c.lookAtXZInterp);
+        ReadFloat(elem, ape::NameHash("LookAtYUpInterp"), c.lookAtYUpInterp);
+        ReadFloat(elem, ape::NameHash("LookAtYDownInterp"), c.lookAtYDownInterp);
+        ReadFloat(elem, ape::NameHash("VertInputRotScalar"), c.vertInputRotScalar);
+        ReadFloat(elem, ape::NameHash("VertInputRotVelInterp"), c.vertInputRotVelInterp);
+        ReadFloat(elem, ape::NameHash("ColRadius"), c.colRadius);
+        elem->GetInt(ape::NameHash("LookAheadVelMode"), &c.lookAheadVelMode, c.lookAheadVelMode);
         for (ape::xml::XmlElement* child = elem->FirstChildElement(); child; child = child->NextSiblingElement()) {
             if (!child->IsValid() || child->GetNameHash() != kElem_HeadingInterp)
                 continue;
-            ReadFloat(child, 0x5D292C24u, c.headingMaxRate);        // "MaxRate"
-            ReadFloat(child, 0x670E4A47u, c.headingLowSpeedInterp);
-            ReadFloat(child, 0x1FA9EB19u, c.headingHighSpeedInterp);
-            ReadFloat(child, 0xC3124173u, c.headingLowSpeed);
-            ReadFloat(child, 0x7DE367C5u, c.headingHighSpeed);
+            ReadFloat(child, ape::NameHash("MaxRate"), c.headingMaxRate);
+            ReadFloat(child, ape::NameHash("LowSpeedInterp"), c.headingLowSpeedInterp);
+            ReadFloat(child, ape::NameHash("HighSpeedInterp"), c.headingHighSpeedInterp);
+            ReadFloat(child, ape::NameHash("LowSpeed"), c.headingLowSpeed);
+            ReadFloat(child, ape::NameHash("HighSpeed"), c.headingHighSpeed);
         }
         break;
     }
@@ -402,7 +402,7 @@ void VehicleDefDesc::ParseCamera(ape::xml::XmlElement* elem)
         break;
     }
     case VehicleCameraBlock::kOrtho:
-        ReadVec3(elem, 0x8ACA5893u, camera.ortho.offset);         // "Offset"
+        ReadVec3(elem, ape::NameHash("Offset"), camera.ortho.offset);
         ReadVec3(elem, 0xA93285B8u, camera.ortho.up);
         ReadFloat(elem, kAttr_FOV, camera.ortho.fov);
         break;

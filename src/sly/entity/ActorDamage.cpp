@@ -1,6 +1,7 @@
 // openTIT - Damage handling of the actor base (vtable 0x00B12898,
 // 0x000E7FD4-0x000E8880).
 #include "sly/entity/ActorEntities.h"
+#include "ape/core/ApeString.h"
 
 #include "ape/anim/ApeAnimScript.h"
 
@@ -13,10 +14,10 @@ namespace {
 
 // Damage types the actor hands to Damage() per category. NOTE: names unknown
 // (0x80F43146 is also the impact message's reaction).
-constexpr uint32_t kType_Collision = 0x80F43146u;
-constexpr uint32_t kType_Impact = 0x045D9554u;
-constexpr uint32_t kType_Blast = 0x03C599D8u;
-constexpr uint32_t kType_Melee = 0x811B1D5Eu;
+constexpr uint32_t kType_Collision = ape::NameHash("Impact");
+constexpr uint32_t kType_Impact = ape::NameHash("Melee");
+constexpr uint32_t kType_Blast = ape::NameHash("Blast");
+constexpr uint32_t kType_Melee = ape::NameHash("environmental");
 
 } // namespace
 

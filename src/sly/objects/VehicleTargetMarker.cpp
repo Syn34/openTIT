@@ -1,5 +1,6 @@
 // openTIT - The gun target marker of the drivable vehicles.
 #include "sly/objects/VehicleTargetMarker.h"
+#include "ape/core/ApeString.h"
 
 #include "agl/AglRenderTarget.h"
 #include "ape/anim/ApeAnimScript.h"
@@ -18,8 +19,8 @@ namespace objects {
 
 namespace {
 
-constexpr uint32_t kMarkerState_Locked = 0xF7BC9E12u;
-constexpr uint32_t kMarkerState_Lost = 0xD66F128Bu;
+constexpr uint32_t kMarkerState_Locked = ape::NameHash("onTargetStart");
+constexpr uint32_t kMarkerState_Lost = ape::NameHash("onTargetEnd");
 
 // Collision layers a target can be seen through.
 bool IsSeeThroughLayer(uint32_t layer)

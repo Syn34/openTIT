@@ -24,7 +24,7 @@ using ape::iff::MakeId;
 
 namespace {
 
-constexpr uint32_t kDefaultParamsHash = 0x86DF6221u;   // "Default"
+constexpr uint32_t kDefaultParamsHash = ape::NameHash("Default");
 constexpr int kVoiceGroups = 31;
 
 // Bank being loaded (0x00F65B38), its name hash (0x010AC8E0) and name

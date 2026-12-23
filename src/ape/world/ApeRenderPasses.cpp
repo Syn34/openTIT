@@ -1,5 +1,6 @@
 // openTIT - Instance render passes and the camera instance list.
 #include "ape/world/ApeRenderPasses.h"
+#include "ape/core/ApeString.h"
 #include "ape/world/ApeVisibility.h"
 
 #include "agl/AglColors.h"
@@ -46,7 +47,7 @@ namespace {
 
 // Reflection tag names (hashes) and their defaults.
 constexpr uint32_t kTagFarDistance = 0xBCDD903Eu;   // default 30
-constexpr uint32_t kTagRange       = 0x3D63A767u;   // default 50
+constexpr uint32_t kTagRange       = ape::NameHash("cullDistance");  // default 50
 constexpr uint32_t kTagFogEnable[2] = { 0x2781B8AFu, 0x2781B8B0u };   // default off
 constexpr uint32_t kTagFogStart[2]  = { 0xCE12C35Cu, 0xCE12C35Du };   // default 10
 constexpr uint32_t kTagFogEnd[2]    = { 0x37BFDA6Fu, 0x37BFDA70u };   // default 100

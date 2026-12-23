@@ -1,5 +1,6 @@
 // openTIT - Game script commands, eleventh block (RewindHub to the hash 0x881CF70D command).
 #include "sly/levels/script/ScriptCommand.h"
+#include "ape/core/ApeString.h"
 #include "sly/levels/script/ScriptCommands.h"
 
 #include "sly/levels/GameServices.h"
@@ -15,7 +16,7 @@ constexpr uint32_t kAttrObject = AnimHash("object");
 constexpr uint32_t kAttrEntity = AnimHash("Entity");
 constexpr uint32_t kAttrLayer = AnimHash("layer");
 constexpr uint32_t kAttrLayerFloatVar = 0xA4871DCBu;  // NOTE: name unknown
-constexpr uint32_t kAttrReset10 = 0x25F79944u;        // NOTE: name unknown
+constexpr uint32_t kAttrReset10 = ape::NameHash("ForceReset");
 constexpr uint32_t kAttrReset11 = 0x399AA9F7u;        // NOTE: name unknown
 constexpr uint32_t kAttrEntityNameVar = AnimHash("EntityNameVar");
 constexpr uint32_t kAttrScore18 = 0xECCE69B4u;        // NOTE: name unknown
@@ -35,11 +36,11 @@ constexpr uint32_t kAttrBinocucomMode = 0x19AD5C28u;  // NOTE: name unknown
 // Score event types, by index (console table 0x00F65BF8; entry 0 is "none").
 constexpr int kScoreEventTypeCount = 33;
 constexpr uint32_t kScoreEventTypes[kScoreEventTypeCount] = {
-    0x00000000u, 0x879F2BDAu, 0x6362ED0Au, 0x03B7913Cu, 0xA0D76C20u, 0x57C506B6u, 0x04C20F25u,
-    0xBE194E0Bu, 0x084A5778u, 0x1EE967E4u, 0xBE52171Eu, 0x2990B813u, 0x0886499Bu, 0x6A46FCAFu,
-    0xAC70D594u, 0xCC517C5Cu, 0x69988172u, 0xFE2D0293u, 0x65631C62u, 0xD8F4C1C9u, 0xDFEA6076u,
-    0x7113F25Du, 0xB1BC9747u, 0x71445310u, 0x62C083CBu, 0x78B40788u, 0x3F7B9656u, 0xCDCED4B4u,
-    0x77297F71u, 0x2B1FBAB8u, 0xFB0005EAu, 0x5E503067u, 0x1DD1C81Bu,
+    0x00000000u, ape::NameHash("Destroy"), ape::NameHash("Collect"), ape::NameHash("Alert"), 0xA0D76C20u, 0x57C506B6u, ape::NameHash("Timer"),
+    ape::NameHash("BinocucomPhoto"), ape::NameHash("BinocucomRecord"), 0x1EE967E4u, 0xBE52171Eu, ape::NameHash("SwitchOn"), ape::NameHash("SwitchOff"), ape::NameHash("gameMechanicComplete"),
+    0xAC70D594u, ape::NameHash("rollerFinished"), 0x69988172u, 0xFE2D0293u, 0x65631C62u, ape::NameHash("hitByPushBlock"), 0xDFEA6076u,
+    ape::NameHash("pushBlockLocked"), 0xB1BC9747u, ape::NameHash("proxyPointReached"), ape::NameHash("damageMoverComplete"), ape::NameHash("damageChainMoverComplete"), ape::NameHash("AttachSpline"), ape::NameHash("entitySleep"),
+    ape::NameHash("Custom"), ape::NameHash("BombPocket"), 0xFB0005EAu, 0x5E503067u, ape::NameHash("knockedOffBall"),
 };
 } // namespace
 

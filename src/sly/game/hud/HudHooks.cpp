@@ -1,5 +1,6 @@
 // openTIT - The HUD module's calls into other systems (see HudHooks.h).
 #include "sly/game/Upgrades.h"
+#include "ape/core/ApeString.h"
 #include "sly/game/hud/HudHooks.h"
 
 #include "sly/game/Upgrades.h"
@@ -104,9 +105,9 @@ uint32_t EquippedUpgrade(uint32_t kind)
 {
     const game::PlayerProgress& progress = game::CurrentProgress();
     switch (kind) {
-    case 0x88397820u: return progress.wheelChoice[0];   // Murray
-    case 0x1D8C2817u: return progress.wheelChoice[1];   // Bentley
-    case 0xDF0611F9u: return progress.wheelChoice[2];
+    case ape::NameHash("Murray"): return progress.wheelChoice[0];  // Murray
+    case ape::NameHash("Bentley"): return progress.wheelChoice[1];  // Bentley
+    case ape::NameHash("CarmelitaFox"): return progress.wheelChoice[2];
     default: return 0;
     }
 }

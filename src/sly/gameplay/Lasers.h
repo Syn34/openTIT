@@ -14,6 +14,7 @@
 // flat polygons that hurt whoever stands in them.
 #pragma once
 
+#include "ape/core/ApeString.h"
 #include "ape/container/ApeTFixedArray.h"
 #include "ape/container/ApeTSortedMap.h"
 #include "ape/math/ApeBounds.h"
@@ -36,17 +37,17 @@ struct LaserGroup;
 
 // Kinds of laser settings (their definition's type hash).
 enum LaserSettingType : uint32_t {
-    kLaserSetting_Group  = 0xA2A8CB13u,   // "Sly_LaserGroup"
-    kLaserSetting_Fixed  = 0xA296BC08u,   // "Sly_LaserFixed"
-    kLaserSetting_Anchor = 0xA7F58081u,   // "Sly_LaserAnchor"
-    kLaserSetting_Spline = 0xC6CD059Du,   // "Sly_LaserSpline"
-    kLaserSetting_Field  = 0xA296758Eu,   // "Sly_LaserField"
+    kLaserSetting_Group  = ape::NameHash("Sly_LaserGroup"),
+    kLaserSetting_Fixed  = ape::NameHash("Sly_LaserFixed"),
+    kLaserSetting_Anchor = ape::NameHash("Sly_LaserAnchor"),
+    kLaserSetting_Spline = ape::NameHash("Sly_LaserSpline"),
+    kLaserSetting_Field  = ape::NameHash("Sly_LaserField"),
 };
 
 // Tags a point instance carries (ApeObj +0x114) while a laser or field uses
 // it; the object (+0x118) points back at the user.
-constexpr uint32_t kLaserObjectTag = 0x044DC6ABu;        // "Laser"
-constexpr uint32_t kLaserFieldObjectTag = 0xAB27550Fu;
+constexpr uint32_t kLaserObjectTag = ape::NameHash("Laser");
+constexpr uint32_t kLaserFieldObjectTag = ape::NameHash("LaserField");
 
 // One end of a beam (0x60 bytes).
 struct LaserEndpoint {

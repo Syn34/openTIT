@@ -168,10 +168,10 @@ void ChainDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
         defaults.field_64 = chain->field_A4;
         defaults.field_68 = chain->field_A8;
     }
-    elem->GetHash(0x3559A5ABu, &field_4C, defaults.field_4C);
-    elem->GetInt(0xBEC3D7F3u, &linkCount, defaults.linkCount);
-    elem->GetFloat(0x75DF19EEu, &field_54, defaults.field_54);
-    elem->GetFloat(0x807548E2u, &field_58, defaults.field_58);
+    elem->GetHash(ape::NameHash("linkDef"), &field_4C, defaults.field_4C);
+    elem->GetInt(ape::NameHash("numLinks"), &linkCount, defaults.linkCount);
+    elem->GetFloat(ape::NameHash("LinkMass"), &field_54, defaults.field_54);
+    elem->GetFloat(ape::NameHash("damping"), &field_58, defaults.field_58);
     elem->GetFloat(0x9E18283Eu, &field_5C, defaults.field_5C);
     elem->GetFloat(0x9E2E88C2u, &field_60, defaults.field_60);
     elem->GetFloat(0x05F9141Fu, &field_64, defaults.field_64);
@@ -280,7 +280,7 @@ ChainEntity::ChainEntity(const objects::ChainInstanceDesc& desc) : Entity(desc)
     spline->UpdateBounds(false);
     ape::world::ApeSplineInstance* instance = CreateTaggedSplineInstance(spline, nullptr);
     field_76C = instance;
-    constexpr uint32_t kObjectTag_Entity = 0x02235C33u;   // HashNameNoCase("pEntity")
+    constexpr uint32_t kObjectTag_Entity = ape::NameHash("pEntity");
     instance->field_118 = this;
     instance->field_114 = reinterpret_cast<void*>(uintptr_t(kObjectTag_Entity));
 }
@@ -669,18 +669,18 @@ float TargetableA::s_trailClock = 0.0f;
 
 namespace {
 // Script message sent when a held entity is let go. NOTE: names unknown.
-constexpr uint32_t kMsgKey_Dropped = 0x0C8B8AB8u;
-constexpr uint32_t kMsg_Dropped = 0x00531BA0u;
+constexpr uint32_t kMsgKey_Dropped = ape::NameHash("SystemCracker");
+constexpr uint32_t kMsg_Dropped = ape::NameHash("OnKeyDropped");
 } // namespace
 
 namespace {
 // Listener groups every figure joins. NOTE: names unknown.
-constexpr uint32_t kListenerGroup_FigureDropped = 0x0C8B8AB8u;
-constexpr uint32_t kListenerGroup_Targets = 0x93BE1B3Fu;
+constexpr uint32_t kListenerGroup_FigureDropped = ape::NameHash("SystemCracker");
+constexpr uint32_t kListenerGroup_Targets = ape::NameHash("SystemCrackerLevelFinish");
 constexpr uint32_t kListenerGroup_ABB250AE = 0xABB250AEu;
 // Textures of the path ribbon's four pulse frames and of the captured area.
-constexpr uint32_t kTex_PathPulse[4] = {0x3D7BD876u, 0x726213B7u, 0xA7484EF8u, 0xDC2E8A39u};
-constexpr uint32_t kTex_CapturedArea = 0x1B7DB8C2u;
+constexpr uint32_t kTex_PathPulse[4] = {ape::NameHash("SpeederTrailAA_C.tga"), ape::NameHash("SpeederTrailAB_C.tga"), ape::NameHash("SpeederTrailAC_C.tga"), ape::NameHash("SpeederTrailAD_C.tga")};
+constexpr uint32_t kTex_CapturedArea = ape::NameHash("SC_GridTrap.tga");
 constexpr uint32_t kBeamCloneFlags = 5;
 
 // An alpha blended, double sided sprite material drawn with a strict depth test.

@@ -19,8 +19,8 @@ constexpr uint32_t kAttrAxis = AnimHash("Axis");
 constexpr uint32_t kAttrPart = AnimHash("part");
 constexpr uint32_t kAttrFlag = AnimHash("flag");
 constexpr uint32_t kAttrEnable = AnimHash("enable");
-constexpr uint32_t kAttrEnable11 = 0xEEA6E96Fu;  // NOTE: name unknown; picks the other entity call
-constexpr uint32_t kAttrDecibel0 = 0x8CFF50C1u;  // NOTE: name unknown (ends in "1")
+constexpr uint32_t kAttrEnable11 = ape::NameHash("SetCutsceneMode");  // NOTE: name unknown; picks the other entity call
+constexpr uint32_t kAttrDecibel0 = ape::NameHash("point1");  // NOTE: name unknown (ends in "1")
 constexpr uint32_t kAttrDecibel1 = 0x8CFF50C2u;  // NOTE: name unknown (ends in "2")
 constexpr uint32_t kEntityMsDecibel = AnimHash("MsDecibel");
 
@@ -33,13 +33,13 @@ struct EntityFlagMask {
     uint64_t mask;
 };
 constexpr EntityFlagMask kEntityFlagMasks[] = {
-    {0x9EB99829u, 0x0000000000000100ull},
-    {0xA8C3D7DAu, 0x0000000000010000ull},
-    {0x29140264u, 0x0000000002000000ull},
-    {0x0C9EDD8Au, 0x0000000008000000ull},
-    {0x4F187A1Fu, 0x0000000040000000ull},
+    {ape::NameHash("NoCollect"), 0x0000000000000100ull},
+    {ape::NameHash("NoCarry"), 0x0000000000010000ull},
+    {ape::NameHash("GoalTarget"), 0x0000000002000000ull},
+    {ape::NameHash("allowFriendlyDmg"), 0x0000000008000000ull},
+    {ape::NameHash("IncreaseAutoCollectDist"), 0x0000000040000000ull},
     {AnimHash("PhotoTarget"), 0x0000000400000000ull},
-    {0x76E96977u, 0x0000000800000000ull},
+    {ape::NameHash("ShowMarker"), 0x0000000800000000ull},
 };
 
 // Spline follower component of the entity held by an object of the instance

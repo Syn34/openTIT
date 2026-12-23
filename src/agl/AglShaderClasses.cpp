@@ -3762,7 +3762,7 @@ bool ShadowClass::SetupMaterial(AglMaterial* /*material*/, const AglMaterialDesc
 {
     // NOTE: 0x03DE9E33 is the name hash of the replacement class; the name
     // itself was not recovered.
-    desc->replacementClass = 0x03DE9E33u;
+    desc->replacementClass = ape::NameHash("Debug");
     return false;
 }
 
@@ -4321,7 +4321,7 @@ bool SacParticleClass::SetupMaterial(AglMaterial* /*material*/, const AglMateria
 {
     // Drawn by the class with name hash 0xD08FCDAD instead (the same target
     // as the name aliases in AglShaderClass.cpp).
-    desc->replacementClass = 0xD08FCDADu;
+    desc->replacementClass = ape::NameHash("ParticleMaterial");
     return false;
 }
 

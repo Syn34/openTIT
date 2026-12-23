@@ -14,6 +14,7 @@
 // data's action runs when it arrives).
 #pragma once
 
+#include "ape/core/ApeString.h"
 #include "sly/gameplay/Minigame.h"
 #include "sly/game/LevelParams.h"
 #include "ape/math/ApeMath.h"
@@ -59,8 +60,8 @@ public:
     struct Station {
         // States (+0x00). NOTE: names unknown; the second marks a character
         // the current stage does not let the player pick.
-        static constexpr uint32_t kState_Selectable = 0xACC3FD87u;
-        static constexpr uint32_t kState_Unavailable = 0x5F9B8391u;
+        static constexpr uint32_t kState_Selectable = ape::NameHash("Hideout_Idle");
+        static constexpr uint32_t kState_Unavailable = ape::NameHash("Hideout_Unselectable_Idle");
         // Flags (+0x68).
         static constexpr uint8_t kFlag_PlayState = 0x80;   // the state's clip plays at the next update
 

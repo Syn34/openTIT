@@ -17,9 +17,9 @@ namespace goals {
 
 namespace {
 
-constexpr uint32_t kAttr_Name    = 0x0024728B;   // "Name"
-constexpr uint32_t kAttr_Target  = 0x7A30D7E3;   // child element of the entity goals
-constexpr uint32_t kAttr_Time    = 0x00274ACD;   // "Time"
+constexpr uint32_t kAttr_Name    = ape::NameHash("Name");
+constexpr uint32_t kAttr_Target  = ape::NameHash("Entity");  // child element of the entity goals
+constexpr uint32_t kAttr_Time    = ape::NameHash("Time");
 
 // Every goal factory hands the description to the base constructor; the
 // console's parse description also sizes the object.
@@ -90,8 +90,8 @@ Goal* GoalTimer::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
     bool startPaused = false;
     bool showHud = true;
     float warn = 10.0f;
-    xml->GetFloat(0x0451539Bu, &limit, 0.0f);        // "limit"
-    xml->GetBool(0x418A9FF0u, &startPaused, false);
+    xml->GetFloat(ape::NameHash("limit"), &limit, 0.0f);
+    xml->GetBool(ape::NameHash("startPaused"), &startPaused, false);
     xml->GetBool(0xDAC2D715u, &showHud, true);
     xml->GetFloat(0xD4A5405Eu, &warn, 10.0f);
 
@@ -186,11 +186,11 @@ GoalInput::~GoalInput()
 Goal* GoalInput::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
 {
     int32_t player = 0;
-    xml->GetInt(0x368328E5u, &player, 0);
+    xml->GetInt(ape::NameHash("PlayerNum"), &player, 0);
     if (player < 0 || player >= 9)
         player = 0;
     uint32_t button = 0;
-    xml->GetHash(0x75751B32u, &button, 0);          // "Button"
+    xml->GetHash(ape::NameHash("Button"), &button, 0);
     uint32_t directionName = 0;
     xml->GetHash(0x2A7C3553u, &directionName, 0);
     int32_t direction = -1;
@@ -254,7 +254,7 @@ uint8_t GoalInput::Update(int eventPlayer, const GameEvent& e)
 // GoalCostume
 
 namespace {
-constexpr uint32_t kCostume_Default = 0xFEE2E46A;   // the one costume the XML names
+constexpr uint32_t kCostume_Default = ape::NameHash("SlyRobin");  // the one costume the XML names
 constexpr int kAbility_DefaultCostume = 0x3A;
 } // namespace
 
@@ -269,7 +269,7 @@ GoalCostume::~GoalCostume()
 Goal* GoalCostume::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
 {
     uint32_t costume = 0;
-    xml->GetHash(0x63C971C0u, &costume, 0);   // "Costume"
+    xml->GetHash(ape::NameHash("Costume"), &costume, 0);
     GoalCostume* goal = NewGoal<GoalCostume>(desc);
     goal->ability = costume == kCostume_Default ? kAbility_DefaultCostume : 0;
     return goal;
@@ -316,8 +316,8 @@ Goal* GoalBinocucomPower::Create(ape::xml::XmlElement* xml, const GoalDesc* desc
     float minLevel = 0.0f;
     float maxLevel = 0.0f;
     bool fail = false;
-    xml->GetFloat(0x00012A32u, &minLevel, 0.0f);   // "Min"
-    xml->GetFloat(0x00012944u, &maxLevel, 0.0f);   // "max"
+    xml->GetFloat(ape::NameHash("Min"), &minLevel, 0.0f);
+    xml->GetFloat(ape::NameHash("max"), &maxLevel, 0.0f);
     xml->GetBool(0x6FE56119u, &fail, false);
     GoalBinocucomPower* goal = NewGoal<GoalBinocucomPower>(desc);
     goal->minLevel = minLevel;
@@ -347,7 +347,7 @@ Goal* GoalBinocucomRecord::Create(ape::xml::XmlElement* xml, const GoalDesc* des
 {
     float failLevel = 0.0f;
     float duration = 0.0f;
-    xml->GetFloat(0x56EF5AEBu, &failLevel, 0.0f);
+    xml->GetFloat(ape::NameHash("failTime"), &failLevel, 0.0f);
     xml->GetFloat(0x19E32604u, &duration, 0.0f);
     GoalBinocucomRecord* goal = NewGoal<GoalBinocucomRecord>(desc);
     goal->failLevel = failLevel;
@@ -362,9 +362,9 @@ Goal* GoalBinocucomRecord::Create(ape::xml::XmlElement* xml, const GoalDesc* des
             continue;   // the console warns about the missing name
         // NOTE: the defaults are globals next to the BinocucomRecord tuning
         // values; assumed to be those values.
-        child->GetFloat(0x03B880B3u, &target.field_08, g_binocucomRecordDefaultAngle);
-        child->GetFloat(0x8E727ACCu, &target.field_0C, g_binocucomRecordDefaultDistMin);
-        child->GetFloat(0x8E7279DEu, &target.field_10, g_binocucomRecordDefaultDistMax);
+        child->GetFloat(ape::NameHash("ANGLE"), &target.field_08, g_binocucomRecordDefaultAngle);
+        child->GetFloat(ape::NameHash("DistMin"), &target.field_0C, g_binocucomRecordDefaultDistMin);
+        child->GetFloat(ape::NameHash("DistMax"), &target.field_10, g_binocucomRecordDefaultDistMax);
         goal->targets.PushBack(target);
     }
     return goal;
@@ -452,7 +452,7 @@ Goal* GoalEntityChild::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
     GoalEntityChild* goal = NewGoal<GoalEntityChild>(desc);
     static const float kZero[3] = {0.0f, 0.0f, 0.0f};
     static const uint32_t kOptionAttrs[6] = {
-        0x5D28E3FC, 0x9446A097, 0xD9159FE7, 0x09DA53D5, 0x04656B91, 0x310F51B2,
+        ape::NameHash("HideMarker"), 0x9446A097, 0xD9159FE7, 0x09DA53D5, 0x04656B91, 0x310F51B2,
     };
     for (ape::xml::XmlElement* child = xml->FirstChildElement(kAttr_Target); child;
          child = child->NextSiblingElement(kAttr_Target)) {
@@ -460,7 +460,7 @@ Goal* GoalEntityChild::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
         if (child->GetHash(kAttr_Name, &link.parentName, 0) != 0)
             continue;   // the console warns about the missing name
         float offset[3];
-        child->GetVec3(0x4A4D4D4Du, offset, kZero);
+        child->GetVec3(ape::NameHash("MarkerOffset"), offset, kZero);
         link.offset.x = offset[0];
         link.offset.y = offset[1];
         link.offset.z = offset[2];

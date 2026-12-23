@@ -34,7 +34,7 @@ namespace entity {
 namespace {
 
 constexpr uint32_t kDefFlag_Disabled = 0x80000000u;   // EntityDef::flags bit 31: never spawned
-constexpr uint32_t kUserTag_Entity = 0x02235C33u;      // HashNameNoCase("pEntity")
+constexpr uint32_t kUserTag_Entity = ape::NameHash("pEntity");
 
 // Spawns the entity `def` describes for a placed level object (0x000D4270).
 // An object whose geometry is the "STATIC_" variant of its name (the name
@@ -121,13 +121,13 @@ void SpawnGeometryEntities()
 }
 
 constexpr uint32_t kTypeBit_Rope = 0x1000;
-constexpr uint32_t kTagSet_Rope = 0x002678F2u;     // "Rope"
-constexpr uint32_t kTag_Def = 0x79F40122u;
-constexpr uint32_t kTag_Length = 0x85A12EE6u;      // "Length"
-constexpr uint32_t kTag_Raycast = 0x65AF9A49u;     // "Raycast"
-constexpr uint32_t kTag_89962D6F = 0x89962D6Fu;    // NOTE: names unknown for the next three
-constexpr uint32_t kTag_A78B0427 = 0xA78B0427u;
-constexpr uint32_t kTag_8B3AAEC9 = 0x8B3AAEC9u;
+constexpr uint32_t kTagSet_Rope = ape::NameHash("Rope");
+constexpr uint32_t kTag_Def = ape::NameHash("EntityDef");
+constexpr uint32_t kTag_Length = ape::NameHash("Length");
+constexpr uint32_t kTag_Raycast = ape::NameHash("Raycast");
+constexpr uint32_t kTag_89962D6F = ape::NameHash("NoJump");  // NOTE: names unknown for the next three
+constexpr uint32_t kTag_A78B0427 = ape::NameHash("NoRespawn");
+constexpr uint32_t kTag_8B3AAEC9 = ape::NameHash("oneWay");
 
 const ape::world::ApeTagData* FindTagSet(const ape::world::ApeObj* object, uint32_t id)
 {

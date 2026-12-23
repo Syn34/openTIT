@@ -71,22 +71,22 @@ namespace entity {
 namespace {
 
 // Child link part the weapon hangs from. NOTE: name of the hash unknown.
-constexpr uint32_t kPart_Weapon = 0x03D69F9Cu;
+constexpr uint32_t kPart_Weapon = ape::NameHash("Crook");
 
-constexpr uint32_t kChar_Sly = 0x00014120u;       // "Sly"
-constexpr uint32_t kChar_Bentley = 0x1D8C2817u;   // "Bentley"
-constexpr uint32_t kChar_Murray = 0x88397820u;    // "Murray"
+constexpr uint32_t kChar_Sly = ape::NameHash("Sly");
+constexpr uint32_t kChar_Bentley = ape::NameHash("Bentley");
+constexpr uint32_t kChar_Murray = ape::NameHash("Murray");
 // NOTE: the fourth playable character of the costume table; name unknown.
-constexpr uint32_t kChar_DF0611F9 = 0xDF0611F9u;
+constexpr uint32_t kChar_DF0611F9 = ape::NameHash("CarmelitaFox");
 
 // Default selections when the profile holds none.
-constexpr uint32_t kDefaultWeapon = 0xFE11127Cu;      // NOTE: name unknown
-constexpr uint32_t kDefaultOutfit = 0x86DF6221u;      // "default"
+constexpr uint32_t kDefaultWeapon = ape::NameHash("SlyCrook");
+constexpr uint32_t kDefaultOutfit = ape::NameHash("default");
 
 // Director script played when the model is swapped. NOTE: name unknown.
-constexpr uint32_t kScript_CostumeSwap = 0x05220E90u;
+constexpr uint32_t kScript_CostumeSwap = ape::NameHash("UltimateChange_FX");
 // World flag that enlarges the swapped model's bounding radius. NOTE: name unknown.
-constexpr uint32_t kFlag_LargeBounds = 0xF11D508Eu;
+constexpr uint32_t kFlag_LargeBounds = ape::NameHash("Fencing");
 
 // Class bit 36: the character holds a non-default weapon.
 constexpr uint64_t kClass_CustomWeapon = 1ull << 36;
@@ -108,10 +108,10 @@ struct CostumeEntry {
     uint32_t alternateModel;
 };
 constexpr CostumeEntry kCostumes[] = {
-    { 2, kChar_Sly, 0x166A4BCFu, 0xC1E25120u },
-    { 3, kChar_Bentley, 0x6E024346u, 0x8562E197u },
-    { 4, kChar_Murray, 0x720BBB11u, 0xB57CEC13u },
-    { 5, kChar_DF0611F9, 0xCB5C9C2Au, 0xDEA4ADB6u },
+    { 2, kChar_Sly, ape::NameHash("STATIC_Sly"), ape::NameHash("Static_SlyUltimate") },
+    { 3, kChar_Bentley, ape::NameHash("STATIC_Bentley"), ape::NameHash("STATIC_BentleyUltimate") },
+    { 4, kChar_Murray, ape::NameHash("STATIC_Murray"), ape::NameHash("STATIC_MurrayMarine") },
+    { 5, kChar_DF0611F9, ape::NameHash("STATIC_CarmelitaFox"), ape::NameHash("STATIC_CarmelitaUltimate") },
 };
 
 constexpr uint32_t kComp_Weapon = 0x10;
@@ -855,18 +855,18 @@ namespace {
 
 // Damage types handed to ApplyDamage per hit category. NOTE: names unknown;
 // the actor base uses the same values.
-constexpr uint32_t kType_PhysicsImpact = 0x80F43146u;   // category 0
-constexpr uint32_t kType_Melee = 0x045D9554u;           // category 1
-constexpr uint32_t kType_Blast = 0x03C599D8u;           // category 2
-constexpr uint32_t kType_Environment = 0x811B1D5Eu;     // category 3
-constexpr uint32_t kType_Projectile = 0xA77EB5E9u;      // category 4
+constexpr uint32_t kType_PhysicsImpact = ape::NameHash("Impact");  // category 0
+constexpr uint32_t kType_Melee = ape::NameHash("Melee");  // category 1
+constexpr uint32_t kType_Blast = ape::NameHash("Blast");  // category 2
+constexpr uint32_t kType_Environment = ape::NameHash("environmental");  // category 3
+constexpr uint32_t kType_Projectile = ape::NameHash("Projectile");  // category 4
 // Damage type that posts no "damaged" game event. NOTE: name unknown.
 constexpr uint32_t kType_Silent = 0x20CE2C3Au;
 
 // Hit reactions with their own environment scale. NOTE: names unknown.
-constexpr uint32_t kReaction_Fire = 0x0020EE36u;
-constexpr uint32_t kReaction_Electric = 0x2DA0A51Du;
-constexpr uint32_t kReaction_Poison = 0x8CFF6308u;
+constexpr uint32_t kReaction_Fire = ape::NameHash("Fire");
+constexpr uint32_t kReaction_Electric = ape::NameHash("Electric");
+constexpr uint32_t kReaction_Poison = ape::NameHash("Poison");
 
 // Entity type bits used to find who is behind a hit.
 constexpr uint32_t kType_CharacterBit = 0x08;     // +0xC0 bit 3
@@ -1159,8 +1159,8 @@ namespace {
 // Hit reactions by the side the hit came from (front, back, left, right),
 // light and heavy (more than half the maximum health) (0x00ACA8F4).
 constexpr uint32_t kDirectionalReaction[2][4] = {
-    {0x34F5E33Du, 0x34F5E339u, 0x34F5E343u, 0x34F5E349u},
-    {0x5A3B76AEu, 0x5A3B76AAu, 0x5A3B76B4u, 0x5A3B76BAu},
+    {ape::NameHash("light_F"), ape::NameHash("light_B"), 0x34F5E343u, 0x34F5E349u},
+    {ape::NameHash("heavy_F"), ape::NameHash("heavy_B"), ape::NameHash("heavy_L"), ape::NameHash("heavy_R")},
 };
 // Reaction 0x20CE2C3A plays the poison reaction; a melee hit on an enemy
 // (team 1) by an attack of kind 8 (sneak) the sneak reaction. NOTE: names
@@ -1799,9 +1799,9 @@ ape::Vec3 Character::GetLocatorPosition(const ape::Matrix34* locator)
 }
 
 namespace {
-constexpr uint32_t kMsg_TakeHeld = 0x130E3F81u;          // NOTE: name unknown
-constexpr uint32_t kPart_HeldParent = 0x03D69F9Cu;       // NOTE: name unknown
-constexpr uint32_t kPart_HeldChild = 0x9714A378u;        // NOTE: name unknown
+constexpr uint32_t kMsg_TakeHeld = ape::NameHash("SneakAttackAttach");
+constexpr uint32_t kPart_HeldParent = ape::NameHash("Crook");
+constexpr uint32_t kPart_HeldChild = ape::NameHash("Locator_StealthKill");
 } // namespace
 
 // @func 0x001289B4 Character::HandleMessage
@@ -1883,7 +1883,7 @@ bool Character::CanInteractWith(Entity* other, int kind, float* priority)
 // -- scripts and character swaps -----------------------------------------------------------------
 
 namespace {
-constexpr uint32_t kState_End = 0x00010CBBu;   // "End"
+constexpr uint32_t kState_End = ape::NameHash("End");
 }
 
 // @func 0x00124034 Character::UpdateFade
@@ -2024,7 +2024,7 @@ namespace {
 constexpr uint32_t kLaunch_Ballistic = 0x00400000u;
 constexpr uint32_t kLaunch_100 = 0x00000100u;
 constexpr uint32_t kLayer1_Thrown = 0x80000000u;
-constexpr uint32_t kClip_Thrown = 0x0022EC2Eu;
+constexpr uint32_t kClip_Thrown = ape::NameHash("Jump");
 } // namespace
 
 // @func 0x0012B908 Character::ThrowTowards
@@ -2235,7 +2235,7 @@ namespace {
 // The entity attached to the touched object, or to its parent.
 Entity* SwingContactEntity(const CharacterSwingContact& contact)
 {
-    constexpr uint32_t kTag = 0x02235C33u;   // HashNameNoCase("pEntity")
+    constexpr uint32_t kTag = ape::NameHash("pEntity");
     for (ape::world::ApeObj* object = contact.object; object; object = object->GetParent()) {
         if (reinterpret_cast<uintptr_t>(object->field_114) == kTag && object->field_118)
             return static_cast<Entity*>(object->field_118);
@@ -2514,7 +2514,7 @@ namespace {
 // Body property naming the "no respawn" surface flag (the prop object
 // attribute 0xA78B0427, PropObjectDef::propDefFlags bit 28).
 // NOTE: name descriptive.
-constexpr uint32_t kBodyProp_NoRespawn = 0xA78B0427u;
+constexpr uint32_t kBodyProp_NoRespawn = ape::NameHash("NoRespawn");
 constexpr uint32_t kPropDefFlag_NoRespawn = 0x10000000u;
 constexpr int kState0_Ground = 0;
 constexpr int kState0_RailRide = 3;
@@ -2902,7 +2902,7 @@ bool IsCharacterDefComponent(uint32_t type)
     }
 }
 
-constexpr uint32_t kObjectTag_Entity = 0x02235C33u;   // HashNameNoCase("pEntity")
+constexpr uint32_t kObjectTag_Entity = ape::NameHash("pEntity");
 constexpr int kAbility_PlayDead = 70;
 constexpr int kLayer1_PlayDead = 15;
 

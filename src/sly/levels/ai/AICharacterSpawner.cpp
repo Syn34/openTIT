@@ -126,7 +126,7 @@ void LoadCharacterSpawnerSetting(const AISpawnerSettings* settings, const char* 
 int CharacterSpawnerEnemyKind(const Spawner* spawner)
 {
     using namespace levels::ai;
-    constexpr uint32_t kSettingType_Enemy = 0x9F641DC8u;
+    constexpr uint32_t kSettingType_Enemy = ape::NameHash("EnemySetting");
     const PropertyBlock* block = static_cast<const CharacterSpawner*>(spawner)->aiSettingObjects[0];
     const auto* setting = reinterpret_cast<const ape::setting::Setting*>(block);
     if (!setting || !setting->def || setting->def->GetTypeHash() != kSettingType_Enemy)

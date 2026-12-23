@@ -1,5 +1,6 @@
 // openTIT - Setting classes of the AI settings level objects.
 #include "sly/levels/ai/AISettingClasses.h"
+#include "ape/core/ApeString.h"
 
 #include "sly/levels/ai/AISettingParams.h"
 
@@ -233,7 +234,7 @@ CritterSettingClass::~CritterSettingClass() = default;
 // @func 0x007388BC CritterSettingClass::GetName
 const char* CritterSettingClass::GetName() const { return "CritterSetting"; }
 // @func 0x007388C8 CritterSettingClass::GetTypeHash
-uint32_t CritterSettingClass::GetTypeHash() const { return 0x958CAC69u; }   // name hash
+uint32_t CritterSettingClass::GetTypeHash() const { return ape::NameHash("CritterSetting"); }  // name hash
 // @func 0x007388D8 CritterSettingClass::GetGroupHash
 uint32_t CritterSettingClass::GetGroupHash() const { return kAISettingGroup; }
 
@@ -243,7 +244,7 @@ BuddySettingClass::~BuddySettingClass() = default;
 // @func 0x00738B44 BuddySettingClass::GetName
 const char* BuddySettingClass::GetName() const { return "PlayerSetting"; }
 // @func 0x00738B50 BuddySettingClass::GetTypeHash
-uint32_t BuddySettingClass::GetTypeHash() const { return 0x6B05BC2Fu; }   // name hash
+uint32_t BuddySettingClass::GetTypeHash() const { return ape::NameHash("PlayerSetting"); }  // name hash
 
 // @func 0x007346F0 EnemySettingClass::~EnemySettingClass
 // @func 0x00738E40 EnemySettingClass::~EnemySettingClass (deleting)
@@ -251,7 +252,7 @@ EnemySettingClass::~EnemySettingClass() = default;
 // @func 0x00738E14 EnemySettingClass::GetName
 const char* EnemySettingClass::GetName() const { return "EnemySetting"; }
 // @func 0x00738E20 EnemySettingClass::GetTypeHash
-uint32_t EnemySettingClass::GetTypeHash() const { return 0x9F641DC8u; }   // name hash
+uint32_t EnemySettingClass::GetTypeHash() const { return ape::NameHash("EnemySetting"); }  // name hash
 // @func 0x00738E30 EnemySettingClass::GetGroupHash
 uint32_t EnemySettingClass::GetGroupHash() const { return kAISettingGroup; }
 
@@ -261,7 +262,7 @@ SentrySettingClass::~SentrySettingClass() = default;
 // @func 0x00739138 SentrySettingClass::GetName
 const char* SentrySettingClass::GetName() const { return "ScriptedPathSetting"; }
 // @func 0x00739144 SentrySettingClass::GetTypeHash
-uint32_t SentrySettingClass::GetTypeHash() const { return 0xDC568581u; }   // name hash
+uint32_t SentrySettingClass::GetTypeHash() const { return ape::NameHash("ScriptedPathSetting"); }  // name hash
 // @func 0x00739154 SentrySettingClass::GetGroupHash
 uint32_t SentrySettingClass::GetGroupHash() const { return kAISettingGroup; }
 

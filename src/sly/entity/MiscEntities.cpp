@@ -182,8 +182,8 @@ void RigidEntityB19198::Interface180Slot6(void* body) { StopListeningTo(body); }
 ScriptedObjectB193C8::~ScriptedObjectB193C8() = default;
 
 namespace {
-constexpr uint32_t kScript_End = 0x00010CBBu;       // "End"
-constexpr uint32_t kScript_Suspend = 0xE69B8987u;   // NOTE: names unknown
+constexpr uint32_t kScript_End = ape::NameHash("End");
+constexpr uint32_t kScript_Suspend = ape::NameHash("OnCullEnter");
 constexpr uint32_t kScript_Resume = 0xD5E4206Fu;
 constexpr int kCallbackList_ScriptedObject = 10;
 } // namespace
@@ -241,8 +241,8 @@ void ScriptedObjectB193C8::OnResume()
 // @func 0x001A4680 EntityB15028::EntityB15028
 EntityB15028::EntityB15028(const objects::BreakableChainInstanceDesc& desc) : Entity(desc)
 {
-    constexpr uint32_t kVar_PieceFloat = 0xBBBC16FFu;   // NOTE: name unknown
-    constexpr uint32_t kTagSet_Spline = 0x922D3BD1u;    // "spline"
+    constexpr uint32_t kVar_PieceFloat = ape::NameHash("timeInState");
+    constexpr uint32_t kTagSet_Spline = ape::NameHash("spline");
     const auto* chainDef = static_cast<const EntityDefB14FD8*>(def);
     EntityDef* pieceDef = FindEntityDef(chainDef->field_A0);
     if (!pieceDef)
@@ -355,11 +355,11 @@ bool EntityB15028::Release(bool kill)
 namespace {
 // Script state each piece state starts in its anim script (console table
 // 0x00F64A00).
-constexpr uint32_t kPieceScriptStates[4] = {0x002237D4u, 0x8FA5922Du, 0xCE7C29A3u, 0x3C8207B4u};
+constexpr uint32_t kPieceScriptStates[4] = {ape::NameHash("Idle"), ape::NameHash("RampUp"), ape::NameHash("OffIdle"), ape::NameHash("RampDown")};
 // Script state a cracking piece below the held one restarts in.
 constexpr uint32_t kScript_CrackAgain = 0xFD59E757u;
 // Script state of the top piece while a piece regrows.
-constexpr uint32_t kScript_TopRegrow = 0x8FDB3CC6u;
+constexpr uint32_t kScript_TopRegrow = ape::NameHash("Regrow");
 // Character type bit of player characters and their state on a spline.
 constexpr uint32_t kTypeBit_Character = 3;
 constexpr int kCharState_OnSpline = 3;

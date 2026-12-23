@@ -4,6 +4,7 @@
 // pointers (rigid bodies; the trigger volumes of sly/objects are phantoms of
 // the same world).
 #include "sly/entity/PhysicsHooks.h"
+#include "ape/core/ApeString.h"
 
 #include "ape/math/ApeMatrixOps.h"
 #include "sly/entity/ActorEntities.h"
@@ -78,8 +79,8 @@ physics::Body* CloneNamed(const physics::Body& source, const char* name)
 }
 
 // Properties of a template body that the bodies made from it get too (0x00AC6838).
-constexpr uint32_t kTemplateProperties[10] = { 0x2CC3F147u, 0x89EEC189u, 0xB96D7A4Au, 0xC2928F03u, 0x418F096Fu,
-                                               0x15E9DC74u, 0xCEFFA2BEu, 0x67E6342Bu, 0xA78B0427u, 0x31893CA2u };
+constexpr uint32_t kTemplateProperties[10] = { ape::NameHash("SurfaceType"), ape::NameHash("EdgeGrab"), ape::NameHash("NoEdgeGrab"), 0xC2928F03u, ape::NameHash("Climbable"),
+                                               0x15E9DC74u, 0xCEFFA2BEu, 0x67E6342Bu, ape::NameHash("NoRespawn"), 0x31893CA2u };
 
 void CopyTemplateProperties(physics::Body& to, const physics::Body& from)
 {
@@ -101,10 +102,10 @@ physics::Body* TakeTemplateBody(const physics::World& world, const char* name)
 
 // Navigation modes of actor definitions that make their bodies static
 // obstacles (see ActorPartCreateBody).
-constexpr uint32_t kNavMode_Static1 = 0x29846DDAu;
-constexpr uint32_t kNavMode_Static2 = 0x4438A28Fu;
+constexpr uint32_t kNavMode_Static1 = ape::NameHash("blocker");
+constexpr uint32_t kNavMode_Static2 = ape::NameHash("obstacle");
 constexpr uint32_t kProp_StaticNav = 0x67E6342Bu;
-constexpr uint32_t kProp_CollisionLayer = 0x81D42737u;   // the template chose its own layer
+constexpr uint32_t kProp_CollisionLayer = ape::NameHash("rbColFlags");  // the template chose its own layer
 constexpr uint32_t kPartFlag_Bit29 = 0x20000000u;        // NOTE: meaning unknown; puts the body on layer 5
 
 constexpr uint32_t kPartFlag_Bit30 = 0x40000000u;        // NOTE: name unknown; a keyframed part's quality
@@ -765,7 +766,7 @@ void* AlterEgoDefCreateBody(const char* bodyName, float mass)
     physics::Body* body = nullptr;
     if (source) {
         body = CloneNamed(*source, source->Name());
-        constexpr uint32_t kProp_2CC3F147 = 0x2CC3F147u;   // NOTE: property name unknown
+        constexpr uint32_t kProp_2CC3F147 = ape::NameHash("SurfaceType");  // NOTE: property name unknown
         if (source->HasProperty(kProp_2CC3F147))
             body->SetProperty(kProp_2CC3F147, source->GetProperty(kProp_2CC3F147));
     } else if (bodyName && bodyName[0]) {
@@ -835,7 +836,7 @@ void* PushBlockDefCreateBody(const char* bodyName)
 
 void* TargetableDefCCreateBody(const TargetableBodySettings& settings)
 {
-    constexpr uint32_t kProp_CollisionLayer = 0x81D42737u;
+    constexpr uint32_t kProp_CollisionLayer = ape::NameHash("rbColFlags");
     physics::World& world = physics::EnsureWorld();
     physics::Body* source = nullptr;
     physics::Body* body = nullptr;
@@ -892,7 +893,8 @@ void* TargetableDefCCreateBody(const TargetableBodySettings& settings)
 }
 
 void* PropObjectDefCreateBody(const char* bodyName, uint32_t shapeKind, const ape::Vec3& offset, float mass,
-                              float friction, bool contactCallback, uint32_t navMode)
+                              float friction, float gravityFactor, float maxAngularSpeed, bool contactCallback,
+                              uint32_t navMode)
 {
     (void)contactCallback;   // NOTE: the PC world reports contacts for every body
     physics::World& world = physics::EnsureWorld();
@@ -909,7 +911,7 @@ void* PropObjectDefCreateBody(const char* bodyName, uint32_t shapeKind, const ap
         // NOTE: stand-in shapes: the console builds a box or capsule from
         // the offset and wraps it in a translate shape.
         physics::BodyInfo info;
-        constexpr uint32_t kShape_Capsule = 0x4BBADE0Du;
+        constexpr uint32_t kShape_Capsule = ape::NameHash("CAPSULE");
         if (shapeKind == kShape_Capsule)
             info.shape = physics::Shape::MakeSphere(std::fabs(offset.x));
         else
@@ -921,7 +923,13 @@ void* PropObjectDefCreateBody(const char* bodyName, uint32_t shapeKind, const ap
         body->SetQualityType(0);
         body->SetFilterInfo(2);
     } else {
+        body->SetMotionType(physics::MotionType::Dynamic);
         body->SetMass(mass);
+        body->SetQualityType(2);
+        body->SetFilterInfo(4);
+        body->SetGravityFactor(gravityFactor);
+        if (maxAngularSpeed >= 0.0f)
+            body->SetMaxAngularVelocity(maxAngularSpeed);
     }
     if (friction >= 0.0f)
         body->SetFriction(friction);
@@ -942,7 +950,9 @@ void* BentleyDefCreateBody(const char* bodyName, float friction, float restituti
     physics::Body* body = CloneNamed(*source, source->Name());
     body->SetMass(kBentleyMass);
     body->SetQualityType(kBentleyQuality);
-    body->SetMotionType(physics::MotionType::Dynamic);   // box inertia on the console
+    body->SetMotionType(physics::MotionType::Dynamic);
+    body->SetGravityFactor(0.0f);
+    body->SetMaxAngularVelocity(0.0f);
     if (friction >= 0.0f)
         body->SetFriction(friction);
     if (restitution >= 0.0f)
@@ -1030,7 +1040,10 @@ void* TargetableAFigureCreateBody(uint32_t filterInfo, float gravityFactor, cons
     info.restitution = 0.4f;
     info.filterInfo = filterInfo;
     info.qualityType = kFigureQuality;
+    info.maxAngularVelocity = 0.0f;   // stands upright on its rounded end
     auto* body = new physics::Body(info);
+    body->SetLocalCenterOfMass({0.0f, 0.0f, 0.0f, 0.0f});
+    body->SetAllowedPenetrationDepth(0.01f);
     body->SetName(name);
     return body;
 }
@@ -1043,14 +1056,16 @@ void* TargetableBCreateBody(uint32_t filterInfo, float radius, float bottom, flo
     info.shape = physics::Shape::MakeCapsule({0.0f, bottom, 0.0f, 0.0f}, {0.0f, 4.0f, 0.0f, 0.0f}, radius);
     info.motionType = keyframed ? physics::MotionType::Keyframed : physics::MotionType::Dynamic;
     info.mass = 1.0f;
-    info.linearDamping = 0.0f;
+    info.linearDamping = 0.1f;
     info.angularDamping = 0.0f;
     info.gravityFactor = gravityFactor;
-    info.friction = 0.1f;
     info.restitution = keyframed ? 1.0f : 0.2f;
     info.filterInfo = filterInfo;
     info.qualityType = kTargetQuality;
+    info.maxAngularVelocity = 0.0f;   // turned by the target's own heading only
     auto* body = new physics::Body(info);
+    body->SetLocalCenterOfMass({0.0f, 0.0f, 0.0f, 0.0f});
+    body->SetAllowedPenetrationDepth(0.05f);
     body->SetName(name);
     return body;
 }

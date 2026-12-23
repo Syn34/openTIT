@@ -1,5 +1,6 @@
 // openTIT - <Receptacle> component (see ReceptacleComponent.h).
 #include "sly/components/ReceptacleComponent.h"
+#include "ape/core/ApeString.h"
 
 #include "sly/entity/EntityDef.h"
 #include "sly/components/ComponentHooks.h"
@@ -22,7 +23,7 @@ constexpr uint32_t kTypeRigidBody = 0x20u;  // entity type bit 5
 constexpr uint32_t kStateHeld = 0x10000000u;
 constexpr uint32_t kState_Removed = 0x3E5C25CDu;   // NOTE: name unknown
 constexpr float kNoLimit = 3.40282347e+38f;
-constexpr uint32_t kState_Arrived = 0x268D69ADu;   // NOTE: name unknown
+constexpr uint32_t kState_Arrived = ape::NameHash("itemAdded");
 constexpr float kPi = 3.14159274f;
 const ape::Vec3 kZero = {0.0f, 0.0f, 0.0f, 0.0f};   // 0x01164B40
 

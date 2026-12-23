@@ -21,6 +21,7 @@
 // started by the Call command.
 #pragma once
 
+#include "ape/core/ApeString.h"
 #include "ape/memory/ApeRefCounted.h"
 #include "ape/anim/ApeAVLMap.h"
 
@@ -56,7 +57,7 @@ constexpr uint32_t AnimHash(const char* name)
     }
     return hash;
 }
-static_assert(AnimHash("state") == 0x04B8CC71u, "AnimHash must match HashNameNoCase");
+static_assert(AnimHash("state") == ape::NameHash("State"), "AnimHash must match HashNameNoCase");
 
 // ---------------------------------------------------------------------------
 // Variables

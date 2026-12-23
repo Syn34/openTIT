@@ -20,110 +20,110 @@ using ape::xml::XmlElement;
 
 namespace {
 
-constexpr uint32_t kElem_Attack = 0x73B1E248u;     // "Attack"
-constexpr uint32_t kElem_Reaction = 0xFAF0CA29u;   // "Reaction"
+constexpr uint32_t kElem_Attack = ape::NameHash("Attack");
+constexpr uint32_t kElem_Reaction = ape::NameHash("Reaction");
 
 namespace attr {
-constexpr uint32_t kType = 0x0027873Au;            // "Type"
-constexpr uint32_t kFreeze = 0x7C172E97u;          // "Freeze"
-constexpr uint32_t kAnimVel = 0xF7B80BCCu;         // "AnimVel"
-constexpr uint32_t kAnimRot = 0xF7B7FE06u;         // "AnimRot"
-constexpr uint32_t kAnimGnd = 0xF7B7D48Cu;         // "AnimGnd"
-constexpr uint32_t kAnimAir = 0xF7B7BD79u;         // "AnimAir"
-constexpr uint32_t kAnimWall = 0xFF49D35Bu;        // "AnimWall"
-constexpr uint32_t kAnimLoop = 0xFF450835u;        // "AnimLoop"
-constexpr uint32_t kTimeMin = 0xDC7AD045u;         // "TimeMin"
-constexpr uint32_t kTimeMax = 0xDC7ACF57u;         // "TimeMax"
+constexpr uint32_t kType = ape::NameHash("Type");
+constexpr uint32_t kFreeze = ape::NameHash("Freeze");
+constexpr uint32_t kAnimVel = ape::NameHash("AnimVel");
+constexpr uint32_t kAnimRot = ape::NameHash("AnimRot");
+constexpr uint32_t kAnimGnd = ape::NameHash("AnimGnd");
+constexpr uint32_t kAnimAir = ape::NameHash("AnimAir");
+constexpr uint32_t kAnimWall = ape::NameHash("AnimWall");
+constexpr uint32_t kAnimLoop = ape::NameHash("AnimLoop");
+constexpr uint32_t kTimeMin = ape::NameHash("TimeMin");
+constexpr uint32_t kTimeMax = ape::NameHash("TimeMax");
 constexpr uint32_t kReact24 = 0x716A8C33u;         // NOTE: name unknown
 constexpr uint32_t kReact28 = 0xB2E21D07u;         // NOTE: name unknown
-constexpr uint32_t kKnockback = 0xE0490B9Bu;       // "Knockback"
+constexpr uint32_t kKnockback = ape::NameHash("Knockback");
 constexpr uint32_t kReact30 = 0x0906364Fu;         // NOTE: name unknown
-constexpr uint32_t kFrictionScalar = 0x7FD0E766u;  // "FrictionScalar"
-constexpr uint32_t kScript = 0x9178C4CBu;          // "Script"
+constexpr uint32_t kFrictionScalar = ape::NameHash("FrictionScalar");
+constexpr uint32_t kScript = ape::NameHash("Script");
 constexpr uint32_t kReact3C = 0x2DD296EBu;         // NOTE: name unknown
-constexpr uint32_t kReactionNext = 0x23E2109Cu;    // "ReactionNext"
-constexpr uint32_t kReactionDeath = 0x57D2C1CBu;   // "ReactionDeath"
-constexpr uint32_t kReactionLand = 0x23E11794u;    // "ReactionLand"
+constexpr uint32_t kReactionNext = ape::NameHash("ReactionNext");
+constexpr uint32_t kReactionDeath = ape::NameHash("ReactionDeath");
+constexpr uint32_t kReactionLand = ape::NameHash("ReactionLand");
 // Shooting attacks.
-constexpr uint32_t kAnimW = 0x03B88866u;           // "AnimW"
-constexpr uint32_t kAnimA = 0x03B88850u;           // "AnimA"
-constexpr uint32_t kAnimF = 0x03B88855u;           // "AnimF"
-constexpr uint32_t kLayer = 0x044DDD31u;           // "Layer"
-constexpr uint32_t kAdditive = 0xE589ABCCu;        // "Additive"
-constexpr uint32_t kTimeWindup = 0x89040DB0u;      // "TimeWindup"
-constexpr uint32_t kTimeActive = 0x6327B013u;      // "TimeActive"
+constexpr uint32_t kAnimW = ape::NameHash("AnimW");
+constexpr uint32_t kAnimA = ape::NameHash("AnimA");
+constexpr uint32_t kAnimF = ape::NameHash("AnimF");
+constexpr uint32_t kLayer = ape::NameHash("Layer");
+constexpr uint32_t kAdditive = ape::NameHash("Additive");
+constexpr uint32_t kTimeWindup = ape::NameHash("TimeWindup");
+constexpr uint32_t kTimeActive = ape::NameHash("TimeActive");
 constexpr uint32_t kShoot48 = 0xED297827u;         // NOTE: name unknown
-constexpr uint32_t kAttackNext = 0xA80C013Bu;      // "AttackNext"
+constexpr uint32_t kAttackNext = ape::NameHash("AttackNext");
 // Melee attacks.
-constexpr uint32_t kAnimCS = 0x73588241u;          // "AnimCS"
-constexpr uint32_t kAnimCL = 0x7358823Au;          // "AnimCL"
-constexpr uint32_t kTimeAuto = 0xB2D9F1FCu;        // "TimeAuto"
+constexpr uint32_t kAnimCS = ape::NameHash("AnimCS");
+constexpr uint32_t kAnimCL = ape::NameHash("AnimCL");
+constexpr uint32_t kTimeAuto = ape::NameHash("TimeAuto");
 constexpr uint32_t kTimeAMin = 0x7963D934u;        // NOTE: name unknown ("...Min")
 constexpr uint32_t kTimeAMax = 0x7963D846u;        // NOTE: name unknown ("...Max")
 constexpr uint32_t kTimeBMin = 0xCCD66CABu;        // NOTE: name unknown ("...Min")
 constexpr uint32_t kTimeBMax = 0xCCD66BBDu;        // NOTE: name unknown ("...Max")
-constexpr uint32_t kTimeCombo = 0xA87DA6C1u;       // "TimeCombo"
-constexpr uint32_t kHitScript = 0x3F7939FEu;       // "HitScript"
-constexpr uint32_t kAutoNext = 0x8472E922u;        // "autoNext"
-constexpr uint32_t kMoveLimit = 0xE679DA6Au;       // "MoveLimit"
+constexpr uint32_t kTimeCombo = ape::NameHash("TimeCombo");
+constexpr uint32_t kHitScript = ape::NameHash("HitScript");
+constexpr uint32_t kAutoNext = ape::NameHash("autoNext");
+constexpr uint32_t kMoveLimit = ape::NameHash("MoveLimit");
 constexpr uint32_t kAttackSound = 0xB2465998u;     // NOTE: name unknown (a sound)
 constexpr uint32_t kNextAttacks[3] = {0xCD04676Cu, 0xCD047116u, 0xCD042E6Eu};   // NOTE: names unknown
-constexpr uint32_t kAttackCharge = 0xC26B22FCu;    // "AttackCharge"
-constexpr uint32_t kAttackLand = 0xA80B0833u;      // "AttackLand"
-constexpr uint32_t kAttackSneak = 0x59BE69ACu;     // "AttackSneak"
-constexpr uint32_t kHitDirection = 0x33FEB14Cu;    // "HitDirection"
-constexpr uint32_t kDamageMin = 0x1E8DC063u;       // "DamageMin"
-constexpr uint32_t kDamageMax = 0x1E8DBF75u;       // "DamageMax"
-constexpr uint32_t kImpulseMin = 0xCEB8CD3Du;      // "ImpulseMin"
-constexpr uint32_t kImpulseMax = 0xCEB8CC4Fu;      // "ImpulseMax"
-constexpr uint32_t kReactType = 0x632DA119u;       // "ReactType"
+constexpr uint32_t kAttackCharge = ape::NameHash("AttackCharge");
+constexpr uint32_t kAttackLand = ape::NameHash("AttackLand");
+constexpr uint32_t kAttackSneak = ape::NameHash("AttackSneak");
+constexpr uint32_t kHitDirection = ape::NameHash("HitDirection");
+constexpr uint32_t kDamageMin = ape::NameHash("DamageMin");
+constexpr uint32_t kDamageMax = ape::NameHash("DamageMax");
+constexpr uint32_t kImpulseMin = ape::NameHash("ImpulseMin");
+constexpr uint32_t kImpulseMax = ape::NameHash("ImpulseMax");
+constexpr uint32_t kReactType = ape::NameHash("ReactType");
 constexpr uint32_t kShape = 0xC0503CDBu;           // NOTE: name unknown (the hit volume's shape)
-constexpr uint32_t kColSizeStart = 0x40ACD381u;    // "ColSizeStart"
-constexpr uint32_t kColSizeEnd = 0x2F7BD7BAu;      // "ColSizeEnd"
-constexpr uint32_t kColBoneName = 0x02FA48AFu;     // "ColBoneName"
-constexpr uint32_t kColOffset = 0x1B89D5F3u;       // "ColOffset"
-constexpr uint32_t kColOffsetEnd = 0xAD198DE8u;    // "ColOffsetEnd"
-constexpr uint32_t kColAngles = 0x04171360u;       // "ColAngles"
-constexpr uint32_t kPowerCost = 0xD87F3E32u;       // "PowerCost"
-constexpr uint32_t kUpgradeAttack = 0x73B1E248u;   // "Attack"
-constexpr uint32_t kUpgradeFlag = 0x0020F76Cu;     // "FLAG"
+constexpr uint32_t kColSizeStart = ape::NameHash("ColSizeStart");
+constexpr uint32_t kColSizeEnd = ape::NameHash("ColSizeEnd");
+constexpr uint32_t kColBoneName = ape::NameHash("ColBoneName");
+constexpr uint32_t kColOffset = ape::NameHash("ColOffset");
+constexpr uint32_t kColOffsetEnd = ape::NameHash("ColOffsetEnd");
+constexpr uint32_t kColAngles = ape::NameHash("ColAngles");
+constexpr uint32_t kPowerCost = ape::NameHash("PowerCost");
+constexpr uint32_t kUpgradeAttack = ape::NameHash("Attack");
+constexpr uint32_t kUpgradeFlag = ape::NameHash("FLAG");
 // The plain switches, in the order of CombatAttack::kSwitchFlags.
 constexpr uint32_t kAttackSwitches[19] = {
-    kAnimVel, kAnimRot, 0x4A1B522Du, 0xEFF0622Eu, 0x501DA6AAu, 0xD305ED47u, 0xD305ED40u,
-    0x08207E72u, 0xEC86D714u, 0x621926ADu, 0x54AA21EAu, 0xFAAEB4A0u, 0xE481268Bu, 0x74E91E4Eu,
+    kAnimVel, kAnimRot, ape::NameHash("Invulnerable"), 0xEFF0622Eu, 0x501DA6AAu, 0xD305ED47u, 0xD305ED40u,
+    0x08207E72u, 0xEC86D714u, 0x621926ADu, 0x54AA21EAu, 0xFAAEB4A0u, ape::NameHash("steerable"), ape::NameHash("Movable"),
     0xD679B744u, 0x559E77BAu, 0x8996CB2Cu, 0x408701E0u, 0xA1064568u,
 };
 } // namespace attr
 
-constexpr uint32_t kElem_DamageTypes = 0xB2892E4Au;   // "DamageTypes"
-constexpr uint32_t kElem_Upgrade = 0x1D0425FCu;       // "Upgrade"
+constexpr uint32_t kElem_DamageTypes = ape::NameHash("DamageTypes");
+constexpr uint32_t kElem_Upgrade = ape::NameHash("Upgrade");
 
 // Damage type names of the <DamageTypes> child, in mask bit order (0x00AC66CC).
 constexpr uint32_t kDamageTypes[CombatAttack::kDamageTypeCount] = {
-    0x3B8B3D28u,   // "SuperSpring"
+    ape::NameHash("SuperSpring"),
     0xCB378DD0u, 0xB4AC34A8u,
-    0x786E8593u,   // "PushBlock"
+    ape::NameHash("PushBlock"),
     0xF66BC199u,
-    0xF91ADF94u,   // "CrackShot"
-    0x001F32A2u,   // "Bomb"
-    0x044DC6ABu,   // "laser"
-    0x001FE77Fu,   // "Dart"
-    0xA3C4677Au, 0xCBEBC6C2u, 0x635FB09Fu, 0x974D338Cu,
+    ape::NameHash("CrackShot"),
+    ape::NameHash("Bomb"),
+    ape::NameHash("laser"),
+    ape::NameHash("Dart"),
+    ape::NameHash("ReflectProj"), ape::NameHash("RatchetWrench"), ape::NameHash("ColeAmp"), ape::NameHash("ThrowImpact"),
 };
 
 // Attack kinds ("Type", 0x00AD4D70), hit volume shapes (0x00AD4D98), move
 // limits (0x00AD4DA4) and hit directions (0x00AD4D64).
 constexpr uint32_t kAttackTypes[10] = {
-    0x4F62972Au, 0x3E2C4C9Cu, 0x00ABCAB3u, 0x998673CDu, 0x8ECB8C7Fu, 0xFB038270u,
-    0x766A16B4u,   // "Charge"
-    0x002389EBu,   // "Land"
-    0x04B61EF4u,   // "Sneak"
-    0x03D66C07u,   // "Crawl"
+    ape::NameHash("ground_primary"), ape::NameHash("ground_secondary"), 0x00ABCAB3u, ape::NameHash("air_primary"), ape::NameHash("air_secondary"), 0xFB038270u,
+    ape::NameHash("Charge"),
+    ape::NameHash("Land"),
+    ape::NameHash("Sneak"),
+    ape::NameHash("Crawl"),
 };
-constexpr uint32_t kShapes[3] = {0x922B5BCDu /* "Sphere" */, 0x4BBADE0Du /* "Capsule" */, 0x000101ABu /* "Box" */};
-constexpr uint32_t kMoveLimits[4] = {0x04B8CBB6u /* "Stand" */, 0x002889C9u /* "Walk" */,
-                                     0x00013E6Bu /* "Run" */, 0x922FF61Au /* "Sprint" */};
-constexpr uint32_t kHitDirections[3] = {0, 0x00239807u /* "left" */, 0x04A5C9FCu /* "right" */};
+constexpr uint32_t kShapes[3] = {ape::NameHash("Sphere"), ape::NameHash("Capsule"), ape::NameHash("Box")};
+constexpr uint32_t kMoveLimits[4] = {ape::NameHash("Stand"), ape::NameHash("Walk"),
+                                     ape::NameHash("Run"), ape::NameHash("Sprint")};
+constexpr uint32_t kHitDirections[3] = {0, ape::NameHash("left"), ape::NameHash("right")};
 
 // Quaternion of Euler angles in degrees (inlined by the console).
 ape::Vec4 QuatFromEulerDegrees(const ape::Vec3& degrees)
@@ -144,12 +144,12 @@ bool IsUnset(const ape::Vec3& v)
 
 // Stance names of the shooting attacks (0x00AD5534).
 constexpr uint32_t kStanceNames[9] = {
-    0x7DD0CD87u,   // "ground"
-    0x663CDE6Du, 0x5B1EF01Du,
-    0x0000FD2Au,   // "AIR"
+    ape::NameHash("ground"),
+    0x663CDE6Du, ape::NameHash("ground_supershot"),
+    ape::NameHash("AIR"),
     0xEFB68490u, 0xABBE3000u,
-    0x03D3CE95u,   // "CLIMB"
-    0x419CA87Bu, 0x829677ABu,
+    ape::NameHash("CLIMB"),
+    ape::NameHash("climb_aim"), 0x829677ABu,
 };
 
 } // namespace

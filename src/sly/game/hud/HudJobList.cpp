@@ -28,22 +28,22 @@ namespace {
 
 // Anim script states of the list states (0x00F64FFC).
 const uint32_t kListStateNames[7] = {
-    0x0024A738u,   // "NONE"
-    0x04296E4Cu,   // "Intro"
-    0xC2361368u,   // "OnUpdate"
-    0x002237D4u,   // "Idle"
-    0x16AD6628u,   // "ScrollUp"
-    0x20E4C8EFu,   // "ScrollDown"
-    0x048129EBu,   // "Outro"
+    ape::NameHash("NONE"),
+    ape::NameHash("Intro"),
+    ape::NameHash("OnUpdate"),
+    ape::NameHash("Idle"),
+    ape::NameHash("ScrollUp"),
+    ape::NameHash("ScrollDown"),
+    ape::NameHash("Outro"),
 };
 // Field names of the six rows (0x00F64F30): "SlotAName".."SlotFName".
 const uint32_t kRowFieldNames[6] = {
-    0xCF25170Eu, 0xCF332E8Fu, 0xCF414610u, 0xCF4F5D91u, 0xCF5D7512u, 0xCF6B8C93u,
+    ape::NameHash("SlotAName"), ape::NameHash("SlotBName"), ape::NameHash("SlotCName"), ape::NameHash("SlotDName"), ape::NameHash("SlotEName"), ape::NameHash("SlotFName"),
 };
-constexpr uint32_t kField_Description = 0x001FF691u;   // "DESC"
+constexpr uint32_t kField_Description = ape::NameHash("DESC");
 // Script states played when the accept button picks an entry.
-constexpr uint32_t kScript_Purchase = 0x968EF501u;      // "Purchase": the job starts
-constexpr uint32_t kScript_Unavailable = 0x23200439u;   // NOTE: name unknown; the entry cannot start
+constexpr uint32_t kScript_Purchase = ape::NameHash("Purchase");  // "Purchase": the job starts
+constexpr uint32_t kScript_Unavailable = ape::NameHash("selectFailed");  // NOTE: name unknown; the entry cannot start
 // Default label tint: none (transparent, 0x01164CA4).
 const uint8_t kNoTint[4] = {0, 0, 0, 0};
 // World callback lists the element draws and places itself on.

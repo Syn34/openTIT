@@ -4,6 +4,7 @@
 // it on screen through resets.
 #pragma once
 
+#include "ape/core/ApeString.h"
 #include "sly/game/hud/HudManager.h"
 
 namespace sly {
@@ -12,8 +13,8 @@ namespace hud {
 class HudScreen : public HudObject {
 public:
     // Names of the six sub-objects (hashes; NOTE: names unknown).
-    static constexpr uint32_t kSubObjects[6] = {0x0E272E73u, 0x92B78972u, 0xBA018A9Bu,
-                                                0x92A4B2F9u, 0x5CC0B718u, 0x47DA3E5Cu};
+    static constexpr uint32_t kSubObjects[6] = {ape::NameHash("STATIC_DWHintHandle"), ape::NameHash("STATIC_DWBottleHandle"), ape::NameHash("STATIC_DWTreasureHandle"),
+                                                ape::NameHash("STATIC_DWSafeHandle"), ape::NameHash("STATIC_DWMaskHandle"), ape::NameHash("STATIC_DWTrophyHandle")};
 
     // 0x0035A5B0.
     explicit HudScreen(HudObjectDef* def);

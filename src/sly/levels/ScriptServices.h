@@ -6,6 +6,7 @@
 // comment of each declaration.
 #pragma once
 
+#include "ape/core/ApeString.h"
 #include "ape/math/ApeMath.h"
 
 #include <cstdint>
@@ -77,7 +78,7 @@ void GadgetSetTarget(void* gadget, WorldObject* target);
 
 // User tag "Entity" (some world objects carry their entity under this tag
 // instead of "pEntity").
-constexpr uint32_t kUserTag_EntityAlt = 0x7A30D7E3u;  // HashNameNoCase("Entity")
+constexpr uint32_t kUserTag_EntityAlt = ape::NameHash("Entity");
 // Second class flag word of entities (+0xC8).
 bool EntityHasClassFlag2(const WorldObject* entity, uint32_t mask);
 constexpr uint32_t kEntityClass2_Character = 0x08;  // NOTE: inferred from use
@@ -307,7 +308,7 @@ struct SequenceShakeParams {
     float duration = 1.0f;          // +0x00
     float magnitude = 1.0f;         // +0x04
     float startMagnitude = 0.0f;    // +0x08
-    uint32_t falloffMode = 0x85D98325u;  // +0x0C "Linear"
+    uint32_t falloffMode = ape::NameHash("Linear");  // +0x0C "Linear"
     float falloffStartTime = 0.0f;  // +0x10
     float pitch = 1.0f;             // +0x14
     float yaw = 0.0f;               // +0x18

@@ -1,5 +1,6 @@
 // openTIT - ScriptedEntity::ShowMessages (0x000E1288; see ScriptedEntity.h).
 #include "sly/entity/ScriptedEntity.h"
+#include "ape/core/ApeString.h"
 
 #include "ape/anim/ApeAnimScript.h"
 #include "sly/entity/EntityHooks.h"
@@ -10,7 +11,7 @@ namespace sly {
 namespace entity {
 
 namespace {
-constexpr uint32_t kScriptState_Message = 0x04B8CC42u;   // NOTE: name unknown
+constexpr uint32_t kScriptState_Message = ape::NameHash("Start");
 constexpr uint32_t kState_PlacementValues = 0x00040000;  // state bit 18
 constexpr uint32_t kState_RemoveScripts = 0x80000000u;   // state bit 31
 } // namespace

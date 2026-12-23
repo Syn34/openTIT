@@ -1,5 +1,6 @@
 // openTIT - Goal ticker and episode completion tuning variables (defaults; Scripts/Tuning.xml may override them).
 #include "sly/tuning/GoalTuning.h"
+#include "ape/core/ApeString.h"
 
 namespace sly {
 
@@ -12,7 +13,7 @@ ape::TuningInt g_gameEpisodeMaxMasks("Game.Episode.MaxMasks", 50);
 ape::TuningInt g_gameEpisodeSafeState("Game.Episode.SafeState", 0);
 ape::TuningBool g_gameEpisodeShowAllTreasuresInHideout("Game.Episode.ShowAllTreasuresInHideout", true);
 ape::TuningBool g_gameEpisodeShowAllSafeTreasuresInHideout("Game.Episode.ShowAllSafeTreasuresInHideout", true);
-ape::TuningHash g_gameEpisodeDefaultDisguise("Game.Episode.DefaultDisguise", 0x0E84789Au);
+ape::TuningHash g_gameEpisodeDefaultDisguise("Game.Episode.DefaultDisguise", ape::NameHash("Sly_SamuraiArmor"));
 ape::TuningBool g_gameEpisodeInitCostumeDoorsOnReset("Game.Episode.InitCostumeDoorsOnReset", false);
 ape::TuningInt g_gameEpisodeTreasureAwardNumTreasures("Game.Episode.TreasureAwardNumTreasures", 20);
 ape::TuningInt g_gameEpisodePenguinAwardNumPenguins("Game.Episode.PenguinAwardNumPenguins", 40);

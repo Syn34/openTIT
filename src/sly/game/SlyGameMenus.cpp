@@ -85,12 +85,12 @@ constexpr int kMenu_Refresh = 0x17;   // NOTE: closes the pause menu
 
 // The pause menu's start page (HudHideoutMenu::SelectPage). NOTE: page name
 // unknown.
-constexpr uint32_t kPauseStartPage = 0x0023FDB9u;
+constexpr uint32_t kPauseStartPage = ape::NameHash("main");
 
 // HUD elements. NOTE: their names are unknown (console globals 0x00F64D4C
 // and 0x00F64D04).
-constexpr uint32_t kPromptElement = 0xA6910223u;
-constexpr uint32_t kMenuBlockerElement = 0x0B253467u;
+constexpr uint32_t kPromptElement = ape::NameHash("HudPrompt_Menu");
+constexpr uint32_t kMenuBlockerElement = ape::NameHash("JobFailScreen");
 
 // Pad flag of the pause button (AppPlayer::inputFlags & inputMask).
 // NOTE: the button is inferred from its use.
@@ -180,19 +180,19 @@ const char* const kMenuGuis[0x1B] = {
 uint32_t MenuPageName(int page)
 {
     switch (page) {
-    case 5: return 0xE052127Eu;    // "options"
-    case 6: return 0x1687C913u;    // "options_game"
-    case 7: return 0xD4484357u;    // "options_controls"
-    case 8: return 0xBA25C2B5u;    // "options_audio"
-    case 9: return 0xEFE49890u;    // "options_movelist"
-    case 10: return 0x16884C62u;   // "options_help"
-    case 12: return 0x4D0DB575u;   // "unlockables"
-    case 13: return 0x7ABDE263u;   // "extras"
-    case 14: return 0xA6865016u;   // "cinematics"
-    case 15: return 0x3BB7AF0Cu;   // "chalktalks"
-    case 18: return 0x03D3E615u;   // "cloud"
-    case 19: return 0x95970201u;   // "upload"
-    case 20: return 0x83C0B888u;   // "download"
+    case 5: return ape::NameHash("options");
+    case 6: return ape::NameHash("options_game");
+    case 7: return ape::NameHash("options_controls");
+    case 8: return ape::NameHash("options_audio");
+    case 9: return ape::NameHash("options_movelist");
+    case 10: return ape::NameHash("options_help");
+    case 12: return ape::NameHash("unlockables");
+    case 13: return ape::NameHash("extras");
+    case 14: return ape::NameHash("cinematics");
+    case 15: return ape::NameHash("chalktalks");
+    case 18: return ape::NameHash("cloud");
+    case 19: return ape::NameHash("upload");
+    case 20: return ape::NameHash("download");
     default: return 0;
     }
 }
@@ -203,7 +203,7 @@ constexpr uint32_t kListen_Game = 0x846BF162u;
 constexpr uint32_t kGameMsg_Paused = 0x2EB3CC8Bu;
 constexpr uint32_t kPauseAllGroupsButMenu = 0xFFBFFFFFu;
 // Map / status element (type 0x10000, name in 0x00F64D48). NOTE: name unknown.
-constexpr uint32_t kMapElement = 0x5CB6389Bu;
+constexpr uint32_t kMapElement = ape::NameHash("MapMenu");
 // The engine colours (0x01164CA0 white, 0x01164CA4 transparent).
 constexpr ape::xml::Color8 kMenuWhite{0xFF, 0xFF, 0xFF, 0xFF};
 const uint8_t kMenuClear[4] = {0, 0, 0, 0};
@@ -696,7 +696,7 @@ namespace sly {
 // NOTE: the element's name is unknown, the characters show it).
 void ShowCharacterHint()
 {
-    hud::ShowByName(0xB7E98FE4u, true, false, false);
+    hud::ShowByName(ape::NameHash("RightButtonAction"), true, false, false);
 }
 
 } // namespace sly
@@ -822,7 +822,7 @@ namespace sly {
 // entry of the level records that it was shown.
 void SlyGame::ShowLevelHeadline(bool force)
 {
-    constexpr uint32_t kDefaultHeadlineElement = 0x633E5DF3u;   // 0x00F64CEC. NOTE: name unknown
+    constexpr uint32_t kDefaultHeadlineElement = ape::NameHash("JapanHeader");  // 0x00F64CEC. NOTE: name unknown
     if (pendingLevelHash == 0 || !levelParams || localPlayerCount == 0)
         return;
     game::PlayerProgress::UnlockEntry* entry = nullptr;
@@ -867,11 +867,11 @@ namespace {
 // The levels that count for the "visit everything" trophy (0x00AE91E8).
 // NOTE: level names unknown; the hashes are their name hashes.
 constexpr uint32_t kTrophyLevels[] = {
-    0xA70C9716u, 0xE3DEF6B5u, 0x467B8C48u, 0x2E01E5EBu, 0x95841725u, 0x2291A3C2u, 0x59CC1B15u,
-    0xBF4B1637u, 0x350D543Bu, 0x63910843u, 0x716016C8u, 0x85EA7462u, 0xDE07516Fu, 0x2986D493u,
-    0xF285665Bu, 0xC25ED889u, 0xF4596EECu, 0x4A2AD4EAu, 0xFCA16EEFu, 0xAEAE3F00u, 0xBC676503u,
-    0xACAA7E76u, 0x1D17219Bu, 0xD44B7705u, 0x29E1A78Cu, 0xA3907718u, 0xE3541252u, 0x3FEEDCAFu,
-    0xFAC4F502u, 0xC7B84D81u, 0x4192876Du, 0x1AD96E63u, 0x40556837u, 0xA0355EFBu, 0x0C44F02Du,
+    ape::NameHash("Arabia Village"), ape::NameHash("Arabia Carpet Shop"), 0x467B8C48u, ape::NameHash("Arabia Harem"), ape::NameHash("Arabia Library"), ape::NameHash("Arabia Taxi Shop"), ape::NameHash("England Village"),
+    ape::NameHash("England Bakery"), ape::NameHash("England Blacksmith"), 0x63910843u, ape::NameHash("England DragonLair"), 0x85EA7462u, 0xDE07516Fu, ape::NameHash("England Ward"),
+    ape::NameHash("IceAge Arena"), ape::NameHash("IceAge HuntingGrounds"), ape::NameHash("IceAge IceCave"), ape::NameHash("IceAge MountainBase"), ape::NameHash("IceAge RockCliff"), ape::NameHash("IceAge Village"), ape::NameHash("Japan Bridge"),
+    0xACAA7E76u, ape::NameHash("Japan Geisha House"), ape::NameHash("Japan Prison"), ape::NameHash("Japan Rooftops"), ape::NameHash("Japan Sushi House"), 0xE3541252u, ape::NameHash("West Mines"),
+    ape::NameHash("West Presidio"), ape::NameHash("West Saloon"), 0x4192876Du, 0x1AD96E63u, 0x40556837u, ape::NameHash("Paris Streets"), ape::NameHash("Paris Blimp"),
 };
 constexpr uint32_t kTrophyLevelCount = sizeof(kTrophyLevels) / sizeof(kTrophyLevels[0]);
 // Award of the trophy. NOTE: award name unknown.
@@ -910,7 +910,7 @@ namespace {
 
 constexpr uint8_t kSub_SpeakerDialog = 8;
 constexpr uint8_t kSub_FrontEndPause = 0x0B;
-constexpr uint32_t kHeadlineElement = 0x633E5DF3u;   // 0x00F64CEC, see ShowLevelHeadline
+constexpr uint32_t kHeadlineElement = ape::NameHash("JapanHeader");  // 0x00F64CEC, see ShowLevelHeadline
 
 // Common start of both boxes: sub state 0x0C, the audio paused.
 ModalBoxData* OpenModalBox(SlyGame& game, bool& fromFrontEnd)
@@ -1153,7 +1153,7 @@ void SlyGame::UpdateCutsceneQueue(float dt)
 {
     // HUD screen that freezes the cutscenes while it is busy. NOTE: name
     // unknown (console global 0x00F64CFC).
-    constexpr uint32_t kCutscenePauseScreen = 0xC2AB44C8u;
+    constexpr uint32_t kCutscenePauseScreen = ape::NameHash("HackingWipe");
     constexpr uint32_t kFinished = 0x20000000u;
     constexpr uint32_t kBecomeSly = 0x40000000u;
     constexpr uint32_t kModalSkip = 0x40000000u;   // modal box data +0x3C bit 30
@@ -1369,7 +1369,7 @@ const ExtraDef kExtras[kExtraCount] = {
 namespace {
 bool IsPreorderExtra(int index) { return index == 0 || index == 1 || index == 4; }
 // NOTE: the first job of a new game (name not recovered).
-constexpr uint32_t kFirstJob = 0x3D264A9Bu;
+constexpr uint32_t kFirstJob = ape::NameHash("Paris_Prologue");
 constexpr uint32_t kResumeAllGroupsButMenu = 0xFFBFFFFFu;
 } // namespace
 
@@ -1845,10 +1845,10 @@ namespace sly {
 
 namespace {
 // The front end level ("FrontEnd").
-constexpr uint32_t kFrontEndLevel = 0xE4927E12u;
+constexpr uint32_t kFrontEndLevel = ape::NameHash("FrontEnd");
 // Streaming group type loaded at once when the level does not stream its
 // character packs (LevelParams::flags bit 26).
-constexpr uint32_t kGroupTypeShared = 0x0353CB09u;
+constexpr uint32_t kGroupTypeShared = ape::NameHash("character");
 constexpr uint32_t kLevelFlag_StreamCharacters = 1u << 26;
 constexpr uint32_t kLevelFlag_TwoPlayers = 1u << 24;
 // Menu sounds of the default menu bank (+0x1285EC.., in order).

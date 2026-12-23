@@ -45,12 +45,12 @@ constexpr uint32_t kLight_Reverse = 1u << 30;
 constexpr uint32_t kLight_StartReversed = 1u << 31;
 
 // Anim script states.
-constexpr uint32_t kState_On = 0xA6CB0022u;
-constexpr uint32_t kState_Off = 0xF6239C09u;
-constexpr uint32_t kState_Moving = 0x557CF0A5u;
-constexpr uint32_t kState_Stopped = 0x557AF4A8u;
-constexpr uint32_t kState_Alert = 0x4DF71FA5u;
-constexpr uint32_t kState_AlertLost = 0x1E72DCDEu;
+constexpr uint32_t kState_On = ape::NameHash("onEnable");
+constexpr uint32_t kState_Off = ape::NameHash("onDisable");
+constexpr uint32_t kState_Moving = ape::NameHash("onStartSentryLightMove");
+constexpr uint32_t kState_Stopped = ape::NameHash("onStartSentryLightIdle");
+constexpr uint32_t kState_Alert = ape::NameHash("onAlertStart");
+constexpr uint32_t kState_AlertLost = ape::NameHash("onAlertEnd");
 
 const ape::Vec3 kZero = {0.0f, 0.0f, 0.0f, 0.0f};      // 0x01164B40
 const ape::Vec3 kForward = {0.0f, 0.0f, 1.0f, 0.0f};   // 0x01164B70 (assumed +Z)
@@ -391,7 +391,7 @@ namespace {
 namespace params = sai_params;
 
 // Movement types of the setting ("MovementType", 0x00F64A28).
-constexpr uint32_t kMovementTypes[2] = {0x152D006Au /* PingPong */, 0x85D98325u /* Linear */};
+constexpr uint32_t kMovementTypes[2] = {ape::NameHash("PingPong") /* PingPong */, ape::NameHash("Linear") /* Linear */};
 
 // @func 0x001D2EA8 CreateSentryLight
 // The deferred half of the association: the sentry light of

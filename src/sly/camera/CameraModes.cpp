@@ -805,8 +805,8 @@ DefaultCameraMode::DefaultCameraMode(GameCamera* owner, Entity* entity) : Camera
     probeBodyB = bodyB;
     // NOTE: two properties of unknown meaning (0xA734004D = 0x7A30D7E3,
     // 0x91C7CF5B = 0).
-    bodyB->SetProperty(0xA734004Du, 0x7A30D7E3u);
-    bodyB->SetProperty(0x91C7CF5Bu, 0);
+    bodyB->SetProperty(ape::NameHash("OwnerType"), ape::NameHash("Entity"));
+    bodyB->SetProperty(ape::NameHash("OwnerPtr"), 0);
     entity::RigidBodyAddContactListener(bodyB, static_cast<entity::EntityInterface17C*>(this));
     bodyB->field_A6 = 0;
     UpdateProbeLink();

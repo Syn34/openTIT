@@ -82,22 +82,22 @@ AIAnimClipHolder* g_aiAnimClips = nullptr;   // 0x00F557F8
 
 // Control types of the AI anim sets (0x00AC000C) and their sync type (0x00AC0080).
 const ape::anim::AnimNamedType kAIControlTypes[] = {
-    {"Custom", 0x77297F71u},
-    {"AISpeed", 0xEFBDD8FFu},
-    {"AITargetAngle", 0xC519BC9Au},
-    {"AIJumpProgress", 0xC86A9C83u},
-    {"AIJumpLaunchDegree", 0x54D87795u},
-    {"AITurnDegree", 0xA861BFB1u},
-    {"AIStrafeDegree", 0xBCCE5CC3u},
-    {"AITargetDist", 0xA34430DFu},
-    {"AIHitCount", 0x2E515184u},
-    {"AITargetAtkTypeCount", 0xE6F2F0B6u},
-    {"AngleFromTarget", 0x07D00AAEu},
-    {"DistFromTarget", 0x30B83BE1u},
+    {"Custom", ape::NameHash("Custom")},
+    {"AISpeed", ape::NameHash("AISpeed")},
+    {"AITargetAngle", ape::NameHash("AITargetAngle")},
+    {"AIJumpProgress", ape::NameHash("AIJumpProgress")},
+    {"AIJumpLaunchDegree", ape::NameHash("AIJumpLaunchDegree")},
+    {"AITurnDegree", ape::NameHash("AITurnDegree")},
+    {"AIStrafeDegree", ape::NameHash("AIStrafeDegree")},
+    {"AITargetDist", ape::NameHash("AITargetDist")},
+    {"AIHitCount", ape::NameHash("AIHitCount")},
+    {"AITargetAtkTypeCount", ape::NameHash("AITargetAtkTypeCount")},
+    {"AngleFromTarget", ape::NameHash("AngleFromTarget")},
+    {"DistFromTarget", ape::NameHash("DistFromTarget")},
 };
 constexpr uint32_t kAIControlTypeCount = sizeof(kAIControlTypes) / sizeof(kAIControlTypes[0]);
 const ape::anim::AnimNamedType kAISyncTypes[] = {
-    {"AITargetAnim", 0xA342E54Au},
+    {"AITargetAnim", ape::NameHash("AITargetAnim")},
 };
 
 constexpr float kRadToDeg = 57.2957763671875f;
@@ -105,17 +105,17 @@ constexpr float kDegToRad = 0.01745329238474369f;
 constexpr float kPi = 3.1415927410125732f;
 
 // Anim script variables bound when the AI starts a script on its entity.
-constexpr uint32_t kScriptVar_This = 0x0027469Eu;       // "this": the entity's world object
-constexpr uint32_t kScriptVar_Transform = 0x001E8ECCu;  // NOTE: name unknown; matrix variable
+constexpr uint32_t kScriptVar_This = ape::NameHash("this");  // "this": the entity's world object
+constexpr uint32_t kScriptVar_Transform = ape::NameHash("Ac9C");  // NOTE: name unknown; matrix variable
 constexpr uint32_t kScriptLibrary_Shared = 0x7719A548u; // NOTE: name unknown; fallback library
 
 // Controller messages (EntityMessage::id). NOTE: names unknown.
 constexpr uint32_t kMsg_SetFlag = 0x7B5D8742u;
 constexpr uint32_t kMsg_ClearFlag = 0xFB303547u;
-constexpr uint32_t kMsg_BodyOn = 0x76502F44u;
+constexpr uint32_t kMsg_BodyOn = ape::NameHash("EnablePhysics");
 constexpr uint32_t kMsg_BodyOff = 0x55BE125Fu;
-constexpr uint32_t kMsg_Comp0DOff = 0x9AB924F0u;
-constexpr uint32_t kMsg_Comp0DOn = 0x9087CCEBu;
+constexpr uint32_t kMsg_Comp0DOff = ape::NameHash("DisableAI");
+constexpr uint32_t kMsg_Comp0DOn = ape::NameHash("EnableAI");
 constexpr uint32_t kMsg_NotifyGame = 0x9A986484u;
 
 const ape::Vec3 kUp = {0.0f, 1.0f, 0.0f, 0.0f};   // 0x01164B60
@@ -1384,7 +1384,7 @@ void AIManager::BroadcastScriptCommand(uint32_t command, uint32_t arg1, uint32_t
 // @func 0x0001B4A0 AlertEnemies
 void AlertEnemies(Entity* source, int noise, bool loud)
 {
-    constexpr uint32_t kGroup_Enemies = 0xCB186A06u;
+    constexpr uint32_t kGroup_Enemies = ape::NameHash("Enemies");
     constexpr uint32_t kEvent_Noise = 0x795BCF46u;       // NOTE: event names unknown
     constexpr uint32_t kEvent_LoudNoise = 0x39EE3E3Au;
     float range = 0.0f;

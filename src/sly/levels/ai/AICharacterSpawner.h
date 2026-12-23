@@ -6,6 +6,7 @@
 // definition that AI setting names), picked at random.
 #pragma once
 
+#include "ape/core/ApeString.h"
 #include "sly/game/SpawnManager.h"
 
 #include <cstdint>
@@ -48,7 +49,7 @@ public:
     uint32_t defNames[kSettingCount] = {};                 // +0x68..+0x70 EntityDefName hash of each AI setting
     int16_t patrolPoint = -1;                              // +0x74 proxy point index
     const PropertyBlock* aiSettingObjects[kSettingCount] = {};  // +0x78..+0x80
-    uint32_t projectorType = 0x91CB25B2u;                  // +0x88 NOTE: default hash name unknown
+    uint32_t projectorType = ape::NameHash("Simple");  // +0x88 NOTE: default hash name unknown
 };
 
 // Level loader of the AI spawner settings (SAI association hook "aiSpawner"):

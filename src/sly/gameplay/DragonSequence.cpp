@@ -82,50 +82,50 @@ entity::Entity* DragonSpawnHeldProjectile(float speed, entity::Entity* owner, en
 
 namespace {
 
-constexpr uint32_t kAttr_Name     = 0x0024728B;   // "Name"
+constexpr uint32_t kAttr_Name     = ape::NameHash("Name");
 constexpr uint32_t kAttr_FireOnce = 0x64FDE756;
-constexpr uint32_t kAttr_Time     = 0xB7EA3D94;
-constexpr uint32_t kAttr_State    = 0x9178C4CB;
-constexpr uint32_t kVar_Speed     = 0xE9BEF0B6;
-constexpr uint32_t kVar_This      = 0x0027469Eu;   // "this"
-constexpr uint32_t kState_Idle    = 0x002237D4;
+constexpr uint32_t kAttr_Time     = ape::NameHash("Duration");
+constexpr uint32_t kAttr_State    = ape::NameHash("Script");
+constexpr uint32_t kVar_Speed     = ape::NameHash("AnimSpeed");
+constexpr uint32_t kVar_This      = ape::NameHash("this");
+constexpr uint32_t kState_Idle    = ape::NameHash("Idle");
 
 // Thread body part names.
-constexpr uint32_t kPart_RandomA = 0x0416F651;
-constexpr uint32_t kPart_RandomB = 0x0416F652;
-constexpr uint32_t kPart_Root    = 0x002678E2;
-constexpr uint32_t kPart_Laser   = 0x044DC6AB;   // "Laser"
+constexpr uint32_t kPart_RandomA = ape::NameHash("Head1");
+constexpr uint32_t kPart_RandomB = ape::NameHash("Head2");
+constexpr uint32_t kPart_Root    = ape::NameHash("Root");
+constexpr uint32_t kPart_Laser   = ape::NameHash("Laser");
 // Command names that pick their own body part.
-constexpr uint32_t kCmd_RootState = 0x04B59DBC;
-constexpr uint32_t kCmd_Wind      = 0x0028A808;   // "Wind"
+constexpr uint32_t kCmd_RootState = ape::NameHash("Smash");
+constexpr uint32_t kCmd_Wind      = ape::NameHash("Wind");
 
 // Element names of the commands.
-constexpr uint32_t kElem_FireballA       = 0x952A45AC;
-constexpr uint32_t kElem_FireballB       = 0x952A45AD;
-constexpr uint32_t kElem_FireballC       = 0x952A45AE;
-constexpr uint32_t kElem_FlameStart      = 0x9449490F;
-constexpr uint32_t kElem_Rumble          = 0x90BF3291;
-constexpr uint32_t kElem_FlameEnd        = 0x8F3458C8;
-constexpr uint32_t kElem_Wind            = 0x0028A808;
-constexpr uint32_t kElem_Wait            = 0x00288975;
-constexpr uint32_t kElem_NextCollection  = 0xB6147A93;
-constexpr uint32_t kElem_Prime           = 0x048DBA5F;
-constexpr uint32_t kElem_Laser           = 0x044DC6AB;
-constexpr uint32_t kElem_Flame           = 0x03FDF713;
-constexpr uint32_t kElem_EnableThread    = 0x5D35AD4D;
-constexpr uint32_t kElem_SpawnBabyDragons = 0x542784CF;
-constexpr uint32_t kElem_UnPrime         = 0x1A196766;
-constexpr uint32_t kElem_FireballHoming  = 0x0969AF51;
-constexpr uint32_t kElem_Ignored         = 0x04B59DBC;
-constexpr uint32_t kElem_Thread          = 0x9374020A;
+constexpr uint32_t kElem_FireballA       = ape::NameHash("FireballA");
+constexpr uint32_t kElem_FireballB       = ape::NameHash("FireballB");
+constexpr uint32_t kElem_FireballC       = ape::NameHash("FireballC");
+constexpr uint32_t kElem_FlameStart      = ape::NameHash("FlameStart");
+constexpr uint32_t kElem_Rumble          = ape::NameHash("Rumble");
+constexpr uint32_t kElem_FlameEnd        = ape::NameHash("FlameEnd");
+constexpr uint32_t kElem_Wind            = ape::NameHash("Wind");
+constexpr uint32_t kElem_Wait            = ape::NameHash("Wait");
+constexpr uint32_t kElem_NextCollection  = ape::NameHash("StartNextCollection");
+constexpr uint32_t kElem_Prime           = ape::NameHash("Prime");
+constexpr uint32_t kElem_Laser           = ape::NameHash("Laser");
+constexpr uint32_t kElem_Flame           = ape::NameHash("Flame");
+constexpr uint32_t kElem_EnableThread    = ape::NameHash("EnableThread");
+constexpr uint32_t kElem_SpawnBabyDragons = ape::NameHash("SpawnBabyDragons");
+constexpr uint32_t kElem_UnPrime         = ape::NameHash("UnPrime");
+constexpr uint32_t kElem_FireballHoming  = ape::NameHash("FireballHoming");
+constexpr uint32_t kElem_Ignored         = ape::NameHash("Smash");
+constexpr uint32_t kElem_Thread          = ape::NameHash("Thread");
 constexpr uint32_t kElem_Collection      = 0x21E81828;
 
 // Action states.
 constexpr uint32_t kActionState[13] = {
-    0, 0x048DBA5F, 0x1A196766, 0x90BF3291, 0x952A45AC, 0x952A45AD, 0x952A45AE,
-    0, 0, 0, 0, 0, 0x04B59DBC,
+    0, ape::NameHash("Prime"), ape::NameHash("UnPrime"), ape::NameHash("Rumble"), ape::NameHash("FireballA"), ape::NameHash("FireballB"), ape::NameHash("FireballC"),
+    0, 0, 0, 0, 0, ape::NameHash("Smash"),
 };
-constexpr uint32_t kHomingDefaultState = 0x0969AF51;
+constexpr uint32_t kHomingDefaultState = ape::NameHash("FireballHoming");
 constexpr uint32_t kEvent_ProjectileMissed = 0x82485B95;
 
 // The game's shared random generator (0x01164890).
@@ -193,20 +193,20 @@ constexpr uint32_t kScript_Root = 0x7C9E2F53u;
 constexpr uint32_t kScript_Head = 0x7576A015u;
 constexpr uint32_t kScript_Laser = 0x96C0E3B0u;
 constexpr uint32_t kVar_Dragon = 0x0027469Eu;      // object: the dragon's world object
-constexpr uint32_t kVar_Layer = 0x044DDD31u;       // int: the part's animation layer
-constexpr uint32_t kVar_PartId = 0x00255BF3u;      // int: the part id
+constexpr uint32_t kVar_Layer = ape::NameHash("Layer");  // int: the part's animation layer
+constexpr uint32_t kVar_PartId = ape::NameHash("Part");  // int: the part id
 constexpr uint32_t kVar_NeckBone = 0x5F4494D2u;    // int: the neck bone name
 constexpr uint32_t kVar_HeadObject = 0x929EB5C3u;  // object: the head entity's world object
-constexpr uint32_t kVar_PartSpeed = 0xE9BEF0B6u;   // float
+constexpr uint32_t kVar_PartSpeed = ape::NameHash("AnimSpeed");  // float
 constexpr uint32_t kVar_HeadMaterial = 0xE6048E1Fu;
 constexpr uint32_t kHeadMaterial0 = 0xEB54E7AAu;   // + head index
 constexpr uint32_t kVar_WindObject0 = 0xC4CFC3B8u; // + index, root script: the wind instances
-constexpr uint32_t kState_Start = 0x04B6FB5Bu;
-constexpr uint32_t kSpawnerFirst = 0x5E747DE4u, kSpawnerLast = 0x5E747DECu;
-constexpr uint32_t kHeadTargetDef = 0x8E908AB0u;
-constexpr uint32_t kHiddenTimeScale = 0x8B3BD7A1u;  // value handed to SetTimeScale, as for the radar guides
+constexpr uint32_t kState_Start = ape::NameHash("Spawn");
+constexpr uint32_t kSpawnerFirst = ape::NameHash("SAISpawner_mechdragon_A"), kSpawnerLast = ape::NameHash("SAISpawner_mechdragon_I");
+constexpr uint32_t kHeadTargetDef = ape::NameHash("CarmelitaMarker");
+constexpr uint32_t kHiddenTimeScale = ape::NameHash("onHide");  // value handed to SetTimeScale, as for the radar guides
 constexpr uint32_t kIdleClip = 0x7990C48Au;
-constexpr uint32_t kDragonListenGroup = 0xA07A77E3u;
+constexpr uint32_t kDragonListenGroup = ape::NameHash("EntityBossDragon");
 constexpr uint32_t kWindName = 0x1D4EA02Cu;
 
 // Typed lookup the constructor repeats for each name: the descendant only
@@ -267,9 +267,9 @@ DragonBoss::DragonBoss(const objects::ActorInstanceDesc& desc)
     : ActorEntity(desc),
       root("Root", 0, 0, 0, 0),
       laser("Laser", 0, 0, 0, 0),
-      headParts{{"HeadA", 0x5DF8CDD3u, FindBone(0x5F3E2FBDu), 0x0416F661u, ape::HashNameNoCase("NeckA_1")},
-                {"HeadB", 0x5DF8CDD4u, FindBone(0x5F3EA41Cu), 0x0416F662u, ape::HashNameNoCase("NeckB_1")},
-                {"HeadC", 0x5DF8CDD5u, FindBone(0x5F3F187Bu), 0x0416F663u, ape::HashNameNoCase("NeckC_1")}}
+      headParts{{"HeadA", 0x5DF8CDD3u, FindBone(ape::NameHash("NeckA_11")), ape::NameHash("HeadA"), ape::HashNameNoCase("NeckA_1")},
+                {"HeadB", 0x5DF8CDD4u, FindBone(ape::NameHash("NeckB_11")), ape::NameHash("HeadB"), ape::HashNameNoCase("NeckB_1")},
+                {"HeadC", 0x5DF8CDD5u, FindBone(ape::NameHash("NeckC_11")), ape::NameHash("HeadC"), ape::HashNameNoCase("NeckC_1")}}
 {
     maxHealth = 100.0f;
     for (int i = 0; i < kHeadCount; ++i) {
@@ -543,31 +543,31 @@ namespace {
 enum DragonMessage : uint32_t {
     kDragonMsg_FlameDone = 0x8024237Bu,        // argument: head index; a busy head's flame ended
     kDragonMsg_ProjectileA = 0x82485B95u,      // argument: head layer; passed to the running phase
-    kDragonMsg_ProjectileB = 0x0969AF51u,
+    kDragonMsg_ProjectileB = ape::NameHash("FireballHoming"),
     kDragonMsg_HudPulse = 0x8D3A9BB0u,
     kDragonMsg_BurnHeld = 0x1B2F8E65u,         // the held fireballs burn up
-    kDragonMsg_StartMode2 = 0x41E42CF9u,
-    kDragonMsg_StartMode1 = 0x41E42CF8u,
+    kDragonMsg_StartMode2 = ape::NameHash("StartPhase2"),
+    kDragonMsg_StartMode1 = ape::NameHash("StartPhase1"),
     kDragonMsg_Roar = 0x3745FB08u,
     kDragonMsg_Idle = 0x36B5204Bu,
     kDragonMsg_EnemyDied = 0x2CEDC177u,        // sender: the enemy; may drop health
-    kDragonMsg_RumbleSound = 0xF80C2A04u,
+    kDragonMsg_RumbleSound = ape::NameHash("RumbleSoundStart"),
     kDragonMsg_WindOff = 0xEC2C640Au,
     kDragonMsg_HeadLostLine = 0xE707023Du,
     kDragonMsg_CoupDeGrace = 0xD39C61BEu,
     kDragonMsg_StopRumble = 0xC5EFE200u,
-    kDragonMsg_FireballFirst = 0x952A45ACu,    // 0x952A45AC-AE: fireball kinds; argument: head layer
-    kDragonMsg_FireballLast = 0x952A45AEu,
+    kDragonMsg_FireballFirst = ape::NameHash("FireballA"),  // 0x952A45AC-AE: fireball kinds; argument: head layer
+    kDragonMsg_FireballLast = ape::NameHash("FireballC"),
     kDragonMsg_WindOn = 0x995FE93Au,
 };
-constexpr uint32_t kDragonEntityName = 0xCBA9012Du;
+constexpr uint32_t kDragonEntityName = ape::NameHash("INST_Dragon01");
 constexpr uint32_t kHeadLayerBase = 0x5DF8CDD3u;         // animation layer of head 0 (DragonBodyPart::field_28)
 constexpr uint32_t kFlameDoneScript = 0x4CBF9462u;
 constexpr uint32_t kClip_Roar = 0x0550CB23u;
 constexpr uint32_t kClip_DeadHeadRoar = 0xE97C25E0u;
 constexpr uint32_t kClip_Idle = 0x1E9C9280u;
 constexpr uint32_t kHud_DragonPulse = 0xEC9B20D1u;
-constexpr uint32_t kHudClip_Pulse = 0xC15C7197u;
+constexpr uint32_t kHudClip_Pulse = ape::NameHash("ButtonR1_Mash");
 constexpr uint32_t kSound_Rumble = 0x03F0FDE2u;
 constexpr uint32_t kSoundBank_Rumble = 0x16B2AE61u;
 constexpr uint32_t kSoundKind_Rumble = 0x7641A763u;
@@ -578,7 +578,7 @@ constexpr uint32_t kHeadLostLineMode2 = 0x48B3305Du;
 constexpr uint32_t kCoupDeGraceSequence = 0x4F55EB07u;
 constexpr uint32_t kPartState_Recovered = 0x94DFF41Du;
 // Cut-scene variables of the coup de grace.
-constexpr uint32_t kVar_Player = 0x8CD18EE1u;
+constexpr uint32_t kVar_Player = ape::NameHash("Player");
 constexpr uint32_t kVar_HeadTarget = 0x59F75E35u;
 constexpr uint32_t kHeadTargetMode1 = 0x9BD43F6Bu;      // + head index
 constexpr uint32_t kHeadTargetMode2 = 0x9BD43F8Au;
@@ -861,7 +861,7 @@ enum DragonStage : int32_t {
 
 constexpr uint32_t kClip_FinishIdle = 0x1E9C9280u;
 constexpr uint32_t kPartState_Finish = 0x50232A3Cu;
-constexpr uint32_t kPartState_Back = 0x002237D4u;          // also given to the head models when a mode starts
+constexpr uint32_t kPartState_Back = ape::NameHash("Idle");  // also given to the head models when a mode starts
 constexpr uint32_t kPartState_DownMode1 = 0x1D69E19Bu;
 constexpr uint32_t kPartState_DownMode2 = 0x1D69E19Cu;
 constexpr uint32_t kRootState_HeadLost = 0x5AB22C79u;
@@ -869,8 +869,8 @@ constexpr uint32_t kModelState_Released = 0x2D15D466u;
 constexpr uint32_t kModelState_B1BC9747 = 0xB1BC9747u;      // NOTE: name unknown; such a model is kept
 constexpr uint32_t kDragonState_Defeated = 0x8CB2B324u;     // script state of the dragon (slot 32)
 constexpr uint32_t kDragonState_Reset = 0x8CB23EC5u;
-constexpr uint32_t kEvent_DragonDefeated = 0x242223F8u;
-constexpr uint32_t kEvent_DragonMode1Done = 0x2421AF99u;
+constexpr uint32_t kEvent_DragonDefeated = ape::NameHash("Dragon_Phase2End");
+constexpr uint32_t kEvent_DragonMode1Done = ape::NameHash("Dragon_Phase1End");
 constexpr uint32_t kResumeScript = 0x4CBF9462u;
 constexpr uint32_t kFinisherSequence = 0xE1625EB6u;
 // Cut-scene variables of the finisher (see StartCoupDeGrace).
@@ -1367,7 +1367,7 @@ bool DragonBoss::NotifyHeadEvent(entity::ActorEntity* head, entity::EntityHitRec
             break;
         }
     }
-    PostToListeners(head, 0xA07A77E3u, 0x8024237Bu, index);
+    PostToListeners(head, ape::NameHash("EntityBossDragon"), 0x8024237Bu, index);
     return true;
 }
 
@@ -1543,8 +1543,8 @@ void DragonFlameAction::Update(float dt)
     constexpr uint32_t kStateFlameLoop = 0x1FAFDA65u;
     constexpr uint32_t kStateEnd = 0x5762718Fu;
     constexpr uint32_t kHelpLine = 0xCC1574B5u;
-    constexpr uint32_t kGroupA = 0x0416F661u;
-    constexpr uint32_t kGroupB = 0x0416F663u;
+    constexpr uint32_t kGroupA = ape::NameHash("HeadA");
+    constexpr uint32_t kGroupB = ape::NameHash("HeadC");
     constexpr uint32_t kVar_Object0 = 0x575B1FCDu;
     constexpr uint32_t kVar_Body0 = 0x7D33120Au;
     constexpr uint32_t kGroupSize = 6;
@@ -1699,8 +1699,8 @@ void DragonFlameAction::StartEffect()
         return;
     auto* instance = new ape::ApeAnimScriptInstance(script);
     DragonSetScriptObject(instance, 0x0027469E, dragon ? dragon->object : nullptr);
-    SetIntVar(instance, 0x044DDD31, int32_t(part ? part->field_28 : 0));
-    SetIntVar(instance, 0x00255BF3, int32_t(part ? part->field_24 : 0));
+    SetIntVar(instance, ape::NameHash("Layer"), int32_t(part ? part->field_28 : 0));
+    SetIntVar(instance, ape::NameHash("Part"), int32_t(part ? part->field_24 : 0));
     SetFloatVar(instance, kVar_Speed, 1.0f);
     instance->SetStateAndUpdate(0x00011773);
     effect = instance;
@@ -1791,10 +1791,10 @@ void DragonHomingAction::OnProjectileEvent(void* projectile, uint32_t event)
 // @func 0x002FBF00 DragonBoss::SpawnFireball
 entity::Entity* DragonBoss::SpawnFireball(const ape::Matrix34& frame, uint32_t kind, entity::EntityDef* def)
 {
-    constexpr uint32_t kFireballA = 0x952A45ACu;
-    constexpr uint32_t kFireballB = 0x952A45ADu;
-    constexpr uint32_t kFireballC = 0x952A45AEu;
-    constexpr uint32_t kFireballHoming = 0x0969AF51u;
+    constexpr uint32_t kFireballA = ape::NameHash("FireballA");
+    constexpr uint32_t kFireballB = ape::NameHash("FireballB");
+    constexpr uint32_t kFireballC = ape::NameHash("FireballC");
+    constexpr uint32_t kFireballHoming = ape::NameHash("FireballHoming");
     constexpr float kArenaHalfX = 16.0f;
     constexpr float kArenaHalfZ = 12.0f;
 
@@ -1871,7 +1871,7 @@ void DragonHomingAction::OnProjectileResult(int result)
     frame.translation = {frame.translation.x + frame.xAxis.x * src, frame.translation.y + frame.xAxis.y * src,
                          frame.translation.z + frame.xAxis.z * src, frame.translation.pad};
 
-    entity::Entity* spawned = dragon->SpawnFireball(frame, 0x0969AF51u, dragon->projectileDefAlt);
+    entity::Entity* spawned = dragon->SpawnFireball(frame, ape::NameHash("FireballHoming"), dragon->projectileDefAlt);
     if (spawned && spawned->HasTypeBit(16)) {
         auto* fireball = static_cast<entity::ProjectileB*>(spawned);
         fireball->AddRef();
@@ -2215,7 +2215,7 @@ void DragonThread::Parse(ape::xml::XmlElement* xml)
     xml->GetHash(kAttr_Name, &nameHash, nameHash);
     xml->GetHash(0x9C939FA0u, &bodyPart, bodyPart);
     xml->GetBool(0x98D03360u, &randomPart, randomPart);
-    xml->GetBool(0xCADB1721u, &startEnabled, startEnabled);
+    xml->GetBool(ape::NameHash("enabled"), &startEnabled, startEnabled);
 
     for (ape::xml::XmlElement* child = xml->FirstChildElement(); child;
          child = child->NextSiblingElement()) {
@@ -2347,7 +2347,7 @@ void DragonCollection::Parse(ape::xml::XmlElement* xml)
         std::strncpy(name, text, sizeof(name) - 1);
     // NOTE: the attribute is passed by an address the decompiler did not
     // resolve (0x0027129B); read here as the "wait for scripts" flag.
-    xml->GetBool(0x0027129Bu, &waitForScripts, waitForScripts);
+    xml->GetBool(ape::NameHash("SYNC"), &waitForScripts, waitForScripts);
     for (ape::xml::XmlElement* child = xml->FirstChildElement(kElem_Thread); child;
          child = child->NextSiblingElement(kElem_Thread)) {
         auto* thread = new DragonThread;
@@ -2402,7 +2402,7 @@ void DragonPhase::Parse(ape::xml::XmlElement* xml)
 {
     if (const char* text = xml->GetString(kAttr_Name))
         std::strncpy(name, text, sizeof(name) - 1);
-    xml->GetInt(0x0489115Bu, &mode, 0);
+    xml->GetInt(ape::NameHash("Phase"), &mode, 0);
     xml->GetInt(0xBE8976CDu, &headCount, 0);
     for (ape::xml::XmlElement* child = xml->FirstChildElement(kElem_Collection); child;
          child = child->NextSiblingElement(kElem_Collection)) {
@@ -2528,7 +2528,7 @@ namespace gameplay {
 
 namespace {
 
-constexpr uint32_t kElem_Phase = 0x88B4A252u;   // NOTE: name unknown (the phase element)
+constexpr uint32_t kElem_Phase = ape::NameHash("BEHAVIOR");  // NOTE: name unknown (the phase element)
 
 // The description of the dragon definition: the actor's, nothing more.
 struct DragonBossDefDesc : entity::ActorDefDesc {

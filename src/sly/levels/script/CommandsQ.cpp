@@ -1,5 +1,6 @@
 // openTIT - Game script commands, fifteenth block (SetHealth to the binocucom zoom power command).
 #include "sly/levels/script/ScriptCommand.h"
+#include "ape/core/ApeString.h"
 #include "sly/levels/script/ScriptCommands.h"
 
 #include "sly/levels/GameServices.h"
@@ -15,7 +16,7 @@ namespace {
 constexpr uint32_t kAttrEntity = AnimHash("Entity");
 constexpr uint32_t kAttrObject = AnimHash("object");
 constexpr uint32_t kAttrDelta = AnimHash("delta");
-constexpr uint32_t kAttrHealthValue = 0x95A6FD77u;   // NOTE: name unknown; absolute health, -1 = unused
+constexpr uint32_t kAttrHealthValue = ape::NameHash("absolute");  // NOTE: name unknown; absolute health, -1 = unused
 constexpr uint32_t kAttrFullHealth = 0x1A07CE8Bu;    // NOTE: name unknown; restores full health
 constexpr uint32_t kAttrClearStatus = 0x35D8B1D3u;   // NOTE: name unknown; clears status bits
 constexpr uint32_t kAttrWorldValue = 0x2C9060E7u;    // NOTE: name unknown

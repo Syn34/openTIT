@@ -7,6 +7,7 @@
 // element classes themselves are not.
 #pragma once
 
+#include "ape/core/ApeString.h"
 #include "ape/container/ApeTSortedMap.h"
 #include "ape/memory/ApeTArray.h"
 #include "sly/game/Tween.h"
@@ -550,8 +551,8 @@ struct HudManagerState {
     bool pendingScreen = false;                  // 0x0106C274
     uint32_t pendingScreenName = 0;              // 0x0106C278
     uint32_t powMeterName = 0;                   // 0x0106C27C
-    uint32_t activeType200Name = 0x6CAEC29Cu;              // 0x00F64D18 preferred type-0x200 element
-    uint32_t fallbackType200Name = 0xD7936035u;            // 0x00F64D10
+    uint32_t activeType200Name = ape::NameHash("MainPauseMenu");  // 0x00F64D18 preferred type-0x200 element
+    uint32_t fallbackType200Name = ape::NameHash("PauseMenu");  // 0x00F64D10
     HudObject* meterA = nullptr;                 // 0x00F64CB8
     HudObject* meterB = nullptr;                 // 0x00F64CBC
     HudObject* powMeter = nullptr;               // 0x00F64CC0

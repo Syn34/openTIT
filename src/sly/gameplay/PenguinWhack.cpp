@@ -3,6 +3,7 @@
 // Whacking a hazard blocks the buttons for a moment, a penguin that sinks
 // back unhit costs a life.
 #include "sly/gameplay/MinigameClasses.h"
+#include "ape/core/ApeString.h"
 
 #include "ape/level/ApeGuiFile.h"
 #include "ape/math/ApeMatrixOps.h"
@@ -33,8 +34,8 @@ namespace gameplay {
 namespace {
 
 // HUD elements.
-constexpr uint32_t kHud_WhackCounter = 0x251B46E4u;   // "whacked / needed" text
-constexpr uint32_t kHud_StartText    = 0xF6B16611u;
+constexpr uint32_t kHud_WhackCounter = ape::NameHash("WhackCounter");  // "whacked / needed" text
+constexpr uint32_t kHud_StartText    = ape::NameHash("CountDown");
 constexpr uint32_t kHud_ResultText   = 0x35B15B25u;
 // Global scripts.
 constexpr uint32_t kScript_GameStart = 0x9DF71241u;
@@ -44,19 +45,19 @@ constexpr uint32_t kCutscene_Lost = 0xA1B0F7E9u;
 constexpr uint32_t kCutscene_Won  = 0x48E4C38Du;
 // Stand-in clips: start, idle, lost, and a whack per hole (at a target /
 // at a hazard).
-constexpr uint32_t kClip_Start = 0x7A937683u;
+constexpr uint32_t kClip_Start = ape::NameHash("CavemanCooper_Whack_Start");
 constexpr uint32_t kClip_Idle  = 0xA918C173u;
-constexpr uint32_t kClip_Lost  = 0xA91758BDu;
-constexpr uint32_t kClip_Whack[4]       = {0x66DA775Bu, 0x42C053B0u, 0x7ADF054Du, 0x83F1A5E3u};
-constexpr uint32_t kClip_WhackHazard[4] = {0x74799DD2u, 0x154F4C1Du, 0xE106CE20u, 0xFA48404Au};
+constexpr uint32_t kClip_Lost  = ape::NameHash("CavemanCooper_Whack_Fail");
+constexpr uint32_t kClip_Whack[4]       = {ape::NameHash("CavemanCooper_Whack_Triangle_Hit"), ape::NameHash("CavemanCooper_Whack_Square_Hit"), 0x7ADF054Du, ape::NameHash("CavemanCooper_Whack_Circle_Hit")};
+constexpr uint32_t kClip_WhackHazard[4] = {ape::NameHash("CavemanCooper_Whack_Triangle_Stun"), ape::NameHash("CavemanCooper_Whack_Square_Stun"), ape::NameHash("CavemanCooper_Whack_X_Stun"), 0xFA48404Au};
 // Target clips (penguin / hazard): rise, up, sink; the whacked penguin.
-constexpr uint32_t kClip_Rise[2] = {0xC5A15815u, 0x682AA9E1u};
-constexpr uint32_t kClip_Up[2]   = {0x75FAF7BBu, 0x7A143360u};
-constexpr uint32_t kClip_Sink[2] = {0x046EC3BFu, 0x08200268u};
-constexpr uint32_t kClip_Whacked = 0x42350C50u;
+constexpr uint32_t kClip_Rise[2] = {ape::NameHash("Penguin_Whack_Up"), 0x682AA9E1u};
+constexpr uint32_t kClip_Up[2]   = {ape::NameHash("Whack_Idle"), 0x7A143360u};
+constexpr uint32_t kClip_Sink[2] = {ape::NameHash("Penguin_Whack_Down_Miss"), 0x08200268u};
+constexpr uint32_t kClip_Whacked = ape::NameHash("Penguin_Whack_Down_Hit");
 // The anim script transform variable and the "hit" state.
-constexpr uint32_t kVar_Transform = 0x87208BC1u;
-constexpr uint32_t kState_TargetHit = 0xA105407Bu;
+constexpr uint32_t kVar_Transform = ape::NameHash("Matrix");
+constexpr uint32_t kState_TargetHit = ape::NameHash("whackhit");
 // Buttons of the four holes.
 constexpr uint32_t kPad_Hole[4] = {0x10, 0x20, 0x80, 0x40};
 constexpr float kHazardCooldown = 0.3f;

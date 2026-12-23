@@ -8,6 +8,7 @@
 // fields. The record arrays are ApeTArray pointers on the console.
 #pragma once
 
+#include "ape/core/ApeString.h"
 #include "ape/math/ApeMath.h"
 #include "ape/xml/ApeXml.h"
 
@@ -244,10 +245,10 @@ struct LevelParams {
     std::vector<WindowSilhouette> silhouettes;   // +0x1548 "WindowSilhouette"
     std::vector<JobHeadline> jobHeadlines;       // +0x154C "headline"
     char headline[0x24] = {};             // +0x1550 "headlineString"
-    uint32_t hash1574 = 0xBFD63062u;      // +0x1574 attribute 0x040DA3AD
+    uint32_t hash1574 = ape::NameHash("StartLevel");  // +0x1574 attribute 0x040DA3AD
     uint32_t hash1578 = 0x8CEBEA48u;      // +0x1578 attribute 0xD50DD913
-    uint32_t hash157C = 0x49D44980u;      // +0x157C attribute 0x464FEE4B
-    uint32_t hash1580 = 0x96305389u;      // +0x1580 attribute 0xB8148D94
+    uint32_t hash157C = ape::NameHash("PreGoalsSetup");  // +0x157C attribute 0x464FEE4B
+    uint32_t hash1580 = ape::NameHash("EndLevel");  // +0x1580 attribute 0xB8148D94
     uint32_t hash1584 = 0;                // +0x1584 attribute 0x9BBEF6A2
     uint32_t destLevel = 0;               // +0x1588 "DestLevel"
     uint32_t hashes158C[5] = {};          // +0x158C 0xB31AFB4E, 0x989EE661, 0x5210AEEE, 0x64E2C8AC, 0x10B8A275

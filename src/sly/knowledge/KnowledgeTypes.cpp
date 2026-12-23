@@ -8,6 +8,7 @@
 // attributes are described by the spec tables below; the per-type functions
 // only pick their row.
 #include "sly/knowledge/Knowledge.h"
+#include "ape/core/ApeString.h"
 #include "sly/knowledge/KnowledgeTypes.h"
 
 #include "ape/level/ApeDTD.h"
@@ -89,7 +90,7 @@ const TypeSpec kResultSpecs[kResultTypeCount] = {
     { "RStopSndSFX", 0, { { "SndName", kDTD_Hash, 0, 0, 0, {} } } },
     { "RPlayDirScript", 0, {
         { "DirScriptName", kDTD_Hash, 0, 0, 0, {} },
-        { "Mode", kDTD_Hash, 1, 0x36B9B6DEu, 1, { "PlayInObj" } },
+        { "Mode", kDTD_Hash, 1, ape::NameHash("PlayInObj"), 1, { "PlayInObj" } },
         { "Attach", kDTD_Bool, 1, 0, 2, {} }, { "InheritSurface", kDTD_Bool, 1, 0, 3, {} } } },
     { "RTurnOnHighlight", 0, { { "TurnOn", kDTD_Bool, 1, 1, 0, {} } } },
     { "RResetTimer", 0, { { "TimerName", kDTD_String, 0, 0, 0, {} } } },
@@ -131,7 +132,7 @@ const TypeSpec kResultSpecs[kResultTypeCount] = {
     { "RSetGravity", 0, { { "Value", kDTD_Bool, 0, 0, 0, {} } } },
     { "RCameraShake", 0, {
         { "Radius", kDTD_Float, 1, 0, 0, {} }, { "Duration", kDTD_Float, 1, kOne, 1, {} },
-        { "Magnitude", kDTD_Float, 1, kOne, 2, {} }, { "FalloffMode", kDTD_Hash, 1, 0x85D98325u, 3, {} },
+        { "Magnitude", kDTD_Float, 1, kOne, 2, {} }, { "FalloffMode", kDTD_Hash, 1, ape::NameHash("Linear"), 3, {} },
         { "FalloffStartTime", kDTD_Float, 1, 0, 4, {} }, { "Pitch", kDTD_Float, 1, kOne, 5, {} },
         { "Yaw", kDTD_Float, 1, 0, 6, {} }, { "Roll", kDTD_Float, 1, kOne, 7, {} },
         { "PitchFrequency", kDTD_Float, 1, 0x40800000u, 8, {} },

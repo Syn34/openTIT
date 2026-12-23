@@ -26,7 +26,7 @@ using camera::CameraViewState;
 namespace {
 
 // Message ids handled by the camera.
-constexpr uint32_t kMsg_ReactivateMode = 0xCBF1C4F3;   // the top mode starts over
+constexpr uint32_t kMsg_ReactivateMode = ape::NameHash("Activate");  // the top mode starts over
 constexpr uint32_t kMsg_ResetBlend = 0x5A5F3B9B;       // restart the blend for a moment
 
 // Animation events that hold / release the animated view.
@@ -75,7 +75,7 @@ ape::Matrix34 RigidInverse(const ape::Matrix34& m)
 }
 
 // Tag the entities put on their world objects ("pEntity").
-constexpr uint32_t kObjectTag_Entity = 0x02235C33u;
+constexpr uint32_t kObjectTag_Entity = ape::NameHash("pEntity");
 
 // A camera object over a fresh, unregistered camera definition of the same
 // name, tagged with its camera entity. The object holds the definition.

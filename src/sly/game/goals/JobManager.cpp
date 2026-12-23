@@ -330,7 +330,7 @@ int JobManager::CountJobBits() const
 // @func 0x002E619C JobManager::CheckEpisodeTrophies
 void JobManager::CheckEpisodeTrophies() const
 {
-    constexpr uint32_t kTrophy_FirstEpisode = 0xC2900B80u;   // NOTE: award names unknown
+    constexpr uint32_t kTrophy_FirstEpisode = ape::NameHash("ArcadeFirst");  // NOTE: award names unknown
     constexpr uint32_t kTrophy_SixEpisodes = 0x368BAA71u;
     if (jobCount == 0)
         return;
@@ -989,8 +989,8 @@ int CountBits32(uint32_t bits)
 // notice in the "Tip" element for six seconds.
 void ShowBottleNotice(const char* text)
 {
-    constexpr uint32_t kHud_Timer = 0x04C20F25u;   // "Timer"
-    constexpr uint32_t kHud_Tip = 0x0001447Bu;     // "Tip"
+    constexpr uint32_t kHud_Timer = ape::NameHash("Timer");
+    constexpr uint32_t kHud_Tip = ape::NameHash("Tip");
     static const uint8_t kNoTint[4] = {0, 0, 0, 0};   // 0x01164CA4
     if (hud::HudObject* timer = hud::Find(kHud_Timer)) {
         if (timer->object && hud::ObjectVisible(timer->object))
@@ -1049,8 +1049,8 @@ bool JobManager::StartJobFromHubByName(uint32_t jobName, uint32_t goalName, bool
 bool JobManager::StartJobFromHub(Episode* job, uint32_t goalName, bool toHub, bool toHideout, bool forceReload,
                                  bool levelRequestFlag, bool skipBookkeeping, bool track)
 {
-    constexpr uint32_t kLevel_Dummy = 0x03E60C88u;     // "Dummy"
-    constexpr uint32_t kScript_InitJob = 0x9EECE88Du;  // "INITJOB"
+    constexpr uint32_t kLevel_Dummy = ape::NameHash("Dummy");
+    constexpr uint32_t kScript_InitJob = ape::NameHash("INITJOB");
     constexpr float kFirstUpdateStep = 0.0167f;
     const uint8_t profile = PlayerBlockProfile(0);
     PlayerProgress& record = ProfileProgress(profile);
@@ -1087,7 +1087,7 @@ bool JobManager::StartJobFromHub(Episode* job, uint32_t goalName, bool toHub, bo
 // @func 0x002E5414 JobManager::CompleteRunningJob
 uint32_t JobManager::CompleteRunningJob()
 {
-    constexpr uint32_t kState_JobEnded = 0xB15553D6u;   // NOTE: state name unknown
+    constexpr uint32_t kState_JobEnded = ape::NameHash("JobComplete");  // NOTE: state name unknown
     PlayerProgress& progress = CurrentProgress();
     const bool replay = progress.field_149 == 1 || progress.inJob == 1;
     uint32_t nextLevel = currentJob ? currentJob->field_2D8 : 0;
@@ -1130,7 +1130,7 @@ uint32_t JobManager::CompleteRunningJob()
 // @func 0x002E0C38 JobManager::UpdatePendingStart
 void JobManager::UpdatePendingStart()
 {
-    constexpr uint32_t kHud_Loading = 0x24D73841u;   // NOTE: element name unknown
+    constexpr uint32_t kHud_Loading = ape::NameHash("TipLoading");  // NOTE: element name unknown
     constexpr uint64_t kClass_JobStarter = 0x20000;
     auto goalToPlay = [this]() -> Goal* {
         if (trackedGoal)
@@ -1311,8 +1311,8 @@ void JobManager::OnGoalFailed(Goal* goal, uint8_t player)
 // @func 0x002E4750 JobManager::CheckJobEnd
 void JobManager::CheckJobEnd()
 {
-    constexpr uint32_t kVar_Player = 0x8CD18EE1u;      // NOTE: variable name unknown
-    constexpr uint32_t kVar_OutroValue = 0xB2E59A9Fu;  // NOTE: variable name unknown
+    constexpr uint32_t kVar_Player = ape::NameHash("Player");  // NOTE: variable name unknown
+    constexpr uint32_t kVar_OutroValue = ape::NameHash("SpawnPT");  // NOTE: variable name unknown
     constexpr uint32_t kTypeBit_Character = 3;
 
     GamePlayer& player = g_game->Player(0);
@@ -1360,7 +1360,7 @@ void JobManager::CheckJobEnd()
 // @func 0x002E4AAC JobManager::UpdateGoalHud
 void JobManager::UpdateGoalHud()
 {
-    constexpr uint32_t kGoalTicker = 0x937B5F0Au;          // console global 0x00F64CCC. NOTE: name unknown
+    constexpr uint32_t kGoalTicker = ape::NameHash("Ticker");  // console global 0x00F64CCC. NOTE: name unknown
     constexpr uint32_t kSave_Announce = 0x08000000u;       // goal save word bit 27
     static const uint8_t kNoTint[4] = {0, 0, 0, 0};   // console colour 0x01164CA4
 

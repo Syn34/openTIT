@@ -1,5 +1,6 @@
 // openTIT - <SystemCracker> component (0x002562C8, 0x002B17EC-0x002B1CE0).
 #include "sly/components/SystemCracker.h"
+#include "ape/core/ApeString.h"
 
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/anim/ApeAnimScriptVars.h"
@@ -9,8 +10,8 @@ namespace sly {
 namespace components {
 
 namespace {
-constexpr uint32_t kGroup_SystemCracker = 0x0C8B8AB8u;   // "SystemCracker"
-constexpr uint32_t kVar_Transform = 0x001E8ECCu;         // NOTE: variable name unknown (matrix)
+constexpr uint32_t kGroup_SystemCracker = ape::NameHash("SystemCracker");
+constexpr uint32_t kVar_Transform = ape::NameHash("Ac9C");  // NOTE: variable name unknown (matrix)
 constexpr uint32_t kRenderLayer_OnTop = 9;               // NOTE: layer meaning assumed
 
 bool HasState(ape::ApeAnimScriptInstance* instance, uint32_t state)

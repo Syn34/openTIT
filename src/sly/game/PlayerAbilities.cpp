@@ -1,5 +1,6 @@
 // openTIT - Purchasable player abilities (upgrades).
 #include "sly/game/PlayerAbilities.h"
+#include "ape/core/ApeString.h"
 
 #include "sly/game/goals/JobManager.h"
 
@@ -24,11 +25,11 @@ uint32_t AbilityShift(uint32_t ability)
 } // namespace
 
 const AbilityInfo g_abilities[kAbilityCount] = {
-    { "LessWaterDamage", 0x110313EDu, 0, 0 },
-    { "CoinIncrease", 0x0030F3D3u, 0, 0 },
-    { "BinocucomBottleVisible", 0x6A8602C5u, 0, 0 },
-    { "IncreaseAutoCollectDist", 0x4F187A1Fu, 0, 0 },
-    { "IncreaseDefense", 0x15627D9Eu, 0, 0 },
+    { "LessWaterDamage", ape::NameHash("LessWaterDamage"), 0, 0 },
+    { "CoinIncrease", ape::NameHash("CoinIncrease"), 0, 0 },
+    { "BinocucomBottleVisible", ape::NameHash("BinocucomBottleVisible"), 0, 0 },
+    { "IncreaseAutoCollectDist", ape::NameHash("IncreaseAutoCollectDist"), 0, 0 },
+    { "IncreaseDefense", ape::NameHash("IncreaseDefense"), 0, 0 },
 };
 
 // @func 0x00465E10 FindAbility

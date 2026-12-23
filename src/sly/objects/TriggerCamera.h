@@ -3,6 +3,7 @@
 // offset) while a player in an allowed physics state is inside.
 #pragma once
 
+#include "ape/core/ApeString.h"
 #include "sly/objects/Trigger.h"
 
 #include <cstdint>
@@ -11,20 +12,20 @@ namespace sly {
 namespace entity { class GameCamera; }
 namespace objects {
 
-constexpr uint32_t kAttr_EaseIn       = 0x79792193;   // "EaseIn"
-constexpr uint32_t kAttr_EaseOut      = 0xB5AB2880;   // "EaseOut"
-constexpr uint32_t kAttr_Behavior     = 0x88B4A252;   // "Behavior"
-constexpr uint32_t kAttr_SplinePos    = 0xBDE51CC3;   // "SplinePos"
-constexpr uint32_t kAttr_SplineTgt    = 0xBDE52AD0;   // "SplineTgt"
-constexpr uint32_t kAttr_SplineParent = 0x484957BB;   // "SplineParent"
-constexpr uint32_t kAttr_OffsetPos    = 0x313AB0C1;   // "OffsetPos"
-constexpr uint32_t kAttr_OffsetRot    = 0x313AB844;   // "OffsetRot" (degrees)
-constexpr uint32_t kAttr_Fov          = 0x000110AD;   // "FOV"
-constexpr uint32_t kAttr_InvertDir    = 0x2DE05CD7;   // "InvertDir"
-constexpr uint32_t kAttr_Name         = 0x0024728B;   // "Name"
+constexpr uint32_t kAttr_EaseIn       = ape::NameHash("EaseIn");
+constexpr uint32_t kAttr_EaseOut      = ape::NameHash("EaseOut");
+constexpr uint32_t kAttr_Behavior     = ape::NameHash("Behavior");
+constexpr uint32_t kAttr_SplinePos    = ape::NameHash("SplinePos");
+constexpr uint32_t kAttr_SplineTgt    = ape::NameHash("SplineTgt");
+constexpr uint32_t kAttr_SplineParent = ape::NameHash("SplineParent");
+constexpr uint32_t kAttr_OffsetPos    = ape::NameHash("OffsetPos");
+constexpr uint32_t kAttr_OffsetRot    = ape::NameHash("OffsetRot");  // "OffsetRot" (degrees)
+constexpr uint32_t kAttr_Fov          = ape::NameHash("FOV");
+constexpr uint32_t kAttr_InvertDir    = ape::NameHash("InvertDir");
+constexpr uint32_t kAttr_Name         = ape::NameHash("Name");
 
-constexpr uint32_t kCameraBehavior_Spline = 0x922D3BD1;   // "Spline"
-constexpr uint32_t kCameraBehavior_Track  = 0x04C5F92B;   // "Track"
+constexpr uint32_t kCameraBehavior_Spline = ape::NameHash("Spline");
+constexpr uint32_t kCameraBehavior_Track  = ape::NameHash("Track");
 
 // Physics states a camera volume reacts to (bit mask).
 enum CameraStateBits : uint16_t {

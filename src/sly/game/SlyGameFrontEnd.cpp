@@ -55,20 +55,20 @@ constexpr uint32_t kPad_Circle = 0x40;
 constexpr uint32_t kPad_Cross = 0x80;
 constexpr uint32_t kPad_AnyFace = 0x40F0;
 // Main menu page (the hideout menu's start page). NOTE: page names unknown.
-constexpr uint32_t kPage_Main = 0x0023FDB9u;
+constexpr uint32_t kPage_Main = ape::NameHash("main");
 // The front end's prompt element (type 0x20000, 0x00F64D4C).
-constexpr uint32_t kPromptElement = 0xA6910223u;
+constexpr uint32_t kPromptElement = ape::NameHash("HudPrompt_Menu");
 // Scripts of the prompt element's answers.
-constexpr uint32_t kPromptState_Yes = 0x72BAA908u;
-constexpr uint32_t kPromptState_No = 0x760D227Au;
+constexpr uint32_t kPromptState_Yes = ape::NameHash("accept");
+constexpr uint32_t kPromptState_No = ape::NameHash("Cancel");
 // The title's language variable.
-constexpr uint32_t kVar_Language = 0xCE788358u;
+constexpr uint32_t kVar_Language = ape::NameHash("Language");
 // The front end's director script and the characters it shows (their
 // object distance is raised).
-constexpr uint32_t kFrontEndScript = 0xBFD63062u;
-constexpr uint32_t kFrontEndCharacters[] = {0x00014120u, 0x88397820u, 0x1D8C2817u, 0x783F34BAu};
+constexpr uint32_t kFrontEndScript = ape::NameHash("StartLevel");
+constexpr uint32_t kFrontEndCharacters[] = {0x00014120u, ape::NameHash("Murray"), ape::NameHash("Bentley"), ape::NameHash("TimeMachine")};
 // Job started from the front end prompt. NOTE: name unknown.
-constexpr uint32_t kPromptJob = 0x3D264A9Bu;
+constexpr uint32_t kPromptJob = ape::NameHash("Paris_Prologue");
 // The engine colour table (0x01164CA4 transparent, 0x01164CA8 black).
 constexpr ape::xml::Color8 kClear{0, 0, 0, 0};
 constexpr ape::xml::Color8 kBlack{0, 0, 0, 0xFF};
@@ -84,13 +84,13 @@ constexpr FrontEndPage kPages[0x1B] = {
     {0, "FrontEnd.Menus.Main"},
     {kPage_Main, "FrontEnd.3DElements.MainPauseMenu"}, {0, "FrontEnd.3DElements.MainPauseMenu"},
     {0, "FrontEnd.3DElements.MainPauseMenu"}, {0, "FrontEnd.3DElements.MainPauseMenu"},
-    {0x03D3E615u, "Common.3DElements.Cloud"}, {0xE052127Eu, "Common.3DElements.Options"},
-    {0x95970201u, "Common.3DElements.Cloud"}, {0x83C0B888u, "Common.3DElements.Cloud"},
-    {0x1687C913u, "Common.3DElements.Options_Game"}, {0xD4484357u, "Common.3DElements.Options_Controls"},
-    {0xBA25C2B5u, "Common.3DElements.Options_Audio"}, {0xEFE49890u, "Common.3DElements.Options_MoveList"},
-    {0x16884C62u, "Common.3DElements.Options_Help"}, {0, ""},
-    {0x4D0DB575u, "Common.3DElements.Unlockables"}, {0x7ABDE263u, "Common.3DElements.Extras"},
-    {0xA6865016u, "Common.3DElements.Cinematics"}, {0x3BB7AF0Cu, "Common.3DElements.ChalkTalks"}, {0, ""},
+    {ape::NameHash("Cloud"), "Common.3DElements.Cloud"}, {ape::NameHash("Options"), "Common.3DElements.Options"},
+    {ape::NameHash("Upload"), "Common.3DElements.Cloud"}, {ape::NameHash("Download"), "Common.3DElements.Cloud"},
+    {ape::NameHash("Options_Game"), "Common.3DElements.Options_Game"}, {ape::NameHash("Options_Controls"), "Common.3DElements.Options_Controls"},
+    {ape::NameHash("Options_Audio"), "Common.3DElements.Options_Audio"}, {ape::NameHash("Options_MoveList"), "Common.3DElements.Options_MoveList"},
+    {ape::NameHash("Options_Help"), "Common.3DElements.Options_Help"}, {0, ""},
+    {ape::NameHash("Unlockables"), "Common.3DElements.Unlockables"}, {ape::NameHash("extras"), "Common.3DElements.Extras"},
+    {ape::NameHash("Cinematics"), "Common.3DElements.Cinematics"}, {ape::NameHash("ChalkTalks"), "Common.3DElements.ChalkTalks"}, {0, ""},
 };
 
 // The Sony logo: one screen with its wait, fade-in, hold and earliest skip
@@ -785,7 +785,7 @@ void FinishEpisodeMovies(SlyGame& game)
         g_game->ChangeState(0, 0);
         g_game->ChangeState(1, 7);
         game.transition = 2;
-        game.pendingLevel = 0xE4927E12u;   // "FrontEnd"
+        game.pendingLevel = ape::NameHash("FrontEnd");
         SetAppLoading(true);
         g_loadingScreenRequest = true;
     } else if (game.GetState(0) == 3) {

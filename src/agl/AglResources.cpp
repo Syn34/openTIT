@@ -1,5 +1,6 @@
 // openTIT - Pooled, reference counted Agl resource objects (meshes, materials, targets).
 #include "agl/AglResources.h"
+#include "ape/core/ApeString.h"
 
 #include "agl/AglEdgeGeometry.h"
 #include "agl/AglOutline.h"
@@ -338,7 +339,7 @@ AglTopology* GetDefaultMesh()
     if (!mesh) {
         mesh = AglTopology::Create();
         AglMaterial* material = AglMaterial::Create();
-        material->shaderClass = FindShaderClass(0x03DE9E33u);
+        material->shaderClass = FindShaderClass(ape::NameHash("Debug"));
         AglSubMesh* sphere = CreateIndexedSphereMesh(material, 4, 4);
         mesh->AddMesh(sphere, static_cast<AglMaterial*>(sphere->owner));
     }

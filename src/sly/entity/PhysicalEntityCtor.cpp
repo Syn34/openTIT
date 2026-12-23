@@ -1,6 +1,7 @@
 // openTIT - Physical entity construction and the plain physical spawn
 // (0x000E9DD8, 0x000EAC88; see PhysicalEntity.h).
 #include "sly/entity/PhysicalEntity.h"
+#include "ape/core/ApeString.h"
 
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/anim/ApeAnimScriptVars.h"
@@ -15,12 +16,12 @@ namespace entity {
 namespace {
 constexpr uint32_t kListenerGroup_Physical = 0xABB250AEu;
 // Script variable that receives the owner's world object. NOTE: name unknown.
-constexpr uint32_t kVar_Owner = 0x0481FA93u;
+constexpr uint32_t kVar_Owner = ape::NameHash("owner");
 // Body properties every physical entity's bodies carry. NOTE: names unknown;
 // the second holds the entity.
-constexpr uint32_t kProp_A734004D = 0xA734004Du;
-constexpr uint32_t kProp_A734004D_Value = 0x7A30D7E3u;
-constexpr uint32_t kProp_Owner = 0x91C7CF5Bu;
+constexpr uint32_t kProp_A734004D = ape::NameHash("OwnerType");
+constexpr uint32_t kProp_A734004D_Value = ape::NameHash("Entity");
+constexpr uint32_t kProp_Owner = ape::NameHash("OwnerPtr");
 constexpr uint16_t kStateFlag_8000 = 0x8000;
 constexpr uint32_t kComp_OffscreenMarker = 0x1E;
 } // namespace

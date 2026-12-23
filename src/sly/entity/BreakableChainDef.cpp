@@ -1,6 +1,7 @@
 // openTIT - Breakable chain definitions: description parser, constructor and
 // factory (0x001A44E0-0x001A5AD8; see ActorDefs.h).
 #include "sly/entity/ActorDefs.h"
+#include "ape/core/ApeString.h"
 #include "sly/entity/MiscEntities.h"
 #include "sly/objects/EntityPlacements.h"
 #include "ape/world/ApeBase.h"
@@ -14,7 +15,7 @@ namespace entity {
 
 namespace {
 constexpr uint32_t kTypeBit_BreakableChain = 0x400;
-constexpr uint32_t kElem_Piece = 0x048992CEu;
+constexpr uint32_t kElem_Piece = ape::NameHash("Piece");
 constexpr float kDegToRad = 0.017453292f;
 } // namespace
 
@@ -36,7 +37,7 @@ void BreakableChainDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEleme
         defaults.field_64 = chain->field_A4;
         defaults.field_90 = chain->field_D0;
     }
-    elem->GetHash(0x0593DA57u, &field_60, defaults.field_60);
+    elem->GetHash(ape::NameHash("pieceDef"), &field_60, defaults.field_60);
     elem->GetHash(0x93257D06u, &field_64, defaults.field_64);
     const float zero[3] = {0.0f, 0.0f, 0.0f};
     float vec[3];
@@ -59,7 +60,7 @@ void BreakableChainDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEleme
         if (elem->GetNameHash() != kElem_Piece)
             continue;
         int32_t index = 0;
-        if (child->GetInt(0x042930B2u, &index, 0) != 0)
+        if (child->GetInt(ape::NameHash("index"), &index, 0) != 0)
             continue;
         if (index < 1 || index > int32_t(records.Count()))
             continue;   // "BreakableChain Piece index is out of range from [1-%i]!" (stripped)

@@ -12,42 +12,42 @@ using ape::xml::XmlElement;
 
 namespace {
 
-constexpr uint32_t kAttr_Type = 0x0027873Au;             // "type"
-constexpr uint32_t kAttr_Setting = 0x3A034393u;          // "AISettingName"
+constexpr uint32_t kAttr_Type = ape::NameHash("type");
+constexpr uint32_t kAttr_Setting = ape::NameHash("AISettingName");
 constexpr uint32_t kAttr_1B4 = 0x70C47F9Bu;              // NOTE: name unknown
 constexpr uint32_t kAttr_1B8 = 0x99A74FD6u;              // NOTE: name unknown
 constexpr uint32_t kAttr_1BC = 0xD8C27F87u;              // NOTE: name unknown
 constexpr uint32_t kAttr_1C0 = 0x0D8C13F3u;              // NOTE: name unknown
-constexpr uint32_t kAttr_SpawnerName = 0x288C27D3u;      // "SpawnerName"
-constexpr uint32_t kAttr_StartPt = 0xB9B6CDC6u;          // "StartPt"
-constexpr uint32_t kAttr_TgtPt = 0x04C14205u;            // "TgtPt"
-constexpr uint32_t kAttr_Part = 0x00255BF3u;             // "Part"
+constexpr uint32_t kAttr_SpawnerName = ape::NameHash("SpawnerName");
+constexpr uint32_t kAttr_StartPt = ape::NameHash("StartPt");
+constexpr uint32_t kAttr_TgtPt = ape::NameHash("TgtPt");
+constexpr uint32_t kAttr_Part = ape::NameHash("Part");
 constexpr uint32_t kAttr_Pattern68 = 0x79FF28B6u;        // NOTE: name unknown
 constexpr uint32_t kAttr_Pattern6C = 0x9C9AE9A8u;        // NOTE: name unknown
 constexpr uint32_t kAttr_Pattern70 = 0xDD63AD17u;        // NOTE: name unknown
 constexpr uint32_t kAttr_StalactiteCount = 0xE84187EDu;  // NOTE: name unknown
-constexpr uint32_t kAttr_Time = 0x00274ACDu;             // "Time"
+constexpr uint32_t kAttr_Time = ape::NameHash("Time");
 constexpr uint32_t kAttr_ButtonHash08 = 0xCC846986u;     // NOTE: name unknown
 constexpr uint32_t kAttr_ButtonHash0C = 0x38C9D0C3u;     // NOTE: name unknown
-constexpr uint32_t kAttr_NeverFreeze = 0x71FE8003u;      // "NeverFreeze"
-constexpr uint32_t kAttr_AnimStart = 0xE9C0B4D1u;        // "AnimStart"
-constexpr uint32_t kAttr_AnimActivate = 0x5F41DE04u;     // "AnimActivate"
-constexpr uint32_t kAttr_AnimEnd = 0xF7B7CD0Au;          // "AnimEnd"
-constexpr uint32_t kAttr_StunnedTimeMax = 0x42ADFD84u;   // "StunnedTimeMax"
+constexpr uint32_t kAttr_NeverFreeze = ape::NameHash("NeverFreeze");
+constexpr uint32_t kAttr_AnimStart = ape::NameHash("AnimStart");
+constexpr uint32_t kAttr_AnimActivate = ape::NameHash("AnimActivate");
+constexpr uint32_t kAttr_AnimEnd = ape::NameHash("AnimEnd");
+constexpr uint32_t kAttr_StunnedTimeMax = ape::NameHash("StunnedTimeMax");
 constexpr uint32_t kAttr_Stun08 = 0x1D129FB8u;           // NOTE: name unknown
 constexpr uint32_t kAttr_Stun0C = 0x9392D188u;           // NOTE: name unknown
 
-constexpr uint32_t kElem_Stalactite = 0x618C8814u;       // "Stalactite"
+constexpr uint32_t kElem_Stalactite = ape::NameHash("Stalactite");
 constexpr uint32_t kElem_PointPair = 0x3593A64Au;        // NOTE: name unknown
-constexpr uint32_t kElem_IceBarrierPiece = 0xFEF85B82u;  // "IceBarrierPiece"
-constexpr uint32_t kElem_ActionSequence = 0xCFB643F7u;   // "ActionSequence"
-constexpr uint32_t kElem_QTERound = 0xB431C02Cu;         // "QTERound"
-constexpr uint32_t kElem_IceBarrier = 0x8D7B96CCu;       // "IceBarrier"
+constexpr uint32_t kElem_IceBarrierPiece = ape::NameHash("IceBarrierPiece");
+constexpr uint32_t kElem_ActionSequence = ape::NameHash("ActionSequence");
+constexpr uint32_t kElem_QTERound = ape::NameHash("QTERound");
+constexpr uint32_t kElem_IceBarrier = ape::NameHash("IceBarrier");
 constexpr uint32_t kElem_IceBarrierActions2 = 0x0A774695u; // NOTE: name unknown
-constexpr uint32_t kElem_IcePiece = 0xF1BF4343u;         // "IcePiece"
-constexpr uint32_t kElem_Sequence = 0x7F1667C1u;         // "Sequence"
-constexpr uint32_t kElem_Button = 0x75751B32u;           // "Button"
-constexpr uint32_t kElem_Spray = 0x04B7388Du;            // "Spray"
+constexpr uint32_t kElem_IcePiece = ape::NameHash("IcePiece");
+constexpr uint32_t kElem_Sequence = ape::NameHash("Sequence");
+constexpr uint32_t kElem_Button = ape::NameHash("Button");
+constexpr uint32_t kElem_Spray = ape::NameHash("Spray");
 
 constexpr uint32_t kMaxStalactites = 64;
 constexpr uint32_t kMaxPointPairs = 8;
@@ -55,30 +55,30 @@ constexpr uint32_t kMaxPieces = 64;
 constexpr uint32_t kMaxSprays = 3;
 
 // "Pattern1".."Pattern3" (0x00F557E0).
-constexpr uint32_t kPatternElems[3] = { 0x78EA76C1u, 0x78EA76C2u, 0x78EA76C3u };
+constexpr uint32_t kPatternElems[3] = { ape::NameHash("Pattern1"), 0x78EA76C2u, ape::NameHash("Pattern3") };
 
 // Action element names by GrizzActionType (0x00F557FC).
 constexpr uint32_t kActionElems[kGrizzActionTypeCount] = {
-    0xB190E242u,   // "SuperIceSlice"
+    ape::NameHash("SuperIceSlice"),
     0x233D1C2Fu,
     0x5854BB34u,
-    0x9ED528B0u,   // "WhaleSplash"
+    ape::NameHash("WhaleSplash"),
     0xCEE90897u,
-    0x002237D4u,   // "Idle"
-    0x04BE8B4Eu,   // "Taunt"
-    0xA70409FEu,   // "ButtStomp"
-    0xA51D88A0u,   // "IceBarrierIdle"
+    ape::NameHash("Idle"),
+    ape::NameHash("Taunt"),
+    ape::NameHash("ButtStomp"),
+    ape::NameHash("IceBarrierIdle"),
     0xE8C8744Bu,
     0x42F06AE3u,
-    0xFF2D5402u,   // "IceBarrierTaunt"
+    ape::NameHash("IceBarrierTaunt"),
     0xA31C3B3Fu,
 };
 
 // <Button type=...> values.
-constexpr uint32_t kButton_Square = 0x923F4D1Du;
-constexpr uint32_t kButton_Triangle = 0x87EBFA08u;
-constexpr uint32_t kButton_Circle = 0x767FB0D0u;
-constexpr uint32_t kButton_Cross = 0x03D6A020u;
+constexpr uint32_t kButton_Square = ape::NameHash("square");
+constexpr uint32_t kButton_Triangle = ape::NameHash("Triangle");
+constexpr uint32_t kButton_Circle = ape::NameHash("circle");
+constexpr uint32_t kButton_Cross = ape::NameHash("Cross");
 
 // Capacities the console gives the arrays.
 constexpr uint32_t kHashListCapacity = 64;

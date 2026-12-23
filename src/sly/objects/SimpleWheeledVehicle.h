@@ -11,6 +11,7 @@
 // vtable 0x00B1BC30). The definition element is "SimpleWheeledVehicle".
 #pragma once
 
+#include "ape/core/ApeString.h"
 #include "sly/gameplay/StateMachine.h"
 #include "sly/objects/Vehicle.h"
 
@@ -39,7 +40,7 @@ struct SimpleWheeledVehicleSettings {
     float field_330 = 0.2f;             // 0x330 attribute 0x08DE1355
     float field_334 = 0.1f;             // 0x334 attribute 0xFA3B9D65
     float wheelValues[4] = {0.1f, 0.1f, 0.1f, 0.1f};   // 0x338 attributes 0x3FE174A3, 0xBCA380E0, 0xF8352638, 0x0EC601EB
-    uint32_t wheelNames[4] = {0xCA2D9292u, 0xCA2D9298u, 0x5410B5F5u, 0x5410B5FBu};   // 0x348 attributes 0x507A8FF1, 0xBF2DCF52, 0x1184692A, 0x1F5F1D39
+    uint32_t wheelNames[4] = {ape::NameHash("Wheel_Front_L"), ape::NameHash("Wheel_Front_R"), ape::NameHash("Wheel_Rear_L"), ape::NameHash("Wheel_Rear_R")};  // 0x348 attributes 0x507A8FF1, 0xBF2DCF52, 0x1184692A, 0x1F5F1D39
     uint32_t wheelNames2[4] = {0x5E850934u, 0x5E85093Au, 0xED7EE313u, 0xED7EE319u};   // 0x358 attributes 0x4ACDEE8F, 0x0F464474, 0x2A1BBECC, 0x19B27BD7
     uint32_t turboScript = 0;           // 0x368 "TurboScript"
     uint32_t hornScript = 0;            // 0x36C "HornScript"

@@ -37,10 +37,10 @@ constexpr uint32_t kAttrVisible16 = 0xCD9F562Bu;    // NOTE: name unknown
 constexpr uint32_t kAttrProcessComponents = AnimHash("ProcessComponents");
 constexpr uint32_t kAttrVisible18 = 0x80116C17u;    // NOTE: name unknown
 constexpr uint32_t kAttrEmitterParam = 0x39908DCAu; // NOTE: name unknown (int)
-constexpr uint32_t kAttrSeqWait = 0x8488565Bu;      // NOTE: name unknown
+constexpr uint32_t kAttrSeqWait = ape::NameHash("waitUntilFinished");
 constexpr uint32_t kAttrMusic = AnimHash("Music");
 constexpr uint32_t kAttrBank = AnimHash("Bank");
-constexpr uint32_t kAttrMusic18 = 0x83F172B0u;      // NOTE: name unknown, default true
+constexpr uint32_t kAttrMusic18 = ape::NameHash("KeyOff");  // NOTE: name unknown, default true
 constexpr uint32_t kAttrMusic19 = 0x0138B87Fu;      // NOTE: name unknown
 constexpr uint32_t kAttrAllowed = AnimHash("allowed");
 constexpr uint32_t kAttrObject = AnimHash("object");
@@ -48,9 +48,9 @@ constexpr uint32_t kAttrPart = AnimHash("part");
 constexpr uint32_t kAttrEnable = AnimHash("enable");
 constexpr uint32_t kAttrPosition = 0xCD8B05D5u;     // NOTE: name unknown (position vector)
 constexpr uint32_t kAttrOffsetRot = AnimHash("OffsetRot");
-constexpr uint32_t kAttrPtName = 0x8D47DA8Fu;       // NOTE: name unknown (point instance name)
-constexpr uint32_t kAttrPtVarName = 0xA4304B8Eu;    // NOTE: name unknown
-constexpr uint32_t kAttrPos3C = 0x4BA42764u;        // NOTE: names unknown for the next attributes
+constexpr uint32_t kAttrPtName = ape::NameHash("PtName");  // NOTE: name unknown (point instance name)
+constexpr uint32_t kAttrPtVarName = ape::NameHash("PtVarName");
+constexpr uint32_t kAttrPos3C = ape::NameHash("TgtEntity");  // NOTE: names unknown for the next attributes
 constexpr uint32_t kAttrPos40 = 0x04DF3157u;
 constexpr uint32_t kAttrPos44 = 0x2FA79D7Fu;
 constexpr uint32_t kAttrPos45 = 0xA18DAB9Fu;
@@ -689,7 +689,7 @@ void RegisterScriptCommandsAC()
     prototypes.Add(AnimHash("SetEntityUpdate"), new SetEntityUpdateCommand());
     prototypes.Add(AnimHash("SetEntityVisible"), new SetEntityVisibleCommand());
     prototypes.Add(0x7BF7E38Cu, new SeqEmitterParamCommand());
-    prototypes.Add(0x2CB7712Fu, new SeqLetterboxCommand());
+    prototypes.Add(ape::NameHash("SetLetterboxVisible"), new SeqLetterboxCommand());
     prototypes.Add(AnimHash("SeqSetMusic"), new SeqSetMusicCommand());
     prototypes.Add(0xF6F2D4D6u, new SeqPauseAiCommand());
     prototypes.Add(0x9EAE7138u, new SeqEnablePartCommand());

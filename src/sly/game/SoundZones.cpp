@@ -104,13 +104,13 @@ void RegisterMixState(uint32_t nameHash, MixState* state)
 }
 
 namespace {
-constexpr uint32_t kXlsWorkbook = 0x30C0017Au;     // "Workbook"
-constexpr uint32_t kXlsWorksheet = 0xE82C68CEu;    // "Worksheet"
+constexpr uint32_t kXlsWorkbook = ape::NameHash("Workbook");
+constexpr uint32_t kXlsWorksheet = ape::NameHash("Worksheet");
 constexpr uint32_t kXlsWorksheetNs = 0x058E9C34u;  // "ss:Worksheet"
-constexpr uint32_t kXlsTable = 0x04BE43AEu;        // "Table"
-constexpr uint32_t kXlsRow = 0x00013DBAu;          // "Row"
-constexpr uint32_t kXlsCell = 0x001F8162u;         // "Cell"
-constexpr uint32_t kXlsData = 0x001FE7AAu;         // "Data"
+constexpr uint32_t kXlsTable = ape::NameHash("Table");
+constexpr uint32_t kXlsRow = ape::NameHash("Row");
+constexpr uint32_t kXlsCell = ape::NameHash("Cell");
+constexpr uint32_t kXlsData = ape::NameHash("Data");
 constexpr int kZoneColumns = 12;
 
 // Spreadsheet columns of a zone row.

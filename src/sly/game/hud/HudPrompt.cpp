@@ -1,5 +1,6 @@
 // openTIT - "Press to continue" HUD element (vtable 0x00B1F800).
 #include "sly/game/hud/HudPrompt.h"
+#include "ape/core/ApeString.h"
 
 #include "sly/anim/AnimController.h"
 #include "sly/game/hud/HudHooks.h"
@@ -13,7 +14,7 @@
 namespace sly {
 namespace hud {
 
-uint32_t g_promptScreenName = 0x63C9F89Bu;
+uint32_t g_promptScreenName = ape::NameHash("DeathWipe");
 
 namespace {
 
@@ -133,7 +134,7 @@ void HudPrompt::SetEnabled(bool, bool) {}
 // @func 0x0036FAD0 HudPrompt::Show
 void HudPrompt::Show(const char* text_)
 {
-    constexpr uint32_t kScript_Intro = 0x04296E4Cu;   // "Intro"
+    constexpr uint32_t kScript_Intro = ape::NameHash("Intro");
     if ((animState >> 1) == 1)
         return;
     step = 0;

@@ -219,8 +219,8 @@ namespace {
 constexpr uint64_t kClass_EffectGeometry = 0x200000000ull;
 // Script states of the owner's script when slow time starts and ends.
 // NOTE: names unknown.
-constexpr uint32_t kScriptState_SlowTimeOn = 0xD45B72ADu;
-constexpr uint32_t kScriptState_SlowTimeOff = 0xB712E241u;
+constexpr uint32_t kScriptState_SlowTimeOn = ape::NameHash("SlowTimeOn");
+constexpr uint32_t kScriptState_SlowTimeOff = ape::NameHash("SlowTimeOff");
 // The power scripts go to "End" when the power ends.
 constexpr uint32_t kScriptState_End = 0x00010CBBu;
 constexpr float kMotionTrailStep = 0.016f;

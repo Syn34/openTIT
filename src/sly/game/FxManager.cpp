@@ -1,5 +1,6 @@
 // openTIT - Effect manager walkers and camera shake queue. See FxManager.h.
 #include "sly/game/FxManager.h"
+#include "ape/core/ApeString.h"
 
 #include "sly/game/FxEffects.h"
 
@@ -309,7 +310,7 @@ void FxManager::Update(float dt)
 // NOTE: their names are not recovered.
 namespace {
 constexpr uint32_t kSlowTimeTrailBones[8] = {
-    0x5039FCCCu, 0x5039FCD2u, 0x72CFB36Bu, 0x72CFB371u, 0xD4B8527Eu, 0xD4B85284u, 0xF74E091Du, 0xF74E0923u,
+    ape::NameHash("Arm_Upper_L"), ape::NameHash("Arm_Upper_R"), ape::NameHash("Arm_Lower_L"), ape::NameHash("Arm_Lower_R"), ape::NameHash("Leg_Upper_L"), ape::NameHash("Leg_Upper_R"), ape::NameHash("Leg_Lower_L"), ape::NameHash("Leg_Lower_R"),
 };
 } // namespace
 

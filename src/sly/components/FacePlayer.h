@@ -4,6 +4,7 @@
 // speed, and drives "turning" states of the entity's anim script.
 #pragma once
 
+#include "ape/core/ApeString.h"
 #include "sly/entity/Entity.h"
 
 #include "ape/math/ApeMath.h"
@@ -20,12 +21,12 @@ struct FacePlayerComponentDesc;
 class FacePlayerComponent : public entity::EntityComponent {
 public:
     // Anim script states set while turning. NOTE: names unknown.
-    static constexpr uint32_t kState_TurnBegin      = 0x882FF4C0u;
-    static constexpr uint32_t kState_TurnBeginLeft  = 0x51CB2CC7u;
-    static constexpr uint32_t kState_TurnBeginRight = 0xE7F0CD3Cu;
-    static constexpr uint32_t kState_TurnEnd        = 0x246E625Eu;
+    static constexpr uint32_t kState_TurnBegin      = ape::NameHash("onStartTurn");
+    static constexpr uint32_t kState_TurnBeginLeft  = ape::NameHash("onStartTurnLeft");
+    static constexpr uint32_t kState_TurnBeginRight = ape::NameHash("onStartTurnRight");
+    static constexpr uint32_t kState_TurnEnd        = ape::NameHash("onStopTurn");
     static constexpr uint32_t kState_TurnEndLeft    = 0xA7BD9B65u;
-    static constexpr uint32_t kState_TurnEndRight   = 0x504C325Eu;
+    static constexpr uint32_t kState_TurnEndRight   = ape::NameHash("onStopTurnRight");
 
     enum Turn : uint32_t { kTurn_None = 0, kTurn_Left = 1, kTurn_Right = 2 };
 

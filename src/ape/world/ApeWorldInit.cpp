@@ -1,6 +1,7 @@
 // openTIT - Start-up of the world object module: object pools, name maps and
 // the level chunk handlers of every definition and instance type.
 #include "ape/world/ApeWorldInit.h"
+#include "ape/core/ApeString.h"
 #include "ape/world/ApeWorldHooks.h"
 #include "ape/world/ApeProjectors.h"
 #include "ape/world/ApeVisTable.h"
@@ -86,8 +87,8 @@ bool InitWorldDebugMaterials()
         return false;
     if (debug.initialised)
         return true;
-    debug.lineClass = agl::GetShaderClass(0x6DC54CB1u);    // NOTE: class names unknown
-    debug.solidClass = agl::GetShaderClass(0x3A45928Du);
+    debug.lineClass = agl::GetShaderClass(ape::NameHash("SlyProjTxr"));  // NOTE: class names unknown
+    debug.solidClass = agl::GetShaderClass(ape::NameHash("ProjTxr_Deferred"));
     if (!g_engineConfig.debugDrawEnabled || !debug.lineClass || !debug.solidClass)
         return false;
     debug.counts[0] = debug.counts[1] = debug.counts[2] = 0;

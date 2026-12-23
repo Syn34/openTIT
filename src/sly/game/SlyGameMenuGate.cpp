@@ -9,6 +9,7 @@
 // resumes the game when a closing page's element is gone. True lets the
 // play update go on as usual.
 #include "sly/game/SlyGame.h"
+#include "ape/core/ApeString.h"
 #include "sly/SlyApp.h"
 
 #include "agl/AglDisplay.h"
@@ -79,16 +80,16 @@ enum PauseAction : uint8_t {
 };
 
 // HUD elements (console globals 0x00F64D2C..0x00F64D4C). NOTE: names unknown.
-constexpr uint32_t kWheelSly = 0xCE17199Bu;
-constexpr uint32_t kWheelMurray = 0xD5F9E8E5u;
-constexpr uint32_t kWheelBentley = 0x87D9CFF2u;
-constexpr uint32_t kWheelOther = 0xB4ACB011u;
-constexpr uint32_t kQuickMenuElement = 0x5CB6389Bu;
-constexpr uint32_t kPromptElement = 0xA6910223u;
+constexpr uint32_t kWheelSly = ape::NameHash("WheelMenu_Costume");
+constexpr uint32_t kWheelMurray = ape::NameHash("WheelMenu_Murray");
+constexpr uint32_t kWheelBentley = ape::NameHash("WheelMenu_Bentley");
+constexpr uint32_t kWheelOther = ape::NameHash("WheelMenu_Carmelita");
+constexpr uint32_t kQuickMenuElement = ape::NameHash("MapMenu");
+constexpr uint32_t kPromptElement = ape::NameHash("HudPrompt_Menu");
 constexpr uint32_t kHintElement = 0x0001447Bu;
 // Script states of the prompt's two answers.
-constexpr uint32_t kPromptState_Yes = 0x72BAA908u;
-constexpr uint32_t kPromptState_No = 0x760D227Au;
+constexpr uint32_t kPromptState_Yes = ape::NameHash("accept");
+constexpr uint32_t kPromptState_No = ape::NameHash("Cancel");
 // Pad bits.
 constexpr uint32_t kPad_Circle = 0x40;
 constexpr uint32_t kPad_Cross = 0x80;

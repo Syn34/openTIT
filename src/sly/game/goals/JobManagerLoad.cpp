@@ -41,39 +41,39 @@ constexpr uint32_t kSharedScriptLibrary = 0x7719A548u;
 // Elements and attributes of Scripts/Episodes.xml and the episode files.
 constexpr uint32_t kHash_EpisodeList = 0x37408E3Au;      // root. NOTE: name unknown
 constexpr uint32_t kHash_MovieEntry = 0x5B5D34CDu;       // NOTE: name unknown
-constexpr uint32_t kHash_MovieUnlockable = 0x1776D1AEu;
-constexpr uint32_t kHash_Episode = 0xCEBD49DBu;
+constexpr uint32_t kHash_MovieUnlockable = ape::NameHash("MovieUnlockable");
+constexpr uint32_t kHash_Episode = ape::NameHash("Episode");
 constexpr uint32_t kHash_EntityIndex = 0x9A5AAD6Eu;      // NOTE: name unknown
-constexpr uint32_t kHash_Level = 0x044FA364u;
+constexpr uint32_t kHash_Level = ape::NameHash("Level");
 constexpr uint32_t kHash_Job = 0x00011F9Du;
-constexpr uint32_t kHash_ScriptFile = 0x849B0778u;       // NOTE: name unknown
-constexpr uint32_t kHash_HideoutCharacter = 0x54004DDDu;
+constexpr uint32_t kHash_ScriptFile = ape::NameHash("dirScript");
+constexpr uint32_t kHash_HideoutCharacter = ape::NameHash("HideoutCharacter");
 
-constexpr uint32_t kAttr_Id = 0x0000091Bu;               // "id"
-constexpr uint32_t kAttr_Name = 0x0024728Bu;             // "name"
-constexpr uint32_t kAttr_Text = 0x00273D2Du;             // "text"
-constexpr uint32_t kAttr_MovieFile = 0xECE92C8Cu;
-constexpr uint32_t kAttr_MovieName = 0xECECB19Bu;
-constexpr uint32_t kAttr_DefaultUnlocked = 0xA942CC04u;
-constexpr uint32_t kAttr_Type = 0x0027873Au;             // "type"
-constexpr uint32_t kAttr_EntityName = 0xC490A0EEu;
+constexpr uint32_t kAttr_Id = ape::NameHash("id");
+constexpr uint32_t kAttr_Name = ape::NameHash("name");
+constexpr uint32_t kAttr_Text = ape::NameHash("text");
+constexpr uint32_t kAttr_MovieFile = ape::NameHash("MovieFile");
+constexpr uint32_t kAttr_MovieName = ape::NameHash("MovieName");
+constexpr uint32_t kAttr_DefaultUnlocked = ape::NameHash("DefaultUnlocked");
+constexpr uint32_t kAttr_Type = ape::NameHash("type");
+constexpr uint32_t kAttr_EntityName = ape::NameHash("entityName");
 constexpr uint32_t kAttr_Active = 0xC53AF420u;           // NOTE: name unknown
-constexpr uint32_t kAttr_NumBottles = 0x16C4FD27u;
-constexpr uint32_t kAttr_IsDebugEpisode = 0xBD667672u;
-constexpr uint32_t kAttr_EpisodeWeight = 0x8D3B7013u;
-constexpr uint32_t kAttr_JobWeight = 0x26046C55u;
-constexpr uint32_t kAttr_MaskWeight = 0xE5505464u;
-constexpr uint32_t kAttr_BottleWeight = 0x6E38D7BEu;
-constexpr uint32_t kAttr_TreasureWeight = 0xF2CC49E7u;
-constexpr uint32_t kAttr_SafeWeight = 0x1B345045u;
-constexpr uint32_t kAttr_LevelHub = 0xAF980AF1u;
-constexpr uint32_t kAttr_LevelHideout = 0xA989C2C8u;
-constexpr uint32_t kAttr_AssociatedDef = 0x2584611Fu;
-constexpr uint32_t kAttr_UnlockGroup = 0x4D69959Bu;
-constexpr uint32_t kAttr_DisguiseLocked = 0xA66B7CC9u;
-constexpr uint32_t kAttr_Selectable = 0xBA3BD856u;
+constexpr uint32_t kAttr_NumBottles = ape::NameHash("NumBottles");
+constexpr uint32_t kAttr_IsDebugEpisode = ape::NameHash("IsDebugEpisode");
+constexpr uint32_t kAttr_EpisodeWeight = ape::NameHash("EpisodeWeight");
+constexpr uint32_t kAttr_JobWeight = ape::NameHash("JobWeight");
+constexpr uint32_t kAttr_MaskWeight = ape::NameHash("MaskWeight");
+constexpr uint32_t kAttr_BottleWeight = ape::NameHash("BottleWeight");
+constexpr uint32_t kAttr_TreasureWeight = ape::NameHash("TreasureWeight");
+constexpr uint32_t kAttr_SafeWeight = ape::NameHash("SafeWeight");
+constexpr uint32_t kAttr_LevelHub = ape::NameHash("LevelHub");
+constexpr uint32_t kAttr_LevelHideout = ape::NameHash("LevelHideout");
+constexpr uint32_t kAttr_AssociatedDef = ape::NameHash("associatedDef");
+constexpr uint32_t kAttr_UnlockGroup = ape::NameHash("UnlockGroup");
+constexpr uint32_t kAttr_DisguiseLocked = ape::NameHash("DisguiseLocked");
+constexpr uint32_t kAttr_Selectable = ape::NameHash("Selectable");
 
-constexpr uint32_t kMovieTypes[2] = { 0x055F2BDDu /* Cinematic */, 0xF9AB1627u };
+constexpr uint32_t kMovieTypes[2] = { ape::NameHash("Cinematic") /* Cinematic */, ape::NameHash("ChalkTalk") };
 
 // Copies a non-empty string attribute into `out` (at most `count` chars).
 void CopyString(XmlElement* element, const char* attribute, char* out, size_t count)
@@ -96,9 +96,9 @@ void LoadJob(Episode& job, XmlElement* element)
     CopyString(element, "movieOnJobComplete", job.movieOnJobComplete, 0x80);
     if (const char* abbrev = element->GetString("abbrev"); abbrev && *abbrev)
         ape::StrCopyBounded(job.abbrev, abbrev, sizeof(job.abbrev));
-    element->GetHash(0x6E6EDD6Bu, &job.field_1E8, job.field_1E8);
+    element->GetHash(ape::NameHash("MarkerDef"), &job.field_1E8, job.field_1E8);
     element->GetHash(kAttr_AssociatedDef, &job.associatedDef, job.associatedDef);
-    element->GetFloat(0x74BC9C7Bu, &job.field_1F0, job.field_1F0);
+    element->GetFloat(ape::NameHash("HintChance"), &job.field_1F0, job.field_1F0);
 
     int32_t unlockGroup = -1;
     element->GetInt(kAttr_UnlockGroup, &unlockGroup, -1);
@@ -146,7 +146,7 @@ void LoadJob(Episode& job, XmlElement* element)
         character->GetHash(0x09999BDCu, &entry.field_04, 0);
         character->GetBool(kAttr_Selectable, &entry.selectable, true);
         character->GetBool(0xABB46BE6u, &entry.field_09, false);
-        character->GetBool(0xB15553D6u, &entry.field_0A, false);
+        character->GetBool(ape::NameHash("JobComplete"), &entry.field_0A, false);
         job.characters.PushBack(entry);
     }
 }
@@ -208,8 +208,8 @@ void JobManager::LoadEpisode(const char* path, uint8_t* bottleSlot, uint8_t* mas
     root->GetHash(0x41299858u, &episode.field_2E0, 0);
     root->GetHash(kAttr_LevelHub, &episode.levelHub, 0);
     root->GetHash(kAttr_LevelHideout, &episode.nameHash, 0);
-    root->GetHash(0x2909A286u, &episode.field_32C, 0);
-    root->GetFloat(0x74BC9C7Bu, &episode.field_330, 0.0f);
+    root->GetHash(ape::NameHash("DisguiseDef"), &episode.field_32C, 0);
+    root->GetFloat(ape::NameHash("HintChance"), &episode.field_330, 0.0f);
 
     int32_t bottles = g_defaultBottleCount;
     root->GetInt(kAttr_NumBottles, &bottles, g_defaultBottleCount);
@@ -290,8 +290,8 @@ void JobManager::Load(const char* path)
             auto* entry = new MovieEntry();
             if (const char* text = child->GetString(kAttr_Text))
                 ape::StrNCopy(entry->text, text, 0x1F);
-            child->GetInt(0xBF873E4Bu, &entry->field_00, 0);
-            child->GetInt(0x95E16172u, &entry->field_04, 0);
+            child->GetInt(ape::NameHash("startFrame"), &entry->field_00, 0);
+            child->GetInt(ape::NameHash("EndFrame"), &entry->field_04, 0);
             g_movieEntries.Add(key, entry);
         } else if (type == kHash_MovieUnlockable) {
             uint32_t key = 0;
@@ -541,8 +541,8 @@ void JobManager::ActivateTreasureSpawner(Spawner* spawner, const uint16_t* treas
 // @func 0x002DFC2C JobManager::SpawnCollectibles
 void JobManager::SpawnCollectibles() const
 {
-    constexpr uint32_t kTreasureGroup = 0xFB673D64u;  // NOTE: group names unknown
-    constexpr uint32_t kSafeGroup = 0x5E69B571u;
+    constexpr uint32_t kTreasureGroup = ape::NameHash("SSpawnerGroup_Treasure");  // NOTE: group names unknown
+    constexpr uint32_t kSafeGroup = ape::NameHash("SSpawnerGroup_SafeTreasure");
     if (!g_spawnManager)
         return;
     const Job* episode = CurrentEpisode();
@@ -612,13 +612,13 @@ void SafeEndedCallback(entity::InteractionComponent* safe, void* context)
 // @func 0x002DF198 JobManager::StartLevelGoals
 void JobManager::StartLevelGoals()
 {
-    constexpr uint32_t kGroup_Bottles = 0xFE71E1BBu;     // NOTE: group names unknown
-    constexpr uint32_t kGroup_Masks = 0xCE33CC21u;
-    constexpr uint32_t kEntity_Safe = 0x8624AF0Bu;       // NOTE: entity names unknown
-    constexpr uint32_t kEntity_JobEnd = 0xE07DD018u;
-    constexpr uint32_t kState_Found = 0x3032DD97u;       // NOTE: state names unknown
-    constexpr uint32_t kState_JobRunning = 0xA772696Eu;
-    constexpr uint32_t kHud_CoinCounter = 0xAC86E62Bu;   // "CoinCounter" (0x00F64CDC)
+    constexpr uint32_t kGroup_Bottles = ape::NameHash("SSpawnerGroup_Bottle");  // NOTE: group names unknown
+    constexpr uint32_t kGroup_Masks = ape::NameHash("SSpawnerGroup_Mask");
+    constexpr uint32_t kEntity_Safe = ape::NameHash("INST_Safe1");  // NOTE: entity names unknown
+    constexpr uint32_t kEntity_JobEnd = ape::NameHash("STeleporter_Hideout");
+    constexpr uint32_t kState_Found = ape::NameHash("DoorOpened");  // NOTE: state names unknown
+    constexpr uint32_t kState_JobRunning = ape::NameHash("IsInJob");
+    constexpr uint32_t kHud_CoinCounter = ape::NameHash("CoinCounter");  // "CoinCounter" (0x00F64CDC)
     constexpr uint32_t kGoalFlag_HasAssociatedPlayer = 0x20;
     constexpr uint32_t kTypeBit_Climber = 3;             // Entity::typeBits[0] bit 3
     constexpr uint32_t kTypeBit_JobEndListener = 65;     // Entity::typeBits[2] bit 1

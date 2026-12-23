@@ -248,8 +248,8 @@ void AssociateNavJumpLink(ape::setting::Setting* setting, const char* splineName
     if (reload || !nav)
         return;
     namespace params = sai_params;
-    constexpr uint32_t kLinkType_Strip = 0x9AEE76F2u;     // "StripLink"
-    constexpr uint32_t kLinkType_Platform = 0x936F8EEDu;  // "PlatformLink"
+    constexpr uint32_t kLinkType_Strip = ape::NameHash("StripLink");
+    constexpr uint32_t kLinkType_Platform = ape::NameHash("PlatformLink");
 
     ape::world::ApeSplineInstance* spline = ai::FindLevelSplineInstance(ape::HashNameNoCase(splineName));
     if (!spline) {

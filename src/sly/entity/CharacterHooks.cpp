@@ -1,5 +1,6 @@
 // openTIT - Character helpers over the other modules (CharacterHooks.h).
 #include "sly/gameplay/MinigameClasses.h"
+#include "ape/core/ApeString.h"
 #include "sly/game/SlyGame.h"
 #include "sly/anim/AnimController.h"
 #include "sly/components/AnimComponent.h"
@@ -228,7 +229,7 @@ float RigidBodyMass(void* body)
 // (hash 0x67DEAB5E) is not recovered.
 void RecordMeleeHit(Entity* victim, const EntityHitRecord& hit)
 {
-    constexpr uint32_t kTrophy_MeleeHit = 0x67DEAB5Eu;
+    constexpr uint32_t kTrophy_MeleeHit = ape::NameHash("SpecialWeaponHit");
     if (!victim->listener || !hit.source || !(hit.source->classBits & 1))
         return;
     if (hit.damageBits & 0x0400)
@@ -401,7 +402,7 @@ void PhysicsCompSetMovementMode(EntityComponent* component, uint32_t mode)
     PhysicsOf(component)->SetMovementMode(mode);
 }
 // The abilities on Sly's item wheel.
-void* GadgetAbilityList() { return hud::FindType400(0x87D9CFF2u); }   // NOTE: element name unknown
+void* GadgetAbilityList() { return hud::FindType400(ape::NameHash("WheelMenu_Bentley")); }  // NOTE: element name unknown
 int GadgetAbilityCount(void* list) { return static_cast<hud::HudCostumeWheel*>(list)->PageCount(); }
 uint32_t GadgetAbility(void* list, int index) { return static_cast<hud::HudCostumeWheel*>(list)->PageItem(index); }
 void* FindHudElement(uint32_t name) { return hud::Find(name); }
@@ -463,7 +464,7 @@ uint8_t PlayerProfileIndex(uint32_t player) { return g_game ? g_game->Player(int
 uint8_t* ProfileAbilityPromptCounts(uint8_t profile) { return game::ProfileProgress(profile).abilityPromptCounts; }
 uint32_t AbilityPromptHudName(int slot)
 {
-    static constexpr uint32_t kNames[3] = {0x15817C86u, 0xF8274AF8u, 0x9A436A2Eu};   // NOTE: names unknown
+    static constexpr uint32_t kNames[3] = {ape::NameHash("RightButtonInfoPrimary"), ape::NameHash("RightButtonInfoSecondary"), 0x9A436A2Eu};  // NOTE: names unknown
     return kNames[slot];
 }
 bool ProfileAlternateCostume(uint8_t profile, uint32_t costume)
@@ -500,7 +501,7 @@ void EntityPlayDirectorScript(Entity* entity, uint32_t script) { entity->StartSc
 void EntityAttachSpawned(Entity* parent, EntityPlacement& placement, Entity* child)
 {
     (void)placement;
-    constexpr uint32_t kSlot_Weapon = 0x03D69F9Cu;   // NOTE: name unknown
+    constexpr uint32_t kSlot_Weapon = ape::NameHash("Crook");
     EntityChildLink link(child);
     link.partName = kSlot_Weapon;
     link.flags = kChild_KeepOnDetach;
@@ -517,7 +518,7 @@ void CharacterStoreRestorePoint(Entity* character) { static_cast<Character*>(cha
 
 void CharacterPlayTurretHitClip(EntityComponent* component)
 {
-    constexpr uint32_t kClip_TurretHit = 0x320AA7B0u;   // NOTE: name unknown
+    constexpr uint32_t kClip_TurretHit = ape::NameHash("Interact_CannonA_HitReact");
     auto* anim = static_cast<components::AnimComponent*>(component);
     if (g_playerTurretAdditiveHitReact)
         anim->PlayAdditiveAnim(kClip_TurretHit, 0, false);

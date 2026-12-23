@@ -1,5 +1,6 @@
 // openTIT - Damage and wind trigger volumes.
 #include "sly/objects/TriggerEnv.h"
+#include "ape/core/ApeString.h"
 #include "sly/objects/EntityPlacements.h"
 
 #include "ape/anim/ApeAnimScript.h"
@@ -43,9 +44,9 @@ void ReadDamageScalars(ape::xml::XmlElement* elem, DamageParams& out, const Dama
 
 // Wind type names (table 0x00AD38B0).
 constexpr uint32_t kWindTypeHashes[3] = {
-    0x1F0FC3CA,   // "Directional"
+    ape::NameHash("Directional"),
     0x9D9722F0,   // NOTE: name not recovered
-    0xDCC384C1,   // NOTE: name not recovered
+    ape::NameHash("Explode"),  // NOTE: name not recovered
 };
 } // namespace
 
@@ -404,10 +405,10 @@ Entity* WindTriggerDef::Spawn(EntityPlacement* placement)
 
 namespace {
 constexpr uint32_t kScriptVarEntered = 0x1ABD6576;   // NOTE: name unknown (last entity in)
-constexpr uint32_t kScriptVarExited = 0x2C73353E;    // NOTE: name unknown (last entity out)
-constexpr uint32_t kScriptStateSpawn = 0x04B6FB5B;   // "Spawn"
-constexpr uint32_t kScriptStateOnEnter = 0xDC175839; // "OnEnter"
-constexpr uint32_t kScriptStateOnExit = 0x8B3AB37D;  // "OnExit"
+constexpr uint32_t kScriptVarExited = ape::NameHash("LastEntityEntered");  // NOTE: name unknown (last entity out)
+constexpr uint32_t kScriptStateSpawn = ape::NameHash("Spawn");
+constexpr uint32_t kScriptStateOnEnter = ape::NameHash("OnEnter");
+constexpr uint32_t kScriptStateOnExit = ape::NameHash("OnExit");
 constexpr uint64_t kClassWindAffected = 0x100000;    // entity class bit honoured by restricted winds
 } // namespace
 

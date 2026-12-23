@@ -1,5 +1,6 @@
 // openTIT - Attaching an object to the nearest limb of a character's skeleton.
 #include "sly/entity/BoneAttach.h"
+#include "ape/core/ApeString.h"
 
 #include "sly/entity/Entity.h"
 #include "sly/objects/CharacterMoveTuning.h"
@@ -19,9 +20,9 @@ namespace {
 // spine and the bones of the arms and legs. NOTE: the bone names are not in
 // the executable; 0xB3521F35/36 are the spine bones the AI looks at.
 constexpr uint32_t kLimbParentBones[17] = {
-    0x8C73DFA9u, 0xB3521F35u, 0xB3521F36u, 0x99736304u, 0x5039FCD2u, 0x72CFB371u,
-    0x997362FEu, 0x5039FCCCu, 0x72CFB36Bu, 0xD4B85284u, 0xF74E0923u, 0xF7D389CAu,
-    0x7BF1ACC1u, 0xD4B8527Eu, 0xF74E091Du, 0xF7D389C4u, 0x7BF1ACBBu,
+    ape::NameHash("Pelvis"), ape::NameHash("Spine_1"), ape::NameHash("Spine_2"), ape::NameHash("Clavicle_R"), ape::NameHash("Arm_Upper_R"), ape::NameHash("Arm_Lower_R"),
+    ape::NameHash("Clavicle_L"), ape::NameHash("Arm_Upper_L"), ape::NameHash("Arm_Lower_L"), ape::NameHash("Leg_Upper_R"), ape::NameHash("Leg_Lower_R"), ape::NameHash("Ankle_R"),
+    ape::NameHash("Foot_R"), ape::NameHash("Leg_Upper_L"), ape::NameHash("Leg_Lower_L"), ape::NameHash("Ankle_L"), ape::NameHash("Foot_L"),
 };
 
 bool IsLimbParent(uint32_t nameHash)

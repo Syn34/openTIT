@@ -17,19 +17,19 @@ namespace entity {
 namespace {
 
 // Child elements of the "Entities" root (HashNameNoCase).
-constexpr uint32_t kElem_Entities   = 0xB15A37C1u;   // "Entities"
-constexpr uint32_t kElem_Hud        = 0x000118D7u;   // "hud"
-constexpr uint32_t kElem_IK         = 0x00000922u;   // "IK"
-constexpr uint32_t kElem_Animation  = 0xE8C32B64u;   // "Animation"
-constexpr uint32_t kElem_E452FC60   = 0xE452FC60u;
-constexpr uint32_t kElem_Instances  = 0xA7D40E5Eu;   // "Instances": placements
-constexpr uint32_t kElem_Include    = 0x9E94E088u;   // "Include": another entity file
-constexpr uint32_t kElem_Combat     = 0x76D1F2F4u;   // "Combat"
-constexpr uint32_t kElem_Inventory  = 0x2DA8293Cu;   // NOTE: inventory groups (from the loader)
-constexpr uint32_t kElem_1F7B9E20   = 0x1F7B9E20u;
-constexpr uint32_t kElem_Shooting   = 0x1A119B63u;   // "Shooting"
-constexpr uint32_t kElem_Spawn      = 0x04B6FB5Bu;   // "Spawn"
-constexpr uint32_t kElem_Components = 0x023E6F16u;   // NOTE: component templates (from the loader)
+constexpr uint32_t kElem_Entities   = ape::NameHash("Entities");
+constexpr uint32_t kElem_Hud        = ape::NameHash("hud");
+constexpr uint32_t kElem_IK         = ape::NameHash("IK");
+constexpr uint32_t kElem_Animation  = ape::NameHash("Animation");
+constexpr uint32_t kElem_E452FC60   = ape::NameHash("Buoyancy");
+constexpr uint32_t kElem_Instances  = ape::NameHash("Instances");  // "Instances": placements
+constexpr uint32_t kElem_Include    = ape::NameHash("Include");  // "Include": another entity file
+constexpr uint32_t kElem_Combat     = ape::NameHash("Combat");
+constexpr uint32_t kElem_Inventory  = ape::NameHash("Inventory");  // NOTE: inventory groups (from the loader)
+constexpr uint32_t kElem_1F7B9E20   = ape::NameHash("JumpRope");
+constexpr uint32_t kElem_Shooting   = ape::NameHash("Shooting");
+constexpr uint32_t kElem_Spawn      = ape::NameHash("Spawn");
+constexpr uint32_t kElem_Components = ape::NameHash("Components");  // NOTE: component templates (from the loader)
 constexpr uint32_t kElem_Defs       = 0x001FF50Eu;   // NOTE: entity definitions (from the loader)
 
 // Load scopes handed out to files loaded with kLoadScopeNew (0x00F64730;

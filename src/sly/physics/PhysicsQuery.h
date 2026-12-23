@@ -12,6 +12,7 @@
 // On the PC these run against the world of sly/physics/PhysicsWorld.h.
 #pragma once
 
+#include "ape/core/ApeString.h"
 #include "ape/math/ApeMath.h"
 
 #include <cstdint>
@@ -23,9 +24,9 @@ namespace physics {
 class WorldObject;
 
 // User properties the game puts on bodies and phantoms (HashNameNoCase keys).
-constexpr uint32_t kProp_OwnerType = 0xA734004Du;   // "OwnerType"
-constexpr uint32_t kProp_OwnerPtr = 0x91C7CF5Bu;    // "OwnerPtr"
-constexpr uint32_t kOwner_Entity = 0x7A30D7E3u;     // "Entity"
+constexpr uint32_t kProp_OwnerType = ape::NameHash("OwnerType");
+constexpr uint32_t kProp_OwnerPtr = ape::NameHash("OwnerPtr");
+constexpr uint32_t kOwner_Entity = ape::NameHash("Entity");
 
 // Entity that owns a body or phantom ("OwnerType" is "Entity"), or null.
 entity::Entity* OwnerEntity(const WorldObject* object);

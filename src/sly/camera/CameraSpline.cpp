@@ -1,5 +1,6 @@
 // openTIT - Spline camera construction (0x00108AF8; see CameraModes.h).
 #include "sly/camera/CameraModes.h"
+#include "ape/core/ApeString.h"
 
 #include "ape/world/ApeBase.h"
 #include "ape/world/ApeObj.h"
@@ -14,7 +15,7 @@ namespace camera {
 
 namespace {
 
-constexpr uint32_t kTagSet_SplineCamera = 0x922D3BD1u;
+constexpr uint32_t kTagSet_SplineCamera = ape::NameHash("Spline");
 
 const ape::world::ApeTagData* FindTagSet(const ape::world::ApeObj* object, uint32_t id)
 {
@@ -71,18 +72,18 @@ SplineCameraMode::SplineCameraMode(GameCamera* owner, Entity* targetEntity, ape:
     SetTarget(targetEntity);
 
     if (const ape::world::ApeTagData* tags = FindTagSet(positionSpline, kTagSet_SplineCamera)) {
-        ape::world::ReadTag(tags, 0xAF9EDBBDu, speedMax);
-        ape::world::ReadTag(tags, 0x216839FBu, speedInterp);
+        ape::world::ReadTag(tags, ape::NameHash("SpeedMax"), speedMax);
+        ape::world::ReadTag(tags, ape::NameHash("SpeedInterp"), speedInterp);
         ape::world::ReadTag(tags, 0x000110ADu, splineFov);
-        ape::world::ReadTag(tags, 0x216C76DAu, panAngleMaxH);
-        ape::world::ReadTag(tags, 0x216C76E8u, panAngleMaxV);
-        ape::world::ReadTag(tags, 0x66BCC076u, panResistance);
-        ape::world::ReadTag(tags, 0x6A96433Au, panSpeedMax);
-        ape::world::ReadTag(tags, 0x492B3B23u, panDampingH);
-        ape::world::ReadTag(tags, 0x492B3B31u, panDampingV);
+        ape::world::ReadTag(tags, ape::NameHash("PanAngleMaxH"), panAngleMaxH);
+        ape::world::ReadTag(tags, ape::NameHash("PanAngleMaxV"), panAngleMaxV);
+        ape::world::ReadTag(tags, ape::NameHash("PanResistance"), panResistance);
+        ape::world::ReadTag(tags, ape::NameHash("PanSpeedMax"), panSpeedMax);
+        ape::world::ReadTag(tags, ape::NameHash("PanDampingH"), panDampingH);
+        ape::world::ReadTag(tags, ape::NameHash("PanDampingV"), panDampingV);
         ape::world::ReadTag(tags, 0x9A056C52u, targetBlend);
-        ape::world::ReadTag(tags, 0xEE3F6AE0u, easeIn);
-        ape::world::ReadTag(tags, 0x230A334Du, easeOut);
+        ape::world::ReadTag(tags, ape::NameHash("EaseInTime"), easeIn);
+        ape::world::ReadTag(tags, ape::NameHash("EaseOutTime"), easeOut);
         ReadTagBit(tags, 0x9C5022BEu, splineFlags, 28);
         ReadTagBit(tags, 0x791455E7u, splineFlags, 26);
         ape::world::ReadTag(tags, 0x2F3F8EDBu, tagOffset.x);

@@ -28,7 +28,7 @@ void AppendAttachments(const EntityAttachmentList& from, EntityAttachmentList*& 
 // @func 0x000C9AB8 ParseEntityAttachments
 void ParseEntityAttachments(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, EntityAttachmentList*& list)
 {
-    constexpr uint32_t kElem_Attachment = 0xCCEB9AF9u;
+    constexpr uint32_t kElem_Attachment = ape::NameHash("EntityChild");
     constexpr float kDegToRad = 0.017453292f;
     for (ape::xml::XmlElement* child = elem->FirstChildElement(kElem_Attachment); child;
          child = child->NextSiblingElement(kElem_Attachment)) {
@@ -55,7 +55,7 @@ void ParseEntityAttachments(ape::xml::XmlElement* root, ape::xml::XmlElement* el
             uint32_t attr;
             uint32_t bit;
         } kFlagAttrs[3] = {{0xD1A6825Eu, EntityAttachmentDesc::kAttach_FlagD1A6825E},
-                           {0x36E7D729u, EntityAttachmentDesc::kAttach_Flag36E7D729},
+                           {ape::NameHash("SyncAnimation"), EntityAttachmentDesc::kAttach_Flag36E7D729},
                            {0xEAE49DB2u, EntityAttachmentDesc::kAttach_FlagEAE49DB2}};
         for (const auto& flag : kFlagAttrs) {
             bool on = false;

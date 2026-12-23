@@ -13,6 +13,7 @@
 // whether the grid is seen through the view's own projection or through a
 // fixed 60 degree one (level params +0x15C0).
 #include "sly/gameplay/WaveDistortion.h"
+#include "ape/core/ApeString.h"
 
 #include "agl/AglDisplay.h"
 #include "agl/AglDrawBucket.h"
@@ -46,7 +47,7 @@ constexpr uint32_t kGridRows = 18;
 constexpr uint32_t kCallBufferBytes = 0x80;
 // Level params +0x15C0 value that keeps the view's own projection.
 // NOTE: the hash's name is unknown.
-constexpr uint32_t kViewProjectionMode = 0x394E2CB4u;
+constexpr uint32_t kViewProjectionMode = ape::NameHash("WorldSpace");
 
 constexpr float kPi = 3.1415927f;
 constexpr float kTwoPi = 6.2831855f;

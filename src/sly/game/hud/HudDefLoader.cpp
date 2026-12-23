@@ -29,21 +29,21 @@ namespace {
 
 // Element names of the definition kinds.
 namespace kind {
-constexpr uint32_t kSimple = 0xCFF60149u;      // "HudSimple"
-constexpr uint32_t kPrompt = 0xCB5728FBu;      // "HudPrompt" (type 0x20000)
+constexpr uint32_t kSimple = ape::NameHash("HudSimple");
+constexpr uint32_t kPrompt = ape::NameHash("HudPrompt");  // "HudPrompt" (type 0x20000)
 constexpr uint32_t kTracker = 0x91E9E41Au;
 constexpr uint32_t kPowMeter = 0x81DE879Du;
 constexpr uint32_t kType1000 = 0xFC34BC83u;
 constexpr uint32_t kColorStyle = 0xFA405F99u;
 constexpr uint32_t kScreen = 0xE131E1A4u;
-constexpr uint32_t kMeter = 0xD22F2156u;
-constexpr uint32_t kWheel = 0x40BB98C4u;       // "HudWheel"
-constexpr uint32_t kRadar = 0x4071F06Fu;       // "HudRadar"
+constexpr uint32_t kMeter = ape::NameHash("HudHealthMeter");
+constexpr uint32_t kWheel = ape::NameHash("HudWheel");
+constexpr uint32_t kRadar = ape::NameHash("HudRadar");
 constexpr uint32_t kType800 = 0x3D883554u;
 constexpr uint32_t kPopup = 0x2B1B81ABu;
 constexpr uint32_t kJobList = 0x043A35DDu;
-constexpr uint32_t kMap = 0x7FAACD05u;         // "HudMap"
-constexpr uint32_t kMenu = 0x75AEE2B6u;        // "HudMenu"
+constexpr uint32_t kMap = ape::NameHash("HudMap");
+constexpr uint32_t kMenu = ape::NameHash("HudMenu");
 constexpr uint32_t kSubtitle = 0x74194F1Au;
 constexpr uint32_t kType40 = 0x50EF70F0u;
 } // namespace kind
@@ -54,33 +54,33 @@ constexpr uint32_t kObject = 0x2911AA63u;
 constexpr uint32_t kClone = 0xA489BE2Au;
 constexpr uint32_t kLod = 0x38C41ADCu;
 constexpr uint32_t kOffset = 0x2E6543D2u;
-constexpr uint32_t kLifetimeScript = 0xCF4A1DD4u;  // "LifetimeScript"
-constexpr uint32_t kSlotSize = 0xEDF08AFFu;        // "SlotSize"
-constexpr uint32_t kSlotPriority = 0xA4CA6DA2u;    // "SlotPriority"
-constexpr uint32_t kSlot = 0x0026E1FEu;            // "Slot"
+constexpr uint32_t kLifetimeScript = ape::NameHash("LifetimeScript");
+constexpr uint32_t kSlotSize = ape::NameHash("SlotSize");
+constexpr uint32_t kSlotPriority = ape::NameHash("SlotPriority");
+constexpr uint32_t kSlot = ape::NameHash("Slot");
 constexpr uint32_t kTextObjectName = 0x934CAC5Eu;
 constexpr uint32_t kColor = 0x0F1B2B8Eu;
-constexpr uint32_t kIntroScript = 0xB4B14A17u;     // "IntroScript"
-constexpr uint32_t kOutroScript = 0xE00F9276u;     // "OutroScript"
+constexpr uint32_t kIntroScript = ape::NameHash("IntroScript");
+constexpr uint32_t kOutroScript = ape::NameHash("OutroScript");
 constexpr uint32_t kCloneText = 0x6F82CABEu;
 constexpr uint32_t kPlayerColor = 0xBE95A9DFu;
-constexpr uint32_t kId = 0x0000091Bu;              // "ID"
-constexpr uint32_t kDisplayTime = 0xE690CE6Fu;     // "DisplayTime"
-constexpr uint32_t kStartActive = 0x280D85C8u;     // "StartActive"
-constexpr uint32_t kName = 0x0024728Bu;            // "Name"
-constexpr uint32_t kType = 0x0027873Au;            // "Type"
-constexpr uint32_t kText = 0x00273D2Du;            // "TEXT"
-constexpr uint32_t kIndex = 0x042930B2u;           // "INDEX"
-constexpr uint32_t kTime = 0x00274ACDu;            // "Time"
-constexpr uint32_t kStartDelay = 0xBF654E61u;      // "StartDelay"
-constexpr uint32_t kMessageObject = 0x8BB559E6u;   // "MessageObject"
+constexpr uint32_t kId = ape::NameHash("ID");
+constexpr uint32_t kDisplayTime = ape::NameHash("DisplayTime");
+constexpr uint32_t kStartActive = ape::NameHash("StartActive");
+constexpr uint32_t kName = ape::NameHash("Name");
+constexpr uint32_t kType = ape::NameHash("Type");
+constexpr uint32_t kText = ape::NameHash("TEXT");
+constexpr uint32_t kIndex = ape::NameHash("INDEX");
+constexpr uint32_t kTime = ape::NameHash("Time");
+constexpr uint32_t kStartDelay = ape::NameHash("StartDelay");
+constexpr uint32_t kMessageObject = ape::NameHash("MessageObject");
 constexpr uint32_t kHoldTime = 0x72C08209u;
 constexpr uint32_t kDrainTime = 0x08EC14A8u;
 constexpr uint32_t kTextCount = 0xDBA1AC01u;
 } // namespace attr
 
-constexpr uint32_t kDefaultIntroScript = 0xD8A5F8E7u;
-constexpr uint32_t kDefaultOutroScript = 0x3C193BACu;
+constexpr uint32_t kDefaultIntroScript = ape::NameHash("Hud_Default_FadeIn");
+constexpr uint32_t kDefaultOutroScript = ape::NameHash("Hud_Default_FadeOut");
 constexpr int kMaxTextObjects = 20;   // the parsers collect them in a stack buffer of 20
 const ape::xml::Color8 kWhite(0xFF, 0xFF, 0xFF, 0xFF);   // 0x01164CA0
 
@@ -602,7 +602,7 @@ HudObjectDef* CreatePowMeterDef(XmlElement* e)
     def->typeMask |= kHud_Type10;
     ParseDefCommon(def, e);
     HudObjectDef::PowMeterDef& pow = def->pow;
-    e->GetHash(0x623DA031u, &pow.fillA, pow.fillA);
+    e->GetHash(ape::NameHash("POWMeter"), &pow.fillA, pow.fillA);
     e->GetHash(0xC9566036u, &pow.fillB, pow.fillB);
     e->GetHash(attr::kText, &pow.field_F0, pow.field_F0);
     e->GetHash(0x577E6D38u, &pow.introScript, pow.introScript);
@@ -660,7 +660,7 @@ namespace {
 void ReadListDef(XmlElement* e, HudObjectDef::ListDef& list, bool hasFourthObject)
 {
     int32_t value = int32_t(list.rowCount);
-    e->GetInt(0xBF27DE6Fu, &value, value);
+    e->GetInt(ape::NameHash("numSlots"), &value, value);
     list.rowCount = uint32_t(value);
     value = int32_t(list.cursorRow);
     e->GetInt(0x073922B6u, &value, value);
@@ -714,7 +714,7 @@ HudObjectDef* CreateType800Def(XmlElement* e)
     def->typeMask |= kHud_Type800;
     ParseDefCommon(def, e);
     int32_t value = int32_t(list.rowCount);
-    e->GetInt(0xBF27DE6Fu, &value, value);
+    e->GetInt(ape::NameHash("numSlots"), &value, value);
     list.rowCount = uint32_t(value);
     value = int32_t(list.cursorRow);
     e->GetInt(0x073922B6u, &value, value);
@@ -803,7 +803,7 @@ HudObjectDef* CreateWheelDef(XmlElement* e)
 HudObjectDef* CreateMenuDef(XmlElement* e)
 {
     // Values of the clip set attributes (0x00ADCA68): index 0..2.
-    static const uint32_t kClipSets[3] = {0x86DF6221u, 0x41u /* "A" */, 0x42u /* "B" */};
+    static const uint32_t kClipSets[3] = {ape::NameHash("Default"), 0x41u /* "A" */, 0x42u /* "B" */};
     auto* def = new HudMenuDef();
     def->typeMask |= kHud_Type200;
     ParseDefCommon(def, e);
@@ -817,13 +817,13 @@ HudObjectDef* CreateMenuDef(XmlElement* e)
             HudObjectDef::MenuPageDef& page = menu.pages[p];
             s->GetHash(attr::kName, &page.name, page.name);
             uint32_t value = 0;
-            if (s->GetHash(0x04B42877u, &value, 0) == 0) {
+            if (s->GetHash(ape::NameHash("SizeX"), &value, 0) == 0) {
                 for (uint8_t i = 0; i < 3; ++i) {
                     if (kClipSets[i] == value)
                         page.animA = i;
                 }
             }
-            if (s->GetHash(0x04B42878u, &value, 0) == 0) {
+            if (s->GetHash(ape::NameHash("SizeY"), &value, 0) == 0) {
                 for (uint8_t i = 0; i < 3; ++i) {
                     if (kClipSets[i] == value)
                         page.animB = i;
@@ -863,7 +863,7 @@ HudObjectDef* CreateMenuDef(XmlElement* e)
     e->GetFloat(0xEA68DF12u, &menu.field_CC, menu.field_CC);
     e->GetFloat(0xC9037FF5u, &menu.field_D0, menu.field_D0);
     e->GetHash(0x62AA4B26u, &menu.childName, menu.childName);
-    e->GetHash(0xC5268ED9u, &menu.backButton, menu.backButton);
+    e->GetHash(ape::NameHash("backButton"), &menu.backButton, menu.backButton);
     e->GetHash(0x5AD97285u, &menu.selectButton, menu.selectButton);
     return def;
 }
@@ -889,10 +889,10 @@ HudObjectDef* ParseRadarDef(HudObjectDef* def, XmlElement* e)
     e->GetHash(0x429F935Au, &radar.bottleBlip, radar.bottleBlip);
     e->GetHash(0x08B994E1u, &radar.safeBlip, radar.safeBlip);
     e->GetFloat(0x81B883B4u, &radar.field_C0, radar.field_C0);
-    e->GetFloat(0xEDF0A684u, &radar.field_C4, radar.field_C4);
-    ReadColor(e, 0x894AC0DBu, radar.colors[0]);
-    ReadColor(e, 0xAFE4553Du, radar.colors[1]);
-    ReadColor(e, 0x62E42FD6u, radar.colors[2]);
+    e->GetFloat(ape::NameHash("WorldRadius"), &radar.field_C4, radar.field_C4);
+    ReadColor(e, ape::NameHash("EnemyColor"), radar.colors[0]);
+    ReadColor(e, ape::NameHash("BottleColor"), radar.colors[1]);
+    ReadColor(e, ape::NameHash("SafeColor"), radar.colors[2]);
     return def;
 }
 
@@ -960,9 +960,9 @@ HudObjectDef* ParseMapDef(HudObjectDef* def, XmlElement* e)
     e->GetHash(0x5A63486Cu, &map.field_A4, map.field_A4);
     e->GetHash(0xA3DAD21Cu, &map.field_C8, map.field_C8);
     e->GetHash(0xFC3E33C2u, &map.field_CC, map.field_CC);
-    if (const char* text = e->GetString(0x654B8263u))
+    if (const char* text = e->GetString(ape::NameHash("mapMaterial")))
         ape::StrCopyBounded(map.text_D0, text, sizeof map.text_D0);
-    ReadColor(e, 0x39887387u, map.color_F0);
+    ReadColor(e, ape::NameHash("mapColor"), map.color_F0);
     const uint32_t hashes[4] = {0x624CED18u, 0x624CED1Eu, 0x624CEAEAu, 0x624CEAF0u};
     for (int i = 0; i < 4; ++i)
         e->GetHash(hashes[i], &map.field_F4[i], map.field_F4[i]);
@@ -980,9 +980,9 @@ HudObjectDef* ParseMapDef(HudObjectDef* def, XmlElement* e)
     e->GetFloat(0xEA68DF12u, &map.field_19C, map.field_19C);
     e->GetFloat(0xC9037FF5u, &map.field_1A0, map.field_1A0);
     e->GetHash(0x62AA4B26u, &map.glowName, map.glowName);
-    ReadColor(e, 0x894AC0DBu, map.colors[0]);
-    ReadColor(e, 0xAFE4553Du, map.colors[1]);
-    ReadColor(e, 0x62E42FD6u, map.colors[2]);
+    ReadColor(e, ape::NameHash("EnemyColor"), map.colors[0]);
+    ReadColor(e, ape::NameHash("BottleColor"), map.colors[1]);
+    ReadColor(e, ape::NameHash("SafeColor"), map.colors[2]);
     return def;
 }
 
@@ -1007,11 +1007,11 @@ void ReadColorStyle(XmlElement* e)
     std::memcpy(style->colors[2], &kWhite, 4);
     style->name = HashAttr(e, attr::kName, 0);
     if (style->name != 0) {
-        e->GetHash(0x7A30D7E3u, &style->field_04, 0);
-        e->GetHash(0x760CB725u, &style->field_08, 0);
+        e->GetHash(ape::NameHash("Entity"), &style->field_04, 0);
+        e->GetHash(ape::NameHash("Camera"), &style->field_08, 0);
         const ape::xml::Color8 white = kWhite;
         for (int i = 0; i < 3; ++i) {
-            const uint32_t names[3] = {0xEAB9B1D2u, 0xEAB9B1D3u, 0x68762E36u};
+            const uint32_t names[3] = {ape::NameHash("BGColor0"), ape::NameHash("BGColor1"), ape::NameHash("textColor")};
             ape::xml::Color8 color = white;
             e->GetColor(names[i], &color, &white);
             style->colors[i][0] = color.r;
@@ -1019,7 +1019,7 @@ void ReadColorStyle(XmlElement* e)
             style->colors[i][2] = color.b;
             style->colors[i][3] = color.a;
         }
-        e->GetHash(0x31F8E7E5u, &style->field_18, 0);
+        e->GetHash(ape::NameHash("IdleAnim"), &style->field_18, 0);
         if (!*Hud().defBuffers.Find(style->name)) {
             Hud().defBuffers.Add(style->name, style);
             return;

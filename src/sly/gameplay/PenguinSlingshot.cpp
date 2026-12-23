@@ -4,6 +4,7 @@
 // band, fly, bounce, fall), the band, the pterodactyl and the game's set-up,
 // message handler and montage frame.
 #include "sly/gameplay/MinigameClasses.h"
+#include "ape/core/ApeString.h"
 
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/level/ApeGuiFile.h"
@@ -45,7 +46,7 @@ namespace {
 
 // HUD elements, scripts, cutscenes.
 constexpr uint32_t kHud_Counter = 0xBB9F16F3u;     // "hits / needed"
-constexpr uint32_t kHud_StartText = 0xF6B16611u;
+constexpr uint32_t kHud_StartText = ape::NameHash("CountDown");
 constexpr uint32_t kHud_ResultText = 0x35B15B25u;
 constexpr uint32_t kScript_GameStart = 0x164A530Cu;
 constexpr uint32_t kScript_GameEnd = 0xB3000DC2u;
@@ -53,32 +54,32 @@ constexpr uint32_t kCutscene_Won = 0x02E6CA58u;
 constexpr uint32_t kCutscene_Lost = 0xF78970B4u;
 // The slingshot entity and its bones; the stand-in's hand bones.
 constexpr uint32_t kEntity_Slingshot = 0x03F0D20Bu;
-constexpr uint32_t kBone_Band = 0x0026D2FAu;
-constexpr uint32_t kBone_BandParent = 0x001F31A2u;
-constexpr uint32_t kBone_HandA = 0x7E95647Cu;
-constexpr uint32_t kBone_HandB = 0x7E956482u;
+constexpr uint32_t kBone_Band = ape::NameHash("Shot");
+constexpr uint32_t kBone_BandParent = ape::NameHash("body");
+constexpr uint32_t kBone_HandA = ape::NameHash("Hand_L");
+constexpr uint32_t kBone_HandB = ape::NameHash("Hand_R");
 constexpr float kBandRestDepth = 0.64f;
 // The slingshot's anim script states. NOTE: names from use.
-constexpr uint32_t kSlingshot_Idle = 0x002237D4u;
+constexpr uint32_t kSlingshot_Idle = ape::NameHash("Idle");
 constexpr uint32_t kSlingshot_Pull = 0x8CCDF8ACu;
-constexpr uint32_t kSlingshot_Release = 0x6BCCB3E7u;
+constexpr uint32_t kSlingshot_Release = ape::NameHash("release");
 // Stand-in clips.
-constexpr uint32_t kClip_StandInIdle = 0xBAB5810Bu;
-constexpr uint32_t kClip_StandInPull = 0x437569E0u;
+constexpr uint32_t kClip_StandInIdle = ape::NameHash("GettingStronger_Idle");
+constexpr uint32_t kClip_StandInPull = ape::NameHash("CavemanCooper_Slingshot_Pullback");
 constexpr uint32_t kClip_StandInRelease = 0x0E984C33u;
-constexpr uint32_t kClip_StandInWalkBack = 0xBA23BD8Cu;
+constexpr uint32_t kClip_StandInWalkBack = ape::NameHash("SlingshotWalk");
 // Penguin clips and anim script states. NOTE: names from use.
-constexpr uint32_t kClip_PenguinWalk = 0x2874B3ADu;
-constexpr uint32_t kClip_PenguinIdle = 0x002237D4u;
-constexpr uint32_t kClip_PenguinPulled = 0x04BE8B4Eu;
-constexpr uint32_t kClip_PenguinPulledEarly = 0x04B72EEEu;
-constexpr uint32_t kClip_PenguinFly = 0xDFFB7A3Cu;
-constexpr uint32_t kClip_PenguinHit = 0xD6A0734Fu;
-constexpr uint32_t kVar_Transform = 0x87208BC1u;
-constexpr uint32_t kState_PenguinLaunched = 0xFDBEC507u;
+constexpr uint32_t kClip_PenguinWalk = ape::NameHash("MoveFast");
+constexpr uint32_t kClip_PenguinIdle = ape::NameHash("Idle");
+constexpr uint32_t kClip_PenguinPulled = ape::NameHash("Taunt");
+constexpr uint32_t kClip_PenguinPulledEarly = ape::NameHash("Spook");
+constexpr uint32_t kClip_PenguinFly = ape::NameHash("JumpAir");
+constexpr uint32_t kClip_PenguinHit = ape::NameHash("Penguin_Punch_Hit");
+constexpr uint32_t kVar_Transform = ape::NameHash("Matrix");
+constexpr uint32_t kState_PenguinLaunched = ape::NameHash("slingshotair");
 constexpr uint32_t kState_PenguinHit = 0xFDBEDF50u;
 // The pterodactyl, its target and the spline flown during the intro.
-constexpr uint32_t kClip_Pterodactyl = 0x8919BDE9u;
+constexpr uint32_t kClip_Pterodactyl = ape::NameHash("PterodactylBaby_Fly");
 constexpr uint32_t kDef_Target = 0xC5877D2Du;
 constexpr uint32_t kSpline_Intro = 0xE720C39Cu;
 // The level's slingshot props, hidden while the game runs.
@@ -86,7 +87,7 @@ constexpr uint32_t kSlingshotProps[] = {
     0x13032ED3u, 0x4D62ABFEu, 0x13032ED4u, 0x4D62ABDDu, 0x4D62ABDEu, 0x4D62ABBEu,
     0x4D62ABBFu, 0x4D62ABC0u, 0x13032ED5u, 0x4D62ABFCu, 0x4D62ABFDu,
 };
-constexpr uint32_t kPart_Hidden = 0x435538CBu;
+constexpr uint32_t kPart_Hidden = ape::NameHash("CavemanCooperBone");
 constexpr uint32_t kHud_Lives3 = 0x95CF7160u;
 constexpr uint32_t kHud_Lives5 = 0xD45C946Eu;
 

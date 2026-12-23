@@ -239,11 +239,11 @@ bool BismarqueAI::CounterAttackReady(float dt)
 // @func 0x000463A8 BismarqueAI::UpdateTurnClip
 void BismarqueAI::UpdateTurnClip()
 {
-    constexpr uint32_t kClip_Idle = 0x04B4B51Au;
-    constexpr uint32_t kClip_IdleState12 = 0x50292BA3u;   // states 0x12 and 0x14
+    constexpr uint32_t kClip_Idle = ape::NameHash("Skate");
+    constexpr uint32_t kClip_IdleState12 = ape::NameHash("SkateFaster");  // states 0x12 and 0x14
     constexpr uint32_t kClip_IdleState3 = 0x82E16876u;
-    constexpr uint32_t kClip_TurnLeft = 0x7BBD2697u;      // NOTE: sides assumed
-    constexpr uint32_t kClip_TurnRight = 0xDAB0BC0Cu;
+    constexpr uint32_t kClip_TurnLeft = ape::NameHash("Skate_Right");  // NOTE: sides assumed
+    constexpr uint32_t kClip_TurnRight = ape::NameHash("Skate_Left");
     if (!CharacterClipFinished(characterComp) && currentClip != kClip_Idle)
         return;
     uint32_t idleClip = kClip_Idle;
@@ -322,12 +322,12 @@ void BismarqueAI::SetFightVisualsHidden(bool hidden)
     }
     for (QteButton& button : qteButtons) {
         if (button.script)
-            button.script->SetStateAndUpdate(hidden ? 0x8C3F8D2Eu : 0x28298107u);
+            button.script->SetStateAndUpdate(hidden ? ape::NameHash("Paused") : ape::NameHash("unpaused"));
     }
 }
 
 namespace {
-constexpr uint32_t kBarrierState_Destroy = 0x879F2BDAu;
+constexpr uint32_t kBarrierState_Destroy = ape::NameHash("Destroy");
 
 void KillBarrier(Entity* barrier)
 {
@@ -385,9 +385,9 @@ void BismarqueAI::ThrowBarriers()
 // @func 0x000460A0 BismarqueAI::BeatdownPunch
 void BismarqueAI::BeatdownPunch(float dt, bool forced)
 {
-    constexpr uint32_t kClip_PunchRight = 0x70B11DC9u;   // NOTE: clip names unknown
-    constexpr uint32_t kClip_PunchLeft = 0x24A8169Au;
-    constexpr uint32_t kCommand_Idle = 0x9EA78345u;
+    constexpr uint32_t kClip_PunchRight = ape::NameHash("HitReact_Right");  // NOTE: clip names unknown
+    constexpr uint32_t kClip_PunchLeft = ape::NameHash("HitReact_Left");
+    constexpr uint32_t kCommand_Idle = ape::NameHash("PlayAnim");
     Entity* player = PlayerCharacter();
     const bool punchPressed = (Pad0ButtonsDown() & 0x30u) != 0;
     punchCooldown -= dt;
@@ -399,7 +399,7 @@ void BismarqueAI::BeatdownPunch(float dt, bool forced)
     if (CharacterPlayClip(characterComp, clip))
         currentClip = clip;
     if (auto* playerAI = player ? dynamic_cast<AIController*>(player->listener) : nullptr)
-        playerAI->OnScriptCommand(kCommand_Idle, left ? 0x202272F9u : 0xE4824D4Au, 0, 0.0f);
+        playerAI->OnScriptCommand(kCommand_Idle, left ? ape::NameHash("Grizz_Punch_Left") : 0xE4824D4Au, 0, 0.0f);
     field_308 ^= kBeat_LeftSide;
     punchCooldown = g_bismarqueBeatdownPunchCooldownTimeMax;
 
@@ -421,7 +421,7 @@ void BismarqueAI::BeatdownPunch(float dt, bool forced)
     queuedHitAmount = forced ? 1000.0f : g_bismarqueBeatdownSmackDamage;
     field_308 |= kBeat_Landed;
     if (effectScript)
-        effectScript->SetStateAndUpdate(0x8178FFDCu);
+        effectScript->SetStateAndUpdate(ape::NameHash("OnBeatdownHit"));
 }
 
 // @func 0x00043BC0 BismarqueAI::StartQteRound
@@ -441,7 +441,7 @@ void BismarqueAI::StartQteRound()
     field_2B8 = 0;
     SetQteTriggersEnabled(true, false);
     if (effectScript)
-        effectScript->SetStateAndUpdate(0x8C0A3A7Eu);
+        effectScript->SetStateAndUpdate(ape::NameHash("OnQTEGrizzSeqStart"));
     qteHudState = 4;
     qteSetCount = 0;
 
@@ -476,7 +476,7 @@ void BismarqueAI::StartQteRound()
                             static_cast<ape::ApeAnimScriptIntVar*>(var)->SetInt(value);
                     };
                     setInt(0x3257B96Cu, int32_t(key.button));
-                    setInt(0x71FE8003u, key.neverFreeze);
+                    setInt(ape::NameHash("NeverFreeze"), key.neverFreeze);
                     script->Update(0.0f);
                 }
                 qteButtons.PushBack(button);
@@ -516,10 +516,10 @@ void BismarqueAI::RestartQteButtons(int skip)
 }
 
 namespace {
-constexpr uint32_t kCmd_Idle = 0x002237D4u;            // "Idle"
-constexpr uint32_t kScript_QteGameEnd = 0x10853AC7u;   // NOTE: effect script state names unknown
+constexpr uint32_t kCmd_Idle = ape::NameHash("Idle");
+constexpr uint32_t kScript_QteGameEnd = ape::NameHash("QTEGameEnd");  // NOTE: effect script state names unknown
 constexpr uint32_t kScript_QteFailEnd = 0x8EE99063u;
-constexpr uint32_t kHudClip_QteClose = 0x2DBFDC05u;
+constexpr uint32_t kHudClip_QteClose = ape::NameHash("SkateMenu_OutroMurray");
 constexpr int kState_QteGame = 25;
 constexpr int kState_QteFail = 27;
 
@@ -594,21 +594,21 @@ void BismarqueAI::ExitState()
 namespace {
 // Clips and effect script states of EnterState. NOTE: only the idle clips
 // are known by role; the rest are named after the state that plays them.
-constexpr uint32_t kClip_Idle = 0x04B4B51Au;
+constexpr uint32_t kClip_Idle = ape::NameHash("Skate");
 constexpr uint32_t kClip_IdleState3 = 0x82E16876u;
-constexpr uint32_t kClip_IdleMove = 0x50292BA3u;        // states 18 and 20
-constexpr uint32_t kClip_State1 = 0x5A69F3D9u;
-constexpr uint32_t kClip_State2 = 0xFE3B4A0Au;          // also state 12
-constexpr uint32_t kClip_State4 = 0x756F42BAu;
-constexpr uint32_t kClip_State13 = 0xBBF65A5Du;
-constexpr uint32_t kClip_State14 = 0xCA841FD9u;
-constexpr uint32_t kClip_State15 = 0x114B8A33u;
-constexpr uint32_t kClip_State16 = 0x7BD5E7E9u;
-constexpr uint32_t kClip_Retreat = 0xDAB42407u;         // states 17 and 19
-constexpr uint32_t kClip_GroundSmash = 0x01E3739Bu;     // state 21
+constexpr uint32_t kClip_IdleMove = ape::NameHash("SkateFaster");  // states 18 and 20
+constexpr uint32_t kClip_State1 = ape::NameHash("Attack_Spin");
+constexpr uint32_t kClip_State2 = ape::NameHash("Skate_Stop_B");  // also state 12
+constexpr uint32_t kClip_State4 = ape::NameHash("Super_Ice_Slice");
+constexpr uint32_t kClip_State13 = ape::NameHash("Whale_Splash");
+constexpr uint32_t kClip_State14 = ape::NameHash("Whale_Splash_End");
+constexpr uint32_t kClip_State15 = ape::NameHash("Tantrum_Attack_Start");
+constexpr uint32_t kClip_State16 = ape::NameHash("Skate_Taunt");
+constexpr uint32_t kClip_Retreat = ape::NameHash("Skate_Stop");  // states 17 and 19
+constexpr uint32_t kClip_GroundSmash = ape::NameHash("SuperSpinGroundSmash_Start");  // state 21
 constexpr uint32_t kClip_State22 = 0x42CE6658u;
-constexpr uint32_t kClip_QteFail = 0x7431285Cu;         // state 27
-constexpr uint32_t kClip_State31 = 0x10D5AAD1u;
+constexpr uint32_t kClip_QteFail = ape::NameHash("Crash_Loop");  // state 27
+constexpr uint32_t kClip_State31 = ape::NameHash("Spinout_Start_Once");
 constexpr uint32_t kClip_State32 = 0xFFCBB967u;
 
 // The "talk" states 33-40: an effect script state and a clip each
@@ -618,31 +618,31 @@ struct ScriptedClip {
     uint32_t clip;
 };
 constexpr ScriptedClip kScriptedClips[8] = {
-    {0xDB4F3BD1u, 0x895D85C6u},   // 33
-    {0xE1DD78E9u, 0x421C984Bu},   // 34
-    {0x57DE3B80u, 0xFA453C1Bu},   // 35
-    {0x094D59C0u, 0xCD1EDFF4u},   // 36
-    {0x1DA2B46Fu, 0xD401F4BBu},   // 37
-    {0xDAB6E1B9u, 0xD1DC64EDu},   // 38
-    {0x27DF74B7u, 0x060EF9DFu},   // 39
-    {0xADF6D69Cu, 0xBE59B1C4u},   // 40
+    {ape::NameHash("StartIceBarrierTantrumAttack"), ape::NameHash("IceBarrier_Tantrum_Attack_Start")},  // 33
+    {ape::NameHash("StartIceBarrierAxelSprayAttack"), 0x421C984Bu},  // 34
+    {ape::NameHash("StartIceBarrierTaunt"), ape::NameHash("IceBarrier_Taunt")},  // 35
+    {ape::NameHash("StartIceBarrierThrowPieces_Start"), ape::NameHash("IceBarrier_Throw_Pieces_Start")},  // 36
+    {0x1DA2B46Fu, ape::NameHash("IceBarrier_Throw_Pieces_Rampup")},  // 37
+    {ape::NameHash("StartIceBarrierThrowPieces_End"), ape::NameHash("IceBarrier_Throw_Pieces_End")},  // 38
+    {ape::NameHash("OnIceBarrierHitReact"), ape::NameHash("IceBarrier_HitReact")},  // 39
+    {ape::NameHash("OnIceBarrierHitRecover"), ape::NameHash("IceBarrier_HitRecover")},  // 40
 };
-constexpr uint32_t kScript_State2 = 0xEC775DE5u;
-constexpr uint32_t kScript_State12 = 0xF8999493u;
-constexpr uint32_t kScript_State13 = 0x2666C6F6u;
-constexpr uint32_t kScript_State15 = 0x73A28C9Du;
-constexpr uint32_t kScript_GroundSmash = 0x4CB033CBu;
+constexpr uint32_t kScript_State2 = ape::NameHash("PreStopSuperIceSliceAttack");
+constexpr uint32_t kScript_State12 = ape::NameHash("PreStopWhaleSplashAttack");
+constexpr uint32_t kScript_State13 = ape::NameHash("StartWhaleSplashAttack");
+constexpr uint32_t kScript_State15 = ape::NameHash("StartTantrumAttack");
+constexpr uint32_t kScript_GroundSmash = ape::NameHash("StartGroundPoundAttack");
 constexpr uint32_t kScript_State23 = 0x04E9A74Eu;
-constexpr uint32_t kScript_State24 = 0xC1AA7316u;
-constexpr uint32_t kScript_QteFail = 0x7B8F05EAu;
+constexpr uint32_t kScript_State24 = ape::NameHash("QTEGameStartFromFail");
+constexpr uint32_t kScript_QteFail = ape::NameHash("BeatdownStart");
 constexpr uint32_t kBarrierScript_Throw = 0xB4273E10u;
-constexpr uint32_t kCutscene_State23 = 0x4C79068Au;
-constexpr uint32_t kCutscene_State24 = 0x6DCC2BD6u;
-constexpr uint32_t kCutscene_State28 = 0x6AB56313u;
+constexpr uint32_t kCutscene_State23 = ape::NameHash("JurassicThievery_IGC_GrizQTE_Start");
+constexpr uint32_t kCutscene_State24 = ape::NameHash("JurassicThievery_IGC_GrizQTE_Fail");
+constexpr uint32_t kCutscene_State28 = ape::NameHash("JurassicThievery_IGC_Beatdown_End");
 constexpr uint32_t kCutsceneLib = 0x7719A548u;
 // Command the player's AI gets when the QTE fails. NOTE: names unknown.
-constexpr uint32_t kCmd_QteFail = 0x9EA78345u;
-constexpr uint32_t kCmd_QteFailArg = 0xCF635CA0u;
+constexpr uint32_t kCmd_QteFail = ape::NameHash("PlayAnim");
+constexpr uint32_t kCmd_QteFailArg = ape::NameHash("Murray_Combat_Idle");
 } // namespace
 
 // @func 0x000449A8 BismarqueAI::EnterState
@@ -878,8 +878,8 @@ void BismarqueAI::TakeNextTravelSpline()
 // @func 0x00042E30 BismarqueAI::ChooseState
 void BismarqueAI::ChooseState()
 {
-    constexpr uint32_t kClip_QteGame = 0x04B4B51Au;      // NOTE: clip name unknown
-    constexpr uint32_t kScript_StepsRestart = 0xB454D2CAu;
+    constexpr uint32_t kClip_QteGame = ape::NameHash("Skate");  // NOTE: clip name unknown
+    constexpr uint32_t kScript_StepsRestart = ape::NameHash("Bismarque_ShieldFXOn");
     if (characterComp && !CharacterClipFinished(characterComp))
         return;
 
@@ -984,7 +984,7 @@ void BismarqueAI::ReleaseQteButton(QteButton& button)
         button.object = nullptr;
     }
     if (button.script) {
-        button.script->SetStateAndUpdate(0x00010CBBu);   // "End"
+        button.script->SetStateAndUpdate(ape::NameHash("End"));
         button.script->SetRemoveWhenFinished(true);
         button.script = nullptr;
     }
@@ -1057,7 +1057,7 @@ void BismarqueAI::RepelPlayer()
 
     if (EntityComponent* component = entity::EntityComponent03(player))
         component->ResetState();
-    constexpr uint32_t kClip_KnockBack = 0x0022EC2Eu;   // NOTE: name not known
+    constexpr uint32_t kClip_KnockBack = ape::NameHash("Jump");  // NOTE: name not known
     CharacterPlayClipNoBlend(player->GetCharacterComponent(), kClip_KnockBack);
     player->SetState(0, 1);
     player->SetState(1, 1);
@@ -1090,8 +1090,8 @@ void BismarqueAI::StartPhase()
     }
     if (!effectScript)
         return;
-    effectScript->SetStateAndUpdate(0xB454D2CAu);
-    static const uint32_t kPhaseStates[3] = { 0x1C75088Du, 0x1E29E12Cu, 0x1FDEB9CBu };
+    effectScript->SetStateAndUpdate(ape::NameHash("Bismarque_ShieldFXOn"));
+    static const uint32_t kPhaseStates[3] = { ape::NameHash("OnPhase1Start"), ape::NameHash("OnPhase2Start"), ape::NameHash("OnPhase3Start") };
     if (phase >= 0 && phase < 3)
         effectScript->SetStateAndUpdate(kPhaseStates[phase]);
 }
@@ -1102,12 +1102,12 @@ void BismarqueAI::OnScriptCommand(uint32_t command, uint32_t arg1, uint32_t arg2
     (void)arg1; (void)arg2; (void)value;
     // NOTE: the command names are not in the binary.
     switch (command) {
-    case 0x2DAE1199u: SetState(0x1B); break;
-    case 0xF3626E10u: SetState(0x19); break;
+    case ape::NameHash("StartBeatdownStunned"): SetState(0x1B); break;
+    case ape::NameHash("QTE_Activate"): SetState(0x19); break;
     case 0xDE32106Au: SetState(0x1D); break;
-    case 0xB9EDFAB5u: phase = 2; StartPhase(); break;
-    case 0xB9EDFAB4u: phase = 1; StartPhase(); break;
-    case 0xB9EDFAB3u: phase = 0; StartPhase(); break;
+    case ape::NameHash("SetToPhase3"): phase = 2; StartPhase(); break;
+    case ape::NameHash("SetToPhase2"): phase = 1; StartPhase(); break;
+    case ape::NameHash("SetToPhase1"): phase = 0; StartPhase(); break;
     default: break;
     }
 }
@@ -1352,13 +1352,13 @@ void BismarqueAI::OnMessage(const entity::EntityMessage& msg)
     // NOTE: message names are not known.
     switch (msg.id) {
     case 0x98102843u:   // a stalactite marker near the player
-    case 0xC03E7705u:   // ... and all markers turn to the mid colour
-    case 0xAA1A52F3u:   // ... and all stalactites fall
+    case ape::NameHash("Proc_TantrumStompMid"):  // ... and all markers turn to the mid colour
+    case ape::NameHash("Proc_TantrumStompFinal"):  // ... and all stalactites fall
         AddStalactiteMarker();
-        if (msg.id == 0xC03E7705u) {
+        if (msg.id == ape::NameHash("Proc_TantrumStompMid")) {
             for (AttackRecord& record : attackRecords)
                 TintMarker(record.entity, g_bismarqueStalactiteGroundMarkerColorMid);
-        } else if (msg.id == 0xAA1A52F3u) {
+        } else if (msg.id == ape::NameHash("Proc_TantrumStompFinal")) {
             for (AttackRecord& record : attackRecords) {
                 TintMarker(record.entity, g_bismarqueStalactiteGroundMarkerColorEnd);
                 entity::EntityDef* stalactiteDef = spawnDefs[0];
@@ -1372,11 +1372,11 @@ void BismarqueAI::OnMessage(const entity::EntityMessage& msg)
             }
         }
         break;
-    case 0x027CF1EEu:   // markers below the spawners, mid colour
-    case 0x56A5B79Cu:   // ... the spawners drop their stalactites
-    case 0xC7E0BDFAu:   // ... markers only
+    case ape::NameHash("TantrumStompMid"):  // markers below the spawners, mid colour
+    case ape::NameHash("TantrumStompFinal"):  // ... the spawners drop their stalactites
+    case ape::NameHash("TantrumStomp"):  // ... markers only
         SpawnStalactiteMarkers();
-        if (msg.id == 0x56A5B79Cu) {
+        if (msg.id == ape::NameHash("TantrumStompFinal")) {
             for (AttackRecord& record : attackRecords) {
                 Spawner* spawner = record.spawner;
                 SpawnerDespawnAndReset(*spawner);
@@ -1386,7 +1386,7 @@ void BismarqueAI::OnMessage(const entity::EntityMessage& msg)
                     record.stalactite = spawner->spawned.front();
                 TintMarker(record.entity, g_bismarqueStalactiteGroundMarkerColorEnd);
             }
-        } else if (msg.id == 0x027CF1EEu) {
+        } else if (msg.id == ape::NameHash("TantrumStompMid")) {
             for (AttackRecord& record : attackRecords)
                 TintMarker(record.entity, g_bismarqueStalactiteGroundMarkerColorMid);
         }
@@ -1434,7 +1434,7 @@ void BismarqueAI::OnMessage(const entity::EntityMessage& msg)
         }
         break;
     }
-    case 0xB32209EAu: { // the blizzard starts
+    case ape::NameHash("TurnOnGrizzWind"): {  // the blizzard starts
         if (!blizzard)
             break;
         blizzard->SetEnabled(true);
@@ -1443,11 +1443,11 @@ void BismarqueAI::OnMessage(const entity::EntityMessage& msg)
             objects::WindFieldAddEntity(blizzard, player);
         break;
     }
-    case 0xDA909E14u:   // the blizzard stops
+    case ape::NameHash("TurnOffGrizzWind"):  // the blizzard stops
         if (blizzard)
             blizzard->SetEnabled(false);
         break;
-    case 0x60BB2C95u: { // the barrier attack (mode B)
+    case ape::NameHash("GroundSmash"): {  // the barrier attack (mode B)
         ClearAttack();
         modeFlags |= 0x80000000u;
         StartBarrierAttack();
@@ -1456,20 +1456,20 @@ void BismarqueAI::OnMessage(const entity::EntityMessage& msg)
             static_cast<entity::Character*>(player)->SetReference1AC(character);
         break;
     }
-    case 0xEF5E0612u:   // the barriers are thrown (mode C)
+    case ape::NameHash("ThrowIceBarrier"):  // the barriers are thrown (mode C)
         ThrowBarriers();
         modeFlags = (modeFlags & 0x7FFFFFFFu) | 0x40000000u;
         break;
-    case 0x21FB919Bu:
+    case ape::NameHash("TurnOffShield"):
         if (effectScript)
-            effectScript->SetStateAndUpdate(0xD64585C4u);
+            effectScript->SetStateAndUpdate(ape::NameHash("Bismarque_ShieldFXOff"));
         break;
-    case 0x1F4BADC5u:
+    case ape::NameHash("RepelPlayer"):
         RepelPlayer();
         break;
-    case 0x1C8EA8E5u:   // skate blur on
-    case 0x43FD3D0Fu: { // ... and off
-        const uint32_t mode = msg.id == 0x1C8EA8E5u ? 6u : 0u;
+    case ape::NameHash("TurnOnSkateBlur"):  // skate blur on
+    case ape::NameHash("TurnOffSkateBlur"): {  // ... and off
+        const uint32_t mode = msg.id == ape::NameHash("TurnOnSkateBlur") ? 6u : 0u;
         auto* fx = static_cast<components::FxComponent*>(fxComponent);
         if (g_bismarqueEnableSkateBlur && fx && fx->CurrentMode() != mode)
             fx->SetMode(mode);
@@ -1482,7 +1482,7 @@ void BismarqueAI::OnMessage(const entity::EntityMessage& msg)
     case 0x560A2252u:
         SetFightVisualsHidden(false);
         break;
-    case 0xA576077Du: { // health loot
+    case ape::NameHash("SpawnHealthFromGrizz"): {  // health loot
         Entity* player = PlayerCharacter();
         ThrowCollectibleParams params;
         InitThrowCollectibleParams(params);
@@ -1496,7 +1496,7 @@ void BismarqueAI::OnMessage(const entity::EntityMessage& msg)
         ThrowCollectibles(params);
         break;
     }
-    case 0xC3BDFD8Du: { // a shock-wave ring starts where Bismarque stands
+    case ape::NameHash("ExecuteRingAttack"): {  // a shock-wave ring starts where Bismarque stands
         AttackRing ring{};
         ring.position = transform.translation;
         ring.radius = 0.0f;
@@ -1584,7 +1584,7 @@ namespace {
 constexpr uint32_t kListen_Game = 0x846BF162u;
 constexpr uint32_t kListen_Bismarque = 0xD765879Au;
 constexpr uint32_t kPoint_PlayfieldCentre = 0x075A938Bu;
-constexpr uint32_t kHudContext_Bismarque = 0x869F408Fu;
+constexpr uint32_t kHudContext_Bismarque = ape::NameHash("Bismarque");
 constexpr uint32_t kHud_QteGame = 0x82E4A579u;
 constexpr uint32_t kGeom_MarkerA = 0x8C6DAA6Fu;
 constexpr uint32_t kGeom_MarkerB = 0xF1D6E7EBu;
@@ -1595,11 +1595,11 @@ constexpr uint32_t kGeom_QteTemplates[4] = {0x39D56C70u, 0x39D56C6Cu, 0x39D56C67
 constexpr uint32_t kEntity_QteTriggerA = 0xDAA26238u;
 constexpr uint32_t kEntity_QteTriggerB = 0xDAA26237u;
 constexpr uint32_t kEntity_QteEndTrigger = 0x431E9133u;
-constexpr uint32_t kSpawnDefNames[3] = {0x3F039EACu, 0x28CF76CCu, 0xF393A4E2u};
-constexpr uint32_t kHandBones[2] = {0x7BF1ACBBu, 0x7BF1ACC1u};
+constexpr uint32_t kSpawnDefNames[3] = {0x3F039EACu, ape::NameHash("Stalactite_GroundMarker"), 0xF393A4E2u};
+constexpr uint32_t kHandBones[2] = {ape::NameHash("Foot_L"), ape::NameHash("Foot_R")};
 constexpr uint32_t kCutsceneLibrary = 0x7719A548u;
-constexpr uint32_t kCutscene_ToBeatdown = 0x141B942Bu;
-constexpr uint32_t kCutscene_ToBeatdownFinal = 0x1F5E180Bu;
+constexpr uint32_t kCutscene_ToBeatdown = ape::NameHash("JurassicThievery_IGC_GrizQTE_Success");
+constexpr uint32_t kCutscene_ToBeatdownFinal = ape::NameHash("JurassicThievery_IGC_GrizQTE_SuccessFinal");
 constexpr int kState_Minigame = 0x17;
 constexpr int kState_Beatdown = 0x1A;
 // Trigger entities carry entity type bit 23 (the end trigger bit 24).
@@ -1784,11 +1784,11 @@ namespace {
 constexpr int kState_PhaseWon = 0x1B;      // NOTE: names from the transitions
 constexpr int kState_NextPhase = 0x1C;
 constexpr int kState_FightWon = 0x1E;
-constexpr uint32_t kPhaseScript_Phase0 = 0x648476DAu;
-constexpr uint32_t kPhaseScript_Phase1 = 0xB52E54DBu;
-constexpr uint32_t kPhaseScript_Phase2 = 0x05D832DCu;
-constexpr uint32_t kEvent_BeatdownDone = 0x95A9D9BAu;
-constexpr uint32_t kTrailTexture = 0x54A4C219u;
+constexpr uint32_t kPhaseScript_Phase0 = ape::NameHash("OnPhase1FinalBeatdownHit");
+constexpr uint32_t kPhaseScript_Phase1 = ape::NameHash("OnPhase2FinalBeatdownHit");
+constexpr uint32_t kPhaseScript_Phase2 = ape::NameHash("OnPhase3FinalBeatdownHit");
+constexpr uint32_t kEvent_BeatdownDone = ape::NameHash("GrizzBossDefeated_Phase3");
+constexpr uint32_t kTrailTexture = ape::NameHash("SwooshN_C.tga");
 } // namespace
 
 // @func 0x0003FAE8 BismarqueAI::TickEntity
@@ -1906,36 +1906,36 @@ namespace {
 
 // Hit reactions of the attack ring and the whale splash. NOTE: names unknown.
 constexpr uint32_t kReaction_AttackRing = 0x00011A6Bu;
-constexpr uint32_t kReaction_WhaleSplash = 0x92686A97u;
+constexpr uint32_t kReaction_WhaleSplash = ape::NameHash("Strong");
 // Effect script states of the QTE game and the button scripts. NOTE: names unknown.
-constexpr uint32_t kScript_BarrierThrown = 0x04C1AEC6u;   // a thrown barrier piece's script
+constexpr uint32_t kScript_BarrierThrown = ape::NameHash("Throw");  // a thrown barrier piece's script
 constexpr uint32_t kScript_ButtonReveal = 0x7E5F46C8u;    // the question mark becomes the button
-constexpr uint32_t kScript_ButtonPressed = 0xF26658F9u;
-constexpr uint32_t kScript_ButtonMissed = 0x0BDE49C8u;
-constexpr uint32_t kScript_QteBismarqueHit = 0x2D2EEE36u;
-constexpr uint32_t kScript_QtePlayerSide = 0x7896F286u;
-constexpr uint32_t kScript_QtePlayerHit = 0x417BFB2Eu;
-constexpr uint32_t kScript_QteWon = 0xBB9BD499u;
+constexpr uint32_t kScript_ButtonPressed = ape::NameHash("inputSuccess");
+constexpr uint32_t kScript_ButtonMissed = ape::NameHash("inputFail");
+constexpr uint32_t kScript_QteBismarqueHit = ape::NameHash("OnQTEGrizzButtonSuccess");
+constexpr uint32_t kScript_QtePlayerSide = ape::NameHash("OnQTEMurraySeqStart");
+constexpr uint32_t kScript_QtePlayerHit = ape::NameHash("OnQTEMurrayButtonSuccess");
+constexpr uint32_t kScript_QteWon = ape::NameHash("OnQTEWin");
 constexpr uint32_t kScript_QteMissedPhase0 = 0xD37F0254u;  // + phase (0-2)
 // HUD clips of the QTE element.
-constexpr uint32_t kHudClip_QtePlayerSide = 0x999F65A6u;
-constexpr uint32_t kHudClip_QteNextRound = 0xD3123238u;
+constexpr uint32_t kHudClip_QtePlayerSide = ape::NameHash("SkateMenu_Murray");
+constexpr uint32_t kHudClip_QteNextRound = ape::NameHash("SkateMenu_Grizz");
 // Commands for the player's AI controller during the QTE and the beatdown.
-constexpr uint32_t kCommand_ChaseFollow = 0x2D3BB513u;
-constexpr uint32_t kCommand_Idle = 0x9EA78345u;
-constexpr uint32_t kCommandArg_PunchedLeft = 0x202272F9u;
+constexpr uint32_t kCommand_ChaseFollow = ape::NameHash("ChasePlayAnim");
+constexpr uint32_t kCommand_Idle = ape::NameHash("PlayAnim");
+constexpr uint32_t kCommandArg_PunchedLeft = ape::NameHash("Grizz_Punch_Left");
 constexpr uint32_t kCommandArg_PunchedRight = 0xE4824D4Au;
-constexpr uint32_t kCommandArg_Recover = 0xCF635CA0u;
+constexpr uint32_t kCommandArg_Recover = ape::NameHash("Murray_Combat_Idle");
 // Clips of the beatdown state.
-constexpr uint32_t kClip_BeatPunchRight = 0x70B11DC9u;
-constexpr uint32_t kClip_BeatPunchLeft = 0x24A8169Au;
+constexpr uint32_t kClip_BeatPunchRight = ape::NameHash("HitReact_Right");
+constexpr uint32_t kClip_BeatPunchLeft = ape::NameHash("HitReact_Left");
 // Cutscenes after the last QTE round (phase 2 and earlier phases).
-constexpr uint32_t kCutscene_QteWonFinal = 0x1F5E180Bu;
-constexpr uint32_t kCutscene_QteWon = 0x141B942Bu;
+constexpr uint32_t kCutscene_QteWonFinal = ape::NameHash("JurassicThievery_IGC_GrizQTE_SuccessFinal");
+constexpr uint32_t kCutscene_QteWon = ape::NameHash("JurassicThievery_IGC_GrizQTE_Success");
 constexpr uint32_t kCutsceneLib_Qte = 0x7719A548u;
 // Game events recorded when phases 0 and 1 end.
-constexpr uint32_t kEvent_Phase0Done = 0x95A9D9B8u;
-constexpr uint32_t kEvent_Phase1Done = 0x95A9D9B9u;
+constexpr uint32_t kEvent_Phase0Done = ape::NameHash("GrizzBossDefeated_Phase1");
+constexpr uint32_t kEvent_Phase1Done = ape::NameHash("GrizzBossDefeated_Phase2");
 // Pad buttons of the four QTE key kinds.
 constexpr uint32_t kQtePadButtons[4] = {0x20, 0x10, 0x40, 0x80};
 constexpr float kPi = 3.1415927f;

@@ -440,7 +440,7 @@ public:
     // @func 0x007821B4 AINavJumpLinkSettingDef::GetName
     const char* GetName() const override { return "AINavJumpLinkSetting"; }
     // @func 0x007821C0 AINavJumpLinkSettingDef::GetTypeHash
-    uint32_t GetTypeHash() const override { return 0xD3124ACD; }
+    uint32_t GetTypeHash() const override { return ape::NameHash("AINavJumpLinkSetting"); }
 
     // @func 0x0043B450 AINavJumpLinkSettingDef::InitParams
     void InitParams() override
@@ -459,7 +459,7 @@ public:
     // @func 0x0043B778 AINavJumpLinkSettingDef::CreateSetting
     Setting* CreateSetting(const char* name) override { return new SAISetting<AINavJumpLinkSettingDef>(this, name); }
 };
-static_assert(NameHash("AINavJumpLinkSetting") == 0xD3124ACD, "type hash");
+static_assert(NameHash("AINavJumpLinkSetting") == ape::NameHash("AINavJumpLinkSetting"), "type hash");
 
 class AIProxyPointSettingDef final : public SettingDef {
 public:
@@ -470,7 +470,7 @@ public:
     // @func 0x007822EC AIProxyPointSettingDef::GetName
     const char* GetName() const override { return "Sly_AIProxyPoint"; }
     // @func 0x007822F8 AIProxyPointSettingDef::GetTypeHash
-    uint32_t GetTypeHash() const override { return 0xF066BEC9; }
+    uint32_t GetTypeHash() const override { return ape::NameHash("Sly_AIProxyPoint"); }
 
     // @func 0x0043B800 AIProxyPointSettingDef::InitParams
     void InitParams() override
@@ -490,7 +490,7 @@ public:
     // @func 0x0043BBD0 AIProxyPointSettingDef::CreateSetting
     Setting* CreateSetting(const char* name) override { return new SAISetting<AIProxyPointSettingDef>(this, name); }
 };
-static_assert(NameHash("Sly_AIProxyPoint") == 0xF066BEC9, "type hash");
+static_assert(NameHash("Sly_AIProxyPoint") == ape::NameHash("Sly_AIProxyPoint"), "type hash");
 
 // Base of the two spawner definitions (vtable 0x00B21518). It is never
 // registered itself: its name is null and its type hash 0.
@@ -534,7 +534,7 @@ public:
     // @func 0x007824E8 EntitySpawnerSettingDef::GetName
     const char* GetName() const override { return "Sly_EntitySpawner"; }
     // @func 0x007824F4 EntitySpawnerSettingDef::GetTypeHash
-    uint32_t GetTypeHash() const override { return 0xC9064726; }
+    uint32_t GetTypeHash() const override { return ape::NameHash("Sly_EntitySpawner"); }
 
     // @func 0x0043C070 EntitySpawnerSettingDef::InitParams
     void InitParams() override
@@ -548,7 +548,7 @@ public:
     // @func 0x0043C128 EntitySpawnerSettingDef::CreateSetting
     Setting* CreateSetting(const char* name) override { return new SAISetting<EntitySpawnerSettingDef, SpawnerSetting>(this, name); }
 };
-static_assert(NameHash("Sly_EntitySpawner") == 0xC9064726, "type hash");
+static_assert(NameHash("Sly_EntitySpawner") == ape::NameHash("Sly_EntitySpawner"), "type hash");
 
 class AISpawnerSettingDef final : public SpawnerSettingDef {
 public:
@@ -559,7 +559,7 @@ public:
     // @func 0x00782618 AISpawnerSettingDef::GetName
     const char* GetName() const override { return "Sly_AISpawner"; }
     // @func 0x00782624 AISpawnerSettingDef::GetTypeHash
-    uint32_t GetTypeHash() const override { return 0xFF76E7C1; }
+    uint32_t GetTypeHash() const override { return ape::NameHash("Sly_AISpawner"); }
 
     // @func 0x0043C1B0 AISpawnerSettingDef::InitParams
     void InitParams() override
@@ -576,7 +576,7 @@ public:
     // @func 0x0043C35C AISpawnerSettingDef::CreateSetting
     Setting* CreateSetting(const char* name) override { return new SAISetting<AISpawnerSettingDef, SpawnerSetting>(this, name); }
 };
-static_assert(NameHash("Sly_AISpawner") == 0xFF76E7C1, "type hash");
+static_assert(NameHash("Sly_AISpawner") == ape::NameHash("Sly_AISpawner"), "type hash");
 
 class CameraShakeSettingDef final : public SettingDef {
 public:
@@ -587,7 +587,7 @@ public:
     // @func 0x00782748 CameraShakeSettingDef::GetName
     const char* GetName() const override { return "CameraShakeSetting"; }
     // @func 0x00782754 CameraShakeSettingDef::GetTypeHash
-    uint32_t GetTypeHash() const override { return 0x5D1AFC2F; }
+    uint32_t GetTypeHash() const override { return ape::NameHash("CameraShakeSetting"); }
 
     // @func 0x0043C3E4 CameraShakeSettingDef::InitParams
     void InitParams() override
@@ -602,7 +602,7 @@ public:
     // @func 0x0043C46C CameraShakeSettingDef::CreateSetting
     Setting* CreateSetting(const char* name) override { return new SAISetting<CameraShakeSettingDef>(this, name); }
 };
-static_assert(NameHash("CameraShakeSetting") == 0x5D1AFC2F, "type hash");
+static_assert(NameHash("CameraShakeSetting") == ape::NameHash("CameraShakeSetting"), "type hash");
 
 // Hot spot setting: 0x28 bytes on the console.
 class HotSpotSetting final : public Setting {
@@ -624,7 +624,7 @@ public:
     // @func 0x0078287C HotSpotSettingDef::GetName
     const char* GetName() const override { return "HotSpotSetting"; }
     // @func 0x00782888 HotSpotSettingDef::GetTypeHash
-    uint32_t GetTypeHash() const override { return 0xBC5EDCA1; }
+    uint32_t GetTypeHash() const override { return ape::NameHash("HotSpotSetting"); }
     // @func 0x00782904 HotSpotSettingDef::GetGroupHash
     uint32_t GetGroupHash() const override { return 0xC9D7446A; }
 
@@ -639,7 +639,7 @@ public:
     // @func 0x0043C554 HotSpotSettingDef::CreateSetting
     Setting* CreateSetting(const char* name) override { return new HotSpotSetting(this, name); }
 };
-static_assert(NameHash("HotSpotSetting") == 0xBC5EDCA1, "type hash");
+static_assert(NameHash("HotSpotSetting") == ape::NameHash("HotSpotSetting"), "type hash");
 
 class LaserGroupSettingDef final : public SettingDef {
 public:
@@ -650,7 +650,7 @@ public:
     // @func 0x007829C4 LaserGroupSettingDef::GetName
     const char* GetName() const override { return "Sly_LaserGroup"; }
     // @func 0x007829D0 LaserGroupSettingDef::GetTypeHash
-    uint32_t GetTypeHash() const override { return 0xA2A8CB13; }
+    uint32_t GetTypeHash() const override { return ape::NameHash("Sly_LaserGroup"); }
 
     // @func 0x0043C5DC LaserGroupSettingDef::InitParams
     void InitParams() override
@@ -664,7 +664,7 @@ public:
     // @func 0x0043C664 LaserGroupSettingDef::CreateSetting
     Setting* CreateSetting(const char* name) override { return new SAISetting<LaserGroupSettingDef>(this, name); }
 };
-static_assert(NameHash("Sly_LaserGroup") == 0xA2A8CB13, "type hash");
+static_assert(NameHash("Sly_LaserGroup") == ape::NameHash("Sly_LaserGroup"), "type hash");
 
 class LaserFixedSettingDef final : public SettingDef {
 public:
@@ -675,7 +675,7 @@ public:
     // @func 0x00782AFC LaserFixedSettingDef::GetName
     const char* GetName() const override { return "Sly_LaserFixed"; }
     // @func 0x00782B08 LaserFixedSettingDef::GetTypeHash
-    uint32_t GetTypeHash() const override { return 0xA296BC08; }
+    uint32_t GetTypeHash() const override { return ape::NameHash("Sly_LaserFixed"); }
 
     // @func 0x0043C6EC LaserFixedSettingDef::InitParams
     void InitParams() override
@@ -690,7 +690,7 @@ public:
     // @func 0x0043C9C0 LaserFixedSettingDef::CreateSetting
     Setting* CreateSetting(const char* name) override { return new SAISetting<LaserFixedSettingDef>(this, name); }
 };
-static_assert(NameHash("Sly_LaserFixed") == 0xA296BC08, "type hash");
+static_assert(NameHash("Sly_LaserFixed") == ape::NameHash("Sly_LaserFixed"), "type hash");
 
 class LaserAnchorSettingDef final : public SettingDef {
 public:
@@ -701,7 +701,7 @@ public:
     // @func 0x00782C34 LaserAnchorSettingDef::GetName
     const char* GetName() const override { return "Sly_LaserAnchor"; }
     // @func 0x00782C40 LaserAnchorSettingDef::GetTypeHash
-    uint32_t GetTypeHash() const override { return 0xA7F58081; }
+    uint32_t GetTypeHash() const override { return ape::NameHash("Sly_LaserAnchor"); }
 
     // @func 0x0043CA48 LaserAnchorSettingDef::InitParams
     void InitParams() override
@@ -726,7 +726,7 @@ public:
     // @func 0x0043CEC0 LaserAnchorSettingDef::CreateSetting
     Setting* CreateSetting(const char* name) override { return new SAISetting<LaserAnchorSettingDef>(this, name); }
 };
-static_assert(NameHash("Sly_LaserAnchor") == 0xA7F58081, "type hash");
+static_assert(NameHash("Sly_LaserAnchor") == ape::NameHash("Sly_LaserAnchor"), "type hash");
 
 class LaserSplineSettingDef final : public SettingDef {
 public:
@@ -737,7 +737,7 @@ public:
     // @func 0x00782D6C LaserSplineSettingDef::GetName
     const char* GetName() const override { return "Sly_LaserSpline"; }
     // @func 0x00782D78 LaserSplineSettingDef::GetTypeHash
-    uint32_t GetTypeHash() const override { return 0xC6CD059D; }
+    uint32_t GetTypeHash() const override { return ape::NameHash("Sly_LaserSpline"); }
 
     // @func 0x0043CF48 LaserSplineSettingDef::InitParams
     void InitParams() override
@@ -768,7 +768,7 @@ public:
     // @func 0x0043D480 LaserSplineSettingDef::CreateSetting
     Setting* CreateSetting(const char* name) override { return new SAISetting<LaserSplineSettingDef>(this, name); }
 };
-static_assert(NameHash("Sly_LaserSpline") == 0xC6CD059D, "type hash");
+static_assert(NameHash("Sly_LaserSpline") == ape::NameHash("Sly_LaserSpline"), "type hash");
 
 class LaserFieldSettingDef final : public SettingDef {
 public:
@@ -779,7 +779,7 @@ public:
     // @func 0x00782EA4 LaserFieldSettingDef::GetName
     const char* GetName() const override { return "Sly_LaserField"; }
     // @func 0x00782EB0 LaserFieldSettingDef::GetTypeHash
-    uint32_t GetTypeHash() const override { return 0xA296758E; }
+    uint32_t GetTypeHash() const override { return ape::NameHash("Sly_LaserField"); }
 
     // @func 0x0043D508 LaserFieldSettingDef::InitParams
     void InitParams() override
@@ -806,7 +806,7 @@ public:
     // @func 0x0043D91C LaserFieldSettingDef::CreateSetting
     Setting* CreateSetting(const char* name) override { return new SAISetting<LaserFieldSettingDef>(this, name); }
 };
-static_assert(NameHash("Sly_LaserField") == 0xA296758E, "type hash");
+static_assert(NameHash("Sly_LaserField") == ape::NameHash("Sly_LaserField"), "type hash");
 
 class SpawnerGroupSettingDef final : public SettingDef {
 public:
@@ -817,7 +817,7 @@ public:
     // @func 0x00782FDC SpawnerGroupSettingDef::GetName
     const char* GetName() const override { return "Sly_SpawnerGroup"; }
     // @func 0x00782FE8 SpawnerGroupSettingDef::GetTypeHash
-    uint32_t GetTypeHash() const override { return 0xC0C6EED6; }
+    uint32_t GetTypeHash() const override { return ape::NameHash("Sly_SpawnerGroup"); }
 
     // @func 0x0043DAAC SpawnerGroupSettingDef::InitParams
     void InitParams() override
@@ -835,7 +835,7 @@ public:
     // @func 0x0043DE30 SpawnerGroupSettingDef::CreateSetting
     Setting* CreateSetting(const char* name) override { return new SAISetting<SpawnerGroupSettingDef>(this, name); }
 };
-static_assert(NameHash("Sly_SpawnerGroup") == 0xC0C6EED6, "type hash");
+static_assert(NameHash("Sly_SpawnerGroup") == ape::NameHash("Sly_SpawnerGroup"), "type hash");
 
 class TeleporterSettingDef final : public SettingDef {
 public:
@@ -846,7 +846,7 @@ public:
     // @func 0x00783114 TeleporterSettingDef::GetName
     const char* GetName() const override { return "Sly_Teleporter"; }
     // @func 0x00783120 TeleporterSettingDef::GetTypeHash
-    uint32_t GetTypeHash() const override { return 0xBBE4F197; }
+    uint32_t GetTypeHash() const override { return ape::NameHash("Sly_Teleporter"); }
 
     // @func 0x0043DEB8 TeleporterSettingDef::InitParams
     void InitParams() override
@@ -860,7 +860,7 @@ public:
     // @func 0x0043DFB8 TeleporterSettingDef::CreateSetting
     Setting* CreateSetting(const char* name) override { return new SAISetting<TeleporterSettingDef>(this, name); }
 };
-static_assert(NameHash("Sly_Teleporter") == 0xBBE4F197, "type hash");
+static_assert(NameHash("Sly_Teleporter") == ape::NameHash("Sly_Teleporter"), "type hash");
 
 class SentryLightSettingDef final : public SettingDef {
 public:
@@ -871,7 +871,7 @@ public:
     // @func 0x0078324C SentryLightSettingDef::GetName
     const char* GetName() const override { return "Sly_SentryLight"; }
     // @func 0x00783258 SentryLightSettingDef::GetTypeHash
-    uint32_t GetTypeHash() const override { return 0xE51273D8; }
+    uint32_t GetTypeHash() const override { return ape::NameHash("Sly_SentryLight"); }
 
     // @func 0x0043E1D8 SentryLightSettingDef::InitParams
     void InitParams() override
@@ -896,7 +896,7 @@ public:
     // @func 0x0043E48C SentryLightSettingDef::CreateSetting
     Setting* CreateSetting(const char* name) override { return new SAISetting<SentryLightSettingDef>(this, name); }
 };
-static_assert(NameHash("Sly_SentryLight") == 0xE51273D8, "type hash");
+static_assert(NameHash("Sly_SentryLight") == ape::NameHash("Sly_SentryLight"), "type hash");
 
 // Definition factories (one per class, listed in the definition table).
 // @func 0x00782308 CreateDef<T> (copy 1, Sly_AIProxyPoint)

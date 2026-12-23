@@ -998,7 +998,7 @@ ApeAnimScriptCommand* FireProjectileCommand::Create(XmlElement* element) const
 namespace {
 constexpr uint32_t kProjectileDefFlag = 0x2000u;   // EntityDef::classBits: physical entity definitions
 constexpr uint32_t kTypeBit_ProjectileB = 16;      // NOTE: assumed from the three curve values written
-constexpr uint32_t kVar_This = 0x0027469Eu;        // "this"
+constexpr uint32_t kVar_This = ape::NameHash("this");
 const ape::Quat kIdentityQuat = {0.0f, 0.0f, 0.0f, 1.0f};   // console global 0x01164C90
 
 entity::Entity* EntityFromObjectVar(ApeAnimScriptInstance* instance, uint32_t varHash)

@@ -1,5 +1,6 @@
 // openTIT - <JumpRope> component (see JumpRope.h).
 #include "sly/components/JumpRope.h"
+#include "ape/core/ApeString.h"
 #include "sly/entity/Character.h"
 
 #include "sly/entity/EntityDef.h"
@@ -21,8 +22,8 @@ namespace components {
 namespace {
 constexpr uint32_t kMsg_SteppedOn = 0x2FBD3D56u;
 constexpr uint32_t kMsg_SteppedOff = 0x340866A4u;
-constexpr uint32_t kTagSet_Spline = 0x922D3BD1u;   // "spline"
-constexpr uint32_t kTag_Type = 0x0027873Au;        // "type"
+constexpr uint32_t kTagSet_Spline = ape::NameHash("spline");
+constexpr uint32_t kTag_Type = ape::NameHash("type");
 constexpr float kGravity = 9.8f;
 
 ape::world::ApeSplineInstance* OwnerSpline(entity::Entity* owner)

@@ -1,5 +1,6 @@
 // openTIT - "ShootingGallery" goal (0x0033BEA4-0x0033E6EC).
 #include "sly/game/goals/GoalShootingGallery.h"
+#include "ape/core/ApeString.h"
 
 #include "ape/math/ApeMath.h"
 #include "platform/Platform.h"
@@ -20,13 +21,13 @@ namespace sly {
 namespace goals {
 
 namespace {
-constexpr uint32_t kAttr_Name = 0x0024728Bu;            // "Name"
-constexpr uint32_t kElem_Group = 0x040EFE5Fu;           // "Group"
-constexpr uint32_t kElem_Commands = 0x0ABBFA88u;        // "Commands"
-constexpr uint32_t kCmd_Pause = 0x04862DD6u;            // "Pause"
-constexpr uint32_t kCmd_EnableGroup = 0x2B995EBCu;      // NOTE: hash matches "EnableGroup"
+constexpr uint32_t kAttr_Name = ape::NameHash("Name");
+constexpr uint32_t kElem_Group = ape::NameHash("Group");
+constexpr uint32_t kElem_Commands = ape::NameHash("Commands");
+constexpr uint32_t kCmd_Pause = ape::NameHash("Pause");
+constexpr uint32_t kCmd_EnableGroup = ape::NameHash("EnableGroup");  // NOTE: hash matches "EnableGroup"
 constexpr uint32_t kElem_ScoreSources = 0xBDF2F786u;    // NOTE: name unknown
-constexpr uint32_t kElem_Type = 0x0027873Au;            // "Type"
+constexpr uint32_t kElem_Type = ape::NameHash("Type");
 // Listener group of the score reports and the message a target sends.
 constexpr uint32_t kListenScores = 0xA8B960FFu;
 constexpr uint32_t kMsg_Score = 0x36FB367Fu;
@@ -237,11 +238,11 @@ void GoalShootingGallery::Group::OnTargetGone(Spawner* spawner, bool flag)
 void GoalShootingGallery::Command::ParseGroupParams(ape::xml::XmlElement* xml)
 {
     xml->GetHash(kAttr_Name, &group, group);
-    xml->GetInt(0xC8B3AFB8u, &minActive, minActive);           // "minActive"
-    xml->GetInt(0x9AA8994Au, &maxActive, maxActive);           // "maxActive"
-    xml->GetInt(0x4810FC97u, &maxSpawn, maxSpawn);
-    xml->GetFloat(0xC0C3EAEDu, &delayBetweenMin, delayBetweenMin);   // "delayBetweenMin"
-    xml->GetFloat(0xC0C3E9FFu, &delayBetweenMax, delayBetweenMax);   // "delayBetweenMax"
+    xml->GetInt(ape::NameHash("minActive"), &minActive, minActive);
+    xml->GetInt(ape::NameHash("maxActive"), &maxActive, maxActive);
+    xml->GetInt(ape::NameHash("MaxSpawn"), &maxSpawn, maxSpawn);
+    xml->GetFloat(ape::NameHash("delayBetweenMin"), &delayBetweenMin, delayBetweenMin);
+    xml->GetFloat(ape::NameHash("delayBetweenMax"), &delayBetweenMax, delayBetweenMax);
     const char* name = xml->GetString(kAttr_Name);
     if (delayBetweenMax < delayBetweenMin)
         plat::Log(plat::LogLevel::Warning,
@@ -293,11 +294,11 @@ void GoalShootingGallery::Parse(ape::xml::XmlElement* xml)
             }
             Command* command = new Command();
             if (element == kCmd_Pause) {
-                child->GetFloat(0x00274ACDu, &command->time, command->time);   // "time"
+                child->GetFloat(ape::NameHash("time"), &command->time, command->time);
                 command->type = Command::kPause;
             } else {
                 command->ParseGroupParams(child);
-                child->GetBool(0x7A281983u, &command->enable, command->enable);   // "Enable"
+                child->GetBool(ape::NameHash("Enable"), &command->enable, command->enable);
                 command->type = Command::kEnableGroup;
             }
             commands.PushBack(command);
@@ -322,7 +323,7 @@ void GoalShootingGallery::Parse(ape::xml::XmlElement* xml)
             ScoreSource source;
             child->GetHash(kAttr_Name, &source.group, 0);
             float offset[3] = {0.0f, 0.0f, 0.0f};   // console global 0x01164B40
-            child->GetVec3(0xD005381Fu, offset, offset);
+            child->GetVec3(ape::NameHash("PopupOffset"), offset, offset);
             source.popupOffset = {offset[0], offset[1], offset[2], 0.0f};
             scoreSources.PushBack(source);
         }

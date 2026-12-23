@@ -2,6 +2,7 @@
 // friends; see PropEntities.h): their descriptions, parsers, constructors
 // and factories.
 #include "sly/entity/PropEntities.h"
+#include "ape/core/ApeString.h"
 
 #include "ape/xml/ApeXml.h"
 #include "sly/entity/PhysicsHooks.h"
@@ -112,20 +113,20 @@ void TargetableDefADesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement*
 
     const char* body = elem->GetString("colObjName");
     bodyName = body ? body : defaults.bodyName;
-    elem->GetFloat(0x0023FEF4u, &mass, defaults.mass);
-    elem->GetFloat(0xD9BA76FAu, &friction, defaults.friction);
-    elem->GetFloat(0x5AF2884Au, &restitution, defaults.restitution);
-    elem->GetFloat(0x43B894DBu, &field_8C, defaults.field_8C);
+    elem->GetFloat(ape::NameHash("Mass"), &mass, defaults.mass);
+    elem->GetFloat(ape::NameHash("friction"), &friction, defaults.friction);
+    elem->GetFloat(ape::NameHash("restitution"), &restitution, defaults.restitution);
+    elem->GetFloat(ape::NameHash("LifetimeMax"), &field_8C, defaults.field_8C);
     for (int i = 0; i < 10; ++i)
         elem->GetFloat(kAttr_Damage[i], DamageField(damage, i), *DamageField(defaults.damage, i));
-    elem->GetFloat(0xCEDD379Au, &field_B8, defaults.field_B8);
-    elem->GetFloat(0x04B70827u, &field_BC, defaults.field_BC);
+    elem->GetFloat(ape::NameHash("GravityScalar"), &field_B8, defaults.field_B8);
+    elem->GetFloat(ape::NameHash("Speed"), &field_BC, defaults.field_BC);
     // NOTE: both take field_C0 as their default, as on the console.
     elem->GetFloat(0x001FE6E0u, &field_C0, defaults.field_C0);
     elem->GetFloat(0x94E315E2u, &field_C4, defaults.field_C0);
     elem->GetFloat(0x53CAD6F8u, &field_CC, defaults.field_CC);
-    elem->GetFloat(0x7D4D7117u, &field_C8, defaults.field_C8);
-    elem->GetHash(0x6C3F4814u, &field_D0, defaults.field_D0);
+    elem->GetFloat(ape::NameHash("RotDamp"), &field_C8, defaults.field_C8);
+    elem->GetHash(ape::NameHash("Reticle"), &field_D0, defaults.field_D0);
     elem->GetFloat(0xD1A77009u, &field_D4, defaults.field_D4);
     elem->GetBool(0x07248538u, &field_D8, defaults.field_D8);
     elem->GetHash(0x7DFA87B7u, &field_DC, defaults.field_DC);
@@ -169,7 +170,7 @@ EntityDef* CreateTargetableDefA(ape::xml::XmlElement* root, ape::xml::XmlElement
 
 namespace {
 constexpr uint32_t kDefClass_TargetableB = 0x200;
-constexpr uint32_t kElem_StackInfo = 0x523827DFu;
+constexpr uint32_t kElem_StackInfo = ape::NameHash("ChildEntity");
 }
 
 TargetableDefBDesc::TargetableDefBDesc(const EntityDefDesc& loader)
@@ -223,23 +224,23 @@ void TargetableDefBDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement*
 
     const char* body = elem->GetString("colObjName");
     bodyName = body ? body : defaults.bodyName;
-    elem->GetFloat(0x0023FEF4u, &mass, defaults.mass);
-    elem->GetFloat(0xD9BA76FAu, &friction, defaults.friction);
-    elem->GetFloat(0x5AF2884Au, &restitution, defaults.restitution);
-    elem->GetFloat(0x43B894DBu, &field_8C, defaults.field_8C);
+    elem->GetFloat(ape::NameHash("Mass"), &mass, defaults.mass);
+    elem->GetFloat(ape::NameHash("friction"), &friction, defaults.friction);
+    elem->GetFloat(ape::NameHash("restitution"), &restitution, defaults.restitution);
+    elem->GetFloat(ape::NameHash("LifetimeMax"), &field_8C, defaults.field_8C);
     for (int i = 0; i < 10; ++i)
         elem->GetFloat(kAttr_Damage[i], DamageField(damage, i), *DamageField(defaults.damage, i));
-    elem->GetFloat(0xCEDD379Au, &field_B8, defaults.field_B8);
-    elem->GetFloat(0x04B70827u, &field_BC, defaults.field_BC);
-    elem->GetFloat(0x9FC855CAu, &field_C0, defaults.field_C0);
+    elem->GetFloat(ape::NameHash("GravityScalar"), &field_B8, defaults.field_B8);
+    elem->GetFloat(ape::NameHash("Speed"), &field_BC, defaults.field_BC);
+    elem->GetFloat(ape::NameHash("turnSpeed"), &field_C0, defaults.field_C0);
     elem->GetFloat(0xB595B151u, &field_C4, defaults.field_C4);
     elem->GetBool(0x7883C439u, &field_C8, defaults.field_C8);
-    elem->GetHash(0x4578545Fu, &field_CC, defaults.field_CC);
+    elem->GetHash(ape::NameHash("gunObject"), &field_CC, defaults.field_CC);
     elem->GetHash(0x00241C53u, &field_D0, defaults.field_D0);
     elem->GetFloat(0x5161B474u, &field_D4, defaults.field_D4);
     // NOTE: both take field_D8 as their default, as on the console.
-    elem->GetFloat(0x8FA16092u, &field_D8, defaults.field_D8);
-    elem->GetFloat(0x7ECB8527u, &field_DC, defaults.field_D8);
+    elem->GetFloat(ape::NameHash("Radius"), &field_D8, defaults.field_D8);
+    elem->GetFloat(ape::NameHash("height"), &field_DC, defaults.field_D8);
     elem->GetFloat(0xDBAF7E49u, &field_E0, defaults.field_E0);
     elem->GetFloat(0x00DE534Eu, &field_E4, defaults.field_E4);
     elem->GetBool(0x641217B3u, &field_E8, defaults.field_E8);
@@ -279,17 +280,17 @@ EntityDef* CreateTargetableDefB(ape::xml::XmlElement* root, ape::xml::XmlElement
          child = child->NextSiblingElement(kElem_StackInfo)) {
         auto* info = new TargetStackInfo();
         def->entries.PushBack(info);
-        child->GetHash(0x0024728Bu, &info->templateName, 0);
-        child->GetHash(0x00255BF3u, &info->field_24, 0);
-        child->GetHash(0x7A30D7E3u, &info->field_28, 0);
+        child->GetHash(ape::NameHash("Name"), &info->templateName, 0);
+        child->GetHash(ape::NameHash("Part"), &info->field_24, 0);
+        child->GetHash(ape::NameHash("Entity"), &info->field_28, 0);
         child->GetFloat(0x5B9EF532u, &info->spinRate, 0.0f);
         child->GetHash(0xF08EF516u, &info->field_30, 0);
         child->GetBool(0x8A0781F4u, &info->field_36, false);
         child->GetBool(0x716F7D47u, &info->field_34, false);
         child->GetBool(0x1B3959CBu, &info->shieldsParent, false);
         child->GetBool(0xE757CAA1u, &info->field_37, false);
-        child->GetInt(0x04B8CADEu, &info->field_38, 0);
-        if (const char* text = child->GetString(0x0024728Bu))
+        child->GetInt(ape::NameHash("Stage"), &info->field_38, 0);
+        if (const char* text = child->GetString(ape::NameHash("Name")))
             std::snprintf(info->name, sizeof(info->name), "%s", text);
     }
     return def;
@@ -299,10 +300,10 @@ EntityDef* CreateTargetableDefB(ape::xml::XmlElement* root, ape::xml::XmlElement
 
 namespace {
 constexpr uint32_t kType_PushBlock = 0x20000;
-constexpr uint32_t kElem_PushBlockPoint = 0x65AF9A49u;
+constexpr uint32_t kElem_PushBlockPoint = ape::NameHash("RayCast");
 constexpr uint32_t kAttr_PushBlockPoint = 0x01968AD4u;
 constexpr uint32_t kAttr_PushBlockHashes[4] = { 0x5FF50739u, 0x9F02410Au, 0x9E5D5D17u, 0x5FF06C19u };
-constexpr uint32_t kAttr_PushBlockFlags[3] = { 0xBA6158CDu, 0xA499B8DAu, 0x8CB95A92u };   // bits 31, 30, 29
+constexpr uint32_t kAttr_PushBlockFlags[3] = { 0xBA6158CDu, 0xA499B8DAu, ape::NameHash("NoTarget") };  // bits 31, 30, 29
 constexpr size_t kMaxPushBlockPoints = 4;
 }
 
@@ -354,7 +355,7 @@ void PushBlockDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* e
         elem->GetHash(kAttr_PushBlockHashes[i], &field_90[i], defaults.field_90[i]);
     const char* body = elem->GetString("colObjName");
     bodyName = body ? body : defaults.bodyName;
-    elem->GetFloat(0xE6DF8EF6u, &field_A4, defaults.field_A4);
+    elem->GetFloat(ape::NameHash("MoveSpeed"), &field_A4, defaults.field_A4);
     elem->GetFloat(0xA05FDB29u, &field_A8, defaults.field_A8);
     elem->GetHash(0x5B1E4A49u, &navMode, defaults.navMode);
     for (int i = 0; i < 3; ++i) {
@@ -394,9 +395,9 @@ EntityDef* CreatePushBlockDef(ape::xml::XmlElement* root, ape::xml::XmlElement* 
 namespace {
 constexpr uint32_t kDefClass_TargetableC = 0x20;
 // Flag attributes for bits 15 down to 3 of TargetableDefCDesc::flagBits.
-constexpr uint32_t kAttr_TargetableCFlags[13] = { 0x9EB9A73Du, 0xB5D9033Cu, 0x88D0410Du, 0xAB0BE3EDu, 0x926425E9u,
-                                                  0x7A3FBFFBu, 0xB0D191A7u, 0x0883B9B7u, 0xBA6158CDu, 0x8CB95A92u,
-                                                  0xA8C3D7DAu, 0x1667C898u, 0xD13F28E4u };
+constexpr uint32_t kAttr_TargetableCFlags[13] = { 0x9EB9A73Du, 0xB5D9033Cu, 0x88D0410Du, 0xAB0BE3EDu, ape::NameHash("stickY"),
+                                                  0x7A3FBFFBu, 0xB0D191A7u, 0x0883B9B7u, 0xBA6158CDu, ape::NameHash("NoTarget"),
+                                                  ape::NameHash("NoCarry"), ape::NameHash("NoThrowAt"), 0xD13F28E4u };
 } // namespace
 
 // @func 0x007576D8 TargetableDefCDesc::TargetableDefCDesc
@@ -457,17 +458,17 @@ void TargetableDefCDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement*
     if (!templateName || !*templateName)
         templateName = defaults.templateName;
 
-    elem->GetVec3(0x63662D61u, &bodyOffset.x, &defaults.bodyOffset.x);
-    elem->GetVec3(0x1B89D5F3u, &aimOffset.x, &defaults.aimOffset.x);
+    elem->GetVec3(ape::NameHash("ColSize"), &bodyOffset.x, &defaults.bodyOffset.x);
+    elem->GetVec3(ape::NameHash("ColOffset"), &aimOffset.x, &defaults.aimOffset.x);
     const char* body = elem->GetString("colObjName");
     bodyName = body ? body : defaults.bodyName;
-    elem->GetFloat(0x0023FEF4u, &mass, defaults.mass);
-    elem->GetFloat(0xD9BA76FAu, &friction, defaults.friction);
-    elem->GetFloat(0x5AF2884Au, &restitution, defaults.restitution);
-    elem->GetFloat(0xA1FDE21Du, &linearDamping, defaults.linearDamping);
-    elem->GetFloat(0x8933D0E0u, &angularDamping, defaults.angularDamping);
-    elem->GetFloat(0xCEDD379Au, &field_B8, defaults.field_B8);
-    elem->GetFloat(0x43B894DBu, &field_BC, defaults.field_BC);
+    elem->GetFloat(ape::NameHash("Mass"), &mass, defaults.mass);
+    elem->GetFloat(ape::NameHash("friction"), &friction, defaults.friction);
+    elem->GetFloat(ape::NameHash("restitution"), &restitution, defaults.restitution);
+    elem->GetFloat(ape::NameHash("linearDamping"), &linearDamping, defaults.linearDamping);
+    elem->GetFloat(ape::NameHash("angularDamping"), &angularDamping, defaults.angularDamping);
+    elem->GetFloat(ape::NameHash("GravityScalar"), &field_B8, defaults.field_B8);
+    elem->GetFloat(ape::NameHash("LifetimeMax"), &field_BC, defaults.field_BC);
     for (int i = 0; i < 10; ++i) {
         // The blast push is only read for a positive blast scale.
         if (i == 3 && damage.blastScale <= 0.0f) {
@@ -476,7 +477,7 @@ void TargetableDefCDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement*
         }
         elem->GetFloat(kAttr_Damage[i], DamageField(damage, i), *DamageField(defaults.damage, i));
     }
-    elem->GetFloat(0x07EC64FFu, &field_E8, defaults.field_E8);
+    elem->GetFloat(ape::NameHash("FadeOutTime"), &field_E8, defaults.field_E8);
     elem->GetFloat(0xBC97EF2Bu, &field_EC, defaults.field_EC);
     elem->GetFloat(0x55B0EB25u, &field_F0, defaults.field_F0);
     elem->GetHash(0x5B1E4A49u, &navType, defaults.navType);
@@ -532,14 +533,14 @@ EntityDef* CreateTargetableDefC(ape::xml::XmlElement* root, ape::xml::XmlElement
 namespace {
 constexpr uint32_t kDefClass_TargetableCLinked = 0x40;
 constexpr float kDegToRadians = 0.017453292f;
-constexpr uint32_t kReward_Health = 0x7EC7F65Cu;    // "Health"
-constexpr uint32_t kReward_Time = 0x00274ACDu;      // "Time"
-constexpr uint32_t kReward_1AD44BCD = 0x1AD44BCDu;
-constexpr uint32_t kReward_Bomb = 0x001F32A2u;      // "Bomb"
-constexpr uint32_t kReward_Ability = 0xE33D410Au;   // "ability"
-constexpr uint32_t kReward_8D057FB5 = 0x8D057FB5u;
+constexpr uint32_t kReward_Health = ape::NameHash("Health");
+constexpr uint32_t kReward_Time = ape::NameHash("Time");
+constexpr uint32_t kReward_1AD44BCD = ape::NameHash("Monetary");
+constexpr uint32_t kReward_Bomb = ape::NameHash("Bomb");
+constexpr uint32_t kReward_Ability = ape::NameHash("ability");
+constexpr uint32_t kReward_8D057FB5 = ape::NameHash("powBit");
 // Flag attributes for bits 31 down to 22 of the link flags.
-constexpr uint32_t kAttr_LinkFlags[10] = { 0x0A2882D4u, 0x0453E88Eu, 0xCC917892u, 0x834B9881u, 0x3C3C51D9u,
+constexpr uint32_t kAttr_LinkFlags[10] = { 0x0A2882D4u, ape::NameHash("LockY"), 0xCC917892u, 0x834B9881u, 0x3C3C51D9u,
                                            0x4D058766u, 0x49EEE8B3u, 0x4C05A62Bu, 0xEBF777CEu, 0xF08E2C6Eu };
 
 // A vector given in degrees, converted to radians when present.
@@ -620,21 +621,21 @@ EntityDef* CreateTargetableCLinkedDef(ape::xml::XmlElement* root, ape::xml::XmlE
     // attribute the description keeps the identity.
     const ape::Vec3 noAngles{ 0.0f, 0.0f, 0.0f, 0.0f };
     ape::Vec3 euler = noAngles;
-    if (elem->GetVec3(0x8651350Fu, &euler.x, &noAngles.x) == ape::xml::kQuery_Ok)
+    if (elem->GetVec3(ape::NameHash("ApproachRot"), &euler.x, &noAngles.x) == ape::xml::kQuery_Ok)
         desc.rotation = QuatFromEuler({ euler.x * kDegToRadians, euler.y * kDegToRadians, euler.z * kDegToRadians, 0.0f });
-    elem->GetVec3(0x9E8B023Bu, &desc.field_130.x, &defaults.field_130.x);
-    elem->GetVec3(0xBCCEA0F7u, &desc.field_140.x, &defaults.field_140.x);
-    elem->GetHash(0x43D44F9Bu, &desc.field_160, defaults.field_160);
+    elem->GetVec3(ape::NameHash("ApproachOffset"), &desc.field_130.x, &defaults.field_130.x);
+    elem->GetVec3(ape::NameHash("ApproachEndScale"), &desc.field_140.x, &defaults.field_140.x);
+    elem->GetHash(ape::NameHash("ApproachPart"), &desc.field_160, defaults.field_160);
     elem->GetFloat(0x35E2F220u, &desc.field_164, defaults.field_164);
     elem->GetFloat(0x84B98EBBu, &desc.field_168, defaults.field_168);
     elem->GetFloat(0xA12FA1B9u, &desc.field_16C, defaults.field_16C);
     elem->GetFloat(0x506B0524u, &desc.field_170, defaults.field_170);
     elem->GetFloat(0x149D1641u, &desc.field_174, defaults.field_174);
-    elem->GetFloat(0xFA96A676u, &desc.field_178, defaults.field_178);
+    elem->GetFloat(ape::NameHash("NoCollectTime"), &desc.field_178, defaults.field_178);
     // The value is read as the kind says (the description's own value, zero,
     // is the default). NOTE: the console's float default is a stale register.
     constexpr uint32_t kAttr_RewardValue = 0xEC544287u;
-    if (elem->GetHash(0xEED8DF44u, &desc.rewardKind, defaults.rewardKind) == ape::xml::kQuery_Ok) {
+    if (elem->GetHash(ape::NameHash("CollectType"), &desc.rewardKind, defaults.rewardKind) == ape::xml::kQuery_Ok) {
         switch (desc.rewardKind) {
         case kReward_Health:
         case kReward_Time: {

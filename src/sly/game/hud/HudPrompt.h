@@ -4,6 +4,7 @@
 // game once that screen's intro ended.
 #pragma once
 
+#include "ape/core/ApeString.h"
 #include "sly/game/hud/HudManager.h"
 #include "sly/game/AudioSystem.h"
 
@@ -16,8 +17,8 @@ extern uint32_t g_promptScreenName;
 
 class HudPrompt : public HudObject {
 public:
-    static constexpr uint32_t kIntroClip = 0xA5108477u;   // NOTE: names unknown
-    static constexpr uint32_t kIdleClip = 0x73C8B956u;
+    static constexpr uint32_t kIntroClip = ape::NameHash("FailMenu_IntroA");
+    static constexpr uint32_t kIdleClip = ape::NameHash("FailMenu_Idle");
     static constexpr uint32_t kConfirmSound = 0xB106F474u;
 
     // 0x0035A258.

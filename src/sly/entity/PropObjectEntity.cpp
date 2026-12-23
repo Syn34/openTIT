@@ -19,11 +19,11 @@ namespace sly {
 namespace entity {
 
 namespace {
-constexpr uint32_t kState_Spawn = 0x04B6FB5Bu;    // "Spawn"
-constexpr uint32_t kState_Despawn = 0x879D1B7Au;  // "Despawn"
-constexpr uint32_t kState_Suspend = 0xE69B8987u;
+constexpr uint32_t kState_Spawn = ape::NameHash("Spawn");
+constexpr uint32_t kState_Despawn = ape::NameHash("Despawn");
+constexpr uint32_t kState_Suspend = ape::NameHash("OnCullEnter");
 constexpr uint32_t kState_Resume = 0xD5E4206Fu;
-constexpr uint32_t kState_Contact = 0x04B8CC42u;  // NOTE: name unknown
+constexpr uint32_t kState_Contact = ape::NameHash("Start");
 constexpr int32_t kLodField_Faded = 6;
 
 ape::Matrix34 InverseRigid(const ape::Matrix34& m)
@@ -60,9 +60,9 @@ void ReleaseBody(void* body)
 namespace {
 constexpr uint32_t kRegistry_PropObject = 0x40;
 // Names of the four values of attribute 0x00273A5D.
-constexpr uint32_t kPropKinds[4] = { 0xD9D3D8ABu, 0x6C486CDAu, 0x98B9A9A7u, 0x001F336Du };
+constexpr uint32_t kPropKinds[4] = { ape::NameHash("Friendly"), ape::NameHash("Hostile"), ape::NameHash("Neutral"), ape::NameHash("Boss") };
 // Flag attributes for bits 31 down to 28.
-constexpr uint32_t kAttr_PropFlags[4] = { 0x965B0BE7u, 0xBA6158CDu, 0xA499B8DAu, 0xA78B0427u };
+constexpr uint32_t kAttr_PropFlags[4] = { 0x965B0BE7u, 0xBA6158CDu, 0xA499B8DAu, ape::NameHash("NoRespawn") };
 } // namespace
 
 PropObjectDefDesc::PropObjectDefDesc(const EntityDefDesc& loader) : EntityDefDesc(0, loader)
@@ -106,19 +106,19 @@ void PropObjectDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* 
     if (!templateName || !*templateName)
         templateName = "";
 
-    elem->GetVec3(0x63662D61u, &bodyOffset.x, &defaults.bodyOffset.x);
+    elem->GetVec3(ape::NameHash("ColSize"), &bodyOffset.x, &defaults.bodyOffset.x);
     elem->GetHash(0x095EAE21u, &shapeKind, defaults.shapeKind);
     const char* body = elem->GetString("colObjName");
     bodyName = body ? body : defaults.bodyName;
-    elem->GetFloat(0x0023FEF4u, &mass, defaults.mass);
-    elem->GetFloat(0xD9BA76FAu, &friction, defaults.friction);
-    elem->GetFloat(0xCEDD379Au, &field_70, defaults.field_70);
-    elem->GetFloat(0xE2154ADBu, &field_74, defaults.field_74);
-    elem->GetHash(0xF89FDD94u, &scriptName, defaults.scriptName);
+    elem->GetFloat(ape::NameHash("Mass"), &mass, defaults.mass);
+    elem->GetFloat(ape::NameHash("friction"), &friction, defaults.friction);
+    elem->GetFloat(ape::NameHash("GravityScalar"), &field_70, defaults.field_70);
+    elem->GetFloat(ape::NameHash("maxAngularVelocity"), &field_74, defaults.field_74);
+    elem->GetHash(ape::NameHash("ScriptLifetime"), &scriptName, defaults.scriptName);
     elem->GetHash(0x9CFBC6A7u, &contactScriptName, defaults.contactScriptName);
-    elem->GetFloat(0x43B894DBu, &lifetime, defaults.lifetime);
+    elem->GetFloat(ape::NameHash("LifetimeMax"), &lifetime, defaults.lifetime);
     elem->GetHash(0x5B1E4A49u, &navMode, defaults.navMode);
-    elem->GetVec3(0x354C5B93u, &navObstacleSize.x, &defaults.navObstacleSize.x);
+    elem->GetVec3(ape::NameHash("NavObstacleSize"), &navObstacleSize.x, &defaults.navObstacleSize.x);
     elem->GetHash(0xC9796122u, &field_A0, defaults.field_A0);
     elem->GetHash(0xDB88854Eu, &field_A4, defaults.field_A4);
     for (int i = 0; i < 4; ++i) {
@@ -152,7 +152,7 @@ PropObjectDef::PropObjectDef(const PropObjectDefDesc& desc)
         script = library->FindScript(desc.scriptName);
         contactScript = library->FindScript(desc.contactScriptName);
     }
-    bodyTemplate = PropObjectDefCreateBody(desc.bodyName, shapeKind, bodyOffset, desc.mass, desc.friction,
+    bodyTemplate = PropObjectDefCreateBody(desc.bodyName, shapeKind, bodyOffset, desc.mass, desc.friction, field_A8, field_AC,
                                            (propDefFlags & 0x80000000u) != 0, navMode);
 }
 
@@ -192,10 +192,10 @@ void* PropObjectEntity::GetRigidBody() { return body; }
 uint32_t PropObjectDef::DefSlot6() const
 {
     switch (navMode) {
-    case 0x9260C26Eu:   // "Static"
-    case 0x41EB0AA3u:
-    case 0x29846DDAu:
-    case 0x4438A28Fu:   // "Obstacle"
+    case ape::NameHash("Static"):
+    case ape::NameHash("walkable"):
+    case ape::NameHash("blocker"):
+    case ape::NameHash("Obstacle"):
         return 1;
     default:
         return 0;
@@ -205,11 +205,11 @@ uint32_t PropObjectDef::DefSlot6() const
 namespace {
 // Body properties of the prop's body. NOTE: names unknown; the second holds
 // the entity.
-constexpr uint32_t kBodyProp_A734004D = 0xA734004Du;
-constexpr uint32_t kBodyProp_A734004D_Value = 0x7A30D7E3u;
-constexpr uint32_t kBodyProp_Owner = 0x91C7CF5Bu;
-constexpr uint32_t kVar_This = 0x0027469Eu;        // "this"
-constexpr uint32_t kVar_Transform = 0x001E8ECCu;   // NOTE: name unknown (matrix variable)
+constexpr uint32_t kBodyProp_A734004D = ape::NameHash("OwnerType");
+constexpr uint32_t kBodyProp_A734004D_Value = ape::NameHash("Entity");
+constexpr uint32_t kBodyProp_Owner = ape::NameHash("OwnerPtr");
+constexpr uint32_t kVar_This = ape::NameHash("this");
+constexpr uint32_t kVar_Transform = ape::NameHash("Ac9C");  // NOTE: name unknown (matrix variable)
 
 // A script that only reacts to its "Spawn" state: one state, no events and
 // no variables beyond a bound "this".

@@ -64,26 +64,26 @@ constexpr float kBlend = 0.25f;   // blend time of the user's range clips
 // play them).
 constexpr uint32_t kClip_Attach = 0xCCF42643u;
 constexpr uint32_t kClip_AimIdle = 0x7B653C50u;
-constexpr uint32_t kClip_Draw = 0xB599FCD3u;
-constexpr uint32_t kClip_Hold = 0x3DE29940u;
-constexpr uint32_t kClip_HoldAim = 0x54AEFFC0u;   // additive
-constexpr uint32_t kClip_Release = 0x96A1D47Bu;
-constexpr uint32_t kClip_Detach = 0xB40192FDu;
+constexpr uint32_t kClip_Draw = ape::NameHash("Arrow_Bucket_Charge");
+constexpr uint32_t kClip_Hold = ape::NameHash("Arrow_Bucket_Charge_Aim_Up_Down");
+constexpr uint32_t kClip_HoldAim = ape::NameHash("Arrow_Bucket_Charge_Idle");  // additive
+constexpr uint32_t kClip_Release = ape::NameHash("Arrow_Bucket_Charge_Release");
+constexpr uint32_t kClip_Detach = ape::NameHash("Arrow_Bucket_Exit");
 
 // Events sent through slot 32 (Entity::SetTimeScale) to the actor and the
 // user. NOTE: what listens is not known.
-constexpr uint32_t kEvent_Aim = 0x9CD1A5E6u;
+constexpr uint32_t kEvent_Aim = ape::NameHash("drawBow");
 constexpr uint32_t kEvent_UserAim = 0x0000FD25u;
-constexpr uint32_t kEvent_Draw = 0x766A16B4u;
-constexpr uint32_t kEvent_Shot = 0xF9C3630Cu;
-constexpr uint32_t kEvent_Flight = 0x1002A199u;
-constexpr uint32_t kEvent_Finish = 0x733DB82Eu;
-constexpr uint32_t kEvent_ArrowStuck = 0x3D0CF95Du;
-constexpr uint32_t kEvent_ArrowLanded = 0x46AA0D07u;
+constexpr uint32_t kEvent_Draw = ape::NameHash("Charge");
+constexpr uint32_t kEvent_Shot = ape::NameHash("rapidFireShot");
+constexpr uint32_t kEvent_Flight = ape::NameHash("ArrowFlight");
+constexpr uint32_t kEvent_Finish = ape::NameHash("allOff");
+constexpr uint32_t kEvent_ArrowStuck = ape::NameHash("destroyWater");
+constexpr uint32_t kEvent_ArrowLanded = ape::NameHash("destroyDefault");
 
 // Reticle HUD script states while the lock-on finds the target.
-constexpr uint32_t kReticle_OnTarget = 0xF7BC9E12u;
-constexpr uint32_t kReticle_OffTarget = 0xD66F128Bu;
+constexpr uint32_t kReticle_OnTarget = ape::NameHash("onTargetStart");
+constexpr uint32_t kReticle_OffTarget = ape::NameHash("onTargetEnd");
 
 // Fire buttons (control actions; Entity.TgtRange.InputR2vsR1 picks).
 constexpr uint32_t kAction_FireDefault = 18;
@@ -91,13 +91,13 @@ constexpr uint32_t kAction_FireR1 = 13;
 
 // Script message of a target hit (key 0x55B67D7C, as the interaction's
 // begin message).
-constexpr uint32_t kMsgKey_Tween = 0x55B67D7Cu;
-constexpr uint32_t kMsg_TargetHit = 0x757B7C42u;
+constexpr uint32_t kMsgKey_Tween = ape::NameHash("TgtRange");
+constexpr uint32_t kMsg_TargetHit = ape::NameHash("TargetHit");
 
-constexpr uint32_t kDefaultArrowDef = 0x12D39CBCu;   // stuck arrow when names[7] is empty
-constexpr uint32_t kBone_RopeEnd = 0x03C702D1u;      // bone of the stuck arrow the rope ties to
-constexpr uint32_t kVar_HitFrame = 0x7F08FB3Eu;      // matrix variable of the hit scripts
-constexpr uint32_t kScript_PropHit = 0xE185C636u;    // played when a listed prop is hit
+constexpr uint32_t kDefaultArrowDef = ape::NameHash("CircusArrowEmbedA");  // stuck arrow when names[7] is empty
+constexpr uint32_t kBone_RopeEnd = ape::NameHash("Body3");  // bone of the stuck arrow the rope ties to
+constexpr uint32_t kVar_HitFrame = ape::NameHash("hitMtx");  // matrix variable of the hit scripts
+constexpr uint32_t kScript_PropHit = ape::NameHash("ExplosionsRed_Small1");  // played when a listed prop is hit
 
 // Definitions whose hit plays kScript_PropHit. NOTE: names unknown.
 constexpr uint32_t kPropHitDefs[] = {0xF4EA1ABCu, 0x217E9AACu, 0x0E54BB06u,

@@ -4,6 +4,7 @@
 // Definition vtable 0x00B1A418, placement 0x00B1A448, entity 0x00B1A460.
 #pragma once
 
+#include "ape/core/ApeString.h"
 #include "sly/objects/Trigger.h"
 
 #include <cstdint>
@@ -16,8 +17,8 @@ namespace objects {
 // Def class / placement flag of death triggers.
 constexpr uint32_t kTrigType_Death = 0x10000000;
 
-constexpr uint32_t kAttr_DeathType     = 0x63C8D78E;   // NOTE: name unknown (hash of the death kind)
-constexpr uint32_t kAttr_DamageAmount  = 0x7D873487;   // "DamageAmount"
+constexpr uint32_t kAttr_DeathType     = ape::NameHash("DeathType");  // NOTE: name unknown (hash of the death kind)
+constexpr uint32_t kAttr_DamageAmount  = ape::NameHash("DamageAmount");
 // NOTE: the five flags below have no recovered names.
 constexpr uint32_t kAttr_DeathFlag0 = 0x25320E69;
 constexpr uint32_t kAttr_DeathFlag1 = 0x98FD6F46;
@@ -28,10 +29,10 @@ constexpr uint32_t kAttr_DeathFlag4 = 0xF403C89E;
 // Death kinds (table 0x00AD3654): drowning (plays the two splash sounds), the fall off
 // a cliff (the default), then reactions that come as a fatal hit.
 constexpr uint32_t kDeathTypes[6] = {
-    0x04E8CCF7 /* "Water" */, 0x03D3CDC0 /* "Cliff" */, 0x2DA0A51D /* "Electric" */,
-    0x0020EE36 /* "Fire" */,  0x8CFF6308 /* "Poison" */, 0x00011A6B /* "Ice" */,
+    ape::NameHash("Water"), ape::NameHash("Cliff"), ape::NameHash("Electric"),
+    ape::NameHash("Fire"),  ape::NameHash("Poison"), ape::NameHash("Ice"),
 };
-constexpr uint32_t kDefaultDeathType = 0x03D3CDC0;
+constexpr uint32_t kDefaultDeathType = ape::NameHash("Cliff");
 
 class DeathTriggerDef : public TriggerDef {
 public:

@@ -317,7 +317,7 @@ void HudType8000::SetAlert(bool on)
 }
 
 // Name of the follow element (0x00F64D3C), the radar.
-constexpr uint32_t g_followElementName = 0x04A21AE6u;   // "Radar"
+constexpr uint32_t g_followElementName = ape::NameHash("Radar");
 
 HudType8000* HudType8000::FollowElement()
 {
@@ -441,9 +441,9 @@ constexpr uint64_t kClass_NoRadar = 0xFFFFFFE000000000ull;
 uint32_t RadarAwareness(const entity::Entity* e) { return (e->flags >> 22) & 3u; }
 bool RadarShowsAsPlayer(const entity::Entity* e) { return (e->flags >> 24) == 0xFFu; }
 // The clue bottle spawn group and the safehouse exit point.
-constexpr uint32_t kBottleGroup = 0xFE71E1BBu;
+constexpr uint32_t kBottleGroup = ape::NameHash("SSpawnerGroup_Bottle");
 constexpr uint32_t kHideoutExitPoint = 0x4C3087AFu;
-constexpr uint32_t kHideoutColorName = 0x632AC793u;   // NOTE: the pause menu's safehouse button hash
+constexpr uint32_t kHideoutColorName = ape::NameHash("SafeHouse");  // NOTE: the pause menu's safehouse button hash
 constexpr uint32_t kAbility_SafeRadar = 2;            // NOTE: name from use
 constexpr int kMaxBottleSlots = 12;
 

@@ -2,6 +2,7 @@
 // tracks, the costume state), the timed fade and the queued scripts
 // (0x00129000-0x0013C000; see Character.h).
 #include "sly/entity/Character.h"
+#include "ape/core/ApeString.h"
 #include "ape/core/ApeShift.h"
 #include "sly/entity/CharacterStateData.h"
 
@@ -65,7 +66,7 @@ constexpr uint64_t kClass_AlwaysDisguised = 1ull << 24;
 
 constexpr float kOpacityTintAmount = 7.25f;          // see SetOpacity
 constexpr float kRailTolerance = 1e-5f;
-constexpr uint32_t kScriptState_End = 0x00010CBBu;   // "End"
+constexpr uint32_t kScriptState_End = ape::NameHash("End");
 
 // Layer 0 data of the rail state.
 using RailStateData = charstate::AttachSplineData;
@@ -810,20 +811,20 @@ void UpdateThrowPreview(Character* c, float dt)
 
 // Highlight scripts by attach kind (table 0x00ACABC8) and the emitter
 // variables they export ("Emitter", "Emitter2".."Emitter5", 0x00ACAC18).
-constexpr uint32_t kHighlightScript_Line = 0x3BF3381Bu;
-constexpr uint32_t kHighlightScript_Point = 0x425DFA07u;
+constexpr uint32_t kHighlightScript_Line = ape::NameHash("Sly_AttachFX_Rail");
+constexpr uint32_t kHighlightScript_Point = ape::NameHash("Sly_AttachFX_Point");
 constexpr uint32_t kHighlightScript_Cross = 0x3BF28441u;
 constexpr uint32_t kHighlightScriptByKind[18] = {
     0, 0, kHighlightScript_Line, kHighlightScript_Point, kHighlightScript_Cross, kHighlightScript_Cross,
     kHighlightScript_Line, kHighlightScript_Line, kHighlightScript_Point, kHighlightScript_Line,
     kHighlightScript_Line, kHighlightScript_Point, kHighlightScript_Line, kHighlightScript_Line,
-    kHighlightScript_Point, kHighlightScript_Point, 0x41A8089Eu, 0x41A56B2Cu,
+    kHighlightScript_Point, kHighlightScript_Point, ape::NameHash("Sly_AttachFX_Crawl"), ape::NameHash("Sly_AttachFX_Climb"),
 };
 constexpr uint32_t kHighlightEmitterVars[5] = {
     ape::AnimHash("Emitter"), ape::AnimHash("Emitter2"), ape::AnimHash("Emitter3"),
     ape::AnimHash("Emitter4"), ape::AnimHash("Emitter5"),
 };
-static_assert(ape::AnimHash("Emitter") == 0xC99F474Eu, "highlight emitter variable");
+static_assert(ape::AnimHash("Emitter") == ape::NameHash("Emitter"), "highlight emitter variable");
 constexpr int kHighlightMaxEmitters = 5;
 constexpr uint64_t kClass_SpecialJumper = 0xA00;     // class bits 0x200 / 0x800
 constexpr uint32_t kHighlightCollisionLayer = 13;

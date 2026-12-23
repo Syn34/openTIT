@@ -9,6 +9,7 @@
 
 #include <vector>
 
+#include "ape/core/ApeString.h"
 #include "ape/math/ApeMath.h"
 
 #include <cstdint>
@@ -165,7 +166,7 @@ void EntityLeaveListenerGroup(Entity* entity);
 // 0x0048FA54: adds the entity to event listener group `group`.
 void EntityJoinListenerGroup(Entity* entity, uint32_t group, bool add);
 // User data tag a released world object keeps (with the entity's render id).
-constexpr uint32_t kUserTag_ReleasedEntity = 0x25431D90u;
+constexpr uint32_t kUserTag_ReleasedEntity = ape::NameHash("SystemGroup");
 void WorldObjectSetUserData(ape::world::ApeObj* object, uint32_t tag, uint32_t value);
 
 // Global animation clip registry (sorted map 0x0106BBE8, 0x0034A398).

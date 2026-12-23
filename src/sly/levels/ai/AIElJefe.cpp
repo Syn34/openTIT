@@ -61,12 +61,12 @@ constexpr uint32_t kTrigger_Arena2A  = 0x5A9A051Bu;
 constexpr uint32_t kTrigger_Arena2B  = 0x7C90A6D8u;
 constexpr uint32_t kProp_19F541C3    = 0x19F541C3u;
 constexpr uint32_t kProp_19F541C4    = 0x19F541C4u;
-constexpr uint32_t kProp_8BD1C3E8    = 0x8BD1C3E8u;
+constexpr uint32_t kProp_8BD1C3E8    = ape::NameHash("INST_FallingWalkwayA1000");
 constexpr uint32_t kClip_8BD1C3E8    = 0xF6531EE1u;   // played by that prop when stage 1 starts
 
 // Script states sent to the cleared entities (through entity slot 32).
-constexpr uint32_t kState_Destroy = 0x879F2BDAu;      // "Destroy"
-constexpr uint32_t kState_806E6EA2 = 0x806E6EA2u;     // NOTE: sent to immortal entities instead
+constexpr uint32_t kState_Destroy = ape::NameHash("Destroy");
+constexpr uint32_t kState_806E6EA2 = ape::NameHash("damage1");  // NOTE: sent to immortal entities instead
 
 void SetTriggerEnabled(entity::Entity* trigger, bool enabled)
 {
@@ -194,9 +194,9 @@ bool ElJefeAI::TowerReady() const
     if (stages[stageIndex].field_0C != field_6DC)
         return false;
     switch (towerName) {
-    case 0x93D8EE68u: return stage1Arena;
-    case 0x93D8EE69u: return stage2Reached;
-    case 0x93D8EE6Au: return stage3Arena;
+    case ape::NameHash("Tower1"): return stage1Arena;
+    case ape::NameHash("Tower2"): return stage2Reached;
+    case ape::NameHash("Tower3"): return stage3Arena;
     default:          return false;
     }
 }
@@ -256,7 +256,7 @@ void ElJefeAI::KnockOutSpawned()
         return;
     entity::EntityHitRecord hit;
     hit.source = entity;
-    hit.reaction = 0x0020EE36u;
+    hit.reaction = ape::NameHash("Fire");
     hit.damageBits = 0;
     hit.flags = uint16_t(3u << 13);
     if (entity && (entity->classBits & 1))
@@ -272,10 +272,10 @@ void ElJefeAI::KnockOutSpawned()
 }
 
 namespace {
-constexpr uint32_t kGridScript_Land = 0x80F43146u;      // NOTE: script state names unknown
+constexpr uint32_t kGridScript_Land = ape::NameHash("Impact");  // NOTE: script state names unknown
 constexpr uint32_t kGridScript_Burn = 0x2D0C9231u;
-constexpr uint32_t kGridScript_BurnOut = 0x083FFBADu;
-constexpr uint32_t kReaction_Knockdown = 0x2DA0A51Du;
+constexpr uint32_t kGridScript_BurnOut = ape::NameHash("StartDamageDisabled");
+constexpr uint32_t kReaction_Knockdown = ape::NameHash("Electric");
 } // namespace
 
 // @func 0x0004B640 ElJefeAI::UpdateGridAttack
@@ -375,8 +375,8 @@ void ElJefeAI::UpdateLightning(float dt)
 }
 
 namespace {
-constexpr uint32_t kTower1 = 0x93D8EE68u;
-constexpr uint32_t kTower3 = 0x93D8EE6Au;
+constexpr uint32_t kTower1 = ape::NameHash("Tower1");
+constexpr uint32_t kTower3 = ape::NameHash("Tower3");
 bool IsTowerName(uint32_t name) { return name >= kTower1 && name <= kTower3; }
 constexpr int kState_TowerDown = 0x10;
 constexpr int kState_Dizzy = 0x12;
@@ -384,7 +384,7 @@ constexpr int kState_Finale = 0x14;
 } // namespace
 
 namespace {
-constexpr uint32_t kDef_ElectricOrb = 0xFA5F7DA4u;
+constexpr uint32_t kDef_ElectricOrb = ape::NameHash("ElJefe_ElectricOrb");
 constexpr float kGridSpacing = 4.1f;
 // The grid's corner cell "A0" relative to El Jefe.
 constexpr float kGridOriginX = 12.3f;
@@ -472,7 +472,7 @@ void ElJefeAI::UpdateElectricBeam(float dt, uint32_t bone, bool restartVolume)
 }
 
 namespace {
-constexpr uint32_t kReaction_FireRing = 0x0020EE36u;
+constexpr uint32_t kReaction_FireRing = ape::NameHash("Fire");
 constexpr uint32_t kTypeBit_HitPlayer = 1;   // the player must be a scripted entity
 constexpr float kFireRingPush = 10.0f;
 } // namespace
@@ -660,8 +660,8 @@ void ElJefeAI::OnDamaged(float amount, uint32_t kind, const AIDamageInfo* info)
     uint32_t clip = 0x27C431A4u;
     entity::Entity* player = entity::PlayerEntity(0);
     switch (EntityMoveName(player && player->HasTypeBit(1) ? player : nullptr)) {
-    case 0xC78FB623u: clip = 0x27C431B3u; break;
-    case 0x2A2FA0CEu: clip = 0x27C431ADu; break;
+    case ape::NameHash("Sly_Attack_Forehand"): clip = 0x27C431B3u; break;
+    case ape::NameHash("Sly_Attack_Backhand"): clip = 0x27C431ADu; break;
     default: break;
     }
     if (CharacterPlayClip(characterComp, clip))
@@ -675,15 +675,15 @@ void ElJefeAI::Slot50()
     Stage& stage = stages[stageIndex];
     AIProxyPointTable* table = GetAIProxyPointTable();
     switch (towerName) {
-    case 0x8FA5D8C3u: {   // a random point of the chain
+    case ape::NameHash("Random"): {  // a random point of the chain
         const int steps = ape::RandomInt(ape::g_gameRandom, 0, stage.head->childCount);
         stage.point = stage.head;
         for (int i = 0; i < steps; ++i)
             stage.point = table->AtIndex(stage.point->prev);
         break;
     }
-    case 0x13234CFFu:
-    case 0x0A211E20u:
+    case ape::NameHash("Sequential"):
+    case ape::NameHash("Burst6NoDirect"):
     case 0x75742F32u:
     case 0x75742F33u:
     case 0x75742F34u:
@@ -701,10 +701,10 @@ void ElJefeAI::Slot50()
         if (stage.point)
             stage.point = stage.point->prev == stage.point->head ? nullptr : table->AtIndex(stage.point->prev);
         break;
-    case 0x78348FE9u:
+    case ape::NameHash("Direct"):
         stage.point = nullptr;
         break;
-    case 0x5E71DA39u: {   // the point nearest the target
+    case ape::NameHash("Closest"): {  // the point nearest the target
         const ape::Vec3 goal = AIController::GetTargetPosition();
         auto distanceTo = [&goal](const AIProxyPoint* point) {
             const ape::Vec3 at = InstancePosition(point->object);
@@ -783,25 +783,25 @@ void ElJefeAI::ChooseState()
         return;
     }
     switch (towerName) {
-    case 0x93D8EE68u: runTower(1); return;
-    case 0x93D8EE69u: runTower(2); return;
-    case 0x93D8EE6Au: runTower(3); return;
-    case 0x002237D4u:   // "idle"
+    case ape::NameHash("Tower1"): runTower(1); return;
+    case ape::NameHash("Tower2"): runTower(2); return;
+    case ape::NameHash("Tower3"): runTower(3); return;
+    case ape::NameHash("idle"):
         SetState(4);
         return;
-    case 0x0A211E20u:
+    case ape::NameHash("Burst6NoDirect"):
     case 0xDD291809u:
-    case 0x8FA5D8C3u:
-    case 0x5E71DA39u:
+    case ape::NameHash("Random"):
+    case ape::NameHash("Closest"):
     case 0x194665B8u:
-    case 0x13234CFFu:
+    case ape::NameHash("Sequential"):
     case 0x75742F32u:
     case 0x75742F33u:
     case 0x75742F34u:
     case 0x75742F35u:
     case 0x75742F36u:
     case 0x75DCAF1Fu:
-    case 0x78348FE9u:   // stage point moves (see Slot50)
+    case ape::NameHash("Direct"):  // stage point moves (see Slot50)
         if (field_6DC == 1 && field_715)
             SetState(0x10);
         else if (!field_41C->point && towerName == 0x194665B8u)
@@ -856,7 +856,7 @@ void ElJefeAI::ExitState()
         break;
     }
     case 0x11:
-        character->SetTimeScale(0xF2DD6E88u, true);
+        character->SetTimeScale(ape::NameHash("flameSwordsOn"), true);
         GameWorldSetBossFlag(false);
         break;
     case 0x12:
@@ -969,12 +969,12 @@ namespace ai {
 
 namespace {
 constexpr uint32_t kTypeBit_TriggerVolume = 22;
-constexpr uint32_t kTower2 = 0x93D8EE69u;
+constexpr uint32_t kTower2 = ape::NameHash("Tower2");
 constexpr uint32_t kProp_19F541C5 = 0x19F541C5u;
 constexpr uint32_t kTrigger_ABCF39F0 = 0xABCF39F0u;
 constexpr uint32_t kTrigger_ABCF39F1 = 0xABCF39F1u;
 // Checkpoints of the tracked job the fight can be resumed at.
-constexpr uint32_t kCheckpoint_Tower3 = 0xF3555D26u;
+constexpr uint32_t kCheckpoint_Tower3 = ape::NameHash("Defeat El Jefe");
 constexpr uint32_t kCheckpoint_Tower2 = 0x984BCF72u;
 constexpr uint32_t kCheckpoint_Tower1 = 0x984BCF53u;
 constexpr uint32_t kCheckpoint_AfterTower2 = 0x8302C745u;
@@ -1009,12 +1009,12 @@ void ElJefeAI::EnterStage2Done()
     const float cap = body->maxHealth * g_elJefeTower2Threshold;
     body->health = std::fmax(0.0f, std::fmin(body->maxHealth, cap));
 
-    if (Entity* lift = entity::FindEntity(0x2091D1DFu)) {
+    if (Entity* lift = entity::FindEntity(ape::NameHash("INST_CraneA110"))) {
         if (ape::world::ApeObj* top = ape::world::FindObject(0xF48AAA07u, ape::world::kObjType_PointInstance))
             lift->SetTransform(top->GetLocal());
-        lift->PlayClipByHash(1.0f, 0.0f, 0.0f, 0x6DAB9926u, 0, true);
+        lift->PlayClipByHash(1.0f, 0.0f, 0.0f, ape::NameHash("CraneA_Idle_Down"), 0, true);
     }
-    static constexpr uint32_t kTowerPieces[9] = {0xFA70B91Eu, 0x0FD55B2Cu, 0x0FD55B2Du, 0x0FD55B47u, 0x0FD55B48u,
+    static constexpr uint32_t kTowerPieces[9] = {ape::NameHash("INST_DamagedPlatformB100"), ape::NameHash("INST_PlatformAA66"), ape::NameHash("INST_PlatformAA67"), 0x0FD55B47u, 0x0FD55B48u,
                                                  0x0FD55B4Bu, 0x0FD55B66u, 0x0FD55B6Au, 0x579024CDu};
     for (uint32_t name : kTowerPieces) {
         if (Entity* piece = entity::FindEntity(name)) {
@@ -1022,8 +1022,8 @@ void ElJefeAI::EnterStage2Done()
             piece->Release(true);
         }
     }
-    entity::EntityDef* platformDef = entity::FindEntityDef(0x8FE20319u);
-    ape::world::ApeObj* platformPoint = ape::world::FindObject(0x3A2498ACu, ape::world::kObjType_PointInstance);
+    entity::EntityDef* platformDef = entity::FindEntityDef(ape::NameHash("DamagedPlatformA"));
+    ape::world::ApeObj* platformPoint = ape::world::FindObject(ape::NameHash("Spawn_SmashRoof"), ape::world::kObjType_PointInstance);
     if (platformDef && platformPoint) {
         entity::EntityPlacement placement("INST_DamagedPlatformA", platformDef, nullptr, platformPoint->GetLocal(),
                                           {1.0f, 1.0f, 1.0f, 0.0f}, true, false, 0);
@@ -1176,16 +1176,16 @@ void ElJefeAI::Attach(Entity* attached)
 }
 
 namespace {
-constexpr uint32_t kBone_BeamLeft = 0x92915E04u;    // NOTE: bone names not in the binary
-constexpr uint32_t kBone_BeamRight = 0x92915E05u;
+constexpr uint32_t kBone_BeamLeft = ape::NameHash("SwordA");  // NOTE: bone names not in the binary
+constexpr uint32_t kBone_BeamRight = ape::NameHash("SwordB");
 constexpr uint32_t kEnt_OutOfPlayA = 0x40u;          // Entity::flags bits 6 and 5
 constexpr uint32_t kEnt_OutOfPlayB = 0x20u;
 constexpr uint32_t kTypeBit_PlayerScripted = 1;
 constexpr uint32_t kTypeBit_PlayerCharacter = 3;
-constexpr uint32_t kTrigger_Stage1Arena = 0x7FE237B9u;
+constexpr uint32_t kTrigger_Stage1Arena = ape::NameHash("Trigger_EJA_S03_06");
 constexpr uint32_t kTrigger_Stage2Arena = 0x2C2FD77Du;
 constexpr uint32_t kTrigger_Stage3Arena = 0x2C2FD77Eu;
-constexpr uint32_t kScriptState_Tower = 0x864CBFBBu;     // NOTE: script state names unknown
+constexpr uint32_t kScriptState_Tower = ape::NameHash("ShowThrowRadius");  // NOTE: script state names unknown
 constexpr uint32_t kScriptState_TowerOff = 0xC19E1056u;
 constexpr int kSkin_ElJefeFight = 2;                     // NOTE: Character::skinMode value given to the player
 
@@ -1396,7 +1396,7 @@ void ElJefeAI::Update(float dt)
 namespace {
 constexpr uint32_t kMsg_LargeFireRing = 0xC9BB4E06u;   // NOTE: message names not in the binary
 constexpr uint32_t kMsg_FireRing = 0xC8F8B5C1u;
-constexpr uint32_t kMsg_Roar = 0xB3AAC82Du;
+constexpr uint32_t kMsg_Roar = ape::NameHash("RoarKnockback");
 constexpr uint32_t kMsg_BeamLeftOn = 0x5B418AE5u;
 constexpr uint32_t kMsg_BeamRightOn = 0x0D4632DEu;
 constexpr uint32_t kMsg_BeamsOn = 0xD06C2A35u;
@@ -1411,8 +1411,8 @@ constexpr uint32_t kScript_TauntStage1 = 0x2E985EA8u;
 constexpr uint32_t kScript_TauntStage2 = 0x2E985EA9u;
 constexpr uint32_t kScript_TauntStage3 = 0x2E985EAAu;
 constexpr uint32_t kSound_Spark = 0x6BF02F96u;
-constexpr uint32_t kSoundKind_AsGiven = 0xF59E7E78u;
-constexpr uint32_t kBone_SparkHand = 0xCAE61AE8u;
+constexpr uint32_t kSoundKind_AsGiven = ape::NameHash("Ambient");
+constexpr uint32_t kBone_SparkHand = ape::NameHash("EyeBone_R");
 } // namespace
 
 // @func 0x0004DC28 ElJefeAI::OnMessage
@@ -1525,10 +1525,10 @@ void ElJefeAI::OnMessage(const entity::EntityMessage& msg)
 
 namespace {
 constexpr uint64_t kClass_InFight = 0x4000;               // NOTE: class bit 14, set on every state entry
-constexpr uint32_t kScriptState_68D061C6 = 0x68D061C6u;   // NOTE: script states sent to his character
+constexpr uint32_t kScriptState_68D061C6 = ape::NameHash("flameSwordsOff");  // NOTE: script states sent to his character
 constexpr uint32_t kScriptState_E698D665 = 0xE698D665u;
-constexpr uint32_t kScriptState_083FFBAD = 0x083FFBADu;
-constexpr uint32_t kStateScript_Dizzy = 0x70B28CB9u;
+constexpr uint32_t kScriptState_083FFBAD = ape::NameHash("StartDamageDisabled");
+constexpr uint32_t kStateScript_Dizzy = ape::NameHash("Daze_HeadRoot");
 constexpr uint32_t kCutsceneLibrary = 0x7719A548u;
 constexpr uint32_t kSound_Recover = 0xA182BCA2u;
 constexpr uint32_t kProp_Finale = 0x1CD5794Fu;
@@ -1556,7 +1556,7 @@ void ElJefeAI::EnterState()
             SetFacing(transform.zAxis);
             PlayClip(0xFE3DFF87u);
         } else {
-            PlayClip(0x002237D4u);
+            PlayClip(ape::NameHash("Idle"));
         }
         break;
     case 1:
@@ -1578,12 +1578,12 @@ void ElJefeAI::EnterState()
         case 0x75742F34u: playAnim(0x75F95997u); break;
         case 0x75742F33u: PlayClip(0x75F95996u); break;
         case 0x75742F32u: PlayClip(0x75F95995u); break;
-        case 0x0A211E20u: playAnim(field_6DC == 1 ? 0x47674742u : 0xC423021Cu); break;
+        case ape::NameHash("Burst6NoDirect"): playAnim(field_6DC == 1 ? 0x47674742u : 0xC423021Cu); break;
         default: playAnim(0x30ED773Cu); break;
         }
         break;
     case 6:
-        playAnim(0x382BBD81u);
+        playAnim(ape::NameHash("LargeFireRing"));
         break;
     case 7:
         playAnim(0x0A330B4Du);
@@ -1639,15 +1639,15 @@ void ElJefeAI::EnterState()
         static_cast<components::PhysicsComponent*>(body)->SetBodyEnabled(false);
         switch (field_6DC) {
         case 0:
-            queueCutscene(0x363128E9u);
+            queueCutscene(ape::NameHash("AltitudeOp_IGC_Traverse1"));
             ElJefeDisableArenaTriggers();
             break;
         case 2:
-            queueCutscene(0x363128EBu);
+            queueCutscene(ape::NameHash("AltitudeOp_IGC_Traverse3"));
             ShowStage1Props();
             break;
         case 5:
-            queueCutscene(0x363128EEu);
+            queueCutscene(ape::NameHash("AltitudeOp_IGC_Traverse6"));
             EnterStage3();
             break;
         case 4:
@@ -1696,7 +1696,7 @@ void ElJefeAI::EnterState()
                                      his.translation.z + his.zAxis.z * kPairedActionDistance, 0.0f};
             player->SetTransform(facingHim);
         }
-        playAnim(0x5FA49E2Au);
+        playAnim(ape::NameHash("GrabSlyNoArmor"));
         for (GridCell& cell : gridCells) {
             cell.timer = 0.0f;
             if (cell.effect) {
@@ -1711,9 +1711,9 @@ void ElJefeAI::EnterState()
         }
         g_game->cutsceneHudLocked = true;
         switch (towerName) {
-        case kTower1: queueCutscene(0xAEB17845u); break;
-        case kTower1 + 1: queueCutscene(0x277D908Du); break;
-        case kTower3: queueCutscene(0x277D908Eu); break;
+        case kTower1: queueCutscene(ape::NameHash("AltitudeOp_IGC_PairedAction")); break;
+        case kTower1 + 1: queueCutscene(ape::NameHash("AltitudeOp_IGC_PairedAction2")); break;
+        case kTower3: queueCutscene(ape::NameHash("AltitudeOp_IGC_PairedAction3")); break;
         default: break;
         }
         break;
@@ -1743,7 +1743,7 @@ void ElJefeAI::EnterState()
         playAnim(0xBC03F3C8u);
         break;
     case 21:
-        PlayClip(0x45C135F2u);
+        PlayClip(ape::NameHash("Victory"));
         break;
     default:
         break;

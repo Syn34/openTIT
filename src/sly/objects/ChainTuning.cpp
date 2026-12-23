@@ -1,5 +1,6 @@
 // openTIT - Chain tuning variables (defaults; Scripts/Tuning.xml may override them).
 #include "sly/objects/ChainTuning.h"
+#include "ape/core/ApeString.h"
 
 namespace sly {
 namespace objects {
@@ -27,7 +28,7 @@ ape::TuningFloat g_pushBlockImpactAngleThreshold("Entity.PushBlock.ImpactAngleTh
 ape::TuningFloat g_pushBlockCamShakeDuration("Entity.PushBlock.CamShakeDuration", 1.1f);
 ape::TuningFloat g_pushBlockCamShakeMagnitude("Entity.PushBlock.CamShakeMagnitude", 0.4f);
 ape::TuningFloat g_pushBlockCamShakeRampUpStartMagnitude("Entity.PushBlock.CamShakeRampUpStartMagnitude", 0.0f);
-ape::TuningHash g_pushBlockCamShakeFOModeHash("Entity.PushBlock.CamShakeFOModeHash", 0x85D98325u);
+ape::TuningHash g_pushBlockCamShakeFOModeHash("Entity.PushBlock.CamShakeFOModeHash", ape::NameHash("Linear"));
 ape::TuningFloat g_pushBlockCamShakeFOStartTime("Entity.PushBlock.CamShakeFOStartTime", 0.0f);
 ape::TuningFloat g_pushBlockCamShakePitch("Entity.PushBlock.CamShakePitch", 1.0f);
 ape::TuningFloat g_pushBlockCamShakeYaw("Entity.PushBlock.CamShakeYaw", 0.0f);

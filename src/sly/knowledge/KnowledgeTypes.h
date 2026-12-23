@@ -2,6 +2,7 @@
 // layout). Addresses are given in KnowledgeCauses.cpp / KnowledgeResults.cpp.
 #pragma once
 
+#include "ape/core/ApeString.h"
 #include "sly/knowledge/Knowledge.h"
 
 #include "ape/math/ApeMath.h"
@@ -11,12 +12,12 @@ namespace knowledge {
 
 // Comparison operators of CIsVar / CIsTimer (HashNameNoCase of the names).
 enum KOperator : uint32_t {
-    kOp_Equal       = 0x03F26F14u,
-    kOp_Larger      = 0x856AA097u,
-    kOp_LargerEqual = 0x59D794DDu,
-    kOp_Less        = 0x00239999u,
-    kOp_LessEqual   = 0xBC3BED1Bu,
-    kOp_NotEqual    = 0x8CF17841u,
+    kOp_Equal       = ape::NameHash("Equal"),
+    kOp_Larger      = ape::NameHash("Larger"),
+    kOp_LargerEqual = ape::NameHash("LargerEqual"),
+    kOp_Less        = ape::NameHash("Less"),
+    kOp_LessEqual   = ape::NameHash("LessEqual"),
+    kOp_NotEqual    = ape::NameHash("NotEqual"),
 };
 
 // Causes

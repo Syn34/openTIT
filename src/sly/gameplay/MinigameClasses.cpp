@@ -165,9 +165,9 @@ entity::Entity* SpawnAtPoint(uint32_t defName, const char* placementName, const 
     return entity::SpawnFromDef(def, placement);
 }
 
-constexpr uint32_t kHud_ScoreA = 0xB94C1CBCu;
-constexpr uint32_t kHud_ScoreB = 0xB514C1E5u;
-constexpr uint32_t kCamera_Table = 0x8080B444u;
+constexpr uint32_t kHud_ScoreA = ape::NameHash("SlyCounter");
+constexpr uint32_t kHud_ScoreB = ape::NameHash("BentleyCounter");
+constexpr uint32_t kCamera_Table = ape::NameHash("Camera_PingPong");
 } // namespace
 
 // @func 0x003D2CD0 PingPongMinigame::Reset
@@ -185,11 +185,11 @@ void PingPongMinigame::Reset()
         camera->PushMode(0.5f, tableCamera, true);
     }
 
-    static const uint32_t kTablePoints[5] = {0xFE7A85EFu, 0x4B0DC7B7u, 0x4B0DC7B8u, 0x55CF649Cu, 0x55CF649Du};
+    static const uint32_t kTablePoints[5] = {ape::NameHash("Spawn_PingPongNet"), 0x4B0DC7B7u, 0x4B0DC7B8u, 0x55CF649Cu, 0x55CF649Du};
     for (int i = 0; i < 5; ++i)
         tablePoints[i] = ape::world::FindObject(kTablePoints[i], ape::world::kObjType_PointInstance);
-    SetUpPlayer(0, characters[0], 0x8090CF12u, tablePoints[3], tablePoints[1], tablePoints[2]);
-    SetUpPlayer(1, characters[1], 0x8090CF13u, tablePoints[4], tablePoints[2], tablePoints[1]);
+    SetUpPlayer(0, characters[0], ape::NameHash("Spline_PlayerA"), tablePoints[3], tablePoints[1], tablePoints[2]);
+    SetUpPlayer(1, characters[1], ape::NameHash("Spline_PlayerB"), tablePoints[4], tablePoints[2], tablePoints[1]);
     ball.Spawn(tablePoints[3]);
 
     players[0]->nextState = 1;
@@ -212,7 +212,7 @@ void PingPongMinigame::Reset()
 void PingPongMinigame::SetUpPlayer(int index, entity::Entity* character, uint32_t pathName, ape::world::ApeObj* home,
                                    ape::world::ApeObj* near, ape::world::ApeObj* far)
 {
-    constexpr uint32_t kDef_Paddle = 0x32F92454u;
+    constexpr uint32_t kDef_Paddle = ape::NameHash("PingPongPaddle");
     Player* player = players[index];
     player->character = character;
     player->points[0] = home;
@@ -230,7 +230,7 @@ void PingPongMinigame::SetUpPlayer(int index, entity::Entity* character, uint32_
 // @func 0x003CBC24 PingPongMinigame::Ball::Spawn
 void PingPongMinigame::Ball::Spawn(const ape::world::ApeObj* servePoint)
 {
-    constexpr uint32_t kDef_Ball = 0xBCA1B969u;
+    constexpr uint32_t kDef_Ball = ape::NameHash("PingPongBall");
     entity = SpawnAtPoint(kDef_Ball, "PingPongBall", servePoint);
     if (entity == nullptr)
         return;
@@ -242,10 +242,10 @@ void PingPongMinigame::Ball::Spawn(const ape::world::ApeObj* servePoint)
 }
 
 namespace {
-constexpr uint32_t kClip_Cheer = 0x1E7563B1u;      // point / game won
-constexpr uint32_t kClip_Dismay = 0xE1C691BFu;     // point / game lost
+constexpr uint32_t kClip_Cheer = ape::NameHash("PingPong_MiniGame_Victory");  // point / game won
+constexpr uint32_t kClip_Dismay = ape::NameHash("PingPong_MiniGame_Fail");  // point / game lost
 constexpr uint32_t kClip_IdleStance = 0xE1C7FA75u;
-constexpr uint32_t kBone_BallHand = 0x7E95647Cu;
+constexpr uint32_t kBone_BallHand = ape::NameHash("Hand_L");
 const ape::Vec3 kUp = {0.0f, 1.0f, 0.0f, 0.0f};    // 0x01164B60
 } // namespace
 
@@ -266,8 +266,8 @@ void PingPongMinigame::Player::PlayClip(uint32_t clip, bool waitForEnd)
 // rotation; only the position changes.
 void PingPongMinigame::Player::MoveToward(const ape::Vec3& target)
 {
-    constexpr uint32_t kClip_StepA = 0xA76CE5BDu;   // moving to higher path parameters
-    constexpr uint32_t kClip_StepB = 0xA76CE5B7u;   // moving to lower ones
+    constexpr uint32_t kClip_StepA = ape::NameHash("PingPong_MiniGame_Walk_R");  // moving to higher path parameters
+    constexpr uint32_t kClip_StepB = ape::NameHash("PingPong_MiniGame_Walk_L");  // moving to lower ones
     const float param = path->FindClosestParam(target, nullptr, nullptr);
     ape::Vec3 point{};
     ape::Vec3 tangent{};
@@ -334,7 +334,7 @@ void PingPongMinigame::Player::UpdateToss(float dt)
 // and the serve clip plays; the rest point moves a little for the toss.
 void PingPongMinigame::Player::UpdateServe(float dt)
 {
-    constexpr uint32_t kBone_ServeHand = 0x7E956482u;
+    constexpr uint32_t kBone_ServeHand = ape::NameHash("Hand_R");
     constexpr uint32_t kClip_Serve = 0x57C4CC6Eu;
     constexpr float kMaxStep = 0.2f;
     auto randomRestPoint = [this] {
@@ -490,7 +490,7 @@ void PingPongMinigame::Slot21()
 // @func 0x003D280C PingPongMinigame::Update25
 void PingPongMinigame::Update25(float dt)
 {
-    constexpr uint32_t kState_Start = 0xB0520D85u;
+    constexpr uint32_t kState_Start = ape::NameHash("PingPongGameStarted");
     if (!started) {
         started = true;
         if (director)
@@ -534,8 +534,8 @@ void PingPongMinigame::Ball::PlaceEntity()
 void PingPongMinigame::Ball::Update(float dt)
 {
     constexpr uint32_t kScript_Fast = 0x0020D05Cu;
-    constexpr uint32_t kScript_Normal = 0x87E69C4Eu;
-    constexpr uint32_t kScript_Hidden = 0x03C28089u;
+    constexpr uint32_t kScript_Normal = ape::NameHash("Moving");
+    constexpr uint32_t kScript_Hidden = ape::NameHash("Begin");
     auto setScriptState = [this](uint32_t hash) {
         if (entity->GetScriptStateHash() != hash)
             entity->SetScriptState(hash);
@@ -804,7 +804,7 @@ void PingPongMinigame::Player::StartRematch(Player& winner, Player& loser)
 // @func 0x003CCA60 PingPongMinigame::Player::UpdatePadPointWon
 void PingPongMinigame::Player::UpdatePadPointWon(float dt)
 {
-    constexpr uint32_t kScript_PointWon = 0x3CF9D817u;
+    constexpr uint32_t kScript_PointWon = ape::NameHash("PingPongPointWin_Sly");
     (void)dt;
     if (stateTime == 0.0f) {
         ForceClip(kClip_Cheer);
@@ -831,7 +831,7 @@ void PingPongMinigame::Player::UpdatePadGameWon(float dt)
     (void)dt;
     if (stateTime == 0.0f) {
         if (index == 0) {
-            StartObjectScript(0x3FE47F12u, nullptr, 0, true);
+            StartObjectScript(ape::NameHash("PingPongWin"), nullptr, 0, true);
             StartObjectScript(0xACB71673u, nullptr, 0, true);
         }
         ForceClip(kClip_Cheer);
@@ -849,8 +849,8 @@ void PingPongMinigame::Player::UpdatePadGameLost(float dt)
     (void)dt;
     if (stateTime == 0.0f) {
         if (index == 0) {
-            StartObjectScript(0xBCA67A7Fu, nullptr, 0, true);
-            StartObjectScript(0x25E11BEAu, nullptr, 0, true);
+            StartObjectScript(ape::NameHash("PingPongLose"), nullptr, 0, true);
+            StartObjectScript(ape::NameHash("PingPongWin_Bentley"), nullptr, 0, true);
         }
         ForceClip(kClip_Dismay);
     }
@@ -889,10 +889,10 @@ void PingPongMinigame::Player::PadMove(float dt)
 // @func 0x003CE128 PingPongMinigame::CheckRallyAward
 void PingPongMinigame::CheckRallyAward()
 {
-    constexpr uint32_t kAward_PingPong = 0x152D006Au;
+    constexpr uint32_t kAward_PingPong = ape::NameHash("PingPong");
     // The hideouts with a table (0x00ADF900).
-    static const uint32_t kHideoutLevels[6] = {0xC201A536u, 0x74C12935u, 0xC9A34D20u,
-                                               0xFE492072u, 0xF69E553Bu, 0x46C660F7u};
+    static const uint32_t kHideoutLevels[6] = {ape::NameHash("Arabia Hideout"), ape::NameHash("England Hideout"), 0xC9A34D20u,
+                                               0xFE492072u, ape::NameHash("West Hideout"), ape::NameHash("Paris Hideout")};
     if (g_mechanicPingPongAwardNumHits > rallyHits)
         return;
     game::PlayerProgress& progress = game::CurrentProgress();
@@ -918,13 +918,13 @@ void PingPongMinigame::CheckRallyAward()
 // upper body layer (bone weights 0xC52D311C).
 void PingPongMinigame::Player::UpdatePadServe(float dt)
 {
-    constexpr uint32_t kScript_ServePrompt = 0xD886ECC5u;
+    constexpr uint32_t kScript_ServePrompt = ape::NameHash("PingPongServe");
     constexpr uint32_t kPad_Serve = 0x20u;
-    constexpr uint32_t kBone_Hold = 0xB3521F36u;
+    constexpr uint32_t kBone_Hold = ape::NameHash("Spine_2");
     constexpr uint32_t kClip_Serve = 0x57C4CC6Eu;
-    constexpr uint32_t kAnim_UpperBody = 0xB36A8124u;
-    constexpr uint32_t kWeights_UpperBody = 0xC52D311Cu;
-    constexpr uint32_t kClip_Serving = 0x04B23AEFu;   // what the serve records as current
+    constexpr uint32_t kAnim_UpperBody = ape::NameHash("UpperBody");
+    constexpr uint32_t kWeights_UpperBody = ape::NameHash("Sly_UpperBody_Mask_NOIK");
+    constexpr uint32_t kClip_Serving = ape::NameHash("Serve");  // what the serve records as current
     auto* anim = static_cast<components::AnimComponent*>(character->GetCharacterComponent());
     if (stateTime == 0.0f) {
         StartObjectScript(kScript_ServePrompt, nullptr, 0, true);
@@ -1004,10 +1004,10 @@ void PingPongMinigame::Player::UpdatePadToss(float dt)
 // bent toward the middle when off centre; the rally count goes up.
 void PingPongMinigame::Player::UpdatePadRally(float dt)
 {
-    constexpr uint32_t kScript_RallyStart = 0xBCA3FF5Cu;
-    constexpr uint32_t kScript_HitSound = 0x3FE446C9u;
-    constexpr uint32_t kBone_PaddleHand = 0x7E956482u;
-    constexpr uint32_t kClip_Backswinging = 0x048C90E5u;
+    constexpr uint32_t kScript_RallyStart = ape::NameHash("PingPongGame");
+    constexpr uint32_t kScript_HitSound = ape::NameHash("PingPongHit");
+    constexpr uint32_t kBone_PaddleHand = ape::NameHash("Hand_R");
+    constexpr uint32_t kClip_Backswinging = ape::NameHash("Power");
     if (stateTime == 0.0f)
         StartObjectScript(kScript_RallyStart, nullptr, 0, true);
     if (ball->position.y <= 0.0f || ball->state == Ball::kState_Bouncing) {
@@ -1086,13 +1086,13 @@ void PingPongMinigame::Player::PadSwings()
 {
     constexpr uint32_t kPad_Forehand = 0x20u;
     constexpr uint32_t kPad_Backhand = 0x10u;
-    constexpr uint32_t kAnim_UpperBody = 0xB36A8124u;
-    constexpr uint32_t kWeights_UpperBody = 0xC52D311Cu;
-    constexpr uint32_t kClip_Forehand = 0xB3B370CDu;
-    constexpr uint32_t kClip_Backhand = 0x1EAEE1CFu;
+    constexpr uint32_t kAnim_UpperBody = ape::NameHash("UpperBody");
+    constexpr uint32_t kWeights_UpperBody = ape::NameHash("Sly_UpperBody_Mask_NOIK");
+    constexpr uint32_t kClip_Forehand = ape::NameHash("PingPong_MiniGame_Swing_Forehand");
+    constexpr uint32_t kClip_Backhand = ape::NameHash("PingPong_MiniGame_Swing_Power_Finish");
     constexpr uint32_t kClip_ReturnSwing = 0x16535B78u;
-    constexpr uint32_t kClip_Swinging = 0x04BA46DEu;
-    constexpr uint32_t kClip_Backswinging = 0x048C90E5u;
+    constexpr uint32_t kClip_Swinging = ape::NameHash("Swing");
+    constexpr uint32_t kClip_Backswinging = ape::NameHash("Power");
     constexpr uint32_t kPaddle_Fast = 0x0020D05Cu;
     auto* anim = static_cast<components::AnimComponent*>(character->GetCharacterComponent());
     const AppPlayer& pad = Pad();
@@ -1143,7 +1143,7 @@ void PingPongMinigame::Player::PadSwings()
 // button asks the minigame to end (+0x245).
 void PingPongMinigame::UpdateHuman(Player& player, float dt)
 {
-    constexpr uint32_t kScript_PointLost = 0x3019063Cu;
+    constexpr uint32_t kScript_PointLost = ape::NameHash("PingPongPointLose_Sly");
     // NOTE: the console also looks up bone 0xB3521F36 here and ignores it.
     player.field_7C = false;
     switch (player.state) {
@@ -1255,13 +1255,13 @@ void PingPongMinigame::Player::HitBall(const ape::Matrix34& paddleFrame, const a
 // character stands off centre. Then both players swap roles.
 void PingPongMinigame::Player::UpdateRally(float dt)
 {
-    constexpr uint32_t kBone_PaddleHand = 0x7E956482u;
-    constexpr uint32_t kClip_Forehand = 0xB3B370CDu;
-    constexpr uint32_t kClip_Backhand = 0x1EAEE1CFu;
+    constexpr uint32_t kBone_PaddleHand = ape::NameHash("Hand_R");
+    constexpr uint32_t kClip_Forehand = ape::NameHash("PingPong_MiniGame_Swing_Forehand");
+    constexpr uint32_t kClip_Backhand = ape::NameHash("PingPong_MiniGame_Swing_Power_Finish");
     constexpr uint32_t kClip_ReturnSwing = 0x16535B78u;
-    constexpr uint32_t kClip_Swinging = 0x04BA46DEu;   // what the swing records as current
+    constexpr uint32_t kClip_Swinging = ape::NameHash("Swing");  // what the swing records as current
     constexpr uint32_t kPaddle_Fast = 0x0020D05Cu;
-    constexpr uint32_t kScript_HitSound = 0x3FE446C9u;
+    constexpr uint32_t kScript_HitSound = ape::NameHash("PingPongHit");
     auto random = [] { return ape::RandomUnit(ape::g_gameRandom); };
 
     if (ball->position.y <= 0.0f || ball->state == Ball::kState_Bouncing) {
@@ -1393,8 +1393,8 @@ void PingPongMinigame::AttachPaddlesCallback(void* context, entity::Entity* owne
 // 0x0408E092. The paddle is then shown.
 void PingPongMinigame::AttachPaddles()
 {
-    constexpr uint32_t kBone_PaddleHand = 0xAACCC4A2u;
-    constexpr uint32_t kBone_Fallback = 0x0408E092u;
+    constexpr uint32_t kBone_PaddleHand = ape::NameHash("Hand_R_Attach");
+    constexpr uint32_t kBone_Fallback = ape::NameHash("GearA");
     for (int i = 0; i < 2; ++i) {
         entity::Entity* character = characters[i];
         entity::Entity* paddle = paddles[i];
@@ -1471,20 +1471,20 @@ void QteMinigame::Slot10(bool paused)
 // -- quick time events ---------------------------------------------------------------
 
 namespace {
-constexpr uint32_t kHud_QtePrompt = 0x56C50372u;      // NOTE: name not recovered
-constexpr uint32_t kHud_QteEnd = 0x3D865D39u;         // NOTE: name not recovered
+constexpr uint32_t kHud_QtePrompt = ape::NameHash("DanceMenu");  // NOTE: name not recovered
+constexpr uint32_t kHud_QteEnd = ape::NameHash("FX_Shake");  // NOTE: name not recovered
 constexpr uint32_t kState_ScriptEnd = 0x00010CBBu;
-constexpr uint32_t kState_SetCompleted = 0x9228EB33u;
+constexpr uint32_t kState_SetCompleted = ape::NameHash("rewardSeqSuccess");
 constexpr uint64_t kClass_InQte = 0x40000000u;        // NOTE: class bit of the player's character
 constexpr uint32_t kQteSoundCategory = 3;
-constexpr uint32_t kState_ButtonFailed = 0x0BDE49C8u;   // button object script
-constexpr uint32_t kState_ButtonHit = 0xF26658F9u;      // button object script
+constexpr uint32_t kState_ButtonFailed = ape::NameHash("inputFail");  // button object script
+constexpr uint32_t kState_ButtonHit = ape::NameHash("inputSuccess");  // button object script
 constexpr uint32_t kState_EventFailed = 0x32510150u;    // director
-constexpr uint32_t kState_SetHit = 0x84FCB5A2u;         // director: a hit counted for a set
+constexpr uint32_t kState_SetHit = ape::NameHash("rewardButtonSuccess");  // director: a hit counted for a set
 constexpr uint32_t kState_ButtonHitAlone = 0x32221471u; // director: a hit outside any set
 
 // Director states of the prompt levels (low, medium, high).
-constexpr uint32_t kState_LevelEnter[3] = {0x342DE5A9u, 0x56F7EC21u, 0x590FD1DBu};
+constexpr uint32_t kState_LevelEnter[3] = {ape::NameHash("StartLowMood"), ape::NameHash("StartMedMood"), ape::NameHash("StartHighMood")};
 } // namespace
 
 // @func 0x003D3704 QteMinigame::QteMinigame
@@ -1549,11 +1549,11 @@ void QteMinigame::Reset()
 {
     // Button object instances and the button script states (with / without
     // an animation set), in GoalQteGame::Button order.
-    static constexpr uint32_t kButtonInstance[4] = {0xE200CD93u, 0xE200CD97u, 0xE200CD8Eu, 0xE200CD92u};
-    static constexpr uint32_t kButtonScriptInSet[4] = {0xF3098286u, 0x085D802Au, 0x44974E3Eu, 0x2ABE3891u};
-    static constexpr uint32_t kButtonScriptAlone[4] = {0xA2579EE6u, 0x348C8FCAu, 0x0781029Eu, 0xEDA7ECF1u};
-    static constexpr uint32_t kVar_EventIndex = 0x58203278u;
-    static constexpr uint32_t kPromptPart[5] = {0x33977211u, 0x330A7E73u, 0x330A7E74u, 0x330A7E75u, 0x330A7E76u};
+    static constexpr uint32_t kButtonInstance[4] = {ape::NameHash("STATIC_DanceMenuT"), ape::NameHash("STATIC_DanceMenuX"), ape::NameHash("STATIC_DanceMenuO"), ape::NameHash("STATIC_DanceMenuS")};
+    static constexpr uint32_t kButtonScriptInSet[4] = {ape::NameHash("GoldDanceButton_Triangle_Lifetime"), ape::NameHash("GoldDanceButton_X_Lifetime"), ape::NameHash("GoldDanceButton_Circle_Lifetime"), ape::NameHash("GoldDanceButton_Square_Lifetime")};
+    static constexpr uint32_t kButtonScriptAlone[4] = {ape::NameHash("DanceButton_Triangle_Lifetime"), ape::NameHash("DanceButton_X_Lifetime"), ape::NameHash("DanceButton_Circle_Lifetime"), ape::NameHash("DanceButton_Square_Lifetime")};
+    static constexpr uint32_t kVar_EventIndex = ape::NameHash("EventIndex");
+    static constexpr uint32_t kPromptPart[5] = {ape::NameHash("STATIC_DanceMenuWindow"), ape::NameHash("STATIC_DanceMenuTextA"), ape::NameHash("STATIC_DanceMenuTextB"), ape::NameHash("STATIC_DanceMenuTextC"), ape::NameHash("STATIC_DanceMenuTextD")};
     constexpr float kStepTime = 0.0167f;
     static const uint8_t kNoTint[4] = {0, 0, 0, 0};
 
@@ -1675,8 +1675,8 @@ float EventFloat(const goals::GoalQteGame::Event& event, int i)
 void QteMinigame::StartEvent(uint32_t index)
 {
     static const uint8_t kNoTint[4] = {0, 0, 0, 0};
-    constexpr uint32_t kState_SequenceStart = 0x1C2B4DA2u;   // director
-    constexpr uint32_t kState_ShakeStart = 0xFEA6543Bu;      // director
+    constexpr uint32_t kState_SequenceStart = ape::NameHash("onSequenceStart");  // director
+    constexpr uint32_t kState_ShakeStart = ape::NameHash("onShakeStart");  // director
     using goals::GoalQteGame;
 
     const Event& event = config->events[index];
@@ -1819,9 +1819,9 @@ void QteMinigame::EndShake(uint32_t index, bool succeeded)
 void QteMinigame::UpdateEvent(uint32_t index, float dt)
 {
     using goals::GoalQteGame;
-    constexpr uint32_t kState_TrackedEventDone = 0xB7719FE1u;   // director, for the event of field_1E8
-    constexpr uint32_t kState_ShakeFailed = 0x3BE24304u;        // director
-    constexpr uint32_t kState_ShakeSucceeded = 0x90CF063Du;     // director
+    constexpr uint32_t kState_TrackedEventDone = ape::NameHash("endGameplay");  // director, for the event of field_1E8
+    constexpr uint32_t kState_ShakeFailed = ape::NameHash("shakeFail");  // director
+    constexpr uint32_t kState_ShakeSucceeded = ape::NameHash("shakeSuccess");  // director
 
     const Event& event = config->events[index];
     EventState& state = eventStates[index];
@@ -1947,7 +1947,7 @@ namespace {
 // File-static byte 0x00F65848: a cutscene was queued last frame, so the
 // button prompt has to come back once it is over.
 bool s_qtePromptInterrupted = true;
-constexpr uint32_t kState_MusicStarted = 0x7D6C0222u;    // director
+constexpr uint32_t kState_MusicStarted = ape::NameHash("OnStartMusic");  // director
 constexpr uint32_t kScript_QteBeat = 0xF04CFA58u;        // global script pulsing the prompt on the beat
 } // namespace
 
@@ -2246,9 +2246,9 @@ void QteMinigame::OnPromptLevelChanged(int previousLevel)
 {
     uint32_t state = 0;
     switch (promptLevel) {
-    case 0: state = previousLevel == 2 ? 0x35367A84u : 0x31A1BDCEu; break;
-    case 1: state = previousLevel == 2 ? 0x580080FCu : 0x3F1C7FBEu; break;
-    case 2: state = previousLevel == 1 ? 0x0A16FE56u : 0x757DB1DEu; break;
+    case 0: state = previousLevel == 2 ? ape::NameHash("FromHighToLowMood") : ape::NameHash("FromMedToLowMood"); break;
+    case 1: state = previousLevel == 2 ? ape::NameHash("FromHighToMedMood") : ape::NameHash("FromLowToMedMood"); break;
+    case 2: state = previousLevel == 1 ? 0x0A16FE56u : ape::NameHash("FromLowToHighMood"); break;
     default: break;
     }
     if (promptLevel >= 0 && promptLevel < 3)
@@ -2510,7 +2510,7 @@ void QteMinigame::OnButtonSucceeded(int index)
 }
 
 namespace {
-constexpr uint32_t kState_FencerDone = 0xBC1BA9E7u;   // NOTE: name not recovered
+constexpr uint32_t kState_FencerDone = ape::NameHash("ReturnCaneToNormal");  // NOTE: name not recovered
 } // namespace
 
 // @func 0x003DB698 FencingMinigame::UpdateButtonPrompt
@@ -2545,18 +2545,18 @@ void FencingMinigame::UpdateButtonPrompt()
 
 // Animation events the fencers send (hashes; names not recovered).
 constexpr uint32_t kFenceEvent_OpponentAttackEnd = 0xD87EF1D1u;
-constexpr uint32_t kFenceEvent_OpponentHit = 0xC2973A15u;
-constexpr uint32_t kFenceEvent_D6F80AE3 = 0xD6F80AE3u;
-constexpr uint32_t kFenceEvent_BAC4B348 = 0xBAC4B348u;
-constexpr uint32_t kFenceEvent_AttackTell = 0xEE1B3532u;
-constexpr uint32_t kFenceEvent_FencerHit = 0x663B72DBu;
-constexpr uint32_t kFenceEvent_ParryWindowEnd = 0x1FD78F97u;
-constexpr uint32_t kFenceEvent_FencerKilled = 0x0020CF1Eu;
+constexpr uint32_t kFenceEvent_OpponentHit = ape::NameHash("PlayerDealsDamage");
+constexpr uint32_t kFenceEvent_D6F80AE3 = ape::NameHash("AllowCancel");
+constexpr uint32_t kFenceEvent_BAC4B348 = ape::NameHash("vulnerable");
+constexpr uint32_t kFenceEvent_AttackTell = ape::NameHash("SlowTell");
+constexpr uint32_t kFenceEvent_FencerHit = ape::NameHash("DealDamage");
+constexpr uint32_t kFenceEvent_ParryWindowEnd = ape::NameHash("HitIfNoParry");
+constexpr uint32_t kFenceEvent_FencerKilled = ape::NameHash("Fail");
 
 // Clips of the duel (hashes; names not recovered). The attack, parry and
 // parried clips come in four variants picked by attackVariant.
 namespace {
-constexpr uint32_t kClip_Idle = 0xB461C8E5u;
+constexpr uint32_t kClip_Idle = ape::NameHash("Fencing_Idle");
 constexpr uint32_t kClip_Staggered = 0xA1A31C84u;
 constexpr uint32_t kClip_Counter = 0xD795C0C6u;
 constexpr uint32_t kClip_HitA = 0xA6C90455u;
@@ -2564,17 +2564,17 @@ constexpr uint32_t kClip_HitB = 0x32ADE76Eu;     // after an odd number of fence
 constexpr uint32_t kClip_OpponentKnockedOff = 0xB462C357u;
 constexpr uint32_t kClip_FencerKnockedOff = 0x872BE0D3u;
 constexpr uint32_t kClip_Clash = 0x9FDF3C9Fu;
-constexpr uint32_t kClip_CameraClash = 0xB6947C85u;
+constexpr uint32_t kClip_CameraClash = ape::NameHash("Camera_Fencing_Clash_Start");
 constexpr uint32_t kClip_ClashLost = 0xFDC6C157u;   // the clash timed out
-constexpr uint32_t kClip_ClashWon = 0x18B3C4F1u;
+constexpr uint32_t kClip_ClashWon = ape::NameHash("Fencing_Clash_Sly_Hit");
 constexpr uint32_t kClip_ClashFinish = 0xB1FB9932u; // the clash won with the last hit
 constexpr uint32_t kClip_OpponentRiposte = 0x188E2F80u;
 constexpr uint32_t kClip_FencerRiposte = 0xB7372F0Du;
 constexpr uint32_t kClip_Recover = 0x0E981161u;
-constexpr uint32_t kClips_Attack[4] = {0xC7C116DAu, 0xC7C116DBu, 0xC7C116DCu, 0xC7C116DDu};
-constexpr uint32_t kClips_Parry[4] = {0xACDA2FD8u, 0xACDA2FD9u, 0xACDA2FDAu, 0xACDA2FDBu};
-constexpr uint32_t kClips_OpponentParried[4] = {0x92E06C0Eu, 0x92E06C0Fu, 0x92E06C10u, 0x92E06C11u};
-constexpr uint32_t kClips_FencerParried[4] = {0x6EB7F0A3u, 0x6EB7F0A4u, 0x6EB7F0A5u, 0x6EB7F0A6u};
+constexpr uint32_t kClips_Attack[4] = {ape::NameHash("Fencing_Attack01"), ape::NameHash("Fencing_Attack02"), ape::NameHash("Fencing_Attack03"), ape::NameHash("Fencing_Attack04")};
+constexpr uint32_t kClips_Parry[4] = {ape::NameHash("Fencing_Parry01"), ape::NameHash("Fencing_Parry02"), ape::NameHash("Fencing_Parry03"), ape::NameHash("Fencing_Parry04")};
+constexpr uint32_t kClips_OpponentParried[4] = {ape::NameHash("Fencing_Attack_Hit01"), ape::NameHash("Fencing_Attack_Hit02"), ape::NameHash("Fencing_Attack_Hit03"), ape::NameHash("Fencing_Attack_Hit04")};
+constexpr uint32_t kClips_FencerParried[4] = {ape::NameHash("Fencing_Hit_React01"), 0x6EB7F0A4u, 0x6EB7F0A5u, ape::NameHash("Fencing_Hit_React04")};
 } // namespace
 
 void FencingMinigame::PlayDuelClip(entity::Entity* who, uint32_t clip)
@@ -3132,12 +3132,12 @@ struct FencingConfig {
 // @func 0x003DA570 FencingMinigame::Reset
 void FencingMinigame::Reset()
 {
-    constexpr uint32_t kEntity_Opponent = 0xFB7FA14Du;   // NOTE: name not recovered
-    constexpr uint32_t kState_FencerStart = 0x24099D19u;
-    constexpr uint32_t kMsg_DuelStart = 0x9AB924F0u;
-    constexpr uint32_t kListenGroup = 0xF11D508Eu;
-    constexpr uint32_t kVariant_B = 0x829A7FC5u;
-    constexpr uint32_t kCameraClipB = 0x4B811B70u, kCameraClipA = 0x80F6B974u;
+    constexpr uint32_t kEntity_Opponent = ape::NameHash("Paradox");  // NOTE: name not recovered
+    constexpr uint32_t kState_FencerStart = ape::NameHash("SwapCaneToLeftHand");
+    constexpr uint32_t kMsg_DuelStart = ape::NameHash("DisableAI");
+    constexpr uint32_t kListenGroup = ape::NameHash("Fencing");
+    constexpr uint32_t kVariant_B = ape::NameHash("Spline_RailRound3");
+    constexpr uint32_t kCameraClipB = ape::NameHash("Camera_Fencing_End"), kCameraClipA = ape::NameHash("Camera_Fencing");
     constexpr float kFencerBounds = 20.0f;
 
     if (opponent)
@@ -3275,7 +3275,7 @@ ape::Vec3 CrowdSeparation::Separation(const ape::Vec3& position) const
 MinigameB20630::MinigameB20630(SlyGame* gameIn, const uint32_t* desc, void* ownerIn)
     : Minigame(gameIn, 0, 0, ownerIn), descWord(desc[0])
 {
-    constexpr uint32_t kListenGroup = 0x93BE1B3Fu;
+    constexpr uint32_t kListenGroup = ape::NameHash("SystemCrackerLevelFinish");
     flags1C |= 0x100u;
     levelEffectsPending = true;
     crowd.Reset();
@@ -3292,9 +3292,9 @@ void MinigameB20630::RememberFigure(uint32_t model, float health)
 // @func 0x003DE790 MinigameB20630::OpenOverlay
 void MinigameB20630::OpenOverlay()
 {
-    constexpr uint32_t kHud_PauseOverlay = 0x2508CAD1u;
-    constexpr uint32_t kHud_C0E4A7C9 = 0xC0E4A7C9u;
-    constexpr uint32_t kHud_A9A7866C = 0xA9A7866Cu;
+    constexpr uint32_t kHud_PauseOverlay = ape::NameHash("ScoreMenu");
+    constexpr uint32_t kHud_C0E4A7C9 = ape::NameHash("AlterEgo_BentleyPOW");
+    constexpr uint32_t kHud_A9A7866C = ape::NameHash("PointCounter");
     constexpr ape::xml::Color8 kWhite{0xFF, 0xFF, 0xFF, 0xFF};
     if (overlayShown)
         return;
@@ -3322,7 +3322,7 @@ void MinigameB20630::OpenOverlay()
 // @func 0x003DEBF8 MinigameB20630::CloseOverlay
 void MinigameB20630::CloseOverlay()
 {
-    constexpr uint32_t kHud_PauseOverlay = 0x2508CAD1u;
+    constexpr uint32_t kHud_PauseOverlay = ape::NameHash("ScoreMenu");
     constexpr ape::xml::Color8 kWhite{0xFF, 0xFF, 0xFF, 0xFF};
     if (overlayShown) {
         hud::ShowByName(kHud_PauseOverlay, false, true, false);
@@ -3342,7 +3342,7 @@ void MinigameB20630::CloseOverlay()
 // @func 0x003DDBB8 MinigameB20630::EnterHighScore
 bool MinigameB20630::EnterHighScore()
 {
-    constexpr uint32_t kHud_HighScores = 0x2508CAD1u;   // NOTE: element name not recovered
+    constexpr uint32_t kHud_HighScores = ape::NameHash("ScoreMenu");  // NOTE: element name not recovered
     constexpr uint32_t kLevelFlag_Arcade = 1u << 21;
     constexpr int kRows = 5;
     // HUD text fields of table row `row`: score and initials.
@@ -3403,7 +3403,7 @@ bool MinigameB20630::EnterHighScore()
 // @func 0x003DE454 MinigameB20630::OnGameMessage (thunk, +0x38)
 void MinigameB20630::OnGameMessage(const entity::EntityMessage& msg)
 {
-    constexpr uint32_t kEvent_RoundEnded = 0xD77F98D6u;   // NOTE: name not recovered
+    constexpr uint32_t kEvent_RoundEnded = ape::NameHash("ChangeScriptState");  // NOTE: name not recovered
     constexpr uint32_t kRoundEndedArgument = 0x14FBCu;
     constexpr uint32_t kLevelFlag_Bit21 = 1u << 21;      // NOTE: attribute name unknown
     if (msg.id != kEvent_RoundEnded || msg.argument != kRoundEndedArgument)
@@ -3498,7 +3498,7 @@ PenguinMinigame::~PenguinMinigame() = default;
 
 namespace {
 // The interactable stands the penguin games share. NOTE: names unknown.
-constexpr uint32_t kPenguinStands[3] = {0xB225C998u, 0x928F4335u, 0xBA681640u};
+constexpr uint32_t kPenguinStands[3] = {ape::NameHash("STeleporter_Sumo"), 0x928F4335u, ape::NameHash("STeleporter_Popper")};
 } // namespace
 
 // @func 0x003F61DC PenguinMinigame::Reset
@@ -3544,9 +3544,9 @@ void PenguinMinigame::Slot21()
 
 namespace {
 // HUD and scripts put away when a cutscene interrupts a penguin game.
-constexpr uint32_t kHud_PenguinPanelA = 0x811E9BA0u;
-constexpr uint32_t kHud_PenguinPanelB = 0x569F957Fu;
-constexpr uint32_t kHud_PenguinStart  = 0xF6B16611u;
+constexpr uint32_t kHud_PenguinPanelA = ape::NameHash("BalanceCounter");
+constexpr uint32_t kHud_PenguinPanelB = ape::NameHash("FX_PS3Controller");
+constexpr uint32_t kHud_PenguinStart  = ape::NameHash("CountDown");
 constexpr uint32_t kScript_PenguinInterrupted = 0x93330CE9u;
 } // namespace
 

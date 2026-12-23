@@ -1,5 +1,6 @@
 // openTIT - The systems the level AI works with (see AIHooks.h).
 #include "sly/levels/ai/AIHooks.h"
+#include "ape/core/ApeString.h"
 #include "sly/game/AppRuntime.h"
 #include "sly/entity/Character.h"
 #include "sly/levels/ai/AIProxyPoints.h"
@@ -319,7 +320,7 @@ void AnimControllerSetEngaged(Entity* entity, bool engaged)
 // decal.
 void EnemyMarkComponent14Record(Entity* entity, EntityComponent* component14)
 {
-    constexpr uint32_t kProjectorType_Decal = 0x312F3CFDu;   // NOTE: value name unknown
+    constexpr uint32_t kProjectorType_Decal = ape::NameHash("HighQuality");  // NOTE: value name unknown
     const CharacterSpawner* spawner = CharacterSpawnerOf(entity);
     if (!spawner || spawner->projectorType != kProjectorType_Decal)
         return;
@@ -625,7 +626,7 @@ void PostScriptMessage(Entity* sender, uint32_t key, uint32_t message, uint32_t 
 {
     PostToListeners(sender, key, message, argument);
 }
-uint32_t ProxyPointMessageKey() { return 0x71445310u; }   // NOTE: name unknown
+uint32_t ProxyPointMessageKey() { return ape::NameHash("proxyPointReached"); }
 uint32_t WorldObjectKeyOf(const WorldObject* object) { return object ? AsSceneObject(object)->GetNameHash() : 0; }
 WorldObject* WorldObjectFirstChild(const WorldObject* object)
 {

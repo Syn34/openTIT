@@ -20,32 +20,32 @@ namespace sly {
 
 namespace {
 
-constexpr uint32_t kTagSet_Spline = 0x922D3BD1u;   // "spline"
-constexpr uint32_t kTag_Type = 0x0027873Au;        // "type"
+constexpr uint32_t kTagSet_Spline = ape::NameHash("spline");
+constexpr uint32_t kTag_Type = ape::NameHash("type");
 
 // Name hashes of the kinds, by kind number (0x00AEB630). Kind 0 is the
 // empty word (a name without one).
 const uint32_t kKindNameHashes[kSplineKindCount] = {
     0x00000000u,   // (none)
-    0x00255C25u,   // path
-    0x00264392u,   // Rail
-    0x048C5D70u,   // point
-    0x00258FB8u,   // Pole
-    0x03D1DEA1u,   // Chain
-    0x002678F2u,   // Rope
-    0x1A0D9A75u,   // Zipline
-    0x04BA46DEu,   // Swing
-    0x0021B872u,   // Hang
-    0x040EE6F4u,   // Grind
-    0x922FF60Du,   // Spring
-    0x04B3D6A7u,   // Sidle
-    0x04C5F92Bu,   // Track
-    0x3F2F1B0Cu,   // Vehicle
-    0xB9E753E3u,   // Stealth
-    0x03D66C07u,   // Crawl
-    0xFD4BD30Bu,   // WallClimb
-    0x91B5F0EFu,   // CameraPos
-    0x91B5FEFCu,   // CameraTgt
+    ape::NameHash("Path"),  // path
+    ape::NameHash("Rail"),  // Rail
+    ape::NameHash("Point"),  // point
+    ape::NameHash("Pole"),  // Pole
+    ape::NameHash("Chain"),  // Chain
+    ape::NameHash("Rope"),  // Rope
+    ape::NameHash("Zipline"),  // Zipline
+    ape::NameHash("Swing"),  // Swing
+    ape::NameHash("Hang"),  // Hang
+    ape::NameHash("Grind"),  // Grind
+    ape::NameHash("Spring"),  // Spring
+    ape::NameHash("Sidle"),  // Sidle
+    ape::NameHash("Track"),  // Track
+    ape::NameHash("Vehicle"),  // Vehicle
+    ape::NameHash("Stealth"),  // Stealth
+    ape::NameHash("Crawl"),  // Crawl
+    ape::NameHash("WallClimb"),  // WallClimb
+    ape::NameHash("CameraPos"),  // CameraPos
+    ape::NameHash("CameraTgt"),  // CameraTgt
 };
 
 // The tag set's "type" values are the editor's enumeration, in another

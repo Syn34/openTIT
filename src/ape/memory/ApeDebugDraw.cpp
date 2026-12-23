@@ -6,6 +6,7 @@
 // render thread draws the previous frame's pool; at the end of a frame the
 // pools swap and the pool that was drawn is emptied.
 #include "ape/memory/ApeDebugPrim.h"
+#include "ape/core/ApeString.h"
 
 #include "agl/AglDisplay.h"
 #include "agl/AglDrawList.h"
@@ -289,7 +290,7 @@ bool Init()
     g_debug.current = g_debug.pools[0];
     g_debug.previous = nullptr;
 
-    agl::AglMaterial* material = agl::AglMaterial::CreateWithClass(agl::GetShaderClass(0x03DE9E33u));   // "Debug"
+    agl::AglMaterial* material = agl::AglMaterial::CreateWithClass(agl::GetShaderClass(ape::NameHash("Debug")));
     g_debug.shapeMaterial = material;
     SetAlphaBlend(material);
     material->depthTest = false;

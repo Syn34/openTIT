@@ -5,6 +5,7 @@
 // for. AIHooks.cpp has the game side, AINavigation.cpp the NavPower side.
 #pragma once
 
+#include "ape/core/ApeString.h"
 #include "ape/math/ApeMath.h"
 
 #include <cstdint>
@@ -212,8 +213,8 @@ float PropFloat(const PropertyBlock* block, AIProp prop);
 ape::Vec3 PropVec3(const PropertyBlock* block, AIProp prop);
 
 // Hashes of the enum values used above.
-constexpr uint32_t kPathType_PingPong = 0x152D006Au;
-constexpr uint32_t kPathType_Random = 0x8FA5D8C3u;
+constexpr uint32_t kPathType_PingPong = ape::NameHash("PingPong");
+constexpr uint32_t kPathType_Random = ape::NameHash("Random");
 
 // Level object holding the properties of a setting, by name (the scene's
 // named setting map, 0x00F658D4 +0x20), or null.

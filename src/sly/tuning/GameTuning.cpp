@@ -1,5 +1,6 @@
 // openTIT - Game shell tuning variables (defaults; Scripts/Tuning.xml may override them).
 #include "sly/tuning/GameTuning.h"
+#include "ape/core/ApeString.h"
 
 namespace sly {
 
@@ -52,9 +53,9 @@ ape::TuningFloat g_gameSaveTime("Game.SaveTime", 0.5f);
 ape::TuningFloat g_gameSaveRotateSpeed("Game.SaveRotateSpeed", 1.8e+02f);
 ape::TuningFloat g_gameAutoSaveTimeMin("Game.AutoSaveTimeMin", 3.6e+02f);
 ape::TuningFloat g_hudWheelButtonHoldTime("Hud.Wheel.ButtonHoldTime", 0.45f);
-ape::TuningHash g_audioDefaultMenuSoundBank("Audio.DefaultMenuSoundBank", 0x0224F156u);
-ape::TuningHash g_audioDefaultGlobalSoundBank("Audio.DefaultGlobalSoundBank", 0x0CABD9A5u);
-ape::TuningHash g_audioFreezeScreenMixState("Audio.FreezeScreenMixState", 0xE391E82Fu);
+ape::TuningHash g_audioDefaultMenuSoundBank("Audio.DefaultMenuSoundBank", ape::NameHash("SFX_Global_UI"));
+ape::TuningHash g_audioDefaultGlobalSoundBank("Audio.DefaultGlobalSoundBank", ape::NameHash("SFX_Global_Prop"));
+ape::TuningHash g_audioFreezeScreenMixState("Audio.FreezeScreenMixState", ape::NameHash("WW_Saloon"));
 ape::TuningFloat g_audioFreezeScreenCrossfadeDuration("Audio.FreezeScreenCrossfadeDuration", 0.25f);
 ape::TuningFloat g_audioDefaultListenerPosCameraWeight("Audio.DefaultListenerPosCameraWeight", 0.25f);
 ape::TuningFloat g_audioSlowTimeMusicLPFFrequency("Audio.SlowTimeMusicLPFFrequency", 1.4e+04f);
@@ -72,14 +73,14 @@ ape::TuningBool g_gameStartJobInHideout("Game.StartJobInHideout", false);
 ape::TuningInt g_gameType("Game.Type", -1);
 ape::TuningString g_gamePlayerControllableName("Game.PlayerControllableName", "Sly");
 ape::TuningString g_gamePlayerItemEntityName("Game.PlayerItemEntityName", "");
-ape::TuningHash g_gamePlayerSpawnPointName("Game.PlayerSpawnPointName", 0x49521827u);
-ape::TuningHash g_gamePlayerSpawnPointName2("Game.PlayerSpawnPointName2", 0xE0F0ECEBu);
-ape::TuningHash g_gamePlayerSpawnPointName3("Game.PlayerSpawnPointName3", 0xE0F0ECECu);
-ape::TuningHash g_gamePlayerSpawnPointName4("Game.PlayerSpawnPointName4", 0xE0F0ECEDu);
-ape::TuningHash g_gamePlayerSpawnPointName5("Game.PlayerSpawnPointName5", 0xE0F0ECEEu);
-ape::TuningHash g_gamePlayerSpawnPointName6("Game.PlayerSpawnPointName6", 0xE0F0ECEFu);
-ape::TuningHash g_gamePlayerSpawnPointName7("Game.PlayerSpawnPointName7", 0xE0F0ECF0u);
-ape::TuningHash g_gamePlayerSpawnPointName8("Game.PlayerSpawnPointName8", 0xE0F0ECF1u);
+ape::TuningHash g_gamePlayerSpawnPointName("Game.PlayerSpawnPointName", ape::NameHash("SPAWN_Player_Default"));
+ape::TuningHash g_gamePlayerSpawnPointName2("Game.PlayerSpawnPointName2", ape::NameHash("Spawn_Player_Default2"));
+ape::TuningHash g_gamePlayerSpawnPointName3("Game.PlayerSpawnPointName3", ape::NameHash("Spawn_Player_Default3"));
+ape::TuningHash g_gamePlayerSpawnPointName4("Game.PlayerSpawnPointName4", ape::NameHash("Spawn_Player_Default4"));
+ape::TuningHash g_gamePlayerSpawnPointName5("Game.PlayerSpawnPointName5", ape::NameHash("Spawn_Player_Default5"));
+ape::TuningHash g_gamePlayerSpawnPointName6("Game.PlayerSpawnPointName6", ape::NameHash("Spawn_Player_Default6"));
+ape::TuningHash g_gamePlayerSpawnPointName7("Game.PlayerSpawnPointName7", ape::NameHash("Spawn_Player_Default7"));
+ape::TuningHash g_gamePlayerSpawnPointName8("Game.PlayerSpawnPointName8", ape::NameHash("Spawn_Player_Default8"));
 ape::TuningHash g_gamePlayerSpawnPointName9("Game.PlayerSpawnPointName9", 0xE0F0ECF2u);
 ape::TuningVec3 g_gamePlayerSpawnPos("Game.PlayerSpawnPos", 0.0f, 0.0f, 0.0f);
 ape::TuningBool g_gameStartScreensEnabled("Game.StartScreensEnabled", true);
@@ -111,17 +112,17 @@ ape::TuningColor g_gameColorGrizz("Game.Color.Grizz", ape::xml::Color8{0x62, 0x1
 ape::TuningColor g_gameColorBlackKnight("Game.Color.BlackKnight", ape::xml::Color8{0xC2, 0x92, 0xF5, 0xFF});
 ape::TuningColor g_gameColorMissDecibel("Game.Color.MissDecibel", ape::xml::Color8{0xFF, 0x5C, 0x9E, 0xFF});
 ape::TuningColor g_gameColorParadox("Game.Color.Paradox", ape::xml::Color8{0x74, 0xFF, 0x64, 0xFF});
-ape::TuningHash g_gameContextualSly("Game.Contextual.Sly", 0x2C70FC60u);
-ape::TuningHash g_gameContextualMurray("Game.Contextual.Murray", 0xBF49C122u);
-ape::TuningHash g_gameContextualBentley("Game.Contextual.Bentley", 0x120F4B17u);
-ape::TuningHash g_gameContextualRioichi("Game.Contextual.Rioichi", 0xAE76EC93u);
-ape::TuningHash g_gameContextualKidCooper("Game.Contextual.KidCooper", 0x6A812E66u);
-ape::TuningHash g_gameContextualCavemanCooper("Game.Contextual.CavemanCooper", 0xD936F60Du);
-ape::TuningHash g_gameContextualSirGalleth("Game.Contextual.SirGalleth", 0x6717AC5Fu);
-ape::TuningHash g_gameContextualSalim("Game.Contextual.Salim", 0x5CC2E262u);
-ape::TuningHash g_gameContextualCarmelita("Game.Contextual.Carmelita", 0x220E8B76u);
-ape::TuningHash g_entityMarkerSafehouseDef("Entity.Marker.SafehouseDef", 0xBB0D158Du);
-ape::TuningHash g_entityMarkerSafeDef("Entity.Marker.SafeDef", 0x09EFA207u);
+ape::TuningHash g_gameContextualSly("Game.Contextual.Sly", ape::NameHash("STATIC_SlyContextual"));
+ape::TuningHash g_gameContextualMurray("Game.Contextual.Murray", ape::NameHash("STATIC_MurrayContextual"));
+ape::TuningHash g_gameContextualBentley("Game.Contextual.Bentley", ape::NameHash("STATIC_BentleyContextual"));
+ape::TuningHash g_gameContextualRioichi("Game.Contextual.Rioichi", ape::NameHash("STATIC_RioichiContextual"));
+ape::TuningHash g_gameContextualKidCooper("Game.Contextual.KidCooper", ape::NameHash("STATIC_KidContextual"));
+ape::TuningHash g_gameContextualCavemanCooper("Game.Contextual.CavemanCooper", ape::NameHash("STATIC_CavemanContextual"));
+ape::TuningHash g_gameContextualSirGalleth("Game.Contextual.SirGalleth", ape::NameHash("STATIC_GallethContextual"));
+ape::TuningHash g_gameContextualSalim("Game.Contextual.Salim", ape::NameHash("STATIC_SalimContextual"));
+ape::TuningHash g_gameContextualCarmelita("Game.Contextual.Carmelita", ape::NameHash("STATIC_CarmelitaContextual"));
+ape::TuningHash g_entityMarkerSafehouseDef("Entity.Marker.SafehouseDef", ape::NameHash("SafehouseMarker"));
+ape::TuningHash g_entityMarkerSafeDef("Entity.Marker.SafeDef", ape::NameHash("SafeMarker"));
 ape::TuningFloat g_uI3DFOV("UI.3D.FOV", 65.0f);
 ape::TuningVec3 g_uI3DCameraPos("UI.3D.CameraPos", 0.0f, 0.0f, 7.7f);
 ape::TuningVec3 g_uI3DCameraTarget("UI.3D.CameraTarget", 0.0f, 0.0f, 0.0f);

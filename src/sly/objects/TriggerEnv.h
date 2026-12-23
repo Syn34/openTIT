@@ -5,6 +5,7 @@
 // source of the wind system (sly/game/Wind) for its lifetime.
 #pragma once
 
+#include "ape/core/ApeString.h"
 #include "sly/objects/Trigger.h"
 
 #include <cstdint>
@@ -19,10 +20,10 @@ constexpr uint32_t kDefClass_DamageTrigger = 0x08000000;   // def class bit and 
 // NOTE: only "ReactType" and "KnockbackImpulse" were recovered; the others are
 // named after their position in the definition.
 constexpr uint32_t kAttr_DamageRotation  = 0x3C6AE50B;   // Vec3, degrees
-constexpr uint32_t kAttr_ReactType       = 0x632DA119;   // "ReactType"
+constexpr uint32_t kAttr_ReactType       = ape::NameHash("ReactType");
 constexpr uint32_t kAttr_DamageAmount    = 0x1486FF40;
 constexpr uint32_t kAttr_DamageValue2    = 0x96B07E43;
-constexpr uint32_t kAttr_KnockbackImpulse = 0x1B75F0DA;  // "KnockbackImpulse"
+constexpr uint32_t kAttr_KnockbackImpulse = ape::NameHash("KnockbackImpulse");
 constexpr uint32_t kAttr_DamageFlag0     = 0xC53B9DE4;
 constexpr uint32_t kAttr_DamageFlag1     = 0xF7C51457;
 constexpr uint32_t kAttr_DamageFlag2     = 0x013BDD92;
@@ -117,15 +118,15 @@ ape::Vec4 QuaternionFromEuler(const ape::Vec3& angles);
 // Wind
 // ---------------------------------------------------------------------------
 constexpr uint32_t kTrigType_Wind = 0x02;
-constexpr uint32_t kAttr_ScriptLifetime  = 0xF89FDD94;   // "ScriptLifetime"
-constexpr uint32_t kAttr_WindGroup       = 0x98B61B57;   // "WindGroup"
-constexpr uint32_t kAttr_WindType        = 0xEC2CEB42;   // "WindType"
-constexpr uint32_t kAttr_WindStrength    = 0x7C8F6049;   // "WindStrength"
+constexpr uint32_t kAttr_ScriptLifetime  = ape::NameHash("ScriptLifetime");
+constexpr uint32_t kAttr_WindGroup       = ape::NameHash("WindGroup");
+constexpr uint32_t kAttr_WindType        = ape::NameHash("WindType");
+constexpr uint32_t kAttr_WindStrength    = ape::NameHash("WindStrength");
 constexpr uint32_t kAttr_Wind_64         = 0x8FE21435;   // NOTE: unnamed float
 constexpr uint32_t kAttr_Wind_68         = 0x1FA627BC;   // NOTE: unnamed float
-constexpr uint32_t kAttr_Wind_6C         = 0x8C014439;   // NOTE: unnamed float
-constexpr uint32_t kAttr_AirDampening    = 0xE0E67DAF;   // "AirDampening"
-constexpr uint32_t kAttr_AirDampeningTime = 0xE92958FC;  // "AirDampeningTime"
+constexpr uint32_t kAttr_Wind_6C         = ape::NameHash("resistance");  // NOTE: unnamed float
+constexpr uint32_t kAttr_AirDampening    = ape::NameHash("AirDampening");
+constexpr uint32_t kAttr_AirDampeningTime = ape::NameHash("AirDampeningTime");
 constexpr uint32_t kAttr_Wind_78         = 0x8F8BE00A;   // NOTE: unnamed bool
 
 // Index of a wind type name in the type table (0x00AD38B0: "Directional" and two

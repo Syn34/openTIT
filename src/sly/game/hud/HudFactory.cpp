@@ -1,5 +1,6 @@
 // openTIT - The HUD element factory: one element per loaded definition.
 #include "sly/game/hud/HudCostumeWheel.h"
+#include "ape/core/ApeString.h"
 #include "sly/game/hud/HudElement.h"
 #include "sly/game/hud/HudEpisodeElements.h"
 #include "sly/game/hud/HudHideoutMenu.h"
@@ -21,7 +22,7 @@ namespace {
 
 // Name of the element cached in HudManagerState::element394 (0x00F64D28).
 constexpr uint32_t kElement394 = 0xBC38D74Au;
-constexpr uint32_t kCoinCounter = 0xAC86E62Bu;   // "CoinCounter" (0x00F64CDC)
+constexpr uint32_t kCoinCounter = ape::NameHash("CoinCounter");  // "CoinCounter" (0x00F64CDC)
 
 // The element class for a definition: the first type bit that matches, in
 // the order the console tests them.
@@ -97,8 +98,8 @@ void BuildHudElements()
 // @func 0x0035B984 hud::ResetHudElements
 void ResetHudElements(bool flagMap)
 {
-    constexpr uint32_t kScript_Reset = 0x25F79944u;   // NOTE: state name unknown
-    constexpr uint32_t kMapElement = 0x5CB6389Bu;     // 0x00F64D48. NOTE: name unknown
+    constexpr uint32_t kScript_Reset = ape::NameHash("ForceReset");  // NOTE: state name unknown
+    constexpr uint32_t kMapElement = ape::NameHash("MapMenu");  // 0x00F64D48. NOTE: name unknown
     HudManagerState& hud = Hud();
     for (uint32_t i = 0; i < hud.objects.Count(); ++i) {
         HudObject* element = hud.objects.Data()[i].value;

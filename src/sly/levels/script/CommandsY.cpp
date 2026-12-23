@@ -31,16 +31,16 @@ constexpr uint32_t kAttrBank = AnimHash("Bank");
 constexpr uint32_t kAttrExclusivityGroup = AnimHash("ExclusivityGroup");
 constexpr uint32_t kAttrExclusivityGroupPriority = AnimHash("ExclusivityGroupPriority");
 constexpr uint32_t kAttrSound20 = 0x6D18DE7Du;       // NOTE: name unknown
-constexpr uint32_t kAttrSeqWait = 0x8488565Bu;       // NOTE: name unknown
+constexpr uint32_t kAttrSeqWait = ape::NameHash("waitUntilFinished");
 constexpr uint32_t kAttrSound22 = 0xDB1F009Eu;       // NOTE: name unknown
 constexpr uint32_t kAttrStartIntensity = AnimHash("StartIntensity");
 constexpr uint32_t kAttrEndIntensity = AnimHash("EndIntensity");
 constexpr uint32_t kAttrDuration = AnimHash("duration");
-constexpr uint32_t kAttrBlur18 = 0x30BBD29Cu;        // NOTE: name unknown (int)
+constexpr uint32_t kAttrBlur18 = ape::NameHash("BlurDepth");  // NOTE: name unknown (int)
 constexpr uint32_t kAttrBlur1C = 0x26873C74u;        // NOTE: name unknown
 constexpr uint32_t kAttrDof0C = 0x653B2EE9u;         // NOTE: names unknown for the depth-of-field values
 constexpr uint32_t kAttrDof10 = 0x4B39ED22u;
-constexpr uint32_t kAttrDof18 = 0xBE37CBE1u;
+constexpr uint32_t kAttrDof18 = ape::NameHash("InterpTime");
 constexpr uint32_t kAttrDof1C = 0x8FE1FDC1u;
 } // namespace
 

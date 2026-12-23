@@ -16,6 +16,7 @@
 // prefetcher warms the file cache with the shared character packs.
 #pragma once
 
+#include "ape/core/ApeString.h"
 #include "ape/container/ApeTSortedMap.h"
 #include "ape/memory/ApeTArray.h"
 
@@ -295,9 +296,9 @@ bool LoadStreamGroupsOfType(uint32_t type, uint32_t exceptId);
 void QueueCharacterPackPrefetch();
 
 // Group type of the character packs (HashNameNoCase("Character")).
-constexpr uint32_t kStreamGroup_Character = 0x0353CB09u;
+constexpr uint32_t kStreamGroup_Character = ape::NameHash("character");
 // NOTE: a second type kept by CancelNonCharacterGroups; its name is unknown.
-constexpr uint32_t kStreamGroup_Kept = 0x63C971C0u;
+constexpr uint32_t kStreamGroup_Kept = ape::NameHash("Costume");
 
 } // namespace game
 } // namespace sly

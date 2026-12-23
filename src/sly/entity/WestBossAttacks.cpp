@@ -27,7 +27,7 @@ namespace entity {
 
 namespace {
 constexpr uint32_t kVar_Arm = 0xB0F92970u;          // boss script variable bound to the arm entity
-constexpr uint32_t kState_Discard = 0x879D1B7Au;    // state thrown entities are sent to when dropped
+constexpr uint32_t kState_Discard = ape::NameHash("Despawn");  // state thrown entities are sent to when dropped
 constexpr float kPi = 3.1415927f;
 
 ape::Vec3 Sub(const ape::Vec3& a, const ape::Vec3& b) { return {a.x - b.x, a.y - b.y, a.z - b.z, 0.0f}; }
@@ -525,7 +525,7 @@ void WestBossMinesAttack::Update(float dt)
         if (field) {
             outlineFrom.Clear();
             outlineTo.Clear();
-            field->SetScriptState(0xF13F8BB2u);
+            field->SetScriptState(ape::NameHash("TurnOff"));
             field->SetOutline(nullptr);
             field->SetEnabled(false, true, false);
         }
@@ -580,7 +580,7 @@ void WestBossMinesAttack::Update(float dt)
                 }
                 field->SetOutline(&outlineFrom);
             }
-            field->SetScriptState(0x942B571Cu);
+            field->SetScriptState(ape::NameHash("TurnOn"));
             field->SetShown(true);
         }
         phase = kGrowing;
@@ -636,7 +636,7 @@ void WestBossMinesAttack::Stop()
     for (uint32_t i = 0; i < points.Count(); ++i)
         freePoints.PushBack(i);
     if (field) {
-        field->SetScriptState(0xA86F8ED1u);
+        field->SetScriptState(ape::NameHash("InstantTurnOff"));
         field->SetOutline(nullptr);
         field->SetEnabled(false, true, false);
     }

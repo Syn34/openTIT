@@ -1,5 +1,6 @@
 // openTIT - Projectiles (see Projectiles.h).
 #include "sly/entity/Projectiles.h"
+#include "ape/core/ApeString.h"
 #include "sly/components/OffscreenMarker.h"
 #include "sly/game/SlyGame.h"
 
@@ -202,7 +203,7 @@ bool EntityProjectileMine::Update(float dt)
 // @func 0x000F5200 EntityProjectileMine::AcquireTarget
 void EntityProjectileMine::AcquireTarget()
 {
-    constexpr uint32_t kTimeScale_Chase = 0x03B552DEu;   // NOTE: name of the time scale unknown
+    constexpr uint32_t kTimeScale_Chase = ape::NameHash("Aggro");  // NOTE: name of the time scale unknown
     const ProjectileMineDef* mineDef = Def();
     if (!mineDef->field_1B5)
         return;
@@ -258,7 +259,7 @@ void EntityProjectileMine::SetTargetPoint(const ape::Vec3& point)
 // @func 0x000F5E68 EntityProjectileMine::OnHitCategory2
 void EntityProjectileMine::OnHitCategory2(EntityHitRecord& hit)
 {
-    constexpr uint32_t kType_Blast = 0x03C599D8u;
+    constexpr uint32_t kType_Blast = ape::NameHash("Blast");
     const float damage = hit.data.blast.damage;
     if (damage <= 0.0f)
         return;

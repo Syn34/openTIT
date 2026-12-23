@@ -11,9 +11,9 @@ namespace sly {
 namespace levels {
 
 namespace {
-constexpr uint32_t kAttrStopMusicFade = 0x83F172B0u;  // NOTE: name unknown, default true
+constexpr uint32_t kAttrStopMusicFade = ape::NameHash("KeyOff");  // NOTE: name unknown, default true
 constexpr uint32_t kAttrSoundVar = 0x3404783Cu;       // NOTE: name unknown (sound variable)
-constexpr uint32_t kAttrStopSound10 = 0x55E57B9Cu;    // NOTE: name unknown; inverted when passed on
+constexpr uint32_t kAttrStopSound10 = ape::NameHash("stopImmediately");  // NOTE: name unknown; inverted when passed on
 constexpr uint32_t kAttrRefObject = AnimHash("RefObject");
 constexpr uint32_t kAttrEntity = AnimHash("Entity");
 constexpr uint32_t kAttrObject = AnimHash("object");
@@ -22,14 +22,14 @@ constexpr uint32_t kAttrBinocucomComp = AnimHash("BinocucomComp");
 constexpr uint32_t kAttrInventoryComp = AnimHash("InventoryComp");
 constexpr uint32_t kAttrMarkerComp = AnimHash("MarkerComp");
 constexpr uint32_t kAttrReceptacleComp = AnimHash("ReceptacleComp");
-constexpr uint32_t kAttrWeaponComp = 0x6EBFEF2Bu;     // NOTE: name unknown (weapon component def)
+constexpr uint32_t kAttrWeaponComp = ape::NameHash("WeaponComp");  // NOTE: name unknown (weapon component def)
 constexpr uint32_t kAttrSpeedOverride = AnimHash("SpeedOverride");
 constexpr uint32_t kAttrRateBoth = 0x690E3A7Du;       // NOTE: name unknown; per-second rate for both slots
 constexpr uint32_t kAttrRate1C = 0x6EC98295u;         // NOTE: name unknown
 constexpr uint32_t kAttrRate20 = 0x6EC981A7u;         // NOTE: name unknown
 constexpr uint32_t kAttrAngle24 = 0x82946CACu;        // NOTE: name unknown (degrees, stored in radians)
 constexpr uint32_t kAttrForceReset = AnimHash("ForceReset");
-constexpr uint32_t kAttrDef10 = 0x00D8E5D6u;          // NOTE: name unknown
+constexpr uint32_t kAttrDef10 = ape::NameHash("noTransition");
 constexpr uint32_t kAttrDef11 = 0xA18DAB9Fu;          // NOTE: name unknown
 constexpr uint32_t kAttrDef12 = 0xB555B755u;          // NOTE: name unknown
 

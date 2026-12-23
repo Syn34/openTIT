@@ -5,6 +5,7 @@
 // NOTE: the chunk ids these handlers are registered for are not decoded yet;
 // they are named by what they do.
 #include "sly/game/IffChunkHandlers.h"
+#include "ape/core/ApeString.h"
 
 #include "ape/file/ApeFile.h"
 #include "ape/level/ApeLevelDef.h"
@@ -23,8 +24,8 @@ using ape::iff::IffReader;
 namespace {
 
 // String lists of the level definition the header names are added to.
-constexpr uint32_t kLevelList_EntityFiles = 0x7A30D7E3u;
-constexpr uint32_t kLevelList_LevelData = 0x1AF675EAu;
+constexpr uint32_t kLevelList_EntityFiles = ape::NameHash("Entity");
+constexpr uint32_t kLevelList_LevelData = ape::NameHash("LevelParams");
 
 // Names of the entity file (ENTH, 0x00F65D30) and level data file (LVLH,
 // 0x00F65D34) whose data chunk follows; cleared by their container chunks.

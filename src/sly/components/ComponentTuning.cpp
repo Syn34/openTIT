@@ -3,6 +3,7 @@
 // Defaults; Scripts/Tuning.xml may override them. Values were extracted from the
 // disassembly of the module's static initialiser (Ghidra loses most float arguments).
 #include "sly/components/ComponentTuning.h"
+#include "ape/core/ApeString.h"
 
 #include "sly/components/InventoryDescs.h"
 
@@ -53,14 +54,14 @@ ape::TuningFloat g_characterMoveSpecialBallSFXRollPOffset("Entity.Character.Move
 ape::TuningFloat g_characterMoveSpecialBallSFXRollPFactor("Entity.Character.Move.Special.Ball.SFXRollPFactor", 100.0f);  // 0105B550
 ape::TuningFloat g_characterMoveSpecialBallColOffsetMax("Entity.Character.Move.Special.Ball.ColOffsetMax", 0.5f);  // 0105B5A0
 
-ape::TuningHash g_binocucomDefaultShowSFX("EntityComp.Binocucom.DefaultShowSFX", 0x858D68EEu);  // 01057D94
-ape::TuningHash g_binocucomDefaultHideSFX("EntityComp.Binocucom.DefaultHideSFX", 0x2C1FB420u);  // 01057DE0
-ape::TuningHash g_binocucomDefaultAmbientSFX("EntityComp.Binocucom.DefaultAmbientSFX", 0x162D30C9u);  // 01057E2C
-ape::TuningHash g_binocucomDefaultZoomInSFX("EntityComp.Binocucom.DefaultZoomInSFX", 0x57DBF322u);  // 01057E78
-ape::TuningHash g_binocucomDefaultZoomOutSFX("EntityComp.Binocucom.DefaultZoomOutSFX", 0x57DBF322u);  // 01057EC4
-ape::TuningHash g_binocucomDefaultPhotoSFX("EntityComp.Binocucom.DefaultPhotoSFX", 0xA31258A3u);  // 01057F10
-ape::TuningHash g_binocucomDefault3DPhotoAnimGeo("EntityComp.Binocucom.Default3DPhotoAnimGeo", 0xF2C2E504u);  // 01057F5C
-ape::TuningHash g_binocucomDefault3DPhotoAnim("EntityComp.Binocucom.Default3DPhotoAnim", 0x1EAC11B6u);  // 01057FA8
+ape::TuningHash g_binocucomDefaultShowSFX("EntityComp.Binocucom.DefaultShowSFX", ape::NameHash("UI_BINOC_ON"));  // 01057D94
+ape::TuningHash g_binocucomDefaultHideSFX("EntityComp.Binocucom.DefaultHideSFX", ape::NameHash("UI_BINOC_OFF"));  // 01057DE0
+ape::TuningHash g_binocucomDefaultAmbientSFX("EntityComp.Binocucom.DefaultAmbientSFX", ape::NameHash("UI_BINOC_AMBIENT"));  // 01057E2C
+ape::TuningHash g_binocucomDefaultZoomInSFX("EntityComp.Binocucom.DefaultZoomInSFX", ape::NameHash("UI_BINOC_ZOOM"));  // 01057E78
+ape::TuningHash g_binocucomDefaultZoomOutSFX("EntityComp.Binocucom.DefaultZoomOutSFX", ape::NameHash("UI_BINOC_ZOOM"));  // 01057EC4
+ape::TuningHash g_binocucomDefaultPhotoSFX("EntityComp.Binocucom.DefaultPhotoSFX", ape::NameHash("UI_BINOC_PHOTO"));  // 01057F10
+ape::TuningHash g_binocucomDefault3DPhotoAnimGeo("EntityComp.Binocucom.Default3DPhotoAnimGeo", ape::NameHash("STATIC_BicomShutter"));  // 01057F5C
+ape::TuningHash g_binocucomDefault3DPhotoAnim("EntityComp.Binocucom.Default3DPhotoAnim", ape::NameHash("BicomShutter_Snap"));  // 01057FA8
 ape::TuningString g_binocucomDefaultUIParentGroup("EntityComp.Binocucom.DefaultUIParentGroup", "InGame.Binocucom01");  // 01057FF4
 ape::TuningString g_binocucomDefaultNGReticul("EntityComp.Binocucom.DefaultNGReticul", "InGame.Binocucom01.Reticle_NG");  // 010580BC
 ape::TuningString g_binocucomDefaultPartialReticle("EntityComp.Binocucom.DefaultPartialReticle", "InGame.Binocucom01.Reticle_Partial");  // 01058184
@@ -74,23 +75,23 @@ ape::TuningString g_binocucomDefaultTarget("EntityComp.Binocucom.DefaultTarget",
 ape::TuningString g_binocucomDefaultCheckMark("EntityComp.Binocucom.DefaultCheckMark", "InGame.Binocucom01.TargetList.CheckMark");  // 01058810
 ape::TuningString g_binocucomDefaultCheckBox("EntityComp.Binocucom.DefaultCheckBox", "InGame.Binocucom01.TargetList.CheckBox");  // 010588D8
 ape::TuningHash g_binocucomDefault2DPhotoStartAnim("EntityComp.Binocucom.Default2DPhotoStartAnim", 0xF7D9606Bu);  // 010589A0
-ape::TuningHash g_binocucomDefault2DPhotoEndAnim("EntityComp.Binocucom.Default2DPhotoEndAnim", 0x635A9724u);  // 010589EC
+ape::TuningHash g_binocucomDefault2DPhotoEndAnim("EntityComp.Binocucom.Default2DPhotoEndAnim", ape::NameHash("Binocucom_PhotoDisplay_End"));  // 010589EC
 ape::TuningFloat g_binocucomDefaultPhotoDisplayTime("EntityComp.Binocucom.DefaultPhotoDisplayTime", 2.0f);  // 010586FC
 ape::TuningString g_binocucomDefaultHelpText("EntityComp.Binocucom.DefaultHelpText", "InGame.3DElements.Binocucom.3DText");  // 01058A38
 ape::TuningString g_binocucomDefaultHelpTextSecondary("EntityComp.Binocucom.DefaultHelpTextSecondary", "InGame.3DElements.Binocucom.3DTextSecondary");  // 01058B00
-ape::TuningHash g_binocucomDefaultInGameShowScript("EntityComp.Binocucom.DefaultInGameShowScript", 0xAEEEE582u);  // 01058BC8
-ape::TuningHash g_binocucomDefaultCinematicShowScript("EntityComp.Binocucom.DefaultCinematicShowScript", 0xAEEEE582u);  // 01058C14
-ape::TuningHash g_binocucomDefaultTutorialShowScript("EntityComp.Binocucom.DefaultTutorialShowScript", 0x3BDE797Bu);  // 01058C60
-ape::TuningHash g_binocucomDefaultInGameHideScript("EntityComp.Binocucom.DefaultInGameHideScript", 0xAEE9E7C7u);  // 01058CAC
-ape::TuningHash g_binocucomDefaultCinematicHideScript("EntityComp.Binocucom.DefaultCinematicHideScript", 0xAEE9E7C7u);  // 01058CF8
-ape::TuningHash g_binocucomDefaultTutorialHideScript("EntityComp.Binocucom.DefaultTutorialHideScript", 0x70F134D6u);  // 01058D44
-ape::TuningHash g_binocucomDefaultShowLCharScript("EntityComp.Binocucom.DefaultShowLCharScript", 0x1ECC8CA4u);  // 01058D90
-ape::TuningHash g_binocucomDefaultShowRCharScript("EntityComp.Binocucom.DefaultShowRCharScript", 0xBB1B68FFu);  // 01058DDC
-ape::TuningHash g_binocucomDefaultShowStaticScript("EntityComp.Binocucom.DefaultShowStaticScript", 0xAA9F03CBu);  // 01058E28
-ape::TuningHash g_binocucomDefaultStaticScript("EntityComp.Binocucom.DefaultStaticScript", 0xAF6E47B3u);  // 01058E74
+ape::TuningHash g_binocucomDefaultInGameShowScript("EntityComp.Binocucom.DefaultInGameShowScript", ape::NameHash("SlyBicom_Show"));  // 01058BC8
+ape::TuningHash g_binocucomDefaultCinematicShowScript("EntityComp.Binocucom.DefaultCinematicShowScript", ape::NameHash("SlyBicom_Show"));  // 01058C14
+ape::TuningHash g_binocucomDefaultTutorialShowScript("EntityComp.Binocucom.DefaultTutorialShowScript", ape::NameHash("SlyBicom_Show_Tutorial"));  // 01058C60
+ape::TuningHash g_binocucomDefaultInGameHideScript("EntityComp.Binocucom.DefaultInGameHideScript", ape::NameHash("SlyBicom_Hide"));  // 01058CAC
+ape::TuningHash g_binocucomDefaultCinematicHideScript("EntityComp.Binocucom.DefaultCinematicHideScript", ape::NameHash("SlyBicom_Hide"));  // 01058CF8
+ape::TuningHash g_binocucomDefaultTutorialHideScript("EntityComp.Binocucom.DefaultTutorialHideScript", ape::NameHash("SlyBicom_Hide_Tutorial"));  // 01058D44
+ape::TuningHash g_binocucomDefaultShowLCharScript("EntityComp.Binocucom.DefaultShowLCharScript", ape::NameHash("SlyBicom_Show_Left"));  // 01058D90
+ape::TuningHash g_binocucomDefaultShowRCharScript("EntityComp.Binocucom.DefaultShowRCharScript", ape::NameHash("SlyBicom_Show_Right"));  // 01058DDC
+ape::TuningHash g_binocucomDefaultShowStaticScript("EntityComp.Binocucom.DefaultShowStaticScript", ape::NameHash("SlyBicom_Show_Static"));  // 01058E28
+ape::TuningHash g_binocucomDefaultStaticScript("EntityComp.Binocucom.DefaultStaticScript", ape::NameHash("SlyBicom_Static"));  // 01058E74
 ape::TuningHash g_binocucomDefaultAlertScript("EntityComp.Binocucom.DefaultAlertScript", 0x2DF1CF57u);  // 01058EC0
-ape::TuningHash g_binocucomDefaultFullReticleScript("EntityComp.Binocucom.DefaultFullReticleScript", 0x3BCAF3E3u);  // 01058F0C
-ape::TuningHash g_binocucomDefaultPartialReticleScript("EntityComp.Binocucom.DefaultPartialReticleScript", 0xE5D56D95u);  // 01058F58
+ape::TuningHash g_binocucomDefaultFullReticleScript("EntityComp.Binocucom.DefaultFullReticleScript", ape::NameHash("SlyBicom_ShowFullReticle"));  // 01058F0C
+ape::TuningHash g_binocucomDefaultPartialReticleScript("EntityComp.Binocucom.DefaultPartialReticleScript", ape::NameHash("SlyBicom_ShowPartialReticle"));  // 01058F58
 ape::TuningHash g_binocucomDefaultCenteredNGReticleScript("EntityComp.Binocucom.DefaultCenteredNGReticleScript", 0x307D7DC5u);  // 01058FA4
 ape::TuningColor g_binocucomVisionNormalColorTint("EntityComp.Binocucom.Vision.Normal.colorTint", { 255, 255, 255, 255 });  // 01058FF0 NOTE: engine colour 0x01164CA0 (white)
 ape::TuningFloat g_binocucomVisionNormalVisionOffset("EntityComp.Binocucom.Vision.Normal.visionOffset", 0.0f);  // 0105903C
@@ -129,7 +130,7 @@ ape::TuningString g_uiBinocucomCtrlHintShootStr("UI.Binocucom.CtrlHintShootStr",
 ape::TuningFloat g_uiBinocucomCtrlHintAlphaSpeed("UI.Binocucom.CtrlHintAlphaSpeed", 2.0f);  // 01059E4C
 
 ape::TuningFloat g_binocucomPhotoPowerLossFromDamage("EntityComp.Binocucom.PhotoPowerLossFromDamage", 5.0f);  // 01059E98
-ape::TuningHash g_binocucomPhotoPowerDrainedScript("EntityComp.Binocucom.PhotoPowerDrainedScript", 0xCF18C5D9u);  // 01059EE4
+ape::TuningHash g_binocucomPhotoPowerDrainedScript("EntityComp.Binocucom.PhotoPowerDrainedScript", ape::NameHash("BinocucomPowerDrained"));  // 01059EE4
 ape::TuningHash g_binocucomActivationNoPowerScript("EntityComp.Binocucom.ActivationNoPowerScript", 0x86112067u);  // 01059F30
 
 ape::TuningBool g_uiBinocucomUsePhotoError("UI.Binocucom.UsePhotoError", false);  // 01059F7C
@@ -155,7 +156,7 @@ ape::TuningFloat g_uiBinocucomRadarBlipSize("UI.Binocucom.Radar.BlipSize", 0.125
 ape::TuningFloat g_uiBinocucomRadarSweepFXAlphaDecay("UI.Binocucom.Radar.SweepFXAlphaDecay", 1.0f);  // 0105A510
 ape::TuningBool g_uiBinocucomRadarDebugDrawSweep("UI.Binocucom.Radar.DebugDrawSweep", false);  // 0105A55C
 ape::TuningFloat g_uiBinocucomRadarSweepAnimAngleOffset("UI.Binocucom.Radar.SweepAnimAngleOffset", -0.25f);  // 0105A5A8
-ape::TuningHash g_uiBinocucomRadarSweepAnimGeo("UI.Binocucom.Radar.SweepAnimGeo", 0xACD51374u);  // 0105A5F4
+ape::TuningHash g_uiBinocucomRadarSweepAnimGeo("UI.Binocucom.Radar.SweepAnimGeo", ape::NameHash("STATIC_SlyBicomDBBttmRPartE"));  // 0105A5F4
 ape::TuningBool g_uiBinocucomRadarEnableEnemySweepFX("UI.Binocucom.Radar.EnableEnemySweepFX", true);  // 0105A640
 ape::TuningBool g_uiBinocucomRadarEnableOnScreenGoalSweepFX("UI.Binocucom.Radar.EnableOnScreenGoalSweepFX", true);  // 0105A68C
 ape::TuningBool g_uiBinocucomRadarEnableOffScreenGoalSweepFX("UI.Binocucom.Radar.EnableOffScreenGoalSweepFX", false);  // 0105A6D8
@@ -165,14 +166,14 @@ ape::TuningHash g_binocucomPowerMeterHash("EntityComp.Binocucom.PowerMeter.Hash"
 ape::TuningHash g_binocucomPowerMeterIdleAnimHash("EntityComp.Binocucom.PowerMeter.IdleAnimHash", 0xC68EFD5Eu);  // 0105A7DC
 ape::TuningHash g_binocucomPowerMeterPulseAnimHash("EntityComp.Binocucom.PowerMeter.PulseAnimHash", 0x0BBB0F2Fu);  // 0105A828
 
-ape::TuningHash g_uiBinocucomRadarBlipPlayer("UI.Binocucom.Radar.BlipPlayer", 0x9D5850F6u);  // 0105A874
-ape::TuningHash g_uiBinocucomRadarBlipEnemy("UI.Binocucom.Radar.BlipEnemy", 0x6A296A46u);  // 0105A8C0
-ape::TuningHash g_uiBinocucomRadarBlipGoal("UI.Binocucom.Radar.BlipGoal", 0x6A3CBC47u);  // 0105A90C
-ape::TuningHash g_uiBinocucomRadarBlipGoalEdge("UI.Binocucom.Radar.BlipGoalEdge", 0x9D5850F6u);  // 0105A958
-ape::TuningHash g_uiBinocucomRadarBlipHideout("UI.Binocucom.Radar.BlipHideout", 0x8B0ED9A6u);  // 0105A9A4
-ape::TuningHash g_uiBinocucomRadarBlipVision("UI.Binocucom.Radar.BlipVision", 0xC9D26DAEu);  // 0105A9F0
-ape::TuningHash g_uiBinocucomRadarBlipBottle("UI.Binocucom.Radar.BlipBottle", 0xA806AB8Cu);  // 0105AA3C
-ape::TuningHash g_uiBinocucomRadarBlipSafe("UI.Binocucom.Radar.BlipSafe", 0x07658ED3u);  // 0105AA88
+ape::TuningHash g_uiBinocucomRadarBlipPlayer("UI.Binocucom.Radar.BlipPlayer", ape::NameHash("STATIC_RadarPlayer"));  // 0105A874
+ape::TuningHash g_uiBinocucomRadarBlipEnemy("UI.Binocucom.Radar.BlipEnemy", ape::NameHash("STATIC_RadarBlip"));  // 0105A8C0
+ape::TuningHash g_uiBinocucomRadarBlipGoal("UI.Binocucom.Radar.BlipGoal", ape::NameHash("STATIC_RadarBlipWaypoint"));  // 0105A90C
+ape::TuningHash g_uiBinocucomRadarBlipGoalEdge("UI.Binocucom.Radar.BlipGoalEdge", ape::NameHash("STATIC_RadarPlayer"));  // 0105A958
+ape::TuningHash g_uiBinocucomRadarBlipHideout("UI.Binocucom.Radar.BlipHideout", ape::NameHash("STATIC_RadarBlipHideout"));  // 0105A9A4
+ape::TuningHash g_uiBinocucomRadarBlipVision("UI.Binocucom.Radar.BlipVision", ape::NameHash("STATIC_RadarBlipVision"));  // 0105A9F0
+ape::TuningHash g_uiBinocucomRadarBlipBottle("UI.Binocucom.Radar.BlipBottle", ape::NameHash("STATIC_RadarBlipBottle"));  // 0105AA3C
+ape::TuningHash g_uiBinocucomRadarBlipSafe("UI.Binocucom.Radar.BlipSafe", ape::NameHash("STATIC_RadarBlipSafe"));  // 0105AA88
 ape::TuningFloat g_uiBinocucomRadarAlphaWorldYMin("UI.Binocucom.Radar.Alpha.WorldYMin", 2.85f);  // 0105B5F0
 ape::TuningFloat g_uiBinocucomRadarAlphaWorldYMax("UI.Binocucom.Radar.Alpha.WorldYMax", 14.0f);  // 0105B640
 ape::TuningFloat g_uiBinocucomRadarAlphaMin("UI.Binocucom.Radar.Alpha.Min", 0.05f);  // 0105B690

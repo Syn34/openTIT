@@ -18,8 +18,8 @@ namespace objects {
 
 namespace {
 // Message hashes understood by every trigger.
-constexpr uint32_t kMsg_Disable = 0x8E69AEC8;   // "Disable"
-constexpr uint32_t kMsg_Enable  = 0x7A281983;   // "Enable"
+constexpr uint32_t kMsg_Disable = ape::NameHash("Disable");
+constexpr uint32_t kMsg_Enable  = ape::NameHash("Enable");
 
 // Collision filter words for the "ColFlags" layers 0..5 (table 0x00AD364C).
 constexpr uint8_t kColFlagsFilter[6] = { 0x11, 0x12, 0x13, 0x14, 0x15, 0x16 };

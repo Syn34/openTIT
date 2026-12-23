@@ -1,5 +1,6 @@
 // openTIT - Animated lights (see ApeLightAnim.h).
 #include "ape/world/ApeLightAnim.h"
+#include "ape/core/ApeString.h"
 
 #include "agl/AglRenderTarget.h"
 #include "ape/math/ApeMath.h"
@@ -24,11 +25,11 @@ constexpr uint32_t kTagSet_LightAnim = 0x83A25112u;
 // Keys of the set (upper-case name hashes). NOTE: the names of the mode
 // and radius keys are unknown.
 constexpr uint32_t kTag_AnimMode             = 0x35D6D9D4u;   // int, ApeLightAnimMode
-constexpr uint32_t kTag_IntensityOffset      = 0xA4BDE666u;
-constexpr uint32_t kTag_IntensityAmplitude   = 0xEF8EE9B0u;   // the top level, offset included
-constexpr uint32_t kTag_IntensityPeriod      = 0xA669F794u;
-constexpr uint32_t kTag_IntensityVariance    = 0x4F725384u;
-constexpr uint32_t kTag_IntensityRandomStart = 0x8106136Cu;   // bool
+constexpr uint32_t kTag_IntensityOffset      = ape::NameHash("IntensityOffset");
+constexpr uint32_t kTag_IntensityAmplitude   = ape::NameHash("IntensityAmplitude");  // the top level, offset included
+constexpr uint32_t kTag_IntensityPeriod      = ape::NameHash("IntensityPeriod");
+constexpr uint32_t kTag_IntensityVariance    = ape::NameHash("IntensityVariance");
+constexpr uint32_t kTag_IntensityRandomStart = ape::NameHash("IntensityRandomStart");  // bool
 constexpr uint32_t kTag_LinkRadius           = 0xA350B65Fu;   // local lights only
 
 constexpr float kDefaultLinkRadius = 25.0f;

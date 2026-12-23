@@ -1,5 +1,6 @@
 // openTIT - Game script commands, first alphabetical block (Activate... to Attach...).
 #include "sly/levels/script/CommandsA.h"
+#include "ape/core/ApeString.h"
 #include "sly/levels/script/ScriptCommands.h"
 
 #include "sly/entity/EntityHits.h"
@@ -27,7 +28,7 @@ namespace sly {
 namespace levels {
 
 namespace {
-constexpr uint32_t kScriptVar_This = 0x0027469Eu;  // "this": the script's own world object
+constexpr uint32_t kScriptVar_This = ape::NameHash("this");  // "this": the script's own world object
 constexpr uint32_t kAttrEntity = AnimHash("Entity");
 constexpr uint32_t kAttrRefObject = AnimHash("RefObject");
 constexpr uint32_t kAttrObject = AnimHash("Object");
@@ -67,7 +68,7 @@ constexpr uint32_t kAttrSyncAnimation = AnimHash("SyncAnimation");
 constexpr uint32_t kAttrAttachFlag75 = 0x3E3F7E94u;
 constexpr uint32_t kAttrAttachFlag76 = 0xD1A6825Eu;
 constexpr uint32_t kAttrAttachFlag77 = 0xDC623C3Eu;
-constexpr uint32_t kAttrAttachFlag79 = 0x3B757A97u;
+constexpr uint32_t kAttrAttachFlag79 = ape::NameHash("Persistent");
 constexpr uint32_t kAttrOffsetPos = AnimHash("OffsetPos");
 constexpr uint32_t kAttrBlastDirection = 0x8C3BE0FFu;
 constexpr uint32_t kAttrDamage = AnimHash("damage");
@@ -102,7 +103,7 @@ constexpr uint32_t kAttrDirection = AnimHash("direction");
 constexpr uint32_t kAttrAngle = AnimHash("Angle");
 constexpr uint32_t kAttrEnable = AnimHash("enable");
 constexpr uint32_t kAttrSkipAnim = AnimHash("SkipAnim");
-constexpr uint32_t kAttrCrossfadeFlag23B = 0x16C2F884u;
+constexpr uint32_t kAttrCrossfadeFlag23B = ape::NameHash("disableWhenDone");
 constexpr uint32_t kAttrCrossfadeFlag23C = 0xF9D05ED8u;
 constexpr uint32_t kAttrCrossfadeFlag23D = 0xC1DF2672u;
 constexpr uint32_t kAttrDefaultMat = AnimHash("DefaultMat");
@@ -647,8 +648,8 @@ ApeAnimScriptCommand* BlastCommand::Create(XmlElement* element) const
 }
 
 namespace {
-constexpr uint32_t kVar_This = 0x0027469Eu;            // "this"
-constexpr uint32_t kVar_CollisionGroup = 0x25431D90u;  // NOTE: name not known (CombatComponent reads it too)
+constexpr uint32_t kVar_This = ape::NameHash("this");
+constexpr uint32_t kVar_CollisionGroup = ape::NameHash("SystemGroup");  // NOTE: name not known (CombatComponent reads it too)
 } // namespace
 
 // @func 0x0006E1BC BlastCommand::Execute
@@ -1327,7 +1328,7 @@ void RegisterScriptCommandsA()
     prototypes.Add(0x3D0E7A04u, new CameraStopAnimCommand());
     prototypes.Add(AnimHash("CloseBinoccucom"), new CloseBinocucomCommand());  // sic
     prototypes.Add(AnimHash("CompleteToGoal"), new CompleteGoalCommand());
-    prototypes.Add(0xB8B01DB7u, new CharacterSpecialCommand());
+    prototypes.Add(ape::NameHash("CharSpecialCmd"), new CharacterSpecialCommand());
     prototypes.Add(0xCB291F57u, new EntityGameStateCommand());
     prototypes.Add(0xA1D6F663u, new ClearCounterCommand());
     prototypes.Add(AnimHash("Crossfade"), new CrossfadeCommand());

@@ -37,7 +37,7 @@ constexpr uint32_t kAttrDistance = AnimHash("distance");
 constexpr uint32_t kAttrRamp = AnimHash("Ramp");
 constexpr uint32_t kAttrMinValue = AnimHash("MinValue");
 constexpr uint32_t kAttrLaserGroup = AnimHash("LaserGroup");
-constexpr uint32_t kAttrLaserGroupVar = 0xABB2A7F3u;  // NOTE: name unknown
+constexpr uint32_t kAttrLaserGroupVar = ape::NameHash("LaserGroupVar");
 constexpr uint32_t kAttrLaserInst = AnimHash("LaserInst");
 constexpr uint32_t kAttrLaser18 = 0x26AA71F6u;
 constexpr uint32_t kAttrLaser1C = 0x6E6A93D5u;
@@ -48,7 +48,7 @@ constexpr uint32_t kAttrLocked = AnimHash("locked");
 constexpr uint32_t kAttrSpawner = AnimHash("Spawner");
 constexpr uint32_t kAttrSpawnerVar = AnimHash("SpawnerVar");
 constexpr uint32_t kAttrSpawnerGroup = AnimHash("SpawnerGroup");
-constexpr uint32_t kAttrSpawnerGroupVar = 0xE4508D90u;  // NOTE: name unknown
+constexpr uint32_t kAttrSpawnerGroupVar = ape::NameHash("SpawnerGroupVar");
 constexpr uint32_t kAttrSpawnDisable = 0x6557DBDDu;     // NOTE: name unknown, defaults to !enable
 constexpr uint32_t kAttrSpawn16 = 0x03A6C100u;
 constexpr uint32_t kAttrSpawn17 = 0xA92B6296u;
@@ -816,7 +816,7 @@ void RegisterScriptCommandsE()
     prototypes.Add(0xEFE548E4u, new WaveDistortCommand());
     prototypes.Add(AnimHash("EnableCollision"), new EnableCollisionCommand());
     prototypes.Add(AnimHash("EnableComponent"), new EnableComponentCommand());
-    prototypes.Add(0xC99BEAB1u, new EnableWorldFlagCommand());
+    prototypes.Add(ape::NameHash("EnableClimbSplineHighlight"), new EnableWorldFlagCommand());
     prototypes.Add(AnimHash("EnableDarkScreen"), new EnableDarkScreenCommand());
     prototypes.Add(AnimHash("EnableLaser"), new EnableLaserCommand());
     prototypes.Add(0xC0F6B7A8u, new EnableGlobalSwitchCommand());

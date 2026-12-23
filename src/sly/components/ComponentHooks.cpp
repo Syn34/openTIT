@@ -1,5 +1,6 @@
 // openTIT - Calls of the component code into other systems (see ComponentHooks.h).
 #include "sly/components/ComponentHooks.h"
+#include "ape/core/ApeString.h"
 #include "agl/AglResources.h"
 #include "agl/AglTexture.h"
 #include "ape/world/ApeDefTypes.h"
@@ -251,9 +252,9 @@ void TurretAimAt(entity::Entity* turret, const ape::Vec3& point)
 bool TurretIsAimed(entity::Entity* turret) { return static_cast<const entity::SoundActorB17270*>(turret)->IsAimed(); }
 
 namespace {
-constexpr uint32_t kProp_OwnerType = 0xA734004Du;     // "OwnerType"
-constexpr uint32_t kProp_OwnerPtr = 0x91C7CF5Bu;      // "OwnerPtr"
-constexpr uint32_t kOwnerType_Entity = 0x7A30D7E3u;   // "Entity"
+constexpr uint32_t kProp_OwnerType = ape::NameHash("OwnerType");
+constexpr uint32_t kProp_OwnerPtr = ape::NameHash("OwnerPtr");
+constexpr uint32_t kOwnerType_Entity = ape::NameHash("Entity");
 constexpr uint32_t kInteractionLayer = 0x19;
 } // namespace
 
@@ -371,7 +372,7 @@ void RadarRequestRefresh(entity::EntityComponent* radar)
 // The path guide is entity::ScriptedObjectB193C8 (sly/entity/RadarGuide.cpp).
 void RadarGuideHide(entity::Entity* guide)
 {
-    constexpr uint32_t kHiddenTimeScale = 0x8B3BD7A1u;   // NOTE: value handed to slot 32 as on the console
+    constexpr uint32_t kHiddenTimeScale = ape::NameHash("onHide");  // NOTE: value handed to slot 32 as on the console
     if (!guide)
         return;
     static_cast<entity::ScriptedObjectB193C8*>(guide)->SetGuideAlpha(0, false);

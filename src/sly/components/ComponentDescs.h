@@ -10,6 +10,7 @@
 // fetch the document path for an error message that is compiled out.
 #pragma once
 
+#include "ape/core/ApeString.h"
 #include "sly/entity/Entity.h"
 
 #include "ape/container/ApeTSortedMap.h"
@@ -298,7 +299,7 @@ struct RadarComponentDesc : ComponentDesc {
 struct RadarBlipComponentDesc : ComponentDesc {
     ~RadarBlipComponentDesc() override;
     explicit RadarBlipComponentDesc(uint32_t nameHash) : ComponentDesc(nameHash, kCompDesc_RadarBlip) {}
-    uint32_t blipType = 0x03F0D768u;   // 0x14 "Type", default "Enemy"
+    uint32_t blipType = ape::NameHash("Enemy");  // 0x14 "Type", default "Enemy"
 };
 
 // <Interact> (vtable 0x00B1CE10, 0x60 bytes): how the player interacts
@@ -370,7 +371,7 @@ struct MoverComponentDesc : ComponentDesc {
     ~MoverComponentDesc() override;
     explicit MoverComponentDesc(uint32_t nameHash) : ComponentDesc(nameHash, kCompDesc_Mover) {}
     uint32_t pathType = 0xE2E902C9u;   // 0x14 NOTE: default name unknown
-    uint32_t motionType = 0x85D98325u; // 0x18 default "Linear"
+    uint32_t motionType = ape::NameHash("Linear");  // 0x18 default "Linear"
     float speed = 1.0f;          // 0x1C
     float pauseDelayMin = 0.0f;  // 0x20 NOTE: name from a hash match
     float pauseDelayMax = 0.0f;  // 0x24 NOTE: name from a hash match

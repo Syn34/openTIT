@@ -43,9 +43,9 @@ constexpr uint32_t kTriggerBodyLayer = 7;
 constexpr uint32_t kFilterLayerMask = 0x1F;
 // Anim script variables set on launch. NOTE: names unknown, roles from use.
 constexpr uint32_t kScriptVar_AimFrame = 0x03CBAB04u;     // matrix
-constexpr uint32_t kScriptVar_HasTarget = 0xCD22388Bu;    // int
+constexpr uint32_t kScriptVar_HasTarget = ape::NameHash("HasTarget");  // int
 constexpr uint32_t kScriptVar_LaunchValue = 0xCC2DABB0u;  // float
-constexpr uint32_t kScriptState_Start = 0x04B8CC42u;      // "Start"
+constexpr uint32_t kScriptState_Start = ape::NameHash("Start");
 const ape::Matrix34 kIdentityFrame = {
     {1.0f, 0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 0.0f, 1.0f},
 };
@@ -108,7 +108,7 @@ PhysicalEntity::~PhysicalEntity()
 namespace {
 constexpr uint32_t kState_Arriving = 0x94180B0Bu;     // script state close to the aim point
 constexpr uint32_t kState_FuseLit = 0xB4B59824u;      // the proximity fuse started
-constexpr uint32_t kState_Redirected = 0x6B7B629Du;   // deflected and back in the world
+constexpr uint32_t kState_Redirected = ape::NameHash("reflect");  // deflected and back in the world
 constexpr float kMinBounceSpeedSq = 0.1f;
 constexpr float kScreenMargin = 0.05f;                // off screen beyond [-0.05, 1.05]
 
@@ -435,9 +435,9 @@ void PhysicalEntity::OnStep(const void* event)
 // @func 0x000F0B48 PhysicalEntity::SetContactScriptVars
 void PhysicalEntity::SetContactScriptVars(Entity* other, const ape::Vec3& normal, const ape::Vec3& position)
 {
-    constexpr uint32_t kVar_HasContactEntity = 0x28314D16u;   // NOTE: names unknown
-    constexpr uint32_t kVar_ContactDefName = 0xC493B59Du;
-    constexpr uint32_t kVar_ContactSlope = 0xE00B1920u;
+    constexpr uint32_t kVar_HasContactEntity = ape::NameHash("HitEntity");
+    constexpr uint32_t kVar_ContactDefName = ape::NameHash("entityType");
+    constexpr uint32_t kVar_ContactSlope = ape::NameHash("HitAngle");
     constexpr uint32_t kVar_ContactSurfaceAngle = 0x76CA7662u;
     constexpr float kRadToDeg = 57.2958f;
     if (!animScript)
@@ -530,8 +530,8 @@ bool PhysicalEntity::ProbeSurfaceAngle(float& angle, const ape::Vec3& from, cons
 bool PhysicalEntity::HandleBodyContact(const void* event, void* ownBody)
 {
     constexpr uint32_t kTopByteMask = 0xFF000000u;   // field_270 bits 24-31: contacts are ignored
-    constexpr uint32_t kImpact_Survived = 0x80F43146u;   // NOTE: hash name unknown
-    constexpr uint32_t kDamage_Destroy = 0xA77EB5E9u;
+    constexpr uint32_t kImpact_Survived = ape::NameHash("Impact");  // NOTE: hash name unknown
+    constexpr uint32_t kDamage_Destroy = ape::NameHash("Projectile");
     constexpr float kScreenMargin = 0.05f;
 
     if (!ownBody)
@@ -653,7 +653,7 @@ bool PhysicalEntity::HandleScriptedContact(const void* event, ScriptedEntity* ot
                                            const ape::Vec3& normal, const ape::Vec3& contactPos,
                                            float closingSpeed)
 {
-    constexpr uint32_t kImpact_ReflectedRandomly = 0x6B7B629Du;
+    constexpr uint32_t kImpact_ReflectedRandomly = ape::NameHash("reflect");
     constexpr uint32_t kListen_ProjectileContact = 0x5924BAFAu;
     constexpr uint32_t kMsg_ProjectileContact = 0xC6678E85u;
     constexpr uint64_t kClass_Player = 0x01;
@@ -750,7 +750,7 @@ void PhysicalEntity::StickTo(Entity* other, void* otherBody)
 // entity (type bits 1 and 13) both are destroyed outright.
 bool PhysicalEntity::HandleTriggerContact(const void* event, void* ownBody)
 {
-    constexpr uint32_t kDamage_Destroy = 0xA77EB5E9u;   // NOTE: name unknown
+    constexpr uint32_t kDamage_Destroy = ape::NameHash("Projectile");
     if (!ownBody)
         return false;
     void* other = ContactEventBody(event, 0);
@@ -1416,7 +1416,7 @@ Entity* LaunchDirectProjectile(const ProjectileLaunch& launch)
 void PhysicalEntity::Shove(const ape::Vec3& force)
 {
     constexpr float kShoveTime = 0.01f;
-    constexpr uint32_t kState_Shoved = 0x86E4250Fu;   // NOTE: name unknown
+    constexpr uint32_t kState_Shoved = ape::NameHash("deflect");
     void* rigidBody = GetRigidBody();
     RigidBodyActivate(rigidBody);
     RigidBodyApplyForce(rigidBody, kShoveTime, {force.x, force.y, force.z, 0.0f});

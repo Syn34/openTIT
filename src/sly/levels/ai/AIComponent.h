@@ -7,6 +7,7 @@
 // hashes; anything else gets the standard enemy behaviour.
 #pragma once
 
+#include "ape/core/ApeString.h"
 #include "ape/memory/ApeTArray.h"
 #include "sly/entity/Entity.h"
 
@@ -23,16 +24,16 @@ class PropertyBlock;
 
 // Behaviour type hashes ("type" attribute of the component description).
 enum AIType : uint32_t {
-    kAIType_Critter        = 0x685B0BE7u,   // "Critter"
-    kAIType_Player         = 0x8CD18EE1u,   // "Player"
-    kAIType_PatternBoss    = 0x49CC0E00u,   // reads the "Pattern" lists below
-    kAIType_Racer          = 0xCCFB1F40u,
-    kAIType_C83BCA3D       = 0xC83BCA3Du,
-    kAIType_BC6EBE7B       = 0xBC6EBE7Bu,
+    kAIType_Critter        = ape::NameHash("Critter"),
+    kAIType_Player         = ape::NameHash("Player"),
+    kAIType_PatternBoss    = ape::NameHash("AECPUBoss1"),  // reads the "Pattern" lists below
+    kAIType_Racer          = ape::NameHash("SystemCrackerDrone"),
+    kAIType_C83BCA3D       = ape::NameHash("Boss_Bismarque"),
+    kAIType_BC6EBE7B       = ape::NameHash("Boss_Paradox"),
     kAIType_ElJefe         = 0xA1519173u,
-    kAIType_MsDecibel      = 0x0EEBEFAAu,
-    kAIType_4908BDCF       = 0x4908BDCFu,
-    kAIType_7B70E717       = 0x7B70E717u,
+    kAIType_MsDecibel      = ape::NameHash("Boss_MsDecibel"),
+    kAIType_4908BDCF       = ape::NameHash("ScriptedPath"),
+    kAIType_7B70E717       = ape::NameHash("IceCaveBismarque"),
 };
 
 // Description of an AI component (vtable 0x00B0DDAC, 0x1C bytes).

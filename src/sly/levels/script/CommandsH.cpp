@@ -44,7 +44,7 @@ constexpr uint8_t kNoPlayer = 9;
 
 // HUD anim states that start the animation.
 constexpr uint32_t kAnimState_Idle = AnimHash("Idle");
-constexpr uint32_t kAnimState_048129EB = 0x048129EBu;  // NOTE: name unknown
+constexpr uint32_t kAnimState_048129EB = ape::NameHash("Outro");
 constexpr int kHudAnimMode_Play = 3;
 } // namespace
 

@@ -1133,7 +1133,7 @@ entity::EntityDef* CacheWindResourceB()
 // @func 0x004AEBE0 PlayerHasSlyWrench
 bool PlayerHasSlyWrench(const entity::Entity* entity)
 {
-    constexpr uint32_t kCane_Wrench = 0xCBEBC6C2u;   // damage type of extra 7
+    constexpr uint32_t kCane_Wrench = ape::NameHash("RatchetWrench");  // damage type of extra 7
     constexpr uint32_t kCharacter_Sly = 0x14120u;    // CharacterDef::characterName
     if (!entity || !entity->IsAlive())
         return false;

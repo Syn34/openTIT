@@ -392,10 +392,10 @@ bool CharacterMatches(uint32_t jobCharacter, uint32_t character)
 {
     struct Alias { uint32_t name, variant; };
     static constexpr Alias kAliases[] = {
-        {0x1D8C2817u, 0x9AA76568u},   // "Bentley"
-        {0x00014120u, 0x1D5B6571u},   // "Sly"
-        {0xDF0611F9u, 0xB4D78147u},   // "CarmelitaFox"
-        {0x88397820u, 0xC92661E2u},   // "Murray"
+        {ape::NameHash("Bentley"), 0x9AA76568u},
+        {ape::NameHash("Sly"), 0x1D5B6571u},
+        {ape::NameHash("CarmelitaFox"), 0xB4D78147u},
+        {ape::NameHash("Murray"), ape::NameHash("MurrayMarine")},
     };
     for (const Alias& alias : kAliases) {
         if (jobCharacter == alias.name)
@@ -519,7 +519,7 @@ uint32_t RunningLevelJobValue()
 // @func 0x002E2B34 JobManager::MarkEpisodeEntityFound
 void JobManager::MarkEpisodeEntityFound(uint32_t entity) const
 {
-    constexpr uint32_t kTrophy_FirstFound = 0xC3FB61E2u;
+    constexpr uint32_t kTrophy_FirstFound = ape::NameHash("CostumeDoorFirst");
     const Job* job = CurrentEpisode();
     if (!job)
         return;
@@ -649,10 +649,10 @@ void JobManager::OnGameEvent(int player, const GameEvent& e)
 {
     (void)player;
     constexpr uint32_t kFlag_ClearingGoals = 1u << 30;
-    constexpr uint32_t kGroup_Penguin = 0x021D9F0Cu;        // "Penguin"
-    constexpr uint32_t kHit_Projectile = 0xA77EB5E9u;       // "Projectile"
-    constexpr uint32_t kCharacter_Carmelita = 0xDF0611F9u;
-    constexpr uint32_t kTrophy_Penguins = 0xADE2B55Bu;
+    constexpr uint32_t kGroup_Penguin = ape::NameHash("Penguin");
+    constexpr uint32_t kHit_Projectile = ape::NameHash("Projectile");
+    constexpr uint32_t kCharacter_Carmelita = ape::NameHash("CarmelitaFox");
+    constexpr uint32_t kTrophy_Penguins = ape::NameHash("IceAgePenguins");
     constexpr uint64_t kClass_Player = 0x1;
 
     if (!(flags & kFlag_ClearingGoals)) {
@@ -685,8 +685,8 @@ void JobManager::OnGameEvent(int player, const GameEvent& e)
 // @func 0x002E6A88 JobManager::RecordArcadeScore
 void JobManager::RecordArcadeScore(int table, int rank) const
 {
-    constexpr uint32_t kTrophy_FirstHighScore = 0x08047E80u;   // "HIGHSCOREFirst"
-    constexpr uint32_t kTrophy_AllHighScores = 0x2480DD71u;    // "HIGHSCOREAll"
+    constexpr uint32_t kTrophy_FirstHighScore = ape::NameHash("HIGHSCOREFirst");
+    constexpr uint32_t kTrophy_AllHighScores = ape::NameHash("HIGHSCOREAll");
     if (rank >= g_gameEpisodeArcadeAwardScoreIndex)
         return;
     PlayerProgress& progress = CurrentProgress();
@@ -723,7 +723,7 @@ CollectibleRecord* SafeRecordOf(const entity::Entity* entity) { return RecordOfS
 // @func 0x002E6320 JobManager::OnTreasureCollected
 void JobManager::OnTreasureCollected(Job* job) const
 {
-    constexpr uint32_t kTrophy_Treasures = 0xA2474384u;   // NOTE: award name unknown
+    constexpr uint32_t kTrophy_Treasures = ape::NameHash("Treasures");  // NOTE: award name unknown
     PlayerProgress& progress = CurrentProgress();
     auto collectedOf = [&](const Job& j) { return j.bitGroup == 0xFF ? 0 : CountBits(progress.jobBits[j.bitGroup]); };
     auto countOf = [](const Job& j) { return CountRecordsOf(g_treasures, IndexOfId(j.field_2D4)); };
@@ -840,22 +840,22 @@ constexpr uint8_t kProfileField001 = 1;
 constexpr uint8_t kProfileField002 = 1;
 
 constexpr uint32_t kCostumeSlotNames[PlayerProgress::kCostumeSlots] = {
-    0x0021C5E0u,   // "Head"
-    0x001F31A2u,   // "Body"
-    0x041555C4u,   // "hands"
-    0x936FF31Du,   // NOTE: name unknown
-    0x03C72BA1u,   // "Boots"
-    0x03D69F9Cu,   // "Crook"
+    ape::NameHash("Head"),
+    ape::NameHash("Body"),
+    ape::NameHash("hands"),
+    ape::NameHash("Thighs"),
+    ape::NameHash("Boots"),
+    ape::NameHash("Crook"),
 };
 
 // Unlockable names (table 0x00F64494, 41 entries).
 constexpr uint32_t kUnlockNames[] = {
-    0xA70C9716u, 0xE3DEF6B5u, 0x467B8C48u, 0x2E01E5EBu, 0x95841725u, 0x2291A3C2u, 0xC201A536u,
-    0x59CC1B15u, 0x74C12935u, 0xBF4B1637u, 0x350D543Bu, 0x63910843u, 0x716016C8u, 0x85EA7462u,
-    0xDE07516Fu, 0x2986D493u, 0xF285665Bu, 0xC9A34D20u, 0xC25ED889u, 0xF4596EECu, 0x4A2AD4EAu,
-    0xFCA16EEFu, 0xAEAE3F00u, 0xBC676503u, 0xACAA7E76u, 0x1D17219Bu, 0xFE492072u, 0xD44B7705u,
-    0x29E1A78Cu, 0xA3907718u, 0xE3541252u, 0xF69E553Bu, 0x3FEEDCAFu, 0xFAC4F502u, 0xC7B84D81u,
-    0x4192876Du, 0x1AD96E63u, 0x40556837u, 0x46C660F7u, 0xA0355EFBu, 0x0C44F02Du,
+    ape::NameHash("Arabia Village"), ape::NameHash("Arabia Carpet Shop"), 0x467B8C48u, ape::NameHash("Arabia Harem"), ape::NameHash("Arabia Library"), ape::NameHash("Arabia Taxi Shop"), ape::NameHash("Arabia Hideout"),
+    ape::NameHash("England Village"), ape::NameHash("England Hideout"), ape::NameHash("England Bakery"), ape::NameHash("England Blacksmith"), 0x63910843u, ape::NameHash("England DragonLair"), 0x85EA7462u,
+    0xDE07516Fu, ape::NameHash("England Ward"), ape::NameHash("IceAge Arena"), 0xC9A34D20u, ape::NameHash("IceAge HuntingGrounds"), ape::NameHash("IceAge IceCave"), ape::NameHash("IceAge MountainBase"),
+    ape::NameHash("IceAge RockCliff"), ape::NameHash("IceAge Village"), ape::NameHash("Japan Bridge"), 0xACAA7E76u, ape::NameHash("Japan Geisha House"), 0xFE492072u, ape::NameHash("Japan Prison"),
+    ape::NameHash("Japan Rooftops"), ape::NameHash("Japan Sushi House"), 0xE3541252u, ape::NameHash("West Hideout"), ape::NameHash("West Mines"), ape::NameHash("West Presidio"), ape::NameHash("West Saloon"),
+    0x4192876Du, 0x1AD96E63u, 0x40556837u, ape::NameHash("Paris Hideout"), ape::NameHash("Paris Streets"), ape::NameHash("Paris Blimp"),
 };
 
 // Default arcade tables: five scores of the gang, with higher defaults for
@@ -952,7 +952,7 @@ void JobManager::UpdateBottleHud(bool pickup)
     const uint32_t total = uint32_t(g_defaultBottleCount);
     auto* script = static_cast<ape::ApeAnimScriptInstance*>(counter->animScript);
     if (script && total != 0 && total <= collectedBottles)
-        script->SetStateAndUpdate(pickup ? 0x90A128CFu : 0x3143F570u);   // NOTE: state names unknown
+        script->SetStateAndUpdate(pickup ? ape::NameHash("OnSafeUnlocked") : 0x3143F570u);  // NOTE: state names unknown
     if (currentJob && currentJob->numBottles == 0)
         return;
     char text[32];
@@ -995,9 +995,9 @@ void JobManager::ShowMaskCount(hud::HudObject* counter) const
 // @func 0x002E58C8 JobManager::CollectMask
 void JobManager::CollectMask(entity::Entity* pickup)
 {
-    constexpr uint32_t kMaskGroup = 0xCE33CC21u;          // spawn group of the masks. NOTE: name unknown
-    constexpr uint32_t kTrophy_FirstMask = 0xA35F4F24u;   // NOTE: trophy names unknown
-    constexpr uint32_t kTrophy_AllMasks = 0x5CDF8715u;
+    constexpr uint32_t kMaskGroup = ape::NameHash("SSpawnerGroup_Mask");  // spawn group of the masks. NOTE: name unknown
+    constexpr uint32_t kTrophy_FirstMask = ape::NameHash("MaskFirst");  // NOTE: trophy names unknown
+    constexpr uint32_t kTrophy_AllMasks = ape::NameHash("MaskAll");
     constexpr uint32_t kNotify_FirstMask = 0x100;         // PlayerProgress::notifyBits
     // Console global 0x00F64C28 (10, also the capacity factor of the mask
     // table); a zero would disable the all-masks trophy.

@@ -18,29 +18,29 @@ using ape::xml::XmlElement;
 
 namespace {
 
-constexpr uint32_t kAttr_Name = 0x0024728Bu;          // "name"
-constexpr uint32_t kAttr_Alpha = 0x03B7B93Eu;         // "Alpha"
-constexpr uint32_t kAttr_ChannelMap = 0xA9D45179u;    // "ChannelMap"
+constexpr uint32_t kAttr_Name = ape::NameHash("name");
+constexpr uint32_t kAttr_Alpha = ape::NameHash("Alpha");
+constexpr uint32_t kAttr_ChannelMap = ape::NameHash("ChannelMap");
 constexpr uint32_t kAttr_HoldLastFrame = 0xEDD6EBDFu; // NOTE: name unknown
-constexpr uint32_t kAttr_From = 0x00210FAAu;          // "from"
-constexpr uint32_t kAttr_To = 0x00000A7Bu;            // "to"
-constexpr uint32_t kAttr_Blend = 0x03C5A831u;         // "blend"
-constexpr uint32_t kAttr_BlendType = 0xDB8BAEEBu;     // "BlendType"
-constexpr uint32_t kAttr_Bone = 0x001F32C4u;          // "bone"
-constexpr uint32_t kAttr_RotAlpha = 0x2C3B75E7u;      // "RotAlpha"
-constexpr uint32_t kAttr_TransAlpha = 0xB5B113B6u;    // "TransAlpha"
+constexpr uint32_t kAttr_From = ape::NameHash("from");
+constexpr uint32_t kAttr_To = ape::NameHash("to");
+constexpr uint32_t kAttr_Blend = ape::NameHash("blend");
+constexpr uint32_t kAttr_BlendType = ape::NameHash("BlendType");
+constexpr uint32_t kAttr_Bone = ape::NameHash("bone");
+constexpr uint32_t kAttr_RotAlpha = ape::NameHash("RotAlpha");
+constexpr uint32_t kAttr_TransAlpha = ape::NameHash("TransAlpha");
 constexpr uint32_t kAttr_Children = 0xF5897C08u;      // NOTE: name unknown
 
-constexpr uint32_t kElem_Tree = 0x00276B9Eu;          // "tree"
-constexpr uint32_t kElem_Map = 0x0001293Cu;           // "map"
-constexpr uint32_t kElem_BlendMap = 0xF690C76Bu;      // NOTE: name unknown
-constexpr uint32_t kElem_ChannelMap = 0xA9D45179u;    // "ChannelMap"
-constexpr uint32_t kElem_Transition = 0xB6255955u;    // "transition"
-constexpr uint32_t kElem_Channel = 0x56D708E3u;       // "channel"
+constexpr uint32_t kElem_Tree = ape::NameHash("tree");
+constexpr uint32_t kElem_Map = ape::NameHash("map");
+constexpr uint32_t kElem_BlendMap = ape::NameHash("BlendMap");
+constexpr uint32_t kElem_ChannelMap = ape::NameHash("ChannelMap");
+constexpr uint32_t kElem_Transition = ape::NameHash("transition");
+constexpr uint32_t kElem_Channel = ape::NameHash("channel");
 
 // Blend curve names, in AnimBlendTransition::Curve order (0x00ADBF44).
-constexpr uint32_t kCurveNames[3] = {0x920469AEu /* "Smooth" */, 0x85D98325u /* "Linear" */,
-                                     0x0026E201u /* "Slow" */};
+constexpr uint32_t kCurveNames[3] = {ape::NameHash("Smooth"), ape::NameHash("Linear"),
+                                     ape::NameHash("Slow")};
 
 uint32_t CountChildren(XmlElement* element)
 {
@@ -153,20 +153,20 @@ BoneWeightList* ParseBoneWeightList(XmlElement* root, XmlElement* element)
 
 namespace {
 
-constexpr uint32_t kElem_Set = 0x00014042u;           // "set"
-constexpr uint32_t kElem_Motion = 0x87E5B3B6u;        // "motion"
-constexpr uint32_t kElem_File = 0x0020ED7Cu;          // "file"
-constexpr uint32_t kAttr_Find = 0x0020EDB9u;          // "find"
-constexpr uint32_t kAttr_Repeat = 0x8FDF219Bu;        // "repeat"
-constexpr uint32_t kAttr_Additive = 0xE589ABCCu;      // "additive"
-constexpr uint32_t kAttr_Class = 0x03D3B158u;         // "class"
-constexpr uint32_t kAttr_Layer = 0x044DDD31u;         // "layer"
+constexpr uint32_t kElem_Set = ape::NameHash("set");
+constexpr uint32_t kElem_Motion = ape::NameHash("motion");
+constexpr uint32_t kElem_File = ape::NameHash("file");
+constexpr uint32_t kAttr_Find = ape::NameHash("find");
+constexpr uint32_t kAttr_Repeat = ape::NameHash("repeat");
+constexpr uint32_t kAttr_Additive = ape::NameHash("additive");
+constexpr uint32_t kAttr_Class = ape::NameHash("class");
+constexpr uint32_t kAttr_Layer = ape::NameHash("layer");
 
 // "find" and "repeat" values, in AnimMapMotion::Find / Repeat order
 // (0x00AD4F14, 0x00AD4F1C).
-constexpr uint32_t kFindNames[2] = {0x13234CFFu /* "Sequential" */, 0x8FA5D8C3u /* "Random" */};
-constexpr uint32_t kRepeatNames[3] = {0x0023BEA4u /* "loop" */, 0x0021ECBFu /* "hold" */,
-                                      0x0020CF1Eu /* "fail" */};
+constexpr uint32_t kFindNames[2] = {ape::NameHash("Sequential"), ape::NameHash("Random")};
+constexpr uint32_t kRepeatNames[3] = {ape::NameHash("loop"), ape::NameHash("hold"),
+                                      ape::NameHash("fail")};
 
 template <size_t N>
 int IndexOfName(const uint32_t (&names)[N], uint32_t value)

@@ -35,7 +35,7 @@ namespace entity {
 
 namespace {
 
-constexpr uint32_t kUserTag_Entity = 0x02235C33u;  // HashNameNoCase("pEntity")
+constexpr uint32_t kUserTag_Entity = ape::NameHash("pEntity");
 constexpr float kMinAnimDuration = 1e-5f;
 
 // The four global entity lists (0x01013B34, 0x01013B48, 0x01013B5C, 0x01013B70).
@@ -395,9 +395,9 @@ namespace {
 constexpr uint32_t kMsg_Ignored1 = 0x4F9AEC6Bu;
 constexpr uint32_t kMsg_Component1D = 0x2FE47F7Fu;
 constexpr uint32_t kMsg_Ignored2 = 0x2B68FE90u;
-constexpr uint32_t kMsg_StartDC = 0x21595665u;
+constexpr uint32_t kMsg_StartDC = ape::NameHash("EnableSpawner");
 constexpr uint32_t kMsg_StopDC = 0x00C73980u;
-constexpr uint32_t kMsg_ScriptState = 0xD77F98D6u;   // argument: state of the entity's anim script
+constexpr uint32_t kMsg_ScriptState = ape::NameHash("ChangeScriptState");  // argument: state of the entity's anim script
 } // namespace
 
 // @func 0x000DAF24 Entity::HandleMessage
@@ -750,7 +750,7 @@ EntityChildLink* Entity::FindChildLink(const Entity* child) const
 }
 
 namespace {
-constexpr uint32_t kScriptVar_Parent = 0x8C3DFCAAu;   // NOTE: name from use
+constexpr uint32_t kScriptVar_Parent = ape::NameHash("parent");  // NOTE: name from use
 
 // Locator `name` of the definition of `object`'s world object, if any.
 EntityLocator* FindDefLocator(const ape::world::ApeObj* object, uint32_t name)
@@ -1057,7 +1057,7 @@ bool Entity::IsOffScreen(float margin) const
 void Entity::OnAnimEvent(const char* name, uint32_t argument, Entity* source)
 {
     (void)argument;
-    constexpr uint32_t kIgnored[] = { 0x5294E198u, 0x1B12498Fu, 0xD49B5F41u };   // NOTE: names unknown
+    constexpr uint32_t kIgnored[] = { ape::NameHash("hkFootStepUp"), 0x1B12498Fu, 0xD49B5F41u };  // NOTE: names unknown
     if (!source)
         return;
     const uint32_t hash = ape::HashNameNoCase(name);

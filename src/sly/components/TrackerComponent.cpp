@@ -1,5 +1,6 @@
 // openTIT - <tracker> component (0x00252DFC-0x00253390, 0x002CBD94-0x002CC018).
 #include "sly/components/TrackerComponent.h"
+#include "ape/core/ApeString.h"
 
 #include "ape/anim/ApeAnimScript.h"
 #include "sly/components/ComponentHooks.h"
@@ -17,8 +18,8 @@ constexpr uint32_t kVar_Value = 0x4DE86539u;          // NOTE: variable name unk
 constexpr float kDegToRad = 0.017453292f;
 constexpr float kFirstUpdate = 0.0167f;               // NOTE: 0x3F9119CE as float
 // Script states by mode: enabling / disabling. NOTE: names unknown.
-constexpr uint32_t kEnableStates[3] = { 0xA6CB0022u, 0xC0FD2685u, 0x12252850u };
-constexpr uint32_t kDisableStates[3] = { 0xF6239C09u, 0x1A67FE7Eu, 0xF96B3877u };
+constexpr uint32_t kEnableStates[3] = { ape::NameHash("onEnable"), ape::NameHash("onEnableBinocucom"), 0x12252850u };
+constexpr uint32_t kDisableStates[3] = { ape::NameHash("onDisable"), ape::NameHash("onDisableBinocucom"), 0xF96B3877u };
 } // namespace
 
 // @func 0x00252FF0 TrackerComponent::TrackerComponent

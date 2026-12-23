@@ -3,6 +3,7 @@
 // name dispatcher. See ComponentDescs.h for the shared conventions.
 #pragma once
 
+#include "ape/core/ApeString.h"
 #include "sly/entity/Entity.h"
 
 #include "ape/math/ApeMath.h"
@@ -284,7 +285,7 @@ struct ShootingComponentDesc : ComponentDesc {
     uint32_t hash64 = 0;               // 0x64 attribute 0x6350BDB4. NOTE: name unknown
     float angle68 = 0.0174533f;        // 0x68 attribute 0x184920D6 (default 1), radians. NOTE: name unknown
     float angle6C = 0.1396263f;        // 0x6C attribute 0x99DA72E5 (default 8), radians. NOTE: name unknown
-    uint32_t aimBone = 0xB3521F36u;    // 0x70 attribute 0xC06D2016 (default "Spine_2"). NOTE: name unknown
+    uint32_t aimBone = ape::NameHash("Spine_2");  // 0x70 attribute 0xC06D2016 (default "Spine_2"). NOTE: name unknown
     float angle74 = 1.0471976f;        // 0x74 attribute 0x9323107E (default 60, clamped 0..90), radians. NOTE: name unknown
     uint32_t hash78 = 0;               // 0x78 attribute 0xB510DF00. NOTE: name unknown
     float angle7C = 0.0872665f;        // 0x7C attribute 0x93BC69F6 (default 5), radians. NOTE: name unknown

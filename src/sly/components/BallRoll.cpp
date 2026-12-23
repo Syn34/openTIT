@@ -49,15 +49,15 @@ const ape::Vec3 kUp = {0.0f, 1.0f, 0.0f, 0.0f};     // 0x01164B60
 
 // Ball clips by direction (0x00AD56A4).
 constexpr uint32_t kBallClips[9] = {
-    0xD537DA14u,   // "Ball_Idle"
-    0x7E635990u,   // "Ball_Walk_F"
-    0x7E63598Cu,   // "Ball_Walk_B"
-    0x7E635996u,   // "Ball_Walk_L"
-    0x7E63599Cu,   // "Ball_Walk_R"
-    0xD24A0132u,   // "Ball_Run_F"
-    0xD24A012Eu,   // "Ball_Run_B"
-    0xD24A0138u,   // "Ball_Run_L"
-    0xD24A013Eu,   // "Ball_Run_R"
+    ape::NameHash("Ball_Idle"),
+    ape::NameHash("Ball_Walk_F"),
+    ape::NameHash("Ball_Walk_B"),
+    ape::NameHash("Ball_Walk_L"),
+    ape::NameHash("Ball_Walk_R"),
+    ape::NameHash("Ball_Run_F"),
+    ape::NameHash("Ball_Run_B"),
+    ape::NameHash("Ball_Run_L"),
+    ape::NameHash("Ball_Run_R"),
 };
 
 // Body user property of the impact damage bits.

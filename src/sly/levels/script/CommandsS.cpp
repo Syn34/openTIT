@@ -1,5 +1,6 @@
 // openTIT - Game script commands, seventeenth block (player ability to the skin script command).
 #include "sly/levels/script/ScriptCommand.h"
+#include "ape/core/ApeString.h"
 #include "sly/levels/script/ScriptCommands.h"
 
 #include "sly/levels/GameServices.h"
@@ -163,7 +164,7 @@ constexpr uint32_t kAttrVarRot[3] = {AnimHash("VarRotX"), AnimHash("VarRotY"), A
 constexpr uint32_t kAttrRefRotation = 0x73C52BD3u;  // NOTE: name unknown
 constexpr uint32_t kAttrRefOffset = 0x486464F7u;    // NOTE: name unknown
 constexpr uint32_t kAttrSetPosRefObject = 0x73C53923u;  // NOTE: name unknown
-constexpr uint32_t kAttrRefEntity = 0x4BA42764u;    // NOTE: name unknown
+constexpr uint32_t kAttrRefEntity = ape::NameHash("TgtEntity");
 constexpr uint32_t kAttrRefPart = 0x04DF3157u;      // NOTE: name unknown
 constexpr uint32_t kAttrRefreshCamera = 0x850EFA8Bu;  // NOTE: name unknown
 
@@ -747,10 +748,10 @@ ApeAnimScriptCommand* SetLightSettingCommand::Create(XmlElement* element) const
 
 namespace {
 // Light presets. NOTE: only "Default" is a known name.
-constexpr uint32_t kLightPreset_67430483 = 0x67430483u;
-constexpr uint32_t kLightPreset_466CDEF5 = 0x466CDEF5u;
-constexpr uint32_t kLightPreset_9535758E = 0x9535758Eu;
-constexpr uint32_t kLightPresetDefault = 0x86DF6221u;   // "Default"
+constexpr uint32_t kLightPreset_67430483 = ape::NameHash("ToothpicksVault_IGC_ExitVault");
+constexpr uint32_t kLightPreset_466CDEF5 = ape::NameHash("SaloonBug_IGC_RCEnd");
+constexpr uint32_t kLightPreset_9535758E = ape::NameHash("RCCopter");
+constexpr uint32_t kLightPresetDefault = ape::NameHash("Default");
 } // namespace
 
 // @func 0x00090D00 SetLightSettingCommand::ApplyPresetMode0
@@ -858,7 +859,7 @@ void RegisterScriptCommandsS()
 {
     auto& prototypes = ape::CommandPrototypes();
     prototypes.Add(0x3292B062u, new PlayerAbilityCommand());
-    prototypes.Add(0x9195F6B2u, new SetPosCommand());
+    prototypes.Add(ape::NameHash("SetPos"), new SetPosCommand());
     prototypes.Add(0x80866784u, new SetLockedCommand());
     prototypes.Add(0x02C1266Au, new SetTargetingDurationCommand());
     prototypes.Add(0xD1BB9067u, new SetGravityCommand());

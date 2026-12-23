@@ -32,7 +32,7 @@ constexpr uint32_t kElem_KeyPair      = 0x09CFA52Du;
 constexpr uint32_t kElem_PlacedVolume = 0xDA3ABEC8u;
 constexpr uint32_t kElem_Group        = 0xCA01DA04u;
 
-constexpr uint32_t kAttr_Name = 0x0024728Bu;   // "name"
+constexpr uint32_t kAttr_Name = ape::NameHash("name");
 
 // Volume attributes.
 constexpr uint32_t kAttr_Rotation      = 0x9F79F1B1u;
@@ -41,10 +41,10 @@ constexpr uint32_t kAttr_30            = 0x9F79EA2Eu;
 constexpr uint32_t kAttr_40            = 0x1F236753u;
 constexpr uint32_t kAttr_50            = 0x52AFCD49u;
 constexpr uint32_t kAttr_60            = 0xB02C44EEu;
-constexpr uint32_t kAttr_Shape         = 0xFBA47770u;
-constexpr uint32_t kAttr_SphereSize    = 0xDCF8B269u;
-constexpr uint32_t kAttr_RingRadius    = 0x8FA16092u;
-constexpr uint32_t kAttr_Flag7C        = 0x7B9BA162u;
+constexpr uint32_t kAttr_Shape         = ape::NameHash("Pattern");
+constexpr uint32_t kAttr_SphereSize    = ape::NameHash("extents");
+constexpr uint32_t kAttr_RingRadius    = ape::NameHash("Radius");
+constexpr uint32_t kAttr_Flag7C        = ape::NameHash("Filled");
 constexpr uint32_t kAttr_A80           = 0x048ED2F9u;
 constexpr uint32_t kAttr_A90           = 0xAAB0F29Eu;
 constexpr uint32_t kAttr_B80           = 0x7834C22Au;
@@ -52,9 +52,9 @@ constexpr uint32_t kAttr_B90           = 0xEE79E14Fu;
 constexpr uint32_t kAttr_BRangeMin     = 0x156EFE9Au;
 constexpr uint32_t kAttr_BRangeMax     = 0x156EFDACu;
 // Group attributes.
-constexpr uint32_t kAttr_GroupDef = 0x700F12ADu;
-constexpr uint32_t kAttr_GroupMin = 0x187976E3u;
-constexpr uint32_t kAttr_GroupMax = 0x187975F5u;
+constexpr uint32_t kAttr_GroupDef = ape::NameHash("EntityDefName");
+constexpr uint32_t kAttr_GroupMin = ape::NameHash("CountMin");
+constexpr uint32_t kAttr_GroupMax = ape::NameHash("CountMax");
 // Key pair attributes.
 constexpr uint32_t kAttr_PairFirst  = 0x4F479F4Eu;
 constexpr uint32_t kAttr_PairSecond = 0xBBEFE7FCu;
@@ -62,9 +62,9 @@ constexpr uint32_t kAttr_PairSecond = 0xBBEFE7FCu;
 // Shape names (0x00AC69F0); the fourth entry is the empty name, so a volume
 // without a shape attribute is an axis ring.
 constexpr uint32_t kShapeNames[4] = {
-    0x000101ABu,   // "box"
-    0x922B5BCDu,   // "sphere"
-    0x00266230u,   // "ring"
+    ape::NameHash("box"),
+    ape::NameHash("sphere"),
+    ape::NameHash("ring"),
     0x00000000u,
 };
 

@@ -1,5 +1,6 @@
 // openTIT - Game world object: the parts owned by the game shell.
 #include "sly/game/SlyGame.h"
+#include "ape/core/ApeString.h"
 #include "ape/anim/ApeAnimScriptObjectCommands.h"
 #include "sly/game/EntityModuleApi.h"
 
@@ -68,9 +69,9 @@ using ape::iff::MakeId;
 
 // Stream types of the streamed files: animations, sound banks and the
 // audio streams (which have their own file class).
-constexpr uint32_t kStream_Animation = 0x63D1FAAAu;
-constexpr uint32_t kStream_SoundBank = 0x3A15BFABu;
-constexpr uint32_t kStream_Audio = 0x29B4652Fu;
+constexpr uint32_t kStream_Animation = ape::NameHash("HavokAnim");
+constexpr uint32_t kStream_SoundBank = ape::NameHash("SoundBank");
+constexpr uint32_t kStream_Audio = ape::NameHash("SoundStream");
 
 void OnAnimationStreamed(uint32_t id, const char* name, const void* data, uint32_t size, void* /*user*/)
 {

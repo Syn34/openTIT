@@ -46,7 +46,7 @@ constexpr uint32_t kPropertyNames[kGuiProp_Count] = {
     Hash("size_y"),    Hash("visible"),  0xFFD1EC91,         Hash("expand"),     Hash("anchor"),
     Hash("align"),
 };
-static_assert(Hash("position_x") == 0x6F3AEEC2u, "property name hash");
+static_assert(Hash("position_x") == ape::NameHash("position_x"), "property name hash");
 
 // "ease" (0x00AEF938) and "loop" (0x00AEF948) values.
 constexpr uint32_t kEaseNames[4] = { Hash("linear"), Hash("sin"), Hash("log"), Hash("noise") };
@@ -56,8 +56,8 @@ constexpr uint32_t kLoopNames[3] = { Hash("none"), Hash("repeat"), Hash("pingpon
 // game handles. NOTE: entries 1-4, 7, 8 and 13-16 are only known by hash.
 constexpr uint32_t kMessageNames[17] = {
     0,           0x019B17DD,  0x31C7FB76,  0x07397D4A,   0x07367489,  Hash("accept"),
-    Hash("cancel"), 0xE052127E, 0x04C4D1BB, Hash("start"), Hash("inc"), Hash("dec"),
-    Hash("init"), 0x80FF616F, 0x248DF656,  0x38E9C135,   0x6B7E1EBB,
+    Hash("cancel"), ape::NameHash("Options"), ape::NameHash("Tools"), Hash("start"), Hash("inc"), Hash("dec"),
+    Hash("init"), 0x80FF616F, ape::NameHash("Shutdown"),  ape::NameHash("ShutdownCB"),   ape::NameHash("Refresh"),
 };
 
 GuiScript* s_scripts = nullptr;          // 0x00F6689C

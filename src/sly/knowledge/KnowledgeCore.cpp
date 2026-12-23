@@ -30,15 +30,15 @@ constexpr uint32_t kTag_CauseData  = 0x72D3CF6Eu;
 constexpr uint32_t kTag_CauseDef   = 0xC2A7B944u;
 constexpr uint32_t kTag_ResultDef  = 0x7C764E52u;
 
-constexpr uint32_t kHash_Global      = 0x7D7BF7A3u;   // "Global"
-constexpr uint32_t kHash_RContainer  = 0xCD1F984Fu;   // "RContainer"
-constexpr uint32_t kHash_Type        = 0x0027873Au;   // "Type"
-constexpr uint32_t kHash_Priority    = 0xE92E69A4u;   // "priority"
-constexpr uint32_t kHash_Size        = 0x0026D801u;   // "Size"
-constexpr uint32_t kHash_Value       = 0x04DA9951u;   // "value"
-constexpr uint32_t kHash_Knowledge   = 0x0279785Eu;   // "Knowledge" (level string list)
-constexpr uint32_t kHash_OnEvaluate  = 0xC7CE5778u;
-constexpr uint32_t kHash_OnActivate  = 0x5B757FD2u;
+constexpr uint32_t kHash_Global      = ape::NameHash("Global");
+constexpr uint32_t kHash_RContainer  = ape::NameHash("RContainer");
+constexpr uint32_t kHash_Type        = ape::NameHash("Type");
+constexpr uint32_t kHash_Priority    = ape::NameHash("priority");
+constexpr uint32_t kHash_Size        = ape::NameHash("Size");
+constexpr uint32_t kHash_Value       = ape::NameHash("value");
+constexpr uint32_t kHash_Knowledge   = ape::NameHash("Knowledge");  // "Knowledge" (level string list)
+constexpr uint32_t kHash_OnEvaluate  = ape::NameHash("OnEvaluate");
+constexpr uint32_t kHash_OnActivate  = ape::NameHash("OnActivate");
 
 constexpr uint16_t kDefaultListSize = 0x40;
 constexpr uint16_t kRuntimeAreaSize = 0x20;            // 0x00F8F0EC
@@ -502,11 +502,11 @@ static bool BuildResultContainer(KnowledgeList* list, XmlElement* element)
         return false;
     }
     switch (kind) {
-    case 0x7F1667C1u: unit.containerKind = kContainer_Sequence; break;   // "Sequence"
+    case ape::NameHash("Sequence"): unit.containerKind = kContainer_Sequence; break;
     case 0x3686BC00u: unit.containerKind = kContainer_5; break;
     case 0xF185AD4Bu: unit.containerKind = kContainer_4; break;
     case 0x90BFA336u: unit.containerKind = kContainer_3; break;
-    case 0x8FA5D8C3u: unit.containerKind = kContainer_Random; break;     // "Random"
+    case ape::NameHash("Random"): unit.containerKind = kContainer_Random; break;
     default: unit.containerKind = kContainer_Unknown; break;
     }
 
@@ -702,9 +702,9 @@ static bool ReadVariables(KnowledgeData* data, XmlElement* element, uint16_t cou
             return false;
         int32_t type;
         switch (ape::HashNameNoCase(typeName)) {
-        case 0x03FE2A3Cu: type = kVar_Float; break;   // "float"
-        case 0x0021B90Eu: type = kVar_Hash; break;    // "hash"
-        case 0x001F32EAu: type = kVar_Bool; break;    // "bool"
+        case ape::NameHash("float"): type = kVar_Float; break;
+        case ape::NameHash("hash"): type = kVar_Hash; break;
+        case ape::NameHash("bool"): type = kVar_Bool; break;
         default: type = kVar_Int; break;
         }
         data->vars.types[i] = type;

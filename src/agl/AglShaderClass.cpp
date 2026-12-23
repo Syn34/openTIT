@@ -30,10 +30,10 @@ struct ShaderClassAlias {
     uint32_t to;
 };
 constexpr ShaderClassAlias kAliases[] = {
-    { 0xCD407FA6u, 0xD08FCDADu },
-    { 0x3C7C5C8Bu, 0xD08FCDADu },
-    { 0xDECB5640u, 0x91B76D20u },
-    { 0x7CE30EBDu, 0x8DB50B42u },
+    { 0xCD407FA6u, ape::NameHash("ParticleMaterial") },
+    { 0x3C7C5C8Bu, ape::NameHash("ParticleMaterial") },
+    { 0xDECB5640u, ape::NameHash("Shadow") },
+    { ape::NameHash("Standard"), ape::NameHash("Diffuse") },
 };
 
 void RegisterList(AglShaderClass* const* list)

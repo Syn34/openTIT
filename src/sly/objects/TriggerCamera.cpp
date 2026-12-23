@@ -24,10 +24,10 @@ constexpr float kDegToRad = 0.017453292f;
 uint16_t CameraStateBit(uint32_t nameHash)
 {
     switch (nameHash) {
-    case 0x7DD0CD87: return kCamState_Ground;   // "Ground"
-    case 0x03D66C07: return kCamState_Crawl;    // "Crawl"
-    case 0x03D3CE95: return kCamState_Climb;    // "Climb"
-    case 0x0000FD2A: return kCamState_Air;      // "Air"
+    case ape::NameHash("Ground"): return kCamState_Ground;
+    case ape::NameHash("Crawl"): return kCamState_Crawl;
+    case ape::NameHash("Climb"): return kCamState_Climb;
+    case ape::NameHash("Air"): return kCamState_Air;
     default:         return 0;
     }
 }

@@ -27,40 +27,40 @@ constexpr int kCheckpointCount = 9;
 
 // Group operators ("op"), in GoalGroup::Mode order.
 constexpr uint32_t kGroupOps[7] = {
-    0x0024A738,   // "NONE"
-    0x0000FDB7,   // "AND"   kMode_All
-    0x002472A9,   // "NAND"  kMode_NotAll
-    0x000009E3,   // "OR"    kMode_Any
-    0x00012EB1,   // "NOR"   kMode_None
-    0x0000FD81,   // "ALL"   kMode_AllProgress
-    0x13234CFF,   // "Sequential"
+    ape::NameHash("NONE"),
+    ape::NameHash("AND"),  // "AND"   kMode_All
+    ape::NameHash("NAND"),  // "NAND"  kMode_NotAll
+    ape::NameHash("OR"),  // "OR"    kMode_Any
+    ape::NameHash("NOR"),  // "NOR"   kMode_None
+    ape::NameHash("ALL"),  // "ALL"   kMode_AllProgress
+    ape::NameHash("Sequential"),
 };
-constexpr uint32_t kAttr_Op = 0x000009E1;                    // "op"
-constexpr uint32_t kAttr_MaxTargets = 0xA3F9EF1E;            // "MaxTargets"
+constexpr uint32_t kAttr_Op = ape::NameHash("op");
+constexpr uint32_t kAttr_MaxTargets = ape::NameHash("MaxTargets");
 constexpr uint32_t kAttr_GroupNotify = 0xA7BC1270;           // NOTE: name unknown
 constexpr uint32_t kAttr_GroupWaitScripts = 0x8E0B3401;      // NOTE: name unknown
 constexpr uint32_t kAttr_GroupStopOnCompletion = 0x9412EDCD; // NOTE: name unknown
 
 // Common goal attributes.
-constexpr uint32_t kAttr_MinCount = 0xDD50BDFD;              // "MinCount"
-constexpr uint32_t kAttr_TargetName = 0xCC153529;            // NOTE: "GuidanceSpline"?
+constexpr uint32_t kAttr_MinCount = ape::NameHash("MinCount");
+constexpr uint32_t kAttr_TargetName = ape::NameHash("GuidanceSpline");  // NOTE: "GuidanceSpline"?
 constexpr uint32_t kAttr_TargetFlag = 0x49D7FB54;            // NOTE: name unknown
 constexpr uint32_t kAttr_Field20 = 0x343CE318;               // NOTE: name unknown
-constexpr uint32_t kAttr_CounterType = 0x11CE1B16;           // "CounterType"
-constexpr uint32_t kAttr_CounterOffset = 0xCD1B656F;         // "CounterOffset"
-constexpr uint32_t kAttr_LifetimeScript = 0xCF4A1DD4;        // "LifetimeScript"
+constexpr uint32_t kAttr_CounterType = ape::NameHash("CounterType");
+constexpr uint32_t kAttr_CounterOffset = ape::NameHash("CounterOffset");
+constexpr uint32_t kAttr_LifetimeScript = ape::NameHash("LifetimeScript");
 constexpr uint32_t kAttr_Field30 = 0x95098150;               // NOTE: name unknown
 constexpr uint32_t kAttr_Field31 = 0xC4CE9D6F;               // NOTE: name unknown
 constexpr uint32_t kAttr_CompletesParent = 0x0B63B076;       // NOTE: name unknown
 constexpr uint32_t kAttr_ShowCounterTotal = 0x28D7A4A5;      // NOTE: name unknown
 constexpr uint32_t kAttr_FailRestarts = 0x0CB424BF;          // NOTE: name unknown
-constexpr uint32_t kAttr_AssociatedLevel = 0xD661961E;       // "associatedLevel"
-constexpr uint32_t kAttr_AssociatedDef = 0x2584611F;         // "associatedDef"
+constexpr uint32_t kAttr_AssociatedLevel = ape::NameHash("associatedLevel");
+constexpr uint32_t kAttr_AssociatedDef = ape::NameHash("associatedDef");
 constexpr uint32_t kAttr_FieldE8 = 0x0F61FBD2;               // NOTE: name unknown
 constexpr uint32_t kAttr_ShowDescription = 0xCBBA30AD;       // NOTE: name unknown
 constexpr uint32_t kAttr_Field130 = 0xBE8B7B06;              // NOTE: name unknown (int, >= 0)
-constexpr uint32_t kAttr_HintChance = 0x74BC9C7B;            // "hintChance"
-constexpr uint32_t kAttr_DisplayTime = 0xE690CE6F;           // "DisplayTime"
+constexpr uint32_t kAttr_HintChance = ape::NameHash("hintChance");
+constexpr uint32_t kAttr_DisplayTime = ape::NameHash("DisplayTime");
 
 // Goal flag attributes (Goal::flags bit by bit).
 struct FlagAttribute {
@@ -69,26 +69,26 @@ struct FlagAttribute {
     bool defaultValue;
 };
 constexpr FlagAttribute kFlagAttributes[] = {
-    {0x301E4C6B, 0x001, false},   // "inactive"
-    {0x7F0191AA, 0x002, false},   // NOTE: name unknown (shown as "???")
-    {0x918E42B0, 0x004, false},   // "Secret"
-    {0x19337BA2, 0x008, false},   // "autoActivate"
-    {0x3B757A97, 0x010, false},   // "Persistent"
-    {0xB9E753E3, 0x040, false},   // "Stealth"
-    {0x63E2E1CE, 0x100, true},    // "Counted"
+    {ape::NameHash("inactive"), 0x001, false},
+    {ape::NameHash("Hidden"), 0x002, false},  // NOTE: name unknown (shown as "???")
+    {ape::NameHash("Secret"), 0x004, false},
+    {ape::NameHash("autoActivate"), 0x008, false},
+    {ape::NameHash("Persistent"), 0x010, false},
+    {ape::NameHash("Stealth"), 0x040, false},
+    {ape::NameHash("Counted"), 0x100, true},
 };
 constexpr uint32_t kFlag_HasAssociatedPlayer = 0x20;
 
 // Checkpoints: attribute names of the first checkpoint (the others use
 // "<name>%d" with numbers from 2).
-constexpr uint32_t kAttr_CheckPoint = 0xFEF24188;            // "checkPoint"
-constexpr uint32_t kAttr_RespawnAtEntity = 0x9AD77EDE;
-constexpr uint32_t kAttr_RespawnAtEntityYOffset = 0xAD789D8E;
-constexpr uint32_t kAttr_RespawnAtCheckPoint = 0x8DA6F303;
-constexpr uint32_t kAttr_AttachToSplineAtCheckPoint = 0x08127FCC;
-constexpr uint32_t kAttr_TeleportToCheckPoint = 0xD5422CEE;
-constexpr uint32_t kAttr_AttachToWallAtCheckPoint = 0xAB118045;
-constexpr uint32_t kAttr_AssociatedPlayer = 0xFCFDF367;
+constexpr uint32_t kAttr_CheckPoint = ape::NameHash("checkPoint");
+constexpr uint32_t kAttr_RespawnAtEntity = ape::NameHash("respawnAtEntity");
+constexpr uint32_t kAttr_RespawnAtEntityYOffset = ape::NameHash("respawnAtEntityYOffset");
+constexpr uint32_t kAttr_RespawnAtCheckPoint = ape::NameHash("respawnAtCheckPoint");
+constexpr uint32_t kAttr_AttachToSplineAtCheckPoint = ape::NameHash("attachToSplineAtCheckPoint");
+constexpr uint32_t kAttr_TeleportToCheckPoint = ape::NameHash("teleportToCheckPoint");
+constexpr uint32_t kAttr_AttachToWallAtCheckPoint = ape::NameHash("attachToWallAtCheckPoint");
+constexpr uint32_t kAttr_AssociatedPlayer = ape::NameHash("associatedPlayer");
 
 // Script attributes: name, slot, sequence ("Cutscene") or anim script, restart.
 struct ScriptAttribute {
@@ -98,37 +98,37 @@ struct ScriptAttribute {
     bool restart;
 };
 constexpr ScriptAttribute kScriptAttributes[] = {
-    {0xA62F3A7D, kScripts_Active, true, true},     // "CutsceneActivate"
+    {ape::NameHash("CutsceneActivate"), kScripts_Active, true, true},
     {0x94FE720C, kScripts_Active, true, false},    // NOTE: name unknown
-    {0xE52896C3, kScripts_Complete, true, false},  // "CutsceneComplete"
-    {0xA8BA99A8, kScripts_Failed, true, false},    // "CutsceneFail"
-    {0x5CAA8EBE, kScripts_Active, false, false},   // "ScriptActivate"
-    {0x9BA3EB04, kScripts_CompleteIdle, false, false},   // "ScriptComplete" (also slot 2)
-    {0xEAC43669, kScripts_Failed, false, false},   // "ScriptFail"
+    {ape::NameHash("CutsceneComplete"), kScripts_Complete, true, false},
+    {ape::NameHash("CutsceneFail"), kScripts_Failed, true, false},
+    {ape::NameHash("ScriptActivate"), kScripts_Active, false, false},
+    {ape::NameHash("ScriptComplete"), kScripts_CompleteIdle, false, false},  // "ScriptComplete" (also slot 2)
+    {ape::NameHash("ScriptFail"), kScripts_Failed, false, false},
 };
-constexpr uint32_t kAttr_ScriptComplete = 0x9BA3EB04;
+constexpr uint32_t kAttr_ScriptComplete = ape::NameHash("ScriptComplete");
 
 // Child elements.
-constexpr uint32_t kElem_Script = 0x9178C4CB;         // "Script"
-constexpr uint32_t kElem_LinkedGoal = 0xC03D4AB6;     // NOTE: name unknown; up to four "Goal" names
-constexpr uint32_t kElem_BinocucomText = 0x1EE9D214;  // "BinocucomText" (cycling texts)
-constexpr uint32_t kAttr_Name = 0x0024728B;           // "Name"
-constexpr uint32_t kAttr_Goal = 0x00217713;           // "Goal"
-constexpr uint32_t kAttr_Type = 0x0027873A;           // "Type"
-constexpr uint32_t kAttr_IsCutscene = 0x0F89DEB4;     // "isCutscene"
-constexpr uint32_t kAttr_PlayOnce = 0x9EADDFB5;       // "PlayOnce"
-constexpr uint32_t kAttr_Disable = 0x8E69AEC8;        // "disable"
-constexpr uint32_t kAttr_Persistent = 0x3B757A97;     // "Persistent"
+constexpr uint32_t kElem_Script = ape::NameHash("Script");
+constexpr uint32_t kElem_LinkedGoal = ape::NameHash("prerequisite");  // NOTE: name unknown; up to four "Goal" names
+constexpr uint32_t kElem_BinocucomText = ape::NameHash("BinocucomText");  // "BinocucomText" (cycling texts)
+constexpr uint32_t kAttr_Name = ape::NameHash("Name");
+constexpr uint32_t kAttr_Goal = ape::NameHash("Goal");
+constexpr uint32_t kAttr_Type = ape::NameHash("Type");
+constexpr uint32_t kAttr_IsCutscene = ape::NameHash("isCutscene");
+constexpr uint32_t kAttr_PlayOnce = ape::NameHash("PlayOnce");
+constexpr uint32_t kAttr_Disable = ape::NameHash("disable");
+constexpr uint32_t kAttr_Persistent = ape::NameHash("Persistent");
 constexpr uint32_t kAttr_HintKeepAlive = 0x6557DBDD;  // NOTE: name unknown
 
 // <Script Type=...>: script slots for each type (-1 = none).
-constexpr uint32_t kType_OnActivate = 0x5B757FD2;     // "OnActivate"
-constexpr uint32_t kType_OnFail = 0x8B3AD17D;         // "OnFail"
-constexpr uint32_t kType_OnComplete = 0x9A6EDC18;     // "OnComplete"
-constexpr uint32_t kType_3 = 0x41C1DBFE;              // NOTE: name unknown (slot 3)
-constexpr uint32_t kType_4 = 0x02C87FB8;              // NOTE: name unknown (slot 4)
-constexpr uint32_t kType_CompleteBoth = 0x771B9729;   // NOTE: name unknown (slots 2 and 3)
-constexpr uint32_t kType_ActivateBoth = 0x2FE786E3;   // NOTE: name unknown (slots 0 and 3)
+constexpr uint32_t kType_OnActivate = ape::NameHash("OnActivate");
+constexpr uint32_t kType_OnFail = ape::NameHash("OnFail");
+constexpr uint32_t kType_OnComplete = ape::NameHash("OnComplete");
+constexpr uint32_t kType_3 = ape::NameHash("FromResetComplete");  // NOTE: name unknown (slot 3)
+constexpr uint32_t kType_4 = ape::NameHash("FromResetActivate");  // NOTE: name unknown (slot 4)
+constexpr uint32_t kType_CompleteBoth = ape::NameHash("OnCompleteAndResetComplete");  // NOTE: name unknown (slots 2 and 3)
+constexpr uint32_t kType_ActivateBoth = ape::NameHash("OnActivateAndResetComplete");  // NOTE: name unknown (slots 0 and 3)
 
 // Hint elements and the kind each one makes.
 struct HintElement {
@@ -136,14 +136,14 @@ struct HintElement {
     int32_t kind;
 };
 constexpr HintElement kHintElements[] = {
-    {0xEB9EE198, kHint_Entity},         // "trigger"
-    {0xEE3E62C2, kHint_Interaction},    // "Interactive"
-    {0xB2E59948, kHint_Spawner},        // "Spawner"
-    {0xE89DF217, kHint_SpawnGroup},     // "SpawnerGroup"
-    {0x044DC6AB, kHint_Laser},          // "laser"
-    {0xAB27550F, kHint_LaserField},     // "LaserField"
-    {0xAB39AA94, kHint_LaserGroup},     // "laserGroup"
-    {0xC475D118, kHint_Interactable},   // "teleporter"
+    {ape::NameHash("trigger"), kHint_Entity},
+    {ape::NameHash("Interactive"), kHint_Interaction},
+    {ape::NameHash("Spawner"), kHint_Spawner},
+    {ape::NameHash("SpawnerGroup"), kHint_SpawnGroup},
+    {ape::NameHash("laser"), kHint_Laser},
+    {ape::NameHash("LaserField"), kHint_LaserField},
+    {ape::NameHash("laserGroup"), kHint_LaserGroup},
+    {ape::NameHash("teleporter"), kHint_Interactable},
 };
 
 // Goal element names and their factories.
@@ -153,45 +153,45 @@ struct GoalElement {
     GoalFactory create;
 };
 const GoalElement kGoalElements[] = {
-    {0x9F453A75, GoalPenguinBalanceGame::Create},
+    {ape::NameHash("GoalPenguinBalanceGame"), GoalPenguinBalanceGame::Create},
     {0x9E69AF49, GoalSpawnerHunt::Create},
-    {0x967EAB30, GoalPenguinMontageGame::Create},
-    {0x8E1A6F4D, GoalCostume::Create},
-    {0xBF16DC69, GoalFishingGame::Create},
-    {0xAC477985, GoalBentleyVsPenelope::Create},
-    {0xAB0D3FB0, GoalPenguinDodgeGame::Create},
-    {0xA78D932B, GoalHealthMonitor::Create},
-    {0x00288975, GoalWait::Create},               // "Wait"
-    {0xF54BD90F, GoalPenguinSumoGame::Create},
-    {0xD4D8DBBC, GoalPenguinSlingshotGame::Create},
+    {ape::NameHash("GoalPenguinMontageGame"), GoalPenguinMontageGame::Create},
+    {ape::NameHash("GoalCostume"), GoalCostume::Create},
+    {ape::NameHash("GoalFishingGame"), GoalFishingGame::Create},
+    {ape::NameHash("GoalBentleyVsPenelope"), GoalBentleyVsPenelope::Create},
+    {ape::NameHash("GoalPenguinDodgeGame"), GoalPenguinDodgeGame::Create},
+    {ape::NameHash("GoalHealthMonitor"), GoalHealthMonitor::Create},
+    {ape::NameHash("Wait"), GoalWait::Create},
+    {ape::NameHash("GoalPenguinSumoGame"), GoalPenguinSumoGame::Create},
+    {ape::NameHash("GoalPenguinSlingshotGame"), GoalPenguinSlingshotGame::Create},
     {0xC766004C, GoalInteraction::Create},
-    {0x1A2AB2B1, GoalBinocucomPower::Create},
-    {0x1A2767DE, GoalBinocucomPhoto::Create},
-    {0x17DEB587, GoalPenguinPunchGame::Create},
-    {0x11F2CC84, GoalFollow::Create},
-    {0x225F0BF2, GoalTimer::Create},
-    {0x224E433F, GoalScore::Create},                // "GoalScore"
-    {0x21C65C77, GoalInput::Create},
-    {0x1B6E4E1B, GoalFencing::Create},
-    {0x4226626F, GoalShootingGallery::Create},    // "ShootingGallery"
-    {0x36610C4F, CreateGoalSet},                  // "GoalSet"
-    {0x2DFF7805, GoalBinocucomRecord::Create},
-    {0x5F3BC8F0, GoalMarkEntity::Create},
-    {0x49836CC6, GoalBartenderGame::Create},
-    {0x44390A06, GoalEntityChild::Create},
-    {0x7A6E6B01, GoalQteGame::Create},            // "GoalQTEGame"
-    {0x70DEDF48, GoalCameraEntity::Create},
-    {0x6AB6FFCB, GoalOperationMousetrap::Create},   // "OperationMousetrap"
+    {ape::NameHash("GoalBinocucomPower"), GoalBinocucomPower::Create},
+    {ape::NameHash("GoalBinocucomPhoto"), GoalBinocucomPhoto::Create},
+    {ape::NameHash("GoalPenguinPunchGame"), GoalPenguinPunchGame::Create},
+    {ape::NameHash("GoalFollow"), GoalFollow::Create},
+    {ape::NameHash("GoalTimer"), GoalTimer::Create},
+    {ape::NameHash("GoalScore"), GoalScore::Create},
+    {ape::NameHash("GoalInput"), GoalInput::Create},
+    {ape::NameHash("GoalFencing"), GoalFencing::Create},
+    {ape::NameHash("ShootingGallery"), GoalShootingGallery::Create},
+    {ape::NameHash("GoalSet"), CreateGoalSet},
+    {ape::NameHash("GoalBinocucomRecord"), GoalBinocucomRecord::Create},
+    {ape::NameHash("GoalLifoHop"), GoalMarkEntity::Create},
+    {ape::NameHash("GoalBartenderGame"), GoalBartenderGame::Create},
+    {ape::NameHash("GoalEntityChild"), GoalEntityChild::Create},
+    {ape::NameHash("GoalQTEGame"), GoalQteGame::Create},
+    {ape::NameHash("CameraEntity"), GoalCameraEntity::Create},
+    {ape::NameHash("OperationMousetrap"), GoalOperationMousetrap::Create},
     {0x618B173D, GoalPenguinWhackGame::Create},
 };
 // Elements that are recognised but make no goal.
 constexpr uint32_t kNoGoalElements[] = {
-    0x3660E4E2,   // NOTE: "GoalHUB"?
+    ape::NameHash("GoalHUB"),  // NOTE: "GoalHUB"?
     0x5CEC06CA,   // NOTE: name unknown
 };
 // Child elements of a goal that are skipped when they appear as goals.
 constexpr uint32_t kGoalChildElements[] = {
-    0xC475D118, 0xC03D4AB6, 0xB2E59948, 0x9178C4CB, 0x1EE9D214, 0xEE3E62C2, 0xEB9EE198, 0xE89DF217,
+    ape::NameHash("Teleporter"), ape::NameHash("prerequisite"), ape::NameHash("Spawner"), ape::NameHash("Script"), ape::NameHash("BinocucomText"), ape::NameHash("Interactive"), ape::NameHash("Trigger"), ape::NameHash("SpawnerGroup"),
 };
 
 bool Contains(const uint32_t* list, size_t count, uint32_t value)
@@ -616,7 +616,7 @@ Goal* GoalOperationMousetrap::Create(XmlElement* xml, const GoalDesc* desc)
     GoalGroupSetup setup;
     ParseGoalGroupSetup(xml, &setup);
     constexpr uint32_t kSetANames[3] = {0x7DCA6B6Au, 0x7DCA6B6Bu, 0x7DCA6B6Cu};   // NOTE: base name unknown
-    constexpr uint32_t kSetBNames[3] = {0x0408E082u, 0x0408E083u, 0x0408E084u};   // "Gear1".."Gear3"
+    constexpr uint32_t kSetBNames[3] = {ape::NameHash("Gear1"), 0x0408E083u, ape::NameHash("Gear3")};
     ape::ApeTArray<uint32_t> setA(3, nullptr, true);
     ape::ApeTArray<uint32_t> setB(3, nullptr, true);
     for (uint32_t attribute : kSetANames) {

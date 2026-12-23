@@ -1,5 +1,6 @@
 // openTIT - <WallClimb> component (see WallClimb.h).
 #include "sly/components/WallClimb.h"
+#include "ape/core/ApeString.h"
 #include "sly/entity/GameEntityHooks.h"
 #include "sly/camera/CameraModes.h"
 
@@ -272,9 +273,9 @@ void WallClimbComponent::OnBodyContactAdded(const void* event)
 namespace {
 // User properties of level bodies the wall probe reads. NOTE: names
 // unknown; either of the first two makes a surface climbable.
-constexpr uint32_t kProp_Climbable = 0x418F096Fu;
+constexpr uint32_t kProp_Climbable = ape::NameHash("Climbable");
 constexpr uint32_t kProp_ClimbLedge = 0x15E9DC74u;   // also reported through outLedge
-constexpr uint32_t kProp_SurfaceMaterial = 0x2CC3F147u;
+constexpr uint32_t kProp_SurfaceMaterial = ape::NameHash("SurfaceType");
 constexpr float kSweepSideOffset = 0.3f;
 } // namespace
 

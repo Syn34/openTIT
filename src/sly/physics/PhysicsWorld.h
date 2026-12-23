@@ -444,6 +444,9 @@ struct BodyInfo {
     float gravityFactor = 1.0f;
     uint32_t filterInfo = 0;
     uint8_t qualityType = 0;
+    // Speed limits (+0xAC, +0xB0). A body with turning limit 0 never turns.
+    float maxLinearVelocity = 200.0f;
+    float maxAngularVelocity = 200.0f;
 
     // @func 0x0091FB10 hkpRigidBodyCinfo::setTransform
     void SetTransform(const ape::Matrix34& frame) { transform = frame; }

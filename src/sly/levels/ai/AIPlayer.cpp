@@ -30,35 +30,35 @@ namespace {
 
 const ape::Vec3 kUp = {0.0f, 1.0f, 0.0f, 0.0f};   // 0x01164B60
 
-constexpr uint32_t kClip_Sprint = 0x922FF61Au;           // "Sprint"
-constexpr uint32_t kScriptState_Release = 0x0C544DCFu;   // NOTE: name unknown
+constexpr uint32_t kClip_Sprint = ape::NameHash("Sprint");
+constexpr uint32_t kScriptState_Release = ape::NameHash("ExitShellInstant");
 
 // Buddy messages (EntityMessage::id). NOTE: names unknown.
-constexpr uint32_t kMsg_SetFlag40 = 0x00764FA9u;
+constexpr uint32_t kMsg_SetFlag40 = ape::NameHash("DoNotEngage");
 constexpr uint32_t kMsg_ClearFlag40 = 0x7D2BB408u;
-constexpr uint32_t kMsg_SetFlag20 = 0x50A63D95u;
-constexpr uint32_t kMsg_Mode0 = 0xFAE875CEu;
+constexpr uint32_t kMsg_SetFlag20 = ape::NameHash("TurtleInCombat");
+constexpr uint32_t kMsg_Mode0 = ape::NameHash("nodamagenoreact");
 constexpr uint32_t kMsg_Mode1 = 0x632B318Bu;
-constexpr uint32_t kMsg_Mode2 = 0xB32B479Bu;
+constexpr uint32_t kMsg_Mode2 = ape::NameHash("DamageOnly");
 constexpr uint32_t kMsg_Mode3 = 0x5A7E7E77u;
-constexpr uint32_t kMsg_Warp = 0xDD92E72Bu;
+constexpr uint32_t kMsg_Warp = ape::NameHash("Teleport");
 
 // Script commands (OnScriptCommand).
-constexpr uint32_t kCmd_Idle = 0x002237D4u;          // "Idle"
-constexpr uint32_t kCmd_Follow = 0x7BF02FB1u;        // "follow"
-constexpr uint32_t kCmd_Return = 0x8FE13130u;        // "return"
-constexpr uint32_t kCmd_GotoPos = 0x376E1DF1u;       // "gotopos"
-constexpr uint32_t kCmd_GotoPos2 = 0x04102685u;      // NOTE: name unknown, same as "gotopos"
-constexpr uint32_t kCmd_PlayClip = 0x9EA78345u;      // NOTE: name unknown ("anim")
-constexpr uint32_t kCmd_FollowEntity = 0x03D1DFCEu;  // NOTE: name unknown
-constexpr uint32_t kCmd_CarryTo = 0x2D3BB513u;       // NOTE: name unknown
-constexpr uint32_t kSpeed_Walk = 0x002889C9u;        // "Walk"
-constexpr uint32_t kSpeed_Run = 0x00013E6Bu;         // "Run"
+constexpr uint32_t kCmd_Idle = ape::NameHash("Idle");
+constexpr uint32_t kCmd_Follow = ape::NameHash("follow");
+constexpr uint32_t kCmd_Return = ape::NameHash("return");
+constexpr uint32_t kCmd_GotoPos = ape::NameHash("gotopos");
+constexpr uint32_t kCmd_GotoPos2 = ape::NameHash("Guard");  // NOTE: name unknown, same as "gotopos"
+constexpr uint32_t kCmd_PlayClip = ape::NameHash("PlayAnim");  // NOTE: name unknown ("anim")
+constexpr uint32_t kCmd_FollowEntity = ape::NameHash("Chase");
+constexpr uint32_t kCmd_CarryTo = ape::NameHash("ChasePlayAnim");
+constexpr uint32_t kSpeed_Walk = ape::NameHash("Walk");
+constexpr uint32_t kSpeed_Run = ape::NameHash("Run");
 
-constexpr uint32_t kClip_Jump = 0x0022EC2Eu;         // "Jump"
+constexpr uint32_t kClip_Jump = ape::NameHash("Jump");
 constexpr uint32_t kClip_Alerted = 0x1193B352u;      // NOTE: name unknown
 constexpr uint32_t kClip_Calm = 0x11EB856Bu;         // NOTE: name unknown
-constexpr uint32_t kEvent_Activate = 0xCBF1C4F3u;    // "activate"
+constexpr uint32_t kEvent_Activate = ape::NameHash("activate");
 constexpr uint32_t kLocator_Land = 0x2AF3A6ADu;      // NOTE: name unknown
 
 // Pad actions of the ControlAI input (two bits each: held, pressed).

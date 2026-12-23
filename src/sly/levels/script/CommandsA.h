@@ -5,6 +5,7 @@
 // registered hash is given in the comment.
 #pragma once
 
+#include "ape/core/ApeString.h"
 #include "sly/levels/script/ScriptCommand.h"
 
 namespace agl { class AglMaterial; }
@@ -224,7 +225,7 @@ private:
     float m_duration = 1.0f;             // +0x14 "duration"
     float m_magnitude = 1.0f;            // +0x18 "Magnitude"
     float m_startMagnitude = 0.0f;       // +0x1C "StartMagnitude"
-    uint32_t m_falloffMode = 0x85D98325u;// +0x20 "FalloffMode" (default hash: NOTE name unknown)
+    uint32_t m_falloffMode = ape::NameHash("Linear");  // +0x20 "FalloffMode" (default hash: NOTE name unknown)
     float m_falloffStartTime = 0.0f;     // +0x24 "FalloffStartTime"
     float m_pitch = 1.0f;                // +0x28 "Pitch"
     float m_yaw = 0.0f;                  // +0x2C "Yaw"
@@ -286,7 +287,7 @@ public:
     // Values of "Command" (names unknown).
     static constexpr uint32_t kCommand_Direction = 0x76A67631u;  // reads "dir"/"direction"
     static constexpr uint32_t kCommand_Angle = 0x66B98D77u;      // reads "Angle"
-    static constexpr uint32_t kCommand_Enable = 0x09AED71Du;     // reads "enable"
+    static constexpr uint32_t kCommand_Enable = ape::NameHash("forceAimMode");  // reads "enable"
     static constexpr uint32_t kCommand_SkipAnim = 0xC15C9D78u;   // reads "SkipAnim"
 
 private:

@@ -1,5 +1,6 @@
 // openTIT - Racer behaviour (vtable 0x00B0E428) and the spawner race tracker.
 #include "sly/levels/ai/AIBehaviours.h"
+#include "ape/core/ApeString.h"
 
 #include <cmath>
 
@@ -19,7 +20,7 @@ namespace ai {
 
 namespace {
 
-constexpr uint32_t kMsg_Kill = 0x03DE9A54u;
+constexpr uint32_t kMsg_Kill = ape::NameHash("Death");
 constexpr uint32_t kBone_Effect = 0x001F0BAFu;   // NOTE: bone name unknown
 constexpr uint32_t kRacerTypeBit = 0x200u;       // entity type bit 9 (+0xC0): racer
 
@@ -37,7 +38,7 @@ bool IsRacingEntity(const Entity* entity)
 
 constexpr float kTwoPi = 6.283f;
 constexpr float kPi = 3.1415f;
-constexpr uint32_t kHud_Race = 0x2508CAD1u;   // NOTE: element name unknown
+constexpr uint32_t kHud_Race = ape::NameHash("ScoreMenu");  // NOTE: element name unknown
 
 // The racer's vehicle body: racers drive TargetableB entities (type bit 9).
 entity::TargetableB* Vehicle(Entity* entity)
@@ -165,8 +166,8 @@ RacerAI::~RacerAI()
 // @func 0x0002BB38 RacerAI::Attach
 void RacerAI::Attach(Entity* newEntity)
 {
-    constexpr uint32_t kHud_Race = 0x2508CAD1u;          // NOTE: element name unknown
-    constexpr int kState_Start = static_cast<int>(0xB2E5993Au);   // NOTE: a hash used as state id
+    constexpr uint32_t kHud_Race = ape::NameHash("ScoreMenu");  // NOTE: element name unknown
+    constexpr int kState_Start = static_cast<int>(ape::NameHash("Spawned"));  // NOTE: a hash used as state id
     AIController::Attach(newEntity);
     hud = hud::Find(kHud_Race);
     EntitySetEngaged(entity, true);

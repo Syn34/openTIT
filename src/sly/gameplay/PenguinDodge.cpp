@@ -1,6 +1,7 @@
 // openTIT - Penguin dodge minigame (see MinigameClasses.h): penguins jump
 // at the player along four lanes, the stick ducks into one of them.
 #include "sly/gameplay/MinigameClasses.h"
+#include "ape/core/ApeString.h"
 
 #include "ape/level/ApeGuiFile.h"
 #include "ape/math/ApeMatrixOps.h"
@@ -33,8 +34,8 @@ namespace gameplay {
 namespace {
 
 // HUD elements.
-constexpr uint32_t kHud_DodgeCounter = 0x63D3E645u;   // "dodged / needed" text
-constexpr uint32_t kHud_StartText    = 0xF6B16611u;   // type 0x4000 start banner
+constexpr uint32_t kHud_DodgeCounter = ape::NameHash("DodgeCounter");  // "dodged / needed" text
+constexpr uint32_t kHud_StartText    = ape::NameHash("CountDown");  // type 0x4000 start banner
 constexpr uint32_t kHud_ResultText   = 0x35B15B25u;
 constexpr uint32_t kHud_Lives3       = 0x95CF7160u;   // hit popups for three / five lives
 constexpr uint32_t kHud_Lives5       = 0xD45C946Eu;
@@ -47,22 +48,22 @@ constexpr uint32_t kCutscene_Won  = 0x47DC3F4Cu;
 // Point the player is put back on afterwards.
 constexpr uint32_t kPoint_PlayerReturn = 0xEED2FB5Fu;
 // Part of the player hidden while the stand-in plays (NOTE: name unknown).
-constexpr uint32_t kPart_Hidden = 0x435538CBu;
+constexpr uint32_t kPart_Hidden = ape::NameHash("CavemanCooperBone");
 // Stand-in clips: one per lane to duck into, the start clip, idle, cheer
 // and the hit reaction (played on the secondary layer).
-constexpr uint32_t kClip_Duck[4] = {0x84CBA01Au, 0xDAFB8629u, 0xDAF80AC4u, 0x0EE1193Du};
+constexpr uint32_t kClip_Duck[4] = {ape::NameHash("HighKnee_Dodge_Right"), ape::NameHash("HighKnee_Dodge_Left"), ape::NameHash("HighKnee_Dodge_Down"), ape::NameHash("HighKnee_Dodge_Up")};
 constexpr uint32_t kClip_Start = 0x3346E968u;
-constexpr uint32_t kClip_Idle  = 0x1A68DDEEu;
-constexpr uint32_t kClip_Cheer = 0xBAB5810Bu;
-constexpr uint32_t kClip_Hit   = 0x8CE882E6u;
-constexpr uint32_t kLayer_Reaction = 0xB36A8124u;
+constexpr uint32_t kClip_Idle  = ape::NameHash("HighKnee_Idle");
+constexpr uint32_t kClip_Cheer = ape::NameHash("GettingStronger_Idle");
+constexpr uint32_t kClip_Hit   = ape::NameHash("HighKnee_HitReact");
+constexpr uint32_t kLayer_Reaction = ape::NameHash("UpperBody");
 // Penguin clips, anim script variable and states.
-constexpr uint32_t kClip_PenguinSpawn  = 0xDFFB7A3Cu;
+constexpr uint32_t kClip_PenguinSpawn  = ape::NameHash("JumpAir");
 constexpr uint32_t kClip_PenguinBounce = 0x69CEFD78u;
 constexpr uint32_t kDef_NoSpawnClip    = 0x4DA8BFF0u;
-constexpr uint32_t kVar_PenguinTransform = 0x87208BC1u;
-constexpr uint32_t kState_PenguinSpawned = 0x62EE9E13u;
-constexpr uint32_t kState_PenguinHit     = 0x62EEB85Cu;
+constexpr uint32_t kVar_PenguinTransform = ape::NameHash("Matrix");
+constexpr uint32_t kState_PenguinSpawned = ape::NameHash("dodgeair");
+constexpr uint32_t kState_PenguinHit     = ape::NameHash("dodgeHit");
 
 constexpr float kStickDeadZone = 0.2f;
 constexpr float kFloorHeight = 1.2f;

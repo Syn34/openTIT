@@ -48,18 +48,18 @@ LaserManager* g_laserManager = nullptr;   // 0x00F657FC
 
 // Script states.
 constexpr uint32_t kScript_End = 0x00010CBBu;          // sent before a script is let go
-constexpr uint32_t kScript_PointStart = 0x7A281983u;   // direction scripts
+constexpr uint32_t kScript_PointStart = ape::NameHash("enable");  // direction scripts
 constexpr uint32_t kScriptVar_Object = 0x0027469Eu;    // object variable of the direction scripts
-constexpr uint32_t kJoint_FlickerStart = 0x942B571Cu;
+constexpr uint32_t kJoint_FlickerStart = ape::NameHash("TurnOn");
 constexpr uint32_t kLifetime_FlickerStart = 0x066F8774u;
-constexpr uint32_t kLifetime_On = 0xCADB1721u;
-constexpr uint32_t kLifetime_Off = 0x3ECC2A7Cu;
-constexpr uint32_t kJoint_Disabled = 0xF13F8BB2u;
-constexpr uint32_t kJoint_StartOn = 0xB9B6CDA1u;      // NOTE: names from the hover vehicle's turbo script
-constexpr uint32_t kJoint_StartOff = 0x7D22E5CDu;
-constexpr uint32_t kLifetime_FlickerDelayOver = 0x06FEE56Au;
+constexpr uint32_t kLifetime_On = ape::NameHash("enabled");
+constexpr uint32_t kLifetime_Off = ape::NameHash("Disabled");
+constexpr uint32_t kJoint_Disabled = ape::NameHash("TurnOff");
+constexpr uint32_t kJoint_StartOn = ape::NameHash("StartOn");  // NOTE: names from the hover vehicle's turbo script
+constexpr uint32_t kJoint_StartOff = ape::NameHash("StartOff");
+constexpr uint32_t kLifetime_FlickerDelayOver = ape::NameHash("FlickerStart");
 constexpr uint32_t kLifetime_FlickerOver = 0xCBCB4FE3u;
-constexpr uint32_t kJoint_DisabledAgain = 0xA86F8ED1u;
+constexpr uint32_t kJoint_DisabledAgain = ape::NameHash("InstantTurnOff");
 constexpr uint32_t kTriggerTypeBit = 0x00400000u;      // NOTE: entity type bit of the trigger classes
 constexpr float kFirstScriptStep = 0.0167f;            // NOTE: 0x3F9119CE as a float
 
@@ -1102,7 +1102,7 @@ void LaserTestCharacter(LaserManager& manager, entity::Entity* character)
     constexpr uint32_t kTypeBit_Character = 1;
     constexpr uint32_t kTypeBit_Vehicle = 74;          // NOTE: type word +0xC8 bit 0x400
     // Hit reactions by LaserDamageType (table 0x00F65800).
-    constexpr uint32_t kDamageReactions[2] = {0x0020EE36u /* fire */, 0x2DA0A51Du /* electric */};
+    constexpr uint32_t kDamageReactions[2] = {ape::NameHash("Fire") /* fire */, ape::NameHash("Electric") /* electric */};
     constexpr float kMinBeamLength = 0.001f;
 
     if (!character || !character->HasTypeBit(kTypeBit_Character))
@@ -1592,9 +1592,9 @@ namespace {
 constexpr float kFieldMeshRadius = 0.05f;         // 0x00F9203C
 constexpr float kFieldFxHeight = 1.5f;            // the FX volume sits this far above the damage volume
 // DamagePhantomLayer values and the "ColFlags" layer they give the volume.
-constexpr uint32_t kPhantomLayer_OnlyPlayer = 0x5739358Du;
-constexpr uint32_t kPhantomLayer_730C66AB = 0x730C66ABu;   // NOTE: name unknown
-constexpr uint32_t kElectricReaction = 0x2DA0A51Du;
+constexpr uint32_t kPhantomLayer_OnlyPlayer = ape::NameHash("OnlyPlayer");
+constexpr uint32_t kPhantomLayer_730C66AB = ape::NameHash("AllCharacters");
+constexpr uint32_t kElectricReaction = ape::NameHash("Electric");
 
 // A volume of the field's triangles (as a thin mesh around `centre`) at `centre`.
 objects::TriggerVolume* MakeFieldVolume(const LaserField& field, const ape::Vec3& centre,
@@ -1734,8 +1734,8 @@ const ape::TuningString* const kFieldDefaultMaterials[3][16] = {
      &g_laserFieldDefaultMaterial3Child15},
 };
 
-constexpr uint32_t kShader_PrimNoTxr = 0x38FF7607u;   // "PrimNoTxr"
-constexpr uint32_t kShader_PrimTxr = 0x1808E1E8u;     // "PrimTxr"
+constexpr uint32_t kShader_PrimNoTxr = ape::NameHash("PrimNoTxr");
+constexpr uint32_t kShader_PrimTxr = ape::NameHash("PrimTxr");
 
 // A private copy of the live material named `name` drawn with the
 // primitive shader (textured or not); null when there is none.

@@ -45,7 +45,7 @@ constexpr int kCallbackList_Shake = 3;
 
 // Shader class whose geometry never goes into the motion trail. NOTE: the
 // class name is unknown.
-constexpr uint32_t kShaderClass_NoMotionTrail = 0x64D38214u;
+constexpr uint32_t kShaderClass_NoMotionTrail = ape::NameHash("SlyScreenWarp");
 
 // Pending state of the motion trail post-process.
 bool g_motionTrailDirty = false;     // 0x01068841

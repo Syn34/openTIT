@@ -10,9 +10,9 @@ namespace sly {
 namespace entity {
 
 namespace {
-constexpr uint32_t kVar_This = 0x0027469Eu;       // "this"
-constexpr uint32_t kVar_ThisName = 0x77EB3A29u;   // NOTE: name unknown (hash variable)
-constexpr uint32_t kVar_Transform = 0x001E8ECCu;  // NOTE: name unknown (matrix variable)
+constexpr uint32_t kVar_This = ape::NameHash("this");
+constexpr uint32_t kVar_ThisName = ape::NameHash("ThisName");  // NOTE: name unknown (hash variable)
+constexpr uint32_t kVar_Transform = ape::NameHash("Ac9C");  // NOTE: name unknown (matrix variable)
 } // namespace
 
 // @func 0x000DCA20 Entity::StartScript

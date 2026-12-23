@@ -1,6 +1,7 @@
 // openTIT - Laser field definitions: description parser, constructor and
 // factory (0x000C0B80-0x000C1780; see LaserFieldEntity.h).
 #include "sly/entity/LaserFieldEntity.h"
+#include "ape/core/ApeString.h"
 
 #include "ape/xml/ApeXml.h"
 #include "sly/entity/PhysicsHooks.h"
@@ -49,13 +50,13 @@ void LaserFieldDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* 
         defaults.field_BD = laser->field_105;
         defaults.playersTrip = laser->playersTrip;
     }
-    ReadVec3(elem, 0x63662D61u, halfExtents, defaults.halfExtents, false);
+    ReadVec3(elem, ape::NameHash("ColSize"), halfExtents, defaults.halfExtents, false);
     ReadVec3(elem, 0xD40C4BECu, rotation, defaults.rotation, true);
     ReadVec3(elem, 0xD40C4AFEu, field_9C, defaults.field_9C, true);
     elem->GetFloat(0x1E0DB5B2u, &field_AC, defaults.field_AC);
     elem->GetFloat(0x6A396AA4u, &field_B0, defaults.field_B0);
     elem->GetFloat(0x21641C05u, &field_B4, defaults.field_B4);
-    elem->GetFloat(0x43B894DBu, &field_B8, defaults.field_B8);
+    elem->GetFloat(ape::NameHash("LifetimeMax"), &field_B8, defaults.field_B8);
     elem->GetBool(0xBA6158CDu, &field_BC, defaults.field_BC);
     elem->GetBool(0xA499B8DAu, &field_BD, defaults.field_BD);
     elem->GetBool(0xF016EED0u, &playersTrip, defaults.playersTrip);

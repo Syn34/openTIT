@@ -7,6 +7,7 @@
 // for one trigger class be skipped by the others.
 #pragma once
 
+#include "ape/core/ApeString.h"
 #include "sly/objects/Trigger.h"
 
 #include <cstdint>
@@ -33,7 +34,7 @@ enum TriggerPlacementFlags : uint32_t {
 // ---------------------------------------------------------------------------
 // Alert: alerts the guards when an undisguised player walks in.
 // ---------------------------------------------------------------------------
-constexpr uint32_t kAttr_IgnoreDisguise = 0x4E6A50D1;   // "IgnoreDisguise"
+constexpr uint32_t kAttr_IgnoreDisguise = ape::NameHash("IgnoreDisguise");
 
 struct AlertTriggerDefDesc : TriggerDefDesc {
     bool ignoreDisguise = false;    // 0x54
@@ -95,7 +96,7 @@ EntityDef* CreateCrawlTriggerDef(ape::xml::XmlElement* root, ape::xml::XmlElemen
 // ---------------------------------------------------------------------------
 // Filtered: only accepts characters in one physics state.
 // ---------------------------------------------------------------------------
-constexpr uint32_t kAttr_PhysicsState = 0x51609AAA;     // "PhysicsState"
+constexpr uint32_t kAttr_PhysicsState = ape::NameHash("PhysicsState");
 
 // Index of a physics state name in the state table (0x00AD3FE4), or -1.
 int PhysicsStateIndex(uint32_t nameHash);
@@ -151,13 +152,13 @@ int CharacterPhysicsState(Entity* entity);
 // ---------------------------------------------------------------------------
 // Job: offers / starts a job (mission) when the player walks in.
 // ---------------------------------------------------------------------------
-constexpr uint32_t kAttr_JobName   = 0xD5227BA8;   // "JobName"
-constexpr uint32_t kAttr_StartGoal = 0x27365255;   // "StartGoal"
+constexpr uint32_t kAttr_JobName   = ape::NameHash("JobName");
+constexpr uint32_t kAttr_StartGoal = ape::NameHash("StartGoal");
 // NOTE: names of these job placement attributes were not recovered.
 constexpr uint32_t kAttr_Job_C4    = 0x95098150;
 constexpr uint32_t kAttr_Job_C5    = 0x9446A097;
 constexpr uint32_t kAttr_Job_C8    = 0x45BF4CC0;   // hash: prompt confirmation id
-constexpr uint32_t kAttr_Job_Text  = 0xF735351B;   // string: prompt text
+constexpr uint32_t kAttr_Job_Text  = ape::NameHash("AbilityPromptText");  // string: prompt text
 
 class JobTriggerDef : public TriggerDef {
 public:

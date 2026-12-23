@@ -4,6 +4,7 @@
 // turning every dial back to 0 (within SafeDef::tolerance degrees) with the
 // control drawn for it, before SafeDef::timeLimit runs out.
 #include "sly/entity/ActorEntities.h"
+#include "ape/core/ApeString.h"
 
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/math/ApeMath.h"
@@ -39,7 +40,7 @@ constexpr float kDegToRad = 0.017453292f;
 // Axis the dials turn about. NOTE: console global 0x01164B70, assumed +Z.
 const ape::Vec3 kDialAxis = {0.0f, 0.0f, 1.0f, 0.0f};
 // HUD element shown while the tilt control is active.
-constexpr uint32_t kHud_SafeTilt = 0x569F957Fu;
+constexpr uint32_t kHud_SafeTilt = ape::NameHash("FX_PS3Controller");
 
 // Three fresh samples of the game's random generator. NOTE: the console
 // inlines the generator here and uses the value of each new step (one extra
@@ -438,7 +439,7 @@ bool Safe::UpdateCracking(float dt)
         EntitySetState(this, 0, 2);
         PlayClipByName(1.0f, 0.25f, 0.0f, "SafeA_Open_A", 0, false);
         if (script)
-            script->SetStateAndUpdate(0x00251E4Au);
+            script->SetStateAndUpdate(ape::NameHash("OPEN"));
     } else {
         activeDial = dial + 1;
         control = DrawControl();
@@ -547,7 +548,7 @@ ape::Vec3 Normalized(float x, float y, float z)
 }
 
 // Scene object tilted with the pad while the tilt control is shown.
-constexpr uint32_t kObj_SafeTiltPad = 0x45A6A51Au;
+constexpr uint32_t kObj_SafeTiltPad = ape::NameHash("STATIC_PS3ControllerObject");
 // HudObject::stateFlags bit tested before the tilt object follows the pad.
 // NOTE: meaning of the bit not decoded; it is set while the element is shown.
 constexpr uint32_t kHudState_TiltShown = 0x40000000u;

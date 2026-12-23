@@ -7,6 +7,7 @@
 // stick turns the ship left or right and fires. Bodies the ship touched
 // this frame are rammed (shooter enemies are hit, other targets killed).
 #include "sly/entity/PropEntities.h"
+#include "ape/core/ApeString.h"
 
 #include "agl/AglRenderTarget.h"
 #include "ape/anim/ApeAnimScript.h"
@@ -50,27 +51,27 @@ namespace entity {
 
 namespace {
 // Goals that change the ship's update. NOTE: goal names unknown.
-constexpr uint32_t kGoal_ShooterOver = 0x17538BF3u;     // the ship stops (state 16)
+constexpr uint32_t kGoal_ShooterOver = ape::NameHash("WinAlterEgo");  // the ship stops (state 16)
 constexpr uint32_t kGoal_HideShip = 0x00014FBCu;        // hidden on levels with flag 21 and field_15C8
 constexpr uint32_t kGoal_TargetNearest = 0x0978863Cu;   // s_target follows the nearest enemy
-constexpr uint32_t kDef_ShooterEnemy = 0x659234F5u;
+constexpr uint32_t kDef_ShooterEnemy = ape::NameHash("CPUBoss");
 
 // The hit indicator: script, its object and heading variables.
-constexpr uint32_t kScript_HitIndicator = 0x32B812FAu;
+constexpr uint32_t kScript_HitIndicator = ape::NameHash("BentleyRambo_Damage");
 constexpr uint32_t kVar_Bentley = 0x0027469Eu;
-constexpr uint32_t kVar_Heading = 0x03B880B3u;
+constexpr uint32_t kVar_Heading = ape::NameHash("ANGLE");
 constexpr float kHitIndicatorRepeat = 0.5f;
-constexpr uint32_t kScript_LevelDown = 0xB95487FEu;
+constexpr uint32_t kScript_LevelDown = ape::NameHash("AlterEgo_LevelDown");
 constexpr float kScriptStep = 1.0f / 60.0f;
 
 // Effects. NOTE: names from where they are played.
 constexpr uint32_t kFx_LoseLevel = 0xF4114055u;
-constexpr uint32_t kFx_LosePips = 0x77C17F6Fu;
+constexpr uint32_t kFx_LosePips = ape::NameHash("Damage");
 // Movement clips, played through PlayPowerUpFx: (aiming, not aiming).
-constexpr uint32_t kFx_Idle[2] = {0x002237D4u, 0x04B38BFFu};
-constexpr uint32_t kFx_Forward[2] = {0x026F1EA5u, 0x7A96CC7Au};
+constexpr uint32_t kFx_Idle[2] = {ape::NameHash("Idle"), ape::NameHash("Shoot")};
+constexpr uint32_t kFx_Forward[2] = {ape::NameHash("forward"), 0x7A96CC7Au};
 constexpr uint32_t kFx_Backward[2] = {0x001EFCE7u, 0xF6C18778u};
-constexpr uint32_t kFx_Up[2] = {0x00201CA2u, 0xF4B6049Du};
+constexpr uint32_t kFx_Up[2] = {ape::NameHash("Down"), ape::NameHash("DownShoot")};
 constexpr uint32_t kFx_Down[2] = {0x00000A9Bu, 0x1DA8EA44u};
 
 // Ramming: damage dealt to touched shooter enemies and other targets.
@@ -556,7 +557,7 @@ void CompoundEntity::FlyToScreenPos(float dt)
 }
 
 namespace {
-constexpr uint32_t kFx_Death = 0x03DE9A54u;
+constexpr uint32_t kFx_Death = ape::NameHash("Death");
 // Muzzle of the ship's weapon in its unrotated frame.
 constexpr ape::Vec3 kMuzzleOffset = {0.0f, -0.3f, 1.4f, 0.0f};
 constexpr float kFaceCameraBlend = 0.1f;
@@ -804,9 +805,9 @@ void CompoundEntity::PlaceBodyAtStart()
 // with the body action.
 void CompoundEntity::CreateBody()
 {
-    constexpr uint32_t kBodyOwnerTypeKey = 0xA734004Du;
-    constexpr uint32_t kBodyOwnerPtrKey = 0x91C7CF5Bu;
-    constexpr uint32_t kBodyOwner_Entity = 0x7A30D7E3u;
+    constexpr uint32_t kBodyOwnerTypeKey = ape::NameHash("OwnerType");
+    constexpr uint32_t kBodyOwnerPtrKey = ape::NameHash("OwnerPtr");
+    constexpr uint32_t kBodyOwner_Entity = ape::NameHash("Entity");
 
     EntityComponent* skin = EntitySkin(this);
     targetWeapon = skin ? static_cast<components::WeaponComponent*>(GetComponent(kComp_Skin, skin)) : nullptr;
@@ -922,8 +923,8 @@ void CompoundEntity::PostUpdatePlay(float dt)
 // NOTE: the console also looks up bone 0x92915E04 and does not use it.
 void CompoundEntity::UpdateTransform(float dt)
 {
-    constexpr uint32_t kBone_AimA = 0x5039FCD2u;
-    constexpr uint32_t kBone_AimB = 0x5039FCCCu;
+    constexpr uint32_t kBone_AimA = ape::NameHash("Arm_Upper_R");
+    constexpr uint32_t kBone_AimB = ape::NameHash("Arm_Upper_L");
     constexpr float kDegToRad = 3.1415f / 180.0f;   // the console's own pi
 
     Entity::UpdateTransform(dt);

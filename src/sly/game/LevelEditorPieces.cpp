@@ -12,14 +12,14 @@ namespace sly {
 
 namespace {
 
-constexpr uint32_t kElem_Pieces = 0x8CA8C745u;   // "Pieces"
-constexpr uint32_t kElem_Group = 0x040EFE5Fu;    // "Group"
-constexpr uint32_t kElem_Piece = 0x048992CEu;    // "Piece"
-constexpr uint32_t kElem_Entity = 0x7A30D7E3u;   // "Entity"
+constexpr uint32_t kElem_Pieces = ape::NameHash("Pieces");
+constexpr uint32_t kElem_Group = ape::NameHash("Group");
+constexpr uint32_t kElem_Piece = ape::NameHash("Piece");
+constexpr uint32_t kElem_Entity = ape::NameHash("Entity");
 
 // Group names by index (0x00AE9758).
-constexpr uint32_t kGroupNames[kPieceGroupCount] = {0xD5F39F15u, 0x7E9ACC12u, 0x73B1E245u /* "Attach" */,
-                                                    0xB314CC99u /* "Special" */};
+constexpr uint32_t kGroupNames[kPieceGroupCount] = {ape::NameHash("terrain"), ape::NameHash("Hazard"), ape::NameHash("Attach"),
+                                                    ape::NameHash("Special")};
 
 std::vector<LevelEditorPiece> g_pieces[kPieceGroupCount];   // 0x010BD588
 

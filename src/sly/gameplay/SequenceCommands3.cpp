@@ -298,9 +298,9 @@ SeqActorQteCommand::~SeqActorQteCommand() = default;
 namespace {
 
 // Screen styles selected by the "Type" attribute.
-constexpr uint32_t kHudTypeStyle20 = 0x3A2B1B5E;
-constexpr uint32_t kHudTypeStyle10 = 0x055F2BDD;
-constexpr uint32_t kHudTypeStyle0 = 0x80FE3297;
+constexpr uint32_t kHudTypeStyle20 = ape::NameHash("Tutorial");
+constexpr uint32_t kHudTypeStyle10 = ape::NameHash("Cinematic");
+constexpr uint32_t kHudTypeStyle0 = ape::NameHash("InGame");
 
 } // namespace
 

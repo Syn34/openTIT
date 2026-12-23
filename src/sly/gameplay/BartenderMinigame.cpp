@@ -42,32 +42,32 @@ namespace {
 // Listener group of the bartender's throw clip events.
 constexpr uint32_t kListenGroup = 0x63352675u;
 // The throw clip's events: a beer appears in the hand / leaves it.
-constexpr uint32_t kEvent_PickUpBeer = 0xA7DC43F5u;
+constexpr uint32_t kEvent_PickUpBeer = ape::NameHash("AttachBeer");
 constexpr uint32_t kEvent_ReleaseBeer = 0xD4B61643u;
 
 // Body properties of a thrown beer: the slot it was thrown at, and whether
 // it counts as served (no miss when it is lost).
-constexpr uint32_t kProp_TargetSeat = 0x0026E1FEu;
+constexpr uint32_t kProp_TargetSeat = ape::NameHash("slot");
 constexpr uint32_t kProp_Served = 0x516CC502u;
 
 // Director script states. NOTE: names unknown.
 constexpr uint32_t kScript_Served = 0x25640E74u;
-constexpr uint32_t kScript_Won = 0x86DCD8CAu;
-constexpr uint32_t kScript_Harder = 0xDD410BC8u;
-constexpr uint32_t kScript_Missed = 0x1401FE2Du;
+constexpr uint32_t kScript_Won = ape::NameHash("onGameEnd");
+constexpr uint32_t kScript_Harder = ape::NameHash("onThresholdChanged");
+constexpr uint32_t kScript_Missed = ape::NameHash("onBeerFail");
 constexpr uint32_t kScript_Over = 0xC6A7094Eu;
-constexpr uint32_t kScript_SlideStart = 0x59A3F9FEu;
-constexpr uint32_t kScript_ThirstyCustomer = 0xF3095713u;   // a customer wanting more than one beer
+constexpr uint32_t kScript_SlideStart = ape::NameHash("onNewLaneMove");
+constexpr uint32_t kScript_ThirstyCustomer = ape::NameHash("onTellMutlipleBeers");  // a customer wanting more than one beer
 // Beer entity script states.
 constexpr uint32_t kBeer_Thrown = 0xC01710E7u;
 constexpr uint32_t kBeer_Caught = 0xA2B3471Bu;
-constexpr uint32_t kBeer_Broken = 0x879F2BDAu;
+constexpr uint32_t kBeer_Broken = ape::NameHash("Destroy");
 // Director script variable holding the misses at the end.
-constexpr uint32_t kVar_Misses = 0x6CA5F0FAu;
+constexpr uint32_t kVar_Misses = ape::NameHash("numBeersFailed");
 // The scripts' own object variable ("this").
 constexpr uint32_t kVar_This = 0x0027469Eu;
 // Text child of the impatience GUI object.
-constexpr uint32_t kGui_ImpatienceText = 0x00273D2Du;
+constexpr uint32_t kGui_ImpatienceText = ape::NameHash("Text");
 constexpr const char* kGui_Impatience = "InGame.BartenderMinigame";
 
 constexpr float kDefaultBlend = 0.25f;

@@ -70,15 +70,15 @@ using DefFactory = EntityDef* (*)(ape::xml::XmlElement* root, ape::xml::XmlEleme
                                   const EntityDef* parent);
 
 // Child elements of a definition element.
-constexpr uint32_t kElem_Components  = 0x023E6F16u;   // component template list
-constexpr uint32_t kElem_Component   = 0x52A72CDDu;   // one template (attribute kAttr_Template)
-constexpr uint32_t kAttr_Template    = 0x0024728Bu;
+constexpr uint32_t kElem_Components  = ape::NameHash("Components");  // component template list
+constexpr uint32_t kElem_Component   = ape::NameHash("Component");  // one template (attribute kAttr_Template)
+constexpr uint32_t kAttr_Template    = ape::NameHash("Name");
 constexpr uint32_t kElem_Attachments = 0xCDA892E2u;
 
 // Shared attributes.
-constexpr uint32_t kAttr_Flags[8] = {0xCA8DBA6Bu, 0xA8C8CC1Cu, 0x71362F02u, 0x6611E802u,
+constexpr uint32_t kAttr_Flags[8] = {0xCA8DBA6Bu, ape::NameHash("NoClone"), 0x71362F02u, 0x6611E802u,
                                      0x3395D35Bu, 0x1E0C8C0Cu, 0xE90F4FE5u, 0xC8CB4F86u};
-constexpr uint32_t kAttr_Field24        = 0x465FBA18u;
+constexpr uint32_t kAttr_Field24        = ape::NameHash("CullDist");
 constexpr uint32_t kAttr_Field28        = 0x01B6B516u;
 constexpr uint32_t kAttr_PropertyType   = 0x161EABC1u;
 constexpr uint32_t kAttr_Field34        = 0xFB89446Eu;
@@ -88,8 +88,8 @@ constexpr uint32_t kAttr_BoundingRadius = 0xE2EA9FD0u;
 
 // Classes built by the loader itself.
 constexpr uint32_t kClass_Actor      = 0x93DEF0C4u;   // ActorDef
-constexpr uint32_t kClass_Projectile = 0xA77EB5E9u;   // "projectile": PhysicalEntityDef
-constexpr uint32_t kClass_Clone      = 0x03D3E53Du;   // "clone": nothing to build, no warning
+constexpr uint32_t kClass_Projectile = ape::NameHash("projectile");  // "projectile": PhysicalEntityDef
+constexpr uint32_t kClass_Clone      = ape::NameHash("clone");  // "clone": nothing to build, no warning
 
 EntityDef* CreateActorDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                           const EntityDef* parent)
@@ -121,43 +121,43 @@ const DefClass kDefClasses[] = {
     {kClass_Projectile, CreatePhysicalEntityDef},
     {0x906A55EAu, CreateSignalActorDef},
     {0x8CD0E8E8u, CreateActorB15E60Def},
-    {0x871F883Au, CreateEntityDefB19378},                // the radar path guide
+    {ape::NameHash("Marker"), CreateEntityDefB19378},  // the radar path guide
     {0xA0BCC96Fu, objects::CreateCrawlTriggerDef},
-    {0xA09DEEA4u, objects::CreateAlertTriggerDef},
-    {0x9F7993AFu, objects::CreateFilteredTriggerDef},
-    {0x942B64F0u, CreateSoundActorB17270Def},
-    {0xA5900924u, objects::CreateUpdateEnableTriggerDef},
-    {0xA273E6E4u, objects::CreateSimpleWheeledVehicleDef},   // "SimpleWheeledVehicle"
-    {0xA0C4F7BCu, objects::CreateDeathTriggerDef},
+    {ape::NameHash("TriggerAlert"), objects::CreateAlertTriggerDef},
+    {ape::NameHash("TriggerFiltered"), objects::CreateFilteredTriggerDef},
+    {ape::NameHash("Turret"), CreateSoundActorB17270Def},
+    {ape::NameHash("TriggerUpdateEnable"), objects::CreateUpdateEnableTriggerDef},
+    {ape::NameHash("SimpleWheeledVehicle"), objects::CreateSimpleWheeledVehicleDef},
+    {ape::NameHash("TriggerDeath"), objects::CreateDeathTriggerDef},
     {0xB266AD6Cu, gameplay::CreateMegaKnightDef},
     {0xB2221492u, CreateHitCounterActorDef},
-    {0xAEF4C388u, CreateBreakableChainDef},             // "BreakableChain"
-    {0xA8F71270u, objects::CreateHoverVehicleDef},       // "HoverVehicle"
-    {0xA7CFB837u, CreateAlterEgoBentleyDef},
-    {0xBC13B5BCu, CreateProjectileMineDef},
+    {ape::NameHash("BreakableChain"), CreateBreakableChainDef},
+    {ape::NameHash("HoverVehicle"), objects::CreateHoverVehicleDef},
+    {ape::NameHash("AlterEgo"), CreateAlterEgoBentleyDef},
+    {ape::NameHash("ProjectileMine"), CreateProjectileMineDef},
     {0xB9F78EFDu, CreateProjectileDef},
     {0xB47D3A95u, CreateWatchActorDef},
-    {0xB3748711u, CreateInteractivePropADef},            // the player turret prop
-    {0xDCC028E7u, objects::CreateJumpDirTriggerDef},
-    {0xCCFB1F40u, CreateTargetableDefB},
-    {0xC475D118u, CreateObjectActorDef},                 // "Teleporter"
+    {ape::NameHash("PlayerTurret"), CreateInteractivePropADef},  // the player turret prop
+    {ape::NameHash("TriggerJumpDir"), objects::CreateJumpDirTriggerDef},
+    {ape::NameHash("SystemCrackerDrone"), CreateTargetableDefB},
+    {ape::NameHash("Teleporter"), CreateObjectActorDef},
     {0xBC6FA23Bu, CreateSoundActorB16DB0Def},
-    {0xEE9D8477u, CreateSoundActorB174C0Def},            // "SentryLight"
+    {ape::NameHash("SentryLight"), CreateSoundActorB174C0Def},
     {0xEBE54755u, CreatePropObjectDef},
-    {0xEB9EE198u, objects::CreateTriggerDef},            // "Trigger"
+    {ape::NameHash("Trigger"), objects::CreateTriggerDef},
     {0xE65DDB0Fu, objects::CreateAmbientSoundTriggerDef},
     {0xDF511592u, CreateSoundActorB16678Def},
-    {0x00227313u, CreateTargetableDefC},                 // "Item"
-    {0xFDC69C0Fu, objects::CreateCameraBehaviorTriggerDef},
-    {0xF8ADA400u, gameplay::CreateDragonBossDef},
+    {ape::NameHash("Item"), CreateTargetableDefC},
+    {ape::NameHash("TriggerCameraBehavior"), objects::CreateCameraBehaviorTriggerDef},
+    {ape::NameHash("DragonBoss"), gameplay::CreateDragonBossDef},
     {0xF004220Bu, levels::ai::CreateAICharacterDef},     // the AI character
-    {0x03D1DEA1u, CreateChainDef},                       // "Chain"
-    {0x0353CB09u, CreateCharacterDef},                   // "Character"
+    {ape::NameHash("Chain"), CreateChainDef},
+    {ape::NameHash("Character"), CreateCharacterDef},
     {0x0026B78Du, CreateSafeDef},
-    {0x002678F2u, CreateRopeDef},                        // "Rope"
+    {ape::NameHash("Rope"), CreateRopeDef},
     {0x109C1EFAu, CreateProjectileBDef},
-    {0x0E5B671Du, CreateBentleyRemoteDef},               // "BentleyRemote"
-    {0x04B6FABDu, CreateRigidPropDef},
+    {ape::NameHash("BentleyRemote"), CreateBentleyRemoteDef},
+    {ape::NameHash("Spark"), CreateRigidPropDef},
     {0x044344C9u, CreateInteractivePropAUseDef},
     {0x2190D8D7u, CreateSoundActorB16B48Def},
     {0x201FA54Fu, CreateActorGroupDef},
@@ -165,25 +165,25 @@ const DefClass kDefClasses[] = {
     {0x184A4683u, objects::CreateSoundZoneTriggerDef},
     {0x4F590DD4u, CreateSoundActorB17008Def},
     {0x3F0EA991u, CreateAlterEgoDef},
-    {0x35DF6E97u, CreateTargetableCLinkedDef},
+    {ape::NameHash("ItemCollect"), CreateTargetableCLinkedDef},
     {0x24A57117u, CreateSoundActorB168E0Def},
-    {0x21F55D9Cu, CreateWestBossDef},                    // "WestBoss"
-    {0x57CCFDA0u, objects::CreateWindTriggerDef},
+    {ape::NameHash("WestBoss"), CreateWestBossDef},
+    {ape::NameHash("TriggerWind"), objects::CreateWindTriggerDef},
     {0x5697EEFBu, objects::CreatePushBlockTriggerDef},
-    {0x55B67D7Cu, CreateTweenActorDef},
-    {0x554FC0D9u, CreateScriptObjectActorDef},
-    {0x6E2FB705u, objects::CreateJobTriggerDef},
-    {0x6927A078u, CreateInteractivePropBDef},
+    {ape::NameHash("TgtRange"), CreateTweenActorDef},
+    {ape::NameHash("Springboard"), CreateScriptObjectActorDef},
+    {ape::NameHash("TriggerJob"), objects::CreateJobTriggerDef},
+    {ape::NameHash("TimedSteal"), CreateInteractivePropBDef},
     {0x633A7385u, CreateSoundActorB17728Def},
-    {0x5EFDA0B2u, objects::CreateWheeledVehicleDef},     // "WheeledVehicle"
-    {0x75F206BDu, objects::CreateCameraTriggerDef},
+    {ape::NameHash("WheeledVehicle"), objects::CreateWheeledVehicleDef},
+    {ape::NameHash("TriggerCamera"), objects::CreateCameraTriggerDef},
     {0x71FE40F4u, CreateTargetableDefA},
-    {0x707C673Cu, objects::CreateWeatherTriggerDef},
-    {0x70542137u, CreateActorB17990Def},                 // the input mover
-    {0x6F429D34u, CreateSearchlightDef},
-    {0x7F6CE46Au, objects::CreateFxTriggerDef},
-    {0x7CDC084Cu, CreateSoundActorDef},
-    {0x786E8593u, CreatePushBlockDef},                   // "PushBlock"
+    {ape::NameHash("TriggerWeather"), objects::CreateWeatherTriggerDef},
+    {ape::NameHash("InputMover"), CreateActorB17990Def},  // the input mover
+    {ape::NameHash("Spotlight"), CreateSearchlightDef},
+    {ape::NameHash("TriggerFx"), objects::CreateFxTriggerDef},
+    {ape::NameHash("Gadget"), CreateSoundActorDef},
+    {ape::NameHash("PushBlock"), CreatePushBlockDef},
     {0x77A6CF07u, objects::CreateDamageTriggerDef},
 };
 
@@ -313,7 +313,7 @@ ActorDefDesc::ActorDefDesc(const EntityDefDesc& loader)
     for (int i = 0; i < 5; ++i)
         stageHealth[i] = float(((damageFlags >> 4) & 0xF) - i);
     field_88 = -1.0f;
-    navMode = 0x9260C26Eu;   // "Static"
+    navMode = ape::NameHash("Static");
     navObstacleSize = {};
     // Impact .. projectile scales, the four attacker scales and the
     // interaction priority (ActorDef::impactScale onwards).
@@ -329,9 +329,9 @@ ActorDefDesc::ActorDefDesc(const EntityDefDesc& loader)
 namespace {
 
 // Actor attributes.
-constexpr uint32_t kAttr_ActorField88       = 0x43B894DBu;
+constexpr uint32_t kAttr_ActorField88       = ape::NameHash("LifetimeMax");
 constexpr uint32_t kAttr_NavMode            = 0x5B1E4A49u;   // also per part
-constexpr uint32_t kAttr_NavObstacleSize    = 0x354C5B93u;
+constexpr uint32_t kAttr_NavObstacleSize    = ape::NameHash("NavObstacleSize");
 constexpr uint32_t kAttr_InheritParts       = 0xFE139BBCu;
 constexpr uint32_t kElem_Part               = 0x6364B153u;
 // Damage scales in ActorDefDesc::damage order (impact .. interaction
@@ -341,19 +341,19 @@ constexpr uint32_t kAttr_Damage[15] = {0x824F3B6Fu, 0x6B5A442Du, 0xAD6099F3u, 0x
                                        0x30003446u, 0x3E44F9F5u, 0xFDA86B42u, 0x0D5F7C08u, 0x55B0EB25u};
 // Definition flags 31 down to 22.
 constexpr uint32_t kAttr_DefFlags[10] = {0xBA6158CDu, 0xA499B8DAu, 0xB0D191A7u, 0xF03E41A4u, 0xBD23F15Du,
-                                         0x8CB95A92u, 0xA78B0427u, 0x0883B9B7u, 0x1667C898u, 0xB2B78B0Fu};
+                                         ape::NameHash("NoTarget"), ape::NameHash("NoRespawn"), 0x0883B9B7u, ape::NameHash("NoThrowAt"), 0xB2B78B0Fu};
 // Part attributes.
-constexpr uint32_t kAttr_PartOffset         = 0x63662D61u;
-constexpr uint32_t kAttr_PartField10        = 0x1B89D5F3u;
-constexpr uint32_t kAttr_PartField24        = 0x75849CFEu;
+constexpr uint32_t kAttr_PartOffset         = ape::NameHash("ColSize");
+constexpr uint32_t kAttr_PartField10        = ape::NameHash("ColOffset");
+constexpr uint32_t kAttr_PartField24        = ape::NameHash("PartName");
 constexpr uint32_t kAttr_PartField30        = 0x07A80994u;
-constexpr uint32_t kAttr_PartField40[7] = {0x46206B53u, 0xE3E14C49u, 0x471281EFu, 0x9538DE99u,
+constexpr uint32_t kAttr_PartField40[7] = {0x46206B53u, ape::NameHash("dampingRatio"), ape::NameHash("maxAngle"), 0x9538DE99u,
                                            0x9533AB5Au, 0x040C1D75u, 0x69FE7274u};
-constexpr uint32_t kAttr_PartField60[6] = {0x29F45D46u, 0xA1FDE21Du, 0xE2154ADBu, 0x8933D0E0u,
-                                           0x0023FEF4u, 0xB89310FDu};
+constexpr uint32_t kAttr_PartField60[6] = {ape::NameHash("maxLinearVelocity"), ape::NameHash("linearDamping"), ape::NameHash("maxAngularVelocity"), ape::NameHash("angularDamping"),
+                                           ape::NameHash("Mass"), ape::NameHash("gravityFactor")};
 constexpr uint32_t kAttr_PartField78        = 0x725B9AF2u;
-constexpr uint32_t kAttr_PartFlags[4] = {0xF8E455ACu, 0xBC07DCA3u, 0x47C04D53u, 0x306B6E24u};   // bits 31..28
-constexpr uint32_t kAttr_PartAimOffset      = 0xCC0D6864u;
+constexpr uint32_t kAttr_PartFlags[4] = {ape::NameHash("IsKeyframed"), 0xBC07DCA3u, 0x47C04D53u, 0x306B6E24u};  // bits 31..28
+constexpr uint32_t kAttr_PartAimOffset      = ape::NameHash("TargetingOffset");
 // A definition keeps at most this many parts.
 constexpr uint16_t kMaxActorParts = 0x20;
 

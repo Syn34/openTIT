@@ -1,5 +1,6 @@
 // openTIT - The level's active game-mode object (see Minigame.h).
 #include "sly/gameplay/Minigame.h"
+#include "ape/core/ApeString.h"
 
 #include "sly/gameplay/GameplayWorld.h"
 #include "sly/gameplay/MinigameClasses.h"
@@ -13,7 +14,7 @@ namespace gameplay {
 
 namespace {
 
-constexpr uint32_t kScriptState_End = 0x00010CBBu;   // "End"
+constexpr uint32_t kScriptState_End = ape::NameHash("End");
 constexpr float kScriptFirstStep = 0.0167f;
 
 // Lets the running director script finish its "End" state and leave.

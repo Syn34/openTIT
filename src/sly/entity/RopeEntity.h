@@ -7,6 +7,7 @@
 // 0x001BBC40) is a mass-spring chain: one node per segment end.
 #pragma once
 
+#include "ape/core/ApeString.h"
 #include "sly/entity/Entity.h"
 
 namespace ape::world { class ApeSplineDef; }
@@ -42,7 +43,7 @@ public:
         kRope_8000 = kRope_StartPinned,
     };
     // User tag the rope puts on its render object (data: the rope).
-    static constexpr uint32_t kObjectTag = 0x02235C33u;
+    static constexpr uint32_t kObjectTag = ape::NameHash("pEntity");
 
     RopeEntity() = default;
     // The rope's own object, or with `endObject` the object at its free end.

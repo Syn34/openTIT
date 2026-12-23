@@ -198,9 +198,9 @@ namespace sly {
 void SlyGame::OnControlsPageAccept(const ape::GuiEvent& event)
 {
     // Option objects of the controls page. NOTE: their names are unknown.
-    constexpr uint32_t kObj_Vibration = 0xA1370272u;
-    constexpr uint32_t kObj_CameraX = 0x4B8A2DD3u;
-    constexpr uint32_t kObj_CameraY = 0x4B8A2DD4u;
+    constexpr uint32_t kObj_Vibration = ape::NameHash("Vibration");
+    constexpr uint32_t kObj_CameraX = ape::NameHash("CameraX");
+    constexpr uint32_t kObj_CameraY = ape::NameHash("CameraY");
     constexpr uint32_t kGuiEvent_Refresh = 0x10;
     if (!event.object)
         return;
@@ -277,13 +277,13 @@ namespace sly {
 void SlyGame::OnAudioPageEvent(const ape::GuiEvent& event)
 {
     // Option objects of the audio page. NOTE: their names are unknown.
-    constexpr uint32_t kObj_Format = 0x7BF2EBF7u;
-    constexpr uint32_t kObj_Volume1 = 0x4CF5FB2Bu;
-    constexpr uint32_t kObj_Volume3 = 0x4CF34C36u;
-    constexpr uint32_t kObj_Volume0 = 0x273D570Bu;
-    constexpr uint32_t kObj_CenterSpeaker = 0x1431E4EBu;
-    constexpr uint32_t kObj_Volume2 = 0xBF338753u;
-    constexpr uint32_t kObj_DynamicRange = 0xADCB105Eu;
+    constexpr uint32_t kObj_Format = ape::NameHash("Format");
+    constexpr uint32_t kObj_Volume1 = ape::NameHash("VolumeMusic");
+    constexpr uint32_t kObj_Volume3 = ape::NameHash("VolumeMovie");
+    constexpr uint32_t kObj_Volume0 = ape::NameHash("VolumeSFX");
+    constexpr uint32_t kObj_CenterSpeaker = ape::NameHash("CenterSpeakerSize");
+    constexpr uint32_t kObj_Volume2 = ape::NameHash("VolumeVO");
+    constexpr uint32_t kObj_DynamicRange = ape::NameHash("DynamicRange");
     constexpr uint32_t kGuiEvent_Right = 10;
     constexpr uint32_t kGuiEvent_Refresh = 0x10;
     if (!event.object)
@@ -391,13 +391,13 @@ void SlyGame::OnDisplayPageEvent(const ape::GuiEvent& event)
     constexpr uint32_t kGuiEvent_Right = 10;
     constexpr uint32_t kGuiEvent_Left = 11;
     constexpr uint32_t kGuiEvent_Refresh = 0x10;
-    constexpr uint32_t kObj_Brightness = 0x438C1851u;   // "Brightness"
-    constexpr uint32_t kObj_State = 0x04B8CC71u;        // "State" (3D on/off)
-    constexpr uint32_t kObj_Radar = 0x04A21AE6u;        // "Radar"
-    constexpr uint32_t kObj_ArServer = 0xE38082B4u;     // "ARServer"
-    constexpr uint32_t kObj_Language = 0xCE788358u;     // "Language"
-    constexpr uint32_t kObj_Subtitles = 0xC6D2473Bu;    // "Subtitles"
-    constexpr uint32_t kObj_Strength = 0x996B4041u;     // "Strength" (3D)
+    constexpr uint32_t kObj_Brightness = ape::NameHash("Brightness");
+    constexpr uint32_t kObj_State = ape::NameHash("State");  // "State" (3D on/off)
+    constexpr uint32_t kObj_Radar = ape::NameHash("Radar");
+    constexpr uint32_t kObj_ArServer = ape::NameHash("ARServer");
+    constexpr uint32_t kObj_Language = ape::NameHash("Language");
+    constexpr uint32_t kObj_Subtitles = ape::NameHash("Subtitles");
+    constexpr uint32_t kObj_Strength = ape::NameHash("Strength");  // "Strength" (3D)
     constexpr uint32_t kFlag_Subtitles = 1u << 27;
     constexpr uint32_t kFlag_Stereo = 1u << 26;
     constexpr uint32_t kFlag_Radar = 1u << 25;
@@ -518,8 +518,8 @@ void SlyGame::OnExtrasPageAccept(const ape::GuiEvent& event)
     constexpr uint32_t kGuiEvent_Refresh = 0x10;
     constexpr uint8_t kExtraOn = 0x02;
     // The extras that replace the cane, by the damage type they give it.
-    constexpr uint32_t kDamage_Wrench = 0xCBEBC6C2u;   // extra 7
-    constexpr uint32_t kDamage_Amp = 0x635FB09Fu;      // extra 8
+    constexpr uint32_t kDamage_Wrench = ape::NameHash("RatchetWrench");  // extra 7
+    constexpr uint32_t kDamage_Amp = ape::NameHash("ColeAmp");  // extra 8
     if (!event.object)
         return;
     int number = 0;
@@ -641,19 +641,19 @@ const MoveText kCostumeMoves[] = {
 // The job each ancestor move comes with (table 0x00AE7D5C). NOTE: the job
 // names are unknown.
 constexpr uint32_t kAncestorJobs[] = {
-    0x1E4E5AE4u, 0x1E4E5AE4u, 0x1E4E5AE4u, 0x1E4E5AE4u, 0x1E4E5AE4u,
-    0x1FE86318u, 0x1FE86318u, 0x1FE86318u, 0x1FE86318u,
-    0x78E08CFDu, 0x78E08CFDu, 0x78E08CFDu, 0x78E08CFDu, 0x78E08CFDu,
-    0x54066C8Fu, 0x54066C8Fu, 0x54066C8Fu, 0x54066C8Fu, 0x54066C8Fu,
-    0x28FE05F8u, 0x28FE05F8u, 0x28FE05F8u, 0x28FE05F8u, 0x28FE05F8u,
+    ape::NameHash("Japan_SushiStartup"), ape::NameHash("Japan_SushiStartup"), ape::NameHash("Japan_SushiStartup"), ape::NameHash("Japan_SushiStartup"), ape::NameHash("Japan_SushiStartup"),
+    ape::NameHash("West_ToothpicksVault"), ape::NameHash("West_ToothpicksVault"), ape::NameHash("West_ToothpicksVault"), ape::NameHash("West_ToothpicksVault"),
+    ape::NameHash("IceAge_GettingStronger"), ape::NameHash("IceAge_GettingStronger"), ape::NameHash("IceAge_GettingStronger"), ape::NameHash("IceAge_GettingStronger"), ape::NameHash("IceAge_GettingStronger"),
+    ape::NameHash("England_CaneSwipe"), ape::NameHash("England_CaneSwipe"), ape::NameHash("England_CaneSwipe"), ape::NameHash("England_CaneSwipe"), ape::NameHash("England_CaneSwipe"),
+    ape::NameHash("Arabia_SpecialDelivery"), ape::NameHash("Arabia_SpecialDelivery"), ape::NameHash("Arabia_SpecialDelivery"), ape::NameHash("Arabia_SpecialDelivery"), ape::NameHash("Arabia_SpecialDelivery"),
 };
 // The costume each costume move comes with (table 0x00AE80A0).
 constexpr uint32_t kCostumeKeys[] = {
-    0x0E84789Au, 0x0E84789Au,   // "Sly_SamuraiArmor"
-    0xAD5E51BAu, 0xAD5E51BAu,   // "SlyJail"
-    0xD4B7F507u, 0xD4B7F507u,   // "SlySabertooth"
-    0xFEE2E46Au,                // "SlyRobin"
-    0xDEDF4D4Du, 0xDEDF4D4Du,   // "SlySinbad"
+    ape::NameHash("Sly_SamuraiArmor"), ape::NameHash("Sly_SamuraiArmor"),
+    ape::NameHash("SlyJail"), ape::NameHash("SlyJail"),
+    ape::NameHash("SlySabertooth"), ape::NameHash("SlySabertooth"),
+    ape::NameHash("SlyRobin"),
+    ape::NameHash("SlySinbad"), ape::NameHash("SlySinbad"),
 };
 
 // Category names (table 0x00F65DD4).
@@ -730,27 +730,27 @@ struct OptionDesc {
     const char* desc;
 };
 const OptionDesc kDisplayOptionDescs[] = {
-    {0x438C1851u, "$STR_BRIGHTNESS_DESC"},   // "Brightness"
-    {0x04B8CC71u, "$STR_3DMODE_DESC"},       // "State"
-    {0x04A21AE6u, "$STR_RADAR_DESC"},        // "Radar"
-    {0xE38082B4u, "$STR_ARSERVER_DESC"},     // "ARServer"
-    {0xCE788358u, "$STR_LANGUAGE_DESC"},
-    {0xC6D2473Bu, "$STR_SUBTITLES_DESC"},    // "Subtitles"
-    {0x996B4041u, "$STR_3DSTRENGTH_DESC"},   // "Strength"
+    {ape::NameHash("Brightness"), "$STR_BRIGHTNESS_DESC"},
+    {ape::NameHash("State"), "$STR_3DMODE_DESC"},
+    {ape::NameHash("Radar"), "$STR_RADAR_DESC"},
+    {ape::NameHash("ARServer"), "$STR_ARSERVER_DESC"},
+    {ape::NameHash("Language"), "$STR_LANGUAGE_DESC"},
+    {ape::NameHash("Subtitles"), "$STR_SUBTITLES_DESC"},
+    {ape::NameHash("Strength"), "$STR_3DSTRENGTH_DESC"},
 };
 const OptionDesc kControlOptionDescs[] = {
-    {0xA1370272u, "$STR_VIBRATION_DESC"},
-    {0x4B8A2DD3u, "$STR_LOOK_LEFT_RIGHT_DESC"},
-    {0x4B8A2DD4u, "$STR_LOOK_UP_DOWN_DESC"},
+    {ape::NameHash("Vibration"), "$STR_VIBRATION_DESC"},
+    {ape::NameHash("CameraX"), "$STR_LOOK_LEFT_RIGHT_DESC"},
+    {ape::NameHash("CameraY"), "$STR_LOOK_UP_DOWN_DESC"},
 };
 const OptionDesc kAudioOptionDescs[] = {
-    {0x7BF2EBF7u, "$STR_AUDIO_FORMAT_DESC"},
-    {0x4CF5FB2Bu, "$STR_MUSIC_VOLUME_DESC"},
-    {0x4CF34C36u, "$STR_MOVIE_VOLUME_DESC"},
-    {0x273D570Bu, "$STR_SOUND_EFFECT_VOLUME_DESC"},
-    {0x1431E4EBu, "$STR_AUDIO_CSS_DESC"},
-    {0xBF338753u, "$STR_SPEECH_VOLUME_DESC"},
-    {0xADCB105Eu, "$STR_AUDIO_DR_DESC"},
+    {ape::NameHash("Format"), "$STR_AUDIO_FORMAT_DESC"},
+    {ape::NameHash("VolumeMusic"), "$STR_MUSIC_VOLUME_DESC"},
+    {ape::NameHash("VolumeMovie"), "$STR_MOVIE_VOLUME_DESC"},
+    {ape::NameHash("VolumeSFX"), "$STR_SOUND_EFFECT_VOLUME_DESC"},
+    {ape::NameHash("CenterSpeakerSize"), "$STR_AUDIO_CSS_DESC"},
+    {ape::NameHash("VolumeVO"), "$STR_SPEECH_VOLUME_DESC"},
+    {ape::NameHash("DynamicRange"), "$STR_AUDIO_DR_DESC"},
 };
 
 template <size_t N>
@@ -954,7 +954,7 @@ bool SlyGame::OnGuiEvent(const ape::GuiEvent& event)
     }
 
     case kGuiEvent_Accept:
-        if (object && object->nameHash == 0x760D227Au)   // the prompt's yes button
+        if (object && object->nameHash == ape::NameHash("Cancel"))  // the prompt's yes button
             return ape::SendGuiEvent(kGuiEvent_Answer, pad, object, 0);
         return true;
 
@@ -1184,33 +1184,33 @@ namespace {
 // Pause menu pages (ActiveHideoutMenuGui()->nameHash) and the buttons on
 // them. NOTE: names from the menu numbers they open and the handlers they
 // reach.
-constexpr uint32_t kPausePage_Online = 0x03D3E615u;       // upload / download (menu 0x12)
-constexpr uint32_t kPausePage_Main = 0x04862DD6u;         // menu 4
-constexpr uint32_t kPausePage_Options = 0xE052127Eu;      // menu 5
-constexpr uint32_t kPausePage_Display = 0x1687C913u;      // menu 6
-constexpr uint32_t kPausePage_Controls = 0xD4484357u;     // menu 7
-constexpr uint32_t kPausePage_Audio = 0xBA25C2B5u;        // menu 8
-constexpr uint32_t kPausePage_Moves = 0xEFE49890u;        // menu 9
-constexpr uint32_t kPausePage_0A = 0x16884C62u;           // menu 0x0A (back only)
-constexpr uint32_t kPausePage_Extras = 0x4D0DB575u;       // menu 0x0C
-constexpr uint32_t kPausePage_ExtrasList = 0x7ABDE263u;   // menu 0x0D
-constexpr uint32_t kPausePage_Cinematics = 0xA6865016u;   // menu 0x0E
-constexpr uint32_t kPausePage_ChalkTalks = 0x3BB7AF0Cu;   // menu 0x0F
+constexpr uint32_t kPausePage_Online = ape::NameHash("Cloud");  // upload / download (menu 0x12)
+constexpr uint32_t kPausePage_Main = ape::NameHash("Pause");  // menu 4
+constexpr uint32_t kPausePage_Options = ape::NameHash("Options");  // menu 5
+constexpr uint32_t kPausePage_Display = ape::NameHash("Options_Game");  // menu 6
+constexpr uint32_t kPausePage_Controls = ape::NameHash("Options_Controls");  // menu 7
+constexpr uint32_t kPausePage_Audio = ape::NameHash("Options_Audio");  // menu 8
+constexpr uint32_t kPausePage_Moves = ape::NameHash("Options_MoveList");  // menu 9
+constexpr uint32_t kPausePage_0A = ape::NameHash("Options_Help");  // menu 0x0A (back only)
+constexpr uint32_t kPausePage_Extras = ape::NameHash("Unlockables");  // menu 0x0C
+constexpr uint32_t kPausePage_ExtrasList = ape::NameHash("extras");  // menu 0x0D
+constexpr uint32_t kPausePage_Cinematics = ape::NameHash("Cinematics");  // menu 0x0E
+constexpr uint32_t kPausePage_ChalkTalks = ape::NameHash("ChalkTalks");  // menu 0x0F
 constexpr uint32_t kPausePage_Costume = 0x06269C23u;      // debug costume / camera page
 
-constexpr uint32_t kButton_Download = 0x83C0B888u;
-constexpr uint32_t kButton_Upload = 0x95970201u;
+constexpr uint32_t kButton_Download = ape::NameHash("Download");
+constexpr uint32_t kButton_Upload = ape::NameHash("Upload");
 constexpr uint32_t kButton_Quit = 0x00261A4Fu;
-constexpr uint32_t kButton_Save = 0xB324F6EFu;
-constexpr uint32_t kButton_Load = 0x9CB01DD8u;
-constexpr uint32_t kButton_SkipCinematic = 0x67100D3Eu;
-constexpr uint32_t kButton_Safehouse = 0x632AC793u;
-constexpr uint32_t kButton_Resume = 0x0CD71CA7u;
-constexpr uint32_t kButton_Restart = 0x04A4252Fu;
-constexpr uint32_t kButton_Reset = 0x924C6881u;           // "reset to defaults" of the option pages
-constexpr uint32_t kButton_Moves = 0x28778BEFu;
-constexpr uint32_t kButton_Controls = 0x0CDB36B6u;
-constexpr uint32_t kButton_Audio = 0x03BBA3B6u;
+constexpr uint32_t kButton_Save = ape::NameHash("SaveGame");
+constexpr uint32_t kButton_Load = ape::NameHash("LoadGame");
+constexpr uint32_t kButton_SkipCinematic = ape::NameHash("SkipCinematic");
+constexpr uint32_t kButton_Safehouse = ape::NameHash("SafeHouse");
+constexpr uint32_t kButton_Resume = ape::NameHash("Continue");
+constexpr uint32_t kButton_Restart = ape::NameHash("Reset");
+constexpr uint32_t kButton_Reset = ape::NameHash("ResetDefaults");  // "reset to defaults" of the option pages
+constexpr uint32_t kButton_Moves = ape::NameHash("MoveList");
+constexpr uint32_t kButton_Controls = ape::NameHash("Controls");
+constexpr uint32_t kButton_Audio = ape::NameHash("Audio");
 constexpr uint32_t kButton_Page0A = 0x0021C741u;
 constexpr uint32_t kButton_Display = 0x002143F2u;
 
@@ -1941,20 +1941,20 @@ enum FrontEndSubState : uint8_t {
 constexpr uint8_t kSubState_SystemMessage = 0x23;
 
 // Main menu buttons not shared with the pause menu.
-constexpr uint32_t kButton_NewGame = 0x98CFB172u;
-constexpr uint32_t kButton_DeleteSave = 0x77F979ABu;
+constexpr uint32_t kButton_NewGame = ape::NameHash("NewGame");
+constexpr uint32_t kButton_DeleteSave = ape::NameHash("Delete");
 constexpr uint32_t kButton_Continue = kButton_Resume;   // 0x0CD71CA7, also "go" on the level pages
 // Title page buttons.
-constexpr uint32_t kTitle_LevelSelect = 0x26E3B129u;
-constexpr uint32_t kTitle_Debug1D = 0x08579DD1u;
-constexpr uint32_t kTitle_Main = 0xDDF22615u;
+constexpr uint32_t kTitle_LevelSelect = ape::NameHash("SinglePlayer");
+constexpr uint32_t kTitle_Debug1D = ape::NameHash("LevelEditor");
+constexpr uint32_t kTitle_Main = ape::NameHash("ArtViewer");
 constexpr uint32_t kTitle_Servers = 0xA1D8753Au;
 // Server list buttons.
-constexpr uint32_t kServers_Join = 0x76F894FCu;
-constexpr uint32_t kServers_Refresh = 0x6B7E1EBBu;
+constexpr uint32_t kServers_Join = ape::NameHash("Create");
+constexpr uint32_t kServers_Refresh = ape::NameHash("Refresh");
 constexpr uint32_t kServers_Entry = 0x1CC74C33u;
 // Levels the two level pages start. NOTE: names unknown.
-constexpr uint32_t kLevel_SelectA = 0x550D2F0Bu;
+constexpr uint32_t kLevel_SelectA = ape::NameHash("Fight Room");
 constexpr uint32_t kLevel_SelectB = 0x27D2FA74u;
 
 constexpr uint32_t kGuiEvent_ShutdownScripts = 0x0E;
@@ -2596,8 +2596,8 @@ bool SlyGame::OnStatsPageEvent(const ape::GuiEvent& event)
     constexpr uint8_t kSubState_Stats = 9;
     constexpr uint32_t kGuiEvent_Accept = 5;
     constexpr uint32_t kGuiEvent_Show = 0x0C;   // NOTE: name guessed (the labels are filled)
-    constexpr uint32_t kButton_Exit = 0x0020B11E;      // "Exit"
-    constexpr uint32_t kButton_Restart = 0x6C3629EF;   // "Restart"
+    constexpr uint32_t kButton_Exit = ape::NameHash("Exit");
+    constexpr uint32_t kButton_Restart = ape::NameHash("Restart");
     if (GetState(1) != kSubState_Stats)
         return false;
 

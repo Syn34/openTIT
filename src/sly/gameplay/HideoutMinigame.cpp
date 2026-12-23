@@ -56,21 +56,21 @@ namespace gameplay {
 namespace {
 
 // Director script variables (NOTE: names unknown).
-constexpr uint32_t kVar_Camera = 0x760CB725u;          // object: the game camera
-constexpr uint32_t kVar_HiddenView = 0xBA2359E4u;      // object hidden when the hideout opens
-constexpr uint32_t kVar_CostumeView = 0x81BAD6B3u;     // object: the costume view target
+constexpr uint32_t kVar_Camera = ape::NameHash("Camera");  // object: the game camera
+constexpr uint32_t kVar_HiddenView = ape::NameHash("TreasureSelectIndicator");  // object hidden when the hideout opens
+constexpr uint32_t kVar_CostumeView = ape::NameHash("CostumeSelectIndicator");  // object: the costume view target
 constexpr uint32_t kVar_CharacterView = 0xBE907220u;   // object: the character view target
-constexpr uint32_t kVar_LevelView = 0xBEE2EF10u;       // object: the level select view target
+constexpr uint32_t kVar_LevelView = ape::NameHash("VanSelectIndicator");  // object: the level select view target
 constexpr uint32_t kVar_ArcadeView = 0xDB0CC563u;      // object: the arcade view target
-constexpr uint32_t kVar_TreasureA = 0x03E35A5Eu;       // object
+constexpr uint32_t kVar_TreasureA = ape::NameHash("DoorL");  // object
 constexpr uint32_t kVar_TreasureB = 0x03E35A64u;       // object
-constexpr uint32_t kVar_TreasuresReady = 0xE0A560C0u;  // int
-constexpr uint32_t kVar_Flag24 = 0x0E35717Fu;          // int: flags618 bit 24
-constexpr uint32_t kVar_NoOpenJob = 0x690AD399u;       // int: no job, or the job is complete
-constexpr uint32_t kVar_PendingLevel = 0xD3FE7B37u;    // hash: the level travelled to
-constexpr uint32_t kVar_BoardMissing = 0xFC244EE1u;    // int: the level board is not the 0x27EAE169 one
+constexpr uint32_t kVar_TreasuresReady = ape::NameHash("playDoorAnims");  // int
+constexpr uint32_t kVar_Flag24 = ape::NameHash("pingPongAvailable");  // int: flags618 bit 24
+constexpr uint32_t kVar_NoOpenJob = ape::NameHash("arcadeAvailable");  // int: no job, or the job is complete
+constexpr uint32_t kVar_PendingLevel = ape::NameHash("HideoutName");  // hash: the level travelled to
+constexpr uint32_t kVar_BoardMissing = ape::NameHash("CameraShake");  // int: the level board is not the 0x27EAE169 one
 
-constexpr uint32_t kVar_This = 0x0027469Eu;            // "this"
+constexpr uint32_t kVar_This = ape::NameHash("this");
 
 constexpr uint32_t kFlag24 = 1u << 24;
 constexpr uint32_t kFlag_OpenedInJob = 1u << 25;
@@ -142,8 +142,8 @@ void RunObjectScript(uint32_t script, ape::world::ApeObj* object)
 // Board camera point of a level select page (0 and 1; none for others).
 uint32_t LevelPagePoint(int page)
 {
-    constexpr uint32_t kPoint_LevelPage0 = 0x1D6616C5u;
-    constexpr uint32_t kPoint_LevelPage1 = 0x21804DF8u;
+    constexpr uint32_t kPoint_LevelPage0 = ape::NameHash("STATIC_IndicatorReplay");
+    constexpr uint32_t kPoint_LevelPage1 = ape::NameHash("STATIC_IndicatorTravel");
     return page == 0 ? kPoint_LevelPage0 : (page == 1 ? kPoint_LevelPage1 : 0u);
 }
 
@@ -252,11 +252,11 @@ void HideoutMinigame::UnbindScriptObjects()
 // @func 0x003B8F30 HideoutMinigame::SetUpArcade
 void HideoutMinigame::SetUpArcade(const decltype(Mechanic::station9AF3)& arcade)
 {
-    constexpr uint32_t kScript_Idle = 0x16298532u;
-    constexpr uint32_t kScript_NewJob = 0x8E23D919u;   // NOTE: name from use (a job waits)
+    constexpr uint32_t kScript_Idle = ape::NameHash("Arcade_Unlocked");
+    constexpr uint32_t kScript_NewJob = ape::NameHash("Arcade_Locked");  // NOTE: name from use (a job waits)
     constexpr uint32_t kSignA = 0x5F0F7647u;
-    constexpr uint32_t kSignB = 0xD2930C0Fu;
-    constexpr uint32_t kHud_HighScores = 0x06016398u;
+    constexpr uint32_t kSignB = ape::NameHash("INST_OutOfOrder1");
+    constexpr uint32_t kHud_HighScores = ape::NameHash("ScoreMenuHO");
     constexpr int kRanks = 5;
 
     ape::world::ApeObj* cabinet = ape::world::FindInstance(arcade.field_10, 0);
@@ -308,9 +308,9 @@ void HideoutMinigame::StartCostumeScripts(const decltype(Mechanic::costumeSelect
 // @func 0x003B94C8 HideoutMinigame::SpawnStations
 void HideoutMinigame::SpawnStations(const Mechanic& mechanic, uint32_t* selected)
 {
-    constexpr uint32_t kName_Bentley = 0x1D8C2817u;
-    constexpr uint32_t kName_Bentley2 = 0xEB11E650u;
-    constexpr uint32_t kName_Murray = 0x88397820u;
+    constexpr uint32_t kName_Bentley = ape::NameHash("Bentley");
+    constexpr uint32_t kName_Bentley2 = ape::NameHash("BentleyBartender");
+    constexpr uint32_t kName_Murray = ape::NameHash("Murray");
     constexpr uint32_t kName_Sly = 0x00014120u;
 
     game::JobManager* jobs = game::GetJobManager();
@@ -424,12 +424,12 @@ void HideoutMinigame::Reset()
     constexpr uint32_t kEntity634 = 0x155B95D2u;
     constexpr uint32_t kEntity64C = 0xDBC6BC18u;
     constexpr uint32_t kClip_BoardIdle = 0x7AF1EB6Cu;
-    constexpr uint32_t kGeom_UpgradeMarker = 0x98A083BFu;
-    constexpr uint32_t kPoint_UpgradeMarker = 0x7B7009C8u;
-    constexpr uint32_t kHud_ButtonLeft = 0xFC2DCDC9u;
-    constexpr uint32_t kHud_ButtonRight = 0x77C531F4u;
-    constexpr uint32_t kHud_TreasureStatus = 0x937B5F0Au;   // console global 0x00F64CCC
-    constexpr uint32_t kPoint_Arcade = 0x0114D3EEu;
+    constexpr uint32_t kGeom_UpgradeMarker = ape::NameHash("STATIC_ThiefNetHO");
+    constexpr uint32_t kPoint_UpgradeMarker = ape::NameHash("STATIC_ThiefNetNew");
+    constexpr uint32_t kHud_ButtonLeft = ape::NameHash("LeftButtonPrimary");
+    constexpr uint32_t kHud_ButtonRight = ape::NameHash("RightButtonPrimary");
+    constexpr uint32_t kHud_TreasureStatus = ape::NameHash("Ticker");  // console global 0x00F64CCC
+    constexpr uint32_t kPoint_Arcade = ape::NameHash("STATIC_IndicatorArcade");
     constexpr uint32_t kSound_Costume = 0x97DD65BBu;
     constexpr uint32_t kSound_Hub = 0x0DF282B2u;
     constexpr float kCostumeViewHeight = 2.75f;
@@ -608,7 +608,7 @@ void HideoutMinigame::Slot21()
 
     if (ape::ApeGuiObject* gui = ape::FindGuiObject("InGame.HUD.Hideout", nullptr))
         gui->SetVisible(false);
-    constexpr uint32_t kHud_TreasureStatus = 0x937B5F0Au;   // console global 0x00F64CCC
+    constexpr uint32_t kHud_TreasureStatus = ape::NameHash("Ticker");  // console global 0x00F64CCC
     if (hud::HudObject* status = hud::Find(kHud_TreasureStatus))
         hud::RefreshElement(status);
     if (shownTreasure) {
@@ -797,15 +797,15 @@ void HideoutMinigame::MarkStation(entity::Entity* character, uint32_t state)
 }
 
 namespace {
-constexpr uint32_t kState_Arcade = 0xBA291C90u;      // NOTE: station state names unknown
+constexpr uint32_t kState_Arcade = ape::NameHash("Hideout_Arcade_Idle");  // NOTE: station state names unknown
 constexpr uint32_t kState_Van = 0x32A3716Cu;
-constexpr uint32_t kState_VanBoard = 0xB6162705u;
-constexpr uint32_t kPart_SlyExtra = 0xFE11127Cu;     // NOTE: a part of Sly's character
+constexpr uint32_t kState_VanBoard = ape::NameHash("Hideout_TimeMachine_Open_NoVan");
+constexpr uint32_t kPart_SlyExtra = ape::NameHash("SlyCrook");  // NOTE: a part of Sly's character
 constexpr uint32_t kHud_Hint = 0x0001447Bu;
 
 void PlayIdleClip(entity::Entity* entity)
 {
-    constexpr uint32_t kClip_Idle = 0xACC3FD87u;
+    constexpr uint32_t kClip_Idle = ape::NameHash("Hideout_Idle");
     if (!entity)
         return;
     if (auto* anim = static_cast<components::AnimComponent*>(entity->GetCharacterComponent()))
@@ -896,7 +896,7 @@ void HideoutMinigame::LeaveCostumeView()
 void HideoutMinigame::ShowLevelSelect()
 {
     static const uint8_t kNoTint[4] = {0, 0, 0, 0};   // 0x01164CA4
-    constexpr uint32_t kHud_TreasureStatus = 0x937B5F0Au;   // console global 0x00F64CCC
+    constexpr uint32_t kHud_TreasureStatus = ape::NameHash("Ticker");  // console global 0x00F64CCC
     constexpr uint32_t kState_BoardStation = kState_Van;
     constexpr uint32_t kNotify_TimeTravelHint = 0x10u;      // NOTE: progress notification bit 4
     PlayLevelPageState(levelPage, levelPage);
@@ -922,8 +922,8 @@ void HideoutMinigame::ShowLevelSelect()
 void HideoutMinigame::ShowCostumeSelect()
 {
     static const uint8_t kNoTint[4] = {0, 0, 0, 0};   // 0x01164CA4
-    constexpr uint32_t kHud_TreasureStatus = 0x937B5F0Au;   // console global 0x00F64CCC
-    constexpr uint32_t kHud_CostumePanel = 0x9A5E9F1Fu;
+    constexpr uint32_t kHud_TreasureStatus = ape::NameHash("Ticker");  // console global 0x00F64CCC
+    constexpr uint32_t kHud_CostumePanel = ape::NameHash("CostumeMenu");
     RefreshStationStates();
     PlaceStations(view, nullptr);
     if (hud::HudObject* status = hud::Find(kHud_TreasureStatus)) {
@@ -992,7 +992,7 @@ void HideoutMinigame::PlayLevelPageState(int previousPage, int page)
 void HideoutMinigame::ShowArcadeStatus()
 {
     static const uint8_t kNoTint[4] = {0, 0, 0, 0};   // 0x01164CA4
-    constexpr uint32_t kHud_TreasureStatus = 0x937B5F0Au;   // console global 0x00F64CCC
+    constexpr uint32_t kHud_TreasureStatus = ape::NameHash("Ticker");  // console global 0x00F64CCC
     if (hud::HudObject* status = hud::Find(kHud_TreasureStatus)) {
         game::Job* job = game::GetJobManager()->currentJob;
         const bool noOpenJob = !job || job->IsCompleted();
@@ -1007,8 +1007,8 @@ void HideoutMinigame::ShowArcadeStatus()
 // @func 0x003C3784 HideoutMinigame::ShowHint8D2C
 void HideoutMinigame::ShowHint8D2C()
 {
-    constexpr uint32_t kHud_Hint = 0x8D2C4D64u;
-    constexpr uint32_t kState_Hint = 0x72BAA908u;
+    constexpr uint32_t kHud_Hint = ape::NameHash("Prompt");
+    constexpr uint32_t kState_Hint = ape::NameHash("accept");
     if (hud::HudObject* hint = hud::Find(kHud_Hint))
         hint->SetScriptState(kState_Hint);
     hud::ShowByName(kHud_Hint, false, true, false);
@@ -1020,21 +1020,21 @@ void HideoutMinigame::ShowHint8D2C()
 
 namespace {
 
-constexpr uint32_t kHud_Prompt = 0x8D2C4D64u;            // the prompt element (ShowHint8D2C)
-constexpr uint32_t kHud_ThiefNetTitle = 0xD8535CE6u;     // "$BUTTON_TRIANGLE $HIDEOUT_THIEFNET_TITLE"
-constexpr uint32_t kHud_E85E = 0xE85E3DE6u;              // NOTE: hidden with the ThiefNet title
-constexpr uint32_t kHud_ShopList = 0x063A2FE6u;          // HudType800: the ThiefNet shop
-constexpr uint32_t kHud_EpisodeSelect = 0x459A6379u;     // HudType1000
-constexpr uint32_t kHud_JobList = 0xD4A4FDC6u;           // HudType2000 (HudJobList)
-constexpr uint32_t kHud_Buttons[2] = {0xFC2DCDC9u, 0x77C531F4u};   // left / right switch hints
-constexpr uint32_t kHud_StatusElement = 0x937B5F0Au;     // console global 0x00F64CCC
+constexpr uint32_t kHud_Prompt = ape::NameHash("Prompt");  // the prompt element (ShowHint8D2C)
+constexpr uint32_t kHud_ThiefNetTitle = ape::NameHash("RightButtonSecondary");  // "$BUTTON_TRIANGLE $HIDEOUT_THIEFNET_TITLE"
+constexpr uint32_t kHud_E85E = ape::NameHash("ThiefnetNewHeader");  // NOTE: hidden with the ThiefNet title
+constexpr uint32_t kHud_ShopList = ape::NameHash("ThiefNetMenu");  // HudType800: the ThiefNet shop
+constexpr uint32_t kHud_EpisodeSelect = ape::NameHash("TravelMenu");  // HudType1000
+constexpr uint32_t kHud_JobList = ape::NameHash("ReplayMenu");  // HudType2000 (HudJobList)
+constexpr uint32_t kHud_Buttons[2] = {ape::NameHash("LeftButtonPrimary"), ape::NameHash("RightButtonPrimary")};  // left / right switch hints
+constexpr uint32_t kHud_StatusElement = ape::NameHash("Ticker");  // console global 0x00F64CCC
 const uint8_t kNoTintColor[4] = {0, 0, 0, 0};            // 0x01164CA4
 
-constexpr uint32_t kClip_Idle = 0xACC3FD87u;
-constexpr uint32_t kClip_Talk = 0x00251E4Au;             // entity 0xDBC6BC18 while dialogue plays
-constexpr uint32_t kClip_StopTalk = 0x03D3E5D8u;
-constexpr uint32_t kClip_LeaveCharacter = 0xC181C0F0u;   // the selected character, leaving view 0
-constexpr uint32_t kClip_BoardFlip = 0x83A640A1u;        // the camera's clip between the board's pages
+constexpr uint32_t kClip_Idle = ape::NameHash("Hideout_Idle");
+constexpr uint32_t kClip_Talk = ape::NameHash("OPEN");  // entity 0xDBC6BC18 while dialogue plays
+constexpr uint32_t kClip_StopTalk = ape::NameHash("CLOSE");
+constexpr uint32_t kClip_LeaveCharacter = ape::NameHash("Hideout_Deselect");  // the selected character, leaving view 0
+constexpr uint32_t kClip_BoardFlip = ape::NameHash("Camera_ReplayScreenToTimeScreen");  // the camera's clip between the board's pages
 
 // Level sub state of the travel dialog (SlyGame layer 1).
 constexpr uint8_t kSubState_TravelDialog = 7;
@@ -1737,12 +1737,12 @@ bool HideoutMinigame::UpdateJobList()
 // @func 0x003C3810 HideoutMinigame::UpdateCharacterView
 void HideoutMinigame::UpdateCharacterView(float dt)
 {
-    constexpr uint32_t kDef_Sly = 0xB69A798Cu;               // Sly's entity definition
+    constexpr uint32_t kDef_Sly = ape::NameHash("SlyHideout");  // Sly's entity definition
     constexpr uint32_t kCharacter_Sly = 0x00014120u;         // Sly's station name hash
-    constexpr uint32_t kLevel_StartAsSly = 0x46C660F7u;      // NOTE: the level the "start as Sly" prompt is for
+    constexpr uint32_t kLevel_StartAsSly = ape::NameHash("Paris Hideout");  // NOTE: the level the "start as Sly" prompt is for
     constexpr uint32_t kNotifyFlag_StartAsSly = 14;          // shown once (PlayerProgress::notifyBits)
-    constexpr uint32_t kState_PromptYes = 0x72BAA908u;       // prompt element states
-    constexpr uint32_t kState_PromptNo = 0x760D227Au;
+    constexpr uint32_t kState_PromptYes = ape::NameHash("accept");  // prompt element states
+    constexpr uint32_t kState_PromptNo = ape::NameHash("Cancel");
     constexpr float kMarkerHalfTime = 0.35f;
     constexpr float kMarkerDrop = 0.1f;
     game::JobManager* jobs = game::GetJobManager();
@@ -1997,10 +1997,10 @@ void HideoutMinigame::LeaveWithCharacter()
 // @func 0x003C25C8 HideoutMinigame::UpdateCostumeView
 bool HideoutMinigame::UpdateCostumeView(float dt)
 {
-    constexpr uint32_t kHud_CostumePanel = 0x9A5E9F1Fu;
-    constexpr uint32_t kScript_Focus = 0xFFD2BF8Au;      // the newly selected cabinet
-    constexpr uint32_t kScript_Examine = 0x24254C10u;    // the cabinet when examined
-    constexpr uint32_t kScript_Release = 0x60844DA3u;    // ... and when let go
+    constexpr uint32_t kHud_CostumePanel = ape::NameHash("CostumeMenu");
+    constexpr uint32_t kScript_Focus = ape::NameHash("Costume_Wiggle");  // the newly selected cabinet
+    constexpr uint32_t kScript_Examine = ape::NameHash("Costume_Transition_In");  // the cabinet when examined
+    constexpr uint32_t kScript_Release = ape::NameHash("Costume_Transition_Out");  // ... and when let go
     constexpr float kViewHeight = 2.75f;                 // the view object hovers over the cabinet
     constexpr float kPi = 3.14159265f;
     const auto& select = config->costumeSelect;
@@ -2185,11 +2185,11 @@ bool HideoutMinigame::UpdateCostumeView(float dt)
 // @func 0x003C1820 HideoutMinigame::UpdateLevelView
 bool HideoutMinigame::UpdateLevelView(float dt)
 {
-    constexpr uint32_t kHud_PageHintA = 0xBB0CE7D3u;   // pinned over instance 0x18B57004
-    constexpr uint32_t kHud_PageHintB = 0x037914C7u;   // pinned over instance 0x21E834F7
-    constexpr uint32_t kClip_BoardZoomIn = 0xACC6E3FDu, kClip_BoardZoomOut = 0xACC89967u;
-    constexpr uint32_t kClip_GangZoomIn = 0x32A657E2u, kClip_GangZoomOut = 0x32A80D4Cu;
-    constexpr uint32_t kState_PageTurn = 0x377366FDu;
+    constexpr uint32_t kHud_PageHintA = ape::NameHash("ReplayMenuHeader");  // pinned over instance 0x18B57004
+    constexpr uint32_t kHud_PageHintB = ape::NameHash("EpisodeMenuHeader");  // pinned over instance 0x21E834F7
+    constexpr uint32_t kClip_BoardZoomIn = ape::NameHash("Hideout_Open"), kClip_BoardZoomOut = 0xACC89967u;
+    constexpr uint32_t kClip_GangZoomIn = ape::NameHash("Hideout_TimeMachine_Open"), kClip_GangZoomOut = 0x32A80D4Cu;
+    constexpr uint32_t kState_PageTurn = ape::NameHash("SwitchVanSelection");
     if (!g_mechanicHideoutVanEnable)
         return true;
     const auto& select = config->levelSelect;
@@ -2295,8 +2295,8 @@ bool HideoutMinigame::UpdateLevelView(float dt)
         if (element && !(element->object && hud::ObjectVisible(element->object)))
             hud::ShowTextByName(0.0f, hint, nullptr, true, false, nullptr, kNoTintColor);
     }
-    PinHudToInstance(kHud_PageHintA, 0x18B57004u);
-    PinHudToInstance(kHud_PageHintB, 0x21E834F7u);
+    PinHudToInstance(kHud_PageHintA, ape::NameHash("STATIC_ReplayBanner"));
+    PinHudToInstance(kHud_PageHintB, ape::NameHash("STATIC_TravelBanner"));
     if (ape::world::ApeObj* object = BoundObject(script, kVar_LevelView))
         object->SetVisible(true, true);
     return false;
@@ -2304,11 +2304,11 @@ bool HideoutMinigame::UpdateLevelView(float dt)
 // @func 0x003C0CE8 HideoutMinigame::UpdateArcadeView
 void HideoutMinigame::UpdateArcadeView(float dt)
 {
-    constexpr uint32_t kPoint_ArcadeCabinet = 0x0114D3EEu;
-    constexpr uint32_t kPoint_PingPong = 0x44C18A56u;
-    constexpr uint32_t kScript_ArcadeSwitch = 0x998CDB0Bu;   // NOTE: plays when the choice changes
-    constexpr uint32_t kState_EnterArcade = 0x636160FFu;     // director script states
-    constexpr uint32_t kState_EnterPingPong = 0x99F6FC26u;
+    constexpr uint32_t kPoint_ArcadeCabinet = ape::NameHash("STATIC_IndicatorArcade");
+    constexpr uint32_t kPoint_PingPong = ape::NameHash("STATIC_IndicatorPong");
+    constexpr uint32_t kScript_ArcadeSwitch = ape::NameHash("Arcade_Select");  // NOTE: plays when the choice changes
+    constexpr uint32_t kState_EnterArcade = ape::NameHash("ArcadeASelectIntro");  // director script states
+    constexpr uint32_t kState_EnterPingPong = ape::NameHash("PingPongSelectIntro");
     if (!g_mechanicHideoutArcadeEnable)
         return;
     game::Job* job = game::GetJobManager()->currentJob;
@@ -2390,8 +2390,8 @@ void HideoutMinigame::UpdateArcadeView(float dt)
 }
 namespace {
 
-constexpr uint32_t kHud_TreasurePanel = 0x8308308Eu;   // the treasure's title / description
-constexpr uint32_t kObj_TreasureAnchor = 0x3A4506BEu;  // where the held copy goes (in the panel)
+constexpr uint32_t kHud_TreasurePanel = ape::NameHash("TreasureMenu");  // the treasure's title / description
+constexpr uint32_t kObj_TreasureAnchor = ape::NameHash("STATIC_TreasureMenuObject");  // where the held copy goes (in the panel)
 constexpr uint32_t kState_EndScript = 0x00010CBBu;
 
 // Title and description of a treasure (or safe) for the panel.
@@ -2524,13 +2524,13 @@ void HideoutMinigame::MoveTreasureCamera(const entity::Entity* treasure, float d
 // @func 0x003BEDA0 HideoutMinigame::UpdateTreasureView
 bool HideoutMinigame::UpdateTreasureView(float dt)
 {
-    constexpr uint32_t kScript_HeldIdle = 0x84AA4EEEu;
-    constexpr uint32_t kScript_FlyIn = 0x25F71EBFu;
-    constexpr uint32_t kScript_FlyBack = 0x98ECD0D4u;
-    constexpr uint32_t kScript_Selected = 0x2CA603BBu;   // on the newly selected treasure
+    constexpr uint32_t kScript_HeldIdle = ape::NameHash("Treasure_Transition_Idle");
+    constexpr uint32_t kScript_FlyIn = ape::NameHash("Treasure_Transition_In");
+    constexpr uint32_t kScript_FlyBack = ape::NameHash("Treasure_Transition_Out");
+    constexpr uint32_t kScript_Selected = ape::NameHash("Treasure_Wiggle");  // on the newly selected treasure
     constexpr uint32_t kScript_ZoomIn = 0xCA5F3A64u;
-    constexpr uint32_t kScript_ZoomOut = 0xF60311A7u;
-    constexpr uint32_t kClip_Selected = 0x9CD94DEFu;
+    constexpr uint32_t kScript_ZoomOut = ape::NameHash("Treasure_Camera_Pop");
+    constexpr uint32_t kClip_Selected = ape::NameHash("HIDEOUT_SELECT");
     constexpr uint32_t kHeldLightGroups = 0xD020u;
     constexpr float kPi = 3.14159265f;
     entity::GameCamera* camera = g_game->camera;
@@ -2843,8 +2843,8 @@ bool HideoutMinigame::UpdateTreasureView(float dt)
 // second pad) its two player job, and back closes the prompt.
 bool HideoutMinigame::UpdateState6(float dt)
 {
-    constexpr uint32_t kState_OpenPrompt = 0xACD351A6u;     // director script states
-    constexpr uint32_t kState_LeaveCabinet = 0x63B91C9Eu;
+    constexpr uint32_t kState_OpenPrompt = ape::NameHash("ArcadeASelectCloseupIntro");  // director script states
+    constexpr uint32_t kState_LeaveCabinet = ape::NameHash("ArcadeASelectOutro");
     constexpr float kDegToRad = 0.0174533f;
     SlyGame* owner = GetGame();
     entity::GameCamera* camera = owner->camera;
@@ -2996,7 +2996,7 @@ void StartArcadeJob(uint32_t episode)
 bool HideoutMinigame::UpdateArcadePrompt(SlyGame* owner)
 {
     constexpr uint32_t kState_ClosePrompt = 0xAD2B0D45u;
-    constexpr uint32_t kHud_ArcadePrompt = 0x06016398u;   // also the high score table
+    constexpr uint32_t kHud_ArcadePrompt = ape::NameHash("ScoreMenuHO");  // also the high score table
     const auto& arcade = config->station9AF3;
     const bool twoPads = owner->Player(1).Pad().IsPadConnected();
     hud::HudObject* prompt = hud::Find(kHud_ArcadePrompt);
@@ -3054,14 +3054,14 @@ bool HideoutMinigame::UpdateArcadePrompt(SlyGame* owner)
 // stations get their clips again and the camera returns to the view.
 bool HideoutMinigame::UpdateState7(float dt)
 {
-    constexpr uint32_t kState_ReturnToView = 0x9A4EB7C5u;   // director script states
-    constexpr uint32_t kState_StartPingPong = 0x27BFBB81u;
+    constexpr uint32_t kState_ReturnToView = ape::NameHash("PingPongSelectOutro");  // director script states
+    constexpr uint32_t kState_StartPingPong = ape::NameHash("PingPongInGame");
     constexpr uint32_t kState_EndPingPong = 0x1A48C476u;
-    constexpr uint32_t kPromptState_Hide = 0x72BAA908u;     // prompt element script states
-    constexpr uint32_t kPromptState_Back = 0x760D227Au;
-    constexpr uint32_t kStation_PingPongEnd = 0xBA291C90u;  // the stations' clip afterwards
+    constexpr uint32_t kPromptState_Hide = ape::NameHash("accept");  // prompt element script states
+    constexpr uint32_t kPromptState_Back = ape::NameHash("Cancel");
+    constexpr uint32_t kStation_PingPongEnd = ape::NameHash("Hideout_Arcade_Idle");  // the stations' clip afterwards
     constexpr uint32_t kVar_Sly = 0x00014120u;
-    constexpr uint32_t kVar_Bentley = 0x1D8C2817u;
+    constexpr uint32_t kVar_Bentley = ape::NameHash("Bentley");
     SlyGame* owner = GetGame();
 
     auto returnToView = [this] {
@@ -3296,12 +3296,12 @@ void HideoutMinigame::ShowTreasureView()
 // colour, and the character view heads for the station's camera point.
 void HideoutMinigame::SelectStation(uint32_t from, uint32_t to, int32_t fromPage, int32_t toPage)
 {
-    constexpr uint32_t kClip_Selected = 0x9CD94DEFu;
-    constexpr uint32_t kClip_Laptop = 0xC20B1F0Cu;            // page 1, stations with a laptop
-    constexpr uint32_t kClip_ShopOpen = 0x7CDE2234u;          // entity 0xA1B86543
-    constexpr uint32_t kHud_ButtonLeft = 0xFC2DCDC9u;
-    constexpr uint32_t kHud_ButtonRight = 0x77C531F4u;
-    constexpr uint32_t kPoint_UpgradeMarker = 0x7B7009C8u;
+    constexpr uint32_t kClip_Selected = ape::NameHash("HIDEOUT_SELECT");
+    constexpr uint32_t kClip_Laptop = ape::NameHash("ThiefNet_Idle");  // page 1, stations with a laptop
+    constexpr uint32_t kClip_ShopOpen = ape::NameHash("ThiefNet_Select");  // entity 0xA1B86543
+    constexpr uint32_t kHud_ButtonLeft = ape::NameHash("LeftButtonPrimary");
+    constexpr uint32_t kHud_ButtonRight = ape::NameHash("RightButtonPrimary");
+    constexpr uint32_t kPoint_UpgradeMarker = ape::NameHash("STATIC_ThiefNetNew");
     const int32_t pageDelta = toPage - fromPage;
 
     if (toPage == 1) {
@@ -3394,7 +3394,7 @@ void HideoutMinigame::SelectStation(uint32_t from, uint32_t to, int32_t fromPage
 // character (with the job the current stage gives it) in its colour.
 void HideoutMinigame::ShowStationText(const Station& station, bool shortSelect)
 {
-    constexpr uint32_t kPoint_UpgradeMarker = 0x7B7009C8u;
+    constexpr uint32_t kPoint_UpgradeMarker = ape::NameHash("STATIC_ThiefNetNew");
     const StationConfig* cfg = station.config;
     if (hud::HudObject* element = hud::Find(kHud_E85E); element && element->object)
         PinHudToInstance(kHud_E85E, kPoint_UpgradeMarker);

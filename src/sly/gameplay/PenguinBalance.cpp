@@ -2,6 +2,7 @@
 // round hooks, the game frame (slots 28/34) and the penguins hopping onto
 // the board (PenguinBalanceRecord).
 #include "sly/gameplay/MinigameClasses.h"
+#include "ape/core/ApeString.h"
 
 #include "sly/camera/CameraModes.h"
 #include "sly/entity/Entity.h"
@@ -41,13 +42,13 @@ namespace gameplay {
 namespace {
 
 // HUD elements. NOTE: names unknown.
-constexpr uint32_t kHud_BalanceCounter = 0x811E9BA0u;
-constexpr uint32_t kHud_BalanceBanner = 0x569F957Fu;
+constexpr uint32_t kHud_BalanceCounter = ape::NameHash("BalanceCounter");
+constexpr uint32_t kHud_BalanceBanner = ape::NameHash("FX_PS3Controller");
 // Global scripts run when a round starts / ends.
 constexpr uint32_t kScript_RoundStart = 0xE3B75305u;
 constexpr uint32_t kScript_RoundEnd = 0x93330CE9u;
 // Part of the stand-in kept hidden (the same part the other penguin games hide).
-constexpr uint32_t kPart_Hidden = 0x435538CBu;
+constexpr uint32_t kPart_Hidden = ape::NameHash("CavemanCooperBone");
 // Result text (counter fields 0 and 1) and the cutscene of a won game.
 constexpr uint32_t kHud_ResultText = 0x35B15B25u;
 constexpr uint32_t kCutscene_Won = 0x40877911u;
@@ -188,10 +189,10 @@ void PenguinBalanceMinigame::FollowCallback(void* context, entity::Entity* owner
 
 namespace {
 
-constexpr uint32_t kObj_BalanceBoard = 0x45A6A51Au;   // world object whose pivot turns
-constexpr uint32_t kBone_Carry = 0x03D69F9Cu;         // stand-in bone the prop rides on
-constexpr uint32_t kBone_LeanA = 0x7E956482u;         // the two balance bones
-constexpr uint32_t kBone_LeanB = 0x7E95647Cu;
+constexpr uint32_t kObj_BalanceBoard = ape::NameHash("STATIC_PS3ControllerObject");  // world object whose pivot turns
+constexpr uint32_t kBone_Carry = ape::NameHash("Crook");  // stand-in bone the prop rides on
+constexpr uint32_t kBone_LeanA = ape::NameHash("Hand_R");  // the two balance bones
+constexpr uint32_t kBone_LeanB = ape::NameHash("Hand_L");
 constexpr float kParallelLimit = 0.001f;
 constexpr float kAxisLimit = 0.0001f;
 const ape::Vec3 kUp = {0.0f, 1.0f, 0.0f, 0.0f};       // 0x01164B60
@@ -393,9 +394,9 @@ void PenguinBalanceMinigame::UpdateBoard(float dt)
 
 namespace {
 
-constexpr uint32_t kScript_WobbleHard = 0x2874B3ADu;   // player anim script states
+constexpr uint32_t kScript_WobbleHard = ape::NameHash("MoveFast");  // player anim script states
 constexpr uint32_t kScript_Wobble = 0x287AC552u;
-constexpr uint32_t kScript_Fall = 0xEA31D667u;
+constexpr uint32_t kScript_Fall = ape::NameHash("Falling");
 constexpr uint32_t kPoint_Balance = 0xD906B0C2u;       // point instance whose rotation the stand-in takes
 constexpr int kConfig_LeanForce = 6;
 constexpr int kConfig_LeanDamping = 7;
@@ -487,8 +488,8 @@ void PenguinBalanceMinigame::UpdateBalance(float dt)
 
 namespace {
 
-constexpr uint32_t kIkGoal_FootA = 0x00239807u;   // the stand-in's two foot IK goals
-constexpr uint32_t kIkGoal_FootB = 0x04A5C9FCu;
+constexpr uint32_t kIkGoal_FootA = ape::NameHash("Left");  // the stand-in's two foot IK goals
+constexpr uint32_t kIkGoal_FootB = ape::NameHash("Right");
 constexpr int kConfig_HoldDistance = 15;          // how far beside the feet (minus 3) the prop is held
 const ape::Vec3 kAxisX = {1.0f, 0.0f, 0.0f, 0.0f};   // 0x01164B50
 const ape::Vec3 kAxisZ = {0.0f, 0.0f, 1.0f, 0.0f};   // 0x01164B70
@@ -639,16 +640,16 @@ void PenguinBalanceMinigame::UpdateStandIn(bool readMotion)
 
 namespace {
 
-constexpr uint32_t kDef_BalancePenguin = 0x802B5FF9u;     // the penguin definition (shared with dodge)
-constexpr uint32_t kClip_BalanceSpawn = 0xD0084CD4u;
-constexpr uint32_t kClip_BalanceHop = 0xDFFB7A3Cu;
-constexpr uint32_t kClip_BalanceLand = 0x1F78AF19u;
-constexpr uint32_t kClip_BalanceIdle = 0x002237D4u;
-constexpr uint32_t kClip_BalanceJumpLeft = 0x03F572F4u;   // jumping off towards -x / +x of the camera
-constexpr uint32_t kClip_BalanceJumpRight = 0x03F572EEu;
-constexpr uint32_t kVar_PenguinTransform = 0x87208BC1u;   // matrix variable of the penguin's anim script
+constexpr uint32_t kDef_BalancePenguin = ape::NameHash("PenguinMiniBalance");  // the penguin definition (shared with dodge)
+constexpr uint32_t kClip_BalanceSpawn = ape::NameHash("JumpStart");
+constexpr uint32_t kClip_BalanceHop = ape::NameHash("JumpAir");
+constexpr uint32_t kClip_BalanceLand = ape::NameHash("JumpLand");
+constexpr uint32_t kClip_BalanceIdle = ape::NameHash("Idle");
+constexpr uint32_t kClip_BalanceJumpLeft = ape::NameHash("ExitR");  // jumping off towards -x / +x of the camera
+constexpr uint32_t kClip_BalanceJumpRight = ape::NameHash("ExitL");
+constexpr uint32_t kVar_PenguinTransform = ape::NameHash("Matrix");  // matrix variable of the penguin's anim script
 constexpr uint32_t kScript_PenguinLanded = 0x002389EBu;
-constexpr uint32_t kScript_PenguinSplash = 0x922D1E67u;
+constexpr uint32_t kScript_PenguinSplash = ape::NameHash("Splash");
 // Configuration words read by the penguins.
 constexpr int kWord_Height = 8;         // height above the board (also the bob amplitude)
 constexpr int kWord_LateralMin = 12;
@@ -894,10 +895,10 @@ void PenguinBalanceMinigame::UpdatePenguins(float dt, bool allowSpawn)
 
 namespace {
 
-constexpr uint32_t kHud_StartText = 0xF6B16611u;
+constexpr uint32_t kHud_StartText = ape::NameHash("CountDown");
 constexpr uint32_t kClip_StandInStart = 0x96C32576u;
-constexpr uint32_t kClip_StandInBalance = 0xDB8DE820u;
-constexpr uint32_t kScript_StandInSink = 0x879F2BDAu;   // anim script state of the fallen player
+constexpr uint32_t kClip_StandInBalance = ape::NameHash("Platform_Idle");
+constexpr uint32_t kScript_StandInSink = ape::NameHash("Destroy");  // anim script state of the fallen player
 constexpr int kConfig_WinTime = 1;
 constexpr float kDropHeight = 20.0f;      // the player and the prop start this high above the board
 constexpr float kFallGravity = -4.0f;
@@ -1273,8 +1274,8 @@ bool PenguinBalanceMinigame::HandleGameMessage(const Message& message)
 namespace {
 
 constexpr uint32_t kPoint_PlayerReturnBalance = 0x9194CFBAu;
-constexpr uint32_t kIk_HandL = 0x00239807u;   // the stand-in's arm IK goals (placed by UpdateStandIn)
-constexpr uint32_t kIk_HandR = 0x04A5C9FCu;
+constexpr uint32_t kIk_HandL = ape::NameHash("Left");  // the stand-in's arm IK goals (placed by UpdateStandIn)
+constexpr uint32_t kIk_HandR = ape::NameHash("Right");
 
 } // namespace
 
@@ -1340,13 +1341,13 @@ namespace {
 
 constexpr int kConfig_BoardName = 3;
 constexpr int kConfig_CameraBlend = 5;
-constexpr uint32_t kDef_BalanceEgg = 0x6E8847A9u;
-constexpr uint32_t kDef_BalanceBeam = 0x627F486Bu;
+constexpr uint32_t kDef_BalanceEgg = ape::NameHash("BalanceEgg");
+constexpr uint32_t kDef_BalanceBeam = ape::NameHash("BalanceBeam");
 // Job variable set when a balance round starts (uint). NOTE: name not recovered.
-constexpr uint32_t kVar_BalanceStarted = 0x0842F228u;
+constexpr uint32_t kVar_BalanceStarted = ape::NameHash("NextSpawnPoint");
 // Arm chains of the stand-in's IK goals: Spine_3 (or Spine_2) to each hand.
-constexpr uint32_t kBone_Spine3 = 0xB3521F37u;
-constexpr uint32_t kBone_Spine2 = 0xB3521F36u;
+constexpr uint32_t kBone_Spine3 = ape::NameHash("Spine_3");
+constexpr uint32_t kBone_Spine2 = ape::NameHash("Spine_2");
 constexpr float kStartCountdown = 0.25f;
 
 // One arm goal (the console keeps the two goals in static records).

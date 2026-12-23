@@ -14,6 +14,7 @@
 // command.
 #pragma once
 
+#include "ape/core/ApeString.h"
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/anim/ApeAnimScriptVars.h"
 #include "ape/math/ApeMath.h"
@@ -40,7 +41,7 @@ using ape::AnimScriptVarType;
 using ape::xml::XmlElement;
 
 // User-data tag of world objects that belong to an entity.
-constexpr uint32_t kUserTag_Entity = 0x02235C33u;  // HashNameNoCase("pEntity")
+constexpr uint32_t kUserTag_Entity = ape::NameHash("pEntity");
 
 // Debug switch that enables script warnings (console global 0x010AEC60).
 extern bool g_scriptWarnings;

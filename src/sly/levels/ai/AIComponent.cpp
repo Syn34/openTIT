@@ -16,12 +16,12 @@ using ape::xml::XmlElement;
 
 namespace {
 
-constexpr uint32_t kAttr_Name = 0x0024728Bu;       // "name"
-constexpr uint32_t kAttr_Type = 0x0027873Au;       // "type"
-constexpr uint32_t kAttr_Setting = 0x3A034393u;    // NOTE: attribute name unknown
-constexpr uint32_t kAttr_Level = 0x044FA364u;      // "level"
-constexpr uint32_t kElem_Pattern = 0xFBA47770u;    // "Pattern"
-constexpr uint32_t kElem_State = 0x04B8CC71u;      // "state"
+constexpr uint32_t kAttr_Name = ape::NameHash("name");
+constexpr uint32_t kAttr_Type = ape::NameHash("type");
+constexpr uint32_t kAttr_Setting = ape::NameHash("AISettingName");  // NOTE: attribute name unknown
+constexpr uint32_t kAttr_Level = ape::NameHash("level");
+constexpr uint32_t kElem_Pattern = ape::NameHash("Pattern");
+constexpr uint32_t kElem_State = ape::NameHash("state");
 
 AIStatePatterns g_patterns;
 

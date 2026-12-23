@@ -1,5 +1,6 @@
 // openTIT - Drawing a geometry instance again with a highlight material.
 #include "ape/world/ApeRenderOutline.h"
+#include "ape/core/ApeString.h"
 
 #include "agl/AglDrawBucket.h"
 #include "agl/AglRenderQueue.h"
@@ -14,8 +15,8 @@ namespace ape::world {
 
 namespace {
 
-constexpr uint32_t kOutlineClassHash = 0xE8DB9422u;   // NOTE: the outline shader class (silhouette pass)
-constexpr uint32_t kDebugClassHash = 0x03DE9E33u;     // "Debug": flat item colour
+constexpr uint32_t kOutlineClassHash = ape::NameHash("Outline");  // NOTE: the outline shader class (silhouette pass)
+constexpr uint32_t kDebugClassHash = ape::NameHash("Debug");  // "Debug": flat item colour
 
 agl::AglMaterial* g_silhouetteMaterial = nullptr;     // 0x00F88974
 agl::AglMaterial* g_overlayMaterial = nullptr;        // 0x00F88978

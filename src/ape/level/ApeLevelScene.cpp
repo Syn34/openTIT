@@ -125,12 +125,12 @@ Matrix34 DefaultCameraTransform()
 
 // Level look objects: geometry instances whose tags override the level's
 // settings (names and tag sets known by hash only).
-constexpr uint32_t kEnvObject = 0x73730754u;          // camera, fog, bloom, shadows, sun
+constexpr uint32_t kEnvObject = ape::NameHash("STATIC_EnvProps");  // camera, fog, bloom, shadows, sun
 constexpr uint32_t kEnvTagSet = 0xB525BCA3u;
-constexpr uint32_t kBloomNoiseObject = 0x48C3F968u;
-constexpr uint32_t kBloomNoiseTagSet = 0xE89E96F7u;
-constexpr uint32_t kGodRaysObject = 0xDA6022EEu;      // also the sun's position and size
-constexpr uint32_t kGodRaysTagSet = 0x368DCBE5u;
+constexpr uint32_t kBloomNoiseObject = ape::NameHash("STATIC_BloomNoise");
+constexpr uint32_t kBloomNoiseTagSet = ape::NameHash("BloomNoise");
+constexpr uint32_t kGodRaysObject = ape::NameHash("STATIC_LightRays");  // also the sun's position and size
+constexpr uint32_t kGodRaysTagSet = ape::NameHash("GodRays");
 
 constexpr float kByteToUnit = 1.0f / 255.0f;
 constexpr float kDegToRad = 0.0174532924f;
@@ -283,15 +283,15 @@ void ApplyEnvObject(const world::ApeTagBlock* tags, int set, agl::AglRenderTarge
     DefaultColor(fogColor);
     DefaultColor(bloomThreshold);
 
-    ReadTagFloat(tags, set, 0x91B5CB68u, &fov);
-    ReadTagFloat(tags, set, 0xFBDC7D2Du, &zNear);
-    ReadTagFloat(tags, set, 0xA5036CE8u, &zFar);
+    ReadTagFloat(tags, set, ape::NameHash("CameraFOV"), &fov);
+    ReadTagFloat(tags, set, ape::NameHash("cameraNearZ"), &zNear);
+    ReadTagFloat(tags, set, ape::NameHash("cameraFarZ"), &zFar);
     ReadTagFloat(tags, set, 0xB2FDE8CFu, &bloomIntensity);
-    ReadTagColor(tags, set, 0x208A15C8u, bloomThreshold);
+    ReadTagColor(tags, set, ape::NameHash("bloomThreshold"), bloomThreshold);
     ReadTagFloat(tags, set, 0xDAE2F143u, &field44);
     ReadTagFloat(tags, set, 0x9D43770Au, &field48);
-    ReadTagFloat(tags, set, 0xFE5C7EF3u, &shadowIntensity);
-    ReadTagFloat(tags, set, 0xFD910155u, &shadowFar);
+    ReadTagFloat(tags, set, ape::NameHash("shadowIntensity"), &shadowIntensity);
+    ReadTagFloat(tags, set, ape::NameHash("shadowFarZCull"), &shadowFar);
     target.SetFov(fov);
     target.SetNear(zNear);
     target.SetFar(zFar);
@@ -360,7 +360,7 @@ bool ApplyBloomNoiseObject(const world::ApeTagBlock* tags, int set, agl::AglBloo
     float field7C = 0.0f, field6C = 0.0f, field74 = 0.0f, field80 = 0.0f, field70 = 0.0f, field78 = 0.0f;
     float fieldA0 = 0.0f;
 
-    ReadTagByte(tags, set, 0x7A281983u, &enabled);
+    ReadTagByte(tags, set, ape::NameHash("enable"), &enabled);
     ReadTagUInt(tags, set, 0x25516ECCu, &textureName);
     ReadTagColor(tags, set, 0xD7D53304u, color5C);
     ReadTagFloat(tags, set, 0x455A96B4u, &field60);
@@ -379,7 +379,7 @@ bool ApplyBloomNoiseObject(const world::ApeTagBlock* tags, int set, agl::AglBloo
     ReadTagFloat(tags, set, 0xA3633575u, &field70);
     ReadTagFloat(tags, set, 0x52EE6E4Cu, &field78);
     ReadTagFloat(tags, set, 0xB2FDE8CFu, &fieldA0);
-    ReadTagColor(tags, set, 0x208A15C8u, color90);
+    ReadTagColor(tags, set, ape::NameHash("bloomThreshold"), color90);
     for (float* layer : layers)
         layer[4] *= kDegToRad;
 
@@ -420,11 +420,11 @@ void ApplyGodRaysObject(world::ApeGeomInstance& object, int set, agl::AglGodRays
     uint8_t color[4];
     DefaultColor(color);
     float scatter[4] = { 0.172f, 0.159f, 0.94f, 0.42f };
-    world::ReadTagColor(tags, set, 0x1C3928BEu, color);
-    world::ReadTagFloat(tags, set, 0x875820C8u, &scatter[0]);
-    world::ReadTagFloat(tags, set, 0x98643678u, &scatter[1]);
-    world::ReadTagFloat(tags, set, 0x03DE9F9Au, &scatter[2]);
-    world::ReadTagFloat(tags, set, 0xBBD96D07u, &scatter[3]);
+    world::ReadTagColor(tags, set, ape::NameHash("ColorTint"), color);
+    world::ReadTagFloat(tags, set, ape::NameHash("density"), &scatter[0]);
+    world::ReadTagFloat(tags, set, ape::NameHash("weight"), &scatter[1]);
+    world::ReadTagFloat(tags, set, ape::NameHash("Decay"), &scatter[2]);
+    world::ReadTagFloat(tags, set, ape::NameHash("Exposure"), &scatter[3]);
     for (int i = 0; i < 4; ++i) {
         rays.color[i] = color[i];
         rays.scatter[i] = scatter[i];
@@ -569,8 +569,8 @@ LevelScenePassSource s_levelPassSource;
 
 // Tag table of an object that asks for a planar reflection pass, and the
 // shader class of the reflective material it is drawn with.
-constexpr uint32_t kReflectionTagTable = 0x87905FBFu;
-constexpr uint32_t kReflectionShaderClass = 0xD4A448DFu;
+constexpr uint32_t kReflectionTagTable = ape::NameHash("Mirror");
+constexpr uint32_t kReflectionShaderClass = ape::NameHash("SlyMirror");
 
 // The first material of a geometry definition's LOD meshes drawn with a
 // shader class, or null.

@@ -29,7 +29,7 @@ constexpr uint32_t kAttrVSpeed = AnimHash("VSpeed");
 constexpr uint32_t kAttrScript = AnimHash("Script");
 constexpr uint32_t kAttrRefObject = AnimHash("RefObject");
 constexpr uint32_t kAttrEntity = AnimHash("Entity");
-constexpr uint32_t kAttrWeapon14 = 0x6EBFEF2Bu;     // NOTE: name unknown (parsed, unused)
+constexpr uint32_t kAttrWeapon14 = ape::NameHash("WeaponComp");  // NOTE: name unknown (parsed, unused)
 constexpr uint32_t kAttrShoot = AnimHash("Shoot");
 constexpr uint32_t kAttrPromptX = 0x36F05514u;      // NOTE: name unknown; show the X button line
 constexpr uint32_t kAttrPromptCircle = 0x21BE4C63u; // NOTE: name unknown; show the circle button line
@@ -42,7 +42,7 @@ constexpr uint32_t kAttrMode = AnimHash("mode");
 
 // Time scale channels of the game world, by index (console table 0x00AC55F4).
 // NOTE: the names behind the hashes are not known.
-constexpr uint32_t kTimeScaleTypes[] = {0x000008D2u, 0x76D1F2F4u};
+constexpr uint32_t kTimeScaleTypes[] = {0x000008D2u, ape::NameHash("Combat")};
 constexpr uint16_t kNoTimeScaleType = 0xFFFF;
 } // namespace
 
@@ -603,7 +603,7 @@ void RegisterScriptCommandsT()
     prototypes.Add(0x83F543E7u, new SetEntityScriptCommand());
     prototypes.Add(AnimHash("ShootWeapon"), new ShootWeaponCommand());
     prototypes.Add(AnimHash("ShowHudPrompt"), new ShowHudPromptCommand());
-    prototypes.Add(0xC4162D5Bu, new WorldForceCommand());
+    prototypes.Add(ape::NameHash("ShowLevelHeadline"), new WorldForceCommand());
     prototypes.Add(AnimHash("SmokeBomb"), new SmokeBombCommand());
 }
 

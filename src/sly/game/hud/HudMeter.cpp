@@ -30,15 +30,15 @@ enum MeterState : uint32_t {
     kMeter_Outro = 3,
 };
 
-constexpr uint32_t kScriptState_Intro = 0x04296E4Cu;    // "Intro"
-constexpr uint32_t kScriptState_Idle = 0x002237D4u;     // "Idle"
-constexpr uint32_t kScriptState_Outro = 0x048129EBu;    // "Outro"
-constexpr uint32_t kScriptState_Hurt = 0xA464660Eu;     // NOTE: name unknown; the health went down
-constexpr uint32_t kScriptState_Hidden = 0x95B0708Eu;   // NOTE: name unknown; set when the meter hides
+constexpr uint32_t kScriptState_Intro = ape::NameHash("Intro");
+constexpr uint32_t kScriptState_Idle = ape::NameHash("Idle");
+constexpr uint32_t kScriptState_Outro = ape::NameHash("Outro");
+constexpr uint32_t kScriptState_Hurt = ape::NameHash("onDamage");  // NOTE: name unknown; the health went down
+constexpr uint32_t kScriptState_Hidden = ape::NameHash("onInvisible");  // NOTE: name unknown; set when the meter hides
 constexpr uint32_t kScriptState_Normal = 0x009BD94Du;   // NOTE: same pair as SetMeterBVariant
-constexpr uint32_t kScriptState_Variant = 0xDBDDDABDu;
-constexpr uint32_t kScript_SecondBarFull = 0x9C87D029u;   // NOTE: script name unknown
-constexpr uint32_t kLevelVar = 0x044FA364u;             // "Level"
+constexpr uint32_t kScriptState_Variant = ape::NameHash("onAlert");
+constexpr uint32_t kScript_SecondBarFull = ape::NameHash("PowerMeter_Max");  // NOTE: script name unknown
+constexpr uint32_t kLevelVar = ape::NameHash("Level");
 // State "Level<n>" of the POW meter script is this hash plus n.
 // NOTE: works because the hash of "Level0".."Level9" grows by one per digit.
 constexpr uint32_t kLevelStateBase = 0x02B81827u;

@@ -139,7 +139,7 @@ constexpr uint64_t kClass_StateBusy = 0x80;   // see HandleState16
 constexpr int kAbility_Attack = 15;            // NOTE: index named after its use here
 
 constexpr uint32_t kComp_WallClimb = 0x2C;
-constexpr uint32_t kReaction_Poison = 0x8CFF6308u;
+constexpr uint32_t kReaction_Poison = ape::NameHash("Poison");
 constexpr uint32_t kReaction_Ice = 0x00011A6Bu;
 
 // Data of layer 0 while attacking.
@@ -212,7 +212,7 @@ bool Character::HandleState4(const StateMessage& msg)
 {
     if (msg.type != gameplay::StateMachine::kMsg_Update)
         return true;
-    static constexpr uint32_t kClips[5] = {0x002237D4u, 0x4457E8ECu, 0x6C59DEC2u, 0xD0AC7145u, 0x2873006Eu};
+    static constexpr uint32_t kClips[5] = {ape::NameHash("Idle"), 0x4457E8ECu, ape::NameHash("Reverse"), 0xD0AC7145u, 0x2873006Eu};
     const int sub = GetState(1);
     if (sub < 0 || sub > 4 || FramesInState(1) != 0)
         return true;
@@ -233,7 +233,7 @@ bool Character::HandleState21(const StateMessage& msg)
     const int step = GetState(2);
     if (step == 0) {
         if (FramesInState(2) == 0) {
-            static constexpr uint32_t kWindUp[2] = {0x04B356E6u, 0x4D86C6D5u};
+            static constexpr uint32_t kWindUp[2] = {ape::NameHash("Shake"), ape::NameHash("LootyShake")};
             PlayStateClip(this, kWindUp[AbilityUsable(kAbility_53) ? 1 : 0], false);
         }
         if (AnimOf(this)->IsDone(0, false) || TimeInState(2) >= 0.5f) {
@@ -394,13 +394,13 @@ bool Character::HandleState55(const StateMessage& msg)
 // @func 0x00164D80 Character::HandleState57
 bool Character::HandleState57(const StateMessage& msg)
 {
-    return RunWallReleaseState(msg, 0x2B663C3Du, false);
+    return RunWallReleaseState(msg, ape::NameHash("WallClimb_Detach_Top"), false);
 }
 
 // @func 0x00165198 Character::HandleState58
 bool Character::HandleState58(const StateMessage& msg)
 {
-    return RunWallReleaseState(msg, 0x26D59B26u, true);
+    return RunWallReleaseState(msg, ape::NameHash("WallClimb_Wall_Release"), true);
 }
 
 bool Character::RunWallReleaseState(const StateMessage& msg, uint32_t clip, bool detachCamera)
@@ -440,7 +440,7 @@ bool Character::RunWallReleaseState(const StateMessage& msg, uint32_t clip, bool
 namespace {
 
 // HashNameNoCase("pEntity"): the user tag world objects carry for their entity.
-constexpr uint32_t kObjectTag_Entity = 0x02235C33u;
+constexpr uint32_t kObjectTag_Entity = ape::NameHash("pEntity");
 
 // Data of layer 0 while riding a vehicle: the seat object is at +0x30.
 using RideStateData = AttachSplineData;   // `spline` is the vehicle's attach object
@@ -516,9 +516,9 @@ constexpr int kAbility_AirJump = 3;
 constexpr int kAbility_Glide = 8;
 constexpr uint32_t kAction_Jump = 0;
 constexpr uint32_t kAction_Glide = 16;
-constexpr uint32_t kChar_Salim = 0x04B05162u;   // shows the second glide prompt
+constexpr uint32_t kChar_Salim = ape::NameHash("Salim");  // shows the second glide prompt
 constexpr uint32_t kClip_Fall = 0x0020CF7Bu;
-constexpr uint32_t kClip_FallLong = 0x264B1CC0u;
+constexpr uint32_t kClip_FallLong = ape::NameHash("Fall_Long");
 
 } // namespace
 
@@ -532,7 +532,7 @@ struct RoarStateData {
 constexpr uint64_t kClass_HasRoarCamera = 0x01;   // NOTE: class bit 0, tested before the camera is restored
 constexpr int kAbility_Roar = 15;
 constexpr uint32_t kCombatPhase_Active = 3;
-constexpr uint32_t kRoarStopClip = 0xB36A8124u;
+constexpr uint32_t kRoarStopClip = ape::NameHash("UpperBody");
 // CameraSettings::overrideMask bits: interp, fovInterp, fov, gimbalRadius.
 constexpr uint32_t kRoarCameraFields = 0x27;
 
@@ -706,12 +706,12 @@ constexpr int kState1_Glide = 5;
 constexpr int kState1_Hover = 6;
 
 constexpr uint32_t kTypeBit_JumpGuide = 37;   // NOTE: entities carrying a guide spline at +0x1AC
-constexpr uint32_t kClip_DoubleJump = 0x4F6C1102u;
-constexpr uint32_t kClip_AirSprint = 0x40AA463Fu;
+constexpr uint32_t kClip_DoubleJump = ape::NameHash("Jump_Double");
+constexpr uint32_t kClip_AirSprint = ape::NameHash("AirSprint_Loop");
 // Stick kick clips (0x00ACAEBC): by jump (first, double) and stick quadrant
 // (forward, right, back, left).
 constexpr uint32_t kClip_AirKick[2][4] = {
-    {0x8318A475u, 0x8318A47Bu, 0x8318A471u, 0x8318A481u},
+    {0x8318A475u, ape::NameHash("Jump_L"), 0x8318A471u, ape::NameHash("Jump_R")},
     {0x24ABE449u, 0x24ABE44Fu, 0x24ABE445u, 0x24ABE455u},
 };
 
@@ -931,11 +931,11 @@ constexpr uint32_t kAction_AttackB = 5;
 constexpr uint32_t kAction_Roll = 3;
 constexpr uint64_t kClass_Player = 0x1;                // NOTE: class bit 0, set for players
 constexpr int kState0_LandHard = 6;
-constexpr uint32_t kClip_LandRoll = 0x32D47AEEu;
-constexpr uint32_t kClip_LandRun = 0xCE530A17u;
-constexpr uint32_t kClip_LandWalk = 0xFC10339Du;
+constexpr uint32_t kClip_LandRoll = ape::NameHash("Land_Sprint");
+constexpr uint32_t kClip_LandRun = ape::NameHash("Land_Run");
+constexpr uint32_t kClip_LandWalk = ape::NameHash("Land_Walk");
 constexpr uint32_t kClip_Land = 0x002389EBu;
-constexpr uint32_t kClip_LandHard = 0xFC0962BFu;
+constexpr uint32_t kClip_LandHard = ape::NameHash("Land_Hard");
 
 } // namespace
 
@@ -951,9 +951,9 @@ enum SidleStep { kSidle_Idle = 0, kSidle_MoveBack = 1, kSidle_MoveForward = 2, k
 // clips (slow back/forward, fast back/forward; 0x00ACB1AC).
 // NOTE: only the first word of each 5-word record is used here; the table
 // size is inferred (entry 9 is empty).
-constexpr uint32_t kSidleIdleClips[9] = {0x73F0A2E7u, 0x958E3F7Du, 0x8C78FE81u, 0x8C78FE81u, 0xC0BAB718u,
-                                         0xFE5F0ACFu, 0xA93B3A07u, 0xA0790879u, 0xA0790879u};
-constexpr uint32_t kSidleMoveClips[4] = {0x328BFBB5u, 0x328BFBAFu, 0x184513AEu, 0x184513A8u};
+constexpr uint32_t kSidleIdleClips[9] = {ape::NameHash("Attach_Rail_Idle"), ape::NameHash("Attach_Point_Idle"), ape::NameHash("Attach_Pole_Idle"), ape::NameHash("Attach_Pole_Idle"), ape::NameHash("Attach_Zipline_Idle"),
+                                         ape::NameHash("Attach_Swing_Idle"), 0xA93B3A07u, 0xA0790879u, 0xA0790879u};
+constexpr uint32_t kSidleMoveClips[4] = {ape::NameHash("Attach_Sidle_Sneak_R"), ape::NameHash("Attach_Sidle_Sneak_L"), ape::NameHash("Attach_Sidle_Walk_R"), ape::NameHash("Attach_Sidle_Walk_L")};
 
 } // namespace
 
@@ -1415,7 +1415,7 @@ constexpr float kPi = 3.14159265f;
 constexpr uint32_t kSplineKind_FaceAway = 12;  // NOTE: the body is turned to the spline tangent
 constexpr int kState0_RailAttach = 3;
 constexpr int kState1_RailAttached = 10;
-constexpr uint32_t kClip_SidleStart = 0x532D2DB0u;
+constexpr uint32_t kClip_SidleStart = ape::NameHash("Attach_Sidle_Start");
 
 } // namespace
 
@@ -1646,9 +1646,9 @@ constexpr uint32_t kBall_NoEventToJump = 0x08000000u; // ... when the next state
 constexpr int kAbility_Ball = 68;
 constexpr uint32_t kAction_BallLeave = 27;             // NOTE: action name from use
 constexpr uint64_t kClass_HoldStill = 0x2;             // NOTE: name from use
-constexpr uint32_t kClip_BallCurl = 0xD200E9B9u;
-constexpr uint32_t kClip_BallRoll = 0xD537DA14u;
-constexpr uint32_t kClip_BallLeave = 0x7075D28Bu;
+constexpr uint32_t kClip_BallCurl = ape::NameHash("Ball_Mount");
+constexpr uint32_t kClip_BallRoll = ape::NameHash("Ball_Idle");
+constexpr uint32_t kClip_BallLeave = ape::NameHash("Ball_Dismount");
 
 } // namespace
 
@@ -1770,10 +1770,10 @@ constexpr uint32_t kAction_SuperJumpStart = 29;        // NOTE: action names fro
 constexpr uint32_t kAction_SuperJumpCharge = 14;
 constexpr uint32_t kPhys_Launch = 0x00800000u;         // PhysicsComponent::flags
 constexpr uint32_t kPhysInput_Jumped = 0x40000000u;    // PhysicsComponent::Input::flags
-constexpr uint32_t kClip_Jump = 0x0022EC2Eu;
-constexpr uint32_t kClip_SuperJump = 0x45766C0Au;
-constexpr uint32_t kClip_SuperJumpCharge = 0x4D4BB7E5u;
-constexpr uint32_t kClip_PoisonJump = 0x6B7375D8u;
+constexpr uint32_t kClip_Jump = ape::NameHash("Jump");
+constexpr uint32_t kClip_SuperJump = ape::NameHash("Jump_Super");
+constexpr uint32_t kClip_SuperJumpCharge = ape::NameHash("Jump_Charge");
+constexpr uint32_t kClip_PoisonJump = ape::NameHash("Damage_Poison");
 
 enum JumpStep : int { kJump_Decide = 0, kJump_Launch = 1, kJump_Charge = 2, kJump_Poisoned = 3 };
 
@@ -1888,7 +1888,7 @@ constexpr uint64_t kClass_Bit1 = 1ull << 1;
 constexpr int kAbility_HoverDive = 10;                 // NOTE: abilities named from use
 constexpr int kAbility_HoverAttack = 83;
 constexpr uint32_t kAction_HoverDive = 3;
-constexpr uint32_t kClip_Hover = 0x2EC4F7E7u;
+constexpr uint32_t kClip_Hover = ape::NameHash("Hover_Loop");
 constexpr uint32_t kCombatRequest_Kind1 = 1u << 26;
 constexpr uint32_t kCombatRequest_KindMask = 7u << 26;
 
@@ -2004,12 +2004,12 @@ constexpr int kAbility_GlideAttack = 82;              // NOTE: named from use (n
 constexpr uint32_t kAction_GlideAttack = 4;
 constexpr uint32_t kTypeBit_GlideTarget = 3;          // characters
 constexpr uint32_t kTypeBit_PropObjectGlider = 70;    // PropObjectEntity
-constexpr uint32_t kTrophy_Glide = 0x7D79456Du;
-constexpr uint32_t kGliderExitScript = 0x6BCCB3E7u;   // NOTE: passed through Entity slot 32
-constexpr uint32_t kGliderSpawnState = 0x04B6FB5Bu;   // anim script state of a new glider
-constexpr uint32_t kClip_GlideStart = 0x9971E308u;
+constexpr uint32_t kTrophy_Glide = ape::NameHash("Glider");
+constexpr uint32_t kGliderExitScript = ape::NameHash("release");  // NOTE: passed through Entity slot 32
+constexpr uint32_t kGliderSpawnState = ape::NameHash("Spawn");  // anim script state of a new glider
+constexpr uint32_t kClip_GlideStart = ape::NameHash("Glide_Start");
 // Character loop clips (0x00ACB010): straight, left, right.
-constexpr uint32_t kClip_GlideLoop[3] = {0xEC29B71Eu, 0x8898736Bu, 0x88987371u};
+constexpr uint32_t kClip_GlideLoop[3] = {ape::NameHash("Glide_Loop"), 0x8898736Bu, 0x88987371u};
 // Clip names of the glider ("<name>Glider" + suffix, table 0x00F649E4).
 const char* const kGliderClipSuffixes[5] = {"_Glide_Loop", "_Glide_Loop_L", "_Glide_Loop_R", "_Glide_Start",
                                            "_Glide_Exit"};
@@ -2422,9 +2422,9 @@ void PlayClimbClip(Character* c, uint32_t clip)
     AnimOf(c)->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, clip, 0, false, -1, 0);
 }
 
-constexpr uint32_t kClip_ClimbGrab = 0xC0424C88u;
+constexpr uint32_t kClip_ClimbGrab = ape::NameHash("WallClimb_Idle");
 constexpr uint32_t kClip_ClimbGrabCornerLeft = 0xB8E15655u;    // NOTE: side names assumed
-constexpr uint32_t kClip_ClimbGrabCornerRight = 0xB8E1565Bu;
+constexpr uint32_t kClip_ClimbGrabCornerRight = ape::NameHash("WallClimb_Idle_R");
 
 } // namespace
 
@@ -2441,7 +2441,7 @@ constexpr int kAbility_ClimbPromptC = 65;
 constexpr int kClimbStepBase = 48;                     // sub-table index 0 in kStateHandlers
 // CameraSettings::overrideMask: posAdjust, angleHome/Min/Max, lookAt interps.
 constexpr uint32_t kClimbCameraFields = 0x0001C1C8u;
-constexpr uint32_t kScriptState_End = 0x00010CBBu;     // "End"
+constexpr uint32_t kScriptState_End = ape::NameHash("End");
 
 bool Character::DispatchClimbStep(const StateMessage& msg)
 {
@@ -2719,14 +2719,14 @@ constexpr int kClimbMove_Stop = 24;
 constexpr int kClimbMove_StopFast = 32;
 
 // Clip tables (0x00ACB230 / 0x00ACB250 / 0x00ACB2D0), zero = no clip.
-constexpr uint32_t kClimbStartClips[8] = {0, 0, 0x3097850Bu, 0, 0, 0, 0x3CD523BEu, 0};
+constexpr uint32_t kClimbStartClips[8] = {0, 0, ape::NameHash("WallClimb_Right_Start"), 0, 0, 0, ape::NameHash("WallClimb_Left_Start"), 0};
 constexpr uint32_t kClimbLoopClips[2][8] = {
-    {0x8064F46Cu, 0x303C18AAu, 0x30924525u, 0xE0F20943u, 0x0DBF4833u, 0x217823FAu, 0x3CCFE3D8u, 0x348B0BB3u},
-    {0x5AC5BC4Fu, 0xF2E4670Du, 0x48884BC8u, 0x9C9CFE66u, 0xC0403156u, 0x579F2E5Du, 0xC043ACBBu, 0xCE0494D6u},
+    {0x8064F46Cu, ape::NameHash("WallClimb_UpRight_Short"), ape::NameHash("WallClimb_Right_Short"), 0xE0F20943u, 0x0DBF4833u, ape::NameHash("WallClimb_DownLeft_Short"), ape::NameHash("WallClimb_Left_Short"), ape::NameHash("WallClimb_UpLeft_Short")},
+    {0x5AC5BC4Fu, ape::NameHash("WallClimb_UpRight"), ape::NameHash("WallClimb_Right"), 0x9C9CFE66u, 0xC0403156u, ape::NameHash("WallClimb_DownLeft"), ape::NameHash("WallClimb_Left"), ape::NameHash("WallClimb_UpLeft")},
 };
 constexpr uint32_t kClimbStopClips[2][8] = {
-    {0x95EBF7C6u, 0x890D31C8u, 0x38DE14EDu, 0xC25D130Fu, 0xF0E8261Fu, 0x1F9CCC78u, 0xFA2516DAu, 0x1581729Fu},
-    {0x76181A83u, 0xC1257E05u, 0xCB94E0EAu, 0x272DA08Cu, 0x94083F9Cu, 0xF76ADCB5u, 0x470B1897u, 0x46B4EC1Cu},
+    {ape::NameHash("WallClimb_Up_Short_Finish"), ape::NameHash("WallClimb_UpRight_Short_Finish"), ape::NameHash("WallClimb_Right_Short_Finish"), ape::NameHash("WallClimb_DownRight_Short_Finish"), ape::NameHash("WallClimb_Down_Short_Finish"), 0x1F9CCC78u, ape::NameHash("WallClimb_Left_Short_Finish"), ape::NameHash("WallClimb_UpLeft_Short_Finish")},
+    {ape::NameHash("WallClimb_Up_Finish"), ape::NameHash("WallClimb_UpRight_Finish"), ape::NameHash("WallClimb_Right_Finish"), ape::NameHash("WallClimb_DownRight_Finish"), ape::NameHash("WallClimb_Down_Finish"), ape::NameHash("WallClimb_DownLeft_Finish"), ape::NameHash("WallClimb_Left_Finish"), ape::NameHash("WallClimb_UpLeft_Finish")},
 };
 
 // Unit stick direction of each octant (x right, y = stick z).
@@ -2903,7 +2903,7 @@ bool Character::HandleState51(const StateMessage& msg)
 
     if (phase == kCorner_BackLeft || phase == kCorner_BackRight) {
         if (FramesInState(2) == 0) {
-            AnimOf(this)->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, left ? 0x9D1EFB08u : 0x3FBC7613u, 0, true, -1, 0);
+            AnimOf(this)->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, left ? ape::NameHash("WallClimb_Lean_Left_End") : ape::NameHash("WallClimb_Lean_Right_End"), 0, true, -1, 0);
             return true;
         }
         if (AnimOf(this)->IsDone(0, false)) {
@@ -2919,9 +2919,9 @@ bool Character::HandleState51(const StateMessage& msg)
     const bool lean = phase == kCorner_LeanLeft || phase == kCorner_LeanRight;
     if (FramesInState(2) == 0) {
         if (lean)
-            PlayClimbClip(this, left ? 0xD2145B4Fu : 0x433F3F9Au);
+            PlayClimbClip(this, left ? 0xD2145B4Fu : ape::NameHash("WallClimb_Lean_Right_Start"));
         else
-            AnimOf(this)->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, left ? 0xA4E4250Cu : 0xF7F6DD97u, 0, true, -1, 0);
+            AnimOf(this)->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, left ? ape::NameHash("WallClimb_Lean_Left") : ape::NameHash("WallClimb_Lean_Right"), 0, true, -1, 0);
         return true;
     }
     if (input->IsHeld(kAction_ClimbRoundCorner)) {
@@ -2988,14 +2988,14 @@ bool Character::HandleState52(const StateMessage& msg)
         const float duration = std::max(std::max(std::min(std::sqrt(dx * dx + dy * dy + dz * dz) / 10.0f, 2.0f), 0.8f), 0.01f);
         climbCornerRate = 1.0f / duration;
         climbCornerT = 0.0f;
-        AnimOf(this)->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, left ? 0x996B6C32u : 0xD6D0CFB8u, 0, true, -1, 0);
+        AnimOf(this)->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, left ? 0x996B6C32u : ape::NameHash("WallClimb_Jump_R_Start"), 0, true, -1, 0);
         SetState(2, left ? 1 : 5);
         return false;
     }
 
     case 1: {
         auto landingClip = [&] {
-            PlayClimbClip(this, left ? 0xDBA52BFBu : 0xE5E23FB5u);
+            PlayClimbClip(this, left ? ape::NameHash("WallClimb_Jump_L_Land") : ape::NameHash("WallClimb_Jump_R_Land"));
             climbCornerLanding = true;
         };
         if (climbCornerT >= 1.0f) {
@@ -3006,7 +3006,7 @@ bool Character::HandleState52(const StateMessage& msg)
             return false;
         }
         if (AnimOf(this)->IsDone(0, false)) {
-            AnimOf(this)->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, left ? 0xDBA560B4u : 0xE5E2746Eu, 0, true, -1, 0);
+            AnimOf(this)->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, left ? ape::NameHash("WallClimb_Jump_L_Loop") : 0xE5E2746Eu, 0, true, -1, 0);
         } else {
             // Close to the end (on the ground plane): start the landing.
             const float dx = climb->field_130.x - transform.translation.x;
@@ -3043,7 +3043,7 @@ bool Character::HandleState52(const StateMessage& msg)
         }
         physics->velocity = {0.0f, 0.0f, 0.0f, 0.0f};
         if (FramesInState(2) == 0) {
-            AnimOf(this)->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, left ? 0x7A17F157u : 0x112A185Du, 0, true, -1, 0);
+            AnimOf(this)->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, left ? 0x7A17F157u : ape::NameHash("WallClimb_Jump_R_Land_Finish"), 0, true, -1, 0);
         } else if (AnimOf(this)->IsDone(0, false)) {
             SetState(1, kClimb_Idle);
             return false;
@@ -3058,8 +3058,8 @@ bool Character::HandleState52(const StateMessage& msg)
 namespace {
 
 constexpr uint32_t kFxMode_ClimbSlide = 8;          // NOTE: the FX mode played while sliding
-constexpr uint32_t kScript_ClimbSlide = 0xB6AA8CF4u;
-constexpr uint32_t kVar_ClimbSlideSurface = 0xBC55788Du;
+constexpr uint32_t kScript_ClimbSlide = ape::NameHash("WallClimb_Slide_FX");
+constexpr uint32_t kVar_ClimbSlideSurface = ape::NameHash("Surface");
 
 void PushSlideContacts(components::WallClimbComponent* climb, float dt)
 {
@@ -3144,7 +3144,7 @@ bool Character::HandleState53(const StateMessage& msg)
             return true;
         }
         climbSlideSpeed = climb->value50;
-        PlayClimbClip(this, 0x4D01C182u);
+        PlayClimbClip(this, ape::NameHash("WallClimb_SlideDown_Start"));
         if (EntityComponent* fx = GetComponent(kComp_17))
             FxSetMode(fx, kFxMode_ClimbSlide);
         if (!data->script) {
@@ -3191,7 +3191,7 @@ struct PounceStateData {
     float rate;             // +0x1C 1 / leap time
     float meter;            // +0x20 the player's power, held through the pounce
 };
-constexpr uint32_t kClip_PounceLeap = 0x1ED4A889u;
+constexpr uint32_t kClip_PounceLeap = ape::NameHash("Pounce_Loop");
 
 } // namespace
 
@@ -3351,7 +3351,7 @@ namespace {
 enum BinocucomStep : int { kBino_Raise = 0, kBino_Open = 1, kBino_Aim = 2, kBino_PutAway = 3 };
 enum BinocucomShot : int { kShot_Ready = 0, kShot_Reloading = 1 };
 
-constexpr uint32_t kClip_BinocucomRaise = 0xD1192F9Bu;
+constexpr uint32_t kClip_BinocucomRaise = ape::NameHash("Equip_Binocucom_Pull_Out");
 constexpr int kAbility_Binocucom = 54;
 constexpr int kAbility_BinocucomShoot = 55;
 constexpr int kAbility_BinocucomTracking = 98;   // shots home in on an enemy
@@ -3619,27 +3619,27 @@ struct AttachKindInfo {
 };
 constexpr uint32_t kAttachKind_BlendLand = 0x08000000u;   // the land clip blends in over Climb.LandBlendTime
 const AttachKindInfo kAttachKinds[15] = {
-    {"Rail", 0xF8000000u, 0x73F1F4FEu, 0x73F0A2E7u, 0x73F15741u},
-    {"Point", 0xD0000000u, 0x958F9194u, 0x958E3F7Du, 0x958EF3D7u},
-    {"Pole", 0x48000000u, 0x8C7A5098u, 0x8C78FE81u, 0x8C79B2DBu},
-    {"Chain", 0x0A000000u, 0x8C7A5098u, 0x8C78FE81u, 0x8C79B2DBu},
-    {"Zipline", 0x0A000000u, 0xC0BC092Fu, 0xC0BAB718u, 0xC0BB6B72u},
-    {"Swing", 0x0A000000u, 0xFE605CE6u, 0xFE5F0ACFu, 0xFE5FBF29u},
+    {"Rail", 0xF8000000u, ape::NameHash("Attach_Rail_Land"), ape::NameHash("Attach_Rail_Idle"), 0x73F15741u},
+    {"Point", 0xD0000000u, ape::NameHash("Attach_Point_Land"), ape::NameHash("Attach_Point_Idle"), ape::NameHash("Attach_Point_Jump")},
+    {"Pole", 0x48000000u, ape::NameHash("Attach_Pole_Land"), ape::NameHash("Attach_Pole_Idle"), ape::NameHash("Attach_Pole_Jump")},
+    {"Chain", 0x0A000000u, ape::NameHash("Attach_Pole_Land"), ape::NameHash("Attach_Pole_Idle"), ape::NameHash("Attach_Pole_Jump")},
+    {"Zipline", 0x0A000000u, ape::NameHash("Attach_Zipline_Land"), ape::NameHash("Attach_Zipline_Idle"), 0xC0BB6B72u},
+    {"Swing", 0x0A000000u, 0xFE605CE6u, ape::NameHash("Attach_Swing_Idle"), ape::NameHash("Attach_Swing_Jump")},
     {"Hang", 0x12000000u, 0xA93C8C1Eu, 0xA93B3A07u, 0xA93BEE61u},
-    {"Grind", 0x98000000u, 0xA07A5A90u, 0xA0790879u, 0xA079BCD3u},
-    {"Track", 0x98000000u, 0xA07A5A90u, 0xA0790879u, 0xA079BCD3u},
-    {"Spring", 0x0F000000u, 0x99130DE3u, 0x00000000u, 0x99127026u},
-    {"Sidle", 0x40000000u, 0x6E0642BDu, 0x6E04F0A6u, 0x6E05A500u},
-    {"Edge", 0x12000000u, 0xAE5D75B3u, 0xAE5C239Cu, 0xAE5CD7F6u},
+    {"Grind", 0x98000000u, ape::NameHash("Attach_Grind_Land"), 0xA0790879u, ape::NameHash("Attach_Grind_Jump")},
+    {"Track", 0x98000000u, ape::NameHash("Attach_Grind_Land"), 0xA0790879u, ape::NameHash("Attach_Grind_Jump")},
+    {"Spring", 0x0F000000u, ape::NameHash("Attach_Spring_Land"), 0x00000000u, ape::NameHash("Attach_Spring_Jump")},
+    {"Sidle", 0x40000000u, 0x6E0642BDu, ape::NameHash("Attach_Sidle_Idle"), ape::NameHash("Attach_Sidle_Jump")},
+    {"Edge", 0x12000000u, ape::NameHash("Attach_Edge_Land"), ape::NameHash("Attach_Edge_Idle"), ape::NameHash("Attach_Edge_Jump")},
     {"Vehicle", 0xD0000000u, 0u, 0u, 0u},
     {"Stealth", 0x50000000u, 0u, 0u, 0u},
     {"None", 0x00000000u, 0u, 0u, 0u},   // the attach jump (layer 1 state 14)
 };
 
 // Grind loop clip facing along / against the motion (0x00ACB0F4).
-constexpr uint32_t kGrindLoopClips[2] = {0xA0790879u, 0x431C0FFDu};
-constexpr uint32_t kClip_SuperGrindStart = 0x56D0D2A0u;
-constexpr uint32_t kClip_SuperGrindLoop = 0x65E27486u;
+constexpr uint32_t kGrindLoopClips[2] = {0xA0790879u, ape::NameHash("Attach_Grind_Reverse")};
+constexpr uint32_t kClip_SuperGrindStart = ape::NameHash("Super_Rail_Charge_Start");
+constexpr uint32_t kClip_SuperGrindLoop = ape::NameHash("Super_Rail_Charge_Loop");
 constexpr int kAbility_SuperGrind = 32;
 constexpr uint32_t kAction_SuperGrind = 13;   // NOTE: action name from use
 constexpr uint64_t kClass_SuperGrind = 0x400;
@@ -3890,7 +3890,7 @@ struct ZiplineData {
 constexpr uint32_t kZipline_Backward = 0x80000000u;
 enum ZiplineStep : int { kZipline_Land = 0, kZipline_Hang = 1 };
 // Hang clip: frozen and scrubbed by the swing angle.
-constexpr uint32_t kClip_ZiplineSwing = 0x838829E5u;
+constexpr uint32_t kClip_ZiplineSwing = ape::NameHash("Attach_Zipline_L_to_R");
 constexpr float kTwoPi = 6.2831855f;
 
 } // namespace
@@ -4062,8 +4062,8 @@ struct HookSwingData {
 };
 constexpr uint32_t kHookSwing_High = 0x80000000u;   // swinging with enough energy for the high loop
 enum HookSwingStep : int { kHookSwing_Land = 0, kHookSwing_Swing = 1 };
-constexpr uint32_t kClip_HookSwingHigh = 0xCD372D2Bu;   // scrubbed by the cycle phase
-constexpr uint32_t kClip_HookSwingHang = 0xFE5F0ACFu;   // the Swing kind's hang loop
+constexpr uint32_t kClip_HookSwingHigh = ape::NameHash("Attach_Swing_Cycle");  // scrubbed by the cycle phase
+constexpr uint32_t kClip_HookSwingHang = ape::NameHash("Attach_Swing_Idle");  // the Swing kind's hang loop
 const ape::Vec3 kSwingUp = {0.0f, 1.0f, 0.0f, 0.0f};   // 0x01164B60
 const ape::Vec3 kZero3 = {0.0f, 0.0f, 0.0f, 0.0f};      // 0x01164B40
 
@@ -4255,8 +4255,8 @@ constexpr uint16_t kRail_KeepFarEnd = 0x0100;     // the t = 1 end does not let 
 
 enum RailStep : int { kRail_Land = 0, kRail_Idle = 1, kRail_Walk = 2, kRail_Turn = 5, kRail_Leave = 6 };
 // Walk / run / sprint loops (0x00ACB088).
-constexpr uint32_t kRailWalkClips[3] = {0x73F6F4DCu, 0x0BFFA4F8u, 0x4C0FE86Du};
-constexpr uint32_t kClip_RailTurnaround = 0x43D4B15Du;
+constexpr uint32_t kRailWalkClips[3] = {ape::NameHash("Attach_Rail_Walk"), ape::NameHash("Attach_Rail_Run"), 0x4C0FE86Du};
+constexpr uint32_t kClip_RailTurnaround = ape::NameHash("Attach_Rail_TurnAround");
 constexpr int kAbility_ClimbRailSprint = 0x1D;   // NOTE: index from use; held with action 3
 constexpr uint32_t kComp_Fx = 0x17;
 constexpr float kRailStickCone = 1.0471976f;     // 60 degrees
@@ -4574,14 +4574,14 @@ constexpr uint32_t kAttachKind_BlendLandPole = 0x10000000u;   // NOTE: the pole 
 constexpr uint32_t kType_PoleCarrier = 44;          // a RopeEntity: its world object orients the pole
 
 // Idle clips facing up / hanging reversed (0x00ACB0A8 on the stack).
-constexpr uint32_t kPoleIdleClips[2] = {0x8C78FE81u, 0x93101FADu};
+constexpr uint32_t kPoleIdleClips[2] = {ape::NameHash("Attach_Pole_Idle"), ape::NameHash("Attach_Pole_Idle_Ice")};
 // Climb loops up / down (0x00ACB0B0), picked by direction xor reversed.
-constexpr uint32_t kPoleClimbClips[2] = {0xC64044B2u, 0x373A2CF9u};
+constexpr uint32_t kPoleClimbClips[2] = {ape::NameHash("Attach_Pole_Climb_Up"), ape::NameHash("Attach_Pole_Climb_Down")};
 // Super slide start / loop clips for steps 5 and 6 (records at 0x00ACB0B8).
 constexpr uint32_t kPoleSuperStartClips[2] = {0x340F3861u, 0x6C38C468u};
-constexpr uint32_t kPoleSuperLoopClips[2] = {0x964FD2A5u, 0x5E5129BEu};
-constexpr uint32_t kClip_PoleSuperChargeStart = 0xEBF8F43Au;
-constexpr uint32_t kClip_PoleSuperChargeLoop = 0xACC2B7ACu;
+constexpr uint32_t kPoleSuperLoopClips[2] = {ape::NameHash("Super_Pole_Up_Loop"), ape::NameHash("Super_Pole_Down_Loop")};
+constexpr uint32_t kClip_PoleSuperChargeStart = ape::NameHash("Super_Pole_Charge_Start");
+constexpr uint32_t kClip_PoleSuperChargeLoop = ape::NameHash("Super_Pole_Charge_Loop");
 
 // Length of a spline instance's path (0x0074CFB0).
 // @func 0x0074CFB0 SplineLength
@@ -5026,16 +5026,16 @@ enum TrackCamMode : int { kTrackCam_None = 0, kTrackCam_Fixed = 1, kTrackCam_Fol
 constexpr uint32_t kTrackCam_KeepOnTop = 4;              // CamMode bit 2
 constexpr uint32_t kSplineKindMask_Track = 1u << 13;
 
-constexpr uint32_t kClip_TrackLand = 0xA07A5A90u;
-constexpr uint32_t kClip_TrackAir = 0x58750DF1u;
+constexpr uint32_t kClip_TrackLand = ape::NameHash("Attach_Grind_Land");
+constexpr uint32_t kClip_TrackAir = ape::NameHash("Attach_Grind_ApproachLoop");
 // Ride clips: straight, leaning one way, the other (0x00ACB134).
-constexpr uint32_t kTrackLeanClips[3] = {0xA0790879u, 0xA07A68ACu, 0x6F290DF7u};
+constexpr uint32_t kTrackLeanClips[3] = {0xA0790879u, ape::NameHash("Attach_Grind_Left"), ape::NameHash("Attach_Grind_Right")};
 // Jump clips by jump (single / double) and transfer direction (0x00ACB140).
-constexpr uint32_t kTrackJumpClips[2][3] = {{0xA079BCD3u, 0x68FDDFE0u, 0x68FDDFE6u},
-                                             {0xFBBE0C64u, 0x046C8F31u, 0x046C8F37u}};
+constexpr uint32_t kTrackJumpClips[2][3] = {{ape::NameHash("Attach_Grind_Jump"), ape::NameHash("Attach_Grind_Jump_L"), ape::NameHash("Attach_Grind_Jump_R")},
+                                             {0xFBBE0C64u, ape::NameHash("Attach_Grind_DoubleJump_L"), ape::NameHash("Attach_Grind_DoubleJump_R")}};
 constexpr uint32_t kAction_TrackJump = 0;
 constexpr uint32_t kAction_TrackHoldStraight = 17;   // NOTE: only read while a shooting component exists
-constexpr uint32_t kVar_AttachSurface = 0xBC55788Du;
+constexpr uint32_t kVar_AttachSurface = ape::NameHash("Surface");
 const ape::Vec3 kWorldUp = {0.0f, 1.0f, 0.0f, 0.0f};
 
 float TrackJumpHeight(int jump)
@@ -5482,8 +5482,8 @@ constexpr uint32_t kMove_FromSuperSpire = 0x00080000u;
 constexpr uint32_t kMove_SpireArc = 0x005F0000u;         // bits the spire arc launch sets
 constexpr uint64_t kClass_0800 = 0x800;                  // NOTE: class bit 11, meaning unknown
 constexpr uint32_t kSuperSpireMode_Ballistic = 4;
-constexpr uint32_t kClip_SuperSpireJump = 0x68907597u;
-constexpr uint32_t kClip_Jump0800 = 0xAE71B8C2u;
+constexpr uint32_t kClip_SuperSpireJump = ape::NameHash("Super_Spire_Launch");
+constexpr uint32_t kClip_Jump0800 = ape::NameHash("Attach_Super_Spring_Jump");
 
 // Splines a character hangs below: aim two body heights lower.
 bool HangsBelow(uint8_t kind) { return kind == 4 || kind == 5 || kind == 7 || kind == 8 || kind == 9 || kind == 11; }
@@ -5705,13 +5705,13 @@ constexpr uint64_t kPointClass_Player = 0x1;
 constexpr uint64_t kPointClass_KeepFacing = 0x2;
 constexpr uint64_t kPointClass_SuperSpire = 0x200;
 constexpr uint32_t kTypeBit_PointTarget = 3;
-constexpr uint32_t kClip_PointSuperStart = 0xD96FD1DBu;
-constexpr uint32_t kClip_PointSuperLoop = 0x6A1921EBu;
-constexpr uint32_t kClip_PointAttackAim = 0xB269C10Bu;
-constexpr uint32_t kClip_PointTurnScrub = 0xB96B91DAu;
+constexpr uint32_t kClip_PointSuperStart = ape::NameHash("Super_Spire_Charge_Start");
+constexpr uint32_t kClip_PointSuperLoop = ape::NameHash("Super_Spire_Charge_Loop");
+constexpr uint32_t kClip_PointAttackAim = ape::NameHash("Spire_Attack_Charge");
+constexpr uint32_t kClip_PointTurnScrub = ape::NameHash("Attach_Point_Turn_L_to_R");
 // Idle / turn left / turn right (0x00ACB094).
-constexpr uint32_t kPointTurnClips[3] = {0x958E3F7Du, 0x7EB41A73u, 0x7EB41A79u};
-constexpr uint32_t kPointState_SuperOn = 0x55AA3208u;    // handed to slot 32
+constexpr uint32_t kPointTurnClips[3] = {ape::NameHash("Attach_Point_Idle"), 0x7EB41A73u, 0x7EB41A79u};
+constexpr uint32_t kPointState_SuperOn = ape::NameHash("Super_Spire_FX_On");  // handed to slot 32
 constexpr uint32_t kPointState_SuperOff = 0x5F9C0E46u;
 
 // Spline kinds whose attach point sits a collision height above the spline
@@ -6098,7 +6098,7 @@ constexpr uint16_t kAttachFlag_RaysDone = 0x0200;       // the end rays ran this
 constexpr uint16_t kAttachFlag_Binocucom = 0x0800;      // the binocucom was opened while attached
 constexpr uint16_t kAttachFlag_FxStarted = 0x8000;      // the kind's FX script was started
 
-constexpr uint32_t kVar_AttachT = 0x1A8F0F2Du;   // float on the carrying entity's anim script: where the character is
+constexpr uint32_t kVar_AttachT = ape::NameHash("ClimbAmount");  // float on the carrying entity's anim script: where the character is
 
 constexpr int kAbility_AttachCombat = 36;     // NOTE: abilities named from use
 constexpr int kAbility_SpringCharge = 33;
@@ -6141,7 +6141,7 @@ void SetCarrierAttachT(ape::world::ApeSplineInstance* spline, float t)
 {
     if (!spline)
         return;
-    auto* carrier = static_cast<Entity*>(spline->GetRoot()->GetUserData(0x02235C33u));   // "pEntity"
+    auto* carrier = static_cast<Entity*>(spline->GetRoot()->GetUserData(ape::NameHash("pEntity")));
     if (!carrier)
         return;
     auto* script = static_cast<ape::ApeAnimScriptInstance*>(carrier->GetAnimScript());
@@ -6277,7 +6277,7 @@ bool Character::HandleState3(const StateMessage& msg)
             if (kind == kKind_Zipline || kind == kKind_Grind || kind == kKind_Track || kind == kKind_Vehicle)
                 limit = FLT_MAX;
             if (ape::world::ApeSplineInstance* spline = data->spline; spline && spline->GetParent()) {
-                auto* carrier = static_cast<Entity*>(spline->GetRoot()->GetUserData(0x02235C33u));
+                auto* carrier = static_cast<Entity*>(spline->GetRoot()->GetUserData(ape::NameHash("pEntity")));
                 if (carrier && carrier->GetCharacterComponent())
                     limit = FLT_MAX;
             }
@@ -7040,15 +7040,15 @@ enum SpringStep : int { kSpring_Land = 0, kSpring_Idle = 1, kSpring_Charge = 2 }
 // NOTE: ability 25's prompt is driven by the lean; its name is unknown.
 constexpr int kAbility_SpringLeanPrompt = 25;
 constexpr int kAttachJumpState = 14;                       // layer 1 state of the attach jump
-constexpr uint32_t kClip_SpringLean = 0x91887CACu;         // scrubbed by the lean
-constexpr uint32_t kClip_SpringChargeStart = 0x2043922Eu;
+constexpr uint32_t kClip_SpringLean = ape::NameHash("Attach_Spring_Charge");  // scrubbed by the lean
+constexpr uint32_t kClip_SpringChargeStart = ape::NameHash("Attach_Super_Spring_Start");
 constexpr uint32_t kClip_SpringChargeLoop = 0xAE710468u;
-constexpr uint32_t kScript_SuperChargeStart = 0xD96FD1DBu; // character script, as on the point and pole
-constexpr uint32_t kFxState_Idle = 0x002237D4u;            // "Idle"
-constexpr uint32_t kFxState_End = 0x00010CBBu;             // "End"
-constexpr uint32_t kFxState_Charge = 0x766A16B4u;
-constexpr uint32_t kFxState_SuperJump = 0x856C17B3u;
-constexpr uint32_t kFxChild_Name = 0xB449C481u;            // descendant handed to the FX script
+constexpr uint32_t kScript_SuperChargeStart = ape::NameHash("Super_Spire_Charge_Start");  // character script, as on the point and pole
+constexpr uint32_t kFxState_Idle = ape::NameHash("Idle");
+constexpr uint32_t kFxState_End = ape::NameHash("End");
+constexpr uint32_t kFxState_Charge = ape::NameHash("Charge");
+constexpr uint32_t kFxState_SuperJump = ape::NameHash("Launch");
+constexpr uint32_t kFxChild_Name = ape::NameHash("SirGallethSwordBack");  // descendant handed to the FX script
 constexpr uint32_t kFxVar_Object = 0x92915E16u;            // its object variable
 
 } // namespace
@@ -7344,11 +7344,11 @@ constexpr uint32_t kAction_Throw = 4;
 constexpr uint32_t kTypeBit_ThrowCharacter = 3;
 constexpr uint32_t kTypeBit_ThrowProp = 5;    // TargetableCBase
 constexpr uint64_t kClass_TargetingPlayer = 0x8000;
-constexpr uint32_t kHud_ThrowPrompt = 0x77C531F4u;        // TOC 0xF64D0C
+constexpr uint32_t kHud_ThrowPrompt = ape::NameHash("RightButtonPrimary");  // TOC 0xF64D0C
 constexpr uint32_t kScriptState_Thrown = 0xDCE7F847u;
-constexpr uint32_t kClip_ThrowAimIdle = 0x002237D4u;
+constexpr uint32_t kClip_ThrowAimIdle = ape::NameHash("Idle");
 // Wind-up and release clips (0x00ACAE18): aimed, simple.
-constexpr uint32_t kThrowClips[2][2] = {{0xBD2E3189u, 0xD1D3C42Cu}, {0xF9892027u, 0x20D6A94Eu}};
+constexpr uint32_t kThrowClips[2][2] = {{ape::NameHash("Throw_Start"), ape::NameHash("Throw_Finish")}, {ape::NameHash("SetDown_Start"), 0x20D6A94Eu}};
 constexpr int kImpact_Normal = 0;
 constexpr int kImpact_KnockOut = 2;
 
@@ -7384,7 +7384,7 @@ constexpr uint32_t kAirThrow_Forced = 0x10000000u;
 constexpr int kImpact_Mode3 = 3;
 enum AirThrowStep : int { kAirThrow_WindUp = 0, kAirThrow_Let = 1 };
 // Wind-up and release clips (0x00ACAF60).
-constexpr uint32_t kAirThrowClips[2] = {0x1AC6A6F8u, 0x2749FC9Du};
+constexpr uint32_t kAirThrowClips[2] = {ape::NameHash("Jump_Throw_Start"), ape::NameHash("Jump_Throw_Finish")};
 const ape::Vec3 kThrowForward = {0.0f, 0.0f, 1.0f, 0.0f};   // 0x01164B70
 
 } // namespace
@@ -8035,26 +8035,26 @@ constexpr uint32_t kTargets_Sneak = 0;
 constexpr uint32_t kTargets_Use = 3;
 constexpr uint32_t kTargets_Carry = 4;
 constexpr uint32_t kGroundMaterial_Special = 15;   // NOTE: reported to the game log
-constexpr uint32_t kHud_SprintAttack = 0x2AC9ADE1u;
-constexpr uint32_t kHud_Prompt = 0x77C531F4u;         // TOC 0xF64D0C
-constexpr uint32_t kScriptEnd = 0x00010CBBu;           // "End"
-constexpr uint32_t kAttackStopClip = 0xB36A8124u;
+constexpr uint32_t kHud_SprintAttack = ape::NameHash("FX_SlyRobinFocus");
+constexpr uint32_t kHud_Prompt = ape::NameHash("RightButtonPrimary");  // TOC 0xF64D0C
+constexpr uint32_t kScriptEnd = ape::NameHash("End");
+constexpr uint32_t kAttackStopClip = ape::NameHash("UpperBody");
 constexpr float kDeg = 0.0174533f;
 
 // Clips.
-constexpr uint32_t kClip_GroundIdle = 0x002237D4u;
-constexpr uint32_t kClip_GroundWalk = 0x002889C9u;
+constexpr uint32_t kClip_GroundIdle = ape::NameHash("Idle");
+constexpr uint32_t kClip_GroundWalk = ape::NameHash("Walk");
 constexpr uint32_t kClip_GroundRun = 0x00013E6Bu;
-constexpr uint32_t kClip_TurnOffset = 0x0ECDBE08u;
-constexpr uint32_t kClip_EdgePeer = 0xB53ACAA4u;
-constexpr uint32_t kClip_Sprint[2] = {0x922FF61Au, 0x3B8B3D35u};          // plain / super (0x00ACB444)
-constexpr uint32_t kClip_Skid[3] = {0x6D198307u, 0x8CC4E914u, 0x8CC4E91Au};   // 0x00ACB468
+constexpr uint32_t kClip_TurnOffset = ape::NameHash("Idle_Turn");
+constexpr uint32_t kClip_EdgePeer = ape::NameHash("Edge_Peer");
+constexpr uint32_t kClip_Sprint[2] = {ape::NameHash("Sprint"), ape::NameHash("SuperSprint")};  // plain / super (0x00ACB444)
+constexpr uint32_t kClip_Skid[3] = {ape::NameHash("Sprint_Stop"), ape::NameHash("Sprint_Stop_L"), ape::NameHash("Sprint_Stop_R")};  // 0x00ACB468
 // Per step 5-20 (0x00ACB474): strafe, aimed walk, aimed run, aim dodge.
 constexpr uint32_t kClip_Steps[16] = {
-    0x992F3916u, 0x992F391Cu, 0x992F3922u, 0x992F3912u,
-    0xC68123AAu, 0xC68123B0u, 0xC68123B6u, 0xC68123A6u,
-    0xD49D8BD8u, 0xD49D8BDEu, 0xD49D8BE4u, 0xD49D8BD4u,
-    0x33FDD8A4u, 0x33FDD8AAu, 0x33FDD8B0u, 0x33FDD8A0u,
+    ape::NameHash("Strafe_F"), ape::NameHash("Strafe_L"), ape::NameHash("Strafe_R"), ape::NameHash("Strafe_B"),
+    ape::NameHash("Aim_Walk_F"), ape::NameHash("Aim_Walk_L"), ape::NameHash("Aim_Walk_R"), ape::NameHash("Aim_Walk_B"),
+    ape::NameHash("Aim_Run_F"), ape::NameHash("Aim_Run_L"), ape::NameHash("Aim_Run_R"), ape::NameHash("Aim_Run_B"),
+    ape::NameHash("Aim_Dodge_F"), ape::NameHash("Aim_Dodge_L"), ape::NameHash("Aim_Dodge_R"), ape::NameHash("Aim_Dodge_B"),
 };
 uint32_t StepClip(int step) { return kClip_Steps[step - kStep_Strafe]; }
 
@@ -9545,11 +9545,11 @@ enum TakedownStep : int {
 constexpr uint32_t kTakedown_Variant = 0x80000000u;
 constexpr uint32_t kType_TakedownTarget = 4;               // Entity::typeBits bit 4
 constexpr uint64_t kClass_TakingDown = 0x20000;            // bit 17 while a takedown runs
-constexpr uint32_t kTakedownLineUpClip = 0xDE167194u;
-constexpr uint32_t kTakedownClips[2] = {0x88B19311u, 0xB37EC901u};   // by variant (0x00ACACC4)
-constexpr uint32_t kTakedownScriptState_RootMotion = 0x7B9C8093u;    // the script state driven by the clip's root motion
-constexpr uint32_t kScriptVar_Target = 0x03F0D768u;
-constexpr uint32_t kScriptVar_Input = 0x04295FAAu;          // "Input"
+constexpr uint32_t kTakedownLineUpClip = ape::NameHash("Sneak_Attack_Slam_Start");
+constexpr uint32_t kTakedownClips[2] = {ape::NameHash("Sneak_Attack_Slam"), ape::NameHash("Sneak_Attack_CoinRipper")};  // by variant (0x00ACACC4)
+constexpr uint32_t kTakedownScriptState_RootMotion = ape::NameHash("Finish");  // the script state driven by the clip's root motion
+constexpr uint32_t kScriptVar_Target = ape::NameHash("Enemy");
+constexpr uint32_t kScriptVar_Input = ape::NameHash("Input");
 constexpr uint32_t kAction_TakedownInput = 4;               // kAction_Attack0
 constexpr uint32_t kPhysInput_ClearAnimVel = 0x08000000u;
 constexpr uint32_t kPhysInput_UseAnimVel = 0x04000000u;
@@ -9837,16 +9837,16 @@ enum ItemUseStep : int {
 };
 // Locomotion while robbing: 0 stand, 1 wheelchair roll, 2-5 strafe forward,
 // right, back, left.
-constexpr uint32_t kItemUseGaitClips[6] = {0x002237D4u, 0x002889C9u, 0x992F3916u,
-                                           0x992F391Cu, 0x992F3912u, 0x992F3922u};
-constexpr uint32_t kItemUseUpperLayer = 0xB36A8124u;   // anim layer of the grab clip on the move
+constexpr uint32_t kItemUseGaitClips[6] = {ape::NameHash("Idle"), ape::NameHash("Walk"), ape::NameHash("Strafe_F"),
+                                           ape::NameHash("Strafe_L"), ape::NameHash("Strafe_B"), ape::NameHash("Strafe_R")};
+constexpr uint32_t kItemUseUpperLayer = ape::NameHash("UpperBody");  // anim layer of the grab clip on the move
 constexpr int kGA_PickpocketOnTheMove = 47;            // NOTE: named from its use here
 constexpr int kWheelchairPickArm = 1;
 constexpr uint64_t kClass_ItemUseMoving = 0x02;       // NOTE: set while the robber walks on its own
-constexpr uint32_t kBone_CaneTip = 0x03D69F9Cu;       // cane bone stretched towards the item
-constexpr uint32_t kBone_Hand = 0x7E956482u;          // NOTE: the hand the cane is held in
-constexpr uint32_t kCane_Wrench = 0xCBEBC6C2u;
-constexpr uint32_t kCane_Amp = 0x635FB09Fu;
+constexpr uint32_t kBone_CaneTip = ape::NameHash("Crook");  // cane bone stretched towards the item
+constexpr uint32_t kBone_Hand = ape::NameHash("Hand_R");  // NOTE: the hand the cane is held in
+constexpr uint32_t kCane_Wrench = ape::NameHash("RatchetWrench");
+constexpr uint32_t kCane_Amp = ape::NameHash("ColeAmp");
 
 // Which way the world-space move input points in the character's frame, as
 // strafe quadrant 0 forward, 1 right, 2 back, 3 left.
@@ -10106,7 +10106,7 @@ constexpr int kFootStep_Walk = 2;
 constexpr int kFootStep_Run = 3;
 constexpr int kFootStep_Skid = 4;
 constexpr uint32_t kFootIkName = 0x001F3381u;
-constexpr uint32_t kAttackLayerClip = 0xB36A8124u;   // the attack layer stopped on exit
+constexpr uint32_t kAttackLayerClip = ape::NameHash("UpperBody");  // the attack layer stopped on exit
 
 // GroundLocoData::moveFlags2 bits owned by this state. NOTE: names from use.
 constexpr uint32_t kLoco_NoOrient = 0x80000000u;      // the step drives the body itself this frame
@@ -10937,8 +10937,8 @@ namespace entity {
 
 namespace {
 
-constexpr uint32_t kClip_SlamWindUp = 0x286207C8u;
-constexpr uint32_t kClip_SlamRelease = 0xCD1AB5CDu;
+constexpr uint32_t kClip_SlamWindUp = ape::NameHash("Slam_Start");
+constexpr uint32_t kClip_SlamRelease = ape::NameHash("Slam_Finish");
 constexpr uint32_t kTrophy_Slams = 0x0026E045u;       // NOTE: also the knock-out damage type
 constexpr uint32_t kDamage_SlamKnockOut = 0x0026E045u;
 constexpr int kAbility_SlamKnockOut = 106;           // slammed props kill what they touch
@@ -11034,8 +11034,8 @@ namespace entity {
 namespace {
 
 constexpr uint32_t kClip_WallAttachJump = 0x8318A475u;
-constexpr uint32_t kClip_WallAttachLand = 0xAC1F99F9u;
-constexpr uint32_t kClip_WallAttachIdle = 0xC0424C88u;
+constexpr uint32_t kClip_WallAttachLand = ape::NameHash("WallClimb_Attach");
+constexpr uint32_t kClip_WallAttachIdle = ape::NameHash("WallClimb_Idle");
 constexpr float kWallAttachArriveDistance = 0.1f;
 constexpr float kWallAttachArriveAngle = 0.2617994f;    // 15 degrees
 constexpr float kWallAttachLandDistanceSq = 12.25f;     // the landing clip starts 3.5 units out
@@ -11193,8 +11193,8 @@ enum EdgeStep : int { kEdge_Hang = 0, kEdge_ClimbUp = 1 };
 // Layer 3 of the hang: 0 grab, 1 idle, 2 turn to a target below, 3 hold it, 4 turn back.
 enum EdgeHangSub : int { kEdgeSub_Grab = 0, kEdgeSub_Idle = 1, kEdgeSub_TurnOut = 2, kEdgeSub_Target = 3, kEdgeSub_TurnBack = 4 };
 // Clips per layer 3 sub step (0x00ACB1BC).
-constexpr uint32_t kEdgeHangClips[5] = {0xAE5D75B3u, 0xAE5C239Cu, 0xA1F128D9u, 0xEA4A3A88u, 0x9C3409FAu};
-constexpr uint32_t kClip_EdgeClimbUp = 0x1CD75BCDu;
+constexpr uint32_t kEdgeHangClips[5] = {ape::NameHash("Attach_Edge_Land"), ape::NameHash("Attach_Edge_Idle"), 0xA1F128D9u, 0xEA4A3A88u, 0x9C3409FAu};
+constexpr uint32_t kClip_EdgeClimbUp = ape::NameHash("Attach_Edge_Climb");
 constexpr int kAbility_EdgeTakedown = 40;   // NOTE: named from use (targets below the ledge)
 constexpr uint32_t kAir_EdgeDrop = 0x00400000u;   // NOTE: set when the ledge drops the character
 constexpr uint32_t kMove2_EdgeClimbUp = 0x08000000u;   // NOTE: set with kMove2_LandMove after climbing up
@@ -11441,13 +11441,13 @@ enum CrawlStep : int { kCrawl_Enter = 0, kCrawl_Begin = 1, kCrawl_Move = 2, kCra
 // Layer 3 movement kinds; the loop clips are at 0x00ACADE4.
 enum CrawlMove : int { kCrawlMove_Idle = 0, kCrawlMove_Forward = 1, kCrawlMove_TurnLeft = 2, kCrawlMove_TurnRight = 3,
                        kCrawlMove_Back = 4, kCrawlMove_Attack = 5 };
-constexpr uint32_t kCrawlMoveClips[5] = {0x4E9BF10Cu, 0x67EB920Eu, 0x67EB9214u, 0x67EB921Au, 0x67EB920Au};
-constexpr uint32_t kClip_CrawlEnter = 0x85763A0Au;
+constexpr uint32_t kCrawlMoveClips[5] = {ape::NameHash("Crawl_Idle"), ape::NameHash("Crawl_F"), ape::NameHash("Crawl_L"), ape::NameHash("Crawl_R"), ape::NameHash("Crawl_B")};
+constexpr uint32_t kClip_CrawlEnter = ape::NameHash("Crawl_Start");
 constexpr uint64_t kClass_Crawling = 0x10;
 constexpr uint32_t kMove2_Crawl = 0x80000000u;    // NOTE: set every crawling frame
 constexpr int kAbility_CrawlAttack = 15;
 constexpr uint32_t kAction_CrawlAttack = 4;
-constexpr uint32_t kChildPart_KeptWhileCrawling = 0x03D69F9Cu;   // NOTE: the one attached part left visible
+constexpr uint32_t kChildPart_KeptWhileCrawling = ape::NameHash("Crook");  // NOTE: the one attached part left visible
 // Materials of the body left visible by the crawl camera (TOC 0x00F649B4).
 const char* const kCrawlVisibleMaterials[11] = {"Mat_%s_ArmL",  "Mat_%s_ArmR",   "Mat_%s_ArmMetalL", "Mat_%s_ArmMetalR",
                                                 "Mat_%s_HandL", "Mat_%s_HandR",  "Mat_%s_Crook",     "Mat_%s_Weapon",
@@ -11747,9 +11747,9 @@ namespace {
 
 constexpr uint32_t kPickUp_Variant = 0x80000000u;   // ability 98: the second set of clips
 enum PickUpStep : int { kPickUp_Turn = 0, kPickUp_Lift = 1, kPickUp_Attach = 2 };
-constexpr uint32_t kPickUpTurnClips[2] = {0xAA949B3Du, 0xEBAD470Bu};   // 0x00ACAE10
-constexpr uint32_t kClip_PickUpLift = 0xBAEA4FEDu;
-constexpr uint32_t kClip_PickUpAttach = 0x913A90F8u;
+constexpr uint32_t kPickUpTurnClips[2] = {ape::NameHash("Attack_Stomp_Start"), ape::NameHash("Attack_MegaStomp_Start")};  // 0x00ACAE10
+constexpr uint32_t kClip_PickUpLift = ape::NameHash("Attack_Stomp_Arc");
+constexpr uint32_t kClip_PickUpAttach = ape::NameHash("Attack_Stomp_Finish");
 constexpr int kAbility_PickUpVariant = 98;
 constexpr uint64_t kClass_BeingPickedUp = 0x20000;   // on the target while it is taken
 constexpr uint32_t kMsg_PickedUp = 0x0E85C14Bu;      // posted to the target when it leaves the ground
@@ -12140,14 +12140,14 @@ constexpr uint32_t kPlayDead_CrouchHeld = 0x80000000u;
 constexpr uint32_t kPlayDead_StickHeld = 0x40000000u;   // stick held since entry
 enum PlayDeadStep : int { kPD_Drop = 0, kPD_Idle = 1, kPD_Forward = 2, kPD_Right = 3, kPD_Left = 4,
                           kPD_Back = 5, kPD_GetUp = 6, kPD_Pounce = 7 };
-const uint32_t kPlayDeadClips[6] = {0, 0xD702F21Bu, 0x976FC35Fu, 0x976FC365u, 0x976FC36Bu, 0x976FC35Bu};
-const uint32_t kPlayDeadScriptStates[6] = {0x04296E4Cu, 0x002237D4u, 0x67EB920Eu, 0x67EB9214u, 0x67EB921Au, 0x67EB920Au};
-constexpr uint32_t kClip_PlayDeadDrop = 0x09EF5ADBu;
+const uint32_t kPlayDeadClips[6] = {0, ape::NameHash("PlayDead_Idle"), 0x976FC35Fu, 0x976FC365u, 0x976FC36Bu, ape::NameHash("PlayDead_B")};
+const uint32_t kPlayDeadScriptStates[6] = {ape::NameHash("Intro"), ape::NameHash("Idle"), ape::NameHash("Crawl_F"), ape::NameHash("Crawl_L"), ape::NameHash("Crawl_R"), ape::NameHash("Crawl_B")};
+constexpr uint32_t kClip_PlayDeadDrop = ape::NameHash("PlayDead_Start");
 constexpr uint32_t kClip_PlayDeadGetUp = 0x09EF5A4Fu;
-constexpr uint32_t kClip_PounceStart = 0xBC251EFDu;
-constexpr uint32_t kScriptState_PlayDeadStart = 0x04B6FB5Bu;
+constexpr uint32_t kClip_PounceStart = ape::NameHash("Pounce_Start");
+constexpr uint32_t kScriptState_PlayDeadStart = ape::NameHash("Spawn");
 constexpr uint32_t kScriptState_PlayDeadEnd = 0x00010CBBu;
-constexpr uint32_t kHud_PlayDead = 0xC291AD15u;          // console word 0x00F64D40
+constexpr uint32_t kHud_PlayDead = ape::NameHash("SabertoothInfo");  // console word 0x00F64D40
 constexpr int kAbility_Pounce = 71;
 constexpr uint64_t kClass_PlayingDead = 0x01000000u;
 constexpr uint32_t kPhysFlag_DirectVelocity = 0x04000000u;   // NOTE: name from use
@@ -12513,12 +12513,12 @@ constexpr int kState0_Attached = 3;
 constexpr int kAbility_Rewind = 72;
 constexpr uint64_t kClass_DeathFall = 0x800000;       // falling to death (water, cliff) NOTE: name from use
 constexpr uint32_t kPhysInput_Frozen = 0x80000000u;   // PhysicsComponent::input.flags: the body holds still
-constexpr uint32_t kHud_Rewind = 0xE4043136u;
-constexpr uint32_t kMsg_CharacterDied = 0xDD92E72Bu;
-constexpr uint32_t kClip_Splash = 0x3D6D440Fu;
+constexpr uint32_t kHud_Rewind = ape::NameHash("FX_RewindStatic");
+constexpr uint32_t kMsg_CharacterDied = ape::NameHash("Teleport");
+constexpr uint32_t kClip_Splash = ape::NameHash("Damage_Water_Wriggle");
 constexpr uint32_t kClip_Drown = 0xA793BB4Cu;
-constexpr uint32_t kClip_CliffFall = 0xA2A30490u;
-constexpr uint32_t kClip_RewindStart = 0x0022EC2Eu;
+constexpr uint32_t kClip_CliffFall = ape::NameHash("Fall_Death");
+constexpr uint32_t kClip_RewindStart = ape::NameHash("Jump");
 constexpr uint32_t kClip_RewindLoop = 0x0020CF7Bu;
 constexpr int kSound_Splash = 5;      // Character::sounds
 constexpr int kSound_CliffFall = 6;

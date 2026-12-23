@@ -1,6 +1,7 @@
 // openTIT - Actor base: physical parts, physics states, nav obstacles and the
 // slot overrides that work on them (vtable 0x00B12898, 0x000E2FF0-0x000E8000).
 #include "sly/entity/ActorEntities.h"
+#include "ape/core/ApeString.h"
 
 #include "sly/anim/AnimController.h"
 #include "sly/anim/AnimLayer.h"
@@ -790,10 +791,10 @@ bool ActorEntity::FirstBodyCollisionLayer(uint32_t& layer) const
 uint32_t ActorDef::DefSlot6() const
 {
     switch (navMode) {
-    case 0x9260C26Eu:   // "Static"
-    case 0x41EB0AA3u:
-    case 0x29846DDAu:
-    case 0x4438A28Fu:   // "Obstacle"
+    case ape::NameHash("Static"):
+    case ape::NameHash("walkable"):
+    case ape::NameHash("blocker"):
+    case ape::NameHash("Obstacle"):
         return 1;
     default:
         return 0;

@@ -1,5 +1,6 @@
 // openTIT - <Physics> component (see PhysicsComponent.h).
 #include "sly/components/PhysicsComponent.h"
+#include "ape/core/ApeString.h"
 
 #include "sly/components/CharacterContactListener.h"
 #include "sly/components/ComponentDescs.h"
@@ -112,9 +113,9 @@ PhysicsComponent::PhysicsComponent(const PhysicsComponentDesc* desc)
 namespace {
 
 // User properties marking a body as an entity's (see objects/ObjectsHooks.h).
-constexpr uint32_t kProp_OwnerType = 0xA734004Du;       // "OwnerType"
-constexpr uint32_t kProp_OwnerPtr = 0x91C7CF5Bu;        // "OwnerPtr"
-constexpr uint32_t kOwnerType_Entity = 0x7A30D7E3u;     // "Entity"
+constexpr uint32_t kProp_OwnerType = ape::NameHash("OwnerType");
+constexpr uint32_t kProp_OwnerPtr = ape::NameHash("OwnerPtr");
+constexpr uint32_t kOwnerType_Entity = ape::NameHash("Entity");
 // Debug display colour of the character bodies (hkpCharacterRigidBodyCinfo::m_vdbColor).
 constexpr int32_t kCharacterVdbColor = int32_t(0xA0FF0000u);
 
@@ -251,9 +252,9 @@ ape::Vec3 GroundVelocityOf(const physics::Body* ground)
 namespace {
 
 constexpr float kDegToRad = 0.0174532924f;
-constexpr uint32_t kProp_EdgeGrabAbility = 0x89EEC189u;   // "EdgeGrab": edges of the body can be grabbed
-constexpr uint32_t kProp_NoEdgeGrab = 0xB96D7A4Au;        // the body's edges are never grabbed (tag mode 0)
-constexpr uint32_t kProp_SurfaceMaterial = 0x2CC3F147u;
+constexpr uint32_t kProp_EdgeGrabAbility = ape::NameHash("EdgeGrab");  // "EdgeGrab": edges of the body can be grabbed
+constexpr uint32_t kProp_NoEdgeGrab = ape::NameHash("NoEdgeGrab");  // the body's edges are never grabbed (tag mode 0)
+constexpr uint32_t kProp_SurfaceMaterial = ape::NameHash("SurfaceType");
 constexpr uint16_t kNoAdjacentFace = 0xFFFFu;
 // Contacts with an owner of this entity type do not count towards the ground friction.
 constexpr uint32_t kEntityType_NoGroundFriction = 3;

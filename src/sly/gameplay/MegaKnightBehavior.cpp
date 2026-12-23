@@ -14,26 +14,26 @@ namespace gameplay {
 
 namespace {
 
-constexpr uint32_t kHash_Name     = 0x0024728Bu;   // "Name"
-constexpr uint32_t kHash_Sequence = 0x7F1667C1u;   // "Sequence"
-constexpr uint32_t kHash_Time     = 0x00274ACDu;   // "Time"
-constexpr uint32_t kHash_Delay    = 0x03DEC163u;   // "Delay"
-constexpr uint32_t kHash_Count    = 0x03D558EFu;   // "count"
-constexpr uint32_t kHash_EaseIn   = 0x79792193u;   // "EaseIn"
+constexpr uint32_t kHash_Name     = ape::NameHash("Name");
+constexpr uint32_t kHash_Sequence = ape::NameHash("Sequence");
+constexpr uint32_t kHash_Time     = ape::NameHash("Time");
+constexpr uint32_t kHash_Delay    = ape::NameHash("Delay");
+constexpr uint32_t kHash_Count    = ape::NameHash("count");
+constexpr uint32_t kHash_EaseIn   = ape::NameHash("EaseIn");
 constexpr uint32_t kHash_A = 0x41u, kHash_R = 0x52u, kHash_X = 0x58u, kHash_Y = 0x59u;
 
 // Stamp element names.
-constexpr uint32_t kStamp_Pause  = 0x04862DD6u;    // "Pause"
-constexpr uint32_t kStamp_Angle  = 0x03B880B3u;    // "angle"
-constexpr uint32_t kStamp_Offset = 0x8ACA5893u;    // "offset"
+constexpr uint32_t kStamp_Pause  = ape::NameHash("Pause");
+constexpr uint32_t kStamp_Angle  = ape::NameHash("angle");
+constexpr uint32_t kStamp_Offset = ape::NameHash("offset");
 
 // Action element names.
-constexpr uint32_t kAction_Camera      = 0x760CB725u;   // "Camera"
-constexpr uint32_t kAction_Move        = 0x6A8A0D06u;
+constexpr uint32_t kAction_Camera      = ape::NameHash("Camera");
+constexpr uint32_t kAction_Move        = ape::NameHash("Missile");
 constexpr uint32_t kAction_Count       = 0x651BDBA8u;
-constexpr uint32_t kAction_GroundSmash = 0x60BB2C95u;   // "GroundSmash"
-constexpr uint32_t kAction_Pause       = 0x04862DD6u;   // "Pause"
-constexpr uint32_t kAction_Laser       = 0x044DC6ABu;   // "Laser"
+constexpr uint32_t kAction_GroundSmash = ape::NameHash("GroundSmash");
+constexpr uint32_t kAction_Pause       = ape::NameHash("Pause");
+constexpr uint32_t kAction_Laser       = ape::NameHash("Laser");
 constexpr uint32_t kAction_StampMove   = 0xD9ABF25Du;
 
 // "Entity.MegaKnight.Laser.DefaultDuration" and "Entity.MegaKnight.Missile.LeadDist".
@@ -91,11 +91,11 @@ void MegaKnightLaserAction::Parse(XmlElement* element)
 void MegaKnightMoveParams::Parse(XmlElement* element)
 {
     element->GetFloat(0x94A773B8u, &field_30, field_30);
-    element->GetFloat(0x7B738C62u, &field_34, field_34);
+    element->GetFloat(ape::NameHash("fallHeight"), &field_34, field_34);
     element->GetFloat(0xC687E664u, &field_38, field_38);
     element->GetFloat(0xC3C5F05Bu, &field_3C, field_3C);
     element->GetFloat(0x85AEB11Cu, &field_40, field_40);
-    element->GetFloat(0x8BB08F02u, &field_44, field_44);
+    element->GetFloat(ape::NameHash("LeadDist"), &field_44, field_44);
 }
 
 // @func 0x00302FB0 MegaKnightMoveAction::Parse
@@ -235,13 +235,13 @@ namespace gameplay {
 
 namespace {
 
-constexpr uint32_t kElem_Camera = 0x6155B001u;     // NOTE: name unknown (camera records)
-constexpr uint32_t kElem_Behavior = 0x88B4A252u;   // NOTE: name unknown
+constexpr uint32_t kElem_Camera = ape::NameHash("MegaKnightCameraDef");  // NOTE: name unknown (camera records)
+constexpr uint32_t kElem_Behavior = ape::NameHash("BEHAVIOR");
 constexpr uint32_t kElem_StampSet = 0xD9ABF25Du;   // NOTE: name unknown
-constexpr uint32_t kAttr_Name = 0x0024728Bu;       // "name"
+constexpr uint32_t kAttr_Name = ape::NameHash("name");
 // The camera record's values (MegaKnightCameraDef::values / easeTime).
 constexpr uint32_t kAttr_CameraValues[3] = {0x2A786531u, 0x99F2F517u, 0xABB0AF23u};   // NOTE: names unknown
-constexpr uint32_t kAttr_CameraEaseTime = 0xEE3F6AE0u;                                // NOTE: name unknown
+constexpr uint32_t kAttr_CameraEaseTime = ape::NameHash("EaseInTime");
 
 // The mega knight's description: the actor's.
 struct MegaKnightDefDesc : entity::ActorDefDesc {

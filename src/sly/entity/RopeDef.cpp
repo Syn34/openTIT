@@ -1,6 +1,7 @@
 // openTIT - Rope definitions: description parser, constructor, factory and
 // spawn (0x001B9B70-0x001BB6C4; see ActorDefs.h / RopeEntity.h).
 #include "sly/entity/ActorDefs.h"
+#include "ape/core/ApeString.h"
 #include "sly/entity/RopeEntity.h"
 
 #include "ape/world/ApeDef.h"
@@ -15,51 +16,51 @@ namespace entity {
 namespace {
 constexpr uint32_t kTypeBit_Rope = 0x1000;
 
-constexpr uint32_t kElem_Segment = 0xA0702B13u;        // "segment"
-constexpr uint32_t kAttr_Def = 0x000107E5u;            // "Def"
-constexpr uint32_t kAttr_SegmentScale = 0xAB0FD9F7u;
-constexpr uint32_t kAttr_NumSegments = 0x803BA106u;
-constexpr uint32_t kAttr_Tension = 0xD5BBD432u;
-constexpr uint32_t kAttr_SegmentMass = 0x47926887u;
-constexpr uint32_t kAttr_DampingWorld = 0xE42E17D0u;
-constexpr uint32_t kAttr_DampingLocal = 0xE392DBA9u;
-constexpr uint32_t kAttr_SpringRetract = 0x7EC1E834u;
-constexpr uint32_t kAttr_SpringExtend = 0x5A4E2B67u;
-constexpr uint32_t kAttr_Thickness = 0x6A0A0754u;
-constexpr uint32_t kAttr_Spacing = 0xB2DC7023u;
-constexpr uint32_t kAttr_SplineType = 0xFEC0728Bu;
-constexpr uint32_t kAttr_SurfaceType = 0x2CC3F147u;
-constexpr uint32_t kAttr_Pattern = 0xFBA47770u;
+constexpr uint32_t kElem_Segment = ape::NameHash("segment");
+constexpr uint32_t kAttr_Def = ape::NameHash("Def");
+constexpr uint32_t kAttr_SegmentScale = ape::NameHash("SegmentScale");
+constexpr uint32_t kAttr_NumSegments = ape::NameHash("NumSegments");
+constexpr uint32_t kAttr_Tension = ape::NameHash("Tension");
+constexpr uint32_t kAttr_SegmentMass = ape::NameHash("SegmentMass");
+constexpr uint32_t kAttr_DampingWorld = ape::NameHash("DampingWorld");
+constexpr uint32_t kAttr_DampingLocal = ape::NameHash("DampingLocal");
+constexpr uint32_t kAttr_SpringRetract = ape::NameHash("SpringRetract");
+constexpr uint32_t kAttr_SpringExtend = ape::NameHash("SpringExtend");
+constexpr uint32_t kAttr_Thickness = ape::NameHash("thickness");
+constexpr uint32_t kAttr_Spacing = ape::NameHash("Spacing");
+constexpr uint32_t kAttr_SplineType = ape::NameHash("SplineType");
+constexpr uint32_t kAttr_SurfaceType = ape::NameHash("SurfaceType");
+constexpr uint32_t kAttr_Pattern = ape::NameHash("Pattern");
 
 // "SplineType" values (0x00AD1560); entry i is spline type i + 2.
 constexpr uint32_t kSplineTypeNames[] = {
-    0x00264392u,   // Rail
-    0x048C5D70u,   // Point
-    0x00258FB8u,   // Pole
-    0x03D1DEA1u,   // Chain
-    0x002678F2u,   // Rope
-    0x1A0D9A75u,   // Zipline
-    0x04BA46DEu,   // Swing
-    0x0021B872u,   // Hang
-    0x040EE6F4u,   // Grind
-    0x922FF60Du,   // Spring
-    0x04B3D6A7u,   // Sidle
-    0x04C5F92Bu,   // Track
-    0x3F2F1B0Cu,   // Vehicle
-    0xB9E753E3u,   // Stealth
+    ape::NameHash("Rail"),  // Rail
+    ape::NameHash("Point"),  // Point
+    ape::NameHash("Pole"),  // Pole
+    ape::NameHash("Chain"),  // Chain
+    ape::NameHash("Rope"),  // Rope
+    ape::NameHash("Zipline"),  // Zipline
+    ape::NameHash("Swing"),  // Swing
+    ape::NameHash("Hang"),  // Hang
+    ape::NameHash("Grind"),  // Grind
+    ape::NameHash("Spring"),  // Spring
+    ape::NameHash("Sidle"),  // Sidle
+    ape::NameHash("Track"),  // Track
+    ape::NameHash("Vehicle"),  // Vehicle
+    ape::NameHash("Stealth"),  // Stealth
 };
 // "SurfaceType" values (0x00AD15A4). NOTE: most names are not recovered
 // (13 "Water", 16 "Rope", 17 "Chain", 20 "Snow").
 constexpr uint32_t kSurfaceTypeNames[] = {
-    0x00000000u, 0x52A22276u, 0x00200587u, 0x040EC996u, 0x00011A6Bu, 0x045DB2E7u, 0x0026B884u,
-    0x04B90045u, 0x0431D44Cu, 0x936C804Cu, 0x8828C26Cu, 0x3E30D73Du, 0x6C06695Bu, 0x04E8CCF7u,
-    0x760F24CBu, 0x03C5B738u, 0x002678F2u, 0x03D1DEA1u, 0x002579AEu, 0x002833AAu, 0x0026E983u,
-    0x7457D2F4u, 0x03CEB41Du, 0x00000000u, 0x00000000u,
+    0x00000000u, 0x52A22276u, 0x00200587u, 0x040EC996u, 0x00011A6Bu, ape::NameHash("Metal"), 0x0026B884u,
+    0x04B90045u, 0x0431D44Cu, 0x936C804Cu, 0x8828C26Cu, 0x3E30D73Du, 0x6C06695Bu, ape::NameHash("Water"),
+    ape::NameHash("Carpet"), 0x03C5B738u, ape::NameHash("Rope"), ape::NameHash("Chain"), 0x002579AEu, 0x002833AAu, ape::NameHash("SNOW"),
+    0x7457D2F4u, ape::NameHash("cable"), 0x00000000u, 0x00000000u,
 };
 // "Pattern" values (0x00AD1610): Loop, Hold, PingPong, Stretch, EndCap,
 // Tile (NOTE: hash match only), Random.
 constexpr uint32_t kPatternNames[] = {
-    0x0023BEA4u, 0x0021ECBFu, 0x152D006Au, 0xBAA072E5u, 0x7A297917u, 0x00274AAEu, 0x8FA5D8C3u,
+    ape::NameHash("Loop"), 0x0021ECBFu, ape::NameHash("PingPong"), ape::NameHash("Stretch"), ape::NameHash("EndCap"), 0x00274AAEu, ape::NameHash("Random"),
 };
 
 // Index of `value` in `names`, or -1.

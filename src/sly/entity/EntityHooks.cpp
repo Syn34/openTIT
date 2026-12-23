@@ -62,7 +62,7 @@ namespace entity {
 
 namespace {
 
-constexpr uint32_t kObjectTag_Entity = 0x02235C33u;   // HashNameNoCase("pEntity")
+constexpr uint32_t kObjectTag_Entity = ape::NameHash("pEntity");
 // Entity flag bit 9: the entity made its animation controller itself.
 constexpr uint32_t kEntityFlag_OwnsAnimController = 0x00000200u;
 

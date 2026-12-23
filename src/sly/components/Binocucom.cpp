@@ -92,8 +92,8 @@ float g_powerRate = 0.0f;
 constexpr float kPowerEpsilon = 1e-5f;
 // Usage names (0x00F64A70).
 constexpr uint32_t kUsageNames[2] = {
-    0x04894612u,   // "Photo"
-    0x1A119B63u,   // "shooting"
+    ape::NameHash("Photo"),
+    ape::NameHash("shooting"),
 };
 constexpr uint32_t kGadgetLibrary = 0x7719A548u;
 // States of the binocucom script.
@@ -102,7 +102,7 @@ constexpr uint32_t kScriptState_PowerEmpty = 0xCB2E45B1u;
 constexpr uint32_t kScriptState_PowerCharging = 0x2BF3BEB4u;
 constexpr uint32_t kScriptState_PowerFull = 0xF56FA63Du;
 // Shader class of the vision draw materials.
-constexpr uint32_t kVisionShaderClass = 0xBDEA8CEDu;
+constexpr uint32_t kVisionShaderClass = ape::NameHash("PostProc_ThermalObject");
 // Smallest photo render target.
 constexpr uint32_t kMinPhotoWidth = 720;
 constexpr uint32_t kMinPhotoHeight = 480;
@@ -267,9 +267,9 @@ constexpr uint32_t kMarkerFlag_NoRadar = 0x01000000u;
 // Entity class bits that keep an entity off the radar (the top 27 of the
 // console's 64-bit word). NOTE: names unknown.
 constexpr uint64_t kClass_NoRadar = 0xFFFFFFE000000000ull;
-constexpr uint32_t kRadarBottleGroup = 0xFE71E1BBu;
+constexpr uint32_t kRadarBottleGroup = ape::NameHash("SSpawnerGroup_Bottle");
 constexpr uint32_t kRadarHideoutExit = 0x4C3087AFu;
-constexpr uint32_t kRadarHideoutColor = 0x632AC793u;   // NOTE: the pause menu's safehouse button hash
+constexpr uint32_t kRadarHideoutColor = ape::NameHash("SafeHouse");  // NOTE: the pause menu's safehouse button hash
 constexpr uint32_t kAbility_SafeRadar = 2;             // NOTE: name from use
 // NOTE: console 0x01164B50/60/70 (filled at start up), taken to be the unit axes.
 const ape::Vec3 kRadarAxisX = {1.0f, 0.0f, 0.0f, 0.0f};
@@ -871,7 +871,7 @@ void BinocucomComponent::UpdateInput()
     ReplaceObjectScript(scripts[2], "", "", WorldObjectScriptRef(geometry), 0, true);
     ReplaceObjectScript(scripts[3], "", "", WorldObjectScriptRef(geometry), 0, true);
     ReplaceObjectScript(scripts[4], "", "", WorldObjectScriptRef(geometry), 0, true);
-    constexpr uint32_t kScriptState_Photo = 0xDCAF8F93u;
+    constexpr uint32_t kScriptState_Photo = ape::NameHash("onPhoto");
     if (g_gadgetScript)
         g_gadgetScript->SetStateAndUpdate(kScriptState_Photo);
     ChangeMode(6);
@@ -1306,9 +1306,9 @@ void BinocucomComponent::PlaceRadarBlip(ape::Matrix34& blip, float* alpha, const
 // @func 0x002A1290 BinocucomComponent::ApplyVision
 void BinocucomComponent::ApplyVision(agl::AglRenderTarget* view, const BinocucomVision& vision)
 {
-    constexpr uint32_t kTextureA = 0xAAECABB7u;
-    constexpr uint32_t kTextureB = 0x8FEAB734u;
-    constexpr uint32_t kDefaultReplacement = 0x67F7549Bu;
+    constexpr uint32_t kTextureA = ape::NameHash("BinocucomNoise_C.tga");
+    constexpr uint32_t kTextureB = ape::NameHash("BinocucomVignet_C.tga");
+    constexpr uint32_t kDefaultReplacement = ape::NameHash("BinocucomHeat_C.tga");
     agl::AglTexture* textureA = agl::FindTexture(kTextureA);
     agl::AglTexture* textureB = agl::FindTexture(kTextureB);
     if (!view || !view->postProc)
@@ -1649,12 +1649,12 @@ void BinocucomComponent::EnterMode(uint32_t mode)
     constexpr uint32_t kTypeBit_Character = 3;
     constexpr uint32_t kWorldFlags_Photo = 0x2u | 0x4u;   // NOTE: as in LeaveMode
     constexpr uint32_t kUsageShooting = 1;
-    constexpr uint32_t kScriptState_Enter = 0x03F10EB8u;  // "ENTER"
-    constexpr uint32_t kScriptState_Exit = 0x0020B11Eu;   // "exit"
+    constexpr uint32_t kScriptState_Enter = ape::NameHash("ENTER");
+    constexpr uint32_t kScriptState_Exit = ape::NameHash("exit");
     // NOTE: the hash the owner's components get (slot 32) and the state its
     // anim script goes to when the gadget is put away; names unknown.
     constexpr uint32_t kOwnerMessage_PutAway = 0x0A6FCB42u;
-    constexpr uint32_t kOwnerScriptState_PutAway = 0x99A2098Au;
+    constexpr uint32_t kOwnerScriptState_PutAway = ape::NameHash("onExitBinocucom");
     constexpr float kScriptStep = 1.0f / 60.0f;
 
     auto playClip = [](anim::AnimController* controller, uint32_t clip, bool loop) {

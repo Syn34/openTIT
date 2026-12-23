@@ -4,6 +4,7 @@
 // shows its counter text, runs its start script, shows the stand-in and
 // puts the game camera back on top; each round end undoes that.
 #include "sly/gameplay/MinigameClasses.h"
+#include "ape/core/ApeString.h"
 
 #include "ape/world/ApeBase.h"
 #include "ape/world/ApeDefTypes.h"
@@ -24,7 +25,7 @@ namespace gameplay {
 namespace {
 
 // Part of the player hidden while the stand-in plays (NOTE: name unknown).
-constexpr uint32_t kPart_Hidden = 0x435538CBu;
+constexpr uint32_t kPart_Hidden = ape::NameHash("CavemanCooperBone");
 
 void ShowEntity(entity::Entity* entity, bool visible)
 {
@@ -68,7 +69,7 @@ void ShowLifePopup(hud::HudObject* popup)
 // -- punch -----------------------------------------------------------------------
 
 namespace {
-constexpr uint32_t kPunchCounter = 0xAEF40D0Eu;
+constexpr uint32_t kPunchCounter = ape::NameHash("PunchCounter");
 constexpr uint32_t kPunchStartScript = 0x5C327C27u;
 constexpr uint32_t kPunchEndScript = 0x2A1D0807u;
 } // namespace
@@ -116,7 +117,7 @@ void PenguinSlingshotMinigame::Slot23()
 // -- sumo ------------------------------------------------------------------------
 
 namespace {
-constexpr uint32_t kSumoCounter = 0x6D7DA1D8u;
+constexpr uint32_t kSumoCounter = ape::NameHash("SumoCounter");
 constexpr uint32_t kSumoScript = 0x74128921u;
 constexpr uint32_t kSumoClip_Finish = 0x21B0C54Eu;
 } // namespace
@@ -188,7 +189,7 @@ void PenguinSumoMinigame::FrameCallback(void*, void*) {}
 // -- whack -----------------------------------------------------------------------
 
 namespace {
-constexpr uint32_t kWhackCounter = 0x251B46E4u;
+constexpr uint32_t kWhackCounter = ape::NameHash("WhackCounter");
 } // namespace
 
 // @func 0x0041EF90 WhackPenguinMinigame::Slot23
@@ -293,7 +294,7 @@ void ClearJobText()
 
 constexpr uint32_t kHud_Lives3 = 0x95CF7160u;
 constexpr uint32_t kHud_Lives5 = 0xD45C946Eu;
-constexpr uint32_t kHud_StartText = 0xF6B16611u;
+constexpr uint32_t kHud_StartText = ape::NameHash("CountDown");
 
 } // namespace
 
@@ -448,7 +449,7 @@ void PenguinSumoMinigame::Slot21()
     running = false;
     CloseCamera();
     GivePlayerBack(0x7E8623BEu);
-    hud::ShowType4000ByName(0xF6B16611u, false, true, false);
+    hud::ShowType4000ByName(ape::NameHash("CountDown"), false, true, false);
     RunGlobalScript(kSumoScript);
     startText = nullptr;
     readyDone = false;
@@ -483,7 +484,7 @@ void WhackPenguinMinigame::Slot21()
     }
     CloseCamera();
     GivePlayerBack(0x2CE9837Eu);
-    hud::ShowType4000ByName(0xF6B16611u, false, true, false);
+    hud::ShowType4000ByName(ape::NameHash("CountDown"), false, true, false);
     startText = nullptr;
     misses = 0;
     sent = 0;
@@ -656,10 +657,10 @@ namespace gameplay {
 
 namespace {
 // Band bone of the slingshot and its rest depth.
-constexpr uint32_t kBone_SlingshotBand = 0x0026D2FAu;
+constexpr uint32_t kBone_SlingshotBand = ape::NameHash("Shot");
 constexpr float kBandRestDepth = 0.64f;
 // Script state of the slingshot entity when it is put down.
-constexpr uint32_t kState_SlingshotIdle = 0x002237D4u;
+constexpr uint32_t kState_SlingshotIdle = ape::NameHash("Idle");
 // The level's slingshot props, shown again after the game.
 constexpr uint32_t kSlingshotProps[] = {
     0x13032ED3u, 0x4D62ABFEu, 0x13032ED4u, 0x4D62ABDDu, 0x4D62ABDEu, 0x4D62ABBEu,
@@ -697,7 +698,7 @@ void PenguinSlingshotMinigame::Slot21()
     gui = nullptr;
     CloseCamera();
     GivePlayerBack(0x8ECB3553u);
-    hud::ShowType4000ByName(0xF6B16611u, false, true, false);
+    hud::ShowType4000ByName(ape::NameHash("CountDown"), false, true, false);
     RunGlobalScript(0xB3000DC2u);
     startText = nullptr;
     introDone = false;

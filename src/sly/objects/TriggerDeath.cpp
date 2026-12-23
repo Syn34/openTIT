@@ -1,5 +1,6 @@
 // openTIT - Death trigger volumes.
 #include "sly/objects/TriggerDeath.h"
+#include "ape/core/ApeString.h"
 #include "sly/objects/EntityPlacements.h"
 
 #include "ape/anim/ApeAnimScript.h"
@@ -16,7 +17,7 @@ namespace sly {
 namespace objects {
 
 namespace {
-constexpr uint32_t kAttr_ScriptLifetimeName = 0xF89FDD94;   // "ScriptLifetime"
+constexpr uint32_t kAttr_ScriptLifetimeName = ape::NameHash("ScriptLifetime");
 // Splash sounds of the water kind. NOTE: names unknown.
 constexpr uint32_t kSplashSound = 0xA7012382;
 constexpr uint32_t kSplashSound2 = 0x734A2E83;
@@ -247,7 +248,7 @@ void DeathTrigger::OnEnter(Entity* entity)
             if (listener && !entity::ListenerIsAlly(listener) && ListenerHasDeathReactions(listener)) {
                 // The character plays the reaction itself.
                 constexpr uint32_t kReaction_Drown = 0x146D7244u;
-                constexpr uint32_t kReaction_Physics = 0xFB74B593u;
+                constexpr uint32_t kReaction_Physics = ape::NameHash("DeathFalling");
                 if (m_deathKind == kKind_Water) {
                     entity::PlayEntitySound(m_splashSound, &position, nullptr);
                     ListenerPlayReaction(listener, kReaction_Drown, surface);
@@ -270,7 +271,7 @@ void DeathTrigger::OnEnter(Entity* entity)
             entity::EntitySetState(entity, 0, kState_Dying);
             entity::EntitySetState(entity, 1, m_deathKind == kKind_Water ? 3 : 4);
             CharacterSetDeathParams(entity, surface, m_flags, m_damage, m_deathKind == kKind_Water);
-            constexpr uint32_t kScriptState_Killed = 0xDC175839u;
+            constexpr uint32_t kScriptState_Killed = ape::NameHash("OnEnter");
             if (m_script)
                 ScriptInstanceSetStateAndUpdate(m_script, kScriptState_Killed);
             return;
@@ -298,7 +299,7 @@ void DeathTrigger::OnEnter(Entity* entity)
     hit.amount = static_cast<entity::ScriptedEntity*>(entity)->maxHealth;
     EntityTakeHit(entity, hit);
     if (hit.accepted && m_deathKind == kKind_Water) {
-        constexpr uint32_t kScript_FellIn = 0x5DF7BE29u;
+        constexpr uint32_t kScript_FellIn = ape::NameHash("Damage_Water_A");
         entity::PlayEntitySound(m_splashSound2, &position, nullptr);
         entity->StartScript(kScript_FellIn, 0, true);
     }

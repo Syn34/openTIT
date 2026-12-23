@@ -46,18 +46,18 @@ namespace {
 // first shows the loading hint and the completion figures, the second is a
 // plainer loading screen (a mix state of the same name plays with it), the
 // third covers the switch itself and the fourth is the pause screen.
-constexpr uint32_t kLoadingScreen = 0xD25005CAu;
-constexpr uint32_t kPlainLoadingScreen = 0x436FF9ABu;
-constexpr uint32_t kSwitchScreen = 0x63C9F89Bu;
-constexpr uint32_t kPauseScreen = 0xC2AB44C8u;
+constexpr uint32_t kLoadingScreen = ape::NameHash("HackingLevelWipe");
+constexpr uint32_t kPlainLoadingScreen = ape::NameHash("LevelWipe");
+constexpr uint32_t kSwitchScreen = ape::NameHash("DeathWipe");
+constexpr uint32_t kPauseScreen = ape::NameHash("HackingWipe");
 
 // Labels of the loading screen (keys of its fields).
-constexpr uint32_t kLabel_Hint = 0x0021D687u;
-constexpr uint32_t kLabel_Bottles = 0x2EF12B4Du;
-constexpr uint32_t kLabel_Treasures = 0xA2474384u;
-constexpr uint32_t kLabel_Safes = 0x04B03A66u;
-constexpr uint32_t kLabel_Masks = 0x045BDEE7u;
-constexpr uint32_t kLabel_Trophies = 0x92F9BACEu;
+constexpr uint32_t kLabel_Hint = ape::NameHash("Hint");
+constexpr uint32_t kLabel_Bottles = ape::NameHash("Bottles");
+constexpr uint32_t kLabel_Treasures = ape::NameHash("Treasures");
+constexpr uint32_t kLabel_Safes = ape::NameHash("Safes");
+constexpr uint32_t kLabel_Masks = ape::NameHash("Masks");
+constexpr uint32_t kLabel_Trophies = ape::NameHash("Trophies");
 
 // Smallest time step the game advances by.
 constexpr float kMinStep = 1e-5f;

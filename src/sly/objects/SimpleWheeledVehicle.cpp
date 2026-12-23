@@ -55,23 +55,23 @@ namespace {
 
 constexpr int kState_Destroyed = 1;
 
-constexpr uint32_t kScriptVar_This = 0x0027469Eu;        // "this"
-constexpr uint32_t kGunState_On = 0x000009DFu;           // "On"
-constexpr uint32_t kGunState_End = 0x00010CBBu;          // "End"
+constexpr uint32_t kScriptVar_This = ape::NameHash("this");
+constexpr uint32_t kGunState_On = ape::NameHash("On");
+constexpr uint32_t kGunState_End = ape::NameHash("End");
 
 // Script states that follow the motion (entity script and turbo script).
 // NOTE: the two airborne states are only known by hash.
-constexpr uint32_t kMotion_Idle = 0x002237D4u;                // "Idle"
-constexpr uint32_t kMotion_StartDriveForward = 0xCE2E6B3Du;   // "StartDriveForward"
-constexpr uint32_t kMotion_StartDriveBackward = 0x594B024Bu;  // "StartDriveBackward"
-constexpr uint32_t kMotion_EndDriveForward = 0x9B04BE36u;     // "EndDriveForward"
-constexpr uint32_t kMotion_EndDriveBackward = 0x273F0E72u;    // "EndDriveBackward"
-constexpr uint32_t kMotion_Air = 0xE15D38C8u;
+constexpr uint32_t kMotion_Idle = ape::NameHash("Idle");
+constexpr uint32_t kMotion_StartDriveForward = ape::NameHash("StartDriveForward");
+constexpr uint32_t kMotion_StartDriveBackward = ape::NameHash("StartDriveBackward");
+constexpr uint32_t kMotion_EndDriveForward = ape::NameHash("EndDriveForward");
+constexpr uint32_t kMotion_EndDriveBackward = ape::NameHash("EndDriveBackward");
+constexpr uint32_t kMotion_Air = ape::NameHash("startDriveForwardInAir");
 constexpr uint32_t kMotion_AirEnd = 0x4090D96Fu;
 constexpr uint32_t kMotion_AirBackward = 0xAB6ADA7Au;
-constexpr uint32_t kMotion_AirBackwardEnd = 0x32AB4EB3u;
-constexpr uint32_t kTurbo_StartOff = 0x7D22E5CDu;             // "StartOff"
-constexpr uint32_t kTurbo_EndOff = 0x7A29A6B4u;               // "EndOff"
+constexpr uint32_t kMotion_AirBackwardEnd = ape::NameHash("endDriveBackwardInAir");
+constexpr uint32_t kTurbo_StartOff = ape::NameHash("StartOff");
+constexpr uint32_t kTurbo_EndOff = ape::NameHash("EndOff");
 
 // The "End" state that leaves a motion state, 0 for states without one.
 uint32_t MotionEndState(uint32_t state)
@@ -86,7 +86,7 @@ uint32_t MotionEndState(uint32_t state)
 }
 
 // Script state of a hit that did not destroy the vehicle.
-constexpr uint32_t kScript_HitReaction = 0x707A34ABu;
+constexpr uint32_t kScript_HitReaction = ape::NameHash("onHitReact");
 
 // Controllers built by code.
 constexpr uint32_t kControlType_VehiclePad = 0x09;
@@ -106,11 +106,11 @@ constexpr uint32_t kLayer_PlayerProbe = 10;
 constexpr uint32_t kLayer_Probe = 11;
 
 // Material technique of the wheel/body materials that take constant 7.
-constexpr uint32_t kTechnique_Vehicle = 0xA359CDE9u;
+constexpr uint32_t kTechnique_Vehicle = ape::NameHash("SlyCharacter");
 
 // The three HUD prompt slots the help text writes to.
-constexpr uint32_t kPrompt_Left = 0x15817C86u;     // NOTE: names unknown
-constexpr uint32_t kPrompt_Middle = 0xF8274AF8u;
+constexpr uint32_t kPrompt_Left = ape::NameHash("RightButtonInfoPrimary");
+constexpr uint32_t kPrompt_Middle = ape::NameHash("RightButtonInfoSecondary");
 constexpr uint32_t kPrompt_Right = 0x9A436A2Eu;
 
 uint32_t ControllerActions(entity::EntityComponent* controller)
@@ -158,27 +158,27 @@ SimpleWheeledVehicleDef::SimpleWheeledVehicleDef(const SimpleWheeledVehicleDefDe
 
 namespace attr {
 // Attribute names of the settings (hashes; the quoted names are recovered).
-constexpr uint32_t kMass = 0x0023FEF4u;                  // "Mass"
-constexpr uint32_t kColSize = 0x63662D61u;               // "ColSize"
+constexpr uint32_t kMass = ape::NameHash("Mass");
+constexpr uint32_t kColSize = ape::NameHash("ColSize");
 constexpr uint32_t kField330 = 0x08DE1355u;
 constexpr uint32_t kField334 = 0xFA3B9D65u;
 constexpr uint32_t kWheelValues[4] = {0x3FE174A3u, 0xBCA380E0u, 0xF8352638u, 0x0EC601EBu};
 constexpr uint32_t kWheelNames[4] = {0x507A8FF1u, 0xBF2DCF52u, 0x1184692Au, 0x1F5F1D39u};
 constexpr uint32_t kWheelNames2[4] = {0x4ACDEE8Fu, 0x0F464474u, 0x2A1BBECCu, 0x19B27BD7u};
-constexpr uint32_t kTurboScript = 0x21EB6449u;           // "TurboScript"
-constexpr uint32_t kHornScript = 0x6B85440Eu;            // "HornScript"
+constexpr uint32_t kTurboScript = ape::NameHash("TurboScript");
+constexpr uint32_t kHornScript = ape::NameHash("HornScript");
 constexpr uint32_t kGunScript = 0xAEFB8B49u;
-constexpr uint32_t kGravityScaler = 0xCEDD3816u;         // "GravityScaler"
-constexpr uint32_t kMaxSpeed = 0x48110963u;              // "MaxSpeed"
+constexpr uint32_t kGravityScaler = ape::NameHash("GravityScaler");
+constexpr uint32_t kMaxSpeed = ape::NameHash("MaxSpeed");
 constexpr uint32_t kField37C = 0x34FDB56Bu;
-constexpr uint32_t kMaxAcceleration = 0xD7899FC4u;       // "maxAcceleration"
-constexpr uint32_t kTurboMaxSpeed = 0x8659C161u;         // "TurboMaxSpeed"
+constexpr uint32_t kMaxAcceleration = ape::NameHash("maxAcceleration");
+constexpr uint32_t kTurboMaxSpeed = ape::NameHash("TurboMaxSpeed");
 constexpr uint32_t kField388 = 0xB2858F69u;
-constexpr uint32_t kTurboMaxAcceleration = 0x80BF8E06u;  // "TurboMaxAcceleration"
-constexpr uint32_t kTurboEnabled = 0x48BC6763u;          // "TurboEnabled"
+constexpr uint32_t kTurboMaxAcceleration = ape::NameHash("TurboMaxAcceleration");
+constexpr uint32_t kTurboEnabled = ape::NameHash("TurboEnabled");
 constexpr uint32_t kHandling[10] = {0xF477B0ACu, 0x985F9B85u, 0x985F5D44u, 0x739DB6CFu, 0x7701A7E3u,
                                     0xB4DA8649u, 0x69458C5Cu, 0xBCED0D42u, 0x2D820FE8u, 0xE0C6D2DDu};
-constexpr uint32_t kTurboPowerThreshold = 0xF153D684u;   // "TurboPowerThreshold"
+constexpr uint32_t kTurboPowerThreshold = ape::NameHash("TurboPowerThreshold");
 constexpr uint32_t kField3C0[5] = {0x834837A3u, 0x281281D6u, 0xC6B383E2u, 0xDF855E88u, 0x0FCF303Du};
 constexpr uint32_t kField3E0 = 0x118A5989u;
 constexpr uint32_t kProbeMinSpeed = 0xF62C2C29u;
@@ -186,9 +186,9 @@ constexpr uint32_t kProbeMinSpeed2 = 0x45E5E8A8u;
 constexpr uint32_t kProbeReversing = 0x1F25286Du;
 constexpr uint32_t kHudElement = 0x6350BDB4u;
 constexpr uint32_t kField400 = 0xC4EC7385u;
-constexpr uint32_t kDisguiseDef = 0x2909A286u;           // "DisguiseDef"
+constexpr uint32_t kDisguiseDef = ape::NameHash("DisguiseDef");
 constexpr uint32_t kField408 = 0xD5494862u;
-constexpr uint32_t kAutoCollect = 0x02C8247Bu;           // "AutoCollect"
+constexpr uint32_t kAutoCollect = ape::NameHash("AutoCollect");
 } // namespace attr
 
 void SimpleWheeledVehicleSettings::Parse(ape::xml::XmlElement* e)
@@ -833,8 +833,8 @@ bool IsDefinitionComponent(uint32_t type)
     }
 }
 
-constexpr uint32_t kObjectTag_Entity = 0x02235C33u;   // HashNameNoCase("pEntity")
-constexpr uint32_t kScriptState_Spawned = 0x3F2950FFu;
+constexpr uint32_t kObjectTag_Entity = ape::NameHash("pEntity");
+constexpr uint32_t kScriptState_Spawned = ape::NameHash("Disguise");
 
 } // namespace
 
@@ -1637,8 +1637,8 @@ bool SimpleWheeledVehicle::OnMessage(const Message& message)
 }
 
 namespace {
-constexpr uint32_t kDeath_Default = 0x03D3CDC0u;   // see TriggerDeath.h
-constexpr uint32_t kDeath_Water = 0x04E8CCF7u;
+constexpr uint32_t kDeath_Default = ape::NameHash("Cliff");  // see TriggerDeath.h
+constexpr uint32_t kDeath_Water = ape::NameHash("Water");
 constexpr uint64_t kClass_Player = 0x01;
 }
 

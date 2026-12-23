@@ -52,7 +52,7 @@ constexpr uint32_t kAttrCountMax = AnimHash("CountMax");
 constexpr const char* kAttrEntityName = "entityName";
 constexpr uint32_t kAttrImpulse = AnimHash("impulse");
 constexpr uint32_t kAttrImpulseRand = AnimHash("ImpulseRand");
-constexpr uint32_t kAttrImpulseOffset = 0x76D0D5A8u;  // NOTE: name unknown (vector)
+constexpr uint32_t kAttrImpulseOffset = ape::NameHash("ImpulseOffset");  // NOTE: name unknown (vector)
 constexpr uint32_t kAttrDebrisSpin = 0x425E8628u;     // NOTE: name unknown (degrees, stored in radians)
 constexpr uint32_t kElementChunk = AnimHash("Chunk");
 constexpr uint32_t kAttrDef = AnimHash("def");
@@ -60,7 +60,7 @@ constexpr uint32_t kAttrChunk04 = 0x63BBEE91u;        // NOTE: name unknown
 constexpr uint32_t kAttrRopeDef = AnimHash("RopeDef");
 constexpr uint32_t kAttrStart = AnimHash("Start");
 constexpr uint32_t kAttrEnd = AnimHash("end");
-constexpr uint32_t kAttrRope1C = 0x03FCC956u;  // NOTE: names unknown for the next four
+constexpr uint32_t kAttrRope1C = ape::NameHash("Final");  // NOTE: names unknown for the next four
 constexpr uint32_t kAttrRope20 = 0xBFA06A67u;
 constexpr uint32_t kAttrRope24 = 0x230121E0u;
 constexpr uint32_t kAttrRope28 = 0x02F0137Bu;
@@ -71,9 +71,9 @@ constexpr uint32_t kAttrEndOffset = AnimHash("endOffset");
 constexpr uint32_t kAttrRopeLength = 0xE97A4F3Au;  // NOTE: name unknown (float)
 constexpr const char* kAttrMsg = "msg";
 constexpr uint32_t kAttrHudObj = AnimHash("HudObj");
-constexpr uint32_t kAttrAnimMode = 0xFF457B34u;     // NOTE: name unknown
-constexpr uint32_t kAttrAnimRate = 0xFF478E71u;     // NOTE: name unknown
-constexpr uint32_t kAttrDisplayTime = 0xE690CE6Fu;  // NOTE: name unknown
+constexpr uint32_t kAttrAnimMode = ape::NameHash("AnimMode");
+constexpr uint32_t kAttrAnimRate = ape::NameHash("AnimRate");
+constexpr uint32_t kAttrDisplayTime = ape::NameHash("DisplayTime");
 constexpr uint32_t kAttrHudText28 = 0xC79F1CEEu;    // NOTE: name unknown
 constexpr uint32_t kAttrForceStart = AnimHash("ForceStart");
 constexpr uint32_t kAttrSoundGroup = AnimHash("SoundGroup");
@@ -854,7 +854,7 @@ void RegisterScriptCommandsU()
     prototypes.Add(AnimHash("SpawnDebris"), new SpawnDebrisCommand());
     prototypes.Add(AnimHash("SpawnRope"), new SpawnRopeCommand());
     prototypes.Add(0x34F5E762u, new HudShowTextCommand());
-    prototypes.Add(0xE7024843u, new StopSoundsCommand());
+    prototypes.Add(ape::NameHash("StopAllSounds"), new StopSoundsCommand());
     prototypes.Add(0xF5C11B05u, new ChildAnimLayerCommand());
     prototypes.Add(0xF05E4B22u, new HudStopCommand());
 }

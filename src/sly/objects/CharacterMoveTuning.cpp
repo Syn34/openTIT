@@ -1,6 +1,7 @@
 // openTIT - Character movement, climbing, combat and related tuning variables
 // (defaults; Scripts/Tuning.xml may override them).
 #include "sly/objects/CharacterMoveTuning.h"
+#include "ape/core/ApeString.h"
 
 namespace sly {
 namespace objects {
@@ -40,7 +41,7 @@ ape::TuningFloat g_characterMoveGroundCrawlSpeedmaxDefault("Entity.Character.Mov
 ape::TuningFloat g_characterMoveGroundCrawlAnglemaxDefault("Entity.Character.Move.Ground.Crawl.AnglemaxDefault", 5.0f);
 ape::TuningFloat g_characterMoveGroundCrawlTurnMaxDefault("Entity.Character.Move.Ground.Crawl.TurnMaxDefault", 9e+01f);
 ape::TuningFloat g_characterMoveGroundAimSpeedmaxRun("Entity.Character.Move.Ground.Aim.SpeedmaxRun", 6.3f);
-ape::TuningHash g_characterCarryAttachBone("Entity.Character.Carry.AttachBone", 0x03D69F9Cu);
+ape::TuningHash g_characterCarryAttachBone("Entity.Character.Carry.AttachBone", ape::NameHash("Crook"));
 ape::TuningVec3 g_characterCarryAttachOffset("Entity.Character.Carry.AttachOffset", 0.0f, 0.0f, 0.0f);
 ape::TuningVec3 g_characterCarryAttachRot("Entity.Character.Carry.AttachRot", 40.231f, 78.075f, -124.182f);
 ape::TuningVec3 g_characterCarryThrowOffset("Entity.Character.Carry.ThrowOffset", 0.0f, -0.5f, 1.25f);
@@ -120,12 +121,12 @@ ape::TuningInt g_debugDisplayCharSplines("Debug.Display.CharSplines", 0);
 ape::TuningFloat g_characterReactInvulnerableTime("Entity.Character.React.InvulnerableTime", 1.5f);
 ape::TuningBool g_characterEdgeGrabEnabled("Entity.Character.EdgeGrab.Enabled", true);
 ape::TuningFloat g_characterEdgeGrabVelMax("Entity.Character.EdgeGrab.VelMax", 5.0f);
-ape::TuningHash g_characterCollectFreezeScreen("Entity.Character.Collect.FreezeScreen", 0xB8CC27EAu);
-ape::TuningHash g_characterCollectCameraAnim("Entity.Character.Collect.CameraAnim", 0x45E59422u);
-ape::TuningHash g_characterItemAttachDefaultPart("Entity.Character.ItemAttach.DefaultPart", 0xA7E3B0A7u);
+ape::TuningHash g_characterCollectFreezeScreen("Entity.Character.Collect.FreezeScreen", ape::NameHash("SlyCollect"));
+ape::TuningHash g_characterCollectCameraAnim("Entity.Character.Collect.CameraAnim", ape::NameHash("Camera_Collect_Gem_A"));
+ape::TuningHash g_characterItemAttachDefaultPart("Entity.Character.ItemAttach.DefaultPart", ape::NameHash("AttachRoot"));
 ape::TuningVec3 g_characterItemAttachDefaultOffset("Entity.Character.ItemAttach.DefaultOffset", 0.0f, 0.0f, 0.0f);
 ape::TuningVec3 g_characterItemAttachDefaultRotation("Entity.Character.ItemAttach.DefaultRotation", -3e+01f, 0.0f, 0.0f);
-ape::TuningHash g_characterTreasureApproachPart("Entity.Character.Treasure.ApproachPart", 0xB3521F37u);
+ape::TuningHash g_characterTreasureApproachPart("Entity.Character.Treasure.ApproachPart", ape::NameHash("Spine_3"));
 ape::TuningVec3 g_characterTreasureApproachOffset("Entity.Character.Treasure.ApproachOffset", -0.25f, 0.25f, 0.0f);
 ape::TuningVec3 g_characterTreasureApproachRot("Entity.Character.Treasure.ApproachRot", -45.0f, -9e+01f, 0.0f);
 ape::TuningColor g_characterOutlineColorDamage("Entity.Character.Outline.ColorDamage", { 218, 32, 32, 255 });

@@ -1,5 +1,6 @@
 // openTIT - Construction of the sound actors (SoundActor, see ActorEntities.h).
 #include "sly/entity/ActorEntities.h"
+#include "ape/core/ApeString.h"
 
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/anim/ApeAnimScriptVars.h"
@@ -16,7 +17,7 @@ namespace entity {
 
 namespace {
 // Float variable of the anim script that times the current slot.
-constexpr uint32_t kVar_SlotTimer = 0xBBBC16FFu;
+constexpr uint32_t kVar_SlotTimer = ape::NameHash("timeInState");
 } // namespace
 
 // @func 0x001ADF30 SoundActorDef::Spawn

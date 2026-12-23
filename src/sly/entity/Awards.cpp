@@ -13,16 +13,16 @@ namespace sly {
 
 namespace {
 
-constexpr uint32_t kHash_Awards = 0x73D3C5B6u;   // "Awards"
-constexpr uint32_t kHash_Award  = 0x03BC823Du;   // "Award"
-constexpr uint32_t kHash_Name   = 0x0024728Bu;   // "name"
-constexpr uint32_t kHash_Number = 0x89EBCF49u;   // "Number" (trophy id)
+constexpr uint32_t kHash_Awards = ape::NameHash("Awards");
+constexpr uint32_t kHash_Award  = ape::NameHash("Award");
+constexpr uint32_t kHash_Name   = ape::NameHash("name");
+constexpr uint32_t kHash_Number = ape::NameHash("Number");  // "Number" (trophy id)
 constexpr uint32_t kHash_Grade  = 0xCEBBEB87u;   // NOTE: attribute name not recovered
 
-constexpr uint32_t kGrade_Bronze = 0x7548799Au;  // "Bronze"
-constexpr uint32_t kGrade_Gold   = 0x00217860u;  // "Gold"
-constexpr uint32_t kGrade_Silver = 0x91CAC70Du;  // NOTE: inferred from its 30 points
-constexpr uint32_t kGrade_Platinum = 0x9E64B22Cu; // NOTE: inferred (no points)
+constexpr uint32_t kGrade_Bronze = ape::NameHash("Bronze");
+constexpr uint32_t kGrade_Gold   = ape::NameHash("Gold");
+constexpr uint32_t kGrade_Silver = ape::NameHash("SILVER");  // NOTE: inferred from its 30 points
+constexpr uint32_t kGrade_Platinum = ape::NameHash("Platinum");  // NOTE: inferred (no points)
 
 struct AwardEntry {
     uint32_t name = 0;

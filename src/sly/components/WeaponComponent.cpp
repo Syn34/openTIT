@@ -30,7 +30,7 @@ const ape::Matrix34 kIdentity{
 constexpr uint32_t kAttachableDefFlag = 0x80u;
 constexpr uint32_t kGadgetLibrary = 0x7719A548u;
 // Level states of the first point's script.
-constexpr uint32_t kLevelStates[3] = {0x5611CBE0u, 0x5611CBE1u, 0x5611CBE2u};
+constexpr uint32_t kLevelStates[3] = {ape::NameHash("shootEffect0"), ape::NameHash("shootEffect1"), ape::NameHash("shootEffect2")};
 
 // The object was drawn in the last frame (only render objects are drawn).
 bool DrawnThisFrame(const ape::world::ApeObj* object)
@@ -368,12 +368,12 @@ void WeaponComponent::PlayPointScript(ape::Matrix34& aim, bool& aimReady, uint32
     if (ownerObject)
         bindObject(0x0027469Eu, ownerObject);
     if (owner) {
-        if (ape::ApeAnimScriptVar* var = bindObject(0x0481FA93u, owner->object)) {
+        if (ape::ApeAnimScriptVar* var = bindObject(ape::NameHash("owner"), owner->object)) {
             if (var->GetType() == ape::AnimScriptVarType::Object)
                 static_cast<ape::ApeAnimScriptObjectVar*>(var)->SetAnimController(owner->animController);
         }
     }
-    bindObject(0x957356B0u, object);
+    bindObject(ape::NameHash("projFireFromPart"), object);
     if (at) {
         ape::ApeAnimScriptVar* var = instance->FindVar(0x03CBAB04u);
         if (var && var->GetType() == ape::AnimScriptVarType::Matrix) {
@@ -384,7 +384,7 @@ void WeaponComponent::PlayPointScript(ape::Matrix34& aim, bool& aimReady, uint32
             static_cast<ape::ApeAnimScriptMatrixVar*>(var)->SetMatrix(aim);
         }
     }
-    if (ape::ApeAnimScriptVar* var = instance->FindVar(0xCD22388Bu)) {
+    if (ape::ApeAnimScriptVar* var = instance->FindVar(ape::NameHash("HasTarget"))) {
         if (var->GetType() == ape::AnimScriptVarType::Int)
             static_cast<ape::ApeAnimScriptIntVar*>(var)->SetInt(at != nullptr ? 1 : 0);
     }

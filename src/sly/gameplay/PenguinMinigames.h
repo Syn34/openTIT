@@ -7,6 +7,7 @@
 // The penguin games also share a few small helpers (namespace penguin).
 #pragma once
 
+#include "ape/core/ApeString.h"
 #include "ape/math/ApeMath.h"
 #include "ape/memory/ApeTArray.h"
 
@@ -143,7 +144,7 @@ public:
         kState_Done     = 8,    // removed by the game
     };
     // Definition of the thrown penguins.
-    static constexpr uint32_t kDef = 0x802B5FF9u;
+    static constexpr uint32_t kDef = ape::NameHash("PenguinMiniBalance");
 
     ~PenguinDodgeRecord() override;
     // 0x003FF920: takes the game's configuration, spawns the penguin of
@@ -201,7 +202,7 @@ public:
         kState_Landed   = 14,   // was not punched
     };
     // Definition of the punch penguins.
-    static constexpr uint32_t kDef = 0x802B5FF9u;
+    static constexpr uint32_t kDef = ape::NameHash("PenguinMiniBalance");
 
     ~PenguinPunchRecord() override;
     // 0x00405560: takes the game's configuration, spawns the penguin of
@@ -266,7 +267,7 @@ public:
         kState_Gone     = 12,   // removed by the game
     };
     // Definition of the penguins.
-    static constexpr uint32_t kDef = 0x802B5FF9u;
+    static constexpr uint32_t kDef = ape::NameHash("PenguinMiniBalance");
 
     // 0x0040AB98.
     PenguinSlingshotRecord();
@@ -330,7 +331,7 @@ public:
 class PenguinSumoRecord : public MinigameActorRecord {
 public:
     // Definition of the sumo penguin.
-    static constexpr uint32_t kDef = 0x6D063C90u;
+    static constexpr uint32_t kDef = ape::NameHash("PenguinSumo");
 
     PenguinSumoRecord() = default;
     ~PenguinSumoRecord() override;
@@ -440,7 +441,7 @@ public:
         kState_Escaped = 6,     // sank back unhit
     };
     // Definitions of the penguins and the hazards.
-    static constexpr uint32_t kDefPenguin = 0x802B5FF9u;
+    static constexpr uint32_t kDefPenguin = ape::NameHash("PenguinMiniBalance");
     static constexpr uint32_t kDefHazard = 0x5C16D7C0u;
 
     ~WhackPenguinRecord() override;

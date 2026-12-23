@@ -32,8 +32,8 @@ constexpr uint32_t kElem_Hud         = AnimHash("HUD");
 constexpr uint32_t kElem_HudObj      = AnimHash("HudObj");
 constexpr uint32_t kElem_HeadingInterp = AnimHash("HeadingInterp");
 // NOTE: element names unknown: the list of linked definitions and its entries.
-constexpr uint32_t kElem_LinkedList  = 0xF17775ACu;
-constexpr uint32_t kElem_LinkedEntry = 0xFF87FB87u;
+constexpr uint32_t kElem_LinkedList  = ape::NameHash("asyncFileGroups");
+constexpr uint32_t kElem_LinkedEntry = ape::NameHash("AsyncFileGroup");
 
 constexpr uint32_t kAttr_Name = AnimHash("name");
 
@@ -184,7 +184,7 @@ void ParseDefaultCam(XmlElement* elem, camera::CameraSettings& c)
     Read(elem, AnimHash("Interp"), c.interp);
     Read(elem, AnimHash("FOV"), c.fov);
     Read(elem, AnimHash("PosAdjust"), c.posAdjust);
-    Read(elem, 0xC1AF1C10u, c.posAdjustTime);   // NOTE: attribute name unknown
+    Read(elem, ape::NameHash("posAdjustTime"), c.posAdjustTime);  // NOTE: attribute name unknown
     Read(elem, AnimHash("GimbalRadius"), c.gimbalRadius);
     Read(elem, AnimHash("AngleHome"), c.angleHome);
     Read(elem, AnimHash("AngleMin"), c.angleMin);

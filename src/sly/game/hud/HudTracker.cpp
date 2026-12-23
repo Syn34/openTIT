@@ -191,7 +191,7 @@ void HudTracker::SetTrackerFieldText(const char* value, uint32_t index)
 // @func 0x003690F0 HudTracker::ShowList
 void HudTracker::ShowList(const char* title, const char* body, const ape::ApeTArray<Entry>* source, bool keep)
 {
-    constexpr uint32_t kScript_Intro = 0x04296E4Cu;   // "Intro"
+    constexpr uint32_t kScript_Intro = ape::NameHash("Intro");
     sticky = keep;
     if ((animState >> 1) == 1)
         return;

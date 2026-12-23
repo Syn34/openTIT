@@ -10,6 +10,7 @@
 // definition element is "HoverVehicle".
 #pragma once
 
+#include "ape/core/ApeString.h"
 #include "ape/memory/ApeTArray.h"
 #include "sly/objects/Vehicle.h"
 
@@ -148,10 +149,10 @@ entity::EntityDef* CreateHoverVehicleDef(ape::xml::XmlElement* root, ape::xml::X
 class HoverVehicle : public VehicleEntity, public entity::EntityInterface17C, public entity::EntityInterface180 {
 public:
     // Script states of the turbo effects script.
-    static constexpr uint32_t kTurboState_StartOn = 0xB9B6CDA1u;
-    static constexpr uint32_t kTurboState_StartOff = 0x7D22E5CDu;
-    static constexpr uint32_t kTurboState_EndOn = 0x03F0D3DAu;
-    static constexpr uint32_t kTurboState_EndOff = 0x7A29A6B4u;
+    static constexpr uint32_t kTurboState_StartOn = ape::NameHash("StartOn");
+    static constexpr uint32_t kTurboState_StartOff = ape::NameHash("StartOff");
+    static constexpr uint32_t kTurboState_EndOn = ape::NameHash("EndOn");
+    static constexpr uint32_t kTurboState_EndOff = ape::NameHash("EndOff");
 
     // 0x002404F0
     HoverVehicle(HoverVehicleDef* def, const entity::EntityPlacement& placement);

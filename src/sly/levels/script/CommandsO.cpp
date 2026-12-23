@@ -42,7 +42,7 @@ constexpr uint32_t kAttrTargetEntity = AnimHash("TargetEntity");
 constexpr uint32_t kAttrColorOverride = AnimHash("ColorOverride");
 constexpr uint32_t kAttrOffset = AnimHash("Offset");
 constexpr uint32_t kAttrMarkerUnused = 0x3B66FD69u;  // NOTE: name unknown; read and ignored
-constexpr uint32_t kAttrMarker38 = 0x5D28E3FCu;
+constexpr uint32_t kAttrMarker38 = ape::NameHash("HideMarker");
 constexpr uint32_t kAttrMarker39 = 0x9446A097u;
 constexpr uint32_t kAttrMarker3A = 0xD9159FE7u;
 constexpr uint32_t kAttrMarker3B = 0x09DA53D5u;
@@ -586,8 +586,8 @@ void SetPlayerTimerCommand::Execute(ApeAnimScriptInstance*, ApeAnimScriptState*)
 void RegisterScriptCommandsO()
 {
     auto& prototypes = ape::CommandPrototypes();
-    prototypes.Add(0xC4C20B66u, new SetComponentScriptCommand());
-    prototypes.Add(0x7C7D0917u, new SetComponentVisibleCommand());
+    prototypes.Add(ape::NameHash("SetComponentScript"), new SetComponentScriptCommand());
+    prototypes.Add(ape::NameHash("SetComponentVisible"), new SetComponentVisibleCommand());
     prototypes.Add(0xDF50133Eu, new ChainParamsCommand());
     prototypes.Add(AnimHash("SetControllerRumble"), new SetControllerRumbleCommand());
     prototypes.Add(0xBF6B7FBBu, new ShowVarTextCommand());

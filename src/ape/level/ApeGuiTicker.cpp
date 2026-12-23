@@ -1,5 +1,6 @@
 // openTIT - GUI tickers: labels whose single text line scrolls and wraps.
 #include "ape/level/ApeGuiTypes.h"
+#include "ape/core/ApeString.h"
 
 #include "ape/level/ApeGuiCreate.h"
 #include "platform/Platform.h"
@@ -11,11 +12,11 @@ namespace ape {
 
 namespace {
 
-constexpr uint32_t kAttrScrollSpeed = 0xFC87E57A;   // "scrollspeed"
+constexpr uint32_t kAttrScrollSpeed = ape::NameHash("scrollspeed");
 constexpr uint32_t kAttrWidth = 0xB75E2EC9;         // NOTE: name unknown
 constexpr uint32_t kAttrGap = 0x77B9554D;           // NOTE: name unknown
 constexpr uint32_t kAttrStartOffset = 0x911A2AA2;   // NOTE: name unknown
-constexpr uint32_t kAttrScroll = 0x280D85C8;        // NOTE: name unknown
+constexpr uint32_t kAttrScroll = ape::NameHash("StartActive");
 
 // The ticker attributes; defaults from 'source' when a ticker is cloned.
 // @func 0x004DCA08 ReadGuiTickerDesc

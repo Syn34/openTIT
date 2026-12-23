@@ -137,27 +137,27 @@ namespace {
 entity::Entity* AsBattleEntity(WorldObject* object);
 
 // Arena points.
-constexpr uint32_t kPoint_Centre = 0x61E15ACCu;
-constexpr uint32_t kPoint_PlayerStand = 0x61E15ACDu;
+constexpr uint32_t kPoint_Centre = ape::NameHash("Spawn_Player_Sly2");
+constexpr uint32_t kPoint_PlayerStand = ape::NameHash("Spawn_Player_Sly3");
 constexpr uint32_t kPoint_BentleyHockey = 0x8D140B9Eu;
 constexpr uint32_t kPoint_PenelopeHockey = 0xA2629236u;
-constexpr uint32_t kPoint_BentleyStart = 0xDFFEDE1Du;
+constexpr uint32_t kPoint_BentleyStart = ape::NameHash("Spawn_Player_Bentley");
 constexpr uint32_t kPoint_PenelopeStart = 0xCD5A1DDEu;
 // The two mechs and the parts of them the fighters drive.
-constexpr uint32_t kDef_BentleyMech = 0xACA05094u;
-constexpr uint32_t kDef_PenelopeMech = 0xF33B6D29u;
-constexpr uint32_t kPart_BentleyPilot = 0xF9F8A58Du;
-constexpr uint32_t kPart_PenelopePilot = 0x488FA1E0u;
+constexpr uint32_t kDef_BentleyMech = ape::NameHash("BentleyMech");
+constexpr uint32_t kDef_PenelopeMech = ape::NameHash("BlackKnightMech");
+constexpr uint32_t kPart_BentleyPilot = ape::NameHash("BentleyNoChair");
+constexpr uint32_t kPart_PenelopePilot = ape::NameHash("PenelopeNoChair");
 // Components of Penelope's pilot switched off for the fight.
 constexpr uint32_t kComp_PilotA = 0xAF05502Fu;
-constexpr uint32_t kComp_PilotB = 0xAF0AC49Du;
+constexpr uint32_t kComp_PilotB = ape::NameHash("CompProcAnim_PenelopeTail");
 // The player character turns into this definition for the fight.
-constexpr uint32_t kDef_PlayerFight = 0xFEE2E46Au;
+constexpr uint32_t kDef_PlayerFight = ape::NameHash("SlyRobin");
 constexpr uint32_t kClip_PlayerWatch = 0x9C2E354Du;
 constexpr uint32_t kMeter_Bentley = 0x1D88DEE8u;
 // Arena entities that start following Bentley.
-constexpr uint32_t kEntity_WatcherA = 0x53CDAF63u;
-constexpr uint32_t kEntity_WatcherB = 0xD18A6B1Eu;
+constexpr uint32_t kEntity_WatcherA = ape::NameHash("TriggerWeather_AirDebris01");
+constexpr uint32_t kEntity_WatcherB = ape::NameHash("TriggerWeather_LightShower01");
 // Time the game camera keeps restarting its blend after the cut.
 constexpr float kCameraResetTime = 0.1f;
 
@@ -407,7 +407,7 @@ constexpr uint32_t kScript_DodgeLost = 0xD93E53B5u;
 constexpr uint32_t kScript_HockeyStart = 0xE2FFC9CAu;
 constexpr uint32_t kScript_HockeyEnd = 0xD5C6317Au;
 constexpr uint32_t kScript_HockeyFailed = 0x25B8CAF8u;
-constexpr uint32_t kCmd_Attack = 0x73B1E248u;      // AI script command "Attack"
+constexpr uint32_t kCmd_Attack = ape::NameHash("Attack");  // AI script command "Attack"
 constexpr uint32_t kClip_HockeyCamera = 0xE2E56CB8u;
 constexpr uint32_t kButtonHockey = 0x20u;
 // Fighter states the hockey fight switches to.

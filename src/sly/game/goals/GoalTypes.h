@@ -4,6 +4,7 @@
 // the classes are named after them. Console vtables are given per class.
 #pragma once
 
+#include "ape/core/ApeString.h"
 #include "sly/game/goals/Goal.h"
 
 #include "ape/math/ApeMath.h"
@@ -425,7 +426,7 @@ public:
 class GoalPenguinMontageGame : public MinigameGoal {
 public:
     int TypeId() const override;
-    static constexpr uint32_t kTrophy_NoLoss = 0xCBB04602;
+    static constexpr uint32_t kTrophy_NoLoss = ape::NameHash("IceAgeMontageNoFail");
     static constexpr int kRoundCount = 6;
 
     using MinigameGoal::MinigameGoal;
@@ -829,8 +830,8 @@ public:
         kPhase_Helper = 3,   // the helper entity is targeted
     };
     // Messages that switch between the two sets.
-    static constexpr uint32_t kMsg_TargetSetA = 0xF41445FE;
-    static constexpr uint32_t kMsg_TargetSetB = 0x3281C093;
+    static constexpr uint32_t kMsg_TargetSetA = ape::NameHash("Boat_OutsideCastle");
+    static constexpr uint32_t kMsg_TargetSetB = ape::NameHash("Boat_InsideCastle");
 
     // 0x00333918: a group with the given options and the two name sets.
     GoalOperationMousetrap(const GoalDesc* desc, const struct GoalGroupSetup& setup,

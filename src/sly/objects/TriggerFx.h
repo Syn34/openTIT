@@ -10,6 +10,7 @@
 // entity 0x00B1A770 (FX 0x00B1A8B0, push block 0x00B1AD20).
 #pragma once
 
+#include "ape/core/ApeString.h"
 #include "sly/game/Upgrades.h"
 #include "sly/objects/Trigger.h"
 
@@ -29,7 +30,7 @@ constexpr uint32_t kAttr_FxDelayMax    = 0xB8D445C3;  // "<name>Max"
 constexpr uint32_t kAttr_FxDelay2      = 0x49786225;
 constexpr uint32_t kAttr_FxDelay2Min   = 0xD02659ED;
 constexpr uint32_t kAttr_FxDelay2Max   = 0xD02658FF;
-constexpr uint32_t kAttr_FxMessage     = 0x82BF2A4A;  // text id shown by the trigger
+constexpr uint32_t kAttr_FxMessage     = ape::NameHash("JobVar");  // text id shown by the trigger
 constexpr uint32_t kElem_FxTexts       = 0xC3B709C0;  // child element holding text fields
 // The three FX option flags (table 0x00AD37C0; the placement table 0x00AD37E8
 // lists the same names).

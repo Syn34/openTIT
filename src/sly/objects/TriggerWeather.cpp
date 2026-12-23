@@ -25,9 +25,9 @@ constexpr uint32_t kTypeWord0_Bit22 = 1u << 22;
 constexpr uint32_t kTypeWord0_WeatherTrigger = 1u << 29;
 constexpr uint32_t kTypeBit_WeatherTrigger = 29;
 
-constexpr uint32_t kScriptState_End = 0x00010CBBu;    // "End"
-constexpr uint32_t kScriptState_Move = 0x002433D1u;   // "Move"
-constexpr uint32_t kVar_Transform = 0x001E8ECCu;      // NOTE: name unknown (matrix variable)
+constexpr uint32_t kScriptState_End = ape::NameHash("End");
+constexpr uint32_t kScriptState_Move = ape::NameHash("Move");
+constexpr uint32_t kVar_Transform = ape::NameHash("Ac9C");  // NOTE: name unknown (matrix variable)
 constexpr float kFirstStep = 0.0167f;                 // one frame at 60 Hz
 
 // @func 0x00222654 WeatherTrigger::BindEmitters

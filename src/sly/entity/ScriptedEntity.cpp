@@ -25,33 +25,33 @@ namespace entity {
 
 namespace {
 
-constexpr uint32_t kState_Destroy = 0x879F2BDAu;   // "Destroy"
-constexpr uint32_t kState_Despawn = 0x879D1B7Au;   // "Despawn"
+constexpr uint32_t kState_Destroy = ape::NameHash("Destroy");
+constexpr uint32_t kState_Despawn = ape::NameHash("Despawn");
 // NOTE: names of the suspend/resume states are unknown.
-constexpr uint32_t kState_Suspend = 0xE69B8987u;
+constexpr uint32_t kState_Suspend = ape::NameHash("OnCullEnter");
 constexpr uint32_t kState_Resume = 0xD5E4206Fu;
-constexpr uint32_t kVar_This = 0x0027469Eu;        // "this"
+constexpr uint32_t kVar_This = ape::NameHash("this");
 
 constexpr size_t kMaxDeferredHits = 0x200;
 
 // Impact message (thrown objects and the like). NOTE: name unknown.
 constexpr uint32_t kMsg_Impact = 0xB939F916u;
-constexpr uint32_t kReaction_Impact = 0x80F43146u;   // NOTE: name unknown
+constexpr uint32_t kReaction_Impact = ape::NameHash("Impact");
 constexpr uint16_t kDamageBit_Impact = 0x1000;
 
 constexpr uint32_t kEvent_Damaged = 0x61F07A50u;     // NOTE: names unknown
 constexpr uint32_t kMsgKey_Damage = 0xBD27942Du;
 constexpr uint32_t kMsg_Damaged = 0x69988172u;
-constexpr uint32_t kDamage_Sleep = 0x04B536B7u;      // "Sleep"
+constexpr uint32_t kDamage_Sleep = ape::NameHash("Sleep");
 
 constexpr uint32_t kLayer_Ignored = 5;               // collision layer everything passes through
 constexpr uint32_t kType_HasController = 0x10;       // typeBits[0]: the entity has an AI
 
-constexpr uint32_t kState_Spawn = 0x04B6FB5Bu;     // "Spawn"
-constexpr uint32_t kState_Damaged = 0x77C17F6Fu;   // NOTE: names unknown
-constexpr uint32_t kState_StageBase = 0x806E6EA1u; // + stage number
+constexpr uint32_t kState_Spawn = ape::NameHash("Spawn");
+constexpr uint32_t kState_Damaged = ape::NameHash("Damage");
+constexpr uint32_t kState_StageBase = ape::NameHash("damage0");  // + stage number
 constexpr uint32_t kState_Defeated = 0xB1BC9747u;
-constexpr uint32_t kEvent_Killed = 0x03DE9A54u;
+constexpr uint32_t kEvent_Killed = ape::NameHash("Death");
 constexpr uint32_t kMsgKey_Killed = 0xABB250AEu;
 constexpr uint32_t kMsg_Killed = 0xCCF83851u;
 constexpr uint32_t kMsgKey_Defeated = 0x6A817B9Du;
@@ -628,8 +628,8 @@ void ScriptedEntity::OnResume()
 // -- construction ---------------------------------------------------------------
 
 namespace {
-constexpr uint32_t kVar_Transform = 0x001E8ECCu;    // NOTE: name unknown (matrix variable)
-constexpr uint32_t kVar_DamageType = 0xB32DB729u;   // NOTE: name unknown (hash variable)
+constexpr uint32_t kVar_Transform = ape::NameHash("Ac9C");  // NOTE: name unknown (matrix variable)
+constexpr uint32_t kVar_DamageType = ape::NameHash("DamageType");  // NOTE: name unknown (hash variable)
 } // namespace
 
 // @func 0x000E01C0 ScriptedEntity::ScriptedEntity
@@ -686,7 +686,7 @@ constexpr uint32_t kDamageTypes[13] = {
     ape::AnimHash("ReflectProj"), ape::AnimHash("RatchetWrench"), ape::AnimHash("ColeAmp"),
     ape::AnimHash("ThrowImpact"),
 };
-constexpr uint32_t kElem_DamageTypes = 0xB2892E4Au;
+constexpr uint32_t kElem_DamageTypes = ape::NameHash("DamageTypes");
 
 // Sets or clears bit `bit` of `word` from a boolean attribute (default: the
 // bit's current value in `defaults`).
@@ -727,7 +727,7 @@ void ScriptedEntityDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEleme
     }
 
     elem->GetFloat(0xA7D74568u, &field_4C, defaults.field_4C);
-    elem->GetHash(0xF89FDD94u, &lifetimeScript, defaults.lifetimeScript);
+    elem->GetHash(ape::NameHash("ScriptLifetime"), &lifetimeScript, defaults.lifetimeScript);
     elem->GetHash(0x7973EFA5u, &field_54, defaults.field_54);
     ReadFlagBit(elem, 0x2243757Fu, damageFlags, defaults.damageFlags, 15);
     int32_t stages = 0;

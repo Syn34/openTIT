@@ -1,6 +1,7 @@
 // openTIT - <MonsterCloset> component (0x00251B10-0x00252258,
 // 0x002B4264-0x002B4E78).
 #include "sly/components/MonsterCloset.h"
+#include "ape/core/ApeString.h"
 
 #include "sly/components/ComponentHooks.h"
 #include "sly/entity/Projectiles.h"
@@ -10,7 +11,7 @@ namespace sly {
 namespace components {
 
 namespace {
-constexpr uint32_t kState_Fire = 0x0020EE36u;          // "Fire"
+constexpr uint32_t kState_Fire = ape::NameHash("Fire");
 constexpr uint32_t kDefFlag_Projectile = 0x2000u;      // EntityDef::classBits
 constexpr uint32_t kTypeBit_Scripted = 0x2u;           // Entity::typeBits[0]
 constexpr uint32_t kTypeBit_Mine = 0x20000u;           // Entity::typeBits[0] (EntityProjectileMine)

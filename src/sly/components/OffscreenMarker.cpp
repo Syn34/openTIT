@@ -35,7 +35,7 @@ void* InstanceMarker(uint32_t templateName)
 }
 
 // Shader class of the private material copies (hash 0x0FD7FF3E).
-constexpr uint32_t kMarkerOverrideClass = 0x0FD7FF3Eu;
+constexpr uint32_t kMarkerOverrideClass = ape::NameHash("SimpleColorTxrUV");
 
 // The first material flagged kFlag_20 among the geometry of `object` (its
 // LOD 0 mesh), else of its geometry children, depth first.

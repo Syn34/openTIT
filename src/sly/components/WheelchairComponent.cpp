@@ -51,11 +51,11 @@ namespace {
 // Entity definitions of the six remote gadgets (0x00AD4828). NOTE: their
 // names are not among the executable's strings.
 constexpr uint32_t kRemoteDefs[WheelchairComponent::kRemoteTypeCount] = {
-    0xEA654390u, 0x2B93D402u, 0x7982FFF2u, 0xA73CD3B1u, 0x46B4461Eu, 0xF3FF712Du,
+    ape::NameHash("Bentley_Bomb_Explosive"), ape::NameHash("Bentley_Bomb_Sleep"), ape::NameHash("Bentley_Bomb_Electric"), ape::NameHash("Bentley_Bomb_Confusion"), ape::NameHash("Bentley_Bomb_Shrink"), 0xF3FF712Du,
 };
 
 // Animation layer of the arms on the owner's anim component.
-constexpr uint32_t kArmLayer = 0xBB5106E1u;
+constexpr uint32_t kArmLayer = ape::NameHash("RobotArms");
 
 // Abilities the chair blocks while busy (character ability bytes).
 constexpr int kAbility_02 = 0x02;
@@ -85,8 +85,8 @@ namespace {
 
 // Rim segments of a wheel are the bones right after the hub's first child
 // whose parent is the hub, up to the first of these marker bones.
-constexpr uint32_t kRimEndMarkerA = 0xCBD46427u;
-constexpr uint32_t kRimEndMarkerB = 0xCBD46421u;
+constexpr uint32_t kRimEndMarkerA = ape::NameHash("SpokeTip_Rear_R");
+constexpr uint32_t kRimEndMarkerB = ape::NameHash("SpokeTip_Rear_L");
 // Ability whose availability shows the wheel spinners.
 constexpr int kAbility_Spinners = 0x6A;
 // Collision filter word of the shield body.
@@ -730,17 +730,17 @@ constexpr uint32_t kAction_Throw = 0x13;      // hold to aim with the arm, relea
 constexpr uint32_t kAction_Detonate = 0x1E;   // set the launched remotes off
 
 // Arm clips on kArmLayer.
-constexpr uint32_t kClip_ArmDeploy = 0xCCA71A06u;
+constexpr uint32_t kClip_ArmDeploy = ape::NameHash("Attack_BombDrop_ChargeUp");
 constexpr uint32_t kClip_ArmOut = 0x3F449F4Fu;        // looping
-constexpr uint32_t kClip_ArmRetract = 0x7607E27Eu;
+constexpr uint32_t kClip_ArmRetract = ape::NameHash("Attack_BombDrop_ChargeFinish");
 constexpr uint32_t kClip_ArmAim = 0xBADB9776u;        // looping, while driving
-constexpr uint32_t kClip_ThrowWindup = 0x1135D417u;
-constexpr uint32_t kClip_ThrowWindupDriven = 0x428CE4C5u;
-constexpr uint32_t kClip_ThrowRelease = 0x55A1D3D4u;
+constexpr uint32_t kClip_ThrowWindup = ape::NameHash("Attack_BombToss_Start");
+constexpr uint32_t kClip_ThrowWindupDriven = ape::NameHash("Attack_BombThrow_Activate");
+constexpr uint32_t kClip_ThrowRelease = ape::NameHash("Attack_BombToss");
 constexpr uint32_t kClip_ThrowReleaseDriven = 0xF9E80142u;
 
 // Bone of the owner the remote is spawned and held at. NOTE: name unknown.
-constexpr uint32_t kBone_RemoteHold = 0x0408E092u;
+constexpr uint32_t kBone_RemoteHold = ape::NameHash("GearA");
 
 // Abilities (character ability indices).
 constexpr int kAbility_RemoteType1 = 0x63;    // 0x63-0x67: remote types 1-5 (the last usable one wins)
@@ -776,8 +776,8 @@ constexpr uint8_t kRemoteState_Detonate = 2;
 using DriveRemoteData = entity::charstate::ThrowData;
 
 // Shield script: variable holding the shield object, and its states.
-constexpr uint32_t kShieldVar_Object = 0x91BB1369u;
-constexpr uint32_t kShieldScript_On = 0x0F43E708u;
+constexpr uint32_t kShieldVar_Object = ape::NameHash("Shield");
+constexpr uint32_t kShieldScript_On = ape::NameHash("shieldOn");
 constexpr uint32_t kShieldScript_Off = 0xD938F946u;
 // Collision layer of the shield body.
 constexpr uint32_t kShieldLayer = 9;
@@ -1450,7 +1450,7 @@ void WheelchairComponent::CountPocketedBomb() const
     if (pocketed >= 0xFF)
         return;
     ++pocketed;
-    constexpr uint32_t kAward_BombPocket = 0x41F10138u;
+    constexpr uint32_t kAward_BombPocket = ape::NameHash("PocketBomb");
     if (pocketed >= g_wheelchairRemoteBombPocketAwardNumBombs.Get())
         AwardTrophyByName(kAward_BombPocket);
 }

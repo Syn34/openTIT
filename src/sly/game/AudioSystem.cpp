@@ -91,9 +91,9 @@ VoicePool& Voices()
 SoundCategory CategoryFromHash(uint32_t nameHash)
 {
     switch (nameHash) {
-    case 0x782CF148u: return kCategory_Dialog;  // "Dialog"
-    case 0x0464F605u: return kCategory_Music;   // "Music"
-    case 0x00014065u: return kCategory_Sfx;     // "SFX"
+    case ape::NameHash("Dialog"): return kCategory_Dialog;
+    case ape::NameHash("Music"): return kCategory_Music;
+    case ape::NameHash("SFX"): return kCategory_Sfx;
     default: return kCategory_None;
     }
 }
@@ -1032,15 +1032,15 @@ namespace {
 
 // Mix states are authored as an Excel XML spreadsheet: one row per mix,
 // the first cell the mix name, then 31 parameter cells.
-constexpr uint32_t kXlsWorkbook = 0x30C0017Au;     // "Workbook"
-constexpr uint32_t kXlsWorksheet = 0xE82C68CEu;    // "Worksheet"
+constexpr uint32_t kXlsWorkbook = ape::NameHash("Workbook");
+constexpr uint32_t kXlsWorksheet = ape::NameHash("Worksheet");
 constexpr uint32_t kXlsWorksheetNs = 0x058E9C34u;  // "ss:Worksheet"
-constexpr uint32_t kXlsTable = 0x04BE43AEu;        // "Table"
-constexpr uint32_t kXlsRow = 0x00013DBAu;          // "Row"
-constexpr uint32_t kXlsCell = 0x001F8162u;         // "Cell"
-constexpr uint32_t kXlsData = 0x001FE7AAu;         // "Data"
-constexpr uint32_t kMixHeaderName = 0x63717A3Fu;   // NOTE: name of the header row's first cell
-constexpr uint32_t kDefaultMixName = 0x86DF6221u;  // "Default"
+constexpr uint32_t kXlsTable = ape::NameHash("Table");
+constexpr uint32_t kXlsRow = ape::NameHash("Row");
+constexpr uint32_t kXlsCell = ape::NameHash("Cell");
+constexpr uint32_t kXlsData = ape::NameHash("Data");
+constexpr uint32_t kMixHeaderName = ape::NameHash("COMMENT");  // NOTE: name of the header row's first cell
+constexpr uint32_t kDefaultMixName = ape::NameHash("Default");
 
 // Mix used until a "Default" row is loaded (0x010AFF14): every parameter set to 1.
 MixState g_initialMix;

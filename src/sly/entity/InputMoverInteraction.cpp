@@ -1,6 +1,7 @@
 // openTIT - Input mover: the end of an interaction (0x001DB784; see
 // ActorVariants.h).
 #include "sly/entity/ActorVariants.h"
+#include "ape/core/ApeString.h"
 
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/anim/ApeAnimScriptVars.h"
@@ -14,11 +15,11 @@ namespace entity {
 
 namespace {
 // Script states of the mover. NOTE: names unknown.
-constexpr uint32_t kScript_Released = 0xA2334D4Fu;
-constexpr uint32_t kScript_Held = 0x04A4252Fu;
+constexpr uint32_t kScript_Released = ape::NameHash("Disengage");
+constexpr uint32_t kScript_Held = ape::NameHash("Reset");
 constexpr uint32_t kScript_LetGo = 0x7FB3B232u;
-constexpr uint32_t kScript_Drained = 0xD473DFE9u;
-constexpr uint32_t kScript_Filled = 0x1E05330Au;
+constexpr uint32_t kScript_Drained = ape::NameHash("onResetComplete");
+constexpr uint32_t kScript_Filled = ape::NameHash("postInput");
 constexpr int kState_Filled = 6;
 constexpr int kState_Released = 5;
 constexpr uint32_t kDefFlag_UserCarriesMover = 1u << 26;
@@ -123,7 +124,7 @@ namespace entity {
 // @func 0x001D81F0 ActorB17990::StopUsing
 void ActorB17990::StopUsing(bool held)
 {
-    constexpr uint32_t kScript_LetGo2 = 0x960A0FCFu;   // NOTE: name unknown
+    constexpr uint32_t kScript_LetGo2 = ape::NameHash("endInput");
     constexpr uint32_t kDefFlag_WithdrawOnLetGo = 1u << 25;
     const auto* moverDef = static_cast<const ActorB17990Def*>(def);
     EntityComponent* interaction = EntityInteraction(this);
@@ -188,9 +189,9 @@ namespace sly {
 namespace entity {
 
 namespace {
-constexpr uint32_t kScript_BlendIn = 0xE0A5B91Eu;     // NOTE: names unknown
-constexpr uint32_t kScript_Snapped = 0xE204C307u;
-constexpr uint32_t kScriptVar_User = 0x4AB4CC17u;
+constexpr uint32_t kScript_BlendIn = ape::NameHash("moveToInput");
+constexpr uint32_t kScript_Snapped = ape::NameHash("preInput");
+constexpr uint32_t kScriptVar_User = ape::NameHash("Inputter");
 constexpr uint32_t kScriptVar_UserSide = 0x55420520u;
 constexpr int kState_BlendIn = 2;
 constexpr int kState_Snapped = 3;
@@ -409,7 +410,7 @@ void ActorB17990::UpdateCrank(float dt)
 
 void ActorB17990::StepPoints(float dt)
 {
-    constexpr uint32_t kScript_Done = 0x9A6EDC18u;
+    constexpr uint32_t kScript_Done = ape::NameHash("OnComplete");
     constexpr uint32_t kFill_Keep = 0x40000000u;       // flags40 bit 30: never completes
     constexpr uint32_t kFill_Release = 0x20000000u;    // flags40 bit 29: completes as "released"
     const auto* moverDef = static_cast<const ActorB17990Def*>(def);
@@ -516,9 +517,9 @@ namespace entity {
 // @func 0x001D9908 ActorB17990::UpdatePress
 void ActorB17990::UpdatePress(float dt)
 {
-    constexpr uint32_t kPress_Down = 0x22EE39B2u;    // NOTE: names unknown
-    constexpr uint32_t kPress_Up = 0x53B53EE4u;
-    constexpr uint32_t kPress_Empty = 0x53BAE19Au;
+    constexpr uint32_t kPress_Down = ape::NameHash("onBtnSpamEnter");
+    constexpr uint32_t kPress_Up = ape::NameHash("onBtnSpamExit");
+    constexpr uint32_t kPress_Empty = ape::NameHash("onBtnSpamRest");
     constexpr uint32_t kWasPressed = 0x20000000u;    // flags25C bit 29
     constexpr uint32_t kPress_ReleaseWhenIdle = 0x80000000u;
 
@@ -606,9 +607,9 @@ void ActorB17990::UpdatePress(float dt)
 bool ActorB17990::Update(float dt)
 {
     constexpr uint32_t kVar_Fill = 0x39397D3Bu;
-    constexpr uint32_t kVar_Timer = 0xBBBC16FFu;
-    constexpr uint32_t kScript_Ready = 0x9746AC9Au;      // NOTE: names unknown
-    constexpr uint32_t kScript_Controls = 0xBFAFECA8u;
+    constexpr uint32_t kVar_Timer = ape::NameHash("timeInState");
+    constexpr uint32_t kScript_Ready = ape::NameHash("initInput");
+    constexpr uint32_t kScript_Controls = ape::NameHash("startInput");
     constexpr uint32_t kDefFlag_NoWaitStart = 0x80000000u;    // bit 31
     constexpr uint32_t kDefFlag_NoWaitFilled = 0x40000000u;   // bit 30
     constexpr uint32_t kDefFlag_NoWaitReleased = 0x20000000u; // bit 29
@@ -674,7 +675,7 @@ bool ActorB17990::Update(float dt)
         }
         if (t >= 1.0f) {
             SetState(0, 3);
-            EnterScriptState(0xE204C307u);
+            EnterScriptState(ape::NameHash("preInput"));
         }
         break;
     }

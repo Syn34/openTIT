@@ -1,5 +1,6 @@
 // openTIT - Game script commands that send game events (SendEvent, BroadcastEvent).
 #include "sly/levels/script/ScriptCommand.h"
+#include "ape/core/ApeString.h"
 #include "sly/levels/script/ScriptCommands.h"
 
 #include "sly/levels/GameServices.h"
@@ -28,7 +29,7 @@ constexpr uint32_t kDataType_Int = AnimHash("int");
 
 // Variable consulted when a name does not resolve to an object (fixed name
 // hash, type 15). NOTE: name unknown; holds an entity.
-constexpr uint32_t kEntityVarName = 0x70D68D3Au;
+constexpr uint32_t kEntityVarName = ape::NameHash("ThisTrigger");
 constexpr AnimScriptVarType kVarType_Entity = static_cast<AnimScriptVarType>(15);
 } // namespace
 

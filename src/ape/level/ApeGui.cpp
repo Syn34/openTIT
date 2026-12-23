@@ -25,18 +25,18 @@ namespace {
 
 // The "$..." path variable that stands for the texture type of the platform.
 // NOTE: its spelling is not known, only its hash.
-constexpr uint32_t kTextureTypeVarHash = 0x243084BD;
-constexpr uint32_t kPreloadHash = 0x17CFF9E9;      // "preload"
-constexpr uint32_t kZTestHash = 0x051B7FEC;         // "ztest"
+constexpr uint32_t kTextureTypeVarHash = ape::NameHash("EXT_TEXTURE");
+constexpr uint32_t kPreloadHash = ape::NameHash("preload");
+constexpr uint32_t kZTestHash = ape::NameHash("ztest");
 constexpr uint32_t kTextureFlagBHash = 0x2E8401A3;
 constexpr uint32_t kFontFlagHash = 0x04704F4C;
-constexpr uint32_t kGlyphMapHash = 0x0001293C;      // "map"
-constexpr uint32_t kScaleHash = 0x04B1112A;         // "scale"
+constexpr uint32_t kGlyphMapHash = ape::NameHash("map");
+constexpr uint32_t kScaleHash = ape::NameHash("scale");
 // NOTE: font set child element; "page" is the only short name matching.
-constexpr uint32_t kFontSetPageHash = 0x00255A8F;
+constexpr uint32_t kFontSetPageHash = ape::NameHash("page");
 // Per-font extra letter spacing in a font set (the label attribute of the
 // same hash is "tracking").
-constexpr uint32_t kFontTrackingHash = 0x7A600EB7;   // "tracking"
+constexpr uint32_t kFontTrackingHash = ape::NameHash("tracking");
 
 
 const char* const kTextureType = "tga";               // 0x00F668A4 (nothing changes it)

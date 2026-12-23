@@ -16,6 +16,7 @@
 #pragma once
 
 #include <type_traits>
+#include "ape/core/ApeString.h"
 #include "sly/entity/Entity.h"
 #include "sly/entity/EntityInterfaces.h"
 #include "sly/game/Upgrades.h"
@@ -35,7 +36,7 @@ struct PropObjectDefDesc : EntityDefDesc {
     void Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                const EntityDef* parent);
     ape::Vec3 bodyOffset{};            // +0x50 attribute 0x63662D61
-    uint32_t shapeKind = 0x000101ABu;  // +0x60 attribute 0x095EAE21 ("Box")
+    uint32_t shapeKind = ape::NameHash("Box");  // +0x60 attribute 0x095EAE21 ("Box")
     const char* bodyName = "";         // +0x64 "colObjName"
     float mass = 1.0f;                 // +0x68 attribute 0x0023FEF4 (0 or less: fixed)
     float friction = -1.0f;            // +0x6C attribute 0xD9BA76FA
@@ -44,7 +45,7 @@ struct PropObjectDefDesc : EntityDefDesc {
     uint32_t scriptName = 0;           // +0x78 attribute 0xF89FDD94
     uint32_t contactScriptName = 0;    // +0x7C attribute 0x9CFBC6A7
     float lifetime = -1.0f;            // +0x80 attribute 0x43B894DB
-    uint32_t navMode = 0x0024A738u;    // +0x84 attribute 0x5B1E4A49 ("None")
+    uint32_t navMode = ape::NameHash("None");  // +0x84 attribute 0x5B1E4A49 ("None")
     ape::Vec3 navObstacleSize{};       // +0x90 attribute 0x354C5B93
     uint32_t field_A0 = 0;             // +0xA0 attribute 0xC9796122 (hash)
     uint32_t field_A4 = 0;             // +0xA4 attribute 0xDB88854E (hash)

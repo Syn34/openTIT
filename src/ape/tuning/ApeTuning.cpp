@@ -15,10 +15,10 @@ constexpr int kMaxTuningVars = 2800;
 TuningVar* g_tuningVars[kMaxTuningVars];
 int g_tuningVarCount;
 
-const uint32_t kHash_Tuning = 0x942972B5;  // HashNameNoCase("Tuning")
-const uint32_t kHash_Var    = 0x00014B07;  // HashNameNoCase("Var")
-const uint32_t kHash_Name   = 0x0024728B;  // HashNameNoCase("name")
-const uint32_t kHash_Value  = 0x04DA9951;  // HashNameNoCase("value")
+const uint32_t kHash_Tuning = ape::NameHash("Tuning");
+const uint32_t kHash_Var    = ape::NameHash("Var");
+const uint32_t kHash_Name   = ape::NameHash("name");
+const uint32_t kHash_Value  = ape::NameHash("value");
 }
 
 // @func 0x004FBFA8 TuningVar::TuningVar

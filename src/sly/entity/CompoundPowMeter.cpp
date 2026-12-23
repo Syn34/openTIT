@@ -1,6 +1,7 @@
 // openTIT - CompoundEntity (Bentley) bombs (0x0016B5F0) and POW meter
 // refresh (0x0016BA60; see PropEntities.h).
 #include "sly/entity/PropEntities.h"
+#include "ape/core/ApeString.h"
 #include "sly/entity/EntityHooks.h"
 
 #include "ape/anim/ApeAnimScript.h"
@@ -17,7 +18,7 @@ namespace entity {
 
 namespace {
 // The POW scripts per part level (table 0x00F6495C: 0x1F247ABD and on).
-constexpr uint32_t kPowScriptBase = 0x1F247ABDu;
+constexpr uint32_t kPowScriptBase = ape::NameHash("BenRamboPM_LevelUp00");
 
 void PlayPowScript(uint32_t level)
 {
@@ -28,8 +29,8 @@ void PlayPowScript(uint32_t level)
 }
 // Bomb icon instances of the HUD, three per player row.
 constexpr uint32_t kBombIcons[2][3] = {
-    {0x3704E0B1u, 0x3704E0B2u, 0x3704E0B3u},
-    {0x894F7ECFu, 0x894F8290u, 0x894F8651u},
+    {ape::NameHash("STATIC_BenRamboHMMissileA"), ape::NameHash("STATIC_BenRamboHMMissileB"), ape::NameHash("STATIC_BenRamboHMMissileC")},
+    {ape::NameHash("STATIC_BenRamboHMMissileA2P"), ape::NameHash("STATIC_BenRamboHMMissileB2P"), 0x894F8651u},
 };
 } // namespace
 
@@ -37,8 +38,8 @@ constexpr uint32_t kBombIcons[2][3] = {
 void CompoundEntity::SetPower(uint32_t pips)
 {
     constexpr uint32_t kMaxLevel = 10;
-    constexpr uint32_t kScript_LevelUpPlayer1 = 0x9E447FFDu;   // NOTE: script names unknown
-    constexpr uint32_t kScript_LevelUpPlayer2 = 0xE6CC47D7u;
+    constexpr uint32_t kScript_LevelUpPlayer1 = ape::NameHash("BenRamboPM_LevelUp");  // NOTE: script names unknown
+    constexpr uint32_t kScript_LevelUpPlayer2 = ape::NameHash("BenRamboPMBlue_LevelUp");
     constexpr float kPulseFrequency = 4.0f;
     auto* meter = static_cast<hud::HudPowMeter*>(hud::Hud().powMeter);
 
@@ -128,12 +129,12 @@ namespace sly {
 namespace entity {
 
 namespace {
-constexpr uint32_t kScript_LevelChanged = 0x71BDF629u;   // NOTE: script names unknown
-constexpr uint32_t kScript_LevelUp = 0xCFEA51A0u;
-constexpr uint32_t kScript_LevelDown = 0xB95487FEu;
-constexpr uint32_t kVar_Level = 0x044FA364u;
-constexpr uint32_t kVar_OldLevel = 0x1EC9468Eu;
-constexpr uint32_t kVar_Forced = 0x37472E3Bu;
+constexpr uint32_t kScript_LevelChanged = ape::NameHash("AlterEgo_LevelMusic");  // NOTE: script names unknown
+constexpr uint32_t kScript_LevelUp = ape::NameHash("AlterEgo_LevelSounds");
+constexpr uint32_t kScript_LevelDown = ape::NameHash("AlterEgo_LevelDown");
+constexpr uint32_t kVar_Level = ape::NameHash("Level");
+constexpr uint32_t kVar_OldLevel = ape::NameHash("lastLevel");
+constexpr uint32_t kVar_Forced = ape::NameHash("PlaySound");
 constexpr uint32_t kGoal_ForcesTopLevel = 0x0978863Cu;
 constexpr int32_t kTopLevel = 11;
 

@@ -97,23 +97,23 @@ constexpr uint32_t kGameMsg_JobFailed = 0x2EB3CC8Bu;
 
 // Item wheels of the characters (type 0x400 elements, 0x00F64D2C..0x00F64D38)
 // and the other HUD elements the level states use. NOTE: names unknown.
-constexpr uint32_t kWheelSly = 0xCE17199Bu;
-constexpr uint32_t kWheelMurray = 0xD5F9E8E5u;
-constexpr uint32_t kWheelBentley = 0x87D9CFF2u;
-constexpr uint32_t kWheelOther = 0xB4ACB011u;
+constexpr uint32_t kWheelSly = ape::NameHash("WheelMenu_Costume");
+constexpr uint32_t kWheelMurray = ape::NameHash("WheelMenu_Murray");
+constexpr uint32_t kWheelBentley = ape::NameHash("WheelMenu_Bentley");
+constexpr uint32_t kWheelOther = ape::NameHash("WheelMenu_Carmelita");
 constexpr uint32_t kAutosaveElement = 0x39A21479u;   // 0x00F64D44 (the busy element)
-constexpr uint32_t kQuickMenuElement = 0x5CB6389Bu;  // 0x00F64D48, type 0x10000
-constexpr uint32_t kCutsceneScreen = 0xB04A42B6u;    // 0x00F64CF8
-constexpr uint32_t kFailPrompt = 0x0B253467u;        // 0x00F64D04, type 0x40
+constexpr uint32_t kQuickMenuElement = ape::NameHash("MapMenu");  // 0x00F64D48, type 0x10000
+constexpr uint32_t kCutsceneScreen = ape::NameHash("RestartWipe");  // 0x00F64CF8
+constexpr uint32_t kFailPrompt = ape::NameHash("JobFailScreen");  // 0x00F64D04, type 0x40
 constexpr uint32_t kNoCostText = 0x0001447Bu;        // element of "$STR_COST_NOT_AVAILABLE"
 
 // Character definition names (hash of the character's name).
 constexpr uint32_t kChar_Sly = 0x00014120u;
-constexpr uint32_t kChar_Bentley = 0x1D8C2817u;
-constexpr uint32_t kChar_Murray = 0x88397820u;
-constexpr uint32_t kChar_DF0611F9 = 0xDF0611F9u;   // NOTE: the fourth character; name unknown
+constexpr uint32_t kChar_Bentley = ape::NameHash("Bentley");
+constexpr uint32_t kChar_Murray = ape::NameHash("Murray");
+constexpr uint32_t kChar_DF0611F9 = ape::NameHash("CarmelitaFox");  // NOTE: the fourth character; name unknown
 // Bentley's gadget kind that allows his wheel. NOTE: name unknown.
-constexpr uint32_t kGadget_CA2B983F = 0xCA2B983Fu;
+constexpr uint32_t kGadget_CA2B983F = ape::NameHash("Binocucom_Bentley");
 // Upgrade slot the item wheel needs (character byte +0x290 + 0x2B).
 constexpr uint32_t kWheelUpgrade = 0x2B;
 // Ability bit of the definition that allows the item wheel.
@@ -121,7 +121,7 @@ constexpr uint32_t kAbility_Wheel = 3;
 // Entity type bit of the playable characters.
 constexpr uint32_t kType_Character = 3;
 // String list of the level definition with the entity files.
-constexpr uint32_t kList_EntityFiles = 0x7A30D7E3u;
+constexpr uint32_t kList_EntityFiles = ape::NameHash("Entity");
 // Component of Bentley's wheel check.
 constexpr uint32_t kComp_24 = 0x24;
 
@@ -1373,7 +1373,7 @@ static bool OnUpdate(SlyGame& game, float dt)
     // (the front end keeps running on its way to the "FrontEnd" level).
     bool skipSystems = false;
     const bool skipStates =
-        game.transition != 0 && (game.GetState(0) != 0 || game.pendingLevelHash != 0xE4927E12u);
+        game.transition != 0 && (game.GetState(0) != 0 || game.pendingLevelHash != ape::NameHash("FrontEnd"));
     if (!skipStates) {
         const uint8_t main = game.GetState(0);
         if (main == 0) {
@@ -1495,8 +1495,8 @@ namespace {
 
 // The interaction hint element (0x00F64D08) and the hideout warning
 // (0x00F64CCC). NOTE: names unknown.
-constexpr uint32_t kInteractHint = 0xB7E98FE4u;
-constexpr uint32_t kAbandonJobWarning = 0x937B5F0Au;
+constexpr uint32_t kInteractHint = ape::NameHash("RightButtonAction");
+constexpr uint32_t kAbandonJobWarning = ape::NameHash("Ticker");
 // Upgrade slots of the interaction abilities (character bytes +0x2BC and
 // +0x2BD): the second only works on entities of type bit 6 whose definition
 // allows it.

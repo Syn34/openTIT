@@ -42,12 +42,12 @@ const char* const kSplineTypeNames[] = {"",      "Path",  "Rail",   "Point", "Po
 const uint8_t kSplineTagType[] = {0, 1, 2, 3, 4, 15, 16, 5, 6, 7, 8, 9, 10, 17, 18, 19, 12};
 
 constexpr uint32_t kTagTableType = 0xBDE4F0E8u;   // NOTE: tag table type of run-time splines
-constexpr uint32_t kTag_Type = 0x0027873Au;       // "Type"
-constexpr uint32_t kTag_Raycast = 0x65AF9A49u;    // "Raycast"
-constexpr uint32_t kTag_89962D6F = 0x89962D6Fu;   // NOTE: names unknown for the next three
-constexpr uint32_t kTag_8B3AAEC9 = 0x8B3AAEC9u;
-constexpr uint32_t kTag_A78B0427 = 0xA78B0427u;
-constexpr uint32_t kTag_Surface = 0xBC55788Du;    // NOTE: carries the rope's surface type
+constexpr uint32_t kTag_Type = ape::NameHash("Type");
+constexpr uint32_t kTag_Raycast = ape::NameHash("Raycast");
+constexpr uint32_t kTag_89962D6F = ape::NameHash("NoJump");  // NOTE: names unknown for the next three
+constexpr uint32_t kTag_8B3AAEC9 = ape::NameHash("oneWay");
+constexpr uint32_t kTag_A78B0427 = ape::NameHash("NoRespawn");
+constexpr uint32_t kTag_Surface = ape::NameHash("Surface");  // NOTE: carries the rope's surface type
 
 ape::Vec3 Sub(const ape::Vec3& a, const ape::Vec3& b) { return {a.x - b.x, a.y - b.y, a.z - b.z, 0.0f}; }
 ape::Vec3 Scale(const ape::Vec3& v, float s) { return {v.x * s, v.y * s, v.z * s, 0.0f}; }

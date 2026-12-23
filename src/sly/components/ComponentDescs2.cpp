@@ -25,52 +25,52 @@ constexpr float kDegToRad = 0.017453292f;
 const float kZero3[3] = {0.0f, 0.0f, 0.0f};   // 0x01164B40
 
 // -- Projector -------------------------------------------------------------
-constexpr uint32_t kAttr_Part            = 0x00255BF3u;
-constexpr uint32_t kAttr_OffsetPos       = 0x313AB0C1u;
+constexpr uint32_t kAttr_Part            = ape::NameHash("Part");
+constexpr uint32_t kAttr_OffsetPos       = ape::NameHash("OffsetPos");
 constexpr uint32_t kAttr_Projector30     = 0xC333F453u;   // NOTE: name unknown
-constexpr uint32_t kAttr_LightPart       = 0xCF032DE9u;
+constexpr uint32_t kAttr_LightPart       = ape::NameHash("LightPart");
 constexpr uint32_t kAttr_Projector50     = 0x6D1FA88Bu;   // NOTE: name unknown
 constexpr uint32_t kAttr_Projector60     = 0x7AB1927Au;   // NOTE: name unknown
 constexpr uint32_t kAttr_Projector70     = 0x7A3E769Au;   // NOTE: name unknown
-constexpr uint32_t kAttr_PivotOffset     = 0xF4390B35u;
-constexpr uint32_t kAttr_Scale           = 0x04B1112Au;
+constexpr uint32_t kAttr_PivotOffset     = ape::NameHash("PivotOffset");
+constexpr uint32_t kAttr_Scale           = ape::NameHash("Scale");
 constexpr uint32_t kAttr_Projector8C     = 0x69EC8F92u;   // NOTE: name unknown
-constexpr uint32_t kAttr_CheckAlert      = 0xFE1D7554u;
-constexpr uint32_t kAttr_TextureName     = 0xE08EDE06u;
-constexpr uint32_t kAttr_RenderOption    = 0xE5E6A98Bu;
-constexpr uint32_t kAttr_AlertColor      = 0x8F930B87u;
-constexpr uint32_t kAttr_NormColor       = 0xB4500507u;
-constexpr uint32_t kAttr_CullDist        = 0x465FBA18u;
-constexpr uint32_t kAttr_CullRange       = 0x86591AEBu;
+constexpr uint32_t kAttr_CheckAlert      = ape::NameHash("CheckAlert");
+constexpr uint32_t kAttr_TextureName     = ape::NameHash("TextureName");
+constexpr uint32_t kAttr_RenderOption    = ape::NameHash("RenderOption");
+constexpr uint32_t kAttr_AlertColor      = ape::NameHash("AlertColor");
+constexpr uint32_t kAttr_NormColor       = ape::NameHash("NormColor");
+constexpr uint32_t kAttr_CullDist        = ape::NameHash("CullDist");
+constexpr uint32_t kAttr_CullRange       = ape::NameHash("CullRange");
 constexpr uint32_t kAttr_ProjectorC4     = 0x66C871E2u;   // NOTE: name unknown
-constexpr uint32_t kAttr_FlickerEnable   = 0xC0A5255Bu;
+constexpr uint32_t kAttr_FlickerEnable   = ape::NameHash("FlickerEnable");
 constexpr uint32_t kAttr_Flicker10C      = 0xCE0BA767u;   // NOTE: name unknown
 constexpr uint32_t kAttr_Flicker110      = 0xCD9F7715u;   // NOTE: name unknown
-constexpr uint32_t kAttr_FlickerPeriod   = 0xD2F37599u;
+constexpr uint32_t kAttr_FlickerPeriod   = ape::NameHash("FlickerPeriod");
 constexpr uint32_t kTag_Perspective      = 0xBBD2B6A2u;   // NOTE: element name unknown
 constexpr uint32_t kTag_Orthographic     = 0xF5A8C1B6u;   // NOTE: element name unknown
-constexpr uint32_t kAttr_NearZ           = 0x046B8532u;   // "nearz"
-constexpr uint32_t kAttr_FarZ            = 0x0020D043u;   // "farz"
+constexpr uint32_t kAttr_NearZ           = ape::NameHash("nearz");
+constexpr uint32_t kAttr_FarZ            = ape::NameHash("farz");
 constexpr uint32_t kAttr_FOV             = 0x000110ADu;
-constexpr uint32_t kAttr_AspectRatio     = 0xC32FC693u;
-constexpr uint32_t kAttr_Width           = 0x04EC35A6u;
-constexpr uint32_t kAttr_Height          = 0x7ECB8527u;
-constexpr uint32_t kAttr_ProjectionBC    = 0x3ED04CF9u;   // NOTE: name unknown
+constexpr uint32_t kAttr_AspectRatio     = ape::NameHash("AspectRatio");
+constexpr uint32_t kAttr_Width           = ape::NameHash("width");
+constexpr uint32_t kAttr_Height          = ape::NameHash("height");
+constexpr uint32_t kAttr_ProjectionBC    = ape::NameHash("nearFadeRange");
 constexpr uint32_t kAttr_ProjectionC0    = 0x9A95F70Au;   // NOTE: name unknown
 constexpr uint32_t kTag_SourcePart       = 0x671ED2BAu;   // NOTE: element name unknown
 constexpr uint32_t kTag_Source2          = 0x580A9337u;   // NOTE: element name unknown
 constexpr uint32_t kTag_Source1          = 0x328B6165u;   // NOTE: element name unknown
-constexpr uint32_t kAttr_FadeDist        = 0x4DFD3622u;
-constexpr uint32_t kAttr_FadeRange       = 0x726B2021u;   // "fadeRange"
+constexpr uint32_t kAttr_FadeDist        = ape::NameHash("fadeDist");
+constexpr uint32_t kAttr_FadeRange       = ape::NameHash("fadeRange");
 constexpr uint32_t kAttr_SourceE0        = 0x72BD3841u;   // NOTE: name unknown
-constexpr uint32_t kAttr_TargetPart      = 0x39F79104u;
-constexpr uint32_t kAttr_SourceVec       = 0xD883FE50u;   // NOTE: name unknown
-constexpr uint32_t kAttr_Radius          = 0x8FA16092u;
+constexpr uint32_t kAttr_TargetPart      = ape::NameHash("TargetPart");
+constexpr uint32_t kAttr_SourceVec       = ape::NameHash("targetOffsetPos");
+constexpr uint32_t kAttr_Radius          = ape::NameHash("Radius");
 
 // -- CustomModel -------------------------------------------------------------
-constexpr uint32_t kTag_Group            = 0x040EFE5Fu;   // "group"
-constexpr uint32_t kTag_Option           = 0x8B5D7C75u;   // "Option"
-constexpr uint32_t kAttr_ObjName         = 0xC7E35FE2u;
+constexpr uint32_t kTag_Group            = ape::NameHash("group");
+constexpr uint32_t kTag_Option           = ape::NameHash("Option");
+constexpr uint32_t kAttr_ObjName         = ape::NameHash("objName");
 
 // -- Weapon --------------------------------------------------------------------
 constexpr uint32_t kAttr_WeaponRate      = 0xBA5F6FB1u;   // NOTE: name unknown (sets both intervals)
@@ -78,11 +78,11 @@ constexpr uint32_t kAttr_WeaponRateMin   = 0x6807D0E1u;   // NOTE: name unknown 
 constexpr uint32_t kAttr_WeaponRateMax   = 0x6807CFF3u;   // NOTE: name unknown ("...Max")
 constexpr uint32_t kAttr_Weapon404       = 0x51D7D9E6u;   // NOTE: name unknown
 constexpr uint32_t kAttr_Weapon40C       = 0x9941979Bu;   // NOTE: name unknown
-constexpr uint32_t kAttr_ScatterRange    = 0x0C0DE13Fu;
+constexpr uint32_t kAttr_ScatterRange    = ape::NameHash("ScatterRange");
 constexpr uint32_t kAttr_FireOrder       = 0x677FEFF1u;   // NOTE: name unknown
 constexpr uint32_t kAttr_Weapon408       = 0x887349FFu;   // NOTE: name unknown
 // Fire orders (0x00AD5040): "Sequential", "Random", unknown.
-constexpr uint32_t kFireOrders[3] = {0x13234CFFu, 0x8FA5D8C3u, 0xE7EB824Fu};
+constexpr uint32_t kFireOrders[3] = {ape::NameHash("Sequential"), ape::NameHash("Random"), 0xE7EB824Fu};
 constexpr uint32_t kAttr_PointOffset     = 0x04849810u;   // NOTE: name unknown
 constexpr uint32_t kAttr_PointRot10      = 0x25DA775Au;   // NOTE: name unknown
 constexpr uint32_t kAttr_PointRot20      = 0x0A283BAAu;   // NOTE: name unknown
@@ -91,92 +91,92 @@ constexpr uint32_t kAttr_Point40         = 0xEE3D09AEu;   // NOTE: name unknown
 constexpr uint32_t kAttr_Point50         = 0x69ACF13Bu;   // NOTE: name unknown
 constexpr uint32_t kAttr_Point54         = 0xE3D1D420u;   // NOTE: name unknown
 constexpr uint32_t kAttr_Point58         = 0x3B25897Au;   // NOTE: name unknown
-constexpr uint32_t kAttr_ProjDefName     = 0x161851F3u;
-constexpr uint32_t kAttr_SpeedOverride   = 0x65D8FCF3u;
-constexpr uint32_t kAttr_Point8C         = 0xD97C7082u;   // NOTE: name unknown
+constexpr uint32_t kAttr_ProjDefName     = ape::NameHash("ProjDefName");
+constexpr uint32_t kAttr_SpeedOverride   = ape::NameHash("SpeedOverride");
+constexpr uint32_t kAttr_Point8C         = ape::NameHash("sprayCount");
 constexpr uint32_t kAttr_Point84Min      = 0xC59F0A85u;   // NOTE: name unknown
 constexpr uint32_t kAttr_Point84Max      = 0xC59F0997u;   // NOTE: name unknown
-constexpr uint32_t kAttr_LaunchType      = 0x3D8A8D6Du;
-constexpr uint32_t kAttr_LaunchAngle     = 0x72B640E0u;
-constexpr uint32_t kAttr_MaxRange        = 0x47FC4259u;
-constexpr uint32_t kAttr_PredictPos      = 0x62210EDBu;
+constexpr uint32_t kAttr_LaunchType      = ape::NameHash("LaunchType");
+constexpr uint32_t kAttr_LaunchAngle     = ape::NameHash("LaunchAngle");
+constexpr uint32_t kAttr_MaxRange        = ape::NameHash("MaxRange");
+constexpr uint32_t kAttr_PredictPos      = ape::NameHash("PredictPos");
 constexpr uint32_t kAttr_PointDirect1    = 0xA65E6A8Eu;   // NOTE: name unknown
-constexpr uint32_t kAttr_LeadTime        = 0x8BB7D429u;
+constexpr uint32_t kAttr_LeadTime        = ape::NameHash("LeadTime");
 constexpr uint32_t kAttr_Point78         = 0x52A63446u;   // NOTE: name unknown
 constexpr uint32_t kAttr_Point7C         = 0x2C394DE0u;   // NOTE: name unknown
 constexpr uint32_t kAttr_Point80         = 0xE776A159u;   // NOTE: name unknown
 constexpr uint32_t kAttr_PointFlag31     = 0x9A9BAF78u;   // NOTE: name unknown
 constexpr uint32_t kAttr_PointFlag30     = 0xED0B55B1u;   // NOTE: name unknown
-constexpr uint32_t kAttr_RequireTarget   = 0x145C2B16u;
-constexpr uint32_t kAttr_FlattenMatrix   = 0xC2277EA5u;
+constexpr uint32_t kAttr_RequireTarget   = ape::NameHash("RequireTarget");
+constexpr uint32_t kAttr_FlattenMatrix   = ape::NameHash("FlattenMatrix");
 // Launch types (0x00AD504C).
-constexpr uint32_t kLaunchTypes[4] = {0x0027E3CBu, 0x5B0F39FAu, 0x5C0DC16Eu, 0x5D8AAF89u};
+constexpr uint32_t kLaunchTypes[4] = {ape::NameHash("USER"), 0x5B0F39FAu, 0x5C0DC16Eu, 0x5D8AAF89u};
 
 // -- Binocucom -----------------------------------------------------------------
 constexpr uint32_t kAttr_Binocucom14     = 0x1914C72Bu;   // NOTE: name unknown
-constexpr uint32_t kAttr_ShowSFX         = 0xA6043048u;
-constexpr uint32_t kAttr_HideSFX         = 0x61314BE3u;
-constexpr uint32_t kAttr_AmbientSFX      = 0xF7208EEDu;
-constexpr uint32_t kAttr_ZoomInSFX       = 0x0926B92Du;
-constexpr uint32_t kAttr_ZoomOutSFX      = 0x2650C80Au;
-constexpr uint32_t kAttr_PhotoSFX        = 0xE2B26913u;
+constexpr uint32_t kAttr_ShowSFX         = ape::NameHash("ShowSFX");
+constexpr uint32_t kAttr_HideSFX         = ape::NameHash("HideSFX");
+constexpr uint32_t kAttr_AmbientSFX      = ape::NameHash("AmbientSFX");
+constexpr uint32_t kAttr_ZoomInSFX       = ape::NameHash("ZoomInSFX");
+constexpr uint32_t kAttr_ZoomOutSFX      = ape::NameHash("ZoomOutSFX");
+constexpr uint32_t kAttr_PhotoSFX        = ape::NameHash("PhotoSFX");
 constexpr uint32_t kAttr_3DPhotoAnimGeo  = 0xB125DA1Fu;
 constexpr uint32_t kAttr_3DPhotoAnim     = 0x00A44FD2u;
-constexpr uint32_t kAttr_UIParentGroup   = 0x206FACE1u;
-constexpr uint32_t kAttr_NGReticle       = 0x688C8C3Bu;
-constexpr uint32_t kAttr_PartialReticle  = 0x07EF5393u;
-constexpr uint32_t kAttr_FullReticle     = 0x1A54FEA5u;
-constexpr uint32_t kAttr_ReticleTitle    = 0x66F0CEA4u;
-constexpr uint32_t kAttr_PhotoGroup      = 0xFF18B38Du;
-constexpr uint32_t kAttr_PhotoImage      = 0xFF326669u;
-constexpr uint32_t kAttr_PhotoTitle      = 0xFFCBDF66u;
-constexpr uint32_t kAttr_PhotoDate       = 0x7393D4C0u;
-constexpr uint32_t kAttr_TargetList      = 0x39F5DDAFu;
-constexpr uint32_t kAttr_CheckMark       = 0xBDE537B5u;
-constexpr uint32_t kAttr_CheckBox        = 0x8A410BC3u;
+constexpr uint32_t kAttr_UIParentGroup   = ape::NameHash("UIParentGroup");
+constexpr uint32_t kAttr_NGReticle       = ape::NameHash("NGReticle");
+constexpr uint32_t kAttr_PartialReticle  = ape::NameHash("PartialReticle");
+constexpr uint32_t kAttr_FullReticle     = ape::NameHash("FullReticle");
+constexpr uint32_t kAttr_ReticleTitle    = ape::NameHash("ReticleTitle");
+constexpr uint32_t kAttr_PhotoGroup      = ape::NameHash("PhotoGroup");
+constexpr uint32_t kAttr_PhotoImage      = ape::NameHash("PhotoImage");
+constexpr uint32_t kAttr_PhotoTitle      = ape::NameHash("PhotoTitle");
+constexpr uint32_t kAttr_PhotoDate       = ape::NameHash("PhotoDate");
+constexpr uint32_t kAttr_TargetList      = ape::NameHash("TargetList");
+constexpr uint32_t kAttr_CheckMark       = ape::NameHash("CheckMark");
+constexpr uint32_t kAttr_CheckBox        = ape::NameHash("CheckBox");
 constexpr uint32_t kAttr_2DPhotoStartAnim = 0x5BA89253u;
 constexpr uint32_t kAttr_2DPhotoEndAnim  = 0xA2952E4Cu;
-constexpr uint32_t kAttr_PhotoDisplayTime = 0x001D691Du;
-constexpr uint32_t kAttr_HelpText        = 0xFFA17BEEu;
-constexpr uint32_t kAttr_HelpTextSecondary = 0xE07C9126u;
-constexpr uint32_t kAttr_InGameShowScript = 0xDA8FC7DFu;
-constexpr uint32_t kAttr_CinematicShowScript = 0x8F5661A5u;
-constexpr uint32_t kAttr_TutorialShowScript = 0x0C81A3E6u;
-constexpr uint32_t kAttr_InGameHideScript = 0xC0CF4264u;
-constexpr uint32_t kAttr_CinematicHideScript = 0x7595DC2Au;
-constexpr uint32_t kAttr_TutorialHideScript = 0xF2C11E6Bu;
-constexpr uint32_t kAttr_ShowLCharacterScript = 0xF3117C45u;
-constexpr uint32_t kAttr_ShowRCharacterScript = 0x3C7CAF7Fu;
-constexpr uint32_t kAttr_ShowStaticScript = 0x39A6BC36u;
-constexpr uint32_t kAttr_StaticScript    = 0x0FAD7CB9u;
-constexpr uint32_t kAttr_AlertScript     = 0x7D757907u;
-constexpr uint32_t kAttr_FullReticleScript = 0x23FB73B0u;
-constexpr uint32_t kAttr_PartialReticleScript = 0xAF91DE1Eu;
-constexpr uint32_t kAttr_CenteredNGReticleScript = 0x0D661292u;
+constexpr uint32_t kAttr_PhotoDisplayTime = ape::NameHash("PhotoDisplayTime");
+constexpr uint32_t kAttr_HelpText        = ape::NameHash("HelpText");
+constexpr uint32_t kAttr_HelpTextSecondary = ape::NameHash("HelpTextSecondary");
+constexpr uint32_t kAttr_InGameShowScript = ape::NameHash("InGameShowScript");
+constexpr uint32_t kAttr_CinematicShowScript = ape::NameHash("CinematicShowScript");
+constexpr uint32_t kAttr_TutorialShowScript = ape::NameHash("TutorialShowScript");
+constexpr uint32_t kAttr_InGameHideScript = ape::NameHash("InGameHideScript");
+constexpr uint32_t kAttr_CinematicHideScript = ape::NameHash("CinematicHideScript");
+constexpr uint32_t kAttr_TutorialHideScript = ape::NameHash("TutorialHideScript");
+constexpr uint32_t kAttr_ShowLCharacterScript = ape::NameHash("ShowLCharacterScript");
+constexpr uint32_t kAttr_ShowRCharacterScript = ape::NameHash("ShowRCharacterScript");
+constexpr uint32_t kAttr_ShowStaticScript = ape::NameHash("ShowStaticScript");
+constexpr uint32_t kAttr_StaticScript    = ape::NameHash("StaticScript");
+constexpr uint32_t kAttr_AlertScript     = ape::NameHash("AlertScript");
+constexpr uint32_t kAttr_FullReticleScript = ape::NameHash("FullReticleScript");
+constexpr uint32_t kAttr_PartialReticleScript = ape::NameHash("PartialReticleScript");
+constexpr uint32_t kAttr_CenteredNGReticleScript = ape::NameHash("CenteredNGReticleScript");
 constexpr uint32_t kAttr_Binocucom130    = 0x2B4ED536u;   // NOTE: name unknown
 constexpr uint32_t kAttr_Binocucom134    = 0xADD86E25u;   // NOTE: name unknown
 constexpr uint32_t kAttr_Binocucom138    = 0xD084310Cu;   // NOTE: name unknown
-constexpr uint32_t kTag_Projectile       = 0xA77EB5E9u;
+constexpr uint32_t kTag_Projectile       = ape::NameHash("Projectile");
 constexpr uint32_t kAttr_Def             = 0x000107E5u;
-constexpr uint32_t kAttr_ReloadTime      = 0xD2AE4BE6u;
-constexpr uint32_t kAttr_Ability         = 0xE33D410Au;
-constexpr uint32_t kAttr_IconID          = 0x80670354u;
-constexpr uint32_t kTag_Vision           = 0x96EC4FE8u;
-constexpr uint32_t kAttr_Type            = 0x0027873Au;
-constexpr uint32_t kAttr_ColorTint       = 0x1C3928BEu;
-constexpr uint32_t kAttr_VisionOffset    = 0x3DA51A7Bu;
-constexpr uint32_t kAttr_ScanLineFreq    = 0x1F7A8DE9u;
+constexpr uint32_t kAttr_ReloadTime      = ape::NameHash("reloadTime");
+constexpr uint32_t kAttr_Ability         = ape::NameHash("Ability");
+constexpr uint32_t kAttr_IconID          = ape::NameHash("IconID");
+constexpr uint32_t kTag_Vision           = ape::NameHash("Vision");
+constexpr uint32_t kAttr_Type            = ape::NameHash("Type");
+constexpr uint32_t kAttr_ColorTint       = ape::NameHash("ColorTint");
+constexpr uint32_t kAttr_VisionOffset    = ape::NameHash("VisionOffset");
+constexpr uint32_t kAttr_ScanLineFreq    = ape::NameHash("ScanLineFreq");
 constexpr uint32_t kAttr_Mono            = 0x002432E3u;
-constexpr uint32_t kAttr_Bloom           = 0x03C5CDE3u;
-constexpr uint32_t kTag_VisionMaterial   = 0xA7AB3D0Fu;
-constexpr uint32_t kAttr_Name            = 0x0024728Bu;
+constexpr uint32_t kAttr_Bloom           = ape::NameHash("Bloom");
+constexpr uint32_t kTag_VisionMaterial   = ape::NameHash("VisionMaterial");
+constexpr uint32_t kAttr_Name            = ape::NameHash("Name");
 constexpr uint32_t kAttr_VisionMaterialReplacement = 0x49AA0D0Bu;   // NOTE: name unknown
 // Vision types (0x00F64C14).
-constexpr uint32_t kVisionTypes[2] = {0x8999B0E7u /* Normal */, 0xDA5B2377u /* Thermal */};
+constexpr uint32_t kVisionTypes[2] = {ape::NameHash("NORMAL") /* Normal */, ape::NameHash("Thermal") /* Thermal */};
 
 // -- Shooting ------------------------------------------------------------------
 // Anim types (0x00AD5568): "default", "CHARGE", two unknown.
-constexpr uint32_t kShootingAnimTypes[4] = {0x86DF6221u, 0x766A16B4u, 0x838099B5u, 0x838099B6u};
+constexpr uint32_t kShootingAnimTypes[4] = {ape::NameHash("Default"), ape::NameHash("Charge"), ape::NameHash("upgrade1"), 0x838099B6u};
 
 template <class Desc>
 Desc* NewDesc(XmlElement* root, XmlElement* elem, uint8_t scope, const char** nameOut = nullptr)
@@ -657,13 +657,13 @@ ComponentDesc* ParseShootingComponentDesc(XmlElement* root, XmlElement* elem, ui
     if (!d)
         return nullptr;
     // Attack animation sets per physics state.
-    elem->GetHash(0xC9D1D9CFu, &d->attackGround, d->attackGround);   // "AttackGround"
+    elem->GetHash(ape::NameHash("AttackGround"), &d->attackGround, d->attackGround);
     elem->GetHash(0xFB929CF6u, &d->hash18, d->hash18);
     elem->GetHash(0x0BE3E3E6u, &d->hash1C, d->hash1C);
-    elem->GetHash(0x898C95E2u, &d->attackAir, d->attackAir);         // "AttackAir"
+    elem->GetHash(ape::NameHash("AttackAir"), &d->attackAir, d->attackAir);
     elem->GetHash(0xBF170403u, &d->hash24, d->hash24);
     elem->GetHash(0x6DF00D33u, &d->hash28, d->hash28);
-    elem->GetHash(0x58DC194Du, &d->attackClimb, d->attackClimb);     // "AttackClimb"
+    elem->GetHash(ape::NameHash("AttackClimb"), &d->attackClimb, d->attackClimb);
     elem->GetHash(0xB52544B8u, &d->hash30, d->hash30);
     elem->GetHash(0x17163228u, &d->hash34, d->hash34);
 
@@ -671,7 +671,7 @@ ComponentDesc* ParseShootingComponentDesc(XmlElement* root, XmlElement* elem, ui
     constexpr float kQuarterPi = 0.7853982f;
     elem->GetFloat(0x64C9BAEAu, &d->angle38, kQuarterPi);
     elem->GetFloat(0xA9FE7C7Bu, &d->angle3C, kQuarterPi);
-    elem->GetFloat(0xC039F34Eu, &d->aimSticky, 0.7f);                // "AimSticky"
+    elem->GetFloat(ape::NameHash("AimSticky"), &d->aimSticky, 0.7f);
     elem->GetFloat(0x2EC61337u, &d->pitchRange[0], kQuarterPi);
     elem->GetFloat(0x2EC61249u, &d->pitchRange[1], kQuarterPi);
     d->angle38 *= kDegToRad;
@@ -690,7 +690,7 @@ ComponentDesc* ParseShootingComponentDesc(XmlElement* root, XmlElement* elem, ui
     ReadDegrees(elem, 0x5EBE4369u, &d->angle60, 60.0f);
     ReadDegrees(elem, 0x184920D6u, &d->angle68, 1.0f);
     ReadDegrees(elem, 0x99DA72E5u, &d->angle6C, 8.0f);
-    elem->GetHash(0xC06D2016u, &d->aimBone, 0xB3521F36u);            // default "Spine_2"
+    elem->GetHash(0xC06D2016u, &d->aimBone, ape::NameHash("Spine_2"));  // default "Spine_2"
     elem->GetFloat(0x9323107Eu, &d->angle74, 60.0f);
     d->angle74 = ClampUpperLower(d->angle74, 0.0f, 90.0f) * kDegToRad;
     elem->GetHash(0xB510DF00u, &d->hash78, d->hash78);
@@ -703,7 +703,7 @@ ComponentDesc* ParseShootingComponentDesc(XmlElement* root, XmlElement* elem, ui
     ReadDegrees(elem, 0x456D1135u, &d->angle98, d->angle98);
     ReadDegrees(elem, 0x0743D16Fu, &d->angle94, d->angle94);
     elem->GetBool(0x0AA54FF4u, &d->flag9C, d->flag9C);
-    elem->GetBool(0x09AED71Du, &d->flag9D, d->flag9D);
+    elem->GetBool(ape::NameHash("forceAimMode"), &d->flag9D, d->flag9D);
     elem->GetBool(0xEB1C4F07u, &d->flag9E, d->flag9E);
     ReadDegrees(elem, 0xA459F408u, &d->angleA0, 5.0f);
     int32_t count = 10;
@@ -781,51 +781,51 @@ struct ComponentParserEntry {
 // ControlPlayer/ControlNet/ControlExt entries at the dispatcher itself (which
 // would recurse forever); they build nothing here.
 const ComponentParserEntry kComponentParsers[] = {
-    {0x07DC7227u, ParsePhysicsComponentDesc},          // "Physics"
-    {0x757B8091u, ParseTargetingComponentDesc},        // "Targeting"
-    {0x001EBA11u, ParseAnimComponentDesc},             // "Anim"
-    {0x76D1F2F4u, ParseCombatComponentDesc},           // "Combat"
-    {0x186AEECBu, ParseContextualMarkerComponentDesc}, // "ContextualMarker"
-    {0x1F77DE5Eu, nullptr},                            // "ControlPlayer"
-    {0x8E8B9E25u, ParseControlAIComponentDesc},        // "ControlAI"
-    {0x42E85720u, nullptr},                            // "ControlNet"
-    {0x42E837A4u, nullptr},                            // "ControlExt"
-    {0x00000828u, levels::ai::ParseAIComponentDesc},           // "AI"
-    {0xF7B7E98Bu, ParseAnimMapComponentDesc},          // "AnimMap"
-    {0xF2BABA67u, ParseProcAnimComponentDesc},         // "ProcAnim"
-    {0xF2BCB4B8u, ParseProcEyesComponentDesc},         // "ProcEyes"
-    {0x00000922u, ParseIKComponentDesc},               // "IK"
-    {0x2DA8293Cu, ParseInventoryComponentDesc},        // "Inventory"
-    {0x9860B61Cu, ParseWeaponComponentDesc},           // "Weapon"
-    {0x70C2069Cu, ParseProjectorComponentDesc},        // "Projector"
-    {0x17238238u, ParseCustomModelComponentDesc},      // "CustomModel"
-    {0x7043637Eu, ParseFacePlayerComponentDesc},       // "FacePlayer"
-    {0x000008D2u, ParseFxComponentDesc},               // "FX"
-    {0x04A21AE6u, ParseRadarComponentDesc},            // "Radar"
-    {0x5ECD5ED7u, ParseRadarBlipComponentDesc},        // "RadarBlip"
-    {0x81A72067u, ParseBinocucomComponentDesc},        // "Binocucom"
-    {0x50A58636u, ParseInteractComponentDesc},         // "Interact"
-    {0x3536D734u, ParseReceptacleComponentDesc},       // "Receptacle"
-    {0x046246A1u, ParseMoverComponentDesc},            // "Mover"
-    {0x0690EE75u, ParseOffscreenMarkerComponentDesc},  // "OffscreenMarker"
-    {0xB1BEE035u, ParseSimplePhysicsComponentDesc},    // "SimplePhysics"
-    {0xE452FC60u, ParseBuoyancyComponentDesc},         // "Buoyancy"
-    {0x1F7B9E20u, ParseJumpRopeComponentDesc},         // "JumpRope"
-    {0x974090AEu, ParseVortexComponentDesc},           // Vortex (NOTE: element name unknown)
-    {0x9D798AAFu, ParseScoringComponentDesc},          // "Scoring"
-    {0x0C8B8AB8u, ParseSystemCrackerComponentDesc},    // "SystemCracker"
-    {0x871A936Au, ParseMagNetComponentDesc},           // "MagNet"
-    {0x42C223BCu, ParseSpeedBoostComponentDesc},       // "SpeedBoost"
-    {0x346798F5u, ParseAeSplineComponentDesc},         // "AeSpline"
+    {ape::NameHash("Physics"), ParsePhysicsComponentDesc},
+    {ape::NameHash("Targeting"), ParseTargetingComponentDesc},
+    {ape::NameHash("Anim"), ParseAnimComponentDesc},
+    {ape::NameHash("Combat"), ParseCombatComponentDesc},
+    {ape::NameHash("ContextualMarker"), ParseContextualMarkerComponentDesc},
+    {ape::NameHash("ControlPlayer"), nullptr},
+    {ape::NameHash("ControlAI"), ParseControlAIComponentDesc},
+    {ape::NameHash("ControlNet"), nullptr},
+    {ape::NameHash("ControlExt"), nullptr},
+    {ape::NameHash("AI"), levels::ai::ParseAIComponentDesc},
+    {ape::NameHash("AnimMap"), ParseAnimMapComponentDesc},
+    {ape::NameHash("ProcAnim"), ParseProcAnimComponentDesc},
+    {ape::NameHash("ProcEyes"), ParseProcEyesComponentDesc},
+    {ape::NameHash("IK"), ParseIKComponentDesc},
+    {ape::NameHash("Inventory"), ParseInventoryComponentDesc},
+    {ape::NameHash("Weapon"), ParseWeaponComponentDesc},
+    {ape::NameHash("Projector"), ParseProjectorComponentDesc},
+    {ape::NameHash("CustomModel"), ParseCustomModelComponentDesc},
+    {ape::NameHash("FacePlayer"), ParseFacePlayerComponentDesc},
+    {ape::NameHash("FX"), ParseFxComponentDesc},
+    {ape::NameHash("Radar"), ParseRadarComponentDesc},
+    {ape::NameHash("RadarBlip"), ParseRadarBlipComponentDesc},
+    {ape::NameHash("Binocucom"), ParseBinocucomComponentDesc},
+    {ape::NameHash("Interact"), ParseInteractComponentDesc},
+    {ape::NameHash("Receptacle"), ParseReceptacleComponentDesc},
+    {ape::NameHash("Mover"), ParseMoverComponentDesc},
+    {ape::NameHash("OffscreenMarker"), ParseOffscreenMarkerComponentDesc},
+    {ape::NameHash("SimplePhysics"), ParseSimplePhysicsComponentDesc},
+    {ape::NameHash("Buoyancy"), ParseBuoyancyComponentDesc},
+    {ape::NameHash("JumpRope"), ParseJumpRopeComponentDesc},
+    {ape::NameHash("Vortex"), ParseVortexComponentDesc},  // Vortex (NOTE: element name unknown)
+    {ape::NameHash("Scoring"), ParseScoringComponentDesc},
+    {ape::NameHash("SystemCracker"), ParseSystemCrackerComponentDesc},
+    {ape::NameHash("MagNet"), ParseMagNetComponentDesc},
+    {ape::NameHash("SpeedBoost"), ParseSpeedBoostComponentDesc},
+    {ape::NameHash("AeSpline"), ParseAeSplineComponentDesc},
     {0xCE95B536u, ParseNullComponentDesc},             // NOTE: element name unknown
-    {0x7F75E84Au, ParseWheelchairComponentDesc},       // "Wheelchair"
-    {0x1A119B63u, ParseShootingComponentDesc},         // "Shooting"
-    {0xEB2C6318u, ParseTrackerComponentDesc},          // "tracker"
-    {0xFD4BD30Bu, ParseWallClimbComponentDesc},        // "WallClimb"
-    {0xBC885EFCu, ParseBallRollComponentDesc},         // "BallRoll"
-    {0xBD4675B6u, ParseMonsterClosetComponentDesc},    // "MonsterCloset"
-    {0xE2950830u, ParseDamageSequenceComponentDesc},   // "DamageSequence"
-    {0x0077D131u, ParseBossGrizzComponentDescHook},    // "BossGrizz"
+    {ape::NameHash("Wheelchair"), ParseWheelchairComponentDesc},
+    {ape::NameHash("Shooting"), ParseShootingComponentDesc},
+    {ape::NameHash("tracker"), ParseTrackerComponentDesc},
+    {ape::NameHash("WallClimb"), ParseWallClimbComponentDesc},
+    {ape::NameHash("BallRoll"), ParseBallRollComponentDesc},
+    {ape::NameHash("MonsterCloset"), ParseMonsterClosetComponentDesc},
+    {ape::NameHash("DamageSequence"), ParseDamageSequenceComponentDesc},
+    {ape::NameHash("BossGrizz"), ParseBossGrizzComponentDescHook},
 };
 
 } // namespace

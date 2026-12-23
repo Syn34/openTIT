@@ -35,18 +35,18 @@ namespace ai {
 
 namespace {
 
-constexpr uint32_t kMsg_Kill = 0x03DE9A54u;
+constexpr uint32_t kMsg_Kill = ape::NameHash("Death");
 constexpr uint32_t kBone_Effect = 0x001F0BAFu;          // NOTE: bone name unknown
-constexpr uint32_t kScript_Loop = 0x5135BEBCu;          // NOTE: script name unknown
-constexpr uint32_t kScriptState_Stop = 0x879F2BDAu;     // NOTE: state name unknown
-constexpr uint32_t kScriptVar_This = 0x0027469Eu;       // "this"
+constexpr uint32_t kScript_Loop = ape::NameHash("CPUBoss_ShieldLifetime");  // NOTE: script name unknown
+constexpr uint32_t kScriptState_Stop = ape::NameHash("Destroy");  // NOTE: state name unknown
+constexpr uint32_t kScriptVar_This = ape::NameHash("this");
 constexpr int kState_Intro = 0;
 constexpr int kState_Dead = 0x0C;
 
 } // namespace
 
 namespace {
-constexpr uint32_t kInstance_Arena = 0xF857B41Au;      // NOTE: instance name unknown
+constexpr uint32_t kInstance_Arena = ape::NameHash("STATIC_CPUBossLaserA");  // NOTE: instance name unknown
 constexpr uint32_t kCollisionLayer_Boss = 9;
 // The entity the pattern boss drives (0x00F55830). NOTE: only ever
 // written, on the console too.
@@ -202,19 +202,19 @@ void PatternBossAI::RunPatternStep(uint32_t step)
     if (++patternCursor >= patternCount)
         patternCursor = 0;
     switch (step) {
-    case 0x04B38BFFu:   // "Shoot"
+    case ape::NameHash("Shoot"):
         SetState(4);
         break;
-    case 0x040A726Fu:
+    case ape::NameHash("Ghost"):
         SetState(3);
         break;
-    case 0xFB4F8FFEu:
+    case ape::NameHash("PanSlow"):
         SetState(7);
         break;
     case 0xFB497E59u:
         SetState(10);
         break;
-    case 0x002237D4u:   // "Idle"
+    case ape::NameHash("Idle"):
     default:
         SetState(2);
         break;
@@ -222,7 +222,7 @@ void PatternBossAI::RunPatternStep(uint32_t step)
 }
 
 namespace {
-constexpr uint32_t kBone_Shove = 0x001F31A2u;          // NOTE: bone name unknown
+constexpr uint32_t kBone_Shove = ape::NameHash("body");  // NOTE: bone name unknown
 constexpr float kShoveRadius = 7.0f;
 constexpr float kShoveDepth = 4.0f;                    // half extent of the query box on z
 constexpr int kMaxShoveBodies = 64;                    // NOTE: the console's result array grows
@@ -276,9 +276,9 @@ namespace {
 constexpr float kBeamMaxLength = 40.0f;
 constexpr float kBeamDepth = 4.0f;                     // extra reach of the query box on z
 constexpr int kMaxBeamBodies = 64;                     // NOTE: the console's result array grows
-constexpr uint32_t kReaction_Fire = 0x0020EE36u;       // "Fire"
-constexpr uint32_t kScriptVar_BeamMesh = 0xAADDAFA5u;  // NOTE: var names unknown
-constexpr uint32_t kScriptVar_BeamEnd = 0xDC8D2627u;
+constexpr uint32_t kReaction_Fire = ape::NameHash("Fire");
+constexpr uint32_t kScriptVar_BeamMesh = ape::NameHash("LaserABeam");  // NOTE: var names unknown
+constexpr uint32_t kScriptVar_BeamEnd = ape::NameHash("localEyeMatrix");
 } // namespace
 
 // @func 0x00029868 PatternBossAI::UpdateBeam
@@ -383,9 +383,9 @@ void PatternBossAI::UpdateBeam()
 
 namespace {
 constexpr uint32_t kScriptVar_Hit = 0x00011773u;       // int var the effect script sets to 1 on a hit
-constexpr uint32_t kClip_Idle = 0x002237D4u;           // "Idle"
-constexpr uint32_t kClip_Hit = 0xB2110AE7u;            // NOTE: clip names unknown
-constexpr uint32_t kClip_Stagger = 0xB1D6C698u;
+constexpr uint32_t kClip_Idle = ape::NameHash("Idle");
+constexpr uint32_t kClip_Hit = ape::NameHash("DamageLight");  // NOTE: clip names unknown
+constexpr uint32_t kClip_Stagger = ape::NameHash("DamageHeavy");
 constexpr int kHitsToStagger = 7;
 constexpr float kVulnerableTime = 5.0f;
 constexpr float kWakeTime = 1.0f;
@@ -513,17 +513,17 @@ void PatternBossAI::UpdateState(float dt)
 }
 
 namespace {
-constexpr uint32_t kScriptVar_Firing = 0xAF864BE7u;    // int var: 1 while a beam attack runs
+constexpr uint32_t kScriptVar_Firing = ape::NameHash("drawLaser");  // int var: 1 while a beam attack runs
 constexpr uint32_t kClip_WindUp = 0x843F444Fu;         // NOTE: clip/script names unknown
-constexpr uint32_t kScript_WindUp = 0xD1A5513Eu;
-constexpr uint32_t kClip_Shoot = 0x04B38BFFu;          // "Shoot"
-constexpr uint32_t kClip_Beam2 = 0xFB4F8FFEu;
+constexpr uint32_t kScript_WindUp = ape::NameHash("CPUBoss_Charge");
+constexpr uint32_t kClip_Shoot = ape::NameHash("Shoot");
+constexpr uint32_t kClip_Beam2 = ape::NameHash("PanSlow");
 constexpr uint32_t kClip_Beam3 = 0xFB497E59u;
-constexpr uint32_t kClip_Death = 0x03DE9A54u;
-constexpr uint32_t kEntity_Ghost1 = 0x7D43DBA2u;
-constexpr uint32_t kEntity_Ghost2 = 0x7D43DBA3u;
+constexpr uint32_t kClip_Death = ape::NameHash("Death");
+constexpr uint32_t kEntity_Ghost1 = ape::NameHash("Ghost1");
+constexpr uint32_t kEntity_Ghost2 = ape::NameHash("Ghost2");
 constexpr uint64_t kClass_BossExposed = 1ull << 17;    // NOTE: name from use
-constexpr uint32_t kDef_Ghost = 0xAA3315A3u;           // NOTE: definition name unknown
+constexpr uint32_t kDef_Ghost = ape::NameHash("NanoBot_Ghost");  // NOTE: definition name unknown
 
 // The ghosts of state 3: one per player at the boss's effect bone, unless
 // one is already in the level. A ghost has no active physics body; it

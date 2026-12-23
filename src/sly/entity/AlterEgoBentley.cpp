@@ -1,5 +1,6 @@
 // openTIT - States of the Bentley alter ego entity (see AlterEgoBentley.h).
 #include "sly/entity/AlterEgoBentley.h"
+#include "ape/core/ApeString.h"
 
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/anim/ApeAnimScriptVars.h"
@@ -32,13 +33,13 @@ void AlterEgoBentleyState::Exit(void* /*owner*/) {}
 namespace {
 
 constexpr uint32_t kFx_PowerUp = 0xD467C476u;      // NOTE: names unknown
-constexpr uint32_t kFx_Speed = 0xB94AF9E7u;
-constexpr uint32_t kFx_Script = 0x663F99F0u;
-constexpr uint32_t kVar_SpeedLevel = 0x04B70827u;  // NOTE: name unknown
-constexpr uint32_t kVar_This = 0x0027469Eu;        // "this"
-constexpr uint32_t kScript_PowerUpA = 0x480402DDu; // NOTE: names unknown
-constexpr uint32_t kScript_PowerUpB = 0x24CC86BDu;
-constexpr uint32_t kState_Destroy = 0x879F2BDAu;   // "Destroy"
+constexpr uint32_t kFx_Speed = ape::NameHash("PowerUpSpeed");
+constexpr uint32_t kFx_Script = ape::NameHash("PowerUpDefence");
+constexpr uint32_t kVar_SpeedLevel = ape::NameHash("Speed");
+constexpr uint32_t kVar_This = ape::NameHash("this");
+constexpr uint32_t kScript_PowerUpA = ape::NameHash("BentleyRambo_OrbLifetime");
+constexpr uint32_t kScript_PowerUpB = ape::NameHash("BentleyRambo_ShieldLifetime");
+constexpr uint32_t kState_Destroy = ape::NameHash("Destroy");
 constexpr uint32_t kState_Refresh = 0x00011773u;   // NOTE: name unknown
 constexpr float kScriptStep = 1.0f / 60.0f;
 
@@ -203,12 +204,12 @@ void AlterEgoBentleyScriptStateA::Exit(void* owner)
 }
 
 namespace {
-constexpr uint32_t kBone_Orbit = 0x8C73DFA9u;        // NOTE: bone name unknown
-constexpr uint32_t kVar_OrbitMatrix = 0x001E8ECCu;   // matrix variable following the point
+constexpr uint32_t kBone_Orbit = ape::NameHash("Pelvis");  // NOTE: bone name unknown
+constexpr uint32_t kVar_OrbitMatrix = ape::NameHash("Ac9C");  // matrix variable following the point
 constexpr uint32_t kVar_OrbitObject = 0x000132BFu;   // object shown while the owner has flag 0x80
-constexpr uint32_t kReaction_Orbit = 0x0020EE36u;
+constexpr uint32_t kReaction_Orbit = ape::NameHash("Fire");
 // Definition whose entities take the knockback without damage.
-constexpr uint32_t kDef_OrbitImmune = 0x659234F5u;
+constexpr uint32_t kDef_OrbitImmune = ape::NameHash("CPUBoss");
 constexpr float kOrbitHitDamage = 100.0f;
 // The broadphase box around the point (half size) and the squared distance
 // a body's centre may be from the point.

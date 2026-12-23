@@ -293,7 +293,7 @@ void RPlayDirScriptLink(KRef* ref, KnowledgeData* list)
 bool RPlayDirScriptExecute(KRef* ref, KnowledgeData* list)
 {
     enum { kScript, kMode, kAttach, kInheritSurface };
-    constexpr uint32_t kVar_Surface = 0xBC55788Du;
+    constexpr uint32_t kVar_Surface = ape::NameHash("Surface");
     Entity* owner = list->owner;
     if (!owner)
         return false;
@@ -422,7 +422,7 @@ bool RControllerRumbleExecute(KRef* ref, KnowledgeData*)
 // @func 0x00396068 RPlayFootstep::Execute
 bool RPlayFootstepExecute(KRef* ref, KnowledgeData* list)
 {
-    constexpr uint32_t kHash_Right = 0x04A5C9FCu;
+    constexpr uint32_t kHash_Right = ape::NameHash("Right");
     Entity* owner = list->owner;
     if (!IsCharacter(owner))
         return false;
@@ -518,7 +518,7 @@ bool RCreateSoundAlertExecute(KRef* ref, KnowledgeData* list)
         noise = 1;
         if (IsCharacter(list->owner) && SoundAlertSuppressed(list->owner))
             return false;
-    } else if (type == 0x75208DC6u) {
+    } else if (type == ape::NameHash("Bottle")) {
         noise = 2;
     }
     levels::ai::AlertEnemies(list->owner, noise, false);
@@ -664,8 +664,8 @@ namespace {
 // Definition class bit of projectiles (physical entities).
 constexpr uint32_t kDefClass_Projectile = 0x2000;
 // Events the owner gets about its shot. NOTE: names unknown.
-constexpr uint32_t kEvent_ProjectileFired = 0xC6006C85u;
-constexpr uint32_t kEvent_ProjectileFailed = 0xF9986B66u;
+constexpr uint32_t kEvent_ProjectileFired = ape::NameHash("ProjectileFired");
+constexpr uint32_t kEvent_ProjectileFailed = ape::NameHash("ProjectileFailed");
 constexpr float kFireEpsilon = 1e-5f;
 
 ape::Vec3 Cross(const ape::Vec3& a, const ape::Vec3& b)

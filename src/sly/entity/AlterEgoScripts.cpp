@@ -1,6 +1,7 @@
 // openTIT - AlterEgoEntity: its two anim script slots (0x00177078-0x0017A2C8;
 // see PropEntities.h).
 #include "sly/entity/PropEntities.h"
+#include "ape/core/ApeString.h"
 
 #include "ape/anim/ApeAnimScript.h"
 #include "sly/entity/GameEntityHooks.h"
@@ -56,9 +57,9 @@ namespace sly {
 namespace entity {
 
 namespace {
-constexpr uint32_t kDef_DropsPickup = 0xAA3315A3u;   // NOTE: name unknown
-constexpr uint32_t kDef_AlterEgoBit = 0x658F4956u;
-constexpr uint32_t kDef_AlterEgoMegabit = 0x4DF73324u;
+constexpr uint32_t kDef_DropsPickup = ape::NameHash("NanoBot_Ghost");
+constexpr uint32_t kDef_AlterEgoBit = ape::NameHash("AlterEgoBit");
+constexpr uint32_t kDef_AlterEgoMegabit = ape::NameHash("AlterEgoMegabit");
 constexpr uint32_t kType_BentleyShip = 0x400u;       // typeBits[0] bit 10 (CompoundEntity)
 constexpr uint32_t kAlter_FadeOut = 0x8000u;
 

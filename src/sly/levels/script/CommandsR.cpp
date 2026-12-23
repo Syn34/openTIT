@@ -17,17 +17,17 @@ namespace levels {
 namespace {
 constexpr uint32_t kAttrMusic = AnimHash("Music");
 constexpr uint32_t kAttrBank = AnimHash("Bank");
-constexpr uint32_t kAttrMusic18 = 0x83F172B0u;  // NOTE: name unknown, default true
+constexpr uint32_t kAttrMusic18 = ape::NameHash("KeyOff");  // NOTE: name unknown, default true
 constexpr uint32_t kAttrMusic19 = 0x0138B87Fu;  // NOTE: name unknown
 constexpr uint32_t kAttrRegister = AnimHash("Register");
 constexpr uint32_t kAttrValue = AnimHash("value");
-constexpr uint32_t kAttrRegisterTime = 0x21CA4030u;  // NOTE: name unknown (float)
+constexpr uint32_t kAttrRegisterTime = ape::NameHash("CrossfadeDuration");  // NOTE: name unknown (float)
 constexpr uint32_t kAttrObject = AnimHash("object");
 constexpr uint32_t kAttrEntity = AnimHash("Entity");
 constexpr uint32_t kAttrEntityChild = AnimHash("EntityChild");
 constexpr uint32_t kAttrEnabled = AnimHash("enabled");
 constexpr uint32_t kAttrEnabled19 = 0xF5897C08u;  // NOTE: name unknown
-constexpr uint32_t kAttrNotify = 0xD782B635u;     // NOTE: name unknown (flag name)
+constexpr uint32_t kAttrNotify = ape::NameHash("NotifyFlag");  // NOTE: name unknown (flag name)
 constexpr uint32_t kAttrPlayerIdx = AnimHash("PlayerIdx");
 constexpr uint32_t kAttrSet = AnimHash("Set");
 constexpr uint32_t kAttrColor = AnimHash("Color");

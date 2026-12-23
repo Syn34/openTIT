@@ -34,27 +34,27 @@ const uint8_t kNoTint[4] = {0, 0, 0, 0};
 // Time periods of the episodes (0x00F64E00) and the instance each one shows
 // with the 0x800 element (0x00F64E1C).
 const uint32_t kEpisodePeriods[7] = {
-    0xC04EF95Cu, 0x04318BE6u /* Japan */, 0x002899AFu /* West */, 0x80624694u /* IceAge */,
-    0xCB3407A9u /* England */, 0x738D14AAu /* Arabia */, 0xD598818Bu,
+    ape::NameHash("Paris Prologue"), ape::NameHash("Japan") /* Japan */, 0x002899AFu /* West */, ape::NameHash("IceAge") /* IceAge */,
+    ape::NameHash("England") /* England */, ape::NameHash("Arabia") /* Arabia */, ape::NameHash("Paris Epilogue"),
 };
 const uint32_t kPeriodInstances800[7] = {
-    0x5E7ED3DBu, 0x451CDC6Eu, 0x451CDE08u, 0x451CDC40u, 0x451CDBD1u, 0x451CDB59u, 0x451CDD19u,
+    ape::NameHash("STATIC_ThiefNetMenuCoinSTD"), ape::NameHash("STATIC_ThiefNetMenuCoinJP"), ape::NameHash("STATIC_ThiefNetMenuCoinWW"), ape::NameHash("STATIC_ThiefNetMenuCoinIA"), ape::NameHash("STATIC_ThiefNetMenuCoinEN"), ape::NameHash("STATIC_ThiefNetMenuCoinAR"), ape::NameHash("STATIC_ThiefNetMenuCoinPA"),
 };
-constexpr uint32_t kDefaultPeriod = 0x04318BE6u;   // "Japan"
+constexpr uint32_t kDefaultPeriod = ape::NameHash("Japan");
 // Extra objects of the 0x800 rows (0x00F64D88 / 0x00F64DA0).
-const uint32_t kRowExtraA[6] = {0x58EDE9EBu, 0x58FC016Cu, 0x590A18EDu, 0x5918306Eu, 0x592647EFu, 0x59345F70u};
-const uint32_t kRowExtraB[6] = {0x346AB189u, 0x346B25E8u, 0x346B9A47u, 0x346C0EA6u, 0x346C8305u, 0x346CF764u};
+const uint32_t kRowExtraA[6] = {ape::NameHash("STATIC_ThiefNetMenuButASold"), ape::NameHash("STATIC_ThiefNetMenuButBSold"), ape::NameHash("STATIC_ThiefNetMenuButCSold"), ape::NameHash("STATIC_ThiefNetMenuButDSold"), ape::NameHash("STATIC_ThiefNetMenuButESold"), ape::NameHash("STATIC_ThiefNetMenuButFSold")};
+const uint32_t kRowExtraB[6] = {ape::NameHash("STATIC_ThiefNetMenuButANew"), ape::NameHash("STATIC_ThiefNetMenuButBNew"), ape::NameHash("STATIC_ThiefNetMenuButCNew"), ape::NameHash("STATIC_ThiefNetMenuButDNew"), ape::NameHash("STATIC_ThiefNetMenuButENew"), ape::NameHash("STATIC_ThiefNetMenuButFNew")};
 // Text fields the 0x800 element starts with "0" and "2".
-constexpr uint32_t kField800_Count = 0xF17AEB11u;
-constexpr uint32_t kField800_Total = 0x10C350EEu;
+constexpr uint32_t kField800_Count = ape::NameHash("Masks_Numerator");
+constexpr uint32_t kField800_Total = ape::NameHash("Masks_Denominator");
 // Per-episode instances of the 0x1000 element.
-const uint32_t kEpisode1000A[6] = {0xEF3B435Cu, 0xEF3B42B1u, 0xEF3B444Bu, 0xEF3B4283u, 0xEF3B4214u, 0xEF3B419Cu};
-const uint32_t kEpisode1000B[6] = {0x04DABCADu, 0x04DABC02u, 0x04DABD9Cu, 0x04DABBD4u, 0x04DABB65u, 0x04DABAEDu};
-const uint32_t kEpisode1000C[6] = {0x15AA4488u, 0x15AA43DDu, 0x15AA4577u, 0x15AA43AFu, 0x15AA4340u, 0x15AA42C8u};
-const uint32_t kEpisode1000D[6] = {0xA6EC0B80u, 0xA6EC0AD5u, 0xA6EC0C6Fu, 0xA6EC0AA7u, 0xA6EC0A38u, 0xA6EC09C0u};
-constexpr uint32_t kCopy1000A = 0xEF3B431Eu;
-constexpr uint32_t kCopy1000B = 0x04DABC6Fu;
-constexpr uint32_t kCopy1000C = 0x15AA444Au;
+const uint32_t kEpisode1000A[6] = {ape::NameHash("STATIC_TravelMenuPeriodPA"), ape::NameHash("STATIC_TravelMenuPeriodJP"), ape::NameHash("STATIC_TravelMenuPeriodWW"), ape::NameHash("STATIC_TravelMenuPeriodIA"), ape::NameHash("STATIC_TravelMenuPeriodEN"), ape::NameHash("STATIC_TravelMenuPeriodAR")};
+const uint32_t kEpisode1000B[6] = {ape::NameHash("STATIC_TravelMenuArtifactPA"), ape::NameHash("STATIC_TravelMenuArtifactJP"), ape::NameHash("STATIC_TravelMenuArtifactWW"), ape::NameHash("STATIC_TravelMenuArtifactIA"), ape::NameHash("STATIC_TravelMenuArtifactEN"), ape::NameHash("STATIC_TravelMenuArtifactAR")};
+const uint32_t kEpisode1000C[6] = {ape::NameHash("STATIC_TravelMenuBossPA"), ape::NameHash("STATIC_TravelMenuBossJP"), ape::NameHash("STATIC_TravelMenuBossWW"), ape::NameHash("STATIC_TravelMenuBossIA"), ape::NameHash("STATIC_TravelMenuBossEN"), ape::NameHash("STATIC_TravelMenuBossAR")};
+const uint32_t kEpisode1000D[6] = {ape::NameHash("STATIC_TravelMenuMaskIconPA"), ape::NameHash("STATIC_TravelMenuMaskIconJP"), ape::NameHash("STATIC_TravelMenuMaskIconWW"), ape::NameHash("STATIC_TravelMenuMaskIconIA"), ape::NameHash("STATIC_TravelMenuMaskIconEN"), ape::NameHash("STATIC_TravelMenuMaskIconAR")};
+constexpr uint32_t kCopy1000A = ape::NameHash("STATIC_TravelMenuPeriodNA");
+constexpr uint32_t kCopy1000B = ape::NameHash("STATIC_TravelMenuArtifactNA");
+constexpr uint32_t kCopy1000C = ape::NameHash("STATIC_TravelMenuBossNA");
 
 // World callback lists.
 constexpr int kCallbackList_Draw = 8;
@@ -148,7 +148,7 @@ void SetListFieldText(const HudObjectDef::ListFieldDef* fields, uint32_t count, 
 // Anim script states of the list states (0x00F64FC4 / 0x00F64FE0): "NONE",
 // "Intro", "OnUpdate", "Idle", "ScrollUp", "ScrollDown", "Outro".
 const uint32_t kListStateNames[7] = {
-    0x0024A738u, 0x04296E4Cu, 0xC2361368u, 0x002237D4u, 0x16AD6628u, 0x20E4C8EFu, 0x048129EBu,
+    ape::NameHash("None"), ape::NameHash("Intro"), ape::NameHash("OnUpdate"), ape::NameHash("Idle"), ape::NameHash("ScrollUp"), ape::NameHash("ScrollDown"), ape::NameHash("Outro"),
 };
 constexpr uint32_t kState_Intro = 1;
 constexpr uint32_t kState_Update = 2;
@@ -216,24 +216,24 @@ bool ListBlocked(uint32_t flags) { return (flags & kE_Suppressed) || !(flags & k
 
 // Job records of the episodes' first and second parts (0x00F64F00 /
 // 0x00F64F18; only the first episode has a second part).
-const uint32_t kEpisodeJobs[6] = {0xC04EF95Cu, 0x04318BE6u, 0x002899AFu, 0x80624694u, 0xCB3407A9u, 0x738D14AAu};
-const uint32_t kEpisodeSecondJobs[6] = {0xD598818Bu, 0, 0, 0, 0, 0};
+const uint32_t kEpisodeJobs[6] = {ape::NameHash("Paris Prologue"), ape::NameHash("Japan"), 0x002899AFu, ape::NameHash("IceAge"), ape::NameHash("England"), ape::NameHash("Arabia")};
+const uint32_t kEpisodeSecondJobs[6] = {ape::NameHash("Paris Epilogue"), 0, 0, 0, 0, 0};
 // The same with the first episode's second part in place of its first
 // (0x00F64E88).
-const uint32_t kEpisodeLastPartJobs[6] = {0xD598818Bu, 0x04318BE6u, 0x002899AFu, 0x80624694u, 0xCB3407A9u, 0x738D14AAu};
+const uint32_t kEpisodeLastPartJobs[6] = {ape::NameHash("Paris Epilogue"), ape::NameHash("Japan"), 0x002899AFu, ape::NameHash("IceAge"), ape::NameHash("England"), ape::NameHash("Arabia")};
 // Episode records whose completion picks the look of the 0x1000 element's
 // row copies (0x00F64ED0) and of its row objects (0x00F64EB8).
-const uint32_t kEpisodeRowNames[6] = {0x526FD2CAu, 0x01218C2Du, 0xC833F9E9u, 0x43F5F056u, 0xF3F06421u, 0x79DA09E3u};
-const uint32_t kEpisodeNames[6] = {0x79DA09E3u, 0x34D2001Au, 0xDF0B25ADu, 0x35FCDDBBu, 0x54066C8Fu, 0x28FE05F8u};
+const uint32_t kEpisodeRowNames[6] = {ape::NameHash("Paris_Epilogue"), ape::NameHash("Japan_OpAltSick"), ape::NameHash("West_OperationGoldDigger"), 0x43F5F056u, ape::NameHash("England_OperationMousetrap"), ape::NameHash("Arabia_AllRolledUp")};
+const uint32_t kEpisodeNames[6] = {ape::NameHash("Arabia_AllRolledUp"), ape::NameHash("Japan_PhotoOp"), ape::NameHash("West_UnderArrest"), ape::NameHash("IceAge_StoneAgeReconnaissance"), ape::NameHash("England_CaneSwipe"), ape::NameHash("Arabia_SpecialDelivery")};
 // Locators of the 0x1000 element: the two title slots (0x00F64E38 /
 // 0x00F64E40) and the four visible rows (0x00F64E48).
-const uint32_t kTitleLocatorsA[2] = {0x73126D76u, 0x73126D77u};
-const uint32_t kTitleLocatorsB[2] = {0xF7E60605u, 0xF7E60606u};
-const uint32_t kRowLocators[4] = {0xA9E9EA25u, 0xA9E9EA26u, 0xA9E9EA27u, 0xA9E9EA28u};
+const uint32_t kTitleLocatorsA[2] = {ape::NameHash("STATIC_TravelMenuPeriodA"), ape::NameHash("STATIC_TravelMenuPeriodB")};
+const uint32_t kTitleLocatorsB[2] = {ape::NameHash("STATIC_TravelMenuArtifactA"), ape::NameHash("STATIC_TravelMenuArtifactB")};
+const uint32_t kRowLocators[4] = {ape::NameHash("STATIC_TravelMenuButtonA"), ape::NameHash("STATIC_TravelMenuButtonB"), ape::NameHash("STATIC_TravelMenuButtonC"), ape::NameHash("STATIC_TravelMenuButtonD")};
 
-constexpr uint32_t kField_Description = 0x001FF691u;   // "DESC"
-constexpr uint32_t kScript_Purchase = 0x968EF501u;      // "Purchase"
-constexpr uint32_t kScript_Unavailable = 0x23200439u;   // NOTE: name unknown; nothing to travel to
+constexpr uint32_t kField_Description = ape::NameHash("DESC");
+constexpr uint32_t kScript_Purchase = ape::NameHash("Purchase");
+constexpr uint32_t kScript_Unavailable = ape::NameHash("selectFailed");  // NOTE: name unknown; nothing to travel to
 constexpr uint32_t kInput_Up = 0x01;
 constexpr uint32_t kInput_Down = 0x02;
 constexpr uint32_t kInput_Accept = 0x80;
@@ -412,10 +412,10 @@ struct UpgradeIcon {
     uint32_t object;
 };
 const UpgradeIcon kUpgradeIcons[4] = {
-    {0x00014120u /* "Sly" */, 0x9808BBA9u},
-    {0x1D8C2817u /* "Bentley" */, 0x18D13620u},
-    {0x88397820u /* "Murray" */, 0x568604F7u},
-    {0xDF0611F9u, 0xE56342BFu},   // NOTE: character name unknown
+    {ape::NameHash("Sly"), ape::NameHash("STATIC_ThiefNetMenuSly")},
+    {ape::NameHash("Bentley"), ape::NameHash("STATIC_ThiefNetMenuBentley")},
+    {ape::NameHash("Murray"), ape::NameHash("STATIC_ThiefNetMenuMurray")},
+    {ape::NameHash("CarmelitaFox"), ape::NameHash("STATIC_ThiefNetMenuCarmelita")},  // NOTE: character name unknown
 };
 
 // Row text fields (0x00F64DD0): name and price of rows A-F.
@@ -423,8 +423,8 @@ const char* const kRowFields[6][2] = {
     {"SlotAName", "SlotAPrice"}, {"SlotBName", "SlotBPrice"}, {"SlotCName", "SlotCPrice"},
     {"SlotDName", "SlotDPrice"}, {"SlotEName", "SlotEPrice"}, {"SlotFName", "SlotFPrice"},
 };
-constexpr uint32_t kField800_Empty = 0x001FF691u;     // shows the "no upgrades" text
-constexpr uint32_t kField800_Cleared = 0x968EF501u;   // emptied with it
+constexpr uint32_t kField800_Empty = ape::NameHash("desc");  // shows the "no upgrades" text
+constexpr uint32_t kField800_Cleared = ape::NameHash("Purchase");  // emptied with it
 
 } // namespace
 
@@ -538,10 +538,10 @@ namespace {
 
 // Locators of the upgrade icons of the visible rows (0x00F64D50) and the
 // "new" text fields of the rows (0x00F64DB8).
-const uint32_t kIconLocators800[6] = {0x58E93190u, 0x58F74911u, 0x59056092u, 0x59137813u, 0x59218F94u, 0x592FA715u};
-const uint32_t kNewFields800[6] = {0xEDE86C9Du, 0xEDE8E0FCu, 0xEDE9555Bu, 0xEDE9C9BAu, 0xEDEA3E19u, 0xEDEAB278u};
-constexpr uint32_t kField800_Coins = 0x046228A0u;          // the player's coins
-constexpr uint32_t kScript_PurchaseFailed = 0xFAD2F87Eu;   // NOTE: name unknown
+const uint32_t kIconLocators800[6] = {ape::NameHash("STATIC_ThiefNetMenuButAIcon"), ape::NameHash("STATIC_ThiefNetMenuButBIcon"), ape::NameHash("STATIC_ThiefNetMenuButCIcon"), ape::NameHash("STATIC_ThiefNetMenuButDIcon"), ape::NameHash("STATIC_ThiefNetMenuButEIcon"), ape::NameHash("STATIC_ThiefNetMenuButFIcon")};
+const uint32_t kNewFields800[6] = {ape::NameHash("SlotANew"), ape::NameHash("SlotBNew"), ape::NameHash("SlotCNew"), ape::NameHash("SlotDNew"), ape::NameHash("SlotENew"), 0xEDEAB278u};
+constexpr uint32_t kField800_Coins = ape::NameHash("Money");  // the player's coins
+constexpr uint32_t kScript_PurchaseFailed = ape::NameHash("PurchaseFailed");
 
 } // namespace
 
@@ -1251,18 +1251,18 @@ namespace {
 
 
 // Row fields of the 0x1000 element.
-constexpr uint32_t kField_TitleA = 0x93831D09u;          // "Title A"
-constexpr uint32_t kField_TitleB = 0x93831D0Au;          // "Title b"
-constexpr uint32_t kField_GameProgress = 0x53D9E41Fu;    // "GAME Progress"
-constexpr uint32_t kField_EpisodeProgress = 0x0EE9F108u; // "EPISODE Progress"
-constexpr uint32_t kField_Bottles = 0xDE006FF7u;
+constexpr uint32_t kField_TitleA = ape::NameHash("TitleA");  // "Title A"
+constexpr uint32_t kField_TitleB = ape::NameHash("TitleB");  // "Title b"
+constexpr uint32_t kField_GameProgress = ape::NameHash("GameProgress");  // "GAME Progress"
+constexpr uint32_t kField_EpisodeProgress = ape::NameHash("EpisodeProgress");  // "EPISODE Progress"
+constexpr uint32_t kField_Bottles = ape::NameHash("Bottles_Numerator");
 constexpr uint32_t kField_BottleCount = 0xF1FB3454u;
 constexpr uint32_t kField_Treasures = 0x0BBAEF6Eu;
-constexpr uint32_t kField_TreasureCount = 0x9B13B20Bu;
-constexpr uint32_t kField_Safe = 0xC1CE33D0u;
-constexpr uint32_t kField_SafeCount = 0x196765EDu;
-constexpr uint32_t kField_Masks = 0xF17AEB11u;
-constexpr uint32_t kField_MaskCount = 0x10C350EEu;
+constexpr uint32_t kField_TreasureCount = ape::NameHash("Treasures_Denominator");
+constexpr uint32_t kField_Safe = ape::NameHash("Safes_Numerator");
+constexpr uint32_t kField_SafeCount = ape::NameHash("Safes_Denominator");
+constexpr uint32_t kField_Masks = ape::NameHash("Masks_Numerator");
+constexpr uint32_t kField_MaskCount = ape::NameHash("Masks_Denominator");
 
 const char* const kNotAvailableValue = "$STR_NOT_AVAILABLE_01";
 const char* const kNotAvailableTotal = "$STR_NOT_AVAILABLE_02";

@@ -1,5 +1,6 @@
 // openTIT - The radar component (see RadarComponent.h).
 #include "sly/components/RadarComponent.h"
+#include "ape/core/ApeString.h"
 
 #include "sly/components/ComponentHooks.h"
 #include "sly/components/ComponentTuning.h"
@@ -47,26 +48,26 @@ namespace {
 
 // Sound played when the radar activates (bank 0x0224F156).
 constexpr uint32_t kSound_Activate = 0xBEC875BEu;
-constexpr uint32_t kSoundBank_Activate = 0x0224F156u;
+constexpr uint32_t kSoundBank_Activate = ape::NameHash("SFX_Global_UI");
 
 // Point instances marking the level exit.
 constexpr uint32_t kPoint_ExitStart = 0x36A46DA8u;
 constexpr uint32_t kPoint_ExitEnd = 0x4C3087AFu;
 
 // States of the activation script. NOTE: names unknown; named after their use.
-constexpr uint32_t kScriptState_Active = 0x9F6559A5u;    // lasts activeDuration
-constexpr uint32_t kScriptState_Refresh = 0xD3380BFCu;   // lasts refreshDuration
-constexpr uint32_t kScriptState_Timeout = 0xDC2411A6u;   // the duration ran out
-constexpr uint32_t kScriptState_Stop = 0x00270002u;      // "stop"
+constexpr uint32_t kScriptState_Active = ape::NameHash("onActive");  // lasts activeDuration
+constexpr uint32_t kScriptState_Refresh = ape::NameHash("onRefresh");  // lasts refreshDuration
+constexpr uint32_t kScriptState_Timeout = ape::NameHash("onDeactive");  // the duration ran out
+constexpr uint32_t kScriptState_Stop = ape::NameHash("stop");
 
 // Script variables: the sweep geometry and its "scale".
-constexpr uint32_t kVar_Sweep = 0x618B8D94u;  // NOTE: name unknown
-constexpr uint32_t kVar_Scale = 0x04B1112Au;  // "scale"
+constexpr uint32_t kVar_Sweep = ape::NameHash("Player_Compass");
+constexpr uint32_t kVar_Scale = ape::NameHash("scale");
 
 // HUD counters the radar shows (the coin counter name is 0x00F64CDC, the
 // treasure status element 0x00F64CCC).
-constexpr uint32_t kHud_CoinCounter = 0xAC86E62Bu;     // "CoinCounter"
-constexpr uint32_t kHud_TreasureStatus = 0x937B5F0Au;  // NOTE: name unknown
+constexpr uint32_t kHud_CoinCounter = ape::NameHash("CoinCounter");
+constexpr uint32_t kHud_TreasureStatus = ape::NameHash("Ticker");
 
 // Marker flag bits (GoalMarker::flags78).
 // Entity type bits: job triggers (type 0x1E) and characters (word 0 bit 3).
@@ -74,7 +75,7 @@ constexpr uint32_t kEntityType_JobTrigger = 0x1Eu;
 constexpr uint32_t kEntityTypeBit_Character = 0x8u;
 
 // The "Compass" trophy, for activating the radar AwardNumActivate times.
-constexpr uint32_t kAward_Compass = 0x6372C8F2u;
+constexpr uint32_t kAward_Compass = ape::NameHash("Compass");
 
 // Display option (GameSettings::flags bit 25) that shows the follow element.
 constexpr uint32_t kSettings_FollowElement = 0x02000000u;
@@ -90,10 +91,10 @@ bool IsUpdatingOrIdle(const hud::HudObject* element)
 }
 
 // Colour name of the level exit marker.
-constexpr uint32_t kColor_Safehouse = 0x632AC793u;  // "Safehouse"
+constexpr uint32_t kColor_Safehouse = ape::NameHash("Safehouse");
 
 // Guide script states.
-constexpr uint32_t kGuideState_Activate = 0x5B757FD2u;    // "OnActivate"
+constexpr uint32_t kGuideState_Activate = ape::NameHash("OnActivate");
 constexpr uint32_t kGuideState_Deactivate = 0x63663B93u;  // NOTE: name unknown, the guide leaves
 
 // Guide flight modes (guideMode).
@@ -742,8 +743,8 @@ float RadarComponent::UpdatePath(float dt, RadarPath* path, int32_t& order)
         guide->SetVisible(showGuide || sweepShown, false, true, true);
         RadarGuideSetAlpha(guide, showGuide ? 0xFF : sweepAlpha);
         if (auto* script = static_cast<ape::ApeAnimScriptInstance*>(guide->GetAnimScript())) {
-            if (script->GetScript() && script->GetScript()->GetNameHash() == 0x8B3BD7A1u)
-                script->SetStateAndUpdate(0x8B40D55Cu);
+            if (script->GetScript() && script->GetScript()->GetNameHash() == ape::NameHash("onHide"))
+                script->SetStateAndUpdate(ape::NameHash("onShow"));
         }
     }
 

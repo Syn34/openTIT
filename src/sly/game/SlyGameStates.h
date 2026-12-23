@@ -2,6 +2,7 @@
 // (SlyGameStates.cpp, SlyGameFrontEnd.cpp).
 #pragma once
 
+#include "ape/core/ApeString.h"
 #include "sly/game/SlyGame.h"
 
 namespace sly {
@@ -11,14 +12,14 @@ namespace states {
 
 // HUD screens of the state changes (console globals 0x00F64D00, 0x00F64CF4,
 // 0x00F64CF0, 0x00F64CFC). NOTE: their names are unknown.
-constexpr uint32_t kScreen_Loading = 0xD25005CAu;
-constexpr uint32_t kScreen_PlainLoading = 0x436FF9ABu;
-constexpr uint32_t kScreen_Switch = 0x63C9F89Bu;
-constexpr uint32_t kScreen_Pause = 0xC2AB44C8u;
+constexpr uint32_t kScreen_Loading = ape::NameHash("HackingLevelWipe");
+constexpr uint32_t kScreen_PlainLoading = ape::NameHash("LevelWipe");
+constexpr uint32_t kScreen_Switch = ape::NameHash("DeathWipe");
+constexpr uint32_t kScreen_Pause = ape::NameHash("HackingWipe");
 // Title element of the front end menu (0x00F64D14). NOTE: name unknown.
-constexpr uint32_t kFrontEndTitle = 0x2E308698u;
+constexpr uint32_t kFrontEndTitle = ape::NameHash("MainMenu");
 // The mix state of the movies (0xE1AE04E4).
-constexpr uint32_t kMix_Movie = 0xE1AE04E4u;
+constexpr uint32_t kMix_Movie = ape::NameHash("StopMusicHack");
 
 // HUD element states (animState >> 1).
 bool HudGone(const hud::HudObject* element);       // 0x00787B6C (copies 0x00787950, 0x0078761C)

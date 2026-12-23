@@ -4,6 +4,7 @@
 // Havok call or member it stands for.
 #pragma once
 
+#include "ape/core/ApeString.h"
 #include "ape/math/ApeBounds.h"
 #include "ape/math/ApeMath.h"
 
@@ -102,7 +103,8 @@ void* TargetableDefCCreateBody(const TargetableBodySettings& settings);
 // translate shape, none for a zero offset. Static nav modes mark it as a
 // nav obstacle.
 void* PropObjectDefCreateBody(const char* bodyName, uint32_t shapeKind, const ape::Vec3& offset, float mass,
-                              float friction, bool contactCallback, uint32_t navMode);
+                              float friction, float gravityFactor, float maxAngularSpeed, bool contactCallback,
+                              uint32_t navMode);
 // The template body of the minigame target definitions (inline in
 // 0x0017C918): a clone of the named body of the level's physics data
 // (template slot 8); mass, friction, restitution and the collision layer as
@@ -356,9 +358,9 @@ void ContactEventSetRestitution(const void* event, uint8_t restitution);
 // ("OwnerPtr", 0x91C7CF5B); 0 when absent.
 uint32_t RigidBodyOwnerType(void* body);
 void* RigidBodyOwner(void* body);
-constexpr uint32_t kBodyOwner_Entity = 0x7A30D7E3u;
-constexpr uint32_t kBodyOwnerTypeKey = 0xA734004Du;   // "OwnerType"
-constexpr uint32_t kBodyOwnerPtrKey = 0x91C7CF5Bu;    // "OwnerPtr"
+constexpr uint32_t kBodyOwner_Entity = ape::NameHash("Entity");
+constexpr uint32_t kBodyOwnerTypeKey = ape::NameHash("OwnerType");
+constexpr uint32_t kBodyOwnerPtrKey = ape::NameHash("OwnerPtr");
 // hkReferencedObject::removeReference (0x007D4EA8).
 void HavokRelease(void* object);
 

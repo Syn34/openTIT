@@ -34,13 +34,13 @@ constexpr uint32_t kField_A2C = 0x35107D59u;
 constexpr uint32_t kSpawnerBase = 0x268C74EFu;
 constexpr uint32_t kField_AB0 = 0x0A1A79FBu;
 constexpr uint32_t kMarkerBase = 0xBFB1D754u;
-constexpr uint32_t kField_A4C = 0x6E6EDD6Bu;
-constexpr uint32_t kOffset = 0x4A4D4D4Du;
+constexpr uint32_t kField_A4C = ape::NameHash("MarkerDef");
+constexpr uint32_t kOffset = ape::NameHash("MarkerOffset");
 constexpr uint32_t kField_A60 = 0x9446A097u;
 } // namespace attr
 
-constexpr uint32_t kDefaultField_A2C = 0x35107ACFu;
-constexpr uint32_t kDefaultSpawnerBase = 0xBE4B81CBu;
+constexpr uint32_t kDefaultField_A2C = ape::NameHash("PenguinCog");
+constexpr uint32_t kDefaultSpawnerBase = ape::NameHash("Spawn_COGPenguin_01");
 constexpr int kSpawnerCount = 5;
 constexpr int kMaxMarkerObjects = 32;
 
@@ -65,19 +65,19 @@ Spawner* FindHuntSpawner(uint32_t base, int index)
 
 namespace {
 // Messages the hunt handles.
-constexpr uint32_t kMsg_Caught = 0xA850C638u;        // sender: the hidden entity
+constexpr uint32_t kMsg_Caught = ape::NameHash("StartPenguinSqueeze");  // sender: the hidden entity
 constexpr uint32_t kMsg_PlacePlayer = 0x7D22CF63u;
-constexpr uint32_t kMsg_DropPrompt = 0x6335A926u;
+constexpr uint32_t kMsg_DropPrompt = ape::NameHash("HidePrompt");
 // Camera message after the snap behind the player. NOTE: name unknown.
-constexpr uint32_t kMsg_CameraSnapped = 0xCBF1C4F3u;
+constexpr uint32_t kMsg_CameraSnapped = ape::NameHash("Activate");
 // The hint script's state is this minus the entities still hidden.
 constexpr uint32_t kHintStateBase = 0xAE7BA83Fu;
 // Type bit 64: actors that take button presses (ActorB17990).
 constexpr uint32_t kPressButtonsTypeBit = 64;
 constexpr uint32_t kFirstPressButton = 0x10;
 // The four button prompts (HUD element, state animation) and their buttons.
-constexpr uint32_t kPromptElements[4] = {0xE573C33Au, 0xF92BBACFu, 0xDD6C1E82u, 0x392E4B66u};
-constexpr uint32_t kPromptClips[4] = {0xB3C5E8CEu, 0xD5B26659u, 0xBAAB5A86u, 0x02759C22u};
+constexpr uint32_t kPromptElements[4] = {ape::NameHash("ButtonTriangle"), ape::NameHash("ButtonSquare"), ape::NameHash("ButtonCircle"), ape::NameHash("ButtonX")};
+constexpr uint32_t kPromptClips[4] = {ape::NameHash("ButtonTriangle_Mash"), ape::NameHash("ButtonSquare_Mash"), ape::NameHash("ButtonCircle_Mash"), ape::NameHash("ButtonX_Mash")};
 constexpr int kPromptState = 3;
 const uint8_t kNoTint[4] = {0, 0, 0, 0};   // 0x01164CA4
 } // namespace
@@ -386,8 +386,8 @@ void GoalSpawnerHunt::ReleaseCaught()
 namespace {
 constexpr uint32_t kEvent_Tick = 6;
 constexpr uint32_t kEvent_Message = 0x1C;
-constexpr uint32_t kEventMsg_Escaped = 0xDC84CBCBu;
-constexpr uint32_t kEventMsg_Counted = 0x5F88AC32u;
+constexpr uint32_t kEventMsg_Escaped = ape::NameHash("LosePenguinSqueeze");
+constexpr uint32_t kEventMsg_Counted = ape::NameHash("WinPenguinSqueeze");
 // Hint script states (the first two minus the entities still hidden).
 constexpr uint32_t kHintStateEscapedBase = 0x572A9DCEu;
 constexpr uint32_t kHintStateCountedBase = 0x6AD2BD20u;
@@ -395,8 +395,8 @@ constexpr uint32_t kHintStateAlerted = 0xF6F9BFE9u;
 // AI controller state of a hidden entity that noticed the player.
 constexpr int32_t kAIState_Alerted = 12;
 // Voice lines for 1..4 entities left (slot 32 of the player).
-constexpr uint32_t kRemainingLines[kSpawnerCount] = {0x27382D84u, 0x272A1603u, 0x271BFE82u, 0x85638B92u, 0};
-constexpr uint32_t kCaughtLine = 0x72C92D3Au;
+constexpr uint32_t kRemainingLines[kSpawnerCount] = {ape::NameHash("StartWith4Cogs"), ape::NameHash("StartWith3Cogs"), ape::NameHash("StartWith2Cogs"), ape::NameHash("StartWith1Cog"), 0};
+constexpr uint32_t kCaughtLine = ape::NameHash("AddCog");
 } // namespace
 
 // @func 0x003379A0 GoalSpawnerHunt::Update

@@ -1,5 +1,6 @@
 // openTIT - Paradox boss behaviour (vtable 0x00B0EC30), partial.
 #include "sly/levels/ai/AIBehaviours.h"
+#include "ape/core/ApeString.h"
 #include "sly/camera/CameraModes.h"
 #include "sly/camera/CameraHooks.h"
 #include "agl/AglRenderTarget.h"
@@ -67,8 +68,8 @@ bool ParadoxAI::Think(float dt)
 void ParadoxAI::OnScriptCommand(uint32_t command, uint32_t arg1, uint32_t arg2, float value)
 {
     (void)arg1; (void)arg2;
-    if (command == 0xCC65890Au) {
-        static constexpr uint32_t kCameras[3] = {0x6021F400u, 0x6021F401u, 0x6021F402u};
+    if (command == ape::NameHash("PlayerAttacks")) {
+        static constexpr uint32_t kCameras[3] = {ape::NameHash("Fencing_Global_Camera_Round01"), ape::NameHash("Fencing_Global_Camera_Round02"), ape::NameHash("Fencing_Global_Camera_Round03")};
         const int index = phase == 1 ? 0 : (phase == 2 ? 1 : 2);
         PlayCamera(kCameras[index], g_paradoxCameraInterp);
     }
@@ -100,7 +101,7 @@ void ParadoxAI::Detach()
         cameraMode = nullptr;
     }
     if (player) {
-        player->SetScriptState(0xBC1BA9E7u);
+        player->SetScriptState(ape::NameHash("ReturnCaneToNormal"));
         player->SetActive(false);
     }
     AIController::Detach();
@@ -134,8 +135,8 @@ void ParadoxAI::StartPhaseOne()
     phase = 1;
     phaseObjectCount = 0;
     if (arena) {
-        static constexpr uint32_t kObjectVars[5] = {0x11A825BAu, 0x7D63B6B9u, 0xE91F47B8u, 0x54DAD8B7u,
-                                                    0xC09669B6u};
+        static constexpr uint32_t kObjectVars[5] = {ape::NameHash("Arm5_Spline1"), ape::NameHash("Arm4_Spline1"), ape::NameHash("Arm3_Spline1"), ape::NameHash("Arm2_Spline1"),
+                                                    ape::NameHash("Arm1_Spline1")};
         auto* script = static_cast<ape::ApeAnimScriptInstance*>(arena->GetAnimScript());
         for (uint32_t name : kObjectVars) {
             auto* var = static_cast<ape::ApeAnimScriptObjectVar*>(script->FindVar(name));
@@ -156,8 +157,8 @@ void ParadoxAI::Attach(Entity* attached)
     fightCamera->resetTimer = 0.1f;
     player->object->SetBoundingRadius(20.0f);
     entity->object->SetBoundingRadius(20.0f);
-    hud::SetContext(character, 0xFB7FA14Du);
-    RegisterListener(entity, 0xF11D508Eu, true);
+    hud::SetContext(character, ape::NameHash("Paradox"));
+    RegisterListener(entity, ape::NameHash("Fencing"), true);
     pendingCommand = 0;
     playerHoldTime = 0.0f;
     field_1DC = 0;
@@ -178,8 +179,8 @@ void ParadoxAI::Attach(Entity* attached)
     field_1BC = 1.0f;
     settled = 1;
     field_202 = cameraOnPlayer = false;
-    arena = entity::FindEntity(0x4E16D4BEu);
-    static constexpr uint32_t kBars[4] = {0x392E4B66u, 0xF92BBACFu, 0xDD6C1E82u, 0xE573C33Au};
+    arena = entity::FindEntity(ape::NameHash("INST_Hovercraft01"));
+    static constexpr uint32_t kBars[4] = {ape::NameHash("ButtonX"), ape::NameHash("ButtonSquare"), ape::NameHash("ButtonCircle"), ape::NameHash("ButtonTriangle")};
     for (int i = 0; i < 4; ++i)
         bars[i] = hud::CloneElement(hud::Find(kBars[i]), 0x821DC31Fu);
     state = 0;
@@ -194,8 +195,8 @@ void ParadoxAI::StartPhaseTwo()
     Entity* player = PlayerCharacter();
     BodySync(player->GetComponent00());
     if (arena) {
-        static constexpr uint32_t kObjectVars[5] = {0xF9E58103u, 0x65A11202u, 0xD15CA301u, 0xB6B2CE06u,
-                                                    0x226E5F05u};
+        static constexpr uint32_t kObjectVars[5] = {ape::NameHash("Stage2_Arm3_Spline1"), ape::NameHash("Stage2_Arm2_Spline1"), ape::NameHash("Stage2_Arm1_Spline1"), ape::NameHash("Stage2_Arm6_Spline1"),
+                                                    ape::NameHash("Stage2_Arm5_Spline1")};
         auto* script = static_cast<ape::ApeAnimScriptInstance*>(arena->GetAnimScript());
         for (uint32_t name : kObjectVars) {
             auto* var = static_cast<ape::ApeAnimScriptObjectVar*>(script->FindVar(name));
@@ -215,7 +216,7 @@ void ParadoxAI::StartPhaseThree()
     Entity* player = PlayerCharacter();
     BodySync(player->GetComponent00());
     phaseObjectCount = 0;
-    phaseObjects[0] = static_cast<ape::ApeRefCounted*>(FindSplineDefByName(0x829A7FC5u));
+    phaseObjects[0] = static_cast<ape::ApeRefCounted*>(FindSplineDefByName(ape::NameHash("Spline_RailRound3")));
     if (phaseObjects[0])
         phaseObjectCount = 1;
     auto* body = static_cast<entity::ScriptedEntity*>(character);
@@ -228,8 +229,8 @@ void ParadoxAI::StartPhaseThree()
 void ParadoxAI::StartGrindPhase()
 {
     static constexpr uint32_t kGrindSplines[] = {
-        0x48A30841u, 0x48A30842u, 0x48A30843u, 0x48A30844u, 0x48A30845u, 0x48A30846u,
-        0x48A30847u, 0x48A30848u, 0x48A30849u, 0xCBBE000Fu, 0xCBBE0010u,
+        ape::NameHash("Spline_BlimpGrind01"), ape::NameHash("Spline_BlimpGrind02"), ape::NameHash("Spline_BlimpGrind03"), ape::NameHash("Spline_BlimpGrind04"), ape::NameHash("Spline_BlimpGrind05"), ape::NameHash("Spline_BlimpGrind06"),
+        ape::NameHash("Spline_BlimpGrind07"), ape::NameHash("Spline_BlimpGrind08"), ape::NameHash("Spline_BlimpGrind09"), ape::NameHash("Spline_BlimpGrind010"), ape::NameHash("Spline_BlimpGrind011"),
     };
     phase = 3;
     Entity* player = PlayerCharacter();
@@ -251,8 +252,8 @@ void ParadoxAI::StartGrindPhase()
 void ParadoxAI::PlayClashPair()
 {
     // NOTE: the clip names are not in the binary.
-    static const uint32_t kPlayerClips[4] = { 0xC7C116DAu, 0xC7C116DBu, 0xC7C116DCu, 0xC7C116DDu };
-    static const uint32_t kParadoxClips[4] = { 0xACDA2FD8u, 0xACDA2FD9u, 0xACDA2FDAu, 0xACDA2FDBu };
+    static const uint32_t kPlayerClips[4] = { ape::NameHash("Fencing_Attack01"), ape::NameHash("Fencing_Attack02"), ape::NameHash("Fencing_Attack03"), ape::NameHash("Fencing_Attack04") };
+    static const uint32_t kParadoxClips[4] = { ape::NameHash("Fencing_Parry01"), ape::NameHash("Fencing_Parry02"), ape::NameHash("Fencing_Parry03"), ape::NameHash("Fencing_Parry04") };
     clashPair = (clashPair + ape::RandomInt(ape::g_gameRandom, 0, 2) + 1) % 4;
     Entity* player = PlayerCharacter();
     CharacterPlayClip(player->GetCharacterComponent(), kPlayerClips[clashPair]);
@@ -268,12 +269,12 @@ namespace {
 uint32_t PhaseSequence(int phase)
 {
     static const uint32_t kPhaseSequences[16] = {
-        0xC27D9DF3u, 0xC27D9DF4u, 0xC27D9DF5u, 0xC27D9DF6u, 0xC27D9DF7u, 0xC27D9DF8u,
+        ape::NameHash("ParadoxFencingSeq1"), ape::NameHash("ParadoxFencingSeq2"), ape::NameHash("ParadoxFencingSeq3"), 0xC27D9DF6u, 0xC27D9DF7u, 0xC27D9DF8u,
         0xC27D9DF9u, 0xC27D9DFAu, 0xC27D9DFBu, 0x8D36209Du, 0x8D36209Eu, 0x8D36209Fu,
         0x8D3620A0u, 0x8D3620A1u, 0x8D3620A2u, 0x8D3620A3u,
     };
     if (g_paradoxDebugTestSequence)
-        return 0x1840AF90u;
+        return ape::NameHash("ParadoxFencingSeqTest");
     return phase >= 1 && phase <= 16 ? kPhaseSequences[phase - 1] : 0u;
 }
 } // namespace
@@ -286,8 +287,8 @@ ape::world::ApeSplineInstance* ParadoxAI::PhaseSpline(int index) const
 
 namespace {
 constexpr float kSplineStandParam = 0.25f;
-constexpr uint32_t kClip_GrindJumpDown = 0x1F78BD35u;
-constexpr uint32_t kClip_GrindJumpUp = 0xCFF54A8Eu;
+constexpr uint32_t kClip_GrindJumpDown = ape::NameHash("JumpLeft");
+constexpr uint32_t kClip_GrindJumpUp = ape::NameHash("JumpRight");
 
 // Frame facing along `tangent`, upright: x is the horizontal side.
 ape::Matrix34 FrameAlong(const ape::Vec3& tangent, const ape::Vec3& position)
@@ -443,7 +444,7 @@ void ParadoxAI::Update(float dt)
                 field_1E8 = 0xB3AA2A42u;
                 SetState(8);
             } else if (state == 10) {
-                EntitySetScriptState(player, 0x24099D19u);
+                EntitySetScriptState(player, ape::NameHash("SwapCaneToLeftHand"));
                 const uint32_t sequence = PhaseSequence(phase);
                 gameplay::StopSequenceByName(sequence);
                 g_game->QueueCutscene(sequence, 0x7719A548u, true, nullptr, 0, 0, nullptr, false, false, false);
@@ -476,10 +477,10 @@ void ParadoxAI::ChooseState()
         break;
     }
     case 6: {
-        if (CharacterPlayClip(characterComp, 0xB461C8E5u))
-            currentClip = 0xB461C8E5u;
+        if (CharacterPlayClip(characterComp, ape::NameHash("Fencing_Idle")))
+            currentClip = ape::NameHash("Fencing_Idle");
         Entity* player = PlayerCharacter();
-        CharacterPlayClip(player->GetCharacterComponent(), 0xB461C8E5u);
+        CharacterPlayClip(player->GetCharacterComponent(), ape::NameHash("Fencing_Idle"));
         break;
     }
     case 3:
@@ -497,7 +498,7 @@ void ParadoxAI::ChooseState()
 void ParadoxAI::RunCommand(uint32_t command, float value)
 {
     switch (command) {
-    case 0x7DC65D58u: {
+    case ape::NameHash("Beatdown"): {
         settled = 0;
         field_1CC = value;
         const auto* paradox = static_cast<const entity::ScriptedEntity*>(character);
@@ -512,17 +513,17 @@ void ParadoxAI::RunCommand(uint32_t command, float value)
             SetState(9);
         break;
     }
-    case 0x03D3B14Du:
+    case ape::NameHash("Clash"):
         settled = 0;
         field_1CC = value;
         SetState(7);
         break;
-    case 0x989ED0A3u:
+    case ape::NameHash("WindUp"):
         settled = 0;
         field_1CC = value;
         SetState(10);
         break;
-    case 0xCC65890Au:
+    case ape::NameHash("PlayerAttacks"):
         if (field_1FF) {
             field_1FF = false;
             bars[field_1D4]->Show(true, true, false);
@@ -563,9 +564,9 @@ void ParadoxAI::HandleQteInput()
     if (button == int(field_1D4))
         field_1C4 = 0.0f;
 
-    constexpr uint32_t kClip_StrikeA = 0xEBEB4CD1u;
-    constexpr uint32_t kClip_StrikeB = 0xCA791BDAu;
-    constexpr uint32_t kClip_Clash = 0xB461C8E5u;
+    constexpr uint32_t kClip_StrikeA = ape::NameHash("Fencing_Beatdown_Left_Hit");
+    constexpr uint32_t kClip_StrikeB = ape::NameHash("Fencing_Beatdown_Right_Hit");
+    constexpr uint32_t kClip_Clash = ape::NameHash("Fencing_Idle");
     if (state == 9 && button == 1 && (field_1FC || currentClip == 0xF0C73C6Au)) {
         const auto* paradox = static_cast<const entity::ScriptedEntity*>(character);
         float threshold = 0.0f;
@@ -610,7 +611,7 @@ void ParadoxAI::HandleQteInput()
             tellTime = 0.0f;
         return;
     }
-    StartOneShotScript(0x3DD810B9u);
+    StartOneShotScript(ape::NameHash("ParadoxSuccessSound"));
     bars[field_1E0]->Show(true, true, false);
     field_1E0 = -1;
     tellTime = 0.0f;
@@ -652,12 +653,12 @@ void ParadoxAI::PlayCamera(uint32_t name, float interp)
     if (phase == 3) {
         // Clip -> phase 3 clip (table 0x00F5583C). NOTE: clip names not known.
         static constexpr uint32_t kPhase3Clips[16][2] = {
-            {0x8A575100u, 0xB72AE431u}, {0x8A575101u, 0xB72AE432u}, {0x8A575102u, 0xB72AE433u},
-            {0x8A575103u, 0xB72AE434u}, {0xFED8165Au, 0xA45CA90Bu}, {0xFED8165Bu, 0xA45CA90Cu},
-            {0xFED8165Cu, 0xA45CA90Du}, {0xFED8165Du, 0xA45CA90Eu}, {0x93BAA604u, 0xD9F630F5u},
-            {0xD0D1BD94u, 0x4F623183u}, {0xA1EA2A8Du, 0x2094CE3Cu}, {0xB6947C85u, 0xB6DCE0F4u},
-            {0x81BF7A01u, 0x3FB14BB2u}, {0x8BFDAFB1u, 0x745D40E2u}, {0x507D9318u, 0x8DCE1887u},
-            {0x0B2BAE90u, 0x276EE2BFu},
+            {ape::NameHash("Fencing_Camera_Sly_Parry_01"), ape::NameHash("Fencing_CameraFinale_Sly_Parry_01")}, {ape::NameHash("Fencing_Camera_Sly_Parry_02"), ape::NameHash("Fencing_CameraFinale_Sly_Parry_02")}, {ape::NameHash("Fencing_Camera_Sly_Parry_03"), ape::NameHash("Fencing_CameraFinale_Sly_Parry_03")},
+            {ape::NameHash("Fencing_Camera_Sly_Parry_04"), ape::NameHash("Fencing_CameraFinale_Sly_Parry_04")}, {ape::NameHash("Fencing_Camera_Fight_Sequence01"), ape::NameHash("Fencing_CameraFinale_Fight_Sequence01")}, {ape::NameHash("Fencing_Camera_Fight_Sequence02"), ape::NameHash("Fencing_CameraFinale_Fight_Sequence02")},
+            {ape::NameHash("Fencing_Camera_Fight_Sequence03"), ape::NameHash("Fencing_CameraFinale_Fight_Sequence03")}, {ape::NameHash("Fencing_Camera_Fight_Sequence04"), ape::NameHash("Fencing_CameraFinale_Fight_Sequence04")}, {ape::NameHash("Fencing_Camera_Beatdown_Start"), ape::NameHash("Fencing_CameraFinale_Beatdown_Start")},
+            {ape::NameHash("Fencing_Camera_Beatdown_Finish_Start"), ape::NameHash("Fencing_CameraFinale_Beatdown_Finish_Start")}, {ape::NameHash("Fencing_Camera_Beatdown_Finish_End"), ape::NameHash("Fencing_CameraFinale_Beatdown_Finish_End")}, {ape::NameHash("Camera_Fencing_Clash_Start"), ape::NameHash("CameraFinale_Fencing_Clash_Start")},
+            {ape::NameHash("Camera_Fencing_Clash_Loop"), ape::NameHash("CameraFinale_Fencing_Clash_Loop")}, {ape::NameHash("Camera_Fencing_Clash_Sly_Lose"), ape::NameHash("CameraFinale_Fencing_Clash_Sly_Lose")}, {ape::NameHash("Camera_Fencing_Clash_Sly_Win_Shot1"), ape::NameHash("CameraFinale_Fencing_Clash_Sly_Win_Shot1")},
+            {ape::NameHash("Fencing_Camera_LeParadox_CounterAttack"), ape::NameHash("Fencing_CameraFinale_LeParadox_CounterAttack")},
         };
         for (const auto& clip : kPhase3Clips) {
             if (clip[0] == name) {
@@ -715,9 +716,9 @@ void ParadoxAI::BeginPhaseSequence()
     if (player && player->HasTypeBit(1) && player->HasTypeBit(3)) {
         auto* character = static_cast<entity::Character*>(player);
         character->flags3C8 |= entity::Character::kFlag3C8_NoCostume;
-        character->AttachWeapon(0xFE11127Cu);   // NOTE: weapon definition, name unknown
+        character->AttachWeapon(ape::NameHash("SlyCrook"));  // NOTE: weapon definition, name unknown
         character->SetActive(true);
-        character->SetScriptState(0x24099D19u);
+        character->SetScriptState(ape::NameHash("SwapCaneToLeftHand"));
     }
     GameWorldSetBossFlag(true);
 }
@@ -727,7 +728,7 @@ void ParadoxAI::HideCurrentBar()
 {
     if (field_1FF)
         return;
-    static const uint32_t kHideClips[4] = {0x02759C22u, 0xD5B26659u, 0xBAAB5A86u, 0xB3C5E8CEu};
+    static const uint32_t kHideClips[4] = {ape::NameHash("ButtonX_Mash"), ape::NameHash("ButtonSquare_Mash"), ape::NameHash("ButtonCircle_Mash"), ape::NameHash("ButtonTriangle_Mash")};
     field_1FF = true;
     field_1C4 = -field_1BC;
     hud::HudObject* bar = bars[field_1D4];
@@ -767,29 +768,29 @@ void ParadoxAI::OnMessage(const entity::EntityMessage& msg)
     auto* playerEntity = static_cast<entity::ScriptedEntity*>(player);
 
     switch (msg.id) {
-    case 0x8EF8C28Fu:   // which bar is current
+    case ape::NameHash("QTEButtonMashButton"):  // which bar is current
         if (field_1FF) {
             field_1FF = false;
             bars[field_1D4]->Show(true, true, false);
         }
-        if (msg.argument == 0x767FB0D0u)
+        if (msg.argument == ape::NameHash("circle"))
             field_1D4 = 2;
         else if (msg.argument == 0x58u)
             field_1D4 = 0;
-        else if (msg.argument == 0x87EBFA08u)
+        else if (msg.argument == ape::NameHash("Triangle"))
             field_1D4 = 3;
         else
             field_1D4 = 1;
         break;
-    case 0xC29A66F0u:   // prompt bars 0-3
+    case ape::NameHash("QTEInputX"):  // prompt bars 0-3
         ShowPromptBar(0);
         field_1E8 = msg.argument;
         break;
-    case 0x71954585u:
+    case ape::NameHash("QTEInputSquare"):
         ShowPromptBar(1);
         field_1E8 = msg.argument;
         break;
-    case 0x55D5A938u:
+    case ape::NameHash("QTEInputCircle"):
         ShowPromptBar(2);
         field_1E8 = msg.argument;
         break;
@@ -801,7 +802,7 @@ void ParadoxAI::OnMessage(const entity::EntityMessage& msg)
         ShowPromptBar(ape::RandomInt(ape::g_gameRandom, 0, 3));
         field_1E8 = msg.argument;
         break;
-    case 0x51B7B11Du:
+    case ape::NameHash("QTEButtonMash"):
         HideCurrentBar();
         field_1E8 = msg.argument;
         break;
@@ -811,7 +812,7 @@ void ParadoxAI::OnMessage(const entity::EntityMessage& msg)
             bars[field_1D4]->Show(true, true, false);
         }
         break;
-    case 0x1FD78F97u:   // the prompt was answered
+    case ape::NameHash("HitIfNoParry"):  // the prompt was answered
         if (field_1E0 != -1) {
             bars[field_1E0]->Show(true, true, false);
             field_1E0 = -1;
@@ -819,39 +820,39 @@ void ParadoxAI::OnMessage(const entity::EntityMessage& msg)
             SetState(8);
         }
         break;
-    case 0xEE1B3532u:   // the attack tell starts while a prompt shows
+    case ape::NameHash("SlowTell"):  // the attack tell starts while a prompt shows
         if (field_1E0 != -1)
             tellTime = field_1BC;
         break;
-    case 0xD6F80AE3u:
+    case ape::NameHash("AllowCancel"):
         field_1FC = true;
         break;
-    case 0x2DF03D35u:
+    case ape::NameHash("QTEInputTime"):
         field_1BC = value;
         break;
-    case 0x65FA9638u:
+    case ape::NameHash("QTEMaxTimeBetweenPresses"):
         field_1C8 = value;
         break;
     case 0x7F2181B1u:
         field_1CC = value;
         break;
-    case 0xC464D6B8u:
+    case ape::NameHash("QTECameraAnim"):
         PlayCamera(msg.argument, 0.5f);
         break;
-    case 0x26472A8Cu:   // a clip on the player
+    case ape::NameHash("QTEPairedAnim"):  // a clip on the player
         static_cast<components::AnimComponent*>(player->GetCharacterComponent())
             ->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, msg.argument, 0, false, -1);
         break;
-    case 0x0020CF1Eu:   // the player dies
+    case ape::NameHash("Fail"):  // the player dies
         playerEntity->Damage(10000.0f, nullptr, 0);
         break;
-    case 0x663B72DBu:   // Paradox hits the player; a fatal hit loses the fight
+    case ape::NameHash("DealDamage"):  // Paradox hits the player; a fatal hit loses the fight
         if (playerEntity->health <= float(g_paradoxDamageToSly))
             SetState(13);
         else
             playerEntity->Damage(float(g_paradoxDamageToSly), nullptr, 0);
         break;
-    case 0xC2973A15u:   // the player hits Paradox
+    case ape::NameHash("PlayerDealsDamage"):  // the player hits Paradox
         self->Damage(float(g_paradoxDamageToParadox), nullptr, 0);
         hud::SnapMeterA();
         break;
@@ -862,7 +863,7 @@ void ParadoxAI::OnMessage(const entity::EntityMessage& msg)
         phaseObjects[phaseObjectCount++] =
             reinterpret_cast<ape::ApeRefCounted*>(FindLevelSplineInstance(msg.argument));
         break;
-    case 0x6B52B944u: { // play the phase's cut scene
+    case ape::NameHash("Recover"): {  // play the phase's cut scene
         field_1FE = true;
         const uint32_t sequence = PhaseSequence(phase);
         gameplay::StopSequenceByName(sequence);
@@ -870,11 +871,11 @@ void ParadoxAI::OnMessage(const entity::EntityMessage& msg)
         SetState(6);
         break;
     }
-    case 0x7148897Cu: { // the phase sequence is over
+    case ape::NameHash("EndSequence"): {  // the phase sequence is over
         FinishPhaseSequence();
         GameEvent event{};
         const uint32_t defName = character->def ? character->def->nameHash : 0;
-        InitEvent01(event, AsWorldObject(character), defName, 0x644237FAu, 0, 0, 0);
+        InitEvent01(event, AsWorldObject(character), defName, ape::NameHash("SequenceComplete"), 0, 0, 0);
         g_game->RecordEvent(0xFFFFFFFFu, event);
         field_1DC = 0;
         traversalStep = 0;
@@ -882,16 +883,16 @@ void ParadoxAI::OnMessage(const entity::EntityMessage& msg)
         SetState(12);
         break;
     }
-    case 0xB29AE497u:
+    case ape::NameHash("Round3FightStart"):
         StartPhaseThree();
         break;
-    case 0x906E7485u:
+    case ape::NameHash("Round3"):
         StartGrindPhase();
         break;
-    case 0x906E7484u:
+    case ape::NameHash("Round2"):
         StartPhaseTwo();
         break;
-    case 0x906E7483u:
+    case ape::NameHash("Round1"):
         StartPhaseOne();
         break;
     default:
@@ -916,39 +917,39 @@ void ParadoxAI::EnterState()
     case 0:
     case 1:
     case 2: {
-        static const uint32_t kIdleClips[3] = {0x002237D4u, 0x0022EC2Eu, 0x040EE6F4u};
+        static const uint32_t kIdleClips[3] = {ape::NameHash("Idle"), ape::NameHash("Jump"), ape::NameHash("Grind")};
         if (CharacterPlayClip(characterComp, kIdleClips[state]))
             currentClip = kIdleClips[state];
         break;
     }
     case 4:
         BeginPhaseSequence();
-        PlayCamera(phase == 1 ? 0x1465EC4Du : phase == 2 ? 0x1465EC4Eu : 0x1465EC4Fu, 0.5f);
-        CharacterPlayClip(playerComp, 0xD867A40Au);
-        if (CharacterPlayClip(characterComp, 0xB461C8E5u))
-            currentClip = 0xB461C8E5u;
+        PlayCamera(phase == 1 ? ape::NameHash("Fencing_Global_Camera_Intro_Round01") : phase == 2 ? ape::NameHash("Fencing_Global_Camera_Intro_Round02") : ape::NameHash("Fencing_Global_Camera_Intro_Round03"), 0.5f);
+        CharacterPlayClip(playerComp, ape::NameHash("Fencing_Perch_To_Idle"));
+        if (CharacterPlayClip(characterComp, ape::NameHash("Fencing_Idle")))
+            currentClip = ape::NameHash("Fencing_Idle");
         break;
     case 5:
         HideCurrentBar();
         field_1FD = true;
-        playBoth(0xB461C8E5u, 0xB461C8E5u);
+        playBoth(ape::NameHash("Fencing_Idle"), ape::NameHash("Fencing_Idle"));
         break;
     case 6:
-        playBoth(0xB461C8E5u, 0xB461C8E5u);
+        playBoth(ape::NameHash("Fencing_Idle"), ape::NameHash("Fencing_Idle"));
         break;
     case 7:
-        CharacterPlayClip(playerComp, 0xD786425Cu);
-        if (CharacterPlayClip(characterComp, 0xD786425Cu))
-            currentClip = 0xD786425Cu;
+        CharacterPlayClip(playerComp, ape::NameHash("Fencing_Clash"));
+        if (CharacterPlayClip(characterComp, ape::NameHash("Fencing_Clash")))
+            currentClip = ape::NameHash("Fencing_Clash");
         HideCurrentBar();
         break;
     case 8:
-        fightCamera->PlayClipByHash(1.0f, 0.25f, 0.0f, 0x80F6B974u, 0, false);
+        fightCamera->PlayClipByHash(1.0f, 0.25f, 0.0f, ape::NameHash("Camera_Fencing"), 0, false);
         gameplay::SetSequenceEnabled(PhaseSequence(phase), false, true);
         entity->SetAnimPaused(0, true);
         if (player)
             player->SetAnimPaused(0, true);
-        StartOneShotScript(0xB48D49E4u);
+        StartOneShotScript(ape::NameHash("ParadoxFailSound"));
         StartOneShotScript(field_1E8);
         break;
     case 9:
@@ -959,12 +960,12 @@ void ParadoxAI::EnterState()
         break;
     case 10:
         if (player)
-            player->SetScriptState(0xBC1BA9E7u);
-        playBoth(0xF0C73C6Au, 0x8E8C15DCu);
+            player->SetScriptState(ape::NameHash("ReturnCaneToNormal"));
+        playBoth(0xF0C73C6Au, ape::NameHash("Fencing_Beatdown_Wind_Up"));
         HideCurrentBar();
         break;
     case 11:
-        playBoth(0x2E815FE0u, 0x2E815FE0u);
+        playBoth(ape::NameHash("Fencing_Beatdown_Last_Hit"), ape::NameHash("Fencing_Beatdown_Last_Hit"));
         break;
     case 13:
         if (player)
@@ -982,7 +983,8 @@ void ParadoxAI::EnterState()
 // @func 0x00061178 ParadoxAI::UpdateState
 void ParadoxAI::UpdateState(float dt)
 {
-    const float elapsed = stateTime + dt;
+    stateTime += dt;
+    const float elapsed = stateTime;
     Entity* player = PlayerCharacter();
     float distance = 1e30f;   // NOTE: the console assumes a player
     if (player) {
@@ -1089,7 +1091,7 @@ void ParadoxAI::FinishPhaseSequence()
     if (character) {
         static_cast<entity::Character*>(character)->flags3C8 &= ~entity::Character::kFlag3C8_NoCostume;
         character->SetActive(false);
-        character->SetScriptState(0xBC1BA9E7u);
+        character->SetScriptState(ape::NameHash("ReturnCaneToNormal"));
         BodySync(character->GetComponent00());
     }
     field_1FD = false;

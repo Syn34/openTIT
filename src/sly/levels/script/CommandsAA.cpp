@@ -33,14 +33,14 @@ constexpr uint32_t kAttrBlend = AnimHash("Blend");
 constexpr uint32_t kAttrSkeletonMap = AnimHash("SkeletonMap");
 constexpr uint32_t kAttrAnim2C = 0x941382D8u;   // NOTE: names unknown for the next attributes
 constexpr uint32_t kAttrAnim30 = 0xC1B28F57u;
-constexpr uint32_t kAttrSeqWait = 0x8488565Bu;
+constexpr uint32_t kAttrSeqWait = ape::NameHash("waitUntilFinished");
 constexpr uint32_t kAttrAnim32 = 0x81D8B678u;
 constexpr uint32_t kAttrAnim33 = 0x0CA4259Bu;
-constexpr uint32_t kAttrAnimMode = 0x96997C96u;  // NOTE: name unknown; value "Loop" loops
+constexpr uint32_t kAttrAnimMode = ape::NameHash("EndState");  // NOTE: name unknown; value "Loop" loops
 constexpr uint32_t kValueLoop = AnimHash("Loop");
 constexpr uint32_t kAttrSoundName = AnimHash("SoundName");
 constexpr uint32_t kAttrBank = AnimHash("Bank");
-constexpr uint32_t kAttrScript = 0x849B0778u;    // NOTE: name unknown (script name)
+constexpr uint32_t kAttrScript = ape::NameHash("dirScript");  // NOTE: name unknown (script name)
 constexpr uint32_t kAttrScript24 = 0x74EB708Fu;  // NOTE: name unknown
 constexpr uint32_t kAttrScript28 = 0x74EB4BEDu;  // NOTE: name unknown
 constexpr uint32_t kAttrIgnoreWarnings = AnimHash("IgnoreWarnings");
@@ -328,7 +328,7 @@ private:
     uint32_t m_buttonMask = 0;            // +0x74 button to continue (NOTE: unknown names leave it unset on the console)
     bool m_flag78 = false;                // +0x78 attribute 0xD06EE4FE. NOTE: name unknown
     bool m_flag79 = false;                // +0x79 attribute 0x91BAC895. NOTE: name unknown
-    uint32_t m_hash7C = 0xB7E98FE4u;      // +0x7C attribute 0xE2F075ED (default: console global 0x00F64D08)
+    uint32_t m_hash7C = ape::NameHash("RightButtonAction");  // +0x7C attribute 0xE2F075ED (default: console global 0x00F64D08)
     char m_promptText[0x40] = {};         // +0x80 "promptText" or "<button> $STR_CONTINUE"
     bool m_flagC0 = false;                // +0xC0 attribute 0x6D18DE7D. NOTE: name unknown
     uint32_t m_exclusivityGroup = 0;      // +0xC4 "ExclusivityGroup"
@@ -358,14 +358,14 @@ SeqDialogueCommand::~SeqDialogueCommand()
 namespace {
 constexpr uint32_t kAttrDialogueSoundName = AnimHash("SoundName");
 constexpr uint32_t kAttrDialogueBank = AnimHash("Bank");
-constexpr uint32_t kAttrDialogue50 = 0x1050F752u;        // NOTE: name unknown
+constexpr uint32_t kAttrDialogue50 = ape::NameHash("SubtitleType");
 constexpr uint32_t kAttrDialogueTime = 0xC05CEEB3u;      // NOTE: name unknown
-constexpr uint32_t kAttrDialogueBlocking = 0x8488565Bu;  // NOTE: name unknown
+constexpr uint32_t kAttrDialogueBlocking = ape::NameHash("waitUntilFinished");
 constexpr uint32_t kAttrDialogue68 = 0x9518F698u;        // NOTE: name unknown
 constexpr uint32_t kAttrDialogue6C = 0x4897260Du;        // NOTE: name unknown
 constexpr uint32_t kAttrDialogue78 = 0xD06EE4FEu;        // NOTE: name unknown
 constexpr uint32_t kAttrDialogue79 = 0x91BAC895u;        // NOTE: name unknown
-constexpr uint32_t kAttrDialogueBoth = 0x23D89F8Bu;      // NOTE: name unknown (sets both flags)
+constexpr uint32_t kAttrDialogueBoth = ape::NameHash("Skippable");  // NOTE: name unknown (sets both flags)
 constexpr uint32_t kAttrDialogueButton = 0x051086F8u;    // NOTE: name unknown
 constexpr uint32_t kAttrDialogue7C = 0xE2F075EDu;        // NOTE: name unknown
 constexpr uint32_t kAttrDialogueC0 = 0x6D18DE7Du;        // NOTE: name unknown
@@ -551,13 +551,13 @@ void SeqHudElementCommand::Execute(ApeAnimScriptInstance*, ApeAnimScriptState*)
 namespace {
 constexpr uint32_t kAttrPanelMessageVar = AnimHash("messageVar");
 constexpr uint32_t kAttrPanelMessage2Var = AnimHash("message2Var");
-constexpr uint32_t kAttrPanelScreen = 0x7A73437Du;       // NOTE: name unknown
+constexpr uint32_t kAttrPanelScreen = ape::NameHash("FreezeScreenType");
 constexpr uint32_t kAttrPanelScreenVar = 0xAB5BFA6Au;    // NOTE: name unknown (int variable)
-constexpr uint32_t kAttrPanelParam = 0xE7CEA5A4u;        // NOTE: name unknown
+constexpr uint32_t kAttrPanelParam = ape::NameHash("MonetaryValue");
 constexpr uint32_t kAttrPanelParamVar = 0xA8BF12E3u;     // NOTE: name unknown (int variable)
-constexpr uint32_t kAttrPanelBlocking = 0x8488565Bu;     // NOTE: name unknown
+constexpr uint32_t kAttrPanelBlocking = ape::NameHash("waitUntilFinished");
 constexpr uint32_t kAttrPanelPause = 0x1D373FEBu;        // NOTE: name unknown
-constexpr uint32_t kAttrPanelNotify = 0x92DE619Au;       // NOTE: name unknown
+constexpr uint32_t kAttrPanelNotify = ape::NameHash("SetLanguage");
 constexpr uint32_t kTagPanelSpeaker = 0xDB7A793Au;       // NOTE: element name unknown
 constexpr uint32_t kAttrPanelSpeakerFlag = 0xF5897C08u;  // NOTE: name unknown
 

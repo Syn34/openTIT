@@ -1,5 +1,6 @@
 // openTIT - Camera behaviour trigger volumes.
 #include "sly/objects/TriggerCameraBehavior.h"
+#include "ape/core/ApeString.h"
 
 #include "ape/memory/ApeMem.h"
 
@@ -25,7 +26,7 @@ constexpr uint32_t kElem_Follow = 0x2C3DD477u;
 constexpr uint32_t kElem_Vehicle = 0x2F378F92u;
 constexpr uint32_t kElem_Track = 0xFB911A71u;
 constexpr uint32_t kElem_Override = 0x243972E7u;
-constexpr uint32_t kAttr_Fov = 0x000110ADu;   // "Fov"
+constexpr uint32_t kAttr_Fov = ape::NameHash("Fov");
 constexpr float kUnset = 3.40282347e+38f;
 constexpr float kDegToRad = 0.0174532924f;
 
@@ -42,71 +43,71 @@ void ReadVec3(const ape::xml::XmlElement* e, uint32_t name, ape::Vec3& value)
 // The Follow mode settings (every Camera.Follow.* value).
 void ParseFollow(const ape::xml::XmlElement* e, entity::SettingsBlockB14120& b)
 {
-    ReadFloat(e, 0xB789D30Bu, b.stepTimeMax);
+    ReadFloat(e, ape::NameHash("StepTimeMax"), b.stepTimeMax);
     ReadFloat(e, kAttr_Fov, b.fOV);
-    ReadFloat(e, 0xCE80BA27u, b.offsetZ);
-    ReadFloat(e, 0xCE80BA26u, b.offsetY);
-    ReadFloat(e, 0x5C37C778u, b.nearClip);
-    ReadFloat(e, 0x2060DDF2u, b.colRadius);
-    ReadFloat(e, 0x8DC57651u, b.colFractHS);
-    ReadFloat(e, 0x11C3A874u, b.colInterp);
-    ReadFloat(e, 0xEAAC3ACFu, b.colConeMin);
-    ReadFloat(e, 0x8661F9E4u, b.colMomentMax);
-    ReadFloat(e, 0xF3738581u, b.colRetract);
-    ReadFloat(e, 0x922FF60Du, b.spring);
-    ReadFloat(e, 0x807548E2u, b.damping);
-    ReadFloat(e, 0xFB4B3F8Eu, b.springEnd);
-    ReadFloat(e, 0x144E5053u, b.targetXZ);
-    ReadFloat(e, 0x757BBD83u, b.targetYUp);
-    ReadFloat(e, 0x057AB58Au, b.targetYDown);
+    ReadFloat(e, ape::NameHash("OffsetZ"), b.offsetZ);
+    ReadFloat(e, ape::NameHash("OffsetY"), b.offsetY);
+    ReadFloat(e, ape::NameHash("NearClip"), b.nearClip);
+    ReadFloat(e, ape::NameHash("ColRadius"), b.colRadius);
+    ReadFloat(e, ape::NameHash("ColFractHS"), b.colFractHS);
+    ReadFloat(e, ape::NameHash("ColInterp"), b.colInterp);
+    ReadFloat(e, ape::NameHash("ColConeMin"), b.colConeMin);
+    ReadFloat(e, ape::NameHash("ColMomentMax"), b.colMomentMax);
+    ReadFloat(e, ape::NameHash("ColRetract"), b.colRetract);
+    ReadFloat(e, ape::NameHash("Spring"), b.spring);
+    ReadFloat(e, ape::NameHash("damping"), b.damping);
+    ReadFloat(e, ape::NameHash("SpringEnd"), b.springEnd);
+    ReadFloat(e, ape::NameHash("TargetXZ"), b.targetXZ);
+    ReadFloat(e, ape::NameHash("TargetYUp"), b.targetYUp);
+    ReadFloat(e, ape::NameHash("TargetYDown"), b.targetYDown);
     ReadFloat(e, 0x057EB549u, b.targetYMinSoft);
     ReadFloat(e, 0x057E9877u, b.targetYMaxSoft);
     ReadFloat(e, 0x057EB53Eu, b.targetYMinHard);
     ReadFloat(e, 0x057E986Cu, b.targetYMaxHard);
-    ReadInt(e, 0x057ECA8Bu, b.targetYMode);
-    ReadFloat(e, 0x9C92C3A9u, b.yShift);
-    ReadFloat(e, 0xB3E244E4u, b.lookAheadXZ);
-    ReadFloat(e, 0x47DE0237u, b.lookAheadY);
-    ReadFloat(e, 0x7964EC63u, b.rotateScalar);
-    ReadFloat(e, 0x68F8038Bu, b.rotateInterp);
-    ReadFloat(e, 0xEF5ED774u, b.gimbalRadius);
-    ReadFloat(e, 0x1BC7EE90u, b.gimbalMin);
-    ReadFloat(e, 0x1BC7EDA2u, b.gimbalMax);
-    ReadFloat(e, 0x49DA9940u, b.gimbalShift);
-    ReadFloat(e, 0x66721F84u, b.gimbalOffsetY);
-    ReadFloat(e, 0x66721F85u, b.gimbalOffsetZ);
-    ReadFloat(e, 0xF12E8ACEu, b.gimbalScalar);
-    ReadFloat(e, 0x37729D20u, b.gimbalInterpV);
-    ReadFloat(e, 0x37729D0Eu, b.gimbalInterpD);
-    ReadFloat(e, 0xBC6302A6u, b.gimbalInterpReturn);
-    ReadInt(e, 0xEF9EA812u, b.gimbalReturn);
+    ReadInt(e, ape::NameHash("TargetYMode"), b.targetYMode);
+    ReadFloat(e, ape::NameHash("YShift"), b.yShift);
+    ReadFloat(e, ape::NameHash("LookAheadXZ"), b.lookAheadXZ);
+    ReadFloat(e, ape::NameHash("LookAheadY"), b.lookAheadY);
+    ReadFloat(e, ape::NameHash("RotScalar"), b.rotateScalar);
+    ReadFloat(e, ape::NameHash("RotInterp"), b.rotateInterp);
+    ReadFloat(e, ape::NameHash("GimbalRadius"), b.gimbalRadius);
+    ReadFloat(e, ape::NameHash("GimbalMin"), b.gimbalMin);
+    ReadFloat(e, ape::NameHash("GimbalMax"), b.gimbalMax);
+    ReadFloat(e, ape::NameHash("GimbalShift"), b.gimbalShift);
+    ReadFloat(e, ape::NameHash("GimbalOffsetY"), b.gimbalOffsetY);
+    ReadFloat(e, ape::NameHash("GimbalOffsetZ"), b.gimbalOffsetZ);
+    ReadFloat(e, ape::NameHash("GimbalScalar"), b.gimbalScalar);
+    ReadFloat(e, ape::NameHash("GimbalInterpV"), b.gimbalInterpV);
+    ReadFloat(e, ape::NameHash("GimbalInterpD"), b.gimbalInterpD);
+    ReadFloat(e, ape::NameHash("GimbalInterpReturn"), b.gimbalInterpReturn);
+    ReadInt(e, ape::NameHash("GimbalReturn"), b.gimbalReturn);
 }
 
 // The vehicle camera's target settings (the heading return is not read).
 void ParseVehicle(const ape::xml::XmlElement* e, camera::VehicleChaseSettings& v)
 {
     ReadFloat(e, kAttr_Fov, v.fov);
-    ReadVec3(e, 0x8F9D2CF0u, v.localLookAtOffset);
-    ReadFloat(e, 0x926B1348u, v.horzInputRotScalar);
-    ReadFloat(e, 0x81FE2A70u, v.horzInputRotInterp);
-    ReadFloat(e, 0x238FD5A8u, v.lookAtXZInterp);
-    ReadFloat(e, 0x44BEE5F6u, v.lookAtYUpInterp);
-    ReadFloat(e, 0xDF8310FDu, v.lookAtYDownInterp);
-    ReadFloat(e, 0xEF5ED774u, v.gimbalRadius);
-    ReadFloat(e, 0x2808107Fu, v.vertGimbalMin);
-    ReadFloat(e, 0x28080F91u, v.vertGimbalMax);
-    ReadFloat(e, 0x864E9D9Bu, v.vertGimbalRestShift);
-    ReadVec3(e, 0xEA87CF75u, v.gimbalOffset);
-    ReadFloat(e, 0x109E476Au, v.vertInputRotScalar);
-    ReadFloat(e, 0x935F311Eu, v.vertInputRotAccelInterp);
-    ReadFloat(e, 0xB1275893u, v.vertInputRotVelInterp);
-    ReadFloat(e, 0x9134FDA6u, v.gimbalReturnInterp);
-    ReadFloat(e, 0x2060DDF2u, v.colRadius);
-    ReadFloat(e, 0x8DC57651u, v.colFractHS);
-    ReadFloat(e, 0x11C3A874u, v.colInterp);
-    ReadFloat(e, 0xEAAC3ACFu, v.colConeMin);
-    ReadFloat(e, 0x8661F9E4u, v.colMomentMax);
-    ReadFloat(e, 0xF3738581u, v.colRetract);
+    ReadVec3(e, ape::NameHash("LocalLookAtOffset"), v.localLookAtOffset);
+    ReadFloat(e, ape::NameHash("HorzInputRotScalar"), v.horzInputRotScalar);
+    ReadFloat(e, ape::NameHash("HorzInputRotInterp"), v.horzInputRotInterp);
+    ReadFloat(e, ape::NameHash("LookAtXZInterp"), v.lookAtXZInterp);
+    ReadFloat(e, ape::NameHash("LookAtYUpInterp"), v.lookAtYUpInterp);
+    ReadFloat(e, ape::NameHash("LookAtYDownInterp"), v.lookAtYDownInterp);
+    ReadFloat(e, ape::NameHash("GimbalRadius"), v.gimbalRadius);
+    ReadFloat(e, ape::NameHash("VertGimbalMin"), v.vertGimbalMin);
+    ReadFloat(e, ape::NameHash("VertGimbalMax"), v.vertGimbalMax);
+    ReadFloat(e, ape::NameHash("VertGimbalRestShift"), v.vertGimbalRestShift);
+    ReadVec3(e, ape::NameHash("GimbalOffset"), v.gimbalOffset);
+    ReadFloat(e, ape::NameHash("VertInputRotScalar"), v.vertInputRotScalar);
+    ReadFloat(e, ape::NameHash("VertInputRotAccelInterp"), v.vertInputRotAccelInterp);
+    ReadFloat(e, ape::NameHash("VertInputRotVelInterp"), v.vertInputRotVelInterp);
+    ReadFloat(e, ape::NameHash("GimbalReturnInterp"), v.gimbalReturnInterp);
+    ReadFloat(e, ape::NameHash("ColRadius"), v.colRadius);
+    ReadFloat(e, ape::NameHash("ColFractHS"), v.colFractHS);
+    ReadFloat(e, ape::NameHash("ColInterp"), v.colInterp);
+    ReadFloat(e, ape::NameHash("ColConeMin"), v.colConeMin);
+    ReadFloat(e, ape::NameHash("ColMomentMax"), v.colMomentMax);
+    ReadFloat(e, ape::NameHash("ColRetract"), v.colRetract);
 }
 
 // The default camera settings override: each attribute given marks its
@@ -118,29 +119,29 @@ void ParseOverride(const ape::xml::XmlElement* e, camera::CameraSettings& c)
         if (e->GetFloat(name, &value, value) == 0)
             mask |= 1u << bit;
     };
-    read(0x81042B14u, c.interp, 0);
+    read(ape::NameHash("Interp"), c.interp, 0);
     read(kAttr_Fov, c.fov, 2);
     {
         float v[3] = {c.posAdjust.x, c.posAdjust.y, c.posAdjust.z};
-        if (e->GetVec3(0xFD50EAC3u, v, v) == 0)
+        if (e->GetVec3(ape::NameHash("PosAdjust"), v, v) == 0)
             mask |= 1u << 3;
         c.posAdjust = {v[0], v[1], v[2], c.posAdjust.pad};
     }
-    read(0xEF5ED774u, c.gimbalRadius, 5);
-    read(0x7D74DC12u, c.angleHome, 6);
-    read(0xFBCA089Fu, c.angleMin, 7);
-    read(0xFBCA07B1u, c.angleMax, 8);
-    read(0xB3E244E4u, c.lookAheadXZ, 9);
-    read(0x47DE0237u, c.lookAheadY, 10);
+    read(ape::NameHash("GimbalRadius"), c.gimbalRadius, 5);
+    read(ape::NameHash("AngleHome"), c.angleHome, 6);
+    read(ape::NameHash("AngleMin"), c.angleMin, 7);
+    read(ape::NameHash("AngleMax"), c.angleMax, 8);
+    read(ape::NameHash("LookAheadXZ"), c.lookAheadXZ, 9);
+    read(ape::NameHash("LookAheadY"), c.lookAheadY, 10);
     read(0x057EB549u, c.targetYMinSoft, 11);
     read(0x057E9877u, c.targetYMaxSoft, 12);
-    read(0x926B1348u, c.horzInputRotScalar, 13);
-    read(0x238FD5A8u, c.lookAtXZInterp, 14);
-    read(0x44BEE5F6u, c.lookAtYUpInterp, 15);
-    read(0xDF8310FDu, c.lookAtYDownInterp, 16);
-    read(0x109E476Au, c.vertInputRotScalar, 17);
-    read(0xB1275893u, c.vertInputRotVelInterp, 18);
-    read(0x2060DDF2u, c.colRadius, 19);
+    read(ape::NameHash("HorzInputRotScalar"), c.horzInputRotScalar, 13);
+    read(ape::NameHash("LookAtXZInterp"), c.lookAtXZInterp, 14);
+    read(ape::NameHash("LookAtYUpInterp"), c.lookAtYUpInterp, 15);
+    read(ape::NameHash("LookAtYDownInterp"), c.lookAtYDownInterp, 16);
+    read(ape::NameHash("VertInputRotScalar"), c.vertInputRotScalar, 17);
+    read(ape::NameHash("VertInputRotVelInterp"), c.vertInputRotVelInterp, 18);
+    read(ape::NameHash("ColRadius"), c.colRadius, 19);
     c.overrideMask = mask;
 }
 
@@ -148,8 +149,8 @@ void ParseOverride(const ape::xml::XmlElement* e, camera::CameraSettings& c)
 void ParseTrack(const ape::xml::XmlElement* e, TrackCameraParams& t)
 {
     ReadFloat(e, kAttr_Fov, t.fov);
-    ReadVec3(e, 0x313AB0C1u, t.offsetPos);
-    e->GetVec2(0x313AB844u, t.offsetRot, t.offsetRot);
+    ReadVec3(e, ape::NameHash("OffsetPos"), t.offsetPos);
+    e->GetVec2(ape::NameHash("OffsetRot"), t.offsetRot, t.offsetRot);
     if (t.offsetRot[0] == kUnset)
         return;
     t.offsetRot[0] *= kDegToRad;

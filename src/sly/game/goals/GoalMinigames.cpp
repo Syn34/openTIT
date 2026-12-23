@@ -163,9 +163,9 @@ namespace {
 // The balance game passes the words' initial values as defaults from word 6
 // on (word 8 starts uninitialised on the console; 0 here).
 constexpr ConfigParam kBalanceParams[] = {
-    {0, ParamType::Hash, 0xCF4A1DD4, 0},  {2, ParamType::Hash, 0x760CB725, 0},
-    {3, ParamType::Hash, 0x9E635873, 0},  {4, ParamType::Float, 0x000110AD, 0},
-    {5, ParamType::Float, 0x79792193, 0}, {6, ParamType::Float, 0x591E0E5E, 0, 1.0f},
+    {0, ParamType::Hash, ape::NameHash("LifetimeScript"), 0},  {2, ParamType::Hash, ape::NameHash("Camera"), 0},
+    {3, ParamType::Hash, ape::NameHash("Platform"), 0},  {4, ParamType::Float, 0x000110AD, 0},
+    {5, ParamType::Float, ape::NameHash("EaseIn"), 0}, {6, ParamType::Float, 0x591E0E5E, 0, 1.0f},
     {7, ParamType::Float, 0xDAC6B163, 0, 0.1f}, {8, ParamType::Float, 0x6EB97B5A, 0},
     {9, ParamType::Float, 0x7F8F56C5, 0, 5.0f}, {10, ParamType::Float, 0x6AEF6477, 0, 1.0f},
     {11, ParamType::Float, 0xEA445994, 0, 45.0f}, {12, ParamType::Float, 0xB45F6FDB, 0, 4.0f},
@@ -173,7 +173,7 @@ constexpr ConfigParam kBalanceParams[] = {
     {15, ParamType::Float, 0x6993ED21, 0, 10.0f}, {16, ParamType::Float, 0xAF21AF1C, 0, 1.0f},
     {17, ParamType::Float, 0x58BE11B6, 0, 4.0f}, {18, ParamType::Float, 0x35092DB8, 0, 4.0f},
     {19, ParamType::Float, 0xFA04CC11, 0, 4.0f}, {20, ParamType::Float, 0xFA04CB23, 0, 4.0f},
-    {21, ParamType::Float, 0x74C4E83D, 0, 4.0f}, {1, ParamType::Float, 0xB7EA3D94, 0, 20.0f},
+    {21, ParamType::Float, 0x74C4E83D, 0, 4.0f}, {1, ParamType::Float, ape::NameHash("Duration"), 0, 20.0f},
     {22, ParamType::Int, 0x543CAC2D, 0x19},
 };
 
@@ -183,8 +183,8 @@ constexpr ConfigParam kDodgeParams[] = {
     {2, ParamType::Hash, 0x441D9643, 0},  {3, ParamType::Hash, 0x441D9644, 0},
     {4, ParamType::Hash, 0x441D9645, 0},  {5, ParamType::Hash, 0x5BCAE834, 0},
     {6, ParamType::Hash, 0x5BCAE835, 0},  {7, ParamType::Hash, 0x5BCAE836, 0},
-    {8, ParamType::Hash, 0x5BCAE837, 0},  {9, ParamType::Hash, 0x760CB725, 0},
-    {10, ParamType::Float, 0x000110AD, 0}, {11, ParamType::Float, 0x79792193, 0},
+    {8, ParamType::Hash, 0x5BCAE837, 0},  {9, ParamType::Hash, ape::NameHash("Camera"), 0},
+    {10, ParamType::Float, 0x000110AD, 0}, {11, ParamType::Float, ape::NameHash("EaseIn"), 0},
     {12, ParamType::Float, 0x33BEF09B, 0}, {14, ParamType::Int, 0x543CAC2D, 0},
     {15, ParamType::Int, 0x0C605253, 0},  {16, ParamType::Int, 0xF2813FD9, 0},
     {17, ParamType::Int, 0x1B6E6190, 3},
@@ -192,32 +192,32 @@ constexpr ConfigParam kDodgeParams[] = {
 
 constexpr ConfigParam kPunchParams[] = {
     {0, ParamType::Hash, 0xA2A0911A, 0},  {1, ParamType::Hash, 0xAE38532C, 0},
-    {2, ParamType::Hash, 0xBB68E539, 0},  {3, ParamType::Hash, 0x760CB725, 0},
-    {4, ParamType::Float, 0x000110AD, 0}, {5, ParamType::Float, 0x79792193, 0},
+    {2, ParamType::Hash, 0xBB68E539, 0},  {3, ParamType::Hash, ape::NameHash("Camera"), 0},
+    {4, ParamType::Float, 0x000110AD, 0}, {5, ParamType::Float, ape::NameHash("EaseIn"), 0},
     {6, ParamType::Float, 0x33BEF09B, 0}, {7, ParamType::Float, 0xFEC0361E, 0},
     {8, ParamType::Int, 0x543CAC2D, 0},   {9, ParamType::Int, 0xF2813FD9, 0},
     {11, ParamType::Int, 0x1B6E6190, 3},  {10, ParamType::Int, 0x89EBE64D, 0},
 };
 
 constexpr ConfigParam kSlingshotParams[] = {
-    {0, ParamType::Hash, 0xCF4A1DD4, 0},  {1, ParamType::Hash, 0x760CB725, 0},
-    {2, ParamType::Float, 0x000110AD, 0}, {3, ParamType::Float, 0x79792193, 0},
-    {4, ParamType::Hash, 0xA2A0911A, 0},  {5, ParamType::Hash, 0x33BEE3CF, 0},
-    {6, ParamType::Hash, 0xB37A3E80, 0},  {7, ParamType::Hash, 0xB37A3E81, 0},
-    {8, ParamType::Hash, 0xB37A3E82, 0},  {9, ParamType::Hash, 0x87D98D43, 0},
+    {0, ParamType::Hash, ape::NameHash("LifetimeScript"), 0},  {1, ParamType::Hash, ape::NameHash("Camera"), 0},
+    {2, ParamType::Float, 0x000110AD, 0}, {3, ParamType::Float, ape::NameHash("EaseIn"), 0},
+    {4, ParamType::Hash, 0xA2A0911A, 0},  {5, ParamType::Hash, ape::NameHash("PenguinSpawn"), 0},
+    {6, ParamType::Hash, ape::NameHash("Spline1"), 0},  {7, ParamType::Hash, ape::NameHash("Spline2"), 0},
+    {8, ParamType::Hash, ape::NameHash("Spline3"), 0},  {9, ParamType::Hash, ape::NameHash("Slingshot"), 0},
     {10, ParamType::Hash, 0xBA1A6687, 0}, {11, ParamType::Hash, 0x8A223FF8, 0},
-    {12, ParamType::Hash, 0x93116591, 0}, {13, ParamType::Float, 0x33BEF09B, 0},
-    {14, ParamType::Int, 0xB390E3A6, 0},  {15, ParamType::Int, 0xBE36FB14, 0},
+    {12, ParamType::Hash, ape::NameHash("Target"), 0}, {13, ParamType::Float, 0x33BEF09B, 0},
+    {14, ParamType::Int, ape::NameHash("NumHits"), 0},  {15, ParamType::Int, 0xBE36FB14, 0},
     {16, ParamType::Int, 0x1B6E6190, 3},  {17, ParamType::Float, 0x4359F70E, 0},
 };
 
 // NOTE: word 4 (0x9E635873) is read twice on the console; kept.
 constexpr ConfigParam kSumoParams[] = {
     {0, ParamType::Hash, 0xA2A0911A, 0},  {1, ParamType::Hash, 0xCAD37C1E, 0},
-    {4, ParamType::Hash, 0x9E635873, 0},  {2, ParamType::Hash, 0xCF4A1DD4, 0},
-    {3, ParamType::Float, 0x7F8F56C5, 0}, {4, ParamType::Hash, 0x9E635873, 0},
-    {5, ParamType::Hash, 0x760CB725, 0},  {6, ParamType::Float, 0x000110AD, 0},
-    {7, ParamType::Float, 0x79792193, 0}, {8, ParamType::Float, 0x71E2D9D1, 0},
+    {4, ParamType::Hash, ape::NameHash("Platform"), 0},  {2, ParamType::Hash, ape::NameHash("LifetimeScript"), 0},
+    {3, ParamType::Float, 0x7F8F56C5, 0}, {4, ParamType::Hash, ape::NameHash("Platform"), 0},
+    {5, ParamType::Hash, ape::NameHash("Camera"), 0},  {6, ParamType::Float, 0x000110AD, 0},
+    {7, ParamType::Float, ape::NameHash("EaseIn"), 0}, {8, ParamType::Float, 0x71E2D9D1, 0},
     {9, ParamType::Float, 0x0857649E, 0}, {10, ParamType::Float, 0xCAD388EA, 0},
     {11, ParamType::Float, 0xDA3FA842, 0}, {12, ParamType::Float, 0xDA3FA930, 0},
     {15, ParamType::Float, 0x42E92547, 0}, {16, ParamType::Float, 0x0C93BE83, 0},
@@ -227,11 +227,11 @@ constexpr ConfigParam kSumoParams[] = {
 constexpr ConfigParam kWhackParams[] = {
     {0, ParamType::Hash, 0xA2A0911A, 0},  {1, ParamType::Hash, 0x60DE0653, 0},
     {2, ParamType::Hash, 0x987C585E, 0},  {3, ParamType::Hash, 0x9AE17203, 0},
-    {4, ParamType::Hash, 0x7D754C8B, 0},  {6, ParamType::Hash, 0x760CB725, 0},
-    {7, ParamType::Float, 0x000110AD, 0}, {8, ParamType::Float, 0x79792193, 0},
-    {9, ParamType::Float, 0xED3A6C6F, 0}, {10, ParamType::Float, 0xEED63AC8, 0},
-    {11, ParamType::Float, 0x1C3937F0, 0}, {12, ParamType::Float, 0xB7EA3D94, 0},
-    {13, ParamType::Int, 0xD015A596, 0},  {14, ParamType::Int, 0x29DD8505, 0},
+    {4, ParamType::Hash, 0x7D754C8B, 0},  {6, ParamType::Hash, ape::NameHash("Camera"), 0},
+    {7, ParamType::Float, 0x000110AD, 0}, {8, ParamType::Float, ape::NameHash("EaseIn"), 0},
+    {9, ParamType::Float, 0xED3A6C6F, 0}, {10, ParamType::Float, ape::NameHash("holdSpeed"), 0},
+    {11, ParamType::Float, 0x1C3937F0, 0}, {12, ParamType::Float, ape::NameHash("Duration"), 0},
+    {13, ParamType::Int, ape::NameHash("totalSpawned"), 0},  {14, ParamType::Int, 0x29DD8505, 0},
     {15, ParamType::Int, 0x1B6E6190, 3},  {5, ParamType::Hash, 0x12380FB5, 0},
 };
 
@@ -364,8 +364,8 @@ Goal* GoalFencing::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
     int32_t a = 0;
     uint32_t b = 0;
     float c = 4.0f;
-    xml->GetInt(0x04B8CADEu, &a, 0);
-    xml->GetHash(0x922D3BD1u, &b, 0);
+    xml->GetInt(ape::NameHash("Stage"), &a, 0);
+    xml->GetHash(ape::NameHash("Spline"), &b, 0);
     xml->GetFloat(0x39FB22A9u, &c, 4.0f);
     GoalFencing* goal = new GoalFencing(desc);
     goal->field_A14 = a;
@@ -392,11 +392,11 @@ GoalFishingGame::GoalFishingGame(const GoalDesc* desc, const FishingConfig& pars
 }
 
 namespace {
-constexpr uint32_t kFish_Camera = 0x760CB725u;     // "Camera"
+constexpr uint32_t kFish_Camera = ape::NameHash("Camera");
 constexpr uint32_t kFish_Fish = 0x75181ABAu;       // NOTE: element name unknown
-constexpr uint32_t kFish_General = 0x260494C8u;    // "General"
-constexpr uint32_t kFish_Track = 0x04C5F92Bu;      // "Track"
-constexpr uint32_t kFish_Input = 0x04295FAAu;      // "Input"
+constexpr uint32_t kFish_General = ape::NameHash("General");
+constexpr uint32_t kFish_Track = ape::NameHash("Track");
+constexpr uint32_t kFish_Input = ape::NameHash("Input");
 constexpr uint32_t kFish_Move = 0x0020EE58u;       // NOTE: element name unknown
 constexpr uint32_t kFish_Capture = 0x0001151Bu;    // NOTE: element name unknown
 
@@ -421,51 +421,51 @@ Goal* GoalFishingGame::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
         const uint32_t element = child->IsValid() ? child->GetNameHash() : 0;
         switch (element) {
         case kFish_Camera:
-            ReadVec3(child, 0x8ACA5893u, config.cameraOffset);
+            ReadVec3(child, ape::NameHash("offset"), config.cameraOffset);
             ReadVec3(child, 0x84427283u, config.camera_84427283);
-            child->GetHash(0x7D22BC63u, &config.cameraStartDef, 0);
-            child->GetFloat(0xEE3F6AE0u, &config.easeInTime, 1.0f);
-            child->GetFloat(0x230A334Du, &config.easeOutTime, 0.25f);
-            child->GetFloat(0x54B94DD1u, &config.panInterp, 0.15f);
+            child->GetHash(ape::NameHash("STARTdef"), &config.cameraStartDef, 0);
+            child->GetFloat(ape::NameHash("EaseInTime"), &config.easeInTime, 1.0f);
+            child->GetFloat(ape::NameHash("EaseOutTime"), &config.easeOutTime, 0.25f);
+            child->GetFloat(ape::NameHash("PanInterp"), &config.panInterp, 0.15f);
             child->GetFloat(0x000110ADu, &config.fov, 50.0f);
-            child->GetFloat(0xDF8F4601u, &config.fovInterp, 0.4f);
+            child->GetFloat(ape::NameHash("FOVInterp"), &config.fovInterp, 0.4f);
             child->GetFloat(0x0460BCBDu, &config.camera_0460BCBD, 25.0f);
             break;
         case kFish_Fish:
-            child->GetHash(0x79F40122u, &config.entityDef, 0);
-            child->GetFloat(0x25DC2804u, &config.speedThreshold, 10.0f);
-            child->GetHash(0xA8FE6D16u, &config.detectPart, 0);
-            child->GetFloat(0x1F434EECu, &config.visualYOffset, 0.0f);
+            child->GetHash(ape::NameHash("EntityDef"), &config.entityDef, 0);
+            child->GetFloat(ape::NameHash("Speedthreshold"), &config.speedThreshold, 10.0f);
+            child->GetHash(ape::NameHash("DetectPart"), &config.detectPart, 0);
+            child->GetFloat(ape::NameHash("VisualYOffset"), &config.visualYOffset, 0.0f);
             child->GetHash(0xBC0FA89Fu, &config.fish_BC0FA89F, 0);
             child->GetHash(0x708ACE28u, &config.fish_708ACE28, 0);
             break;
         case kFish_General:
             child->GetHash(0x9D597CD8u, &config.general_9D597CD8, 0);
-            child->GetHash(0xCF4A1DD4u, &config.lifetimeScript, 0);
+            child->GetHash(ape::NameHash("LifetimeScript"), &config.lifetimeScript, 0);
             child->GetBool(0x60FC5D53u, &config.general_60FC5D53, false);
             child->GetInt(0xE2AB5482u, &config.general_E2AB5482, 0);
             break;
         case kFish_Track:
-            child->GetFloat(0xE965B9B4u, &config.track_E965B9B4, 0.0f);
+            child->GetFloat(ape::NameHash("MaxTrackTime"), &config.track_E965B9B4, 0.0f);
             for (ape::xml::XmlElement* band = child->FirstChildElement(); band; band = band->NextSiblingElement()) {
                 const uint32_t name = band->IsValid() ? band->GetNameHash() : 0;
                 int index = -1;
-                if (name == 0x00012734u)        // "low"
+                if (name == ape::NameHash("low"))
                     index = 0;
-                else if (name == 0x000129ACu)   // NOTE: "med"?
+                else if (name == ape::NameHash("med"))  // NOTE: "med"?
                     index = 1;
-                else if (name == 0x0021D5A2u)   // "high"
+                else if (name == ape::NameHash("high"))
                     index = 2;
                 if (index < 0)
                     continue;
                 float& value = config.trackThresholds[index];
-                band->GetFloat(0x4BF7A17Au, &value, value);
+                band->GetFloat(ape::NameHash("thresholdpercent"), &value, value);
                 value = value < 0.0f ? 0.0f : (value > 1.0f ? 1.0f : value);
             }
             break;
         case kFish_Input:
-            ReadVec2(child, 0xE3848D9Fu, config.inputRangeMin);
-            ReadVec2(child, 0xE3848CB1u, config.inputRangeMax);
+            ReadVec2(child, ape::NameHash("inputRangeMin"), config.inputRangeMin);
+            ReadVec2(child, ape::NameHash("InputRangeMax"), config.inputRangeMax);
             ReadVec2(child, 0x2443DEE4u, config.input_2443DEE4);
             child->GetFloat(0x4343FBECu, &config.input_4343FBEC, 2.0f);
             child->GetBool(0xD671941Cu, &config.input_D671941C, false);
@@ -473,15 +473,15 @@ Goal* GoalFishingGame::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
         case kFish_Move:
             ReadVec3(child, 0x9B49D0E5u, config.move_9B49D0E5);
             ReadVec3(child, 0xC629C924u, config.move_C629C924);
-            if (child->GetFloat(0xD19F7151u, &config.trackDistSq, config.trackDistSq) == 0)
+            if (child->GetFloat(ape::NameHash("TrackDist"), &config.trackDistSq, config.trackDistSq) == 0)
                 config.trackDistSq *= config.trackDistSq;
-            child->GetFloat(0xE8F7013Bu, &config.moveYOffset, 0.0f);
-            child->GetFloat(0x4A78C8CEu, &config.trackSpeedScale, 1.0f);
+            child->GetFloat(ape::NameHash("MOVEYOffset"), &config.moveYOffset, 0.0f);
+            child->GetFloat(ape::NameHash("TrackSpeedScale"), &config.trackSpeedScale, 1.0f);
             child->GetFloat(0x810AA162u, &config.move_810AA162, 0.1f);
             child->GetFloat(0xAE23BF2Fu, &config.move_AE23BF2F, 0.0f);
-            child->GetFloat(0x660103CBu, &config.maxStunTime, 0.0f);
+            child->GetFloat(ape::NameHash("MaxStunTime"), &config.maxStunTime, 0.0f);
             child->GetFloat(0xA4C44A18u, &config.move_A4C44A18, 0.0f);
-            child->GetHash(0x31F8E7E5u, &config.idleAnim, 0);
+            child->GetHash(ape::NameHash("IdleAnim"), &config.idleAnim, 0);
             child->GetHash(0x72BEA0EFu, &config.move_72BEA0EF, 0);
             break;
         case kFish_Capture:
@@ -537,14 +537,14 @@ GoalBartenderGame::GoalBartenderGame(const GoalDesc* desc, const Config& parsed,
 GoalBartenderGame::~GoalBartenderGame() = default;
 
 namespace {
-constexpr uint32_t kBar_General = 0x260494C8u;     // "General"
-constexpr uint32_t kBar_Player = 0x8CD18EE1u;      // "Player"
-constexpr uint32_t kBar_Camera = 0x760CB725u;      // "Camera"
-constexpr uint32_t kBar_Input = 0x04295FAAu;       // "Input"
-constexpr uint32_t kBar_Beer = 0x001F0C30u;        // "Beer"
-constexpr uint32_t kBar_Hud = 0x000118D7u;         // "hud"
-constexpr uint32_t kBar_Slot = 0x0026E1FEu;        // "SLOT"
-constexpr uint32_t kBar_StartDef = 0x7D22BC63u;    // "StartDef"
+constexpr uint32_t kBar_General = ape::NameHash("General");
+constexpr uint32_t kBar_Player = ape::NameHash("Player");
+constexpr uint32_t kBar_Camera = ape::NameHash("Camera");
+constexpr uint32_t kBar_Input = ape::NameHash("Input");
+constexpr uint32_t kBar_Beer = ape::NameHash("Beer");
+constexpr uint32_t kBar_Hud = ape::NameHash("hud");
+constexpr uint32_t kBar_Slot = ape::NameHash("SLOT");
+constexpr uint32_t kBar_StartDef = ape::NameHash("StartDef");
 constexpr uint32_t kBar_MaxSlots = 16;
 constexpr float kDegToRad = 0.017453292f;
 
@@ -552,11 +552,11 @@ constexpr float kDegToRad = 0.017453292f;
 int ThresholdIndex(uint32_t name)
 {
     switch (name) {
-    case 0x24FD94A9u: return 0;   // "thresholdTutorial"
-    case 0x182132CDu: return 1;   // "thresholdEasy"
-    case 0xB674CD81u: return 2;   // "thresholdMed"
-    case 0x18228FB6u: return 3;   // "thresholdHard"
-    case 0x9C29F735u: return 4;   // "thresholdInsane"
+    case ape::NameHash("thresholdTutorial"): return 0;
+    case ape::NameHash("thresholdEasy"): return 1;
+    case ape::NameHash("thresholdMed"): return 2;
+    case ape::NameHash("thresholdHard"): return 3;
+    case ape::NameHash("thresholdInsane"): return 4;
     default: return -1;
     }
 }
@@ -565,9 +565,9 @@ int ThresholdIndex(uint32_t name)
 int CustomerIndex(uint32_t name)
 {
     switch (name) {
-    case 0x8A2B267Fu: return 0;   // "EnemySmall"
-    case 0x97FC3944u: return 1;   // "EnemyMed"
-    case 0x89C34CB3u: return 2;   // "EnemyLarge"
+    case ape::NameHash("EnemySmall"): return 0;
+    case ape::NameHash("EnemyMed"): return 1;
+    case ape::NameHash("EnemyLarge"): return 2;
     default: return -1;
     }
 }
@@ -633,14 +633,14 @@ Goal* GoalBartenderGame::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
             ReadHash(child, 0x474E5E89u, c.field_18);
             ReadFloat(child, 0x6E89F748u, c.field_1C);
             ReadHash(child, 0x41074EEFu, c.field_20);
-            ReadHash(child, 0x31F8E7E5u, c.idleAnim);
+            ReadHash(child, ape::NameHash("IdleAnim"), c.idleAnim);
             ReadHash(child, 0x2449B426u, c.field_28);
-            ReadHash(child, 0x2AD2F67Cu, c.outroAnim);
-            ReadFloat(child, 0x67F55F35u, c.outroAnimBlend);
-            ReadHash(child, 0xDA10225Du, c.introAnim);
-            ReadFloat(child, 0x972D77F4u, c.introAnimBlend);
-            ReadFloat(child, 0xDA18B319u, c.introTime);
-            ReadFloat(child, 0x2ADB8738u, c.outroTime);
+            ReadHash(child, ape::NameHash("OutroAnim"), c.outroAnim);
+            ReadFloat(child, ape::NameHash("OutroAnimBlend"), c.outroAnimBlend);
+            ReadHash(child, ape::NameHash("IntroAnim"), c.introAnim);
+            ReadFloat(child, ape::NameHash("IntroAnimBlend"), c.introAnimBlend);
+            ReadFloat(child, ape::NameHash("IntroTime"), c.introTime);
+            ReadFloat(child, ape::NameHash("OutroTime"), c.outroTime);
             ReadFloat(child, 0x4756EF45u, c.field_44);
             ReadInt(child, 0x71782B46u, c.countMin);
             ReadInt(child, 0x71782A58u, c.countMax);
@@ -656,7 +656,7 @@ Goal* GoalBartenderGame::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
                 std::strncpy(config.globalImpatienceStr, text, sizeof(config.globalImpatienceStr) - 1);
                 config.globalImpatienceStr[sizeof(config.globalImpatienceStr) - 1] = '\0';
             }
-            ReadHash(child, 0xCF4A1DD4u, config.lifetimeScript);
+            ReadHash(child, ape::NameHash("LifetimeScript"), config.lifetimeScript);
             ReadFloat(child, 0xE879F570u, config.general_E879F570);
             ReadInt(child, 0x251D3437u, config.general_251D3437);
             ReadInt(child, 0x1051D289u, config.general_1051D289);
@@ -666,8 +666,8 @@ Goal* GoalBartenderGame::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
         }
         case kBar_Player:
             ReadHash(child, kBar_StartDef, config.playerStartDef);
-            ReadFloat(child, 0xE6DF8EF6u, config.player_E6DF8EF6);
-            ReadHash(child, 0x31F8E7E5u, config.playerIdleAnim);
+            ReadFloat(child, ape::NameHash("MoveSpeed"), config.player_E6DF8EF6);
+            ReadHash(child, ape::NameHash("IdleAnim"), config.playerIdleAnim);
             ReadHash(child, 0xDF38C969u, config.player_DF38C969);
             ReadHash(child, 0x4271AD5Cu, config.player_4271AD5C);
             ReadFloat(child, 0xE3997805u, config.player_E3997805);
@@ -688,13 +688,13 @@ Goal* GoalBartenderGame::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
             ReadFloat(child, 0x6F8C1771u, config.input[3]);
             break;
         case kBar_Beer:
-            ReadVec3InPlace(child, 0xA1235AD9u, config.beer_A1235AD9);
+            ReadVec3InPlace(child, ape::NameHash("ThrowOffset"), config.beer_A1235AD9);
             ReadVec3InPlace(child, 0x4036DEFBu, config.beer_4036DEFB);
             ReadAngles(child, 0x8E871BCFu, config.beerAngleMin);
             ReadAngles(child, 0x8E871AE1u, config.beerAngleMax);
             ReadHash(child, kBar_StartDef, config.beerStartDef);
-            ReadHash(child, 0xA7E293B8u, config.beer_A7E293B8);
-            ReadFloat(child, 0x04B70827u, config.beer_04B70827);
+            ReadHash(child, ape::NameHash("AttachPart"), config.beer_A7E293B8);
+            ReadFloat(child, ape::NameHash("Speed"), config.beer_04B70827);
             break;
         case kBar_Hud: {
             static const uint32_t kHudAttributes[10] = {
@@ -764,15 +764,15 @@ void GoalPenguinMontageGame::ParseRound(ape::xml::XmlElement* first, Round& roun
         Goal* goal = nullptr;
         switch (child->GetNameHash()) {
         case 0x618B173Du: goal = GoalPenguinWhackGame::Create(child, desc); break;
-        case 0x17DEB587u: goal = GoalPenguinPunchGame::Create(child, desc); break;
-        case 0xF54BD90Fu: goal = GoalPenguinSumoGame::Create(child, desc); break;
-        case 0xD4D8DBBCu: goal = GoalPenguinSlingshotGame::Create(child, desc); break;
-        case 0xAB0D3FB0u: goal = GoalPenguinDodgeGame::Create(child, desc); break;
-        case 0x9F453A75u: goal = GoalPenguinBalanceGame::Create(child, desc); break;
+        case ape::NameHash("GoalPenguinPunchGame"): goal = GoalPenguinPunchGame::Create(child, desc); break;
+        case ape::NameHash("GoalPenguinSumoGame"): goal = GoalPenguinSumoGame::Create(child, desc); break;
+        case ape::NameHash("GoalPenguinSlingshotGame"): goal = GoalPenguinSlingshotGame::Create(child, desc); break;
+        case ape::NameHash("GoalPenguinDodgeGame"): goal = GoalPenguinDodgeGame::Create(child, desc); break;
+        case ape::NameHash("GoalPenguinBalanceGame"): goal = GoalPenguinBalanceGame::Create(child, desc); break;
         case 0x001F9B50u: {
             RoundEntry entry;
-            child->GetHash(0x0024728Bu, &entry.name, 0);        // "Name"
-            child->GetFloat(0x98643678u, &entry.weight, 0.0f);  // "Weight"
+            child->GetHash(ape::NameHash("Name"), &entry.name, 0);
+            child->GetFloat(ape::NameHash("Weight"), &entry.weight, 0.0f);
             round.entries.PushBack(entry);
             continue;
         }
@@ -783,8 +783,8 @@ void GoalPenguinMontageGame::ParseRound(ape::xml::XmlElement* first, Round& roun
             continue;
         SubGame* game = new SubGame();
         game->goal = goal;
-        child->GetHash(0x46C3D78Du, &game->field_04, 0);
-        child->GetHash(0x3BAE1946u, &game->field_08, 0);
+        child->GetHash(ape::NameHash("StartScript"), &game->field_04, 0);
+        child->GetHash(ape::NameHash("EndScript"), &game->field_08, 0);
         // NOTE: the console does not bound the count; six fit.
         if (round.gameCount < kMaxSubGames)
             round.games[round.gameCount++] = game;
@@ -797,7 +797,7 @@ void GoalPenguinMontageGame::ParseRound(ape::xml::XmlElement* first, Round& roun
 Goal* GoalPenguinMontageGame::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
 {
     uint32_t lifetimeScript = 0;
-    xml->GetHash(0xCF4A1DD4u, &lifetimeScript, 0);   // "LifetimeScript"
+    xml->GetHash(ape::NameHash("LifetimeScript"), &lifetimeScript, 0);
     GoalPenguinMontageGame* goal = new GoalPenguinMontageGame(desc);
     goal->minigame = nullptr;
     goal->result &= ~(kResult_Won | kResult_Lost);
@@ -808,7 +808,7 @@ Goal* GoalPenguinMontageGame::Create(ape::xml::XmlElement* xml, const GoalDesc* 
         if (goal->roundCount >= kRoundCount)
             break;
         Round& round = goal->rounds[goal->roundCount];
-        child->GetFloat(0xA9597E7Du, &round.field_34, 1.0f);
+        child->GetFloat(ape::NameHash("TimeScale"), &round.field_34, 1.0f);
         child->GetInt(0x00012F66u, &round.field_38, 0);
         ParseRound(child->FirstChildElement(), round, desc);
         ++goal->roundCount;
@@ -885,31 +885,31 @@ GoalQteGame::GoalQteGame(const GoalDesc* desc, Config& parsed) : MinigameGoal(de
 namespace {
 
 // QTE file elements and attributes.
-constexpr uint32_t kQte_Event = 0x03F47A7Au;          // "EVENT"
-constexpr uint32_t kQte_Combo = 0x03D5396Eu;          // "COMBO"
+constexpr uint32_t kQte_Event = ape::NameHash("EVENT");
+constexpr uint32_t kQte_Combo = ape::NameHash("COMBO");
 constexpr uint32_t kQte_Prompt = 0x002432F7u;         // NOTE: name unknown (HUD prompt levels)
 constexpr uint32_t kQte_AnimSet = 0xEB697AB0u;        // NOTE: name unknown
-constexpr uint32_t kQte_ButtonInfo = 0x32528EE0u;     // "ButtonInfo"
-constexpr uint32_t kQte_Controllable = 0x2A10D489u;   // "Controllable"
-constexpr uint32_t kQte_General = 0x260494C8u;        // "General"
+constexpr uint32_t kQte_ButtonInfo = ape::NameHash("ButtonInfo");
+constexpr uint32_t kQte_Controllable = ape::NameHash("Controllable");
+constexpr uint32_t kQte_General = ape::NameHash("General");
 constexpr uint32_t kQte_Offset = 0x1050BF9Au;         // NOTE: name unknown (time offset)
-constexpr uint32_t kQte_Id = 0x0000091Bu;             // "iD"
-constexpr uint32_t kQte_ButtonId = 0xEC9B1FCDu;       // "ButtonID"
-constexpr uint32_t kQte_SuccessAnim = 0x34C0DC74u;    // "SuccessAnim"
-constexpr uint32_t kQte_FailAnim = 0x56E6CA2Fu;       // "FailAnim"
-constexpr uint32_t kQte_Threshold = 0x49F9F44Bu;      // "threshold"
-constexpr uint32_t kQte_Name = 0x0024728Bu;           // "Name"
+constexpr uint32_t kQte_Id = ape::NameHash("iD");
+constexpr uint32_t kQte_ButtonId = ape::NameHash("ButtonID");
+constexpr uint32_t kQte_SuccessAnim = ape::NameHash("SuccessAnim");
+constexpr uint32_t kQte_FailAnim = ape::NameHash("FailAnim");
+constexpr uint32_t kQte_Threshold = ape::NameHash("threshold");
+constexpr uint32_t kQte_Name = ape::NameHash("Name");
 
 int QteEventType(uint32_t name)
 {
     switch (name) {
-    case 0x75751B32u: return GoalQteGame::kEvent_Button;       // "BUTTON"
-    case 0x04B356E6u: return GoalQteGame::kEvent_Shake;        // "SHAKE"
-    case 0x7F1667C1u: return GoalQteGame::kEvent_Sequence;     // "Sequence"
-    case 0x9178C4CBu: return GoalQteGame::kEvent_Script;       // "Script"
-    case 0x1ED012C1u: return GoalQteGame::kEvent_ChangeState;  // "ChangeState"
-    case 0xA60408BAu: return GoalQteGame::kEvent_ShowHud;      // "ShowHud"
-    case 0x2BB3C007u: return GoalQteGame::kEvent_EnableInput;  // "EnableInput"
+    case ape::NameHash("BUTTON"): return GoalQteGame::kEvent_Button;
+    case ape::NameHash("SHAKE"): return GoalQteGame::kEvent_Shake;
+    case ape::NameHash("Sequence"): return GoalQteGame::kEvent_Sequence;
+    case ape::NameHash("Script"): return GoalQteGame::kEvent_Script;
+    case ape::NameHash("ChangeState"): return GoalQteGame::kEvent_ChangeState;
+    case ape::NameHash("ShowHud"): return GoalQteGame::kEvent_ShowHud;
+    case ape::NameHash("EnableInput"): return GoalQteGame::kEvent_EnableInput;
     default: return -1;
     }
 }
@@ -917,10 +917,10 @@ int QteEventType(uint32_t name)
 int QteButton(uint32_t name)
 {
     switch (name) {
-    case 0x87EBFA08u: return GoalQteGame::kButton_Triangle;    // "TRIANGLE"
-    case 0x03D6A020u: return GoalQteGame::kButton_Cross;       // "Cross"
-    case 0x767FB0D0u: return GoalQteGame::kButton_Circle;      // "Circle"
-    case 0x923F4D1Du: return GoalQteGame::kButton_Square;      // "SQUARE"
+    case ape::NameHash("TRIANGLE"): return GoalQteGame::kButton_Triangle;
+    case ape::NameHash("Cross"): return GoalQteGame::kButton_Cross;
+    case ape::NameHash("Circle"): return GoalQteGame::kButton_Circle;
+    case ape::NameHash("SQUARE"): return GoalQteGame::kButton_Square;
     default: return -1;
     }
 }
@@ -928,9 +928,9 @@ int QteButton(uint32_t name)
 int QtePromptLevel(uint32_t name)
 {
     switch (name) {
-    case 0x00012734u: return 0;   // "low"
-    case 0x000129ACu: return 1;   // "Med"
-    case 0x0021D5A2u: return 2;   // "high"
+    case ape::NameHash("low"): return 0;
+    case ape::NameHash("Med"): return 1;
+    case ape::NameHash("high"): return 2;
     default: return -1;
     }
 }
@@ -985,21 +985,21 @@ bool ReadQteEventData(ape::xml::XmlElement* child, GoalQteGame::Event& event, fl
         return true;
     }
     case GoalQteGame::kEvent_Shake: {
-        readFloat(0xCB0D8208u, d[9]);   // "EndTime"
+        readFloat(ape::NameHash("EndTime"), d[9]);
         const float endTime = floatOf(d[9]) + offset;
         std::memcpy(&d[9], &endTime, sizeof(endTime));
-        readHash(0x3BE02DF7u, d[0]);    // "ShakeAnim"
+        readHash(ape::NameHash("ShakeAnim"), d[0]);
         readHash(0xA3DA62B5u, d[1]);
         readHash(0x97A319B0u, d[2]);
-        readHash(0x3F79C61Cu, d[3]);    // "ShakeCameraAnim"
+        readHash(ape::NameHash("ShakeCameraAnim"), d[3]);
         readHash(0x97FAD54Fu, d[4]);
         readHash(kQte_SuccessAnim, d[5]);
         readHash(kQte_FailAnim, d[6]);
         readFloat(0x65B86615u, d[10]);  // duration
-        readFloat(0x9E548BC7u, d[11]);  // "ShakeTolerance"
-        readFloat(0x04A30025u, d[12]);  // "ShakeThreshold"
-        readFloat(0x4361DD4Cu, d[13]);  // "AnimSpeedStart"
-        readFloat(0x42EED845u, d[14]);  // "AnimSpeedEnd"
+        readFloat(ape::NameHash("ShakeTolerance"), d[11]);
+        readFloat(ape::NameHash("ShakeThreshold"), d[12]);
+        readFloat(ape::NameHash("AnimSpeedStart"), d[13]);
+        readFloat(ape::NameHash("AnimSpeedEnd"), d[14]);
         return true;
     }
     case GoalQteGame::kEvent_Sequence: {
@@ -1019,7 +1019,7 @@ bool ReadQteEventData(ape::xml::XmlElement* child, GoalQteGame::Event& event, fl
         return floatOf(d[0]) != 0.0f;   // NOTE: tested as a float, like the console
     case GoalQteGame::kEvent_EnableInput: {
         bool enable = false;
-        child->GetBool(0x7A281983u, &enable, enable);   // "Enable"
+        child->GetBool(ape::NameHash("Enable"), &enable, enable);
         d[0] = enable ? 1u : 0u;
         return true;
     }
@@ -1047,7 +1047,7 @@ Goal* GoalQteGame::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
                 break;
             Event event;
             event.type = type;
-            child->GetFloat(0x273C260Fu, &event.startTime, 0.0f);   // "StartTime"
+            child->GetFloat(ape::NameHash("StartTime"), &event.startTime, 0.0f);
             event.startTime += offset;
             if (child->GetInt(0xB6F597CBu, &event.animSet, event.animSet) == ape::xml::kQuery_Ok &&
                 event.animSet >= 0) {
@@ -1061,12 +1061,12 @@ Goal* GoalQteGame::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
         }
         case kQte_Combo: {
             int32_t count = -1;
-            if (child->GetInt(0xA3549DBDu, &count, -1) != ape::xml::kQuery_Ok || count < 0)   // "NumSuccess"
+            if (child->GetInt(ape::NameHash("NumSuccess"), &count, -1) != ape::xml::kQuery_Ok || count < 0)
                 break;
             if (FindKey(config.comboStates, count) != nullptr)
                 break;
             auto state = std::make_unique<uint32_t>(0);
-            child->GetHash(0x6E824E86u, state.get(), *state);   // "ScriptState"
+            child->GetHash(ape::NameHash("ScriptState"), state.get(), *state);
             config.comboStates.emplace_back(count, std::move(state));
             break;
         }
@@ -1077,7 +1077,7 @@ Goal* GoalQteGame::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
             if (level < 0)
                 break;
             Prompt prompt;
-            child->GetHash(0x31F8E7E5u, &prompt.idleAnim, 0);   // "IdleAnim"
+            child->GetHash(ape::NameHash("IdleAnim"), &prompt.idleAnim, 0);
             child->GetFloat(kQte_Threshold, &prompt.threshold, prompt.threshold);
             prompt.threshold = Clamp01(prompt.threshold);
             config.prompts[level] = prompt;
@@ -1105,12 +1105,12 @@ Goal* GoalQteGame::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
             child->GetHash(0x410D6DE1u, &info.instance, 0);
             child->GetHash(0x07A59A04u, &info.field_04, info.field_04);
             child->GetHash(0xDB054A33u, &info.field_08, info.field_08);
-            child->GetHash(0xE955C5C0u, &info.animLayer, info.animLayer);
+            child->GetHash(ape::NameHash("AnimLayer"), &info.animLayer, info.animLayer);
             config.buttons[button] = info;
             break;
         }
         case kQte_Controllable:
-            child->GetHash(0x3C8DFABCu, &config.controllableDef, config.controllableDef);   // "def"
+            child->GetHash(ape::NameHash("controllableDef"), &config.controllableDef, config.controllableDef);  // "def"
             break;
         case kQte_General: {
             ReadFloat(child, 0x000101BFu, config.field_A4);
@@ -1120,20 +1120,20 @@ Goal* GoalQteGame::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
             ReadHash(child, 0xC0590936u, config.field_E8);
             ReadHash(child, 0xC97074AEu, config.field_EC);
             ReadHash(child, 0xDE167B50u, config.field_F0);
-            ReadHash(child, 0xCF4A1DD4u, config.lifetimeScript);   // "LifetimeScript"
-            ReadHash(child, 0x603299CAu, config.seqScript);        // "SEQScript"
+            ReadHash(child, ape::NameHash("LifetimeScript"), config.lifetimeScript);
+            ReadHash(child, ape::NameHash("SEQScript"), config.seqScript);
             ReadFloat(child, 0x07D1DDF0u, config.field_FC);
             ReadFloat(child, 0x30F444C4u, config.field_100);
             ReadFloat(child, 0x845B099Bu, config.pressWindow);
             ReadFloat(child, 0xEC216027u, config.pressTolerance);
             ReadFloat(child, 0xE4BDDB03u, config.field_10C);
             ReadFloat(child, 0x5E29E81Fu, config.timeOffset);
-            ReadFloat(child, 0x07EC64FFu, config.fadeOutTime);    // "FadeOutTime"
-            ReadFloat(child, 0xDE42B855u, config.endDelayTime);   // "EndDelayTime"
+            ReadFloat(child, ape::NameHash("FadeOutTime"), config.fadeOutTime);
+            ReadFloat(child, ape::NameHash("EndDelayTime"), config.endDelayTime);
             config.pressWindow = std::max(config.pressWindow, 0.0f);
             config.pressTolerance = std::fabs(config.pressTolerance);
             config.field_10C = std::max(config.field_10C, 0.0f);
-            ReadHash(child, 0x20E850E0u, config.bgMusic);         // "BGMusic"
+            ReadHash(child, ape::NameHash("BGMusic"), config.bgMusic);
             const char* frame = child->GetString("guiParentFrame");
             if (frame && *frame) {
                 std::strncpy(config.guiParentFrame, frame, 0x20);
@@ -1143,9 +1143,9 @@ Goal* GoalQteGame::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
         }
         case kQte_Offset: {
             // "SetOffset" replaces the running offset, "AddOffset" moves it.
-            ReadFloat(child, 0xF836DF55u, offset);
+            ReadFloat(child, ape::NameHash("SetOffset"), offset);
             float add = 0.0f;
-            child->GetFloat(0xD5223054u, &add, 0.0f);
+            child->GetFloat(ape::NameHash("AddOffset"), &add, 0.0f);
             offset += add;
             break;
         }

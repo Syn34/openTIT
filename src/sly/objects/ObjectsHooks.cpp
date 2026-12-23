@@ -1,6 +1,7 @@
 // openTIT - Calls from the world object classes into systems outside this directory.
 // The physics volumes run on the PC physics world.
 #include "ape/world/ApeInstances.h"
+#include "ape/core/ApeString.h"
 #include "sly/objects/ObjectsHooks.h"
 
 #include "ape/anim/ApeAnimScript.h"
@@ -454,7 +455,7 @@ void ScriptSetEntityVar(void* instance, uint32_t varName, Entity* entity)
 void ScriptSetState(void* instance, uint32_t stateName) { static_cast<ape::ApeAnimScriptInstance*>(instance)->SetStateAndUpdate(stateName); }
 void ScriptSetTriggerVar(void* instance, Entity* trigger)
 {
-    constexpr uint32_t kVar_Trigger = 0x70D68D3Au;
+    constexpr uint32_t kVar_Trigger = ape::NameHash("ThisTrigger");
     ape::ApeAnimScriptVar* var = static_cast<ape::ApeAnimScriptInstance*>(instance)->FindVar(kVar_Trigger);
     if (var && var->GetType() == ape::AnimScriptVarType(levels::kVarType_Trigger))
         static_cast<levels::ScriptTriggerVar*>(var)->SetValue(ToWorldObject(trigger));

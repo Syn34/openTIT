@@ -1,5 +1,6 @@
 // openTIT - What the camera code asks of other systems (see CameraHooks.h).
 #include "sly/camera/CameraHooks.h"
+#include "ape/core/ApeString.h"
 #include "sly/game/AppRuntime.h"
 #include "sly/game/SlyGame.h"
 #include "ape/world/ApeInstances.h"
@@ -316,7 +317,7 @@ bool PadButtonPressed(void* pad, uint32_t mask)
 bool IsGameTimeFrozen() { return entity::IsGameTimeFrozen(); }
 bool IsShooterSplineForcedToEnd()
 {
-    constexpr uint32_t kGoal_ShooterOver = 0x17538BF3u;   // NOTE: name unknown
+    constexpr uint32_t kGoal_ShooterOver = ape::NameHash("WinAlterEgo");
     const game::JobManager* jobs = game::GetJobManager();
     return jobs && jobs->trackedGoal && jobs->trackedGoal->nameHash == kGoal_ShooterOver;
 }

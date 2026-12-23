@@ -22,10 +22,10 @@ namespace ai {
 
 namespace {
 
-constexpr uint32_t kGroup_Enemies = 0xCB186A06u;
-constexpr uint32_t kGroup_Sentries = 0x4908BDCFu;   // the behaviour's own type hash
-constexpr uint32_t kEvent_SentryHit = 0x59C04B13u;  // NOTE: event name unknown
-constexpr uint32_t kSentryDefault144 = 0x002889C9u; // NOTE: meaning unknown
+constexpr uint32_t kGroup_Enemies = ape::NameHash("Enemies");
+constexpr uint32_t kGroup_Sentries = ape::NameHash("ScriptedPath");  // the behaviour's own type hash
+constexpr uint32_t kEvent_SentryHit = ape::NameHash("TargetDetected");  // NOTE: event name unknown
+constexpr uint32_t kSentryDefault144 = ape::NameHash("Walk");  // NOTE: meaning unknown
 constexpr int kState_Idle = 0;
 constexpr int kState_MoveToPoint = 1;
 constexpr int kState_Formation = 2;
@@ -33,19 +33,19 @@ constexpr int kState_Investigate = 3;
 constexpr int kState_Hit = 4;
 constexpr int kState_AfterAlert = 5;
 
-constexpr uint32_t kClip_Alerted = 0x054A0725u;      // NOTE: clip names unknown
+constexpr uint32_t kClip_Alerted = ape::NameHash("VisualDetection");  // NOTE: clip names unknown
 constexpr uint32_t kClip_Investigate = 0xA4E2036Fu;
 
 // Messages (NOTE: names unknown; grouped by what the sentry does with them).
-constexpr uint32_t kMsg_AlarmA = 0x0665919Fu;
+constexpr uint32_t kMsg_AlarmA = ape::NameHash("MeleeHit");
 constexpr uint32_t kMsg_AlarmB = 0xF00B0E9Bu;
 constexpr uint32_t kMsg_AlarmC = 0x61F07A50u;
-constexpr uint32_t kMsg_SetReceiver = 0xD3BF0271u;
-constexpr uint32_t kMsg_VisionOff = 0xC2B9C8B0u;
-constexpr uint32_t kMsg_VisionOn = 0x60ADFB2Bu;
+constexpr uint32_t kMsg_SetReceiver = ape::NameHash("Following");
+constexpr uint32_t kMsg_VisionOff = ape::NameHash("DisableVision");
+constexpr uint32_t kMsg_VisionOn = ape::NameHash("EnableVision");
 constexpr uint32_t kMsg_EscalateOn = 0x2AB6986Cu;
 constexpr uint32_t kMsg_EscalateOff = 0x0E546CEEu;
-constexpr uint32_t kMsg_NoiseA = 0xA5B8B3DAu;
+constexpr uint32_t kMsg_NoiseA = ape::NameHash("BombAlert");
 constexpr uint32_t kMsg_NoiseB = 0x795BCF46u;
 constexpr uint32_t kMsg_NoiseLoud = 0x39EE3E3Au;     // heard at any height
 constexpr uint32_t kMsg_PlayerCaught = 0x9A986484u;
@@ -424,7 +424,7 @@ void SentryAI::UpdateTargetInfo(float dt)
     (void)dt;
     constexpr int kState_Alerted = 4;
     constexpr int kState_Attacking = 5;
-    constexpr uint32_t kEvent_Spotted = 0x59C04B13u;   // NOTE: name unknown
+    constexpr uint32_t kEvent_Spotted = ape::NameHash("TargetDetected");
     const float radius = PropFloat(settings, AIProp::Sentry_DetectionCylinderRadius);
     const float height = PropFloat(settings, AIProp::Sentry_DetectionCylinderHeight);
     const float yOffset = PropFloat(settings, AIProp::Sentry_DetectionCylinderYOffset);
@@ -482,13 +482,13 @@ void SentryAI::UpdateTargetInfo(float dt)
 void SentryAI::OnScriptCommand(uint32_t command, uint32_t arg1, uint32_t arg2, float value)
 {
     (void)value;
-    constexpr uint32_t kCmd_Alert = 0x7BF02FB1u;
+    constexpr uint32_t kCmd_Alert = ape::NameHash("follow");
     constexpr uint32_t kCmd_PlayClip = 0x2D1F6F46u;
-    constexpr uint32_t kCmd_IdleA = 0x002237D4u;
-    constexpr uint32_t kCmd_IdleB = 0x9EA78345u;
-    constexpr uint32_t kCmd_GoToPoint = 0xA4244B56u;
-    constexpr uint32_t kCmd_Stop = 0x8FE13130u;
-    constexpr uint32_t kEvent_Alerted = 0xD3BF0271u;   // NOTE: name unknown
+    constexpr uint32_t kCmd_IdleA = ape::NameHash("Idle");
+    constexpr uint32_t kCmd_IdleB = ape::NameHash("PlayAnim");
+    constexpr uint32_t kCmd_GoToPoint = ape::NameHash("FollowPath");
+    constexpr uint32_t kCmd_Stop = ape::NameHash("Return");
+    constexpr uint32_t kEvent_Alerted = ape::NameHash("Following");
 
     entity->SetActive(false);
     switch (command) {

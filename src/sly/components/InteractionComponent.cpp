@@ -32,15 +32,15 @@ constexpr uint32_t kCharacterTypeBit = 0x8u;   // entity type bit of the charact
 // Lifetime script state of each interaction state (table 0x00AD4CB4).
 constexpr uint32_t kStateNames[5] = {
     ape::AnimHash("available"),
-    0x9F632718u,                   // NOTE: name unknown (the in-range state)
+    ape::NameHash("InRange"),  // NOTE: name unknown (the in-range state)
     ape::AnimHash("active"),
     ape::AnimHash("disabled"),
-    0xA5E5BC74u,                   // NOTE: "inactive" assumed
+    ape::NameHash("Deactivate"),  // NOTE: "inactive" assumed
 };
 
 // Script object variable that holds the contextual marker, and the state
 // the owner's script enters once the marker is in place.
-constexpr uint32_t kVar_ContextualMarker = 0x2D3BE751u;    // NOTE: name unknown
+constexpr uint32_t kVar_ContextualMarker = ape::NameHash("Contextual");
 constexpr uint32_t kState_MarkerReady = 0x5C428658u;       // NOTE: name unknown
 
 // Name of the proximity body of an interaction without an owner.

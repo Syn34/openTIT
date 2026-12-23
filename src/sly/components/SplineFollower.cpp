@@ -1,5 +1,6 @@
 // openTIT - Spline follower controller (<AeSpline>, vtable 0x00B1C4C8).
 #include "sly/components/SplineFollower.h"
+#include "ape/core/ApeString.h"
 
 #include "sly/components/ComponentHooks.h"
 
@@ -38,11 +39,11 @@ const ape::Vec3 kAxisZ = {0.0f, 0.0f, 1.0f, 0.0f};   // 0x01164B70 (assumed +Z l
 // The character the follower treats specially (its head bones look at the
 // player, it is pulled by the attractor and never reports the end).
 // NOTE: definition name hash; the name is not known.
-constexpr uint32_t kSpecialDefHash = 0xAA3315A3u;
+constexpr uint32_t kSpecialDefHash = ape::NameHash("NanoBot_Ghost");
 // Its head bones (name hashes; NOTE: names not known). Only the first is
 // turned, the second must exist.
 constexpr uint32_t kHeadBone = 0x00010E11u;
-constexpr uint32_t kHeadBone2 = 0x001F31A2u;
+constexpr uint32_t kHeadBone2 = ape::NameHash("body");
 // Script event sent to an alter ego owner that runs past the end.
 constexpr uint32_t kEvent_SplineEnd = 0x1ED8944Bu;
 

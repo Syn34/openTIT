@@ -1,5 +1,6 @@
 // openTIT - Further actor class methods (see ActorEntities.h).
 #include "sly/entity/ActorEntities.h"
+#include "ape/core/ApeString.h"
 
 #include "ape/math/ApeMatrixOps.h"
 #include "ape/sys/ApeGeometry.h"
@@ -266,14 +267,14 @@ struct TurretClips {
     uint32_t user;
     uint32_t turret;
 };
-constexpr TurretClips kTurretMode0Clips = {0x149208DEu, 0xD34EB4F9u};
-constexpr TurretClips kTurretMode5Clips = {0x63451417u, 0x7C1DEB5Cu};
+constexpr TurretClips kTurretMode0Clips = {ape::NameHash("Interact_CannonA_Start"), ape::NameHash("Interact_Start")};
+constexpr TurretClips kTurretMode5Clips = {ape::NameHash("Interact_CannonA_Defeat"), ape::NameHash("Interact_Defeat")};
 // Modes 1-4 by overheat state 0-2.
 constexpr TurretClips kTurretOverheatClips[4][3] = {
-    {{0xF020F7B8u, 0x5960DC3Du}, {0x13FDFF94u, 0xD2BAABAFu}, {0x13FDFF9Au, 0xD2BAABB5u}},   // mode 1
-    {{0xF01FAE1Au, 0x595F929Fu}, {0x13D61572u, 0xD292C18Du}, {0x13D61578u, 0xD292C193u}},   // mode 2
-    {{0x9F4C9EA8u, 0xE54CB8ADu}, {0x4A4736A4u, 0xC44A5D3Fu}, {0x4A4736AAu, 0xC44A5D45u}},   // mode 3
-    {{0xEEF8C057u, 0xD997B732u}, {0xF01F4AD5u, 0x595F2F5Au}, {0xF01F4ADBu, 0x595F2F60u}},   // mode 4
+    {{0xF020F7B8u, 0x5960DC3Du}, {ape::NameHash("Interact_CannonA_IdleL"), ape::NameHash("Interact_IdleL")}, {ape::NameHash("Interact_CannonA_IdleR"), ape::NameHash("Interact_IdleR")}},  // mode 1
+    {{0xF01FAE1Au, 0x595F929Fu}, {0x13D61572u, ape::NameHash("Interact_FireL")}, {0x13D61578u, ape::NameHash("Interact_FireR")}},  // mode 2
+    {{0x9F4C9EA8u, 0xE54CB8ADu}, {ape::NameHash("Interact_CannonA_OverheatL"), ape::NameHash("Interact_OverheatL")}, {ape::NameHash("Interact_CannonA_OverheatR"), 0xC44A5D45u}},  // mode 3
+    {{0xEEF8C057u, 0xD997B732u}, {ape::NameHash("Interact_CannonA_EndL"), 0x595F2F5Au}, {ape::NameHash("Interact_CannonA_EndR"), ape::NameHash("Interact_EndR")}},  // mode 4
 };
 
 void PlayTurretClip(Entity* entity, uint32_t clip)
@@ -485,11 +486,11 @@ void InteractivePropC::InteractionCancel()
 
 namespace {
 // Anim script states of the turret and its HUD elements.
-constexpr uint32_t kScriptState_TurretOpen = 0xCBF1C4F3u;   // the turret's script when the user sits down
-constexpr uint32_t kHudState_TargetAcquired = 0xF7BC9E12u;
-constexpr uint32_t kHudState_TargetLost = 0xD66F128Bu;
-constexpr uint32_t kHudState_Overheated = 0xD3056E7Fu;
-constexpr uint32_t kHudState_Cooled = 0x8C9B1A38u;
+constexpr uint32_t kScriptState_TurretOpen = ape::NameHash("Activate");  // the turret's script when the user sits down
+constexpr uint32_t kHudState_TargetAcquired = ape::NameHash("onTargetStart");
+constexpr uint32_t kHudState_TargetLost = ape::NameHash("onTargetEnd");
+constexpr uint32_t kHudState_Overheated = ape::NameHash("onOverheatStart");
+constexpr uint32_t kHudState_Cooled = ape::NameHash("onOverheatEnd");
 constexpr uint32_t kAction_Dismount = 9;                     // control action that leaves a script mount
 constexpr float kFireReleaseIdleTime = 0.5f;
 
@@ -1064,8 +1065,8 @@ bool InteractivePropC::OnMessage(const Message& message)
 // -- TweenActor ------------------------------------------------------------------------
 
 namespace {
-constexpr uint32_t kHud_TweenTarget = 0x77C531F4u;      // console word 0x00F64D0C
-constexpr uint32_t kScriptKey_TweenActor = 0x55B67D7Cu;  // the tween actor's class hash
+constexpr uint32_t kHud_TweenTarget = ape::NameHash("RightButtonPrimary");  // console word 0x00F64D0C
+constexpr uint32_t kScriptKey_TweenActor = ape::NameHash("TgtRange");  // the tween actor's class hash
 constexpr uint32_t kMsg_TweenFail = 0x39F6520Du;
 constexpr uint32_t kTargetKind_TweenRange = 3;
 } // namespace
@@ -1102,8 +1103,8 @@ void TweenActor::DropField368()
 bool TweenActor::CanInteractWith(Entity* other, int kind, float* priority)
 {
     constexpr uint32_t kHeld = 1u << 29;              // tweenFlags: field_368 waits for the costume
-    constexpr uint32_t kJob_SlyRobin = 0xFEE2E46Au;   // "SlyRobin" (job value and definition)
-    constexpr uint32_t kDef_Sly = 0x00014120u;        // "Sly"
+    constexpr uint32_t kJob_SlyRobin = ape::NameHash("SlyRobin");  // "SlyRobin" (job value and definition)
+    constexpr uint32_t kDef_Sly = ape::NameHash("Sly");
     constexpr uint32_t kType_Character = 0x8;
     constexpr int kKind_Use = 3;
     constexpr uint8_t kTransparentBlack[4] = {0, 0, 0, 0};
@@ -1171,8 +1172,8 @@ void TweenActor::ScaleUserPropTime()
 {
     if (!field_358)
         return;
-    if (Entity* prop = field_358->FindDescendant(0x366FD481u))
-        prop->SetTimeScale(0x7B2728A1u, true);
+    if (Entity* prop = field_358->FindDescendant(ape::NameHash("SlyRobinArrow_01")))
+        prop->SetTimeScale(ape::NameHash("FadeIn"), true);
 }
 
 // @func 0x001E4E14 InteractivePropC::OnWeaponShot

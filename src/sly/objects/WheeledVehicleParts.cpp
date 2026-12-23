@@ -21,26 +21,26 @@ void WheeledVehicleEngineDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEl
         return elem->GetFloat(attr, &value, value) == ape::xml::kQuery_Ok;
     };
 
-    read(0x878E8E5Du, minRPM);
-    read(0x6AB3212Du, optimalRPM);
-    read(0x87225E0Bu, maxRPM);
-    read(0xBBBCFC4Eu, maxTorque);
+    read(ape::NameHash("minRPM"), minRPM);
+    read(ape::NameHash("OptimalRPM"), optimalRPM);
+    read(ape::NameHash("maxRPM"), maxRPM);
+    read(ape::NameHash("maxTorque"), maxTorque);
     if (read(0xB9929A14u, field_10))
         field_10 -= maxTorque;
-    read(0xEB520DD7u, field_14);
+    read(ape::NameHash("MaxPitchAngle"), field_14);
     if (read(0xFE6B4E76u, field_18))
         field_18 -= maxTorque;
-    read(0x67090F29u, torqueFactorAtMinRPM);
-    read(0x669CDED7u, torqueFactorAtMaxRPM);
-    read(0x94A37F18u, resistanceFactorAtMinRPM);
-    read(0x0E1B3C68u, resistanceFactorAtOptimalRPM);
-    read(0x94374EC6u, resistanceFactorAtMaxRPM);
-    read(0xFECDC4C2u, clutchSlipRPM);
-    constexpr uint32_t kAttrs34[9] = {0xC1430B1Eu, 0x199012B5u, 0x3C62C907u, 0x5497B0D4u, 0xA2F8435Au,
-                                      0x41DDD71Au, 0xE8255C41u, 0xDB0B8253u, 0x4B4910D7u};
+    read(ape::NameHash("torqueFactorAtMinRPM"), torqueFactorAtMinRPM);
+    read(ape::NameHash("torqueFactorAtMaxRPM"), torqueFactorAtMaxRPM);
+    read(ape::NameHash("resistanceFactorAtMinRPM"), resistanceFactorAtMinRPM);
+    read(ape::NameHash("ResistanceFactorAtOptimalRPM"), resistanceFactorAtOptimalRPM);
+    read(ape::NameHash("resistanceFactorAtMaxRPM"), resistanceFactorAtMaxRPM);
+    read(ape::NameHash("clutchSlipRPM"), clutchSlipRPM);
+    constexpr uint32_t kAttrs34[9] = {ape::NameHash("vehicleTopSpeed"), 0x199012B5u, 0x3C62C907u, 0x5497B0D4u, 0xA2F8435Au,
+                                      0x41DDD71Au, ape::NameHash("turboMinTime"), ape::NameHash("turboMaxTime"), 0x4B4910D7u};
     for (int i = 0; i < 9; ++i)
         read(kAttrs34[i], field_34[i]);
-    elem->GetBool(0x32376944u, &field_58, field_58);
+    elem->GetBool(ape::NameHash("SetMaxLinearVelocity"), &field_58, field_58);
     read(0x87B7924Cu, field_5C);
     read(0xDD3EA7BAu, field_60);
     read(0xCA98C11Eu, field_64);
@@ -49,15 +49,15 @@ void WheeledVehicleEngineDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEl
 // @func 0x0022D1E0 WheeledVehicleTransmissionDesc::Parse
 void WheeledVehicleTransmissionDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem)
 {
-    constexpr uint32_t kElem_Gear = 0x0021518Fu;     // "Gear"
-    constexpr uint32_t kAttr_Ratio = 0x04A257EBu;    // "Ratio"
+    constexpr uint32_t kElem_Gear = ape::NameHash("Gear");
+    constexpr uint32_t kAttr_Ratio = ape::NameHash("Ratio");
     (void)root;
     if (!elem)
         return;
-    elem->GetFloat(0x3EE830CFu, &downshiftRPM, downshiftRPM);
-    elem->GetFloat(0x811B15C8u, &upshiftRPM, upshiftRPM);
-    elem->GetFloat(0x80C35223u, &clutchDelayTime, clutchDelayTime);
-    elem->GetFloat(0x5538433Au, &reverseGearRatio, reverseGearRatio);
+    elem->GetFloat(ape::NameHash("downshiftRPM"), &downshiftRPM, downshiftRPM);
+    elem->GetFloat(ape::NameHash("upshiftRPM"), &upshiftRPM, upshiftRPM);
+    elem->GetFloat(ape::NameHash("clutchDelayTime"), &clutchDelayTime, clutchDelayTime);
+    elem->GetFloat(ape::NameHash("reverseGearRatio"), &reverseGearRatio, reverseGearRatio);
     for (ape::xml::XmlElement* child = elem->FirstChildElement(); child; child = child->NextSiblingElement()) {
         if (!child->IsValid() || child->GetNameHash() != kElem_Gear)
             continue;
@@ -97,11 +97,11 @@ void WheeledVehicleControlsDesc::Parse(ape::xml::XmlElement* root, ape::xml::Xml
 // @func 0x00229F70 WheeledVehicleEffectDesc::Parse
 void WheeledVehicleEffectDesc::Parse(ape::xml::XmlElement* elem)
 {
-    constexpr uint32_t kAttr_Offset = 0x8ACA5893u;   // "Offset"
-    constexpr uint32_t kAttr_Rot = 0x00013DB7u;      // "Rot"
+    constexpr uint32_t kAttr_Offset = ape::NameHash("Offset");
+    constexpr uint32_t kAttr_Rot = ape::NameHash("Rot");
     if (!elem)
         return;
-    elem->GetHash(0xFE6BD5D7u, &field_20, field_20);
+    elem->GetHash(ape::NameHash("EmitterDef"), &field_20, field_20);
     float o[3] = {offset.x, offset.y, offset.z};
     elem->GetVec3(kAttr_Offset, o, o);
     offset = {o[0], o[1], o[2], offset.pad};
@@ -142,7 +142,7 @@ void WheeledVehicleEffectDesc::Parse(ape::xml::XmlElement* elem)
 void WheeledVehicleEffectsDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem)
 {
     constexpr uint32_t kHashAttrs[6] = {0x1B080CD1u, 0x29B8712Au, 0xAEFB8B49u,
-                                        0x21EB6449u, 0x6B85440Eu, 0x6350BDB4u};
+                                        ape::NameHash("TurboScript"), ape::NameHash("HornScript"), 0x6350BDB4u};
     constexpr uint32_t kElem_Effect = 0xEDA93D29u;
     (void)root;
     if (!elem)
@@ -187,7 +187,7 @@ void WheeledVehicleSoundsDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEl
     elem->GetFloat(0x7F549444u, &field_10, field_10);
     elem->GetFloat(0x52CCA2BCu, &field_18, field_18);
     elem->GetFloat(0x9CD41A9Eu, &field_20, field_20);
-    elem->GetHash(0x3A15BFABu, &field_00, 0);
+    elem->GetHash(ape::NameHash("SoundBank"), &field_00, 0);
     for (int i = 0; i < 5; ++i)
         elem->GetHash(kHash24Attrs[i], &hashes24[i], hashes24[i]);
     elem->GetHash(0x736363FDu, &field_04, field_04);
@@ -282,10 +282,10 @@ void WheeledVehicleWheelDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEle
     constexpr uint32_t kElem_Suspension = 0xBEB63158u;   // hardpoint, direction, spring, damping
     constexpr uint32_t kElem_A4 = 0xB97C70ACu;           // steers
     constexpr uint32_t kElem_Body = 0x8FC9A63Bu;         // placement, rigid body and geometry names
-    constexpr uint32_t kElem_Friction = 0xD9BA76FAu;     // "Friction" (child of kElem_Wheel)
+    constexpr uint32_t kElem_Friction = ape::NameHash("Friction");  // "Friction" (child of kElem_Wheel)
     constexpr uint32_t kEffectLists[5] = {0x5B4BB0FFu, 0xDE9690C9u, 0x488150E6u, 0x3DE7EC56u, 0xB8B2C293u};
-    constexpr uint32_t kAttr_Inherit = 0x9ED81CDBu;      // "inherit"
-    constexpr uint32_t kAttr_Name = 0x0024728Bu;         // "name"
+    constexpr uint32_t kAttr_Inherit = ape::NameHash("inherit");
+    constexpr uint32_t kAttr_Name = ape::NameHash("name");
     (void)root;
     if (!elem)
         return;
@@ -299,22 +299,22 @@ void WheeledVehicleWheelDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEle
     for (ape::xml::XmlElement* child = elem->FirstChildElement(); child; child = child->NextSiblingElement()) {
         switch (child->IsValid() ? child->GetNameHash() : 0) {
         case kElem_Brake:
-            ReadFloat(child, 0xADFB6491u, maxBreakingTorque);
-            ReadFloat(child, 0x5AA06A50u, minPedalInputToBlock);
-            child->GetBool(0xA9FA2982u, &isConnectedToHandbrake, isConnectedToHandbrake);
+            ReadFloat(child, ape::NameHash("maxBreakingTorque"), maxBreakingTorque);
+            ReadFloat(child, ape::NameHash("minPedalInputToBlock"), minPedalInputToBlock);
+            child->GetBool(ape::NameHash("isConnectedToHandbrake"), &isConnectedToHandbrake, isConnectedToHandbrake);
             break;
         case kElem_Wheel: {
-            ReadFloat(child, 0x8FA16092u, radius);
-            ReadFloat(child, 0x0023FEF4u, mass);
-            ReadFloat(child, 0x04EC35A6u, width);
-            ReadFloat(child, 0xD9BA76FAu, friction);
+            ReadFloat(child, ape::NameHash("Radius"), radius);
+            ReadFloat(child, ape::NameHash("Mass"), mass);
+            ReadFloat(child, ape::NameHash("width"), width);
+            ReadFloat(child, ape::NameHash("friction"), friction);
             ReadFloat(child, 0xB41852CCu, field_70);
             ReadFloat(child, 0x0BAD15C7u, viscosityFriction);
-            ReadFloat(child, 0xA0B01C3Eu, maxFriction);
-            ReadFloat(child, 0xE1A2F911u, forceFeedbackMultiplier);
-            ReadFloat(child, 0xEE45655Eu, maxContactBodyAcceleration);
+            ReadFloat(child, ape::NameHash("maxFriction"), maxFriction);
+            ReadFloat(child, ape::NameHash("forceFeedbackMultiplier"), forceFeedbackMultiplier);
+            ReadFloat(child, ape::NameHash("maxContactBodyAcceleration"), maxContactBodyAcceleration);
             ReadFloat(child, 0x5B1809E3u, field_88);
-            if (child->GetFloat(0x8AEC6773u, &slipAngle, slipAngle) == ape::xml::kQuery_Ok)
+            if (child->GetFloat(ape::NameHash("slipAngle"), &slipAngle, slipAngle) == ape::xml::kQuery_Ok)
                 slipAngle *= kDegToRad;
             for (ape::xml::XmlElement* point = child->FirstChildElement(); point;
                  point = point->NextSiblingElement()) {
@@ -322,11 +322,11 @@ void WheeledVehicleWheelDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEle
                     continue;
                 // NOTE: both angles fall back to lowAngle on the console.
                 float angle = -1.0f;
-                if (point->GetFloat(0xC213B9FFu, &angle, lowAngle) == ape::xml::kQuery_Ok)
+                if (point->GetFloat(ape::NameHash("lowAngle"), &angle, lowAngle) == ape::xml::kQuery_Ok)
                     lowAngle = angle * kDegToRad;
                 point->GetFloat(0xFD2FC1F9u, &lowFriction, friction);
                 point->GetFloat(0xEF327CDFu, &lowMaxFriction, maxFriction);
-                if (point->GetFloat(0x7CE4E051u, &angle, lowAngle) == ape::xml::kQuery_Ok)
+                if (point->GetFloat(ape::NameHash("highAngle"), &angle, lowAngle) == ape::xml::kQuery_Ok)
                     highAngle = angle * kDegToRad;
                 point->GetFloat(0xFD66764Bu, &highFriction, friction);
                 point->GetFloat(0xCD348F4Du, &highMaxFriction, maxFriction);
@@ -334,7 +334,7 @@ void WheeledVehicleWheelDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEle
             break;
         }
         case kElem_A8:
-            ReadFloat(child, 0xA4B1B821u, torqueRatio);
+            ReadFloat(child, ape::NameHash("torqueRatio"), torqueRatio);
             break;
         case kElem_Effects:
             for (ape::xml::XmlElement* item = child->FirstChildElement(); item; item = item->NextSiblingElement()) {
@@ -351,18 +351,18 @@ void WheeledVehicleWheelDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEle
             }
             break;
         case kElem_Suspension:
-            ReadVec3(child, 0x4A537A85u, hardpointChassisSpace);
-            ReadVec3(child, 0xB394EB7Fu, directionChassisSpace);
-            ReadFloat(child, 0x6531A733u, springLength);
-            ReadFloat(child, 0xD6BED94Eu, springStrength);
-            ReadFloat(child, 0xAB6FA324u, dampingCompression);
-            ReadFloat(child, 0x0B8D54C7u, dampingRelaxation);
+            ReadVec3(child, ape::NameHash("hardpointChassisSpace"), hardpointChassisSpace);
+            ReadVec3(child, ape::NameHash("directionChassisSpace"), directionChassisSpace);
+            ReadFloat(child, ape::NameHash("springLength"), springLength);
+            ReadFloat(child, ape::NameHash("springStrength"), springStrength);
+            ReadFloat(child, ape::NameHash("dampingCompression"), dampingCompression);
+            ReadFloat(child, ape::NameHash("dampingRelaxation"), dampingRelaxation);
             break;
         case kElem_A4:
             child->GetBool(0x049A10B7u, &steers, steers);
             break;
         case kElem_Body: {
-            child->GetBool(0x87905FBFu, &field_28, field_28);
+            child->GetBool(ape::NameHash("Mirror"), &field_28, field_28);
             ReadVec3(child, 0x18BD63D3u, field_10);
             if (ReadVec3(child, 0x299BFA77u, rotation)) {
                 rotation.x *= kDegToRad;
@@ -371,7 +371,7 @@ void WheeledVehicleWheelDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEle
             }
             if (const char* name = child->GetString("rbDefName"))
                 ape::StrNCopy(rbDefName, name, 0x20);
-            child->GetHash(0xA9F6D134u, &geomName, geomName);
+            child->GetHash(ape::NameHash("geomDefName"), &geomName, geomName);
             child->GetHash(0xDA62FB8Au, &field_20, field_20);
             child->GetHash(0x6EBA722Cu, &field_24, field_24);
             break;
@@ -393,11 +393,11 @@ void WheeledVehicleWheelDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEle
 // @func 0x0022C2B0 WheeledVehicleAxleDesc::Parse
 void WheeledVehicleAxleDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, float* radiusSum)
 {
-    constexpr uint32_t kElem_Wheel = 0x04EBC33Bu;   // "Wheel"
+    constexpr uint32_t kElem_Wheel = ape::NameHash("Wheel");
     if (!elem)
         return;
-    elem->GetHash(0xA9F6D134u, &geomName, geomName);
-    elem->GetBool(0x87905FBFu, &field_1C, field_1C);
+    elem->GetHash(ape::NameHash("geomDefName"), &geomName, geomName);
+    elem->GetBool(ape::NameHash("Mirror"), &field_1C, field_1C);
     for (ape::xml::XmlElement* child = elem->FirstChildElement(); child; child = child->NextSiblingElement()) {
         if (!child->IsValid() || child->GetNameHash() != kElem_Wheel)
             continue;
@@ -411,28 +411,28 @@ void WheeledVehicleAxleDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElem
 // @func 0x0022C840 WheeledVehicleChassisDesc::Parse
 void WheeledVehicleChassisDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem)
 {
-    constexpr uint32_t kElem_Axle = 0x001EDFF0u;   // "Axle"
+    constexpr uint32_t kElem_Axle = ape::NameHash("Axle");
     if (!elem)
         return;
     ReadVec3(elem, 0xB5DC4B5Du, axisX);
     ReadVec3(elem, 0xB5DC4B5Eu, axisY);
     ReadVec3(elem, 0xB5DC4B5Fu, axisZ);
-    ReadFloat(elem, 0x45B0A596u, torqueRollFactor);
-    ReadFloat(elem, 0xFA4BC025u, torquePitchFactor);
-    ReadFloat(elem, 0xADB46194u, torqueYawFactor);
+    ReadFloat(elem, ape::NameHash("torqueRollFactor"), torqueRollFactor);
+    ReadFloat(elem, ape::NameHash("torquePitchFactor"), torquePitchFactor);
+    ReadFloat(elem, ape::NameHash("torqueYawFactor"), torqueYawFactor);
     ReadFloat(elem, 0x2DD35596u, field_3C);
     ReadFloat(elem, 0x167F1025u, field_40);
-    ReadFloat(elem, 0x893EC7C9u, extraTorqueFactor);
-    ReadFloat(elem, 0x15AD22F6u, maxVelocityForPositionalFriction);
-    ReadFloat(elem, 0x12E2ED7Fu, chassisUnitInertiaYaw);
-    ReadFloat(elem, 0x4977C74Du, chassisUnitInertiaRoll);
-    ReadFloat(elem, 0xE5625650u, chassisUnitInertiaPitch);
-    ReadFloat(elem, 0xB9C210F8u, frictionEqualizer);
-    ReadFloat(elem, 0xD6E1F17Du, normalClippingAngleCos);
-    ReadFloat(elem, 0xCBE642C6u, maxFrictionSolverMassRatio);
-    ReadFloat(elem, 0xA7D0EDFAu, chassisMass);
+    ReadFloat(elem, ape::NameHash("extraTorqueFactor"), extraTorqueFactor);
+    ReadFloat(elem, ape::NameHash("maxVelocityForPositionalFriction"), maxVelocityForPositionalFriction);
+    ReadFloat(elem, ape::NameHash("chassisUnitInertiaYaw"), chassisUnitInertiaYaw);
+    ReadFloat(elem, ape::NameHash("chassisUnitInertiaRoll"), chassisUnitInertiaRoll);
+    ReadFloat(elem, ape::NameHash("chassisUnitInertiaPitch"), chassisUnitInertiaPitch);
+    ReadFloat(elem, ape::NameHash("frictionEqualizer"), frictionEqualizer);
+    ReadFloat(elem, ape::NameHash("normalClippingAngleCos"), normalClippingAngleCos);
+    ReadFloat(elem, ape::NameHash("maxFrictionSolverMassRatio"), maxFrictionSolverMassRatio);
+    ReadFloat(elem, ape::NameHash("chassisMass"), chassisMass);
     ReadFloat(elem, 0xF3AC7300u, field_68);
-    ReadVec3(elem, 0x4F1D3AE6u, field_70);
+    ReadVec3(elem, ape::NameHash("chassisCenterOfMass"), field_70);
     ReadFloat(elem, 0xA1F1C684u, field_80);
 
     wheelCount = 0;

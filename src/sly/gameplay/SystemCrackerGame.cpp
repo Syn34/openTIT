@@ -58,10 +58,10 @@ enum State : uint8_t {
 
 constexpr uint32_t kTypeBit_Figure = 8;                 // TargetableA
 constexpr uint32_t kGoal_RoundEnded = 0x14FBCu;         // tracked goal name that ends the round
-constexpr uint32_t kHud_Score = 0xA9A7866Cu;
-constexpr uint32_t kHud_PauseOverlay = 0x2508CAD1u;
+constexpr uint32_t kHud_Score = ape::NameHash("PointCounter");
+constexpr uint32_t kHud_PauseOverlay = ape::NameHash("ScoreMenu");
 constexpr uint32_t kScript_HighScore = 0x8976AA58u;
-constexpr uint32_t kLevel_FrontEnd = 0xE4927E12u;       // NOTE: exit level that returns to the front end
+constexpr uint32_t kLevel_FrontEnd = ape::NameHash("FrontEnd");  // NOTE: exit level that returns to the front end
 constexpr uint32_t kLevelFlag_Bit20 = 1u << 20;         // NOTE: attribute names unknown
 constexpr uint32_t kLevelFlag_Arcade = 1u << 21;
 constexpr uint32_t kLevelFlag_SplitScreen = 1u << 23;
@@ -136,9 +136,9 @@ bool SystemCrackerPairFilter(const physics::WorldObject& objectA, const physics:
 {
     // NOTE: definition names unknown; 0x02D45643 is the wind module's
     // resource B, 0x961B6157 is let through stacked targets near their spawn.
-    constexpr uint32_t kDef_SpawnGuest = 0x961B6157u;
+    constexpr uint32_t kDef_SpawnGuest = ape::NameHash("EnemyGeneratorB");
     constexpr uint32_t kDef_NoCollision = 0x02D45643u;
-    constexpr uint32_t kDef_Projectile = 0x9E55F381u;   // NOTE: name from use
+    constexpr uint32_t kDef_Projectile = ape::NameHash("SC_GemA");  // NOTE: name from use
     constexpr uint32_t kTypeBit_StackableTarget = 9;
     constexpr uint32_t kTypeBit_Physical = 13;
     constexpr uint32_t kProjectileTag_Ignored = 9;      // PhysicalEntity +0x25C

@@ -21,7 +21,7 @@ namespace {
 constexpr uint32_t kAttrStartColor = AnimHash("StartColor");
 constexpr uint32_t kAttrEndColor = AnimHash("EndColor");
 constexpr uint32_t kAttrDuration = AnimHash("duration");
-constexpr uint32_t kAttrSeqWait = 0x8488565Bu;    // NOTE: name unknown
+constexpr uint32_t kAttrSeqWait = ape::NameHash("waitUntilFinished");
 constexpr uint32_t kAttrTint19 = 0x0AA56D8Bu;     // NOTE: name unknown
 constexpr uint32_t kAttrSoundNameVar = AnimHash("SoundNameVar");
 constexpr uint32_t kAttrSoundName = AnimHash("SoundName");
@@ -33,7 +33,7 @@ constexpr uint32_t kAttrSound29 = 0x6D18DE7Du;    // NOTE: name unknown
 constexpr uint32_t kAttrEntity = AnimHash("Entity");
 constexpr uint32_t kAttrAttachType = AnimHash("AttachType");
 constexpr uint32_t kAttrAttachTypePlayer = AnimHash("AttachTypePlayer");
-constexpr uint32_t kAttrSubtitleType = 0x1050F752u;  // NOTE: name unknown
+constexpr uint32_t kAttrSubtitleType = ape::NameHash("SubtitleType");
 constexpr uint32_t kAttrExclusivityGroup = AnimHash("ExclusivityGroup");
 constexpr uint32_t kAttrExclusivityGroupPriority = AnimHash("ExclusivityGroupPriority");
 constexpr uint32_t kAttrSubtitle = AnimHash("subtitle");
@@ -61,7 +61,7 @@ constexpr uint32_t kAttrForce = AnimHash("force");
 constexpr uint32_t kAttrLeft = AnimHash("left");
 constexpr uint32_t kAttrRight = AnimHash("Right");
 constexpr uint32_t kAttrHud1F = 0x822AA3ABu;      // NOTE: name unknown
-constexpr uint32_t kAttrHud20 = 0xFF4019A3u;   // NOTE: name unknown
+constexpr uint32_t kAttrHud20 = ape::NameHash("Animated");
 
 constexpr ape::xml::Color8 kTransparentBlack = {0, 0, 0, 0};
 constexpr ape::xml::Color8 kOpaqueBlack = {0, 0, 0, 0xFF};
@@ -85,7 +85,7 @@ constexpr uint32_t kTagPageMovie = AnimHash("MOVIE");
 constexpr uint32_t kAttrPagesCondition = 0x42E874AAu;   // NOTE: name unknown (int variable)
 constexpr uint32_t kAttrPagesColorA = 0x3060AABFu;      // NOTE: name unknown
 constexpr uint32_t kAttrPagesColorB = 0xBF1E5566u;      // NOTE: name unknown
-constexpr uint32_t kAttrPagesBlocking = 0x8488565Bu;    // NOTE: name unknown
+constexpr uint32_t kAttrPagesBlocking = ape::NameHash("waitUntilFinished");
 constexpr uint32_t kAttrPagesLetterbox = 0x9C6B7DABu;   // NOTE: name unknown
 constexpr uint32_t kAttrPagesPrompt = AnimHash("PROMPT");
 constexpr uint32_t kAttrPagesFade = AnimHash("fade");
@@ -492,8 +492,8 @@ void SeqArcQteCommand::Execute(ApeAnimScriptInstance*, ApeAnimScriptState*)
 namespace {
 constexpr uint32_t kTagQteActor = 0x286A440Cu;         // NOTE: element name unknown
 constexpr uint32_t kAttrQteActor08 = 0x3EE71C7Au;      // NOTE: name unknown
-constexpr uint32_t kAttrQteActor0C = 0x31F8E7E5u;      // NOTE: name unknown
-constexpr uint32_t kAttrQtePlayer = 0x368328E5u;       // NOTE: name unknown (-1 = 0)
+constexpr uint32_t kAttrQteActor0C = ape::NameHash("IdleAnim");
+constexpr uint32_t kAttrQtePlayer = ape::NameHash("PlayerNum");  // NOTE: name unknown (-1 = 0)
 constexpr uint32_t kAttrQteButton = AnimHash("Button");
 constexpr uint32_t kAttrQte28 = 0xBD79437Du;           // NOTE: name unknown
 constexpr uint32_t kAttrQte2C = 0x3EE9A5E8u;           // NOTE: name unknown
@@ -616,7 +616,7 @@ void ParisChaseQteCommand::Execute(ApeAnimScriptInstance*, ApeAnimScriptState*)
 // towards a target in the sequence (sequence command 0x00437A1C).
 
 namespace {
-constexpr uint32_t kAttrEntityStateBlocking = 0x8488565Bu;   // NOTE: name unknown
+constexpr uint32_t kAttrEntityStateBlocking = ape::NameHash("waitUntilFinished");
 constexpr uint32_t kAttrEntityStateQuiet = 0x80116C17u;      // NOTE: name unknown
 } // namespace
 

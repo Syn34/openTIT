@@ -1,6 +1,7 @@
 // openTIT - Agl particle emitter properties and their scene file chunks
 // (0x004FFFF0, 0x005284C0-0x00529F98).
 #include "agl/AglParticleProps.h"
+#include "ape/core/ApeString.h"
 
 #include "agl/AglResources.h"
 #include "agl/AglShaderClass.h"
@@ -242,8 +243,8 @@ uint32_t AglEmitProperties::GetParticleCapacity() const
 
 namespace {
 
-constexpr uint32_t kParticleClassHash = 0x90873B1Bu;      // sprite particles
-constexpr uint32_t kMeshParticleClassHash = 0x59D9B0B7u;  // mesh particles
+constexpr uint32_t kParticleClassHash = ape::NameHash("SprParticle");  // sprite particles
+constexpr uint32_t kMeshParticleClassHash = ape::NameHash("GeoParticle");  // mesh particles
 
 // Variances are fractions of their value, limited to 75%.
 float ClampVariance(float variance)

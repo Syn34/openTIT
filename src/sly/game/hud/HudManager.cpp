@@ -42,7 +42,7 @@ HudObject* FindTyped(uint32_t name, uint32_t type)
 
 } // namespace
 
-uint32_t g_bottleCounterName = 0x48A26956u;   // "BottleCounter"
+uint32_t g_bottleCounterName = ape::NameHash("BottleCounter");
 uint32_t g_busyElementName = 0x39A21479u;
 
 HudManagerState& Hud()
@@ -85,7 +85,7 @@ HudObject::HudObject(uint32_t state, HudObjectDef* def_)
 HudObject::~HudObject()
 {
     if (animScript) {
-        static_cast<ape::ApeAnimScriptInstance*>(animScript)->SetState(0x00010CBBu);   // "END"
+        static_cast<ape::ApeAnimScriptInstance*>(animScript)->SetState(ape::NameHash("END"));
         entity::DetachAnimScript(animScript);
     }
     if (object) {
@@ -114,7 +114,7 @@ void HudObject::StartLifetimeScript()
     if (!script)
         return;
     if (ape::ApeRefCounted* camera = GameCameraScriptRef()) {
-        ape::ApeAnimScriptVar* var = script->FindVar(0x760CB725u);   // "camera"
+        ape::ApeAnimScriptVar* var = script->FindVar(ape::NameHash("camera"));
         if (var && var->GetType() == ape::AnimScriptVarType::Object)
             static_cast<ape::ApeAnimScriptObjectVar*>(var)->SetObject(camera);
     }
@@ -210,7 +210,7 @@ void UpdateTextOverride(float dt, HudTextOverride& state)
 {
     constexpr uint32_t kSound_CountStart = 0x281AB10Cu;   // NOTE: sound names unknown
     constexpr uint32_t kSound_CountEnd = 0x27B8586Fu;
-    constexpr uint32_t kScript_CountEnd = 0x14CE2A3Cu;
+    constexpr uint32_t kScript_CountEnd = ape::NameHash("countUpFinished");
     if (!state.active)
         return;
     HudObject* element = state.element;
@@ -368,9 +368,9 @@ void UpdateHud(float dt)
 namespace {
 // Elements SuspendHud leaves alone (0x00F64CE4, 0x00F64CE8, 0x00F64CFC; the
 // last is the pause screen element). NOTE: names unknown.
-constexpr uint32_t kSuspendExemptA = 0xB4D251F9u;
-constexpr uint32_t kSuspendExemptB = 0x8182782Eu;
-constexpr uint32_t kSuspendExemptPause = 0xC2AB44C8u;
+constexpr uint32_t kSuspendExemptA = ape::NameHash("LeftButton");
+constexpr uint32_t kSuspendExemptB = ape::NameHash("RightButton");
+constexpr uint32_t kSuspendExemptPause = ape::NameHash("HackingWipe");
 } // namespace
 
 // @func 0x00366E20 hud::SuspendHud
@@ -707,11 +707,11 @@ void DetachAnimScripts()
 }
 
 const uint32_t kHudStateNames[5] = {
-    0x0024A738u,   // "NONE"
-    0x04296E4Cu,   // "Intro"
-    0xC2361368u,   // "OnUpdate"
-    0x002237D4u,   // "Idle"
-    0x048129EBu,   // "Outro"
+    ape::NameHash("NONE"),
+    ape::NameHash("Intro"),
+    ape::NameHash("OnUpdate"),
+    ape::NameHash("Idle"),
+    ape::NameHash("Outro"),
 };
 
 ape::Vec3 g_defaultHudOffset{};
@@ -1227,7 +1227,7 @@ void SetVisibleMeterState(HudObject* meter, uint32_t state)
 // @func 0x003697E0 hud::SetMeterBState
 void SetMeterBState(bool on)
 {
-    SetVisibleMeterState(Hud().meterB, on ? 0xDCDC6875u : 0x019A6705u);   // NOTE: state names unknown
+    SetVisibleMeterState(Hud().meterB, on ? 0xDCDC6875u : ape::NameHash("offSneak"));  // NOTE: state names unknown
 }
 
 // @func 0x00369874 hud::SetMeterBVariant
@@ -1237,7 +1237,7 @@ void SetMeterBVariant(bool on)
     if (!meter)
         return;
     meter->meterFlagsC0 = uint8_t((meter->meterFlagsC0 & ~0x20u) | (on ? 0x20u : 0u));
-    SetVisibleMeterState(meter, on ? 0xDBDDDABDu : 0x009BD94Du);   // NOTE: state names unknown
+    SetVisibleMeterState(meter, on ? ape::NameHash("onAlert") : 0x009BD94Du);  // NOTE: state names unknown
 }
 
 // @func 0x00369BC8 hud::SnapMeterOf
@@ -1281,17 +1281,17 @@ namespace {
 // Elements of the game screens and menus that the frame updates besides
 // the update list (console globals 0x00F64CF0..0x00F64D4C). NOTE: their
 // names are unknown; see sly/game/SlyGameStates.h.
-constexpr uint32_t kElem_SwitchScreen = 0x63C9F89Bu;        // 0x00F64CF0
-constexpr uint32_t kElem_PlainLoadingScreen = 0x436FF9ABu;  // 0x00F64CF4
-constexpr uint32_t kElem_CutsceneScreen = 0xB04A42B6u;      // 0x00F64CF8
-constexpr uint32_t kElem_PauseScreen = 0xC2AB44C8u;         // 0x00F64CFC
-constexpr uint32_t kElem_LoadingScreen = 0xD25005CAu;       // 0x00F64D00
-constexpr uint32_t kElem_FailPrompt = 0x0B253467u;          // 0x00F64D04
-constexpr uint32_t kElem_Wheels[4] = {0xCE17199Bu, 0xD5F9E8E5u, 0x87D9CFF2u, 0xB4ACB011u};   // 0x00F64D2C..
-constexpr uint32_t kElem_QuickMenu = 0x5CB6389Bu;           // 0x00F64D48
-constexpr uint32_t kElem_Prompt = 0xA6910223u;              // 0x00F64D4C
-constexpr uint32_t kElem_SuspendExemptA = 0xB4D251F9u;      // 0x00F64CE4
-constexpr uint32_t kElem_SuspendExemptB = 0x8182782Eu;      // 0x00F64CE8
+constexpr uint32_t kElem_SwitchScreen = ape::NameHash("DeathWipe");  // 0x00F64CF0
+constexpr uint32_t kElem_PlainLoadingScreen = ape::NameHash("LevelWipe");  // 0x00F64CF4
+constexpr uint32_t kElem_CutsceneScreen = ape::NameHash("RestartWipe");  // 0x00F64CF8
+constexpr uint32_t kElem_PauseScreen = ape::NameHash("HackingWipe");  // 0x00F64CFC
+constexpr uint32_t kElem_LoadingScreen = ape::NameHash("HackingLevelWipe");  // 0x00F64D00
+constexpr uint32_t kElem_FailPrompt = ape::NameHash("JobFailScreen");  // 0x00F64D04
+constexpr uint32_t kElem_Wheels[4] = {ape::NameHash("WheelMenu_Costume"), ape::NameHash("WheelMenu_Murray"), ape::NameHash("WheelMenu_Bentley"), ape::NameHash("WheelMenu_Carmelita")};  // 0x00F64D2C..
+constexpr uint32_t kElem_QuickMenu = ape::NameHash("MapMenu");  // 0x00F64D48
+constexpr uint32_t kElem_Prompt = ape::NameHash("HudPrompt_Menu");  // 0x00F64D4C
+constexpr uint32_t kElem_SuspendExemptA = ape::NameHash("LeftButton");  // 0x00F64CE4
+constexpr uint32_t kElem_SuspendExemptB = ape::NameHash("RightButton");  // 0x00F64CE8
 
 // Updates an element and adds its animation controller to `controllers`.
 void UpdateAndCollect(HudObject* element, float dt, ape::ApeTArray<anim::AnimController*>& controllers)

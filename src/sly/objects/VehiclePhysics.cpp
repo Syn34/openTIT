@@ -1,6 +1,7 @@
 // openTIT - The vehicles' physics operations on the PC physics world. The
 // ones the entity module's physics hooks already cover forward there.
 #include "sly/objects/VehiclePhysics.h"
+#include "ape/core/ApeString.h"
 #include "ape/math/ApeMatrixOps.h"
 #include "sly/objects/VehicleKit.h"
 
@@ -608,7 +609,7 @@ void BodyReleaseAttached(PhysicsBody* body)
 }
 uint8_t BodySurfaceMaterial(const PhysicsBody* body)
 {
-    constexpr uint32_t kProp_SurfaceMaterial = 0x2CC3F147u;
+    constexpr uint32_t kProp_SurfaceMaterial = ape::NameHash("SurfaceType");
     const physics::Body* b = AsBody(body);
     return b ? uint8_t(b->GetProperty(kProp_SurfaceMaterial, 0)) : 0;
 }

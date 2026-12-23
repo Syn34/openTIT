@@ -2,6 +2,7 @@
 // along a spline, are tossed up towards the player and must be punched
 // while they pass the punch height.
 #include "sly/gameplay/MinigameClasses.h"
+#include "ape/core/ApeString.h"
 
 #include "ape/level/ApeGuiFile.h"
 #include "ape/math/ApeMatrixOps.h"
@@ -36,8 +37,8 @@ namespace gameplay {
 namespace {
 
 // HUD elements.
-constexpr uint32_t kHud_PunchCounter = 0xAEF40D0Eu;   // "punched / needed" text
-constexpr uint32_t kHud_StartText    = 0xF6B16611u;   // type 0x4000 start banner
+constexpr uint32_t kHud_PunchCounter = ape::NameHash("PunchCounter");  // "punched / needed" text
+constexpr uint32_t kHud_StartText    = ape::NameHash("CountDown");  // type 0x4000 start banner
 constexpr uint32_t kHud_ResultText   = 0x35B15B25u;
 // Global scripts.
 constexpr uint32_t kScript_GameStart = 0x5C327C27u;
@@ -46,25 +47,25 @@ constexpr uint32_t kScript_GameEnd   = 0x2A1D0807u;
 constexpr uint32_t kCutscene_Lost = 0xA1546CFFu;
 constexpr uint32_t kCutscene_Won  = 0x488838A3u;
 // Stand-in clips: start, idle, a punch that hits / misses.
-constexpr uint32_t kClip_Start     = 0xB8D44319u;
-constexpr uint32_t kClip_Idle      = 0xC3E10A1Du;
-constexpr uint32_t kClip_PunchHit  = 0xB7D221E9u;
+constexpr uint32_t kClip_Start     = ape::NameHash("CavemanCooper_Punch_Start");
+constexpr uint32_t kClip_Idle      = ape::NameHash("CavemanCooper_Punch_Idle");
+constexpr uint32_t kClip_PunchHit  = ape::NameHash("CavemanCooper_Punch_Swing_Hit");
 constexpr uint32_t kClip_PunchMiss = 0x42746146u;
 // Penguin clips. NOTE: names unknown.
-constexpr uint32_t kClip_PenguinWalk    = 0x002433D1u;
-constexpr uint32_t kClip_PenguinToss    = 0x9284C2DBu;
-constexpr uint32_t kClip_PenguinTossLow = 0xFD6C2598u;
-constexpr uint32_t kClip_PenguinFall    = 0xB21F21C2u;
-constexpr uint32_t kClip_PenguinHit     = 0xD6A0734Fu;
+constexpr uint32_t kClip_PenguinWalk    = ape::NameHash("Move");
+constexpr uint32_t kClip_PenguinToss    = ape::NameHash("Penguin_Punch_Dive_Start");
+constexpr uint32_t kClip_PenguinTossLow = ape::NameHash("Penguin_Punch_Dive");
+constexpr uint32_t kClip_PenguinFall    = ape::NameHash("Penguin_Punch_Dive_Fall");
+constexpr uint32_t kClip_PenguinHit     = ape::NameHash("Penguin_Punch_Hit");
 // The anim script transform variable and states.
-constexpr uint32_t kVar_Transform = 0x87208BC1u;
+constexpr uint32_t kVar_Transform = ape::NameHash("Matrix");
 constexpr uint32_t kVar_PenguinWins = 0x1B2EEF42u; // same counter as PenguinBalance
-constexpr uint32_t kState_StandInHit  = 0x293DFBD5u;
-constexpr uint32_t kState_StandInMiss = 0xFE83C4DAu;
+constexpr uint32_t kState_StandInHit  = ape::NameHash("swinghit");
+constexpr uint32_t kState_StandInMiss = ape::NameHash("swingmiss");
 constexpr uint32_t kState_PenguinTossed  = 0x002005F4u;
-constexpr uint32_t kState_PenguinLanding = 0xE4E5DD5Bu;
+constexpr uint32_t kState_PenguinLanding = ape::NameHash("divesplash");
 constexpr uint32_t kState_PenguinPunched = 0x0000FD2Au;
-constexpr uint32_t kState_PenguinFlying  = 0x80F43146u;
+constexpr uint32_t kState_PenguinFlying  = ape::NameHash("Impact");
 // The flight paths after a punch: one in nine penguins takes the first,
 // the others a random blend of the other four. NOTE: names unknown.
 constexpr uint32_t kPath_Straight = 0xF425FD11u;

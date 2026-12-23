@@ -414,18 +414,18 @@ namespace {
 // NOTE: the names of the first two sets are unknown.
 constexpr uint32_t kTagSet_Rotation = 0xD044899Au;
 constexpr uint32_t kTagSet_Translation = 0x805F94EDu;
-constexpr uint32_t kTagSet_FollowPath = 0xA4244B56u;   // "FollowPath"
+constexpr uint32_t kTagSet_FollowPath = ape::NameHash("FollowPath");
 
 constexpr uint32_t kTag_LinkRadius = 0xA350B65Fu;       // "LinkRadius"
-constexpr uint32_t kTag_UpdateOffscreen = 0x9E0593D2u;  // "UpdateOffscreen"
+constexpr uint32_t kTag_UpdateOffscreen = ape::NameHash("UpdateOffscreen");
 constexpr uint32_t kTag_UpdateBounds = 0x363B25FFu;     // NOTE: name unknown (rotation set only)
-constexpr uint32_t kTag_Disabled = 0x3ECC2A7Cu;         // "Disabled"
+constexpr uint32_t kTag_Disabled = ape::NameHash("Disabled");
 
-constexpr uint32_t kTag_Path = 0x00255C25u;             // "Path"
+constexpr uint32_t kTag_Path = ape::NameHash("Path");
 constexpr uint32_t kTag_AimPath = 0x45187468u;          // NOTE: name unknown
-constexpr uint32_t kTag_StartTime = 0x273C260Fu;        // "StartTime"
-constexpr uint32_t kTag_Duration = 0xB7EA3D94u;         // "Duration"
-constexpr uint32_t kTag_Delay = 0x03DEC163u;            // "Delay"
+constexpr uint32_t kTag_StartTime = ape::NameHash("StartTime");
+constexpr uint32_t kTag_Duration = ape::NameHash("Duration");
+constexpr uint32_t kTag_Delay = ape::NameHash("Delay");
 constexpr uint32_t kTag_SplineFlag80 = 0x8C42E601u;     // NOTE: name unknown
 
 constexpr float kDefaultLinkRadius = 25.0f;

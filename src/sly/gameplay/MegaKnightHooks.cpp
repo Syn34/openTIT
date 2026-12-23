@@ -1,5 +1,6 @@
 // openTIT - What the mega knight asks of other systems (see MegaKnightHooks.h).
 #include "sly/entity/Entity.h"
+#include "ape/core/ApeString.h"
 #include "sly/gameplay/MegaKnightHooks.h"
 #include "sly/components/RadarComponent.h"
 #include "sly/components/AnimComponent.h"
@@ -53,7 +54,7 @@ void MKAddTargetMarker(entity::Entity* player, entity::Entity* target, const ape
     if (!marker)
         return;
     marker->entity = target;
-    marker->field_28 = 0x7DDC7E2Du;  // NOTE: marker definition, name unknown
+    marker->field_28 = ape::NameHash("SlyGoalMarker");  // NOTE: marker definition, name unknown
     marker->kind = 1;
     marker->position[0] = offset.x;
     marker->position[1] = offset.y;

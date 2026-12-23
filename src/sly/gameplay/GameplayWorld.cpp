@@ -2,6 +2,7 @@
 // (GameplayWorld.h) on top of the real entity, camera, HUD, AI and spawner
 // classes.
 #include "sly/gameplay/GameplayWorld.h"
+#include "ape/core/ApeString.h"
 
 #include <algorithm>
 #include <iterator>
@@ -539,7 +540,7 @@ bool SpeakerDialogBusy() { return g_game && (g_game->dialog.flags & 0x40000000u)
 void HudScreenNotifyDialog(uint32_t screenHash)
 {
     // The screen's script picks its layout by the language.
-    constexpr uint32_t kVar_Language = 0xCE788358u;
+    constexpr uint32_t kVar_Language = ape::NameHash("Language");
     if (hud::HudObject* screen = hud::FindType4(screenHash))
         SetScriptIntVar(static_cast<ape::ApeAnimScriptInstance*>(screen->animScript), kVar_Language, CurrentLanguage());
 }

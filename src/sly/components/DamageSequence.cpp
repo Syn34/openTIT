@@ -1,5 +1,6 @@
 // openTIT - <DamageSequence> component (0x002506A8, 0x002D31B8-0x002D4190).
 #include "sly/components/DamageSequence.h"
+#include "ape/core/ApeString.h"
 
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/anim/ApeAnimScriptVars.h"
@@ -12,19 +13,19 @@ namespace sly {
 namespace components {
 
 namespace {
-constexpr uint32_t kVar_This = 0x0027469Eu;      // "this"
+constexpr uint32_t kVar_This = ape::NameHash("this");
 constexpr uint32_t kMsg_Damaged = 0x69988172u;   // posted by ScriptedEntity::Damage
 constexpr float kFirstUpdate = 0.0167f;          // NOTE: 0x3F9119CE as float
-constexpr uint32_t kVar_Part = 0x03D1FCFCu;      // NOTE: variable name unknown
+constexpr uint32_t kVar_Part = ape::NameHash("Child");  // NOTE: variable name unknown
 constexpr uint32_t kGroup_DamageSequence = 0xBD27942Du;
 // Script states. NOTE: names unknown.
-constexpr uint32_t kState_PartOn = 0x7A281983u;
-constexpr uint32_t kState_PartOff = 0x8E69AEC8u;
+constexpr uint32_t kState_PartOn = ape::NameHash("enable");
+constexpr uint32_t kState_PartOff = ape::NameHash("Disable");
 constexpr uint32_t kState_HighlightOn = 0x0026D2FDu;
 constexpr uint32_t kState_HighlightOff = 0x0021D542u;
 constexpr uint32_t kState_OwnerReset = 0x0023BF15u;
 constexpr uint32_t kState_OwnerCompleted = 0x00014FBCu;
-constexpr uint32_t kState_OwnerStart = 0x17D46FA8u;
+constexpr uint32_t kState_OwnerStart = ape::NameHash("preview");
 // Entity type bit 45: the owner keeps a count of the steps (+0x1D4).
 constexpr uint32_t kTypeBit45 = 0x2000u;
 

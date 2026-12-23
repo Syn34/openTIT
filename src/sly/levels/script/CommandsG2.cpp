@@ -42,18 +42,18 @@ const EntityFlagName kEntityFlagNames[kEntityFlagNameCount] = {
     {AnimHash("player"), 0x00000001u},       {AnimHash("Strafe"), 0x00000002u},
     {AnimHash("Combat"), 0x00000004u},       {AnimHash("Sneak"), 0x00000008u},
     {AnimHash("Crawl"), 0x00000010u},        {AnimHash("Disguise"), 0x00000020u},
-    {0x8CFF6308u, 0x00000040u},              {0x7A7C6303u, 0x00000080u},
-    {0x9EB99829u, 0x00000100u},              {AnimHash("SuperSpire"), 0x00000200u},
+    {ape::NameHash("Poison"), 0x00000040u},              {0x7A7C6303u, 0x00000080u},
+    {ape::NameHash("NoCollect"), 0x00000100u},              {AnimHash("SuperSpire"), 0x00000200u},
     {AnimHash("SuperGrind"), 0x00000400u},   {AnimHash("SuperSpring"), 0x00000800u},
-    {AnimHash("SuperTrack"), 0x00001000u},   {0x76DAA94Du, 0x00004000u},
-    {AnimHash("Carry"), 0x00008000u},        {0xA8C3D7DAu, 0x00010000u},
+    {AnimHash("SuperTrack"), 0x00001000u},   {ape::NameHash("NoGravity"), 0x00004000u},
+    {AnimHash("Carry"), 0x00008000u},        {ape::NameHash("NoCarry"), 0x00010000u},
     {AnimHash("Invulnerable"), 0x00020000u}, {0xDA743E78u, 0x00040000u},
-    {0x7313D07Du, 0x00080000u},              {AnimHash("Glide"), 0x00100000u},
+    {ape::NameHash("Aiming"), 0x00080000u},              {AnimHash("Glide"), 0x00100000u},
     {AnimHash("Hover"), 0x00200000u},        {AnimHash("HealthMeter"), 0x00400000u},
     {0xCA4460B7u, 0x00800000u},              {AnimHash("PlayDead"), 0x01000000u},
-    {0x29140264u, 0x02000000u},              {AnimHash("WallClimb"), 0x04000000u},
-    {0x0C9EDD8Au, 0x08000000u},              {0x9A1B0741u, 0x10000000u},
-    {0xA99C4202u, 0x20000000u},              {AnimHash("IncreaseAutoCollectDist"), 0x40000000u},
+    {ape::NameHash("GoalTarget"), 0x02000000u},              {AnimHash("WallClimb"), 0x04000000u},
+    {ape::NameHash("allowFriendlyDmg"), 0x08000000u},              {ape::NameHash("FootstepLeft"), 0x10000000u},
+    {ape::NameHash("FootstepRight"), 0x20000000u},              {AnimHash("IncreaseAutoCollectDist"), 0x40000000u},
     {AnimHash("Smoke"), 0x80000000u},
 };
 
@@ -198,7 +198,7 @@ ApeAnimScriptCommand* GetSafeStateCommand::Create(XmlElement* element) const
 
 // Safe states by index (table 0x00AC4DB0); anything else reads "Unknown".
 static constexpr uint32_t kSafeStateNames[5] = {
-    AnimHash("available"), 0x9F632718u, AnimHash("active"), AnimHash("disabled"), AnimHash("inactive"),
+    AnimHash("available"), ape::NameHash("InRange"), AnimHash("active"), AnimHash("disabled"), AnimHash("inactive"),
 };
 static constexpr uint32_t kSafeStateUnknown = AnimHash("Unknown");
 
@@ -253,8 +253,8 @@ ApeAnimScriptCommand* FxTypeQueryCommand::Create(XmlElement* element) const
 // the type number kept in bits 25-29 of effect components (type 0x17).
 // NOTE: unresolved names are kept as hashes; "Fire" appears twice.
 static constexpr uint32_t kFxTypes[9] = {
-    0x0024A738u, AnimHash("Cloak"), 0xB96F8651u, AnimHash("fire"), AnimHash("fire"),
-    AnimHash("Ice"), 0x654ADD4Fu, AnimHash("SlowTime"), 0x9268437Eu,
+    ape::NameHash("None"), AnimHash("Cloak"), ape::NameHash("Electricity"), AnimHash("fire"), AnimHash("fire"),
+    AnimHash("Ice"), 0x654ADD4Fu, AnimHash("SlowTime"), ape::NameHash("Streak"),
 };
 
 // @func 0x0007BB18 FxTypeQueryCommand::Execute
@@ -476,7 +476,7 @@ void RegisterScriptCommandsG2()
     prototypes.Add(0x98474D43u, new GetWorldBit2D4Command());
     prototypes.Add(0xC010ED68u, new FxTypeQueryCommand());
     prototypes.Add(0xF77517AFu, new ShowTextCommand());
-    prototypes.Add(0xD8D02D85u, new GetEntityFlagCommand());
+    prototypes.Add(ape::NameHash("GetEntityFlag"), new GetEntityFlagCommand());
     prototypes.Add(0xE5B13789u, new GetWorldBit2C0Command());
     prototypes.Add(AnimHash("GetRespawnInfo"), new GetRespawnInfoCommand());
     prototypes.Add(AnimHash("GetSafeState"), new GetSafeStateCommand());

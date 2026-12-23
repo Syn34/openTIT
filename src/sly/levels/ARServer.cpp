@@ -1,5 +1,6 @@
 // openTIT - AR debug server (0x000A85C0-0x000ABAD4).
 #include "sly/levels/ARServer.h"
+#include "ape/core/ApeString.h"
 
 #include "agl/AglDisplay.h"
 #include "agl/AglRenderTarget.h"
@@ -162,16 +163,16 @@ constexpr uint32_t kKeepAlive_Tap = 90;
 
 // Client commands, as the little-endian value of the 4 bytes received.
 constexpr uint32_t kCmd_Hello = 0x00257972u;
-constexpr uint32_t kCmd_GetAspect = 0x92AF662Fu;
+constexpr uint32_t kCmd_GetAspect = ape::NameHash("System");
 constexpr uint32_t kCmd_Captured = 0x3FBF2BBDu;
 constexpr uint32_t kCmd_QueueSeen = 0xFF572B44u;
 constexpr uint32_t kCmd_ResendDone = 0xB746BB65u;
-constexpr uint32_t kCmd_GetProgress = 0x811B12AFu;
-constexpr uint32_t kCmd_HideImages = 0x0026E7CAu;
-constexpr uint32_t kCmd_CaptureItem = 0xFBECFA49u;
-constexpr uint32_t kCmd_ShowSmall = 0x04C5F92Bu;
-constexpr uint32_t kCmd_GetCamera = 0x760CB725u;
-constexpr uint32_t kCmd_ToggleImage = 0x0027129Bu;
+constexpr uint32_t kCmd_GetProgress = ape::NameHash("Treasure");
+constexpr uint32_t kCmd_HideImages = ape::NameHash("snap");
+constexpr uint32_t kCmd_CaptureItem = ape::NameHash("Art Capture");
+constexpr uint32_t kCmd_ShowSmall = ape::NameHash("Track");
+constexpr uint32_t kCmd_GetCamera = ape::NameHash("Camera");
+constexpr uint32_t kCmd_ToggleImage = ape::NameHash("SYNC");
 constexpr uint32_t kCmd_Tap = 0x00014383u;
 constexpr uint32_t kCmd_Ping = 0x00000001u;
 // Commands compared with the big-endian value instead.
@@ -190,23 +191,23 @@ constexpr uint32_t kReply_QueueHeader = 0xD084B36Bu;
 // Level ids, running jobs and tracked goals with nothing to capture
 // (0x00AC5A94, 0x00AC5B80, 0x00AC5B8C). NOTE: names unknown.
 constexpr uint32_t kNoTargetLevels[] = {
-    0xE4927E12u, 0xFE492072u, 0xC9A34D20u, 0x74C12935u, 0xC201A536u, 0x46C660F7u, 0xF69E5536u, 0x3B677F57u,
-    0x3B677F58u, 0x3B677F59u, 0x3B677F5Au, 0x3B677F5Bu, 0x3B677F5Cu, 0x3B677F5Du, 0x3B677F5Eu, 0x3B677F5Fu,
-    0x3B677F75u, 0x31886CA4u, 0x31886CA5u, 0x31886CA6u, 0x2AF1211Au, 0xE3607734u, 0xE3607735u, 0xE3607736u,
-    0xE3607737u, 0xE3607738u, 0xE3607739u, 0xE360773Au, 0x264C5604u, 0x264C5605u, 0x264C5606u, 0x264C5607u,
-    0x264C5608u, 0x264C5609u, 0x264C560Au, 0x264C560Bu, 0x264C560Cu, 0xA33E6B59u, 0xE650A160u, 0xA33E6B5Au,
-    0xE80579FFu, 0xA33E6B5Bu, 0xE9BA529Eu, 0xBDB9E4B0u, 0xA33E6B6Fu, 0x0BDB3F0Au, 0xA33E6B78u, 0x1B36DCA1u,
-    0xA33E6B79u, 0x1CEBB540u, 0xA33E6B7Au, 0x1EA08DDFu, 0xA33E6B8Eu, 0x40C17A4Bu, 0xBF6EBD4Fu, 0x29E1A78Cu,
-    0xDE07516Fu, 0xBF4B1637u, 0x85EA7462u,
+    ape::NameHash("FrontEnd"), 0xFE492072u, 0xC9A34D20u, ape::NameHash("England Hideout"), ape::NameHash("Arabia Hideout"), ape::NameHash("Paris Hideout"), 0xF69E5536u, 0x3B677F57u,
+    0x3B677F58u, 0x3B677F59u, 0x3B677F5Au, ape::NameHash("System Cracker05"), 0x3B677F5Cu, ape::NameHash("System Cracker07"), ape::NameHash("System Cracker08"), 0x3B677F5Fu,
+    0x3B677F75u, ape::NameHash("System Cracker08b"), ape::NameHash("System Cracker08c"), ape::NameHash("System Cracker08d"), ape::NameHash("System Cracker09Multi"), 0xE3607734u, 0xE3607735u, 0xE3607736u,
+    0xE3607737u, 0xE3607738u, 0xE3607739u, 0xE360773Au, ape::NameHash("Alter Ego01"), ape::NameHash("Alter Ego02"), ape::NameHash("Alter Ego03"), ape::NameHash("Alter Ego04"),
+    ape::NameHash("Alter Ego05"), ape::NameHash("Alter Ego06"), ape::NameHash("Alter Ego07"), ape::NameHash("Alter Ego08"), 0x264C560Cu, 0xA33E6B59u, ape::NameHash("Alter Ego06bMulti"), 0xA33E6B5Au,
+    ape::NameHash("Alter Ego06cMulti"), ape::NameHash("Alter Ego06d"), ape::NameHash("Alter Ego06dMulti"), ape::NameHash("Alter Ego06Multi"), 0xA33E6B6Fu, ape::NameHash("Alter Ego06xMulti"), 0xA33E6B78u, ape::NameHash("Alter Ego07bMulti"),
+    0xA33E6B79u, ape::NameHash("Alter Ego07cMulti"), 0xA33E6B7Au, ape::NameHash("Alter Ego07dMulti"), ape::NameHash("Alter Ego07x"), 0x40C17A4Bu, 0xBF6EBD4Fu, ape::NameHash("Japan Rooftops"),
+    0xDE07516Fu, ape::NameHash("England Bakery"), 0x85EA7462u,
 };
-constexpr uint32_t kNoTargetJobs[] = {0xF3F06421u, 0x78E08CFDu, 0xDCF15AFAu};
+constexpr uint32_t kNoTargetJobs[] = {ape::NameHash("England_OperationMousetrap"), ape::NameHash("IceAge_GettingStronger"), ape::NameHash("Arabia_UpInSmoke")};
 constexpr uint32_t kNoTargetGoals[] = {
-    0xE1A6D238u, 0x1772A922u, 0x91D05AB7u, 0xE8478FF0u, 0xE847900Fu, 0x90D87D72u, 0xFF329C30u, 0x885CACDEu,
-    0x885CACDFu, 0xC3CE1328u, 0xD9AED35Au, 0xA9300924u, 0xD16FD6C0u, 0x8776E6E2u, 0xB16ACDFBu, 0xB16ACDFCu,
-    0xB16ACDFDu, 0xACE79D7Bu, 0x016066FAu, 0xFEAD7DA5u, 0x81C1D95Du, 0xB25E7F9Du, 0x4FBC7142u, 0x11C340A1u,
-    0x219F6D10u, 0x4119F054u, 0xD0558EF1u, 0x9EF26DD4u, 0x61EE7D6Eu, 0x9A087C42u, 0x85800157u, 0x9A087C43u,
-    0xDBE13084u, 0x9A087C44u, 0x2A8029BBu, 0x9FBBC0E8u, 0x87B5EDBEu, 0x4D32D15Au, 0x25C51726u, 0x5A0D0BD7u,
-    0x5A0D0BD8u, 0x5A0D0BD9u, 0xAC160A57u, 0x9BBADA5Cu, 0x9BBADA5Du, 0x9BBADA5Eu, 0x11B7863Eu,
+    ape::NameHash("Cross the Bridge"), 0x1772A922u, ape::NameHash("Unplug the Moat Monster"), 0xE8478FF0u, 0xE847900Fu, ape::NameHash("Shoot the targets"), ape::NameHash("Defeat Grizz Round 1"), ape::NameHash("Defeat Grizz Phase 2"),
+    ape::NameHash("Defeat Grizz Phase 3"), 0xC3CE1328u, 0xD9AED35Au, 0xA9300924u, 0xD16FD6C0u, ape::NameHash("Defeat Toothpick Tutorial"), ape::NameHash("Defeat Toothpick Round 1"), ape::NameHash("Defeat Toothpick Round 2"),
+    ape::NameHash("Defeat Toothpick Round 3"), ape::NameHash("Clear the path for the Stagecoach"), ape::NameHash("Protect the stagecoach from the Jackalopes"), ape::NameHash("Get to the Furnaces"), ape::NameHash("Protect the Stagecoach and knock down the bridge"), ape::NameHash("Get to the Train Graveyard"), 0x4FBC7142u, ape::NameHash("Protect the Stagecoach in the Train Graveyard"),
+    ape::NameHash("Catch up to the Stagecoach again"), 0x4119F054u, ape::NameHash("Get to the end"), ape::NameHash("Blind Date End"), 0x61EE7D6Eu, 0x9A087C42u, 0x85800157u, 0x9A087C43u,
+    ape::NameHash("Decibel Glass Fight2"), 0x9A087C44u, ape::NameHash("Decibel Music Fight2"), ape::NameHash("Final Fight Decibel"), 0x87B5EDBEu, 0x4D32D15Au, ape::NameHash("Rio Cane Recover IGC"), ape::NameHash("Big Brawl 1"),
+    ape::NameHash("Big Brawl 2"), ape::NameHash("Big Brawl 3"), 0xAC160A57u, ape::NameHash("Boss Fight Round 1"), ape::NameHash("Boss Fight Round 2"), ape::NameHash("Boss Fight Round 3"), ape::NameHash("Boss Fight Fencing 3"),
 };
 
 template <size_t N>
@@ -500,14 +501,14 @@ void ARServer::Update(float dt)
                 audio::SoundNameRelease(sound);
             } else {
                 // Play the "Art Capture" cutscene.
-                constexpr uint32_t kVar_Player = 0x8CD18EE1u;   // NOTE: variable names unknown
-                constexpr uint32_t kCutscene_ArtCapture = 0x945356FCu;
+                constexpr uint32_t kVar_Player = ape::NameHash("Player");  // NOTE: variable names unknown
+                constexpr uint32_t kCutscene_ArtCapture = ape::NameHash("Common_Collect_Item");
                 g_arCapturedItems |= bit;
                 std::vector<TextField> bindings;
                 bindings.reserve(6);
                 AddEntityBinding(bindings, kVar_Player, reinterpret_cast<WorldObject*>(g_game->players[0].character));
-                AddEntityBinding(bindings, 0x7C004BD7u, nullptr);
-                AddEntityBinding(bindings, 0x00227313u, nullptr);
+                AddEntityBinding(bindings, ape::NameHash("Pickpocketee"), nullptr);
+                AddEntityBinding(bindings, ape::NameHash("Item"), nullptr);
                 TextField title;
                 title.Clear();
                 title.id = 0x00012B61u;
@@ -518,9 +519,9 @@ void ARServer::Update(float dt)
                 kind.Clear();
                 kind.id = 0x0EA7B96Eu;
                 kind.flagA = kBinding_Hash;
-                kind.hash = 0x8C57052Au;
+                kind.hash = ape::NameHash("Art_Capture");
                 bindings.push_back(kind);
-                AddUIntBinding(bindings, 0xE7CEA5A4u, 50);
+                AddUIntBinding(bindings, ape::NameHash("MonetaryValue"), 50);
                 g_game->QueueCutscene(kCutscene_ArtCapture, 0, false, bindings.data(), bindings.size(), 0, nullptr,
                                       false, false, false);
             }
@@ -629,7 +630,7 @@ void ARServer::Update(float dt)
             // the ping marker goes there unless a prompt is up.
             uint8_t tap[16] = {};
             net->Receive(0, tap, sizeof(tap));
-            constexpr uint32_t kPromptElement = 0xA6910223u;   // console global 0x00F64D4C
+            constexpr uint32_t kPromptElement = ape::NameHash("HudPrompt_Menu");  // console global 0x00F64D4C
             for (hud::HudObject* prompt : {hud::FindType20000(kPromptElement), hud::FindActiveType200()}) {
                 if (prompt && prompt->object && prompt->object->IsVisible())
                     return;

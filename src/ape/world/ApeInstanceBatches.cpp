@@ -1,5 +1,6 @@
 // openTIT - Instance batches (see ApeInstanceBatches.h).
 #include "ape/world/ApeInstanceBatches.h"
+#include "ape/core/ApeString.h"
 
 #include "agl/AglDrawBucket.h"
 #include "agl/AglRenderTarget.h"
@@ -26,7 +27,7 @@ namespace {
 std::vector<ApeInstanceBatch> s_batches;   // 0x0116BF00 (count 0x0116E100)
 
 // The only shader class batches are drawn with.
-constexpr uint32_t kBatchShaderClass = 0xFEEE0ACAu;
+constexpr uint32_t kBatchShaderClass = ape::NameHash("SlyShrub");
 
 // The geometry instance kind that may be batched (ApeRenderObj draw mode).
 constexpr uint8_t kBatchDrawMode = 1;

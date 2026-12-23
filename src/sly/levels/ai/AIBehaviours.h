@@ -7,6 +7,7 @@
 // their settings describe.
 #pragma once
 
+#include "ape/core/ApeString.h"
 #include "sly/game/SpawnManager.h"
 
 #include "sly/levels/ai/AIController.h"
@@ -326,14 +327,14 @@ public:
     // states do, the strings are not known).
     enum RacerState : uint32_t {
         kRacerState_Wander     = 0x82EC0A56u,   // random throttle, reflects off walls, shoots
-        kRacerState_Meander    = 0x809A1AA0u,   // heading drifts randomly
+        kRacerState_Meander    = ape::NameHash("MineDropRandomRotate"),  // heading drifts randomly
         kRacerState_Strafe     = 0xD865EA8Au,   // keeps its distance from the nearest player, shoots
-        kRacerState_WaitPlayer = 0xC66F66EFu,   // races once the player is level with it
+        kRacerState_WaitPlayer = ape::NameHash("GUARD_WAIT"),  // races once the player is level with it
         kRacerState_Mounted    = 0x9B04E5C6u,   // turret follows the body
         kRacerState_Flee       = 0x04861257u,   // weaves away from the nearest player
-        kRacerState_Race       = 0x04102685u,   // follows the spawner's race track
-        kRacerState_AlignMove  = 0x026F1EA5u,
-        kRacerState_Chase      = 0x7BF02FB1u,   // weaves towards the nearest player, aims the turret
+        kRacerState_Race       = ape::NameHash("Guard"),  // follows the spawner's race track
+        kRacerState_AlignMove  = ape::NameHash("forward"),
+        kRacerState_Chase      = ape::NameHash("follow"),  // weaves towards the nearest player, aims the turret
         kRacerState_Orbit      = 0x3F5F1D81u,   // circles the nearest player
         kRacerState_Rank       = 0x001FF464u,
         kRacerState_Stack      = 0x0001223Fu,

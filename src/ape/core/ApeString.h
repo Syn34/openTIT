@@ -48,6 +48,20 @@ long StrToInt(const char* s, int base);
 // folded to upper case before hashing. Null or empty strings hash to 0.
 uint32_t HashNameNoCase(const char* name);
 
+// HashNameNoCase() worked out by the compiler, for names written in the code:
+// ape::NameHash("Ball_Idle") instead of the number the original holds.
+constexpr uint32_t NameHash(const char* name)
+{
+    uint32_t hash = 0;
+    for (; *name; ++name) {
+        int c = static_cast<signed char>(*name);
+        if (c >= 'a' && c <= 'z')
+            c -= 'a' - 'A';
+        hash = hash * 31u + static_cast<uint32_t>(c);
+    }
+    return hash;
+}
+
 // Splits a ';'-separated list and returns the sum of HashNameNoCase() of
 // every token. Lists of 255 characters or more are rejected (return 0).
 uint32_t HashNameListSum(const char* list);

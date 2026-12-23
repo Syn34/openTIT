@@ -1,5 +1,6 @@
 // openTIT - Small actor classes (see ActorVariants.h).
 #include "sly/entity/ActorVariants.h"
+#include "ape/core/ApeString.h"
 #include "sly/entity/CharacterStateData.h"
 
 #include <algorithm>
@@ -42,9 +43,9 @@ constexpr uint32_t kMsg_PickedUp = 0x35007D87u;
 constexpr uint32_t kMsg_CountHit = 0xC6678E85u;
 constexpr uint32_t kMsg_Signal = 0x86B846D5u;
 // State names shared with the sound actors' slots. NOTE: strings unknown.
-constexpr uint32_t kState_Slot1 = 0xCE7C29A3u;
-constexpr uint32_t kState_Slot2 = 0x8FA5922Du;
-constexpr uint32_t kState_Signalled = 0xCA8F18D3u;
+constexpr uint32_t kState_Slot1 = ape::NameHash("OffIdle");
+constexpr uint32_t kState_Slot2 = ape::NameHash("RampUp");
+constexpr uint32_t kState_Signalled = ape::NameHash("onRollerLocked");
 // Damage bit of the projectiles a shielded counter ignores.
 constexpr uint16_t kDamageBit_Shielded = 0x20;
 
@@ -60,7 +61,7 @@ ape::ApeAnimScriptInstance* ScriptOf(Entity* entity)
 namespace {
 // The script variable a group shares with its members (a float variable
 // whose word is cleared).
-constexpr uint32_t kVar_Group = 0xBBBC16FFu;
+constexpr uint32_t kVar_Group = ape::NameHash("timeInState");
 // Event listener group every actor group joins. NOTE: name unknown.
 constexpr uint32_t kListenerGroup_ActorGroups = 0xBD27942Du;
 
@@ -141,10 +142,10 @@ bool ActorGroup::PostUpdate(float dt)
 {
     if (!ActorEntity::PostUpdate(dt))
         return false;
-    constexpr uint32_t kState_Member2 = 0x8B3C3A33u;
-    constexpr uint32_t kState_Member3 = 0x3C8207B4u;
-    constexpr uint32_t kState_GroupDone = 0x00B9CB91u;
-    constexpr uint32_t kState_GroupReset = 0xC38793CAu;
+    constexpr uint32_t kState_Member2 = ape::NameHash("OnIdle");
+    constexpr uint32_t kState_Member3 = ape::NameHash("RampDown");
+    constexpr uint32_t kState_GroupDone = ape::NameHash("onFinishedStart");
+    constexpr uint32_t kState_GroupReset = ape::NameHash("onFinishedEnd");
     constexpr uint32_t kEvent_GroupDone = 0x19;
     ForgetLostMembers();
     const int state = EntityGetState(this, 0);
@@ -243,7 +244,7 @@ HitCounterActor::HitCounterActor(const objects::HitCounterActorInstanceDesc& des
     counterFlags = (counterFlags & 0x1FFFFFFFu) | (desc.flags_E4 & 0xC0000000u);
     if (animScript) {
         var1BC = TakeGroupVar(animScript);
-        var1C0 = TakeGroupVar(animScript, 0x3F5805D6u);
+        var1C0 = TakeGroupVar(animScript, ape::NameHash("DamagePercent"));
     }
     const auto* counterDef = static_cast<const HitCounterActorDef*>(def);
     const uint32_t index = uint32_t(counterDef->field_144);
@@ -301,11 +302,11 @@ bool HitCounterActor::Damage(float amount, Entity* source, uint32_t type)
 bool HitCounterActor::PostUpdate(float dt)
 {
     constexpr uint32_t kScript_Started = 0xFF9E2141u;     // NOTE: names unknown
-    constexpr uint32_t kScript_Emptied = 0xA1089B95u;
+    constexpr uint32_t kScript_Emptied = ape::NameHash("onBackToRest");
     constexpr uint32_t kScript_Turned = 0xB7FE9E32u;
-    constexpr uint32_t kScript_Full = 0x42CAAF85u;
-    constexpr uint32_t kScript_Filled = 0x217D75A4u;
-    constexpr uint32_t kScript_Done = 0xDF44A69Du;
+    constexpr uint32_t kScript_Full = ape::NameHash("onFinishBeforeInterp");
+    constexpr uint32_t kScript_Filled = ape::NameHash("onFinishAfterInterpStart");
+    constexpr uint32_t kScript_Done = ape::NameHash("onFinishAfterInterpEnd");
     constexpr uint32_t kCounter_StopWhenFull = 1u << 31;
     constexpr uint32_t kCounter_ShieldedHit = 1u << 29;
 
@@ -416,7 +417,7 @@ Entity* WatchActorDef::Spawn(EntityPlacement* placement)
 // @func 0x001ACAA8 WatchActor::Update
 bool WatchActor::Update(float dt)
 {
-    constexpr uint32_t kScript_Spawned = 0xCF24AC3Cu;   // NOTE: names unknown
+    constexpr uint32_t kScript_Spawned = ape::NameHash("onDispense");
     constexpr uint32_t kScript_TimeUp = 0x7CA826FFu;
     constexpr uint64_t kClass_Watched = 1ull << 16;
     constexpr uint64_t kClass_WatchedB = 1ull << 17;
@@ -517,9 +518,9 @@ void SignalActor::HandleMessage(const EntityMessage& msg)
 }
 
 namespace {
-constexpr uint32_t kVar_SignalProgress = 0xFF904425u;  // NOTE: name unknown
+constexpr uint32_t kVar_SignalProgress = ape::NameHash("rollerInputPercent");
 constexpr uint32_t kVar_Signal1B0 = 0x131DCB42u;       // NOTE: name unknown
-constexpr uint32_t kState_SignalReady = 0x063BADFAu;   // NOTE: name unknown
+constexpr uint32_t kState_SignalReady = ape::NameHash("rollerInit");
 constexpr uint32_t kState_SignalReset = 0xE4C3BE6Cu;   // NOTE: name unknown
 constexpr uint32_t kEvent_Signalled = 0x0F;            // GameEvent init 0x004653F4
 
@@ -583,9 +584,9 @@ bool SignalActor::Update(float dt)
 }
 
 namespace {
-constexpr uint32_t kState_SignalFilling = 0xDDA43EB4u;   // weight came on. NOTE: name unknown
-constexpr uint32_t kState_SignalDraining = 0x9DAA73ADu;  // weight went off. NOTE: name unknown
-constexpr uint32_t kState_SignalEmpty = 0x30786A80u;     // progress ran out. NOTE: name unknown
+constexpr uint32_t kState_SignalFilling = ape::NameHash("onRollInputStart");  // weight came on. NOTE: name unknown
+constexpr uint32_t kState_SignalDraining = ape::NameHash("onRollInputEnd");  // weight went off. NOTE: name unknown
+constexpr uint32_t kState_SignalEmpty = ape::NameHash("onRollInputBackToInit");  // progress ran out. NOTE: name unknown
 constexpr uint32_t kSignalDef_PushOff = 0x00100000u;     // players short of the lever are pushed outwards
 constexpr uint32_t kSignalDef_Reverse = 0x00200000u;     // turns back (and drains faster) without weight
 constexpr uint32_t kSignal_NoDrain = 0x40000000u;        // placement: progress never drains
@@ -737,8 +738,8 @@ bool SignalActor::PostUpdate(float dt)
 // -- ScriptObjectActor -------------------------------------------------------------------
 
 namespace {
-constexpr uint32_t kMsg_Release = 0xCBF1C4F3u;     // also the state it plays. NOTE: name unknown
-constexpr uint32_t kVar_HeldObject = 0x7A30D7E3u;  // NOTE: name unknown
+constexpr uint32_t kMsg_Release = ape::NameHash("Activate");  // also the state it plays. NOTE: name unknown
+constexpr uint32_t kVar_HeldObject = ape::NameHash("Entity");
 } // namespace
 
 ScriptObjectActor::ScriptObjectActor(const objects::ScriptObjectActorInstanceDesc& desc)
@@ -785,7 +786,7 @@ bool ScriptObjectActor::Update(float dt)
     constexpr uint32_t kTypeBit_Character = 3;
     constexpr uint32_t kMode_Ground = 1;
     constexpr uint32_t kMode_Air = 2;
-    constexpr uint32_t kClip_Jump = 0x0022EC2Eu;
+    constexpr uint32_t kClip_Jump = ape::NameHash("Jump");
     constexpr uint32_t kMove_LaunchPending = 0x40000000u;   // NOTE: as in ControlScripted's launch
     constexpr float kDegToRad = 0.0174533f;
 
@@ -945,14 +946,14 @@ namespace entity {
 // -- ActorB15E60 (extending rail part) ---------------------------------------------------
 
 namespace {
-constexpr uint32_t kVar_RailDelay = 0x5AD13A0Bu;          // float: the delay. NOTE: name unknown
-constexpr uint32_t kState_RailWaiting = 0xA5724322u;      // a rider arrived at rest: delay runs
-constexpr uint32_t kState_RailExtend = 0x8B3FA8A4u;       // a rider arrived on a moving part
-constexpr uint32_t kState_RailDelayOver = 0x6C09E0B1u;    // the delay ran out: extending
+constexpr uint32_t kVar_RailDelay = ape::NameHash("pullDelayTime");  // float: the delay. NOTE: name unknown
+constexpr uint32_t kState_RailWaiting = ape::NameHash("onPullFromRest");  // a rider arrived at rest: delay runs
+constexpr uint32_t kState_RailExtend = ape::NameHash("onPull");  // a rider arrived on a moving part
+constexpr uint32_t kState_RailDelayOver = ape::NameHash("onPullDelayFinished");  // the delay ran out: extending
 constexpr uint32_t kState_RailAbandoned = 0xE0856145u;    // the rider left during the delay
-constexpr uint32_t kState_RailLeftAtEnd = 0x4A1380A0u;    // the last rider left a fully extended part
-constexpr uint32_t kState_RailLeft = 0xD3FD4422u;         // the last rider left a moving part
-constexpr uint32_t kState_RailExtended = 0x850AF197u;     // reached maxExtent
+constexpr uint32_t kState_RailLeftAtEnd = ape::NameHash("onRetractFromRest");  // the last rider left a fully extended part
+constexpr uint32_t kState_RailLeft = ape::NameHash("onRetract");  // the last rider left a moving part
+constexpr uint32_t kState_RailExtended = ape::NameHash("onPullEnd");  // reached maxExtent
 constexpr uint32_t kState_RailRetracted = 0x6DDCBD59u;    // back at minExtent
 constexpr int kState0_Rail = 3;                           // character layer 0 rail state
 

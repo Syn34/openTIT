@@ -1,6 +1,7 @@
 // openTIT - Character helpers of 0x00120000-0x00140000 that reach into the
 // game layer (see Character.h).
 #include "sly/entity/Character.h"
+#include "ape/core/ApeString.h"
 #include "sly/entity/CharacterStateData.h"
 
 #include "sly/entity/Awards.h"
@@ -15,7 +16,7 @@ namespace sly {
 namespace entity {
 
 namespace {
-constexpr uint32_t kTrophy_Takedowns = 0x93D26E8Cu;
+constexpr uint32_t kTrophy_Takedowns = ape::NameHash("StealthTakedown");
 } // namespace
 
 // @func 0x0013D530 Character::CountStealthTakedown

@@ -15,36 +15,36 @@ namespace {
 
 using ape::xml::XmlElement;
 
-constexpr uint32_t kTag_JointTwoSolver   = 0x75215015u;
-constexpr uint32_t kTag_JointThreeSolver = 0x6AD11467u;
-constexpr uint32_t kTag_LookAtSolver     = 0x5BDDD9A5u;
-constexpr uint32_t kTag_FootSolver       = 0x895ACE01u;
+constexpr uint32_t kTag_JointTwoSolver   = ape::NameHash("JointTwoSolver");
+constexpr uint32_t kTag_JointThreeSolver = ape::NameHash("JointThreeSolver");
+constexpr uint32_t kTag_LookAtSolver     = ape::NameHash("LookAtSolver");
+constexpr uint32_t kTag_FootSolver       = ape::NameHash("FootSolver");
 
-constexpr uint32_t kAttr_Type            = 0x0027873Au;
-constexpr uint32_t kAttr_Layer           = 0x044DDD31u;
-constexpr uint32_t kAttr_Axis            = 0xEDAE5B2Cu;   // NOTE: name unknown
-constexpr uint32_t kAttr_Gain            = 0x0021437Fu;
-constexpr uint32_t kAttr_MinAngle        = 0xDD33E5C1u;
-constexpr uint32_t kAttr_MaxAngle        = 0x471281EFu;
+constexpr uint32_t kAttr_Type            = ape::NameHash("Type");
+constexpr uint32_t kAttr_Layer           = ape::NameHash("Layer");
+constexpr uint32_t kAttr_Axis            = ape::NameHash("hingeAxis");
+constexpr uint32_t kAttr_Gain            = ape::NameHash("gain");
+constexpr uint32_t kAttr_MinAngle        = ape::NameHash("minAngle");
+constexpr uint32_t kAttr_MaxAngle        = ape::NameHash("maxAngle");
 constexpr uint32_t kAttr_LookAt50        = 0xE4127843u;   // NOTE: name unknown
 constexpr uint32_t kAttr_LookAt60        = 0x799BEF43u;   // NOTE: name unknown
 constexpr uint32_t kAttr_LookAt70        = 0xDE06974Au;   // NOTE: name unknown
-constexpr uint32_t kAttr_LimitAngle      = 0xB4C235F8u;
-constexpr uint32_t kAttr_LimitAngleLeft  = 0x7C6A11FFu;
-constexpr uint32_t kAttr_LimitAngleRight = 0x112E8F04u;
-constexpr uint32_t kAttr_LimitAngleUp    = 0x8D0CA293u;
-constexpr uint32_t kAttr_LimitAngleDown  = 0x7C66969Au;
+constexpr uint32_t kAttr_LimitAngle      = ape::NameHash("LimitAngle");
+constexpr uint32_t kAttr_LimitAngleLeft  = ape::NameHash("limitAngleLeft");
+constexpr uint32_t kAttr_LimitAngleRight = ape::NameHash("limitAngleRight");
+constexpr uint32_t kAttr_LimitAngleUp    = ape::NameHash("limitAngleUp");
+constexpr uint32_t kAttr_LimitAngleDown  = ape::NameHash("limitAngleDown");
 constexpr uint32_t kAttr_LookAt94        = 0x63F2322Bu;   // NOTE: name unknown
-constexpr uint32_t kAttr_ToeOffset       = 0x81C9963Du;
+constexpr uint32_t kAttr_ToeOffset       = ape::NameHash("ToeOffset");
 constexpr uint32_t kAttr_FootA0          = 0x055F7F61u;   // NOTE: name unknown
 constexpr uint32_t kAttr_FootA4          = 0xF2ADE153u;   // NOTE: name unknown
-constexpr uint32_t kAttr_MinAnkle        = 0xDD33F4C5u;
-constexpr uint32_t kAttr_MaxAnkle        = 0x471290F3u;
-constexpr uint32_t kAttr_DownDist        = 0x83BD0148u;
-constexpr uint32_t kAttr_UpDist          = 0x95934AC1u;
+constexpr uint32_t kAttr_MinAnkle        = ape::NameHash("MinAnkle");
+constexpr uint32_t kAttr_MaxAnkle        = ape::NameHash("MaxAnkle");
+constexpr uint32_t kAttr_DownDist        = ape::NameHash("DownDist");
+constexpr uint32_t kAttr_UpDist          = ape::NameHash("UpDist");
 
 // Target types by "Type" (0x00AD4FD4).
-constexpr uint32_t kTargetTypeNames[2] = {0x93116591u /* Target */, 0x044DDD31u /* layer */};
+constexpr uint32_t kTargetTypeNames[2] = {ape::NameHash("Target") /* Target */, ape::NameHash("Layer") /* layer */};
 
 constexpr float kPi = 3.1415927f;
 constexpr float kFltMax = 3.4028235e38f;

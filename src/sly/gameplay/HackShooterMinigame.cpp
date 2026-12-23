@@ -49,7 +49,7 @@ namespace gameplay {
 
 namespace {
 // HUD element hidden when the minigame ends. NOTE: name unknown.
-constexpr uint32_t kHud_ShooterOverlay = 0xA9A7866Cu;
+constexpr uint32_t kHud_ShooterOverlay = ape::NameHash("PointCounter");
 // Size of one pooled node of `nodes`.
 constexpr size_t kNodeSize = 0x14;
 // Ship states during which the pause menu stays closed.
@@ -61,9 +61,9 @@ constexpr uint32_t kFlag_BentleyAlterEgo = 0x20u;
 // The engine colour white (0x01164CA0).
 constexpr ape::xml::Color8 kWhite{0xFF, 0xFF, 0xFF, 0xFF};
 // HUD element of the paused overlay. NOTE: name unknown.
-constexpr uint32_t kHud_PauseOverlay = 0x2508CAD1u;
+constexpr uint32_t kHud_PauseOverlay = ape::NameHash("ScoreMenu");
 // HUD element hidden whenever the overlay opens. NOTE: name unknown.
-constexpr uint32_t kHud_C0E4A7C9 = 0xC0E4A7C9u;
+constexpr uint32_t kHud_C0E4A7C9 = ape::NameHash("AlterEgo_BentleyPOW");
 
 // Writes a filled disc as a triangle fan: `center` in the middle with
 // `centerColor`, then the ring of HackShooterEnemy::kRingPoints points (the
@@ -499,8 +499,8 @@ bool HackShooterSpawnEvent::IsFarOffScreen() const
 // @func 0x003EBB20 HackShooterSpawnEvent::Attach
 void HackShooterSpawnEvent::Attach(entity::Entity* entity)
 {
-    constexpr uint32_t kDef_SplineFollowerA = 0xD3002C3Du;
-    constexpr uint32_t kDef_SplineFollowerB = 0x922D3BD1u;
+    constexpr uint32_t kDef_SplineFollowerA = ape::NameHash("FreeMove");
+    constexpr uint32_t kDef_SplineFollowerB = ape::NameHash("Spline");
     spawned = entity;
     entity->SetRenderId(MinigameB20748::SharedId());
     if (entity::EntityComponent* skin = entity::EntitySkin(entity))
@@ -599,45 +599,45 @@ void HackShooterWave::Update(float dt)
 // @func 0x003F0530 HackShooterEventDesc::Parse
 void HackShooterEventDesc::Parse(ape::xml::XmlElement* element)
 {
-    constexpr uint32_t kKind_SplineA = 0xD3002C3Du;
+    constexpr uint32_t kKind_SplineA = ape::NameHash("FreeMove");
     // (0x9260C26E is the plain kind: time and chance only.)
-    constexpr uint32_t kKind_SplineB = 0x922D3BD1u;
+    constexpr uint32_t kKind_SplineB = ape::NameHash("Spline");
 
-    element->GetHash(0x048C5D70u, &point, point);
-    element->GetHash(0x7A30D7E3u, &entity, entity);
-    element->GetHash(0x87E5B3B6u, &defName, defName);
+    element->GetHash(ape::NameHash("Point"), &point, point);
+    element->GetHash(ape::NameHash("Entity"), &entity, entity);
+    element->GetHash(ape::NameHash("motion"), &defName, defName);
 
     const bool follows = defName == kKind_SplineA || defName == kKind_SplineB;
     if (defName == kKind_SplineB)
-        element->GetHash(0x922D3BD1u, &spline, 0);
+        element->GetHash(ape::NameHash("Spline"), &spline, 0);
     if (follows) {
-        element->GetFloat(0xAF9EDCABu, &speedMin, 0.0f);
-        element->GetFloat(0xAF9EDBBDu, &speedMax, 0.0f);
+        element->GetFloat(ape::NameHash("SpeedMin"), &speedMin, 0.0f);
+        element->GetFloat(ape::NameHash("SpeedMax"), &speedMax, 0.0f);
         element->GetFloat(0xF72711F4u, &spinRateMin, 0.0f);
         element->GetFloat(0xF7271106u, &spinRateMax, 0.0f);
         element->GetFloat(0x313AA4BFu, &value64Min, 0.0f);
-        element->GetFloat(0x313AA3D1u, &value64Max, 0.0f);
-        element->GetBool(0x1F0FC3CAu, &followFlag31, false);
+        element->GetFloat(ape::NameHash("offsetMax"), &value64Max, 0.0f);
+        element->GetBool(ape::NameHash("Directional"), &followFlag31, false);
         element->GetFloat(0xBD63705Cu, &chaseRange, 0.0f);
         element->GetFloat(0x8732C520u, &chaseSpeed, 0.0f);
         element->GetHash(0x63278722u, &splineOnAlignX, 0);
         element->GetHash(0xD8B20AB6u, &splineOnAlignY, 0);
-        element->GetBool(0xD85F5582u, &field_19, false);
+        element->GetBool(ape::NameHash("relativeMotion"), &field_19, false);
         element->GetBool(0x19BBB415u, &followFlag27, false);
         element->GetBool(0xF520E524u, &screenAnchored, false);
-        element->GetBool(0x152D006Au, &followFlag23, false);
-        element->GetInt(0xBA0E969Cu, &count, 0);
-        element->GetBool(0x6C345908u, &chained, false);
-        element->GetFloat(0x6C95A6E8u, &interval, 0.0f);
-        element->GetHash(0x048C5D70u, &startInstance, 0);
+        element->GetBool(ape::NameHash("PingPong"), &followFlag23, false);
+        element->GetInt(ape::NameHash("MaxSpawns"), &count, 0);
+        element->GetBool(ape::NameHash("Respawn"), &chained, false);
+        element->GetFloat(ape::NameHash("spawnDelay"), &interval, 0.0f);
+        element->GetHash(ape::NameHash("Point"), &startInstance, 0);
         if (element->GetHash(0x8D14DBDFu, &scriptA0, 0) == ape::xml::kQuery_Ok)
             playScriptA0 = true;
         if (element->GetHash(0xDD79D113u, &scriptA4, 0) == ape::xml::kQuery_Ok)
             playScriptA4 = true;
     }
 
-    element->GetFloat(0x00274ACDu, &time, 0.0f);
-    element->GetFloat(0xE5F7DE9Au, &chance, 100.0f);
+    element->GetFloat(ape::NameHash("Time"), &time, 0.0f);
+    element->GetFloat(ape::NameHash("Percentage"), &chance, 100.0f);
     chance *= 0.01f;   // a percentage in the file
 }
 
@@ -1539,16 +1539,16 @@ void StartEpisode(uint32_t episode)
 bool MinigameB20748::OnMessage(const Message& message)
 {
     // The tracked goal that ends the shooter. NOTE: name unknown.
-    constexpr uint32_t kGoal_ShooterOver = 0x17538BF3u;
+    constexpr uint32_t kGoal_ShooterOver = ape::NameHash("WinAlterEgo");
     constexpr uint32_t kLevelFlag_KeepScore = 1u << 20;   // NOTE: name from use
     constexpr uint32_t kLevelFlag_Arcade = 1u << 21;
-    constexpr uint32_t kCutscene_TwoShips = 0x2EA669A7u;
-    constexpr uint32_t kCutscene_OneShip = 0x3EE052B2u;
-    constexpr uint32_t kScript_HighScoreJingle = 0x74043BB9u;   // NOTE: name from use
+    constexpr uint32_t kCutscene_TwoShips = ape::NameHash("AlterEgoBeginMulti");
+    constexpr uint32_t kCutscene_OneShip = ape::NameHash("AlterEgoBegin");
+    constexpr uint32_t kScript_HighScoreJingle = ape::NameHash("AlterEgoHighScore");  // NOTE: name from use
     constexpr uint32_t kEvent_ShooterRestart = 0x08B95E45u;
-    constexpr uint32_t kFx_ShipsDestroyed = 0x03DE9A54u;
+    constexpr uint32_t kFx_ShipsDestroyed = ape::NameHash("Death");
     constexpr uint32_t kHud_Score = kHud_ShooterOverlay;
-    constexpr uint32_t kRetryLevel_Hub = 0xE4927E12u;   // NOTE: level hash that goes back to the front end
+    constexpr uint32_t kRetryLevel_Hub = ape::NameHash("FrontEnd");  // NOTE: level hash that goes back to the front end
     constexpr uint32_t kPadBack = 0x40;
     constexpr uint32_t kPadConfirm = 0x80;
     constexpr int32_t kShip_Frozen = 1;

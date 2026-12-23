@@ -378,7 +378,7 @@ namespace {
 constexpr float kMKGroundProbeUp = 25.0f;     // the ground casts start this far above
 constexpr float kMKGroundProbeLength = 50.0f;
 constexpr uint32_t kMKGroundFilter = 0xD;
-constexpr uint32_t kMKScorchDef = 0x5F9739CFu;
+constexpr uint32_t kMKScorchDef = ape::NameHash("MechDragonMegaKnight");
 
 uint32_t s_stampSerial = 0;   // console global 0x0106A3FC
 
@@ -767,11 +767,11 @@ entity::Entity* MKFireProjectile(entity::Entity* owner, entity::EntityDef* def, 
 // Platform
 
 namespace {
-constexpr uint32_t kGeom_Platform = 0x6F3D51EAu;
+constexpr uint32_t kGeom_Platform = ape::NameHash("STATIC_LaserD");
 constexpr uint32_t kScript_PlatformA = 0x454F68A7u;
 constexpr uint32_t kScript_PlatformB = 0x048D2280u;
 constexpr uint32_t kScriptVar_Object = 0x0027469Eu;
-constexpr uint32_t kScriptState_Spawn = 0x04B6FB5Bu;     // "Spawn"
+constexpr uint32_t kScriptState_Spawn = ape::NameHash("Spawn");
 constexpr uint32_t kScriptState_PlatformOff = 0x4A5CA6A4u;
 // States of the boss's platform script (+0x3AC).
 constexpr uint32_t kBossPlatform_Idle = 0x0590D9BBu;
@@ -850,10 +850,10 @@ void MegaKnightPlatform::UpdateBeam(float dt, ape::Matrix34& frame, ape::Vec3& s
     constexpr float kParallel = 1e-5f;
     constexpr uint32_t kScriptBeamOn = 0x000009DFu;
     constexpr uint32_t kScriptBeamOff = 0x0001314Fu;
-    constexpr uint32_t kSkipDefs[2] = {0x2BC17B90u, 0x7B8FCB32u};
+    constexpr uint32_t kSkipDefs[2] = {ape::NameHash("ArrowBucketC"), 0x7B8FCB32u};
     constexpr uint32_t kHitDefs[2] = {0xFA7E7B09u, 0xFA7E7B0Au};
-    constexpr uint32_t kBeamHitReaction = 0x044DC6ABu;
-    constexpr uint32_t kPlayerHitReaction = 0x2DA0A51Du;
+    constexpr uint32_t kBeamHitReaction = ape::NameHash("Laser");
+    constexpr uint32_t kPlayerHitReaction = ape::NameHash("Electric");
     constexpr float kBeamHitDamage = 100.0f;
     constexpr float kBeamHitKnockback = 10.0f;
 
@@ -1036,19 +1036,19 @@ void MegaKnight::ResetStateBlock()
 namespace {
 
 constexpr uint32_t kMKDefaultCamera = 0x001EFED1u;
-constexpr uint32_t kMKListenKeyA = 0x8C627C0Fu;
-constexpr uint32_t kMKListenKeyB = 0xA07A77E3u;
-constexpr uint32_t kMKListenTweenActors = 0x55B67D7Cu;   // the tween actor definition type (the ropes)
-constexpr uint32_t kMKVarThis = 0x0027469Eu;             // "this"
-constexpr uint32_t kMKScriptStart = 0x04B6FB5Bu;
+constexpr uint32_t kMKListenKeyA = ape::NameHash("EntityMegaKnightBoss");
+constexpr uint32_t kMKListenKeyB = ape::NameHash("EntityBossDragon");
+constexpr uint32_t kMKListenTweenActors = ape::NameHash("TgtRange");  // the tween actor definition type (the ropes)
+constexpr uint32_t kMKVarThis = ape::NameHash("this");
+constexpr uint32_t kMKScriptStart = ape::NameHash("Spawn");
 // Arm marker spawners per arm: second half, first half (see armSpawners).
 constexpr uint32_t kMKArmSpawners[3][2] = {
     {0x4AC14321u, 0x4AC14322u},
     {0x4AC1420Au, 0x4AC1420Bu},
     {0x4AC143DBu, 0x4AC143DCu},
 };
-constexpr uint32_t kMKRopes[3] = {0x4EB5D4EAu, 0x6499934Eu, 0x4EB5D4E9u};
-constexpr uint32_t kMKArms[3] = {0xCB89BB10u, 0xCB89BB0Fu, 0xCB89BB0Eu};
+constexpr uint32_t kMKRopes[3] = {ape::NameHash("INST_ArrowBucketB02"), 0x6499934Eu, ape::NameHash("INST_ArrowBucketB01")};
+constexpr uint32_t kMKArms[3] = {ape::NameHash("INST_SeigeTower03"), ape::NameHash("INST_SeigeTower02"), ape::NameHash("INST_SeigeTower01")};
 constexpr uint32_t kMKArmTarget = 0x6D208C40u;       // descendant of each arm the player aims at
 constexpr uint32_t kMKShoulderA[2] = {0x5F7669AFu, 0x94A063DAu};
 constexpr uint32_t kMKShoulderB[2] = {0x64590F24u, 0x2C126D05u};
@@ -1148,15 +1148,15 @@ MegaKnight::MegaKnight(const objects::ActorInstanceDesc& desc)
 
     entity::CharacterCompSetPoseHook(GetCharacterComponent(), &MegaKnight::AimPoseHook, this);
     floorRipple.Init(this, kMKFloorRings);
-    targetArm = FindBone(0x7ECCF86Du);
+    targetArm = FindBone(ape::NameHash("Helmet"));
     platform = new MegaKnightPlatform(this);
 
     script3AC = StartBossScript(this, kMKScript3AC);
     for (int i = 0; i < 3; ++i)
         scripts3B0[i] = StartBossScript(this, kMKScripts3B0[i]);
 
-    field_3BC = FindBone(0x0B8C956Du);
-    field_3C0 = FindBone(0x0B8C9573u);
+    field_3BC = FindBone(ape::NameHash("Shoulder_L"));
+    field_3C0 = FindBone(ape::NameHash("Shoulder_R"));
     field_3C4 = FindBone(0x8C7522BEu);
     field_3CC = FindBone(0x8C7522C4u);
     field_3C8 = -1;
@@ -1703,7 +1703,7 @@ bool MegaKnight::UpdatePhases(float dt)
         ape::ApeAnimScriptInstance* script = phase->script;
         if (script && script->GetState()) {
             const uint32_t state = script->GetState()->GetNameHash();
-            if (state == 0x00201B82u /* "Done" */ || state == 0x04B6FB5Bu /* "Spawn" */)
+            if (state == ape::NameHash("Done") || state == ape::NameHash("Spawn"))
                 script->Update(dt);
         }
     }
@@ -1737,7 +1737,7 @@ void ResetArena(MegaKnight* boss, uint32_t eventName)
         if (rope)
             MKRopeRelease(rope);
     boss->ClearArmMarkers();
-    if (eventName == 0x5850F805u) {
+    if (eventName == ape::NameHash("MegaKnight_Phase1End")) {
         for (entity::Entity* rope : boss->ropes)
             if (rope)
                 MKSetInteractionState(rope, 4);
@@ -1777,7 +1777,7 @@ void MegaKnight::RestartFight()
         static_cast<MKPhaseIdle*>(idle)->duration = g_megaKnightStartIdle.Get();
         SetCamera(1.0f, 0, false);
     }
-    ResetArena(this, 0x5850F805u);
+    ResetArena(this, ape::NameHash("MegaKnight_Phase1End"));
 }
 
 // @func 0x0030FD68 MegaKnight::StartFight
@@ -1788,7 +1788,7 @@ void MegaKnight::StartFight()
     constexpr uint32_t kArmClipIntact = 0x798D3062u;
     constexpr uint32_t kArmClipMiddle = 0x451F0E5Bu;
     constexpr uint32_t kRopeTargets[2] = {0x5F7669AFu, 0x64590F24u};
-    constexpr uint32_t kScriptStateFight = 0x8C991A36u;
+    constexpr uint32_t kScriptStateFight = ape::NameHash("Phase1");
 
     hud::SetContextByString(this, "Mega");
     health = std::min(std::max(maxHealth, 0.0f), kMaxHealth);
@@ -1882,8 +1882,8 @@ void MegaKnight::StartFinalHalf()
     constexpr float kHalfHealth = 50.0f;
     constexpr uint32_t kLevelEntities[2] = {0x1055C71Eu, 0x07AAE853u};
     constexpr uint32_t kRopeTargets[2] = {0x94A063DAu, 0x2C126D05u};
-    constexpr uint32_t kScriptStateFinal = 0x8C991A37u;
-    constexpr uint32_t kAnimLayers[3] = {0x96E357C7u, 0x897BBE0Eu, 0};
+    constexpr uint32_t kScriptStateFinal = ape::NameHash("Phase2");
+    constexpr uint32_t kAnimLayers[3] = {ape::NameHash("Layer_LeftArm"), ape::NameHash("Layer_RightArm"), 0};
 
     StartFight();
     for (entity::Entity* rope : ropes)
@@ -1945,8 +1945,8 @@ void MegaKnight::HandleMessage(const entity::EntityMessage& msg)
 {
     constexpr uint32_t kMsg_Ignored1 = 0x8D3A9BB0u;
     constexpr uint32_t kMsg_Ignored2 = 0x7258FFCDu;
-    constexpr uint32_t kMsg_StartFight = 0x41E42CF8u;
-    constexpr uint32_t kMsg_StartFinalHalf = 0x41E42CF9u;
+    constexpr uint32_t kMsg_StartFight = ape::NameHash("StartPhase1");
+    constexpr uint32_t kMsg_StartFinalHalf = ape::NameHash("StartPhase2");
     constexpr uint32_t kMsg_HidePair32C = 0xED5492E1u;
     constexpr uint32_t kMsg_HidePair338 = 0xBD942A62u;
     constexpr uint32_t kMsg_PhaseEventD = 0xD39C61BEu;
@@ -1954,13 +1954,13 @@ void MegaKnight::HandleMessage(const entity::EntityMessage& msg)
     constexpr uint32_t kMsg_RippleClipA = 0x2C2AB0A4u;
     constexpr uint32_t kMsg_RippleClipB = 0x2C249EFFu;
     constexpr uint32_t kMsg_Hit = 0x2CEDC177u;
-    constexpr uint32_t kMsg_RopeTaken = 0x757B7C42u;
+    constexpr uint32_t kMsg_RopeTaken = ape::NameHash("TargetHit");
     constexpr uint32_t kMsg_BucketEnter = 0x57C66C13u;
     constexpr uint32_t kMsg_BucketLeave = 0xEE3E52C5u;
     // Senders: the middle rope's bucket and the outer ones (two names each).
     constexpr uint32_t kSender_Middle = 0x6499934Eu;
-    constexpr uint32_t kSender_SideA[2] = {0x4EB5D4ECu, 0x4EB5D4EAu};
-    constexpr uint32_t kSender_SideB[2] = {0x4EB5D4EBu, 0x4EB5D4E9u};
+    constexpr uint32_t kSender_SideA[2] = {ape::NameHash("INST_ArrowBucketB04"), ape::NameHash("INST_ArrowBucketB02")};
+    constexpr uint32_t kSender_SideB[2] = {ape::NameHash("INST_ArrowBucketB03"), ape::NameHash("INST_ArrowBucketB01")};
     constexpr uint32_t kPickupDef = 0x02D45643u;   // NOTE: cached as the wind module's resource B on the console
     static const char* const kPhaseNames[kMKPhase_Count] = {
         "Idle", "Laser", "LaserQuick", "GroundSmash", "MonitorPlatform", "ShootPlatform",
@@ -2100,8 +2100,8 @@ void MegaKnight::BoneWorldTransform(int bone, ape::Matrix34& out) const
 // @func 0x0030FC90 MegaKnight::SelectBehavior
 void MegaKnight::SelectBehavior()
 {
-    const uint32_t base = secondHalf ? 0x0993D8AAu    // "Phase1Arm0"
-                                     : 0x09A1F02Bu;   // "Phase2Arm0"
+    const uint32_t base = secondHalf ? ape::NameHash("Phase1Arm0")
+                                     : ape::NameHash("Phase2Arm0");
     const uint32_t armsDown = (armIntact[0] ? 1u : 0u) + (armIntact[2] ? 1u : 0u);
     behavior = nullptr;
     const ape::ApeTArray<MegaKnightBehavior*>& list = static_cast<const MegaKnightDef*>(def)->behaviors;
@@ -2344,7 +2344,7 @@ entity::Entity* MegaKnight::SpawnAt(uint32_t defName, const ape::Matrix34& trans
 }
 
 // Script state the retired arm markers play.
-constexpr uint32_t kArmMarker_Retire = 0x879D1B7Au;   // NOTE: name unknown
+constexpr uint32_t kArmMarker_Retire = ape::NameHash("Despawn");
 
 // @func 0x00311590 MegaKnight::SetArmMarker
 void MegaKnight::SetArmMarker(uint32_t arm, bool on)

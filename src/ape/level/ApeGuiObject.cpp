@@ -83,7 +83,7 @@ constexpr uint32_t GuiHash(const char* name)
     }
     return hash;
 }
-static_assert(GuiHash("pingpong") == 0x152D006Au, "GuiHash must match HashNameNoCase");
+static_assert(GuiHash("pingpong") == ape::NameHash("PingPong"), "GuiHash must match HashNameNoCase");
 } // namespace
 
 // @func 0x004E2B60 ParseGuiAnimPlayMode

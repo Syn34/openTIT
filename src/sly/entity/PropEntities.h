@@ -6,6 +6,7 @@
 // descriptive (the original names are not known).
 #pragma once
 
+#include "ape/core/ApeString.h"
 #include "sly/entity/GameEntityHooks.h"
 #include "sly/entity/ScriptedEntity.h"
 #include "sly/game/AudioSystem.h"
@@ -639,7 +640,7 @@ struct TargetableDefCDesc : ScriptedEntityDefDesc {
     float field_E8 = 0.0f;            // +0xE8 attribute 0x07EC64FF
     float field_EC = 1.0f;            // +0xEC attribute 0xBC97EF2B
     float field_F0 = 1.0f;            // +0xF0 attribute 0x55B0EB25
-    uint32_t navType = 0x0024A738u;   // +0xF4 attribute 0x5B1E4A49 ("None")
+    uint32_t navType = ape::NameHash("None");  // +0xF4 attribute 0x5B1E4A49 ("None")
     uint8_t targetingFlags[6] = { 1, 1, 1, 1, 1, 1 };   // +0xF8 "targetingFlags"
     // +0xFC bits 3-15 (the console packs them under targetingFlags[4/5]):
     // see TargetableDefCDesc::kFlagAttrs. They become hitFlags bits 19-31.
@@ -763,7 +764,7 @@ struct PushBlockDefDesc : ScriptedEntityDefDesc {
     const char* bodyName = "";        // +0xA0 "colObjName"
     float field_A4 = 0.0f;            // +0xA4 attribute 0xE6DF8EF6
     float field_A8 = 1.0f;            // +0xA8 attribute 0xA05FDB29
-    uint32_t navMode = 0xA970EC1Fu;   // +0xAC attribute 0x5B1E4A49
+    uint32_t navMode = ape::NameHash("Dynamic");  // +0xAC attribute 0x5B1E4A49
     // +0xB0 bits 31/30/29: attributes 0xBA6158CD, 0xA499B8DA, 0x8CB95A92.
     uint32_t blockFlags = 0;
 };

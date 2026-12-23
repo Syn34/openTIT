@@ -21,8 +21,8 @@ namespace hud {
 
 namespace {
 
-constexpr uint32_t kScript_VisibleOn = 0x152FB9B1u;    // "visibleON"
-constexpr uint32_t kScript_VisibleOff = 0x90C77BBDu;   // "visibleOFF"
+constexpr uint32_t kScript_VisibleOn = ape::NameHash("visibleON");
+constexpr uint32_t kScript_VisibleOff = ape::NameHash("visibleOFF");
 
 // The object named `name` in the hierarchy of `root` (the engine's 0x004A5AE8).
 ape::world::ApeObj* FindSceneChild(ape::world::ApeObj* root, uint32_t name)

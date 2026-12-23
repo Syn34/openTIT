@@ -22,7 +22,7 @@ EntityPlacement* ParseDeathTriggerPlacement(ape::xml::XmlElement* root, ape::xml
 namespace {
 
 // The common attributes every placement element may carry.
-constexpr uint32_t kAttr_Field7C   = 0x465FBA18u;
+constexpr uint32_t kAttr_Field7C   = ape::NameHash("CullDist");
 constexpr uint32_t kAttr_Field80   = 0x01B6B516u;
 constexpr uint32_t kAttr_Bit29     = 0x1E0C8C0Cu;
 constexpr uint32_t kElem_Attachments = 0xCDA892E2u;
@@ -35,7 +35,7 @@ EntityPlacement* ParsePlacementB138E8(ape::xml::XmlElement* elem, const char* na
 {
     auto* placement = new PlacementB138E8(name, def, nullptr, ape::world::kWorldIdentity,
                                           ape::world::kWorldUnitScale, true, false);
-    elem->GetHash(0xF89FDD94u, &placement->field_C8, placement->field_C8);
+    elem->GetHash(ape::NameHash("ScriptLifetime"), &placement->field_C8, placement->field_C8);
     for (ape::xml::XmlElement* child = elem->FirstChildElement(); child; child = child->NextSiblingElement()) {
         if (child->GetNameHash() != kElem_Bindings)
             continue;
@@ -67,43 +67,43 @@ struct ClassEntry {
 
 // Loaders of the entity classes, by element name hash.
 const ClassEntry kClassLoaders[] = {
-    {0x942B64F0u, ParseSoundActorB17270Placement, kWord_Type, 0x2000000},
+    {ape::NameHash("Turret"), ParseSoundActorB17270Placement, kWord_Type, 0x2000000},
     {0x93DEF0C4u, ParseActorPlacement, kWord_Class, 0x4},
     {0xB47D3A95u, ParseActorPlacement, kWord_Class, 0x4},
     {0x044344C9u, ParseActorPlacement, kWord_Class, 0x4},
-    {0x3536D734u, ParseActorPlacement, kWord_Class, 0x4},
-    {0x6F429D34u, ParseActorPlacement, kWord_Class, 0x4},
+    {ape::NameHash("Receptacle"), ParseActorPlacement, kWord_Class, 0x4},
+    {ape::NameHash("Spotlight"), ParseActorPlacement, kWord_Class, 0x4},
     {0x906A55EAu, ParseSignalActorPlacement, kWord_Type, 0x40000},
     {0x8CD0E8E8u, ParseActorB15E60Placement, kWord_Type, 0x10000},
     {0xB2221492u, ParseHitCounterActorPlacement, kWord_Type, 0x4000},
-    {0xAEF4C388u, ParseBreakableChainPlacement, kWord_Type, 0x400},
-    {0xA7CFB837u, ParseCompoundEntityPlacement, kWord_Class, 0x400},
-    {0xA77EB5E9u, ParsePhysicalEntityPlacement, kWord_Class, 0x2000},
+    {ape::NameHash("BreakableChain"), ParseBreakableChainPlacement, kWord_Type, 0x400},
+    {ape::NameHash("AlterEgo"), ParseCompoundEntityPlacement, kWord_Class, 0x400},
+    {ape::NameHash("Projectile"), ParsePhysicalEntityPlacement, kWord_Class, 0x2000},
     {0xB9F78EFDu, ParsePhysicalEntityPlacement, kWord_Class, 0x2000},
-    {0xCCFB1F40u, ParseTargetableBPlacement, kWord_Class, 0x200},
+    {ape::NameHash("SystemCrackerDrone"), ParseTargetableBPlacement, kWord_Class, 0x200},
     {0xBC6FA23Bu, ParseSoundActorB16DB0Placement, kWord_Type, 0x400000},
-    {0xB3748711u, ParseInteractivePropAPlacement, kWord_Type, 0x40000000},
-    {0xB324BD49u, ParseScriptedEntityPlacement, kWord_Class, 0x2},
-    {0x00227313u, ParseTargetableCPlacement, kWord_Class, 0x20},
-    {0x35DF6E97u, ParseTargetableCPlacement, kWord_Class, 0x20},
-    {0xEE9D8477u, ParseSoundActorPlacement, kWord_Type, 0x80000},
-    {0x7CDC084Cu, ParseSoundActorPlacement, kWord_Type, 0x80000},
+    {ape::NameHash("PlayerTurret"), ParseInteractivePropAPlacement, kWord_Type, 0x40000000},
+    {ape::NameHash("Damageable"), ParseScriptedEntityPlacement, kWord_Class, 0x2},
+    {ape::NameHash("Item"), ParseTargetableCPlacement, kWord_Class, 0x20},
+    {ape::NameHash("ItemCollect"), ParseTargetableCPlacement, kWord_Class, 0x20},
+    {ape::NameHash("SentryLight"), ParseSoundActorPlacement, kWord_Type, 0x80000},
+    {ape::NameHash("Gadget"), ParseSoundActorPlacement, kWord_Type, 0x80000},
     {0xDF511592u, ParseSoundActorB16678Placement, kWord_Type, 0x100000},
-    {0x0E5B671Du, ParseRigidEntityB19198Placement, kWord_Class, 0x1000},
-    {0x04B6FABDu, ParseRigidPropPlacement, kWord_Class, 0x80},
-    {0x03D1DEA1u, ParseChainPlacement, kWord_Type, 0x800},
+    {ape::NameHash("BentleyRemote"), ParseRigidEntityB19198Placement, kWord_Class, 0x1000},
+    {ape::NameHash("Spark"), ParseRigidPropPlacement, kWord_Class, 0x80},
+    {ape::NameHash("Chain"), ParseChainPlacement, kWord_Type, 0x800},
     {0x0026B78Du, ParseSafePlacement, kWord_Type, 0x10000000},
-    {0x002678F2u, ParseRopePlacement, kWord_Type, 0x1000},
-    {0x55B67D7Cu, ParseTweenActorPlacement, kWord_Registry, 0x8},
-    {0x554FC0D9u, ParseScriptObjectActorPlacement, kWord_Type, 0x200},
+    {ape::NameHash("Rope"), ParseRopePlacement, kWord_Type, 0x1000},
+    {ape::NameHash("TgtRange"), ParseTweenActorPlacement, kWord_Registry, 0x8},
+    {ape::NameHash("Springboard"), ParseScriptObjectActorPlacement, kWord_Type, 0x200},
     {0x3F0EA991u, ParseAlterEgoPlacement, kWord_Class, 0x800},
     {0x24A57117u, ParseSoundActorB168E0Placement, kWord_Type, 0x200000},
     {0x2190D8D7u, ParseSoundActorB16B48Placement, kWord_Type, 0x1000000},
     {0x201FA54Fu, ParseActorGroupPlacement, kWord_Type, 0x2000},
-    {0x70542137u, ParseActorB17990Placement, kWord_Registry, 0x1},
-    {0x6927A078u, ParseInteractivePropBPlacement, kWord_Registry, 0x10},
+    {ape::NameHash("InputMover"), ParseActorB17990Placement, kWord_Registry, 0x1},
+    {ape::NameHash("TimedSteal"), ParseInteractivePropBPlacement, kWord_Registry, 0x10},
     {0x633A7385u, ParseSoundActorB17728Placement, kWord_Type, 0x4000000},
-    {0x786E8593u, ParsePushBlockPlacement, kWord_Type, 0x20000},
+    {ape::NameHash("PushBlock"), ParsePushBlockPlacement, kWord_Type, 0x20000},
     {0x71FE40F4u, ParseTargetableAPlacement, kWord_Class, 0x100},
 };
 
@@ -114,25 +114,25 @@ struct TriggerEntry {
 
 // Trigger volumes: their loaders take no definition.
 const TriggerEntry kTriggerLoaders[] = {
-    {0x9F7993AFu, ParseFilteredTriggerPlacement},
-    {0xA0C4F7BCu, ParseDeathTriggerPlacement},
-    {0x6E2FB705u, ParseJobTriggerPlacement},
-    {0x7F6CE46Au, ParseFxTriggerPlacement},
+    {ape::NameHash("TriggerFiltered"), ParseFilteredTriggerPlacement},
+    {ape::NameHash("TriggerDeath"), ParseDeathTriggerPlacement},
+    {ape::NameHash("TriggerJob"), ParseJobTriggerPlacement},
+    {ape::NameHash("TriggerFx"), ParseFxTriggerPlacement},
     {0x77A6CF07u, ParseDamageTriggerPlacement},
-    {0x75F206BDu, ParseCameraTriggerPlacement},
+    {ape::NameHash("TriggerCamera"), ParseCameraTriggerPlacement},
     // The plain trigger loader serves every other trigger element.
-    {0xA09DEEA4u, ParseTriggerPlacement},
+    {ape::NameHash("TriggerAlert"), ParseTriggerPlacement},
     {0x8782E7E5u, ParseTriggerPlacement},
-    {0xA5900924u, ParseTriggerPlacement},
+    {ape::NameHash("TriggerUpdateEnable"), ParseTriggerPlacement},
     {0xA0BCC96Fu, ParseTriggerPlacement},
-    {0xDCC028E7u, ParseTriggerPlacement},
-    {0xFDC69C0Fu, ParseTriggerPlacement},
-    {0xEB9EE198u, ParseTriggerPlacement},
+    {ape::NameHash("TriggerJumpDir"), ParseTriggerPlacement},
+    {ape::NameHash("TriggerCameraBehavior"), ParseTriggerPlacement},
+    {ape::NameHash("Trigger"), ParseTriggerPlacement},
     {0xE65DDB0Fu, ParseTriggerPlacement},
     {0x184A4683u, ParseTriggerPlacement},
-    {0x57CCFDA0u, ParseTriggerPlacement},
+    {ape::NameHash("TriggerWind"), ParseTriggerPlacement},
     {0x5697EEFBu, ParseTriggerPlacement},
-    {0x707C673Cu, ParseTriggerPlacement},
+    {ape::NameHash("TriggerWeather"), ParseTriggerPlacement},
 };
 
 uint32_t DefWordOf(const EntityDef* def, DefWord word)

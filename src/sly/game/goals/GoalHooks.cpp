@@ -1,5 +1,6 @@
 // openTIT - The goal module's calls into the systems around it (see GoalHooks.h).
 #include "agl/AglRenderTarget.h"
+#include "ape/core/ApeString.h"
 #include "ape/world/ApeObj.h"
 #include "sly/components/Binocucom.h"
 #include "sly/components/Components.h"
@@ -265,7 +266,7 @@ void JobOwnerAddTarget(const Job* job, void* entity)
     marker->entity = entity;
     marker->position[0] = marker->position[1] = marker->position[2] = 0.0f;
     marker->kind = 1;
-    marker->field_28 = 0x427BF52Du;  // NOTE: marker definition, name unknown
+    marker->field_28 = ape::NameHash("MurrayGoalMarker");  // NOTE: marker definition, name unknown
     marker->flags78 &= ~(components::kMarkerOpt28 | components::kMarkerOpt27 | components::kMarkerOpt25 |
                          components::kMarkerOpt23);
     marker->flags78 |= components::kMarkerOpt26;
@@ -284,7 +285,7 @@ void GoalStopListening(Goal* goal) { UnregisterListener(static_cast<GameEventLis
 // The helper appears at a point instance of the level.
 void* SpawnMousetrapHelper()
 {
-    constexpr uint32_t kDef_Helper = 0x30667928u;     // NOTE: definition and
+    constexpr uint32_t kDef_Helper = ape::NameHash("ENFireBulbBoat");  // NOTE: definition and
     constexpr uint32_t kPoint_Helper = 0x9155EF4Cu;   // point names unknown
     entity::EntityPlacement placement;
     entity::Entity* helper = entity::SpawnEntity(kDef_Helper, placement);
@@ -371,7 +372,7 @@ void HudShowText(void* hudObject, const char* text, bool flag)
 // The countdown stands still while the pause element is up.
 bool HudCountdownPaused()
 {
-    const hud::HudObject* element = hud::FindType2(0xC2AB44C8u);   // NOTE: element name unknown
+    const hud::HudObject* element = hud::FindType2(ape::NameHash("HackingWipe"));  // NOTE: element name unknown
     return element && (element->animState >> 1) != 0;
 }
 bool HudTimerSlotBusy()
@@ -379,7 +380,7 @@ bool HudTimerSlotBusy()
     const hud::HudObject* element = hud::Find(0x0001447Bu);   // NOTE: element name unknown
     return element && element->object && hud::ObjectVisible(element->object);
 }
-uint32_t HudCountdownName() { return 0x04C20F25u; }
+uint32_t HudCountdownName() { return ape::NameHash("Timer"); }
 
 // Minigames
 gameplay::Minigame* GameActiveMinigame(SlyGame* game) { return game ? game->minigame : nullptr; }

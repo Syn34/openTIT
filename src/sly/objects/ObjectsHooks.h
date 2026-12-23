@@ -5,6 +5,7 @@
 // The comment on each names what it stands for.
 #pragma once
 
+#include "ape/core/ApeString.h"
 #include "ape/math/ApeBounds.h"
 #include "ape/math/ApeMath.h"
 
@@ -41,10 +42,10 @@ enum VolumeShapeKind : int32_t {
 };
 
 // Property keys stored on volumes (hkpProperty; the keys are HashNameNoCase values).
-constexpr uint32_t kVolumeProp_ColFlags  = 0x08A94D07;  // "ColFlags": collision layer 0..5
-constexpr uint32_t kVolumeProp_OwnerType = 0xA734004D;  // "OwnerType"
-constexpr uint32_t kVolumeProp_OwnerPtr  = 0x91C7CF5B;  // "OwnerPtr": the owning entity
-constexpr uint32_t kVolumeOwner_Trigger  = 0x7A30D7E3;  // OwnerType value for triggers
+constexpr uint32_t kVolumeProp_ColFlags  = ape::NameHash("ColFlags");  // "ColFlags": collision layer 0..5
+constexpr uint32_t kVolumeProp_OwnerType = ape::NameHash("OwnerType");
+constexpr uint32_t kVolumeProp_OwnerPtr  = ape::NameHash("OwnerPtr");  // "OwnerPtr": the owning entity
+constexpr uint32_t kVolumeOwner_Trigger  = ape::NameHash("Entity");  // OwnerType value for triggers
 
 // hkReferencedObject::addReference / removeReference (0x007D48C4 / 0x007D4EA8).
 void VolumeAddRef(TriggerVolume* volume);

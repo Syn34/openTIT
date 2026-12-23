@@ -15,12 +15,12 @@ namespace goals {
 
 namespace {
 
-constexpr uint32_t kAttr_Target = 0x7A30D7E3;
+constexpr uint32_t kAttr_Target = ape::NameHash("Entity");
 const float kZero[3] = {0.0f, 0.0f, 0.0f};
 
 // The option attributes shared by the entity goals, highest bit first.
 constexpr uint32_t kOptionAttrs[6] = {
-    0x5D28E3FC, 0x9446A097, 0xD9159FE7, 0x09DA53D5, 0x04656B91, 0x310F51B2,
+    ape::NameHash("HideMarker"), 0x9446A097, 0xD9159FE7, 0x09DA53D5, 0x04656B91, 0x310F51B2,
 };
 
 uint32_t ReadOptions(ape::xml::XmlElement* xml, const uint32_t* attrs, int count, int topBit)
@@ -44,10 +44,10 @@ void SetVec3(ape::Vec3& v, const float in[3])
 
 // Follow hint script states.
 constexpr uint32_t kFollow_StateWarnOn   = 0x7CBE9D59;
-constexpr uint32_t kFollow_StateWarnOff  = 0x684DE37B;
-constexpr uint32_t kFollow_StateFar      = 0xB56E3B03;
+constexpr uint32_t kFollow_StateWarnOff  = ape::NameHash("onStopAlert");
+constexpr uint32_t kFollow_StateFar      = ape::NameHash("onEnterFailZone");
 constexpr uint32_t kFollow_StateMid      = 0xAADA026B;
-constexpr uint32_t kFollow_StateNear     = 0x08BFC31E;
+constexpr uint32_t kFollow_StateNear     = ape::NameHash("onEnterCompleteZone");
 
 } // namespace
 
@@ -81,19 +81,19 @@ GoalFollow::~GoalFollow() = default;
 Goal* GoalFollow::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
 {
     float offset[3];
-    xml->GetVec3(0x4A4D4D4Du, offset, kZero);
+    xml->GetVec3(ape::NameHash("MarkerOffset"), offset, kZero);
     uint32_t target = 0;
-    xml->GetHash(0x1A30BED4u, &target, 0);
+    xml->GetHash(ape::NameHash("FollowEntity"), &target, 0);
     float minDistance = 0.0f;
     float maxDistance = 0.0f;
     float failAfter = 0.0f;
     float completeAfter = -1.0f;
     xml->GetFloat(0x2FA14783u, &minDistance, 0.0f);
     xml->GetFloat(0x9E3D6E98u, &maxDistance, 0.0f);
-    xml->GetFloat(0x56EF5AEBu, &failAfter, 0.0f);
+    xml->GetFloat(ape::NameHash("failTime"), &failAfter, 0.0f);
     xml->GetFloat(0xC26BCCA9u, &completeAfter, -1.0f);
     bool marker = false;
-    xml->GetBool(0x76E96977u, &marker, false);
+    xml->GetBool(ape::NameHash("ShowMarker"), &marker, false);
     bool unused = false;
     xml->GetBool(0x3B66FD69u, &unused, false);
     // NOTE: the order the six option bools land in bits 30-25 is assumed.
@@ -279,10 +279,10 @@ Goal* GoalHealthMonitor::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
     xml->GetBool(0x4FCD42D9u, &percent, false);
     for (ape::xml::XmlElement* child = xml->FirstChildElement(); child;
          child = child->NextSiblingElement()) {
-        if (child->GetNameHash() != 0x49F9F44Bu)
+        if (child->GetNameHash() != ape::NameHash("Threshold"))
             continue;
         float value = 0.0f;
-        child->GetFloat(0x0F9A3C75u, &value, 0.0f);
+        child->GetFloat(ape::NameHash("HealthValue"), &value, 0.0f);
         list.PushBack(value);
     }
     std::qsort(list.Data(), list.Count(), sizeof(float), CompareThresholds);
@@ -383,16 +383,16 @@ Goal* GoalMarkEntity::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
     uint32_t target = 0;
     xml->GetHash(kAttr_Target, &target, 0);
     float offset[3];
-    xml->GetVec3(0x8ACA5893u, offset, kZero);
+    xml->GetVec3(ape::NameHash("offset"), offset, kZero);
     bool unused = false;
     xml->GetBool(0x3B66FD69u, &unused, false);
     // NOTE: assumed bit order: the shared options in bits 31-26, then the
     // goal's own 0x37785A87 in bit 25 (the only bit it tests).
     static const uint32_t kAttrs[7] = {
-        0x5D28E3FC, 0x9446A097, 0xD9159FE7, 0x09DA53D5, 0x04656B91, 0x310F51B2, 0x37785A87,
+        ape::NameHash("HideMarker"), 0x9446A097, 0xD9159FE7, 0x09DA53D5, 0x04656B91, 0x310F51B2, 0x37785A87,
     };
     uint32_t value = 0;
-    xml->GetHash(0x6E6EDD6Bu, &value, 0);
+    xml->GetHash(ape::NameHash("MarkerDef"), &value, 0);
     const uint32_t options = ReadOptions(xml, kAttrs, 7, 31);
     return new GoalMarkEntity(desc, target, offset, options, value);
 }
@@ -464,7 +464,7 @@ namespace goals {
 // GoalOperationMousetrap
 
 namespace {
-constexpr uint32_t kMousetrapListenerGroup = 0x7BADF81E;
+constexpr uint32_t kMousetrapListenerGroup = ape::NameHash("GoalOperationMouseTrap");
 } // namespace
 
 // @func 0x00334304 GoalOperationMousetrap::~GoalOperationMousetrap

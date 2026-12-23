@@ -77,17 +77,17 @@ constexpr int kAbility_ShootingUpgrade1 = 0x59;
 constexpr int kAbility_ShootingUpgrade2 = 0x5A;
 
 // Script states and variables.
-constexpr uint32_t kState_End = 0x00010CBBu;              // "End"
-constexpr uint32_t kState_ChargeStart = 0x04B6FB5Bu;      // NOTE: name unknown
-constexpr uint32_t kState_ChargeOn = 0xBE54C60Eu;         // NOTE: name unknown
-constexpr uint32_t kState_ReticleOnTarget = 0xF7BC9E12u;  // NOTE: name unknown
-constexpr uint32_t kState_ReticleFree = 0xD66F128Bu;      // NOTE: name unknown
-constexpr uint32_t kVar_CollisionGroup = 0x25431D90u;     // NOTE: variable name not known
-constexpr uint32_t kVar_HitFrame = 0x001E8ECCu;           // NOTE: variable name not known
+constexpr uint32_t kState_End = ape::NameHash("End");
+constexpr uint32_t kState_ChargeStart = ape::NameHash("Spawn");
+constexpr uint32_t kState_ChargeOn = ape::NameHash("ChargeStart");
+constexpr uint32_t kState_ReticleOnTarget = ape::NameHash("onTargetStart");
+constexpr uint32_t kState_ReticleFree = ape::NameHash("onTargetEnd");
+constexpr uint32_t kVar_CollisionGroup = ape::NameHash("SystemGroup");  // NOTE: variable name not known
+constexpr uint32_t kVar_HitFrame = ape::NameHash("Ac9C");  // NOTE: variable name not known
 constexpr uint32_t kVar_Owner = 0x0027469Eu;              // NOTE: variable name not known
-constexpr uint32_t kClip_AimDodge = 0xC9C4A7A6u;          // NOTE: clip name not known
-constexpr uint32_t kAward_CrackShot = 0x924F24D5u;        // NOTE: award name not known
-constexpr uint32_t kHit_SuperShot = 0x92686A97u;          // reaction of the super shot hit. NOTE: name unknown
+constexpr uint32_t kClip_AimDodge = ape::NameHash("Aim_HitReact");  // NOTE: clip name not known
+constexpr uint32_t kAward_CrackShot = ape::NameHash("SuperShot");  // NOTE: award name not known
+constexpr uint32_t kHit_SuperShot = ape::NameHash("Strong");  // reaction of the super shot hit. NOTE: name unknown
 constexpr int kHitCategory_Projectile = 4;
 
 constexpr uint8_t kNoTint[4] = {0, 0, 0, 0};   // console colour 0x01164CA4
@@ -1362,8 +1362,8 @@ constexpr uint32_t kMove_2 = 2;                         // NOTE: holds the coold
 constexpr uint32_t kCombat_Attacking = 0x80000000u;
 constexpr uint32_t kCombat_Bit30 = 0x40000000u;          // NOTE: holds the cooldown, meaning unknown
 // Owner script states when the aim / super shot states are left.
-constexpr uint32_t kState_AimLeft = 0x441E3C88u;         // NOTE: name unknown
-constexpr uint32_t kState_SuperShotLeft = 0xAA4A0DF8u;   // NOTE: name unknown
+constexpr uint32_t kState_AimLeft = ape::NameHash("OnExitAim");
+constexpr uint32_t kState_SuperShotLeft = ape::NameHash("OnExitSuperShot");
 constexpr float kOnTargetAngle = 3.0f * kDegToRad;
 
 // The clip name prefix of a character (its definition's animPrefix).

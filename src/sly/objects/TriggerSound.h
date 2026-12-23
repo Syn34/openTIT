@@ -7,6 +7,7 @@
 // volume shapes fall back to the normal trigger behaviour.
 #pragma once
 
+#include "ape/core/ApeString.h"
 #include "sly/objects/Trigger.h"
 
 #include <cstdint>
@@ -56,8 +57,8 @@ protected:
 // ---------------------------------------------------------------------------
 // Ambient sound
 // ---------------------------------------------------------------------------
-constexpr uint32_t kAttr_Sound = 0x04B6D0EF;   // "Sound"
-constexpr uint32_t kAttr_Bank  = 0x001EFE3C;   // "Bank"
+constexpr uint32_t kAttr_Sound = ape::NameHash("Sound");
+constexpr uint32_t kAttr_Bank  = ape::NameHash("Bank");
 
 class AmbientSoundTriggerDef : public TriggerDef {
 public:
@@ -125,8 +126,8 @@ EntityDef* CreateAmbientSoundTriggerDef(ape::xml::XmlElement* root, ape::xml::Xm
 // ---------------------------------------------------------------------------
 // Sound zone
 // ---------------------------------------------------------------------------
-constexpr uint32_t kAttr_SoundZone = 0x3A20DD1B;   // "SoundZone"
-constexpr uint32_t kAttr_MixState  = 0xEF44A7B5;   // "MixState"
+constexpr uint32_t kAttr_SoundZone = ape::NameHash("SoundZone");
+constexpr uint32_t kAttr_MixState  = ape::NameHash("MixState");
 // NOTE: name not recovered; the fade time used when the mix state is pushed/popped.
 constexpr uint32_t kAttr_MixFade   = 0x48AD591B;
 

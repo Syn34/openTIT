@@ -1,6 +1,7 @@
 // openTIT - Rigid prop definitions and their entities' construction
 // (0x001664C8-0x00167D18, 0x0016A000; see PropEntities.h).
 #include "sly/entity/PropEntities.h"
+#include "ape/core/ApeString.h"
 
 #include "ape/world/ApeBase.h"
 #include "ape/world/ApeObj.h"
@@ -95,15 +96,15 @@ void RigidPropDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* e
 
     const char* body = elem->GetString("colObjName");
     bodyName = body ? body : defaults.bodyName;
-    elem->GetFloat(0x0023FEF4u, &mass, defaults.mass);
-    elem->GetFloat(0xD9BA76FAu, &friction, defaults.friction);
-    elem->GetFloat(0x5AF2884Au, &restitution, defaults.restitution);
-    elem->GetFloat(0x43B894DBu, &field_8C, defaults.field_8C);
+    elem->GetFloat(ape::NameHash("Mass"), &mass, defaults.mass);
+    elem->GetFloat(ape::NameHash("friction"), &friction, defaults.friction);
+    elem->GetFloat(ape::NameHash("restitution"), &restitution, defaults.restitution);
+    elem->GetFloat(ape::NameHash("LifetimeMax"), &field_8C, defaults.field_8C);
     for (int i = 0; i < 10; ++i)
         elem->GetFloat(kAttr_Damage[i], DamageField(damage, i), *DamageField(defaults.damage, i));
     for (int i = 0; i < 5; ++i)
         elem->GetHash(kAttr_Hashes[i], &field_B8[i], defaults.field_B8[i]);
-    elem->GetHash(0x7571DC63u, &partnerDefName, defaults.partnerDefName);
+    elem->GetHash(ape::NameHash("bumper"), &partnerDefName, defaults.partnerDefName);
 
     // Interaction kind 0 inherits; the other kinds start allowed.
     // NOTE: as on the console, a parent's flags for kinds 1-5 are not inherited.

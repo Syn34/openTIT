@@ -1,6 +1,7 @@
 // openTIT - The gadget turret sound actor (SoundActorB17270, see
 // ActorEntities.h): weapon swap, update, range checks and aiming.
 #include "sly/entity/ActorEntities.h"
+#include "ape/core/ApeString.h"
 
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/anim/ApeAnimScriptVars.h"
@@ -491,7 +492,7 @@ void SoundActorB17270::UpdateFiring(float dt)
 
     switch (EntityGetState(this, 2)) {
     case 0:
-        startPhase(field_31C, 0x8B410319u, 1);
+        startPhase(field_31C, ape::NameHash("onStun"), 1);
         break;
     case 1:
         if (phaseTimer <= 0.0f)
@@ -503,7 +504,7 @@ void SoundActorB17270::UpdateFiring(float dt)
         CheckRanges(&field_355, &engaged);
         if (!field_355 && !engaged) {
             if (animScript)
-                animScript->SetStateAndUpdate(0x1C765196u);
+                animScript->SetStateAndUpdate(ape::NameHash("onStunRecoverDormant"));
             EntitySetState(this, 2, 5);
         } else {
             startPhase(field_324, 0x2E8D5F39u, 3);
@@ -514,7 +515,7 @@ void SoundActorB17270::UpdateFiring(float dt)
             break;
         CheckRanges(&field_355, &engaged);
         if (animScript)
-            animScript->SetStateAndUpdate(engaged ? 0x35E22613u : 0x0C96F25Fu);
+            animScript->SetStateAndUpdate(engaged ? ape::NameHash("onStunRecoverAttack") : 0x0C96F25Fu);
         EntitySetState(this, 2, 4);
         break;
     case 4:

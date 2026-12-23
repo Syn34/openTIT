@@ -1,5 +1,6 @@
 // openTIT - <Buoyancy> component (see BuoyancyComponent.h).
 #include "sly/components/BuoyancyComponent.h"
+#include "ape/core/ApeString.h"
 
 #include "sly/components/ComponentHooks.h"
 #include "sly/entity/CharacterHooks.h"
@@ -141,7 +142,7 @@ constexpr float kOffScreenMargin = 0.2f;
 // Character collision layers: only bodies on them weigh the platform down.
 constexpr uint32_t kLayerCharacterA = 8;
 constexpr uint32_t kLayerCharacterB = 9;
-constexpr uint32_t kScriptVarThis = 0x0027469Eu;   // "this"
+constexpr uint32_t kScriptVarThis = ape::NameHash("this");
 
 // Rotation from Euler angles (x, y, z).
 ape::Vec4 QuatFromEuler(float x, float y, float z)

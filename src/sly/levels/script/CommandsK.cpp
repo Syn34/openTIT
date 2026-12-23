@@ -1,5 +1,6 @@
 // openTIT - Game script commands, ninth block (MapMaterialToVar to PlayerEnableAllButtons).
 #include "sly/levels/script/ScriptCommand.h"
+#include "ape/core/ApeString.h"
 #include "sly/levels/script/ScriptCommands.h"
 
 #include "sly/levels/GameServices.h"
@@ -47,8 +48,8 @@ constexpr uint32_t kAttrPlayAnim48 = 0xA4871DCBu;  // NOTE: name unknown (float 
 constexpr uint32_t kAttrChannelMap = AnimHash("ChannelMap");
 constexpr uint32_t kAttrSkeletonMap = AnimHash("SkeletonMap");
 constexpr uint32_t kAttrPlayAnimBit31 = 0xC1B28F57u;  // NOTE: name unknown, default true
-constexpr uint32_t kAttrPlayAnimBit30 = 0xE589ABCCu;  // NOTE: name unknown
-constexpr uint32_t kAttrPlayAnimMode = 0x96997C96u;   // NOTE: name unknown; value "Loop" loops
+constexpr uint32_t kAttrPlayAnimBit30 = ape::NameHash("ADDITIVE");
+constexpr uint32_t kAttrPlayAnimMode = ape::NameHash("EndState");  // NOTE: name unknown; value "Loop" loops
 constexpr uint32_t kValueLoop = AnimHash("Loop");
 constexpr uint32_t kLibraryDefault = AnimHash("Default");
 constexpr uint32_t kAttrPlayerNum = AnimHash("PlayerNum");
@@ -613,7 +614,7 @@ void RegisterScriptCommandsK()
 {
     auto& prototypes = ape::CommandPrototypes();
     prototypes.Add(AnimHash("MapMaterialToVar"), new MapMaterialToVarCommand());
-    prototypes.Add(0x27D06D5Bu, new WorldResumeCommand());
+    prototypes.Add(ape::NameHash("OnTreasureCollected"), new WorldResumeCommand());
     prototypes.Add(AnimHash("OpenBinocucom"), new OpenBinocucomCommand());
     prototypes.Add(AnimHash("OverrideColor"), new OverrideColorCommand());
     prototypes.Add(0x3173666Eu, new SetPauseFlagCommand());

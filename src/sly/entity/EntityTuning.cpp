@@ -1,5 +1,6 @@
 // openTIT - Tuning variables and lookup tables of the entity module.
 #include "sly/entity/EntityTuning.h"
+#include "ape/core/ApeString.h"
 #include "sly/entity/SpawnDefs.h"
 
 namespace sly {
@@ -43,7 +44,7 @@ void LookupEntityKeyPair(uint32_t key, uint32_t& first, uint32_t& second)
 // @func 0x000F815C EntityModuleTag
 uint32_t EntityModuleTag()
 {
-    return 0x99B7AAF2u;
+    return ape::NameHash("GenericSpawnParams_Small");
 }
 
 } // namespace entity

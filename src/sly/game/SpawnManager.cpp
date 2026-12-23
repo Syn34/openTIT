@@ -30,13 +30,13 @@ SpawnManager* g_spawnManager = nullptr;
 namespace {
 
 // Message sent to spawners by triggers; carries the trigger's name hash.
-constexpr uint32_t kMsg_StopSpawner = 0x879F2BDAu;
+constexpr uint32_t kMsg_StopSpawner = ape::NameHash("Destroy");
 
 SpawnPlacement PlacementFromHash(uint32_t hash)
 {
-    if (hash == 0x74BC7BADu)
+    if (hash == ape::NameHash("SpawnBaseOnTrigger"))
         return kPlacement_74BC7BAD;
-    if (hash == 0x95E51416u)
+    if (hash == ape::NameHash("SpawnBaseOnScript"))
         return kPlacement_95E51416;
     return kPlacement_Default;
 }
@@ -102,7 +102,7 @@ constexpr uint32_t kDefClass_Launchable = 0x20;
 // Definition registry flag of teleporters.
 constexpr uint32_t kRegistry_Teleporter = 0x2;
 // "Sly_Teleporter" setting type.
-constexpr uint32_t kSettingType_Teleporter = 0xBBE4F197;
+constexpr uint32_t kSettingType_Teleporter = ape::NameHash("Sly_Teleporter");
 constexpr float kDegToRad = 0.0174533f;
 
 uint32_t HashOf(const char* text)
@@ -342,7 +342,7 @@ void Spawner::Start()
     // The trigger entity learns its spawner (the special name 0x5E71DA39
     // picks the entity nearest the spawn point).
     if (triggerHash != 0) {
-        constexpr uint32_t kNearestEntity = 0x5E71DA39u;
+        constexpr uint32_t kNearestEntity = ape::NameHash("Closest");
         entity::Entity* trigger = triggerHash == kNearestEntity
                                       ? entity::FindNearestEntity(InstancePosition(spawnPoint))
                                       : entity::FindEntity(triggerHash);
@@ -593,7 +593,7 @@ SpawnGroup::SpawnGroup(const SpawnGroupSettings* setting, WorldObject* object)
     if (!settings)
         settings = &s_defaults;
 
-    if (settings->selectionHash == 0x13234CFFu)
+    if (settings->selectionHash == ape::NameHash("Sequential"))
         selection = 1;
     else if (settings->selectionHash == 0xFD81u)
         selection = 2;

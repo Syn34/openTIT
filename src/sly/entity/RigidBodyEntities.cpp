@@ -4,6 +4,7 @@
 // the console; they differ only in the definition block they read, the
 // state their Release enters and a few details noted per function.
 #include "sly/entity/PropEntities.h"
+#include "ape/core/ApeString.h"
 #include "sly/components/PhysicsComponent.h"
 #include "sly/components/ReceptacleComponent.h"
 #include "sly/game/PlayerAbilities.h"
@@ -75,11 +76,11 @@ namespace {
 
 // Damage types per hit category (shared with the other entity classes).
 // NOTE: names unknown.
-constexpr uint32_t kType_PhysicsImpact = 0x80F43146u;
-constexpr uint32_t kType_Melee = 0x045D9554u;
-constexpr uint32_t kType_Blast = 0x03C599D8u;
-constexpr uint32_t kType_Environment = 0x811B1D5Eu;
-constexpr uint32_t kType_Projectile = 0xA77EB5E9u;
+constexpr uint32_t kType_PhysicsImpact = ape::NameHash("Impact");
+constexpr uint32_t kType_Melee = ape::NameHash("Melee");
+constexpr uint32_t kType_Blast = ape::NameHash("Blast");
+constexpr uint32_t kType_Environment = ape::NameHash("environmental");
+constexpr uint32_t kType_Projectile = ape::NameHash("Projectile");
 
 // Entity type bit 8: sources whose projectiles a TargetableA ignores.
 constexpr uint32_t kType_IgnoredByFigures = 0x100;
@@ -337,8 +338,8 @@ void AlterEgoEntity::SetAlterState(int32_t state)
 bool AlterEgoEntity::PostUpdate(float dt)
 {
     enum : int32_t { kAlter_Alive = 1, kAlter_Still = 2, kAlter_Fading = 3, kAlter_Gone = 4 };
-    constexpr uint32_t kHud_Race = 0x2508CAD1u;            // NOTE: element name unknown
-    constexpr uint32_t kState_LifetimeOver = 0x879F2BDAu;  // NOTE: name unknown
+    constexpr uint32_t kHud_Race = ape::NameHash("ScoreMenu");  // NOTE: element name unknown
+    constexpr uint32_t kState_LifetimeOver = ape::NameHash("Destroy");
     constexpr uint32_t kAlterFlag_Remove = 0x8000u;
     constexpr float kStillTolerance = 0.001f;
 
@@ -420,11 +421,11 @@ constexpr uint32_t kEvent_PlayerAboveOnScreen = 0xDBE8DD92u;
 constexpr uint32_t kEvent_DCCC137D = 0xDCCC137Du;          // see UpdateScreenEvents
 constexpr uint32_t kEvent_PlayerNearOnScreen = 0x8B3E8287u;
 constexpr uint32_t kEvent_PlayerFarOnScreen = 0x047DC4B8u;
-constexpr uint32_t kEvent_PlayerAheadOnSpline = 0x8B38E200u;
+constexpr uint32_t kEvent_PlayerAheadOnSpline = ape::NameHash("OnAxis");
 // World events.
 constexpr uint32_t kEvent_PlayerInSight = 0x9CC1D6D2u;
 constexpr uint32_t kEvent_PlayerOutOfSight = 0x93348A0Du;
-constexpr uint32_t kEvent_FacingPlayer = 0xAA7057EBu;
+constexpr uint32_t kEvent_FacingPlayer = ape::NameHash("OnPlayerTargetable");
 constexpr uint32_t kEvent_PlayerFacing = 0xA3D208CFu;
 
 constexpr uint32_t kScreenEvents[] = {
@@ -873,7 +874,7 @@ uint32_t BodyCollisionGroup(Entity* entity, uint32_t fallback)
     return body ? RigidBodyCollisionGroup(body) : fallback;
 }
 
-constexpr uint32_t kMsg_KillOrder = 0xD77F98D6u;   // NOTE: names unknown
+constexpr uint32_t kMsg_KillOrder = ape::NameHash("ChangeScriptState");
 constexpr uint32_t kKillOrder_All = 0x00014FBCu;
 
 } // namespace
@@ -917,9 +918,9 @@ int TargetableB::GetTargetState97() { return GetTargetState(); }
 // @func 0x001947B0 TargetableB::OnTargetStateChanged
 void TargetableB::OnTargetStateChanged()
 {
-    constexpr uint32_t kBodyOwnerTypeKey = 0xA734004Du;   // "OwnerType"
-    constexpr uint32_t kBodyOwnerPtrKey = 0x91C7CF5Bu;    // "OwnerPtr"
-    constexpr uint32_t kBodyOwner_Entity = 0x7A30D7E3u;   // "Entity"
+    constexpr uint32_t kBodyOwnerTypeKey = ape::NameHash("OwnerType");
+    constexpr uint32_t kBodyOwnerPtrKey = ape::NameHash("OwnerPtr");
+    constexpr uint32_t kBodyOwner_Entity = ape::NameHash("Entity");
     constexpr uint32_t kTargetLayer = 9;
     constexpr float kCapsuleClearance = 0.3f;
     static const ape::Vec3 kZero = {0.0f, 0.0f, 0.0f, 0.0f};
@@ -1004,11 +1005,11 @@ ape::ApeAnimScriptState* WatcherScriptState(ape::ApeAnimScriptInstance* instance
 }
 
 // NOTE: state names unknown.
-constexpr uint32_t kState_WatcherStacked = 0xDC175839u;
-constexpr uint32_t kState_WatcherFigure = 0x2DA34781u;
-constexpr uint32_t kState_WatcherModel = 0x047034DEu;
-constexpr uint32_t kMsgKey_TargetDropped = 0x0C8B8AB8u;
-constexpr uint32_t kMsg_TargetDropped = 0x00531BA0u;
+constexpr uint32_t kState_WatcherStacked = ape::NameHash("OnEnter");
+constexpr uint32_t kState_WatcherFigure = ape::NameHash("NoSpaceship");
+constexpr uint32_t kState_WatcherModel = ape::NameHash("NoKey");
+constexpr uint32_t kMsgKey_TargetDropped = ape::NameHash("SystemCracker");
+constexpr uint32_t kMsg_TargetDropped = ape::NameHash("OnKeyDropped");
 constexpr uint64_t kClass_Carried = 1ull << 17;
 } // namespace
 
@@ -1082,7 +1083,7 @@ void TargetableB::UpdateFade()
 bool TargetableB::Update(float dt)
 {
     enum : int { kState_Spawn = 0, kState_Appear = 1, kState_Active = 2, kState_Ready = 3, kState_Gone = 6 };
-    constexpr uint32_t kHud_Race = 0x2508CAD1u;   // NOTE: element name unknown
+    constexpr uint32_t kHud_Race = ape::NameHash("ScoreMenu");  // NOTE: element name unknown
 
     if (health > 0.0f && killPending) {
         Damage(maxHealth, g_game->players[0].character, 0);
@@ -1139,9 +1140,9 @@ bool TargetableB::PostUpdate(float dt)
 {
     enum : int { kState_Active = 2, kState_Ready = 3, kState_Expired = 4, kState_Gone = 6, kState_Finished = 7,
                  kState_Dead = 8 };
-    constexpr uint32_t kHud_Race = 0x2508CAD1u;
-    constexpr uint32_t kScript_Active = 0x80F43146u;     // NOTE: name unknown
-    constexpr uint32_t kScript_Destroy = 0x879F2BDAu;    // "Destroy"
+    constexpr uint32_t kHud_Race = ape::NameHash("ScoreMenu");
+    constexpr uint32_t kScript_Active = ape::NameHash("Impact");
+    constexpr uint32_t kScript_Destroy = ape::NameHash("Destroy");
     constexpr uint32_t kAiCommand_Rank = 0x001FF464u;    // racer AI: update the race ranking
     constexpr float kAppearDelay = 0.1f;
 
@@ -1280,7 +1281,7 @@ bool TargetableB::CollidesWith(const Entity* other)
 {
     // NOTE: the names of the two definitions are unknown (the second is the
     // wind module's resource B).
-    constexpr uint32_t kDef_SpawnGuest = 0x961B6157u;
+    constexpr uint32_t kDef_SpawnGuest = ape::NameHash("EnemyGeneratorB");
     constexpr uint32_t kDef_NoCollision = 0x02D45643u;
     constexpr uint32_t kType_StackableTarget = 0x200;   // type bit 9
     constexpr float kSpawnReach = 2.0f;        // the guest is near the spawn point
@@ -1374,7 +1375,7 @@ void TargetableB::OnStep(const void* event)
     constexpr uint32_t kType_StackableTarget = 0x200;
     constexpr uint32_t kType_Bit22 = 0x00400000;      // NOTE: class of entities a stacking target passes through
     constexpr uint32_t kDef_Slider = 0x9472876Du;     // NOTE: definition name unknown (see TargetableA::OnStep)
-    constexpr uint32_t kDef_Killer = 0xE55F3BB2u;     // NOTE: definition name unknown
+    constexpr uint32_t kDef_Killer = ape::NameHash("PropellerA");  // NOTE: definition name unknown
     constexpr float kBounceAge = 1.0f;                // seconds in state before contacts may bounce
     constexpr float kWallNormalY = 0.1f;
     constexpr float kRacerStepNormalY = 0.9f;         // racing AI only keeps near-flat ground contacts
@@ -1769,9 +1770,9 @@ void TargetableA::OnTargetStateChanged()
 // figure's extent (1.5, 7, 1.5).
 void TargetableA::CreateFigureBody()
 {
-    constexpr uint32_t kBodyOwnerTypeKey = 0xA734004Du;   // "OwnerType"
-    constexpr uint32_t kBodyOwnerPtrKey = 0x91C7CF5Bu;    // "OwnerPtr"
-    constexpr uint32_t kBodyOwner_Entity = 0x7A30D7E3u;   // "Entity"
+    constexpr uint32_t kBodyOwnerTypeKey = ape::NameHash("OwnerType");
+    constexpr uint32_t kBodyOwnerPtrKey = ape::NameHash("OwnerPtr");
+    constexpr uint32_t kBodyOwner_Entity = ape::NameHash("Entity");
     constexpr uint32_t kFigureLayer = 8;
     static const ape::Vec3 kZero = {0.0f, 0.0f, 0.0f, 0.0f};
 
@@ -1841,7 +1842,7 @@ void TargetableA::StartPlay()
 {
     constexpr uint32_t kScript_StartPlayer1 = 0x063Fu;     // NOTE: small ids, names unknown
     constexpr uint32_t kScript_StartPlayer2 = 0x065Eu;
-    constexpr uint32_t kScript_StartSingle = 0x26E3B129u;
+    constexpr uint32_t kScript_StartSingle = ape::NameHash("SinglePlayer");
     constexpr float kStiffness = 200.0f;
     constexpr float kRootDamping = 10.0f;
     constexpr float kFootDamping = 5.0f;
@@ -2033,7 +2034,7 @@ void TargetableA::OnHitCategory1(EntityHitRecord& hit)
 // Hits with damage bits push with a fixed strength and use their own damage type.
 void TargetableA::OnHitCategory3(EntityHitRecord& hit)
 {
-    constexpr uint32_t kType_EnvironmentBits = 0x044DC6ABu;   // NOTE: name unknown
+    constexpr uint32_t kType_EnvironmentBits = ape::NameHash("Laser");
     if (environmentCooldown > 0.0f)
         return;
     environmentCooldown = 0.25f;
@@ -2145,7 +2146,7 @@ void CompoundEntity::AddHealth(float amount)
 bool TargetableA::Damage(float amount, Entity* source, uint32_t type)
 {
     constexpr int kState_Destroyed = 11;
-    constexpr uint32_t kVar_LastAttackerDef = 0xC493B59Du;   // NOTE: name unknown
+    constexpr uint32_t kVar_LastAttackerDef = ape::NameHash("entityType");
     if (GetTargetState() == kState_Destroyed)
         return false;
     if (amount <= 0.0f || GetTargetState() == 2)
@@ -2179,7 +2180,7 @@ bool TargetableA::Damage(float amount, Entity* source, uint32_t type)
 // @func 0x0018E0C0 TargetableA::HandleMessage
 void TargetableA::HandleMessage(const EntityMessage& msg)
 {
-    constexpr uint32_t kMsg_Teleport = 0xDD92E72Bu;      // "teleport"
+    constexpr uint32_t kMsg_Teleport = ape::NameHash("teleport");
     constexpr uint32_t kMsg_DE25AD64 = 0xDE25AD64u;      // NOTE: names unknown
     constexpr uint32_t kMsg_Killed = 0xCCF83851u;
     constexpr uint32_t kMsg_D88EEAE2 = 0xD88EEAE2u;
@@ -2299,7 +2300,7 @@ void CompoundEntity::UpdateFade()
 void CompoundEntity::HandleMessage(const EntityMessage& msg)
 {
     constexpr uint32_t kMsg_Killed = 0xCCF83851u;
-    constexpr uint32_t kMsg_Removed = 0xB94AE51Bu;   // NOTE: name unknown; does not count as a kill
+    constexpr uint32_t kMsg_Removed = ape::NameHash("OnPickup");  // NOTE: name unknown; does not count as a kill
     constexpr uint32_t kComp_Scoring = 0x28;
     if (msg.id != kMsg_Killed && msg.id != kMsg_Removed)
         return;
@@ -2380,7 +2381,7 @@ void CompoundEntity::OnHitCategory0(EntityHitRecord& hit)
 // @func 0x0016F730 CompoundEntity::OnHitCategory1
 void CompoundEntity::OnHitCategory1(EntityHitRecord& hit)
 {
-    constexpr uint32_t kDef_MarksBuff = 0x659234F5u;   // NOTE: definition name unknown
+    constexpr uint32_t kDef_MarksBuff = ape::NameHash("CPUBoss");  // NOTE: definition name unknown
     if (hit.source && hit.source->def && hit.source->def->nameHash == kDef_MarksBuff)
         buffFlags |= 0x800000;
     const PropDamageSettings& settings = DamageSettings();
@@ -2401,7 +2402,7 @@ void CompoundEntity::OnHitCategory2(EntityHitRecord& hit)
 // @func 0x0016FD78 CompoundEntity::OnHitCategory3
 void CompoundEntity::OnHitCategory3(EntityHitRecord& hit)
 {
-    constexpr uint32_t kType_Environment = 0x811B1D5Eu;   // NOTE: damage type name unknown
+    constexpr uint32_t kType_Environment = ape::NameHash("environmental");  // NOTE: damage type name unknown
     constexpr float kRewindStep = 3.0f;
     constexpr float kRewindMinDistance = 1.0f;
     buffFlags |= 0x800000;
@@ -2558,10 +2559,10 @@ void CompoundEntity::OnStep(const void* event)
 // first; a bomb stops at the first one busy with a sequence.
 void CompoundEntity::DropBomb()
 {
-    constexpr uint32_t kScript_Bomb = 0xFAA7E201u;
+    constexpr uint32_t kScript_Bomb = ape::NameHash("BentlyRambo_SmartBomb");
     constexpr uint32_t kVar_Bentley = 0x0027469Eu;
-    constexpr uint32_t kReaction_Fire = 0x0020EE36u;
-    constexpr uint32_t kDef_ShooterEnemy = 0x659234F5u;
+    constexpr uint32_t kReaction_Fire = ape::NameHash("Fire");
+    constexpr uint32_t kDef_ShooterEnemy = ape::NameHash("CPUBoss");
     constexpr float kRadius = 20.0f;
     constexpr float kDamage = 20.0f;
     constexpr uint32_t kType_Physical = 0x2;   // typeBits[0] bit 1
@@ -2632,7 +2633,7 @@ void CompoundEntity::UpdateScalePulse(float dt)
 // @func 0x0016CDE8 CompoundEntity::PlayPowerUpFx
 void CompoundEntity::PlayPowerUpFx(uint32_t fx)
 {
-    constexpr uint32_t kFx_Death = 0x03DE9A54u;   // the "killed" event's effect
+    constexpr uint32_t kFx_Death = ape::NameHash("Death");  // the "killed" event's effect
     if (health > 0.0f || lastFx != kFx_Death) {
         PlayCharacterFx(GetCharacterComponent(), fx, 1.0f, 0.25f);
         lastFx = fx;
@@ -2792,7 +2793,7 @@ void PushBlock::UpdateNeighbours()
 // @func 0x001B4848 PushBlock::AddNavObstacle
 void PushBlock::AddNavObstacle()
 {
-    constexpr uint32_t kNavMode_Obstacle = 0xA970EC1Fu;   // NOTE: name of the mode unknown
+    constexpr uint32_t kNavMode_Obstacle = ape::NameHash("Dynamic");  // NOTE: name of the mode unknown
     const auto* blockDef = static_cast<const PushBlockDef*>(def);
     if (blockDef->navMode != kNavMode_Obstacle || hasNavObstacle)
         return;
@@ -2938,7 +2939,7 @@ void PushBlockCameraShake()
 void PushBlock::Break(bool feedback)
 {
     constexpr int kState_Broken = 4;
-    constexpr uint32_t kAnimState_Break = 0xB2CC0DA9u;
+    constexpr uint32_t kAnimState_Break = ape::NameHash("onLocked");
 
     SetState(0, kState_Broken);
     if (levels::NavManager* nav = levels::GetNavManager())
@@ -2964,12 +2965,12 @@ bool PushBlock::Update(float dt)
 {
     constexpr int kState_Pushed = 2;
     constexpr int kState_Falling = 3;
-    constexpr uint32_t kScript_Push = 0x882CB014u;
+    constexpr uint32_t kScript_Push = ape::NameHash("onStartMove");
     constexpr uint32_t kScript_PushNegX = 0x2F080668u;   // NOTE: side names from the axis signs
-    constexpr uint32_t kScript_PushPosX = 0x43921E1Bu;
-    constexpr uint32_t kScript_PushNegZ = 0xEAF617F7u;
-    constexpr uint32_t kScript_PushPosZ = 0x1D33F011u;
-    constexpr uint32_t kScript_Fall = 0x88294BBEu;
+    constexpr uint32_t kScript_PushPosX = ape::NameHash("onStartMoveLeft");
+    constexpr uint32_t kScript_PushNegZ = ape::NameHash("onStartMoveBackward");
+    constexpr uint32_t kScript_PushPosZ = ape::NameHash("onStartMoveForward");
+    constexpr uint32_t kScript_Fall = ape::NameHash("onStartFall");
     constexpr float kPushAccel = 0.3f;
 
     if (!ScriptedEntity::Update(dt))
@@ -3398,7 +3399,7 @@ bool PushBlock::CanInteractWith(Entity* other, int kind, float* priority)
 
 namespace {
 // Environment reaction that hurts at full strength. NOTE: name unknown.
-constexpr uint32_t kReaction_FullStrength = 0x04E8CCF7u;
+constexpr uint32_t kReaction_FullStrength = ape::NameHash("Water");
 } // namespace
 
 // @func 0x001FAE1C TargetableCBase::Release
@@ -3682,11 +3683,11 @@ void TargetableCLinked::OnHitCategory1(EntityHitRecord& hit)
 // @func 0x001FFA00 TargetableCLinked::BeginHudFlight
 void TargetableCLinked::BeginHudFlight()
 {
-    constexpr uint32_t kReward_Coins = 0x1AD44BCDu;    // reward kinds (definition rewardKind). NOTE: names from use
+    constexpr uint32_t kReward_Coins = ape::NameHash("Monetary");  // reward kinds (definition rewardKind). NOTE: names from use
     constexpr uint32_t kReward_Mask = 0x0023FEECu;
-    constexpr uint32_t kReward_Health = 0x7EC7F65Cu;
-    constexpr uint32_t kHud_CoinCounter = 0xAC86E62Bu;  // "CoinCounter" (0x00F64CDC)
-    constexpr uint32_t kHud_MaskCounter = 0xB47A8170u;  // (0x00F64CD8) NOTE: name not recovered
+    constexpr uint32_t kReward_Health = ape::NameHash("Health");
+    constexpr uint32_t kHud_CoinCounter = ape::NameHash("CoinCounter");  // "CoinCounter" (0x00F64CDC)
+    constexpr uint32_t kHud_MaskCounter = ape::NameHash("MaskCounter");  // (0x00F64CD8) NOTE: name not recovered
     constexpr uint32_t kLod_DrawOnTop = 13;
 
     agl::AglRenderTarget* view = g_game->mainView;
@@ -3761,7 +3762,7 @@ void TargetableCLinked::BeginHudFlight()
 // @func 0x00202180 TargetableCLinked::UpdateHudFlight
 void TargetableCLinked::UpdateHudFlight(float dt)
 {
-    constexpr uint32_t kState_Collected = 0x097E31C5u;   // NOTE: state name not recovered
+    constexpr uint32_t kState_Collected = ape::NameHash("HudCollectFinished");  // NOTE: state name not recovered
     const float lifetime = g_itemCollectHudCollectLifetimeMax.Get();
     hudFlightTime = std::min(hudFlightTime + dt, lifetime);
 
@@ -3831,18 +3832,18 @@ void TargetableCLinked::Collect(Entity* collector)
 {
     constexpr uint32_t kLinkDef_HudFlight = 0x00800000u;    // bit 23: flies to its HUD counter
     constexpr uint32_t kLinkDef_GroundPlayer = 0x01000000u; // bit 24: the collector is put on the ground
-    constexpr uint32_t kReward_Coins = 0x1AD44BCDu;
+    constexpr uint32_t kReward_Coins = ape::NameHash("Monetary");
     constexpr uint32_t kReward_Mask = 0x0023FEECu;
-    constexpr uint32_t kHud_CoinCounter = 0xAC86E62Bu;   // "CoinCounter"
-    constexpr uint32_t kHud_MaskCounter = 0xB47A8170u;
+    constexpr uint32_t kHud_CoinCounter = ape::NameHash("CoinCounter");
+    constexpr uint32_t kHud_MaskCounter = ape::NameHash("MaskCounter");
     constexpr uint32_t kMsgKey_Collected = 0x8A4EAD63u;
-    constexpr uint32_t kMsg_Collected = 0xB94AE51Bu;
-    constexpr uint32_t kScriptState_Collected = 0x6362ED0Au;
-    constexpr uint32_t kVar_Collector = 0x8CD18EE1u;     // cutscene bindings
-    constexpr uint32_t kVar_Thrower = 0x7C004BD7u;
-    constexpr uint32_t kVar_Item = 0x00227313u;
-    constexpr uint32_t kVar_Amount = 0xE7CEA5A4u;
-    constexpr uint32_t kMsg_DroppedForCutscene = 0x99E069BFu;
+    constexpr uint32_t kMsg_Collected = ape::NameHash("OnPickup");
+    constexpr uint32_t kScriptState_Collected = ape::NameHash("Collect");
+    constexpr uint32_t kVar_Collector = ape::NameHash("Player");  // cutscene bindings
+    constexpr uint32_t kVar_Thrower = ape::NameHash("Pickpocketee");
+    constexpr uint32_t kVar_Item = ape::NameHash("Item");
+    constexpr uint32_t kVar_Amount = ape::NameHash("MonetaryValue");
+    constexpr uint32_t kMsg_DroppedForCutscene = ape::NameHash("PlayerKill");
     constexpr int kState_Taken = 4;
     constexpr int kState_Cutscene = 8;
     constexpr float kGroundProbeDepth = 3.0f;
@@ -4211,9 +4212,9 @@ CompoundEntity::CompoundEntity(const objects::CompoundEntityInstanceDesc& desc) 
     constexpr float kBodyMass = 100.0f;
     constexpr uint32_t kListenerGroup_PropsA = 0xABB250AEu;   // NOTE: group names unknown
     constexpr uint32_t kListenerGroup_PropsB = 0x8A4EAD63u;
-    constexpr uint32_t kBodyOwnerTypeKey = 0xA734004Du;
-    constexpr uint32_t kBodyOwnerPtrKey = 0x91C7CF5Bu;
-    constexpr uint32_t kBodyOwner_Entity = 0x7A30D7E3u;
+    constexpr uint32_t kBodyOwnerTypeKey = ape::NameHash("OwnerType");
+    constexpr uint32_t kBodyOwnerPtrKey = ape::NameHash("OwnerPtr");
+    constexpr uint32_t kBodyOwner_Entity = ape::NameHash("Entity");
 
     field_1A0 = ape::world::kWorldZero;
     startTransform = ape::world::kWorldIdentity;
@@ -4458,10 +4459,10 @@ void TargetableCBase::Interface17CSlot5(const void* event)
 // @func 0x001FCAB8 TargetableCBase::PostUpdate
 bool TargetableCBase::PostUpdate(float dt)
 {
-    constexpr uint32_t kScript_Impact = 0xB21969D2u;
-    constexpr uint32_t kScript_Expired = 0x879F2BDAu;
-    constexpr uint32_t kScript_DestroyedA = 0x776471B3u;   // impact mode 2
-    constexpr uint32_t kScript_DestroyedB = 0xEFD827DDu;   // impact mode 3
+    constexpr uint32_t kScript_Impact = ape::NameHash("onFirstWorldHit");
+    constexpr uint32_t kScript_Expired = ape::NameHash("Destroy");
+    constexpr uint32_t kScript_DestroyedA = ape::NameHash("Juggernaut_Throw_Explode");  // impact mode 2
+    constexpr uint32_t kScript_DestroyedB = ape::NameHash("Diablo_Slam_Explode");  // impact mode 3
     if (!ScriptedEntity::PostUpdate(dt))
         return false;
 
@@ -4643,11 +4644,11 @@ bool TargetableCLinked::PostUpdate(float dt)
     constexpr uint32_t kLinkDef_ScaleOnApproach = 0x80000000u;   // bit 31
     constexpr uint32_t kLinkDef_KeepUpright = 0x40000000u;       // bit 30
     constexpr uint32_t kLinkDef_ScriptOnCollect = 0x04000000u;   // bit 26
-    constexpr uint32_t kScript_LinkBlend = 0x3F7B9656u;
-    constexpr uint32_t kScript_Approach = 0x754B07A8u;
-    constexpr uint32_t kScript_Settled = 0x9196054Bu;
-    constexpr uint32_t kScript_TreasureCollected = 0x6FB423B3u;
-    constexpr uint32_t kPoint_TreasureReturn = 0xEC1A70C8u;
+    constexpr uint32_t kScript_LinkBlend = ape::NameHash("AttachSpline");
+    constexpr uint32_t kScript_Approach = ape::NameHash("Approach");
+    constexpr uint32_t kScript_Settled = ape::NameHash("Settle");
+    constexpr uint32_t kScript_TreasureCollected = ape::NameHash("OnSafeTreasureCollectedMsg");
+    constexpr uint32_t kPoint_TreasureReturn = ape::NameHash("Spawn_TreasureEnd");
     constexpr uint32_t kHudText_Treasure = 0x0001447Bu;
     constexpr uint32_t kNotify_TreasureSeen = 0x40;
     constexpr float kSettleLift = 0.3f;

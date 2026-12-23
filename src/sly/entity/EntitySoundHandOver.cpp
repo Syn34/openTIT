@@ -1,6 +1,7 @@
 // openTIT - Entity: sounds played on an entity (0x000DB348, 0x000DB94C) and
 // sounds handed over from the sound queue (0x000DBA84; see Entity.h).
 #include "sly/entity/Entity.h"
+#include "ape/core/ApeString.h"
 #include "sly/entity/EntityDef.h"
 #include "sly/entity/EntityHooks.h"
 #include "sly/entity/EntityTuning.h"
@@ -14,8 +15,8 @@ namespace entity {
 
 namespace {
 constexpr uint32_t kSoundKind_Slot = 0x7641A763u;     // NOTE: kind names unknown
-constexpr uint32_t kSoundKind_AsGiven = 0xF59E7E78u;
-constexpr uint32_t kSoundKind_None = 0x411D6991u;     // as an entity sound: kept by the anim component
+constexpr uint32_t kSoundKind_AsGiven = ape::NameHash("Ambient");
+constexpr uint32_t kSoundKind_None = ape::NameHash("AttachToAnim");  // as an entity sound: kept by the anim component
 
 constexpr ape::Vec3 kNoOffset = {0.0f, 0.0f, 0.0f, 0.0f};      // 0x01164B40
 constexpr ape::Vec4 kNoRotation = {0.0f, 0.0f, 0.0f, 1.0f};    // 0x01164C90

@@ -4,6 +4,7 @@
 // own progress; the layer 1 state data holds the step's parameters.
 // NOTE: the anim script state names are unknown; they are kept as hashes.
 #include "sly/entity/WestBoss.h"
+#include "ape/core/ApeString.h"
 
 #include "sly/camera/CameraModes.h"
 #include "sly/components/AnimComponent.h"
@@ -32,13 +33,13 @@ void WestBossClampToArena(ape::Vec3& point, const WestBossArena& arena);
 void WestBossSnapToGround(const ape::Vec3& in, ape::Vec3& out);
 
 namespace {
-constexpr uint32_t kMsg_PhaseOne[3] = {0x78507917u, 0x78507918u, 0x78507919u};
+constexpr uint32_t kMsg_PhaseOne[3] = {ape::NameHash("StartWestBossPhase1Round1"), ape::NameHash("StartWestBossPhase1Round2"), ape::NameHash("StartWestBossPhase1Round3")};
 constexpr uint32_t kMsg_PhaseTwo[3] = {0xAD36B458u, 0xAD36B459u, 0xAD36B45Au};
 constexpr uint32_t kMsg_PhaseTwoDone[3] = {0x662AFE51u, 0x662AFE52u, 0x662AFE53u};
 constexpr uint32_t kMsg_Defeated = 0x997AB20Eu;
-constexpr uint32_t kEventGroup = 0xAFEE1340u;
+constexpr uint32_t kEventGroup = ape::NameHash("EntityWestBossGroup");
 constexpr uint32_t kScriptLibrary = 0x7719A548u;   // library of the timeline scripts
-constexpr uint32_t kDef_Sly = 0x00014120u;         // "Sly"
+constexpr uint32_t kDef_Sly = ape::NameHash("Sly");
 
 constexpr uint32_t kClassBitCharacter = 0x08;   // typeBits[0] bit 3
 constexpr uint32_t kClassBitPlayer = 0x01;      // typeBits[0] bit 0

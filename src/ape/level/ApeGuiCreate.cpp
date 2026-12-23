@@ -44,7 +44,7 @@ constexpr uint32_t kElemClipRegion = Hash("clipregion");
 constexpr uint32_t kElemClone = Hash("clone");
 // NOTE: element of GUI type 8, name unknown.
 constexpr uint32_t kElemType8 = 0x30CF0025;
-static_assert(kElemClipRegion == 0xAA8CFA44u, "clip region element hash");
+static_assert(kElemClipRegion == ape::NameHash("ClipRegion"), "clip region element hash");
 
 // Common attributes.
 constexpr uint32_t kAttrPosition = Hash("position");
@@ -60,8 +60,8 @@ constexpr uint32_t kAttrInheritAlpha = Hash("inheritalpha");
 constexpr uint32_t kAttrRender3d = Hash("render3d");
 // NOTE: boolean of "clone" elements (default true) deciding whether the
 // copied object's children are copied as well; name unknown.
-constexpr uint32_t kAttrCloneChildren = 0x242AA215;
-static_assert(kAttrExpand == 0x7ABBD29Au, "expand attribute hash");
+constexpr uint32_t kAttrCloneChildren = ape::NameHash("Hierarchy");
+static_assert(kAttrExpand == ape::NameHash("expand"), "expand attribute hash");
 
 // Class attributes.
 constexpr uint32_t kAttrSize = Hash("size");
@@ -76,7 +76,7 @@ constexpr uint32_t kAttrOffset = Hash("offset");
 constexpr uint32_t kAttrArrange = Hash("arrange");
 constexpr uint32_t kAttrSpacing = Hash("spacing");
 // NOTE: group attribute selecting "column" or "row"; name unknown.
-constexpr uint32_t kAttrGroupFlow = 0xFBA47770;
+constexpr uint32_t kAttrGroupFlow = ape::NameHash("Pattern");
 // NOTE: clip region attribute (see GuiClipRegionDesc::projectedSize).
 constexpr uint32_t kAttrProjectedSize = 0x76A60DC1;
 

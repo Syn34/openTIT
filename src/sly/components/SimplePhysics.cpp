@@ -1,5 +1,6 @@
 // openTIT - <SimplePhysics> component (0x00256FD0, 0x002BBC18-0x002BC1E0).
 #include "sly/components/SimplePhysics.h"
+#include "ape/core/ApeString.h"
 
 #include "middleware/havok/hkCharacterControllers.h"
 #include "sly/physics/PhysicsWorld.h"
@@ -11,9 +12,9 @@ namespace {
 
 constexpr uint32_t kPhantomLayer = 9;                   // character proxy layer
 // User properties marking the phantom as an entity's (see objects/ObjectsHooks.h).
-constexpr uint32_t kProp_OwnerType = 0xA734004Du;       // "OwnerType"
-constexpr uint32_t kProp_OwnerPtr = 0x91C7CF5Bu;        // "OwnerPtr"
-constexpr uint32_t kOwnerType_Entity = 0x7A30D7E3u;     // "Entity"
+constexpr uint32_t kProp_OwnerType = ape::NameHash("OwnerType");
+constexpr uint32_t kProp_OwnerPtr = ape::NameHash("OwnerPtr");
+constexpr uint32_t kOwnerType_Entity = ape::NameHash("Entity");
 
 // Puts the phantom in its world or takes it out.
 void SetPhantomInWorld(physics::World* world, physics::Phantom* phantom, bool inWorld)

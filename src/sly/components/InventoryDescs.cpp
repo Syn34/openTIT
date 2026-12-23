@@ -16,7 +16,7 @@ using ape::xml::XmlElement;
 constexpr uint32_t kTag_InventoryGroup   = 0x084DA662u;   // NOTE: element name unknown
 constexpr uint32_t kTag_EntitySlot       = 0x8C04DF57u;   // NOTE: element name unknown
 constexpr uint32_t kTag_LootSlot         = 0x70ED7ED3u;   // NOTE: element name unknown
-constexpr uint32_t kTag_Loot             = 0x0023BEA8u;   // "loot"
+constexpr uint32_t kTag_Loot             = ape::NameHash("loot");
 constexpr uint32_t kTag_InventoryItem    = 0x01698F69u;   // NOTE: element name unknown
 
 constexpr uint32_t kAttr_GroupHash14     = 0x163F3E52u;   // NOTE: name unknown
@@ -25,7 +25,7 @@ constexpr uint32_t kAttr_GroupRangeAMax  = 0xF00D10D4u;   // NOTE: name unknown
 constexpr uint32_t kAttr_GroupRangeBMin  = 0x115F0965u;   // NOTE: name unknown
 constexpr uint32_t kAttr_GroupRangeBMax  = 0x115F0877u;   // NOTE: name unknown
 constexpr uint32_t kAttr_GroupFlag28     = 0x8A511493u;   // NOTE: name unknown
-constexpr uint32_t kAttr_EntityDefName   = 0x700F12ADu;   // "EntityDefName"
+constexpr uint32_t kAttr_EntityDefName   = ape::NameHash("EntityDefName");
 constexpr uint32_t kAttr_SlotRot         = 0x693D7F03u;   // NOTE: name unknown
 constexpr uint32_t kAttr_SlotOffset      = 0xE5BD03C7u;   // NOTE: name unknown
 constexpr uint32_t kAttr_SlotPocket      = 0x8A47BB3Cu;   // NOTE: name unknown
@@ -33,18 +33,18 @@ constexpr uint32_t kAttr_SlotCountMin    = 0xD458E73Eu;   // NOTE: name unknown
 constexpr uint32_t kAttr_SlotCountMax    = 0xD458E650u;   // NOTE: name unknown
 constexpr uint32_t kAttr_SlotFlag3C      = 0xC8F7AAD1u;   // NOTE: name unknown
 constexpr uint32_t kAttr_LootChance      = 0xC8B6FC4Fu;   // NOTE: name unknown
-constexpr uint32_t kAttr_Weight          = 0x98643678u;   // "weight"
+constexpr uint32_t kAttr_Weight          = ape::NameHash("weight");
 
-constexpr uint32_t kAttr_InventoryGroupDefName = 0x429417EDu;   // "inventoryGroupDefName"
-constexpr uint32_t kAttr_AttachedRot     = 0x53D63D93u;   // "AttachedRot" (hash match)
-constexpr uint32_t kAttr_AttachedOffset  = 0x2AC4FB37u;   // "AttachedOffset" (hash match)
+constexpr uint32_t kAttr_InventoryGroupDefName = ape::NameHash("inventoryGroupDefName");
+constexpr uint32_t kAttr_AttachedRot     = ape::NameHash("AttachedRot");  // "AttachedRot" (hash match)
+constexpr uint32_t kAttr_AttachedOffset  = ape::NameHash("AttachedOffset");  // "AttachedOffset" (hash match)
 constexpr uint32_t kAttr_ItemHash20      = 0x016126A2u;   // NOTE: name unknown
 constexpr uint32_t kAttr_ItemHash30      = 0x13163268u;   // NOTE: name unknown
 constexpr uint32_t kAttr_ItemHash28      = 0x5F5A6881u;   // NOTE: name unknown
 constexpr uint32_t kAttr_ItemHash2C      = 0xCDA698D9u;   // NOTE: name unknown
-constexpr uint32_t kAttr_Priority        = 0xE92E69A4u;   // "priority"
+constexpr uint32_t kAttr_Priority        = ape::NameHash("priority");
 constexpr uint32_t kAttr_ItemFlag38      = 0xFA32EEBFu;   // NOTE: name unknown
-constexpr uint32_t kAttr_EnableInteract  = 0xB0A96CB9u;   // "EnableInteract" (hash match)
+constexpr uint32_t kAttr_EnableInteract  = ape::NameHash("EnableInteract");  // "EnableInteract" (hash match)
 
 constexpr float kDegToRad = 0.017453292f;
 const ape::Vec4 kIdentityRotation = {0.0f, 0.0f, 0.0f, 1.0f};   // 0x01164C90

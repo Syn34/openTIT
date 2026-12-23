@@ -201,7 +201,7 @@ void ResourceManager::AddSystems(const PhysicsData& data)
 
 namespace {
 
-constexpr uint32_t kProp_EdgeGrab = 0x89EEC189u;   // ability "EdgeGrab": the body's edges can be grabbed
+constexpr uint32_t kProp_EdgeGrab = ape::NameHash("EdgeGrab");  // ability "EdgeGrab": the body's edges can be grabbed
 constexpr float kDegreesToRadians = 0.0174532924f;
 constexpr uint32_t kNoFace = 0xFFFFFFFFu;
 
@@ -367,11 +367,11 @@ bool ResourceManager::AddResource(const char* name, void* resource, uint32_t mem
 
 namespace {
 
-constexpr uint32_t kProp_CollisionLayer = 0x81D42737u;
-constexpr uint32_t kProp_OwnerType = 0xA734004Du;
-constexpr uint32_t kProp_OwnerPtr = 0x91C7CF5Bu;
-constexpr uint32_t kProp_ColFlags = 0x08A94D07u;
-constexpr uint32_t kProp_001E8860 = 0x001E8860u;   // NOTE: name unknown
+constexpr uint32_t kProp_CollisionLayer = ape::NameHash("rbColFlags");
+constexpr uint32_t kProp_OwnerType = ape::NameHash("OwnerType");
+constexpr uint32_t kProp_OwnerPtr = ape::NameHash("OwnerPtr");
+constexpr uint32_t kProp_ColFlags = ape::NameHash("ColFlags");
+constexpr uint32_t kProp_001E8860 = ape::NameHash("aabb");
 constexpr uint32_t kProp_000130CF = 0x000130CFu;   // NOTE: name unknown
 constexpr uint32_t kProp_0022034D = 0x0022034Du;   // NOTE: name unknown
 

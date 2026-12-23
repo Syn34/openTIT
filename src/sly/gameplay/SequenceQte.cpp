@@ -288,8 +288,8 @@ bool SeqActorQteCommand::Update(float dt)
 
 namespace {
 constexpr uint32_t kParisChaseListenGroup = 0x08F26945u;
-constexpr uint32_t kMsg_SteeringOn = 0x2BB3C007u;
-constexpr uint32_t kMsg_SteeringOff = 0x4FE5ADE2u;
+constexpr uint32_t kMsg_SteeringOn = ape::NameHash("EnableInput");
+constexpr uint32_t kMsg_SteeringOff = ape::NameHash("disableInput");
 constexpr uint32_t kVanPhantomFilter = 4;
 // The riders: name and the hashes of their moved / anchor entities.
 struct RiderNames {
@@ -298,9 +298,9 @@ struct RiderNames {
     uint32_t anchor;
 };
 constexpr RiderNames kRiders[] = {
-    {"TimeMachine", 0x8FA762B7u, 0x8FA762B8u},
-    {"Sly", 0xAD5DF30Cu, 0xAD5DF30Du},
-    {"Murray", 0x60A2AA0Cu, 0x60A2AA0Du},
+    {"TimeMachine", ape::NameHash("TimeMachine1"), ape::NameHash("TimeMachine2")},
+    {"Sly", ape::NameHash("SlyIGC1"), ape::NameHash("SlyIGC2")},
+    {"Murray", ape::NameHash("MurrayIGC1"), ape::NameHash("MurrayIGC2")},
 };
 // Face buttons (pad bits 4-7) and the steering script state each plays.
 constexpr uint32_t kFaceButtons = 0xF0u;
@@ -308,7 +308,7 @@ constexpr struct {
     uint32_t button;
     uint32_t state;
 } kButtonStates[] = {
-    {0x10u, 0x87EBFA08u}, {0x20u, 0x923F4D1Du}, {0x40u, 0x767FB0D0u}, {0x80u, 0x03D6A020u}};
+    {0x10u, ape::NameHash("Triangle")}, {0x20u, ape::NameHash("square")}, {0x40u, ape::NameHash("circle")}, {0x80u, ape::NameHash("Cross")}};
 
 bool IsZero(const ape::Vec3& v) { return v.x == 0.0f && v.y == 0.0f && v.z == 0.0f; }
 

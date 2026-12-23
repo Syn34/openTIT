@@ -1,6 +1,7 @@
 // openTIT - Per-frame updates of the smaller sound actor classes
 // (0x001C0000-0x001D0000; see ActorEntities.h).
 #include "sly/entity/ActorEntities.h"
+#include "ape/core/ApeString.h"
 
 #include "sly/entity/ActorDefs.h"
 #include "sly/entity/ActorHooks.h"
@@ -79,9 +80,9 @@ bool IsActivePlayer(Entity* player)
 // @func 0x001C12F8 SoundActorB168E0::PostUpdate
 bool SoundActorB168E0::PostUpdate(float dt)
 {
-    constexpr uint32_t kScript_Armed = 0x2373E596u;      // NOTE: names unknown
-    constexpr uint32_t kScript_Disarmed = 0xB6D230B8u;
-    constexpr uint32_t kVar_Busy = 0xC26204AAu;          // int variable; non-zero blocks the slot change
+    constexpr uint32_t kScript_Armed = ape::NameHash("onCancelOff");
+    constexpr uint32_t kScript_Disarmed = ape::NameHash("onCancelOn");
+    constexpr uint32_t kVar_Busy = ape::NameHash("onCancelSuccess");  // int variable; non-zero blocks the slot change
 
     if (!ActorEntity::PostUpdate(dt))
         return false;

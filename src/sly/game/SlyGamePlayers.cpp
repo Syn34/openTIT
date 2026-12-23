@@ -734,15 +734,15 @@ ape::xml::Color8 CharacterHudColor(uint32_t nameHash, ape::xml::Color8 fallback)
         const ape::TuningColor* color;
     };
     static const Entry kColors[] = {
-        {0x00014120u, &g_gameColorSly},           {0x88397820u, &g_gameColorMurray},
-        {0x1D8C2817u, &g_gameColorBentley},       {0x72CC3493u, &g_gameColorRioichi},
-        {0x933D1EE0u, &g_gameColorKidCooper},     {0xCAC02187u, &g_gameColorCavemanCooper},
-        {0xE08BB723u, &g_gameColorSirGalleth},    {0x04B05162u, &g_gameColorSalim},
-        {0xDF0611F9u, &g_gameColorCarmelita},     // "CarmelitaFox"
-        {0x632AC793u, &g_gameColorSafehouse},     {0x0026B78Du, &g_gameColorSafe},
-        {0x7A100C61u, &g_gameColorElJefe},        {0x9B70B6C9u, &g_gameColorToothpick},
-        {0x040EE87Eu, &g_gameColorGrizz},         {0xC1EED72Cu, &g_gameColorBlackKnight},
-        {0xB8A505E6u, &g_gameColorMissDecibel},   {0xFB7FA14Du, &g_gameColorParadox},
+        {0x00014120u, &g_gameColorSly},           {ape::NameHash("Murray"), &g_gameColorMurray},
+        {ape::NameHash("Bentley"), &g_gameColorBentley},       {ape::NameHash("Rioichi"), &g_gameColorRioichi},
+        {ape::NameHash("KidCooper"), &g_gameColorKidCooper},     {ape::NameHash("CavemanCooper"), &g_gameColorCavemanCooper},
+        {ape::NameHash("SirGalleth"), &g_gameColorSirGalleth},    {ape::NameHash("Salim"), &g_gameColorSalim},
+        {ape::NameHash("CarmelitaFox"), &g_gameColorCarmelita},
+        {ape::NameHash("SafeHouse"), &g_gameColorSafehouse},     {0x0026B78Du, &g_gameColorSafe},
+        {ape::NameHash("ElJefe"), &g_gameColorElJefe},        {ape::NameHash("ToothPick"), &g_gameColorToothpick},
+        {ape::NameHash("Grizz"), &g_gameColorGrizz},         {ape::NameHash("BlackKnight"), &g_gameColorBlackKnight},
+        {ape::NameHash("MissDecibel"), &g_gameColorMissDecibel},   {ape::NameHash("Paradox"), &g_gameColorParadox},
     };
     for (const Entry& entry : kColors) {
         if (entry.name == nameHash)
