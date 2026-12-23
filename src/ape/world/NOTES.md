@@ -200,7 +200,6 @@ Work log, oldest entries first: the "TODO", "stub" and "not ported" remarks belo
 * `ApeProjectedLights.h/.cpp`: the passes run by DrawWorldAfterInstances: projected light textures
   (0x005754E0; deferred: the projector box marks the stencil, outside 0x00574370 / inside 0x00573600 marking,
   then a lighting pass reading the eye depth image) and decals (0x0057328C with 0x00572908 / 0x00572728).
-  0x0116BE80 (screen texture space -> clip) is assumed to be the inverse of the projector bias.
 * Reflection pass creator 0x005A9DB0 + 0x005AC7AC (`CreateReflectionPass`/`CreateInstancePass`);
   SetupInstancePasses (0x004F23C4, ape/level) gives reflection-tagged instances their pass.
 * `ApeInstanceBatches.h/.cpp`: instance batching (0x00595968, candidate test 0x0059578C) and the batch

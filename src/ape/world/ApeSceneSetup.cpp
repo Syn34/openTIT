@@ -1,4 +1,5 @@
 // openTIT - Scene set-up passes (see ApeSceneSetup.h).
+#include "agl/AglShaderClass.h"
 #include "ape/world/ApeSceneSetup.h"
 #include "ape/core/ApeString.h"
 
@@ -45,6 +46,9 @@ void UpdateWorld(float dt)
         return;
     s_lastUpdateFrame = frame;
     s_worldFrameTime = dt;
+    // The next rendered frame moves the animated textures, waves, plants and
+    // fog by this step (0x010DD5A8).
+    agl::GetAnimationClock().pendingStep = dt;
     AdvanceProcAnims(dt);
     ApplyProcAnims(dt);
     UpdateLightAnimations(dt);

@@ -50,8 +50,9 @@ public:
         // A new contact first goes to slot 5 (contactPointAddedCallback).
         if (event.firstContact)
             m_target->Interface17CSlot5(&event);
-        if (!event.disabled)
-            m_target->OnStep(&event);
+        // Both bodies hear of a contact the other one has switched off already;
+        // which of them comes first depends on the order they were made in.
+        m_target->OnStep(&event);
     }
     // hkpContactListener::contactPointRemovedCallback.
     void ContactPointRemoved(physics::ContactPointEvent& event) override { m_target->Interface17CSlot6(&event); }

@@ -67,14 +67,13 @@ void RemoveProjectorRecord(int32_t index)
 
 } // namespace
 
-// Clip space [-1, 1] to texture space [0, 1] with V flipped. NOTE: the
-// console multiplies with the start-up matrix at 0x0116BEC0, assumed to be
-// the same bias the projector techniques use.
+// Clip space [-1, 1] to texture space [0, 1] with V flipped; clip depth
+// already runs from 0 to 1 (0x0116BEC0, filled at 0x005AD6C4).
 const Matrix44 kClipToTexture = { {
     { 0.5f, 0.0f, 0.0f, 0.0f },
     { 0.0f, -0.5f, 0.0f, 0.0f },
-    { 0.0f, 0.0f, 0.5f, 0.0f },
-    { 0.5f, 0.5f, 0.5f, 1.0f },
+    { 0.0f, 0.0f, 1.0f, 0.0f },
+    { 0.5f, 0.5f, 0.0f, 1.0f },
 } };
 
 // Look-at frame and projection of a projector.

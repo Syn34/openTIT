@@ -26,15 +26,14 @@ namespace {
 using agl::gpu::CompareFunc;
 using agl::gpu::StencilOp;
 
-// Texture space ([0, 1], V flipped, depth in [0, 1]) back to clip space:
-// the inverse of kClipToTexture (0x0116BE80, set up at start-up).
-// NOTE: the console's matrix is not initialised statically; this assumes
-// it undoes the projector bias.
+// Texture space ([0, 1], V flipped) back to clip space, whose depth runs
+// from 0 to 1 too: the inverse of kClipToTexture (0x0116BE80, filled by the
+// module's static initialiser at 0x005AD674).
 const Matrix34 kTextureToClip = {
     { 2.0f, 0.0f, 0.0f, 0.0f },
     { 0.0f, -2.0f, 0.0f, 0.0f },
-    { 0.0f, 0.0f, 2.0f, 0.0f },
-    { -1.0f, 1.0f, -1.0f, 0.0f },
+    { 0.0f, 0.0f, 1.0f, 0.0f },
+    { -1.0f, 1.0f, 0.0f, 0.0f },
 };
 
 // The clip space corners of a projector's volume, in the order of
