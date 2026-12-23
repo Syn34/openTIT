@@ -117,17 +117,24 @@ void main()
     vShade = vec4(0.0);
 
     vec4 uv = vec4(aTexCoord.xy, aTexCoord.xy);
-#ifdef UV_TRANSFORM
-#ifdef MOVES_SECOND_LAYER
-    uv.zw = Moved(aTexCoord.xy, vc[UV_TRANSFORM], vc[UV_TRANSFORM + 1].xy);
-#else
-    uv.xy = Moved(aTexCoord.xy, vc[UV_TRANSFORM], vc[UV_TRANSFORM + 1].xy);
-#endif
-#endif
 #ifdef SECOND_UV
     uv.zw = aTexCoord2.xy;
 #endif
     vLayers = vec4(0.0);
+#ifdef CAUSTICS
+    // Only the light moves, the ground stays: the turned coordinates and the offset of the frame.
+    vLayers = vec4(aTexCoord.xy, 0.0, 0.0);
+#ifdef UV_TRANSFORM
+    vLayers = vec4(Moved(aTexCoord.xy, vec4(vc[UV_TRANSFORM].xy, 0.0, 0.0), vc[UV_TRANSFORM + 1].xy),
+                   vc[UV_TRANSFORM].zw);
+#endif
+#elif defined(UV_TRANSFORM)
+#ifdef MOVES_SECOND_LAYER
+    uv.zw = Moved(uv.zw, vc[UV_TRANSFORM], vc[UV_TRANSFORM + 1].xy);
+#else
+    uv.xy = Moved(uv.xy, vc[UV_TRANSFORM], vc[UV_TRANSFORM + 1].xy);
+#endif
+#endif
 #ifdef WARP_VERTEX
     // Two layers of a map that moves the coordinates, each with three rows (u, v, offset).
     vLayers.xy = Moved(uv.xy, vec4(vc[WARP_VERTEX].xy, vc[WARP_VERTEX + 2].xy), vc[WARP_VERTEX + 1].xy);
@@ -509,7 +516,7 @@ vec4 Material()
 #elif defined(HEIGHT_FOG)
     // The surface of a fog volume, denser the deeper the view goes on behind it: constant 1 =
     // (depth at which it is full, mix of the two layers, row of the ramp, least density).
-    vec4 color = SAMPLE(0, vTexCoord.xy) * vColor;
+    vec4 color = SAMPLE(0, vTexCoord.zw) * vColor;
     float behind = EyeDistance(texelFetch(uTexture4, ivec2(gl_FragCoord.xy), 0).r, fc[0]);
     float density = clamp(max((behind - vClip.w) / fc[1].x, fc[1].w), 0.0, 1.0);
 #ifdef FOG_RAMP
@@ -527,7 +534,7 @@ vec4 Material()
 
 #elif defined(CAUSTICS)
     // Moving light on the ground: one frame of a sheet of them, on top where the mesh asks for it.
-    vec3 color = SAMPLE(0, vTexCoord.xy).rgb + SAMPLE(1, fract(vTexCoord.xy) * fc[0].xy).rgb * vColor.a;
+    vec3 color = SAMPLE(0, vTexCoord.xy).rgb + SAMPLE(1, fract(vLayers.xy) * fc[0].xy + vLayers.zw).rgb * vColor.a;
     return vec4(color * vColor.rgb, 1.0);
 
 #else
@@ -681,7 +688,7 @@ const Family kFamilies[] = {
     { "SprParticle_Soft", "#define SOFT_UNIT 1\n", 0, false, 0, 0, 0 },
     { "SprParticle", "", 0, false, 0, 0, 0 },
     { "GeoParticle", "#define TINT 4\n#define LEAST_ALPHA 0\n#define FOG\n", 0, false, 0, 0, 0 },
-    { "Sly2UV", "#define TWO_LAYERS 0\n#define SECOND_UV\n#define LAYERS_ALPHA(a) 1.0\n#define FOG\n", 4, false, 0, 0, 0 },
+    { "Sly2UV", "#define TWO_LAYERS 0\n#define SECOND_UV\n#define MOVES_SECOND_LAYER\n#define LAYERS_ALPHA(a) 1.0\n#define FOG\n", 4, false, 0, 0, 0 },
     { "SlyCaustics", "#define CAUSTICS\n#define FOG\n", 4, false, 0, 0, 0 },
     { "SlyCharacter2", "#define TONED\n#define RAMP_UNIT 1\n#define AMBIENT_CUBE 10\n#define WORLD_ROWS 6\n#define ALPHA_SLOT 2\n#define FOG\n",
       4, true, 2, 3, 1 },
@@ -696,7 +703,7 @@ const Family kFamilies[] = {
       0, false, 0, 0, 0 },
     { "SlyDecal", "#define TWO_LAYERS 3\n#define MOVES_SECOND_LAYER\n#define LAYERS_ALPHA(a) a\n#define FOG\n", 4, false, 2, 4, 1 },
     { "SlyEnvMap", kEnvironment, 4, false, 2, 3, 5 },
-    { "SlyHeightFog", "#define HEIGHT_FOG\n#define WORLD_MATRIX\n#define WAVES 11\n#define FOG\n", 8, false, 0, 0, 0 },
+    { "SlyHeightFog", "#define HEIGHT_FOG\n#define MOVES_SECOND_LAYER\n#define WORLD_MATRIX\n#define WAVES 11\n#define FOG\n", 8, false, 0, 0, 0 },
     { "SlyMirror", "#define MIRROR\n#define FOG\n", 8, false, 2, 3, 6 },
     { "SlyPanorama", kPlain, 4, false, 1, 2, 1 },
     { "SlyProp", "#define PROP_TINT 7\n#define ALPHA_SLOT 2\n#define FOG\n", 4, false, 1, 2, 1 },
