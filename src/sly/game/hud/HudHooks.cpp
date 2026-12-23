@@ -162,7 +162,7 @@ void HudQueueObjectDraw2(ape::world::ApeObj* object, bool recurse)
         return;
     ape::ApeCallBuffer* calls = (g_game && g_game->openPassBuffers) ? g_game->openPassBuffers->current : nullptr;
     const uint32_t type = object->GetType();
-    if (calls && type == ape::world::kObjType_GeomInstance && int8_t(object->m_byteA8) > 0) {
+    if (calls && type == ape::world::kObjType_GeomInstance && object->m_byteA8 != 0) {
         auto* renderObj = static_cast<ape::world::ApeRenderObj*>(object);
         ape::world::ApeDrawRequest request;
         request.obj = renderObj;
