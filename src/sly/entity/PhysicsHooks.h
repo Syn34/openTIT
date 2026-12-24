@@ -81,7 +81,7 @@ struct TargetableBodySettings {
     float restitution = -1.0f;
     float linearDamping = -1.0f;
     float angularDamping = -1.0f;
-    float field_B8 = 1.0f;         // NOTE: written into the construction info (+0x11C), meaning unknown
+    float gravityFactor = 1.0f;
     uint32_t navType = 0;          // 0x29846DDA / 0x4438A28F mark the body a static nav obstacle
     uint32_t hitFlags = 0;         // the definition's +0x12C (bit 31: layer 5; bits 24-29: contact callbacks)
 };
@@ -90,7 +90,7 @@ struct TargetableBodySettings {
 // info (material and damping replaced where not negative, unit inertia),
 // carrying its name and ten of its properties; without a name a box shape
 // around the offset is built instead (none for a zero offset). A positive
-// mass makes dynamic bodies dynamic with that mass (quality 4), anything
+// mass makes the body dynamic with that mass (quality 4), anything
 // else fixed (quality 0). Collision layer: the template's property
 // 0x81D42737, else 5 with hit flag 31, 2 fixed, 3 keyframed, 4 otherwise.
 void* TargetableDefCCreateBody(const TargetableBodySettings& settings);

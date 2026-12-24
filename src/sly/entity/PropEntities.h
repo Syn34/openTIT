@@ -632,7 +632,7 @@ struct TargetableDefCDesc : ScriptedEntityDefDesc {
     float restitution = -1.0f;        // +0xAC attribute 0x5AF2884A
     float linearDamping = -1.0f;      // +0xB0 attribute 0xA1FDE21D
     float angularDamping = -1.0f;     // +0xB4 attribute 0x8933D0E0
-    float field_B8 = 1.0f;            // +0xB8 attribute 0xCEDD379A
+    float gravityFactor = 1.0f;       // +0xB8 "GravityScalar"
     float field_BC = -1.0f;           // +0xBC attribute 0x43B894DB
     PropDamageSettings damage;        // +0xC0 attributes 0x824F3B6F .. 0x86D97BF8
     float field_E8 = 0.0f;            // +0xE8 attribute 0x07EC64FF
@@ -657,7 +657,7 @@ public:
     ~TargetableDefC() override;
     ape::Vec3 bodyOffset{};            // 0xC0 (12 bytes used)
     ape::Vec3 aimOffset{};             // 0xD0 (12 bytes used) NOTE: name from GetAimPoint
-    float field_E0 = 1.0f;             // 0xE0
+    float gravityFactor = 1.0f;        // 0xE0
     float field_E4 = -1.0f;            // 0xE4
     PropDamageSettings damage;         // 0xE8
     float field_110 = 0.0f;            // 0x110

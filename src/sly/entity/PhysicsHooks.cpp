@@ -867,18 +867,16 @@ void* TargetableDefCCreateBody(const TargetableBodySettings& settings)
         body->SetAngularDamping(settings.angularDamping);
     if (settings.navType == kNavMode_Static1 || settings.navType == kNavMode_Static2)
         body->SetProperty(kProp_StaticNav, 1);
-    if (settings.mass < 0.0f) {
+    body->SetGravityFactor(settings.gravityFactor);
+    // The definition alone decides whether the item can move, not the level's
+    // body it is copied from.
+    if (settings.mass > 0.0f) {
+        body->SetMotionType(physics::MotionType::Dynamic);
+        body->SetQualityType(4);
+        body->SetMass(settings.mass);
+    } else {
         body->SetMotionType(physics::MotionType::Fixed);
         body->SetQualityType(0);
-    } else if (body->IsDynamic()) {
-        if (settings.mass == 0.0f) {
-            body->SetMotionType(physics::MotionType::Fixed);
-            body->SetQualityType(0);
-        } else {
-            body->SetMotionType(physics::MotionType::Dynamic);
-            body->SetQualityType(4);
-            body->SetMass(settings.mass);
-        }
     }
     uint32_t layer = 4;
     if (source && source->HasProperty(kProp_CollisionLayer))

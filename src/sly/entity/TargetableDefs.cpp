@@ -441,7 +441,7 @@ void TargetableDefCDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement*
             defaults.linearDamping = material.linearDamping;
             defaults.angularDamping = material.angularDamping;
         }
-        defaults.field_B8 = target->field_E0;
+        defaults.gravityFactor = target->gravityFactor;
         defaults.field_BC = target->field_E4;
         defaults.damage = target->damage;
         defaults.field_E8 = target->field_110;
@@ -467,7 +467,7 @@ void TargetableDefCDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement*
     elem->GetFloat(ape::NameHash("restitution"), &restitution, defaults.restitution);
     elem->GetFloat(ape::NameHash("linearDamping"), &linearDamping, defaults.linearDamping);
     elem->GetFloat(ape::NameHash("angularDamping"), &angularDamping, defaults.angularDamping);
-    elem->GetFloat(ape::NameHash("GravityScalar"), &field_B8, defaults.field_B8);
+    elem->GetFloat(ape::NameHash("GravityScalar"), &gravityFactor, defaults.gravityFactor);
     elem->GetFloat(ape::NameHash("LifetimeMax"), &field_BC, defaults.field_BC);
     for (int i = 0; i < 10; ++i) {
         // The blast push is only read for a positive blast scale.
@@ -494,7 +494,7 @@ void TargetableDefCDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement*
 
 // @func 0x001F85F0 TargetableDefC::TargetableDefC
 TargetableDefC::TargetableDefC(const TargetableDefCDesc& desc)
-    : ScriptedEntityDef(desc), bodyOffset(desc.bodyOffset), aimOffset(desc.aimOffset), field_E0(desc.field_B8),
+    : ScriptedEntityDef(desc), bodyOffset(desc.bodyOffset), aimOffset(desc.aimOffset), gravityFactor(desc.gravityFactor),
       field_E4(desc.field_BC), damage(desc.damage), field_110(desc.field_E8), field_114(desc.field_EC),
       field_118(desc.field_F0), navType(desc.navType)
 {
@@ -511,7 +511,7 @@ TargetableDefC::TargetableDefC(const TargetableDefCDesc& desc)
     body.restitution = desc.restitution;
     body.linearDamping = desc.linearDamping;
     body.angularDamping = desc.angularDamping;
-    body.field_B8 = field_E0;
+    body.gravityFactor = gravityFactor;
     body.navType = navType;
     body.hitFlags = hitFlags;
     templateBody = TargetableDefCCreateBody(body);
