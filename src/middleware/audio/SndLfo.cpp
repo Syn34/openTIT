@@ -118,7 +118,7 @@ void StepLfo(LfoSlot* slot, LfoOutput* out) {
     case 5: {  // rate of another LFO of the sound
         LfoSlot& other = lfos[slot->targetLfo_3];
         const uint32_t swing = ((uint32_t(other.baseRate_14) >> 8) * depth) >> 10;
-        other.rate_10 = other.baseRate_14 + ((int32_t(value * swing) >> 15) << 8);
+        other.rate_10 = other.baseRate_14 + (int32_t(value * swing) >> 15) * 256;
         break;
     }
     case 6: {  // depth of another LFO of the sound
