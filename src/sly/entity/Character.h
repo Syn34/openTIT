@@ -848,6 +848,10 @@ struct CharacterSplineQuery {
 // parent spline, marked with property flag 6), is not the excluded one and
 // whose bounding sphere comes within the radius of the point (0x001655D0).
 bool CharacterSplineFilter(ape::world::ApeSplineInstance* spline, const CharacterSplineQuery* query);
+// Whether the binocucom can be used while attached in this way (the attach
+// kind, layer 1 of movement state 3): on rails, points, poles, ledges and in
+// vehicles.
+bool AttachKindAllowsBinocucom(uint32_t kind);
 // Search for a sidle spline (kind 12) near a point, optionally within 45
 // degrees of a direction.
 struct CharacterSidleQuery {

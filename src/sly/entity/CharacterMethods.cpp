@@ -2386,13 +2386,7 @@ void Character::SetGadget(uint32_t templateName)
 
 namespace {
 constexpr int kAbility_Binocucom = 0x36;
-// Layer 1 states of layer 0 state 3 (what the character hangs from: point,
-// pole, chain, zipline, swing, hang, grind, track, spring, sidle, edge,
-// vehicle, stealth, none; table 0x00ACA644): whether the binocucom may be
-// used there (flag 0x20 of each entry). Only a point allows it.
-constexpr int kAttachState = 3;
-constexpr bool kAttachAllowsBinocucom[14] = {true,  false, false, false, false, false, false,
-                                             false, false, false, false, false, false, false};
+constexpr int kAttachState = 3;   // layer 0: holding on to a spline (layer 1: the attach kind)
 } // namespace
 
 // @func 0x0012E664 Character::CanUseBinocucom
@@ -2420,8 +2414,7 @@ bool Character::CanUseBinocucom()
         return true;
     if (move != kAttachState)
         return false;
-    const uint32_t attach = GetState(1);
-    return attach < 14 && kAttachAllowsBinocucom[attach];
+    return AttachKindAllowsBinocucom(GetState(1));
 }
 
 namespace {

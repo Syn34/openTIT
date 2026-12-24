@@ -3616,6 +3616,7 @@ struct AttachKindInfo {
     uint32_t idleClip;
     uint32_t clip10;
 };
+constexpr uint32_t kAttachKind_Binocucom = 0x40000000u;   // hands free enough for the binocucom
 constexpr uint32_t kAttachKind_BlendLand = 0x08000000u;   // the land clip blends in over Climb.LandBlendTime
 const AttachKindInfo kAttachKinds[15] = {
     {"Rail", 0xF8000000u, ape::NameHash("Attach_Rail_Land"), ape::NameHash("Attach_Rail_Idle"), 0x73F15741u},
@@ -3651,6 +3652,11 @@ using namespace objects;
 using components::g_physicsGravityScalar;
 
 } // namespace
+
+bool AttachKindAllowsBinocucom(uint32_t kind)
+{
+    return kind < 15 && (kAttachKinds[kind].flags & kAttachKind_Binocucom) != 0;
+}
 
 // Whether a spline instance's path is a closed loop (its t wraps around).
 // @func 0x0074CFE8 SplineIsClosed
