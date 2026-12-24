@@ -165,12 +165,12 @@ void ParseDamage(const XmlElement* elem, DamageSettings& d)
 {
     Read(elem, 0x2292672Du, d.impactScalarDyn);
     Read(elem, 0x068C9F24u, d.impactScalarKey);
-    Read(elem, 0x78165A40u, d.melee);
-    Read(elem, 0x2921EBC4u, d.blast);
+    Read(elem, ape::NameHash("MeleeScalar"), d.melee);
+    Read(elem, ape::NameHash("BlastScalar"), d.blast);
     Read(elem, 0x8B35FB41u, d.environment);
     Read(elem, 0x60DF3677u, d.environmentFire);
     Read(elem, 0x59FD719Eu, d.environmentElectric);
-    Read(elem, 0xBF59F589u, d.projectile);
+    Read(elem, ape::NameHash("ProjScalar"), d.projectile);
     Read(elem, 0x2BE4D623u, d.projectileReflect);
     Read(elem, 0x1F8FD8A6u, d.projectileRandomReflect);
     Read(elem, 0xBF21B013u, d.projectileAngle);

@@ -391,7 +391,7 @@ public:
     bool done = false;                 // +0x34
     bool field_35 = false;             // +0x35
     float flameA = 0.0f;               // +0x38 (XML 0x771571A7)
-    float flameB = 0.0f;               // +0x3C (XML 0x5AC9E44E)
+    float flameB = 0.0f;               // +0x3C (XML "StunDuration")
     uint32_t homingState = 0;          // +0x40 (XML 0x9178C4CB)
 };
 
@@ -482,7 +482,7 @@ struct DragonCollection {
 struct DragonPhase {
     char name[0x20] = {};                       // +0x00
     int32_t mode = 0;                           // +0x20 dragon mode the phase is for (XML 0x0489115B)
-    int32_t headCount = 0;                      // +0x24 heads alive when it runs (XML 0xBE8976CD)
+    int32_t headCount = 0;                      // +0x24 heads alive when it runs (XML "NumHeads")
     uint32_t collectionIndex = 0;               // +0x2C
     DragonCollection* current = nullptr;        // +0x30
     ape::ApeTArray<DragonCollection*> collections;   // +0x34

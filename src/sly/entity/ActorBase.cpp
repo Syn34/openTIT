@@ -30,7 +30,7 @@ namespace entity {
 namespace {
 // Message that makes an actor rebuild its nav obstacles (sent by scripts
 // after moving it). NOTE: name unknown.
-constexpr uint32_t kMsg_RefreshNavObstacles = 0xC39AF658u;
+constexpr uint32_t kMsg_RefreshNavObstacles = ape::NameHash("UpdateObstacle");
 constexpr uint32_t kFilterLayerMask = 0x1F;
 
 bool IsZero(const ape::Vec3& v)

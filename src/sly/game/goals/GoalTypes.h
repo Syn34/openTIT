@@ -48,7 +48,7 @@ public:
     bool startPaused = false;   // +0xA14 (XML 0x418A9FF0)
     bool paused = false;        // +0xA15
     bool showHud = true;        // +0xA16 (XML 0xDAC2D715)
-    float warnTime = 10.0f;     // +0xA18 (XML 0xD4A5405E) the HUD flashes every second below it
+    float warnTime = 10.0f;     // +0xA18 (XML "CountdownTime") the HUD flashes every second below it
 };
 
 // "GoalInput" (vtable 0x00B1F138): completes when a player presses a button
@@ -67,7 +67,7 @@ public:
     int32_t player = 0;        // +0xA0C (XML 0x368328E5, 0-8)
     uint32_t button = 0;       // +0xA10 "Button" action name
     int32_t direction = -1;    // +0xA14 index in the direction table, -1 for none
-    float threshold = 1.0f;    // +0xA18 (XML 0x0B3E876F, clamped to 0..1)
+    float threshold = 1.0f;    // +0xA18 (XML "AxisMagnitude", clamped to 0..1)
 };
 
 // "GoalCostume" (vtable 0x00B1E7B0): the player wears a costume.
@@ -124,7 +124,7 @@ public:
 
     float failLevel = 0.0f;     // +0xA0C (XML 0x56EF5AEB)
     float remaining = 0.0f;     // +0xA10
-    float duration = 0.0f;      // +0xA14 (XML 0x19E32604)
+    float duration = 0.0f;      // +0xA14 (XML "TrackingTime")
     int32_t player = 0;         // +0xA18 player of the last update
     ape::ApeTArray<BinocucomRecordTarget> targets;   // +0xA1C
 };
@@ -134,8 +134,8 @@ struct EntityChildLink {
     ape::Vec3 offset;            // +0x00 (XML 0x4A4D4D4D)
     uint32_t parentName = 0;     // +0x10 "Name"
     void* parent = nullptr;      // +0x14 resolved
-    uint32_t childName = 0;      // +0x18 (XML 0x373DE2C2)
-    // NOTE: option bits from XML 0x5D28E3FC, 0x9446A097, 0xD9159FE7,
+    uint32_t childName = 0;      // +0x18 (XML "HasChild")
+    // NOTE: option bits from XML 0x5D28E3FC, 0x9446A097, "HideArrow",
     // 0x09DA53D5, 0x04656B91, 0x310F51B2 (bits 30..25); unused by the goal.
     uint32_t options = 0;        // +0x1C
 };
@@ -404,7 +404,7 @@ public:
         uint32_t seqScript = 0;           // +0xF8 "SEQScript"
         float field_FC = 5.0f;            // +0xFC attribute 0x07D1DDF0
         float field_100 = 20.0f;          // +0x100 attribute 0x30F444C4
-        float pressWindow = 1.5f;         // +0x104 attribute 0x845B099B (>= 0): a press may start this early
+        float pressWindow = 1.5f;         // +0x104 attribute "PreInputDuration" (>= 0): a press may start this early
         float pressTolerance = 0.01f;     // +0x108 attribute 0xEC216027 (absolute)
         float field_10C = 0.0f;           // +0x10C attribute 0xE4BDDB03 (>= 0)
         float timeOffset = 0.0f;          // +0x110 attribute 0x5E29E81F: added to every event
@@ -450,7 +450,7 @@ public:
         uint32_t field_08 = 0;   // XML 0x3BAE1946
     };
     static constexpr int kMaxSubGames = 6;
-    // One round (0x3C bytes on the console, element 0xF09E81B8).
+    // One round (0x3C bytes on the console, element "MontageSequence").
     struct Round {
         uint32_t field_00 = 0;                 // +0x00 NOTE: never written
         ape::ApeTArray<RoundEntry> entries;    // +0x04
@@ -511,7 +511,7 @@ public:
         struct Customer {
             ape::Vec3 position{};              // +0x00 0xC2ABB83E
             uint32_t startDef = 0;             // +0x10 "StartDef"
-            uint32_t field_14 = 0;             // +0x14 0x17A49D68
+            uint32_t field_14 = 0;             // +0x14 "AttachBeerPart"
             uint32_t field_18 = 0;             // +0x18 0x474E5E89
             float field_1C = 0.0f;             // +0x1C 0x6E89F748
             uint32_t field_20 = 0;             // +0x20 0x41074EEF
@@ -906,7 +906,7 @@ public:
         uint8_t pad3[0x08];
     };
     enum SourceFlags : uint32_t {
-        kSource_CountMissing = 0x00800000,   // a missing entity counts as scored (XML 0x5D1967C0)
+        kSource_CountMissing = 0x00800000,   // a missing entity counts as scored (XML "NullComplete")
         kSource_Unmark       = 0x40000000,   // drop its marker when it scores
         kSource_Marked       = 0x80000000,   // shown with a marker
     };
@@ -993,12 +993,12 @@ public:
         float occlusionRadius = 0.0f;   // +0x78 "OcclusionRadius"
         float visibleFraction = 1.0f;   // +0x7C XML 0x6E3DE0E2 (0..1): visible pixel share needed
         uint32_t options = 0;           // +0x80 TargetOptions
-        float field_84 = 1.0f;          // +0x84 XML 0x2D72DAD4
+        float field_84 = 1.0f;          // +0x84 XML "DistancePenalty"
     };
 
     // Goal flags (+0xA28).
     enum PhotoFlags : uint32_t {
-        kPhoto_GadgetFlag   = 0x80000000u,   // XML 0x254881FC: binocucom flag 0x800 while active
+        kPhoto_GadgetFlag   = 0x80000000u,   // XML "ForceBinocucom": binocucom flag 0x800 while active
         kPhoto_ReportGroup  = 0x40000000u,   // XML 0x81213F1D: each photo advances the job's group
         kPhoto_CharacterFlag = 0x20000000u,  // XML 0x5845B273: character flag +0x2C7 bit 6 while active
     };

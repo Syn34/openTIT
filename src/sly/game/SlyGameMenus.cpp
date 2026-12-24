@@ -198,9 +198,9 @@ uint32_t MenuPageName(int page)
 }
 
 // Listener key and message of "the game pauses" (the resume message is
-// 0x560A2252 on the same key). NOTE: names unknown.
+// "PauseDisabled" on the same key)
 constexpr uint32_t kListen_Game = 0x846BF162u;
-constexpr uint32_t kGameMsg_Paused = 0x2EB3CC8Bu;
+constexpr uint32_t kGameMsg_Paused = ape::NameHash("PauseEnabled");
 constexpr uint32_t kPauseAllGroupsButMenu = 0xFFBFFFFFu;
 // Map / status element (type 0x10000, name in 0x00F64D48). NOTE: name unknown.
 constexpr uint32_t kMapElement = ape::NameHash("MapMenu");
@@ -1133,7 +1133,7 @@ void SlyGame::ReturnToHideout()
         return;
     }
     // Outside an episode: the level's own hideout (level parameter
-    // 0x10B8A275).
+    // "QuitLevel").
     const uint32_t hideout = game->levelParams ? game->levelParams->hashes158C[4] : 0;
     if (hideout != 0) {
         g_letterboxWasVisible = false;
@@ -1602,7 +1602,7 @@ void SlyGame::ResumeFromPause()
 {
     // NOTE: key and message names unknown.
     constexpr uint32_t kResumeKey = 0x846BF162u;
-    constexpr uint32_t kResumeMessage = 0x560A2252u;
+    constexpr uint32_t kResumeMessage = ape::NameHash("PauseDisabled");
     constexpr uint32_t kResumeAllGroupsButMenu = 0xFFBFFFFFu;
 
     SetEngineUpdateMasks(0xFF);

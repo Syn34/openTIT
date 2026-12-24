@@ -570,7 +570,7 @@ void MsDecibelAI::OnMessage(const entity::EntityMessage& msg)
 {
     // NOTE: the message names are not in the binary.
     constexpr uint32_t kMsg_ShockWave = ape::NameHash("LargeShockwave");
-    constexpr uint32_t kMsg_ShockWave2 = 0xB94DFB74u;
+    constexpr uint32_t kMsg_SmallShockwave = ape::NameHash("SmallShockwave");
     constexpr uint32_t kMsg_FlagOff = ape::NameHash("vulnerable");
     constexpr uint32_t kMsg_FlagOn = ape::NameHash("Invulnerable");
     constexpr uint32_t kMsg_PreviousPoint = ape::NameHash("TraverseD");
@@ -584,7 +584,7 @@ void MsDecibelAI::OnMessage(const entity::EntityMessage& msg)
     };
     switch (msg.id) {
     case kMsg_ShockWave:
-    case kMsg_ShockWave2:
+    case kMsg_SmallShockwave:
         shockWaveActive = true;
         shockWaveRadius = 0.0f;
         break;

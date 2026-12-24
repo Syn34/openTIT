@@ -21,7 +21,7 @@ constexpr uint32_t kAttr_DeathType     = ape::NameHash("DeathType");  // NOTE: n
 constexpr uint32_t kAttr_DamageAmount  = ape::NameHash("DamageAmount");
 // NOTE: the five flags below have no recovered names.
 constexpr uint32_t kAttr_DeathFlag0 = ape::NameHash("ForceDeath");
-constexpr uint32_t kAttr_DeathFlag1 = 0x98FD6F46;
+constexpr uint32_t kAttr_DeathForceRewind = ape::NameHash("ForceRewind");
 constexpr uint32_t kAttr_DeathFlag2 = 0x945416B0;
 constexpr uint32_t kAttr_DeathFlag3 = 0xF1D47360;
 constexpr uint32_t kAttr_DeathFlag4 = 0xF403C89E;
@@ -50,7 +50,7 @@ public:
     void* script = nullptr;                 // 0xB8 the script, looked up at load
     int physicsState = -1;                  // 0xBC
     float damage = 0.0f;                    // 0xC0
-    bool flag0 = false;                     // 0xC4 bit 31 (attribute 0x98FD6F46)
+    bool flag0 = false;                     // 0xC4 bit 31 (attribute "ForceRewind")
     bool flag1 = false;                     // 0xC4 bit 30 (attribute 0xF403C89E)
 };
 

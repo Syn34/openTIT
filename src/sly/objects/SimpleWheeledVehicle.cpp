@@ -160,7 +160,7 @@ namespace attr {
 // Attribute names of the settings (hashes; the quoted names are recovered).
 constexpr uint32_t kMass = ape::NameHash("Mass");
 constexpr uint32_t kColSize = ape::NameHash("ColSize");
-constexpr uint32_t kField330 = 0x08DE1355u;
+constexpr uint32_t kGroundClearance = ape::NameHash("GroundClearance");
 constexpr uint32_t kField334 = 0xFA3B9D65u;
 constexpr uint32_t kWheelValues[4] = {0x3FE174A3u, 0xBCA380E0u, 0xF8352638u, 0x0EC601EBu};
 constexpr uint32_t kWheelNames[4] = {0x507A8FF1u, 0xBF2DCF52u, 0x1184692Au, 0x1F5F1D39u};
@@ -170,7 +170,7 @@ constexpr uint32_t kHornScript = ape::NameHash("HornScript");
 constexpr uint32_t kGunScript = 0xAEFB8B49u;
 constexpr uint32_t kGravityScaler = ape::NameHash("GravityScaler");
 constexpr uint32_t kMaxSpeed = ape::NameHash("MaxSpeed");
-constexpr uint32_t kField37C = 0x34FDB56Bu;
+constexpr uint32_t kThrottleResponse = ape::NameHash("ThrottleResponse");
 constexpr uint32_t kMaxAcceleration = ape::NameHash("maxAcceleration");
 constexpr uint32_t kTurboMaxSpeed = ape::NameHash("TurboMaxSpeed");
 constexpr uint32_t kField388 = 0xB2858F69u;
@@ -197,7 +197,7 @@ void SimpleWheeledVehicleSettings::Parse(ape::xml::XmlElement* e)
     mass = std::max(mass, 0.0f);
     const ape::Vec3 colSizeDefault = colSize;
     e->GetVec3(attr::kColSize, &colSize.x, &colSizeDefault.x);
-    e->GetFloat(attr::kField330, &field_330, field_330);
+    e->GetFloat(attr::kGroundClearance, &field_330, field_330);
     e->GetFloat(attr::kField334, &field_334, field_334);
     for (int i = 0; i < 4; ++i)
         e->GetFloat(attr::kWheelValues[i], &wheelValues[i], wheelValues[i]);
@@ -210,7 +210,7 @@ void SimpleWheeledVehicleSettings::Parse(ape::xml::XmlElement* e)
     e->GetHash(attr::kGunScript, &gunScript, gunScript);
     e->GetFloat(attr::kGravityScaler, &gravityScaler, gravityScaler);
     e->GetFloat(attr::kMaxSpeed, &maxSpeed, maxSpeed);
-    e->GetFloat(attr::kField37C, &field_37C, field_37C);
+    e->GetFloat(attr::kThrottleResponse, &field_37C, field_37C);
     e->GetFloat(attr::kMaxAcceleration, &maxAcceleration, maxAcceleration);
     e->GetFloat(attr::kTurboMaxSpeed, &turboMaxSpeed, turboMaxSpeed);
     e->GetFloat(attr::kField388, &field_388, field_388);
@@ -517,7 +517,7 @@ void SimpleWheeledVehicle::MarkWheelMaterials()
 // @func 0x00247068 SimpleWheeledVehicle::CreateBody
 // The body is a character body cloned from the definition's template: a
 // sphere of half the smaller of ColSize's width and depth, dropped by
-// attribute 0x08DE1355 below the box bottom, and the ColSize box standing
+// attribute "GroundClearance" below the box bottom, and the ColSize box standing
 // on the origin, in the vehicle's collision group (layer 8). It starts at
 // the vehicle's transform, belongs to the entity and reports contacts to
 // the listener interface. Then the four visual wheels: radius from the
@@ -1336,7 +1336,7 @@ void SimpleWheeledVehicle::IntegrateBody(float dt)
 //    faster than 1 m/s, decaying to 0 when nearly still), never more than
 //    45 degrees from world up;
 //  * the four wheels cast a ray down from hub height at the box corners
-//    (ColSize inset by 0.1) through attributes 0x08DE1355 + 0xFA3B9D65 + 0.1;
+//    (ColSize inset by 0.1) through attributes "GroundClearance" + 0xFA3B9D65 + 0.1;
 //  * the spinning bones (wheelNames) take their rest pose dropped onto the
 //    ground, spin with the forward speed over the wheel radius, and the
 //    front pair turns with the stick (up to 20 degrees at 70 degrees/s);

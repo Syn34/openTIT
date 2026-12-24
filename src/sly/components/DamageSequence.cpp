@@ -14,7 +14,7 @@ namespace components {
 
 namespace {
 constexpr uint32_t kVar_This = ape::NameHash("this");
-constexpr uint32_t kMsg_Damaged = 0x69988172u;   // posted by ScriptedEntity::Damage
+constexpr uint32_t kMsg_Damaged = ape::NameHash("EntityDamaged");   // posted by ScriptedEntity::Damage
 constexpr float kFirstUpdate = 0.0167f;          // NOTE: 0x3F9119CE as float
 constexpr uint32_t kVar_Part = ape::NameHash("Child");  // NOTE: variable name unknown
 constexpr uint32_t kGroup_DamageSequence = 0xBD27942Du;

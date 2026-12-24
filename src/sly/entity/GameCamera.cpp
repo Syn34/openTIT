@@ -27,7 +27,7 @@ namespace {
 
 // Message ids handled by the camera.
 constexpr uint32_t kMsg_ReactivateMode = ape::NameHash("Activate");  // the top mode starts over
-constexpr uint32_t kMsg_ResetBlend = 0x5A5F3B9B;       // restart the blend for a moment
+constexpr uint32_t kMsg_ResetBlend = ape::NameHash("ClearEase");       // restart the blend for a moment
 
 // Animation events that hold / release the animated view.
 constexpr uint32_t kEvent_HoldA = 0x5564C0C9;

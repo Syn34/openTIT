@@ -75,7 +75,7 @@ public:
     // the two touch points must face the character within the horizontal
     // angle and cross the forward line. `outPoint` receives the crossing (at
     // the contact reference height), `outNormal` the wall normal; `outLedge`
-    // is set when a touched body carries property 0x15E9DC74 and
+    // is set when a touched body carries property "ClimbableAttach" and
     // `outSurface` receives the body's surface material (0x002CCFF0).
     bool FindWall(const ape::Vec3& position, bool grab, ape::Vec3* outPoint, ape::Vec3* outNormal,
                   bool* outLedge, uint8_t* outSurface);

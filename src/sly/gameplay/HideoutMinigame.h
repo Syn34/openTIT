@@ -243,7 +243,7 @@ public:
     // without the board, is marked 0xBA291C90), 0x003C5E38 the costumes
     // (towards the van the gang but Bentley is marked 0x32A3716C). Entity
     // 0x155B95D2 plays its idle clip when leaving the costumes or ThiefNet;
-    // with the board 0x27EAE169 Bentley's station is marked 0xB6162705
+    // with the board "TimeMachineWest" Bentley's station is marked 0xB6162705
     // towards the van.
     void LeaveThiefNetView();
     void LeaveArcadeView();
@@ -266,7 +266,7 @@ public:
 
     // 0x003BC718: the level select comes up: the board page's state plays,
     // the characters but Murray take their places, Bentley's station is
-    // marked 0x32A3716C unless the board is the 0x27EAE169 one, the status
+    // marked 0x32A3716C unless the board is the "TimeMachineWest" one, the status
     // element names the episode, and the time travel hint shows once.
     void ShowLevelSelect();
     // 0x003BC8F0: the costume select comes up: the stations' states are

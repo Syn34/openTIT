@@ -232,7 +232,7 @@ struct GuiObjectDesc {
     uint32_t align = 0;                  // +0x70 GuiAlign bits
     uint32_t anchor = 0;                 // +0x74 GuiAlign bits
     bool visible = true;                 // +0x78 "visible"
-    bool flag30 = false;                 // +0x79 attribute 0xFFD1EC91
+    bool flag30 = false;                 // +0x79 attribute "TakeFocus"
     bool expand = false;                 // +0x7A attribute 0x7ABBD29A ("expand" property)
     bool inheritScale = true;            // +0x7B "inheritscale"
     bool inheritRgb = true;              // +0x7C "inheritrgb"
@@ -254,7 +254,7 @@ public:
         kFlag_InheritRgb   = 1u << 27,
         kFlag_InheritScale = 1u << 28,
         kFlag_Expand       = 1u << 29,   // fill the parent ("expand"; XML attribute 0x7ABBD29A)
-        kFlag_30           = 1u << 30,   // attribute 0xFFD1EC91: can take the pad focus
+        kFlag_30           = 1u << 30,   // attribute "TakeFocus": can take the pad focus
         kFlag_Visible      = 1u << 31,
     };
 

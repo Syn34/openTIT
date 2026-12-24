@@ -1,4 +1,4 @@
-// openTIT - The game's own GUI label (GUI type 100, element 0xBDDD8ECD,
+// openTIT - The game's own GUI label (GUI type 100, element "BinocucomLabel",
 // vtable 0x00B1C9D0, 0x120 bytes): a label whose text is typed out one
 // character at a time, followed by an optional "cursor" text (laid out after
 // the last typed character and animated with it).
@@ -51,7 +51,7 @@ private:
     void SetCursorText(const char* cursor);
 };
 
-// GUI factory of the element 0xBDDD8ECD (0x0024F758): a label with the
+// GUI factory of the element "BinocucomLabel" (0x0024F758): a label with the
 // "cursor" attribute; null without a font.
 ape::ApeGuiObject* CreateTypewriterLabel(ape::xml::XmlDocument* doc, ape::xml::XmlElement* element,
                                          const ape::GuiObjectDesc& base, ape::ApeGuiObject* source);

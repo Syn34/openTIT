@@ -4,6 +4,7 @@
 // last round is played again at the end, three lost games of a round lose
 // the montage. The montage's camera follows the running game's camera.
 #include "sly/gameplay/MinigameClasses.h"
+#include "ape/core/ApeString.h"
 
 #include "ape/math/ApeMath.h"
 #include "sly/camera/CameraModes.h"
@@ -31,11 +32,11 @@ namespace {
 
 // Cutscene scripts. NOTE: names unknown.
 constexpr uint32_t kCutscene_Start = 0x0174DB61u;   // the start delay ran out
-constexpr uint32_t kCutscene_Cue = 0x04EC60DAu;     // before a round's cutscene and after a lost game
+constexpr uint32_t kCutscene_Cue = ape::NameHash("WipeA");     // before a round's cutscene and after a lost game
 constexpr uint32_t kCutscene_LostA = 0xFACB95AAu;   // a lost game (one of two at random)
 constexpr uint32_t kCutscene_LostB = 0x10573548u;
 // HUD elements. NOTE: names unknown.
-constexpr uint32_t kHud_LossPopup = 0x46842D05u;    // popup counting the round's lost games
+constexpr uint32_t kHud_LossPopup = ape::NameHash("MontageCounter");    // popup counting the round's lost games
 constexpr uint32_t kHud_GameCounter = 0xBB9F16F3u;  // field 0: games played, field 1: games of the round
 
 constexpr float kStartDelay = 0.05f;

@@ -21,7 +21,7 @@ public:
 
     // The description's sound and volume, overridden by the sound tag set
     // (0x04B6D0EF) of a sound instance object: name (0x0024728B), volume
-    // (0x4D421650), 2D (0xC33D2173) and auto play (0x1EF59619, on by
+    // ("VolumeScale"), 2D (0xC33D2173) and auto play (0x1EF59619, on by
     // default) (0x000D3BB4).
     explicit SoundEntity(const SoundEntityInstanceDesc& desc);
     ~SoundEntity() override;

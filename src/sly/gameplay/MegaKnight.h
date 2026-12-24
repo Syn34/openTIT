@@ -459,7 +459,7 @@ public:
     // Slot 11 (+0x2C): the boss leaves this phase for `next`.
     virtual void OnExit(uint32_t next);
     // Slots 12-15: events the boss forwards (12: 0x0030932C, 13: an
-    // interaction (0x0030912C), 14: message 0x39F6520D, 15: message
+    // interaction (0x0030912C), 14: message "TargetMiss", 15: message
     // 0xD39C61BE). NOTE: the meanings are not decoded.
     virtual void OnEventA();
     virtual void OnEventB();

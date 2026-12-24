@@ -620,8 +620,8 @@ void HackShooterEventDesc::Parse(ape::xml::XmlElement* element)
         element->GetBool(ape::NameHash("Directional"), &followFlag31, false);
         element->GetFloat(0xBD63705Cu, &chaseRange, 0.0f);
         element->GetFloat(0x8732C520u, &chaseSpeed, 0.0f);
-        element->GetHash(0x63278722u, &splineOnAlignX, 0);
-        element->GetHash(0xD8B20AB6u, &splineOnAlignY, 0);
+        element->GetHash(ape::NameHash("PassSpline"), &splineOnAlignX, 0);
+        element->GetHash(ape::NameHash("ForwardSpline"), &splineOnAlignY, 0);
         element->GetBool(ape::NameHash("relativeMotion"), &field_19, false);
         element->GetBool(0x19BBB415u, &followFlag27, false);
         element->GetBool(0xF520E524u, &screenAnchored, false);
@@ -632,7 +632,7 @@ void HackShooterEventDesc::Parse(ape::xml::XmlElement* element)
         element->GetHash(ape::NameHash("Point"), &startInstance, 0);
         if (element->GetHash(0x8D14DBDFu, &scriptA0, 0) == ape::xml::kQuery_Ok)
             playScriptA0 = true;
-        if (element->GetHash(0xDD79D113u, &scriptA4, 0) == ape::xml::kQuery_Ok)
+        if (element->GetHash(ape::NameHash("AttackScript"), &scriptA4, 0) == ape::xml::kQuery_Ok)
             playScriptA4 = true;
     }
 
@@ -1289,7 +1289,7 @@ void MinigameB20748::EnterInitials(float dt)
     constexpr uint32_t kPadPrevious = 0x02;
     constexpr uint32_t kPadBack = 0x40;
     constexpr uint32_t kPadConfirm = 0x80;
-    constexpr uint32_t kScript_Click = 0xF261F542u;
+    constexpr uint32_t kScript_Click = ape::NameHash("HighScoreButton");
     constexpr float kRepeatDelay = 0.4f;
     constexpr float kBlinkPeriod = 0.6f;
     constexpr int kLetters = 4;

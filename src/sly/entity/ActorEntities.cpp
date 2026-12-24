@@ -995,8 +995,8 @@ bool SoundActorB17728::AdvanceWrap(float elapsed, float duration)
 namespace {
 // Alternative slot states of SoundActorB17270. NOTE: names unknown; the
 // plain ones are the slot names.
-constexpr uint32_t kB17270_Slot2Engaged = 0xDBA69E75u;
-constexpr uint32_t kB17270_Slot6Alt = ape::NameHash("attackRampdown");
+constexpr uint32_t kB17270_AttackRampup = ape::NameHash("AttackRampup");
+constexpr uint32_t kB17270_AttackRampdown = ape::NameHash("attackRampdown");
 constexpr float kScriptStep = 1.0f / 60.0f;
 
 bool B17270Waiting(SoundActorB17270* actor, float elapsed, float duration, bool coolDown)
@@ -1068,9 +1068,9 @@ void SoundActorB17270::SetSlotState(int index, bool immediate)
             return;
         uint32_t state;
         if (index == 2)
-            state = (field_355 && engaged) ? kB17270_Slot2Engaged : kSlotNames[2];
+            state = (field_355 && engaged) ? kB17270_AttackRampup : kSlotNames[2];
         else
-            state = field_355 ? kB17270_Slot6Alt : kSlotNames[6];
+            state = field_355 ? kB17270_AttackRampdown : kSlotNames[6];
         if (animScript->SetState(state) && immediate)
             animScript->Update(kScriptStep);
         return;
@@ -1674,8 +1674,8 @@ namespace {
 // Script message posted when an interaction with the tween actor begins.
 // NOTE: names unknown.
 constexpr uint32_t kMsgKey_TweenBegin = ape::NameHash("TgtRange");
-constexpr uint32_t kMsg_TweenBegin = 0x57C66C13u;
-constexpr uint32_t kMsg_Damaged = 0x69988172u;
+constexpr uint32_t kMsg_TweenBegin = ape::NameHash("InteractBegin");
+constexpr uint32_t kMsg_Damaged = ape::NameHash("EntityDamaged");
 } // namespace
 
 // @func 0x001EE3E4 TweenActor::InteractionBegin
@@ -1940,7 +1940,7 @@ bool InteractivePropB::UpdateUseState()
     constexpr uint32_t kUseClip = 0xBDBF4061u;
     constexpr uint32_t kVar_Usable = ape::NameHash("StealSafe");  // see CanInteractWith
     constexpr uint32_t kReleaseScriptState = ape::NameHash("StealSuccess");
-    constexpr uint32_t kKnockEvent = 0x10BD7285u;
+    constexpr uint32_t kEvent_TimedStealFail = ape::NameHash("TimedSteal_Fail");
     Entity* user = InteractionUser(EntityInteraction(this));
     if (user && !user->HasTypeBit(3))
         user = nullptr;
@@ -2010,7 +2010,7 @@ bool InteractivePropB::UpdateUseState()
             hit.data.knock.knockback = 0.0f;
             static_cast<ScriptedEntity*>(user)->OnHitCategory3(hit);
             GameEvent event{};
-            InitEvent1C(event, kKnockEvent, 0, 0);
+            InitEvent1C(event, kEvent_TimedStealFail, 0, 0);
             g_game->RecordEvent(0, event);
             SetState(0, 2);
             return false;
@@ -2417,7 +2417,7 @@ void TweenActor::Reset(bool completed)
         return;
     user->SetTimeScale(ape::NameHash("Idle"), false);  // NOTE: slot 32 with these arguments
     InteractionClearFlag20(interaction);
-    EntityPostScriptMessage(this, ape::NameHash("TgtRange"), 0xEE3E52C5u, 0);
+    EntityPostScriptMessage(this, ape::NameHash("TgtRange"), ape::NameHash("InteractEnd"), 0);
     PlayerBlockSetValue10D8(user->PlayerSlot(), field_3C8);
     if (completed) {
         if (field_358) {

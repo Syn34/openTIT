@@ -34,7 +34,7 @@ public:
     entity::Entity* Spawn(entity::EntityPlacement* placement) override;
 };
 
-// Definition loader of the AI character element 0xF004220B (0x0001BFE0):
+// Definition loader of the AI character element "AIEntity" (0x0001BFE0):
 // a character definition (CreateCharacterDef's parsing and tuning blocks)
 // that spawns AICharacter.
 entity::EntityDef* CreateAICharacterDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,

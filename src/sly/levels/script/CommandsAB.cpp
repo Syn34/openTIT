@@ -42,7 +42,7 @@ constexpr uint32_t kAttrButton = AnimHash("Button");
 constexpr uint32_t kAttrQte14 = 0x0F7D01C3u;      // NOTE: name unknown
 constexpr uint32_t kAttrFailEvent = AnimHash("FailEvent");
 constexpr uint32_t kAttrWaitTime = AnimHash("WaitTime");
-constexpr uint32_t kAttrArc10 = 0x6D8F483Au;      // NOTE: name unknown
+constexpr uint32_t kAttrArcUpAngleMin = ape::NameHash("UpAngleMin");
 constexpr uint32_t kAttrArcAngle = AnimHash("ArcAngle");
 constexpr uint32_t kAttrLookTime = AnimHash("LookTime");
 constexpr uint32_t kAttrChase0C = 0x14929F25u;    // NOTE: names unknown for ParisChaseQTE
@@ -50,8 +50,8 @@ constexpr uint32_t kAttrChase10 = 0x2EC28132u;
 constexpr uint32_t kAttrChase11 = 0xBCDD3C19u;
 constexpr uint32_t kAttrEnabled = AnimHash("enabled");
 constexpr uint32_t kAttrMinigame0C = 0xF19B0C5Au; // NOTE: names unknown for the minigame switches
-constexpr uint32_t kAttrMinigame0D = 0xFA4A62D8u;
-constexpr uint32_t kAttrMinigame0E = 0xCE13953Du;
+constexpr uint32_t kAttrMinigameAllowMovement = ape::NameHash("AllowMovement");
+constexpr uint32_t kAttrMinigameAllowThrow = ape::NameHash("AllowThrow");
 constexpr uint32_t kAttrMinigame0F = 0x00814A44u;
 constexpr uint32_t kAttrMinigame10 = 0xFE2AAC3Cu;
 constexpr uint32_t kAttrMinigame11 = 0x6C06B3AFu;
@@ -82,14 +82,14 @@ int32_t ReadPlayerNum(XmlElement* element, uint32_t attr)
 
 namespace {
 constexpr uint32_t kTagPageMovie = AnimHash("MOVIE");
-constexpr uint32_t kAttrPagesCondition = 0x42E874AAu;   // NOTE: name unknown (int variable)
+constexpr uint32_t kAttrPagesControlVar = ape::NameHash("ControlVar");   // int variable
 constexpr uint32_t kAttrPagesColorA = 0x3060AABFu;      // NOTE: name unknown
 constexpr uint32_t kAttrPagesColorB = 0xBF1E5566u;      // NOTE: name unknown
 constexpr uint32_t kAttrPagesBlocking = ape::NameHash("waitUntilFinished");
 constexpr uint32_t kAttrPagesLetterbox = 0x9C6B7DABu;   // NOTE: name unknown
 constexpr uint32_t kAttrPagesPrompt = AnimHash("PROMPT");
 constexpr uint32_t kAttrPagesFade = AnimHash("fade");
-constexpr uint32_t kAttrPagesFlagB = 0x4DFD4BFEu;       // NOTE: name unknown
+constexpr uint32_t kAttrPagesFlagB = ape::NameHash("FadeDone");
 constexpr uint32_t kAttrPagesFlag0 = 0x367CF240u;       // NOTE: name unknown
 } // namespace
 
@@ -163,7 +163,7 @@ SeqDialogPagesScriptCommand::SeqDialogPagesScriptCommand(XmlElement* element)
         AddPage(child->GetString("name"));
     element->GetVec2(AnimHash("Scale"), m_scale, m_scale);
     element->GetVec2(AnimHash("Offset"), m_offset, m_offset);
-    element->GetHash(kAttrPagesCondition, &m_condition, m_condition);
+    element->GetHash(kAttrPagesControlVar, &m_condition, m_condition);
     element->GetColor(kAttrPagesColorA, reinterpret_cast<ape::xml::Color8*>(m_colorA),
                       reinterpret_cast<const ape::xml::Color8*>(m_colorA));
     element->GetColor(kAttrPagesColorB, reinterpret_cast<ape::xml::Color8*>(m_colorB),
@@ -455,7 +455,7 @@ public:
 
 private:
     int32_t m_playerNum = 0;   // +0x0C "PlayerNum"
-    float m_value10 = 0.0f;    // +0x10 attribute 0x6D8F483A
+    float m_value10 = 0.0f;    // +0x10 attribute "UpAngleMin"
     float m_arcAngle = 0.0f;   // +0x14 "ArcAngle"
     float m_lookTime = 0.0f;   // +0x18 "LookTime"
 };
@@ -472,7 +472,7 @@ ApeAnimScriptCommand* SeqArcQteCommand::Create(XmlElement* element) const
 {
     auto* command = new SeqArcQteCommand();
     command->m_playerNum = ReadPlayerNum(element, kAttrPlayerNum);
-    element->GetFloat(kAttrArc10, &command->m_value10, command->m_value10);
+    element->GetFloat(kAttrArcUpAngleMin, &command->m_value10, command->m_value10);
     element->GetFloat(kAttrArcAngle, &command->m_arcAngle, command->m_arcAngle);
     element->GetFloat(kAttrLookTime, &command->m_lookTime, command->m_lookTime);
     return command;
@@ -486,18 +486,18 @@ void SeqArcQteCommand::Execute(ApeAnimScriptInstance*, ApeAnimScriptState*)
 
 // ---------------------------------------------------------------------------
 // Hash 0x58A0F34C (#238, name unknown): button QTE over a list of actors in the
-// sequence. NOTE: the console parses the <0x286A440C> actor records but the
+// sequence. NOTE: the console parses the <"MashEntity"> actor records but the
 // sequence command it builds (0x0043554C) copies them.
 
 namespace {
-constexpr uint32_t kTagQteActor = 0x286A440Cu;         // NOTE: element name unknown
-constexpr uint32_t kAttrQteActor08 = 0x3EE71C7Au;      // NOTE: name unknown
+constexpr uint32_t kTagQteActor = ape::NameHash("MashEntity");
+constexpr uint32_t kAttrQteActorMashAnim = ape::NameHash("MashAnim");
 constexpr uint32_t kAttrQteActor0C = ape::NameHash("IdleAnim");
 constexpr uint32_t kAttrQtePlayer = ape::NameHash("PlayerNum");  // NOTE: name unknown (-1 = 0)
 constexpr uint32_t kAttrQteButton = AnimHash("Button");
-constexpr uint32_t kAttrQte28 = 0xBD79437Du;           // NOTE: name unknown
-constexpr uint32_t kAttrQte2C = 0x3EE9A5E8u;           // NOTE: name unknown
-constexpr uint32_t kAttrQte30 = 0x3EEC218Cu;           // NOTE: name unknown
+constexpr uint32_t kAttrQteMashDuration = ape::NameHash("MashDuration");
+constexpr uint32_t kAttrQteMashGain = ape::NameHash("MashGain");
+constexpr uint32_t kAttrQteMashLoss = ape::NameHash("MashLoss");
 constexpr uint32_t kAttrQte34 = 0x32261AEBu;           // NOTE: name unknown
 } // namespace
 
@@ -537,16 +537,16 @@ SeqActorQteCommand::SeqActorQteCommand(XmlElement* element)
         Actor actor;
         child->GetHash(kAttrEntity, &actor.entity, 0);
         child->GetHash(kAttrQteActor0C, &actor.hash0C, 0);
-        child->GetHash(kAttrQteActor08, &actor.hash08, 0);
+        child->GetHash(kAttrQteActorMashAnim, &actor.hash08, 0);
         m_actors.push_back(actor);
     }
     int32_t player = -1;
     element->GetInt(kAttrQtePlayer, &player, -1);
     m_player = player == -1 ? 0 : player;
     element->GetHash(kAttrQteButton, &m_button, m_button);
-    element->GetFloat(kAttrQte28, &m_value28, m_value28);
-    element->GetFloat(kAttrQte2C, &m_value2C, m_value2C);
-    element->GetFloat(kAttrQte30, &m_value30, m_value30);
+    element->GetFloat(kAttrQteMashDuration, &m_value28, m_value28);
+    element->GetFloat(kAttrQteMashGain, &m_value2C, m_value2C);
+    element->GetFloat(kAttrQteMashLoss, &m_value30, m_value30);
     element->GetFloat(kAttrQte34, &m_value34, m_value34);
 }
 
@@ -719,7 +719,7 @@ public:
     ApeAnimScriptCommand* Create(XmlElement* element) const override;
 
 private:
-    bool m_flags[6] = {};  // +0x0C..+0x11 attributes 0xF19B0C5A, 0xFA4A62D8, 0xCE13953D,
+    bool m_flags[6] = {};  // +0x0C..+0x11 attributes 0xF19B0C5A, "AllowMovement", "AllowThrow",
                            // 0x00814A44, 0xFE2AAC3C, 0x6C06B3AF
 };
 
@@ -734,7 +734,7 @@ SeqMinigameControlCommand::~SeqMinigameControlCommand() = default;
 ApeAnimScriptCommand* SeqMinigameControlCommand::Create(XmlElement* element) const
 {
     auto* command = new SeqMinigameControlCommand();
-    const uint32_t attrs[6] = {kAttrMinigame0C, kAttrMinigame0D, kAttrMinigame0E,
+    const uint32_t attrs[6] = {kAttrMinigame0C, kAttrMinigameAllowMovement, kAttrMinigameAllowThrow,
                                kAttrMinigame0F, kAttrMinigame10, kAttrMinigame11};
     for (int i = 0; i < 6; ++i)
         element->GetBool(attrs[i], &command->m_flags[i], command->m_flags[i]);

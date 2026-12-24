@@ -772,10 +772,10 @@ constexpr uint32_t kScript_PlatformA = 0x454F68A7u;
 constexpr uint32_t kScript_PlatformB = 0x048D2280u;
 constexpr uint32_t kScriptVar_Object = 0x0027469Eu;
 constexpr uint32_t kScriptState_Spawn = ape::NameHash("Spawn");
-constexpr uint32_t kScriptState_PlatformOff = 0x4A5CA6A4u;
+constexpr uint32_t kScriptState_PlatformOff = ape::NameHash("ForceOff");
 // States of the boss's platform script (+0x3AC).
-constexpr uint32_t kBossPlatform_Idle = 0x0590D9BBu;
-constexpr uint32_t kBossPlatform_Full = 0xD6E3A3F3u;
+constexpr uint32_t kBossPlatform_LaserOff = ape::NameHash("Laser_Off");
+constexpr uint32_t kBossPlatform_LaserOn = ape::NameHash("Laser_On");
 
 // A script instance bound to `object` through the object variable 0x0027469E.
 ape::ApeAnimScriptInstance* StartPlatformScript(uint32_t scriptName, ape::world::ApeObj* object)
@@ -977,7 +977,7 @@ void MegaKnightPlatform::Reset(bool full)
         scriptB->SetStateAndUpdate(kScriptState_PlatformOff);
     if (scriptA)
         scriptA->SetStateAndUpdate(kScriptState_PlatformOff);
-    SetScriptStateOnce(boss->script3AC, full ? kBossPlatform_Full : kBossPlatform_Idle);
+    SetScriptStateOnce(boss->script3AC, full ? kBossPlatform_LaserOn : kBossPlatform_LaserOff);
     if (full) {
         field_68 = false;
         up = {0.0f, 1.0f, 0.0f, 0.0f};   // console global 0x01164B60
@@ -1950,18 +1950,18 @@ void MegaKnight::HandleMessage(const entity::EntityMessage& msg)
     constexpr uint32_t kMsg_HidePair32C = 0xED5492E1u;
     constexpr uint32_t kMsg_HidePair338 = 0xBD942A62u;
     constexpr uint32_t kMsg_PhaseEventD = 0xD39C61BEu;
-    constexpr uint32_t kMsg_PhaseEventC = 0x39F6520Du;
+    constexpr uint32_t kMsg_TargetMiss = ape::NameHash("TargetMiss");
     constexpr uint32_t kMsg_RippleClipA = 0x2C2AB0A4u;
     constexpr uint32_t kMsg_RippleClipB = 0x2C249EFFu;
     constexpr uint32_t kMsg_Hit = 0x2CEDC177u;
     constexpr uint32_t kMsg_RopeTaken = ape::NameHash("TargetHit");
-    constexpr uint32_t kMsg_BucketEnter = 0x57C66C13u;
-    constexpr uint32_t kMsg_BucketLeave = 0xEE3E52C5u;
+    constexpr uint32_t kMsg_InteractBegin = ape::NameHash("InteractBegin");
+    constexpr uint32_t kMsg_InteractEnd = ape::NameHash("InteractEnd");
     // Senders: the middle rope's bucket and the outer ones (two names each).
     constexpr uint32_t kSender_Middle = 0x6499934Eu;
     constexpr uint32_t kSender_SideA[2] = {ape::NameHash("INST_ArrowBucketB04"), ape::NameHash("INST_ArrowBucketB02")};
     constexpr uint32_t kSender_SideB[2] = {ape::NameHash("INST_ArrowBucketB03"), ape::NameHash("INST_ArrowBucketB01")};
-    constexpr uint32_t kPickupDef = 0x02D45643u;   // NOTE: cached as the wind module's resource B on the console
+    constexpr uint32_t kPickupDef = ape::NameHash("HealthDynamic");   // NOTE: cached as the wind module's resource B on the console
     static const char* const kPhaseNames[kMKPhase_Count] = {
         "Idle", "Laser", "LaserQuick", "GroundSmash", "MonitorPlatform", "ShootPlatform",
         "BlockShot", "RopeAttached", "ShoulderHit", "Struggle", "TargetHit", "TowerShake"};
@@ -1992,7 +1992,7 @@ void MegaKnight::HandleMessage(const entity::EntityMessage& msg)
         if (MegaKnightPhase* phase = runningPhase())
             phase->OnEventD();
         return;
-    case kMsg_PhaseEventC:
+    case kMsg_TargetMiss:
         if (MegaKnightPhase* phase = runningPhase())
             phase->OnEventC();
         sly::StartObjectScript(0xBB6BD5ADu, nullptr, 0, true);
@@ -2037,11 +2037,11 @@ void MegaKnight::HandleMessage(const entity::EntityMessage& msg)
         SwitchPhase(kMKPhase_RopeAttached);
         return;
     }
-    case kMsg_BucketEnter:
-    case kMsg_BucketLeave: {
+    case kMsg_InteractBegin:
+    case kMsg_InteractEnd: {
         if (!msg.sender)
             return;
-        const bool entering = msg.id == kMsg_BucketEnter;
+        const bool entering = msg.id == kMsg_InteractBegin;
         const uint32_t name = msg.sender->nameHash;
         int32_t bucket;
         if (name == kSender_Middle)

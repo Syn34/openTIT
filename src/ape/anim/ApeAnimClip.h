@@ -114,7 +114,7 @@ struct AnimClipEvent {
     float time;                // +0x04 attribute "AnimEvent"
     float percentage;          // +0x08 "Percentage", 0-100
     int32_t intValue;          // +0x0C attribute 0x1EAA8FE1
-    uint32_t hashValue;        // +0x10 attribute 0xF7B7EBB0
+    uint32_t hashValue;        // +0x10 attribute "AnimMsg"
     float floatValue;          // +0x14 attribute 0x27819325
     bool field_18;             // +0x18 attribute 0x0D17F9B7
     bool field_19;             // +0x19 always 1

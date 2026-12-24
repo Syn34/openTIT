@@ -1,7 +1,7 @@
 // openTIT - Surface properties of a level spline (rails, ropes, ledges).
 //
 // A spline can carry its surface settings in a "spline" tag set
-// (0x922D3BD1) or, in older levels, in a legacy set (0xBDE4F0E8) that only
+// (0x922D3BD1) or, in older levels, in a legacy set ("SplineDyn") that only
 // knows a few of the flags. ReadSplineSurface (0x004A1440) collects them in
 // one record used by the character code (riding surface, respawn rules).
 #pragma once

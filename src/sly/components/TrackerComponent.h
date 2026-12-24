@@ -27,7 +27,7 @@ public:
 
     entity::Entity* player = nullptr;            // 0x18 NOTE: set by Update
     ape::ApeAnimScriptInstance* script = nullptr; // 0x1C
-    ape::ApeAnimScriptVar* valueVar = nullptr;   // 0x20 float variable 0x4DE86539
+    ape::ApeAnimScriptVar* valueVar = nullptr;   // 0x20 float variable "TrackerValue"
     float minRange = 0.0f;                       // 0x24
     float maxRange = 1.0f;                       // 0x28
     float minAngle = 0.0f;                       // 0x2C radians

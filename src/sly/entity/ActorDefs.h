@@ -88,7 +88,7 @@ public:
     ~ScriptObjectActorDef() override;
     Entity* Spawn(EntityPlacement* placement) override;   // slot 7
     float field_130 = 0.0f;             // 0x130 attribute 0x7DDB32EA
-    ape::Vec3 field_140{};              // 0x140 attribute 0x7DDB2524
+    ape::Vec3 field_140{};              // 0x140 attribute "LaunchRot"
 };
 // Button bits of a button name hash (0x001D6164); 0x40 for unknown names.
 uint32_t InputButtonMask(uint32_t buttonName);
@@ -101,15 +101,15 @@ public:
     ~ActorB17990Def() override;
     Entity* Spawn(EntityPlacement* placement) override;   // slot 7: an ActorB17990 (0x001D5DC8)
     char hudPrompt[0x20] = {};          // 0x12E "hudPromptMsg" (packed into the definition flags' low half)
-    ape::Vec3 field_150{};              // 0x150 attribute 0x3665776A
-    ape::Vec3 field_160{};              // 0x160 attribute 0xA5936640 (radians; degrees in the file)
+    ape::Vec3 field_150{};              // 0x150 attribute "InputterOffset"
+    ape::Vec3 field_160{};              // 0x160 attribute "InputterRot" (radians; degrees in the file)
     ape::Vec3 field_170{};              // 0x170 attribute 0xA21F9D02
-    ape::Vec3 field_180{};              // 0x180 attribute 0x760CE7A8 (radians; degrees in the file)
+    ape::Vec3 field_180{};              // 0x180 attribute "CamRot" (radians; degrees in the file)
     float field_190 = 50.0f;            // 0x190 attribute 0x760CBA9E
     float field_194 = 0.0f;             // 0x194 attribute 0x176EDFCF
     float field_198 = 0.5f;             // 0x198 attribute 0x440242A6
     float field_19C = 0.5f;             // 0x19C attribute 0x7D51873B
-    float field_1A0 = -1.0f;            // 0x1A0 attribute 0x36EF44EB
+    float field_1A0 = -1.0f;            // 0x1A0 attribute "MoveToInputTime"
     InputMoverControl control;          // 0x1A4
     uint32_t field_1E8 = 0;             // 0x1E8 hash 0xCC4EF294
     // 0x1EC bits 31/30/29: attributes 0x65AFACDF, 0x59C5087E, 0xB9AB0DC3;
@@ -129,10 +129,10 @@ public:
     ape::Vec3 field_140{};              // 0x140 attribute 0xB8B33A30
     uint32_t field_150 = 0;             // 0x150 hash 0xEFE3F2BE
     uint32_t field_154 = 0;             // 0x154 hash 0x80F96352
-    ape::Vec3 field_160{};              // 0x160 attribute 0x43DAD405
+    ape::Vec3 field_160{};              // 0x160 attribute "RopeOffset"
     ape::Vec3 field_170{};              // 0x170 attribute 0xE7590BDA
-    ape::Vec3 field_180{};              // 0x180 attribute 0x02528C1C
-    ape::Vec3 field_190{};              // 0x190 attribute 0x0252939F (angles; degrees in the file)
+    ape::Vec3 field_180{};              // 0x180 attribute "AttachOffsetPos"
+    ape::Vec3 field_190{};              // 0x190 attribute "AttachOffsetRot" (angles; degrees in the file)
     uint32_t field_1A0 = 0;             // 0x1A0 hash 0x6350BDB4
     uint32_t field_1A4 = 0;             // 0x1A4 hash 0x04623C7C
     float field_1A8 = 0.0f;             // 0x1A8 attribute 0x81B5B597
@@ -146,7 +146,7 @@ public:
     uint32_t field_130 = 0;                         // 0x130 hash 0x2899600F
     ape::Vec3 field_140{};                          // 0x140 attribute 0xEF4DDD13
     ape::Vec4 rotation{0.0f, 0.0f, 0.0f, 1.0f};     // 0x150 from attribute 0xC7400937 (degrees)
-    float field_160[3] = {};                        // 0x160 attributes 0xDD61F47C, 0x3CC6000D, 0x6AA47C5A
+    float field_160[3] = {};                        // 0x160 attributes "StealTime", "FailDamage", 0x6AA47C5A
     uint32_t field_16C = 0;                         // 0x16C hash 0x6AA4B8C7
 };
 
@@ -158,7 +158,7 @@ public:
     explicit SoundActorB16678Def(const struct SoundActorB16678DefDesc& desc);
     Entity* Spawn(EntityPlacement* placement) override;   // slot 7 (0x001BEFE8)
     ~SoundActorB16678Def() override;
-    uint32_t field_190 = 0;             // 0x190 starting switch position: 0 "OFF", 1 "ON" (attribute 0xC03F596F)
+    uint32_t field_190 = 0;             // 0x190 starting switch position: 0 "OFF", 1 "ON" (attribute "StartState")
     float field_194 = -1.0f;            // 0x194 attribute 0xA6710C18
     bool field_198 = false;             // 0x198 attribute 0xD28465E5
     bool field_199 = false;             // 0x199 attribute 0xF0169515
@@ -171,7 +171,7 @@ public:
     Entity* Spawn(EntityPlacement* placement) override;   // slot 7 (0x001C0A10)
     ~SoundActorB168E0Def() override;
     int32_t field_190 = -1;             // 0x190 zero-based index (attribute 0xCBC57F7D, one-based)
-    uint32_t field_194 = 0;             // 0x194 hash 0x2DF2E2B5
+    uint32_t field_194 = 0;             // 0x194 hash "ActivationSpln"
     float field_198 = 0.0f;             // 0x198 attribute 0x08C08CA8
     // 0x19C bits 31 (0xD28465E5) and 30 (0xD02B978A): placement defaults.
     uint32_t flags_19C = 0x40000000u;
@@ -209,7 +209,7 @@ public:
     explicit SoundActorB17270Def(const struct SoundActorB17270DefDesc& desc);
     Entity* Spawn(EntityPlacement* placement) override;   // slot 7 (0x001CB448)
     ~SoundActorB17270Def() override;
-    uint32_t aimPartName = 0;           // 0x190 hash 0x4156E113: bone (or object) the turret aims from
+    uint32_t aimPartName = 0;           // 0x190 hash "GunPart": bone (or object) the turret aims from
     uint32_t field_194 = 0;             // 0x194 hash 0x7997D9A2 (an object)
     uint32_t field_198 = 0;             // 0x198 hash 0xC72945F3 (an object)
     ape::Vec3 aimOffset{};              // 0x1A0 attribute 0xCC0D6864
@@ -219,7 +219,7 @@ public:
     float field_1B8[7] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, -1.0f};   // 0x1B8..0x1D0
     float field_1D4 = 0.34906584f;      // 0x1D4 attribute 0x2D3AC4D0 (radians; degrees in the file)
     float field_1D8 = 0.08726646f;      // 0x1D8 attribute 0x2C30B0AF (radians; degrees in the file)
-    uint32_t mode = 0;                  // 0x1DC index of hash 0x04F3FC3D in {0x13234CFF, 0x8FA5D8C3}
+    uint32_t mode = 0;                  // 0x1DC index of hash "TargetOrder" in {0x13234CFF, 0x8FA5D8C3}
     int32_t field_1E0 = -1;             // 0x1E0
     bool field_1E4 = true;              // 0x1E4
     bool field_1E5 = true;              // 0x1E5
@@ -244,7 +244,7 @@ public:
     Entity* Spawn(EntityPlacement* placement) override;   // slot 7 (0x001D40A8)
     ~SoundActorB17728Def() override;
     uint32_t field_190 = 0;             // 0x190 placement default (hash 0x53FFAFC2)
-    float field_194 = 0.0f;             // 0x194 placement default (attribute 0x667AB4F5)
+    float field_194 = 0.0f;             // 0x194 placement default (attribute "DetectRadius")
     // 0x198 hash 0xCD839910: character (CharacterDef::characterName) a near player must be to
     // open the actor; 0 for anyone.
     uint32_t requiredCharacter = 0;
@@ -344,7 +344,7 @@ public:
 // 0x00B14FD8, type bit 0x400; spawn 0x001A51E8): one record per piece.
 class EntityDefB14FD8 : public EntityDef {
 public:
-    // Three per-piece values (attributes 0x800ACF3A, 0xEABE8E36, 0xA88C3581
+    // Three per-piece values (attributes "TimeRampup", 0xEABE8E36, "TimeRampdown"
     // of a piece element; 3 each by default, never negative).
     struct Record {
         float field_00 = 3.0f;
@@ -368,7 +368,7 @@ public:
 struct BreakableChainDefDesc : EntityDefDesc {
     BreakableChainDefDesc() = default;
     // Values over the parent's (another breakable chain) (0x001A54A8). A
-    // piece count (attribute 0x2086522B) makes that many default pieces;
+    // piece count (attribute "NumPieces") makes that many default pieces;
     // piece elements (0x048992CE, 1-based "index" 0x042930B2) set their values.
     void Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                const EntityDef* parent);

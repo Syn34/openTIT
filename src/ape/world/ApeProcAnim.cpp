@@ -412,8 +412,8 @@ namespace {
 
 // Tag set ids (console globals 0x00F88948 / 0x00F8894C / 0x00F88950).
 // NOTE: the names of the first two sets are unknown.
-constexpr uint32_t kTagSet_Rotation = 0xD044899Au;
-constexpr uint32_t kTagSet_Translation = 0x805F94EDu;
+constexpr uint32_t kTagSet_Rotation = ape::NameHash("RotationController");
+constexpr uint32_t kTagSet_Translation = ape::NameHash("TranslationController");
 constexpr uint32_t kTagSet_FollowPath = ape::NameHash("FollowPath");
 
 constexpr uint32_t kTag_LinkRadius = 0xA350B65Fu;       // "LinkRadius"
@@ -426,7 +426,7 @@ constexpr uint32_t kTag_AimPath = ape::NameHash("AlignmentPath");
 constexpr uint32_t kTag_StartTime = ape::NameHash("StartTime");
 constexpr uint32_t kTag_Duration = ape::NameHash("Duration");
 constexpr uint32_t kTag_Delay = ape::NameHash("Delay");
-constexpr uint32_t kTag_SplineFlag80 = 0x8C42E601u;     // NOTE: name unknown
+constexpr uint32_t kTag_SplineEnableRotation = ape::NameHash("EnableRotation");
 
 constexpr float kDefaultLinkRadius = 25.0f;
 constexpr float kLinkFadeBand = 5.0f;
@@ -603,7 +603,7 @@ bool ParseSplineTags(ApeRenderNode* node, const ApeTagData* set, bool checkOnly)
     if (ReadTag(set, kTag_Delay, spline->lapDelay))
         spline->delayLeft = spline->lapDelay;
     uint8_t flag80 = 0;
-    if (ReadTag(set, kTag_SplineFlag80, flag80))
+    if (ReadTag(set, kTag_SplineEnableRotation, flag80))
         SetBit(spline->flags, kSplineAnim_80, flag80 != 0);
 
     if (spline->duration != 0.0f) {

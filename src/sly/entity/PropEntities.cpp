@@ -172,10 +172,10 @@ void ChainDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
     elem->GetInt(ape::NameHash("numLinks"), &linkCount, defaults.linkCount);
     elem->GetFloat(ape::NameHash("LinkMass"), &field_54, defaults.field_54);
     elem->GetFloat(ape::NameHash("damping"), &field_58, defaults.field_58);
-    elem->GetFloat(0x9E18283Eu, &field_5C, defaults.field_5C);
-    elem->GetFloat(0x9E2E88C2u, &field_60, defaults.field_60);
-    elem->GetFloat(0x05F9141Fu, &field_64, defaults.field_64);
-    elem->GetHash(0x10E70B4Du, &field_68, defaults.field_68);
+    elem->GetFloat(ape::NameHash("TimeoutBreak"), &field_5C, defaults.field_5C);
+    elem->GetFloat(ape::NameHash("TimeoutDelay"), &field_60, defaults.field_60);
+    elem->GetFloat(ape::NameHash("RespawnSpeed"), &field_64, defaults.field_64);
+    elem->GetHash(ape::NameHash("FXBreak"), &field_68, defaults.field_68);
 }
 
 // The chain's five sounds (0x00AD1410; the third is unused).

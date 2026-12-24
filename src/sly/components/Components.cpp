@@ -564,7 +564,7 @@ void ScoringComponent::Update(float dt) { (void)dt; }
 
 namespace {
 constexpr uint32_t kScorePopupTemplate = ape::NameHash("PointPickup");  // HUD element copied for each popup
-constexpr uint32_t kLevelFlag_ScorePopups = 1u << 20;   // level attribute 0x258F3428. NOTE: name unknown
+constexpr uint32_t kLevelFlag_ScorePopups = 1u << 20;   // level attribute "ContinueScoring"
 uint32_t g_scorePopupSerial = 0;                         // 0x00F64C1C
 } // namespace
 
@@ -635,8 +635,8 @@ void ScoringComponent::ShowScore(int points, uint32_t multiplier)
 namespace {
 constexpr uint32_t kMoverPoint_Entity = ape::NameHash("Entity");  // "Entity": a named entity
 constexpr uint32_t kMoverPoint_Nearest = 0x70E8DC96u;   // nearest entity of a definition. NOTE: name unknown
-constexpr uint32_t kMoverPoint_Owner = 0xA9CDB8F9u;     // relative to the owner. NOTE: name unknown
-constexpr uint32_t kMoverPath_Default = 0xE2E902C9u;    // NOTE: name unknown
+constexpr uint32_t kMoverPoint_SpawnPos = ape::NameHash("SpawnPos");     // relative to the owner
+constexpr uint32_t kMoverPath_ForwardLoop = ape::NameHash("ForwardLoop");
 constexpr uint32_t kMoverPath_Forward = ape::NameHash("Forward");
 } // namespace
 
@@ -661,7 +661,7 @@ MoverComponent::MoverComponent(const MoverComponentDesc* desc)
         } else if (point.tag == kMoverPoint_Nearest) {
             if (entity::Entity* found = entity::FindNearestEntityOfDef(point.name, owner->Position()))
                 anchor = &found->Position();
-        } else if (point.tag == kMoverPoint_Owner) {
+        } else if (point.tag == kMoverPoint_SpawnPos) {
             anchor = &owner->Position();
         }
         if (anchor && pointCount < kMaxPoints) {
@@ -672,7 +672,7 @@ MoverComponent::MoverComponent(const MoverComponentDesc* desc)
     // Both path kinds start at the first point; the default kind does so
     // even without points.
     current = -1;
-    if (pathType == kMoverPath_Default || (pathType == kMoverPath_Forward && pointCount > 0))
+    if (pathType == kMoverPath_ForwardLoop || (pathType == kMoverPath_Forward && pointCount > 0))
         current = 0;
     pauseTimer = ape::RandomRange(pauseDelayMin, pauseDelayMax, ape::g_gameRandom);
 }
@@ -680,7 +680,7 @@ MoverComponent::MoverComponent(const MoverComponentDesc* desc)
 // @func 0x00257F10 MoverComponent::Advance
 void MoverComponent::Advance()
 {
-    if (pathType == kMoverPath_Default) {
+    if (pathType == kMoverPath_ForwardLoop) {
         // A path without points stays at slot 0 (the console's division by
         // zero does not trap).
         current = pointCount > 0 ? (current + 1) % pointCount : 0;

@@ -17,7 +17,7 @@ constexpr uint32_t kAttrName = AnimHash("name");
 constexpr uint32_t kAttrVal = AnimHash("val");
 
 // Element names the prototypes are registered under.
-constexpr uint32_t kElemSound = 0x08D5E6EBu;   // NOTE: name unknown (sound handle variable)
+constexpr uint32_t kElemSound = ape::NameHash("SoundEvent");   // sound handle variable
 constexpr uint32_t kElemString = AnimHash("String");
 constexpr uint32_t kElemTrigger = AnimHash("Trigger");
 constexpr uint32_t kElemSpawner = AnimHash("Spawner");

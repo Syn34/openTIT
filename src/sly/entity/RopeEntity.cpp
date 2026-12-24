@@ -41,7 +41,7 @@ const char* const kSplineTypeNames[] = {"",      "Path",  "Rail",   "Point", "Po
 // Value of the spline's "Type" tag per spline type (0x00AEB58B).
 const uint8_t kSplineTagType[] = {0, 1, 2, 3, 4, 15, 16, 5, 6, 7, 8, 9, 10, 17, 18, 19, 12};
 
-constexpr uint32_t kTagTableType = 0xBDE4F0E8u;   // NOTE: tag table type of run-time splines
+constexpr uint32_t kTagTableType = ape::NameHash("SplineDyn");   // NOTE: tag table type of run-time splines
 constexpr uint32_t kTag_Type = ape::NameHash("Type");
 constexpr uint32_t kTag_Raycast = ape::NameHash("Raycast");
 constexpr uint32_t kTag_89962D6F = ape::NameHash("NoJump");  // NOTE: names unknown for the next three

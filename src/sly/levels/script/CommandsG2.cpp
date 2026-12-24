@@ -42,7 +42,7 @@ const EntityFlagName kEntityFlagNames[kEntityFlagNameCount] = {
     {AnimHash("player"), 0x00000001u},       {AnimHash("Strafe"), 0x00000002u},
     {AnimHash("Combat"), 0x00000004u},       {AnimHash("Sneak"), 0x00000008u},
     {AnimHash("Crawl"), 0x00000010u},        {AnimHash("Disguise"), 0x00000020u},
-    {ape::NameHash("Poison"), 0x00000040u},              {0x7A7C6303u, 0x00000080u},
+    {ape::NameHash("Poison"), 0x00000040u},              {ape::NameHash("NoIKHead"), 0x00000080u},
     {ape::NameHash("NoCollect"), 0x00000100u},              {AnimHash("SuperSpire"), 0x00000200u},
     {AnimHash("SuperGrind"), 0x00000400u},   {AnimHash("SuperSpring"), 0x00000800u},
     {AnimHash("SuperTrack"), 0x00001000u},   {ape::NameHash("NoGravity"), 0x00004000u},
@@ -50,7 +50,7 @@ const EntityFlagName kEntityFlagNames[kEntityFlagNameCount] = {
     {AnimHash("Invulnerable"), 0x00020000u}, {ape::NameHash("ScriptInvulnerable"), 0x00040000u},
     {ape::NameHash("Aiming"), 0x00080000u},              {AnimHash("Glide"), 0x00100000u},
     {AnimHash("Hover"), 0x00200000u},        {AnimHash("HealthMeter"), 0x00400000u},
-    {0xCA4460B7u, 0x00800000u},              {AnimHash("PlayDead"), 0x01000000u},
+    {ape::NameHash("Teleporting"), 0x00800000u},              {AnimHash("PlayDead"), 0x01000000u},
     {ape::NameHash("GoalTarget"), 0x02000000u},              {AnimHash("WallClimb"), 0x04000000u},
     {ape::NameHash("allowFriendlyDmg"), 0x08000000u},              {ape::NameHash("FootstepLeft"), 0x10000000u},
     {ape::NameHash("FootstepRight"), 0x20000000u},              {AnimHash("IncreaseAutoCollectDist"), 0x40000000u},
@@ -254,7 +254,7 @@ ApeAnimScriptCommand* FxTypeQueryCommand::Create(XmlElement* element) const
 // NOTE: unresolved names are kept as hashes; "Fire" appears twice.
 static constexpr uint32_t kFxTypes[9] = {
     ape::NameHash("None"), AnimHash("Cloak"), ape::NameHash("Electricity"), AnimHash("fire"), AnimHash("fire"),
-    AnimHash("Ice"), 0x654ADD4Fu, AnimHash("SlowTime"), ape::NameHash("Streak"),
+    AnimHash("Ice"), ape::NameHash("SuperAbility"), AnimHash("SlowTime"), ape::NameHash("Streak"),
 };
 
 // @func 0x0007BB18 FxTypeQueryCommand::Execute

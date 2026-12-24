@@ -38,7 +38,7 @@ constexpr uint32_t kAttrThrowPower = AnimHash("ThrowPower");
 constexpr uint32_t kAttrPlayerIndex = AnimHash("PlayerIndex");
 constexpr uint32_t kAttrParentObject = AnimHash("ParentObject");
 constexpr uint32_t kAttrThrow2C = 0xAA2C436Fu;   // NOTE: name unknown
-constexpr uint32_t kAttrThrow2D = 0x63FE154Eu;   // NOTE: name unknown
+constexpr uint32_t kAttrThrowCheckGrounded = ape::NameHash("CheckGrounded");
 constexpr uint32_t kAttrName = AnimHash("name");
 constexpr uint32_t kAttrObjectHash = AnimHash("ObjectHash");
 constexpr uint32_t kAttrEnable = AnimHash("enable");
@@ -311,7 +311,7 @@ private:
     int32_t m_playerIndex = -1;               // +0x24 "PlayerIndex"
     uint32_t m_parentObject = 0;              // +0x28 "ParentObject" (object variable; ThrowDir is in its space)
     bool m_flag2C = false;                    // +0x2C attribute 0xAA2C436F: throw (else only aim the physics)
-    bool m_flag2D = false;                    // +0x2D attribute 0x63FE154E: drop instead of throw
+    bool m_flag2D = false;                    // +0x2D attribute "CheckGrounded": drop instead of throw
 };
 
 // @func 0x00099074 ThrowPlayerCommand::ThrowPlayerCommand
@@ -330,7 +330,7 @@ ApeAnimScriptCommand* ThrowPlayerCommand::Create(XmlElement* element) const
     element->GetInt(kAttrPlayerIndex, &command->m_playerIndex, -1);
     element->GetHash(kAttrParentObject, &command->m_parentObject, 0);
     element->GetBool(kAttrThrow2C, &command->m_flag2C, false);
-    element->GetBool(kAttrThrow2D, &command->m_flag2D, false);
+    element->GetBool(kAttrThrowCheckGrounded, &command->m_flag2D, false);
     return command;
 }
 

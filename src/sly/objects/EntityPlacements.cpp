@@ -219,14 +219,14 @@ namespace objects {
 namespace {
 
 // Attributes and child elements of the scripted placements.
-constexpr uint32_t kAttr_Field_DC  = 0xA7D74568u;
+constexpr uint32_t kAttr_HealthMax  = ape::NameHash("HealthMax");
 constexpr uint32_t kAttr_Field_E0  = ape::NameHash("ScriptLifetime");
 constexpr uint32_t kAttr_Field_E4  = 0x7973EFA5u;
 constexpr uint32_t kAttr_Field_E8  = 0x2243757Fu;
 constexpr uint32_t kElem_BindingsA = ape::NameHash("ScriptLifetimeVars");
 constexpr uint32_t kElem_BindingsB = 0xB921AB51u;
 constexpr uint32_t kAttr_PhysicalVecA = ape::NameHash("Velocity");
-constexpr uint32_t kAttr_PhysicalVecB = 0x0948D097u;   // in degrees
+constexpr uint32_t kAttr_AngVelocity = ape::NameHash("AngVelocity");   // in degrees
 constexpr float kDegToRad = 0.017453292f;
 
 // Every binding the element's children describe, up to the list's capacity
@@ -272,7 +272,7 @@ ape::Vec4 QuatFromEulerDegrees(const ape::Vec3& euler)
 void ParsePhysicalSettings(ape::xml::XmlElement* elem, PhysicalSettings& settings)
 {
     elem->GetVec3(kAttr_PhysicalVecA, &settings.field_00.x, &settings.field_00.x);
-    elem->GetVec3(kAttr_PhysicalVecB, &settings.rotation.x, &settings.rotation.x);
+    elem->GetVec3(kAttr_AngVelocity, &settings.rotation.x, &settings.rotation.x);
 }
 
 } // namespace
@@ -297,7 +297,7 @@ ScriptedEntityPlacement::ScriptedEntityPlacement(float defaultField_DC, const ch
 // @func 0x000CBE10 ScriptedEntityPlacement::Parse
 void ScriptedEntityPlacement::Parse(ape::xml::XmlElement* elem)
 {
-    elem->GetFloat(kAttr_Field_DC, &field_DC, field_DC);
+    elem->GetFloat(kAttr_HealthMax, &field_DC, field_DC);
     elem->GetHash(kAttr_Field_E0, &field_E0, field_E0);
     elem->GetHash(kAttr_Field_E4, &field_E4, field_E4);
     elem->GetBool(kAttr_Field_E8, &field_E8, field_E8);
@@ -314,7 +314,7 @@ void PhysicalEntityPlacement::Parse(ape::xml::XmlElement* elem)
 {
     ScriptedEntityPlacement::Parse(elem);
     elem->GetVec3(kAttr_PhysicalVecA, &settings.field_00.x, &settings.field_00.x);
-    elem->GetVec3(kAttr_PhysicalVecB, &settings.rotation.x, &settings.rotation.x);
+    elem->GetVec3(kAttr_AngVelocity, &settings.rotation.x, &settings.rotation.x);
     ToRadians(settings.rotation);
 }
 
@@ -402,13 +402,13 @@ void TargetableAPlacement::Parse(ape::xml::XmlElement* elem)
     elem->GetFloat(ape::NameHash("GravityScalar"), &settings.field_20, settings.field_20);
     elem->GetFloat(ape::NameHash("Speed"), &field_114, field_114);
     elem->GetFloat(0x001FE6E0u, &field_118, field_118);
-    elem->GetFloat(0x94E315E2u, &field_11C, field_11C);
-    elem->GetFloat(0x53CAD6F8u, &field_124, field_124);
+    elem->GetFloat(ape::NameHash("StopDamp"), &field_11C, field_11C);
+    elem->GetFloat(ape::NameHash("RotStrength"), &field_124, field_124);
     elem->GetFloat(ape::NameHash("RotDamp"), &field_120, field_120);
     elem->GetHash(ape::NameHash("Reticle"), &field_128, field_128);
-    elem->GetFloat(0xD1A77009u, &field_12C, field_12C);
+    elem->GetFloat(ape::NameHash("ReticleDistance"), &field_12C, field_12C);
     elem->GetBool(0x07248538u, &field_130, field_130);
-    elem->GetHash(0x7DFA87B7u, &field_134, field_134);
+    elem->GetHash(ape::NameHash("GunObj"), &field_134, field_134);
     elem->GetHash(0xD49CCAAEu, &field_138, field_138);
     elem->GetBool(0xB8A0F299u, &field_13C, field_13C);
     ToRadians(settings.rotation);
@@ -434,7 +434,7 @@ void TargetableBPlacement::Parse(ape::xml::XmlElement* elem)
     elem->GetFloat(ape::NameHash("GravityScalar"), &settings.field_20, settings.field_20);
     elem->GetFloat(ape::NameHash("Speed"), &field_114, field_114);
     elem->GetFloat(ape::NameHash("turnSpeed"), &field_118, field_118);
-    elem->GetFloat(0xB595B151u, &field_11C, field_11C);
+    elem->GetFloat(ape::NameHash("ShootRadius"), &field_11C, field_11C);
     elem->GetBool(0x7883C439u, &field_120, field_120);
     elem->GetHash(ape::NameHash("gunObject"), &field_124, field_124);
     elem->GetHash(0x00241C53u, &field_128, field_128);
@@ -473,7 +473,7 @@ EntityPlacement* ParseActorGroupPlacement(ape::xml::XmlElement* root, ape::xml::
     }
     placement->field_0C |= 1;
     placement->Parse(elem);
-    elem->GetFloat(0x4E14723Fu, &placement->field_F0[0], placement->field_F0[0]);
+    elem->GetFloat(ape::NameHash("FinishedTime"), &placement->field_F0[0], placement->field_F0[0]);
     elem->GetFloat(0x6A96C7DBu, &placement->field_F0[1], placement->field_F0[1]);
     elem->GetFloat(0xEAEDFCE1u, &placement->field_F0[2], placement->field_F0[2]);
     elem->GetFloat(0x0A924DA2u, &placement->field_F0[3], placement->field_F0[3]);
@@ -500,9 +500,9 @@ EntityPlacement* ParseHitCounterActorPlacement(ape::xml::XmlElement* root, ape::
     placement->Parse(elem);
     elem->GetFloat(ape::NameHash("maxPts"), &placement->field_F0[0], placement->field_F0[0]);
     elem->GetFloat(0x1E6104E5u, &placement->field_F0[1], placement->field_F0[1]);
-    elem->GetFloat(0x08B6A993u, &placement->field_F0[2], placement->field_F0[2]);
-    elem->GetFloat(0x14EE18CDu, &placement->field_F0[3], placement->field_F0[3]);
-    elem->GetFloat(0x4E14723Fu, &placement->field_F0[4], placement->field_F0[4]);
+    elem->GetFloat(ape::NameHash("InterpSpeed"), &placement->field_F0[2], placement->field_F0[2]);
+    elem->GetFloat(ape::NameHash("DecaySpeed"), &placement->field_F0[3], placement->field_F0[3]);
+    elem->GetFloat(ape::NameHash("FinishedTime"), &placement->field_F0[4], placement->field_F0[4]);
     bool bit31 = (placement->flags_104 & 0x80000000u) != 0;
     bool bit30 = (placement->flags_104 & 0x40000000u) != 0;
     elem->GetBool(0x609A61B6u, &bit31, bit31);
@@ -553,8 +553,8 @@ EntityPlacement* ParseSoundActorPlacement(ape::xml::XmlElement* root, ape::xml::
 
 void SoundActorPlacement::Parse(ape::xml::XmlElement* elem)
 {
-    static const uint32_t kSlotAttrs[7] = {0xD5F932F0u, 0xEABE8E36u, 0x800ACF3Au, 0xF9217A56u,
-                                           0x7BA17740u, 0xA9262FCFu, 0xA88C3581u};
+    static const uint32_t kSlotAttrs[7] = {ape::NameHash("TimeStartup"), 0xEABE8E36u, ape::NameHash("TimeRampup"), 0xF9217A56u,
+                                           0x7BA17740u, 0xA9262FCFu, ape::NameHash("TimeRampdown")};
     ScriptedEntityPlacement::Parse(elem);
     elem->GetFloat(ape::NameHash("TimeOffset"), &field_10C, field_10C);
     for (int i = 0; i < 7; ++i)
@@ -628,12 +628,12 @@ EntityPlacement* ParseScriptObjectActorPlacement(ape::xml::XmlElement* root, ape
     placement->field_100 = objectDef ? objectDef->field_130 : 0.0f;
     placement->typeBits |= 0x200;
     placement->Parse(elem);
-    elem->GetVec3(0x7DDB2524u, placement->field_F0, placement->field_F0);
+    elem->GetVec3(ape::NameHash("LaunchRot"), placement->field_F0, placement->field_F0);
     elem->GetFloat(ape::NameHash("LaunchVel"), &placement->field_100, placement->field_100);
-    elem->GetFloat(0xE14281CCu, &placement->field_104, placement->field_104);
-    elem->GetBool(0x7D0D427Bu, &placement->field_108[0], placement->field_108[0]);
+    elem->GetFloat(ape::NameHash("BallisticHeight"), &placement->field_104, placement->field_104);
+    elem->GetBool(ape::NameHash("IsBallistic"), &placement->field_108[0], placement->field_108[0]);
     elem->GetBool(ape::NameHash("OrientToVelocity"), &placement->field_108[1], placement->field_108[1]);
-    elem->GetBool(0x846B9DA2u, &placement->field_108[2], placement->field_108[2]);
+    elem->GetBool(ape::NameHash("NoInterrupt"), &placement->field_108[2], placement->field_108[2]);
     return placement;
 }
 
@@ -644,7 +644,7 @@ void SoundActorB16678Placement::Parse(ape::xml::XmlElement* elem)
     static const uint32_t kStates[2] = {ape::NameHash("off"), ape::NameHash("on")};
     SoundActorPlacement::Parse(elem);
     uint32_t state = 0;
-    elem->GetHash(0xC03F596Fu, &state, 0);
+    elem->GetHash(ape::NameHash("StartState"), &state, 0);
     switchState = 0;
     for (uint32_t i = 0; i < 2; ++i) {
         if (kStates[i] == state) {
@@ -716,7 +716,7 @@ EntityPlacement* ParseSoundActorB16B48Placement(ape::xml::XmlElement* root, ape:
     placement->field_110 = def ? static_cast<const entity::SoundActorB16B48Def*>(def)->field_1B8 : 0.0f;
     placement->typeBits |= 0x1000000;
     placement->Parse(elem);
-    elem->GetFloat(0x2DF33CE3u, &placement->field_110, placement->field_110);
+    elem->GetFloat(ape::NameHash("ActivationTime"), &placement->field_110, placement->field_110);
     return placement;
 }
 
@@ -727,10 +727,10 @@ void SoundActorB16DB0Placement::Parse(ape::xml::XmlElement* elem)
 {
     constexpr uint32_t kElem_Record = ape::NameHash("Trigger");
     SoundActorPlacement::Parse(elem);
-    elem->GetHash(0x2DF2E2B5u, &field_110, field_110);
+    elem->GetHash(ape::NameHash("ActivationSpln"), &field_110, field_110);
     elem->GetHash(ape::NameHash("ActivationTrigger"), &field_114, field_114);
-    elem->GetFloat(0x667AB4F5u, &field_118, field_118);
-    elem->GetFloat(0x7A392528u, &field_11C, field_11C);
+    elem->GetFloat(ape::NameHash("DetectRadius"), &field_118, field_118);
+    elem->GetFloat(ape::NameHash("ActivationRadius"), &field_11C, field_11C);
     bool bit30 = (flags_300 & 0x40000000u) != 0;
     elem->GetBool(0xA8DB95B1u, &bit30, bit30);
     flags_300 = (flags_300 & 0xBFFFFFFFu) | (bit30 ? 0x40000000u : 0u);
@@ -783,14 +783,14 @@ void SoundActorB17270Placement::Parse(ape::xml::XmlElement* elem)
     SoundActorPlacement::Parse(elem);
     elem->GetHash(ape::NameHash("ActivationTrigger"), &field_110, field_110);
     elem->GetFloat(0x09198A77u, &field_114[0], field_114[0]);
-    elem->GetFloat(0x58E70C1Bu, &field_114[1], field_114[1]);
+    elem->GetFloat(ape::NameHash("AttackDelay"), &field_114[1], field_114[1]);
     static const uint32_t kClamped[3] = {0x0B109E97u, 0x0B10795Bu, 0x0B13D227u};
     for (int i = 0; i < 3; ++i) {
         float& value = field_114[2 + i];
         if (elem->GetFloat(kClamped[i], &value, value) == ape::xml::kQuery_Ok)
             value = std::max(value, 0.0f);
     }
-    elem->GetFloat(0x667AB4F5u, &field_114[5], field_114[5]);
+    elem->GetFloat(ape::NameHash("DetectRadius"), &field_114[5], field_114[5]);
     elem->GetFloat(ape::NameHash("AttackRadius"), &field_114[6], field_114[6]);
     elem->GetInt(0x9F5A4080u, &field_130, field_130);
     elem->GetBool(0x3EFBF433u, &field_134[0], field_134[0]);
@@ -866,7 +866,7 @@ void ActorB17990Placement::Parse(ape::xml::XmlElement* elem)
         const uint32_t value = kind == ape::NameHash("Fixed") ? 1u : kind == ape::NameHash("Animated") ? 2u : 0u;  // 0x8CD18EE1 is 0 too
         flags_164 = (flags_164 & 0x3FFFFFFFu) | (value << 30);
     }
-    if (elem->GetVec3(0x760CE7A8u, &field_100.x, &field_100.x) == ape::xml::kQuery_Ok) {
+    if (elem->GetVec3(ape::NameHash("CamRot"), &field_100.x, &field_100.x) == ape::xml::kQuery_Ok) {
         field_100.x *= kDegToRad;
         field_100.y *= kDegToRad;
         field_100.z *= kDegToRad;
@@ -878,13 +878,13 @@ void ActorB17990Placement::Parse(ape::xml::XmlElement* elem)
 
     for (ape::xml::XmlElement* child = elem->FirstChildElement(); child; child = child->NextSiblingElement()) {
         switch (child->GetNameHash()) {
-        case 0x3257217Bu: {   // buttons
+        case ape::NameHash("ButtonSpam"): {   // buttons
             uint32_t button = 0;
-            if (child->GetHash(0x3257B96Cu, &button, 0) == ape::xml::kQuery_Ok)
+            if (child->GetHash(ape::NameHash("ButtonType"), &button, 0) == ape::xml::kQuery_Ok)
                 block.press.buttons = entity::InputButtonMask(button);
             block.mode = entity::InputMoverControl::kMode_Buttons;
             child->GetFloat(0xE1555935u, &block.press.field_14, block.press.field_14);
-            child->GetFloat(0x636A522Bu, &block.press.field_18, block.press.field_18);
+            child->GetFloat(ape::NameHash("PtsDecay"), &block.press.field_18, block.press.field_18);
             child->GetFloat(0xE18D39E5u, &block.press.field_1C, block.press.field_1C);
             child->GetFloat(0x0C28FD40u, &block.press.field_20, block.press.field_20);
             bool flag = false;
@@ -893,7 +893,7 @@ void ActorB17990Placement::Parse(ape::xml::XmlElement* elem)
             block.press.field_18 = std::max(block.press.field_18, 0.0f);
             break;
         }
-        case 0x89F23F47u: {   // the third mode
+        case ape::NameHash("StickRot"): {   // the third mode
             block.mode = entity::InputMoverControl::kMode_Mode3;
             float range = 0.0f;
             child->GetFloat(ape::NameHash("StickThreshold"), &range, 0.0f);
@@ -906,7 +906,7 @@ void ActorB17990Placement::Parse(ape::xml::XmlElement* elem)
                 else if (value == ape::NameHash("Left"))
                     block.mode3.flags18 &= ~0x80000000u;
             }
-            if (child->GetHash(0x906DDB56u, &value, 0) == ape::xml::kQuery_Ok) {
+            if (child->GetHash(ape::NameHash("RotDir"), &value, 0) == ape::xml::kQuery_Ok) {
                 if (value == 0x00000874u)
                     block.mode3.flags18 |= 0x40000000u;
                 else if (value == 0x000103F7u)
@@ -914,13 +914,13 @@ void ActorB17990Placement::Parse(ape::xml::XmlElement* elem)
             }
             break;
         }
-        case 0x89F1FF19u: {   // stick
+        case ape::NameHash("StickAlt"): {   // stick
             uint32_t stickName = 0;
             if (child->GetHash(ape::NameHash("StickType"), &stickName, 0) == ape::xml::kQuery_Ok) {
                 switch (stickName) {
-                case 0x46BDBD35u: block.stick.stick = 1; break;
-                case 0x842320BBu: block.stick.stick = 3; break;
-                case 0x842320BAu: block.stick.stick = 2; break;
+                case ape::NameHash("LStickY"): block.stick.stick = 1; break;
+                case ape::NameHash("RStickY"): block.stick.stick = 3; break;
+                case ape::NameHash("RStickX"): block.stick.stick = 2; break;
                 default:          block.stick.stick = 0; break;   // 0x46BDBD34 and unknown names
                 }
             }
@@ -930,7 +930,7 @@ void ActorB17990Placement::Parse(ape::xml::XmlElement* elem)
                                                          0xA4D3EB03u, 0x57557B45u, 0x8C06F037u};
             for (int i = 0; i < 11; ++i)
                 child->GetFloat(kStickAttrs[i], &block.stick.values[i], block.stick.values[i]);
-            static constexpr uint32_t kFlagAttrs[3] = {ape::NameHash("StartForward"), 0x2443C7A5u, 0x153912A7u};
+            static constexpr uint32_t kFlagAttrs[3] = {ape::NameHash("StartForward"), ape::NameHash("NeverComplete"), 0x153912A7u};
             for (int i = 0; i < 3; ++i) {
                 const uint32_t bit = 0x80000000u >> i;
                 bool flag = false;
@@ -963,7 +963,7 @@ EntityPlacement* ParseSoundActorB17728Placement(ape::xml::XmlElement* root, ape:
     placement->typeBits |= 0x4000000;
     placement->Parse(elem);
     elem->GetHash(ape::NameHash("ActivationTrigger"), &placement->field_110, placement->field_110);
-    elem->GetFloat(0x667AB4F5u, &placement->field_114, placement->field_114);
+    elem->GetFloat(ape::NameHash("DetectRadius"), &placement->field_114, placement->field_114);
     return placement;
 }
 
@@ -1016,23 +1016,23 @@ void TweenActorPlacement::Parse(ape::xml::XmlElement* elem)
 {
     static const uint32_t kNameAttrs[7] = {ape::NameHash("ProjDefName"), 0xEFE3F2BEu, 0x80F96352u, ape::NameHash("Target"),
                                            ape::NameHash("HitScript"), 0x04623C7Cu, 0xDEC8B85Du};
-    static const uint32_t kFlagAttrs[5] = {0x6C2C79ECu, 0x33DA09EFu, 0xF9C0C1B5u, 0x1E85A989u, ape::NameHash("AllowCancel")};
+    static const uint32_t kFlagAttrs[5] = {0x6C2C79ECu, ape::NameHash("RopeEnabled"), 0xF9C0C1B5u, 0x1E85A989u, ape::NameHash("AllowCancel")};
     ScriptedEntityPlacement::Parse(elem);
     elem->GetVec2(0x64231FD8u, field_F0, field_F0);
     elem->GetVec2(0x64231EEAu, field_F8, field_F8);
     for (int i = 0; i < 7; ++i)
         elem->GetHash(kNameAttrs[i], &names[i], names[i]);
     elem->GetHash(0x6350BDB4u, &names[8], names[8]);
-    elem->GetFloat(0xC6BA9BDEu, &field_124, field_124);
+    elem->GetFloat(ape::NameHash("ProjectileSpeed"), &field_124, field_124);
     for (int i = 0; i < 5; ++i)
         elem->GetBool(kFlagAttrs[i], &field_134[i], field_134[i]);
     elem->GetFloat(ape::NameHash("ChargeSpeed"), &field_128, g_tgtRangeChargeSpeed.Get());
     elem->GetFloat(0x48CDF4C0u, &field_12C, field_12C);
     elem->GetBool(0x850F9FE3u, &field_134[5], field_134[5]);
     elem->GetFloat(0x81B5B597u, &field_130, field_130);
-    elem->GetHash(0xF24070D0u, &names[7], names[7]);
-    elem->GetBool(0x4DE83B5Au, &field_134[6], field_134[6]);
-    elem->GetBool(0x6BDE6A90u, &field_134[7], field_134[7]);
+    elem->GetHash(ape::NameHash("EmbedArrow"), &names[7], names[7]);
+    elem->GetBool(ape::NameHash("RayCastSpline"), &field_134[6], field_134[6]);
+    elem->GetBool(ape::NameHash("HoldCam"), &field_134[7], field_134[7]);
 }
 
 // @func 0x001ED358 ParseTweenActorPlacement
@@ -1066,8 +1066,8 @@ void InteractivePropBPlacement::Parse(ape::xml::XmlElement* elem)
     ape::Vec3 euler = ape::world::kWorldZero;
     elem->GetVec3(0xC7400937u, &euler.x, &euler.x);
     rotation = QuatFromEulerDegrees(euler);
-    elem->GetFloat(0xDD61F47Cu, &field_120, field_120);
-    elem->GetFloat(0x3CC6000Du, &field_124, field_124);
+    elem->GetFloat(ape::NameHash("StealTime"), &field_120, field_120);
+    elem->GetFloat(ape::NameHash("FailDamage"), &field_124, field_124);
     elem->GetFloat(0x6AA47C5Au, &field_128, field_128);
     elem->GetHash(0x6AA4B8C7u, &field_12C, field_12C);
     elem->GetBool(0xEA3BBF97u, &field_130, field_130);
@@ -1162,7 +1162,7 @@ void PlacementB16088::Parse(ape::xml::XmlElement* elem)
         if (child->GetNameHash() != kElem_Point || field_EC.Count() >= 4)
             continue;
         Entry point = {{0.0f, 0.0f}};
-        if (child->GetVec2(0x01968AD4u, point.xy, point.xy) == ape::xml::kQuery_Ok)
+        if (child->GetVec2(ape::NameHash("OffsetXY"), point.xy, point.xy) == ape::xml::kQuery_Ok)
             field_EC.PushBack(point);
     }
 }
@@ -1186,7 +1186,7 @@ EntityPlacement* ParsePushBlockPlacement(ape::xml::XmlElement* root, ape::xml::X
 }
 
 // @func 0x001A5C90 ParseBreakableChainPlacement
-// A piece count (attribute 0x2086522B) replaces the definition's pieces with
+// A piece count (attribute "NumPieces") replaces the definition's pieces with
 // that many pieces of 3.0; piece children (0x048992CE, 1-based index
 // attribute 0x042930B2) override a piece's three values (not below zero).
 // NOTE: the console tests the placement element's own name instead of the
@@ -1196,13 +1196,13 @@ EntityPlacement* ParseBreakableChainPlacement(ape::xml::XmlElement* root, ape::x
                                               const char* name, EntityDef* def)
 {
     constexpr uint32_t kElem_Piece = ape::NameHash("Piece");
-    static const uint32_t kValueAttrs[3] = {0xEABE8E36u, 0x800ACF3Au, 0xA88C3581u};
+    static const uint32_t kValueAttrs[3] = {0xEABE8E36u, ape::NameHash("TimeRampup"), ape::NameHash("TimeRampdown")};
     (void)root;
     auto* placement = new BreakableChainPlacement(name, static_cast<entity::EntityDefB14FD8*>(def), nullptr,
                                                   ape::world::kWorldIdentity, ape::world::kWorldUnitScale, true,
                                                   false, 0);
     int32_t count = 0;
-    if (elem->GetInt(0x2086522Bu, &count, 0) == ape::xml::kQuery_Ok && count > 0) {
+    if (elem->GetInt(ape::NameHash("NumPieces"), &count, 0) == ape::xml::kQuery_Ok && count > 0) {
         placement->pieces.Clear();
         for (int32_t i = 0; i < count; ++i)
             placement->pieces.PushBack(BreakableChainPiece{{3.0f, 3.0f, 3.0f}});

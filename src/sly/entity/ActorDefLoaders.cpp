@@ -60,7 +60,7 @@ constexpr uint32_t kType_ActorGroup = 0x2000;
 struct ActorGroupDefDesc : ClassDefDesc {
     explicit ActorGroupDefDesc(const EntityDefDesc& loader) : ClassDefDesc(loader, kType_ActorGroup) {}
     // Placement defaults (ActorGroupPlacement +0xF0..+0x100).
-    float field_E0[4] = {};     // 0xE0 attributes 0x4E14723F, 0x6A96C7DB, 0xEAEDFCE1, 0x0A924DA2
+    float field_E0[4] = {};     // 0xE0 attributes "FinishedTime", 0x6A96C7DB, 0xEAEDFCE1, 0x0A924DA2
     bool field_F0 = false;      // 0xF0 attribute 0x317F6BB4
 
     // 0x001A9EA8
@@ -80,7 +80,7 @@ void ActorGroupDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* 
             defaults[i] = group->field_130[i];
         defaultFlag = group->field_140;
     }
-    static constexpr uint32_t kAttrs[4] = {0x4E14723Fu, 0x6A96C7DBu, 0xEAEDFCE1u, 0x0A924DA2u};
+    static constexpr uint32_t kAttrs[4] = {ape::NameHash("FinishedTime"), 0x6A96C7DBu, 0xEAEDFCE1u, 0x0A924DA2u};
     for (int i = 0; i < 4; ++i)
         elem->GetFloat(kAttrs[i], &field_E0[i], defaults[i]);
     elem->GetBool(0x317F6BB4u, &field_F0, defaultFlag);
@@ -91,7 +91,7 @@ constexpr uint32_t kType_HitCounter = 0x4000;
 
 struct HitCounterActorDefDesc : ClassDefDesc {
     explicit HitCounterActorDefDesc(const EntityDefDesc& loader) : ClassDefDesc(loader, kType_HitCounter) {}
-    float field_E0[5] = {};     // 0xE0 attributes 0x8722570B, 0x1E6104E5, 0x08B6A993, 0x14EE18CD, 0x4E14723F
+    float field_E0[5] = {};     // 0xE0 attributes 0x8722570B, 0x1E6104E5, "InterpSpeed", "DecaySpeed", "FinishedTime"
     int32_t field_F4 = -1;      // 0xF4 attribute 0x4C238808, one-based in the file
     uint32_t flags_F8 = 0;      // 0xF8 bits 31 (0x609A61B6) and 30 (0x994327AD)
 
@@ -113,7 +113,7 @@ void HitCounterActorDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElem
         defaultIndex = counter->field_144;
         defaultFlags = counter->flags_148 & 0xC0000000u;
     }
-    static constexpr uint32_t kAttrs[5] = {ape::NameHash("maxPts"), 0x1E6104E5u, 0x08B6A993u, 0x14EE18CDu, 0x4E14723Fu};
+    static constexpr uint32_t kAttrs[5] = {ape::NameHash("maxPts"), 0x1E6104E5u, ape::NameHash("InterpSpeed"), ape::NameHash("DecaySpeed"), ape::NameHash("FinishedTime")};
     for (int i = 0; i < 5; ++i)
         elem->GetFloat(kAttrs[i], &field_E0[i], defaults[i]);
     if (elem->GetInt(0x4C238808u, &field_F4, defaultIndex) == ape::xml::kQuery_Ok)
@@ -127,7 +127,7 @@ constexpr uint32_t kType_Watch = 0x8000;
 
 struct WatchActorDefDesc : ClassDefDesc {
     explicit WatchActorDefDesc(const EntityDefDesc& loader) : ClassDefDesc(loader, kType_Watch) {}
-    uint32_t field_E0 = 0;      // 0xE0 hash 0xB90456D0
+    uint32_t field_E0 = 0;      // 0xE0 hash "DispensePart"
     uint32_t field_E4 = 0;      // 0xE4 hash 0xB0804865
     float field_E8 = 0.0f;      // 0xE8 attribute 0x80E60B5A
     uint32_t flags_EC = 0;      // 0xEC bits 31 (0x91863F0B) and 30 (0x0CF2D02B)
@@ -148,7 +148,7 @@ void WatchActorDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* 
         defaults.field_E8 = watch->field_138;
         defaults.flags_EC = watch->flags_13C & 0xC0000000u;
     }
-    elem->GetHash(0xB90456D0u, &field_E0, defaults.field_E0);
+    elem->GetHash(ape::NameHash("DispensePart"), &field_E0, defaults.field_E0);
     elem->GetHash(0xB0804865u, &field_E4, defaults.field_E4);
     elem->GetFloat(0x80E60B5Au, &field_E8, defaults.field_E8);
     ReadBitAttr(elem, 0x91863F0Bu, flags_EC, defaults.flags_EC, 31);
@@ -160,7 +160,7 @@ constexpr uint32_t kType_B15E60 = 0x10000;
 
 struct ActorB15E60DefDesc : ClassDefDesc {
     explicit ActorB15E60DefDesc(const EntityDefDesc& loader) : ClassDefDesc(loader, kType_B15E60) {}
-    uint32_t field_E0[3] = {};  // 0xE0 hashes 0x8CD5EC64, 0xF7DACE90, 0x4A104549
+    uint32_t field_E0[3] = {};  // 0xE0 hashes "PullSpln", 0xF7DACE90, 0x4A104549
     // 0xEC attributes 0xCEA8E637, 0x06CD2139, 0x0DE78502, 0x0B0BD5E6, 0x285C1380.
     float field_EC[5] = {1.0f, 2.0f, 1.0f, 1.0f, 0.0f};
 
@@ -181,7 +181,7 @@ void ActorB15E60DefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement*
         for (int i = 0; i < 5; ++i)
             defaults.field_EC[i] = other->field_13C[i];
     }
-    static constexpr uint32_t kHashAttrs[3] = {0x8CD5EC64u, 0xF7DACE90u, 0x4A104549u};
+    static constexpr uint32_t kHashAttrs[3] = {ape::NameHash("PullSpln"), 0xF7DACE90u, 0x4A104549u};
     static constexpr uint32_t kFloatAttrs[5] = {ape::NameHash("startDistance"), ape::NameHash("maxDistance"), ape::NameHash("pullSpeed"), ape::NameHash("RetractSpeed"), 0x285C1380u};
     for (int i = 0; i < 3; ++i)
         elem->GetHash(kHashAttrs[i], &field_E0[i], defaults.field_E0[i]);
@@ -265,7 +265,7 @@ constexpr uint32_t kType_Searchlight = 0x20000000;
 struct SearchlightDefDesc : ClassDefDesc {
     explicit SearchlightDefDesc(const EntityDefDesc& loader) : ClassDefDesc(loader, kType_Searchlight) {}
     ape::Vec3 cameraOffset{};                       // 0xF0 attribute 0x81785FF8
-    ape::Vec4 rotation{0.0f, 0.0f, 0.0f, 1.0f};     // 0x100 from attribute 0x91B5F872
+    ape::Vec4 rotation{0.0f, 0.0f, 0.0f, 1.0f};     // 0x100 from attribute "CameraRot"
     uint32_t field_110[4] = {};                     // 0x110
     float field_120 = 1.0f;                         // 0x120
 
@@ -288,7 +288,7 @@ void SearchlightDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement*
     elem->GetVec3(ape::NameHash("CameraOffset"), &cameraOffset.x, &defaults.cameraOffset.x);
     const ape::Vec3 zero{};
     ape::Vec3 angles{};
-    elem->GetVec3(0x91B5F872u, &angles.x, &zero.x);
+    elem->GetVec3(ape::NameHash("CameraRot"), &angles.x, &zero.x);
     static constexpr uint32_t kHashAttrs[4] = {ape::NameHash("BasePart"), ape::NameHash("bodyPart"), ape::NameHash("BeamPart"), ape::NameHash("FacePart")};
     for (int i = 0; i < 4; ++i)
         elem->GetHash(kHashAttrs[i], &field_110[i], defaults.field_110[i]);
@@ -346,10 +346,10 @@ void TweenActorDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* 
     elem->GetVec3(ape::NameHash("ProjOffset"), &field_F0.x, &field_F0.x);
     elem->GetHash(0xEFE3F2BEu, &field_100, field_100);
     elem->GetHash(0x80F96352u, &field_104, field_104);
-    elem->GetVec3(0x43DAD405u, &field_110.x, &field_110.x);
+    elem->GetVec3(ape::NameHash("RopeOffset"), &field_110.x, &field_110.x);
     elem->GetVec3(0xE7590BDAu, &field_120.x, &field_120.x);
-    elem->GetVec3(0x02528C1Cu, &field_130.x, &field_130.x);
-    elem->GetVec3(0x0252939Fu, &field_140.x, &field_140.x);
+    elem->GetVec3(ape::NameHash("AttachOffsetPos"), &field_130.x, &field_130.x);
+    elem->GetVec3(ape::NameHash("AttachOffsetRot"), &field_140.x, &field_140.x);
     constexpr float kDegToRad = 0.017453292f;
     field_140.x *= kDegToRad;
     field_140.y *= kDegToRad;
@@ -392,8 +392,8 @@ void InteractivePropBDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEle
     elem->GetVec3(0xC7400937u, &degrees.x, &zero.x);
     constexpr float kDegToRad = 0.017453292f;
     rotation = QuatFromEuler({degrees.x * kDegToRad, degrees.y * kDegToRad, degrees.z * kDegToRad, 0.0f});
-    elem->GetFloat(0xDD61F47Cu, &field_110[0], field_110[0]);
-    elem->GetFloat(0x3CC6000Du, &field_110[1], field_110[1]);
+    elem->GetFloat(ape::NameHash("StealTime"), &field_110[0], field_110[0]);
+    elem->GetFloat(ape::NameHash("FailDamage"), &field_110[1], field_110[1]);
     elem->GetFloat(0x6AA47C5Au, &field_110[2], field_110[2]);
     elem->GetHash(0x6AA4B8C7u, &field_11C, field_11C);
 }
@@ -451,17 +451,17 @@ void SafeDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, 
         defaults.hashes180[2] = safe->promptHudName;
         defaults.field_18C = safe->turnSpeed;
     }
-    static constexpr uint32_t kHashAttrs[10] = {0xCA9B378Eu, 0x07AB8180u, 0xCAF309B3u, 0x00F161A9u, 0xDA59999Bu,
+    static constexpr uint32_t kHashAttrs[10] = {ape::NameHash("objInstNameInner"), ape::NameHash("objInstNameMid"), ape::NameHash("objInstNameOuter"), 0x00F161A9u, 0xDA59999Bu,
                                                 0x4B3B3ECEu, 0xA4C980A9u, 0xF86846F7u, 0xA3BB4824u, 0x1F114A8Au};
     static constexpr uint32_t kFloatAttrs[7] = {ape::NameHash("CameraFOV"), 0x462137C5u, 0xCA7EA426u, ape::NameHash("SpawnDelayTime"),
                                                 0x19C09DDEu, 0xC55EF4EBu, 0x6AF36019u};
     static constexpr uint32_t kHash13CAttrs[10] = {ape::NameHash("SoundBank"), 0xDB732E22u, 0x5977F5AFu, 0xDB1B5BFDu,
-                                                   0xCD553C2Au, 0x3B15E5B7u, 0xCCFD6A05u, 0x098591A0u,
+                                                   0xCD553C2Au, 0x3B15E5B7u, 0xCCFD6A05u, ape::NameHash("SoundReset"),
                                                    ape::NameHash("soundOpen"), 0x06556689u};
     static constexpr uint32_t kHash180Attrs[3] = {ape::NameHash("openScript"), 0x8DAC3405u, 0x07E04656u};
     for (int i = 0; i < 10; ++i)
         elem->GetHash(kHashAttrs[i], &hashes[i], defaults.hashes[i]);
-    elem->GetFloat(0x16DD189Au, &field_108, defaults.field_108);
+    elem->GetFloat(ape::NameHash("AngleTolerance"), &field_108, defaults.field_108);
     elem->GetVec3(ape::NameHash("CameraOffset"), &field_110.x, &defaults.field_110.x);
     for (int i = 0; i < 7; ++i)
         elem->GetFloat(kFloatAttrs[i], &floats[i], defaults.floats[i]);
@@ -611,7 +611,7 @@ void InteractivePropADefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEle
     elem->GetFloat(0x295E99EEu, &floats180[3], defaults.floats180[3]);
     floats180[3] = std::max(floats180[3], 0.0f);
     elem->GetHash(0x4205E7F3u, &field_190, defaults.field_190);
-    static constexpr uint32_t kAttrs194[7] = {0xA771B991u, 0xD12B2C33u, 0xA5972CE6u, 0xB09C9890u,
+    static constexpr uint32_t kAttrs194[7] = {ape::NameHash("OverheatTime"), 0xD12B2C33u, 0xA5972CE6u, 0xB09C9890u,
                                               0x4314A942u, 0x4CEF43B4u, 0x471C7A06u};
     for (int i = 0; i < 7; ++i)
         elem->GetFloat(kAttrs194[i], &floats194[i], defaults.floats194[i]);
@@ -627,7 +627,7 @@ void InteractivePropADefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEle
             floats1B4[i] *= kDegToRad;
     }
     uint32_t modeName = 0;
-    if (elem->GetHash(0x79545A55u, &modeName, 0) == ape::xml::kQuery_Ok) {
+    if (elem->GetHash(ape::NameHash("DeactivateMethod"), &modeName, 0) == ape::xml::kQuery_Ok) {
         static constexpr uint32_t kModes[2] = {ape::NameHash("None"), 0xE01ED3CBu};
         for (uint32_t i = 0; i < 2; ++i) {
             if (kModes[i] == modeName) {
@@ -739,14 +739,14 @@ void ActorB17990DefDesc::ParseControl(ape::xml::XmlElement* child, const InputMo
 {
     auto setBit = [](uint32_t& word, uint32_t bit, bool on) { word = on ? (word | bit) : (word & ~bit); };
     switch (child->GetNameHash()) {
-    case 0x3257217Bu: {   // buttons
+    case ape::NameHash("ButtonSpam"): {   // buttons
         control.press.buttons = defaults.press.buttons;
         uint32_t button = 0;
-        if (child->GetHash(0x3257B96Cu, &button, 0) == ape::xml::kQuery_Ok)
+        if (child->GetHash(ape::NameHash("ButtonType"), &button, 0) == ape::xml::kQuery_Ok)
             control.press.buttons = InputButtonMask(button);
         control.mode = InputMoverControl::kMode_Buttons;
         child->GetFloat(0xE1555935u, &control.press.field_14, defaults.press.field_14);
-        child->GetFloat(0x636A522Bu, &control.press.field_18, defaults.press.field_18);
+        child->GetFloat(ape::NameHash("PtsDecay"), &control.press.field_18, defaults.press.field_18);
         child->GetFloat(0xE18D39E5u, &control.press.field_1C, defaults.press.field_1C);
         bool flag = false;
         child->GetBool(0x0E0CA78Cu, &flag, (defaults.press.flags24 & 0x80000000u) != 0);
@@ -755,7 +755,7 @@ void ActorB17990DefDesc::ParseControl(ape::xml::XmlElement* child, const InputMo
         child->GetFloat(0x0C28FD40u, &control.press.field_20, defaults.press.field_20);
         break;
     }
-    case 0x89F23F47u: {   // the third mode
+    case ape::NameHash("StickRot"): {   // the third mode
         control.mode = InputMoverControl::kMode_Mode3;
         float range = 0.0f;
         child->GetFloat(ape::NameHash("StickThreshold"), &range, 0.0f);
@@ -770,7 +770,7 @@ void ActorB17990DefDesc::ParseControl(ape::xml::XmlElement* child, const InputMo
                 control.mode3.flags18 |= 0x80000000u;
         }
         setBit(control.mode3.flags18, 0x40000000u, (defaults.mode3.flags18 & 0x40000000u) != 0);
-        if (child->GetHash(0x906DDB56u, &value, 0) == ape::xml::kQuery_Ok) {
+        if (child->GetHash(ape::NameHash("RotDir"), &value, 0) == ape::xml::kQuery_Ok) {
             if (value == 0x00000874u)
                 control.mode3.flags18 |= 0x40000000u;
             else if (value == 0x000103F7u)
@@ -778,14 +778,14 @@ void ActorB17990DefDesc::ParseControl(ape::xml::XmlElement* child, const InputMo
         }
         break;
     }
-    case 0x89F1FF19u: {   // stick
+    case ape::NameHash("StickAlt"): {   // stick
         control.stick.stick = defaults.stick.stick;
         uint32_t stickName = 0;
         if (child->GetHash(ape::NameHash("StickType"), &stickName, 0) == ape::xml::kQuery_Ok) {
             switch (stickName) {
-            case 0x46BDBD35u: control.stick.stick = 1; break;
-            case 0x842320BBu: control.stick.stick = 3; break;
-            case 0x842320BAu: control.stick.stick = 2; break;
+            case ape::NameHash("LStickY"): control.stick.stick = 1; break;
+            case ape::NameHash("RStickY"): control.stick.stick = 3; break;
+            case ape::NameHash("RStickX"): control.stick.stick = 2; break;
             default:          control.stick.stick = 0; break;
             }
         }
@@ -795,7 +795,7 @@ void ActorB17990DefDesc::ParseControl(ape::xml::XmlElement* child, const InputMo
                                                      0xA4D3EB03u, 0x57557B45u, 0x8C06F037u};
         for (int i = 0; i < 11; ++i)
             child->GetFloat(kValueAttrs[i], &control.stick.values[i], defaults.stick.values[i]);
-        static constexpr uint32_t kFlagAttrs[3] = {ape::NameHash("StartForward"), 0x2443C7A5u, 0x153912A7u};
+        static constexpr uint32_t kFlagAttrs[3] = {ape::NameHash("StartForward"), ape::NameHash("NeverComplete"), 0x153912A7u};
         for (int i = 0; i < 3; ++i) {
             const uint32_t bit = 0x80000000u >> i;
             bool flag = false;
@@ -836,9 +836,9 @@ void ActorB17990DefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement*
         moverFlags = on ? (moverFlags | bit) : (moverFlags & ~bit);
     };
     constexpr float kDegToRad = 0.017453292f;
-    elem->GetVec3(0x3665776Au, &field_100.x, &defaults.field_100.x);
+    elem->GetVec3(ape::NameHash("InputterOffset"), &field_100.x, &defaults.field_100.x);
     elem->GetVec3(ape::NameHash("CamOffset"), &field_120.x, &defaults.field_120.x);
-    static constexpr uint32_t kFloatAttrs[5] = {ape::NameHash("CamFOV"), ape::NameHash("CamEaseInTime"), 0x440242A6u, 0x7D51873Bu, 0x36EF44EBu};
+    static constexpr uint32_t kFloatAttrs[5] = {ape::NameHash("CamFOV"), ape::NameHash("CamEaseInTime"), 0x440242A6u, 0x7D51873Bu, ape::NameHash("MoveToInputTime")};
     for (int i = 0; i < 5; ++i)
         elem->GetFloat(kFloatAttrs[i], &floats140[i], defaults.floats140[i]);
     elem->GetFloat(0x11AA6429u, &control.field_00, defaults.control.field_00);
@@ -859,12 +859,12 @@ void ActorB17990DefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement*
     const char* prompt = elem->GetString("hudPromptMsg");
     if (prompt && prompt[0])
         ape::StrCopyBounded(hudPrompt, prompt, sizeof hudPrompt);
-    if (elem->GetVec3(0xA5936640u, &field_110.x, &defaults.field_110.x) == ape::xml::kQuery_Ok) {
+    if (elem->GetVec3(ape::NameHash("InputterRot"), &field_110.x, &defaults.field_110.x) == ape::xml::kQuery_Ok) {
         field_110.x *= kDegToRad;
         field_110.y *= kDegToRad;
         field_110.z *= kDegToRad;
     }
-    if (elem->GetVec3(0x760CE7A8u, &field_130.x, &defaults.field_130.x) == ape::xml::kQuery_Ok) {
+    if (elem->GetVec3(ape::NameHash("CamRot"), &field_130.x, &defaults.field_130.x) == ape::xml::kQuery_Ok) {
         field_130.x *= kDegToRad;
         field_130.y *= kDegToRad;
         field_130.z *= kDegToRad;
@@ -894,7 +894,7 @@ struct SoundActorDefDesc : ClassDefDesc {
     SoundActorDef::SlotSound slots[7];  // 0xE0 sound hash and duration per slot
     ape::Vec3 soundOffset{};            // 0x120 attribute 0x22167A42
     uint32_t field_130 = 0;             // 0x130 hash 0x3A15BFAB
-    uint32_t field_134 = 0;             // 0x134 hash 0xC03F596F
+    uint32_t field_134 = 0;             // 0x134 hash "StartState"
     float durationScale = 1.0f;         // 0x138 attribute 0x3E1A4D9C (negative: 1)
     uint8_t soundFlags = 0;             // 0x13C bit 7: attribute 0xBD75D672
 
@@ -938,14 +938,14 @@ void SoundActorDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* 
 
     elem->GetVec3(ape::NameHash("soundOffset"), &soundOffset.x, &defaults.soundOffset.x);
     elem->GetHash(ape::NameHash("SoundBank"), &field_130, defaults.field_130);
-    elem->GetHash(0xC03F596Fu, &field_134, defaults.field_134);
+    elem->GetHash(ape::NameHash("StartState"), &field_134, defaults.field_134);
     elem->GetFloat(ape::NameHash("slowTimeScale"), &durationScale, defaults.durationScale);
     if (durationScale < 0.0f)
         durationScale = 1.0f;
-    static constexpr uint32_t kDurationAttrs[7] = {0xD5F932F0u, 0xEABE8E36u, 0x800ACF3Au, 0xF9217A56u,
-                                                   0x7BA17740u, 0xA9262FCFu, 0xA88C3581u};
-    static constexpr uint32_t kSoundAttrs[7] = {ape::NameHash("SoundSpawn"), 0x20B43DD4u, 0x26F1B3DCu, 0x2F1729F4u,
-                                                0x22885BE2u, 0x095F2EEDu, 0x314C79A3u};
+    static constexpr uint32_t kDurationAttrs[7] = {ape::NameHash("TimeStartup"), 0xEABE8E36u, ape::NameHash("TimeRampup"), 0xF9217A56u,
+                                                   0x7BA17740u, 0xA9262FCFu, ape::NameHash("TimeRampdown")};
+    static constexpr uint32_t kSoundAttrs[7] = {ape::NameHash("SoundSpawn"), 0x20B43DD4u, ape::NameHash("SoundRampup"), 0x2F1729F4u,
+                                                0x22885BE2u, 0x095F2EEDu, ape::NameHash("SoundRampdown")};
     for (int i = 0; i < 7; ++i)
         elem->GetFloat(kDurationAttrs[i], &slots[i].duration, defaults.slots[i].duration);
     for (int i = 0; i < 7; ++i)
@@ -964,7 +964,7 @@ struct SoundActorB17728DefDesc : SoundActorDefDesc {
         typeBits |= kType_SoundActorB17728;
     }
     uint32_t field_140 = 0;             // 0x140 hash 0x53FFAFC2
-    float field_144 = 0.0f;             // 0x144 attribute 0x667AB4F5
+    float field_144 = 0.0f;             // 0x144 attribute "DetectRadius"
     uint32_t requiredCharacter = 0;     // 0x148 hash 0xCD839910
 
     // 0x001D3B80
@@ -985,7 +985,7 @@ void SoundActorB17728DefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEle
         defaultCharacter = other->requiredCharacter;
     }
     elem->GetHash(ape::NameHash("ActivationTrigger"), &field_140, defaultHash);
-    elem->GetFloat(0x667AB4F5u, &field_144, defaultValue);
+    elem->GetFloat(ape::NameHash("DetectRadius"), &field_144, defaultValue);
     elem->GetHash(0xCD839910u, &requiredCharacter, defaultCharacter);
 }
 
@@ -1062,7 +1062,7 @@ void SoundActorB16678DefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEle
     static constexpr uint32_t kPositions[2] = {ape::NameHash("OFF"), ape::NameHash("ON")};
     position = defaults.position;
     uint32_t name = 0;
-    if (elem->GetHash(0xC03F596Fu, &name, 0) == ape::xml::kQuery_Ok) {
+    if (elem->GetHash(ape::NameHash("StartState"), &name, 0) == ape::xml::kQuery_Ok) {
         position = 0;
         for (uint32_t i = 0; i < 2; ++i) {
             if (kPositions[i] == name) {
@@ -1133,14 +1133,14 @@ void SoundActorB17270DefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEle
         defaults.bools194[2] = turret->field_1E6;
         defaults.bools194[3] = turret->field_1E7;
     }
-    elem->GetHash(0x4156E113u, &aimPartName, defaults.aimPartName);
+    elem->GetHash(ape::NameHash("GunPart"), &aimPartName, defaults.aimPartName);
     elem->GetHash(0x7997D9A2u, &field_144, defaults.field_144);
     elem->GetHash(0xC72945F3u, &field_148, defaults.field_148);
     elem->GetVec3(ape::NameHash("TargetingOffset"), &aimOffset.x, &defaults.aimOffset.x);
     elem->GetHash(0x7242FC8Fu, &field_160, defaults.field_160);
     elem->GetHash(ape::NameHash("ActivationTrigger"), &field_164, defaults.field_164);
-    static constexpr uint32_t kFloatAttrs[7] = {0x09198A77u, 0x58E70C1Bu, 0x0B109E97u, 0x0B10795Bu,
-                                                0x0B13D227u, 0x667AB4F5u, ape::NameHash("AttackRadius")};
+    static constexpr uint32_t kFloatAttrs[7] = {0x09198A77u, ape::NameHash("AttackDelay"), 0x0B109E97u, 0x0B10795Bu,
+                                                0x0B13D227u, ape::NameHash("DetectRadius"), ape::NameHash("AttackRadius")};
     for (int i = 0; i < 7; ++i) {
         const bool read = elem->GetFloat(kFloatAttrs[i], &floats168[i], defaults.floats168[i]) == ape::xml::kQuery_Ok;
         if (read && i >= 2 && i <= 4)
@@ -1152,7 +1152,7 @@ void SoundActorB17270DefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEle
     if (elem->GetFloat(0x2C30B0AFu, &field_188, defaults.field_188) == ape::xml::kQuery_Ok)
         field_188 *= kDegToRad;
     uint32_t modeName = 0;
-    if (elem->GetHash(0x04F3FC3Du, &modeName, 0) == ape::xml::kQuery_Ok) {
+    if (elem->GetHash(ape::NameHash("TargetOrder"), &modeName, 0) == ape::xml::kQuery_Ok) {
         static constexpr uint32_t kModes[2] = {ape::NameHash("Sequential"), ape::NameHash("Random")};
         for (uint32_t i = 0; i < 2; ++i) {
             if (kModes[i] == modeName) {
@@ -1211,7 +1211,7 @@ void SoundActorB168E0DefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEle
         defaultValue = other->field_198;
         defaultFlags = other->flags_19C & 0xC0000000u;
     }
-    elem->GetHash(0x2DF2E2B5u, &field_144, defaultHash);
+    elem->GetHash(ape::NameHash("ActivationSpln"), &field_144, defaultHash);
     elem->GetFloat(0x08C08CA8u, &field_148, defaultValue);
     ReadBitAttr(elem, 0xD28465E5u, flags_14C, defaultFlags, 31);
     ReadBitAttr(elem, 0xD02B978Au, flags_14C, defaultFlags, 30);
@@ -1311,7 +1311,7 @@ struct SoundActorB16B48DefDesc : SoundActorDefDesc {
 
 // @func 0x001C2058 SoundActorB16B48DefDesc::Parse
 // The lists start as the parent's and grow by the light names (attribute
-// 0x2DF2E2B5 and its three numbered companions 0x9069741D..F) and the body
+// "ActivationSpln" and its three numbered companions 0x9069741D..F) and the body
 // part numbers (0xCBC57F7D and 0xACEA7055..7; one-based in the file). A
 // missing numbered attribute repeats the value read before it.
 void SoundActorB16B48DefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
@@ -1333,7 +1333,7 @@ void SoundActorB16B48DefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEle
     }
 
     uint32_t name = 0;
-    elem->GetHash(0x2DF2E2B5u, &name, 0);
+    elem->GetHash(ape::NameHash("ActivationSpln"), &name, 0);
     if (name != 0)
         lightNames.PushBack(name);
     for (uint32_t i = 1; i < 4; ++i) {
@@ -1353,8 +1353,8 @@ void SoundActorB16B48DefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEle
         }
     }
 
-    elem->GetFloat(0x2DF33CE3u, &field_168, defaultValue);
-    static constexpr uint32_t kOptionAttrs[4] = {0x45703A61u, 0xB10A3CDEu, 0x89D243B8u, 0x428E4540u};
+    elem->GetFloat(ape::NameHash("ActivationTime"), &field_168, defaultValue);
+    static constexpr uint32_t kOptionAttrs[4] = {ape::NameHash("RampUpDeactivate"), 0xB10A3CDEu, 0x89D243B8u, 0x428E4540u};
     for (int i = 0; i < 4; ++i)
         elem->GetBool(kOptionAttrs[i], &options[i], defaultOptions[i]);
 }
@@ -1434,14 +1434,14 @@ void SoundActorB16DB0DefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEle
     elem->GetFloat(ape::NameHash("DamageAmount"), &field_150, defaultFloats[0]);
     elem->GetFloat(0x7BC2B446u, &field_154, defaultFloats[1]);
     elem->GetFloat(ape::NameHash("KnockbackImpulse"), &field_158, defaultFloats[2]);
-    elem->GetHash(0x2DF2E2B5u, &field_15C, defaultHashes[0]);
+    elem->GetHash(ape::NameHash("ActivationSpln"), &field_15C, defaultHashes[0]);
     elem->GetHash(ape::NameHash("ActivationTrigger"), &field_160, defaultHashes[1]);
-    elem->GetFloat(0x667AB4F5u, &field_164, default164);
-    elem->GetFloat(0x7A392528u, &field_168, default168);
+    elem->GetFloat(ape::NameHash("DetectRadius"), &field_164, default164);
+    elem->GetFloat(ape::NameHash("ActivationRadius"), &field_168, default168);
     elem->GetBool(0xBC50985Bu, &flag16C, false);
-    elem->GetBool(0xCD7DD617u, &flag16D, false);
+    elem->GetBool(ape::NameHash("AllowItems"), &flag16D, false);
     static constexpr uint32_t kOptionAttrs[9] = {0xA4AC4BB2u, 0xC56C09B3u, 0x9698E4BFu, 0xA8F641D7u, 0xC53B9DE4u,
-                                                 0xF7C51457u, 0x013BDD92u, 0x23872185u, 0xA8DB95B1u};
+                                                 0xF7C51457u, ape::NameHash("ForceWipe"), 0x23872185u, 0xA8DB95B1u};
     for (int i = 0; i < 9; ++i)
         elem->GetBool(kOptionAttrs[i], &options[i], defaultOptions[i]);
     if (!options[3]) {
@@ -1499,13 +1499,13 @@ constexpr uint32_t kType_Signal = 0x40000;
 struct SignalActorDefDesc : ClassDefDesc {
     explicit SignalActorDefDesc(const EntityDefDesc& loader) : ClassDefDesc(loader, kType_Signal) {}
     ape::Vec3 direction{0.0f, 0.0f, 1.0f, 0.0f};   // 0xE0 attribute 0xB6EFDEE3 (normalised)
-    // 0xF0 attributes 0xD62F9754, 0x8A8E31BE, 0xC73B5193, 0x2BFE2EDD, 0x53CAF854,
+    // 0xF0 attributes "SpinRadius", 0x8A8E31BE, 0xC73B5193, 0x2BFE2EDD, 0x53CAF854,
     // 0x6A4BC424, 0xDF300BED.
     float field_F0[7] = {1.0f, 6.0f, 3.5f, 2.0f, 0.5f, 6.0f, 3.5f};
     float field_10C = 18.849556f;   // 0x10C attribute 0x26903F9C, degrees in the file
     float field_110 = 0.08726646f;  // 0x110 attribute 0xC3017FF2, degrees in the file
     float field_114 = 0.1f;         // 0x114 attribute 0xA63D55BC
-    float field_118[3] = {};        // 0x118 attributes 0xAA8C2237, 0x59DEB9E0, 0x721A4F25
+    float field_118[3] = {};        // 0x118 attributes 0xAA8C2237, "RumbleStr", "RumbleDuration"
     // 0x124 top byte: attribute 0xF2D444A7 (one-based in the file; 0xFF none);
     // bits 23-20: 0x4D97C801, 0x3AF62E9E, 0x71C52C75, 0x66B71F2E.
     uint32_t flags_124 = 0xFF900000u;
@@ -1535,7 +1535,7 @@ void ParseSignalActorDefDesc(SignalActorDefDesc& desc, ape::xml::XmlElement* roo
         defaults.flags_124 = signal->flags_174 & 0x00F00000u;
     }
     elem->GetVec3(ape::NameHash("spinAxis"), &desc.direction.x, &defaults.direction.x);
-    elem->GetFloat(0xD62F9754u, &desc.field_F0[0], defaults.field_F0[0]);
+    elem->GetFloat(ape::NameHash("SpinRadius"), &desc.field_F0[0], defaults.field_F0[0]);
     const float lenSq = desc.direction.x * desc.direction.x + desc.direction.y * desc.direction.y +
                         desc.direction.z * desc.direction.z;
     if (lenSq >= 1e-05f) {
@@ -1562,8 +1562,8 @@ void ParseSignalActorDefDesc(SignalActorDefDesc& desc, ape::xml::XmlElement* roo
     ReadBitAttr(elem, 0x71C52C75u, desc.flags_124, defaults.flags_124, 21);
     ReadBitAttr(elem, 0x66B71F2Eu, desc.flags_124, defaults.flags_124, 20);
     elem->GetFloat(0xAA8C2237u, &desc.field_118[0], defaults.field_118[0]);
-    elem->GetFloat(0x59DEB9E0u, &desc.field_118[1], defaults.field_118[1]);
-    elem->GetFloat(0x721A4F25u, &desc.field_118[2], defaults.field_118[2]);
+    elem->GetFloat(ape::NameHash("RumbleStr"), &desc.field_118[1], defaults.field_118[1]);
+    elem->GetFloat(ape::NameHash("RumbleDuration"), &desc.field_118[2], defaults.field_118[2]);
 }
 
 } // namespace
@@ -1836,7 +1836,7 @@ EntityDef* CreateScriptObjectActorDef(ape::xml::XmlElement* root, ape::xml::XmlE
     float value = 0.0f;
     ape::Vec3 vector{};
     elem->GetFloat(ape::NameHash("LaunchVel"), &value, other ? other->field_130 : 0.0f);
-    elem->GetVec3(0x7DDB2524u, &vector.x, &vector.x);
+    elem->GetVec3(ape::NameHash("LaunchRot"), &vector.x, &vector.x);
     auto* def = new ScriptObjectActorDef(desc);
     def->field_130 = value;
     def->field_140 = vector;

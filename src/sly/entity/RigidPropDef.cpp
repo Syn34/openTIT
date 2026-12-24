@@ -24,14 +24,14 @@ namespace {
 constexpr uint32_t kDefClass_RigidProp = 0x80;
 constexpr uint32_t kEntityType_RigidProp = 0x80;     // entity type bit 7
 constexpr uint32_t kListenerGroup_PropsA = 0xABB250AEu;   // NOTE: group names unknown
-constexpr uint32_t kListenerGroup_PropsB = 0x8A4EAD63u;
+constexpr uint32_t kListenerGroup_PropsB = ape::NameHash("PickupGroup");
 
 // Float attributes of the damage block, in PropDamageSettings order.
 constexpr uint32_t kAttr_Damage[10] = {
     0x824F3B6Fu, 0x6B5A442Du, 0xAD6099F3u, 0xA274B629u, ape::NameHash("ImpactDamageScalar"),
     0x9FF13A0Au, ape::NameHash("ImpactDamageMax"), 0x825857B0u, 0x6C74B00Cu, 0x86D97BF8u,
 };
-constexpr uint32_t kAttr_Hashes[5] = { 0x3A1D39ECu, 0x184052F5u, 0x3A19AD9Du, 0x08F05365u, 0x098591A0u };
+constexpr uint32_t kAttr_Hashes[5] = { ape::NameHash("SoundRoll"), ape::NameHash("SoundImpact"), ape::NameHash("SoundJump"), ape::NameHash("SoundGrind"), ape::NameHash("SoundReset") };
 
 float* DamageField(PropDamageSettings& damage, int index)
 {

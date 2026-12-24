@@ -526,7 +526,7 @@ constexpr const char* kTrophyCommId = "NPWR03581";
 int g_startOutputChannels = 2;
 
 // GUI element and GUI type of the game's own GUI class (the typewriter label).
-constexpr uint32_t kGuiElement_TypewriterLabel = 0xBDDD8ECDu;
+constexpr uint32_t kGuiElement_TypewriterLabel = ape::NameHash("BinocucomLabel");
 constexpr int32_t kGuiType_TypewriterLabel = 100;
 
 // @func 0x0048CCC8 CreateGameGuiElement

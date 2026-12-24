@@ -475,7 +475,7 @@ void RigidEntityB19198::OnHitCategory1(EntityHitRecord& hit)
 bool RigidEntityB19198::PostUpdate(float dt)
 {
     constexpr uint32_t kScriptState_Stuck = ape::NameHash("Attach");  // NOTE: state name unknown
-    constexpr uint32_t kMsg_RemoteStuck = 0xF0DDDE46u;      // NOTE: message name unknown
+    constexpr uint32_t kMsg_RemoteStuck = ape::NameHash("BombAttached");
     if (!ScriptedEntity::PostUpdate(dt))
         return false;
     if (health <= 0.0f && !(stateFlags & kState_Killed))

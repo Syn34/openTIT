@@ -40,10 +40,10 @@ namespace {
 
 // Cached definitions, dropped by ResetWindGlobals whenever a level goes
 // (0x00F65F74..0x00F65F80). The two resources are looked up lazily by name hash
-// (0x42361175 and 0x02D45643).
+// (0x42361175 and "HealthDynamic").
 void* g_windResourceA = nullptr;
 void* g_windResourceB = nullptr;
-// 0x00F65F74 the coin definition (0xF214F06E), cached by PlayerHasSlyWrench
+// 0x00F65F74 the coin definition ("CoinDynamic"), cached by PlayerHasSlyWrench
 // and ThrowCollectibles.
 void* g_windResourceC = nullptr;
 // 0x00F65F80 seconds until a thrown health pickup may appear again.
@@ -794,7 +794,7 @@ constexpr float kTwoPi = 6.28318531f;
 entity::EntityDef* CoinDef()
 {
     if (!g_windResourceC)
-        g_windResourceC = entity::FindEntityDef(0xF214F06Eu);
+        g_windResourceC = entity::FindEntityDef(ape::NameHash("CoinDynamic"));
     return static_cast<entity::EntityDef*>(g_windResourceC);
 }
 
@@ -1124,7 +1124,7 @@ entity::EntityDef* CacheWindResourceA()
 entity::EntityDef* CacheWindResourceB()
 {
     if (!g_windResourceB)
-        g_windResourceB = entity::FindEntityDef(0x02D45643u);
+        g_windResourceB = entity::FindEntityDef(ape::NameHash("HealthDynamic"));
     return static_cast<entity::EntityDef*>(g_windResourceB);
 }
 
@@ -1140,7 +1140,7 @@ bool PlayerHasSlyWrench(const entity::Entity* entity)
         return false;
     // NOTE: the console looks this definition up here and never uses it.
     if (!g_windResourceC)
-        g_windResourceC = entity::FindEntityDef(0xF214F06Eu);
+        g_windResourceC = entity::FindEntityDef(ape::NameHash("CoinDynamic"));
     const GamePlayer& player = g_game->players[slot];
     if (game::ProfileProgress(player.index).caneDamageType != kCane_Wrench)
         return false;

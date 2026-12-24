@@ -15,11 +15,11 @@ namespace sly {
 namespace levels {
 
 namespace {
-constexpr uint32_t kAttrFocusTarget = 0xED2B8734u;  // NOTE: names unknown for the focus-pull values
-constexpr uint32_t kAttrFocus10 = 0x3C5308B5u;
-constexpr uint32_t kAttrFocus14 = 0x59D5C9EEu;
-constexpr uint32_t kAttrFocus18 = 0x7089C1B7u;
-constexpr uint32_t kAttrFocus1C = 0x070ADB70u;
+constexpr uint32_t kAttrEntityTarget = ape::NameHash("EntityTarget");  // for the focus-pull values
+constexpr uint32_t kAttrFocusBlendAlphaStart = ape::NameHash("BlendAlphaStart");
+constexpr uint32_t kAttrFocusBlendAlphaEnd = ape::NameHash("BlendAlphaEnd");
+constexpr uint32_t kAttrFocalDistStart = ape::NameHash("FocalDistStart");
+constexpr uint32_t kAttrFocalDistEnd = ape::NameHash("FocalDistEnd");
 constexpr uint32_t kAttrFocus20 = ape::NameHash("rangeStart");
 constexpr uint32_t kAttrFocus24 = ape::NameHash("rangeEnd");
 constexpr uint32_t kAttrNumIterations = AnimHash("numIterations");
@@ -56,7 +56,7 @@ constexpr uint32_t kFalloffLinear = AnimHash("Linear");
 constexpr uint32_t kAttrCameraWeight = ape::NameHash("CameraWeight");  // NOTE: name unknown (sequence variant of "CameraWeight")
 constexpr uint32_t kAttrCurve = AnimHash("Curve");
 constexpr uint32_t kAttrExponent = AnimHash("Exponent");
-constexpr uint32_t kCurve_8105148C = 0x8105148Cu;    // NOTE: name unknown; exponent 0.5
+constexpr uint32_t kCurve_InvExp = ape::NameHash("InvExp");    // exponent 0.5
 constexpr uint32_t kCurve_Exp = AnimHash("Exp");
 constexpr uint32_t kAttrPtName = ape::NameHash("PtName");  // NOTE: name unknown (point instance name)
 constexpr uint32_t kAttrAnim = AnimHash("anim");
@@ -65,20 +65,20 @@ constexpr uint32_t kAttrName = AnimHash("name");
 constexpr uint32_t kAttrKill10 = 0x66D71193u;        // NOTE: name unknown (also used by "Kill")
 constexpr uint32_t kAttrLook14 = 0xCF0502B9u;        // NOTE: names unknown for the look-at values
 constexpr uint32_t kAttrLook18 = 0xF636DCCAu;
-constexpr uint32_t kAttrLook20 = 0xBE36C5F4u;
+constexpr uint32_t kAttrLookInterpRate = ape::NameHash("InterpRate");
 constexpr uint32_t kAttrFov = AnimHash("FOV");
-constexpr uint32_t kAttrSpline = 0xBC11E765u;        // NOTE: name unknown (spline name)
+constexpr uint32_t kAttrSpline = ape::NameHash("SplnInst");        // spline name
 constexpr uint32_t kAttrStartOffset = AnimHash("StartOffset");
 constexpr uint32_t kAttrSpeed = AnimHash("Speed");
 constexpr uint32_t kAttrForward = AnimHash("forward");
 constexpr uint32_t kAttrSprint = AnimHash("Sprint");
-constexpr uint32_t kAttrMoveTo14 = 0xFCB43218u;      // NOTE: name unknown
+constexpr uint32_t kAttrMoveToPtNameVar = ape::NameHash("PtNameVar");
 constexpr uint32_t kAttrStartPoint = AnimHash("StartPoint");
 constexpr uint32_t kAttrEndPoint = AnimHash("endpoint");
 constexpr uint32_t kAttrCamera18 = ape::NameHash("fovTime");  // NOTE: names unknown for the next values
 constexpr uint32_t kAttrCamera1C = ape::NameHash("holdTime");
 constexpr uint32_t kAttrMoveTime = AnimHash("MoveTime");
-constexpr uint32_t kAttrCamera24 = 0xC8FDDD9Eu;
+constexpr uint32_t kAttrCameraLookAtPoint = ape::NameHash("LookAtPoint");
 constexpr uint32_t kAttrCamera28 = 0x0DC52BACu;
 } // namespace
 
@@ -95,11 +95,11 @@ public:
     ApeAnimScriptCommand* Create(XmlElement* element) const override;
 
 private:
-    uint32_t m_target = 0;     // +0x0C attribute 0xED2B8734
-    float m_value10 = 0.0f;    // +0x10 attribute 0x3C5308B5
-    float m_value14 = 1.0f;    // +0x14 attribute 0x59D5C9EE
-    float m_value18 = 10.0f;   // +0x18 attribute 0x7089C1B7
-    float m_value1C = 20.0f;   // +0x1C attribute 0x070ADB70
+    uint32_t m_target = 0;     // +0x0C attribute "EntityTarget"
+    float m_value10 = 0.0f;    // +0x10 attribute "BlendAlphaStart"
+    float m_value14 = 1.0f;    // +0x14 attribute "BlendAlphaEnd"
+    float m_value18 = 10.0f;   // +0x18 attribute "FocalDistStart"
+    float m_value1C = 20.0f;   // +0x1C attribute "FocalDistEnd"
     float m_value20 = 10.0f;   // +0x20 attribute 0xB1D3B545
     float m_value24 = 40.0f;   // +0x24 attribute 0x3DB85A7E
     float m_duration = 1.0f;   // +0x28 "duration"
@@ -119,11 +119,11 @@ SeqFocusPullCommand::~SeqFocusPullCommand() = default;
 // @func 0x0009D850 SeqFocusPullCommand::SeqFocusPullCommand
 SeqFocusPullCommand::SeqFocusPullCommand(XmlElement* element)
 {
-    element->GetHash(kAttrFocusTarget, &m_target, 0);
-    element->GetFloat(kAttrFocus10, &m_value10, m_value10);
-    element->GetFloat(kAttrFocus14, &m_value14, m_value14);
-    element->GetFloat(kAttrFocus18, &m_value18, m_value18);
-    element->GetFloat(kAttrFocus1C, &m_value1C, m_value1C);
+    element->GetHash(kAttrEntityTarget, &m_target, 0);
+    element->GetFloat(kAttrFocusBlendAlphaStart, &m_value10, m_value10);
+    element->GetFloat(kAttrFocusBlendAlphaEnd, &m_value14, m_value14);
+    element->GetFloat(kAttrFocalDistStart, &m_value18, m_value18);
+    element->GetFloat(kAttrFocalDistEnd, &m_value1C, m_value1C);
     element->GetFloat(kAttrFocus20, &m_value20, m_value20);
     element->GetFloat(kAttrFocus24, &m_value24, m_value24);
     element->GetFloat(kAttrDuration, &m_duration, m_duration);
@@ -315,7 +315,7 @@ SeqCameraWeightCommand::SeqCameraWeightCommand(XmlElement* element)
     element->GetFloat(kAttrDuration, &m_duration, 0.0f);
     uint32_t curve = 0;
     if (element->GetHash(kAttrCurve, &curve, 0) == ape::xml::kQuery_Ok) {
-        if (curve == kCurve_8105148C)
+        if (curve == kCurve_InvExp)
             m_exponent = 0.5f;
         else if (curve == kCurve_Exp)
             m_exponent = 2.0f;
@@ -443,7 +443,7 @@ private:
     uint32_t m_hash14 = 0;   // +0x14 attribute 0xCF0502B9 (alternative to Entity)
     uint32_t m_hash18 = 0;   // +0x18 attribute 0xF636DCCA (alternative to Target)
     float m_duration = 0.0f; // +0x1C "duration"
-    float m_value20 = 0.0f;  // +0x20 attribute 0xBE36C5F4
+    float m_value20 = 0.0f;  // +0x20 attribute "InterpRate"
     float m_fov = 0.0f;      // +0x24 "FOV"
 };
 
@@ -463,7 +463,7 @@ ApeAnimScriptCommand* SeqLookAtCommand::Create(XmlElement* element) const
     element->GetHash(kAttrLook14, &command->m_hash14, command->m_hash14);
     element->GetHash(kAttrLook18, &command->m_hash18, command->m_hash18);
     element->GetFloat(kAttrDuration, &command->m_duration, command->m_duration);
-    element->GetFloat(kAttrLook20, &command->m_value20, command->m_value20);
+    element->GetFloat(kAttrLookInterpRate, &command->m_value20, command->m_value20);
     element->GetFloat(kAttrFov, &command->m_fov, command->m_fov);
     return command;
 }
@@ -487,7 +487,7 @@ public:
 
 private:
     uint32_t m_entity = 0;       // +0x0C "Entity"
-    uint32_t m_spline = 0;       // +0x10 attribute 0xBC11E765
+    uint32_t m_spline = 0;       // +0x10 attribute "SplnInst"
     uint32_t m_anim = 0;         // +0x14 "anim"
     float m_startOffset = 0.0f;  // +0x18 "StartOffset"
     float m_speed = 1.0f;        // +0x1C "Speed"
@@ -540,7 +540,7 @@ public:
 private:
     uint32_t m_entity = 0;  // +0x0C "Entity"
     uint32_t m_point = 0;   // +0x10 attribute 0x8D47DA8F (point instance name)
-    uint32_t m_hash14 = 0;  // +0x14 attribute 0xFCB43218 (int variable naming the point instead)
+    uint32_t m_hash14 = 0;  // +0x14 attribute "PtNameVar" (int variable naming the point instead)
     uint32_t m_anim = 0;    // +0x18 "anim"
     float m_speed = 1.0f;   // +0x1C "Speed"
     bool m_sprint = false;  // +0x20 "Sprint"
@@ -560,7 +560,7 @@ ApeAnimScriptCommand* SeqMoveToCommand::Create(XmlElement* element) const
     auto* command = new SeqMoveToCommand();
     element->GetHash(kAttrEntity, &command->m_entity, 0);
     element->GetHash(kAttrPtName, &command->m_point, command->m_point);
-    element->GetHash(kAttrMoveTo14, &command->m_hash14, command->m_hash14);
+    element->GetHash(kAttrMoveToPtNameVar, &command->m_hash14, command->m_hash14);
     element->GetHash(kAttrAnim, &command->m_anim, command->m_anim);
     element->GetFloat(kAttrSpeed, &command->m_speed, command->m_speed);
     element->GetBool(kAttrSprint, &command->m_sprint, command->m_sprint);
@@ -601,7 +601,7 @@ private:
     float m_value18 = 0.0f;     // +0x18 attribute 0x02A63CFA
     float m_value1C = 0.0f;     // +0x1C attribute 0x0FF6C00C
     float m_moveTime = 0.0f;    // +0x20 "MoveTime"
-    uint32_t m_hash24 = 0;      // +0x24 attribute 0xC8FDDD9E
+    uint32_t m_hash24 = 0;      // +0x24 attribute "LookAtPoint"
     float m_value28 = 0.0f;     // +0x28 attribute 0x0DC52BAC
 };
 
@@ -622,7 +622,7 @@ ApeAnimScriptCommand* SeqMoveCameraCommand::Create(XmlElement* element) const
     element->GetFloat(kAttrCamera18, &command->m_value18, command->m_value18);
     element->GetFloat(kAttrCamera1C, &command->m_value1C, command->m_value1C);
     element->GetFloat(kAttrMoveTime, &command->m_moveTime, command->m_moveTime);
-    element->GetHash(kAttrCamera24, &command->m_hash24, command->m_hash24);
+    element->GetHash(kAttrCameraLookAtPoint, &command->m_hash24, command->m_hash24);
     element->GetFloat(kAttrCamera28, &command->m_value28, command->m_value28);
     return command;
 }

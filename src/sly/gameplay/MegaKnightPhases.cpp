@@ -185,7 +185,7 @@ void MKPhaseIdle::OnEnter()
 {
     MegaKnightPhase::OnEnter();
     MegaKnight* b = boss;
-    b->PlayAnim(0x4849E763u, 1.0f, true);
+    b->PlayAnim(ape::NameHash("Clip_Idle"), 1.0f, true);
     if (b->currentCamera == kCamera_Default)
         b->SetCamera(-1.0f, 0x001EFED1u, true);
     for (uint32_t arm = 0; arm < 3; ++arm)
@@ -307,7 +307,7 @@ void MKPhaseLaser::OnEnter()
     boss->platform->position = {target.x, target.y, target.z, boss->platform->position.pad};
     boss->PlayAnim(0xE8534CE4u, 1.0f, false);
     boss->BlendGlowTo(1.0f);
-    boss->SetCamera(0.0f, 0xCB1675F3u, false);
+    boss->SetCamera(0.0f, ape::NameHash("Ground_Laser"), false);
     SetState(0, 1);
 }
 
@@ -494,7 +494,7 @@ void MKPhaseLaserQuick::OnEnter()
     b->glow.from = b->glow.value;
     b->glow.elapsed = 0.0f;
     b->glow.SetDuration((1.0f - b->glow.value) * 0.5f);
-    b->SetCamera(0.0f, 0xCB1675F3u, false);
+    b->SetCamera(0.0f, ape::NameHash("Ground_Laser"), false);
     SetState(0, 1);
 }
 
@@ -1317,7 +1317,7 @@ void MKPhaseGroundSmash::OnEnter()
     else
         clip = mirrored ? 0xEEEF018Du : 0xC218D4D0u;
     field_58 = true;
-    b->SetCamera(0.0f, 0xCB7E4D04u, false);
+    b->SetCamera(0.0f, ape::NameHash("Ground_Smash"), false);
     b->BlendGlowTo(0.0f);
     b->PlayAnim(clip, 1.0f, false);
     SetState(0, 1);
@@ -1700,7 +1700,7 @@ bool MKPhaseTowerShake::UpdatePhase(float dt)
             const bool variant = (player->classBits & entity::kClass_20) != 0;
             const MKSequenceBinding bindings[2] = {
                 {ape::NameHash("SlyDef"), variant ? ape::NameHash("SlyRobin") : 0x00014120u},
-                {0xAA90B7DDu, variant ? ape::NameHash("SKELMAP_SlyToSlyRobin") : 0u},
+                {ape::NameHash("SkelMap"), variant ? ape::NameHash("SKELMAP_SlyToSlyRobin") : 0u},
             };
             const uint32_t sequence = igcSequence;
             b->ClearArmMarkers();

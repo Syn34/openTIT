@@ -751,7 +751,7 @@ void TargetableA::UpdateDrawing(float dt)
     constexpr uint32_t kScript_Draw = ape::NameHash("LaserLoop");
     constexpr uint32_t kState_DrawStart = ape::NameHash("BeamOn");
     constexpr uint32_t kState_DrawEnd = ape::NameHash("BeamReleased");
-    constexpr uint32_t kState_DrawHit = 0xB015B844u;
+    constexpr uint32_t kState_BeamBroken = ape::NameHash("BeamBroken");
     constexpr uint32_t kState_DrawLoop = ape::NameHash("BeamClosed");
     constexpr uint32_t kPad_DrawButtons = 0x0200u | 0x0800u;   // R1, R2
     constexpr float kPowerPerFrame = 0.2f;
@@ -817,7 +817,7 @@ void TargetableA::UpdateDrawing(float dt)
             } else if (trail->CastAlong(this)) {
                 trail->state = Trail::kTrail_Growing;
                 drawing = false;
-                script->SetStateAndUpdate(kState_DrawHit);
+                script->SetStateAndUpdate(kState_BeamBroken);
             } else {
                 const uint32_t count = trail->points.Count();
                 bool closed = false;

@@ -49,7 +49,7 @@ constexpr uint32_t kDefClass_WestBoss = 0x00100000;
 struct WestBossAction {
     enum Kind : uint32_t {
         kThrow = 0,   // throw entities: min/max count (0xC56330D7/0xC5632FE9), repeats (0x2751B533), pause (0x2A4032AA)
-        kGrab  = 1,   // the arm: tracking time (0x6C038E80), turn rate (0x2D3AC4D0, degrees in the file)
+        kGrab  = 1,   // the arm: tracking time ("TimeFiring"), turn rate (0x2D3AC4D0, degrees in the file)
         kMines = 2,   // mines: min/max count (0xF0150938/0xF015084A)
         kTaunt = 3,   // an animation for at least a time (0x00274ACD)
         kWait  = 4,   // wait for a time (0x00274ACD)
@@ -89,7 +89,7 @@ struct WestBossEvent {
 struct WestBossRound {
     ape::ApeTArray<WestBossEvent> events{0x10};   // +0x00
     float vulnerableTime = 0.0f;   // +0x14 attribute 0x8F61D65B (strafe camera time)
-    float healthLeft = 0.0f;       // +0x18 attribute 0x564F61BC: health at the end of the round
+    float healthLeft = 0.0f;       // +0x18 attribute "DamageThreshold": health at the end of the round
     int32_t minLeaps = 0;          // +0x1C attribute 0x15219E72
     int32_t maxLeaps = 0;          // +0x20 attribute 0x15219D84
     float leapDistance = 0.0f;     // +0x24 attribute 0xE8624EBF: longest leap
@@ -111,7 +111,7 @@ struct WestBossThrowDesc {
 struct WestBossGrabDesc {
     uint32_t entity = 0;           // +0x00 attribute 0xD0A12D53
     uint32_t part = 0;             // +0x04 attribute 0xF4ED3EBA (bone or object)
-    float returnTime = 0.0f;       // +0x08 attribute 0xE0D094B8
+    float returnTime = 0.0f;       // +0x08 attribute "CooldownTime"
     float trackDelay = 0.0f;       // +0x0C attribute 0x73F8C1C4
 };
 
@@ -263,7 +263,7 @@ struct WestBossAttack {
     // Slot 3: stops the attack.
     // @func 0x00743908 WestBossAttack::Stop
     virtual void Stop() { running = false; }
-    // Slot 4: entity `name` left the world (message 0xCCF83851).
+    // Slot 4: entity `name` left the world (message "EntityDeath").
     // @func 0x00743918 WestBossAttack::OnEntityReleased
     virtual void OnEntityReleased(uint32_t name) { (void)name; }
 

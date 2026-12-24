@@ -35,12 +35,12 @@ constexpr uint32_t kAnimLoop = ape::NameHash("AnimLoop");
 constexpr uint32_t kTimeMin = ape::NameHash("TimeMin");
 constexpr uint32_t kTimeMax = ape::NameHash("TimeMax");
 constexpr uint32_t kReact24 = 0x716A8C33u;         // NOTE: name unknown
-constexpr uint32_t kReact28 = 0xB2E21D07u;         // NOTE: name unknown
+constexpr uint32_t kReactTimeStun = ape::NameHash("TimeStun");
 constexpr uint32_t kKnockback = ape::NameHash("Knockback");
-constexpr uint32_t kReact30 = 0x0906364Fu;         // NOTE: name unknown
+constexpr uint32_t kReactKnockUp = ape::NameHash("KnockUp");
 constexpr uint32_t kFrictionScalar = ape::NameHash("FrictionScalar");
 constexpr uint32_t kScript = ape::NameHash("Script");
-constexpr uint32_t kReact3C = 0x2DD296EBu;         // NOTE: name unknown
+constexpr uint32_t kReactLayerCancel = ape::NameHash("LayerCancel");
 constexpr uint32_t kReactionNext = ape::NameHash("ReactionNext");
 constexpr uint32_t kReactionDeath = ape::NameHash("ReactionDeath");
 constexpr uint32_t kReactionLand = ape::NameHash("ReactionLand");
@@ -66,7 +66,7 @@ constexpr uint32_t kTimeCombo = ape::NameHash("TimeCombo");
 constexpr uint32_t kHitScript = ape::NameHash("HitScript");
 constexpr uint32_t kAutoNext = ape::NameHash("autoNext");
 constexpr uint32_t kMoveLimit = ape::NameHash("MoveLimit");
-constexpr uint32_t kAttackSound = 0xB2465998u;     // NOTE: name unknown (a sound)
+constexpr uint32_t kAttackSound = ape::NameHash("SoundCL");     // a sound
 constexpr uint32_t kNextAttacks[3] = {ape::NameHash("AttackNextPri"), ape::NameHash("AttackNextSec"), ape::NameHash("AttackNextAlt")};
 constexpr uint32_t kAttackCharge = ape::NameHash("AttackCharge");
 constexpr uint32_t kAttackLand = ape::NameHash("AttackLand");
@@ -89,9 +89,9 @@ constexpr uint32_t kUpgradeAttack = ape::NameHash("Attack");
 constexpr uint32_t kUpgradeFlag = ape::NameHash("FLAG");
 // The plain switches, in the order of CombatAttack::kSwitchFlags.
 constexpr uint32_t kAttackSwitches[19] = {
-    kAnimVel, kAnimRot, ape::NameHash("Invulnerable"), 0xEFF0622Eu, 0x501DA6AAu, 0xD305ED47u, 0xD305ED40u,
-    0x08207E72u, 0xEC86D714u, 0x621926ADu, 0x54AA21EAu, 0xFAAEB4A0u, ape::NameHash("steerable"), ape::NameHash("Movable"),
-    0xD679B744u, 0x559E77BAu, 0x8996CB2Cu, 0x408701E0u, 0xA1064568u,
+    kAnimVel, kAnimRot, ape::NameHash("Invulnerable"), ape::NameHash("ChargeCancel"), ape::NameHash("LoopActive"), ape::NameHash("FreezeCS"), ape::NameHash("FreezeCL"),
+    0x08207E72u, 0xEC86D714u, ape::NameHash("HitStun"), ape::NameHash("DetectGround"), ape::NameHash("ProjReflect"), ape::NameHash("steerable"), ape::NameHash("Movable"),
+    0xD679B744u, ape::NameHash("MultiHit"), ape::NameHash("NoLand"), ape::NameHash("StartOnHold"), ape::NameHash("NoRaycast"),
 };
 } // namespace attr
 
@@ -101,9 +101,9 @@ constexpr uint32_t kElem_Upgrade = ape::NameHash("Upgrade");
 // Damage type names of the <DamageTypes> child, in mask bit order (0x00AC66CC).
 constexpr uint32_t kDamageTypes[CombatAttack::kDamageTypeCount] = {
     ape::NameHash("SuperSpring"),
-    0xCB378DD0u, 0xB4AC34A8u,
+    ape::NameHash("SinbadSword"), 0xB4AC34A8u,
     ape::NameHash("PushBlock"),
-    0xF66BC199u,
+    ape::NameHash("JailBall"),
     ape::NameHash("CrackShot"),
     ape::NameHash("Bomb"),
     ape::NameHash("laser"),
@@ -423,15 +423,15 @@ CombatReaction* ParseCombatReaction(XmlElement* root, XmlElement* element)
     element->GetFloat(attr::kTimeMin, &desc.timeMin, 3.4028235e38f);
     element->GetFloat(attr::kTimeMax, &desc.timeMax, -1.0f);
     element->GetFloat(attr::kReact24, &desc.field_24, 0.0f);
-    element->GetFloat(attr::kReact28, &desc.field_28, 0.0f);
+    element->GetFloat(attr::kReactTimeStun, &desc.field_28, 0.0f);
     element->GetBool(attr::kFreeze, &desc.freeze, false);
     element->GetBool(attr::kAnimVel, &desc.animVel, false);
     element->GetBool(attr::kAnimRot, &desc.animRot, false);
     element->GetFloat(attr::kKnockback, &desc.knockback, 0.0f);
-    element->GetFloat(attr::kReact30, &desc.field_30, 0.0f);
+    element->GetFloat(attr::kReactKnockUp, &desc.field_30, 0.0f);
     element->GetFloat(attr::kFrictionScalar, &desc.frictionScalar, 1.0f);
     element->GetHash(attr::kScript, &desc.script, 0);
-    element->GetHash(attr::kReact3C, &desc.field_3C, 0);
+    element->GetHash(attr::kReactLayerCancel, &desc.field_3C, 0);
     element->GetHash(attr::kReactionNext, &desc.reactionNext, 0);
     element->GetHash(attr::kReactionDeath, &desc.reactionDeath, 0);
     element->GetHash(attr::kReactionLand, &desc.reactionLand, 0);
@@ -535,7 +535,7 @@ CombatAttack* ParseCombatAttack(XmlElement* root, XmlElement* element, uint8_t s
     element->GetHash(attr::kAnimF, &d.animF, d.animF);
     element->GetEnum(attr::kType, &d.type, kAttackTypes, 10, d.type);
     element->GetHash(attr::kLayer, &d.layer, 0);
-    element->GetHash(attr::kReact3C, &d.field_1C, d.field_1C);
+    element->GetHash(attr::kReactLayerCancel, &d.field_1C, d.field_1C);
     element->GetFloat(attr::kTimeAuto, &d.timeAuto, d.timeAuto);
     element->GetFloat(attr::kTimeAMin, &d.timeA[0], d.timeA[0]);
     element->GetFloat(attr::kTimeAMax, &d.timeA[1], d.timeA[1]);

@@ -38,7 +38,7 @@ void ReadDamageScalars(ape::xml::XmlElement* elem, DamageParams& out, const Dama
     elem->GetFloat(kAttr_KnockbackImpulse, &out.knockback, fallback.knockback);
     elem->GetBool(kAttr_DamageFlag0, &out.flags[0], fallback.flags[0]);
     elem->GetBool(kAttr_DamageFlag1, &out.flags[1], fallback.flags[1]);
-    elem->GetBool(kAttr_DamageFlag2, &out.flags[2], fallback.flags[2]);
+    elem->GetBool(kAttr_DamageForceWipe, &out.flags[2], fallback.flags[2]);
     elem->GetBool(kAttr_DamageFlag3, &out.flags[3], fallback.flags[3]);
 }
 

@@ -65,14 +65,14 @@ constexpr uint32_t kScript_LevelDown = ape::NameHash("AlterEgo_LevelDown");
 constexpr float kScriptStep = 1.0f / 60.0f;
 
 // Effects. NOTE: names from where they are played.
-constexpr uint32_t kFx_LoseLevel = 0xF4114055u;
+constexpr uint32_t kFx_LoseLevel = ape::NameHash("DownGrade");
 constexpr uint32_t kFx_LosePips = ape::NameHash("Damage");
 // Movement clips, played through PlayPowerUpFx: (aiming, not aiming).
 constexpr uint32_t kFx_Idle[2] = {ape::NameHash("Idle"), ape::NameHash("Shoot")};
 constexpr uint32_t kFx_Forward[2] = {ape::NameHash("forward"), ape::NameHash("ForwardShoot")};
-constexpr uint32_t kFx_Backward[2] = {0x001EFCE7u, 0xF6C18778u};
+constexpr uint32_t kFx_Backward[2] = {0x001EFCE7u, ape::NameHash("BackShoot")};
 constexpr uint32_t kFx_Up[2] = {ape::NameHash("Down"), ape::NameHash("DownShoot")};
-constexpr uint32_t kFx_Down[2] = {0x00000A9Bu, 0x1DA8EA44u};
+constexpr uint32_t kFx_Down[2] = {0x00000A9Bu, ape::NameHash("UpShoot")};
 
 // Ramming: damage dealt to touched shooter enemies and other targets.
 constexpr float kRamKillDamage = 5.0f;

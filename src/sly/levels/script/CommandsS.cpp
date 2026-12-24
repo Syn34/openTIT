@@ -26,7 +26,7 @@ constexpr uint32_t kAttrDuration = AnimHash("duration");
 constexpr uint32_t kAttrActiveDuration = AnimHash("ActiveDuration");
 constexpr uint32_t kAttrRefreshDuration = AnimHash("RefreshDuration");
 constexpr uint32_t kAttrNoGravity = AnimHash("NoGravity");
-constexpr uint32_t kAttrGravity16 = 0x903B1E30u; // NOTE: name unknown
+constexpr uint32_t kAttrGravitySplineEnabled = ape::NameHash("SplineEnabled");
 constexpr uint32_t kAttrGravity18 = 0xBE647980u; // NOTE: name unknown
 constexpr uint32_t kAttrSpline = AnimHash("spline");
 constexpr uint32_t kAttrReverse = AnimHash("Reverse");
@@ -554,7 +554,7 @@ private:
     uint32_t m_refObject = 0;     // +0x10 "RefObject"
     bool m_noGravity = false;     // +0x14 "NoGravity"
     bool m_hasNoGravity = false;  // +0x15
-    bool m_flag16 = false;        // +0x16 attribute 0x903B1E30
+    bool m_flag16 = false;        // +0x16 attribute "SplineEnabled"
     bool m_hasFlag16 = false;     // +0x17
     bool m_flag18 = false;        // +0x18 attribute 0xBE647980
 };
@@ -575,7 +575,7 @@ ApeAnimScriptCommand* SetGravityCommand::Create(XmlElement* element) const
     // Anything but "missing" counts as present (a wrong type too).
     if (element->GetBool(kAttrNoGravity, &command->m_noGravity, command->m_noGravity) != ape::xml::kQuery_Missing)
         command->m_hasNoGravity = true;
-    if (element->GetBool(kAttrGravity16, &command->m_flag16, command->m_flag16) != ape::xml::kQuery_Missing)
+    if (element->GetBool(kAttrGravitySplineEnabled, &command->m_flag16, command->m_flag16) != ape::xml::kQuery_Missing)
         command->m_hasFlag16 = true;
     element->GetBool(kAttrGravity18, &command->m_flag18, command->m_flag18);
     return command;

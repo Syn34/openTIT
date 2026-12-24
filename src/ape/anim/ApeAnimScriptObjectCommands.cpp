@@ -85,7 +85,7 @@ constexpr uint32_t kAttrTo = AnimHash("To");
 constexpr uint32_t kAttrToVar = AnimHash("ToVar");
 constexpr uint32_t kAttrDuration = AnimHash("Duration");
 constexpr uint32_t kAttrDurationVar = AnimHash("DurationVar");
-constexpr uint32_t kAttrFlag71B29C0F = 0x71B29C0Fu;   // NOTE: name unknown
+constexpr uint32_t kAttrManualUpdate = ape::NameHash("ManualUpdate");
 constexpr uint32_t kAttrScript = AnimHash("script");
 
 AnimScriptObjectHooks g_objectHooks;
@@ -1177,7 +1177,7 @@ ApeAnimScriptCommand* ApeAnimScriptCreateProcAnimCommand::Create(xml::XmlElement
 {
     auto* command = new ApeAnimScriptCreateProcAnimCommand();
     command->m_object = ReadObjectOperand(element);
-    command->m_flag71B29C0F = ReadBool(element, kAttrFlag71B29C0F, false);
+    command->m_flag71B29C0F = ReadBool(element, kAttrManualUpdate, false);
     return command;
 }
 
@@ -1694,7 +1694,7 @@ ApeAnimScriptSetPostProcCommand::ApeAnimScriptSetPostProcCommand(xml::XmlElement
     // Default: the engine black (0x01164CA8), which the apply step reads
     // as "no colour given".
     const xml::Color8 black = {0x00, 0x00, 0x00, 0xFF};
-    element->GetColor(0x911282D5u, &m_color, &black);
+    element->GetColor(ape::NameHash("BackgroundColor"), &m_color, &black);
     element->GetBool(0xBB15F792u, &m_flagB8, false);
     if (const char* src = element->GetString("SrcBlend"))
         m_srcBlend = ParseBlendFactor(src);

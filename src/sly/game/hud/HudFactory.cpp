@@ -21,7 +21,7 @@ namespace hud {
 namespace {
 
 // Name of the element cached in HudManagerState::element394 (0x00F64D28).
-constexpr uint32_t kElement394 = 0xBC38D74Au;
+constexpr uint32_t kElementMonetaryCollectText = ape::NameHash("MonetaryCollectText");
 constexpr uint32_t kCoinCounter = ape::NameHash("CoinCounter");  // "CoinCounter" (0x00F64CDC)
 
 // The element class for a definition: the first type bit that matches, in
@@ -89,7 +89,7 @@ void BuildHudElements()
         if (HudObject* element = CreateElement(def))
             hud.objects.Add(def->name, element);
     }
-    hud.element394 = FindObjectElement(kElement394);
+    hud.element394 = FindObjectElement(kElementMonetaryCollectText);
     hud.coinCounter = FindObjectElement(kCoinCounter);
     hud.hudSuspended = false;
     hud.openWheel = nullptr;

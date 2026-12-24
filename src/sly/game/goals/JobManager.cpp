@@ -331,7 +331,7 @@ int JobManager::CountJobBits() const
 void JobManager::CheckEpisodeTrophies() const
 {
     constexpr uint32_t kTrophy_FirstEpisode = ape::NameHash("ArcadeFirst");  // NOTE: award names unknown
-    constexpr uint32_t kTrophy_SixEpisodes = 0x368BAA71u;
+    constexpr uint32_t kTrophy_SixEpisodes = ape::NameHash("ArcadeAll");
     if (jobCount == 0)
         return;
     const PlayerProgress& progress = CurrentProgress();

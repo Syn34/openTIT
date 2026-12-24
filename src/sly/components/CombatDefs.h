@@ -36,12 +36,12 @@ public:
         float timeMin = 3.4028235e38f;  // +0x1C "TimeMin"
         float timeMax = -1.0f;          // +0x20 "TimeMax"
         float field_24 = 0.0f;          // +0x24 attribute 0x716A8C33
-        float field_28 = 0.0f;          // +0x28 attribute 0xB2E21D07
+        float field_28 = 0.0f;          // +0x28 attribute "TimeStun"
         float knockback = 0.0f;         // +0x2C "Knockback"
-        float field_30 = 0.0f;          // +0x30 attribute 0x0906364F
+        float field_30 = 0.0f;          // +0x30 attribute "KnockUp"
         float frictionScalar = 1.0f;    // +0x34 "FrictionScalar"
         uint32_t script = 0;            // +0x38 "Script"
-        uint32_t field_3C = 0;          // +0x3C attribute 0x2DD296EB
+        uint32_t field_3C = 0;          // +0x3C attribute "LayerCancel"
         uint32_t reactionNext = 0;      // +0x40 "ReactionNext"
         uint32_t reactionDeath = 0;     // +0x44 "ReactionDeath"
         uint32_t reactionLand = 0;      // +0x48 "ReactionLand"
@@ -143,7 +143,7 @@ public:
         uint32_t animA = 0;                  // "AnimA"
         uint32_t animF = 0;                  // "AnimF"
         uint32_t layer = 0;                  // "Layer"
-        uint32_t field_1C = 0xFFFFFFFFu;     // attribute 0x2DD296EB
+        uint32_t field_1C = 0xFFFFFFFFu;     // attribute "LayerCancel"
         uint32_t type = 0;                   // "Type"
         Shape shape = kShape_Sphere;         // attribute 0xC0503CDB
         MoveLimit moveLimit = kMove_Sprint;  // "MoveLimit"
@@ -158,7 +158,7 @@ public:
         float timeB[2] = {3.4028235e38f, -1.0f};   // attributes 0xCCD66CAB / 0xCCD66BBD (min, max)
         float timeCombo = 0.0f;              // "TimeCombo"
         uint32_t script = 0;                 // "Script"
-        uint32_t sound = 0;                  // attribute 0xB2465998
+        uint32_t sound = 0;                  // attribute "SoundCL"
         uint32_t nextAttacks[3] = {};        // attributes 0xCD04676C / 0xCD047116 / 0xCD042E6E
         uint32_t attackCharge = 0;           // "AttackCharge"
         uint32_t attackLand = 0;             // "AttackLand"

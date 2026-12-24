@@ -40,7 +40,7 @@ public:
     // Slot 1: while running, a hidden entity reporting itself caught
     // (0xA850C638) stops, the player is put at the nearest marker object
     // with the camera snapped behind, and a random button prompt shows;
-    // 0x7D22CF63 puts the player back at that place, 0x6335A926 takes the
+    // "StartIGC" puts the player back at that place, 0x6335A926 takes the
     // prompt away.
     void HandleMessage(const GoalMessage& msg) override;
     // Slot 3: while running, each frame spawns the pending entities, plays
@@ -63,7 +63,7 @@ public:
     Spawner* spawners[5] = {};          // +0xA10
     int32_t field_A24 = -1;             // +0xA24
     bool field_A28 = false;             // +0xA28 NOTE: set by the message handler; SetStatus spawns when set
-    uint32_t field_A2C = 0;             // +0xA2C attribute 0x35107D59
+    uint32_t field_A2C = 0;             // +0xA2C attribute "PenguinDef"
     entity::Entity* spawned[5] = {};    // +0xA30 entities the spawners made (references held)
     int32_t remaining = 0;              // +0xA44 entities still to find
     bool field_A48 = false;             // +0xA48
@@ -78,7 +78,7 @@ public:
     char markerBase[0x20] = {};         // +0xAB4 attribute 0xBFB1D754
     void* markerObjects[32] = {};       // +0xAD4
     int32_t markerCount = 0;            // +0xB54
-    ape::Matrix34 playerTransform{};    // +0xB60 the player is put here on message 0x7D22CF63
+    ape::Matrix34 playerTransform{};    // +0xB60 the player is put here on message "StartIGC"
     hud::HudObject* hudElement = nullptr;   // +0xBA0
     bool hudTaken = false;              // +0xBA4 the goal turned the HUD counters off
 

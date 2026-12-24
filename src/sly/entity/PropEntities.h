@@ -134,7 +134,7 @@ struct RigidPropDefDesc : ScriptedEntityDefDesc {
     float restitution = -1.0f;        // +0x88 attribute 0x5AF2884A
     float field_8C = -1.0f;           // +0x8C attribute 0x43B894DB
     PropDamageSettings damage;        // +0x90 attributes 0x824F3B6F .. 0x86D97BF8
-    uint32_t field_B8[5] = {};        // +0xB8 hash attributes 0x3A1D39EC, 0x184052F5, 0x3A19AD9D, 0x08F05365, 0x098591A0
+    uint32_t field_B8[5] = {};        // +0xB8 hash attributes "SoundRoll", "SoundImpact", "SoundJump", "SoundGrind", "SoundReset"
     uint8_t targetingFlags[6] = { 1, 1, 1, 1, 1, 1 };   // +0xD0 "targetingFlags"
     uint32_t partnerDefName = 0;      // +0xD8 attribute 0x7571DC63
 };
@@ -177,7 +177,7 @@ public:
     };
 
     // 0x001676F8: the body is cloned from the definition's template and made
-    // dynamic, the props join listener groups 0xABB250AE and 0x8A4EAD63.
+    // dynamic, the props join listener groups 0xABB250AE and "PickupGroup".
     explicit RigidProp(const objects::RigidPropInstanceDesc& desc);
     ~RigidProp() override;
     bool Release(bool kill) override;                         // slot 10
@@ -266,10 +266,10 @@ struct AlterEgoDefDesc : ScriptedEntityDefDesc {
     PropDamageSettings damage;        // +0x9C attributes 0x824F3B6F .. 0x86D97BF8
     float field_C4 = 0.0f;            // +0xC4 attribute 0x07EC64FF
     uint8_t targetingFlags[6] = { 1, 1, 1, 1, 1, 1 };   // +0xC8 "targetingFlags"
-    // +0xCC bits 10-15: flags 0xBA6158CD, 0xB0D191A7, 0x7A3FBFFB, 0xAB0BE3ED,
-    // 0xB5D9033C, 0x9EB9A73D (AlterEgoDef::deathFlags bits 26-31).
+    // +0xCC bits 10-15: flags "IsAnimated", 0xB0D191A7, 0x7A3FBFFB, 0xAB0BE3ED,
+    // 0xB5D9033C, "NoCollide" (AlterEgoDef::deathFlags bits 26-31).
     uint32_t flagBits = 0;
-    uint32_t scriptB = 0;             // +0xD0 attribute 0xDD79D113 (script of +0x1A4)
+    uint32_t scriptB = 0;             // +0xD0 attribute "AttackScript" (script of +0x1A4)
     uint32_t scriptA = 0;             // +0xD4 attribute 0x8D14DBDF (script of +0x1A0)
     float angleMin = -45.0f;          // +0xD8 attribute 0x28672FC6, radians (degrees in the file)
     float angleMax = 45.0f;           // +0xDC attribute 0xBBC90058, radians (degrees in the file)
@@ -491,13 +491,13 @@ struct TargetableDefADesc : ScriptedEntityDefDesc {
     float field_B8 = 1.0f;            // +0xB8 attribute 0xCEDD379A
     float field_BC = 0.0f;            // +0xBC attribute 0x04B70827
     float field_C0 = 0.5f;            // +0xC0 attribute 0x001FE6E0
-    float field_C4 = 0.5f;            // +0xC4 attribute 0x94E315E2
+    float field_C4 = 0.5f;            // +0xC4 attribute "StopDamp"
     float field_C8 = 0.0f;            // +0xC8 attribute 0x7D4D7117
-    float field_CC = 0.0f;            // +0xCC attribute 0x53CAD6F8
+    float field_CC = 0.0f;            // +0xCC attribute "RotStrength"
     uint32_t field_D0 = 0;            // +0xD0 attribute 0x6C3F4814 (hash)
-    float field_D4 = 0.0f;            // +0xD4 attribute 0xD1A77009
+    float field_D4 = 0.0f;            // +0xD4 attribute "ReticleDistance"
     bool field_D8 = false;            // +0xD8 attribute 0x07248538
-    uint32_t field_DC = 0;            // +0xDC attribute 0x7DFA87B7 (hash)
+    uint32_t field_DC = 0;            // +0xDC attribute "GunObj" (hash)
     uint32_t field_E0 = 0;            // +0xE0 attribute 0xD49CCAAE (hash)
     bool field_E4 = false;            // +0xE4 attribute 0xB8A0F299
     uint8_t targetingFlags[6] = { 1, 0, 0, 0, 0, 0 };   // +0xE5 "targetingFlags"
@@ -530,7 +530,7 @@ public:
     uint8_t targetingFlags[6] = {};    // 0x119
     void* templateBody = nullptr;    // 0x120
 };
-// Factory of TargetableDefA (element 0x71FE40F4, 0x0017D640).
+// Factory of TargetableDefA (element "SystemCrackerShip", 0x0017D640).
 EntityDef* CreateTargetableDefA(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                                 const EntityDef* parent);
 
@@ -542,12 +542,12 @@ struct TargetStackInfo {
     uint32_t templateName = 0;   // +0x20 attribute 0x0024728B
     uint32_t field_24 = 0;   // +0x24 attribute 0x00255BF3 (hash)
     uint32_t field_28 = 0;   // +0x28 attribute 0x7A30D7E3 (hash)
-    float spinRate = 0.0f;   // +0x2C attribute 0x5B9EF532 NOTE: advances TargetableB +0x290 per second
-    uint32_t field_30 = 0;   // +0x30 attribute 0xF08EF516 (hash)
+    float spinRate = 0.0f;   // +0x2C attribute "RotateDir" NOTE: advances TargetableB +0x290 per second
+    uint32_t field_30 = 0;   // +0x30 attribute "RotateStyle" (hash)
     bool field_34 = false;   // +0x34 attribute 0x716F7D47
-    bool shieldsParent = false;  // +0x35 attribute 0x1B3959CB: a child pointing here keeps its parent from harm
+    bool shieldsParent = false;  // +0x35 attribute "ProtectHealth": a child pointing here keeps its parent from harm
     bool field_36 = false;   // +0x36 attribute 0x8A0781F4
-    bool field_37 = false;   // +0x37 attribute 0xE757CAA1
+    bool field_37 = false;   // +0x37 attribute "NeedsLoop"
     int32_t field_38 = 0;    // +0x38 attribute 0x04B8CADE
 };
 
@@ -568,7 +568,7 @@ struct TargetableDefBDesc : ScriptedEntityDefDesc {
     float field_B8 = 1.0f;            // +0xB8 attribute 0xCEDD379A
     float field_BC = 10.0f;           // +0xBC attribute 0x04B70827
     float field_C0 = 1.0f;            // +0xC0 attribute 0x9FC855CA
-    float field_C4 = 40.0f;           // +0xC4 attribute 0xB595B151
+    float field_C4 = 40.0f;           // +0xC4 attribute "ShootRadius"
     bool field_C8 = false;            // +0xC8 attribute 0x7883C439
     uint32_t field_CC = 0;            // +0xCC attribute 0x4578545F (hash)
     uint32_t field_D0 = 0;            // +0xD0 attribute 0x00241C53 (hash)
@@ -638,7 +638,7 @@ struct TargetableDefCDesc : ScriptedEntityDefDesc {
     float field_E8 = 0.0f;            // +0xE8 attribute 0x07EC64FF
     float field_EC = 1.0f;            // +0xEC attribute 0xBC97EF2B
     float field_F0 = 1.0f;            // +0xF0 attribute 0x55B0EB25
-    uint32_t navType = ape::NameHash("None");  // +0xF4 attribute 0x5B1E4A49 ("None")
+    uint32_t navType = ape::NameHash("None");  // +0xF4 attribute "ObstacleType" ("None")
     uint8_t targetingFlags[6] = { 1, 1, 1, 1, 1, 1 };   // +0xF8 "targetingFlags"
     // +0xFC bits 3-15 (the console packs them under targetingFlags[4/5]):
     // see TargetableDefCDesc::kFlagAttrs. They become hitFlags bits 19-31.
@@ -685,12 +685,12 @@ struct TargetableCLinkedDefDesc : TargetableDefCDesc {
     ape::Vec4 rotation{ 0.0f, 0.0f, 0.0f, 1.0f };   // +0x120 quaternion from attribute 0x8651350F (Euler degrees)
     ape::Vec3 field_130{};            // +0x130 attribute 0x9E8B023B
     ape::Vec3 field_140{ 1.0f, 1.0f, 1.0f, 0.0f };  // +0x140 attribute 0xBCCEA0F7
-    ape::Vec3 field_150{};            // +0x150 attribute 0xAE155669
+    ape::Vec3 field_150{};            // +0x150 attribute "AttachSplineOffset"
     uint32_t field_160 = 0;           // +0x160 attribute 0x43D44F9B (hash)
-    float field_164 = 2.0f;           // +0x164 attribute 0x35E2F220
+    float field_164 = 2.0f;           // +0x164 attribute "ApproachAccel"
     float field_168 = 40.0f;          // +0x168 attribute 0x84B98EBB
     float field_16C = 2.0f;           // +0x16C attribute 0xA12FA1B9
-    float field_170 = 0.125f;         // +0x170 attribute 0x506B0524
+    float field_170 = 0.125f;         // +0x170 attribute "ApproachRotInterpSpeed"
     float field_174 = 0.5f;           // +0x174 attribute 0x149D1641
     float field_178 = 0.5f;           // +0x178 attribute 0xFA96A676
     // +0x17C reward kind (attribute 0xEED8DF44): "Health" / "Time" (float
@@ -699,10 +699,10 @@ struct TargetableCLinkedDefDesc : TargetableDefCDesc {
     uint32_t rewardValue = 0;         // +0x180 attribute 0xEC544287 (bits of a float, int or hash)
     uint32_t field_184 = 0;           // +0x184 attribute 0xEFE5DFE7 (hash)
     float field_188 = 0.0f;           // +0x188 attribute 0xCF1529C8
-    float field_18C = 0.0f;           // +0x18C attribute 0x346D1DEA
+    float field_18C = 0.0f;           // +0x18C attribute "AttachSplineDuration"
     uint32_t field_190 = 0;           // +0x190 attribute 0xB0E03CC1 (hash)
     // +0x194 bits 31-22: attributes 0x0A2882D4, 0x0453E88E, 0xCC917892,
-    // 0x834B9881, 0x3C3C51D9, 0x4D058766, 0x49EEE8B3, 0x4C05A62B, 0xEBF777CE,
+    // 0x834B9881, "IsTreasure", 0x4D058766, 0x49EEE8B3, 0x4C05A62B, 0xEBF777CE,
     // 0xF08E2C6E.
     uint32_t linkFlags = 0;
 };
@@ -761,9 +761,9 @@ struct PushBlockDefDesc : ScriptedEntityDefDesc {
     uint32_t field_90[4] = {};        // +0x90 attributes 0x5FF50739, 0x9F02410A, 0x9E5D5D17, 0x5FF06C19 (hashes)
     const char* bodyName = "";        // +0xA0 "colObjName"
     float field_A4 = 0.0f;            // +0xA4 attribute 0xE6DF8EF6
-    float field_A8 = 1.0f;            // +0xA8 attribute 0xA05FDB29
-    uint32_t navMode = ape::NameHash("Dynamic");  // +0xAC attribute 0x5B1E4A49
-    // +0xB0 bits 31/30/29: attributes 0xBA6158CD, 0xA499B8DA, 0x8CB95A92.
+    float field_A8 = 1.0f;            // +0xA8 attribute "ImpactSpeedScale"
+    uint32_t navMode = ape::NameHash("Dynamic");  // +0xAC attribute "ObstacleType"
+    // +0xB0 bits 31/30/29: attributes "IsAnimated", "AnimateOffscreen", 0x8CB95A92.
     uint32_t blockFlags = 0;
 };
 
@@ -941,10 +941,10 @@ struct ChainDefDesc : EntityDefDesc {
     int32_t linkCount = 4;          // 0x50 attribute 0xBEC3D7F3
     float field_54 = -1.0f;         // 0x54 attribute 0x75DF19EE
     float field_58 = -1.0f;         // 0x58 attribute 0x807548E2
-    float field_5C = 0.0f;          // 0x5C attribute 0x9E18283E
-    float field_60 = 3.0f;          // 0x60 attribute 0x9E2E88C2
-    float field_64 = 1.0f;          // 0x64 attribute 0x05F9141F
-    uint32_t field_68 = 0;          // 0x68 attribute 0x10E70B4D (hash)
+    float field_5C = 0.0f;          // 0x5C attribute "TimeoutBreak"
+    float field_60 = 3.0f;          // 0x60 attribute "TimeoutDelay"
+    float field_64 = 1.0f;          // 0x64 attribute "RespawnSpeed"
+    uint32_t field_68 = 0;          // 0x68 attribute "FXBreak" (hash)
 
     // Reads the chain attributes; the defaults come from a "from" chain
     // definition when there is one (0x001A7878).
@@ -1467,7 +1467,7 @@ public:
     // Whether the target's body should collide with `other` (0x00197430):
     // stacked targets collide only with targets of another stack (and only
     // while field_29D is set and neither is stacking); entities of
-    // definition 0x02D45643 never collide; those of definition 0x961B6157
+    // definition "HealthDynamic" never collide; those of definition 0x961B6157
     // are let through for a while near the target's spawn point.
     bool CollidesWith(const Entity* other);
 

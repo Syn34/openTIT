@@ -14,7 +14,7 @@ namespace {
 
 constexpr uint32_t kAttrScrollSpeed = ape::NameHash("scrollspeed");
 constexpr uint32_t kAttrWidth = 0xB75E2EC9;         // NOTE: name unknown
-constexpr uint32_t kAttrGap = 0x77B9554D;           // NOTE: name unknown
+constexpr uint32_t kAttrScrollBuffer = ape::NameHash("ScrollBuffer");
 constexpr uint32_t kAttrStartOffset = 0x911A2AA2;   // NOTE: name unknown
 constexpr uint32_t kAttrScroll = ape::NameHash("StartActive");
 
@@ -43,7 +43,7 @@ void ReadGuiTickerDesc(xml::XmlDocument* doc, xml::XmlElement* element, ApeGuiOb
     }
     element->GetFloat(kAttrScrollSpeed, &desc.scrollSpeed, defaultSpeed);
     element->GetFloat(kAttrWidth, &desc.width, defaultWidth);
-    element->GetFloat(kAttrGap, &desc.gap, defaultGap);
+    element->GetFloat(kAttrScrollBuffer, &desc.gap, defaultGap);
     element->GetFloat(kAttrStartOffset, &desc.startOffset, 0.0f);
     element->GetBool(kAttrScroll, &desc.scroll, defaultScroll);
     desc.scrollSpeed = std::max(desc.scrollSpeed, 0.0f);

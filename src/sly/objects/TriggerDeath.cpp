@@ -60,7 +60,7 @@ EntityDef* CreateDeathTriggerDef(ape::xml::XmlElement* root, ape::xml::XmlElemen
     elem->GetHash(kAttr_DeathType, &deathType, 0);
     uint32_t scriptName = 0;
     elem->GetHash(kAttr_ScriptLifetimeName, &scriptName, 0);
-    const bool flag0 = ReadBool(elem, kAttr_DeathFlag1, false);
+    const bool flag0 = ReadBool(elem, kAttr_DeathForceRewind, false);
     const bool flag1 = ReadBool(elem, kAttr_DeathFlag4, false);
     return new DeathTriggerDef(desc, deathType, scriptName, state, damage, flag0, flag1);
 }
@@ -114,7 +114,7 @@ static void ReadDeathTriggerPlacement(ape::xml::XmlElement* elem, DeathTriggerPl
     elem->GetHash(kAttr_DeathType, &placement.deathType, placement.deathType);
     elem->GetFloat(kAttr_DamageAmount, &placement.damage, placement.damage);
     static constexpr uint32_t kFlagAttrs[5] = {
-        kAttr_DeathFlag0, kAttr_DeathFlag1, kAttr_DeathFlag2, kAttr_DeathFlag3, kAttr_DeathFlag4,
+        kAttr_DeathFlag0, kAttr_DeathForceRewind, kAttr_DeathFlag2, kAttr_DeathFlag3, kAttr_DeathFlag4,
     };
     for (int i = 0; i < 5; ++i)
         placement.deathFlags[i] = ReadBool(elem, kFlagAttrs[i], placement.deathFlags[i]);
@@ -247,7 +247,7 @@ void DeathTrigger::OnEnter(Entity* entity)
             entity::EntityListener* listener = entity->listener;
             if (listener && !entity::ListenerIsAlly(listener) && ListenerHasDeathReactions(listener)) {
                 // The character plays the reaction itself.
-                constexpr uint32_t kReaction_Drown = 0x146D7244u;
+                constexpr uint32_t kReaction_Drown = ape::NameHash("DeathDrown");
                 constexpr uint32_t kReaction_Physics = ape::NameHash("DeathFalling");
                 if (m_deathKind == kKind_Water) {
                     entity::PlayEntitySound(m_splashSound, &position, nullptr);

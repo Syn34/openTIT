@@ -356,7 +356,7 @@ ApeAnimScriptCommand* GamePlayAnimCommand::Create(XmlElement* element) const
 }
 
 namespace {
-constexpr uint32_t kUserTag_AnimController = 0x7DF841DCu;   // NOTE: tag name unknown
+constexpr uint32_t kUserTag_AnimController = ape::NameHash("GuiObj");
 } // namespace
 
 // @func 0x00082638 GamePlayAnimCommand::Execute

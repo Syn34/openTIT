@@ -60,7 +60,7 @@ constexpr uint32_t kTypeBit_Figure = 8;                 // TargetableA
 constexpr uint32_t kGoal_RoundEnded = 0x14FBCu;         // tracked goal name that ends the round
 constexpr uint32_t kHud_Score = ape::NameHash("PointCounter");
 constexpr uint32_t kHud_PauseOverlay = ape::NameHash("ScoreMenu");
-constexpr uint32_t kScript_HighScore = 0x8976AA58u;
+constexpr uint32_t kScript_HighScore = ape::NameHash("SystemCrackerHighScore");
 constexpr uint32_t kLevel_FrontEnd = ape::NameHash("FrontEnd");  // NOTE: exit level that returns to the front end
 constexpr uint32_t kLevelFlag_Bit20 = 1u << 20;         // NOTE: attribute names unknown
 constexpr uint32_t kLevelFlag_Arcade = 1u << 21;
@@ -134,10 +134,10 @@ void StartEpisode(uint32_t name)
 // without two owning entities always collide.
 bool SystemCrackerPairFilter(const physics::WorldObject& objectA, const physics::WorldObject& objectB)
 {
-    // NOTE: definition names unknown; 0x02D45643 is the wind module's
+    // "HealthDynamic" is the wind module's
     // resource B, 0x961B6157 is let through stacked targets near their spawn.
     constexpr uint32_t kDef_SpawnGuest = ape::NameHash("EnemyGeneratorB");
-    constexpr uint32_t kDef_NoCollision = 0x02D45643u;
+    constexpr uint32_t kDef_HealthDynamic = ape::NameHash("HealthDynamic");
     constexpr uint32_t kDef_Projectile = ape::NameHash("SC_GemA");  // NOTE: name from use
     constexpr uint32_t kTypeBit_StackableTarget = 9;
     constexpr uint32_t kTypeBit_Physical = 13;
@@ -168,9 +168,9 @@ bool SystemCrackerPairFilter(const physics::WorldObject& objectA, const physics:
 
     const uint32_t defA = a->DefNameHash();
     const uint32_t defB = b->DefNameHash();
-    if (defB == kDef_NoCollision)
+    if (defB == kDef_HealthDynamic)
         return defA != kDef_SpawnGuest;
-    if (defA == kDef_NoCollision)
+    if (defA == kDef_HealthDynamic)
         return defB != kDef_SpawnGuest;
 
     // Projectiles tagged 9 pass through everything.
@@ -234,7 +234,7 @@ void MinigameB20630::EnterInitials(float dt)
     constexpr uint32_t kPadPrevious = 0x02;
     constexpr uint32_t kPadBack = 0x40;
     constexpr uint32_t kPadConfirm = 0x80;
-    constexpr uint32_t kScript_Click = 0xF261F542u;
+    constexpr uint32_t kScript_Click = ape::NameHash("HighScoreButton");
     constexpr float kRepeatDelay = 0.4f;
     constexpr float kBlinkPeriod = 0.6f;
     constexpr int kLetters = 4;

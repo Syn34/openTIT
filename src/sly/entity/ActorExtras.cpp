@@ -1064,7 +1064,7 @@ bool InteractivePropC::OnMessage(const Message& message)
 namespace {
 constexpr uint32_t kHud_TweenTarget = ape::NameHash("RightButtonPrimary");  // console word 0x00F64D0C
 constexpr uint32_t kScriptKey_TweenActor = ape::NameHash("TgtRange");  // the tween actor's class hash
-constexpr uint32_t kMsg_TweenFail = 0x39F6520Du;
+constexpr uint32_t kMsg_TargetMiss = ape::NameHash("TargetMiss");
 constexpr uint32_t kTargetKind_TweenRange = 3;
 } // namespace
 
@@ -1161,7 +1161,7 @@ void TweenActor::SignalFail()
         if (slot < uint32_t(kLocalPlayerCount))
             GetAppRuntime().players[slot].Rumble(g_tgtRangeFailRumbleStrength.Get(), g_tgtRangeFailRumbleTime.Get());
     }
-    EntityPostScriptMessage(this, kScriptKey_TweenActor, kMsg_TweenFail, 0);
+    EntityPostScriptMessage(this, kScriptKey_TweenActor, kMsg_TargetMiss, 0);
 }
 
 // @func 0x001F01A8 TweenActor::ScaleUserPropTime

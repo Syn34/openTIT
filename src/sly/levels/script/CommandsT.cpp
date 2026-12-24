@@ -21,7 +21,7 @@ constexpr uint32_t kAttrGlobalValue = 0xA016BE6Fu;   // NOTE: name unknown (floa
 constexpr uint32_t kAttrScale = AnimHash("Scale");
 constexpr uint32_t kAttrObject = AnimHash("object");
 constexpr uint32_t kAttrType = AnimHash("Type");
-constexpr uint32_t kAttrTimeScale12 = 0x8FE1FDC1u;  // NOTE: name unknown
+constexpr uint32_t kAttrTimeScaleAffectAudio = ape::NameHash("AffectAudio");
 constexpr uint32_t kAttrDuration = AnimHash("duration");
 constexpr uint32_t kAttrMaterialHash = AnimHash("materialHash");
 constexpr uint32_t kAttrUSpeed = AnimHash("USpeed");
@@ -33,8 +33,8 @@ constexpr uint32_t kAttrWeapon14 = ape::NameHash("WeaponComp");  // NOTE: name u
 constexpr uint32_t kAttrShoot = AnimHash("Shoot");
 constexpr uint32_t kAttrPromptX = 0x36F05514u;      // NOTE: name unknown; show the X button line
 constexpr uint32_t kAttrPromptCircle = 0x21BE4C63u; // NOTE: name unknown; show the circle button line
-constexpr uint32_t kAttrPromptXText = 0x3CD0795Au;  // NOTE: name unknown
-constexpr uint32_t kAttrPromptCircleText = 0xC2803EA7u;  // NOTE: name unknown
+constexpr uint32_t kAttrPromptXText = ape::NameHash("ContinueMsg");
+constexpr uint32_t kAttrPromptCircleText = ape::NameHash("CancelMsg");
 constexpr uint32_t kAttrForce = AnimHash("force");
 constexpr uint32_t kAttrOwner = AnimHash("owner");
 constexpr uint32_t kAttrRadius = AnimHash("radius");
@@ -252,7 +252,7 @@ public:
 private:
     uint32_t m_object = 0;                 // +0x0C "object" (object variable)
     uint16_t m_type = kNoTimeScaleType;    // +0x10 index of "Type"
-    bool m_flag = false;                   // +0x12 bit 15, attribute 0x8FE1FDC1
+    bool m_flag = false;                   // +0x12 bit 15, attribute "AffectAudio"
     float m_scale = 1.0f;                  // +0x14 "Scale"
     float m_duration = -1.0f;              // +0x18 "duration"
 };
@@ -275,7 +275,7 @@ SetTimeScaleCommand::SetTimeScaleCommand(XmlElement* element)
             break;
         }
     }
-    element->GetBool(kAttrTimeScale12, &m_flag, m_flag);
+    element->GetBool(kAttrTimeScaleAffectAudio, &m_flag, m_flag);
     element->GetFloat(kAttrDuration, &m_duration, 0.0f);
 }
 

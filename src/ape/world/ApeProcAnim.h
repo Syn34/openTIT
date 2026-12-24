@@ -4,9 +4,9 @@
 // components that animate a frame of their own (buoyancy, markers).
 //
 // Tag sets (TAG2, ApeTags.h) of an object ask for the parts:
-//   rotation (set 0xD044899A): {X,Y,Z}AnglePingPong / Offset / Amplitude /
+//   rotation (set "RotationController"): {X,Y,Z}AnglePingPong / Offset / Amplitude /
 //     Period / StartTime / Delay and {X,Y,Z}RandomStart,
-//   translation (set 0x805F94ED): {X,Y,Z}PosPingPong / ... / RandomStart,
+//   translation (set "TranslationController"): {X,Y,Z}PosPingPong / ... / RandomStart,
 //   spline ("FollowPath"): Path, StartTime, Duration, Delay and two keys of
 //     unknown name (a second path the object turns towards, and a flag),
 // plus LinkRadius, UpdateOffscreen and Disabled in any of them.
@@ -61,7 +61,7 @@ class ApeSplineInstance;
 enum ApeSplineAnimFlags : uint8_t {
     kSplineAnim_ConstantSpeed = 0x20,   // moves by distance (Duration is per path length)
     kSplineAnim_AlignToPath   = 0x40,   // the frame turns with the path tangent, y kept up
-    kSplineAnim_80            = 0x80,   // NOTE: tag 0x8C42E601 (name unknown), not read here
+    kSplineAnim_80            = 0x80,   // NOTE: tag "EnableRotation", not read here
 };
 
 // The spline following part of a record (0x70 bytes on the console, a

@@ -292,7 +292,7 @@ void ClearJobText()
     }
 }
 
-constexpr uint32_t kHud_Lives3 = 0x95CF7160u;
+constexpr uint32_t kHud_MissCounter = ape::NameHash("MissCounter");
 constexpr uint32_t kHud_Lives5 = 0xD45C946Eu;
 constexpr uint32_t kHud_StartText = ape::NameHash("CountDown");
 
@@ -365,7 +365,7 @@ ape::ApeGuiFile* PenguinMinigame::OpenHud()
 
 hud::HudObject* PenguinMinigame::FindLifePopup(int32_t lives, hud::HudObject* current)
 {
-    hud::HudObject* popup = hud::Find(lives == 5 ? kHud_Lives5 : kHud_Lives3);
+    hud::HudObject* popup = hud::Find(lives == 5 ? kHud_Lives5 : kHud_MissCounter);
     if (!popup)
         return current;
     return (popup->typeFlags & hud::kHud_Type20) ? popup : nullptr;

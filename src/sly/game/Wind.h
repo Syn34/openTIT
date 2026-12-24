@@ -211,7 +211,7 @@ void SetGlobalWindStrength(float strength);
 // Clears the cached wind globals (resources looked up by name hash).
 void ResetWindGlobals();
 // Look up the two entity definitions the wind code uses (cached) and
-// return them. NOTE: B (0x02D45643) is also what El Jefe's roar spawns.
+// return them. NOTE: B ("HealthDynamic") is also what El Jefe's roar spawns.
 entity::EntityDef* CacheWindResourceA();
 entity::EntityDef* CacheWindResourceB();
 // True when `entity` is a live player entity whose player plays Sly with

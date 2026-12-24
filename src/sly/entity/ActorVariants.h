@@ -130,7 +130,7 @@ public:
     // stands and attaches it (on the definition's part field_130), marks it
     // with class bit 16 (and 17 unless definition flag 30), sets variable
     // 0xBBBC16FF to the definition's time and plays 0xCF24AC3C (layer 1 ->
-    // 1); layer 1 state 1, after that time, plays 0x7CA826FF, clears class
+    // 1); layer 1 state 1, after that time, plays "OnDispenseEnd", clears class
     // bit 16 of a live watched entity, lets it go (unless definition flag
     // 31) and returns to state 0.
     bool Update(float dt) override;
@@ -302,7 +302,7 @@ public:
     // mover, or with definition flag 26 the mover from the user), the user's
     // component 0x0D is switched off (its state kept in flag bit 28); before
     // state 5 the mover enters state 5 and its script the "released" state
-    // (through 0x7FB3B232 from 0x04A4252F), flag bit 27 records `completed`;
+    // (through "OnResetDone" from 0x04A4252F), flag bit 27 records `completed`;
     // the definition's HUD element is shown again (0x001DB784).
     void InteractionEnd(bool completed) override;
     // Slot 63: `user` takes hold of the mover (0x001DAAF8). A missing or dead
@@ -327,13 +327,13 @@ public:
 
     // The input points run down at the control's rate (field_08 per
     // second); once empty a held mover's script goes to the drained state
-    // (through 0x7FB3B232). The meter shows the fill ratio and the script
+    // (through "OnResetDone"). The meter shows the fill ratio and the script
     // steps a frame (0x001D85C0).
     void DrainPoints(float dt);
     // Stick mode: without the control's stick flags 30/29 a full mover is
     // done: the user's component 0x0D goes off (its state kept in flags25C
     // bit 28), state 6, the HUD element shows and the script reaches the
-    // filled state (through 0x7FB3B232); otherwise the points drain
+    // filled state (through "OnResetDone"); otherwise the points drain
     // (0x001DA010).
     void UpdateStickFill(float dt);
     // The meter shows the fill ratio and the script steps a frame.
@@ -380,7 +380,7 @@ public:
     // (state 6).
     void UpdatePress(float dt);
     // Slot 4 (0x001DA2A0): the actor update, then by state: 0 binds the
-    // script's meters (0x39397D3B fill, 0xBBBC16FF timer) and goes to 1
+    // script's meters ("InputPercent" fill, 0xBBBC16FF timer) and goes to 1
     // (script 0x9746AC9A); 1 waits to be used (UpdateStickFill); 2 blends
     // the attachment in over the definition's field_1A0 (eased) then 3
     // (script 0xE204C307); 3, once the user's animation ends (unless
@@ -392,7 +392,7 @@ public:
     // after the animation (unless definition flag 30), let go; 7 returns
     // to 1 and resets the interaction.
     bool Update(float dt) override;
-    // Enters the script state `wanted` (through 0x7FB3B232 when held).
+    // Enters the script state `wanted` (through "OnResetDone" when held).
     void EnterScriptState(uint32_t wanted);
 
     // The control's first value is the maximum of input points.
@@ -409,7 +409,7 @@ public:
     InputMoverControl control;           // 0x1F0
     camera::CameraMode* cameraMode = nullptr;     // 0x234 own camera mode (kind 1)
     camera::CameraMode* animCameraMode = nullptr; // 0x238 game camera mode used with kind 2
-    ape::ApeAnimScriptFloatVar* meter = nullptr;       // 0x240 script variable 0x39397D3B: fill ratio
+    ape::ApeAnimScriptFloatVar* meter = nullptr;       // 0x240 script variable "InputPercent": fill ratio
     ape::ApeAnimScriptFloatVar* timerMeter = nullptr;  // 0x244 script variable 0xBBBC16FF: zone cooldown
     float points = 0.0f;                 // 0x248 shown points (follow shownPoints at the control's rate in crank mode)
     float shownPoints = 0.0f;            // 0x24C target points

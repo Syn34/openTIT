@@ -20,12 +20,12 @@ namespace objects {
 
 namespace {
 
-constexpr uint32_t kAttr_Behavior = 0xFE3EB08Cu;
+constexpr uint32_t kAttr_Behavior = ape::NameHash("BehaviorType");
 // Child element of each behaviour kind's parameters.
-constexpr uint32_t kElem_Follow = 0x2C3DD477u;
-constexpr uint32_t kElem_Vehicle = 0x2F378F92u;
-constexpr uint32_t kElem_Track = 0xFB911A71u;
-constexpr uint32_t kElem_Override = 0x243972E7u;
+constexpr uint32_t kElem_Follow = ape::NameHash("FollowParams");
+constexpr uint32_t kElem_Vehicle = ape::NameHash("VehicleParams");
+constexpr uint32_t kElem_Track = ape::NameHash("TrackParams");
+constexpr uint32_t kElem_Default = ape::NameHash("DefaultParams");
 constexpr uint32_t kAttr_Fov = ape::NameHash("Fov");
 constexpr float kUnset = 3.40282347e+38f;
 constexpr float kDegToRad = 0.0174532924f;
@@ -201,7 +201,7 @@ static void ParseCameraBehaviorTriggerDef(ape::xml::XmlElement* root, ape::xml::
             ParseTrack(child, desc.track);
         break;
     case CameraBehaviorTriggerDef::kBehavior_Override:
-        if (ape::xml::XmlElement* child = elem->FirstChildElement(kElem_Override))
+        if (ape::xml::XmlElement* child = elem->FirstChildElement(kElem_Default))
             ParseOverride(child, desc.overrideSettings);
         break;
     default:

@@ -59,7 +59,7 @@ constexpr uint32_t kSlotSize = ape::NameHash("SlotSize");
 constexpr uint32_t kSlotPriority = ape::NameHash("SlotPriority");
 constexpr uint32_t kSlot = ape::NameHash("Slot");
 constexpr uint32_t kTextObjectName = 0x934CAC5Eu;
-constexpr uint32_t kColor = 0x0F1B2B8Eu;
+constexpr uint32_t kColor = ape::NameHash("defaultColorOverride");
 constexpr uint32_t kIntroScript = ape::NameHash("IntroScript");
 constexpr uint32_t kOutroScript = ape::NameHash("OutroScript");
 constexpr uint32_t kCloneText = 0x6F82CABEu;
@@ -74,9 +74,9 @@ constexpr uint32_t kIndex = ape::NameHash("INDEX");
 constexpr uint32_t kTime = ape::NameHash("Time");
 constexpr uint32_t kStartDelay = ape::NameHash("StartDelay");
 constexpr uint32_t kMessageObject = ape::NameHash("MessageObject");
-constexpr uint32_t kHoldTime = 0x72C08209u;
-constexpr uint32_t kDrainTime = 0x08EC14A8u;
-constexpr uint32_t kTextCount = 0xDBA1AC01u;
+constexpr uint32_t kHoldTime = ape::NameHash("WaitDuration");
+constexpr uint32_t kDrainTime = ape::NameHash("InterpDuration");
+constexpr uint32_t kTextCount = ape::NameHash("NumTextObjects");
 } // namespace attr
 
 constexpr uint32_t kDefaultIntroScript = ape::NameHash("Hud_Default_FadeIn");
@@ -605,7 +605,7 @@ HudObjectDef* CreatePowMeterDef(XmlElement* e)
     e->GetHash(ape::NameHash("POWMeter"), &pow.fillA, pow.fillA);
     e->GetHash(ape::NameHash("POWMeterBG"), &pow.fillB, pow.fillB);
     e->GetHash(attr::kText, &pow.field_F0, pow.field_F0);
-    e->GetHash(0x577E6D38u, &pow.introScript, pow.introScript);
+    e->GetHash(ape::NameHash("ClearScript"), &pow.introScript, pow.introScript);
     e->GetHash(0x59E72E8Au, &pow.field_F8, pow.field_F8);
     e->GetFloat(attr::kHoldTime, &pow.holdTime, pow.holdTime);
     e->GetFloat(attr::kDrainTime, &pow.drainTime, pow.drainTime);
@@ -663,7 +663,7 @@ void ReadListDef(XmlElement* e, HudObjectDef::ListDef& list, bool hasFourthObjec
     e->GetInt(ape::NameHash("numSlots"), &value, value);
     list.rowCount = uint32_t(value);
     value = int32_t(list.cursorRow);
-    e->GetInt(0x073922B6u, &value, value);
+    e->GetInt(ape::NameHash("FocusSlot"), &value, value);
     list.cursorRow = uint32_t(value);
     e->GetHash(0xFC493ADBu, &list.knobName, list.knobName);
     e->GetHash(0x90B6CF40u, &list.barTopName, list.barTopName);
@@ -717,12 +717,12 @@ HudObjectDef* CreateType800Def(XmlElement* e)
     e->GetInt(ape::NameHash("numSlots"), &value, value);
     list.rowCount = uint32_t(value);
     value = int32_t(list.cursorRow);
-    e->GetInt(0x073922B6u, &value, value);
+    e->GetInt(ape::NameHash("FocusSlot"), &value, value);
     list.cursorRow = uint32_t(value);
     const uint32_t names[5] = {0xFC493ADBu, 0x90B6CF40u, 0x464245FAu, 0xA3DAD21Cu, 0x7B9F2997u};
     for (int i = 0; i < 5; ++i)
         e->GetHash(names[i], &list.objectNames[i], list.objectNames[i]);
-    e->GetBool(0x379040C0u, &list.flagC5, list.flagC5);
+    e->GetBool(ape::NameHash("HasIcons"), &list.flagC5, list.flagC5);
     ReadCheckboxes(e, list.rowCount, list.rowGeometry, list.rowLocators);
     ReadListFields(e, list.fields, list.fieldCount);
     e->GetFloat(attr::kDisplayTime, &list.defaultFade, list.defaultFade);
@@ -741,15 +741,15 @@ HudObjectDef* CreateWheelDef(XmlElement* e)
     def->typeMask |= kHud_Type400;
     ParseDefCommon(def, e);
     HudObjectDef::WheelDef& wheel = def->wheel;
-    e->GetHash(0xEC96E888u, &wheel.pointerInstance, wheel.pointerInstance);
+    e->GetHash(ape::NameHash("IndicatorObj"), &wheel.pointerInstance, wheel.pointerInstance);
     e->GetHash(0x5245F8BAu, &wheel.pointerName, wheel.pointerName);
     float axis[3] = {wheel.axis.x, wheel.axis.y, wheel.axis.z};
     e->GetVec3(0x33ECE109u, axis, axis);
     wheel.axis = {axis[0], axis[1], axis[2], 0.0f};
     e->GetFloat(0x2028F1FAu, &wheel.pageAngle, wheel.pageAngle);
-    e->GetFloat(0xEA68DF12u, &wheel.pulsePeriod, wheel.pulsePeriod);
-    e->GetFloat(0xC9037FF5u, &wheel.pulseAmplitude, wheel.pulseAmplitude);
-    e->GetHash(0x62AA4B26u, &wheel.glowName, wheel.glowName);
+    e->GetFloat(ape::NameHash("RotationDuration"), &wheel.pulsePeriod, wheel.pulsePeriod);
+    e->GetFloat(ape::NameHash("RotationAngle"), &wheel.pulseAmplitude, wheel.pulseAmplitude);
+    e->GetHash(ape::NameHash("RotationHandle"), &wheel.glowName, wheel.glowName);
     e->GetHash(attr::kType, &wheel.kind, wheel.kind);
 
     if (e->FirstChildElement("3DTextObject")) {
@@ -787,9 +787,9 @@ HudObjectDef* CreateWheelDef(XmlElement* e)
             s->GetHash(attr::kObject, &page.availableName, page.availableName);
             s->GetHash(0xFCF7E9DFu, &page.lockedName, page.lockedName);
             s->GetHash(0xBC383E08u, &page.pointerName, page.pointerName);
-            s->GetHash(0x8DB5DF87u, &page.item, page.item);
-            s->GetHash(0xE4D43099u, &page.field_14, page.field_14);
-            if (const char* text = s->GetString(0xF7BE5DF7u))
+            s->GetHash(ape::NameHash("SelectionID"), &page.item, page.item);
+            s->GetHash(ape::NameHash("TransAnim"), &page.field_14, page.field_14);
+            if (const char* text = s->GetString(ape::NameHash("SelectionName")))
                 ape::StrCopyBounded(page.text, text, sizeof page.text);
         }
     }
@@ -855,14 +855,14 @@ HudObjectDef* CreateMenuDef(XmlElement* e)
     for (int i = 0; i < 4; ++i) {
         if (XmlElement* point = e->FirstChildElement(corners[i])) {
             point->GetHash(attr::kName, &menu.corners[i], menu.corners[i]);
-            ReadColor(point, 0x5399A8B2u, menu.cornerColors[i]);
+            ReadColor(point, ape::NameHash("VertColor"), menu.cornerColors[i]);
         }
     }
-    e->GetHash(0xDF617116u, &menu.texture, menu.texture);
+    e->GetHash(ape::NameHash("BGTexture"), &menu.texture, menu.texture);
     ReadColor(e, 0x4C2E77FDu, menu.mapColor);
-    e->GetFloat(0xEA68DF12u, &menu.field_CC, menu.field_CC);
-    e->GetFloat(0xC9037FF5u, &menu.field_D0, menu.field_D0);
-    e->GetHash(0x62AA4B26u, &menu.childName, menu.childName);
+    e->GetFloat(ape::NameHash("RotationDuration"), &menu.field_CC, menu.field_CC);
+    e->GetFloat(ape::NameHash("RotationAngle"), &menu.field_D0, menu.field_D0);
+    e->GetHash(ape::NameHash("RotationHandle"), &menu.childName, menu.childName);
     e->GetHash(ape::NameHash("backButton"), &menu.backButton, menu.backButton);
     e->GetHash(ape::NameHash("FwdButton"), &menu.selectButton, menu.selectButton);
     return def;
@@ -888,7 +888,7 @@ HudObjectDef* ParseRadarDef(HudObjectDef* def, XmlElement* e)
     e->GetHash(0x2D6BFE05u, &radar.followBlip, radar.followBlip);
     e->GetHash(0x429F935Au, &radar.bottleBlip, radar.bottleBlip);
     e->GetHash(0x08B994E1u, &radar.safeBlip, radar.safeBlip);
-    e->GetFloat(0x81B883B4u, &radar.field_C0, radar.field_C0);
+    e->GetFloat(ape::NameHash("DisplayRadius"), &radar.field_C0, radar.field_C0);
     e->GetFloat(ape::NameHash("WorldRadius"), &radar.field_C4, radar.field_C4);
     ReadColor(e, ape::NameHash("EnemyColor"), radar.colors[0]);
     ReadColor(e, ape::NameHash("BottleColor"), radar.colors[1]);
@@ -954,10 +954,10 @@ HudObjectDef* ParseMapDef(HudObjectDef* def, XmlElement* e)
         map.corners[i] = HudObjectDef::MapDef::Corner();
         if (XmlElement* point = e->FirstChildElement(corners[i])) {
             point->GetHash(attr::kName, &map.corners[i].name, map.corners[i].name);
-            ReadColor(point, 0x5399A8B2u, map.corners[i].color);
+            ReadColor(point, ape::NameHash("VertColor"), map.corners[i].color);
         }
     }
-    e->GetHash(0x5A63486Cu, &map.field_A4, map.field_A4);
+    e->GetHash(ape::NameHash("BGMaterial"), &map.field_A4, map.field_A4);
     e->GetHash(0xA3DAD21Cu, &map.field_C8, map.field_C8);
     e->GetHash(0xFC3E33C2u, &map.field_CC, map.field_CC);
     if (const char* text = e->GetString(ape::NameHash("mapMaterial")))
@@ -977,9 +977,9 @@ HudObjectDef* ParseMapDef(HudObjectDef* def, XmlElement* e)
     e->GetHash(0x2D45A764u, &map.goalEdgeBlip, map.goalEdgeBlip);
     e->GetHash(0x429F935Au, &map.bottleBlip, map.bottleBlip);
     e->GetHash(0x08B994E1u, &map.safeBlip, map.safeBlip);
-    e->GetFloat(0xEA68DF12u, &map.field_19C, map.field_19C);
-    e->GetFloat(0xC9037FF5u, &map.field_1A0, map.field_1A0);
-    e->GetHash(0x62AA4B26u, &map.glowName, map.glowName);
+    e->GetFloat(ape::NameHash("RotationDuration"), &map.field_19C, map.field_19C);
+    e->GetFloat(ape::NameHash("RotationAngle"), &map.field_1A0, map.field_1A0);
+    e->GetHash(ape::NameHash("RotationHandle"), &map.glowName, map.glowName);
     ReadColor(e, ape::NameHash("EnemyColor"), map.colors[0]);
     ReadColor(e, ape::NameHash("BottleColor"), map.colors[1]);
     ReadColor(e, ape::NameHash("SafeColor"), map.colors[2]);

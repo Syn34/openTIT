@@ -14,7 +14,7 @@ namespace sly {
 namespace components {
 
 namespace {
-constexpr uint32_t kVar_Value = 0x4DE86539u;          // NOTE: variable name unknown
+constexpr uint32_t kVar_Value = ape::NameHash("TrackerValue");
 constexpr float kDegToRad = 0.017453292f;
 constexpr float kFirstUpdate = 0.0167f;               // NOTE: 0x3F9119CE as float
 // Script states by mode: enabling / disabling. NOTE: names unknown.

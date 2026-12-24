@@ -35,7 +35,7 @@ constexpr uint32_t Hash(const char* name)
 constexpr uint32_t kElemDelay = Hash("delay");
 constexpr uint32_t kElemSet = Hash("set");
 constexpr uint32_t kElemInterp = Hash("interp");
-constexpr uint32_t kElemMessage = 0xA0CED6D9;   // NOTE: element name unknown
+constexpr uint32_t kElemMessage = ape::NameHash("SendMsg");
 
 // Property names (0x00AEF8CC); index 22 is the object flag 30 attribute.
 constexpr uint32_t kPropertyNames[kGuiProp_Count] = {
@@ -43,7 +43,7 @@ constexpr uint32_t kPropertyNames[kGuiProp_Count] = {
     Hash("rotation"),  Hash("color"),    Hash("color_r"),    Hash("color_g"),    Hash("color_b"),
     Hash("color_a"),   Hash("colortl"),  Hash("colortr"),    Hash("colorbl"),    Hash("colorbr"),
     Hash("scale"),     Hash("scale_x"),  Hash("scale_y"),    Hash("size"),       Hash("size_x"),
-    Hash("size_y"),    Hash("visible"),  0xFFD1EC91,         Hash("expand"),     Hash("anchor"),
+    Hash("size_y"),    Hash("visible"),  ape::NameHash("TakeFocus"),         Hash("expand"),     Hash("anchor"),
     Hash("align"),
 };
 static_assert(Hash("position_x") == ape::NameHash("position_x"), "property name hash");
@@ -55,7 +55,7 @@ constexpr uint32_t kLoopNames[3] = { Hash("none"), Hash("repeat"), Hash("pingpon
 // Message names of message steps (0x00AEF874): the GUI event types the
 // game handles. NOTE: entries 1-4, 7, 8 and 13-16 are only known by hash.
 constexpr uint32_t kMessageNames[17] = {
-    0,           0x019B17DD,  0x31C7FB76,  0x07397D4A,   0x07367489,  Hash("accept"),
+    0,           ape::NameHash("FocusIn"),  ape::NameHash("FocusOut"),  0x07397D4A,   0x07367489,  Hash("accept"),
     Hash("cancel"), ape::NameHash("Options"), ape::NameHash("Tools"), Hash("start"), Hash("inc"), Hash("dec"),
     Hash("init"), ape::NameHash("InitCB"), ape::NameHash("Shutdown"),  ape::NameHash("ShutdownCB"),   ape::NameHash("Refresh"),
 };

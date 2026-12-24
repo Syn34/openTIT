@@ -90,15 +90,15 @@ public:
     MegaKnightMoveParams params;                // +0x30
 };
 
-// Action 0xD9ABF25D (0x70 bytes): a move ending with a stamp. NOTE: name unknown.
+// Action "MissileStamp" (0x70 bytes): a move ending with a stamp
 class MegaKnightStampMoveAction : public MegaKnightAction {
 public:
     ~MegaKnightStampMoveAction() override;
     int Kind() const override;
     void Parse(XmlElement* element) override;   // 0x003030E8
-    uint32_t target = 0;                        // +0x04 hash attribute 0x1E78B4AE
-    float field_08 = 0.0f;                      // +0x08 0x1D424785
-    float field_0C = 0.0f;                      // +0x0C 0x81D650F9
+    uint32_t target = 0;                        // +0x04 hash attribute "StampName"
+    float field_08 = 0.0f;                      // +0x08 "UnitSize"
+    float field_0C = 0.0f;                      // +0x0C "TimeScalar"
     ape::Vec3 positionA{};                      // +0x10
     ape::Vec3 positionB{};                      // +0x20
     MegaKnightMoveParams params;                // +0x30
@@ -162,7 +162,7 @@ struct MegaKnightCameraDef {
 // The mega knight's definition (vtable 0x00B1DA78, 0x170 bytes; element
 // 0xB266AD6C): an actor definition with the fight's cameras (<Camera>
 // children 0x6155B001), behaviour lists (0x88B4A252) and stamp sets
-// (0xD9ABF25D).
+// ("MissileStamp").
 class MegaKnightDef : public entity::ActorDef {
 public:
     explicit MegaKnightDef(const entity::ActorDefDesc& desc) : ActorDef(desc) {}

@@ -34,7 +34,7 @@ constexpr uint32_t kAction_Count       = 0x651BDBA8u;
 constexpr uint32_t kAction_GroundSmash = ape::NameHash("GroundSmash");
 constexpr uint32_t kAction_Pause       = ape::NameHash("Pause");
 constexpr uint32_t kAction_Laser       = ape::NameHash("Laser");
-constexpr uint32_t kAction_StampMove   = 0xD9ABF25Du;
+constexpr uint32_t kAction_StampMove   = ape::NameHash("MissileStamp");
 
 // "Entity.MegaKnight.Laser.DefaultDuration" and "Entity.MegaKnight.Missile.LeadDist".
 constexpr float kDefaultLaserTime = 10.0f;
@@ -110,9 +110,9 @@ void MegaKnightMoveAction::Parse(XmlElement* element)
 // @func 0x003030E8 MegaKnightStampMoveAction::Parse
 void MegaKnightStampMoveAction::Parse(XmlElement* element)
 {
-    element->GetHash(0x1E78B4AEu, &target, target);
-    element->GetFloat(0x1D424785u, &field_08, field_08);
-    element->GetFloat(0x81D650F9u, &field_0C, field_0C);
+    element->GetHash(ape::NameHash("StampName"), &target, target);
+    element->GetFloat(ape::NameHash("UnitSize"), &field_08, field_08);
+    element->GetFloat(ape::NameHash("TimeScalar"), &field_0C, field_0C);
     element->GetBool(0x78833C19u, &field_64, field_64);
     if (XmlElement* child = element->FirstChildElement())
         stamp.Parse(child);
@@ -237,7 +237,7 @@ namespace {
 
 constexpr uint32_t kElem_Camera = ape::NameHash("MegaKnightCameraDef");  // NOTE: name unknown (camera records)
 constexpr uint32_t kElem_Behavior = ape::NameHash("BEHAVIOR");
-constexpr uint32_t kElem_StampSet = 0xD9ABF25Du;   // NOTE: name unknown
+constexpr uint32_t kElem_StampSet = ape::NameHash("MissileStamp");
 constexpr uint32_t kAttr_Name = ape::NameHash("name");
 // The camera record's values (MegaKnightCameraDef::values / easeTime).
 constexpr uint32_t kAttr_CameraValues[3] = {0x2A786531u, 0x99F2F517u, 0xABB0AF23u};   // NOTE: names unknown

@@ -21,7 +21,7 @@ constexpr uint32_t kAttrFlag = AnimHash("flag");
 constexpr uint32_t kAttrEnable = AnimHash("enable");
 constexpr uint32_t kAttrEnable11 = ape::NameHash("SetCutsceneMode");  // NOTE: name unknown; picks the other entity call
 constexpr uint32_t kAttrDecibel0 = ape::NameHash("point1");  // NOTE: name unknown (ends in "1")
-constexpr uint32_t kAttrDecibel1 = 0x8CFF50C2u;  // NOTE: name unknown (ends in "2")
+constexpr uint32_t kAttrPoint2 = ape::NameHash("Point2");  // ends in "2"
 constexpr uint32_t kEntityMsDecibel = AnimHash("MsDecibel");
 
 constexpr int kComponentKind_SplineFollower = 0x22;  // NOTE: kind 0x22 components follow splines
@@ -375,7 +375,7 @@ public:
 
 private:
     uint32_t m_point0 = 0;  // +0x0C attribute 0x8CFF50C1
-    uint32_t m_point1 = 0;  // +0x10 attribute 0x8CFF50C2
+    uint32_t m_point1 = 0;  // +0x10 attribute "Point2"
 };
 
 // @func 0x0008B768 MsDecibelRangeCommand::MsDecibelRangeCommand
@@ -390,7 +390,7 @@ ApeAnimScriptCommand* MsDecibelRangeCommand::Create(XmlElement* element) const
 {
     auto* command = new MsDecibelRangeCommand();
     element->GetHash(kAttrDecibel0, &command->m_point0, 0);
-    element->GetHash(kAttrDecibel1, &command->m_point1, 0);
+    element->GetHash(kAttrPoint2, &command->m_point1, 0);
     return command;
 }
 

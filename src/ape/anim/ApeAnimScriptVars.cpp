@@ -19,7 +19,7 @@ constexpr uint32_t kAttrStr = AnimHash("str");
 constexpr uint32_t kAttrDef = AnimHash("def");
 constexpr uint32_t kAttrDefHash = AnimHash("defHash");
 // NOTE: names of these two attributes are unknown.
-constexpr uint32_t kAttrObjectNameInt = 0x38939B8Fu;
+constexpr uint32_t kAttrObjectNameInt = ape::NameHash("ValHash");
 constexpr uint32_t kAttrNotifyObject = 0x80B914A7u;
 
 const Vec3 kZeroVec3 = {0.0f, 0.0f, 0.0f, 0.0f};

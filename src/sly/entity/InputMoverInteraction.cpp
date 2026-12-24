@@ -17,7 +17,7 @@ namespace {
 // Script states of the mover. NOTE: names unknown.
 constexpr uint32_t kScript_Released = ape::NameHash("Disengage");
 constexpr uint32_t kScript_Held = ape::NameHash("Reset");
-constexpr uint32_t kScript_LetGo = 0x7FB3B232u;
+constexpr uint32_t kScript_OnResetDone = ape::NameHash("OnResetDone");
 constexpr uint32_t kScript_Drained = ape::NameHash("onResetComplete");
 constexpr uint32_t kScript_Filled = ape::NameHash("postInput");
 constexpr int kState_Filled = 6;
@@ -33,7 +33,7 @@ void ActorB17990::DrainPoints(float dt)
     if (points <= 0.0f) {
         if (scriptState == kScript_Held) {
             if (animScript) {
-                animScript->SetStateAndUpdate(kScript_LetGo);
+                animScript->SetStateAndUpdate(kScript_OnResetDone);
                 animScript->SetStateAndUpdate(kScript_Drained);
             }
             scriptState = kScript_Drained;
@@ -74,7 +74,7 @@ void ActorB17990::UpdateStickFill(float dt)
     if (scriptState != kScript_Filled) {
         if (animScript) {
             if (scriptState == kScript_Held)
-                animScript->SetStateAndUpdate(kScript_LetGo);
+                animScript->SetStateAndUpdate(kScript_OnResetDone);
             animScript->SetStateAndUpdate(kScript_Filled);
         }
         scriptState = kScript_Filled;
@@ -101,7 +101,7 @@ void ActorB17990::InteractionEnd(bool completed)
         if (scriptState != kScript_Released) {
             if (animScript) {
                 if (scriptState == kScript_Held)
-                    animScript->SetStateAndUpdate(kScript_LetGo);
+                    animScript->SetStateAndUpdate(kScript_OnResetDone);
                 animScript->SetStateAndUpdate(kScript_Released);
             }
             scriptState = kScript_Released;
@@ -158,7 +158,7 @@ void ActorB17990::StopUsing(bool held)
             return;
         if (animScript) {
             if (scriptState == kScript_Held)
-                animScript->SetStateAndUpdate(kScript_LetGo);
+                animScript->SetStateAndUpdate(kScript_OnResetDone);
             animScript->SetStateAndUpdate(wanted);
         }
         scriptState = wanted;
@@ -283,7 +283,7 @@ bool ActorB17990::InteractionBegin(Entity* user)
     if (scriptState != wantedScript) {
         if (animScript) {
             if (scriptState == kScript_Held)
-                animScript->SetStateAndUpdate(kScript_LetGo);
+                animScript->SetStateAndUpdate(kScript_OnResetDone);
             animScript->SetStateAndUpdate(wantedScript);
         }
         scriptState = wantedScript;
@@ -316,7 +316,7 @@ void ActorB17990::EnterScriptState(uint32_t wanted)
         return;
     if (animScript) {
         if (scriptState == kScript_Held)
-            animScript->SetStateAndUpdate(kScript_LetGo);
+            animScript->SetStateAndUpdate(kScript_OnResetDone);
         animScript->SetStateAndUpdate(wanted);
     }
     scriptState = wanted;
@@ -606,7 +606,7 @@ void ActorB17990::UpdatePress(float dt)
 // @func 0x001DA2A0 ActorB17990::Update
 bool ActorB17990::Update(float dt)
 {
-    constexpr uint32_t kVar_Fill = 0x39397D3Bu;
+    constexpr uint32_t kVar_InputPercent = ape::NameHash("InputPercent");
     constexpr uint32_t kVar_Timer = ape::NameHash("timeInState");
     constexpr uint32_t kScript_Ready = ape::NameHash("initInput");
     constexpr uint32_t kScript_Controls = ape::NameHash("startInput");
@@ -639,7 +639,7 @@ bool ActorB17990::Update(float dt)
     switch (GetState(0)) {
     case 0:
         if (animScript) {
-            ape::ApeAnimScriptVar* var = animScript->FindVar(kVar_Fill);
+            ape::ApeAnimScriptVar* var = animScript->FindVar(kVar_InputPercent);
             if (var && var->GetType() == ape::AnimScriptVarType::Float) {
                 meter = static_cast<ape::ApeAnimScriptFloatVar*>(var);
                 static_cast<ape::ApeAnimScriptFloatVar*>(var)->SetFloat(MaxPoints() > 0.0f ? points / MaxPoints() : 0.0f);

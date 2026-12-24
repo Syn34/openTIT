@@ -30,7 +30,7 @@ namespace goals {
 namespace {
 
 namespace attr {
-constexpr uint32_t kField_A2C = 0x35107D59u;
+constexpr uint32_t kPenguinDef = ape::NameHash("PenguinDef");
 constexpr uint32_t kSpawnerBase = 0x268C74EFu;
 constexpr uint32_t kField_AB0 = 0x0A1A79FBu;
 constexpr uint32_t kMarkerBase = 0xBFB1D754u;
@@ -66,7 +66,7 @@ Spawner* FindHuntSpawner(uint32_t base, int index)
 namespace {
 // Messages the hunt handles.
 constexpr uint32_t kMsg_Caught = ape::NameHash("StartPenguinSqueeze");  // sender: the hidden entity
-constexpr uint32_t kMsg_PlacePlayer = 0x7D22CF63u;
+constexpr uint32_t kMsg_PlacePlayer = ape::NameHash("StartIGC");
 constexpr uint32_t kMsg_DropPrompt = ape::NameHash("HidePrompt");
 // Camera message after the snap behind the player. NOTE: name unknown.
 constexpr uint32_t kMsg_CameraSnapped = ape::NameHash("Activate");
@@ -200,7 +200,7 @@ Goal* GoalSpawnerHunt::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
     float offset[3] = {};
     const float zero[3] = {0.0f, 0.0f, 0.0f};
     bool fieldA60 = false;
-    xml->GetHash(attr::kField_A2C, &fieldA2C, kDefaultField_A2C);
+    xml->GetHash(attr::kPenguinDef, &fieldA2C, kDefaultField_A2C);
     xml->GetHash(attr::kSpawnerBase, &spawnerBase, kDefaultSpawnerBase);
     xml->GetFloat(attr::kField_AB0, &fieldAB0, 8.0f);
     const char* markerBase = xml->GetString(attr::kMarkerBase);

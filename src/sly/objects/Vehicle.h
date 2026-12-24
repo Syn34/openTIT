@@ -126,7 +126,7 @@ struct VehicleDefDesc : entity::ScriptedEntityDefDesc {
     ape::Vec3 aimOffset{};              // 0x280 <Camera OffsetPos=>
     uint32_t destroyAnim = 0;           // 0x290 attribute "DeathAnim"
     float hitInvulnerableTime = 0.0f;   // 0x294 "InvulnerableTime"
-    bool flag298 = false;               // 0x298 bit 31, attribute 0xBA6158CD. NOTE: meaning unknown
+    bool flag298 = false;               // 0x298 bit 31, attribute "IsAnimated". NOTE: meaning unknown
     uint32_t displayNameSize = 0;       // 0x29C
     char* displayName = nullptr;        // 0x2A0 "playerName" (owned, std::malloc)
     uint32_t team = 0;                  // 0x2A4 "Team": Friendly, Hostile, Neutral, Boss

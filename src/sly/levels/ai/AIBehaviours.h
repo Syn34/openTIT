@@ -275,7 +275,7 @@ public:
     void SetLoopScript(bool on);
     // Moves the pattern cursor on (wrapping) and enters the state of the
     // pattern step `step` that was due: "Shoot" 4, 0x040A726F 3, "Idle" 2,
-    // 0xFB4F8FFE 7, 0xFB497E59 10, anything else "Idle" (0x000296BC).
+    // 0xFB4F8FFE 7, "PanFast" 10, anything else "Idle" (0x000296BC).
     void RunPatternStep(uint32_t step);
     // Knocks back the physical entities within 7 m of the boss's effect
     // bone 0x001F31A2 (0x00029118).
@@ -330,7 +330,7 @@ public:
         kRacerState_Meander    = ape::NameHash("MineDropRandomRotate"),  // heading drifts randomly
         kRacerState_Strafe     = 0xD865EA8Au,   // keeps its distance from the nearest player, shoots
         kRacerState_WaitPlayer = ape::NameHash("GUARD_WAIT"),  // races once the player is level with it
-        kRacerState_Mounted    = 0x9B04E5C6u,   // turret follows the body
+        kRacerState_Mounted    = ape::NameHash("ShootForward"),   // turret follows the body
         kRacerState_Flee       = 0x04861257u,   // weaves away from the nearest player
         kRacerState_Race       = ape::NameHash("Guard"),  // follows the spawner's race track
         kRacerState_AlignMove  = ape::NameHash("forward"),

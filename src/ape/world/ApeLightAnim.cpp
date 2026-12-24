@@ -20,7 +20,7 @@ namespace {
 
 // Tag set holding the light animation (the console keeps the id in a
 // global, 0x00F88954). NOTE: the set's name is unknown.
-constexpr uint32_t kTagSet_LightAnim = 0x83A25112u;
+constexpr uint32_t kTagSet_LightAnim = ape::NameHash("LightController");
 
 // Keys of the set (upper-case name hashes). NOTE: the names of the mode
 // and radius keys are unknown.

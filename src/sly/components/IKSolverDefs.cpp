@@ -36,8 +36,8 @@ constexpr uint32_t kAttr_LimitAngleUp    = ape::NameHash("limitAngleUp");
 constexpr uint32_t kAttr_LimitAngleDown  = ape::NameHash("limitAngleDown");
 constexpr uint32_t kAttr_LookAt94        = 0x63F2322Bu;   // NOTE: name unknown
 constexpr uint32_t kAttr_ToeOffset       = ape::NameHash("ToeOffset");
-constexpr uint32_t kAttr_FootA0          = 0x055F7F61u;   // NOTE: name unknown
-constexpr uint32_t kAttr_FootA4          = 0xF2ADE153u;   // NOTE: name unknown
+constexpr uint32_t kAttr_FootPlantedThreshold          = ape::NameHash("PlantedThreshold");
+constexpr uint32_t kAttr_FootRaisedThreshold          = ape::NameHash("RaisedThreshold");
 constexpr uint32_t kAttr_MinAnkle        = ape::NameHash("MinAnkle");
 constexpr uint32_t kAttr_MaxAnkle        = ape::NameHash("MaxAnkle");
 constexpr uint32_t kAttr_DownDist        = ape::NameHash("DownDist");
@@ -204,8 +204,8 @@ FootSolverDef* ParseFootSolverDef(XmlElement* root, XmlElement* elem)
     CopyName(def->ankleJoint, elem->GetString("ankleJoint"));
     elem->GetVec3(ape::NameHash("kneeAxis"), &def->axis.x, &def->axis.x);
     elem->GetVec3(kAttr_ToeOffset, &def->toeOffset.x, &def->toeOffset.x);
-    elem->GetFloat(kAttr_FootA0, &def->valueA0, def->valueA0);
-    elem->GetFloat(kAttr_FootA4, &def->valueA4, def->valueA4);
+    elem->GetFloat(kAttr_FootPlantedThreshold, &def->valueA0, def->valueA0);
+    elem->GetFloat(kAttr_FootRaisedThreshold, &def->valueA4, def->valueA4);
     elem->GetFloat(kAttr_MinAnkle, &def->minAnkle, def->minAnkle);
     elem->GetFloat(kAttr_MaxAnkle, &def->maxAnkle, def->maxAnkle);
     elem->GetFloat(kAttr_MinAngle, &def->minAngle, def->minAngle);

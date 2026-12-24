@@ -37,7 +37,7 @@ struct SimpleWheeledVehicleSettings {
     float mass = 10.0f;                 // 0x310 "Mass" (>= 0)
     float field_314[3] = {};            // 0x314 NOTE: not copied by the constructor
     ape::Vec3 colSize{};                // 0x320 "ColSize": box size of the body
-    float field_330 = 0.2f;             // 0x330 attribute 0x08DE1355
+    float field_330 = 0.2f;             // 0x330 attribute "GroundClearance"
     float field_334 = 0.1f;             // 0x334 attribute 0xFA3B9D65
     float wheelValues[4] = {0.1f, 0.1f, 0.1f, 0.1f};   // 0x338 attributes 0x3FE174A3, 0xBCA380E0, 0xF8352638, 0x0EC601EB
     uint32_t wheelNames[4] = {ape::NameHash("Wheel_Front_L"), ape::NameHash("Wheel_Front_R"), ape::NameHash("Wheel_Rear_L"), ape::NameHash("Wheel_Rear_R")};  // 0x348 attributes 0x507A8FF1, 0xBF2DCF52, 0x1184692A, 0x1F5F1D39
@@ -47,7 +47,7 @@ struct SimpleWheeledVehicleSettings {
     uint32_t gunScript = 0;             // 0x370 attribute 0xAEFB8B49 (states "On"/"End")
     float gravityScaler = 1.0f;         // 0x374 "GravityScaler"
     float maxSpeed = 6.7f;              // 0x378 "MaxSpeed"
-    float field_37C = 0.3f;             // 0x37C attribute 0x34FDB56B
+    float field_37C = 0.3f;             // 0x37C attribute "ThrottleResponse"
     float maxAcceleration = 10.0f;      // 0x380 "maxAcceleration"
     float turboMaxSpeed = 16.0f;        // 0x384 "TurboMaxSpeed"
     float field_388 = 0.5f;             // 0x388 attribute 0xB2858F69

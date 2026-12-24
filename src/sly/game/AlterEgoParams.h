@@ -9,7 +9,7 @@
 
 namespace sly {
 
-// A spline-following spawn group of a wave (element 0x9EAC827E, 12 bytes).
+// A spline-following spawn group of a wave (element "NanoWall", 12 bytes).
 struct AlterEgoGroupDesc {
     uint32_t spline = 0;     // +0x00 attribute 0x922D3BD1
     uint32_t entity = 0;     // +0x04 attribute 0x7A30D7E3
@@ -23,10 +23,10 @@ struct AlterEgoWaveDesc {
     uint32_t trigger = 0;             // +0x04 attribute 0xA19D58C3: point whose spot on the camera spline starts the wave
     float splineParam = 0.0f;         // +0x08 that spot's spline parameter
     bool setsSpeed = true;            // +0x18
-    float speed = 1.0f;               // +0x1C attribute 0x443CE5D7
+    float speed = 1.0f;               // +0x1C attribute "SpeedMult"
     std::vector<AlterEgoGroupDesc> groups;                         // +0x10 / +0x20
     std::vector<gameplay::HackShooterEventDesc> events;            // +0x0C / +0x24 element 0x04B6FB5B
-    std::vector<std::vector<uint32_t>> formationNames;             // element 0x07009AE7, names 0x7A30D7E3
+    std::vector<std::vector<uint32_t>> formationNames;             // element "BlobWall", names 0x7A30D7E3
     std::vector<gameplay::HackShooterFormationDesc> formations;    // +0x14 / +0x28 views of formationNames
 };
 

@@ -73,7 +73,7 @@ void WheeledVehicleControlsDesc::Parse(ape::xml::XmlElement* root, ape::xml::Xml
     constexpr uint32_t kValueAttrs[13] = {0x073FDA26u, 0x828A472Cu, 0x830581A9u, 0x656C2768u, 0x8CAF155Eu,
                                           0xB12704BBu, 0x20541870u, 0x800468F9u, 0xE71A7685u, 0xC5998708u,
                                           0x6F1FE90Fu, 0x78B2E37Fu, 0xE627F803u};
-    constexpr uint32_t kFlagAttrs[4] = {0x11DF5AF3u, 0xAF71B899u, 0xE36D9B92u, 0xCBEB973Fu};
+    constexpr uint32_t kFlagAttrs[4] = {ape::NameHash("AllowHandbrake"), 0xAF71B899u, 0xE36D9B92u, 0xCBEB973Fu};
     constexpr uint32_t kValue38Attrs[3] = {0x2F0F9838u, 0x1C738971u, 0x5D88B981u};
     (void)root;
     if (!elem)
@@ -275,14 +275,14 @@ void WheeledVehicleWheelDesc::CopyFrom(const WheeledVehicleWheelDesc& other)
 void WheeledVehicleWheelDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem)
 {
     // Child blocks. NOTE: their element names are not in the executable.
-    constexpr uint32_t kElem_Brake = 0x7F6C5CB0u;        // maxBreakingTorque, minPedalInputToBlock, ...
-    constexpr uint32_t kElem_Wheel = 0x79A1966Bu;        // Radius, Mass, Width, Friction, ...
-    constexpr uint32_t kElem_A8 = 0x46286C9Fu;           // torqueRatio
-    constexpr uint32_t kElem_Effects = 0xE0443947u;      // the five effect lists
-    constexpr uint32_t kElem_Suspension = 0xBEB63158u;   // hardpoint, direction, spring, damping
-    constexpr uint32_t kElem_A4 = 0xB97C70ACu;           // steers
-    constexpr uint32_t kElem_Body = 0x8FC9A63Bu;         // placement, rigid body and geometry names
-    constexpr uint32_t kElem_Friction = ape::NameHash("Friction");  // "Friction" (child of kElem_Wheel)
+    constexpr uint32_t kElem_Brake = ape::NameHash("WheelBrake");        // maxBreakingTorque, minPedalInputToBlock, ...
+    constexpr uint32_t kElem_Chassis = ape::NameHash("WheelChassis");        // Radius, Mass, Width, Friction, ...
+    constexpr uint32_t kElem_Transmission = ape::NameHash("WheelTransmission");           // torqueRatio
+    constexpr uint32_t kElem_Effects = ape::NameHash("WheelEffects");      // the five effect lists
+    constexpr uint32_t kElem_Suspension = ape::NameHash("WheelSuspension");   // hardpoint, direction, spring, damping
+    constexpr uint32_t kElem_Steering = ape::NameHash("WheelSteering");           // steers
+    constexpr uint32_t kElem_Visual = ape::NameHash("WheelVisual");         // placement, rigid body and geometry names
+    constexpr uint32_t kElem_Friction = ape::NameHash("Friction");  // "Friction" (child of kElem_Chassis)
     constexpr uint32_t kEffectLists[5] = {0x5B4BB0FFu, 0xDE9690C9u, 0x488150E6u, 0x3DE7EC56u, 0xB8B2C293u};
     constexpr uint32_t kAttr_Inherit = ape::NameHash("inherit");
     constexpr uint32_t kAttr_Name = ape::NameHash("name");
@@ -303,7 +303,7 @@ void WheeledVehicleWheelDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEle
             ReadFloat(child, ape::NameHash("minPedalInputToBlock"), minPedalInputToBlock);
             child->GetBool(ape::NameHash("isConnectedToHandbrake"), &isConnectedToHandbrake, isConnectedToHandbrake);
             break;
-        case kElem_Wheel: {
+        case kElem_Chassis: {
             ReadFloat(child, ape::NameHash("Radius"), radius);
             ReadFloat(child, ape::NameHash("Mass"), mass);
             ReadFloat(child, ape::NameHash("width"), width);
@@ -333,7 +333,7 @@ void WheeledVehicleWheelDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEle
             }
             break;
         }
-        case kElem_A8:
+        case kElem_Transmission:
             ReadFloat(child, ape::NameHash("torqueRatio"), torqueRatio);
             break;
         case kElem_Effects:
@@ -358,13 +358,13 @@ void WheeledVehicleWheelDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEle
             ReadFloat(child, ape::NameHash("dampingCompression"), dampingCompression);
             ReadFloat(child, ape::NameHash("dampingRelaxation"), dampingRelaxation);
             break;
-        case kElem_A4:
+        case kElem_Steering:
             child->GetBool(0x049A10B7u, &steers, steers);
             break;
-        case kElem_Body: {
+        case kElem_Visual: {
             child->GetBool(ape::NameHash("Mirror"), &field_28, field_28);
-            ReadVec3(child, 0x18BD63D3u, field_10);
-            if (ReadVec3(child, 0x299BFA77u, rotation)) {
+            ReadVec3(child, ape::NameHash("VisualOffset"), field_10);
+            if (ReadVec3(child, ape::NameHash("VisualRot"), rotation)) {
                 rotation.x *= kDegToRad;
                 rotation.y *= kDegToRad;
                 rotation.z *= kDegToRad;
@@ -393,13 +393,13 @@ void WheeledVehicleWheelDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEle
 // @func 0x0022C2B0 WheeledVehicleAxleDesc::Parse
 void WheeledVehicleAxleDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, float* radiusSum)
 {
-    constexpr uint32_t kElem_Wheel = ape::NameHash("Wheel");
+    constexpr uint32_t kElem_Chassis = ape::NameHash("Wheel");
     if (!elem)
         return;
     elem->GetHash(ape::NameHash("geomDefName"), &geomName, geomName);
     elem->GetBool(ape::NameHash("Mirror"), &field_1C, field_1C);
     for (ape::xml::XmlElement* child = elem->FirstChildElement(); child; child = child->NextSiblingElement()) {
-        if (!child->IsValid() || child->GetNameHash() != kElem_Wheel)
+        if (!child->IsValid() || child->GetNameHash() != kElem_Chassis)
             continue;
         wheels.emplace_back();
         WheeledVehicleWheelDesc& wheel = wheels.back();
@@ -433,7 +433,7 @@ void WheeledVehicleChassisDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlE
     ReadFloat(elem, ape::NameHash("chassisMass"), chassisMass);
     ReadFloat(elem, ape::NameHash("ChassisFriction"), field_68);
     ReadVec3(elem, ape::NameHash("chassisCenterOfMass"), field_70);
-    ReadFloat(elem, 0xA1F1C684u, field_80);
+    ReadFloat(elem, ape::NameHash("ChassisRestitution"), field_80);
 
     wheelCount = 0;
     averageRadius = 0.0f;

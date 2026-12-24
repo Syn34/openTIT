@@ -62,16 +62,16 @@ constexpr uint32_t kAttrFadeTime = AnimHash("FadeTime");
 constexpr uint32_t kAttrTrailB4 = 0xC1C61801u;
 constexpr uint32_t kAttrObjSpace = AnimHash("ObjSpace");
 constexpr uint32_t kAttrTrailC1 = 0xCD7B5B32u;
-constexpr uint32_t kAttrTrailC2 = 0x50D7CE24u;
+constexpr uint32_t kAttrTrailDisableZTest = ape::NameHash("DisableZTest");
 constexpr uint32_t kAttrWrap = AnimHash("Wrap");
 constexpr uint32_t kAttrFrameRate = AnimHash("FrameRate");
-constexpr uint32_t kAttrTrailC4 = 0x31781726u;
+constexpr uint32_t kAttrTrailSubdivisions = ape::NameHash("Subdivisions");
 constexpr uint32_t kAttrHint1 = AnimHash("Hint1");
 constexpr uint32_t kAttrHint2 = AnimHash("Hint2");
 
 // "blendmode" values of FxTrail (table 0x00AC4B98).
 constexpr uint32_t kTrailBlendModes[5] = {
-    AnimHash("Opaque"), 0x092B001Cu, AnimHash("Blend"), AnimHash("Additive"), AnimHash("Subtractive"),
+    AnimHash("Opaque"), ape::NameHash("ColorKey"), AnimHash("Blend"), AnimHash("Additive"), AnimHash("Subtractive"),
 };
 
 constexpr uint32_t kAttrGadgetState = AnimHash("GadgetState");
@@ -245,10 +245,10 @@ FxTrailCommand::FxTrailCommand(XmlElement* element) : FxTrailCommand()
     element->GetFloat(kAttrTrailB4, &t.pointAccelMax, t.pointAccelMax);
     element->GetBool(kAttrObjSpace, &t.objectSpace, t.objectSpace);
     element->GetBool(kAttrTrailC1, &t.keepWhenHidden, t.keepWhenHidden);
-    element->GetBool(kAttrTrailC2, &t.noDepthTest, t.noDepthTest);
+    element->GetBool(kAttrTrailDisableZTest, &t.noDepthTest, t.noDepthTest);
     element->GetFloat(kAttrWrap, &t.wrap, t.wrap);
     element->GetFloat(kAttrFrameRate, &t.frameRate, t.frameRate);
-    element->GetInt(kAttrTrailC4, &t.strips, t.strips);
+    element->GetInt(kAttrTrailSubdivisions, &t.strips, t.strips);
     element->GetVec3(kAttrHint1, &t.hints[0].x, &t.hints[0].x);
     element->GetVec3(kAttrHint2, &t.hints[1].x, &t.hints[1].x);
 

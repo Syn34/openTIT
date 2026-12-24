@@ -238,7 +238,7 @@ Goal* GoalInteraction::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
     goal->check = check;
 
     static const uint32_t kOptionAttrs[6] = {
-        ape::NameHash("HideMarker"), ape::NameHash("HideMarkerFooter"), 0xD9159FE7, 0x09DA53D5, 0x04656B91, 0x310F51B2,
+        ape::NameHash("HideMarker"), ape::NameHash("HideMarkerFooter"), ape::NameHash("HideArrow"), 0x09DA53D5, 0x04656B91, 0x310F51B2,
     };
     for (ape::xml::XmlElement* child = xml->FirstChildElement(kAttr_Target); child;
          child = child->NextSiblingElement(kAttr_Target)) {
@@ -406,12 +406,12 @@ constexpr uint32_t kAttr_ShowMarker = ape::NameHash("ShowMarker");  // "ShowMark
 constexpr uint32_t kAttr_Unmark = 0x0137F514;          // bit 30 (default on)
 constexpr uint32_t kAttr_HideMarker = ape::NameHash("HideMarker");  // "HideMarker", bit 28
 constexpr uint32_t kAttr_Bit27 = ape::NameHash("HideMarkerFooter");
-constexpr uint32_t kAttr_Bit26 = 0xD9159FE7;
+constexpr uint32_t kAttr_HideArrow = ape::NameHash("HideArrow");
 constexpr uint32_t kAttr_Bit25 = 0x09DA53D5;
 constexpr uint32_t kAttr_Both = 0x3B66FD69;            // sets bits 29 and 24
 constexpr uint32_t kAttr_Bit29 = 0x04656B91;
 constexpr uint32_t kAttr_Bit24 = 0x310F51B2;
-constexpr uint32_t kAttr_CountMissing = 0x5D1967C0;    // bit 23
+constexpr uint32_t kAttr_CountMissing = ape::NameHash("NullComplete");    // bit 23
 
 int32_t ReadPoints(ape::xml::XmlElement* xml)
 {
@@ -506,7 +506,7 @@ Goal* GoalScore::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
             child->GetBool(kAttr_Unmark, &unmark, true);
             child->GetBool(kAttr_HideMarker, &hideMarker, false);
             child->GetBool(kAttr_Bit27, &bit27, false);
-            child->GetBool(kAttr_Bit26, &bit26, false);
+            child->GetBool(kAttr_HideArrow, &bit26, false);
             child->GetBool(kAttr_Bit25, &bit25, false);
             child->GetBool(kAttr_Both, &both, false);
             if (both) {
@@ -821,7 +821,7 @@ Goal* GoalBinocucomPhoto::Create(ape::xml::XmlElement* xml, const GoalDesc* desc
     uint32_t filter = 0;
     bool gadgetFlag = false, reportGroup = false, characterFlag = false;
     xml->GetHash(0x1F6AE7F0u, &filter, 0);
-    xml->GetBool(0x254881FCu, &gadgetFlag, false);
+    xml->GetBool(ape::NameHash("ForceBinocucom"), &gadgetFlag, false);
     xml->GetBool(0x81213F1Du, &reportGroup, false);
     xml->GetBool(0x5845B273u, &characterFlag, false);
 
@@ -863,7 +863,7 @@ Goal* GoalBinocucomPhoto::Create(ape::xml::XmlElement* xml, const GoalDesc* desc
         ReadPhotoOption(child, 0x3B66FD69u, t.options, kTarget_Option3B66FD69);
         ReadPhotoOption(child, ape::NameHash("HideMarker"), t.options, kTarget_Option5D28E3FC);
         ReadPhotoOption(child, ape::NameHash("HideMarkerFooter"), t.options, kTarget_Option9446A097);
-        ReadPhotoOption(child, 0xD9159FE7u, t.options, kTarget_OptionD9159FE7);
+        ReadPhotoOption(child, ape::NameHash("HideArrow"), t.options, kTarget_OptionD9159FE7);
         ReadPhotoOption(child, 0x09DA53D5u, t.options, kTarget_Option09DA53D5);
         ReadPhotoOption(child, 0x65567820u, t.options, kTarget_Option65567820);
         ReadPhotoOption(child, 0xDE86C5DEu, t.options, kTarget_OptionDE86C5DE);
@@ -890,7 +890,7 @@ Goal* GoalBinocucomPhoto::Create(ape::xml::XmlElement* xml, const GoalDesc* desc
             if (id != 0)
                 t.photoText = table->Find(id, "[Missing Photo Name]", false);
         }
-        child->GetFloat(0x2D72DAD4u, &t.field_84, t.field_84);
+        child->GetFloat(ape::NameHash("DistancePenalty"), &t.field_84, t.field_84);
         if (goal->targets.Count() < 8)
             goal->targets.PushBack(t);
     }

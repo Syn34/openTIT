@@ -85,7 +85,7 @@ constexpr uint32_t kElem_HeadingInterp = ape::NameHash("HeadingInterp");
 constexpr uint32_t kElem_HeadingReturn = ape::NameHash("HeadingReturn");
 constexpr uint32_t kAttr_DeathAnim = ape::NameHash("DeathAnim");
 constexpr uint32_t kAttr_InvulnerableTime = ape::NameHash("InvulnerableTime");
-constexpr uint32_t kAttr_Flag298 = 0xBA6158CDu;         // NOTE: name unknown
+constexpr uint32_t kAttr_IsAnimated = ape::NameHash("IsAnimated");
 constexpr uint32_t kAttr_Team = ape::NameHash("Team");
 constexpr uint32_t kAttr_ClassBit5 = ape::NameHash("IsDisguised");
 constexpr uint32_t kAttr_OffsetPos = ape::NameHash("OffsetPos");
@@ -254,7 +254,7 @@ void VehicleDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* ele
 
     elem->GetHash(kAttr_DeathAnim, &destroyAnim, defaults.destroyAnim);
     elem->GetFloat(kAttr_InvulnerableTime, &hitInvulnerableTime, defaults.hitInvulnerableTime);
-    elem->GetBool(kAttr_Flag298, &flag298, defaults.flag298);
+    elem->GetBool(kAttr_IsAnimated, &flag298, defaults.flag298);
 
     if (const char* text = elem->GetString("playerName")) {
         SetDisplayName(text);
@@ -344,7 +344,7 @@ void VehicleDefDesc::ParseCamera(ape::xml::XmlElement* elem)
                 continue;
             ReadFloat(child, ape::NameHash("MinTimeDefault"), c.headingReturnMinTimeDefault);
             ReadFloat(child, ape::NameHash("MinTimeFwd"), c.headingReturnMinTimeFwd);
-            ReadFloat(child, 0xD3CF25E3u, c.headingReturnMinTimeReverse);
+            ReadFloat(child, ape::NameHash("MinTimeReverse"), c.headingReturnMinTimeReverse);
             ReadFloat(child, 0x39D67A60u, c.headingReturnLowMaxRotSpeed);
             ReadFloat(child, 0xF2721B32u, c.headingReturnHighMaxRotSpeed);
             ReadFloat(child, ape::NameHash("lowAngle"), c.headingReturnLowAngle);

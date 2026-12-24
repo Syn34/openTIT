@@ -33,7 +33,7 @@ constexpr uint32_t kAttrDuration = AnimHash("duration");
 constexpr uint32_t kAttrCurve = AnimHash("Curve");
 constexpr uint32_t kAttrExponent = AnimHash("Exponent");
 constexpr uint32_t kCurve_Exp = AnimHash("Exp");
-constexpr uint32_t kCurve_8105148C = 0x8105148Cu;     // NOTE: name unknown; exponent 0.5
+constexpr uint32_t kCurve_InvExp = ape::NameHash("InvExp");     // exponent 0.5
 constexpr uint32_t kAttrKill14 = 0x66D71193u;         // NOTE: name unknown
 constexpr uint32_t kAttrKill15 = 0x739CF08Bu;         // NOTE: name unknown
 constexpr uint32_t kAttrName = AnimHash("Name");
@@ -269,7 +269,7 @@ CameraWeightCommand::CameraWeightCommand(XmlElement* element)
     uint32_t curve = 0;
     if (element->GetHash(kAttrCurve, &curve, 0) == ape::xml::kQuery_Ok) {
         // The curve name only picks the default exponent.
-        if (curve == kCurve_8105148C)
+        if (curve == kCurve_InvExp)
             m_exponent = 0.5f;
         else if (curve == kCurve_Exp)
             m_exponent = 2.0f;

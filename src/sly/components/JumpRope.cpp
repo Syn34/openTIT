@@ -20,8 +20,8 @@ namespace sly {
 namespace components {
 
 namespace {
-constexpr uint32_t kMsg_SteppedOn = 0x2FBD3D56u;
-constexpr uint32_t kMsg_SteppedOff = 0x340866A4u;
+constexpr uint32_t kMsg_SplineAttach = ape::NameHash("SplineAttach");
+constexpr uint32_t kMsg_SplineDetach = ape::NameHash("SplineDetach");
 constexpr uint32_t kTagSet_Spline = ape::NameHash("spline");
 constexpr uint32_t kTag_Type = ape::NameHash("type");
 constexpr float kGravity = 9.8f;
@@ -177,9 +177,9 @@ void JumpRopeComponent::Listener::OnGameMessage(const entity::EntityMessage& msg
 // @func 0x002B0654 JumpRopeComponent::Listener::OnMessage (thunk)
 void JumpRopeComponent::OnListenerMessage(const ListenerMessage& msg)
 {
-    if (msg.message == kMsg_SteppedOn) {
+    if (msg.message == kMsg_SplineAttach) {
         OnSteppedOn(msg.sender, entity::LastSwingContact().impulse);
-    } else if (msg.message == kMsg_SteppedOff) {
+    } else if (msg.message == kMsg_SplineDetach) {
         rider = nullptr;
     }
 }

@@ -8,10 +8,10 @@
 //
 // Kinds (description hash -> class):
 //   0x489EBD81 object shake       FxObjShakeEffect   (vtable 0x00B1D5A0, 0x84 bytes)
-//   0xEB2F2138 trail              FxTrailEffect      (vtable 0x00B1D550, 0x100 bytes)
+//   "TrailFX" trail              FxTrailEffect      (vtable 0x00B1D550, 0x100 bytes)
 //   0xD0E940EF geometry display   FxGeoDisplayEffect (vtable 0x00B1D500, 0xD0 bytes)
-//   0x996564D0 motion trail       FxMotionTrailEffect(vtable 0x00B1D578, 0x14 bytes)
-//   0x8733FD75 delayed copies     FxDelayEffect      (vtable 0x00B1D528, 0x9C bytes)
+//   "StreakFX" motion trail       FxMotionTrailEffect(vtable 0x00B1D578, 0x14 bytes)
+//   "DelayFX" delayed copies     FxDelayEffect      (vtable 0x00B1D528, 0x9C bytes)
 // The trail (update) and geometry display (drawing) are only partly ported.
 #pragma once
 
@@ -34,10 +34,10 @@ namespace game {
 
 enum FxEffectKind : uint32_t {
     kFx_ObjShake    = ape::NameHash("ObjShakeFX"),
-    kFx_Trail       = 0xEB2F2138u,
+    kFx_Trail       = ape::NameHash("TrailFX"),
     kFx_GeoDisplay  = 0xD0E940EFu,
-    kFx_MotionTrail = 0x996564D0u,
-    kFx_Delay       = 0x8733FD75u,
+    kFx_MotionTrail = ape::NameHash("StreakFX"),
+    kFx_Delay       = ape::NameHash("DelayFX"),
 };
 
 // Head shared by every effect description.
@@ -100,8 +100,8 @@ struct FxTrailDesc : FxEffectDesc {
     // is hidden (otherwise it detaches; the parser warns about endless
     // trails with it set).
     bool keepWhenHidden = false;
-    bool noDepthTest = false;                 // +0xA2 attribute 0x50D7CE24: depth compare "always"
-    int32_t strips = 1;                       // +0xA4 attribute 0x31781726: strips across the ribbon (1..7)
+    bool noDepthTest = false;                 // +0xA2 attribute "DisableZTest": depth compare "always"
+    int32_t strips = 1;                       // +0xA4 attribute "Subdivisions": strips across the ribbon (1..7)
 };
 
 // Delayed copies.

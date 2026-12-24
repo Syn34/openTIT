@@ -457,7 +457,7 @@ private:
     float m_frequency[2] = {-1.0f, -1.0f};   // +0x94
     uint32_t m_amplitudeVar[2] = {};  // +0x9C
     uint32_t m_frequencyVar[2] = {};  // +0xA4
-    xml::Color8 m_color{0, 0, 0, 0};  // +0xAC attribute 0x911282D5
+    xml::Color8 m_color{0, 0, 0, 0};  // +0xAC attribute "BackgroundColor"
     uint32_t m_srcBlend = 0;          // +0xB0 "SrcBlend" (GL blend factor)
     uint32_t m_dstBlend = 0;          // +0xB4 "DestBlend"
     bool m_flagB8 = false;            // +0xB8 attribute 0xBB15F792 NOTE: name unknown

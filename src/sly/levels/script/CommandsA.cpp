@@ -122,7 +122,7 @@ const ape::Vec3 kDefaultDirection = {0.0f, 0.0f, 1.0f, 0.0f};
 // Damage type names of the "DamageTypes" child of Blast, in bit order
 // (table 0x00AC66CC). Unresolved names are kept as hashes.
 constexpr uint32_t kBlastDamageTypes[13] = {
-    AnimHash("SuperSpring"), 0xCB378DD0u, 0xB4AC34A8u, AnimHash("PushBlock"), 0xF66BC199u,
+    AnimHash("SuperSpring"), ape::NameHash("SinbadSword"), 0xB4AC34A8u, AnimHash("PushBlock"), ape::NameHash("JailBall"),
     AnimHash("CrackShot"), AnimHash("Bomb"), AnimHash("laser"), 0x001FE77Fu,
     AnimHash("ReflectProj"), AnimHash("RatchetWrench"), AnimHash("ColeAmp"), AnimHash("ThrowImpact"),
 };

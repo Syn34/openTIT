@@ -62,7 +62,7 @@ constexpr uint32_t kRegistry_PropObject = 0x40;
 // Names of the four values of attribute 0x00273A5D.
 constexpr uint32_t kPropKinds[4] = { ape::NameHash("Friendly"), ape::NameHash("Hostile"), ape::NameHash("Neutral"), ape::NameHash("Boss") };
 // Flag attributes for bits 31 down to 28.
-constexpr uint32_t kAttr_PropFlags[4] = { 0x965B0BE7u, 0xBA6158CDu, 0xA499B8DAu, ape::NameHash("NoRespawn") };
+constexpr uint32_t kAttr_PropFlags[4] = { 0x965B0BE7u, ape::NameHash("IsAnimated"), ape::NameHash("AnimateOffscreen"), ape::NameHash("NoRespawn") };
 } // namespace
 
 PropObjectDefDesc::PropObjectDefDesc(const EntityDefDesc& loader) : EntityDefDesc(0, loader)
@@ -117,7 +117,7 @@ void PropObjectDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* 
     elem->GetHash(ape::NameHash("ScriptLifetime"), &scriptName, defaults.scriptName);
     elem->GetHash(ape::NameHash("ScriptCollision"), &contactScriptName, defaults.contactScriptName);
     elem->GetFloat(ape::NameHash("LifetimeMax"), &lifetime, defaults.lifetime);
-    elem->GetHash(0x5B1E4A49u, &navMode, defaults.navMode);
+    elem->GetHash(ape::NameHash("ObstacleType"), &navMode, defaults.navMode);
     elem->GetVec3(ape::NameHash("NavObstacleSize"), &navObstacleSize.x, &defaults.navObstacleSize.x);
     elem->GetHash(0xC9796122u, &field_A0, defaults.field_A0);
     elem->GetHash(0xDB88854Eu, &field_A4, defaults.field_A4);

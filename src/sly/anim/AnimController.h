@@ -9,6 +9,7 @@
 // drawn only animate within their cull distance.
 #pragma once
 
+#include "ape/core/ApeString.h"
 #include "sly/anim/AnimHavok.h"
 #include "sly/anim/AnimIk.h"
 
@@ -361,8 +362,8 @@ public:
 // controller starts with.
 struct AnimTreeLayer {
     enum Kind : uint32_t {
-        kKind_Plain = 0xFF45EF93,   // NOTE: name unknown
-        kKind_Blend = 0x19A18BC2,   // NOTE: name unknown
+        kKind_Plain = ape::NameHash("AnimNode"),
+        kKind_Blend = ape::NameHash("AnimLayerNode"),
     };
     uint32_t anim = 0;            // +0x00 "name"
     uint32_t kind = 0;            // +0x04 Kind (the element's name)

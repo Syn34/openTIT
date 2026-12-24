@@ -442,7 +442,7 @@ uint32_t RadarAwareness(const entity::Entity* e) { return (e->flags >> 22) & 3u;
 bool RadarShowsAsPlayer(const entity::Entity* e) { return (e->flags >> 24) == 0xFFu; }
 // The clue bottle spawn group and the safehouse exit point.
 constexpr uint32_t kBottleGroup = ape::NameHash("SSpawnerGroup_Bottle");
-constexpr uint32_t kHideoutExitPoint = 0x4C3087AFu;
+constexpr uint32_t kHideoutExitPoint = ape::NameHash("Spawn_Safehouse");
 constexpr uint32_t kHideoutColorName = ape::NameHash("SafeHouse");  // NOTE: the pause menu's safehouse button hash
 constexpr uint32_t kAbility_SafeRadar = 2;            // NOTE: name from use
 constexpr int kMaxBottleSlots = 12;

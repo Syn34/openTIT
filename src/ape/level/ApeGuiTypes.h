@@ -2,7 +2,7 @@
 //
 // Element names come from the GUI file reader (0x004DE0F8): "frame", "image",
 // "gradient", "label", "ticker", "tile", "group" and "clipregion"; type 8 is
-// only known by its element hash (0x30CF0025).
+// only known by its element hash ("WorldObj").
 #pragma once
 
 #include "ape/level/ApeGui.h"
@@ -288,7 +288,7 @@ public:
 struct GuiTickerDesc : GuiLabelDesc {
     float scrollSpeed = 1.0f;            // +0xA8 "scrollspeed" (pixels per second)
     float width = 0.0f;                  // +0xAC attribute 0xB75E2EC9: visible width (0: the parent's)
-    float gap = 0.0f;                    // +0xB0 attribute 0x77B9554D: space before the text repeats
+    float gap = 0.0f;                    // +0xB0 attribute "ScrollBuffer": space before the text repeats
     float startOffset = 0.0f;            // +0xB4 attribute 0x911A2AA2: scroll position after a reset
     bool scroll = false;                 // +0xB8 attribute 0x280D85C8: scrolling enabled
 };
@@ -385,7 +385,7 @@ struct GuiType8Desc : GuiObjectDesc {
     bool noClone = false;                // +0x8C "noclone": show the instance itself, not a copy
 };
 
-// Type 8 (element hash 0x30CF0025, vtable 0x00B22DD0, 0xB0 bytes): shows a
+// Type 8 (element hash "WorldObj", vtable 0x00B22DD0, 0xB0 bytes): shows a
 // world object instance (+0xA8) in the GUI. The instance is a copy of the
 // named one (or a new instance of the named geometry definition) unless
 // "noclone" is set; its visibility follows the GUI object.

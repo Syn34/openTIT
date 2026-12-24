@@ -52,7 +52,7 @@ constexpr uint32_t kSoundBank_Activate = ape::NameHash("SFX_Global_UI");
 
 // Point instances marking the level exit.
 constexpr uint32_t kPoint_ExitStart = 0x36A46DA8u;
-constexpr uint32_t kPoint_ExitEnd = 0x4C3087AFu;
+constexpr uint32_t kPoint_ExitEnd = ape::NameHash("Spawn_Safehouse");
 
 // States of the activation script. NOTE: names unknown; named after their use.
 constexpr uint32_t kScriptState_Active = ape::NameHash("onActive");  // lasts activeDuration
@@ -95,7 +95,7 @@ constexpr uint32_t kColor_Safehouse = ape::NameHash("Safehouse");
 
 // Guide script states.
 constexpr uint32_t kGuideState_Activate = ape::NameHash("OnActivate");
-constexpr uint32_t kGuideState_Deactivate = 0x63663B93u;  // NOTE: name unknown, the guide leaves
+constexpr uint32_t kGuideState_Deactivate = ape::NameHash("OnDeactivate");  // the guide leaves
 
 // Guide flight modes (guideMode).
 constexpr uint32_t kGuide_ToSpline = 0;

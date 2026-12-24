@@ -31,8 +31,8 @@ struct LaserFieldDefDesc : ScriptedEntityDefDesc {
     float field_B0 = 0.0f;            // +0xB0 attribute 0x6A396AA4
     float field_B4 = 0.0f;            // +0xB4 attribute 0x21641C05
     float field_B8 = -1.0f;           // +0xB8 attribute 0x43B894DB
-    bool field_BC = false;            // +0xBC attribute 0xBA6158CD
-    bool field_BD = false;            // +0xBD attribute 0xA499B8DA
+    bool field_BC = false;            // +0xBC attribute "IsAnimated"
+    bool field_BD = false;            // +0xBD attribute "AnimateOffscreen"
     bool playersTrip = false;         // +0xBE attribute 0xF016EED0
 };
 

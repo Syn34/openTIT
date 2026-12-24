@@ -229,7 +229,7 @@ class MoverComponent : public EntityComponent {
 public:
     explicit MoverComponent(const MoverComponentDesc* desc);
     ~MoverComponent() override;
-    // Message 0x2FE47F7F: on to the next point (wrapping around on a looping
+    // Message "AdvanceMover": on to the next point (wrapping around on a looping
     // path, stopping at the last one going forward) after a new random pause.
     void Advance();
     // Slot 6: after the pause, the owner moves towards the current point at

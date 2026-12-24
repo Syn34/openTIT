@@ -232,13 +232,13 @@ void ElJefeAI::RunPatternStep(float speed, const char* pattern)
     case 'M': SetState(12); break;
     case 'Q':
         SetState(11);
-        playClip(0x01D0C221u);
+        playClip(ape::NameHash("SwipeLeft"));
         break;
     case 'S': SetState(7); break;
     case 'T': SetState(3); break;
     case 'W':
         SetState(11);
-        playClip(0x389DE322u);
+        playClip(ape::NameHash("SwipeRight"));
         break;
     default:
         break;
@@ -363,7 +363,7 @@ void ElJefeAI::UpdateLightning(float dt)
     if (lightningTimer >= 0.0f)
         return;
     lightningTimer = ape::RandomRange(g_elJefeLightningMinTime, g_elJefeLightningMaxTime, ape::g_gameRandom);
-    const uint32_t scriptName = 0x1149F2C6u + uint32_t(ape::RandomInt(ape::g_gameRandom, 0, 9));
+    const uint32_t scriptName = ape::NameHash("Lightning0") + uint32_t(ape::RandomInt(ape::g_gameRandom, 0, 9));
     if (ape::ApeAnimScript* script = ape::ApeAnimScriptLibrary::FindScriptAnywhere(scriptName, 0, true)) {
         auto* instance = new ape::ApeAnimScriptInstance(script);
         instance->SetRemoveWhenFinished(true);
@@ -681,11 +681,11 @@ void ElJefeAI::Slot50()
     }
     case ape::NameHash("Sequential"):
     case ape::NameHash("Burst6NoDirect"):
-    case 0x75742F32u:
-    case 0x75742F33u:
-    case 0x75742F34u:
-    case 0x75742F35u:
-    case 0x75742F36u:
+    case ape::NameHash("burst2"):
+    case ape::NameHash("burst3"):
+    case ape::NameHash("burst4"):
+    case ape::NameHash("burst5"):
+    case ape::NameHash("burst6"):
     case 0x75DCAF1Fu:     // the next point (the chain wraps)
         if (field_713) {
             field_713 = 0;
@@ -693,8 +693,8 @@ void ElJefeAI::Slot50()
         }
         stage.point = table->AtIndex(stage.point->prev);
         break;
-    case 0xDD291809u:
-    case 0x194665B8u:     // the next point, none past the end
+    case ape::NameHash("SingleSequence"):
+    case ape::NameHash("SingleBurst"):     // the next point, none past the end
         if (stage.point)
             stage.point = stage.point->prev == stage.point->head ? nullptr : table->AtIndex(stage.point->prev);
         break;
@@ -787,21 +787,21 @@ void ElJefeAI::ChooseState()
         SetState(4);
         return;
     case ape::NameHash("Burst6NoDirect"):
-    case 0xDD291809u:
+    case ape::NameHash("SingleSequence"):
     case ape::NameHash("Random"):
     case ape::NameHash("Closest"):
-    case 0x194665B8u:
+    case ape::NameHash("SingleBurst"):
     case ape::NameHash("Sequential"):
-    case 0x75742F32u:
-    case 0x75742F33u:
-    case 0x75742F34u:
-    case 0x75742F35u:
-    case 0x75742F36u:
+    case ape::NameHash("burst2"):
+    case ape::NameHash("burst3"):
+    case ape::NameHash("burst4"):
+    case ape::NameHash("burst5"):
+    case ape::NameHash("burst6"):
     case 0x75DCAF1Fu:
     case ape::NameHash("Direct"):  // stage point moves (see Slot50)
         if (field_6DC == 1 && field_715)
             SetState(0x10);
-        else if (!field_41C->point && towerName == 0x194665B8u)
+        else if (!field_41C->point && towerName == ape::NameHash("SingleBurst"))
             SetState(4);
         else
             SetState(5);
@@ -834,7 +834,7 @@ void ElJefeAI::ExitState()
     case 10:
     case 11:
     case 12:
-        character->SetTimeScale(0xE698D665u, true);   // NOTE: slot 32 given a hash here
+        character->SetTimeScale(ape::NameHash("LightningOff"), true);   // NOTE: slot 32 given a hash here
         break;
     case 0x10: {   // on to the next point of the patrol
         proxyPoint = GetAIProxyPointTable()->AtIndex(proxyPoint->prev);
@@ -1398,7 +1398,7 @@ constexpr uint32_t kMsg_BeamLeftOn = 0x5B418AE5u;
 constexpr uint32_t kMsg_BeamRightOn = 0x0D4632DEu;
 constexpr uint32_t kMsg_BeamsOn = 0xD06C2A35u;
 constexpr uint32_t kMsg_BeamsOff = 0x4E14CDF5u;
-constexpr uint32_t kMsg_StepFlag = 0x3D90781Eu;
+constexpr uint32_t kMsg_DirectFireball = ape::NameHash("DirectFireball");
 constexpr uint32_t kMsg_PairedActionHit = 0x2D8C39A0u;
 constexpr uint32_t kMsg_DizzyRecover = 0x2CEDC177u;
 constexpr uint32_t kMsg_ClearArenaA = 0xCD260EF9u;
@@ -1473,7 +1473,7 @@ void ElJefeAI::OnMessage(const entity::EntityMessage& msg)
         field_6F9 = 0;
         field_6FA = 0;
         break;
-    case kMsg_StepFlag:
+    case kMsg_DirectFireball:
         field_713 = 1;
         break;
     case kMsg_PairedActionHit: {
@@ -1523,7 +1523,7 @@ void ElJefeAI::OnMessage(const entity::EntityMessage& msg)
 namespace {
 constexpr uint64_t kClass_InFight = 0x4000;               // NOTE: class bit 14, set on every state entry
 constexpr uint32_t kScriptState_68D061C6 = ape::NameHash("flameSwordsOff");  // NOTE: script states sent to his character
-constexpr uint32_t kScriptState_E698D665 = 0xE698D665u;
+constexpr uint32_t kScriptState_LightningOff = ape::NameHash("LightningOff");
 constexpr uint32_t kScriptState_083FFBAD = ape::NameHash("StartDamageDisabled");
 constexpr uint32_t kStateScript_Dizzy = ape::NameHash("Daze_HeadRoot");
 constexpr uint32_t kCutsceneLibrary = 0x7719A548u;
@@ -1560,23 +1560,23 @@ void ElJefeAI::EnterState()
         PlayClip(0x1A681903u);
         break;
     case 3:
-        PlayClip(0x8A125153u);
+        PlayClip(ape::NameHash("Fireball_Startup"));
         break;
     case 4:
-        PlayClip(0xC7C0889Eu);
+        PlayClip(ape::NameHash("Fireball_Idle"));
         break;
     case 5:
         // The stage move of the current command.
         switch (towerName) {
         case 0x75DCAF1Fu: playAnim(0xC4228DBDu); break;
-        case 0x75742F36u:
-        case 0x194665B8u: playAnim(0x75F95999u); break;
-        case 0x75742F35u: playAnim(0x75F95998u); break;
-        case 0x75742F34u: playAnim(0x75F95997u); break;
-        case 0x75742F33u: PlayClip(0x75F95996u); break;
-        case 0x75742F32u: PlayClip(0x75F95995u); break;
+        case ape::NameHash("burst6"):
+        case ape::NameHash("SingleBurst"): playAnim(0x75F95999u); break;
+        case ape::NameHash("burst5"): playAnim(0x75F95998u); break;
+        case ape::NameHash("burst4"): playAnim(0x75F95997u); break;
+        case ape::NameHash("burst3"): PlayClip(0x75F95996u); break;
+        case ape::NameHash("burst2"): PlayClip(0x75F95995u); break;
         case ape::NameHash("Burst6NoDirect"): playAnim(field_6DC == 1 ? 0x47674742u : 0xC423021Cu); break;
-        default: playAnim(0x30ED773Cu); break;
+        default: playAnim(ape::NameHash("Fireball_Throw")); break;
         }
         break;
     case 6:
@@ -1622,7 +1622,7 @@ void ElJefeAI::EnterState()
         if (!player || !gameCamera)
             break;
         character->SetTimeScale(kScriptState_68D061C6, true);
-        character->SetTimeScale(kScriptState_E698D665, true);
+        character->SetTimeScale(kScriptState_LightningOff, true);
         if (camera::CameraMode* top = gameCamera->TopMode(); top && top->GetType() == camera::kCamMode_Default)
             static_cast<camera::DefaultCameraMode*>(top)->LoadTargetSettings();
         if (camera) {
@@ -1680,7 +1680,7 @@ void ElJefeAI::EnterState()
         transform = frame;
         entity->SetTransform(transform);
         character->SetTimeScale(kScriptState_68D061C6, true);
-        character->SetTimeScale(kScriptState_E698D665, true);
+        character->SetTimeScale(kScriptState_LightningOff, true);
         character->SetTimeScale(kScriptState_083FFBAD, true);
         if (Entity* player = PlayerCharacter()) {
             const ape::Matrix34& his = character->transform;
@@ -1718,7 +1718,7 @@ void ElJefeAI::EnterState()
     case kState_Dizzy:
         playAnim(0x91AA4D2Cu);
         character->SetTimeScale(kScriptState_68D061C6, true);
-        character->SetTimeScale(kScriptState_E698D665, true);
+        character->SetTimeScale(kScriptState_LightningOff, true);
         StartStateScript(kStateScript_Dizzy);
         break;
     case 19:

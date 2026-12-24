@@ -36,9 +36,9 @@ namespace sly {
 namespace entity {
 
 namespace {
-constexpr uint32_t kMsg_Damaged = 0x69988172u;
-constexpr uint32_t kMsg_Killed = 0xCCF83851u;
-constexpr uint32_t kMsg_PickedUp = 0x35007D87u;
+constexpr uint32_t kMsg_Damaged = ape::NameHash("EntityDamaged");
+constexpr uint32_t kMsg_Killed = ape::NameHash("EntityDeath");
+constexpr uint32_t kMsg_EntityCarried = ape::NameHash("EntityCarried");
 // Messages of the small actors. NOTE: names unknown.
 constexpr uint32_t kMsg_CountHit = 0xC6678E85u;
 constexpr uint32_t kMsg_Signal = 0x86B846D5u;
@@ -418,7 +418,7 @@ Entity* WatchActorDef::Spawn(EntityPlacement* placement)
 bool WatchActor::Update(float dt)
 {
     constexpr uint32_t kScript_Spawned = ape::NameHash("onDispense");
-    constexpr uint32_t kScript_TimeUp = 0x7CA826FFu;
+    constexpr uint32_t kScript_OnDispenseEnd = ape::NameHash("OnDispenseEnd");
     constexpr uint64_t kClass_Watched = 1ull << 16;
     constexpr uint64_t kClass_WatchedB = 1ull << 17;
     constexpr uint32_t kWatch_KeepAttached = 0x80000000u;   // flags_13C bit 31
@@ -450,7 +450,7 @@ bool WatchActor::Update(float dt)
         SetState(1, 1);
     } else if (phase == 1 && TimeInState(1) >= watchDef->field_138) {
         if (animScript)
-            animScript->SetStateAndUpdate(kScript_TimeUp);
+            animScript->SetStateAndUpdate(kScript_OnDispenseEnd);
         if (watched && (watched->flags & kEnt_Alive)) {
             watched->classBits &= ~kClass_Watched;
             if (!(watchDef->flags_13C & kWatch_KeepAttached))
@@ -464,7 +464,7 @@ bool WatchActor::Update(float dt)
 // @func 0x001AD044 WatchActor::HandleMessage
 void WatchActor::HandleMessage(const EntityMessage& msg)
 {
-    if ((msg.id == kMsg_Killed || msg.id == kMsg_PickedUp) && watched && watched->IsAlive() &&
+    if ((msg.id == kMsg_Killed || msg.id == kMsg_EntityCarried) && watched && watched->IsAlive() &&
         watched->nameHash == msg.argument) {
         watched = nullptr;
         EntitySetState(this, 0, 1);

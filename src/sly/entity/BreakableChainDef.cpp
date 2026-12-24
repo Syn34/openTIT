@@ -50,7 +50,7 @@ void BreakableChainDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEleme
     elem->GetHash(0x3918A366u, &field_90, defaults.field_90);
 
     int32_t pieceCount = 0;
-    if (elem->GetInt(0x2086522Bu, &pieceCount, 0) == 0 && pieceCount > 0) {
+    if (elem->GetInt(ape::NameHash("NumPieces"), &pieceCount, 0) == 0 && pieceCount > 0) {
         records.Clear();
         for (int32_t i = 0; i < pieceCount; ++i)
             records.PushBack(EntityDefB14FD8::Record{});
@@ -66,11 +66,11 @@ void BreakableChainDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEleme
             continue;   // "BreakableChain Piece index is out of range from [1-%i]!" (stripped)
         EntityDefB14FD8::Record& piece = records[size_t(index - 1)];
         float value;
-        if (child->GetFloat(0x800ACF3Au, &value, piece.field_00) == 0)
+        if (child->GetFloat(ape::NameHash("TimeRampup"), &value, piece.field_00) == 0)
             piece.field_00 = std::max(value, 0.0f);
         if (child->GetFloat(0xEABE8E36u, &value, piece.field_04) == 0)
             piece.field_04 = std::max(value, 0.0f);
-        if (child->GetFloat(0xA88C3581u, &value, piece.field_08) == 0)
+        if (child->GetFloat(ape::NameHash("TimeRampdown"), &value, piece.field_08) == 0)
             piece.field_08 = std::max(value, 0.0f);
     }
 }

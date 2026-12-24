@@ -18,7 +18,7 @@ namespace {
 constexpr uint32_t kAttrMusic = AnimHash("Music");
 constexpr uint32_t kAttrBank = AnimHash("Bank");
 constexpr uint32_t kAttrMusic18 = ape::NameHash("KeyOff");  // NOTE: name unknown, default true
-constexpr uint32_t kAttrMusic19 = 0x0138B87Fu;  // NOTE: name unknown
+constexpr uint32_t kAttrMusicForcePlay = ape::NameHash("ForcePlay");
 constexpr uint32_t kAttrRegister = AnimHash("Register");
 constexpr uint32_t kAttrValue = AnimHash("value");
 constexpr uint32_t kAttrRegisterTime = ape::NameHash("CrossfadeDuration");  // NOTE: name unknown (float)
@@ -65,7 +65,7 @@ private:
     uint32_t m_bank = 0;                  // +0x10 "Bank"
     audio::SoundName* m_sound = nullptr;  // +0x14
     bool m_flag18 = true;                 // +0x18 attribute 0x83F172B0
-    bool m_flag19 = false;                // +0x19 attribute 0x0138B87F
+    bool m_flag19 = false;                // +0x19 attribute "ForcePlay"
 };
 
 // @func 0x0008C428 SetMusicCommand::SetMusicCommand
@@ -99,7 +99,7 @@ ApeAnimScriptCommand* SetMusicCommand::Create(XmlElement* element) const
     element->GetHash(kAttrMusic, &command->m_music, 0);
     element->GetHash(kAttrBank, &command->m_bank, 0);
     element->GetBool(kAttrMusic18, &command->m_flag18, command->m_flag18);
-    element->GetBool(kAttrMusic19, &command->m_flag19, command->m_flag19);
+    element->GetBool(kAttrMusicForcePlay, &command->m_flag19, command->m_flag19);
     command->RefreshSound();
     return command;
 }

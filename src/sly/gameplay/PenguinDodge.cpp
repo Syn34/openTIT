@@ -37,7 +37,7 @@ namespace {
 constexpr uint32_t kHud_DodgeCounter = ape::NameHash("DodgeCounter");  // "dodged / needed" text
 constexpr uint32_t kHud_StartText    = ape::NameHash("CountDown");  // type 0x4000 start banner
 constexpr uint32_t kHud_ResultText   = 0x35B15B25u;
-constexpr uint32_t kHud_Lives3       = 0x95CF7160u;   // hit popups for three / five lives
+constexpr uint32_t kHud_MissCounter       = ape::NameHash("MissCounter");   // hit popups for three / five lives
 constexpr uint32_t kHud_Lives5       = 0xD45C946Eu;
 // Global scripts.
 constexpr uint32_t kScript_GameStart = 0xCA4FE780u;
@@ -398,7 +398,7 @@ void PenguinDodgeMinigame::Reset()
     flags[1] = 0;
     flags[2] = 0;
     running = true;
-    if (hud::HudObject* popup = hud::Find(config.lives == 5 ? kHud_Lives5 : kHud_Lives3))
+    if (hud::HudObject* popup = hud::Find(config.lives == 5 ? kHud_Lives5 : kHud_MissCounter))
         lifePopup = (popup->typeFlags & hud::kHud_Type20) ? popup : nullptr;
 }
 

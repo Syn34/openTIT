@@ -39,9 +39,9 @@ constexpr uint32_t kAttrObject = AnimHash("object");
 constexpr uint32_t kAttrRefObject = AnimHash("RefObject");
 constexpr uint32_t kAttrSpawnPt = AnimHash("SpawnPT");
 constexpr uint32_t kAttrOffsetPos = AnimHash("OffsetPos");
-constexpr uint32_t kAttrSpawn30 = 0xBF28AC66u;      // NOTE: name unknown (vector)
+constexpr uint32_t kAttrSpawnOffsetPosRand = ape::NameHash("OffsetPosRand");      // vector
 constexpr uint32_t kAttrOffsetRot = AnimHash("OffsetRot");
-constexpr uint32_t kAttrSpawnAngular = 0x29033A69u; // NOTE: name unknown (degrees, stored in radians)
+constexpr uint32_t kAttrSpawnOffsetRotRand = ape::NameHash("OffsetRotRand"); // degrees, stored in radians
 constexpr uint32_t kAttrPart = AnimHash("part");
 constexpr uint32_t kAttrPartVar = AnimHash("PartVar");
 constexpr uint32_t kAttrEntityParams = AnimHash("EntityParams");
@@ -68,7 +68,7 @@ constexpr uint32_t kAttrStartPart = AnimHash("StartPart");
 constexpr uint32_t kAttrEndPart = AnimHash("EndPart");
 constexpr uint32_t kAttrStartOffset = AnimHash("StartOffset");
 constexpr uint32_t kAttrEndOffset = AnimHash("endOffset");
-constexpr uint32_t kAttrRopeLength = 0xE97A4F3Au;  // NOTE: name unknown (float)
+constexpr uint32_t kAttrRopeLength = ape::NameHash("FixedLength");  // float
 constexpr const char* kAttrMsg = "msg";
 constexpr uint32_t kAttrHudObj = AnimHash("HudObj");
 constexpr uint32_t kAttrAnimMode = ape::NameHash("AnimMode");
@@ -121,9 +121,9 @@ private:
     uint32_t m_refObject = 0;              // +0x10 "RefObject"
     uint32_t m_spawnPt = 0;                // +0x14 "SpawnPT"
     ape::Vec3 m_offsetPos = kZero;         // +0x20 "OffsetPos"
-    ape::Vec3 m_vector30 = kZero;          // +0x30 attribute 0xBF28AC66
+    ape::Vec3 m_vector30 = kZero;          // +0x30 attribute "OffsetPosRand"
     ape::Vec4 m_offsetRot = kIdentityQuat; // +0x40 "OffsetRot" (degrees in data)
-    ape::Vec3 m_angular = kZero;           // +0x50 attribute 0x29033A69 (radians)
+    ape::Vec3 m_angular = kZero;           // +0x50 attribute "OffsetRotRand" (radians)
     uint32_t m_part = 0;                   // +0x60 "part"
     uint32_t m_partVar = 0;                // +0x64 "PartVar"
     uint32_t m_entityParams = 0;           // +0x68 "EntityParams"
@@ -148,11 +148,11 @@ SpawnEntityCommand::SpawnEntityCommand(XmlElement* element)
     element->GetHash(kAttrRefObject, &m_refObject, 0);
     element->GetHash(kAttrSpawnPt, &m_spawnPt, m_spawnPt);
     element->GetVec3(kAttrOffsetPos, &m_offsetPos.x, &kZero.x);
-    element->GetVec3(kAttrSpawn30, &m_vector30.x, &kZero.x);
+    element->GetVec3(kAttrSpawnOffsetPosRand, &m_vector30.x, &kZero.x);
     ape::Vec3 rotation = kZero;
     element->GetVec3(kAttrOffsetRot, &rotation.x, &kZero.x);
     m_offsetRot = QuatFromEulerDegrees(rotation);
-    element->GetVec3(kAttrSpawnAngular, &m_angular.x, &kZero.x);
+    element->GetVec3(kAttrSpawnOffsetRotRand, &m_angular.x, &kZero.x);
     m_angular = ScaledVec(m_angular, kDegToRad);
     element->GetHash(kAttrPart, &m_part, 0);
     element->GetHash(kAttrPartVar, &m_partVar, 0);
@@ -498,7 +498,7 @@ private:
     uint32_t m_endPart = 0;           // +0x30 "EndPart"
     ape::Vec3 m_startOffset = kZero;  // +0x40 "StartOffset"
     ape::Vec3 m_endOffset = kZero;    // +0x50 "endOffset"
-    float m_length = 0.0f;            // +0x60 attribute 0xE97A4F3A (NOTE: not set by the constructor)
+    float m_length = 0.0f;            // +0x60 attribute "FixedLength" (NOTE: not set by the constructor)
     char m_entityName[0x40] = {};     // +0x64 "entityName"
 };
 
@@ -573,7 +573,7 @@ float Distance(const ape::Vec3& a, const ape::Vec3& b)
 // Spawns a rope of RopeDef from the start object to the end object (the
 // objects of the Start / end entities, else the instances named by the
 // attributes 0xBFA06A67 / 0x230121E0), optionally on child parts. Its
-// length (attribute 0xE97A4F3A, else the distance from the start to the
+// length (attribute "FixedLength", else the distance from the start to the
 // length object) is capped by Entity.SpawnRope.RangeMax and sets the segment
 // count. The rope goes into the "object" variable.
 void SpawnRopeCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState* /*state*/)

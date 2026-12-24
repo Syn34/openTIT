@@ -833,7 +833,7 @@ void ParadoxAI::OnMessage(const entity::EntityMessage& msg)
     case ape::NameHash("QTEMaxTimeBetweenPresses"):
         field_1C8 = value;
         break;
-    case 0x7F2181B1u:
+    case ape::NameHash("QTEButtonMashDuration"):
         field_1CC = value;
         break;
     case ape::NameHash("QTECameraAnim"):
@@ -859,7 +859,7 @@ void ParadoxAI::OnMessage(const entity::EntityMessage& msg)
     case 0x0020CF7Bu:
         SetState(13);
         break;
-    case 0xDC851392u:   // a phase spline by name
+    case ape::NameHash("AddSpline"):   // a phase spline by name
         phaseObjects[phaseObjectCount++] =
             reinterpret_cast<ape::ApeRefCounted*>(FindLevelSplineInstance(msg.argument));
         break;

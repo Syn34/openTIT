@@ -20,7 +20,7 @@ const float kZero[3] = {0.0f, 0.0f, 0.0f};
 
 // The option attributes shared by the entity goals, highest bit first.
 constexpr uint32_t kOptionAttrs[6] = {
-    ape::NameHash("HideMarker"), ape::NameHash("HideMarkerFooter"), 0xD9159FE7, 0x09DA53D5, 0x04656B91, 0x310F51B2,
+    ape::NameHash("HideMarker"), ape::NameHash("HideMarkerFooter"), ape::NameHash("HideArrow"), 0x09DA53D5, 0x04656B91, 0x310F51B2,
 };
 
 uint32_t ReadOptions(ape::xml::XmlElement* xml, const uint32_t* attrs, int count, int topBit)
@@ -43,7 +43,7 @@ void SetVec3(ape::Vec3& v, const float in[3])
 }
 
 // Follow hint script states.
-constexpr uint32_t kFollow_StateWarnOn   = 0x7CBE9D59;
+constexpr uint32_t kFollow_StateWarnOn   = ape::NameHash("OnStartAlert");
 constexpr uint32_t kFollow_StateWarnOff  = ape::NameHash("onStopAlert");
 constexpr uint32_t kFollow_StateFar      = ape::NameHash("onEnterFailZone");
 constexpr uint32_t kFollow_StateMid      = 0xAADA026B;
@@ -88,10 +88,10 @@ Goal* GoalFollow::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
     float maxDistance = 0.0f;
     float failAfter = 0.0f;
     float completeAfter = -1.0f;
-    xml->GetFloat(0x2FA14783u, &minDistance, 0.0f);
-    xml->GetFloat(0x9E3D6E98u, &maxDistance, 0.0f);
+    xml->GetFloat(ape::NameHash("FollowRadius"), &minDistance, 0.0f);
+    xml->GetFloat(ape::NameHash("WarnRadius"), &maxDistance, 0.0f);
     xml->GetFloat(ape::NameHash("failTime"), &failAfter, 0.0f);
-    xml->GetFloat(0xC26BCCA9u, &completeAfter, -1.0f);
+    xml->GetFloat(ape::NameHash("CompletionTime"), &completeAfter, -1.0f);
     bool marker = false;
     xml->GetBool(ape::NameHash("ShowMarker"), &marker, false);
     bool unused = false;
@@ -389,7 +389,7 @@ Goal* GoalMarkEntity::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
     // NOTE: assumed bit order: the shared options in bits 31-26, then the
     // goal's own 0x37785A87 in bit 25 (the only bit it tests).
     static const uint32_t kAttrs[7] = {
-        ape::NameHash("HideMarker"), ape::NameHash("HideMarkerFooter"), 0xD9159FE7, 0x09DA53D5, 0x04656B91, 0x310F51B2, 0x37785A87,
+        ape::NameHash("HideMarker"), ape::NameHash("HideMarkerFooter"), ape::NameHash("HideArrow"), 0x09DA53D5, 0x04656B91, 0x310F51B2, 0x37785A87,
     };
     uint32_t value = 0;
     xml->GetHash(ape::NameHash("MarkerDef"), &value, 0);

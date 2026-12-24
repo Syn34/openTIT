@@ -132,7 +132,7 @@ public:
     void SetAnimController(void* controller) { m_animController = controller; }
 
 private:
-    uint32_t m_objectName = 0;      // "val" (hash) or int 0x38939B8F
+    uint32_t m_objectName = 0;      // "val" (hash) or int "ValHash"
     uint32_t m_defHash = 0;         // "def" (hash) or "defHash" (int)
     ApeRefCounted* m_object = nullptr;   // +0x1C counted reference to a world object
     // NOTE: attribute 0x80B914A7 (default true). When set, the object is told

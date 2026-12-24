@@ -32,17 +32,17 @@ struct FlagAttr {
     int bit;
 };
 constexpr FlagAttr kFlagAttrs[] = {
-    {0xBA6158CDu, 31}, {0xA499B8DAu, 30}, {0x0264927Cu, 29}, {0x4E552307u, 28}, {0x023E5375u, 27},
+    {ape::NameHash("IsAnimated"), 31}, {ape::NameHash("AnimateOffscreen"), 30}, {ape::NameHash("TrackTarget"), 29}, {0x4E552307u, 28}, {0x023E5375u, 27},
     {ape::NameHash("reflectEnable"), 26}, {ape::NameHash("reflectAlways"), 25}, {0xE0C44379u, 24}, {0x579B202Bu, 23}, {ape::NameHash("OrientToVelocity"), 22},
     {0x92A78501u, 19}, {0x6BEE8F45u, 17}, {0x56FD4A4Du, 16}, {ape::NameHash("NoTarget"), 15}, {ape::NameHash("IgnoreOwner"), 14},
-    {0xAFD54C62u, 13}, {0x002700BAu, 12}, {0x0BC0A396u, 11}, {0x0F5DE5C0u, 10}, {ape::NameHash("NoThrowAt"), 9},
+    {ape::NameHash("AllowPenetration"), 13}, {0x002700BAu, 12}, {0x0BC0A396u, 11}, {0x0F5DE5C0u, 10}, {ape::NameHash("NoThrowAt"), 9},
     {0x884ECC2Au, 21}, {0x909A908Du, 20},
 };
 // Flag bits a physical parent passes on (the rest stay the description's).
 constexpr uint32_t kInheritedFlags = 0xFFC9FE00u;
 
 // The damage types of child element 0x7C28C95E, by bit.
-constexpr uint32_t kDamageTypeAttrs[13] = {ape::NameHash("SuperSpring"), 0xCB378DD0u, 0xB4AC34A8u, ape::NameHash("PushBlock"), 0xF66BC199u,
+constexpr uint32_t kDamageTypeAttrs[13] = {ape::NameHash("SuperSpring"), ape::NameHash("SinbadSword"), 0xB4AC34A8u, ape::NameHash("PushBlock"), ape::NameHash("JailBall"),
                                            ape::NameHash("CrackShot"), ape::NameHash("Bomb"), ape::NameHash("Laser"), 0x001FE77Fu, ape::NameHash("ReflectProj"),
                                            ape::NameHash("RatchetWrench"), ape::NameHash("ColeAmp"), ape::NameHash("ThrowImpact")};
 constexpr uint32_t kElem_DamageTypes = 0x7C28C95Eu;
@@ -368,16 +368,16 @@ void ProjectileMineDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEleme
         default164 = mine->field_1A0;
         default17A = mine->field_1B6;
     }
-    elem->GetHash(0xFEBE4776u, &field_158, defaultHash);
-    elem->GetFloat(0xD93B86F6u, &field_15C, default15C);
+    elem->GetHash(ape::NameHash("SplinePath"), &field_158, defaultHash);
+    elem->GetFloat(ape::NameHash("SplineSpeed"), &field_15C, default15C);
     elem->GetBool(0xFBCDDB3Bu, &field_160, default160);
-    elem->GetFloat(0xD63894F0u, &field_164, default164);
+    elem->GetFloat(ape::NameHash("AggroRadius"), &field_164, default164);
     elem->GetFloat(0x35FE9ECFu, &field_168, 0.0f);
     elem->GetFloat(0x37CC9D25u, &field_16C, 1.0f);
     elem->GetFloat(0xB289BA5Eu, &field_170, 0.0f);
     elem->GetFloat(0x9EB4518Au, &field_174, 0.0f);
     elem->GetBool(0x0927884Eu, &field_178, false);
-    elem->GetBool(0x572A6E83u, &field_179, true);
+    elem->GetBool(ape::NameHash("AggroEnabled"), &field_179, true);
     elem->GetBool(0x644AB625u, &field_17A, default17A);
 }
 

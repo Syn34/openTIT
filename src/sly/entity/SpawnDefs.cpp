@@ -35,9 +35,9 @@ constexpr uint32_t kElem_Group        = 0xCA01DA04u;
 constexpr uint32_t kAttr_Name = ape::NameHash("name");
 
 // Volume attributes.
-constexpr uint32_t kAttr_Rotation      = 0x9F79F1B1u;
+constexpr uint32_t kAttr_Rotation      = ape::NameHash("InstRot");
 constexpr uint32_t kAttr_RotationRange = 0x88FDF556u;
-constexpr uint32_t kAttr_30            = 0x9F79EA2Eu;
+constexpr uint32_t kAttr_InstPos            = ape::NameHash("InstPos");
 constexpr uint32_t kAttr_40            = 0x1F236753u;
 constexpr uint32_t kAttr_50            = 0x52AFCD49u;
 constexpr uint32_t kAttr_60            = 0xB02C44EEu;
@@ -45,9 +45,9 @@ constexpr uint32_t kAttr_Shape         = ape::NameHash("Pattern");
 constexpr uint32_t kAttr_SphereSize    = ape::NameHash("extents");
 constexpr uint32_t kAttr_RingRadius    = ape::NameHash("Radius");
 constexpr uint32_t kAttr_Flag7C        = ape::NameHash("Filled");
-constexpr uint32_t kAttr_A80           = 0x048ED2F9u;
+constexpr uint32_t kAttr_PtVel           = ape::NameHash("PtVel");
 constexpr uint32_t kAttr_A90           = 0xAAB0F29Eu;
-constexpr uint32_t kAttr_B80           = 0x7834C22Au;
+constexpr uint32_t kAttr_DirRot           = ape::NameHash("DirRot");
 constexpr uint32_t kAttr_B90           = 0xEE79E14Fu;
 constexpr uint32_t kAttr_BRangeMin     = 0x156EFE9Au;
 constexpr uint32_t kAttr_BRangeMax     = 0x156EFDACu;
@@ -215,7 +215,7 @@ void SpawnVolumeDef::ParseBase(ape::xml::XmlElement* elem)
 
     elem->GetVec3(kAttr_RotationRange, &rotationRange.x, &kZero.x);
     ScaleVec3(rotationRange, kDegToRad);
-    elem->GetVec3(kAttr_30, &field_30.x, &field_30.x);
+    elem->GetVec3(kAttr_InstPos, &field_30.x, &field_30.x);
     elem->GetVec3(kAttr_40, &field_40.x, &field_40.x);
     elem->GetVec3(kAttr_50, &field_50.x, &field_50.x);
     ScaleVec3(field_50, kDegToRad);
@@ -298,7 +298,7 @@ SpawnVolumeDefA::SpawnVolumeDefA() : field_80(kZero), field_90(kZero)
 void SpawnVolumeDefA::Parse(ape::xml::XmlElement* elem)
 {
     ParseBase(elem);
-    elem->GetVec3(kAttr_A80, &field_80.x, &field_80.x);
+    elem->GetVec3(kAttr_PtVel, &field_80.x, &field_80.x);
     elem->GetVec3(kAttr_A90, &field_90.x, &field_90.x);
 }
 
@@ -311,7 +311,7 @@ SpawnVolumeDefB::SpawnVolumeDefB() : angleRangeA(kZero), angleRangeB(kZero)
 void SpawnVolumeDefB::Parse(ape::xml::XmlElement* elem)
 {
     ParseBase(elem);
-    elem->GetVec3(kAttr_B80, &angleRangeA.x, &angleRangeA.x);
+    elem->GetVec3(kAttr_DirRot, &angleRangeA.x, &angleRangeA.x);
     ScaleVec3(angleRangeA, kDegToRad);
     elem->GetVec3(kAttr_B90, &angleRangeB.x, &angleRangeB.x);
     ScaleVec3(angleRangeB, kDegToRad);

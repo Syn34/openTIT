@@ -375,7 +375,7 @@ void WeaponComponent::PlayPointScript(ape::Matrix34& aim, bool& aimReady, uint32
     }
     bindObject(ape::NameHash("projFireFromPart"), object);
     if (at) {
-        ape::ApeAnimScriptVar* var = instance->FindVar(0x03CBAB04u);
+        ape::ApeAnimScriptVar* var = instance->FindVar(ape::NameHash("LaunchTarget"));
         if (var && var->GetType() == ape::AnimScriptVarType::Matrix) {
             if (!aimReady) {
                 AimFrame(aim, point, at);
@@ -390,7 +390,7 @@ void WeaponComponent::PlayPointScript(ape::Matrix34& aim, bool& aimReady, uint32
     }
     const uint32_t level = (flags >> kLevelShift) & 0xFFu;
     if (level != 0) {
-        ape::ApeAnimScriptVar* var = instance->FindVar(0x9FADFE50u);
+        ape::ApeAnimScriptVar* var = instance->FindVar(ape::NameHash("ShootEffect"));
         if (var && var->GetType() == ape::AnimScriptVarType::Int)
             static_cast<ape::ApeAnimScriptIntVar*>(var)->SetInt(int32_t(level));
     }

@@ -5,7 +5,7 @@
 // Makes a spline entity into a rope that sags under whoever stands on it:
 // the rope's look is a chain of copies of a piece of geometry, one per
 // spline segment; an anchor entity sits on every inner control point. An
-// anchor that is stepped on (message 0x2FBD3D56 from it) becomes the rider:
+// anchor that is stepped on (message "SplineAttach" from it) becomes the rider:
 // its point bounces on a damped spring under gravity and the rest of the
 // rope runs straight from the end points to it.
 #pragma once
@@ -33,7 +33,7 @@ public:
     // pieces along the segments (0x002AF610).
     void Update(float dt) override;
     // Slot 16 (listener interface slot 2): an anchor was stepped on
-    // (0x2FBD3D56) or the rider left (0x340866A4).
+    // ("SplineAttach") or the rider left ("SplineDetach").
     virtual void OnListenerMessage(const ListenerMessage& msg);
     // `anchor` is stepped on at `velocity`: it becomes the rider; its point
     // springs back to where the anchor is now (0x002B0480).

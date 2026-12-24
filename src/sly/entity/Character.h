@@ -819,10 +819,10 @@ struct CharacterSwingContact {
 };
 
 // 0x0012CEA8: the character pushes the object of `contact` (rope segment,
-// chain link or actor part) and the entity's listeners hear 0x2FBD3D56.
+// chain link or actor part) and the entity's listeners hear "SplineAttach".
 void SwingContactPush(const CharacterSwingContact& contact);
 // 0x0012CFCC: the character touches it without pushing (chains play their
-// touch sound, ropes update) and the listeners hear 0x340866A4.
+// touch sound, ropes update) and the listeners hear "SplineDetach".
 void SwingContactTouch(const CharacterSwingContact& contact);
 // The contact the last of these messages was posted for. The console passes
 // its address as the message argument, which is 32 bits wide.

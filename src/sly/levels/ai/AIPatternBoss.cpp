@@ -212,7 +212,7 @@ void PatternBossAI::RunPatternStep(uint32_t step)
     case ape::NameHash("PanSlow"):
         SetState(7);
         break;
-    case 0xFB497E59u:
+    case ape::NameHash("PanFast"):
         SetState(10);
         break;
     case ape::NameHash("Idle"):
@@ -508,11 +508,11 @@ void PatternBossAI::UpdateState(float dt)
 
 namespace {
 constexpr uint32_t kScriptVar_Firing = ape::NameHash("drawLaser");  // int var: 1 while a beam attack runs
-constexpr uint32_t kClip_WindUp = 0x843F444Fu;         // NOTE: clip/script names unknown
+constexpr uint32_t kClip_ChargeUp = ape::NameHash("ChargeUp");
 constexpr uint32_t kScript_WindUp = ape::NameHash("CPUBoss_Charge");
 constexpr uint32_t kClip_Shoot = ape::NameHash("Shoot");
 constexpr uint32_t kClip_Beam2 = ape::NameHash("PanSlow");
-constexpr uint32_t kClip_Beam3 = 0xFB497E59u;
+constexpr uint32_t kClip_PanFast = ape::NameHash("PanFast");
 constexpr uint32_t kClip_Death = ape::NameHash("Death");
 constexpr uint32_t kEntity_Ghost1 = ape::NameHash("Ghost1");
 constexpr uint32_t kEntity_Ghost2 = ape::NameHash("Ghost2");
@@ -644,7 +644,7 @@ void PatternBossAI::EnterState()
     case 10:
         SetLoopScript(true);
         entity->classBits |= kClass_BossExposed;
-        play(kClip_WindUp);
+        play(kClip_ChargeUp);
         hitCount = 0;
         setFiring(0);
         if (ape::ApeAnimScriptInstance* windUp = ape::ApeAnimScriptInstance::Create(kScript_WindUp)) {
@@ -657,7 +657,7 @@ void PatternBossAI::EnterState()
         break;
     case 5: startBeam(0.5f, 0.2f, kClip_Shoot); break;
     case 8: startBeam(1.0f, 0.4f, kClip_Beam2); break;
-    case 11: startBeam(2.0f, 1.0f, kClip_Beam3); break;
+    case 11: startBeam(2.0f, 1.0f, kClip_PanFast); break;
     case kState_Dead:
         play(kClip_Death);
         for (uint32_t name : {kEntity_Ghost1, kEntity_Ghost2}) {

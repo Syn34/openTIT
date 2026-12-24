@@ -123,13 +123,13 @@ void TargetableDefADesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement*
     elem->GetFloat(ape::NameHash("Speed"), &field_BC, defaults.field_BC);
     // NOTE: both take field_C0 as their default, as on the console.
     elem->GetFloat(0x001FE6E0u, &field_C0, defaults.field_C0);
-    elem->GetFloat(0x94E315E2u, &field_C4, defaults.field_C0);
-    elem->GetFloat(0x53CAD6F8u, &field_CC, defaults.field_CC);
+    elem->GetFloat(ape::NameHash("StopDamp"), &field_C4, defaults.field_C0);
+    elem->GetFloat(ape::NameHash("RotStrength"), &field_CC, defaults.field_CC);
     elem->GetFloat(ape::NameHash("RotDamp"), &field_C8, defaults.field_C8);
     elem->GetHash(ape::NameHash("Reticle"), &field_D0, defaults.field_D0);
-    elem->GetFloat(0xD1A77009u, &field_D4, defaults.field_D4);
+    elem->GetFloat(ape::NameHash("ReticleDistance"), &field_D4, defaults.field_D4);
     elem->GetBool(0x07248538u, &field_D8, defaults.field_D8);
-    elem->GetHash(0x7DFA87B7u, &field_DC, defaults.field_DC);
+    elem->GetHash(ape::NameHash("GunObj"), &field_DC, defaults.field_DC);
     elem->GetHash(0xD49CCAAEu, &field_E0, defaults.field_E0);
     elem->GetBool(0xB8A0F299u, &field_E4, defaults.field_E4);
     // NOTE: only the first flag comes from the parent; the others start at 1.
@@ -233,7 +233,7 @@ void TargetableDefBDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement*
     elem->GetFloat(ape::NameHash("GravityScalar"), &field_B8, defaults.field_B8);
     elem->GetFloat(ape::NameHash("Speed"), &field_BC, defaults.field_BC);
     elem->GetFloat(ape::NameHash("turnSpeed"), &field_C0, defaults.field_C0);
-    elem->GetFloat(0xB595B151u, &field_C4, defaults.field_C4);
+    elem->GetFloat(ape::NameHash("ShootRadius"), &field_C4, defaults.field_C4);
     elem->GetBool(0x7883C439u, &field_C8, defaults.field_C8);
     elem->GetHash(ape::NameHash("gunObject"), &field_CC, defaults.field_CC);
     elem->GetHash(0x00241C53u, &field_D0, defaults.field_D0);
@@ -283,12 +283,12 @@ EntityDef* CreateTargetableDefB(ape::xml::XmlElement* root, ape::xml::XmlElement
         child->GetHash(ape::NameHash("Name"), &info->templateName, 0);
         child->GetHash(ape::NameHash("Part"), &info->field_24, 0);
         child->GetHash(ape::NameHash("Entity"), &info->field_28, 0);
-        child->GetFloat(0x5B9EF532u, &info->spinRate, 0.0f);
-        child->GetHash(0xF08EF516u, &info->field_30, 0);
+        child->GetFloat(ape::NameHash("RotateDir"), &info->spinRate, 0.0f);
+        child->GetHash(ape::NameHash("RotateStyle"), &info->field_30, 0);
         child->GetBool(0x8A0781F4u, &info->field_36, false);
         child->GetBool(0x716F7D47u, &info->field_34, false);
-        child->GetBool(0x1B3959CBu, &info->shieldsParent, false);
-        child->GetBool(0xE757CAA1u, &info->field_37, false);
+        child->GetBool(ape::NameHash("ProtectHealth"), &info->shieldsParent, false);
+        child->GetBool(ape::NameHash("NeedsLoop"), &info->field_37, false);
         child->GetInt(ape::NameHash("Stage"), &info->field_38, 0);
         if (const char* text = child->GetString(ape::NameHash("Name")))
             std::snprintf(info->name, sizeof(info->name), "%s", text);
@@ -301,9 +301,9 @@ EntityDef* CreateTargetableDefB(ape::xml::XmlElement* root, ape::xml::XmlElement
 namespace {
 constexpr uint32_t kType_PushBlock = 0x20000;
 constexpr uint32_t kElem_PushBlockPoint = ape::NameHash("RayCast");
-constexpr uint32_t kAttr_PushBlockPoint = 0x01968AD4u;
+constexpr uint32_t kAttr_PushBlockPoint = ape::NameHash("OffsetXY");
 constexpr uint32_t kAttr_PushBlockHashes[4] = { 0x5FF50739u, 0x9F02410Au, 0x9E5D5D17u, 0x5FF06C19u };
-constexpr uint32_t kAttr_PushBlockFlags[3] = { 0xBA6158CDu, 0xA499B8DAu, ape::NameHash("NoTarget") };  // bits 31, 30, 29
+constexpr uint32_t kAttr_PushBlockFlags[3] = { ape::NameHash("IsAnimated"), ape::NameHash("AnimateOffscreen"), ape::NameHash("NoTarget") };  // bits 31, 30, 29
 constexpr size_t kMaxPushBlockPoints = 4;
 }
 
@@ -356,8 +356,8 @@ void PushBlockDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* e
     const char* body = elem->GetString("colObjName");
     bodyName = body ? body : defaults.bodyName;
     elem->GetFloat(ape::NameHash("MoveSpeed"), &field_A4, defaults.field_A4);
-    elem->GetFloat(0xA05FDB29u, &field_A8, defaults.field_A8);
-    elem->GetHash(0x5B1E4A49u, &navMode, defaults.navMode);
+    elem->GetFloat(ape::NameHash("ImpactSpeedScale"), &field_A8, defaults.field_A8);
+    elem->GetHash(ape::NameHash("ObstacleType"), &navMode, defaults.navMode);
     for (int i = 0; i < 3; ++i) {
         const uint32_t bit = 0x80000000u >> i;
         bool value = false;
@@ -395,8 +395,8 @@ EntityDef* CreatePushBlockDef(ape::xml::XmlElement* root, ape::xml::XmlElement* 
 namespace {
 constexpr uint32_t kDefClass_TargetableC = 0x20;
 // Flag attributes for bits 15 down to 3 of TargetableDefCDesc::flagBits.
-constexpr uint32_t kAttr_TargetableCFlags[13] = { 0x9EB9A73Du, 0xB5D9033Cu, 0x88D0410Du, 0xAB0BE3EDu, ape::NameHash("stickY"),
-                                                  0x7A3FBFFBu, 0xB0D191A7u, 0x0883B9B7u, 0xBA6158CDu, ape::NameHash("NoTarget"),
+constexpr uint32_t kAttr_TargetableCFlags[13] = { ape::NameHash("NoCollide"), 0xB5D9033Cu, 0x88D0410Du, 0xAB0BE3EDu, ape::NameHash("stickY"),
+                                                  0x7A3FBFFBu, 0xB0D191A7u, ape::NameHash("ObstacleRadar"), ape::NameHash("IsAnimated"), ape::NameHash("NoTarget"),
                                                   ape::NameHash("NoCarry"), ape::NameHash("NoThrowAt"), 0xD13F28E4u };
 } // namespace
 
@@ -480,7 +480,7 @@ void TargetableDefCDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement*
     elem->GetFloat(ape::NameHash("FadeOutTime"), &field_E8, defaults.field_E8);
     elem->GetFloat(0xBC97EF2Bu, &field_EC, defaults.field_EC);
     elem->GetFloat(0x55B0EB25u, &field_F0, defaults.field_F0);
-    elem->GetHash(0x5B1E4A49u, &navType, defaults.navType);
+    elem->GetHash(ape::NameHash("ObstacleType"), &navType, defaults.navType);
     for (int i = 0; i < 13; ++i) {
         const uint32_t bit = 1u << (15 - i);
         bool value = false;
@@ -540,7 +540,7 @@ constexpr uint32_t kReward_Bomb = ape::NameHash("Bomb");
 constexpr uint32_t kReward_Ability = ape::NameHash("ability");
 constexpr uint32_t kReward_8D057FB5 = ape::NameHash("powBit");
 // Flag attributes for bits 31 down to 22 of the link flags.
-constexpr uint32_t kAttr_LinkFlags[10] = { 0x0A2882D4u, ape::NameHash("LockY"), 0xCC917892u, 0x834B9881u, 0x3C3C51D9u,
+constexpr uint32_t kAttr_LinkFlags[10] = { 0x0A2882D4u, ape::NameHash("LockY"), 0xCC917892u, 0x834B9881u, ape::NameHash("IsTreasure"),
                                            0x4D058766u, 0x49EEE8B3u, 0x4C05A62Bu, 0xEBF777CEu, 0xF08E2C6Eu };
 
 // A vector given in degrees, converted to radians when present.
@@ -626,10 +626,10 @@ EntityDef* CreateTargetableCLinkedDef(ape::xml::XmlElement* root, ape::xml::XmlE
     elem->GetVec3(ape::NameHash("ApproachOffset"), &desc.field_130.x, &defaults.field_130.x);
     elem->GetVec3(ape::NameHash("ApproachEndScale"), &desc.field_140.x, &defaults.field_140.x);
     elem->GetHash(ape::NameHash("ApproachPart"), &desc.field_160, defaults.field_160);
-    elem->GetFloat(0x35E2F220u, &desc.field_164, defaults.field_164);
+    elem->GetFloat(ape::NameHash("ApproachAccel"), &desc.field_164, defaults.field_164);
     elem->GetFloat(0x84B98EBBu, &desc.field_168, defaults.field_168);
     elem->GetFloat(0xA12FA1B9u, &desc.field_16C, defaults.field_16C);
-    elem->GetFloat(0x506B0524u, &desc.field_170, defaults.field_170);
+    elem->GetFloat(ape::NameHash("ApproachRotInterpSpeed"), &desc.field_170, defaults.field_170);
     elem->GetFloat(0x149D1641u, &desc.field_174, defaults.field_174);
     elem->GetFloat(ape::NameHash("NoCollectTime"), &desc.field_178, defaults.field_178);
     // The value is read as the kind says (the description's own value, zero,
@@ -661,8 +661,8 @@ EntityDef* CreateTargetableCLinkedDef(ape::xml::XmlElement* root, ape::xml::XmlE
     }
     elem->GetHash(0xEFE5DFE7u, &desc.field_184, defaults.field_184);
     elem->GetFloat(0xCF1529C8u, &desc.field_188, defaults.field_188);
-    elem->GetVec3(0xAE155669u, &desc.field_150.x, &defaults.field_150.x);
-    elem->GetFloat(0x346D1DEAu, &desc.field_18C, defaults.field_18C);
+    elem->GetVec3(ape::NameHash("AttachSplineOffset"), &desc.field_150.x, &defaults.field_150.x);
+    elem->GetFloat(ape::NameHash("AttachSplineDuration"), &desc.field_18C, defaults.field_18C);
     elem->GetHash(0xB0E03CC1u, &desc.field_190, defaults.field_190);
     for (int i = 0; i < 10; ++i) {
         const uint32_t bit = 0x80000000u >> i;

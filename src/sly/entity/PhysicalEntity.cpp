@@ -35,14 +35,14 @@ namespace sly {
 namespace entity {
 
 namespace {
-constexpr uint32_t kMsg_Killed = 0xCCF83851u;
+constexpr uint32_t kMsg_Killed = ape::NameHash("EntityDeath");
 // Game event posted when a physical entity leaves the world (0x00465B30).
 constexpr uint32_t kGameEvent_PhysicalReleased = 0x1E;
 // Collision layer of the second body (low five bits of its filter word).
 constexpr uint32_t kTriggerBodyLayer = 7;
 constexpr uint32_t kFilterLayerMask = 0x1F;
 // Anim script variables set on launch. NOTE: names unknown, roles from use.
-constexpr uint32_t kScriptVar_AimFrame = 0x03CBAB04u;     // matrix
+constexpr uint32_t kScriptVar_AimFrame = ape::NameHash("LaunchTarget");     // matrix
 constexpr uint32_t kScriptVar_HasTarget = ape::NameHash("HasTarget");  // int
 constexpr uint32_t kScriptVar_LaunchValue = 0xCC2DABB0u;  // float
 constexpr uint32_t kScriptState_Start = ape::NameHash("Start");

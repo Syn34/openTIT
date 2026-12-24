@@ -400,7 +400,7 @@ void EnemyAI::CallForHelp()
 namespace {
 constexpr uint32_t kClip_DisguiseSuspicious = ape::NameHash("ReactToCostumeStart");  // NOTE: names from use
 constexpr uint32_t kClip_DisguiseReaction = 0xCF24F066u;
-constexpr uint32_t kScriptState_Noticed = 0x68B70100u;
+constexpr uint32_t kScriptState_Noticed = ape::NameHash("TargetSpotted");
 
 // The point lies in the upright cylinder of `radius` reaching `height` up
 // from `base` (only its horizontal distance counts with `flat`).
@@ -863,19 +863,19 @@ namespace {
 constexpr uint32_t kCmd_Idle = ape::NameHash("Idle");
 constexpr uint32_t kCmd_Follow = ape::NameHash("follow");
 constexpr uint32_t kCmd_GotoPos = ape::NameHash("gotopos");
-constexpr uint32_t kCmd_GotoPos2 = ape::NameHash("Guard");  // NOTE: name unknown, same as "gotopos"
-constexpr uint32_t kCmd_Patrol = ape::NameHash("FollowPath");
-constexpr uint32_t kCmd_Anim = ape::NameHash("PlayAnim");
+constexpr uint32_t kCmd_Guard = ape::NameHash("Guard");  // same as "gotopos"
+constexpr uint32_t kCmd_FollowPath = ape::NameHash("FollowPath");
+constexpr uint32_t kCmd_PlayAnim = ape::NameHash("PlayAnim");
 constexpr uint32_t kCmd_Turn = ape::NameHash("Turn");
 constexpr uint32_t kCmd_Attack = ape::NameHash("Attack");
-constexpr uint32_t kCmd_Guard = ape::NameHash("Turret");
+constexpr uint32_t kCmd_Turret = ape::NameHash("Turret");
 constexpr uint32_t kCmd_Return = ape::NameHash("return");
-constexpr uint32_t kCmd_Die = 0x146D7244u;             // NOTE: name unknown
-constexpr uint32_t kCmd_State33 = ape::NameHash("Sleep");  // NOTE: the forced-state commands' names are unknown
-constexpr uint32_t kCmd_State39 = ape::NameHash("DeathFalling");
-constexpr uint32_t kCmd_State37 = ape::NameHash("DeathHitReact");
-constexpr uint32_t kCmd_State2A = ape::NameHash("HitReact");
-constexpr uint32_t kCmd_State31 = ape::NameHash("Stunned");
+constexpr uint32_t kCmd_DeathDrown = ape::NameHash("DeathDrown");
+constexpr uint32_t kCmd_Sleep = ape::NameHash("Sleep");
+constexpr uint32_t kCmd_DeathFalling = ape::NameHash("DeathFalling");
+constexpr uint32_t kCmd_DeathHitReact = ape::NameHash("DeathHitReact");
+constexpr uint32_t kCmd_HitReact = ape::NameHash("HitReact");
+constexpr uint32_t kCmd_Stunned = ape::NameHash("Stunned");
 constexpr uint32_t kClip_Walk = ape::NameHash("Walk");
 constexpr uint32_t kScript_DieHeavy = 0xB5F5BC55u;     // NOTE: script names unknown
 constexpr uint32_t kScript_Die = ape::NameHash("Death_Drown_Light");
@@ -889,7 +889,7 @@ void EnemyAI::OnScriptCommand(uint32_t command, uint32_t arg1, uint32_t arg2, fl
     // The entity's own frame becomes where the enemy stands now.
     auto anchorHere = [this]() { entity->objectRestoreTransform = transform; };
     switch (command) {
-    case kCmd_State33:
+    case kCmd_Sleep:
         SetState(0x33);
         break;
     case kCmd_Turn:
@@ -931,7 +931,7 @@ void EnemyAI::OnScriptCommand(uint32_t command, uint32_t arg1, uint32_t arg2, fl
         }
         break;
     case kCmd_GotoPos:
-    case kCmd_GotoPos2:
+    case kCmd_Guard:
         if (arg2 != 0)
             if (auto* point = ape::world::ApeTInstanceList<ape::world::ApePointInstance>::Find(arg2))
                 Teleport(point->GetLocal(), false);
@@ -939,14 +939,14 @@ void EnemyAI::OnScriptCommand(uint32_t command, uint32_t arg1, uint32_t arg2, fl
         moveClip = arg1 ? arg1 : kClip_Walk;
         SetState(1);
         break;
-    case kCmd_Die:
+    case kCmd_DeathDrown:
         if (state == 0x3A)
             break;
         Kill();
         StartOneShotScript(PropBool(settings, AIProp::Enemy_Heavy) ? kScript_DieHeavy : kScript_Die);
         SetState(0x3A);
         break;
-    case kCmd_Patrol: {
+    case kCmd_FollowPath: {
         moveClip = arg1 ? arg1 : kClip_Walk;
         AIProxyPointTable* points = GetAIProxyPointTable();
         proxyPoint = points ? points->Find(arg2) : nullptr;
@@ -956,12 +956,12 @@ void EnemyAI::OnScriptCommand(uint32_t command, uint32_t arg1, uint32_t arg2, fl
         }
         break;
     }
-    case kCmd_Anim:
+    case kCmd_PlayAnim:
         proxyClip = arg1 ? arg1 : PropHash(settings, AIProp::Enemy_IdleAnimClip);
         field_1C = 0x1D;
         SetState(0x1D);
         break;
-    case kCmd_Guard: {
+    case kCmd_Turret: {
         Entity* victim = entity::FindEntity(arg2);
         if (!victim)
             break;
@@ -977,17 +977,17 @@ void EnemyAI::OnScriptCommand(uint32_t command, uint32_t arg1, uint32_t arg2, fl
         CharacterStopClip(characterComp);
         SetState(field_1C);
         break;
-    case kCmd_State39:
+    case kCmd_DeathFalling:
         if (state != 0x39)
             SetState(0x39);
         break;
-    case kCmd_State37:
+    case kCmd_DeathHitReact:
         SetState(0x37);
         break;
-    case kCmd_State2A:
+    case kCmd_HitReact:
         SetState(0x2A);
         break;
-    case kCmd_State31:
+    case kCmd_Stunned:
         SetState(0x31);
         break;
     default:
@@ -1080,7 +1080,7 @@ constexpr uint32_t kReaction_Stun = ape::NameHash("Sleep");  // NOTE: reaction n
 constexpr uint32_t kReaction_Shrink = ape::NameHash("Shrink");
 constexpr uint32_t kReaction_Scare = ape::NameHash("Scare");
 constexpr uint32_t kReaction_Confuse = ape::NameHash("Confusion");
-constexpr uint32_t kReaction_Knockdown = 0xB9334DE1u;
+constexpr uint32_t kReaction_HeavyStun = ape::NameHash("HeavyStun");
 constexpr uint8_t kEA_Knockdown = 0x20;
 constexpr uint8_t kEA_Confused = 0x08;
 constexpr uint8_t kEB_HitSide = 0x80;    // which side the hit came from (random unless the attack says)
@@ -1154,7 +1154,7 @@ void EnemyAI::OnDamaged(float amount, uint32_t kind, const AIDamageInfo* info)
         hitDirection = {-transform.zAxis.x, -transform.zAxis.y, -transform.zAxis.z, 0.0f};
         break;
     }
-    if (info->reaction == kReaction_Knockdown)
+    if (info->reaction == kReaction_HeavyStun)
         enemyFlagsA |= kEA_Knockdown;
 
     switch (info->reaction) {
@@ -1416,7 +1416,7 @@ void EnemyAI::EnterState()
         PlayClip((enemyFlagsC & kEC_CoverA) ? ape::NameHash("CombatJumpRight") : ape::NameHash("CombatJumpLeft"));
         return;
     case 7:
-        PlayClip(0xA4E2036Fu);
+        PlayClip(ape::NameHash("AudioDetection"));
         return;
     case 8:     // run to a point (heavies stop further away)
         field_1C = 8;
@@ -1506,7 +1506,7 @@ void EnemyAI::EnterState()
             flags1 |= kF1_ForceRethink;
         return;
     case 0x17:
-        if (!playEndingOnNav(0xDDD3D85Fu))
+        if (!playEndingOnNav(ape::NameHash("CombatBackpedal")))
             flags1 |= kF1_ForceRethink;
         return;
     case 0x18:
@@ -1535,13 +1535,13 @@ void EnemyAI::EnterState()
         if (rise / run > 0.25f) {
             scale.y = std::max(rise / 7.5f, 0.4f);
             scale.z = run / 6.0f;
-            PlayClip(0x8318A349u);
+            PlayClip(ape::NameHash("JumpUp"));
         } else if (rise / run < -0.5f) {
             scale.z = run / 2.769f;
             PlayClip(ape::NameHash("JumpDown"));
         } else {
             scale.y = run / 12.34f;
-            PlayClip(0x1162322Du);
+            PlayClip(ape::NameHash("JumpAcross"));
             scale.z = scale.y;
         }
         ape::Vec3DivideInPlace(PropFloat(settings, AIProp::Enemy_Scale), scale);
@@ -2618,8 +2618,8 @@ constexpr uint32_t kMsg_KillSilent = ape::NameHash("PlayerKill");
 constexpr uint32_t kMsg_KillInstant = 0x0023335Eu;
 constexpr uint32_t kMsg_Knockout = 0x0026E045u;
 constexpr uint32_t kMsg_Die = ape::NameHash("SneakAttackStart");
-constexpr uint32_t kMsg_RemoteStuck = 0xF0DDDE46u;    // one of Bentley's remotes stuck to him
-constexpr uint32_t kMsg_State28 = 0x0E85C14Bu;
+constexpr uint32_t kMsg_RemoteStuck = ape::NameHash("BombAttached");    // one of Bentley's remotes stuck to him
+constexpr uint32_t kMsg_BeingCarried = ape::NameHash("BeingCarried");
 constexpr uint32_t kMsg_State2D = 0x782B4B5Au;
 constexpr uint32_t kBone_Head = 0x0021C5E0u;
 constexpr uint32_t kClip_Knockout = ape::NameHash("DeathImpact");
@@ -2800,7 +2800,7 @@ void EnemyAI::OnMessage(const entity::EntityMessage& msg)
         if (!IgnoresNoise(state) && !IsHelpless() && !IsHeavy())
             SetState(kState_Panic);
         return;
-    case kMsg_State28:
+    case kMsg_BeingCarried:
         SetState(0x28);
         return;
     case kMsg_State2D:

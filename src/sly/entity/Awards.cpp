@@ -17,7 +17,7 @@ constexpr uint32_t kHash_Awards = ape::NameHash("Awards");
 constexpr uint32_t kHash_Award  = ape::NameHash("Award");
 constexpr uint32_t kHash_Name   = ape::NameHash("name");
 constexpr uint32_t kHash_Number = ape::NameHash("Number");  // "Number" (trophy id)
-constexpr uint32_t kHash_Grade  = 0xCEBBEB87u;   // NOTE: attribute name not recovered
+constexpr uint32_t kHash_Grade  = ape::NameHash("TrophyGrade");
 
 constexpr uint32_t kGrade_Bronze = ape::NameHash("Bronze");
 constexpr uint32_t kGrade_Gold   = ape::NameHash("Gold");

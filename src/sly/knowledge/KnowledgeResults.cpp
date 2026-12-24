@@ -514,7 +514,7 @@ bool RCreateSoundAlertExecute(KRef* ref, KnowledgeData* list)
 {
     int noise = 0;
     const uint32_t type = ResultValue(ref, 0).u;
-    if (type == 0x804F6B58u) {
+    if (type == ape::NameHash("FootstepR")) {
         noise = 1;
         if (IsCharacter(list->owner) && SoundAlertSuppressed(list->owner))
             return false;

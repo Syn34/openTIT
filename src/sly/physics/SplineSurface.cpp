@@ -18,7 +18,7 @@ namespace {
 using ape::world::ApeTagBlock;
 
 constexpr uint32_t kTagSet_Spline = ape::NameHash("Spline");
-constexpr uint32_t kTagSet_Legacy = 0xBDE4F0E8u;
+constexpr uint32_t kTagSet_Legacy = ape::NameHash("SplineDyn");
 
 struct FlagProperty {
     uint32_t key;

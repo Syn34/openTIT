@@ -16,7 +16,7 @@ namespace entity {
 namespace {
 constexpr uint32_t kTagSet_Sound = ape::NameHash("sound");
 constexpr uint32_t kTag_Name = ape::NameHash("Name");
-constexpr uint32_t kTag_Volume = 0x4D421650u;
+constexpr uint32_t kTag_Volume = ape::NameHash("VolumeScale");
 constexpr uint32_t kTag_TwoD = 0xC33D2173u;
 constexpr uint32_t kTag_AutoPlay = 0x1EF59619u;
 constexpr uint32_t kObjType_SoundInstance = 0x0C;   // NOTE: object type 12 carries the sound tags

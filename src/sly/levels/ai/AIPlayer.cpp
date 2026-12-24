@@ -38,7 +38,7 @@ constexpr uint32_t kMsg_SetFlag40 = ape::NameHash("DoNotEngage");
 constexpr uint32_t kMsg_ClearFlag40 = 0x7D2BB408u;
 constexpr uint32_t kMsg_SetFlag20 = ape::NameHash("TurtleInCombat");
 constexpr uint32_t kMsg_Mode0 = ape::NameHash("nodamagenoreact");
-constexpr uint32_t kMsg_Mode1 = 0x632B318Bu;
+constexpr uint32_t kMsg_ReactOnly = ape::NameHash("ReactOnly");
 constexpr uint32_t kMsg_Mode2 = ape::NameHash("DamageOnly");
 constexpr uint32_t kMsg_Mode3 = 0x5A7E7E77u;
 constexpr uint32_t kMsg_Warp = ape::NameHash("Teleport");
@@ -48,7 +48,7 @@ constexpr uint32_t kCmd_Idle = ape::NameHash("Idle");
 constexpr uint32_t kCmd_Follow = ape::NameHash("follow");
 constexpr uint32_t kCmd_Return = ape::NameHash("return");
 constexpr uint32_t kCmd_GotoPos = ape::NameHash("gotopos");
-constexpr uint32_t kCmd_GotoPos2 = ape::NameHash("Guard");  // NOTE: name unknown, same as "gotopos"
+constexpr uint32_t kCmd_Guard = ape::NameHash("Guard");  // same as "gotopos"
 constexpr uint32_t kCmd_PlayClip = ape::NameHash("PlayAnim");  // NOTE: name unknown ("anim")
 constexpr uint32_t kCmd_FollowEntity = ape::NameHash("Chase");
 constexpr uint32_t kCmd_CarryTo = ape::NameHash("ChasePlayAnim");
@@ -206,7 +206,7 @@ void PlayerAI::OnMessage(const entity::EntityMessage& msg)
     case kMsg_ClearFlag40:
         buddyFlags &= static_cast<uint8_t>(~kBuddy_Flag40);
         break;
-    case kMsg_Mode1:
+    case kMsg_ReactOnly:
         mode = 1;
         break;
     case kMsg_Mode3:
@@ -276,7 +276,7 @@ void PlayerAI::OnScriptCommand(uint32_t command, uint32_t arg1, uint32_t arg2, f
         SetState(kState_Carry);
         break;
     case kCmd_GotoPos:
-    case kCmd_GotoPos2: {
+    case kCmd_Guard: {
         if (arg2 == 0)
             break;
         if (auto* point = ape::world::ApeTInstanceList<ape::world::ApePointInstance>::Find(arg2)) {

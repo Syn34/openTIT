@@ -58,7 +58,7 @@ constexpr uint32_t kAttr_AssociatedLevel = ape::NameHash("associatedLevel");
 constexpr uint32_t kAttr_AssociatedDef = ape::NameHash("associatedDef");
 constexpr uint32_t kAttr_FieldE8 = 0x0F61FBD2;               // NOTE: name unknown
 constexpr uint32_t kAttr_ShowDescription = 0xCBBA30AD;       // NOTE: name unknown
-constexpr uint32_t kAttr_Field130 = 0xBE8B7B06;              // NOTE: name unknown (int, >= 0)
+constexpr uint32_t kAttr_NumHints = ape::NameHash("NumHints");              // int, >= 0
 constexpr uint32_t kAttr_HintChance = ape::NameHash("hintChance");
 constexpr uint32_t kAttr_DisplayTime = ape::NameHash("DisplayTime");
 
@@ -497,7 +497,7 @@ Goal* ParseGoal(SlyGame* game, Job* job, XmlElement* xml, int32_t index)
         }
     }
     int32_t field130 = (int32_t)desc.field_130;
-    xml->GetInt(kAttr_Field130, &field130, field130);
+    xml->GetInt(kAttr_NumHints, &field130, field130);
     desc.field_130 = field130 > 0 ? (uint32_t)field130 : 0;
     float hintChance = noChance;
     xml->GetFloat(kAttr_HintChance, &hintChance, noChance);

@@ -53,7 +53,7 @@ constexpr uint32_t kSplineTypeNames[] = {
 // (13 "Water", 16 "Rope", 17 "Chain", 20 "Snow").
 constexpr uint32_t kSurfaceTypeNames[] = {
     0x00000000u, 0x52A22276u, 0x00200587u, 0x040EC996u, 0x00011A6Bu, ape::NameHash("Metal"), 0x0026B884u,
-    0x04B90045u, 0x0431D44Cu, 0x936C804Cu, 0x8828C26Cu, 0x3E30D73Du, 0x6C06695Bu, ape::NameHash("Water"),
+    ape::NameHash("Stone"), ape::NameHash("Stone_Wet"), 0x936C804Cu, 0x8828C26Cu, ape::NameHash("Wood_Hard"), ape::NameHash("Wood_Bridge"), ape::NameHash("Water"),
     ape::NameHash("Carpet"), 0x03C5B738u, ape::NameHash("Rope"), ape::NameHash("Chain"), 0x002579AEu, 0x002833AAu, ape::NameHash("SNOW"),
     0x7457D2F4u, ape::NameHash("cable"), 0x00000000u, 0x00000000u,
 };

@@ -154,7 +154,7 @@ constexpr uint32_t kComp_PilotB = ape::NameHash("CompProcAnim_PenelopeTail");
 // The player character turns into this definition for the fight.
 constexpr uint32_t kDef_PlayerFight = ape::NameHash("SlyRobin");
 constexpr uint32_t kClip_PlayerWatch = ape::NameHash("SlyRobin_Pinned");
-constexpr uint32_t kMeter_Bentley = 0x1D88DEE8u;
+constexpr uint32_t kMeter_Bentley = ape::NameHash("BenMech");
 // Arena entities that start following Bentley.
 constexpr uint32_t kEntity_WatcherA = ape::NameHash("TriggerWeather_AirDebris01");
 constexpr uint32_t kEntity_WatcherB = ape::NameHash("TriggerWeather_LightShower01");
@@ -400,10 +400,10 @@ namespace {
 entity::Entity* AsBattleEntity(WorldObject* object) { return reinterpret_cast<entity::Entity*>(object); }
 
 constexpr uint32_t kScript_FightStart = 0x0102C4E7u;
-constexpr uint32_t kScript_DodgeReady = 0x34E9B2DAu;
-constexpr uint32_t kScript_SuperReady = 0x35BFFA7Eu;
-constexpr uint32_t kScript_SuperLost = 0xDA149B59u;
-constexpr uint32_t kScript_DodgeLost = 0xD93E53B5u;
+constexpr uint32_t kScript_DodgeReady = ape::NameHash("ShowDodge");
+constexpr uint32_t kScript_SuperReady = ape::NameHash("ShowSuper");
+constexpr uint32_t kScript_SuperLost = ape::NameHash("HideSuper");
+constexpr uint32_t kScript_DodgeLost = ape::NameHash("HideDodge");
 constexpr uint32_t kScript_HockeyStart = 0xE2FFC9CAu;
 constexpr uint32_t kScript_HockeyEnd = 0xD5C6317Au;
 constexpr uint32_t kScript_HockeyFailed = 0x25B8CAF8u;
@@ -1174,7 +1174,7 @@ void BvpBentley::ReadInput()
 
 namespace {
 
-constexpr uint32_t kScript_Dodge = 0xE6EF7E00u;
+constexpr uint32_t kScript_Dodge = ape::NameHash("BentleyDodge");
 constexpr uint32_t kScript_SuperHit = 0x86049B32u;
 // Hit scripts of the attacks: state + kScript_AttackHitBase (states 4-6).
 constexpr uint32_t kScript_AttackHitBase = 0xCF9ECF69u;

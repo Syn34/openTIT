@@ -43,8 +43,8 @@ struct ActorPartFields {
     // ratio, [2] swing angle (deg; limit = 1.25x when [4] < 0), [3] push
     // angle (deg; else [2]), [4] limit angle (deg), [5] push impulse scale,
     // [6] push angular speed cap. Negative = unset.
-    // +0x40 with partFlags bit 28: attributes 0x46206B53, 0xE3E14C49,
-    // 0x471281EF, 0x9538DE99, 0x9533AB5A, 0x040C1D75, 0x69FE7274.
+    // +0x40 with partFlags bit 28: attributes "NaturalFrequency", 0xE3E14C49,
+    // 0x471281EF, 0x9538DE99, 0x9533AB5A, "ImpulseScale", "RotSpeedMax".
     float field_40[7] = {1.0f, 0.0f, -1.0f, -1.0f, -1.0f, 1.0f, -1.0f};
     // +0x60 attributes 0x29F45D46, 0xA1FDE21D, 0xE2154ADB, 0x8933D0E0,
     // 0x0023FEF4 (default: a global set at start-up), 0xB89310FD.
@@ -52,7 +52,7 @@ struct ActorPartFields {
     uint32_t field_78 = 0;          // +0x78 hash 0x725B9AF2
     uint32_t partFlags = 0;         // +0x7C bits 28-31 (ActorDef::PartFlags)
     ape::Vec3 aimOffset{};          // +0x80 attribute 0xCC0D6864
-    uint32_t navMode = 0;           // +0x90 hash 0x5B1E4A49 (0 = the definition's mode)
+    uint32_t navMode = 0;           // +0x90 hash "ObstacleType" (0 = the definition's mode)
 };
 
 // One part of an actor definition as the loader describes it (0xA0 bytes):
@@ -168,7 +168,7 @@ public:
     SlotSound slotSounds[7];        // 0x130
     ape::Vec3 soundOffset{};        // 0x170 where the sounds play, local to the actor
     uint32_t soundBank = 0;         // 0x180 hash 0x3A15BFAB: bank of the slot sounds
-    uint32_t startSlot = 0;         // 0x184 hash 0xC03F596F: name of the slot to start in
+    uint32_t startSlot = 0;         // 0x184 hash "StartState": name of the slot to start in
     float durationScale = 1.0f;     // 0x188 applied with SoundActor::kSeq_Scaled
     uint8_t soundFlags = 0;         // 0x18C bit 7: attribute 0xBD75D672
 
@@ -205,7 +205,7 @@ public:
     bool field_200 = true;              // 0x200 attribute 0xEC4A7369
     bool field_201 = false;             // 0x201 attribute 0x6661DA37
     float floats204[19] = {};           // 0x204..0x24C (yaw/pitch limits and rates among them)
-    uint32_t mode = 0;                  // 0x250 index of hash 0x79545A55 in {"None", 0xE01ED3CB}
+    uint32_t mode = 0;                  // 0x250 index of hash "DeactivateMethod" in {"None", 0xE01ED3CB}
     uint32_t bufferSize = 0;            // 0x254 "playerName" (with its terminator)
     char* buffer = nullptr;             // 0x258 owned
     uint32_t hudNames[3] = {};          // 0x25C hashes 0x6350BDB4, 0xA2E0E877, 0x6A024DD2 (HUD elements)
@@ -460,7 +460,7 @@ public:
     uint8_t interactionNeeds[6] = {};   // 0x12E per interaction kind
     ape::Vec3 cameraOffset{};           // 0x140 camera position relative to the light
     // 0x150 rotation (quaternion) from the Euler angles of attribute
-    // 0x91B5F872. NOTE: read by the spotlight camera constructor.
+    // "CameraRot". NOTE: read by the spotlight camera constructor.
     ape::Vec4 field_150{0.0f, 0.0f, 0.0f, 1.0f};
     uint32_t field_160[4] = {};         // 0x160 hashes 0xC8168A44, 0x942EEC95, 0x7D68F822, 0x4C4DB3D0
     float field_170 = 1.0f;             // 0x170 attribute 0x35F1E76E
@@ -870,7 +870,7 @@ public:
     ape::ApeTArray<ape::world::ApeObj*> lightObjects{4, nullptr, true};   // 0x22C
     ape::ApeTArray<void*> lightBodies{4, nullptr, true};   // 0x240 Havok rigid bodies
     float touchTime = 0.0f;                   // 0x254 time touched since lit
-    float field_258 = 0.0f;                   // 0x258 placement value (attribute 0x2DF33CE3)
+    float field_258 = 0.0f;                   // 0x258 placement value (attribute "ActivationTime")
     // Bit 7 lit, bit 6 the definition names light objects, bit 5 held.
     uint8_t lightFlags = 0;                   // 0x25C
 };
@@ -884,8 +884,8 @@ public:
     ~SoundActorB16B48Def() override;
     ape::ApeTArray<uint32_t> lightNames; // 0x190 names of the light objects
     ape::ApeTArray<int32_t> bodyParts; // 0x1A4 part index of each light body
-    float field_1B8 = -1.0f;           // 0x1B8 placement default (attribute 0x2DF33CE3)
-    bool restartWhenWaiting = false;   // 0x1BC attribute 0x45703A61
+    float field_1B8 = -1.0f;           // 0x1B8 placement default (attribute "ActivationTime")
+    bool restartWhenWaiting = false;   // 0x1BC attribute "RampUpDeactivate"
     bool unlightOnSlot3 = true;        // 0x1BD attribute 0xB10A3CDE
     bool unlightOnSlot4 = false;       // 0x1BE attribute 0x89D243B8
     bool lightHasBodies = true;        // 0x1BF attribute 0x428E4540
@@ -1057,13 +1057,13 @@ public:
     float triggerDelay = -1.0f;    // 0x1A4 time in state 4 before the triggers report (0x7BC2B446)
     float field_1A8 = 0.0f;        // 0x1A8 attribute 0x1B75F0DA (not negative)
     // Placement defaults (SoundActorB16DB0Placement +0x110..+0x11C).
-    uint32_t field_1AC = 0;        // 0x1AC hash 0x2DF2E2B5
+    uint32_t field_1AC = 0;        // 0x1AC hash "ActivationSpln"
     uint32_t field_1B0 = 0;        // 0x1B0 hash 0x53FFAFC2
-    float field_1B4 = -1.0f;       // 0x1B4 attribute 0x667AB4F5
-    float field_1B8 = -1.0f;       // 0x1B8 attribute 0x7A392528
+    float field_1B4 = -1.0f;       // 0x1B4 attribute "DetectRadius"
+    float field_1B8 = -1.0f;       // 0x1B8 attribute "ActivationRadius"
     // 0x1BC bits 30-22 from nine attributes (bit 28: close even when
     // occupied; bit 27: keep the default volumes; bit 22: placement
-    // default); bits 16-21: 5 or 3 from the attributes 0xCD7DD617 /
+    // default); bits 16-21: 5 or 3 from the attributes "AllowItems" /
     // 0xBC50985B.
     uint32_t options = 0;
     Volume volumes[kVolumeCount];  // 0x1C0
@@ -1538,7 +1538,7 @@ public:
     // (0x001EE990).
     void DropField368();
     // A failed shot: the user's pad rumbles (Entity.TgtRange.FailRumble*)
-    // and script message 0x39F6520D goes to the tween actor listeners
+    // and script message "TargetMiss" goes to the tween actor listeners
     // (0x001EFD4C).
     void SignalFail();
     // Puts the props away (0x001F4460): the two entities of field_33C are

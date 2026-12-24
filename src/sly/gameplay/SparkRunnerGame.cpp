@@ -92,7 +92,7 @@ constexpr uint32_t kMarker_Show = 0x0026D2FDu;
 constexpr uint32_t kMarker_Hide = 0x0021D542u;
 constexpr uint32_t kMarkerVar_ObjectA = ape::NameHash("SparkGrindArcA");
 constexpr uint32_t kMarkerVar_ObjectB = ape::NameHash("SparkGrindArcB");
-constexpr uint32_t kMarkerVar_Scale = 0xE46A3639u;
+constexpr uint32_t kMarkerVar_Scale = ape::NameHash("EffectScale");
 constexpr uint32_t kBall_Fell = ape::NameHash("Death");
 constexpr uint32_t kBall_FellDone = ape::NameHash("Destroy");
 constexpr uint32_t kBall_OnRail = ape::NameHash("grind_on");
@@ -1308,7 +1308,7 @@ void MinigameB206A8::EnterInitials(float dt)
     constexpr uint32_t kPadPrevious = 0x02;
     constexpr uint32_t kPadBack = 0x40;
     constexpr uint32_t kPadConfirm = 0x80;
-    constexpr uint32_t kScript_Click = 0xF261F542u;
+    constexpr uint32_t kScript_Click = ape::NameHash("HighScoreButton");
     constexpr float kRepeatDelay = 0.4f;
     constexpr float kBlinkPeriod = 0.6f;
 

@@ -164,7 +164,7 @@ struct HudObjectDef {
         uint32_t lockedName = 0;     // +0x08 shown when it cannot
         uint32_t pointerName = 0;    // +0x0C object the pointer follows on this page
         uint32_t item = 0;           // +0x10 costume / upgrade the page stands for
-        uint32_t field_14 = 0;       // +0x14 attribute 0xE4D43099
+        uint32_t field_14 = 0;       // +0x14 attribute "TransAnim"
         char text[0x20] = {};        // +0x18 shown in the "Info" field
     };
     struct WheelFieldDef {           // 0x1C bytes
@@ -214,8 +214,8 @@ struct HudObjectDef {
         uint32_t childName = 0;      // +0xD4 child of the element's object
         uint8_t mapColor[4] = {};    // +0xA8 attribute 0x4C2E77FD
         uint8_t cornerColors[4][4] = {};   // +0xB0 (stride 8) colour of each corner point
-        float field_CC = 1.0f;       // +0xCC attribute 0xEA68DF12
-        float field_D0 = 1.0f;       // +0xD0 attribute 0xC9037FF5
+        float field_CC = 1.0f;       // +0xCC attribute "RotationDuration"
+        float field_D0 = 1.0f;       // +0xD0 attribute "RotationAngle"
     } menu;
     // Radar definitions (type bit 0x8000, +0x94..+0xBC): level instances
     // the radar copies for its blips.
@@ -231,7 +231,7 @@ struct HudObjectDef {
         uint32_t followBlip = 0;     // +0xB4
         uint32_t bottleBlip = 0;     // +0xB8 (32 copies)
         uint32_t safeBlip = 0;       // +0xBC
-        float field_C0 = 0.0f;       // +0xC0 attribute 0x81B883B4
+        float field_C0 = 0.0f;       // +0xC0 attribute "DisplayRadius"
         float field_C4 = 0.0f;       // +0xC4 attribute 0xEDF0A684
         uint8_t colors[3][4] = {};   // +0xC8 attributes 0x894AC0DB, 0xAFE4553D, 0x62E42FD6
     } radar;
@@ -247,7 +247,7 @@ struct HudObjectDef {
         uint32_t fieldCount = 0;     // +0xBC
         float defaultFade = 0.0f;    // +0xC0
         uint8_t flags = 0;           // +0xC4 bit 0: persistent
-        bool flagC5 = false;         // +0xC5 attribute 0x379040C0
+        bool flagC5 = false;         // +0xC5 attribute "HasIcons"
     } list800;
     // Map definitions (type bit 0x10000, "HudMap", +0x94..+0x1B0).
     struct MapFieldDef {             // 0x24 bytes
@@ -266,7 +266,7 @@ struct HudObjectDef {
         uint32_t fieldCount = 0;     // +0x98
         float defaultFade = -1.0f;   // +0x9C "DisplayTime"
         bool startActive = false;    // +0xA0 "StartActive"
-        uint32_t field_A4 = 0;       // +0xA4 attribute 0x5A63486C
+        uint32_t field_A4 = 0;       // +0xA4 attribute "BGMaterial"
         struct Corner { uint32_t name = 0; uint8_t color[4] = {}; };
         Corner corners[4];           // +0xA8 "TLPoint", "TRPoint", "BLPoint", "BRPoint"
         uint32_t field_C8 = 0;       // +0xC8 attribute 0xA3DAD21C
@@ -281,9 +281,9 @@ struct HudObjectDef {
         uint32_t goalEdgeBlip = 0;   // +0x190
         uint32_t bottleBlip = 0;     // +0x194
         uint32_t safeBlip = 0;       // +0x198
-        float field_19C = 1.0f;      // +0x19C attribute 0xEA68DF12
-        float field_1A0 = 1.0f;      // +0x1A0 attribute 0xC9037FF5
-        uint32_t glowName = 0;       // +0x1A4 attribute 0x62AA4B26
+        float field_19C = 1.0f;      // +0x19C attribute "RotationDuration"
+        float field_1A0 = 1.0f;      // +0x1A0 attribute "RotationAngle"
+        uint32_t glowName = 0;       // +0x1A4 attribute "RotationHandle"
         uint8_t colors[3][4] = {};   // +0x1A8 the radar's colour attributes
     } map;
     // Timed text definitions (type bit 0x4000): the lines (+0xA4..+0xAC).
@@ -390,7 +390,7 @@ class HudObject {
 public:
     // User tag the element writes into its object (ApeObj +0x114, with the
     // element in +0x118).
-    static constexpr uint32_t kObjectTag = 0x7DF841DCu;
+    static constexpr uint32_t kObjectTag = ape::NameHash("GuiObj");
 
     HudObject() = default;
     // 0x0035695C: element of `def` starting in state `state`; takes (or
@@ -542,7 +542,7 @@ struct HudManagerState {
     bool allEnabled = true;                      // 0x00F64CC4
     ape::ApeTArray<HudObject*> suspended;        // 0x0106C2C0 elements SuspendHud hid (a refresh drops them)
     bool hudSuspended = false;                   // 0x0106C3C0
-    HudObject* element394 = nullptr;             // 0x0106C394 element 0xBC38D74A (0x00F64D28; NOTE: name unknown)
+    HudObject* element394 = nullptr;             // 0x0106C394 element "MonetaryCollectText" (0x00F64D28)
     HudObject* coinCounter = nullptr;            // 0x0106C398 "CoinCounter" (0x00F64CDC)
     HudObject* openWheel = nullptr;              // 0x00F64CC8 the open item wheel (set by the game update)
     ape::ApeTSortedMap<HudObjectDef*> defs;      // 0x0106C210 element definitions by name

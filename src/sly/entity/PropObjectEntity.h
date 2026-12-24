@@ -45,11 +45,11 @@ struct PropObjectDefDesc : EntityDefDesc {
     uint32_t scriptName = 0;           // +0x78 attribute 0xF89FDD94
     uint32_t contactScriptName = 0;    // +0x7C attribute 0x9CFBC6A7
     float lifetime = -1.0f;            // +0x80 attribute 0x43B894DB
-    uint32_t navMode = ape::NameHash("None");  // +0x84 attribute 0x5B1E4A49 ("None")
+    uint32_t navMode = ape::NameHash("None");  // +0x84 attribute "ObstacleType" ("None")
     ape::Vec3 navObstacleSize{};       // +0x90 attribute 0x354C5B93
     uint32_t field_A0 = 0;             // +0xA0 attribute 0xC9796122 (hash)
     uint32_t field_A4 = 0;             // +0xA4 attribute 0xDB88854E (hash)
-    // +0xA8 bits 31-28: attributes 0x965B0BE7, 0xBA6158CD, 0xA499B8DA, 0xA78B0427.
+    // +0xA8 bits 31-28: attributes 0x965B0BE7, "IsAnimated", "AnimateOffscreen", 0xA78B0427.
     uint32_t propDefFlags = 0;
     uint32_t defFlags = 2;             // +0xAC index of attribute 0x00273A5D among four names
 };
@@ -87,7 +87,7 @@ public:
     uint32_t propDefFlags = 0;               // 0xE8 bits 28-31 (bit 31: a contact callback on the body)
     uint32_t defFlags = 0;                   // 0xEC bits 0-1 become entity flags 22-23
 };
-// Factory of PropObjectDef (element 0xEBE54755, 0x000C77E4).
+// Factory of PropObjectDef (element "EntitySimple", 0x000C77E4).
 EntityDef* CreatePropObjectDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                                const EntityDef* parent);
 

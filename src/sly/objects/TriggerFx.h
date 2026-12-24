@@ -34,7 +34,7 @@ constexpr uint32_t kAttr_FxMessage     = ape::NameHash("JobVar");  // text id sh
 constexpr uint32_t kElem_FxTexts       = ape::NameHash("ScriptLifetimeVars");  // child element holding text fields
 // The three FX option flags (table 0x00AD37C0; the placement table 0x00AD37E8
 // lists the same names).
-constexpr uint32_t kFxFlagAttrs[3] = {0xA8C8CA8F, 0x86FCD30D, 0xF0DAFF39};
+constexpr uint32_t kFxFlagAttrs[3] = {ape::NameHash("NoCloak"), 0x86FCD30D, ape::NameHash("FilterEntities")};
 
 // The FX parameters shared by definition, placement and instance.
 struct FxTriggerParams {

@@ -43,7 +43,7 @@ constexpr uint32_t kElemGroup = Hash("group");
 constexpr uint32_t kElemClipRegion = Hash("clipregion");
 constexpr uint32_t kElemClone = Hash("clone");
 // NOTE: element of GUI type 8, name unknown.
-constexpr uint32_t kElemType8 = 0x30CF0025;
+constexpr uint32_t kElemWorldObj = ape::NameHash("WorldObj");
 static_assert(kElemClipRegion == ape::NameHash("ClipRegion"), "clip region element hash");
 
 // Common attributes.
@@ -52,7 +52,7 @@ constexpr uint32_t kAttrRotation = Hash("rotation");
 constexpr uint32_t kAttrScale = Hash("scale");
 constexpr uint32_t kAttrColor = Hash("color");
 constexpr uint32_t kAttrVisible = Hash("visible");
-constexpr uint32_t kAttrFlag30 = 0xFFD1EC91;       // NOTE: name unknown (ApeGuiObject::kFlag_30)
+constexpr uint32_t kAttrTakeFocus = ape::NameHash("TakeFocus");       // ApeGuiObject::kFlag_30
 constexpr uint32_t kAttrExpand = Hash("expand");
 constexpr uint32_t kAttrInheritScale = Hash("inheritscale");
 constexpr uint32_t kAttrInheritRgb = Hash("inheritrgb");
@@ -328,7 +328,7 @@ ApeGuiObject* CreateGuiObject(xml::XmlDocument* doc, xml::XmlElement* element, A
     desc.scale = { scale[0], scale[1], scale[2], 0.0f };
     element->GetColor(kAttrColor, &desc.color, &defaults.color);
     element->GetBool(kAttrVisible, &desc.visible, defaults.visible);
-    element->GetBool(kAttrFlag30, &desc.flag30, defaults.flag30);
+    element->GetBool(kAttrTakeFocus, &desc.flag30, defaults.flag30);
     element->GetBool(kAttrExpand, &desc.expand, defaults.expand);
     element->GetBool(kAttrInheritScale, &desc.inheritScale, defaults.inheritScale);
     element->GetBool(kAttrInheritRgb, &desc.inheritRgb, defaults.inheritRgb);
@@ -375,7 +375,7 @@ ApeGuiObject* CreateGuiObject(xml::XmlDocument* doc, xml::XmlElement* element, A
     case kElemTicker: object = CreateGuiTicker(doc, element, desc, source); break;
     case kElemTile: object = CreateGuiTile(doc, element, desc, source); break;
     case kElemGroup: object = CreateGuiGroup(doc, element, desc, source); break;
-    case kElemType8: object = CreateGuiType8(doc, element, desc, source); break;
+    case kElemWorldObj: object = CreateGuiType8(doc, element, desc, source); break;
     case kElemClipRegion: object = CreateGuiClipRegion(doc, element, desc, source); break;
     case kElemClone:
         switch (source->GetType()) {

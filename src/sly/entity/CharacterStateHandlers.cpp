@@ -530,7 +530,7 @@ struct RoarStateData {
     uint32_t paid;   // +0x04 the power usage was taken
 };
 constexpr uint64_t kClass_HasRoarCamera = 0x01;   // NOTE: class bit 0, tested before the camera is restored
-constexpr int kAbility_Roar = 15;
+constexpr int kAbility_Combat = 15;
 constexpr uint32_t kCombatPhase_Active = 3;
 constexpr uint32_t kRoarStopClip = ape::NameHash("UpperBody");
 // CameraSettings::overrideMask bits: interp, fovInterp, fov, gimbalRadius.
@@ -565,7 +565,7 @@ bool Character::HandleState24(const StateMessage& msg)
         return true;
 
     classBits |= kClass_StateBusy;
-    if (!combat || !abilities.IsUsable(kAbility_Roar)) {
+    if (!combat || !abilities.IsUsable(kAbility_Combat)) {
         SetState(1, 0);
         return false;
     }
@@ -712,7 +712,7 @@ constexpr uint32_t kClip_AirSprint = ape::NameHash("AirSprint_Loop");
 // (forward, right, back, left).
 constexpr uint32_t kClip_AirKick[2][4] = {
     {ape::NameHash("Jump_F"), ape::NameHash("Jump_L"), ape::NameHash("Jump_B"), ape::NameHash("Jump_R")},
-    {0x24ABE449u, 0x24ABE44Fu, 0x24ABE445u, 0x24ABE455u},
+    {ape::NameHash("Jump_Double_F"), ape::NameHash("Jump_Double_L"), ape::NameHash("Jump_Double_B"), ape::NameHash("Jump_Double_R")},
 };
 
 ape::world::ApeSplineInstance* GuideSpline(Entity* entity)
@@ -2377,10 +2377,9 @@ namespace entity {
 
 namespace {
 
-constexpr int kAbility_WallClimb = 44;
+constexpr int kAbility_Interact = 44;
 constexpr int kAbility_ClimbAttack = 15;
-constexpr uint32_t kAction_ClimbGrab = 8;    // NOTE: action names from use
-constexpr uint32_t kAction_ClimbJump = 3;
+constexpr uint32_t kAction_InteractEnter = 8;
 constexpr uint32_t kTargets_Climbable = 3;
 
 // Layer 1 sub-states of the climb.
@@ -2434,7 +2433,7 @@ struct ClimbStateData {
 };
 
 constexpr uint64_t kClass_Climbing = 1ull << 26;
-constexpr uint32_t kAction_ClimbRegrab = 4;            // NOTE: action name from use
+constexpr uint32_t kAction_AttackPri = 4;
 constexpr int kAbility_ClimbPromptA = 63;              // NOTE: abilities named from use
 constexpr int kAbility_ClimbPromptB = 64;
 constexpr int kAbility_ClimbPromptC = 65;
@@ -2515,8 +2514,8 @@ bool Character::HandleState7(const StateMessage& msg)
     case gameplay::StateMachine::kMsg_Update: {
         // The regrab action restarts the grab timer (holding it only while
         // the timer still runs).
-        if (input->WentDown(kAction_ClimbRegrab) ||
-            (climb->grabTimer > 0.0f && input->IsHeld(kAction_ClimbRegrab)))
+        if (input->WentDown(kAction_AttackPri) ||
+            (climb->grabTimer > 0.0f && input->IsHeld(kAction_AttackPri)))
             climb->grabTimer = climb->value60;
         if (!DispatchClimbStep(msg))
             return false;
@@ -2609,7 +2608,7 @@ bool Character::UpdateClimbTransitions(const bool open[4])
     auto* targeting = static_cast<components::TargetingComponent*>(GetComponent194());
 
     // Grab onto an interactive climbable object in reach.
-    if (AbilityUsable(kAbility_WallClimb) && input->WentDown(kAction_ClimbGrab) && targeting &&
+    if (AbilityUsable(kAbility_Interact) && input->WentDown(kAction_InteractEnter) && targeting &&
         GetState(1) != kClimb_Interactive) {
         ape::Matrix34 rotation = transform;
         ape::Matrix34 userFrame;
@@ -2639,7 +2638,7 @@ bool Character::UpdateClimbTransitions(const bool open[4])
         SetState(1, kClimb_Attack);
         return true;
     }
-    if (input->WentDown(kAction_ClimbJump) && open[2] && GetState(1) != kClimb_JumpOff) {
+    if (input->WentDown(kAction_Sprint) && open[2] && GetState(1) != kClimb_JumpOff) {
         SetState(1, kClimb_JumpOff);
         return true;
     }
@@ -3165,7 +3164,7 @@ bool Character::HandleState53(const StateMessage& msg)
     // Keep sliding while the jump action is held, the way down is open and
     // the feet have not met anything below (after a moment in the step).
     const bool landed = contact[2] && TimeInState(2) > 0.1f;
-    if (!input->IsHeld(kAction_ClimbJump) || !open[2] || landed) {
+    if (!input->IsHeld(kAction_Sprint) || !open[2] || landed) {
         SetState(2, 2);
         return false;
     }
@@ -6116,7 +6115,7 @@ constexpr uint32_t kAction_ShootLockOn = 17;
 constexpr uint64_t kClass_KeptOnAttachJump = kClass_OnSuperSpire | kClass_0800;
 constexpr uint32_t kTypeBit_TargetableC = 5;
 
-// TargetableDefC::hitFlags bits 29/30 (attributes 0x0264927C / 0xA499B8DA):
+// TargetableDefC::hitFlags bits 29/30 (attributes "TrackTarget" / "AnimateOffscreen"):
 // such props do not block the climb end rays.
 constexpr uint32_t kTargetableHit_NoClimbBlock = 0x60000000u;
 
@@ -7346,7 +7345,7 @@ constexpr uint32_t kTypeBit_ThrowCharacter = 3;
 constexpr uint32_t kTypeBit_ThrowProp = 5;    // TargetableCBase
 constexpr uint64_t kClass_TargetingPlayer = 0x8000;
 constexpr uint32_t kHud_ThrowPrompt = ape::NameHash("RightButtonPrimary");  // TOC 0xF64D0C
-constexpr uint32_t kScriptState_Thrown = 0xDCE7F847u;
+constexpr uint32_t kScriptState_OnThrow = ape::NameHash("OnThrow");
 constexpr uint32_t kClip_ThrowAimIdle = ape::NameHash("Idle");
 // Wind-up and release clips (0x00ACAE18): aimed, simple.
 constexpr uint32_t kThrowClips[2][2] = {{ape::NameHash("Throw_Start"), ape::NameHash("Throw_Finish")}, {ape::NameHash("SetDown_Start"), 0x20D6A94Eu}};
@@ -7528,7 +7527,7 @@ bool Character::HandleState29(const StateMessage& msg)
                     prop->SetImpactMode(kImpact_Normal);
                 } else {
                     if (auto* script = static_cast<ape::ApeAnimScriptInstance*>(thrown->GetAnimScript()))
-                        script->SetStateAndUpdate(kScriptState_Thrown);
+                        script->SetStateAndUpdate(kScriptState_OnThrow);
                     thrown->SetVelocity(data->velocity);
                     if (data->flags & kAirThrow_Forced)
                         prop->SetImpactMode(kImpact_Mode3);
@@ -7714,7 +7713,7 @@ bool Character::HandleState20(const StateMessage& msg)
                             prop->SetImpactMode(kImpact_Normal);
                         } else {
                             if (auto* script = static_cast<ape::ApeAnimScriptInstance*>(thrown->GetAnimScript()))
-                                script->SetStateAndUpdate(kScriptState_Thrown);
+                                script->SetStateAndUpdate(kScriptState_OnThrow);
                             thrown->SetVelocity(data->velocity);
                             if (!(data->flags & kThrow_Simple) && AbilityUsable(kAbility_ThrowKnockOut))
                                 prop->SetImpactMode(kImpact_KnockOut);
@@ -11646,7 +11645,7 @@ bool Character::HandleState18(const StateMessage& msg)
 
     // Interactions in reach.
     auto* targeting = static_cast<components::TargetingComponent*>(GetComponent194());
-    if (AbilityUsable(kAbility_WallClimb) && input->WentDown(kAction_ClimbGrab) && targeting) {
+    if (AbilityUsable(kAbility_Interact) && input->WentDown(kAction_InteractEnter) && targeting) {
         ape::Matrix34 userFrame;
         ape::Matrix34FromRotationTranslation(userFrame, transform, GetAimPoint());
         for (Entity* cand = targeting->NextTarget(kTargets_Climbable, nullptr); cand;
@@ -11754,7 +11753,7 @@ constexpr uint32_t kClip_PickUpLift = ape::NameHash("Attack_Stomp_Arc");
 constexpr uint32_t kClip_PickUpAttach = ape::NameHash("Attack_Stomp_Finish");
 constexpr int kAbility_PickUpVariant = 98;
 constexpr uint64_t kClass_BeingPickedUp = 0x20000;   // on the target while it is taken
-constexpr uint32_t kMsg_PickedUp = 0x0E85C14Bu;      // posted to the target when it leaves the ground
+constexpr uint32_t kMsg_BeingCarried = ape::NameHash("BeingCarried");      // posted to the target when it leaves the ground
 constexpr uint32_t kTypeBit_PickUpProp = 5;          // TargetableCBase
 constexpr uint32_t kTypeBit_PickUpCharacter = 3;
 constexpr int kImpact_Carried = 1;
@@ -11882,7 +11881,7 @@ bool Character::HandleState19(const StateMessage& msg)
                 prop->SetImpactMode(kImpact_Carried);
                 prop->thrower = this;
             }
-            sly::PostGameMessage(this, target, kMsg_PickedUp, 0, true);
+            sly::PostGameMessage(this, target, kMsg_BeingCarried, 0, true);
             anim->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, kClip_PickUpLift, 0, false, -1, 0);
 
             data->startPosition = target->transform.translation;

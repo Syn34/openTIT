@@ -55,8 +55,8 @@ constexpr uint32_t kPageScriptStates[HudType10000::kMap_StateCount] = {
     ape::NameHash("OnUpdate"),
     ape::NameHash("IdleMap"),  // map page (plays the "_Idle" clip)
     ape::NameHash("IdleStatus"),  // status page
-    0x7AFEC1B4u,   // turning to the map
-    0x1F92B87Au,   // turning to the status page
+    ape::NameHash("TransMap"),   // turning to the map
+    ape::NameHash("TransStatus"),   // turning to the status page
     ape::NameHash("Outro"),
 };
 
@@ -66,9 +66,9 @@ constexpr uint32_t kSound_Zoom = 0x34C6B374u;
 
 // Text record ids the status page fills in.
 constexpr uint32_t kRecord_Level = ape::NameHash("LevelTITLE");
-constexpr uint32_t kRecord_MapNote = 0xED264556u;
+constexpr uint32_t kRecord_MapNote = ape::NameHash("NotAvailable");
 constexpr uint32_t kRecord_Episode = ape::NameHash("EpisodeTitle");
-constexpr uint32_t kRecord_TimePeriod = 0x9865DF4Au;
+constexpr uint32_t kRecord_TimePeriod = ape::NameHash("DateTitle");
 constexpr uint32_t kRecord_Job = ape::NameHash("JobTitle");
 constexpr uint32_t kRecord_Goal = ape::NameHash("GoalTitle");
 constexpr uint32_t kRecord_GameComplete = ape::NameHash("GameComplete");

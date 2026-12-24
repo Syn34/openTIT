@@ -124,7 +124,7 @@ void ParseActions(ape::xml::XmlElement* elem, ape::ApeTArray<WestBossAction>& ac
                 p[0].i = p[1].i;
             break;
         case WestBossAction::kGrab:
-            child->GetFloat(0x6C038E80u, &p[0].f, 0.0f);
+            child->GetFloat(ape::NameHash("TimeFiring"), &p[0].f, 0.0f);
             ReadAngle(child, ape::NameHash("rotSpeed"), p[1].f, 0.0f);
             break;
         case WestBossAction::kMines:
@@ -191,7 +191,7 @@ void ParseRound(ape::xml::XmlElement* elem, const WestBossRound& defaults, WestB
         out.events.PushBack(event);
     }
     elem->GetFloat(ape::NameHash("StuckTimeMax"), &out.vulnerableTime, defaults.vulnerableTime);
-    elem->GetFloat(0x564F61BCu, &out.healthLeft, defaults.healthLeft);
+    elem->GetFloat(ape::NameHash("DamageThreshold"), &out.healthLeft, defaults.healthLeft);
     elem->GetInt(0x15219E72u, &out.minLeaps, defaults.minLeaps);
     elem->GetInt(0x15219D84u, &out.maxLeaps, defaults.maxLeaps);
     elem->GetFloat(0xE8624EBFu, &out.leapDistance, defaults.leapDistance);
@@ -291,7 +291,7 @@ void WestBossDefDesc::ParsePhase1(ape::xml::XmlElement* elem, const WestBossDefD
             const WestBossGrabDesc& d = defaults.grabAttack;
             child->GetHash(0xD0A12D53u, &grabAttack.entity, d.entity);
             child->GetHash(0xF4ED3EBAu, &grabAttack.part, d.part);
-            child->GetFloat(0xE0D094B8u, &grabAttack.returnTime, d.returnTime);
+            child->GetFloat(ape::NameHash("CooldownTime"), &grabAttack.returnTime, d.returnTime);
             child->GetFloat(0x73F8C1C4u, &grabAttack.trackDelay, d.trackDelay);
             break;
         }

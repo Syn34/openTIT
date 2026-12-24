@@ -25,8 +25,8 @@ constexpr uint32_t kCompDesc_Shooting    = 0x25;
 // <Projector> (vtable 0x00B1C670, 0x120 bytes): a light/texture projector
 // attached to a part, with an optional light source block.
 enum ProjectionKind : uint32_t {
-    kProjection_Perspective  = 0,   // child 0xBBD2B6A2: nearz, farz, FOV, AspectRatio
-    kProjection_Orthographic = 1,   // child 0xF5A8C1B6: nearz, farz, Width, Height (default)
+    kProjection_Perspective  = 0,   // child "PerspectiveParams": nearz, farz, FOV, AspectRatio
+    kProjection_Orthographic = 1,   // child "OrthographicParams": nearz, farz, Width, Height (default)
 };
 // NOTE: kind names assumed from the attributes each block reads.
 enum ProjectorSourceKind : uint32_t {
@@ -70,7 +70,7 @@ struct ProjectorComponentDesc : ComponentDesc {
     ape::xml::Color8 sourceNormColor;  // 0xD4 "NormColor"
     float fadeDist = 5.0f;             // 0xD8 "FadeDist"
     float fadeRange = 2.0f;            // 0xDC "fadeRange"
-    int32_t valueE0 = 16;              // 0xE0 attribute 0x72BD3841. NOTE: name unknown
+    int32_t valueE0 = 16;              // 0xE0 attribute "RingDiv"
     // 0xE4..0x104 are only written by a source block (uninitialised on the console otherwise).
     uint32_t targetPart = 0;           // 0xE4 "TargetPart"
     ape::Vec3 sourceVec = {0.0f, 0.0f, 0.0f, 0.0f};  // 0xE8 attribute 0xD883FE50. NOTE: name unknown
@@ -117,14 +117,14 @@ enum WeaponLaunchType : int32_t {
     kWeaponLaunch_0 = 0,               // 0x0027E3CB. NOTE: name unknown
     kWeaponLaunch_1 = 1,               // 0x5B0F39FA: reads LaunchAngle, MaxRange, PredictPos
     kWeaponLaunch_2 = 2,               // 0x5C0DC16E: reads PredictPos and 0xA65E6A8E
-    kWeaponLaunch_3 = 3,               // 0x5D8AAF89
+    kWeaponLaunch_3 = 3,               // "UnTargeted"
 };
 struct WeaponFirePoint {
     ape::Vec3 offset;                  // +0x00 attribute 0x04849810. NOTE: name unknown
     ape::Vec3 rot10;                   // +0x10 attribute 0x25DA775A, degrees -> radians. NOTE: name unknown
     ape::Vec3 rot20;                   // +0x20 attribute 0x0A283BAA, degrees -> radians. NOTE: name unknown
     float value30;                     // +0x30 attribute 0x3C395DA0 (default -1). NOTE: name unknown
-    ape::Vec3 vec40;                   // +0x40 attribute 0xEE3D09AE. NOTE: name unknown
+    ape::Vec3 vec40;                   // +0x40 attribute "SprayAxis"
     uint32_t hash50;                   // +0x50 attribute 0x69ACF13B. NOTE: name unknown
     uint32_t hash54;                   // +0x54 attribute 0xE3D1D420. NOTE: name unknown
     uint32_t hash58;                   // +0x58 attribute 0x3B25897A. NOTE: name unknown
@@ -160,7 +160,7 @@ struct WeaponComponentDesc : ComponentDesc {
     float intervalMin = 0.0f;          // 0x3E4
     float intervalMax = 0.0f;          // 0x3E8
     ape::Vec3 scatterRange = {0.0f, 0.0f, 0.0f, 0.0f};   // 0x3F0 "ScatterRange", degrees -> radians
-    uint32_t fireOrder = 0;            // 0x400 attribute 0x677FEFF1: Sequential, Random, 0xE7EB824F
+    uint32_t fireOrder = 0;            // 0x400 attribute "DispenseOrder": Sequential, Random, 0xE7EB824F
     uint32_t hash404 = 0;              // 0x404 attribute 0x51D7D9E6. NOTE: name unknown
     int32_t value408 = 0;              // 0x408 attribute 0x887349FF. NOTE: name unknown
     bool flag40C = false;              // 0x40C attribute 0x9941979B. NOTE: name unknown
@@ -184,7 +184,7 @@ struct BinocucomVision {
 };
 struct BinocucomVisionMaterial {
     uint32_t name;                     // +0x00 "name"
-    uint32_t replacement;              // +0x04 attribute 0x49AA0D0B. NOTE: name unknown
+    uint32_t replacement;              // +0x04 attribute "HeatTexture"
 };
 struct BinocucomComponentDesc : ComponentDesc {
     explicit BinocucomComponentDesc(uint32_t nameHash);
@@ -231,8 +231,8 @@ struct BinocucomComponentDesc : ComponentDesc {
     char* helpText = nullptr;          // 0xA8 "HelpText"
     char* helpTextSecondary = nullptr; // 0xAC "HelpTextSecondary"
     BinocucomProjectile projectiles[8] = {};   // 0xB0 <Projectile> children
-    float value130 = -1.0f;            // 0x130 attribute 0x2B4ED536. NOTE: name unknown
-    float angle134 = 0.0f;             // 0x134 attribute 0xADD86E25 (default 20 degrees), radians. NOTE: name unknown
+    float value130 = -1.0f;            // 0x130 attribute "AimStickyScaler"
+    float angle134 = 0.0f;             // 0x134 attribute "AimStickyAngle" (default 20 degrees), radians
     float angle138 = -1.0f;            // 0x138 attribute 0xD084310C (degrees), radians. NOTE: name unknown
     // 0x13C..0x170 scripts.
     uint32_t inGameShowScript = 0;     // "InGameShowScript"
@@ -265,13 +265,13 @@ struct ShootingComponentDesc : ComponentDesc {
     explicit ShootingComponentDesc(uint32_t nameHash);
     uint32_t attackGround = 0;         // 0x14 "AttackGround"
     uint32_t hash18 = 0;               // 0x18 attribute 0xFB929CF6. NOTE: name unknown
-    uint32_t hash1C = 0;               // 0x1C attribute 0x0BE3E3E6. NOTE: name unknown
+    uint32_t hash1C = 0;               // 0x1C attribute "AttackGroundSuperShot"
     uint32_t attackAir = 0;            // 0x20 "AttackAir"
     uint32_t hash24 = 0;               // 0x24 attribute 0xBF170403. NOTE: name unknown
-    uint32_t hash28 = 0;               // 0x28 attribute 0x6DF00D33. NOTE: name unknown
+    uint32_t hash28 = 0;               // 0x28 attribute "AttackAirSuperShot"
     uint32_t attackClimb = 0;          // 0x2C "AttackClimb"
     uint32_t hash30 = 0;               // 0x30 attribute 0xB52544B8. NOTE: name unknown
-    uint32_t hash34 = 0;               // 0x34 attribute 0x17163228. NOTE: name unknown
+    uint32_t hash34 = 0;               // 0x34 attribute "AttackClimbSuperShot"
     float angle38 = 0.0137078f;        // 0x38 attribute 0x64C9BAEA (default 0.785398 "degrees", i.e. pi/4 used as degrees), radians. NOTE: name unknown
     float angle3C = 0.0137078f;        // 0x3C attribute 0xA9FE7C7B (default as angle38), radians. NOTE: name unknown
     float aimSticky = 0.7f;            // 0x40 "AimSticky"

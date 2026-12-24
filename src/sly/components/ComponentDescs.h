@@ -86,7 +86,7 @@ struct TargetingRange {
     int32_t maxTargets = 0;      // +0x00
     float radius = 0.0f;         // +0x04
     float angle = 90.0f;         // +0x08
-    float heightRange[2] = {-3.4028235e38f, 3.4028235e38f};   // +0x0C attribute 0x9C819064. NOTE: name unknown
+    float heightRange[2] = {-3.4028235e38f, 3.4028235e38f};   // +0x0C attribute "YRange"
     float value14 = 0.5f;        // +0x14 attribute 0xF5DFB24A. NOTE: name unknown
 
     TargetingRange() = default;
@@ -123,8 +123,8 @@ struct AnimComponentDesc : ComponentDesc {
 struct CombatComponentDesc : ComponentDesc {
     ~CombatComponentDesc() override;
     explicit CombatComponentDesc(uint32_t nameHash) : ComponentDesc(nameHash, kCompDesc_Combat) {}
-    // 0x14..0x28: two groups of three hashes (attributes 0xFB92D658,
-    // 0xFB92E002, 0xFB929D5A and 0xBF173D65, 0xBF17470F, 0xBF170467).
+    // 0x14..0x28: two groups of three hashes (attributes "AttackGroundPri",
+    // "AttackGroundSec", "AttackGroundAlt" and "AttackAirPri", "AttackAirSec", "AttackAirAlt").
     // NOTE: names unknown.
     uint32_t hashes[6] = {};
     float value2C = 1.0f;        // 0x2C attribute 0x7CDB801C. NOTE: name unknown
@@ -176,7 +176,7 @@ struct ProcAnimComponentDesc : ComponentDesc {
     explicit ProcAnimComponentDesc(uint32_t nameHash) : ComponentDesc(nameHash, kCompDesc_ProcAnim) {}
     // Flag word 0x20.
     bool flag31 = false;         // bit 31 attribute 0x002480E8. NOTE: name unknown
-    bool flag30 = false;         // bit 30 attribute 0x724F4DDA. NOTE: name unknown
+    bool flag30 = false;         // bit 30 attribute "SyncHierarchy"
     uint8_t iterate = 2;         // bits 22..29
     float spring = 0.05f;        // 0x24
     float dampingWorld = 0.1f;   // 0x28
@@ -192,10 +192,10 @@ struct ProcAnimComponentDesc : ComponentDesc {
 struct ProcEye {
     uint32_t name = 0;           // +0x00 required
     uint32_t material = 0;       // +0x04 required
-    uint32_t hash08 = 0;         // +0x08 attribute 0xE79D4302, optional. NOTE: name unknown
+    uint32_t hash08 = 0;         // +0x08 attribute "MaterialAlt", optional
     uint32_t bone = 0;           // +0x0C required
     uint32_t eyelidBone = 0;     // +0x10 required
-    uint32_t hash14 = 0;         // +0x14 attribute 0x1A1D3D81, required. NOTE: name unknown
+    uint32_t hash14 = 0;         // +0x14 attribute "ControlBone", required
     uint32_t hash18 = 0;         // +0x18 attribute 0x98247D0B, required. NOTE: name unknown
     bool enableBlink = false;    // +0x1C required
     uint8_t byte1D = 0;          // +0x1D
@@ -253,14 +253,14 @@ struct FxComponentDesc : ComponentDesc {
     PowerFx poison;              // 0x54 <Poison>
     PowerFx ice;                 // 0x64 <Ice>
     uint32_t pad74[3] = {};      // 0x74
-    // 0x80: child element 0x654ADD4F. NOTE: element name unknown.
+    // 0x80: child element "SuperAbility"
     uint32_t glowObjName = 0;    // 0x80
-    float glow84 = 0.0f;         // 0x84 attribute 0x71D1F169 (default 0.8). NOTE: name unknown
+    float glow84 = 0.0f;         // 0x84 attribute "DecayFactor" (default 0.8)
     uint32_t pad88[2] = {};
     ape::Vec3 glowScale = {0.0f, 0.0f, 0.0f, 0.0f};   // 0x90 attribute 0x1BAD0B40 (default 1.05). NOTE: name unknown
     float colorScale[4] = {};    // 0xA0 ColorScaleR/G/B/A (defaults 1.1, 1.1, 1.1, 1.5)
-    bool glowB0 = false;         // 0xB0 attribute 0xA621B465. NOTE: name unknown
-    bool glowB1 = false;         // 0xB1 attribute 0x6E828D95. NOTE: name unknown
+    bool glowB0 = false;         // 0xB0 attribute "AlwaysRender"
+    bool glowB1 = false;         // 0xB1 attribute "RenderChildren"
     uint8_t padB2[14] = {};
     // 0xC0 <SlowTime>.
     float slowTimeRadius = 0.0f;     // 0xC0
@@ -283,7 +283,7 @@ struct RadarComponentDesc : ComponentDesc {
     // 0x14: marker type per radar mode (location, entity, binoPhoto,
     // binoRecord, hacking, vehicle, blueprint, follow, switch).
     ape::ApeTArray<uint32_t> markerTypes;
-    ape::ApeTArray<RadarDefEntry> defs;   // 0x28 child elements 0xDE88911C
+    ape::ApeTArray<RadarDefEntry> defs;   // 0x28 child elements "CompassPiece"
     uint32_t initScript = 0;         // 0x3C
     uint32_t onActivateScript = 0;   // 0x40
     uint32_t hash44 = 0;             // 0x44 attribute 0x7C4EBDF7. NOTE: name unknown
@@ -328,7 +328,7 @@ struct InteractComponentDesc : ComponentDesc {
 
 // <Receptacle> (vtable 0x00B1CE68, 0x40 bytes): slots that accept carried
 // entities (child elements 0xA7E419C2) and the definitions it accepts
-// (child elements 0xD5B5E11B, at most 12).
+// (child elements "EntityFilter", at most 12).
 struct ReceptacleSlot {
     uint32_t name = 0;           // +0x00
     uint32_t part = 0;           // +0x04
@@ -370,13 +370,13 @@ struct MoverPoint {
 struct MoverComponentDesc : ComponentDesc {
     ~MoverComponentDesc() override;
     explicit MoverComponentDesc(uint32_t nameHash) : ComponentDesc(nameHash, kCompDesc_Mover) {}
-    uint32_t pathType = 0xE2E902C9u;   // 0x14 NOTE: default name unknown
+    uint32_t pathType = ape::NameHash("ForwardLoop");   // 0x14
     uint32_t motionType = ape::NameHash("Linear");  // 0x18 default "Linear"
     float speed = 1.0f;          // 0x1C
     float pauseDelayMin = 0.0f;  // 0x20 NOTE: name from a hash match
     float pauseDelayMax = 0.0f;  // 0x24 NOTE: name from a hash match
-    bool flag28 = true;          // 0x28 attribute 0x86BE6BD3. NOTE: name unknown
-    bool flag29 = true;          // 0x29 attribute 0xE9B00400. NOTE: name unknown
+    bool flag28 = true;          // 0x28 attribute "AutoAdvance"
+    bool flag29 = true;          // 0x29 attribute "FaceVel"
     int32_t pointCount = 0;      // 0x2C
     MoverPoint points[8];        // 0x30
 };
@@ -540,7 +540,7 @@ struct DamageSequenceComponentDesc : ComponentDesc {
     ~DamageSequenceComponentDesc() override;
     explicit DamageSequenceComponentDesc(uint32_t nameHash) : ComponentDesc(nameHash, kCompDesc_DamageSequence) {}
     uint32_t script = 0;         // 0x14
-    int32_t int18 = -1;          // 0x18 attribute 0xBF260CF3. NOTE: name unknown
+    int32_t int18 = -1;          // 0x18 attribute "NumShots"
     float initTime = 1.0f;       // 0x1C
     float enabledTime = 1.0f;    // 0x20
     float disabledTime = 1.0f;   // 0x24

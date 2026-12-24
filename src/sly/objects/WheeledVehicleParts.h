@@ -76,7 +76,7 @@ struct WheeledVehicleControlsDesc {
     // 0x656C2768, 0x8CAF155E, 0xB12704BB, 0x20541870, 0x800468F9,
     // 0xE71A7685, 0xC5998708, 0x6F1FE90F, 0x78B2E37F, 0xE627F803.
     float values[13] = {10.0f, 10.0f, 0.0f, 0.2f, 0.2f, 0.2f, 0.0f, 4.0f, 4.0f, 4.0f, 0.5f, 0.5f, 0.5f};
-    // +0x34..+0x37: attributes 0x11DF5AF3, 0xAF71B899, 0xE36D9B92, 0xCBEB973F.
+    // +0x34..+0x37: attributes "AllowHandbrake", 0xAF71B899, 0xE36D9B92, 0xCBEB973F.
     bool flags[4] = {false, true, true, true};
     // +0x38..+0x40: attributes 0x2F0F9838, 0x1C738971, 0x5D88B981.
     float values38[3] = {0.0f, 1.0f, 1.0f};
@@ -170,8 +170,8 @@ struct WheeledVehicleWheelDesc {
     // (0x0022AD08). `root` is not used.
     void Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem);
 
-    ape::Vec3 rotation{};           // +0x00 attribute 0x299BFA77 (Euler angles; degrees in the XML)
-    ape::Vec3 field_10{};           // +0x10 attribute 0x18BD63D3
+    ape::Vec3 rotation{};           // +0x00 attribute "VisualRot" (Euler angles; degrees in the XML)
+    ape::Vec3 field_10{};           // +0x10 attribute "VisualOffset"
     uint32_t field_20 = 0;          // +0x20 attribute 0xDA62FB8A (hash)
     uint32_t field_24 = 0;          // +0x24 attribute 0x6EBA722C (hash)
     bool field_28 = false;          // +0x28 attribute 0x87905FBF
@@ -269,7 +269,7 @@ struct WheeledVehicleChassisDesc {
     float chassisMass = 750.0f;                // +0x64
     float field_68 = 0.4f;                     // +0x68 attribute 0xF3AC7300
     ape::Vec3 field_70{0.0f, 0.143f, -0.037f, 0.0f};   // +0x70 attribute 0x4F1D3AE6 (0x3E126E98, 0xBD178D50)
-    float field_80 = 0.4f;                     // +0x80 attribute 0xA1F1C684
+    float field_80 = 0.4f;                     // +0x80 attribute "ChassisRestitution"
     std::deque<WheeledVehicleAxleDesc> axles;  // +0x84 (array of 0x20-byte records, at most two read)
     uint32_t wheelCount = 0;                   // +0x98 wheels on all axles
     float averageRadius = 0.4f;                // +0x9C

@@ -61,7 +61,7 @@ constexpr uint32_t kBone_HandB = ape::NameHash("Hand_R");
 constexpr float kBandRestDepth = 0.64f;
 // The slingshot's anim script states. NOTE: names from use.
 constexpr uint32_t kSlingshot_Idle = ape::NameHash("Idle");
-constexpr uint32_t kSlingshot_Pull = 0x8CCDF8ACu;
+constexpr uint32_t kSlingshot_Pull = ape::NameHash("PullBack");
 constexpr uint32_t kSlingshot_Release = ape::NameHash("release");
 // Stand-in clips.
 constexpr uint32_t kClip_StandInIdle = ape::NameHash("GettingStronger_Idle");
@@ -88,7 +88,7 @@ constexpr uint32_t kSlingshotProps[] = {
     0x4D62ABBFu, 0x4D62ABC0u, 0x13032ED5u, 0x4D62ABFCu, 0x4D62ABFDu,
 };
 constexpr uint32_t kPart_Hidden = ape::NameHash("CavemanCooperBone");
-constexpr uint32_t kHud_Lives3 = 0x95CF7160u;
+constexpr uint32_t kHud_MissCounter = ape::NameHash("MissCounter");
 constexpr uint32_t kHud_Lives5 = 0xD45C946Eu;
 
 constexpr ape::Vec3 kUp = {0.0f, 1.0f, 0.0f, 0.0f};   // 0x01164B60
@@ -980,7 +980,7 @@ void PenguinSlingshotMinigame::Reset()
     }
     flags[0] = flags[1] = flags[2] = 0;
     running = true;
-    if (hud::HudObject* popup = hud::Find(config.lives == 5 ? kHud_Lives5 : kHud_Lives3))
+    if (hud::HudObject* popup = hud::Find(config.lives == 5 ? kHud_Lives5 : kHud_MissCounter))
         lifePopup = (popup->typeFlags & hud::kHud_Type20) ? popup : nullptr;
     HidePart(GetGame()->PlayerCharacter());
     misses = 0;

@@ -496,7 +496,7 @@ void SoundActorB17270::UpdateFiring(float dt)
         break;
     case 1:
         if (phaseTimer <= 0.0f)
-            startPhase(field_320, 0x2E8A066Du, 2);
+            startPhase(field_320, ape::NameHash("OnStunIdle"), 2);
         break;
     case 2:
         if (phaseTimer > 0.0f)
@@ -507,7 +507,7 @@ void SoundActorB17270::UpdateFiring(float dt)
                 animScript->SetStateAndUpdate(ape::NameHash("onStunRecoverDormant"));
             EntitySetState(this, 2, 5);
         } else {
-            startPhase(field_324, 0x2E8D5F39u, 3);
+            startPhase(field_324, ape::NameHash("OnStunPost"), 3);
         }
         break;
     case 3:

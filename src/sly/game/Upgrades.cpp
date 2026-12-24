@@ -389,12 +389,12 @@ uint32_t s_upgradeCount = 0;   // 0x010C1A9C
 constexpr uint32_t kElem_Upgrades = ape::NameHash("Upgrades");
 constexpr uint32_t kElem_Upgrade = ape::NameHash("Upgrade");
 constexpr uint32_t kAttr_Id = ape::NameHash("id");
-constexpr uint32_t kAttr_Item = 0x08F12FA5u;       // NOTE: name unknown
+constexpr uint32_t kAttr_Item = ape::NameHash("AbilityID");
 constexpr uint32_t kAttr_Type = ape::NameHash("type");
 constexpr uint32_t kAttr_Cost = ape::NameHash("cost");
 constexpr uint32_t kAttr_UnlockJob = 0xC87D4DFCu;  // NOTE: name unknown
 constexpr uint32_t kAttr_Name = ape::NameHash("TitleId");
-constexpr uint32_t kAttr_Desc = 0x77FC9F6Cu;       // NOTE: name unknown
+constexpr uint32_t kAttr_Desc = ape::NameHash("DescID");
 constexpr uint32_t kAttr_NotAbility = 0xC5E921C2u; // NOTE: name unknown
 
 // Trophies of the shop. NOTE: award names unknown.

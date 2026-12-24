@@ -209,7 +209,7 @@ constexpr uint32_t kVar_OrbitMatrix = ape::NameHash("Ac9C");  // matrix variable
 constexpr uint32_t kVar_OrbitObject = 0x000132BFu;   // object shown while the owner has flag 0x80
 constexpr uint32_t kReaction_Orbit = ape::NameHash("Fire");
 // Definition whose entities take the knockback without damage.
-constexpr uint32_t kDef_OrbitImmune = ape::NameHash("CPUBoss");
+constexpr uint32_t kDef_CPUBoss = ape::NameHash("CPUBoss");
 constexpr float kOrbitHitDamage = 100.0f;
 // The broadphase box around the point (half size) and the squared distance
 // a body's centre may be from the point.
@@ -284,7 +284,7 @@ void AlterEgoBentleyScriptStateA::Update(void* owner, float dt)
         if (!(distSq > 0.0f) || !(distSq < kOrbitReachSq))
             continue;
         auto* target = static_cast<ScriptedEntity*>(other);
-        hit.data.knock.amount = (target->def && target->def->nameHash == kDef_OrbitImmune) ? 0.0f : kOrbitHitDamage;
+        hit.data.knock.amount = (target->def && target->def->nameHash == kDef_CPUBoss) ? 0.0f : kOrbitHitDamage;
         target->OnHitCategory3(hit);
         if (target->health <= 0.0f) {
             bentley->ForgetHavokObject(object);

@@ -20,7 +20,7 @@ constexpr uint32_t kAttrSpawner = AnimHash("Spawner");
 constexpr uint32_t kAttrSpawnerGroup = AnimHash("SpawnerGroup");
 constexpr uint32_t kAttrSpawnDisable = 0x6557DBDDu;  // NOTE: name unknown, defaults to !enable
 constexpr uint32_t kAttrSpawn12 = 0x03A6C100u;       // NOTE: name unknown
-constexpr uint32_t kAttrSpawn13 = 0xA92B6296u;       // NOTE: name unknown
+constexpr uint32_t kAttrSpawnImmediate = ape::NameHash("SpawnImmediate");
 constexpr uint32_t kAttrAutoDelete = AnimHash("AutoDelete");
 constexpr uint32_t kAttrState = AnimHash("State");
 constexpr uint32_t kAttrAnim14 = 0xF5897C08u;        // NOTE: name unknown
@@ -32,7 +32,7 @@ constexpr uint32_t kAttrExclusivityGroup = AnimHash("ExclusivityGroup");
 constexpr uint32_t kAttrExclusivityGroupPriority = AnimHash("ExclusivityGroupPriority");
 constexpr uint32_t kAttrSound20 = 0x6D18DE7Du;       // NOTE: name unknown
 constexpr uint32_t kAttrSeqWait = ape::NameHash("waitUntilFinished");
-constexpr uint32_t kAttrSound22 = 0xDB1F009Eu;       // NOTE: name unknown
+constexpr uint32_t kAttrBufferImmediately = ape::NameHash("BufferImmediately");
 constexpr uint32_t kAttrStartIntensity = AnimHash("StartIntensity");
 constexpr uint32_t kAttrEndIntensity = AnimHash("EndIntensity");
 constexpr uint32_t kAttrDuration = AnimHash("duration");
@@ -41,7 +41,7 @@ constexpr uint32_t kAttrBlur1C = 0x26873C74u;        // NOTE: name unknown
 constexpr uint32_t kAttrDof0C = 0x653B2EE9u;         // NOTE: names unknown for the depth-of-field values
 constexpr uint32_t kAttrDof10 = 0x4B39ED22u;
 constexpr uint32_t kAttrDof18 = ape::NameHash("InterpTime");
-constexpr uint32_t kAttrDof1C = 0x8FE1FDC1u;
+constexpr uint32_t kAttrDofAffectAudio = ape::NameHash("AffectAudio");
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -176,7 +176,7 @@ private:
     bool m_enable = true;    // +0x10 "enable"
     bool m_disable = true;   // +0x11 attribute 0x6557DBDD (default !enable)
     bool m_flag12 = false;   // +0x12 attribute 0x03A6C100
-    bool m_flag13 = false;   // +0x13 attribute 0xA92B6296
+    bool m_flag13 = false;   // +0x13 attribute "SpawnImmediate"
     bool m_reset = false;    // +0x14 "reset"
     bool m_flag15 = false;   // +0x15 (never parsed)
 };
@@ -198,7 +198,7 @@ ApeAnimScriptCommand* SeqEnableSpawnerCommand::Create(XmlElement* element) const
     element->GetBool(kAttrSpawnDisable, &command->m_disable, command->m_disable);
     element->GetBool(kAttrSpawn12, &command->m_flag12, command->m_flag12);
     element->GetBool(kAttrReset, &command->m_reset, command->m_reset);
-    element->GetBool(kAttrSpawn13, &command->m_flag13, command->m_flag13);
+    element->GetBool(kAttrSpawnImmediate, &command->m_flag13, command->m_flag13);
     return command;
 }
 
@@ -386,7 +386,7 @@ private:
     int32_t m_exclusivityPriority = 0;    // +0x1C "ExclusivityGroupPriority"
     bool m_flag20 = false;                // +0x20 attribute 0x6D18DE7D
     bool m_wait = false;                  // +0x21 attribute 0x8488565B
-    bool m_flag22 = false;                // +0x22 attribute 0xDB1F009E
+    bool m_flag22 = false;                // +0x22 attribute "BufferImmediately"
 };
 
 // @func 0x0009CF34 SeqEnqueueSoundCommand::SeqEnqueueSoundCommand
@@ -425,7 +425,7 @@ ApeAnimScriptCommand* SeqEnqueueSoundCommand::Create(XmlElement* element) const
                     command->m_exclusivityPriority);
     element->GetBool(kAttrSound20, &command->m_flag20, command->m_flag20);
     element->GetBool(kAttrSeqWait, &command->m_wait, command->m_wait);
-    element->GetBool(kAttrSound22, &command->m_flag22, command->m_flag22);
+    element->GetBool(kAttrBufferImmediately, &command->m_flag22, command->m_flag22);
     command->RefreshSound();
     return command;
 }
@@ -500,7 +500,7 @@ private:
     float m_value10 = 0.25f;   // +0x10 attribute 0x4B39ED22
     float m_duration = -1.0f;  // +0x14 "duration"
     float m_value18 = 0.0f;    // +0x18 attribute 0xBE37CBE1
-    bool m_flag1C = false;     // +0x1C attribute 0x8FE1FDC1
+    bool m_flag1C = false;     // +0x1C attribute "AffectAudio"
     bool m_wait = true;        // +0x1D attribute 0x8488565B
 };
 
@@ -520,7 +520,7 @@ ApeAnimScriptCommand* FadeDofCommand::Create(XmlElement* element) const
     element->GetFloat(kAttrDuration, &command->m_duration, command->m_duration);
     element->GetFloat(kAttrDof18, &command->m_value18, command->m_value18);
     element->GetBool(kAttrSeqWait, &command->m_wait, command->m_wait);
-    element->GetBool(kAttrDof1C, &command->m_flag1C, command->m_flag1C);
+    element->GetBool(kAttrDofAffectAudio, &command->m_flag1C, command->m_flag1C);
     return command;
 }
 

@@ -29,7 +29,7 @@ constexpr uint32_t kAttr_Damage[10] = {
     0x9FF13A0Au, ape::NameHash("ImpactDamageMax"), 0x825857B0u, 0x6C74B00Cu, 0x86D97BF8u,
 };
 // Flag attributes for bits 15 down to 10 of the description's flag word.
-constexpr uint32_t kAttr_Flags[6] = { 0x9EB9A73Du, 0xB5D9033Cu, 0xAB0BE3EDu, 0x7A3FBFFBu, 0xB0D191A7u, 0xBA6158CDu };
+constexpr uint32_t kAttr_Flags[6] = { ape::NameHash("NoCollide"), 0xB5D9033Cu, 0xAB0BE3EDu, 0x7A3FBFFBu, 0xB0D191A7u, ape::NameHash("IsAnimated") };
 
 float* DamageField(PropDamageSettings& damage, int index)
 {
@@ -118,7 +118,7 @@ void AlterEgoDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* el
         flagBits = value ? (flagBits | bit) : (flagBits & ~bit);
     }
     elem->GetHash(0x8D14DBDFu, &scriptA, defaults.scriptA);
-    elem->GetHash(0xDD79D113u, &scriptB, defaults.scriptB);
+    elem->GetHash(ape::NameHash("AttackScript"), &scriptB, defaults.scriptB);
     for (int i = 0; i < 6; ++i)
         targetingFlags[i] = defaults.targetingFlags[i];
     if (const char* targeting = elem->GetString("targetingFlags")) {

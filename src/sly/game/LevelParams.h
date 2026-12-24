@@ -34,7 +34,7 @@ struct LevelParams {
     };
     // Radar settings ("Radar", 4 bytes).
     struct RadarDef {
-        bool flags[4] = {true, true, false, false};   // 0x10FB7036, 0x36B2F929, 0xF479AF0B, 0xD704CE34
+        bool flags[4] = {true, true, false, false};   // "CreateMarker", 0x36B2F929, 0xF479AF0B, 0xD704CE34
     };
     // Animation layer of the level's animation sets ("layer", 0x10 bytes).
     struct AnimLayer {
@@ -49,7 +49,7 @@ struct LevelParams {
         ape::Vec3 field_10{};             // +0x10 attribute 0x8ACA5893
         uint32_t field_20 = 0;            // +0x20 attribute 0x63C8D78E
         float field_24 = 0.0f;            // +0x24 attribute 0x7D873487
-        // +0x28: attributes 0x8141EC8A (default on), 0x25320E69, 0x98FD6F46,
+        // +0x28: attributes 0x8141EC8A (default on), 0x25320E69, "ForceRewind",
         // 0x945416B0, 0xF1D47360, 0x6BDA9D05, 0xF403C89E.
         bool flags[7] = {true, false, false, false, false, false, false};
     };
@@ -60,11 +60,11 @@ struct LevelParams {
         ape::Vec4 rotation{0.0f, 0.0f, 0.0f, 1.0f};   // +0x10 quaternion; attribute 0x898B7952 (degrees, x y z)
         uint32_t name = 0;                // +0x20 attribute 0x044DDD31
         uint32_t field_24 = 0;            // +0x24 attribute 0xB9B6CDC6
-        uint32_t field_28 = 0;            // +0x28 attribute 0x03F0D3FF
+        uint32_t field_28 = 0;            // +0x28 attribute "EndPt"
         float field_2C = 0.0f;            // +0x2C attribute 0xB2DC7023
         float field_30 = 0.0f;            // +0x30 attribute 0x4E047B49
         int32_t field_34 = 0;             // +0x34 attribute 0x27E760D8
-        float field_38 = 0.0f;            // +0x38 attribute 0x92E0B5E6
+        float field_38 = 0.0f;            // +0x38 attribute "StartingDist"
     };
     struct AnimSet {                      // "SET" (8 bytes)
         std::vector<AnimGroup> groups;    // +0x00 "Group" children
@@ -88,15 +88,15 @@ struct LevelParams {
     };
     // A character shown in a window silhouette (0x10 bytes).
     struct SilhouetteCharacter {
-        std::string text;                 // +0x00 attribute 0x6A73C305 (copied)
+        std::string text;                 // +0x00 attribute "LookupName" (copied)
         uint32_t name = 0;                // +0x04 "Name"
         uint32_t field_08 = 0;            // +0x08 attribute 0x31F8E7E5
         uint32_t field_0C = 0;            // +0x0C attribute 0xB2E59A9F
     };
     // "WindowSilhouette" (0x54 bytes).
     struct WindowSilhouette {
-        uint32_t field_00 = 0;            // +0x00 attribute 0x1285C1F8
-        uint32_t field_04 = 0;            // +0x04 attribute 0x5CEEFBCB
+        uint32_t field_00 = 0;            // +0x00 attribute "MeshName"
+        uint32_t field_04 = 0;            // +0x04 attribute "MatName"
         uint32_t camera = 0;              // +0x08 "camera"
         ape::xml::Color8 bgColor0{0, 0, 0, 0xFF};   // +0x0C "BGColor0"
         ape::xml::Color8 bgColor1{0, 0, 0, 0xFF};   // +0x10 "BGColor1"
@@ -129,18 +129,18 @@ struct LevelParams {
         char field_04[0x41] = {};         // +0x04 attribute 0xA9CD8AAA
         char field_45[0x41] = {};         // +0x45 attribute 0x41FA331E
         char field_86[0x42] = {};         // +0x86 attribute 0xE9BDFD43
-        uint32_t field_C8 = 0;            // +0xC8 attribute 0x3295FD03
+        uint32_t field_C8 = 0;            // +0xC8 attribute "SpawnPTStart"
         uint32_t field_CC = 0;            // +0xCC attribute 0x5745BCC6
         uint32_t field_D0 = 0;            // +0xD0 attribute 0x3B2EA066
         uint32_t field_D4 = 0;            // +0xD4 attribute 0xC1168D61
         uint32_t field_D8 = 0;            // +0xD8 attribute 0xC12B4394
         uint32_t field_DC = 0;            // +0xDC attribute 0xEF8AB98A
-        uint32_t field_E0 = 0;            // +0xE0 attribute 0xEC96E888
+        uint32_t field_E0 = 0;            // +0xE0 attribute "IndicatorObj"
         uint32_t field_E8 = 0;            // +0xE8 attribute 0x4319F4EF
-        uint32_t field_EC = 0;            // +0xEC attribute 0x82BF101A
+        uint32_t field_EC = 0;            // +0xEC attribute "JobObj"
         uint32_t field_F0 = 0;            // +0xF0 attribute 0xBF4244BF
         uint32_t field_F4 = 0;            // +0xF4 attribute 0x39B44A1D
-        bool field_F8 = false;            // +0xF8 attribute 0x047D4CDD
+        bool field_F8 = false;            // +0xF8 attribute "StartSelected"
         bool field_F9 = false;            // +0xF9 attribute 0xF9B989D5
         bool field_FA = false;            // +0xFA attribute 0xAE14078B
         bool field_FB = true;             // +0xFB attribute 0x092E4909
@@ -199,22 +199,22 @@ struct LevelParams {
             uint32_t field_1C = 0;        // +0x13A4 attribute 0x0F43FA2B
             uint32_t field_20 = 0;        // +0x13A8 attribute 0x10B312D6
         } station9AF3;
-        // Element 0xBCAAEE0F: a two player station.
+        // Element "PingPongView": a two player station.
         struct {
             StationView view;             // +0x13AC
             uint32_t player1 = 0;         // +0x13BC "Player1" (default Sly)
             uint32_t player2 = 0;         // +0x13C0 "Player2" (default Bentley)
-            float field_18 = 0.0f;        // +0x13C4 attribute 0x7546CE83
-            float field_1C = 0.0f;        // +0x13C8 attribute 0xB1073168
+            float field_18 = 0.0f;        // +0x13C4 attribute "SpinStrength"
+            float field_1C = 0.0f;        // +0x13C8 attribute "SpeedStrength"
             int32_t field_20 = 3;         // +0x13CC attribute 0x480B47AE
         } stationBCAA;
-        // Element 0x8FFEC609: groups (0x2D8478AB) of "treasure" spawners.
+        // Element 0x8FFEC609: groups ("TreasureRow") of "treasure" spawners.
         struct {
             StationView view;             // +0x13D0
             uint32_t spawners[kTreasureGroups][kTreasuresPerGroup] = {};   // +0x13E0 "spawner"
         } treasures;
-        uint32_t field_1520 = 0;          // +0x1520 attribute 0x76522CB5
-        uint32_t field_1524 = 0;          // +0x1524 attribute 0x5449CB0E
+        uint32_t field_1520 = 0;          // +0x1520 attribute "DoorLeft"
+        uint32_t field_1524 = 0;          // +0x1524 attribute "DoorRight"
     };
     struct Mechanic {
         uint32_t character = 0;           // +0x00 alter ego: "Character"; system cracker: "camera"
@@ -245,15 +245,15 @@ struct LevelParams {
     std::vector<WindowSilhouette> silhouettes;   // +0x1548 "WindowSilhouette"
     std::vector<JobHeadline> jobHeadlines;       // +0x154C "headline"
     char headline[0x24] = {};             // +0x1550 "headlineString"
-    uint32_t hash1574 = ape::NameHash("StartLevel");  // +0x1574 attribute 0x040DA3AD
+    uint32_t hash1574 = ape::NameHash("StartLevel");  // +0x1574 attribute "StartLevelScript"
     uint32_t hash1578 = 0x8CEBEA48u;      // +0x1578 attribute 0xD50DD913
-    uint32_t hash157C = ape::NameHash("PreGoalsSetup");  // +0x157C attribute 0x464FEE4B
-    uint32_t hash1580 = ape::NameHash("EndLevel");  // +0x1580 attribute 0xB8148D94
+    uint32_t hash157C = ape::NameHash("PreGoalsSetup");  // +0x157C attribute "PreGoalsSetupScript"
+    uint32_t hash1580 = ape::NameHash("EndLevel");  // +0x1580 attribute "EndLevelScript"
     uint32_t hash1584 = 0;                // +0x1584 attribute 0x9BBEF6A2
     uint32_t destLevel = 0;               // +0x1588 "DestLevel"
-    uint32_t hashes158C[5] = {};          // +0x158C 0xB31AFB4E, 0x989EE661, 0x5210AEEE, 0x64E2C8AC, 0x10B8A275
+    uint32_t hashes158C[5] = {};          // +0x158C "RestartJob", "WinJob", "QuitJob", "QuitEpisode", "QuitLevel"
     uint32_t destObj = 0;                 // +0x15A0 "DestObj"
-    uint32_t hash15A4 = 0;                // +0x15A4 attribute 0x6740EDCB
+    uint32_t hash15A4 = 0;                // +0x15A4 attribute "DisguiseOverride"
     float float15A8 = -1.0f;              // +0x15A8 attribute 0x465FBA18
     float float15AC = 0.0f;               // +0x15AC attribute 0xDE2FF597
     float float15B0 = 0.0f;               // +0x15B0 attribute 0xE13E6457
@@ -268,7 +268,7 @@ struct LevelParams {
     // costume choice is free and the radar marks the safehouse. NOTE: name
     // inferred from those uses.
     static constexpr uint32_t kFlag_FreeRoam = 1u << 27;
-    uint32_t field_15C8 = 0;              // +0x15C8 attribute 0xCCBA923C (0/1)
+    uint32_t field_15C8 = 0;              // +0x15C8 attribute "MidLevel" (0/1)
     uint8_t field_15CC = 0;               // +0x15CC
 };
 

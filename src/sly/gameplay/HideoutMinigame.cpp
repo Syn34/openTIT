@@ -68,7 +68,7 @@ constexpr uint32_t kVar_TreasuresReady = ape::NameHash("playDoorAnims");  // int
 constexpr uint32_t kVar_Flag24 = ape::NameHash("pingPongAvailable");  // int: flags618 bit 24
 constexpr uint32_t kVar_NoOpenJob = ape::NameHash("arcadeAvailable");  // int: no job, or the job is complete
 constexpr uint32_t kVar_PendingLevel = ape::NameHash("HideoutName");  // hash: the level travelled to
-constexpr uint32_t kVar_BoardMissing = ape::NameHash("CameraShake");  // int: the level board is not the 0x27EAE169 one
+constexpr uint32_t kVar_BoardMissing = ape::NameHash("CameraShake");  // int: the level board is not the "TimeMachineWest" one
 
 constexpr uint32_t kVar_This = ape::NameHash("this");
 
@@ -77,7 +77,7 @@ constexpr uint32_t kFlag_OpenedInJob = 1u << 25;
 constexpr uint32_t kFlag_OpenedAfterJob = 1u << 27;
 constexpr uint32_t kFlags_ClearedOnClose = 0x1E000000u;   // bits 25..28
 
-constexpr uint32_t kLevelBoardDef = 0x27EAE169u;
+constexpr uint32_t kLevelBoardDef = ape::NameHash("TimeMachineWest");
 
 ape::ApeAnimScriptObjectVar* ObjectVar(ape::ApeAnimScriptInstance* script, uint32_t name)
 {
@@ -423,7 +423,7 @@ void HideoutMinigame::Reset()
     constexpr uint32_t kEntity62C = 0xA1B86543u;
     constexpr uint32_t kEntity634 = 0x155B95D2u;
     constexpr uint32_t kEntity64C = 0xDBC6BC18u;
-    constexpr uint32_t kClip_BoardIdle = 0x7AF1EB6Cu;
+    constexpr uint32_t kClip_BoardIdle = ape::NameHash("Hideout_Idle_shut");
     constexpr uint32_t kGeom_UpgradeMarker = ape::NameHash("STATIC_ThiefNetHO");
     constexpr uint32_t kPoint_UpgradeMarker = ape::NameHash("STATIC_ThiefNetNew");
     constexpr uint32_t kHud_ButtonLeft = ape::NameHash("LeftButtonPrimary");

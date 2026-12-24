@@ -50,7 +50,7 @@ struct FlagAttribute {
 constexpr FlagAttribute kFlagAttributes[] = {
     {0x6260931Du, 31}, {0x34C40D74u, 30}, {0xB6BFA0BEu, 29}, {0xB865B3C5u, 28},
     {0xF7D706D9u, 27}, {0x2A535E79u, 26}, {0x35AD9F0Bu, 24}, {0x23CDEDD0u, 25},
-    {0x0D091614u, 23}, {0x434B9649u, 22}, {0x0E23DFC4u, 21}, {0x258F3428u, 20},
+    {0x0D091614u, 23}, {0x434B9649u, 22}, {ape::NameHash("DoScoring"), 21}, {ape::NameHash("ContinueScoring"), 20},
 };
 
 void ReadFlag(XmlElement* element, uint32_t name, uint32_t bit, uint32_t& flags)
@@ -69,7 +69,7 @@ bool ParseAnimGroup(ape::xml::XmlDocument&, XmlElement* element, LevelParams::An
     constexpr uint32_t kElem_Point = ape::NameHash("DeathTrigger");
     constexpr float kDegToRad = 0.017453292f;
     static const float kZero[3] = {0.0f, 0.0f, 0.0f};
-    static const uint32_t kPointFlags[7] = {ape::NameHash("isAabb"), ape::NameHash("ForceDeath"), 0x98FD6F46u, 0x945416B0u,
+    static const uint32_t kPointFlags[7] = {ape::NameHash("isAabb"), ape::NameHash("ForceDeath"), ape::NameHash("ForceRewind"), 0x945416B0u,
                                             0xF1D47360u, 0x6BDA9D05u, 0xF403C89Eu};
     for (XmlElement* child = element->FirstChildElement(); child; child = child->NextSiblingElement()) {
         if (!child->IsValid())
@@ -101,7 +101,7 @@ bool ParseAnimGroup(ape::xml::XmlDocument&, XmlElement* element, LevelParams::An
     if (out.name == 0)
         return false;
     element->GetHash(ape::NameHash("StartPt"), &out.field_24, out.field_24);
-    element->GetHash(0x03F0D3FFu, &out.field_28, out.field_28);
+    element->GetHash(ape::NameHash("EndPt"), &out.field_28, out.field_28);
     // The rotation is given as angles in degrees about x, y and z.
     float angles[3];
     if (element->GetVec3(ape::NameHash("AttachRot"), angles, kZero) == ape::xml::kQuery_Ok) {
@@ -118,7 +118,7 @@ bool ParseAnimGroup(ape::xml::XmlDocument&, XmlElement* element, LevelParams::An
     element->GetFloat(ape::NameHash("Spacing"), &out.field_2C, out.field_2C);
     element->GetFloat(ape::NameHash("FadeTime"), &out.field_30, out.field_30);
     element->GetInt(0x27E760D8u, &out.field_34, out.field_34);
-    element->GetFloat(0x92E0B5E6u, &out.field_38, out.field_38);
+    element->GetFloat(ape::NameHash("StartingDist"), &out.field_38, out.field_38);
     return true;
 }
 
@@ -147,18 +147,18 @@ void ParseHideoutStation(XmlElement* element, LevelParams::HideoutMechanic& out)
     CopyString(station.field_04, sizeof(station.field_04), element->GetString(ape::NameHash("SpawnDef")));
     CopyString(station.field_86, sizeof(station.field_86), element->GetString(0xE9BDFD43u));
     CopyString(station.field_45, sizeof(station.field_45), element->GetString(0x41FA331Eu));
-    element->GetHash(0x3295FD03u, &station.field_C8, 0);
+    element->GetHash(ape::NameHash("SpawnPTStart"), &station.field_C8, 0);
     element->GetHash(0x5745BCC6u, &station.field_CC, 0);
     element->GetHash(0x3B2EA066u, &station.field_D0, 0);
     element->GetHash(0xC1168D61u, &station.field_D4, 0);
     element->GetHash(0xC12B4394u, &station.field_D8, 0);
     element->GetHash(0xEF8AB98Au, &station.field_DC, 0);
-    element->GetHash(0xEC96E888u, &station.field_E0, 0);
+    element->GetHash(ape::NameHash("IndicatorObj"), &station.field_E0, 0);
     element->GetHash(0x4319F4EFu, &station.field_E8, 0);
-    element->GetHash(0x82BF101Au, &station.field_EC, 0);
+    element->GetHash(ape::NameHash("JobObj"), &station.field_EC, 0);
     element->GetHash(0xBF4244BFu, &station.field_F0, 0);
     element->GetHash(0x39B44A1Du, &station.field_F4, 0);
-    element->GetBool(0x047D4CDDu, &station.field_F8, false);
+    element->GetBool(ape::NameHash("StartSelected"), &station.field_F8, false);
     element->GetBool(0xF9B989D5u, &station.field_F9, false);
     element->GetBool(0xAE14078Bu, &station.field_FA, false);
     element->GetBool(0x092E4909u, &station.field_FB, true);
@@ -201,9 +201,9 @@ void ParseTreasureStation(XmlElement* element, LevelParams::HideoutMechanic& out
     auto& block = out.treasures;
     ReadView(element, block.view);
     int group = 0;
-    for (XmlElement* child = element->FirstChildElement(0x2D8478ABu);
+    for (XmlElement* child = element->FirstChildElement(ape::NameHash("TreasureRow"));
          child && group < LevelParams::HideoutMechanic::kTreasureGroups;
-         child = child->NextSiblingElement(0x2D8478ABu), ++group) {
+         child = child->NextSiblingElement(ape::NameHash("TreasureRow")), ++group) {
         // NOTE: the console bounds the group index here instead of the
         // treasure index, so a group of more than twenty treasures overruns.
         int i = 0;
@@ -221,7 +221,7 @@ void ParseHideoutMechanic(ape::xml::XmlDocument&, XmlElement* element, LevelPara
 {
     constexpr uint32_t kElem_LevelSelect = ape::NameHash("LevelSelect");
     constexpr uint32_t kElem_CharacterSelect = ape::NameHash("CharacterSelect");
-    constexpr uint32_t kElem_StationBCAA = 0xBCAAEE0Fu;
+    constexpr uint32_t kElem_PingPongView = ape::NameHash("PingPongView");
     constexpr uint32_t kElem_Station = ape::NameHash("Selectable");
     constexpr uint32_t kElem_Station9AF3 = ape::NameHash("ArcadeView");
     constexpr uint32_t kElem_CostumeSelect = ape::NameHash("CostumeView");
@@ -257,13 +257,13 @@ void ParseHideoutMechanic(ape::xml::XmlDocument&, XmlElement* element, LevelPara
                 child->GetHash(kAttrs[i], &out.characterSelect.field_10[i], 0);
             break;
         }
-        case kElem_StationBCAA: {
+        case kElem_PingPongView: {
             auto& s = out.stationBCAA;
             ReadView(child, s.view);
             child->GetHash(ape::NameHash("Player1"), &s.player1, kSly);
             child->GetHash(ape::NameHash("Player2"), &s.player2, kBentley);
-            child->GetFloat(0x7546CE83u, &s.field_18, 0.0f);
-            child->GetFloat(0xB1073168u, &s.field_1C, 0.0f);
+            child->GetFloat(ape::NameHash("SpinStrength"), &s.field_18, 0.0f);
+            child->GetFloat(ape::NameHash("SpeedStrength"), &s.field_1C, 0.0f);
             child->GetInt(ape::NameHash("maxScore"), &s.field_20, 3);
             break;
         }
@@ -290,15 +290,15 @@ void ParseHideoutMechanic(ape::xml::XmlDocument&, XmlElement* element, LevelPara
             break;
         }
     }
-    element->GetHash(0x76522CB5u, &out.field_1520, 0);
-    element->GetHash(0x5449CB0Eu, &out.field_1524, 0);
+    element->GetHash(ape::NameHash("DoorLeft"), &out.field_1520, 0);
+    element->GetHash(ape::NameHash("DoorRight"), &out.field_1524, 0);
 }
 
 constexpr uint32_t kElem_Wave = 0x00288AF9u;
 constexpr uint32_t kElem_Tag = ape::NameHash("Respawn");
 constexpr uint32_t kElem_SpawnEvent = ape::NameHash("Spawn");
-constexpr uint32_t kElem_SpawnGroup = 0x9EAC827Eu;
-constexpr uint32_t kElem_Formation = 0x07009AE7u;
+constexpr uint32_t kElem_NanoWall = ape::NameHash("NanoWall");
+constexpr uint32_t kElem_BlobWall = ape::NameHash("BlobWall");
 constexpr uint32_t kElem_Member = ape::NameHash("Entity");
 
 // Reads every child named `name` of `element` with `read`.
@@ -333,18 +333,18 @@ void ParseAlterEgoMechanic(ape::xml::XmlDocument&, XmlElement* element, LevelPar
         child->GetHash(ape::NameHash("Name"), &wave.name, wave.name);
         child->GetHash(ape::NameHash("TriggerSpawn"), &wave.trigger, wave.trigger);
         wave.setsSpeed = true;
-        child->GetFloat(0x443CE5D7u, &wave.speed, 1.0f);
+        child->GetFloat(ape::NameHash("SpeedMult"), &wave.speed, 1.0f);
 
         ForEachChild(child, kElem_SpawnEvent, [&](XmlElement* e) {
             wave.events.emplace_back().Parse(e);
         });
-        ForEachChild(child, kElem_SpawnGroup, [&](XmlElement* e) {
+        ForEachChild(child, kElem_NanoWall, [&](XmlElement* e) {
             AlterEgoGroupDesc& group = wave.groups.emplace_back();
             e->GetHash(ape::NameHash("Spline"), &group.spline, 0);
             e->GetHash(kElem_Member, &group.entity, 0);
             e->GetInt(ape::NameHash("Number"), &group.count, 10);
         });
-        ForEachChild(child, kElem_Formation, [&](XmlElement* e) {
+        ForEachChild(child, kElem_BlobWall, [&](XmlElement* e) {
             std::vector<uint32_t>& names = wave.formationNames.emplace_back();
             ForEachChild(e, kElem_Member, [&](XmlElement* member) {
                 uint32_t name = 0;
@@ -380,8 +380,8 @@ void ParseAlterEgoMechanic(ape::xml::XmlDocument&, XmlElement* element, LevelPar
 // Camera, two background colours and up to four characters.
 static void ParseWindowSilhouette(XmlElement* element, LevelParams::WindowSilhouette& out)
 {
-    element->GetHash(0x1285C1F8u, &out.field_00, out.field_00);
-    element->GetHash(0x5CEEFBCBu, &out.field_04, out.field_04);
+    element->GetHash(ape::NameHash("MeshName"), &out.field_00, out.field_00);
+    element->GetHash(ape::NameHash("MatName"), &out.field_04, out.field_04);
     element->GetHash(kAttr_Camera, &out.camera, out.camera);
     element->GetColor(ape::NameHash("BGColor0"), &out.bgColor0, &out.bgColor0);
     element->GetColor(ape::NameHash("BGColor1"), &out.bgColor1, &out.bgColor1);
@@ -390,7 +390,7 @@ static void ParseWindowSilhouette(XmlElement* element, LevelParams::WindowSilhou
         if (!child)
             break;
         const char* text = nullptr;
-        child->GetStringOrNumber(0x6A73C305u, &text, "");
+        child->GetStringOrNumber(ape::NameHash("LookupName"), &text, "");
         if (text && text[0] != '\0')
             character.text = text;
         child->GetHash(kAttr_Name, &character.name, 0);
@@ -524,17 +524,17 @@ LevelParams* CreateLevelParams(ape::xml::XmlDocument& document, ape::xml::XmlEle
     if (const char* headline = element->GetString("headlineString"); headline && headline[0] != '\0')
         ape::StrNCopy(params->headline, headline, 0x20);
 
-    element->GetHash(0x040DA3ADu, &params->hash1574, params->hash1574);
+    element->GetHash(ape::NameHash("StartLevelScript"), &params->hash1574, params->hash1574);
     element->GetHash(0x9BBEF6A2u, &params->hash1584, params->hash1584);
-    element->GetHash(0xB8148D94u, &params->hash1580, params->hash1580);
+    element->GetHash(ape::NameHash("EndLevelScript"), &params->hash1580, params->hash1580);
     element->GetHash(0xD50DD913u, &params->hash1578, params->hash1578);
-    element->GetHash(0x464FEE4Bu, &params->hash157C, params->hash157C);
+    element->GetHash(ape::NameHash("PreGoalsSetupScript"), &params->hash157C, params->hash157C);
     element->GetHash(ape::NameHash("DestLevel"), &params->destLevel, params->destLevel);
-    const uint32_t hashNames[5] = {0xB31AFB4Eu, 0x989EE661u, 0x5210AEEEu, 0x64E2C8ACu, 0x10B8A275u};
+    const uint32_t hashNames[5] = {ape::NameHash("RestartJob"), ape::NameHash("WinJob"), ape::NameHash("QuitJob"), ape::NameHash("QuitEpisode"), ape::NameHash("QuitLevel")};
     for (int i = 0; i < 5; ++i)
         element->GetHash(hashNames[i], &params->hashes158C[i], 0);
     element->GetHash(ape::NameHash("DestObj"), &params->destObj, params->destObj);
-    element->GetHash(0x6740EDCBu, &params->hash15A4, params->hash15A4);
+    element->GetHash(ape::NameHash("DisguiseOverride"), &params->hash15A4, params->hash15A4);
     element->GetFloat(ape::NameHash("CullDist"), &params->float15A8, params->float15A8);
     element->GetFloat(0xDE2FF597u, &params->float15AC, params->float15AC);
     element->GetFloat(0xE13E6457u, &params->float15B0, params->float15B0);
@@ -545,7 +545,7 @@ LevelParams* CreateLevelParams(ape::xml::XmlDocument& document, ape::xml::XmlEle
     for (const FlagAttribute& flag : kFlagAttributes)
         ReadFlag(element, flag.name, flag.bit, params->flags);
     bool flag15C8 = params->field_15C8 != 0;
-    element->GetBool(0xCCBA923Cu, &flag15C8, flag15C8);
+    element->GetBool(ape::NameHash("MidLevel"), &flag15C8, flag15C8);
     params->field_15C8 = flag15C8 ? 1 : 0;
     // NOTE: the console also reads the int attribute 0xC2E2D454 and drops it.
     params->field_15CC = 0;
@@ -559,7 +559,7 @@ LevelParams* CreateLevelParams(ape::xml::XmlDocument& document, ape::xml::XmlEle
             break;
         case kElem_Radar: {
             LevelParams::RadarDef radar;
-            const uint32_t names[4] = {0x10FB7036u, 0x36B2F929u, 0xF479AF0Bu, 0xD704CE34u};
+            const uint32_t names[4] = {ape::NameHash("CreateMarker"), 0x36B2F929u, 0xF479AF0Bu, 0xD704CE34u};
             for (int i = 0; i < 4; ++i)
                 child->GetBool(names[i], &radar.flags[i], radar.flags[i]);
             params->radar.push_back(radar);

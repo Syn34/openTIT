@@ -4,6 +4,7 @@
 // progress record they read is modelled as far as these use it.
 #pragma once
 
+#include "ape/core/ApeString.h"
 #include "ape/container/ApeTSortedMap.h"
 #include "ape/memory/ApeTArray.h"
 #include "sly/game/Upgrades.h"
@@ -194,7 +195,7 @@ struct Job {
     uint8_t isDebugEpisode = 0;      // +0x33A
     uint8_t field_33B = 0;           // +0x33B NOTE: bool attribute 0xE587C810
     uint8_t active = 1;              // +0x33C
-    uint8_t field_33D = 0;           // +0x33D NOTE: bool attribute 0x37C7C4AD (gives a mask slot)
+    uint8_t field_33D = 0;           // +0x33D NOTE: bool attribute "HasMasks" (gives a mask slot)
     float episodeWeight = 0.0f;      // +0x340 share in the game's completion
     float jobWeight = 0.0f;          // +0x344 completion formula weights
     float maskWeight = 0.0f;         // +0x348
@@ -250,7 +251,7 @@ struct Episode {
     // A <HideoutCharacter> entry (0xC bytes, 0xB copied).
     struct HideoutCharacter {
         uint32_t name = 0;
-        uint32_t field_04 = 0;       // NOTE: attribute 0x09999BDC
+        uint32_t field_04 = 0;       // NOTE: attribute "OriginalName"
         bool selectable = true;
         bool field_09 = false;       // NOTE: attribute 0xABB46BE6
         bool field_0A = false;       // NOTE: attribute 0xB15553D6
@@ -282,7 +283,7 @@ struct Episode {
     uint32_t field_1DC = 0;          // +0x1DC NOTE: attribute 0xC9F8B7B3
     uint32_t field_1E0 = 0;          // +0x1E0 NOTE: attribute 0xA3A3941F
     uint32_t field_1E4 = 0;          // +0x1E4 NOTE: attribute 0x41299858
-    uint32_t field_1E8 = 0xD433715Au;  // +0x1E8 NOTE: attribute 0x6E6EDD6B
+    uint32_t field_1E8 = ape::NameHash("SlyMarker");  // +0x1E8 NOTE: attribute 0x6E6EDD6B
     uint32_t associatedDef = 0;      // +0x1EC
     float field_1F0 = -1.0f;         // +0x1F0 NOTE: attribute 0x74BC9C7B
     uint8_t episode = 0;             // +0x1F4 index of its 0x35C-byte record
@@ -291,7 +292,7 @@ struct Episode {
     uint8_t field_1F7 = 0;           // +0x1F7 attribute "disguiseLocked"
     uint8_t field_1F8 = 0;           // +0x1F8 NOTE: bool attribute 0xE587C810
     uint8_t field_1F9 = 1;           // +0x1F9 NOTE: bool attribute 0x6AAB7C29
-    uint8_t field_1FA = 0;           // +0x1FA NOTE: int attribute 0xBE8B7B06
+    uint8_t field_1FA = 0;           // +0x1FA NOTE: int attribute "NumHints"
     // Streaming of the job's goal file and script files (0x002D9A14-
     // 0x002DA718).
     enum LoadState : int32_t { kLoad_None = 0, kLoad_Loading = 1, kLoad_Loaded = 2 };

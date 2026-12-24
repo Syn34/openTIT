@@ -270,7 +270,7 @@ constexpr uint32_t kMarkerFlag_NoRadar = 0x01000000u;
 // console's 64-bit word). NOTE: names unknown.
 constexpr uint64_t kClass_NoRadar = 0xFFFFFFE000000000ull;
 constexpr uint32_t kRadarBottleGroup = ape::NameHash("SSpawnerGroup_Bottle");
-constexpr uint32_t kRadarHideoutExit = 0x4C3087AFu;
+constexpr uint32_t kRadarHideoutExit = ape::NameHash("Spawn_Safehouse");
 constexpr uint32_t kRadarHideoutColor = ape::NameHash("SafeHouse");  // NOTE: the pause menu's safehouse button hash
 constexpr uint32_t kAbility_SafeRadar = 2;             // NOTE: name from use
 // NOTE: console 0x01164B50/60/70 (filled at start up), taken to be the unit axes.

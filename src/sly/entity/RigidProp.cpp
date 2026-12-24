@@ -25,7 +25,7 @@ namespace entity {
 namespace {
 
 // Messages that pay out the prop's score to whoever destroyed it.
-constexpr uint32_t kMsg_Killed = 0xCCF83851u;
+constexpr uint32_t kMsg_Killed = ape::NameHash("EntityDeath");
 constexpr uint32_t kMsg_B94AE51B = ape::NameHash("OnPickup");
 constexpr uint32_t kComp_Scoring = 0x28;
 // Entity type bit 1: entities that record what they attack (+0x174).

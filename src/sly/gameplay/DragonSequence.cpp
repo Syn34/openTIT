@@ -83,7 +83,7 @@ entity::Entity* DragonSpawnHeldProjectile(float speed, entity::Entity* owner, en
 namespace {
 
 constexpr uint32_t kAttr_Name     = ape::NameHash("Name");
-constexpr uint32_t kAttr_FireOnce = 0x64FDE756;
+constexpr uint32_t kAttr_FireOnce = ape::NameHash("ExecuteOnce");
 constexpr uint32_t kAttr_Time     = ape::NameHash("Duration");
 constexpr uint32_t kAttr_State    = ape::NameHash("Script");
 constexpr uint32_t kVar_Speed     = ape::NameHash("AnimSpeed");
@@ -387,10 +387,10 @@ DragonBoss::DragonBoss(const objects::ActorInstanceDesc& desc)
 }
 
 namespace {
-constexpr uint32_t kMode1Clip = 0x1E9C9280u;
+constexpr uint32_t kMode1Clip = ape::NameHash("Dragon_Idle");
 constexpr uint32_t kMode2Clip = 0xA4F1083Fu;
-constexpr uint32_t kMode1Slot32Value = 0x29E5A3CCu;   // NOTE: value handed to virtual slot 32
-constexpr uint32_t kMode2Slot32Value = 0x2B9A7C6Bu;
+constexpr uint32_t kMode1Slot32Value = ape::NameHash("Phase1Start");   // NOTE: value handed to virtual slot 32
+constexpr uint32_t kMode2Slot32Value = ape::NameHash("Phase2Start");
 constexpr uint32_t kIntroHelpScript = 0x749321C8u;
 constexpr uint64_t kPlatformClassBit = 0x40000u;   // cleared on every platform when a mode starts
 constexpr int32_t kModeStartHold = 3;
@@ -552,7 +552,7 @@ enum DragonMessage : uint32_t {
     kDragonMsg_Idle = 0x36B5204Bu,
     kDragonMsg_EnemyDied = 0x2CEDC177u,        // sender: the enemy; may drop health
     kDragonMsg_RumbleSound = ape::NameHash("RumbleSoundStart"),
-    kDragonMsg_WindOff = 0xEC2C640Au,
+    kDragonMsg_WindOff = ape::NameHash("WindStop"),
     kDragonMsg_HeadLostLine = 0xE707023Du,
     kDragonMsg_CoupDeGrace = 0xD39C61BEu,
     kDragonMsg_StopRumble = 0xC5EFE200u,
@@ -565,13 +565,13 @@ constexpr uint32_t kHeadLayerBase = 0x5DF8CDD3u;         // animation layer of h
 constexpr uint32_t kFlameDoneScript = 0x4CBF9462u;
 constexpr uint32_t kClip_Roar = 0x0550CB23u;
 constexpr uint32_t kClip_DeadHeadRoar = 0xE97C25E0u;
-constexpr uint32_t kClip_Idle = 0x1E9C9280u;
+constexpr uint32_t kClip_Idle = ape::NameHash("Dragon_Idle");
 constexpr uint32_t kHud_DragonPulse = 0xEC9B20D1u;
 constexpr uint32_t kHudClip_Pulse = ape::NameHash("ButtonR1_Mash");
 constexpr uint32_t kSound_Rumble = 0x03F0FDE2u;
 constexpr uint32_t kSoundBank_Rumble = 0x16B2AE61u;
 constexpr uint32_t kSoundKind_Rumble = 0x7641A763u;
-constexpr uint32_t kSound_StopOnMessage = 0x9F73CA64u;
+constexpr uint32_t kSound_DragonRumble = ape::NameHash("DragonRumble");
 // Lines when a head is lost: base + heads alive - 2 (mode 1 / mode 2).
 constexpr uint32_t kHeadLostLineMode1 = 0x13CCF51Cu;
 constexpr uint32_t kHeadLostLineMode2 = 0x48B3305Du;
@@ -733,7 +733,7 @@ void DragonBoss::HandleMessage(const entity::EntityMessage& msg)
         PlayCoupDeGrace();
         return;
     case kDragonMsg_StopRumble:
-        if (const uint32_t voice = FindSoundVoice(kSound_StopOnMessage))
+        if (const uint32_t voice = FindSoundVoice(kSound_DragonRumble))
             audio::StopVoice(voice, true);
         return;
     default:
@@ -859,8 +859,8 @@ enum DragonStage : int32_t {
     kStage_Defeated = 11,
 };
 
-constexpr uint32_t kClip_FinishIdle = 0x1E9C9280u;
-constexpr uint32_t kPartState_Finish = 0x50232A3Cu;
+constexpr uint32_t kClip_FinishIdle = ape::NameHash("Dragon_Idle");
+constexpr uint32_t kPartState_QteStun = ape::NameHash("QteStun");
 constexpr uint32_t kPartState_Back = ape::NameHash("Idle");  // also given to the head models when a mode starts
 constexpr uint32_t kPartState_DownMode1 = 0x1D69E19Bu;
 constexpr uint32_t kPartState_DownMode2 = 0x1D69E19Cu;
@@ -1024,7 +1024,7 @@ void DragonBoss::StartCoupDeGrace(DragonBodyPart* head)
     }
 
     field_390 = head;
-    head->SetStateAndStep(kPartState_Finish);
+    head->SetStateAndStep(kPartState_QteStun);
     field_448 = kFinisherSequence;
 
     std::vector<TextField> bindings;
@@ -1462,15 +1462,15 @@ DragonFlameAction::~DragonFlameAction()
 
 // @func 0x002F9CA0 DragonFlameAction::Start
 // The head's target goes away and its flag 30 follows the attack: the
-// wind-up (kind 8) plays state 0x09544C16 (phase 1), the flame (9) marks
-// the part busy and plays 0x94EEF450 (phase 2), the end (10) frees the part
-// and plays 0x9F104FB6 when the flame had really burnt (field_47, which it
+// wind-up (kind 8) plays state "Flame_Start" (phase 1), the flame (9) marks
+// the part busy and plays "Flame_Loop" (phase 2), the end (10) frees the part
+// and plays "Stun_End" when the flame had really burnt (field_47, which it
 // clears), else 0x5762718F (phase 8). The countdown restarts at field_1C.
 void DragonFlameAction::Start()
 {
-    constexpr uint32_t kStateWindUp = 0x09544C16u;
-    constexpr uint32_t kStateFlame = 0x94EEF450u;
-    constexpr uint32_t kStateEndBurnt = 0x9F104FB6u;
+    constexpr uint32_t kStateFlameStart = ape::NameHash("Flame_Start");
+    constexpr uint32_t kStateFlame = ape::NameHash("Flame_Loop");
+    constexpr uint32_t kStateStunEnd = ape::NameHash("Stun_End");
     constexpr uint32_t kStateEnd = ape::NameHash("Flame_End");
 
     DragonAction::Start();
@@ -1484,7 +1484,7 @@ void DragonFlameAction::Start()
     case 8:   // wind-up
         dragon->SetHeadTargetActive(false, part);
         setTargetFlag(true);
-        part->SetState(kStateWindUp);
+        part->SetState(kStateFlameStart);
         phase = 1;
         break;
     case 9:   // flame
@@ -1499,7 +1499,7 @@ void DragonFlameAction::Start()
         dragon->SetHeadTargetActive(false, part);
         setTargetFlag(true);
         if (part->field_47) {
-            part->SetState(kStateEndBurnt);
+            part->SetState(kStateStunEnd);
             phase = 8;
             part->field_47 = false;
         } else {
@@ -1537,8 +1537,8 @@ void SetScriptTriggerVar(ape::ApeAnimScriptInstance* script, uint32_t name, enti
 //   7 recovery: after field_20 seconds the part is restored, done (8).
 void DragonFlameAction::Update(float dt)
 {
-    constexpr uint32_t kStateHurt = 0x1D033C7Du;
-    constexpr uint32_t kStateRecover = 0x42FCDB09u;
+    constexpr uint32_t kStateStunStart = ape::NameHash("Stun_Start");
+    constexpr uint32_t kStateStunLoop = ape::NameHash("Stun_Loop");
     constexpr uint32_t kStateFlameEnd = 0xE0E8884Cu;
     constexpr uint32_t kStateFlameLoop = 0x1FAFDA65u;
     constexpr uint32_t kStateEnd = ape::NameHash("Flame_End");
@@ -1569,7 +1569,7 @@ void DragonFlameAction::Update(float dt)
     // state; the first time the contextual help line is started.
     auto interrupt = [&]() {
         dragon->SetHeadTargetActive(true, part);
-        part->SetState(kStateHurt);
+        part->SetState(kStateStunStart);
         if (dragon->HeadIndex(part) >= 0 && g_dragonBossContextualHelpEnabled.Get() && dragon->field_218) {
             StartObjectScript(kHelpLine, nullptr, 0, true);
             dragon->field_218 = false;
@@ -1647,7 +1647,7 @@ void DragonFlameAction::Update(float dt)
         if (clipRunning())
             return;
         dragon->SetHeadTargetActive(true, part);
-        part->SetState(kStateRecover);
+        part->SetState(kStateStunLoop);
         part->field_47 = true;
         phase = 7;
         field_24 = field_20;
@@ -2234,7 +2234,7 @@ void DragonThread::Parse(ape::xml::XmlElement* xml)
         case kElem_Flame: {
             auto* flame = new Cmd(this, "Flame", Cmd::kAction_Flame);
             child->GetFloat(ape::NameHash("FlameDuration"), &flame->flameA, 0.0f);
-            child->GetFloat(0x5AC9E44Eu, &flame->flameB, 0.0f);
+            child->GetFloat(ape::NameHash("StunDuration"), &flame->flameB, 0.0f);
             command = flame;
             break;
         }
@@ -2403,7 +2403,7 @@ void DragonPhase::Parse(ape::xml::XmlElement* xml)
     if (const char* text = xml->GetString(kAttr_Name))
         std::strncpy(name, text, sizeof(name) - 1);
     xml->GetInt(ape::NameHash("Phase"), &mode, 0);
-    xml->GetInt(0xBE8976CDu, &headCount, 0);
+    xml->GetInt(ape::NameHash("NumHeads"), &headCount, 0);
     for (ape::xml::XmlElement* child = xml->FirstChildElement(kElem_Collection); child;
          child = child->NextSiblingElement(kElem_Collection)) {
         auto* collection = new DragonCollection;

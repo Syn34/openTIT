@@ -34,11 +34,11 @@ constexpr int kState_Hit = 4;
 constexpr int kState_AfterAlert = 5;
 
 constexpr uint32_t kClip_Alerted = ape::NameHash("VisualDetection");  // NOTE: clip names unknown
-constexpr uint32_t kClip_Investigate = 0xA4E2036Fu;
+constexpr uint32_t kClip_AudioDetection = ape::NameHash("AudioDetection");
 
 // Messages (NOTE: names unknown; grouped by what the sentry does with them).
 constexpr uint32_t kMsg_AlarmA = ape::NameHash("MeleeHit");
-constexpr uint32_t kMsg_AlarmB = 0xF00B0E9Bu;
+constexpr uint32_t kMsg_BlastHit = ape::NameHash("BlastHit");
 constexpr uint32_t kMsg_AlarmC = 0x61F07A50u;
 constexpr uint32_t kMsg_SetReceiver = ape::NameHash("Following");
 constexpr uint32_t kMsg_VisionOff = ape::NameHash("DisableVision");
@@ -71,7 +71,7 @@ void SentryAI::OnMessage(const entity::EntityMessage& msg)
 {
     switch (msg.id) {
     case kMsg_AlarmA:
-    case kMsg_AlarmB:
+    case kMsg_BlastHit:
     case kMsg_AlarmC:
     case kEvent_SentryHit:
         if (state != kState_Hit)
@@ -205,7 +205,7 @@ void SentryAI::EnterState()
         break;
     }
     case kState_Investigate:
-        PlayClip(kClip_Investigate);
+        PlayClip(kClip_AudioDetection);
         break;
     case kState_Formation:
         PlayClip(idleClip);

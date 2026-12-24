@@ -48,7 +48,7 @@ constexpr uint32_t kEvent_ReleaseBeer = ape::NameHash("DetachBeer");
 // Body properties of a thrown beer: the slot it was thrown at, and whether
 // it counts as served (no miss when it is lost).
 constexpr uint32_t kProp_TargetSeat = ape::NameHash("slot");
-constexpr uint32_t kProp_Served = 0x516CC502u;
+constexpr uint32_t kProp_IgnoreBeer = ape::NameHash("IgnoreBeer");
 
 // Director script states. NOTE: names unknown.
 constexpr uint32_t kScript_Served = 0x25640E74u;
@@ -59,8 +59,8 @@ constexpr uint32_t kScript_Over = 0xC6A7094Eu;
 constexpr uint32_t kScript_SlideStart = ape::NameHash("onNewLaneMove");
 constexpr uint32_t kScript_ThirstyCustomer = ape::NameHash("onTellMutlipleBeers");  // a customer wanting more than one beer
 // Beer entity script states.
-constexpr uint32_t kBeer_Thrown = 0xC01710E7u;
-constexpr uint32_t kBeer_Caught = 0xA2B3471Bu;
+constexpr uint32_t kBeer_Thrown = ape::NameHash("OnThrown");
+constexpr uint32_t kBeer_Caught = ape::NameHash("OnCaught");
 constexpr uint32_t kBeer_Broken = ape::NameHash("Destroy");
 // Director script variable holding the misses at the end.
 constexpr uint32_t kVar_Misses = ape::NameHash("numBeersFailed");
@@ -209,7 +209,7 @@ void BartenderMinigame::PopCommand()
 }
 
 // @func 0x003A4030 BartenderMinigame::Reset
-// The tutorial variant (general flag 0xCD9D94BE) starts with every control
+// The tutorial variant (general flag "StartDisabled") starts with every control
 // off and the score hidden; the sequencer turns them on.
 void BartenderMinigame::Reset()
 {
@@ -382,7 +382,7 @@ void BartenderMinigame::ReleaseBeer(entity::Entity* beer)
         entity::RigidBodyRemoveContactListener(body, static_cast<entity::EntityInterface17C*>(this));
         entity::RigidBodyRemoveEntityListener(body, static_cast<entity::EntityInterface180*>(this));
         body->RemoveProperty(kProp_TargetSeat);
-        body->RemoveProperty(kProp_Served);
+        body->RemoveProperty(kProp_IgnoreBeer);
     }
     beer->Release(true);
 }
@@ -519,11 +519,11 @@ void BartenderMinigame::ProcessSpilledBeers()
                     body->RemoveProperty(kProp_TargetSeat);
                 }
             }
-            if (BodyHasProperty(body, kProp_Served)) {
-                wasServed = body->GetProperty(kProp_Served) != 0;
+            if (BodyHasProperty(body, kProp_IgnoreBeer)) {
+                wasServed = body->GetProperty(kProp_IgnoreBeer) != 0;
                 if (!breaks)
                     continue;
-                body->RemoveProperty(kProp_Served);
+                body->RemoveProperty(kProp_IgnoreBeer);
             }
             if (!breaks)
                 continue;
@@ -556,8 +556,8 @@ void BartenderMinigame::ProcessCaughtBeers()
         bool wasServed = false;
         if (BodyHasProperty(body, kProp_TargetSeat))
             seatIndex = int64_t(body->GetProperty(kProp_TargetSeat));
-        if (BodyHasProperty(body, kProp_Served))
-            wasServed = body->GetProperty(kProp_Served) != 0;
+        if (BodyHasProperty(body, kProp_IgnoreBeer))
+            wasServed = body->GetProperty(kProp_IgnoreBeer) != 0;
         if (seatIndex == -1)
             continue;
         Seat& seat = seats[size_t(seatIndex)];
@@ -1095,7 +1095,7 @@ void BartenderMinigame::Interface180Slot6(void* bodyIn)
 {
     auto* body = static_cast<physics::WorldObject*>(bodyIn);
     body->RemoveProperty(kProp_TargetSeat);
-    body->RemoveProperty(kProp_Served);
+    body->RemoveProperty(kProp_IgnoreBeer);
     for (size_t i = 0; i < liveBeers.size(); ++i) {
         if (liveBeers[i].body == bodyIn) {
             liveBeers.erase(liveBeers.begin() + std::ptrdiff_t(i));
@@ -1167,7 +1167,7 @@ void BartenderMinigame::ThrowBeer()
     entity::RigidBodyAddEntityListener(body, static_cast<entity::EntityInterface180*>(this));
     liveBeers.push_back({body, beer});
     body->SetProperty(kProp_TargetSeat, currentSlot);
-    body->SetProperty(kProp_Served, throwServed ? 1u : 0u);
+    body->SetProperty(kProp_IgnoreBeer, throwServed ? 1u : 0u);
     ++seat.beersInFlight;
 }
 

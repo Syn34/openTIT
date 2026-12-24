@@ -722,7 +722,7 @@ constexpr uint32_t kGuiEvent_ScreenOpen2 = 0x0D;
 constexpr uint32_t kGuiEvent_ScreenClose = 0x0F;
 constexpr uint32_t kGuiEvent_Refresh = 0x10;
 
-constexpr uint32_t kHideoutMenu_Goals = 0x2794C5CFu;   // NOTE: name from its "Goal_*" scripts
+constexpr uint32_t kHideoutMenu_Goals = ape::NameHash("GoalSelect");   // NOTE: name from its "Goal_*" scripts
 
 // Option descriptions by option object.
 struct OptionDesc {
@@ -1948,11 +1948,11 @@ constexpr uint32_t kButton_Continue = kButton_Resume;   // 0x0CD71CA7, also "go"
 constexpr uint32_t kTitle_LevelSelect = ape::NameHash("SinglePlayer");
 constexpr uint32_t kTitle_Debug1D = ape::NameHash("LevelEditor");
 constexpr uint32_t kTitle_Main = ape::NameHash("ArtViewer");
-constexpr uint32_t kTitle_Servers = 0xA1D8753Au;
+constexpr uint32_t kTitle_Servers = ape::NameHash("MultiPlayer");
 // Server list buttons.
 constexpr uint32_t kServers_Join = ape::NameHash("Create");
 constexpr uint32_t kServers_Refresh = ape::NameHash("Refresh");
-constexpr uint32_t kServers_Entry = 0x1CC74C33u;
+constexpr uint32_t kServers_Entry = ape::NameHash("HostName");
 // Levels the two level pages start. NOTE: names unknown.
 constexpr uint32_t kLevel_SelectA = ape::NameHash("Fight Room");
 constexpr uint32_t kLevel_SelectB = 0x27D2FA74u;

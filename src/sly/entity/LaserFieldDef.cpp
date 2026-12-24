@@ -57,8 +57,8 @@ void LaserFieldDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* 
     elem->GetFloat(0x6A396AA4u, &field_B0, defaults.field_B0);
     elem->GetFloat(0x21641C05u, &field_B4, defaults.field_B4);
     elem->GetFloat(ape::NameHash("LifetimeMax"), &field_B8, defaults.field_B8);
-    elem->GetBool(0xBA6158CDu, &field_BC, defaults.field_BC);
-    elem->GetBool(0xA499B8DAu, &field_BD, defaults.field_BD);
+    elem->GetBool(ape::NameHash("IsAnimated"), &field_BC, defaults.field_BC);
+    elem->GetBool(ape::NameHash("AnimateOffscreen"), &field_BD, defaults.field_BD);
     elem->GetBool(0xF016EED0u, &playersTrip, defaults.playersTrip);
 }
 

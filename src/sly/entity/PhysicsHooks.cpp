@@ -81,7 +81,7 @@ physics::Body* CloneNamed(const physics::Body& source, const char* name)
 
 // Properties of a template body that the bodies made from it get too (0x00AC6838).
 constexpr uint32_t kTemplateProperties[10] = { ape::NameHash("SurfaceType"), ape::NameHash("EdgeGrab"), ape::NameHash("NoEdgeGrab"), 0xC2928F03u, ape::NameHash("Climbable"),
-                                               0x15E9DC74u, 0xCEFFA2BEu, 0x67E6342Bu, ape::NameHash("NoRespawn"), 0x31893CA2u };
+                                               ape::NameHash("ClimbableAttach"), 0xCEFFA2BEu, 0x67E6342Bu, ape::NameHash("NoRespawn"), 0x31893CA2u };
 
 void CopyTemplateProperties(physics::Body& to, const physics::Body& from)
 {

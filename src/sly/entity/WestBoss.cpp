@@ -41,7 +41,7 @@ constexpr uint32_t kMsg_PhaseTwoDone[3] = {0x662AFE51u, 0x662AFE52u, 0x662AFE53u
 constexpr uint32_t kMsg_Defeated = ape::NameHash("WestBossFinished");
 constexpr uint32_t kMsg_Restart = ape::NameHash("StartWestBossTutorial");
 constexpr uint32_t kMsg_ValveTurned = 0x35A7B402u;
-constexpr uint32_t kMsg_EntityReleased = 0xCCF83851u;
+constexpr uint32_t kMsg_EntityReleased = ape::NameHash("EntityDeath");
 constexpr uint32_t kMsg_MinesLanded = 0xC8C4545Bu;
 constexpr uint32_t kEventGroup = ape::NameHash("EntityWestBossGroup");
 // Layer 1 step of each action kind (0x00F6471C).

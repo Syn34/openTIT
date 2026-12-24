@@ -19,8 +19,8 @@ constexpr uint32_t kAttrLayerFloatVar = 0xA4871DCBu;  // NOTE: name unknown
 constexpr uint32_t kAttrReset10 = ape::NameHash("ForceReset");
 constexpr uint32_t kAttrReset11 = 0x399AA9F7u;        // NOTE: name unknown
 constexpr uint32_t kAttrEntityNameVar = AnimHash("EntityNameVar");
-constexpr uint32_t kAttrScore18 = 0xECCE69B4u;        // NOTE: name unknown
-constexpr uint32_t kAttrScore1C = 0xDC6BAA58u;        // NOTE: name unknown
+constexpr uint32_t kAttrScoreSenderObject = ape::NameHash("SenderObject");
+constexpr uint32_t kAttrScoreSenderEntity = ape::NameHash("SenderEntity");
 constexpr uint32_t kAttrScore20 = 0x33D74B44u;        // NOTE: name unknown
 constexpr uint32_t kAttrData = AnimHash("Data");
 constexpr uint32_t kAttrType = AnimHash("Type");
@@ -31,14 +31,14 @@ constexpr uint32_t kAttrTargetVar = AnimHash("TargetVar");
 constexpr uint32_t kAttrValue = AnimHash("value");
 constexpr uint32_t kAttrState28 = 0x9C3FA861u;        // NOTE: name unknown
 constexpr uint32_t kAttrAllow = AnimHash("Allow");
-constexpr uint32_t kAttrBinocucomMode = 0x19AD5C28u;  // NOTE: name unknown
+constexpr uint32_t kAttrHelpTextType = ape::NameHash("HelpTextType");
 
 // Score event types, by index (console table 0x00F65BF8; entry 0 is "none").
 constexpr int kScoreEventTypeCount = 33;
 constexpr uint32_t kScoreEventTypes[kScoreEventTypeCount] = {
-    0x00000000u, ape::NameHash("Destroy"), ape::NameHash("Collect"), ape::NameHash("Alert"), 0xA0D76C20u, 0x57C506B6u, ape::NameHash("Timer"),
+    0x00000000u, ape::NameHash("Destroy"), ape::NameHash("Collect"), ape::NameHash("Alert"), ape::NameHash("TriggerEnter"), ape::NameHash("TriggerExit"), ape::NameHash("Timer"),
     ape::NameHash("BinocucomPhoto"), ape::NameHash("BinocucomRecord"), ape::NameHash("BinocucomShow"), ape::NameHash("BinocucomTimer"), ape::NameHash("SwitchOn"), ape::NameHash("SwitchOff"), ape::NameHash("gameMechanicComplete"),
-    0xAC70D594u, ape::NameHash("rollerFinished"), 0x69988172u, 0xFE2D0293u, 0x65631C62u, ape::NameHash("hitByPushBlock"), 0xDFEA6076u,
+    0xAC70D594u, ape::NameHash("rollerFinished"), ape::NameHash("EntityDamaged"), 0xFE2D0293u, 0x65631C62u, ape::NameHash("hitByPushBlock"), 0xDFEA6076u,
     ape::NameHash("pushBlockLocked"), ape::NameHash("DamageFinal"), ape::NameHash("proxyPointReached"), ape::NameHash("damageMoverComplete"), ape::NameHash("damageChainMoverComplete"), ape::NameHash("AttachSpline"), ape::NameHash("entitySleep"),
     ape::NameHash("Custom"), ape::NameHash("BombPocket"), 0xFB0005EAu, 0x5E503067u, ape::NameHash("knockedOffBall"),
 };
@@ -224,8 +224,8 @@ private:
     uint32_t m_object = 0;         // +0x0C "object"
     uint32_t m_entity = 0;         // +0x10 "Entity"
     uint32_t m_entityNameVar = 0;  // +0x14 "EntityNameVar"
-    uint32_t m_hash18 = 0;         // +0x18 attribute 0xECCE69B4
-    uint32_t m_hash1C = 0;         // +0x1C attribute 0xDC6BAA58
+    uint32_t m_hash18 = 0;         // +0x18 attribute "SenderObject"
+    uint32_t m_hash1C = 0;         // +0x1C attribute "SenderEntity"
     uint32_t m_hash20 = 0;         // +0x20 attribute 0x33D74B44
     uint32_t m_data = 0;           // +0x24 "Data"
     int32_t m_type = 0;            // +0x28 index of "Type" in kScoreEventTypes
@@ -245,8 +245,8 @@ ApeAnimScriptCommand* ScoreEventCommand::Create(XmlElement* element) const
     element->GetHash(kAttrObject, &command->m_object, 0);
     element->GetHash(kAttrEntity, &command->m_entity, command->m_entity);
     element->GetHash(kAttrEntityNameVar, &command->m_entityNameVar, command->m_entityNameVar);
-    element->GetHash(kAttrScore18, &command->m_hash18, command->m_hash18);
-    element->GetHash(kAttrScore1C, &command->m_hash1C, command->m_hash1C);
+    element->GetHash(kAttrScoreSenderObject, &command->m_hash18, command->m_hash18);
+    element->GetHash(kAttrScoreSenderEntity, &command->m_hash1C, command->m_hash1C);
     element->GetHash(kAttrScore20, &command->m_hash20, command->m_hash20);
     element->GetHash(kAttrData, &command->m_data, command->m_data);
     uint32_t type = 0;
@@ -263,8 +263,8 @@ ApeAnimScriptCommand* ScoreEventCommand::Create(XmlElement* element) const
 
 // @func 0x00086000 ScoreEventCommand::Execute
 // Posts a statistics game event about an entity ("object"/"Entity", or the
-// entity named by "EntityNameVar") caused by another (attribute 0xECCE69B4
-// object, or the entity named by 0x33D74B44 / 0xDC6BAA58). The event type is
+// entity named by "EntityNameVar") caused by another (attribute "SenderObject"
+// object, or the entity named by 0x33D74B44 / "SenderEntity"). The event type is
 // the index of "Type".
 void ScoreEventCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState*)
 {
@@ -438,7 +438,7 @@ public:
 private:
     uint32_t m_object = 0;  // +0x0C "object"
     uint32_t m_entity = 0;  // +0x10 "Entity"
-    uint32_t m_mode = 0;    // +0x14 attribute 0x19AD5C28
+    uint32_t m_mode = 0;    // +0x14 attribute "HelpTextType"
 };
 
 // @func 0x00086DD8 BinocucomModeCommand::BinocucomModeCommand
@@ -454,7 +454,7 @@ ApeAnimScriptCommand* BinocucomModeCommand::Create(XmlElement* element) const
     auto* command = new BinocucomModeCommand();
     element->GetHash(kAttrObject, &command->m_object, 0);
     element->GetHash(kAttrEntity, &command->m_entity, 0);
-    element->GetHash(kAttrBinocucomMode, &command->m_mode, 0);
+    element->GetHash(kAttrHelpTextType, &command->m_mode, 0);
     return command;
 }
 

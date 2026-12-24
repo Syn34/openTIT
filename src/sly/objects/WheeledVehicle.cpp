@@ -60,7 +60,7 @@ constexpr uint32_t kDamage_Water = ape::NameHash("Water");
 // Script state of a hit that did not destroy the vehicle.
 constexpr uint32_t kScript_Hit = ape::NameHash("onHitReact");
 // Game event sent to a character the vehicle runs into.
-constexpr uint32_t kEvent_RunOver = 0xCABD90E7u;   // NOTE: name unknown
+constexpr uint32_t kEvent_RunOver = ape::NameHash("VehicleHit");
 // Collision layers the contact code tells apart. NOTE: names from use.
 constexpr uint32_t kLayer_Static = 1;
 constexpr uint32_t kLayer_3 = 3;
@@ -1146,7 +1146,7 @@ constexpr uint32_t kElem_Effects = ape::NameHash("Effects");
 constexpr uint32_t kElem_Chassis = ape::NameHash("Chassis");
 constexpr uint32_t kElem_Engine = ape::NameHash("engine");
 constexpr uint32_t kElem_Transmission = ape::NameHash("transmission");
-constexpr uint32_t kElem_Body = 0xC539E29Cu;             // NOTE: name unknown (chassisColDefName, hit reactions)
+constexpr uint32_t kElem_GameData = ape::NameHash("GameData");             // chassisColDefName, hit reactions
 constexpr uint32_t kElem_DriverInput = ape::NameHash("driverInput");
 constexpr uint32_t kElem_Steering = ape::NameHash("Steering");
 constexpr uint32_t kElem_Brake = ape::NameHash("brake");
@@ -1255,7 +1255,7 @@ void WheeledVehicleDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEleme
         case kElem_Transmission:
             transmission.Parse(root, child);
             break;
-        case kElem_Body:
+        case kElem_GameData:
             if (const char* name = child->GetString("chassisColDefName"))
                 ape::StrNCopy(s.chassisColDefName, name, 0x20);
             ReadVec3(child, 0x9D34EB3Bu, s.field_3A0);
@@ -1312,17 +1312,17 @@ void WheeledVehicleDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEleme
             break;
         case kElem_Collision:
             child->GetHash(kAttr_Script, &s.collisionScript, s.collisionScript);
-            ReadFloat(child, 0xD7D971C4u, s.contactEffectInterval);
+            ReadFloat(child, ape::NameHash("MinTimeInterval"), s.contactEffectInterval);
             ReadFloat(child, 0x5C5F952Fu, s.contactEffectSpeed);
             ReadFloat(child, ape::NameHash("triggerProxyRadius"), s.triggerProxyRadius);
             ReadVec3(child, ape::NameHash("triggerProxyOffset"), s.triggerProxyOffset);
             break;
         case kElem_5F0:
             child->GetHash(kAttr_Script, &s.script5F0, s.script5F0);
-            ReadFloat(child, 0xD7D971C4u, s.field_5F4);
+            ReadFloat(child, ape::NameHash("MinTimeInterval"), s.field_5F4);
             break;
         case kElem_Reorient:
-            child->GetBool(0x8DC875B2u, &s.reorient, s.reorient);
+            child->GetBool(ape::NameHash("EnableAuto"), &s.reorient, s.reorient);
             break;
         case kElem_Combat:
             ReadFloat(child, 0xDE42FB0Cu, s.contactDropInterval);
@@ -1331,7 +1331,7 @@ void WheeledVehicleDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEleme
                 const float speed = s.contactDropSpeedSq * kMphToMetresPerSecond;
                 s.contactDropSpeedSq = speed * speed;
             }
-            child->GetBool(0x28CC0379u, &s.contactDropAlways, s.contactDropAlways);
+            child->GetBool(ape::NameHash("AllowReverse"), &s.contactDropAlways, s.contactDropAlways);
             break;
         default:
             break;

@@ -110,7 +110,7 @@ public:
 
     ape::ApeTArray<ScriptPropertyOverride> overridesA{16, nullptr, true};   // +0xB4 (child element 0xC3B709C0)
     ape::ApeTArray<ScriptPropertyOverride> overridesB{16, nullptr, true};   // +0xC8 (child element 0xB921AB51)
-    float field_DC = 100.0f;            // +0xDC attribute 0xA7D74568
+    float field_DC = 100.0f;            // +0xDC attribute "HealthMax"
     uint32_t field_E0 = 0;              // +0xE0 attribute 0xF89FDD94 (hash)
     uint32_t field_E4 = 0;              // +0xE4 attribute 0x7973EFA5 (hash)
     bool field_E8 = false;              // +0xE8 attribute 0x2243757F
@@ -132,7 +132,7 @@ public:
 // common block).
 struct PhysicalSettings {
     ape::Vec3 field_00{};               // placement +0xF0, description +0xD0 (attribute 0xADDC2CDD)
-    ape::Vec3 rotation{};               // +0x100 / +0xE0 radians (attribute 0x0948D097, in degrees)
+    ape::Vec3 rotation{};               // +0x100 / +0xE0 radians (attribute "AngVelocity", in degrees)
     float field_20 = 0.0f;              // +0x110 / +0xF0
 };
 
@@ -228,13 +228,13 @@ public:
     PhysicalSettings settings{{}, {}, 1.0f};   // +0xF0 (field_20: attribute 0xCEDD379A)
     float field_114 = 0.0f;             // +0x114 attribute 0x04B70827
     float field_118 = 0.5f;             // +0x118 attribute 0x001FE6E0
-    float field_11C = 0.5f;             // +0x11C attribute 0x94E315E2
+    float field_11C = 0.5f;             // +0x11C attribute "StopDamp"
     float field_120 = 0.0f;             // +0x120 attribute 0x7D4D7117
-    float field_124 = 0.0f;             // +0x124 attribute 0x53CAD6F8
+    float field_124 = 0.0f;             // +0x124 attribute "RotStrength"
     uint32_t field_128 = 0;             // +0x128 attribute 0x6C3F4814 (hash)
-    float field_12C = 0.0f;             // +0x12C attribute 0xD1A77009
+    float field_12C = 0.0f;             // +0x12C attribute "ReticleDistance"
     bool field_130 = false;             // +0x130 attribute 0x07248538
-    uint32_t field_134 = 0;             // +0x134 attribute 0x7DFA87B7 (hash)
+    uint32_t field_134 = 0;             // +0x134 attribute "GunObj" (hash)
     uint32_t field_138 = 0;             // +0x138 attribute 0xD49CCAAE (hash)
     bool field_13C = false;             // +0x13C attribute 0xB8A0F299
     uint32_t field_140 = 0;             // +0x140
@@ -278,7 +278,7 @@ public:
     PhysicalSettings settings{{}, {}, 1.0f};   // +0xF0 (field_20: attribute 0xCEDD379A)
     float field_114 = 10.0f;            // +0x114 attribute 0x04B70827
     float field_118 = 1.0f;             // +0x118 attribute 0x9FC855CA
-    float field_11C = 40.0f;            // +0x11C attribute 0xB595B151
+    float field_11C = 40.0f;            // +0x11C attribute "ShootRadius"
     bool field_120 = false;             // +0x120 attribute 0x7883C439
     uint32_t field_124 = 0;             // +0x124 attribute 0x4578545F (hash)
     uint32_t field_128 = 0;             // +0x128 attribute 0x00241C53 (hash)
@@ -389,7 +389,7 @@ public:
     using ActorPlacement::ActorPlacement;
     ~ActorGroupPlacement() override;
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;   // 0x001AA57C
-    // Attributes 0x4E14723F, 0x6A96C7DB, 0xEAEDFCE1, 0x0A924DA2.
+    // Attributes "FinishedTime", 0x6A96C7DB, 0xEAEDFCE1, 0x0A924DA2.
     float field_F0[4] = {};             // +0xF0..+0xFC
     bool field_100 = false;             // +0x100 attribute 0x317F6BB4
 };
@@ -404,7 +404,7 @@ public:
     using ActorPlacement::ActorPlacement;
     ~HitCounterActorPlacement() override;
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;   // 0x001ABA70
-    // Attributes 0x8722570B, 0x1E6104E5, 0x08B6A993, 0x14EE18CD, 0x4E14723F.
+    // Attributes 0x8722570B, 0x1E6104E5, "InterpSpeed", "DecaySpeed", "FinishedTime".
     float field_F0[5] = {};             // +0xF0..+0x100
     // +0x104 bits 30/31 are handed on (attributes 0x994327AD / 0x609A61B6).
     uint32_t flags_104 = 0;
@@ -425,8 +425,8 @@ public:
     // sound actor placement loader).
     void Parse(ape::xml::XmlElement* elem);
     // One value per sound slot (-FLT_MAX: unset). NOTE: role assumed to be
-    // the slot's time; attributes 0xD5F932F0, 0xEABE8E36, 0x800ACF3A,
-    // 0xF9217A56, 0x7BA17740, 0xA9262FCF, 0xA88C3581.
+    // the slot's time; attributes "TimeStartup", 0xEABE8E36, "TimeRampup",
+    // 0xF9217A56, 0x7BA17740, 0xA9262FCF, "TimeRampdown".
     float slotTimes[7] = {-3.4028235e38f, -3.4028235e38f, -3.4028235e38f, -3.4028235e38f, -3.4028235e38f,
                           -3.4028235e38f, -3.4028235e38f};   // +0xF0..+0x108
     float field_10C = 0.0f;             // +0x10C attribute 0x7B2F95A0
@@ -472,10 +472,10 @@ public:
     using ActorPlacement::ActorPlacement;
     ~ScriptObjectActorPlacement() override;
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;   // 0x001BDFE8
-    float field_F0[3] = {};             // +0xF0..+0xF8 attribute 0x7DDB2524
+    float field_F0[3] = {};             // +0xF0..+0xF8 attribute "LaunchRot"
     float field_100 = 0.0f;             // +0x100 attribute 0x7DDB32EA
-    float field_104 = -1.0f;            // +0x104 attribute 0xE14281CC (not handed on)
-    // Attributes 0x7D0D427B, 0xE019565D, 0x846B9DA2.
+    float field_104 = -1.0f;            // +0x104 attribute "BallisticHeight" (not handed on)
+    // Attributes "IsBallistic", 0xE019565D, "NoInterrupt".
     bool field_108[3] = {};             // +0x108..+0x10A
 };
 struct ScriptObjectActorInstanceDesc : ActorInstanceDesc {
@@ -493,7 +493,7 @@ public:
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;   // 0x001BF6C0
     // The sound actor attributes and the switch's own (0x001BF2A0).
     void Parse(ape::xml::XmlElement* elem);
-    uint32_t switchState = 0;           // +0x110 0 "off", 1 "on" (attribute 0xC03F596F)
+    uint32_t switchState = 0;           // +0x110 0 "off", 1 "on" (attribute "StartState")
     float field_114 = -1.0f;            // +0x114 attribute 0xA6710C18
     bool field_118[2] = {};             // +0x118, +0x119 attributes 0xD28465E5, 0xF0169515
 };
@@ -526,7 +526,7 @@ public:
     using SoundActorPlacement::SoundActorPlacement;
     ~SoundActorB16B48Placement() override;
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;   // 0x001C3308
-    float field_110 = 0.0f;             // +0x110 attribute 0x2DF33CE3
+    float field_110 = 0.0f;             // +0x110 attribute "ActivationTime"
 };
 struct SoundActorB16B48InstanceDesc : SoundActorInstanceDesc {
     using SoundActorInstanceDesc::SoundActorInstanceDesc;
@@ -555,10 +555,10 @@ public:
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;   // 0x001C6FB0
     // The sound actor attributes and the tracked triggers (0x001C6838).
     void Parse(ape::xml::XmlElement* elem);
-    uint32_t field_110 = 0;             // +0x110 attribute 0x2DF2E2B5 (hash)
+    uint32_t field_110 = 0;             // +0x110 attribute "ActivationSpln" (hash)
     uint32_t field_114 = 0;             // +0x114 attribute 0x53FFAFC2 (hash)
-    float field_118 = -1.0f;            // +0x118 attribute 0x667AB4F5
-    float field_11C = -1.0f;            // +0x11C attribute 0x7A392528
+    float field_118 = -1.0f;            // +0x118 attribute "DetectRadius"
+    float field_11C = -1.0f;            // +0x11C attribute "ActivationRadius"
     SoundActorB16DB0Records records{};  // +0x120
     // +0x300 bits 30/31 are handed on: 31 set when records were given, 30
     // attribute 0xA8DB95B1.
@@ -582,8 +582,8 @@ public:
     // The sound actor attributes and the turret's own (0x001CB740).
     void Parse(ape::xml::XmlElement* elem);
     uint32_t field_110 = 0;             // +0x110 attribute 0x53FFAFC2 (hash)
-    // +0x114..+0x12C attributes 0x09198A77, 0x58E70C1B, 0x0B109E97,
-    // 0x0B10795B, 0x0B13D227 (those three not negative), 0x667AB4F5, 0xDBA26CDA.
+    // +0x114..+0x12C attributes 0x09198A77, "AttackDelay", 0x0B109E97,
+    // 0x0B10795B, 0x0B13D227 (those three not negative), "DetectRadius", 0xDBA26CDA.
     float field_114[7] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, -1.0f};
     int32_t field_130 = -1;             // +0x130 attribute 0x9F5A4080
     bool field_134[2] = {true, true};   // +0x134, +0x135 attributes 0x3EFBF433, 0x4128CDCD
@@ -602,7 +602,7 @@ public:
     ~SoundActorB17728Placement() override;
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;   // 0x001D4620
     uint32_t field_110 = 0;             // +0x110 attribute 0x53FFAFC2 (hash)
-    float field_114 = 0.0f;             // +0x114 attribute 0x667AB4F5
+    float field_114 = 0.0f;             // +0x114 attribute "DetectRadius"
 };
 struct SoundActorB17728InstanceDesc : SoundActorInstanceDesc {
     using SoundActorInstanceDesc::SoundActorInstanceDesc;
@@ -675,14 +675,14 @@ public:
     float field_F0[2] = {};             // +0xF0 attribute 0x64231FD8
     float field_F8[2] = {};             // +0xF8 attribute 0x64231EEA
     // +0x100..+0x120 attributes 0x161851F3, 0xEFE3F2BE, 0x80F96352, 0x93116591,
-    // 0x3F7939FE, 0x04623C7C, 0xDEC8B85D, 0xF24070D0, 0x6350BDB4 (hashes).
+    // 0x3F7939FE, 0x04623C7C, 0xDEC8B85D, "EmbedArrow", 0x6350BDB4 (hashes).
     uint32_t names[9] = {};
-    float field_124 = 0.0f;             // +0x124 attribute 0xC6BA9BDE
+    float field_124 = 0.0f;             // +0x124 attribute "ProjectileSpeed"
     float field_128 = 0.0f;             // +0x128 attribute 0xBE5301F3
     float field_12C = 0.0f;             // +0x12C attribute 0x48CDF4C0
     float field_130 = 0.0f;             // +0x130 attribute 0x81B5B597
-    // +0x134..+0x13B attributes 0x6C2C79EC, 0x33DA09EF, 0xF9C0C1B5,
-    // 0x1E85A989, 0xD6F80AE3, 0x850F9FE3, 0x4DE83B5A, 0x6BDE6A90.
+    // +0x134..+0x13B attributes 0x6C2C79EC, "RopeEnabled", 0xF9C0C1B5,
+    // 0x1E85A989, 0xD6F80AE3, 0x850F9FE3, "RayCastSpline", "HoldCam".
     bool field_134[8] = {false, true, false, true, true, false, false, false};
 };
 struct TweenActorInstanceDesc : ActorInstanceDesc {
@@ -731,8 +731,8 @@ public:
     ape::Vec3 field_100{};              // +0x100 attribute 0xEF4DDD13
     // +0x110 orientation (attribute 0xC7400937, Euler angles in degrees).
     ape::Vec4 rotation{0.0f, 0.0f, 0.0f, 1.0f};
-    float field_120 = 0.0f;             // +0x120 attribute 0xDD61F47C
-    float field_124 = 0.0f;             // +0x124 attribute 0x3CC6000D
+    float field_120 = 0.0f;             // +0x120 attribute "StealTime"
+    float field_124 = 0.0f;             // +0x124 attribute "FailDamage"
     float field_128 = 0.0f;             // +0x128 attribute 0x6AA47C5A
     uint32_t field_12C = 0;             // +0x12C attribute 0x6AA4B8C7 (hash)
     bool field_130 = false;             // +0x130 attribute 0xEA3BBF97
@@ -748,7 +748,7 @@ public:
     using ScriptedEntityPlacement::ScriptedEntityPlacement;
     ~PlacementB16088() override;
     // The scripted attributes, the word and up to four points (children
-    // 0x65AF9A49, attribute 0x01968AD4) (0x001B5438).
+    // 0x65AF9A49, attribute "OffsetXY") (0x001B5438).
     void Parse(ape::xml::XmlElement* elem);
 
     using Entry = entity::PushBlockDef::Point;
@@ -766,7 +766,7 @@ struct InstanceDescB16088 : ScriptedInstanceDesc {
 };
 
 // Placement of the definitions with registry flag 0x40 (vtable 0x00B138E8,
-// 0xD0 bytes; element 0xEBE54755): a binding list and a script name.
+// 0xD0 bytes; element "EntitySimple"): a binding list and a script name.
 // NOTE: the entity class is not identified.
 class PlacementB138E8 : public EntityPlacement {
 public:

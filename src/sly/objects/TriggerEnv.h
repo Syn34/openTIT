@@ -26,7 +26,7 @@ constexpr uint32_t kAttr_DamageValue2    = 0x96B07E43;
 constexpr uint32_t kAttr_KnockbackImpulse = ape::NameHash("KnockbackImpulse");
 constexpr uint32_t kAttr_DamageFlag0     = 0xC53B9DE4;
 constexpr uint32_t kAttr_DamageFlag1     = 0xF7C51457;
-constexpr uint32_t kAttr_DamageFlag2     = 0x013BDD92;
+constexpr uint32_t kAttr_DamageForceWipe     = ape::NameHash("ForceWipe");
 constexpr uint32_t kAttr_DamageFlag3     = 0x23872185;
 
 // The damage parameters shared by the definition, placement and instance.

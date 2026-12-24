@@ -27,7 +27,7 @@ constexpr uint32_t kAttrSpeedOverride = AnimHash("SpeedOverride");
 constexpr uint32_t kAttrRateBoth = 0x690E3A7Du;       // NOTE: name unknown; per-second rate for both slots
 constexpr uint32_t kAttrRate1C = 0x6EC98295u;         // NOTE: name unknown
 constexpr uint32_t kAttrRate20 = 0x6EC981A7u;         // NOTE: name unknown
-constexpr uint32_t kAttrAngle24 = 0x82946CACu;        // NOTE: name unknown (degrees, stored in radians)
+constexpr uint32_t kAttrLaunchAngleOverride = ape::NameHash("LaunchAngleOverride");        // degrees, stored in radians
 constexpr uint32_t kAttrForceReset = AnimHash("ForceReset");
 constexpr uint32_t kAttrDef10 = ape::NameHash("noTransition");
 constexpr uint32_t kAttrDef11 = 0xA18DAB9Fu;          // NOTE: name unknown
@@ -359,7 +359,7 @@ private:
     float m_speedOverride = 0.0f; // +0x18 "SpeedOverride"
     float m_interval1C = 0.0f;    // +0x1C 1 / rate (attributes 0x690E3A7D, 0x6EC98295)
     float m_interval20 = 0.0f;    // +0x20 1 / rate (attributes 0x690E3A7D, 0x6EC981A7)
-    float m_angle = 0.0f;         // +0x24 attribute 0x82946CAC (radians)
+    float m_angle = 0.0f;         // +0x24 attribute "LaunchAngleOverride" (radians)
     bool m_forceReset = false;    // +0x28 "ForceReset"
 };
 
@@ -387,7 +387,7 @@ SwapWeaponCommand::SwapWeaponCommand(XmlElement* element)
         m_interval1C = 1.0f / rate;
     if (element->GetFloat(kAttrRate20, &rate, 0.0f) == ape::xml::kQuery_Ok && rate > 0.0f)
         m_interval20 = 1.0f / rate;
-    if (element->GetFloat(kAttrAngle24, &m_angle, 0.0f) == ape::xml::kQuery_Ok)
+    if (element->GetFloat(kAttrLaunchAngleOverride, &m_angle, 0.0f) == ape::xml::kQuery_Ok)
         m_angle *= kDegToRad;
     element->GetBool(kAttrForceReset, &m_forceReset, false);
 }

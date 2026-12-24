@@ -92,8 +92,8 @@ namespace {
 
 // The game's listener message of pause/level events and its arguments.
 constexpr uint32_t kListen_Game = 0x846BF162u;
-constexpr uint32_t kGameMsg_LevelLeave = 0x772EE2B4u;
-constexpr uint32_t kGameMsg_JobFailed = 0x2EB3CC8Bu;
+constexpr uint32_t kGameMsg_LevelLeave = ape::NameHash("OnResetLevel");
+constexpr uint32_t kGameMsg_JobFailed = ape::NameHash("PauseEnabled");
 
 // Item wheels of the characters (type 0x400 elements, 0x00F64D2C..0x00F64D38)
 // and the other HUD elements the level states use. NOTE: names unknown.

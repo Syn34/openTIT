@@ -25,10 +25,10 @@ constexpr uint32_t kAttrComponentName = AnimHash("ComponentName");
 constexpr uint32_t kAttrChain1C = 0x002480E8u;   // NOTE: name unknown
 constexpr uint32_t kAttrIterate = AnimHash("iterate");
 constexpr uint32_t kAttrSpring = AnimHash("spring");
-constexpr uint32_t kAttrChain28 = 0x390C8892u;   // NOTE: name unknown
-constexpr uint32_t kAttrChain2C = 0x38714C6Bu;   // NOTE: name unknown
+constexpr uint32_t kAttrChainDampWorld = ape::NameHash("DampWorld");
+constexpr uint32_t kAttrChainDampLocal = ape::NameHash("DampLocal");
 constexpr uint32_t kAttrAngleMax = AnimHash("AngleMax");
-constexpr uint32_t kAttrChain60 = 0x724F4DDAu;   // NOTE: name unknown
+constexpr uint32_t kAttrChainSyncHierarchy = ape::NameHash("SyncHierarchy");
 constexpr uint32_t kAttrGravity = AnimHash("gravity");
 constexpr uint32_t kAttrChain50 = 0x34BF0B12u;   // NOTE: name unknown
 constexpr uint32_t kAttrControllerIdx = AnimHash("ControllerIdx");
@@ -44,7 +44,7 @@ constexpr uint32_t kAttrOffset = AnimHash("Offset");
 constexpr uint32_t kAttrMarkerUnused = 0x3B66FD69u;  // NOTE: name unknown; read and ignored
 constexpr uint32_t kAttrMarker38 = ape::NameHash("HideMarker");
 constexpr uint32_t kAttrMarker39 = ape::NameHash("HideMarkerFooter");
-constexpr uint32_t kAttrMarker3A = 0xD9159FE7u;
+constexpr uint32_t kAttrMarkerHideArrow = ape::NameHash("HideArrow");
 constexpr uint32_t kAttrMarker3B = 0x09DA53D5u;
 constexpr uint32_t kAttrMarkerDef = AnimHash("MarkerDef");
 constexpr uint32_t kAttrMarker3C = 0x04656B91u;
@@ -214,12 +214,12 @@ private:
     bool m_flag1C = false;          // +0x1C attribute 0x002480E8
     int32_t m_iterate = 2;          // +0x20 "iterate"
     float m_spring = 0.05f;         // +0x24 "spring"
-    float m_value28 = 0.1f;         // +0x28 attribute 0x390C8892
-    float m_value2C = 0.1f;         // +0x2C attribute 0x38714C6B
+    float m_value28 = 0.1f;         // +0x28 attribute "DampWorld"
+    float m_value2C = 0.1f;         // +0x2C attribute "DampLocal"
     float m_angleMax = 30.0f;       // +0x30 "AngleMax"
     ape::Vec3 m_gravity = kZero;    // +0x40 "gravity"
     ape::Vec3 m_vector50 = kZero;   // +0x50 attribute 0x34BF0B12
-    bool m_flag60 = false;          // +0x60 attribute 0x724F4DDA
+    bool m_flag60 = false;          // +0x60 attribute "SyncHierarchy"
 };
 
 // @func 0x0008867C ChainParamsCommand::ChainParamsCommand
@@ -242,13 +242,13 @@ ChainParamsCommand::ChainParamsCommand(XmlElement* element)
         m_mask |= kHasIterate;
     if (element->GetFloat(kAttrSpring, &m_spring, m_spring) == kQuery_Ok)
         m_mask |= kHasSpring;
-    if (element->GetFloat(kAttrChain28, &m_value28, m_value28) == kQuery_Ok)
+    if (element->GetFloat(kAttrChainDampWorld, &m_value28, m_value28) == kQuery_Ok)
         m_mask |= kHas28;
-    if (element->GetFloat(kAttrChain2C, &m_value2C, m_value2C) == kQuery_Ok)
+    if (element->GetFloat(kAttrChainDampLocal, &m_value2C, m_value2C) == kQuery_Ok)
         m_mask |= kHas2C;
     if (element->GetFloat(kAttrAngleMax, &m_angleMax, m_angleMax) == kQuery_Ok)
         m_mask |= kHasAngleMax;
-    if (element->GetBool(kAttrChain60, &m_flag60, m_flag60) == kQuery_Ok)
+    if (element->GetBool(kAttrChainSyncHierarchy, &m_flag60, m_flag60) == kQuery_Ok)
         m_mask |= kHas60;
     ape::Vec3 value = kZero;
     if (element->GetVec3(kAttrGravity, &value.x, &kZero.x) == kQuery_Ok) {
@@ -456,7 +456,7 @@ private:
     uint32_t m_markerDef = 0;                        // +0x34 "MarkerDef"
     bool m_flag38 = false;                           // +0x38 attribute 0x5D28E3FC
     bool m_flag39 = false;                           // +0x39 attribute 0x9446A097
-    bool m_flag3A = false;                           // +0x3A attribute 0xD9159FE7
+    bool m_flag3A = false;                           // +0x3A attribute "HideArrow"
     bool m_flag3B = false;                           // +0x3B attribute 0x09DA53D5
     bool m_flag3C = false;                           // +0x3C attribute 0x04656B91
     bool m_flag3D = false;                           // +0x3D attribute 0x310F51B2
@@ -485,7 +485,7 @@ SetMarkerCommand::SetMarkerCommand(XmlElement* element)
     element->GetBool(kAttrMarkerUnused, &both, false);
     element->GetBool(kAttrMarker38, &m_flag38, false);
     element->GetBool(kAttrMarker39, &m_flag39, false);
-    element->GetBool(kAttrMarker3A, &m_flag3A, false);
+    element->GetBool(kAttrMarkerHideArrow, &m_flag3A, false);
     element->GetBool(kAttrMarker3B, &m_flag3B, false);
     element->GetHash(kAttrMarkerDef, &m_markerDef, 0);
     if (both) {

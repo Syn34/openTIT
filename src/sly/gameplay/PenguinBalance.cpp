@@ -304,8 +304,8 @@ void PenguinBalanceMinigame::FollowStandIn()
 
 namespace {
 
-constexpr uint32_t kScript_TipRight = 0x603D2AEEu;   // anim script states of the board
-constexpr uint32_t kScript_TipLeft = 0xA7BE93F5u;
+constexpr uint32_t kScript_SplashLeft = ape::NameHash("SplashLeft");   // anim script states of the board
+constexpr uint32_t kScript_SplashRight = ape::NameHash("SplashRight");
 constexpr int kConfig_BobAmplitude = 8;
 constexpr int kConfig_TiltLimit = 11;
 constexpr float kTwoPi = 6.283f;
@@ -358,11 +358,11 @@ void PenguinBalanceMinigame::UpdateBoard(float dt)
     }
     if (boardTiltVelocity > 0.0f) {
         if (boardTipSide < 0 && board->GetAnimScript())
-            board->SetScriptState(kScript_TipRight);
+            board->SetScriptState(kScript_SplashLeft);
         boardTipSide = 1;
     } else if (boardTiltVelocity < 0.0f) {
         if (boardTipSide > 0 && board->GetAnimScript())
-            board->SetScriptState(kScript_TipLeft);
+            board->SetScriptState(kScript_SplashRight);
         boardTipSide = -1;
     }
     boardBob = 0.0f;
@@ -1057,7 +1057,7 @@ void PenguinBalanceMinigame::Slot28(float dt)
 
 namespace {
 
-constexpr uint32_t kClip_StandInLost = 0xDB8C7F6Au;
+constexpr uint32_t kClip_StandInLost = ape::NameHash("Platform_Fail");
 constexpr uint32_t kCutscene_Lost = 0x9718066Du;
 constexpr float kIntroRush = 1.3f;       // the penguins run faster during the intro
 constexpr float kIntroDamping = 0.9f;    // the balance settles during the intro

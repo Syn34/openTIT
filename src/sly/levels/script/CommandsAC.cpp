@@ -25,8 +25,8 @@ constexpr uint32_t kAttrVar = AnimHash("var");
 constexpr uint32_t kAttrNameOverride = AnimHash("nameOverride");
 constexpr uint32_t kAttrSetEntity1C = 0x12E3611Bu;  // NOTE: names unknown for the SetEntity values
 constexpr uint32_t kSetEntityFlagAttrs[9] = {
-    0x3D1FC26Cu, 0x2CC1B490u, 0x5D4879B3u, 0x0ADE6CD2u, 0xF1559E55u,
-    0x466FBEF5u, 0x9304C8C5u, 0x05D5430Fu, 0x971C59D9u,
+    0x3D1FC26Cu, 0x2CC1B490u, 0x5D4879B3u, 0x0ADE6CD2u, ape::NameHash("ClearAnims"),
+    0x466FBEF5u, ape::NameHash("DisguiseActive"), ape::NameHash("ClearCrossfade"), 0x971C59D9u,
 };
 constexpr uint32_t kAttrEntity = AnimHash("Entity");
 constexpr uint32_t kAttrUpdate = AnimHash("update");
@@ -41,12 +41,12 @@ constexpr uint32_t kAttrSeqWait = ape::NameHash("waitUntilFinished");
 constexpr uint32_t kAttrMusic = AnimHash("Music");
 constexpr uint32_t kAttrBank = AnimHash("Bank");
 constexpr uint32_t kAttrMusic18 = ape::NameHash("KeyOff");  // NOTE: name unknown, default true
-constexpr uint32_t kAttrMusic19 = 0x0138B87Fu;      // NOTE: name unknown
+constexpr uint32_t kAttrMusicForcePlay = ape::NameHash("ForcePlay");
 constexpr uint32_t kAttrAllowed = AnimHash("allowed");
 constexpr uint32_t kAttrObject = AnimHash("object");
 constexpr uint32_t kAttrPart = AnimHash("part");
 constexpr uint32_t kAttrEnable = AnimHash("enable");
-constexpr uint32_t kAttrPosition = 0xCD8B05D5u;     // NOTE: name unknown (position vector)
+constexpr uint32_t kAttrPosition = ape::NameHash("OffsetTrans");     // position vector
 constexpr uint32_t kAttrOffsetRot = AnimHash("OffsetRot");
 constexpr uint32_t kAttrPtName = ape::NameHash("PtName");  // NOTE: name unknown (point instance name)
 constexpr uint32_t kAttrPtVarName = ape::NameHash("PtVarName");
@@ -390,7 +390,7 @@ private:
     uint32_t m_bank = 0;                  // +0x10 "Bank"
     audio::SoundName* m_sound = nullptr;  // +0x14
     bool m_flag18 = true;                 // +0x18 attribute 0x83F172B0
-    bool m_flag19 = false;                // +0x19 attribute 0x0138B87F
+    bool m_flag19 = false;                // +0x19 attribute "ForcePlay"
 };
 
 // @func 0x000A5504 SeqSetMusicCommand::SeqSetMusicCommand
@@ -425,7 +425,7 @@ ApeAnimScriptCommand* SeqSetMusicCommand::Create(XmlElement* element) const
     element->GetHash(kAttrMusic, &command->m_music, 0);
     element->GetHash(kAttrBank, &command->m_bank, 0);
     element->GetBool(kAttrMusic18, &command->m_flag18, command->m_flag18);
-    element->GetBool(kAttrMusic19, &command->m_flag19, command->m_flag19);
+    element->GetBool(kAttrMusicForcePlay, &command->m_flag19, command->m_flag19);
     command->RefreshSound();
     return command;
 }
@@ -613,7 +613,7 @@ public:
     ApeAnimScriptCommand* Create(XmlElement* element) const override;
 
 private:
-    ape::Vec3 m_position = kZero;  // +0x10 attribute 0xCD8B05D5
+    ape::Vec3 m_position = kZero;  // +0x10 attribute "OffsetTrans"
     ape::Vec3 m_rotation = kZero;  // +0x20 "OffsetRot" (degrees in data, radians here)
     uint32_t m_entity = 0;         // +0x30 "Entity"
     uint32_t m_point = 0;          // +0x34 attribute 0x8D47DA8F (point instance name)

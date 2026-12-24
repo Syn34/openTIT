@@ -73,7 +73,7 @@ struct WheeledVehicleSettings {
     WheeledVehicleSoundsDesc sounds;           // desc 0x2AC / def 0x2EC <Sounds>
     WheeledVehicleControlsDesc controls;       // 0x328 / 0x368 <Controls>
 
-    // Element 0xC539E29C: the chassis body and the vehicle's hit reactions.
+    // Element "GameData": the chassis body and the vehicle's hit reactions.
     char chassisColDefName[0x21] = {};         // 0x370 / 0x3B0 "chassisColDefName" (body of the level cloned per vehicle)
     PhysicsBody* bodyTemplate = nullptr;       // 0x394 / 0x3D4 the clone (made on the first spawn)
     ape::Vec3 field_3A0{};                     // 0x3A0 / 0x3E0 attribute 0x9D34EB3B
@@ -122,19 +122,19 @@ struct WheeledVehicleSettings {
     bool field_5C8 = true;                     // 0x5C8 / 0x60C attribute 0x6AC01BD5
     // <Collision>: the contact effect.
     uint32_t collisionScript = 0;              // 0x5D0 / 0x610 "script"
-    float contactEffectInterval = 0.0f;        // 0x5D4 / 0x614 attribute 0xD7D971C4
+    float contactEffectInterval = 0.0f;        // 0x5D4 / 0x614 attribute "MinTimeInterval"
     float contactEffectSpeed = 0.0f;           // 0x5D8 / 0x618 attribute 0x5C5F952F
     float triggerProxyRadius = -1.0f;          // 0x5DC / 0x61C attribute 0x2AA46FC8: sphere the triggers see (none unless positive)
     ape::Vec3 triggerProxyOffset{};            // 0x5E0 / 0x620 attribute 0x25CD67C9: its offset from the chassis (world axes)
     // Element 0x27AFC5F7.
     uint32_t script5F0 = 0;                    // 0x5F0 / 0x630 "script"
-    float field_5F4 = 0.0f;                    // 0x5F4 / 0x634 attribute 0xD7D971C4
+    float field_5F4 = 0.0f;                    // 0x5F4 / 0x634 attribute "MinTimeInterval"
     // <Reorient>.
-    bool reorient = true;                      // 0x5F8 / 0x638 attribute 0x8DC875B2
+    bool reorient = true;                      // 0x5F8 / 0x638 attribute "EnableAuto"
     // <Combat>: dropping contacts while driving fast (see limitContacts).
     float contactDropInterval = 0.0f;          // 0x5FC / 0x63C attribute 0xDE42FB0C
     float contactDropSpeedSq = -1.0f;          // 0x600 / 0x640 "MinSpeed" (mph in the XML; squared m/s here); negative: never
-    bool contactDropAlways = false;            // 0x604 / 0x644 attribute 0x28CC0379: also while the wheels touch the ground
+    bool contactDropAlways = false;            // 0x604 / 0x644 attribute "AllowReverse": also while the wheels touch the ground
 };
 
 // Description a wheeled vehicle definition is built from (0x608 bytes on

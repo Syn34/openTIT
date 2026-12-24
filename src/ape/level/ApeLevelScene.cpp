@@ -82,7 +82,7 @@ void FinishLevelScene(world::ApeScene* scene)
 namespace {
 
 // Camera definition a level's cameras start from. NOTE: name unknown.
-constexpr uint32_t kLevelCameraDef = 0xFCCCF4CCu;
+constexpr uint32_t kLevelCameraDef = ape::NameHash("Camera_Game");
 constexpr float kDefaultCameraFov = 55.0f;
 
 // Light distance settings of a level: its Light element, else the engine

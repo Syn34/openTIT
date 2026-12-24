@@ -39,7 +39,7 @@ std::vector<Unlockable*> g_unlockables;                   // 0x010681FC
 constexpr uint32_t kSharedScriptLibrary = 0x7719A548u;
 
 // Elements and attributes of Scripts/Episodes.xml and the episode files.
-constexpr uint32_t kHash_EpisodeList = 0x37408E3Au;      // root. NOTE: name unknown
+constexpr uint32_t kHash_EpisodeList = ape::NameHash("MasterEpisodes");      // root
 constexpr uint32_t kHash_MovieEntry = 0x5B5D34CDu;       // NOTE: name unknown
 constexpr uint32_t kHash_MovieUnlockable = ape::NameHash("MovieUnlockable");
 constexpr uint32_t kHash_Episode = ape::NameHash("Episode");
@@ -123,7 +123,7 @@ void LoadJob(Episode& job, XmlElement* element)
     job.field_1F9 = flag;
 
     int32_t value = job.field_1FA;
-    element->GetInt(0xBE8B7B06u, &value, value);
+    element->GetInt(ape::NameHash("NumHints"), &value, value);
     job.field_1FA = static_cast<uint8_t>(value > 0xFF ? 0xFF : (value < 0 ? 0 : value));
 
     // Text messages: every child the text parser accepts, while there is room.
@@ -151,7 +151,7 @@ void LoadJob(Episode& job, XmlElement* element)
         Episode::HideoutCharacter entry;
         if (character->GetHash(kAttr_Name, &entry.name, 0) != 0)
             continue;
-        character->GetHash(0x09999BDCu, &entry.field_04, 0);
+        character->GetHash(ape::NameHash("OriginalName"), &entry.field_04, 0);
         character->GetBool(kAttr_Selectable, &entry.selectable, true);
         character->GetBool(0xABB46BE6u, &entry.field_09, false);
         character->GetBool(ape::NameHash("JobComplete"), &entry.field_0A, false);
@@ -231,7 +231,7 @@ void JobManager::LoadEpisode(const char* path, uint8_t* bottleSlot, uint8_t* mas
     flag = episode.field_33B != 0;
     root->GetBool(0xE587C810u, &flag, flag);
     episode.field_33B = flag;
-    root->GetBool(0x37C7C4ADu, &flag, false);
+    root->GetBool(ape::NameHash("HasMasks"), &flag, false);
     episode.field_33D = flag;
     root->GetFloat(kAttr_EpisodeWeight, &episode.episodeWeight, 0.0f);
     root->GetFloat(kAttr_JobWeight, &episode.jobWeight, episode.jobWeight);

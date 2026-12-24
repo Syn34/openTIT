@@ -634,7 +634,7 @@ constexpr int kAbility_BlockedByCarry[] = { 2, 3 };
 
 // Message posted when something is picked up. NOTE: names unknown.
 constexpr uint32_t kMsgKey_PickedUp = 0x600AE700u;
-constexpr uint32_t kMsg_PickedUp = 0x35007D87u;
+constexpr uint32_t kMsg_EntityCarried = ape::NameHash("EntityCarried");
 
 // Quaternion of Euler angles in degrees (x, y, z), composed as the console's
 // carry setup does.
@@ -687,7 +687,7 @@ void Character::SetCarried(Entity* entity, const uint32_t* part, const ape::Vec3
         EntityAttachChild(this, link);
 
         classBits |= kClass_Carrying;
-        EntityPostScriptMessage(this, kMsgKey_PickedUp, kMsg_PickedUp, entity->nameHash);
+        EntityPostScriptMessage(this, kMsgKey_PickedUp, kMsg_EntityCarried, entity->nameHash);
         entity->SetFlag80(true);
         entity->AddRef();
         entity->classBits |= kClass_Carried;
@@ -1166,7 +1166,7 @@ constexpr uint32_t kDirectionalReaction[2][4] = {
 // (team 1) by an attack of kind 8 (sneak) the sneak reaction. NOTE: names
 // unknown.
 constexpr uint32_t kReaction_Silent = 0x20CE2C3Au;
-constexpr uint32_t kReaction_Sneaked = 0xFE49FA3Cu;
+constexpr uint32_t kReaction_Sneaked = ape::NameHash("SneakAttack");
 constexpr float kSideHitAngle = 0.698132f;              // 40 degrees off the x axis
 constexpr uint32_t kType_EnvSourceBit = 28;             // hit source type bit: no hit stun lockout
 constexpr uint64_t kClass_NoDamage = 0x800010;
@@ -2272,7 +2272,7 @@ void SwingContactPush(const CharacterSwingContact& contact)
     else if (target->HasTypeBit(kTypeBit_Rope))
         static_cast<RopeEntity*>(target)->PushSegment(contact.impulse, contact.along);
     s_lastSwingContact = contact;
-    PostToListeners(target, reinterpret_cast<uintptr_t>(target) & 0xFFFFFFFFu, 0x2FBD3D56u, 0);
+    PostToListeners(target, reinterpret_cast<uintptr_t>(target) & 0xFFFFFFFFu, ape::NameHash("SplineAttach"), 0);
 }
 
 // @func 0x0012CFCC SwingContactTouch
@@ -2288,7 +2288,7 @@ void SwingContactTouch(const CharacterSwingContact& contact)
     else if (target->HasTypeBit(kTypeBit_Rope))
         static_cast<RopeEntity*>(target)->RequestUpdate();
     s_lastSwingContact = contact;
-    PostToListeners(target, reinterpret_cast<uintptr_t>(target) & 0xFFFFFFFFu, 0x340866A4u, 0);
+    PostToListeners(target, reinterpret_cast<uintptr_t>(target) & 0xFFFFFFFFu, ape::NameHash("SplineDetach"), 0);
 }
 
 // @func 0x0012D0F0 Character::BeginInteraction

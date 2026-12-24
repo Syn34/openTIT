@@ -41,7 +41,7 @@ constexpr uint16_t kDamageBit_Impact = 0x1000;
 
 constexpr uint32_t kEvent_Damaged = 0x61F07A50u;     // NOTE: names unknown
 constexpr uint32_t kMsgKey_Damage = 0xBD27942Du;
-constexpr uint32_t kMsg_Damaged = 0x69988172u;
+constexpr uint32_t kMsg_Damaged = ape::NameHash("EntityDamaged");
 constexpr uint32_t kDamage_Sleep = ape::NameHash("Sleep");
 
 constexpr uint32_t kLayer_Ignored = 5;               // collision layer everything passes through
@@ -53,7 +53,7 @@ constexpr uint32_t kState_StageBase = ape::NameHash("damage0");  // + stage numb
 constexpr uint32_t kState_Defeated = ape::NameHash("DamageFinal");
 constexpr uint32_t kEvent_Killed = ape::NameHash("Death");
 constexpr uint32_t kMsgKey_Killed = 0xABB250AEu;
-constexpr uint32_t kMsg_Killed = 0xCCF83851u;
+constexpr uint32_t kMsg_Killed = ape::NameHash("EntityDeath");
 constexpr uint32_t kMsgKey_Defeated = 0x6A817B9Du;
 constexpr uint32_t kMsg_Defeated = 0x35A7B402u;
 
@@ -193,7 +193,7 @@ namespace {
 
 // Message every entity caught in a blast receives before the hit itself.
 // NOTE: the AI reads the same message as an alarm / "was hit" signal.
-constexpr uint32_t kMsg_CaughtInBlast = 0xF00B0E9Bu;
+constexpr uint32_t kMsg_CaughtInBlast = ape::NameHash("BlastHit");
 // Entity type bit 6: the entity takes the blast but its body is not pushed.
 // NOTE: the meaning of the type is not known.
 constexpr uint32_t kTypeBit_NoBlastPush = 6;
@@ -681,7 +681,7 @@ void ScriptedEntity::StartLifetimeScript(uint32_t scriptOverride)
 // 0x00AC66CC, shared with the Blast script command).
 namespace {
 constexpr uint32_t kDamageTypes[13] = {
-    ape::AnimHash("SuperSpring"), 0xCB378DD0u, 0xB4AC34A8u, ape::AnimHash("PushBlock"), 0xF66BC199u,
+    ape::AnimHash("SuperSpring"), ape::NameHash("SinbadSword"), 0xB4AC34A8u, ape::AnimHash("PushBlock"), ape::NameHash("JailBall"),
     ape::AnimHash("CrackShot"), ape::AnimHash("Bomb"), ape::AnimHash("laser"), 0x001FE77Fu,
     ape::AnimHash("ReflectProj"), ape::AnimHash("RatchetWrench"), ape::AnimHash("ColeAmp"),
     ape::AnimHash("ThrowImpact"),
@@ -726,7 +726,7 @@ void ScriptedEntityDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEleme
             thresholds[i] = scripted->stageHealth[i];
     }
 
-    elem->GetFloat(0xA7D74568u, &field_4C, defaults.field_4C);
+    elem->GetFloat(ape::NameHash("HealthMax"), &field_4C, defaults.field_4C);
     elem->GetHash(ape::NameHash("ScriptLifetime"), &lifetimeScript, defaults.lifetimeScript);
     elem->GetHash(0x7973EFA5u, &field_54, defaults.field_54);
     ReadFlagBit(elem, 0x2243757Fu, damageFlags, defaults.damageFlags, 15);
@@ -737,7 +737,7 @@ void ScriptedEntityDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEleme
     elem->GetHash(0xC9796122u, &field_70, defaults.field_70);
     elem->GetHash(0xDB88854Eu, &field_74, defaults.field_74);
     ReadFlagBit(elem, 0xEB08E801u, damageFlags, defaults.damageFlags, 14);
-    ReadFlagBit(elem, 0xC2F5D6F9u, damageFlags, defaults.damageFlags, 13);
+    ReadFlagBit(elem, ape::NameHash("NoDestroy"), damageFlags, defaults.damageFlags, 13);
     ReadFlagBit(elem, 0x93CCEEE2u, damageFlags, defaults.damageFlags, 12);
     ReadFlagBit(elem, 0xF95AF325u, damageFlags, defaults.damageFlags, 11);
     ReadFlagBit(elem, 0x9366A555u, damageFlags, defaults.damageFlags, 10);

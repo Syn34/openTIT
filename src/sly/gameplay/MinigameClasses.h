@@ -69,7 +69,7 @@ public:
         kControl_SpawnCustomers = 0x1,
         kControl_Move           = 0x2,
         kControl_Throw          = 0x4,
-        // Thrown beers are not marked as "served" (property 0x516CC502).
+        // Thrown beers are not marked as "served" (property "IgnoreBeer").
         // NOTE: name from use; the tutorial throws before this is enabled.
         kControl_Bit3           = 0x8,
         kControl_All            = 0xF,
@@ -1430,10 +1430,10 @@ struct HackShooterEventDesc {
     float value64Max = 0.0f;           // +0x3C attribute 0x313AA3D1
     float chaseRange = 0.0f;           // +0x40 attribute 0xBD63705C
     float chaseSpeed = 0.0f;           // +0x44 attribute 0x8732C520
-    uint32_t splineOnAlignX = 0;       // +0x48 attribute 0x63278722
-    uint32_t splineOnAlignY = 0;       // +0x4C attribute 0xD8B20AB6
+    uint32_t splineOnAlignX = 0;       // +0x48 attribute "PassSpline"
+    uint32_t splineOnAlignY = 0;       // +0x4C attribute "ForwardSpline"
     uint32_t startInstance = 0;        // +0x50 attribute 0x048C5D70 (the point's attribute again)
-    uint32_t scriptA4 = 0;             // +0x54 attribute 0xDD79D113
+    uint32_t scriptA4 = 0;             // +0x54 attribute "AttackScript"
     uint32_t scriptA0 = 0;             // +0x58 attribute 0x8D14DBDF
 };
 
@@ -2016,13 +2016,13 @@ public:
 
 // Configuration of the dodge game (goal configuration words 0-18).
 struct PenguinDodgeConfig {
-    uint32_t playerStart = 0;          // +0x00 point the player stands on (XML 0xA2A0911A)
+    uint32_t playerStart = 0;          // +0x00 point the player stands on (XML "PlayerSpawn")
     uint32_t laneStart[4] = {};        // +0x04 points the penguins jump from, per lane
     uint32_t laneEnd[4] = {};          // +0x14 points they land on
     uint32_t cameraName = 0;           // +0x24 camera definition of the game's view
     float cameraFov = 0.0f;            // +0x28 (-1: the camera's own)
     float cameraBlend = 0.0f;          // +0x2C
-    float field_30 = 0.0f;             // +0x30 XML 0x33BEF09B NOTE: not read by the game
+    float field_30 = 0.0f;             // +0x30 XML "PenguinSpeed" NOTE: not read by the game
     int32_t field_34 = 0;              // +0x34 never read from the XML
     int32_t penguinCount = 0;          // +0x38 penguins thrown in total
     int32_t dodgesNeeded = 0;          // +0x3C dodged penguins that win the game
@@ -2103,18 +2103,18 @@ public:
 
 // Configuration of the punch game (goal configuration words 0-12).
 struct PenguinPunchConfig {
-    uint32_t playerStart = 0;          // +0x00 XML 0xA2A0911A
+    uint32_t playerStart = 0;          // +0x00 XML "PlayerSpawn"
     uint32_t penguinPoint = 0;         // +0x04 XML 0xAE38532C (the point the penguins are tossed to)
-    uint32_t approachSpline = 0;       // +0x08 XML 0xBB68E539 (the spline the penguins walk along)
+    uint32_t approachSpline = 0;       // +0x08 XML "EnemySpline" (the spline the penguins walk along)
     uint32_t cameraName = 0;           // +0x0C
     float cameraFov = 0.0f;            // +0x10 (-1: the camera's own)
     float cameraBlend = 0.0f;          // +0x14
-    float field_18 = 0.0f;             // +0x18 XML 0x33BEF09B NOTE: not read by the game
-    float approachTime = 5.0f;         // +0x1C XML 0xFEC0361E seconds of the walk
-    int32_t penguinCount = 0;          // +0x20 XML 0x543CAC2D penguins on the field at most
+    float field_18 = 0.0f;             // +0x18 XML "PenguinSpeed" NOTE: not read by the game
+    float approachTime = 5.0f;         // +0x1C XML "SplineTime" seconds of the walk
+    int32_t penguinCount = 0;          // +0x20 XML "NumPenguins" penguins on the field at most
     int32_t field_24 = 0;              // +0x24 XML 0xF2813FD9 NOTE: not read by the game
-    int32_t punchesNeeded = 0;         // +0x28 XML 0x89EBE64D
-    int32_t lives = 3;                 // +0x2C XML 0x1B6E6190
+    int32_t punchesNeeded = 0;         // +0x28 XML "NumHit"
+    int32_t lives = 3;                 // +0x2C XML "NumMisses"
     uint32_t scriptName = 0;           // +0x30 director script
 };
 
@@ -2212,15 +2212,15 @@ public:
         uint32_t cameraName = 0;       // +0x04
         float cameraFov = 0.0f;        // +0x08 (-1: the camera's own)
         float cameraBlend = 0.0f;      // +0x0C
-        uint32_t playerStart = 0;      // +0x10 XML 0xA2A0911A
+        uint32_t playerStart = 0;      // +0x10 XML "PlayerSpawn"
         uint32_t seatPoint = 0;        // +0x14 XML 0x33BEE3CF where the penguins sit
         uint32_t flightSplines[3] = {};   // +0x18 XML 0xB37A3E80..82 the pterodactyl's paths
         uint32_t words9to11[3] = {};   // +0x24 NOTE: not read by the game
         uint32_t pterodactylDef = 0;   // +0x30 XML 0x93116591
-        float field_34 = 0.0f;         // +0x34 XML 0x33BEF09B NOTE: not read by the game
+        float field_34 = 0.0f;         // +0x34 XML "PenguinSpeed" NOTE: not read by the game
         int32_t hitsNeeded = 0;        // +0x38 XML 0xB390E3A6
         int32_t field_3C = 0;          // +0x3C XML 0xBE36FB14 NOTE: not read by the game
-        int32_t lives = 3;             // +0x40 XML 0x1B6E6190 escaped targets that lose
+        int32_t lives = 3;             // +0x40 XML "NumMisses" escaped targets that lose
         float field_44 = 0.0f;         // +0x44 XML 0x4359F70E NOTE: not read by the game
     };
 
@@ -2376,10 +2376,10 @@ public:
 
     // Goal configuration words 0-16 (XML names in GoalMinigames.cpp).
     struct Config {
-        uint32_t playerStart = 0;      // +0x00 XML 0xA2A0911A
-        uint32_t penguinStart = 0;     // +0x04 XML 0xCAD37C1E
+        uint32_t playerStart = 0;      // +0x00 XML "PlayerSpawn"
+        uint32_t penguinStart = 0;     // +0x04 XML "OpponentSpawn"
         uint32_t scriptName = 0;       // +0x08 XML "LifetimeScript"
-        float ringOutDistance = 0.0f;  // +0x0C XML 0x7F8F56C5
+        float ringOutDistance = 0.0f;  // +0x0C XML "PlatformRadius"
         uint32_t arenaName = 0;        // +0x10 XML "platform"
         uint32_t cameraName = 0;       // +0x14
         float cameraFov = 0.0f;        // +0x18 (-1: the camera's own)
@@ -2406,9 +2406,9 @@ public:
 // Configuration of the whack-a-penguin game (goal configuration words
 // 0-16; names from the goal's attribute table where known).
 struct WhackPenguinConfig {
-    uint32_t playerStart = 0;          // +0x00 XML 0xA2A0911A
-    // +0x04 XML 0x60DE0653, 0x987C585E, 0x9AE17203, 0x7D754C8B: the four
-    // holes' points; +0x14 XML 0x12380FB5: 1 keeps the targets from coming
+    uint32_t playerStart = 0;          // +0x00 XML "PlayerSpawn"
+    // +0x04 XML "TriangleSpawn", "SquareSpawn", "XSpawn", "CircleSpawn": the four
+    // holes' points; +0x14 XML "SpawnPattern": 1 keeps the targets from coming
     // (NOTE: meaning inferred).
     uint32_t words1to5[5] = {};
     uint32_t cameraName = 0;           // +0x18
@@ -2419,7 +2419,7 @@ struct WhackPenguinConfig {
     float floats9to12[4] = {};
     // +0x34 penguins sent in total, +0x38 whacks that win the game.
     int32_t ints13to14[2] = {};
-    int32_t lives = 3;                 // +0x3C XML 0x1B6E6190
+    int32_t lives = 3;                 // +0x3C XML "NumMisses"
     uint32_t scriptName = 0;           // +0x40 director script (not read from the XML)
 };
 

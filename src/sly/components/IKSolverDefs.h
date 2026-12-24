@@ -72,8 +72,8 @@ struct FootSolverDef {
     char ankleJoint[0x20];       // 0x60
     ape::Vec3 axis;              // 0x80 unit Z
     ape::Vec3 toeOffset;         // 0x90
-    float valueA0;               // 0xA0 attribute 0x055F7F61. NOTE: name unknown
-    float valueA4;               // 0xA4 attribute 0xF2ADE153. NOTE: name unknown
+    float valueA0;               // 0xA0 attribute "PlantedThreshold"
+    float valueA4;               // 0xA4 attribute "RaisedThreshold"
     float minAnkle;              // 0xA8 NOTE: name from a hash match
     float maxAnkle;              // 0xAC NOTE: name from a hash match
     float minAngle;              // 0xB0

@@ -1,5 +1,6 @@
 // openTIT - Game script commands, tenth block (screen colour fade to the hash 0xF22A1F1A command).
 #include "sly/levels/script/ScriptCommand.h"
+#include "ape/core/ApeString.h"
 #include "sly/levels/script/ScriptCommands.h"
 
 #include "sly/game/AudioSystem.h"
@@ -39,7 +40,7 @@ constexpr uint32_t kAttrUseSurfaceData = AnimHash("UseSurfaceData");
 constexpr uint32_t kAttrPart = AnimHash("part");
 constexpr uint32_t kAttrExclusivityGroup = AnimHash("ExclusivityGroup");
 constexpr uint32_t kAttrExclusivityGroupPriority = AnimHash("ExclusivityGroupPriority");
-constexpr uint32_t kAttrSound5D = 0xC6C71707u;  // NOTE: name unknown
+constexpr uint32_t kAttrUseDoppler = ape::NameHash("UseDoppler");
 constexpr uint32_t kAttrObject = AnimHash("object");
 constexpr uint32_t kAttrEntity = AnimHash("Entity");
 constexpr uint32_t kAttrTarget = AnimHash("Target");
@@ -163,7 +164,7 @@ private:
     uint32_t m_exclusivityGroup = 0;          // +0x54 "ExclusivityGroup"
     int32_t m_exclusivityPriority = 0;        // +0x58 "ExclusivityGroupPriority"
     bool m_nameVarRead = false;               // +0x5C bit 31 (runtime): SoundNameVar was looked up
-    bool m_flag5D = false;                    // +0x5D attribute 0xC6C71707
+    bool m_flag5D = false;                    // +0x5D attribute "UseDoppler"
 };
 
 // @func 0x000837B8 PlaySoundCommand::PlaySoundCommand
@@ -204,7 +205,7 @@ PlaySoundCommand::PlaySoundCommand(XmlElement* element)
     element->GetHash(kAttrPart, &m_part, 0);
     element->GetHash(kAttrExclusivityGroup, &m_exclusivityGroup, m_exclusivityGroup);
     element->GetInt(kAttrExclusivityGroupPriority, &m_exclusivityPriority, m_exclusivityPriority);
-    element->GetBool(kAttrSound5D, &m_flag5D, m_flag5D);
+    element->GetBool(kAttrUseDoppler, &m_flag5D, m_flag5D);
     RefreshSound();
 }
 

@@ -165,74 +165,74 @@ namespace {
 constexpr ConfigParam kBalanceParams[] = {
     {0, ParamType::Hash, ape::NameHash("LifetimeScript"), 0},  {2, ParamType::Hash, ape::NameHash("Camera"), 0},
     {3, ParamType::Hash, ape::NameHash("Platform"), 0},  {4, ParamType::Float, 0x000110AD, 0},
-    {5, ParamType::Float, ape::NameHash("EaseIn"), 0}, {6, ParamType::Float, 0x591E0E5E, 0, 1.0f},
-    {7, ParamType::Float, 0xDAC6B163, 0, 0.1f}, {8, ParamType::Float, 0x6EB97B5A, 0},
-    {9, ParamType::Float, 0x7F8F56C5, 0, 5.0f}, {10, ParamType::Float, 0x6AEF6477, 0, 1.0f},
+    {5, ParamType::Float, ape::NameHash("EaseIn"), 0}, {6, ParamType::Float, ape::NameHash("MeterSpeed"), 0, 1.0f},
+    {7, ParamType::Float, ape::NameHash("MeterFriction"), 0, 0.1f}, {8, ParamType::Float, ape::NameHash("PlatformHeight"), 0},
+    {9, ParamType::Float, ape::NameHash("PlatformRadius"), 0, 5.0f}, {10, ParamType::Float, 0x6AEF6477, 0, 1.0f},
     {11, ParamType::Float, 0xEA445994, 0, 45.0f}, {12, ParamType::Float, 0xB45F6FDB, 0, 4.0f},
     {13, ParamType::Float, 0xB45F6EED, 0, 5.0f}, {14, ParamType::Float, 0xD791BA44, 0, 1.0f},
-    {15, ParamType::Float, 0x6993ED21, 0, 10.0f}, {16, ParamType::Float, 0xAF21AF1C, 0, 1.0f},
-    {17, ParamType::Float, 0x58BE11B6, 0, 4.0f}, {18, ParamType::Float, 0x35092DB8, 0, 4.0f},
+    {15, ParamType::Float, ape::NameHash("PenguinSpawnRadius"), 0, 10.0f}, {16, ParamType::Float, ape::NameHash("PenguinSpawnTime"), 0, 1.0f},
+    {17, ParamType::Float, ape::NameHash("PenguinSpawnHeight"), 0, 4.0f}, {18, ParamType::Float, ape::NameHash("PenguinSpawnSpeed"), 0, 4.0f},
     {19, ParamType::Float, 0xFA04CC11, 0, 4.0f}, {20, ParamType::Float, 0xFA04CB23, 0, 4.0f},
     {21, ParamType::Float, 0x74C4E83D, 0, 4.0f}, {1, ParamType::Float, ape::NameHash("Duration"), 0, 20.0f},
-    {22, ParamType::Int, 0x543CAC2D, 0x19},
+    {22, ParamType::Int, ape::NameHash("NumPenguins"), 0x19},
 };
 
 // Word 13 is never read from the XML (zero).
 constexpr ConfigParam kDodgeParams[] = {
-    {0, ParamType::Hash, 0xA2A0911A, 0},  {1, ParamType::Hash, 0x441D9642, 0},
-    {2, ParamType::Hash, 0x441D9643, 0},  {3, ParamType::Hash, 0x441D9644, 0},
-    {4, ParamType::Hash, 0x441D9645, 0},  {5, ParamType::Hash, 0x5BCAE834, 0},
+    {0, ParamType::Hash, ape::NameHash("PlayerSpawn"), 0},  {1, ParamType::Hash, ape::NameHash("PenguinSpawn1"), 0},
+    {2, ParamType::Hash, ape::NameHash("PenguinSpawn2"), 0},  {3, ParamType::Hash, ape::NameHash("PenguinSpawn3"), 0},
+    {4, ParamType::Hash, ape::NameHash("PenguinSpawn4"), 0},  {5, ParamType::Hash, 0x5BCAE834, 0},
     {6, ParamType::Hash, 0x5BCAE835, 0},  {7, ParamType::Hash, 0x5BCAE836, 0},
     {8, ParamType::Hash, 0x5BCAE837, 0},  {9, ParamType::Hash, ape::NameHash("Camera"), 0},
     {10, ParamType::Float, 0x000110AD, 0}, {11, ParamType::Float, ape::NameHash("EaseIn"), 0},
-    {12, ParamType::Float, 0x33BEF09B, 0}, {14, ParamType::Int, 0x543CAC2D, 0},
+    {12, ParamType::Float, ape::NameHash("PenguinSpeed"), 0}, {14, ParamType::Int, ape::NameHash("NumPenguins"), 0},
     {15, ParamType::Int, 0x0C605253, 0},  {16, ParamType::Int, 0xF2813FD9, 0},
-    {17, ParamType::Int, 0x1B6E6190, 3},
+    {17, ParamType::Int, ape::NameHash("NumMisses"), 3},
 };
 
 constexpr ConfigParam kPunchParams[] = {
-    {0, ParamType::Hash, 0xA2A0911A, 0},  {1, ParamType::Hash, 0xAE38532C, 0},
-    {2, ParamType::Hash, 0xBB68E539, 0},  {3, ParamType::Hash, ape::NameHash("Camera"), 0},
+    {0, ParamType::Hash, ape::NameHash("PlayerSpawn"), 0},  {1, ParamType::Hash, 0xAE38532C, 0},
+    {2, ParamType::Hash, ape::NameHash("EnemySpline"), 0},  {3, ParamType::Hash, ape::NameHash("Camera"), 0},
     {4, ParamType::Float, 0x000110AD, 0}, {5, ParamType::Float, ape::NameHash("EaseIn"), 0},
-    {6, ParamType::Float, 0x33BEF09B, 0}, {7, ParamType::Float, 0xFEC0361E, 0},
-    {8, ParamType::Int, 0x543CAC2D, 0},   {9, ParamType::Int, 0xF2813FD9, 0},
-    {11, ParamType::Int, 0x1B6E6190, 3},  {10, ParamType::Int, 0x89EBE64D, 0},
+    {6, ParamType::Float, ape::NameHash("PenguinSpeed"), 0}, {7, ParamType::Float, ape::NameHash("SplineTime"), 0},
+    {8, ParamType::Int, ape::NameHash("NumPenguins"), 0},   {9, ParamType::Int, 0xF2813FD9, 0},
+    {11, ParamType::Int, ape::NameHash("NumMisses"), 3},  {10, ParamType::Int, ape::NameHash("NumHit"), 0},
 };
 
 constexpr ConfigParam kSlingshotParams[] = {
     {0, ParamType::Hash, ape::NameHash("LifetimeScript"), 0},  {1, ParamType::Hash, ape::NameHash("Camera"), 0},
     {2, ParamType::Float, 0x000110AD, 0}, {3, ParamType::Float, ape::NameHash("EaseIn"), 0},
-    {4, ParamType::Hash, 0xA2A0911A, 0},  {5, ParamType::Hash, ape::NameHash("PenguinSpawn"), 0},
+    {4, ParamType::Hash, ape::NameHash("PlayerSpawn"), 0},  {5, ParamType::Hash, ape::NameHash("PenguinSpawn"), 0},
     {6, ParamType::Hash, ape::NameHash("Spline1"), 0},  {7, ParamType::Hash, ape::NameHash("Spline2"), 0},
     {8, ParamType::Hash, ape::NameHash("Spline3"), 0},  {9, ParamType::Hash, ape::NameHash("Slingshot"), 0},
-    {10, ParamType::Hash, 0xBA1A6687, 0}, {11, ParamType::Hash, ape::NameHash("SlingshotSpawn"), 0},
-    {12, ParamType::Hash, ape::NameHash("Target"), 0}, {13, ParamType::Float, 0x33BEF09B, 0},
+    {10, ParamType::Hash, ape::NameHash("SlingshotBone"), 0}, {11, ParamType::Hash, ape::NameHash("SlingshotSpawn"), 0},
+    {12, ParamType::Hash, ape::NameHash("Target"), 0}, {13, ParamType::Float, ape::NameHash("PenguinSpeed"), 0},
     {14, ParamType::Int, ape::NameHash("NumHits"), 0},  {15, ParamType::Int, 0xBE36FB14, 0},
-    {16, ParamType::Int, 0x1B6E6190, 3},  {17, ParamType::Float, 0x4359F70E, 0},
+    {16, ParamType::Int, ape::NameHash("NumMisses"), 3},  {17, ParamType::Float, 0x4359F70E, 0},
 };
 
 // NOTE: word 4 (0x9E635873) is read twice on the console; kept.
 constexpr ConfigParam kSumoParams[] = {
-    {0, ParamType::Hash, 0xA2A0911A, 0},  {1, ParamType::Hash, 0xCAD37C1E, 0},
+    {0, ParamType::Hash, ape::NameHash("PlayerSpawn"), 0},  {1, ParamType::Hash, ape::NameHash("OpponentSpawn"), 0},
     {4, ParamType::Hash, ape::NameHash("Platform"), 0},  {2, ParamType::Hash, ape::NameHash("LifetimeScript"), 0},
-    {3, ParamType::Float, 0x7F8F56C5, 0}, {4, ParamType::Hash, ape::NameHash("Platform"), 0},
+    {3, ParamType::Float, ape::NameHash("PlatformRadius"), 0}, {4, ParamType::Hash, ape::NameHash("Platform"), 0},
     {5, ParamType::Hash, ape::NameHash("Camera"), 0},  {6, ParamType::Float, 0x000110AD, 0},
-    {7, ParamType::Float, ape::NameHash("EaseIn"), 0}, {8, ParamType::Float, 0x71E2D9D1, 0},
-    {9, ParamType::Float, 0x0857649E, 0}, {10, ParamType::Float, 0xCAD388EA, 0},
+    {7, ParamType::Float, ape::NameHash("EaseIn"), 0}, {8, ParamType::Float, ape::NameHash("OpponentMass"), 0},
+    {9, ParamType::Float, ape::NameHash("OpponentStrength"), 0}, {10, ParamType::Float, ape::NameHash("OpponentSpeed"), 0},
     {11, ParamType::Float, 0xDA3FA842, 0}, {12, ParamType::Float, 0xDA3FA930, 0},
     {15, ParamType::Float, 0x42E92547, 0}, {16, ParamType::Float, 0x0C93BE83, 0},
     {13, ParamType::Float, 0xB6E3CD4B, 0}, {14, ParamType::Float, 0x592BFAF6, 0},
 };
 
 constexpr ConfigParam kWhackParams[] = {
-    {0, ParamType::Hash, 0xA2A0911A, 0},  {1, ParamType::Hash, 0x60DE0653, 0},
-    {2, ParamType::Hash, 0x987C585E, 0},  {3, ParamType::Hash, 0x9AE17203, 0},
-    {4, ParamType::Hash, 0x7D754C8B, 0},  {6, ParamType::Hash, ape::NameHash("Camera"), 0},
+    {0, ParamType::Hash, ape::NameHash("PlayerSpawn"), 0},  {1, ParamType::Hash, ape::NameHash("TriangleSpawn"), 0},
+    {2, ParamType::Hash, ape::NameHash("SquareSpawn"), 0},  {3, ParamType::Hash, ape::NameHash("XSpawn"), 0},
+    {4, ParamType::Hash, ape::NameHash("CircleSpawn"), 0},  {6, ParamType::Hash, ape::NameHash("Camera"), 0},
     {7, ParamType::Float, 0x000110AD, 0}, {8, ParamType::Float, ape::NameHash("EaseIn"), 0},
     {9, ParamType::Float, ape::NameHash("EnterSpeed"), 0}, {10, ParamType::Float, ape::NameHash("holdSpeed"), 0},
-    {11, ParamType::Float, 0x1C3937F0, 0}, {12, ParamType::Float, ape::NameHash("Duration"), 0},
-    {13, ParamType::Int, ape::NameHash("totalSpawned"), 0},  {14, ParamType::Int, 0x29DD8505, 0},
-    {15, ParamType::Int, 0x1B6E6190, 3},  {5, ParamType::Hash, 0x12380FB5, 0},
+    {11, ParamType::Float, ape::NameHash("LeaveSpeed"), 0}, {12, ParamType::Float, ape::NameHash("Duration"), 0},
+    {13, ParamType::Int, ape::NameHash("totalSpawned"), 0},  {14, ParamType::Int, ape::NameHash("NumRequired"), 0},
+    {15, ParamType::Int, ape::NameHash("NumMisses"), 3},  {5, ParamType::Hash, ape::NameHash("SpawnPattern"), 0},
 };
 
 } // namespace
@@ -422,14 +422,14 @@ Goal* GoalFishingGame::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
         switch (element) {
         case kFish_Camera:
             ReadVec3(child, ape::NameHash("offset"), config.cameraOffset);
-            ReadVec3(child, 0x84427283u, config.camera_84427283);
+            ReadVec3(child, ape::NameHash("TargetedOffset"), config.camera_84427283);
             child->GetHash(ape::NameHash("STARTdef"), &config.cameraStartDef, 0);
             child->GetFloat(ape::NameHash("EaseInTime"), &config.easeInTime, 1.0f);
             child->GetFloat(ape::NameHash("EaseOutTime"), &config.easeOutTime, 0.25f);
             child->GetFloat(ape::NameHash("PanInterp"), &config.panInterp, 0.15f);
             child->GetFloat(0x000110ADu, &config.fov, 50.0f);
             child->GetFloat(ape::NameHash("FOVInterp"), &config.fovInterp, 0.4f);
-            child->GetFloat(0x0460BCBDu, &config.camera_0460BCBD, 25.0f);
+            child->GetFloat(ape::NameHash("TargetedFOV"), &config.camera_0460BCBD, 25.0f);
             break;
         case kFish_Fish:
             child->GetHash(ape::NameHash("EntityDef"), &config.entityDef, 0);
@@ -442,7 +442,7 @@ Goal* GoalFishingGame::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
         case kFish_General:
             child->GetHash(0x9D597CD8u, &config.general_9D597CD8, 0);
             child->GetHash(ape::NameHash("LifetimeScript"), &config.lifetimeScript, 0);
-            child->GetBool(0x60FC5D53u, &config.general_60FC5D53, false);
+            child->GetBool(ape::NameHash("AutoCollectFish"), &config.general_60FC5D53, false);
             child->GetInt(0xE2AB5482u, &config.general_E2AB5482, 0);
             break;
         case kFish_Track:
@@ -629,7 +629,7 @@ Goal* GoalBartenderGame::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
             Config::Customer& c = config.customers[index];
             ReadVec3InPlace(child, 0xC2ABB83Eu, c.position);
             ReadHash(child, kBar_StartDef, c.startDef);
-            ReadHash(child, 0x17A49D68u, c.field_14);
+            ReadHash(child, ape::NameHash("AttachBeerPart"), c.field_14);
             ReadHash(child, 0x474E5E89u, c.field_18);
             ReadFloat(child, 0x6E89F748u, c.field_1C);
             ReadHash(child, 0x41074EEFu, c.field_20);
@@ -661,7 +661,7 @@ Goal* GoalBartenderGame::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
             ReadInt(child, 0x251D3437u, config.general_251D3437);
             ReadInt(child, 0x1051D289u, config.general_1051D289);
             ReadFloat(child, 0xCDBE582Du, config.general_CDBE582D);
-            child->GetBool(0xCD9D94BEu, &config.general_CD9D94BE, config.general_CD9D94BE);
+            child->GetBool(ape::NameHash("StartDisabled"), &config.general_CD9D94BE, config.general_CD9D94BE);
             break;
         }
         case kBar_Player:
@@ -671,9 +671,9 @@ Goal* GoalBartenderGame::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
             ReadHash(child, 0xDF38C969u, config.player_DF38C969);
             ReadHash(child, 0x4271AD5Cu, config.player_4271AD5C);
             ReadFloat(child, 0xE3997805u, config.player_E3997805);
-            ReadHash(child, 0x5B3F95D7u, config.player_5B3F95D7);
+            ReadHash(child, ape::NameHash("ThrowAnim"), config.player_5B3F95D7);
             ReadFloat(child, 0x89CE80B0u, config.player_89CE80B0);
-            ReadHash(child, 0x5533B0E5u, config.player_5533B0E5);
+            ReadHash(child, ape::NameHash("AdditiveLayer"), config.player_5533B0E5);
             if (config.player_E6DF8EF6 < 0.0f)
                 config.player_E6DF8EF6 = 0.0f;
             break;
@@ -802,8 +802,8 @@ Goal* GoalPenguinMontageGame::Create(ape::xml::XmlElement* xml, const GoalDesc* 
     goal->minigame = nullptr;
     goal->result &= ~(kResult_Won | kResult_Lost);
     goal->field_A14 = lifetimeScript;
-    for (ape::xml::XmlElement* child = xml->FirstChildElement(0xF09E81B8u); child;
-         child = child->NextSiblingElement(0xF09E81B8u)) {
+    for (ape::xml::XmlElement* child = xml->FirstChildElement(ape::NameHash("MontageSequence")); child;
+         child = child->NextSiblingElement(ape::NameHash("MontageSequence"))) {
         // NOTE: the console does not bound the round count either.
         if (goal->roundCount >= kRoundCount)
             break;
@@ -1124,7 +1124,7 @@ Goal* GoalQteGame::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
             ReadHash(child, ape::NameHash("SEQScript"), config.seqScript);
             ReadFloat(child, 0x07D1DDF0u, config.field_FC);
             ReadFloat(child, 0x30F444C4u, config.field_100);
-            ReadFloat(child, 0x845B099Bu, config.pressWindow);
+            ReadFloat(child, ape::NameHash("PreInputDuration"), config.pressWindow);
             ReadFloat(child, 0xEC216027u, config.pressTolerance);
             ReadFloat(child, 0xE4BDDB03u, config.field_10C);
             ReadFloat(child, 0x5E29E81Fu, config.timeOffset);

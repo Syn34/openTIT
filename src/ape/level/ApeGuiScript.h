@@ -96,7 +96,7 @@ public:
     GuiScriptValue to{};              // +0x70
 };
 
-// Message step (element hash 0xA0CED6D9, vtable 0x00B22908, 0x50 bytes):
+// Message step (element hash "SendMsg", vtable 0x00B22908, 0x50 bytes):
 // sends GUI event 'message' about the target object, with the player as
 // the event argument.
 class GuiScriptMessageStep : public GuiScriptStep {

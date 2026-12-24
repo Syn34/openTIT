@@ -392,9 +392,9 @@ void Entity::SetAlpha(uint8_t alpha, bool includeChildren, bool flag, bool absol
 }
 
 namespace {
-constexpr uint32_t kMsg_Ignored1 = 0x4F9AEC6Bu;
-constexpr uint32_t kMsg_Component1D = 0x2FE47F7Fu;
-constexpr uint32_t kMsg_Ignored2 = 0x2B68FE90u;
+constexpr uint32_t kMsg_DisableDebug = ape::NameHash("DisableDebug");
+constexpr uint32_t kMsg_AdvanceMover = ape::NameHash("AdvanceMover");
+constexpr uint32_t kMsg_EnableDebug = ape::NameHash("EnableDebug");
 constexpr uint32_t kMsg_StartDC = ape::NameHash("EnableSpawner");
 constexpr uint32_t kMsg_StopDC = 0x00C73980u;
 constexpr uint32_t kMsg_ScriptState = ape::NameHash("ChangeScriptState");  // argument: state of the entity's anim script
@@ -404,10 +404,10 @@ constexpr uint32_t kMsg_ScriptState = ape::NameHash("ChangeScriptState");  // ar
 void Entity::HandleMessage(const EntityMessage& msg)
 {
     switch (msg.id) {
-    case kMsg_Ignored1:
-    case kMsg_Ignored2:
+    case kMsg_DisableDebug:
+    case kMsg_EnableDebug:
         break;
-    case kMsg_Component1D:
+    case kMsg_AdvanceMover:
         if (EntityComponent* component = GetComponent(kComp_1D))
             Component1DOnMessage(component);
         break;

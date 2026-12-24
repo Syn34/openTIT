@@ -12,8 +12,8 @@ namespace {
 // Flag names by bit (console table 0x00F6453C). NOTE: the names behind the
 // hashes are not known.
 constexpr uint32_t kNotifyFlagNames[PlayerNotifyFlags::kFlagCount] = {
-    0x4A4CFD32u, 0xAFD10295u, 0x8AFD0656u, 0x06F637F9u, 0xF8D84999u, ape::NameHash("Treasure"),
-    0x2D8453C6u, ape::NameHash("Upgrades"), 0xC7AA004Fu, 0xB0C7745Au, ape::NameHash("westCostumeChangeHud"), ape::NameHash("iceAgeCostumeChangeHud"),
+    0x4A4CFD32u, 0xAFD10295u, ape::NameHash("ReplayJob"), 0x06F637F9u, 0xF8D84999u, ape::NameHash("Treasure"),
+    ape::NameHash("TreasureHub"), ape::NameHash("Upgrades"), 0xC7AA004Fu, ape::NameHash("BottlesSafe"), ape::NameHash("westCostumeChangeHud"), ape::NameHash("iceAgeCostumeChangeHud"),
     ape::NameHash("englandCostumeChangeHud"), ape::NameHash("arabiaCostumeChangeHud"), 0x5D4F7873u, ape::NameHash("CopterDamaged"), ape::NameHash("JapanBossFightDamaged"), 0xFB756250u,
 };
 } // namespace

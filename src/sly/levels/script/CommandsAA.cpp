@@ -322,12 +322,12 @@ private:
     audio::SoundName* m_sound = nullptr;  // +0x5C
     float m_time = 0.0f;                  // +0x60 attribute 0xC05CEEB3 (negative = until the button)
     bool m_blocking = true;               // +0x64
-    uint32_t m_hash68 = 0;                // +0x68 attribute 0x9518F698. NOTE: name unknown
-    uint32_t m_hash6C = 0;                // +0x6C attribute 0x4897260D. NOTE: name unknown
+    uint32_t m_hash68 = 0;                // +0x68 attribute "LeftAnim"
+    uint32_t m_hash6C = 0;                // +0x6C attribute "RightAnim"
     float m_displayRate = -1.0f;          // +0x70 "DisplayRate"
     uint32_t m_buttonMask = 0;            // +0x74 button to continue (NOTE: unknown names leave it unset on the console)
-    bool m_flag78 = false;                // +0x78 attribute 0xD06EE4FE. NOTE: name unknown
-    bool m_flag79 = false;                // +0x79 attribute 0x91BAC895. NOTE: name unknown
+    bool m_flag78 = false;                // +0x78 attribute "TextSkippable"
+    bool m_flag79 = false;                // +0x79 attribute "AudioSkippable"
     uint32_t m_hash7C = ape::NameHash("RightButtonAction");  // +0x7C attribute 0xE2F075ED (default: console global 0x00F64D08)
     char m_promptText[0x40] = {};         // +0x80 "promptText" or "<button> $STR_CONTINUE"
     bool m_flagC0 = false;                // +0xC0 attribute 0x6D18DE7D. NOTE: name unknown
@@ -361,10 +361,10 @@ constexpr uint32_t kAttrDialogueBank = AnimHash("Bank");
 constexpr uint32_t kAttrDialogue50 = ape::NameHash("SubtitleType");
 constexpr uint32_t kAttrDialogueTime = 0xC05CEEB3u;      // NOTE: name unknown
 constexpr uint32_t kAttrDialogueBlocking = ape::NameHash("waitUntilFinished");
-constexpr uint32_t kAttrDialogue68 = 0x9518F698u;        // NOTE: name unknown
-constexpr uint32_t kAttrDialogue6C = 0x4897260Du;        // NOTE: name unknown
-constexpr uint32_t kAttrDialogue78 = 0xD06EE4FEu;        // NOTE: name unknown
-constexpr uint32_t kAttrDialogue79 = 0x91BAC895u;        // NOTE: name unknown
+constexpr uint32_t kAttrDialogueLeftAnim = ape::NameHash("LeftAnim");
+constexpr uint32_t kAttrDialogueRightAnim = ape::NameHash("RightAnim");
+constexpr uint32_t kAttrDialogueTextSkippable = ape::NameHash("TextSkippable");
+constexpr uint32_t kAttrDialogueAudioSkippable = ape::NameHash("AudioSkippable");
 constexpr uint32_t kAttrDialogueBoth = ape::NameHash("Skippable");  // NOTE: name unknown (sets both flags)
 constexpr uint32_t kAttrDialogueButton = 0x051086F8u;    // NOTE: name unknown
 constexpr uint32_t kAttrDialogue7C = 0xE2F075EDu;        // NOTE: name unknown
@@ -397,10 +397,10 @@ SeqDialogueCommand::SeqDialogueCommand(XmlElement* element)
     const char* subtitle = element->GetString("subtitle");
     if (subtitle && subtitle[0] != '\0')
         ape::StrCopyBounded(m_subtitle, subtitle, 0x40);
-    element->GetHash(kAttrDialogue68, &m_hash68, m_hash68);
-    element->GetHash(kAttrDialogue6C, &m_hash6C, m_hash6C);
-    element->GetBool(kAttrDialogue78, &m_flag78, false);
-    element->GetBool(kAttrDialogue79, &m_flag79, false);
+    element->GetHash(kAttrDialogueLeftAnim, &m_hash68, m_hash68);
+    element->GetHash(kAttrDialogueRightAnim, &m_hash6C, m_hash6C);
+    element->GetBool(kAttrDialogueTextSkippable, &m_flag78, false);
+    element->GetBool(kAttrDialogueAudioSkippable, &m_flag79, false);
     bool both = false;
     element->GetBool(kAttrDialogueBoth, &both, false);
     if (both)

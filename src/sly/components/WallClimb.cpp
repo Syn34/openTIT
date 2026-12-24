@@ -276,7 +276,7 @@ namespace {
 // User properties of level bodies the wall probe reads. NOTE: names
 // unknown; either of the first two makes a surface climbable.
 constexpr uint32_t kProp_Climbable = ape::NameHash("Climbable");
-constexpr uint32_t kProp_ClimbLedge = 0x15E9DC74u;   // also reported through outLedge
+constexpr uint32_t kProp_ClimbLedge = ape::NameHash("ClimbableAttach");   // also reported through outLedge
 constexpr uint32_t kProp_SurfaceMaterial = ape::NameHash("SurfaceType");
 constexpr float kSweepSideOffset = 0.3f;
 } // namespace

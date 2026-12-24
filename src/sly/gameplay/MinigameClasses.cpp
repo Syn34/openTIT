@@ -509,7 +509,7 @@ namespace {
 constexpr float kBallGravity = -10.0f;
 constexpr float kTableHeight = 1.0f;
 constexpr float kBounceDamping = -0.9f;
-constexpr uint32_t kScript_BallBounce = 0x1BE27372u;   // the bounce sound
+constexpr uint32_t kScript_BallBounce = ape::NameHash("PingPongBounce");   // the bounce sound
 } // namespace
 
 void PingPongMinigame::Ball::Integrate(float dt)
@@ -2558,10 +2558,10 @@ constexpr uint32_t kFenceEvent_FencerKilled = ape::NameHash("Fail");
 namespace {
 constexpr uint32_t kClip_Idle = ape::NameHash("Fencing_Idle");
 constexpr uint32_t kClip_Staggered = 0xA1A31C84u;
-constexpr uint32_t kClip_Counter = 0xD795C0C6u;
+constexpr uint32_t kClip_FencingDodge = ape::NameHash("Fencing_Dodge");
 constexpr uint32_t kClip_HitA = 0xA6C90455u;
 constexpr uint32_t kClip_HitB = 0x32ADE76Eu;     // after an odd number of fencer attacks
-constexpr uint32_t kClip_OpponentKnockedOff = 0xB462C357u;
+constexpr uint32_t kClip_FencingKick = ape::NameHash("Fencing_Kick");
 constexpr uint32_t kClip_FencerKnockedOff = 0x872BE0D3u;
 constexpr uint32_t kClip_Clash = ape::NameHash("Fencing_Clash_Start");
 constexpr uint32_t kClip_CameraClash = ape::NameHash("Camera_Fencing_Clash_Start");
@@ -2625,14 +2625,14 @@ void FencingMinigame::SetOpponentState(int state)
         break;
     case kDuel_Counter:
         ++opponentCombo;
-        PlayDuelClip(opponent, kClip_Counter);
+        PlayDuelClip(opponent, kClip_FencingDodge);
         break;
     case kDuel_Hit:
         opponentCombo = 0;
         PlayDuelClip(opponent, (fencerAttacks & 1) ? kClip_HitB : kClip_HitA);
         break;
     case kDuel_KnockedOff:
-        PlayDuelClip(opponent, kClip_OpponentKnockedOff);
+        PlayDuelClip(opponent, kClip_FencingKick);
         break;
     case kDuel_Clash:
         PlayDuelClip(opponent, kClip_Clash);
@@ -2684,7 +2684,7 @@ void FencingMinigame::SetFencerState(int state)
         break;
     }
     case kDuel_Counter:
-        PlayDuelClip(fencer, kClip_Counter);
+        PlayDuelClip(fencer, kClip_FencingDodge);
         break;
     case kDuel_Hit:
         promptTime = 0.0f;

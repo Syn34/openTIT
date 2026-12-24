@@ -1,6 +1,7 @@
 // openTIT - <MagNet> / <SpeedBoost> components (0x00255F18, 0x002560F0,
 // 0x002B2A70-0x002B6728).
 #include "sly/components/PulseField.h"
+#include "ape/core/ApeString.h"
 
 #include "ape/math/ApeMath.h"
 #include "sly/entity/CharacterHooks.h"
@@ -175,8 +176,8 @@ void PulseFieldComponent::DropUnsupportedEntities()
 // @func 0x002B31F8 MagNetComponent::Update
 void MagNetComponent::Update(float dt)
 {
-    constexpr uint32_t kState_On = 0x2AC36AC9u;
-    constexpr uint32_t kState_Off = 0x2DA9EDA5u;
+    constexpr uint32_t kState_On = ape::NameHash("MagNetOn");
+    constexpr uint32_t kState_Off = ape::NameHash("MagNetOff");
     constexpr float kPi = 3.1415f;
     constexpr float kBobAmplitude = 0.25f;
     constexpr float kSwayAmplitude = 0.4f;
@@ -213,8 +214,8 @@ void MagNetComponent::Update(float dt)
 // @func 0x002B5848 SpeedBoostComponent::Update
 void SpeedBoostComponent::Update(float dt)
 {
-    constexpr uint32_t kState_On = 0x9AC82E9Bu;
-    constexpr uint32_t kState_Off = 0xBE3DA413u;
+    constexpr uint32_t kState_On = ape::NameHash("SpeedBoostOn");
+    constexpr uint32_t kState_Off = ape::NameHash("SpeedBoostOff");
     if (!AdvanceCycle(dt, kState_On, kState_Off))
         return;
     CollectEntities(dt);

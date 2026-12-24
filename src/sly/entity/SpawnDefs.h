@@ -110,7 +110,7 @@ public:
     // direction is not used (0x000F64C8).
     ape::Vec3 RandomVelocity(const ape::Vec3& direction) const override;
 
-    ape::Vec3 field_80;   // +0x80 attribute 0x048ED2F9: base velocity
+    ape::Vec3 field_80;   // +0x80 attribute "PtVel": base velocity
     ape::Vec3 field_90;   // +0x90 attribute 0xAAB0F29E: random velocity range per axis
 };
 

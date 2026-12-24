@@ -415,25 +415,25 @@ namespace {
 // Script events of the alter ego's place relative to the player. NOTE: the
 // names behind the hashes are unknown; these describe when each is sent.
 // Screen events: sent strongest first (see UpdateScreenEvents).
-constexpr uint32_t kEvent_PlayerLeftOnScreen = 0x8B3D9A66u;
-constexpr uint32_t kEvent_PlayerBelowOnScreen = 0xDBD974FEu;
-constexpr uint32_t kEvent_PlayerAboveOnScreen = 0xDBE8DD92u;
-constexpr uint32_t kEvent_DCCC137D = 0xDCCC137Du;          // see UpdateScreenEvents
-constexpr uint32_t kEvent_PlayerNearOnScreen = 0x8B3E8287u;
-constexpr uint32_t kEvent_PlayerFarOnScreen = 0x047DC4B8u;
-constexpr uint32_t kEvent_PlayerAheadOnSpline = ape::NameHash("OnAxis");
+constexpr uint32_t kEvent_OnLeft = ape::NameHash("OnLeft");
+constexpr uint32_t kEvent_OnAbove = ape::NameHash("OnAbove");
+constexpr uint32_t kEvent_OnBelow = ape::NameHash("OnBelow");
+constexpr uint32_t kEvent_OnRight = ape::NameHash("OnRight");          // see UpdateScreenEvents
+constexpr uint32_t kEvent_OnNear = ape::NameHash("OnNear");
+constexpr uint32_t kEvent_OnFar = ape::NameHash("OnFar");
+constexpr uint32_t kEvent_OnAxis = ape::NameHash("OnAxis");
 // World events.
 constexpr uint32_t kEvent_PlayerInSight = 0x9CC1D6D2u;
 constexpr uint32_t kEvent_PlayerOutOfSight = 0x93348A0Du;
 constexpr uint32_t kEvent_FacingPlayer = ape::NameHash("OnPlayerTargetable");
-constexpr uint32_t kEvent_PlayerFacing = 0xA3D208CFu;
+constexpr uint32_t kEvent_OnTargeted = ape::NameHash("OnTargeted");
 
 constexpr uint32_t kScreenEvents[] = {
-    kEvent_PlayerBelowOnScreen, kEvent_PlayerAboveOnScreen, kEvent_PlayerLeftOnScreen, kEvent_DCCC137D,
-    kEvent_PlayerFarOnScreen,   kEvent_PlayerNearOnScreen,  kEvent_PlayerAheadOnSpline,
+    kEvent_OnAbove, kEvent_OnBelow, kEvent_OnLeft, kEvent_OnRight,
+    kEvent_OnFar,   kEvent_OnNear,  kEvent_OnAxis,
 };
 constexpr uint32_t kWorldEvents[] = {kEvent_FacingPlayer, kEvent_PlayerInSight, kEvent_PlayerOutOfSight,
-                                     kEvent_PlayerFacing};
+                                     kEvent_OnTargeted};
 
 // The player character nearer to `self` (the first player's when the second
 // has none).
@@ -506,14 +506,14 @@ void AlterEgoEntity::UpdateScreenEvents()
 
         const float dx = playerOnScreen.x - selfOnScreen.x;
         if (dx < -kOffset)
-            queue.Add(dx, kEvent_PlayerLeftOnScreen);
+            queue.Add(dx, kEvent_OnLeft);
 
         // On screen and lined up with the player: whether the spline the
         // alter ego follows heads toward the player.
         const bool onScreen =
             selfOnScreen.x > 0.0f && selfOnScreen.x < 1.0f && selfOnScreen.y > 0.0f && selfOnScreen.y < 1.0f;
-        if (onScreen && (ScriptHasEvent(kEvent_PlayerAheadOnSpline, animScript1A0) ||
-                         ScriptHasEvent(kEvent_PlayerAheadOnSpline, animScript1A4))) {
+        if (onScreen && (ScriptHasEvent(kEvent_OnAxis, animScript1A0) ||
+                         ScriptHasEvent(kEvent_OnAxis, animScript1A4))) {
             const float playerDy = playerOnScreen.y - selfOnScreen.y;
             const bool alignedX = std::fabs(dx) < kAligned;
             const bool alignedY = std::fabs(playerDy) < kAligned;
@@ -529,27 +529,27 @@ void AlterEgoEntity::UpdateScreenEvents()
                 else
                     ahead = alignedY && ((tangent.x < 0.0f && dx < 0.0f) || (tangent.x > 0.0f && dx > 0.0f));
                 if (ahead)
-                    queue.Add(dx, kEvent_PlayerAheadOnSpline);
+                    queue.Add(dx, kEvent_OnAxis);
             }
         }
 
         const float dy = selfOnScreen.y - playerOnScreen.y;
         if (dy < -kOffset)
-            queue.Add(dy, kEvent_PlayerBelowOnScreen);
+            queue.Add(dy, kEvent_OnAbove);
         if (dy > kOffset)
-            queue.Add(-dy, kEvent_PlayerAboveOnScreen);
+            queue.Add(-dy, kEvent_OnBelow);
         // NOTE: the console tests the vertical offset again here; by its
         // place next to the "left" event this one was probably meant for the
         // player being to the right (dx > 0.05).
         if (dy > kOffset)
-            queue.Add(-dy, kEvent_DCCC137D);
+            queue.Add(-dy, kEvent_OnRight);
 
         const float distance = Length3(selfOnScreen.x - playerOnScreen.x, selfOnScreen.y - playerOnScreen.y,
                                        selfOnScreen.z - playerOnScreen.z);
         if (distance < kNear)
-            queue.Add(-((kNear - distance) / kNear), kEvent_PlayerNearOnScreen);
+            queue.Add(-((kNear - distance) / kNear), kEvent_OnNear);
         if (distance > kFar)
-            queue.Add(-((distance - kFar) / kNear), kEvent_PlayerFarOnScreen);
+            queue.Add(-((distance - kFar) / kNear), kEvent_OnFar);
 
         // Send the queue in weight order. NOTE: the console's walk ends after
         // the first weight that holds more than one event.
@@ -601,7 +601,7 @@ void AlterEgoEntity::UpdateScreenEvents()
     }
     const ape::Vec3& playerFacing = player->transform.zAxis;
     if (-nx * playerFacing.x - ny * playerFacing.y - nz * playerFacing.z > kFacingCos)
-        SendScriptEvent(kEvent_PlayerFacing);
+        SendScriptEvent(kEvent_OnTargeted);
 }
 
 // @func 0x0017A178 AlterEgoEntity::SendScriptEvent
@@ -1282,7 +1282,7 @@ bool TargetableB::CollidesWith(const Entity* other)
     // NOTE: the names of the two definitions are unknown (the second is the
     // wind module's resource B).
     constexpr uint32_t kDef_SpawnGuest = ape::NameHash("EnemyGeneratorB");
-    constexpr uint32_t kDef_NoCollision = 0x02D45643u;
+    constexpr uint32_t kDef_HealthDynamic = ape::NameHash("HealthDynamic");
     constexpr uint32_t kType_StackableTarget = 0x200;   // type bit 9
     constexpr float kSpawnReach = 2.0f;        // the guest is near the spawn point
     constexpr float kSettleTime = 1.0f;        // seconds in state 0 after which it collides again
@@ -1320,7 +1320,7 @@ bool TargetableB::CollidesWith(const Entity* other)
             ownRoot = ownRoot->parent;
         return otherRoot != ownRoot;
     }
-    return otherDef != kDef_NoCollision;
+    return otherDef != kDef_HealthDynamic;
 }
 
 void TargetableB::TurnHeading(float factor)
@@ -2181,8 +2181,8 @@ bool TargetableA::Damage(float amount, Entity* source, uint32_t type)
 void TargetableA::HandleMessage(const EntityMessage& msg)
 {
     constexpr uint32_t kMsg_Teleport = ape::NameHash("teleport");
-    constexpr uint32_t kMsg_DE25AD64 = 0xDE25AD64u;      // NOTE: names unknown
-    constexpr uint32_t kMsg_Killed = 0xCCF83851u;
+    constexpr uint32_t kMsg_TeleportComplete = ape::NameHash("TeleportComplete");
+    constexpr uint32_t kMsg_Killed = ape::NameHash("EntityDeath");
     constexpr uint32_t kMsg_D88EEAE2 = 0xD88EEAE2u;
     constexpr uint32_t kMsg_394E70AC = 0x394E70ACu;
     constexpr uint32_t kComp_Scoring = 0x28;
@@ -2194,7 +2194,7 @@ void TargetableA::HandleMessage(const EntityMessage& msg)
             SetTargetState(2);
         }
         break;
-    case kMsg_DE25AD64:
+    case kMsg_TeleportComplete:
         SetTargetState(3);
         break;
     case kMsg_KillOrder:
@@ -2299,7 +2299,7 @@ void CompoundEntity::UpdateFade()
 // @func 0x00175758 CompoundEntity::HandleMessage
 void CompoundEntity::HandleMessage(const EntityMessage& msg)
 {
-    constexpr uint32_t kMsg_Killed = 0xCCF83851u;
+    constexpr uint32_t kMsg_Killed = ape::NameHash("EntityDeath");
     constexpr uint32_t kMsg_Removed = ape::NameHash("OnPickup");  // NOTE: name unknown; does not count as a kill
     constexpr uint32_t kComp_Scoring = 0x28;
     if (msg.id != kMsg_Killed && msg.id != kMsg_Removed)
@@ -2961,10 +2961,10 @@ bool PushBlock::Update(float dt)
     constexpr int kState_Pushed = 2;
     constexpr int kState_Falling = 3;
     constexpr uint32_t kScript_Push = ape::NameHash("onStartMove");
-    constexpr uint32_t kScript_PushNegX = 0x2F080668u;   // NOTE: side names from the axis signs
-    constexpr uint32_t kScript_PushPosX = ape::NameHash("onStartMoveLeft");
-    constexpr uint32_t kScript_PushNegZ = ape::NameHash("onStartMoveBackward");
-    constexpr uint32_t kScript_PushPosZ = ape::NameHash("onStartMoveForward");
+    constexpr uint32_t kScript_StartMoveRight = ape::NameHash("onStartMoveRight");   // NOTE: side names from the axis signs
+    constexpr uint32_t kScript_StartMoveLeft = ape::NameHash("onStartMoveLeft");
+    constexpr uint32_t kScript_StartMoveBackward = ape::NameHash("onStartMoveBackward");
+    constexpr uint32_t kScript_StartMoveForward = ape::NameHash("onStartMoveForward");
     constexpr uint32_t kScript_Fall = ape::NameHash("onStartFall");
     constexpr float kPushAccel = 0.3f;
 
@@ -3005,9 +3005,9 @@ bool PushBlock::Update(float dt)
                 animScript->SetStateAndUpdate(kScript_Push);
                 const ape::Vec3& side = push->localDirection;
                 if (side.x != 0.0f)
-                    animScript->SetStateAndUpdate(side.x < 0.0f ? kScript_PushNegX : kScript_PushPosX);
+                    animScript->SetStateAndUpdate(side.x < 0.0f ? kScript_StartMoveRight : kScript_StartMoveLeft);
                 else if (side.z != 0.0f)
-                    animScript->SetStateAndUpdate(side.z < 0.0f ? kScript_PushNegZ : kScript_PushPosZ);
+                    animScript->SetStateAndUpdate(side.z < 0.0f ? kScript_StartMoveBackward : kScript_StartMoveForward);
             }
             if (levels::NavManager* nav = levels::GetNavManager())
                 levels::RemoveNavObstacle(*nav, navObstacle);
@@ -3128,7 +3128,7 @@ void PushBlock::HandleImpact()
     constexpr int kState_Broken = 4;
     constexpr uint32_t kSettle_Break = 0x80000000u;
     constexpr uint32_t kSettle_Feedback = 0x40000000u;
-    constexpr uint32_t kScript_Stop = 0xCB1CE95Fu;   // NOTE: script state names unknown
+    constexpr uint32_t kScript_OnCollide = ape::NameHash("OnCollide");
     constexpr uint32_t kScript_Land = 0x22071484u;
     constexpr uint32_t kScript_Hit = 0x220A78DAu;
 
@@ -3187,7 +3187,7 @@ void PushBlock::HandleImpact()
     RigidBodySetLinearVelocity(rigidBody, {0.0f, 0.0f, 0.0f, 0.0f});
     AddNavObstacle();
     if (animScript) {
-        animScript->SetStateAndUpdate(kScript_Stop);
+        animScript->SetStateAndUpdate(kScript_OnCollide);
         animScript->SetStateAndUpdate(EntityGetState(this, 0) == kState_Falling ? kScript_Land : kScript_Hit);
     }
 
@@ -3394,7 +3394,7 @@ bool PushBlock::CanInteractWith(Entity* other, int kind, float* priority)
 
 namespace {
 // Environment reaction that hurts at full strength. NOTE: name unknown.
-constexpr uint32_t kReaction_FullStrength = ape::NameHash("Water");
+constexpr uint32_t kReaction_Water = ape::NameHash("Water");
 } // namespace
 
 // @func 0x001FAE1C TargetableCBase::Release
@@ -3831,7 +3831,7 @@ void TargetableCLinked::Collect(Entity* collector)
     constexpr uint32_t kReward_Mask = 0x0023FEECu;
     constexpr uint32_t kHud_CoinCounter = ape::NameHash("CoinCounter");
     constexpr uint32_t kHud_MaskCounter = ape::NameHash("MaskCounter");
-    constexpr uint32_t kMsgKey_Collected = 0x8A4EAD63u;
+    constexpr uint32_t kMsgKey_Collected = ape::NameHash("PickupGroup");
     constexpr uint32_t kMsg_Collected = ape::NameHash("OnPickup");
     constexpr uint32_t kScriptState_Collected = ape::NameHash("Collect");
     constexpr uint32_t kVar_Collector = ape::NameHash("Player");  // cutscene bindings
@@ -4160,7 +4160,7 @@ void TargetableCBase::OnHitCategory3(EntityHitRecord& hit)
         const float s = hit.data.knock.knockback * settings.environmentPush;
         RigidBodyApplyImpulse(rigidBody, { hit.vec10.x * s, hit.vec10.y * s, hit.vec10.z * s, 0.0f });
     }
-    const float scale = hit.reaction == kReaction_FullStrength ? 1.0f : settings.environmentScale;
+    const float scale = hit.reaction == kReaction_Water ? 1.0f : settings.environmentScale;
     const float amount = hit.data.knock.amount * scale;
     if (amount > 0.0f)
         propdamage::SetFatal(hit, Damage(amount, hit.source, kType_Environment));
@@ -4206,7 +4206,7 @@ CompoundEntity::CompoundEntity(const objects::CompoundEntityInstanceDesc& desc) 
     constexpr int32_t kMotion_Dynamic = 1;
     constexpr float kBodyMass = 100.0f;
     constexpr uint32_t kListenerGroup_PropsA = 0xABB250AEu;   // NOTE: group names unknown
-    constexpr uint32_t kListenerGroup_PropsB = 0x8A4EAD63u;
+    constexpr uint32_t kListenerGroup_PropsB = ape::NameHash("PickupGroup");
     constexpr uint32_t kBodyOwnerTypeKey = ape::NameHash("OwnerType");
     constexpr uint32_t kBodyOwnerPtrKey = ape::NameHash("OwnerPtr");
     constexpr uint32_t kBodyOwner_Entity = ape::NameHash("Entity");

@@ -93,7 +93,7 @@ Goal* GoalTimer::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
     xml->GetFloat(ape::NameHash("limit"), &limit, 0.0f);
     xml->GetBool(ape::NameHash("startPaused"), &startPaused, false);
     xml->GetBool(0xDAC2D715u, &showHud, true);
-    xml->GetFloat(0xD4A5405Eu, &warn, 10.0f);
+    xml->GetFloat(ape::NameHash("CountdownTime"), &warn, 10.0f);
 
     GoalTimer* goal = NewGoal<GoalTimer>(desc);
     goal->remaining = 0.0f;
@@ -170,8 +170,8 @@ namespace {
 // Stick directions (table 0x00ADB81C); the index picks the axis (3 - i/2)
 // and the sign (odd = positive).
 constexpr uint32_t kStickDirections[8] = {
-    0x0040F679, 0xF3D58900, 0xF3D90465, 0x879DE95E,
-    0x90F9E93F, 0x3A1CE246, 0x3A205DAB, 0x0A41B8D8,
+    ape::NameHash("RStickUp"), ape::NameHash("RStickDown"), ape::NameHash("RStickLeft"), ape::NameHash("RStickRight"),
+    ape::NameHash("LStickUp"), ape::NameHash("LStickDown"), ape::NameHash("LStickLeft"), ape::NameHash("LStickRight"),
 };
 } // namespace
 
@@ -192,7 +192,7 @@ Goal* GoalInput::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
     uint32_t button = 0;
     xml->GetHash(ape::NameHash("Button"), &button, 0);
     uint32_t directionName = 0;
-    xml->GetHash(0x2A7C3553u, &directionName, 0);
+    xml->GetHash(ape::NameHash("ControlStick"), &directionName, 0);
     int32_t direction = -1;
     for (int i = 0; i < 8; ++i) {
         if (kStickDirections[i] == directionName) {
@@ -201,7 +201,7 @@ Goal* GoalInput::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
         }
     }
     float threshold = 1.0f;
-    xml->GetFloat(0x0B3E876Fu, &threshold, 1.0f);
+    xml->GetFloat(ape::NameHash("AxisMagnitude"), &threshold, 1.0f);
     if (threshold > 1.0f)
         threshold = 1.0f;
     if (!(threshold >= 0.0f))
@@ -348,7 +348,7 @@ Goal* GoalBinocucomRecord::Create(ape::xml::XmlElement* xml, const GoalDesc* des
     float failLevel = 0.0f;
     float duration = 0.0f;
     xml->GetFloat(ape::NameHash("failTime"), &failLevel, 0.0f);
-    xml->GetFloat(0x19E32604u, &duration, 0.0f);
+    xml->GetFloat(ape::NameHash("TrackingTime"), &duration, 0.0f);
     GoalBinocucomRecord* goal = NewGoal<GoalBinocucomRecord>(desc);
     goal->failLevel = failLevel;
     goal->remaining = duration;
@@ -452,7 +452,7 @@ Goal* GoalEntityChild::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
     GoalEntityChild* goal = NewGoal<GoalEntityChild>(desc);
     static const float kZero[3] = {0.0f, 0.0f, 0.0f};
     static const uint32_t kOptionAttrs[6] = {
-        ape::NameHash("HideMarker"), ape::NameHash("HideMarkerFooter"), 0xD9159FE7, 0x09DA53D5, 0x04656B91, 0x310F51B2,
+        ape::NameHash("HideMarker"), ape::NameHash("HideMarkerFooter"), ape::NameHash("HideArrow"), 0x09DA53D5, 0x04656B91, 0x310F51B2,
     };
     for (ape::xml::XmlElement* child = xml->FirstChildElement(kAttr_Target); child;
          child = child->NextSiblingElement(kAttr_Target)) {
@@ -464,7 +464,7 @@ Goal* GoalEntityChild::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
         link.offset.x = offset[0];
         link.offset.y = offset[1];
         link.offset.z = offset[2];
-        child->GetHash(0x373DE2C2u, &link.childName, 0);
+        child->GetHash(ape::NameHash("HasChild"), &link.childName, 0);
         bool unused = false;
         child->GetBool(0x3B66FD69u, &unused, false);   // NOTE: read but not kept by the console
         for (int i = 0; i < 6; ++i) {

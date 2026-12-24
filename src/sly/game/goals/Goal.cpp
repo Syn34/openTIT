@@ -45,9 +45,9 @@ GoalScript* ScriptAt(const GoalScriptCursor& cursor, uint32_t i)
 } // namespace
 
 const uint32_t kGameEventNames[0x21] = {
-    0x00000000, ape::NameHash("Destroy"), ape::NameHash("Collect"), ape::NameHash("Alert"), 0xA0D76C20, 0x57C506B6, ape::NameHash("Timer"),
+    0x00000000, ape::NameHash("Destroy"), ape::NameHash("Collect"), ape::NameHash("Alert"), ape::NameHash("TriggerEnter"), ape::NameHash("TriggerExit"), ape::NameHash("Timer"),
     ape::NameHash("BinocucomPhoto"), ape::NameHash("BinocucomRecord"), ape::NameHash("BinocucomShow"), ape::NameHash("BinocucomTimer"), ape::NameHash("SwitchOn"), ape::NameHash("SwitchOff"), ape::NameHash("gameMechanicComplete"),
-    0xAC70D594, ape::NameHash("rollerFinished"), 0x69988172, 0xFE2D0293, 0x65631C62, ape::NameHash("hitByPushBlock"), 0xDFEA6076,
+    0xAC70D594, ape::NameHash("rollerFinished"), ape::NameHash("EntityDamaged"), 0xFE2D0293, 0x65631C62, ape::NameHash("hitByPushBlock"), 0xDFEA6076,
     ape::NameHash("pushBlockLocked"), ape::NameHash("DamageFinal"), ape::NameHash("proxyPointReached"), ape::NameHash("damageMoverComplete"), ape::NameHash("damageChainMoverComplete"), ape::NameHash("AttachSpline"), ape::NameHash("entitySleep"),
     ape::NameHash("Custom"), ape::NameHash("BombPocket"), 0xFB0005EA, 0x5E503067, ape::NameHash("knockedOffBall"),
 };

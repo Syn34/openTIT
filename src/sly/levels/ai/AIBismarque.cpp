@@ -241,7 +241,7 @@ void BismarqueAI::UpdateTurnClip()
 {
     constexpr uint32_t kClip_Idle = ape::NameHash("Skate");
     constexpr uint32_t kClip_IdleState12 = ape::NameHash("SkateFaster");  // states 0x12 and 0x14
-    constexpr uint32_t kClip_IdleState3 = 0x82E16876u;
+    constexpr uint32_t kClip_SkateFast = ape::NameHash("SkateFast");
     constexpr uint32_t kClip_TurnLeft = ape::NameHash("Skate_Right");  // NOTE: sides assumed
     constexpr uint32_t kClip_TurnRight = ape::NameHash("Skate_Left");
     if (!CharacterClipFinished(characterComp) && currentClip != kClip_Idle)
@@ -250,7 +250,7 @@ void BismarqueAI::UpdateTurnClip()
     if (state == 0x14 || state == 0x12)
         idleClip = kClip_IdleState12;
     else if (state == 3)
-        idleClip = kClip_IdleState3;
+        idleClip = kClip_SkateFast;
 
     // Forward axis and wanted facing, flattened.
     auto flat = [](const ape::Vec3& v) {
@@ -475,7 +475,7 @@ void BismarqueAI::StartQteRound()
                         if (var && var->GetType() == ape::AnimScriptVarType::Int)
                             static_cast<ape::ApeAnimScriptIntVar*>(var)->SetInt(value);
                     };
-                    setInt(0x3257B96Cu, int32_t(key.button));
+                    setInt(ape::NameHash("ButtonType"), int32_t(key.button));
                     setInt(ape::NameHash("NeverFreeze"), key.neverFreeze);
                     script->Update(0.0f);
                 }
@@ -510,7 +510,7 @@ void BismarqueAI::RestartQteButtons(int skip)
         button.object->SetLocalTransform(local);
         button.object->UpdateWorld(false, false);
         if (button.script)
-            button.script->SetStateAndUpdate(0x9020A4D6u);
+            button.script->SetStateAndUpdate(ape::NameHash("startInputGrizz"));
         ++placed;
     }
 }
@@ -595,7 +595,7 @@ namespace {
 // Clips and effect script states of EnterState. NOTE: only the idle clips
 // are known by role; the rest are named after the state that plays them.
 constexpr uint32_t kClip_Idle = ape::NameHash("Skate");
-constexpr uint32_t kClip_IdleState3 = 0x82E16876u;
+constexpr uint32_t kClip_SkateFast = ape::NameHash("SkateFast");
 constexpr uint32_t kClip_IdleMove = ape::NameHash("SkateFaster");  // states 18 and 20
 constexpr uint32_t kClip_State1 = ape::NameHash("Attack_Spin");
 constexpr uint32_t kClip_State2 = ape::NameHash("Skate_Stop_B");  // also state 12
@@ -609,7 +609,7 @@ constexpr uint32_t kClip_GroundSmash = ape::NameHash("SuperSpinGroundSmash_Start
 constexpr uint32_t kClip_State22 = 0x42CE6658u;
 constexpr uint32_t kClip_QteFail = ape::NameHash("Crash_Loop");  // state 27
 constexpr uint32_t kClip_State31 = ape::NameHash("Spinout_Start_Once");
-constexpr uint32_t kClip_State32 = 0xFFCBB967u;
+constexpr uint32_t kClip_IceBarrierIdle = ape::NameHash("IceBarrier_Idle");
 
 // The "talk" states 33-40: an effect script state and a clip each
 // (state 37 is the barrier throw, handled on its own as well).
@@ -694,7 +694,7 @@ void BismarqueAI::EnterState()
     case 3: {   // walk at the player
         Entity* player = PlayerCharacter();
         SetHomePosition(player ? player->transform.translation : ape::Vec3{0.0f, 0.0f, 0.0f, 0.0f});
-        PlayClip(kClip_IdleState3);
+        PlayClip(kClip_SkateFast);
         BeginMove();
         break;
     }
@@ -839,7 +839,7 @@ void BismarqueAI::EnterState()
         BeginMove();
         break;
     case 32:
-        PlayClip(kClip_State32);
+        PlayClip(kClip_IceBarrierIdle);
         stepTimer = CurrentStep().time;
         break;
     case 33: case 34: case 35: case 36: case 37: case 38: case 39: case 40: {
@@ -1391,7 +1391,7 @@ void BismarqueAI::OnMessage(const entity::EntityMessage& msg)
                 TintMarker(record.entity, g_bismarqueStalactiteGroundMarkerColorMid);
         }
         break;
-    case 0xD24CF465u: { // a stalactite went away: free its record
+    case ape::NameHash("StalactiteDestroyed"): { // a stalactite went away: free its record
         WorldObject* gone = AsWorldObject(msg.sender);
         if (!gone)
             break;
@@ -1475,11 +1475,11 @@ void BismarqueAI::OnMessage(const entity::EntityMessage& msg)
             fx->SetMode(mode);
         break;
     }
-    case 0x2EB3CC8Bu:
-    case 0x772EE2B4u:
+    case ape::NameHash("PauseEnabled"):
+    case ape::NameHash("OnResetLevel"):
         SetFightVisualsHidden(true);
         break;
-    case 0x560A2252u:
+    case ape::NameHash("PauseDisabled"):
         SetFightVisualsHidden(false);
         break;
     case ape::NameHash("SpawnHealthFromGrizz"): {  // health loot
@@ -1585,7 +1585,7 @@ constexpr uint32_t kListen_Game = 0x846BF162u;
 constexpr uint32_t kListen_Bismarque = 0xD765879Au;
 constexpr uint32_t kPoint_PlayfieldCentre = 0x075A938Bu;
 constexpr uint32_t kHudContext_Bismarque = ape::NameHash("Bismarque");
-constexpr uint32_t kHud_QteGame = 0x82E4A579u;
+constexpr uint32_t kHud_SkateMenu = ape::NameHash("SkateMenu");
 constexpr uint32_t kGeom_MarkerA = 0x8C6DAA6Fu;
 constexpr uint32_t kGeom_MarkerB = 0xF1D6E7EBu;
 constexpr uint32_t kHud_AnchorA = 0x3F5208CCu;
@@ -1704,7 +1704,7 @@ void BismarqueAI::Attach(Entity* attached)
 
     // The QTE game: its HUD element with the two anchors, the ground
     // markers and the button templates.
-    qteHud = hud::Find(kHud_QteGame);
+    qteHud = hud::Find(kHud_SkateMenu);
     if (qteHud) {
         markers[0] = CloneHiddenGeometry(kGeom_MarkerA);
         markers[1] = CloneHiddenGeometry(kGeom_MarkerB);
@@ -1909,7 +1909,7 @@ constexpr uint32_t kReaction_AttackRing = 0x00011A6Bu;
 constexpr uint32_t kReaction_WhaleSplash = ape::NameHash("Strong");
 // Effect script states of the QTE game and the button scripts. NOTE: names unknown.
 constexpr uint32_t kScript_BarrierThrown = ape::NameHash("Throw");  // a thrown barrier piece's script
-constexpr uint32_t kScript_ButtonReveal = 0x7E5F46C8u;    // the question mark becomes the button
+constexpr uint32_t kScript_ButtonReveal = ape::NameHash("startInputMurray");    // the question mark becomes the button
 constexpr uint32_t kScript_ButtonPressed = ape::NameHash("inputSuccess");
 constexpr uint32_t kScript_ButtonMissed = ape::NameHash("inputFail");
 constexpr uint32_t kScript_QteBismarqueHit = ape::NameHash("OnQTEGrizzButtonSuccess");

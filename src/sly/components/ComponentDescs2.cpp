@@ -47,8 +47,8 @@ constexpr uint32_t kAttr_FlickerEnable   = ape::NameHash("FlickerEnable");
 constexpr uint32_t kAttr_Flicker10C      = 0xCE0BA767u;   // NOTE: name unknown
 constexpr uint32_t kAttr_Flicker110      = 0xCD9F7715u;   // NOTE: name unknown
 constexpr uint32_t kAttr_FlickerPeriod   = ape::NameHash("FlickerPeriod");
-constexpr uint32_t kTag_Perspective      = 0xBBD2B6A2u;   // NOTE: element name unknown
-constexpr uint32_t kTag_Orthographic     = 0xF5A8C1B6u;   // NOTE: element name unknown
+constexpr uint32_t kTag_Perspective      = ape::NameHash("PerspectiveParams");
+constexpr uint32_t kTag_Orthographic     = ape::NameHash("OrthographicParams");
 constexpr uint32_t kAttr_NearZ           = ape::NameHash("nearz");
 constexpr uint32_t kAttr_FarZ            = ape::NameHash("farz");
 constexpr uint32_t kAttr_FOV             = 0x000110ADu;
@@ -62,7 +62,7 @@ constexpr uint32_t kTag_Source2          = 0x580A9337u;   // NOTE: element name 
 constexpr uint32_t kTag_Source1          = 0x328B6165u;   // NOTE: element name unknown
 constexpr uint32_t kAttr_FadeDist        = ape::NameHash("fadeDist");
 constexpr uint32_t kAttr_FadeRange       = ape::NameHash("fadeRange");
-constexpr uint32_t kAttr_SourceE0        = 0x72BD3841u;   // NOTE: name unknown
+constexpr uint32_t kAttr_SourceRingDiv        = ape::NameHash("RingDiv");
 constexpr uint32_t kAttr_TargetPart      = ape::NameHash("TargetPart");
 constexpr uint32_t kAttr_SourceVec       = ape::NameHash("targetOffsetPos");
 constexpr uint32_t kAttr_Radius          = ape::NameHash("Radius");
@@ -79,7 +79,7 @@ constexpr uint32_t kAttr_WeaponRateMax   = 0x6807CFF3u;   // NOTE: name unknown 
 constexpr uint32_t kAttr_Weapon404       = 0x51D7D9E6u;   // NOTE: name unknown
 constexpr uint32_t kAttr_Weapon40C       = 0x9941979Bu;   // NOTE: name unknown
 constexpr uint32_t kAttr_ScatterRange    = ape::NameHash("ScatterRange");
-constexpr uint32_t kAttr_FireOrder       = 0x677FEFF1u;   // NOTE: name unknown
+constexpr uint32_t kAttr_FireOrder       = ape::NameHash("DispenseOrder");
 constexpr uint32_t kAttr_Weapon408       = 0x887349FFu;   // NOTE: name unknown
 // Fire orders (0x00AD5040): "Sequential", "Random", unknown.
 constexpr uint32_t kFireOrders[3] = {ape::NameHash("Sequential"), ape::NameHash("Random"), 0xE7EB824Fu};
@@ -87,7 +87,7 @@ constexpr uint32_t kAttr_PointOffset     = 0x04849810u;   // NOTE: name unknown
 constexpr uint32_t kAttr_PointRot10      = 0x25DA775Au;   // NOTE: name unknown
 constexpr uint32_t kAttr_PointRot20      = 0x0A283BAAu;   // NOTE: name unknown
 constexpr uint32_t kAttr_Point30         = 0x3C395DA0u;   // NOTE: name unknown
-constexpr uint32_t kAttr_Point40         = 0xEE3D09AEu;   // NOTE: name unknown
+constexpr uint32_t kAttr_PointSprayAxis         = ape::NameHash("SprayAxis");
 constexpr uint32_t kAttr_Point50         = ape::NameHash("projFireFromPartName");
 constexpr uint32_t kAttr_Point54         = 0xE3D1D420u;   // NOTE: name unknown
 constexpr uint32_t kAttr_Point58         = 0x3B25897Au;   // NOTE: name unknown
@@ -110,7 +110,7 @@ constexpr uint32_t kAttr_PointFlag30     = 0xED0B55B1u;   // NOTE: name unknown
 constexpr uint32_t kAttr_RequireTarget   = ape::NameHash("RequireTarget");
 constexpr uint32_t kAttr_FlattenMatrix   = ape::NameHash("FlattenMatrix");
 // Launch types (0x00AD504C).
-constexpr uint32_t kLaunchTypes[4] = {ape::NameHash("USER"), 0x5B0F39FAu, 0x5C0DC16Eu, 0x5D8AAF89u};
+constexpr uint32_t kLaunchTypes[4] = {ape::NameHash("USER"), 0x5B0F39FAu, 0x5C0DC16Eu, ape::NameHash("UnTargeted")};
 
 // -- Binocucom -----------------------------------------------------------------
 constexpr uint32_t kAttr_Binocucom14     = 0x1914C72Bu;   // NOTE: name unknown
@@ -153,8 +153,8 @@ constexpr uint32_t kAttr_AlertScript     = ape::NameHash("AlertScript");
 constexpr uint32_t kAttr_FullReticleScript = ape::NameHash("FullReticleScript");
 constexpr uint32_t kAttr_PartialReticleScript = ape::NameHash("PartialReticleScript");
 constexpr uint32_t kAttr_CenteredNGReticleScript = ape::NameHash("CenteredNGReticleScript");
-constexpr uint32_t kAttr_Binocucom130    = 0x2B4ED536u;   // NOTE: name unknown
-constexpr uint32_t kAttr_Binocucom134    = 0xADD86E25u;   // NOTE: name unknown
+constexpr uint32_t kAttr_BinocucomAimStickyScaler    = ape::NameHash("AimStickyScaler");
+constexpr uint32_t kAttr_BinocucomAimStickyAngle    = ape::NameHash("AimStickyAngle");
 constexpr uint32_t kAttr_Binocucom138    = 0xD084310Cu;   // NOTE: name unknown
 constexpr uint32_t kTag_Projectile       = ape::NameHash("Projectile");
 constexpr uint32_t kAttr_Def             = 0x000107E5u;
@@ -170,7 +170,7 @@ constexpr uint32_t kAttr_Mono            = 0x002432E3u;
 constexpr uint32_t kAttr_Bloom           = ape::NameHash("Bloom");
 constexpr uint32_t kTag_VisionMaterial   = ape::NameHash("VisionMaterial");
 constexpr uint32_t kAttr_Name            = ape::NameHash("Name");
-constexpr uint32_t kAttr_VisionMaterialReplacement = 0x49AA0D0Bu;   // NOTE: name unknown
+constexpr uint32_t kAttr_VisionHeatTexture = ape::NameHash("HeatTexture");
 // Vision types (0x00F64C14).
 constexpr uint32_t kVisionTypes[2] = {ape::NameHash("NORMAL") /* Normal */, ape::NameHash("Thermal") /* Thermal */};
 
@@ -251,7 +251,7 @@ bool ProjectorComponentDesc::ReadPartSource(XmlElement* elem)
     elem->GetHash(kAttr_TextureName, &sourceTexture, sourceTexture);
     elem->GetFloat(kAttr_FadeDist, &fadeDist, fadeDist);
     elem->GetFloat(kAttr_FadeRange, &fadeRange, fadeRange);
-    elem->GetInt(kAttr_SourceE0, &valueE0, valueE0);
+    elem->GetInt(kAttr_SourceRingDiv, &valueE0, valueE0);
     elem->GetHash(kAttr_TargetPart, &targetPart, targetPart);
     ape::Vec3 vec = {0.0f, 0.0f, 0.0f, 0.0f};
     elem->GetVec3(kAttr_SourceVec, &vec.x, &vec.x);
@@ -329,7 +329,7 @@ ComponentDesc* ParseProjectorComponentDesc(XmlElement* root, XmlElement* elem, u
         child->GetHash(kAttr_TextureName, &desc->sourceTexture, desc->sourceTexture);
         child->GetFloat(kAttr_FadeDist, &desc->fadeDist, desc->fadeDist);
         child->GetFloat(kAttr_FadeRange, &desc->fadeRange, desc->fadeRange);
-        child->GetInt(kAttr_SourceE0, &desc->valueE0, desc->valueE0);
+        child->GetInt(kAttr_SourceRingDiv, &desc->valueE0, desc->valueE0);
         child->GetHash(kAttr_TargetPart, &desc->targetPart, desc->targetPart);
         ape::Vec3 vec = {0.0f, 0.0f, 0.0f, 0.0f};
         child->GetVec3(kAttr_SourceVec, &vec.x, &vec.x);
@@ -457,7 +457,7 @@ ComponentDesc* ParseWeaponComponentDesc(XmlElement* root, XmlElement* elem, uint
         part->GetInt(kAttr_Point8C, &point.value8C, 0);
         part->GetFloat(kAttr_Point84Min, &point.range84[0], 0.0f);
         part->GetFloat(kAttr_Point84Max, &point.range84[1], 0.0f);
-        part->GetVec3(kAttr_Point40, &point.vec40.x, &point.vec40.x);
+        part->GetVec3(kAttr_PointSprayAxis, &point.vec40.x, &point.vec40.x);
         uint32_t launch = 0;
         if (part->GetHash(kAttr_LaunchType, &launch, 0) == ape::xml::kQuery_Ok) {
             const int index = FindIndex(kLaunchTypes, 4, launch);
@@ -578,8 +578,8 @@ ComponentDesc* ParseBinocucomComponentDesc(XmlElement* root, XmlElement* elem, u
     desc->igcActorRMaterial = prefixed("Mat_%sBicomIGCActorR");
     desc->bicomText = prefixed("STATIC_%sBicomText");
 
-    elem->GetFloat(kAttr_Binocucom130, &desc->value130, -1.0f);
-    ReadDegrees(elem, kAttr_Binocucom134, &desc->angle134, 20.0f);
+    elem->GetFloat(kAttr_BinocucomAimStickyScaler, &desc->value130, -1.0f);
+    ReadDegrees(elem, kAttr_BinocucomAimStickyAngle, &desc->angle134, 20.0f);
     ReadDegrees(elem, kAttr_Binocucom138, &desc->angle138, -1.0f);
 
     const ape::TuningColor* tints[2] = {&g_binocucomVisionNormalColorTint, &g_binocucomVisionThermalColorTint};
@@ -639,7 +639,7 @@ ComponentDesc* ParseBinocucomComponentDesc(XmlElement* root, XmlElement* elem, u
             continue;
         BinocucomVisionMaterial& material = desc->visionMaterials[materialCount++];
         if (child->GetHash(kAttr_Name, &material.name, material.name) == ape::xml::kQuery_Ok)
-            child->GetHash(kAttr_VisionMaterialReplacement, &material.replacement, material.replacement);
+            child->GetHash(kAttr_VisionHeatTexture, &material.replacement, material.replacement);
     }
     return desc;
 }
@@ -659,13 +659,13 @@ ComponentDesc* ParseShootingComponentDesc(XmlElement* root, XmlElement* elem, ui
     // Attack animation sets per physics state.
     elem->GetHash(ape::NameHash("AttackGround"), &d->attackGround, d->attackGround);
     elem->GetHash(ape::NameHash("AttackGroundAim"), &d->hash18, d->hash18);
-    elem->GetHash(0x0BE3E3E6u, &d->hash1C, d->hash1C);
+    elem->GetHash(ape::NameHash("AttackGroundSuperShot"), &d->hash1C, d->hash1C);
     elem->GetHash(ape::NameHash("AttackAir"), &d->attackAir, d->attackAir);
     elem->GetHash(ape::NameHash("AttackAirAim"), &d->hash24, d->hash24);
-    elem->GetHash(0x6DF00D33u, &d->hash28, d->hash28);
+    elem->GetHash(ape::NameHash("AttackAirSuperShot"), &d->hash28, d->hash28);
     elem->GetHash(ape::NameHash("AttackClimb"), &d->attackClimb, d->attackClimb);
     elem->GetHash(ape::NameHash("AttackClimbAim"), &d->hash30, d->hash30);
-    elem->GetHash(0x17163228u, &d->hash34, d->hash34);
+    elem->GetHash(ape::NameHash("AttackClimbSuperShot"), &d->hash34, d->hash34);
 
     // NOTE: these four defaults are pi/4 used as a value in degrees.
     constexpr float kQuarterPi = 0.7853982f;

@@ -51,7 +51,7 @@ constexpr uint32_t kAttrSpawnerGroup = AnimHash("SpawnerGroup");
 constexpr uint32_t kAttrSpawnerGroupVar = ape::NameHash("SpawnerGroupVar");
 constexpr uint32_t kAttrSpawnDisable = 0x6557DBDDu;     // NOTE: name unknown, defaults to !enable
 constexpr uint32_t kAttrSpawn16 = 0x03A6C100u;
-constexpr uint32_t kAttrSpawn17 = 0xA92B6296u;
+constexpr uint32_t kAttrSpawnImmediate = ape::NameHash("SpawnImmediate");
 constexpr uint32_t kAttrSoundName = AnimHash("SoundName");
 constexpr uint32_t kAttrSoundBank = AnimHash("SoundBank");
 constexpr uint32_t kAttrExclusivityGroup = AnimHash("ExclusivityGroup");
@@ -578,7 +578,7 @@ private:
     bool m_enable = true;       // +0x14 "enable"
     bool m_despawn = true;      // +0x15 attribute 0x6557DBDD (defaults to !enable): remove live spawns
     bool m_killSpawned = false; // +0x16 attribute 0x03A6C100: kill them while removing
-    bool m_tickNow = false;     // +0x17 attribute 0xA92B6296: run one update right away
+    bool m_tickNow = false;     // +0x17 attribute "SpawnImmediate": run one update right away
     bool m_reset = false;       // +0x18 "Reset"
 };
 
@@ -599,7 +599,7 @@ ApeAnimScriptCommand* EnableSpawnerCommand::Create(XmlElement* element) const
     command->m_despawn = !command->m_enable;
     element->GetBool(kAttrSpawnDisable, &command->m_despawn, command->m_despawn);
     element->GetBool(kAttrSpawn16, &command->m_killSpawned, command->m_killSpawned);
-    element->GetBool(kAttrSpawn17, &command->m_tickNow, command->m_tickNow);
+    element->GetBool(kAttrSpawnImmediate, &command->m_tickNow, command->m_tickNow);
     element->GetBool(kAttrReset, &command->m_reset, command->m_reset);
     return command;
 }
@@ -660,7 +660,7 @@ private:
     bool m_despawn = true;     // +0x15 attribute 0x6557DBDD (defaults to !enable): remove live spawns
     bool m_killSpawned = false; // +0x16 attribute 0x03A6C100: kill them while removing
     bool m_reset = false;      // +0x17 "Reset"
-    bool m_tickNow = false;    // +0x18 attribute 0xA92B6296: run one update right away
+    bool m_tickNow = false;    // +0x18 attribute "SpawnImmediate": run one update right away
 };
 
 // @func 0x00073CB8 EnableSpawnerGroupCommand::EnableSpawnerGroupCommand
@@ -681,7 +681,7 @@ ApeAnimScriptCommand* EnableSpawnerGroupCommand::Create(XmlElement* element) con
     element->GetBool(kAttrSpawnDisable, &command->m_despawn, command->m_despawn);
     element->GetBool(kAttrSpawn16, &command->m_killSpawned, command->m_killSpawned);
     element->GetBool(kAttrReset, &command->m_reset, command->m_reset);
-    element->GetBool(kAttrSpawn17, &command->m_tickNow, command->m_tickNow);
+    element->GetBool(kAttrSpawnImmediate, &command->m_tickNow, command->m_tickNow);
     return command;
 }
 

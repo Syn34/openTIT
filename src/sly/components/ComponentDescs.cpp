@@ -57,7 +57,7 @@ constexpr uint32_t kAttr_EntityName     = ape::NameHash("entityName");
 constexpr uint32_t kAttr_Grow           = 0x00218413u;
 constexpr uint32_t kAttr_BallRoll28     = 0x5D1A6CBAu;   // NOTE: name unknown
 constexpr uint32_t kAttr_BallRoll2C     = 0x2BCD00F1u;   // NOTE: name unknown
-constexpr uint32_t kAttr_DamageSeq18    = 0xBF260CF3u;   // NOTE: name unknown
+constexpr uint32_t kAttr_DamageSeqNumShots    = ape::NameHash("NumShots");
 constexpr uint32_t kAttr_InitTime       = ape::NameHash("InitTime");
 constexpr uint32_t kAttr_EnabledTime    = ape::NameHash("EnabledTime");
 constexpr uint32_t kAttr_DisabledTime   = ape::NameHash("DisabledTime");
@@ -129,7 +129,7 @@ constexpr uint32_t kAttr_ScaleFactorFOV = ape::NameHash("ScaleFactorFOV");
 constexpr uint32_t kAttr_ApplyRotation  = ape::NameHash("ApplyRotation");
 
 constexpr uint32_t kAttr_ProcAnim31      = 0x002480E8u;   // NOTE: name unknown
-constexpr uint32_t kAttr_ProcAnim30      = 0x724F4DDAu;   // NOTE: name unknown
+constexpr uint32_t kAttr_ProcAnimSyncHierarchy      = ape::NameHash("SyncHierarchy");
 constexpr uint32_t kAttr_Iterate         = ape::NameHash("Iterate");
 constexpr uint32_t kAttr_Spring          = ape::NameHash("Spring");
 constexpr uint32_t kAttr_DampingWorld    = ape::NameHash("DampingWorld");
@@ -143,11 +143,11 @@ constexpr uint32_t kAttr_PathType        = ape::NameHash("PathType");
 constexpr uint32_t kAttr_MotionType      = ape::NameHash("MotionType");
 constexpr uint32_t kAttr_PauseDelayMin   = ape::NameHash("PauseDelayMin");
 constexpr uint32_t kAttr_PauseDelayMax   = ape::NameHash("PauseDelayMax");
-constexpr uint32_t kAttr_Mover28         = 0x86BE6BD3u;   // NOTE: name unknown
-constexpr uint32_t kAttr_Mover29         = 0xE9B00400u;   // NOTE: name unknown
+constexpr uint32_t kAttr_MoverAutoAdvance         = ape::NameHash("AutoAdvance");
+constexpr uint32_t kAttr_MoverFaceVel         = ape::NameHash("FaceVel");
 
-constexpr uint32_t kAttr_CombatHashes[6] = {0xFB92D658u, 0xFB92E002u, 0xFB929D5Au,
-                                            0xBF173D65u, 0xBF17470Fu, 0xBF170467u};   // NOTE: names unknown
+constexpr uint32_t kAttr_CombatHashes[6] = {ape::NameHash("AttackGroundPri"), ape::NameHash("AttackGroundSec"), ape::NameHash("AttackGroundAlt"),
+                                            ape::NameHash("AttackAirPri"), ape::NameHash("AttackAirSec"), ape::NameHash("AttackAirAlt")};
 constexpr uint32_t kAttr_Combat2C        = 0x7CDB801Cu;   // NOTE: name unknown
 constexpr uint32_t kTag_Reaction         = ape::NameHash("Reaction");
 constexpr uint32_t kReactionDefault      = ape::NameHash("default");
@@ -160,7 +160,7 @@ constexpr uint32_t kAttr_Interact48      = 0x17A28676u;   // NOTE: name unknown
 constexpr uint32_t kAttr_ScriptLifetime  = ape::NameHash("ScriptLifetime");
 constexpr uint32_t kAttr_Interact50      = 0x3A20269Eu;   // NOTE: name unknown
 constexpr uint32_t kAttr_StartAvailable  = ape::NameHash("StartAvailable");
-constexpr uint32_t kAttr_InteractFlags[7] = {0xA9991533u, ape::NameHash("Instant"), 0x2EC1E492u, 0xD499961Cu,
+constexpr uint32_t kAttr_InteractFlags[7] = {ape::NameHash("NoReuse"), ape::NameHash("Instant"), 0x2EC1E492u, ape::NameHash("EnableInputInterrupt"),
                                              0x7EC7743Bu, 0x10823996u, 0xEFDCC30Cu};   // NOTE: names unknown
 constexpr uint32_t kAttr_ActiveNoCull    = ape::NameHash("ActiveNoCull");
 constexpr uint32_t kTag_PhysicsState     = ape::NameHash("PhysicsState");
@@ -180,7 +180,7 @@ constexpr uint32_t kAttr_TargetingD0     = 0x69EC8F92u;   // NOTE: name unknown
 constexpr uint32_t kAttr_UseCamera       = ape::NameHash("UseCamera");
 constexpr uint32_t kAttr_MaxTargets      = ape::NameHash("MaxTargets");
 constexpr uint32_t kAttr_Angle           = ape::NameHash("ANGLE");
-constexpr uint32_t kAttr_HeightRange     = 0x9C819064u;   // NOTE: name unknown
+constexpr uint32_t kAttr_HeightRange     = ape::NameHash("YRange");
 constexpr uint32_t kAttr_Targeting14     = ape::NameHash("weighting");
 // Targeting kinds by child element name (0x00AD4D34).
 constexpr uint32_t kTargetingKinds[6] = {ape::NameHash("visual"), 0x036166E2u, ape::NameHash("Throw") /* Throw */,
@@ -190,10 +190,10 @@ constexpr uint32_t kTargetingKinds[6] = {ape::NameHash("visual"), 0x036166E2u, a
 constexpr uint32_t kAttr_ProcEyes11      = 0x2A9B2CB7u;   // NOTE: name unknown
 constexpr uint32_t kTag_Eye              = 0x00010E11u;
 constexpr uint32_t kAttr_Material        = ape::NameHash("material");
-constexpr uint32_t kAttr_Eye08           = 0xE79D4302u;   // NOTE: name unknown
+constexpr uint32_t kAttr_EyeMaterialAlt           = ape::NameHash("MaterialAlt");
 constexpr uint32_t kAttr_Bone            = 0x001F32C4u;
 constexpr uint32_t kAttr_EyelidBone      = ape::NameHash("EyelidBone");
-constexpr uint32_t kAttr_Eye14           = 0x1A1D3D81u;   // NOTE: name unknown
+constexpr uint32_t kAttr_EyeControlBone           = ape::NameHash("ControlBone");
 constexpr uint32_t kAttr_Eye18           = 0x98247D0Bu;   // NOTE: name unknown
 constexpr uint32_t kAttr_EnableBlink     = ape::NameHash("EnableBlink");
 constexpr uint32_t kAttr_BlinkMin        = 0xD9DF2696u;   // NOTE: name unknown
@@ -209,17 +209,17 @@ constexpr uint32_t kTag_Electricity      = ape::NameHash("Electricity");
 constexpr uint32_t kTag_Fire             = ape::NameHash("Fire");
 constexpr uint32_t kTag_Poison           = ape::NameHash("Poison");
 constexpr uint32_t kTag_Ice              = 0x00011A6Bu;
-constexpr uint32_t kTag_FxGlow           = 0x654ADD4Fu;   // NOTE: element name unknown
+constexpr uint32_t kTag_SuperAbility           = ape::NameHash("SuperAbility");
 constexpr uint32_t kTag_SlowTime         = ape::NameHash("SlowTime");
 constexpr uint32_t kAttr_ObjName         = ape::NameHash("objName");
 constexpr uint32_t kAttr_DefName         = ape::NameHash("DefName");
 constexpr uint32_t kAttr_Timeout         = ape::NameHash("Timeout");
 constexpr uint32_t kAttr_PowerCost       = ape::NameHash("PowerCost");
-constexpr uint32_t kAttr_Glow84          = 0x71D1F169u;   // NOTE: name unknown
+constexpr uint32_t kAttr_GlowDecayFactor          = ape::NameHash("DecayFactor");
 constexpr uint32_t kAttr_GlowScale       = 0x1BAD0B40u;   // NOTE: name unknown
 constexpr uint32_t kAttr_ColorScale[4]   = {ape::NameHash("ColorScaleR"), 0xF0828D60u, 0xF0828D5Bu, 0xF0828D5Au};  // R, G, B, A
-constexpr uint32_t kAttr_GlowB0          = 0xA621B465u;   // NOTE: name unknown
-constexpr uint32_t kAttr_GlowB1          = 0x6E828D95u;   // NOTE: name unknown
+constexpr uint32_t kAttr_GlowAlwaysRender          = ape::NameHash("AlwaysRender");
+constexpr uint32_t kAttr_GlowRenderChildren          = ape::NameHash("RenderChildren");
 constexpr uint32_t kAttr_TimeScale       = ape::NameHash("TimeScale");
 constexpr uint32_t kAttr_SlowTimeD0      = 0x4F113DAEu;   // NOTE: name unknown
 constexpr uint32_t kAttr_SlowTimeD4      = 0x173BA787u;   // NOTE: name unknown
@@ -246,7 +246,7 @@ constexpr uint32_t kAttr_ActiveDuration  = ape::NameHash("ActiveDuration");
 constexpr uint32_t kAttr_RefreshDuration = ape::NameHash("RefreshDuration");
 constexpr uint32_t kAttr_IgnoreEntities  = ape::NameHash("IgnoreEntities");
 constexpr uint32_t kAttr_RadarDefValue   = ape::NameHash("indicator");
-constexpr uint32_t kTag_RadarDef         = 0xDE88911Cu;   // NOTE: element name unknown
+constexpr uint32_t kTag_CompassPiece         = ape::NameHash("CompassPiece");
 constexpr uint32_t kTag_MarkerType       = ape::NameHash("MarkerType");
 constexpr uint32_t kMarkerTypeDefault    = ape::NameHash("SlyGoalMarker");
 // Radar modes, read by name from <MarkerType> (0x00F64BF0).
@@ -254,7 +254,7 @@ const char* const kRadarModeNames[9] = {"location", "entity", "binoPhoto", "bino
                                         "vehicle", "blueprint", "follow", "switch"};
 
 constexpr uint32_t kTag_ReceptacleSlot   = 0xA7E419C2u;   // NOTE: element name unknown
-constexpr uint32_t kTag_ReceptacleDef    = 0xD5B5E11Bu;   // NOTE: element name unknown
+constexpr uint32_t kTag_EntityFilter    = ape::NameHash("EntityFilter");
 constexpr uint32_t kAttr_Pos             = 0x00013634u;
 constexpr uint32_t kAttr_Rot             = 0x00013DB7u;
 constexpr uint32_t kAttr_EntityDef       = ape::NameHash("EntityDef");
@@ -461,7 +461,7 @@ ComponentDesc* ParseProcAnimComponentDesc(XmlElement* root, XmlElement* elem, ui
     if (!desc)
         return nullptr;
     elem->GetBool(kAttr_ProcAnim31, &desc->flag31, desc->flag31);
-    elem->GetBool(kAttr_ProcAnim30, &desc->flag30, desc->flag30);
+    elem->GetBool(kAttr_ProcAnimSyncHierarchy, &desc->flag30, desc->flag30);
     int32_t iterate = desc->iterate;
     elem->GetInt(kAttr_Iterate, &iterate, iterate);
     desc->iterate = (uint8_t)iterate;
@@ -499,9 +499,9 @@ ComponentDesc* ParseProcEyesComponentDesc(XmlElement* root, XmlElement* elem, ui
         ProcEye eye;
         require(child->GetHash(kAttr_Name, &eye.name, 0));
         require(child->GetHash(kAttr_Material, &eye.material, 0));
-        child->GetHash(kAttr_Eye08, &eye.hash08, 0);
+        child->GetHash(kAttr_EyeMaterialAlt, &eye.hash08, 0);
         require(child->GetHash(kAttr_Bone, &eye.bone, 0));
-        require(child->GetHash(kAttr_Eye14, &eye.hash14, 0));
+        require(child->GetHash(kAttr_EyeControlBone, &eye.hash14, 0));
         require(child->GetHash(kAttr_EyelidBone, &eye.eyelidBone, 0));
         require(child->GetHash(kAttr_Eye18, &eye.hash18, 0));
         require(child->GetBool(kAttr_EnableBlink, &eye.enableBlink, false));
@@ -558,17 +558,17 @@ ComponentDesc* ParseFxComponentDesc(XmlElement* root, XmlElement* elem, uint8_t 
         return nullptr;
     for (XmlElement* child = elem->FirstChildElement(); child; child = child->NextSiblingElement()) {
         switch (child->GetNameHash()) {
-        case kTag_FxGlow: {
+        case kTag_SuperAbility: {
             const float defaultScale[3] = {1.05f, 1.05f, 1.05f};
             child->GetHash(kAttr_ObjName, &desc->glowObjName, 0);
-            child->GetFloat(kAttr_Glow84, &desc->glow84, 0.8f);
+            child->GetFloat(kAttr_GlowDecayFactor, &desc->glow84, 0.8f);
             child->GetVec3(kAttr_GlowScale, &desc->glowScale.x, defaultScale);
             child->GetFloat(kAttr_ColorScale[0], &desc->colorScale[0], 1.1f);
             child->GetFloat(kAttr_ColorScale[1], &desc->colorScale[1], 1.1f);
             child->GetFloat(kAttr_ColorScale[2], &desc->colorScale[2], 1.1f);
             child->GetFloat(kAttr_ColorScale[3], &desc->colorScale[3], 1.5f);
-            child->GetBool(kAttr_GlowB0, &desc->glowB0, false);
-            child->GetBool(kAttr_GlowB1, &desc->glowB1, false);
+            child->GetBool(kAttr_GlowAlwaysRender, &desc->glowB0, false);
+            child->GetBool(kAttr_GlowRenderChildren, &desc->glowB1, false);
             break;
         }
         case kTag_Cloak:
@@ -633,7 +633,7 @@ ComponentDesc* ParseRadarComponentDesc(XmlElement* root, XmlElement* elem, uint8
         desc->ignoreEntities = 1;
     for (XmlElement* child = elem->FirstChildElement(); child; child = child->NextSiblingElement()) {
         const uint32_t tag = child->GetNameHash();
-        if (tag == kTag_RadarDef) {
+        if (tag == kTag_CompassPiece) {
             RadarDefEntry entry;
             child->GetHash(kAttr_Def, &entry.def, 0);
             child->GetHash(kAttr_RadarDefValue, &entry.value, entry.value);
@@ -739,7 +739,7 @@ ComponentDesc* ParseReceptacleComponentDesc(XmlElement* root, XmlElement* elem, 
             slot.rot.y *= kDegToRad;
             slot.rot.z *= kDegToRad;
             desc->slots.PushBack(slot);
-        } else if (tag == kTag_ReceptacleDef) {
+        } else if (tag == kTag_EntityFilter) {
             uint32_t def = 0;
             child->GetHash(kAttr_EntityDef, &def, 0);
             if (def != 0 && desc->acceptedDefs.Count() < 0xC)
@@ -762,8 +762,8 @@ ComponentDesc* ParseMoverComponentDesc(XmlElement* root, XmlElement* elem, uint8
     elem->GetFloat(kAttr_Speed, &desc->speed, desc->speed);
     elem->GetFloat(kAttr_PauseDelayMin, &desc->pauseDelayMin, desc->pauseDelayMin);
     elem->GetFloat(kAttr_PauseDelayMax, &desc->pauseDelayMax, desc->pauseDelayMax);
-    elem->GetBool(kAttr_Mover28, &desc->flag28, desc->flag28);
-    elem->GetBool(kAttr_Mover29, &desc->flag29, desc->flag29);
+    elem->GetBool(kAttr_MoverAutoAdvance, &desc->flag28, desc->flag28);
+    elem->GetBool(kAttr_MoverFaceVel, &desc->flag29, desc->flag29);
     const float zero[3] = {0.0f, 0.0f, 0.0f};
     for (XmlElement* child = elem->FirstChildElement(); child; child = child->NextSiblingElement()) {
         if (desc->pointCount >= 8)
@@ -1063,7 +1063,7 @@ ComponentDesc* ParseDamageSequenceComponentDesc(XmlElement* root, XmlElement* el
     DamageSequenceComponentDesc* desc = new DamageSequenceComponentDesc(ape::HashNameNoCase(name));
     desc->scope = scope;
     elem->GetHash(kAttr_Script, &desc->script, desc->script);
-    elem->GetInt(kAttr_DamageSeq18, &desc->int18, desc->int18);
+    elem->GetInt(kAttr_DamageSeqNumShots, &desc->int18, desc->int18);
     elem->GetFloat(kAttr_InitTime, &desc->initTime, desc->initTime);
     elem->GetFloat(kAttr_EnabledTime, &desc->enabledTime, desc->enabledTime);
     elem->GetFloat(kAttr_DisabledTime, &desc->disabledTime, desc->disabledTime);

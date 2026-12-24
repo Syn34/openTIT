@@ -32,7 +32,7 @@ constexpr uint32_t kListenerGroup_Critters = ape::NameHash("Critters");
 
 // Critter messages (EntityMessage::id). NOTE: names unknown.
 constexpr uint32_t kMsg_Kill = ape::NameHash("Death");
-constexpr uint32_t kMsg_Hit1 = 0xF00B0E9Bu;
+constexpr uint32_t kMsg_BlastHit = ape::NameHash("BlastHit");
 constexpr uint32_t kMsg_Hit2 = 0x61F07A50u;
 constexpr uint32_t kMsg_Hit3 = ape::NameHash("MeleeHit");
 constexpr uint32_t kMsg_Scare1 = ape::NameHash("Scatter");
@@ -783,7 +783,7 @@ void CritterAI::OnMessage(const entity::EntityMessage& msg)
         if (state != kState_Dead)
             SetState(kState_Dead);
         return;
-    case kMsg_Hit1:
+    case kMsg_BlastHit:
     case kMsg_Hit2:
     case kMsg_Hit3: {
         if (state == kState_Dead)
@@ -908,7 +908,7 @@ bool CritterAI::UsesNavigation()
 namespace {
 
 // Clips of the states (NOTE: names unknown except "Idle").
-constexpr uint32_t kClip_GoTo = 0x376E1DE7u;
+constexpr uint32_t kClip_GoTo = ape::NameHash("GotoPOI");
 constexpr uint32_t kClip_Wait = 0x0001362Au;
 constexpr uint32_t kClip_Return = 0x9C2D2710u;
 constexpr uint32_t kClip_Run = ape::NameHash("MoveFast");
@@ -916,7 +916,7 @@ constexpr uint32_t kClip_Attack = ape::NameHash("Attack");
 constexpr uint32_t kClip_Notice = ape::NameHash("Spook");
 constexpr uint32_t kClip_Dead = ape::NameHash("Death");
 constexpr uint32_t kClip_Land = ape::NameHash("Perch");
-constexpr uint32_t kClip_TakeOff = 0x1C0A21EBu;
+constexpr uint32_t kClip_TakeOff = ape::NameHash("LeavePerch");
 constexpr uint32_t kClip_Hit = ape::NameHash("HitReact");
 
 ape::Vec3 Cross(const ape::Vec3& a, const ape::Vec3& b)

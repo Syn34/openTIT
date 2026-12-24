@@ -156,7 +156,7 @@ public:
     uint32_t lastScriptState = 0;                  // +0x8FC
     ape::Vec3 exitPosition{};                      // +0x900
     void* exitStart = nullptr;                     // +0x910 point instance 0x36A46DA8
-    void* exitEnd = nullptr;                       // +0x914 point instance 0x4C3087AF
+    void* exitEnd = nullptr;                       // +0x914 point instance "Spawn_Safehouse"
     void* exitNavPoint = nullptr;                  // +0x918 NavPower point at exitEnd
     // +0x920..0x923 flag bits.
     bool showGoals = false;        // +0x920 bit 0 (player option 2)
