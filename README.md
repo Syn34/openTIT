@@ -138,8 +138,9 @@ Known gaps:
 * **Graphics.** The console's shaders are never run. Every one is replaced by a shader of
   the port, chosen by name: the GUI, copies and fills should match; materials (lights, normal,
   specular and environment maps, fog), shadows, projected lights, decals, mirrors, height fog,
-  warps, god rays, motion trails and thermal vision are approximations, and most of these have only
-  been compiled, not looked at in a scene. Fur fins and the waves and refraction of water are not
+  warps, god rays, motion trails and thermal vision are approximations. Lights, shadows, fog, height
+  fog, projected lights, decals and thermal vision have been looked at in the levels, though not next
+  to a console; the others have mostly only been compiled. Fur fins and the waves and refraction of water are not
   drawn. The log names each approximated or missing shader once. There is no multisampling.
 * **Sound.** MP3 sounds and streams are decoded with [minimp3](third_party/minimp3); how the
   console lays out 5.1 MP3 data is a guess. Output is mixed to stereo or to the speakers of the default device; the second (headset) output of the
