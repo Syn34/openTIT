@@ -206,8 +206,8 @@ void JumpRopeComponent::Update(float dt)
             spline->EvaluatePosition(path->GetPoint(i).param, at, i, false);
             anchors.PushBack(anchor);
             PlaceEntity(anchor, at);
-            // NOTE: the console keys the listener group by the anchor pointer.
-            ListenerJoinGroup(&listener, anchor->nameHash);
+            // The group is the anchor's address, as SwingContactPush announces it (its low half here).
+            ListenerJoinGroup(&listener, uint32_t(reinterpret_cast<uintptr_t>(anchor)));
         }
     }
 

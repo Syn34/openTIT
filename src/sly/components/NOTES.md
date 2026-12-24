@@ -190,7 +190,7 @@ hashing the executable's strings and word pairs. Hashes with no match keep a
 ## agent3, tenth pass
 * JumpRope (JumpRope.*): the owner is a spline entity; pieces of the material geometry span
   the segments, anchor entities sit on the inner points and are listened to (the console keys
-  the listener group by the anchor pointer, the port by its name hash). A stepped-on anchor
+  the listener group by the anchor pointer, the port by the low half of it). A stepped-on anchor
   bounces on a damped spring (mass 10, damping 3, stiffness 80, gravity 9.8); the rope runs
   straight from the ends to it. The step message's velocity record (argument +0x10) cannot be
   read through the port's 32-bit message argument.
