@@ -149,8 +149,8 @@ struct ContextualMarkerComponentDesc : ComponentDesc {
     float scaleDistMax = -1.0f;  // 0x64
     float scaleFactorFOV = 0.0f; // 0x68
     bool hasScaleFactorFOV = false; // 0x6C the XML gave ScaleFactorFOV
-    bool applyRotation = false;  // 0x6D NOTE: uninitialised on the console before the read
-    bool startEnabled = false;   // 0x6E NOTE: uninitialised on the console before the read
+    bool applyRotation = false;  // 0x6D
+    bool startEnabled = true;    // 0x6E on unless the XML says otherwise
 };
 
 // <ControlAI> (vtable 0x00B1432C, 0x18 bytes).

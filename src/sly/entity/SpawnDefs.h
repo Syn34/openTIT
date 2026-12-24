@@ -62,7 +62,7 @@ enum SpawnShape : uint8_t {
     kSpawnShape_Box = 0,
     kSpawnShape_Sphere = 1,
     kSpawnShape_Ring = 2,
-    kSpawnShape_AxisRing = 3,   // no/empty shape name: a ring around a chosen axis
+    kSpawnShape_AxisRing = 3,   // a ring around a chosen axis; no name leads here
 };
 
 // Kind of a spawn volume, decided by the element it was loaded from.

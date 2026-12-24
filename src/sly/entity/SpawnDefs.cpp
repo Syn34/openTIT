@@ -59,8 +59,8 @@ constexpr uint32_t kAttr_GroupMax = ape::NameHash("CountMax");
 constexpr uint32_t kAttr_PairFirst  = 0x4F479F4Eu;
 constexpr uint32_t kAttr_PairSecond = 0xBBEFE7FCu;
 
-// Shape names (0x00AC69F0); the fourth entry is the empty name, so a volume
-// without a shape attribute is an axis ring.
+// Shape names (0x00AC69F0); the fourth has none, so no file can ask for an
+// axis ring (a volume without the attribute stays a box).
 constexpr uint32_t kShapeNames[4] = {
     ape::NameHash("box"),
     ape::NameHash("sphere"),
@@ -224,6 +224,8 @@ void SpawnVolumeDef::ParseBase(ape::xml::XmlElement* elem)
 
     uint32_t shapeName = 0;
     elem->GetHash(kAttr_Shape, &shapeName, 0);
+    if (shapeName == 0)
+        return;   // no "pattern" given: a box
     const uint32_t* found = std::find(std::begin(kShapeNames), std::end(kShapeNames), shapeName);
     if (found == std::end(kShapeNames)) {
         (void)ape::TempHexString(shapeName);   // unknown shape: the report prints nothing

@@ -89,8 +89,8 @@ struct WheeledVehicleSettings {
     float deadzone = 0.0f;                     // 0x4A8 / 0x4E8 "Deadzone"
     bool autoReverse = true;                   // 0x4AC / 0x4EC
     // <Steering>.
-    float maxSteeringAngle = 0.6109f;          // 0x4B0 / 0x4F0 radians (35 degrees; degrees in the XML)
-    float maxSpeedFullSteeringAngle = 31.2f;   // 0x4B4 / 0x4F4 attribute 0x8A11092E (the steering component's; 70 mph in m/s)
+    float maxSteeringAngle = 0.61086524f;         // 0x4B0 / 0x4F0 radians (35 degrees; degrees in the XML)
+    float maxSpeedFullSteeringAngle = 31.208334f; // 0x4B4 / 0x4F4 attribute 0x8A11092E (the steering component's; 70 mph in m/s)
     WheeledVehicleEngineDesc engine;           // 0x4B8 / 0x4F8 <Engine>
     // <brake>.
     float wheelsMinTimeToBlock = 1000.0f;      // 0x544 / 0x584
@@ -113,7 +113,7 @@ struct WheeledVehicleSettings {
     int32_t tyremarkPoints = 128;              // 0x5A4 / 0x5E4 attribute 0x9318184E: points of each wheel's tyre mark strip
     uint32_t tyremarkTexture = 0;              // 0x5A8 / 0x5E8 attribute 0xA3E926E0 (texture name hash)
     float field_5AC = 20.0f;                   // 0x5AC / 0x5EC attribute 0xE65EDF26
-    float field_5B0 = -0.3f;                   // 0x5B0 / 0x5F0 attribute 0xE8727A38
+    float field_5B0 = 50.0f;                   // 0x5B0 / 0x5F0 attribute 0xE8727A38
     // <Disguise>: the wheeled vehicle definition the vehicle disguises as.
     WheeledVehicleDefLink linkedDef;           // 0x5B4 / 0x5F8 "def"
     float field_5BC = -1.0f;                   // 0x5BC / 0x600 attribute 0x00573D73

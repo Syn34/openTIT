@@ -614,6 +614,7 @@ Goal* GoalOperationMousetrap::Create(XmlElement* xml, const GoalDesc* desc)
 {
     // NOTE: the console builds the group even when the options are bad.
     GoalGroupSetup setup;
+    setup.mode = 5;   // the operator is fixed: the attribute is not asked for
     ParseGoalGroupSetup(xml, &setup);
     constexpr uint32_t kSetANames[3] = {0x7DCA6B6Au, 0x7DCA6B6Bu, 0x7DCA6B6Cu};   // NOTE: base name unknown
     constexpr uint32_t kSetBNames[3] = {ape::NameHash("Gear1"), ape::NameHash("Gear2"), ape::NameHash("Gear3")};

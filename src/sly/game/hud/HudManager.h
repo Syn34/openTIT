@@ -212,7 +212,7 @@ struct HudObjectDef {
         uint32_t texture = 0;        // +0xA4 sprite texture of the map
         uint32_t corners[4] = {};    // +0xAC (stride 8) level instances framing the map
         uint32_t childName = 0;      // +0xD4 child of the element's object
-        uint8_t mapColor[4] = {};    // +0xA8 attribute 0x4C2E77FD
+        uint8_t mapColor[4] = {255, 255, 255, 255};   // +0xA8 attribute 0x4C2E77FD
         uint8_t cornerColors[4][4] = {};   // +0xB0 (stride 8) colour of each corner point
         float rotationDuration = 1.0f;  // +0xCC attribute "RotationDuration"
         float rotationAngle = 1.0f;  // +0xD0 attribute "RotationAngle"
@@ -233,7 +233,7 @@ struct HudObjectDef {
         uint32_t safeBlip = 0;       // +0xBC
         float displayRadius = 0.0f;  // +0xC0 attribute "DisplayRadius"
         float worldRadius = 0.0f;    // +0xC4 attribute "WorldRadius"
-        uint8_t colors[3][4] = {};   // +0xC8 attributes 0x894AC0DB, 0xAFE4553D, 0x62E42FD6
+        uint8_t colors[3][4] = {{255, 0, 0, 255}, {0, 255, 0, 255}, {255, 255, 0, 255}};   // +0xC8 attributes 0x894AC0DB, 0xAFE4553D, 0x62E42FD6
     } radar;
     // Type bit 0x800 definitions (+0x98..+0xC4): like the job list's, with
     // one more object name and everything after it four bytes further on.
@@ -272,7 +272,7 @@ struct HudObjectDef {
         uint32_t field_C8 = 0;       // +0xC8 attribute 0xA3DAD21C
         uint32_t field_CC = 0;       // +0xCC attribute 0xFC3E33C2
         char text_D0[0x20] = {};     // +0xD0 attribute 0x654B8263
-        uint8_t color_F0[4] = {};    // +0xF0 attribute 0x39887387
+        uint8_t color_F0[4] = {255, 255, 255, 255};   // +0xF0 attribute 0x39887387
         uint32_t field_F4[4] = {};   // +0xF4 attributes 0x624CED18, 0x624CED1E, 0x624CEAEA, 0x624CEAF0
         char names[4][0x20] = {};    // +0x104 attributes 0xC86B54ED, 0x05D0B873, 0x7A962D3F, 0xB7FB90C5
         uint32_t playerBlip = 0;     // +0x184 (the radar's blip attributes)
@@ -284,7 +284,7 @@ struct HudObjectDef {
         float rotationDuration = 1.0f;  // +0x19C attribute "RotationDuration"
         float rotationAngle = 1.0f;  // +0x1A0 attribute "RotationAngle"
         uint32_t glowName = 0;       // +0x1A4 attribute "RotationHandle"
-        uint8_t colors[3][4] = {};   // +0x1A8 the radar's colour attributes
+        uint8_t colors[3][4] = {{255, 0, 0, 255}, {0, 255, 0, 255}, {255, 255, 0, 255}};   // +0x1A8 the radar's colour attributes
     } map;
     // Timed text definitions (type bit 0x4000): the lines (+0xA4..+0xAC).
     HudTimedLines timedLines;

@@ -325,7 +325,7 @@ ThrowPlayerCommand::~ThrowPlayerCommand() = default;
 ApeAnimScriptCommand* ThrowPlayerCommand::Create(XmlElement* element) const
 {
     auto* command = new ThrowPlayerCommand();
-    element->GetVec3(kAttrThrowDir, &command->m_throwDir.x, &command->m_throwDir.x);
+    element->GetVec3(kAttrThrowDir, &command->m_throwDir.x, &kZero.x);   // the constructor's +Z does not survive
     element->GetFloat(kAttrThrowPower, &command->m_throwPower, 1.0f);
     element->GetInt(kAttrPlayerIndex, &command->m_playerIndex, -1);
     element->GetHash(kAttrParentObject, &command->m_parentObject, 0);

@@ -510,15 +510,15 @@ ApeAnimScriptCommand* SetTargetingDurationCommand::Create(XmlElement* element) c
 {
     auto* command = new SetTargetingDurationCommand();
     float duration = -1.0f;
-    if (element->GetFloat(kAttrDuration, &duration, -1.0f) == ape::xml::kQuery_Ok) {
+    if (element->GetFloat(kAttrDuration, &duration, 0.0f) == ape::xml::kQuery_Ok) {
         command->m_hasActive = true;
         command->m_hasRefresh = true;
         command->m_activeDuration = duration;
         command->m_refreshDuration = duration;
     }
-    if (element->GetFloat(kAttrActiveDuration, &command->m_activeDuration, -1.0f) == ape::xml::kQuery_Ok) {
+    if (element->GetFloat(kAttrActiveDuration, &command->m_activeDuration, 0.0f) == ape::xml::kQuery_Ok) {
         command->m_hasActive = true;
-    } else if (element->GetFloat(kAttrRefreshDuration, &command->m_refreshDuration, -1.0f) ==
+    } else if (element->GetFloat(kAttrRefreshDuration, &command->m_refreshDuration, 0.0f) ==
                ape::xml::kQuery_Ok) {
         // NOTE: the console overwrites the value read with 1.0 here and does
         // not set the "has refresh" bit (kept as is).
