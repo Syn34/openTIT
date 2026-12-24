@@ -86,6 +86,8 @@ void QueueDeferredHit(ScriptedEntity* target, const EntityHitRecord& hit)
     std::vector<DeferredHit>& hits = DeferredHits();
     if (hits.size() >= kMaxDeferredHits)
         return;
+    // The queue is a fixed array on the console: a hit being delivered stays where it is when more are queued.
+    hits.reserve(kMaxDeferredHits);
     hits.push_back({ hit, hit.Category(), target });
 }
 
@@ -102,6 +104,15 @@ void DropDeferredHits(const ScriptedEntity* target)
     }
 }
 
+// PC: whether a queued hit still names the entity. The console may delete such an entity and reads its freed memory
+// when the hit is delivered in the next frame; the port lets it live for that frame.
+bool NamedInDeferredHits(const Entity* entity)
+{
+    for (const DeferredHit& entry : DeferredHits())
+        if (entry.hit.source == entity || entry.target == entity)
+            return true;
+    return false;
+}
 
 // @func 0x007358D4 EntityHitRecord::SetKnockback
 void EntityHitRecord::SetKnockback(Entity* from, uint32_t reactionHash, uint16_t bits, bool deferrable,
@@ -172,7 +183,10 @@ void EntityHitRecord::SetImpact(Entity* from, uint32_t reactionHash, uint16_t bi
 // @func 0x000CF214 FlushDeferredHits
 void FlushDeferredHits()
 {
-    for (DeferredHit& entry : DeferredHits()) {
+    // The count is read again each time round: a target that goes takes its other hits off the queue.
+    std::vector<DeferredHit>& hits = DeferredHits();
+    for (size_t i = 0; i < hits.size(); ++i) {
+        DeferredHit& entry = hits[i];
         ScriptedEntity* target = entry.target;
         if (!target->IsAlive())
             continue;
@@ -186,7 +200,7 @@ void FlushDeferredHits()
         default: break;
         }
     }
-    DeferredHits().clear();
+    hits.clear();
 }
 
 namespace {

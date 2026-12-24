@@ -1319,6 +1319,9 @@ void Character::ApplyDamage(float amount, Entity* attacker, EntityHitRecord& hit
     }
     if (objects::g_characterDamageKillCostume || amount >= health)
         EndDisguise();
+    // Ending the disguise swaps the character with all its components: they are asked for again.
+    combat = static_cast<components::CombatComponent*>(EntityComponent03(this));
+    physics = static_cast<components::PhysicsComponent*>(GetComponent00());
     if (player)
         levels::ai::GetAIManager()->RestartAttackRecovery();
 

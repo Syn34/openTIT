@@ -40,6 +40,7 @@ void ResetEntityLoadScopes();
 void EntityUpdateStep(Entity* entity, float dt);
 void EntityPostUpdateStep(Entity* entity, float dt);
 void ClearDeferredHits();                 // ScriptedEntity.cpp
+bool NamedInDeferredHits(const Entity* entity);
 void DestroyEntityDefs();                 // EntityDefs.cpp
 void ResetEntityDefInstanceCounters();    // EntityDefs.cpp
 void DestroyEntityPlacements();           // EntityDefs.cpp
@@ -135,6 +136,8 @@ void FinishEntityDeleteJob()
     for (size_t i = g_toDelete.size(); i-- > 0 && EntityCount(kList_All) != 0;) {
         const uint16_t index = g_toDelete[i];
         Entity* entity = EntityAt(kList_All, index);
+        if (NamedInDeferredHits(entity))
+            continue;   // PC: goes in the next frame, once its hits are delivered
         if (entity->interactionCount < 0)
             entity->GetDebugName();
         entity->interactionCount = 0;

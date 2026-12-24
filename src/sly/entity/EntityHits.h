@@ -135,6 +135,8 @@ struct EntityHitRecord {
 void QueueDeferredHit(ScriptedEntity* target, const EntityHitRecord& hit);
 // Forgets every queued hit for `target`.
 void DropDeferredHits(const ScriptedEntity* target);
+// Whether a queued hit names the entity as its source or its target.
+bool NamedInDeferredHits(const Entity* entity);
 // Delivers the queued hits to their (still alive) targets and empties the
 // queue (0x000CF214).
 void FlushDeferredHits();
