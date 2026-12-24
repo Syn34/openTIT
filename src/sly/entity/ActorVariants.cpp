@@ -477,7 +477,7 @@ void WatchActor::HandleMessage(const EntityMessage& msg)
 
 // @func 0x001AF6A0 SignalActor::SignalActor
 SignalActor::SignalActor(const objects::SignalActorInstanceDesc& desc)
-    : ActorEntity(desc), field_1C4(desc.field_D0[0]), field_1C8(desc.field_D0[1]), field_1D0(desc.field_D0[2])
+    : ActorEntity(desc), goalAngle(desc.field_D0[0]), windBackSpeed(desc.field_D0[1]), resetAfter(desc.field_D0[2])
 {
     signalFlags = (signalFlags & 0x1FFFFFFFu) | (desc.flags_DC & 0xC0000000u);
     const auto* signalDef = static_cast<const SignalActorDef*>(def);
@@ -486,7 +486,7 @@ SignalActor::SignalActor(const objects::SignalActorInstanceDesc& desc)
         partBody = (*parts)[index].body;
     // NOTE: the console reads the definition part without checking the index.
     if (signalDef->parts && index < signalDef->parts->Count())
-        maxWeight = (*signalDef->parts)[index].field_60[2];
+        maxTurnSpeed = (*signalDef->parts)[index].field_60[2];
     EntitySetState(this, 0, 0);
 }
 
@@ -511,7 +511,7 @@ void SignalActor::HandleMessage(const EntityMessage& msg)
     if (msg.id == kMsg_Signal) {
         if (animScript)
             animScript->SetStateAndUpdate(kState_Signalled);
-        field_1D0 = 0.0f;
+        resetAfter = 0.0f;
         EntitySetState(this, 0, 2);
     }
     ActorEntity::HandleMessage(msg);
@@ -546,30 +546,30 @@ bool SignalActor::Update(float dt)
     case 0:
         if (animScript) {
             progressVar = ClearedFloatVar(animScript, kVar_SignalProgress);
-            tiltVar = ClearedFloatVar(animScript, kVar_Signal1B0);
+            speedVar = ClearedFloatVar(animScript, kVar_Signal1B0);
             animScript->SetStateAndUpdate(kState_SignalReady);
         }
         EntitySetState(this, 0, 1);
         break;
     case 1: {
         float fraction = 0.0f;
-        if (field_1C4 > 0.0f)
-            fraction = std::clamp(progress / field_1C4, 0.0f, 1.0f);
+        if (goalAngle > 0.0f)
+            fraction = std::clamp(progress / goalAngle, 0.0f, 1.0f);
         if (progressVar)
             static_cast<ape::ApeAnimScriptFloatVar*>(progressVar)->SetFloat(fraction);
         if ((signalFlags & 0x80000000u) && fraction >= 1.0f) {
             if (animScript)
                 animScript->SetStateAndUpdate(kState_Signalled);
             GameWorldPostEntityEvent(0, kEvent_Signalled, this);
-            progress = field_1C4;
+            progress = goalAngle;
             EntitySetState(this, 0, 2);
         }
         break;
     }
     case 2:
-        if (field_1D0 > 0.0f) {
+        if (resetAfter > 0.0f) {
             resetTimer += dt;
-            if (resetTimer >= field_1D0) {
+            if (resetTimer >= resetAfter) {
                 resetTimer = 0.0f;
                 if (animScript)
                     animScript->SetStateAndUpdate(kState_SignalReset);
@@ -584,24 +584,24 @@ bool SignalActor::Update(float dt)
 }
 
 namespace {
-constexpr uint32_t kState_SignalFilling = ape::NameHash("onRollInputStart");  // weight came on. NOTE: name unknown
-constexpr uint32_t kState_SignalDraining = ape::NameHash("onRollInputEnd");  // weight went off. NOTE: name unknown
-constexpr uint32_t kState_SignalEmpty = ape::NameHash("onRollInputBackToInit");  // progress ran out. NOTE: name unknown
-constexpr uint32_t kSignalDef_PushOff = 0x00100000u;     // players short of the lever are pushed outwards
-constexpr uint32_t kSignalDef_Reverse = 0x00200000u;     // turns back (and drains faster) without weight
+constexpr uint32_t kState_SignalFilling = ape::NameHash("onRollInputStart");
+constexpr uint32_t kState_SignalDraining = ape::NameHash("onRollInputEnd");
+constexpr uint32_t kState_SignalEmpty = ape::NameHash("onRollInputBackToInit");
+constexpr uint32_t kSignalDef_PushOff = 0x00100000u;     // carries a player who is slower than it along
+constexpr uint32_t kSignalDef_Reverse = 0x00200000u;     // turns back (and drains faster) when nobody runs
 constexpr uint32_t kSignal_NoDrain = 0x40000000u;        // placement: progress never drains
-constexpr uint32_t kSignal_Loaded = 0x20000000u;         // weight was on the part last frame
+constexpr uint32_t kSignal_Loaded = 0x20000000u;         // somebody ran on it last frame
+constexpr uint32_t kTypeBit_Character = 3;
 constexpr ape::Vec3 kSignalUp = {0.0f, 1.0f, 0.0f, 0.0f};   // 0x01164B60
 } // namespace
 
 // @func 0x001B0AC0 SignalActor::PostUpdate
-// A wheel/scale part: the definition's direction (in the body's frame) is the
-// spin axis, and the horizontal lever at right angles to it measures how far
-// each player standing on the body is from the axis. The largest lever
-// (divided by the definition's lever scale, capped at the part's max weight)
-// is the weight: the turning speed approaches it, and while the signal waits
-// (state 1) the weight also fills the progress the update turns into the
-// signal.
+// A roller: the definition's direction (in the body's frame) is the axis it
+// turns about, and the horizontal direction at right angles to it is the way
+// to run. How fast the player on it runs that way (divided by the roller's
+// radius, capped at its top speed) is the speed it is brought up to; while the
+// signal waits (state 1) that speed also fills the progress the update turns
+// into the signal. So sprinting gets there sooner.
 bool SignalActor::PostUpdate(float dt)
 {
     if (!ActorEntity::PostUpdate(dt))
@@ -612,30 +612,29 @@ bool SignalActor::PostUpdate(float dt)
     const ape::Matrix34 bodyFrame = RigidBodyTransform(partBody);
     const physics::Body* body = RigidBodyAsBody(partBody);
 
-    // Lever direction: the spin axis crossed with up, normalised.
+    // Against the way to run: the axis crossed with up, normalised.
     ape::Vec3 axis = signalDef->direction;
     ape::Matrix34RotateVectorInPlace(axis, bodyFrame);
     ape::Vec3 lever{};
     ape::Vec3Cross(lever, axis, kSignalUp);
     ape::Vec3Normalize(lever);
 
-    // The heaviest player on the body.
-    const float leverScale = signalDef->field_140[0];
-    const float threshold = leverScale * tilt;
-    float weight = 0.0f;
+    // The fastest player on the roller; one who runs slower than it turns is
+    // carried along with it.
+    const float radius = signalDef->field_140[0];
+    const float threshold = radius * turnSpeed;
+    float rollSpeed = 0.0f;
     for (int i = 0; i < PlayerCount(); ++i) {
         Entity* player = PlayerEntity(i);
-        if (!player)
-            continue;
+        if (!player || !player->HasTypeBit(kTypeBit_Character) || EntityGetState(player, 0) != 0)
+            continue;   // only one who has his feet on the ground
         auto* physics = static_cast<components::PhysicsComponent*>(player->GetComponent00());
         if (!physics || !physics->IsBodyEnabled() || !physics->hasGround || physics->groundBody != body)
             continue;
-        // NOTE: the console measures the player's world position, not its
-        // offset from the body.
-        const ape::Vec3& p = player->transform.translation;
-        const float along = -(p.x * lever.x + p.y * lever.y + p.z * lever.z);
+        const ape::Vec3& run = reinterpret_cast<const charstate::GroundLocoData*>(player->StateData(0))->velocity;
+        const float along = -(run.x * lever.x + run.y * lever.y + run.z * lever.z);
         if (along >= threshold) {
-            weight = std::max(weight, along / leverScale);
+            rollSpeed = std::max(rollSpeed, along / radius);
         } else if (signalDef->flags_174 & kSignalDef_PushOff) {
             const float push = threshold - along;
             physics->field_2A0.x += push * lever.x;
@@ -643,27 +642,27 @@ bool SignalActor::PostUpdate(float dt)
             physics->field_2A0.z += push * lever.z;
         }
     }
-    if (maxWeight > 1e-5f && weight > maxWeight)
-        weight = maxWeight;
+    if (maxTurnSpeed > 1e-5f && rollSpeed > maxTurnSpeed)
+        rollSpeed = maxTurnSpeed;
 
     if (EntityGetState(this, 0) == 1) {
         const float before = progress;
         float target = before;
-        if (!(signalFlags & kSignal_NoDrain) && weight <= 0.0f && before > 0.0f) {
-            float drain = field_1C8;
+        if (!(signalFlags & kSignal_NoDrain) && rollSpeed <= 0.0f && before > 0.0f) {
+            float drain = windBackSpeed;
             if (signalDef->flags_174 & kSignalDef_Reverse)
-                drain *= -tilt / maxWeight;
+                drain *= -turnSpeed / maxTurnSpeed;
             target = std::max(before - drain * dt, 0.0f);
         }
-        if (weight > 0.0f)
-            target += weight * dt;
+        if (rollSpeed > 0.0f)
+            target += rollSpeed * dt;
         if (std::fabs(target - before) >= 1e-5f) {
             const ApproachProfile profile{signalDef->field_140[5], 0.0f, signalDef->field_140[6]};
             target = ApproachWithProfile(before, target, dt, profile, nullptr);
         }
         progress = target;
 
-        const bool loaded = weight > 0.0f;
+        const bool loaded = rollSpeed > 0.0f;
         const bool wasLoaded = (signalFlags & kSignal_Loaded) != 0;
         signalFlags = loaded ? (signalFlags | kSignal_Loaded) : (signalFlags & ~kSignal_Loaded);
         if (animScript && loaded && !wasLoaded)
@@ -672,7 +671,7 @@ bool SignalActor::PostUpdate(float dt)
             animScript->SetStateAndUpdate(kState_SignalDraining);
 
         if (loaded) {
-            const float fraction = field_1C4 > 0.0f ? std::min(progress / field_1C4, 1.0f) : 0.0f;
+            const float fraction = goalAngle > 0.0f ? std::min(progress / goalAngle, 1.0f) : 0.0f;
             if (fraction > 0.0f && signalDef->field_16C != 0.0f && signalDef->field_170 != 0.0f) {
                 for (int i = 0; i < PlayerCount() && i < kLocalPlayerCount; ++i)
                     GetAppRuntime().players[i].Rumble(signalDef->field_16C, signalDef->field_170);
@@ -682,19 +681,19 @@ bool SignalActor::PostUpdate(float dt)
             animScript->SetStateAndUpdate(kState_SignalEmpty);
     }
 
-    // The turning speed follows the weight (or winds back without it).
-    if (weight == 0.0f) {
-        const float rest = (signalDef->flags_174 & kSignalDef_Reverse) ? -maxWeight : 0.0f;
+    // The turning speed follows the rollSpeed (or winds back without it).
+    if (rollSpeed == 0.0f) {
+        const float rest = (signalDef->flags_174 & kSignalDef_Reverse) ? -maxTurnSpeed : 0.0f;
         const ApproachProfile profile{signalDef->field_140[3], 0.0f, signalDef->field_140[4]};
-        tilt = ApproachWithProfile(tilt, rest, dt, profile, nullptr);
+        turnSpeed = ApproachWithProfile(turnSpeed, rest, dt, profile, nullptr);
     } else {
         const ApproachProfile profile{signalDef->field_140[1], 0.0f, signalDef->field_140[2]};
-        tilt = ApproachWithProfile(tilt, weight, dt, profile, nullptr);
+        turnSpeed = ApproachWithProfile(turnSpeed, rollSpeed, dt, profile, nullptr);
     }
-    float speed = tilt;
+    float speed = turnSpeed;
     if ((signalDef->flags_174 & kSignalDef_Reverse) && progress == 0.0f) {
         speed = 0.0f;
-        tilt = 0.0f;
+        turnSpeed = 0.0f;
     }
     spinAngle += speed * dt;
 
@@ -728,9 +727,9 @@ bool SignalActor::PostUpdate(float dt)
         }
     }
 
-    if (tiltVar) {
-        const float value = maxWeight > 0.0f ? tilt / maxWeight : 0.0f;
-        static_cast<ape::ApeAnimScriptFloatVar*>(tiltVar)->SetFloat(value);
+    if (speedVar) {
+        const float value = maxTurnSpeed > 0.0f ? turnSpeed / maxTurnSpeed : 0.0f;
+        static_cast<ape::ApeAnimScriptFloatVar*>(speedVar)->SetFloat(value);
     }
     return true;
 }

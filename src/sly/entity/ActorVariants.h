@@ -140,7 +140,8 @@ public:
     ape::ApeAnimScriptVar* var1B0 = nullptr;   // 0x1B0 script variable 0xBBBC16FF
 };
 
-// Plays a state when told to (vtable 0x00B15C20; destructor 0x007526AC).
+// A roller a player turns by running on it; full, it plays a state and sends
+// an event (vtable 0x00B15C20; destructor 0x007526AC).
 class SignalActor : public ActorEntity {
 public:
     // @func 0x007526AC SignalActor::~SignalActor
@@ -158,23 +159,22 @@ public:
     explicit SignalActor(const objects::SignalActorInstanceDesc& desc);
 
     bool Update(float dt) override;                          // slot 4
-    // Slot 5: the players standing on the part's body weigh it down; their
-    // weight turns the part about the definition's direction and fills the
-    // signal's progress (0x001B0AC0).
+    // Slot 5: a player running on the part's body turns it about the
+    // definition's direction, which fills the signal's progress (0x001B0AC0).
     bool PostUpdate(float dt) override;
 
     void* partBody = nullptr;            // 0x1A8
     // 0x1AC/0x1B0 the script's float variables, looked up on the first update.
     ape::ApeAnimScriptVar* progressVar = nullptr;   // 0x1AC
-    ape::ApeAnimScriptVar* tiltVar = nullptr;       // 0x1B0 tilt / maxWeight
+    ape::ApeAnimScriptVar* speedVar = nullptr;      // 0x1B0 turnSpeed / maxTurnSpeed
     float spinAngle = 0.0f;              // 0x1B4 radians the part has turned
-    float tilt = 0.0f;                   // 0x1B8 turning speed, follows the weight
-    float maxWeight = 3.4028235e38f;     // 0x1BC the part's field_60[2]
-    float progress = 0.0f;               // 0x1C0 NOTE: compared against field_1C4
-    float field_1C4 = 0.0f;              // 0x1C4 placement field_F0[0] (radians)
-    float field_1C8 = 0.0f;              // 0x1C8 placement field_F0[1] (radians)
-    float resetTimer = 0.0f;             // 0x1CC counts up to field_1D0
-    float field_1D0 = 0.0f;              // 0x1D0 placement field_F0[2]; cleared by the signal
+    float turnSpeed = 0.0f;              // 0x1B8 radians per second, follows the runner
+    float maxTurnSpeed = 3.4028235e38f;  // 0x1BC the part's field_60[2]
+    float progress = 0.0f;               // 0x1C0 radians turned towards goalAngle
+    float goalAngle = 0.0f;              // 0x1C4 placement field_F0[0] (radians)
+    float windBackSpeed = 0.0f;          // 0x1C8 placement field_F0[1] (radians)
+    float resetTimer = 0.0f;             // 0x1CC counts up to resetAfter
+    float resetAfter = 0.0f;             // 0x1D0 placement field_F0[2]; cleared by the signal
     uint32_t signalFlags = 0;            // 0x1D4 bits 30/31 from the placement
 };
 
