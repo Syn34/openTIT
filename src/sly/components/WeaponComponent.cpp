@@ -481,11 +481,19 @@ void WeaponComponent::Fire(uint32_t point, entity::Entity* at)
                 fan(at);
             break;
         default: {
-            // Aimed at the target's frame.
+            // A plain shot: from the muzzle at the aim point.
             ape::Matrix34 frame{};
             AimFrame(frame, point, at);
-            TrackShot(SpawnHomingProjectile(shot.speed, weapon.projectile, owner, muzzle, frame.zAxis, ownerGroup, at,
-                                            &frame));
+            ape::Vec3 way = muzzle.zAxis;
+            if (flags & kFlag_AimAtTarget)
+                way = {frame.translation.x - muzzle.translation.x, frame.translation.y - muzzle.translation.y,
+                       frame.translation.z - muzzle.translation.z, 0.0f};
+            const float lengthSq = ape::Vec3LengthSq(way);
+            if (lengthSq >= 1e-05f) {
+                const float inverse = 1.0f / std::sqrt(lengthSq);
+                way = {way.x * inverse, way.y * inverse, way.z * inverse, 0.0f};
+            }
+            TrackShot(SpawnHomingProjectile(shot.speed, weapon.projectile, owner, muzzle, way, ownerGroup, at, &frame));
             break;
         }
         }
@@ -670,7 +678,7 @@ bool WeaponComponent::SolveShotDirection(ape::Vec3& out, entity::Entity* at, uin
             direction = {direction.x * inverse, direction.y * inverse, direction.z * inverse, 0.0f};
         }
         out = direction;
-        if (shotRules && !(flags & 0x08000000u))
+        if (shotRules && !(flags & kFlag_AimAtTarget))
             out = muzzle.zAxis;
         return true;
     }

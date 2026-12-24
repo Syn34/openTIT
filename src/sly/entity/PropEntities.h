@@ -93,12 +93,10 @@ public:
     static void SetBodyVelocity(void* body, const ape::Vec3& velocity);
     // Slot 35: linear velocity of the body (zero without one).
     ape::Vec3 GetVelocity() override { return { 0.0f, 0.0f, 0.0f, 0.0f }; }
-    // Slot 71: centre of mass of the body.
-    ape::Vec3 GetAimPoint() override { return Position(); }
-    // Slot 82: some hit category can hurt the entity.
-    bool CanBeDamaged() const override { return false; }
-    // Slot 89: damage scale of projectiles.
-    float ProjectileDamageScale() const override { return 0.0f; }
+    // NOTE: slots 71, 82 and 89 (aim point, can be hurt, projectile damage
+    // scale) must not be answered here: a class without its own (Bentley's
+    // remotes, the figures of Alter Ego) has the ones of Entity and
+    // ScriptedEntity on the console.
 
     void* rigidBody = nullptr;           // 0x184 Havok rigid body
 

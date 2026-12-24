@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace sly {
 namespace components {
@@ -109,10 +110,10 @@ void WallClimbComponent::Update(float dt)
     }
     if (grabTimer > -1.0f)
         grabTimer -= dt;
-    for (bool& contact : octantContacts)
-        contact = false;
-    for (bool& contact : quadrantContacts)
-        contact = false;
+    for (int i = 0; i < 8; ++i)
+        octantContacts[i] = std::exchange(octantMoveContacts[i], false);
+    for (int i = 0; i < 4; ++i)
+        quadrantContacts[i] = std::exchange(quadrantMoveContacts[i], false);
 }
 
 // @func 0x002CC7F8 WallClimbComponent::SetTarget
@@ -239,10 +240,11 @@ void WallClimbComponent::OnBodyContact(const void* event)
     const int octant = StickOctant(v);
     if (octant < 0)
         return;
-    octantContacts[octant] = true;
+    const bool isFromMove = static_cast<const physics::ContactPointEvent*>(event)->isFromMove;
+    (isFromMove ? octantMoveContacts : octantContacts)[octant] = true;
     const int quadrant = Quadrant(v);
     if (quadrant >= 0)
-        quadrantContacts[quadrant >> 1] = true;
+        (isFromMove ? quadrantMoveContacts : quadrantContacts)[quadrant >> 1] = true;
 }
 
 // @func 0x002CFF18 WallClimbComponent::OnBodyContactAdded

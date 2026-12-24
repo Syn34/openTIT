@@ -687,9 +687,9 @@ public:
     // Bits of `flags` (+0x1C8).
     enum Flags : uint32_t {
         kFlag_Running     = 0x80000000u,   // NOTE: set by the constructor and every success
-        kFlag_Hit         = 0x40000000u,   // a button was hit (NOTE: cleared elsewhere)
-        kFlag_Missed      = 0x20000000u,   // an event was missed
-        kFlag_HudPaused   = 0x10000000u,   // NOTE: no button input or prompt growth while set
+        kFlag_Hit         = 0x40000000u,   // a button was hit in this frame
+        kFlag_Missed      = 0x20000000u,   // an event was missed in this frame
+        kFlag_10000000    = 0x10000000u,   // NOTE: only ever cleared
         kFlag_MusicStarted = 0x08000000u,
         kFlag_AnimsLocked = 0x04000000u,   // a set finished: no more character animations
         kFlag_02000000    = 0x02000000u,

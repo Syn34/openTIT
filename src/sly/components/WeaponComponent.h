@@ -37,6 +37,7 @@ public:
     enum FireOrder : uint32_t { kOrder_Sequential = 0, kOrder_Random = 1, kOrder_All = 2 };
     // Flag word (+0x4F4).
     enum Flags : uint32_t {
+        kFlag_AimAtTarget  = 1u << 27,   // plain shots fly at the target, not straight out of the muzzle
         kFlag_Firing       = 1u << 28,   // fire continuously
         kFlag_FireAlways   = 1u << 29,   // NOTE: launch by type even without a live target
         kFlag_FireOnce     = 1u << 30,   // fire at the next chance
@@ -116,7 +117,7 @@ public:
     entity::Entity* target = nullptr;            // 0x4DC
     ape::Vec3 aimPoint{};                        // 0x4E0 aimed at with kFlag_FireAlways
     uint32_t nextWeapon = 0;                     // 0x4F0
-    uint32_t flags = 0x08000000u;                // 0x4F4 Flags
+    uint32_t flags = kFlag_AimAtTarget;          // 0x4F4 Flags
     uint32_t projectileTag = 0;                  // 0x4F8 given to every shot (projectile +0x25C)
     void (*preShotCallback)(entity::Entity* owner) = nullptr;   // 0x4FC
     void (*shotCallback)(entity::Entity* owner) = nullptr;   // 0x500

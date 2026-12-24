@@ -41,7 +41,7 @@ public:
     float field_198 = 0.5f;       // 0x198 attribute 0xCCF74C48
     float field_19C = 1.0f;       // 0x19C attribute 0x9E8B1865
     float field_1A0 = 0.0f;       // 0x1A0 attribute 0x21684859
-    float field_1A4 = 1.0f;       // 0x1A4 NOTE: not read by the parser
+    float field_1A4 = 1.0f;       // 0x1A4 attribute 0x7D9DFBE4
 };
 
 // Definition of EntityProjectileMine (vtable 0x00B134F8, 0x1C0 bytes).
@@ -55,7 +55,7 @@ public:
     bool field_19C = false;       // 0x19C attribute 0xFBCDDB3B
     float field_1A0 = 1.0f;       // 0x1A0 attribute 0xD63894F0
     float field_1A4 = 0.0f;       // 0x1A4 attribute 0x35FE9ECF
-    float field_1A8 = 1.0f;       // 0x1A8 NOTE: not read by the parser
+    float field_1A8 = 1.0f;       // 0x1A8 attribute 0x37CC9D25
     float field_1AC = 0.0f;       // 0x1AC attribute 0xB289BA5E
     float field_1B0 = 0.0f;       // 0x1B0 attribute 0x9EB4518A
     bool armOnApproach = false;   // 0x1B4 attribute 0x0927884E. NOTE: name from use (arms the mine in state 1)

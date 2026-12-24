@@ -402,6 +402,8 @@ struct ContactPointEvent {
     // Signed distance between the two surfaces at the contact point
     // (hkContactPoint::getDistance): negative while the shapes penetrate.
     float distance = 0.0f;
+    // PC: the character model ran into it (World::ReportCharacterContact), before the world's step.
+    bool isFromMove = false;
 };
 
 class ContactListener {

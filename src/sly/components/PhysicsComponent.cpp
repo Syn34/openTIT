@@ -150,15 +150,14 @@ private:
 
 // The three character rigid bodies, one per collision size: standing (from
 // the description), crawling and playing dead (from the
-// Entity.Character.Move tunings), each a capsule around the collision
-// offset at the component's frame. Every body carries the owner (name and
-// OwnerType/OwnerPtr properties), the physics restitution, the shared
-// character listener and this component as contact listener.
+// Entity.Character.Move tunings). The sizes are half extents, and the shapes
+// lie around the component's frame: the collision offset is not part of them,
+// it only says where the character's own frame is (Character::PostUpdate).
+// Every body carries the owner (name and OwnerType/OwnerPtr properties), the
+// physics restitution, the shared character listener and this component as
+// contact listener.
 // PC: the bodies stay keyframed without gravity and are moved by the
 // physics::CharacterBody model (see MoveCharacter).
-// NOTE: the console builds each shape as a list of capsule and sphere
-// parts whose proportions are not decoded: the radius is taken as half the
-// width (x) and the height (y) as the half height.
 void PhysicsComponent::CreateBodies()
 {
     hk::CharacterRigidBodyCinfo info;
@@ -178,13 +177,34 @@ void PhysicsComponent::CreateBodies()
     info.hardSupportDistance = 0.0f;
     info.vdbColor = kCharacterVdbColor;
 
-    const auto makeCharacter = [&](int index, const ape::Vec3& size, const ape::Vec3& offset) {
-        const float halfHeight = size.y > 0.0f ? size.y : 0.5f;
-        const float radius = std::min(size.x > 0.0f ? size.x * 0.5f : 0.3f, halfHeight);
-        const float segment = halfHeight - radius;
-        const physics::Shape shape =
-            physics::Shape::MakeCapsule({offset.x, offset.y - segment, offset.z, 0.0f},
-                                        {offset.x, offset.y + segment, offset.z, 0.0f}, radius);
+    const auto sphere = [](const ape::Vec3& centre, float radius) {
+        physics::Shape shape = physics::Shape::MakeSphere(radius);
+        shape.offset = {{1.0f, 0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f, 0.0f}, centre};
+        shape.hasOffset = true;
+        return shape;
+    };
+    // Upright: a capsule as wide as the size, raised off the ground onto a narrower sphere for the feet.
+    const auto upright = [&](const ape::Vec3& size, bool footSphere) {
+        const float radius = std::max(size.x, size.z);
+        if (!footSphere)
+            return physics::Shape::MakeCapsule({0.0f, size.y - radius, 0.0f, 0.0f},
+                                               {0.0f, radius - size.y, 0.0f, 0.0f}, radius);
+        const float feet = g_physicsBottomRadius.Get();
+        return physics::Shape::MakeCompound(
+            {sphere({0.0f, feet - size.y, 0.0f, 0.0f}, feet),
+             physics::Shape::MakeCapsule({0.0f, size.y - radius, 0.0f, 0.0f},
+                                         {0.0f, radius - (size.y - feet), 0.0f, 0.0f}, radius)});
+    };
+    // Lying: a thin capsule along the body with a sphere at either end.
+    const auto lying = [&](const ape::Vec3& size) {
+        const float half = size.z - size.x;
+        return physics::Shape::MakeCompound({sphere({0.0f, 0.0f, half, 0.0f}, size.x),
+                                             sphere({0.0f, 0.0f, -half, 0.0f}, size.x),
+                                             physics::Shape::MakeCapsule({0.0f, 0.0f, half, 0.0f},
+                                                                         {0.0f, 0.0f, -half, 0.0f}, size.y)});
+    };
+
+    const auto makeCharacter = [&](int index, const physics::Shape& shape) {
         info.shape = &shape;
         auto* characterBody = new hk::CharacterRigidBody(info);
         physics::Body* rigidBody = characterBody->getRigidBody();
@@ -204,10 +224,9 @@ void PhysicsComponent::CreateBodies()
         characters[index] = characterBody;
         extraBodies[index] = rigidBody;
     };
-    makeCharacter(0, colSize, colOffset);
-    makeCharacter(1, ToVec3(g_characterMoveGroundCrawlColSize.Get()),
-                  ToVec3(g_characterMoveGroundCrawlColOffset.Get()));
-    makeCharacter(2, ToVec3(g_characterMoveGroundPlayDeadColSize.Get()), colOffset);
+    makeCharacter(0, upright(colSize, ((flags >> 24) & 3u) == 0));
+    makeCharacter(1, lying(ToVec3(g_characterMoveGroundCrawlColSize.Get())));
+    makeCharacter(2, upright(ToVec3(g_characterMoveGroundPlayDeadColSize.Get()), true));
 
     physics::CharacterSettings& settings = character.Settings();
     settings.maxSlopeCos = std::cos(input.groundSlopeMax * 0.017453292f);

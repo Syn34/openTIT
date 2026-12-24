@@ -286,6 +286,7 @@ void ProjectileBDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement*
     static constexpr uint32_t kAttrs[4] = {ape::NameHash("height"), ape::NameHash("Midpoint"), 0x9E8B1865u, 0x21684859u};
     for (int i = 0; i < 4; ++i)
         elem->GetFloat(kAttrs[i], &field_158[i], defaults[i]);
+    elem->GetFloat(0x7D9DFBE4u, &field_168, 1.0f);
 }
 
 } // namespace
@@ -372,6 +373,7 @@ void ProjectileMineDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEleme
     elem->GetBool(0xFBCDDB3Bu, &field_160, default160);
     elem->GetFloat(0xD63894F0u, &field_164, default164);
     elem->GetFloat(0x35FE9ECFu, &field_168, 0.0f);
+    elem->GetFloat(0x37CC9D25u, &field_16C, 1.0f);
     elem->GetFloat(0xB289BA5Eu, &field_170, 0.0f);
     elem->GetFloat(0x9EB4518Au, &field_174, 0.0f);
     elem->GetBool(0x0927884Eu, &field_178, false);

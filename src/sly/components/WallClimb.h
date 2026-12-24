@@ -136,6 +136,10 @@ public:
     std::vector<entity::Entity*> ignored;   // 0x160 entities whose new contacts are disabled
     bool octantContacts[8] = {};         // 0x16C this step's walls by stick direction
     bool quadrantContacts[4] = {};       // 0x174 and by quadrant
+    // PC: the ones the character model made in this frame's move. It moves the body before Update, where
+    // the console's world does it after.
+    bool octantMoveContacts[8] = {};
+    bool quadrantMoveContacts[4] = {};
     bool listening = false;              // 0x178
     entity::Entity* target = nullptr;    // 0x17C
 

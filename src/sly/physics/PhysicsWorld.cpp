@@ -1341,6 +1341,7 @@ bool World::ReportCharacterContact(Body& character, Body& other, const ape::Vec3
     event.position = position;
     event.separatingVelocity = separatingVelocity;
     event.firstContact = isFirst;
+    event.isFromMove = true;
     // The listeners are not to change the world here, as during a step.
     const bool wasStepping = m_stepping;
     m_stepping = true;

@@ -1563,7 +1563,7 @@ void QteMinigame::Reset()
     field_1B8 = config->field_10C;
     promptLevel = 2;
     field_1E8 = -1;
-    flags = (flags | kFlag_Running) & ~(0x10000000u | kFlag_AnimsLocked);
+    flags = (flags | kFlag_Running) & ~(kFlag_10000000 | kFlag_AnimsLocked);
 
     eventStates.assign(config->events.Count(), EventState{});
     setProgress.clear();
@@ -1865,7 +1865,7 @@ void QteMinigame::UpdateEvent(uint32_t index, float dt)
         }
 
         // The prompt grows in and fades up.
-        if (!(flags & (kFlag_HudPaused | kFlag_Missed)) && state.prompt) {
+        if (!(flags & (kFlag_Hit | kFlag_Missed)) && state.prompt) {
             float t = state.promptGrowTime != 0.0f ? (now - state.promptGrowStart) / state.promptGrowTime : 0.0f;
             t = std::clamp(t, 0.0f, 1.0f);
             ape::Vec3 scale{};
@@ -2123,7 +2123,7 @@ void QteMinigame::UpdatePlaying(float dt)
     RunEvents(dt);
 
     // A press with nothing to hit is a miss.
-    if ((flags & kFlag_Running) && !(flags & (kFlag_HudPaused | kFlag_Missed)) && buttonInput != 0 &&
+    if ((flags & kFlag_Running) && !(flags & (kFlag_Hit | kFlag_Missed)) && buttonInput != 0 &&
         buttonInput < (1u << kHeldShift))
         OnEventFailed(-1);
 }

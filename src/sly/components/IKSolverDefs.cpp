@@ -202,6 +202,7 @@ FootSolverDef* ParseFootSolverDef(XmlElement* root, XmlElement* elem)
     CopyName(def->hipJoint, elem->GetString("hipJoint"));
     CopyName(def->kneeJoint, elem->GetString("kneeJoint"));
     CopyName(def->ankleJoint, elem->GetString("ankleJoint"));
+    elem->GetVec3(ape::NameHash("kneeAxis"), &def->axis.x, &def->axis.x);
     elem->GetVec3(kAttr_ToeOffset, &def->toeOffset.x, &def->toeOffset.x);
     elem->GetFloat(kAttr_FootA0, &def->valueA0, def->valueA0);
     elem->GetFloat(kAttr_FootA4, &def->valueA4, def->valueA4);
