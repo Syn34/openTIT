@@ -46,6 +46,10 @@ constexpr uint32_t kHash_Episode = ape::NameHash("Episode");
 constexpr uint32_t kHash_EntityIndex = 0x9A5AAD6Eu;      // NOTE: name unknown
 constexpr uint32_t kHash_Level = ape::NameHash("Level");
 constexpr uint32_t kHash_Job = 0x00011F9Du;
+constexpr uint32_t kHash_Mask = ape::NameHash("mask");
+constexpr uint32_t kHash_Treasure = ape::NameHash("Treasure");
+constexpr uint32_t kHash_SafeTreasure = ape::NameHash("safeTreasure");
+static_assert(kHash_Mask == 0x0023FEECu && kHash_Treasure == 0x811B12AFu && kHash_SafeTreasure == 0x904BED3Cu);
 constexpr uint32_t kHash_ScriptFile = ape::NameHash("dirScript");
 constexpr uint32_t kHash_HideoutCharacter = ape::NameHash("HideoutCharacter");
 
@@ -57,6 +61,10 @@ constexpr uint32_t kAttr_MovieName = ape::NameHash("MovieName");
 constexpr uint32_t kAttr_DefaultUnlocked = ape::NameHash("DefaultUnlocked");
 constexpr uint32_t kAttr_Type = ape::NameHash("type");
 constexpr uint32_t kAttr_EntityName = ape::NameHash("entityName");
+constexpr uint32_t kAttr_SpawnerName = ape::NameHash("SpawnerName");
+static_assert(kAttr_SpawnerName == 0x288C27D3u);
+constexpr uint32_t kAttr_MaskId = 0x04A3F4CEu;           // NOTE: name unknown
+constexpr uint32_t kAttr_MaskFoundIn = 0x6C47B608u;      // NOTE: name unknown
 constexpr uint32_t kAttr_Active = 0xC53AF420u;           // NOTE: name unknown
 constexpr uint32_t kAttr_NumBottles = ape::NameHash("NumBottles");
 constexpr uint32_t kAttr_IsDebugEpisode = ape::NameHash("IsDebugEpisode");
@@ -244,6 +252,9 @@ void JobManager::LoadEpisode(const char* path, uint8_t* bottleSlot, uint8_t* mas
             episode.bitGroup = (*treasureSlot)++;
     }
 
+    // Masks and treasures count their bits from 0 in every episode file.
+    uint8_t maskBit = 0;
+    uint8_t treasureBit = 0;
     for (XmlElement* child = root->FirstChildElement(); child; child = child->NextSiblingElement()) {
         const uint32_t type = child->GetNameHash();
         if (type == kHash_Level) {
@@ -259,9 +270,40 @@ void JobManager::LoadEpisode(const char* path, uint8_t* bottleSlot, uint8_t* mas
             LoadJob(job, child);
             job.episode = static_cast<uint8_t>(jobCount - 1);
             job.index = static_cast<uint8_t>(episodeCount - 1);
+        } else if (type == kHash_Mask || type == kHash_Treasure || type == kHash_SafeTreasure) {
+            uint32_t spawner = 0;
+            if (child->GetHash(kAttr_SpawnerName, &spawner, 0) != ape::xml::kQuery_Ok || spawner == 0)
+                continue;
+            uint32_t key = spawner;
+            uint32_t maskId = 0;
+            if (type == kHash_Mask && child->GetHash(kAttr_MaskId, &maskId, 0) == ape::xml::kQuery_Ok && maskId != 0)
+                key = maskId;
+            auto& table = type == kHash_Mask ? MaskTable() : type == kHash_Treasure ? TreasureTable() : SafeTable();
+            if (*table.Find(key)) {
+                child->GetDocumentPath();  // the release build's warning prints nothing
+                continue;
+            }
+            auto* record = new CollectibleRecord();
+            record->episode = static_cast<uint8_t>(jobCount - 1);
+            if (type == kHash_Mask) {
+                record->bit = maskBit++;
+                record->key = spawner;
+                if (maskId != 0) {
+                    record->field_08 = maskId;
+                    child->GetHash(kAttr_MaskFoundIn, &record->foundIn, record->foundIn);
+                    if (record->foundIn == 0)
+                        child->GetDocumentPath();  // the release build's warning prints nothing
+                }
+            } else {
+                if (type == kHash_Treasure)
+                    record->bit = treasureBit++;
+                if (const char* title = child->GetString("title"))
+                    ape::StrCopyBounded(record->title, title, sizeof(record->title));
+                if (const char* desc = child->GetString("desc"))
+                    ape::StrCopyBounded(record->desc, desc, sizeof(record->desc));
+            }
+            table.Add(key, record);
         }
-        // <Mask>, <Treasure> and <safeTreasure> children name collectibles;
-        // the release build reads their name and drops it.
     }
 }
 

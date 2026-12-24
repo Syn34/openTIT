@@ -2394,17 +2394,15 @@ constexpr uint32_t kHud_TreasurePanel = ape::NameHash("TreasureMenu");  // the t
 constexpr uint32_t kObj_TreasureAnchor = ape::NameHash("STATIC_TreasureMenuObject");  // where the held copy goes (in the panel)
 constexpr uint32_t kState_EndScript = 0x00010CBBu;
 
-// Title and description of a treasure (or safe) for the panel.
-// NOTE: on the console the collectible records carry these texts (+0x02 /
-// +0x22 of a treasure record, +0x01 / +0x21 of a safe record); the port's
-// CollectibleRecord does not, so the placeholders the game shows for a
-// record without text are used.
+// Title and description of a treasure (or of what was in a safe) for the
+// panel; the placeholders are the game's own for an entity without a record.
 void TreasureTexts(const entity::Entity* treasure, const char*& title, const char*& desc)
 {
-    (void)game::TreasureRecordOf(treasure);
-    (void)game::SafeRecordOf(treasure);
-    title = "<Title not entered yet>";
-    desc = "<Desc not entered yet>";
+    const game::CollectibleRecord* record = game::TreasureRecordOf(treasure);
+    if (!record)
+        record = game::SafeRecordOf(treasure);
+    title = record ? record->title : "<Title not entered yet>";
+    desc = record ? record->desc : "<Desc not entered yet>";
 }
 
 // Ends one of the held copy's scripts.

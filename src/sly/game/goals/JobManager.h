@@ -324,15 +324,21 @@ struct Episode {
 };
 using JobInstance = Episode;
 
-// Collectible records of the mask (0x0106819C) and treasure (0x01068184)
-// tables, keyed by name hash.
+// Collectible records of the mask (0x0106819C), treasure (0x01068184) and
+// safe (0x010681B4) tables, keyed by the name hash of the spawner (a mask
+// with an id by that id). JobManager::LoadEpisode makes them.
+// NOTE: the console has three record types; the numbers of the mask record
+// (0x10 bytes) are given here. A treasure record (0x42 bytes) and a safe
+// record (0x41 bytes, without the bit) hold the two texts right behind.
 struct CollectibleRecord {
-    uint8_t episode = 0;             // +0x00 index of the 0x35C-byte record it belongs to
-    uint8_t bit = 0;                 // +0x01 bit in that record's mask / treasure word
+    uint8_t episode = 0xFF;          // +0x00 index of the 0x35C-byte record it belongs to
+    uint8_t bit = 0xFF;              // +0x01 bit in that record's mask / treasure word
     uint8_t pad_02[2] = {};
-    uint32_t key = 0;                // +0x04 name hash of the record whose bit is tested
-    uint32_t field_08 = 0;           // +0x08 NOTE: must be set for a mask to count
-    uint32_t foundIn = 0;            // +0x0C id (+0x2D4) of the episode where it is found
+    uint32_t key = 0;                // +0x04 spawner name (masks)
+    uint32_t field_08 = 0;           // +0x08 id of a mask that is won, not found (attribute 0x04A3F4CE)
+    uint32_t foundIn = 0;            // +0x0C where such a mask is won (attribute 0x6C47B608)
+    char title[0x20] = {};           // treasure +0x02, safe +0x01
+    char desc[0x20] = {};            // treasure +0x22, safe +0x21
 };
 ape::ApeTSortedMap<CollectibleRecord*>& MaskTable();
 ape::ApeTSortedMap<CollectibleRecord*>& TreasureTable();

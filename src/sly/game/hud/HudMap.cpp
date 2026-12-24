@@ -199,14 +199,13 @@ const ape::Vec3& WorldPosition(const ape::world::ApeObj* object)
     return object->GetWorld().translation;
 }
 
-// A blend state shared by the map materials: alpha blended, both sides.
+// The state shared by the map materials: alpha blended, no depth test.
 void SetMapBlend(agl::AglMaterial* material)
 {
     material->blendEnable = true;
     material->blendSrc = agl::gpu::BlendFactor::SrcAlpha;
     material->blendEquation = agl::gpu::BlendEquation::Add;
     material->blendDst = agl::gpu::BlendFactor::OneMinusSrcAlpha;
-    material->cullFrontFace = 0;
     material->depthTest = false;
 }
 
@@ -306,8 +305,13 @@ HudType10000::HudType10000(HudObjectDef* def_) : HudObject(0, def_)
     }
     if (agl::AglMaterial* source = agl::FindLiveMaterial(info.field_A4)) {
         frameMaterial = agl::CreateSpriteMaterial(source->textures[0]);
-        if (frameMaterial)
+        if (frameMaterial) {
             SetMapBlend(frameMaterial);
+            // Only the frame is seen from both sides; the floors keep the
+            // default culling, so the map is gone when the panel has turned
+            // to the status page.
+            frameMaterial->cullFrontFace = 0;
+        }
     }
 
     for (int i = 0; i < kEpisodeIcons; ++i) {
