@@ -428,7 +428,7 @@ void OrOwnerJumpFlags(entity::Entity* owner, uint32_t bits)
 void ControlScriptedComponent::LaunchOwnerTo(const ape::Vec3& to, uint32_t extraJumpFlags)
 {
     auto* physics = static_cast<PhysicsComponent*>(owner->GetComponent00());
-    const ape::Vec3 from = physics->field_60.translation;
+    const ape::Vec3 from = owner->transform.translation;
     const float scale = g_physicsGravityScalar * physics->gravityFactor;
     const ape::Vec3 gravity{physics->gravity.x * scale, physics->gravity.y * scale, physics->gravity.z * scale, 0.0f};
     const ape::Vec3& here = owner->transform.translation;
