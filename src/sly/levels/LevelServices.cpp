@@ -796,9 +796,9 @@ bool TargetingAddMarker(void* targeting, const TargetingMarker& desc)
     marker->kind = static_cast<uint32_t>(desc.field_24);
     marker->field_28 = desc.markerDef;
     const struct { bool on; uint32_t bit; } options[] = {
-        {desc.flag28, components::kMarkerOpt28}, {desc.flag27, components::kMarkerOpt27},
-        {desc.flag26, components::kMarkerOpt26}, {desc.flag25, components::kMarkerOpt25},
-        {desc.flag24, components::kMarkerOpt24}, {desc.flag23, components::kMarkerOpt23},
+        {desc.flag28, components::kMarkerAlwaysShown}, {desc.flag27, components::kMarkerHidden},
+        {desc.flag26, components::kMarkerNoFooter}, {desc.flag25, components::kMarkerNoArrow},
+        {desc.flag24, components::kMarkerNoRadarBlip}, {desc.flag23, components::kMarkerArrowAlwaysShown},
     };
     for (const auto& option : options)
         marker->flags78 = option.on ? (marker->flags78 | option.bit) : (marker->flags78 & ~option.bit);

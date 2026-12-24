@@ -135,9 +135,7 @@ struct EntityChildLink {
     uint32_t parentName = 0;     // +0x10 "Name"
     void* parent = nullptr;      // +0x14 resolved
     uint32_t childName = 0;      // +0x18 (XML "HasChild")
-    // NOTE: option bits from XML 0x5D28E3FC, 0x9446A097, "HideArrow",
-    // 0x09DA53D5, 0x04656B91, 0x310F51B2 (bits 30..25); unused by the goal.
-    uint32_t options = 0;        // +0x1C
+    uint32_t options = 0;        // +0x1C how the marker is shown (ReadMarkerOptions)
 };
 
 // "GoalEntityChild" (vtable 0x00B1E828): every listed entity has the given
@@ -691,7 +689,7 @@ struct InteractionLink {
     uint32_t name = 0;              // +0x10 entity "Name"
     void* interaction = nullptr;    // +0x14 the entity's interaction component
     bool showMarker = false;        // +0x18 bit 31 (XML 0x76E96977)
-    uint32_t options = 0;           // +0x18 bits 25-30 NOTE: same option set as EntityChildLink
+    uint32_t options = 0;           // +0x18 how the marker is shown (ReadMarkerOptions)
 };
 
 // Element hash 0xC766004C (name not recovered; vtable 0x00B1E8A0): every
@@ -753,7 +751,7 @@ public:
     float maxDistanceSq = 0.0f;     // +0xA28
     float failTime = 0.0f;          // +0xA2C too far for longer than this fails (< 0: never)
     float completeTime = -1.0f;     // +0xA30 close for this long completes (<= 0: never)
-    uint32_t followFlags = 0;       // +0xA34 FollowFlags (+ option bits 25-30)
+    uint32_t followFlags = 0;       // +0xA34 FollowFlags (+ marker options << 2)
     void* entity = nullptr;         // +0xA38
     float farTime = 0.0f;           // +0xA3C
     float nearTime = 0.0f;          // +0xA40
@@ -807,7 +805,7 @@ public:
     uint32_t target = 0;        // +0xA0C
     uint32_t field_A10 = 0;     // +0xA10 (XML 0x6E6EDD6B)
     ape::Vec3 offset;           // +0xA20
-    uint32_t markFlags = 0;     // +0xA30 option bits 25-31
+    uint32_t markFlags = 0;     // +0xA30 MarkFlags (+ marker options << 3)
     void* entity = nullptr;     // +0xA34
 };
 
@@ -959,10 +957,10 @@ public:
     // default to set.
     enum TargetOptions : uint32_t {
         kTarget_Option3B66FD69 = 0x80000000u,
-        kTarget_Option5D28E3FC = 0x40000000u,
-        kTarget_Option9446A097 = 0x20000000u,
-        kTarget_OptionD9159FE7 = 0x10000000u,
-        kTarget_Option09DA53D5 = 0x08000000u,
+        kTarget_HideMarker = 0x40000000u,
+        kTarget_HideFooter = 0x20000000u,
+        kTarget_HideArrow = 0x10000000u,
+        kTarget_HideRadarBlip = 0x08000000u,
         kTarget_Option65567820 = 0x04000000u,
         kTarget_OptionDE86C5DE = 0x02000000u,
         kTarget_Option9896A7D0 = 0x01000000u,

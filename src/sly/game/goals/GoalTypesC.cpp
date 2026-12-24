@@ -18,22 +18,9 @@ namespace {
 constexpr uint32_t kAttr_Target = ape::NameHash("Entity");
 const float kZero[3] = {0.0f, 0.0f, 0.0f};
 
-// The option attributes shared by the entity goals, highest bit first.
-constexpr uint32_t kOptionAttrs[6] = {
-    ape::NameHash("HideMarker"), ape::NameHash("HideMarkerFooter"), ape::NameHash("HideArrow"), 0x09DA53D5, 0x04656B91, 0x310F51B2,
-};
-
-uint32_t ReadOptions(ape::xml::XmlElement* xml, const uint32_t* attrs, int count, int topBit)
-{
-    uint32_t bits = 0;
-    for (int i = 0; i < count; ++i) {
-        bool value = false;
-        xml->GetBool(attrs[i], &value, false);
-        if (value)
-            bits |= 1u << (topBit - i);
-    }
-    return bits;
-}
+// The marker options (bits 28-23 of GoalMarker::flags78).
+constexpr uint32_t kMarkerOptionBits = 0x1F800000u;
+constexpr uint32_t kAttr_HideWhileTargeted = 0x37785A87u;   // NOTE: name unknown
 
 void SetVec3(ape::Vec3& v, const float in[3])
 {
@@ -94,10 +81,7 @@ Goal* GoalFollow::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
     xml->GetFloat(ape::NameHash("CompletionTime"), &completeAfter, -1.0f);
     bool marker = false;
     xml->GetBool(ape::NameHash("ShowMarker"), &marker, false);
-    bool unused = false;
-    xml->GetBool(0x3B66FD69u, &unused, false);
-    // NOTE: the order the six option bools land in bits 30-25 is assumed.
-    uint32_t options = ReadOptions(xml, kOptionAttrs, 6, 30);
+    uint32_t options = ReadMarkerOptions(xml) << 2;
     if (marker)
         options |= kFollow_ShowMarker;
     return new GoalFollow(desc, offset, target, minDistance, maxDistance, failAfter, completeAfter,
@@ -220,7 +204,7 @@ void GoalFollow::CollectMarkers(GoalMarkerList* list)
 {
     if (status == kGoal_Active && entity && (followFlags & kFollow_ShowMarker))
         GoalAddEntityMarker(list, entity, offset, 7, 0,
-                            ((followFlags >> 2) & 0x1F800000u) | (GoalMarkerBits(*this) >> 1))
+                            ((followFlags >> 2) & kMarkerOptionBits) | (GoalMarkerBits(*this) >> 1))
             .radarPathWidth = 1.0f;
 }
 
@@ -384,16 +368,11 @@ Goal* GoalMarkEntity::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
     xml->GetHash(kAttr_Target, &target, 0);
     float offset[3];
     xml->GetVec3(ape::NameHash("offset"), offset, kZero);
-    bool unused = false;
-    xml->GetBool(0x3B66FD69u, &unused, false);
-    // NOTE: assumed bit order: the shared options in bits 31-26, then the
-    // goal's own 0x37785A87 in bit 25 (the only bit it tests).
-    static const uint32_t kAttrs[7] = {
-        ape::NameHash("HideMarker"), ape::NameHash("HideMarkerFooter"), ape::NameHash("HideArrow"), 0x09DA53D5, 0x04656B91, 0x310F51B2, 0x37785A87,
-    };
     uint32_t value = 0;
     xml->GetHash(ape::NameHash("MarkerDef"), &value, 0);
-    const uint32_t options = ReadOptions(xml, kAttrs, 7, 31);
+    bool hideWhileTargeted = false;
+    xml->GetBool(kAttr_HideWhileTargeted, &hideWhileTargeted, false);
+    const uint32_t options = (ReadMarkerOptions(xml) << 3) | (hideWhileTargeted ? kMark_HideWhileTargeted : 0u);
     return new GoalMarkEntity(desc, target, offset, options, value);
 }
 
@@ -439,7 +418,7 @@ void GoalMarkEntity::CollectMarkers(GoalMarkerList* list)
         return;
     if (GoalEntityAllowsMarker(entity))
         GoalAddEntityMarker(list, entity, offset, 1, field_A10,
-                            ((markFlags >> 3) & 0x1F800000u) | (GoalMarkerBits(*this) >> 1))
+                            ((markFlags >> 3) & kMarkerOptionBits) | (GoalMarkerBits(*this) >> 1))
             .radarPathWidth = 1.0f;
 }
 

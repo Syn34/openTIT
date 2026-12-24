@@ -261,6 +261,18 @@ void GoalAwardTrophy(uint32_t name);
 gameplay::Minigame* CreateMinigame(MinigameKind kind, SlyGame* game, const void* config,
                                    Goal* owner);
 
+// How a goal or script element wants its marker shown, as the bits of
+// GoalMarker::flags78 (components::kMarkerAlwaysShown and the ones below it):
+// the attributes "HideMarker", "HideMarkerFooter", "HideArrow",
+// "HideRadarBlip", 0x04656B91 (marker always shown), 0x310F51B2 (arrow always
+// shown) and 0x3B66FD69 (both always shown).
+uint32_t ReadMarkerOptions(ape::xml::XmlElement* xml);
+// The same options as the entity-child and interaction goals hand them on:
+// NOTE: on the console these two leave out "HideRadarBlip" and everything below
+// moves up one bit (the arrow's "always shown" hides the radar blip, and
+// GoalMarkerBits keeps the arrow shown). Looks like a slip of the original, kept.
+uint32_t ShiftedMarkerOptions(uint32_t options);
+
 // Marker option bits 23 / 22 from the goal's field_8B4 / field_8B5.
 uint32_t GoalMarkerBits(const Goal& goal);
 

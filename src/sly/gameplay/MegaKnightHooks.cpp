@@ -59,8 +59,8 @@ void MKAddTargetMarker(entity::Entity* player, entity::Entity* target, const ape
     marker->position[0] = offset.x;
     marker->position[1] = offset.y;
     marker->position[2] = offset.z;
-    marker->flags78 &= ~(components::kMarkerOpt27 | components::kMarkerOpt25);
-    marker->flags78 |= components::kMarkerOpt28 | components::kMarkerOpt26 | components::kMarkerOpt23;
+    marker->flags78 &= ~(components::kMarkerHidden | components::kMarkerNoArrow);
+    marker->flags78 |= components::kMarkerAlwaysShown | components::kMarkerNoFooter | components::kMarkerArrowAlwaysShown;
 }
 void MKRemoveTargetMarker(entity::Entity* player, entity::Entity* target)
 {

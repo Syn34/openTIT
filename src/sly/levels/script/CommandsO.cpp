@@ -41,14 +41,14 @@ constexpr uint32_t kAttrTargetObject = AnimHash("TargetObject");
 constexpr uint32_t kAttrTargetEntity = AnimHash("TargetEntity");
 constexpr uint32_t kAttrColorOverride = AnimHash("ColorOverride");
 constexpr uint32_t kAttrOffset = AnimHash("Offset");
-constexpr uint32_t kAttrMarkerUnused = 0x3B66FD69u;  // NOTE: name unknown; read and ignored
-constexpr uint32_t kAttrMarker38 = ape::NameHash("HideMarker");
-constexpr uint32_t kAttrMarker39 = ape::NameHash("HideMarkerFooter");
-constexpr uint32_t kAttrMarkerHideArrow = ape::NameHash("HideArrow");
-constexpr uint32_t kAttrMarker3B = 0x09DA53D5u;
+constexpr uint32_t kAttrMarkerBothAlways = 0x3B66FD69u;  // NOTE: name unknown; marker and arrow always shown
+constexpr uint32_t kAttrHideMarker = ape::NameHash("HideMarker");
+constexpr uint32_t kAttrHideMarkerFooter = ape::NameHash("HideMarkerFooter");
+constexpr uint32_t kAttrHideArrow = ape::NameHash("HideArrow");
+constexpr uint32_t kAttrHideRadarBlip = ape::NameHash("HideRadarBlip");
 constexpr uint32_t kAttrMarkerDef = AnimHash("MarkerDef");
-constexpr uint32_t kAttrMarker3C = 0x04656B91u;
-constexpr uint32_t kAttrMarker3D = 0x310F51B2u;
+constexpr uint32_t kAttrMarkerAlways = 0x04656B91u;
+constexpr uint32_t kAttrArrowAlways = 0x310F51B2u;
 constexpr uint32_t kAttrIgnoreWarnings = AnimHash("IgnoreWarnings");
 constexpr uint32_t kAttrTime = AnimHash("Time");
 constexpr uint32_t kAttrForceDisplay = AnimHash("ForceDisplay");
@@ -454,12 +454,12 @@ private:
     uint32_t m_targetObject = 0;                     // +0x2C "TargetObject"
     uint32_t m_targetEntity = 0;                     // +0x30 "TargetEntity"
     uint32_t m_markerDef = 0;                        // +0x34 "MarkerDef"
-    bool m_flag38 = false;                           // +0x38 attribute 0x5D28E3FC
-    bool m_flag39 = false;                           // +0x39 attribute 0x9446A097
-    bool m_flag3A = false;                           // +0x3A attribute "HideArrow"
-    bool m_flag3B = false;                           // +0x3B attribute 0x09DA53D5
-    bool m_flag3C = false;                           // +0x3C attribute 0x04656B91
-    bool m_flag3D = false;                           // +0x3D attribute 0x310F51B2
+    bool m_hideMarker = false;                           // +0x38 attribute "HideMarker"
+    bool m_hideFooter = false;                           // +0x39 attribute "HideMarkerFooter"
+    bool m_hideArrow = false;                           // +0x3A attribute "HideArrow"
+    bool m_hideRadarBlip = false;                           // +0x3B attribute "HideRadarBlip"
+    bool m_markerAlwaysShown = false;                           // +0x3C attribute 0x04656B91
+    bool m_arrowAlwaysShown = false;                           // +0x3D attribute 0x310F51B2
     bool m_ignoreWarnings = false;                   // +0x3E "IgnoreWarnings"
 };
 
@@ -482,17 +482,17 @@ SetMarkerCommand::SetMarkerCommand(XmlElement* element)
     element->GetColor(kAttrColorOverride, &m_color, &m_color);
     element->GetVec3(kAttrOffset, &m_offset.x, &m_offset.x);
     bool both = false;
-    element->GetBool(kAttrMarkerUnused, &both, false);
-    element->GetBool(kAttrMarker38, &m_flag38, false);
-    element->GetBool(kAttrMarker39, &m_flag39, false);
-    element->GetBool(kAttrMarkerHideArrow, &m_flag3A, false);
-    element->GetBool(kAttrMarker3B, &m_flag3B, false);
+    element->GetBool(kAttrMarkerBothAlways, &both, false);
+    element->GetBool(kAttrHideMarker, &m_hideMarker, false);
+    element->GetBool(kAttrHideMarkerFooter, &m_hideFooter, false);
+    element->GetBool(kAttrHideArrow, &m_hideArrow, false);
+    element->GetBool(kAttrHideRadarBlip, &m_hideRadarBlip, false);
     element->GetHash(kAttrMarkerDef, &m_markerDef, 0);
     if (both) {
-        m_flag3C = m_flag3D = true;
+        m_markerAlwaysShown = m_arrowAlwaysShown = true;
     } else {
-        element->GetBool(kAttrMarker3C, &m_flag3C, false);
-        element->GetBool(kAttrMarker3D, &m_flag3D, false);
+        element->GetBool(kAttrMarkerAlways, &m_markerAlwaysShown, false);
+        element->GetBool(kAttrArrowAlways, &m_arrowAlwaysShown, false);
     }
     element->GetBool(kAttrIgnoreWarnings, &m_ignoreWarnings, m_ignoreWarnings);
 }
@@ -529,12 +529,12 @@ void SetMarkerCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptSta
     marker.offset = m_offset;
     marker.field_24 = 1;
     marker.markerDef = m_markerDef;
-    marker.flag28 = m_flag3C;
-    marker.flag27 = m_flag38;
-    marker.flag26 = m_flag39;
-    marker.flag25 = m_flag3A;
-    marker.flag24 = m_flag3B;
-    marker.flag23 = m_flag3D;
+    marker.flag28 = m_markerAlwaysShown;
+    marker.flag27 = m_hideMarker;
+    marker.flag26 = m_hideFooter;
+    marker.flag25 = m_hideArrow;
+    marker.flag24 = m_hideRadarBlip;
+    marker.flag23 = m_arrowAlwaysShown;
     TargetingAddMarker(targeting, marker);
 }
 

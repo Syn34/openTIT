@@ -231,6 +231,38 @@ GoalMarker& GoalAddEntityMarker(GoalMarkerList* list, void* entity, const ape::V
     list->markers.PushBack(marker);
     return list->markers[list->markers.Count() - 1];
 }
+uint32_t ReadMarkerOptions(ape::xml::XmlElement* xml)
+{
+    // NOTE: the names of the three "always shown" attributes are unknown.
+    constexpr uint32_t kAttr_MarkerAndArrowAlwaysShown = 0x3B66FD69u;
+    constexpr struct { uint32_t attribute; uint32_t bit; } kOptions[] = {
+        {ape::NameHash("HideMarker"), components::kMarkerHidden},
+        {ape::NameHash("HideMarkerFooter"), components::kMarkerNoFooter},
+        {ape::NameHash("HideArrow"), components::kMarkerNoArrow},
+        {ape::NameHash("HideRadarBlip"), components::kMarkerNoRadarBlip},
+        {0x04656B91u, components::kMarkerAlwaysShown},
+        {0x310F51B2u, components::kMarkerArrowAlwaysShown},
+    };
+    uint32_t bits = 0;
+    for (const auto& option : kOptions) {
+        bool on = false;
+        xml->GetBool(option.attribute, &on, false);
+        if (on)
+            bits |= option.bit;
+    }
+    bool both = false;
+    xml->GetBool(kAttr_MarkerAndArrowAlwaysShown, &both, false);
+    if (both)
+        bits |= components::kMarkerAlwaysShown | components::kMarkerArrowAlwaysShown;
+    return bits;
+}
+uint32_t ShiftedMarkerOptions(uint32_t options)
+{
+    const uint32_t kept = components::kMarkerAlwaysShown | components::kMarkerHidden |
+                          components::kMarkerNoFooter | components::kMarkerNoArrow;
+    return (options & kept) |
+           ((options & components::kMarkerArrowAlwaysShown) ? components::kMarkerNoRadarBlip : 0u);
+}
 uint32_t GoalMarkerBits(const Goal& goal)
 {
     return (goal.field_8B4 ? 1u << 23 : 0u) | (goal.field_8B5 ? 1u << 22 : 0u);
@@ -267,9 +299,9 @@ void JobOwnerAddTarget(const Job* job, void* entity)
     marker->position[0] = marker->position[1] = marker->position[2] = 0.0f;
     marker->kind = 1;
     marker->field_28 = ape::NameHash("MurrayGoalMarker");  // NOTE: marker definition, name unknown
-    marker->flags78 &= ~(components::kMarkerOpt28 | components::kMarkerOpt27 | components::kMarkerOpt25 |
-                         components::kMarkerOpt23);
-    marker->flags78 |= components::kMarkerOpt26;
+    marker->flags78 &= ~(components::kMarkerAlwaysShown | components::kMarkerHidden | components::kMarkerNoArrow |
+                         components::kMarkerArrowAlwaysShown);
+    marker->flags78 |= components::kMarkerNoFooter;
 }
 void JobOwnerRemoveTarget(const Job* job, void* entity)
 {

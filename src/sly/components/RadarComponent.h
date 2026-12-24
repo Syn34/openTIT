@@ -59,14 +59,15 @@ struct RadarPath {
     uint32_t flags = 0;
 };
 
-// Bits of GoalMarker::flags78 the radar reads. NOTE: bits 23-28 are marker
-// options set by scripts and goals; their meaning is not decoded.
-constexpr uint32_t kMarkerOpt23 = 1u << 23;
-constexpr uint32_t kMarkerOpt24 = 1u << 24;
-constexpr uint32_t kMarkerOpt25 = 1u << 25;
-constexpr uint32_t kMarkerOpt26 = 1u << 26;
-constexpr uint32_t kMarkerOpt27 = 1u << 27;
-constexpr uint32_t kMarkerOpt28 = 1u << 28;
+// Bits of GoalMarker::flags78 the radar reads: how scripts and goals want the
+// marker shown. Without the "always" bits the marker and its arrow come up
+// with the radar (at the start of a goal and with the radar button).
+constexpr uint32_t kMarkerArrowAlwaysShown = 1u << 23;
+constexpr uint32_t kMarkerNoRadarBlip = 1u << 24;
+constexpr uint32_t kMarkerNoArrow = 1u << 25;
+constexpr uint32_t kMarkerNoFooter = 1u << 26;
+constexpr uint32_t kMarkerHidden = 1u << 27;
+constexpr uint32_t kMarkerAlwaysShown = 1u << 28;
 constexpr uint32_t kMarkerHideout = 1u << 29;     // the level exit (safehouse)
 constexpr uint32_t kMarkerJobTrigger = 1u << 30;  // a job trigger
 constexpr uint32_t kMarkerDefault = 1u << 31;

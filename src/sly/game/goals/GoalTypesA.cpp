@@ -451,9 +451,6 @@ Goal* GoalEntityChild::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
 {
     GoalEntityChild* goal = NewGoal<GoalEntityChild>(desc);
     static const float kZero[3] = {0.0f, 0.0f, 0.0f};
-    static const uint32_t kOptionAttrs[6] = {
-        ape::NameHash("HideMarker"), ape::NameHash("HideMarkerFooter"), ape::NameHash("HideArrow"), 0x09DA53D5, 0x04656B91, 0x310F51B2,
-    };
     for (ape::xml::XmlElement* child = xml->FirstChildElement(kAttr_Target); child;
          child = child->NextSiblingElement(kAttr_Target)) {
         EntityChildLink link;
@@ -465,14 +462,7 @@ Goal* GoalEntityChild::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
         link.offset.y = offset[1];
         link.offset.z = offset[2];
         child->GetHash(ape::NameHash("HasChild"), &link.childName, 0);
-        bool unused = false;
-        child->GetBool(0x3B66FD69u, &unused, false);   // NOTE: read but not kept by the console
-        for (int i = 0; i < 6; ++i) {
-            bool value = false;
-            child->GetBool(kOptionAttrs[i], &value, false);
-            if (value)
-                link.options |= 1u << (30 - i);
-        }
+        link.options = ReadMarkerOptions(child);
         goal->links.PushBack(link);
     }
     return goal;
@@ -505,8 +495,7 @@ void GoalEntityChild::CollectMarkers(GoalMarkerList* list)
     for (EntityChildLink& link : links)
         if (link.parent)
             GoalAddEntityMarker(list, link.parent, link.offset, 1, 0,
-                                ((link.options >> 3) & 0x1E000000u) | ((link.options >> 2) & 0x01000000u) |
-                                    GoalMarkerBits(*this) | (1u << 21))
+                                ShiftedMarkerOptions(link.options) | GoalMarkerBits(*this) | (1u << 21))
                 .radarPathWidth = 1.0f;
 }
 

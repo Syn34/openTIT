@@ -1052,9 +1052,9 @@ void RadarComponent::CreatePath(const goals::GoalMarker& marker, entity::EntityD
         entity->AddRef();
 
     const uint32_t m = marker.flags78;
-    const bool noGuide = (m & kMarkerOpt27) != 0;
-    const bool guideLabelFlag = (m & kMarkerOpt26) != 0;
-    const bool noPieces = (m & kMarkerOpt25) != 0;
+    const bool noGuide = (m & kMarkerHidden) != 0;
+    const bool guideLabelFlag = (m & kMarkerNoFooter) != 0;
+    const bool noPieces = (m & kMarkerNoArrow) != 0;
     const bool showGuide = showGuideOption && showOption0 && !noGuide;
 
     entity::Entity* guideEntity = nullptr;
@@ -1105,9 +1105,9 @@ void RadarComponent::BuildPaths(const goals::GoalMarkerList& list)
         const uint32_t m = marker.flags78;
         const bool wantsPieces = showOption1 && (m & kMarkerDefault) != 0;
         if (!match) {
-            const bool showGuideOption = showGoals || (m & kMarkerOpt28) != 0;
-            const bool showPiecesOption = showGoals ? (showOption3 || (m & kMarkerOpt23) != 0)
-                                                    : (m & kMarkerOpt23) != 0;
+            const bool showGuideOption = showGoals || (m & kMarkerAlwaysShown) != 0;
+            const bool showPiecesOption = showGoals ? (showOption3 || (m & kMarkerArrowAlwaysShown) != 0)
+                                                    : (m & kMarkerArrowAlwaysShown) != 0;
             void* label = MarkerLabel(marker);
             const uint32_t defName = marker.field_28 != 0 ? marker.field_28
                                      : marker.kind < markerTypes.Count() ? markerTypes[marker.kind] : 0;
@@ -1117,7 +1117,7 @@ void RadarComponent::BuildPaths(const goals::GoalMarkerList& list)
         }
 
         const bool hasPieces = match->pieces.Count() != 0;
-        if (wantsPieces && !hasPieces && (m & kMarkerOpt25) == 0) {
+        if (wantsPieces && !hasPieces && (m & kMarkerNoArrow) == 0) {
             AddPieces(match, marker);
         } else if (!wantsPieces && hasPieces) {
             for (RadarPath::Piece& piece : match->pieces) {
@@ -1130,9 +1130,9 @@ void RadarComponent::BuildPaths(const goals::GoalMarkerList& list)
             match->pieces.Clear();
         }
         match->flags &= ~(RadarPath::kShowGuide | RadarPath::kShowPieces);
-        if (m & kMarkerOpt28)
+        if (m & kMarkerAlwaysShown)
             match->flags |= RadarPath::kShowGuide;
-        if (m & kMarkerOpt23)
+        if (m & kMarkerArrowAlwaysShown)
             match->flags |= RadarPath::kShowPieces;
     }
 }
@@ -1235,7 +1235,7 @@ void RadarComponent::CollectTriggerMarkers(goals::GoalMarkerList* list)
             std::memcpy(marker.color, kNoTint, sizeof marker.color);
             marker.entity = trigger;
             marker.field_28 = trigger->GetJobField1E8();
-            marker.flags78 = kMarkerDefault | kMarkerJobTrigger | (trigger->Flag1B5() ? kMarkerOpt26 : 0u);
+            marker.flags78 = kMarkerDefault | kMarkerJobTrigger | (trigger->Flag1B5() ? kMarkerNoFooter : 0u);
             marker.radarPathWidth = 1.0f;
             list->markers.PushBack(marker);
             goalWantsPath = trigger->Flag1B4();
@@ -1252,9 +1252,9 @@ void RadarComponent::CollectTriggerMarkers(goals::GoalMarkerList* list)
     NamedHudColor(kColor_Safehouse, white, marker.color);
     marker.point = static_cast<ape::world::ApeObj*>(exitEnd);
     marker.field_28 = g_entityMarkerSafehouseDef.Get();
-    marker.flags78 = kMarkerHideout | kMarkerOpt26;
+    marker.flags78 = kMarkerHideout | kMarkerNoFooter;
     if (flag922_1)
-        marker.flags78 |= kMarkerDefault | kMarkerOpt28 | kMarkerOpt23;
+        marker.flags78 |= kMarkerDefault | kMarkerAlwaysShown | kMarkerArrowAlwaysShown;
     marker.radarPathWidth = 1.0f;
     list->markers.PushBack(marker);
 }

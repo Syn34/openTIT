@@ -237,9 +237,6 @@ Goal* GoalInteraction::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
     GoalInteraction* goal = new GoalInteraction(desc);
     goal->check = check;
 
-    static const uint32_t kOptionAttrs[6] = {
-        ape::NameHash("HideMarker"), ape::NameHash("HideMarkerFooter"), ape::NameHash("HideArrow"), 0x09DA53D5, 0x04656B91, 0x310F51B2,
-    };
     for (ape::xml::XmlElement* child = xml->FirstChildElement(kAttr_Target); child;
          child = child->NextSiblingElement(kAttr_Target)) {
         InteractionLink link;
@@ -249,14 +246,7 @@ Goal* GoalInteraction::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
         child->GetVec3(ape::NameHash("MarkerOffset"), offset, kZero);
         SetVec3(link.offset, offset);
         child->GetBool(ape::NameHash("ShowMarker"), &link.showMarker, false);
-        bool unused = false;
-        child->GetBool(0x3B66FD69u, &unused, false);
-        for (int i = 0; i < 6; ++i) {
-            bool value = false;
-            child->GetBool(kOptionAttrs[i], &value, false);
-            if (value)
-                link.options |= 1u << (30 - i);
-        }
+        link.options = ReadMarkerOptions(child);
         goal->links.PushBack(link);
     }
     return goal;
@@ -327,8 +317,7 @@ void GoalInteraction::CollectMarkers(GoalMarkerList* list)
             continue;
         if (void* owner = InteractionOwner(link.interaction))
             GoalAddEntityMarker(list, owner, link.offset, 1, 0,
-                                ((link.options >> 2) & 0x1E000000u) | ((link.options >> 1) & 0x01000000u) |
-                                    GoalMarkerBits(*this) | (1u << 21))
+                                ShiftedMarkerOptions(link.options) | GoalMarkerBits(*this) | (1u << 21))
                 .radarPathWidth = 1.0f;
     }
 }
@@ -403,14 +392,14 @@ constexpr uint32_t kAttr_Offset = ape::NameHash("MarkerOffset");
 // Source flag attributes, bit 31 downwards (bits 29 and 24 come from
 // 0x3B66FD69 when it is set).
 constexpr uint32_t kAttr_ShowMarker = ape::NameHash("ShowMarker");  // "ShowMarker", bit 31
-constexpr uint32_t kAttr_Unmark = 0x0137F514;          // bit 30 (default on)
+constexpr uint32_t kAttr_HideMarkerOnComplete = ape::NameHash("HideMarkerOnComplete");          // bit 30 (default on)
 constexpr uint32_t kAttr_HideMarker = ape::NameHash("HideMarker");  // "HideMarker", bit 28
-constexpr uint32_t kAttr_Bit27 = ape::NameHash("HideMarkerFooter");
+constexpr uint32_t kAttr_HideMarkerFooter = ape::NameHash("HideMarkerFooter");
 constexpr uint32_t kAttr_HideArrow = ape::NameHash("HideArrow");
-constexpr uint32_t kAttr_Bit25 = 0x09DA53D5;
-constexpr uint32_t kAttr_Both = 0x3B66FD69;            // sets bits 29 and 24
-constexpr uint32_t kAttr_Bit29 = 0x04656B91;
-constexpr uint32_t kAttr_Bit24 = 0x310F51B2;
+constexpr uint32_t kAttr_HideRadarBlip = ape::NameHash("HideRadarBlip");
+constexpr uint32_t kAttr_BothAlwaysShown = 0x3B66FD69;            // sets bits 29 and 24
+constexpr uint32_t kAttr_MarkerAlwaysShown = 0x04656B91;
+constexpr uint32_t kAttr_ArrowAlwaysShown = 0x310F51B2;
 constexpr uint32_t kAttr_CountMissing = ape::NameHash("NullComplete");    // bit 23
 
 int32_t ReadPoints(ape::xml::XmlElement* xml)
@@ -503,17 +492,17 @@ Goal* GoalScore::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
             bool showMarker = false, unmark = true, hideMarker = false, bit27 = false, bit26 = false,
                  bit25 = false, both = false, bit29 = false, bit24 = false, countMissing = false;
             child->GetBool(kAttr_ShowMarker, &showMarker, false);
-            child->GetBool(kAttr_Unmark, &unmark, true);
+            child->GetBool(kAttr_HideMarkerOnComplete, &unmark, true);
             child->GetBool(kAttr_HideMarker, &hideMarker, false);
-            child->GetBool(kAttr_Bit27, &bit27, false);
+            child->GetBool(kAttr_HideMarkerFooter, &bit27, false);
             child->GetBool(kAttr_HideArrow, &bit26, false);
-            child->GetBool(kAttr_Bit25, &bit25, false);
-            child->GetBool(kAttr_Both, &both, false);
+            child->GetBool(kAttr_HideRadarBlip, &bit25, false);
+            child->GetBool(kAttr_BothAlwaysShown, &both, false);
             if (both) {
                 bit29 = bit24 = true;
             } else {
-                child->GetBool(kAttr_Bit29, &bit29, false);
-                child->GetBool(kAttr_Bit24, &bit24, false);
+                child->GetBool(kAttr_MarkerAlwaysShown, &bit29, false);
+                child->GetBool(kAttr_ArrowAlwaysShown, &bit24, false);
             }
             child->GetBool(kAttr_CountMissing, &countMissing, false);
             // NOTE: the console leaves the low 23 bits uninitialised.
@@ -861,10 +850,10 @@ Goal* GoalBinocucomPhoto::Create(ape::xml::XmlElement* xml, const GoalDesc* desc
         ReadPhotoVec3(child, kPhotoAttr_MarkerOffset, t.markerOffset, t.markerOffset);
 
         ReadPhotoOption(child, 0x3B66FD69u, t.options, kTarget_Option3B66FD69);
-        ReadPhotoOption(child, ape::NameHash("HideMarker"), t.options, kTarget_Option5D28E3FC);
-        ReadPhotoOption(child, ape::NameHash("HideMarkerFooter"), t.options, kTarget_Option9446A097);
-        ReadPhotoOption(child, ape::NameHash("HideArrow"), t.options, kTarget_OptionD9159FE7);
-        ReadPhotoOption(child, 0x09DA53D5u, t.options, kTarget_Option09DA53D5);
+        ReadPhotoOption(child, ape::NameHash("HideMarker"), t.options, kTarget_HideMarker);
+        ReadPhotoOption(child, ape::NameHash("HideMarkerFooter"), t.options, kTarget_HideFooter);
+        ReadPhotoOption(child, ape::NameHash("HideArrow"), t.options, kTarget_HideArrow);
+        ReadPhotoOption(child, ape::NameHash("HideRadarBlip"), t.options, kTarget_HideRadarBlip);
         ReadPhotoOption(child, 0x65567820u, t.options, kTarget_Option65567820);
         ReadPhotoOption(child, 0xDE86C5DEu, t.options, kTarget_OptionDE86C5DE);
         ReadPhotoOption(child, 0x9896A7D0u, t.options, kTarget_Option9896A7D0);
