@@ -8304,7 +8304,7 @@ void AimMoveAdjust(Character* self, ape::Vec3& faceDir, float& stick)
         const ape::Vec3 from{position.x + d.x, position.y + d.y + 0.7f, position.z + d.z, 0.0f};
         const ape::Vec3 to{from.x, position.y + d.y - 0.7f, from.z, 0.0f};
         physics::RayHit hit;
-        if (!physics::CastRayClosest(from, to, 0, hit))
+        if (!physics::CastRayClosest(from, to, 8, hit))   // collision layer 8
             self->edgeBlock[index] = 1.0f;
     }
 

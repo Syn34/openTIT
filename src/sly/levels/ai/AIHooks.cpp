@@ -284,19 +284,23 @@ ape::Vec3 EntityObjectScale(const Entity* entity)
 {
     return entity->object ? entity->object->GetScale() : ape::Vec3{1.0f, 1.0f, 1.0f, 0.0f};
 }
-// The console collects up to eight hits (hkpWorld::castRay 0x0092E510,
-// sorted by 0x00887E28) and takes the nearest static one.
+// The critters' ray (0x0001D1E0): up to eight hits (hkpWorld::castRay 0x0092E510, sorted by
+// 0x00887E28), filter 16; the nearest of layer 1 to 4, or of layer 7 to 12 with a body that does not move.
 bool PhysicsRayCastStatic(const ape::Vec3& from, const ape::Vec3& to, float& fraction)
 {
+    constexpr uint32_t kRayFilter = 0x10;
     fraction = 1.0f;
     physics::World* world = physics::CurrentWorld();
     if (!world)
         return false;
     physics::RayResult hits[8];
-    const int count = world->CastRayAll(from, to, 0, hits, 8);
+    const int count = world->CastRayAll(from, to, kRayFilter, hits, 8);
     for (int i = 0; i < count; ++i) {
-        physics::Body* body = hits[i].object->AsBody();
-        if (body && !body->IsDynamic()) {
+        const uint32_t layer = hits[i].object->FilterInfo() & 0x1F;
+        if (layer > 12 || layer == 5 || layer == 6)
+            continue;
+        const physics::Body* body = hits[i].object->AsBody();
+        if ((layer >= 1 && layer <= 4) || (body && !body->IsDynamic())) {
             fraction = hits[i].fraction;
             return true;
         }

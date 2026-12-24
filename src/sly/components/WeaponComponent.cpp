@@ -321,11 +321,10 @@ bool WeaponComponent::AimFrame(ape::Matrix34& out, uint32_t point, entity::Entit
     if (setup.flag30) {
         const ape::Vec3 from{out.translation.x, out.translation.y + setup.value7C, out.translation.z, 0.0f};
         const ape::Vec3 to{out.translation.x, out.translation.y + setup.value80, out.translation.z, 0.0f};
-        float fraction = 0.0f;
-        // NOTE: the console casts against the whole world (0x0092E2E8); the
-        // use of the hit is in an undecoded block, taken here to be the aim.
-        if (levels::ai::PhysicsRayCastStatic(from, to, fraction))
-            out.translation.y = from.y + (to.y - from.y) * fraction;
+        constexpr uint32_t kGroundRayFilter = 5;   // collision layer 5
+        physics::RayHit hit;
+        if (physics::CastRayClosest(from, to, kGroundRayFilter, hit))
+            out.translation.y = from.y + (to.y - from.y) * hit.fraction;
     }
     return true;
 }

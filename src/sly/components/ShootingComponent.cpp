@@ -65,6 +65,8 @@ constexpr uint32_t kTypeBit_Target = 2;      // NOTE: name assumed (shootable pr
 constexpr uint32_t kTypeBit_Character = 3;
 constexpr uint32_t kTypeBit_5 = 5;           // NOTE: meaning unknown, see EntityShootingIgnored
 constexpr uint32_t kTypeBit_Physical = 13;
+// Collision filter of the lines of fire (layer 6): the shooter himself is not in the way.
+constexpr uint32_t kShotRayFilter = 6;
 constexpr uint64_t kClass_Player = 0x01;
 constexpr uint64_t kClass_Aiming = 0x80;     // set on the character while it aims
 
@@ -561,7 +563,7 @@ bool ShootingComponent::HasClearShot(entity::Entity* shotTarget, int from, int t
     // Every ray's nearest hit must belong to the target.
     for (int i = 0; i < pointCount; ++i) {
         physics::RayHit hits[8];
-        const int count = physics::CastRayAll(start, points[i], hits, 8);
+        const int count = physics::CastRayAll(start, points[i], hits, 8, kShotRayFilter);
         if (count <= 0)
             return false;
         std::sort(hits, hits + count,
@@ -1093,7 +1095,7 @@ bool ShootingComponent::FireSuperShot(entity::Entity* shotTarget)
     // a little towards the shooter), facing the camera.
     Vec3 effectPoint = hitPoint;
     physics::RayHit hits[8];
-    const int count = physics::CastRayAll(muzzle, hitPoint, hits, 8);
+    const int count = physics::CastRayAll(muzzle, hitPoint, hits, 8, kShotRayFilter);
     std::sort(hits, hits + count,
               [](const physics::RayHit& a, const physics::RayHit& b) { return a.fraction < b.fraction; });
     for (int i = 0; i < count; ++i) {

@@ -6,6 +6,7 @@
 #include "sly/entity/EntityHooks.h"
 #include "sly/gameplay/Lasers.h"
 #include "sly/levels/ai/AIHooks.h"
+#include "sly/physics/PhysicsQuery.h"
 #include "ape/anim/ApeAnimScript.h"
 #include "ape/anim/ApeAnimScriptVars.h"
 #include "ape/core/ApeString.h"
@@ -160,11 +161,16 @@ void WestBossSnapToGround(const ape::Vec3& in, ape::Vec3& out)
 {
     const ape::Vec3 from{in.x, in.y + 1.0f, in.z, 0.0f};
     const ape::Vec3 to{from.x, from.y - 20.0f, from.z, 0.0f};
-    float fraction = 0.0f;
-    if (levels::ai::PhysicsRayCastStatic(from, to, fraction))
-        out = {from.x, from.y + (to.y - from.y) * fraction, from.z, 0.0f};
-    else
-        out = in;
+    // Filter 4; the first hit that is not a character (layer 8).
+    physics::RayHit hits[8];
+    const int count = physics::CastRayAll(from, to, hits, 8, 4);
+    for (int i = 0; i < count; ++i) {
+        if (hits[i].collisionLayer == 8)
+            continue;
+        out = {from.x, from.y + (to.y - from.y) * hits[i].fraction, from.z, 0.0f};
+        return;
+    }
+    out = in;
 }
 
 // ===========================================================================
