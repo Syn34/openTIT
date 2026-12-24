@@ -2618,12 +2618,14 @@ constexpr uint32_t kMsg_KillSilent = ape::NameHash("PlayerKill");
 constexpr uint32_t kMsg_KillInstant = 0x0023335Eu;
 constexpr uint32_t kMsg_Knockout = 0x0026E045u;
 constexpr uint32_t kMsg_Die = ape::NameHash("SneakAttackStart");
+constexpr uint32_t kMsg_RemoteStuck = 0xF0DDDE46u;    // one of Bentley's remotes stuck to him
 constexpr uint32_t kMsg_State28 = 0x0E85C14Bu;
 constexpr uint32_t kMsg_State2D = 0x782B4B5Au;
 constexpr uint32_t kBone_Head = 0x0021C5E0u;
 constexpr uint32_t kClip_Knockout = ape::NameHash("DeathImpact");
 constexpr int kState_Investigate = 7;
 constexpr int kState_Search = 8;
+constexpr int kState_Panic = 0x26;
 constexpr int kState_Knockout = 0x38;
 
 // Takes control away from a caught player: a character's controller is
@@ -2793,6 +2795,10 @@ void EnemyAI::OnMessage(const entity::EntityMessage& msg)
         return;
     case kEvent_Pushed:
         SetState(0x2A);
+        return;
+    case kMsg_RemoteStuck:   // the same busy states as for a noise keep him from it
+        if (!IgnoresNoise(state) && !IsHelpless() && !IsHeavy())
+            SetState(kState_Panic);
         return;
     case kMsg_State28:
         SetState(0x28);
