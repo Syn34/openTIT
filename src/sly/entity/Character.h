@@ -909,7 +909,7 @@ struct CharacterDefDesc : ScriptedEntityDefDesc {
     // "Disguise" override them (0x0011BD90).
     void Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                const EntityDef* parent, MoveSettingsBlock* moveBlock, DamageSettings* damageBlock,
-               CameraSettingsBlock* cameraBlock, SettingsBlockB14120* followBlock,
+               CameraSettingsBlock* cameraBlock, FollowCameraBlock* followBlock,
                ShoulderSettingsBlock* shoulderBlock, DisguiseSettingsBlock* disguiseBlock);
 
     uint32_t characterName = 0;         // 0x7C "type"
@@ -919,7 +919,7 @@ struct CharacterDefDesc : ScriptedEntityDefDesc {
     DamageSettings* damage = nullptr;           // 0x8C
     DisguiseSettingsBlock* disguise = nullptr;  // 0x90
     CameraSettingsBlock* camera = nullptr;      // 0x94
-    SettingsBlockB14120* follow = nullptr;      // 0x98
+    FollowCameraBlock* follow = nullptr;      // 0x98
     ShoulderSettingsBlock* shoulder = nullptr;  // 0x9C
     uint32_t abilityBits[4] = {0xF, 0, 0, 0};   // 0xA0 bit per ability
     uint32_t footstepSound = 0;         // 0xB0 "FootstepSound"
@@ -993,7 +993,7 @@ public:
     DamageSettings damage;          // 0x2D0 copied into each character
     DisguiseSettingsBlock disguise; // 0x304 (HUD prompts at +0x318)
     CameraSettingsBlock cameraBlock;   // 0x3E0 (settings at +0x3F0)
-    SettingsBlockB14120 followBlock;   // 0x470
+    FollowCameraBlock followBlock;   // 0x470
     ShoulderSettingsBlock shoulder;    // 0x510 (settings at +0x520)
     uint32_t abilityBits[4] = {};   // 0x550 abilities the character starts with
     // 0x560..0x570 animation sets of the skin modes 3, 2, 1, 4, 5: Sneak,

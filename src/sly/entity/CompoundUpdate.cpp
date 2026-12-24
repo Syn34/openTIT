@@ -237,7 +237,7 @@ bool CompoundEntity::Update(float dt)
 
     // The paused overlay of the shooter holds the ship still.
     // NOTE: the console reads the overlay flag of whatever minigame runs.
-    auto* shooter = static_cast<gameplay::MinigameB20748*>(g_game->minigame);
+    auto* shooter = static_cast<gameplay::AlterEgoGame*>(g_game->minigame);
     if (shooter && shooter->IsOverlayShown()) {
         screenVelocity = ape::world::kWorldZero;
         SetVelocity(ape::world::kWorldZero);
@@ -716,7 +716,7 @@ void CompoundEntity::PostUpdateRewind()
     position.z = 0.0f;
     screenPos.x = 0.5f;
     screenPos.y = 0.5f;
-    auto* shooter = static_cast<gameplay::MinigameB20748*>(g_game->minigame);
+    auto* shooter = static_cast<gameplay::AlterEgoGame*>(g_game->minigame);
     if (shooter && shooter->CheckpointPoint()) {
         position = shooter->CheckpointPoint()->LocalPosition();
         if (playerIndex == 1)

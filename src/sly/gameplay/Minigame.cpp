@@ -52,7 +52,7 @@ void Minigame::Begin()
             script->Update(kScriptFirstStep);
         }
     }
-    if (Slot14())
+    if (DrivesHud())
         hud::SetAllEnabled(false, false);
     Reset();
     runFlags = uint8_t((runFlags & ~kRun_SavedFlag) | (game->field_12828C ? kRun_SavedFlag : 0));
@@ -66,9 +66,9 @@ void Minigame::Stop()
     SetState(0, kNoState);
     if (!(runFlags & kRun_Started))
         return;
-    if (Slot14())
+    if (DrivesHud())
         hud::SetAllEnabled(true, false);
-    Slot21();
+    CleanUp();
     EndScript(script);
     GetGame()->field_12828C = (runFlags & kRun_SavedFlag) ? 1 : 0;
     runFlags &= ~kRun_Started;
@@ -78,7 +78,7 @@ void Minigame::Stop()
 void Minigame::SetHudHidden(bool hidden)
 {
     runFlags = uint8_t((runFlags & ~kRun_HudHidden) | (hidden ? kRun_HudHidden : 0));
-    if (Slot14())
+    if (DrivesHud())
         hud::SetAllEnabled(!hidden, false);
 }
 

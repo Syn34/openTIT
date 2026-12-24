@@ -430,7 +430,7 @@ ApeAnimScriptCommand* SetGameLimitCommand::Create(XmlElement* element) const
 // NOTE: byte-identical to 0x004384E8 (another module's setter of the same field).
 void SetGameLimitCommand::Execute(ApeAnimScriptInstance*, ApeAnimScriptState*)
 {
-    GameStateSetLimit(m_limit);
+    GoalTimerSetRemaining(m_limit);
 }
 
 // ---------------------------------------------------------------------------

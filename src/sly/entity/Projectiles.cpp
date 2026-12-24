@@ -21,9 +21,9 @@ namespace entity {
 // @func 0x000F23CC ProjectileDef::~ProjectileDef (deleting)
 ProjectileDef::~ProjectileDef() = default;
 
-// @func 0x000F3934 ProjectileBDef::~ProjectileBDef
-// @func 0x000F3960 ProjectileBDef::~ProjectileBDef (deleting)
-ProjectileBDef::~ProjectileBDef() = default;
+// @func 0x000F3934 SplineProjectileDef::~SplineProjectileDef
+// @func 0x000F3960 SplineProjectileDef::~SplineProjectileDef (deleting)
+SplineProjectileDef::~SplineProjectileDef() = default;
 
 // @func 0x000F4900 ProjectileMineDef::~ProjectileMineDef
 // @func 0x000F492C ProjectileMineDef::~ProjectileMineDef (deleting)
@@ -37,16 +37,16 @@ ProjectileMineDef::~ProjectileMineDef() = default;
 // @func 0x000F2D38 Projectile::~Projectile (thunk, +0x17C)
 Projectile::~Projectile() = default;
 
-// @func 0x000F3E54 ProjectileB::~ProjectileB
-// @func 0x000F3E94 ProjectileB::~ProjectileB (deleting)
-// @func 0x000F3F00 ProjectileB::~ProjectileB (deleting thunk, +0x180)
-// @func 0x000F3F70 ProjectileB::~ProjectileB (deleting thunk, +0x17C)
-// @func 0x000F3FE0 ProjectileB::~ProjectileB (thunk, +0x180)
-// @func 0x000F4028 ProjectileB::~ProjectileB (thunk, +0x17C)
-ProjectileB::~ProjectileB() = default;
+// @func 0x000F3E54 SplineProjectile::~SplineProjectile
+// @func 0x000F3E94 SplineProjectile::~SplineProjectile (deleting)
+// @func 0x000F3F00 SplineProjectile::~SplineProjectile (deleting thunk, +0x180)
+// @func 0x000F3F70 SplineProjectile::~SplineProjectile (deleting thunk, +0x17C)
+// @func 0x000F3FE0 SplineProjectile::~SplineProjectile (thunk, +0x180)
+// @func 0x000F4028 SplineProjectile::~SplineProjectile (thunk, +0x17C)
+SplineProjectile::~SplineProjectile() = default;
 
-// @func 0x000F4200 ProjectileB::Update
-bool ProjectileB::Update(float dt)
+// @func 0x000F4200 SplineProjectile::Update
+bool SplineProjectile::Update(float dt)
 {
     if (owner && !owner->IsAlive()) {
         owner->Release(false);
@@ -60,14 +60,14 @@ bool ProjectileB::Update(float dt)
     return true;
 }
 
-// @func 0x000F43DC ProjectileB::PostUpdate
-bool ProjectileB::PostUpdate(float dt)
+// @func 0x000F43DC SplineProjectile::PostUpdate
+bool SplineProjectile::PostUpdate(float dt)
 {
     return PhysicalEntity::PostUpdate(dt);
 }
 
-// @func 0x000F4070 ProjectileB::Release
-bool ProjectileB::Release(bool kill)
+// @func 0x000F4070 SplineProjectile::Release
+bool SplineProjectile::Release(bool kill)
 {
     return PhysicalEntity::Release(kill);
 }
@@ -283,21 +283,21 @@ void Projectile::OnLaunched()
     PhysicalEntity::OnLaunched();
 }
 
-// @func 0x000F4094 ProjectileB::AimAt
-void ProjectileB::AimAt(Entity* target)
+// @func 0x000F4094 SplineProjectile::AimAt
+void SplineProjectile::AimAt(Entity* target)
 {
     if (field_290 < field_2A0)
         PhysicalEntity::AimAt(target);
 }
 
-// @func 0x000F4418 ProjectileB::OnLaunched
-void ProjectileB::OnLaunched()
+// @func 0x000F4418 SplineProjectile::OnLaunched
+void SplineProjectile::OnLaunched()
 {
     PhysicalEntity::OnLaunched();
 }
 
-// @func 0x000F4448 ProjectileB::FlightPoint
-ape::Vec3 ProjectileB::FlightPoint(float t) const
+// @func 0x000F4448 SplineProjectile::FlightPoint
+ape::Vec3 SplineProjectile::FlightPoint(float t) const
 {
     const ape::Vec3& start = launchPoint;
     const ape::Vec3& end = carriedTransform.translation;
@@ -318,8 +318,8 @@ ape::Vec3 ProjectileB::FlightPoint(float t) const
             end.z * t * t + start.z * u * u + control.z * 2.0f * u * t, 0.0f};
 }
 
-// @func 0x000F45E0 ProjectileB::UpdateFromBody
-void ProjectileB::UpdateFromBody(float dt)
+// @func 0x000F45E0 SplineProjectile::UpdateFromBody
+void SplineProjectile::UpdateFromBody(float dt)
 {
     const float duration = field_2A0;
     float time = field_290 <= duration ? field_290 : duration;

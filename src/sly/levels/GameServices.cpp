@@ -110,10 +110,10 @@ void EntitySetAttachMode(WorldObject* entity, int mode)
     // Only carriable targets (type bit 5) have the mode.
     if (!entity || !AsEntity(entity)->HasTypeBit(5))
         return;
-    auto* target = static_cast<entity::TargetableCBase*>(AsEntity(entity));
+    auto* target = static_cast<entity::ItemBase*>(AsEntity(entity));
     target->targetFlags = uint16_t((target->targetFlags & ~0x0300u) | ((uint32_t(mode) & 3u) << 8));
 }
-void CharacterBlendMotion(WorldObject* character, float /*blend*/, bool flag)
+void CharacterUpdateSkin(WorldObject* character, float /*blend*/, bool flag)
 {
     // NOTE: the function on the console ignores the blend time it is given.
     static_cast<entity::Character*>(AsEntity(character))->UpdateSkin(flag);
@@ -138,23 +138,23 @@ WorldObject* EntityAttachParent(const WorldObject* entity)
 {
     return entity ? ToWorldObject(AsEntity(entity)->attachParent) : nullptr;
 }
-void SetWorldFlag12828D(bool value)
+void SetClimbHighlightsEnabled(bool value)
 {
     if (g_game)
-        g_game->field_12828D = value;
+        g_game->climbHighlightsEnabled = value;
 }
-void SetGlobalSwitch010AF1BC(bool value) { audio::SetMusicStatesEnabled(value); }
+void SetMusicStatesEnabled(bool value) { audio::SetMusicStatesEnabled(value); }
 void SetDarkScreen(bool enable, float distance, float ramp, float minValue)
 {
     sly::SetDarkScreen(distance, ramp, minValue, enable);
 }
 void EntityDetach(WorldObject* parent, WorldObject* child) { AsEntity(parent)->DetachChild(AsEntity(child)); }
-void GameStateNotifyEntity(uint32_t entityName)
+void MarkEpisodeEntityFound(uint32_t entityName)
 {
     if (game::JobManager* manager = game::GetJobManager())
         manager->MarkEpisodeEntityFound(entityName);
 }
-void ClearGameCounter()
+void ClearCameraShakes()
 {
     // The effect manager's camera shake count (+0x2C).
     if (game::FxManager* fx = game::GetFxManager())
@@ -252,7 +252,7 @@ void GoalSetComplete(uint32_t goal, bool complete, bool notify)
     if (game::JobManager* manager = game::GetJobManager())
         manager->SelectGoalByName(goal, complete, notify);
 }
-void GlobalToggleOn() { game::SetPlayersTargeting(true); }
+void EnablePlayersTargeting() { game::SetPlayersTargeting(true); }
 void BroadcastBlast(entity::EntityHitRecord& hit) { entity::BroadcastBlast(hit); }
 
 const audio::MixState* FindMixState(uint32_t nameHash) { return audio::FindMixState(nameHash); }

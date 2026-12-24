@@ -187,7 +187,7 @@ void FxComponent::SetVisible(bool visible, bool immediate)
 void FxComponent::SetAlpha(uint8_t alpha, bool children)
 {
     if (ape::world::ApeObj* object = CurrentObject())
-        object->VirtualSlot13(alpha, children);
+        object->SetOpacity(alpha, children);
 }
 
 // @func 0x00276558 FxComponent::SetMode

@@ -65,16 +65,16 @@ ape::Quat QuatFromEuler(float x, float y, float z)
 
 // The class defaults (inline in the factory): the loader's names, flag 0
 // and the registry word.
-EntityDefB19378Desc::EntityDefB19378Desc(const EntityDefDesc& loader)
+GuideMarkerDefDesc::GuideMarkerDefDesc(const EntityDefDesc& loader)
 {
     name = loader.name;
     geomName = loader.geomName;
     templateName = loader.templateName;
-    registryFlags = EntityDefB19378::kRegistryWord;
+    registryFlags = GuideMarkerDef::kRegistryWord;
     flags[0] = true;
 }
 
-void EntityDefB19378Desc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+void GuideMarkerDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                                 const EntityDef* parent)
 {
     (void)root;   // only quoted by the warnings (stripped)
@@ -83,10 +83,10 @@ void EntityDefB19378Desc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement
 
     // Defaults: the class's, or another guide definition's (a parent of
     // another class only draws a warning).
-    EntityDefB19378Desc defaults(loader);
+    GuideMarkerDefDesc defaults(loader);
     bool flag72Default = false;
-    if (parent && (parent->registryFlags & EntityDefB19378::kRegistryWord)) {
-        const auto* guide = static_cast<const EntityDefB19378*>(parent);
+    if (parent && (parent->registryFlags & GuideMarkerDef::kRegistryWord)) {
+        const auto* guide = static_cast<const GuideMarkerDef*>(parent);
         // NOTE: the console reads +0xCC of the object at the parent's +0x8C,
         // which the definition always leaves null.
         defaults.field_4C = 0;
@@ -117,8 +117,8 @@ void EntityDefB19378Desc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement
     elem->GetBool(kAttr_72, &field_72, flag72Default);
 }
 
-// @func 0x0020A0F0 EntityDefB19378::EntityDefB19378
-EntityDefB19378::EntityDefB19378(const EntityDefB19378Desc& desc)
+// @func 0x0020A0F0 GuideMarkerDef::GuideMarkerDef
+GuideMarkerDef::GuideMarkerDef(const GuideMarkerDefDesc& desc)
     : EntityDef(desc), attachName(desc.attachName), labelColor(desc.labelColor), scaleDistMin(desc.scaleDistMin),
       scaleDistMax(desc.scaleDistMax), scaleMin(desc.scaleMin), scaleMax(desc.scaleMax), spinRate(desc.spinRate),
       noScale(desc.noScale), inheritRot(desc.inheritRot), field_B2(desc.field_72)
@@ -127,41 +127,41 @@ EntityDefB19378::EntityDefB19378(const EntityDefB19378Desc& desc)
         script = library->FindScript(desc.script);
 }
 
-// @func 0x00759328 EntityDefB19378::~EntityDefB19378
-// @func 0x00759358 EntityDefB19378::~EntityDefB19378 (deleting)
-EntityDefB19378::~EntityDefB19378() = default;
+// @func 0x00759328 GuideMarkerDef::~GuideMarkerDef
+// @func 0x00759358 GuideMarkerDef::~GuideMarkerDef (deleting)
+GuideMarkerDef::~GuideMarkerDef() = default;
 
-// @func 0x0020A298 CreateEntityDefB19378
-EntityDef* CreateEntityDefB19378(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+// @func 0x0020A298 CreateGuideMarkerDef
+EntityDef* CreateGuideMarkerDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                                  const EntityDef* parent)
 {
-    EntityDefB19378Desc desc(loader);
+    GuideMarkerDefDesc desc(loader);
     desc.Parse(root, elem, loader, parent);
-    return new EntityDefB19378(desc);
+    return new GuideMarkerDef(desc);
 }
 
-// @func 0x0020A9C8 EntityDefB19378::Spawn
-Entity* EntityDefB19378::Spawn(EntityPlacement* placement)
+// @func 0x0020A9C8 GuideMarkerDef::Spawn
+Entity* GuideMarkerDef::Spawn(EntityPlacement* placement)
 {
-    objects::InstanceDescB193A8 desc(-1.0f, -1.0f, 0, 0, InstanceName(placement), this, nullptr, "",
+    objects::GuideMarkerInstanceDesc desc(-1.0f, -1.0f, 0, 0, InstanceName(placement), this, nullptr, "",
                                      ape::world::kWorldIdentity, ape::world::kWorldUnitScale, false, false, false,
                                      true, true, false, false, false, 0, 0xFF, 0);
     desc.typeBits[2] |= 0x80u;
     desc.flags |= 0x280u;
     placement->FillInstanceDesc(desc);
-    auto* guide = new ScriptedObjectB193C8(desc);
+    auto* guide = new GuideMarker(desc);
     guide->OnSpawn();
     return guide;
 }
 
 // -- the guide ----------------------------------------------------------------------
 
-// @func 0x0020A688 ScriptedObjectB193C8::ScriptedObjectB193C8
-ScriptedObjectB193C8::ScriptedObjectB193C8(const objects::InstanceDescB193A8& desc)
+// @func 0x0020A688 GuideMarker::GuideMarker
+GuideMarker::GuideMarker(const objects::GuideMarkerInstanceDesc& desc)
     : Entity(desc), field_1B0(static_cast<ape::ApeGuiObject*>(desc.label))
 {
     guideFlags = desc.field_94 ? 0 : kGuide_Shown;
-    const auto* guideDef = static_cast<const EntityDefB19378*>(def);
+    const auto* guideDef = static_cast<const GuideMarkerDef*>(def);
     projector = GetComponent(kComp_14);
     if (object && object->GetRenderNode())
         components::RenderNodeBoundsSetFlag20(object);
@@ -192,8 +192,8 @@ ScriptedObjectB193C8::ScriptedObjectB193C8(const objects::InstanceDescB193A8& de
     }
 }
 
-// @func 0x0020AD00 ScriptedObjectB193C8::Update
-bool ScriptedObjectB193C8::Update(float dt)
+// @func 0x0020AD00 GuideMarker::Update
+bool GuideMarker::Update(float dt)
 {
     AddToInstanceRenderList(this);
     Entity::Update(dt);
@@ -225,12 +225,12 @@ bool ScriptedObjectB193C8::Update(float dt)
     ape::QuatFromMatrix34(orientation, rotation);
     ProjectorSetPose(projector, position, ape::Vec4{orientation.x, orientation.y, orientation.z, orientation.w});
 
-    spin += dt * static_cast<const EntityDefB19378*>(def)->spinRate;
+    spin += dt * static_cast<const GuideMarkerDef*>(def)->spinRate;
     return true;
 }
 
-// @func 0x0020B060 ScriptedObjectB193C8::UpdateFade
-void ScriptedObjectB193C8::UpdateFade()
+// @func 0x0020B060 GuideMarker::UpdateFade
+void GuideMarker::UpdateFade()
 {
     constexpr uint8_t kGameState_Play = 2;
     if (projector) {
@@ -243,7 +243,7 @@ void ScriptedObjectB193C8::UpdateFade()
 
     if ((flags & kEnt_Visible) && object) {
         // The marker at its offset from the anchor, in the anchor's frame.
-        const auto* guideDef = static_cast<const EntityDefB19378*>(def);
+        const auto* guideDef = static_cast<const GuideMarkerDef*>(def);
         const float* tuned = guideDef->field_B2 ? g_markerTriggerJobOffset.Get() : g_markerOffset.Get();
         const ape::Vec3 offset{tuned[0], tuned[1], tuned[2], 0.0f};
         ape::Matrix34 frame = field_160;
@@ -301,15 +301,15 @@ void ScriptedObjectB193C8::UpdateFade()
     }
     ape::xml::Color8 color = field_1B0->GetColor();
     if (object->GetType() == ape::world::kObjType_GeomInstance)
-        color.a = object->m_byteA8;   // NOTE: the object's opacity byte
+        color.a = object->m_opacity;   // NOTE: the object's opacity byte
     field_1B0->SetColor(color);
     field_1B0->SetPosition({screen[0] * size[0] - size[0] * 0.5f, screen[1] * size[1] - size[1] * 0.5f, 0.0f, 0.0f});
     field_1B0->SetVisible(true);
     g_game->AddCallback(kCallbackList_Guide, reinterpret_cast<void*>(&HideLabelCallback), this, nullptr);
 }
 
-// @func 0x0020B9D0 ScriptedObjectB193C8::SetVisible
-void ScriptedObjectB193C8::SetVisible(bool visible, bool immediate, bool children, bool components)
+// @func 0x0020B9D0 GuideMarker::SetVisible
+void GuideMarker::SetVisible(bool visible, bool immediate, bool children, bool components)
 {
     if (visible && projector && components)
         ProjectorSetAlpha(projector, 1.0f);
@@ -319,16 +319,16 @@ void ScriptedObjectB193C8::SetVisible(bool visible, bool immediate, bool childre
         projector->SetVisible(false, true);
 }
 
-// @func 0x0020B8DC ScriptedObjectB193C8::SetGuideAlpha
-void ScriptedObjectB193C8::SetGuideAlpha(uint8_t alpha, bool children)
+// @func 0x0020B8DC GuideMarker::SetGuideAlpha
+void GuideMarker::SetGuideAlpha(uint8_t alpha, bool children)
 {
     Entity::SetAlpha(alpha, children, true, false);
     if (projector)
         ProjectorSetAlphaByte(projector, alpha);
 }
 
-// @func 0x0020BB9C ScriptedObjectB193C8::HideLabelCallback
-void ScriptedObjectB193C8::HideLabelCallback(void* unused, ScriptedObjectB193C8* guide)
+// @func 0x0020BB9C GuideMarker::HideLabelCallback
+void GuideMarker::HideLabelCallback(void* unused, GuideMarker* guide)
 {
     (void)unused;
     if (guide && guide->field_1B0)

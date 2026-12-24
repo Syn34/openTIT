@@ -1007,7 +1007,7 @@ void FilterVisibleHighlights(Character* c, ClimbHighlightCandidate* list, ClimbH
 // character's HUD colour (super colour for super spires / springs).
 void UpdateClimbHighlights(Character* c)
 {
-    if (!g_game->field_12828D)
+    if (!g_game->climbHighlightsEnabled)
         return;
     while (g_climbHighlightSearchBusy.load())
         std::this_thread::sleep_for(std::chrono::microseconds(300));

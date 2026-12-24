@@ -115,17 +115,17 @@ void PlayerSetControlEnabled(WorldObject* player, bool enable)
         flags = enable ? (flags | kFlag) : (flags & ~kFlag);
     }
 }
-void EntityVirtualCommand(WorldObject* entity, int a, int b)
+void EntitySetState(WorldObject* entity, int a, int b)
 {
     AsEntity(entity)->SetState(uint32_t(a), b);
 }
 
-void GameWorldResumeObject12847C()
+void CompleteReturnTreasure()
 {
     if (g_game)
         g_game->CompleteReturnTreasure();
 }
-void GameStateSetPauseFlag(bool value)
+void GoalTimerSetPaused(bool value)
 {
     if (goals::GoalTimer* timer = RunningTimer())
         timer->paused = value;
@@ -174,13 +174,13 @@ bool EntityHasClassFlag2(const WorldObject* entity, uint32_t mask)
 {
     return entity && (AsEntity(entity)->typeBits[2] & mask) != 0;
 }
-void CharacterReset1F4460(WorldObject* character)
+void TargetRangePutAwayProps(WorldObject* character)
 {
-    static_cast<entity::TweenActor*>(AsEntity(character))->PutAwayProps();
+    static_cast<entity::TargetRangeActor*>(AsEntity(character))->PutAwayProps();
 }
-void CharacterReset1ED9D4(WorldObject* character)
+void TargetRangeReleaseAllOwned(WorldObject* character)
 {
-    static_cast<entity::TweenActor*>(AsEntity(character))->ReleaseAllOwned();
+    static_cast<entity::TargetRangeActor*>(AsEntity(character))->ReleaseAllOwned();
 }
 void SetGameWorldFlag2D(uint8_t mask, bool value)
 {
@@ -205,7 +205,7 @@ void BinocucomSetViewType(void* binocucom, int type)
         static_cast<components::BinocucomComponent*>(static_cast<entity::EntityComponent*>(binocucom))->visionIndex = uint32_t(type);
 }
 void BinocucomSetScript(uint32_t scriptName) { components::BinocucomComponent::SetGadgetScript(scriptName); }
-void SetGlobalRate010592F4(float rate)
+void BinocucomSetPowerRate(float rate)
 {
     components::BinocucomComponent::SetPowerRate(rate);
 }
@@ -213,9 +213,9 @@ bool ObjectIsRenderInstance(const ape::ApeRefCounted* object)
 {
     return AsGeometry(object) != nullptr;
 }
-void RenderInstanceSetAlpha(ape::ApeRefCounted* object, uint8_t alpha, bool flag)
+void RenderInstanceSetOpacity(ape::ApeRefCounted* object, uint8_t alpha, bool flag)
 {
-    AsSceneObject(object)->VirtualSlot13(alpha, flag);
+    AsSceneObject(object)->SetOpacity(alpha, flag);
 }
 int CharacterFindAbility(uint32_t abilityName)
 {
@@ -282,7 +282,7 @@ void TextDisplayShowMessage(const TextField& text)
     if (game::JobManager* manager = game::GetJobManager(); manager && manager->instance)
         manager->instance->StoreText(text);
 }
-void GameStateSetLimit(float limit)
+void GoalTimerSetRemaining(float limit)
 {
     if (goals::GoalTimer* timer = RunningTimer())
         timer->remaining = limit;
@@ -324,11 +324,11 @@ void EntitySetFlags64(WorldObject* entity, uint64_t mask, bool set)
 {
     AsEntity(entity)->SetClassBit(mask, set);
 }
-void EntityVirtualSwitch44(WorldObject* entity, bool value)
+void EntitySetActive(WorldObject* entity, bool value)
 {
     AsEntity(entity)->SetActive(value);
 }
-void EntityVirtualSwitch54(WorldObject* entity, bool value)
+void EntitySetFlag20(WorldObject* entity, bool value)
 {
     AsEntity(entity)->SetFlag20(value);
 }
@@ -358,23 +358,23 @@ void EntityClearStatus(WorldObject* entity, uint32_t mask)
 {
     AsScripted(entity)->stateFlags &= ~mask;
 }
-void GameWorldSetValue48C82C(float value)
+void GameWorldSetLodYInfluence(float value)
 {
     SetLodYInfluence(value);
 }
-void GameWorldResetValue48C840()
+void GameWorldResetLodYInfluence()
 {
     if (g_game)
         ApplyLevelLodYInfluence(*g_game);
 }
-void* FindObject35B908()
+void* FindMapElement()
 {
     constexpr uint32_t kQuickMenuElement = ape::NameHash("MapMenu");  // 0x00F64D48
-    return hud::FindType10000(kQuickMenuElement);
+    return hud::FindMap(kQuickMenuElement);
 }
-void Object35B908SetFlag(void* object, bool value)
+void MapElementSetFlag20(void* object, bool value)
 {
-    uint32_t& flags = static_cast<hud::HudType10000*>(static_cast<hud::HudObject*>(object))->mapFlags;
+    uint32_t& flags = static_cast<hud::HudMap*>(static_cast<hud::HudObject*>(object))->mapFlags;
     flags = value ? (flags | (1u << 20)) : (flags & ~(1u << 20));
 }
 void* EntityInteraction(WorldObject* entity)
@@ -418,7 +418,7 @@ void RenderInstanceSetLightGroupMask(ape::ApeRefCounted* object, uint32_t mask)
     if (ape::world::ApeRenderObj* instance = AsGeometry(object))
         instance->SetLightGroupMask(mask);
 }
-void BinocucomSetPower2(float power) { components::BinocucomComponent::SetPowerMax(power); }
+void BinocucomSetPowerMax(float power) { components::BinocucomComponent::SetPowerMax(power); }
 
 void MusicPlay(audio::SoundName* music, bool flag18, bool flag19)
 {
@@ -460,13 +460,13 @@ void MountableAttachPlayer(WorldObject* mount, WorldObject* player)
     // Only the mountable interactive props (entity type bit 62) take riders.
     entity::Entity* entity = reinterpret_cast<entity::Entity*>(mount);
     if (entity && entity->HasTypeBit(62))
-        static_cast<entity::InteractivePropC*>(entity)->ScriptMount(reinterpret_cast<entity::Entity*>(player));
+        static_cast<entity::PlayerTurret*>(entity)->ScriptMount(reinterpret_cast<entity::Entity*>(player));
 }
 void MountableDetachPlayer(WorldObject* mount, WorldObject* player)
 {
     entity::Entity* entity = reinterpret_cast<entity::Entity*>(mount);
     if (entity && entity->HasTypeBit(62))
-        static_cast<entity::InteractivePropC*>(entity)->ScriptSeat(reinterpret_cast<entity::Entity*>(player));
+        static_cast<entity::PlayerTurret*>(entity)->ScriptSeat(reinterpret_cast<entity::Entity*>(player));
 }
 
 int ProfileFindAbility(uint32_t abilityName) { return game::FindAbility(abilityName); }
@@ -538,7 +538,7 @@ void SkinSetScript(void* skin, uint32_t script, int partIndex)
         static_cast<components::WeaponComponent*>(static_cast<entity::EntityComponent*>(skin))->SetPointScript(script, uint32_t(partIndex));
 }
 
-void SetGlobalValue0108562C(float value) { gameplay::g_sparkRunnerRailSpeed = value; }
+void SetSparkRunnerRailSpeed(float value) { gameplay::g_sparkRunnerRailSpeed = value; }
 void EntitySetTimeScale(WorldObject* entity, float scale)
 {
     // NOTE: Entity calls its time scale the cull distance.
@@ -580,7 +580,7 @@ void GameWorldShowPrompt(WorldObject* player, const char* message, const char* b
     if (g_game)
         g_game->ShowPrompt(AsEntity(player), message, buttons, nullptr, nullptr, nullptr, nullptr, optionA, optionB);
 }
-void GameWorldCall482B20(bool force)
+void GameWorldShowLevelHeadline(bool force)
 {
     if (g_game)
         g_game->ShowLevelHeadline(force);

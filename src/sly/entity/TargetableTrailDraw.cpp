@@ -1,4 +1,4 @@
-// openTIT - drawing of TargetableA (the System Cracker figure): the hit fade,
+// openTIT - drawing of SystemCrackerShip (the System Cracker figure): the hit fade,
 // the glowing tail and the electric paths it draws (0x00180150, 0x00180E50,
 // 0x00181DDC, 0x0018D200).
 #include "sly/entity/PropEntities.h"
@@ -73,8 +73,8 @@ constexpr float kPi = 3.1415f;
 
 } // namespace
 
-// @func 0x00180150 TargetableA::DrawPathRibbon
-// @func 0x00180E50 TargetableA::DrawPathRibbon (flared)
+// @func 0x00180150 SystemCrackerShip::DrawPathRibbon
+// @func 0x00180E50 SystemCrackerShip::DrawPathRibbon (flared)
 // A band along the points, two triangles above and two below a centre line
 // per segment. The centre line wobbles sideways (in the ground plane) by a
 // sine of the point index, a random walk and the shared clock, its
@@ -86,7 +86,7 @@ constexpr float kPi = 3.1415f;
 // NOTE: the flared variant's end sway is reproduced from its structure; its
 // exact constants (5 points, squared falloff, sway by the trail's elapsed
 // time) are read, the sway frequency is approximated.
-void TargetableA::DrawPathRibbon(const Trail& trail, const ape::ApeTArray<ape::Vec3>& points, bool flashStart,
+void SystemCrackerShip::DrawPathRibbon(const Trail& trail, const ape::ApeTArray<ape::Vec3>& points, bool flashStart,
                                  bool flashEnd, bool flared)
 {
     s_trailClock += ape::RandomSigned(ape::g_gameRandom) * (1.0f / 60.0f) + (1.0f / 30.0f);
@@ -189,8 +189,8 @@ void TargetableA::DrawPathRibbon(const Trail& trail, const ape::ApeTArray<ape::V
     list->EndPrimitive();
 }
 
-// @func 0x00181DDC TargetableA::Trail::Draw
-void TargetableA::Trail::Draw() const
+// @func 0x00181DDC SystemCrackerShip::Trail::Draw
+void SystemCrackerShip::Trail::Draw() const
 {
     switch (state) {
     case 0:
@@ -247,7 +247,7 @@ void TargetableA::Trail::Draw() const
 // (0.75 to 0.65 of the side width in green, 0.65 to the middle fading to a
 // faint yellow, on both sides). The band narrows towards the tip and the
 // last segment fades out.
-void TargetableA::DrawTail()
+void SystemCrackerShip::DrawTail()
 {
     ape::world::ApeObj* part = FindModelPart();
     if (!part || !held || !model)
@@ -326,7 +326,7 @@ namespace {
 // then the flash remembers whether it was visible (an inline header helper,
 // kept out of line on the console).
 // @func 0x0074E578 RememberFlashVisibility
-void RememberFlashVisibility(TargetableA& targetable)
+void RememberFlashVisibility(SystemCrackerShip& targetable)
 {
     if (targetable.health <= 0.0f)
         targetable.SetVisible(true, true, true, true);
@@ -334,8 +334,8 @@ void RememberFlashVisibility(TargetableA& targetable)
 }
 } // namespace
 
-// @func 0x0018D200 TargetableA::UpdateFade
-void TargetableA::UpdateFade()
+// @func 0x0018D200 SystemCrackerShip::UpdateFade
+void SystemCrackerShip::UpdateFade()
 {
     Entity::UpdateFade();
     // Only a flashing figure gets the colour drawn over it, blinking five

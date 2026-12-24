@@ -50,7 +50,7 @@ entity::EntityDef* CreateAICharacterDef(ape::xml::XmlElement* root, ape::xml::Xm
     entity::CameraSettingsBlock cameraBlock;
     cameraBlock.settings.Reset();
     cameraBlock.LoadDefaults();
-    entity::SettingsBlockB14120 followBlock;
+    entity::FollowCameraBlock followBlock;
     followBlock.LoadDefaults();
     entity::ShoulderSettingsBlock shoulderBlock;
     shoulderBlock.LoadDefaults();

@@ -287,7 +287,7 @@ void DrawMainView(SlyGame& game)
             game.timeSource->Draw();
         gameplay::Minigame* minigame = game.minigame;
         if (minigame && (minigame->runFlags & gameplay::Minigame::kRun_HudHidden))
-            minigame->Slot12();
+            minigame->PrepareRender();
         if (minigame && (minigame->flags1C & 0x100)) {
             MinigameDrawView(minigame, view);
             QueueEndOfFrameCallback(MinigameEndFrame, minigame);
@@ -577,7 +577,7 @@ void DrawMainViews(SlyGame& game)
     }
 
     if (game.arServer) {
-        hud::HudObject* element = hud::FindActiveType200();
+        hud::HudObject* element = hud::FindActiveMenu();
         const bool elementShown = element && element->object && element->object->IsVisible();
         if (!elementShown)
             DrawPassView(levels::ARRenderTarget(), g_passAr);

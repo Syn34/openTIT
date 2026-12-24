@@ -42,7 +42,7 @@ public:
     // it), resets the minigame and saves and clears the game byte +0x12828C.
     void Begin() override;
     // Slot 3: leaves the state; a started minigame shows the HUD again,
-    // runs slot 21, ends its script and restores the game byte.
+    // cleans up, ends its script and restores the game byte.
     void Stop() override;
     // Slot 9: messages are accepted and ignored by default.
     // @func 0x0077D8F8 Minigame::OnMessage
@@ -51,37 +51,39 @@ public:
         (void)message;
         return true;
     }
-    // Slot 10: the game pauses under a menu (or resumes). NOTE: the base
-    // version ignores it.
-    // @func 0x0077D8F4 Minigame::Slot10
-    virtual void Slot10(bool paused) { (void)paused; }
+    // Slot 10: the game pauses under a menu (or goes on).
+    // @func 0x0077D8F4 Minigame::OnGamePaused
+    virtual void OnGamePaused(bool paused) { (void)paused; }
     // @func 0x0077D900 Minigame::Slot11
     virtual bool Slot11() { return true; }
-    // @func 0x0077D908 Minigame::Slot12
-    virtual void Slot12() {}
+    // Slot 12: once a frame, before the views are drawn.
+    // @func 0x0077D908 Minigame::PrepareRender
+    virtual void PrepareRender() {}
     // Slot 13: adds the minigame's markers to a goal's marker list.
     // @func 0x0077D90C Minigame::CollectMarkers
     virtual void CollectMarkers(goals::GoalMarkerList* list) { (void)list; }
     // Slot 14: the minigame shows and hides the HUD itself.
-    // @func 0x0077D910 Minigame::Slot14
-    virtual bool Slot14() { return true; }
+    // @func 0x0077D910 Minigame::DrivesHud
+    virtual bool DrivesHud() { return true; }
     // Slot 15: records the request and hides (or shows) every HUD element
     // when the minigame drives the HUD.
     virtual void SetHudHidden(bool hidden);
-    // @func 0x0077D918 Minigame::Slot16
-    virtual bool Slot16() { return true; }
+    // Slot 16: spawners may work while the minigame runs.
+    // @func 0x0077D918 Minigame::AllowsSpawning
+    virtual bool AllowsSpawning() { return true; }
     // Slot 17: whether the pause menu (or, with `forPrompt`, a prompt) may
     // open now. NOTE: name from the game world's use.
     // @func 0x0077D920 Minigame::AllowsPause
     virtual bool AllowsPause(bool forPrompt) { (void)forPrompt; return true; }
-    // @func 0x0077D928 Minigame::Slot18
-    virtual void Slot18() {}
+    // Slot 18: writes what is to be kept into the player's progress when the job is over.
+    // @func 0x0077D928 Minigame::StoreProgress
+    virtual void StoreProgress() {}
     // Slot 19: the game the minigame was built for (+0x30).
     // @func 0x0077D92C Minigame::GetGame
     virtual SlyGame* GetGame() const { return game; }
-    // Slots 20/21 are pure on the console. Slot 20 starts the minigame over.
+    // Slots 20/21 are pure on the console: start the minigame over, take everything down.
     virtual void Reset() {}
-    virtual void Slot21() {}
+    virtual void CleanUp() {}
 
     ape::ApeAnimScriptInstance* script = nullptr;   // +0x20 running director script
     uint32_t scriptName = 0;           // +0x24 script name hash

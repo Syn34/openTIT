@@ -1,7 +1,7 @@
 // openTIT - Definitions of the actor variants and a few other entity classes
 // that add nothing the ported code reads (0x00750EAC-0x00759358).
 //
-// Only their destructors (and ObjectActorDef's Spawn) are console functions
+// Only their destructors (and TeleporterActorDef's Spawn) are console functions
 // of their own; each class names its console vtable and the entity class its
 // Spawn builds. Names follow the entity classes in ActorVariants.h /
 // ActorEntities.h.
@@ -31,34 +31,34 @@ public:
     float field_130[4] = {};            // 0x130
     bool field_140 = false;             // 0x140
 };
-// 0x00B15508, spawns HitCounterActor. NOTE: as above.
-class HitCounterActorDef : public ActorDef {
+// 0x00B15508, spawns DamageMoverActor. NOTE: as above.
+class DamageMoverActorDef : public ActorDef {
 public:
-    explicit HitCounterActorDef(const ActorDefDesc& desc) : ActorDef(desc) {}
-    ~HitCounterActorDef() override;
+    explicit DamageMoverActorDef(const ActorDefDesc& desc) : ActorDef(desc) {}
+    ~DamageMoverActorDef() override;
     Entity* Spawn(EntityPlacement* placement) override;   // slot 7
     float field_130[5] = {};            // 0x130
     int32_t field_144 = -1;             // 0x144 zero-based index (-1: none)
     uint32_t flags_148 = 0x80000000u;   // 0x148 bits 30/31: placement defaults
 };
-// 0x00B15748, spawns WatchActor. NOTE: the fields are placement defaults.
-class WatchActorDef : public ActorDef {
+// 0x00B15748, spawns DispenserActor. NOTE: the fields are placement defaults.
+class DispenserActorDef : public ActorDef {
 public:
-    explicit WatchActorDef(const ActorDefDesc& desc) : ActorDef(desc) {}
-    ~WatchActorDef() override;
+    explicit DispenserActorDef(const ActorDefDesc& desc) : ActorDef(desc) {}
+    ~DispenserActorDef() override;
     Entity* Spawn(EntityPlacement* placement) override;   // slot 7
     uint32_t field_130 = 0;             // 0x130 hash
     uint32_t field_134 = 0;             // 0x134 hash
     float field_138 = 0.0f;             // 0x138
     uint32_t flags_13C = 0;             // 0x13C bits 30/31
 };
-// 0x00B15BD8, spawns SignalActor (0x180 bytes). NOTE: the fields are
+// 0x00B15BD8, spawns RollerActor (0x180 bytes). NOTE: the fields are
 // placement defaults; names unknown.
-class SignalActorDef : public ActorDef {
+class RollerActorDef : public ActorDef {
 public:
     // Copies the class fields of the description (0x001AF598).
-    explicit SignalActorDef(const struct SignalActorDefDesc& desc);
-    ~SignalActorDef() override;
+    explicit RollerActorDef(const struct RollerActorDefDesc& desc);
+    ~RollerActorDef() override;
     Entity* Spawn(EntityPlacement* placement) override;   // slot 7
     ape::Vec3 direction{0.0f, 0.0f, 1.0f, 0.0f};   // 0x130 unit vector
     float field_140[7] = {1.0f, 6.0f, 3.5f, 2.0f, 0.5f, 6.0f, 3.5f};   // 0x140..0x158
@@ -72,20 +72,20 @@ public:
     // default flags.
     uint32_t flags_174 = 0xFF900000u;
 };
-// 0x00B15E18, spawns ActorB15E60. NOTE: only the placement defaults.
-class ActorB15E60Def : public ActorDef {
+// 0x00B15E18, spawns PullHookActor. NOTE: only the placement defaults.
+class PullHookActorDef : public ActorDef {
 public:
-    explicit ActorB15E60Def(const ActorDefDesc& desc) : ActorDef(desc) {}
-    ~ActorB15E60Def() override;
+    explicit PullHookActorDef(const ActorDefDesc& desc) : ActorDef(desc) {}
+    ~PullHookActorDef() override;
     Entity* Spawn(EntityPlacement* placement) override;   // slot 7
     uint32_t field_130[3] = {};         // 0x130 hashes
     float field_13C[5] = {1.0f, 2.0f, 1.0f, 1.0f, 0.0f};   // 0x13C..0x14C
 };
-// 0x00B163F0, spawns ScriptObjectActor. NOTE: only the placement defaults.
-class ScriptObjectActorDef : public ActorDef {
+// 0x00B163F0, spawns SpringboardActor. NOTE: only the placement defaults.
+class SpringboardActorDef : public ActorDef {
 public:
-    explicit ScriptObjectActorDef(const ActorDefDesc& desc) : ActorDef(desc) {}
-    ~ScriptObjectActorDef() override;
+    explicit SpringboardActorDef(const ActorDefDesc& desc) : ActorDef(desc) {}
+    ~SpringboardActorDef() override;
     Entity* Spawn(EntityPlacement* placement) override;   // slot 7
     float field_130 = 0.0f;             // 0x130 attribute 0x7DDB32EA
     ape::Vec3 field_140{};              // 0x140 attribute "LaunchRot"
@@ -93,13 +93,13 @@ public:
 // Button bits of a button name hash (0x001D6164); 0x40 for unknown names.
 uint32_t InputButtonMask(uint32_t buttonName);
 
-// Input mover definition (vtable 0x00B17948; spawns ActorB17990).
-class ActorB17990Def : public ActorDef {
+// Input mover definition (vtable 0x00B17948; spawns InputMoverActor).
+class InputMoverActorDef : public ActorDef {
 public:
     // The actor fields, then its own (0x001D5A40).
-    explicit ActorB17990Def(const struct ActorB17990DefDesc& desc);
-    ~ActorB17990Def() override;
-    Entity* Spawn(EntityPlacement* placement) override;   // slot 7: an ActorB17990 (0x001D5DC8)
+    explicit InputMoverActorDef(const struct InputMoverActorDefDesc& desc);
+    ~InputMoverActorDef() override;
+    Entity* Spawn(EntityPlacement* placement) override;   // slot 7: an InputMoverActor (0x001D5DC8)
     char hudPrompt[0x20] = {};          // 0x12E "hudPromptMsg" (packed into the definition flags' low half)
     ape::Vec3 field_150{};              // 0x150 attribute "InputterOffset"
     ape::Vec3 field_160{};              // 0x160 attribute "InputterRot" (radians; degrees in the file)
@@ -117,12 +117,12 @@ public:
     // bit 26: 0x73D6C6F2; bit 25: 0x57DA11C3.
     uint32_t moverFlags = 0;
 };
-// 0x00B18680, spawns TweenActor (0x1B0 bytes). NOTE: field names unknown;
+// 0x00B18680, spawns TargetRangeActor (0x1B0 bytes). NOTE: field names unknown;
 // several are placement defaults.
-class TweenActorDef : public ActorDef {
+class TargetRangeActorDef : public ActorDef {
 public:
-    explicit TweenActorDef(const ActorDefDesc& desc) : ActorDef(desc) {}
-    ~TweenActorDef() override;
+    explicit TargetRangeActorDef(const ActorDefDesc& desc) : ActorDef(desc) {}
+    ~TargetRangeActorDef() override;
     Entity* Spawn(EntityPlacement* placement) override;   // slot 7
     uint32_t field_130 = 0;             // 0x130 index of the "type" value
     uint32_t field_134 = 0;             // 0x134 hash 0x161851F3
@@ -137,11 +137,11 @@ public:
     uint32_t field_1A4 = 0;             // 0x1A4 hash 0x04623C7C
     float field_1A8 = 0.0f;             // 0x1A8 attribute 0x81B5B597
 };
-// 0x00B188C0, spawns InteractivePropB (0x170 bytes). NOTE: field names unknown.
-class InteractivePropBDef : public ActorDef {
+// 0x00B188C0, spawns TimedStealProp (0x170 bytes). NOTE: field names unknown.
+class TimedStealPropDef : public ActorDef {
 public:
-    explicit InteractivePropBDef(const ActorDefDesc& desc) : ActorDef(desc) {}
-    ~InteractivePropBDef() override;
+    explicit TimedStealPropDef(const ActorDefDesc& desc) : ActorDef(desc) {}
+    ~TimedStealPropDef() override;
     Entity* Spawn(EntityPlacement* placement) override;   // slot 7
     uint32_t field_130 = 0;                         // 0x130 hash 0x2899600F
     ape::Vec3 field_140{};                          // 0x140 attribute 0xEF4DDD13
@@ -150,26 +150,26 @@ public:
     uint32_t field_16C = 0;                         // 0x16C hash 0x6AA4B8C7
 };
 
-// Sound actor definitions (base SoundActorDef).
+// Sound actor definitions (base GadgetActorDef).
 // 0x00B16630. NOTE: only the placement defaults.
-class SoundActorB16678Def : public SoundActorDef {
+class DamageSwitchActorDef : public GadgetActorDef {
 public:
     // The sound actor fields, then its own (0x001BE8CC).
-    explicit SoundActorB16678Def(const struct SoundActorB16678DefDesc& desc);
+    explicit DamageSwitchActorDef(const struct DamageSwitchActorDefDesc& desc);
     Entity* Spawn(EntityPlacement* placement) override;   // slot 7 (0x001BEFE8)
-    ~SoundActorB16678Def() override;
+    ~DamageSwitchActorDef() override;
     uint32_t field_190 = 0;             // 0x190 starting switch position: 0 "OFF", 1 "ON" (attribute "StartState")
     float field_194 = -1.0f;            // 0x194 attribute 0xA6710C18
     bool field_198 = false;             // 0x198 attribute 0xD28465E5
     bool field_199 = false;             // 0x199 attribute 0xF0169515
 };
 // 0x00B16898. NOTE: only the placement defaults.
-class SoundActorB168E0Def : public SoundActorDef {
+class PressSwitchActorDef : public GadgetActorDef {
 public:
     // The sound actor fields, then its own (0x001C011C).
-    explicit SoundActorB168E0Def(const struct SoundActorB168E0DefDesc& desc);
+    explicit PressSwitchActorDef(const struct PressSwitchActorDefDesc& desc);
     Entity* Spawn(EntityPlacement* placement) override;   // slot 7 (0x001C0A10)
-    ~SoundActorB168E0Def() override;
+    ~PressSwitchActorDef() override;
     int32_t field_190 = -1;             // 0x190 zero-based index (attribute 0xCBC57F7D, one-based)
     uint32_t field_194 = 0;             // 0x194 hash "ActivationSpln"
     float field_198 = 0.0f;             // 0x198 attribute 0x08C08CA8
@@ -177,7 +177,7 @@ public:
     uint32_t flags_19C = 0x40000000u;
 };
 // 0x00B16FD0: six trigger volumes ("Trigger" children of the definition).
-class SoundActorB17008Def : public SoundActorDef {
+class WindVolumeActorDef : public GadgetActorDef {
 public:
     // One trigger volume (0x60 bytes). NOTE: field meanings unknown; the
     // attribute hashes are given.
@@ -196,25 +196,25 @@ public:
     };
     static constexpr int kVolumeCount = 6;
     // The sound actor fields, then the volumes (0x001C7F28).
-    explicit SoundActorB17008Def(const struct SoundActorB17008DefDesc& desc);
+    explicit WindVolumeActorDef(const struct WindVolumeActorDefDesc& desc);
     Entity* Spawn(EntityPlacement* placement) override;   // slot 7 (0x001C96B8)
-    ~SoundActorB17008Def() override;
+    ~WindVolumeActorDef() override;
     int32_t field_190 = 0x16;                       // 0x190 NOTE: always 22
     Volume volumes[kVolumeCount];                   // 0x1A0
 };
 // 0x00B17228: the gadget turret's definition.
-class SoundActorB17270Def : public SoundActorDef {
+class TurretActorDef : public GadgetActorDef {
 public:
     // The sound actor fields, then its own (0x001C9E34).
-    explicit SoundActorB17270Def(const struct SoundActorB17270DefDesc& desc);
+    explicit TurretActorDef(const struct TurretActorDefDesc& desc);
     Entity* Spawn(EntityPlacement* placement) override;   // slot 7 (0x001CB448)
-    ~SoundActorB17270Def() override;
+    ~TurretActorDef() override;
     uint32_t aimPartName = 0;           // 0x190 hash "GunPart": bone (or object) the turret aims from
     uint32_t field_194 = 0;             // 0x194 hash 0x7997D9A2 (an object)
     uint32_t field_198 = 0;             // 0x198 hash 0xC72945F3 (an object)
     ape::Vec3 aimOffset{};              // 0x1A0 attribute 0xCC0D6864
     uint32_t field_1B0 = 0;             // 0x1B0 hash 0x7242FC8F
-    // Placement defaults (SoundActorB17270Placement +0x110..+0x135).
+    // Placement defaults (TurretActorPlacement +0x110..+0x135).
     uint32_t field_1B4 = 0;             // 0x1B4 hash 0x53FFAFC2
     float field_1B8[7] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, -1.0f};   // 0x1B8..0x1D0
     float field_1D4 = 0.34906584f;      // 0x1D4 attribute 0x2D3AC4D0 (radians; degrees in the file)
@@ -227,22 +227,22 @@ public:
     bool field_1E7 = false;             // 0x1E7 attribute 0xC4F817C0
 };
 // 0x00B17490: the sentry light definition ("SentryLight" element).
-class SoundActorB174C0Def : public SoundActorDef {
+class SentryLightActorDef : public GadgetActorDef {
 public:
     // The sound actor fields, then its own (0x001CFE00).
-    explicit SoundActorB174C0Def(const struct SoundActorB174C0DefDesc& desc);
-    ~SoundActorB174C0Def() override;
+    explicit SentryLightActorDef(const struct SentryLightActorDefDesc& desc);
+    ~SentryLightActorDef() override;
     Entity* Spawn(EntityPlacement* placement) override;   // slot 7 (0x001D1B18)
     uint32_t field_190 = 0;             // 0x190 hash 0x503616D9: bone or object of the second part
     uint32_t field_194 = 0;             // 0x194 hash 0x5B85769D: bone or object that aims
 };
 // 0x00B176E0
-class SoundActorB17728Def : public SoundActorDef {
+class RadiusActivateActorDef : public GadgetActorDef {
 public:
     // The sound actor fields, then its own (0x001D3A24).
-    explicit SoundActorB17728Def(const struct SoundActorB17728DefDesc& desc);
+    explicit RadiusActivateActorDef(const struct RadiusActivateActorDefDesc& desc);
     Entity* Spawn(EntityPlacement* placement) override;   // slot 7 (0x001D40A8)
-    ~SoundActorB17728Def() override;
+    ~RadiusActivateActorDef() override;
     uint32_t field_190 = 0;             // 0x190 placement default (hash 0x53FFAFC2)
     float field_194 = 0.0f;             // 0x194 placement default (attribute "DetectRadius")
     // 0x198 hash 0xCD839910: character (CharacterDef::characterName) a near player must be to
@@ -326,23 +326,23 @@ struct RopeDefDesc : EntityDefDesc {
 // 0x001BB6C4.
 EntityDef* CreateRopeDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                          const EntityDef* parent);
-// EntityDefB19378 (the radar guide definition) lives in MiscEntities.h.
+// GuideMarkerDef (the radar guide definition) lives in MiscEntities.h.
 
-// TargetableCLinkedDef (vtable 0x00B18F18) is declared in PropEntities.h.
+// CollectItemDef (vtable 0x00B18F18) is declared in PropEntities.h.
 
 #undef SLY_ACTOR_DEF
 
-// Definition of ObjectActor (vtable 0x00B18458): it spawns nothing itself.
-class ObjectActorDef : public ActorDef {
+// Definition of TeleporterActor (vtable 0x00B18458): it spawns nothing itself.
+class TeleporterActorDef : public ActorDef {
 public:
-    explicit ObjectActorDef(const ActorDefDesc& desc) : ActorDef(desc) {}
-    ~ObjectActorDef() override;
+    explicit TeleporterActorDef(const ActorDefDesc& desc) : ActorDef(desc) {}
+    ~TeleporterActorDef() override;
     Entity* Spawn(EntityPlacement* placement) override;   // slot 7
 };
 
 // Definition of breakable chains (element "BreakableChain", vtable
 // 0x00B14FD8, type bit 0x400; spawn 0x001A51E8): one record per piece.
-class EntityDefB14FD8 : public EntityDef {
+class BreakableChainDef : public EntityDef {
 public:
     // Three per-piece values (attributes "TimeRampup", 0xEABE8E36, "TimeRampdown"
     // of a piece element; 3 each by default, never negative).
@@ -351,9 +351,9 @@ public:
         float field_04 = 3.0f;
         float field_08 = 3.0f;
     };
-    explicit EntityDefB14FD8(const struct BreakableChainDefDesc& desc);   // 0x001A44E0
-    ~EntityDefB14FD8() override;
-    // Slot 7: a breakable chain (EntityB15028) with the definition's pieces
+    explicit BreakableChainDef(const struct BreakableChainDefDesc& desc);   // 0x001A44E0
+    ~BreakableChainDef() override;
+    // Slot 7: a breakable chain (BreakableChain) with the definition's pieces
     // followed by the placement's (0x001A51E8).
     Entity* Spawn(EntityPlacement* placement) override;
     ape::ApeTArray<Record> records{16, nullptr, true};   // 0x8C
@@ -372,7 +372,7 @@ struct BreakableChainDefDesc : EntityDefDesc {
     // piece elements (0x048992CE, 1-based "index" 0x042930B2) set their values.
     void Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                const EntityDef* parent);
-    ape::ApeTArray<EntityDefB14FD8::Record> records{16, nullptr, true};   // 0x4C
+    ape::ApeTArray<BreakableChainDef::Record> records{16, nullptr, true};   // 0x4C
     uint32_t field_60 = 0;            // 0x60
     uint32_t field_64 = 0;            // 0x64
     ape::Vec3 angles{};               // 0x70

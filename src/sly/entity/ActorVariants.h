@@ -6,12 +6,12 @@
 #include "sly/entity/ActorEntities.h"
 #include "sly/entity/ActorDefs.h"
 
-namespace sly::objects { struct ActorB17990InstanceDesc; }
+namespace sly::objects { struct InputMoverActorInstanceDesc; }
 namespace ape { class ApeAnimScriptFloatVar; }
 
-namespace sly::objects { struct ActorB15E60InstanceDesc; }
+namespace sly::objects { struct PullHookActorInstanceDesc; }
 namespace ape::world { struct ApeSkeletonBone; }
-namespace sly::objects { struct ActorGroupInstanceDesc; struct HitCounterActorInstanceDesc; struct ActorInstanceDesc; struct SignalActorInstanceDesc; struct ScriptObjectActorInstanceDesc; }
+namespace sly::objects { struct ActorGroupInstanceDesc; struct DamageMoverActorInstanceDesc; struct ActorInstanceDesc; struct RollerActorInstanceDesc; struct SpringboardActorInstanceDesc; }
 namespace ape { class ApeAnimScriptVar; }
 namespace sly::camera { class CameraMode; }
 
@@ -62,19 +62,19 @@ public:
 };
 
 // Counts hits from players (vtable 0x00B15550; destructor 0x00751AA4).
-class HitCounterActor : public ActorEntity {
+class DamageMoverActor : public ActorEntity {
 public:
-    // @func 0x00751AA4 HitCounterActor::~HitCounterActor
-    // @func 0x00751B5C HitCounterActor::~HitCounterActor (deleting)
-    // @func 0x00751E90 HitCounterActor::~HitCounterActor (thunk, +0x17C)
-    // @func 0x00751D00 HitCounterActor::~HitCounterActor (deleting thunk, +0x17C)
-    // @func 0x00751DD4 HitCounterActor::~HitCounterActor (thunk, +0x180)
-    // @func 0x00751C2C HitCounterActor::~HitCounterActor (deleting thunk, +0x180)
-    ~HitCounterActor() override = default;
+    // @func 0x00751AA4 DamageMoverActor::~DamageMoverActor
+    // @func 0x00751B5C DamageMoverActor::~DamageMoverActor (deleting)
+    // @func 0x00751E90 DamageMoverActor::~DamageMoverActor (thunk, +0x17C)
+    // @func 0x00751D00 DamageMoverActor::~DamageMoverActor (deleting thunk, +0x17C)
+    // @func 0x00751DD4 DamageMoverActor::~DamageMoverActor (thunk, +0x180)
+    // @func 0x00751C2C DamageMoverActor::~DamageMoverActor (deleting thunk, +0x180)
+    ~DamageMoverActor() override = default;
     // Placement values, the two script variables (cleared) and, as the key,
     // the body of the part the definition names (0x001AACEC).
-    explicit HitCounterActor(const objects::HitCounterActorInstanceDesc& desc);
-    // @func 0x001ABAF8 HitCounterActor::Release
+    explicit DamageMoverActor(const objects::DamageMoverActorInstanceDesc& desc);
+    // @func 0x001ABAF8 DamageMoverActor::Release
     bool Release(bool kill) override { return ActorEntity::Release(kill); }
     void HandleMessage(const EntityMessage& msg) override;   // slot 43
     void OnHitCategory4(EntityHitRecord& hit) override;      // slot 87
@@ -103,26 +103,26 @@ public:
     float count = 0.0f;                  // 0x1C8 shown count
     float targetCount = 0.0f;            // 0x1CC
     // 0x1D0 message argument that counts as a hit: the rigid body of the
-    // definition's part (HitCounterActorDef::field_144), 0 for none.
+    // definition's part (DamageMoverActorDef::field_144), 0 for none.
     uint32_t key = 0;
     uint32_t counterFlags = 0;           // 0x1D4 bit 30 shields projectiles of damage bit 5, bit 29 shielded one
 };
 
 // Waits for a named entity to be killed or picked up (vtable 0x00B15778;
 // destructor 0x00751FD4).
-class WatchActor : public ActorEntity {
+class DispenserActor : public ActorEntity {
 public:
-    // @func 0x00751FD4 WatchActor::~WatchActor
-    // @func 0x0075208C WatchActor::~WatchActor (deleting)
-    // @func 0x007523C0 WatchActor::~WatchActor (thunk, +0x17C)
-    // @func 0x00752230 WatchActor::~WatchActor (deleting thunk, +0x17C)
-    // @func 0x00752304 WatchActor::~WatchActor (thunk, +0x180)
-    // @func 0x0075215C WatchActor::~WatchActor (deleting thunk, +0x180)
-    ~WatchActor() override = default;
+    // @func 0x00751FD4 DispenserActor::~DispenserActor
+    // @func 0x0075208C DispenserActor::~DispenserActor (deleting)
+    // @func 0x007523C0 DispenserActor::~DispenserActor (thunk, +0x17C)
+    // @func 0x00752230 DispenserActor::~DispenserActor (deleting thunk, +0x17C)
+    // @func 0x00752304 DispenserActor::~DispenserActor (thunk, +0x180)
+    // @func 0x0075215C DispenserActor::~DispenserActor (deleting thunk, +0x180)
+    ~DispenserActor() override = default;
     // Waits (state 1) once the definition it watches for exists, else idles
     // in state 0 (0x001AC1E8).
-    explicit WatchActor(const objects::ActorInstanceDesc& desc);
-    // @func 0x001ACA78 WatchActor::Release
+    explicit DispenserActor(const objects::ActorInstanceDesc& desc);
+    // @func 0x001ACA78 DispenserActor::Release
     bool Release(bool kill) override { return ActorEntity::Release(kill); }
     void HandleMessage(const EntityMessage& msg) override;   // slot 43
     // Slot 4 (0x001ACAA8): the actor update; while waiting (layer 0 state
@@ -135,28 +135,28 @@ public:
     // 31) and returns to state 0.
     bool Update(float dt) override;
 
-    EntityDef* watchedDef = nullptr;     // 0x1A8 WatchActorDef::field_134
+    EntityDef* watchedDef = nullptr;     // 0x1A8 DispenserActorDef::field_134
     Entity* watched = nullptr;           // 0x1AC
     ape::ApeAnimScriptVar* var1B0 = nullptr;   // 0x1B0 script variable 0xBBBC16FF
 };
 
 // A roller a player turns by running on it; full, it plays a state and sends
 // an event (vtable 0x00B15C20; destructor 0x007526AC).
-class SignalActor : public ActorEntity {
+class RollerActor : public ActorEntity {
 public:
-    // @func 0x007526AC SignalActor::~SignalActor
-    // @func 0x00752764 SignalActor::~SignalActor (deleting)
-    // @func 0x00752A98 SignalActor::~SignalActor (thunk, +0x17C)
-    // @func 0x00752908 SignalActor::~SignalActor (deleting thunk, +0x17C)
-    // @func 0x007529DC SignalActor::~SignalActor (thunk, +0x180)
-    // @func 0x00752834 SignalActor::~SignalActor (deleting thunk, +0x180)
-    ~SignalActor() override = default;
-    // @func 0x001B06CC SignalActor::Release
+    // @func 0x007526AC RollerActor::~RollerActor
+    // @func 0x00752764 RollerActor::~RollerActor (deleting)
+    // @func 0x00752A98 RollerActor::~RollerActor (thunk, +0x17C)
+    // @func 0x00752908 RollerActor::~RollerActor (deleting thunk, +0x17C)
+    // @func 0x007529DC RollerActor::~RollerActor (thunk, +0x180)
+    // @func 0x00752834 RollerActor::~RollerActor (deleting thunk, +0x180)
+    ~RollerActor() override = default;
+    // @func 0x001B06CC RollerActor::Release
     bool Release(bool kill) override { return ActorEntity::Release(kill); }
     void HandleMessage(const EntityMessage& msg) override;   // slot 43
     // The body of the part the definition names (flags_174 top byte) and
     // that part's +0x68 value, the placement values (0x001AF6A0).
-    explicit SignalActor(const objects::SignalActorInstanceDesc& desc);
+    explicit RollerActor(const objects::RollerActorInstanceDesc& desc);
 
     bool Update(float dt) override;                          // slot 4
     // Slot 5: a player running on the part's body turns it about the
@@ -179,16 +179,16 @@ public:
 };
 
 // vtable 0x00B15E60 (destructor 0x00752CB0).
-class ActorB15E60 : public ActorEntity {
+class PullHookActor : public ActorEntity {
 public:
-    // @func 0x00752CB0 ActorB15E60::~ActorB15E60
-    // @func 0x00752D68 ActorB15E60::~ActorB15E60 (deleting)
-    // @func 0x0075309C ActorB15E60::~ActorB15E60 (thunk, +0x17C)
-    // @func 0x00752F0C ActorB15E60::~ActorB15E60 (deleting thunk, +0x17C)
-    // @func 0x00752FE0 ActorB15E60::~ActorB15E60 (thunk, +0x180)
-    // @func 0x00752E38 ActorB15E60::~ActorB15E60 (deleting thunk, +0x180)
-    ~ActorB15E60() override = default;
-    // @func 0x001B2A1C ActorB15E60::Release
+    // @func 0x00752CB0 PullHookActor::~PullHookActor
+    // @func 0x00752D68 PullHookActor::~PullHookActor (deleting)
+    // @func 0x0075309C PullHookActor::~PullHookActor (thunk, +0x17C)
+    // @func 0x00752F0C PullHookActor::~PullHookActor (deleting thunk, +0x17C)
+    // @func 0x00752FE0 PullHookActor::~PullHookActor (thunk, +0x180)
+    // @func 0x00752E38 PullHookActor::~PullHookActor (deleting thunk, +0x180)
+    ~PullHookActor() override = default;
+    // @func 0x001B2A1C PullHookActor::Release
     bool Release(bool kill) override { return ActorEntity::Release(kill); }
 
     // An extending part: the definition names a spline (the rail riders
@@ -198,7 +198,7 @@ public:
     // NOTE: the class name and the "rail" reading are inferred from the
     // character rail query; the script state names are unknown.
     // Placement values, anchors and direction (0x001B1990).
-    explicit ActorB15E60(const objects::ActorB15E60InstanceDesc& desc);
+    explicit PullHookActor(const objects::PullHookActorInstanceDesc& desc);
     // Slot 4: resolves the spline once, then the rider logic.
     bool Update(float dt) override;
     // Slot 5: moves the extent toward the end it is heading for and poses
@@ -239,15 +239,15 @@ public:
 
 // Actor holding an object in an anim script variable (vtable 0x00B16438;
 // destructor 0x00753C08).
-class ScriptObjectActor : public ActorEntity {
+class SpringboardActor : public ActorEntity {
 public:
-    // @func 0x00753C08 ScriptObjectActor::~ScriptObjectActor
-    // @func 0x00753CC0 ScriptObjectActor::~ScriptObjectActor (deleting)
-    // @func 0x00753FF4 ScriptObjectActor::~ScriptObjectActor (thunk, +0x17C)
-    // @func 0x00753E64 ScriptObjectActor::~ScriptObjectActor (deleting thunk, +0x17C)
-    // @func 0x00753F38 ScriptObjectActor::~ScriptObjectActor (thunk, +0x180)
-    // @func 0x00753D90 ScriptObjectActor::~ScriptObjectActor (deleting thunk, +0x180)
-    ~ScriptObjectActor() override = default;
+    // @func 0x00753C08 SpringboardActor::~SpringboardActor
+    // @func 0x00753CC0 SpringboardActor::~SpringboardActor (deleting)
+    // @func 0x00753FF4 SpringboardActor::~SpringboardActor (thunk, +0x17C)
+    // @func 0x00753E64 SpringboardActor::~SpringboardActor (deleting thunk, +0x17C)
+    // @func 0x00753F38 SpringboardActor::~SpringboardActor (thunk, +0x180)
+    // @func 0x00753D90 SpringboardActor::~SpringboardActor (deleting thunk, +0x180)
+    ~SpringboardActor() override = default;
     // Drops the script's held object and plays the release state.
     void HandleMessage(const EntityMessage& msg) override;   // slot 43
     // Only player interaction, and only in mode 1 (+0x188 >> 1).
@@ -260,29 +260,29 @@ public:
     bool Update(float dt) override;
     // Placement values, the definition's where the placement gives none
     // (inline in the spawn 0x001BDAE8).
-    explicit ScriptObjectActor(const objects::ScriptObjectActorInstanceDesc& desc);
+    explicit SpringboardActor(const objects::SpringboardActorInstanceDesc& desc);
 
     uint32_t mode = 0;                   // 0x188
-    ape::Vec3 field_1B0{};               // 0x1B0 (zero: ScriptObjectActorDef::field_140)
-    float field_1C0 = -1.0f;             // 0x1C0 (negative: ScriptObjectActorDef::field_130)
+    ape::Vec3 field_1B0{};               // 0x1B0 (zero: SpringboardActorDef::field_140)
+    float field_1C0 = -1.0f;             // 0x1C0 (negative: SpringboardActorDef::field_130)
     float field_1C4 = -1.0f;             // 0x1C4
     bool field_1C8[3] = {};              // 0x1C8
 };
 
 // Input mover (vtable 0x00B17990, destructor 0x00756154; class flag 1 of
-// +0xC8). NOTE: identified from the input mover hooks of the level scripts.
-class ActorB17990 : public ActorEntity {
+// +0xC8); the definition element is "InputMover".
+class InputMoverActor : public ActorEntity {
 public:
     // The placement's vectors, values and control block; 2 pi, nothing else
     // yet; state 0 (0x001D5C14).
-    explicit ActorB17990(const objects::ActorB17990InstanceDesc& desc);
-    // @func 0x00756154 ActorB17990::~ActorB17990
-    // @func 0x0075620C ActorB17990::~ActorB17990 (deleting)
-    // @func 0x00756540 ActorB17990::~ActorB17990 (thunk, +0x17C)
-    // @func 0x007563B0 ActorB17990::~ActorB17990 (deleting thunk, +0x17C)
-    // @func 0x00756484 ActorB17990::~ActorB17990 (thunk, +0x180)
-    // @func 0x007562DC ActorB17990::~ActorB17990 (deleting thunk, +0x180)
-    ~ActorB17990() override = default;
+    explicit InputMoverActor(const objects::InputMoverActorInstanceDesc& desc);
+    // @func 0x00756154 InputMoverActor::~InputMoverActor
+    // @func 0x0075620C InputMoverActor::~InputMoverActor (deleting)
+    // @func 0x00756540 InputMoverActor::~InputMoverActor (thunk, +0x17C)
+    // @func 0x007563B0 InputMoverActor::~InputMoverActor (deleting thunk, +0x17C)
+    // @func 0x00756484 InputMoverActor::~InputMoverActor (thunk, +0x180)
+    // @func 0x007562DC InputMoverActor::~InputMoverActor (deleting thunk, +0x180)
+    ~InputMoverActor() override = default;
     bool Release(bool kill) override;                 // slot 10
     // Slot 11: back to state 1, offering nothing.
     void ResetState() override;

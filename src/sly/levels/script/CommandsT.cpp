@@ -234,7 +234,7 @@ ApeAnimScriptCommand* SetGlobalValueCommand::Create(XmlElement* element) const
 void SetGlobalValueCommand::Execute(ApeAnimScriptInstance*, ApeAnimScriptState*)
 {
     if (m_mask & 1)
-        SetGlobalValue0108562C(m_value);
+        SetSparkRunnerRailSpeed(m_value);
 }
 
 // ---------------------------------------------------------------------------
@@ -538,7 +538,7 @@ ApeAnimScriptCommand* WorldForceCommand::Create(XmlElement* element) const
 // @func 0x00092C78 WorldForceCommand::Execute
 void WorldForceCommand::Execute(ApeAnimScriptInstance*, ApeAnimScriptState*)
 {
-    GameWorldCall482B20(m_force);
+    GameWorldShowLevelHeadline(m_force);
 }
 
 // ---------------------------------------------------------------------------

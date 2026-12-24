@@ -96,7 +96,7 @@ Spawner::~Spawner() = default;
 
 namespace {
 
-// Class bit of the target definitions spawned with a launch (TargetableDefC;
+// Class bit of the target definitions spawned with a launch (ItemDef;
 // the same bit marks their placements). NOTE: the name is inferred.
 constexpr uint32_t kDefClass_Launchable = 0x20;
 // Definition registry flag of teleporters.
@@ -207,14 +207,14 @@ WorldObject* Spawner::SpawnOne()
             spawned = def->Spawn(placement);
         } else {
             // A target: launched along the (scattered) forward axis.
-            const auto* targetDef = static_cast<const entity::TargetableDefC*>(def);
-            objects::TargetableCPlacement physical(100.0f, objName, def, nullptr, ape::world::kWorldIdentity,
+            const auto* targetDef = static_cast<const entity::ItemDef*>(def);
+            objects::ItemPlacement physical(100.0f, objName, def, nullptr, ape::world::kWorldIdentity,
                                                    ape::world::kWorldUnitScale, true,
                                                    (targetDef->hitFlags & 0x80000000u) == 0);
             physical.flags |= kDefClass_Launchable;
-            objects::TargetableCPlacement* use = &physical;
+            objects::ItemPlacement* use = &physical;
             if (placement->flags & kDefClass_Launchable)
-                use = static_cast<objects::TargetableCPlacement*>(placement);
+                use = static_cast<objects::ItemPlacement*>(placement);
             use->spawner = this;
 
             const ape::Vec3& range = settings->scatterRange;
@@ -278,11 +278,11 @@ WorldObject* Spawner::SpawnOne()
         entity::EntityDef* def = entity::FindEntityDef(HashOf(setting->Value(sai_params::TeleporterDef).str));
         if (!def || !(def->registryFlags & kRegistry_Teleporter))
             return nullptr;
-        objects::ObjectActorInstanceDesc desc(objName, def, nullptr, at, ape::world::kWorldUnitScale, true, false);
+        objects::TeleporterActorInstanceDesc desc(objName, def, nullptr, at, ape::world::kWorldUnitScale, true, false);
         desc.typeBits[2] |= 2;   // type bit 65
         desc.destObj = HashOf(setting->Value(sai_params::DestObj).str);
         desc.destLevel = HashOf(setting->Value(sai_params::DestLevel).str);
-        spawned = new entity::ObjectActor(desc);
+        spawned = new entity::TeleporterActor(desc);
     }
     if (!spawned)
         return nullptr;

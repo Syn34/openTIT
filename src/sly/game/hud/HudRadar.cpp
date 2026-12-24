@@ -1,5 +1,5 @@
-// openTIT - HUD element of type 0x8000, see HudType8000.h.
-#include "sly/game/hud/HudType8000.h"
+// openTIT - HUD element of type 0x8000, see HudRadar.h.
+#include "sly/game/hud/HudRadar.h"
 
 #include "sly/game/hud/HudHooks.h"
 
@@ -82,8 +82,8 @@ void MakeBlips(uint32_t templateName, ape::world::ApeObj** out, int count, const
 
 } // namespace
 
-// @func 0x00357DC4 HudType8000::HudType8000
-HudType8000::HudType8000(HudObjectDef* def_) : HudObject(0, def_)
+// @func 0x00357DC4 HudRadar::HudRadar
+HudRadar::HudRadar(HudObjectDef* def_) : HudObject(0, def_)
 {
     const HudObjectDef::RadarDef& info = def->radar;
     const bool persistent = (info.flags & 1) != 0;
@@ -95,7 +95,7 @@ HudType8000::HudType8000(HudObjectDef* def_) : HudObject(0, def_)
     background = nullptr;
     part188 = nullptr;
     part18C = nullptr;
-    typeFlags |= kHud_Type8000;
+    typeFlags |= kHud_Radar;
     for (uint32_t& clip : clips)
         clip = 0;
     const char* prefix = def->animPrefix[0] ? def->animPrefix : def->defName;
@@ -129,11 +129,11 @@ HudType8000::HudType8000(HudObjectDef* def_) : HudObject(0, def_)
     }
 }
 
-// @func 0x00381AA8 HudType8000::~HudType8000
-// @func 0x00381DF8 HudType8000::~HudType8000 (deleting)
-HudType8000::~HudType8000()
+// @func 0x00381AA8 HudRadar::~HudRadar
+// @func 0x00381DF8 HudRadar::~HudRadar (deleting)
+HudRadar::~HudRadar()
 {
-    HudType8000::SetActive(false);
+    HudRadar::SetActive(false);
     auto release = [](ape::world::ApeObj*& part) {
         if (part)
             part->Release();
@@ -155,8 +155,8 @@ HudType8000::~HudType8000()
     part210 = nullptr;
 }
 
-// @func 0x003686D0 HudType8000::PlayState8000
-void HudType8000::PlayState8000(int state, bool loop)
+// @func 0x003686D0 HudRadar::PlayState8000
+void HudRadar::PlayState8000(int state, bool loop)
 {
     stateWord = SetBit(stateWord, kF_AnimOk, PlayHudClip(animController, clips[state], 1.0f, loop));
     if (animScript) {
@@ -165,8 +165,8 @@ void HudType8000::PlayState8000(int state, bool loop)
     }
 }
 
-// @func 0x00368770 HudType8000::BeginShow8000
-void HudType8000::BeginShow8000()
+// @func 0x00368770 HudRadar::BeginShow8000
+void HudRadar::BeginShow8000()
 {
     stateWord |= kF_Shown;
     animState = WithAnimState(animState, 1);
@@ -175,8 +175,8 @@ void HudType8000::BeginShow8000()
     PlayState8000(int(AnimStateOf(animState)), false);
 }
 
-// @func 0x00368870 HudType8000::ShowTimed8000
-void HudType8000::ShowTimed8000(float fade, bool flag, HudObject* linkedTo)
+// @func 0x00368870 HudRadar::ShowTimed8000
+void HudRadar::ShowTimed8000(float fade, bool flag, HudObject* linkedTo)
 {
     if (Blocked() || !(stateWord & kF_Shown))
         return;
@@ -196,8 +196,8 @@ void HudType8000::ShowTimed8000(float fade, bool flag, HudObject* linkedTo)
     }
 }
 
-// @func 0x003689D8 HudType8000::ShowElement
-void HudType8000::ShowElement(HudType8000* element)
+// @func 0x003689D8 HudRadar::ShowElement
+void HudRadar::ShowElement(HudRadar* element)
 {
     if (!element || element->Blocked())
         return;
@@ -205,8 +205,8 @@ void HudType8000::ShowElement(HudType8000* element)
     element->ShowTimed8000(-1.0f, false, nullptr);
 }
 
-// @func 0x00368AC8 HudType8000::Hide8000
-void HudType8000::Hide8000(bool a, bool b)
+// @func 0x00368AC8 HudRadar::Hide8000
+void HudRadar::Hide8000(bool a, bool b)
 {
     if (Blocked() || !(stateWord & kF_Shown))
         return;
@@ -229,15 +229,15 @@ void HudType8000::Hide8000(bool a, bool b)
     linked8000 = nullptr;
 }
 
-// @func 0x00368D78 HudType8000::HideElement
-void HudType8000::HideElement(HudType8000* element)
+// @func 0x00368D78 HudRadar::HideElement
+void HudRadar::HideElement(HudRadar* element)
 {
     if (element)
         element->Hide8000(false, false);
 }
 
-// @func 0x003846E8 HudType8000::SetEnabled
-void HudType8000::SetEnabled(bool enabled, bool flag)
+// @func 0x003846E8 HudRadar::SetEnabled
+void HudRadar::SetEnabled(bool enabled, bool flag)
 {
     if (!enabled)
         Hide8000(flag, false);
@@ -245,8 +245,8 @@ void HudType8000::SetEnabled(bool enabled, bool flag)
         ShowTimed8000(-1.0f, false, nullptr);
 }
 
-// @func 0x00384088 HudType8000::UpdateHold
-void HudType8000::UpdateHold(float dt)
+// @func 0x00384088 HudRadar::UpdateHold
+void HudRadar::UpdateHold(float dt)
 {
     if (!offsetTween.IsFinished()) {
         offsetTween.Update(dt);
@@ -266,8 +266,8 @@ void HudType8000::UpdateHold(float dt)
     }
 }
 
-// @func 0x003841B0 HudType8000::FinishIntro
-void HudType8000::FinishIntro()
+// @func 0x003841B0 HudRadar::FinishIntro
+void HudRadar::FinishIntro()
 {
     if ((stateWord & kF_AnimOk) && !HudClipDone(animController))
         return;
@@ -279,7 +279,7 @@ void HudType8000::FinishIntro()
     PlayState8000(3, true);
 }
 
-void HudType8000::HideParts()
+void HudRadar::HideParts()
 {
     auto hide = [](ape::world::ApeObj* part) {
         if (part)
@@ -299,14 +299,14 @@ void HudType8000::HideParts()
     hide(part210);
 }
 
-// @func 0x00381E48 HudType8000::PlayAlert
-void HudType8000::PlayAlert(bool intro)
+// @func 0x00381E48 HudRadar::PlayAlert
+void HudRadar::PlayAlert(bool intro)
 {
     PlayHudClip(animController, alertClips[intro ? 0 : 1], 1.0f, false);
 }
 
-// @func 0x00384750 HudType8000::SetAlert
-void HudType8000::SetAlert(bool on)
+// @func 0x00384750 HudRadar::SetAlert
+void HudRadar::SetAlert(bool on)
 {
     if (on == ((stateWord & kF_Alert) != 0))
         return;
@@ -319,15 +319,15 @@ void HudType8000::SetAlert(bool on)
 // Name of the follow element (0x00F64D3C), the radar.
 constexpr uint32_t g_followElementName = ape::NameHash("Radar");
 
-HudType8000* HudType8000::FollowElement()
+HudRadar* HudRadar::FollowElement()
 {
-    return static_cast<HudType8000*>(FindType8000(g_followElementName));
+    return static_cast<HudRadar*>(FindRadar(g_followElementName));
 }
 
-// @func 0x0029F428 HudType8000::SetFollowElementBlocked
-void HudType8000::SetFollowElementBlocked(bool blocked)
+// @func 0x0029F428 HudRadar::SetFollowElementBlocked
+void HudRadar::SetFollowElementBlocked(bool blocked)
 {
-    HudType8000* element = FollowElement();
+    HudRadar* element = FollowElement();
     if (!element)
         return;
     const bool visible = element->object && ObjectVisible(element->object);
@@ -338,8 +338,8 @@ void HudType8000::SetFollowElementBlocked(bool blocked)
     element->stateWord = blocked ? (element->stateWord | kF_Blocked) : (element->stateWord & ~uint32_t(kF_Blocked));
 }
 
-// @func 0x003817E0 HudType8000::SetActive
-void HudType8000::SetActive(bool active)
+// @func 0x003817E0 HudRadar::SetActive
+void HudRadar::SetActive(bool active)
 {
     if (object)
         object->SetVisible(active, true);
@@ -347,8 +347,8 @@ void HudType8000::SetActive(bool active)
         HideParts();
 }
 
-// @func 0x003842D0 HudType8000::Refresh
-void HudType8000::Refresh()
+// @func 0x003842D0 HudRadar::Refresh
+void HudRadar::Refresh()
 {
     SetActive(false);
     const float origin[3] = {0.0f, 0.0f, 0.0f};
@@ -367,8 +367,8 @@ void HudType8000::Refresh()
     HideParts();
 }
 
-// @func 0x00381ED0 HudType8000::PlaceBlip
-void HudType8000::PlaceBlip(ape::Matrix34& blip, float* alpha, const ape::Matrix34& camera,
+// @func 0x00381ED0 HudRadar::PlaceBlip
+void HudRadar::PlaceBlip(ape::Matrix34& blip, float* alpha, const ape::Matrix34& camera,
                             const ape::Matrix34& toRadar, bool project) const
 {
     // NOTE: the turn axis is the console global 0x01164B70 (filled at start
@@ -468,7 +468,7 @@ void SetBlipColor(ape::world::ApeObj* blip, ape::xml::Color8 color)
 
 void SetBlipAlpha(ape::world::ApeObj* blip, float alpha)
 {
-    blip->VirtualSlot13(uint8_t(int(alpha * 255.0f)), true);
+    blip->SetOpacity(uint8_t(int(alpha * 255.0f)), true);
 }
 
 void HideBlip(ape::world::ApeObj* blip)
@@ -502,7 +502,7 @@ void TurnBlip(ape::Matrix34& blip, const ape::Vec3& forward, const ape::Vec3& si
 // turned into the camera's heading and scaled by the radar's world
 // radius. Beyond the radius it is normalised (the blip rides the rim);
 // returns whether it was. `distance` gets the flat distance.
-bool HudType8000::RadarOffset(const ape::Vec3& position, const ape::Vec3& player, const ape::Matrix34& toRadar,
+bool HudRadar::RadarOffset(const ape::Vec3& position, const ape::Vec3& player, const ape::Matrix34& toRadar,
                               ape::Vec3& offset, float& distance) const
 {
     const HudObjectDef::RadarDef& info = def->radar;
@@ -520,7 +520,7 @@ bool HudType8000::RadarOffset(const ape::Vec3& position, const ape::Vec3& player
 
 // The radar background's frame moved by a radar offset (x to the left,
 // z up the screen, scaled by the radar's scale).
-ape::Matrix34 HudType8000::RadarBlipFrame(const ape::Vec3& offset) const
+ape::Matrix34 HudRadar::RadarBlipFrame(const ape::Vec3& offset) const
 {
     const float scale = def->radar.displayRadius;
     ape::Matrix34 frame = background->GetWorld();
@@ -530,7 +530,7 @@ ape::Matrix34 HudType8000::RadarBlipFrame(const ape::Vec3& offset) const
 }
 
 // Places a fixed blip (hideout, bottle, safe) for a world position.
-void HudType8000::PlaceFixedBlip(ape::world::ApeObj* blip, const ape::Vec3& position, const ape::Vec3& player,
+void HudRadar::PlaceFixedBlip(ape::world::ApeObj* blip, const ape::Vec3& position, const ape::Vec3& player,
                                  const ape::Matrix34& toRadar, ape::xml::Color8 color, uint32_t order) const
 {
     ape::Vec3 offset;
@@ -540,10 +540,10 @@ void HudType8000::PlaceFixedBlip(ape::world::ApeObj* blip, const ape::Vec3& posi
     blip->SetLocalTransform(frame);
     blip->SetVisible(true, true);
     SetBlipColor(blip, color);
-    blip->VirtualSlot12(order, true);
+    blip->SetSortOffset(order, true);
 }
 
-// @func 0x00382308 HudType8000::Update
+// @func 0x00382308 HudRadar::Update
 // The radar's frame: show / hide requests, then (while the player, the
 // camera and the radar component are there and the element is visible)
 // the blips: the players, the radar component's goal markers (at the rim
@@ -551,7 +551,7 @@ void HudType8000::PlaceFixedBlip(ape::world::ApeObj* blip, const ape::Vec3& posi
 // hideout exit, the clue bottles still to find and the safe (with the
 // "safe radar" ability), and the AI characters in range coloured by their
 // awareness. Then the element's own show / hide state machine.
-void HudType8000::Update(float dt)
+void HudRadar::Update(float dt)
 {
     if (Blocked() || !(stateWord & kF_Shown))
         return;
@@ -617,7 +617,7 @@ void HudType8000::Update(float dt)
 }
 
 // Part of 0x00382308: the blips.
-void HudType8000::UpdateBlips(SlyGame& game, entity::Entity* player, components::RadarComponent* radar)
+void HudRadar::UpdateBlips(SlyGame& game, entity::Entity* player, components::RadarComponent* radar)
 {
     const HudObjectDef::RadarDef& info = def->radar;
     if (part18C)
@@ -658,7 +658,7 @@ void HudType8000::UpdateBlips(SlyGame& game, entity::Entity* player, components:
             marker->SetVisible(states::HudObjectVisible(this), true);
             SetBlipColor(marker, CharacterHudColor(DefNameOf(character), kWhite));
             SetBlipAlpha(marker, alpha);
-            marker->VirtualSlot12(order, true);
+            marker->SetSortOffset(order, true);
             order -= kBlipOrderStep;
             playerOrder = order;
             ++playerBlips;
@@ -695,7 +695,7 @@ void HudType8000::UpdateBlips(SlyGame& game, entity::Entity* player, components:
             part18C->SetLocalTransform(blipFrame);
             part18C->SetVisible(true, true);
             SetBlipColor(part18C, CharacterHudColor(DefNameOf(target), playerColor));
-            part18C->VirtualSlot12(order, true);
+            part18C->SetSortOffset(order, true);
             order -= kBlipOrderStep;
         } else if (atRim) {
             // At the rim the blip points away from the radar's centre.
@@ -707,7 +707,7 @@ void HudType8000::UpdateBlips(SlyGame& game, entity::Entity* player, components:
             blip->SetLocalTransform(blipFrame);
             blip->SetVisible(true, true);
             SetBlipColor(blip, color);
-            blip->VirtualSlot12(order, true);
+            blip->SetSortOffset(order, true);
             order -= kBlipOrderStep;
             ++edgeBlips;
         } else {
@@ -715,7 +715,7 @@ void HudType8000::UpdateBlips(SlyGame& game, entity::Entity* player, components:
             blip->SetLocalTransform(blipFrame);
             blip->SetVisible(true, true);
             SetBlipColor(blip, color);
-            blip->VirtualSlot12(order, true);
+            blip->SetSortOffset(order, true);
             order -= kBlipOrderStep;
             ++goalBlips;
         }
@@ -804,7 +804,7 @@ void HudType8000::UpdateBlips(SlyGame& game, entity::Entity* player, components:
                 marker->SetVisible(object && ObjectVisible(object), true);
                 SetBlipColor(marker, color);
                 SetBlipAlpha(marker, blipAlpha);
-                marker->VirtualSlot12(playerOrder, true);
+                marker->SetSortOffset(playerOrder, true);
                 ++playerBlips;
             } else if (awareness == 1 || awareness == 3) {
                 blip->SetLocalTransform(blipFrame);
@@ -813,7 +813,7 @@ void HudType8000::UpdateBlips(SlyGame& game, entity::Entity* player, components:
                 SetBlipAlpha(blip, alpha);
                 if (radar->ignoreEntities)
                     blip->SetVisible(false, true);
-                blip->VirtualSlot12(order, true);
+                blip->SetSortOffset(order, true);
                 ++enemyBlips;
             }
         }
@@ -822,12 +822,12 @@ void HudType8000::UpdateBlips(SlyGame& game, entity::Entity* player, components:
         order -= kBlipOrderStep;
     }
     if (object)
-        object->VirtualSlot12(order, true);
+        object->SetSortOffset(order, true);
 }
 
 // Part of 0x00382308: one blip per clue bottle of the current episode not
 // found yet and in range (spawn points of the bottle spawn group).
-void HudType8000::UpdateBottleBlips(SlyGame& game, const ape::Vec3& playerPos, const ape::Matrix34& toRadar,
+void HudRadar::UpdateBottleBlips(SlyGame& game, const ape::Vec3& playerPos, const ape::Matrix34& toRadar,
                                     uint32_t order)
 {
     SpawnGroup* group = g_spawnManager ? g_spawnManager->FindGroup(kBottleGroup) : nullptr;

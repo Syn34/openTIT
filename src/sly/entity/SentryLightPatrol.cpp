@@ -1,4 +1,4 @@
-// openTIT - Sentry light (SoundActorB174C0): patrol stops and aim frames
+// openTIT - Sentry light (SentryLightActor): patrol stops and aim frames
 // (0x001D0450-0x001D2D50; see ActorEntities.h).
 #include "sly/entity/ActorEntities.h"
 #include "sly/entity/CharacterHooks.h"
@@ -30,8 +30,8 @@ ape::Vec3 Normalized(const ape::Vec3& v)
 }
 } // namespace
 
-// @func 0x001D2D50 SoundActorB174C0::AddPatrolPoint
-bool SoundActorB174C0::AddPatrolPoint(ape::ApeTArray<PatrolPoint>* list, ape::world::ApeSplineInstance* spline,
+// @func 0x001D2D50 SentryLightActor::AddPatrolPoint
+bool SentryLightActor::AddPatrolPoint(ape::ApeTArray<PatrolPoint>* list, ape::world::ApeSplineInstance* spline,
                                       uint32_t id, int pointNumber, float v0C, float v10, float waitFwd,
                                       float waitBack)
 {
@@ -53,8 +53,8 @@ bool SoundActorB174C0::AddPatrolPoint(ape::ApeTArray<PatrolPoint>* list, ape::wo
     return true;
 }
 
-// @func 0x001D0450 SoundActorB174C0::AdvancePatrol
-bool SoundActorB174C0::AdvancePatrol(bool noWait)
+// @func 0x001D0450 SentryLightActor::AdvancePatrol
+bool SentryLightActor::AdvancePatrol(bool noWait)
 {
     const uint32_t previous = patrolIndex;
     const PatrolPoint& current = patrol[previous];
@@ -105,8 +105,8 @@ bool SoundActorB174C0::AdvancePatrol(bool noWait)
     return stoppedAtEnd;
 }
 
-// @func 0x001D0B40 SoundActorB174C0::AimAt
-ape::Matrix34 SoundActorB174C0::AimAt(const ape::Vec3& target)
+// @func 0x001D0B40 SentryLightActor::AimAt
+ape::Matrix34 SentryLightActor::AimAt(const ape::Vec3& target)
 {
     const ape::Vec3& aimPoint = targetLocked ? lockedTarget : target;
     ape::Vec3 dir{aimPoint.x - aimFrame.translation.x, aimPoint.y - aimFrame.translation.y,
@@ -131,8 +131,8 @@ ape::Matrix34 SoundActorB174C0::AimAt(const ape::Vec3& target)
     return frame;
 }
 
-// @func 0x001D09B8 SoundActorB174C0::LinkedFrame
-ape::Matrix34 SoundActorB174C0::LinkedFrame(const ape::Matrix34& aim, const ape::Matrix34& offset) const
+// @func 0x001D09B8 SentryLightActor::LinkedFrame
+ape::Matrix34 SentryLightActor::LinkedFrame(const ape::Matrix34& aim, const ape::Matrix34& offset) const
 {
     ape::Vec3 forward{aim.zAxis.x, offset.zAxis.y, aim.zAxis.z, 0.0f};
     const float lengthSq = forward.x * forward.x + forward.y * forward.y + forward.z * forward.z;
@@ -164,8 +164,8 @@ ape::Matrix34 RelativeTo(const ape::Matrix34& parent, const ape::Matrix34& world
 }
 } // namespace
 
-// @func 0x001D0640 SoundActorB174C0::PlaceObjectAt
-void SoundActorB174C0::PlaceObjectAt(ape::world::ApeObj* object, const ape::Matrix34& world)
+// @func 0x001D0640 SentryLightActor::PlaceObjectAt
+void SentryLightActor::PlaceObjectAt(ape::world::ApeObj* object, const ape::Matrix34& world)
 {
     if (!object)
         return;
@@ -178,8 +178,8 @@ void SoundActorB174C0::PlaceObjectAt(ape::world::ApeObj* object, const ape::Matr
     object->MarkDirty();
 }
 
-// @func 0x001D3520 SoundActorB174C0::PoseBoneAt
-void SoundActorB174C0::PoseBoneAt(ape::world::ApeSkeletonBone* bone, const ape::world::ApeSkeletonBone* parent,
+// @func 0x001D3520 SentryLightActor::PoseBoneAt
+void SentryLightActor::PoseBoneAt(ape::world::ApeSkeletonBone* bone, const ape::world::ApeSkeletonBone* parent,
                                    const ape::Matrix34& world) const
 {
     if (!bone)
@@ -190,11 +190,11 @@ void SoundActorB174C0::PoseBoneAt(ape::world::ApeSkeletonBone* bone, const ape::
         *bone->local = RelativeTo(*parent->model, *bone->local);
 }
 
-// @func 0x001D0E58 SoundActorB174C0::PoseLight
-void SoundActorB174C0::PoseLight()
+// @func 0x001D0E58 SentryLightActor::PoseLight
+void SentryLightActor::PoseLight()
 {
     if (aimBone || linkBone) {
-        GameWorldQueueCallback(1, &SoundActorB174C0::PoseLightBonesCallback, this, this);
+        GameWorldQueueCallback(1, &SentryLightActor::PoseLightBonesCallback, this, this);
         return;
     }
     if (!aimObject && !linkObject)
@@ -207,8 +207,8 @@ void SoundActorB174C0::PoseLight()
     object->UpdateWorld(false, false);
 }
 
-// @func 0x001D3810 SoundActorB174C0::PoseLightBones
-void SoundActorB174C0::PoseLightBones()
+// @func 0x001D3810 SentryLightActor::PoseLightBones
+void SentryLightActor::PoseLightBones()
 {
     if (!aimBone && !linkBone)
         return;
@@ -224,11 +224,11 @@ void SoundActorB174C0::PoseLightBones()
     object->UpdateWorld(false, false);
 }
 
-// @func 0x001D3944 SoundActorB174C0::PoseLightBonesCallback
-void SoundActorB174C0::PoseLightBonesCallback(void* owner, Entity* light)
+// @func 0x001D3944 SentryLightActor::PoseLightBonesCallback
+void SentryLightActor::PoseLightBonesCallback(void* owner, Entity* light)
 {
     (void)owner;
-    static_cast<SoundActorB174C0*>(light)->PoseLightBones();
+    static_cast<SentryLightActor*>(light)->PoseLightBones();
 }
 
 } // namespace entity

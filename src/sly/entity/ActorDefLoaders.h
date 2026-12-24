@@ -15,32 +15,32 @@ namespace entity {
                     const EntityDef* parent)
 
 SLY_DECLARE_DEF_FACTORY(CreateActorGroupDef);        // 0x201FA54F
-SLY_DECLARE_DEF_FACTORY(CreateHitCounterActorDef);   // "DamageMover"
-SLY_DECLARE_DEF_FACTORY(CreateWatchActorDef);        // "Dispenser"
-SLY_DECLARE_DEF_FACTORY(CreateSignalActorDef);       // 0x906A55EA
-SLY_DECLARE_DEF_FACTORY(CreateActorB15E60Def);       // "PullHook"
-SLY_DECLARE_DEF_FACTORY(CreateObjectActorDef);       // 0xC475D118 "Teleporter"
-SLY_DECLARE_DEF_FACTORY(CreateInteractivePropAUseDef);   // 0x044344C9
+SLY_DECLARE_DEF_FACTORY(CreateDamageMoverActorDef);   // "DamageMover"
+SLY_DECLARE_DEF_FACTORY(CreateDispenserActorDef);        // "Dispenser"
+SLY_DECLARE_DEF_FACTORY(CreateRollerActorDef);       // "Roller"
+SLY_DECLARE_DEF_FACTORY(CreatePullHookActorDef);       // "PullHook"
+SLY_DECLARE_DEF_FACTORY(CreateTeleporterActorDef);       // 0xC475D118 "Teleporter"
+SLY_DECLARE_DEF_FACTORY(CreateInteractivePropDef);   // 0x044344C9
 SLY_DECLARE_DEF_FACTORY(CreateSearchlightDef);       // 0x6F429D34
-SLY_DECLARE_DEF_FACTORY(CreateTweenActorDef);        // 0x55B67D7C
-SLY_DECLARE_DEF_FACTORY(CreateInteractivePropBDef);  // 0x6927A078
-SLY_DECLARE_DEF_FACTORY(CreateSoundActorDef);        // 0x7CDC084C
-SLY_DECLARE_DEF_FACTORY(CreateSoundActorB17728Def);  // "RadiusActivate"
-SLY_DECLARE_DEF_FACTORY(CreateSoundActorB174C0Def);  // 0xEE9D8477 "SentryLight"
-SLY_DECLARE_DEF_FACTORY(CreateSoundActorB16678Def);  // "DmgSwitch"
-SLY_DECLARE_DEF_FACTORY(CreateSoundActorB168E0Def);  // "PressSwitch"
-SLY_DECLARE_DEF_FACTORY(CreateSoundActorB17008Def);  // 0x4F590DD4
-SLY_DECLARE_DEF_FACTORY(CreateSoundActorB16B48Def);  // "PressDeactivate"
-SLY_DECLARE_DEF_FACTORY(CreateSoundActorB16DB0Def);  // 0xBC6FA23B
-SLY_DECLARE_DEF_FACTORY(CreateInteractivePropADef);  // 0xB3748711 (the player turret prop)
-SLY_DECLARE_DEF_FACTORY(CreateActorB17990Def);       // 0x70542137 (the input mover)
-SLY_DECLARE_DEF_FACTORY(CreateSoundActorB17270Def);  // 0x942B64F0 (the gadget turret)
-SLY_DECLARE_DEF_FACTORY(CreateSafeDef);              // 0x0026B78D
-SLY_DECLARE_DEF_FACTORY(CreateScriptObjectActorDef); // 0x554FC0D9
+SLY_DECLARE_DEF_FACTORY(CreateTargetRangeActorDef);        // 0x55B67D7C
+SLY_DECLARE_DEF_FACTORY(CreateTimedStealPropDef);  // 0x6927A078
+SLY_DECLARE_DEF_FACTORY(CreateGadgetActorDef);        // 0x7CDC084C
+SLY_DECLARE_DEF_FACTORY(CreateRadiusActivateActorDef);  // "RadiusActivate"
+SLY_DECLARE_DEF_FACTORY(CreateSentryLightActorDef);  // 0xEE9D8477 "SentryLight"
+SLY_DECLARE_DEF_FACTORY(CreateDamageSwitchActorDef);  // "DmgSwitch"
+SLY_DECLARE_DEF_FACTORY(CreatePressSwitchActorDef);  // "PressSwitch"
+SLY_DECLARE_DEF_FACTORY(CreateWindVolumeActorDef);  // "GadgetTriggerWind"
+SLY_DECLARE_DEF_FACTORY(CreatePressDeactivateActorDef);  // "PressDeactivate"
+SLY_DECLARE_DEF_FACTORY(CreateDamageVolumeActorDef);  // "GadgetTriggerDamage"
+SLY_DECLARE_DEF_FACTORY(CreatePlayerTurretDef);  // 0xB3748711 (the player turret prop)
+SLY_DECLARE_DEF_FACTORY(CreateInputMoverActorDef);       // 0x70542137 (the input mover)
+SLY_DECLARE_DEF_FACTORY(CreateTurretActorDef);  // 0x942B64F0 (the gadget turret)
+SLY_DECLARE_DEF_FACTORY(CreateSafeDef);              // "Safe"
+SLY_DECLARE_DEF_FACTORY(CreateSpringboardActorDef); // 0x554FC0D9
 // Physical classes (PhysicalEntityDefs.cpp).
 SLY_DECLARE_DEF_FACTORY(CreateProjectileMineDef);    // 0xBC13B5BC
 SLY_DECLARE_DEF_FACTORY(CreateProjectileDef);        // "ProjectileMissile"
-SLY_DECLARE_DEF_FACTORY(CreateProjectileBDef);       // "ProjectileSpline"
+SLY_DECLARE_DEF_FACTORY(CreateSplineProjectileDef);       // "ProjectileSpline"
 
 } // namespace entity
 } // namespace sly

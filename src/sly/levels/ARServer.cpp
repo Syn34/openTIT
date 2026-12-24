@@ -631,7 +631,7 @@ void ARServer::Update(float dt)
             uint8_t tap[16] = {};
             net->Receive(0, tap, sizeof(tap));
             constexpr uint32_t kPromptElement = ape::NameHash("HudPrompt_Menu");  // console global 0x00F64D4C
-            for (hud::HudObject* prompt : {hud::FindType20000(kPromptElement), hud::FindActiveType200()}) {
+            for (hud::HudObject* prompt : {hud::FindPrompt(kPromptElement), hud::FindActiveMenu()}) {
                 if (prompt && prompt->object && prompt->object->IsVisible())
                     return;
             }

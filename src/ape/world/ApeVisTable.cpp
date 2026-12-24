@@ -191,7 +191,7 @@ void FillVisRecord(ApeVisRecord& record, ApeRenderObj& obj)
     record.halfExtents[2] = half[2];
 
     record.lodDist[1] = 0.0f;
-    record.byteA8 = obj.m_byteA8;
+    record.opacity = obj.m_opacity;
     record.lodDist[2] = 0.0f;
     if (!def) {
         record.nearFadeDist = 0.0f;

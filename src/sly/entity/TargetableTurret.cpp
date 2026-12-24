@@ -1,4 +1,4 @@
-// openTIT - TargetableB turret (0x001933F0; see PropEntities.h).
+// openTIT - SystemCrackerDrone turret (0x001933F0; see PropEntities.h).
 #include "sly/entity/PropEntities.h"
 
 #include "ape/math/ApeMatrixOps.h"
@@ -11,8 +11,8 @@
 namespace sly {
 namespace entity {
 
-// @func 0x001933F0 TargetableB::UpdateTurret
-void TargetableB::UpdateTurret()
+// @func 0x001933F0 SystemCrackerDrone::UpdateTurret
+void SystemCrackerDrone::UpdateTurret()
 {
     if (std::fabs(MinigameField174() - transform.translation.y) > 15.0f)
         return;

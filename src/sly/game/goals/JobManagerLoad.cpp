@@ -15,7 +15,7 @@
 #include "sly/game/goals/Goal.h"
 #include "sly/game/PlayerAbilities.h"
 #include "sly/game/hud/HudManager.h"
-#include "sly/game/hud/HudType8000.h"
+#include "sly/game/hud/HudRadar.h"
 #include "sly/components/ComponentHooks.h"
 #include "sly/entity/Entity.h"
 #include "sly/levels/GameServices.h"
@@ -798,10 +798,10 @@ void JobManager::StartLevelGoals()
         field_44->SetScriptState(kState_JobRunning);
 
     UpdateBottleHud(false);
-    if (hud::HudType8000* follow = hud::HudType8000::FollowElement()) {
-        follow->stateWord &= ~uint32_t(hud::HudType8000::kF_Suppressed);
+    if (hud::HudRadar* follow = hud::HudRadar::FollowElement()) {
+        follow->stateWord &= ~uint32_t(hud::HudRadar::kF_Suppressed);
         if (g_game && (g_game->settings.flags & kDisplay_FollowElement))
-            hud::HudType8000::ShowElement(follow);
+            hud::HudRadar::ShowElement(follow);
     }
 }
 

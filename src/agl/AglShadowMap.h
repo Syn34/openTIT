@@ -189,7 +189,7 @@ struct AglShadowCasterRecord {
     // 1 inside the shadow distance, falling to 0 over its last 5 units
     // (the world's caster draw shrinks the caster with it).
     float fade = 1.0f;
-    // The instance's opacity (ApeObj::m_byteA8; 0x80 and below: no shadow).
+    // The instance's opacity (ApeObj::m_opacity; 0x80 and below: no shadow).
     uint8_t opacity = 0xFF;
     // Bone palette of a skinned instance (its skeleton's model matrices).
     const ape::Matrix34* bones = nullptr;

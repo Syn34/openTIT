@@ -56,12 +56,10 @@ public:
     virtual const char* GetName() const { return m_name; }
     // Copies the shared definition fields (bounds, name, hashes, locators).
     virtual void CopyFrom(const ApeDef& other);
-    // NOTE: slots 5 and 6 of the console vtable are pure in the base and
-    // implemented by every definition type; their purpose is not known for
-    // all of them (the emitter definition uses slot 5 for a distance check
-    // before spawning, see ApeEmitterDef).
-    virtual int VirtualSlot5(void* arg) { return 0; }
-    virtual void VirtualSlot6(int arg) {}
+    // Slot 5: draws an instance (`arg`: its ApeDrawParams); true when something was drawn.
+    // Slot 6: a debug listing. Both are pure in the base on the console.
+    virtual int Draw(void* arg) { return 0; }
+    virtual void Dump(int arg) {}
 
     void SetName(const char* name, bool updateHash);
 

@@ -510,7 +510,7 @@ static void ParseMechanic(ape::xml::XmlDocument& document, XmlElement* element, 
         ParseAlterEgoMechanic(document, element, mechanic);
         break;
     case kMech_2:
-        params.field_1544 = LevelParams::kMechanic_2;
+        params.field_1544 = LevelParams::kMechanic_SparkRunner;
         break;
     default:
         break;

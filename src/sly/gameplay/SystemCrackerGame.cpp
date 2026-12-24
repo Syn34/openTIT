@@ -1,4 +1,4 @@
-// openTIT - The System Cracker hacking game's state handling (MinigameB20630
+// openTIT - The System Cracker hacking game's state handling (SystemCrackerGame
 // slot 9): figure set-up, play, pause overlay, high scores and leaving.
 #include "sly/gameplay/MinigameClasses.h"
 
@@ -56,7 +56,7 @@ enum State : uint8_t {
     kState_GameOver = 7,
 };
 
-constexpr uint32_t kTypeBit_Figure = 8;                 // TargetableA
+constexpr uint32_t kTypeBit_Figure = 8;                 // SystemCrackerShip
 constexpr uint32_t kGoal_RoundEnded = 0x14FBCu;         // tracked goal name that ends the round
 constexpr uint32_t kHud_Score = ape::NameHash("PointCounter");
 constexpr uint32_t kHud_PauseOverlay = ape::NameHash("ScoreMenu");
@@ -72,7 +72,7 @@ constexpr float kStartTime = 0.5f;
 constexpr float kHighScoreDelay = 0.3f;
 constexpr float kLeaveDelay = 0.1f;
 constexpr float kDefaultFov = 45.0f;
-constexpr int kTargetState_Celebrate = 8;   // NOTE: TargetableA state 8 spins the model
+constexpr int kTargetState_Celebrate = 8;   // NOTE: SystemCrackerShip state 8 spins the model
 const uint8_t kNoTint[4] = {0, 0, 0, 0};    // 0x01164CA4
 
 const LevelParams* Level()
@@ -108,11 +108,11 @@ uint32_t CountPlaying()
     return count;
 }
 
-entity::TargetableA* FigureOf(entity::Entity* character)
+entity::SystemCrackerShip* FigureOf(entity::Entity* character)
 {
     if (!character || !character->HasTypeBit(kTypeBit_Figure))
         return nullptr;
-    return static_cast<entity::TargetableA*>(character);
+    return static_cast<entity::SystemCrackerShip*>(character);
 }
 
 // Starts the job of episode `name` and plays its first player goal.
@@ -129,8 +129,8 @@ void StartEpisode(uint32_t name)
 
 // @func 0x003E2B00 SystemCrackerCollisionFilter
 // The pair test the System Cracker minigame installs on the physics world:
-// figures (TargetableA) only collide with free targets, stacked targets ask
-// TargetableB::CollidesWith, and a few definitions are kept apart. Pairs
+// figures (SystemCrackerShip) only collide with free targets, stacked targets ask
+// SystemCrackerDrone::CollidesWith, and a few definitions are kept apart. Pairs
 // without two owning entities always collide.
 bool SystemCrackerPairFilter(const physics::WorldObject& objectA, const physics::WorldObject& objectB)
 {
@@ -149,21 +149,21 @@ bool SystemCrackerPairFilter(const physics::WorldObject& objectA, const physics:
         return true;
 
     if (a->HasTypeBit(kTypeBit_Figure))
-        return entity::TargetableB::IsFreeTarget(b);
+        return entity::SystemCrackerDrone::IsFreeTarget(b);
     if (b->HasTypeBit(kTypeBit_Figure))
-        return entity::TargetableB::IsFreeTarget(a);
+        return entity::SystemCrackerDrone::IsFreeTarget(a);
 
     // The console looks at the second object's shape in both stacked cases.
     const bool bIsCylinder = objectB.GetShape().kind == physics::ShapeKind::Cylinder;
     if (a->HasTypeBit(kTypeBit_StackableTarget)) {
         if (b->DefNameHash() == kDef_SpawnGuest && !bIsCylinder)
             return true;
-        return static_cast<entity::TargetableB*>(a)->CollidesWith(b);
+        return static_cast<entity::SystemCrackerDrone*>(a)->CollidesWith(b);
     }
     if (b->HasTypeBit(kTypeBit_StackableTarget)) {
         if (a->DefNameHash() == kDef_SpawnGuest && !bIsCylinder)
             return true;
-        return static_cast<entity::TargetableB*>(b)->CollidesWith(a);
+        return static_cast<entity::SystemCrackerDrone*>(b)->CollidesWith(a);
     }
 
     const uint32_t defA = a->DefNameHash();
@@ -191,9 +191,9 @@ void InstallSystemCrackerFilter()
 
 } // namespace
 
-camera::FixedCameraMode* MinigameB20630::MakeFigureCamera(entity::GameCamera* camera, entity::Entity* figureEntity)
+camera::FixedCameraMode* SystemCrackerGame::MakeFigureCamera(entity::GameCamera* camera, entity::Entity* figureEntity)
 {
-    auto* figure = static_cast<entity::TargetableA*>(figureEntity);
+    auto* figure = static_cast<entity::SystemCrackerShip*>(figureEntity);
     const float distance = g_mechanicSystemCrackerCameraDist.Get();
     ape::Matrix34 frame = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}};   // console 0x01164BD0
     ape::Vec3 eye = figure->GroundOrPosition();
@@ -211,7 +211,7 @@ camera::FixedCameraMode* MinigameB20630::MakeFigureCamera(entity::GameCamera* ca
     return new camera::FixedCameraMode(camera, frame, fov, nullptr);
 }
 
-void MinigameB20630::ChooseViews(uint32_t playingCount, bool moveCameras)
+void SystemCrackerGame::ChooseViews(uint32_t playingCount, bool moveCameras)
 {
     const bool split = g_game->localPlayerCount != 1 &&
                        (LevelFlag(kLevelFlag_SplitScreen) || g_mechanicSystemCrackerSplitScreen.Get()) &&
@@ -225,10 +225,10 @@ void MinigameB20630::ChooseViews(uint32_t playingCount, bool moveCameras)
         UpdateSharedCamera();
 }
 
-// @func 0x003DF818 MinigameB20630::EnterInitials
-void MinigameB20630::EnterInitials(float dt)
+// @func 0x003DF818 SystemCrackerGame::EnterInitials
+void SystemCrackerGame::EnterInitials(float dt)
 {
-    // Pad bits as in MinigameB20748::EnterInitials (0x01/0x02 d-pad
+    // Pad bits as in AlterEgoGame::EnterInitials (0x01/0x02 d-pad
     // down/up, 0x80/0x40 confirm/back).
     constexpr uint32_t kPadNext = 0x01;
     constexpr uint32_t kPadPrevious = 0x02;
@@ -266,10 +266,10 @@ void MinigameB20630::EnterInitials(float dt)
             // Done: the figures' scores and the carried score are cleared and
             // the game leaves (state 6).
             SlyGame* game = GetGame();
-            if (auto* second = static_cast<entity::TargetableA*>(game->Player(1).character))
+            if (auto* second = static_cast<entity::SystemCrackerShip*>(game->Player(1).character))
                 second->comboScore = 0;
-            static_cast<entity::TargetableA*>(game->Player(0).character)->comboScore = 0;
-            MinigameB20748::s_savedA4 = 0;
+            static_cast<entity::SystemCrackerShip*>(game->Player(0).character)->comboScore = 0;
+            AlterEgoGame::s_savedA4 = 0;
             if (GetState(0) != kState_Leave)
                 SetState(0, kState_Leave);
             return;
@@ -348,8 +348,8 @@ void MinigameB20630::EnterInitials(float dt)
     const LevelParams* level = g_game->levelParams;
     std::memcpy(game::CurrentProgress().arcade[level->field_15CC].initials[highScoreRank], initials, kLetters);
 }
-// @func 0x003E02A0 MinigameB20630::UpdateSplitCameras
-void MinigameB20630::UpdateSplitCameras()
+// @func 0x003E02A0 SystemCrackerGame::UpdateSplitCameras
+void SystemCrackerGame::UpdateSplitCameras()
 {
     constexpr float kFollowRate = 0.1f;   // share of the gap closed per frame
     const float distance = g_mechanicSystemCrackerCameraDist.Get() * field_60;
@@ -358,7 +358,7 @@ void MinigameB20630::UpdateSplitCameras()
         const GamePlayer& player = g_game->Player(i);
         if (!player.character || !player.Pad().IsPadConnected())
             continue;
-        entity::TargetableA* figure = FigureOf(player.character);
+        entity::SystemCrackerShip* figure = FigureOf(player.character);
         camera::FixedCameraMode* mode = viewCameras[view];
         if (!mode)
             continue;
@@ -370,7 +370,7 @@ void MinigameB20630::UpdateSplitCameras()
         ape::Vec3 xAxis{1.0f, 0.0f, 0.0f, 0.0f};
         ape::Vec3 yAxis{0.0f, 0.0f, 1.0f, 0.0f};
         ape::Vec3 zAxis{0.0f, -1.0f, 0.0f, 0.0f};
-        const auto* standing = static_cast<const entity::TargetableA*>(player.character);
+        const auto* standing = static_cast<const entity::SystemCrackerShip*>(player.character);
         const ape::Vec3 at = standing->GroundOrPosition();
         ape::Vec3 eye = at;
         if (cameraDef) {
@@ -407,8 +407,8 @@ void MinigameB20630::UpdateSplitCameras()
         ++view;
     }
 }
-// @func 0x003E0720 MinigameB20630::UpdateSharedCamera
-void MinigameB20630::UpdateSharedCamera()
+// @func 0x003E0720 SystemCrackerGame::UpdateSharedCamera
+void SystemCrackerGame::UpdateSharedCamera()
 {
     constexpr float kZoomStep = 0.07f;      // zoom change per frame at full push
     constexpr float kZoomOutFrom = 0.5f;    // screen spread that starts zooming out
@@ -432,7 +432,7 @@ void MinigameB20630::UpdateSharedCamera()
             continue;
         if (!first)
             first = player.character;
-        const auto* standing = static_cast<const entity::TargetableA*>(player.character);
+        const auto* standing = static_cast<const entity::SystemCrackerShip*>(player.character);
         const ape::Vec3 at = standing->GroundOrPosition();
         worldSum.x += at.x;
         worldSum.y += at.y;
@@ -447,7 +447,7 @@ void MinigameB20630::UpdateSharedCamera()
         // centre here but never uses it.
         ++count;
     }
-    entity::TargetableA* lead = FigureOf(first);
+    entity::SystemCrackerShip* lead = FigureOf(first);
     if (!mainCamera || count < 1)
         return;
 
@@ -528,7 +528,7 @@ void MinigameB20630::UpdateSharedCamera()
         const GamePlayer& player = g_game->Player(i);
         if (!player.character || !player.Pad().IsPadConnected())
             continue;
-        entity::TargetableA* figure = FigureOf(player.character);
+        entity::SystemCrackerShip* figure = FigureOf(player.character);
         if (!figure)
             continue;
         figure->aimFrame.xAxis = {xAxis.x, xAxis.y, xAxis.z, figure->aimFrame.xAxis.pad};
@@ -539,8 +539,8 @@ void MinigameB20630::UpdateSharedCamera()
     }
 }
 
-// @func 0x003E1020 MinigameB20630::OnMessage
-bool MinigameB20630::OnMessage(const Message& message)
+// @func 0x003E1020 SystemCrackerGame::OnMessage
+bool SystemCrackerGame::OnMessage(const Message& message)
 {
     if (message.type == kMsg_LateUpdate) {
         // Paths with a player figure close by.
@@ -598,7 +598,7 @@ bool MinigameB20630::OnMessage(const Message& message)
         ForgetFigures();
         for (int i = 0; i < g_game->localPlayerCount; ++i) {
             entity::Entity* character = GetGame()->Player(i).character;
-            entity::TargetableA* figure = FigureOf(character);
+            entity::SystemCrackerShip* figure = FigureOf(character);
             if (!figure)
                 continue;
             if (void* body = figure->GetRigidBody()) {
@@ -646,7 +646,7 @@ bool MinigameB20630::OnMessage(const Message& message)
         }
         // The figures stand still under the game's gravity.
         for (int i = 0; i < g_game->localPlayerCount; ++i) {
-            entity::TargetableA* figure = FigureOf(GetGame()->Player(i).character);
+            entity::SystemCrackerShip* figure = FigureOf(GetGame()->Player(i).character);
             if (!figure)
                 continue;
             void* body = figure->GetRigidBody();
@@ -671,7 +671,7 @@ bool MinigameB20630::OnMessage(const Message& message)
                 continue;
             if (playingCount == 0 && i == 0) {
                 // Player 0's score on the HUD.
-                const auto* figure = static_cast<const entity::TargetableA*>(player.character);
+                const auto* figure = static_cast<const entity::SystemCrackerShip*>(player.character);
                 const uint32_t score = uint32_t(figure->comboScore);
                 if (score != field_64 && LevelFlag(kLevelFlag_Arcade))
                     hud::ShowTextByName(-1.0f, kHud_Score, ape::TempFormat("%05d", 0), true, false, nullptr, kNoTint);
@@ -756,7 +756,7 @@ bool MinigameB20630::OnMessage(const Message& message)
             playing = false;
             if (field_8C) {
                 for (int i = 0; i < g_game->localPlayerCount; ++i) {
-                    if (entity::TargetableA* figure = FigureOf(g_game->Player(i).character))
+                    if (entity::SystemCrackerShip* figure = FigureOf(g_game->Player(i).character))
                         figure->SetTargetState(kTargetState_Celebrate);
                 }
             } else {
@@ -773,7 +773,7 @@ bool MinigameB20630::OnMessage(const Message& message)
         if (TimeInState(0) <= kLeaveDelay || leaving || g_game->cutsceneQueue.Count() != 0)
             return true;
         const LevelParams* level = g_game->levelParams;
-        MinigameB20748::s_savedA4 = 0;
+        AlterEgoGame::s_savedA4 = 0;
         if (field_8C && level->hashes158C[1])
             StartEpisode(level->hashes158C[1]);
         else if (level->hashes158C[0])
@@ -799,10 +799,10 @@ bool MinigameB20630::OnMessage(const Message& message)
 namespace sly {
 namespace gameplay {
 
-float MinigameB20630::s_savedHudCollectLifetime = 0.65f;
+float SystemCrackerGame::s_savedHudCollectLifetime = 0.65f;
 
-// @func 0x003DEE58 MinigameB20630::Reset
-void MinigameB20630::Reset()
+// @func 0x003DEE58 SystemCrackerGame::Reset
+void SystemCrackerGame::Reset()
 {
     SlyGame* sly = GetGame();
     g_value10854AC = 0.0f;
@@ -850,13 +850,13 @@ void MinigameB20630::Reset()
         }
         // The score carries over from the previous level only where the
         // level says so; the ship's own counter mirrors it.
-        const int32_t carried = LevelFlag(kLevelFlag_Bit20) ? int32_t(MinigameB20748::s_savedA4) : 0;
+        const int32_t carried = LevelFlag(kLevelFlag_Bit20) ? int32_t(AlterEgoGame::s_savedA4) : 0;
         if (!carried)
-            MinigameB20748::s_savedA4 = 0;
+            AlterEgoGame::s_savedA4 = 0;
         field_64 = uint32_t(carried);
         entity::Entity* ship = player.character;
         if (ship && ship->HasTypeBit(kTypeBit_Figure))
-            static_cast<entity::TargetableA*>(ship)->comboScore = carried;
+            static_cast<entity::SystemCrackerShip*>(ship)->comboScore = carried;
     }
 
     crowd.Reset();
@@ -868,8 +868,8 @@ void MinigameB20630::Reset()
     }
 }
 
-// @func 0x003DF4D0 MinigameB20630::Slot21
-void MinigameB20630::Slot21()
+// @func 0x003DF4D0 SystemCrackerGame::CleanUp
+void SystemCrackerGame::CleanUp()
 {
     constexpr ape::xml::Color8 kWhite{0xFF, 0xFF, 0xFF, 0xFF};
     g_itemCollectHudCollectLifetimeMax.SetFloat(s_savedHudCollectLifetime);
@@ -878,7 +878,7 @@ void MinigameB20630::Slot21()
     g_game->blur.Start(g_gamePauseScreenBlurIntensity.Get(), 0.0f, 0.0f, uint32_t(g_gamePauseScreenBlurDepth.Get()),
                        true);
     g_game->desaturation.Set(1.0f, 0.0f, 0.0f, g_gamePauseScreenDesatColor.Get(), kWhite, 2, 0, true, backdropSlot);
-    MinigameB20748::s_savedA4 = field_64;
+    AlterEgoGame::s_savedA4 = field_64;
 
     if (GetGame()->players[0].character) {
         entity::GameCamera* camera = GetGame()->camera;

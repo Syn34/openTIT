@@ -162,7 +162,7 @@ void ImpulseCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState
         physics->field_2A0 = impulse;
         physics->flags |= kPhysicsSteerPending;
     } else if (target->HasTypeBit(5)) {
-        auto* body = static_cast<entity::TargetableCBase*>(target);
+        auto* body = static_cast<entity::ItemBase*>(target);
         if (m_angular) {
             body->ApplyImpulse(impulse);
             return;

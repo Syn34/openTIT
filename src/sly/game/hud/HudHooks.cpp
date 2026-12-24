@@ -162,7 +162,7 @@ void HudQueueObjectDraw2(ape::world::ApeObj* object, bool recurse)
         return;
     ape::ApeCallBuffer* calls = (g_game && g_game->openPassBuffers) ? g_game->openPassBuffers->current : nullptr;
     const uint32_t type = object->GetType();
-    if (calls && type == ape::world::kObjType_GeomInstance && object->m_byteA8 != 0) {
+    if (calls && type == ape::world::kObjType_GeomInstance && object->m_opacity != 0) {
         auto* renderObj = static_cast<ape::world::ApeRenderObj*>(object);
         ape::world::ApeDrawRequest request;
         request.obj = renderObj;
@@ -170,7 +170,7 @@ void HudQueueObjectDraw2(ape::world::ApeObj* object, bool recurse)
         request.materials = nullptr;
         request.flags = 0xFFFFFFFFu;
         request.lod = 0;
-        request.alpha = object->m_byteA8;
+        request.alpha = object->m_opacity;
         request.materialMode = ape::world::kDrawMaterials_Own;
         request.extraSize = 0;
         calls->PushWithData(&ape::world::DrawRequestCallback, &request, sizeof(request));

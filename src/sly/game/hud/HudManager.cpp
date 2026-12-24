@@ -167,7 +167,7 @@ void StartCoinCount(float amount, HudTextOverride& state, const uint8_t* profile
         owner->ShowText(-1.0f, text, true, false, nullptr, kNoTint);
         if (ape::world::ApeObj* object = owner->object) {
             object->SetScale({1.0f, 1.0f, 1.0f, 0.0f}, false);
-            object->VirtualSlot13(0xFF, false);   // opaque
+            object->SetOpacity(0xFF, false);   // opaque
             ape::Matrix34 local = object->GetLocal();
             local.xAxis = {1.0f, 0.0f, 0.0f, 0.0f};
             local.yAxis = {0.0f, 1.0f, 0.0f, 0.0f};
@@ -242,7 +242,7 @@ void UpdateTextOverride(float dt, HudTextOverride& state)
             const float w0 = u * u * u, w1 = 3.0f * u * u * e, w2 = 3.0f * u * e * e, w3 = e * e * e;
             if (ape::world::ApeObj* object = owner->object) {
                 object->SetScale({scale, scale, scale, 0.0f}, false);
-                object->VirtualSlot13(uint8_t(int(alpha * 255.0f)), false);   // opacity
+                object->SetOpacity(uint8_t(int(alpha * 255.0f)), false);   // opacity
                 ape::Matrix34 local = object->GetLocal();
                 local.translation.x = w0 * p[0].x + w1 * p[1].x + w2 * p[2].x + w3 * p[3].x;
                 local.translation.y = w0 * p[0].y + w1 * p[1].y + w2 * p[2].y + w3 * p[3].y;
@@ -1109,37 +1109,37 @@ void HudObject::LeaveStack()
 
 // @func 0x003568E0 hud::Find
 HudObject* Find(uint32_t name) { return FindTyped(name, kHud_Object); }
-// @func 0x00365E30 hud::FindType2
-HudObject* FindType2(uint32_t name) { return FindTyped(name, kHud_Type2); }
-// @func 0x00368FA0 hud::FindType4
-HudObject* FindType4(uint32_t name) { return FindTyped(name, kHud_Type4); }
-// @func 0x00365EAC hud::FindType40
-HudObject* FindType40(uint32_t name) { return FindTyped(name, kHud_Type40); }
-// @func 0x00365BA4 hud::FindType400
-HudObject* FindType400(uint32_t name) { return FindTyped(name, kHud_Type400); }
-// @func 0x00368E2C hud::FindType800
-HudObject* FindType800(uint32_t name) { return FindTyped(name, kHud_Type800); }
-// @func 0x00368EA8 hud::FindType1000
-HudObject* FindType1000(uint32_t name) { return FindTyped(name, kHud_Type1000); }
-// @func 0x00368F24 hud::FindType2000
-HudObject* FindType2000(uint32_t name) { return FindTyped(name, kHud_Type2000); }
-// @func 0x00368DB0 hud::FindType4000
-HudObject* FindType4000(uint32_t name) { return FindTyped(name, kHud_Type4000); }
-// @func 0x00368A48 hud::FindType8000
-HudObject* FindType8000(uint32_t name) { return FindTyped(name, kHud_Type8000); }
-// @func 0x0035B908 hud::FindType10000
-HudObject* FindType10000(uint32_t name) { return FindTyped(name, kHud_Type10000); }
-// @func 0x00365B28 hud::FindType20000
-HudObject* FindType20000(uint32_t name) { return FindTyped(name, kHud_Type20000); }
+// @func 0x00365E30 hud::FindScreen
+HudObject* FindScreen(uint32_t name) { return FindTyped(name, kHud_Screen); }
+// @func 0x00368FA0 hud::FindTracker
+HudObject* FindTracker(uint32_t name) { return FindTyped(name, kHud_Tracker); }
+// @func 0x00365EAC hud::FindFailPrompt
+HudObject* FindFailPrompt(uint32_t name) { return FindTyped(name, kHud_FailPrompt); }
+// @func 0x00365BA4 hud::FindWheel
+HudObject* FindWheel(uint32_t name) { return FindTyped(name, kHud_Wheel); }
+// @func 0x00368E2C hud::FindSelectionMenu
+HudObject* FindSelectionMenu(uint32_t name) { return FindTyped(name, kHud_SelectionMenu); }
+// @func 0x00368EA8 hud::FindEpisodeMenu
+HudObject* FindEpisodeMenu(uint32_t name) { return FindTyped(name, kHud_EpisodeMenu); }
+// @func 0x00368F24 hud::FindJobList
+HudObject* FindJobList(uint32_t name) { return FindTyped(name, kHud_JobList); }
+// @func 0x00368DB0 hud::FindSubtitle
+HudObject* FindSubtitle(uint32_t name) { return FindTyped(name, kHud_Subtitle); }
+// @func 0x00368A48 hud::FindRadar
+HudObject* FindRadar(uint32_t name) { return FindTyped(name, kHud_Radar); }
+// @func 0x0035B908 hud::FindMap
+HudObject* FindMap(uint32_t name) { return FindTyped(name, kHud_Map); }
+// @func 0x00365B28 hud::FindPrompt
+HudObject* FindPrompt(uint32_t name) { return FindTyped(name, kHud_Prompt); }
 
-// @func 0x00365C24 hud::FindActiveType200
-HudObject* FindActiveType200()
+// @func 0x00365C24 hud::FindActiveMenu
+HudObject* FindActiveMenu()
 {
     HudManagerState& state = Hud();
-    if (state.activeType200Name != 0)
-        if (HudObject* object = FindTyped(state.activeType200Name, kHud_Type200))
+    if (state.activeMenuName != 0)
+        if (HudObject* object = FindTyped(state.activeMenuName, kHud_Menu))
             return object;
-    return FindTyped(state.fallbackType200Name, kHud_Type200);
+    return FindTyped(state.fallbackMenuName, kHud_Menu);
 }
 
 // @func 0x00367518 hud::SetSuppressed
@@ -1173,10 +1173,10 @@ void ShowByName(uint32_t name, bool a, bool intro, bool b)
     ShowTyped(name, kHud_Object, a, intro, b);
 }
 
-// @func 0x00367B28 hud::ShowType4000ByName
-void ShowType4000ByName(uint32_t name, bool a, bool intro, bool b)
+// @func 0x00367B28 hud::ShowSubtitleByName
+void ShowSubtitleByName(uint32_t name, bool a, bool intro, bool b)
 {
-    ShowTyped(name, kHud_Type4000, a, intro, b);
+    ShowTyped(name, kHud_Subtitle, a, intro, b);
 }
 
 // @func 0x00367134 hud::CountElementsAtAnchor
@@ -1340,29 +1340,29 @@ void FinishElement(HudObject* element, float dt)
 
 // Out-of-line lookups of the screen and menu elements above.
 // @func 0x007721D8 hud::SwitchScreenElement
-HudObject* SwitchScreenElement() { return FindTyped(kElem_SwitchScreen, kHud_Type2); }
+HudObject* SwitchScreenElement() { return FindTyped(kElem_SwitchScreen, kHud_Screen); }
 // @func 0x00772258 hud::PlainLoadingScreenElement
-HudObject* PlainLoadingScreenElement() { return FindTyped(kElem_PlainLoadingScreen, kHud_Type2); }
+HudObject* PlainLoadingScreenElement() { return FindTyped(kElem_PlainLoadingScreen, kHud_Screen); }
 // @func 0x007722D8 hud::PauseScreenElement
-HudObject* PauseScreenElement() { return FindTyped(kElem_PauseScreen, kHud_Type2); }
+HudObject* PauseScreenElement() { return FindTyped(kElem_PauseScreen, kHud_Screen); }
 // @func 0x00772358 hud::LoadingScreenElement
-HudObject* LoadingScreenElement() { return FindTyped(kElem_LoadingScreen, kHud_Type2); }
+HudObject* LoadingScreenElement() { return FindTyped(kElem_LoadingScreen, kHud_Screen); }
 // @func 0x007723D8 hud::CutsceneScreenElement
-HudObject* CutsceneScreenElement() { return FindTyped(kElem_CutsceneScreen, kHud_Type2); }
+HudObject* CutsceneScreenElement() { return FindTyped(kElem_CutsceneScreen, kHud_Screen); }
 // @func 0x00772458 hud::FailPromptElement
-HudObject* FailPromptElement() { return FindTyped(kElem_FailPrompt, kHud_Type40); }
+HudObject* FailPromptElement() { return FindTyped(kElem_FailPrompt, kHud_FailPrompt); }
 // @func 0x007724D8 hud::SlyWheelElement
-HudObject* SlyWheelElement() { return FindTyped(kElem_Wheels[0], kHud_Type400); }
+HudObject* SlyWheelElement() { return FindTyped(kElem_Wheels[0], kHud_Wheel); }
 // @func 0x00772558 hud::MurrayWheelElement
-HudObject* MurrayWheelElement() { return FindTyped(kElem_Wheels[1], kHud_Type400); }
+HudObject* MurrayWheelElement() { return FindTyped(kElem_Wheels[1], kHud_Wheel); }
 // @func 0x007725D8 hud::BentleyWheelElement
-HudObject* BentleyWheelElement() { return FindTyped(kElem_Wheels[2], kHud_Type400); }
+HudObject* BentleyWheelElement() { return FindTyped(kElem_Wheels[2], kHud_Wheel); }
 // @func 0x00772658 hud::OtherWheelElement
-HudObject* OtherWheelElement() { return FindTyped(kElem_Wheels[3], kHud_Type400); }
+HudObject* OtherWheelElement() { return FindTyped(kElem_Wheels[3], kHud_Wheel); }
 // @func 0x007726D8 hud::QuickMenuElement
-HudObject* QuickMenuElement() { return FindTyped(kElem_QuickMenu, kHud_Type10000); }
+HudObject* QuickMenuElement() { return FindTyped(kElem_QuickMenu, kHud_Map); }
 // @func 0x00772758 hud::PromptElement
-HudObject* PromptElement() { return FindTyped(kElem_Prompt, kHud_Type20000); }
+HudObject* PromptElement() { return FindTyped(kElem_Prompt, kHud_Prompt); }
 
 // The menu element and the elements showing its "back" and "select"
 // prompts (named by its definition).
@@ -1398,7 +1398,7 @@ void BeginFrame(float dt)
         if (cutscene && cutscene->animController)
             controllers.PushBack(cutscene->animController);
     }
-    if (HudObject* menu = FindActiveType200()) {
+    if (HudObject* menu = FindActiveMenu()) {
         UpdateMenuElement(menu, dt);
         if (menu->animController)
             controllers.PushBack(menu->animController);

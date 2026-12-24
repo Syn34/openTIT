@@ -835,7 +835,7 @@ void* PushBlockDefCreateBody(const char* bodyName)
     return body;
 }
 
-void* TargetableDefCCreateBody(const TargetableBodySettings& settings)
+void* ItemDefCreateBody(const TargetableBodySettings& settings)
 {
     constexpr uint32_t kProp_CollisionLayer = ape::NameHash("rbColFlags");
     physics::World& world = physics::EnsureWorld();
@@ -1010,7 +1010,7 @@ void* CompoundShipCreateBody(uint32_t filterInfo, const char* name)
 
 namespace {
 
-// hkReferencedObject::operator new as TargetableA::OnTargetStateChanged instantiates
+// hkReferencedObject::operator new as SystemCrackerShip::OnTargetStateChanged instantiates
 // it twice inline (once for the figure's shape, 0x40 bytes, once for its rigid body,
 // 0x220 bytes): a block from the thread's Havok heap whose m_memSizeAndFlags records
 // the size so the deleting destructor can hand the same amount back.
@@ -1035,7 +1035,7 @@ void* AllocateFigureHavokBlock(std::size_t size)
     return CountedHavokAllocation::New(size);
 }
 
-void* TargetableAFigureCreateBody(uint32_t filterInfo, float gravityFactor, const char* name)
+void* SystemCrackerShipFigureCreateBody(uint32_t filterInfo, float gravityFactor, const char* name)
 {
     constexpr float kRadius = 1.5f;
     constexpr uint8_t kFigureQuality = 8;   // NOTE: Havok quality type, meaning not checked
@@ -1058,7 +1058,7 @@ void* TargetableAFigureCreateBody(uint32_t filterInfo, float gravityFactor, cons
     return body;
 }
 
-void* TargetableBCreateBody(uint32_t filterInfo, float radius, float bottom, float gravityFactor, bool keyframed,
+void* SystemCrackerDroneCreateBody(uint32_t filterInfo, float radius, float bottom, float gravityFactor, bool keyframed,
                             const char* name)
 {
     constexpr uint8_t kTargetQuality = 8;   // NOTE: Havok quality type, meaning not checked

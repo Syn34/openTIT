@@ -159,10 +159,10 @@ void EntitySetBusy(entity::Entity* entity, bool busy) { entity->SetBusyFlag(busy
 ape::ApeRefCounted* EntityScriptObject(entity::Entity* entity) { return entity ? entity->object : nullptr; }
 bool PickupDelayCollection(entity::Entity* pickup, float seconds)
 {
-    auto* item = static_cast<entity::TargetableCLinked*>(pickup);
+    auto* item = static_cast<entity::CollectItem*>(pickup);
     item->field_24C = seconds;
     item->targetFlags = seconds > 0.0f ? uint16_t(item->targetFlags | 0x40u) : uint16_t(item->targetFlags & ~0x40u);
-    item->linkedFlags |= entity::TargetableCLinked::kLinked_Dropped;
+    item->linkedFlags |= entity::CollectItem::kLinked_Dropped;
     return item->LinkedDef()->field_1B4 != 0;
 }
 uint32_t GadgetMode(entity::EntityComponent* gadget)
@@ -247,9 +247,9 @@ const ape::Matrix34& PointInstanceTransform(void* point)
 }
 void TurretAimAt(entity::Entity* turret, const ape::Vec3& point)
 {
-    static_cast<entity::SoundActorB17270*>(turret)->AimAt(point);
+    static_cast<entity::TurretActor*>(turret)->AimAt(point);
 }
-bool TurretIsAimed(entity::Entity* turret) { return static_cast<const entity::SoundActorB17270*>(turret)->IsAimed(); }
+bool TurretIsAimed(entity::Entity* turret) { return static_cast<const entity::TurretActor*>(turret)->IsAimed(); }
 
 namespace {
 constexpr uint32_t kProp_OwnerType = ape::NameHash("OwnerType");
@@ -305,11 +305,11 @@ void RigidBodySetHalf19B(void* object, float value)
 }
 float RigidEntityMass(entity::Entity* entity)
 {
-    return static_cast<entity::TargetableCBase*>(entity)->Mass();
+    return static_cast<entity::ItemBase*>(entity)->Mass();
 }
 void RigidEntitySetMass(entity::Entity* entity, float mass)
 {
-    static_cast<entity::TargetableCBase*>(entity)->SetMass(mass);
+    static_cast<entity::ItemBase*>(entity)->SetMass(mass);
 }
 ape::Vec3 PhysicsWorldGravity()
 {
@@ -369,13 +369,13 @@ void RadarRequestRefresh(entity::EntityComponent* radar)
     if (radar)
         static_cast<RadarComponent*>(radar)->pathsVisible = true;
 }
-// The path guide is entity::ScriptedObjectB193C8 (sly/entity/RadarGuide.cpp).
+// The path guide is entity::GuideMarker (sly/entity/RadarGuide.cpp).
 void RadarGuideHide(entity::Entity* guide)
 {
     constexpr uint32_t kHiddenTimeScale = ape::NameHash("onHide");  // NOTE: value handed to slot 32 as on the console
     if (!guide)
         return;
-    static_cast<entity::ScriptedObjectB193C8*>(guide)->SetGuideAlpha(0, false);
+    static_cast<entity::GuideMarker*>(guide)->SetGuideAlpha(0, false);
     guide->SetTimeScale(kHiddenTimeScale, true);
 }
 bool HudCoinCounterLocked() { return hud::TextOverride().active; }
@@ -492,14 +492,14 @@ float NavAgentPathLength(void* agent)
 {
     return levels::ai::NavAgentPathLength(static_cast<levels::ai::NavAgent*>(agent));
 }
-// The radar's guides are the path guide entities (ScriptedObjectB193C8).
+// The radar's guides are the path guide entities (GuideMarker).
 void RadarGuideSetAnchor(entity::Entity* guide, const ape::Matrix34& frame)
 {
-    static_cast<entity::ScriptedObjectB193C8*>(guide)->SetAnchor(frame);
+    static_cast<entity::GuideMarker*>(guide)->SetAnchor(frame);
 }
 void RadarGuideSetAlpha(entity::Entity* guide, uint8_t alpha)
 {
-    static_cast<entity::ScriptedObjectB193C8*>(guide)->SetGuideAlpha(alpha, false);
+    static_cast<entity::GuideMarker*>(guide)->SetGuideAlpha(alpha, false);
 }
 } // namespace components
 } // namespace sly
@@ -573,7 +573,7 @@ bool CountsAsCrackShotKill(entity::Entity* target)
 }
 bool EntityShootingIgnored(const entity::Entity* entity)
 {
-    return (static_cast<const entity::TargetableCBase*>(entity)->targetFlags & 0x80u) != 0;
+    return (static_cast<const entity::ItemBase*>(entity)->targetFlags & 0x80u) != 0;
 }
 
 // QueueLightVolumeCall lives with the light volume renderer

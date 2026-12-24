@@ -497,7 +497,7 @@ bool WhackPenguinMinigame::HandleGameMessage(const Message& message)
         return true;
     }
     if (!startText) {
-        startText = hud::FindType4000(kHud_StartText);
+        startText = hud::FindSubtitle(kHud_StartText);
         hud::ReshowText(-1.0f, startText, nullptr, true);
         penguin::PlayClip(standIn, kClip_Start);
         idle = false;
@@ -534,7 +534,7 @@ void WhackPenguinMinigame::Slot28(float dt)
 
     if (!startText || !introDone) {
         if (!startText) {
-            startText = hud::FindType4000(kHud_StartText);
+            startText = hud::FindSubtitle(kHud_StartText);
             penguin::PlayClip(standIn, kClip_Start);
             idle = false;
             field_1DC = -1;

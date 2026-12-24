@@ -311,8 +311,8 @@ void Safe::ReadInput(float& target)
 }
 
 // The reward stands at the safe object's local frame moved by the reward
-// offset. TargetableC rewards (definition class bit 0x40) get a linked
-// TargetableC placement; anything else a plain one.
+// offset. Item rewards (definition class bit 0x40) get a linked
+// Item placement; anything else a plain one.
 void Safe::SpawnReward()
 {
     EntityDef* rewardDef = rewardDefName ? FindEntityDef(rewardDefName) : nullptr;
@@ -324,10 +324,10 @@ void Safe::SpawnReward()
     frame.translation.y += frame.xAxis.y * offset.x + frame.yAxis.y * offset.y + frame.zAxis.y * offset.z;
     frame.translation.z += frame.xAxis.z * offset.x + frame.yAxis.z * offset.y + frame.zAxis.z * offset.z;
     if (rewardDef->classBits & 0x40u) {
-        objects::TargetableCLinkedPlacement placement(100.0f, "", rewardDef, nullptr, frame,
+        objects::CollectItemPlacement placement(100.0f, "", rewardDef, nullptr, frame,
                                                       ape::world::kWorldUnitScale, true, false);
         placement.flags |= 0x60u;
-        const auto* targetDef = static_cast<const TargetableDefC*>(rewardDef);
+        const auto* targetDef = static_cast<const ItemDef*>(rewardDef);
         placement.bits84 = (placement.bits84 & ~0x40000000u) | ((targetDef->hitFlags & 0x80000000u) >> 1);
         placement.field_11D = true;
         rewardDef->Spawn(&placement);

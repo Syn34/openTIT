@@ -142,7 +142,7 @@ using SpawnedEntities = ape::ApeTArray<Entity*>;
 
 // Places a random number (the group's count range) of instances of the
 // request's definition in `volume` inside `frame` and reports them in
-// `spawned` (0x000F6A68). TargetableC definitions get a launch placement
+// `spawned` (0x000F6A68). Item definitions get a launch placement
 // (the volume's random velocity along `forward` and a random spin) and
 // remember `owner` as their thrower; actors remember it too.
 void SpawnEntitiesInVolume(const SpawnFrame& frame, const SpawnVolumeDef& volume, const SpawnRequest& request,

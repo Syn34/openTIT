@@ -29,7 +29,7 @@ struct ApeWorldRenderHooks {
     // Queues a mesh for drawing with the given draw parameters (0x005099B8).
     void (*drawMesh)(AglMesh* mesh, void* drawParams) = nullptr;
     // Propagates a value to the mesh (0x0050A19C). NOTE: purpose unknown.
-    void (*meshSlot6)(AglMesh* mesh, int value) = nullptr;
+    void (*dumpMesh)(AglMesh* mesh, int value) = nullptr;
     // Number of drawable parts of a mesh and the flags byte of a part's
     // material (renderer mesh +0x34, material +0x64).
     uint16_t (*getMeshPartCount)(AglMesh* mesh) = nullptr;

@@ -41,7 +41,7 @@ void ReadVec3(const ape::xml::XmlElement* e, uint32_t name, ape::Vec3& value)
 }
 
 // The Follow mode settings (every Camera.Follow.* value).
-void ParseFollow(const ape::xml::XmlElement* e, entity::SettingsBlockB14120& b)
+void ParseFollow(const ape::xml::XmlElement* e, entity::FollowCameraBlock& b)
 {
     ReadFloat(e, ape::NameHash("StepTimeMax"), b.stepTimeMax);
     ReadFloat(e, kAttr_Fov, b.fOV);
@@ -224,7 +224,7 @@ CameraBehaviorTriggerDef::CameraBehaviorTriggerDef(const CameraBehaviorTriggerDe
 {
     switch (behavior) {
     case kBehavior_Type1Mode:
-        follow = new entity::SettingsBlockB14120(desc.follow);
+        follow = new entity::FollowCameraBlock(desc.follow);
         break;
     case kBehavior_Vehicle:
         vehicle = new camera::VehicleChaseSettings(desc.vehicle);

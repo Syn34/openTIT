@@ -60,10 +60,10 @@ Entity* ProjectileDef::Spawn(EntityPlacement* placement)
     return SpawnPhysical<Projectile>(this, placement, 0x6002);
 }
 
-ProjectileB::ProjectileB(const objects::PhysicalInstanceDesc& desc)
+SplineProjectile::SplineProjectile(const objects::PhysicalInstanceDesc& desc)
     : PhysicalEntity(desc)
 {
-    const auto* bDef = static_cast<const ProjectileBDef*>(def);
+    const auto* bDef = static_cast<const SplineProjectileDef*>(def);
     field_280 = ape::Vec3{0.0f, 1.0f, 0.0f, 0.0f};
     sideScale = bDef->field_194;
     forwardScale = bDef->field_198;
@@ -72,10 +72,10 @@ ProjectileB::ProjectileB(const objects::PhysicalInstanceDesc& desc)
     boostScale = bDef->field_1A4;
 }
 
-// @func 0x000F39D0 ProjectileBDef::Spawn
-Entity* ProjectileBDef::Spawn(EntityPlacement* placement)
+// @func 0x000F39D0 SplineProjectileDef::Spawn
+Entity* SplineProjectileDef::Spawn(EntityPlacement* placement)
 {
-    return SpawnPhysical<ProjectileB>(this, placement, 0x12002);
+    return SpawnPhysical<SplineProjectile>(this, placement, 0x12002);
 }
 
 // @func 0x000F4A08 EntityProjectileMine::EntityProjectileMine

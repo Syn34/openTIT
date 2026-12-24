@@ -95,7 +95,7 @@ HudJobList::HudJobList(HudObjectDef* def_) : HudObject(0, def_)
     selected = 0;
     cursorRow = info.cursorRow;
     lastScroll = 0;
-    typeFlags |= kHud_Type2000;
+    typeFlags |= kHud_JobList;
     text[0] = '\0';
     if (info.fieldCount) {
         fieldObjects = static_cast<ape::world::ApeObj**>(std::calloc(info.fieldCount, sizeof(ape::world::ApeObj*)));
@@ -378,7 +378,7 @@ void HudJobList::Update(float dt)
                 color = {field.color[0], field.color[1], field.color[2], field.color[3]};
             }
             if (geometry)
-                color.a = geometry->m_byteA8;
+                color.a = geometry->m_opacity;
             label->SetColor(color);
         }
     }

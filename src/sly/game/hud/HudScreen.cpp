@@ -40,7 +40,7 @@ ape::world::ApeObj* FindSceneChild(ape::world::ApeObj* root, uint32_t name)
 // @func 0x0035A5B0 HudScreen::HudScreen
 HudScreen::HudScreen(HudObjectDef* def_) : HudObject(0, def_)
 {
-    typeFlags |= kHud_Type2;
+    typeFlags |= kHud_Screen;
     const char* prefix = def->animPrefix[0] ? def->animPrefix : def->defName;
     if (prefix[0]) {
         introAnim = ClipName(prefix, "Intro");

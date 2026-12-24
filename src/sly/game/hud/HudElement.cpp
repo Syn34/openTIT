@@ -329,7 +329,7 @@ void HudElement::Update(float dt)
                 color = {info.color[0], info.color[1], info.color[2], info.color[3]};
             }
             if (geometry)
-                color.a = geometry->m_byteA8;
+                color.a = geometry->m_opacity;
             label->SetColor(color);
         }
     }

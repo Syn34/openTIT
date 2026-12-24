@@ -477,7 +477,7 @@ void SetLockedCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptSta
     if (m_setLocked)
         LockableSetLocked(entity, m_flag15, true);
     else
-        EntityVirtualCommand(entity, 0, 0);
+        EntitySetState(entity, 0, 0);
 }
 
 // ---------------------------------------------------------------------------

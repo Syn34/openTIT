@@ -33,9 +33,9 @@ bool MKClipDone(entity::Entity* entity)
     const auto* anim = static_cast<const components::AnimComponent*>(entity->GetCharacterComponent());
     return !anim || anim->IsDone(0, false);
 }
-bool MKRopeHeld(entity::Entity* rope) { return static_cast<entity::TweenActor*>(rope)->RopeShown(); }
-void MKRopeReset(entity::Entity* rope) { static_cast<entity::TweenActor*>(rope)->PutAwayProps(); }
-void MKRopeRelease(entity::Entity* rope) { static_cast<entity::TweenActor*>(rope)->ReleaseAllOwned(); }
+bool MKRopeHeld(entity::Entity* rope) { return static_cast<entity::TargetRangeActor*>(rope)->RopeShown(); }
+void MKRopeReset(entity::Entity* rope) { static_cast<entity::TargetRangeActor*>(rope)->PutAwayProps(); }
+void MKRopeRelease(entity::Entity* rope) { static_cast<entity::TargetRangeActor*>(rope)->ReleaseAllOwned(); }
 void MKSetInteractionState(entity::Entity* entity, int state)
 {
     auto* comp = static_cast<entity::InteractionComponent*>(entity->GetComponent(entity::kComp_Interaction));
@@ -97,7 +97,7 @@ bool MKSequenceQueued(uint32_t name) { return g_game && g_game->IsSequenceQueued
 entity::GameCamera* MKGameCamera() { return entity::MainGameCamera(); }
 void MKRippleKnock(entity::Entity* entity, const ape::Vec3& impulse)
 {
-    static_cast<entity::TargetableCBase*>(entity)->ApplyPointImpulse(impulse, entity->transform.translation);
+    static_cast<entity::ItemBase*>(entity)->ApplyPointImpulse(impulse, entity->transform.translation);
 }
 void MKCameraRemoveMode(entity::GameCamera* camera, void* mode)
 {

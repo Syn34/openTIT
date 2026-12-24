@@ -866,7 +866,7 @@ ape::Vec3 LaunchVelocity(const ape::Vec3& from, const ape::Vec3& to)
 // @func 0x004AE498 UpdateEconomyTimers
 // Runs the health pickup cooldown down and spawns the queued collectibles
 // whose delay ran out: physical ones (definition class bit 0x20) through a
-// TargetableC placement carrying the launch and spin, the others through a
+// Item placement carrying the launch and spin, the others through a
 // plain placement. A spawned thrown target remembers its spawner, a pickup
 // cannot be collected for SpawnNoCollectTime (and counts as dropped with
 // flag70), an actor remembers the spawner too.
@@ -875,8 +875,8 @@ void UpdateEconomyTimers(float dt)
     g_healthSpawnCooldown = std::max(g_healthSpawnCooldown - dt, 0.0f);
 
     constexpr uint32_t kType_Actor = 0x04;           // entity type bit 2
-    constexpr uint32_t kType_Targetable = 0x20;      // bit 5: TargetableCBase
-    constexpr uint32_t kType_LinkedTarget = 0x40;    // bit 6: TargetableCLinked
+    constexpr uint32_t kType_Targetable = 0x20;      // bit 5: ItemBase
+    constexpr uint32_t kType_LinkedTarget = 0x40;    // bit 6: CollectItem
     constexpr uint16_t kTarget_NoCollect = 0x40;     // targetFlags bit 6. NOTE: name from use here
 
     for (uint16_t i = 0; i < g_collectibleSpawnRequests.Count();) {
@@ -890,7 +890,7 @@ void UpdateEconomyTimers(float dt)
         entity::EntityDef* def = request.def;
         entity::Entity* spawned = nullptr;
         if (def && (def->classBits & 0x20u)) {
-            objects::TargetableCPlacement placement(100.0f, def->MakeInstanceName(), def, nullptr, request.frame,
+            objects::ItemPlacement placement(100.0f, def->MakeInstanceName(), def, nullptr, request.frame,
                                                     ape::world::kWorldUnitScale, true, false);
             // NOTE: the console also sets placement bit 30 from the sign bit
             // of the definition's word +0x12C (class not identified).
@@ -913,17 +913,17 @@ void UpdateEconomyTimers(float dt)
         if (spawned) {
             auto* spawner = reinterpret_cast<entity::Entity*>(request.spawner);
             if (spawned->typeBits[0] & kType_Targetable) {
-                auto* target = static_cast<entity::TargetableCBase*>(spawned);
+                auto* target = static_cast<entity::ItemBase*>(spawned);
                 target->thrower = spawner;
                 if (spawned->typeBits[0] & kType_LinkedTarget) {
-                    auto* linked = static_cast<entity::TargetableCLinked*>(spawned);
+                    auto* linked = static_cast<entity::CollectItem*>(spawned);
                     linked->field_24C = g_throwSpawnNoCollectTime.Get();
                     if (linked->field_24C > 0.0f)
                         linked->targetFlags |= kTarget_NoCollect;
                     else
                         linked->targetFlags &= ~kTarget_NoCollect;
                     if (request.flag70)
-                        linked->linkedFlags |= entity::TargetableCLinked::kLinked_Dropped;
+                        linked->linkedFlags |= entity::CollectItem::kLinked_Dropped;
                 }
             }
             if (spawned->typeBits[0] & kType_Actor)

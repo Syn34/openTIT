@@ -76,7 +76,7 @@ bool IsPointInCameraView(const ape::Vec3& point)
     g_game->mainView->WorldToScreen(screen, point);
     return screen[3] > 0.0f && screen[0] >= 0.0f && screen[0] <= 1.0f && screen[1] >= 0.0f && screen[1] <= 1.0f;
 }
-bool SpawnGateAllows() { return !g_game || !g_game->minigame || g_game->minigame->Slot16(); }
+bool SpawnGateAllows() { return !g_game || !g_game->minigame || g_game->minigame->AllowsSpawning(); }
 
 bool SpawnedListenerQuery(const WorldObject* object, int slot)
 {

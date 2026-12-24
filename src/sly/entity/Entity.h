@@ -792,7 +792,7 @@ void ClearRenderRefs(ape::world::ApeObj* object, bool recurse);
 // Sort predicate on world objects by name (StrCmp of the names).
 int CompareObjectNames(ape::world::ApeObj* const* a, ape::world::ApeObj* const* b);
 // Byte +0xA8 of the entity's geometry instance, 0 for other objects.
-uint8_t EntityGeomByteA8(const Entity* entity);
+uint8_t EntityGeomOpacity(const Entity* entity);
 
 } // namespace entity
 } // namespace sly

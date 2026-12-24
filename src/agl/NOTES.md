@@ -373,7 +373,7 @@ The full link was failing because of files outside `src/agl`: missing
   New props field `field_45` (copied, read by the draw path).
 * World side (`ape/world`): `ApeEmitterDef` now holds the typed properties/emitter, the emitter def
   list (0x0119457C, relocation callback 0x0059D524), Create/Clone/Destroy, the EMIT chunk (0x0059DB28)
-  with the properties load callback (0x0059D6BC), the draw (VirtualSlot5 0x0059D578),
+  with the properties load callback (0x0059D6BC), the draw (Draw 0x0059D578),
   `UpdateEmitterDefs` (0x005902B8, mask 0x01194570 = `WorldUpdateMasks::emitterClasses`, time scales
   0x01194574), `CreateEmitterInstance` 0x005A3FFC and `ApeEmitterInstance::Clone` 0x005A42D0.
 * Particle drawing (worker C, round 2, `AglParticleDraw.cpp`): `Draw` 0x00507B18, evaluation 0x00506598

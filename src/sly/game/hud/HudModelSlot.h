@@ -14,11 +14,11 @@ namespace sly { namespace entity { class Entity; } }
 namespace sly {
 namespace hud {
 
-struct HudColorStyle;
+struct HudBinocucomCharacter;
 
 // 0x18 bytes on the console.
 struct HudModelSlot {
-    const HudColorStyle* style = nullptr;   // +0x00 record the model comes from
+    const HudBinocucomCharacter* style = nullptr;   // +0x00 record the model comes from
     entity::Entity* entity = nullptr;       // +0x04 spawned model (one reference held)
     agl::AglMaterial* material = nullptr;   // +0x08 screen material the model is drawn on (set by the owner)
     ape::world::ApeDef* camera = nullptr;   // +0x0C camera definition named by the style
@@ -29,7 +29,7 @@ struct HudModelSlot {
     void Clear();
     // Shows the model of `style` (nothing for null). `clip` overrides the
     // style's idle clip when non-zero.
-    void Set(const HudColorStyle* style, uint32_t clip);
+    void Set(const HudBinocucomCharacter* style, uint32_t clip);
 };
 
 } // namespace hud

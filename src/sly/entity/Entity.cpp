@@ -378,8 +378,8 @@ void Entity::SetAlpha(uint8_t alpha, bool includeChildren, bool flag, bool absol
     if (object && object->GetType() == ape::world::kObjType_GeomInstance) {
         uint8_t value = alpha;
         if ((flags2 & kEnt2_AlphaSet) && !absolute)
-            value = static_cast<uint8_t>((uint32_t)alpha * EntityGeomByteA8(this) / 0xFF);
-        object->VirtualSlot13(value, flag);
+            value = static_cast<uint8_t>((uint32_t)alpha * EntityGeomOpacity(this) / 0xFF);
+        object->SetOpacity(value, flag);
         flags2 |= kEnt2_AlphaSet;
     }
     if (includeChildren && children) {
@@ -1243,8 +1243,8 @@ void Entity::SetTimeScale(uint32_t value, bool recurse)
     ForEachComponent(this, [value, recurse](EntityComponent* c) { c->OnTimeScale(value, recurse); });
 }
 
-// @func 0x000DA31C EntityGeomByteA8
-uint8_t EntityGeomByteA8(const Entity* entity)
+// @func 0x000DA31C EntityGeomOpacity
+uint8_t EntityGeomOpacity(const Entity* entity)
 {
     ape::world::ApeObj* object = entity->object;
     if (!object || object->GetType() != ape::world::kObjType_GeomInstance)

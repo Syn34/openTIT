@@ -27,7 +27,7 @@
 #include "sly/game/goals/GoalTypes.h"
 #include "sly/components/RadarComponent.h"
 
-#include "sly/game/hud/HudType8000.h"
+#include "sly/game/hud/HudRadar.h"
 
 #include "sly/game/goals/JobManager.h"
 #include "sly/game/SlyGame.h"
@@ -167,7 +167,7 @@ void HintEntitySetEnabled(void* entity, bool enable)
 }
 void HintInteractableSetEnabled(void* entity, bool enable)
 {
-    static_cast<entity::ObjectActor*>(static_cast<entity::Entity*>(entity))->SetEnabled(enable);
+    static_cast<entity::TeleporterActor*>(static_cast<entity::Entity*>(entity))->SetEnabled(enable);
 }
 int HintInteractionState(const void* interaction)
 {
@@ -305,7 +305,7 @@ bool GoalEntityMarkerSuppressed(const void* entity)
 bool GoalEntityAllowsMarker(const void* entity) { return ((static_cast<const entity::Entity*>(entity)->classBits >> 35) & 1) != 0; }
 void HudSetFollowWarning(bool on)
 {
-    if (hud::HudType8000* element = hud::HudType8000::FollowElement())
+    if (hud::HudRadar* element = hud::HudRadar::FollowElement())
         element->SetAlert(on);
 }
 bool GoalEntityPhotographable(const void* entity) { return ((static_cast<const entity::Entity*>(entity)->classBits >> 34) & 1) != 0; }
@@ -372,7 +372,7 @@ void HudShowText(void* hudObject, const char* text, bool flag)
 // The countdown stands still while the pause element is up.
 bool HudCountdownPaused()
 {
-    const hud::HudObject* element = hud::FindType2(ape::NameHash("HackingWipe"));  // NOTE: element name unknown
+    const hud::HudObject* element = hud::FindScreen(ape::NameHash("HackingWipe"));  // NOTE: element name unknown
     return element && (element->animState >> 1) != 0;
 }
 bool HudTimerSlotBusy()
@@ -475,7 +475,7 @@ ape::Matrix34 GoalEntityBoneTransform(void* entity, uint32_t bone)
 namespace sly {
 namespace goals {
 void* FindLevelTableObject(uint32_t name) { return PointInstance(name); }
-void PlayerTargeting29F428(bool value) { hud::HudType8000::SetFollowElementBlocked(value); }
+void PlayerTargeting29F428(bool value) { hud::HudRadar::SetFollowElementBlocked(value); }
 void EntityComponent16Set(void* entity, bool value)
 {
     if (auto* body = static_cast<components::PhysicsComponent*>(static_cast<entity::Entity*>(entity)->GetComponent00()))

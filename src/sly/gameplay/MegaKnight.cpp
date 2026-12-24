@@ -1038,7 +1038,7 @@ namespace {
 constexpr uint32_t kMKDefaultCamera = 0x001EFED1u;
 constexpr uint32_t kMKListenKeyA = ape::NameHash("EntityMegaKnightBoss");
 constexpr uint32_t kMKListenKeyB = ape::NameHash("EntityBossDragon");
-constexpr uint32_t kMKListenTweenActors = ape::NameHash("TgtRange");  // the tween actor definition type (the ropes)
+constexpr uint32_t kMKListenTargetRangeActors = ape::NameHash("TgtRange");  // the tween actor definition type (the ropes)
 constexpr uint32_t kMKVarThis = ape::NameHash("this");
 constexpr uint32_t kMKScriptStart = ape::NameHash("Spawn");
 // Arm marker spawners per arm: second half, first half (see armSpawners).
@@ -1166,7 +1166,7 @@ MegaKnight::MegaKnight(const objects::ActorInstanceDesc& desc)
 
     RegisterListener(this, kMKListenKeyA, true);
     RegisterListener(this, kMKListenKeyB, true);
-    RegisterListener(this, kMKListenTweenActors, true);
+    RegisterListener(this, kMKListenTargetRangeActors, true);
 }
 
 // @func 0x003072A8 MegaKnightDef::Spawn
@@ -1328,7 +1328,7 @@ void MegaKnight::CheckRopeCut(const ape::Vec3& from, const ape::Vec3& to)
     for (entity::Entity* rope : ropes) {
         if (!rope)
             continue;
-        auto* tween = static_cast<entity::TweenActor*>(rope);
+        auto* tween = static_cast<entity::TargetRangeActor*>(rope);
         if (!tween->CutRopeIfHit(float(g_tgtRangeCutRopeColSizeSqr), from, to))
             continue;
         sly::StartObjectScript(kRopeCutScript, nullptr, 0, true);
@@ -1815,7 +1815,7 @@ void MegaKnight::StartFight()
         for (entity::Entity* rope : ropes) {
             if (!rope)
                 continue;
-            static_cast<entity::TweenActor*>(rope)->PutAwayProps();
+            static_cast<entity::TargetRangeActor*>(rope)->PutAwayProps();
             rope->SetVisible(true, false, false, false);
         }
         tracking.ropesHeld.Force(0);
@@ -1823,9 +1823,9 @@ void MegaKnight::StartFight()
             ClearArmMarkers();
     }
     if (ropes[0])
-        static_cast<entity::TweenActor*>(ropes[0])->SetTargetName(kRopeTargets[0]);
+        static_cast<entity::TargetRangeActor*>(ropes[0])->SetTargetName(kRopeTargets[0]);
     if (ropes[2])
-        static_cast<entity::TweenActor*>(ropes[2])->SetTargetName(kRopeTargets[1]);
+        static_cast<entity::TargetRangeActor*>(ropes[2])->SetTargetName(kRopeTargets[1]);
 
     pair32C.Show(false, secondHalf);
     pair338.Show(false, secondHalf);
@@ -1914,14 +1914,14 @@ void MegaKnight::StartFinalHalf()
     for (entity::Entity* rope : ropes) {
         if (!rope)
             continue;
-        static_cast<entity::TweenActor*>(rope)->PutAwayProps();
+        static_cast<entity::TargetRangeActor*>(rope)->PutAwayProps();
         rope->SetVisible(true, false, false, false);
     }
     tracking.ropesHeld.Force(0);
     if (ropes[0])
-        static_cast<entity::TweenActor*>(ropes[0])->SetTargetName(kRopeTargets[0]);
+        static_cast<entity::TargetRangeActor*>(ropes[0])->SetTargetName(kRopeTargets[0]);
     if (ropes[2])
-        static_cast<entity::TweenActor*>(ropes[2])->SetTargetName(kRopeTargets[1]);
+        static_cast<entity::TargetRangeActor*>(ropes[2])->SetTargetName(kRopeTargets[1]);
     while (markedTargets.Count() != 0)
         RemoveMarkedTarget(markedTargets[0]);
     game::SetPlayersTargeting(false);
@@ -2022,7 +2022,7 @@ void MegaKnight::HandleMessage(const entity::EntityMessage& msg)
         if (name == kSender_Middle) {
             if (!armIntact[0] && !armIntact[2])
                 resetRequested = true;
-            static_cast<entity::TweenActor*>(ropes[1])->PutAwayProps();
+            static_cast<entity::TargetRangeActor*>(ropes[1])->PutAwayProps();
             return;
         }
         if (!isSide(name, kSender_SideA) && !isSide(name, kSender_SideB))
@@ -2187,7 +2187,7 @@ uint32_t MegaKnight::ChooseNextPhase()
     for (entity::Entity* rope : ropes) {
         if (!rope)
             continue;
-        if (static_cast<entity::TweenActor*>(rope)->RopeShown() && secondHalf)
+        if (static_cast<entity::TargetRangeActor*>(rope)->RopeShown() && secondHalf)
             next = kMKPhase_RopeAttached;
         break;
     }

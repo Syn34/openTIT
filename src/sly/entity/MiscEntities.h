@@ -7,10 +7,10 @@
 #include "sly/entity/PropEntities.h"
 
 namespace ape { class ApeRefCounted; class ApeAnimScript; class ApeGuiObject; }
-namespace sly::objects { struct InstanceDescB193A8; struct BreakableChainInstanceDesc; }
+namespace sly::objects { struct GuideMarkerInstanceDesc; struct BreakableChainInstanceDesc; }
 namespace ape::world { class ApeSplineDef; class ApeSplineInstance; }
 namespace ape { class ApeAnimScriptVar; }
-namespace sly::objects { struct RigidEntityB19198InstanceDesc; }
+namespace sly::objects { struct BentleyRemoteInstanceDesc; }
 namespace sly::audio { struct SoundName; }
 
 namespace sly {
@@ -74,7 +74,7 @@ struct RemoteStateData;
 // one rigid body built from its definition's sphere (vtable 0x00B19198 +
 // 0x00B1932C/0x00B19354; constructor 0x002040A0; spawned by
 // BentleyRemoteDef, spawn 0x00204660).
-class RigidEntityB19198 : public RigidBodyEntity {
+class BentleyRemote : public RigidBodyEntity {
 public:
     // Flag bits of `groupBits` above the collision group (from the
     // placement's three flags).
@@ -92,8 +92,8 @@ public:
     // transform and velocities, owned by the entity and listened to, the
     // linked entity (`linkedA`, the user), the script's "SEEKER" and
     // "POWER" variables, and the body enters the physics world (0x002040A0).
-    explicit RigidEntityB19198(const objects::RigidEntityB19198InstanceDesc& desc);
-    ~RigidEntityB19198() override;
+    explicit BentleyRemote(const objects::BentleyRemoteInstanceDesc& desc);
+    ~BentleyRemote() override;
     // Slot 10: with `kill` the two linked entities are let go and the body
     // leaves the world with its constraints.
     bool Release(bool kill) override;
@@ -158,7 +158,7 @@ public:
     // Where the remote stuck to something (0x30-byte record at +0x1A0).
     struct StickInfo {
         // Nothing stuck: zero point, identity rotation, no entity, no bone.
-        // @func 0x007614B4 RigidEntityB19198::StickInfo::StickInfo
+        // @func 0x007614B4 BentleyRemote::StickInfo::StickInfo
         StickInfo() = default;
         ape::Vec3 point{};                         // +0x00 stick point in the frame of the bone, object or body below
         ape::Vec4 rotation{0.0f, 0.0f, 0.0f, 1.0f};   // +0x10
@@ -201,8 +201,8 @@ private:
 };
 
 // Description of the radar guide definition (registry word 0x80).
-struct EntityDefB19378Desc : EntityDefDesc {
-    explicit EntityDefB19378Desc(const EntityDefDesc& loader);
+struct GuideMarkerDefDesc : EntityDefDesc {
+    explicit GuideMarkerDefDesc(const EntityDefDesc& loader);
     // The loader's shared fields, then the guide's attributes; another guide
     // definition as `parent` supplies the defaults (inline in 0x0020A298).
     void Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
@@ -224,14 +224,14 @@ struct EntityDefB19378Desc : EntityDefDesc {
 // The radar's path guide definition (vtable 0x00B19378, 0xC0 bytes; XML
 // factory 0x0020A298): the marker entity standing at a goal, with its
 // projector, a spin rate, an optional script and a label colour.
-class EntityDefB19378 : public EntityDef {
+class GuideMarkerDef : public EntityDef {
 public:
     static constexpr uint32_t kRegistryWord = 0x80;   // NOTE: tells guide definitions apart (parent check)
     // Copies the description and looks the script up in the default library
     // (0x0020A0F0).
-    explicit EntityDefB19378(const EntityDefB19378Desc& desc);
-    ~EntityDefB19378() override;
-    // Slot 7: a guide for the placement (a PlacementB193A8) (0x0020A9C8).
+    explicit GuideMarkerDef(const GuideMarkerDefDesc& desc);
+    ~GuideMarkerDef() override;
+    // Slot 7: a guide for the placement (a GuideMarkerPlacement) (0x0020A9C8).
     Entity* Spawn(EntityPlacement* placement) override;
 
     uint32_t field_8C = 0;                  // 0x8C
@@ -247,21 +247,21 @@ public:
     bool inheritRot = false;                // 0xB1
     bool field_B2 = false;                  // 0xB2
 };
-// Factory of EntityDefB19378 (0x0020A298).
-EntityDef* CreateEntityDefB19378(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+// Factory of GuideMarkerDef (0x0020A298).
+EntityDef* CreateGuideMarkerDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                                  const EntityDef* parent);
 
-// The radar's path guide (spawned by EntityDefB19378; vtable 0x00B193C8,
+// The radar's path guide (spawned by GuideMarkerDef; vtable 0x00B193C8,
 // 0x1C0 bytes; plain entity base): a marker at the goal with a spinning
 // projector (component 0x14), its definition's script and an optional
 // screen label (the job / hideout name) that follows it.
-class ScriptedObjectB193C8 : public Entity {
+class GuideMarker : public Entity {
 public:
     // Identity frame, the projector, the label of the description (shown
     // unless the description says otherwise), the script with the
     // description's transform and the label's colour and anchor (0x0020A688).
-    explicit ScriptedObjectB193C8(const objects::InstanceDescB193A8& desc);
-    ~ScriptedObjectB193C8() override;
+    explicit GuideMarker(const objects::GuideMarkerInstanceDesc& desc);
+    ~GuideMarker() override;
     // Slot 4: the base update, then the projector stands at its offset from
     // the guide, turned by its angles plus the spin, which advances at the
     // definition's rate (0x0020AD00).
@@ -282,7 +282,7 @@ public:
     // this class gives the slot a setter of its own.
     void SetGuideAlpha(uint8_t alpha, bool children);
     // Callback list 10 entry: the label goes away again (0x0020BB9C).
-    static void HideLabelCallback(void* unused, ScriptedObjectB193C8* guide);
+    static void HideLabelCallback(void* unused, GuideMarker* guide);
     // Slot 10: with `kill` the entity leaves the per-frame lists, its script
     // finishes its "End" state and its helper objects go.
     bool Release(bool kill) override;
@@ -291,11 +291,11 @@ public:
     // Slots 60/61: the script pauses (state 0xE69B8987) and resumes (0xD5E4206F).
     void OnSuspend() override;
     void OnResume() override;
-    // @func 0x007594C0 ScriptedObjectB193C8::GetAnimScript
+    // @func 0x007594C0 GuideMarker::GetAnimScript
     void* GetAnimScript() override { return animScript; }   // slot 68
 
     // The radar sets the frame of the marker's anchor each update.
-    // @func 0x00760DBC ScriptedObjectB193C8::SetAnchor
+    // @func 0x00760DBC GuideMarker::SetAnchor
     void SetAnchor(const ape::Matrix34& frame)
     {
         field_160.xAxis = {frame.xAxis.x, frame.xAxis.y, frame.xAxis.z, field_160.xAxis.pad};
@@ -322,12 +322,12 @@ public:
     uint8_t guideFlags = 0;                    // 0x1BC GuideFlags
 };
 
-// Breakable chain (spawned by EntityDefB14FD8, vtable 0x00B15028; plain
+// Breakable chain (spawned by BreakableChainDef, vtable 0x00B15028; plain
 // entity base): a column of piece entities hanging down from the placement,
 // each attached to the one above it, and a run-time spline running through
 // them (one point per piece joint, piece length apart along the placement's
 // down axis).
-class EntityB15028 : public Entity {
+class BreakableChain : public Entity {
 public:
     // One piece (0x20 bytes on the console).
     struct Piece {
@@ -341,8 +341,8 @@ public:
 
     // Spawns the pieces of the definition's piece definition (hash +0xA0),
     // one per description piece, and builds the chain spline (0x001A4680).
-    explicit EntityB15028(const objects::BreakableChainInstanceDesc& desc);
-    ~EntityB15028() override;
+    explicit BreakableChain(const objects::BreakableChainInstanceDesc& desc);
+    ~BreakableChain() override;
     // Slot 10: a kill drops the spline definition and instance first.
     bool Release(bool kill) override;
     // Slot 4: runs the pieces' break cycle. Each piece goes intact (0) ->

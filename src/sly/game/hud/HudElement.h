@@ -53,7 +53,7 @@ public:
 // by the AR server's target view, hence the name.
 class HudArElement : public HudElement {
 public:
-    explicit HudArElement(HudObjectDef* def) : HudElement(def) { typeFlags |= kHud_Type20000; }
+    explicit HudArElement(HudObjectDef* def) : HudElement(def) { typeFlags |= kHud_Prompt; }
     // @func 0x00773724 HudArElement::~HudArElement
     // @func 0x00773750 HudArElement::~HudArElement (deleting)
     ~HudArElement() override = default;

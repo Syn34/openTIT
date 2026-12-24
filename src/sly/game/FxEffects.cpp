@@ -1065,7 +1065,7 @@ void FxDelayEffect::CreateCopies()
                 continue;
             copy->SetName(ape::TempFormat("FXDly%02d_%s", i + 1, source->GetName()), true);
             copy->SetVisible(false, false);
-            copy->VirtualSlot13(uint8_t(int(copySettings[i].alpha * 255.0f) & 0xFF), false);
+            copy->SetOpacity(uint8_t(int(copySettings[i].alpha * 255.0f) & 0xFF), false);
             if (copy->GetType() >= ape::world::kObjType_FirstInstance &&
                 copy->GetType() < ape::world::kObjType_EndRenderable) {
                 auto* render = static_cast<ape::world::ApeRenderObj*>(copy);

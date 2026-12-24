@@ -160,7 +160,7 @@ ApeGeomLod* ApeGeomDef::SelectLod(ApeDrawParams& params)
 }
 
 // @func 0x00585DEC ApeGeomDef::Draw
-int ApeGeomDef::VirtualSlot5(void* drawParams)
+int ApeGeomDef::Draw(void* drawParams)
 {
     ApeGeomLod* lod = SelectLod(*static_cast<ApeDrawParams*>(drawParams));
     if (lod && g_worldRenderHooks.drawMesh)
@@ -168,14 +168,14 @@ int ApeGeomDef::VirtualSlot5(void* drawParams)
     return lod != nullptr;
 }
 
-// @func 0x00585E3C ApeGeomDef::VirtualSlot6
-void ApeGeomDef::VirtualSlot6(int value)
+// @func 0x00585E3C ApeGeomDef::Dump
+void ApeGeomDef::Dump(int value)
 {
     if (value < 2)
         return;
     for (uint32_t i = 0; i < m_lodCount; ++i)
-        if (g_worldRenderHooks.meshSlot6)
-            g_worldRenderHooks.meshSlot6(m_lods[i].mesh, value - 1);
+        if (g_worldRenderHooks.dumpMesh)
+            g_worldRenderHooks.dumpMesh(m_lods[i].mesh, value - 1);
 }
 
 
@@ -652,7 +652,7 @@ void ApeEmitterDef::DestroyErased(void* def)
 }
 
 // @func 0x0059D578 ApeEmitterDef::Draw
-int ApeEmitterDef::VirtualSlot5(void* drawParams)
+int ApeEmitterDef::Draw(void* drawParams)
 {
     const ApeDrawParams& params = *static_cast<const ApeDrawParams*>(drawParams);
     agl::AglEmitter* emitter = m_particleBuffer;

@@ -18,7 +18,7 @@ namespace components { class RadarComponent; }
 namespace entity { class Entity; }
 namespace hud {
 
-class HudType8000 : public HudObject {
+class HudRadar : public HudObject {
 public:
     // Flag word (+0x214).
     enum Flags8000 : uint32_t {
@@ -37,11 +37,11 @@ public:
         kF_Bit27       = 0x08000000,
     };
 
-    HudType8000() = default;
+    HudRadar() = default;
     // 0x00357DC4: copies of the definition's blip instances.
-    explicit HudType8000(HudObjectDef* def);
+    explicit HudRadar(HudObjectDef* def);
     // 0x00381AA8 / 0x00381DF8: hidden, the parts released.
-    ~HudType8000() override;
+    ~HudRadar() override;
 
     // Slot 3 (0x003842D0): back to hidden at its stack origin; a pending
     // "leave B" request queues it for destruction.
@@ -70,8 +70,8 @@ public:
     // refreshes it when it is idle with a reason to go.
     void Hide8000(bool a, bool b);
     // 0x003689D8 / 0x00368D78: show / hide a possibly missing element.
-    static void ShowElement(HudType8000* element);
-    static void HideElement(HudType8000* element);
+    static void ShowElement(HudRadar* element);
+    static void HideElement(HudRadar* element);
     // 0x00381E48: plays the alert intro (`intro`) or outro clip.
     void PlayAlert(bool intro);
     // 0x00384750: switches the alert on or off; the alert clip only plays
@@ -81,7 +81,7 @@ public:
     // or unblocks it and shows it again.
     static void SetFollowElementBlocked(bool blocked);
     // The follow element itself (null when missing).
-    static HudType8000* FollowElement();
+    static HudRadar* FollowElement();
 
     // Places a blip (0x00381ED0): `blip` holds the blipped entity's world
     // transform on entry and the blip's transform on return: the radar
@@ -96,7 +96,7 @@ public:
     // 0x00382308: the radar's frame (blips, then the show / hide states).
     void Update(float dt) override;
 
-    // @func 0x00772808 HudType8000::Blocked
+    // @func 0x00772808 HudRadar::Blocked
     bool Blocked() const { return (stateWord & (kF_Blocked | kF_Suppressed)) != 0; }
 
     uint32_t clips[5] = {};          // +0xA4 clip per state

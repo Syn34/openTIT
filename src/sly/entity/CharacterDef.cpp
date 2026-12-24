@@ -213,7 +213,7 @@ void ParseDefaultCam(XmlElement* elem, camera::CameraSettings& c)
 }
 
 // "FollowCam": the Camera.Follow values.
-void ParseFollowCam(const XmlElement* elem, SettingsBlockB14120& f)
+void ParseFollowCam(const XmlElement* elem, FollowCameraBlock& f)
 {
     Read(elem, AnimHash("StepTimeMax"), f.stepTimeMax);
     Read(elem, AnimHash("FOV"), f.fOV);
@@ -359,7 +359,7 @@ void CharacterDefDesc::SetPlayerName(const char* text)
 // @func 0x0011BD90 CharacterDefDesc::Parse
 void CharacterDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                              const EntityDef* parent, MoveSettingsBlock* moveBlock, DamageSettings* damageBlock,
-                             CameraSettingsBlock* cameraBlock, SettingsBlockB14120* followBlock,
+                             CameraSettingsBlock* cameraBlock, FollowCameraBlock* followBlock,
                              ShoulderSettingsBlock* shoulderBlock, DisguiseSettingsBlock* disguiseBlock)
 {
     ScriptedEntityDefDesc::Parse(root, elem, loader, parent);
@@ -590,7 +590,7 @@ EntityDef* CreateCharacterDef(ape::xml::XmlElement* root, ape::xml::XmlElement* 
     CameraSettingsBlock cameraBlock;
     cameraBlock.settings.Reset();
     cameraBlock.LoadDefaults();
-    SettingsBlockB14120 followBlock;
+    FollowCameraBlock followBlock;
     followBlock.LoadDefaults();
     ShoulderSettingsBlock shoulderBlock;
     shoulderBlock.LoadDefaults();

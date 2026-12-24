@@ -268,5 +268,5 @@ destructors, Link, debug elements and most Execute functions), priority targets
 * The "furnace boss" is the West boss (XML class "WestBoss"), ported in sly/entity/WestBoss*
   (see sly/entity/NOTES.md). The track player at game world +0x1281F8 (0x0031D4A4-0x0032120C)
   is sly/game/TrackPlayer.* (it plays LevelParams::AnimSets). Not ported in this range: the map
-  element HudType10000 (ctor 0x00356BA0, methods
+  element HudMap (ctor 0x00356BA0, methods
   0x003848FC-0x00389C04).

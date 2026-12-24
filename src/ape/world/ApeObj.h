@@ -105,16 +105,17 @@ public:
     virtual void OnBoundsChanged();
     virtual void SetVisible(bool visible, bool recurse);
     virtual void SetDef(ApeDef* def);
-    // NOTE: slots 12 and 13 only recurse into the children in the base class;
-    // the value they pass down is interpreted by subclasses.
-    virtual void VirtualSlot12(uint32_t value, bool recurse);
-    virtual void VirtualSlot13(uint8_t value, bool recurse);
+    // Drawing order among sorted models, and opacity (0-255). The base class only
+    // hands them on to the children; what is drawn keeps them.
+    virtual void SetSortOffset(uint32_t value, bool recurse);
+    virtual void SetOpacity(uint8_t value, bool recurse);
     // Slot 14: a new instance like this one (a new reference), see
     // ApeCloneFlags. NOTE: pure on the console; every kind of
     // instance overrides it.
     virtual ApeObj* Clone(uint32_t flags) { (void)flags; return nullptr; }
-    // NOTE: slot 15: asks the definition (slot 6) when count > 0 and recurses.
-    virtual void VirtualSlot15(int count, int arg);
+    // Slot 15: a debug listing of the object and what hangs under it, `count` levels deep.
+    // NOTE: the printing itself is stripped on the console.
+    virtual void DumpHierarchy(int count, int arg);
     // Rebuilds the definition's bounds as a cube/sphere of radius `radius`
     // around the current centre and updates the world bounds.
     virtual void SetBoundingRadius(float radius);
@@ -241,7 +242,7 @@ public:
     const Matrix34* m_pivot;              // 0x0A0 applied before m_local
     uint16_t m_renderNode = kNoRenderNode; // 0x0A4
     uint16_t m_flags = 0;                 // 0x0A6 ApeObjFlags
-    uint8_t m_byteA8 = 0xFF;              // NOTE: 0xFF after Reset, meaning unknown
+    uint8_t m_opacity = 0xFF;             // 0 .. 0xFF (opaque)
     uint8_t m_xformFlags = 0;             // 0x0A9 ApeObjTransformFlags
     char m_name[32];                      // 0x0AA
     uint32_t m_nameHash = 0;              // 0x0CC

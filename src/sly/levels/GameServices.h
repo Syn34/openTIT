@@ -87,10 +87,10 @@ bool CharacterCanAttach(const WorldObject* character);
 // 0x00121FA8: optional part name, offset and rotation quaternion.
 void CharacterAttachTo(WorldObject* character, WorldObject* target, const uint32_t* part,
                        const ape::Vec3* offset, const ape::Vec4* rotation, bool ignoreRotation);
-// Sets the 2-bit mode in bits 8-9 of the entity halfword +0x1B0. NOTE: meaning unknown.
+// How an item is held: the 2-bit mode in bits 8-9 of its flags (+0x1B0).
 void EntitySetAttachMode(WorldObject* entity, int mode);
-// 0x0011F0E4 (value, flag). NOTE: called with (0, true) right after attaching.
-void CharacterBlendMotion(WorldObject* character, float value, bool flag);
+// Poses and skins the character at once (0x0011F0E4); the first value is ignored.
+void CharacterUpdateSkin(WorldObject* character, float value, bool flag);
 
 // ---------------------------------------------------------------------------
 // The game world singleton (0x00F65CA0)
@@ -116,16 +116,15 @@ WorldObject* EntityAttachParent(const WorldObject* entity);
 // Detaches `child` from `parent` (0x000D72C0).
 void EntityDetach(WorldObject* parent, WorldObject* child);
 
-// Game state object at 0x00F64C20: entity notification (0x002E2B34).
-// NOTE: what the game state does with the name is unknown.
-void GameStateNotifyEntity(uint32_t entityName);
-// Clears the halfword +0x2C of the game object at 0x00F64C38. NOTE: meaning unknown.
-void ClearGameCounter();
+// Marks the entity as found in the running episode's progress (0x002E2B34).
+void MarkEpisodeEntityFound(uint32_t entityName);
+// Ends every camera shake (the count +0x2C of the effect manager).
+void ClearCameraShakes();
 
-// Game world byte +0x12828D. NOTE: meaning unknown.
-void SetWorldFlag12828D(bool value);
-// Global byte 0x010AF1BC. NOTE: meaning unknown.
-void SetGlobalSwitch010AF1BC(bool value);
+// Whether the sparkles on climbable things near the player show (world +0x12828D).
+void SetClimbHighlightsEnabled(bool value);
+// Whether the music follows its states (0x010AF1BC).
+void SetMusicStatesEnabled(bool value);
 // Darkening screen effect (0x0048C6EC on the game world).
 void SetDarkScreen(bool enable, float distance, float ramp, float minValue);
 
@@ -184,9 +183,8 @@ WorldObject* EntityVarValue(ape::ApeAnimScriptVar* var);
 // Goals (goal manager at 0x00F64C20, 0x002E56F4).
 void GoalSetComplete(uint32_t goal, bool complete, bool notify);
 
-// Global system switched on by script command 0xC495712B (0x002E4A0C with
-// the object at 0x00F64C20 and 1). NOTE: system unknown.
-void GlobalToggleOn();
+// Lets the players' targeting components work again (0x002E4A0C; script command 0xC495712B).
+void EnablePlayersTargeting();
 
 // ---------------------------------------------------------------------------
 // Audio

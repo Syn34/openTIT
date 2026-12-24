@@ -61,7 +61,7 @@
 namespace sly {
 namespace gameplay {
 
-// Game value 0x010854AC that MinigameB20630's slot 16 tests: a countdown
+// Game value 0x010854AC that SystemCrackerGame's slot 16 tests: a countdown
 // the System Cracker's play state runs down to zero (SystemCrackerGame.cpp).
 // NOTE: the console only ever sets it to zero too.
 float g_value10854AC = 0.0f;
@@ -458,8 +458,8 @@ void PingPongMinigame::Player::UpdateGameLost(float dt)
     PlayClip(kClip_IdleStance, true);
 }
 
-// @func 0x003D3190 PingPongMinigame::Slot21
-void PingPongMinigame::Slot21()
+// @func 0x003D3190 PingPongMinigame::CleanUp
+void PingPongMinigame::CleanUp()
 {
     if (entity::GameCamera* camera = GetGame()->camera) {
         if (camera->HasMode(tableCamera))
@@ -1457,8 +1457,8 @@ void QteShakeDetector::Update(float dt)
     }
 }
 
-// @func 0x003D8A80 QteMinigame::Slot10
-void QteMinigame::Slot10(bool paused)
+// @func 0x003D8A80 QteMinigame::OnGamePaused
+void QteMinigame::OnGamePaused(bool paused)
 {
     if (!paused)
         return;
@@ -1497,8 +1497,8 @@ QteMinigame::QteMinigame(SlyGame* gameIn, const Config* configIn, uint32_t libra
     flags1C |= 4u;
 }
 
-// @func 0x003D4934 QteMinigame::Slot21
-void QteMinigame::Slot21()
+// @func 0x003D4934 QteMinigame::CleanUp
+void QteMinigame::CleanUp()
 {
     for (size_t i = 0; i < config->events.Count() && i < eventStates.size(); ++i) {
         if (config->events[i].type != goals::GoalQteGame::kEvent_Button)
@@ -3200,8 +3200,8 @@ void FencingMinigame::Reset()
     // NOTE: the console also clears +0xB4..+0xC0, which nothing reads yet.
 }
 
-// @func 0x003DAA70 FencingMinigame::Slot21
-void FencingMinigame::Slot21()
+// @func 0x003DAA70 FencingMinigame::CleanUp
+void FencingMinigame::CleanUp()
 {
     if (fencer && camera) {
         fencer->DetachChild(camera);
@@ -3222,12 +3222,12 @@ void FencingMinigame::Slot21()
     opponent = nullptr;
 }
 
-// @func 0x003DC91C FencingMinigame::Slot10
-void FencingMinigame::Slot10(bool /*paused*/) {}
-// @func 0x003DA550 FencingMinigame::Slot12
-void FencingMinigame::Slot12() {}
-// @func 0x0077EB9C FencingMinigame::Slot14
-bool FencingMinigame::Slot14() { return false; }
+// @func 0x003DC91C FencingMinigame::OnGamePaused
+void FencingMinigame::OnGamePaused(bool /*paused*/) {}
+// @func 0x003DA550 FencingMinigame::PrepareRender
+void FencingMinigame::PrepareRender() {}
+// @func 0x0077EB9C FencingMinigame::DrivesHud
+bool FencingMinigame::DrivesHud() { return false; }
 
 // @func 0x003DC924 CrowdSeparation::Reset
 void CrowdSeparation::Reset()
@@ -3269,10 +3269,10 @@ ape::Vec3 CrowdSeparation::Separation(const ape::Vec3& position) const
     return {sum.x * scale, sum.y * scale, sum.z * scale, 0.0f};
 }
 
-// @func 0x003DCCB4 MinigameB20630::MinigameB20630
+// @func 0x003DCCB4 SystemCrackerGame::SystemCrackerGame
 // NOTE: the console also clears the global 0x00F65818 here and empties a
 // free list of 20 nodes (+0x94..+0xF8) that nothing reads yet.
-MinigameB20630::MinigameB20630(SlyGame* gameIn, const uint32_t* desc, void* ownerIn)
+SystemCrackerGame::SystemCrackerGame(SlyGame* gameIn, const uint32_t* desc, void* ownerIn)
     : Minigame(gameIn, 0, 0, ownerIn), descWord(desc[0])
 {
     constexpr uint32_t kListenGroup = ape::NameHash("SystemCrackerLevelFinish");
@@ -3283,14 +3283,14 @@ MinigameB20630::MinigameB20630(SlyGame* gameIn, const uint32_t* desc, void* owne
     CreateLayerViews();
 }
 
-// @func 0x003DE47C MinigameB20630::RememberFigure
-void MinigameB20630::RememberFigure(uint32_t model, float health)
+// @func 0x003DE47C SystemCrackerGame::RememberFigure
+void SystemCrackerGame::RememberFigure(uint32_t model, float health)
 {
     figureHealth[model] = health;
 }
 
-// @func 0x003DE790 MinigameB20630::OpenOverlay
-void MinigameB20630::OpenOverlay()
+// @func 0x003DE790 SystemCrackerGame::OpenOverlay
+void SystemCrackerGame::OpenOverlay()
 {
     constexpr uint32_t kHud_PauseOverlay = ape::NameHash("ScoreMenu");
     constexpr uint32_t kHud_C0E4A7C9 = ape::NameHash("AlterEgo_BentleyPOW");
@@ -3319,8 +3319,8 @@ void MinigameB20630::OpenOverlay()
     overlayShown = true;
 }
 
-// @func 0x003DEBF8 MinigameB20630::CloseOverlay
-void MinigameB20630::CloseOverlay()
+// @func 0x003DEBF8 SystemCrackerGame::CloseOverlay
+void SystemCrackerGame::CloseOverlay()
 {
     constexpr uint32_t kHud_PauseOverlay = ape::NameHash("ScoreMenu");
     constexpr ape::xml::Color8 kWhite{0xFF, 0xFF, 0xFF, 0xFF};
@@ -3339,8 +3339,8 @@ void MinigameB20630::CloseOverlay()
     overlayShown = false;
 }
 
-// @func 0x003DDBB8 MinigameB20630::EnterHighScore
-bool MinigameB20630::EnterHighScore()
+// @func 0x003DDBB8 SystemCrackerGame::EnterHighScore
+bool SystemCrackerGame::EnterHighScore()
 {
     constexpr uint32_t kHud_HighScores = ape::NameHash("ScoreMenu");  // NOTE: element name not recovered
     constexpr uint32_t kLevelFlag_Arcade = 1u << 21;
@@ -3399,9 +3399,9 @@ bool MinigameB20630::EnterHighScore()
     return newHighScore;
 }
 
-// @func 0x003DE1C0 MinigameB20630::OnGameMessage
-// @func 0x003DE454 MinigameB20630::OnGameMessage (thunk, +0x38)
-void MinigameB20630::OnGameMessage(const entity::EntityMessage& msg)
+// @func 0x003DE1C0 SystemCrackerGame::OnGameMessage
+// @func 0x003DE454 SystemCrackerGame::OnGameMessage (thunk, +0x38)
+void SystemCrackerGame::OnGameMessage(const entity::EntityMessage& msg)
 {
     constexpr uint32_t kEvent_RoundEnded = ape::NameHash("ChangeScriptState");  // NOTE: name not recovered
     constexpr uint32_t kRoundEndedArgument = 0x14FBCu;
@@ -3431,48 +3431,48 @@ void MinigameB20630::OnGameMessage(const entity::EntityMessage& msg)
     SetState(0, 6);
 }
 
-// @func 0x003DDA78 MinigameB20630::ForgetFigures
-void MinigameB20630::ForgetFigures()
+// @func 0x003DDA78 SystemCrackerGame::ForgetFigures
+void SystemCrackerGame::ForgetFigures()
 {
     figureHealth.clear();
 }
 
-// @func 0x003DE5F0 MinigameB20630::RememberedFigure
-float MinigameB20630::RememberedFigure(uint32_t model) const
+// @func 0x003DE5F0 SystemCrackerGame::RememberedFigure
+float SystemCrackerGame::RememberedFigure(uint32_t model) const
 {
     auto it = figureHealth.find(model);
     return it != figureHealth.end() ? it->second : 0.0f;
 }
 
-// @func 0x003DD22C MinigameB20630::Slot11
-bool MinigameB20630::Slot11() { return true; }
-// @func 0x003DD234 MinigameB20630::Slot12
-void MinigameB20630::Slot12() {}
-// @func 0x0077ED00 MinigameB20630::Slot16
-bool MinigameB20630::Slot16() { return g_value10854AC <= 0.0f; }
+// @func 0x003DD22C SystemCrackerGame::Slot11
+bool SystemCrackerGame::Slot11() { return true; }
+// @func 0x003DD234 SystemCrackerGame::PrepareRender
+void SystemCrackerGame::PrepareRender() {}
+// @func 0x0077ED00 SystemCrackerGame::AllowsSpawning
+bool SystemCrackerGame::AllowsSpawning() { return g_value10854AC <= 0.0f; }
 
-// @func 0x00787E74 MinigameB206A8::MinigameB206A8
+// @func 0x00787E74 SparkRunnerGame::SparkRunnerGame
 // No director script; flags1C bit 0 is set. NOTE: the array at +0x924
 // starts with a growth step of 4 (the console's +0x92A).
-MinigameB206A8::MinigameB206A8(SlyGame* gameIn, void* ownerIn) : Minigame(gameIn, 0, 0, ownerIn)
+SparkRunnerGame::SparkRunnerGame(SlyGame* gameIn, void* ownerIn) : Minigame(gameIn, 0, 0, ownerIn)
 {
     flags1C |= 1u;
 }
 
 // Slots 9, 12, 20 and 21: SparkRunnerGame.cpp.
 
-// @func 0x0077CF7C MinigameB206A8::~MinigameB206A8
-// @func 0x0077ED4C MinigameB206A8::~MinigameB206A8 (deleting)
-MinigameB206A8::~MinigameB206A8() = default;
+// @func 0x0077CF7C SparkRunnerGame::~SparkRunnerGame
+// @func 0x0077ED4C SparkRunnerGame::~SparkRunnerGame (deleting)
+SparkRunnerGame::~SparkRunnerGame() = default;
 
-// @func 0x003E4370 MinigameB206A8::Slot11
-bool MinigameB206A8::Slot11() { return true; }
-// @func 0x0077ED30 MinigameB206A8::AllowsPause
-bool MinigameB206A8::AllowsPause(bool) { return !roundWon; }
+// @func 0x003E4370 SparkRunnerGame::Slot11
+bool SparkRunnerGame::Slot11() { return true; }
+// @func 0x0077ED30 SparkRunnerGame::AllowsPause
+bool SparkRunnerGame::AllowsPause(bool) { return !roundWon; }
 
-// @func 0x0077D178 MinigameB20748::~MinigameB20748
-// @func 0x0077EDD8 MinigameB20748::~MinigameB20748 (deleting)
-MinigameB20748::~MinigameB20748() = default;
+// @func 0x0077D178 AlterEgoGame::~AlterEgoGame
+// @func 0x0077EDD8 AlterEgoGame::~AlterEgoGame (deleting)
+AlterEgoGame::~AlterEgoGame() = default;
 
 // @func 0x0041F1FC PenguinMontageMinigame::PenguinMontageMinigame
 // NOTE: the meaning of flags1C bit 15 is unknown.
@@ -3485,8 +3485,8 @@ PenguinMontageMinigame::PenguinMontageMinigame(SlyGame* gameIn, const Desc* desc
 // @func 0x0077D75C PenguinMontageMinigame::~PenguinMontageMinigame
 // @func 0x0077F4E8 PenguinMontageMinigame::~PenguinMontageMinigame (deleting)
 PenguinMontageMinigame::~PenguinMontageMinigame() = default;
-// @func 0x00421468 PenguinMontageMinigame::Slot12
-void PenguinMontageMinigame::Slot12() {}
+// @func 0x00421468 PenguinMontageMinigame::PrepareRender
+void PenguinMontageMinigame::PrepareRender() {}
 // @func 0x00421440 PenguinMontageMinigame::SetHudHidden
 void PenguinMontageMinigame::SetHudHidden(bool hidden) { Minigame::SetHudHidden(hidden); }
 
@@ -3524,8 +3524,8 @@ void PenguinMinigame::Reset()
     }
 }
 
-// @func 0x003F606C PenguinMinigame::Slot21
-void PenguinMinigame::Slot21()
+// @func 0x003F606C PenguinMinigame::CleanUp
+void PenguinMinigame::CleanUp()
 {
     for (int i = 0; i < 3; ++i) {
         if (!standDisabled[i])
@@ -3580,8 +3580,8 @@ bool PenguinMinigame::OnMessage(const Message& message)
         hud::ShowByName(kHud_PenguinPanelA, false, true, false);
         RunGlobalScript(kScript_PenguinInterrupted);
         hud::ShowByName(kHud_PenguinPanelB, false, true, false);
-        hud::ShowType4000ByName(kHud_PenguinStart, false, true, false);
-        if (hud::HudObject* start = hud::FindType4000(kHud_PenguinStart))
+        hud::ShowSubtitleByName(kHud_PenguinStart, false, true, false);
+        if (hud::HudObject* start = hud::FindSubtitle(kHud_PenguinStart))
             start->Refresh();
         if (player) {
             player->SetVisible(false, true, true, true);
@@ -3625,8 +3625,8 @@ bool PenguinMinigame::HandleGameMessage(const Message&) { return true; }
 // @func 0x0077D250 PenguinBalanceMinigame::~PenguinBalanceMinigame
 // @func 0x0077F044 PenguinBalanceMinigame::~PenguinBalanceMinigame (deleting)
 PenguinBalanceMinigame::~PenguinBalanceMinigame() = default;
-// @func 0x003FD8A8 PenguinBalanceMinigame::Slot12
-void PenguinBalanceMinigame::Slot12() {}
+// @func 0x003FD8A8 PenguinBalanceMinigame::PrepareRender
+void PenguinBalanceMinigame::PrepareRender() {}
 // @func 0x003FD880 PenguinBalanceMinigame::SetHudHidden
 void PenguinBalanceMinigame::SetHudHidden(bool hidden) { Minigame::SetHudHidden(hidden); }
 // @func 0x0077EF40 PenguinBalanceMinigame::Slot25
@@ -3644,8 +3644,8 @@ bool PenguinBalanceMinigame::Slot29() { return field_36 != 0; }
 // @func 0x0077D2C4 PenguinDodgeMinigame::~PenguinDodgeMinigame
 // @func 0x0077F0F0 PenguinDodgeMinigame::~PenguinDodgeMinigame (deleting)
 PenguinDodgeMinigame::~PenguinDodgeMinigame() = default;
-// @func 0x00404438 PenguinDodgeMinigame::Slot12
-void PenguinDodgeMinigame::Slot12() {}
+// @func 0x00404438 PenguinDodgeMinigame::PrepareRender
+void PenguinDodgeMinigame::PrepareRender() {}
 // @func 0x00404410 PenguinDodgeMinigame::SetHudHidden
 void PenguinDodgeMinigame::SetHudHidden(bool hidden) { Minigame::SetHudHidden(hidden); }
 // @func 0x0077F0D0 PenguinDodgeMinigame::Slot25
@@ -3660,8 +3660,8 @@ bool PenguinDodgeMinigame::Slot22() { return flags[3] != 0; }
 // @func 0x0077D338 PenguinPunchMinigame::~PenguinPunchMinigame
 // @func 0x0077F19C PenguinPunchMinigame::~PenguinPunchMinigame (deleting)
 PenguinPunchMinigame::~PenguinPunchMinigame() = default;
-// @func 0x00409ED4 PenguinPunchMinigame::Slot12
-void PenguinPunchMinigame::Slot12() {}
+// @func 0x00409ED4 PenguinPunchMinigame::PrepareRender
+void PenguinPunchMinigame::PrepareRender() {}
 // @func 0x00409EAC PenguinPunchMinigame::SetHudHidden
 void PenguinPunchMinigame::SetHudHidden(bool hidden) { Minigame::SetHudHidden(hidden); }
 // @func 0x0077F17C PenguinPunchMinigame::Slot25
@@ -3697,8 +3697,8 @@ void PenguinSlingshotMinigame::SetHudHidden(bool hidden) { Minigame::SetHudHidde
 // @func 0x0077D484 PenguinSumoMinigame::~PenguinSumoMinigame
 // @func 0x0077F350 PenguinSumoMinigame::~PenguinSumoMinigame (deleting)
 PenguinSumoMinigame::~PenguinSumoMinigame() = default;
-// @func 0x00418E90 PenguinSumoMinigame::Slot12
-void PenguinSumoMinigame::Slot12() {}
+// @func 0x00418E90 PenguinSumoMinigame::PrepareRender
+void PenguinSumoMinigame::PrepareRender() {}
 // @func 0x00418E68 PenguinSumoMinigame::SetHudHidden
 void PenguinSumoMinigame::SetHudHidden(bool hidden) { Minigame::SetHudHidden(hidden); }
 // @func 0x00419C78 PenguinSumoMinigame::Slot22
@@ -3717,8 +3717,8 @@ bool PenguinSumoMinigame::Slot27() { return flags[2] != 0; }
 // @func 0x0077D558 WhackPenguinMinigame::~WhackPenguinMinigame
 // @func 0x0077F45C WhackPenguinMinigame::~WhackPenguinMinigame (deleting)
 WhackPenguinMinigame::~WhackPenguinMinigame() = default;
-// @func 0x0041E690 WhackPenguinMinigame::Slot12
-void WhackPenguinMinigame::Slot12() {}
+// @func 0x0041E690 WhackPenguinMinigame::PrepareRender
+void WhackPenguinMinigame::PrepareRender() {}
 // @func 0x0041E668 WhackPenguinMinigame::SetHudHidden
 void WhackPenguinMinigame::SetHudHidden(bool hidden) { Minigame::SetHudHidden(hidden); }
 // @func 0x0077F43C WhackPenguinMinigame::Slot25

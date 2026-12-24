@@ -53,7 +53,7 @@ struct alignas(16) ApeVisRecord {
     // cull distance in [0] (emitters) or 1 in [0] without a definition.
     float lodDist[3] = {};
     uint16_t flags = 0;             // 0x7C ApeVisRecordFlags
-    uint8_t byteA8 = 0;             // 0x7E copy of ApeObj::m_byteA8
+    uint8_t opacity = 0;             // 0x7E copy of ApeObj::m_opacity
     uint8_t lodCount = 0;           // 0x7F
     AglLightLink* lightLink = nullptr;   // console 0x0C
     uint32_t lightGroupMask = 0;                // console 0x1C

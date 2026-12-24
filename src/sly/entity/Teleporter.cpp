@@ -1,4 +1,4 @@
-// openTIT - The teleporter actor (ObjectActor, vtable 0x00B18488): built from
+// openTIT - The teleporter actor (TeleporterActor, vtable 0x00B18488): built from
 // a "Sly_Teleporter" setting placed on a level object; using it asks the game
 // for a trip to its destination.
 #include "sly/entity/ActorDefs.h"
@@ -17,8 +17,8 @@
 namespace sly {
 namespace entity {
 
-// @func 0x001EB478 ObjectActor::ObjectActor
-ObjectActor::ObjectActor(const objects::ObjectActorInstanceDesc& desc)
+// @func 0x001EB478 TeleporterActor::TeleporterActor
+TeleporterActor::TeleporterActor(const objects::TeleporterActorInstanceDesc& desc)
     : ActorEntity(desc), destObj(desc.destObj), destLevel(desc.destLevel), destSpawnPoint(desc.destSpawnPoint),
       noTeleport(desc.noTeleport), destControllableCurrentPlayer(desc.destControllableCurrentPlayer)
 {
@@ -37,8 +37,8 @@ ObjectActor::ObjectActor(const objects::ObjectActorInstanceDesc& desc)
         destControllable[0] = '\0';
 }
 
-// @func 0x001EB814 ObjectActor::SetEnabled
-void ObjectActor::SetEnabled(bool enabled)
+// @func 0x001EB814 TeleporterActor::SetEnabled
+void TeleporterActor::SetEnabled(bool enabled)
 {
     if (object)
         object->SetVisible(enabled, false);
@@ -48,8 +48,8 @@ void ObjectActor::SetEnabled(bool enabled)
     }
 }
 
-// @func 0x001EB8CC ObjectActor::InteractionBegin
-bool ObjectActor::InteractionBegin(Entity* user)
+// @func 0x001EB8CC TeleporterActor::InteractionBegin
+bool TeleporterActor::InteractionBegin(Entity* user)
 {
     if (noTeleport)
         return false;
@@ -88,7 +88,7 @@ void CreateTeleporter(void* target, uint32_t objectName)
     constexpr uint32_t kType2_Teleporter = 0x2;
     if (!def || !(def->registryFlags & kType2_Teleporter))
         return;
-    objects::ObjectActorInstanceDesc desc(place->GetName(), def, nullptr, place->GetLocal(),
+    objects::TeleporterActorInstanceDesc desc(place->GetName(), def, nullptr, place->GetLocal(),
                                           ape::world::kWorldUnitScale, true, false);
     desc.typeBits[2] |= 2;   // type bit 65
     auto hashOf = [&](const ape::setting::SettingParam& param) {
@@ -101,7 +101,7 @@ void CreateTeleporter(void* target, uint32_t objectName)
     desc.destSpawnPoint = hashOf(params::DestLevelSpawnPoint);
     desc.noTeleport = setting->Value(params::NoTeleport).b;
     desc.destControllableCurrentPlayer = setting->Value(params::DestControllableCurrentPlayer).b;
-    auto* teleporter = new ObjectActor(desc);
+    auto* teleporter = new TeleporterActor(desc);
     if (EntityComponent* interaction = EntityInteraction(teleporter))
         InteractionSetAlwaysHideContextual(interaction, setting->Value(params::AlwaysHideContextual).b);
     if (!setting->Value(params::SpawnOnCreate).b)

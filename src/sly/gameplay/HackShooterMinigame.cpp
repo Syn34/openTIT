@@ -87,8 +87,8 @@ void DrawDisc(agl::AglDrawList* list, agl::AglMaterial* material, const ape::Mat
     put(prim.vertices[0], center, centerColor);
     for (int i = 0; i <= HackShooterEnemy::kRingPoints; ++i) {
         const float r = radii[i % HackShooterEnemy::kRingPoints] + grow;
-        const float sx = MinigameB20748::s_ringSin[i] * r;
-        const float sy = MinigameB20748::s_ringCos[i] * r;
+        const float sx = AlterEgoGame::s_ringSin[i] * r;
+        const float sy = AlterEgoGame::s_ringCos[i] * r;
         const ape::Vec3 p{center.x + sx * axes.xAxis.x + sy * axes.yAxis.x,
                           center.y + sx * axes.xAxis.y + sy * axes.yAxis.y,
                           center.z + sx * axes.xAxis.z + sy * axes.yAxis.z, 0.0f};
@@ -127,16 +127,16 @@ void DrawEnemyMarker(const HackShooterFormation& /*formation*/, const HackShoote
     agl::AglDrawList* list = g_game->frameRing->current;
     static const uint8_t kFillCenter[4] = {0xCF, 0xCF, 0xCF, 0x10};
     static const uint8_t kFillRing[4] = {0x40, 0x00, 0x40, 0xC0};
-    DrawDisc(list, MinigameB20748::s_materials[0], axes, center, enemy.ringRadii, 0.0f, kFillCenter, kFillRing);
+    DrawDisc(list, AlterEgoGame::s_materials[0], axes, center, enemy.ringRadii, 0.0f, kFillCenter, kFillRing);
 
     const bool highlighted = enemy.highlight > 0.0f;
     static const uint8_t kBlack[4] = {0x00, 0x00, 0x00, 0xFF};
     static const uint8_t kWhiteRgba[4] = {0xFF, 0xFF, 0xFF, 0xFF};
     static const uint8_t kPurple[4] = {0x80, 0x00, 0x80, 0xFF};
-    DrawDisc(list, MinigameB20748::s_materials[0], axes, behind(0.1f), enemy.ringRadii, 0.1f,
+    DrawDisc(list, AlterEgoGame::s_materials[0], axes, behind(0.1f), enemy.ringRadii, 0.1f,
              highlighted ? kWhiteRgba : kBlack, highlighted ? kWhiteRgba : kPurple);
 
-    DrawDisc(list, MinigameB20748::s_materials[1], axes, behind(0.2f), enemy.ringRadii, 0.3f, kBlack, kBlack);
+    DrawDisc(list, AlterEgoGame::s_materials[1], axes, behind(0.2f), enemy.ringRadii, 0.3f, kBlack, kBlack);
 }
 } // namespace
 
@@ -502,9 +502,9 @@ void HackShooterSpawnEvent::Attach(entity::Entity* entity)
     constexpr uint32_t kDef_SplineFollowerA = ape::NameHash("FreeMove");
     constexpr uint32_t kDef_SplineFollowerB = ape::NameHash("Spline");
     spawned = entity;
-    entity->SetRenderId(MinigameB20748::SharedId());
+    entity->SetRenderId(AlterEgoGame::SharedId());
     if (entity::EntityComponent* skin = entity::EntitySkin(entity))
-        entity::SkinSetOwnerGroup(skin, MinigameB20748::SharedId());
+        entity::SkinSetOwnerGroup(skin, AlterEgoGame::SharedId());
 
     if (desc->defName == kDef_SplineFollowerA || desc->defName == kDef_SplineFollowerB) {
         // A temporary <AeSpline> template builds the follower.
@@ -565,17 +565,17 @@ void HackShooterWave::Update(float dt)
 
         entity::Entity* spawned = event->spawned;
         for (int s = 0; s < 2; ++s) {
-            const entity::CompoundEntity* ship = MinigameB20748::s_ships[s];
+            const entity::CompoundEntity* ship = AlterEgoGame::s_ships[s];
             // NOTE: the console only checks the second ship for null.
             if (!ship)
                 continue;
             const float d = distance(ship->Position(), spawned->Position());
-            if (!MinigameB20748::s_targets[s]) {
-                MinigameB20748::s_targets[s] = spawned;
-                MinigameB20748::s_targetDistances[s] = d;
-            } else if (d < MinigameB20748::s_targetDistances[s] && NextRandomFraction() < 0.3f) {
-                MinigameB20748::s_targets[s] = spawned;
-                MinigameB20748::s_targetDistances[s] = d;
+            if (!AlterEgoGame::s_targets[s]) {
+                AlterEgoGame::s_targets[s] = spawned;
+                AlterEgoGame::s_targetDistances[s] = d;
+            } else if (d < AlterEgoGame::s_targetDistances[s] && NextRandomFraction() < 0.3f) {
+                AlterEgoGame::s_targets[s] = spawned;
+                AlterEgoGame::s_targetDistances[s] = d;
             }
         }
 
@@ -759,16 +759,16 @@ void HackShooterFormation::Update(float dt)
         // Each ship's target: the first standing enemy, then sometimes a
         // closer one.
         for (int s = 0; s < 2; ++s) {
-            const entity::CompoundEntity* ship = MinigameB20748::s_ships[s];
+            const entity::CompoundEntity* ship = AlterEgoGame::s_ships[s];
             if (!ship || destroyed)
                 continue;
             const float d = distance(ent->Position(), ship->Position());
-            if (!MinigameB20748::s_targets[s]) {
-                MinigameB20748::s_targets[s] = ent;
-                MinigameB20748::s_targetDistances[s] = d;
-            } else if (d < MinigameB20748::s_targetDistances[s] && NextRandomFraction() < 0.3f) {
-                MinigameB20748::s_targets[s] = ent;
-                MinigameB20748::s_targetDistances[s] = d;
+            if (!AlterEgoGame::s_targets[s]) {
+                AlterEgoGame::s_targets[s] = ent;
+                AlterEgoGame::s_targetDistances[s] = d;
+            } else if (d < AlterEgoGame::s_targetDistances[s] && NextRandomFraction() < 0.3f) {
+                AlterEgoGame::s_targets[s] = ent;
+                AlterEgoGame::s_targetDistances[s] = d;
             }
         }
 
@@ -889,49 +889,49 @@ bool HackShooterCheckpoint::UpdateWindow(float now)
     return false;
 }
 
-// @func 0x003F0264 MinigameB20748::ObjectPosition
-ape::Vec3 MinigameB20748::ObjectPosition(const ape::world::ApeObj* object)
+// @func 0x003F0264 AlterEgoGame::ObjectPosition
+ape::Vec3 AlterEgoGame::ObjectPosition(const ape::world::ApeObj* object)
 {
     if (!object)
         return {0.0f, 0.0f, 0.0f, 0.0f};
     return object->GetLocal().translation;
 }
 
-// @func 0x003F11F0 MinigameB20748::SharedId
-uint32_t MinigameB20748::SharedId()
+// @func 0x003F11F0 AlterEgoGame::SharedId
+uint32_t AlterEgoGame::SharedId()
 {
     if (s_sharedId == 0)
         s_sharedId = objects::NewCollisionGroup();
     return s_sharedId;
 }
 
-entity::CompoundEntity* MinigameB20748::s_ships[2] = {};
-entity::Entity* MinigameB20748::s_targets[2] = {};
-float MinigameB20748::s_targetDistances[2] = {};
-uint32_t MinigameB20748::s_sharedId = 0;
-agl::AglMaterial* MinigameB20748::s_materials[2] = {};
-uint32_t MinigameB20748::s_savedPartLevels[2] = {};
-uint32_t MinigameB20748::s_savedA4 = 0;
-float MinigameB20748::s_savedHudCollectLifetime = 0.0f;
-uint32_t MinigameB20748::s_scoreLevel = 0;
-float MinigameB20748::s_ringSin[HackShooterEnemy::kRingPoints + 1] = {};
-float MinigameB20748::s_ringCos[HackShooterEnemy::kRingPoints + 1] = {};
+entity::CompoundEntity* AlterEgoGame::s_ships[2] = {};
+entity::Entity* AlterEgoGame::s_targets[2] = {};
+float AlterEgoGame::s_targetDistances[2] = {};
+uint32_t AlterEgoGame::s_sharedId = 0;
+agl::AglMaterial* AlterEgoGame::s_materials[2] = {};
+uint32_t AlterEgoGame::s_savedPartLevels[2] = {};
+uint32_t AlterEgoGame::s_savedA4 = 0;
+float AlterEgoGame::s_savedHudCollectLifetime = 0.0f;
+uint32_t AlterEgoGame::s_scoreLevel = 0;
+float AlterEgoGame::s_ringSin[HackShooterEnemy::kRingPoints + 1] = {};
+float AlterEgoGame::s_ringCos[HackShooterEnemy::kRingPoints + 1] = {};
 
-// @func 0x003F02B8 MinigameB20748::MinigameB20748
-MinigameB20748::MinigameB20748(SlyGame* gameIn, const Config* configIn, void* ownerIn)
+// @func 0x003F02B8 AlterEgoGame::AlterEgoGame
+AlterEgoGame::AlterEgoGame(SlyGame* gameIn, const Config* configIn, void* ownerIn)
     : Minigame(gameIn, 0, 0, ownerIn), config(*configIn)
 {
     flags1C |= kFlag_BentleyAlterEgo;
 }
 
-// @func 0x003F0410 MinigameB20748::Slot11
-bool MinigameB20748::Slot11()
+// @func 0x003F0410 AlterEgoGame::Slot11
+bool AlterEgoGame::Slot11()
 {
     return true;
 }
 
-// @func 0x003F2B5C MinigameB20748::AllowsPause
-bool MinigameB20748::AllowsPause(bool /*forPrompt*/)
+// @func 0x003F2B5C AlterEgoGame::AllowsPause
+bool AlterEgoGame::AllowsPause(bool /*forPrompt*/)
 {
     // NOTE: only the first ship is asked.
     const entity::CompoundEntity* ship = s_ships[0];
@@ -940,14 +940,14 @@ bool MinigameB20748::AllowsPause(bool /*forPrompt*/)
     return ship->propState != kShipState_3 && ship->propState != kShipState_5;
 }
 
-// @func 0x003F0418 MinigameB20748::Slot18
-void MinigameB20748::Slot18()
+// @func 0x003F0418 AlterEgoGame::StoreProgress
+void AlterEgoGame::StoreProgress()
 {
     game::CurrentProgress().field_158 = field_105;
 }
 
-// @func 0x003F2BA0 MinigameB20748::Reset
-void MinigameB20748::Reset()
+// @func 0x003F2BA0 AlterEgoGame::Reset
+void AlterEgoGame::Reset()
 {
     constexpr uint32_t kLevelFlag_KeepScore = 1u << 20;   // NOTE: name from use
     constexpr uint32_t kLevelFlag_Arcade = 1u << 21;
@@ -1126,8 +1126,8 @@ void MinigameB20748::Reset()
     }
 }
 
-// @func 0x003F3A98 MinigameB20748::Slot21
-void MinigameB20748::Slot21()
+// @func 0x003F3A98 AlterEgoGame::CleanUp
+void AlterEgoGame::CleanUp()
 {
     g_itemCollectHudCollectLifetimeMax.SetFloat(s_savedHudCollectLifetime);
 
@@ -1177,8 +1177,8 @@ void MinigameB20748::Slot21()
     hud::ShowByName(kHud_ShooterOverlay, false, true, false);
 }
 
-// @func 0x003F0448 MinigameB20748::Slot12
-void MinigameB20748::Slot12()
+// @func 0x003F0448 AlterEgoGame::PrepareRender
+void AlterEgoGame::PrepareRender()
 {
     for (size_t i = 0; i < waves.Count(); ++i) {
         const HackShooterWave* wave = waves[i];
@@ -1189,8 +1189,8 @@ void MinigameB20748::Slot12()
     }
 }
 
-// @func 0x003F22F8 MinigameB20748::OpenOverlay
-void MinigameB20748::OpenOverlay()
+// @func 0x003F22F8 AlterEgoGame::OpenOverlay
+void AlterEgoGame::OpenOverlay()
 {
     if (!overlayShown) {
         s_savedPartLevels[0] = 0;
@@ -1222,8 +1222,8 @@ void MinigameB20748::OpenOverlay()
             (*found)->SetActive(false);
 }
 
-// @func 0x003F123C MinigameB20748::EnterHighScore
-bool MinigameB20748::EnterHighScore()
+// @func 0x003F123C AlterEgoGame::EnterHighScore
+bool AlterEgoGame::EnterHighScore()
 {
     constexpr uint32_t kLevelFlag_Arcade = 1u << 21;
     constexpr int kRows = 5;
@@ -1280,8 +1280,8 @@ bool MinigameB20748::EnterHighScore()
     return newHighScore;
 }
 
-// @func 0x003F1868 MinigameB20748::EnterInitials
-void MinigameB20748::EnterInitials(float dt)
+// @func 0x003F1868 AlterEgoGame::EnterInitials
+void AlterEgoGame::EnterInitials(float dt)
 {
     // Pad bits of the entry. NOTE: 0x01/0x02 are the d-pad down/up bits
     // (see objects::VehiclePadButton); 0x80/0x40 are taken as confirm/back.
@@ -1407,8 +1407,8 @@ void MinigameB20748::EnterInitials(float dt)
     std::memcpy(game::CurrentProgress().arcade[level->field_15CC].initials[highScoreRank], initials, kLetters);
 }
 
-// @func 0x003F2990 MinigameB20748::RewindToCheckpoint
-void MinigameB20748::RewindToCheckpoint()
+// @func 0x003F2990 AlterEgoGame::RewindToCheckpoint
+void AlterEgoGame::RewindToCheckpoint()
 {
     auto* mode = static_cast<camera::ShooterCameraMode*>(cameraMode);
     const float current = mode->progress;
@@ -1442,8 +1442,8 @@ void MinigameB20748::RewindToCheckpoint()
     checkpoint = target;
 }
 
-// @func 0x003F2718 MinigameB20748::CloseOverlay
-void MinigameB20748::CloseOverlay()
+// @func 0x003F2718 AlterEgoGame::CloseOverlay
+void AlterEgoGame::CloseOverlay()
 {
     if (overlayShown) {
         hud::ShowByName(kHud_PauseOverlay, false, true, false);
@@ -1460,8 +1460,8 @@ void MinigameB20748::CloseOverlay()
     overlayShown = false;
 }
 
-// @func 0x003F3F50 MinigameB20748::AddWave
-void MinigameB20748::AddWave(HackShooterWaveDesc& desc)
+// @func 0x003F3F50 AlterEgoGame::AddWave
+void AlterEgoGame::AddWave(HackShooterWaveDesc& desc)
 {
     desc.used = true;
     auto* wave = new HackShooterWave();
@@ -1477,8 +1477,8 @@ void MinigameB20748::AddWave(HackShooterWaveDesc& desc)
         field_9C = desc.speed;
 }
 
-// @func 0x003F4118 MinigameB20748::ShipsDestroyed
-bool MinigameB20748::ShipsDestroyed()
+// @func 0x003F4118 AlterEgoGame::ShipsDestroyed
+bool AlterEgoGame::ShipsDestroyed()
 {
     const entity::CompoundEntity* ship = s_ships[0];
     return ship && ship->health <= 0.0f;
@@ -1535,8 +1535,8 @@ void StartEpisode(uint32_t episode)
 
 } // namespace
 
-// @func 0x003F4198 MinigameB20748::OnMessage
-bool MinigameB20748::OnMessage(const Message& message)
+// @func 0x003F4198 AlterEgoGame::OnMessage
+bool AlterEgoGame::OnMessage(const Message& message)
 {
     // The tracked goal that ends the shooter. NOTE: name unknown.
     constexpr uint32_t kGoal_ShooterOver = ape::NameHash("WinAlterEgo");

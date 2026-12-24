@@ -10,7 +10,7 @@
 #include "sly/game/LevelParams.h"
 #include "sly/game/SlyGame.h"
 #include "sly/game/hud/HudManager.h"
-#include "sly/game/hud/HudType8000.h"
+#include "sly/game/hud/HudRadar.h"
 #include "sly/levels/ai/AIHooks.h"
 #include "sly/components/Binocucom.h"
 #include "sly/entity/Awards.h"
@@ -605,7 +605,7 @@ void RadarComponent::UpdateActivation(bool pressed)
 // back RadarDeactivateTime seconds after that anchor empties.
 void RadarComponent::UpdateFollowElement(float dt, int8_t slot)
 {
-    hud::HudType8000* follow = hud::HudType8000::FollowElement();
+    hud::HudRadar* follow = hud::HudRadar::FollowElement();
     if ((g_game->settings.flags & kSettings_FollowElement) == 0) {
         if (follow && follow->object && hud::ObjectVisible(follow->object))
             follow->Hide8000(false, false);
@@ -635,7 +635,7 @@ void RadarComponent::UpdateFollowElement(float dt, int8_t slot)
             follow->Hide8000(false, false);
         counterTimer = g_radarRadarDeactivateTime;
     }
-    follow->stateWord &= ~uint32_t(hud::HudType8000::kF_Suppressed);
+    follow->stateWord &= ~uint32_t(hud::HudRadar::kF_Suppressed);
 }
 
 namespace {
@@ -733,7 +733,7 @@ float RadarComponent::UpdatePath(float dt, RadarPath* path, int32_t& order)
     float distance = std::numeric_limits<float>::max();
     if (!path || (!path->target && !path->point && !path->spline) || !sweep)
         return distance;
-    const uint8_t sweepAlpha = sweep->m_byteA8;
+    const uint8_t sweepAlpha = sweep->m_opacity;
     const bool sweepShown = sweepAlpha != 0 && sweep->IsVisible();
     const bool showGuide = (path->flags & RadarPath::kShowGuide) != 0;
     const bool showPieces = ((path->flags & RadarPath::kShowPieces) != 0 || sweepShown) && pathsVisible;
@@ -868,8 +868,8 @@ float RadarComponent::UpdatePath(float dt, RadarPath* path, int32_t& order)
                 (path->flags & RadarPath::kShowPieces) ? ape::world::kWorldUnitScale : sweep->GetScale();
             if (!ape::Vec3NearlyEqual(1.0e-5f, piece.object->GetScale(), scale))
                 piece.object->SetScale(scale, false);
-            piece.object->VirtualSlot12(uint32_t(order), true);
-            piece.object->VirtualSlot13((path->flags & RadarPath::kShowPieces) ? 0xFF : sweepAlpha, true);
+            piece.object->SetSortOffset(uint32_t(order), true);
+            piece.object->SetOpacity((path->flags & RadarPath::kShowPieces) ? 0xFF : sweepAlpha, true);
             piece.object->SetVisible(true, true);
             piece.object->UpdateWorld(false, false);
             if (piece.part)
@@ -880,7 +880,7 @@ float RadarComponent::UpdatePath(float dt, RadarPath* path, int32_t& order)
         for (RadarPath::Piece& piece : path->pieces) {
             if (!piece.object)
                 continue;
-            piece.object->VirtualSlot13(sweepAlpha, true);
+            piece.object->SetOpacity(sweepAlpha, true);
             piece.object->SetVisible(false, true);
         }
     }
@@ -1072,7 +1072,7 @@ void RadarComponent::CreatePath(const goals::GoalMarker& marker, entity::EntityD
         } else if (marker.point) {
             frame = marker.point->GetWorld();
         }
-        objects::PlacementB193A8 placement(guideDef->name, guideDef, frame, true, label, guideLabelFlag);
+        objects::GuideMarkerPlacement placement(guideDef->name, guideDef, frame, true, label, guideLabelFlag);
         guideEntity = guideDef->Spawn(&placement);
     }
 
@@ -1352,7 +1352,7 @@ void RadarComponent::ClearTargets()
             ShowCounter(kHud_CoinCounter);
         ShowCounter(kHud_TreasureStatus);
     }
-    hud::HudType8000::HideElement(hud::HudType8000::FollowElement());
+    hud::HudRadar::HideElement(hud::HudRadar::FollowElement());
 }
 
 // @func 0x0029F374 RadarComponent::SetHudHidden

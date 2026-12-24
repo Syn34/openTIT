@@ -22,13 +22,13 @@ namespace {
 constexpr uint32_t kGameEvent_SlotReached = 0x0B;   // GameEvent kind 0x0B (0x0046528C)
 } // namespace
 
-// @func 0x001C111C SoundActorB168E0::Update
-bool SoundActorB168E0::Update(float dt)
+// @func 0x001C111C PressSwitchActor::Update
+bool PressSwitchActor::Update(float dt)
 {
-    if (!SoundActor::Update(dt))
+    if (!GadgetActor::Update(dt))
         return false;
     if (flags240 & 0x04) {
-        const uint32_t name = static_cast<const SoundActorB168E0Def*>(def)->field_194;
+        const uint32_t name = static_cast<const PressSwitchActorDef*>(def)->field_194;
         if (animScript)
             if (void* fromScript = ScriptVarSplineInstance(animScript, name))
                 targetSpline = fromScript;
@@ -77,8 +77,8 @@ bool IsActivePlayer(Entity* player)
 }
 } // namespace
 
-// @func 0x001C12F8 SoundActorB168E0::PostUpdate
-bool SoundActorB168E0::PostUpdate(float dt)
+// @func 0x001C12F8 PressSwitchActor::PostUpdate
+bool PressSwitchActor::PostUpdate(float dt)
 {
     constexpr uint32_t kScript_Armed = ape::NameHash("onCancelOff");
     constexpr uint32_t kScript_Disarmed = ape::NameHash("onCancelOn");

@@ -72,9 +72,9 @@ const ape::Vec3 kZero = { 0.0f, 0.0f, 0.0f, 0.0f };          // console global 0
 const ape::Vec4 kIdentityQuat = { 0.0f, 0.0f, 0.0f, 1.0f };  // console global 0x01164C90
 const ape::Vec3 kForward = { 0.0f, 0.0f, 1.0f, 0.0f };       // console global 0x01164B70 (assumed +Z)
 
-constexpr uint32_t kDefClass_TargetableC = 0x20;   // definition class / placement flag of TargetableC
+constexpr uint32_t kDefClass_Item = 0x20;   // definition class / placement flag of Item
 constexpr uint32_t kTypeBit_Actor = 2;
-constexpr uint32_t kTypeBit_TargetableC = 5;
+constexpr uint32_t kTypeBit_Item = 5;
 
 ape::Vec3 TransformPoint(const ape::Matrix34& m, const ape::Vec3& p)
 {
@@ -469,14 +469,14 @@ void SpawnEntitiesInVolume(const SpawnFrame& frame, const SpawnVolumeDef& volume
         const ape::Matrix34 transform = Compose(placed, spawnFrame);
 
         Entity* entity = nullptr;
-        if (def->classBits & kDefClass_TargetableC) {
+        if (def->classBits & kDefClass_Item) {
             // Launched targets: the volume's velocity along `forward` and a
             // random spin.
-            objects::TargetableCPlacement placement(100.0f, name, def, nullptr, transform,
+            objects::ItemPlacement placement(100.0f, name, def, nullptr, transform,
                                                     ape::world::kWorldUnitScale, true, false, 0);
-            const auto* targetDef = static_cast<const TargetableDefC*>(def);
+            const auto* targetDef = static_cast<const ItemDef*>(def);
             placement.bits84 = (placement.bits84 & ~0x40000000u) | ((targetDef->hitFlags >> 31) << 30);
-            placement.flags |= kDefClass_TargetableC;
+            placement.flags |= kDefClass_Item;
             const ape::Vec3 spin = RandomAround(volume.field_50, volume.field_60);
             placement.settings.field_00 = volume.RandomVelocity(forward);
             placement.settings.rotation = spin;
@@ -487,8 +487,8 @@ void SpawnEntitiesInVolume(const SpawnFrame& frame, const SpawnVolumeDef& volume
         }
 
         if (owner && entity) {
-            if (entity->HasTypeBit(kTypeBit_TargetableC))
-                static_cast<TargetableCBase*>(entity)->thrower = owner;
+            if (entity->HasTypeBit(kTypeBit_Item))
+                static_cast<ItemBase*>(entity)->thrower = owner;
             if (entity->HasTypeBit(kTypeBit_Actor))
                 static_cast<ActorEntity*>(entity)->field_190 = owner;
         }

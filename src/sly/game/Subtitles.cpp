@@ -117,7 +117,7 @@ void UpdateSubtitle(float dt)
             state.screen->SetVisible(true);
             ape::xml::Color8 color = kDefaultColor;
             if (void** found = hud::Hud().defBuffers.Find(state.colorStyle); found && *found) {
-                const uint8_t* c = static_cast<const hud::HudColorStyle*>(*found)->colors[2];
+                const uint8_t* c = static_cast<const hud::HudBinocucomCharacter*>(*found)->colors[2];
                 color = ape::xml::Color8{c[0], c[1], c[2], c[3]};
             }
             if (state.label) {

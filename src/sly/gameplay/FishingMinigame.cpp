@@ -16,7 +16,7 @@
 #include "ape/sys/ApeGeometry.h"
 #include "sly/entity/GameEntityHooks.h"
 #include "sly/entity/CharacterHooks.h"
-#include "sly/game/hud/HudType8000.h"
+#include "sly/game/hud/HudRadar.h"
 #include "sly/components/PhysicsComponent.h"
 #include "sly/entity/GameCamera.h"
 #include "ape/input/ApeInputDevice.h"
@@ -174,7 +174,7 @@ void FishingMinigame::Reset()
         fishBody = new physics::Body(info);
         fishBody->SetMaxLinearVelocity(3.4028235e38f);
         world->Add(fishBody);
-        fishBody->RemoveReference();   // the world holds the body; Slot21 removes it
+        fishBody->RemoveReference();   // the world holds the body; CleanUp removes it
     }
     field_6C = nullptr;
 
@@ -215,12 +215,12 @@ void FishingMinigame::Reset()
         camera->PushMode(config->easeInTime, cameraMode, false);
     }
 
-    levels::GameStateSetPauseFlag(true);
+    levels::GoalTimerSetPaused(true);
     if (hud::HudObject* meter = hud::Hud().meterB)
         static_cast<hud::HudMeter*>(meter)->Hide();
     if (entity::Entity* player = local.character) {
         if (entity::EntityTargeting(player))
-            hud::HudType8000::SetFollowElementBlocked(true);
+            hud::HudRadar::SetFollowElementBlocked(true);
     }
 }
 
@@ -809,8 +809,8 @@ void FishingMinigame::UpdateRod()
         object->MarkDirty();
 }
 
-// @func 0x003B4670 FishingMinigame::Slot21
-void FishingMinigame::Slot21()
+// @func 0x003B4670 FishingMinigame::CleanUp
+void FishingMinigame::CleanUp()
 {
     constexpr uint32_t kHud_CapturePrompt = ape::NameHash("FX_PS3Controller");
     hud::ShowByName(kHud_CapturePrompt, false, true, false);
@@ -853,7 +853,7 @@ void FishingMinigame::Slot21()
     if (entity::Entity* player = GetGame()->Player(0).character) {
         if (entity::EntityComponent* targeting = entity::EntityTargeting(player)) {
             targeting->SetOption(true);
-            hud::HudType8000::SetFollowElementBlocked(false);
+            hud::HudRadar::SetFollowElementBlocked(false);
         }
         player->SetActive(false);
         player->Release(false);

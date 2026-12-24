@@ -49,7 +49,7 @@ namespace {
 
 // Script states of the page states (0x00F65018). Only "NONE", "Intro",
 // "OnUpdate" and "Outro" are known by name.
-constexpr uint32_t kPageScriptStates[HudType10000::kMap_StateCount] = {
+constexpr uint32_t kPageScriptStates[HudMap::kMap_StateCount] = {
     ape::NameHash("NONE"),
     ape::NameHash("Intro"),
     ape::NameHash("OnUpdate"),
@@ -93,7 +93,7 @@ struct EpisodeIcon {
     uint32_t episode;
     uint32_t instance;
 };
-constexpr EpisodeIcon kEpisodeIconTable[HudType10000::kEpisodeIcons] = {
+constexpr EpisodeIcon kEpisodeIconTable[HudMap::kEpisodeIcons] = {
     {ape::NameHash("Paris Prologue"), ape::NameHash("STATIC_MapMenuMaskIconPA")}, {ape::NameHash("Japan"), ape::NameHash("STATIC_MapMenuMaskIconJP")}, {0x002899AFu, ape::NameHash("STATIC_MapMenuMaskIconWW")},
     {ape::NameHash("IceAge"), ape::NameHash("STATIC_MapMenuMaskIconIA")}, {ape::NameHash("England"), ape::NameHash("STATIC_MapMenuMaskIconEN")}, {ape::NameHash("Arabia"), ape::NameHash("STATIC_MapMenuMaskIconAR")},
     {ape::NameHash("Paris Epilogue"), ape::NameHash("STATIC_MapMenuMaskIconPA")},
@@ -236,8 +236,8 @@ void SetVertex(agl::AglDrawVertex& v, const ape::Vec3& p, const uint8_t color[4]
 
 } // namespace
 
-// @func 0x00356BA0 HudType10000::HudType10000
-HudType10000::HudType10000(HudObjectDef* def_) : HudObject(0, def_)
+// @func 0x00356BA0 HudMap::HudMap
+HudMap::HudMap(HudObjectDef* def_) : HudObject(0, def_)
 {
     const HudObjectDef::MapDef& info = def->map;
     std::memset(tint, 0, sizeof tint);
@@ -247,7 +247,7 @@ HudType10000::HudType10000(HudObjectDef* def_) : HudObject(0, def_)
     floorMinY = -3.40282347e38f;
     floorMaxY = 3.40282347e38f;
     zoom = g_hudMapZoomDefault.Get();
-    typeFlags |= kHud_Type10000;
+    typeFlags |= kHud_Map;
     text[0] = '\0';
     const bool persistent = info.startActive;
     mapFlags = (mapFlags & 0x001FFFFFu) | kM_MapAvailable | (persistent ? (kM_Persistent | kM_Shown) : 0u);
@@ -371,9 +371,9 @@ HudType10000::HudType10000(HudObjectDef* def_) : HudObject(0, def_)
     glow = FindInHierarchy(object, info.glowName);
 }
 
-// @func 0x003848FC HudType10000::~HudType10000
-// @func 0x00384E9C HudType10000::~HudType10000 (deleting)
-HudType10000::~HudType10000()
+// @func 0x003848FC HudMap::~HudMap
+// @func 0x00384E9C HudMap::~HudMap (deleting)
+HudMap::~HudMap()
 {
     if (g_game) {
         g_game->RemoveCallback(8, this, nullptr);
@@ -420,8 +420,8 @@ HudType10000::~HudType10000()
     audio::StopVoice(zoomVoice, true);
 }
 
-// @func 0x00384808 HudType10000::SetActive
-void HudType10000::SetActive(bool active)
+// @func 0x00384808 HudMap::SetActive
+void HudMap::SetActive(bool active)
 {
     if (object)
         object->SetVisible(active, true);
@@ -431,8 +431,8 @@ void HudType10000::SetActive(bool active)
     }
 }
 
-// @func 0x00384EE4 HudType10000::SetRecordText
-void HudType10000::SetRecordText(const char* newText, uint32_t id)
+// @func 0x00384EE4 HudMap::SetRecordText
+void HudMap::SetRecordText(const char* newText, uint32_t id)
 {
     if (!newText || id == 0)
         return;
@@ -450,7 +450,7 @@ void HudType10000::SetRecordText(const char* newText, uint32_t id)
     }
 }
 
-void HudType10000::PlayPageState(uint32_t state, bool loop)
+void HudMap::PlayPageState(uint32_t state, bool loop)
 {
     const bool started = PlayHudClip(animController, clips[state], 1.0f, loop);
     mapFlags = started ? (mapFlags | kM_AnimOk) : (mapFlags & ~uint32_t(kM_AnimOk));
@@ -461,7 +461,7 @@ void HudType10000::PlayPageState(uint32_t state, bool loop)
     }
 }
 
-bool HudType10000::PageStateDone() const
+bool HudMap::PageStateDone() const
 {
     if ((mapFlags & kM_AnimOk) && !HudClipDone(animController))
         return false;
@@ -473,12 +473,12 @@ bool HudType10000::PageStateDone() const
     return true;
 }
 
-bool HudType10000::InView(const float uv[2]) const
+bool HudMap::InView(const float uv[2]) const
 {
     return viewLeft <= uv[0] && uv[0] <= viewRight && viewTop <= uv[1] && uv[1] <= viewBottom;
 }
 
-void HudType10000::ResizeView()
+void HudMap::ResizeView()
 {
     const float centerU = playerU, centerV = playerV;
     const float halfHeight = 1.0f / zoom * 0.5f;
@@ -489,14 +489,14 @@ void HudType10000::ResizeView()
     viewBottom = centerV + halfHeight;
 }
 
-void HudType10000::CenterView()
+void HudMap::CenterView()
 {
     zoom = g_hudMapZoomDefault.Get();
     ResizeView();
 }
 
-// @func 0x00385008 HudType10000::BeginShow
-void HudType10000::BeginShow()
+// @func 0x00385008 HudMap::BeginShow
+void HudMap::BeginShow()
 {
     const HudObjectDef::MapDef& info = def->map;
     mapFlags |= kM_Shown;
@@ -625,8 +625,8 @@ void HudType10000::BeginShow()
     }
 }
 
-// @func 0x00385F00 HudType10000::SetBlipsVisible
-void HudType10000::SetBlipsVisible(bool visible)
+// @func 0x00385F00 HudMap::SetBlipsVisible
+void HudMap::SetBlipsVisible(bool visible)
 {
     for (ape::world::ApeObj* blip : playerBlips)
         ShowObject(blip, visible);
@@ -641,8 +641,8 @@ void HudType10000::SetBlipsVisible(bool visible)
     ShowObject(safeBlip, visible);
 }
 
-// @func 0x00386140 HudType10000::Hide
-void HudType10000::Hide(bool a, bool b)
+// @func 0x00386140 HudMap::Hide
+void HudMap::Hide(bool a, bool b)
 {
     if ((mapFlags & kM_Suppressed) || !(mapFlags & kM_Shown))
         return;
@@ -683,8 +683,8 @@ void HudType10000::Hide(bool a, bool b)
     linked10000 = nullptr;
 }
 
-// @func 0x00386560 HudType10000::Show
-void HudType10000::Show(float fade, const char* newText, bool flag, HudObject* linkedTo, const uint8_t color[4])
+// @func 0x00386560 HudMap::Show
+void HudMap::Show(float fade, const char* newText, bool flag, HudObject* linkedTo, const uint8_t color[4])
 {
     if ((mapFlags & kM_Suppressed) || !(mapFlags & kM_Shown))
         return;
@@ -711,8 +711,8 @@ void HudType10000::Show(float fade, const char* newText, bool flag, HudObject* l
     }
 }
 
-// @func 0x00386768 HudType10000::Update
-void HudType10000::Update(float dt)
+// @func 0x00386768 HudMap::Update
+void HudMap::Update(float dt)
 {
     if ((mapFlags & kM_Suppressed) || !(mapFlags & kM_Shown))
         return;
@@ -763,7 +763,7 @@ void HudType10000::Update(float dt)
                 color = {field.color[0], field.color[1], field.color[2], field.color[3]};
             }
             if (geometry)
-                color.a = geometry->m_byteA8;
+                color.a = geometry->m_opacity;
             label->SetColor(color);
         }
     }
@@ -822,8 +822,8 @@ void HudType10000::Update(float dt)
     HudObject::Update(dt);
 }
 
-// @func 0x00387188 HudType10000::UpdateMapPage
-void HudType10000::UpdateMapPage(float dt)
+// @func 0x00387188 HudMap::UpdateMapPage
+void HudMap::UpdateMapPage(float dt)
 {
     if (!offsetTween.IsFinished()) {
         offsetTween.Update(dt);
@@ -901,8 +901,8 @@ void HudType10000::UpdateMapPage(float dt)
     }
 }
 
-// @func 0x00387748 HudType10000::FinishUpdate
-void HudType10000::FinishUpdate()
+// @func 0x00387748 HudMap::FinishUpdate
+void HudMap::FinishUpdate()
 {
     if (!PageStateDone())
         return;
@@ -911,8 +911,8 @@ void HudType10000::FinishUpdate()
     PlayPageState(kMap_MapPage, true);
 }
 
-// @func 0x00387868 HudType10000::Refresh
-void HudType10000::Refresh()
+// @func 0x00387868 HudMap::Refresh
+void HudMap::Refresh()
 {
     SetActive(false);
     const float origin[3] = {ape::world::kWorldZero.x, ape::world::kWorldZero.y, ape::world::kWorldZero.z};
@@ -936,8 +936,8 @@ void HudType10000::Refresh()
     zoomVoice = 0;
 }
 
-// @func 0x00387A80 HudType10000::SetEnabled
-void HudType10000::SetEnabled(bool enabled, bool flag)
+// @func 0x00387A80 HudMap::SetEnabled
+void HudMap::SetEnabled(bool enabled, bool flag)
 {
     if (!enabled) {
         Hide(flag, false);
@@ -947,8 +947,8 @@ void HudType10000::SetEnabled(bool enabled, bool flag)
     }
 }
 
-// @func 0x00387E98 HudType10000::MapCoords
-void HudType10000::MapCoords(float out[2], const ape::Vec3& position) const
+// @func 0x00387E98 HudMap::MapCoords
+void HudMap::MapCoords(float out[2], const ape::Vec3& position) const
 {
     out[0] = 0.0f;
     out[1] = 0.0f;
@@ -978,8 +978,8 @@ void HudType10000::MapCoords(float out[2], const ape::Vec3& position) const
     out[1] = v / floorDepth;
 }
 
-// @func 0x00387B00 HudType10000::BlipFrame
-void HudType10000::BlipFrame(ape::Matrix34& out, float uv[2]) const
+// @func 0x00387B00 HudMap::BlipFrame
+void HudMap::BlipFrame(ape::Matrix34& out, float uv[2]) const
 {
     const ape::Vec3& topLeft = WorldPosition(mapCorners[0]);
     const ape::Vec3& topRight = WorldPosition(mapCorners[1]);
@@ -1010,7 +1010,7 @@ void HudType10000::BlipFrame(ape::Matrix34& out, float uv[2]) const
     out.translation.z = topLeft.z + (topRight.z - topLeft.z) * uv[0];
 }
 
-void HudType10000::PlaceBlip(ape::world::ApeObj* blip, float uv[2], const ape::Matrix34* turn, const uint8_t color[4],
+void HudMap::PlaceBlip(ape::world::ApeObj* blip, float uv[2], const ape::Matrix34* turn, const uint8_t color[4],
                              const ape::Vec3& scale)
 {
     if (!blip)
@@ -1026,8 +1026,8 @@ void HudType10000::PlaceBlip(ape::world::ApeObj* blip, float uv[2], const ape::M
     blip->SetScale(scale, true);
 }
 
-// @func 0x00388070 HudType10000::UpdateBlips
-void HudType10000::UpdateBlips()
+// @func 0x00388070 HudMap::UpdateBlips
+void HudMap::UpdateBlips()
 {
     const HudObjectDef::MapDef& info = def->map;
     game::JobManager* jobs = game::GetJobManager();
@@ -1190,8 +1190,8 @@ void HudType10000::UpdateBlips()
     }
 }
 
-// @func 0x00389368 HudType10000::DrawRecords
-void HudType10000::DrawRecords()
+// @func 0x00389368 HudMap::DrawRecords
+void HudMap::DrawRecords()
 {
     for (uint32_t i = 0; i < def->map.fieldCount; ++i) {
         ape::ApeGuiObject* frame = records[i].field_08;
@@ -1208,8 +1208,8 @@ void HudType10000::DrawRecords()
     }
 }
 
-// @func 0x00389570 HudType10000::DrawMap
-void HudType10000::DrawMap()
+// @func 0x00389570 HudMap::DrawMap
+void HudMap::DrawMap()
 {
     const HudObjectDef::MapDef& info = def->map;
     agl::AglDrawList& list = *g_game->frameRing->current;
@@ -1262,28 +1262,28 @@ void HudType10000::DrawMap()
     list.EndPrimitive();
 }
 
-// @func 0x00389334 HudType10000::UpdateBlipsCallback
-void HudType10000::UpdateBlipsCallback(void* unused, void* context)
+// @func 0x00389334 HudMap::UpdateBlipsCallback
+void HudMap::UpdateBlipsCallback(void* unused, void* context)
 {
     (void)unused;
     if (context)
-        static_cast<HudType10000*>(context)->UpdateBlips();
+        static_cast<HudMap*>(context)->UpdateBlips();
 }
 
-// @func 0x00389544 HudType10000::DrawRecordsCallback
-void HudType10000::DrawRecordsCallback(void* unused, void* context)
+// @func 0x00389544 HudMap::DrawRecordsCallback
+void HudMap::DrawRecordsCallback(void* unused, void* context)
 {
     (void)unused;
     if (context)
-        static_cast<HudType10000*>(context)->DrawRecords();
+        static_cast<HudMap*>(context)->DrawRecords();
 }
 
-// @func 0x00389C04 HudType10000::DrawMapCallback
-void HudType10000::DrawMapCallback(void* unused, void* context)
+// @func 0x00389C04 HudMap::DrawMapCallback
+void HudMap::DrawMapCallback(void* unused, void* context)
 {
     (void)unused;
     if (context)
-        static_cast<HudType10000*>(context)->DrawMap();
+        static_cast<HudMap*>(context)->DrawMap();
 }
 
 } // namespace hud

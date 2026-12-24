@@ -314,7 +314,7 @@ void CopyPhotoMarker(goals::GoalMarker& to, const goals::GoalMarker& from)
 // A blip's own opacity (0..1) on it and its children.
 void SetRadarAlpha(ape::world::ApeObj* blip, float alpha, bool recurse = true)
 {
-    blip->VirtualSlot13(uint8_t(int(alpha * 255.0f)), recurse);
+    blip->SetOpacity(uint8_t(int(alpha * 255.0f)), recurse);
 }
 
 // @func 0x00760F30 SetColorAlpha
@@ -595,7 +595,7 @@ void BinocucomComponent::Open(bool open, uint32_t viewType, bool smooth)
         // NOTE: the console looks up the style named 0; the fallback is
         // yellow (0x01164CC4).
         ape::xml::Color8 color(0xFF, 0xFF, 0x00, 0xFF);
-        if (hud::HudColorStyle* style = static_cast<hud::HudColorStyle*>(*hud::Hud().defBuffers.Find(0)))
+        if (hud::HudBinocucomCharacter* style = static_cast<hud::HudBinocucomCharacter*>(*hud::Hud().defBuffers.Find(0)))
             color = ape::xml::Color8(style->colors[2][0], style->colors[2][1], style->colors[2][2], style->colors[2][3]);
         field_190 = 1.0f;
         if (subtitleText) {
@@ -1114,7 +1114,7 @@ void BinocucomComponent::SetModelStyle(uint32_t slot, uint32_t style)
 {
     if (slot >= 2)
         return;
-    modelSlots[slot].Set(static_cast<const hud::HudColorStyle*>(*hud::Hud().defBuffers.Find(style)), 0);
+    modelSlots[slot].Set(static_cast<const hud::HudBinocucomCharacter*>(*hud::Hud().defBuffers.Find(style)), 0);
 }
 
 // @func 0x002AB9B0 BinocucomComponent::ModelEntity
@@ -1140,7 +1140,7 @@ ape::xml::Color8 BinocucomComponent::ModelColorA(uint32_t slot) const
 {
     if (slot >= 2)
         return kNoColor;
-    auto* style = const_cast<hud::HudColorStyle*>(modelSlots[slot].style);
+    auto* style = const_cast<hud::HudBinocucomCharacter*>(modelSlots[slot].style);
     return hud::ColorStyleColorA(&style);
 }
 
@@ -1149,7 +1149,7 @@ ape::xml::Color8 BinocucomComponent::ModelColorB(uint32_t slot) const
 {
     if (slot >= 2)
         return kNoColor;
-    auto* style = const_cast<hud::HudColorStyle*>(modelSlots[slot].style);
+    auto* style = const_cast<hud::HudBinocucomCharacter*>(modelSlots[slot].style);
     return hud::ColorStyleColorB(&style);
 }
 
@@ -2359,7 +2359,7 @@ void BinocucomComponent::UpdateRadar()
         blip->SetLocalTransform(at);
         blip->SetVisible(true, true);
         SetRadarColor(blip, color);
-        blip->VirtualSlot12(order, true);
+        blip->SetSortOffset(order, true);
         order -= kRadarOrderStep;
     };
     const ape::xml::Color8 kWhite{0xFF, 0xFF, 0xFF, 0xFF};   // NOTE: console 0x01164CA0, assumed white
@@ -2382,7 +2382,7 @@ void BinocucomComponent::UpdateRadar()
         blip->SetVisible(IsVisible(), true);
         SetRadarColor(blip, CharacterHudColor(RadarDefName(character), kWhite));
         SetRadarAlpha(blip, alpha);
-        blip->VirtualSlot12(order, true);
+        blip->SetSortOffset(order, true);
         order -= kRadarOrderStep;
         ++playerCount;
     }
@@ -2542,7 +2542,7 @@ void BinocucomComponent::UpdateRadar()
             blip->SetVisible(IsVisible(), true);
             SetRadarColor(blip, color);
             SetRadarAlpha(blip, blipAlpha);
-            blip->VirtualSlot12(playerOrder, true);
+            blip->SetSortOffset(playerOrder, true);
         } else if (awareness == 1 || awareness == 3) {
             ape::world::ApeObj* blip = enemyBlips[enemyCount++];
             blip->SetLocalTransform(at);
@@ -2551,7 +2551,7 @@ void BinocucomComponent::UpdateRadar()
             SetRadarAlpha(blip, alpha);
             if (radar->ignoreEntities)
                 blip->SetVisible(false, true);
-            blip->VirtualSlot12(order, true);
+            blip->SetSortOffset(order, true);
         }
     }
     for (uint32_t i = enemyCount; i < 12; ++i)
@@ -2821,7 +2821,7 @@ void BinocucomComponent::UpdateSubtitle(float dt)
             subtitle->SetVisible(true);
             // The fallback colour is yellow (0x01164CC4).
             ape::xml::Color8 color(0xFF, 0xFF, 0x00, 0xFF);
-            if (hud::HudColorStyle* style = static_cast<hud::HudColorStyle*>(*hud::Hud().defBuffers.Find(subtitleHash)))
+            if (hud::HudBinocucomCharacter* style = static_cast<hud::HudBinocucomCharacter*>(*hud::Hud().defBuffers.Find(subtitleHash)))
                 color = ape::xml::Color8(style->colors[2][0], style->colors[2][1], style->colors[2][2], style->colors[2][3]);
             field_190 = 1.0f;
             if (text) {

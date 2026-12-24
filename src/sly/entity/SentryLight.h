@@ -1,4 +1,4 @@
-// openTIT - Instance description of the sentry light (SoundActorB174C0; see
+// openTIT - Instance description of the sentry light (SentryLightActor; see
 // ActorEntities.h), built by its definition's Spawn and by the
 // "Sly_SentryLight" setting association.
 #pragma once
@@ -11,9 +11,9 @@ namespace ape::setting { class Setting; }
 namespace sly {
 namespace entity {
 
-struct SoundActorB174C0InstanceDesc : objects::SoundActorInstanceDesc {
-    using objects::SoundActorInstanceDesc::SoundActorInstanceDesc;
-    ape::ApeTArray<SoundActorB174C0::PatrolPoint> patrol{16, nullptr, true};   // 0xF0
+struct SentryLightActorInstanceDesc : objects::GadgetActorInstanceDesc {
+    using objects::GadgetActorInstanceDesc::GadgetActorInstanceDesc;
+    ape::ApeTArray<SentryLightActor::PatrolPoint> patrol{16, nullptr, true};   // 0xF0
     ape::world::ApeSplineInstance* spline = nullptr;   // 0x104
     Entity* activationTrigger = nullptr;               // 0x108
     float halfAngle = -1.0f;                           // 0x10C cone half angle (degrees; <= 0: the light's)

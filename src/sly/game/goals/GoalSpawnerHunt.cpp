@@ -72,7 +72,7 @@ constexpr uint32_t kMsg_DropPrompt = ape::NameHash("HidePrompt");
 constexpr uint32_t kMsg_CameraSnapped = ape::NameHash("Activate");
 // The hint script's state is this minus the entities still hidden.
 constexpr uint32_t kHintStateBase = 0xAE7BA83Fu;
-// Type bit 64: actors that take button presses (ActorB17990).
+// Type bit 64: actors that take button presses (InputMoverActor).
 constexpr uint32_t kPressButtonsTypeBit = 64;
 constexpr uint32_t kFirstPressButton = 0x10;
 // The four button prompts (HUD element, state animation) and their buttons.
@@ -130,7 +130,7 @@ void GoalSpawnerHunt::HandleMessage(const GoalMessage& msg)
     if (!caught)
         return;
 
-    auto* presser = caught->HasTypeBit(kPressButtonsTypeBit) ? static_cast<entity::ActorB17990*>(caught) : nullptr;
+    auto* presser = caught->HasTypeBit(kPressButtonsTypeBit) ? static_cast<entity::InputMoverActor*>(caught) : nullptr;
     const int prompt = ape::RandomInt(ape::g_gameRandom, 0, 3);
 
     if (!hudTaken) {

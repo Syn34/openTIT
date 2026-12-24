@@ -189,12 +189,12 @@ bool DisguiseSettingsBlock::Reload()
 
 // -- block 0x00B14120 -----------------------------------------------------------------
 
-// @func 0x00733DB0 SettingsBlockB14120::~SettingsBlockB14120
-// @func 0x0074EB78 SettingsBlockB14120::~SettingsBlockB14120 (deleting)
-SettingsBlockB14120::~SettingsBlockB14120() = default;
+// @func 0x00733DB0 FollowCameraBlock::~FollowCameraBlock
+// @func 0x0074EB78 FollowCameraBlock::~FollowCameraBlock (deleting)
+FollowCameraBlock::~FollowCameraBlock() = default;
 
-// @func 0x00119D8C SettingsBlockB14120::LoadDefaults
-void SettingsBlockB14120::LoadDefaults()
+// @func 0x00119D8C FollowCameraBlock::LoadDefaults
+void FollowCameraBlock::LoadDefaults()
 {
     stepTimeMax = g_cameraFollowStepTimeMax;
     fOV = g_cameraFollowFOV;
@@ -236,8 +236,8 @@ void SettingsBlockB14120::LoadDefaults()
     gimbalReturn = g_cameraFollowGimbalReturn;
 }
 
-// @func 0x0074EB38 SettingsBlockB14120::Reload
-bool SettingsBlockB14120::Reload()
+// @func 0x0074EB38 FollowCameraBlock::Reload
+bool FollowCameraBlock::Reload()
 {
     LoadDefaults();
     return true;

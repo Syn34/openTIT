@@ -345,7 +345,7 @@ void BartenderMinigame::Reset()
     missesHud = nullptr;
     if (config->hud[9]) {
         hud::HudObject* popup = hud::Find(config->hud[9]);
-        if (popup && (popup->typeFlags & hud::kHud_Type20))
+        if (popup && (popup->typeFlags & hud::kHud_Popup))
             missesHud = popup;
     }
     if (!missesHud)
@@ -387,8 +387,8 @@ void BartenderMinigame::ReleaseBeer(entity::Entity* beer)
     beer->Release(true);
 }
 
-// @func 0x003A52D0 BartenderMinigame::Slot21
-void BartenderMinigame::Slot21()
+// @func 0x003A52D0 BartenderMinigame::CleanUp
+void BartenderMinigame::CleanUp()
 {
     UnregisterListener(static_cast<GameEventListener*>(this), false);
     scoreHud->Show(true, true, false);
@@ -965,8 +965,8 @@ bool BartenderMinigame::OnMessage(const Message& message)
     return true;
 }
 
-// @func 0x003A92A0 BartenderMinigame::Slot12
-void BartenderMinigame::Slot12()
+// @func 0x003A92A0 BartenderMinigame::PrepareRender
+void BartenderMinigame::PrepareRender()
 {
     if (impatienceGui)
         impatienceGui->SetVisible(true);

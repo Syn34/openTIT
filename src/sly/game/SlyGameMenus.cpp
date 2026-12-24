@@ -135,7 +135,7 @@ void FillPrompt(hud::HudObject* prompt, entity::Entity* player, const char* text
 // its intro or update (states 2/3) and its object is not shown.
 hud::HudObject* FreePromptElement()
 {
-    hud::HudObject* prompt = hud::FindType20000(kPromptElement);
+    hud::HudObject* prompt = hud::FindPrompt(kPromptElement);
     if (!prompt)
         return nullptr;
     const uint32_t state = prompt->animState >> 1;
@@ -237,7 +237,7 @@ void SlyGame::PauseUnderMenu()
     hud::SuspendHud();
     PostToListeners(nullptr, kListen_Game, kGameMsg_Paused, 0);
     if (minigame)
-        minigame->Slot10(true);
+        minigame->OnGamePaused(true);
 }
 
 // World updates, sounds, gadgets and rumble stop while the menu is up.
@@ -262,7 +262,7 @@ void SlyGame::OpenMenu(int page, uint8_t arg)
     field_20 = 0;
     menuArg = arg;
     const char* gui = (page >= 0 && page < 0x1B) ? kMenuGuis[page] : "";
-    auto* hideout = static_cast<hud::HudHideoutMenu*>(hud::FindActiveType200());
+    auto* hideout = static_cast<hud::HudHideoutMenu*>(hud::FindActiveMenu());
     if (!hideout || !hideout->SetGui(gui))
         return;
     const float outro = g_gamePauseScreenBlurOutroDuration.Get();
@@ -289,7 +289,7 @@ void SlyGame::OpenMenu(int page, uint8_t arg)
         PauseUnderMenu();
         SetEngineUpdateMasks(2);
         StopWorldForMenu();
-        if (auto* map = static_cast<hud::HudType10000*>(hud::FindType10000(kMapElement))) {
+        if (auto* map = static_cast<hud::HudMap*>(hud::FindMap(kMapElement))) {
             map->mapFlags |= 0x40000000u;
             MapScreenShow(map);
         }
@@ -299,7 +299,7 @@ void SlyGame::OpenMenu(int page, uint8_t arg)
         PauseUnderMenu();
         SetEngineUpdateMasks(2);
         StopWorldForMenu();
-        if (hud::HudObject* prompt = hud::FindType20000(kPromptElement)) {
+        if (hud::HudObject* prompt = hud::FindPrompt(kPromptElement)) {
             prompt->stateFlags |= hud::HudObject::kState_Shown;
             // NOTE: the console passes the element itself where the port
             // has the flag, and the transparent colour after the colour.
@@ -344,12 +344,12 @@ void SlyGame::OpenMenu(int page, uint8_t arg)
         EndMenuBackdrop(outro);
         break;
     case 0x19:   // map closes
-        if (hud::HudObject* map = hud::FindType10000(kMapElement))
+        if (hud::HudObject* map = hud::FindMap(kMapElement))
             MapScreenHide(map);
         EndMenuBackdrop(outro);
         break;
     case 0x1A:   // prompt closes
-        if (hud::HudObject* prompt = hud::FindType20000(kPromptElement))
+        if (hud::HudObject* prompt = hud::FindPrompt(kPromptElement))
             prompt->PlayIntro(false, false);
         EndMenuBackdrop(promptTime);
         break;
@@ -392,7 +392,7 @@ bool SlyGame::CanOpenMenu(bool forPrompt) const
         if (jobs->failingGoal != nullptr || (jobs->streamFlags & 0x20000000u))
             return false;
     }
-    if (ElementObjectVisible(hud::FindType40(kMenuBlockerElement)))
+    if (ElementObjectVisible(hud::FindFailPrompt(kMenuBlockerElement)))
         return false;
     if (!forPrompt) {
         if (screenFade.active)
@@ -414,12 +414,12 @@ bool SlyGame::CheckPauseRequest()
     const AppPlayer& pad = GetAppRuntime().players[players[0].padIndex % kLocalPlayerCount];
     if (!(pad.inputFlags & pad.inputMask & kPadPause))
         return true;
-    hud::HudObject* pauseMenu = hud::FindActiveType200();
+    hud::HudObject* pauseMenu = hud::FindActiveMenu();
     if (!pauseMenu || ElementObjectVisible(pauseMenu) || menu != 0)
         return true;
     previousActivePlayer = activePlayer;
     activePlayer = 0;
-    static_cast<hud::HudHideoutMenu*>(hud::FindActiveType200())->SelectPage(kPauseStartPage);
+    static_cast<hud::HudHideoutMenu*>(hud::FindActiveMenu())->SelectPage(kPauseStartPage);
     OpenMenu(kMenu_Pause, 0);
     return true;
 }
@@ -461,7 +461,7 @@ void SlyGame::SetActivePlayer(uint8_t player)
 {
     previousActivePlayer = activePlayer;
     activePlayer = player;
-    static_cast<hud::HudHideoutMenu*>(hud::FindActiveType200())->SelectPage(kPauseStartPage);
+    static_cast<hud::HudHideoutMenu*>(hud::FindActiveMenu())->SelectPage(kPauseStartPage);
     OpenMenu(kMenu_Pause, 0);
 }
 
@@ -471,7 +471,7 @@ void SlyGame::ContinueAfterPrompt()
     ChangeState(1, kSub_HideoutMenu);
     if (uint8_t* data = StateData(1))
         data[1] = 1;
-    if (auto* hideout = static_cast<hud::HudHideoutMenu*>(hud::FindActiveType200()))
+    if (auto* hideout = static_cast<hud::HudHideoutMenu*>(hud::FindActiveMenu()))
         hideout->SetGui(nullptr);
 }
 
@@ -1175,7 +1175,7 @@ void SlyGame::UpdateCutsceneQueue(float dt)
 
     for (size_t i = 0; i < cutsceneQueue.Count(); ++i) {
         QueuedCutscene* cutscene = cutsceneQueue[i];
-        if (hud::HudObject* blocker = hud::FindType2(kCutscenePauseScreen); blocker && (blocker->animState >> 1) != 0)
+        if (hud::HudObject* blocker = hud::FindScreen(kCutscenePauseScreen); blocker && (blocker->animState >> 1) != 0)
             dt = 0.0f;
         if (!cutscene->instance) {
             entity::Entity* player = players[0].character;
@@ -1426,7 +1426,7 @@ namespace sly {
 ape::ApeGuiObject* ActiveHideoutMenuGui()
 {
     // The active type-0x200 element is always a hideout menu.
-    auto* menu = static_cast<hud::HudHideoutMenu*>(hud::FindActiveType200());
+    auto* menu = static_cast<hud::HudHideoutMenu*>(hud::FindActiveMenu());
     return menu ? menu->gui : nullptr;
 }
 
@@ -1608,7 +1608,7 @@ void SlyGame::ResumeFromPause()
     SetEngineUpdateMasks(0xFF);
     PostToListeners(nullptr, kResumeKey, kResumeMessage, 0);
     if (minigame)
-        minigame->Slot10(false);
+        minigame->OnGamePaused(false);
     hud::ResumeHud();
     if (SaveSystemState() != kSave_Busy)
         hud::HideBusyElement();
@@ -1770,7 +1770,7 @@ bool GamePadFilter(uint32_t pad, ape::GuiPadInput* input)
     // The hideout menu takes no pad input while it opens, closes or runs a
     // script. While it is closed its GUI page can be up on its own (the
     // language page): that one takes input once its opening script is done.
-    if (auto* menu = static_cast<hud::HudHideoutMenu*>(hud::FindActiveType200())) {
+    if (auto* menu = static_cast<hud::HudHideoutMenu*>(hud::FindActiveMenu())) {
         const bool enabled = (menu->menuFlags & hud::HudHideoutMenu::kM_Enabled) != 0;
         const bool open = (menu->animState >> 1) == hud::HudHideoutMenu::kMenu_Open;
         if (!(enabled && open)) {
@@ -1972,16 +1972,16 @@ void SlyGame::EnterMainState(int state)
             bool replace = true;
             switch (levelParams->field_1544) {
             case LevelParams::kMechanic_Hideout:
-                mode = CreateLevelMode1(*this, levelParams);
+                mode = CreateHideoutGame(*this, levelParams);
                 break;
-            case LevelParams::kMechanic_2:
-                mode = CreateLevelMode2(*this);
+            case LevelParams::kMechanic_SparkRunner:
+                mode = CreateSparkRunnerGame(*this);
                 break;
             case LevelParams::kMechanic_SystemCracker:
-                mode = CreateLevelMode3(*this, &levelParams->mechanic);
+                mode = CreateSystemCrackerGame(*this, &levelParams->mechanic);
                 break;
             case LevelParams::kMechanic_AlterEgo:
-                mode = CreateLevelMode4(*this, &levelParams->mechanic);
+                mode = CreateAlterEgoGame(*this, &levelParams->mechanic);
                 break;
             default:
                 replace = false;

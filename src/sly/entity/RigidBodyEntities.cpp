@@ -1,5 +1,5 @@
 // openTIT - Rigid body entities: the shared hit reactions and the slot
-// overrides of AlterEgoEntity, TargetableA/B and CompoundEntity
+// overrides of AlterEgoEntity, SystemCrackerShip/B and CompoundEntity
 // (0x0016EF50-0x00193300). Each class has its own copy of these overrides on
 // the console; they differ only in the definition block they read, the
 // state their Release enters and a few details noted per function.
@@ -82,7 +82,7 @@ constexpr uint32_t kType_Blast = ape::NameHash("Blast");
 constexpr uint32_t kType_Environment = ape::NameHash("environmental");
 constexpr uint32_t kType_Projectile = ape::NameHash("Projectile");
 
-// Entity type bit 8: sources whose projectiles a TargetableA ignores.
+// Entity type bit 8: sources whose projectiles a SystemCrackerShip ignores.
 constexpr uint32_t kType_IgnoredByFigures = 0x100;
 
 // Bodies that a push cannot move (keyframed or fixed).
@@ -261,15 +261,15 @@ void RigidPropDef::GetBounds(ape::Aabb& out) const { BodyBounds(this, templateBo
 void AlterEgoBentleyDef::GetBounds(ape::Aabb& out) const { BodyBounds(this, templateBody, out); }
 // @func 0x00176E80 AlterEgoDef::GetBounds
 void AlterEgoDef::GetBounds(ape::Aabb& out) const { BodyBounds(this, templateBody, out); }
-// @func 0x0017D940 TargetableDefA::GetBounds
-void TargetableDefA::GetBounds(ape::Aabb& out) const { BodyBounds(this, templateBody, out); }
-// @func 0x0018FE60 TargetableDefB::GetBounds
-void TargetableDefB::GetBounds(ape::Aabb& out) const { BodyBounds(this, templateBody, out); }
+// @func 0x0017D940 SystemCrackerShipDef::GetBounds
+void SystemCrackerShipDef::GetBounds(ape::Aabb& out) const { BodyBounds(this, templateBody, out); }
+// @func 0x0018FE60 SystemCrackerDroneDef::GetBounds
+void SystemCrackerDroneDef::GetBounds(ape::Aabb& out) const { BodyBounds(this, templateBody, out); }
 // @func 0x001B4650 PushBlockDef::GetBounds
 void PushBlockDef::GetBounds(ape::Aabb& out) const { BodyBounds(this, templateBody, out); }
-// @func 0x001F9D70 TargetableDefC::GetBounds
+// @func 0x001F9D70 ItemDef::GetBounds
 // NOTE: also the slot of the definition class at 0x00B18F18 (inherited).
-void TargetableDefC::GetBounds(ape::Aabb& out) const { BodyBounds(this, templateBody, out); }
+void ItemDef::GetBounds(ape::Aabb& out) const { BodyBounds(this, templateBody, out); }
 
 // -- AlterEgoEntity (vtable 0x00B14968; damage block at definition +0xC8) -------------
 
@@ -836,10 +836,10 @@ void AlterEgoEntity::OnHitCategory4(EntityHitRecord& hit) { HitProjectile(Def()-
 // @func 0x00179F68 AlterEgoEntity::ProjectileDamageScale
 float AlterEgoEntity::ProjectileDamageScale() const { return Def()->damage.projectileScale; }
 
-// -- TargetableB (vtable 0x00B14DE0; damage block at definition +0xC4) ----------------
+// -- SystemCrackerDrone (vtable 0x00B14DE0; damage block at definition +0xC4) ----------------
 
-// @func 0x0019211C TargetableB::Release
-bool TargetableB::Release(bool kill)
+// @func 0x0019211C SystemCrackerDrone::Release
+bool SystemCrackerDrone::Release(bool kill)
 {
     if (kill) {
         SetTargetState(5);
@@ -879,8 +879,8 @@ constexpr uint32_t kKillOrder_All = 0x00014FBCu;
 
 } // namespace
 
-// @func 0x00190054 TargetableB::SetTargetState
-void TargetableB::SetTargetState(int state)
+// @func 0x00190054 SystemCrackerDrone::SetTargetState
+void SystemCrackerDrone::SetTargetState(int state)
 {
     GetTargetState97();
     EntitySetState(this, 0, state);
@@ -888,17 +888,17 @@ void TargetableB::SetTargetState(int state)
     OnTargetStateChanged();
 }
 
-// @func 0x0018E9FC TargetableB::IsFreeTarget
-bool TargetableB::IsFreeTarget(Entity* entity)
+// @func 0x0018E9FC SystemCrackerDrone::IsFreeTarget
+bool SystemCrackerDrone::IsFreeTarget(Entity* entity)
 {
     if (!(entity->typeBits[0] & 0x200))
         return true;
-    auto* target = static_cast<TargetableB*>(entity);
+    auto* target = static_cast<SystemCrackerDrone*>(entity);
     return !target->holder && (!target->stacking || !target->parent);
 }
 
-// @func 0x001918B0 TargetableB::FindObjectByModel
-ape::world::ApeObj* TargetableB::FindObjectByModel(ape::world::ApeObj* object, uint32_t model)
+// @func 0x001918B0 SystemCrackerDrone::FindObjectByModel
+ape::world::ApeObj* SystemCrackerDrone::FindObjectByModel(ape::world::ApeObj* object, uint32_t model)
 {
     if (object->GetDef()->GetAnimHash() == model)
         return object;
@@ -909,14 +909,14 @@ ape::world::ApeObj* TargetableB::FindObjectByModel(ape::world::ApeObj* object, u
     return nullptr;
 }
 
-// @func 0x00194714 TargetableB::GetTargetState
-int TargetableB::GetTargetState() { return EntityGetState(this, 0); }
+// @func 0x00194714 SystemCrackerDrone::GetTargetState
+int SystemCrackerDrone::GetTargetState() { return EntityGetState(this, 0); }
 
-// @func 0x001962A8 TargetableB::GetTargetState97
-int TargetableB::GetTargetState97() { return GetTargetState(); }
+// @func 0x001962A8 SystemCrackerDrone::GetTargetState97
+int SystemCrackerDrone::GetTargetState97() { return GetTargetState(); }
 
-// @func 0x001947B0 TargetableB::OnTargetStateChanged
-void TargetableB::OnTargetStateChanged()
+// @func 0x001947B0 SystemCrackerDrone::OnTargetStateChanged
+void SystemCrackerDrone::OnTargetStateChanged()
 {
     constexpr uint32_t kBodyOwnerTypeKey = ape::NameHash("OwnerType");
     constexpr uint32_t kBodyOwnerPtrKey = ape::NameHash("OwnerPtr");
@@ -935,7 +935,7 @@ void TargetableB::OnTargetStateChanged()
             collisionGroup = PhysicsWorldNewCollisionGroup();
         // NOTE: the console stores the owner pointer property by address of
         // a zero vector; the port stores the entity as the other bodies do.
-        rigidBody = TargetableBCreateBody(physics::CalcFilterInfo(kTargetLayer, collisionGroup, 0, 0), field_208,
+        rigidBody = SystemCrackerDroneCreateBody(physics::CalcFilterInfo(kTargetLayer, collisionGroup, 0, 0), field_208,
                                           field_208 - field_20C + kCapsuleClearance, field_220, field_1EC == 0.0f,
                                           GetDebugName());
 
@@ -977,18 +977,18 @@ void TargetableB::OnTargetStateChanged()
     }
 }
 
-// @func 0x00192220 TargetableB::SetFlag80
-void TargetableB::SetFlag80(bool on, int part)
+// @func 0x00192220 SystemCrackerDrone::SetFlag80
+void SystemCrackerDrone::SetFlag80(bool on, int part)
 {
     Entity::SetFlag80(on, part);
     ToggleBodyInWorld(rigidBody, bodyAction, on, !on && GetTargetState() == 2);
 }
 
-// @func 0x001924F8 TargetableB::GetRenderId
-uint32_t TargetableB::GetRenderId() { return BodyCollisionGroup(this, collisionGroup); }
+// @func 0x001924F8 SystemCrackerDrone::GetRenderId
+uint32_t SystemCrackerDrone::GetRenderId() { return BodyCollisionGroup(this, collisionGroup); }
 
-// @func 0x001975DC TargetableB::SetRenderId
-void TargetableB::SetRenderId(uint32_t id)
+// @func 0x001975DC SystemCrackerDrone::SetRenderId
+void SystemCrackerDrone::SetRenderId(uint32_t id)
 {
     if (PhysicsWorldPresent() && rigidBody)
         RigidBodySetCollisionGroup(rigidBody, id);
@@ -1013,8 +1013,8 @@ constexpr uint32_t kMsg_TargetDropped = ape::NameHash("OnKeyDropped");
 constexpr uint64_t kClass_Carried = 1ull << 17;
 } // namespace
 
-// @func 0x001943F0 TargetableB::AddWatcher
-bool TargetableB::AddWatcher(void* watcher)
+// @func 0x001943F0 SystemCrackerDrone::AddWatcher
+bool SystemCrackerDrone::AddWatcher(void* watcher)
 {
     Entity::AddWatcher(watcher);
     if (!stacking)
@@ -1036,8 +1036,8 @@ bool TargetableB::AddWatcher(void* watcher)
     return true;
 }
 
-// @func 0x0018E384 TargetableA::AddWatcher
-bool TargetableA::AddWatcher(void* watcher)
+// @func 0x0018E384 SystemCrackerShip::AddWatcher
+bool SystemCrackerShip::AddWatcher(void* watcher)
 {
     Entity::AddWatcher(watcher);
     auto* instance = static_cast<ape::ApeAnimScriptInstance*>(static_cast<Entity*>(watcher)->GetAnimScript());
@@ -1055,8 +1055,8 @@ bool TargetableA::AddWatcher(void* watcher)
     return false;
 }
 
-// @func 0x00197210 TargetableB::UpdateFade
-void TargetableB::UpdateFade()
+// @func 0x00197210 SystemCrackerDrone::UpdateFade
+void SystemCrackerDrone::UpdateFade()
 {
     Entity::UpdateFade();
     bool on = flashing;
@@ -1079,8 +1079,8 @@ void TargetableB::UpdateFade()
     SetVisible(false, true, true, false);
 }
 
-// @func 0x00195F70 TargetableB::Update
-bool TargetableB::Update(float dt)
+// @func 0x00195F70 SystemCrackerDrone::Update
+bool SystemCrackerDrone::Update(float dt)
 {
     enum : int { kState_Spawn = 0, kState_Appear = 1, kState_Active = 2, kState_Ready = 3, kState_Gone = 6 };
     constexpr uint32_t kHud_Race = ape::NameHash("ScoreMenu");  // NOTE: element name unknown
@@ -1135,8 +1135,8 @@ bool TargetableB::Update(float dt)
     return ScriptedEntity::Update(dt);
 }
 
-// @func 0x001936E8 TargetableB::PostUpdate
-bool TargetableB::PostUpdate(float dt)
+// @func 0x001936E8 SystemCrackerDrone::PostUpdate
+bool SystemCrackerDrone::PostUpdate(float dt)
 {
     enum : int { kState_Active = 2, kState_Ready = 3, kState_Expired = 4, kState_Gone = 6, kState_Finished = 7,
                  kState_Dead = 8 };
@@ -1230,7 +1230,7 @@ bool TargetableB::PostUpdate(float dt)
         activeScriptPending = false;
     }
     aliveTime += dt;
-    const float lifetime = static_cast<const TargetableDefB*>(def)->field_C0;
+    const float lifetime = static_cast<const SystemCrackerDroneDef*>(def)->field_C0;
     if (lifetime >= 0.0f && aliveTime >= lifetime) {
         SetTargetState(kState_Expired);
         return true;
@@ -1255,8 +1255,8 @@ bool TargetableB::PostUpdate(float dt)
     return true;
 }
 
-// @func 0x0019521C TargetableB::FarthestPoint
-ape::Vec3 TargetableB::FarthestPoint(const TargetableB* target, const ape::Vec3& origin, const ape::Vec3& start)
+// @func 0x0019521C SystemCrackerDrone::FarthestPoint
+ape::Vec3 SystemCrackerDrone::FarthestPoint(const SystemCrackerDrone* target, const ape::Vec3& origin, const ape::Vec3& start)
 {
     ape::Vec3 farthest = start;
     float best = Distance3(start, origin);
@@ -1276,8 +1276,8 @@ ape::Vec3 TargetableB::FarthestPoint(const TargetableB* target, const ape::Vec3&
     return farthest;
 }
 
-// @func 0x00197430 TargetableB::CollidesWith
-bool TargetableB::CollidesWith(const Entity* other)
+// @func 0x00197430 SystemCrackerDrone::CollidesWith
+bool SystemCrackerDrone::CollidesWith(const Entity* other)
 {
     // NOTE: the names of the two definitions are unknown (the second is the
     // wind module's resource B).
@@ -1309,13 +1309,13 @@ bool TargetableB::CollidesWith(const Entity* other)
     if (other->typeBits[0] & kType_StackableTarget) {
         if (!field_29D)
             return false;
-        const auto* target = static_cast<const TargetableB*>(other);
+        const auto* target = static_cast<const SystemCrackerDrone*>(other);
         if (target->stacking || target->field_29E || stacking || field_29E)
             return false;
-        const TargetableB* otherRoot = target;
+        const SystemCrackerDrone* otherRoot = target;
         while (otherRoot->parent)
             otherRoot = otherRoot->parent;
-        const TargetableB* ownRoot = this;
+        const SystemCrackerDrone* ownRoot = this;
         while (ownRoot->parent)
             ownRoot = ownRoot->parent;
         return otherRoot != ownRoot;
@@ -1323,7 +1323,7 @@ bool TargetableB::CollidesWith(const Entity* other)
     return otherDef != kDef_HealthDynamic;
 }
 
-void TargetableB::TurnHeading(float factor)
+void SystemCrackerDrone::TurnHeading(float factor)
 {
     constexpr float kTwoPi = 6.283f;
     constexpr float kPi = 3.1415f;
@@ -1343,7 +1343,7 @@ void TargetableB::TurnHeading(float factor)
     field_1E8 = heading;
 }
 
-void TargetableB::PushAwayFrom(const Entity* other, const ape::Vec3& normal)
+void SystemCrackerDrone::PushAwayFrom(const Entity* other, const ape::Vec3& normal)
 {
     constexpr float kMinLength = 0.1f;
     ape::Vec3 away{ Position().x - other->Position().x, Position().y - other->Position().y,
@@ -1367,14 +1367,14 @@ void TargetableB::PushAwayFrom(const Entity* other, const ape::Vec3& normal)
     TurnHeading(field_1F0 * ape::g_measuredFrameTime);
 }
 
-// @func 0x00196790 TargetableB::OnStep
-// @func 0x00197128 TargetableB::OnStep (thunk, +0x17C)
-void TargetableB::OnStep(const void* event)
+// @func 0x00196790 SystemCrackerDrone::OnStep
+// @func 0x00197128 SystemCrackerDrone::OnStep (thunk, +0x17C)
+void SystemCrackerDrone::OnStep(const void* event)
 {
-    constexpr uint32_t kType_TargetableA = 0x100;
+    constexpr uint32_t kType_SystemCrackerShip = 0x100;
     constexpr uint32_t kType_StackableTarget = 0x200;
     constexpr uint32_t kType_Bit22 = 0x00400000;      // NOTE: class of entities a stacking target passes through
-    constexpr uint32_t kDef_Slider = 0x9472876Du;     // NOTE: definition name unknown (see TargetableA::OnStep)
+    constexpr uint32_t kDef_Slider = 0x9472876Du;     // NOTE: definition name unknown (see SystemCrackerShip::OnStep)
     constexpr uint32_t kDef_Killer = ape::NameHash("PropellerA");  // NOTE: definition name unknown
     constexpr float kBounceAge = 1.0f;                // seconds in state before contacts may bounce
     constexpr float kWallNormalY = 0.1f;
@@ -1402,7 +1402,7 @@ void TargetableB::OnStep(const void* event)
         if (owner) {
             if (owner->typeBits[0] & kType_Bit22)
                 return;
-            if (owner->typeBits[0] & kType_TargetableA)
+            if (owner->typeBits[0] & kType_SystemCrackerShip)
                 ContactEventDisable(event);
         }
         if (holder)
@@ -1417,10 +1417,10 @@ void TargetableB::OnStep(const void* event)
                 ContactEventDisable(event);
                 return;
             }
-            const TargetableB* otherRoot = static_cast<const TargetableB*>(owner);
+            const SystemCrackerDrone* otherRoot = static_cast<const SystemCrackerDrone*>(owner);
             while (otherRoot->parent)
                 otherRoot = otherRoot->parent;
-            const TargetableB* ownRoot = this;
+            const SystemCrackerDrone* ownRoot = this;
             while (ownRoot->parent)
                 ownRoot = ownRoot->parent;
             if (otherRoot == ownRoot) {
@@ -1479,8 +1479,8 @@ void TargetableB::OnStep(const void* event)
         ContactEventSetFriction(event, 1.0f);
 }
 
-// @func 0x00195440 TargetableB::UpdateDriving
-void TargetableB::UpdateDriving(float dt)
+// @func 0x00195440 SystemCrackerDrone::UpdateDriving
+void SystemCrackerDrone::UpdateDriving(float dt)
 {
     constexpr float kTwoPi = 6.283f;
     constexpr float kActiveHeight = 15.0f;    // only targets near the minigame's height drive
@@ -1491,7 +1491,7 @@ void TargetableB::UpdateDriving(float dt)
 
     if (dt <= 0.0f || field_29E || stacking)
         return;
-    auto* minigame = static_cast<gameplay::MinigameB20630*>(gameplay::ActiveMinigame());
+    auto* minigame = static_cast<gameplay::SystemCrackerGame*>(gameplay::ActiveMinigame());
     if (!minigame)
         return;
     auto nearMinigameHeight = [&] {
@@ -1605,8 +1605,8 @@ void TargetableB::UpdateDriving(float dt)
     RigidBodySetGravityFactor(rigidBody, field_220);
 }
 
-// @func 0x00192F00 TargetableB::Damage
-bool TargetableB::Damage(float amount, Entity* source, uint32_t type)
+// @func 0x00192F00 SystemCrackerDrone::Damage
+bool SystemCrackerDrone::Damage(float amount, Entity* source, uint32_t type)
 {
     if (amount <= 0.0f)
         return true;
@@ -1630,15 +1630,15 @@ bool TargetableB::Damage(float amount, Entity* source, uint32_t type)
     return health > 0.0f;
 }
 
-// @func 0x00197150 TargetableB::HandleMessage
-void TargetableB::HandleMessage(const EntityMessage& msg)
+// @func 0x00197150 SystemCrackerDrone::HandleMessage
+void SystemCrackerDrone::HandleMessage(const EntityMessage& msg)
 {
     if (msg.id == kMsg_KillOrder && msg.argument == kKillOrder_All && !IgnoresKillOrder(this))
         Damage(maxHealth, nullptr, 0);
 }
 
-// @func 0x00194160 TargetableB::SetTransform
-void TargetableB::SetTransform(const ape::Matrix34& m)
+// @func 0x00194160 SystemCrackerDrone::SetTransform
+void SystemCrackerDrone::SetTransform(const ape::Matrix34& m)
 {
     Entity::SetTransform(m);
     if (rigidBody)
@@ -1647,49 +1647,49 @@ void TargetableB::SetTransform(const ape::Matrix34& m)
         static_cast<levels::ai::AIController*>(listener)->SetTransform(m);
 }
 
-// @func 0x00193270 TargetableB::CanInteractWith
-bool TargetableB::CanInteractWith(Entity* other, int kind, float* priority)
+// @func 0x00193270 SystemCrackerDrone::CanInteractWith
+bool SystemCrackerDrone::CanInteractWith(Entity* other, int kind, float* priority)
 {
     if (GetTargetState() != 2 && GetTargetState() < 8)
         return false;
     return CanBePickedUp(other, kind, Def()->damage, refusedPartner, priority);
 }
 
-// @func 0x00192370 TargetableB::SetVelocity
-void TargetableB::SetVelocity(const ape::Vec3& velocity) { SetBodyVelocity(rigidBody, velocity); }
+// @func 0x00192370 SystemCrackerDrone::SetVelocity
+void SystemCrackerDrone::SetVelocity(const ape::Vec3& velocity) { SetBodyVelocity(rigidBody, velocity); }
 
-// @func 0x00192464 TargetableB::GetVelocity
-ape::Vec3 TargetableB::GetVelocity() { return BodyVelocity(); }
+// @func 0x00192464 SystemCrackerDrone::GetVelocity
+ape::Vec3 SystemCrackerDrone::GetVelocity() { return BodyVelocity(); }
 
-// @func 0x001931C0 TargetableB::GetAimPoint
-ape::Vec3 TargetableB::GetAimPoint() { return BodyMassCenter(); }
+// @func 0x001931C0 SystemCrackerDrone::GetAimPoint
+ape::Vec3 SystemCrackerDrone::GetAimPoint() { return BodyMassCenter(); }
 
-// @func 0x001925B0 TargetableB::CanBeDamaged
-bool TargetableB::CanBeDamaged() const { return Def()->damage.CanHurt(); }
+// @func 0x001925B0 SystemCrackerDrone::CanBeDamaged
+bool SystemCrackerDrone::CanBeDamaged() const { return Def()->damage.CanHurt(); }
 
-// @func 0x00192610 TargetableB::OnHitCategory0
-void TargetableB::OnHitCategory0(EntityHitRecord& hit) { HitCollision(Def()->damage, hit); }
+// @func 0x00192610 SystemCrackerDrone::OnHitCategory0
+void SystemCrackerDrone::OnHitCategory0(EntityHitRecord& hit) { HitCollision(Def()->damage, hit); }
 
-// @func 0x00192750 TargetableB::OnHitCategory1
-void TargetableB::OnHitCategory1(EntityHitRecord& hit) { HitImpact(Def()->damage, hit); }
+// @func 0x00192750 SystemCrackerDrone::OnHitCategory1
+void SystemCrackerDrone::OnHitCategory1(EntityHitRecord& hit) { HitImpact(Def()->damage, hit); }
 
-// @func 0x001929D0 TargetableB::OnHitCategory2
+// @func 0x001929D0 SystemCrackerDrone::OnHitCategory2
 // Unlike the props, only positive blast damage is applied.
-void TargetableB::OnHitCategory2(EntityHitRecord& hit) { HitBlast(Def()->damage, hit, true); }
+void SystemCrackerDrone::OnHitCategory2(EntityHitRecord& hit) { HitBlast(Def()->damage, hit, true); }
 
-// @func 0x00192C50 TargetableB::OnHitCategory3
-void TargetableB::OnHitCategory3(EntityHitRecord& hit) { HitEnvironment(Def()->damage, hit); }
+// @func 0x00192C50 SystemCrackerDrone::OnHitCategory3
+void SystemCrackerDrone::OnHitCategory3(EntityHitRecord& hit) { HitEnvironment(Def()->damage, hit); }
 
-// @func 0x00192E40 TargetableB::OnHitCategory4
-void TargetableB::OnHitCategory4(EntityHitRecord& hit) { HitProjectile(Def()->damage, hit, kType_Projectile); }
+// @func 0x00192E40 SystemCrackerDrone::OnHitCategory4
+void SystemCrackerDrone::OnHitCategory4(EntityHitRecord& hit) { HitProjectile(Def()->damage, hit, kType_Projectile); }
 
-// @func 0x001931B4 TargetableB::ProjectileDamageScale
-float TargetableB::ProjectileDamageScale() const { return Def()->damage.projectileScale; }
+// @func 0x001931B4 SystemCrackerDrone::ProjectileDamageScale
+float SystemCrackerDrone::ProjectileDamageScale() const { return Def()->damage.projectileScale; }
 
-// -- TargetableA (vtable 0x00B14B98; damage block at definition +0xC4) ----------------
+// -- SystemCrackerShip (vtable 0x00B14B98; damage block at definition +0xC4) ----------------
 
-// @func 0x00184830 TargetableA::Release
-bool TargetableA::Release(bool kill)
+// @func 0x00184830 SystemCrackerShip::Release
+bool SystemCrackerShip::Release(bool kill)
 {
     if (kill) {
         SetTargetState(6);
@@ -1698,8 +1698,8 @@ bool TargetableA::Release(bool kill)
     return ScriptedEntity::Release(kill);
 }
 
-// @func 0x0017DB34 TargetableA::SetTargetState
-void TargetableA::SetTargetState(int state)
+// @func 0x0017DB34 SystemCrackerShip::SetTargetState
+void SystemCrackerShip::SetTargetState(int state)
 {
     GetTargetState97();
     EntitySetState(this, 0, state);
@@ -1707,11 +1707,11 @@ void TargetableA::SetTargetState(int state)
     OnTargetStateChanged();
 }
 
-// @func 0x00188388 TargetableA::OnTargetStateChanged
+// @func 0x00188388 SystemCrackerShip::OnTargetStateChanged
 // Entry work of the figure's states: 1 builds the body, 4 starts play (and
 // moves on to 3), 3 puts the follow points back on their anchors, 2 and 7
 // stop the body, 200 picks a random push direction and hides the figure.
-void TargetableA::OnTargetStateChanged()
+void SystemCrackerShip::OnTargetStateChanged()
 {
     enum : int {
         kState_Spawn = 1, kState_Follow = 2, kState_Play = 3, kState_Start = 4, kState_Intro = 7,
@@ -1763,12 +1763,12 @@ void TargetableA::OnTargetStateChanged()
     }
 }
 
-// State 1: the figure's capsule body (see TargetableAFigureCreateBody) in
+// State 1: the figure's capsule body (see SystemCrackerShipFigureCreateBody) in
 // its own collision group, owned by this entity (contacts and entity events
 // come here), placed one unit above where the world object stands, at rest,
 // in the world; the skin's shots ignore the group. field_1A0 becomes the
 // figure's extent (1.5, 7, 1.5).
-void TargetableA::CreateFigureBody()
+void SystemCrackerShip::CreateFigureBody()
 {
     constexpr uint32_t kBodyOwnerTypeKey = ape::NameHash("OwnerType");
     constexpr uint32_t kBodyOwnerPtrKey = ape::NameHash("OwnerPtr");
@@ -1779,7 +1779,7 @@ void TargetableA::CreateFigureBody()
     field_1A0 = {1.5f, 7.0f, 1.5f, 0.0f};
     if (collisionGroup == 0 || collisionGroup == ~0u)
         collisionGroup = PhysicsWorldNewCollisionGroup();
-    rigidBody = TargetableAFigureCreateBody(physics::CalcFilterInfo(kFigureLayer, collisionGroup, 0, 0),
+    rigidBody = SystemCrackerShipFigureCreateBody(physics::CalcFilterInfo(kFigureLayer, collisionGroup, 0, 0),
                                             bodyGravityFactor, GetDebugName());
     RigidBodySetProperty(rigidBody, kBodyOwnerTypeKey, kBodyOwner_Entity);
     RigidBodySetProperty(rigidBody, kBodyOwnerPtrKey, reinterpret_cast<uintptr_t>(this));
@@ -1804,7 +1804,7 @@ void TargetableA::CreateFigureBody()
 
 // State 3: every follow point starts at rest on its anchor (in the figure's
 // frame), and the tail on the model part.
-void TargetableA::ResetFollowPoints()
+void SystemCrackerShip::ResetFollowPoints()
 {
     for (FollowPoint& point : followPoints) {
         ape::Matrix34TransformPoint(point.anchor, point.offset, transform);
@@ -1817,7 +1817,7 @@ void TargetableA::ResetFollowPoints()
 }
 
 // The tail at rest on its anchor on the model part (nothing without one).
-void TargetableA::SnapTailToModelPart()
+void SystemCrackerShip::SnapTailToModelPart()
 {
     if (!model || !model->GetFirstChild())
         return;
@@ -1838,7 +1838,7 @@ void TargetableA::SnapTailToModelPart()
 // root on the figure (stiff, height only), four feet at (+-1, 0, +-1) and
 // the tail on the model part. Then play (state 3); the beam starts at the
 // figure.
-void TargetableA::StartPlay()
+void SystemCrackerShip::StartPlay()
 {
     constexpr uint32_t kScript_StartPlayer1 = 0x063Fu;     // NOTE: small ids, names unknown
     constexpr uint32_t kScript_StartPlayer2 = 0x065Eu;
@@ -1904,30 +1904,30 @@ void TargetableA::StartPlay()
     beamPosition = transform.translation;
 }
 
-// @func 0x00184934 TargetableA::SetFlag80
-void TargetableA::SetFlag80(bool on, int part)
+// @func 0x00184934 SystemCrackerShip::SetFlag80
+void SystemCrackerShip::SetFlag80(bool on, int part)
 {
     Entity::SetFlag80(on, part);
     ToggleBodyInWorld(rigidBody, bodyAction, on, !on && GetTargetState() == 3);
 }
 
-// @func 0x00184C08 TargetableA::GetRenderId
-uint32_t TargetableA::GetRenderId() { return BodyCollisionGroup(this, collisionGroup); }
+// @func 0x00184C08 SystemCrackerShip::GetRenderId
+uint32_t SystemCrackerShip::GetRenderId() { return BodyCollisionGroup(this, collisionGroup); }
 
-// @func 0x001882B8 TargetableA::GetTargetState
-int TargetableA::GetTargetState() { return EntityGetState(this, 0); }
+// @func 0x001882B8 SystemCrackerShip::GetTargetState
+int SystemCrackerShip::GetTargetState() { return EntityGetState(this, 0); }
 
-// @func 0x0018CDDC TargetableA::GetTargetState97
-int TargetableA::GetTargetState97() { return GetTargetState(); }
+// @func 0x0018CDDC SystemCrackerShip::GetTargetState97
+int SystemCrackerShip::GetTargetState97() { return GetTargetState(); }
 
-// @func 0x00185B04 TargetableA::InteractionOffer
-uint32_t TargetableA::InteractionOffer(int kind, Entity* /*other*/) { return Def()->targetingFlags[kind]; }
+// @func 0x00185B04 SystemCrackerShip::InteractionOffer
+uint32_t SystemCrackerShip::InteractionOffer(int kind, Entity* /*other*/) { return Def()->targetingFlags[kind]; }
 
-// @func 0x00185AEC TargetableA::InteractionNeeds
-uint32_t TargetableA::InteractionNeeds(int kind, Entity* /*other*/) { return Def()->targetingFlags[kind]; }
+// @func 0x00185AEC SystemCrackerShip::InteractionNeeds
+uint32_t SystemCrackerShip::InteractionNeeds(int kind, Entity* /*other*/) { return Def()->targetingFlags[kind]; }
 
-// @func 0x00185C9C TargetableA::FindModelPart
-ape::world::ApeObj* TargetableA::FindModelPart() const
+// @func 0x00185C9C SystemCrackerShip::FindModelPart
+ape::world::ApeObj* SystemCrackerShip::FindModelPart() const
 {
     if (!modelName)
         return nullptr;
@@ -1938,9 +1938,9 @@ ape::world::ApeObj* TargetableA::FindModelPart() const
     return nullptr;
 }
 
-// @func 0x0018CE38 TargetableA::OnStep
-// @func 0x0018D1A0 TargetableA::OnStep (thunk, +0x17C)
-void TargetableA::OnStep(const void* event)
+// @func 0x0018CE38 SystemCrackerShip::OnStep
+// @func 0x0018D1A0 SystemCrackerShip::OnStep (thunk, +0x17C)
+void SystemCrackerShip::OnStep(const void* event)
 {
     constexpr uint32_t kDef_Slider = 0x9472876Du;   // NOTE: definition name unknown
     constexpr float kWallNormalY = 0.1f;
@@ -1986,43 +1986,43 @@ void TargetableA::OnStep(const void* event)
     field_68C.PushBack(owner);
 }
 
-// @func 0x00188040 TargetableA::SetTransform
-void TargetableA::SetTransform(const ape::Matrix34& m)
+// @func 0x00188040 SystemCrackerShip::SetTransform
+void SystemCrackerShip::SetTransform(const ape::Matrix34& m)
 {
     Entity::SetTransform(m);
     if (rigidBody)
         MoveBody(rigidBody, m);
 }
 
-// @func 0x00185B28 TargetableA::CanInteractWith
-bool TargetableA::CanInteractWith(Entity* other, int kind, float* priority)
+// @func 0x00185B28 SystemCrackerShip::CanInteractWith
+bool SystemCrackerShip::CanInteractWith(Entity* other, int kind, float* priority)
 {
     if (GetTargetState() != 3 && GetTargetState() < 11)
         return false;
     return CanBePickedUp(other, kind, Def()->damage, refusedPartner, priority);
 }
 
-// @func 0x00184A80 TargetableA::SetVelocity
-void TargetableA::SetVelocity(const ape::Vec3& velocity) { SetBodyVelocity(rigidBody, velocity); }
+// @func 0x00184A80 SystemCrackerShip::SetVelocity
+void SystemCrackerShip::SetVelocity(const ape::Vec3& velocity) { SetBodyVelocity(rigidBody, velocity); }
 
-// @func 0x00184B74 TargetableA::GetVelocity
-ape::Vec3 TargetableA::GetVelocity() { return BodyVelocity(); }
+// @func 0x00184B74 SystemCrackerShip::GetVelocity
+ape::Vec3 SystemCrackerShip::GetVelocity() { return BodyVelocity(); }
 
-// @func 0x00185AC8 TargetableA::GetAimPoint
+// @func 0x00185AC8 SystemCrackerShip::GetAimPoint
 // The figure reports its own position, not the body's.
-ape::Vec3 TargetableA::GetAimPoint() { return Position(); }
+ape::Vec3 SystemCrackerShip::GetAimPoint() { return Position(); }
 
-// @func 0x00184CC0 TargetableA::CanBeDamaged
-bool TargetableA::CanBeDamaged() const { return Def()->damage.CanHurt(); }
+// @func 0x00184CC0 SystemCrackerShip::CanBeDamaged
+bool SystemCrackerShip::CanBeDamaged() const { return Def()->damage.CanHurt(); }
 
-// @func 0x00184D20 TargetableA::OnHitCategory0
-void TargetableA::OnHitCategory0(EntityHitRecord& hit) { HitCollision(Def()->damage, hit); }
+// @func 0x00184D20 SystemCrackerShip::OnHitCategory0
+void SystemCrackerShip::OnHitCategory0(EntityHitRecord& hit) { HitCollision(Def()->damage, hit); }
 
-// @func 0x001850F0 TargetableA::OnHitCategory2
-void TargetableA::OnHitCategory2(EntityHitRecord& hit) { HitBlast(Def()->damage, hit, false); }
+// @func 0x001850F0 SystemCrackerShip::OnHitCategory2
+void SystemCrackerShip::OnHitCategory2(EntityHitRecord& hit) { HitBlast(Def()->damage, hit, false); }
 
-// @func 0x00184E60 TargetableA::OnHitCategory1
-void TargetableA::OnHitCategory1(EntityHitRecord& hit)
+// @func 0x00184E60 SystemCrackerShip::OnHitCategory1
+void SystemCrackerShip::OnHitCategory1(EntityHitRecord& hit)
 {
     if (impactCooldown > 0.0f)
         return;
@@ -2030,9 +2030,9 @@ void TargetableA::OnHitCategory1(EntityHitRecord& hit)
     propdamage::Impact(*this, rigidBody, Def()->damage, hit);
 }
 
-// @func 0x00185370 TargetableA::OnHitCategory3
+// @func 0x00185370 SystemCrackerShip::OnHitCategory3
 // Hits with damage bits push with a fixed strength and use their own damage type.
-void TargetableA::OnHitCategory3(EntityHitRecord& hit)
+void SystemCrackerShip::OnHitCategory3(EntityHitRecord& hit)
 {
     constexpr uint32_t kType_EnvironmentBits = ape::NameHash("Laser");
     if (environmentCooldown > 0.0f)
@@ -2050,9 +2050,9 @@ void TargetableA::OnHitCategory3(EntityHitRecord& hit)
                                          hit.damageBits != 0 ? kType_EnvironmentBits : kType_Environment));
 }
 
-// @func 0x001856B0 TargetableA::OnHitCategory4
+// @func 0x001856B0 SystemCrackerShip::OnHitCategory4
 // The figure ignores its own projectiles and those of type-8 sources.
-void TargetableA::OnHitCategory4(EntityHitRecord& hit)
+void SystemCrackerShip::OnHitCategory4(EntityHitRecord& hit)
 {
     Entity* source = hit.source;
     if (source == this || (source && (source->typeBits[0] & kType_IgnoredByFigures)))
@@ -2060,8 +2060,8 @@ void TargetableA::OnHitCategory4(EntityHitRecord& hit)
     HitProjectile(Def()->damage, hit, kType_Projectile);
 }
 
-// @func 0x00185ABC TargetableA::ProjectileDamageScale
-float TargetableA::ProjectileDamageScale() const { return Def()->damage.projectileScale; }
+// @func 0x00185ABC SystemCrackerShip::ProjectileDamageScale
+float SystemCrackerShip::ProjectileDamageScale() const { return Def()->damage.projectileScale; }
 
 // -- CompoundEntity (vtable 0x00B14730; damage block at definition +0xC4) -------------
 
@@ -2142,8 +2142,8 @@ void CompoundEntity::AddHealth(float amount)
     health = ClampHealth(lead->health, maxHealth);
 }
 
-// @func 0x001857A0 TargetableA::Damage
-bool TargetableA::Damage(float amount, Entity* source, uint32_t type)
+// @func 0x001857A0 SystemCrackerShip::Damage
+bool SystemCrackerShip::Damage(float amount, Entity* source, uint32_t type)
 {
     constexpr int kState_Destroyed = 11;
     constexpr uint32_t kVar_LastAttackerDef = ape::NameHash("entityType");
@@ -2177,8 +2177,8 @@ bool TargetableA::Damage(float amount, Entity* source, uint32_t type)
     return health > 0.0f;
 }
 
-// @func 0x0018E0C0 TargetableA::HandleMessage
-void TargetableA::HandleMessage(const EntityMessage& msg)
+// @func 0x0018E0C0 SystemCrackerShip::HandleMessage
+void SystemCrackerShip::HandleMessage(const EntityMessage& msg)
 {
     constexpr uint32_t kMsg_Teleport = ape::NameHash("teleport");
     constexpr uint32_t kMsg_TeleportComplete = ape::NameHash("TeleportComplete");
@@ -2218,7 +2218,7 @@ void TargetableA::HandleMessage(const EntityMessage& msg)
         if (!scoring || ScoringPaid(scoring))
             break;
         const int points = int(ScoringValue(scoring));
-        if (auto* lead = static_cast<TargetableA*>(PlayerEntity(0)))
+        if (auto* lead = static_cast<SystemCrackerShip*>(PlayerEntity(0)))
             lead->comboScore += points * int(combo / 10) + points;
         ScoringAward(scoring, points, int(combo / 10) + 1);
         ScoringSetPaid(scoring);
@@ -2235,8 +2235,8 @@ void TargetableA::HandleMessage(const EntityMessage& msg)
     }
 }
 
-// @func 0x0018E8E8 TargetableA::AddHealth
-void TargetableA::AddHealth(float amount)
+// @func 0x0018E8E8 SystemCrackerShip::AddHealth
+void SystemCrackerShip::AddHealth(float amount)
 {
     if (healthMode != 1) {
         health = ClampHealth(health + amount, maxHealth);
@@ -2669,7 +2669,7 @@ Entity* PushBlockDef::Spawn(EntityPlacement* placement)
 {
     constexpr uint32_t kFlag_Bit31 = 0x80000000u, kFlag_Bit29 = 0x20000000u;
     // NOTE: the console passes a module global (0x00B16098) as field_28.
-    objects::InstanceDescB16088 desc(4, 0x80, InstanceName(placement), this, nullptr, "", ape::world::kWorldIdentity,
+    objects::PushBlockInstanceDesc desc(4, 0x80, InstanceName(placement), this, nullptr, "", ape::world::kWorldIdentity,
                                      ape::world::kWorldUnitScale, (blockFlags & kFlag_Bit31) != 0,
                                      (blockFlags & kFlag_Bit29) != 0, false, true, false, true, false, false, 0,
                                      0xFF, 0);
@@ -2685,7 +2685,7 @@ Entity* PushBlockDef::Spawn(EntityPlacement* placement)
 }
 
 // @func 0x001B4A10 PushBlock::PushBlock
-PushBlock::PushBlock(const objects::InstanceDescB16088& desc) : ScriptedEntity(desc)
+PushBlock::PushBlock(const objects::PushBlockInstanceDesc& desc) : ScriptedEntity(desc)
 {
     pushSpeed = desc.field_DC;
 
@@ -3390,15 +3390,15 @@ bool PushBlock::CanInteractWith(Entity* other, int kind, float* priority)
     return Entity::CanInteractWith(other, kind, priority);
 }
 
-// -- TargetableCBase (vtable 0x00B18B48; damage block at definition +0xE8) -----------
+// -- ItemBase (vtable 0x00B18B48; damage block at definition +0xE8) -----------
 
 namespace {
 // Environment reaction that hurts at full strength. NOTE: name unknown.
 constexpr uint32_t kReaction_Water = ape::NameHash("Water");
 } // namespace
 
-// @func 0x001FAE1C TargetableCBase::Release
-bool TargetableCBase::Release(bool kill)
+// @func 0x001FAE1C ItemBase::Release
+bool ItemBase::Release(bool kill)
 {
     if (kill) {
         SetTargetState(4, 0);
@@ -3412,7 +3412,7 @@ bool TargetableCBase::Release(bool kill)
     return ScriptedEntity::Release(kill);
 }
 
-void TargetableCBase::AddNavObstacle()
+void ItemBase::AddNavObstacle()
 {
     if (!Slot42())
         return;
@@ -3422,8 +3422,8 @@ void TargetableCBase::AddNavObstacle()
     navObstacle = NavAddBodyObstacle(rigidBody, bounds, GetDebugName(), mask);
 }
 
-// @func 0x001FC6E8 TargetableCBase::CanInteractWith
-bool TargetableCBase::CanInteractWith(Entity* other, int kind, float* priority)
+// @func 0x001FC6E8 ItemBase::CanInteractWith
+bool ItemBase::CanInteractWith(Entity* other, int kind, float* priority)
 {
     constexpr uint32_t kHit_NoInteract = 1u << 31;
     constexpr uint32_t kHit_NoThrowAt = 1u << 20;
@@ -3434,7 +3434,7 @@ bool TargetableCBase::CanInteractWith(Entity* other, int kind, float* priority)
 
     if (((targetFlags >> 12) & 0xF) != 1)
         return false;
-    const TargetableDefC* targetDef = Def();
+    const ItemDef* targetDef = Def();
     const uint32_t hit = targetDef->hitFlags;
     switch (kind) {
     case 0:
@@ -3485,8 +3485,8 @@ bool TargetableCBase::CanInteractWith(Entity* other, int kind, float* priority)
     }
 }
 
-// @func 0x001FAF44 TargetableCBase::SetFlag80
-void TargetableCBase::SetFlag80(bool on, int part)
+// @func 0x001FAF44 ItemBase::SetFlag80
+void ItemBase::SetFlag80(bool on, int part)
 {
     Entity::SetFlag80(on, part);
     if (!rigidBody || RigidBodyInWorld(rigidBody) != on)
@@ -3502,8 +3502,8 @@ void TargetableCBase::SetFlag80(bool on, int part)
     }
 }
 
-// @func 0x001F9F70 TargetableCBase::SetTargetState
-void TargetableCBase::SetTargetState(int32_t state, uint32_t arg)
+// @func 0x001F9F70 ItemBase::SetTargetState
+void ItemBase::SetTargetState(int32_t state, uint32_t arg)
 {
     (void)arg;
     if ((targetFlags >> 12) == uint32_t(state))
@@ -3531,8 +3531,8 @@ void TargetableCBase::SetTargetState(int32_t state, uint32_t arg)
     targetFlags = uint16_t((uint32_t(state) << 12) | (targetFlags & 0xFFF));
 }
 
-// @func 0x001FF4B0 TargetableCLinked::Release
-bool TargetableCLinked::Release(bool kill)
+// @func 0x001FF4B0 CollectItem::Release
+bool CollectItem::Release(bool kill)
 {
     if (kill) {
         GameWorldDequeueCallbacks(3, this);
@@ -3541,19 +3541,19 @@ bool TargetableCLinked::Release(bool kill)
             linked = nullptr;
         }
     }
-    return TargetableCBase::Release(kill);
+    return ItemBase::Release(kill);
 }
 
 namespace {
-// TargetableCLinkedDef::linkFlags bits read by the collect code.
+// CollectItemDef::linkFlags bits read by the collect code.
 constexpr uint32_t kLinkDef_Treasure = 0x08000000u;      // bit 27: a treasure (returned through the microgame)
 constexpr uint32_t kLinkDef_ForcedCollect = 0x02000000u; // bit 25: collected even with the auto collect forced on
 constexpr uint64_t kClass_PlayerControlled = 0x1;         // class bit 0
 constexpr uint64_t kClass_NoCollect = 0x100;              // class bit 8. NOTE: meaning unknown
 } // namespace
 
-// @func 0x00201EA4 TargetableCLinked::InteractionBegin
-bool TargetableCLinked::InteractionBegin(Entity* user)
+// @func 0x00201EA4 CollectItem::InteractionBegin
+bool CollectItem::InteractionBegin(Entity* user)
 {
     const game::JobManager* jobs = game::GetJobManager();
     if (jobs && jobs->failingGoal)
@@ -3565,12 +3565,12 @@ bool TargetableCLinked::InteractionBegin(Entity* user)
     if (interacting && interacting->HasTypeBit(3))
         static_cast<Character*>(interacting)->LeaveInteractState();
     g_game->ShowPrompt(user, "$STR_TREASURE_OBJECTIVE", "$BUTTON_X $STR_YES $BUTTON_CIRCLE $STR_NO",
-                       &TargetableCLinked::OnReturnPromptYes, this, nullptr, nullptr, true, true);
+                       &CollectItem::OnReturnPromptYes, this, nullptr, nullptr, true, true);
     return true;
 }
 
-// @func 0x001FF640 TargetableCLinked::CanInteractWith
-bool TargetableCLinked::CanInteractWith(Entity* other, int kind, float* priority)
+// @func 0x001FF640 CollectItem::CanInteractWith
+bool CollectItem::CanInteractWith(Entity* other, int kind, float* priority)
 {
     constexpr uint32_t kLinkDef_AlwaysNear = 0x02000000u;   // bit 25 (kLinkDef_ForcedCollect)
     constexpr uint32_t kAbility_Collect = 3;                // NOTE: ability name unknown
@@ -3578,11 +3578,11 @@ bool TargetableCLinked::CanInteractWith(Entity* other, int kind, float* priority
 
     if (kind == 2)
         return false;
-    const TargetableCLinkedDef* linkDef = LinkedDef();
+    const CollectItemDef* linkDef = LinkedDef();
     if ((linkDef->linkFlags & kLinkDef_Treasure) && !g_itemCollectTreasureAutoCollectEnabled.Get()) {
         if (kind == 4 || (kind == 3 && g_game->ReturnTreasureActive()))
             return false;
-        return TargetableCBase::CanInteractWith(other, kind, priority);
+        return ItemBase::CanInteractWith(other, kind, priority);
     }
 
     const uint32_t targetState = (targetFlags >> 12) & 0xF;
@@ -3592,7 +3592,7 @@ bool TargetableCLinked::CanInteractWith(Entity* other, int kind, float* priority
     if (!reach || !Entity::CanInteractWith(other, kind, priority)) {
         if (linked || targetState >= 5)
             return false;
-        return TargetableCBase::CanInteractWith(other, kind, priority);
+        return ItemBase::CanInteractWith(other, kind, priority);
     }
 
     auto distanceSq = [&] {
@@ -3638,7 +3638,7 @@ bool TargetableCLinked::CanInteractWith(Entity* other, int kind, float* priority
     return false;
 }
 
-void TargetableCLinked::CollectBy(Entity* source)
+void CollectItem::CollectBy(Entity* source)
 {
     if (!source || !(source->classBits & kClass_PlayerControlled) || (source->classBits & kClass_NoCollect))
         return;
@@ -3649,8 +3649,8 @@ void TargetableCLinked::CollectBy(Entity* source)
     }
 }
 
-// @func 0x00201FC8 TargetableCLinked::OnHitCategory0
-void TargetableCLinked::OnHitCategory0(EntityHitRecord& hit)
+// @func 0x00201FC8 CollectItem::OnHitCategory0
+void CollectItem::OnHitCategory0(EntityHitRecord& hit)
 {
     const uint32_t linkFlags = LinkedDef()->linkFlags;
     if ((linkFlags & kLinkDef_Treasure) && !g_itemCollectTreasureAutoCollectEnabled.Get())
@@ -3662,10 +3662,10 @@ void TargetableCLinked::OnHitCategory0(EntityHitRecord& hit)
     CollectBy(hit.source);
 }
 
-// @func 0x00202098 TargetableCLinked::OnHitCategory1
-void TargetableCLinked::OnHitCategory1(EntityHitRecord& hit)
+// @func 0x00202098 CollectItem::OnHitCategory1
+void CollectItem::OnHitCategory1(EntityHitRecord& hit)
 {
-    const TargetableCLinkedDef* linkDef = LinkedDef();
+    const CollectItemDef* linkDef = LinkedDef();
     if ((linkDef->linkFlags & kLinkDef_Treasure) && !g_itemCollectTreasureAutoCollectEnabled.Get())
         return;
     if (hit.data.impact.damage * linkDef->damage.impactScale <= 0.0f)
@@ -3675,8 +3675,8 @@ void TargetableCLinked::OnHitCategory1(EntityHitRecord& hit)
     CollectBy(hit.source);
 }
 
-// @func 0x001FFA00 TargetableCLinked::BeginHudFlight
-void TargetableCLinked::BeginHudFlight()
+// @func 0x001FFA00 CollectItem::BeginHudFlight
+void CollectItem::BeginHudFlight()
 {
     constexpr uint32_t kReward_Coins = ape::NameHash("Monetary");  // reward kinds (definition rewardKind). NOTE: names from use
     constexpr uint32_t kReward_Mask = 0x0023FEECu;
@@ -3701,7 +3701,7 @@ void TargetableCLinked::BeginHudFlight()
         hudPath[0] = toScreen(view, object->GetWorldPosition());
 
     // The end: the counter's object (through the HUD view) or a fixed point.
-    const TargetableCLinkedDef* linkDef = LinkedDef();
+    const CollectItemDef* linkDef = LinkedDef();
     hudTarget = nullptr;
     auto endAtCounter = [&](uint32_t counter, const ape::TuningVec2& fallback) {
         if (linkDef->field_1C0) {
@@ -3754,8 +3754,8 @@ void TargetableCLinked::BeginHudFlight()
     hudFlightTime = 0.0f;
 }
 
-// @func 0x00202180 TargetableCLinked::UpdateHudFlight
-void TargetableCLinked::UpdateHudFlight(float dt)
+// @func 0x00202180 CollectItem::UpdateHudFlight
+void CollectItem::UpdateHudFlight(float dt)
 {
     constexpr uint32_t kState_Collected = ape::NameHash("HudCollectFinished");  // NOTE: state name not recovered
     const float lifetime = g_itemCollectHudCollectLifetimeMax.Get();
@@ -3814,16 +3814,16 @@ void TargetableCLinked::UpdateHudFlight(float dt)
     SetTargetState(4, 0);
 }
 
-// @func 0x00202588 TargetableCLinked::HudFlightCallback
+// @func 0x00202588 CollectItem::HudFlightCallback
 // NOTE: the console callback receives the frame time in a float register;
 // the PC world callback has none, so the app frame time is used.
-void TargetableCLinked::HudFlightCallback(void* /*owner*/, Entity* entity)
+void CollectItem::HudFlightCallback(void* /*owner*/, Entity* entity)
 {
-    static_cast<TargetableCLinked*>(entity)->UpdateHudFlight(GetAppRuntime().frameTime);
+    static_cast<CollectItem*>(entity)->UpdateHudFlight(GetAppRuntime().frameTime);
 }
 
-// @func 0x001FFF58 TargetableCLinked::Collect
-void TargetableCLinked::Collect(Entity* collector)
+// @func 0x001FFF58 CollectItem::Collect
+void CollectItem::Collect(Entity* collector)
 {
     constexpr uint32_t kLinkDef_HudFlight = 0x00800000u;    // bit 23: flies to its HUD counter
     constexpr uint32_t kLinkDef_GroundPlayer = 0x01000000u; // bit 24: the collector is put on the ground
@@ -3858,7 +3858,7 @@ void TargetableCLinked::Collect(Entity* collector)
     if (animScript)
         animScript->SetStateAndUpdate(kScriptState_Collected);
 
-    const TargetableCLinkedDef* linkDef = LinkedDef();
+    const CollectItemDef* linkDef = LinkedDef();
     if (!linkDef->field_1B4) {
         if (!(linkDef->linkFlags & kLinkDef_HudFlight)) {
             g_game->CollectPickup(uint32_t(int8_t(collector->flags >> 24)), this, false);
@@ -3945,8 +3945,8 @@ void TargetableCLinked::Collect(Entity* collector)
     SetTargetState(kState_Cutscene, 0);
 }
 
-// @func 0x002025B0 TargetableCLinked::BeginReturnTreasure
-void TargetableCLinked::BeginReturnTreasure(Entity* carrier)
+// @func 0x002025B0 CollectItem::BeginReturnTreasure
+void CollectItem::BeginReturnTreasure(Entity* carrier)
 {
     ape::Vec3 offset = {0.0f, 0.0f, 0.0f, 0.0f};
     ape::Vec3 angles = {0.0f, 0.0f, 0.0f, 0.0f};
@@ -3968,18 +3968,18 @@ void TargetableCLinked::BeginReturnTreasure(Entity* carrier)
                                 {scale[0], scale[1], scale[2], 0.0f});
 }
 
-// @func 0x002027B0 TargetableCLinked::OnReturnPromptYes
+// @func 0x002027B0 CollectItem::OnReturnPromptYes
 // NOTE: the console's prompt also hands over the prompting player, who
 // carries the treasure; the PC prompt callback only has the treasure, so
 // the first player carries it.
-void TargetableCLinked::OnReturnPromptYes(void* treasure)
+void CollectItem::OnReturnPromptYes(void* treasure)
 {
-    static_cast<TargetableCLinked*>(treasure)->BeginReturnTreasure(PlayerEntity(0));
+    static_cast<CollectItem*>(treasure)->BeginReturnTreasure(PlayerEntity(0));
 }
 
-// @func 0x001FB770 TargetableCBase::GetGravityFactor
+// @func 0x001FB770 ItemBase::GetGravityFactor
 // NOTE: Entity slot 36 ("GetRigidBody") hands out the physics body here.
-float TargetableCBase::GetGravityFactor()
+float ItemBase::GetGravityFactor()
 {
     if (attachParent) {
         const EntityChildLink* link = attachParent->FindChildLink(this);
@@ -3989,41 +3989,41 @@ float TargetableCBase::GetGravityFactor()
     return body ? RigidBodyGravityFactor(body) : 0.0f;
 }
 
-// @func 0x001FB804 TargetableCBase::Detached
-void TargetableCBase::Detached(float gravityFactor)
+// @func 0x001FB804 ItemBase::Detached
+void ItemBase::Detached(float gravityFactor)
 {
     if (void* body = GetRigidBody())
         RigidBodySetGravityFactor(body, gravityFactor);
     Entity::Detached(gravityFactor);
 }
 
-// @func 0x001FD2C8 TargetableCBase::SetTransform
-void TargetableCBase::SetTransform(const ape::Matrix34& m)
+// @func 0x001FD2C8 ItemBase::SetTransform
+void ItemBase::SetTransform(const ape::Matrix34& m)
 {
     Entity::SetTransform(m);
     if (rigidBody && RigidBodyInWorld(rigidBody))
         RigidBodyEntity::MoveBody(rigidBody, m);
 }
 
-// @func 0x001FB370 TargetableCBase::SetVelocity
-void TargetableCBase::SetVelocity(const ape::Vec3& velocity) { RigidBodyEntity::SetBodyVelocity(rigidBody, velocity); }
+// @func 0x001FB370 ItemBase::SetVelocity
+void ItemBase::SetVelocity(const ape::Vec3& velocity) { RigidBodyEntity::SetBodyVelocity(rigidBody, velocity); }
 
-// @func 0x001FB464 TargetableCBase::GetVelocity
-ape::Vec3 TargetableCBase::GetVelocity()
+// @func 0x001FB464 ItemBase::GetVelocity
+ape::Vec3 ItemBase::GetVelocity()
 {
     return rigidBody ? RigidBodyLinearVelocity(rigidBody) : ape::Vec3{ 0.0f, 0.0f, 0.0f, 0.0f };
 }
 
-// @func 0x001FB178 TargetableCBase::Mass
-float TargetableCBase::Mass() const
+// @func 0x001FB178 ItemBase::Mass
+float ItemBase::Mass() const
 {
     return rigidBody ? RigidBodyMass(rigidBody) : 0.0f;
 }
 
-// @func 0x001FB1C8 TargetableCBase::SetMass
+// @func 0x001FB1C8 ItemBase::SetMass
 // NOTE: making the body dynamic also sets bit 0 of the collidable's "force
 // collide on PPU" byte (+0x21), an SPU detail the port leaves out.
-void TargetableCBase::SetMass(float mass)
+void ItemBase::SetMass(float mass)
 {
     if (!rigidBody)
         return;
@@ -4038,8 +4038,8 @@ void TargetableCBase::SetMass(float mass)
     RigidBodySetMass(rigidBody, mass);
 }
 
-// @func 0x001FB510 TargetableCBase::ApplyImpulse
-void TargetableCBase::ApplyImpulse(const ape::Vec3& impulse)
+// @func 0x001FB510 ItemBase::ApplyImpulse
+void ItemBase::ApplyImpulse(const ape::Vec3& impulse)
 {
     if (!rigidBody)
         return;
@@ -4049,8 +4049,8 @@ void TargetableCBase::ApplyImpulse(const ape::Vec3& impulse)
     RigidBodyApplyImpulse(rigidBody, impulse);
 }
 
-// @func 0x001FB640 TargetableCBase::ApplyPointImpulse
-void TargetableCBase::ApplyPointImpulse(const ape::Vec3& impulse, const ape::Vec3& point)
+// @func 0x001FB640 ItemBase::ApplyPointImpulse
+void ItemBase::ApplyPointImpulse(const ape::Vec3& impulse, const ape::Vec3& point)
 {
     if (!rigidBody)
         return;
@@ -4061,8 +4061,8 @@ void TargetableCBase::ApplyPointImpulse(const ape::Vec3& impulse, const ape::Vec
     RigidBodyApplyPointImpulse(rigidBody, impulse, point);
 }
 
-// @func 0x001FD620 TargetableCBase::GetCenter
-ape::Vec3 TargetableCBase::GetCenter()
+// @func 0x001FD620 ItemBase::GetCenter
+ape::Vec3 ItemBase::GetCenter()
 {
     const ape::Vec3& o = Def()->aimOffset;
     if (o.x == 0.0f && o.y == 0.0f && o.z == 0.0f)
@@ -4073,8 +4073,8 @@ ape::Vec3 TargetableCBase::GetCenter()
              m.translation.z + m.xAxis.z * o.x + m.yAxis.z * o.y + m.zAxis.z * o.z, 0.0f };
 }
 
-// @func 0x001FC570 TargetableCBase::GetAimPoint
-ape::Vec3 TargetableCBase::GetAimPoint()
+// @func 0x001FC570 ItemBase::GetAimPoint
+ape::Vec3 ItemBase::GetAimPoint()
 {
     if (EntityComponent1F(this))
         return GetCenter();
@@ -4086,16 +4086,16 @@ ape::Vec3 TargetableCBase::GetAimPoint()
     return GetCenter();
 }
 
-// @func 0x001FB888 TargetableCBase::CanBeDamaged
-bool TargetableCBase::CanBeDamaged() const { return Def()->damage.CanHurt(); }
+// @func 0x001FB888 ItemBase::CanBeDamaged
+bool ItemBase::CanBeDamaged() const { return Def()->damage.CanHurt(); }
 
-// @func 0x001FB910 TargetableCBase::OnHitCategory0
+// @func 0x001FB910 ItemBase::OnHitCategory0
 // Hits queued during the physics step only predict whether they will kill.
-void TargetableCBase::OnHitCategory0(EntityHitRecord& hit)
+void ItemBase::OnHitCategory0(EntityHitRecord& hit)
 {
     if (HitOtherCollisionLayer(hit) == kLayer_IgnoredImpacts)
         return;
-    const TargetableDefC* d = Def();
+    const ItemDef* d = Def();
     Entity* source = hit.source;
     const bool playerSide = IsPlayerSide(source);
     bool kill;
@@ -4121,10 +4121,10 @@ void TargetableCBase::OnHitCategory0(EntityHitRecord& hit)
     }
 }
 
-// @func 0x001FBC80 TargetableCBase::OnHitCategory1
-void TargetableCBase::OnHitCategory1(EntityHitRecord& hit)
+// @func 0x001FBC80 ItemBase::OnHitCategory1
+void ItemBase::OnHitCategory1(EntityHitRecord& hit)
 {
-    const TargetableDefC* d = Def();
+    const ItemDef* d = Def();
     if ((d->hitFlags & (1u << 29)) && (hit.damageBits & 0x1000))
         return;
     const float amount = hit.data.impact.damage * d->damage.impactScale;
@@ -4141,16 +4141,16 @@ void TargetableCBase::OnHitCategory1(EntityHitRecord& hit)
     RecordMeleeHit(this, hit);
 }
 
-// @func 0x001FBF80 TargetableCBase::OnHitCategory2
-void TargetableCBase::OnHitCategory2(EntityHitRecord& hit)
+// @func 0x001FBF80 ItemBase::OnHitCategory2
+void ItemBase::OnHitCategory2(EntityHitRecord& hit)
 {
     propdamage::Blast(*this, rigidBody, Def()->damage, hit, false);
 }
 
-// @func 0x001FC200 TargetableCBase::OnHitCategory3
+// @func 0x001FC200 ItemBase::OnHitCategory3
 // Like the standard environment reaction, except that one reaction always
 // hurts at full strength and only positive damage is applied.
-void TargetableCBase::OnHitCategory3(EntityHitRecord& hit)
+void ItemBase::OnHitCategory3(EntityHitRecord& hit)
 {
     const PropDamageSettings& settings = Def()->damage;
     if (!ReceiveHit(hit))
@@ -4166,14 +4166,14 @@ void TargetableCBase::OnHitCategory3(EntityHitRecord& hit)
         propdamage::SetFatal(hit, Damage(amount, hit.source, kType_Environment));
 }
 
-// @func 0x001FC410 TargetableCBase::OnHitCategory4
-void TargetableCBase::OnHitCategory4(EntityHitRecord& hit)
+// @func 0x001FC410 ItemBase::OnHitCategory4
+void ItemBase::OnHitCategory4(EntityHitRecord& hit)
 {
     propdamage::Projectile(*this, Def()->damage, hit, hit.reaction);
 }
 
-// @func 0x001FC4C8 TargetableCBase::Damage
-bool TargetableCBase::Damage(float amount, Entity* source, uint32_t type)
+// @func 0x001FC4C8 ItemBase::Damage
+bool ItemBase::Damage(float amount, Entity* source, uint32_t type)
 {
     if (amount <= 0.0f)
         return true;
@@ -4183,8 +4183,8 @@ bool TargetableCBase::Damage(float amount, Entity* source, uint32_t type)
     return health > 0.0f;
 }
 
-// @func 0x001FC564 TargetableCBase::ProjectileDamageScale
-float TargetableCBase::ProjectileDamageScale() const { return Def()->damage.projectileScale; }
+// @func 0x001FC564 ItemBase::ProjectileDamageScale
+float ItemBase::ProjectileDamageScale() const { return Def()->damage.projectileScale; }
 
 // @func 0x00170CB0 CopyMatrixClearW
 // @func 0x0017DC20 CopyMatrixClearW (copy 2)
@@ -4293,7 +4293,7 @@ CompoundEntity::CompoundEntity(const objects::CompoundEntityInstanceDesc& desc) 
     EntityJoinListenerGroup(this, kListenerGroup_PropsB, true);
     // NOTE: the console reads +0xA4 of whatever minigame runs (the hacking
     // shooter's score).
-    if (auto* shooter = dynamic_cast<gameplay::MinigameB20748*>(g_game->minigame))
+    if (auto* shooter = dynamic_cast<gameplay::AlterEgoGame*>(g_game->minigame))
         score = int32_t(shooter->score);
     hud::SetPowMeterPrefix("AlterEgo_Bentley");
 }
@@ -4316,7 +4316,7 @@ Entity* AlterEgoBentleyDef::Spawn(EntityPlacement* placement)
 }
 
 
-// -- TargetableC post-updates -----------------------------------------------------------
+// -- Item post-updates -----------------------------------------------------------
 
 namespace {
 constexpr ape::Vec3 kTargetUp = {0.0f, 1.0f, 0.0f, 0.0f};      // console global 0x01164B60
@@ -4329,9 +4329,9 @@ constexpr uint16_t kTarget_Settle = 0x0800;                     // bit 11: settl
 constexpr float kBodyRestTolerance = 0.0f;
 } // namespace
 
-// @func 0x001FD7D8 TargetableCBase::Interface17CSlot5
-// @func 0x001FDF54 TargetableCBase::Interface17CSlot5 (thunk, +0x17C)
-void TargetableCBase::Interface17CSlot5(const void* event)
+// @func 0x001FD7D8 ItemBase::Interface17CSlot5
+// @func 0x001FDF54 ItemBase::Interface17CSlot5 (thunk, +0x17C)
+void ItemBase::Interface17CSlot5(const void* event)
 {
     constexpr uint16_t kTarget_IgnoreContacts = 0x0200;   // bit 9
     constexpr uint32_t kLayer_Player = 1;                 // NOTE: layer names from use
@@ -4360,7 +4360,7 @@ void TargetableCBase::Interface17CSlot5(const void* event)
     }
     const uint32_t myLayer = mine ? (RigidBodyFilterInfo(mine) & 0x1Fu) : 0u;
     const uint32_t otherLayer = other ? (RigidBodyFilterInfo(other) & 0x1Fu) : 0u;
-    const TargetableDefC* d = Def();
+    const ItemDef* d = Def();
 
     if (!(targetFlags & kTarget_ImpactScriptPlayed) && otherLayer == kLayer_Player &&
         (d->hitFlags & kHitFlag_ScriptOnPlayerTouch))
@@ -4414,7 +4414,7 @@ void TargetableCBase::Interface17CSlot5(const void* event)
     // both ways.
     bool mutualImpact = ((targetFlags >> 8) & 3u) != 0;
     if (!mutualImpact && otherScripted && otherScripted->HasTypeBit(5))
-        mutualImpact = ((static_cast<TargetableCBase*>(otherScripted)->targetFlags >> 8) & 3u) != 0;
+        mutualImpact = ((static_cast<ItemBase*>(otherScripted)->targetFlags >> 8) & 3u) != 0;
 
     bool hurtSelf = mutualImpact;
     if (otherScripted) {
@@ -4451,8 +4451,8 @@ void TargetableCBase::Interface17CSlot5(const void* event)
     trySettle();
 }
 
-// @func 0x001FCAB8 TargetableCBase::PostUpdate
-bool TargetableCBase::PostUpdate(float dt)
+// @func 0x001FCAB8 ItemBase::PostUpdate
+bool ItemBase::PostUpdate(float dt)
 {
     constexpr uint32_t kScript_Impact = ape::NameHash("onFirstWorldHit");
     constexpr uint32_t kScript_Expired = ape::NameHash("Destroy");
@@ -4469,7 +4469,7 @@ bool TargetableCBase::PostUpdate(float dt)
     if (listener)
         return true;
 
-    const TargetableDefC* targetDef = Def();
+    const ItemDef* targetDef = Def();
     const uint32_t state = targetFlags >> 12;
     const auto followBody = [this]() {
         if (rigidBody && RigidBodyInWorld(rigidBody)) {
@@ -4521,12 +4521,12 @@ bool TargetableCBase::PostUpdate(float dt)
     return true;
 }
 
-// @func 0x002008C0 TargetableCLinked::HoldPoint
-ape::Vec3 TargetableCLinked::HoldPoint() const
+// @func 0x002008C0 CollectItem::HoldPoint
+ape::Vec3 CollectItem::HoldPoint() const
 {
     if (!linked)
         return {0.0f, 0.0f, 0.0f, 0.0f};
-    const auto* linkDef = static_cast<const TargetableCLinkedDef*>(def);
+    const auto* linkDef = static_cast<const CollectItemDef*>(def);
     const ape::Matrix34 frame = holdObject ? holdObject->GetWorld() : linked->BoneTransform(holdBone, true, true);
     const ape::Vec3& o = linkDef->field_160;
     return {o.x * frame.xAxis.x + o.y * frame.yAxis.x + o.z * frame.zAxis.x + frame.translation.x,
@@ -4534,8 +4534,8 @@ ape::Vec3 TargetableCLinked::HoldPoint() const
             o.x * frame.xAxis.z + o.y * frame.yAxis.z + o.z * frame.zAxis.z + frame.translation.z, 0.0f};
 }
 
-// @func 0x00202810 TargetableCLinked::SetTargetState
-void TargetableCLinked::SetTargetState(int32_t state, uint32_t arg)
+// @func 0x00202810 CollectItem::SetTargetState
+void CollectItem::SetTargetState(int32_t state, uint32_t arg)
 {
     const auto unit = [](float x, float y, float z) {
         const float inv = 1.0f / std::sqrt(x * x + y * y + z * z);
@@ -4546,7 +4546,7 @@ void TargetableCLinked::SetTargetState(int32_t state, uint32_t arg)
             RigidBodyRemoveFromWorld(rigidBody);
     };
     if ((targetFlags >> 12) != uint32_t(state)) {
-        const TargetableCLinkedDef* linkDef = LinkedDef();
+        const CollectItemDef* linkDef = LinkedDef();
         if (state == 5) {
             if (!rigidBody) {
                 // NOTE: console global 0x01164B70, assumed to be the z axis.
@@ -4586,7 +4586,7 @@ void TargetableCLinked::SetTargetState(int32_t state, uint32_t arg)
             }
         } else if (state == 7) {
             if (!rigidBody) {
-                TargetableCBase::SetTargetState(state, 0);
+                ItemBase::SetTargetState(state, 0);
                 return;
             }
             takeBodyOut();
@@ -4630,11 +4630,11 @@ void TargetableCLinked::SetTargetState(int32_t state, uint32_t arg)
         }
     }
     (void)arg;
-    TargetableCBase::SetTargetState(state, 0);
+    ItemBase::SetTargetState(state, 0);
 }
 
-// @func 0x00200D98 TargetableCLinked::PostUpdate
-bool TargetableCLinked::PostUpdate(float dt)
+// @func 0x00200D98 CollectItem::PostUpdate
+bool CollectItem::PostUpdate(float dt)
 {
     constexpr uint32_t kLinkDef_ScaleOnApproach = 0x80000000u;   // bit 31
     constexpr uint32_t kLinkDef_KeepUpright = 0x40000000u;       // bit 30
@@ -4650,9 +4650,9 @@ bool TargetableCLinked::PostUpdate(float dt)
     constexpr float kMinScale = 0.1f;
     constexpr float kPi = 3.14159265f;
 
-    if (!TargetableCBase::PostUpdate(dt))
+    if (!ItemBase::PostUpdate(dt))
         return false;
-    const TargetableCLinkedDef* linkDef = LinkedDef();
+    const CollectItemDef* linkDef = LinkedDef();
     if (linkedFlags & kLinked_Collected) {
         Collect(linked);
         linkedFlags &= ~kLinked_Collected;
@@ -4763,7 +4763,7 @@ bool TargetableCLinked::PostUpdate(float dt)
         return true;
     }
     case 6:
-        g_game->AddCallback(3, reinterpret_cast<void*>(&TargetableCLinked::HudFlightCallback), this, this);
+        g_game->AddCallback(3, reinterpret_cast<void*>(&CollectItem::HudFlightCallback), this, this);
         return true;
     case 7: {   // the child link blends along linkPath (stored in hudPath)
         if (!(linked->flags & kEnt_Alive))
@@ -4867,8 +4867,8 @@ ape::Vec3 Normalized(float x, float y, float z)
 }
 } // namespace
 
-// @func 0x00185D18 TargetableA::UpdateFollowFrame
-void TargetableA::UpdateFollowFrame()
+// @func 0x00185D18 SystemCrackerShip::UpdateFollowFrame
+void SystemCrackerShip::UpdateFollowFrame()
 {
     constexpr float kStep = 1.0f / 60.0f;
     constexpr float kVerticalAim = 0.9f;

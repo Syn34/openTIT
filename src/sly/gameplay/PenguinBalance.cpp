@@ -997,7 +997,7 @@ void PenguinBalanceMinigame::Slot28(float dt)
     if (!startText) {
         // Intro, first step: the start text and the stand-in's start clip;
         // the prop rides on the stand-in.
-        startText = hud::FindType4000(kHud_StartText);
+        startText = hud::FindSubtitle(kHud_StartText);
         if (!standIn)
             return;
         penguin::PlayClip(standIn, kClip_StandInStart);
@@ -1206,7 +1206,7 @@ bool PenguinBalanceMinigame::HandleGameMessage(const Message& message)
         } else if (!startText) {
             // Intro, first step: the start text and the stand-in's start
             // clip; the prop rides on the stand-in.
-            startText = hud::FindType4000(kHud_StartText);
+            startText = hud::FindSubtitle(kHud_StartText);
             hud::ReshowText(-1.0f, startText, nullptr, true);
             if (standIn) {
                 penguin::PlayClip(standIn, kClip_StandInStart);
@@ -1279,10 +1279,10 @@ constexpr uint32_t kIk_HandR = ape::NameHash("Right");
 
 } // namespace
 
-// @func 0x003F9A40 PenguinBalanceMinigame::Slot21
-void PenguinBalanceMinigame::Slot21()
+// @func 0x003F9A40 PenguinBalanceMinigame::CleanUp
+void PenguinBalanceMinigame::CleanUp()
 {
-    PenguinMinigame::Slot21();
+    PenguinMinigame::CleanUp();
     if (!running)
         return;
     static_cast<anim::AnimController*>(standIn->animController)->ClearIkGoals();
@@ -1307,7 +1307,7 @@ void PenguinBalanceMinigame::Slot21()
         if (point && !inMontage)
             MoveKeepingRotation(character, point->GetLocal().translation);
     }
-    hud::ShowType4000ByName(kHud_StartText, false, true, false);
+    hud::ShowSubtitleByName(kHud_StartText, false, true, false);
     RunGlobalScript(kScript_RoundEnd);
     startText = nullptr;
     for (PenguinBalanceRecord* record : penguins)

@@ -1,4 +1,4 @@
-// openTIT - TargetableA trails: the paths a minigame figure draws
+// openTIT - SystemCrackerShip trails: the paths a minigame figure draws
 // (0x0017FCE8-0x00182B68; see PropEntities.h).
 #include "sly/entity/ScriptedEntity.h"
 #include "ape/core/ApeString.h"
@@ -72,8 +72,8 @@ bool SegmentsCrossXZ(const ape::Vec3& a, const ape::Vec3& b, const ape::Vec3& c,
 
 } // namespace
 
-// @func 0x0017FCE8 TargetableA::Trail::AddPoint
-void TargetableA::Trail::AddPoint(const ape::Vec3& position)
+// @func 0x0017FCE8 SystemCrackerShip::Trail::AddPoint
+void SystemCrackerShip::Trail::AddPoint(const ape::Vec3& position)
 {
     field_30 = 0.0f;
     points[points.Count() - 1] = ape::Vec3{position.x, position.y, position.z, 0.0f};
@@ -90,8 +90,8 @@ void TargetableA::Trail::AddPoint(const ape::Vec3& position)
     }
 }
 
-// @func 0x0017FF98 TargetableA::Trail::Update
-void TargetableA::Trail::Update(float dt)
+// @func 0x0017FF98 SystemCrackerShip::Trail::Update
+void SystemCrackerShip::Trail::Update(float dt)
 {
     switch (state) {
     case kTrail_Growing:
@@ -131,8 +131,8 @@ void TargetableA::Trail::Update(float dt)
     }
 }
 
-// @func 0x00182B68 TargetableA::Trail::FindCrossing
-bool TargetableA::Trail::FindCrossing()
+// @func 0x00182B68 SystemCrackerShip::Trail::FindCrossing
+bool SystemCrackerShip::Trail::FindCrossing()
 {
     if (points.Count() <= 2)
         return false;
@@ -157,11 +157,11 @@ bool TargetableA::Trail::FindCrossing()
 namespace sly {
 namespace entity {
 
-// @func 0x001825B8 TargetableA::Trail::CastAlong
-bool TargetableA::Trail::CastAlong(TargetableA* owner)
+// @func 0x001825B8 SystemCrackerShip::Trail::CastAlong
+bool SystemCrackerShip::Trail::CastAlong(SystemCrackerShip* owner)
 {
     constexpr uint32_t kTypeBit_Scripted = 1;
-    constexpr uint32_t kTypeBit_StackBlock = 9;   // TargetableB
+    constexpr uint32_t kTypeBit_StackBlock = 9;   // SystemCrackerDrone
     constexpr uint32_t kScript_TrailHit = ape::NameHash("OnLasso");
     constexpr float kSegmentMin = 0.01f;
 
@@ -191,7 +191,7 @@ bool TargetableA::Trail::CastAlong(TargetableA* owner)
                 scriptReacts = state && state->GetNameHash() != 0;
             }
             if (!scriptReacts) {
-                const bool killable = !hit->HasTypeBit(kTypeBit_StackBlock) || static_cast<TargetableB*>(hit)->field_218;
+                const bool killable = !hit->HasTypeBit(kTypeBit_StackBlock) || static_cast<SystemCrackerDrone*>(hit)->field_218;
                 if (killable)
                     scripted->Damage(scripted->maxHealth, owner, 0);
             }
@@ -210,8 +210,8 @@ bool TargetableA::Trail::CastAlong(TargetableA* owner)
     return false;
 }
 
-// @func 0x0017F8E8 TargetableA::FollowPoint::Step
-void TargetableA::FollowPoint::Step(const TargetableA& owner, const ape::Matrix34& frame, float dt)
+// @func 0x0017F8E8 SystemCrackerShip::FollowPoint::Step
+void SystemCrackerShip::FollowPoint::Step(const SystemCrackerShip& owner, const ape::Matrix34& frame, float dt)
 {
     constexpr float kLeashLength = 3.0f;
     constexpr float kSpeedMax = 20.0f;
@@ -265,8 +265,8 @@ void TargetableA::FollowPoint::Step(const TargetableA& owner, const ape::Matrix3
         anchor = hit;
 }
 
-// @func 0x0017F430 TargetableA::CastRay
-bool TargetableA::CastRay(const ape::Vec3& from, const ape::Vec3& direction, ape::Vec3& hitPoint,
+// @func 0x0017F430 SystemCrackerShip::CastRay
+bool SystemCrackerShip::CastRay(const ape::Vec3& from, const ape::Vec3& direction, ape::Vec3& hitPoint,
                           ape::Vec3& hitNormal, float* distance, bool includeEntities, float length,
                           Entity** hitEntity) const
 {
@@ -307,8 +307,8 @@ bool TargetableA::CastRay(const ape::Vec3& from, const ape::Vec3& direction, ape
     return found;
 }
 
-// @func 0x00187178 TargetableA::UpdateAim
-void TargetableA::UpdateAim()
+// @func 0x00187178 SystemCrackerShip::UpdateAim
+void SystemCrackerShip::UpdateAim()
 {
     if (!model)
         return;
@@ -384,8 +384,8 @@ ape::Quat ShortestArc(const ape::Vec3& from, const ape::Vec3& to)
 
 } // namespace
 
-// @func 0x001867D8 TargetableA::UpdateBeam
-void TargetableA::UpdateBeam(float dt)
+// @func 0x001867D8 SystemCrackerShip::UpdateBeam
+void SystemCrackerShip::UpdateBeam(float dt)
 {
     constexpr float kRaise = 1.0f;
     constexpr float kGrazing = 0.01f;
@@ -471,8 +471,8 @@ void TargetableA::UpdateBeam(float dt)
     object_530->SetVisible(beamShowTime != 0.0f, true);
 }
 
-// @func 0x00187690 TargetableA::PostUpdate
-bool TargetableA::PostUpdate(float dt)
+// @func 0x00187690 SystemCrackerShip::PostUpdate
+bool SystemCrackerShip::PostUpdate(float dt)
 {
     constexpr uint32_t kScript_Play = ape::NameHash("Impact");
     if (!ScriptedEntity::PostUpdate(dt))
@@ -539,7 +539,7 @@ bool TargetableA::PostUpdate(float dt)
 // back to the plane of the tail's follow point along the model's facing
 // when it is ahead of it, at the figure's height plus the target's
 // field_208 - field_20C), else on the model, or on its stack object.
-void TargetableA::PlaceHeld()
+void SystemCrackerShip::PlaceHeld()
 {
     object->UpdateWorld(false, true);
     ape::Matrix34 place;
@@ -570,8 +570,8 @@ void TargetableA::PlaceHeld()
     held->placedByHolder = true;
 }
 
-// @func 0x00183F58 TargetableA::Trail::CutAtStep
-void TargetableA::Trail::CutAtStep(TargetableA* owner)
+// @func 0x00183F58 SystemCrackerShip::Trail::CutAtStep
+void SystemCrackerShip::Trail::CutAtStep(SystemCrackerShip* owner)
 {
     ape::ApeTArray<ape::Vec3> loop(16);
     const uint32_t count = points.Count();
@@ -593,11 +593,11 @@ void TargetableA::Trail::CutAtStep(TargetableA* owner)
     CaptureInside(owner);
 }
 
-// @func 0x00182D70 TargetableA::Trail::CaptureInside
-void TargetableA::Trail::CaptureInside(TargetableA* owner)
+// @func 0x00182D70 SystemCrackerShip::Trail::CaptureInside
+void SystemCrackerShip::Trail::CaptureInside(SystemCrackerShip* owner)
 {
     constexpr uint32_t kTypeBit_Scripted = 1;
-    constexpr uint32_t kTypeBit_StackBlock = 9;   // TargetableB
+    constexpr uint32_t kTypeBit_StackBlock = 9;   // SystemCrackerDrone
     constexpr uint32_t kScript_TrailHit = ape::NameHash("OnLasso");
     constexpr uint32_t kScript_Captured = ape::NameHash("OnLassoClosed");
     constexpr uint32_t kVar_CaptureTarget = ape::NameHash("triggerTarget");  // hash var: name of the entity told about the capture
@@ -685,7 +685,7 @@ void TargetableA::Trail::CaptureInside(TargetableA* owner)
             Entity* b = caught[j];
             if (!a->HasTypeBit(kTypeBit_StackBlock) || !b->HasTypeBit(kTypeBit_StackBlock))
                 continue;
-            if (static_cast<TargetableB*>(a)->parent && a->attachParent == b) {
+            if (static_cast<SystemCrackerDrone*>(a)->parent && a->attachParent == b) {
                 caught[i] = b;
                 caught[j] = a;
             }
@@ -725,7 +725,7 @@ void TargetableA::Trail::CaptureInside(TargetableA* owner)
         }
 
         if (entity->HasTypeBit(kTypeBit_StackBlock)) {
-            auto* block = static_cast<TargetableB*>(entity);
+            auto* block = static_cast<SystemCrackerDrone*>(entity);
             if (block->stacking)
                 continue;
             bool shielded = false;
@@ -745,8 +745,8 @@ void TargetableA::Trail::CaptureInside(TargetableA* owner)
     }
 }
 
-// @func 0x0018A570 TargetableA::UpdateDrawing
-void TargetableA::UpdateDrawing(float dt)
+// @func 0x0018A570 SystemCrackerShip::UpdateDrawing
+void SystemCrackerShip::UpdateDrawing(float dt)
 {
     constexpr uint32_t kScript_Draw = ape::NameHash("LaserLoop");
     constexpr uint32_t kState_DrawStart = ape::NameHash("BeamOn");
@@ -886,7 +886,7 @@ const AppPlayer& ControllingPad(const Entity* figure)
 
 } // namespace
 
-void TargetableA::AdvanceFacing(float dt)
+void SystemCrackerShip::AdvanceFacing(float dt)
 {
     facingAngle += turnRate * dt;
     while (facingAngle > kTwoPi)
@@ -895,7 +895,7 @@ void TargetableA::AdvanceFacing(float dt)
         facingAngle += kTwoPi;
 }
 
-void TargetableA::SteerFacing(float strength, float dirX, float dirZ, float speed, float dt)
+void SystemCrackerShip::SteerFacing(float strength, float dirX, float dirZ, float speed, float dt)
 {
     constexpr float kActive = 0.1f;
     float diff = (wantedAngle < 0.0f ? wantedAngle + kTwoPi : wantedAngle) - facingAngle;
@@ -938,8 +938,8 @@ void TargetableA::SteerFacing(float strength, float dirX, float dirZ, float spee
     turnRate = std::clamp((speedK * scale + base) * rate, -kTwoPi, kTwoPi);
 }
 
-// @func 0x00189B20 TargetableA::Push
-void TargetableA::Push(float dt)
+// @func 0x00189B20 SystemCrackerShip::Push
+void SystemCrackerShip::Push(float dt)
 {
     if (dt < 0.0f)
         return;
@@ -973,8 +973,8 @@ void TargetableA::Push(float dt)
     smoothedMove = {smoothedMove.x * 0.6f + dirX * 0.4f, smoothedMove.y * 0.6f, smoothedMove.z * 0.6f + dirZ * 0.4f, 0.0f};
 }
 
-// @func 0x00189F48 TargetableA::MoveTo
-void TargetableA::MoveTo(float dt)
+// @func 0x00189F48 SystemCrackerShip::MoveTo
+void SystemCrackerShip::MoveTo(float dt)
 {
     if (dt < 0.0f)
         return;
@@ -1011,8 +1011,8 @@ void TargetableA::MoveTo(float dt)
     SteerFacing(strength, dirX, dirZ, speed, dt);
 }
 
-// @func 0x0018ADA0 TargetableA::UpdateControl
-void TargetableA::UpdateControl(float dt)
+// @func 0x0018ADA0 SystemCrackerShip::UpdateControl
+void SystemCrackerShip::UpdateControl(float dt)
 {
     constexpr uint32_t kScript_EngineStart = ape::NameHash("ShipMoving");
     constexpr uint32_t kScript_EngineStop = ape::NameHash("ShipStopped");
@@ -1154,11 +1154,11 @@ bool SpawnerControls(const Entity* entity)
 }
 
 constexpr uint32_t kType_Bit1 = 0x002u;        // typeBits[0] bit 1: may be touched while alive-flagged
-constexpr uint32_t kType_Stackable = 0x200u;   // typeBits[0] bit 9: TargetableB
+constexpr uint32_t kType_Stackable = 0x200u;   // typeBits[0] bit 9: SystemCrackerDrone
 }
 
-// @func 0x001893C0 TargetableB::Knock
-void TargetableB::Knock(const ape::Vec3& direction)
+// @func 0x001893C0 SystemCrackerDrone::Knock
+void SystemCrackerDrone::Knock(const ape::Vec3& direction)
 {
     constexpr float kKnockSpeed = 20.0f;
     if (stacking || field_29E || parent || SpawnerControls(this))
@@ -1170,15 +1170,15 @@ void TargetableB::Knock(const ape::Vec3& direction)
     RigidBodySetLinearVelocity(body, ape::Vec3{direction.x * kKnockSpeed, 0.0f, direction.z * kKnockSpeed, 0.0f});
 }
 
-// @func 0x00189590 TargetableA::ProcessTouched
-void TargetableA::ProcessTouched(float /*dt*/)
+// @func 0x00189590 SystemCrackerShip::ProcessTouched
+void SystemCrackerShip::ProcessTouched(float /*dt*/)
 {
     constexpr uint32_t kScript_PickedUp = ape::NameHash("OnPickup");
     constexpr uint32_t kMsgKey_PickUp = ape::NameHash("SystemCracker");
     constexpr uint32_t kMsg_PickUp = ape::NameHash("OnKey");
 
     for (int i = 0; i < field_68C.size; ++i) {
-        auto* target = static_cast<TargetableB*>(field_68C.data[i]);
+        auto* target = static_cast<SystemCrackerDrone*>(field_68C.data[i]);
         if (!target)
             continue;
         const bool alive = target->flags & kEnt_Alive;
@@ -1237,7 +1237,7 @@ void TargetableA::ProcessTouched(float /*dt*/)
     field_68C.size = 0;
 }
 
-void TargetableA::SpinModel(float dt)
+void SystemCrackerShip::SpinModel(float dt)
 {
     ape::Quat spin, current, turned;
     ape::QuatFromAxisAngle(spin, kWorldUp, dt * 0.5f * kPi * 2.0f);
@@ -1256,7 +1256,7 @@ void TargetableA::SpinModel(float dt)
 // The figure flies from introStart to a point in front of the camera
 // (Mechanic.SystemCracker.* tunings) over a second, turning to face
 // RotFactor half turns past the camera; then the model spins.
-void TargetableA::UpdateIntro(float dt)
+void SystemCrackerShip::UpdateIntro(float dt)
 {
     using namespace objects;
     introTime += dt * 2.0f;
@@ -1312,8 +1312,8 @@ void TargetableA::UpdateIntro(float dt)
         SpinModel(dt);
 }
 
-// @func 0x0018BC90 TargetableA::Update
-bool TargetableA::Update(float dt)
+// @func 0x0018BC90 SystemCrackerShip::Update
+bool SystemCrackerShip::Update(float dt)
 {
     if (health <= 0.0f) {
         if (EntityComponent* skin = EntitySkin(this))
@@ -1334,7 +1334,7 @@ bool TargetableA::Update(float dt)
     case 3: {
         // NOTE: the console reads the flag of whatever minigame runs; the
         // figures only exist in the System Cracker game.
-        auto* game = static_cast<gameplay::MinigameB20630*>(g_game->minigame);
+        auto* game = static_cast<gameplay::SystemCrackerGame*>(g_game->minigame);
         if (!game || !game->playing)
             break;
         SetVisible(true, true, true, true);

@@ -15,7 +15,7 @@
 #include "ape/world/ApeBase.h"
 
 namespace sly {
-namespace entity { class EntityDefB14FD8; }
+namespace entity { class BreakableChainDef; }
 namespace objects {
 
 // `desc` as the class a placement of class T's kind fills in. PC: a level (or
@@ -73,9 +73,9 @@ struct ActorInstanceDesc : ScriptedInstanceDesc {
     entity::Entity* field_CC = nullptr; // 0xCC ActorEntity::field_190
 };
 
-// Instance description of the teleporter actor (ObjectActor), built from a
+// Instance description of the teleporter actor (TeleporterActor), built from a
 // "Sly_Teleporter" setting.
-struct ObjectActorInstanceDesc : ActorInstanceDesc {
+struct TeleporterActorInstanceDesc : ActorInstanceDesc {
     using ActorInstanceDesc::ActorInstanceDesc;
     const char* destControllable = nullptr;   // 0xD0 name of the character to become
     uint32_t destObj = 0;               // 0xD4 object to arrive at
@@ -150,7 +150,7 @@ public:
     // +0x114 set by whoever launches the entity (SpawnProjectile stores the
     // shooter here; FillInstanceDesc copies it to the description's +0xF4).
     // NOTE: the -1.0 / FLT_MAX / byte block at +0x114/+0x118/+0x11C seen in
-    // the economy spawner 0x004AE498 belongs to TargetableCPlacement (vtable
+    // the economy spawner 0x004AE498 belongs to ItemPlacement (vtable
     // 0x00B18B30, built at sp+0x150 there), not to this class (vtable
     // 0x00B12CB8, 0x114 bytes + owner); both layouts are right as they are.
     entity::Entity* owner = nullptr;
@@ -217,11 +217,11 @@ struct AlterEgoInstanceDesc : ScriptedInstanceDesc {
     uint32_t field_100[2] = {};         // 0x100, 0x104
 };
 
-// Placement of TargetableA's definition (vtable 0x00B14B80).
-class TargetableAPlacement : public ScriptedEntityPlacement {
+// Placement of SystemCrackerShip's definition (vtable 0x00B14B80).
+class SystemCrackerShipPlacement : public ScriptedEntityPlacement {
 public:
     using ScriptedEntityPlacement::ScriptedEntityPlacement;
-    ~TargetableAPlacement() override;
+    ~SystemCrackerShipPlacement() override;
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;   // 0x0017F318
     // The physical attributes and the target's own (0x0017EF48).
     void Parse(ape::xml::XmlElement* elem);
@@ -240,13 +240,13 @@ public:
     uint32_t field_140 = 0;             // +0x140
     entity::Entity* user = nullptr;            // +0x144
 };
-struct TargetableAInstanceDesc : ScriptedInstanceDesc {
+struct SystemCrackerShipInstanceDesc : ScriptedInstanceDesc {
     using ScriptedInstanceDesc::ScriptedInstanceDesc;
     // 0x0017EAD4: five state layers with 0x20 bytes of state; the scripted
     // description (flag 14 when built from a source object, flag 9 set) and
     // the target's values. A collision group of 0 or -1 takes a fresh group
     // of the physics world.
-    TargetableAInstanceDesc(const char* instanceName, EntityDef* ownerDef, ape::world::ApeObj* source,
+    SystemCrackerShipInstanceDesc(const char* instanceName, EntityDef* ownerDef, ape::world::ApeObj* source,
                             const ape::Matrix34& initialTransform, const ape::Vec3& initialScale,
                             const ape::Vec3& settings0, const ape::Vec3& rotation, float settings20, float f4,
                             float f8, float fc, float f100, float f104, uint32_t v108, float f10c, bool b110,
@@ -268,10 +268,10 @@ struct TargetableAInstanceDesc : ScriptedInstanceDesc {
     uint32_t field_120 = 0;             // 0x120
 };
 
-class TargetableBPlacement : public ScriptedEntityPlacement {
+class SystemCrackerDronePlacement : public ScriptedEntityPlacement {
 public:
     using ScriptedEntityPlacement::ScriptedEntityPlacement;
-    ~TargetableBPlacement() override;
+    ~SystemCrackerDronePlacement() override;
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;   // 0x00191024
     // The physical attributes and the target's own (0x00190C28).
     void Parse(ape::xml::XmlElement* elem);
@@ -291,7 +291,7 @@ public:
     uint32_t field_144 = 0;             // +0x144
     entity::Entity* user = nullptr;            // +0x148
 };
-struct TargetableBInstanceDesc : ScriptedInstanceDesc {
+struct SystemCrackerDroneInstanceDesc : ScriptedInstanceDesc {
     using ScriptedInstanceDesc::ScriptedInstanceDesc;
     entity::Entity* user = nullptr;             // 0xC8
     PhysicalSettings settings;          // 0xD0
@@ -317,8 +317,8 @@ struct TargetableBInstanceDesc : ScriptedInstanceDesc {
         ~Name() override;                         \
     }
 
-// Instance description of TargetableDefC entities.
-struct TargetableCInstanceDesc : ScriptedInstanceDesc {
+// Instance description of ItemDef entities.
+struct ItemInstanceDesc : ScriptedInstanceDesc {
     using ScriptedInstanceDesc::ScriptedInstanceDesc;
     PhysicalSettings settings;          // 0xD0
     float field_F4 = 0.0f;              // 0xF4
@@ -327,10 +327,10 @@ struct TargetableCInstanceDesc : ScriptedInstanceDesc {
 };
 
 // Vtable 0x00B18B30.
-class TargetableCPlacement : public ScriptedEntityPlacement {
+class ItemPlacement : public ScriptedEntityPlacement {
 public:
     using ScriptedEntityPlacement::ScriptedEntityPlacement;
-    ~TargetableCPlacement() override;
+    ~ItemPlacement() override;
     // Slot 2 (0x001FAD7C): the scripted copy, the physical settings and the
     // two limits; placement bit 30 decides description flag 12 again.
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;
@@ -339,38 +339,38 @@ public:
     float field_118 = 3.4028235e38f;    // +0x118 attribute 0xCEDD379A
     bool field_11C = false;             // +0x11C
 };
-// Vtable 0x00B18F48: the TargetableC placement with one more flag.
-class TargetableCLinkedPlacement : public TargetableCPlacement {
+// Vtable 0x00B18F48: the Item placement with one more flag.
+class CollectItemPlacement : public ItemPlacement {
 public:
-    using TargetableCPlacement::TargetableCPlacement;
-    ~TargetableCLinkedPlacement() override;
-    // Slot 2 (0x001FF404): the TargetableC copy and the flag.
+    using ItemPlacement::ItemPlacement;
+    ~CollectItemPlacement() override;
+    // Slot 2 (0x001FF404): the Item copy and the flag.
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;
     bool field_11D = false;             // +0x11D (bit 7 of the word at +0x11C)
 };
-struct TargetableCLinkedInstanceDesc : TargetableCInstanceDesc {
-    using TargetableCInstanceDesc::TargetableCInstanceDesc;
+struct CollectItemInstanceDesc : ItemInstanceDesc {
+    using ItemInstanceDesc::ItemInstanceDesc;
     bool field_FD = false;              // 0xFD (bit 7 of the word at 0xFC)
 };
 // Instance description of the rigid entity of vtable 0x00B19198.
-struct RigidEntityB19198InstanceDesc : ScriptedInstanceDesc {
+struct BentleyRemoteInstanceDesc : ScriptedInstanceDesc {
     using ScriptedInstanceDesc::ScriptedInstanceDesc;
     PhysicalSettings settings;          // 0xD0
     entity::Entity* field_F4 = nullptr; // 0xF4 the remote's user (set by the spawner, not the XML)
     bool field_F8[3] = {};              // 0xF8..0xFA
 };
 // Vtable 0x00B19178.
-class RigidEntityB19198Placement : public ScriptedEntityPlacement {
+class BentleyRemotePlacement : public ScriptedEntityPlacement {
 public:
     using ScriptedEntityPlacement::ScriptedEntityPlacement;
     // The run-time placement of a spawned remote: the scripted placement
     // (default field_DC 100), the physical settings, its user and the three
     // flags; flag 0x1000 marks the class (0x00761590).
-    RigidEntityB19198Placement(const char* placementName, EntityDef* ownerDef, ape::world::ApeObj* source,
+    BentleyRemotePlacement(const char* placementName, EntityDef* ownerDef, ape::world::ApeObj* source,
                                const ape::Matrix34& placementTransform, const ape::Vec3& scale, bool bit31,
                                bool bit30, void* field74, const PhysicalSettings& physical,
                                entity::Entity* user, bool flag0, bool flag1, bool flag2);
-    ~RigidEntityB19198Placement() override;
+    ~BentleyRemotePlacement() override;
     // Slot 2 (0x00204AE0): the scripted copy, the physical settings and the
     // three flags.
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;
@@ -399,27 +399,27 @@ struct ActorGroupInstanceDesc : ActorInstanceDesc {
     bool field_E0 = false;              // 0xE0
 };
 
-class HitCounterActorPlacement : public ActorPlacement {   // 0x00B15538
+class DamageMoverActorPlacement : public ActorPlacement {   // 0x00B15538
 public:
     using ActorPlacement::ActorPlacement;
-    ~HitCounterActorPlacement() override;
+    ~DamageMoverActorPlacement() override;
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;   // 0x001ABA70
     // Attributes 0x8722570B, 0x1E6104E5, "InterpSpeed", "DecaySpeed", "FinishedTime".
     float field_F0[5] = {};             // +0xF0..+0x100
     // +0x104 bits 30/31 are handed on (attributes 0x994327AD / 0x609A61B6).
     uint32_t flags_104 = 0;
 };
-struct HitCounterActorInstanceDesc : ActorInstanceDesc {
+struct DamageMoverActorInstanceDesc : ActorInstanceDesc {
     using ActorInstanceDesc::ActorInstanceDesc;
     float field_D0[5] = {};             // 0xD0..0xE0
     uint32_t flags_E4 = 0;              // 0xE4
 };
 
 // Sound actors: seven sound names and a word.
-class SoundActorPlacement : public ActorPlacement {   // 0x00B159A0
+class GadgetActorPlacement : public ActorPlacement {   // 0x00B159A0
 public:
     using ActorPlacement::ActorPlacement;
-    ~SoundActorPlacement() override;
+    ~GadgetActorPlacement() override;
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;   // 0x001AE3B4
     // The scripted attributes and the sound actor's own (inlined in every
     // sound actor placement loader).
@@ -431,46 +431,46 @@ public:
                           -3.4028235e38f, -3.4028235e38f};   // +0xF0..+0x108
     float field_10C = 0.0f;             // +0x10C attribute 0x7B2F95A0
 };
-struct SoundActorInstanceDesc : ActorInstanceDesc {
+struct GadgetActorInstanceDesc : ActorInstanceDesc {
     using ActorInstanceDesc::ActorInstanceDesc;
     float slotTimes[7] = {};            // 0xD0..0xE8
     float field_EC = 0.0f;              // 0xEC
 };
 
-class SignalActorPlacement : public ActorPlacement {   // 0x00B15C08
+class RollerActorPlacement : public ActorPlacement {   // 0x00B15C08
 public:
     using ActorPlacement::ActorPlacement;
-    ~SignalActorPlacement() override;
+    ~RollerActorPlacement() override;
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;   // 0x001B0654
     // Attributes 0x26903F9C, 0xC3017FF2 (degrees) and 0xAA8C2237.
     float field_F0[3] = {};             // +0xF0..+0xF8
     // +0xFC bits 30/31 are handed on (attributes 0x3AF62E9E / 0x4D97C801).
     uint32_t flags_FC = 0;
 };
-struct SignalActorInstanceDesc : ActorInstanceDesc {
+struct RollerActorInstanceDesc : ActorInstanceDesc {
     using ActorInstanceDesc::ActorInstanceDesc;
     float field_D0[3] = {};             // 0xD0..0xD8
     uint32_t flags_DC = 0;              // 0xDC
 };
 
-class ActorB15E60Placement : public ActorPlacement {   // 0x00B15E48
+class PullHookActorPlacement : public ActorPlacement {   // 0x00B15E48
 public:
     using ActorPlacement::ActorPlacement;
-    ~ActorB15E60Placement() override;
+    ~PullHookActorPlacement() override;
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;   // 0x001B29B8
     // Attributes 0xCEA8E637, 0x06CD2139, 0x0DE78502, 0x0B0BD5E6, 0x285C1380.
     float field_F0[5] = {};             // +0xF0..+0x100
 };
-struct ActorB15E60InstanceDesc : ActorInstanceDesc {
+struct PullHookActorInstanceDesc : ActorInstanceDesc {
     using ActorInstanceDesc::ActorInstanceDesc;
     float field_D0[5] = {};             // 0xD0..0xE0
 };
 
-// ScriptObjectActor uses the scripted copy directly.
-class ScriptObjectActorPlacement : public ActorPlacement {   // 0x00B16420
+// SpringboardActor uses the scripted copy directly.
+class SpringboardActorPlacement : public ActorPlacement {   // 0x00B16420
 public:
     using ActorPlacement::ActorPlacement;
-    ~ScriptObjectActorPlacement() override;
+    ~SpringboardActorPlacement() override;
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;   // 0x001BDFE8
     float field_F0[3] = {};             // +0xF0..+0xF8 attribute "LaunchRot"
     float field_100 = 0.0f;             // +0x100 attribute 0x7DDB32EA
@@ -478,7 +478,7 @@ public:
     // Attributes "IsBallistic", 0xE019565D, "NoInterrupt".
     bool field_108[3] = {};             // +0x108..+0x10A
 };
-struct ScriptObjectActorInstanceDesc : ActorInstanceDesc {
+struct SpringboardActorInstanceDesc : ActorInstanceDesc {
     using ActorInstanceDesc::ActorInstanceDesc;
     float field_D0[3] = {};             // 0xD0..0xD8
     float field_E0 = -1.0f;             // 0xE0 negative: the definition's value
@@ -486,10 +486,10 @@ struct ScriptObjectActorInstanceDesc : ActorInstanceDesc {
     bool field_E8[3] = {};              // 0xE8..0xEA
 };
 
-class SoundActorB16678Placement : public SoundActorPlacement {   // 0x00B16660
+class DamageSwitchActorPlacement : public GadgetActorPlacement {   // 0x00B16660
 public:
-    using SoundActorPlacement::SoundActorPlacement;
-    ~SoundActorB16678Placement() override;
+    using GadgetActorPlacement::GadgetActorPlacement;
+    ~DamageSwitchActorPlacement() override;
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;   // 0x001BF6C0
     // The sound actor attributes and the switch's own (0x001BF2A0).
     void Parse(ape::xml::XmlElement* elem);
@@ -497,17 +497,17 @@ public:
     float field_114 = -1.0f;            // +0x114 attribute 0xA6710C18
     bool field_118[2] = {};             // +0x118, +0x119 attributes 0xD28465E5, 0xF0169515
 };
-struct SoundActorB16678InstanceDesc : SoundActorInstanceDesc {
-    using SoundActorInstanceDesc::SoundActorInstanceDesc;
+struct DamageSwitchActorInstanceDesc : GadgetActorInstanceDesc {
+    using GadgetActorInstanceDesc::GadgetActorInstanceDesc;
     uint32_t switchState = 0;           // 0xF0
     float field_F4 = -1.0f;             // 0xF4
     bool field_F8[2] = {};              // 0xF8, 0xF9
 };
 
-class SoundActorB168E0Placement : public SoundActorPlacement {   // 0x00B168C8
+class PressSwitchActorPlacement : public GadgetActorPlacement {   // 0x00B168C8
 public:
-    using SoundActorPlacement::SoundActorPlacement;
-    ~SoundActorB168E0Placement() override;
+    using GadgetActorPlacement::GadgetActorPlacement;
+    ~PressSwitchActorPlacement() override;
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;   // 0x001C103C
     // The sound actor attributes and its own (0x001C0C64).
     void Parse(ape::xml::XmlElement* elem);
@@ -515,27 +515,27 @@ public:
     // +0x114 bits 30/31 are handed on (attributes 0xD02B978A / 0xD28465E5).
     uint32_t flags_114 = 0;
 };
-struct SoundActorB168E0InstanceDesc : SoundActorInstanceDesc {
-    using SoundActorInstanceDesc::SoundActorInstanceDesc;
+struct PressSwitchActorInstanceDesc : GadgetActorInstanceDesc {
+    using GadgetActorInstanceDesc::GadgetActorInstanceDesc;
     float field_F0 = 0.0f;              // 0xF0
     uint32_t flags_F4 = 0;              // 0xF4
 };
 
-class SoundActorB16B48Placement : public SoundActorPlacement {   // 0x00B16B30
+class PressDeactivateActorPlacement : public GadgetActorPlacement {   // 0x00B16B30
 public:
-    using SoundActorPlacement::SoundActorPlacement;
-    ~SoundActorB16B48Placement() override;
+    using GadgetActorPlacement::GadgetActorPlacement;
+    ~PressDeactivateActorPlacement() override;
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;   // 0x001C3308
     float field_110 = 0.0f;             // +0x110 attribute "ActivationTime"
 };
-struct SoundActorB16B48InstanceDesc : SoundActorInstanceDesc {
-    using SoundActorInstanceDesc::SoundActorInstanceDesc;
+struct PressDeactivateActorInstanceDesc : GadgetActorInstanceDesc {
+    using GadgetActorInstanceDesc::GadgetActorInstanceDesc;
     float field_F0 = 0.0f;              // 0xF0
 };
 
-// One of the six tracked triggers of SoundActorB16DB0 (0x50 bytes; child
+// One of the six tracked triggers of DamageVolumeActor (0x50 bytes; child
 // elements 0xEB9EE198).
-struct SoundActorB16DB0Record {
+struct DamageVolumeActorRecord {
     uint32_t name = 0;                  // +0x00 attribute 0x75849CFE
     ape::Vec3 field_10{};               // +0x10 attribute 0x2B7B3EB4
     ape::Vec3 field_20{};               // +0x20 attribute 0x313AB0C1
@@ -545,13 +545,13 @@ struct SoundActorB16DB0Record {
     bool field_44 = true;               // +0x44 attribute 0x8141EC8A
     bool field_45 = false;              // +0x45 attribute 0xF8E455AC
 };
-struct SoundActorB16DB0Records {
-    SoundActorB16DB0Record records[6];
+struct DamageVolumeActorRecords {
+    DamageVolumeActorRecord records[6];
 };
-class SoundActorB16DB0Placement : public SoundActorPlacement {   // 0x00B16D98
+class DamageVolumeActorPlacement : public GadgetActorPlacement {   // 0x00B16D98
 public:
-    using SoundActorPlacement::SoundActorPlacement;
-    ~SoundActorB16DB0Placement() override;
+    using GadgetActorPlacement::GadgetActorPlacement;
+    ~DamageVolumeActorPlacement() override;
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;   // 0x001C6FB0
     // The sound actor attributes and the tracked triggers (0x001C6838).
     void Parse(ape::xml::XmlElement* elem);
@@ -559,25 +559,25 @@ public:
     uint32_t field_114 = 0;             // +0x114 attribute 0x53FFAFC2 (hash)
     float field_118 = -1.0f;            // +0x118 attribute "DetectRadius"
     float field_11C = -1.0f;            // +0x11C attribute "ActivationRadius"
-    SoundActorB16DB0Records records{};  // +0x120
+    DamageVolumeActorRecords records{};  // +0x120
     // +0x300 bits 30/31 are handed on: 31 set when records were given, 30
     // attribute 0xA8DB95B1.
     uint32_t flags_300 = 0;
 };
-struct SoundActorB16DB0InstanceDesc : SoundActorInstanceDesc {
-    using SoundActorInstanceDesc::SoundActorInstanceDesc;
+struct DamageVolumeActorInstanceDesc : GadgetActorInstanceDesc {
+    using GadgetActorInstanceDesc::GadgetActorInstanceDesc;
     uint32_t field_F0 = 0;              // 0xF0
     uint32_t field_F4 = 0;              // 0xF4
     float field_F8 = -1.0f;             // 0xF8
     float field_FC = -1.0f;             // 0xFC
-    SoundActorB16DB0Records records{};  // 0x100
+    DamageVolumeActorRecords records{};  // 0x100
     uint32_t flags_2E0 = 0;             // 0x2E0
 };
 
-class SoundActorB17270Placement : public SoundActorPlacement {   // 0x00B17258
+class TurretActorPlacement : public GadgetActorPlacement {   // 0x00B17258
 public:
-    using SoundActorPlacement::SoundActorPlacement;
-    ~SoundActorB17270Placement() override;
+    using GadgetActorPlacement::GadgetActorPlacement;
+    ~TurretActorPlacement() override;
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;   // 0x001CBD04
     // The sound actor attributes and the turret's own (0x001CB740).
     void Parse(ape::xml::XmlElement* elem);
@@ -588,34 +588,34 @@ public:
     int32_t field_130 = -1;             // +0x130 attribute 0x9F5A4080
     bool field_134[2] = {true, true};   // +0x134, +0x135 attributes 0x3EFBF433, 0x4128CDCD
 };
-struct SoundActorB17270InstanceDesc : SoundActorInstanceDesc {
-    using SoundActorInstanceDesc::SoundActorInstanceDesc;
+struct TurretActorInstanceDesc : GadgetActorInstanceDesc {
+    using GadgetActorInstanceDesc::GadgetActorInstanceDesc;
     uint32_t field_F0 = 0;              // 0xF0
     float field_F4[7] = {};             // 0xF4..0x10C
     int32_t field_110 = -1;             // 0x110
     bool field_114[2] = {};             // 0x114, 0x115
 };
 
-class SoundActorB17728Placement : public SoundActorPlacement {   // 0x00B17710
+class RadiusActivateActorPlacement : public GadgetActorPlacement {   // 0x00B17710
 public:
-    using SoundActorPlacement::SoundActorPlacement;
-    ~SoundActorB17728Placement() override;
+    using GadgetActorPlacement::GadgetActorPlacement;
+    ~RadiusActivateActorPlacement() override;
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;   // 0x001D4620
     uint32_t field_110 = 0;             // +0x110 attribute 0x53FFAFC2 (hash)
     float field_114 = 0.0f;             // +0x114 attribute "DetectRadius"
 };
-struct SoundActorB17728InstanceDesc : SoundActorInstanceDesc {
-    using SoundActorInstanceDesc::SoundActorInstanceDesc;
+struct RadiusActivateActorInstanceDesc : GadgetActorInstanceDesc {
+    using GadgetActorInstanceDesc::GadgetActorInstanceDesc;
     uint32_t field_F0 = 0;              // 0xF0
     float field_F4 = 0.0f;              // 0xF4
 };
 
 // Input mover: two vectors, four values and the control block.
-using ActorB17990Block = entity::InputMoverControl;
-class ActorB17990Placement : public ActorPlacement {   // 0x00B17978
+using InputMoverActorBlock = entity::InputMoverControl;
+class InputMoverActorPlacement : public ActorPlacement {   // 0x00B17978
 public:
     using ActorPlacement::ActorPlacement;
-    ~ActorB17990Placement() override;
+    ~InputMoverActorPlacement() override;
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;   // 0x001D80C4
     // The actor attributes, the vectors and values, the kind (bits 30-31)
     // and the control block from the last control child element; unlike the
@@ -624,27 +624,27 @@ public:
     void Parse(ape::xml::XmlElement* elem);
     ape::Vec3 field_F0{};               // +0xF0
     ape::Vec3 field_100{};              // +0x100
-    float field_110[4] = {};            // +0x110..+0x11C (ActorB17990Def +0x190..+0x19C)
-    ActorB17990Block block{};           // +0x120
+    float field_110[4] = {};            // +0x110..+0x11C (InputMoverActorDef +0x190..+0x19C)
+    InputMoverActorBlock block{};           // +0x120
     uint32_t flags_164 = 0;             // +0x164 bits 30/31 are handed on
 };
-struct ActorB17990InstanceDesc : ActorInstanceDesc {
+struct InputMoverActorInstanceDesc : ActorInstanceDesc {
     using ActorInstanceDesc::ActorInstanceDesc;
     ape::Vec3 field_D0{};               // 0xD0
     ape::Vec3 field_E0{};               // 0xE0
     float field_F0[4] = {};             // 0xF0..0xFC
-    ActorB17990Block block{};           // 0x100
+    InputMoverActorBlock block{};           // 0x100
     uint32_t flags_144 = 0;             // 0x144
 };
 
-class InteractivePropAPlacement : public ActorPlacement {   // 0x00B17DE0
+class PlayerTurretPlacement : public ActorPlacement {   // 0x00B17DE0
 public:
     using ActorPlacement::ActorPlacement;
-    ~InteractivePropAPlacement() override;
+    ~PlayerTurretPlacement() override;
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;   // 0x001DEB58
     float field_F0[2] = {};             // +0xF0, +0xF4 radians (attribute 0xBF3F0DB1, in degrees)
 };
-struct InteractivePropAInstanceDesc : ActorInstanceDesc {
+struct PlayerTurretInstanceDesc : ActorInstanceDesc {
     using ActorInstanceDesc::ActorInstanceDesc;
     float field_D0[2] = {};             // 0xD0, 0xD4
 };
@@ -665,10 +665,10 @@ struct SafeInstanceDesc : ActorInstanceDesc {
     uint32_t openScript = 0;            // 0xF0
 };
 
-class TweenActorPlacement : public ActorPlacement {   // 0x00B186B0
+class TargetRangeActorPlacement : public ActorPlacement {   // 0x00B186B0
 public:
     using ActorPlacement::ActorPlacement;
-    ~TweenActorPlacement() override;
+    ~TargetRangeActorPlacement() override;
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;   // 0x001ED4F0
     // The scripted attributes and the tween's own (0x001ED004).
     void Parse(ape::xml::XmlElement* elem);
@@ -685,7 +685,7 @@ public:
     // 0x1E85A989, 0xD6F80AE3, 0x850F9FE3, "RayCastSpline", "HoldCam".
     bool field_134[8] = {false, true, false, true, true, false, false, false};
 };
-struct TweenActorInstanceDesc : ActorInstanceDesc {
+struct TargetRangeActorInstanceDesc : ActorInstanceDesc {
     using ActorInstanceDesc::ActorInstanceDesc;
     float field_D0[2] = {};             // 0xD0
     float field_D8[2] = {};             // 0xD8
@@ -704,9 +704,9 @@ struct TweenActorInstanceDesc : ActorInstanceDesc {
         ~Name() override;                         \
     }
 
-// Instance description of InteractivePropB (the placement's fields 0x20
+// Instance description of TimedStealProp (the placement's fields 0x20
 // bytes lower).
-struct InteractivePropBInstanceDesc : ActorInstanceDesc {
+struct TimedStealPropInstanceDesc : ActorInstanceDesc {
     using ActorInstanceDesc::ActorInstanceDesc;
     uint32_t field_D0 = 0;              // 0xD0
     ape::Vec3 field_E0{};               // 0xE0
@@ -719,10 +719,10 @@ struct InteractivePropBInstanceDesc : ActorInstanceDesc {
 };
 
 // Vtable 0x00B188F0.
-class InteractivePropBPlacement : public ActorPlacement {
+class TimedStealPropPlacement : public ActorPlacement {
 public:
     using ActorPlacement::ActorPlacement;
-    ~InteractivePropBPlacement() override;
+    ~TimedStealPropPlacement() override;
     // Slot 2 (0x001F6238).
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;
     // The scripted attributes and the prop's own (0x001F5E50).
@@ -741,12 +741,12 @@ public:
 #undef SLY_PLACEMENT
 
 // Placement of the push blocks (definitions with type bit 0x20000; vtable
-// 0x00B16088, 0x110 bytes; element 0x786E8593). NOTE: the meaning of the
+// 0x00B16088, 0x110 bytes; element "PushBlock"). NOTE: the meaning of the
 // points is unknown.
-class PlacementB16088 : public ScriptedEntityPlacement {
+class PushBlockPlacement : public ScriptedEntityPlacement {
 public:
     using ScriptedEntityPlacement::ScriptedEntityPlacement;
-    ~PlacementB16088() override;
+    ~PushBlockPlacement() override;
     // The scripted attributes, the word and up to four points (children
     // 0x65AF9A49, attribute "OffsetXY") (0x001B5438).
     void Parse(ape::xml::XmlElement* elem);
@@ -759,30 +759,30 @@ public:
     ape::ApeTArray<Entry> field_EC{4, nullptr, true};   // +0xEC copied from the definition (+0xC0)
     float field_100 = 0.0f;            // +0x100 from the definition (+0xE8); attribute 0xE6DF8EF6
 };
-struct InstanceDescB16088 : ScriptedInstanceDesc {
+struct PushBlockInstanceDesc : ScriptedInstanceDesc {
     using ScriptedInstanceDesc::ScriptedInstanceDesc;
-    ape::ApeTArray<PlacementB16088::Entry> field_C8;   // 0xC8
+    ape::ApeTArray<PushBlockPlacement::Entry> field_C8;   // 0xC8
     float field_DC = 0.0f;             // 0xDC
 };
 
 // Placement of the definitions with registry flag 0x40 (vtable 0x00B138E8,
 // 0xD0 bytes; element "EntitySimple"): a binding list and a script name.
 // NOTE: the entity class is not identified.
-class PlacementB138E8 : public EntityPlacement {
+class EntitySimplePlacement : public EntityPlacement {
 public:
     // 0x000CBB40: the base placement, the script name from the (scripted)
     // definition's field_B4.
-    PlacementB138E8(const char* placementName, EntityDef* ownerDef, ape::world::ApeObj* source,
+    EntitySimplePlacement(const char* placementName, EntityDef* ownerDef, ape::world::ApeObj* source,
                     const ape::Matrix34& placementTransform, const ape::Vec3& scale, bool bit31, bool bit30,
                     void* field74 = 0);
-    ~PlacementB138E8() override;
+    ~EntitySimplePlacement() override;
     // Slot 2 (0x000DE454): the base copy, the word and the bindings (appended).
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;
 
     ape::ApeTArray<ScriptPropertyOverride> bindings{16, nullptr, true};   // +0xB4 (child element 0xC3B709C0)
     uint32_t field_C8 = 0;             // +0xC8 attribute 0xF89FDD94 (hash)
 };
-struct InstanceDescB138E8 : EntityInstanceDesc {
+struct EntitySimpleInstanceDesc : EntityInstanceDesc {
     using EntityInstanceDesc::EntityInstanceDesc;
     ape::ApeTArray<ScriptPropertyOverride> bindings;   // 0x90
     uint32_t field_A4 = 0;             // 0xA4
@@ -801,7 +801,7 @@ struct BreakableChainPiece {
 // 0x400): its own copy of the definition's pieces.
 class BreakableChainPlacement : public EntityPlacement {
 public:
-    BreakableChainPlacement(const char* placementName, entity::EntityDefB14FD8* ownerDef, ape::world::ApeObj* source,
+    BreakableChainPlacement(const char* placementName, entity::BreakableChainDef* ownerDef, ape::world::ApeObj* source,
                             const ape::Matrix34& placementTransform, const ape::Vec3& scale, bool bit31,
                             bool bit30, void* field74);
     ~BreakableChainPlacement() override;
@@ -863,21 +863,21 @@ struct RopeInstanceDesc : EntityInstanceDesc {
     bool field_BC = false;             // 0xBC spline tag "Raycast" (0x65AF9A49)
 };
 
-// Instance description of PlacementB193A8.
-struct InstanceDescB193A8 : EntityInstanceDesc {
+// Instance description of GuideMarkerPlacement.
+struct GuideMarkerInstanceDesc : EntityInstanceDesc {
     using EntityInstanceDesc::EntityInstanceDesc;
-    void* label = nullptr;             // 0x90 see PlacementB193A8::label
+    void* label = nullptr;             // 0x90 see GuideMarkerPlacement::label
     bool field_94 = false;             // 0x94
 };
 // Vtable 0x00B193A8; sets bit 7 of the word at +0x0C. The radar spawns its
 // path guides (marker entities) with it.
-class PlacementB193A8 : public EntityPlacement {
+class GuideMarkerPlacement : public EntityPlacement {
 public:
     // Slot 2 (0x0020AB8C): the base copy and the two values.
     void FillInstanceDesc(EntityInstanceDesc& desc) const override;
-    PlacementB193A8(const char* placementName, EntityDef* ownerDef, const ape::Matrix34& placementTransform,
+    GuideMarkerPlacement(const char* placementName, EntityDef* ownerDef, const ape::Matrix34& placementTransform,
                     bool bit31, void* labelObject, bool flagB8);
-    ~PlacementB193A8() override;
+    ~GuideMarkerPlacement() override;
 
     // +0xB4 the GUI text instance naming the marked job / hideout
     // ("MarkerName_Inst"), or null.
@@ -909,7 +909,7 @@ EntityPlacement* ParsePhysicalEntityPlacement(ape::xml::XmlElement* root, ape::x
 // elements (0x001AA360, 0x001AB7A0, 0x001A7C70, 0x001BB830).
 EntityPlacement* ParseActorGroupPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                           const char* name, EntityDef* def);
-EntityPlacement* ParseHitCounterActorPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+EntityPlacement* ParseDamageMoverActorPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                                const char* name, EntityDef* def);
 EntityPlacement* ParseChainPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const char* name,
                                      EntityDef* def);
@@ -917,49 +917,49 @@ EntityPlacement* ParseRopePlacement(ape::xml::XmlElement* root, ape::xml::XmlEle
                                     EntityDef* def);
 // Sound, signal and 0x00B15E48 actor placement loaders (0x001AE130,
 // 0x001B0398, 0x001B2718).
-EntityPlacement* ParseSoundActorPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+EntityPlacement* ParseGadgetActorPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                           const char* name, EntityDef* def);
-EntityPlacement* ParseSignalActorPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+EntityPlacement* ParseRollerActorPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                            const char* name, EntityDef* def);
-EntityPlacement* ParseActorB15E60Placement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+EntityPlacement* ParsePullHookActorPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                            const char* name, EntityDef* def);
 // Script object actor and two sound actor placement loaders (0x001BDDC0,
 // 0x001BF4E0, 0x001C0E70).
-EntityPlacement* ParseScriptObjectActorPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+EntityPlacement* ParseSpringboardActorPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                                  const char* name, EntityDef* def);
-EntityPlacement* ParseSoundActorB16678Placement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+EntityPlacement* ParseDamageSwitchActorPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                                 const char* name, EntityDef* def);
-EntityPlacement* ParseSoundActorB168E0Placement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+EntityPlacement* ParsePressSwitchActorPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                                 const char* name, EntityDef* def);
 // Light, tracked-trigger and turret sound actor placement loaders
 // (0x001C3040, 0x001C6D30, 0x001CBA90).
-EntityPlacement* ParseSoundActorB16B48Placement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+EntityPlacement* ParsePressDeactivateActorPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                                 const char* name, EntityDef* def);
-EntityPlacement* ParseSoundActorB16DB0Placement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+EntityPlacement* ParseDamageVolumeActorPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                                 const char* name, EntityDef* def);
-EntityPlacement* ParseSoundActorB17270Placement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+EntityPlacement* ParseTurretActorPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                                 const char* name, EntityDef* def);
 // Door sound actor and interactive prop placement loaders (0x001D4328,
 // 0x001DE9D8).
-EntityPlacement* ParseActorB17990Placement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+EntityPlacement* ParseInputMoverActorPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                            const char* name, EntityDef* def);
-EntityPlacement* ParseSoundActorB17728Placement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+EntityPlacement* ParseRadiusActivateActorPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                                 const char* name, EntityDef* def);
-EntityPlacement* ParseInteractivePropAPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+EntityPlacement* ParsePlayerTurretPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                                 const char* name, EntityDef* def);
 // Safe placement loader (0x001E6D78).
 EntityPlacement* ParseSafePlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const char* name,
                                     EntityDef* def);
-// Tween actor and InteractivePropB placement loaders (0x001ED358, 0x001F60D8).
-EntityPlacement* ParseTweenActorPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+// Tween actor and TimedStealProp placement loaders (0x001ED358, 0x001F60D8).
+EntityPlacement* ParseTargetRangeActorPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                           const char* name, EntityDef* def);
-EntityPlacement* ParseInteractivePropBPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+EntityPlacement* ParseTimedStealPropPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                                 const char* name, EntityDef* def);
-// TargetableC and 0x00B19178 rigid entity placement loaders (0x001FAB38,
+// Item and 0x00B19178 rigid entity placement loaders (0x001FAB38,
 // 0x002048A0).
-EntityPlacement* ParseTargetableCPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+EntityPlacement* ParseItemPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                            const char* name, EntityDef* def);
-EntityPlacement* ParseRigidEntityB19198Placement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+EntityPlacement* ParseBentleyRemotePlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                                  const char* name, EntityDef* def);
 // Breakable chain placement loader (0x001A5C90).
 EntityPlacement* ParseBreakableChainPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
@@ -975,9 +975,9 @@ EntityPlacement* ParseCompoundEntityPlacement(ape::xml::XmlElement* root, ape::x
                                               const char* name, EntityDef* def);
 EntityPlacement* ParseAlterEgoPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const char* name,
                                         EntityDef* def);
-EntityPlacement* ParseTargetableAPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+EntityPlacement* ParseSystemCrackerShipPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                            const char* name, EntityDef* def);
-EntityPlacement* ParseTargetableBPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+EntityPlacement* ParseSystemCrackerDronePlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                            const char* name, EntityDef* def);
 } // namespace objects
 } // namespace sly

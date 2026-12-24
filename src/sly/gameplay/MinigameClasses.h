@@ -134,7 +134,7 @@ public:
     bool OnMessage(const Message& message) override;
     // Slot 12 (0x003A92A0): draws the impatience text over every impatient
     // customer's thought bubble.
-    void Slot12() override;
+    void PrepareRender() override;
     // Slot 15: while the game HUD is hidden the score element shows and
     // the misses popup is enabled (0x003A9160).
     void SetHudHidden(bool hidden) override;
@@ -142,7 +142,7 @@ public:
     // the HUD for a new game.
     void Reset() override;
     // Slot 21 (0x003A52D0): takes everything down again.
-    void Slot21() override;
+    void CleanUp() override;
     // Contact listener slot 5 (0x003A96F8, thunk 0x003A9C1C): a thrown beer
     // touched something.
     void Interface17CSlot5(const void* event) override;
@@ -357,7 +357,7 @@ public:
     // the spawn group stops, the fishing camera leaves (over the ease-out
     // time) and the player gets back their targeting, activity and body;
     // the capture texts and the health meter return.
-    void Slot21() override;
+    void CleanUp() override;
     // 0x003B6760: the fish's physics body swims by the left stick (or the
     // pad's motion with the motion setting), scaled per axis between the
     // input ranges (faster with button 0x200), in the body's frame.
@@ -565,7 +565,7 @@ public:
     // Slot 21 (0x003D3190): the table camera mode goes, the paddles' and
     // characters' effects are killed (the paddles stop updating) and the
     // score elements hide.
-    void Slot21() override;
+    void CleanUp() override;
     // Slot 20 (0x003D2CD0): pushes the table camera, finds the table's
     // points, sets up both sides and spawns the ball; the scores show 0.
     void Reset() override;
@@ -654,10 +654,10 @@ public:
     ~QteMinigame() override;
     // Slot 10 (0x003D8A80): pausing hides the button objects of the button
     // events (resuming leaves them to the game).
-    void Slot10(bool paused) override;
+    void OnGamePaused(bool paused) override;
     // Slot 21 (0x003D4934): tears down the button objects and scripts, the
     // controllable, the HUD frame, the progress records and the sequence.
-    void Slot21() override;
+    void CleanUp() override;
     // Slot 20 (0x003D3FD0): starts the sequence over: fresh event and set
     // records, the controllable spawned as the player's character, the HUD
     // frame, music, the director, the prompt HUD and the button objects.
@@ -811,15 +811,15 @@ public:
     FencingMinigame(SlyGame* game, const void* config, uint32_t scriptLibrary, uint32_t scriptName, void* owner);
     ~FencingMinigame() override;
     // Slots 10 and 12: nothing (own copies of the base behaviour).
-    void Slot10(bool paused) override;
-    void Slot12() override;
+    void OnGamePaused(bool paused) override;
+    void PrepareRender() override;
     // Slot 14: answers "no" (the base says yes).
-    bool Slot14() override;
+    bool DrivesHud() override;
 
     // Slot 21 (0x003DAA70): the camera leaves the fencer (its mode removed),
     // the listener stops and the fencer is sent to its end state, put to
     // rest and released.
-    void Slot21() override;
+    void CleanUp() override;
     // Slot 20 (0x003DA570): starts the duel against entity 0xFB7FA14D: the
     // player's character becomes the fencer, the game camera rides on it
     // with an opening clip, both fencers go idle and every duel counter is
@@ -928,7 +928,7 @@ public:
     bool flagAF = false;               // +0xAF
 };
 
-// Spacing of the System Cracker's units (MinigameB20630 +0x140): positions
+// Spacing of the System Cracker's units (SystemCrackerGame +0x140): positions
 // recorded this frame go into one list while queries read the other (the
 // lists swap between frames).
 struct CrowdSeparation {
@@ -959,16 +959,16 @@ struct CrowdSeparation {
 };
 
 // Minigame of vtable 0x00B20630 (constructor 0x003DCCB4, scripted UI
-// "Scripts/UI/%s.xml"). It is the System Cracker hacking game: its views are
+// "Scripts/UI/%s.xml"): the System Cracker hacking game. Its views are
 // named "SystemCracker: TopLayer/BottomLayer/CompLayer" and its top layer
 // uses the Mechanic.SystemCracker tunables (SystemCrackerViews.cpp).
-class MinigameB20630 : public Minigame, public GameEventListener {
+class SystemCrackerGame : public Minigame, public GameEventListener {
 public:
     // 0x003DCCB4: `desc` is the goal's data (its first word is kept); no
     // director script. Accepts sequencer control (flags1C bit 8), listens
     // to game event group 0x93BE1B3F and creates the layer views.
-    MinigameB20630(SlyGame* game, const uint32_t* desc, void* owner);
-    ~MinigameB20630() override;
+    SystemCrackerGame(SlyGame* game, const uint32_t* desc, void* owner);
+    ~SystemCrackerGame() override;
     // 0x003DCB40: the three layer views. The top layer draws into a screen
     // sized texture (sharing the back buffer's depth) with the System
     // Cracker scene draw; the bottom and composite layers are views of
@@ -977,15 +977,15 @@ public:
 
     // Slots 11 and 12: own copies of the base behaviour (true / nothing).
     bool Slot11() override;
-    void Slot12() override;
+    void PrepareRender() override;
     // Slot 16: true while the global value 0x010854AC is not above zero.
     // NOTE: the value's meaning is unknown.
-    bool Slot16() override;
+    bool AllowsSpawning() override;
     // Slot 21 (0x003DF4D0), the game ends: the item collect HUD lifetime
     // comes back, the pause backdrop goes off at once, the round's score is
     // carried over, the fixed camera comes off the game camera when on top,
     // the level's light distances come back and the score HUD hides.
-    void Slot21() override;
+    void CleanUp() override;
     // Item collect HUD lifetime replaced during the game (0x01089D04; saved
     // by Reset).
     static float s_savedHudCollectLifetime;
@@ -1015,7 +1015,7 @@ public:
     // within 30 units of it (and the closest spline parameter).
     bool OnMessage(const Message& message) override;
     // 0x003DF818: per-frame initials entry of a new high score (state 5
-    // without field_8C), as MinigameB20748::EnterInitials; the fourth
+    // without field_8C), as AlterEgoGame::EnterInitials; the fourth
     // letter clears the figures' scores and the carried score and leaves
     // (state 6).
     void EnterInitials(float dt);
@@ -1045,7 +1045,7 @@ public:
     float field_5C = 1.0f;
     float field_60 = 1.0f;
     uint32_t field_64 = 0;                            // +0x64 the round's score
-    // +0x8D: the figures play (TargetableA state 3 updates only while set).
+    // +0x8D: the figures play (SystemCrackerShip state 3 updates only while set).
     bool playing = false;
     bool leaving = false;                             // +0x8E state 6 has started the next job
     agl::AglTexture* topLayerTexture = nullptr;       // +0x124
@@ -1061,7 +1061,7 @@ public:
     void SetupLayerViews(agl::AglRenderTarget* view);
     CrowdSeparation crowd;                            // +0x140
 
-    // Health of the figures (TargetableA) that left the game alive, by
+    // Health of the figures (SystemCrackerShip) that left the game alive, by
     // model: a figure of the same model spawned later takes it back.
     // 0x003DE47C: records `health` for `model` (replacing an older entry).
     void RememberFigure(uint32_t model, float health);
@@ -1097,7 +1097,7 @@ public:
     bool newHighScore = false;     // +0x76
     // Closes the paused overlay (0x003DEBF8): HUD element 0x2508CAD1 off,
     // the hidden HUD items back on, blur and desaturation ramp out over the
-    // pause outro time (same as MinigameB20748::CloseOverlay).
+    // pause outro time (same as AlterEgoGame::CloseOverlay).
     void CloseOverlay();
     // Opens the paused overlay (0x003DE790): blur and desaturation ramp in
     // over the pause outro time, HUD element 0x2508CAD1 comes up and the
@@ -1136,23 +1136,23 @@ void SystemCrackerRenderViews(agl::AglRenderTarget* view);
 // can jump to a rail in one of the four stick directions. A 64-point trail
 // follows the ball and is drawn as a camera-facing ribbon; a top-down camera
 // follows it, leading along its averaged velocity. Arcade levels keep a high
-// score table (see MinigameB20748 for the shared pause overlay and initials
+// score table (see AlterEgoGame for the shared pause overlay and initials
 // entry). States (layer 0) are SparkRunnerState in SparkRunnerGame.cpp.
-class MinigameB206A8 : public Minigame {
+class SparkRunnerGame : public Minigame {
 public:
     // 0x00787E74: the mode of `game`, created by `owner` (null for a level).
-    MinigameB206A8(SlyGame* game, void* owner);
-    ~MinigameB206A8() override;
+    SparkRunnerGame(SlyGame* game, void* owner);
+    ~SparkRunnerGame() override;
     // Slot 9 (0x003E7D78): enter starts the jump marker scripts and takes
     // the ball's sounds, exit lets them go, update runs the game; every
     // message ends with the camera update.
     bool OnMessage(const Message& message) override;
     // Slot 12 (0x003E43B0): draws the trail.
-    void Slot12() override;
+    void PrepareRender() override;
     // Slot 20 (0x003E6058): starts the game over. Slot 21 (0x003E6698): shuts
     // it down.
     void Reset() override;
-    void Slot21() override;
+    void CleanUp() override;
     // Slot 11: own copy of the base behaviour (true).
     bool Slot11() override;
     // Slot 17: no pause once the round is over.
@@ -1221,7 +1221,7 @@ public:
     static void AimScriptObject(ape::ApeAnimScriptInstance* script, uint32_t objectVar, const ape::Vec3& dir,
                                 uint32_t scaleVar);
 
-    // -- pause overlay and high scores (as MinigameB20748) ---------------------------
+    // -- pause overlay and high scores (as AlterEgoGame) ---------------------------
     // 0x003E5970 / 0x003E5DF8.
     void OpenOverlay();
     void CloseOverlay();
@@ -1468,7 +1468,7 @@ struct HackShooterGroup {
     ape::ApeTArray<void*> members;     // +0x20
 };
 
-// Description of a wave handed to MinigameB20748::AddWave. NOTE: only the
+// Description of a wave handed to AlterEgoGame::AddWave. NOTE: only the
 // fields read by the port are named.
 struct HackShooterWaveDesc {
     uint8_t field_00[8] = {};
@@ -1554,12 +1554,10 @@ struct HackShooterCheckpoint {
     bool frozen = false;               // +0x10 the point has left the screen
 };
 
-// The hacking shooter: the level mode 4 minigame (vtable 0x00B20748,
+// The Alter Ego hacking game: the level mode 4 minigame (vtable 0x00B20748,
 // constructor 0x003F02B8). Each player flies a CompoundEntity ship (the
 // globals 0x00F65820 / 0x00F65824) through waves along a camera spline.
-// NOTE: identification from the ship class (POW meter, part levels) and the
-// level mode table.
-class MinigameB20748 : public Minigame {
+class AlterEgoGame : public Minigame {
 public:
     // The description copied from the level parameters (+0x3C, 0x34 bytes).
     // NOTE: 0x34 bytes on the console; the two lists are pointers here.
@@ -1581,8 +1579,8 @@ public:
         const uint32_t* nodeNames; // +0x30 (+0x6C) level points of the checkpoints
     };
 
-    MinigameB20748(SlyGame* game, const Config* config, void* owner);
-    ~MinigameB20748() override;
+    AlterEgoGame(SlyGame* game, const Config* config, void* owner);
+    ~AlterEgoGame() override;
     // States of layer 0. NOTE: names from what each state does.
     enum State : uint8_t {
         kState_Intro = 0,       // carried part levels and score handed to the ships
@@ -1603,7 +1601,7 @@ public:
     // Slot 17: no pause while a ship is in state 3 or 5.
     bool AllowsPause(bool forPrompt) override;
     // Slot 18: stores field_105 in the profile's byte +0x158.
-    void Slot18() override;
+    void StoreProgress() override;
     // Slot 20 (0x003F2BA0): the minigame starts: the item collect HUD
     // lifetime is saved and zeroed, the ring tables are filled, the overlay
     // closes, every local player becomes an "AlterEgo_Bentley" ship facing
@@ -1616,10 +1614,10 @@ public:
     // Slot 21: the minigame ends: pause backdrop off, waves deleted, camera
     // mode, sprite materials and node pool released, the ships' part levels
     // kept for the next level.
-    void Slot21() override;
+    void CleanUp() override;
 
     // Slot 12: draws the target markers of the active waves.
-    void Slot12() override;
+    void PrepareRender() override;
     // Adds a wave built from `desc` at its point of the camera spline
     // (0x003F3F50).
     void AddWave(HackShooterWaveDesc& desc);
@@ -1693,7 +1691,7 @@ public:
     uint32_t initialsCursor = 0;       // +0xAC
     char initials[5] = {};             // +0xB0 four letters being entered and a NUL
     bool overlayShown = false;         // +0xB5 the paused overlay is up
-    // @func 0x0074DAA8 MinigameB20748::IsOverlayShown
+    // @func 0x0074DAA8 AlterEgoGame::IsOverlayShown
     bool IsOverlayShown() const { return overlayShown; }
     bool newHighScore = false;         // +0xB6
     uint8_t endHandled = 0;            // +0xB7 the end-of-game goal was handled (slot 9)
@@ -1708,7 +1706,7 @@ public:
     uint32_t field_FC = 0;             // +0xFC
     HackShooterCheckpoint* checkpoint = nullptr;  // +0x100 where the camera restarts
     // The level point of the restart checkpoint (null without one).
-    // @func 0x0074D898 MinigameB20748::CheckpointPoint
+    // @func 0x0074D898 AlterEgoGame::CheckpointPoint
     ape::world::ApeObj* CheckpointPoint() const { return checkpoint ? checkpoint->point : nullptr; }
     uint8_t backdropSlot = 0;          // +0x104 desaturation slot of the pause backdrop
     uint8_t field_106 = 0;             // +0x106
@@ -1733,14 +1731,14 @@ public:
     // another (see the function).
     bool OnMessage(const Message& message) override;
     // Slot 12 does nothing for this game; slot 15 is the base behaviour.
-    void Slot12() override;
+    void PrepareRender() override;
     void SetHudHidden(bool hidden) override;
     // Slot 20 (0x0041F2C4): takes the player over and builds every round's
     // games in a shuffled order.
     void Reset() override;
     // Slot 21 (0x0041FB9C): gives the player back, ends and deletes every
     // round's games and brings the second health meter back.
-    void Slot21() override;
+    void CleanUp() override;
     // 0x004200E8: queues the cutscene script `script`.
     void PlayCutscene(uint32_t script);
 
@@ -1808,7 +1806,7 @@ public:
     void Reset() override;
     // Slot 21 (0x003F606C): the stands are switched back on and (outside
     // the montage) the second health meter comes back.
-    void Slot21() override;
+    void CleanUp() override;
     virtual bool Slot22();
     // Slots 23/24: a montage round starts / ends (the montage keeps the
     // game set up between rounds).
@@ -1853,7 +1851,7 @@ public:
     int32_t montageSlot = 0;           // +0x38 index of the game in its montage round description
     camera::FixedCameraMode* cameraMode = nullptr;   // +0x3C
     goals::PenguinGameGoal* montageGoal = nullptr;   // +0x40 the goal that built it for the montage
-    bool running = false;              // +0x44 between Reset and Slot21
+    bool running = false;              // +0x44 between Reset and CleanUp
     float montageSpeed = 1.0f;         // +0x48 the montage round's speed (divides the balance game's clock)
     uint32_t montageRound = 0;         // +0x4C 1-based montage round
     uint8_t field_50 = 0;              // +0x50
@@ -1876,7 +1874,7 @@ public:
     // Slot 24 (0x003FE918): a running game puts all of that away again.
     void Slot24() override;
     // Slot 12 does nothing for this game; slot 15 is the base behaviour.
-    void Slot12() override;
+    void PrepareRender() override;
     void SetHudHidden(bool hidden) override;
     bool Slot22() override;
     bool Slot25() override;
@@ -1964,7 +1962,7 @@ public:
     // deleted, the spawned player / prop (and the montage's stand-in) are
     // handed back, the board returns to its rest transform with its
     // procedural animation running and the balance is reset.
-    void Slot21() override;
+    void CleanUp() override;
     // Slot 34 (0x003FC468): the game's own state machine messages (the
     // game outside the montage). Exit: the banner goes and the round end
     // script runs. Late update: the countdown, then the round is set up.
@@ -2041,13 +2039,13 @@ public:
     PenguinDodgeMinigame(SlyGame* game, const void* config, uint32_t scriptLibrary, void* owner);
     ~PenguinDodgeMinigame() override;
     // Slot 12 does nothing for this game; slot 15 is the base behaviour.
-    void Slot12() override;
+    void PrepareRender() override;
     void SetHudHidden(bool hidden) override;
     // Slot 20 (0x00401760): takes over the player (or spawns the montage's
     // stand-in), opens the game camera and HUD and clears the penguins.
     void Reset() override;
     // Slot 21 (0x00402218): gives the player back.
-    void Slot21() override;
+    void CleanUp() override;
     bool Slot22() override;
     void Slot23() override;   // 0x004051E0
     void Slot24() override;   // 0x00405358
@@ -2125,7 +2123,7 @@ public:
     PenguinPunchMinigame(SlyGame* game, const void* config, uint32_t scriptLibrary, void* owner);
     ~PenguinPunchMinigame() override;
     // Slot 12 does nothing for this game; slot 15 is the base behaviour.
-    void Slot12() override;
+    void PrepareRender() override;
     void SetHudHidden(bool hidden) override;
     bool Slot22() override;
     bool Slot25() override;
@@ -2133,7 +2131,7 @@ public:
     bool Slot27() override;
     // Slot 20 (0x004078C8) / slot 21 (0x00408338): as the dodge game's.
     void Reset() override;
-    void Slot21() override;
+    void CleanUp() override;
     void Slot23() override;   // 0x0040A8E0
     void Slot24() override;   // 0x0040AA70
     // Callback list entry removed by slot 24 (0x0040AB94, empty).
@@ -2197,7 +2195,7 @@ public:
     void Reset() override;
     // Slot 21 (0x00410300): gives the player back, shows the level's
     // slingshot props again and lets the band go slack.
-    void Slot21() override;
+    void CleanUp() override;
     void Slot23() override;   // 0x00412D50
     void Slot24() override;   // 0x00412EE0
     void Slot28(float dt) override;   // 0x00412640
@@ -2338,7 +2336,7 @@ public:
     void Slot31() override;
     void Slot32() override;
     // Slot 12 does nothing for this game; slot 15 is the base behaviour.
-    void Slot12() override;
+    void PrepareRender() override;
     void SetHudHidden(bool hidden) override;
     bool Slot25() override;
     bool Slot26() override;
@@ -2351,7 +2349,7 @@ public:
     void Reset() override;
     // Slot 21 (0x00417AF8): gives the player back (the stands and the meter
     // are left alone, unlike the base).
-    void Slot21() override;
+    void CleanUp() override;
     void Slot23() override;   // 0x00419CB8
     void Slot24() override;   // 0x00419F30
     // Slot 28 (0x00418EA8): one frame of a montage round.
@@ -2430,7 +2428,7 @@ public:
     WhackPenguinMinigame(SlyGame* game, const void* config, uint32_t scriptLibrary, void* owner);
     ~WhackPenguinMinigame() override;
     // Slot 12 does nothing for this game; slot 15 is the base behaviour.
-    void Slot12() override;
+    void PrepareRender() override;
     void SetHudHidden(bool hidden) override;
     bool Slot22() override;
     bool Slot25() override;
@@ -2441,7 +2439,7 @@ public:
     void Reset() override;
     // Slot 21 (0x0041CA68): stops the targets' spawn group and gives the
     // player back.
-    void Slot21() override;
+    void CleanUp() override;
     void Slot23() override;   // 0x0041EF90
     void Slot24() override;   // 0x0041F0C0
     static void FrameCallback(void* owner, void* context);   // 0x0041F1F8, empty

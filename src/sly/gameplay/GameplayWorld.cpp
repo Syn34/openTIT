@@ -394,7 +394,7 @@ void RequestGameTransition(uint32_t target)
         return;
     g_game->SetActivePlayer(uint8_t(target));
     g_game->OpenMenu(7);
-    if (auto* menu = static_cast<hud::HudHideoutMenu*>(hud::FindActiveType200()))
+    if (auto* menu = static_cast<hud::HudHideoutMenu*>(hud::FindActiveMenu()))
         menu->PlayTransition();
 }
 
@@ -519,7 +519,7 @@ void GuiPlayAnimation(float speed, void* gui, const void* animation, bool restar
 {
     static_cast<hud::HudObject*>(gui)->ShowText(speed, static_cast<const char*>(animation), restart);
 }
-void* FindHudElement(uint32_t nameHash) { return hud::FindType4000(nameHash); }
+void* FindHudElement(uint32_t nameHash) { return hud::FindSubtitle(nameHash); }
 void HudPlayElement(void* element) { hud::ReshowText(-1.0f, static_cast<hud::HudObject*>(element), nullptr, true); }
 bool HudElementDone(void* element)
 {
@@ -541,7 +541,7 @@ void HudScreenNotifyDialog(uint32_t screenHash)
 {
     // The screen's script picks its layout by the language.
     constexpr uint32_t kVar_Language = ape::NameHash("Language");
-    if (hud::HudObject* screen = hud::FindType4(screenHash))
+    if (hud::HudObject* screen = hud::FindTracker(screenHash))
         SetScriptIntVar(static_cast<ape::ApeAnimScriptInstance*>(screen->animScript), kVar_Language, CurrentLanguage());
 }
 void ShowDialogPages(const char (*pages)[0x80], int count, const float position[2], const float size[2],

@@ -1,4 +1,4 @@
-// openTIT - Definitions of the minigame targets (TargetableDefA and
+// openTIT - Definitions of the minigame targets (SystemCrackerShipDef and
 // friends; see PropEntities.h): their descriptions, parsers, constructors
 // and factories.
 #include "sly/entity/PropEntities.h"
@@ -16,7 +16,7 @@ namespace entity {
 
 namespace {
 
-constexpr uint32_t kDefClass_TargetableA = 0x100;
+constexpr uint32_t kDefClass_SystemCrackerShip = 0x100;
 
 constexpr uint32_t kAttr_Damage[10] = {
     0x824F3B6Fu, 0x6B5A442Du, 0xAD6099F3u, 0xA274B629u, ape::NameHash("ImpactDamageScalar"),
@@ -62,27 +62,27 @@ void ParseTargetingFlags(ape::xml::XmlElement* elem, uint8_t (&flags)[6])
 
 } // namespace
 
-// -- TargetableDefA ----------------------------------------------------------------------
+// -- SystemCrackerShipDef ----------------------------------------------------------------------
 
 // The class defaults (inline in the factory and the parser).
-TargetableDefADesc::TargetableDefADesc(const EntityDefDesc& loader)
-    : ScriptedEntityDefDesc(kDefClass_Scripted | kDefClass_TargetableA, loader)
+SystemCrackerShipDefDesc::SystemCrackerShipDefDesc(const EntityDefDesc& loader)
+    : ScriptedEntityDefDesc(kDefClass_Scripted | kDefClass_SystemCrackerShip, loader)
 {
     SetDamageDefaults(damage);
 }
 
-// @func 0x0017CD54 TargetableDefADesc::Parse
-void TargetableDefADesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+// @func 0x0017CD54 SystemCrackerShipDefDesc::Parse
+void SystemCrackerShipDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                                const EntityDef* parent)
 {
     ScriptedEntityDefDesc::Parse(root, elem, loader, parent);
 
-    TargetableDefADesc defaults(loader);
+    SystemCrackerShipDefDesc defaults(loader);
     defaults.geomName = "";
     defaults.templateName = "";
     // A parent of another class only earns a warning (stripped).
-    if (parent && (parent->classBits & kDefClass_TargetableA)) {
-        const auto* target = static_cast<const TargetableDefA*>(parent);
+    if (parent && (parent->classBits & kDefClass_SystemCrackerShip)) {
+        const auto* target = static_cast<const SystemCrackerShipDef*>(parent);
         if (target->templateBody) {
             defaults.bodyName = HavokBodyName(target->templateBody);
             const RigidBodyMaterial material = RigidBodyGetMaterial(target->templateBody);
@@ -140,8 +140,8 @@ void TargetableDefADesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement*
     flags[0] = true;
 }
 
-// @func 0x0017C918 TargetableDefA::TargetableDefA
-TargetableDefA::TargetableDefA(const TargetableDefADesc& desc)
+// @func 0x0017C918 SystemCrackerShipDef::SystemCrackerShipDef
+SystemCrackerShipDef::SystemCrackerShipDef(const SystemCrackerShipDefDesc& desc)
     : ScriptedEntityDef(desc), field_C0(desc.field_8C), damage(desc.damage), field_EC(desc.field_B8),
       field_F0(desc.field_BC), field_F4(desc.field_C0), field_F8(desc.field_C4), field_FC(desc.field_C8),
       field_100(desc.field_CC), field_104(desc.field_D0), field_108(desc.field_D4), field_10C(desc.field_D8),
@@ -154,43 +154,43 @@ TargetableDefA::TargetableDefA(const TargetableDefADesc& desc)
     templateBody = TargetableDefCreateBody(desc.bodyName, desc.mass, desc.friction, desc.restitution);
 }
 
-// @func 0x0017D640 CreateTargetableDefA
-EntityDef* CreateTargetableDefA(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+// @func 0x0017D640 CreateSystemCrackerShipDef
+EntityDef* CreateSystemCrackerShipDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                                 const EntityDef* parent)
 {
-    TargetableDefADesc desc(loader);
+    SystemCrackerShipDefDesc desc(loader);
     desc.geomName = loader.geomName;
     desc.templateName = loader.templateName;
     desc.Parse(root, elem, loader, parent);
-    return new TargetableDefA(desc);
+    return new SystemCrackerShipDef(desc);
 }
 
 
-// -- TargetableDefB ----------------------------------------------------------------------
+// -- SystemCrackerDroneDef ----------------------------------------------------------------------
 
 namespace {
-constexpr uint32_t kDefClass_TargetableB = 0x200;
+constexpr uint32_t kDefClass_SystemCrackerDrone = 0x200;
 constexpr uint32_t kElem_StackInfo = ape::NameHash("ChildEntity");
 }
 
-TargetableDefBDesc::TargetableDefBDesc(const EntityDefDesc& loader)
-    : ScriptedEntityDefDesc(kDefClass_Scripted | kDefClass_TargetableB, loader)
+SystemCrackerDroneDefDesc::SystemCrackerDroneDefDesc(const EntityDefDesc& loader)
+    : ScriptedEntityDefDesc(kDefClass_Scripted | kDefClass_SystemCrackerDrone, loader)
 {
     SetDamageDefaults(damage);
 }
 
-// @func 0x0018EFB0 TargetableDefBDesc::Parse
-void TargetableDefBDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+// @func 0x0018EFB0 SystemCrackerDroneDefDesc::Parse
+void SystemCrackerDroneDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                                const EntityDef* parent)
 {
     ScriptedEntityDefDesc::Parse(root, elem, loader, parent);
 
-    TargetableDefBDesc defaults(loader);
+    SystemCrackerDroneDefDesc defaults(loader);
     defaults.geomName = "";
     defaults.templateName = "";
     // A parent of another class only earns a warning (stripped).
-    if (parent && (parent->classBits & kDefClass_TargetableB)) {
-        const auto* target = static_cast<const TargetableDefB*>(parent);
+    if (parent && (parent->classBits & kDefClass_SystemCrackerDrone)) {
+        const auto* target = static_cast<const SystemCrackerDroneDef*>(parent);
         if (target->templateBody) {
             defaults.bodyName = HavokBodyName(target->templateBody);
             const RigidBodyMaterial material = RigidBodyGetMaterial(target->templateBody);
@@ -252,8 +252,8 @@ void TargetableDefBDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement*
     flags[0] = false;
 }
 
-// @func 0x0018EA50 TargetableDefB::TargetableDefB
-TargetableDefB::TargetableDefB(const TargetableDefBDesc& desc)
+// @func 0x0018EA50 SystemCrackerDroneDef::SystemCrackerDroneDef
+SystemCrackerDroneDef::SystemCrackerDroneDef(const SystemCrackerDroneDefDesc& desc)
     : ScriptedEntityDef(desc), field_C0(desc.field_8C), damage(desc.damage), field_EC(desc.field_B8),
       field_F0(desc.field_BC), field_F4(desc.field_C0), field_F8(desc.field_C4), field_FC(desc.field_C8),
       field_100(desc.field_CC), field_104(desc.field_D0), field_108(desc.field_D4), field_10C(desc.field_D8),
@@ -267,15 +267,15 @@ TargetableDefB::TargetableDefB(const TargetableDefBDesc& desc)
     templateBody = TargetableDefCreateBody(desc.bodyName, desc.mass, desc.friction, desc.restitution);
 }
 
-// @func 0x0018F8E8 CreateTargetableDefB
-EntityDef* CreateTargetableDefB(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+// @func 0x0018F8E8 CreateSystemCrackerDroneDef
+EntityDef* CreateSystemCrackerDroneDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                                 const EntityDef* parent)
 {
-    TargetableDefBDesc desc(loader);
+    SystemCrackerDroneDefDesc desc(loader);
     desc.geomName = loader.geomName;
     desc.templateName = loader.templateName;
     desc.Parse(root, elem, loader, parent);
-    auto* def = new TargetableDefB(desc);
+    auto* def = new SystemCrackerDroneDef(desc);
     for (ape::xml::XmlElement* child = elem->FirstChildElement(kElem_StackInfo); child;
          child = child->NextSiblingElement(kElem_StackInfo)) {
         auto* info = new TargetStackInfo();
@@ -390,21 +390,21 @@ EntityDef* CreatePushBlockDef(ape::xml::XmlElement* root, ape::xml::XmlElement* 
     return new PushBlockDef(desc);
 }
 
-// -- TargetableDefC ("Item") -------------------------------------------------------------
+// -- ItemDef ("Item") -------------------------------------------------------------
 
 namespace {
-constexpr uint32_t kDefClass_TargetableC = 0x20;
-// Flag attributes for bits 15 down to 3 of TargetableDefCDesc::flagBits.
-constexpr uint32_t kAttr_TargetableCFlags[13] = { ape::NameHash("NoCollide"), 0xB5D9033Cu, 0x88D0410Du, 0xAB0BE3EDu, ape::NameHash("stickY"),
+constexpr uint32_t kDefClass_Item = 0x20;
+// Flag attributes for bits 15 down to 3 of ItemDefDesc::flagBits.
+constexpr uint32_t kAttr_ItemFlags[13] = { ape::NameHash("NoCollide"), 0xB5D9033Cu, 0x88D0410Du, 0xAB0BE3EDu, ape::NameHash("stickY"),
                                                   0x7A3FBFFBu, 0xB0D191A7u, ape::NameHash("ObstacleRadar"), ape::NameHash("IsAnimated"), ape::NameHash("NoTarget"),
                                                   ape::NameHash("NoCarry"), ape::NameHash("NoThrowAt"), 0xD13F28E4u };
 } // namespace
 
-// @func 0x007576D8 TargetableDefCDesc::TargetableDefCDesc
+// @func 0x007576D8 ItemDefDesc::ItemDefDesc
 // NOTE: the console constructor takes every default as an argument; both
 // callers pass the same values, which are the member defaults here.
-TargetableDefCDesc::TargetableDefCDesc(const EntityDefDesc& loader)
-    : ScriptedEntityDefDesc(kDefClass_Scripted | kDefClass_TargetableC, loader)
+ItemDefDesc::ItemDefDesc(const EntityDefDesc& loader)
+    : ScriptedEntityDefDesc(kDefClass_Scripted | kDefClass_Item, loader)
 {
     field_4C = 100.0f;
     damage.impactScale = 1.0f;
@@ -419,18 +419,18 @@ TargetableDefCDesc::TargetableDefCDesc(const EntityDefDesc& loader)
     damage.projectileScale = 1.0f;
 }
 
-// @func 0x001F9078 TargetableDefCDesc::Parse
-void TargetableDefCDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+// @func 0x001F9078 ItemDefDesc::Parse
+void ItemDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                                const EntityDef* parent)
 {
     ScriptedEntityDefDesc::Parse(root, elem, loader, parent);
 
-    TargetableDefCDesc defaults(loader);
+    ItemDefDesc defaults(loader);
     defaults.geomName = "";
     defaults.templateName = "";
     // A parent of another class only earns a warning (stripped).
-    if (parent && (parent->classBits & kDefClass_TargetableC)) {
-        const auto* target = static_cast<const TargetableDefC*>(parent);
+    if (parent && (parent->classBits & kDefClass_Item)) {
+        const auto* target = static_cast<const ItemDef*>(parent);
         defaults.bodyOffset = target->bodyOffset;
         if (target->templateBody) {
             defaults.bodyName = HavokBodyName(target->templateBody);
@@ -484,7 +484,7 @@ void TargetableDefCDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement*
     for (int i = 0; i < 13; ++i) {
         const uint32_t bit = 1u << (15 - i);
         bool value = false;
-        elem->GetBool(kAttr_TargetableCFlags[i], &value, (defaults.flagBits & bit) != 0);
+        elem->GetBool(kAttr_ItemFlags[i], &value, (defaults.flagBits & bit) != 0);
         flagBits = value ? (flagBits | bit) : (flagBits & ~bit);
     }
     for (int i = 0; i < 6; ++i)
@@ -492,8 +492,8 @@ void TargetableDefCDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement*
     ParseTargetingFlags(elem, targetingFlags);
 }
 
-// @func 0x001F85F0 TargetableDefC::TargetableDefC
-TargetableDefC::TargetableDefC(const TargetableDefCDesc& desc)
+// @func 0x001F85F0 ItemDef::ItemDef
+ItemDef::ItemDef(const ItemDefDesc& desc)
     : ScriptedEntityDef(desc), bodyOffset(desc.bodyOffset), aimOffset(desc.aimOffset), gravityFactor(desc.gravityFactor),
       field_E4(desc.field_BC), damage(desc.damage), field_110(desc.field_E8), field_114(desc.field_EC),
       field_118(desc.field_F0), navType(desc.navType)
@@ -514,24 +514,24 @@ TargetableDefC::TargetableDefC(const TargetableDefCDesc& desc)
     body.gravityFactor = gravityFactor;
     body.navType = navType;
     body.hitFlags = hitFlags;
-    templateBody = TargetableDefCCreateBody(body);
+    templateBody = ItemDefCreateBody(body);
 }
 
-// @func 0x001F9BA0 CreateTargetableDefC
-EntityDef* CreateTargetableDefC(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+// @func 0x001F9BA0 CreateItemDef
+EntityDef* CreateItemDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                                 const EntityDef* parent)
 {
-    TargetableDefCDesc desc(loader);
+    ItemDefDesc desc(loader);
     desc.geomName = loader.geomName;
     desc.templateName = loader.templateName;
     desc.Parse(root, elem, loader, parent);
-    return new TargetableDefC(desc);
+    return new ItemDef(desc);
 }
 
-// -- TargetableCLinkedDef ----------------------------------------------------------------
+// -- CollectItemDef ----------------------------------------------------------------
 
 namespace {
-constexpr uint32_t kDefClass_TargetableCLinked = 0x40;
+constexpr uint32_t kDefClass_CollectItem = 0x40;
 constexpr float kDegToRadians = 0.017453292f;
 constexpr uint32_t kReward_Health = ape::NameHash("Health");
 constexpr uint32_t kReward_Time = ape::NameHash("Time");
@@ -561,14 +561,14 @@ ape::Vec4 QuatFromEuler(const ape::Vec3& euler)
 }
 } // namespace
 
-TargetableCLinkedDefDesc::TargetableCLinkedDefDesc(const EntityDefDesc& loader) : TargetableDefCDesc(loader)
+CollectItemDefDesc::CollectItemDefDesc(const EntityDefDesc& loader) : ItemDefDesc(loader)
 {
-    classBits |= kDefClass_TargetableCLinked;
+    classBits |= kDefClass_CollectItem;
 }
 
-// @func 0x001FDF7C TargetableCLinkedDef::TargetableCLinkedDef
-TargetableCLinkedDef::TargetableCLinkedDef(const TargetableCLinkedDefDesc& desc)
-    : TargetableDefC(desc), field_130(desc.field_100), field_140(desc.field_110), rotation(desc.rotation),
+// @func 0x001FDF7C CollectItemDef::CollectItemDef
+CollectItemDef::CollectItemDef(const CollectItemDefDesc& desc)
+    : ItemDef(desc), field_130(desc.field_100), field_140(desc.field_110), rotation(desc.rotation),
       field_160(desc.field_130), field_170(desc.field_140), field_180(desc.field_150), field_190(desc.field_160),
       field_194(desc.field_164), field_198(desc.field_168), field_19C(desc.field_16C), field_1A0(desc.field_170),
       field_1A4(desc.field_174), field_1A8(desc.field_178), rewardKind(desc.rewardKind),
@@ -578,21 +578,21 @@ TargetableCLinkedDef::TargetableCLinkedDef(const TargetableCLinkedDefDesc& desc)
     linkFlags = (linkFlags & 0x003FFFFFu) | (desc.linkFlags & 0xFFC00000u);
 }
 
-// @func 0x001FE170 CreateTargetableCLinkedDef
-// The TargetableDefC attributes, then the linked ones; another linked
+// @func 0x001FE170 CreateCollectItemDef
+// The ItemDef attributes, then the linked ones; another linked
 // definition as `parent` supplies their defaults.
-EntityDef* CreateTargetableCLinkedDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+EntityDef* CreateCollectItemDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                       const EntityDefDesc& loader, const EntityDef* parent)
 {
-    TargetableCLinkedDefDesc desc(loader);
+    CollectItemDefDesc desc(loader);
     desc.geomName = loader.geomName;
     desc.templateName = loader.templateName;
     desc.Parse(root, elem, loader, parent);
 
-    TargetableCLinkedDefDesc defaults(loader);
+    CollectItemDefDesc defaults(loader);
     // A parent of another class only earns a warning (stripped).
-    if (parent && (parent->classBits & kDefClass_TargetableCLinked)) {
-        const auto* linked = static_cast<const TargetableCLinkedDef*>(parent);
+    if (parent && (parent->classBits & kDefClass_CollectItem)) {
+        const auto* linked = static_cast<const CollectItemDef*>(parent);
         defaults.field_100 = linked->field_130;
         defaults.field_110 = linked->field_140;
         defaults.rotation = linked->rotation;
@@ -670,7 +670,7 @@ EntityDef* CreateTargetableCLinkedDef(ape::xml::XmlElement* root, ape::xml::XmlE
         elem->GetBool(kAttr_LinkFlags[i], &value, (defaults.linkFlags & bit) != 0);
         desc.linkFlags = value ? (desc.linkFlags | bit) : (desc.linkFlags & ~bit);
     }
-    return new TargetableCLinkedDef(desc);
+    return new CollectItemDef(desc);
 }
 
 } // namespace entity

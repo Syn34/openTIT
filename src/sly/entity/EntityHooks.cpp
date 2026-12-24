@@ -380,7 +380,7 @@ void GeomSetHighlight(ape::world::ApeObj* geom, bool on)
     flags = on ? uint8_t(flags | 0x80u) : uint8_t(flags & ~0x80u);
     geom->OnBoundsChanged();
 }
-uint8_t GeomByteA8(ape::world::ApeObj* geom) { return geom->m_byteA8; }
+uint8_t GeomByteA8(ape::world::ApeObj* geom) { return geom->m_opacity; }
 
 void RenderNodeSetHidden(ape::world::ApeObj* object, bool hidden)
 {

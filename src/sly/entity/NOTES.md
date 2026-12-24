@@ -84,7 +84,7 @@ Work log, oldest entries first: the "TODO", "stub" and "not ported" remarks belo
   (`Slot9`, `DefSlot4`, ...). `Entity::GetRigidBody` returns null like the base on the
   console (only characters answer an object).
 * `ActorVariants.h` / `ActorEntities.h`: destructors and the four interface thunks of the
-  actor variants, the sound actor subclasses and InteractivePropC are tagged.
+  actor variants, the sound actor subclasses and PlayerTurret are tagged.
 * Not done: Entity slot 36 overrides of RigidProp-like classes (they return their rigid
   body, which contradicts the slot name), PushBlock's destructor (members not modelled),
   the ActorDef subclasses without port classes (vtables 0x00B152C8.. 0x00B188C0).
@@ -110,14 +110,14 @@ Work log, oldest entries first: the "TODO", "stub" and "not ported" remarks belo
   first three words at +0x20), own collision group (+0x64) skipped, message 0xF00B0E9B + category
   2 hit once per scripted entity (same-team characters only pushed), linear impulse with the
   inner/outer falloff on dynamic bodies (not for entity type bit 6, not after a fatal hit).
-* TweenActor (the target range / rope bow): constructor 0x001EBDF0 (`TweenActorInstanceDesc`
+* TargetRangeActor (the target range / rope bow): constructor 0x001EBDF0 (`TargetRangeActorInstanceDesc`
   option bytes -> tweenFlags 30,27..23,18,16; aim limits / flight time / FOV defaults from the
   Entity.TgtRange tunables; field_1F8/field_324/field_328 are definitions now; reticle HUD
   names[8] with parts 0x2C33A9C1+i and material 0x9F2A3C90; lock-on HUD 0x2AC9ADE1; sphere
-  phantom of LockOnTargetRadius, layer 6, group = render id), `TweenActorDef::Spawn` 0x001EC5C8,
+  phantom of LockOnTargetRadius, layer 6, group = render id), `TargetRangeActorDef::Spawn` 0x001EC5C8,
   reticle parts 0x001EFA5C / HUD 0x001EFB30, rope pieces 0x001EFDE8, `CutRope` 0x001F46D4 and the
   rope cut tests 0x001F4DC0 / 0x001F4F38, `UpdateUserFrame` 0x001EF330, `FireFrame` 0x001F02A8
   (camera mode is a FixedCameraMode), `StartUserPropScript` 0x001F0694, `SetTargetName`
   0x001EBDE4. `field_304` became `aimFrame` (0x2E0, its zAxis.y). The state update 0x001F08C0
   (list C) and the lock-on sweep 0x001EEF20 (phantom linear cast, all hits) are not ported.
-* InteractivePropB: `OnMessage` 0x001F70B4 and the use-state update 0x001F69B0.
+* TimedStealProp: `OnMessage` 0x001F70B4 and the use-state update 0x001F69B0.

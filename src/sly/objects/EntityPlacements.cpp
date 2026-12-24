@@ -26,9 +26,9 @@ ScriptedEntityPlacement::~ScriptedEntityPlacement() = default;
 // @func 0x0074F008 CompoundEntityPlacement::~CompoundEntityPlacement (deleting)
 CompoundEntityPlacement::~CompoundEntityPlacement() = default;
 
-// @func 0x0074E0DC TargetableAPlacement::~TargetableAPlacement
-// @func 0x0074F358 TargetableAPlacement::~TargetableAPlacement (deleting)
-TargetableAPlacement::~TargetableAPlacement() = default;
+// @func 0x0074E0DC SystemCrackerShipPlacement::~SystemCrackerShipPlacement
+// @func 0x0074F358 SystemCrackerShipPlacement::~SystemCrackerShipPlacement (deleting)
+SystemCrackerShipPlacement::~SystemCrackerShipPlacement() = default;
 
 // @func 0x007469B4 ActorPlacement::~ActorPlacement
 // @func 0x007475DC ActorPlacement::~ActorPlacement (deleting)
@@ -46,20 +46,20 @@ RigidPropPlacement::~RigidPropPlacement() = default;
 // @func 0x0074F208 AlterEgoPlacement::~AlterEgoPlacement (deleting)
 AlterEgoPlacement::~AlterEgoPlacement() = default;
 
-// @func 0x0074E610 TargetableBPlacement::~TargetableBPlacement
-// @func 0x0074F4EC TargetableBPlacement::~TargetableBPlacement (deleting)
-TargetableBPlacement::~TargetableBPlacement() = default;
+// @func 0x0074E610 SystemCrackerDronePlacement::~SystemCrackerDronePlacement
+// @func 0x0074F4EC SystemCrackerDronePlacement::~SystemCrackerDronePlacement (deleting)
+SystemCrackerDronePlacement::~SystemCrackerDronePlacement() = default;
 
-// @func 0x00739D18 TargetableCPlacement::~TargetableCPlacement
-// @func 0x00758174 TargetableCPlacement::~TargetableCPlacement (deleting)
-TargetableCPlacement::~TargetableCPlacement() = default;
+// @func 0x00739D18 ItemPlacement::~ItemPlacement
+// @func 0x00758174 ItemPlacement::~ItemPlacement (deleting)
+ItemPlacement::~ItemPlacement() = default;
 
-// @func 0x00755ABC TargetableCLinkedPlacement::~TargetableCLinkedPlacement
-// @func 0x00758AB4 TargetableCLinkedPlacement::~TargetableCLinkedPlacement (deleting)
-TargetableCLinkedPlacement::~TargetableCLinkedPlacement() = default;
+// @func 0x00755ABC CollectItemPlacement::~CollectItemPlacement
+// @func 0x00758AB4 CollectItemPlacement::~CollectItemPlacement (deleting)
+CollectItemPlacement::~CollectItemPlacement() = default;
 
-// @func 0x00761590 RigidEntityB19198Placement::RigidEntityB19198Placement
-RigidEntityB19198Placement::RigidEntityB19198Placement(const char* placementName, EntityDef* ownerDef,
+// @func 0x00761590 BentleyRemotePlacement::BentleyRemotePlacement
+BentleyRemotePlacement::BentleyRemotePlacement(const char* placementName, EntityDef* ownerDef,
                                                        ape::world::ApeObj* source,
                                                        const ape::Matrix34& placementTransform,
                                                        const ape::Vec3& scale, bool bit31, bool bit30,
@@ -72,85 +72,85 @@ RigidEntityB19198Placement::RigidEntityB19198Placement(const char* placementName
     flags |= 0x1000;
 }
 
-// @func 0x00757A9C RigidEntityB19198Placement::~RigidEntityB19198Placement
-// @func 0x00758F1C RigidEntityB19198Placement::~RigidEntityB19198Placement (deleting)
-RigidEntityB19198Placement::~RigidEntityB19198Placement() = default;
+// @func 0x00757A9C BentleyRemotePlacement::~BentleyRemotePlacement
+// @func 0x00758F1C BentleyRemotePlacement::~BentleyRemotePlacement (deleting)
+BentleyRemotePlacement::~BentleyRemotePlacement() = default;
 
 // @func 0x0075005C ActorGroupPlacement::~ActorGroupPlacement
 // @func 0x00751240 ActorGroupPlacement::~ActorGroupPlacement (deleting)
 ActorGroupPlacement::~ActorGroupPlacement() = default;
 
-// @func 0x00750118 HitCounterActorPlacement::~HitCounterActorPlacement
-// @func 0x007519D0 HitCounterActorPlacement::~HitCounterActorPlacement (deleting)
-HitCounterActorPlacement::~HitCounterActorPlacement() = default;
+// @func 0x00750118 DamageMoverActorPlacement::~DamageMoverActorPlacement
+// @func 0x007519D0 DamageMoverActorPlacement::~DamageMoverActorPlacement (deleting)
+DamageMoverActorPlacement::~DamageMoverActorPlacement() = default;
 
-// @func 0x007501D4 SoundActorPlacement::~SoundActorPlacement
-// @func 0x0075247C SoundActorPlacement::~SoundActorPlacement (deleting)
-SoundActorPlacement::~SoundActorPlacement() = default;
+// @func 0x007501D4 GadgetActorPlacement::~GadgetActorPlacement
+// @func 0x0075247C GadgetActorPlacement::~GadgetActorPlacement (deleting)
+GadgetActorPlacement::~GadgetActorPlacement() = default;
 
-// @func 0x00750290 SignalActorPlacement::~SignalActorPlacement
-// @func 0x007525D8 SignalActorPlacement::~SignalActorPlacement (deleting)
-SignalActorPlacement::~SignalActorPlacement() = default;
+// @func 0x00750290 RollerActorPlacement::~RollerActorPlacement
+// @func 0x007525D8 RollerActorPlacement::~RollerActorPlacement (deleting)
+RollerActorPlacement::~RollerActorPlacement() = default;
 
-// @func 0x0075034C ActorB15E60Placement::~ActorB15E60Placement
-// @func 0x00752BDC ActorB15E60Placement::~ActorB15E60Placement (deleting)
-ActorB15E60Placement::~ActorB15E60Placement() = default;
+// @func 0x0075034C PullHookActorPlacement::~PullHookActorPlacement
+// @func 0x00752BDC PullHookActorPlacement::~PullHookActorPlacement (deleting)
+PullHookActorPlacement::~PullHookActorPlacement() = default;
 
-// @func 0x00750988 ScriptObjectActorPlacement::~ScriptObjectActorPlacement
-// @func 0x00753B34 ScriptObjectActorPlacement::~ScriptObjectActorPlacement (deleting)
-ScriptObjectActorPlacement::~ScriptObjectActorPlacement() = default;
+// @func 0x00750988 SpringboardActorPlacement::~SpringboardActorPlacement
+// @func 0x00753B34 SpringboardActorPlacement::~SpringboardActorPlacement (deleting)
+SpringboardActorPlacement::~SpringboardActorPlacement() = default;
 
-// @func 0x00750A44 SoundActorB16678Placement::~SoundActorB16678Placement
-// @func 0x00754138 SoundActorB16678Placement::~SoundActorB16678Placement (deleting)
-SoundActorB16678Placement::~SoundActorB16678Placement() = default;
+// @func 0x00750A44 DamageSwitchActorPlacement::~DamageSwitchActorPlacement
+// @func 0x00754138 DamageSwitchActorPlacement::~DamageSwitchActorPlacement (deleting)
+DamageSwitchActorPlacement::~DamageSwitchActorPlacement() = default;
 
-// @func 0x00750B00 SoundActorB168E0Placement::~SoundActorB168E0Placement
-// @func 0x007544B8 SoundActorB168E0Placement::~SoundActorB168E0Placement (deleting)
-SoundActorB168E0Placement::~SoundActorB168E0Placement() = default;
+// @func 0x00750B00 PressSwitchActorPlacement::~PressSwitchActorPlacement
+// @func 0x007544B8 PressSwitchActorPlacement::~PressSwitchActorPlacement (deleting)
+PressSwitchActorPlacement::~PressSwitchActorPlacement() = default;
 
-// @func 0x00750BBC SoundActorB16B48Placement::~SoundActorB16B48Placement
-// @func 0x007548E8 SoundActorB16B48Placement::~SoundActorB16B48Placement (deleting)
-SoundActorB16B48Placement::~SoundActorB16B48Placement() = default;
+// @func 0x00750BBC PressDeactivateActorPlacement::~PressDeactivateActorPlacement
+// @func 0x007548E8 PressDeactivateActorPlacement::~PressDeactivateActorPlacement (deleting)
+PressDeactivateActorPlacement::~PressDeactivateActorPlacement() = default;
 
-// @func 0x00750C78 SoundActorB16DB0Placement::~SoundActorB16DB0Placement
-// @func 0x00754AA0 SoundActorB16DB0Placement::~SoundActorB16DB0Placement (deleting)
-SoundActorB16DB0Placement::~SoundActorB16DB0Placement() = default;
+// @func 0x00750C78 DamageVolumeActorPlacement::~DamageVolumeActorPlacement
+// @func 0x00754AA0 DamageVolumeActorPlacement::~DamageVolumeActorPlacement (deleting)
+DamageVolumeActorPlacement::~DamageVolumeActorPlacement() = default;
 
-// @func 0x00750D34 SoundActorB17270Placement::~SoundActorB17270Placement
-// @func 0x007550BC SoundActorB17270Placement::~SoundActorB17270Placement (deleting)
-SoundActorB17270Placement::~SoundActorB17270Placement() = default;
+// @func 0x00750D34 TurretActorPlacement::~TurretActorPlacement
+// @func 0x007550BC TurretActorPlacement::~TurretActorPlacement (deleting)
+TurretActorPlacement::~TurretActorPlacement() = default;
 
-// @func 0x00750DF0 SoundActorB17728Placement::~SoundActorB17728Placement
-// @func 0x007552A0 SoundActorB17728Placement::~SoundActorB17728Placement (deleting)
-SoundActorB17728Placement::~SoundActorB17728Placement() = default;
+// @func 0x00750DF0 RadiusActivateActorPlacement::~RadiusActivateActorPlacement
+// @func 0x007552A0 RadiusActivateActorPlacement::~RadiusActivateActorPlacement (deleting)
+RadiusActivateActorPlacement::~RadiusActivateActorPlacement() = default;
 
-// @func 0x00755590 ActorB17990Placement::~ActorB17990Placement
-// @func 0x00756080 ActorB17990Placement::~ActorB17990Placement (deleting)
-ActorB17990Placement::~ActorB17990Placement() = default;
+// @func 0x00755590 InputMoverActorPlacement::~InputMoverActorPlacement
+// @func 0x00756080 InputMoverActorPlacement::~InputMoverActorPlacement (deleting)
+InputMoverActorPlacement::~InputMoverActorPlacement() = default;
 
-// @func 0x0075564C InteractivePropAPlacement::~InteractivePropAPlacement
-// @func 0x00756684 InteractivePropAPlacement::~InteractivePropAPlacement (deleting)
-InteractivePropAPlacement::~InteractivePropAPlacement() = default;
+// @func 0x0075564C PlayerTurretPlacement::~PlayerTurretPlacement
+// @func 0x00756684 PlayerTurretPlacement::~PlayerTurretPlacement (deleting)
+PlayerTurretPlacement::~PlayerTurretPlacement() = default;
 
 // @func 0x00755A00 SafePlacement::~SafePlacement
 // @func 0x00756C00 SafePlacement::~SafePlacement (deleting)
 SafePlacement::~SafePlacement() = default;
 
-// @func 0x00755B78 TweenActorPlacement::~TweenActorPlacement
-// @func 0x007574A8 TweenActorPlacement::~TweenActorPlacement (deleting)
-TweenActorPlacement::~TweenActorPlacement() = default;
+// @func 0x00755B78 TargetRangeActorPlacement::~TargetRangeActorPlacement
+// @func 0x007574A8 TargetRangeActorPlacement::~TargetRangeActorPlacement (deleting)
+TargetRangeActorPlacement::~TargetRangeActorPlacement() = default;
 
-// @func 0x00755F3C InteractivePropBPlacement::~InteractivePropBPlacement
-// @func 0x00757604 InteractivePropBPlacement::~InteractivePropBPlacement (deleting)
-InteractivePropBPlacement::~InteractivePropBPlacement() = default;
+// @func 0x00755F3C TimedStealPropPlacement::~TimedStealPropPlacement
+// @func 0x00757604 TimedStealPropPlacement::~TimedStealPropPlacement (deleting)
+TimedStealPropPlacement::~TimedStealPropPlacement() = default;
 
-// @func 0x00750408 PlacementB16088::~PlacementB16088
-// @func 0x00753158 PlacementB16088::~PlacementB16088 (deleting)
-PlacementB16088::~PlacementB16088() = default;
+// @func 0x00750408 PushBlockPlacement::~PushBlockPlacement
+// @func 0x00753158 PushBlockPlacement::~PushBlockPlacement (deleting)
+PushBlockPlacement::~PushBlockPlacement() = default;
 
 // NOTE: the console reads the definition's pieces without a null check.
 // @func 0x0074F680 BreakableChainPlacement::BreakableChainPlacement
-BreakableChainPlacement::BreakableChainPlacement(const char* placementName, entity::EntityDefB14FD8* ownerDef,
+BreakableChainPlacement::BreakableChainPlacement(const char* placementName, entity::BreakableChainDef* ownerDef,
                                                  ape::world::ApeObj* source, const ape::Matrix34& placementTransform,
                                                  const ape::Vec3& scale, bool bit31, bool bit30,
                                                  void* field74)
@@ -159,7 +159,7 @@ BreakableChainPlacement::BreakableChainPlacement(const char* placementName, enti
     typeBits |= 0x400;
     if (!ownerDef)
         return;
-    for (const entity::EntityDefB14FD8::Record& record : ownerDef->records)
+    for (const entity::BreakableChainDef::Record& record : ownerDef->records)
         pieces.PushBack(BreakableChainPiece{{record.field_00, record.field_04, record.field_08}});
 }
 
@@ -188,8 +188,8 @@ RopePlacement::RopePlacement(const char* placementName, EntityDef* ownerDef, ape
     typeBits |= 0x1000;
 }
 
-// @func 0x00760088 PlacementB193A8::PlacementB193A8
-PlacementB193A8::PlacementB193A8(const char* placementName, EntityDef* ownerDef,
+// @func 0x00760088 GuideMarkerPlacement::GuideMarkerPlacement
+GuideMarkerPlacement::GuideMarkerPlacement(const char* placementName, EntityDef* ownerDef,
                                  const ape::Matrix34& placementTransform, bool bit31, void* labelObject,
                                  bool flagB8)
     : EntityPlacement(placementName, ownerDef, nullptr, placementTransform, ape::Vec3{}, bit31, false, 0),
@@ -206,9 +206,9 @@ ChainPlacement::~ChainPlacement() = default;
 // @func 0x00753A24 RopePlacement::~RopePlacement (deleting)
 RopePlacement::~RopePlacement() = default;
 
-// @func 0x007592B8 PlacementB193A8::~PlacementB193A8
-// @func 0x007593B0 PlacementB193A8::~PlacementB193A8 (deleting)
-PlacementB193A8::~PlacementB193A8() = default;
+// @func 0x007592B8 GuideMarkerPlacement::~GuideMarkerPlacement
+// @func 0x007593B0 GuideMarkerPlacement::~GuideMarkerPlacement (deleting)
+GuideMarkerPlacement::~GuideMarkerPlacement() = default;
 
 } // namespace objects
 } // namespace sly
@@ -394,8 +394,8 @@ EntityPlacement* ParseAlterEgoPlacement(ape::xml::XmlElement* root, ape::xml::Xm
     return placement;
 }
 
-// @func 0x0017EF48 TargetableAPlacement::Parse
-void TargetableAPlacement::Parse(ape::xml::XmlElement* elem)
+// @func 0x0017EF48 SystemCrackerShipPlacement::Parse
+void SystemCrackerShipPlacement::Parse(ape::xml::XmlElement* elem)
 {
     ScriptedEntityPlacement::Parse(elem);
     ParsePhysicalSettings(elem, settings);
@@ -414,20 +414,20 @@ void TargetableAPlacement::Parse(ape::xml::XmlElement* elem)
     ToRadians(settings.rotation);
 }
 
-// @func 0x0017F1A0 ParseTargetableAPlacement
-EntityPlacement* ParseTargetableAPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+// @func 0x0017F1A0 ParseSystemCrackerShipPlacement
+EntityPlacement* ParseSystemCrackerShipPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                            const char* name, EntityDef* def)
 {
     (void)root;
-    auto* placement = new TargetableAPlacement(name, def);
+    auto* placement = new SystemCrackerShipPlacement(name, def);
     placement->flags |= 0x100;
     placement->Parse(elem);
     return placement;
 }
 
-// @func 0x00190C28 TargetableBPlacement::Parse
+// @func 0x00190C28 SystemCrackerDronePlacement::Parse
 // NOTE: the console reads attribute 0x7ECB8527 with field_130 as the default.
-void TargetableBPlacement::Parse(ape::xml::XmlElement* elem)
+void SystemCrackerDronePlacement::Parse(ape::xml::XmlElement* elem)
 {
     ScriptedEntityPlacement::Parse(elem);
     ParsePhysicalSettings(elem, settings);
@@ -447,12 +447,12 @@ void TargetableBPlacement::Parse(ape::xml::XmlElement* elem)
     ToRadians(settings.rotation);
 }
 
-// @func 0x00190EA0 ParseTargetableBPlacement
-EntityPlacement* ParseTargetableBPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+// @func 0x00190EA0 ParseSystemCrackerDronePlacement
+EntityPlacement* ParseSystemCrackerDronePlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                            const char* name, EntityDef* def)
 {
     (void)root;
-    auto* placement = new TargetableBPlacement(name, def);
+    auto* placement = new SystemCrackerDronePlacement(name, def);
     placement->flags |= 0x200;
     placement->Parse(elem);
     return placement;
@@ -481,16 +481,16 @@ EntityPlacement* ParseActorGroupPlacement(ape::xml::XmlElement* root, ape::xml::
     return placement;
 }
 
-// @func 0x001AB7A0 ParseHitCounterActorPlacement
-EntityPlacement* ParseHitCounterActorPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+// @func 0x001AB7A0 ParseDamageMoverActorPlacement
+EntityPlacement* ParseDamageMoverActorPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                                const char* name, EntityDef* def)
 {
     (void)root;
-    auto* placement = new HitCounterActorPlacement(name, def);
+    auto* placement = new DamageMoverActorPlacement(name, def);
     placement->flags |= EntityPlacement::kPlace_Actor;
     uint32_t defFlags = 0x80000000u;
     if (def) {
-        const auto* counterDef = static_cast<const entity::HitCounterActorDef*>(def);
+        const auto* counterDef = static_cast<const entity::DamageMoverActorDef*>(def);
         for (int i = 0; i < 5; ++i)
             placement->field_F0[i] = counterDef->field_130[i];
         defFlags = counterDef->flags_148;
@@ -539,19 +539,19 @@ EntityPlacement* ParseRopePlacement(ape::xml::XmlElement* root, ape::xml::XmlEle
     return placement;
 }
 
-// @func 0x001AE130 ParseSoundActorPlacement
-EntityPlacement* ParseSoundActorPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+// @func 0x001AE130 ParseGadgetActorPlacement
+EntityPlacement* ParseGadgetActorPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                           const char* name, EntityDef* def)
 {
     (void)root;
-    auto* placement = new SoundActorPlacement(name, def);
+    auto* placement = new GadgetActorPlacement(name, def);
     placement->typeBits |= 0x80000;
     placement->flags |= EntityPlacement::kPlace_Actor;
     placement->Parse(elem);
     return placement;
 }
 
-void SoundActorPlacement::Parse(ape::xml::XmlElement* elem)
+void GadgetActorPlacement::Parse(ape::xml::XmlElement* elem)
 {
     static const uint32_t kSlotAttrs[7] = {ape::NameHash("TimeStartup"), 0xEABE8E36u, ape::NameHash("TimeRampup"), 0xF9217A56u,
                                            0x7BA17740u, 0xA9262FCFu, ape::NameHash("TimeRampdown")};
@@ -561,14 +561,14 @@ void SoundActorPlacement::Parse(ape::xml::XmlElement* elem)
         elem->GetFloat(kSlotAttrs[i], &slotTimes[i], slotTimes[i]);
 }
 
-// @func 0x001B0398 ParseSignalActorPlacement
-EntityPlacement* ParseSignalActorPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+// @func 0x001B0398 ParseRollerActorPlacement
+EntityPlacement* ParseRollerActorPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                            const char* name, EntityDef* def)
 {
     (void)root;
-    auto* placement = new SignalActorPlacement(name, def);
+    auto* placement = new RollerActorPlacement(name, def);
     placement->flags |= EntityPlacement::kPlace_Actor;
-    const auto* signalDef = def ? static_cast<const entity::SignalActorDef*>(def) : nullptr;
+    const auto* signalDef = def ? static_cast<const entity::RollerActorDef*>(def) : nullptr;
     placement->field_F0[0] = signalDef ? signalDef->field_15C : 18.849556f;
     placement->field_F0[1] = signalDef ? signalDef->field_160 : 0.08726646f;
     placement->field_F0[2] = signalDef ? signalDef->field_168 : 0.0f;
@@ -591,18 +591,18 @@ EntityPlacement* ParseSignalActorPlacement(ape::xml::XmlElement* root, ape::xml:
     return placement;
 }
 
-// @func 0x001B2718 ParseActorB15E60Placement
+// @func 0x001B2718 ParsePullHookActorPlacement
 // The first four values are not negative, and the first is at most the second.
-EntityPlacement* ParseActorB15E60Placement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+EntityPlacement* ParsePullHookActorPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                            const char* name, EntityDef* def)
 {
     static const uint32_t kAttrs[5] = {ape::NameHash("startDistance"), ape::NameHash("maxDistance"), ape::NameHash("pullSpeed"), ape::NameHash("RetractSpeed"), 0x285C1380u};
     static const float kDefaults[5] = {1.0f, 2.0f, 1.0f, 1.0f, 0.0f};
     (void)root;
-    auto* placement = new ActorB15E60Placement(name, def);
+    auto* placement = new PullHookActorPlacement(name, def);
     placement->flags |= EntityPlacement::kPlace_Actor;
     for (int i = 0; i < 5; ++i)
-        placement->field_F0[i] = def ? static_cast<const entity::ActorB15E60Def*>(def)->field_13C[i] : kDefaults[i];
+        placement->field_F0[i] = def ? static_cast<const entity::PullHookActorDef*>(def)->field_13C[i] : kDefaults[i];
     placement->typeBits |= 0x10000;
     placement->Parse(elem);
     for (int i = 0; i < 5; ++i)
@@ -614,13 +614,13 @@ EntityPlacement* ParseActorB15E60Placement(ape::xml::XmlElement* root, ape::xml:
     return placement;
 }
 
-// @func 0x001BDDC0 ParseScriptObjectActorPlacement
-EntityPlacement* ParseScriptObjectActorPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+// @func 0x001BDDC0 ParseSpringboardActorPlacement
+EntityPlacement* ParseSpringboardActorPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                                  const char* name, EntityDef* def)
 {
     (void)root;
-    auto* placement = new ScriptObjectActorPlacement(name, def);
-    const auto* objectDef = def ? static_cast<const entity::ScriptObjectActorDef*>(def) : nullptr;
+    auto* placement = new SpringboardActorPlacement(name, def);
+    const auto* objectDef = def ? static_cast<const entity::SpringboardActorDef*>(def) : nullptr;
     const ape::Vec3& vec = objectDef ? objectDef->field_140 : ape::world::kWorldZero;
     placement->field_F0[0] = vec.x;
     placement->field_F0[1] = vec.y;
@@ -637,12 +637,12 @@ EntityPlacement* ParseScriptObjectActorPlacement(ape::xml::XmlElement* root, ape
     return placement;
 }
 
-// @func 0x001BF2A0 SoundActorB16678Placement::Parse
+// @func 0x001BF2A0 DamageSwitchActorPlacement::Parse
 // The switch state is named ("off" / "on"; anything else is "off").
-void SoundActorB16678Placement::Parse(ape::xml::XmlElement* elem)
+void DamageSwitchActorPlacement::Parse(ape::xml::XmlElement* elem)
 {
     static const uint32_t kStates[2] = {ape::NameHash("off"), ape::NameHash("on")};
-    SoundActorPlacement::Parse(elem);
+    GadgetActorPlacement::Parse(elem);
     uint32_t state = 0;
     elem->GetHash(ape::NameHash("StartState"), &state, 0);
     switchState = 0;
@@ -657,15 +657,15 @@ void SoundActorB16678Placement::Parse(ape::xml::XmlElement* elem)
     elem->GetBool(0xF0169515u, &field_118[1], field_118[1]);
 }
 
-// @func 0x001BF4E0 ParseSoundActorB16678Placement
-EntityPlacement* ParseSoundActorB16678Placement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+// @func 0x001BF4E0 ParseDamageSwitchActorPlacement
+EntityPlacement* ParseDamageSwitchActorPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                                 const char* name, EntityDef* def)
 {
     (void)root;
-    auto* placement = new SoundActorB16678Placement(name, def);
+    auto* placement = new DamageSwitchActorPlacement(name, def);
     placement->typeBits |= 0x80000;
     placement->flags |= EntityPlacement::kPlace_Actor;
-    const auto* switchDef = def ? static_cast<const entity::SoundActorB16678Def*>(def) : nullptr;
+    const auto* switchDef = def ? static_cast<const entity::DamageSwitchActorDef*>(def) : nullptr;
     placement->switchState = switchDef ? switchDef->field_190 : 0;
     placement->field_114 = switchDef ? switchDef->field_194 : -1.0f;
     placement->field_118[0] = switchDef && switchDef->field_198;
@@ -675,10 +675,10 @@ EntityPlacement* ParseSoundActorB16678Placement(ape::xml::XmlElement* root, ape:
     return placement;
 }
 
-// @func 0x001C0C64 SoundActorB168E0Placement::Parse
-void SoundActorB168E0Placement::Parse(ape::xml::XmlElement* elem)
+// @func 0x001C0C64 PressSwitchActorPlacement::Parse
+void PressSwitchActorPlacement::Parse(ape::xml::XmlElement* elem)
 {
-    SoundActorPlacement::Parse(elem);
+    GadgetActorPlacement::Parse(elem);
     elem->GetFloat(0x08C08CA8u, &field_110, field_110);
     bool bit31 = (flags_114 & 0x80000000u) != 0;
     elem->GetBool(0xD28465E5u, &bit31, bit31);
@@ -688,15 +688,15 @@ void SoundActorB168E0Placement::Parse(ape::xml::XmlElement* elem)
     flags_114 = (flags_114 & 0xBFFFFFFFu) | (bit30 ? 0x40000000u : 0u);
 }
 
-// @func 0x001C0E70 ParseSoundActorB168E0Placement
-EntityPlacement* ParseSoundActorB168E0Placement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+// @func 0x001C0E70 ParsePressSwitchActorPlacement
+EntityPlacement* ParsePressSwitchActorPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                                 const char* name, EntityDef* def)
 {
     (void)root;
-    auto* placement = new SoundActorB168E0Placement(name, def);
+    auto* placement = new PressSwitchActorPlacement(name, def);
     placement->typeBits |= 0x80000;
     placement->flags |= EntityPlacement::kPlace_Actor;
-    const auto* soundDef = def ? static_cast<const entity::SoundActorB168E0Def*>(def) : nullptr;
+    const auto* soundDef = def ? static_cast<const entity::PressSwitchActorDef*>(def) : nullptr;
     placement->field_110 = soundDef ? soundDef->field_198 : 0.0f;
     const uint32_t defFlags = soundDef ? soundDef->flags_19C : 0x40000000u;
     placement->flags_114 = (placement->flags_114 & 0x3FFFFFFFu) | (defFlags & 0xC0000000u);
@@ -705,28 +705,28 @@ EntityPlacement* ParseSoundActorB168E0Placement(ape::xml::XmlElement* root, ape:
     return placement;
 }
 
-// @func 0x001C3040 ParseSoundActorB16B48Placement
-EntityPlacement* ParseSoundActorB16B48Placement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+// @func 0x001C3040 ParsePressDeactivateActorPlacement
+EntityPlacement* ParsePressDeactivateActorPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                                 const char* name, EntityDef* def)
 {
     (void)root;
-    auto* placement = new SoundActorB16B48Placement(name, def);
+    auto* placement = new PressDeactivateActorPlacement(name, def);
     placement->typeBits |= 0x80000;
     placement->flags |= EntityPlacement::kPlace_Actor;
-    placement->field_110 = def ? static_cast<const entity::SoundActorB16B48Def*>(def)->field_1B8 : 0.0f;
+    placement->field_110 = def ? static_cast<const entity::PressDeactivateActorDef*>(def)->field_1B8 : 0.0f;
     placement->typeBits |= 0x1000000;
     placement->Parse(elem);
     elem->GetFloat(ape::NameHash("ActivationTime"), &placement->field_110, placement->field_110);
     return placement;
 }
 
-// @func 0x001C6838 SoundActorB16DB0Placement::Parse
+// @func 0x001C6838 DamageVolumeActorPlacement::Parse
 // At most six records are read; the orientation is built from Euler angles
 // in degrees (half angles through FastCos/FastSin).
-void SoundActorB16DB0Placement::Parse(ape::xml::XmlElement* elem)
+void DamageVolumeActorPlacement::Parse(ape::xml::XmlElement* elem)
 {
     constexpr uint32_t kElem_Record = ape::NameHash("Trigger");
-    SoundActorPlacement::Parse(elem);
+    GadgetActorPlacement::Parse(elem);
     elem->GetHash(ape::NameHash("ActivationSpln"), &field_110, field_110);
     elem->GetHash(ape::NameHash("ActivationTrigger"), &field_114, field_114);
     elem->GetFloat(ape::NameHash("DetectRadius"), &field_118, field_118);
@@ -740,7 +740,7 @@ void SoundActorB16DB0Placement::Parse(ape::xml::XmlElement* elem)
          child = child->NextSiblingElement(kElem_Record), ++count) {
         if (count >= 6)
             continue;
-        SoundActorB16DB0Record& record = records.records[count];
+        DamageVolumeActorRecord& record = records.records[count];
         child->GetHash(ape::NameHash("PartName"), &record.name, record.name);
         child->GetVec3(ape::NameHash("halfSize"), &record.field_10.x, &record.field_10.x);
         child->GetVec3(ape::NameHash("OffsetPos"), &record.field_20.x, &record.field_20.x);
@@ -754,16 +754,16 @@ void SoundActorB16DB0Placement::Parse(ape::xml::XmlElement* elem)
     flags_300 = (flags_300 & 0x7FFFFFFFu) | (count != 0 ? 0x80000000u : 0u);
 }
 
-// @func 0x001C6D30 ParseSoundActorB16DB0Placement
-EntityPlacement* ParseSoundActorB16DB0Placement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+// @func 0x001C6D30 ParseDamageVolumeActorPlacement
+EntityPlacement* ParseDamageVolumeActorPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                                 const char* name, EntityDef* def)
 {
     (void)root;
-    auto* placement = new SoundActorB16DB0Placement(name, def);
+    auto* placement = new DamageVolumeActorPlacement(name, def);
     placement->typeBits |= 0x80000;
     placement->flags |= EntityPlacement::kPlace_Actor;
     if (def) {
-        const auto* trackDef = static_cast<const entity::SoundActorB16DB0Def*>(def);
+        const auto* trackDef = static_cast<const entity::DamageVolumeActorDef*>(def);
         placement->field_110 = trackDef->field_1AC;
         placement->field_114 = trackDef->field_1B0;
         placement->field_118 = trackDef->field_1B4;
@@ -777,10 +777,10 @@ EntityPlacement* ParseSoundActorB16DB0Placement(ape::xml::XmlElement* root, ape:
     return placement;
 }
 
-// @func 0x001CB740 SoundActorB17270Placement::Parse
-void SoundActorB17270Placement::Parse(ape::xml::XmlElement* elem)
+// @func 0x001CB740 TurretActorPlacement::Parse
+void TurretActorPlacement::Parse(ape::xml::XmlElement* elem)
 {
-    SoundActorPlacement::Parse(elem);
+    GadgetActorPlacement::Parse(elem);
     elem->GetHash(ape::NameHash("ActivationTrigger"), &field_110, field_110);
     elem->GetFloat(0x09198A77u, &field_114[0], field_114[0]);
     elem->GetFloat(ape::NameHash("AttackDelay"), &field_114[1], field_114[1]);
@@ -797,16 +797,16 @@ void SoundActorB17270Placement::Parse(ape::xml::XmlElement* elem)
     elem->GetBool(0x4128CDCDu, &field_134[1], field_134[1]);
 }
 
-// @func 0x001CBA90 ParseSoundActorB17270Placement
-EntityPlacement* ParseSoundActorB17270Placement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+// @func 0x001CBA90 ParseTurretActorPlacement
+EntityPlacement* ParseTurretActorPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                                 const char* name, EntityDef* def)
 {
     (void)root;
-    auto* placement = new SoundActorB17270Placement(name, def);
+    auto* placement = new TurretActorPlacement(name, def);
     placement->typeBits |= 0x80000;
     placement->flags |= EntityPlacement::kPlace_Actor;
     if (def) {
-        const auto* turretDef = static_cast<const entity::SoundActorB17270Def*>(def);
+        const auto* turretDef = static_cast<const entity::TurretActorDef*>(def);
         placement->field_110 = turretDef->field_1B4;
         for (int i = 0; i < 7; ++i)
             placement->field_114[i] = turretDef->field_1B8[i];
@@ -819,15 +819,15 @@ EntityPlacement* ParseSoundActorB17270Placement(ape::xml::XmlElement* root, ape:
     return placement;
 }
 
-// @func 0x001D7D98 ParseActorB17990Placement
-EntityPlacement* ParseActorB17990Placement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+// @func 0x001D7D98 ParseInputMoverActorPlacement
+EntityPlacement* ParseInputMoverActorPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                            const char* name, EntityDef* def)
 {
     (void)root;
-    auto* placement = new ActorB17990Placement(name, def);
+    auto* placement = new InputMoverActorPlacement(name, def);
     placement->field_EC = 0;
     placement->flags |= EntityPlacement::kPlace_Actor;
-    const auto* moverDef = static_cast<const entity::ActorB17990Def*>(def);
+    const auto* moverDef = static_cast<const entity::InputMoverActorDef*>(def);
     if (moverDef) {
         placement->field_F0 = {moverDef->field_170.x, moverDef->field_170.y, moverDef->field_170.z,
                                placement->field_F0.pad};
@@ -852,8 +852,8 @@ EntityPlacement* ParseActorB17990Placement(ape::xml::XmlElement* root, ape::xml:
     return placement;
 }
 
-// @func 0x001D7470 ActorB17990Placement::Parse
-void ActorB17990Placement::Parse(ape::xml::XmlElement* elem)
+// @func 0x001D7470 InputMoverActorPlacement::Parse
+void InputMoverActorPlacement::Parse(ape::xml::XmlElement* elem)
 {
     ActorPlacement::Parse(elem);
     auto setBit = [](uint32_t& word, uint32_t bit, bool on) { word = on ? (word | bit) : (word & ~bit); };
@@ -947,16 +947,16 @@ void ActorB17990Placement::Parse(ape::xml::XmlElement* elem)
     }
 }
 
-// @func 0x001D4328 ParseSoundActorB17728Placement
-EntityPlacement* ParseSoundActorB17728Placement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+// @func 0x001D4328 ParseRadiusActivateActorPlacement
+EntityPlacement* ParseRadiusActivateActorPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                                 const char* name, EntityDef* def)
 {
     (void)root;
-    auto* placement = new SoundActorB17728Placement(name, def);
+    auto* placement = new RadiusActivateActorPlacement(name, def);
     placement->typeBits |= 0x80000;
     placement->flags |= EntityPlacement::kPlace_Actor;
     if (def) {
-        const auto* doorDef = static_cast<const entity::SoundActorB17728Def*>(def);
+        const auto* doorDef = static_cast<const entity::RadiusActivateActorDef*>(def);
         placement->field_110 = doorDef->field_190;
         placement->field_114 = doorDef->field_194;
     }
@@ -967,15 +967,15 @@ EntityPlacement* ParseSoundActorB17728Placement(ape::xml::XmlElement* root, ape:
     return placement;
 }
 
-// @func 0x001DE9D8 ParseInteractivePropAPlacement
-EntityPlacement* ParseInteractivePropAPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+// @func 0x001DE9D8 ParsePlayerTurretPlacement
+EntityPlacement* ParsePlayerTurretPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                                 const char* name, EntityDef* def)
 {
     (void)root;
-    auto* placement = new InteractivePropAPlacement(name, def);
+    auto* placement = new PlayerTurretPlacement(name, def);
     placement->flags |= EntityPlacement::kPlace_Actor;
     if (def) {
-        const auto* propDef = static_cast<const entity::InteractivePropADef*>(def);
+        const auto* propDef = static_cast<const entity::PlayerTurretDef*>(def);
         placement->field_F0[0] = propDef->field_278[0];
         placement->field_F0[1] = propDef->field_278[1];
     }
@@ -1010,9 +1010,9 @@ EntityPlacement* ParseSafePlacement(ape::xml::XmlElement* root, ape::xml::XmlEle
     return placement;
 }
 
-// @func 0x001ED004 TweenActorPlacement::Parse
+// @func 0x001ED004 TargetRangeActorPlacement::Parse
 // Attribute 0xBE5301F3 defaults to the target range's charge speed.
-void TweenActorPlacement::Parse(ape::xml::XmlElement* elem)
+void TargetRangeActorPlacement::Parse(ape::xml::XmlElement* elem)
 {
     static const uint32_t kNameAttrs[7] = {ape::NameHash("ProjDefName"), 0xEFE3F2BEu, 0x80F96352u, ape::NameHash("Target"),
                                            ape::NameHash("HitScript"), 0x04623C7Cu, 0xDEC8B85Du};
@@ -1035,16 +1035,16 @@ void TweenActorPlacement::Parse(ape::xml::XmlElement* elem)
     elem->GetBool(ape::NameHash("HoldCam"), &field_134[7], field_134[7]);
 }
 
-// @func 0x001ED358 ParseTweenActorPlacement
+// @func 0x001ED358 ParseTargetRangeActorPlacement
 // NOTE: the console reads the definition without checking it for null.
-EntityPlacement* ParseTweenActorPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+EntityPlacement* ParseTargetRangeActorPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                           const char* name, EntityDef* def)
 {
     (void)root;
-    auto* placement = new TweenActorPlacement(name, def);
+    auto* placement = new TargetRangeActorPlacement(name, def);
     placement->flags |= EntityPlacement::kPlace_Actor;
     if (def) {
-        const auto* tweenDef = static_cast<const entity::TweenActorDef*>(def);
+        const auto* tweenDef = static_cast<const entity::TargetRangeActorDef*>(def);
         placement->names[0] = tweenDef->field_134;
         placement->names[1] = tweenDef->field_150;
         placement->names[2] = tweenDef->field_154;
@@ -1057,8 +1057,8 @@ EntityPlacement* ParseTweenActorPlacement(ape::xml::XmlElement* root, ape::xml::
     return placement;
 }
 
-// @func 0x001F5E50 InteractivePropBPlacement::Parse
-void InteractivePropBPlacement::Parse(ape::xml::XmlElement* elem)
+// @func 0x001F5E50 TimedStealPropPlacement::Parse
+void TimedStealPropPlacement::Parse(ape::xml::XmlElement* elem)
 {
     ScriptedEntityPlacement::Parse(elem);
     elem->GetHash(0x2899600Fu, &field_F0, field_F0);
@@ -1073,27 +1073,27 @@ void InteractivePropBPlacement::Parse(ape::xml::XmlElement* elem)
     elem->GetBool(0xEA3BBF97u, &field_130, field_130);
 }
 
-// @func 0x001F60D8 ParseInteractivePropBPlacement
-EntityPlacement* ParseInteractivePropBPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+// @func 0x001F60D8 ParseTimedStealPropPlacement
+EntityPlacement* ParseTimedStealPropPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                                 const char* name, EntityDef* def)
 {
     (void)root;
-    auto* placement = new InteractivePropBPlacement(name, def);
+    auto* placement = new TimedStealPropPlacement(name, def);
     placement->flags |= EntityPlacement::kPlace_Actor;
     placement->field_0C |= 0x10;
     placement->Parse(elem);
     return placement;
 }
 
-// @func 0x001FAB38 ParseTargetableCPlacement
+// @func 0x001FAB38 ParseItemPlacement
 // The definition's hitFlags bit 31 gives the placement's bit 30.
-EntityPlacement* ParseTargetableCPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+EntityPlacement* ParseItemPlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                            const char* name, EntityDef* def)
 {
     (void)root;
-    auto* placement = new TargetableCPlacement(name, def);
+    auto* placement = new ItemPlacement(name, def);
     if (def) {
-        const bool bit = (static_cast<const entity::TargetableDefC*>(def)->hitFlags & 0x80000000u) != 0;
+        const bool bit = (static_cast<const entity::ItemDef*>(def)->hitFlags & 0x80000000u) != 0;
         placement->bits84 = (placement->bits84 & ~0x40000000u) | (bit ? 0x40000000u : 0u);
     }
     placement->flags |= 0x20;
@@ -1105,12 +1105,12 @@ EntityPlacement* ParseTargetableCPlacement(ape::xml::XmlElement* root, ape::xml:
     return placement;
 }
 
-// @func 0x002048A0 ParseRigidEntityB19198Placement
-EntityPlacement* ParseRigidEntityB19198Placement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+// @func 0x002048A0 ParseBentleyRemotePlacement
+EntityPlacement* ParseBentleyRemotePlacement(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                                  const char* name, EntityDef* def)
 {
     (void)root;
-    auto* placement = new RigidEntityB19198Placement(name, def);
+    auto* placement = new BentleyRemotePlacement(name, def);
     placement->flags |= 0x1000;
     placement->Parse(elem);
     ParsePhysicalSettings(elem, placement->settings);
@@ -1127,8 +1127,8 @@ EntityPlacement* ParseRigidEntityB19198Placement(ape::xml::XmlElement* root, ape
 namespace sly {
 namespace objects {
 
-// @func 0x000CBB40 PlacementB138E8::PlacementB138E8
-PlacementB138E8::PlacementB138E8(const char* placementName, EntityDef* ownerDef, ape::world::ApeObj* source,
+// @func 0x000CBB40 EntitySimplePlacement::EntitySimplePlacement
+EntitySimplePlacement::EntitySimplePlacement(const char* placementName, EntityDef* ownerDef, ape::world::ApeObj* source,
                                  const ape::Matrix34& placementTransform, const ape::Vec3& scale, bool bit31,
                                  bool bit30, void* field74)
     : EntityPlacement(placementName, ownerDef, source, placementTransform, scale, bit31, bit30, field74)
@@ -1138,22 +1138,22 @@ PlacementB138E8::PlacementB138E8(const char* placementName, EntityDef* ownerDef,
     field_0C |= 0x40;
 }
 
-// @func 0x007468F8 PlacementB138E8::~PlacementB138E8
-// @func 0x007470CC PlacementB138E8::~PlacementB138E8 (deleting)
-PlacementB138E8::~PlacementB138E8() = default;
+// @func 0x007468F8 EntitySimplePlacement::~EntitySimplePlacement
+// @func 0x007470CC EntitySimplePlacement::~EntitySimplePlacement (deleting)
+EntitySimplePlacement::~EntitySimplePlacement() = default;
 
-// @func 0x000DE454 PlacementB138E8::FillInstanceDesc
-void PlacementB138E8::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
+// @func 0x000DE454 EntitySimplePlacement::FillInstanceDesc
+void EntitySimplePlacement::FillInstanceDesc(EntityInstanceDesc& baseDesc) const
 {
     EntityPlacement::FillInstanceDesc(baseDesc);
-    auto& desc = static_cast<InstanceDescB138E8&>(baseDesc);
+    auto& desc = static_cast<EntitySimpleInstanceDesc&>(baseDesc);
     desc.field_A4 = field_C8;
     for (const ScriptPropertyOverride& binding : bindings)
         desc.bindings.PushBack(binding);
 }
 
-// @func 0x001B5438 PlacementB16088::Parse
-void PlacementB16088::Parse(ape::xml::XmlElement* elem)
+// @func 0x001B5438 PushBlockPlacement::Parse
+void PushBlockPlacement::Parse(ape::xml::XmlElement* elem)
 {
     constexpr uint32_t kElem_Point = ape::NameHash("RayCast");
     ScriptedEntityPlacement::Parse(elem);
@@ -1173,7 +1173,7 @@ EntityPlacement* ParsePushBlockPlacement(ape::xml::XmlElement* root, ape::xml::X
                                          const char* name, EntityDef* def)
 {
     (void)root;
-    auto* placement = new PlacementB16088(name, def);
+    auto* placement = new PushBlockPlacement(name, def);
     if (def) {
         const auto* blockDef = static_cast<const entity::PushBlockDef*>(def);
         placement->field_100 = blockDef->field_E8;
@@ -1198,7 +1198,7 @@ EntityPlacement* ParseBreakableChainPlacement(ape::xml::XmlElement* root, ape::x
     constexpr uint32_t kElem_Piece = ape::NameHash("Piece");
     static const uint32_t kValueAttrs[3] = {0xEABE8E36u, ape::NameHash("TimeRampup"), ape::NameHash("TimeRampdown")};
     (void)root;
-    auto* placement = new BreakableChainPlacement(name, static_cast<entity::EntityDefB14FD8*>(def), nullptr,
+    auto* placement = new BreakableChainPlacement(name, static_cast<entity::BreakableChainDef*>(def), nullptr,
                                                   ape::world::kWorldIdentity, ape::world::kWorldUnitScale, true,
                                                   false, 0);
     int32_t count = 0;
@@ -1267,8 +1267,8 @@ PhysicalInstanceDesc::PhysicalInstanceDesc(const char* instanceName, EntityDef* 
     speed = physDef->field_DC;
 }
 
-// @func 0x0017EAD4 TargetableAInstanceDesc::TargetableAInstanceDesc
-TargetableAInstanceDesc::TargetableAInstanceDesc(const char* instanceName, EntityDef* ownerDef,
+// @func 0x0017EAD4 SystemCrackerShipInstanceDesc::SystemCrackerShipInstanceDesc
+SystemCrackerShipInstanceDesc::SystemCrackerShipInstanceDesc(const char* instanceName, EntityDef* ownerDef,
                                                  ape::world::ApeObj* source, const ape::Matrix34& initialTransform,
                                                  const ape::Vec3& initialScale, const ape::Vec3& settings0,
                                                  const ape::Vec3& rotation, float settings20, float f4, float f8,
@@ -1295,7 +1295,7 @@ TargetableAInstanceDesc::TargetableAInstanceDesc(const char* instanceName, Entit
     field_118 = v118;
     field_11C = b11c;
     field_120 = uint32_t(group);
-    typeBits[0] |= 1u << 8;   // entity type bit 8: TargetableA
+    typeBits[0] |= 1u << 8;   // entity type bit 8: SystemCrackerShip
     if (group == 0 || group == -1)
         field_120 = entity::PhysicsWorldNewCollisionGroup();
 }

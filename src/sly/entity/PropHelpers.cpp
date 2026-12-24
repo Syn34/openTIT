@@ -11,12 +11,12 @@ namespace entity {
 // @func 0x001882F8 MinigameFlagFigureHit
 // The System Cracker game (the only one with flags1C bit 8) copies the
 // level's effect settings into its layer views again after a figure was hit.
-// NOTE: name from the caller (TargetableA slot 96).
+// NOTE: name from the caller (SystemCrackerShip slot 96).
 void MinigameFlagFigureHit()
 {
     gameplay::Minigame* minigame = g_game->minigame;
     if (minigame && (minigame->flags1C & 0x100u))
-        static_cast<gameplay::MinigameB20630*>(minigame)->levelEffectsPending = true;
+        static_cast<gameplay::SystemCrackerGame*>(minigame)->levelEffectsPending = true;
 }
 
 // @func 0x00175CF0 CompoundEntity::FinishMinigame

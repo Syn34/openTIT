@@ -368,7 +368,7 @@ hud::HudObject* PenguinMinigame::FindLifePopup(int32_t lives, hud::HudObject* cu
     hud::HudObject* popup = hud::Find(lives == 5 ? kHud_Lives5 : kHud_MissCounter);
     if (!popup)
         return current;
-    return (popup->typeFlags & hud::kHud_Type20) ? popup : nullptr;
+    return (popup->typeFlags & hud::kHud_Popup) ? popup : nullptr;
 }
 
 // -- punch set-up ---------------------------------------------------------------------
@@ -410,10 +410,10 @@ void PenguinPunchMinigame::Reset()
     demoStarted = false;
 }
 
-// @func 0x00408338 PenguinPunchMinigame::Slot21
-void PenguinPunchMinigame::Slot21()
+// @func 0x00408338 PenguinPunchMinigame::CleanUp
+void PenguinPunchMinigame::CleanUp()
 {
-    PenguinMinigame::Slot21();
+    PenguinMinigame::CleanUp();
     if (!running)
         return;
     running = false;
@@ -422,7 +422,7 @@ void PenguinPunchMinigame::Slot21()
     gui = nullptr;
     CloseCamera();
     GivePlayerBack(kPoint_PunchPlayerReturn);
-    hud::ShowType4000ByName(kHud_StartText, false, true, false);
+    hud::ShowSubtitleByName(kHud_StartText, false, true, false);
     startText = nullptr;
     hits = 0;
     sent = 0;
@@ -441,15 +441,15 @@ void PenguinPunchMinigame::Slot21()
 namespace sly {
 namespace gameplay {
 
-// @func 0x00417AF8 PenguinSumoMinigame::Slot21
-void PenguinSumoMinigame::Slot21()
+// @func 0x00417AF8 PenguinSumoMinigame::CleanUp
+void PenguinSumoMinigame::CleanUp()
 {
     if (!running)
         return;
     running = false;
     CloseCamera();
     GivePlayerBack(0x7E8623BEu);
-    hud::ShowType4000ByName(ape::NameHash("CountDown"), false, true, false);
+    hud::ShowSubtitleByName(ape::NameHash("CountDown"), false, true, false);
     RunGlobalScript(kSumoScript);
     startText = nullptr;
     readyDone = false;
@@ -468,10 +468,10 @@ void PenguinSumoMinigame::Slot21()
 namespace sly {
 namespace gameplay {
 
-// @func 0x0041CA68 WhackPenguinMinigame::Slot21
-void WhackPenguinMinigame::Slot21()
+// @func 0x0041CA68 WhackPenguinMinigame::CleanUp
+void WhackPenguinMinigame::CleanUp()
 {
-    PenguinMinigame::Slot21();
+    PenguinMinigame::CleanUp();
     if (!running)
         return;
     running = false;
@@ -484,7 +484,7 @@ void WhackPenguinMinigame::Slot21()
     }
     CloseCamera();
     GivePlayerBack(0x2CE9837Eu);
-    hud::ShowType4000ByName(ape::NameHash("CountDown"), false, true, false);
+    hud::ShowSubtitleByName(ape::NameHash("CountDown"), false, true, false);
     startText = nullptr;
     misses = 0;
     sent = 0;
@@ -686,10 +686,10 @@ void PenguinSlingshotMinigame::Band::Release()
     entity = nullptr;
 }
 
-// @func 0x00410300 PenguinSlingshotMinigame::Slot21
-void PenguinSlingshotMinigame::Slot21()
+// @func 0x00410300 PenguinSlingshotMinigame::CleanUp
+void PenguinSlingshotMinigame::CleanUp()
 {
-    PenguinMinigame::Slot21();
+    PenguinMinigame::CleanUp();
     if (!running)
         return;
     running = false;
@@ -698,7 +698,7 @@ void PenguinSlingshotMinigame::Slot21()
     gui = nullptr;
     CloseCamera();
     GivePlayerBack(0x8ECB3553u);
-    hud::ShowType4000ByName(ape::NameHash("CountDown"), false, true, false);
+    hud::ShowSubtitleByName(ape::NameHash("CountDown"), false, true, false);
     RunGlobalScript(0xB3000DC2u);
     startText = nullptr;
     introDone = false;
@@ -733,8 +733,8 @@ void PenguinSlingshotMinigame::Slot21()
 namespace sly {
 namespace gameplay {
 
-// @func 0x0041FB9C PenguinMontageMinigame::Slot21
-void PenguinMontageMinigame::Slot21()
+// @func 0x0041FB9C PenguinMontageMinigame::CleanUp
+void PenguinMontageMinigame::CleanUp()
 {
     if (entity::Entity* player = GetGame()->PlayerCharacter()) {
         player->SetVisible(true, true, true, true);
@@ -754,14 +754,14 @@ void PenguinMontageMinigame::Slot21()
     for (Round* round : rounds) {
         while (round->games.Count() != 0) {
             PenguinMinigame* game = round->games[0];
-            game->Slot21();
+            game->CleanUp();
             delete game;
             round->games.RemoveAt(0);
         }
         delete round;
     }
     if (current)
-        current->Slot21();
+        current->CleanUp();
     delete finished;
     finished = nullptr;
     current = nullptr;

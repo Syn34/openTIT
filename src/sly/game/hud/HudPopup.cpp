@@ -29,7 +29,7 @@ uint32_t ClipName(const char* prefix, const char* suffix)
 HudPopup::HudPopup(HudObjectDef* def_) : HudObject(0, def_)
 {
     active = def->startShown != 0;
-    typeFlags |= kHud_Type20;
+    typeFlags |= kHud_Popup;
     const char* prefix = def->animPrefix[0] ? def->animPrefix : def->defName;
     if (prefix[0]) {
         introAnim = ClipName(prefix, "Intro");

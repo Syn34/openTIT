@@ -205,9 +205,9 @@ void ResetCharacterCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScri
     if (!entity || !EntityHasClassFlag2(entity, kEntityClass2_Character))
         return;
     if (m_reset10)
-        CharacterReset1F4460(entity);
+        TargetRangePutAwayProps(entity);
     if (m_reset11)
-        CharacterReset1ED9D4(entity);
+        TargetRangeReleaseAllOwned(entity);
 }
 
 // ---------------------------------------------------------------------------

@@ -43,10 +43,10 @@
 namespace sly {
 namespace entity {
 
-// -- InteractivePropC (the player turret) ------------------------------------------
+// -- PlayerTurret (the player turret) ------------------------------------------
 
-// @func 0x001DEC60 InteractivePropC::ReleaseCamera
-void InteractivePropC::ReleaseCamera()
+// @func 0x001DEC60 PlayerTurret::ReleaseCamera
+void PlayerTurret::ReleaseCamera()
 {
     GameCamera* camera = MainGameCamera();
     if (!cameraMode || !camera)
@@ -56,8 +56,8 @@ void InteractivePropC::ReleaseCamera()
     cameraMode = nullptr;
 }
 
-// @func 0x001DC988 InteractivePropC::UpdateAimFrame
-void InteractivePropC::UpdateAimFrame()
+// @func 0x001DC988 PlayerTurret::UpdateAimFrame
+void PlayerTurret::UpdateAimFrame()
 {
     ape::Matrix34 frame = baseFrame;
     ape::Matrix34 rotation;
@@ -68,12 +68,12 @@ void InteractivePropC::UpdateAimFrame()
     aimFrame = ape::Matrix34NormalizeAxes(frame);
 }
 
-// -- SoundActorB17270 (the gadget turret) ------------------------------------------
+// -- TurretActor (the gadget turret) ------------------------------------------
 
-// @func 0x001CAF1C SoundActorB17270::FindAimParts
-void SoundActorB17270::FindAimParts()
+// @func 0x001CAF1C TurretActor::FindAimParts
+void TurretActor::FindAimParts()
 {
-    const auto* turretDef = static_cast<const SoundActorB17270Def*>(def);
+    const auto* turretDef = static_cast<const TurretActorDef*>(def);
     if (turretDef->aimPartName) {
         aimBone = GetBoneByName(turretDef->aimPartName);
         if (!aimBone)
@@ -87,8 +87,8 @@ void SoundActorB17270::FindAimParts()
         object_348 = EntityFindObject(this, turretDef->field_198);
 }
 
-// @func 0x001CAAEC SoundActorB17270::UpdateAimFrames
-void SoundActorB17270::UpdateAimFrames()
+// @func 0x001CAAEC TurretActor::UpdateAimFrames
+void TurretActor::UpdateAimFrames()
 {
     if (!object_344 && !object_348) {
         if (aimBone)
@@ -101,17 +101,17 @@ void SoundActorB17270::UpdateAimFrames()
     aimFrame = object_348 ? object_348->GetWorld() : GetLocalTransform();
 }
 
-// @func 0x001E1EE4 InteractivePropC::DefField140
-ape::Vec3 InteractivePropC::DefField140(const Entity* prop)
+// @func 0x001E1EE4 PlayerTurret::DefField140
+ape::Vec3 PlayerTurret::DefField140(const Entity* prop)
 {
     if (!prop->def)
         return {0.0f, 0.0f, 0.0f, 0.0f};
-    const ape::Vec3& v = static_cast<const InteractivePropADef*>(prop->def)->field_140;
+    const ape::Vec3& v = static_cast<const PlayerTurretDef*>(prop->def)->field_140;
     return {v.x, v.y, v.z, 0.0f};
 }
 
-// @func 0x001E1090 InteractivePropC::FindTargetAlong
-Entity* InteractivePropC::FindTargetAlong(const ape::Matrix34& aim, float near, float far, bool skipBit13)
+// @func 0x001E1090 PlayerTurret::FindTargetAlong
+Entity* PlayerTurret::FindTargetAlong(const ape::Matrix34& aim, float near, float far, bool skipBit13)
 {
     constexpr uint32_t kType_Damageable = 0x2;      // type bit 1 (scripted entities)
     constexpr uint32_t kType_Bit13 = 0x2000;
@@ -139,8 +139,8 @@ Entity* InteractivePropC::FindTargetAlong(const ape::Matrix34& aim, float near, 
     return nullptr;
 }
 
-// @func 0x001DED18 InteractivePropC::ShowPrompts
-void InteractivePropC::ShowPrompts(bool withTexts)
+// @func 0x001DED18 PlayerTurret::ShowPrompts
+void PlayerTurret::ShowPrompts(bool withTexts)
 {
     static const uint8_t kNoTint[4] = {0, 0, 0, 0};
     if (!withTexts) {
@@ -158,8 +158,8 @@ void InteractivePropC::ShowPrompts(bool withTexts)
         hudTextB->ShowText(g_turretPromptTime, g_turretPromptTextB, true, false, nullptr, kNoTint);
 }
 
-// @func 0x001E1F20 InteractivePropC::EjectUser
-void InteractivePropC::EjectUser()
+// @func 0x001E1F20 PlayerTurret::EjectUser
+void PlayerTurret::EjectUser()
 {
     EntityComponent* interaction = EntityInteraction(this);
     if (!(turretFlags & kTurret_EjectUser))
@@ -178,11 +178,11 @@ void InteractivePropC::EjectUser()
     turretFlags &= uint8_t(~kTurret_EjectUser);
 }
 
-// @func 0x001DFC58 InteractivePropC::CrosshairPoint
-ape::Vec3 InteractivePropC::CrosshairPoint() const
+// @func 0x001DFC58 PlayerTurret::CrosshairPoint
+ape::Vec3 PlayerTurret::CrosshairPoint() const
 {
     constexpr float kCrosshairDistance = 200.0f;
-    EntityComponent* skin = EntitySkin(const_cast<InteractivePropC*>(this));
+    EntityComponent* skin = EntitySkin(const_cast<PlayerTurret*>(this));
     if (!skin)
         return {0.0f, 0.0f, 0.0f, 0.0f};
     const auto* weapon = static_cast<const components::WeaponComponent*>(skin);
@@ -197,11 +197,11 @@ ape::Vec3 InteractivePropC::CrosshairPoint() const
             muzzle.z + m.zAxis.z * kCrosshairDistance, 0.0f};
 }
 
-// @func 0x001E1628 InteractivePropC::UpdateTarget
-void InteractivePropC::UpdateTarget()
+// @func 0x001E1628 PlayerTurret::UpdateTarget
+void PlayerTurret::UpdateTarget()
 {
     constexpr float kViewRayLength = 200.0f;
-    const auto* propDef = static_cast<const InteractivePropADef*>(def);
+    const auto* propDef = static_cast<const PlayerTurretDef*>(def);
     ape::Vec3 aimPoint = CrosshairPoint();
     target = nullptr;
 
@@ -243,8 +243,8 @@ void InteractivePropC::UpdateTarget()
     weapon->aimPoint = aimPoint;
 }
 
-// @func 0x001DFEA0 InteractivePropC::UpdateCrosshair
-void InteractivePropC::UpdateCrosshair()
+// @func 0x001DFEA0 PlayerTurret::UpdateCrosshair
+void PlayerTurret::UpdateCrosshair()
 {
     const ape::Vec3 point = CrosshairPoint();
     float screen[4];
@@ -281,8 +281,8 @@ void PlayTurretClip(Entity* entity, uint32_t clip)
 }
 } // namespace
 
-// @func 0x001DEE48 InteractivePropC::SetTurretMode
-void InteractivePropC::SetTurretMode(int mode)
+// @func 0x001DEE48 PlayerTurret::SetTurretMode
+void PlayerTurret::SetTurretMode(int mode)
 {
     Entity* user = InteractionUser(EntityInteraction(this));
     if (mode < -1 || mode > 5)
@@ -325,10 +325,10 @@ float StickAxis(float value, float deadZone)
 }
 } // namespace
 
-// @func 0x001E1B70 InteractivePropC::SeatFrame
-ape::Matrix34 InteractivePropC::SeatFrame(const ape::Matrix34& fallback) const
+// @func 0x001E1B70 PlayerTurret::SeatFrame
+ape::Matrix34 PlayerTurret::SeatFrame(const ape::Matrix34& fallback) const
 {
-    const auto* propDef = static_cast<const InteractivePropADef*>(def);
+    const auto* propDef = static_cast<const PlayerTurretDef*>(def);
     ape::Matrix34 base = fallback;
     if (seatBone != -1)
         base = BoneTransform(seatBone, false, true);
@@ -353,8 +353,8 @@ ape::Matrix34 InteractivePropC::SeatFrame(const ape::Matrix34& fallback) const
     return seat;
 }
 
-// @func 0x001E4EDC InteractivePropC::SyncAimFrame
-void InteractivePropC::SyncAimFrame()
+// @func 0x001E4EDC PlayerTurret::SyncAimFrame
+void PlayerTurret::SyncAimFrame()
 {
     if (gunObject) {
         gunObject->SetLocalTransform(aimFrame);
@@ -380,17 +380,17 @@ void InteractivePropC::SyncAimFrame()
         fixed->transform.translation.pad};
 }
 
-// @func 0x001E514C InteractivePropC::SyncAimFrameCallback
-void InteractivePropC::SyncAimFrameCallback(void* /*owner*/, Entity* entity)
+// @func 0x001E514C PlayerTurret::SyncAimFrameCallback
+void PlayerTurret::SyncAimFrameCallback(void* /*owner*/, Entity* entity)
 {
-    static_cast<InteractivePropC*>(entity)->SyncAimFrame();
+    static_cast<PlayerTurret*>(entity)->SyncAimFrame();
 }
 
-// @func 0x001DFFB8 InteractivePropC::ReadAimInput
-void InteractivePropC::ReadAimInput(float out[2]) const
+// @func 0x001DFFB8 PlayerTurret::ReadAimInput
+void PlayerTurret::ReadAimInput(float out[2]) const
 {
     using namespace ape::input;
-    const auto* propDef = static_cast<const InteractivePropADef*>(def);
+    const auto* propDef = static_cast<const PlayerTurretDef*>(def);
     // Dead zone and scales (definition +0x218..+0x230).
     const float deadZone = propDef->floats204[5];
     const float padYawScale = propDef->floats204[6];
@@ -428,12 +428,12 @@ void InteractivePropC::ReadAimInput(float out[2]) const
         out[0] = -out[0];
 }
 
-// @func 0x001E0F4C InteractivePropC::ScriptMount
-void InteractivePropC::ScriptMount(Entity* player)
+// @func 0x001E0F4C PlayerTurret::ScriptMount
+void PlayerTurret::ScriptMount(Entity* player)
 {
     if (!player)
         return;
-    const auto* propDef = static_cast<const InteractivePropADef*>(def);
+    const auto* propDef = static_cast<const PlayerTurretDef*>(def);
     EntityComponent* interaction = EntityInteraction(this);
     Entity* user = InteractionUser(interaction);
     if (!user || user != player)
@@ -447,10 +447,10 @@ void InteractivePropC::ScriptMount(Entity* player)
     }
 }
 
-// @func 0x001E3D40 InteractivePropC::InteractionCancel
-void InteractivePropC::InteractionCancel()
+// @func 0x001E3D40 PlayerTurret::InteractionCancel
+void PlayerTurret::InteractionCancel()
 {
-    const auto* propDef = static_cast<const InteractivePropADef*>(def);
+    const auto* propDef = static_cast<const PlayerTurretDef*>(def);
     Entity* user = InteractionUser(EntityInteraction(this));
     constexpr int kStateEjected = 12;
     if (GetState(0) != kStateEjected)
@@ -479,7 +479,7 @@ void InteractivePropC::InteractionCancel()
         comp->ResetState();
 }
 
-// -- InteractivePropC state machine ------------------------------------------------------
+// -- PlayerTurret state machine ------------------------------------------------------
 
 namespace {
 // Anim script states of the turret and its HUD elements.
@@ -518,13 +518,13 @@ ape::Matrix34 BlendRotation(const ape::Matrix34& from, const ape::Matrix34& to, 
 }
 } // namespace
 
-// @func 0x001E4688 InteractivePropC::ScriptSeat
-void InteractivePropC::ScriptSeat(Entity* user)
+// @func 0x001E4688 PlayerTurret::ScriptSeat
+void PlayerTurret::ScriptSeat(Entity* user)
 {
     if (!user)
         return;
     static const uint8_t kNoTint[4] = {0, 0, 0, 0};
-    const auto* propDef = static_cast<const InteractivePropADef*>(def);
+    const auto* propDef = static_cast<const PlayerTurretDef*>(def);
     auto* character = user->HasTypeBit(3) ? static_cast<Character*>(user) : nullptr;
 
     // The user keeps the lower of the two health limits while seated.
@@ -599,12 +599,12 @@ void InteractivePropC::ScriptSeat(Entity* user)
 }
 
 
-// @func 0x001E0468 InteractivePropC::AimStep
-void InteractivePropC::AimStep(float dt, Entity* aimTarget)
+// @func 0x001E0468 PlayerTurret::AimStep
+void PlayerTurret::AimStep(float dt, Entity* aimTarget)
 {
     constexpr float kMinRate = 1e-5f;
     constexpr float kRadToDeg = 57.29578f;
-    const auto* propDef = static_cast<const InteractivePropADef*>(def);
+    const auto* propDef = static_cast<const PlayerTurretDef*>(def);
     // Definition limits (+0x208..+0x214, degrees) and the auto aim's dead
     // angles and rates (+0x240..+0x24C, radians).
     const float minPitch = propDef->floats204[1];
@@ -728,17 +728,17 @@ void InteractivePropC::AimStep(float dt, Entity* aimTarget)
     finish();
 }
 
-// @func 0x001E2088 InteractivePropC::OnMessage
-bool InteractivePropC::OnMessage(const Message& message)
+// @func 0x001E2088 PlayerTurret::OnMessage
+bool PlayerTurret::OnMessage(const Message& message)
 {
     if (message.type != kMsg_Update)
         return true;
     const float dt = message.dt;
-    const auto* propDef = static_cast<const InteractivePropADef*>(def);
+    const auto* propDef = static_cast<const PlayerTurretDef*>(def);
     EntityComponent* interaction = EntityInteraction(this);
     Entity* user = InteractionUser(interaction);
     const float timeInState = TimeInState(0);
-    const auto weaponOf = [](InteractivePropC* self) {
+    const auto weaponOf = [](PlayerTurret* self) {
         return static_cast<components::WeaponComponent*>(EntitySkin(self));
     };
     const auto userPlayer = [user]() { return int(int8_t(user->flags >> 24)); };
@@ -748,7 +748,7 @@ bool InteractivePropC::OnMessage(const Message& message)
         player.HoldMeter(player.meterMax * (heat / propDef->floats1E4[0]));
     };
     const auto queueAimSync = [this]() {
-        g_game->AddCallback(1, reinterpret_cast<void*>(&InteractivePropC::SyncAimFrameCallback), this, this);
+        g_game->AddCallback(1, reinterpret_cast<void*>(&PlayerTurret::SyncAimFrameCallback), this, this);
     };
     const auto animDone = [](Entity* entity) {
         auto* anim = static_cast<components::AnimComponent*>(entity->GetCharacterComponent());
@@ -1059,17 +1059,17 @@ bool InteractivePropC::OnMessage(const Message& message)
     return true;
 }
 
-// -- TweenActor ------------------------------------------------------------------------
+// -- TargetRangeActor ------------------------------------------------------------------------
 
 namespace {
 constexpr uint32_t kHud_TweenTarget = ape::NameHash("RightButtonPrimary");  // console word 0x00F64D0C
-constexpr uint32_t kScriptKey_TweenActor = ape::NameHash("TgtRange");  // the tween actor's class hash
+constexpr uint32_t kScriptKey_TargetRangeActor = ape::NameHash("TgtRange");  // the tween actor's class hash
 constexpr uint32_t kMsg_TargetMiss = ape::NameHash("TargetMiss");
 constexpr uint32_t kTargetKind_TweenRange = 3;
 } // namespace
 
-// @func 0x001EE990 TweenActor::DropField368
-void TweenActor::DropField368()
+// @func 0x001EE990 TargetRangeActor::DropField368
+void TargetRangeActor::DropField368()
 {
     constexpr uint32_t kHeld = 1u << 29;   // tweenFlags: field_368 is held by range
     if (field_368 && !(field_368->flags & (1u << 18))) {
@@ -1096,8 +1096,8 @@ void TweenActor::DropField368()
     }
 }
 
-// @func 0x001EEB40 TweenActor::CanInteractWith
-bool TweenActor::CanInteractWith(Entity* other, int kind, float* priority)
+// @func 0x001EEB40 TargetRangeActor::CanInteractWith
+bool TargetRangeActor::CanInteractWith(Entity* other, int kind, float* priority)
 {
     constexpr uint32_t kHeld = 1u << 29;              // tweenFlags: field_368 waits for the costume
     constexpr uint32_t kJob_SlyRobin = ape::NameHash("SlyRobin");  // "SlyRobin" (job value and definition)
@@ -1152,8 +1152,8 @@ bool TweenActor::CanInteractWith(Entity* other, int kind, float* priority)
     return false;
 }
 
-// @func 0x001EFD4C TweenActor::SignalFail
-void TweenActor::SignalFail()
+// @func 0x001EFD4C TargetRangeActor::SignalFail
+void TargetRangeActor::SignalFail()
 {
     if (EntityComponent* interaction = EntityInteraction(this)) {
         const Entity* user = static_cast<InteractionComponent*>(interaction)->user;
@@ -1161,11 +1161,11 @@ void TweenActor::SignalFail()
         if (slot < uint32_t(kLocalPlayerCount))
             GetAppRuntime().players[slot].Rumble(g_tgtRangeFailRumbleStrength.Get(), g_tgtRangeFailRumbleTime.Get());
     }
-    EntityPostScriptMessage(this, kScriptKey_TweenActor, kMsg_TargetMiss, 0);
+    EntityPostScriptMessage(this, kScriptKey_TargetRangeActor, kMsg_TargetMiss, 0);
 }
 
-// @func 0x001F01A8 TweenActor::ScaleUserPropTime
-void TweenActor::ScaleUserPropTime()
+// @func 0x001F01A8 TargetRangeActor::ScaleUserPropTime
+void TargetRangeActor::ScaleUserPropTime()
 {
     if (!field_358)
         return;
@@ -1173,15 +1173,15 @@ void TweenActor::ScaleUserPropTime()
         prop->SetTimeScale(ape::NameHash("FadeIn"), true);
 }
 
-// @func 0x001E4E14 InteractivePropC::OnWeaponShot
+// @func 0x001E4E14 PlayerTurret::OnWeaponShot
 // NOTE: the console uses the owner without checking it is a turret (type
 // bit 62).
-void InteractivePropC::OnWeaponShot(Entity* owner)
+void PlayerTurret::OnWeaponShot(Entity* owner)
 {
     if (!owner || !owner->HasTypeBit(62))
         return;
-    auto* turret = static_cast<InteractivePropC*>(owner);
-    const auto* d = static_cast<const InteractivePropADef*>(turret->def);
+    auto* turret = static_cast<PlayerTurret*>(owner);
+    const auto* d = static_cast<const PlayerTurretDef*>(turret->def);
     SkinSetTarget(EntitySkin(turret), turret->target);
     turret->heat += d->floats1E4[1];
     if (turret->overheatState != 0 && turret->heat < d->floats1E4[0])
@@ -1189,8 +1189,8 @@ void InteractivePropC::OnWeaponShot(Entity* owner)
     turret->shotTimer = 0.0f;
 }
 
-// @func 0x001EF800 TweenActor::SetInteractionFlag28
-void TweenActor::SetInteractionFlag28(bool on)
+// @func 0x001EF800 TargetRangeActor::SetInteractionFlag28
+void TargetRangeActor::SetInteractionFlag28(bool on)
 {
     auto* interaction = static_cast<InteractionComponent*>(EntityInteraction(this));
     if (on && !(tweenFlags & (1u << 24)))
@@ -1198,16 +1198,16 @@ void TweenActor::SetInteractionFlag28(bool on)
     interaction->interactFlags = (interaction->interactFlags & ~0x10000000u) | (on ? 0x10000000u : 0u);
 }
 
-// @func 0x001F465C TweenActor::RopeShown
-bool TweenActor::RopeShown() const
+// @func 0x001F465C TargetRangeActor::RopeShown
+bool TargetRangeActor::RopeShown() const
 {
     if (!field_334 || !(tweenFlags & (1u << 28)))
         return false;
     return (field_334->flags & kEnt_Visible) && static_cast<const RopeEntity*>(field_334)->IsRopeObjectVisible();
 }
 
-// @func 0x001EF878 TweenActor::SetAiming
-void TweenActor::SetAiming(bool aiming, bool immediate)
+// @func 0x001EF878 TargetRangeActor::SetAiming
+void TargetRangeActor::SetAiming(bool aiming, bool immediate)
 {
     const bool wasAiming = (tweenFlags & 0x00400000u) != 0;
     if ((!wasAiming && aiming) || immediate) {
@@ -1222,8 +1222,8 @@ void TweenActor::SetAiming(bool aiming, bool immediate)
     tweenFlags = aiming ? (tweenFlags | 0x00400000u) : (tweenFlags & ~0x00400000u);
 }
 
-// @func 0x001EF728 TweenActor::UserReady
-bool TweenActor::UserReady()
+// @func 0x001EF728 TargetRangeActor::UserReady
+bool TargetRangeActor::UserReady()
 {
     if (tweenFlags & 0x00020000u) {
         tweenFlags &= ~0x00020000u;
@@ -1233,14 +1233,14 @@ bool TweenActor::UserReady()
            EntityGetState(field_358, 1) == 6;
 }
 
-// @func 0x001F0218 TweenActor::AimPitch
-float TweenActor::AimPitch() const
+// @func 0x001F0218 TargetRangeActor::AimPitch
+float TargetRangeActor::AimPitch() const
 {
     return std::asin(aimFrame.zAxis.y) + float(g_tgtRangeAimOffsetVisual) * 0.01745329238474369f;
 }
 
-// @func 0x001EF980 TweenActor::ShowHud
-void TweenActor::ShowHud(bool show, bool timedOrHideObject, bool flag)
+// @func 0x001EF980 TargetRangeActor::ShowHud
+void TargetRangeActor::ShowHud(bool show, bool timedOrHideObject, bool flag)
 {
     if ((tweenFlags & 0x04000000u) || !hudElement)
         return;
@@ -1259,12 +1259,12 @@ void TweenActor::ShowHud(bool show, bool timedOrHideObject, bool flag)
 namespace sly {
 namespace entity {
 
-// @func 0x001DCBA0 InteractivePropC::InteractivePropC
+// @func 0x001DCBA0 PlayerTurret::PlayerTurret
 // A range phantom is a sphere of `radius` around the turret whose
 // collision filter carries the turret's render id (so the turret's own
 // bodies are skipped); it is only built when the radius is positive and
 // the near/far pair of the probe along the aim is a valid range.
-InteractivePropC::InteractivePropC(const objects::InteractivePropAInstanceDesc& desc) : ActorEntity(desc)
+PlayerTurret::PlayerTurret(const objects::PlayerTurretInstanceDesc& desc) : ActorEntity(desc)
 {
     propFlags &= ~0x80u;
     pitch = desc.field_D0[0];
@@ -1273,7 +1273,7 @@ InteractivePropC::InteractivePropC(const objects::InteractivePropAInstanceDesc& 
     shotTimer = 86400.0f;
     turretFlags &= ~(kTurret_EjectUser | kTurret_KeepCamera | kTurret_Comp0DWasOn);
 
-    const auto* propDef = static_cast<const InteractivePropADef*>(def);
+    const auto* propDef = static_cast<const PlayerTurretDef*>(def);
     if (propDef->frameObjectName)
         gunObject = EntityFindObject(this, propDef->frameObjectName);
     if (propDef->field_17C) {
@@ -1288,7 +1288,7 @@ InteractivePropC::InteractivePropC(const objects::InteractivePropAInstanceDesc& 
 
     if (auto* weapon = static_cast<components::WeaponComponent*>(EntitySkin(this))) {
         weapon->ownerGroup = GetRenderId();
-        weapon->preShotCallback = &InteractivePropC::OnWeaponShot;
+        weapon->preShotCallback = &PlayerTurret::OnWeaponShot;
     }
 
     const auto rangePhantom = [this](float radius, float nearDist, float farDist) -> void* {
@@ -1306,15 +1306,15 @@ InteractivePropC::InteractivePropC(const objects::InteractivePropAInstanceDesc& 
     overheatState = propDef->bools268[0] ? (propDef->bools268[1] ? 2 : 1) : 0;
 }
 
-// @func 0x001DD20C InteractivePropADef::Spawn
-Entity* InteractivePropADef::Spawn(EntityPlacement* placement)
+// @func 0x001DD20C PlayerTurretDef::Spawn
+Entity* PlayerTurretDef::Spawn(EntityPlacement* placement)
 {
-    objects::InteractivePropAInstanceDesc desc(InstanceName(placement), this);
+    objects::PlayerTurretInstanceDesc desc(InstanceName(placement), this);
     desc.field_D0[0] = field_278[0];
     desc.field_D0[1] = field_278[1];
     desc.typeBits[1] |= 0x40000000u;
     placement->FillInstanceDesc(desc);
-    auto* turret = new InteractivePropC(desc);
+    auto* turret = new PlayerTurret(desc);
     turret->OnSpawn();
     return turret;
 }

@@ -726,7 +726,7 @@ bool PenguinSumoMinigame::HandleGameMessage(const Message& message)
                 if (startText && static_cast<hud::HudSubtitle*>(startText)->IsFinished() && readyDone) {
                     penguin.Update(message.dt);
                 } else if (!startText) {
-                    startText = hud::FindType4000(kHud_StartText);
+                    startText = hud::FindSubtitle(kHud_StartText);
                     hud::ReshowText(-1.0f, startText, nullptr, true);
                     if (standIn) {
                         PlayClipCut(standIn, kClip_Idle);
@@ -842,7 +842,7 @@ void PenguinSumoMinigame::Slot28(float dt)
         HidePart(standIn);
         penguin.Update(dt);
     } else if (!startText) {
-        startText = hud::FindType4000(kHud_StartText);
+        startText = hud::FindSubtitle(kHud_StartText);
         if (standIn) {
             penguin::PlayClip(standIn, kClip_Idle);
             PlayClipCut(penguin.entity, kClip_Idle);

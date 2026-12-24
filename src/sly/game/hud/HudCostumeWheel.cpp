@@ -80,7 +80,7 @@ HudCostumeWheel::HudCostumeWheel(HudObjectDef* def_) : HudObject(0, def_)
     wheelLinked = nullptr;
     pointerTarget = info.pointerName;
     wheelFlags = (wheelFlags & 0xC07FFFFFu) | kW_Shown;
-    typeFlags |= kHud_Type400;
+    typeFlags |= kHud_Wheel;
     for (uint32_t& clip : clips)
         clip = 0;
     const char* prefix = def->animPrefix[0] ? def->animPrefix : def->defName;
@@ -362,7 +362,7 @@ void HudCostumeWheel::Update(float dt)
                 color = {field.color[0], field.color[1], field.color[2], field.color[3]};
             }
             if (geometry)
-                color.a = geometry->m_byteA8;
+                color.a = geometry->m_opacity;
             label->SetColor(color);
         }
     }

@@ -436,7 +436,7 @@ ApeAnimScriptCommand* GlobalToggleCommand::Create(XmlElement*) const
 // @func 0x0006CB80 GlobalToggleCommand::Execute
 void GlobalToggleCommand::Execute(ApeAnimScriptInstance*, ApeAnimScriptState*)
 {
-    GlobalToggleOn();
+    EnablePlayersTargeting();
 }
 
 // ---------------------------------------------------------------------------
@@ -517,7 +517,7 @@ void AttachCarryItemCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScr
                       m_ignoreRot);
     if (EntityHasClassFlag(target, kEntityClass_20))
         EntitySetAttachMode(target, 1);
-    CharacterBlendMotion(character, 0.0f, true);
+    CharacterUpdateSkin(character, 0.0f, true);
 }
 
 // ---------------------------------------------------------------------------
@@ -1003,7 +1003,7 @@ void EntityGameStateCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScr
         ScriptWarning("%s", m_entity);
         return;
     }
-    GameStateNotifyEntity(EntityName(entity));
+    MarkEpisodeEntityFound(EntityName(entity));
 }
 
 // ---------------------------------------------------------------------------
@@ -1025,7 +1025,7 @@ ApeAnimScriptCommand* ClearCounterCommand::Create(XmlElement*) const
 // @func 0x0006F600 ClearCounterCommand::Execute
 void ClearCounterCommand::Execute(ApeAnimScriptInstance*, ApeAnimScriptState*)
 {
-    ClearGameCounter();
+    ClearCameraShakes();
 }
 
 // ---------------------------------------------------------------------------

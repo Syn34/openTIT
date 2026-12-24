@@ -1046,7 +1046,7 @@ void WheelchairComponent::SpawnRemote()
     const ape::Matrix34 at = owner->BoneTransformByName(kBone_RemoteHold, true, true);
 
     objects::PhysicalSettings physical;
-    objects::RigidEntityB19198Placement placement(name, remoteDef, nullptr, at, kUnitScale, true, false, 0, physical,
+    objects::BentleyRemotePlacement placement(name, remoteDef, nullptr, at, kUnitScale, true, false, 0, physical,
                                                   owner, RemoteType() != kRemoteType_Held,
                                                   character->AbilityUsable(kAbility_RemoteTrigger),
                                                   character->AbilityUsable(kAbility_RemoteFlag2));
@@ -1110,8 +1110,8 @@ bool WheelchairComponent::HoldDriven(const ControlComponent::Input& input, AnimC
 bool WheelchairComponent::HoldAimed(const ControlComponent::Input& input, AnimComponent* anim, bool& busy)
 {
     (void)anim;
-    auto* held = static_cast<entity::RigidEntityB19198*>(remote);
-    entity::RigidEntityB19198::StickInfo stuck;
+    auto* held = static_cast<entity::BentleyRemote*>(remote);
+    entity::BentleyRemote::StickInfo stuck;
     if (held->GetStick(stuck)) {
         if (stuck.entity) {
             GameEvent event;
@@ -1203,7 +1203,7 @@ void WheelchairComponent::ReleaseRemote()
         spin.z = randomSpin();
     }
     remote->SetVelocity(velocity);
-    static_cast<entity::RigidEntityB19198*>(remote)->SetBodyAngularVelocity(spin);
+    static_cast<entity::BentleyRemote*>(remote)->SetBodyAngularVelocity(spin);
     launched.PushBack(remote);
     remote = nullptr;
 }
@@ -1321,7 +1321,7 @@ void WheelchairComponent::UpdateDetonation(const ControlComponent::Input& input,
                 flags &= ~kFlag_TriggerHeld;
                 triggerTime = 0.0f;
                 for (entity::Entity* e : launched)
-                    static_cast<entity::RigidEntityB19198*>(e)->SetLinkedB(nullptr);
+                    static_cast<entity::BentleyRemote*>(e)->SetLinkedB(nullptr);
             }
         } else {
             triggerTime += dt;

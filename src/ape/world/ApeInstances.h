@@ -78,10 +78,10 @@ public:
     void SetBoundingRadius(float radius) override { ApeObj::SetBoundingRadius(radius); }
     void SetVisible(bool visible, bool recurse) override;
     // Slot 12: sort offset; slot 13: the byte at 0x0A8 (redraws on change).
-    void VirtualSlot12(uint32_t value, bool recurse) override;
-    void VirtualSlot13(uint8_t value, bool recurse) override;
+    void SetSortOffset(uint32_t value, bool recurse) override;
+    void SetOpacity(uint8_t value, bool recurse) override;
     // Debug walk (slot 15); render objects also dump their skeleton.
-    void VirtualSlot15(int count, int arg) override;
+    void DumpHierarchy(int count, int arg) override;
 
     void InitRenderFields();
     void InitFromRecord(const ApeInstanceRecord& record);
@@ -211,7 +211,7 @@ public:
     // Also refreshes the draw distance (last LOD distance plus radius).
     void SetBoundingRadius(float radius) override;
     // NOTE: slot 15 is a debug walk; geometry also dumps its skeleton.
-    void VirtualSlot15(int count, int arg) override;
+    void DumpHierarchy(int count, int arg) override;
 };
 
 // Any live geometry instance with this name hash, registered or not (the
@@ -235,7 +235,7 @@ public:
     // light) up to date, then the render node.
     void OnBoundsChanged() override;
     // NOTE: slot 15 is a debug walk; lights also dump their skeleton.
-    void VirtualSlot15(int count, int arg) override;
+    void DumpHierarchy(int count, int arg) override;
 
     // Copies of the definition's light parameters (SetDef).
     Vec3 m_color = {1.0f, 1.0f, 1.0f, 0.0f}; // 0x160
@@ -264,7 +264,7 @@ public:
     // emitter, gives the copy its own definition (flag 0x20: with its own
     // colour property).
     // Slot 15: the debug walk (children, skeleton dump).
-    void VirtualSlot15(int count, int arg) override;
+    void DumpHierarchy(int count, int arg) override;
     ApeObj* Clone(uint32_t flags) override;
 
     // Gives the emitter a set of cull boxes (null for none): particles
@@ -294,7 +294,7 @@ public:
     // view the camera's.
     void ApplyToView(agl::AglRenderTarget& view);
     // NOTE: slot 15 is a debug walk; cameras also dump their skeleton.
-    void VirtualSlot15(int count, int arg) override;
+    void DumpHierarchy(int count, int arg) override;
 
     float m_fov = 0.0f;                   // 0x154 (from the definition)
 };
@@ -310,8 +310,8 @@ public:
     ApeObj* Clone(uint32_t flags) override;
     // @func 0x007AA128 ApePointInstance::OnWorldTransformUpdated
     void OnWorldTransformUpdated(bool /*moved*/) override {}
-    // @func 0x005A6C28 ApePointInstance::VirtualSlot15
-    void VirtualSlot15(int count, int arg) override { ApeObj::VirtualSlot15(count, arg); }
+    // @func 0x005A6C28 ApePointInstance::DumpHierarchy
+    void DumpHierarchy(int count, int arg) override { ApeObj::DumpHierarchy(count, arg); }
 };
 
 class ApeSplineInstance : public ApeObj {
@@ -331,8 +331,8 @@ public:
     // A moved spline only needs its bounds pushed again.
     // @func 0x005A77F0 ApeSplineInstance::OnWorldTransformUpdated
     void OnWorldTransformUpdated(bool moved) override { OnBoundsChanged(); }
-    // @func 0x005A8388 ApeSplineInstance::VirtualSlot15
-    void VirtualSlot15(int count, int arg) override { ApeObj::VirtualSlot15(count, arg); }
+    // @func 0x005A8388 ApeSplineInstance::DumpHierarchy
+    void DumpHierarchy(int count, int arg) override { ApeObj::DumpHierarchy(count, arg); }
 
     // Spline queries in world space (the definition's spline is in the
     // instance's local space). They return the segment found.

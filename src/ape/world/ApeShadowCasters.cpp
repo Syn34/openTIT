@@ -28,7 +28,7 @@ uint32_t s_shadowRecordLimit = 0x100;
 
 // Casters fade out over the last units before their shadow distance.
 constexpr float kCasterFadeLength = 5.0f;
-// Objects at most this opaque (ApeObj::m_byteA8) cast no shadow.
+// Objects at most this opaque (ApeObj::m_opacity) cast no shadow.
 constexpr uint8_t kMinCasterOpacity = 0x80;
 
 // The draw record of an instance, or null when it has none.
@@ -153,7 +153,7 @@ void AddShadowCaster(const ApeVisRecord* record, const ApeShadowCasterJob& job)
     if (record->regionMask != 0 && !(record->regionMask & job.visibleRegions))
         return;
     if ((flags & (kVisRecord_Visible | kVisRecord_HasDef)) != (kVisRecord_Visible | kVisRecord_HasDef) ||
-        record->byteA8 <= kMinCasterOpacity)
+        record->opacity <= kMinCasterOpacity)
         return;
 
     // Distance of the sphere's near side along the view direction.
@@ -176,7 +176,7 @@ void AddShadowCaster(const ApeVisRecord* record, const ApeShadowCasterJob& job)
     caster.localBounds = &def->GetBounds();
     caster.mesh = reinterpret_cast<const agl::AglTopology*>(record->shadowMesh);
     caster.fade = fade;
-    caster.opacity = record->byteA8;
+    caster.opacity = record->opacity;
     if (const ApeSkeleton* skeleton = owner->GetSkeleton()) {
         caster.bones = skeleton->skin;
         caster.boneCount = skeleton->numBones;

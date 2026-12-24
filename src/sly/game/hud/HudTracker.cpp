@@ -41,7 +41,7 @@ ape::world::ApeObj* FindSceneChild(ape::world::ApeObj* root, uint32_t name)
 // @func 0x0035A3A0 HudTracker::HudTracker
 HudTracker::HudTracker(HudObjectDef* def_) : HudObject(0, def_), entries(6)
 {
-    typeFlags |= kHud_Type4;
+    typeFlags |= kHud_Tracker;
     if (object)
         marker = FindSceneChild(object, def->trackerMarkerName);
     if (def->textFieldCount) {

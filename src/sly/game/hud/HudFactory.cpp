@@ -11,7 +11,7 @@
 #include "sly/game/hud/HudScreen.h"
 #include "sly/game/hud/HudSubtitle.h"
 #include "sly/game/hud/HudTracker.h"
-#include "sly/game/hud/HudType8000.h"
+#include "sly/game/hud/HudRadar.h"
 
 #include "ape/anim/ApeAnimScript.h"
 
@@ -30,40 +30,40 @@ HudObject* CreateElement(HudObjectDef* def)
 {
     const uint32_t mask = def->typeMask;
     if (mask & kHud_Object) {
-        if (mask & kHud_Type4000)
+        if (mask & kHud_Subtitle)
             return new HudSubtitle(def, &def->timedLines);
-        if (mask & kHud_Type20000)
+        if (mask & kHud_Prompt)
             return new HudArElement(def);
         auto* plain = new HudPlainElement(def);
         plain->typeFlags |= kHud_Object;
         return plain;
     }
-    if (mask & kHud_Type2)
+    if (mask & kHud_Screen)
         return new HudScreen(def);
-    if (mask & kHud_Type4) {
+    if (mask & kHud_Tracker) {
         // Tracker lists are also updated every frame.
         auto* tracker = new HudTracker(def);
-        Hud().updateList.Add(def->name, (tracker->typeFlags & kHud_Type4) ? tracker : nullptr);
+        Hud().updateList.Add(def->name, (tracker->typeFlags & kHud_Tracker) ? tracker : nullptr);
         return tracker;
     }
-    if (mask & kHud_Type40)
+    if (mask & kHud_FailPrompt)
         return new HudPrompt(def);
-    if (mask & kHud_Type200)
+    if (mask & kHud_Menu)
         return new HudHideoutMenu(def);
-    if (mask & kHud_Type20)
+    if (mask & kHud_Popup)
         return new HudPopup(def);
-    if (mask & kHud_Type400)
+    if (mask & kHud_Wheel)
         return new HudCostumeWheel(def);
-    if (mask & kHud_Type800)
-        return new HudType800(def);
-    if (mask & kHud_Type1000)
-        return new HudType1000(def);
-    if (mask & kHud_Type2000)
+    if (mask & kHud_SelectionMenu)
+        return new HudSelectionMenu(def);
+    if (mask & kHud_EpisodeMenu)
+        return new HudEpisodeMenu(def);
+    if (mask & kHud_JobList)
         return new HudJobList(def);
-    if (mask & kHud_Type8000)
-        return new HudType8000(def);
-    if (mask & kHud_Type10000)
-        return new HudType10000(def);
+    if (mask & kHud_Radar)
+        return new HudRadar(def);
+    if (mask & kHud_Map)
+        return new HudMap(def);
     return nullptr;
 }
 
@@ -105,7 +105,7 @@ void ResetHudElements(bool flagMap)
         HudObject* element = hud.objects.Data()[i].value;
         if (!element)
             continue;
-        if (element->typeFlags & kHud_Type2)
+        if (element->typeFlags & kHud_Screen)
             static_cast<HudScreen*>(element)->locked = true;
         if (element->animScript)
             static_cast<ape::ApeAnimScriptInstance*>(element->animScript)->SetStateAndUpdate(kScript_Reset);
@@ -135,8 +135,8 @@ void ResetHudElements(bool flagMap)
     hud.openWheel = nullptr;
     if (flagMap) {
         HudObject** found = hud.objects.Find(kMapElement);
-        if (found && *found && ((*found)->typeFlags & kHud_Type10000))
-            static_cast<HudType10000*>(*found)->mapFlags |= 0x00100000u;
+        if (found && *found && ((*found)->typeFlags & kHud_Map))
+            static_cast<HudMap*>(*found)->mapFlags |= 0x00100000u;
     }
 }
 

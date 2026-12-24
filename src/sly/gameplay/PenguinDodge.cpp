@@ -399,13 +399,13 @@ void PenguinDodgeMinigame::Reset()
     flags[2] = 0;
     running = true;
     if (hud::HudObject* popup = hud::Find(config.lives == 5 ? kHud_Lives5 : kHud_MissCounter))
-        lifePopup = (popup->typeFlags & hud::kHud_Type20) ? popup : nullptr;
+        lifePopup = (popup->typeFlags & hud::kHud_Popup) ? popup : nullptr;
 }
 
-// @func 0x00402218 PenguinDodgeMinigame::Slot21
-void PenguinDodgeMinigame::Slot21()
+// @func 0x00402218 PenguinDodgeMinigame::CleanUp
+void PenguinDodgeMinigame::CleanUp()
 {
-    PenguinMinigame::Slot21();
+    PenguinMinigame::CleanUp();
     if (!running)
         return;
     running = false;
@@ -434,7 +434,7 @@ void PenguinDodgeMinigame::Slot21()
         }
     }
     RunGlobalScript(kScript_GameEnd);
-    hud::ShowType4000ByName(kHud_StartText, false, true, false);
+    hud::ShowSubtitleByName(kHud_StartText, false, true, false);
     startText = nullptr;
     hits = thrown = dodged = 0;
     for (PenguinDodgeRecord* record : penguins)
@@ -636,7 +636,7 @@ bool PenguinDodgeMinigame::HandleGameMessage(const Message& message)
         if (!startOver) {
             if (!startText) {
                 // The start banner while the stand-in plays its start clip.
-                startText = hud::FindType4000(kHud_StartText);
+                startText = hud::FindSubtitle(kHud_StartText);
                 hud::ReshowText(-1.0f, startText, nullptr, true);
                 if (standIn) {
                     penguin::PlayClip(standIn, kClip_Start);
@@ -741,7 +741,7 @@ void PenguinDodgeMinigame::Slot28(float dt)
         play = true;
     if (!play) {
         if (!startText) {
-            startText = hud::FindType4000(kHud_StartText);
+            startText = hud::FindSubtitle(kHud_StartText);
             if (standIn) {
                 penguin::PlayClip(standIn, kClip_Start);
                 penguin::StopLayer(standIn, kLayer_Reaction);

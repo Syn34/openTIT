@@ -62,7 +62,7 @@ public:
     // Bentley go and switch off, the battle camera leaves the camera stack,
     // both fighters are deleted and the player character gets its
     // targeting, body and reference back (0x003B07E0).
-    void Slot21() override;
+    void CleanUp() override;
 
     // Blends the camera to the default framing (snap: jump straight there).
     void SetDefaultCamera(bool snap);

@@ -546,7 +546,7 @@ bool DrawsOpaque(const ApeRenderObj& obj)
             continue;
         uint8_t bucket = material->field_2D;
         if (bucket == 0)
-            bucket = material->blendEnable ? 4 : (obj.m_byteA8 != 0xFF ? 6 : 0);
+            bucket = material->blendEnable ? 4 : (obj.m_opacity != 0xFF ? 6 : 0);
         if (bucket != 0)
             opaque = false;
     }

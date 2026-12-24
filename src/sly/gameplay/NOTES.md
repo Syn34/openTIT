@@ -220,7 +220,7 @@ Work log, oldest entries first: the "TODO", "stub" and "not ported" remarks belo
   `LevelServices::FindEntityDefByName/EntityDefNameOf` now use the entity definition table.
 
 ## Round 6 (worker A)
-* MinigameB20630 is the System Cracker hacking game (`SystemCrackerViews.cpp`): layer views
+* SystemCrackerGame is the System Cracker hacking game (`SystemCrackerViews.cpp`): layer views
   0x003DCB40 ("SystemCracker: TopLayer/BottomLayer/CompLayer", members +0x124..+0x134), the top
   layer's scene draw 0x003E3428 (virtual depth plane 0x003E2E38 at CamToVirtPlaneDist below the
   camera, then the buckets/outlines/emitters/post-processing), the frame view hand-over 0x003DDA50

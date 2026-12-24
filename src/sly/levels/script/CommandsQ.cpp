@@ -143,9 +143,9 @@ ApeAnimScriptCommand* SetWorldValueCommand::Create(XmlElement* element) const
 void SetWorldValueCommand::Execute(ApeAnimScriptInstance*, ApeAnimScriptState*)
 {
     if (m_hasValue)
-        GameWorldSetValue48C82C(m_value);
+        GameWorldSetLodYInfluence(m_value);
     else
-        GameWorldResetValue48C840();
+        GameWorldResetLodYInfluence();
 }
 
 // ---------------------------------------------------------------------------
@@ -181,8 +181,8 @@ ApeAnimScriptCommand* EnableHudFlagCommand::Create(XmlElement* element) const
 // @func 0x0008AED0 EnableHudFlagCommand::Execute
 void EnableHudFlagCommand::Execute(ApeAnimScriptInstance*, ApeAnimScriptState*)
 {
-    if (void* object = FindObject35B908())
-        Object35B908SetFlag(object, m_enable);
+    if (void* object = FindMapElement())
+        MapElementSetFlag20(object, m_enable);
 }
 
 // ---------------------------------------------------------------------------
@@ -478,7 +478,7 @@ ApeAnimScriptCommand* SetBinocucomZoomCommand::Create(XmlElement* element) const
 // @func 0x0008C400 SetBinocucomZoomCommand::Execute
 void SetBinocucomZoomCommand::Execute(ApeAnimScriptInstance*, ApeAnimScriptState*)
 {
-    BinocucomSetPower2(m_power);
+    BinocucomSetPowerMax(m_power);
 }
 
 // ---------------------------------------------------------------------------

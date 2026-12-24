@@ -437,7 +437,7 @@ VortexComponent::VortexComponent(const VortexComponentDesc* desc)
 VortexComponent::~VortexComponent() = default;
 
 namespace {
-constexpr uint32_t kTargetState_InVortex = 200;          // TargetableA state while held in the eye
+constexpr uint32_t kTargetState_InVortex = 200;          // SystemCrackerShip state while held in the eye
 constexpr uint32_t kVortexHitReaction = ape::NameHash("Fire");
 constexpr uint32_t kVortexOwnerState_Caught = ape::NameHash("OnSpitOut");
 constexpr float kVortexEyeKnockback = 5.0f;
@@ -449,7 +449,7 @@ constexpr float kVortexSwirl = 0.2f;
 // Entity type bits the vortex looks at.
 constexpr uint32_t kType_Scripted = 1u << 1;
 constexpr uint32_t kType_Immune = 1u << 6;
-constexpr uint32_t kType_TargetableA = 1u << 8;
+constexpr uint32_t kType_SystemCrackerShip = 1u << 8;
 constexpr uint32_t kType_Team9 = 1u << 9;
 constexpr uint32_t kType_NoDamage = 1u << 10;
 constexpr uint32_t kType_Physical = 1u << 13;
@@ -473,8 +473,8 @@ bool VortexIgnores(const entity::Entity* owner, const entity::Entity* e)
 // reaching 4 units up) are pulled in: the closer they are (t = 1 - distance
 // / radius) the harder, t^2 * strength towards the owner plus a swirl of
 // 0.2 * strength * t * (1 - t) about it in the outer half (t^2 * strength^2
-// inward in the inner half). A TargetableA already caught (state 200)
-// only swirls. In the eye (within one unit) a TargetableA is caught (state
+// inward in the inner half). A SystemCrackerShip already caught (state 200)
+// only swirls. In the eye (within one unit) a SystemCrackerShip is caught (state
 // 200, stopped, a knockback from the owner, whose script enters
 // 0x1B0EEB27); other entities not of type bit 10 are destroyed.
 void VortexComponent::Update(float dt)
@@ -492,7 +492,7 @@ void VortexComponent::Update(float dt)
         const float dx = center.x - e->transform.translation.x;
         const float dz = center.z - e->transform.translation.z;
         const float distance = std::sqrt(dx * dx + dz * dz);
-        const bool targetable = (e->typeBits[0] & kType_TargetableA) != 0;
+        const bool targetable = (e->typeBits[0] & kType_SystemCrackerShip) != 0;
 
         if (distance < radius && distance > kVortexMinDistance) {
             const float t = (radius - distance) / radius;
@@ -508,7 +508,7 @@ void VortexComponent::Update(float dt)
                 pull = {inward.x * in, 0.0f, inward.z * in, 0.0f};
             }
             void* body = e->GetRigidBody();   // slot 36 hands out the rigid body
-            if (targetable && static_cast<entity::TargetableA*>(e)->GetTargetState() == int(kTargetState_InVortex)) {
+            if (targetable && static_cast<entity::SystemCrackerShip*>(e)->GetTargetState() == int(kTargetState_InVortex)) {
                 const float swirl = kVortexSwirl * t * t * strength * strength;
                 pull = {around.x * swirl, 0.0f, around.z * swirl, 0.0f};
             }
@@ -519,7 +519,7 @@ void VortexComponent::Update(float dt)
         if (distance >= kVortexEyeRadius || scripted->IsDead())
             continue;
         if (targetable) {
-            auto* target = static_cast<entity::TargetableA*>(e);
+            auto* target = static_cast<entity::SystemCrackerShip*>(e);
             if (target->GetTargetState() == int(kTargetState_InVortex))
                 continue;
             target->SetTargetState(kTargetState_InVortex);
@@ -898,7 +898,7 @@ void InventoryComponent::SetVisible(bool visible, bool immediate)
 void InventoryComponent::PostUpdate(float dt)
 {
     static const ape::Vec3 kUnitScale = {1.0f, 1.0f, 1.0f, 0.0f};   // 0x01164B30
-    const uint8_t ownerByte = entity::EntityGeomByteA8(owner);
+    const uint8_t ownerByte = entity::EntityGeomOpacity(owner);
     // NOTE: the console scales the byte by 255 again before passing it on.
     const uint8_t alpha = static_cast<uint8_t>(static_cast<int>(float(ownerByte) * 255.0f));
     const float endScale = g_inventoryEndScale.Get();
@@ -906,7 +906,7 @@ void InventoryComponent::PostUpdate(float dt)
 
     for (uint16_t i = 0; i < entries.Count(); ++i) {
         InventoryEntry* entry = entries[i];
-        if (entry->entity && entity::EntityGeomByteA8(entry->entity) != ownerByte)
+        if (entry->entity && entity::EntityGeomOpacity(entry->entity) != ownerByte)
             entry->entity->SetAlpha(alpha, true, true, false);
         if (entry->noCurrent)
             continue;
@@ -914,7 +914,7 @@ void InventoryComponent::PostUpdate(float dt)
         InventoryHeldItem& held = entry->held[entry->current];
         if (held.entity == nullptr)
             continue;
-        if (entity::EntityGeomByteA8(held.entity) != ownerByte)
+        if (entity::EntityGeomOpacity(held.entity) != ownerByte)
             held.entity->SetAlpha(alpha, true, true, false);
         if (held.scale != endScale) {
             entity::Entity* holder = held.entity->attachParent;

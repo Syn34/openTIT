@@ -92,7 +92,7 @@ HudHideoutMenu::HudHideoutMenu(HudObjectDef* def_) : HudObject(0, def_)
 {
     const HudObjectDef::MenuDef& info = def->menu;
     menuFlags &= 0x003FFFFFu;
-    typeFlags |= kHud_Type200;
+    typeFlags |= kHud_Menu;
     if (info.pageCount) {
         pageFieldObjects = static_cast<ape::world::ApeObj***>(std::calloc(info.pageCount, sizeof(ape::world::ApeObj**)));
         for (uint32_t p = 0; p < info.pageCount; ++p) {
@@ -598,7 +598,7 @@ void HudHideoutMenu::Update(float dt)
             for (uint32_t i = 0; i < pageDef.fieldCount; ++i) {
                 if (ape::ApeGuiObject* label = pageDef.fields[i].label) {
                     ape::xml::Color8 color = label->GetColor();
-                    color.a = object->m_byteA8;
+                    color.a = object->m_opacity;
                     label->SetColor(color);
                 }
             }

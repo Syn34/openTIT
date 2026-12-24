@@ -1,4 +1,4 @@
-// openTIT - Construction of the sound actors (SoundActor, see ActorEntities.h).
+// openTIT - Construction of the sound actors (GadgetActor, see ActorEntities.h).
 #include "sly/entity/ActorEntities.h"
 #include "ape/core/ApeString.h"
 
@@ -20,29 +20,29 @@ namespace {
 constexpr uint32_t kVar_SlotTimer = ape::NameHash("timeInState");
 } // namespace
 
-// @func 0x001ADF30 SoundActorDef::Spawn
+// @func 0x001ADF30 GadgetActorDef::Spawn
 // The instance starts with the definition's slot durations (the placement
 // may override them) and the sound actor type bit.
-Entity* SoundActorDef::Spawn(EntityPlacement* placement)
+Entity* GadgetActorDef::Spawn(EntityPlacement* placement)
 {
-    objects::SoundActorInstanceDesc desc(InstanceName(placement), this);
+    objects::GadgetActorInstanceDesc desc(InstanceName(placement), this);
     desc.typeBits[1] |= 0x80000u;
     for (int i = 0; i < 7; ++i)
         desc.slotTimes[i] = slotSounds[i].duration;
     placement->FillInstanceDesc(desc);
-    auto* actor = new SoundActor(desc);
+    auto* actor = new GadgetActor(desc);
     actor->OnSpawn();
     return actor;
 }
 
-// @func 0x001ADD08 SoundActor::SoundActor
+// @func 0x001ADD08 GadgetActor::GadgetActor
 // A slot time at -FLT_MAX (unset) takes the definition's duration. The
 // sequence resumes at the definition's start slot on the first update.
-SoundActor::SoundActor(const objects::SoundActorInstanceDesc& desc) : ActorEntity(desc)
+GadgetActor::GadgetActor(const objects::GadgetActorInstanceDesc& desc) : ActorEntity(desc)
 {
     savedTime = desc.field_EC;
     sequenceFlags &= ~(kSeq_ResumePending | kSeq_Scaled);
-    const auto* soundDef = static_cast<const SoundActorDef*>(desc.def);
+    const auto* soundDef = static_cast<const GadgetActorDef*>(desc.def);
     for (int i = 0; i < 7; ++i) {
         SoundSlot& slot = sounds[i];
         slot.state = nullptr;
@@ -65,8 +65,8 @@ SoundActor::SoundActor(const objects::SoundActorInstanceDesc& desc) : ActorEntit
         sequenceFlags &= ~kSeq_Held;
 }
 
-// @func 0x001ADB14 SoundActor::ResolveSlotStates
-void SoundActor::ResolveSlotStates()
+// @func 0x001ADB14 GadgetActor::ResolveSlotStates
+void GadgetActor::ResolveSlotStates()
 {
     if (!def || !animScript)
         return;
@@ -87,12 +87,12 @@ static void* PartBody(const ActorEntity& actor, uint32_t index)
     return (*actor.parts)[index].body;
 }
 
-// -- SoundActorB16678 (the switch) ---------------------------------------------------
+// -- DamageSwitchActor (the switch) ---------------------------------------------------
 
-// @func 0x001BEFE8 SoundActorB16678Def::Spawn
-Entity* SoundActorB16678Def::Spawn(EntityPlacement* placement)
+// @func 0x001BEFE8 DamageSwitchActorDef::Spawn
+Entity* DamageSwitchActorDef::Spawn(EntityPlacement* placement)
 {
-    objects::SoundActorB16678InstanceDesc desc(InstanceName(placement), this);
+    objects::DamageSwitchActorInstanceDesc desc(InstanceName(placement), this);
     desc.typeBits[1] |= 0x80000u;
     for (int i = 0; i < 7; ++i)
         desc.slotTimes[i] = slotSounds[i].duration;
@@ -102,13 +102,13 @@ Entity* SoundActorB16678Def::Spawn(EntityPlacement* placement)
     desc.field_F8[1] = field_199;
     desc.typeBits[1] |= 0x100000u;
     placement->FillInstanceDesc(desc);
-    auto* actor = new SoundActorB16678(desc);
+    auto* actor = new DamageSwitchActor(desc);
     actor->OnSpawn();
     return actor;
 }
 
-SoundActorB16678::SoundActorB16678(const objects::SoundActorB16678InstanceDesc& desc)
-    : SoundActor(desc), position(int32_t(desc.switchState)), flipPlayer(-1), resetTime(desc.field_F4), delay(0.0f)
+DamageSwitchActor::DamageSwitchActor(const objects::DamageSwitchActorInstanceDesc& desc)
+    : GadgetActor(desc), position(int32_t(desc.switchState)), flipPlayer(-1), resetTime(desc.field_F4), delay(0.0f)
 {
     switchFlags &= 0x07;
     if (desc.field_F8[0])
@@ -117,13 +117,13 @@ SoundActorB16678::SoundActorB16678(const objects::SoundActorB16678InstanceDesc& 
         switchFlags |= 0x10;
 }
 
-// -- SoundActorB168E0 ------------------------------------------------------------------
+// -- PressSwitchActor ------------------------------------------------------------------
 
-// @func 0x001C0A10 SoundActorB168E0Def::Spawn
+// @func 0x001C0A10 PressSwitchActorDef::Spawn
 // NOTE: without a definition the console would default flag bit 30 to set.
-Entity* SoundActorB168E0Def::Spawn(EntityPlacement* placement)
+Entity* PressSwitchActorDef::Spawn(EntityPlacement* placement)
 {
-    objects::SoundActorB168E0InstanceDesc desc(InstanceName(placement), this);
+    objects::PressSwitchActorInstanceDesc desc(InstanceName(placement), this);
     desc.typeBits[1] |= 0x80000u;
     for (int i = 0; i < 7; ++i)
         desc.slotTimes[i] = slotSounds[i].duration;
@@ -131,50 +131,50 @@ Entity* SoundActorB168E0Def::Spawn(EntityPlacement* placement)
     desc.flags_F4 = (desc.flags_F4 & 0x3FFFFFFFu) | (flags_19C & 0xC0000000u);
     desc.typeBits[1] |= 0x200000u;
     placement->FillInstanceDesc(desc);
-    auto* actor = new SoundActorB168E0(desc);
+    auto* actor = new PressSwitchActor(desc);
     actor->OnSpawn();
     return actor;
 }
 
-// @func 0x001C08AC SoundActorB168E0::SoundActorB168E0
-SoundActorB168E0::SoundActorB168E0(const objects::SoundActorB168E0InstanceDesc& desc)
-    : SoundActor(desc), field_238(desc.field_F0)
+// @func 0x001C08AC PressSwitchActor::PressSwitchActor
+PressSwitchActor::PressSwitchActor(const objects::PressSwitchActorInstanceDesc& desc)
+    : GadgetActor(desc), field_238(desc.field_F0)
 {
     flags240 = 0;
     if (desc.flags_F4 & 0x80000000u)
         flags240 |= 0x40;
     if (desc.flags_F4 & 0x40000000u)
         flags240 |= 0x20;
-    const auto* switchDef = static_cast<const SoundActorB168E0Def*>(desc.def);
+    const auto* switchDef = static_cast<const PressSwitchActorDef*>(desc.def);
     partBody = PartBody(*this, uint32_t(switchDef->field_190));
     if (switchDef->field_194)
         flags240 |= 0x04;
 }
 
-// -- SoundActorB16B48 ------------------------------------------------------------------
+// -- PressDeactivateActor ------------------------------------------------------------------
 
-// @func 0x001C2E20 SoundActorB16B48Def::Spawn
-Entity* SoundActorB16B48Def::Spawn(EntityPlacement* placement)
+// @func 0x001C2E20 PressDeactivateActorDef::Spawn
+Entity* PressDeactivateActorDef::Spawn(EntityPlacement* placement)
 {
-    objects::SoundActorB16B48InstanceDesc desc(InstanceName(placement), this);
+    objects::PressDeactivateActorInstanceDesc desc(InstanceName(placement), this);
     desc.typeBits[1] |= 0x80000u;
     for (int i = 0; i < 7; ++i)
         desc.slotTimes[i] = slotSounds[i].duration;
     desc.field_F0 = field_1B8;
     desc.typeBits[1] |= 0x1000000u;
     placement->FillInstanceDesc(desc);
-    auto* actor = new SoundActorB16B48(desc);
+    auto* actor = new PressDeactivateActor(desc);
     actor->OnSpawn();
     return actor;
 }
 
-// @func 0x001C2BE0 SoundActorB16B48::SoundActorB16B48
+// @func 0x001C2BE0 PressDeactivateActor::PressDeactivateActor
 // Light parts without a body are skipped.
-SoundActorB16B48::SoundActorB16B48(const objects::SoundActorB16B48InstanceDesc& desc)
-    : SoundActor(desc), field_258(desc.field_F0)
+PressDeactivateActor::PressDeactivateActor(const objects::PressDeactivateActorInstanceDesc& desc)
+    : GadgetActor(desc), field_258(desc.field_F0)
 {
     lightFlags &= 0x1F;
-    const auto* lightDef = static_cast<const SoundActorB16B48Def*>(desc.def);
+    const auto* lightDef = static_cast<const PressDeactivateActorDef*>(desc.def);
     if (!lightDef)
         return;
     for (int32_t part : lightDef->bodyParts) {
@@ -185,12 +185,12 @@ SoundActorB16B48::SoundActorB16B48(const objects::SoundActorB16B48InstanceDesc& 
         lightFlags |= 0x40;
 }
 
-// -- SoundActorB17728 ------------------------------------------------------------------
+// -- RadiusActivateActor ------------------------------------------------------------------
 
-// @func 0x001D40A8 SoundActorB17728Def::Spawn
-Entity* SoundActorB17728Def::Spawn(EntityPlacement* placement)
+// @func 0x001D40A8 RadiusActivateActorDef::Spawn
+Entity* RadiusActivateActorDef::Spawn(EntityPlacement* placement)
 {
-    objects::SoundActorB17728InstanceDesc desc(InstanceName(placement), this);
+    objects::RadiusActivateActorInstanceDesc desc(InstanceName(placement), this);
     desc.typeBits[1] |= 0x80000u;
     for (int i = 0; i < 7; ++i)
         desc.slotTimes[i] = slotSounds[i].duration;
@@ -198,24 +198,24 @@ Entity* SoundActorB17728Def::Spawn(EntityPlacement* placement)
     desc.field_F4 = field_194;
     desc.typeBits[1] |= 0x4000000u;
     placement->FillInstanceDesc(desc);
-    auto* actor = new SoundActorB17728(desc);
+    auto* actor = new RadiusActivateActor(desc);
     actor->OnSpawn();
     return actor;
 }
 
-SoundActorB17728::SoundActorB17728(const objects::SoundActorB17728InstanceDesc& desc)
-    : SoundActor(desc), attachedName(desc.field_F0), rangeSq(desc.field_F4 * desc.field_F4)
+RadiusActivateActor::RadiusActivateActor(const objects::RadiusActivateActorInstanceDesc& desc)
+    : GadgetActor(desc), attachedName(desc.field_F0), rangeSq(desc.field_F4 * desc.field_F4)
 {
     lookupFlags &= 0x7F;
     holdWrap = false;
 }
 
-// -- SoundActorB17270 (the gadget turret) ----------------------------------------------
+// -- TurretActor (the gadget turret) ----------------------------------------------
 
-// @func 0x001CB448 SoundActorB17270Def::Spawn
-Entity* SoundActorB17270Def::Spawn(EntityPlacement* placement)
+// @func 0x001CB448 TurretActorDef::Spawn
+Entity* TurretActorDef::Spawn(EntityPlacement* placement)
 {
-    objects::SoundActorB17270InstanceDesc desc(InstanceName(placement), this);
+    objects::TurretActorInstanceDesc desc(InstanceName(placement), this);
     desc.typeBits[1] |= 0x80000u;
     for (int i = 0; i < 7; ++i)
         desc.slotTimes[i] = slotSounds[i].duration;
@@ -227,14 +227,14 @@ Entity* SoundActorB17270Def::Spawn(EntityPlacement* placement)
     desc.field_114[1] = field_1E5;
     desc.typeBits[1] |= 0x2000000u;
     placement->FillInstanceDesc(desc);
-    auto* actor = new SoundActorB17270(desc);
+    auto* actor = new TurretActor(desc);
     actor->OnSpawn();
     return actor;
 }
 
-// @func 0x001CB000 SoundActorB17270::SoundActorB17270
-SoundActorB17270::SoundActorB17270(const objects::SoundActorB17270InstanceDesc& desc)
-    : SoundActor(desc), field_2F4(desc.field_F0), field_2F8(desc.field_F4[0]), field_2FC(desc.field_F4[1]),
+// @func 0x001CB000 TurretActor::TurretActor
+TurretActor::TurretActor(const objects::TurretActorInstanceDesc& desc)
+    : GadgetActor(desc), field_2F4(desc.field_F0), field_2F8(desc.field_F4[0]), field_2FC(desc.field_F4[1]),
       field_31C(desc.field_F4[2]), field_320(desc.field_F4[3]), field_324(desc.field_F4[4]),
       shotCount(desc.field_110)
 {
@@ -253,7 +253,7 @@ SoundActorB17270::SoundActorB17270(const objects::SoundActorB17270InstanceDesc& 
     flags357 = uint8_t((flags357 & 0x7F) | 0x40);
     if (!def)
         return;
-    const auto* turretDef = static_cast<const SoundActorB17270Def*>(def);
+    const auto* turretDef = static_cast<const TurretActorDef*>(def);
     aimBoneIndex = FindBone(turretDef->aimPartName);
     if (aimBoneIndex == -1)
         aimBoneObject = EntityFindObject(this, turretDef->aimPartName);
@@ -274,20 +274,20 @@ SoundActorB17270::SoundActorB17270(const objects::SoundActorB17270InstanceDesc& 
     component03 = EntityComponent03(this);
     if (weapon) {
         SkinSetOwnerGroup(weapon, GetRenderId());
-        SkinSetShotCallback(weapon, &SoundActorB17270::OnWeaponShot);
+        SkinSetShotCallback(weapon, &TurretActor::OnWeaponShot);
         const float interval = SkinRate(weapon);
         if (shotCount > 1 && interval > 0.0f)
             shotDelay = float(shotCount - 1) * interval;
     }
 }
 
-// @func 0x001CF5E0 SoundActorB17270::OnWeaponShot
+// @func 0x001CF5E0 TurretActor::OnWeaponShot
 // NOTE: the console does not check that the owner is a turret (type bit
 // 0x2000000 of the second type word) before writing the flag.
-void SoundActorB17270::OnWeaponShot(Entity* owner)
+void TurretActor::OnWeaponShot(Entity* owner)
 {
     if (owner && (owner->typeBits[1] & 0x2000000u))
-        static_cast<SoundActorB17270*>(owner)->flags357 |= 0x40;
+        static_cast<TurretActor*>(owner)->flags357 |= 0x40;
 }
 
 } // namespace entity

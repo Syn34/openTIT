@@ -6,7 +6,7 @@
   tint/opacity, abilities, carrying, release/reset, hit reactions and damage, root motion,
   clip lookup, interaction checks, watchers, gadget swap, small state handlers.
 * `RigidProp.cpp`, `RigidBodyEntities.cpp`, `PhysicsHooks.h/.cpp`: the rigid-body scripted
-  entities (RigidProp, CompoundEntity, AlterEgoEntity, TargetableA/B/CBase, PushBlock).
+  entities (RigidProp, CompoundEntity, AlterEgoEntity, SystemCrackerShip/B/CBase, PushBlock).
 * `ActorVariants.h/.cpp`: small actor classes (group, hit counter, watch, signal, ...).
 
 ## Findings
@@ -27,7 +27,7 @@
 * Hit categories as characters use them: 0 physics impact, 1 melee, 2 blast,
   3 environment, 4 projectile (EntityHits.h's struct names are older guesses).
 * The rigid-body entities share a 0x28-byte damage/push block in their definitions
-  (`PropDamageSettings`, at +0xC4, +0xC8 for AlterEgoDef, +0xE8 for TargetableDefC);
+  (`PropDamageSettings`, at +0xC4, +0xC8 for AlterEgoDef, +0xE8 for ItemDef);
   each class carries its own copy of the reactions on the console.
 * Character profile selections live in the profile record (+0x124 weapon, +0x128 Murray,
   +0x12C Bentley, +0x130 the fourth character; costume flag bytes at +0xFC0).
@@ -39,9 +39,9 @@
 * Entity slot 34 sets the body's linear velocity (35 gets it); slot 14 is the per-frame
   fade/flash pass (empty base 0x000D8FC0); slot 58 RemoveWatcher pairs with slot 57;
   slot 69 hands out a tracked entity (the Bentley's shared target).
-* Identified classes: SoundActorB17270 is the gadget turret (aim frame at +0x230,
-  wanted/current aim +0x2C0/+0x2D0, target list +0x32C), SoundActorB174C0 the sentry
-  light (+0x3CC flags), ActorB17990 the input mover, TargetableA the minigame figure
+* Identified classes: TurretActor is the gadget turret (aim frame at +0x230,
+  wanted/current aim +0x2C0/+0x2D0, target list +0x32C), SentryLightActor the sentry
+  light (+0x3CC flags), InputMoverActor the input mover, SystemCrackerShip the minigame figure
   (combo +0x670, score +0x674 on the player 0 entity), CompoundEntity the Bentley.
 * Physical entities derive from ScriptedEntity (health at +0x15C, hits in slots 83-87);
   type bit 13 entities keep their thrower at +0x1B0.

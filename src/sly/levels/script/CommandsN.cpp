@@ -135,7 +135,7 @@ ApeAnimScriptCommand* SetGlobalRateCommand::Create(XmlElement* element) const
 // @func 0x000873F8 SetGlobalRateCommand::Execute
 void SetGlobalRateCommand::Execute(ApeAnimScriptInstance*, ApeAnimScriptState*)
 {
-    SetGlobalRate010592F4(m_rate);
+    BinocucomSetPowerRate(m_rate);
 }
 
 // ---------------------------------------------------------------------------
@@ -260,7 +260,7 @@ void SetBlendAlphaCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScrip
     ape::ApeRefCounted* object = ObjectFromVar(instance, m_object);
     float alpha = ResolveFloat(instance, m_alphaVar, m_alpha);
     if (object && ObjectIsRenderInstance(object))
-        RenderInstanceSetAlpha(object, static_cast<uint8_t>(static_cast<int>(alpha * 255.0f)), m_flag18);
+        RenderInstanceSetOpacity(object, static_cast<uint8_t>(static_cast<int>(alpha * 255.0f)), m_flag18);
 }
 
 // ---------------------------------------------------------------------------

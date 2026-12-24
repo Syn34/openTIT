@@ -104,13 +104,13 @@ ActorDef::~ActorDef()
     }
 }
 
-// @func 0x001AD158 SoundActorDef::~SoundActorDef
-// @func 0x001AD188 SoundActorDef::~SoundActorDef (deleting)
-SoundActorDef::~SoundActorDef() = default;
+// @func 0x001AD158 GadgetActorDef::~GadgetActorDef
+// @func 0x001AD188 GadgetActorDef::~GadgetActorDef (deleting)
+GadgetActorDef::~GadgetActorDef() = default;
 
-// @func 0x001DC8B8 InteractivePropADef::~InteractivePropADef
-// @func 0x001DC910 InteractivePropADef::~InteractivePropADef (deleting)
-InteractivePropADef::~InteractivePropADef()
+// @func 0x001DC8B8 PlayerTurretDef::~PlayerTurretDef
+// @func 0x001DC910 PlayerTurretDef::~PlayerTurretDef (deleting)
+PlayerTurretDef::~PlayerTurretDef()
 {
     if (buffer)
         ape::FreeIfNotNull(buffer);
@@ -120,27 +120,27 @@ InteractivePropADef::~InteractivePropADef()
 // @func 0x001E5318 SafeDef::~SafeDef (deleting)
 SafeDef::~SafeDef() = default;
 
-// @func 0x001DC04C InteractivePropA::~InteractivePropA
-// @func 0x001DC104 InteractivePropA::~InteractivePropA (deleting)
-// @func 0x001DC1D4 InteractivePropA::~InteractivePropA (deleting thunk, +0x180)
-// @func 0x001DC1FC InteractivePropA::~InteractivePropA (deleting thunk, +0x17C)
-// @func 0x001DC22C InteractivePropA::~InteractivePropA (thunk, +0x180)
-// @func 0x001DC2E8 InteractivePropA::~InteractivePropA (thunk, +0x17C)
-InteractivePropA::~InteractivePropA() = default;
+// @func 0x001DC04C InteractiveProp::~InteractiveProp
+// @func 0x001DC104 InteractiveProp::~InteractiveProp (deleting)
+// @func 0x001DC1D4 InteractiveProp::~InteractiveProp (deleting thunk, +0x180)
+// @func 0x001DC1FC InteractiveProp::~InteractiveProp (deleting thunk, +0x17C)
+// @func 0x001DC22C InteractiveProp::~InteractiveProp (thunk, +0x180)
+// @func 0x001DC2E8 InteractiveProp::~InteractiveProp (thunk, +0x17C)
+InteractiveProp::~InteractiveProp() = default;
 
-// @func 0x001DBA58 InteractivePropAUseDef::Spawn
-Entity* InteractivePropAUseDef::Spawn(EntityPlacement* placement)
+// @func 0x001DBA58 InteractivePropDef::Spawn
+Entity* InteractivePropDef::Spawn(EntityPlacement* placement)
 {
     objects::ActorInstanceDesc desc(InstanceName(placement), this);
     desc.typeBits[2] |= 0x4u;
     placement->FillInstanceDesc(desc);
-    auto* prop = new InteractivePropA(desc);
+    auto* prop = new InteractiveProp(desc);
     prop->OnSpawn();
     return prop;
 }
 
-// @func 0x001DC590 InteractivePropA::Update
-bool InteractivePropA::Update(float dt)
+// @func 0x001DC590 InteractiveProp::Update
+bool InteractiveProp::Update(float dt)
 {
     // NOTE: the console looks the interaction component up and discards it.
     (void)EntityInteraction(this);
@@ -212,28 +212,28 @@ ape::Vec4 SearchlightActor::Field150() const
     return Def()->field_150;
 }
 
-// @func 0x001F62DC InteractivePropB::~InteractivePropB
-// @func 0x001F6394 InteractivePropB::~InteractivePropB (deleting)
-// @func 0x001F6464 InteractivePropB::~InteractivePropB (deleting thunk, +0x180)
-// @func 0x001F648C InteractivePropB::~InteractivePropB (deleting thunk, +0x17C)
-// @func 0x001F64BC InteractivePropB::~InteractivePropB (thunk, +0x180)
-// @func 0x001F6578 InteractivePropB::~InteractivePropB (thunk, +0x17C)
-InteractivePropB::~InteractivePropB() = default;
+// @func 0x001F62DC TimedStealProp::~TimedStealProp
+// @func 0x001F6394 TimedStealProp::~TimedStealProp (deleting)
+// @func 0x001F6464 TimedStealProp::~TimedStealProp (deleting thunk, +0x180)
+// @func 0x001F648C TimedStealProp::~TimedStealProp (deleting thunk, +0x17C)
+// @func 0x001F64BC TimedStealProp::~TimedStealProp (thunk, +0x180)
+// @func 0x001F6578 TimedStealProp::~TimedStealProp (thunk, +0x17C)
+TimedStealProp::~TimedStealProp() = default;
 
-// @func 0x001AE468 SoundActor::~SoundActor
-// @func 0x001AE574 SoundActor::~SoundActor (deleting)
-// @func 0x001AE5BC SoundActor::~SoundActor (deleting thunk, +0x180)
-// @func 0x001AE608 SoundActor::~SoundActor (deleting thunk, +0x17C)
-// @func 0x001AE654 SoundActor::~SoundActor (thunk, +0x180)
-// @func 0x001AE67C SoundActor::~SoundActor (thunk, +0x17C)
-SoundActor::~SoundActor()
+// @func 0x001AE468 GadgetActor::~GadgetActor
+// @func 0x001AE574 GadgetActor::~GadgetActor (deleting)
+// @func 0x001AE5BC GadgetActor::~GadgetActor (deleting thunk, +0x180)
+// @func 0x001AE608 GadgetActor::~GadgetActor (deleting thunk, +0x17C)
+// @func 0x001AE654 GadgetActor::~GadgetActor (thunk, +0x180)
+// @func 0x001AE67C GadgetActor::~GadgetActor (thunk, +0x17C)
+GadgetActor::~GadgetActor()
 {
     for (SoundSlot& slot : sounds)
         audio::SoundNameRelease(slot.sound);
 }
 
-// @func 0x001AE980 SoundActor::SetActive
-void SoundActor::SetActive(bool active)
+// @func 0x001AE980 GadgetActor::SetActive
+void GadgetActor::SetActive(bool active)
 {
     if (animScript)
         SetAnimScriptPaused(animScript, !active);
@@ -241,8 +241,8 @@ void SoundActor::SetActive(bool active)
 }
 
 
-// @func 0x001AE6AC SoundActor::Release
-bool SoundActor::Release(bool kill)
+// @func 0x001AE6AC GadgetActor::Release
+bool GadgetActor::Release(bool kill)
 {
     if (kill) {
         slotTimer = nullptr;
@@ -255,8 +255,8 @@ bool SoundActor::Release(bool kill)
     return ActorEntity::Release(kill);
 }
 
-// @func 0x001AE768 SoundActor::OnSuspend
-void SoundActor::OnSuspend()
+// @func 0x001AE768 GadgetActor::OnSuspend
+void GadgetActor::OnSuspend()
 {
     ScriptedEntity::OnSuspend();
     for (SoundSlot& slot : sounds) {
@@ -265,11 +265,11 @@ void SoundActor::OnSuspend()
     }
 }
 
-// @func 0x001AE7F0 SoundActor::OnResume
-void SoundActor::OnResume()
+// @func 0x001AE7F0 GadgetActor::OnResume
+void GadgetActor::OnResume()
 {
     ScriptedEntity::OnResume();
-    const auto* d = static_cast<const SoundActorDef*>(def);
+    const auto* d = static_cast<const GadgetActorDef*>(def);
     if (!d || currentSlot == -1)
         return;
     SoundSlot& slot = sounds[currentSlot];
@@ -284,10 +284,10 @@ void SoundActor::OnResume()
     slot.voice = PlayEntitySound(slot.sound, &at, nullptr);
 }
 
-// @func 0x001AED20 SoundActor::PlaySlot
-void SoundActor::PlaySlot(int index, bool force)
+// @func 0x001AED20 GadgetActor::PlaySlot
+void GadgetActor::PlaySlot(int index, bool force)
 {
-    const auto* d = static_cast<const SoundActorDef*>(def);
+    const auto* d = static_cast<const GadgetActorDef*>(def);
     if (!d)
         return;
     sequenceFlags &= ~kSeq_Scaled;
@@ -324,8 +324,8 @@ void SoundActor::PlaySlot(int index, bool force)
     currentSlot = index;
 }
 
-// @func 0x001AEA50 SoundActor::Update
-bool SoundActor::Update(float dt)
+// @func 0x001AEA50 GadgetActor::Update
+bool GadgetActor::Update(float dt)
 {
     if (!ActorEntity::Update(dt))
         return false;
@@ -337,10 +337,10 @@ bool SoundActor::Update(float dt)
     }
     // The timer of the state in effect decides whether to move on; a move
     // runs the next state's timer at once (at most 10000 steps per frame).
-    using Timer = bool (SoundActor::*)(float, float);
-    static const Timer kTimers[7] = { &SoundActor::AdvanceTo1, &SoundActor::AdvanceTo2, &SoundActor::AdvanceTo3,
-                                      &SoundActor::AdvanceTo4, &SoundActor::AdvanceTo5, &SoundActor::AdvanceTo6,
-                                      &SoundActor::AdvanceWrap };
+    using Timer = bool (GadgetActor::*)(float, float);
+    static const Timer kTimers[7] = { &GadgetActor::AdvanceTo1, &GadgetActor::AdvanceTo2, &GadgetActor::AdvanceTo3,
+                                      &GadgetActor::AdvanceTo4, &GadgetActor::AdvanceTo5, &GadgetActor::AdvanceTo6,
+                                      &GadgetActor::AdvanceWrap };
     bool waiting = false;
     for (int step = 0; step < 10000 && !waiting; ++step) {
         const int state = EntityGetState(this, 0);
@@ -352,8 +352,8 @@ bool SoundActor::Update(float dt)
     return true;
 }
 
-// @func 0x001AE9C8 SoundActor::PlaySlotByName
-void SoundActor::PlaySlotByName(uint32_t name)
+// @func 0x001AE9C8 GadgetActor::PlaySlotByName
+void GadgetActor::PlaySlotByName(uint32_t name)
 {
     for (int i = 0; i < 7; ++i) {
         if (kSlotNames[i] == name) {
@@ -363,14 +363,14 @@ void SoundActor::PlaySlotByName(uint32_t name)
     }
 }
 
-float SoundActor::SlotDuration(int index) const
+float GadgetActor::SlotDuration(int index) const
 {
-    const float scale = (sequenceFlags & kSeq_Scaled) ? static_cast<const SoundActorDef*>(def)->durationScale : 1.0f;
+    const float scale = (sequenceFlags & kSeq_Scaled) ? static_cast<const GadgetActorDef*>(def)->durationScale : 1.0f;
     return sounds[index].duration * scale;
 }
 
-// @func 0x001AF470 SoundActor::PlayFrom
-void SoundActor::PlayFrom(float time, int slot, bool force)
+// @func 0x001AF470 GadgetActor::PlayFrom
+void GadgetActor::PlayFrom(float time, int slot, bool force)
 {
     if (!def)
         return;
@@ -397,17 +397,17 @@ void SoundActor::PlayFrom(float time, int slot, bool force)
     EntitySetStateTime(this, 0, remaining);
 }
 
-// @func 0x001AF56C SoundActor::ResumeSequence
-void SoundActor::ResumeSequence()
+// @func 0x001AF56C GadgetActor::ResumeSequence
+void GadgetActor::ResumeSequence()
 {
     PlayFrom(savedTime, savedSlot, true);
 }
 
 namespace {
 // Shared body of the slot timers.
-bool AdvanceAfter(SoundActor* actor, float elapsed, float duration, int next, bool force)
+bool AdvanceAfter(GadgetActor* actor, float elapsed, float duration, int next, bool force)
 {
-    if (actor->sequenceFlags & SoundActor::kSeq_Held)
+    if (actor->sequenceFlags & GadgetActor::kSeq_Held)
         return true;
     if (duration < 0.0f || duration <= elapsed) {
         actor->PlaySlot(next, force);
@@ -417,21 +417,21 @@ bool AdvanceAfter(SoundActor* actor, float elapsed, float duration, int next, bo
 }
 } // namespace
 
-// @func 0x001AF018 SoundActor::AdvanceTo1
-bool SoundActor::AdvanceTo1(float elapsed, float duration) { return AdvanceAfter(this, elapsed, duration, 1, false); }
-// @func 0x001AF0A8 SoundActor::AdvanceTo2
-bool SoundActor::AdvanceTo2(float elapsed, float duration) { return AdvanceAfter(this, elapsed, duration, 2, false); }
-// @func 0x001AF138 SoundActor::AdvanceTo3
-bool SoundActor::AdvanceTo3(float elapsed, float duration) { return AdvanceAfter(this, elapsed, duration, 3, false); }
-// @func 0x001AF1C8 SoundActor::AdvanceTo4
-bool SoundActor::AdvanceTo4(float elapsed, float duration) { return AdvanceAfter(this, elapsed, duration, 4, true); }
-// @func 0x001AF2F0 SoundActor::AdvanceTo6
-bool SoundActor::AdvanceTo6(float elapsed, float duration) { return AdvanceAfter(this, elapsed, duration, 6, false); }
-// @func 0x001AF380 SoundActor::AdvanceWrap
-bool SoundActor::AdvanceWrap(float elapsed, float duration) { return AdvanceAfter(this, elapsed, duration, 1, false); }
+// @func 0x001AF018 GadgetActor::AdvanceTo1
+bool GadgetActor::AdvanceTo1(float elapsed, float duration) { return AdvanceAfter(this, elapsed, duration, 1, false); }
+// @func 0x001AF0A8 GadgetActor::AdvanceTo2
+bool GadgetActor::AdvanceTo2(float elapsed, float duration) { return AdvanceAfter(this, elapsed, duration, 2, false); }
+// @func 0x001AF138 GadgetActor::AdvanceTo3
+bool GadgetActor::AdvanceTo3(float elapsed, float duration) { return AdvanceAfter(this, elapsed, duration, 3, false); }
+// @func 0x001AF1C8 GadgetActor::AdvanceTo4
+bool GadgetActor::AdvanceTo4(float elapsed, float duration) { return AdvanceAfter(this, elapsed, duration, 4, true); }
+// @func 0x001AF2F0 GadgetActor::AdvanceTo6
+bool GadgetActor::AdvanceTo6(float elapsed, float duration) { return AdvanceAfter(this, elapsed, duration, 6, false); }
+// @func 0x001AF380 GadgetActor::AdvanceWrap
+bool GadgetActor::AdvanceWrap(float elapsed, float duration) { return AdvanceAfter(this, elapsed, duration, 1, false); }
 
-// @func 0x001AF258 SoundActor::AdvanceTo5
-bool SoundActor::AdvanceTo5(float elapsed, float duration)
+// @func 0x001AF258 GadgetActor::AdvanceTo5
+bool GadgetActor::AdvanceTo5(float elapsed, float duration)
 {
     if (sequenceFlags & kSeq_Held)
         return true;
@@ -441,13 +441,13 @@ bool SoundActor::AdvanceTo5(float elapsed, float duration)
     return false;
 }
 
-// @func 0x001D20D0 SoundActorB174C0::Release
-bool SoundActorB174C0::Release(bool kill)
+// @func 0x001D20D0 SentryLightActor::Release
+bool SentryLightActor::Release(bool kill)
 {
-    return SoundActor::Release(kill);
+    return GadgetActor::Release(kill);
 }
 
-// -- SoundActor subclasses --------------------------------------------------------------
+// -- GadgetActor subclasses --------------------------------------------------------------
 
 namespace {
 // Timer test shared by the subclasses: false (and the slot played) once the
@@ -461,20 +461,20 @@ constexpr uint32_t kSwitchSlot1States[2] = { ape::NameHash("offIdle_switchOff"),
 constexpr uint32_t kSwitchInteraction[2] = { 4, 0 };
 } // namespace
 
-// @func 0x001C4280 SoundActorB16B48::PlaySlot
-void SoundActorB16B48::PlaySlot(int index, bool force)
+// @func 0x001C4280 PressDeactivateActor::PlaySlot
+void PressDeactivateActor::PlaySlot(int index, bool force)
 {
-    SoundActor::PlaySlot(index, force);
+    GadgetActor::PlaySlot(index, force);
     if (index == 1) {
         lightFlags &= ~0x80;
         SetLight(true);
     }
 }
 
-// @func 0x001C3EF0 SoundActorB16B48::SetLight
-void SoundActorB16B48::SetLight(bool on)
+// @func 0x001C3EF0 PressDeactivateActor::SetLight
+void PressDeactivateActor::SetLight(bool on)
 {
-    const auto* d = static_cast<const SoundActorB16B48Def*>(def);
+    const auto* d = static_cast<const PressDeactivateActorDef*>(def);
     if (!d)
         return;
     if (d->lightHasBodies) {
@@ -524,13 +524,13 @@ bool Contains(const ape::ApeTArray<T>& list, const void* item)
 }
 } // namespace
 
-// @func 0x001C3CB8 SoundActorB16B48::Update
-bool SoundActorB16B48::Update(float dt)
+// @func 0x001C3CB8 PressDeactivateActor::Update
+bool PressDeactivateActor::Update(float dt)
 {
-    if (!SoundActor::Update(dt))
+    if (!GadgetActor::Update(dt))
         return false;
     if (lightFlags & 0x40) {
-        const auto* d = static_cast<const SoundActorB16B48Def*>(def);
+        const auto* d = static_cast<const PressDeactivateActorDef*>(def);
         for (uint32_t name : d->lightNames) {
             // NOTE: names that resolve to nothing are left out of the list.
             if (ape::world::ApeObj* light = FindLightObject(*this, name))
@@ -542,8 +542,8 @@ bool SoundActorB16B48::Update(float dt)
     return true;
 }
 
-// @func 0x001C37C8 SoundActorB16B48::UpdateTouch
-void SoundActorB16B48::UpdateTouch(float dt)
+// @func 0x001C37C8 PressDeactivateActor::UpdateTouch
+void PressDeactivateActor::UpdateTouch(float dt)
 {
     if (!def)
         return;
@@ -591,20 +591,20 @@ void SoundActorB16B48::UpdateTouch(float dt)
     }
 }
 
-// @func 0x001C42E8 SoundActorB16B48::AdvanceTo2
-bool SoundActorB16B48::AdvanceTo2(float elapsed, float duration)
+// @func 0x001C42E8 PressDeactivateActor::AdvanceTo2
+bool PressDeactivateActor::AdvanceTo2(float elapsed, float duration)
 {
     if (!(lightFlags & 0x80))
         return true;
-    return SoundActor::AdvanceTo2(elapsed, duration);
+    return GadgetActor::AdvanceTo2(elapsed, duration);
 }
 
-// @func 0x001C4390 SoundActorB16B48::AdvanceTo3
+// @func 0x001C4390 PressDeactivateActor::AdvanceTo3
 // NOTE: the console passes the definition as a fourth argument; it is taken
 // from the actor here.
-bool SoundActorB16B48::AdvanceTo3(float elapsed, float duration)
+bool PressDeactivateActor::AdvanceTo3(float elapsed, float duration)
 {
-    const auto* d = static_cast<const SoundActorB16B48Def*>(def);
+    const auto* d = static_cast<const PressDeactivateActorDef*>(def);
     if ((sequenceFlags & kSeq_Held) || !TimerExpired(elapsed, duration)) {
         if (d->restartWhenWaiting && !(lightFlags & 0x20))
             PlaySlot(1, true);
@@ -616,10 +616,10 @@ bool SoundActorB16B48::AdvanceTo3(float elapsed, float duration)
     return false;
 }
 
-// @func 0x001C44A8 SoundActorB16B48::AdvanceTo4
-bool SoundActorB16B48::AdvanceTo4(float elapsed, float duration)
+// @func 0x001C44A8 PressDeactivateActor::AdvanceTo4
+bool PressDeactivateActor::AdvanceTo4(float elapsed, float duration)
 {
-    const auto* d = static_cast<const SoundActorB16B48Def*>(def);
+    const auto* d = static_cast<const PressDeactivateActorDef*>(def);
     if ((sequenceFlags & kSeq_Held) || !TimerExpired(elapsed, duration))
         return true;
     PlaySlot(4, true);
@@ -628,8 +628,8 @@ bool SoundActorB16B48::AdvanceTo4(float elapsed, float duration)
     return false;
 }
 
-// @func 0x001C4578 SoundActorB16B48::AdvanceWrap
-bool SoundActorB16B48::AdvanceWrap(float elapsed, float duration)
+// @func 0x001C4578 PressDeactivateActor::AdvanceWrap
+bool PressDeactivateActor::AdvanceWrap(float elapsed, float duration)
 {
     if ((sequenceFlags & kSeq_Held) || !TimerExpired(elapsed, duration))
         return true;
@@ -641,24 +641,24 @@ bool SoundActorB16B48::AdvanceWrap(float elapsed, float duration)
     return false;
 }
 
-// @func 0x001BF794 SoundActorB16678::Release
-bool SoundActorB16678::Release(bool kill)
+// @func 0x001BF794 DamageSwitchActor::Release
+bool DamageSwitchActor::Release(bool kill)
 {
-    return SoundActor::Release(kill);
+    return GadgetActor::Release(kill);
 }
 
-// @func 0x001BFE38 SoundActorB16678::AdvanceTo2
-bool SoundActorB16678::AdvanceTo2(float elapsed, float duration)
+// @func 0x001BFE38 DamageSwitchActor::AdvanceTo2
+bool DamageSwitchActor::AdvanceTo2(float elapsed, float duration)
 {
     if (!(switchFlags & 0x08))
         return true;
-    return SoundActor::AdvanceTo2(elapsed, duration);
+    return GadgetActor::AdvanceTo2(elapsed, duration);
 }
 
-// @func 0x001BFEE0 SoundActorB16678::AdvanceTo5
+// @func 0x001BFEE0 DamageSwitchActor::AdvanceTo5
 // Reaching slot 5 flips the switch: the interaction it offers follows the
 // position and the switch disarms.
-bool SoundActorB16678::AdvanceTo5(float elapsed, float duration)
+bool DamageSwitchActor::AdvanceTo5(float elapsed, float duration)
 {
     if (delay > 0.0f || (sequenceFlags & kSeq_Held) || duration < 0.0f || elapsed < duration)
         return true;
@@ -671,8 +671,8 @@ bool SoundActorB16678::AdvanceTo5(float elapsed, float duration)
     return false;
 }
 
-// @func 0x001C0010 SoundActorB16678::SetSlotState
-void SoundActorB16678::SetSlotState(int index, bool immediate)
+// @func 0x001C0010 DamageSwitchActor::SetSlotState
+void DamageSwitchActor::SetSlotState(int index, bool immediate)
 {
     if (index == 1 || index == 4) {
         const uint32_t state = (index == 1 ? kSwitchSlot1States : kSwitchSlot4States)[position];
@@ -682,13 +682,13 @@ void SoundActorB16678::SetSlotState(int index, bool immediate)
             animScript->SetState(state);
         return;
     }
-    SoundActor::SetSlotState(index, immediate);
+    GadgetActor::SetSlotState(index, immediate);
 }
 
-// @func 0x001BFA50 SoundActorB16678::Update
-bool SoundActorB16678::Update(float dt)
+// @func 0x001BFA50 DamageSwitchActor::Update
+bool DamageSwitchActor::Update(float dt)
 {
-    if (!SoundActor::Update(dt))
+    if (!GadgetActor::Update(dt))
         return false;
     if (switchFlags & 0x40) {
         switchFlags &= ~0x40;
@@ -699,8 +699,8 @@ bool SoundActorB16678::Update(float dt)
     return true;
 }
 
-// @func 0x001BF8E8 SoundActorB16678::Refresh
-void SoundActorB16678::Refresh()
+// @func 0x001BF8E8 DamageSwitchActor::Refresh
+void DamageSwitchActor::Refresh()
 {
     constexpr uint32_t kEvent_SwitchOn = 0x0B;    // NOTE: kinds of 0x0046528C / 0x00465308
     constexpr uint32_t kEvent_SwitchOff = 0x0C;
@@ -721,8 +721,8 @@ void SoundActorB16678::Refresh()
     switchFlags |= 0x08;
 }
 
-// @func 0x001BF850 SoundActorB16678::HandleMessage
-void SoundActorB16678::HandleMessage(const EntityMessage& msg)
+// @func 0x001BF850 DamageSwitchActor::HandleMessage
+void DamageSwitchActor::HandleMessage(const EntityMessage& msg)
 {
     constexpr uint32_t kMsg_Unlock = 0x4DA1B5C3u;   // NOTE: names unknown
     constexpr uint32_t kMsg_Lock = ape::NameHash("ForceLockSwitch");
@@ -738,7 +738,7 @@ namespace {
 int EntityPlayerSlot(const Entity* entity) { return int8_t(entity->flags >> 24); }
 } // namespace
 
-bool SoundActorB16678::AcceptsFlip(EntityHitRecord& hit)
+bool DamageSwitchActor::AcceptsFlip(EntityHitRecord& hit)
 {
     if (!ReceiveHit(hit) || (switchFlags & 0x20))
         return false;
@@ -749,8 +749,8 @@ bool SoundActorB16678::AcceptsFlip(EntityHitRecord& hit)
     return resetTime <= 0.0f || EntityGetState(this, 0) == 1;
 }
 
-// @func 0x001BFC10 SoundActorB16678::OnHitCategory0
-void SoundActorB16678::OnHitCategory0(EntityHitRecord& hit)
+// @func 0x001BFC10 DamageSwitchActor::OnHitCategory0
+void DamageSwitchActor::OnHitCategory0(EntityHitRecord& hit)
 {
     if (!AcceptsFlip(hit))
         return;
@@ -760,8 +760,8 @@ void SoundActorB16678::OnHitCategory0(EntityHitRecord& hit)
         QueueFlip(0);
 }
 
-// @func 0x001BFB00 SoundActorB16678::OnHitCategory1
-void SoundActorB16678::OnHitCategory1(EntityHitRecord& hit)
+// @func 0x001BFB00 DamageSwitchActor::OnHitCategory1
+void DamageSwitchActor::OnHitCategory1(EntityHitRecord& hit)
 {
     if (!AcceptsFlip(hit))
         return;
@@ -769,8 +769,8 @@ void SoundActorB16678::OnHitCategory1(EntityHitRecord& hit)
         QueueFlip(EntityPlayerSlot(hit.source));
 }
 
-// @func 0x001BFD28 SoundActorB16678::OnHitCategory4
-void SoundActorB16678::OnHitCategory4(EntityHitRecord& hit)
+// @func 0x001BFD28 DamageSwitchActor::OnHitCategory4
+void DamageSwitchActor::OnHitCategory4(EntityHitRecord& hit)
 {
     if (!AcceptsFlip(hit))
         return;
@@ -778,16 +778,16 @@ void SoundActorB16678::OnHitCategory4(EntityHitRecord& hit)
         QueueFlip(EntityPlayerSlot(hit.source));
 }
 
-// @func 0x001C1B50 SoundActorB168E0::AdvanceTo2
-bool SoundActorB168E0::AdvanceTo2(float elapsed, float duration)
+// @func 0x001C1B50 PressSwitchActor::AdvanceTo2
+bool PressSwitchActor::AdvanceTo2(float elapsed, float duration)
 {
     if (!(flags240 & 0x08))
         return true;
-    return SoundActor::AdvanceTo2(elapsed, duration);
+    return GadgetActor::AdvanceTo2(elapsed, duration);
 }
 
-// @func 0x001C1BF8 SoundActorB168E0::AdvanceTo3
-bool SoundActorB168E0::AdvanceTo3(float elapsed, float duration)
+// @func 0x001C1BF8 PressSwitchActor::AdvanceTo3
+bool PressSwitchActor::AdvanceTo3(float elapsed, float duration)
 {
     if ((sequenceFlags & kSeq_Held) || (duration >= 0.0f && elapsed < duration))
         return true;
@@ -796,12 +796,12 @@ bool SoundActorB168E0::AdvanceTo3(float elapsed, float duration)
     return false;
 }
 
-// @func 0x001C1CA0 SoundActorB168E0::AdvanceTo5
-bool SoundActorB168E0::AdvanceTo5(float elapsed, float duration)
+// @func 0x001C1CA0 PressSwitchActor::AdvanceTo5
+bool PressSwitchActor::AdvanceTo5(float elapsed, float duration)
 {
     if (flags240 & 0x08)
         return true;
-    return SoundActor::AdvanceTo5(elapsed, duration);
+    return GadgetActor::AdvanceTo5(elapsed, duration);
 }
 
 namespace {
@@ -821,18 +821,18 @@ void ReleaseTracked(Record (&tracked)[6])
 }
 } // namespace
 
-bool SoundActorB16DB0::IsOccupied() const
+bool DamageVolumeActor::IsOccupied() const
 {
     return attached || spline || holdTime > 0.0f;
 }
 
-// @func 0x001C7B38 SoundActorB16DB0::PostUpdate
-bool SoundActorB16DB0::PostUpdate(float dt)
+// @func 0x001C7B38 DamageVolumeActor::PostUpdate
+bool DamageVolumeActor::PostUpdate(float dt)
 {
     if (!ActorEntity::PostUpdate(dt))
         return false;
     const int state = EntityGetState(this, 0);
-    const auto* d = static_cast<const SoundActorB16DB0Def*>(def);
+    const auto* d = static_cast<const DamageVolumeActorDef*>(def);
     const bool enabled = (state == 4 && d->triggerDelay < EntityStateTime(this, 0)) ||
                          ((occupancyFlags & kOccupancy_Bit26) && state == 6);
     for (Tracked& record : tracked) {
@@ -842,8 +842,8 @@ bool SoundActorB16DB0::PostUpdate(float dt)
     return true;
 }
 
-// @func 0x001C70C8 SoundActorB16DB0::Release
-bool SoundActorB16DB0::Release(bool kill)
+// @func 0x001C70C8 DamageVolumeActor::Release
+bool DamageVolumeActor::Release(bool kill)
 {
     if (kill) {
         ReleaseTracked(tracked);
@@ -852,30 +852,30 @@ bool SoundActorB16DB0::Release(bool kill)
             attached = nullptr;
         }
     }
-    return SoundActor::Release(kill);
+    return GadgetActor::Release(kill);
 }
 
-// @func 0x001C7D60 SoundActorB16DB0::AdvanceTo2
-bool SoundActorB16DB0::AdvanceTo2(float elapsed, float duration)
+// @func 0x001C7D60 DamageVolumeActor::AdvanceTo2
+bool DamageVolumeActor::AdvanceTo2(float elapsed, float duration)
 {
     if (IsOccupied() && !(occupancyFlags & kOccupancy_Bit29))
         return true;
-    return SoundActor::AdvanceTo2(elapsed, duration);
+    return GadgetActor::AdvanceTo2(elapsed, duration);
 }
 
-// @func 0x001C7E38 SoundActorB16DB0::AdvanceTo5
-bool SoundActorB16DB0::AdvanceTo5(float elapsed, float duration)
+// @func 0x001C7E38 DamageVolumeActor::AdvanceTo5
+bool DamageVolumeActor::AdvanceTo5(float elapsed, float duration)
 {
     // NOTE: the flag works the other way round here: an occupant holds
     // slot 5 only while bit 29 is set (and the definition does not say otherwise).
-    const auto* d = static_cast<const SoundActorB16DB0Def*>(def);
+    const auto* d = static_cast<const DamageVolumeActorDef*>(def);
     if (IsOccupied() && (occupancyFlags & kOccupancy_Bit29) && !(d->options & (1u << 28)))
         return true;
-    return SoundActor::AdvanceTo5(elapsed, duration);
+    return GadgetActor::AdvanceTo5(elapsed, duration);
 }
 
-// @func 0x001C9B3C SoundActorB17008::PostUpdate
-bool SoundActorB17008::PostUpdate(float dt)
+// @func 0x001C9B3C WindVolumeActor::PostUpdate
+bool WindVolumeActor::PostUpdate(float dt)
 {
     if (!ActorEntity::PostUpdate(dt))
         return false;
@@ -887,34 +887,34 @@ bool SoundActorB17008::PostUpdate(float dt)
     return true;
 }
 
-// @func 0x001C98C4 SoundActorB17008::Release
-bool SoundActorB17008::Release(bool kill)
+// @func 0x001C98C4 WindVolumeActor::Release
+bool WindVolumeActor::Release(bool kill)
 {
     if (kill)
         ReleaseTracked(tracked);
-    return SoundActor::Release(kill);
+    return GadgetActor::Release(kill);
 }
 
-// @func 0x001C9D10 SoundActorB17008::AdvanceTo2
-bool SoundActorB17008::AdvanceTo2(float elapsed, float duration) { return SoundActor::AdvanceTo2(elapsed, duration); }
+// @func 0x001C9D10 WindVolumeActor::AdvanceTo2
+bool WindVolumeActor::AdvanceTo2(float elapsed, float duration) { return GadgetActor::AdvanceTo2(elapsed, duration); }
 
-// @func 0x001C9DA0 SoundActorB17008::AdvanceTo5
-bool SoundActorB17008::AdvanceTo5(float elapsed, float duration) { return SoundActor::AdvanceTo5(elapsed, duration); }
+// @func 0x001C9DA0 WindVolumeActor::AdvanceTo5
+bool WindVolumeActor::AdvanceTo5(float elapsed, float duration) { return GadgetActor::AdvanceTo5(elapsed, duration); }
 
-// @func 0x001D46E8 SoundActorB17728::Release
-bool SoundActorB17728::Release(bool kill)
+// @func 0x001D46E8 RadiusActivateActor::Release
+bool RadiusActivateActor::Release(bool kill)
 {
     if (kill && attached) {
         attached->Release(false);
         attached = nullptr;
     }
-    return SoundActor::Release(kill);
+    return GadgetActor::Release(kill);
 }
 
-// @func 0x001D47E4 SoundActorB17728::Update
-bool SoundActorB17728::Update(float dt)
+// @func 0x001D47E4 RadiusActivateActor::Update
+bool RadiusActivateActor::Update(float dt)
 {
-    if (!SoundActor::Update(dt))
+    if (!GadgetActor::Update(dt))
         return false;
     if (!def)
         return true;
@@ -929,10 +929,10 @@ bool SoundActorB17728::Update(float dt)
     return true;
 }
 
-// @func 0x001D48B8 SoundActorB17728::UpdateOpen
-void SoundActorB17728::UpdateOpen(bool& open)
+// @func 0x001D48B8 RadiusActivateActor::UpdateOpen
+void RadiusActivateActor::UpdateOpen(bool& open)
 {
-    const auto* d = static_cast<const SoundActorB17728Def*>(def);
+    const auto* d = static_cast<const RadiusActivateActorDef*>(def);
     if (!d)
         return;
     if (attached) {
@@ -962,8 +962,8 @@ void SoundActorB17728::UpdateOpen(bool& open)
     }
 }
 
-// @func 0x001D4A28 SoundActorB17728::PostUpdate
-bool SoundActorB17728::PostUpdate(float dt)
+// @func 0x001D4A28 RadiusActivateActor::PostUpdate
+bool RadiusActivateActor::PostUpdate(float dt)
 {
     if (!ActorEntity::PostUpdate(dt))
         return false;
@@ -981,8 +981,8 @@ bool SoundActorB17728::PostUpdate(float dt)
     return true;
 }
 
-// @func 0x001D4B90 SoundActorB17728::AdvanceWrap
-bool SoundActorB17728::AdvanceWrap(float elapsed, float duration)
+// @func 0x001D4B90 RadiusActivateActor::AdvanceWrap
+bool RadiusActivateActor::AdvanceWrap(float elapsed, float duration)
 {
     if (holdWrap || (sequenceFlags & kSeq_Held) || (duration >= 0.0f && elapsed < duration))
         return true;
@@ -990,24 +990,24 @@ bool SoundActorB17728::AdvanceWrap(float elapsed, float duration)
     return false;
 }
 
-// -- SoundActorB17270 ---------------------------------------------------------------------
+// -- TurretActor ---------------------------------------------------------------------
 
 namespace {
-// Alternative slot states of SoundActorB17270. NOTE: names unknown; the
+// Alternative slot states of TurretActor. NOTE: names unknown; the
 // plain ones are the slot names.
 constexpr uint32_t kB17270_AttackRampup = ape::NameHash("AttackRampup");
 constexpr uint32_t kB17270_AttackRampdown = ape::NameHash("attackRampdown");
 constexpr float kScriptStep = 1.0f / 60.0f;
 
-bool B17270Waiting(SoundActorB17270* actor, float elapsed, float duration, bool coolDown)
+bool B17270Waiting(TurretActor* actor, float elapsed, float duration, bool coolDown)
 {
     return EntityGetState(actor, 1) != 0 || !actor->engaged || (coolDown && actor->coolDown > 0.0f) ||
-           (actor->sequenceFlags & SoundActor::kSeq_Held) || (duration >= 0.0f && elapsed < duration);
+           (actor->sequenceFlags & GadgetActor::kSeq_Held) || (duration >= 0.0f && elapsed < duration);
 }
 } // namespace
 
-// @func 0x001CF710 SoundActorB17270::AdvanceTo3
-bool SoundActorB17270::AdvanceTo3(float elapsed, float duration)
+// @func 0x001CF710 TurretActor::AdvanceTo3
+bool TurretActor::AdvanceTo3(float elapsed, float duration)
 {
     if (B17270Waiting(this, elapsed, duration, true))
         return true;
@@ -1015,8 +1015,8 @@ bool SoundActorB17270::AdvanceTo3(float elapsed, float duration)
     return false;
 }
 
-// @func 0x001CF810 SoundActorB17270::AdvanceTo4
-bool SoundActorB17270::AdvanceTo4(float elapsed, float duration)
+// @func 0x001CF810 TurretActor::AdvanceTo4
+bool TurretActor::AdvanceTo4(float elapsed, float duration)
 {
     if (B17270Waiting(this, elapsed, duration, false))
         return true;
@@ -1026,9 +1026,9 @@ bool SoundActorB17270::AdvanceTo4(float elapsed, float duration)
     return false;
 }
 
-// @func 0x001CF910 SoundActorB17270::AdvanceTo5
+// @func 0x001CF910 TurretActor::AdvanceTo5
 // A negative duration keeps it in slot 4.
-bool SoundActorB17270::AdvanceTo5(float elapsed, float duration)
+bool TurretActor::AdvanceTo5(float elapsed, float duration)
 {
     if (EntityGetState(this, 1) != 0 || !engaged || (sequenceFlags & kSeq_Held) || duration < 0.0f ||
         elapsed < duration)
@@ -1038,9 +1038,9 @@ bool SoundActorB17270::AdvanceTo5(float elapsed, float duration)
     return false;
 }
 
-// @func 0x001CFA10 SoundActorB17270::AdvanceTo6
+// @func 0x001CFA10 TurretActor::AdvanceTo6
 // Slot 6 is passed through straight to slot 3.
-bool SoundActorB17270::AdvanceTo6(float elapsed, float duration)
+bool TurretActor::AdvanceTo6(float elapsed, float duration)
 {
     if (B17270Waiting(this, elapsed, duration, true))
         return true;
@@ -1049,9 +1049,9 @@ bool SoundActorB17270::AdvanceTo6(float elapsed, float duration)
     return false;
 }
 
-// @func 0x001CFB38 SoundActorB17270::AdvanceWrap
+// @func 0x001CFB38 TurretActor::AdvanceWrap
 // Back to slot 1 only once disengaged.
-bool SoundActorB17270::AdvanceWrap(float elapsed, float duration)
+bool TurretActor::AdvanceWrap(float elapsed, float duration)
 {
     if (EntityGetState(this, 1) != 0 || field_355 || engaged || (sequenceFlags & kSeq_Held) ||
         (duration >= 0.0f && elapsed < duration))
@@ -1060,8 +1060,8 @@ bool SoundActorB17270::AdvanceWrap(float elapsed, float duration)
     return false;
 }
 
-// @func 0x001CFC30 SoundActorB17270::SetSlotState
-void SoundActorB17270::SetSlotState(int index, bool immediate)
+// @func 0x001CFC30 TurretActor::SetSlotState
+void TurretActor::SetSlotState(int index, bool immediate)
 {
     if (index == 2 || index == 6) {
         if (!animScript)
@@ -1075,21 +1075,21 @@ void SoundActorB17270::SetSlotState(int index, bool immediate)
             animScript->Update(kScriptStep);
         return;
     }
-    SoundActor::SetSlotState(index, immediate);
+    GadgetActor::SetSlotState(index, immediate);
 }
 
-// @func 0x001CC338 SoundActorB17270::Release
-bool SoundActorB17270::Release(bool kill)
+// @func 0x001CC338 TurretActor::Release
+bool TurretActor::Release(bool kill)
 {
     if (kill && linked) {
         linked->Release(false);
         linked = nullptr;
     }
-    return SoundActor::Release(kill);
+    return GadgetActor::Release(kill);
 }
 
-// @func 0x001CE8B0 SoundActorB17270::CanInteractWith
-bool SoundActorB17270::CanInteractWith(Entity* other, int kind, float* priority)
+// @func 0x001CE8B0 TurretActor::CanInteractWith
+bool TurretActor::CanInteractWith(Entity* other, int kind, float* priority)
 {
     constexpr float kScoreScale = 0.3f;   // these are targeted before others
     if (kind != 0)
@@ -1099,8 +1099,8 @@ bool SoundActorB17270::CanInteractWith(Entity* other, int kind, float* priority)
     return Entity::CanInteractWith(other, kind, priority);
 }
 
-// @func 0x001CEC8C SoundActorB17270::OnStruck
-void SoundActorB17270::OnStruck()
+// @func 0x001CEC8C TurretActor::OnStruck
+void TurretActor::OnStruck()
 {
     constexpr uint32_t kState_Struck = 0x803E1667u;   // NOTE: name unknown
     if (EntityGetState(this, 1) == 2) {
@@ -1112,8 +1112,8 @@ void SoundActorB17270::OnStruck()
     }
 }
 
-// @func 0x001CED90 SoundActorB17270::OnHitCategory1
-void SoundActorB17270::OnHitCategory1(EntityHitRecord& hit)
+// @func 0x001CED90 TurretActor::OnHitCategory1
+void TurretActor::OnHitCategory1(EntityHitRecord& hit)
 {
     const auto* d = static_cast<const ActorDef*>(def);
     if (!d || !ReceiveHit(hit) || hit.source == this)
@@ -1122,10 +1122,10 @@ void SoundActorB17270::OnHitCategory1(EntityHitRecord& hit)
         OnStruck();
 }
 
-// @func 0x001CEE30 SoundActorB17270::OnHitCategory4
-void SoundActorB17270::OnHitCategory4(EntityHitRecord& hit)
+// @func 0x001CEE30 TurretActor::OnHitCategory4
+void TurretActor::OnHitCategory4(EntityHitRecord& hit)
 {
-    const auto* d = static_cast<const SoundActorB17270Def*>(def);
+    const auto* d = static_cast<const TurretActorDef*>(def);
     if (!d || !ReceiveHit(hit) || !(d->projectileScale > 0.0f))
         return;
     if (!d->field_1E7)
@@ -1134,8 +1134,8 @@ void SoundActorB17270::OnHitCategory4(EntityHitRecord& hit)
         OnStruck();
 }
 
-// @func 0x001CC440 SoundActorB17270::SetTransform
-void SoundActorB17270::SetTransform(const ape::Matrix34& m)
+// @func 0x001CC440 TurretActor::SetTransform
+void TurretActor::SetTransform(const ape::Matrix34& m)
 {
     ActorEntity::SetTransform(m);
     baseTransform = m;
@@ -1153,8 +1153,8 @@ void SoundActorB17270::SetTransform(const ape::Matrix34& m)
     restAim = { aim.x, aim.y, aim.z, restAim.pad };
 }
 
-// @func 0x001CF620 SoundActorB17270::AimAt
-void SoundActorB17270::AimAt(const ape::Vec3& point)
+// @func 0x001CF620 TurretActor::AimAt
+void TurretActor::AimAt(const ape::Vec3& point)
 {
     const float dx = point.x - aimFrame.translation.x;
     const float dy = point.y - aimFrame.translation.y;
@@ -1163,30 +1163,30 @@ void SoundActorB17270::AimAt(const ape::Vec3& point)
     wantedAim = { dx * inv, dy * inv, dz * inv, wantedAim.pad };
 }
 
-// @func 0x001CF690 SoundActorB17270::IsAimed
-bool SoundActorB17270::IsAimed() const
+// @func 0x001CF690 TurretActor::IsAimed
+bool TurretActor::IsAimed() const
 {
     return std::fabs(currentAim.x - wantedAim.x) < 1e-05f && std::fabs(currentAim.y - wantedAim.y) < 1e-05f &&
            std::fabs(currentAim.z - wantedAim.z) < 1e-05f;
 }
 
-// @func 0x001CAA88 SoundActorB17270::ResetAim
-void SoundActorB17270::ResetAim()
+// @func 0x001CAA88 TurretActor::ResetAim
+void TurretActor::ResetAim()
 {
     const float interval = weapon ? SkinShotInterval(weapon) : 0.0f;
     if (shotCount > 1 && interval > 0.0f)
         shotDelay = float(shotCount - 1) * interval;
 }
 
-// @func 0x001CC174 SoundActorB17270::AddTarget
-void SoundActorB17270::AddTarget(Entity* target)
+// @func 0x001CC174 TurretActor::AddTarget
+void TurretActor::AddTarget(Entity* target)
 {
     target->AddRef();
     targets.PushBack(target);
 }
 
-// @func 0x001CC214 SoundActorB17270::SetOnlyTarget
-void SoundActorB17270::SetOnlyTarget(Entity* target)
+// @func 0x001CC214 TurretActor::SetOnlyTarget
+void TurretActor::SetOnlyTarget(Entity* target)
 {
     for (size_t i = 0; i < targets.Count(); ++i)
         targets[i]->Release(false);
@@ -1198,8 +1198,8 @@ void SoundActorB17270::SetOnlyTarget(Entity* target)
     }
 }
 
-// @func 0x001CFDB0 SoundActorB17270::ResumeSequence
-void SoundActorB17270::ResumeSequence()
+// @func 0x001CFDB0 TurretActor::ResumeSequence
+void TurretActor::ResumeSequence()
 {
     PlayFrom(savedTime, savedSlot, true);
     field_355 = false;
@@ -1207,8 +1207,8 @@ void SoundActorB17270::ResumeSequence()
     flags357 &= ~0x80;
 }
 
-// @func 0x001AF40C SoundActor::SetSlotState
-void SoundActor::SetSlotState(int index, bool immediate)
+// @func 0x001AF40C GadgetActor::SetSlotState
+void GadgetActor::SetSlotState(int index, bool immediate)
 {
     ape::ApeAnimScriptState* state = sounds[index].state;
     if (immediate)
@@ -1217,40 +1217,40 @@ void SoundActor::SetSlotState(int index, bool immediate)
         animScript->SetState(state);
 }
 
-// @func 0x001C33C4 SoundActorB16B48::~SoundActorB16B48
-// @func 0x001C345C SoundActorB16B48::~SoundActorB16B48 (deleting)
-// @func 0x001C3510 SoundActorB16B48::~SoundActorB16B48 (deleting thunk, +0x180)
-// @func 0x001C35C8 SoundActorB16B48::~SoundActorB16B48 (deleting thunk, +0x17C)
-// @func 0x001C3688 SoundActorB16B48::~SoundActorB16B48 (thunk, +0x180)
-// @func 0x001C3724 SoundActorB16B48::~SoundActorB16B48 (thunk, +0x17C)
-SoundActorB16B48::~SoundActorB16B48() = default;
+// @func 0x001C33C4 PressDeactivateActor::~PressDeactivateActor
+// @func 0x001C345C PressDeactivateActor::~PressDeactivateActor (deleting)
+// @func 0x001C3510 PressDeactivateActor::~PressDeactivateActor (deleting thunk, +0x180)
+// @func 0x001C35C8 PressDeactivateActor::~PressDeactivateActor (deleting thunk, +0x17C)
+// @func 0x001C3688 PressDeactivateActor::~PressDeactivateActor (thunk, +0x180)
+// @func 0x001C3724 PressDeactivateActor::~PressDeactivateActor (thunk, +0x17C)
+PressDeactivateActor::~PressDeactivateActor() = default;
 
-// @func 0x001CBE10 SoundActorB17270::~SoundActorB17270
-// @func 0x001CBE90 SoundActorB17270::~SoundActorB17270 (deleting)
-// @func 0x001CBF2C SoundActorB17270::~SoundActorB17270 (deleting thunk, +0x180)
-// @func 0x001CBFCC SoundActorB17270::~SoundActorB17270 (deleting thunk, +0x17C)
-// @func 0x001CC06C SoundActorB17270::~SoundActorB17270 (thunk, +0x180)
-// @func 0x001CC0F0 SoundActorB17270::~SoundActorB17270 (thunk, +0x17C)
-SoundActorB17270::~SoundActorB17270()
+// @func 0x001CBE10 TurretActor::~TurretActor
+// @func 0x001CBE90 TurretActor::~TurretActor (deleting)
+// @func 0x001CBF2C TurretActor::~TurretActor (deleting thunk, +0x180)
+// @func 0x001CBFCC TurretActor::~TurretActor (deleting thunk, +0x17C)
+// @func 0x001CC06C TurretActor::~TurretActor (thunk, +0x180)
+// @func 0x001CC0F0 TurretActor::~TurretActor (thunk, +0x17C)
+TurretActor::~TurretActor()
 {
     targets.Clear();
 }
 
-// @func 0x001D1D94 SoundActorB174C0::~SoundActorB174C0
-// @func 0x001D1E0C SoundActorB174C0::~SoundActorB174C0 (deleting)
-// @func 0x001D1EA0 SoundActorB174C0::~SoundActorB174C0 (deleting thunk, +0x180)
-// @func 0x001D1F38 SoundActorB174C0::~SoundActorB174C0 (deleting thunk, +0x17C)
-// @func 0x001D1FD8 SoundActorB174C0::~SoundActorB174C0 (thunk, +0x180)
-// @func 0x001D2054 SoundActorB174C0::~SoundActorB174C0 (thunk, +0x17C)
-SoundActorB174C0::~SoundActorB174C0() = default;
+// @func 0x001D1D94 SentryLightActor::~SentryLightActor
+// @func 0x001D1E0C SentryLightActor::~SentryLightActor (deleting)
+// @func 0x001D1EA0 SentryLightActor::~SentryLightActor (deleting thunk, +0x180)
+// @func 0x001D1F38 SentryLightActor::~SentryLightActor (deleting thunk, +0x17C)
+// @func 0x001D1FD8 SentryLightActor::~SentryLightActor (thunk, +0x180)
+// @func 0x001D2054 SentryLightActor::~SentryLightActor (thunk, +0x17C)
+SentryLightActor::~SentryLightActor() = default;
 
-// @func 0x001EB5E0 ObjectActor::~ObjectActor
-// @func 0x001EB6E4 ObjectActor::~ObjectActor (deleting)
-// @func 0x001EB72C ObjectActor::~ObjectActor (deleting thunk, +0x180)
-// @func 0x001EB778 ObjectActor::~ObjectActor (deleting thunk, +0x17C)
-// @func 0x001EB7C4 ObjectActor::~ObjectActor (thunk, +0x180)
-// @func 0x001EB7EC ObjectActor::~ObjectActor (thunk, +0x17C)
-ObjectActor::~ObjectActor()
+// @func 0x001EB5E0 TeleporterActor::~TeleporterActor
+// @func 0x001EB6E4 TeleporterActor::~TeleporterActor (deleting)
+// @func 0x001EB72C TeleporterActor::~TeleporterActor (deleting thunk, +0x180)
+// @func 0x001EB778 TeleporterActor::~TeleporterActor (deleting thunk, +0x17C)
+// @func 0x001EB7C4 TeleporterActor::~TeleporterActor (thunk, +0x180)
+// @func 0x001EB7EC TeleporterActor::~TeleporterActor (thunk, +0x17C)
+TeleporterActor::~TeleporterActor()
 {
     if (object_1F4)
         object_1F4->Release();
@@ -1281,8 +1281,8 @@ EntityDef* FindDefWithType(uint32_t name, uint32_t typeBits)
 
 } // namespace
 
-// @func 0x001EBDF0 TweenActor::TweenActor
-TweenActor::TweenActor(const objects::TweenActorInstanceDesc& desc) : ActorEntity(desc)
+// @func 0x001EBDF0 TargetRangeActor::TargetRangeActor
+TargetRangeActor::TargetRangeActor(const objects::TargetRangeActorInstanceDesc& desc) : ActorEntity(desc)
 {
     const float* angleMin = g_tgtRangeAimRotAngleMin.Get();
     const float* angleMax = g_tgtRangeAimRotAngleMax.Get();
@@ -1312,7 +1312,7 @@ TweenActor::TweenActor(const objects::TweenActorInstanceDesc& desc) : ActorEntit
     }
     field_348 = desc.names[3];
 
-    const auto* tweenDef = static_cast<const TweenActorDef*>(def);
+    const auto* tweenDef = static_cast<const TargetRangeActorDef*>(def);
     field_1F8 = FindDefWithClass(desc.names[0] ? desc.names[0] : tweenDef->field_134, kTweenFiredDefClass);
     if (const uint32_t offered = desc.names[1] ? desc.names[1] : tweenDef->field_150)
         field_324 = FindDefWithType(offered, kTweenOfferedDefType);
@@ -1337,24 +1337,24 @@ TweenActor::TweenActor(const objects::TweenActorInstanceDesc& desc) : ActorEntit
                                            physics::MakeFilterInfo(kTweenPhantomLayer, GetRenderId()));
 }
 
-// @func 0x001EC5C8 TweenActorDef::Spawn
+// @func 0x001EC5C8 TargetRangeActorDef::Spawn
 // Description defaults: no aim limits or names of its own but the
 // definition's names[5] (field_1A4), option bytes 1, 3 and 4 set; type bit
 // 67 marks the entity as a tween actor.
-Entity* TweenActorDef::Spawn(EntityPlacement* placement)
+Entity* TargetRangeActorDef::Spawn(EntityPlacement* placement)
 {
-    objects::TweenActorInstanceDesc desc(InstanceName(placement), this);
+    objects::TargetRangeActorInstanceDesc desc(InstanceName(placement), this);
     desc.names[5] = field_1A4;
     desc.field_114[1] = desc.field_114[3] = desc.field_114[4] = true;
     desc.typeBits[2] |= 0x8u;
     placement->FillInstanceDesc(desc);
-    auto* actor = new TweenActor(desc);
+    auto* actor = new TargetRangeActor(desc);
     actor->OnSpawn();
     return actor;
 }
 
-// @func 0x001EFA5C TweenActor::SetReticlePartsVisible
-void TweenActor::SetReticlePartsVisible(bool visible)
+// @func 0x001EFA5C TargetRangeActor::SetReticlePartsVisible
+void TargetRangeActor::SetReticlePartsVisible(bool visible)
 {
     for (size_t i = 0; i < reticleParts.Count(); ++i)
         reticleParts[i]->SetVisible(visible, false);
@@ -1364,8 +1364,8 @@ void TweenActor::SetReticlePartsVisible(bool visible)
     }
 }
 
-// @func 0x001EFB30 TweenActor::ShowReticleHud
-void TweenActor::ShowReticleHud(bool show, bool force)
+// @func 0x001EFB30 TargetRangeActor::ShowReticleHud
+void TargetRangeActor::ShowReticleHud(bool show, bool force)
 {
     constexpr uint32_t kShown = 0x00080000u;               // tween flag 19
     constexpr uint32_t kScripted = 0x04000000u;            // tween flag 26
@@ -1391,8 +1391,8 @@ void TweenActor::ShowReticleHud(bool show, bool force)
         reticleParts[i]->SetVisible(false, false);
 }
 
-// @func 0x001EFDE8 TweenActor::SpawnRopePiece
-Entity* TweenActor::SpawnRopePiece(EntityDef* pieceDef, uint32_t segments, const ape::Matrix34& frame,
+// @func 0x001EFDE8 TargetRangeActor::SpawnRopePiece
+Entity* TargetRangeActor::SpawnRopePiece(EntityDef* pieceDef, uint32_t segments, const ape::Matrix34& frame,
                                    ape::world::ApeObj* endObject, ape::world::ApeObj* source,
                                    const ape::Vec3& startOffset, const ape::Vec3& endOffset)
 {
@@ -1405,8 +1405,8 @@ Entity* TweenActor::SpawnRopePiece(EntityDef* pieceDef, uint32_t segments, const
     return field_324->Spawn(&placement);
 }
 
-// @func 0x001F46D4 TweenActor::CutRope
-void TweenActor::CutRope(uint32_t segment)
+// @func 0x001F46D4 TargetRangeActor::CutRope
+void TargetRangeActor::CutRope(uint32_t segment)
 {
     constexpr uint32_t kCutScript = 0x88F3C164u;
     constexpr uint32_t kCutFrameVar = ape::NameHash("CutMtx");
@@ -1449,7 +1449,7 @@ void TweenActor::CutRope(uint32_t segment)
             static_cast<ape::ApeAnimScriptMatrixVar*>(var)->SetMatrix(cutFrame);
     }
 
-    const auto* tweenDef = static_cast<const TweenActorDef*>(def);
+    const auto* tweenDef = static_cast<const TargetRangeActorDef*>(def);
     ape::world::ApeObj* anchor = field_330->object;
     field_33C[0] = SpawnRopePiece(field_324, cut, transform, anchor, nullptr, tweenDef->field_160, tweenDef->field_170);
     field_33C[1] = SpawnRopePiece(field_324, ropeSegmentCount - cut, endFrame, anchor, nullptr, tweenDef->field_160,
@@ -1505,7 +1505,7 @@ void TweenActor::CutRope(uint32_t segment)
     }
 }
 
-int TweenActor::FindRopeSegmentNear(float maxDistSq, const ape::Vec3& from, const ape::Vec3& to)
+int TargetRangeActor::FindRopeSegmentNear(float maxDistSq, const ape::Vec3& from, const ape::Vec3& to)
 {
     auto* rope = static_cast<RopeEntity*>(field_334);
     if (!rope || !(tweenFlags & 0x10000000u))
@@ -1519,8 +1519,8 @@ int TweenActor::FindRopeSegmentNear(float maxDistSq, const ape::Vec3& from, cons
     return -1;
 }
 
-// @func 0x001F4DC0 TweenActor::CutRopeIfHit
-bool TweenActor::CutRopeIfHit(float maxDistSq, const ape::Vec3& from, const ape::Vec3& to)
+// @func 0x001F4DC0 TargetRangeActor::CutRopeIfHit
+bool TargetRangeActor::CutRopeIfHit(float maxDistSq, const ape::Vec3& from, const ape::Vec3& to)
 {
     const int segment = FindRopeSegmentNear(maxDistSq, from, to);
     if (segment < 0)
@@ -1532,19 +1532,19 @@ bool TweenActor::CutRopeIfHit(float maxDistSq, const ape::Vec3& from, const ape:
     return true;
 }
 
-// @func 0x001F4F38 TweenActor::CutRopeAlong
-void TweenActor::CutRopeAlong(const ape::Vec3& from, const ape::Vec3& to)
+// @func 0x001F4F38 TargetRangeActor::CutRopeAlong
+void TargetRangeActor::CutRopeAlong(const ape::Vec3& from, const ape::Vec3& to)
 {
     CutRopeIfHit(float(g_tgtRangeCutRopeColSizeSqr), from, to);
 }
 
-// @func 0x001EF330 TweenActor::UpdateUserFrame
-void TweenActor::UpdateUserFrame()
+// @func 0x001EF330 TargetRangeActor::UpdateUserFrame
+void TargetRangeActor::UpdateUserFrame()
 {
     constexpr float kProbeAbove = 2.0f;
     constexpr float kProbeLength = 4.0f;
     constexpr uint32_t kGroundFilter = 0xD;
-    const auto* tweenDef = static_cast<const TweenActorDef*>(def);
+    const auto* tweenDef = static_cast<const TargetRangeActorDef*>(def);
     ape::Quat rotation;
     ape::QuatFromEuler(tweenDef->field_190.x, tweenDef->field_190.y, tweenDef->field_190.z, rotation);
     ape::Matrix34 local;
@@ -1560,8 +1560,8 @@ void TweenActor::UpdateUserFrame()
         position.y = from.y - hit.fraction * kProbeLength;
 }
 
-// @func 0x001EEF20 TweenActor::SweepLockOn
-bool TweenActor::SweepLockOn(const ape::Vec3& origin, const ape::Vec3& direction, float& distance, bool& hitTarget)
+// @func 0x001EEF20 TargetRangeActor::SweepLockOn
+bool TargetRangeActor::SweepLockOn(const ape::Vec3& origin, const ape::Vec3& direction, float& distance, bool& hitTarget)
 {
     auto* lockOn = static_cast<physics::WorldObject*>(phantom);
     if (!lockOn || !lockOn->GetWorld() || lockOn->Type() != physics::ObjectType::Phantom)
@@ -1593,8 +1593,8 @@ bool TweenActor::SweepLockOn(const ape::Vec3& origin, const ape::Vec3& direction
     return touched;
 }
 
-// @func 0x001F02A8 TweenActor::FireFrame
-ape::Matrix34 TweenActor::FireFrame() const
+// @func 0x001F02A8 TargetRangeActor::FireFrame
+ape::Matrix34 TargetRangeActor::FireFrame() const
 {
     const float* fireOffset = g_tgtRangeFireOffset.Get();
     // The user's frame pitched by the aim; its position stays, raised.
@@ -1622,8 +1622,8 @@ ape::Matrix34 TweenActor::FireFrame() const
     return frame;
 }
 
-// @func 0x001F0694 TweenActor::StartUserPropScript
-void TweenActor::StartUserPropScript()
+// @func 0x001F0694 TargetRangeActor::StartUserPropScript
+void TargetRangeActor::StartUserPropScript()
 {
     constexpr uint32_t kUserProp = ape::NameHash("SlyRobinArrow_01");
     constexpr uint32_t kVarThis = ape::NameHash("this");
@@ -1640,31 +1640,31 @@ void TweenActor::StartUserPropScript()
     ape::ApeAnimScriptInstance::Register(instance);
 }
 
-// @func 0x001ED5F4 TweenActor::~TweenActor
-// @func 0x001ED72C TweenActor::~TweenActor (deleting)
-// @func 0x001ED774 TweenActor::~TweenActor (deleting thunk, +0x180)
-// @func 0x001ED7C0 TweenActor::~TweenActor (deleting thunk, +0x17C)
-// @func 0x001ED80C TweenActor::~TweenActor (thunk, +0x180)
-// @func 0x001ED834 TweenActor::~TweenActor (thunk, +0x17C)
-TweenActor::~TweenActor() = default;
+// @func 0x001ED5F4 TargetRangeActor::~TargetRangeActor
+// @func 0x001ED72C TargetRangeActor::~TargetRangeActor (deleting)
+// @func 0x001ED774 TargetRangeActor::~TargetRangeActor (deleting thunk, +0x180)
+// @func 0x001ED7C0 TargetRangeActor::~TargetRangeActor (deleting thunk, +0x17C)
+// @func 0x001ED80C TargetRangeActor::~TargetRangeActor (thunk, +0x180)
+// @func 0x001ED834 TargetRangeActor::~TargetRangeActor (thunk, +0x17C)
+TargetRangeActor::~TargetRangeActor() = default;
 
-// @func 0x001EEE40 TweenActor::Update
-bool TweenActor::Update(float dt)
+// @func 0x001EEE40 TargetRangeActor::Update
+bool TargetRangeActor::Update(float dt)
 {
     return ActorEntity::Update(dt);
 }
 
-// @func 0x001EEE78 TweenActor::PostUpdate
-bool TweenActor::PostUpdate(float dt)
+// @func 0x001EEE78 TargetRangeActor::PostUpdate
+bool TargetRangeActor::PostUpdate(float dt)
 {
     return ActorEntity::PostUpdate(dt);
 }
 
-// @func 0x001F4088 TweenActor::UpdateTransform
-void TweenActor::UpdateTransform(float /*dt*/) {}
+// @func 0x001F4088 TargetRangeActor::UpdateTransform
+void TargetRangeActor::UpdateTransform(float /*dt*/) {}
 
-// @func 0x001F509C TweenActor::ApplyVisibility
-void TweenActor::ApplyVisibility(bool visible)
+// @func 0x001F509C TargetRangeActor::ApplyVisibility
+void TargetRangeActor::ApplyVisibility(bool visible)
 {
     if (!visible && field_358)
         Reset(true);
@@ -1678,8 +1678,8 @@ constexpr uint32_t kMsg_TweenBegin = ape::NameHash("InteractBegin");
 constexpr uint32_t kMsg_Damaged = ape::NameHash("EntityDamaged");
 } // namespace
 
-// @func 0x001EE3E4 TweenActor::InteractionBegin
-bool TweenActor::InteractionBegin(Entity* /*user*/)
+// @func 0x001EE3E4 TargetRangeActor::InteractionBegin
+bool TargetRangeActor::InteractionBegin(Entity* /*user*/)
 {
     EntitySetState(this, 0, 1);
     EntityPostScriptMessage(this, kMsgKey_TweenBegin, kMsg_TweenBegin, 0);
@@ -1694,8 +1694,8 @@ bool TweenActor::InteractionBegin(Entity* /*user*/)
     return true;
 }
 
-// @func 0x001EDD84 TweenActor::TakeUser
-void TweenActor::TakeUser(Entity* user)
+// @func 0x001EDD84 TargetRangeActor::TakeUser
+void TargetRangeActor::TakeUser(Entity* user)
 {
     if (field_358) {
         if (!user) {
@@ -1722,12 +1722,12 @@ void TweenActor::TakeUser(Entity* user)
         static constexpr uint32_t kBones[3] = {ape::NameHash("Spine_1"), ape::NameHash("Spine_2"), ape::NameHash("Spine_3")};
         for (int i = 0; i < 3; ++i)
             userBones[i] = field_358->FindBone(kBones[i]);
-        CharacterCompSetPoseHook(character, &TweenActor::UserPoseHook, this);
+        CharacterCompSetPoseHook(character, &TargetRangeActor::UserPoseHook, this);
     }
 }
 
-// @func 0x001EE4D8 TweenActor::ReleaseCamera
-void TweenActor::ReleaseCamera()
+// @func 0x001EE4D8 TargetRangeActor::ReleaseCamera
+void TargetRangeActor::ReleaseCamera()
 {
     if (camera && cameraMode) {
         const float blend = (tweenFlags & (1u << 20)) ? -1.0f : float(g_tgtRangeCamPopTime);
@@ -1739,12 +1739,12 @@ void TweenActor::ReleaseCamera()
     camera = nullptr;
 }
 
-// @func 0x001F4098 TweenActor::PoseUser
+// @func 0x001F4098 TargetRangeActor::PoseUser
 // While the user is in states 3-5 (and Entity.TgtRange.BoneModAimEnabled),
 // each of its three aim bones turns by a third of the aim angle (plus the
 // tuning offset) about its own -X axis, as a pose override on the user's
 // animation controller.
-void TweenActor::PoseUser()
+void TargetRangeActor::PoseUser()
 {
     Entity* user = field_358;   // NOTE: the hook is only installed while there is a user
     if (!user || !g_tgtRangeBoneModAimEnabled.Get())
@@ -1766,14 +1766,14 @@ void TweenActor::PoseUser()
     }
 }
 
-// @func 0x001F4440 TweenActor::UserPoseHook
-void TweenActor::UserPoseHook(void* actor)
+// @func 0x001F4440 TargetRangeActor::UserPoseHook
+void TargetRangeActor::UserPoseHook(void* actor)
 {
-    static_cast<TweenActor*>(actor)->PoseUser();
+    static_cast<TargetRangeActor*>(actor)->PoseUser();
 }
 
-// @func 0x001EE0CC TweenActor::Release
-bool TweenActor::Release(bool kill)
+// @func 0x001EE0CC TargetRangeActor::Release
+bool TargetRangeActor::Release(bool kill)
 {
     if (kill) {
         TakeUser(nullptr);
@@ -1791,8 +1791,8 @@ bool TweenActor::Release(bool kill)
     return ActorEntity::Release(kill);
 }
 
-// @func 0x001ED85C TweenActor::ReleaseOwned
-void TweenActor::ReleaseOwned(Entity* entity)
+// @func 0x001ED85C TargetRangeActor::ReleaseOwned
+void TargetRangeActor::ReleaseOwned(Entity* entity)
 {
     if (!entity)
         return;
@@ -1809,24 +1809,24 @@ void TweenActor::ReleaseOwned(Entity* entity)
         field_32C = nullptr;
 }
 
-// @func 0x001ED964 TweenActor::ReleaseOwnedPair
-void TweenActor::ReleaseOwnedPair(const OwnedPair& pair)
+// @func 0x001ED964 TargetRangeActor::ReleaseOwnedPair
+void TargetRangeActor::ReleaseOwnedPair(const OwnedPair& pair)
 {
     if (pair.second)
         pair.second->Release(false);
     ReleaseOwned(pair.first);
 }
 
-// @func 0x001ED9D4 TweenActor::ReleaseAllOwned
-void TweenActor::ReleaseAllOwned()
+// @func 0x001ED9D4 TargetRangeActor::ReleaseAllOwned
+void TargetRangeActor::ReleaseAllOwned()
 {
     for (const OwnedPair& pair : field_280)
         ReleaseOwnedPair(pair);
     field_280.Clear();
 }
 
-// @func 0x001EDA8C TweenActor::ReleaseEntity330
-void TweenActor::ReleaseEntity330()
+// @func 0x001EDA8C TargetRangeActor::ReleaseEntity330
+void TargetRangeActor::ReleaseEntity330()
 {
     Entity* entity = field_330;
     if (!entity)
@@ -1841,8 +1841,8 @@ void TweenActor::ReleaseEntity330()
     field_330 = nullptr;
 }
 
-// @func 0x001EDB90 TweenActor::ReleaseEntities33C
-void TweenActor::ReleaseEntities33C()
+// @func 0x001EDB90 TargetRangeActor::ReleaseEntities33C
+void TargetRangeActor::ReleaseEntities33C()
 {
     for (Entity*& entity : field_33C) {
         if (entity) {
@@ -1852,8 +1852,8 @@ void TweenActor::ReleaseEntities33C()
     }
 }
 
-// @func 0x001EDC2C TweenActor::ReleaseEntities334
-void TweenActor::ReleaseEntities334()
+// @func 0x001EDC2C TargetRangeActor::ReleaseEntities334
+void TargetRangeActor::ReleaseEntities334()
 {
     for (Entity** slot : {&field_334, &field_338}) {
         if (*slot) {
@@ -1864,8 +1864,8 @@ void TweenActor::ReleaseEntities334()
     tweenFlags &= ~(1u << 28);
 }
 
-// @func 0x001F4460 TweenActor::PutAwayProps
-void TweenActor::PutAwayProps()
+// @func 0x001F4460 TargetRangeActor::PutAwayProps
+void TargetRangeActor::PutAwayProps()
 {
     ReleaseEntities33C();
     if (field_334) {
@@ -1878,8 +1878,8 @@ void TweenActor::PutAwayProps()
         InteractionStop(interaction);
 }
 
-// @func 0x001EDCD4 TweenActor::ReleaseUserProp
-void TweenActor::ReleaseUserProp()
+// @func 0x001EDCD4 TargetRangeActor::ReleaseUserProp
+void TargetRangeActor::ReleaseUserProp()
 {
     if (!field_358)
         return;
@@ -1889,22 +1889,22 @@ void TweenActor::ReleaseUserProp()
     }
 }
 
-// @func 0x001EE940 TweenActor::InteractionCancel
-void TweenActor::InteractionCancel() { Reset(false); }
+// @func 0x001EE940 TargetRangeActor::InteractionCancel
+void TargetRangeActor::InteractionCancel() { Reset(false); }
 
-// @func 0x001EE964 TweenActor::InteractionEnd
-void TweenActor::InteractionEnd(bool completed) { Reset(completed); }
+// @func 0x001EE964 TargetRangeActor::InteractionEnd
+void TargetRangeActor::InteractionEnd(bool completed) { Reset(completed); }
 
-// @func 0x001EEEB0 TweenActor::HandleMessage
+// @func 0x001EEEB0 TargetRangeActor::HandleMessage
 // Remembers that the entity using the actor was hurt.
-void TweenActor::HandleMessage(const EntityMessage& msg)
+void TargetRangeActor::HandleMessage(const EntityMessage& msg)
 {
     if (msg.id == kMsg_Damaged && field_358 && MessageSenderEntity(msg) == field_358)
         tweenFlags |= 0x20000;
 }
 
-// @func 0x001F3FEC TweenActor::SetVisible
-void TweenActor::SetVisible(bool visible, bool immediate, bool includeChildren, bool components)
+// @func 0x001F3FEC TargetRangeActor::SetVisible
+void TargetRangeActor::SetVisible(bool visible, bool immediate, bool includeChildren, bool components)
 {
     Entity::SetVisible(visible, immediate, includeChildren, components);
     if (visible)
@@ -1915,8 +1915,8 @@ void TweenActor::SetVisible(bool visible, bool immediate, bool includeChildren, 
     field_368 = nullptr;
 }
 
-// @func 0x001F6634 InteractivePropB::Release
-bool InteractivePropB::Release(bool kill)
+// @func 0x001F6634 TimedStealProp::Release
+bool TimedStealProp::Release(bool kill)
 {
     if (kill && attached) {
         attached->Release(false);
@@ -1926,16 +1926,16 @@ bool InteractivePropB::Release(bool kill)
     return ActorEntity::Release(kill);
 }
 
-// @func 0x001F70B4 InteractivePropB::OnMessage
-bool InteractivePropB::OnMessage(const Message& message)
+// @func 0x001F70B4 TimedStealProp::OnMessage
+bool TimedStealProp::OnMessage(const Message& message)
 {
     if (message.type == kMsg_Update)
         return UpdateUseState();
     return true;
 }
 
-// @func 0x001F69B0 InteractivePropB::UpdateUseState
-bool InteractivePropB::UpdateUseState()
+// @func 0x001F69B0 TimedStealProp::UpdateUseState
+bool TimedStealProp::UpdateUseState()
 {
     constexpr uint32_t kUseClip = 0xBDBF4061u;
     constexpr uint32_t kVar_Usable = ape::NameHash("StealSafe");  // see CanInteractWith
@@ -1983,9 +1983,9 @@ bool InteractivePropB::UpdateUseState()
             if (var && var->GetType() == ape::AnimScriptVarType::Int && var->GetInt() != 0) {
                 // The prop lets go of what hangs from it.
                 DetachChild(attached);
-                auto* linked = static_cast<TargetableCLinked*>(attached);
-                linked->linkedFlags &= ~TargetableCLinked::kLinked_OnProp;
-                linked->linkedFlags |= TargetableCLinked::kLinked_Dropped;
+                auto* linked = static_cast<CollectItem*>(attached);
+                linked->linkedFlags &= ~CollectItem::kLinked_OnProp;
+                linked->linkedFlags |= CollectItem::kLinked_Dropped;
                 attached->Release(false);
                 attached = nullptr;
                 SetTimeScale(kReleaseScriptState, true);
@@ -2023,8 +2023,8 @@ bool InteractivePropB::UpdateUseState()
     return false;
 }
 
-// @func 0x001F66E8 InteractivePropB::InteractionBegin
-bool InteractivePropB::InteractionBegin(Entity* /*user*/)
+// @func 0x001F66E8 TimedStealProp::InteractionBegin
+bool TimedStealProp::InteractionBegin(Entity* /*user*/)
 {
     Entity* user = InteractionUser(EntityInteraction(this));
     // NOTE: the console does not check for a missing user.
@@ -2040,14 +2040,14 @@ bool InteractivePropB::InteractionBegin(Entity* /*user*/)
     return true;
 }
 
-// @func 0x001F67B4 InteractivePropB::InteractionCancel
-void InteractivePropB::InteractionCancel() { EntityInteraction(this); }
+// @func 0x001F67B4 TimedStealProp::InteractionCancel
+void TimedStealProp::InteractionCancel() { EntityInteraction(this); }
 
-// @func 0x001F67D8 InteractivePropB::InteractionEnd
-void InteractivePropB::InteractionEnd(bool completed) { (void)completed; EntityInteraction(this); }
+// @func 0x001F67D8 TimedStealProp::InteractionEnd
+void TimedStealProp::InteractionEnd(bool completed) { (void)completed; EntityInteraction(this); }
 
-// @func 0x001DEBA4 InteractivePropC::Release
-bool InteractivePropC::Release(bool kill)
+// @func 0x001DEBA4 PlayerTurret::Release
+bool PlayerTurret::Release(bool kill)
 {
     if (kill) {
         camera::DestroyPhantom(phantomA);
@@ -2056,8 +2056,8 @@ bool InteractivePropC::Release(bool kill)
     return ActorEntity::Release(kill);
 }
 
-// @func 0x001F7168 InteractivePropB::ApplyVisibility
-void InteractivePropB::ApplyVisibility(bool visible)
+// @func 0x001F7168 TimedStealProp::ApplyVisibility
+void TimedStealProp::ApplyVisibility(bool visible)
 {
     if (visible && !attached) {
         SpawnAttached();
@@ -2071,8 +2071,8 @@ void InteractivePropB::ApplyVisibility(bool visible)
     }
 }
 
-// @func 0x001F6808 InteractivePropB::CanInteractWith
-bool InteractivePropB::CanInteractWith(Entity* other, int kind, float* priority)
+// @func 0x001F6808 TimedStealProp::CanInteractWith
+bool TimedStealProp::CanInteractWith(Entity* other, int kind, float* priority)
 {
     constexpr uint32_t kVar_Usable = ape::NameHash("StealSafe");
     if (EntityGetState(this, 0) != 0 || !attached)
@@ -2085,8 +2085,8 @@ bool InteractivePropB::CanInteractWith(Entity* other, int kind, float* priority)
     return ActorEntity::CanInteractWith(other, kind, priority);
 }
 
-// @func 0x001F54E8 InteractivePropB::InteractivePropB
-InteractivePropB::InteractivePropB(const objects::InteractivePropBInstanceDesc& desc)
+// @func 0x001F54E8 TimedStealProp::TimedStealProp
+TimedStealProp::TimedStealProp(const objects::TimedStealPropInstanceDesc& desc)
     : ActorEntity(desc), field_1F8(desc.field_100), useTime(desc.field_104), field_200(desc.field_108),
       field_204(desc.field_10C), field_210(desc.field_E0), rotation(desc.rotation), attachedDef(desc.field_D0)
 {
@@ -2097,10 +2097,10 @@ InteractivePropB::InteractivePropB(const objects::InteractivePropBInstanceDesc& 
     EntityJoinListenerGroup(this, ape::NameHash("TimedSteal"), true);
 }
 
-// @func 0x001F5660 InteractivePropBDef::Spawn
-Entity* InteractivePropBDef::Spawn(EntityPlacement* placement)
+// @func 0x001F5660 TimedStealPropDef::Spawn
+Entity* TimedStealPropDef::Spawn(EntityPlacement* placement)
 {
-    objects::InteractivePropBInstanceDesc desc(InstanceName(placement), this);
+    objects::TimedStealPropInstanceDesc desc(InstanceName(placement), this);
     desc.typeBits[2] |= 0x10u;
     desc.field_D0 = field_130;
     desc.field_E0 = field_140;
@@ -2110,13 +2110,13 @@ Entity* InteractivePropBDef::Spawn(EntityPlacement* placement)
     desc.field_108 = field_160[2];
     desc.field_10C = field_16C;
     placement->FillInstanceDesc(desc);
-    auto* prop = new InteractivePropB(desc);
+    auto* prop = new TimedStealProp(desc);
     prop->OnSpawn();
     return prop;
 }
 
-// @func 0x001F50E4 InteractivePropB::SpawnAttached
-void InteractivePropB::SpawnAttached()
+// @func 0x001F50E4 TimedStealProp::SpawnAttached
+void TimedStealProp::SpawnAttached()
 {
     if (attached)
         return;
@@ -2138,11 +2138,11 @@ void InteractivePropB::SpawnAttached()
     link.flags = kChild_ForwardAnim;
     AttachChild(link);
     // Bit 29 of the linked target's flags: it hangs from an interactive prop.
-    static_cast<TargetableCLinked*>(attached)->linkedFlags |= TargetableCLinked::kLinked_OnProp;
+    static_cast<CollectItem*>(attached)->linkedFlags |= CollectItem::kLinked_OnProp;
 }
 
-// @func 0x001E40E0 InteractivePropC::InteractionEnd
-void InteractivePropC::InteractionEnd(bool completed)
+// @func 0x001E40E0 PlayerTurret::InteractionEnd
+void PlayerTurret::InteractionEnd(bool completed)
 {
     (void)completed;
     InteractionCancel();
@@ -2154,8 +2154,8 @@ float g_turretPromptTime = 5.0f;
 const char* g_turretPromptTextA = "$BUTTON_R1_ANIM $STR_SHOOT";
 const char* g_turretPromptTextB = "$GENERICSTICK_CIRCLE_ANIM $STR_AIM";
 
-// @func 0x001E3A90 InteractivePropC::InteractionBegin
-bool InteractivePropC::InteractionBegin(Entity* user)
+// @func 0x001E3A90 PlayerTurret::InteractionBegin
+bool PlayerTurret::InteractionBegin(Entity* user)
 {
     static const uint8_t kNoTint[4] = {0, 0, 0, 0};
     if (user && user->HasTypeBit(3)) {
@@ -2185,13 +2185,13 @@ bool InteractivePropC::InteractionBegin(Entity* user)
     if (hudTextB)
         hudTextB->ShowText(g_turretPromptTime, g_turretPromptTextB, true);
     UpdateAimFrame();
-    const auto* propDef = static_cast<const InteractivePropADef*>(def);
+    const auto* propDef = static_cast<const PlayerTurretDef*>(def);
     overheatState = propDef->bools268[0] ? (propDef->bools268[1] ? 2 : 1) : 0;
     return true;
 }
 
-// @func 0x001E43A0 InteractivePropC::OnHitCategory4
-void InteractivePropC::OnHitCategory4(EntityHitRecord& hit)
+// @func 0x001E43A0 PlayerTurret::OnHitCategory4
+void PlayerTurret::OnHitCategory4(EntityHitRecord& hit)
 {
     if (!ReceiveHit(hit) || turretMode == 5 || turretMode == 4)
         return;
@@ -2215,32 +2215,32 @@ void InteractivePropC::OnHitCategory4(EntityHitRecord& hit)
     CharacterPlayTurretHitClip(player->GetCharacterComponent());
 }
 
-// @func 0x001E4388 InteractivePropC::InteractionOffer
-uint32_t InteractivePropC::InteractionOffer(int kind, Entity* other)
+// @func 0x001E4388 PlayerTurret::InteractionOffer
+uint32_t PlayerTurret::InteractionOffer(int kind, Entity* other)
 {
     (void)kind; (void)other;
     return 1;
 }
 
-// @func 0x001E4370 InteractivePropC::InteractionNeeds
-uint32_t InteractivePropC::InteractionNeeds(int kind, Entity* other)
+// @func 0x001E4370 PlayerTurret::InteractionNeeds
+uint32_t PlayerTurret::InteractionNeeds(int kind, Entity* other)
 {
     (void)other;
-    return static_cast<const InteractivePropADef*>(def)->interactionFlags[kind];
+    return static_cast<const PlayerTurretDef*>(def)->interactionFlags[kind];
 }
 
-// @func 0x001E4230 InteractivePropC::GetAimPoint
-ape::Vec3 InteractivePropC::GetAimPoint()
+// @func 0x001E4230 PlayerTurret::GetAimPoint
+ape::Vec3 PlayerTurret::GetAimPoint()
 {
-    const ape::Vec3& o = static_cast<const InteractivePropADef*>(def)->aimOffset;
+    const ape::Vec3& o = static_cast<const PlayerTurretDef*>(def)->aimOffset;
     const ape::Matrix34& m = frameObject ? frameObject->GetWorld() : transform;
     return { m.translation.x + m.xAxis.x * o.x + m.yAxis.x * o.y + m.zAxis.x * o.z,
              m.translation.y + m.xAxis.y * o.x + m.yAxis.y * o.y + m.zAxis.y * o.z,
              m.translation.z + m.xAxis.z * o.x + m.yAxis.z * o.y + m.zAxis.z * o.z, 0.0f };
 }
 
-// @func 0x001E411C InteractivePropC::CanInteractWith
-bool InteractivePropC::CanInteractWith(Entity* other, int kind, float* priority)
+// @func 0x001E411C PlayerTurret::CanInteractWith
+bool PlayerTurret::CanInteractWith(Entity* other, int kind, float* priority)
 {
     if (kind == kInteract_Player && !(propFlags & 0x80) && other && (other->typeBits[0] & 0x08)) {
         EntityComponent* interaction = EntityInteraction(this);
@@ -2250,14 +2250,14 @@ bool InteractivePropC::CanInteractWith(Entity* other, int kind, float* priority)
     return ActorEntity::CanInteractWith(other, kind, priority);
 }
 
-// -- InteractivePropA --------------------------------------------------------------------
+// -- InteractiveProp --------------------------------------------------------------------
 
-// @func 0x001DC3A8 InteractivePropA::CanInteractWith
-bool InteractivePropA::CanInteractWith(Entity* other, int kind, float* priority)
+// @func 0x001DC3A8 InteractiveProp::CanInteractWith
+bool InteractiveProp::CanInteractWith(Entity* other, int kind, float* priority)
 {
     if (kind == kInteract_Player && other && (other->classBits & 1)) {
         EntityComponent* interaction = EntityInteraction(this);
-        const auto* d = static_cast<const InteractivePropAUseDef*>(def);
+        const auto* d = static_cast<const InteractivePropDef*>(def);
         if (interaction && InteractionUsers(interaction) < 2 && d->sharedUse == 0) {
             bool cloaked = false;
             if (other->typeBits[0] & 0x08) {
@@ -2271,10 +2271,10 @@ bool InteractivePropA::CanInteractWith(Entity* other, int kind, float* priority)
     return ActorEntity::CanInteractWith(other, kind, priority);
 }
 
-// @func 0x001DC504 InteractivePropA::InteractionBegin
-bool InteractivePropA::InteractionBegin(Entity* user)
+// @func 0x001DC504 InteractiveProp::InteractionBegin
+bool InteractiveProp::InteractionBegin(Entity* user)
 {
-    const auto* d = static_cast<const InteractivePropAUseDef*>(def);
+    const auto* d = static_cast<const InteractivePropDef*>(def);
     if (d->sharedUse == 0 && user && (user->typeBits[0] & 0x08)) {
         EntityComponent* driver = user->GetComponent(kComp_17);
         if (driver && FxCurrentMode(driver) != 1)
@@ -2300,7 +2300,7 @@ bool SearchlightActor::InteractionBegin(Entity* newUser)
     if (lightObject) {
         lightObject->SetVisible(true, false);
         if (lightObject->GetType() == ape::world::kObjType_GeomInstance)
-            lightObject->VirtualSlot13(0, false);
+            lightObject->SetOpacity(0, false);
     }
     return true;
 }
@@ -2310,7 +2310,7 @@ namespace {
 void SetObjectAlpha(ape::world::ApeObj* object, float alpha)
 {
     if (object && object->GetType() == ape::world::kObjType_GeomInstance)
-        object->VirtualSlot13(uint8_t(int(alpha * 255.0f) & 0xFF), false);
+        object->SetOpacity(uint8_t(int(alpha * 255.0f) & 0xFF), false);
 }
 } // namespace
 
@@ -2404,12 +2404,12 @@ void Safe::InteractionEnd(bool completed)
     InteractionSetOffer(interaction, 2);
 }
 
-// @func 0x001EE680 TweenActor::Reset
+// @func 0x001EE680 TargetRangeActor::Reset
 // Ends the use: the user's settings and player block value go back, the
 // script hears it; a completed use also shows the user again, hides its
 // object 0x03BA7BE9, releases the camera and lets go of the user. The actor
 // enters state 10.
-void TweenActor::Reset(bool completed)
+void TargetRangeActor::Reset(bool completed)
 {
     EntityComponent* interaction = EntityInteraction(this);
     Entity* user = InteractionUser(interaction);
@@ -2430,8 +2430,8 @@ void TweenActor::Reset(bool completed)
     EntitySetState(this, 0, 10);
 }
 
-// @func 0x001EE5A4 TweenActor::SetUserObjectVisible
-void TweenActor::SetUserObjectVisible(bool visible)
+// @func 0x001EE5A4 TargetRangeActor::SetUserObjectVisible
+void TargetRangeActor::SetUserObjectVisible(bool visible)
 {
     if (!field_358)
         return;
@@ -2444,8 +2444,8 @@ void TweenActor::SetUserObjectVisible(bool visible)
         object->SetVisible(visible, false);
 }
 
-// @func 0x001F7128 InteractivePropB::SetVisible
-void InteractivePropB::SetVisible(bool visible, bool immediate, bool children, bool components)
+// @func 0x001F7128 TimedStealProp::SetVisible
+void TimedStealProp::SetVisible(bool visible, bool immediate, bool children, bool components)
 {
     Entity::SetVisible(visible, immediate, children, components);
 }

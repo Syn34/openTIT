@@ -39,7 +39,7 @@ void HudModelSlot::Clear()
 }
 
 // @func 0x0036A5F0 HudModelSlot::Set
-void HudModelSlot::Set(const HudColorStyle* newStyle, uint32_t clip)
+void HudModelSlot::Set(const HudBinocucomCharacter* newStyle, uint32_t clip)
 {
     Clear();
     if (!newStyle)

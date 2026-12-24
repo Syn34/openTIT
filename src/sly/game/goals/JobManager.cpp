@@ -157,7 +157,7 @@ void GameWorldPostEvent(uint32_t event)
     if (g_game)
         g_game->OpenMenu(int(event));
 }
-void HudType200Transition(hud::HudObject* element)
+void HudMenuTransition(hud::HudObject* element)
 {
     if (element)
         static_cast<hud::HudHideoutMenu*>(element)->PlayTransition();
@@ -972,7 +972,7 @@ void JobManager::OnSafeSessionEnded(entity::Entity* player)
     constexpr uint32_t kEvent_SafeClosed = 0x0D;   // NOTE: event name unknown
     GameWorldSetActivePlayer(uint8_t(player->flags >> 24));
     GameWorldPostEvent(kEvent_SafeClosed);
-    HudType200Transition(hud::FindActiveType200());
+    HudMenuTransition(hud::FindActiveMenu());
 }
 
 namespace {
@@ -1520,7 +1520,7 @@ void JobManager::UpdateGoals(float dt)
             // profile (index +0x00) into its pending pair; the port keeps one record.
             g_game->progress.GetNotifyPair(&g_game->pendingCounts[1]);
             if (g_game->minigame)
-                g_game->minigame->Slot18();
+                g_game->minigame->StoreProgress();
             break;
         }
     }

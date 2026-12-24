@@ -14,10 +14,10 @@
 namespace ape::world { class ApeObj; class ApeSplineInstance; struct ApeSkeletonBone; }
 namespace ape::setting { class Setting; }
 namespace sly::camera { class CameraMode; }
-namespace sly::objects { struct ActorInstanceDesc; struct InteractivePropBInstanceDesc; struct ObjectActorInstanceDesc; struct SafeInstanceDesc; struct InteractivePropAInstanceDesc; struct SoundActorInstanceDesc; struct SoundActorB16678InstanceDesc; struct SoundActorB168E0InstanceDesc;
-                         struct SoundActorB16B48InstanceDesc; struct SoundActorB17728InstanceDesc;
-                         struct SoundActorB17270InstanceDesc; struct SoundActorB16DB0InstanceDesc;
-                         struct TweenActorInstanceDesc;
+namespace sly::objects { struct ActorInstanceDesc; struct TimedStealPropInstanceDesc; struct TeleporterActorInstanceDesc; struct SafeInstanceDesc; struct PlayerTurretInstanceDesc; struct GadgetActorInstanceDesc; struct DamageSwitchActorInstanceDesc; struct PressSwitchActorInstanceDesc;
+                         struct PressDeactivateActorInstanceDesc; struct RadiusActivateActorInstanceDesc;
+                         struct TurretActorInstanceDesc; struct DamageVolumeActorInstanceDesc;
+                         struct TargetRangeActorInstanceDesc;
                          struct TriggerVolume; }
 namespace sly::hud { class HudObject; }
 namespace sly { struct GamePlayer; }
@@ -152,13 +152,13 @@ public:
     uint32_t defFlags = 0;                   // 0x12C Flags
 };
 
-// Definition of SoundActor and base of its subclasses' definitions
+// Definition of GadgetActor and base of its subclasses' definitions
 // (vtable 0x00B15970; constructor 0x001AD7F0).
-class SoundActorDef : public ActorDef {
+class GadgetActorDef : public ActorDef {
 public:
-    explicit SoundActorDef(const ActorDefDesc& desc) : ActorDef(desc) {}
-    ~SoundActorDef() override;
-    Entity* Spawn(EntityPlacement* placement) override;   // slot 7: a SoundActor (0x001ADF30)
+    explicit GadgetActorDef(const ActorDefDesc& desc) : ActorDef(desc) {}
+    ~GadgetActorDef() override;
+    Entity* Spawn(EntityPlacement* placement) override;   // slot 7: a GadgetActor (0x001ADF30)
     // Per slot: a sound to play when it starts (non-zero name) and the
     // slot's default duration (negative: none).
     struct SlotSound {
@@ -169,27 +169,27 @@ public:
     ape::Vec3 soundOffset{};        // 0x170 where the sounds play, local to the actor
     uint32_t soundBank = 0;         // 0x180 hash 0x3A15BFAB: bank of the slot sounds
     uint32_t startSlot = 0;         // 0x184 hash "StartState": name of the slot to start in
-    float durationScale = 1.0f;     // 0x188 applied with SoundActor::kSeq_Scaled
+    float durationScale = 1.0f;     // 0x188 applied with GadgetActor::kSeq_Scaled
     uint8_t soundFlags = 0;         // 0x18C bit 7: attribute 0xBD75D672
 
 protected:
     // For subclasses that set every field themselves.
-    SoundActorDef() = default;
+    GadgetActorDef() = default;
 };
 
-// Definition of InteractivePropC, the player turret prop (vtable 0x00B17DB0,
-// 0x280 bytes). NOTE: the C++ name is historical. The attribute hash of each
+// Definition of PlayerTurret, the player turret prop (vtable 0x00B17DB0,
+// 0x280 bytes). The attribute hash of each
 // field is given; the meanings are mostly unknown.
-class InteractivePropADef : public ActorDef {
+class PlayerTurretDef : public ActorDef {
 public:
     // The actor fields, then its own (0x001DC5F8).
-    explicit InteractivePropADef(const struct InteractivePropADefDesc& desc);
-    ~InteractivePropADef() override;
+    explicit PlayerTurretDef(const struct PlayerTurretDefDesc& desc);
+    ~PlayerTurretDef() override;
     uint32_t frameObjectName = 0;       // 0x130 hash 0x0A2E921E: object giving the turret's base frame
     ape::Vec3 field_140{};              // 0x140 attribute 0x81785FF8
     uint32_t field_150 = 0;             // 0x150 hash 0x7242FC8F (an object)
     ape::Vec3 aimOffset{};              // 0x160 (12 bytes used) aim point, local to the prop's frame (0xCC0D6864)
-    uint8_t interactionFlags[6] = {};   // 0x170 per interaction kind (InteractivePropC)
+    uint8_t interactionFlags[6] = {};   // 0x170 per interaction kind (PlayerTurret)
     uint32_t field_178 = 0;             // 0x178 hash 0xFC8AFCD5
     uint32_t field_17C = 0;             // 0x17C hash 0xA7E293B8 (a bone or object)
     ape::Vec3 field_180{};              // 0x180 attribute 0x3818B318
@@ -199,7 +199,7 @@ public:
     uint32_t field_1A4 = 0;             // 0x1A4 hash 0x753EE781
     ape::Vec3 field_1B0{};              // 0x1B0 attribute 0x1FAF38A1
     ape::Vec4 rotation1C0{0.0f, 0.0f, 0.0f, 1.0f};   // 0x1C0 from Euler degrees 0x66E10869
-    float floats1D0[4] = {};            // 0x1D0 (see InteractivePropADefDesc)
+    float floats1D0[4] = {};            // 0x1D0 (see PlayerTurretDefDesc)
     uint32_t field_1E0 = 0;             // 0x1E0 hash 0x4205E7F3
     float floats1E4[7] = {};            // 0x1E4
     bool field_200 = true;              // 0x200 attribute 0xEC4A7369
@@ -212,18 +212,18 @@ public:
     bool bools268[3] = {};              // 0x268 attributes 0x8F16DBE7, 0x3FF0E768, 0xF29E7002
     float floats26C[3] = {-1.0f, -1.0f, -1.0f};   // 0x26C phantom sizes (attributes 0x1F8A5F77, 0x17C27FD0, 0x81A11BFE)
     float field_278[2] = {};            // 0x278 placement default (radians)
-    // Slot 7: an InteractivePropC (the turret) aimed at the placement's
+    // Slot 7: an PlayerTurret (the turret) aimed at the placement's
     // pitch and yaw (the definition's defaults otherwise) (0x001DD20C).
     Entity* Spawn(EntityPlacement* placement) override;
 };
 
-// The definition InteractivePropA actually uses (vtable 0x00B17B88).
+// The definition InteractiveProp actually uses (vtable 0x00B17B88).
 // NOTE: only the flag its overrides read is modelled.
-class InteractivePropAUseDef : public ActorDef {
+class InteractivePropDef : public ActorDef {
 public:
-    explicit InteractivePropAUseDef(const ActorDefDesc& desc) : ActorDef(desc) {}
-    ~InteractivePropAUseDef() override;
-    Entity* Spawn(EntityPlacement* placement) override;   // slot 7: an InteractivePropA
+    explicit InteractivePropDef(const ActorDefDesc& desc) : ActorDef(desc) {}
+    ~InteractivePropDef() override;
+    Entity* Spawn(EntityPlacement* placement) override;   // slot 7: an InteractiveProp
     uint32_t sharedUse = 0;         // 0x130 non-zero: several users at once
 };
 
@@ -437,10 +437,10 @@ private:
 
 // Interactive prop that refuses player interaction while its definition says
 // so (vtable 0x00B17BB8, 0x1B0 bytes; slot 76 0x001DC3A8).
-class InteractivePropA : public ActorEntity {
+class InteractiveProp : public ActorEntity {
 public:
     using ActorEntity::ActorEntity;
-    ~InteractivePropA() override;
+    ~InteractiveProp() override;
     bool Update(float dt) override;
     // A player may not use the prop while one user holds it and the player
     // is busy (player block +0x10DC positive, unless the driver is idle).
@@ -516,12 +516,12 @@ public:
 
 // Interactive prop driven by an anim script variable (vtable 0x00B18908,
 // 0x240 bytes; slot 76 0x001F6808).
-class InteractivePropB : public ActorEntity {
+class TimedStealProp : public ActorEntity {
 public:
     // Placement values; spawns the attached entity at once when the
     // placement asks for it (0x001F54E8).
-    explicit InteractivePropB(const objects::InteractivePropBInstanceDesc& desc);
-    ~InteractivePropB() override;
+    explicit TimedStealProp(const objects::TimedStealPropInstanceDesc& desc);
+    ~TimedStealProp() override;
     void SetVisible(bool visible, bool immediate, bool children, bool components) override;
     bool Release(bool kill) override;                 // slot 10
     // Takes over the interacting entity's transform and starts state 1.
@@ -562,22 +562,21 @@ public:
 
 // The player turret ("Entity.PlayerTurret.*" tuning): an interactive prop
 // with two phantoms (vtable 0x00B17DF8; destructor
-// 0x00756758). NOTE: its definition is the class at
-// 0x00B17DB0, which ActorEntities.h calls InteractivePropADef.
-class InteractivePropC : public ActorEntity {
+// 0x00756758).
+class PlayerTurret : public ActorEntity {
 public:
     // Finds the gun, seat and frame objects of the definition, takes the
     // base frame and aim angles, hooks the shot callback into the weapon,
     // builds the two range phantoms (definition floats204[12..14] and
     // floats26C) and finds the HUD elements (0x001DCBA0).
-    explicit InteractivePropC(const objects::InteractivePropAInstanceDesc& desc);
-    // @func 0x00756758 InteractivePropC::~InteractivePropC
-    // @func 0x00756810 InteractivePropC::~InteractivePropC (deleting)
-    // @func 0x00756B44 InteractivePropC::~InteractivePropC (thunk, +0x17C)
-    // @func 0x007569B4 InteractivePropC::~InteractivePropC (deleting thunk, +0x17C)
-    // @func 0x00756A88 InteractivePropC::~InteractivePropC (thunk, +0x180)
-    // @func 0x007568E0 InteractivePropC::~InteractivePropC (deleting thunk, +0x180)
-    ~InteractivePropC() override = default;
+    explicit PlayerTurret(const objects::PlayerTurretInstanceDesc& desc);
+    // @func 0x00756758 PlayerTurret::~PlayerTurret
+    // @func 0x00756810 PlayerTurret::~PlayerTurret (deleting)
+    // @func 0x00756B44 PlayerTurret::~PlayerTurret (thunk, +0x17C)
+    // @func 0x007569B4 PlayerTurret::~PlayerTurret (deleting thunk, +0x17C)
+    // @func 0x00756A88 PlayerTurret::~PlayerTurret (thunk, +0x180)
+    // @func 0x007568E0 PlayerTurret::~PlayerTurret (deleting thunk, +0x180)
+    ~PlayerTurret() override = default;
     bool Release(bool kill) override;                 // slot 10
     // Slot 62: a character takes the turret: carrying the key object (it
     // is dropped and the turret opens, state 2) or with the turret open
@@ -756,14 +755,14 @@ public:
     float fireHoldTime = 0.0f;                // 0x2C4 time the fire button has been held
 };
 
-// HUD time and texts of the turret prompts (see InteractivePropC).
+// HUD time and texts of the turret prompts (see PlayerTurret).
 extern float g_turretPromptTime;
 extern const char* g_turretPromptTextA;
 extern const char* g_turretPromptTextB;
 
 // Actor with seven per-instance sounds (vtable 0x00B159B8); base of the
 // three classes below.
-class SoundActor : public ActorEntity {
+class GadgetActor : public ActorEntity {
 public:
     // Slot names (0x00AD139C); they double as the anim script's state names.
     // NOTE: the strings are not known.
@@ -772,9 +771,9 @@ public:
     // The seven slot sounds of the definition with the instance's durations
     // (unset ones from the definition), the slot states, the starting slot
     // and the held flag (0x001ADD08).
-    explicit SoundActor(const objects::SoundActorInstanceDesc& desc);
-    SoundActor() = default;
-    ~SoundActor() override;
+    explicit GadgetActor(const objects::GadgetActorInstanceDesc& desc);
+    GadgetActor() = default;
+    ~GadgetActor() override;
     // Finds each slot's state in the anim script and the slot timer, the
     // script's float variable 0xBBBC16FF (0x001ADB14).
     void ResolveSlotStates();
@@ -840,11 +839,11 @@ public:
 };
 
 // vtable 0x00B16B48 (0x260 bytes).
-class SoundActorB16B48 : public SoundActor {
+class PressDeactivateActor : public GadgetActor {
 public:
     // Collects the bodies of the definition's light parts (0x001C2BE0).
-    explicit SoundActorB16B48(const objects::SoundActorB16B48InstanceDesc& desc);
-    ~SoundActorB16B48() override;
+    explicit PressDeactivateActor(const objects::PressDeactivateActorInstanceDesc& desc);
+    ~PressDeactivateActor() override;
     // Slot 65: only while layer 0 is in state 1.
     bool Slot65() override;
     // Slot 105: slot 1 also clears the lit flag and switches the light on.
@@ -875,13 +874,13 @@ public:
     uint8_t lightFlags = 0;                   // 0x25C
 };
 
-// Definition of SoundActorB16B48. NOTE: only the options its timers read.
-class SoundActorB16B48Def : public SoundActorDef {
+// Definition of PressDeactivateActor. NOTE: only the options its timers read.
+class PressDeactivateActorDef : public GadgetActorDef {
 public:
     // The sound actor fields, then the two lists and the options (0x001C1D4C).
-    explicit SoundActorB16B48Def(const struct SoundActorB16B48DefDesc& desc);
+    explicit PressDeactivateActorDef(const struct PressDeactivateActorDefDesc& desc);
     Entity* Spawn(EntityPlacement* placement) override;   // slot 7 (0x001C2E20)
-    ~SoundActorB16B48Def() override;
+    ~PressDeactivateActorDef() override;
     ape::ApeTArray<uint32_t> lightNames; // 0x190 names of the light objects
     ape::ApeTArray<int32_t> bodyParts; // 0x1A4 part index of each light body
     float field_1B8 = -1.0f;           // 0x1B8 placement default (attribute "ActivationTime")
@@ -893,22 +892,22 @@ public:
 
 // Sound actor with a two-way switch (vtable 0x00B16678; destructor
 // 0x0075420C).
-class SoundActorB16678 : public SoundActor {
+class DamageSwitchActor : public GadgetActor {
 public:
     // The switch position, reset time and options of the placement (inlined
     // in the definition's Spawn 0x001BEFE8).
-    explicit SoundActorB16678(const objects::SoundActorB16678InstanceDesc& desc);
-    // @func 0x0075420C SoundActorB16678::~SoundActorB16678
-    // @func 0x0075424C SoundActorB16678::~SoundActorB16678 (deleting)
+    explicit DamageSwitchActor(const objects::DamageSwitchActorInstanceDesc& desc);
+    // @func 0x0075420C DamageSwitchActor::~DamageSwitchActor
+    // @func 0x0075424C DamageSwitchActor::~DamageSwitchActor (deleting)
     // Slot 75: the switch always takes part in interactions.
-    // @func 0x00754428 SoundActorB16678::InteractionNeeds
+    // @func 0x00754428 DamageSwitchActor::InteractionNeeds
     uint32_t InteractionNeeds(int kind, Entity* other) override { (void)kind; (void)other; return 1; }
-    // @func 0x007543E0 SoundActorB16678::~SoundActorB16678 (thunk, +0x17C)
-    // @func 0x00754328 SoundActorB16678::~SoundActorB16678 (deleting thunk, +0x17C)
-    // @func 0x00754398 SoundActorB16678::~SoundActorB16678 (thunk, +0x180)
-    // @func 0x007542B8 SoundActorB16678::~SoundActorB16678 (deleting thunk, +0x180)
-    ~SoundActorB16678() override = default;
-    // The class carries its own copy of SoundActor::Release (0x001BF794).
+    // @func 0x007543E0 DamageSwitchActor::~DamageSwitchActor (thunk, +0x17C)
+    // @func 0x00754328 DamageSwitchActor::~DamageSwitchActor (deleting thunk, +0x17C)
+    // @func 0x00754398 DamageSwitchActor::~DamageSwitchActor (thunk, +0x180)
+    // @func 0x007542B8 DamageSwitchActor::~DamageSwitchActor (deleting thunk, +0x180)
+    ~DamageSwitchActor() override = default;
+    // The class carries its own copy of GadgetActor::Release (0x001BF794).
     bool Release(bool kill) override;
     bool AdvanceTo2(float elapsed, float duration) override;   // only while armed
     bool AdvanceTo5(float elapsed, float duration) override;
@@ -941,18 +940,18 @@ public:
 };
 
 // vtable 0x00B168E0 (destructor 0x0075458C).
-class SoundActorB168E0 : public SoundActor {
+class PressSwitchActor : public GadgetActor {
 public:
     // The placement value and flags, and the body of the definition's part
     // (0x001C08AC).
-    explicit SoundActorB168E0(const objects::SoundActorB168E0InstanceDesc& desc);
-    // @func 0x0075458C SoundActorB168E0::~SoundActorB168E0
-    // @func 0x007545CC SoundActorB168E0::~SoundActorB168E0 (deleting)
-    // @func 0x00754760 SoundActorB168E0::~SoundActorB168E0 (thunk, +0x17C)
-    // @func 0x007546A8 SoundActorB168E0::~SoundActorB168E0 (deleting thunk, +0x17C)
-    // @func 0x00754718 SoundActorB168E0::~SoundActorB168E0 (thunk, +0x180)
-    // @func 0x00754638 SoundActorB168E0::~SoundActorB168E0 (deleting thunk, +0x180)
-    ~SoundActorB168E0() override = default;
+    explicit PressSwitchActor(const objects::PressSwitchActorInstanceDesc& desc);
+    // @func 0x0075458C PressSwitchActor::~PressSwitchActor
+    // @func 0x007545CC PressSwitchActor::~PressSwitchActor (deleting)
+    // @func 0x00754760 PressSwitchActor::~PressSwitchActor (thunk, +0x17C)
+    // @func 0x007546A8 PressSwitchActor::~PressSwitchActor (deleting thunk, +0x17C)
+    // @func 0x00754718 PressSwitchActor::~PressSwitchActor (thunk, +0x180)
+    // @func 0x00754638 PressSwitchActor::~PressSwitchActor (deleting thunk, +0x180)
+    ~PressSwitchActor() override = default;
     // Slot 4: the target spline is looked up once (script variable, the
     // object's hierarchy, the level splines); after slot 3 is reached the
     // event goes out to field_234 (once only with flag bit 6) (0x001C111C).
@@ -965,8 +964,8 @@ public:
     // in response (0x001C12F8).
     bool PostUpdate(float dt) override;
 
-    void* partBody = nullptr;      // 0x22C body of SoundActorB168E0Def::field_190's part, or null
-    void* targetSpline = nullptr;  // 0x230 spline named by SoundActorB168E0Def::field_194
+    void* partBody = nullptr;      // 0x22C body of PressSwitchActorDef::field_190's part, or null
+    void* targetSpline = nullptr;  // 0x230 spline named by PressSwitchActorDef::field_194
     int32_t field_234 = -1;        // 0x234
     float field_238 = 0.0f;        // 0x238 placement value (attribute 0x08C08CA8)
     float lockTimer = 0.0f;        // 0x23C counts down the player's held flag (field_238)
@@ -978,18 +977,18 @@ public:
 
 // Sound actor with up to six damage trigger volumes that move with it
 // (vtable 0x00B16DB0; destructor 0x00754B74).
-class SoundActorB16DB0 : public SoundActor {
+class DamageVolumeActor : public GadgetActor {
 public:
     // The placement's settings and, for every volume with a size, a damage
     // trigger named "<name>_trgNN" (0x001C5A80).
-    explicit SoundActorB16DB0(const objects::SoundActorB16DB0InstanceDesc& desc);
-    // @func 0x00754B74 SoundActorB16DB0::~SoundActorB16DB0
-    // @func 0x00754BB4 SoundActorB16DB0::~SoundActorB16DB0 (deleting)
-    // @func 0x00754D48 SoundActorB16DB0::~SoundActorB16DB0 (thunk, +0x17C)
-    // @func 0x00754C90 SoundActorB16DB0::~SoundActorB16DB0 (deleting thunk, +0x17C)
-    // @func 0x00754D00 SoundActorB16DB0::~SoundActorB16DB0 (thunk, +0x180)
-    // @func 0x00754C20 SoundActorB16DB0::~SoundActorB16DB0 (deleting thunk, +0x180)
-    ~SoundActorB16DB0() override = default;
+    explicit DamageVolumeActor(const objects::DamageVolumeActorInstanceDesc& desc);
+    // @func 0x00754B74 DamageVolumeActor::~DamageVolumeActor
+    // @func 0x00754BB4 DamageVolumeActor::~DamageVolumeActor (deleting)
+    // @func 0x00754D48 DamageVolumeActor::~DamageVolumeActor (thunk, +0x17C)
+    // @func 0x00754C90 DamageVolumeActor::~DamageVolumeActor (deleting thunk, +0x17C)
+    // @func 0x00754D00 DamageVolumeActor::~DamageVolumeActor (thunk, +0x180)
+    // @func 0x00754C20 DamageVolumeActor::~DamageVolumeActor (deleting thunk, +0x180)
+    ~DamageVolumeActor() override = default;
     bool Release(bool kill) override;
     // Slot 4: first-update lookups (spline variable, attached entity), the
     // volumes that follow a bone or object, then the occupancy update.
@@ -1034,8 +1033,8 @@ public:
     Tracked tracked[6];            // 0x248
 };
 
-// Definition of SoundActorB16DB0. NOTE: only the flag its timer reads.
-class SoundActorB16DB0Def : public SoundActorDef {
+// Definition of DamageVolumeActor. NOTE: only the flag its timer reads.
+class DamageVolumeActorDef : public GadgetActorDef {
 public:
     // One tracked trigger volume (0x50 bytes; "Trigger" children).
     struct Volume {
@@ -1049,14 +1048,14 @@ public:
     };
     static constexpr int kVolumeCount = 6;
     // The sound actor fields, then its own (0x001C463C).
-    explicit SoundActorB16DB0Def(const struct SoundActorB16DB0DefDesc& desc);
+    explicit DamageVolumeActorDef(const struct DamageVolumeActorDefDesc& desc);
     Entity* Spawn(EntityPlacement* placement) override;   // slot 7 (0x001C6528)
-    ~SoundActorB16DB0Def() override;
+    ~DamageVolumeActorDef() override;
     ape::Vec3 angles{};            // 0x190 attribute 0x3C6AE50B (degrees in the file)
     float field_1A0 = 0.0f;        // 0x1A0 attribute 0x7D873487 (not negative)
     float triggerDelay = -1.0f;    // 0x1A4 time in state 4 before the triggers report (0x7BC2B446)
     float field_1A8 = 0.0f;        // 0x1A8 attribute 0x1B75F0DA (not negative)
-    // Placement defaults (SoundActorB16DB0Placement +0x110..+0x11C).
+    // Placement defaults (DamageVolumeActorPlacement +0x110..+0x11C).
     uint32_t field_1AC = 0;        // 0x1AC hash "ActivationSpln"
     uint32_t field_1B0 = 0;        // 0x1B0 hash 0x53FFAFC2
     float field_1B4 = -1.0f;       // 0x1B4 attribute "DetectRadius"
@@ -1071,17 +1070,17 @@ public:
 
 // Sound actor with up to six wind trigger volumes that move with it
 // (vtable 0x00B17008; destructor 0x00754E18).
-class SoundActorB17008 : public SoundActor {
+class WindVolumeActor : public GadgetActor {
 public:
     // The attach points and wind triggers of the definition's volumes (0x001C8DB8).
-    explicit SoundActorB17008(const objects::SoundActorInstanceDesc& desc);
-    // @func 0x00754E18 SoundActorB17008::~SoundActorB17008
-    // @func 0x00754E58 SoundActorB17008::~SoundActorB17008 (deleting)
-    // @func 0x00754FEC SoundActorB17008::~SoundActorB17008 (thunk, +0x17C)
-    // @func 0x00754F34 SoundActorB17008::~SoundActorB17008 (deleting thunk, +0x17C)
-    // @func 0x00754FA4 SoundActorB17008::~SoundActorB17008 (thunk, +0x180)
-    // @func 0x00754EC4 SoundActorB17008::~SoundActorB17008 (deleting thunk, +0x180)
-    ~SoundActorB17008() override = default;
+    explicit WindVolumeActor(const objects::GadgetActorInstanceDesc& desc);
+    // @func 0x00754E18 WindVolumeActor::~WindVolumeActor
+    // @func 0x00754E58 WindVolumeActor::~WindVolumeActor (deleting)
+    // @func 0x00754FEC WindVolumeActor::~WindVolumeActor (thunk, +0x17C)
+    // @func 0x00754F34 WindVolumeActor::~WindVolumeActor (deleting thunk, +0x17C)
+    // @func 0x00754FA4 WindVolumeActor::~WindVolumeActor (thunk, +0x180)
+    // @func 0x00754EC4 WindVolumeActor::~WindVolumeActor (deleting thunk, +0x180)
+    ~WindVolumeActor() override = default;
     bool Release(bool kill) override;
     // Slot 4: the volumes follow their attach points while the actor moves
     // with its world object.
@@ -1106,28 +1105,28 @@ public:
 
 // vtable 0x00B17728 (destructor 0x00755374): the
 // sequence only advances from slot 6 back to 1.
-class SoundActorB17728 : public SoundActor {
+class RadiusActivateActor : public GadgetActor {
 public:
     // The attached entity's name and the squared range of the placement
     // (inlined in the definition's Spawn 0x001D40A8).
-    explicit SoundActorB17728(const objects::SoundActorB17728InstanceDesc& desc);
-    // @func 0x00755374 SoundActorB17728::~SoundActorB17728
-    // @func 0x007553B4 SoundActorB17728::~SoundActorB17728 (deleting)
-    // @func 0x00755548 SoundActorB17728::~SoundActorB17728 (thunk, +0x17C)
-    // @func 0x00755490 SoundActorB17728::~SoundActorB17728 (deleting thunk, +0x17C)
-    // @func 0x00755500 SoundActorB17728::~SoundActorB17728 (thunk, +0x180)
-    // @func 0x00755420 SoundActorB17728::~SoundActorB17728 (deleting thunk, +0x180)
-    ~SoundActorB17728() override = default;
+    explicit RadiusActivateActor(const objects::RadiusActivateActorInstanceDesc& desc);
+    // @func 0x00755374 RadiusActivateActor::~RadiusActivateActor
+    // @func 0x007553B4 RadiusActivateActor::~RadiusActivateActor (deleting)
+    // @func 0x00755548 RadiusActivateActor::~RadiusActivateActor (thunk, +0x17C)
+    // @func 0x00755490 RadiusActivateActor::~RadiusActivateActor (deleting thunk, +0x17C)
+    // @func 0x00755500 RadiusActivateActor::~RadiusActivateActor (thunk, +0x180)
+    // @func 0x00755420 RadiusActivateActor::~RadiusActivateActor (deleting thunk, +0x180)
+    ~RadiusActivateActor() override = default;
     bool Release(bool kill) override;
     // The first update looks the attached entity up by name.
     bool Update(float dt) override;                   // slot 4
-    // @func 0x001D4B6C SoundActorB17728::AdvanceTo2
+    // @func 0x001D4B6C RadiusActivateActor::AdvanceTo2
     bool AdvanceTo2(float, float) override { return true; }
-    // @func 0x001D4B74 SoundActorB17728::AdvanceTo4
+    // @func 0x001D4B74 RadiusActivateActor::AdvanceTo4
     bool AdvanceTo4(float, float) override { return true; }
-    // @func 0x001D4B7C SoundActorB17728::AdvanceTo5
+    // @func 0x001D4B7C RadiusActivateActor::AdvanceTo5
     bool AdvanceTo5(float, float) override { return true; }
-    // @func 0x001D4B84 SoundActorB17728::AdvanceTo6
+    // @func 0x001D4B84 RadiusActivateActor::AdvanceTo6
     bool AdvanceTo6(float, float) override { return true; }
     bool AdvanceWrap(float elapsed, float duration) override;
     // Slot 5: opens (slot 2) or closes (slot 6) when holdWrap changes, except
@@ -1146,24 +1145,24 @@ public:
 };
 
 // Gadget turret (vtable 0x00B17270, 0x360 bytes; entity type bit 57).
-// NOTE: identified from the turret hooks of the level scripts.
-class SoundActorB17270 : public SoundActor {
+// The definition element is "Turret".
+class TurretActor : public GadgetActor {
 public:
     // Identity frames, aim straight ahead, the placement's values, the aim
     // parts; the rest aim follows the aim frame's z axis (level when the
     // placement says so) and the weapon learns the turret's collision group
     // and shot callback (0x001CB000).
-    explicit SoundActorB17270(const objects::SoundActorB17270InstanceDesc& desc);
-    ~SoundActorB17270() override;
+    explicit TurretActor(const objects::TurretActorInstanceDesc& desc);
+    ~TurretActor() override;
     // The weapon's shot callback (descriptor 0x00F33568): a shot of the
     // turret's weapon sets flags357 bit 6 (0x001CF5E0).
     static void OnWeaponShot(Entity* owner);
     // Offers interaction kind 2 (bit value 4).
-    // @func 0x001CEC84 SoundActorB17270::InteractionOffer
+    // @func 0x001CEC84 TurretActor::InteractionOffer
     uint32_t InteractionOffer(int kind, Entity* other) override { (void)kind; (void)other; return 4; }
     // The sequence only moves while layer 1 is idle and the actor is engaged
     // (+0x356); slot 2 never advances on its own.
-    // @func 0x001CF700 SoundActorB17270::AdvanceTo2
+    // @func 0x001CF700 TurretActor::AdvanceTo2
     bool AdvanceTo2(float, float) override { return true; }
     bool AdvanceTo3(float elapsed, float duration) override;
     bool AdvanceTo4(float elapsed, float duration) override;
@@ -1216,7 +1215,7 @@ public:
     void SetCurrentAim(const ape::Vec3& direction);
     // Layer 2 while layer 1 is turning (state 1), for layer 0 states 2
     // (towards the wanted aim) and 6 (back to the rest aim): notes the turn
-    // side, waits until the aim is within SoundActorB17270Def::field_1D8 and
+    // side, waits until the aim is within TurretActorDef::field_1D8 and
     // plays the matching script state, then hands back to layer 1 (state 2
     // also starts the cool-down) (0x001CD510).
     void UpdateTurning();
@@ -1226,7 +1225,7 @@ public:
     void UpdateFiring(float dt);
     // Drops targets that are gone (entity flag 18 clear), then picks the
     // one to aim at: the only target, the next one after a shot (in order
-    // or at random, SoundActorB17270Def::mode), or without targets the
+    // or at random, TurretActorDef::mode), or without targets the
     // nearest player in the linked trigger (or anywhere, with field_1E6).
     // The weapon aims at it and the wanted aim points at its aim point (or
     // along the weapon's launch direction) (0x001CDB20).
@@ -1236,7 +1235,7 @@ public:
     // added) or on the turret (0x001CE92C).
     ape::Vec3 GetAimPoint() override;
     // Slot 5: follows the ranges, picks a target, turns the current aim
-    // towards the wanted aim (at SoundActorB17270Def::field_1D4 radians a
+    // towards the wanted aim (at TurretActorDef::field_1D4 radians a
     // second, snapping once it would pass it), runs the turning/firing
     // layers, poses the parts and keeps the weapon and the combat component
     // firing only while engaged.
@@ -1264,7 +1263,7 @@ public:
     ape::Vec3 currentAim{};                   // 0x2D0 unit direction
     EntityComponent* weapon = nullptr;        // 0x2E0 skin component; its +0x4D0 is the shot interval
     EntityComponent* component03 = nullptr;   // 0x2E4 component of type 3
-    int32_t aimBoneIndex = -1;                // 0x2E8 bone of SoundActorB17270Def::aimPartName
+    int32_t aimBoneIndex = -1;                // 0x2E8 bone of TurretActorDef::aimPartName
     ape::world::ApeObj* aimBoneObject = nullptr;   // 0x2EC the object of that name when no bone
     Entity* linked = nullptr;                 // 0x2F0 released on kill
     uint32_t field_2F4 = 0;                   // 0x2F4 placement hash (attribute 0x53FFAFC2)
@@ -1290,9 +1289,9 @@ public:
     // and the second the aim frame; otherwise the aim bone (in world space),
     // the aim object or the entity gives the aim frame (0x001CAAEC).
     void UpdateAimFrames();
-    ape::world::ApeObj* aimObject = nullptr;  // 0x340 SoundActorB17270Def::aimPartName when not a bone
-    ape::world::ApeObj* object_344 = nullptr; // 0x344 SoundActorB17270Def::field_194
-    ape::world::ApeObj* object_348 = nullptr; // 0x348 SoundActorB17270Def::field_198
+    ape::world::ApeObj* aimObject = nullptr;  // 0x340 TurretActorDef::aimPartName when not a bone
+    ape::world::ApeObj* object_344 = nullptr; // 0x344 TurretActorDef::field_194
+    ape::world::ApeObj* object_348 = nullptr; // 0x348 TurretActorDef::field_198
     ape::world::ApeSkeletonBone* aimParentBone = nullptr;   // 0x34C parent of the aim bone
     ape::world::ApeSkeletonBone* aimBone = nullptr;         // 0x350
     uint8_t flags354 = 0;                     // 0x354 bit 7: the linked trigger was looked up
@@ -1302,14 +1301,14 @@ public:
 };
 
 // Sentry light (vtable 0x00B174C0, 0x3D0 bytes; entity type bit 27 of
-// +0xC4). NOTE: identified from the sentry light hooks of the level scripts.
-class SoundActorB174C0 : public SoundActor {
+// +0xC4); the definition element is "SentryLight".
+class SentryLightActor : public GadgetActor {
 public:
     // The patrol stops and settings of the description, the light and gun
     // components, the aim and second parts (bones or objects of the
     // definition's two names) and their frames, then Reset (0x001D1170).
-    explicit SoundActorB174C0(const struct SoundActorB174C0InstanceDesc& desc);
-    ~SoundActorB174C0() override;
+    explicit SentryLightActor(const struct SentryLightActorInstanceDesc& desc);
+    ~SentryLightActor() override;
     // Slot 4: the activation trigger switches the light on and off; while on,
     // the light moves along its spline between the patrol stops (pausing
     // at them) and its parts follow (0x001D2370).
@@ -1329,10 +1328,10 @@ public:
     // Follows another spline with the same number of points (restarting);
     // null only forgets the spline (0x001D3968).
     void SetSpline(ape::world::ApeSplineInstance* newSpline);
-    // The class carries its own copy of SoundActor::Release (0x001D20D0).
+    // The class carries its own copy of GadgetActor::Release (0x001D20D0).
     bool Release(bool kill) override;
     // Turns the patrol around: bits 30 and 31 both become the inverse of bit 31.
-    // @func 0x001D3A00 SoundActorB174C0::ReversePatrol
+    // @func 0x001D3A00 SentryLightActor::ReversePatrol
     void ReversePatrol()
     {
         const bool wasReversed = (lightFlags & 0x80000000u) != 0;
@@ -1426,12 +1425,12 @@ public:
 // Actor holding a world object reference (vtable 0x00B18488, 0x200 bytes).
 // NOTE: this is the teleporter ("Sly_Teleporter" settings, "Teleporter"
 // definition element).
-class ObjectActor : public ActorEntity {
+class TeleporterActor : public ActorEntity {
 public:
     // Keeps the destination; a destination object in this level is looked
     // up and referenced (0x001EB478).
-    explicit ObjectActor(const objects::ObjectActorInstanceDesc& desc);
-    ~ObjectActor() override;
+    explicit TeleporterActor(const objects::TeleporterActorInstanceDesc& desc);
+    ~TeleporterActor() override;
     // Slot 62: asks the game for the trip (game state layer 1 state 7) with
     // the destination; refused while the teleporter does not teleport.
     bool InteractionBegin(Entity* user) override;
@@ -1454,15 +1453,15 @@ void AssociateTeleporter(ape::setting::Setting* setting, const char* objectName,
 // Actor with two tweens and two arrays (vtable 0x00B186C8). NOTE: it is the
 // target range ("Entity.TgtRange.*" tuning: its camera leaves over
 // CamPopTime).
-class TweenActor : public ActorEntity {
+class TargetRangeActor : public ActorEntity {
 public:
     // The aim limits, flight time and camera FOV from the description (the
     // Entity.TgtRange tunables where it leaves them at zero), the two
     // definitions it fires and offers, the reticle HUD with its four parts
     // (hidden) and material, the lock-on HUD, and the lock-on phantom
     // (0x001EBDF0).
-    explicit TweenActor(const objects::TweenActorInstanceDesc& desc);
-    ~TweenActor() override;
+    explicit TargetRangeActor(const objects::TargetRangeActorInstanceDesc& desc);
+    ~TargetRangeActor() override;
     bool Update(float dt) override;
     bool PostUpdate(float dt) override;
     // The actor places itself; the base transform update is skipped.
@@ -1643,7 +1642,7 @@ public:
     // 0x348 names[3]: the instance name (world object +0xCC) of the target
     // the lock-on test reports; the mega knight fight sets it on its ropes.
     uint32_t field_348 = 0;
-    // @func 0x001EBDE4 TweenActor::SetTargetName
+    // @func 0x001EBDE4 TargetRangeActor::SetTargetName
     void SetTargetName(uint32_t name) { field_348 = name; }
     hud::HudObject* reticleHud = nullptr;     // 0x34C HUD element names[8]
     uint32_t field_390[4] = {};               // 0x390 names[4..7] (0x398 defaults to 0xF0223814)
@@ -1678,7 +1677,7 @@ public:
     IntTween tween_36C;                       // 0x36C
     ape::ApeTArray<ape::world::ApeObj*> reticleParts;   // 0x3A0 parts 0x2C33A9C1..C4 of the reticle HUD
 
-    // -- the range's state machine (layer 0; sly/entity/TweenActorStates.cpp) --
+    // -- the range's state machine (layer 0; sly/entity/TargetRangeStates.cpp) --
     enum RangeState : int {
         kTween_Idle = 0,         // waiting for a user
         kTween_Attach = 1,       // the user steps up, the camera comes in

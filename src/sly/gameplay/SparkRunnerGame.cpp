@@ -1,4 +1,4 @@
-// openTIT - The Spark Runner hacking game (MinigameB206A8, the level game
+// openTIT - The Spark Runner hacking game (SparkRunnerGame, the level game
 // mode 2): the tilted board, rails and rail jumps, the trail ribbon, the
 // top-down camera, the countdown, pause overlay and high scores.
 #include "sly/gameplay/MinigameClasses.h"
@@ -53,7 +53,7 @@ namespace sly {
 namespace gameplay {
 
 float g_sparkRunnerRailSpeed = 0.0f;
-float MinigameB206A8::s_savedHudCollectLifetime = 0.0f;
+float SparkRunnerGame::s_savedHudCollectLifetime = 0.0f;
 
 namespace {
 
@@ -124,7 +124,7 @@ const ape::Vec3 kZero{0.0f, 0.0f, 0.0f, 0.0f};
 const ape::Vec3 kUp{0.0f, 1.0f, 0.0f, 0.0f};
 // Directions of the four jump markers: up, down, left and right on the
 // stick (0x00F65808: 0x01164B70, 0x01164BA0, 0x01164B50, 0x01164B80).
-const ape::Vec3 kJumpDirections[MinigameB206A8::kJumpMarkers] = {
+const ape::Vec3 kJumpDirections[SparkRunnerGame::kJumpMarkers] = {
     {0.0f, 0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, -1.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 0.0f}, {-1.0f, 0.0f, 0.0f, 0.0f}};
 
 const LevelParams* Level() { return g_game ? g_game->levelParams : nullptr; }
@@ -185,13 +185,13 @@ void SetBoardGravity(void* body, const ape::Vec3& gravity) { entity::RigidBodySe
 
 } // namespace
 
-// @func 0x003E43B0 MinigameB206A8::Slot12
+// @func 0x003E43B0 SparkRunnerGame::PrepareRender
 // The trail ribbon: from the newest point back, each pair of consecutive
 // live points makes a quad half the ball's bounding radius wide on either
 // side, across the trail in the ground plane. Alpha follows each point's
 // strength (x256, clamped to 0..255); texture v runs 0 at the newer point to
 // 1 at the older one.
-void MinigameB206A8::Slot12()
+void SparkRunnerGame::PrepareRender()
 {
     entity::Entity* ball = GetGame()->players[0].character;
     if (!ball || !ball->HasTypeBit(kTypeBit_Ball))
@@ -266,8 +266,8 @@ void MinigameB206A8::Slot12()
     list->EndPrimitive();
 }
 
-// @func 0x003E6058 MinigameB206A8::Reset
-void MinigameB206A8::Reset()
+// @func 0x003E6058 SparkRunnerGame::Reset
+void SparkRunnerGame::Reset()
 {
     SlyGame* sly = GetGame();
     overlayItems.Clear();
@@ -320,9 +320,9 @@ void MinigameB206A8::Reset()
             }
             auto* prop = static_cast<entity::RigidProp*>(ball);
             if (level->flags & kLevelFlag_KeepScore) {
-                score = MinigameB20748::s_savedA4;
+                score = AlterEgoGame::s_savedA4;
             } else {
-                MinigameB20748::s_savedA4 = 0;
+                AlterEgoGame::s_savedA4 = 0;
                 score = 0;
             }
             prop->score = score;
@@ -349,8 +349,8 @@ void MinigameB206A8::Reset()
     }
 }
 
-// @func 0x003E6698 MinigameB206A8::Slot21
-void MinigameB206A8::Slot21()
+// @func 0x003E6698 SparkRunnerGame::CleanUp
+void SparkRunnerGame::CleanUp()
 {
     g_itemCollectHudCollectLifetimeMax.SetFloat(s_savedHudCollectLifetime);
 
@@ -380,12 +380,12 @@ void MinigameB206A8::Slot21()
     audio::StopVoice(railVoice, true);
     delete[] velocitySamples;
     velocitySamples = nullptr;
-    hud::ShowType4000ByName(kHud_StartText, false, true, false);
+    hud::ShowSubtitleByName(kHud_StartText, false, true, false);
     startText = nullptr;
 }
 
-// @func 0x003E7D78 MinigameB206A8::OnMessage
-bool MinigameB206A8::OnMessage(const Message& message)
+// @func 0x003E7D78 SparkRunnerGame::OnMessage
+bool SparkRunnerGame::OnMessage(const Message& message)
 {
     entity::Entity* character = GetGame()->players[0].character;
     if (!character || !character->HasTypeBit(kTypeBit_Ball))
@@ -448,12 +448,12 @@ bool MinigameB206A8::OnMessage(const Message& message)
 }
 
 // The update message of slot 9 (0x003E7D78).
-void MinigameB206A8::Update(entity::RigidProp* ball, float dt)
+void SparkRunnerGame::Update(entity::RigidProp* ball, float dt)
 {
     // The score on the HUD (arcade levels) whenever the ball's changes.
     const uint32_t ballScore = ball->score;
     if (LevelFlag(kLevelFlag_Arcade) && ballScore != score) {
-        MinigameB20748::s_savedA4 = ballScore;
+        AlterEgoGame::s_savedA4 = ballScore;
         hud::ShowTextByName(-1.0f, kHud_Score, ape::TempFormat("%05d", ballScore), true, false, nullptr, kNoTint);
     }
     score = ballScore;
@@ -564,7 +564,7 @@ void MinigameB206A8::Update(entity::RigidProp* ball, float dt)
 // sequence) the time left becomes bonus points (10 a second) and the score
 // is entered: a new high score starts the initials entry, other arcade
 // rounds leave.
-void MinigameB206A8::UpdateRoundWon(entity::RigidProp* ball, float dt)
+void SparkRunnerGame::UpdateRoundWon(entity::RigidProp* ball, float dt)
 {
     entity::Entity* exit = entity::FindNearestEntityOfDef(kDef_Exit, kZero);
     auto* exitScript = exit ? static_cast<ape::ApeAnimScriptInstance*>(exit->GetAnimScript()) : nullptr;
@@ -580,7 +580,7 @@ void MinigameB206A8::UpdateRoundWon(entity::RigidProp* ball, float dt)
         if (LevelFlag(kLevelFlag_Arcade))
             hud::ShowTextByName(-1.0f, kHud_Score, ape::TempFormat("%05d", total), true, false, nullptr, kNoTint);
         score = total;
-        MinigameB20748::s_savedA4 = total;
+        AlterEgoGame::s_savedA4 = total;
         const LevelParams* level = Level();
         if (!LevelFlag(kLevelFlag_Arcade) || level->field_15C8 != 0)
             return;
@@ -601,7 +601,7 @@ void MinigameB206A8::UpdateRoundWon(entity::RigidProp* ball, float dt)
 // State 0: the top-down camera, the ball's physics (game gravity factor,
 // collision layer 8) and its start and rolling sounds; the trail starts
 // empty.
-void MinigameB206A8::UpdateSetup(entity::RigidProp* ball)
+void SparkRunnerGame::UpdateSetup(entity::RigidProp* ball)
 {
     zoom = 1.0f;
     zoomTimer = 0.0f;
@@ -624,7 +624,7 @@ void MinigameB206A8::UpdateSetup(entity::RigidProp* ball)
 // State 1: the ball's start is remembered; arcade levels (unless the score
 // carries over) wait on the pause overlay, others show the play HUD and
 // count down. The board stays level meanwhile.
-void MinigameB206A8::UpdateStart(entity::RigidProp* ball)
+void SparkRunnerGame::UpdateStart(entity::RigidProp* ball)
 {
     PauseTimer();
     holdPosition = ball->Position();
@@ -644,7 +644,7 @@ void MinigameB206A8::UpdateStart(entity::RigidProp* ball)
 // close to the start of a rail the ball goes onto it. The rolling sound's
 // pitch follows the speed (Mechanic.SparkRunner.PitchBendCurveType: 0
 // linear, 1 squared, 2 square root, 3 a quarter sine wave).
-void MinigameB206A8::UpdateRolling(entity::RigidProp* ball, float dt)
+void SparkRunnerGame::UpdateRolling(entity::RigidProp* ball, float dt)
 {
     void* body = BallBody(ball);
 
@@ -724,7 +724,7 @@ void MinigameB206A8::UpdateRolling(entity::RigidProp* ball, float dt)
 // The round ended without winning (fell, out of time): a new high score
 // goes to the initials entry, other arcade rounds leave, a normal level
 // shows the fall. The ball is held still where it is.
-void MinigameB206A8::EndRound(entity::RigidProp* ball)
+void SparkRunnerGame::EndRound(entity::RigidProp* ball)
 {
     void* body = BallBody(ball);
     holdPosition = ball->Position();
@@ -747,7 +747,7 @@ void MinigameB206A8::EndRound(entity::RigidProp* ball)
 // the jump speed when jumping) with physics off; on arrival it rides the
 // rail with the rail sound. While jumping the ball's rail arrow points
 // back along the way.
-void MinigameB206A8::UpdateToRail(entity::RigidProp* ball, float dt, int state)
+void SparkRunnerGame::UpdateToRail(entity::RigidProp* ball, float dt, int state)
 {
     if (!rail)
         return;
@@ -793,7 +793,7 @@ void MinigameB206A8::UpdateToRail(entity::RigidProp* ball, float dt, int state)
 // along the rail's direction under gravity again. On the way, the markers
 // show the rails within jump reach in the four stick directions; a flick
 // towards one jumps to it.
-void MinigameB206A8::UpdateOnRail(entity::RigidProp* ball, float dt)
+void SparkRunnerGame::UpdateOnRail(entity::RigidProp* ball, float dt)
 {
     TiltGravity();   // keeps the ball's spin following the tilt
     void* body = BallBody(ball);
@@ -878,7 +878,7 @@ void MinigameB206A8::UpdateOnRail(entity::RigidProp* ball, float dt)
     SetState(0, kState_Jumping);
 }
 
-void MinigameB206A8::HideJumpMarkers()
+void SparkRunnerGame::HideJumpMarkers()
 {
     for (int i = 0; i < kJumpMarkers; ++i) {
         jumpTargets[i] = nullptr;
@@ -889,7 +889,7 @@ void MinigameB206A8::HideJumpMarkers()
 
 // State 6: the fall plays out; when the ball's script reaches its end
 // state the game restarts the level (game state 5).
-void MinigameB206A8::UpdateFallen(entity::RigidProp* ball, float dt)
+void SparkRunnerGame::UpdateFallen(entity::RigidProp* ball, float dt)
 {
     auto* script = static_cast<ape::ApeAnimScriptInstance*>(ball->GetAnimScript());
     script->Update(dt);
@@ -904,14 +904,14 @@ void MinigameB206A8::UpdateFallen(entity::RigidProp* ball, float dt)
 // State 7: the arcade pause overlay. Play starts the round from nothing
 // (resume, then countdown); quit retries the job or leaves the level.
 // Returns false when the level is being left.
-bool MinigameB206A8::UpdatePaused(entity::RigidProp* ball)
+bool SparkRunnerGame::UpdatePaused(entity::RigidProp* ball)
 {
     PauseTimer();
     OpenOverlay();
     field_918 = 0;
     const AppPlayer& pad = GetGame()->players[0].Pad();
     if (PadPressed(pad, kPad_Play)) {
-        MinigameB20748::s_savedA4 = 0;
+        AlterEgoGame::s_savedA4 = 0;
         static_cast<entity::RigidProp*>(GetGame()->players[0].character)->score = 0;
         SetState(0, kState_Resume);
         CloseOverlay();
@@ -944,7 +944,7 @@ bool MinigameB206A8::UpdatePaused(entity::RigidProp* ball)
 }
 
 // State 8: the initials entry over the pause overlay.
-void MinigameB206A8::UpdateHighScore(entity::RigidProp* ball, float dt)
+void SparkRunnerGame::UpdateHighScore(entity::RigidProp* ball, float dt)
 {
     PauseTimer();
     if (!overlayShown)
@@ -959,12 +959,12 @@ void MinigameB206A8::UpdateHighScore(entity::RigidProp* ball, float dt)
 // State 9: after a short wait (no cutscene or sequence) the next episode
 // starts: the level's "won" episode after a won round, else its "next"
 // episode, else the level restarts.
-void MinigameB206A8::UpdateLeave(entity::RigidProp* ball)
+void SparkRunnerGame::UpdateLeave(entity::RigidProp* ball)
 {
     PauseTimer();
     if (TimeInState(0) > kShortDelay && !leaving && !CutsceneOrSequence()) {
         const LevelParams* level = Level();
-        MinigameB20748::s_savedA4 = 0;
+        AlterEgoGame::s_savedA4 = 0;
         if (roundWon && level->hashes158C[1])
             StartEpisode(level->hashes158C[1]);
         else if (level->hashes158C[0])
@@ -979,7 +979,7 @@ void MinigameB206A8::UpdateLeave(entity::RigidProp* ball)
 // State 11: the start banner shows after 0.8 s; once its text has run the
 // game starts (state 2): game gravity, event 0x08B95E45, the play HUD and
 // a full countdown goal.
-void MinigameB206A8::UpdateCountdown(entity::RigidProp* ball)
+void SparkRunnerGame::UpdateCountdown(entity::RigidProp* ball)
 {
     void* body = BallBody(ball);
     if (TimeInState(0) > kAttachParamLimit && startText &&
@@ -997,7 +997,7 @@ void MinigameB206A8::UpdateCountdown(entity::RigidProp* ball)
         return;
     }
     if (TimeInState(0) > kStartTextDelay && !startText) {
-        startText = hud::FindType4000(kHud_StartText);
+        startText = hud::FindSubtitle(kHud_StartText);
         hud::ReshowText(-1.0f, startText, nullptr, true);
     }
     StopBall(body);
@@ -1005,7 +1005,7 @@ void MinigameB206A8::UpdateCountdown(entity::RigidProp* ball)
     inputDirection = kZero;
 }
 
-void MinigameB206A8::HoldBall(entity::RigidProp* ball)
+void SparkRunnerGame::HoldBall(entity::RigidProp* ball)
 {
     void* body = BallBody(ball);
     camera::SetHavokEntityPosition(body, holdPosition);
@@ -1019,7 +1019,7 @@ void MinigameB206A8::HoldBall(entity::RigidProp* ball)
 // looks straight down from CameraDist (times the zoom) above the ball (the
 // exit once the round is won), shifted sideways while zooming, ahead along
 // the averaged velocity (CameraLeadScalar) and eased there (CameraBlendRate).
-void MinigameB206A8::UpdateCamera(const ape::Vec3& ballVelocity)
+void SparkRunnerGame::UpdateCamera(const ape::Vec3& ballVelocity)
 {
     if (!cameraMode)
         return;
@@ -1060,8 +1060,8 @@ void MinigameB206A8::UpdateCamera(const ape::Vec3& ballVelocity)
     cameraMode->SetView(frame);
 }
 
-// @func 0x003E7550 MinigameB206A8::TiltGravity
-ape::Vec3 MinigameB206A8::TiltGravity()
+// @func 0x003E7550 SparkRunnerGame::TiltGravity
+ape::Vec3 SparkRunnerGame::TiltGravity()
 {
     entity::Entity* character = g_game->players[0].character;
     auto* ball = character && character->HasTypeBit(kTypeBit_Ball) ? static_cast<entity::RigidProp*>(character)
@@ -1090,8 +1090,8 @@ ape::Vec3 MinigameB206A8::TiltGravity()
     return gravity;
 }
 
-// @func 0x003E73A8 MinigameB206A8::ReadFlicks
-uint32_t MinigameB206A8::ReadFlicks()
+// @func 0x003E73A8 SparkRunnerGame::ReadFlicks
+uint32_t SparkRunnerGame::ReadFlicks()
 {
     const AppPlayer& pad = FirstAppPlayer();
     uint32_t bits = pad.ButtonsPressed();
@@ -1111,8 +1111,8 @@ uint32_t MinigameB206A8::ReadFlicks()
     return bits;
 }
 
-// @func 0x003E7030 MinigameB206A8::FindRail
-ape::world::ApeSplineInstance* MinigameB206A8::FindRail(const ape::Vec3& point, float radius, float* outParam,
+// @func 0x003E7030 SparkRunnerGame::FindRail
+ape::world::ApeSplineInstance* SparkRunnerGame::FindRail(const ape::Vec3& point, float radius, float* outParam,
                                                         float* outDistance) const
 {
     using ape::world::ApeSplineInstance;
@@ -1156,8 +1156,8 @@ ape::world::ApeSplineInstance* MinigameB206A8::FindRail(const ape::Vec3& point, 
     return best;
 }
 
-// @func 0x003E6A60 MinigameB206A8::AimScriptObject
-void MinigameB206A8::AimScriptObject(ape::ApeAnimScriptInstance* script, uint32_t objectVar, const ape::Vec3& dir,
+// @func 0x003E6A60 SparkRunnerGame::AimScriptObject
+void SparkRunnerGame::AimScriptObject(ape::ApeAnimScriptInstance* script, uint32_t objectVar, const ape::Vec3& dir,
                                      uint32_t scaleVar)
 {
     if (!script)
@@ -1201,8 +1201,8 @@ void MinigameB206A8::AimScriptObject(ape::ApeAnimScriptInstance* script, uint32_
                      false);
 }
 
-// @func 0x003E5970 MinigameB206A8::OpenOverlay
-void MinigameB206A8::OpenOverlay()
+// @func 0x003E5970 SparkRunnerGame::OpenOverlay
+void SparkRunnerGame::OpenOverlay()
 {
     if (overlayShown)
         return;
@@ -1227,8 +1227,8 @@ void MinigameB206A8::OpenOverlay()
     overlayShown = true;
 }
 
-// @func 0x003E5DF8 MinigameB206A8::CloseOverlay
-void MinigameB206A8::CloseOverlay()
+// @func 0x003E5DF8 SparkRunnerGame::CloseOverlay
+void SparkRunnerGame::CloseOverlay()
 {
     if (overlayShown) {
         HideElement(kHud_PauseOverlay);
@@ -1245,8 +1245,8 @@ void MinigameB206A8::CloseOverlay()
     overlayShown = false;
 }
 
-// @func 0x003E4884 MinigameB206A8::EnterHighScore
-bool MinigameB206A8::EnterHighScore()
+// @func 0x003E4884 SparkRunnerGame::EnterHighScore
+bool SparkRunnerGame::EnterHighScore()
 {
     auto scoreField = [](int row) { return uint32_t(5 + row * 3); };
     auto initialsField = [](int row) { return uint32_t(6 + row * 3); };
@@ -1299,10 +1299,10 @@ bool MinigameB206A8::EnterHighScore()
     return newHighScore;
 }
 
-// @func 0x003E4EB0 MinigameB206A8::EnterInitials
-// As MinigameB20748::EnterInitials, with the high score prompt on the board
+// @func 0x003E4EB0 SparkRunnerGame::EnterInitials
+// As AlterEgoGame::EnterInitials, with the high score prompt on the board
 // and the leave state at the end.
-void MinigameB206A8::EnterInitials(float dt)
+void SparkRunnerGame::EnterInitials(float dt)
 {
     constexpr uint32_t kPadNext = 0x01;
     constexpr uint32_t kPadPrevious = 0x02;
@@ -1346,7 +1346,7 @@ void MinigameB206A8::EnterInitials(float dt)
                 if (player->character && player->character->HasTypeBit(kTypeBit_Ball))
                     static_cast<entity::RigidProp*>(player->character)->score = 0;
             }
-            MinigameB20748::s_savedA4 = 0;
+            AlterEgoGame::s_savedA4 = 0;
             if (GetState(0) != kState_Leave)
                 SetState(0, kState_Leave);
             return;

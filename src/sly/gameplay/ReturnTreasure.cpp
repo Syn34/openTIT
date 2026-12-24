@@ -54,7 +54,7 @@ void SetTargetingLostFlag(entity::EntityComponent* targeting)
 void MarkTreasureReturned(entity::Entity* treasure)
 {
     constexpr uint32_t kLinked_Returned = 1u << 30;
-    static_cast<entity::TargetableCLinked*>(treasure)->linkedFlags |= kLinked_Returned;
+    static_cast<entity::CollectItem*>(treasure)->linkedFlags |= kLinked_Returned;
 }
 
 bool HudShown(const hud::HudObject* element)
@@ -121,7 +121,7 @@ constexpr uint32_t kState_Started = 0x21D1472Fu;      // NOTE: name not recovere
 // has someone.
 void TreasureSetThief(entity::Entity* treasure, entity::Entity* thief)
 {
-    auto* item = static_cast<entity::TargetableCLinked*>(treasure);
+    auto* item = static_cast<entity::CollectItem*>(treasure);
     if (item->linked)
         return;
     item->linked = thief;
@@ -133,7 +133,7 @@ void TreasureEnterCarried(entity::Entity* treasure)
 {
     constexpr int32_t kTargetState_Carried = 10;
     constexpr uint32_t kInteract_Bit21 = 1u << 21;   // NOTE: meaning unknown
-    static_cast<entity::TargetableCLinked*>(treasure)->SetTargetState(kTargetState_Carried, 0);
+    static_cast<entity::CollectItem*>(treasure)->SetTargetState(kTargetState_Carried, 0);
     if (auto* interaction = static_cast<entity::InteractionComponent*>(entity::EntityInteraction(treasure))) {
         interaction->interactFlags |= kInteract_Bit21;
         interaction->SetState(entity::InteractionComponent::kState_Disabled);

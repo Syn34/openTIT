@@ -343,7 +343,7 @@ void RopeEntity::SetSegmentsSlot13(uint8_t value, bool recurse)
 {
     for (uint16_t i = 0; i < segmentCount; ++i)
         if (segments[i].object)
-            segments[i].object->VirtualSlot13(value, recurse);
+            segments[i].object->SetOpacity(value, recurse);
 }
 
 // @func 0x001BD370 RopeEntity::PushSegment

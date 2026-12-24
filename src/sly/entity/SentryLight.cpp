@@ -1,4 +1,4 @@
-// openTIT - Sentry light (SoundActorB174C0): construction, the setting
+// openTIT - Sentry light (SentryLightActor): construction, the setting
 // association and definition spawn, switching on and off, the patrol along
 // the spline and the alert (0x001D0F68-0x001D3968; see ActorEntities.h).
 #include "sly/entity/SentryLight.h"
@@ -75,9 +75,9 @@ bool StepTowards(ape::Vec3& from, const ape::Vec3& to, float step)
 }
 } // namespace
 
-// @func 0x001D1170 SoundActorB174C0::SoundActorB174C0
-SoundActorB174C0::SoundActorB174C0(const SoundActorB174C0InstanceDesc& desc)
-    : SoundActor(desc), spline(desc.spline), activationTrigger(desc.activationTrigger),
+// @func 0x001D1170 SentryLightActor::SentryLightActor
+SentryLightActor::SentryLightActor(const SentryLightActorInstanceDesc& desc)
+    : GadgetActor(desc), spline(desc.spline), activationTrigger(desc.activationTrigger),
       speedOverrideForward(desc.speedForward), speedOverrideBackward(desc.speedBackward),
       waitOverrideForward(desc.waitForward), waitOverrideBackward(desc.waitBackward), patrolMode(desc.patrolMode),
       startStop(desc.startStop)
@@ -88,7 +88,7 @@ SoundActorB174C0::SoundActorB174C0(const SoundActorB174C0InstanceDesc& desc)
     lightFlags = (lightFlags & 0x09FFFFFFu) | kLight_On |
                  ((desc.flags & 0x80000000u) ? (kLight_StartReversed | kLight_Reverse) : 0u) |
                  ((desc.flags & 0x40000000u) ? kLight_HideActor : 0u);
-    const auto* lightDef = static_cast<const SoundActorB174C0Def*>(def);
+    const auto* lightDef = static_cast<const SentryLightActorDef*>(def);
     if (!lightDef)
         return;
 
@@ -132,8 +132,8 @@ SoundActorB174C0::SoundActorB174C0(const SoundActorB174C0InstanceDesc& desc)
     Reset();
 }
 
-// @func 0x001D0F68 SoundActorB174C0::Reset
-void SoundActorB174C0::Reset()
+// @func 0x001D0F68 SentryLightActor::Reset
+void SentryLightActor::Reset()
 {
     aimFrame = homeFrame;
     patrolWait = 0.0f;
@@ -165,8 +165,8 @@ void SoundActorB174C0::Reset()
     }
 }
 
-// @func 0x001D218C SoundActorB174C0::SetOn
-void SoundActorB174C0::SetOn(bool on)
+// @func 0x001D218C SentryLightActor::SetOn
+void SentryLightActor::SetOn(bool on)
 {
     if (((lightFlags & kLight_On) != 0) != on) {
         lightFlags = on ? (lightFlags | kLight_On) : (lightFlags & ~kLight_On);
@@ -196,8 +196,8 @@ void SoundActorB174C0::SetOn(bool on)
         light->SetVisible(visible, true);
 }
 
-// @func 0x001D3968 SoundActorB174C0::SetSpline
-void SoundActorB174C0::SetSpline(ape::world::ApeSplineInstance* newSpline)
+// @func 0x001D3968 SentryLightActor::SetSpline
+void SentryLightActor::SetSpline(ape::world::ApeSplineInstance* newSpline)
 {
     if (!spline)
         return;
@@ -212,10 +212,10 @@ void SoundActorB174C0::SetSpline(ape::world::ApeSplineInstance* newSpline)
     }
 }
 
-// @func 0x001D2370 SoundActorB174C0::Update
-bool SoundActorB174C0::Update(float dt)
+// @func 0x001D2370 SentryLightActor::Update
+bool SentryLightActor::Update(float dt)
 {
-    if (!SoundActor::Update(dt))
+    if (!GadgetActor::Update(dt))
         return false;
     if (lightFlags & kLight_Locked)
         return true;
@@ -283,8 +283,8 @@ bool SoundActorB174C0::Update(float dt)
     return true;
 }
 
-// @func 0x001D2728 SoundActorB174C0::PostUpdate
-bool SoundActorB174C0::PostUpdate(float dt)
+// @func 0x001D2728 SentryLightActor::PostUpdate
+bool SentryLightActor::PostUpdate(float dt)
 {
     if (!ActorEntity::PostUpdate(dt))
         return false;
@@ -371,17 +371,17 @@ bool SoundActorB174C0::PostUpdate(float dt)
     }
 }
 
-// @func 0x001D1B18 SoundActorB174C0Def::Spawn
-Entity* SoundActorB174C0Def::Spawn(EntityPlacement* placement)
+// @func 0x001D1B18 SentryLightActorDef::Spawn
+Entity* SentryLightActorDef::Spawn(EntityPlacement* placement)
 {
-    SoundActorB174C0InstanceDesc desc(InstanceName(placement), this);
+    SentryLightActorInstanceDesc desc(InstanceName(placement), this);
     desc.field_EC = 0.0f;
     desc.typeBits[1] |= 0x80000u;
     for (int i = 0; i < 7; ++i)
         desc.slotTimes[i] = slotSounds[i].duration;
     desc.typeBits[1] |= kTypeBit_SentryLight;
     placement->FillInstanceDesc(desc);
-    auto* sentry = new SoundActorB174C0(desc);
+    auto* sentry = new SentryLightActor(desc);
     sentry->OnSpawn();
     return sentry;
 }
@@ -419,9 +419,9 @@ void CreateSentryLight(void* target, uint32_t objectName)
                         defName);
         return;
     }
-    const auto* lightDef = static_cast<const SoundActorB174C0Def*>(def);
+    const auto* lightDef = static_cast<const SentryLightActorDef*>(def);
 
-    SoundActorB174C0InstanceDesc desc(place->GetName(), def, nullptr, place->GetLocal(),
+    SentryLightActorInstanceDesc desc(place->GetName(), def, nullptr, place->GetLocal(),
                                       ape::world::kWorldUnitScale, true, false);
     desc.field_EC = 0.0f;
     desc.typeBits[1] |= 0x80000u;
@@ -463,14 +463,14 @@ void CreateSentryLight(void* target, uint32_t objectName)
             const params::SentryLightPointParams& point = params::SentryLightPoints[i];
             if (!setting->Value(point.isEnabled).b)
                 continue;
-            SoundActorB174C0::AddPatrolPoint(&desc.patrol, desc.spline, i, setting->Value(point.splinePointIdx).i,
+            SentryLightActor::AddPatrolPoint(&desc.patrol, desc.spline, i, setting->Value(point.splinePointIdx).i,
                                              setting->Value(point.forwardMoveSpeed).f,
                                              setting->Value(point.reverseMoveSpeed).f,
                                              setting->Value(point.forwardWaitTime).f,
                                              setting->Value(point.reverseWaitTime).f);
         }
     }
-    new SoundActorB174C0(desc);
+    new SentryLightActor(desc);
 }
 
 // The sentry light and teleporter settings reach their entities through the

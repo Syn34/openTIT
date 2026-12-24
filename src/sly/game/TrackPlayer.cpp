@@ -96,7 +96,7 @@ void TrackRun::SetAlpha(uint8_t alpha)
         if (copy)
             for (ape::world::ApeObj* object : copy->objects)
                 if (object)
-                    object->VirtualSlot13(alpha, true);
+                    object->SetOpacity(alpha, true);
 }
 
 // @func 0x0031D740 TrackRun::Start

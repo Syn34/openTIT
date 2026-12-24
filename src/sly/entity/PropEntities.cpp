@@ -107,17 +107,17 @@ AlterEgoBentleyDef::~AlterEgoBentleyDef()
         ReleaseCollisionShape(templateBody);
 }
 
-// @func 0x0017CC7C TargetableDefA::~TargetableDefA
-// @func 0x0017CCDC TargetableDefA::~TargetableDefA (deleting)
-TargetableDefA::~TargetableDefA()
+// @func 0x0017CC7C SystemCrackerShipDef::~SystemCrackerShipDef
+// @func 0x0017CCDC SystemCrackerShipDef::~SystemCrackerShipDef (deleting)
+SystemCrackerShipDef::~SystemCrackerShipDef()
 {
     if (templateBody)
         ReleaseCollisionShape(templateBody);
 }
 
-// @func 0x0018EDB4 TargetableDefB::~TargetableDefB
-// @func 0x0018EEA0 TargetableDefB::~TargetableDefB (deleting)
-TargetableDefB::~TargetableDefB()
+// @func 0x0018EDB4 SystemCrackerDroneDef::~SystemCrackerDroneDef
+// @func 0x0018EEA0 SystemCrackerDroneDef::~SystemCrackerDroneDef (deleting)
+SystemCrackerDroneDef::~SystemCrackerDroneDef()
 {
     while (entries.Count() != 0) {
         delete entries[entries.Count() - 1];
@@ -127,16 +127,16 @@ TargetableDefB::~TargetableDefB()
         ReleaseCollisionShape(templateBody);
 }
 
-// @func 0x001F8F8C TargetableDefC::~TargetableDefC
-// @func 0x001F8FEC TargetableDefC::~TargetableDefC (deleting)
-TargetableDefC::~TargetableDefC()
+// @func 0x001F8F8C ItemDef::~ItemDef
+// @func 0x001F8FEC ItemDef::~ItemDef (deleting)
+ItemDef::~ItemDef()
 {
     if (templateBody)
         ReleaseCollisionShape(templateBody);
 }
 
-// @func 0x001FC6CC TargetableCBase::InteractionNeeds
-uint32_t TargetableCBase::InteractionNeeds(int kind, Entity* /*other*/)
+// @func 0x001FC6CC ItemBase::InteractionNeeds
+uint32_t ItemBase::InteractionNeeds(int kind, Entity* /*other*/)
 {
     return Def()->targetingFlags[kind];
 }
@@ -633,22 +633,22 @@ bool ChainEntity::Release(bool kill)
     return Entity::Release(kill);
 }
 
-// @func 0x00191E54 TargetableB::~TargetableB
-// @func 0x00191FEC TargetableB::~TargetableB (deleting)
-// @func 0x00192034 TargetableB::~TargetableB (deleting thunk, +0x180)
-// @func 0x00192080 TargetableB::~TargetableB (deleting thunk, +0x17C)
-// @func 0x001920CC TargetableB::~TargetableB (thunk, +0x180)
-// @func 0x001920F4 TargetableB::~TargetableB (thunk, +0x17C)
-TargetableB::~TargetableB()
+// @func 0x00191E54 SystemCrackerDrone::~SystemCrackerDrone
+// @func 0x00191FEC SystemCrackerDrone::~SystemCrackerDrone (deleting)
+// @func 0x00192034 SystemCrackerDrone::~SystemCrackerDrone (deleting thunk, +0x180)
+// @func 0x00192080 SystemCrackerDrone::~SystemCrackerDrone (deleting thunk, +0x17C)
+// @func 0x001920CC SystemCrackerDrone::~SystemCrackerDrone (thunk, +0x180)
+// @func 0x001920F4 SystemCrackerDrone::~SystemCrackerDrone (thunk, +0x17C)
+SystemCrackerDrone::~SystemCrackerDrone()
 {
     UnregisterEntity(kList_B, this);
     if (MinigameFlag30()) {
         if (parent && parent->IsAlive()) {
-            TargetableB* oldParent = parent;
+            SystemCrackerDrone* oldParent = parent;
             parent = nullptr;
             oldParent->DetachChild(this);
         }
-        for (TargetableB* child : children) {
+        for (SystemCrackerDrone* child : children) {
             if (!child->IsAlive())
                 continue;
             child->holder = nullptr;
@@ -664,8 +664,8 @@ TargetableB::~TargetableB()
     }
 }
 
-agl::AglMaterial* TargetableA::s_sharedObjects[TargetableA::kSharedObjects] = {};
-float TargetableA::s_trailClock = 0.0f;
+agl::AglMaterial* SystemCrackerShip::s_sharedObjects[SystemCrackerShip::kSharedObjects] = {};
+float SystemCrackerShip::s_trailClock = 0.0f;
 
 namespace {
 // Script message sent when a held entity is let go. NOTE: names unknown.
@@ -697,8 +697,8 @@ agl::AglMaterial* MakeFigureMaterial(agl::AglTexture* texture)
 }
 } // namespace
 
-// @func 0x0017DD90 TargetableA::TargetableA
-TargetableA::TargetableA(const objects::TargetableAInstanceDesc& desc) : RigidBodyEntity(desc)
+// @func 0x0017DD90 SystemCrackerShip::SystemCrackerShip
+SystemCrackerShip::SystemCrackerShip(const objects::SystemCrackerShipInstanceDesc& desc) : RigidBodyEntity(desc)
 {
     collisionGroup = desc.field_120;
     for (FollowPoint* point : {&followPoints[0], &followPoints[1], &followPoints[2], &followPoints[3],
@@ -712,7 +712,7 @@ TargetableA::TargetableA(const objects::TargetableAInstanceDesc& desc) : RigidBo
     field_620 = desc.field_114;
 
     // The definition's tuning replaces the description's.
-    const TargetableDefA* figureDef = Def();
+    const SystemCrackerShipDef* figureDef = Def();
     bodyGravityFactor = figureDef->field_EC;
     moveForce = figureDef->field_F0;
     moveDamping = figureDef->field_F4;
@@ -789,7 +789,7 @@ TargetableA::TargetableA(const objects::TargetableAInstanceDesc& desc) : RigidBo
 
     // A figure of a model that left the System Cracker alive comes back
     // with the health it had.
-    auto* cracker = dynamic_cast<gameplay::MinigameB20630*>(g_game ? g_game->minigame : nullptr);
+    auto* cracker = dynamic_cast<gameplay::SystemCrackerGame*>(g_game ? g_game->minigame : nullptr);
     if (cracker) {
         comboScore = int32_t(cracker->field_64);
         if (object && object->GetDef()) {
@@ -803,26 +803,26 @@ TargetableA::TargetableA(const objects::TargetableAInstanceDesc& desc) : RigidBo
     }
 }
 
-// @func 0x0017ED58 TargetableDefA::Spawn
-Entity* TargetableDefA::Spawn(EntityPlacement* placement)
+// @func 0x0017ED58 SystemCrackerShipDef::Spawn
+Entity* SystemCrackerShipDef::Spawn(EntityPlacement* placement)
 {
     const ape::Vec3 zero{0.0f, 0.0f, 0.0f, 0.0f};
-    objects::TargetableAInstanceDesc desc(InstanceName(placement), this, nullptr, ape::world::kWorldIdentity,
+    objects::SystemCrackerShipInstanceDesc desc(InstanceName(placement), this, nullptr, ape::world::kWorldIdentity,
                                           ape::world::kWorldUnitScale, zero, zero, 1.0f, 0.0f, 0.5f, 0.5f, 0.0f,
                                           0.0f, 0, 0.0f, false, 0, 0, false, 0, 0, true, false, false, 0, 0xFF);
     placement->FillInstanceDesc(desc);
-    auto* figure = new TargetableA(desc);
+    auto* figure = new SystemCrackerShip(desc);
     figure->OnSpawn();
     return figure;
 }
 
-// @func 0x00184280 TargetableA::~TargetableA
-// @func 0x00184700 TargetableA::~TargetableA (deleting)
-// @func 0x00184748 TargetableA::~TargetableA (deleting thunk, +0x180)
-// @func 0x00184794 TargetableA::~TargetableA (deleting thunk, +0x17C)
-// @func 0x001847E0 TargetableA::~TargetableA (thunk, +0x180)
-// @func 0x00184808 TargetableA::~TargetableA (thunk, +0x17C)
-TargetableA::~TargetableA()
+// @func 0x00184280 SystemCrackerShip::~SystemCrackerShip
+// @func 0x00184700 SystemCrackerShip::~SystemCrackerShip (deleting)
+// @func 0x00184748 SystemCrackerShip::~SystemCrackerShip (deleting thunk, +0x180)
+// @func 0x00184794 SystemCrackerShip::~SystemCrackerShip (deleting thunk, +0x17C)
+// @func 0x001847E0 SystemCrackerShip::~SystemCrackerShip (thunk, +0x180)
+// @func 0x00184808 SystemCrackerShip::~SystemCrackerShip (thunk, +0x17C)
+SystemCrackerShip::~SystemCrackerShip()
 {
     const bool minigame = MinigameFlag30();
     if (health > 0.0f && minigame && object && object->GetDef())
@@ -866,30 +866,30 @@ TargetableA::~TargetableA()
         AttachAnimScript(static_cast<ape::ApeAnimScriptInstance*>(animScript524));
 }
 
-// @func 0x0019324C TargetableB::InteractionOffer
-uint32_t TargetableB::InteractionOffer(int kind, Entity* /*other*/)
+// @func 0x0019324C SystemCrackerDrone::InteractionOffer
+uint32_t SystemCrackerDrone::InteractionOffer(int kind, Entity* /*other*/)
 {
     return Def()->targetingFlags[kind];
 }
 
-// @func 0x00193234 TargetableB::InteractionNeeds
-uint32_t TargetableB::InteractionNeeds(int kind, Entity* /*other*/)
+// @func 0x00193234 SystemCrackerDrone::InteractionNeeds
+uint32_t SystemCrackerDrone::InteractionNeeds(int kind, Entity* /*other*/)
 {
     return Def()->targetingFlags[kind];
 }
 
-// @func 0x00196768 TargetableB::Interface17CSlot5
-// @func 0x0019676C TargetableB::Interface17CSlot5 (thunk, +0x17C)
-void TargetableB::Interface17CSlot5(const void* event) { (void)event; }
+// @func 0x00196768 SystemCrackerDrone::Interface17CSlot5
+// @func 0x0019676C SystemCrackerDrone::Interface17CSlot5 (thunk, +0x17C)
+void SystemCrackerDrone::Interface17CSlot5(const void* event) { (void)event; }
 
-// @func 0x001962F0 TargetableB::OnSpawn
-void TargetableB::OnSpawn()
+// @func 0x001962F0 SystemCrackerDrone::OnSpawn
+void SystemCrackerDrone::OnSpawn()
 {
     Entity::OnSpawn();
     SpawnStackLevel(0);
 }
 
-void TargetableB::SpawnStackLevel(int32_t level)
+void SystemCrackerDrone::SpawnStackLevel(int32_t level)
 {
     for (TargetStackInfo* info : Def()->entries) {
         if (info->field_38 != level)
@@ -902,7 +902,7 @@ void TargetableB::SpawnStackLevel(int32_t level)
         object->UpdateWorld(false, true);
         placement.transform = holderObject->GetWorld();
         std::snprintf(placement.name, sizeof(placement.name), "%s", info->name);
-        auto* child = static_cast<TargetableB*>(SpawnEntity(info->field_28, placement));
+        auto* child = static_cast<SystemCrackerDrone*>(SpawnEntity(info->field_28, placement));
         if (!child)
             continue;   // NOTE: the console does not check
         child->stackInfo = info;
@@ -924,8 +924,8 @@ void TargetableB::SpawnStackLevel(int32_t level)
     }
 }
 
-// @func 0x00191128 TargetableB::PlaceOnStack
-void TargetableB::PlaceOnStack()
+// @func 0x00191128 SystemCrackerDrone::PlaceOnStack
+void SystemCrackerDrone::PlaceOnStack()
 {
     // Held by a figure: the world object simply follows the entity.
     if (holder) {
@@ -988,8 +988,8 @@ void TargetableB::PlaceOnStack()
     SetTransform(placed);
 }
 
-// @func 0x00191944 TargetableB::DetachChild
-void TargetableB::DetachChild(TargetableB* child)
+// @func 0x00191944 SystemCrackerDrone::DetachChild
+void SystemCrackerDrone::DetachChild(SystemCrackerDrone* child)
 {
     bool removed = false;
     for (uint32_t i = 0; i < children.Count(); ++i) {

@@ -6113,15 +6113,15 @@ constexpr uint32_t kAction_ShootFire = 18;    // NOTE: shooting action names fro
 constexpr uint32_t kAction_ShootCharge = 25;
 constexpr uint32_t kAction_ShootLockOn = 17;
 constexpr uint64_t kClass_KeptOnAttachJump = kClass_OnSuperSpire | kClass_0800;
-constexpr uint32_t kTypeBit_TargetableC = 5;
+constexpr uint32_t kTypeBit_Item = 5;
 
-// TargetableDefC::hitFlags bits 29/30 (attributes "TrackTarget" / "AnimateOffscreen"):
+// ItemDef::hitFlags bits 29/30 (attributes "TrackTarget" / "AnimateOffscreen"):
 // such props do not block the climb end rays.
 constexpr uint32_t kTargetableHit_NoClimbBlock = 0x60000000u;
 
-// The definition of a TargetableC lets climb rays pass.
+// The definition of a Item lets climb rays pass.
 // @func 0x0074C79C TargetableLetsClimbRaysPass
-bool TargetableLetsClimbRaysPass(const TargetableDefC* def)
+bool TargetableLetsClimbRaysPass(const ItemDef* def)
 {
     return (def->hitFlags & kTargetableHit_NoClimbBlock) != 0;
 }
@@ -6389,8 +6389,8 @@ bool Character::HandleState3(const StateMessage& msg)
                 if (!physics::CastRayClosest(from, to, physics->filterInfo, hit))
                     continue;
                 Entity* blocker = hit.entity;
-                if (blocker && blocker->HasTypeBit(kTypeBit_TargetableC) &&
-                    TargetableLetsClimbRaysPass(static_cast<const TargetableDefC*>(blocker->def)))
+                if (blocker && blocker->HasTypeBit(kTypeBit_Item) &&
+                    TargetableLetsClimbRaysPass(static_cast<const ItemDef*>(blocker->def)))
                     continue;
                 const ape::Vec3 point{from.x + (to.x - from.x) * hit.fraction, from.y + (to.y - from.y) * hit.fraction,
                                       from.z + (to.z - from.z) * hit.fraction, 0.0f};
@@ -7342,7 +7342,7 @@ constexpr int kAbility_ThrowKnockOut = 103;  // thrown props kill whatever they 
 constexpr uint32_t kAction_ThrowAimHold = 17;
 constexpr uint32_t kAction_Throw = 4;
 constexpr uint32_t kTypeBit_ThrowCharacter = 3;
-constexpr uint32_t kTypeBit_ThrowProp = 5;    // TargetableCBase
+constexpr uint32_t kTypeBit_ThrowProp = 5;    // ItemBase
 constexpr uint64_t kClass_TargetingPlayer = 0x8000;
 constexpr uint32_t kHud_ThrowPrompt = ape::NameHash("RightButtonPrimary");  // TOC 0xF64D0C
 constexpr uint32_t kScriptState_OnThrow = ape::NameHash("OnThrow");
@@ -7518,7 +7518,7 @@ bool Character::HandleState29(const StateMessage& msg)
             if (simple)
                 data->velocity = Scaled(kSwingUp, -moveDef.carryThrowVelocity);
             if (thrown && thrown->HasTypeBit(kTypeBit_ThrowProp)) {
-                auto* prop = static_cast<TargetableCBase*>(thrown);
+                auto* prop = static_cast<ItemBase*>(thrown);
                 auto* slots = (data->flags & kAirThrow_Receptacle)
                                   ? static_cast<components::ReceptacleComponent*>(EntityCarry(data->target))
                                   : nullptr;
@@ -7706,7 +7706,7 @@ bool Character::HandleState20(const StateMessage& msg)
                     SetCarried(nullptr, nullptr, nullptr, nullptr, true);
                 if (Entity* thrown = data->thrown) {
                     if (thrown->HasTypeBit(kTypeBit_ThrowProp)) {
-                        auto* prop = static_cast<TargetableCBase*>(thrown);
+                        auto* prop = static_cast<ItemBase*>(thrown);
                         if (data->flags & kThrow_Receptacle) {
                             static_cast<components::ReceptacleComponent*>(EntityCarry(data->target))
                                 ->Insert(thrown, data->velocity, data->flightTime, false);
@@ -10944,7 +10944,7 @@ constexpr uint32_t kTrophy_Slams = 0x0026E045u;       // NOTE: also the knock-ou
 constexpr uint32_t kDamage_SlamKnockOut = 0x0026E045u;
 constexpr int kAbility_SlamKnockOut = 106;           // slammed props kill what they touch
 constexpr uint32_t kTypeBit_SlamCharacter = 3;
-constexpr uint32_t kTypeBit_SlamProp = 5;            // TargetableCBase
+constexpr uint32_t kTypeBit_SlamProp = 5;            // ItemBase
 
 // Counts a slammed enemy for the "slams" trophy (the profile's counter
 // +0x146, capped at 255).
@@ -11007,7 +11007,7 @@ bool Character::HandleState22(const StateMessage& msg)
             if (listener && static_cast<levels::ai::AIController*>(listener)->IsListedActive())
                 CountSlam();
         } else if (slammed && slammed->HasTypeBit(kTypeBit_SlamProp)) {
-            auto* prop = static_cast<TargetableCBase*>(slammed);
+            auto* prop = static_cast<ItemBase*>(slammed);
             prop->SetVelocity(velocity);
             prop->ApplyImpulse(ape::world::kWorldZero);
             prop->field_1A8 = prop->stateTime + objects::g_characterMoveGroundSlamItemLifetimeMax.Get();
@@ -11754,7 +11754,7 @@ constexpr uint32_t kClip_PickUpAttach = ape::NameHash("Attack_Stomp_Finish");
 constexpr int kAbility_PickUpVariant = 98;
 constexpr uint64_t kClass_BeingPickedUp = 0x20000;   // on the target while it is taken
 constexpr uint32_t kMsg_BeingCarried = ape::NameHash("BeingCarried");      // posted to the target when it leaves the ground
-constexpr uint32_t kTypeBit_PickUpProp = 5;          // TargetableCBase
+constexpr uint32_t kTypeBit_PickUpProp = 5;          // ItemBase
 constexpr uint32_t kTypeBit_PickUpCharacter = 3;
 constexpr int kImpact_Carried = 1;
 const ape::Vec3 kPickUpUp = {0.0f, 1.0f, 0.0f, 0.0f};     // 0x01164B60
@@ -11799,7 +11799,7 @@ bool Character::HandleState19(const StateMessage& msg)
         if (GetState(2) > kPickUp_Turn) {
             target->SetRenderId(data->savedRenderId);
             if (target->HasTypeBit(kTypeBit_PickUpProp))
-                static_cast<TargetableCBase*>(target)->thrower = nullptr;
+                static_cast<ItemBase*>(target)->thrower = nullptr;
             if (target->listener)
                 ListenerOnDropped(target->listener, tuning.carryDamageVelocity);
         }
@@ -11870,7 +11870,7 @@ bool Character::HandleState19(const StateMessage& msg)
             data->savedRenderId = target->GetRenderId();
             target->SetRenderId(GetRenderId());
             if (target->HasTypeBit(kTypeBit_PickUpProp)) {
-                auto* prop = static_cast<TargetableCBase*>(target);
+                auto* prop = static_cast<ItemBase*>(target);
                 if (prop->Mass() == 0.0f) {
                     const ape::Aabb box = target->GetBounds(false);
                     const float volume = (box.max.x - box.min.x) * (box.max.y - box.min.y) * (box.max.z - box.min.z);

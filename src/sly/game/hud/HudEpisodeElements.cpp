@@ -262,8 +262,8 @@ void SetLocalFromWorld(ape::world::ApeObj* target, const ape::world::ApeObj* loc
 // ===========================================================================
 // Type 0x800
 
-// @func 0x00359284 HudType800::HudType800
-HudType800::HudType800(HudObjectDef* def_) : HudObject(0, def_)
+// @func 0x00359284 HudSelectionMenu::HudSelectionMenu
+HudSelectionMenu::HudSelectionMenu(HudObjectDef* def_) : HudObject(0, def_)
 {
     const HudObjectDef::List800Def& info = def->list800;
     for (int i = 0; i < 4; ++i)
@@ -276,7 +276,7 @@ HudType800::HudType800(HudObjectDef* def_) : HudObject(0, def_)
     selected = 0;
     cursorRow = info.cursorRow;
     lastScroll = 0;
-    typeFlags |= kHud_Type800;
+    typeFlags |= kHud_SelectionMenu;
     text[0] = '\0';
     if (info.fieldCount) {
         fieldObjects = static_cast<ape::world::ApeObj**>(std::calloc(info.fieldCount, sizeof(ape::world::ApeObj*)));
@@ -297,21 +297,21 @@ HudType800::HudType800(HudObjectDef* def_) : HudObject(0, def_)
     SetListFieldText(info.fields, info.fieldCount, kField800_Total, "2");
 }
 
-void HudType800::ReleaseEntryObjects()
+void HudSelectionMenu::ReleaseEntryObjects()
 {
     for (uint16_t i = 0; i < entryObjects.Count(); ++i)
         ReleaseObject(entryObjects[i]);
 }
 
-// @func 0x00376F88 HudType800::~HudType800
-// @func 0x0037726C HudType800::~HudType800 (deleting)
-HudType800::~HudType800()
+// @func 0x00376F88 HudSelectionMenu::~HudSelectionMenu
+// @func 0x0037726C HudSelectionMenu::~HudSelectionMenu (deleting)
+HudSelectionMenu::~HudSelectionMenu()
 {
     if (g_game) {
         g_game->RemoveCallback(kCallbackList_Draw, this, nullptr);
         g_game->RemoveCallback(kCallbackList_Place, this, nullptr);
     }
-    HudType800::SetActive(false);
+    HudSelectionMenu::SetActive(false);
     std::free(fieldObjects);
     fieldObjects = nullptr;
     ReleaseEntryObjects();
@@ -319,8 +319,8 @@ HudType800::~HudType800()
         ReleaseObject(row);
 }
 
-// @func 0x00376C98 HudType800::SetActive
-void HudType800::SetActive(bool active)
+// @func 0x00376C98 HudSelectionMenu::SetActive
+void HudSelectionMenu::SetActive(bool active)
 {
     if (object)
         object->SetVisible(active, true);
@@ -350,8 +350,8 @@ void HudType800::SetActive(bool active)
         instance->SetVisible(active, true);
 }
 
-// @func 0x0037965C HudType800::Refresh
-void HudType800::Refresh()
+// @func 0x0037965C HudSelectionMenu::Refresh
+void HudSelectionMenu::Refresh()
 {
     SetActive(false);
     const float origin[3] = {ape::world::kWorldZero.x, ape::world::kWorldZero.y, ape::world::kWorldZero.z};
@@ -373,14 +373,14 @@ void HudType800::Refresh()
     entryObjects.Clear();
 }
 
-// @func 0x003772C0 HudType800::BeginShow
-void HudType800::BeginShow()
+// @func 0x003772C0 HudSelectionMenu::BeginShow
+void HudSelectionMenu::BeginShow()
 {
     BeginListShow(this, clips, listFlags, def->list800.fields, def->list800.fieldCount);
 }
 
-// @func 0x00377D18 HudType800::Hide
-void HudType800::Hide(bool a, bool b)
+// @func 0x00377D18 HudSelectionMenu::Hide
+void HudSelectionMenu::Hide(bool a, bool b)
 {
     if (ListBlocked(listFlags))
         return;
@@ -395,8 +395,8 @@ void HudType800::Hide(bool a, bool b)
 }
 
 
-// @func 0x003798D8 HudType800::SetEnabled
-void HudType800::SetEnabled(bool enabled, bool flag)
+// @func 0x003798D8 HudSelectionMenu::SetEnabled
+void HudSelectionMenu::SetEnabled(bool enabled, bool flag)
 {
     if (!enabled)
         Hide(flag, false);
@@ -441,8 +441,8 @@ int CompareUpgradesNewFirst(const void* a, const void* b)
     return newB ? 1 : -1;
 }
 
-// @func 0x003780E0 HudType800::ShowTimed
-void HudType800::ShowTimed(float fade, bool flag, HudObject* linkedTo, const uint8_t* color)
+// @func 0x003780E0 HudSelectionMenu::ShowTimed
+void HudSelectionMenu::ShowTimed(float fade, bool flag, HudObject* linkedTo, const uint8_t* color)
 {
     if (ListBlocked(listFlags))
         return;
@@ -498,8 +498,8 @@ void HudType800::ShowTimed(float fade, bool flag, HudObject* linkedTo, const uin
     RefreshRows();
 }
 
-// @func 0x0037744C HudType800::RefreshRows
-void HudType800::RefreshRows()
+// @func 0x0037744C HudSelectionMenu::RefreshRows
+void HudSelectionMenu::RefreshRows()
 {
     const HudObjectDef::List800Def& info = def->list800;
     const uint32_t count = entries.Count();
@@ -545,7 +545,7 @@ constexpr uint32_t kScript_PurchaseFailed = ape::NameHash("PurchaseFailed");
 
 } // namespace
 
-bool HudType800::ListAnimDone() const
+bool HudSelectionMenu::ListAnimDone() const
 {
     if ((listFlags & kE_AnimOk) && !HudClipDone(animController))
         return false;
@@ -557,15 +557,15 @@ bool HudType800::ListAnimDone() const
     return true;
 }
 
-void HudType800::PlayScroll(uint32_t state)
+void HudSelectionMenu::PlayScroll(uint32_t state)
 {
     listFlags = SetBit(listFlags, kE_AnimOk, PlayHudClip(animController, clips[state], 2.0f, false));
     if (auto* script = static_cast<ape::ApeAnimScriptInstance*>(animScript))
         listFlags = SetBit(listFlags, kE_ScriptOk, script->SetStateAndUpdate(kListStateNames[state]));
 }
 
-// @func 0x00378540 HudType800::Update
-void HudType800::Update(float dt)
+// @func 0x00378540 HudSelectionMenu::Update
+void HudSelectionMenu::Update(float dt)
 {
     if (ListBlocked(listFlags))
         return;
@@ -613,7 +613,7 @@ void HudType800::Update(float dt)
                 color = {field.color[0], field.color[1], field.color[2], field.color[3]};
             }
             if (geometry)
-                color.a = geometry->m_byteA8;
+                color.a = geometry->m_opacity;
             label->SetColor(color);
         }
     }
@@ -764,8 +764,8 @@ void HudType800::Update(float dt)
     object->MarkDirty();
 }
 
-// @func 0x00379960 HudType800::DrawFields
-void HudType800::DrawFields()
+// @func 0x00379960 HudSelectionMenu::DrawFields
+void HudSelectionMenu::DrawFields()
 {
     const HudObjectDef::List800Def& info = def->list800;
     for (uint32_t i = 0; i < info.fieldCount; ++i) {
@@ -783,16 +783,16 @@ void HudType800::DrawFields()
     }
 }
 
-// @func 0x00379B60 HudType800::DrawFieldsCallback
-void HudType800::DrawFieldsCallback(void* unused, void* context)
+// @func 0x00379B60 HudSelectionMenu::DrawFieldsCallback
+void HudSelectionMenu::DrawFieldsCallback(void* unused, void* context)
 {
     (void)unused;
     if (context)
-        static_cast<HudType800*>(context)->DrawFields();
+        static_cast<HudSelectionMenu*>(context)->DrawFields();
 }
 
-// @func 0x00379B90 HudType800::PlaceRows
-void HudType800::PlaceRows()
+// @func 0x00379B90 HudSelectionMenu::PlaceRows
+void HudSelectionMenu::PlaceRows()
 {
     if (!object || !object->IsVisible())
         return;
@@ -878,19 +878,19 @@ void HudType800::PlaceRows()
     }
 }
 
-// @func 0x0037A560 HudType800::PlaceRowsCallback
-void HudType800::PlaceRowsCallback(void* unused, void* context)
+// @func 0x0037A560 HudSelectionMenu::PlaceRowsCallback
+void HudSelectionMenu::PlaceRowsCallback(void* unused, void* context)
 {
     (void)unused;
     if (context)
-        static_cast<HudType800*>(context)->PlaceRows();
+        static_cast<HudSelectionMenu*>(context)->PlaceRows();
 }
 
 // ===========================================================================
 // Type 0x1000
 
-// @func 0x00358B64 HudType1000::HudType1000
-HudType1000::HudType1000(HudObjectDef* def_) : HudObject(0, def_)
+// @func 0x00358B64 HudEpisodeMenu::HudEpisodeMenu
+HudEpisodeMenu::HudEpisodeMenu(HudObjectDef* def_) : HudObject(0, def_)
 {
     const HudObjectDef::ListDef& info = def->list;
     for (int i = 0; i < 4; ++i)
@@ -904,7 +904,7 @@ HudType1000::HudType1000(HudObjectDef* def_) : HudObject(0, def_)
     field_104 = 0;
     cursorRow = info.cursorRow;
     lastScroll = 0;
-    typeFlags |= kHud_Type1000;
+    typeFlags |= kHud_EpisodeMenu;
     text[0] = '\0';
     if (info.fieldCount) {
         fieldObjects = static_cast<ape::world::ApeObj**>(std::calloc(info.fieldCount, sizeof(ape::world::ApeObj*)));
@@ -936,15 +936,15 @@ HudType1000::HudType1000(HudObjectDef* def_) : HudObject(0, def_)
     objects[3] = FindInHierarchy(object, info.field_A8);
 }
 
-// @func 0x0037A93C HudType1000::~HudType1000
-// @func 0x0037AC20 HudType1000::~HudType1000 (deleting)
-HudType1000::~HudType1000()
+// @func 0x0037A93C HudEpisodeMenu::~HudEpisodeMenu
+// @func 0x0037AC20 HudEpisodeMenu::~HudEpisodeMenu (deleting)
+HudEpisodeMenu::~HudEpisodeMenu()
 {
     if (g_game) {
         g_game->RemoveCallback(kCallbackList_Draw, this, nullptr);
         g_game->RemoveCallback(kCallbackList_Place, this, nullptr);
     }
-    HudType1000::SetActive(false);
+    HudEpisodeMenu::SetActive(false);
     std::free(fieldObjects);
     fieldObjects = nullptr;
     for (ape::world::ApeObj*& row : rows) {
@@ -958,8 +958,8 @@ HudType1000::~HudType1000()
     }
 }
 
-// @func 0x0037A58C HudType1000::SetActive
-void HudType1000::SetActive(bool active)
+// @func 0x0037A58C HudEpisodeMenu::SetActive
+void HudEpisodeMenu::SetActive(bool active)
 {
     if (object)
         object->SetVisible(active, true);
@@ -985,8 +985,8 @@ void HudType1000::SetActive(bool active)
         g_game->RemoveCallback(kCallbackList_Place, this, nullptr);
 }
 
-// @func 0x0037DC70 HudType1000::Refresh
-void HudType1000::Refresh()
+// @func 0x0037DC70 HudEpisodeMenu::Refresh
+void HudEpisodeMenu::Refresh()
 {
     SetActive(false);
     const float origin[3] = {ape::world::kWorldZero.x, ape::world::kWorldZero.y, ape::world::kWorldZero.z};
@@ -1001,8 +1001,8 @@ void HudType1000::Refresh()
         QueueDestroy(this);
 }
 
-// @func 0x0037CCA8 HudType1000::Update
-void HudType1000::Update(float dt)
+// @func 0x0037CCA8 HudEpisodeMenu::Update
+void HudEpisodeMenu::Update(float dt)
 {
     if (ListBlocked(listFlags))
         return;
@@ -1053,7 +1053,7 @@ void HudType1000::Update(float dt)
                 color = {field.color[0], field.color[1], field.color[2], field.color[3]};
             }
             if (geometry)
-                color.a = geometry->m_byteA8;
+                color.a = geometry->m_opacity;
             label->SetColor(color);
         }
     }
@@ -1190,7 +1190,7 @@ void HudType1000::Update(float dt)
     object->MarkDirty();
 }
 
-bool HudType1000::ListAnimDone() const
+bool HudEpisodeMenu::ListAnimDone() const
 {
     if ((listFlags & kE_AnimOk) && !HudClipDone(animController))
         return false;
@@ -1202,29 +1202,29 @@ bool HudType1000::ListAnimDone() const
     return true;
 }
 
-void HudType1000::PlayScroll(uint32_t state)
+void HudEpisodeMenu::PlayScroll(uint32_t state)
 {
     listFlags = SetBit(listFlags, kE_AnimOk, PlayHudClip(animController, clips[state], 2.0f, false));
     if (auto* script = static_cast<ape::ApeAnimScriptInstance*>(animScript))
         listFlags = SetBit(listFlags, kE_ScriptOk, script->SetStateAndUpdate(kListStateNames[state]));
 }
 
-// @func 0x0037AC70 HudType1000::BeginShow
-void HudType1000::BeginShow()
+// @func 0x0037AC70 HudEpisodeMenu::BeginShow
+void HudEpisodeMenu::BeginShow()
 {
     BeginListShow(this, clips, listFlags, def->list.fields, def->list.fieldCount);
 }
 
-// @func 0x0037C7E0 HudType1000::Hide
-void HudType1000::Hide(bool a, bool b)
+// @func 0x0037C7E0 HudEpisodeMenu::Hide
+void HudEpisodeMenu::Hide(bool a, bool b)
 {
     if (ListBlocked(listFlags))
         return;
     HideList(this, listFlags, clips, def->list.fields, def->list.fieldCount, a, b);
 }
 
-// @func 0x0037CB10 HudType1000::ShowTimed
-void HudType1000::ShowTimed(float fade, const char* text_, bool flag, HudObject* linkedTo, const uint8_t* color)
+// @func 0x0037CB10 HudEpisodeMenu::ShowTimed
+void HudEpisodeMenu::ShowTimed(float fade, const char* text_, bool flag, HudObject* linkedTo, const uint8_t* color)
 {
     (void)text_;
     if (ListBlocked(listFlags))
@@ -1288,8 +1288,8 @@ int Percent(float value) { return static_cast<int>(std::floor(value)); }
 
 } // namespace
 
-// @func 0x0037AE00 HudType1000::RefreshRows
-void HudType1000::RefreshRows()
+// @func 0x0037AE00 HudEpisodeMenu::RefreshRows
+void HudEpisodeMenu::RefreshRows()
 {
     const HudObjectDef::ListFieldDef* fields = def->list.fields;
     const uint32_t fieldCount = def->list.fieldCount;
@@ -1340,8 +1340,8 @@ void HudType1000::RefreshRows()
     setText(kField_MaskCount, CountText(started, part1->MaskCount() + part2->MaskCount(), kNotAvailableTotal));
 }
 
-// @func 0x0037DED8 HudType1000::DrawFields
-void HudType1000::DrawFields()
+// @func 0x0037DED8 HudEpisodeMenu::DrawFields
+void HudEpisodeMenu::DrawFields()
 {
     const HudObjectDef::ListDef& info = def->list;
     for (uint32_t i = 0; i < info.fieldCount; ++i) {
@@ -1359,16 +1359,16 @@ void HudType1000::DrawFields()
     }
 }
 
-// @func 0x0037E0D8 HudType1000::DrawFieldsCallback
-void HudType1000::DrawFieldsCallback(void* unused, void* context)
+// @func 0x0037E0D8 HudEpisodeMenu::DrawFieldsCallback
+void HudEpisodeMenu::DrawFieldsCallback(void* unused, void* context)
 {
     (void)unused;
     if (context)
-        static_cast<HudType1000*>(context)->DrawFields();
+        static_cast<HudEpisodeMenu*>(context)->DrawFields();
 }
 
-// @func 0x0037E108 HudType1000::PlaceRows
-void HudType1000::PlaceRows()
+// @func 0x0037E108 HudEpisodeMenu::PlaceRows
+void HudEpisodeMenu::PlaceRows()
 {
     const HudObjectDef::ListDef& info = def->list;
     game::JobManager* jobs = game::GetJobManager();
@@ -1451,16 +1451,16 @@ void HudType1000::PlaceRows()
         place(episodeD[selected], objects[3]);
 }
 
-// @func 0x0037EC94 HudType1000::PlaceRowsCallback
-void HudType1000::PlaceRowsCallback(void* unused, void* context)
+// @func 0x0037EC94 HudEpisodeMenu::PlaceRowsCallback
+void HudEpisodeMenu::PlaceRowsCallback(void* unused, void* context)
 {
     (void)unused;
     if (context)
-        static_cast<HudType1000*>(context)->PlaceRows();
+        static_cast<HudEpisodeMenu*>(context)->PlaceRows();
 }
 
-// @func 0x0037DE50 HudType1000::SetEnabled
-void HudType1000::SetEnabled(bool enabled, bool flag)
+// @func 0x0037DE50 HudEpisodeMenu::SetEnabled
+void HudEpisodeMenu::SetEnabled(bool enabled, bool flag)
 {
     if (!enabled)
         Hide(flag, false);

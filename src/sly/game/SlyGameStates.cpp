@@ -141,7 +141,7 @@ T* LayerBlock(SlyGame& game, uint32_t layer)
 
 hud::HudScreen* SwitchScreen()
 {
-    return static_cast<hud::HudScreen*>(hud::FindType2(kScreen_Switch));
+    return static_cast<hud::HudScreen*>(hud::FindScreen(kScreen_Switch));
 }
 
 void Advance(SlyGame& game, uint32_t layer)
@@ -373,7 +373,7 @@ static void UpdateFrameSystems(SlyGame& game, float dt)
     game::UpdateFileStreaming();
 
     // The minigame runs while the level plays and no menu is up.
-    auto* hideoutMenu = static_cast<hud::HudHideoutMenu*>(hud::FindActiveType200());
+    auto* hideoutMenu = static_cast<hud::HudHideoutMenu*>(hud::FindActiveMenu());
     auto minigameRuns = [&]() {
         return levelRunning && sub != 1 && sub != 0x0C && (!hideoutMenu || !HideoutMenuEnabled(hideoutMenu)) &&
                game.menu == 0 && game.minigame && MinigameActive(game.minigame);
@@ -390,7 +390,7 @@ static void UpdateFrameSystems(SlyGame& game, float dt)
 
     if (entitiesOn) {
         if (!worldHeld) {
-            if (game.field_12828D) {
+            if (game.climbHighlightsEnabled) {
                 for (uint32_t i = 0; i < game.localPlayerCount; ++i) {
                     if (entity::Entity* character = PlayerCharacterOf(game, i))
                         CharacterPreUpdate(character);
@@ -527,9 +527,9 @@ void UpdateLevelStart(SlyGame& game)
     LevelParams* params = game.levelParams;
     if (!game.minigame && params) {
         switch (params->field_1544) {
-        case LevelParams::kMechanic_2: game.SetMinigame(CreateLevelMode2(game)); break;
-        case LevelParams::kMechanic_SystemCracker: game.SetMinigame(CreateLevelMode3(game, &params->mechanic)); break;
-        case LevelParams::kMechanic_AlterEgo: game.SetMinigame(CreateLevelMode4(game, &params->mechanic)); break;
+        case LevelParams::kMechanic_SparkRunner: game.SetMinigame(CreateSparkRunnerGame(game)); break;
+        case LevelParams::kMechanic_SystemCracker: game.SetMinigame(CreateSystemCrackerGame(game, &params->mechanic)); break;
+        case LevelParams::kMechanic_AlterEgo: game.SetMinigame(CreateAlterEgoGame(game, &params->mechanic)); break;
         default: break;
         }
     }
@@ -544,7 +544,7 @@ void UpdateLevelStart(SlyGame& game)
     game.blur.Update(0.0f);
     game.desaturation.Reset();
     game.screenFade.Stop();
-    game.field_12828D = (!game.minigame || !MinigameHasFlag(game.minigame, 1)) ? 1 : 0;
+    game.climbHighlightsEnabled = (!game.minigame || !MinigameHasFlag(game.minigame, 1)) ? 1 : 0;
     audio::SetPauseAll(true);
     if (const audio::MixState* mix = audio::FindMixState(kScreen_PlainLoading))
         audio::PushMixState(mix, 0.0f);
@@ -601,7 +601,7 @@ void UpdateLevelStart(SlyGame& game)
     } else {
         if (hud::HudScreen* screen = SwitchScreen())
             screen->locked = false;
-        if (auto* pause = static_cast<hud::HudScreen*>(hud::FindType2(kScreen_Pause))) {
+        if (auto* pause = static_cast<hud::HudScreen*>(hud::FindScreen(kScreen_Pause))) {
             pause->Close();
             SwitchScreen()->Refresh();
         } else {
@@ -627,9 +627,9 @@ void UpdateLoadingDone(SlyGame& game)
     agl::GetDisplaySettings().postProcessEnabled = true;
     ape::world::SetReflectionPassesEnabled(true);
     if (game.StateData(1)[0] == 0) {
-        if (auto* plain = static_cast<hud::HudScreen*>(hud::FindType2(kScreen_PlainLoading)))
+        if (auto* plain = static_cast<hud::HudScreen*>(hud::FindScreen(kScreen_PlainLoading)))
             plain->Close();
-        if (auto* loading = static_cast<hud::HudScreen*>(hud::FindType2(kScreen_Loading)))
+        if (auto* loading = static_cast<hud::HudScreen*>(hud::FindScreen(kScreen_Loading)))
             loading->Close();
     } else if (hud::HudScreen* screen = SwitchScreen()) {
         screen->Close();
@@ -661,18 +661,18 @@ bool TryOpenItemWheel(SlyGame& game)
         game::JobManager* jobs = game::GetJobManager();
         if (CharacterCanOpenWheel(character) && (!jobs->currentJob || jobs->CountFlaggedJobs() != 0)) {
             if (CharacterUpgradeReady(character, kWheelUpgrade))
-                wheel = hud::FindType400(kWheelSly);
+                wheel = hud::FindWheel(kWheelSly);
             else if (CharacterUpgradeLocked(character, kWheelUpgrade))
                 hud::ShowTextByName(-1.0f, kNoCostText, "$STR_COST_NOT_AVAILABLE", true);
         }
     } else if (name == kChar_Bentley) {
         entity::EntityComponent* busy = character->GetComponent(kComp_24, 0);
         if (gadget && GadgetKind(gadget) == kGadget_CA2B983F && busy && Component24Busy(busy) == 0)
-            wheel = hud::FindType400(kWheelBentley);
+            wheel = hud::FindWheel(kWheelBentley);
     } else if (name == kChar_Murray) {
-        wheel = hud::FindType400(kWheelMurray);
+        wheel = hud::FindWheel(kWheelMurray);
     } else if (name == kChar_DF0611F9) {
-        wheel = hud::FindType400(kWheelOther);
+        wheel = hud::FindWheel(kWheelOther);
     }
     if (!wheel)
         return false;
@@ -737,7 +737,7 @@ bool UpdatePlay(SlyGame& game, float dt, bool& endFrame)
         const AppPlayer& pad = GetAppRuntime().players[game.players[0].padIndex & 1];
         const bool quickPressed = (pad.inputFlags & 0x8000) && (pad.inputFlags & pad.inputMask & 0x8000);
         if (game.CanOpenMenu(false) && quickPressed) {
-            hud::HudObject* quick = hud::FindType10000(kQuickMenuElement);
+            hud::HudObject* quick = hud::FindMap(kQuickMenuElement);
             if (quick && !HudBusy(quick) && !HudObjectVisible(quick) && game.menu == 0) {
                 entity::Entity* character = game.players[0].character;
                 entity::EntityComponent* gadget = character ? entity::EntityGadget(character) : nullptr;
@@ -777,7 +777,7 @@ bool UpdatePlay(SlyGame& game, float dt, bool& endFrame)
 // resumes.
 void UpdateCutsceneReturn(SlyGame& game)
 {
-    hud::HudScreen* screen = static_cast<hud::HudScreen*>(hud::FindType2(kCutsceneScreen));
+    hud::HudScreen* screen = static_cast<hud::HudScreen*>(hud::FindScreen(kCutsceneScreen));
     switch (game.GetState(2)) {
     case 0:
         if (screen)
@@ -1112,13 +1112,13 @@ bool UpdateJobFailed(SlyGame& game)
         return true;
     const char* failText = nullptr;
     std::memcpy(&failText, game.StateData(1), sizeof failText);
-    if (auto* screen = static_cast<hud::HudScreen*>(hud::FindType2(kCutsceneScreen)); screen && !HudGone(screen))
+    if (auto* screen = static_cast<hud::HudScreen*>(hud::FindScreen(kCutsceneScreen)); screen && !HudGone(screen))
         screen->Close();
     CommitProfileCounters(game);
     game::JobManager* jobs = game::GetJobManager();
     if (g_game->cutsceneQueue.Count() != 0 || (jobs->failingGoal && !jobs->failingGoal->FailScriptsDone()))
         return true;
-    auto* menu = static_cast<hud::HudHideoutMenu*>(hud::FindActiveType200());
+    auto* menu = static_cast<hud::HudHideoutMenu*>(hud::FindActiveMenu());
     if (!menu || !menu->SetGui("InGame.Menus.Dummy"))
         return true;
 
@@ -1136,10 +1136,10 @@ bool UpdateJobFailed(SlyGame& game)
     gameplay::ClearSequences();
     audio::StopAllSounds();
     PostToListeners(nullptr, kListen_Game, kGameMsg_JobFailed, 0);
-    if (auto* prompt = static_cast<hud::HudPrompt*>(hud::FindType40(kFailPrompt))) {
+    if (auto* prompt = static_cast<hud::HudPrompt*>(hud::FindFailPrompt(kFailPrompt))) {
         prompt->Show((failText && failText[0]) ? failText : "ADD GOAL FAIL MESSAGE");
         if (game.minigame)
-            game.minigame->Slot10(true);
+            game.minigame->OnGamePaused(true);
     }
     return false;
 }
@@ -1259,7 +1259,7 @@ static bool UpdateLevel(SlyGame& game, float& dt, bool& skipSystems)
         skipSystems = true;
         return true;
     }
-    if (hud::HudObject* prompt = hud::FindType40(kFailPrompt); prompt && HudObjectVisible(prompt)) {
+    if (hud::HudObject* prompt = hud::FindFailPrompt(kFailPrompt); prompt && HudObjectVisible(prompt)) {
         game.UpdateWorld(dt / game.TimeScale());
         if (!HudGone(prompt)) {
             skipSystems = true;
@@ -1293,7 +1293,7 @@ static bool UpdateLevel(SlyGame& game, float& dt, bool& skipSystems)
     case 0x0A:
         return UpdateJobFailed(game);
     case 9: {
-        auto* menu = static_cast<hud::HudHideoutMenu*>(hud::FindActiveType200());
+        auto* menu = static_cast<hud::HudHideoutMenu*>(hud::FindActiveMenu());
         if (!menu || !menu->SetGui("InGame.Menus.Summary")) {
             game.ChangeState(0, 0);
             game.ChangeState(1, 7);
@@ -1424,7 +1424,7 @@ static void OnExitState(SlyGame& game, uint32_t layer, int oldState)
     }
     if (layer != 0)
         return;
-    if (hud::HudObject* menu = hud::FindActiveType200())
+    if (hud::HudObject* menu = hud::FindActiveMenu())
         menu->SetActive(false);
     game.LeaveMainState(oldState);
 }

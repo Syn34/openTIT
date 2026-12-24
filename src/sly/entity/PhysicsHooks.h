@@ -72,7 +72,7 @@ void* AlterEgoDefCreateBody(const char* bodyName, float mass);
 // type 9, linear and angular speed limits 255, collision filter word 0x1C.
 // Null when the level has no such body.
 void* PushBlockDefCreateBody(const char* bodyName);
-// The values TargetableDefCCreateBody builds the template body from.
+// The values ItemDefCreateBody builds the template body from.
 struct TargetableBodySettings {
     const char* bodyName = "";
     ape::Vec3 offset{};            // the definition's +0xC0
@@ -85,7 +85,7 @@ struct TargetableBodySettings {
     uint32_t navType = 0;          // 0x29846DDA / 0x4438A28F mark the body a static nav obstacle
     uint32_t hitFlags = 0;         // the definition's +0x12C (bit 31: layer 5; bits 24-29: contact callbacks)
 };
-// The template body of a TargetableDefC (inline in 0x001F85F0): a copy of
+// The template body of a ItemDef (inline in 0x001F85F0): a copy of
 // the named body of the level's physics data built from its construction
 // info (material and damping replaced where not negative, unit inertia),
 // carrying its name and ten of its properties; without a name a box shape
@@ -93,7 +93,7 @@ struct TargetableBodySettings {
 // mass makes the body dynamic with that mass (quality 4), anything
 // else fixed (quality 0). Collision layer: the template's property
 // 0x81D42737, else 5 with hit flag 31, 2 fixed, 3 keyframed, 4 otherwise.
-void* TargetableDefCCreateBody(const TargetableBodySettings& settings);
+void* ItemDefCreateBody(const TargetableBodySettings& settings);
 // The template body of a prop object definition (inline in 0x000C6648):
 // the named level body built from its construction info (with its own layer
 // property its motion stays; fixed or keyframed in the level, or mass 0 or
@@ -132,15 +132,15 @@ void* BentleyRemoteDefCreateBody(float radius, float mass, float restitution, fl
 // NOTE: the cinfo fields (+0x9C gravity factor, +0xA8 restitution) are
 // mapped from the Havok 2011 layout as best understood.
 void* CompoundShipCreateBody(uint32_t filterInfo, const char* name);
-// Body of the System Cracker figure (TargetableA state 1, 0x00188388): an
+// Body of the System Cracker figure (SystemCrackerShip state 1, 0x00188388): an
 // upright capsule of radius 1.5 from 0.5 to 4 units above the origin
 // (hkpCapsuleShape 0x00899B24), mass 1 with the inertia of a unit sphere
 // (0x00A03958), no damping, friction 0.1, restitution 0.4, the given gravity
 // factor and filter word. NOTE: quality type 8 and the cinfo byte 2 at +0xB4
 // are taken over as read; the PC body has no use for them.
 void* AllocateFigureHavokBlock(std::size_t size);
-void* TargetableAFigureCreateBody(uint32_t filterInfo, float gravityFactor, const char* name);
-// Body of a stackable minigame target (TargetableB state 1, 0x001947B0): an
+void* SystemCrackerShipFigureCreateBody(uint32_t filterInfo, float gravityFactor, const char* name);
+// Body of a stackable minigame target (SystemCrackerDrone state 1, 0x001947B0): an
 // upright capsule of `radius` from `bottom` to 4 units above the origin
 // (hkpCapsuleShape 0x00899B24), mass 1 with the inertia of a unit sphere,
 // no damping, friction 0.1, the given gravity factor and filter word. A
@@ -148,7 +148,7 @@ void* TargetableAFigureCreateBody(uint32_t filterInfo, float gravityFactor, cons
 // one (sphere inertia, motion type 2) has restitution 0.2. NOTE: quality
 // type 8 and the cinfo floats 1.0 at +0x90 and 0.05 at +0xB8 are not used by
 // the PC body.
-void* TargetableBCreateBody(uint32_t filterInfo, float radius, float bottom, float gravityFactor, bool keyframed,
+void* SystemCrackerDroneCreateBody(uint32_t filterInfo, float radius, float bottom, float gravityFactor, bool keyframed,
                             const char* name);
 // Radius of a body's sphere shape (0 for other shapes).
 float RigidBodySphereRadius(void* body);

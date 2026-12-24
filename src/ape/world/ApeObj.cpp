@@ -147,7 +147,7 @@ void ApeObj::Reset()
     m_renderNode = kNoRenderNode;
     // Keeps the low byte, drops dirty/queued/scale state, becomes visible.
     m_flags = uint16_t((m_flags & 0x00FF) | kObjFlag_Visible);
-    m_byteA8 = 0xFF;
+    m_opacity = 0xFF;
     m_xformFlags = 0;
     m_pivot = &kWorldIdentity;
     m_nameHash = 0;
@@ -212,7 +212,7 @@ void ApeObj::CopyFrom(const ApeObj& other, uint32_t skipMask)
         const uint16_t copied = kObjFlag_Visible | kObjFlag_4000 | kObjFlag_HasScale | kObjFlag_1000 |
                                 kObjFlag_0100 | kObjFlag_C0;
         m_flags = uint16_t((m_flags & ~copied) | (other.m_flags & copied) | kObjFlag_Dirty);
-        m_byteA8 = other.m_byteA8;
+        m_opacity = other.m_opacity;
         const uint8_t xformCopied = kXform_IgnoreParent | kXform_ScaleTranslation | kXform_InheritScale | kXform_01;
         m_xformFlags = uint8_t((m_xformFlags & ~xformCopied) | (other.m_xformFlags & xformCopied));
     }
@@ -572,33 +572,33 @@ void ApeObj::SetVisible(bool visible, bool recurse)
         OnBoundsChanged();
 }
 
-// @func 0x0057FE40 ApeObj::VirtualSlot12
-void ApeObj::VirtualSlot12(uint32_t value, bool recurse)
+// @func 0x0057FE40 ApeObj::SetSortOffset
+void ApeObj::SetSortOffset(uint32_t value, bool recurse)
 {
     if (recurse) {
         for (ApeObj* child = m_firstChild; child; child = child->m_nextSibling)
-            child->VirtualSlot12(value, recurse);
+            child->SetSortOffset(value, recurse);
     }
 }
 
-// @func 0x0057FEC8 ApeObj::VirtualSlot13
-void ApeObj::VirtualSlot13(uint8_t value, bool recurse)
+// @func 0x0057FEC8 ApeObj::SetOpacity
+void ApeObj::SetOpacity(uint8_t value, bool recurse)
 {
     if (recurse) {
         for (ApeObj* child = m_firstChild; child; child = child->m_nextSibling)
-            child->VirtualSlot13(value, recurse);
+            child->SetOpacity(value, recurse);
     }
 }
 
-// @func 0x00580094 ApeObj::VirtualSlot15
-void ApeObj::VirtualSlot15(int count, int arg)
+// @func 0x00580094 ApeObj::DumpHierarchy
+void ApeObj::DumpHierarchy(int count, int arg)
 {
     // NOTE: the console also fetches the object and definition names here
     // without using them (stripped debug output).
     if (m_def && count > 0)
-        m_def->VirtualSlot6(0);
+        m_def->Dump(0);
     for (ApeObj* child = m_firstChild; child; child = child->m_nextSibling)
-        child->VirtualSlot15(count, arg);
+        child->DumpHierarchy(count, arg);
 }
 
 // --- render nodes / lists ----------------------------------------------------------------

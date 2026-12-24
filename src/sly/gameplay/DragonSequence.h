@@ -521,7 +521,7 @@ entity::EntityDef* CreateDragonBossDef(ape::xml::XmlElement* root, ape::xml::Xml
                                        const entity::EntityDefDesc& loader, const entity::EntityDef* parent);
 
 // Helpers of the dragon entity and projectile code.
-// Head target guide (a ScriptedObjectB193C8): shown flag (+0x1BC bit 7) and,
+// Head target guide (a GuideMarker): shown flag (+0x1BC bit 7) and,
 // when `placement` is given, its anchor (+0x160).
 void DragonHeadTargetSet(entity::Entity* target, bool active, const ape::Matrix34* placement);
 // Head entity (an actor): actor flag bit 30 (no interactions). Set while

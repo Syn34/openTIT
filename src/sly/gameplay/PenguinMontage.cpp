@@ -122,7 +122,7 @@ void RetireFinished(PenguinMontageMinigame& montage)
 {
     if (montage.current) {
         montage.current->Slot24();
-        montage.current->Slot21();
+        montage.current->CleanUp();
     }
     delete montage.finished;
     montage.finished = nullptr;
@@ -144,7 +144,7 @@ PenguinMontageMinigame::Round::~Round()
 {
     for (PenguinMinigame* game : games) {
         game->Slot24();
-        game->Slot21();
+        game->CleanUp();
         delete game;
     }
     games.Clear();
@@ -195,7 +195,7 @@ void PenguinMontageMinigame::Reset()
     }
 
     hud::HudObject* popup = hud::Find(kHud_LossPopup);
-    lifePopup = (popup && (popup->typeFlags & hud::kHud_Type20)) ? popup : nullptr;
+    lifePopup = (popup && (popup->typeFlags & hud::kHud_Popup)) ? popup : nullptr;
     if (lifePopup)
         lifePopup->SetEnabled(false, false);
     HideMeter();

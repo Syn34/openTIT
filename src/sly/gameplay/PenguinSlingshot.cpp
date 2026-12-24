@@ -981,7 +981,7 @@ void PenguinSlingshotMinigame::Reset()
     flags[0] = flags[1] = flags[2] = 0;
     running = true;
     if (hud::HudObject* popup = hud::Find(config.lives == 5 ? kHud_Lives5 : kHud_MissCounter))
-        lifePopup = (popup->typeFlags & hud::kHud_Type20) ? popup : nullptr;
+        lifePopup = (popup->typeFlags & hud::kHud_Popup) ? popup : nullptr;
     HidePart(GetGame()->PlayerCharacter());
     misses = 0;
     if (!inMontage)
@@ -1085,7 +1085,7 @@ bool PenguinSlingshotMinigame::HandleGameMessage(const Message& message)
     RefreshCamera();
     if (!startText || !static_cast<hud::HudSubtitle*>(startText)->IsFinished() || !introDone) {
         if (!startText) {
-            startText = hud::FindType4000(kHud_StartText);
+            startText = hud::FindSubtitle(kHud_StartText);
             hud::ReshowText(-1.0f, startText, nullptr, true);
             penguin::PlayClip(standIn, kClip_StandInIdle);
             SpawnPenguinIfNone();
@@ -1130,7 +1130,7 @@ void PenguinSlingshotMinigame::Slot28(float dt)
 
     if (!startText || !introDone) {
         if (!startText) {
-            startText = hud::FindType4000(kHud_StartText);
+            startText = hud::FindSubtitle(kHud_StartText);
             SpawnPenguinIfNone();
         } else {
             UpdatePenguins(dt);

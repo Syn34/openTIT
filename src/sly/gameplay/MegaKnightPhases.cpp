@@ -1229,7 +1229,7 @@ bool MKPhaseRopeAttached::UpdatePhase(float dt)
             for (entity::Entity* r : b->ropes) {
                 if (!r)
                     continue;
-                static_cast<entity::TweenActor*>(r)->PutAwayProps();
+                static_cast<entity::TargetRangeActor*>(r)->PutAwayProps();
                 r->SetVisible(true, false, false, false);
             }
             t.ropesHeld.Force(0);

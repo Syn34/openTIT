@@ -105,7 +105,7 @@ void CustomModelComponent::Rebuild()
         model->SetName(name, true);
         model->SetVisible((owner->flags & entity::kEnt_Visible) != 0, false);
         model->SetScale(owner->object ? owner->object->GetScale() : kUnitScale, false);
-        model->VirtualSlot13(entity::EntityGeomByteA8(owner), false);
+        model->SetOpacity(entity::EntityGeomOpacity(owner), false);
         model->SetLocalTransform(owner->transform);
         auto* renderObj = static_cast<ape::world::ApeRenderObj*>(model);
         if (renderObj->m_flags142 & 0x80) {
@@ -166,7 +166,7 @@ void CustomModelComponent::SetAlpha(uint8_t alpha, bool children)
 {
     for (int i = 0; i < groupCount; ++i)
         if (models[i])
-            models[i]->VirtualSlot13(alpha, children);
+            models[i]->SetOpacity(alpha, children);
 }
 
 } // namespace components

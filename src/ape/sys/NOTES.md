@@ -74,7 +74,7 @@
 - ApePadDevice::UpdateRumble: the large motor only runs on the frames where the small
   motor's duty-cycle phase wraps (console behaviour, kept).
 - ApeStringPool::Grow with altHeap: the console allocates the old size (overflow); fixed.
-- `IsPad()`, `VirtualSlot5/6/10/11` of the input device: empty/constant slots, names guessed.
+- `IsPad()`, `Draw/6/10/11` of the input device: empty/constant slots, names guessed.
 - System module ids are kept as numbers; only 0x0E (FS), 0x10 (GCM), 0x16 (SYSUTIL_NP)
   are certain.
 - GameBootCheck on PC reports DISC type, no attributes, free space of the data root.

@@ -242,20 +242,20 @@ uint32_t CharacterDefName(const entity::Entity* character) { return character->d
 int EntityStateOf(entity::Entity* entity, uint32_t layer) { return entity->GetState(layer); }
 void EntitySetVisible(entity::Entity* entity, bool visible) { entity->SetVisible(visible, true, true, true); }
 // The level mode 2 (0x00787E74): no owner entity.
-gameplay::Minigame* CreateLevelMode2(SlyGame& game) { return new gameplay::MinigameB206A8(&game, nullptr); }
+gameplay::Minigame* CreateSparkRunnerGame(SlyGame& game) { return new gameplay::SparkRunnerGame(&game, nullptr); }
 // The system-cracker level mode (0x0047DD68 / 0x00497600 inline): built from
 // the level's mechanic block (level params +0x1C) with no owner entity.
-gameplay::Minigame* CreateLevelMode3(SlyGame& game, const void* params)
+gameplay::Minigame* CreateSystemCrackerGame(SlyGame& game, const void* params)
 {
-    return new gameplay::MinigameB20630(&game, static_cast<const uint32_t*>(params), nullptr);
+    return new gameplay::SystemCrackerGame(&game, static_cast<const uint32_t*>(params), nullptr);
 }
 // The alter-ego level mode (0x0047DCAC / 0x004975AC inline): the hacking
 // shooter, configured by the level's mechanic block, with no owner entity.
-gameplay::Minigame* CreateLevelMode4(SlyGame& game, const void* params)
+gameplay::Minigame* CreateAlterEgoGame(SlyGame& game, const void* params)
 {
     // PC: the level keeps the block with its lists as vectors; the minigame takes pointers and counts.
     const auto& mechanic = *static_cast<const LevelParams::Mechanic*>(params);
-    gameplay::MinigameB20748::Config config{};
+    gameplay::AlterEgoGame::Config config{};
     config.field_00 = mechanic.character;
     config.cameraTarget = mechanic.camera;
     config.cameraSpline = mechanic.spline;
@@ -283,7 +283,7 @@ gameplay::Minigame* CreateLevelMode4(SlyGame& game, const void* params)
         config.nodeCount = uint32_t(data->tags.size());
         config.nodeNames = data->tags.data();
     }
-    return new gameplay::MinigameB20748(&game, &config, nullptr);
+    return new gameplay::AlterEgoGame(&game, &config, nullptr);
 }
 entity::GameCamera* CreateDefaultGameCamera(agl::AglRenderTarget* view)
 {
@@ -379,7 +379,7 @@ void QueueWorldObjectDraw(void* object, bool children)
 void MinigameDrawView(gameplay::Minigame* minigame, agl::AglRenderTarget* view)
 {
     if (minigame && (minigame->flags1C & 0x100u))
-        static_cast<gameplay::MinigameB20630*>(minigame)->SetupLayerViews(view);
+        static_cast<gameplay::SystemCrackerGame*>(minigame)->SetupLayerViews(view);
 }
 void MinigameEndFrame(void*) { gameplay::SystemCrackerEndFrame(); }
 void ARDrawTargets() { levels::ARDrawTargetImages(); }
@@ -459,13 +459,13 @@ void HavokReport(const char* message, void* context)
 void MapScreenShow(hud::HudObject* map)
 {
     static const uint8_t kNoTint[4] = {0, 0, 0, 0};   // 0x01164CA4
-    if (map && (map->typeFlags & hud::kHud_Type10000))
-        static_cast<hud::HudType10000*>(map)->Show(-1.0f, nullptr, false, nullptr, kNoTint);
+    if (map && (map->typeFlags & hud::kHud_Map))
+        static_cast<hud::HudMap*>(map)->Show(-1.0f, nullptr, false, nullptr, kNoTint);
 }
 void MapScreenHide(hud::HudObject* map)
 {
-    if (map && (map->typeFlags & hud::kHud_Type10000))
-        static_cast<hud::HudType10000*>(map)->Hide(false, false);
+    if (map && (map->typeFlags & hud::kHud_Map))
+        static_cast<hud::HudMap*>(map)->Hide(false, false);
 }
 // The online storage transfers (0x000AFE94 / 0x000AFFD0, save/SaveGame.cpp).
 int32_t CloudUploadGame(const void* data, size_t size) { return sly::CloudUploadSave(data, size); }
@@ -499,7 +499,7 @@ void AnimLoadFile(const char* path, uint32_t id) { anim::LoadAnimationFromPath(p
 void AnimLoadSkeletonFile(const char* path, uint32_t id) { anim::LoadSkeletonFromPath(path, id); }
 // The hideout game mode (0x660 bytes, constructor 0x003B835C) on the
 // level's hideout mechanic block; it has no owner.
-gameplay::Minigame* CreateLevelMode1(SlyGame& game, const void* params)
+gameplay::Minigame* CreateHideoutGame(SlyGame& game, const void* params)
 {
     const auto* levelParams = static_cast<const LevelParams*>(params);
     return new gameplay::HideoutMinigame(&game, levelParams, &levelParams->mechanic.hideout, nullptr);

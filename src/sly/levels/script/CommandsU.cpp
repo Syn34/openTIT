@@ -328,8 +328,8 @@ ApeAnimScriptCommand* SpawnDebrisCommand::Create(XmlElement* element) const
 }
 
 namespace {
-// Definition class bit of the TargetableC family (the debris chunks).
-constexpr uint32_t kDefClass_TargetableC = 0x20;
+// Definition class bit of the Item family (the debris chunks).
+constexpr uint32_t kDefClass_Item = 0x20;
 // Game flag (+0x1C bit 4) that suppresses debris. NOTE: meaning unknown.
 constexpr uint8_t kGameFlag1C_NoDebris = 0x10;
 // Below this an impulse (or distance) counts as zero.
@@ -373,7 +373,7 @@ ape::Vec3 RandomUnitDirection()
 } // namespace
 
 // @func 0x00094378 SpawnDebrisCommand::Execute
-// Spawns every chunk whose definition is a TargetableC entity in the
+// Spawns every chunk whose definition is a Item entity in the
 // reference object's frame (at its part when given, offset and rotated by
 // the chunk). Each chunk flies away from the impulse origin (the reference
 // frame at the 0x76D0D5A8 offset) with impulse +- ImpulseRand (a random
@@ -418,14 +418,14 @@ void SpawnDebrisCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptS
 
     for (const Chunk& chunk : m_chunks) {
         entity::EntityDef* def = entity::FindEntityDef(chunk.def);
-        if (!def || !(def->classBits & kDefClass_TargetableC))
+        if (!def || !(def->classBits & kDefClass_Item))
             continue;
-        const auto* targetDef = static_cast<const entity::TargetableDefC*>(def);
+        const auto* targetDef = static_cast<const entity::ItemDef*>(def);
 
-        objects::TargetableCPlacement placement(100.0f, "", def, nullptr, ape::world::kWorldIdentity,
+        objects::ItemPlacement placement(100.0f, "", def, nullptr, ape::world::kWorldIdentity,
                                                 ape::world::kWorldUnitScale, true,
                                                 (targetDef->hitFlags & 0x80000000u) != 0);
-        placement.flags |= kDefClass_TargetableC;
+        placement.flags |= kDefClass_Item;
         placement.settings.field_20 = 0.0f;
         placement.field_114 = -1.0f;
         placement.field_118 = 3.4028235e38f;

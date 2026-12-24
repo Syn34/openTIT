@@ -26,7 +26,7 @@ namespace sly { namespace audio { struct SoundName; } }
 namespace sly {
 namespace hud {
 
-class HudType10000 : public HudObject {
+class HudMap : public HudObject {
 public:
     // Flag word (+0x3C0).
     enum MapFlags : uint32_t {
@@ -67,9 +67,9 @@ public:
 
     // 0x00356BA0: the text records, clip names, frame and floor instances,
     // materials, blips and sounds.
-    explicit HudType10000(HudObjectDef* def);
+    explicit HudMap(HudObjectDef* def);
     // 0x003848FC / 0x00384E9C.
-    ~HudType10000() override;
+    ~HudMap() override;
 
     // Slot 2 (0x00386768): pending show/hide requests, the three frame
     // callbacks, the text colours and the page state machine.

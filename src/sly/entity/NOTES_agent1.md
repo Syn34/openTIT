@@ -12,7 +12,7 @@
   `PhysicalEntityDef` (0x00B12C88, dtor 0x000E9820). Whoever ports the entity module
   (0x000E0000-0x000F0000, 0x0074xxxx) should replace them.
 * Class names are descriptive where the originals are unknown (RigidProp, AlterEgoEntity,
-  TargetableA/B/CBase, SoundActor*, InteractiveProp*, SearchlightActor, ...); each header
+  SystemCrackerShip/B/CBase, GadgetActor*, InteractiveProp*, SearchlightActor, ...); each header
   gives the console vtable.
 * `Character.h`: Character (0x00B14168, 0x550 bytes) and CharacterDef (0x00B14138);
   only teardown and small helpers are ported. CharacterDef's identical second destructor
@@ -36,7 +36,7 @@ requests, anim script/driver bits, Havok frees, minigame flag, game camera looku
 * Physical entities: slot 94 `AimAt` (aim frame = the `carriedTransform` at +0x1C0; the
   carried entity is a marker sitting at the aim point), slot 95 `OnLaunched` (flight time
   +0x228, script variables, state "Start"), slot 101 `UpdateFromBody`, `SweepTo` (body
-  sweep hook `RigidBodySweep`, 0x004A41C0), launch point +0x200. ProjectileB flies a
+  sweep hook `RigidBodySweep`, 0x004A41C0), launch point +0x200. SplineProjectile flies a
   quadratic Bezier (side/forward scales +0x298/+0x29C, time +0x290/+0x2A0); Projectile
   lobs (def +0x1A4). Def flags 10 (die on hit) and 22 (face the motion).
 * Placement copies (slot 2 of the placements, `sly/objects/EntityPlacementCopies.cpp`):
@@ -142,12 +142,12 @@ requests, anim script/driver bits, Havok frees, minigame flag, game camera looku
   (0x000C85A8; part records are `ActorPartFields` + body name / body), the physical description
   (0x000C4020 parse, 0x000C30E8 constructor; `PhysicalDefFields` shared by description and
   definition, `PhysicalEntityDef` now derives from `ScriptedEntityDef`), and the class factories:
-  ActorGroup, HitCounter, Watch, Signal, B15E60, ObjectActor ("Teleporter"), InteractivePropA use
-  definition, InteractivePropB, Searchlight, TweenActor, ScriptObjectActor, SoundActorDef and its
+  ActorGroup, HitCounter, Watch, Signal, B15E60, TeleporterActor ("Teleporter"), InteractiveProp use
+  definition, TimedStealProp, Searchlight, TargetRangeActor, SpringboardActor, GadgetActorDef and its
   B17728 / sentry light (B174C0) / switch (B16678) / B168E0 / trigger-volume (B17008) / light
-  (B16B48) subclasses, Projectile, ProjectileB, EntityProjectileMine. Each class description keeps
+  (B16B48) subclasses, Projectile, SplineProjectile, EntityProjectileMine. Each class description keeps
   the class bit in `typeBits` (or `registryFlags`, the second type word) and takes its defaults
-  from a "from" parent of the same class. Not done: B16DB0 (0x001C49E8), InteractivePropA
+  from a "from" parent of the same class. Not done: B16DB0 (0x001C49E8), InteractiveProp
   definition 0x00B17DB0 (0x001DD3F8), Safe (0x001E6300), input mover (0x001D62A8), the plain
   0x000C7104 family, the non-actor classes (chains, ropes, items, laser field...).
 * The initialisers 0x00745D88 / 0x0074FD80 (actor) and 0x0074596C (physical) are the description
@@ -156,11 +156,11 @@ requests, anim script/driver bits, Havok frees, minigame flag, game camera looku
   instance descriptions of the placements derive from it. `ActorEntity(desc)` (0x000E38F0) clones
   the part bodies through `ActorPartCloneBody`; `ActorDef::Spawn` builds `PlainActor`. Class
   spawns + constructors: ActorGroup (+PostUpdate), HitCounter, Watch, Signal, ScriptObject,
-  InteractivePropA/B, Searchlight (+Update/InteractionCancel), teleporter (`Teleporter.cpp`).
-* TweenActor is the target range (its camera uses Entity.TgtRange.CamPopTime): owned entity
+  InteractiveProp/B, Searchlight (+Update/InteractionCancel), teleporter (`Teleporter.cpp`).
+* TargetRangeActor is the target range (its camera uses Entity.TgtRange.CamPopTime): owned entity
   release helpers, TakeUser (pose hook through the character controller), Release, Reset,
   ReleaseCamera.
-* ObjectActor is the teleporter (setting association 0x001EB9CC queues a deferred event whose
+* TeleporterActor is the teleporter (setting association 0x001EB9CC queues a deferred event whose
   data word is the callback; the entity module's frame step 0x000D4D30 calls it).
 * AI: nav jump links (`AssociateNavJumpLink`), nav agent creation/snap/path following
   (`NavAgentPathStep` hook; slot 63 is `OnPlatformLink`), vision cone helper (0x000167F0),
@@ -168,9 +168,9 @@ requests, anim script/driver bits, Havok frees, minigame flag, game camera looku
 * Later in the pass: B16DB0 and Safe definitions, the laser field contact callback
   (0x000C21EC), the breakable chain entity release, RacerAI move heading (0x0002D8C8), Ms Decibel
   spline stretch (0x0005BA08), Paradox script commands (0x0005FA08). Next candidates: the Safe
-  constructor 0x001E5CD8 (combination from the game RNG 0x01164888), InteractivePropA definition
+  constructor 0x001E5CD8 (combination from the game RNG 0x01164888), InteractiveProp definition
   0x001DD3F8 + constructor 0x001DCBA0, the input mover definition 0x001D62A8 and placement
-  0x001D7D98, InteractivePropB::SpawnAttached 0x001F50E4 (needs Entity::Attach 0x000D15C0).
+  0x001D7D98, TimedStealProp::SpawnAttached 0x001F50E4 (needs Entity::Attach 0x000D15C0).
 
 ## Sixth pass (agent1)
 * `Safe.cpp`: the combination safe is complete except its per-frame callback 0x001E9228 (camera /
@@ -179,12 +179,12 @@ requests, anim script/driver bits, Havok frees, minigame flag, game camera looku
   opening and reward spawn), input reader and InteractionBegin (fixed camera behind the safe).
   The safe's random draws use the game RNG exactly as the console (three fresh samples; the
   first dial's seed test in Reset can never hold). SafeDef/SafePlacement fields are named.
-* `SoundActors.cpp`: SoundActor constructor and slot-state lookup; spawns of SoundActor and the
+* `GadgetActors.cpp`: GadgetActor constructor and slot-state lookup; spawns of GadgetActor and the
   switch (B16678), B168E0, light (B16B48), B17728 and the gadget turret (B17270, with its
-  constructor, aim parts/frames and weapon shot callback). `SoundActor::kSlotNames` is public;
+  constructor, aim parts/frames and weapon shot callback). `GadgetActor::kSlotNames` is public;
   `slotTimer` is the script's float variable. Still missing: B16DB0 (0x001C5A80) and B17008
   (0x001C8DB8) constructors, sentry light constructor 0x001D1170.
-* Turret definition (B17270) parse/constructor/factory and input mover (ActorB17990)
+* Turret definition (B17270) parse/constructor/factory and input mover (InputMoverActor)
   definition parse/constructor/factory, entity constructor and spawn are registered in the
   definition table. `InputMoverControl` (InputMoverControl.h) is the 0x44-byte control block
   shared by definition, placement and instance description (a union per control mode).
@@ -199,12 +199,12 @@ requests, anim script/driver bits, Havok frees, minigame flag, game camera looku
 * `0x000496CC`, `0x001882F8` and other static helpers are free functions; Character gained
   LeaveInteractState (0x0012D290), CountStealthTakedown (0x0013D530), IdleStateValue
   (0x001293C0).
-* The player turret prop's definition (C++ name InteractivePropADef, class bit 0x40000000):
+* The player turret prop's definition (C++ name PlayerTurretDef, class bit 0x40000000):
   parse 0x001DD3F8, constructor 0x001DC5F8, factory 0x001DE610 (registered), and the prop's
   aim frame 0x001DC988 / camera release 0x001DEC60.
-* Next candidates: the remaining sound actor constructors, InteractivePropC (turret prop)
+* Next candidates: the remaining sound actor constructors, PlayerTurret (turret prop)
   constructor 0x001DCBA0 (two Havok phantoms) and spawn 0x001DD20C, the
-  TargetableC family factory chain (0x001F85F0/0x001F9078/0x001F9BA0), breakable chain
+  Item family factory chain (0x001F85F0/0x001F9078/0x001F9BA0), breakable chain
   definition (its parse loses the piece loop in the reference).
 
 ## Seventh pass (agent1)
@@ -214,8 +214,8 @@ requests, anim script/driver bits, Havok frees, minigame flag, game camera looku
   random angles and speed, slot 2 `RandomVelocity`) and the key pairs. The spawn helpers
   0x000F7C4C/0x000F7E74/0x000F8058 look the tables up; the placement itself 0x000F6A68
   (AltiVec) is a TODO stub. EntityModuleTag (0x000F815C) is the default spawn volume name.
-* `SoundActorTriggers.cpp`: SoundActorB16DB0 carries up to six damage triggers ("%s_trg%02d"),
-  SoundActorB17008 six wind triggers; both build box (or AABB) phantoms through the new hooks
+* `GadgetActorTriggers.cpp`: DamageVolumeActor carries up to six damage triggers ("%s_trg%02d"),
+  WindVolumeActor six wind triggers; both build box (or AABB) phantoms through the new hooks
   `CreateBoxTriggerVolume`/`CreateAabbTriggerVolume` (ActorHooks.h). B16DB0's +0x234 is a spline
   (script object var / spline instance / level spline), +0x230 an attached entity name.
   Not done: B16DB0 occupancy update 0x001C7348, B17008 constructor 0x001C8DB8 (the console's
@@ -227,7 +227,7 @@ requests, anim script/driver bits, Havok frees, minigame flag, game camera looku
   (hard-coded world boxes cleared through `physics::QueryAabbEntities`), tower check, lightning,
   OnDamaged/Think; Ms Decibel goal phase sync, platform keeper, shock wave; Paradox phases two/three,
   clash pairs, state choice, camera freeze and cut scene finish; EnemyAI::OnPlatformLink;
-  player turret weapon shot callback; TweenActor rope/interaction helpers.
+  player turret weapon shot callback; TargetRangeActor rope/interaction helpers.
 * Findings: Entity slot 32 (port name SetTimeScale) hands a script state to the entity, its
   children and components; ScriptedEntity stateFlags bit 16 marks entities collected by El Jefe.
   Tuning values sit at object +0x48 (a1tools/tun.py maps value addresses to tuning names).
@@ -244,13 +244,13 @@ requests, anim script/driver bits, Havok frees, minigame flag, game camera looku
   `PhysicalEntityCreateBody/TriggerBody/Action`, properties 0xA734004D and 0x91C7CF5B);
   `PhysicalInstanceDesc(name, def)` is what the plain/projectile spawns build (no state
   layers, type bit 0 only). `PhysicalEntityPlacement::owner` / `PhysicalInstanceDesc::owner`
-  replace the old `field_114`/`field_F4` words (set by launchers). Projectile, ProjectileB and
+  replace the old `field_114`/`field_F4` words (set by launchers). Projectile, SplineProjectile and
   EntityProjectileMine constructors and the three definition spawns are in `ProjectileCtors.cpp`.
 * Definition factories added to the loader table: BreakableChain (0x001A5AD8), laser field
   (0x000C1780). Descriptions of scripted classes have a vtable on the console: their own
   fields follow the scripted part at console desc +0x80 (port offset +0x7C).
-* SoundActorB17270 (gadget turret): 0x001CED90 is slot 84 (melee), 0x001CEE30 slot 87.
-* SoundActorB16DB0::UpdateOccupancy (0x001C7348): options bit 29 = occupied while a player is
+* TurretActor (gadget turret): 0x001CED90 is slot 84 (melee), 0x001CEE30 slot 87.
+* DamageVolumeActor::UpdateOccupancy (0x001C7348): options bit 29 = occupied while a player is
   on the actor's spline as a rail (kind 2-15), bit 28 = while not; bit 28 of the flags is the
   first player range, bit 29 occupancy. Slot 114 of the sound actors is ResumeSequence.
 * Sentry light: patrol stop records (0x1C bytes at +0x22C), patrol advance, aim/linked frames.
@@ -259,7 +259,7 @@ requests, anim script/driver bits, Havok frees, minigame flag, game camera looku
 * AI: PatternBossAI::Attach + projectile filter (descriptor 0x00F2DAA0 -> 0x0002B430), Ms Decibel
   and Bismarque Detach, SentryAI OnScriptCommand/UpdateTargetInfo (AIProp descriptor globals in
   the reference are the AIHooks.h addresses + 0x10).
-* Not done (looked at): SoundActorB17008 constructor (its wind triggers are built with a null
+* Not done (looked at): WindVolumeActor constructor (its wind triggers are built with a null
   definition while the WindTrigger port reads its definition; needs the truncated part of
   0x001C8DB8), Safe motion dial 0x001E9228 (AltiVec), racer state handlers 0x0002C518..0x0002DE70
   (vehicle fields +0x1E0/+0x1E4/+0x224/+0x250 of type bit 9 entities), Havok contact callbacks
@@ -267,7 +267,7 @@ requests, anim script/driver bits, Havok frees, minigame flag, game camera looku
 * Later in the eighth pass: input mover InteractionEnd/StopUsing (0x001DB784/0x001D81F0; flags
   bits 30-31 camera kind, +0x234/+0x238 modes), player turret prop InteractionBegin/OnHitCategory4
   (+0x2C0 mode, +0x2CC..+0x2D4 HUD, +0x2DC saved user health; prompt globals 0x01052EC0/F0C/FD4
-  unidentified), Bentley POW meter / HUD level scripts (0x0016BA60/0x0016B248), TargetableB
+  unidentified), Bentley POW meter / HUD level scripts (0x0016BA60/0x0016B248), SystemCrackerDrone
   turret (0x001933F0), Entity::HandOverSound (0x000DBA84), ScriptedEntity::ShowMessages (0x000E1288,
   wired to the EntityMessage command), SoundEntity constructor from the object's sound tag set
   0x04B6D0EF (ApeTagData lookup) and the "Sound_" point spawner (0x000D3BB4/0x000D3EF0).
@@ -293,7 +293,7 @@ requests, anim script/driver bits, Havok frees, minigame flag, game camera looku
   from body 0 to body 1 (`ContactEventNormal`); projected velocity is negative while approaching.
 * Rigid body +0x19A/+0x19B are hkUFloat8 max linear/angular velocity (the "half 19A" hook);
   collidable byte +0x2A is the quality type (0 fixed, 4 moving).
-* Done: RacerAI state machine (racers drive TargetableB entities: +0x1E4 wanted heading, +0x224
+* Done: RacerAI state machine (racers drive SystemCrackerDrone entities: +0x1E4 wanted heading, +0x224
   throttle, +0x1F4 aim range, +0x1FC turret model, +0x200 shot def, +0x204 fire rate), SentryAI
   OnMessage/ChooseState/EnterState/UpdateState (formation with the alert receiver), RigidProp and
   AlterEgo definition families (parse/ctor/factory/spawn/entity ctor; both factories are in the
@@ -331,10 +331,10 @@ requests, anim script/driver bits, Havok frees, minigame flag, game camera looku
   0x001D3520, 0x001D3810, callback 0x001D3944).
 * `ClampHeadingToward` (0x00106770) and Vec3 assign helper copies in `ApeMath.cpp`.
 * Not done (looked at): PatternBoss EnterState 0x00028048 (ghost spawn with an inline
-  placement), ropes 0x000D06B0 (needs the rope constructor 0x001B9EB8), SoundActorB17008 ctor
+  placement), ropes 0x000D06B0 (needs the rope constructor 0x001B9EB8), WindVolumeActor ctor
   0x001C8DB8 (Havok phantoms + WindTrigger instance), EnemyAI ChooseState/EnterState/
   UpdateState/Attach (0x00034598/0x00036DF0/0x00039670/0x0002EE28), EnemyAI slot 52 contact
-  0x00033BB0, TargetableA contact 0x0018CE38, Ms Decibel's mirror render 0x00056ED0..
+  0x00033BB0, SystemCrackerShip contact 0x0018CE38, Ms Decibel's mirror render 0x00056ED0..
 
 ## Eleventh pass (agent1)
 * Ropes: `EntityDefRope` (ActorDefs.h; element "Rope", type bit 0x1000) with `RopeDefDesc`
@@ -349,9 +349,9 @@ requests, anim script/driver bits, Havok frees, minigame flag, game camera looku
   definition and instance; RopePlacement/RopeInstanceDesc +0xE0/+0xB0 are the end object.
 * Spawn volumes: `SpawnEntitiesInVolume` (0x000F6A68) with the 0x80-byte `SpawnFrame`
   (transform, offset, orientation, offset/angle ranges); `SpawnRequest` +0x00 is a definition
-  override and +0x10 the instance name; the fifth argument is the owner (TargetableC thrower,
+  override and +0x10 the instance name; the fifth argument is the owner (Item thrower,
   actor field_190), not flags.
-* SoundActorB17008 constructor (wind triggers; WindTriggerInstanceDesc carries the volume's
+* WindVolumeActor constructor (wind triggers; WindTriggerInstanceDesc carries the volume's
   wind values, the WindTrigger port tolerates the null definition).
 * Gadget turret (TurretActor.cpp): slots 4/5/18/71, ranges, engagement, target choice, turning
   and firing layers (layer 2 state data byte = turn side), part posing (+ callback 0x001CF5BC).
@@ -361,29 +361,29 @@ requests, anim script/driver bits, Havok frees, minigame flag, game camera looku
   (alert). Light component calls are hooks (`LightSetHalfAngle`, `LightSetLength`,
   `LightSetAlert`, `LightContains`).
 * Entity slot 18 `SwapWeapon` (EntityWeapon.cpp; WeaponComponent::Weapon +0x18 is a speed),
-  TargetableC mass/impulses, TweenActor helpers, CreateTeleporter tagged (local transform).
+  Item mass/impulses, TargetRangeActor helpers, CreateTeleporter tagged (local transform).
 * ABI reminder confirmed: a float argument occupies a parameter slot, so the GPR after it is
   skipped (sentry light spline Evaluate, AddPatrolPoint).
 * Not done (looked at): Safe dial callback 0x001E9228 (motion sensor tilt, PadMotionHistory),
-  spline camera update 0x00109B38, TargetableC CanInteractWith 0x001FC6E8 (carry checks),
-  InteractivePropC HUD (HudObject::ShowText call with an extra argument).
-* Later in the pass: SoundActor::OnResume, SignalActor::Update (progress variable 0xFF904425,
-  game event kind 0x0F = init 0x004653F4), SoundActorB16B48 Update/UpdateTouch (the light names
+  spline camera update 0x00109B38, Item CanInteractWith 0x001FC6E8 (carry checks),
+  PlayerTurret HUD (HudObject::ShowText call with an extra argument).
+* Later in the pass: GadgetActor::OnResume, RollerActor::Update (progress variable 0xFF904425,
+  game event kind 0x0F = init 0x004653F4), PressDeactivateActor Update/UpdateTouch (the light names
   resolve to spline instances: script object var, the entity's hierarchy, then the level map;
   touching = railing one of them or standing on/riding one of the light bodies; hooks
   `CharacterRiddenBody`/`CharacterSupportBody`), Character slots 21/39/43/71.
   `PhysicsCompSideVector` (0x0026D8F4) works as a local offset in SetTransform/GetAimPoint/slot 39,
   so "side vector" may be the wrong name. CharacterDef +0x5A0 is an aim offset (x = FLT_MAX: none);
   its loader has not been found. EntityChildLink gained `childPartName` (+0xA8, assumed).
-* Open: ActorB15E60 (ctor 0x001B1990: frame between two bones/objects, Update 0x001B2D84,
+* Open: PullHookActor (ctor 0x001B1990: frame between two bones/objects, Update 0x001B2D84,
   PostUpdate 0x001B2F00), AlterEgoEntity PostUpdate 0x0017B518/0x0017A3F0 and slot 94 0x0017C088,
   CompoundEntity SetTransform 0x001725C0 (component +0x184 offset, tuning 0x010419A0),
-  TargetableB Update 0x00195F70.
+  SystemCrackerDrone Update 0x00195F70.
 
 ## Twelfth pass (agent1)
-* Done since the list above: EnemyAI Attach (0x0002EE28) and EnterState (0x00036DF0), TargetableA
-  contact 0x0018CE38, Bentley/TargetableDefA/B/C/CLinked/PushBlock/PropObject loaders, TargetableB,
-  TargetableC and TargetableCLinked constructors and spawns.
+* Done since the list above: EnemyAI Attach (0x0002EE28) and EnterState (0x00036DF0), SystemCrackerShip
+  contact 0x0018CE38, Bentley/SystemCrackerShipDef/B/C/CLinked/PushBlock/PropObject loaders, SystemCrackerDrone,
+  Item and CollectItem constructors and spawns.
 * The "threat state" (0x0001BE50..0x0001BEE8) is the AI manager itself: listener +0x24,
   attackRecovery +0x44, chaseVOTimer +0x48. `AIThreatState` was folded into `AIManager`.
 * Blocked: EnemyAI helpers 0x00033568 (attack allowed: LOS / random 25%) and 0x00030CE0 (go to

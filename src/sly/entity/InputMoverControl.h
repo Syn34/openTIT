@@ -1,4 +1,4 @@
-// openTIT - The control block of the input mover (ActorB17990): shared by
+// openTIT - The control block of the input mover (InputMoverActor): shared by
 // its definition, placement and instance description.
 #pragma once
 

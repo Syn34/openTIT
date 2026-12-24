@@ -24,15 +24,15 @@
 namespace sly {
 namespace entity {
 
-// @func 0x00761518 RigidEntityB19198::GetStick
-bool RigidEntityB19198::GetStick(StickInfo& out) const
+// @func 0x00761518 BentleyRemote::GetStick
+bool BentleyRemote::GetStick(StickInfo& out) const
 {
     out = stick;
     return (groupBits & kRemote_Stuck) != 0;
 }
 
-// @func 0x00757B58 RigidEntityB19198::SetLinkedA
-void RigidEntityB19198::SetLinkedA(Entity* entity)
+// @func 0x00757B58 BentleyRemote::SetLinkedA
+void BentleyRemote::SetLinkedA(Entity* entity)
 {
     if (linkedA)
         linkedA->Release(false);
@@ -41,8 +41,8 @@ void RigidEntityB19198::SetLinkedA(Entity* entity)
         entity->AddRef();
 }
 
-// @func 0x00757C9C RigidEntityB19198::SetLinkedB
-void RigidEntityB19198::SetLinkedB(Entity* entity)
+// @func 0x00757C9C BentleyRemote::SetLinkedB
+void BentleyRemote::SetLinkedB(Entity* entity)
 {
     if (linkedB)
         linkedB->Release(false);
@@ -51,8 +51,8 @@ void RigidEntityB19198::SetLinkedB(Entity* entity)
         entity->AddRef();
 }
 
-// @func 0x00204B74 RigidEntityB19198::Release
-bool RigidEntityB19198::Release(bool kill)
+// @func 0x00204B74 BentleyRemote::Release
+bool BentleyRemote::Release(bool kill)
 {
     if (kill) {
         if (linkedB)
@@ -69,8 +69,8 @@ bool RigidEntityB19198::Release(bool kill)
     return ScriptedEntity::Release(kill);
 }
 
-// @func 0x00208AE8 RigidEntityB19198::CanInteractWith
-bool RigidEntityB19198::CanInteractWith(Entity* other, int kind, float* priority)
+// @func 0x00208AE8 BentleyRemote::CanInteractWith
+bool BentleyRemote::CanInteractWith(Entity* other, int kind, float* priority)
 {
     if (kind < 0 || (kind > 0 && kind != 4))
         return false;
@@ -80,24 +80,24 @@ bool RigidEntityB19198::CanInteractWith(Entity* other, int kind, float* priority
     return Entity::CanInteractWith(other, kind, priority);
 }
 
-// @func 0x00208A68 RigidEntityB19198::Damage
-bool RigidEntityB19198::Damage(float amount, Entity* source, uint32_t type)
+// @func 0x00208A68 BentleyRemote::Damage
+bool BentleyRemote::Damage(float amount, Entity* source, uint32_t type)
 {
     if (health > 0.0f)
         ScriptedEntity::Damage(amount, source, type);
     return health > 0.0f;
 }
 
-// @func 0x002070E8 RigidEntityB19198::GetRenderId
-uint32_t RigidEntityB19198::GetRenderId()
+// @func 0x002070E8 BentleyRemote::GetRenderId
+uint32_t BentleyRemote::GetRenderId()
 {
     if (RigidBodyInWorld(rigidBody))
         return RigidBodyFilterInfo(rigidBody) >> 16;
     return groupBits & 0x00FFFFFFu;
 }
 
-// @func 0x00207114 RigidEntityB19198::SetRenderId
-void RigidEntityB19198::SetRenderId(uint32_t id)
+// @func 0x00207114 BentleyRemote::SetRenderId
+void BentleyRemote::SetRenderId(uint32_t id)
 {
     groupBits = (groupBits & 0xFF000000u) | (id & 0x00FFFFFFu);
     if (RigidBodyInWorld(rigidBody))
@@ -105,8 +105,8 @@ void RigidEntityB19198::SetRenderId(uint32_t id)
     Entity::SetRenderId(id);
 }
 
-// @func 0x002071AC RigidEntityB19198::GetGravityFactor
-float RigidEntityB19198::GetGravityFactor()
+// @func 0x002071AC BentleyRemote::GetGravityFactor
+float BentleyRemote::GetGravityFactor()
 {
     if (attachParent) {
         const EntityChildLink* link = attachParent->FindChildLink(this);
@@ -115,34 +115,34 @@ float RigidEntityB19198::GetGravityFactor()
     return RigidBodyGravityFactor(rigidBody);
 }
 
-// @func 0x00207204 RigidEntityB19198::Detached
-void RigidEntityB19198::Detached(float gravityFactor)
+// @func 0x00207204 BentleyRemote::Detached
+void BentleyRemote::Detached(float gravityFactor)
 {
     RigidBodySetGravityFactor(rigidBody, gravityFactor);
     Entity::Detached(gravityFactor);
 }
 
-// @func 0x00208BB0 RigidEntityB19198::SetTransform
-void RigidEntityB19198::SetTransform(const ape::Matrix34& m)
+// @func 0x00208BB0 BentleyRemote::SetTransform
+void BentleyRemote::SetTransform(const ape::Matrix34& m)
 {
     Entity::SetTransform(m);
     RigidBodySetTransform(rigidBody, m);
 }
 
-// @func 0x00206E80 RigidEntityB19198::SetVelocity
-void RigidEntityB19198::SetVelocity(const ape::Vec3& velocity)
+// @func 0x00206E80 BentleyRemote::SetVelocity
+void BentleyRemote::SetVelocity(const ape::Vec3& velocity)
 {
     SetBodyVelocity(rigidBody, velocity);
 }
 
-// @func 0x00206F6C RigidEntityB19198::GetVelocity
-ape::Vec3 RigidEntityB19198::GetVelocity()
+// @func 0x00206F6C BentleyRemote::GetVelocity
+ape::Vec3 BentleyRemote::GetVelocity()
 {
     return RigidBodyLinearVelocity(rigidBody);
 }
 
-// @func 0x00208D60 RigidEntityB19198::ObjectForCollidable
-ape::world::ApeObj* RigidEntityB19198::ObjectForCollidable(const void* collidable, int32_t* bone)
+// @func 0x00208D60 BentleyRemote::ObjectForCollidable
+ape::world::ApeObj* BentleyRemote::ObjectForCollidable(const void* collidable, int32_t* bone)
 {
     if (rigidBody && CollidableOwnerBody(collidable) == rigidBody) {
         *bone = -1;
@@ -151,35 +151,35 @@ ape::world::ApeObj* RigidEntityB19198::ObjectForCollidable(const void* collidabl
     return Entity::ObjectForCollidable(collidable, bone);
 }
 
-// @func 0x00758FF0 RigidEntityB19198::~RigidEntityB19198
-// @func 0x00759038 RigidEntityB19198::~RigidEntityB19198 (deleting)
-// @func 0x007591EC RigidEntityB19198::~RigidEntityB19198 (thunk, +0x17C)
-// @func 0x00759124 RigidEntityB19198::~RigidEntityB19198 (deleting thunk, +0x17C)
-// @func 0x0075919C RigidEntityB19198::~RigidEntityB19198 (thunk, +0x180)
-// @func 0x007590AC RigidEntityB19198::~RigidEntityB19198 (deleting thunk, +0x180)
-RigidEntityB19198::~RigidEntityB19198() = default;
+// @func 0x00758FF0 BentleyRemote::~BentleyRemote
+// @func 0x00759038 BentleyRemote::~BentleyRemote (deleting)
+// @func 0x007591EC BentleyRemote::~BentleyRemote (thunk, +0x17C)
+// @func 0x00759124 BentleyRemote::~BentleyRemote (deleting thunk, +0x17C)
+// @func 0x0075919C BentleyRemote::~BentleyRemote (thunk, +0x180)
+// @func 0x007590AC BentleyRemote::~BentleyRemote (deleting thunk, +0x180)
+BentleyRemote::~BentleyRemote() = default;
 
-// @func 0x0075923C RigidEntityB19198::GetRigidBody
-void* RigidEntityB19198::GetRigidBody() { return rigidBody; }
+// @func 0x0075923C BentleyRemote::GetRigidBody
+void* BentleyRemote::GetRigidBody() { return rigidBody; }
 
-// @func 0x00759244 RigidEntityB19198::Slot95
-void RigidEntityB19198::Slot95() {}
+// @func 0x00759244 BentleyRemote::Slot95
+void BentleyRemote::Slot95() {}
 
-// @func 0x00759250 RigidEntityB19198::Interface17CSlot6
-// @func 0x00759254 RigidEntityB19198::Interface17CSlot6 (thunk, +0x17C)
-void RigidEntityB19198::Interface17CSlot6(const void*) {}
+// @func 0x00759250 BentleyRemote::Interface17CSlot6
+// @func 0x00759254 BentleyRemote::Interface17CSlot6 (thunk, +0x17C)
+void BentleyRemote::Interface17CSlot6(const void*) {}
 
-// @func 0x00759248 RigidEntityB19198::Interface17CSlot7
-// @func 0x0075924C RigidEntityB19198::Interface17CSlot7 (thunk, +0x17C)
-void RigidEntityB19198::Interface17CSlot7() {}
+// @func 0x00759248 BentleyRemote::Interface17CSlot7
+// @func 0x0075924C BentleyRemote::Interface17CSlot7 (thunk, +0x17C)
+void BentleyRemote::Interface17CSlot7() {}
 
-// @func 0x00759258 RigidEntityB19198::Interface180Slot6
-// @func 0x00759288 RigidEntityB19198::Interface180Slot6 (thunk, +0x180)
-void RigidEntityB19198::Interface180Slot6(void* body) { StopListeningTo(body); }
+// @func 0x00759258 BentleyRemote::Interface180Slot6
+// @func 0x00759288 BentleyRemote::Interface180Slot6 (thunk, +0x180)
+void BentleyRemote::Interface180Slot6(void* body) { StopListeningTo(body); }
 
-// @func 0x00759438 ScriptedObjectB193C8::~ScriptedObjectB193C8
-// @func 0x00759468 ScriptedObjectB193C8::~ScriptedObjectB193C8 (deleting)
-ScriptedObjectB193C8::~ScriptedObjectB193C8() = default;
+// @func 0x00759438 GuideMarker::~GuideMarker
+// @func 0x00759468 GuideMarker::~GuideMarker (deleting)
+GuideMarker::~GuideMarker() = default;
 
 namespace {
 constexpr uint32_t kScript_End = ape::NameHash("End");
@@ -188,8 +188,8 @@ constexpr uint32_t kScript_Resume = 0xD5E4206Fu;
 constexpr int kCallbackList_ScriptedObject = 10;
 } // namespace
 
-// @func 0x0020ABD8 ScriptedObjectB193C8::Release
-bool ScriptedObjectB193C8::Release(bool kill)
+// @func 0x0020ABD8 GuideMarker::Release
+bool GuideMarker::Release(bool kill)
 {
     if (kill) {
         UnregisterEntity(kList_B, this);
@@ -210,16 +210,16 @@ bool ScriptedObjectB193C8::Release(bool kill)
     return Entity::Release(kill);
 }
 
-// @func 0x0020B95C ScriptedObjectB193C8::SetTimeScale
-void ScriptedObjectB193C8::SetTimeScale(uint32_t value, bool children)
+// @func 0x0020B95C GuideMarker::SetTimeScale
+void GuideMarker::SetTimeScale(uint32_t value, bool children)
 {
     if (auto* script = static_cast<ape::ApeAnimScriptInstance*>(animScript))
         script->SetStateAndUpdate(value);
     Entity::SetTimeScale(value, children);
 }
 
-// @func 0x0020BAC8 ScriptedObjectB193C8::OnSuspend
-void ScriptedObjectB193C8::OnSuspend()
+// @func 0x0020BAC8 GuideMarker::OnSuspend
+void GuideMarker::OnSuspend()
 {
     Entity::OnSuspend();
     if (auto* script = static_cast<ape::ApeAnimScriptInstance*>(animScript)) {
@@ -228,8 +228,8 @@ void ScriptedObjectB193C8::OnSuspend()
     }
 }
 
-// @func 0x0020BB2C ScriptedObjectB193C8::OnResume
-void ScriptedObjectB193C8::OnResume()
+// @func 0x0020BB2C GuideMarker::OnResume
+void GuideMarker::OnResume()
 {
     Entity::OnResume();
     if (auto* script = static_cast<ape::ApeAnimScriptInstance*>(animScript)) {
@@ -238,12 +238,12 @@ void ScriptedObjectB193C8::OnResume()
     }
 }
 
-// @func 0x001A4680 EntityB15028::EntityB15028
-EntityB15028::EntityB15028(const objects::BreakableChainInstanceDesc& desc) : Entity(desc)
+// @func 0x001A4680 BreakableChain::BreakableChain
+BreakableChain::BreakableChain(const objects::BreakableChainInstanceDesc& desc) : Entity(desc)
 {
     constexpr uint32_t kVar_PieceFloat = ape::NameHash("timeInState");
     constexpr uint32_t kTagSet_Spline = ape::NameHash("spline");
-    const auto* chainDef = static_cast<const EntityDefB14FD8*>(def);
+    const auto* chainDef = static_cast<const BreakableChainDef*>(def);
     EntityDef* pieceDef = FindEntityDef(chainDef->field_A0);
     if (!pieceDef)
         return;
@@ -332,12 +332,12 @@ EntityB15028::EntityB15028(const objects::BreakableChainInstanceDesc& desc) : En
     splinePieceCount = pieces.Count();
 }
 
-// @func 0x00751048 EntityB15028::~EntityB15028
-// @func 0x007510B0 EntityB15028::~EntityB15028 (deleting)
-EntityB15028::~EntityB15028() = default;
+// @func 0x00751048 BreakableChain::~BreakableChain
+// @func 0x007510B0 BreakableChain::~BreakableChain (deleting)
+BreakableChain::~BreakableChain() = default;
 
-// @func 0x001A60FC EntityB15028::Release
-bool EntityB15028::Release(bool kill)
+// @func 0x001A60FC BreakableChain::Release
+bool BreakableChain::Release(bool kill)
 {
     if (kill) {
         if (spline) {
@@ -370,7 +370,7 @@ ape::ApeAnimScriptInstance* PieceScript(Entity* entity)
 }
 } // namespace
 
-void EntityB15028::EnterPieceState(Piece& piece, int state, float value)
+void BreakableChain::EnterPieceState(Piece& piece, int state, float value)
 {
     piece.entity->SetState(0, state);
     if (ape::ApeAnimScriptInstance* script = PieceScript(piece.entity)) {
@@ -383,7 +383,7 @@ void EntityB15028::EnterPieceState(Piece& piece, int state, float value)
 // Spline point k of `links` links sits k piece lengths down the chain's
 // axis with parameter k / links; points past the end keep parameter 1.
 // Riders keep their place on the chain; riders below a cut fall off.
-void EntityB15028::ResizeSpline(uint32_t links)
+void BreakableChain::ResizeSpline(uint32_t links)
 {
     const uint32_t oldLinks = splinePieceCount;
     const ape::Vec3& down = transform.yAxis;
@@ -425,8 +425,8 @@ void EntityB15028::ResizeSpline(uint32_t links)
     splinePieceCount = links;
 }
 
-// @func 0x001A61BC EntityB15028::Update
-bool EntityB15028::Update(float dt)
+// @func 0x001A61BC BreakableChain::Update
+bool BreakableChain::Update(float dt)
 {
     if (!Entity::Update(dt))
         return false;
@@ -489,8 +489,8 @@ bool EntityB15028::Update(float dt)
     return true;
 }
 
-// @func 0x001A6B48 EntityB15028::PostUpdate
-bool EntityB15028::PostUpdate(float dt)
+// @func 0x001A6B48 BreakableChain::PostUpdate
+bool BreakableChain::PostUpdate(float dt)
 {
     if (!Entity::PostUpdate(dt))
         return false;

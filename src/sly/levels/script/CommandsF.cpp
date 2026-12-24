@@ -997,7 +997,7 @@ ApeAnimScriptCommand* FireProjectileCommand::Create(XmlElement* element) const
 
 namespace {
 constexpr uint32_t kProjectileDefFlag = 0x2000u;   // EntityDef::classBits: physical entity definitions
-constexpr uint32_t kTypeBit_ProjectileB = 16;      // NOTE: assumed from the three curve values written
+constexpr uint32_t kTypeBit_SplineProjectile = 16;      // NOTE: assumed from the three curve values written
 constexpr uint32_t kVar_This = ape::NameHash("this");
 const ape::Quat kIdentityQuat = {0.0f, 0.0f, 0.0f, 1.0f};   // console global 0x01164C90
 
@@ -1060,8 +1060,8 @@ void FireProjectileCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScri
         auto* projectile = static_cast<entity::PhysicalEntity*>(spawned);
         if (m_hasLifetimeMax)
             projectile->lifetime = m_lifetimeMax;
-        if (spawned->HasTypeBit(kTypeBit_ProjectileB)) {
-            auto* curved = static_cast<entity::ProjectileB*>(spawned);
+        if (spawned->HasTypeBit(kTypeBit_SplineProjectile)) {
+            auto* curved = static_cast<entity::SplineProjectile*>(spawned);
             if (m_hasField7C)
                 curved->sideScale = m_field7C;
             if (m_hasField80)

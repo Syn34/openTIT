@@ -33,7 +33,7 @@ public:
     bool gimbalReturn = false;      // 0xD0 bit 29 (Camera.Follow.GimbalReturn)
     // 0x168..0x1F8: the settings (the block's values from stepTimeMax to
     // gimbalInterpReturn; gimbalReturn goes into the flag above).
-    entity::SettingsBlockB14120 settings;
+    entity::FollowCameraBlock settings;
 };
 
 } // namespace camera

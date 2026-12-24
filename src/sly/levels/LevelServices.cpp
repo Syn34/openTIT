@@ -63,13 +63,13 @@ components::ReceptacleComponent* AsReceptacle(void* component)
 {
     return static_cast<components::ReceptacleComponent*>(static_cast<entity::EntityComponent*>(component));
 }
-entity::SoundActorB174C0* AsSentryLight(WorldObject* light)
+entity::SentryLightActor* AsSentryLight(WorldObject* light)
 {
-    return static_cast<entity::SoundActorB174C0*>(AsEntity(light));
+    return static_cast<entity::SentryLightActor*>(AsEntity(light));
 }
-entity::SoundActorB17270* AsTurret(WorldObject* turret)
+entity::TurretActor* AsTurret(WorldObject* turret)
 {
-    return static_cast<entity::SoundActorB17270*>(AsEntity(turret));
+    return static_cast<entity::TurretActor*>(AsEntity(turret));
 }
 
 void SetFlag(uint8_t& flags, uint8_t bit, bool on) { flags = uint8_t(on ? (flags | bit) : (flags & ~bit)); }
@@ -321,7 +321,7 @@ bool EntityIsGadgetObject(const WorldObject* entity)
 }
 void GadgetObjectSetState(WorldObject* entity, uint32_t state)
 {
-    static_cast<entity::SoundActor*>(AsEntity(entity))->PlaySlotByName(state);
+    static_cast<entity::GadgetActor*>(AsEntity(entity))->PlaySlotByName(state);
 }
 void EntitySetNoTarget(WorldObject* entity, bool noTarget)
 {
@@ -333,7 +333,7 @@ void EntitySetNoTarget(WorldObject* entity, bool noTarget)
     if (e->typeBits[0] & 0x04u)
         assign(static_cast<entity::ActorEntity*>(e)->actorFlags, 1u << 30);
     if (e->typeBits[0] & 0x20u)
-        assign(static_cast<entity::TargetableCBase*>(e)->targetFlags, 1u << 7);
+        assign(static_cast<entity::ItemBase*>(e)->targetFlags, 1u << 7);
     if (e->typeBits[1] & 0x20000u)
         assign(static_cast<entity::PushBlock*>(e)->blockFlags, 1u << 15);
 }
@@ -387,7 +387,7 @@ void LightSetColor(ape::ApeRefCounted* light, const ape::xml::Color8& color)
 }
 void GeometrySetAlpha(ape::ApeRefCounted* geometry, uint8_t alpha, bool flag)
 {
-    AsSceneObject(geometry)->VirtualSlot13(alpha, flag);
+    AsSceneObject(geometry)->SetOpacity(alpha, flag);
 }
 void* GeometryFindMaterial(ape::ApeRefCounted* geometry, uint32_t materialName)
 {
@@ -424,7 +424,7 @@ void CharacterSetOverrideColor(WorldObject* character, bool active, const ape::x
 
 void GadgetObjectSetFlag(WorldObject* entity, bool value)
 {
-    uint32_t& flags = static_cast<entity::SoundActor*>(AsEntity(entity))->sequenceFlags;
+    uint32_t& flags = static_cast<entity::GadgetActor*>(AsEntity(entity))->sequenceFlags;
     flags = value ? (flags | (1u << 29)) : (flags & ~(1u << 29));
 }
 bool EntityIsGadgetTurret(const WorldObject* entity)
@@ -510,7 +510,7 @@ void* CurrentJob()
 bool EntityIsInputMover(const WorldObject* entity) { return entity && (AsEntity(entity)->typeBits[2] & 1u) != 0; }
 void InputMoverSetPoints(WorldObject* mover, float points, bool flag)
 {
-    static_cast<entity::ActorB17990*>(AsEntity(mover))->SetPoints(points, flag);
+    static_cast<entity::InputMoverActor*>(AsEntity(mover))->SetPoints(points, flag);
 }
 void InputMoverReset(WorldObject* mover) { AsEntity(mover)->ResetState(); }
 bool EntityHasListener(const WorldObject* entity) { return entity && AsEntity(entity)->listener; }
@@ -551,11 +551,11 @@ void EntityApplyOverrideColor(WorldObject* entity, bool enabled, const ape::xml:
     if (types & 0x800u)
         flash(static_cast<entity::AlterEgoEntity*>(e));
     if (types & 0x200u)
-        flashTimed(static_cast<entity::TargetableB*>(e));
+        flashTimed(static_cast<entity::SystemCrackerDrone*>(e));
     if (types & 0x400u)
         flashTimed(static_cast<entity::CompoundEntity*>(e));
     if (types & 0x100u)
-        flashTimed(static_cast<entity::TargetableA*>(e));
+        flashTimed(static_cast<entity::SystemCrackerShip*>(e));
     if (e->typeBits[2] & 0x2000u) {
         auto* vehicle = static_cast<objects::SimpleWheeledVehicle*>(e);
         vehicle->fadeActive = enabled;

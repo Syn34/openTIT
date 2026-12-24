@@ -20,7 +20,7 @@ namespace ape::xml { class XmlElement; }
 namespace agl { class AglMaterial; }
 namespace sly::hud { class HudObject; }
 namespace sly::components { class WeaponComponent; }
-namespace sly::objects { struct RigidPropInstanceDesc; struct AlterEgoInstanceDesc; struct TargetableCInstanceDesc; struct TargetableBInstanceDesc; struct TargetableCLinkedInstanceDesc; struct TargetableAInstanceDesc; struct CompoundEntityInstanceDesc; struct ChainInstanceDesc; struct InstanceDescB16088; }
+namespace sly::objects { struct RigidPropInstanceDesc; struct AlterEgoInstanceDesc; struct ItemInstanceDesc; struct SystemCrackerDroneInstanceDesc; struct CollectItemInstanceDesc; struct SystemCrackerShipInstanceDesc; struct CompoundEntityInstanceDesc; struct ChainInstanceDesc; struct PushBlockInstanceDesc; }
 
 namespace sly {
 namespace entity {
@@ -76,7 +76,7 @@ void MinigameFlagFigureHit();
 
 // Base of the scripted entities that own one Havok rigid body built from
 // their definition's collision object (RigidProp, CompoundEntity,
-// AlterEgoEntity, TargetableA/B). Each class has its own copy of the
+// AlterEgoEntity, SystemCrackerShip/B). Each class has its own copy of the
 // virtual overrides on the console; the shared parts are the helpers here.
 class RigidBodyEntity : public ScriptedEntity, public EntityInterface17C, public EntityInterface180 {
 public:
@@ -474,10 +474,10 @@ public:
 
 // Definitions with a collision object and targeting flags whose entities are
 // not identified yet (vtables 0x00B14B50 / 0x00B14D98 / 0x00B18B00).
-// Description of TargetableDefA (class bit 0x100).
-struct TargetableDefADesc : ScriptedEntityDefDesc {
-    explicit TargetableDefADesc(const EntityDefDesc& loader);
-    // The scripted attributes, then the target's own; another TargetableDefA
+// Description of SystemCrackerShipDef (class bit 0x100).
+struct SystemCrackerShipDefDesc : ScriptedEntityDefDesc {
+    explicit SystemCrackerShipDefDesc(const EntityDefDesc& loader);
+    // The scripted attributes, then the target's own; another SystemCrackerShipDef
     // as `parent` supplies the defaults. Definition flag 0 is always set
     // (0x0017CD54).
     void Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
@@ -503,15 +503,15 @@ struct TargetableDefADesc : ScriptedEntityDefDesc {
     uint8_t targetingFlags[6] = { 1, 0, 0, 0, 0, 0 };   // +0xE5 "targetingFlags"
 };
 
-class TargetableDefA : public ScriptedEntityDef {
+class SystemCrackerShipDef : public ScriptedEntityDef {
 public:
     // Copies the description and builds the template body (0x0017C918).
-    explicit TargetableDefA(const TargetableDefADesc& desc);
+    explicit SystemCrackerShipDef(const SystemCrackerShipDefDesc& desc);
     // Slot 3: local bounds of the collision shape, the entity default
     // without one.
     void GetBounds(ape::Aabb& out) const override;
-    ~TargetableDefA() override;
-    // Slot 7: a TargetableA for the placement (0x0017ED58).
+    ~SystemCrackerShipDef() override;
+    // Slot 7: a SystemCrackerShip for the placement (0x0017ED58).
     Entity* Spawn(EntityPlacement* placement) override;
     float field_C0 = -1.0f;            // 0xC0
     PropDamageSettings damage;         // 0xC4
@@ -530,11 +530,11 @@ public:
     uint8_t targetingFlags[6] = {};    // 0x119
     void* templateBody = nullptr;    // 0x120
 };
-// Factory of TargetableDefA (element "SystemCrackerShip", 0x0017D640).
-EntityDef* CreateTargetableDefA(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+// Factory of SystemCrackerShipDef (element "SystemCrackerShip", 0x0017D640).
+EntityDef* CreateSystemCrackerShipDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                                 const EntityDef* parent);
 
-// One child element 0x523827DF of a TargetableDefB: how a target of the
+// One child element 0x523827DF of a SystemCrackerDroneDef: how a target of the
 // named template stacks on this one. Stacked targets point at theirs
 // (+0x26C).
 struct TargetStackInfo {
@@ -542,7 +542,7 @@ struct TargetStackInfo {
     uint32_t templateName = 0;   // +0x20 attribute 0x0024728B
     uint32_t field_24 = 0;   // +0x24 attribute 0x00255BF3 (hash)
     uint32_t field_28 = 0;   // +0x28 attribute 0x7A30D7E3 (hash)
-    float spinRate = 0.0f;   // +0x2C attribute "RotateDir" NOTE: advances TargetableB +0x290 per second
+    float spinRate = 0.0f;   // +0x2C attribute "RotateDir" NOTE: advances SystemCrackerDrone +0x290 per second
     uint32_t field_30 = 0;   // +0x30 attribute "RotateStyle" (hash)
     bool field_34 = false;   // +0x34 attribute 0x716F7D47
     bool shieldsParent = false;  // +0x35 attribute "ProtectHealth": a child pointing here keeps its parent from harm
@@ -551,10 +551,10 @@ struct TargetStackInfo {
     int32_t field_38 = 0;    // +0x38 attribute 0x04B8CADE
 };
 
-// Description of TargetableDefB (class bit 0x200).
-struct TargetableDefBDesc : ScriptedEntityDefDesc {
-    explicit TargetableDefBDesc(const EntityDefDesc& loader);
-    // The scripted attributes, then the target's own; another TargetableDefB
+// Description of SystemCrackerDroneDef (class bit 0x200).
+struct SystemCrackerDroneDefDesc : ScriptedEntityDefDesc {
+    explicit SystemCrackerDroneDefDesc(const EntityDefDesc& loader);
+    // The scripted attributes, then the target's own; another SystemCrackerDroneDef
     // as `parent` supplies the defaults. Definition flag 0 is always
     // cleared (0x0018EFB0).
     void Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
@@ -581,11 +581,11 @@ struct TargetableDefBDesc : ScriptedEntityDefDesc {
     uint8_t targetingFlags[6] = { 1, 0, 0, 0, 0, 0 };   // +0xE9 "targetingFlags"
 };
 
-class TargetableDefB : public ScriptedEntityDef {
+class SystemCrackerDroneDef : public ScriptedEntityDef {
 public:
     // Copies the description and builds the template body (0x0018EA50).
-    explicit TargetableDefB(const TargetableDefBDesc& desc);
-    // Slot 7: spawns a TargetableB (0x001909CC).
+    explicit SystemCrackerDroneDef(const SystemCrackerDroneDefDesc& desc);
+    // Slot 7: spawns a SystemCrackerDrone (0x001909CC).
     Entity* Spawn(EntityPlacement* placement) override;
     // Slot 3: local bounds of the collision shape, the entity default
     // without one.
@@ -607,20 +607,20 @@ public:
     bool field_11C = true;             // 0x11C
     uint8_t targetingFlags[6] = {};    // 0x11D
     using Entry = TargetStackInfo;
-    ~TargetableDefB() override;
+    ~SystemCrackerDroneDef() override;
     void* templateBody = nullptr;    // 0x124
     ape::ApeTArray<Entry*> entries;    // 0x128 owned
 };
-// Factory of TargetableDefB (element 0xCCFB1F40, 0x0018F8E8): also reads
+// Factory of SystemCrackerDroneDef (element 0xCCFB1F40, 0x0018F8E8): also reads
 // the stacking records.
-EntityDef* CreateTargetableDefB(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+EntityDef* CreateSystemCrackerDroneDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                                 const EntityDef* parent);
 
-// Description of TargetableDefC (class bit 0x20; the description of
-// TargetableDefCLinked extends it). The class defaults (0x007576D8).
-struct TargetableDefCDesc : ScriptedEntityDefDesc {
-    explicit TargetableDefCDesc(const EntityDefDesc& loader);
-    // The scripted attributes, then the target's own; another TargetableDefC
+// Description of ItemDef (class bit 0x20; the description of
+// ItemDefLinked extends it). The class defaults (0x007576D8).
+struct ItemDefDesc : ScriptedEntityDefDesc {
+    explicit ItemDefDesc(const EntityDefDesc& loader);
+    // The scripted attributes, then the target's own; another ItemDef
     // as `parent` supplies the defaults (0x001F9078).
     void Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                const EntityDef* parent);
@@ -641,20 +641,20 @@ struct TargetableDefCDesc : ScriptedEntityDefDesc {
     uint32_t navType = ape::NameHash("None");  // +0xF4 attribute "ObstacleType" ("None")
     uint8_t targetingFlags[6] = { 1, 1, 1, 1, 1, 1 };   // +0xF8 "targetingFlags"
     // +0xFC bits 3-15 (the console packs them under targetingFlags[4/5]):
-    // see TargetableDefCDesc::kFlagAttrs. They become hitFlags bits 19-31.
+    // see ItemDefDesc::kFlagAttrs. They become hitFlags bits 19-31.
     uint32_t flagBits = 0;
 };
 
-class TargetableDefC : public ScriptedEntityDef {
+class ItemDef : public ScriptedEntityDef {
 public:
     // Copies the description and builds the template body (0x001F85F0).
-    explicit TargetableDefC(const TargetableDefCDesc& desc);
-    // Slot 7: spawns a TargetableCVariant (0x001FA8C4).
+    explicit ItemDef(const ItemDefDesc& desc);
+    // Slot 7: spawns a ItemEntity (0x001FA8C4).
     Entity* Spawn(EntityPlacement* placement) override;
     // Slot 3: local bounds of the collision shape, the entity default
     // without one.
     void GetBounds(ape::Aabb& out) const override;
-    ~TargetableDefC() override;
+    ~ItemDef() override;
     ape::Vec3 bodyOffset{};            // 0xC0 (12 bytes used)
     ape::Vec3 aimOffset{};             // 0xD0 (12 bytes used) NOTE: name from GetAimPoint
     float gravityFactor = 1.0f;        // 0xE0
@@ -676,10 +676,10 @@ public:
     // than the one that threw it (29 only when the entity has class bit 0).
     uint32_t hitFlags = 0;             // 0x12C
 };
-// Description of TargetableCLinkedDef (class bit 0x40 on top of the
-// TargetableDefC description).
-struct TargetableCLinkedDefDesc : TargetableDefCDesc {
-    explicit TargetableCLinkedDefDesc(const EntityDefDesc& loader);
+// Description of CollectItemDef (class bit 0x40 on top of the
+// ItemDef description).
+struct CollectItemDefDesc : ItemDefDesc {
+    explicit CollectItemDefDesc(const EntityDefDesc& loader);
     ape::Vec3 field_100{};            // +0x100 attribute 0xAABBF852 (degrees in the file)
     ape::Vec3 field_110{};            // +0x110 attribute 0xAA4FC800 (degrees in the file)
     ape::Vec4 rotation{ 0.0f, 0.0f, 0.0f, 1.0f };   // +0x120 quaternion from attribute 0x8651350F (Euler degrees)
@@ -707,14 +707,14 @@ struct TargetableCLinkedDefDesc : TargetableDefCDesc {
     uint32_t linkFlags = 0;
 };
 
-// Definition of TargetableCLinked (vtable 0x00B18F18, 0x1D0 bytes).
-class TargetableCLinkedDef : public TargetableDefC {
+// Definition of CollectItem (vtable 0x00B18F18, 0x1D0 bytes).
+class CollectItemDef : public ItemDef {
 public:
-    // The TargetableDefC part, then the linked fields (0x001FDF7C).
-    explicit TargetableCLinkedDef(const TargetableCLinkedDefDesc& desc);
-    // Slot 7: spawns a TargetableCLinked (0x001FF16C).
+    // The ItemDef part, then the linked fields (0x001FDF7C).
+    explicit CollectItemDef(const CollectItemDefDesc& desc);
+    // Slot 7: spawns a CollectItem (0x001FF16C).
     Entity* Spawn(EntityPlacement* placement) override;
-    ~TargetableCLinkedDef() override;
+    ~CollectItemDef() override;
     ape::Vec3 field_130{};             // 0x130
     ape::Vec3 field_140{};             // 0x140
     ape::Vec4 rotation{};              // 0x150
@@ -736,12 +736,12 @@ public:
     uint32_t field_1C0 = 0;            // 0x1C0
     uint32_t linkFlags = 0;            // 0x1C4 bits 22-31 (bit 22: own collision layer 0x1D; bit 28: linked to the player)
 };
-// Factory of TargetableCLinkedDef (element 0x35DF6E97, 0x001FE170).
-EntityDef* CreateTargetableCLinkedDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+// Factory of CollectItemDef (element 0x35DF6E97, 0x001FE170).
+EntityDef* CreateCollectItemDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                       const EntityDefDesc& loader, const EntityDef* parent);
 
-// Factory of TargetableDefC ("Item", element 0x00227313, 0x001F9BA0).
-EntityDef* CreateTargetableDefC(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+// Factory of ItemDef ("Item", element 0x00227313, 0x001F9BA0).
+EntityDef* CreateItemDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                                 const EntityDef* parent);
 
 // A 2D point of a push block definition (copied into its placements).
@@ -788,7 +788,7 @@ public:
     uint32_t navMode = 0;              // 0xF0
     uint32_t blockFlags = 0;           // 0xF4 bits 29-31 from the description
 };
-// Factory of PushBlockDef (element "PushBlock" 0x786E8593, 0x001B4394).
+// Factory of PushBlockDef (element "PushBlock", 0x001B4394).
 EntityDef* CreatePushBlockDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                               const EntityDef* parent);
 
@@ -801,7 +801,7 @@ public:
     // bit from the definition (bit 29), a body cloned from the template in
     // the world, the definition's pieces looked up in the hierarchy, the nav
     // obstacle and state 0.
-    explicit PushBlock(const objects::InstanceDescB16088& desc);
+    explicit PushBlock(const objects::PushBlockInstanceDesc& desc);
     // Slot 35: linear velocity of the body.
     ape::Vec3 GetVelocity() override;
     // Suspending freezes the body and keeps its velocity for the resume.
@@ -1032,17 +1032,17 @@ public:
     uint32_t growVoice = 0;                      // 0x778 sound while the chain grows back
 };
 
-// Common base of the entities of TargetableDefC (vtables 0x00B18B48,
+// Common base of the entities of ItemDef (vtables 0x00B18B48,
 // 0x00B18D30 and 0x00B18F60 share its methods; their destructors are not in
 // this range).
-class TargetableCBase : public ScriptedEntity, public EntityInterface17C, public EntityInterface180 {
+class ItemBase : public ScriptedEntity, public EntityInterface17C, public EntityInterface180 {
 public:
     // Clones the definition's template body and sets it up from the
     // placement (mass, gravity factor, velocities, quality), then enters
     // target state 1 (0x001FA238).
-    explicit TargetableCBase(const objects::TargetableCInstanceDesc& desc);
+    explicit ItemBase(const objects::ItemInstanceDesc& desc);
     // The nav obstacle handle (+0x1B4) removes its obstacle.
-    ~TargetableCBase() override;
+    ~ItemBase() override;
     bool Release(bool kill) override;                 // slot 10
     // Slot 36: the rigid body.
     // Slot 37: the rigid body stands for the world object (no bone).
@@ -1082,7 +1082,7 @@ public:
     void ApplyImpulse(const ape::Vec3& impulse);
     // Bits 8-9 of targetFlags: what an impact of the entity does (0 normal;
     // a throw with the knock-out ability sets 2: any touch kills).
-    // @func 0x0074CE20 TargetableCBase::SetImpactMode
+    // @func 0x0074CE20 ItemBase::SetImpactMode
     void SetImpactMode(uint32_t mode) { targetFlags = uint16_t((targetFlags & ~0x300u) | ((mode << 8) & 0x300u)); }
     void ApplyPointImpulse(const ape::Vec3& impulse, const ape::Vec3& point);
     // Slot 20: the definition's aim offset placed by the entity transform
@@ -1093,7 +1093,7 @@ public:
     ape::Vec3 GetAimPoint() override;
     // Slot 82: some hit category can hurt the entity.
     virtual bool CanBeDamaged() const;
-    // Physics impacts can kill outright (see TargetableDefC::hitFlags).
+    // Physics impacts can kill outright (see ItemDef::hitFlags).
     void OnHitCategory0(EntityHitRecord& hit) override;
     // Impacts; with definition flag 29 those carrying damage bit 12 are ignored.
     void OnHitCategory1(EntityHitRecord& hit) override;
@@ -1132,7 +1132,7 @@ public:
     // the body; a destroyed target plays its impact script and goes
     // (state 4). State 4 returns false (0x001FCAB8).
     bool PostUpdate(float dt) override;
-    const TargetableDefC* Def() const { return static_cast<const TargetableDefC*>(def); }
+    const ItemDef* Def() const { return static_cast<const ItemDef*>(def); }
 
     void* rigidBody = nullptr;           // 0x1A0
     ape::Vec3 field_190{};               // 0x190 zero
@@ -1143,25 +1143,24 @@ public:
     void* navObstacle = nullptr;         // 0x1B4 levels::NavObstacleHandle
 };
 
-// Entity of TargetableDefC with a linked entity and a game world update
+// Entity of ItemDef with a linked entity and a game world update
 // callback (vtable 0x00B18F60; most of its own methods are at 0x00200000+).
-// Entity of TargetableDefC that adds nothing to the base (vtable 0x00B18D30).
-// NOTE: the class is only known by its vtable.
-class TargetableCVariant : public TargetableCBase {
+// Entity of ItemDef that adds nothing to the base (vtable 0x00B18D30).
+class ItemEntity : public ItemBase {
 public:
-    using TargetableCBase::TargetableCBase;
-    ~TargetableCVariant() override;
+    using ItemBase::ItemBase;
+    ~ItemEntity() override;
 };
 
-class TargetableCLinked : public TargetableCBase {
+class CollectItem : public ItemBase {
 public:
     // The base target, the definition's own collision layer and link to the
     // player when it asks for them (0x001FEF38).
-    explicit TargetableCLinked(const objects::TargetableCLinkedInstanceDesc& desc);
-    ~TargetableCLinked() override;
+    explicit CollectItem(const objects::CollectItemInstanceDesc& desc);
+    ~CollectItem() override;
     // Also drops the update callback (list 3) and lets go of the linked entity.
     bool Release(bool kill) override;                 // slot 10
-    const TargetableCLinkedDef* LinkedDef() const { return static_cast<const TargetableCLinkedDef*>(def); }
+    const CollectItemDef* LinkedDef() const { return static_cast<const CollectItemDef*>(def); }
 
     // Bits of linkedFlags.
     enum LinkedFlags : uint32_t {
@@ -1273,19 +1272,19 @@ public:
     uint32_t linkedFlags = 0;            // 0x250 bit 28: the placement's flag (description +0xFD)
 };
 
-class TargetableA;
+class SystemCrackerShip;
 
-// Entity of TargetableDefB (vtable 0x00B14DE0 + 0x00B14F88/0x00B14FB0, 0x2C0
+// Entity of SystemCrackerDroneDef (vtable 0x00B14DE0 + 0x00B14F88/0x00B14FB0, 0x2C0
 // bytes; constructor 0x00190158). Instances link into parent/child stacks and
-// can be held by a TargetableA; the links only matter while the active
+// can be held by a SystemCrackerShip; the links only matter while the active
 // minigame has its bit 30 set.
 
-class TargetableB : public RigidBodyEntity {
+class SystemCrackerDrone : public RigidBodyEntity {
 public:
     // The definition's tuning, a dynamic copy of its template body, target
     // state 0 and the turret object (0x00190158).
-    explicit TargetableB(const objects::TargetableBInstanceDesc& desc);
-    ~TargetableB() override;
+    explicit SystemCrackerDrone(const objects::SystemCrackerDroneInstanceDesc& desc);
+    ~SystemCrackerDrone() override;
     bool Release(bool kill) override;                 // slot 10
     // Slot 21: the body (or, without one, the AI controller) follows the new transform.
     void SetTransform(const ape::Matrix34& m) override;
@@ -1308,7 +1307,7 @@ public:
     virtual int GetTargetState();
     virtual int GetTargetState97();
     // Slot 96: called after a state change (0x001947B0). Entering state 1
-    // without a body builds the target's capsule (see TargetableBCreateBody;
+    // without a body builds the target's capsule (see SystemCrackerDroneCreateBody;
     // radius field_208, bottom field_208 - field_20C + 0.3, keyframed when
     // field_1EC is zero) in its own collision group on layer 9, owned by
     // this entity, lifts the world object by field_20C, places entity and
@@ -1356,7 +1355,7 @@ public:
     // the event named after this entity knocks it off its holder and
     // destroys it.
     bool AddWatcher(void* watcher) override;
-    // @func 0x001946F0 TargetableB::RemoveWatcher
+    // @func 0x001946F0 SystemCrackerDrone::RemoveWatcher
     void RemoveWatcher(void* watcher) override { Entity::RemoveWatcher(watcher); }
     // Turns the turret object toward the aim heading (about the up axis, on
     // top of the entity's rotation) and shows the firing flag on the skin
@@ -1371,7 +1370,7 @@ public:
     bool field_1C4 = false;                  // 0x1C4 field_240 is collecting wall normals this frame (renormalised by the driving code)
     float turretHeading = 0.0f;              // 0x1E0 radians about the up axis
     float field_1E8 = 0.0f;                  // 0x1E8
-    // 0x1EC..0x220: the definition's tuning (TargetableDefB +0xF0..+0x11C, +0xEC).
+    // 0x1EC..0x220: the definition's tuning (SystemCrackerDroneDef +0xF0..+0x11C, +0xEC).
     float field_1EC = 0.0f;
     float field_1F0 = 0.0f;
     bool field_1F8 = false;
@@ -1426,10 +1425,10 @@ public:
     // field_240 += the flat direction from `other` (when not too close)
     // plus `normal`; the wanted heading follows it and the heading turns.
     void PushAwayFrom(const Entity* other, const ape::Vec3& normal);
-    const TargetableDefB* Def() const { return static_cast<const TargetableDefB*>(def); }
+    const SystemCrackerDroneDef* Def() const { return static_cast<const SystemCrackerDroneDef*>(def); }
     // Slot 36: the rigid body.
     void* GetRigidBody() override;
-    // @func 0x0074F670 TargetableB::Slot56
+    // @func 0x0074F670 SystemCrackerDrone::Slot56
     int Slot56() override { return 1; }
     // Slot 72: field_1A0; slot 73: straight down, 7 units (NOTE: slot names
     // come from the characters).
@@ -1451,7 +1450,7 @@ public:
     static ape::world::ApeObj* FindObjectByModel(ape::world::ApeObj* object, uint32_t model);
     // Takes `child` off this entity's child list; once the last one has
     // gone the stacking records of the next level are spawned (0x00191944).
-    void DetachChild(TargetableB* child);
+    void DetachChild(SystemCrackerDrone* child);
     // Spawns a stacked target for every stacking record of `level` (its
     // field_38), on the object of its model below this one.
     void SpawnStackLevel(int32_t level);
@@ -1463,7 +1462,7 @@ public:
     void PlaceOnStack();
     // The point farthest from `origin` among `start`, the position of
     // `target` and (recursively) those of its stacked children (0x0019521C).
-    static ape::Vec3 FarthestPoint(const TargetableB* target, const ape::Vec3& origin, const ape::Vec3& start);
+    static ape::Vec3 FarthestPoint(const SystemCrackerDrone* target, const ape::Vec3& origin, const ape::Vec3& start);
     // Whether the target's body should collide with `other` (0x00197430):
     // stacked targets collide only with targets of another stack (and only
     // while field_29D is set and neither is stacking); entities of
@@ -1471,13 +1470,13 @@ public:
     // are let through for a while near the target's spawn point.
     bool CollidesWith(const Entity* other);
 
-    ape::ApeTArray<TargetableB*> children;   // 0x254
-    TargetableB* parent = nullptr;           // 0x268
+    ape::ApeTArray<SystemCrackerDrone*> children;   // 0x254
+    SystemCrackerDrone* parent = nullptr;           // 0x268
     const TargetStackInfo* stackInfo = nullptr;   // 0x26C
     ape::world::ApeObj* stackObject = nullptr;   // 0x270 object the stacked target sits on (the holder's parent, else the holder)
     ape::Vec3 stackOffset{};                 // 0x280 the holder's local translation (zero without a parent)
     float field_294 = 0.0f;                  // 0x294 the stacking record's spin rate
-    TargetableA* holder = nullptr;           // 0x298
+    SystemCrackerShip* holder = nullptr;           // 0x298
     bool stacking = false;                   // 0x29C
     bool placedByHolder = false;             // 0x29F set each frame the holding figure places it
     bool freezeWhenOrphaned = false;         // 0x2A0 NOTE: stops updating when its parent goes away
@@ -1491,11 +1490,11 @@ public:
     void UpdateFade() override;
 };
 
-// Entity of TargetableDefA (vtable 0x00B14B98 + 0x00B14D48/0x00B14D70,
+// Entity of SystemCrackerShipDef (vtable 0x00B14B98 + 0x00B14D48/0x00B14D70,
 // 0x6C0 bytes; constructor 0x0017DD90): the minigame figure that can hold a
-// TargetableB. Six world objects (0x00F6498C..0x00F649A0) are shared by all
+// SystemCrackerDrone. Six world objects (0x00F6498C..0x00F649A0) are shared by all
 // instances.
-class TargetableA : public RigidBodyEntity {
+class SystemCrackerShip : public RigidBodyEntity {
 public:
     // Casts a ray of `length` from `from` along `direction` and keeps the
     // nearest hit closer than `*distance` (set to 10000 here) on a body that
@@ -1520,8 +1519,8 @@ public:
     // the model child and the aim beam, the shared materials (created by
     // the first figure, counted by every one), the listener groups and the
     // health the System Cracker remembered for this model.
-    explicit TargetableA(const objects::TargetableAInstanceDesc& desc);
-    ~TargetableA() override;
+    explicit SystemCrackerShip(const objects::SystemCrackerShipInstanceDesc& desc);
+    ~SystemCrackerShip() override;
     bool Release(bool kill) override;                 // slot 10
     // Slot 21: the body follows the new transform.
     void SetTransform(const ape::Matrix34& m) override;
@@ -1559,16 +1558,16 @@ public:
     virtual int GetTargetState();
     virtual int GetTargetState97();
     // Slots 104/105: empty.
-    // @func 0x0018E0BC TargetableA::Slot104
+    // @func 0x0018E0BC SystemCrackerShip::Slot104
     virtual void Slot104() {}
-    // @func 0x0018E380 TargetableA::Slot105
+    // @func 0x0018E380 SystemCrackerShip::Slot105
     virtual void Slot105() {}
     // Slot 76: only in state 3 or from state 11 on.
     bool CanInteractWith(Entity* other, int kind, float* priority = nullptr) override;   // slot 76
     // Both answer with the definition's targeting flag for the kind.
     uint32_t InteractionOffer(int kind, Entity* other) override;
     uint32_t InteractionNeeds(int kind, Entity* other) override;
-    const TargetableDefA* Def() const { return static_cast<const TargetableDefA*>(def); }
+    const SystemCrackerShipDef* Def() const { return static_cast<const SystemCrackerShipDef*>(def); }
 
     // Child object of the figure's model whose model is `modelName` (+0x624),
     // or null (0x00185C9C).
@@ -1584,7 +1583,7 @@ public:
         // in height: it keeps the anchor's x/z); its speed stays below 20.
         // A ray from 1 unit above the anchor down to 1 unit below it snaps
         // the anchor onto ground whose normal points up enough (y >= 0.6).
-        void Step(const TargetableA& owner, const ape::Matrix34& frame, float dt);
+        void Step(const SystemCrackerShip& owner, const ape::Matrix34& frame, float dt);
 
         ape::Vec3 force{};          // +0x00 spring force of the last step
         ape::Vec3 anchor{};         // +0x10
@@ -1638,12 +1637,12 @@ public:
         // when their field_218 is set). The hit segment becomes the step
         // and the steps left, and the hit's fraction along it is recorded.
         // False when the path hits nothing.
-        bool CastAlong(TargetableA* owner);
+        bool CastAlong(SystemCrackerShip* owner);
         // 0x00183F58: the path is cut back to the loop it closed at the
         // step's crossing: it starts at the point field_2C of the way from
         // the point after the step back to the step's point and goes on with
         // the points after the step; then CaptureInside.
-        void CutAtStep(TargetableA* owner);
+        void CutAtStep(SystemCrackerShip* owner);
         // 0x00182D70: the path is closed into a loop held for a second
         // (fewer than 5 points: kTrail_Growing instead), triangulated in the
         // ground plane (field_14) and turned into a thin mesh shape; the
@@ -1651,7 +1650,7 @@ public:
         // with anim script state 0xDC7411DB goes there and bumps the int var
         // 0x63E2E1DC of the entity named by its var 0x92F6B529 (which then
         // goes to state 0xB700D707); others are killed as in CastAlong.
-        void CaptureInside(TargetableA* owner);
+        void CaptureInside(SystemCrackerShip* owner);
         // 0x00181DDC: draws the path by state: whole (0 and 3, the loop
         // also fills the captured area while blinking on), or split at the
         // step into the part before and the part after it (2 and 4 as
@@ -1660,7 +1659,7 @@ public:
         float hitFraction = 0.0f;            // +0x40 fraction along the step where CastAlong hit
     };
 
-    TargetableB* held = nullptr;             // 0x520
+    SystemCrackerDrone* held = nullptr;             // 0x520
     ape::world::ApeObj* model = nullptr;     // 0x52C
     // Aiming (names from use).
     ape::Matrix34 aimFrame{};                // 0x540 frame the aim angle turns in
@@ -1736,7 +1735,7 @@ public:
     void AddHealth(float amount) override;
     // Slot 36: the rigid body.
     void* GetRigidBody() override;
-    // @func 0x0074F4E4 TargetableA::Slot56
+    // @func 0x0074F4E4 SystemCrackerShip::Slot56
     int Slot56() override { return 1; }
     // Slot 72: field_1A0; slot 73: straight down, 7 units.
     ape::Vec3 GetUpVector() override;
@@ -1795,7 +1794,7 @@ public:
     ape::Vec3 groundPoint{};                 // 0x5C0 1 above the ground under the figure
     bool onGround = false;                   // 0x5D0
     // The point under the figure while it stands on the ground, else its position.
-    // @func 0x0077CDC0 TargetableA::GroundOrPosition
+    // @func 0x0077CDC0 SystemCrackerShip::GroundOrPosition
     ape::Vec3 GroundOrPosition() const
     {
         const ape::Vec3& p = onGround ? groundPoint : transform.translation;

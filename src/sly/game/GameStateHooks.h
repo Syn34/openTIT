@@ -134,9 +134,9 @@ void EntitySetVisible(entity::Entity* entity, bool visible);
 // Constructors of the level game modes picked by the level parameters
 // (+0x1544: 2 the 0x980-byte mode 0x00787E74, 3 the scripted UI minigame
 // 0x003DCCB4, 4 the minigame 0x003F02B8).
-gameplay::Minigame* CreateLevelMode2(SlyGame& game);
-gameplay::Minigame* CreateLevelMode3(SlyGame& game, const void* params);
-gameplay::Minigame* CreateLevelMode4(SlyGame& game, const void* params);
+gameplay::Minigame* CreateSparkRunnerGame(SlyGame& game);
+gameplay::Minigame* CreateSystemCrackerGame(SlyGame& game, const void* params);
+gameplay::Minigame* CreateAlterEgoGame(SlyGame& game, const void* params);
 // The game camera of the level ("Camera_Default" on the main view; the
 // description 0x00788078 and constructor 0x000F9854).
 entity::GameCamera* CreateDefaultGameCamera(agl::AglRenderTarget* view);
@@ -260,7 +260,7 @@ void AnimLoadSkeletonFile(const char* path, uint32_t id);
 // properties or its name prefix (SplineKinds.cpp).
 void ClassifySplineInstances();
 // The level's game mode 1 (constructor 0x003B835C).
-gameplay::Minigame* CreateLevelMode1(SlyGame& game, const void* params);
+gameplay::Minigame* CreateHideoutGame(SlyGame& game, const void* params);
 // The track player of the level (0x48 bytes, constructor 0x0031F6D8 on the
 // level parameters +0x08, started by 0x0031FB90).
 void* CreateTrackPlayer(const void* params);

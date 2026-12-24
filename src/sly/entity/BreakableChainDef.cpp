@@ -32,7 +32,7 @@ void BreakableChainDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEleme
     InheritDefDesc(loader, *this);
     BreakableChainDefDesc defaults;
     if (parent && (parent->typeBits & kTypeBit_BreakableChain)) {
-        const auto* chain = static_cast<const EntityDefB14FD8*>(parent);
+        const auto* chain = static_cast<const BreakableChainDef*>(parent);
         defaults.field_60 = chain->field_A0;
         defaults.field_64 = chain->field_A4;
         defaults.field_90 = chain->field_D0;
@@ -53,7 +53,7 @@ void BreakableChainDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEleme
     if (elem->GetInt(ape::NameHash("NumPieces"), &pieceCount, 0) == 0 && pieceCount > 0) {
         records.Clear();
         for (int32_t i = 0; i < pieceCount; ++i)
-            records.PushBack(EntityDefB14FD8::Record{});
+            records.PushBack(BreakableChainDef::Record{});
     }
 
     for (ape::xml::XmlElement* child = elem->FirstChildElement(); child; child = child->NextSiblingElement()) {
@@ -64,7 +64,7 @@ void BreakableChainDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEleme
             continue;
         if (index < 1 || index > int32_t(records.Count()))
             continue;   // "BreakableChain Piece index is out of range from [1-%i]!" (stripped)
-        EntityDefB14FD8::Record& piece = records[size_t(index - 1)];
+        BreakableChainDef::Record& piece = records[size_t(index - 1)];
         float value;
         if (child->GetFloat(ape::NameHash("TimeRampup"), &value, piece.field_00) == 0)
             piece.field_00 = std::max(value, 0.0f);
@@ -75,8 +75,8 @@ void BreakableChainDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEleme
     }
 }
 
-// @func 0x001A44E0 EntityDefB14FD8::EntityDefB14FD8
-EntityDefB14FD8::EntityDefB14FD8(const BreakableChainDefDesc& desc)
+// @func 0x001A44E0 BreakableChainDef::BreakableChainDef
+BreakableChainDef::BreakableChainDef(const BreakableChainDefDesc& desc)
     : EntityDef(desc), field_A0(desc.field_60), field_A4(desc.field_64), angles(desc.angles),
       field_C0(desc.field_80), field_D0(desc.field_90)
 {
@@ -84,8 +84,8 @@ EntityDefB14FD8::EntityDefB14FD8(const BreakableChainDefDesc& desc)
         records.PushBack(piece);
 }
 
-// @func 0x001A51E8 EntityDefB14FD8::Spawn
-Entity* EntityDefB14FD8::Spawn(EntityPlacement* placement)
+// @func 0x001A51E8 BreakableChainDef::Spawn
+Entity* BreakableChainDef::Spawn(EntityPlacement* placement)
 {
     // NOTE: the console passes a module global (0x00B15018) as field_28.
     objects::BreakableChainInstanceDesc desc(-1.0f, -1.0f, 4, 0x80, InstanceName(placement), this, nullptr, "",
@@ -95,7 +95,7 @@ Entity* EntityDefB14FD8::Spawn(EntityPlacement* placement)
     for (const Record& record : records)
         desc.pieces.PushBack(objects::BreakableChainPiece{{record.field_00, record.field_04, record.field_08}});
     placement->FillInstanceDesc(desc);
-    auto* chain = new EntityB15028(desc);
+    auto* chain = new BreakableChain(desc);
     chain->OnSpawn();
     return chain;
 }
@@ -110,7 +110,7 @@ EntityDef* CreateBreakableChainDef(ape::xml::XmlElement* root, ape::xml::XmlElem
     desc.geomName = loader.geomName;
     desc.templateName = loader.templateName;
     desc.Parse(root, elem, loader, parent);
-    return new EntityDefB14FD8(desc);
+    return new BreakableChainDef(desc);
 }
 
 } // namespace entity

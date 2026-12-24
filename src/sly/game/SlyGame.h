@@ -857,7 +857,7 @@ public:
     // Updates the HUD counter of a picked up item (pickup type hash and
     // amount from the item's definition, +0x1AC / +0x1B0) for `player`.
     void ShowPickup(uint32_t player, uint32_t pickupType, float amount);
-    // `player` collects a pickup item (a TargetableCLinked whose definition
+    // `player` collects a pickup item (a CollectItem whose definition
     // names the reward kind and value): health, coins (up to
     // Game.Player.MaxMonetaryCount), job time, a mask, bombs, an ability or
     // power; then the HUD counters (unless `silent`) and a pickup event.
@@ -991,7 +991,7 @@ public:
     float musicFilterCutoff = 23999.0f;         // +0x128288 slow-time music low-pass frequency
     // NOTE: saved and cleared while a minigame runs, restored when it stops.
     uint8_t field_12828C = 1;                   // +0x12828C
-    uint8_t field_12828D = 1;                   // +0x12828D
+    uint8_t climbHighlightsEnabled = 1;                   // +0x12828D
     ScreenFade screenFade;                      // +0x128290
     ValueRamp timeRamp;                         // +0x1282A4
     ValueRamp audioRamp;                        // +0x1282C0

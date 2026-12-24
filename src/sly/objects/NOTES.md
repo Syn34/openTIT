@@ -144,7 +144,7 @@ Work log, oldest entries first: the "TODO", "stub" and "not ported" remarks belo
 * Camera triggers re-resolve their splines under a new attach parent (0x002167BC);
   `FindSplineDef` returns the spline instance (the map of 0x00F8F158 is the spline instance
   list).
-* Placement copies 0x00204AE0 (B19198 rigid entity) and 0x0020AB8C (PlacementB193A8) with
+* Placement copies 0x00204AE0 (B19198 rigid entity) and 0x0020AB8C (GuideMarkerPlacement) with
   their instance descriptions.
 
 ## agent3, eighth pass

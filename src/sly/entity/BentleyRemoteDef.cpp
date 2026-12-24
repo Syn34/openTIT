@@ -144,13 +144,13 @@ Entity* BentleyRemoteDef::Spawn(EntityPlacement* placement)
     constexpr uint32_t kRemoteLayers = 4;
     constexpr uint32_t kRemoteStateData = 0x20;
     constexpr uint32_t kType_Remote = 1u << 12;
-    objects::RigidEntityB19198InstanceDesc desc(kRemoteLayers, kRemoteStateData, InstanceName(placement), this,
+    objects::BentleyRemoteInstanceDesc desc(kRemoteLayers, kRemoteStateData, InstanceName(placement), this,
                                                 nullptr, "", ape::world::kWorldIdentity,
                                                 ape::world::kWorldUnitScale, true, false, false, true, false, true,
                                                 false, false, 0, 0xFF, 0);
     desc.typeBits[0] |= kType_Remote;
     placement->FillInstanceDesc(desc);
-    auto* remote = new RigidEntityB19198(desc);
+    auto* remote = new BentleyRemote(desc);
     remote->OnSpawn();
     return remote;
 }
@@ -172,8 +172,8 @@ void SetScriptInt(ape::ApeAnimScriptInstance* script, uint32_t name, int32_t val
 }
 } // namespace
 
-// @func 0x002040A0 RigidEntityB19198::RigidEntityB19198
-RigidEntityB19198::RigidEntityB19198(const objects::RigidEntityB19198InstanceDesc& desc)
+// @func 0x002040A0 BentleyRemote::BentleyRemote
+BentleyRemote::BentleyRemote(const objects::BentleyRemoteInstanceDesc& desc)
     : RigidBodyEntity(desc)
 {
     groupBits = (desc.field_F8[0] ? kRemote_Flag31 : 0u) | (desc.field_F8[1] ? kRemote_NoLifetime : 0u) |
@@ -234,8 +234,8 @@ void MarkFatal(EntityHitRecord& hit, bool alive)
 }
 } // namespace
 
-// @func 0x002084C0 RigidEntityB19198::OnHitCategory2
-void RigidEntityB19198::OnHitCategory2(EntityHitRecord& hit)
+// @func 0x002084C0 BentleyRemote::OnHitCategory2
+void BentleyRemote::OnHitCategory2(EntityHitRecord& hit)
 {
     if (!ReceiveHit(hit))
         return;
@@ -252,8 +252,8 @@ void RigidEntityB19198::OnHitCategory2(EntityHitRecord& hit)
     hit.flags |= EntityHitRecord::kHit_Fatal;
 }
 
-// @func 0x00208730 RigidEntityB19198::OnHitCategory3
-void RigidEntityB19198::OnHitCategory3(EntityHitRecord& hit)
+// @func 0x00208730 BentleyRemote::OnHitCategory3
+void BentleyRemote::OnHitCategory3(EntityHitRecord& hit)
 {
     if (!ReceiveHit(hit))
         return;
@@ -272,8 +272,8 @@ void RigidEntityB19198::OnHitCategory3(EntityHitRecord& hit)
         MarkFatal(hit, Damage(amount, hit.source, kType_Environment));
 }
 
-// @func 0x002089B0 RigidEntityB19198::OnHitCategory4
-void RigidEntityB19198::OnHitCategory4(EntityHitRecord& hit)
+// @func 0x002089B0 BentleyRemote::OnHitCategory4
+void BentleyRemote::OnHitCategory4(EntityHitRecord& hit)
 {
     if (!ReceiveHit(hit))
         return;
@@ -312,7 +312,7 @@ ape::Vec3 KickDirection(const ape::Vec3& horizontal)
 // Characters can be stuck to unless an AI drives their transform or (for a
 // remote that was not kicked) they are neither helpless nor unaware of the
 // player.
-bool RigidEntityB19198::CanStickTo(Entity* enemy) const
+bool BentleyRemote::CanStickTo(Entity* enemy) const
 {
     if (enemy == linkedA || !(enemy->flags & kEnt_StickTargetMask))
         return false;
@@ -328,7 +328,7 @@ bool RigidEntityB19198::CanStickTo(Entity* enemy) const
 
 // The remote keeps its place relative to the enemy's world object or, for
 // characters, to the nearest limb.
-void RigidEntityB19198::StickToEntity(Entity* enemy)
+void BentleyRemote::StickToEntity(Entity* enemy)
 {
     ape::world::ApeObj* object = enemy->object;
     ape::Matrix34 toObject;
@@ -349,7 +349,7 @@ void RigidEntityB19198::StickToEntity(Entity* enemy)
 
 // The remote lies flat on the surface (its up along the contact normal),
 // kept relative to the body it hit.
-void RigidEntityB19198::StickToBody(void* body, const ape::Vec3& normal)
+void BentleyRemote::StickToBody(void* body, const ape::Vec3& normal)
 {
     const ape::Matrix34 onSurface = FrameFromUpAndForward(normal, transform.zAxis, transform.translation);
     ape::Matrix34 toBody;
@@ -365,8 +365,8 @@ void RigidEntityB19198::StickToBody(void* body, const ape::Vec3& normal)
     groupBits |= kRemote_StickPending;
 }
 
-// @func 0x00207290 RigidEntityB19198::OnHitCategory0
-void RigidEntityB19198::OnHitCategory0(EntityHitRecord& hit)
+// @func 0x00207290 BentleyRemote::OnHitCategory0
+void BentleyRemote::OnHitCategory0(EntityHitRecord& hit)
 {
     void* other = const_cast<void*>(hit.data.collision.otherCollidable);
     if (other && (RigidBodyFilterInfo(other) & 0x1Fu) == kLayer_NoStick)
@@ -401,7 +401,7 @@ void RigidEntityB19198::OnHitCategory0(EntityHitRecord& hit)
 // The kick sends the remote along the user's facing, raised by the kick
 // angle, or with the second upgrade on a launch arc at the next target the
 // user's targeting finds in the direction of the remote.
-void RigidEntityB19198::Kick(Character* user)
+void BentleyRemote::Kick(Character* user)
 {
     ape::Vec3 direction = KickDirection(user->transform.zAxis);
     auto* targeting = user->AbilityUsable(kAbility_RemoteKickAtTarget)
@@ -443,8 +443,8 @@ void RigidEntityB19198::Kick(Character* user)
     groupBits |= kRemote_Kicked | kRemote_Flag25;
 }
 
-// @func 0x00207C58 RigidEntityB19198::OnHitCategory1
-void RigidEntityB19198::OnHitCategory1(EntityHitRecord& hit)
+// @func 0x00207C58 BentleyRemote::OnHitCategory1
+void BentleyRemote::OnHitCategory1(EntityHitRecord& hit)
 {
     if (!ReceiveHit(hit))
         return;
@@ -471,8 +471,8 @@ void RigidEntityB19198::OnHitCategory1(EntityHitRecord& hit)
         MarkFatal(hit, Damage(amount, hit.source, kType_Melee));
 }
 
-// @func 0x00206580 RigidEntityB19198::PostUpdate
-bool RigidEntityB19198::PostUpdate(float dt)
+// @func 0x00206580 BentleyRemote::PostUpdate
+bool BentleyRemote::PostUpdate(float dt)
 {
     constexpr uint32_t kScriptState_Stuck = ape::NameHash("Attach");  // NOTE: state name unknown
     constexpr uint32_t kMsg_RemoteStuck = ape::NameHash("BombAttached");
@@ -534,16 +534,16 @@ bool RigidEntityB19198::PostUpdate(float dt)
     return true;
 }
 
-// @func 0x00206FF0 RigidEntityB19198::SetBodyAngularVelocity
-void RigidEntityB19198::SetBodyAngularVelocity(const ape::Vec3& velocity)
+// @func 0x00206FF0 BentleyRemote::SetBodyAngularVelocity
+void BentleyRemote::SetBodyAngularVelocity(const ape::Vec3& velocity)
 {
     if (RigidBodyInWorld(rigidBody) && BodyMovable(rigidBody))
         RigidBodySetAngularVelocity(rigidBody, velocity);
 }
 
-// @func 0x00208DE0 RigidEntityB19198::OnContact
-// @func 0x0020920C RigidEntityB19198::OnContact (contact listener thunk)
-void RigidEntityB19198::OnContact(const void* event)
+// @func 0x00208DE0 BentleyRemote::OnContact
+// @func 0x0020920C BentleyRemote::OnContact (contact listener thunk)
+void BentleyRemote::OnContact(const void* event)
 {
     constexpr uint32_t kLayer_Ignored = 5;
     constexpr uint32_t kLayer_16 = 16;
@@ -661,8 +661,8 @@ struct RemoteStateData {
     ape::world::ApeObj* pods[5];        // +0x0C
 };
 
-// @func 0x00204DD0 RigidEntityB19198::OnMessage
-bool RigidEntityB19198::OnMessage(const Message& msg)
+// @func 0x00204DD0 BentleyRemote::OnMessage
+bool BentleyRemote::OnMessage(const Message& msg)
 {
     auto* script = static_cast<ape::ApeAnimScriptInstance*>(GetAnimScript());
     if (msg.type == kMsg_Enter) {
@@ -715,7 +715,7 @@ bool RigidEntityB19198::OnMessage(const Message& msg)
 // Bomb.Impulse, everything but the push scaled by Bomb.SuperScalar for a
 // user with the power ability; a remote stuck to a scripted entity hits it
 // directly as well.
-void RigidEntityB19198::Explode(uint8_t type)
+void BentleyRemote::Explode(uint8_t type)
 {
     EntityHitRecord blast;
     const ape::Vec3 zero{0.0f, 0.0f, 0.0f, 0.0f};
@@ -737,7 +737,7 @@ void RigidEntityB19198::Explode(uint8_t type)
 
 // Layer 0 state 1: lifetime, the seeker's pull towards the nearest enemy,
 // and the pod's formation flying and rocket fire.
-bool RigidEntityB19198::UpdateArmed(float dt)
+bool BentleyRemote::UpdateArmed(float dt)
 {
     auto* data = reinterpret_cast<RemoteStateData*>(StateData(0));
     auto* script = static_cast<ape::ApeAnimScriptInstance*>(GetAnimScript());
@@ -800,7 +800,7 @@ bool RigidEntityB19198::UpdateArmed(float dt)
 // near it firing rockets; without a target the pods share a ring around the
 // user. A spring pulls the body to the wanted frame (bobbing by
 // OscFreq/OscMag) and the rocket flames follow the thrust.
-bool RigidEntityB19198::UpdatePod(float dt, RemoteStateData& data)
+bool BentleyRemote::UpdatePod(float dt, RemoteStateData& data)
 {
     auto* chair = linkedA ? static_cast<components::WheelchairComponent*>(linkedA->GetComponent(kComp_Wheelchair))
                           : nullptr;
@@ -829,7 +829,7 @@ bool RigidEntityB19198::UpdatePod(float dt, RemoteStateData& data)
                 continue;
             bool taken = false;
             for (Entity* pod : pods)
-                taken = taken || (IsPodRemote(pod) && static_cast<RigidEntityB19198*>(pod)->linkedB == target);
+                taken = taken || (IsPodRemote(pod) && static_cast<BentleyRemote*>(pod)->linkedB == target);
             if (!taken) {
                 SetLinkedB(target);
                 SetState(1, kPod_Attack);

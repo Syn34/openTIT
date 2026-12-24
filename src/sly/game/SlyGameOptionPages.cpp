@@ -215,7 +215,7 @@ void SlyGame::OnControlsPageAccept(const ape::GuiEvent& event)
     hud::PlayHudSound(toggleSound);
     field_1054[0] = 1;   // the options changed
     ape::ApeGuiObject* menuGui = nullptr;
-    if (auto* hideout = static_cast<hud::HudHideoutMenu*>(hud::FindActiveType200()))
+    if (auto* hideout = static_cast<hud::HudHideoutMenu*>(hud::FindActiveMenu()))
         menuGui = hideout->gui;
     ape::SendGuiEvent(kGuiEvent_Refresh, event.pad, menuGui, 0);
 }
@@ -247,7 +247,7 @@ void SlyGame::OnMovesPageEvent(const ape::GuiEvent& event)
     if (menuFocus)
         ape::SendGuiEvent(kGuiEvent_FocusLost, pad, menuFocus, 0);
     ape::ApeGuiObject* menuGui = nullptr;
-    if (auto* hideout = static_cast<hud::HudHideoutMenu*>(hud::FindActiveType200()))
+    if (auto* hideout = static_cast<hud::HudHideoutMenu*>(hud::FindActiveMenu()))
         menuGui = hideout->gui;
     ape::SendGuiEvent(kGuiEvent_Refresh, event.pad, menuGui, 0);
 
@@ -338,7 +338,7 @@ void SlyGame::OnAudioPageEvent(const ape::GuiEvent& event)
     }
     field_1054[0] = 1;   // the options changed
     ape::ApeGuiObject* menuGui = nullptr;
-    if (auto* hideout = static_cast<hud::HudHideoutMenu*>(hud::FindActiveType200()))
+    if (auto* hideout = static_cast<hud::HudHideoutMenu*>(hud::FindActiveMenu()))
         menuGui = hideout->gui;
     ape::SendGuiEvent(kGuiEvent_Refresh, event.pad, menuGui, 0);
 }
@@ -407,7 +407,7 @@ void SlyGame::OnDisplayPageEvent(const ape::GuiEvent& event)
 
     auto refresh = [&]() {
         ape::ApeGuiObject* menuGui = nullptr;
-        if (auto* hideout = static_cast<hud::HudHideoutMenu*>(hud::FindActiveType200()))
+        if (auto* hideout = static_cast<hud::HudHideoutMenu*>(hud::FindActiveMenu()))
             menuGui = hideout->gui;
         ape::SendGuiEvent(kGuiEvent_Refresh, event.pad, menuGui, 0);
     };
@@ -551,7 +551,7 @@ void SlyGame::OnExtrasPageAccept(const ape::GuiEvent& event)
         profile.caneDamageType = 0;
 
     ape::ApeGuiObject* menuGui = nullptr;
-    if (auto* hideout = static_cast<hud::HudHideoutMenu*>(hud::FindActiveType200()))
+    if (auto* hideout = static_cast<hud::HudHideoutMenu*>(hud::FindActiveMenu()))
         menuGui = hideout->gui;
     ape::SendGuiEvent(kGuiEvent_Refresh, event.pad, menuGui, 0);
 }
@@ -574,7 +574,7 @@ void SlyGame::OnMoviesPageEvent(const ape::GuiEvent& event)
     if (menuFocus)
         ape::SendGuiEvent(kGuiEvent_FocusLost, pad, menuFocus, 0);
     ape::ApeGuiObject* menuGui = nullptr;
-    if (auto* hideout = static_cast<hud::HudHideoutMenu*>(hud::FindActiveType200()))
+    if (auto* hideout = static_cast<hud::HudHideoutMenu*>(hud::FindActiveMenu()))
         menuGui = hideout->gui;
     ape::SendGuiEvent(kGuiEvent_Refresh, event.pad, menuGui, 0);
 
@@ -1256,7 +1256,7 @@ void PauseFade(SlyGame& game, bool hideWhenDone)
 
 hud::HudHideoutMenu* PauseMenuHud()
 {
-    return static_cast<hud::HudHideoutMenu*>(hud::FindActiveType200());
+    return static_cast<hud::HudHideoutMenu*>(hud::FindActiveMenu());
 }
 
 // The pause menu has finished opening (its HUD element is in state 5).
@@ -2614,7 +2614,7 @@ bool SlyGame::OnStatsPageEvent(const ape::GuiEvent& event)
             else
                 game::GetJobManager()->StartJobFromHubByName(job, 0, false, false, false, false, false);
         }
-        if (auto* menu = static_cast<hud::HudHideoutMenu*>(hud::FindActiveType200()))
+        if (auto* menu = static_cast<hud::HudHideoutMenu*>(hud::FindActiveMenu()))
             menu->SetGui(nullptr);
         return true;
     }

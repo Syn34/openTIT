@@ -573,7 +573,7 @@ void SpawnGhosts(Entity* boss)
 
         ghost->SetActive(true);
         ghost->object->SetScale({ 2.5f, 2.5f, 2.5f, 0.0f }, false);
-        ghost->SetRenderId(gameplay::MinigameB20748::SharedId());
+        ghost->SetRenderId(gameplay::AlterEgoGame::SharedId());
     }
 }
 } // namespace

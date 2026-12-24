@@ -740,7 +740,7 @@ ape::xml::Color8 CharacterHudColor(uint32_t nameHash, ape::xml::Color8 fallback)
         {ape::NameHash("KidCooper"), &g_gameColorKidCooper},     {ape::NameHash("CavemanCooper"), &g_gameColorCavemanCooper},
         {ape::NameHash("SirGalleth"), &g_gameColorSirGalleth},    {ape::NameHash("Salim"), &g_gameColorSalim},
         {ape::NameHash("CarmelitaFox"), &g_gameColorCarmelita},
-        {ape::NameHash("SafeHouse"), &g_gameColorSafehouse},     {0x0026B78Du, &g_gameColorSafe},
+        {ape::NameHash("SafeHouse"), &g_gameColorSafehouse},     {ape::NameHash("Safe"), &g_gameColorSafe},
         {ape::NameHash("ElJefe"), &g_gameColorElJefe},        {ape::NameHash("ToothPick"), &g_gameColorToothpick},
         {ape::NameHash("Grizz"), &g_gameColorGrizz},         {ape::NameHash("BlackKnight"), &g_gameColorBlackKnight},
         {ape::NameHash("MissDecibel"), &g_gameColorMissDecibel},   {ape::NameHash("Paradox"), &g_gameColorParadox},

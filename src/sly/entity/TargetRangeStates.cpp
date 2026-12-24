@@ -1,4 +1,4 @@
-// openTIT - The target range's state machine (TweenActor slot 9, 0x001F08C0).
+// openTIT - The target range's state machine (TargetRangeActor slot 9, 0x001F08C0).
 //
 // A user takes the bow (state 1), aims (2), draws it while the fire button
 // is held (3; letting go early relaxes the draw: 4), holds the full draw
@@ -10,7 +10,7 @@
 //
 // The console keeps the per-state data (an eased aim pitch and the user's
 // power meter while drawing) in the state machine's layer-0 data block; the
-// port keeps it in TweenActor::stateData.
+// port keeps it in TargetRangeActor::stateData.
 #include "sly/entity/ActorEntities.h"
 
 #include "ape/core/ApeString.h"
@@ -165,19 +165,19 @@ ape::Vec3 TuningPoint(const ape::TuningVec3& tuning)
 // Laser beams that pass the shown rope cut it (LaserManager query callback).
 void CutRopeAlongCallback(void* actor, const ape::Vec3& start, const ape::Vec3& end)
 {
-    static_cast<TweenActor*>(actor)->CutRopeAlong(start, end);
+    static_cast<TargetRangeActor*>(actor)->CutRopeAlong(start, end);
 }
 
 } // namespace
 
-components::AnimComponent* TweenActor::UserAnim() const
+components::AnimComponent* TargetRangeActor::UserAnim() const
 {
     return field_358 ? static_cast<components::AnimComponent*>(field_358->GetCharacterComponent()) : nullptr;
 }
 
-GamePlayer& TweenActor::UserPlayer() const { return g_game->players[field_358->PlayerSlot()]; }
+GamePlayer& TargetRangeActor::UserPlayer() const { return g_game->players[field_358->PlayerSlot()]; }
 
-bool TweenActor::FireHeld() const
+bool TargetRangeActor::FireHeld() const
 {
     auto* character = static_cast<Character*>(field_358);
     if (!character || !character->field_17C)
@@ -186,24 +186,24 @@ bool TweenActor::FireHeld() const
     return input && input->IsHeld(bool(g_tgtRangeInputR2vsR1) ? kAction_FireR1 : kAction_FireDefault);
 }
 
-void TweenActor::PlayUserClip(uint32_t clip, float speed, float blend, bool loop)
+void TargetRangeActor::PlayUserClip(uint32_t clip, float speed, float blend, bool loop)
 {
     if (components::AnimComponent* anim = UserAnim())
         anim->PlayAnim(speed, blend, 0.0f, 0.0f, clip, 0, loop, -1);
 }
 
-bool TweenActor::UserClipDone() const
+bool TargetRangeActor::UserClipDone() const
 {
     components::AnimComponent* anim = UserAnim();
     return !anim || anim->IsDone(0, false);
 }
 
-float TweenActor::RestingFov() const
+float TargetRangeActor::RestingFov() const
 {
     return (tweenFlags & kTween_AimFov) ? float(g_tgtRangeCamFOVAim) : float(g_tgtRangeCamFOVDefault);
 }
 
-void TweenActor::ResetFov()
+void TargetRangeActor::ResetFov()
 {
     cameraFov = RestingFov();
     field_3C4 = cameraFov;
@@ -211,7 +211,7 @@ void TweenActor::ResetFov()
         static_cast<camera::FixedCameraMode*>(cameraMode)->fov = cameraFov;
 }
 
-void TweenActor::FailShot()
+void TargetRangeActor::FailShot()
 {
     SignalFail();
     SetInteractionFlag28(true);
@@ -219,8 +219,8 @@ void TweenActor::FailShot()
     SetState(0, kTween_Rearm);
 }
 
-// @func 0x001F08C0 TweenActor::OnMessage
-bool TweenActor::OnMessage(const Message& message)
+// @func 0x001F08C0 TargetRangeActor::OnMessage
+bool TargetRangeActor::OnMessage(const Message& message)
 {
     switch (message.type) {
     case kMsg_Enter:
@@ -238,7 +238,7 @@ bool TweenActor::OnMessage(const Message& message)
 // back, and a finished flight (9) shows the user and its prop object again.
 // NOTE: the console runs this for both messages, on the state of layer 0 at
 // that time.
-void TweenActor::OnStateChange()
+void TargetRangeActor::OnStateChange()
 {
     const int state = GetState(0);
     if (!field_358)
@@ -254,7 +254,7 @@ void TweenActor::OnStateChange()
 // The work of every update before the state's own: cut rope pieces fade
 // out, lasers may cut the shown rope, and owned entities whose object was
 // detached, whose holder died or that report themselves gone are let go of.
-void TweenActor::UpdateRangeHousekeeping(float dt)
+void TargetRangeActor::UpdateRangeHousekeeping(float dt)
 {
     if (g_game->pendingLevelHash == kLevel_ForceVisible)
         SetVisible(true, true, true, true);
@@ -291,7 +291,7 @@ void TweenActor::UpdateRangeHousekeeping(float dt)
     }
 }
 
-bool TweenActor::UpdateRangeState(float dt)
+bool TargetRangeActor::UpdateRangeState(float dt)
 {
     UpdateRangeHousekeeping(dt);
 
@@ -353,7 +353,7 @@ bool TweenActor::UpdateRangeState(float dt)
 // session (state 10). Otherwise, while aiming (or in states 1-7), the
 // sticks turn the aim, the camera and the user follow it and the reticle
 // shows whether the lock-on sweep finds the target.
-bool TweenActor::UpdateRangeCommon(float dt)
+bool TargetRangeActor::UpdateRangeCommon(float dt)
 {
     const int state = GetState(0);
     if (state >= kTween_Attach && state <= kTween_Flight && !UserReady()) {
@@ -445,7 +445,7 @@ bool TweenActor::UpdateRangeCommon(float dt)
 // the placement, the range's fixed camera is pushed behind the user and,
 // after Entity.TgtRange.ShowArrowDelay, the arrow prop shows. The aim
 // state follows once the clip is done.
-bool TweenActor::UpdateAttach()
+bool TargetRangeActor::UpdateAttach()
 {
     if (FramesInState(0) == 0) {
         PlayUserClip(kClip_Attach, float(g_tgtRangeAttachSpeed), 0.0f, false);
@@ -484,7 +484,7 @@ bool TweenActor::UpdateAttach()
 // and the power meter fills from where it was. Let go between
 // UnchargeThreshold and ChargePointOfNoReturn and the draw relaxes (4);
 // once the draw clip is done the shot is held (5).
-bool TweenActor::UpdateDraw(float dt)
+bool TargetRangeActor::UpdateDraw(float dt)
 {
     GamePlayer& player = UserPlayer();
     if (FramesInState(0) == 0) {
@@ -536,7 +536,7 @@ bool TweenActor::UpdateDraw(float dt)
 // State 4: the draw relaxes back to the aim pose: the pitch eases to 0,
 // the rumble and the view (over a quarter second) go back. Holding the
 // button again starts a new draw.
-bool TweenActor::UpdateRearm(float dt)
+bool TargetRangeActor::UpdateRearm(float dt)
 {
     if (FramesInState(0) == 0) {
         PlayUserClip(kClip_AimIdle, float(g_tgtRangeAttachSpeed), kBlend, true);
@@ -571,7 +571,7 @@ bool TweenActor::UpdateRearm(float dt)
 // State 5: the full draw is held; the user's aim layer follows the pitch
 // (unless Entity.TgtRange.BoneModAimEnabled keeps it centred) and the pad
 // rumbles. Letting go shoots (6).
-bool TweenActor::UpdateHold(float dt)
+bool TargetRangeActor::UpdateHold(float dt)
 {
     components::AnimComponent* anim = UserAnim();
     if (FramesInState(0) == 0) {
@@ -602,7 +602,7 @@ bool TweenActor::UpdateHold(float dt)
 // toward what the lock-on sweep finds along the camera's view and goes back
 // to aiming; otherwise the release clip plays and after
 // Entity.TgtRange.ReleaseDelay the flight starts (9).
-bool TweenActor::UpdateShoot()
+bool TargetRangeActor::UpdateShoot()
 {
     if (FramesInState(0) == 0) {
         ShowReticleHud(false, true);
@@ -638,7 +638,7 @@ bool TweenActor::UpdateShoot()
 
 // State 8: after a miss the camera drifts back for
 // Entity.TgtRange.CamPauseTime, then the shot counts as failed.
-bool TweenActor::UpdateCameraPause(float dt)
+bool TargetRangeActor::UpdateCameraPause(float dt)
 {
     if (FramesInState(0) == 0) {
         PlayUserClip(kClip_AimIdle, float(g_tgtRangeAttachSpeed), 0.0f, true);
@@ -664,7 +664,7 @@ bool TweenActor::UpdateCameraPause(float dt)
 // Entity.TgtRange.ArrowStartOffset along the view, in collision layer 8,
 // with the flight clock full, optionally trailing a dangling rope; the user
 // hides and the range shows.
-void TweenActor::LaunchFlightArrow()
+void TargetRangeActor::LaunchFlightArrow()
 {
     ReleaseEntities334();
     const ape::Matrix34& view = static_cast<camera::FixedCameraMode*>(cameraMode)->transform;
@@ -684,7 +684,7 @@ void TweenActor::LaunchFlightArrow()
     SetInteractionFlag28(false);
 
     if ((tweenFlags & kTween_Dangling) && field_328 && field_32C) {
-        const auto* tweenDef = static_cast<const TweenActorDef*>(def);
+        const auto* tweenDef = static_cast<const TargetRangeActorDef*>(def);
         field_338 = SpawnRopePiece(field_328, uint32_t(int(g_tgtRangeFlightDanglingSegments)), transform,
                                    field_32C->object, nullptr, tweenDef->field_160, tweenDef->field_170);
         if (auto* rope = static_cast<RopeEntity*>(field_338)) {
@@ -706,7 +706,7 @@ void TweenActor::LaunchFlightArrow()
 // sticks bend its velocity sideways and up (with friction and a speed
 // limit), a dangling rope is pushed along and the camera chases the arrow
 // (pulled in front of walls). Once it lands, LandArrow decides.
-bool TweenActor::UpdateFlight(float dt)
+bool TargetRangeActor::UpdateFlight(float dt)
 {
     if (FramesInState(0) == 0)
         LaunchFlightArrow();
@@ -801,7 +801,7 @@ bool TweenActor::UpdateFlight(float dt)
 // script names[5]. Listed props play their hit script. Then the flying
 // arrow and its dangling rope go; a target hit ends the session (10), a
 // miss pauses the camera (8, with kTween_KeepEntity) or fails.
-bool TweenActor::LandArrow()
+bool TargetRangeActor::LandArrow()
 {
     auto* arrow = static_cast<PhysicalEntity*>(field_32C);
     const int stage = arrow->contactStage;
@@ -849,18 +849,18 @@ bool TweenActor::LandArrow()
     return false;
 }
 
-// @func 0x00755E4C TweenActor::SetScriptMatrix
+// @func 0x00755E4C TargetRangeActor::SetScriptMatrix
 // The script's matrix variable `var`, if it has one, takes `value`.
-void TweenActor::SetScriptMatrix(ape::ApeAnimScriptInstance* script, uint32_t var, const ape::Matrix34& value)
+void TargetRangeActor::SetScriptMatrix(ape::ApeAnimScriptInstance* script, uint32_t var, const ape::Matrix34& value)
 {
     ape::ApeAnimScriptVar* found = script->FindVar(var);
     if (found && found->GetType() == ape::AnimScriptVarType::Matrix)
         static_cast<ape::ApeAnimScriptMatrixVar*>(found)->SetMatrix(value);
 }
 
-void TweenActor::StringRopeToArrow(PhysicalEntity& arrow)
+void TargetRangeActor::StringRopeToArrow(PhysicalEntity& arrow)
 {
-    const auto* tweenDef = static_cast<const TweenActorDef*>(def);
+    const auto* tweenDef = static_cast<const TargetRangeActorDef*>(def);
     const auto* ropeDef = static_cast<const EntityDefRope*>(field_324);
 
     // Enough segments to reach the arrow. NOTE: the console divides by the
@@ -944,7 +944,7 @@ void TweenActor::StringRopeToArrow(PhysicalEntity& arrow)
 // the rumble stops and the arrow and rope go. The user is held at its
 // frame until the clip is done (or it is no longer ready), then let go:
 // the range offers itself again (state 0).
-bool TweenActor::UpdateFinish()
+bool TargetRangeActor::UpdateFinish()
 {
     if (FramesInState(0) == 0) {
         SetAiming(false, true);

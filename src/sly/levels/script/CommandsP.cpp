@@ -318,9 +318,9 @@ void EntitySwitchCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScript
     if (!entity)
         return;
     if (m_altCall)
-        EntityVirtualSwitch44(entity, m_enable);
+        EntitySetActive(entity, m_enable);
     else
-        EntityVirtualSwitch54(entity, m_enable);
+        EntitySetFlag20(entity, m_enable);
 }
 
 // ---------------------------------------------------------------------------

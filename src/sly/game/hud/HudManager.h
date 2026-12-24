@@ -24,25 +24,24 @@ namespace sly { namespace entity { class Entity; } }
 namespace sly {
 namespace hud {
 
-// HudObject::typeFlags (+0x04). NOTE: only kHud_Object is named from use;
-// the others are the element classes' own bits.
+// HudObject::typeFlags (+0x04): every element, and each class's own bit.
 enum HudTypeFlags : uint32_t {
-    kHud_Object  = 0x00000001,   // every registered element
-    kHud_Type2   = 0x00000002,   // NOTE: the pause/countdown screen element (goal timer test)
-    kHud_Type4   = 0x00000004,
-    kHud_Type8   = 0x00000008,   // health meter (HudMeter)
-    kHud_Type10  = 0x00000010,   // POW meter (HudPowMeter)
-    kHud_Type20  = 0x00000020,   // popup element (HudPopup)
-    kHud_Type40  = 0x00000040,
-    kHud_Type200 = 0x00000200,
-    kHud_Type400 = 0x00000400,
-    kHud_Type800 = 0x00000800,
-    kHud_Type1000 = 0x00001000,
-    kHud_Type2000 = 0x00002000,
-    kHud_Type4000 = 0x00004000,
-    kHud_Type8000 = 0x00008000,
-    kHud_Type10000 = 0x00010000,
-    kHud_Type20000 = 0x00020000,
+    kHud_Object        = 0x00000001,   // every registered element
+    kHud_Screen        = 0x00000002,   // full screens: loading, pause, cutscene (HudScreen)
+    kHud_Tracker       = 0x00000004,
+    kHud_HealthMeter   = 0x00000008,   // HudMeter
+    kHud_PowMeter      = 0x00000010,   // HudPowMeter
+    kHud_Popup         = 0x00000020,   // HudPopup
+    kHud_FailPrompt    = 0x00000040,
+    kHud_Menu          = 0x00000200,
+    kHud_Wheel         = 0x00000400,
+    kHud_SelectionMenu = 0x00000800,
+    kHud_EpisodeMenu   = 0x00001000,
+    kHud_JobList       = 0x00002000,
+    kHud_Subtitle      = 0x00004000,
+    kHud_Radar         = 0x00008000,
+    kHud_Map           = 0x00010000,
+    kHud_Prompt        = 0x00020000,
 };
 
 // Screen corner an element is stacked in (HudObjectDef::anchor).
@@ -342,11 +341,11 @@ struct HudMenuDef final : HudObjectDef {       // 0x00B1F860 "HudMenu": pages an
 struct HudWheelDef final : HudObjectDef {      // 0x00B1F898 "HudWheel": pages and fields
     ~HudWheelDef() override;
 };
-struct HudType800Def final : HudObjectDef {    // 0x00B1F8D0 row locators and fields
-    ~HudType800Def() override;
+struct HudSelectionMenuDef final : HudObjectDef {    // 0x00B1F8D0 row locators and fields
+    ~HudSelectionMenuDef() override;
 };
-struct HudType1000Def final : HudObjectDef {   // 0x00B1F908 row locators and fields
-    ~HudType1000Def() override;
+struct HudEpisodeMenuDef final : HudObjectDef {   // 0x00B1F908 row locators and fields
+    ~HudEpisodeMenuDef() override;
 };
 struct HudJobListDef final : HudObjectDef {    // 0x00B1F940 row locators and fields
     ~HudJobListDef() override;
@@ -554,14 +553,14 @@ struct HudManagerState {
     bool pendingScreen = false;                  // 0x0106C274
     uint32_t pendingScreenName = 0;              // 0x0106C278
     uint32_t powMeterName = 0;                   // 0x0106C27C
-    uint32_t activeType200Name = ape::NameHash("MainPauseMenu");  // 0x00F64D18 preferred type-0x200 element
-    uint32_t fallbackType200Name = ape::NameHash("PauseMenu");  // 0x00F64D10
+    uint32_t activeMenuName = ape::NameHash("MainPauseMenu");  // 0x00F64D18 preferred type-0x200 element
+    uint32_t fallbackMenuName = ape::NameHash("PauseMenu");  // 0x00F64D10
     HudObject* meterA = nullptr;                 // 0x00F64CB8
     HudObject* meterB = nullptr;                 // 0x00F64CBC
     HudObject* powMeter = nullptr;               // 0x00F64CC0
     ape::ApeTArray<HudObject*> meters;           // 0x0106C280 every meter element with an owner
     ape::ApeTArray<HudObject*> retiredMeters;    // 0x0106C290 destroyed by the next update
-    // 0x0106C2A8 colour styles of the definition file (HudColorStyle records,
+    // 0x0106C2A8 colour styles of the definition file (HudBinocucomCharacter records,
     // freed at unload).
     ape::ApeTSortedMap<void*> defBuffers;
     ape::ApeTArray<HudObject*> stacks[kAnchor_Count];   // 0x0106C2D4 elements per corner
@@ -665,19 +664,19 @@ void SetHudClipTime(anim::AnimController* controller, float time, bool normalize
 
 // Lookups (null when the name is 0, unknown, or of another type).
 HudObject* Find(uint32_t name);                    // 0x003568E0 kHud_Object
-HudObject* FindType2(uint32_t name);               // 0x00365E30
-HudObject* FindType4(uint32_t name);               // 0x00368FA0
-HudObject* FindType40(uint32_t name);              // 0x00365EAC
-HudObject* FindType400(uint32_t name);             // 0x00365BA4
-HudObject* FindType800(uint32_t name);             // 0x00368E2C
-HudObject* FindType1000(uint32_t name);            // 0x00368EA8
-HudObject* FindType2000(uint32_t name);            // 0x00368F24
-HudObject* FindType4000(uint32_t name);            // 0x00368DB0
-HudObject* FindType8000(uint32_t name);            // 0x00368A48
-HudObject* FindType10000(uint32_t name);           // 0x0035B908
-HudObject* FindType20000(uint32_t name);           // 0x00365B28
+HudObject* FindScreen(uint32_t name);               // 0x00365E30
+HudObject* FindTracker(uint32_t name);               // 0x00368FA0
+HudObject* FindFailPrompt(uint32_t name);              // 0x00365EAC
+HudObject* FindWheel(uint32_t name);             // 0x00365BA4
+HudObject* FindSelectionMenu(uint32_t name);             // 0x00368E2C
+HudObject* FindEpisodeMenu(uint32_t name);            // 0x00368EA8
+HudObject* FindJobList(uint32_t name);            // 0x00368F24
+HudObject* FindSubtitle(uint32_t name);            // 0x00368DB0
+HudObject* FindRadar(uint32_t name);            // 0x00368A48
+HudObject* FindMap(uint32_t name);           // 0x0035B908
+HudObject* FindPrompt(uint32_t name);           // 0x00365B28
 // 0x00365C24: the active type-0x200 element (preferred name, then fallback).
-HudObject* FindActiveType200();
+HudObject* FindActiveMenu();
 
 void SetSuppressed(HudObject* object, bool suppressed);
 // Null-safe text field helpers.
@@ -690,7 +689,7 @@ void SetFieldAnimPeriod(HudObject* object, float seconds);                    //
 void ShowTextByName(float fade, uint32_t name, const char* text, bool timed, bool flag = false,
                     HudObject* linked = nullptr, const uint8_t* color = nullptr);   // 0x0036735C
 void ShowByName(uint32_t name, bool a, bool intro, bool b);          // 0x0036742C
-void ShowType4000ByName(uint32_t name, bool a, bool intro, bool b);  // 0x00367B28
+void ShowSubtitleByName(uint32_t name, bool a, bool intro, bool b);  // 0x00367B28
 int CountElementsAtAnchor(int32_t anchor);                           // 0x00367134
 // 0x00362830: mirrors an offset for a corner.
 void AnchorMirror(float out[3], int32_t anchor, const float in[3]);
@@ -725,8 +724,8 @@ HudObject* CloneElement(HudObject* source, uint32_t name);
 HudObject* CloneElementByName(uint32_t sourceName, uint32_t name);
 // 0x0035B668: level unload: every element and definition is destroyed.
 void UnloadHud();
-// A colour style of the definition file (0x1C bytes, element 0xFA405F99).
-struct HudColorStyle {
+// A colour style of the definition file (0x1C bytes, element "HudBinocucomCharacter").
+struct HudBinocucomCharacter {
     uint32_t name = 0;               // +0x00 "Name"
     uint32_t entity = 0;             // +0x04 "Entity": definition shown in a model slot (HudModelSlot.h)
     uint32_t camera = 0;             // +0x08 "Camera": camera definition it is viewed through
@@ -735,8 +734,8 @@ struct HudColorStyle {
 };
 // The first / second colour of a style (`found` as returned by the style
 // map's Find; opaque black without a style). 0x0036AA04 / 0x0036AA68.
-ape::xml::Color8 ColorStyleColorA(HudColorStyle* const* found);
-ape::xml::Color8 ColorStyleColorB(HudColorStyle* const* found);
+ape::xml::Color8 ColorStyleColorA(HudBinocucomCharacter* const* found);
+ape::xml::Color8 ColorStyleColorB(HudBinocucomCharacter* const* found);
 // 0x0036196C: reads the element definitions and colour styles of a HUD
 // definition file into the definition map.
 void LoadHudDefinitions(ape::xml::XmlElement* section);

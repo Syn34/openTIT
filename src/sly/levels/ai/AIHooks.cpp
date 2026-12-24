@@ -129,7 +129,7 @@ void EntitySetMoveHeading(Entity* entity, float heading, float weight)
 {
     if (!entity || !entity->HasTypeBit(9))
         return;
-    auto* vehicle = static_cast<entity::TargetableB*>(entity);
+    auto* vehicle = static_cast<entity::SystemCrackerDrone*>(entity);
     vehicle->wantedHeading = heading;
     vehicle->throttle = weight;
 }
@@ -418,7 +418,7 @@ void EntitySetScriptState(Entity* entity, uint32_t stateHash) { entity->SetScrip
 bool EntityHoldsAttention(const Entity* entity) { return entity && (entity->typeBits[2] & 0x400u) != 0; }
 bool RacerHasVehicle(const Entity* racer)
 {
-    return racer && racer->HasTypeBit(9) && static_cast<const entity::TargetableB*>(racer)->turretModel != 0;
+    return racer && racer->HasTypeBit(9) && static_cast<const entity::SystemCrackerDrone*>(racer)->turretModel != 0;
 }
 // The pose hook of the character's animation controller aims the enemy.
 void CharacterSetEventListener(EntityComponent* character, AIController* listener)

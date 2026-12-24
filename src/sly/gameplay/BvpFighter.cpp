@@ -192,8 +192,8 @@ void PlaceAtPoint(BvpFighter* fighter, uint32_t pointName)
 
 } // namespace
 
-// @func 0x003B07E0 BvpBattle::Slot21
-void BvpBattle::Slot21()
+// @func 0x003B07E0 BvpBattle::CleanUp
+void BvpBattle::CleanUp()
 {
     SetState(0, kPhase_Intro);
     // NOTE: the console requests the screen named by the string at

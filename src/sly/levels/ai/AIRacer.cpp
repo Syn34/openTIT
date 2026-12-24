@@ -40,10 +40,10 @@ constexpr float kTwoPi = 6.283f;
 constexpr float kPi = 3.1415f;
 constexpr uint32_t kHud_Race = ape::NameHash("ScoreMenu");  // NOTE: element name unknown
 
-// The racer's vehicle body: racers drive TargetableB entities (type bit 9).
-entity::TargetableB* Vehicle(Entity* entity)
+// The racer's vehicle body: racers drive SystemCrackerDrone entities (type bit 9).
+entity::SystemCrackerDrone* Vehicle(Entity* entity)
 {
-    return entity && (entity->typeBits[0] & kRacerTypeBit) ? static_cast<entity::TargetableB*>(entity) : nullptr;
+    return entity && (entity->typeBits[0] & kRacerTypeBit) ? static_cast<entity::SystemCrackerDrone*>(entity) : nullptr;
 }
 
 float WrapAngle(float angle)
@@ -86,7 +86,7 @@ Entity* NearestPlayer(const Entity* entity)
 
 void SetSteering(Entity* entity, float heading)
 {
-    if (entity::TargetableB* vehicle = Vehicle(entity)) {
+    if (entity::SystemCrackerDrone* vehicle = Vehicle(entity)) {
         vehicle->wantedHeading = heading;
         vehicle->throttle = 1.0f;
     }
@@ -261,7 +261,7 @@ void RacerAI::ExitState() {}
 void RacerAI::EnterState()
 {
     AIController::EnterState();
-    entity::TargetableB* vehicle = Vehicle(entity);
+    entity::SystemCrackerDrone* vehicle = Vehicle(entity);
     switch (static_cast<uint32_t>(state)) {
     case kRacerState_Mounted:
         racerFlags &= ~kRacer_Bit30;
@@ -359,7 +359,7 @@ void RacerAI::UpdateState(float dt)
         racerFlags &= ~kRacer_Bit30;
         if (entity::EntityComponent* skin = entity::EntitySkin(entity)) {
             entity::SkinSetFlag30(skin, true);
-            entity::TargetableB* vehicle = Vehicle(entity);
+            entity::SystemCrackerDrone* vehicle = Vehicle(entity);
             if (vehicle && vehicle->parent) {
                 // The turret faces the way the body faces.
                 const ape::Vec3& forward = entity->transform.zAxis;
@@ -370,7 +370,7 @@ void RacerAI::UpdateState(float dt)
         break;
     case kRacerState_Flee:
         racerFlags &= ~kRacer_Bit30;
-        if (entity::TargetableB* vehicle = Vehicle(entity))
+        if (entity::SystemCrackerDrone* vehicle = Vehicle(entity))
             vehicle->turretFiring = false;
         UpdateFlee(dt);
         break;
@@ -412,7 +412,7 @@ bool TakeBounceDirection(RacerAI& racer, ape::Vec3& normal)
     return true;
 }
 
-void BounceRandomly(RacerAI& racer, entity::TargetableB* vehicle)
+void BounceRandomly(RacerAI& racer, entity::SystemCrackerDrone* vehicle)
 {
     ape::Vec3 n;
     if (!TakeBounceDirection(racer, n) || !vehicle)
@@ -451,7 +451,7 @@ void RacerAI::UpdateOrbit(float dt)
 // @func 0x0002C9A8 RacerAI::UpdateMeander
 void RacerAI::UpdateMeander()
 {
-    entity::TargetableB* vehicle = Vehicle(entity);
+    entity::SystemCrackerDrone* vehicle = Vehicle(entity);
     if (vehicle)
         vehicle->wantedHeading = WrapAngle(vehicle->wantedHeading + Random() * 0.6283f - 0.31415f);
     BounceRandomly(*this, vehicle);
@@ -460,7 +460,7 @@ void RacerAI::UpdateMeander()
 // @func 0x0002CC64 RacerAI::Shoot
 void RacerAI::Shoot()
 {
-    entity::TargetableB* vehicle = Vehicle(entity);
+    entity::SystemCrackerDrone* vehicle = Vehicle(entity);
     if (!vehicle)
         return;
     // The shot is spawned where the racer is, without a name or player slot.
@@ -474,7 +474,7 @@ void RacerAI::Shoot()
 // @func 0x0002CEB0 RacerAI::UpdateWander
 void RacerAI::UpdateWander(float dt)
 {
-    entity::TargetableB* vehicle = Vehicle(entity);
+    entity::SystemCrackerDrone* vehicle = Vehicle(entity);
     if (vehicle) {
         vehicle->throttle = Random() * 0.4f + 0.8f;
         if (vehicle->fireRate > 0.0f && 1.0f / vehicle->fireRate < actionTime)
@@ -518,7 +518,7 @@ void RacerAI::UpdateStrafe(float dt)
             // keeping the current course.
             const float x = ((ax * orbitRadius + other.x) - self.x) * 0.1f + entity->transform.zAxis.x * 0.7f + sx * 0.2f;
             const float z = ((az * orbitRadius + other.z) - self.z) * 0.1f + entity->transform.zAxis.z * 0.7f + sz * 0.2f;
-            if (entity::TargetableB* vehicle = Vehicle(entity)) {
+            if (entity::SystemCrackerDrone* vehicle = Vehicle(entity)) {
                 vehicle->wantedHeading = HeadingOf(x, z);
                 vehicle->throttle = 1.0f;
                 if (vehicle->fireRate > 0.0f && 1.0f / vehicle->fireRate < actionTime)
@@ -582,7 +582,7 @@ void RacerAI::UpdateRace()
     const float dist = std::sqrt(dz * dz + dx * dx + 0.0f);
     if (!(dist > 0.001f))
         return;
-    if (entity::TargetableB* vehicle = Vehicle(entity)) {
+    if (entity::SystemCrackerDrone* vehicle = Vehicle(entity)) {
         vehicle->wantedHeading = HeadingOf(dx, dz);
         vehicle->throttle = 1.0f;
         if (dist < 1.0f)
@@ -595,7 +595,7 @@ void RacerAI::UpdateRace()
 // @func 0x0002DC20 RacerAI::UpdateTurretAim
 void RacerAI::UpdateTurretAim()
 {
-    entity::TargetableB* vehicle = Vehicle(entity);
+    entity::SystemCrackerDrone* vehicle = Vehicle(entity);
     if (!vehicle || !vehicle->turretModel)
         return;
     bool firing = false;

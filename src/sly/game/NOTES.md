@@ -190,7 +190,7 @@ Entries below are in the order they were written; "TODO", "stub" and "not ported
   pointer passed where HudObject::ShowText has `flag` needs checking) are not done.
 
 ## agent3, fourth pass
-* `hud/HudType8000.*`: element of type bit 0x8000 (vtable 0x00B1F9C8): its own show/hide state
+* `hud/HudRadar.*`: element of type bit 0x8000 (vtable 0x00B1F9C8): its own show/hide state
   machine (0x003686D0-0x00368D78, flag word +0x214), Refresh/SetActive/destructor and slots 6-8.
   Constructor 0x00357DC4 done elsewhere; PlaceBlip 0x00381ED0 done (agent3); Update 0x00382308 done (UpdateBlips / UpdateBottleBlips).
 * `hud::UpdateTextOverride` (0x00363B78) is the coin counter count-up ("Game.MonetaryCollect.
@@ -261,9 +261,9 @@ Entries below are in the order they were written; "TODO", "stub" and "not ported
   Entity::SetCullDistance 0x000DAB90, which therefore really sets the time scale).
 * `hud/HudModelSlot.*`: 3D models shown by the HUD (0x0036A504/0x0036A5F0); the "colour style"
   records are really model styles (Entity / Camera / IdleAnim attributes).
-* HudType8000: SetAlert (0x00384750) and the follow element block toggle (0x0029F428; element
+* HudRadar: SetAlert (0x00384750) and the follow element block toggle (0x0029F428; element
   name 0x00F64D3C is `g_followElementName`, never set yet).
-* HudType800 (upgrade list): ShowTimed 0x003780E0, RefreshRows 0x0037744C, Update 0x00378540,
+* HudSelectionMenu (upgrade list): ShowTimed 0x003780E0, RefreshRows 0x0037744C, Update 0x00378540,
   DrawFields 0x00379960, PlaceRows 0x00379B90 and their callbacks, comparator 0x00389C5C. The
   icon table 0x00F64D68 maps the upgrade's character (Sly, Bentley, Murray, one unknown) to an
   icon object. Upgrade state bits (game world +0xFBC + index: 1 available, 2 purchased, 4 new)
@@ -441,7 +441,7 @@ Entries below are in the order they were written; "TODO", "stub" and "not ported
   is the spawner's own (ForceUseSpawnerNameAsObjName) or SpawnObjName; with SpawnDefName the
   definition is found and placed as an actor (0x00735604, physics placement 0x000CC4D4, random
   speed and angular velocity), otherwise a setting name is looked up (the random Alt draws are
-  vestigial) and built as Sly_Teleporter (TeleporterDef/DestObj/DestLevel) or ObjectActor
+  vestigial) and built as Sly_Teleporter (TeleporterDef/DestObj/DestLevel) or TeleporterActor
   (0x001EB478); the tail updates the spawned list, the group counters and events.
 * `SplineKinds.cpp`: SplineKindOf 0x004A1244 (tag set 0x922D3BD1 "type" through the byte table
   0x00AEB576, else the second word of the name) and CreateTaggedSplineInstance 0x004A22D8.
@@ -454,9 +454,9 @@ Entries below are in the order they were written; "TODO", "stub" and "not ported
 ## agent2: spawner, cloud pages, start-up (pass 12)
 * `Spawner::SpawnOne` 0x00452058 and `RandomSpawnPoint` 0x00451E80 (SpawnManager.cpp): the
   spawn point's world frame (upright with LockToWorldY), the object name (spawn point's or
-  SpawnObjName), then a definition spawn (a launchable target gets a TargetableC placement with
+  SpawnObjName), then a definition spawn (a launchable target gets a Item placement with
   speed/spin/scatter: new SpawnerSettings fields noCull, spawnSpeed(+Variance), angular
-  velocity (+variance), scatterRange) or a "Sly_Teleporter" setting built as ObjectActor; the
+  velocity (+variance), scatterRange) or a "Sly_Teleporter" setting built as TeleporterActor; the
   tail does the auto-reset/off-screen flags, NoCull, the tracked list, the group counters and
   the spawn callback. `ownerValueA/B` are now `onSpawned/onSpawnedData` (a callback and its
   data; SetSpawnerValues takes them). NOTE: the spawner back-pointer the console writes into

@@ -162,8 +162,8 @@ void RunRenderCallback(ApeRenderObj* obj, const ApeDrawParams& params)
 void SubmitRenderObject(ApeRenderObj* obj)
 {
     ApeDrawParams params;
-    BuildObjectDrawParams(params, obj, obj->m_byteA8, obj->m_lodField);
-    if (obj->GetDef()->VirtualSlot5(&params))
+    BuildObjectDrawParams(params, obj, obj->m_opacity, obj->m_lodField);
+    if (obj->GetDef()->Draw(&params))
         StampDrawnFrame(obj);
     RunRenderCallback(obj, params);
 }
@@ -196,11 +196,11 @@ bool EmitterInsideCullBox(const ApeEmitterInstance& emitter)
 void SubmitEmitterInstance(ApeEmitterInstance* emitter)
 {
     ApeDrawParams params;
-    BuildObjectDrawParams(params, emitter, emitter->m_byteA8, emitter->m_lodField);
+    BuildObjectDrawParams(params, emitter, emitter->m_opacity, emitter->m_lodField);
     if (EmitterInsideCullBox(*emitter))
         return;
     if (ApeDef* def = emitter->GetDef()) {
-        def->VirtualSlot5(&params);
+        def->Draw(&params);
         StampDrawnFrame(emitter);
     }
 }

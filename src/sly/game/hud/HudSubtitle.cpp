@@ -13,7 +13,7 @@ namespace hud {
 
 HudSubtitle::HudSubtitle(HudObjectDef* def_, const HudTimedLines* lines) : HudElement(def_), timed(lines)
 {
-    typeFlags |= kHud_Type4000;
+    typeFlags |= kHud_Subtitle;
 }
 
 // @func 0x00381320 HudSubtitle::~HudSubtitle

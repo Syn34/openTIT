@@ -55,8 +55,8 @@ public:
     void Release() override;
     // Draws the LOD selected for the draw parameters; false when nothing
     // is drawn.
-    int VirtualSlot5(void* drawParams) override;
-    void VirtualSlot6(int value) override;
+    int Draw(void* drawParams) override;
+    void Dump(int value) override;
 
     void SetFromRecord(ApeGeomDefRecord& record);
     // LOD for a draw request (distance from the LOD camera minus the
@@ -106,10 +106,10 @@ public:
 
     ApeLightDef();
     void Release() override;
-    // @func 0x005863EC ApeLightDef::VirtualSlot5
-    int VirtualSlot5(void* arg) override { return 0; }
-    // @func 0x0058643C ApeLightDef::VirtualSlot6
-    void VirtualSlot6(int arg) override {}
+    // @func 0x005863EC ApeLightDef::Draw
+    int Draw(void* arg) override { return 0; }
+    // @func 0x0058643C ApeLightDef::Dump
+    void Dump(int arg) override {}
 
     // Default light: white, model 1, intensity 1, priority 127.
     void Reset();
@@ -134,10 +134,10 @@ public:
     ApeCameraDef();
     void Release() override;
     void Reset();
-    // @func 0x0059CA7C ApeCameraDef::VirtualSlot5
-    int VirtualSlot5(void* arg) override { return 0; }
-    // @func 0x0059CAC8 ApeCameraDef::VirtualSlot6
-    void VirtualSlot6(int arg) override {}
+    // @func 0x0059CA7C ApeCameraDef::Draw
+    int Draw(void* arg) override { return 0; }
+    // @func 0x0059CAC8 ApeCameraDef::Dump
+    void Dump(int arg) override {}
 
     Matrix34 m_transform;          // 0x70
     float m_fov = 0.0f;            // 0xB0
@@ -154,9 +154,9 @@ public:
     void Release() override;
     // Queues the emitter for drawing at the instance (when it has live
     // particles and is within the emitter's far distance); 0 when culled.
-    int VirtualSlot5(void* drawParams) override;
-    // @func 0x0059D6B8 ApeEmitterDef::VirtualSlot6
-    void VirtualSlot6(int arg) override {}
+    int Draw(void* drawParams) override;
+    // @func 0x0059D6B8 ApeEmitterDef::Dump
+    void Dump(int arg) override {}
 
     // A pooled definition holding 'props' and 'emitter', added to the
     // emitter definition list.
@@ -204,10 +204,10 @@ public:
 
     ApePointDef();
     void Release() override;
-    // @func 0x007A9ED0 ApePointDef::VirtualSlot5
-    int VirtualSlot5(void* /*arg*/) override { return 0; }
-    // @func 0x0059E204 ApePointDef::VirtualSlot6
-    void VirtualSlot6(int arg) override {}
+    // @func 0x007A9ED0 ApePointDef::Draw
+    int Draw(void* /*arg*/) override { return 0; }
+    // @func 0x0059E204 ApePointDef::Dump
+    void Dump(int arg) override {}
 
     // Shared definition used by point instances created at run time.
     static ApePointDef* GetDefault();
@@ -228,10 +228,10 @@ public:
     ApeSplineDef();
     ~ApeSplineDef() override;
     void Release() override;
-    // @func 0x007A9ED8 ApeSplineDef::VirtualSlot5
-    int VirtualSlot5(void* /*arg*/) override { return 0; }
-    // @func 0x0059F5CC ApeSplineDef::VirtualSlot6
-    void VirtualSlot6(int arg) override {}
+    // @func 0x007A9ED8 ApeSplineDef::Draw
+    int Draw(void* /*arg*/) override { return 0; }
+    // @func 0x0059F5CC ApeSplineDef::Dump
+    void Dump(int arg) override {}
 
     void InitFromHeader(const ApeSplineDefHeader& header);
     // Recomputes the arc length (unless skipped) and the bounds.

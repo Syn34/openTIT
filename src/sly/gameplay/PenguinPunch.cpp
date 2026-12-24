@@ -655,7 +655,7 @@ bool PenguinPunchMinigame::HandleGameMessage(const Message& message)
         return true;
     }
     if (!startText) {
-        startText = hud::FindType4000(kHud_StartText);
+        startText = hud::FindSubtitle(kHud_StartText);
         hud::ReshowText(-1.0f, startText, nullptr, true);
     } else {
         ReturnToIdle(standIn);
@@ -739,7 +739,7 @@ void PenguinPunchMinigame::Slot28(float dt)
         if (lifePopup)
             ShowPopup(lifePopup);
     } else if (!startText) {
-        startText = hud::FindType4000(kHud_StartText);
+        startText = hud::FindSubtitle(kHud_StartText);
     } else {
         // The intro ends with the start clip.
         components::AnimComponent* anim = penguin::AnimOf(standIn);

@@ -44,7 +44,7 @@ public:
 
     // Slot 10 (0x003CB1BC): the treasure shown at +0x4BC is hidden while
     // the game is paused under a menu and shown again after.
-    void Slot10(bool paused) override;
+    void OnGamePaused(bool paused) override;
     // Slot 20 (0x003B9ED8): the hideout opens: the running job is selected
     // again, the stations are spawned, the costume and arcade cabinets set
     // up, the director script's view objects are placed at their camera
@@ -53,7 +53,7 @@ public:
     // Slot 21 (0x003BB420): the hideout closes: the sub game, the script
     // bindings, the stations and their markers, the HUD, the sounds, the
     // arcade camera and the upgrade marker go.
-    void Slot21() override;
+    void CleanUp() override;
 
     // A station of the hideout: a character standing at its point (0x80
     // bytes, up to ten).

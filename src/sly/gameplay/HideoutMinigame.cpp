@@ -197,8 +197,8 @@ HideoutMinigame::HideoutMinigame(SlyGame* gameIn, const LevelParams* levelParams
 // @func 0x0077E92C HideoutMinigame::~HideoutMinigame (deleting)
 HideoutMinigame::~HideoutMinigame() = default;
 
-// @func 0x003CB1BC HideoutMinigame::Slot10
-void HideoutMinigame::Slot10(bool paused)
+// @func 0x003CB1BC HideoutMinigame::OnGamePaused
+void HideoutMinigame::OnGamePaused(bool paused)
 {
     if (shownTreasure)
         shownTreasure->SetVisible(!paused, true);
@@ -588,8 +588,8 @@ void HideoutMinigame::Reset()
     // not identified).
 }
 
-// @func 0x003BB420 HideoutMinigame::Slot21
-void HideoutMinigame::Slot21()
+// @func 0x003BB420 HideoutMinigame::CleanUp
+void HideoutMinigame::CleanUp()
 {
     delete subGame;
     subGame = nullptr;
@@ -1023,8 +1023,8 @@ namespace {
 constexpr uint32_t kHud_Prompt = ape::NameHash("Prompt");  // the prompt element (ShowHint8D2C)
 constexpr uint32_t kHud_ThiefNetTitle = ape::NameHash("RightButtonSecondary");  // "$BUTTON_TRIANGLE $HIDEOUT_THIEFNET_TITLE"
 constexpr uint32_t kHud_E85E = ape::NameHash("ThiefnetNewHeader");  // NOTE: hidden with the ThiefNet title
-constexpr uint32_t kHud_ShopList = ape::NameHash("ThiefNetMenu");  // HudType800: the ThiefNet shop
-constexpr uint32_t kHud_EpisodeSelect = ape::NameHash("TravelMenu");  // HudType1000
+constexpr uint32_t kHud_ShopList = ape::NameHash("ThiefNetMenu");  // HudSelectionMenu: the ThiefNet shop
+constexpr uint32_t kHud_EpisodeSelect = ape::NameHash("TravelMenu");  // HudEpisodeMenu
 constexpr uint32_t kHud_JobList = ape::NameHash("ReplayMenu");  // HudType2000 (HudJobList)
 constexpr uint32_t kHud_Buttons[2] = {ape::NameHash("LeftButtonPrimary"), ape::NameHash("RightButtonPrimary")};  // left / right switch hints
 constexpr uint32_t kHud_StatusElement = ape::NameHash("Ticker");  // console global 0x00F64CCC
@@ -1550,7 +1550,7 @@ void HideoutMinigame::RunAction(int action)
         return;
     case kAction_Shop:
         StartThiefNetDof(true);
-        if (auto* shop = static_cast<hud::HudType800*>(hud::FindType800(kHud_ShopList))) {
+        if (auto* shop = static_cast<hud::HudSelectionMenu*>(hud::FindSelectionMenu(kHud_ShopList))) {
             shop->listFlags |= hud::kE_Shown;
             shop->ShowTimed(-1.0f, false, nullptr, kNoTintColor);
         }
@@ -1561,7 +1561,7 @@ void HideoutMinigame::RunAction(int action)
         return;
     case kAction_EpisodeSelect:
         StartVanDof(true);
-        if (auto* episodes = static_cast<hud::HudType1000*>(hud::FindType1000(kHud_EpisodeSelect))) {
+        if (auto* episodes = static_cast<hud::HudEpisodeMenu*>(hud::FindEpisodeMenu(kHud_EpisodeSelect))) {
             episodes->listFlags |= hud::kE_Shown;
             episodes->ShowTimed(-1.0f, nullptr, false, nullptr, kNoTintColor);
         }
@@ -1569,7 +1569,7 @@ void HideoutMinigame::RunAction(int action)
         return;
     case kAction_JobList:
         StartVanDof(true);
-        if (auto* list = static_cast<hud::HudJobList*>(hud::FindType2000(kHud_JobList))) {
+        if (auto* list = static_cast<hud::HudJobList*>(hud::FindJobList(kHud_JobList))) {
             // Every stage of the started jobs of the level travelled to; the
             // ones not played yet show as unknown.
             ape::ApeTArray<game::Job*> jobs(4);
@@ -1606,12 +1606,12 @@ void HideoutMinigame::RunAction(int action)
 // @func 0x003C95A8 HideoutMinigame::UpdateShop
 bool HideoutMinigame::UpdateShop()
 {
-    hud::HudObject* shop = hud::FindType800(kHud_ShopList);
+    hud::HudObject* shop = hud::FindSelectionMenu(kHud_ShopList);
     // NOTE: unlike the van's menus, the shop counts as closed without a
     // scene object.
     const bool closed = shop && !(shop->object && hud::ObjectVisible(shop->object));
     if (pressed[kInput_8] && !closed && shop && MenuInteractive(shop)) {
-        static_cast<hud::HudType800*>(shop)->Hide(false, false);
+        static_cast<hud::HudSelectionMenu*>(shop)->Hide(false, false);
         StartThiefNetDof(false);
     }
     if (!closed)
@@ -1638,17 +1638,17 @@ bool HideoutMinigame::UpdateShop()
 bool HideoutMinigame::UpdateEpisodeSelect()
 {
     entity::GameCamera* camera = GetGame()->camera;
-    hud::HudObject* episodes = hud::FindType1000(kHud_EpisodeSelect);
+    hud::HudObject* episodes = hud::FindEpisodeMenu(kHud_EpisodeSelect);
     const bool open = MenuOpen(episodes);
     if (pressed[kInput_8] && open) {
         if (MenuInteractive(episodes)) {
-            static_cast<hud::HudType1000*>(episodes)->Hide(false, false);
+            static_cast<hud::HudEpisodeMenu*>(episodes)->Hide(false, false);
             StartVanDof(false);
         }
         flags618 |= kFlag_MenuBack;
     } else if (pressed[kInput_2] && open) {
         if (MenuInteractive(episodes)) {
-            static_cast<hud::HudType1000*>(episodes)->Hide(false, false);
+            static_cast<hud::HudEpisodeMenu*>(episodes)->Hide(false, false);
             StartVanDof(false);
         }
         flags618 |= kFlag_MenuFlip;
@@ -1686,7 +1686,7 @@ bool HideoutMinigame::UpdateEpisodeSelect()
 bool HideoutMinigame::UpdateJobList()
 {
     entity::GameCamera* camera = GetGame()->camera;
-    auto* list = static_cast<hud::HudJobList*>(hud::FindType2000(kHud_JobList));
+    auto* list = static_cast<hud::HudJobList*>(hud::FindJobList(kHud_JobList));
     const bool open = MenuOpen(list);
     if (pressed[kInput_8] && open) {
         if (MenuInteractive(list)) {
@@ -1768,10 +1768,10 @@ void HideoutMinigame::UpdateCharacterView(float dt)
                 object->SetVisible(true, true);
             }
             if (isGeometry)
-                object->VirtualSlot13(uint8_t(int((1.0f - t) * 255.0f)), true);
+                object->SetOpacity(uint8_t(int((1.0f - t) * 255.0f)), true);
         } else {
-            if (isGeometry && object->m_byteA8 < 0xFF)
-                object->VirtualSlot13(uint8_t(int(t * 255.0f)), true);
+            if (isGeometry && object->m_opacity < 0xFF)
+                object->SetOpacity(uint8_t(int(t * 255.0f)), true);
             object->SetVisible(true, true);
         }
     }
@@ -3132,7 +3132,7 @@ bool HideoutMinigame::UpdateState7(float dt)
         game->Update25(dt);
     if (!pressed[kInput_8])
         return false;
-    game->Slot21();
+    game->CleanUp();
     delete game;
     subGame = nullptr;
     if (script)

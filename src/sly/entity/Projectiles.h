@@ -31,11 +31,11 @@ public:
     bool field_1B4 = false;       // 0x1B4 attribute 0x99A462A8
 };
 
-// Definition of ProjectileB (vtable 0x00B132D8, 0x1B0 bytes).
-class ProjectileBDef : public PhysicalEntityDef {
+// Definition of SplineProjectile (vtable 0x00B132D8, 0x1B0 bytes).
+class SplineProjectileDef : public PhysicalEntityDef {
 public:
-    explicit ProjectileBDef(const PhysicalEntityDefDesc& desc) : PhysicalEntityDef(desc) {}
-    ~ProjectileBDef() override;
+    explicit SplineProjectileDef(const PhysicalEntityDefDesc& desc) : PhysicalEntityDef(desc) {}
+    ~SplineProjectileDef() override;
     Entity* Spawn(EntityPlacement* placement) override;   // slot 7 (0x000F39D0)
     float field_194 = 1.0f;       // 0x194 attribute 0x7ECB8527
     float field_198 = 0.5f;       // 0x198 attribute 0xCCF74C48
@@ -98,12 +98,13 @@ public:
     float arc = 0.0f;         // 0x2E0 NOTE: name from use
 };
 
-// Second projectile kind (0x2B0 bytes). NOTE: its role is not known yet.
-class ProjectileB : public PhysicalEntity {
+// A projectile that flies along a spline (0x2B0 bytes; definition element
+// "ProjectileSpline").
+class SplineProjectile : public PhysicalEntity {
 public:
-    // The curve values of the definition (inline in ProjectileBDef::Spawn).
-    explicit ProjectileB(const objects::PhysicalInstanceDesc& desc);
-    ~ProjectileB() override;
+    // The curve values of the definition (inline in SplineProjectileDef::Spawn).
+    explicit SplineProjectile(const objects::PhysicalInstanceDesc& desc);
+    ~SplineProjectile() override;
     // Slot 4: drops an owner that died, runs the scripted update and
     // advances the flight time, faster while the boost lasts.
     bool Update(float dt) override;
@@ -121,7 +122,7 @@ public:
     // launch point to the aim point whose control point lies sideScale along
     // `side` and forwardScale of the distance towards the aim (0x000F4448).
     ape::Vec3 FlightPoint(float t) const;
-    // @func 0x000F43FC ProjectileB::SetField280
+    // @func 0x000F43FC SplineProjectile::SetField280
     void SetField280(const ape::Vec3& value) { field_280 = { value.x, value.y, value.z, field_280.pad }; }
 
     ape::Vec3 field_280{};    // 0x280 side direction of the flight curve

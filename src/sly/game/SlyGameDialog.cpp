@@ -88,7 +88,7 @@ bool SlyGame::UpdateSpeakerDialog(float dt)
             if (hud::HudObject** slot = hud::Hud().objects.Find(dialog.field_98))
                 element = *slot;
         }
-        dialog.tracker = (element && (element->typeFlags & hud::kHud_Type4)) ? element : nullptr;
+        dialog.tracker = (element && (element->typeFlags & hud::kHud_Tracker)) ? element : nullptr;
         if (dialog.tracker) {
             hud::HudTracker::ShowListOf(static_cast<hud::HudTracker*>(dialog.tracker), dialog.text, dialog.sound,
                                         reinterpret_cast<const ape::ApeTArray<hud::HudTracker::Entry>*>(

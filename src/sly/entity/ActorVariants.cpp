@@ -234,10 +234,10 @@ void ActorGroup::ResetState()
     }
 }
 
-// -- HitCounterActor ---------------------------------------------------------------------
+// -- DamageMoverActor ---------------------------------------------------------------------
 
-// @func 0x001AACEC HitCounterActor::HitCounterActor
-HitCounterActor::HitCounterActor(const objects::HitCounterActorInstanceDesc& desc) : ActorEntity(desc)
+// @func 0x001AACEC DamageMoverActor::DamageMoverActor
+DamageMoverActor::DamageMoverActor(const objects::DamageMoverActorInstanceDesc& desc) : ActorEntity(desc)
 {
     for (int i = 0; i < 5; ++i)
         field_1A8[i] = desc.field_D0[i];
@@ -246,7 +246,7 @@ HitCounterActor::HitCounterActor(const objects::HitCounterActorInstanceDesc& des
         var1BC = TakeGroupVar(animScript);
         var1C0 = TakeGroupVar(animScript, ape::NameHash("DamagePercent"));
     }
-    const auto* counterDef = static_cast<const HitCounterActorDef*>(def);
+    const auto* counterDef = static_cast<const DamageMoverActorDef*>(def);
     const uint32_t index = uint32_t(counterDef->field_144);
     if (parts && index < parts->Count())
         key = uint32_t(reinterpret_cast<uintptr_t>((*parts)[index].body));   // as the projectile's contact message names it
@@ -254,30 +254,30 @@ HitCounterActor::HitCounterActor(const objects::HitCounterActorInstanceDesc& des
     EntitySetState(this, 0, 0);
 }
 
-// @func 0x001AAF38 HitCounterActorDef::Spawn
-Entity* HitCounterActorDef::Spawn(EntityPlacement* placement)
+// @func 0x001AAF38 DamageMoverActorDef::Spawn
+Entity* DamageMoverActorDef::Spawn(EntityPlacement* placement)
 {
-    objects::HitCounterActorInstanceDesc desc(InstanceName(placement), this);
+    objects::DamageMoverActorInstanceDesc desc(InstanceName(placement), this);
     desc.typeBits[1] |= 0x4000u;
     for (int i = 0; i < 5; ++i)
         desc.field_D0[i] = field_130[i];
     desc.flags_E4 = (desc.flags_E4 & 0x3FFFFFFFu) | (flags_148 & 0xC0000000u);
     placement->FillInstanceDesc(desc);
-    auto* actor = new HitCounterActor(desc);
+    auto* actor = new DamageMoverActor(desc);
     actor->OnSpawn();
     return actor;
 }
 
-// @func 0x001AC060 HitCounterActor::HandleMessage
-void HitCounterActor::HandleMessage(const EntityMessage& msg)
+// @func 0x001AC060 DamageMoverActor::HandleMessage
+void DamageMoverActor::HandleMessage(const EntityMessage& msg)
 {
     if (msg.id == kMsg_CountHit && key != 0 && msg.argument == key)
         ++hits;
     ActorEntity::HandleMessage(msg);
 }
 
-// @func 0x001AC0D4 HitCounterActor::OnHitCategory4
-void HitCounterActor::OnHitCategory4(EntityHitRecord& hit)
+// @func 0x001AC0D4 DamageMoverActor::OnHitCategory4
+void DamageMoverActor::OnHitCategory4(EntityHitRecord& hit)
 {
     if (!ReceiveHit(hit))
         return;
@@ -287,8 +287,8 @@ void HitCounterActor::OnHitCategory4(EntityHitRecord& hit)
         ActorEntity::OnHitCategory4(hit);
 }
 
-// @func 0x001AC158 HitCounterActor::Damage
-bool HitCounterActor::Damage(float amount, Entity* source, uint32_t type)
+// @func 0x001AC158 DamageMoverActor::Damage
+bool DamageMoverActor::Damage(float amount, Entity* source, uint32_t type)
 {
     (void)type;
     if (key != 0 || amount <= 0.0f || (flags & kEnt_Suspended) || !source || !(source->classBits & 1))
@@ -298,8 +298,8 @@ bool HitCounterActor::Damage(float amount, Entity* source, uint32_t type)
     return alive;
 }
 
-// @func 0x001ABB30 HitCounterActor::PostUpdate
-bool HitCounterActor::PostUpdate(float dt)
+// @func 0x001ABB30 DamageMoverActor::PostUpdate
+bool DamageMoverActor::PostUpdate(float dt)
 {
     constexpr uint32_t kScript_Started = 0xFF9E2141u;     // NOTE: names unknown
     constexpr uint32_t kScript_Emptied = ape::NameHash("onBackToRest");
@@ -381,12 +381,12 @@ bool HitCounterActor::PostUpdate(float dt)
     return true;
 }
 
-// -- WatchActor --------------------------------------------------------------------------
+// -- DispenserActor --------------------------------------------------------------------------
 
-// @func 0x001AC1E8 WatchActor::WatchActor
-WatchActor::WatchActor(const objects::ActorInstanceDesc& desc) : ActorEntity(desc)
+// @func 0x001AC1E8 DispenserActor::DispenserActor
+DispenserActor::DispenserActor(const objects::ActorInstanceDesc& desc) : ActorEntity(desc)
 {
-    const auto* watchDef = static_cast<const WatchActorDef*>(def);
+    const auto* watchDef = static_cast<const DispenserActorDef*>(def);
     watchedDef = FindEntityDef(watchDef->field_134);
     if (!watchedDef) {
         EntitySetState(this, 0, 0);
@@ -402,19 +402,19 @@ WatchActor::WatchActor(const objects::ActorInstanceDesc& desc) : ActorEntity(des
     EntitySetState(this, 1, 0);
 }
 
-// @func 0x001AC38C WatchActorDef::Spawn
-Entity* WatchActorDef::Spawn(EntityPlacement* placement)
+// @func 0x001AC38C DispenserActorDef::Spawn
+Entity* DispenserActorDef::Spawn(EntityPlacement* placement)
 {
     objects::ActorInstanceDesc desc(InstanceName(placement), this);
     desc.typeBits[1] |= 0x8000u;
     placement->FillInstanceDesc(desc);
-    auto* actor = new WatchActor(desc);
+    auto* actor = new DispenserActor(desc);
     actor->OnSpawn();
     return actor;
 }
 
-// @func 0x001ACAA8 WatchActor::Update
-bool WatchActor::Update(float dt)
+// @func 0x001ACAA8 DispenserActor::Update
+bool DispenserActor::Update(float dt)
 {
     constexpr uint32_t kScript_Spawned = ape::NameHash("onDispense");
     constexpr uint32_t kScript_OnDispenseEnd = ape::NameHash("OnDispenseEnd");
@@ -427,7 +427,7 @@ bool WatchActor::Update(float dt)
         return false;
     if (GetState(0) != 1)
         return true;
-    const auto* watchDef = static_cast<const WatchActorDef*>(def);
+    const auto* watchDef = static_cast<const DispenserActorDef*>(def);
     const int phase = GetState(1);
     if (phase == 0) {
         EntityPlacement placement("", watchedDef, nullptr, transform, ape::world::kWorldUnitScale, true, false, 0);
@@ -460,8 +460,8 @@ bool WatchActor::Update(float dt)
     return true;
 }
 
-// @func 0x001AD044 WatchActor::HandleMessage
-void WatchActor::HandleMessage(const EntityMessage& msg)
+// @func 0x001AD044 DispenserActor::HandleMessage
+void DispenserActor::HandleMessage(const EntityMessage& msg)
 {
     if ((msg.id == kMsg_Killed || msg.id == kMsg_EntityCarried) && watched && watched->IsAlive() &&
         watched->nameHash == msg.argument) {
@@ -472,14 +472,14 @@ void WatchActor::HandleMessage(const EntityMessage& msg)
     ActorEntity::HandleMessage(msg);
 }
 
-// -- SignalActor -------------------------------------------------------------------------
+// -- RollerActor -------------------------------------------------------------------------
 
-// @func 0x001AF6A0 SignalActor::SignalActor
-SignalActor::SignalActor(const objects::SignalActorInstanceDesc& desc)
+// @func 0x001AF6A0 RollerActor::RollerActor
+RollerActor::RollerActor(const objects::RollerActorInstanceDesc& desc)
     : ActorEntity(desc), goalAngle(desc.field_D0[0]), windBackSpeed(desc.field_D0[1]), resetAfter(desc.field_D0[2])
 {
     signalFlags = (signalFlags & 0x1FFFFFFFu) | (desc.flags_DC & 0xC0000000u);
-    const auto* signalDef = static_cast<const SignalActorDef*>(def);
+    const auto* signalDef = static_cast<const RollerActorDef*>(def);
     const uint32_t index = signalDef->flags_174 >> 24;
     if (parts && index < parts->Count())
         partBody = (*parts)[index].body;
@@ -489,23 +489,23 @@ SignalActor::SignalActor(const objects::SignalActorInstanceDesc& desc)
     EntitySetState(this, 0, 0);
 }
 
-// @func 0x001AF830 SignalActorDef::Spawn
-Entity* SignalActorDef::Spawn(EntityPlacement* placement)
+// @func 0x001AF830 RollerActorDef::Spawn
+Entity* RollerActorDef::Spawn(EntityPlacement* placement)
 {
-    objects::SignalActorInstanceDesc desc(InstanceName(placement), this);
+    objects::RollerActorInstanceDesc desc(InstanceName(placement), this);
     desc.typeBits[1] |= 0x40000u;
     desc.field_D0[0] = field_15C;
     desc.field_D0[1] = field_160;
     desc.field_D0[2] = field_168;
     desc.flags_DC = (desc.flags_DC & 0x3FFFFFFFu) | ((flags_174 & 0x00C00000u) << 8);
     placement->FillInstanceDesc(desc);
-    auto* actor = new SignalActor(desc);
+    auto* actor = new RollerActor(desc);
     actor->OnSpawn();
     return actor;
 }
 
-// @func 0x001B17F4 SignalActor::HandleMessage
-void SignalActor::HandleMessage(const EntityMessage& msg)
+// @func 0x001B17F4 RollerActor::HandleMessage
+void RollerActor::HandleMessage(const EntityMessage& msg)
 {
     if (msg.id == kMsg_Signal) {
         if (animScript)
@@ -533,8 +533,8 @@ ape::ApeAnimScriptVar* ClearedFloatVar(ape::ApeAnimScriptInstance* script, uint3
 }
 } // namespace
 
-// @func 0x001B0700 SignalActor::Update
-bool SignalActor::Update(float dt)
+// @func 0x001B0700 RollerActor::Update
+bool RollerActor::Update(float dt)
 {
     if (!ActorEntity::Update(dt))
         return false;
@@ -594,20 +594,20 @@ constexpr uint32_t kTypeBit_Character = 3;
 constexpr ape::Vec3 kSignalUp = {0.0f, 1.0f, 0.0f, 0.0f};   // 0x01164B60
 } // namespace
 
-// @func 0x001B0AC0 SignalActor::PostUpdate
+// @func 0x001B0AC0 RollerActor::PostUpdate
 // A roller: the definition's direction (in the body's frame) is the axis it
 // turns about, and the horizontal direction at right angles to it is the way
 // to run. How fast the player on it runs that way (divided by the roller's
 // radius, capped at its top speed) is the speed it is brought up to; while the
 // signal waits (state 1) that speed also fills the progress the update turns
 // into the signal. So sprinting gets there sooner.
-bool SignalActor::PostUpdate(float dt)
+bool RollerActor::PostUpdate(float dt)
 {
     if (!ActorEntity::PostUpdate(dt))
         return false;
     if (!partBody || !RigidBodyInWorld(partBody))
         return true;
-    const auto* signalDef = static_cast<const SignalActorDef*>(def);
+    const auto* signalDef = static_cast<const RollerActorDef*>(def);
     const ape::Matrix34 bodyFrame = RigidBodyTransform(partBody);
     const physics::Body* body = RigidBodyAsBody(partBody);
 
@@ -733,40 +733,40 @@ bool SignalActor::PostUpdate(float dt)
     return true;
 }
 
-// -- ScriptObjectActor -------------------------------------------------------------------
+// -- SpringboardActor -------------------------------------------------------------------
 
 namespace {
 constexpr uint32_t kMsg_Release = ape::NameHash("Activate");  // also the state it plays. NOTE: name unknown
 constexpr uint32_t kVar_HeldObject = ape::NameHash("Entity");
 } // namespace
 
-ScriptObjectActor::ScriptObjectActor(const objects::ScriptObjectActorInstanceDesc& desc)
+SpringboardActor::SpringboardActor(const objects::SpringboardActorInstanceDesc& desc)
     : ActorEntity(desc), field_1C0(desc.field_E0), field_1C4(desc.field_E4)
 {
     field_1B0 = {desc.field_D0[0], desc.field_D0[1], desc.field_D0[2], 0.0f};
     for (int i = 0; i < 3; ++i)
         field_1C8[i] = desc.field_E8[i];
-    const auto* objectDef = static_cast<const ScriptObjectActorDef*>(def);
+    const auto* objectDef = static_cast<const SpringboardActorDef*>(def);
     if (field_1C0 < 0.0f)
         field_1C0 = objectDef->field_130;
     if (field_1B0.x == 0.0f && field_1B0.y == 0.0f && field_1B0.z == 0.0f)
         field_1B0 = objectDef->field_140;
 }
 
-// @func 0x001BDAE8 ScriptObjectActorDef::Spawn
-Entity* ScriptObjectActorDef::Spawn(EntityPlacement* placement)
+// @func 0x001BDAE8 SpringboardActorDef::Spawn
+Entity* SpringboardActorDef::Spawn(EntityPlacement* placement)
 {
-    objects::ScriptObjectActorInstanceDesc desc(InstanceName(placement), this);
+    objects::SpringboardActorInstanceDesc desc(InstanceName(placement), this);
     desc.typeBits[1] |= 0x200u;
     desc.flags |= 0x10000u;
     placement->FillInstanceDesc(desc);
-    auto* actor = new ScriptObjectActor(desc);
+    auto* actor = new SpringboardActor(desc);
     actor->OnSpawn();
     return actor;
 }
 
-// @func 0x001BE750 ScriptObjectActor::HandleMessage
-void ScriptObjectActor::HandleMessage(const EntityMessage& msg)
+// @func 0x001BE750 SpringboardActor::HandleMessage
+void SpringboardActor::HandleMessage(const EntityMessage& msg)
 {
     if (msg.id == kMsg_Release && animScript) {
         if (ape::ApeAnimScriptVar* var = animScript->FindVar(kVar_HeldObject)) {
@@ -778,8 +778,8 @@ void ScriptObjectActor::HandleMessage(const EntityMessage& msg)
     ActorEntity::HandleMessage(msg);
 }
 
-// @func 0x001BE078 ScriptObjectActor::Update
-bool ScriptObjectActor::Update(float dt)
+// @func 0x001BE078 SpringboardActor::Update
+bool SpringboardActor::Update(float dt)
 {
     constexpr uint32_t kTypeBit_Character = 3;
     constexpr uint32_t kMode_Ground = 1;
@@ -857,18 +857,18 @@ bool ScriptObjectActor::Update(float dt)
     return true;
 }
 
-// @func 0x001BE858 ScriptObjectActor::CanInteractWith
-bool ScriptObjectActor::CanInteractWith(Entity* other, int kind, float* priority)
+// @func 0x001BE858 SpringboardActor::CanInteractWith
+bool SpringboardActor::CanInteractWith(Entity* other, int kind, float* priority)
 {
     if ((mode >> 1) == 1 && kind == kInteract_Player)
         return ActorEntity::CanInteractWith(other, kind, priority);
     return false;
 }
 
-// -- ActorB17990 ---------------------------------------------------------------------------
+// -- InputMoverActor ---------------------------------------------------------------------------
 
-// @func 0x001D8560 ActorB17990::Release
-bool ActorB17990::Release(bool kill)
+// @func 0x001D8560 InputMoverActor::Release
+bool InputMoverActor::Release(bool kill)
 {
     if (kill)
         StopUsing(false);
@@ -876,8 +876,8 @@ bool ActorB17990::Release(bool kill)
 }
 
 
-// @func 0x001DB978 ActorB17990::SetPoints
-void ActorB17990::SetPoints(float value, bool scaled)
+// @func 0x001DB978 InputMoverActor::SetPoints
+void InputMoverActor::SetPoints(float value, bool scaled)
 {
     if (scaled)
         value *= MaxPoints();
@@ -888,19 +888,19 @@ void ActorB17990::SetPoints(float value, bool scaled)
         meter->SetFloat(ratio);
 }
 
-// @func 0x001DBA44 ActorB17990::SetPressButtons
-void ActorB17990::SetPressButtons(uint32_t buttons)
+// @func 0x001DBA44 InputMoverActor::SetPressButtons
+void InputMoverActor::SetPressButtons(uint32_t buttons)
 {
     if (control.mode == InputMoverControl::kMode_Buttons)
         control.press.buttons = buttons;
 }
 
-// @func 0x001DB9C8 ActorB17990::ResetState
+// @func 0x001DB9C8 InputMoverActor::ResetState
 // NOTE: PC guard. The console resets the mover under the hands of whoever holds
 // it and never tells him: grabbing a penguin of IceAge's 'Squeeze the Penguins' in
 // the one frame between being counted and being moved away left Murray hugging
 // nothing for good. A user is let go first, as at the end of Update.
-void ActorB17990::ResetState()
+void InputMoverActor::ResetState()
 {
     if (Entity* user = InteractionUser(EntityInteraction(this))) {
         constexpr uint32_t kUserComponentOn = 0x10000000u;   // flags25C bit 28, set by InteractionEnd
@@ -915,8 +915,8 @@ void ActorB17990::ResetState()
     pressTimer = 0.0f;
 }
 
-// @func 0x001D5C14 ActorB17990::ActorB17990
-ActorB17990::ActorB17990(const objects::ActorB17990InstanceDesc& desc)
+// @func 0x001D5C14 InputMoverActor::InputMoverActor
+InputMoverActor::InputMoverActor(const objects::InputMoverActorInstanceDesc& desc)
     : ActorEntity(desc), field_1C0(desc.field_D0), field_1D0(desc.field_E0)
 {
     for (int i = 0; i < 4; ++i)
@@ -926,12 +926,12 @@ ActorB17990::ActorB17990(const objects::ActorB17990InstanceDesc& desc)
     EntitySetState(this, 0, 0);
 }
 
-// @func 0x001D5DC8 ActorB17990Def::Spawn
+// @func 0x001D5DC8 InputMoverActorDef::Spawn
 // NOTE: without a definition the console starts from zero vectors, 50, 0.5,
 // 0.5, 0.5 and an empty button control.
-Entity* ActorB17990Def::Spawn(EntityPlacement* placement)
+Entity* InputMoverActorDef::Spawn(EntityPlacement* placement)
 {
-    objects::ActorB17990InstanceDesc desc(InstanceName(placement), this);
+    objects::InputMoverActorInstanceDesc desc(InstanceName(placement), this);
     desc.field_D0 = field_170;
     desc.field_E0 = field_180;
     const float values[4] = {field_190, field_194, field_198, field_19C};
@@ -941,7 +941,7 @@ Entity* ActorB17990Def::Spawn(EntityPlacement* placement)
     desc.flags_144 = (desc.flags_144 & 0x3FFFFFFFu) | (((moverFlags >> 27) & 3u) << 30);
     desc.typeBits[2] |= 1u;
     placement->FillInstanceDesc(desc);
-    auto* mover = new ActorB17990(desc);
+    auto* mover = new InputMoverActor(desc);
     mover->OnSpawn();
     return mover;
 }
@@ -952,7 +952,7 @@ Entity* ActorB17990Def::Spawn(EntityPlacement* placement)
 namespace sly {
 namespace entity {
 
-// -- ActorB15E60 (extending rail part) ---------------------------------------------------
+// -- PullHookActor (extending rail part) ---------------------------------------------------
 
 namespace {
 constexpr uint32_t kVar_RailDelay = ape::NameHash("pullDelayTime");  // float: the delay. NOTE: name unknown
@@ -999,8 +999,8 @@ void ResolveAnchor(const Entity& entity, uint32_t name, ape::world::ApeSkeletonB
 }
 } // namespace
 
-// @func 0x001B1990 ActorB15E60::ActorB15E60
-ActorB15E60::ActorB15E60(const objects::ActorB15E60InstanceDesc& desc)
+// @func 0x001B1990 PullHookActor::PullHookActor
+PullHookActor::PullHookActor(const objects::PullHookActorInstanceDesc& desc)
     : ActorEntity(desc),
       minExtent(desc.field_D0[0]),
       extent(desc.field_D0[0]),
@@ -1010,7 +1010,7 @@ ActorB15E60::ActorB15E60(const objects::ActorB15E60InstanceDesc& desc)
       delay(desc.field_D0[4])
 {
     frame = ape::world::kWorldIdentity;
-    const auto* railDef = static_cast<const ActorB15E60Def*>(def);
+    const auto* railDef = static_cast<const PullHookActorDef*>(def);
     railFlags &= ~(kFlag_Extending | kFlag_SplinePending);
     if (railDef->field_130[0])
         railFlags |= kFlag_SplinePending;
@@ -1041,21 +1041,21 @@ ActorB15E60::ActorB15E60(const objects::ActorB15E60InstanceDesc& desc)
     }
 }
 
-// @func 0x001B1EE8 ActorB15E60Def::Spawn
-Entity* ActorB15E60Def::Spawn(EntityPlacement* placement)
+// @func 0x001B1EE8 PullHookActorDef::Spawn
+Entity* PullHookActorDef::Spawn(EntityPlacement* placement)
 {
-    objects::ActorB15E60InstanceDesc desc(InstanceName(placement), this);
+    objects::PullHookActorInstanceDesc desc(InstanceName(placement), this);
     desc.typeBits[1] |= 0x10000u;
     for (int i = 0; i < 5; ++i)
         desc.field_D0[i] = field_13C[i];
     placement->FillInstanceDesc(desc);
-    auto* actor = new ActorB15E60(desc);
+    auto* actor = new PullHookActor(desc);
     actor->OnSpawn();
     return actor;
 }
 
-// @func 0x001B18A0 ActorB15E60::AnchorPosition
-ape::Vec3 ActorB15E60::AnchorPosition() const
+// @func 0x001B18A0 PullHookActor::AnchorPosition
+ape::Vec3 PullHookActor::AnchorPosition() const
 {
     if (anchorBone)
         return TransformPoint(object->GetWorld(), anchorBone->model->translation);
@@ -1065,13 +1065,13 @@ ape::Vec3 ActorB15E60::AnchorPosition() const
     return { 0.0f, 0.0f, 0.0f, 0.0f };
 }
 
-// @func 0x001B2D84 ActorB15E60::Update
-bool ActorB15E60::Update(float dt)
+// @func 0x001B2D84 PullHookActor::Update
+bool PullHookActor::Update(float dt)
 {
     if (!ActorEntity::Update(dt))
         return false;
     if (railFlags & kFlag_SplinePending) {
-        const uint32_t name = static_cast<const ActorB15E60Def*>(def)->field_130[0];
+        const uint32_t name = static_cast<const PullHookActorDef*>(def)->field_130[0];
         if (animScript)
             if (void* fromScript = ScriptVarSplineInstance(animScript, name))
                 spline = fromScript;
@@ -1085,8 +1085,8 @@ bool ActorB15E60::Update(float dt)
     return true;
 }
 
-// @func 0x001B2A48 ActorB15E60::UpdateRiders
-void ActorB15E60::UpdateRiders(float dt)
+// @func 0x001B2A48 PullHookActor::UpdateRiders
+void PullHookActor::UpdateRiders(float dt)
 {
     const bool wasExtending = (railFlags & kFlag_Extending) != 0;
     bool ridden = false;
@@ -1143,8 +1143,8 @@ void ActorB15E60::UpdateRiders(float dt)
     }
 }
 
-// @func 0x001B2F00 ActorB15E60::PostUpdate
-bool ActorB15E60::PostUpdate(float dt)
+// @func 0x001B2F00 PullHookActor::PostUpdate
+bool PullHookActor::PostUpdate(float dt)
 {
     if (!ActorEntity::PostUpdate(dt))
         return false;
@@ -1170,7 +1170,7 @@ bool ActorB15E60::PostUpdate(float dt)
                           direction.z * extent + anchor.z, frame.translation.pad };
     if (endBone) {
         // The skeleton is posed once the frame's animation has been applied.
-        GameWorldQueueCallback(1, &ActorB15E60::PoseEndBoneCallback, this, this);
+        GameWorldQueueCallback(1, &PullHookActor::PoseEndBoneCallback, this, this);
     } else if (endObject) {
         endObject->m_world = frame;
         endObject->m_flags &= static_cast<uint16_t>(~ape::world::kObjFlag_Dirty);
@@ -1185,8 +1185,8 @@ bool ActorB15E60::PostUpdate(float dt)
     return true;
 }
 
-// @func 0x001B3420 ActorB15E60::PoseEndBone
-void ActorB15E60::PoseEndBone()
+// @func 0x001B3420 PullHookActor::PoseEndBone
+void PullHookActor::PoseEndBone()
 {
     if (!endBone)
         return;
@@ -1203,11 +1203,11 @@ void ActorB15E60::PoseEndBone()
     object->UpdateWorld(false, false);
 }
 
-// @func 0x001B37C0 ActorB15E60::PoseEndBoneCallback
-void ActorB15E60::PoseEndBoneCallback(void* unused, Entity* actor)
+// @func 0x001B37C0 PullHookActor::PoseEndBoneCallback
+void PullHookActor::PoseEndBoneCallback(void* unused, Entity* actor)
 {
     (void)unused;
-    static_cast<ActorB15E60*>(actor)->PoseEndBone();
+    static_cast<PullHookActor*>(actor)->PoseEndBone();
 }
 
 } // namespace entity

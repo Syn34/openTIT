@@ -31,21 +31,21 @@ namespace {
 namespace kind {
 constexpr uint32_t kSimple = ape::NameHash("HudSimple");
 constexpr uint32_t kPrompt = ape::NameHash("HudPrompt");  // "HudPrompt" (type 0x20000)
-constexpr uint32_t kTracker = 0x91E9E41Au;
+constexpr uint32_t kTracker = ape::NameHash("HudFreezeScreen");
 constexpr uint32_t kPowMeter = 0x81DE879Du;
-constexpr uint32_t kType1000 = 0xFC34BC83u;
-constexpr uint32_t kColorStyle = 0xFA405F99u;
-constexpr uint32_t kScreen = 0xE131E1A4u;
+constexpr uint32_t kEpisodeMenu = ape::NameHash("HudEpisodeMenu");
+constexpr uint32_t kBinocucomCharacter = ape::NameHash("HudBinocucomCharacter");
+constexpr uint32_t kScreen = ape::NameHash("HudDeathWipe");
 constexpr uint32_t kMeter = ape::NameHash("HudHealthMeter");
 constexpr uint32_t kWheel = ape::NameHash("HudWheel");
 constexpr uint32_t kRadar = ape::NameHash("HudRadar");
-constexpr uint32_t kType800 = 0x3D883554u;
+constexpr uint32_t kSelectionMenu = ape::NameHash("HudSelectionMenu");
 constexpr uint32_t kPopup = 0x2B1B81ABu;
-constexpr uint32_t kJobList = 0x043A35DDu;
+constexpr uint32_t kJobList = ape::NameHash("HudReplayMenu");
 constexpr uint32_t kMap = ape::NameHash("HudMap");
 constexpr uint32_t kMenu = ape::NameHash("HudMenu");
-constexpr uint32_t kSubtitle = 0x74194F1Au;
-constexpr uint32_t kType40 = 0x50EF70F0u;
+constexpr uint32_t kSubtitle = ape::NameHash("HudCountDown");
+constexpr uint32_t kJobFailScreen = ape::NameHash("HudJobFailScreen");
 } // namespace kind
 
 // Attributes. Names in quotes are recovered; the others keep their hash.
@@ -293,17 +293,17 @@ HudWheelDef::~HudWheelDef()
     FreeArray(wheel.fields);
 }
 
-// @func 0x00773088 HudType800Def::~HudType800Def
-// @func 0x00773108 HudType800Def::~HudType800Def (deleting)
-HudType800Def::~HudType800Def()
+// @func 0x00773088 HudSelectionMenuDef::~HudSelectionMenuDef
+// @func 0x00773108 HudSelectionMenuDef::~HudSelectionMenuDef (deleting)
+HudSelectionMenuDef::~HudSelectionMenuDef()
 {
     FreeArray(list800.rowLocators);
     FreeArray(list800.fields);
 }
 
-// @func 0x007731A0 HudType1000Def::~HudType1000Def
-// @func 0x00773220 HudType1000Def::~HudType1000Def (deleting)
-HudType1000Def::~HudType1000Def()
+// @func 0x007731A0 HudEpisodeMenuDef::~HudEpisodeMenuDef
+// @func 0x00773220 HudEpisodeMenuDef::~HudEpisodeMenuDef (deleting)
+HudEpisodeMenuDef::~HudEpisodeMenuDef()
 {
     FreeArray(list.rowLocators);
     FreeArray(list.fields);
@@ -453,7 +453,7 @@ HudObjectDef* NewElementDef(uint32_t typeMask)
 // @func 0x0035C8CC hud::CreatePromptDef
 HudObjectDef* CreatePromptDef(XmlElement* e)
 {
-    return ParseElementDef(NewElementDef<HudPromptDef>(kHud_Object | kHud_Type20000), e);
+    return ParseElementDef(NewElementDef<HudPromptDef>(kHud_Object | kHud_Prompt), e);
 }
 
 // "HudSimple": a plain common element.
@@ -468,7 +468,7 @@ HudObjectDef* CreateSimpleDef(XmlElement* e)
 // @func 0x00360DE8 hud::CreateSubtitleDef
 HudObjectDef* CreateSubtitleDef(XmlElement* e)
 {
-    HudObjectDef* def = ParseElementDef(NewElementDef<HudSubtitleDef>(kHud_Object | kHud_Type4000), e);
+    HudObjectDef* def = ParseElementDef(NewElementDef<HudSubtitleDef>(kHud_Object | kHud_Subtitle), e);
     const int count = CountChildren(e, attr::kMessageObject);
     def->timedLines.count = count;
     if (count) {
@@ -496,7 +496,7 @@ HudObjectDef* CreateSubtitleDef(XmlElement* e)
 HudObjectDef* CreatePopupDef(XmlElement* e)
 {
     auto* def = new HudPopupDef();
-    def->typeMask |= kHud_Type20;
+    def->typeMask |= kHud_Popup;
     ParseDefCommon(def, e);
     bool startShown = def->startShown != 0;
     e->GetBool(attr::kStartActive, &startShown, startShown);
@@ -510,7 +510,7 @@ HudObjectDef* CreatePopupDef(XmlElement* e)
 HudObjectDef* CreateType40Def(XmlElement* e)
 {
     auto* def = new HudType40Def();
-    def->typeMask |= kHud_Type40;
+    def->typeMask |= kHud_FailPrompt;
     ParseDefCommon(def, e);
     e->GetHash(0xD6A44C96u, &def->promptObjects[0], def->promptObjects[0]);
     e->GetHash(0x85BE0AFFu, &def->promptObjects[1], def->promptObjects[1]);
@@ -526,7 +526,7 @@ HudObjectDef* CreateType40Def(XmlElement* e)
 HudObjectDef* CreateTrackerDef(XmlElement* e)
 {
     auto* def = new HudTrackerDef();
-    def->typeMask |= kHud_Type4;
+    def->typeMask |= kHud_Tracker;
     ParseDefCommon(def, e);
     if (e->FirstChildElement("3DTextObject")) {
         const int count = CountChildren(e, "3DTextObject");
@@ -558,7 +558,7 @@ HudObjectDef* CreateTrackerDef(XmlElement* e)
 HudObjectDef* CreateScreenDef(XmlElement* e)
 {
     auto* def = new HudScreenDef();
-    def->typeMask |= kHud_Type2;
+    def->typeMask |= kHud_Screen;
     ParseDefCommon(def, e);
     HudObjectDef::TextFieldDef fields[kMaxTextObjects];
     for (HudObjectDef::TextFieldDef& f : fields) {
@@ -599,7 +599,7 @@ HudObjectDef* CreateScreenDef(XmlElement* e)
 HudObjectDef* CreatePowMeterDef(XmlElement* e)
 {
     auto* def = new HudPowMeterDef();
-    def->typeMask |= kHud_Type10;
+    def->typeMask |= kHud_PowMeter;
     ParseDefCommon(def, e);
     HudObjectDef::PowMeterDef& pow = def->pow;
     e->GetHash(ape::NameHash("POWMeter"), &pow.fillA, pow.fillA);
@@ -626,7 +626,7 @@ HudObjectDef* CreatePowMeterDef(XmlElement* e)
 HudObjectDef* CreateMeterDef(XmlElement* e)
 {
     auto* def = new HudMeterDef();
-    def->typeMask |= kHud_Type8;
+    def->typeMask |= kHud_HealthMeter;
     HudObjectDef::MeterDef& meter = def->meter;
     meter.showFill = 1;
     meter.healthMeter = 1;
@@ -686,32 +686,32 @@ HudObjectDef* CreateJobListDef(XmlElement* e)
 {
     auto* def = new HudJobListDef();
     def->list.defaultFade = -1.0f;
-    def->typeMask |= kHud_Type2000;
+    def->typeMask |= kHud_JobList;
     ParseDefCommon(def, e);
     ReadListDef(e, def->list, false);
     return def;
 }
 
 // Type 0x1000: the job list's block with a fourth object.
-// @func 0x0035E21C hud::CreateType1000Def
-HudObjectDef* CreateType1000Def(XmlElement* e)
+// @func 0x0035E21C hud::CreateEpisodeMenuDef
+HudObjectDef* CreateEpisodeMenuDef(XmlElement* e)
 {
-    auto* def = new HudType1000Def();
+    auto* def = new HudEpisodeMenuDef();
     def->list.defaultFade = -1.0f;
-    def->typeMask |= kHud_Type1000;
+    def->typeMask |= kHud_EpisodeMenu;
     ParseDefCommon(def, e);
     ReadListDef(e, def->list, true);
     return def;
 }
 
 // Type 0x800: five objects and a flag before the shared block.
-// @func 0x0035E928 hud::CreateType800Def
-HudObjectDef* CreateType800Def(XmlElement* e)
+// @func 0x0035E928 hud::CreateSelectionMenuDef
+HudObjectDef* CreateSelectionMenuDef(XmlElement* e)
 {
-    auto* def = new HudType800Def();
+    auto* def = new HudSelectionMenuDef();
     HudObjectDef::List800Def& list = def->list800;
     list.defaultFade = -1.0f;
-    def->typeMask |= kHud_Type800;
+    def->typeMask |= kHud_SelectionMenu;
     ParseDefCommon(def, e);
     int32_t value = int32_t(list.rowCount);
     e->GetInt(ape::NameHash("numSlots"), &value, value);
@@ -738,7 +738,7 @@ HudObjectDef* CreateType800Def(XmlElement* e)
 HudObjectDef* CreateWheelDef(XmlElement* e)
 {
     auto* def = new HudWheelDef();
-    def->typeMask |= kHud_Type400;
+    def->typeMask |= kHud_Wheel;
     ParseDefCommon(def, e);
     HudObjectDef::WheelDef& wheel = def->wheel;
     e->GetHash(ape::NameHash("IndicatorObj"), &wheel.pointerInstance, wheel.pointerInstance);
@@ -805,7 +805,7 @@ HudObjectDef* CreateMenuDef(XmlElement* e)
     // Values of the clip set attributes (0x00ADCA68): index 0..2.
     static const uint32_t kClipSets[3] = {ape::NameHash("Default"), 0x41u /* "A" */, 0x42u /* "B" */};
     auto* def = new HudMenuDef();
-    def->typeMask |= kHud_Type200;
+    def->typeMask |= kHud_Menu;
     ParseDefCommon(def, e);
     HudObjectDef::MenuDef& menu = def->menu;
     const int pageCount = CountChildren(e, "State");
@@ -902,7 +902,7 @@ HudObjectDef* CreateRadarDef(XmlElement* e)
 {
     auto* def = new HudRadarDef();
     def->radar.defaultFade = -1.0f;
-    def->typeMask |= kHud_Type8000;
+    def->typeMask |= kHud_Radar;
     return ParseRadarDef(def, e);
 }
 
@@ -991,7 +991,7 @@ HudObjectDef* ParseMapDef(HudObjectDef* def, XmlElement* e)
 HudObjectDef* CreateMapDef(XmlElement* e)
 {
     auto* def = new HudMapDef();
-    def->typeMask |= kHud_Type10000;
+    def->typeMask |= kHud_Map;
     return ParseMapDef(def, e);
 }
 
@@ -1000,7 +1000,7 @@ namespace {
 // A colour style; kept unless its name is missing or already used.
 void ReadColorStyle(XmlElement* e)
 {
-    auto* style = static_cast<HudColorStyle*>(std::calloc(1, sizeof(HudColorStyle)));
+    auto* style = static_cast<HudBinocucomCharacter*>(std::calloc(1, sizeof(HudBinocucomCharacter)));
     const uint8_t black[4] = {0, 0, 0, 0xFF};   // 0x01164CA8
     for (int i = 0; i < 2; ++i)
         std::memcpy(style->colors[i], black, 4);
@@ -1031,18 +1031,18 @@ void ReadColorStyle(XmlElement* e)
 } // namespace
 
 // @func 0x0036AA04 hud::ColorStyleColorA
-ape::xml::Color8 ColorStyleColorA(HudColorStyle* const* found)
+ape::xml::Color8 ColorStyleColorA(HudBinocucomCharacter* const* found)
 {
-    const HudColorStyle* style = found ? *found : nullptr;
+    const HudBinocucomCharacter* style = found ? *found : nullptr;
     if (!style)
         return ape::xml::Color8(0, 0, 0, 0xFF);   // 0x01164CA8
     return ape::xml::Color8(style->colors[0][0], style->colors[0][1], style->colors[0][2], style->colors[0][3]);
 }
 
 // @func 0x0036AA68 hud::ColorStyleColorB
-ape::xml::Color8 ColorStyleColorB(HudColorStyle* const* found)
+ape::xml::Color8 ColorStyleColorB(HudBinocucomCharacter* const* found)
 {
-    const HudColorStyle* style = found ? *found : nullptr;
+    const HudBinocucomCharacter* style = found ? *found : nullptr;
     if (!style)
         return ape::xml::Color8(0, 0, 0, 0xFF);   // 0x01164CA8
     return ape::xml::Color8(style->colors[1][0], style->colors[1][1], style->colors[1][2], style->colors[1][3]);
@@ -1058,19 +1058,19 @@ void LoadHudDefinitions(XmlElement* section)
         case kind::kPrompt: FileDef(CreatePromptDef(e)); break;
         case kind::kTracker: FileDef(CreateTrackerDef(e)); break;
         case kind::kPowMeter: FileDef(CreatePowMeterDef(e)); break;
-        case kind::kType1000: FileDef(CreateType1000Def(e)); break;
-        case kind::kColorStyle: ReadColorStyle(e); break;
+        case kind::kEpisodeMenu: FileDef(CreateEpisodeMenuDef(e)); break;
+        case kind::kBinocucomCharacter: ReadColorStyle(e); break;
         case kind::kScreen: FileDef(CreateScreenDef(e)); break;
         case kind::kMeter: FileDef(CreateMeterDef(e)); break;
         case kind::kWheel: FileDef(CreateWheelDef(e)); break;
         case kind::kRadar: FileDef(CreateRadarDef(e)); break;
-        case kind::kType800: FileDef(CreateType800Def(e)); break;
+        case kind::kSelectionMenu: FileDef(CreateSelectionMenuDef(e)); break;
         case kind::kPopup: FileDef(CreatePopupDef(e)); break;
         case kind::kJobList: FileDef(CreateJobListDef(e)); break;
         case kind::kMap: FileDef(CreateMapDef(e)); break;
         case kind::kMenu: FileDef(CreateMenuDef(e)); break;
         case kind::kSubtitle: FileDef(CreateSubtitleDef(e)); break;
-        case kind::kType40: FileDef(CreateType40Def(e)); break;
+        case kind::kJobFailScreen: FileDef(CreateType40Def(e)); break;
         default: break;
         }
     }

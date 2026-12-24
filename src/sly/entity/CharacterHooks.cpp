@@ -177,12 +177,12 @@ void GameWorldDequeueCallbacks(int list, void* owner)
         g_game->RemoveCallback(list, owner, static_cast<Entity*>(owner));
 }
 // The level's game mode is the hacking shooter here (the console calls
-// MinigameB20748::RewindToCheckpoint on it without checking).
+// AlterEgoGame::RewindToCheckpoint on it without checking).
 void MinigameTrackRewound()
 {
     if (!g_game)
         return;
-    if (auto* shooter = dynamic_cast<gameplay::MinigameB20748*>(g_game->minigame))
+    if (auto* shooter = dynamic_cast<gameplay::AlterEgoGame*>(g_game->minigame))
         shooter->RewindToCheckpoint();
 }
 
@@ -190,21 +190,21 @@ void MinigameClearCheckpoint()
 {
     if (!g_game)
         return;
-    if (auto* shooter = dynamic_cast<gameplay::MinigameB20748*>(g_game->minigame))
+    if (auto* shooter = dynamic_cast<gameplay::AlterEgoGame*>(g_game->minigame))
         shooter->checkpoint = nullptr;
 }
 Entity* HitSourceOwner(Entity* source, HitOwnerKind kind)
 {
     switch (kind) {
-    case kHitOwner_Thrower: return static_cast<TargetableCBase*>(source)->thrower;
-    case kHitOwner_Owner: return static_cast<RigidEntityB19198*>(source)->linkedA;
+    case kHitOwner_Thrower: return static_cast<ItemBase*>(source)->thrower;
+    case kHitOwner_Owner: return static_cast<BentleyRemote*>(source)->linkedA;
     case kHitOwner_Spawner: return static_cast<ActorEntity*>(source)->field_190;
     }
     return nullptr;
 }
 bool ThrownBySelf(Entity* thrown, Entity* entity)
 {
-    const auto* target = static_cast<const TargetableCBase*>(thrown);
+    const auto* target = static_cast<const ItemBase*>(thrown);
     return ((target->targetFlags >> 8) & 3u) == 3u && target->thrower == entity;
 }
 // The port's physics impact records carry the other rigid body itself.
@@ -294,7 +294,7 @@ void MinigameFigureRemoved(uint32_t model, float health)
 {
     // NOTE: the console calls the System Cracker's method on whatever game
     // mode runs; here other modes are skipped.
-    if (auto* cracker = dynamic_cast<gameplay::MinigameB20630*>(g_game ? g_game->minigame : nullptr))
+    if (auto* cracker = dynamic_cast<gameplay::SystemCrackerGame*>(g_game ? g_game->minigame : nullptr))
         cracker->RememberFigure(model, health);
 }
 void InteractionSetOffer(EntityComponent* interaction, uint32_t kinds)
@@ -401,7 +401,7 @@ void PhysicsCompSetMovementMode(EntityComponent* component, uint32_t mode)
     PhysicsOf(component)->SetMovementMode(mode);
 }
 // The abilities on Sly's item wheel.
-void* GadgetAbilityList() { return hud::FindType400(ape::NameHash("WheelMenu_Bentley")); }  // NOTE: element name unknown
+void* GadgetAbilityList() { return hud::FindWheel(ape::NameHash("WheelMenu_Bentley")); }  // NOTE: element name unknown
 int GadgetAbilityCount(void* list) { return static_cast<hud::HudCostumeWheel*>(list)->PageCount(); }
 uint32_t GadgetAbility(void* list, int index) { return static_cast<hud::HudCostumeWheel*>(list)->PageItem(index); }
 void* FindHudElement(uint32_t name) { return hud::Find(name); }
@@ -538,13 +538,13 @@ void SkinSetFlag30(EntityComponent* skin, bool on)
                        : (weapon->flags & ~uint32_t(components::WeaponComponent::kFlag_FireOnce));
 }
 // The System Cracker's crowd centre (player 0's figure) height: the
-// minigame object is read as a MinigameB20630 whatever its class, as on the console.
+// minigame object is read as a SystemCrackerGame whatever its class, as on the console.
 float MinigameField174()
 {
     const gameplay::Minigame* minigame = g_game ? g_game->minigame : nullptr;
     if (!minigame)
         return 0.0f;
-    return static_cast<const gameplay::MinigameB20630*>(minigame)->crowd.centre.y;
+    return static_cast<const gameplay::SystemCrackerGame*>(minigame)->crowd.centre.y;
 }
 
 } // namespace entity
@@ -572,11 +572,11 @@ void NotifyListenerOfContact(entity::EntityListener* listener, physics::ContactP
         controller->OnContact(event);
 }
 
-// Only TargetableC entities carry type bit 5; their target flags bits 8-9
+// Only Item entities carry type bit 5; their target flags bits 8-9
 // keep collision hits off.
 bool EntityShieldedFromCollisions(const entity::Entity* target)
 {
-    const auto* targetable = dynamic_cast<const entity::TargetableCBase*>(target);
+    const auto* targetable = dynamic_cast<const entity::ItemBase*>(target);
     return targetable && (targetable->targetFlags & 0x0300u) != 0;
 }
 

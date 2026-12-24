@@ -157,7 +157,7 @@ ApeAnimScriptCommand* WorldResumeCommand::Create(XmlElement*) const
 // @func 0x000817D4 WorldResumeCommand::Execute
 void WorldResumeCommand::Execute(ApeAnimScriptInstance*, ApeAnimScriptState*)
 {
-    GameWorldResumeObject12847C();
+    CompleteReturnTreasure();
 }
 
 // ---------------------------------------------------------------------------
@@ -188,8 +188,8 @@ ApeAnimScriptCommand* OpenBinocucomCommand::Create(XmlElement*) const
 void OpenBinocucomCommand::Execute(ApeAnimScriptInstance*, ApeAnimScriptState*)
 {
     if (WorldObject* player = PlayerEntity()) {
-        EntityVirtualCommand(player, 0, 0);
-        EntityVirtualCommand(player, 1, 7);
+        EntitySetState(player, 0, 0);
+        EntitySetState(player, 1, 7);
     }
 }
 
@@ -267,7 +267,7 @@ ApeAnimScriptCommand* SetPauseFlagCommand::Create(XmlElement* element) const
 // @func 0x00082008 SetPauseFlagCommand::Execute
 void SetPauseFlagCommand::Execute(ApeAnimScriptInstance*, ApeAnimScriptState*)
 {
-    GameStateSetPauseFlag(m_pause);
+    GoalTimerSetPaused(m_pause);
 }
 
 // ---------------------------------------------------------------------------

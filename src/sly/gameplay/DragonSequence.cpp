@@ -362,18 +362,18 @@ DragonBoss::DragonBoss(const objects::ActorInstanceDesc& desc)
             if (auto* point = static_cast<ape::world::ApeObj*>(field_430.Count() > uint32_t(i) ? field_430[i] : nullptr))
                 frame.translation = {point->GetWorld().translation.x, point->GetWorld().translation.y,
                                      point->GetWorld().translation.z, frame.translation.pad};
-            objects::PlacementB193A8 placement(targetDef->name, targetDef, frame, false, nullptr, false);
+            objects::GuideMarkerPlacement placement(targetDef->name, targetDef, frame, false, nullptr, false);
             entity::Entity* target = targetDef->Spawn(&placement);
             headTargets[i] = target;
             if (!target)
                 continue;
             target->SetVisible(false, true, true, true);
-            auto* guide = static_cast<entity::ScriptedObjectB193C8*>(target);
+            auto* guide = static_cast<entity::GuideMarker*>(target);
             guide->SetAnchor(frame);
             if (target->object)
                 target->object->SetVisible(false, true);
             target->SetTimeScale(kHiddenTimeScale, true);
-            guide->guideFlags &= ~entity::ScriptedObjectB193C8::kGuide_Shown;
+            guide->guideFlags &= ~entity::GuideMarker::kGuide_Shown;
         }
     }
 
@@ -543,7 +543,7 @@ namespace {
 enum DragonMessage : uint32_t {
     kDragonMsg_FlameDone = 0x8024237Bu,        // argument: head index; a busy head's flame ended
     kDragonMsg_ProjectileA = 0x82485B95u,      // argument: head layer; passed to the running phase
-    kDragonMsg_ProjectileB = ape::NameHash("FireballHoming"),
+    kDragonMsg_SplineProjectile = ape::NameHash("FireballHoming"),
     kDragonMsg_HudPulse = 0x8D3A9BB0u,
     kDragonMsg_BurnHeld = 0x1B2F8E65u,         // the held fireballs burn up
     kDragonMsg_StartMode2 = ape::NameHash("StartPhase2"),
@@ -644,7 +644,7 @@ void DragonBoss::HandleMessage(const entity::EntityMessage& msg)
         return;
     }
     case kDragonMsg_ProjectileA:
-    case kDragonMsg_ProjectileB:
+    case kDragonMsg_SplineProjectile:
         if (currentPhase)
             currentPhase->ForwardProjectileEvent(heads[msg.argument - kHeadLayerBase], id);
         return;
@@ -1827,13 +1827,13 @@ entity::Entity* DragonBoss::SpawnFireball(const ape::Matrix34& frame, uint32_t k
         return nullptr;
     }
     if (kind == kFireballC) {
-        // Led ahead of the player's ground velocity (with ProjectileB
+        // Led ahead of the player's ground velocity (with SplineProjectile
         // definitions, by their lead time), kept over the arena.
         ape::Vec3 aim = target;
         ape::Vec3 velocity = player->GetVelocity();
         velocity.y = 0.0f;
         if (projectileDef && (projectileDef->classBits & 0x10000u)) {
-            const float lead = static_cast<entity::ProjectileBDef*>(projectileDef)->field_19C;
+            const float lead = static_cast<entity::SplineProjectileDef*>(projectileDef)->field_19C;
             aim = {aim.x + velocity.x * lead, aim.y + velocity.y * lead, aim.z + velocity.z * lead, 0.0f};
         }
         aim.x = std::clamp(aim.x, -kArenaHalfX, kArenaHalfX);
@@ -1873,7 +1873,7 @@ void DragonHomingAction::OnProjectileResult(int result)
 
     entity::Entity* spawned = dragon->SpawnFireball(frame, ape::NameHash("FireballHoming"), dragon->projectileDefAlt);
     if (spawned && spawned->HasTypeBit(16)) {
-        auto* fireball = static_cast<entity::ProjectileB*>(spawned);
+        auto* fireball = static_cast<entity::SplineProjectile*>(spawned);
         fireball->AddRef();
         projectiles.PushBack(fireball);
         float duration = fireball->field_2A0;
@@ -2489,11 +2489,11 @@ void DragonPhase::Reset(bool rearm)
 // Helpers shared with the dragon's other actions.
 void DragonHeadTargetSet(entity::Entity* target, bool active, const ape::Matrix34* placement)
 {
-    auto* guide = static_cast<entity::ScriptedObjectB193C8*>(target);
+    auto* guide = static_cast<entity::GuideMarker*>(target);
     if (active)
-        guide->guideFlags |= entity::ScriptedObjectB193C8::kGuide_Shown;
+        guide->guideFlags |= entity::GuideMarker::kGuide_Shown;
     else
-        guide->guideFlags &= ~entity::ScriptedObjectB193C8::kGuide_Shown;
+        guide->guideFlags &= ~entity::GuideMarker::kGuide_Shown;
     if (placement)
         guide->SetAnchor(*placement);
 }

@@ -70,13 +70,13 @@ uint32_t HudState(const hud::HudObject* element)
 
 hud::HudScreen* FindScreen(uint32_t name)
 {
-    return static_cast<hud::HudScreen*>(hud::FindType2(name));
+    return static_cast<hud::HudScreen*>(hud::FindScreen(name));
 }
 
 // The screen exists and is shown (its intro is over).
 bool ScreenShown(uint32_t name)
 {
-    const hud::HudObject* screen = hud::FindType2(name);
+    const hud::HudObject* screen = hud::FindScreen(name);
     return screen && HudState(screen) == 3;
 }
 
@@ -319,12 +319,12 @@ static void UpdateTransition(SlyGame& game)
         {
             // Wait until a loading screen is up (or, without any, the fade is
             // over).
-            const bool hasLoading = hud::FindType2(kLoadingScreen) != nullptr;
+            const bool hasLoading = hud::FindScreen(kLoadingScreen) != nullptr;
             const bool ready = ScreenShown(kPauseScreen) || ScreenShown(kLoadingScreen) ||
                                (!hasLoading && ScreenShown(kSwitchScreen)) ||
                                (!hasLoading && ScreenShown(kPlainLoadingScreen)) ||
-                               (!hud::FindType2(kSwitchScreen) && !hasLoading &&
-                                !hud::FindType2(kPlainLoadingScreen) && !game.screenFade.active);
+                               (!hud::FindScreen(kSwitchScreen) && !hasLoading &&
+                                !hud::FindScreen(kPlainLoadingScreen) && !game.screenFade.active);
             if (!ready)
                 break;
         }
@@ -426,7 +426,7 @@ static void UpdateTransition(SlyGame& game)
                 else
                     game.screenFade.Start(g_gameFadeTime.Get(), ape::xml::Color8{0, 0, 0, 0xFF},
                                           ape::xml::Color8{0, 0, 0, 0}, true, false);
-            } else if (hud::HudObject* screen = hud::FindType2(kSwitchScreen)) {
+            } else if (hud::HudObject* screen = hud::FindScreen(kSwitchScreen)) {
                 screen->SetActive(false);
             }
             game.transitionTime += 0.01f;
@@ -435,7 +435,7 @@ static void UpdateTransition(SlyGame& game)
         } else {
             if (game.GetState(0) == 0)
                 g_tickWithoutRenderOverlap = false;
-            const hud::HudObject* screen = hud::FindType2(kSwitchScreen);
+            const hud::HudObject* screen = hud::FindScreen(kSwitchScreen);
             if ((screen && HudState(screen) == 0) || (!screen && !game.screenFade.active)) {
                 game.transition = 0;
                 game.transitionTime = 0.0f;

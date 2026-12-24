@@ -208,11 +208,11 @@ PhysicalEntityDef::PhysicalEntityDef(const PhysicalEntityDefDesc& desc)
                                            (defFlags & kDefFlag_HighQuality) != 0);
 }
 
-// -- Projectile and ProjectileB ---------------------------------------------------
+// -- Projectile and SplineProjectile ---------------------------------------------------
 namespace {
 
 constexpr uint32_t kClass_Projectile = 0x4000;
-constexpr uint32_t kClass_ProjectileB = 0x10000;
+constexpr uint32_t kClass_SplineProjectile = 0x10000;
 
 struct ProjectileDefDesc : PhysicalEntityDefDesc {
     explicit ProjectileDefDesc(const EntityDefDesc& loader) : PhysicalEntityDefDesc(loader)
@@ -270,10 +270,10 @@ void ProjectileDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* 
     elem->GetBool(0x99A462A8u, &field_178, defaultFlag);
 }
 
-struct ProjectileBDefDesc : PhysicalEntityDefDesc {
-    explicit ProjectileBDefDesc(const EntityDefDesc& loader) : PhysicalEntityDefDesc(loader)
+struct SplineProjectileDefDesc : PhysicalEntityDefDesc {
+    explicit SplineProjectileDefDesc(const EntityDefDesc& loader) : PhysicalEntityDefDesc(loader)
     {
-        classBits |= kClass_ProjectileB;
+        classBits |= kClass_SplineProjectile;
     }
     float field_158[4] = {1.0f, 0.5f, 1.0f, 0.0f};   // 0x158
     float field_168 = 1.0f;                          // 0x168
@@ -282,14 +282,14 @@ struct ProjectileBDefDesc : PhysicalEntityDefDesc {
                const EntityDef* parent);
 };
 
-// @func 0x000C5B30 ProjectileBDefDesc::Parse
-void ProjectileBDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+// @func 0x000C5B30 SplineProjectileDefDesc::Parse
+void SplineProjectileDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                const EntityDefDesc& loader, const EntityDef* parent)
 {
     PhysicalEntityDefDesc::Parse(root, elem, loader, parent);
     float defaults[4] = {1.0f, 0.5f, 1.0f, 0.0f};
-    if (parent && (parent->classBits & kClass_ProjectileB)) {
-        const auto* projectile = static_cast<const ProjectileBDef*>(parent);
+    if (parent && (parent->classBits & kClass_SplineProjectile)) {
+        const auto* projectile = static_cast<const SplineProjectileDef*>(parent);
         defaults[0] = projectile->field_194;
         defaults[1] = projectile->field_198;
         defaults[2] = projectile->field_19C;
@@ -322,13 +322,13 @@ EntityDef* CreateProjectileDef(ape::xml::XmlElement* root, ape::xml::XmlElement*
     return def;
 }
 
-// @func 0x000C5DC8 CreateProjectileBDef
-EntityDef* CreateProjectileBDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+// @func 0x000C5DC8 CreateSplineProjectileDef
+EntityDef* CreateSplineProjectileDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                                 const EntityDef* parent)
 {
-    ProjectileBDefDesc desc(loader);
+    SplineProjectileDefDesc desc(loader);
     desc.Parse(root, elem, loader, parent);
-    auto* def = new ProjectileBDef(desc);
+    auto* def = new SplineProjectileDef(desc);
     def->field_194 = desc.field_158[0];
     def->field_198 = desc.field_158[1];
     def->field_19C = desc.field_158[2];

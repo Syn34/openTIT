@@ -1,5 +1,5 @@
-// openTIT - Sound actors that carry trigger volumes: SoundActorB16DB0 (damage
-// triggers) and SoundActorB17008 (wind triggers). Each of the six volumes of
+// openTIT - Sound actors that carry trigger volumes: DamageVolumeActor (damage
+// triggers) and WindVolumeActor (wind triggers). Each of the six volumes of
 // the definition (or, for B16DB0, of the placement) with a non-zero size gets
 // a phantom and a trigger entity named "<actor>_trgNN"; the volumes sit on a
 // bone or world object of the actor, or on the actor itself.
@@ -121,12 +121,12 @@ void PlaceTriggers(Actor& actor, Follows follows)
 
 } // namespace
 
-// -- SoundActorB16DB0 ------------------------------------------------------------------
+// -- DamageVolumeActor ------------------------------------------------------------------
 
-// @func 0x001C6528 SoundActorB16DB0Def::Spawn
-Entity* SoundActorB16DB0Def::Spawn(EntityPlacement* placement)
+// @func 0x001C6528 DamageVolumeActorDef::Spawn
+Entity* DamageVolumeActorDef::Spawn(EntityPlacement* placement)
 {
-    objects::SoundActorB16DB0InstanceDesc desc(InstanceName(placement), this);
+    objects::DamageVolumeActorInstanceDesc desc(InstanceName(placement), this);
     desc.typeBits[1] |= 0x80000u;
     for (int i = 0; i < 7; ++i)
         desc.slotTimes[i] = slotSounds[i].duration;
@@ -138,26 +138,26 @@ Entity* SoundActorB16DB0Def::Spawn(EntityPlacement* placement)
         desc.flags_2E0 |= 1u << 30;
     desc.typeBits[1] |= 0x400000u;
     placement->FillInstanceDesc(desc);
-    auto* actor = new SoundActorB16DB0(desc);
+    auto* actor = new DamageVolumeActor(desc);
     actor->OnSpawn();
     return actor;
 }
 
-// @func 0x001C5A80 SoundActorB16DB0::SoundActorB16DB0
-SoundActorB16DB0::SoundActorB16DB0(const objects::SoundActorB16DB0InstanceDesc& desc)
-    : SoundActor(desc), attachedName(desc.field_F4), splineName(desc.field_F0),
+// @func 0x001C5A80 DamageVolumeActor::DamageVolumeActor
+DamageVolumeActor::DamageVolumeActor(const objects::DamageVolumeActorInstanceDesc& desc)
+    : GadgetActor(desc), attachedName(desc.field_F4), splineName(desc.field_F0),
       rangeSqA(desc.field_F8 >= 0.0f ? desc.field_F8 * desc.field_F8 : -1.0f),
       holdTime(desc.field_FC >= 0.0f ? desc.field_FC * desc.field_FC : -1.0f)
 {
-    const auto* d = static_cast<const SoundActorB16DB0Def*>(desc.def);
+    const auto* d = static_cast<const DamageVolumeActorDef*>(desc.def);
     occupancyFlags &= 0x03FFFFFFu;
     if (desc.flags_2E0 & (1u << 30))
         occupancyFlags |= kOccupancy_Bit26;
 
     // The placement's volumes replace the definition's when it gave any.
     const bool placed = (desc.flags_2E0 & (1u << 31)) != 0;
-    auto volumeAt = [&](int i) -> const objects::SoundActorB16DB0Record& { return desc.records.records[i]; };
-    for (int i = 0; i < SoundActorB16DB0Def::kVolumeCount; ++i) {
+    auto volumeAt = [&](int i) -> const objects::DamageVolumeActorRecord& { return desc.records.records[i]; };
+    for (int i = 0; i < DamageVolumeActorDef::kVolumeCount; ++i) {
         Tracked& record = tracked[i];
         record.phantom = nullptr;
         record.entity = nullptr;
@@ -172,7 +172,7 @@ SoundActorB16DB0::SoundActorB16DB0(const objects::SoundActorB16DB0InstanceDesc& 
     if ((d->options & ((1u << 30) | (1u << 29))) && splineName != 0)
         occupancyFlags |= kOccupancy_LookupPending;
 
-    for (int i = 0; i < SoundActorB16DB0Def::kVolumeCount; ++i) {
+    for (int i = 0; i < DamageVolumeActorDef::kVolumeCount; ++i) {
         const ape::Vec3& halfExtents = placed ? volumeAt(i).field_10 : d->volumes[i].field_10;
         const bool aabb = placed ? volumeAt(i).field_44 : d->volumes[i].field_44;
         const uint32_t reactType = placed ? volumeAt(i).field_40 : d->volumes[i].field_40;
@@ -214,25 +214,25 @@ SoundActorB16DB0::SoundActorB16DB0(const objects::SoundActorB16DB0InstanceDesc& 
     }
 }
 
-// @func 0x001C5738 SoundActorB16DB0::VolumeTransform
+// @func 0x001C5738 DamageVolumeActor::VolumeTransform
 // NOTE: always the definition's volume, even when the placement supplied the volumes.
-ape::Matrix34 SoundActorB16DB0::VolumeTransform(int index) const
+ape::Matrix34 DamageVolumeActor::VolumeTransform(int index) const
 {
-    const auto* d = static_cast<const SoundActorB16DB0Def*>(def);
+    const auto* d = static_cast<const DamageVolumeActorDef*>(def);
     const Tracked& record = tracked[index];
     return AttachedVolumeTransform(*this, d->volumes[index], record.attachObject, record.attachBone);
 }
 
-// @func 0x001C7C5C SoundActorB16DB0::SetTransform
-void SoundActorB16DB0::SetTransform(const ape::Matrix34& m)
+// @func 0x001C7C5C DamageVolumeActor::SetTransform
+void DamageVolumeActor::SetTransform(const ape::Matrix34& m)
 {
     ActorEntity::SetTransform(m);
-    const auto* d = static_cast<const SoundActorB16DB0Def*>(def);
+    const auto* d = static_cast<const DamageVolumeActorDef*>(def);
     PlaceTriggers(*this, [d](int i) { return d->volumes[i].field_45; });
 }
 
-// @func 0x001C7268 SoundActorB16DB0::UpdatePlayerRange
-void SoundActorB16DB0::UpdatePlayerRange()
+// @func 0x001C7268 DamageVolumeActor::UpdatePlayerRange
+void DamageVolumeActor::UpdatePlayerRange()
 {
     if (!(holdTime > 0.0f))
         return;
@@ -251,10 +251,10 @@ void SoundActorB16DB0::UpdatePlayerRange()
     }
 }
 
-// @func 0x001C78C8 SoundActorB16DB0::Update
-bool SoundActorB16DB0::Update(float dt)
+// @func 0x001C78C8 DamageVolumeActor::Update
+bool DamageVolumeActor::Update(float dt)
 {
-    if (!SoundActor::Update(dt))
+    if (!GadgetActor::Update(dt))
         return false;
     if (occupancyFlags & kOccupancy_LookupPending) {
         // The spline: the script's object variable of that name, a spline
@@ -276,27 +276,27 @@ bool SoundActorB16DB0::Update(float dt)
             attached->AddRef();
         occupancyFlags |= kOccupancy_AttachedLookedUp;
     }
-    // NOTE: entity flag bit 9 (+0xAC), see SoundActorB17008::Update.
+    // NOTE: entity flag bit 9 (+0xAC), see WindVolumeActor::Update.
     if (flags & 0x00000200u)
         PlaceTriggers(*this, [this](int i) { return tracked[i].followAttach; });
     UpdateOccupancy();
     return true;
 }
 
-// @func 0x001C7348 SoundActorB16DB0::UpdateOccupancy
+// @func 0x001C7348 DamageVolumeActor::UpdateOccupancy
 // Bit 29 (occupied): with an attached trigger, someone inside it (the
 // sequence resumes when that starts); else a player within the second
 // range, or (with a spline) a player on that spline as a rail of kind 2-15
 // together with definition options 29 (occupied on the rail) / 28 (off it),
 // which also reset or restore the state timer. Bit 28: a player within the
 // first range while unoccupied; its changes drive the script states.
-void SoundActorB16DB0::UpdateOccupancy()
+void DamageVolumeActor::UpdateOccupancy()
 {
     constexpr uint32_t kScript_Entered = 0x811462A2u;       // NOTE: names unknown
     constexpr uint32_t kScript_Left = 0xDCF3647Cu;
     constexpr uint32_t kScript_FreedNear = 0x6A8ADB82u;
     constexpr uint32_t kScript_FreedAway = 0xEE0D84CBu;
-    const auto* d = static_cast<const SoundActorB16DB0Def*>(def);
+    const auto* d = static_cast<const DamageVolumeActorDef*>(def);
     if (!d)
         return;
     const bool wasOccupied = (occupancyFlags & kOccupancy_Bit29) != 0;
@@ -362,30 +362,30 @@ void SoundActorB16DB0::UpdateOccupancy()
         animScript->SetStateAndUpdate(near ? kScript_Entered : kScript_Left);
 }
 
-// -- SoundActorB17008 ------------------------------------------------------------------
+// -- WindVolumeActor ------------------------------------------------------------------
 
-// @func 0x001C96B8 SoundActorB17008Def::Spawn
-Entity* SoundActorB17008Def::Spawn(EntityPlacement* placement)
+// @func 0x001C96B8 WindVolumeActorDef::Spawn
+Entity* WindVolumeActorDef::Spawn(EntityPlacement* placement)
 {
-    objects::SoundActorInstanceDesc desc(InstanceName(placement), this);
+    objects::GadgetActorInstanceDesc desc(InstanceName(placement), this);
     desc.typeBits[1] |= 0x80000u;
     for (int i = 0; i < 7; ++i)
         desc.slotTimes[i] = slotSounds[i].duration;
     desc.typeBits[1] |= 0x800000u;
     placement->FillInstanceDesc(desc);
-    auto* actor = new SoundActorB17008(desc);
+    auto* actor = new WindVolumeActor(desc);
     actor->OnSpawn();
     return actor;
 }
 
-// @func 0x001C8DB8 SoundActorB17008::SoundActorB17008
+// @func 0x001C8DB8 WindVolumeActor::WindVolumeActor
 // NOTE: the console builds the AABB phantoms with the definition's
 // collision filter (+0x190, always 22); the port's volume factory picks the
 // trigger default.
-SoundActorB17008::SoundActorB17008(const objects::SoundActorInstanceDesc& desc) : SoundActor(desc)
+WindVolumeActor::WindVolumeActor(const objects::GadgetActorInstanceDesc& desc) : GadgetActor(desc)
 {
-    const auto* d = static_cast<const SoundActorB17008Def*>(desc.def);
-    for (int i = 0; i < SoundActorB17008Def::kVolumeCount; ++i) {
+    const auto* d = static_cast<const WindVolumeActorDef*>(desc.def);
+    for (int i = 0; i < WindVolumeActorDef::kVolumeCount; ++i) {
         tracked[i].phantom = nullptr;
         tracked[i].entity = nullptr;
         ResolveAttachPoint(*this, d->volumes[i].field_00, tracked[i]);
@@ -393,8 +393,8 @@ SoundActorB17008::SoundActorB17008(const objects::SoundActorInstanceDesc& desc) 
 
     // A wind trigger for every volume with a size, disabled until the
     // actor's states turn it on.
-    for (int i = 0; i < SoundActorB17008Def::kVolumeCount; ++i) {
-        const SoundActorB17008Def::Volume& volume = d->volumes[i];
+    for (int i = 0; i < WindVolumeActorDef::kVolumeCount; ++i) {
+        const WindVolumeActorDef::Volume& volume = d->volumes[i];
         if (!HasSize(volume.field_10))
             continue;
         const ape::Matrix34 transform = VolumeTransform(i);
@@ -429,31 +429,31 @@ SoundActorB17008::SoundActorB17008(const objects::SoundActorInstanceDesc& desc) 
     }
 }
 
-// @func 0x001C8A74 SoundActorB17008::VolumeTransform
-ape::Matrix34 SoundActorB17008::VolumeTransform(int index) const
+// @func 0x001C8A74 WindVolumeActor::VolumeTransform
+ape::Matrix34 WindVolumeActor::VolumeTransform(int index) const
 {
-    const auto* d = static_cast<const SoundActorB17008Def*>(def);
+    const auto* d = static_cast<const WindVolumeActorDef*>(def);
     const Tracked& record = tracked[index];
     return AttachedVolumeTransform(*this, d->volumes[index], record.attachObject, record.attachBone);
 }
 
-// @func 0x001C9C18 SoundActorB17008::SetTransform
-void SoundActorB17008::SetTransform(const ape::Matrix34& m)
+// @func 0x001C9C18 WindVolumeActor::SetTransform
+void WindVolumeActor::SetTransform(const ape::Matrix34& m)
 {
     ActorEntity::SetTransform(m);
-    const auto* d = static_cast<const SoundActorB17008Def*>(def);
+    const auto* d = static_cast<const WindVolumeActorDef*>(def);
     PlaceTriggers(*this, [d](int i) { return d->volumes[i].field_41; });
 }
 
-// @func 0x001C9A28 SoundActorB17008::Update
-bool SoundActorB17008::Update(float dt)
+// @func 0x001C9A28 WindVolumeActor::Update
+bool WindVolumeActor::Update(float dt)
 {
-    if (!SoundActor::Update(dt))
+    if (!GadgetActor::Update(dt))
         return false;
     // NOTE: entity flag bit 9 (+0xAC) is set while the actor is carried by
     // something else; its volumes then follow every frame.
     if (flags & 0x00000200u) {
-        const auto* d = static_cast<const SoundActorB17008Def*>(def);
+        const auto* d = static_cast<const WindVolumeActorDef*>(def);
         PlaceTriggers(*this, [d](int i) { return d->volumes[i].field_41; });
     }
     return true;

@@ -108,7 +108,7 @@ bool RecordPassesCheapTests(const ApeVisibilityContext& context, const ApeVisRec
 bool SelectLodAndFade(const ApeVisibilityContext& context, const ApeVisRecord& record,
                       uint8_t& lod, uint8_t& alpha)
 {
-    alpha = record.byteA8;
+    alpha = record.opacity;
     lod = 0xFF;
     const Vec3& camera = context.cameraFrame.translation;
     const float dx = record.world.translation.x - camera.x;

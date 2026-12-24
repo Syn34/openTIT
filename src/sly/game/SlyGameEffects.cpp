@@ -584,7 +584,7 @@ void SlyGame::CollectPickup(uint32_t player, entity::Entity* pickup, bool silent
 {
     if (player == 0xFFFFFFFFu)
         return;
-    const auto* def = static_cast<const entity::TargetableCLinkedDef*>(pickup->def);
+    const auto* def = static_cast<const entity::CollectItemDef*>(pickup->def);
     const uint32_t kind = def->rewardKind;
     // The value is a float for health and time, a count for coins, bombs and
     // power, a name hash for abilities.

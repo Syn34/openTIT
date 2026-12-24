@@ -38,24 +38,21 @@ void PlayerEnableButton(WorldObject* player, uint32_t button, bool enable);
 // of +0x180 when class flag 0x400 (+0xC8) is set.
 void PlayerSetControlEnabled(WorldObject* player, bool enable);
 
-// Virtual slot 7 of entities (two integer arguments).
-// NOTE: OpenBinocucom calls it with (0, 0) then (1, 7); meaning unknown.
-void EntityVirtualCommand(WorldObject* entity, int a, int b);
+// Puts layer `a` of the entity's state machine into state `b` (virtual slot 7).
+void EntitySetState(WorldObject* entity, int a, int b);
 
 // ---------------------------------------------------------------------------
 // Game world (0x00F65CA0) and game state (0x00F64C20)
 
-// 0x00489EAC: if the world object +0x12847C is flagged (bit 31 of +0xA4),
-// runs 0x00425E54 on it. NOTE: purpose unknown.
-void GameWorldResumeObject12847C();
-// Byte +0xA15 of the game-state object +0x50 (if present). NOTE: a pause
-// permission flag.
-void GameStateSetPauseFlag(bool value);
+// Finishes bringing a treasure back to the hideout (0x00489EAC).
+void CompleteReturnTreasure();
+// Stops or continues the running goal's timer.
+void GoalTimerSetPaused(bool value);
 // 0x00488DF4: shows an overlay picture by name with a 2D scale and offset.
 void GameWorldShowOverlay(const char* name, const float scale[2], const float offset[2]);
 
 // 0x00468C40 on the world's screen fader (+0x128290): fades from `start` to
-// `end` over `duration` seconds. NOTE: `flag` meaning unknown.
+// `end` over `duration` seconds; `flag`: see ScreenFade::Start.
 void ScreenColorFade(const ape::xml::Color8& start, const ape::xml::Color8& end, float duration, bool flag);
 // 0x0046C3B8: queues the script `script` of library `library` as a cut scene,
 // with optional texts and a spawn point index.
@@ -83,9 +80,9 @@ constexpr uint32_t kUserTag_EntityAlt = ape::NameHash("Entity");
 bool EntityHasClassFlag2(const WorldObject* entity, uint32_t mask);
 constexpr uint32_t kEntityClass2_Character = 0x08;  // NOTE: inferred from use
 // Character resets used by script command 0x8D0B7E84 (0x001F4460, 0x001ED9D4).
-// NOTE: what each resets is unknown.
-void CharacterReset1F4460(WorldObject* character);
-void CharacterReset1ED9D4(WorldObject* character);
+// The target range puts its props away / lets go of everything it owns.
+void TargetRangePutAwayProps(WorldObject* character);
+void TargetRangeReleaseAllOwned(WorldObject* character);
 // Sets bits of the game world option byte +0x2D.
 void SetGameWorldFlag2D(uint8_t mask, bool value);
 // 0x002ABD08: sets a mode of the binocucom gadget.
@@ -100,12 +97,12 @@ void BinocucomSetPower(float power);
 void BinocucomSetViewType(void* binocucom, int type);
 // 0x002AA9C8 (static): script name the binocucom runs.
 void BinocucomSetScript(uint32_t scriptName);
-// Console global 0x010592F4. NOTE: what the rate drives is unknown.
-void SetGlobalRate010592F4(float rate);
+// How fast the binocucom's power goes down (0x010592F4).
+void BinocucomSetPowerRate(float rate);
 // World objects of kind 8 (bits 10-15 of +4): render instances.
 bool ObjectIsRenderInstance(const ape::ApeRefCounted* object);
-// Virtual slot 13 of render instances: alpha 0-255. NOTE: `flag` meaning unknown.
-void RenderInstanceSetAlpha(ape::ApeRefCounted* object, uint8_t alpha, bool flag);
+// Opacity of a render instance, 0-255; `flag`: its children too.
+void RenderInstanceSetOpacity(ape::ApeRefCounted* object, uint8_t alpha, bool flag);
 // Character abilities: byte offset of an ability record by name (0x001205AC),
 // -1 if unknown; bit 6 (blocked) / bit 7 (enabled) of record +0x290.
 int CharacterFindAbility(uint32_t abilityName);
@@ -134,8 +131,8 @@ void ControllerRumble(int controllerIndex, float strength, float duration);
 void TextFieldApplyVar(TextField* text, ape::ApeAnimScriptVar* var);
 // Stores the text in the running job (job manager +0x28, Episode::StoreText).
 void TextDisplayShowMessage(const TextField& text);
-// Float +0xA0C of the game-state object +0x50 (if present). NOTE: a limit, meaning unknown.
-void GameStateSetLimit(float limit);
+// Seconds left on the running goal's timer.
+void GoalTimerSetRemaining(float limit);
 // The world's nine player character slots (+0x1280F0).
 constexpr int kPlayerCharacterSlots = 9;
 WorldObject* PlayerCharacterSlot(int index);
@@ -153,10 +150,9 @@ void SplineFollowerSetAxis(void* follower, uint32_t axis, uint32_t part, bool do
 void SplineFollowerSetFreeMotion(void* follower, float value, float rate);
 // Sets or clears bits of the 64-bit entity flags +0xB8.
 void EntitySetFlags64(WorldObject* entity, uint64_t mask, bool set);
-// Entity virtual slots 44 and 54 (one bool each). NOTE: on/off switches,
-// exact meaning unknown.
-void EntityVirtualSwitch44(WorldObject* entity, bool value);
-void EntityVirtualSwitch54(WorldObject* entity, bool value);
+// Entity virtual slots 44 (active or asleep) and 54 (flag bit 5).
+void EntitySetActive(WorldObject* entity, bool value);
+void EntitySetFlag20(WorldObject* entity, bool value);
 // Entity behaviour object (+0xF4), may be null.
 void* EntityBrain(WorldObject* entity);
 // 0x0005BA08 on the MsDecibel boss behaviour: two point instances by name
@@ -169,13 +165,13 @@ float EntityMaxHealth(WorldObject* entity);
 void EntitySetHealth(WorldObject* entity, float health);
 void EntityHeal(WorldObject* entity, float amount);
 void EntityClearStatus(WorldObject* entity, uint32_t mask);
-// Game world 0x0048C82C (value) and 0x0048C840 (reset). NOTE: meaning unknown.
-void GameWorldSetValue48C82C(float value);
-void GameWorldResetValue48C840();
-// 0x0035B908 on the global 0x00F64D48 and bit 20 of the result's +0x3C0.
-// NOTE: probably a HUD object; meaning unknown.
-void* FindObject35B908();
-void Object35B908SetFlag(void* object, bool value);
+// How much height counts in the distance that picks a model's detail
+// (0x0048C82C), and back to the level's own value (0x0048C840).
+void GameWorldSetLodYInfluence(float value);
+void GameWorldResetLodYInfluence();
+// The map screen ("MapMenu") and bit 20 of its flags.
+void* FindMapElement();
+void MapElementSetFlag20(void* object, bool value);
 // Interaction component of an entity (0x000D93FC), bit 12 of its +0x28 enables it.
 void* EntityInteraction(WorldObject* entity);
 void InteractionSetEnabled(void* interaction, bool enabled);
@@ -191,8 +187,8 @@ void PlayerSetLeashEnabled(WorldObject* player, bool enabled);
 // Light group mask of render instances (+0x124; setter 0x00580AF0).
 uint32_t RenderInstanceLightGroupMask(const ape::ApeRefCounted* object);
 void RenderInstanceSetLightGroupMask(ape::ApeRefCounted* object, uint32_t mask);
-// 0x002AB5F8 (static on the binocucom class). NOTE: a second power value.
-void BinocucomSetPower2(float power);
+// The binocucom's full power (0x002AB5F8).
+void BinocucomSetPowerMax(float power);
 
 // 0x00449E48: starts a music track (two flags, meanings unknown).
 void MusicPlay(audio::SoundName* music, bool flag18, bool flag19);
@@ -237,8 +233,8 @@ void RenderInstanceRefresh(ape::ApeRefCounted* object);
 void* EntitySkin(WorldObject* entity);
 void SkinSetScript(void* skin, uint32_t script, int partIndex);
 
-// Console global 0x0108562C. NOTE: meaning unknown.
-void SetGlobalValue0108562C(float value);
+// Speed of the Spark Runner's ball on rails (0x0108562C).
+void SetSparkRunnerRailSpeed(float value);
 // Entity time scale (0x000DAB90 with the entity tag).
 void EntitySetTimeScale(WorldObject* entity, float scale);
 // Game world time channels (+0x128588 + index * 12: scale, duration, flag).
@@ -255,8 +251,8 @@ void EntityRunScript(WorldObject* entity, uint32_t script);
 void WeaponSetShooting(void* weapon, bool shooting);
 // 0x00489A60 on the game world: shows a prompt for the player.
 void GameWorldShowPrompt(WorldObject* player, const char* message, const char* buttons, bool optionA, bool optionB);
-// 0x00482B20 on the game world. NOTE: meaning unknown.
-void GameWorldCall482B20(bool force);
+// Shows the level's headline (0x00482B20).
+void GameWorldShowLevelHeadline(bool force);
 
 // 0x00363A3C on a HUD object: shows a text (null keeps the current one) for
 // `displayTime` seconds. NOTE: flag meanings partly unknown; the console also

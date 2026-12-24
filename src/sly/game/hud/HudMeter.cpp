@@ -191,7 +191,7 @@ HudMeter::HudMeter(HudObjectDef* def_) : HudObject(0, def_)
     const ape::Vec3& zero = ape::world::kWorldZero;
     if (def->baseOffset.x == zero.x && def->baseOffset.y == zero.y && def->baseOffset.z == zero.z)
         baseOffset = g_defaultHudOffset;
-    typeFlags |= kHud_Type8;
+    typeFlags |= kHud_HealthMeter;
     player_ = info.player;
     fillA_ = FindFillGeometry(info.fillA);
     fillB_ = FindFillGeometry(info.fillB);
@@ -395,7 +395,7 @@ HudPowMeter::HudPowMeter(HudObjectDef* def_) : HudObject(0, def_)
     const HudObjectDef::PowMeterDef& info = def->pow;
     holdTime_ = info.holdTime;
     drainTime_ = info.drainTime;
-    typeFlags |= kHud_Type10;
+    typeFlags |= kHud_PowMeter;
     player_ = info.player;
     fillA_ = FindFillGeometry(info.fillA);
     fillB_ = FindFillGeometry(info.fillB);
@@ -572,7 +572,7 @@ HudMeter* CreateMeter(uint32_t name)
 {
     if (!name)
         return nullptr;
-    HudObjectDef* def = FindDef(name, kHud_Type8);
+    HudObjectDef* def = FindDef(name, kHud_HealthMeter);
     if (!def)
         return nullptr;
     auto* meter = new HudMeter(def);
@@ -593,7 +593,7 @@ void UpdatePowMeter()
     }
     if (!hud.powMeterName)
         return;
-    HudObjectDef* def = FindDef(hud.powMeterName, kHud_Type10);
+    HudObjectDef* def = FindDef(hud.powMeterName, kHud_PowMeter);
     if (!def)
         return;
     auto* pow = new HudPowMeter(def);

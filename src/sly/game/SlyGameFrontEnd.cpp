@@ -111,7 +111,7 @@ bool g_settingsNotYours = false;
 
 hud::HudHideoutMenu* FrontEndMenu()
 {
-    return static_cast<hud::HudHideoutMenu*>(hud::FindActiveType200());
+    return static_cast<hud::HudHideoutMenu*>(hud::FindActiveMenu());
 }
 
 void Advance(SlyGame& game, uint32_t layer)
@@ -574,7 +574,7 @@ bool UpdateMovieList(SlyGame& game, bool& skipSystems)
 void UpdateFrontEndPrompt(SlyGame& game, float dt)
 {
     game.UpdateWorld(dt);
-    if (auto* prompt = static_cast<hud::HudArElement*>(hud::FindType20000(kPromptElement))) {
+    if (auto* prompt = static_cast<hud::HudArElement*>(hud::FindPrompt(kPromptElement))) {
         hud::HudHideoutMenu* menu = FrontEndMenu();
         const bool answered = game.StateData(1)[0] != 0;
         if (!answered && !HudShownFlag(prompt) && menu && HudGone(menu)) {
@@ -844,11 +844,11 @@ void UpdateMovieState(SlyGame& game)
         return;
 
     if (game.GetState(0) == 3) {
-        if (auto* plain = hud::FindType2(kScreen_PlainLoading)) {
+        if (auto* plain = hud::FindScreen(kScreen_PlainLoading)) {
             static_cast<hud::HudScreen*>(plain)->locked = false;
             plain->Refresh();
         }
-        if (auto* screen = hud::FindType2(kScreen_Switch)) {
+        if (auto* screen = hud::FindScreen(kScreen_Switch)) {
             static_cast<hud::HudScreen*>(screen)->locked = false;
             screen->Refresh();
         }

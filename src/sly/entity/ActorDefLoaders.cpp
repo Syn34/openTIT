@@ -52,7 +52,7 @@ const Def* SameClassParent2(const EntityDef* parent, uint32_t classType)
     return parent && (parent->registryFlags & classType) ? static_cast<const Def*>(parent) : nullptr;
 }
 
-constexpr uint32_t kType_SoundActor = 0x80000;
+constexpr uint32_t kType_GadgetActor = 0x80000;
 
 // -- ActorGroup ------------------------------------------------------------------
 constexpr uint32_t kType_ActorGroup = 0x2000;
@@ -86,11 +86,11 @@ void ActorGroupDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* 
     elem->GetBool(0x317F6BB4u, &field_F0, defaultFlag);
 }
 
-// -- HitCounterActor -------------------------------------------------------------
+// -- DamageMoverActor -------------------------------------------------------------
 constexpr uint32_t kType_HitCounter = 0x4000;
 
-struct HitCounterActorDefDesc : ClassDefDesc {
-    explicit HitCounterActorDefDesc(const EntityDefDesc& loader) : ClassDefDesc(loader, kType_HitCounter) {}
+struct DamageMoverActorDefDesc : ClassDefDesc {
+    explicit DamageMoverActorDefDesc(const EntityDefDesc& loader) : ClassDefDesc(loader, kType_HitCounter) {}
     float field_E0[5] = {};     // 0xE0 attributes 0x8722570B, 0x1E6104E5, "InterpSpeed", "DecaySpeed", "FinishedTime"
     int32_t field_F4 = -1;      // 0xF4 attribute 0x4C238808, one-based in the file
     uint32_t flags_F8 = 0;      // 0xF8 bits 31 (0x609A61B6) and 30 (0x994327AD)
@@ -99,15 +99,15 @@ struct HitCounterActorDefDesc : ClassDefDesc {
                const EntityDef* parent);
 };
 
-// @func 0x001AB190 HitCounterActorDefDesc::Parse
-void HitCounterActorDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+// @func 0x001AB190 DamageMoverActorDefDesc::Parse
+void DamageMoverActorDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                    const EntityDefDesc& loader, const EntityDef* parent)
 {
     ActorDefDesc::Parse(root, elem, loader, parent);
     float defaults[5] = {};
     int32_t defaultIndex = -1;
     uint32_t defaultFlags = 0x80000000u;
-    if (const auto* counter = SameClassParent<HitCounterActorDef>(parent, kType_HitCounter)) {
+    if (const auto* counter = SameClassParent<DamageMoverActorDef>(parent, kType_HitCounter)) {
         for (int i = 0; i < 5; ++i)
             defaults[i] = counter->field_130[i];
         defaultIndex = counter->field_144;
@@ -122,11 +122,11 @@ void HitCounterActorDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElem
     ReadBitAttr(elem, 0x994327ADu, flags_F8, defaultFlags, 30);
 }
 
-// -- WatchActor ------------------------------------------------------------------
+// -- DispenserActor ------------------------------------------------------------------
 constexpr uint32_t kType_Watch = 0x8000;
 
-struct WatchActorDefDesc : ClassDefDesc {
-    explicit WatchActorDefDesc(const EntityDefDesc& loader) : ClassDefDesc(loader, kType_Watch) {}
+struct DispenserActorDefDesc : ClassDefDesc {
+    explicit DispenserActorDefDesc(const EntityDefDesc& loader) : ClassDefDesc(loader, kType_Watch) {}
     uint32_t field_E0 = 0;      // 0xE0 hash "DispensePart"
     uint32_t field_E4 = 0;      // 0xE4 hash 0xB0804865
     float field_E8 = 0.0f;      // 0xE8 attribute 0x80E60B5A
@@ -136,13 +136,13 @@ struct WatchActorDefDesc : ClassDefDesc {
                const EntityDef* parent);
 };
 
-// @func 0x001AC540 WatchActorDefDesc::Parse
-void WatchActorDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+// @func 0x001AC540 DispenserActorDefDesc::Parse
+void DispenserActorDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                               const EntityDef* parent)
 {
     ActorDefDesc::Parse(root, elem, loader, parent);
-    WatchActorDefDesc defaults(loader);
-    if (const auto* watch = SameClassParent<WatchActorDef>(parent, kType_Watch)) {
+    DispenserActorDefDesc defaults(loader);
+    if (const auto* watch = SameClassParent<DispenserActorDef>(parent, kType_Watch)) {
         defaults.field_E0 = watch->field_130;
         defaults.field_E4 = watch->field_134;
         defaults.field_E8 = watch->field_138;
@@ -155,11 +155,11 @@ void WatchActorDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* 
     ReadBitAttr(elem, 0x0CF2D02Bu, flags_EC, defaults.flags_EC, 30);
 }
 
-// -- ActorB15E60 -----------------------------------------------------------------
+// -- PullHookActor -----------------------------------------------------------------
 constexpr uint32_t kType_B15E60 = 0x10000;
 
-struct ActorB15E60DefDesc : ClassDefDesc {
-    explicit ActorB15E60DefDesc(const EntityDefDesc& loader) : ClassDefDesc(loader, kType_B15E60) {}
+struct PullHookActorDefDesc : ClassDefDesc {
+    explicit PullHookActorDefDesc(const EntityDefDesc& loader) : ClassDefDesc(loader, kType_B15E60) {}
     uint32_t field_E0[3] = {};  // 0xE0 hashes "PullSpln", 0xF7DACE90, 0x4A104549
     // 0xEC attributes 0xCEA8E637, 0x06CD2139, 0x0DE78502, 0x0B0BD5E6, 0x285C1380.
     float field_EC[5] = {1.0f, 2.0f, 1.0f, 1.0f, 0.0f};
@@ -168,14 +168,14 @@ struct ActorB15E60DefDesc : ClassDefDesc {
                const EntityDef* parent);
 };
 
-// @func 0x001B2118 ActorB15E60DefDesc::Parse
+// @func 0x001B2118 PullHookActorDefDesc::Parse
 // The first four values are not negative, and the first is at most the second.
-void ActorB15E60DefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+void PullHookActorDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                                const EntityDef* parent)
 {
     ActorDefDesc::Parse(root, elem, loader, parent);
-    ActorB15E60DefDesc defaults(loader);
-    if (const auto* other = SameClassParent<ActorB15E60Def>(parent, kType_B15E60)) {
+    PullHookActorDefDesc defaults(loader);
+    if (const auto* other = SameClassParent<PullHookActorDef>(parent, kType_B15E60)) {
         for (int i = 0; i < 3; ++i)
             defaults.field_E0[i] = other->field_130[i];
         for (int i = 0; i < 5; ++i)
@@ -193,43 +193,43 @@ void ActorB15E60DefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement*
         field_EC[0] = field_EC[1];
 }
 
-// -- ObjectActor (the "Teleporter" element) ---------------------------------------
-constexpr uint32_t kType2_ObjectActor = 0x2;
+// -- TeleporterActor (the "Teleporter" element) ---------------------------------------
+constexpr uint32_t kType2_TeleporterActor = 0x2;
 
-struct ObjectActorDefDesc : ClassDefDesc {
-    explicit ObjectActorDefDesc(const EntityDefDesc& loader)
-        : ClassDefDesc(loader, kType2_ObjectActor, SecondWord{}) {}
+struct TeleporterActorDefDesc : ClassDefDesc {
+    explicit TeleporterActorDefDesc(const EntityDefDesc& loader)
+        : ClassDefDesc(loader, kType2_TeleporterActor, SecondWord{}) {}
     void Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                const EntityDef* parent);
 };
 
-// @func 0x001EB118 ObjectActorDefDesc::Parse
+// @func 0x001EB118 TeleporterActorDefDesc::Parse
 // Nothing of its own: only the actor attributes (a parent of another class
 // earns a warning, stripped).
-void ObjectActorDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+void TeleporterActorDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                                const EntityDef* parent)
 {
     ActorDefDesc::Parse(root, elem, loader, parent);
 }
 
-// -- InteractivePropA ------------------------------------------------------------
-constexpr uint32_t kType2_InteractivePropA = 0x4;
+// -- InteractiveProp ------------------------------------------------------------
+constexpr uint32_t kType2_InteractiveProp = 0x4;
 
-struct InteractivePropAUseDefDesc : ClassDefDesc {
-    explicit InteractivePropAUseDefDesc(const EntityDefDesc& loader)
-        : ClassDefDesc(loader, kType2_InteractivePropA, SecondWord{}) {}
+struct InteractivePropDefDesc : ClassDefDesc {
+    explicit InteractivePropDefDesc(const EntityDefDesc& loader)
+        : ClassDefDesc(loader, kType2_InteractiveProp, SecondWord{}) {}
     uint32_t sharedUse = 0;     // 0xE0 index of the "type" value (only one value is known)
 
     void Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                const EntityDef* parent);
 };
 
-// @func 0x001DBC28 InteractivePropAUseDefDesc::Parse
-void InteractivePropAUseDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+// @func 0x001DBC28 InteractivePropDefDesc::Parse
+void InteractivePropDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                        const EntityDefDesc& loader, const EntityDef* parent)
 {
     ActorDefDesc::Parse(root, elem, loader, parent);
-    const auto* prop = SameClassParent2<InteractivePropAUseDef>(parent, kType2_InteractivePropA);
+    const auto* prop = SameClassParent2<InteractivePropDef>(parent, kType2_InteractiveProp);
     sharedUse = prop ? prop->sharedUse : 0;
     // "type" names one of the known values; anything else earns a warning (stripped).
     static constexpr uint32_t kTypes[1] = {ape::NameHash("Cloak")};
@@ -296,11 +296,11 @@ void SearchlightDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement*
     rotation = QuatFromEuler(angles);
 }
 
-// -- TweenActor ------------------------------------------------------------------
+// -- TargetRangeActor ------------------------------------------------------------------
 constexpr uint32_t kType2_Tween = 0x8;
 
-struct TweenActorDefDesc : ClassDefDesc {
-    explicit TweenActorDefDesc(const EntityDefDesc& loader) : ClassDefDesc(loader, kType2_Tween, SecondWord{})
+struct TargetRangeActorDefDesc : ClassDefDesc {
+    explicit TargetRangeActorDefDesc(const EntityDefDesc& loader) : ClassDefDesc(loader, kType2_Tween, SecondWord{})
     {
         // NOTE: the console clears these damage scales here; the actor
         // parser then overwrites them with its own defaults.
@@ -323,14 +323,14 @@ struct TweenActorDefDesc : ClassDefDesc {
                const EntityDef* parent);
 };
 
-// @func 0x001EC7F8 TweenActorDefDesc::Parse
+// @func 0x001EC7F8 TargetRangeActorDefDesc::Parse
 // Only the "type" index comes from a parent; the other attributes keep the
 // description's values when missing.
-void TweenActorDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+void TargetRangeActorDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                               const EntityDef* parent)
 {
     ActorDefDesc::Parse(root, elem, loader, parent);
-    const auto* tween = SameClassParent2<TweenActorDef>(parent, kType2_Tween);
+    const auto* tween = SameClassParent2<TargetRangeActorDef>(parent, kType2_Tween);
     field_E0 = tween ? tween->field_130 : 0;
     static constexpr uint32_t kTypes[1] = {ape::NameHash("Archery")};
     uint32_t type = 0;
@@ -359,14 +359,14 @@ void TweenActorDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* 
     elem->GetFloat(0x81B5B597u, &field_158, field_158);
 }
 
-// -- InteractivePropB ------------------------------------------------------------
-constexpr uint32_t kType2_InteractivePropB = 0x10;
+// -- TimedStealProp ------------------------------------------------------------
+constexpr uint32_t kType2_TimedStealProp = 0x10;
 
-struct InteractivePropBDefDesc : ClassDefDesc {
-    explicit InteractivePropBDefDesc(const EntityDefDesc& loader)
-        : ClassDefDesc(loader, kType2_InteractivePropB, SecondWord{})
+struct TimedStealPropDefDesc : ClassDefDesc {
+    explicit TimedStealPropDefDesc(const EntityDefDesc& loader)
+        : ClassDefDesc(loader, kType2_TimedStealProp, SecondWord{})
     {
-        // NOTE: overwritten by the actor parser (see TweenActorDefDesc).
+        // NOTE: overwritten by the actor parser (see TargetRangeActorDefDesc).
         damage[0] = damage[2] = damage[4] = damage[7] = damage[9] = 0.0f;
     }
     uint32_t field_E0 = 0;                          // 0xE0
@@ -379,9 +379,9 @@ struct InteractivePropBDefDesc : ClassDefDesc {
                const EntityDef* parent);
 };
 
-// @func 0x001F5938 InteractivePropBDefDesc::Parse
+// @func 0x001F5938 TimedStealPropDefDesc::Parse
 // No parent defaults: missing attributes keep the description's values.
-void InteractivePropBDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+void TimedStealPropDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                     const EntityDefDesc& loader, const EntityDef* parent)
 {
     ActorDefDesc::Parse(root, elem, loader, parent);
@@ -506,16 +506,16 @@ SafeDef::SafeDef(const SafeDefDesc& desc) : ActorDef(desc)
     turnSpeed = desc.field_18C;
 }
 
-// -- InteractivePropC (the player turret prop; definition "InteractivePropADef") ----
+// -- PlayerTurret (the player turret prop; definition "PlayerTurretDef") ----
 namespace {
 constexpr uint32_t kType_TurretProp = 0x40000000;
 } // namespace
 
-struct InteractivePropADefDesc : ClassDefDesc {
-    explicit InteractivePropADefDesc(const EntityDefDesc& loader) : ClassDefDesc(loader, kType_TurretProp) {}
-    ~InteractivePropADefDesc() { ape::FreeIfNotNull(buffer); }
-    InteractivePropADefDesc(const InteractivePropADefDesc&) = delete;
-    InteractivePropADefDesc& operator=(const InteractivePropADefDesc&) = delete;
+struct PlayerTurretDefDesc : ClassDefDesc {
+    explicit PlayerTurretDefDesc(const EntityDefDesc& loader) : ClassDefDesc(loader, kType_TurretProp) {}
+    ~PlayerTurretDefDesc() { ape::FreeIfNotNull(buffer); }
+    PlayerTurretDefDesc(const PlayerTurretDefDesc&) = delete;
+    PlayerTurretDefDesc& operator=(const PlayerTurretDefDesc&) = delete;
     uint32_t field_E0 = 0;                          // 0xE0
     ape::Vec3 field_F0{};                           // 0xF0
     uint32_t field_100 = 0;                         // 0x100
@@ -551,16 +551,16 @@ struct InteractivePropADefDesc : ClassDefDesc {
                const EntityDef* parent);
 };
 
-// @func 0x001DD3F8 InteractivePropADefDesc::Parse
+// @func 0x001DD3F8 PlayerTurretDefDesc::Parse
 // A turret prop parent passes on everything but the vectors, rotations,
 // mode and placement angles (its player name is not inherited either).
 // Seven of the floats are kept in [0, 1].
-void InteractivePropADefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+void PlayerTurretDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                     const EntityDefDesc& loader, const EntityDef* parent)
 {
     ActorDefDesc::Parse(root, elem, loader, parent);
-    InteractivePropADefDesc defaults(loader);
-    if (const auto* prop = SameClassParent<InteractivePropADef>(parent, kType_TurretProp)) {
+    PlayerTurretDefDesc defaults(loader);
+    if (const auto* prop = SameClassParent<PlayerTurretDef>(parent, kType_TurretProp)) {
         defaults.field_E0 = prop->frameObjectName;
         defaults.field_100 = prop->field_150;
         defaults.field_128 = prop->field_178;
@@ -659,8 +659,8 @@ void InteractivePropADefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEle
         floats1B4[i] = std::clamp(floats1B4[i], 0.0f, 1.0f);
 }
 
-// @func 0x001DC5F8 InteractivePropADef::InteractivePropADef
-InteractivePropADef::InteractivePropADef(const InteractivePropADefDesc& desc)
+// @func 0x001DC5F8 PlayerTurretDef::PlayerTurretDef
+PlayerTurretDef::PlayerTurretDef(const PlayerTurretDefDesc& desc)
     : ActorDef(desc), frameObjectName(desc.field_E0), field_140(desc.field_F0), field_150(desc.field_100),
       aimOffset(desc.aimOffset), field_178(desc.field_128), field_17C(desc.field_12C), field_180(desc.field_130),
       rotation190(desc.rotation140), field_1A0(desc.field_150), field_1A1(desc.field_151),
@@ -687,13 +687,13 @@ InteractivePropADef::InteractivePropADef(const InteractivePropADefDesc& desc)
     }
 }
 
-// -- ActorB17990 (the input mover) -------------------------------------------------
+// -- InputMoverActor (the input mover) -------------------------------------------------
 namespace {
 constexpr uint32_t kType2_InputMover = 0x1;
 } // namespace
 
-struct ActorB17990DefDesc : ClassDefDesc {
-    explicit ActorB17990DefDesc(const EntityDefDesc& loader)
+struct InputMoverActorDefDesc : ClassDefDesc {
+    explicit InputMoverActorDefDesc(const EntityDefDesc& loader)
         : ClassDefDesc(loader, kType2_InputMover, SecondWord{})
     {
     }
@@ -735,7 +735,7 @@ uint32_t InputButtonMask(uint32_t buttonName)
     }
 }
 
-void ActorB17990DefDesc::ParseControl(ape::xml::XmlElement* child, const InputMoverControl& defaults)
+void InputMoverActorDefDesc::ParseControl(ape::xml::XmlElement* child, const InputMoverControl& defaults)
 {
     auto setBit = [](uint32_t& word, uint32_t bit, bool on) { word = on ? (word | bit) : (word & ~bit); };
     switch (child->GetNameHash()) {
@@ -811,16 +811,16 @@ void ActorB17990DefDesc::ParseControl(ape::xml::XmlElement* child, const InputMo
     }
 }
 
-// @func 0x001D62A8 ActorB17990DefDesc::Parse
+// @func 0x001D62A8 InputMoverActorDefDesc::Parse
 // An input mover parent passes on its floats, control block, hash and flag
 // bits 26-31 (not its vectors or prompt). The control comes from the last
 // control child element.
-void ActorB17990DefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+void InputMoverActorDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                                const EntityDef* parent)
 {
     ActorDefDesc::Parse(root, elem, loader, parent);
-    ActorB17990DefDesc defaults(loader);
-    if (const auto* mover = SameClassParent2<ActorB17990Def>(parent, kType2_InputMover)) {
+    InputMoverActorDefDesc defaults(loader);
+    if (const auto* mover = SameClassParent2<InputMoverActorDef>(parent, kType2_InputMover)) {
         defaults.floats140[0] = mover->field_190;
         defaults.floats140[1] = mover->field_194;
         defaults.floats140[2] = mover->field_198;
@@ -875,8 +875,8 @@ void ActorB17990DefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement*
         ParseControl(child, defaults.control);
 }
 
-// @func 0x001D5A40 ActorB17990Def::ActorB17990Def
-ActorB17990Def::ActorB17990Def(const ActorB17990DefDesc& desc)
+// @func 0x001D5A40 InputMoverActorDef::InputMoverActorDef
+InputMoverActorDef::InputMoverActorDef(const InputMoverActorDefDesc& desc)
     : ActorDef(desc), field_150(desc.field_100), field_160(desc.field_110), field_170(desc.field_120),
       field_180(desc.field_130), field_190(desc.floats140[0]), field_194(desc.floats140[1]),
       field_198(desc.floats140[2]), field_19C(desc.floats140[3]), field_1A0(desc.floats140[4]),
@@ -887,11 +887,11 @@ ActorB17990Def::ActorB17990Def(const ActorB17990DefDesc& desc)
         ape::StrCopyBounded(hudPrompt, desc.hudPrompt, sizeof hudPrompt);
 }
 
-// -- SoundActor (and the base of the sound actor classes) --------------------------
+// -- GadgetActor (and the base of the sound actor classes) --------------------------
 
-struct SoundActorDefDesc : ClassDefDesc {
-    explicit SoundActorDefDesc(const EntityDefDesc& loader) : ClassDefDesc(loader, kType_SoundActor) {}
-    SoundActorDef::SlotSound slots[7];  // 0xE0 sound hash and duration per slot
+struct GadgetActorDefDesc : ClassDefDesc {
+    explicit GadgetActorDefDesc(const EntityDefDesc& loader) : ClassDefDesc(loader, kType_GadgetActor) {}
+    GadgetActorDef::SlotSound slots[7];  // 0xE0 sound hash and duration per slot
     ape::Vec3 soundOffset{};            // 0x120 attribute 0x22167A42
     uint32_t field_130 = 0;             // 0x130 hash 0x3A15BFAB
     uint32_t field_134 = 0;             // 0x134 hash "StartState"
@@ -901,7 +901,7 @@ struct SoundActorDefDesc : ClassDefDesc {
     void Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                const EntityDef* parent);
     // The class fields of the definition.
-    void CopyTo(SoundActorDef& def) const
+    void CopyTo(GadgetActorDef& def) const
     {
         for (int i = 0; i < 7; ++i)
             def.slotSounds[i] = slots[i];
@@ -913,15 +913,15 @@ struct SoundActorDefDesc : ClassDefDesc {
     }
 };
 
-// @func 0x001AD1F8 SoundActorDefDesc::Parse
+// @func 0x001AD1F8 GadgetActorDefDesc::Parse
 // A sound actor parent passes on its slot durations (not its sounds), its
 // sound offset, the two hashes, the duration scale and the flag.
-void SoundActorDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+void GadgetActorDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                               const EntityDef* parent)
 {
     ActorDefDesc::Parse(root, elem, loader, parent);
-    SoundActorDefDesc defaults(loader);
-    if (const auto* sound = SameClassParent<SoundActorDef>(parent, kType_SoundActor)) {
+    GadgetActorDefDesc defaults(loader);
+    if (const auto* sound = SameClassParent<GadgetActorDef>(parent, kType_GadgetActor)) {
         for (int i = 0; i < 7; ++i)
             defaults.slots[i].duration = sound->slotSounds[i].duration;
         defaults.soundOffset = sound->soundOffset;
@@ -955,13 +955,13 @@ void SoundActorDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* 
     soundFlags = uint8_t((soundFlags & 0x7F) | (flag ? 0x80 : 0));
 }
 
-// -- SoundActorB17728 ------------------------------------------------------------
-constexpr uint32_t kType_SoundActorB17728 = 0x4000000;
+// -- RadiusActivateActor ------------------------------------------------------------
+constexpr uint32_t kType_RadiusActivateActor = 0x4000000;
 
-struct SoundActorB17728DefDesc : SoundActorDefDesc {
-    explicit SoundActorB17728DefDesc(const EntityDefDesc& loader) : SoundActorDefDesc(loader)
+struct RadiusActivateActorDefDesc : GadgetActorDefDesc {
+    explicit RadiusActivateActorDefDesc(const EntityDefDesc& loader) : GadgetActorDefDesc(loader)
     {
-        typeBits |= kType_SoundActorB17728;
+        typeBits |= kType_RadiusActivateActor;
     }
     uint32_t field_140 = 0;             // 0x140 hash 0x53FFAFC2
     float field_144 = 0.0f;             // 0x144 attribute "DetectRadius"
@@ -972,14 +972,14 @@ struct SoundActorB17728DefDesc : SoundActorDefDesc {
                const EntityDef* parent);
 };
 
-// @func 0x001D3B80 SoundActorB17728DefDesc::Parse
-void SoundActorB17728DefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+// @func 0x001D3B80 RadiusActivateActorDefDesc::Parse
+void RadiusActivateActorDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                     const EntityDefDesc& loader, const EntityDef* parent)
 {
-    SoundActorDefDesc::Parse(root, elem, loader, parent);
+    GadgetActorDefDesc::Parse(root, elem, loader, parent);
     uint32_t defaultHash = 0, defaultCharacter = 0;
     float defaultValue = 0.0f;
-    if (const auto* other = SameClassParent<SoundActorB17728Def>(parent, kType_SoundActorB17728)) {
+    if (const auto* other = SameClassParent<RadiusActivateActorDef>(parent, kType_RadiusActivateActor)) {
         defaultHash = other->field_190;
         defaultValue = other->field_194;
         defaultCharacter = other->requiredCharacter;
@@ -989,21 +989,21 @@ void SoundActorB17728DefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEle
     elem->GetHash(0xCD839910u, &requiredCharacter, defaultCharacter);
 }
 
-// @func 0x001D3A24 SoundActorB17728Def::SoundActorB17728Def
-SoundActorB17728Def::SoundActorB17728Def(const SoundActorB17728DefDesc& desc)
-    : SoundActorDef(desc), field_190(desc.field_140), field_194(desc.field_144),
+// @func 0x001D3A24 RadiusActivateActorDef::RadiusActivateActorDef
+RadiusActivateActorDef::RadiusActivateActorDef(const RadiusActivateActorDefDesc& desc)
+    : GadgetActorDef(desc), field_190(desc.field_140), field_194(desc.field_144),
       requiredCharacter(desc.requiredCharacter)
 {
     desc.CopyTo(*this);
 }
 
-// -- SoundActorB174C0 (sentry light) ---------------------------------------------
-constexpr uint32_t kType_SoundActorB174C0 = 0x8000000;
+// -- SentryLightActor (sentry light) ---------------------------------------------
+constexpr uint32_t kType_SentryLightActor = 0x8000000;
 
-struct SoundActorB174C0DefDesc : SoundActorDefDesc {
-    explicit SoundActorB174C0DefDesc(const EntityDefDesc& loader) : SoundActorDefDesc(loader)
+struct SentryLightActorDefDesc : GadgetActorDefDesc {
+    explicit SentryLightActorDefDesc(const EntityDefDesc& loader) : GadgetActorDefDesc(loader)
     {
-        typeBits |= kType_SoundActorB174C0;
+        typeBits |= kType_SentryLightActor;
     }
     uint32_t field_140 = 0;     // 0x140 hash 0x503616D9
     uint32_t field_144 = 0;     // 0x144 hash 0x5B85769D
@@ -1012,30 +1012,30 @@ struct SoundActorB174C0DefDesc : SoundActorDefDesc {
                const EntityDef* parent);
 };
 
-// @func 0x001CFF58 SoundActorB174C0DefDesc::Parse
-void SoundActorB174C0DefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+// @func 0x001CFF58 SentryLightActorDefDesc::Parse
+void SentryLightActorDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                     const EntityDefDesc& loader, const EntityDef* parent)
 {
-    SoundActorDefDesc::Parse(root, elem, loader, parent);
-    const auto* other = SameClassParent<SoundActorB174C0Def>(parent, kType_SoundActorB174C0);
+    GadgetActorDefDesc::Parse(root, elem, loader, parent);
+    const auto* other = SameClassParent<SentryLightActorDef>(parent, kType_SentryLightActor);
     elem->GetHash(0x503616D9u, &field_140, other ? other->field_190 : 0);
     elem->GetHash(0x5B85769Du, &field_144, other ? other->field_194 : 0);
 }
 
-// @func 0x001CFE00 SoundActorB174C0Def::SoundActorB174C0Def
-SoundActorB174C0Def::SoundActorB174C0Def(const SoundActorB174C0DefDesc& desc)
-    : SoundActorDef(desc), field_190(desc.field_140), field_194(desc.field_144)
+// @func 0x001CFE00 SentryLightActorDef::SentryLightActorDef
+SentryLightActorDef::SentryLightActorDef(const SentryLightActorDefDesc& desc)
+    : GadgetActorDef(desc), field_190(desc.field_140), field_194(desc.field_144)
 {
     desc.CopyTo(*this);
 }
 
-// -- SoundActorB16678 (two-way switch) -------------------------------------------
-constexpr uint32_t kType_SoundActorB16678 = 0x100000;
+// -- DamageSwitchActor (two-way switch) -------------------------------------------
+constexpr uint32_t kType_DamageSwitchActor = 0x100000;
 
-struct SoundActorB16678DefDesc : SoundActorDefDesc {
-    explicit SoundActorB16678DefDesc(const EntityDefDesc& loader) : SoundActorDefDesc(loader)
+struct DamageSwitchActorDefDesc : GadgetActorDefDesc {
+    explicit DamageSwitchActorDefDesc(const EntityDefDesc& loader) : GadgetActorDefDesc(loader)
     {
-        typeBits |= kType_SoundActorB16678;
+        typeBits |= kType_DamageSwitchActor;
     }
     uint32_t position = 0;      // 0x140
     float field_144 = -1.0f;    // 0x144
@@ -1046,14 +1046,14 @@ struct SoundActorB16678DefDesc : SoundActorDefDesc {
                const EntityDef* parent);
 };
 
-// @func 0x001BEA40 SoundActorB16678DefDesc::Parse
+// @func 0x001BEA40 DamageSwitchActorDefDesc::Parse
 // The starting position is "OFF" or "ON" (anything else: off).
-void SoundActorB16678DefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+void DamageSwitchActorDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                     const EntityDefDesc& loader, const EntityDef* parent)
 {
-    SoundActorDefDesc::Parse(root, elem, loader, parent);
-    SoundActorB16678DefDesc defaults(loader);
-    if (const auto* other = SameClassParent<SoundActorB16678Def>(parent, kType_SoundActorB16678)) {
+    GadgetActorDefDesc::Parse(root, elem, loader, parent);
+    DamageSwitchActorDefDesc defaults(loader);
+    if (const auto* other = SameClassParent<DamageSwitchActorDef>(parent, kType_DamageSwitchActor)) {
         defaults.position = other->field_190;
         defaults.field_144 = other->field_194;
         defaults.field_148 = other->field_198;
@@ -1076,21 +1076,21 @@ void SoundActorB16678DefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEle
     elem->GetBool(0xF0169515u, &field_149, defaults.field_149);
 }
 
-// @func 0x001BE8CC SoundActorB16678Def::SoundActorB16678Def
-SoundActorB16678Def::SoundActorB16678Def(const SoundActorB16678DefDesc& desc)
-    : SoundActorDef(desc), field_190(desc.position), field_194(desc.field_144), field_198(desc.field_148),
+// @func 0x001BE8CC DamageSwitchActorDef::DamageSwitchActorDef
+DamageSwitchActorDef::DamageSwitchActorDef(const DamageSwitchActorDefDesc& desc)
+    : GadgetActorDef(desc), field_190(desc.position), field_194(desc.field_144), field_198(desc.field_148),
       field_199(desc.field_149)
 {
     desc.CopyTo(*this);
 }
 
-// -- SoundActorB17270 (the gadget turret) ----------------------------------------
-constexpr uint32_t kType_SoundActorB17270 = 0x2000000;
+// -- TurretActor (the gadget turret) ----------------------------------------
+constexpr uint32_t kType_TurretActor = 0x2000000;
 
-struct SoundActorB17270DefDesc : SoundActorDefDesc {
-    explicit SoundActorB17270DefDesc(const EntityDefDesc& loader) : SoundActorDefDesc(loader)
+struct TurretActorDefDesc : GadgetActorDefDesc {
+    explicit TurretActorDefDesc(const EntityDefDesc& loader) : GadgetActorDefDesc(loader)
     {
-        typeBits |= kType_SoundActorB17270;
+        typeBits |= kType_TurretActor;
     }
     uint32_t aimPartName = 0;           // 0x140
     uint32_t field_144 = 0;             // 0x144
@@ -1109,15 +1109,15 @@ struct SoundActorB17270DefDesc : SoundActorDefDesc {
                const EntityDef* parent);
 };
 
-// @func 0x001CA080 SoundActorB17270DefDesc::Parse
+// @func 0x001CA080 TurretActorDefDesc::Parse
 // A turret parent passes on everything but the aim offset and the mode;
 // three of the floats may not be negative and two angles are read in degrees.
-void SoundActorB17270DefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+void TurretActorDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                     const EntityDefDesc& loader, const EntityDef* parent)
 {
-    SoundActorDefDesc::Parse(root, elem, loader, parent);
-    SoundActorB17270DefDesc defaults(loader);
-    if (const auto* turret = SameClassParent<SoundActorB17270Def>(parent, kType_SoundActorB17270)) {
+    GadgetActorDefDesc::Parse(root, elem, loader, parent);
+    TurretActorDefDesc defaults(loader);
+    if (const auto* turret = SameClassParent<TurretActorDef>(parent, kType_TurretActor)) {
         defaults.aimPartName = turret->aimPartName;
         defaults.field_144 = turret->field_194;
         defaults.field_148 = turret->field_198;
@@ -1167,9 +1167,9 @@ void SoundActorB17270DefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEle
         elem->GetBool(kBoolAttrs[i], &bools194[i], defaults.bools194[i]);
 }
 
-// @func 0x001C9E34 SoundActorB17270Def::SoundActorB17270Def
-SoundActorB17270Def::SoundActorB17270Def(const SoundActorB17270DefDesc& desc)
-    : SoundActorDef(desc), aimPartName(desc.aimPartName), field_194(desc.field_144), field_198(desc.field_148),
+// @func 0x001C9E34 TurretActorDef::TurretActorDef
+TurretActorDef::TurretActorDef(const TurretActorDefDesc& desc)
+    : GadgetActorDef(desc), aimPartName(desc.aimPartName), field_194(desc.field_144), field_198(desc.field_148),
       aimOffset(desc.aimOffset), field_1B0(desc.field_160), field_1B4(desc.field_164), field_1D4(desc.field_184),
       field_1D8(desc.field_188), mode(desc.mode), field_1E0(desc.field_190), field_1E4(desc.bools194[0]),
       field_1E5(desc.bools194[1]), field_1E6(desc.bools194[2]), field_1E7(desc.bools194[3])
@@ -1179,13 +1179,13 @@ SoundActorB17270Def::SoundActorB17270Def(const SoundActorB17270DefDesc& desc)
         field_1B8[i] = desc.floats168[i];
 }
 
-// -- SoundActorB168E0 ------------------------------------------------------------
-constexpr uint32_t kType_SoundActorB168E0 = 0x200000;
+// -- PressSwitchActor ------------------------------------------------------------
+constexpr uint32_t kType_PressSwitchActor = 0x200000;
 
-struct SoundActorB168E0DefDesc : SoundActorDefDesc {
-    explicit SoundActorB168E0DefDesc(const EntityDefDesc& loader) : SoundActorDefDesc(loader)
+struct PressSwitchActorDefDesc : GadgetActorDefDesc {
+    explicit PressSwitchActorDefDesc(const EntityDefDesc& loader) : GadgetActorDefDesc(loader)
     {
-        typeBits |= kType_SoundActorB168E0;
+        typeBits |= kType_PressSwitchActor;
     }
     int32_t field_140 = -1;     // 0x140
     uint32_t field_144 = 0;     // 0x144
@@ -1196,16 +1196,16 @@ struct SoundActorB168E0DefDesc : SoundActorDefDesc {
                const EntityDef* parent);
 };
 
-// @func 0x001C02A8 SoundActorB168E0DefDesc::Parse
-void SoundActorB168E0DefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+// @func 0x001C02A8 PressSwitchActorDefDesc::Parse
+void PressSwitchActorDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                     const EntityDefDesc& loader, const EntityDef* parent)
 {
-    SoundActorDefDesc::Parse(root, elem, loader, parent);
+    GadgetActorDefDesc::Parse(root, elem, loader, parent);
     int32_t defaultIndex = -1;
     uint32_t defaultHash = 0;
     float defaultValue = 0.0f;
     uint32_t defaultFlags = 0x40000000u;
-    if (const auto* other = SameClassParent<SoundActorB168E0Def>(parent, kType_SoundActorB168E0)) {
+    if (const auto* other = SameClassParent<PressSwitchActorDef>(parent, kType_PressSwitchActor)) {
         defaultIndex = other->field_190;
         defaultHash = other->field_194;
         defaultValue = other->field_198;
@@ -1219,41 +1219,41 @@ void SoundActorB168E0DefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEle
         field_140 = std::max(field_140 - 1, 0);
 }
 
-// @func 0x001C011C SoundActorB168E0Def::SoundActorB168E0Def
-SoundActorB168E0Def::SoundActorB168E0Def(const SoundActorB168E0DefDesc& desc)
-    : SoundActorDef(desc), field_190(desc.field_140), field_194(desc.field_144), field_198(desc.field_148)
+// @func 0x001C011C PressSwitchActorDef::PressSwitchActorDef
+PressSwitchActorDef::PressSwitchActorDef(const PressSwitchActorDefDesc& desc)
+    : GadgetActorDef(desc), field_190(desc.field_140), field_194(desc.field_144), field_198(desc.field_148)
 {
     desc.CopyTo(*this);
     flags_19C = (flags_19C & 0x3FFFFFFFu) | (desc.flags_14C & 0xC0000000u);
 }
 
-// -- SoundActorB17008 (six trigger volumes) --------------------------------------
-constexpr uint32_t kType_SoundActorB17008 = 0x800000;
+// -- WindVolumeActor (six trigger volumes) --------------------------------------
+constexpr uint32_t kType_WindVolumeActor = 0x800000;
 
-struct SoundActorB17008DefDesc : SoundActorDefDesc {
-    explicit SoundActorB17008DefDesc(const EntityDefDesc& loader) : SoundActorDefDesc(loader)
+struct WindVolumeActorDefDesc : GadgetActorDefDesc {
+    explicit WindVolumeActorDefDesc(const EntityDefDesc& loader) : GadgetActorDefDesc(loader)
     {
-        typeBits |= kType_SoundActorB17008;
+        typeBits |= kType_WindVolumeActor;
     }
-    SoundActorB17008Def::Volume volumes[SoundActorB17008Def::kVolumeCount];   // 0x140
+    WindVolumeActorDef::Volume volumes[WindVolumeActorDef::kVolumeCount];   // 0x140
 
     void Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                const EntityDef* parent);
 };
 
-// @func 0x001C8138 SoundActorB17008DefDesc::Parse
+// @func 0x001C8138 WindVolumeActorDefDesc::Parse
 // The volumes start cleared (all zero, not the volume defaults) or as the
 // parent's; each "Trigger" child updates the next one.
-void SoundActorB17008DefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+void WindVolumeActorDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                     const EntityDefDesc& loader, const EntityDef* parent)
 {
-    SoundActorDefDesc::Parse(root, elem, loader, parent);
-    const auto* other = SameClassParent<SoundActorB17008Def>(parent, kType_SoundActorB17008);
-    for (int i = 0; i < SoundActorB17008Def::kVolumeCount; ++i) {
+    GadgetActorDefDesc::Parse(root, elem, loader, parent);
+    const auto* other = SameClassParent<WindVolumeActorDef>(parent, kType_WindVolumeActor);
+    for (int i = 0; i < WindVolumeActorDef::kVolumeCount; ++i) {
         if (other) {
             volumes[i] = other->volumes[i];
         } else {
-            volumes[i] = SoundActorB17008Def::Volume();
+            volumes[i] = WindVolumeActorDef::Volume();
             std::memset(static_cast<void*>(&volumes[i]), 0, sizeof(volumes[i]));
         }
     }
@@ -1262,9 +1262,9 @@ void SoundActorB17008DefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEle
     int index = 0;
     for (ape::xml::XmlElement* child = elem->FirstChildElement(kElem_Trigger); child;
          child = child->NextSiblingElement(kElem_Trigger), ++index) {
-        if (index >= SoundActorB17008Def::kVolumeCount)
+        if (index >= WindVolumeActorDef::kVolumeCount)
             continue;
-        SoundActorB17008Def::Volume& volume = volumes[index];
+        WindVolumeActorDef::Volume& volume = volumes[index];
         child->GetHash(ape::NameHash("PartName"), &volume.field_00, volume.field_00);
         child->GetVec3(ape::NameHash("halfSize"), &volume.field_10.x, &volume.field_10.x);
         child->GetVec3(ape::NameHash("OffsetPos"), &volume.field_20.x, &volume.field_20.x);
@@ -1284,21 +1284,21 @@ void SoundActorB17008DefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEle
     }
 }
 
-// @func 0x001C7F28 SoundActorB17008Def::SoundActorB17008Def
-SoundActorB17008Def::SoundActorB17008Def(const SoundActorB17008DefDesc& desc) : SoundActorDef(desc)
+// @func 0x001C7F28 WindVolumeActorDef::WindVolumeActorDef
+WindVolumeActorDef::WindVolumeActorDef(const WindVolumeActorDefDesc& desc) : GadgetActorDef(desc)
 {
     desc.CopyTo(*this);
     for (int i = 0; i < kVolumeCount; ++i)
         volumes[i] = desc.volumes[i];
 }
 
-// -- SoundActorB16B48 (light) ----------------------------------------------------
-constexpr uint32_t kType_SoundActorB16B48 = 0x1000000;
+// -- PressDeactivateActor (light) ----------------------------------------------------
+constexpr uint32_t kType_PressDeactivateActor = 0x1000000;
 
-struct SoundActorB16B48DefDesc : SoundActorDefDesc {
-    explicit SoundActorB16B48DefDesc(const EntityDefDesc& loader) : SoundActorDefDesc(loader)
+struct PressDeactivateActorDefDesc : GadgetActorDefDesc {
+    explicit PressDeactivateActorDefDesc(const EntityDefDesc& loader) : GadgetActorDefDesc(loader)
     {
-        typeBits |= kType_SoundActorB16B48;
+        typeBits |= kType_PressDeactivateActor;
     }
     ape::ApeTArray<uint32_t> lightNames{4, nullptr, true};   // 0x140
     ape::ApeTArray<int32_t> bodyParts{4, nullptr, true};     // 0x154
@@ -1309,18 +1309,18 @@ struct SoundActorB16B48DefDesc : SoundActorDefDesc {
                const EntityDef* parent);
 };
 
-// @func 0x001C2058 SoundActorB16B48DefDesc::Parse
+// @func 0x001C2058 PressDeactivateActorDefDesc::Parse
 // The lists start as the parent's and grow by the light names (attribute
 // "ActivationSpln" and its three numbered companions 0x9069741D..F) and the body
 // part numbers (0xCBC57F7D and 0xACEA7055..7; one-based in the file). A
 // missing numbered attribute repeats the value read before it.
-void SoundActorB16B48DefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+void PressDeactivateActorDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                     const EntityDefDesc& loader, const EntityDef* parent)
 {
-    SoundActorDefDesc::Parse(root, elem, loader, parent);
+    GadgetActorDefDesc::Parse(root, elem, loader, parent);
     float defaultValue = -1.0f;
     bool defaultOptions[4] = {false, true, false, true};
-    if (const auto* other = SameClassParent<SoundActorB16B48Def>(parent, kType_SoundActorB16B48)) {
+    if (const auto* other = SameClassParent<PressDeactivateActorDef>(parent, kType_PressDeactivateActor)) {
         for (uint32_t name : other->lightNames)
             lightNames.PushBack(name);
         for (int32_t part : other->bodyParts)
@@ -1359,9 +1359,9 @@ void SoundActorB16B48DefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEle
         elem->GetBool(kOptionAttrs[i], &options[i], defaultOptions[i]);
 }
 
-// @func 0x001C1D4C SoundActorB16B48Def::SoundActorB16B48Def
-SoundActorB16B48Def::SoundActorB16B48Def(const SoundActorB16B48DefDesc& desc)
-    : SoundActorDef(desc), field_1B8(desc.field_168), restartWhenWaiting(desc.options[0]),
+// @func 0x001C1D4C PressDeactivateActorDef::PressDeactivateActorDef
+PressDeactivateActorDef::PressDeactivateActorDef(const PressDeactivateActorDefDesc& desc)
+    : GadgetActorDef(desc), field_1B8(desc.field_168), restartWhenWaiting(desc.options[0]),
       unlightOnSlot3(desc.options[1]), unlightOnSlot4(desc.options[2]), lightHasBodies(desc.options[3])
 {
     desc.CopyTo(*this);
@@ -1373,13 +1373,13 @@ SoundActorB16B48Def::SoundActorB16B48Def(const SoundActorB16B48DefDesc& desc)
         bodyParts.PushBack(part);
 }
 
-// -- SoundActorB16DB0 (six tracked volumes) --------------------------------------
-constexpr uint32_t kType_SoundActorB16DB0 = 0x400000;
+// -- DamageVolumeActor (six tracked volumes) --------------------------------------
+constexpr uint32_t kType_DamageVolumeActor = 0x400000;
 
-struct SoundActorB16DB0DefDesc : SoundActorDefDesc {
-    explicit SoundActorB16DB0DefDesc(const EntityDefDesc& loader) : SoundActorDefDesc(loader)
+struct DamageVolumeActorDefDesc : GadgetActorDefDesc {
+    explicit DamageVolumeActorDefDesc(const EntityDefDesc& loader) : GadgetActorDefDesc(loader)
     {
-        typeBits |= kType_SoundActorB16DB0;
+        typeBits |= kType_DamageVolumeActor;
     }
     ape::Vec3 angles{};                 // 0x140
     float field_150 = 0.0f;             // 0x150
@@ -1392,26 +1392,26 @@ struct SoundActorB16DB0DefDesc : SoundActorDefDesc {
     bool flag16C = false;               // 0x16C
     bool flag16D = false;               // 0x16D
     bool options[9] = {};               // 0x16E bits 30..22 of the definition's options
-    SoundActorB16DB0Def::Volume volumes[SoundActorB16DB0Def::kVolumeCount];   // 0x180
+    DamageVolumeActorDef::Volume volumes[DamageVolumeActorDef::kVolumeCount];   // 0x180
 
     void Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                const EntityDef* parent);
 };
 
-// @func 0x001C49E8 SoundActorB16DB0DefDesc::Parse
+// @func 0x001C49E8 DamageVolumeActorDefDesc::Parse
 // Option 27 (the fourth) keeps the description's volumes; otherwise they
 // start as the parent's (or the defaults). Each "Trigger" child then
 // updates the next volume.
-void SoundActorB16DB0DefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+void DamageVolumeActorDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                     const EntityDefDesc& loader, const EntityDef* parent)
 {
-    SoundActorDefDesc::Parse(root, elem, loader, parent);
+    GadgetActorDefDesc::Parse(root, elem, loader, parent);
     float defaultFloats[3] = {0.0f, -1.0f, 0.0f};
     uint32_t defaultHashes[2] = {};
     float default164 = -1.0f, default168 = -1.0f;
     bool defaultOptions[9] = {};
-    SoundActorB16DB0Def::Volume defaultVolumes[SoundActorB16DB0Def::kVolumeCount];
-    if (const auto* other = SameClassParent<SoundActorB16DB0Def>(parent, kType_SoundActorB16DB0)) {
+    DamageVolumeActorDef::Volume defaultVolumes[DamageVolumeActorDef::kVolumeCount];
+    if (const auto* other = SameClassParent<DamageVolumeActorDef>(parent, kType_DamageVolumeActor)) {
         defaultFloats[0] = other->field_1A0;
         defaultFloats[1] = other->triggerDelay;
         defaultFloats[2] = other->field_1A8;
@@ -1421,7 +1421,7 @@ void SoundActorB16DB0DefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEle
         default168 = other->field_1B8;
         for (int i = 0; i < 9; ++i)
             defaultOptions[i] = (other->options >> (30 - i)) & 1;
-        for (int i = 0; i < SoundActorB16DB0Def::kVolumeCount; ++i)
+        for (int i = 0; i < DamageVolumeActorDef::kVolumeCount; ++i)
             defaultVolumes[i] = other->volumes[i];
     }
     constexpr float kDegToRad = 0.017453292f;
@@ -1445,7 +1445,7 @@ void SoundActorB16DB0DefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEle
     for (int i = 0; i < 9; ++i)
         elem->GetBool(kOptionAttrs[i], &options[i], defaultOptions[i]);
     if (!options[3]) {
-        for (int i = 0; i < SoundActorB16DB0Def::kVolumeCount; ++i)
+        for (int i = 0; i < DamageVolumeActorDef::kVolumeCount; ++i)
             volumes[i] = defaultVolumes[i];
     }
 
@@ -1453,9 +1453,9 @@ void SoundActorB16DB0DefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEle
     int index = 0;
     for (ape::xml::XmlElement* child = elem->FirstChildElement(kElem_Trigger); child;
          child = child->NextSiblingElement(kElem_Trigger), ++index) {
-        if (index >= SoundActorB16DB0Def::kVolumeCount)
+        if (index >= DamageVolumeActorDef::kVolumeCount)
             continue;
-        SoundActorB16DB0Def::Volume& volume = volumes[index];
+        DamageVolumeActorDef::Volume& volume = volumes[index];
         child->GetHash(ape::NameHash("PartName"), &volume.field_00, volume.field_00);
         child->GetVec3(ape::NameHash("halfSize"), &volume.field_10.x, &volume.field_10.x);
         child->GetVec3(ape::NameHash("OffsetPos"), &volume.field_20.x, &volume.field_20.x);
@@ -1475,9 +1475,9 @@ void SoundActorB16DB0DefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlEle
         options[0] = options[1] = false;
 }
 
-// @func 0x001C463C SoundActorB16DB0Def::SoundActorB16DB0Def
-SoundActorB16DB0Def::SoundActorB16DB0Def(const SoundActorB16DB0DefDesc& desc)
-    : SoundActorDef(desc), angles(desc.angles), field_1A0(desc.field_150), triggerDelay(desc.field_154),
+// @func 0x001C463C DamageVolumeActorDef::DamageVolumeActorDef
+DamageVolumeActorDef::DamageVolumeActorDef(const DamageVolumeActorDefDesc& desc)
+    : GadgetActorDef(desc), angles(desc.angles), field_1A0(desc.field_150), triggerDelay(desc.field_154),
       field_1A8(desc.field_158), field_1AC(desc.field_15C), field_1B0(desc.field_160), field_1B4(desc.field_164),
       field_1B8(desc.field_168)
 {
@@ -1493,11 +1493,11 @@ SoundActorB16DB0Def::SoundActorB16DB0Def(const SoundActorB16DB0DefDesc& desc)
         options = (options & 0xFFC0FFFFu) | 0x00030000u;
 }
 
-// -- SignalActor -----------------------------------------------------------------
+// -- RollerActor -----------------------------------------------------------------
 constexpr uint32_t kType_Signal = 0x40000;
 
-struct SignalActorDefDesc : ClassDefDesc {
-    explicit SignalActorDefDesc(const EntityDefDesc& loader) : ClassDefDesc(loader, kType_Signal) {}
+struct RollerActorDefDesc : ClassDefDesc {
+    explicit RollerActorDefDesc(const EntityDefDesc& loader) : ClassDefDesc(loader, kType_Signal) {}
     ape::Vec3 direction{0.0f, 0.0f, 1.0f, 0.0f};   // 0xE0 attribute 0xB6EFDEE3 (normalised)
     // 0xF0 attributes "SpinRadius", 0x8A8E31BE, 0xC73B5193, 0x2BFE2EDD, 0x53CAF854,
     // 0x6A4BC424, 0xDF300BED.
@@ -1516,13 +1516,13 @@ struct SignalActorDefDesc : ClassDefDesc {
 
 namespace {
 
-// @func 0x001AFA78 SignalActorDefDesc::Parse
-void ParseSignalActorDefDesc(SignalActorDefDesc& desc, ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+// @func 0x001AFA78 RollerActorDefDesc::Parse
+void ParseRollerActorDefDesc(RollerActorDefDesc& desc, ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                              const EntityDefDesc& loader, const EntityDef* parent)
 {
     desc.ActorDefDesc::Parse(root, elem, loader, parent);
-    SignalActorDefDesc defaults(loader);
-    if (const auto* signal = SameClassParent<SignalActorDef>(parent, kType_Signal)) {
+    RollerActorDefDesc defaults(loader);
+    if (const auto* signal = SameClassParent<RollerActorDef>(parent, kType_Signal)) {
         defaults.direction = signal->direction;
         for (int i = 0; i < 7; ++i)
             defaults.field_F0[i] = signal->field_140[i];
@@ -1568,14 +1568,14 @@ void ParseSignalActorDefDesc(SignalActorDefDesc& desc, ape::xml::XmlElement* roo
 
 } // namespace
 
-void SignalActorDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+void RollerActorDefDesc::Parse(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                                const EntityDef* parent)
 {
-    ParseSignalActorDefDesc(*this, root, elem, loader, parent);
+    ParseRollerActorDefDesc(*this, root, elem, loader, parent);
 }
 
-// @func 0x001AF598 SignalActorDef::SignalActorDef
-SignalActorDef::SignalActorDef(const SignalActorDefDesc& desc)
+// @func 0x001AF598 RollerActorDef::RollerActorDef
+RollerActorDef::RollerActorDef(const RollerActorDefDesc& desc)
     : ActorDef(desc), direction(desc.direction), field_15C(desc.field_10C), field_160(desc.field_110),
       field_164(desc.field_114), field_168(desc.field_118[0]), field_16C(desc.field_118[1]),
       field_170(desc.field_118[2])
@@ -1599,13 +1599,13 @@ EntityDef* CreateActorGroupDef(ape::xml::XmlElement* root, ape::xml::XmlElement*
     return def;
 }
 
-// @func 0x001AB548 CreateHitCounterActorDef
-EntityDef* CreateHitCounterActorDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+// @func 0x001AB548 CreateDamageMoverActorDef
+EntityDef* CreateDamageMoverActorDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                     const EntityDefDesc& loader, const EntityDef* parent)
 {
-    HitCounterActorDefDesc desc(loader);
+    DamageMoverActorDefDesc desc(loader);
     desc.Parse(root, elem, loader, parent);
-    auto* def = new HitCounterActorDef(desc);
+    auto* def = new DamageMoverActorDef(desc);
     for (int i = 0; i < 5; ++i)
         def->field_130[i] = desc.field_E0[i];
     def->field_144 = desc.field_F4;
@@ -1614,13 +1614,13 @@ EntityDef* CreateHitCounterActorDef(ape::xml::XmlElement* root, ape::xml::XmlEle
     return def;
 }
 
-// @func 0x001AC858 CreateWatchActorDef
-EntityDef* CreateWatchActorDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+// @func 0x001AC858 CreateDispenserActorDef
+EntityDef* CreateDispenserActorDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                                const EntityDef* parent)
 {
-    WatchActorDefDesc desc(loader);
+    DispenserActorDefDesc desc(loader);
     desc.Parse(root, elem, loader, parent);
-    auto* def = new WatchActorDef(desc);
+    auto* def = new DispenserActorDef(desc);
     def->field_130 = desc.field_E0;
     def->field_134 = desc.field_E4;
     def->field_138 = desc.field_E8;
@@ -1629,24 +1629,24 @@ EntityDef* CreateWatchActorDef(ape::xml::XmlElement* root, ape::xml::XmlElement*
     return def;
 }
 
-// @func 0x001B0120 CreateSignalActorDef
-EntityDef* CreateSignalActorDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+// @func 0x001B0120 CreateRollerActorDef
+EntityDef* CreateRollerActorDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                                 const EntityDef* parent)
 {
-    SignalActorDefDesc desc(loader);
+    RollerActorDefDesc desc(loader);
     desc.Parse(root, elem, loader, parent);
-    auto* def = new SignalActorDef(desc);
+    auto* def = new RollerActorDef(desc);
     delete desc.parts;
     return def;
 }
 
-// @func 0x001B24D0 CreateActorB15E60Def
-EntityDef* CreateActorB15E60Def(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+// @func 0x001B24D0 CreatePullHookActorDef
+EntityDef* CreatePullHookActorDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                                 const EntityDef* parent)
 {
-    ActorB15E60DefDesc desc(loader);
+    PullHookActorDefDesc desc(loader);
     desc.Parse(root, elem, loader, parent);
-    auto* def = new ActorB15E60Def(desc);
+    auto* def = new PullHookActorDef(desc);
     for (int i = 0; i < 3; ++i)
         def->field_130[i] = desc.field_E0[i];
     for (int i = 0; i < 5; ++i)
@@ -1655,24 +1655,24 @@ EntityDef* CreateActorB15E60Def(ape::xml::XmlElement* root, ape::xml::XmlElement
     return def;
 }
 
-// @func 0x001EB2B8 CreateObjectActorDef
-EntityDef* CreateObjectActorDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+// @func 0x001EB2B8 CreateTeleporterActorDef
+EntityDef* CreateTeleporterActorDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                                 const EntityDef* parent)
 {
-    ObjectActorDefDesc desc(loader);
+    TeleporterActorDefDesc desc(loader);
     desc.Parse(root, elem, loader, parent);
-    auto* def = new ObjectActorDef(desc);
+    auto* def = new TeleporterActorDef(desc);
     delete desc.parts;
     return def;
 }
 
-// @func 0x001DBE80 CreateInteractivePropAUseDef
-EntityDef* CreateInteractivePropAUseDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+// @func 0x001DBE80 CreateInteractivePropDef
+EntityDef* CreateInteractivePropDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                         const EntityDefDesc& loader, const EntityDef* parent)
 {
-    InteractivePropAUseDefDesc desc(loader);
+    InteractivePropDefDesc desc(loader);
     desc.Parse(root, elem, loader, parent);
-    auto* def = new InteractivePropAUseDef(desc);
+    auto* def = new InteractivePropDef(desc);
     def->sharedUse = desc.sharedUse;
     delete desc.parts;
     return def;
@@ -1694,13 +1694,13 @@ EntityDef* CreateSearchlightDef(ape::xml::XmlElement* root, ape::xml::XmlElement
     return def;
 }
 
-// @func 0x001ECD08 CreateTweenActorDef
-EntityDef* CreateTweenActorDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+// @func 0x001ECD08 CreateTargetRangeActorDef
+EntityDef* CreateTargetRangeActorDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                                const EntityDef* parent)
 {
-    TweenActorDefDesc desc(loader);
+    TargetRangeActorDefDesc desc(loader);
     desc.Parse(root, elem, loader, parent);
-    auto* def = new TweenActorDef(desc);
+    auto* def = new TargetRangeActorDef(desc);
     def->field_130 = desc.field_E0;
     def->field_134 = desc.field_E4;
     def->field_140 = desc.field_F0;
@@ -1717,13 +1717,13 @@ EntityDef* CreateTweenActorDef(ape::xml::XmlElement* root, ape::xml::XmlElement*
     return def;
 }
 
-// @func 0x001F5BA8 CreateInteractivePropBDef
-EntityDef* CreateInteractivePropBDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+// @func 0x001F5BA8 CreateTimedStealPropDef
+EntityDef* CreateTimedStealPropDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                      const EntityDefDesc& loader, const EntityDef* parent)
 {
-    InteractivePropBDefDesc desc(loader);
+    TimedStealPropDefDesc desc(loader);
     desc.Parse(root, elem, loader, parent);
-    auto* def = new InteractivePropBDef(desc);
+    auto* def = new TimedStealPropDef(desc);
     def->field_130 = desc.field_E0;
     def->field_140 = desc.field_F0;
     def->rotation = desc.rotation;
@@ -1734,145 +1734,145 @@ EntityDef* CreateInteractivePropBDef(ape::xml::XmlElement* root, ape::xml::XmlEl
     return def;
 }
 
-// @func 0x001AD7F0 CreateSoundActorDef
-EntityDef* CreateSoundActorDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+// @func 0x001AD7F0 CreateGadgetActorDef
+EntityDef* CreateGadgetActorDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                                const EntityDef* parent)
 {
-    SoundActorDefDesc desc(loader);
+    GadgetActorDefDesc desc(loader);
     desc.Parse(root, elem, loader, parent);
-    auto* def = new SoundActorDef(desc);
+    auto* def = new GadgetActorDef(desc);
     desc.CopyTo(*def);
     delete desc.parts;
     return def;
 }
 
-// @func 0x001D3E58 CreateSoundActorB17728Def
-EntityDef* CreateSoundActorB17728Def(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+// @func 0x001D3E58 CreateRadiusActivateActorDef
+EntityDef* CreateRadiusActivateActorDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                      const EntityDefDesc& loader, const EntityDef* parent)
 {
-    SoundActorB17728DefDesc desc(loader);
+    RadiusActivateActorDefDesc desc(loader);
     desc.Parse(root, elem, loader, parent);
-    auto* def = new SoundActorB17728Def(desc);
+    auto* def = new RadiusActivateActorDef(desc);
     delete desc.parts;
     return def;
 }
 
-// @func 0x001D0208 CreateSoundActorB174C0Def
-EntityDef* CreateSoundActorB174C0Def(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+// @func 0x001D0208 CreateSentryLightActorDef
+EntityDef* CreateSentryLightActorDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                      const EntityDefDesc& loader, const EntityDef* parent)
 {
-    SoundActorB174C0DefDesc desc(loader);
+    SentryLightActorDefDesc desc(loader);
     desc.Parse(root, elem, loader, parent);
-    auto* def = new SoundActorB174C0Def(desc);
+    auto* def = new SentryLightActorDef(desc);
     delete desc.parts;
     return def;
 }
 
-// @func 0x001BED98 CreateSoundActorB16678Def
-EntityDef* CreateSoundActorB16678Def(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+// @func 0x001BED98 CreateDamageSwitchActorDef
+EntityDef* CreateDamageSwitchActorDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                      const EntityDefDesc& loader, const EntityDef* parent)
 {
-    SoundActorB16678DefDesc desc(loader);
+    DamageSwitchActorDefDesc desc(loader);
     desc.Parse(root, elem, loader, parent);
-    auto* def = new SoundActorB16678Def(desc);
+    auto* def = new DamageSwitchActorDef(desc);
     delete desc.parts;
     return def;
 }
 
-// @func 0x001CA7C0 CreateSoundActorB17270Def
-EntityDef* CreateSoundActorB17270Def(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+// @func 0x001CA7C0 CreateTurretActorDef
+EntityDef* CreateTurretActorDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                      const EntityDefDesc& loader, const EntityDef* parent)
 {
-    SoundActorB17270DefDesc desc(loader);
+    TurretActorDefDesc desc(loader);
     desc.Parse(root, elem, loader, parent);
-    auto* def = new SoundActorB17270Def(desc);
+    auto* def = new TurretActorDef(desc);
     delete desc.parts;
     return def;
 }
 
-// @func 0x001C0658 CreateSoundActorB168E0Def
-EntityDef* CreateSoundActorB168E0Def(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+// @func 0x001C0658 CreatePressSwitchActorDef
+EntityDef* CreatePressSwitchActorDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                      const EntityDefDesc& loader, const EntityDef* parent)
 {
-    SoundActorB168E0DefDesc desc(loader);
+    PressSwitchActorDefDesc desc(loader);
     desc.Parse(root, elem, loader, parent);
-    auto* def = new SoundActorB168E0Def(desc);
+    auto* def = new PressSwitchActorDef(desc);
     delete desc.parts;
     return def;
 }
 
-// @func 0x001C8780 CreateSoundActorB17008Def
-EntityDef* CreateSoundActorB17008Def(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+// @func 0x001C8780 CreateWindVolumeActorDef
+EntityDef* CreateWindVolumeActorDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                      const EntityDefDesc& loader, const EntityDef* parent)
 {
-    SoundActorB17008DefDesc desc(loader);
+    WindVolumeActorDefDesc desc(loader);
     desc.Parse(root, elem, loader, parent);
-    auto* def = new SoundActorB17008Def(desc);
+    auto* def = new WindVolumeActorDef(desc);
     delete desc.parts;
     return def;
 }
 
-// @func 0x001C28E8 CreateSoundActorB16B48Def
-EntityDef* CreateSoundActorB16B48Def(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+// @func 0x001C28E8 CreatePressDeactivateActorDef
+EntityDef* CreatePressDeactivateActorDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                      const EntityDefDesc& loader, const EntityDef* parent)
 {
-    SoundActorB16B48DefDesc desc(loader);
+    PressDeactivateActorDefDesc desc(loader);
     desc.Parse(root, elem, loader, parent);
-    auto* def = new SoundActorB16B48Def(desc);
+    auto* def = new PressDeactivateActorDef(desc);
     delete desc.parts;
     return def;
 }
 
-// @func 0x001BD668 CreateScriptObjectActorDef
+// @func 0x001BD668 CreateSpringboardActorDef
 // The class attributes are read in place: a float (the parent's as default)
 // and a vector (no parent default).
-EntityDef* CreateScriptObjectActorDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+EntityDef* CreateSpringboardActorDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                       const EntityDefDesc& loader, const EntityDef* parent)
 {
     constexpr uint32_t kType_ScriptObject = 0x200;
     ClassDefDesc desc(loader, kType_ScriptObject);
     desc.Parse(root, elem, loader, parent);
-    const auto* other = SameClassParent<ScriptObjectActorDef>(parent, kType_ScriptObject);
+    const auto* other = SameClassParent<SpringboardActorDef>(parent, kType_ScriptObject);
     float value = 0.0f;
     ape::Vec3 vector{};
     elem->GetFloat(ape::NameHash("LaunchVel"), &value, other ? other->field_130 : 0.0f);
     elem->GetVec3(ape::NameHash("LaunchRot"), &vector.x, &vector.x);
-    auto* def = new ScriptObjectActorDef(desc);
+    auto* def = new SpringboardActorDef(desc);
     def->field_130 = value;
     def->field_140 = vector;
     delete desc.parts;
     return def;
 }
 
-// @func 0x001C5408 CreateSoundActorB16DB0Def
-EntityDef* CreateSoundActorB16DB0Def(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+// @func 0x001C5408 CreateDamageVolumeActorDef
+EntityDef* CreateDamageVolumeActorDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                      const EntityDefDesc& loader, const EntityDef* parent)
 {
-    SoundActorB16DB0DefDesc desc(loader);
+    DamageVolumeActorDefDesc desc(loader);
     desc.Parse(root, elem, loader, parent);
-    auto* def = new SoundActorB16DB0Def(desc);
+    auto* def = new DamageVolumeActorDef(desc);
     delete desc.parts;
     return def;
 }
 
-// @func 0x001DE610 CreateInteractivePropADef
-EntityDef* CreateInteractivePropADef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
+// @func 0x001DE610 CreatePlayerTurretDef
+EntityDef* CreatePlayerTurretDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem,
                                      const EntityDefDesc& loader, const EntityDef* parent)
 {
-    InteractivePropADefDesc desc(loader);
+    PlayerTurretDefDesc desc(loader);
     desc.Parse(root, elem, loader, parent);
-    auto* def = new InteractivePropADef(desc);
+    auto* def = new PlayerTurretDef(desc);
     delete desc.parts;
     return def;
 }
 
-// @func 0x001D71D8 CreateActorB17990Def
-EntityDef* CreateActorB17990Def(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
+// @func 0x001D71D8 CreateInputMoverActorDef
+EntityDef* CreateInputMoverActorDef(ape::xml::XmlElement* root, ape::xml::XmlElement* elem, const EntityDefDesc& loader,
                                 const EntityDef* parent)
 {
-    ActorB17990DefDesc desc(loader);
+    InputMoverActorDefDesc desc(loader);
     desc.Parse(root, elem, loader, parent);
-    auto* def = new ActorB17990Def(desc);
+    auto* def = new InputMoverActorDef(desc);
     delete desc.parts;
     return def;
 }

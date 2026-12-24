@@ -804,7 +804,7 @@ void GameWorldSetActivePlayer(uint8_t player);
 void GameWorldPostEvent(uint32_t event);
 // The type-0x200 HUD element plays its transition to the idle state
 // (0x00371968).
-void HudType200Transition(hud::HudObject* element);
+void HudMenuTransition(hud::HudObject* element);
 // Goal `index` of the player's goal list (game world +0x10C0, count
 // +0x10C8), null for -1 or out of range (0x002E6A3C).
 Goal* PlayerGoalAt(uint32_t index);

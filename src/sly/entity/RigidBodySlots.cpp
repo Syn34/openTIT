@@ -102,8 +102,8 @@ void AlterEgoEntity::Interface17CSlot6(const void*) {}
 // @func 0x0074F2EC AlterEgoEntity::Interface17CSlot7 (thunk, +0x17C)
 void AlterEgoEntity::Interface17CSlot7() {}
 
-// @func 0x001FD57C TargetableCBase::ObjectForCollidable
-ape::world::ApeObj* TargetableCBase::ObjectForCollidable(const void* collidable, int32_t* bone)
+// @func 0x001FD57C ItemBase::ObjectForCollidable
+ape::world::ApeObj* ItemBase::ObjectForCollidable(const void* collidable, int32_t* bone)
 {
     void* owner = CollidableOwnerBody(collidable);
     if (owner && owner == rigidBody) {
@@ -128,61 +128,61 @@ ape::world::ApeObj* AlterEgoEntity::ObjectForCollidable(const void* collidable, 
 // @func 0x0074F328 AlterEgoEntity::Interface180Slot6 (thunk, +0x180)
 void AlterEgoEntity::Interface180Slot6(void* body) { StopListeningTo(body); }
 
-// -- TargetableA (vtable 0x00B14B98) -------------------------------------------------
+// -- SystemCrackerShip (vtable 0x00B14B98) -------------------------------------------------
 
-// @func 0x0074F460 TargetableA::GetRigidBody
-void* TargetableA::GetRigidBody() { return rigidBody; }
+// @func 0x0074F460 SystemCrackerShip::GetRigidBody
+void* SystemCrackerShip::GetRigidBody() { return rigidBody; }
 
-// @func 0x0074F444 TargetableA::GetUpVector
-ape::Vec3 TargetableA::GetUpVector() { return { field_1A0.x, field_1A0.y, field_1A0.z, 0.0f }; }
+// @func 0x0074F444 SystemCrackerShip::GetUpVector
+ape::Vec3 SystemCrackerShip::GetUpVector() { return { field_1A0.x, field_1A0.y, field_1A0.z, 0.0f }; }
 
-// @func 0x0074F42C TargetableA::GetSideVector
-ape::Vec3 TargetableA::GetSideVector() { return { 0.0f, -7.0f, 0.0f, 0.0f }; }
+// @func 0x0074F42C SystemCrackerShip::GetSideVector
+ape::Vec3 SystemCrackerShip::GetSideVector() { return { 0.0f, -7.0f, 0.0f, 0.0f }; }
 
-// @func 0x0074F470 TargetableA::Slot99
-void TargetableA::Slot99() {}
+// @func 0x0074F470 SystemCrackerShip::Slot99
+void SystemCrackerShip::Slot99() {}
 
-// @func 0x0074F468 TargetableA::Interface17CSlot5
-// @func 0x0074F46C TargetableA::Interface17CSlot5 (thunk, +0x17C)
-void TargetableA::Interface17CSlot5(const void* event) { (void)event; }
+// @func 0x0074F468 SystemCrackerShip::Interface17CSlot5
+// @func 0x0074F46C SystemCrackerShip::Interface17CSlot5 (thunk, +0x17C)
+void SystemCrackerShip::Interface17CSlot5(const void* event) { (void)event; }
 
-// @func 0x0074F47C TargetableA::Interface17CSlot6
-// @func 0x0074F480 TargetableA::Interface17CSlot6 (thunk, +0x17C)
-void TargetableA::Interface17CSlot6(const void*) {}
+// @func 0x0074F47C SystemCrackerShip::Interface17CSlot6
+// @func 0x0074F480 SystemCrackerShip::Interface17CSlot6 (thunk, +0x17C)
+void SystemCrackerShip::Interface17CSlot6(const void*) {}
 
-// @func 0x0074F474 TargetableA::Interface17CSlot7
-// @func 0x0074F478 TargetableA::Interface17CSlot7 (thunk, +0x17C)
-void TargetableA::Interface17CSlot7() {}
+// @func 0x0074F474 SystemCrackerShip::Interface17CSlot7
+// @func 0x0074F478 SystemCrackerShip::Interface17CSlot7 (thunk, +0x17C)
+void SystemCrackerShip::Interface17CSlot7() {}
 
-// @func 0x0074F484 TargetableA::Interface180Slot6
-// @func 0x0074F4B4 TargetableA::Interface180Slot6 (thunk, +0x180)
-void TargetableA::Interface180Slot6(void* body) { StopListeningTo(body); }
+// @func 0x0074F484 SystemCrackerShip::Interface180Slot6
+// @func 0x0074F4B4 SystemCrackerShip::Interface180Slot6 (thunk, +0x180)
+void SystemCrackerShip::Interface180Slot6(void* body) { StopListeningTo(body); }
 
-// -- TargetableB (vtable 0x00B14DE0) -------------------------------------------------
+// -- SystemCrackerDrone (vtable 0x00B14DE0) -------------------------------------------------
 
-// @func 0x0074F5F4 TargetableB::GetRigidBody
-void* TargetableB::GetRigidBody() { return rigidBody; }
+// @func 0x0074F5F4 SystemCrackerDrone::GetRigidBody
+void* SystemCrackerDrone::GetRigidBody() { return rigidBody; }
 
-// @func 0x0074F5C0 TargetableB::GetUpVector
-ape::Vec3 TargetableB::GetUpVector() { return { field_1A0.x, field_1A0.y, field_1A0.z, 0.0f }; }
+// @func 0x0074F5C0 SystemCrackerDrone::GetUpVector
+ape::Vec3 SystemCrackerDrone::GetUpVector() { return { field_1A0.x, field_1A0.y, field_1A0.z, 0.0f }; }
 
-// @func 0x0074F5DC TargetableB::GetSideVector
-ape::Vec3 TargetableB::GetSideVector() { return { 0.0f, -7.0f, 0.0f, 0.0f }; }
+// @func 0x0074F5DC SystemCrackerDrone::GetSideVector
+ape::Vec3 SystemCrackerDrone::GetSideVector() { return { 0.0f, -7.0f, 0.0f, 0.0f }; }
 
-// @func 0x0074F5FC TargetableB::Slot99
-void TargetableB::Slot99() {}
+// @func 0x0074F5FC SystemCrackerDrone::Slot99
+void SystemCrackerDrone::Slot99() {}
 
-// @func 0x0074F608 TargetableB::Interface17CSlot6
-// @func 0x0074F60C TargetableB::Interface17CSlot6 (thunk, +0x17C)
-void TargetableB::Interface17CSlot6(const void*) {}
+// @func 0x0074F608 SystemCrackerDrone::Interface17CSlot6
+// @func 0x0074F60C SystemCrackerDrone::Interface17CSlot6 (thunk, +0x17C)
+void SystemCrackerDrone::Interface17CSlot6(const void*) {}
 
-// @func 0x0074F600 TargetableB::Interface17CSlot7
-// @func 0x0074F604 TargetableB::Interface17CSlot7 (thunk, +0x17C)
-void TargetableB::Interface17CSlot7() {}
+// @func 0x0074F600 SystemCrackerDrone::Interface17CSlot7
+// @func 0x0074F604 SystemCrackerDrone::Interface17CSlot7 (thunk, +0x17C)
+void SystemCrackerDrone::Interface17CSlot7() {}
 
-// @func 0x0074F610 TargetableB::Interface180Slot6
-// @func 0x0074F640 TargetableB::Interface180Slot6 (thunk, +0x180)
-void TargetableB::Interface180Slot6(void* body) { StopListeningTo(body); }
+// @func 0x0074F610 SystemCrackerDrone::Interface180Slot6
+// @func 0x0074F640 SystemCrackerDrone::Interface180Slot6 (thunk, +0x180)
+void SystemCrackerDrone::Interface180Slot6(void* body) { StopListeningTo(body); }
 
 // -- PushBlock (vtable 0x00B160A8) ---------------------------------------------------
 
@@ -225,7 +225,7 @@ void PushBlock::Interface180Slot6(void* body)
     RigidBodyRemoveContactListener(body, static_cast<EntityInterface17C*>(this));
 }
 
-// -- TargetableCBase and its two entity classes (vtables 0x00B18B48, 0x00B18D30,
+// -- ItemBase and its two entity classes (vtables 0x00B18B48, 0x00B18D30,
 //    0x00B18F60) ---------------------------------------------------------------------
 
 namespace {
@@ -233,12 +233,12 @@ constexpr uint32_t kNavType_None = ape::NameHash("None");
 constexpr uint32_t kNavType_A970EC1F = ape::NameHash("Dynamic");
 } // namespace
 
-// @func 0x001FA238 TargetableCBase::TargetableCBase
-TargetableCBase::TargetableCBase(const objects::TargetableCInstanceDesc& desc) : ScriptedEntity(desc)
+// @func 0x001FA238 ItemBase::ItemBase
+ItemBase::ItemBase(const objects::ItemInstanceDesc& desc) : ScriptedEntity(desc)
 {
     constexpr uint32_t kProp_CollisionLayer = ape::NameHash("rbColFlags");  // the template chose its own layer
     constexpr uint8_t kQuality_Moving = 2;                    // NOTE: Havok quality type, meaning not checked
-    const TargetableDefC* targetDef = Def();
+    const ItemDef* targetDef = Def();
     targetFlags &= 0x000Fu;
     field_1A8 = targetDef->field_E4;
     if (targetDef->hitFlags & 0x00400000u)
@@ -286,11 +286,11 @@ TargetableCBase::TargetableCBase(const objects::TargetableCInstanceDesc& desc) :
     SetTargetState(1, 0);
 }
 
-// @func 0x001FA8C4 TargetableDefC::Spawn
-Entity* TargetableDefC::Spawn(EntityPlacement* placement)
+// @func 0x001FA8C4 ItemDef::Spawn
+Entity* ItemDef::Spawn(EntityPlacement* placement)
 {
     // NOTE: the console passes an empty string as the description's field_28.
-    objects::TargetableCInstanceDesc desc(0, 0, InstanceName(placement), this, nullptr, nullptr,
+    objects::ItemInstanceDesc desc(0, 0, InstanceName(placement), this, nullptr, nullptr,
                                           ape::world::kWorldIdentity, ape::world::kWorldUnitScale,
                                           (hitFlags & 0x00800000u) != 0, false, false, true, false, true, false,
                                           false, 0, 0xFF, 0);
@@ -298,18 +298,18 @@ Entity* TargetableDefC::Spawn(EntityPlacement* placement)
     desc.field_F8 = FLT_MAX;
     desc.typeBits[0] |= 0x20;
     placement->FillInstanceDesc(desc);
-    auto* target = new TargetableCVariant(desc);
+    auto* target = new ItemEntity(desc);
     target->OnSpawn();
     return target;
 }
 
-// @func 0x00190158 TargetableB::TargetableB
-TargetableB::TargetableB(const objects::TargetableBInstanceDesc& desc) : RigidBodyEntity(desc)
+// @func 0x00190158 SystemCrackerDrone::SystemCrackerDrone
+SystemCrackerDrone::SystemCrackerDrone(const objects::SystemCrackerDroneInstanceDesc& desc) : RigidBodyEntity(desc)
 {
     constexpr uint32_t kListenerGroup_Targets = ape::NameHash("SystemCrackerLevelFinish");
     collisionGroup = desc.field_124;
     std::memcpy(flashFade, ape::world::g_defaultObjectColor, sizeof(flashFade));
-    const TargetableDefB* targetDef = Def();
+    const SystemCrackerDroneDef* targetDef = Def();
     field_1EC = targetDef->field_F0;
     field_1F0 = targetDef->field_F4;
     aimRange = targetDef->field_F8;
@@ -359,10 +359,10 @@ TargetableB::TargetableB(const objects::TargetableBInstanceDesc& desc) : RigidBo
     EntityJoinListenerGroup(this, kListenerGroup_Targets, true);
 }
 
-// @func 0x001909CC TargetableDefB::Spawn
-Entity* TargetableDefB::Spawn(EntityPlacement* placement)
+// @func 0x001909CC SystemCrackerDroneDef::Spawn
+Entity* SystemCrackerDroneDef::Spawn(EntityPlacement* placement)
 {
-    objects::TargetableBInstanceDesc desc(5, 0x20, InstanceName(placement), this, nullptr, nullptr,
+    objects::SystemCrackerDroneInstanceDesc desc(5, 0x20, InstanceName(placement), this, nullptr, nullptr,
                                           ape::world::kWorldIdentity, ape::world::kWorldUnitScale, false, false,
                                           false, true, false, true, false, false, 0, 0xFF, 0);
     desc.settings.field_20 = 1.0f;
@@ -374,39 +374,39 @@ Entity* TargetableDefB::Spawn(EntityPlacement* placement)
     desc.field_120 = true;
     desc.typeBits[0] |= 0x200;
     placement->FillInstanceDesc(desc);
-    auto* target = new TargetableB(desc);
+    auto* target = new SystemCrackerDrone(desc);
     target->OnSpawn();
     return target;
 }
 
-// @func 0x00758248 TargetableCBase::~TargetableCBase
-// @func 0x007582D0 TargetableCBase::~TargetableCBase (deleting)
-// @func 0x00758550 TargetableCBase::~TargetableCBase (thunk, +0x17C)
-// @func 0x0075841C TargetableCBase::~TargetableCBase (deleting thunk, +0x17C)
-// @func 0x007584C4 TargetableCBase::~TargetableCBase (thunk, +0x180)
-// @func 0x00758374 TargetableCBase::~TargetableCBase (deleting thunk, +0x180)
-TargetableCBase::~TargetableCBase()
+// @func 0x00758248 ItemBase::~ItemBase
+// @func 0x007582D0 ItemBase::~ItemBase (deleting)
+// @func 0x00758550 ItemBase::~ItemBase (thunk, +0x17C)
+// @func 0x0075841C ItemBase::~ItemBase (deleting thunk, +0x17C)
+// @func 0x007584C4 ItemBase::~ItemBase (thunk, +0x180)
+// @func 0x00758374 ItemBase::~ItemBase (deleting thunk, +0x180)
+ItemBase::~ItemBase()
 {
     ReleaseNavObstacle(navObstacle);
 }
 
-// @func 0x007586A8 TargetableCVariant::~TargetableCVariant
-// @func 0x00758730 TargetableCVariant::~TargetableCVariant (deleting)
-// @func 0x007589B0 TargetableCVariant::~TargetableCVariant (thunk, +0x17C)
-// @func 0x0075887C TargetableCVariant::~TargetableCVariant (deleting thunk, +0x17C)
-// @func 0x00758924 TargetableCVariant::~TargetableCVariant (thunk, +0x180)
-// @func 0x007587D4 TargetableCVariant::~TargetableCVariant (deleting thunk, +0x180)
-TargetableCVariant::~TargetableCVariant() = default;
+// @func 0x007586A8 ItemEntity::~ItemEntity
+// @func 0x00758730 ItemEntity::~ItemEntity (deleting)
+// @func 0x007589B0 ItemEntity::~ItemEntity (thunk, +0x17C)
+// @func 0x0075887C ItemEntity::~ItemEntity (deleting thunk, +0x17C)
+// @func 0x00758924 ItemEntity::~ItemEntity (thunk, +0x180)
+// @func 0x007587D4 ItemEntity::~ItemEntity (deleting thunk, +0x180)
+ItemEntity::~ItemEntity() = default;
 
-// @func 0x001FEF38 TargetableCLinked::TargetableCLinked
-TargetableCLinked::TargetableCLinked(const objects::TargetableCLinkedInstanceDesc& desc) : TargetableCBase(desc)
+// @func 0x001FEF38 CollectItem::CollectItem
+CollectItem::CollectItem(const objects::CollectItemInstanceDesc& desc) : ItemBase(desc)
 {
     constexpr uint32_t kLinkDef_OwnLayer = 0x00400000u;
     constexpr uint32_t kLinkDef_LinkPlayer = 0x10000000u;
     constexpr uint32_t kLinkedLayer = 0x1D;
     if (desc.field_FD)
         linkedFlags |= kLinked_Placement;
-    const TargetableCLinkedDef* linkDef = LinkedDef();
+    const CollectItemDef* linkDef = LinkedDef();
     if ((linkDef->linkFlags & kLinkDef_OwnLayer) && rigidBody && RigidBodyInWorld(rigidBody))
         RigidBodySetFilterInfo(rigidBody, (RigidBodyFilterInfo(rigidBody) & 0xFFFF0000u) | kLinkedLayer);
     if (linkDef->linkFlags & kLinkDef_LinkPlayer) {
@@ -420,11 +420,11 @@ TargetableCLinked::TargetableCLinked(const objects::TargetableCLinkedInstanceDes
     targetFlags = static_cast<uint16_t>((targetFlags & ~0x40u) | (field_24C > 0.0f ? 0x40u : 0u));
 }
 
-// @func 0x001FF16C TargetableCLinkedDef::Spawn
-Entity* TargetableCLinkedDef::Spawn(EntityPlacement* placement)
+// @func 0x001FF16C CollectItemDef::Spawn
+Entity* CollectItemDef::Spawn(EntityPlacement* placement)
 {
     // NOTE: the console passes an empty string as the description's field_28.
-    objects::TargetableCLinkedInstanceDesc desc(0, 0, InstanceName(placement), this, nullptr, nullptr,
+    objects::CollectItemInstanceDesc desc(0, 0, InstanceName(placement), this, nullptr, nullptr,
                                                 ape::world::kWorldIdentity, ape::world::kWorldUnitScale,
                                                 (hitFlags & 0x00800000u) != 0, false, false, true, false, true,
                                                 false, false, 0, 0xFF, 0);
@@ -433,21 +433,21 @@ Entity* TargetableCLinkedDef::Spawn(EntityPlacement* placement)
     desc.field_FD = (linkFlags & 0x20000000u) != 0;
     desc.typeBits[0] |= 0x60;
     placement->FillInstanceDesc(desc);
-    auto* target = new TargetableCLinked(desc);
+    auto* target = new CollectItem(desc);
     target->OnSpawn();
     return target;
 }
 
-// @func 0x00758B88 TargetableCLinked::~TargetableCLinked
-// @func 0x00758C10 TargetableCLinked::~TargetableCLinked (deleting)
-// @func 0x00758E90 TargetableCLinked::~TargetableCLinked (thunk, +0x17C)
-// @func 0x00758D5C TargetableCLinked::~TargetableCLinked (deleting thunk, +0x17C)
-// @func 0x00758E04 TargetableCLinked::~TargetableCLinked (thunk, +0x180)
-// @func 0x00758CB4 TargetableCLinked::~TargetableCLinked (deleting thunk, +0x180)
-TargetableCLinked::~TargetableCLinked() = default;
+// @func 0x00758B88 CollectItem::~CollectItem
+// @func 0x00758C10 CollectItem::~CollectItem (deleting)
+// @func 0x00758E90 CollectItem::~CollectItem (thunk, +0x17C)
+// @func 0x00758D5C CollectItem::~CollectItem (deleting thunk, +0x17C)
+// @func 0x00758E04 CollectItem::~CollectItem (thunk, +0x180)
+// @func 0x00758CB4 CollectItem::~CollectItem (deleting thunk, +0x180)
+CollectItem::~CollectItem() = default;
 
-// @func 0x0075811C TargetableDefC::DefSlot6
-uint32_t TargetableDefC::DefSlot6() const
+// @func 0x0075811C ItemDef::DefSlot6
+uint32_t ItemDef::DefSlot6() const
 {
     switch (navType) {
     case ape::NameHash("Static"):
@@ -460,29 +460,29 @@ uint32_t TargetableDefC::DefSlot6() const
     }
 }
 
-// @func 0x0075862C TargetableCBase::GetRigidBody
-void* TargetableCBase::GetRigidBody() { return rigidBody; }
+// @func 0x0075862C ItemBase::GetRigidBody
+void* ItemBase::GetRigidBody() { return rigidBody; }
 
-// @func 0x007585DC TargetableCBase::Slot41
-int TargetableCBase::Slot41() { return Def()->navType != kNavType_None ? 1 : 0; }
+// @func 0x007585DC ItemBase::Slot41
+int ItemBase::Slot41() { return Def()->navType != kNavType_None ? 1 : 0; }
 
-// @func 0x00758604 TargetableCBase::Slot42
-int TargetableCBase::Slot42() { return Def()->navType == kNavType_A970EC1F ? 1 : 0; }
+// @func 0x00758604 ItemBase::Slot42
+int ItemBase::Slot42() { return Def()->navType == kNavType_A970EC1F ? 1 : 0; }
 
-// @func 0x00758634 TargetableCBase::Slot95
-void TargetableCBase::Slot95() {}
+// @func 0x00758634 ItemBase::Slot95
+void ItemBase::Slot95() {}
 
-// @func 0x00758640 TargetableCBase::Interface17CSlot6
-// @func 0x00758644 TargetableCBase::Interface17CSlot6 (thunk, +0x17C)
-void TargetableCBase::Interface17CSlot6(const void*) {}
+// @func 0x00758640 ItemBase::Interface17CSlot6
+// @func 0x00758644 ItemBase::Interface17CSlot6 (thunk, +0x17C)
+void ItemBase::Interface17CSlot6(const void*) {}
 
-// @func 0x00758638 TargetableCBase::Interface17CSlot7
-// @func 0x0075863C TargetableCBase::Interface17CSlot7 (thunk, +0x17C)
-void TargetableCBase::Interface17CSlot7() {}
+// @func 0x00758638 ItemBase::Interface17CSlot7
+// @func 0x0075863C ItemBase::Interface17CSlot7 (thunk, +0x17C)
+void ItemBase::Interface17CSlot7() {}
 
-// @func 0x00758648 TargetableCBase::Interface180Slot6
-// @func 0x00758678 TargetableCBase::Interface180Slot6 (thunk, +0x180)
-void TargetableCBase::Interface180Slot6(void* body)
+// @func 0x00758648 ItemBase::Interface180Slot6
+// @func 0x00758678 ItemBase::Interface180Slot6 (thunk, +0x180)
+void ItemBase::Interface180Slot6(void* body)
 {
     RigidBodyRemoveContactListener(body, static_cast<EntityInterface17C*>(this));
 }

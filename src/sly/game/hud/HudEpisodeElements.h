@@ -1,8 +1,7 @@
-// openTIT - The HUD element kinds of definition type bits 0x800, 0x1000 and
-// 0x10000. They show per-episode content (their constructors and SetActive
+// openTIT - The selection menu ("HudSelectionMenu", type bit 0x800) and the
+// episode menu ("HudEpisodeMenu", type bit 0x1000). They show per-episode content (their constructors and SetActive
 // look up level instances from tables indexed by the episode's time period:
-// Prologue, Japan, West, Ice Age, England, Arabia, ...). Their purposes are
-// not identified beyond that, so they keep their type bits as names.
+// Prologue, Japan, West, Ice Age, England, Arabia, ...).
 //
 // Each runs its own copy of the show/hide state machine (flag word +0xFC
 // for 0x800 / 0x1000, +0x3C0 for 0x10000).
@@ -37,12 +36,12 @@ enum EpisodeListFlags : uint32_t {
 // Type bit 0x800 (vtable 0x00B1F8E0, 0x1B0 bytes; built by 0x00359284): a
 // scrolling list of six rows with two extra objects per row and a per-episode
 // instance (0x00F64E1C) shown with the element.
-class HudType800 : public HudObject {
+class HudSelectionMenu : public HudObject {
 public:
     // 0x00359284.
-    explicit HudType800(HudObjectDef* def);
+    explicit HudSelectionMenu(HudObjectDef* def);
     // 0x00376F88 / 0x0037726C.
-    ~HudType800() override;
+    ~HudSelectionMenu() override;
     // Slot 2 (0x00378540): requests, label colours, the scroll / buy state
     // machine and the selected upgrade's description and price state.
     void Update(float dt) override;
@@ -98,12 +97,12 @@ private:
 
 // Type bit 0x1000 (vtable 0x00B1F918, 0x1E0 bytes; built by 0x00358B64):
 // an episode selector with four row copies and per-episode objects.
-class HudType1000 : public HudObject {
+class HudEpisodeMenu : public HudObject {
 public:
     // 0x00358B64.
-    explicit HudType1000(HudObjectDef* def);
+    explicit HudEpisodeMenu(HudObjectDef* def);
     // 0x0037A93C / 0x0037AC20.
-    ~HudType1000() override;
+    ~HudEpisodeMenu() override;
     // Slot 2 (0x0037CCA8): requests, label colours, the scroll / accept
     // state machine (accept travels to the episode's hideout level) and the
     // description of the selected episode.
@@ -164,7 +163,7 @@ private:
     void PlayScroll(uint32_t state);
 };
 
-// Type bit 0x10000 (the map / status screen) is HudType10000 in HudMap.h.
+// Type bit 0x10000 (the map / status screen) is HudMap in HudMap.h.
 
 } // namespace hud
 } // namespace sly

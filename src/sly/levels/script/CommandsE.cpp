@@ -324,7 +324,7 @@ ApeAnimScriptCommand* EnableWorldFlagCommand::Create(XmlElement* element) const
 // @func 0x00072C50 EnableWorldFlagCommand::Execute
 void EnableWorldFlagCommand::Execute(ApeAnimScriptInstance*, ApeAnimScriptState*)
 {
-    SetWorldFlag12828D(m_enable);
+    SetClimbHighlightsEnabled(m_enable);
 }
 
 // ---------------------------------------------------------------------------
@@ -502,7 +502,7 @@ ApeAnimScriptCommand* EnableGlobalSwitchCommand::Create(XmlElement* element) con
 // @func 0x00073588 EnableGlobalSwitchCommand::Execute
 void EnableGlobalSwitchCommand::Execute(ApeAnimScriptInstance*, ApeAnimScriptState*)
 {
-    SetGlobalSwitch010AF1BC(m_enable);
+    SetMusicStatesEnabled(m_enable);
 }
 
 // ---------------------------------------------------------------------------

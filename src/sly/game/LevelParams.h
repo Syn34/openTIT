@@ -110,7 +110,7 @@ struct LevelParams {
     // The level's mechanic ("Mechanic", 0x1528 bytes at +0x1C; its kind at
     // +0x1544).
     enum MechanicKind : int32_t {
-        kMechanic_None = 0, kMechanic_Hideout = 1, kMechanic_2 = 2, kMechanic_SystemCracker = 3,
+        kMechanic_None = 0, kMechanic_Hideout = 1, kMechanic_SparkRunner = 2, kMechanic_SystemCracker = 3,
         kMechanic_AlterEgo = 4,
     };
     // The hideout's mechanic block (parsed by 0x00480E68; on the console it

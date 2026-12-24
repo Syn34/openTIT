@@ -211,9 +211,9 @@ public:
 
 // Follow camera settings (vtable 0x00B14120): the Camera.Follow.* tuning
 // (every variable but Camera.Follow.Interp).
-class SettingsBlockB14120 : public TunableBlock {
+class FollowCameraBlock : public TunableBlock {
 public:
-    ~SettingsBlockB14120() override;
+    ~FollowCameraBlock() override;
     void LoadDefaults() override;
     bool Reload() override;
 

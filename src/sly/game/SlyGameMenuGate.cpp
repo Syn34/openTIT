@@ -112,7 +112,7 @@ const AppPlayer& FirstPad(const SlyGame& game)
 
 uint32_t Pressed(const AppPlayer& pad) { return pad.inputFlags & pad.inputMask; }
 
-hud::HudHideoutMenu* PauseMenu() { return static_cast<hud::HudHideoutMenu*>(hud::FindActiveType200()); }
+hud::HudHideoutMenu* PauseMenu() { return static_cast<hud::HudHideoutMenu*>(hud::FindActiveMenu()); }
 
 entity::Entity* FirstCharacter(SlyGame& game)
 {
@@ -168,7 +168,7 @@ void SlyGame::UpdateItemWheelPage(float dt)
             return;
     }
     game::JobManager* jobs = game::GetJobManager();
-    if (wheel == hud::FindType400(kWheelSly)) {
+    if (wheel == hud::FindWheel(kWheelSly)) {
         const uint32_t current = game::RunningLevelJobValue();
         const uint32_t chosen = wheel->CurrentItem();
         game::Job* running = jobs->currentJob;
@@ -186,11 +186,11 @@ void SlyGame::UpdateItemWheelPage(float dt)
         // index; the port keeps one profile.
         game::PlayerProgress& profile = progress;
         const uint32_t chosen = wheel->CurrentItem();
-        if (wheel == hud::FindType400(kWheelBentley))
+        if (wheel == hud::FindWheel(kWheelBentley))
             profile.wheelChoice[1] = chosen;
-        else if (wheel == hud::FindType400(kWheelMurray))
+        else if (wheel == hud::FindWheel(kWheelMurray))
             profile.wheelChoice[0] = chosen;
-        else if (wheel == hud::FindType400(kWheelOther))
+        else if (wheel == hud::FindWheel(kWheelOther))
             profile.wheelChoice[2] = chosen;
         for (int i = 0; i < wheel->PageCount(); ++i) {
             const uint32_t item = wheel->PageItem(i);
@@ -211,7 +211,7 @@ bool SlyGame::UpdateLevelGate(float dt)
         return false;
 
     case kPage_QuickMenu: {
-        hud::HudObject* quick = hud::FindType10000(kQuickMenuElement);
+        hud::HudObject* quick = hud::FindMap(kQuickMenuElement);
         if (quick && HudObjectVisible(quick)) {
             UpdateWorld(dt);
             if (HudBusy(quick) && menu != kPage_CloseQuickMenu &&
@@ -222,7 +222,7 @@ bool SlyGame::UpdateLevelGate(float dt)
     }
 
     case kPage_Prompt: {
-        auto* prompt = static_cast<hud::HudArElement*>(hud::FindType20000(kPromptElement));
+        auto* prompt = static_cast<hud::HudArElement*>(hud::FindPrompt(kPromptElement));
         if (!prompt || !HudObjectVisible(prompt))
             return false;
         UpdateWorld(dt);
@@ -265,7 +265,7 @@ bool SlyGame::UpdateLevelGate(float dt)
             return false;
         // The character wheel swaps the player to the chosen character.
         entity::Entity* character = players[0].character;
-        if (wheel && wheel == hud::FindType400(kWheelSly) && character && character->HasTypeBit(3)) {
+        if (wheel && wheel == hud::FindWheel(kWheelSly) && character && character->HasTypeBit(3)) {
             game::JobManager* jobs = game::GetJobManager();
             uint32_t chosen = wheel->CurrentItem();
             if (character->def && chosen == character->def->nameHash)
@@ -289,7 +289,7 @@ bool SlyGame::UpdateLevelGate(float dt)
 
     case kPage_CloseQuickMenu: {
         UpdateWorld(dt);
-        hud::HudObject* quick = hud::FindType10000(kQuickMenuElement);
+        hud::HudObject* quick = hud::FindMap(kQuickMenuElement);
         if (quick && HudObjectVisible(quick))
             return false;
         ResumeFromPause();
@@ -298,7 +298,7 @@ bool SlyGame::UpdateLevelGate(float dt)
 
     case kPage_ClosePrompt: {
         UpdateWorld(dt);
-        auto* prompt = static_cast<hud::HudArElement*>(hud::FindType20000(kPromptElement));
+        auto* prompt = static_cast<hud::HudArElement*>(hud::FindPrompt(kPromptElement));
         if (prompt && HudObjectVisible(prompt))
             return false;
         ResumeFromPause();

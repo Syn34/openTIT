@@ -368,13 +368,13 @@ void ApeRenderObj::SetVisible(bool visible, bool recurse)
         OnBoundsChanged();
 }
 
-// @func 0x00583DC8 ApeRenderObj::VirtualSlot12
-void ApeRenderObj::VirtualSlot12(uint32_t value, bool recurse)
+// @func 0x00583DC8 ApeRenderObj::SetSortOffset
+void ApeRenderObj::SetSortOffset(uint32_t value, bool recurse)
 {
     m_sortOffset = uint8_t(value);
     if (recurse) {
         for (ApeObj* child = m_firstChild; child; child = child->GetNextSibling())
-            child->VirtualSlot12(value, recurse);
+            child->SetSortOffset(value, recurse);
     }
 }
 
@@ -393,16 +393,16 @@ bool ApeRenderObj::IsDrawnThisFrame() const
     return g_renderFrameCounter <= m_frameStamp[g_renderReadBuffer & 1];
 }
 
-// @func 0x00583EF0 ApeRenderObj::VirtualSlot13
-void ApeRenderObj::VirtualSlot13(uint8_t value, bool recurse)
+// @func 0x00583EF0 ApeRenderObj::SetOpacity
+void ApeRenderObj::SetOpacity(uint8_t value, bool recurse)
 {
-    if (m_byteA8 != value) {
-        m_byteA8 = value;
+    if (m_opacity != value) {
+        m_opacity = value;
         OnBoundsChanged();
     }
     if (recurse) {
         for (ApeObj* child = m_firstChild; child; child = child->GetNextSibling())
-            child->VirtualSlot13(value, recurse);
+            child->SetOpacity(value, recurse);
     }
 }
 
@@ -728,22 +728,22 @@ void ApeGeomInstance::SetBoundingRadius(float radius)
     OnBoundsChanged();
 }
 
-// @func 0x005842E4 ApeRenderObj::VirtualSlot15
-void ApeRenderObj::VirtualSlot15(int count, int arg)
+// @func 0x005842E4 ApeRenderObj::DumpHierarchy
+void ApeRenderObj::DumpHierarchy(int count, int arg)
 {
-    ApeObj::VirtualSlot15(count, arg | 1);
+    ApeObj::DumpHierarchy(count, arg | 1);
     if (count > 0 && GetSkeleton())
         DumpSkeleton(GetSkeleton(), count - 1);
 }
 
-// @func 0x005A0BCC ApeGeomInstance::VirtualSlot15
-void ApeGeomInstance::VirtualSlot15(int count, int arg)
+// @func 0x005A0BCC ApeGeomInstance::DumpHierarchy
+void ApeGeomInstance::DumpHierarchy(int count, int arg)
 {
     // NOTE: at depth 0 the console only fetches the object and definition
     // names (stripped debug output).
     if (count < 1)
         return;
-    ApeObj::VirtualSlot15(count - 1, arg | 1);
+    ApeObj::DumpHierarchy(count - 1, arg | 1);
     if (count - 1 > 0 && GetSkeleton())
         DumpSkeleton(GetSkeleton(), count - 2);
 }
@@ -772,27 +772,27 @@ void ApeLightInstance::SetDef(ApeDef* def)
         m_atten[i] = light->m_atten[i];
 }
 
-// @func 0x005A30CC ApeLightInstance::VirtualSlot15
-void ApeLightInstance::VirtualSlot15(int count, int arg)
+// @func 0x005A30CC ApeLightInstance::DumpHierarchy
+void ApeLightInstance::DumpHierarchy(int count, int arg)
 {
     // NOTE: at depth 0 the console only fetches the object name (stripped
     // debug output).
     if (count < 1)
         return;
-    ApeObj::VirtualSlot15(count - 1, arg | 1);
+    ApeObj::DumpHierarchy(count - 1, arg | 1);
     if (count - 1 > 0 && GetSkeleton())
         DumpSkeleton(GetSkeleton(), count - 2);
 }
 
-// @func 0x005A458C ApeEmitterInstance::VirtualSlot15
-void ApeEmitterInstance::VirtualSlot15(int count, int arg)
+// @func 0x005A458C ApeEmitterInstance::DumpHierarchy
+void ApeEmitterInstance::DumpHierarchy(int count, int arg)
 {
     // NOTE: at depth 0 (and at -1 for an emitter drawn this frame) the
     // console only fetches the names of the emitter, the instance and the
     // definition (stripped debug output).
     if (count < 1)
         return;
-    ApeObj::VirtualSlot15(count - 1, arg | 1);
+    ApeObj::DumpHierarchy(count - 1, arg | 1);
     if (count - 1 > 0 && GetSkeleton())
         DumpSkeleton(GetSkeleton(), count - 2);
 }
@@ -830,10 +830,10 @@ void ApeCameraInstance::ApplyToView(agl::AglRenderTarget& view)
     view.SetFov(m_fov);
 }
 
-// @func 0x005A5DC0 ApeCameraInstance::VirtualSlot15
-void ApeCameraInstance::VirtualSlot15(int count, int arg)
+// @func 0x005A5DC0 ApeCameraInstance::DumpHierarchy
+void ApeCameraInstance::DumpHierarchy(int count, int arg)
 {
-    ApeObj::VirtualSlot15(count, arg | 1);
+    ApeObj::DumpHierarchy(count, arg | 1);
     if (count > 0 && GetSkeleton())
         DumpSkeleton(GetSkeleton(), count - 1);
 }

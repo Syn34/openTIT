@@ -168,7 +168,7 @@ hashing the executable's strings and word pairs. Hashes with no match keep a
   the waypoint / objective radar. Ported: construction, Update (radar button through a hook), scripted markers (16 GoalMarker records,
   AddMarker/RemoveMarker), marker collection, path pruning, activation script, PostUpdate, HUD
   counters, follow element, guide flight, job trigger / safehouse markers, path construction and
-  building (pieces, guide marker entities spawned through PlacementB193A8 with a GUI name tag),
+  building (pieces, guide marker entities spawned through GuideMarkerPlacement with a GUI name tag),
   head spreading and the path update loop. TODO: the per-path routing 0x0029C240 (nav agents,
   piece placement; until then no path has a head piece).
 * The targeting hooks now call the radar: script gadget (SetMarker, GadgetTarget, durations),

@@ -33,7 +33,7 @@ struct CameraBehaviorTriggerDefDesc : TriggerDefDesc {
 
     uint32_t behavior = 0;                          // +0x54
     camera::CameraSettings overrideSettings;        // +0x60 (overrideMask: the attributes given)
-    entity::SettingsBlockB14120 follow;             // +0xE0 the Camera.Follow.* values
+    entity::FollowCameraBlock follow;             // +0xE0 the Camera.Follow.* values
     camera::VehicleChaseSettings vehicle;           // +0x180 fov..colRetract
     TrackCameraParams track;                        // +0x210
 };
@@ -54,7 +54,7 @@ public:
 
     uint32_t behavior = 0;                                // 0xB0
     camera::CameraSettings* overrideSettings = nullptr;   // 0xB4 kBehavior_Override
-    entity::SettingsBlockB14120* follow = nullptr;        // 0xB8 kBehavior_Type1Mode
+    entity::FollowCameraBlock* follow = nullptr;        // 0xB8 kBehavior_Type1Mode
     camera::VehicleChaseSettings* vehicle = nullptr;      // 0xBC kBehavior_Vehicle
     TrackCameraParams* track = nullptr;                   // 0xC0 kBehavior_Track
 };

@@ -33,7 +33,7 @@ ape::world::ApeObj* FindSceneChild(ape::world::ApeObj* root, uint32_t name)
 HudPrompt::HudPrompt(HudObjectDef* def_) : HudObject(0, def_)
 {
     sound = FindHudSound(kConfirmSound);
-    typeFlags |= kHud_Type40;
+    typeFlags |= kHud_FailPrompt;
     if (object) {
         for (int i = 0; i < 3; ++i)
             sceneObjects[i] = FindSceneChild(object, def->promptObjects[i]);
@@ -60,7 +60,7 @@ void HudPrompt::Update(float dt)
     if ((animState >> 1) == 0)
         return;
     GameWorldAddHudCallback(this, 8, &DrawCallback);
-    HudObject* found = FindType2(g_promptScreenName);
+    HudObject* found = FindScreen(g_promptScreenName);
     auto* screen = static_cast<HudScreen*>(found);
     if (step < 1) {
         if (step >= 0 && ConfirmButtonPressed()) {

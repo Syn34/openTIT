@@ -1,4 +1,4 @@
-// openTIT - The gadget turret sound actor (SoundActorB17270, see
+// openTIT - The gadget turret sound actor (TurretActor, see
 // ActorEntities.h): weapon swap, update, range checks and aiming.
 #include "sly/entity/ActorEntities.h"
 #include "ape/core/ApeString.h"
@@ -66,8 +66,8 @@ void PlaceObject(ape::world::ApeObj* object, const ape::Matrix34& world)
 }
 } // namespace
 
-// @func 0x001CC60C SoundActorB17270::SwapWeapon
-bool SoundActorB17270::SwapWeapon(uint32_t componentName, float speed, float intervalMin, float intervalMax,
+// @func 0x001CC60C TurretActor::SwapWeapon
+bool TurretActor::SwapWeapon(uint32_t componentName, float speed, float intervalMin, float intervalMax,
                                   float field4D4, bool forceReset)
 {
     const bool swapped = Entity::SwapWeapon(componentName, speed, intervalMin, intervalMax, field4D4, forceReset);
@@ -75,10 +75,10 @@ bool SoundActorB17270::SwapWeapon(uint32_t componentName, float speed, float int
     return swapped;
 }
 
-// @func 0x001CC660 SoundActorB17270::Update
-bool SoundActorB17270::Update(float dt)
+// @func 0x001CC660 TurretActor::Update
+bool TurretActor::Update(float dt)
 {
-    if (!SoundActor::Update(dt))
+    if (!GadgetActor::Update(dt))
         return false;
     if (!def)
         return true;
@@ -101,8 +101,8 @@ bool SoundActorB17270::Update(float dt)
     return true;
 }
 
-// @func 0x001CCF40 SoundActorB17270::CheckRanges
-void SoundActorB17270::CheckRanges(bool* inRange, bool* close) const
+// @func 0x001CCF40 TurretActor::CheckRanges
+void TurretActor::CheckRanges(bool* inRange, bool* close) const
 {
     if (!def)
         return;
@@ -137,8 +137,8 @@ void SoundActorB17270::CheckRanges(bool* inRange, bool* close) const
     }
 }
 
-// @func 0x001CE094 SoundActorB17270::UpdateEngagement
-void SoundActorB17270::UpdateEngagement()
+// @func 0x001CE094 TurretActor::UpdateEngagement
+void TurretActor::UpdateEngagement()
 {
     const int state = EntityGetState(this, 0);
     const bool wasInRange = field_355;
@@ -160,8 +160,8 @@ void SoundActorB17270::UpdateEngagement()
     }
 }
 
-// @func 0x001CD8C0 SoundActorB17270::SetCurrentAim
-void SoundActorB17270::SetCurrentAim(const ape::Vec3& direction)
+// @func 0x001CD8C0 TurretActor::SetCurrentAim
+void TurretActor::SetCurrentAim(const ape::Vec3& direction)
 {
     ape::Vec3 aim = {direction.x, (turretFlags & 0x80) ? 0.0f : direction.y, direction.z, 0.0f};
     const bool zero = std::fabs(aim.x) < 1e-5f && std::fabs(aim.y) < 1e-5f && std::fabs(aim.z) < 1e-5f;
@@ -181,10 +181,10 @@ void SoundActorB17270::SetCurrentAim(const ape::Vec3& direction)
     currentAim = {aim.x, aim.y, aim.z, currentAim.pad};
 }
 
-// @func 0x001CE92C SoundActorB17270::GetAimPoint
-ape::Vec3 SoundActorB17270::GetAimPoint()
+// @func 0x001CE92C TurretActor::GetAimPoint
+ape::Vec3 TurretActor::GetAimPoint()
 {
-    const auto* turretDef = static_cast<const SoundActorB17270Def*>(def);
+    const auto* turretDef = static_cast<const TurretActorDef*>(def);
     if (!turretDef)
         return {0.0f, 0.0f, 0.0f, 0.0f};
     if (aimBoneIndex != -1)
@@ -208,12 +208,12 @@ ape::Vec3 SoundActorB17270::GetAimPoint()
     return apply(transform, offset);
 }
 
-// @func 0x001CE2A8 SoundActorB17270::PostUpdate
-bool SoundActorB17270::PostUpdate(float dt)
+// @func 0x001CE2A8 TurretActor::PostUpdate
+bool TurretActor::PostUpdate(float dt)
 {
     if (!ActorEntity::PostUpdate(dt))
         return false;
-    const auto* turretDef = static_cast<const SoundActorB17270Def*>(def);
+    const auto* turretDef = static_cast<const TurretActorDef*>(def);
     if (!turretDef || (flags & 0x40u) || (flags & 0x20u))
         return true;
 
@@ -291,12 +291,12 @@ bool SoundActorB17270::PostUpdate(float dt)
     return true;
 }
 
-// @func 0x001CC860 SoundActorB17270::PoseAimParts
-void SoundActorB17270::PoseAimParts()
+// @func 0x001CC860 TurretActor::PoseAimParts
+void TurretActor::PoseAimParts()
 {
     if (!object_344 && !object_348) {
         if (aimBone || aimObject)
-            GameWorldQueueCallback(1, &SoundActorB17270::PoseAimPartCallback, this, this);
+            GameWorldQueueCallback(1, &TurretActor::PoseAimPartCallback, this, this);
         else
             SetLocalTransform(aimFrame);
         return;
@@ -313,10 +313,10 @@ void SoundActorB17270::PoseAimParts()
         SetLocalTransform(aimFrame);
 }
 
-// @func 0x001CEF00 SoundActorB17270::PoseAimPart
+// @func 0x001CEF00 TurretActor::PoseAimPart
 // NOTE: the aim object branch is vector code the tools decode only in part;
 // it is taken to place the object like the frame objects.
-void SoundActorB17270::PoseAimPart()
+void TurretActor::PoseAimPart()
 {
     if (aimBone) {
         const ape::Matrix34 model = RelativeTo(object->GetWorld(), aimFrame);
@@ -335,17 +335,17 @@ void SoundActorB17270::PoseAimPart()
     object->UpdateWorld(false, false);
 }
 
-// @func 0x001CF5BC SoundActorB17270::PoseAimPartCallback
-void SoundActorB17270::PoseAimPartCallback(void* owner, Entity* turret)
+// @func 0x001CF5BC TurretActor::PoseAimPartCallback
+void TurretActor::PoseAimPartCallback(void* owner, Entity* turret)
 {
     (void)owner;
-    static_cast<SoundActorB17270*>(turret)->PoseAimPart();
+    static_cast<TurretActor*>(turret)->PoseAimPart();
 }
 
-// @func 0x001CDB20 SoundActorB17270::ChooseTarget
-void SoundActorB17270::ChooseTarget()
+// @func 0x001CDB20 TurretActor::ChooseTarget
+void TurretActor::ChooseTarget()
 {
-    const auto* turretDef = static_cast<const SoundActorB17270Def*>(def);
+    const auto* turretDef = static_cast<const TurretActorDef*>(def);
     constexpr uint32_t kEnt_Valid = 1u << 18;
     constexpr uint32_t kTypeBit_Player = 0;
 
@@ -425,10 +425,10 @@ void SoundActorB17270::ChooseTarget()
     }
 }
 
-// @func 0x001CD510 SoundActorB17270::UpdateTurning
-void SoundActorB17270::UpdateTurning()
+// @func 0x001CD510 TurretActor::UpdateTurning
+void TurretActor::UpdateTurning()
 {
-    const auto* turretDef = static_cast<const SoundActorB17270Def*>(def);
+    const auto* turretDef = static_cast<const TurretActorDef*>(def);
     if (!turretDef)
         return;
     const int mode = EntityGetState(this, 0);
@@ -471,8 +471,8 @@ void SoundActorB17270::UpdateTurning()
     }
 }
 
-// @func 0x001CD0A8 SoundActorB17270::UpdateFiring
-void SoundActorB17270::UpdateFiring(float dt)
+// @func 0x001CD0A8 TurretActor::UpdateFiring
+void TurretActor::UpdateFiring(float dt)
 {
     if (!def)
         return;

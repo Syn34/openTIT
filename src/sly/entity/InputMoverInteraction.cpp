@@ -25,8 +25,8 @@ constexpr int kState_Released = 5;
 constexpr uint32_t kDefFlag_UserCarriesMover = 1u << 26;
 } // namespace
 
-// @func 0x001D85C0 ActorB17990::DrainPoints
-void ActorB17990::DrainPoints(float dt)
+// @func 0x001D85C0 InputMoverActor::DrainPoints
+void InputMoverActor::DrainPoints(float dt)
 {
     if (points > 0.0f)
         points -= dt * control.field_08;
@@ -43,7 +43,7 @@ void ActorB17990::DrainPoints(float dt)
     ShowFill();
 }
 
-void ActorB17990::ShowFill()
+void InputMoverActor::ShowFill()
 {
     const float ratio = MaxPoints() > 0.0f ? points / MaxPoints() : 0.0f;
     if (!meter)
@@ -53,8 +53,8 @@ void ActorB17990::ShowFill()
         animScript->Update(1.0f / 60.0f);
 }
 
-// @func 0x001DA010 ActorB17990::UpdateStickFill
-void ActorB17990::UpdateStickFill(float dt)
+// @func 0x001DA010 InputMoverActor::UpdateStickFill
+void InputMoverActor::UpdateStickFill(float dt)
 {
     constexpr uint32_t kStick_KeepGoingA = 0x40000000u;   // NOTE: names unknown
     constexpr uint32_t kStick_KeepGoingB = 0x20000000u;
@@ -63,7 +63,7 @@ void ActorB17990::UpdateStickFill(float dt)
         DrainPoints(dt);
         return;
     }
-    const auto* moverDef = static_cast<const ActorB17990Def*>(def);
+    const auto* moverDef = static_cast<const InputMoverActorDef*>(def);
     if (Entity* user = InteractionUser(EntityInteraction(this))) {
         EntityComponent* userComponent = user->GetComponent0D();
         flags25C = (flags25C & ~0x10000000u) | (userComponent->enabled ? 0x10000000u : 0u);
@@ -82,10 +82,10 @@ void ActorB17990::UpdateStickFill(float dt)
     ShowFill();
 }
 
-// @func 0x001DB784 ActorB17990::InteractionEnd
-void ActorB17990::InteractionEnd(bool completed)
+// @func 0x001DB784 InputMoverActor::InteractionEnd
+void InputMoverActor::InteractionEnd(bool completed)
 {
-    const auto* moverDef = static_cast<const ActorB17990Def*>(def);
+    const auto* moverDef = static_cast<const InputMoverActorDef*>(def);
     EntityComponent* interaction = EntityInteraction(this);
     if (Entity* user = InteractionUser(interaction)) {
         if (moverDef->moverFlags & kDefFlag_UserCarriesMover)
@@ -121,12 +121,12 @@ void ActorB17990::InteractionEnd(bool completed)
 namespace sly {
 namespace entity {
 
-// @func 0x001D81F0 ActorB17990::StopUsing
-void ActorB17990::StopUsing(bool held)
+// @func 0x001D81F0 InputMoverActor::StopUsing
+void InputMoverActor::StopUsing(bool held)
 {
     constexpr uint32_t kScript_LetGo2 = ape::NameHash("endInput");
     constexpr uint32_t kDefFlag_WithdrawOnLetGo = 1u << 25;
-    const auto* moverDef = static_cast<const ActorB17990Def*>(def);
+    const auto* moverDef = static_cast<const InputMoverActorDef*>(def);
     EntityComponent* interaction = EntityInteraction(this);
     if (Entity* user = InteractionUser(interaction)) {
         if (moverDef->moverFlags & kDefFlag_UserCarriesMover)
@@ -197,10 +197,10 @@ constexpr int kState_BlendIn = 2;
 constexpr int kState_Snapped = 3;
 } // namespace
 
-// @func 0x001DAAF8 ActorB17990::InteractionBegin
-bool ActorB17990::InteractionBegin(Entity* user)
+// @func 0x001DAAF8 InputMoverActor::InteractionBegin
+bool InputMoverActor::InteractionBegin(Entity* user)
 {
-    const auto* moverDef = static_cast<const ActorB17990Def*>(def);
+    const auto* moverDef = static_cast<const InputMoverActorDef*>(def);
     const bool deadUser = !user || !(user->flags & kEnt_Alive) || (user->flags >> 24) == 0xFFu;
     if (deadUser) {
         StopUsing(false);
@@ -310,7 +310,7 @@ bool ActorB17990::InteractionBegin(Entity* user)
 namespace sly {
 namespace entity {
 
-void ActorB17990::EnterScriptState(uint32_t wanted)
+void InputMoverActor::EnterScriptState(uint32_t wanted)
 {
     if (scriptState == wanted)
         return;
@@ -322,8 +322,8 @@ void ActorB17990::EnterScriptState(uint32_t wanted)
     scriptState = wanted;
 }
 
-// @func 0x001D8718 ActorB17990::UpdateCrank
-void ActorB17990::UpdateCrank(float dt)
+// @func 0x001D8718 InputMoverActor::UpdateCrank
+void InputMoverActor::UpdateCrank(float dt)
 {
     // Script states of the crank. NOTE: names from the order they run in.
     constexpr uint32_t kCrank_Grab = 0xE11E8E77u;
@@ -408,12 +408,12 @@ void ActorB17990::UpdateCrank(float dt)
     StepPoints(dt);
 }
 
-void ActorB17990::StepPoints(float dt)
+void InputMoverActor::StepPoints(float dt)
 {
     constexpr uint32_t kScript_Done = ape::NameHash("OnComplete");
     constexpr uint32_t kFill_Keep = 0x40000000u;       // flags40 bit 30: never completes
     constexpr uint32_t kFill_Release = 0x20000000u;    // flags40 bit 29: completes as "released"
-    const auto* moverDef = static_cast<const ActorB17990Def*>(def);
+    const auto* moverDef = static_cast<const InputMoverActorDef*>(def);
     const float maxPoints = MaxPoints();
     if (points != shownPoints) {
         const float step = control.field_04 * dt;
@@ -448,8 +448,8 @@ void ActorB17990::StepPoints(float dt)
     hud::ShowByName(moverDef->field_1E8, true, false, false);
 }
 
-// @func 0x001D9028 ActorB17990::UpdateStickZones
-void ActorB17990::UpdateStickZones(float dt)
+// @func 0x001D9028 InputMoverActor::UpdateStickZones
+void InputMoverActor::UpdateStickZones(float dt)
 {
     enum : int32_t { kZone_None = 0, kZone_Low = 1, kZone_High = 2, kZone_Centre = 3 };
     // Script states per zone. NOTE: names unknown.
@@ -514,8 +514,8 @@ void ActorB17990::UpdateStickZones(float dt)
 namespace sly {
 namespace entity {
 
-// @func 0x001D9908 ActorB17990::UpdatePress
-void ActorB17990::UpdatePress(float dt)
+// @func 0x001D9908 InputMoverActor::UpdatePress
+void InputMoverActor::UpdatePress(float dt)
 {
     constexpr uint32_t kPress_Down = ape::NameHash("onBtnSpamEnter");
     constexpr uint32_t kPress_Up = ape::NameHash("onBtnSpamExit");
@@ -526,7 +526,7 @@ void ActorB17990::UpdatePress(float dt)
     Entity* user = InteractionUser(EntityInteraction(this));
     if (!user)
         return;
-    const auto* moverDef = static_cast<const ActorB17990Def*>(def);
+    const auto* moverDef = static_cast<const InputMoverActorDef*>(def);
     const int player = int8_t(user->flags >> 24);
     const bool pressed = (g_game->players[player].Pad().ButtonsPressed() & control.press.buttons) != 0;
 
@@ -603,8 +603,8 @@ void ActorB17990::UpdatePress(float dt)
     }
 }
 
-// @func 0x001DA2A0 ActorB17990::Update
-bool ActorB17990::Update(float dt)
+// @func 0x001DA2A0 InputMoverActor::Update
+bool InputMoverActor::Update(float dt)
 {
     constexpr uint32_t kVar_InputPercent = ape::NameHash("InputPercent");
     constexpr uint32_t kVar_Timer = ape::NameHash("timeInState");
@@ -623,7 +623,7 @@ bool ActorB17990::Update(float dt)
 
     if (!ActorEntity::Update(dt))
         return false;
-    const auto* moverDef = static_cast<const ActorB17990Def*>(def);
+    const auto* moverDef = static_cast<const InputMoverActorDef*>(def);
     Entity* user = InteractionUser(EntityInteraction(this));
     // The user has to finish its animation (true when there is none to wait for).
     const auto userAnimDone = [user]() { return !user || user->IsAnimDone(0, true); };

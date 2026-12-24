@@ -33,7 +33,7 @@ struct AlterEgoWaveDesc {
 struct AlterEgoWaves {
     std::vector<AlterEgoWaveDesc> waves;   // +0x24 / +0x28, sorted by splineParam
     std::vector<uint32_t> tags;            // +0x2C / +0x30 element 0x6C345908, attribute 0x048C5D70
-    // PC: `waves` as the minigame takes them (made by CreateLevelMode4; the
+    // PC: `waves` as the minigame takes them (made by CreateAlterEgoGame; the
     // console has one wave record for both).
     std::vector<gameplay::HackShooterWaveDesc> views;
 };

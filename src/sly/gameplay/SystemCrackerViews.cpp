@@ -1,4 +1,4 @@
-// openTIT - The System Cracker hacking game's layer views (MinigameB20630).
+// openTIT - The System Cracker hacking game's layer views (SystemCrackerGame).
 //
 // The game draws its board in three views: the top layer renders the scene
 // into a screen sized texture, the bottom layer and the composite layer are
@@ -277,10 +277,10 @@ void ForgetFrameViews()
 }
 } // namespace
 
-// @func 0x003DCB40 MinigameB20630::CreateLayerViews
+// @func 0x003DCB40 SystemCrackerGame::CreateLayerViews
 // NOTE: the console also sets bit 4 of the bottom layer's stereo flags
 // (+0x6F0, meaning unknown).
-void MinigameB20630::CreateLayerViews()
+void SystemCrackerGame::CreateLayerViews()
 {
     ForgetFrameViews();   // an earlier game's views are gone; nothing draws from the records yet
     const agl::AglDisplaySettings& display = agl::GetDisplaySettings();
@@ -313,14 +313,14 @@ void MinigameB20630::CreateLayerViews()
     layerViewsCreated = true;
 }
 
-// @func 0x003DCEB8 MinigameB20630::~MinigameB20630
-// @func 0x003DD170 MinigameB20630::~MinigameB20630 (deleting)
-// @func 0x003DD204 MinigameB20630::~MinigameB20630 (thunk, +0x38)
-// @func 0x003DD1B8 MinigameB20630::~MinigameB20630 (deleting thunk, +0x38)
+// @func 0x003DCEB8 SystemCrackerGame::~SystemCrackerGame
+// @func 0x003DD170 SystemCrackerGame::~SystemCrackerGame (deleting)
+// @func 0x003DD204 SystemCrackerGame::~SystemCrackerGame (thunk, +0x38)
+// @func 0x003DD1B8 SystemCrackerGame::~SystemCrackerGame (deleting thunk, +0x38)
 // The layer views and their texture go; the crowd lists and the base parts
 // clean up after themselves (NOTE: the console also empties its unread
 // free list at +0x94).
-MinigameB20630::~MinigameB20630()
+SystemCrackerGame::~SystemCrackerGame()
 {
     // Shared, counted objects of the renderer's pools: released, never deleted.
     if (topLayerTexture)
@@ -391,7 +391,7 @@ void ApplyLevelEffects(agl::AglRenderTarget* layer, const ape::ApeLevelDef& leve
 
 } // namespace
 
-// @func 0x003DD2A0 MinigameB20630::SetupLayerViews
+// @func 0x003DD2A0 SystemCrackerGame::SetupLayerViews
 // Main thread, every frame: the frame's view record is filled. With the
 // layer views and the level's distortion grid, the three layers follow the
 // main view's camera: the top layer (the board, drawn into its texture)
@@ -402,7 +402,7 @@ void ApplyLevelEffects(agl::AglRenderTarget* layer, const ape::ApeLevelDef& leve
 // amount); the composite layer uses the main view's clip range. On a level
 // change the level's effect settings are copied in first. Last the ripple
 // grid is recorded over the top layer's texture.
-void MinigameB20630::SetupLayerViews(agl::AglRenderTarget* view)
+void SystemCrackerGame::SetupLayerViews(agl::AglRenderTarget* view)
 {
     SystemCrackerFrameViews* record = g_writeViews;
     record->view = view;
