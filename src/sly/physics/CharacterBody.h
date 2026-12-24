@@ -89,6 +89,7 @@ private:
     // one of them does not want it stopped there (it breaks): the body is let through then, in this move.
     bool Touch(Body& other, const ape::Vec3& normal, const ape::Vec3& velocity);
     void Contacts(std::vector<BodyContact>& out) const;
+    void LiftOutOfGround(std::vector<BodyContact>& contacts) const;
     // Moves by `delta` with sliding, telling what it runs into at `velocity`; returns the motion left unmade.
     ape::Vec3 SlideMove(const ape::Vec3& delta, const ape::Vec3& velocity, CharacterMoveResult& result);
     // Tries to climb a ledge in front: up, along `delta`, then down.

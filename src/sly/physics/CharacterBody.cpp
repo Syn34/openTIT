@@ -94,6 +94,30 @@ void CharacterBody::Contacts(std::vector<BodyContact>& out) const
               out.end());
 }
 
+// A part of the body whose middle is just under the ground is nearest to its underside, which would push the
+// whole character further down.
+// NOTE: a rule of the port: feet come out of the ground they stand in upwards, as long as the character's middle
+// is above it.
+void CharacterBody::LiftOutOfGround(std::vector<BodyContact>& contacts) const
+{
+    constexpr float kUnderside = -0.95f;   // the same surface from below, not a wall that leans over
+    const ape::Vec3& up = m_settings.up;
+    const ape::Vec3 middle = m_body->CenterOfMass();
+    const float height = Dot(Sub(middle, m_body->Transform().translation), up) - FootOffset();
+    for (BodyContact& contact : contacts) {
+        if (Dot(contact.normal, up) >= 0.0f || !contact.other || contact.other->IsDynamic() || height <= 0.0f)
+            continue;
+        float fraction;
+        ape::Vec3 normal;
+        if (!RayShape(middle, Add(middle, Mul(up, -height)), contact.other->GetShape(), contact.other->Transform(),
+                      fraction, normal)
+            || Dot(normal, up) < m_settings.maxSlopeCos || Dot(normal, contact.normal) > kUnderside)
+            continue;
+        contact.normal = normal;
+        contact.depth = (1.0f - fraction) * height * Dot(normal, up);
+    }
+}
+
 bool CharacterBody::BlockingNormal(const ape::Matrix34& frame, const ape::Vec3& push, ape::Vec3& normal) const
 {
     World* world = m_body->GetWorld();
@@ -179,6 +203,7 @@ bool CharacterBody::Depenetrate(float maxDistance)
         Contacts(contacts);
         if (contacts.empty())
             break;
+        LiftOutOfGround(contacts);
         // The push that leaves all of them (plus the skin). Contacts that push against each
         // other meet half way, so a body in a heap is not thrown out of one side of it.
         ape::Vec3 push = V(0.0f, 0.0f, 0.0f);
