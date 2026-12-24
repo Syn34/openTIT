@@ -917,7 +917,7 @@ void ContactPair::RespondToNewPoints(const hk::SolverInfo& solverInfo, const hk:
         inputs[i].massRelPos = position - ToHk(i == 0 ? comA : comB);
         for (int axis = 0; axis < 3; ++axis) {
             const ape::Vec3 unit = V(axis == 0 ? 1.0f : 0.0f, axis == 1 ? 1.0f : 0.0f, axis == 2 ? 1.0f : 0.0f);
-            inputs[i].invInertia.col[axis] = ToHk(body.InverseInertiaTimes(unit)) * invMassScale[i];
+            inputs[i].invInertia.col[axis] = ToHk(body.InverseInertiaTimes(unit)) * (invMassScale[i] * turnScale[i]);
         }
         inputs[i].invMasses.w = i == 0 ? inverseMassA : inverseMassB;
         velocities[i].linear = ToHk(body.LinearVelocity());
@@ -964,15 +964,15 @@ hk::solver::SolverConstraint ContactPair::MakeSolverConstraint()
             return;
         float scales[2];
         MassScales(scales);
-        if (scales[0] == 1.0f && scales[1] == 1.0f) {
+        if (scales[0] == 1.0f && scales[1] == 1.0f && turnScale[0] == 1.0f && turnScale[1] == 1.0f) {
             hk::solver::buildContactJacobian(atom, info, stream);
             return;
         }
-        const auto all = [](float factor) { return hk::Vector4{ factor, factor, factor, factor }; };
+        const auto factors = [](float mass, float turn) { return hk::Vector4{ mass * turn, mass * turn, mass * turn, mass }; };
         hk::solver::ConstraintModifier modifier{};
         modifier.type = hk::atoms::kModifierMassChanger;
-        modifier.first = all(scales[0]);
-        modifier.second = all(scales[1]);
+        modifier.first = factors(scales[0], turnScale[0]);
+        modifier.second = factors(scales[1], turnScale[1]);
         hk::solver::buildConstraintJacobian({ &atom, nullptr }, &modifier, info, nullptr, stream);
     };
     return constraint;

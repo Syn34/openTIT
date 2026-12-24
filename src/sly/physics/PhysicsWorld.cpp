@@ -1399,6 +1399,8 @@ void World::MeetPair(ContactPair& pair, float dt)
     pair.SetMaterial(event.friction, event.restitution);
     pair.invMassScale[0] = event.invMassScale[isInOrder ? 0 : 1];
     pair.invMassScale[1] = event.invMassScale[isInOrder ? 1 : 0];
+    pair.turnScale[0] = event.turnScale[isInOrder ? 0 : 1];
+    pair.turnScale[1] = event.turnScale[isInOrder ? 1 : 0];
     if (HasSolverHook(&a) || HasSolverHook(&b)) {
         SolverContact contact;
         pair.WriteTo(contact);

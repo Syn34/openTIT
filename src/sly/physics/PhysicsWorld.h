@@ -394,8 +394,10 @@ struct ContactPointEvent {
     // bodies' combined values are used.
     float friction = -1.0f;
     // Factor on each body's inverse mass in the response (a listener makes a
-    // body harder to push; hkpResponseModifier::setInvMassScalingForContact).
+    // body harder to push; hkpResponseModifier::setInvMassScalingForContact),
+    // and a further one on its inverse inertia (0: the contact does not turn it).
     float invMassScale[2] = { 1.0f, 1.0f };
+    float turnScale[2] = { 1.0f, 1.0f };
     float restitution = -1.0f;
     // Signed distance between the two surfaces at the contact point
     // (hkContactPoint::getDistance): negative while the shapes penetrate.
@@ -830,8 +832,10 @@ struct SolverContact {
     Body* bodies[2] = { nullptr, nullptr };
     std::vector<SolverPoint> points;
     // Inverse-mass factors (hkpResponseModifier::setInvMassScalingForContact):
-    // above 1 a body yields more readily to this contact.
+    // above 1 a body yields more readily to this contact. turnScale is a
+    // further factor on the inverse inertia.
     float invMassScale[2] = { 1.0f, 1.0f };
+    float turnScale[2] = { 1.0f, 1.0f };
 };
 
 // -- the world ---------------------------------------------------------------------------

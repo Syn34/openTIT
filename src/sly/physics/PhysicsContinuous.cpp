@@ -434,6 +434,8 @@ void ContinuousSimulation::HandleToi(const ToiEvent& event)
         points.bodies[1] = &b;
         points.invMassScale[0] = contact.invMassScale[0];
         points.invMassScale[1] = contact.invMassScale[1];
+        points.turnScale[0] = contact.turnScale[0];
+        points.turnScale[1] = contact.turnScale[1];
         SolverPoint& point = points.points.emplace_back();
         point.position = contact.position;
         point.normal = contact.normal;
@@ -476,11 +478,12 @@ namespace {
 class ImpactResponse {
 public:
     // With `isStill` the bodies stop turning, and the impact does not turn them either.
-    ImpactResponse(Body* const (&bodies)[2], const float (&massScale)[2], bool isStill) : m_isStill(isStill)
+    ImpactResponse(Body* const (&bodies)[2], const SolverContact& contact, bool isStill) : m_isStill(isStill)
     {
         for (int i = 0; i < 2; ++i) {
             m_sides[i].body = bodies[i];
-            m_sides[i].scale = massScale[i];
+            m_sides[i].scale = contact.invMassScale[i];
+            m_sides[i].turnScale = contact.turnScale[i];
             m_sides[i].linear = bodies[i]->LinearVelocity();
             m_sides[i].angular = isStill && bodies[i]->IsDynamic() ? V(0.0f, 0.0f, 0.0f) : bodies[i]->AngularVelocity();
             m_sides[i].centre = bodies[i]->CenterOfMass();
@@ -534,7 +537,8 @@ public:
 private:
     struct Side {
         Body* body = nullptr;
-        float scale = 1.0f;   // on its inverse mass
+        float scale = 1.0f;       // on its inverse mass and inertia
+        float turnScale = 1.0f;   // on its inverse inertia only
         ape::Vec3 linear{}, angular{}, centre{};
     };
 
@@ -550,7 +554,10 @@ private:
 
     ape::Vec3 Turn(const Side& side, const ape::Vec3& torque) const
     {
-        return m_isStill ? V(0.0f, 0.0f, 0.0f) : side.body->InverseInertiaTimes(torque);
+        if (m_isStill || side.turnScale == 0.0f)
+            return V(0.0f, 0.0f, 0.0f);
+        const ape::Vec3 turn = side.body->InverseInertiaTimes(torque);
+        return V(turn.x * side.turnScale, turn.y * side.turnScale, turn.z * side.turnScale);
     }
 
     // Of the first body as the second one sees it.
@@ -632,7 +639,7 @@ void ContinuousSimulation::Respond(const ToiEvent& event, const ContactPointEven
     // A fast body that lands on one end after the other would go deeper every time; it stops dead before that.
     constexpr int kImpactsBeforeStill = 2;
     const bool isStill = m_impactsOfPair[{ bodies[0], bodies[1] }] > kImpactsBeforeStill;
-    ImpactResponse response(bodies, points.invMassScale, isStill);
+    ImpactResponse response(bodies, points, isStill);
     response.Run(points.points, isStill ? 0.0f : std::clamp(restitution, 0.0f, 1.0f), friction, kSeparatingVelocity);
 
     // How fast a body on its old way leaves the other one behind, which has its new velocity.

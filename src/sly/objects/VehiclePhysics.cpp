@@ -423,10 +423,14 @@ void ContactScaleResponse(const void* event, PhysicsBody* body, const ape::Vec4&
     auto* point = static_cast<physics::ContactPointEvent*>(const_cast<void*>(event));
     if (!point)
         return;
-    // NOTE: the PC response is linear and uses the x factor for every axis.
-    for (int i = 0; i < 2; ++i)
-        if (Raw(body) == static_cast<physics::WorldObject*>(point->bodies[i]))
-            point->invMassScale[i] = factor.x;
+    // The factors are those of the inverse inertia's axes (x, y, z) and of the inverse mass (w).
+    // NOTE: the port has one for the three axes.
+    for (int i = 0; i < 2; ++i) {
+        if (Raw(body) != static_cast<physics::WorldObject*>(point->bodies[i]))
+            continue;
+        point->invMassScale[i] = factor.w;
+        point->turnScale[i] = factor.w != 0.0f ? factor.x / factor.w : 0.0f;
+    }
 }
 
 PhysicsBody* AddedContactBody(const void* event, int index) { return ContactBody(event, index); }

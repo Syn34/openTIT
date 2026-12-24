@@ -127,6 +127,7 @@ public:
     bool isReported = false;      // the listeners will hear of the end, too
     ContactPointEvent firstEvent;   // what they heard at the start
     float invMassScale[2] = { 1.0f, 1.0f };
+    float turnScale[2] = { 1.0f, 1.0f };   // on top of it, for the inertia only
     uint32_t lastUpdate = 0;
     bool isOver = false;          // in the manager's bin
 
