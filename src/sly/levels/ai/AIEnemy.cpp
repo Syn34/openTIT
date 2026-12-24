@@ -234,19 +234,19 @@ void EnemyAI::SetActive(bool active)
     } else {
         enemyFlagsC &= static_cast<uint8_t>(~0x20u);
         enemyFlagsA &= kEA_Bit3;
-        field_180 = 0;
+        silentHit = 0;
         flags1 &= static_cast<uint8_t>(~kF1_Bit3);
         enemyFlagsB &= 0xC3u;
         aimPitch = 0.0f;
         field_1C0 = 0.0f;
         aimWeight = 0.0f;
         idleTimer = 0.0f;
-        field_1A0 = 0.0f;
+        suspicionTime = 0.0f;
         fallTime = 0.0f;
         patrolInteractionTime = 0.0f;
-        field_1B0 = 0.0f;
-        field_181 = 0;
-        field_1C8 = 0;
+        hitImmunityTime = 0.0f;
+        helpCallHeard = 0;
+        searchStep = 0;
         attackTimer = PropFloat(settings, AIProp::Enemy_InitialAttackTime);
         CharacterSetEventListener(characterComp, this);
     }
@@ -300,7 +300,7 @@ void EnemyAI::Engage(Entity* newTarget)
             field_1C = 0x13;
     }
     SetTarget(newTarget);
-    field_1B8 = 0.0f;
+    engagedWithoutRecordTime = 0.0f;
 }
 
 // @func 0x00032740 EnemyAI::IsCharacterDead
@@ -340,7 +340,7 @@ bool EnemyAI::CanBeTakenDown()
 // @func 0x00032908 EnemyAI::AllowsInteraction
 bool EnemyAI::AllowsInteraction()
 {
-    if (IsCharacterDead() || field_1B0 > 0.0f || (flags1 & kF1_HitLocked))
+    if (IsCharacterDead() || hitImmunityTime > 0.0f || (flags1 & kF1_HitLocked))
         return false;
     return state != 0x24 && state != 0x28 && state != 0x25;
 }
@@ -503,8 +503,8 @@ void EnemyAI::UpdateTargetInfo(float dt)
     if (!seen) {
         // A suspicious enemy gives up once the target is out of reach or
         // behind it.
-        field_1A0 -= dt;
-        if (field_1A0 <= 0.0f && (state == 0x0E || state == 0x0F)) {
+        suspicionTime -= dt;
+        if (suspicionTime <= 0.0f && (state == 0x0E || state == 0x0F)) {
             ape::Vec3 direction = toTarget;
             ape::Vec3Normalize(direction);
             if (distSq > 144.0f || ape::Vec3Dot(direction, transform.zAxis) < 0.0f)
@@ -525,8 +525,8 @@ void EnemyAI::UpdateTargetInfo(float dt)
             return;
         }
         if (CharacterHasClip(characterComp, kClip_DisguiseReaction)) {
-            if (field_1A0 <= 0.0f) {
-                field_1A0 = 3.0f;
+            if (suspicionTime <= 0.0f) {
+                suspicionTime = 3.0f;
                 proxyClip = kClip_DisguiseReaction;
                 SetState(0x0D);
             }
@@ -730,18 +730,18 @@ void EnemyAI::PickSearchPoint()
         leashRadius = 5.0f;
     } else {
         leashRadius = 1.0f;
-        if (int32_t(field_1C8) > 0) {
-            if (field_1C8 == 1) {
+        if (int32_t(searchStep) > 0) {
+            if (searchStep == 1) {
                 float dir[2];
                 ape::RandomDirection2D(-1.0f, 1.0f, ape::g_gameRandom, dir);
-                field_160 = {dir[0], 0.0f, dir[1], 0.0f};
+                faceDirection = {dir[0], 0.0f, dir[1], 0.0f};
             } else {
                 ape::Matrix34 turn;
                 ape::MatrixAxisAngle(1.5707964f, turn, {0.0f, 1.0f, 0.0f, 0.0f});
-                ape::Matrix34RotateVectorInPlace(field_160, turn);
+                ape::Matrix34RotateVectorInPlace(faceDirection, turn);
             }
             const float range = PropFloat(settings, AIProp::Enemy_SearchRange);
-            goal = {goal.x + field_160.x * range, goal.y + field_160.y * range, goal.z + field_160.z * range, 0.0f};
+            goal = {goal.x + faceDirection.x * range, goal.y + faceDirection.y * range, goal.z + faceDirection.z * range, 0.0f};
         }
         goal = NavSnapPoint(goal);
     }
@@ -999,7 +999,7 @@ void EnemyAI::OnScriptCommand(uint32_t command, uint32_t arg1, uint32_t arg2, fl
 void EnemyAI::Update(float dt)
 {
     lastDt = dt;
-    field_1B0 -= dt;
+    hitImmunityTime -= dt;
     if (shrinkTimer > 0.0f) {
         // Shrunk: ease to the small scale over the interp time, stay, and
         // grow back during the last interp time.
@@ -1092,7 +1092,7 @@ void EnemyAI::OnDamaged(float amount, uint32_t kind, const AIDamageInfo* info)
 {
     (void)kind;
     const int category = info->flags >> 13;
-    if (state == kState_DeathA || !(amount > 0.0f) || field_1B0 > 0.0f || (flags1 & kF1_HitLocked))
+    if (state == kState_DeathA || !(amount > 0.0f) || hitImmunityTime > 0.0f || (flags1 & kF1_HitLocked))
         return;
     if (category == 0 && !g_aiThrownObjDamageEnable.Get())
         return;
@@ -1130,7 +1130,7 @@ void EnemyAI::OnDamaged(float amount, uint32_t kind, const AIDamageInfo* info)
     case 1:
         if (const components::CombatAttack* attack = info->attack) {
             if (attack->type == components::CombatAttack::kType_Sneak)
-                field_180 = 1;
+                silentHit = 1;
             const uint32_t side = attack->hitDirection;
             if (side == components::CombatAttack::kHit_Right)
                 enemyFlagsB |= kEB_HitSide;
@@ -1204,7 +1204,7 @@ void EnemyAI::OnDamaged(float amount, uint32_t kind, const AIDamageInfo* info)
         Entity* attacker = info->source;
         if (attacker && !noReaction && attacker->HasTypeBit(3)) {
             SetTarget(attacker);
-            if (!field_180 && !PropBool(settings, AIProp::Enemy_CombatAlways)) {
+            if (!silentHit && !PropBool(settings, AIProp::Enemy_CombatAlways)) {
                 GameEvent alert;
                 InitEvent03(alert, AsWorldObject(entity), 0, 0, 0);
                 GameWorldPostEvent(0, alert);
@@ -1268,8 +1268,8 @@ void EnemyAI::ClaimSurroundRecord(float dt)
     claimSlot = best;
     if (!best) {
         if ((flags0 & kF0_NavMoving) && !PropBool(settings, AIProp::Enemy_CombatAlways)) {
-            field_1B8 += dt;
-            if (field_1B8 > 8.0f) {
+            engagedWithoutRecordTime += dt;
+            if (engagedWithoutRecordTime > 8.0f) {
                 EntitySetScriptState(entity, kScriptState_Alarm);
                 Disengage();
                 SetState(kState_Alarmed);
@@ -1277,7 +1277,7 @@ void EnemyAI::ClaimSurroundRecord(float dt)
         }
         return;
     }
-    field_1B8 = 0.0f;
+    engagedWithoutRecordTime = 0.0f;
     homePosition = best->lastGoodPoint;
     if ((flags0 & kF0_NavMoving) && navAgent) {
         NavAgentRequestGoal(navAgent, homePosition);
@@ -1426,13 +1426,13 @@ void EnemyAI::EnterState()
         return;
     case 9:     // patrol interaction
         turnRate = 180.0f;
-        SetFacing(field_160);
+        SetFacing(faceDirection);
         flags0 |= kF0_Messaged;
-        PlayClip(field_1C8 ? ape::NameHash("SearchQuick") : ape::NameHash("Search"));
+        PlayClip(searchStep ? ape::NameHash("SearchQuick") : ape::NameHash("Search"));
         return;
     case 10:
         turnRate = 180.0f;
-        SetFacing(field_160);
+        SetFacing(faceDirection);
         flags0 |= kF0_Messaged;
         PlayClip(ape::NameHash("Lost_Trail"));
         return;
@@ -1551,7 +1551,7 @@ void EnemyAI::EnterState()
         return;
     }
     case 0x20:
-        field_190 = transform.translation.y;
+        fallTopHeight = transform.translation.y;
         PlayClip(ape::NameHash("Falling"));
         return;
     case 0x21:
@@ -1625,7 +1625,7 @@ void EnemyAI::EnterState()
         return;
     case 0x2A:     // pushed / knocked over
         enemyFlagsA &= static_cast<uint8_t>(~kEA_Taunt);
-        field_190 = transform.translation.y;
+        fallTopHeight = transform.translation.y;
         if (enemyFlagsA & kEA_Bit1) {
             HideComponent14(character);
             PlayClip(ape::NameHash("Thrown"));
@@ -1701,7 +1701,7 @@ void EnemyAI::EnterState()
         PlayClip(ape::NameHash("HitReactGetUp"));
         return;
     case 0x37:
-        field_190 = transform.translation.y;
+        fallTopHeight = transform.translation.y;
         PlayClip(ape::NameHash("DeathHitReact"));
         return;
     case 0x38:
@@ -1926,11 +1926,11 @@ bool EnemyAI::Think(float dt)
         SetState(0x27);
 
     // Answer a call for help: into combat against the player.
-    if (!field_181)
+    if (!helpCallHeard)
         return false;
     if (InReactionState(state) && !IsHelpless())
         return false;
-    field_181 = 0;
+    helpCallHeard = 0;
     if ((flags0 & kF0_Bit0) || ThinkLeavesStateAlone(state) || !TargetReachable())
         return false;
     Engage(player);
@@ -1942,7 +1942,7 @@ bool EnemyAI::Think(float dt)
 bool EnemyAI::ReactToHit(Entity* player)
 {
     flags1 &= static_cast<uint8_t>(~kF1_Hit);
-    field_1B0 = 0.25f;   // further hits are ignored for a moment
+    hitImmunityTime = 0.25f;   // further hits are ignored for a moment
     StartOneShotScript(ape::NameHash("HitImpactA"));
     if (flags1 & kF1_Bit3)   // hit by the player
         StartOneShotScript(0x88845A44u);
@@ -1952,7 +1952,7 @@ bool EnemyAI::ReactToHit(Entity* player)
     const ape::Vec3 awayFromHit = {-hitDirection.x, -hitDirection.y, -hitDirection.z, 0.0f};
 
     auto done = [this]() {
-        field_180 = 0;
+        silentHit = 0;
         return true;
     };
 
@@ -2014,7 +2014,7 @@ bool EnemyAI::ReactToHit(Entity* player)
     // Not engaged: caught off guard.
     if ((enemyFlagsA & kEA_Bit1) && IsHeavy()) {
         SetState(0x21);
-    } else if (field_180 && s != kState_Caught) {
+    } else if (silentHit && s != kState_Caught) {
         SetState(0x2B);   // a silent attack knocks it out
         FaceDirection(hitDirection);
     } else {
@@ -2123,17 +2123,17 @@ void EnemyAI::ChooseState()
         return;
     case 8:     // running to a search point
         if (IsWithinLeash())
-            choose(field_1C8 == 2 ? 10 : 9);
+            choose(searchStep == 2 ? 10 : 9);
         else if (NavAgentPathLength(navAgent) > NavSearchRadius())
             SetState(10);   // too far to walk: give up the search
         return;
     case 9:     // looking around at a search point; three points, then done
         if (PropBool(settings, AIProp::Enemy_Heavy)) {
             SetState(10);
-        } else if (field_1C8 >= 2) {
+        } else if (searchStep >= 2) {
             choose(10);
         } else {
-            ++field_1C8;
+            ++searchStep;
             if (PropBool(settings, AIProp::Enemy_Heavy)) {
                 SetState(9);
             } else {
@@ -2179,7 +2179,7 @@ void EnemyAI::ChooseState()
             if (manager->timeSinceSeen > PropFloat(settings, AIProp::Enemy_LoseTargetTime) &&
                 target == PlayerCharacter()) {
                 // Lost the player: search around the last sighting.
-                field_1C8 = 0;
+                searchStep = 0;
                 field_F0 = manager->lastPlayerPosition;
                 PickSearchPoint();
                 OnAlarm();
@@ -2460,7 +2460,7 @@ void EnemyAI::UpdateState(float dt)
                 target == PlayerCharacter()) {
                 EntitySetScriptState(entity, kScriptState_Alarm);
                 Disengage();
-                field_1C8 = 0;
+                searchStep = 0;
                 field_F0 = manager->lastPlayerPosition;
                 PickSearchPoint();
                 SetState(8);
@@ -2512,7 +2512,7 @@ void EnemyAI::UpdateState(float dt)
         return;
     case 0x2A:  // knocked down
     case 0x2F: {
-        field_190 = std::max(field_190, transform.translation.y);
+        fallTopHeight = std::max(fallTopHeight, transform.translation.y);
         if (!bodyOnGround || !(bodyMotion == 2 || stateTime > 0.7f))
             return;
         if (state == 0x2F) {
@@ -2710,7 +2710,7 @@ void EnemyAI::OnMessage(const entity::EntityMessage& msg)
               dy < PropFloat(settings, AIProp::Enemy_AudioAlertHeightMax)))
             return;
         field_F0 = source;
-        field_1C8 = 0;
+        searchStep = 0;
         if (IgnoresNoise(state) || (flags0 & kF0_Bit0))
             return;
         field_1C = kState_Search;
@@ -2730,13 +2730,13 @@ void EnemyAI::OnMessage(const entity::EntityMessage& msg)
         Entity* caller = msg.sender;
         if ((flags0 & kF0_Bit0) || caller == entity || !PropBool(settings, AIProp::Enemy_RespondToDistressCall))
             return;
-        field_181 = 1;
+        helpCallHeard = 1;
         if (!caller)
             return;
         const float dy = caller->transform.translation.y - transform.translation.y;
         if (dy < PropFloat(settings, AIProp::Enemy_CallForHelpHeightMin) ||
             dy > PropFloat(settings, AIProp::Enemy_CallForHelpHeightMax))
-            field_181 = 0;
+            helpCallHeard = 0;
         return;
     }
     case kMsg_LookAtOn:

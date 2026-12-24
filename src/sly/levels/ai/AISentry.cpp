@@ -82,16 +82,16 @@ void SentryAI::OnMessage(const entity::EntityMessage& msg)
             alertReceiver = msg.sender;
         return;
     case kMsg_VisionOff:
-        field_13E = 0;
+        visionEnabled = 0;
         return;
     case kMsg_VisionOn:
-        field_13E = 1;
+        visionEnabled = 1;
         return;
     case kMsg_EscalateOn:
-        field_13D = 1;
+        noiseRaisesAlarm = 1;
         return;
     case kMsg_EscalateOff:
-        field_13D = 0;
+        noiseRaisesAlarm = 0;
         return;
     case kMsg_NoiseA:
     case kMsg_NoiseB:
@@ -113,7 +113,7 @@ void SentryAI::OnMessage(const entity::EntityMessage& msg)
         noisePosition = source;
         if (state != kState_Investigate)
             SetState(kState_Investigate);
-        else if (PropBool(settings, AIProp::Sentry_AudioAlertWhileALertFail) && field_13D)
+        else if (PropBool(settings, AIProp::Sentry_AudioAlertWhileALertFail) && noiseRaisesAlarm)
             SetState(kState_Hit);   // a second noise while investigating raises the alarm
         return;
     }
@@ -212,7 +212,7 @@ void SentryAI::EnterState()
         break;
     case kState_MoveToPoint:
         BeginMove();
-        PlayClip(field_144);
+        PlayClip(moveClip);
         break;
     case kState_Idle:
         if (CharacterHasClip(characterComp, idleClip))
@@ -259,9 +259,9 @@ void SentryAI::UpdateState(float dt)
         // Catch up, faster the further away (up to twice the normal speed).
         if (dist > 2.0f)
             speed = std::min(dist * 0.5f, 2.0f);
-        if (currentClip != field_144) {
+        if (currentClip != moveClip) {
             BeginMove();
-            const uint32_t clip = field_144;
+            const uint32_t clip = moveClip;
             if (CharacterPlayClip(characterComp, clip))
                 currentClip = clip;
         }
@@ -293,16 +293,16 @@ void SentryAI::Attach(Entity* newEntity)
     auto* component = static_cast<AIComponent*>(newEntity->GetComponent0D());
     settings = component ? component->GetSettings() : nullptr;
     AIController::Attach(newEntity);
-    field_13D = 0;
+    noiseRaisesAlarm = 0;
     flags0 &= static_cast<uint8_t>(~kF0_PatrolReverse);
-    field_13E = 1;
+    visionEnabled = 1;
     AddToListenerGroup(entity, kGroup_Enemies, true);
     AddToListenerGroup(entity, kGroup_Sentries, true);
     CreateNavAgent();
     alertReceiver = nullptr;
     settled = 0;
     idleClip = PropHash(settings, AIProp::Sentry_IdleAnimClip);
-    field_144 = kSentryDefault144;
+    moveClip = kSentryDefault144;
     field_1C = 0;
     SetState(0);
 }
@@ -359,12 +359,12 @@ bool SentryAI::ShouldApplyGravity(const ape::Vec3& velocity)
 // @func 0x0003DE48 SentryAI::ExitState
 void SentryAI::ExitState()
 {
-    field_13E = 1;
+    visionEnabled = 1;
     settled = 0;
     if (state == 1 || state == 2)
         flags0 &= static_cast<uint8_t>(~(kF0_Leashed | kF0_NavMoving));
     else if (state == 3)
-        field_13D = 0;
+        noiseRaisesAlarm = 0;
     else if (state == 4)
         GameStateNotify();
 }
@@ -445,7 +445,7 @@ void SentryAI::UpdateTargetInfo(float dt)
         const float dz = playerPos.z - base.z;
         detected = dx * dx + dz * dz + dy * dy < radius * radius;
     }
-    if (!detected && field_13E) {
+    if (!detected && visionEnabled) {
         const ape::Matrix34 bone =
             entity->BoneTransformByName(PropHash(settings, AIProp::Sentry_VisionAttachBone), true, true);
         ape::Vec3 side = bone.xAxis;
@@ -494,7 +494,7 @@ void SentryAI::OnScriptCommand(uint32_t command, uint32_t arg1, uint32_t arg2, f
     switch (command) {
     case kCmd_Alert:
         if (arg1)
-            field_144 = arg1;
+            moveClip = arg1;
         alertReceiver = entity::FindEntity(arg2);
         SendGameEvent(entity, alertReceiver, kEvent_Alerted, 0, true);
         field_1C = 2;
@@ -514,7 +514,7 @@ void SentryAI::OnScriptCommand(uint32_t command, uint32_t arg1, uint32_t arg2, f
         break;
     case kCmd_GoToPoint: {
         if (arg1)
-            field_144 = arg1;
+            moveClip = arg1;
         const AIProxyPointTable* points = GetAIProxyPointTable();
         const AIProxyPoint* point = points ? points->Find(arg2) : nullptr;
         flags0 &= static_cast<uint8_t>(~0x14u);

@@ -414,7 +414,7 @@ public:
     // (0x00033568).
     bool AttackAllowed();
     // Picks the next point to search around the attach position and makes it
-    // home: search step (field_1C8) 0 the attach position itself, 1 a random
+    // home: searchStep 0 the attach position itself, 1 a random
     // horizontal direction Enemy.SearchRange away, later ones that direction
     // turned by 90 degrees each time; snapped to the nav mesh. Heavy enemies
     // keep the attach position with a leash of 5 (0x00030CE0).
@@ -598,33 +598,33 @@ public:
     Entity* faceEntity = nullptr;     // +0x13C entity the enemy keeps facing (cleared when the call for help ends)
     float followDistance = 0.0f;      // +0x140 distance kept from followEntity
     int32_t stateAfterTurn = 0;       // +0x144 state entered once a turn in place ends
-    uint8_t field_180 = 0;            // +0x180 hit by a silent attack (kind 8): a non-engaged enemy is knocked out
-    uint8_t field_181 = 0;            // +0x181 a call for help was heard (answered by Think)
+    uint8_t silentHit = 0;            // +0x180 hit by a silent attack (kind 8): a non-engaged enemy is knocked out
+    uint8_t helpCallHeard = 0;        // +0x181 a call for help was heard (answered by Think)
     uint32_t proxyClip = 0;           // +0x184 clip named by the reached proxy point
     uint32_t moveClip = 0;            // +0x188 movement clip a script asked for ("Walk" by default)
     uint32_t lastHitReaction = 0;     // +0x128 reaction of the last hit
     ape::Vec3 hitDirection{};         // +0x150 direction of the last hit (flat, unit)
     float lastDt = 0.0f;              // +0x18C frame time of the last update
     float field_194 = 0.0f;           // +0x194 counts up every update. NOTE: never read
-    ape::Vec3 field_160{};            // +0x160 direction faced in the interaction states (9, 10)
-    float field_190 = 0.0f;           // +0x190 height of the entity when a knock-down / fall state began
+    ape::Vec3 faceDirection{};        // +0x160 direction faced in the interaction states (9, 10)
+    float fallTopHeight = 0.0f;       // +0x190 greatest height of the entity since a knock-down / fall state began
     float attackTimer = 0.0f;         // +0x198 (InitialAttackTime on activation; turret attack interval)
     float idleTimer = 0.0f;           // +0x19C PatrolIdleMinTime..MaxTime when idling on patrol or as a turret
-    float field_1A0 = 0.0f;           // +0x1A0 suspicion time left (3 s after the disguise clip 0xCF24F066)
+    float suspicionTime = 0.0f;       // +0x1A0 suspicion time left (3 s after the disguise clip 0xCF24F066)
     float fallTime = 0.0f;            // +0x1A4 time spent higher than AI.FatalFallDist above the ground
     float reactionTime = 0.0f;        // +0x1AC length of the last scare / confuse / shrink reaction
-    float field_1B0 = 0.0f;           // +0x1B0 NOTE: interactions are refused while positive
+    float hitImmunityTime = 0.0f;     // +0x1B0 while positive, hits are ignored
     // +0x1B4 NOTE: compared with PatrolInteractionMinTime (seconds since the
     // last patrol interaction).
     float patrolInteractionTime = 0.0f;
-    float field_1B8 = 0.0f;           // +0x1B8 time engaged without a surround record
+    float engagedWithoutRecordTime = 0.0f;  // +0x1B8 time engaged without a surround record
     float aimPitch = 0.0f;            // +0x1BC pitch (radians) to the target the spine bends by
     float field_1C0 = 0.0f;           // +0x1C0
     float aimWeight = 0.0f;           // +0x1C4 0..1, eases in while aiming (2 per second)
     // +0x1A8 shrink time left (AI.ShrinkTime when shrunk): the scale eases
     // to AI.ShrinkScale over AI.ShrinkInterpTime and back at the end.
     float shrinkTimer = 0.0f;
-    uint32_t field_1C8 = 0;           // +0x1C8
+    uint32_t searchStep = 0;          // +0x1C8 see PickSearchPoint
     int32_t visionBone = -1;          // +0x1CC bone named by Enemy_VisionAttachBone
     uint8_t enemyFlagsA = 0;          // +0x1D0
     uint8_t enemyFlagsB = 0;          // +0x1D1
@@ -664,7 +664,7 @@ public:
     void UpdateTargetInfo(float dt) override;
     // Slot 12: alarms and hits alert the sentry (state 4), noises within
     // the audio alert cylinder make it investigate (state 3), switches for
-    // vision (field_13E) and noise escalation (field_13D), and the "player
+    // vision (visionEnabled) and noise escalation (noiseRaisesAlarm), and the "player
     // caught" message 0x9A986484 takes the player's control away (0x0003C990).
     void OnMessage(const entity::EntityMessage& msg) override;
     // Slot 53 (0x0003D0D8).
@@ -677,10 +677,10 @@ public:
 
     Entity* alertReceiver = nullptr;  // +0x138 told when the sentry is hit
     uint8_t settled = 0;              // +0x13C
-    uint8_t field_13D = 0;            // +0x13D
-    uint8_t field_13E = 1;            // +0x13E
+    uint8_t noiseRaisesAlarm = 0;     // +0x13D a second noise raises the alarm
+    uint8_t visionEnabled = 1;        // +0x13E cleared and set by level messages
     uint32_t idleClip = 0;            // +0x140
-    uint32_t field_144 = 0;           // +0x144 clip played while moving
+    uint32_t moveClip = 0;            // +0x144 clip played while moving
     ape::Vec3 noisePosition{};        // +0xF0 (controller block) where the last noise came from
 };
 // The variant is Grizz's ice cave sentry ("Entity.BismarqueIceCave.*"
@@ -772,7 +772,7 @@ public:
 
     uint32_t modeFlags = 0;                // +0x204 bit 30 mode C, bit 31 mode B
     // Where the player character (when it has type bit 1) will be `dt`
-    // seconds from now, extrapolated with field_210 (the
+    // seconds from now, extrapolated with playerVelocityAverage (the
     // average of the player's last velocities); the origin without a player
     // (0x007353C8).
     ape::Vec3 PredictPlayerPosition(float dt) const;
@@ -806,7 +806,7 @@ public:
     // +0x284 the blizzard: a wind field that follows the character (deleted
     // on detach).
     WindSystem* blizzard = nullptr;
-    uint32_t field_2B8 = 0;                // +0x2B8 index of the QTE button in play
+    uint32_t qteButtonIndex = 0;           // +0x2B8 index of the QTE button in play
     int32_t currentAttack = -1;            // +0x250 -1 between attacks
     int32_t stepIndex = 0;                 // +0x254
     const BossGrizzComponent* pattern = nullptr;   // +0x264 the fight data (character slot 17)
@@ -913,7 +913,7 @@ public:
     // repelling the player, health loot and pickups; then the base
     // (0x00041B78).
     void OnMessage(const entity::EntityMessage& msg) override;
-    // +0x1AC the player's last ten velocities; field_210 is their average.
+    // +0x1AC the player's last ten velocities; playerVelocityAverage is their average.
     ape::Vec3 playerVelocitySamples[10] = {};
     Vec3History playerVelocities;
     // Slot 55: per-frame state logic: the player's velocity average, the
@@ -950,7 +950,7 @@ public:
         float delay;
     };
     ape::ApeTArray<ThrownBarrier> thrownBarriers{0x40, nullptr, true};
-    Entity* field_200 = nullptr;           // +0x200 an entity the attack spawned (killed by ClearAttack)
+    Entity* attackEntity = nullptr;        // +0x200 an entity the attack spawned (killed by ClearAttack)
     // Kills what the current attack spawned (the barriers' scripts hear
     // 0x879F2BDA first) and forgets the attack (0x0003F260).
     void ClearAttack();
@@ -1025,7 +1025,7 @@ public:
     int32_t clipEntry = 0;                 // +0x258 entry of the current step's clip sets
     ape::ApeAnimScriptInstance* effectScript = nullptr;   // +0x270 his own anim script
     void* phaseSpline = nullptr;           // +0x2D4
-    ape::Vec3 field_210{};                 // +0x210 velocity PredictPlayerPosition extrapolates with
+    ape::Vec3 playerVelocityAverage{};     // +0x210 velocity PredictPlayerPosition extrapolates with
     uint16_t field_220 = 0, field_222 = 0; // +0x220
     uint16_t field_224 = 0, field_226 = 0; // +0x224
     uint32_t field_230 = 0;                // +0x230
@@ -1401,7 +1401,7 @@ public:
     camera::CameraMode* introCamera = nullptr;    // +0x1404
     camera::CameraMode* finalCamera = nullptr;    // +0x1844 removed when state 19 ends
     AICameraMode* fightCamera = nullptr;   // +0x1848
-    Entity* field_184C = nullptr;   // +0x184C the satellite the final camera frames (cleared with it)
+    Entity* nearestSatellite = nullptr;  // +0x184C the satellite the final camera frames (cleared with it)
     // +0x182C the four satellites of the final phase (SetUpFight).
     Entity* satellites[4] = {};
     // The final phase's satellite camera: with the player within
@@ -1466,7 +1466,7 @@ public:
     agl::AglMaterial* screenMaterial = nullptr;      // +0x187C its material 0xE0228A41
     ape::world::ApeCameraDef* stageCamera = nullptr; // +0x1880 camera definition 0x55519E27
     Entity* singer = nullptr;                        // +0x1884 entity 0xFB7FA14D shown on the screen
-    bool field_140 = false;         // +0x140 set by SetUpFight
+    bool fightSetUp = false;        // +0x140 set by SetUpFight
     // +0x6CE set by SetUpFight unless the fight resumed in a platform phase:
     // the platform intro then plays (lights scroll in, lanes hidden).
     bool playPlatformIntro = false;
@@ -1697,9 +1697,9 @@ public:
     uint32_t field_1DC = 0;       // +0x1DC
     int32_t field_1E0 = -1;       // +0x1E0
     int32_t clashPair = 0;        // +0x1E4 index of the last clash animation pair
-    uint32_t field_1E8 = 0;       // +0x1E8 one-shot script started with state 8
+    uint32_t oneShotScript = 0;   // +0x1E8 one-shot script started with state 8
     hud::HudObject* bars[4] = {}; // +0x1EC clones (0x821DC31F) of HUD elements 0x392E4B66, 0xF92BBACF, 0xDD6C1E82, 0xE573C33A
-    bool field_1FC = false;       // +0x1FC a strike or clash input is pending
+    bool strikePending = false;   // +0x1FC a strike or clash input is pending
     bool field_200 = false;       // +0x200
     bool field_1FD = false;       // +0x1FD
     bool field_1FE = false;       // +0x1FE

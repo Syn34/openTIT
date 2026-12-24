@@ -110,7 +110,7 @@ PenguinMinigame* BuildGame(goals::PenguinGameGoal* goal, int32_t slot, float spe
 {
     auto* game = static_cast<PenguinMinigame*>(goal->BuildMinigame());
     game->inMontage = true;
-    game->field_48 = speed;
+    game->montageSpeed = speed;
     game->montageSlot = slot;
     game->montageRound = round;
     game->montageGoal = goal;
@@ -363,7 +363,7 @@ bool PenguinMontageMinigame::OnMessage(const Message& message)
     RetireFinished(*this);
     current = game;
     if (replay)
-        round->games.PushBack(BuildGame(game->montageGoal, game->montageSlot, game->field_48, game->montageRound));
+        round->games.PushBack(BuildGame(game->montageGoal, game->montageSlot, game->montageSpeed, game->montageRound));
     finished = current;
     round->games.RemoveAt(0);
     if (round->games.Count() == 0) {

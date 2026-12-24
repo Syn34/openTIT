@@ -441,7 +441,7 @@ void ParadoxAI::Update(float dt)
             field_1FF = false;
             bars[field_1D4]->Show(true, true, false);
             if (state == 7) {
-                field_1E8 = 0xB3AA2A42u;
+                oneShotScript = 0xB3AA2A42u;
                 SetState(8);
             } else if (state == 10) {
                 EntitySetScriptState(player, ape::NameHash("SwapCaneToLeftHand"));
@@ -567,7 +567,7 @@ void ParadoxAI::HandleQteInput()
     constexpr uint32_t kClip_StrikeA = ape::NameHash("Fencing_Beatdown_Left_Hit");
     constexpr uint32_t kClip_StrikeB = ape::NameHash("Fencing_Beatdown_Right_Hit");
     constexpr uint32_t kClip_Clash = ape::NameHash("Fencing_Idle");
-    if (state == 9 && button == 1 && (field_1FC || currentClip == 0xF0C73C6Au)) {
+    if (state == 9 && button == 1 && (strikePending || currentClip == 0xF0C73C6Au)) {
         const auto* paradox = static_cast<const entity::ScriptedEntity*>(character);
         float threshold = 0.0f;
         if (phase == 1)
@@ -588,18 +588,18 @@ void ParadoxAI::HandleQteInput()
                 static_cast<components::AnimComponent*>(player->GetCharacterComponent())
                     ->PlayAnim(1.0f, 0.25f, 0.0f, 0.0f, clip, 0, false, 0);
         }
-        field_1FC = false;
+        strikePending = false;
     }
 
     if (field_1FD && button == 1) {
-        if (currentClip != kClip_Clash && !field_1FC)
+        if (currentClip != kClip_Clash && !strikePending)
             return;
         if (stateTime > field_1D8) {
             settled = 1;
             field_1FD = false;
         } else {
             PlayClashPair();
-            field_1FC = false;
+            strikePending = false;
         }
         return;
     }
@@ -784,27 +784,27 @@ void ParadoxAI::OnMessage(const entity::EntityMessage& msg)
         break;
     case ape::NameHash("QTEInputX"):  // prompt bars 0-3
         ShowPromptBar(0);
-        field_1E8 = msg.argument;
+        oneShotScript = msg.argument;
         break;
     case ape::NameHash("QTEInputSquare"):
         ShowPromptBar(1);
-        field_1E8 = msg.argument;
+        oneShotScript = msg.argument;
         break;
     case ape::NameHash("QTEInputCircle"):
         ShowPromptBar(2);
-        field_1E8 = msg.argument;
+        oneShotScript = msg.argument;
         break;
     case 0xE9A57870u:
         ShowPromptBar(3);
-        field_1E8 = msg.argument;
+        oneShotScript = msg.argument;
         break;
     case 0x6EFBD12Bu:   // a random prompt bar
         ShowPromptBar(ape::RandomInt(ape::g_gameRandom, 0, 3));
-        field_1E8 = msg.argument;
+        oneShotScript = msg.argument;
         break;
     case ape::NameHash("QTEButtonMash"):
         HideCurrentBar();
-        field_1E8 = msg.argument;
+        oneShotScript = msg.argument;
         break;
     case 0x5944459Fu:
         if (field_1FF) {
@@ -825,7 +825,7 @@ void ParadoxAI::OnMessage(const entity::EntityMessage& msg)
             tellTime = qteInputTime;
         break;
     case ape::NameHash("AllowCancel"):
-        field_1FC = true;
+        strikePending = true;
         break;
     case ape::NameHash("QTEInputTime"):
         qteInputTime = value;
@@ -950,7 +950,7 @@ void ParadoxAI::EnterState()
         if (player)
             player->SetAnimPaused(0, true);
         StartOneShotScript(ape::NameHash("ParadoxFailSound"));
-        StartOneShotScript(field_1E8);
+        StartOneShotScript(oneShotScript);
         break;
     case 9:
         CharacterPlayClip(playerComp, 0xF0C73C6Au);

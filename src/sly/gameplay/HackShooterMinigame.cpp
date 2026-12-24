@@ -970,13 +970,13 @@ void MinigameB20748::Reset()
 
     CloseOverlay();
     cameraMode = nullptr;
-    field_B7 = 0;
+    endHandled = 0;
     overlayShown = false;
     s_ships[0] = nullptr;
     s_ships[1] = nullptr;
-    field_B8 = 1;
+    inPlay = 1;
     newHighScore = false;
-    field_E4 = 0;
+    exitHandedOver = 0;
     field_FC = 0;
     checkpoint = nullptr;
 
@@ -1608,15 +1608,15 @@ bool MinigameB20748::OnMessage(const Message& message)
     if (shooterOverGoal()) {
         over = true;
         if (s_ships[0]) {
-            if (!field_B7) {
-                field_B7 = 1;
+            if (!endHandled) {
+                endHandled = 1;
                 if (GetState(0) != kState_Exit && level && level->field_15C8 == 0) {
                     if (EnterHighScore() && levelFlag(kLevelFlag_Arcade)) {
-                        field_B8 = 0;
+                        inPlay = 0;
                         initialsCursor = 0;
                         SetState(0, kState_Initials);
                     } else if (levelFlag(kLevelFlag_Arcade)) {
-                        field_B8 = 0;
+                        inPlay = 0;
                         toState(kState_Exit);
                     }
                 }
@@ -1632,9 +1632,9 @@ bool MinigameB20748::OnMessage(const Message& message)
             AimShooterCamera(cameraMode, s_ships[1]->Position());
         }
     }
-    if (s_ships[0] && s_ships[0]->IsMinigameOver() && !field_B7)
+    if (s_ships[0] && s_ships[0]->IsMinigameOver() && !endHandled)
         AimShooterCamera(cameraMode, s_ships[0]->Position());
-    else if (s_ships[1] && s_ships[1]->IsMinigameOver() && !field_B7)
+    else if (s_ships[1] && s_ships[1]->IsMinigameOver() && !endHandled)
         // NOTE: the console also builds a camera view (fov 55, focus 7.5)
         // from the game camera here and drops it.
         AimShooterCamera(cameraMode, s_ships[1]->Position());
@@ -1688,8 +1688,8 @@ bool MinigameB20748::OnMessage(const Message& message)
             if (EnterHighScore()) {
                 const uint8_t state = GetState(0);
                 if (state != kState_Exit && state != kState_Initials) {
-                    field_B7 = 0;
-                    field_B8 = 0;
+                    endHandled = 0;
+                    inPlay = 0;
                     initialsCursor = 0;
                     SetState(0, kState_Initials);
                 }
@@ -1788,7 +1788,7 @@ bool MinigameB20748::OnMessage(const Message& message)
     case kState_RetryPrompt: {
         OpenOverlay();
         powMeterActive(false);
-        field_B8 = 0;
+        inPlay = 0;
         mode->speedScale = 0.0f;
         const float progress = mode->progress;
         addPassedWaves(progress);
@@ -1836,7 +1836,7 @@ bool MinigameB20748::OnMessage(const Message& message)
                 StartObjectScript(kScript_HighScoreJingle, nullptr, 0, true);
             OpenOverlay();
             mode->speedScale = 0.0f;
-            field_B8 = 0;
+            inPlay = 0;
             EnterInitials(message.dt);
         } else if (g_game->cutsceneQueue.Count() != 0) {
             SetTimeInState(0, 0.0f);
@@ -1846,19 +1846,19 @@ bool MinigameB20748::OnMessage(const Message& message)
 
     case kState_Exit:
         powMeterActive(false);
-        if (!(TimeInState(0) > 0.1f) || field_E4)
+        if (!(TimeInState(0) > 0.1f) || exitHandedOver)
             break;
         if (!CutsceneOrSequenceRunning()) {
             // The level's follow-up job: the second hash after a game over
             // that was handled, otherwise the first; none leaves the level.
-            const uint32_t next = (field_B7 && level->hashes158C[1]) ? level->hashes158C[1] : level->hashes158C[0];
+            const uint32_t next = (endHandled && level->hashes158C[1]) ? level->hashes158C[1] : level->hashes158C[0];
             s_savedA4 = 0;
             if (next)
                 StartEpisode(next);
             else
                 GetGame()->ChangeState(1, 5);
         }
-        field_E4 = 1;
+        exitHandedOver = 1;
         break;
 
     case kState_Restart:

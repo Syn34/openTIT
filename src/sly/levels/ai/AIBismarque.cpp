@@ -342,9 +342,9 @@ void BismarqueAI::ClearAttack()
 {
     stepIndex = 0;
     modeFlags &= 0x3FFFFFFFu;
-    if (field_200) {
-        field_200->Release(true);
-        field_200 = nullptr;
+    if (attackEntity) {
+        attackEntity->Release(true);
+        attackEntity = nullptr;
     }
     for (Entity* barrier : pendingBarriers) {
         if (barrier)
@@ -365,7 +365,7 @@ ape::Vec3 BismarqueAI::PredictPlayerPosition(float dt) const
     Entity* player = PlayerCharacter();
     ape::Vec3 at = (player && player->HasTypeBit(1)) ? player->transform.translation : ape::Vec3{0.0f, 0.0f, 0.0f, 0.0f};
     if (dt > 0.0f)
-        at = {at.x + field_210.x * dt, at.y + field_210.y * dt, at.z + field_210.z * dt, at.pad};
+        at = {at.x + playerVelocityAverage.x * dt, at.y + playerVelocityAverage.y * dt, at.z + playerVelocityAverage.z * dt, at.pad};
     return at;
 }
 
@@ -438,7 +438,7 @@ void BismarqueAI::StartQteRound()
         button.target = {at.x + g_bismarqueQTEButtonToGrizzEndXOffset, at.y, at.z, button.target.pad};
         button.done = true;
     }
-    field_2B8 = 0;
+    qteButtonIndex = 0;
     SetQteTriggersEnabled(true, false);
     if (effectScript)
         effectScript->SetStateAndUpdate(ape::NameHash("OnQTEGrizzSeqStart"));
@@ -567,7 +567,7 @@ void BismarqueAI::ExitState()
         qteHudState = 0;
         SetQteTriggersEnabled(false, false);
         SetMarkersVisible(false, false);
-        field_2B8 = 0;
+        qteButtonIndex = 0;
         flags0 &= uint8_t(~(0x04 | kF0_NavMoving));
         for (QteButton& button : qteButtons)
             ReleaseQteButton(button);
@@ -1206,9 +1206,9 @@ void BismarqueAI::StartBarrierAttack()
     altBarriers.Clear();
     thrownBarriers.Clear();
     stepIndex = 0;
-    if (field_200) {
-        field_200->Release(true);
-        field_200 = nullptr;
+    if (attackEntity) {
+        attackEntity->Release(true);
+        attackEntity = nullptr;
     }
     const GrizzPattern& current = pattern->patterns[phase];
     entity::EntityDef* attackDef = attackDefs[0];
@@ -1224,11 +1224,11 @@ void BismarqueAI::StartBarrierAttack()
         entity::EntityPlacement placement("FromTarget", attackDef, nullptr, frame, ape::world::kWorldUnitScale,
                                           true, false, 0);
         placement.field_88 = field_230;
-        field_200 = SpawnFromDef(attackDef, placement);
+        attackEntity = SpawnFromDef(attackDef, placement);
     }
-    if (field_200) {
-        if (field_200->object)
-            field_200->object->UpdateWorld(false, false);
+    if (attackEntity) {
+        if (attackEntity->object)
+            attackEntity->object->UpdateWorld(false, false);
         // A barrier at every part; the parts the phase lists get the
         // alternative barrier.
         for (uint16_t i = 0; i < pattern->iceBarrierPieces.Count(); ++i) {
@@ -1244,7 +1244,7 @@ void BismarqueAI::StartBarrierAttack()
             if (!def)
                 continue;
             const ape::Matrix34 at =
-                EntityPartFrame(field_200, part, ape::world::kWorldZero, ape::world::kWorldZero,
+                EntityPartFrame(attackEntity, part, ape::world::kWorldZero, ape::world::kWorldZero,
                                 ape::Quat{0.0f, 0.0f, 0.0f, 1.0f});
             entity::EntityPlacement placement("FromTarget", def, nullptr, at, ape::world::kWorldUnitScale, true,
                                               false, 0);
@@ -1557,7 +1557,7 @@ void BismarqueAI::Detach()
             marker = nullptr;
         }
     }
-    field_2B8 = 0;
+    qteButtonIndex = 0;
     for (QteButton& button : qteButtons)
         ReleaseQteButton(button);
     qteButtons.Clear();
@@ -2009,7 +2009,7 @@ void BismarqueAI::UpdateQteGame(float dt, int side)
     const float lo = barX - g_bismarqueQTEGameDetectBarInputBuffer;
     const float hi = barX + g_bismarqueQTEGameDetectBarInputBuffer;
 
-    QteButton* button = &qteButtons[field_2B8];
+    QteButton* button = &qteButtons[qteButtonIndex];
     if (!button->object)
         return;
     const float buttonX = button->object->GetWorld().translation.x;
@@ -2046,7 +2046,7 @@ void BismarqueAI::UpdateQteGame(float dt, int side)
     button->pressTimer = g_bismarqueQTEButtonPressTimeMax;
     if (button->script)
         button->script->SetStateAndUpdate(kScript_ButtonPressed);
-    const bool last = field_2B8 >= uint32_t(qteButtons.Count()) - 1;
+    const bool last = qteButtonIndex >= uint32_t(qteButtons.Count()) - 1;
 
     if (side == 0) {
         // He plays the button's clip and sends it over to the player's side
@@ -2054,7 +2054,7 @@ void BismarqueAI::UpdateQteGame(float dt, int side)
         if (effectScript)
             effectScript->SetStateAndUpdate(kScript_QteBismarqueHit);
         PlayClip(button->key->hash_08);
-        button = &qteButtons[field_2B8];
+        button = &qteButtons[qteButtonIndex];
         button->interpTime = g_bismarqueQTEButtonToPlyInterpTimeMax;
         button->position = button->object->GetWorld().translation;
         button->position.y = anchors[0] ? anchors[0]->GetWorld().translation.y : 0.0f;
@@ -2074,7 +2074,7 @@ void BismarqueAI::UpdateQteGame(float dt, int side)
         button->revealTimer = g_bismarqueQTEButtonToPlyQuestionMarkRevealTimeMax;
         if (last) {
             // All buttons sent: the player's turn.
-            field_2B8 = 0;
+            qteButtonIndex = 0;
             qteHudState = 2;
             SetQteTriggersEnabled(false, true);
             SetMarkersVisible(false, true);
@@ -2116,7 +2116,7 @@ void BismarqueAI::UpdateQteGame(float dt, int side)
         if (last)
             return;
     }
-    ++field_2B8;
+    ++qteButtonIndex;
 }
 
 // @func 0x00046718 BismarqueAI::UpdateState
@@ -2127,7 +2127,7 @@ void BismarqueAI::UpdateState(float dt)
     if (!player)
         return;
 
-    PushAndAverage(field_210, playerVelocities, player->GetVelocity());
+    PushAndAverage(playerVelocityAverage, playerVelocities, player->GetVelocity());
 
     // Attack rings: grow, and hit the player on the ring's band.
     for (int i = 0; i < int(attackRings.Count()); ++i) {

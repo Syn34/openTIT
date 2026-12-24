@@ -1696,13 +1696,13 @@ public:
     // @func 0x0074DAA8 MinigameB20748::IsOverlayShown
     bool IsOverlayShown() const { return overlayShown; }
     bool newHighScore = false;         // +0xB6
-    uint8_t field_B7 = 0;              // +0xB7 the end-of-game goal was handled (slot 9)
-    uint8_t field_B8 = 0;              // +0xB8 1 from the start, cleared when play stops
+    uint8_t endHandled = 0;            // +0xB7 the end-of-game goal was handled (slot 9)
+    uint8_t inPlay = 0;                // +0xB8 1 from the start, cleared when play stops
     float blinkTime = 0.0f;            // +0xBC 0.6 s blink cycle of the initials cursor
     float rankFieldScale[3] = {};      // +0xC0 HUD scale of the new entry's score field
     ape::Vec3 stickDir{};              // +0xD0 stick direction of the initials entry
     float letterRepeat = 0.0f;         // +0xE0 stick repeat delay of the initials entry
-    uint8_t field_E4 = 0;              // +0xE4 the exit state handed over to the job flow
+    uint8_t exitHandedOver = 0;        // +0xE4 the exit state handed over to the job flow
     ape::ApeTArray<hud::HudObject*> overlayItems;  // +0xE8 HUD elements hidden while the overlay is up
     uint16_t field_F0 = 0;             // +0xF0
     uint32_t field_FC = 0;             // +0xFC
@@ -1854,7 +1854,7 @@ public:
     camera::FixedCameraMode* cameraMode = nullptr;   // +0x3C
     goals::PenguinGameGoal* montageGoal = nullptr;   // +0x40 the goal that built it for the montage
     bool running = false;              // +0x44 between Reset and Slot21
-    float field_48 = 1.0f;             // +0x48 the montage round's speed (divides the balance game's clock)
+    float montageSpeed = 1.0f;         // +0x48 the montage round's speed (divides the balance game's clock)
     uint32_t montageRound = 0;         // +0x4C 1-based montage round
     uint8_t field_50 = 0;              // +0x50
     bool standDisabled[3] = {};        // +0x51 stands this game switched off

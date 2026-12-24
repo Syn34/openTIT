@@ -1045,7 +1045,7 @@ void PenguinBalanceMinigame::Slot28(float dt)
     }
     ShowEntity(player, true);
     if (!field_160[0])
-        balanceTime += dt / field_48;
+        balanceTime += dt / montageSpeed;
     if (balanceTime > words[kConfig_WinTime])
         Win();
     UpdatePenguins(dt, true);

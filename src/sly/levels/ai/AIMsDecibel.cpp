@@ -346,7 +346,7 @@ void MsDecibelAI::ExitState()
                 gameCamera->RemoveMode(g_msDecibelFinalSatCamInterpOut, finalCamera);
             finalCamera = nullptr;
         }
-        field_184C = nullptr;
+        nearestSatellite = nullptr;
         break;
     case 5:
         // NOTE: Entity::SetCullDistance on the console; the camera notes
@@ -863,7 +863,7 @@ void MsDecibelAI::OnRenderFrame()
 // @func 0x00055A60 MsDecibelAI::SetUpFight
 void MsDecibelAI::SetUpFight()
 {
-    field_140 = true;
+    fightSetUp = true;
     blimp = entity::FindEntity(ape::NameHash("Blimp"));
     for (int i = 0; i < 4; ++i) {
         Entity* satellite = entity::FindEntity(ape::NameHash("Radar1") + uint32_t(i));
@@ -917,7 +917,7 @@ void MsDecibelAI::UpdateSatelliteCamera()
     }
     const float maxDist = g_msDecibelFinalSatCamDist;
     if (!nearest || !(nearestSq < maxDist * maxDist)) {
-        field_184C = nullptr;
+        nearestSatellite = nullptr;
         if (finalCamera) {
             gameCamera->RemoveMode(g_msDecibelFinalSatCamInterpOut, finalCamera);
             finalCamera = nullptr;
@@ -958,11 +958,11 @@ void MsDecibelAI::UpdateSatelliteCamera()
     frame.zAxis = forward;
     frame.translation = eye;
 
-    if (finalCamera && field_184C == nearest) {
+    if (finalCamera && nearestSatellite == nearest) {
         static_cast<camera::FixedCameraMode*>(finalCamera)->SetView(frame);
         return;
     }
-    field_184C = nearest;
+    nearestSatellite = nearest;
     if (finalCamera)
         gameCamera->RemoveMode(g_msDecibelFinalSatCamInterpOut, finalCamera);
     finalCamera = new camera::FixedCameraMode(gameCamera, frame, 53.5f, nullptr);
@@ -1251,7 +1251,7 @@ void MsDecibelAI::Attach(Entity* attached)
     stretchFrom = stretchTo = nullptr;
     stretchStart = 0.0f;
     stretchEnd = 1.0f;
-    field_140 = false;
+    fightSetUp = false;
     field_1850 = false;
     EnterState();
 }
@@ -1781,7 +1781,7 @@ void MsDecibelAI::Update(float dt)
     AIController::Update(dt);
     UpdateMusicNotes(dt);
     MoveJumboTron(dt);
-    if (!field_140) {
+    if (!fightSetUp) {
         // The fight is set up on the third frame.
         if (patternStep == 2)
             SetUpFight();
