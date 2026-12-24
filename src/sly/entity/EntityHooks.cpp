@@ -70,7 +70,6 @@ constexpr uint32_t kEntityFlag_OwnsAnimController = 0x00000200u;
 // NOTE: named after what this function does with them.
 constexpr uint32_t kDefFlag_SharePlacedObject = EntityDef::kDefFlag_Desc2;      // use the placed object itself
 constexpr uint32_t kDefFlag_OwnGeometryDef    = EntityDef::kDefFlag_Desc3;      // copies get their own definition
-constexpr uint32_t kDefFlag_StaticProcAnim    = EntityDef::kDefFlag_SleepsAway; // see the clone below
 constexpr uint32_t kDefFlag_NoRenderRefs      = EntityDef::kDefFlag_Desc7;
 
 // Animation events of the entity's controller go to its OnAnimEvent.
@@ -127,7 +126,7 @@ void EntitySetUpObject(Entity* entity, const EntityInstanceDesc& desc)
             source->SetVisible(false, true);
             copied = true;
             uint32_t cloneFlags = ape::world::kClone_Children | ape::world::kClone_04 | ape::world::kClone_NoProcAnim;
-            if (defHas(kDefFlag_StaticProcAnim)) {
+            if (defHas(kDefFlag_OwnGeometryDef)) {
                 cloneFlags |= ape::world::kClone_Def;
                 if (ape::world::ApeRenderNode* node = source->GetRenderNode())
                     ape::world::GetRenderNodeBounds(node)->flags1C |= ape::world::kRenderNodeBounds_ProcAnimOff;

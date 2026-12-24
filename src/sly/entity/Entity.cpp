@@ -438,7 +438,9 @@ void Entity::OnSpawn()
         renderId = sly::NewCollisionSystemGroup();
     SetRenderId(renderId);
     ForEachComponent(this, [this](EntityComponent* c) { c->OnOwnerSpawned(this); });
-    UpdateTransform();
+    // Not through UpdateTransform(): that one passes over entities nobody has seen yet, and
+    // their children would stay where their models were built.
+    UpdateChildTransforms();
 }
 
 // @func 0x000D83C4 Entity::Update
