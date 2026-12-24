@@ -185,6 +185,7 @@ public:
         m_smoothNextFlip = true;
         return true;
     }
+    void SetRenderScale(float scale) override { m_wantedScale = scale > 0.0f ? scale : 1.0f; }
     void SetGamma(float gamma) override { m_gamma = gamma > 0.0f ? gamma : 1.0f; }
 
     // GL copies everything a draw needs when it is issued, so work counts as
@@ -217,6 +218,7 @@ private:
     GLuint GetFramebuffer(const RenderImage& image);
     void ApplyState();
     void ApplyViewport(const GlProgram& program);
+    void ApplyScissor();
     void ApplyTextures(const GlProgram& program);
     void ApplyFragmentConstants(const GlProgram& program);
     void Clear(uint32_t mask);
@@ -298,6 +300,8 @@ private:
     std::atomic<bool> m_flipDone{ true };
     std::atomic<uint8_t> m_currentBuffer{ 0 };
     std::atomic<float> m_gamma{ 1.0f };
+    std::atomic<float> m_wantedScale{ 1.0f };    // taken over between two frames
+    float m_targetScale = 1.0f;                  // RenderImage::scale of the current targets
     DeviceStats m_stats;
     std::set<std::string> m_warnings;
     std::chrono::steady_clock::time_point m_start = std::chrono::steady_clock::now();
@@ -723,12 +727,14 @@ bool GlDevice::BindTargets()
         std::array<GLuint, kMaxColorTargets> colors{};
         const SurfaceFormatInfo info = ColorFormat(s.colorFormat);
         bool any = false;
+        m_targetScale = 1.0f;
         for (int i = 0; i < kMaxColorTargets; ++i) {
             if (!(s.colorTargets & (1u << i)) || s.color[i].IsNull())
                 continue;
             if (RenderImage* image = m_textures.GetRenderImage(s.color[i].data, false, info.format, info.bytesPerPixel,
                                                               width, height, s.colorPitch[i], s.swizzled)) {
                 colors[i] = image->texture;
+                m_targetScale = image->scale;
                 any = true;
             }
         }
@@ -739,6 +745,7 @@ bool GlDevice::BindTargets()
             if (RenderImage* image = m_textures.GetRenderImage(s.depth.data, true, GL_DEPTH24_STENCIL8, bytes, width,
                                                               height, s.depthPitch, s.swizzled)) {
                 depth = image->texture;
+                m_targetScale = image->scale;
                 any = true;
             }
         }
@@ -760,9 +767,8 @@ void GlDevice::Clear(uint32_t mask)
     if (!BindTargets())
         return;
     const Functions& gl = g_gl;
-    const cmd::Scissor& scissor = m_state.scissor;
     gl.Enable(GL_SCISSOR_TEST);
-    gl.Scissor(m_surface.x + scissor.x, m_surface.y + scissor.y, scissor.width, scissor.height);
+    ApplyScissor();
     GLbitfield bits = 0;
     if (mask & kClear_Color) {
         bits |= GL_COLOR_BUFFER_BIT;
@@ -828,17 +834,37 @@ void GlDevice::ApplyState()
     gl.Enable(GL_SCISSOR_TEST);
 }
 
+namespace {
+
+// A rectangle of the game's pixels as x, y, width, height in those of the targets. The edges are
+// rounded, not the size, so that rectangles side by side stay side by side.
+std::array<GLint, 4> ScaledRect(int x, int y, int width, int height, float scale)
+{
+    const auto edge = [scale](int value) { return GLint(std::lround(float(value) * scale)); };
+    return { edge(x), edge(y), edge(x + width) - edge(x), edge(y + height) - edge(y) };
+}
+
+} // namespace
+
+void GlDevice::ApplyScissor()
+{
+    const cmd::Scissor& scissor = m_state.scissor;
+    const auto r = ScaledRect(m_surface.x + scissor.x, m_surface.y + scissor.y, scissor.width, scissor.height,
+                              m_targetScale);
+    g_gl.Scissor(r[0], r[1], r[2], r[3]);
+}
+
 // The console maps clip space to pixels with a scale and an offset per axis;
 // GL with a rectangle. The rest of the mapping goes to the vertex shader.
 void GlDevice::ApplyViewport(const GlProgram& program)
 {
     const Functions& gl = g_gl;
     const Viewport& v = m_state.viewport;
-    const cmd::Scissor& scissor = m_state.scissor;
-    gl.Scissor(m_surface.x + scissor.x, m_surface.y + scissor.y, scissor.width, scissor.height);
+    ApplyScissor();
     const float width = v.width ? float(v.width) : 1.0f;
     const float height = v.height ? float(v.height) : 1.0f;
-    gl.Viewport(m_surface.x + v.x, m_surface.y + v.y, GLsizei(width), GLsizei(height));
+    const auto r = ScaledRect(m_surface.x + v.x, m_surface.y + v.y, int(width), int(height), m_targetScale);
+    gl.Viewport(r[0], r[1], std::max(r[2], 1), std::max(r[3], 1));
     gl.DepthRange(0.0, 1.0);
     const float scale[4] = { v.scale[0] * 2.0f / width, v.scale[1] * 2.0f / height, v.scale[2] * 2.0f, 1.0f };
     const float offset[4] = { (v.offset[0] - v.x) * 2.0f / width - 1.0f, (v.offset[1] - v.y) * 2.0f / height - 1.0f,
@@ -863,18 +889,21 @@ GLuint GlDevice::SnapshotDepth()
 {
     const Functions& gl = g_gl;
     RenderImage& copy = m_depthCopy;
-    if (copy.texture && copy.width == m_targetDepth.width && copy.height == m_targetDepth.height && !m_depthCopyStale)
+    const bool fits = copy.texture && copy.width == m_targetDepth.width && copy.height == m_targetDepth.height &&
+                      copy.scale == m_targetDepth.scale;
+    if (fits && !m_depthCopyStale)
         return copy.texture;
-    if (!copy.texture || copy.width != m_targetDepth.width || copy.height != m_targetDepth.height) {
+    if (!fits) {
         if (!copy.texture)
             gl.GenTextures(1, &copy.texture);
         copy.depth = true;
         copy.format = m_targetDepth.format;
         copy.width = m_targetDepth.width;
         copy.height = m_targetDepth.height;
+        copy.scale = m_targetDepth.scale;
         gl.ActiveTexture(GL_TEXTURE0);
         gl.BindTexture(GL_TEXTURE_2D, copy.texture);
-        gl.TexImage2D(GL_TEXTURE_2D, 0, GLint(copy.format), GLsizei(copy.width), GLsizei(copy.height), 0,
+        gl.TexImage2D(GL_TEXTURE_2D, 0, GLint(copy.format), copy.Pixels(int(copy.width)), copy.Pixels(int(copy.height)), 0,
                       GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8, nullptr);
         gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
     }
@@ -1090,7 +1119,7 @@ void GlDevice::TraceDraw(const char* kind, const GlProgram* program, PrimitiveTy
     }
     if (!program || m_targetFramebuffer == 0)
         return;
-    const int width = m_surface.width, height = m_surface.height, step = std::max(1, width / 320);
+    const int width = int(m_surface.width * m_targetScale), height = int(m_surface.height * m_targetScale), step = std::max(1, width / 320);
     std::vector<uint8_t> pixels(size_t(width) * size_t(height) * 4);
     g_gl.PixelStorei(GL_PACK_ALIGNMENT, 4);
     if (!m_surface.color[0].IsNull()) {
@@ -1227,6 +1256,7 @@ void GlDevice::DrawIndexed(const cmd::DrawIndexed& draw)
 
 // --- copies -----------------------------------------------------------------------------
 
+// The rectangles are x, y, width, height in the game's pixels.
 void GlDevice::Blit(const RenderImage& from, const GLint fromRect[4], const RenderImage& to, const GLint toRect[4],
                     bool filter)
 {
@@ -1243,9 +1273,10 @@ void GlDevice::Blit(const RenderImage& from, const GLint fromRect[4], const Rend
     gl.ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     const GLbitfield bits = from.depth ? GLbitfield(GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT)
                                        : GLbitfield(GL_COLOR_BUFFER_BIT);
-    gl.BlitFramebuffer(fromRect[0], fromRect[1], fromRect[0] + fromRect[2], fromRect[1] + fromRect[3], toRect[0],
-                       toRect[1], toRect[0] + toRect[2], toRect[1] + toRect[3], bits,
-                       filter && !from.depth ? GL_LINEAR : GL_NEAREST);
+    const auto a = ScaledRect(fromRect[0], fromRect[1], fromRect[2], fromRect[3], from.scale);
+    const auto b = ScaledRect(toRect[0], toRect[1], toRect[2], toRect[3], to.scale);
+    gl.BlitFramebuffer(a[0], a[1], a[0] + a[2], a[1] + a[3], b[0], b[1], b[0] + b[2], b[1] + b[3], bits,
+                       (filter || from.scale != to.scale) && !from.depth ? GL_LINEAR : GL_NEAREST);
     m_stateDirty = true;
 }
 
@@ -1270,10 +1301,37 @@ void GlDevice::UploadRows(RenderImage& image, uint32_t x, uint32_t y, const uint
     }
     const Functions& gl = g_gl;
     gl.ActiveTexture(GL_TEXTURE0);
-    gl.BindTexture(GL_TEXTURE_2D, image.texture);
     gl.PixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    gl.TexSubImage2D(GL_TEXTURE_2D, 0, GLint(x), GLint(y), GLsizei(width), GLsizei(height), GL_RGBA, GL_UNSIGNED_BYTE,
-                     pixels.data());
+    if (image.scale == 1.0f) {
+        gl.BindTexture(GL_TEXTURE_2D, image.texture);
+        gl.TexSubImage2D(GL_TEXTURE_2D, 0, GLint(x), GLint(y), GLsizei(width), GLsizei(height), GL_RGBA,
+                         GL_UNSIGNED_BYTE, pixels.data());
+        return;
+    }
+    // Into an image with more (or fewer) pixels by way of one of the memory's size.
+    RenderImage plain = image;
+    plain.width = width;
+    plain.height = height;
+    plain.scale = 1.0f;
+    gl.GenTextures(1, &plain.texture);
+    gl.BindTexture(GL_TEXTURE_2D, plain.texture);
+    gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, GLsizei(width), GLsizei(height), 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                  pixels.data());
+    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+    GLuint buffers[2];
+    gl.GenFramebuffers(2, buffers);
+    gl.BindFramebuffer(GL_READ_FRAMEBUFFER, buffers[0]);
+    gl.FramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, plain.texture, 0);
+    gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, buffers[1]);
+    gl.FramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, image.texture, 0);
+    gl.Disable(GL_SCISSOR_TEST);
+    gl.ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    const auto into = ScaledRect(int(x), int(y), int(width), int(height), image.scale);
+    gl.BlitFramebuffer(0, 0, GLint(width), GLint(height), into[0], into[1], into[0] + into[2], into[1] + into[3],
+                       GL_COLOR_BUFFER_BIT, GL_LINEAR);
+    gl.DeleteFramebuffers(2, buffers);
+    gl.DeleteTextures(1, &plain.texture);
+    m_stateDirty = true;
 }
 
 void GlDevice::Copy(const cmd::CopyImage& copy)
@@ -1375,7 +1433,9 @@ void GlDevice::ResolveReports(bool wait)
             gl.GetQueryObjectuiv(query, GL_QUERY_RESULT, &value);
             pixels += value;
         }
-        m_reports[report.index] = pixels;
+        // The game counts its own pixels.
+        const float scale = m_textures.RenderScale();
+        m_reports[report.index] = uint32_t(float(pixels) / (scale * scale));
     }
     m_pendingReports.erase(m_pendingReports.begin(), m_pendingReports.begin() + ptrdiff_t(done));
     if (m_pendingReports.empty() && !m_retiredQueries.empty()) {
@@ -1405,13 +1465,15 @@ GLuint GlDevice::SmoothFrame(const RenderImage& image)
     SmoothedFrame& out = m_smoothed;
     gl.ActiveTexture(GL_TEXTURE0);
     gl.BindSampler(0, 0);
-    if (out.width != image.width || out.height != image.height) {
+    const uint32_t width = uint32_t(image.Pixels(int(image.width)));
+    const uint32_t height = uint32_t(image.Pixels(int(image.height)));
+    if (out.width != width || out.height != height) {
         if (!out.texture) {
             gl.GenTextures(1, &out.texture);
             gl.GenFramebuffers(1, &out.framebuffer);
         }
-        out.width = image.width;
-        out.height = image.height;
+        out.width = width;
+        out.height = height;
         gl.BindTexture(GL_TEXTURE_2D, out.texture);
         gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, GLsizei(out.width), GLsizei(out.height), 0, GL_RGBA, GL_UNSIGNED_BYTE,
                       nullptr);
@@ -1488,6 +1550,7 @@ void GlDevice::Present(uint8_t buffer)
         }
     }
     m_stateDirty = true;
+    m_textures.SetRenderScale(m_wantedScale);
     m_textures.NextFrame();
     m_geometry.NextFrame();
     m_currentBuffer = buffer;

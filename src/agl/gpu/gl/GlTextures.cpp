@@ -8,6 +8,7 @@
 #include "platform/Platform.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <vector>
 
@@ -430,9 +431,17 @@ GLuint TextureCache::Resolve(const TextureDesc& desc, GLenum& target, ImagePosit
     return upload.texture;
 }
 
+int RenderImage::Pixels(int value) const
+{
+    return int(std::lround(float(value) * scale));
+}
+
 void TextureCache::Allocate(RenderImage& image)
 {
     const Functions& gl = g_gl;
+    image.scale = image.width == image.height ? 1.0f : m_renderScale;
+    const int width = std::max(1, image.Pixels(int(image.width)));
+    const int height = std::max(1, image.Pixels(int(image.height)));
     gl.GenTextures(1, &image.texture);
     gl.ActiveTexture(GL_TEXTURE0);
     gl.BindTexture(GL_TEXTURE_2D, image.texture);
@@ -443,10 +452,9 @@ void TextureCache::Allocate(RenderImage& image)
         type = GL_UNSIGNED_INT_24_8;
     }
     // Start out black (depth 0), not with whatever the driver has there.
-    const std::vector<uint8_t> zero(size_t(image.width) * image.height * 4, 0);
+    const std::vector<uint8_t> zero(size_t(width) * size_t(height) * 4, 0);
     gl.PixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    gl.TexImage2D(GL_TEXTURE_2D, 0, GLint(image.format), GLsizei(image.width), GLsizei(image.height), 0, layout, type,
-                  zero.data());
+    gl.TexImage2D(GL_TEXTURE_2D, 0, GLint(image.format), width, height, 0, layout, type, zero.data());
     gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
     if (image.depth || image.format == GL_R8 || image.format == GL_R32F) {
         // One channel: every component reads it.
@@ -475,9 +483,9 @@ void TextureCache::Resize(RenderImage& image, uint32_t width, uint32_t height)
     gl.Disable(GL_SCISSOR_TEST);
     const GLint w = GLint(std::min(width, old.width));
     const GLint h = GLint(std::min(height, old.height));
-    gl.BlitFramebuffer(0, 0, w, h, 0, 0, w, h,
+    gl.BlitFramebuffer(0, 0, old.Pixels(w), old.Pixels(h), 0, 0, image.Pixels(w), image.Pixels(h),
                        image.depth ? GLbitfield(GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT) : GLbitfield(GL_COLOR_BUFFER_BIT),
-                       GL_NEAREST);
+                       old.scale != image.scale && !image.depth ? GL_LINEAR : GL_NEAREST);
     gl.DeleteFramebuffers(2, buffers);
     gl.DeleteTextures(1, &old.texture);
 }
@@ -542,6 +550,16 @@ RenderImage* TextureCache::GetCopyTarget(const void* memory, const RenderImage& 
     if (image)
         image->provisional = true;
     return image;
+}
+
+void TextureCache::SetRenderScale(float scale)
+{
+    if (scale == m_renderScale)
+        return;
+    m_renderScale = scale;
+    for (auto& [memory, image] : m_images)
+        if (image.texture)
+            Resize(image, image.width, image.height);
 }
 
 void TextureCache::NextFrame()

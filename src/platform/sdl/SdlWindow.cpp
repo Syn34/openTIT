@@ -106,6 +106,9 @@ bool StartWindowSystem()
     SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
     // A message box over the full screen window must not make it go away.
     SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0");
+    // Real pixels: Windows would otherwise draw a small window and blow it up on a monitor whose
+    // display scale is above 100 %.
+    SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) {
         Log(LogLevel::Warning, "No display (%s): running headless\n", SDL_GetError());
         return false;
@@ -140,6 +143,12 @@ bool OpenGameWindow(const char* title, int width, int height)
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0);   // the game draws into textures
 
+    // On a monitor with many pixels the window starts larger, two thirds as wide as the screen.
+    SDL_DisplayMode desktop{};
+    if (SDL_GetDesktopDisplayMode(0, &desktop) == 0 && desktop.w * 2 / 3 > width) {
+        height = desktop.w * 2 / 3 * height / width;
+        width = desktop.w * 2 / 3;
+    }
     g_window.window = SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height,
                                        SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
     if (!g_window.window) {
@@ -318,6 +327,17 @@ void GetWindowPixelSize(int* width, int* height)
     *width = *height = 0;
     if (g_window.window)
         SDL_GL_GetDrawableSize(g_window.window, width, height);
+}
+
+bool GetMonitorSize(int* width, int* height)
+{
+    const int display = g_window.window ? SDL_GetWindowDisplayIndex(g_window.window) : 0;
+    SDL_DisplayMode mode{};
+    if (!g_window.started || SDL_GetDesktopDisplayMode(display < 0 ? 0 : display, &mode) != 0)
+        return false;
+    *width = mode.w;
+    *height = mode.h;
+    return true;
 }
 
 } // namespace plat

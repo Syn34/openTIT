@@ -1,6 +1,8 @@
 // openTIT - Game world: the option menu pages' refresh functions (labels
 // and sliders of a page show the current settings).
 #include "sly/game/SlyGame.h"
+#include "sly/game/Resolution.h"
+#include "sly/game/SaveSlotsMenu.h"
 
 #include "ape/core/ApeString.h"
 #include "ape/level/ApeGui.h"
@@ -135,6 +137,30 @@ void DimControl(ape::ApeGuiObject* object)
 
 } // namespace
 
+namespace {
+
+// PC: the resolution takes the line of the AR server, a second screen on a
+// PS Vita that the PC version has no use for.
+void BuildResolutionLine(ape::ApeGuiObject* screen)
+{
+    for (const char* column : {"Data", "Menu"}) {
+        ape::ApeGuiObject* parent = ape::FindGuiObject(column, screen);
+        ape::ApeGuiObject* arServer = parent ? ape::FindGuiObject("ARServer", parent) : nullptr;
+        if (!arServer)
+            continue;
+        ape::ApeGuiObject* line = ape::FindGuiObject("Resolution", parent);
+        if (!line)
+            line = arServer->Clone("Resolution", parent, parent->owner, true);
+        arServer->SetVisible(false);
+        arServer->SetFlag30(false);
+        line->SetVisible(true);
+    }
+    SetLabel(screen, "Data.Resolution", "Resolution");   // the game has no text for it
+    SetLabel(screen, "Menu.Resolution", ResolutionName());
+}
+
+} // namespace
+
 // @func 0x0046C988 SlyGame::RefreshDisplayPage
 // Subtitles, brightness (applied to the display at once), radar, the 3D
 // strength slider and switch (greyed out without a 3D TV), language and
@@ -144,7 +170,6 @@ void SlyGame::RefreshDisplayPage(ape::ApeGuiObject* screen)
     constexpr uint32_t kFlag_Subtitles = 1u << 27;
     constexpr uint32_t kFlag_Stereo = 1u << 26;
     constexpr uint32_t kFlag_Radar = 1u << 25;
-    constexpr uint32_t kFlag_ArServer = 1u << 24;
     const bool stereoTv = agl::GetDisplaySettings().stereoAvailable;
 
     ape::ApeGuiObject* menu = ape::FindGuiObject("Menu", screen);
@@ -169,19 +194,11 @@ void SlyGame::RefreshDisplayPage(ape::ApeGuiObject* screen)
         }
         if (settings.language < kLanguageCount)
             SetLabel(menu, "Language", GetLanguageInfo(settings.language).nativeName);
-        if (ape::ApeGuiObject* ar = ape::FindGuiObject("ARServer", menu); ar && ar->GetType() == kGuiType_Label) {
-            ar->SetVisible(true);
-            const bool on = (settings.flags & kFlag_ArServer) && levels::ARDiscoveredHost() == 0;
-            ar->SetText(OnOff(on), false);
-        }
         if (stereoTv)
             ApplyStereoOptions();
     }
     ape::ApeGuiObject* data = ape::FindGuiObject("Data", screen);
-    if (data) {
-        if (ape::ApeGuiObject* ar = ape::FindGuiObject("ARServer", data))
-            ar->SetVisible(true);
-    }
+    BuildResolutionLine(screen);
     if (!stereoTv) {
         // NOTE: the console looks these up under "Data" (null scope when
         // there is none).
@@ -428,6 +445,12 @@ void SlyGame::OnDisplayPageEvent(const ape::GuiEvent& event)
     };
 
     switch (event.object->nameHash) {
+    case ape::NameHash("Resolution"):   // PC
+        if (event.type != kGuiEvent_Right && event.type != kGuiEvent_Left)
+            break;
+        hud::PlayHudSound(StepResolution(event.type == kGuiEvent_Right) ? toggleSound : sliderStopSound);
+        refresh();
+        break;
     case kObj_Brightness:
         slide(settings.brightness, event.type == kGuiEvent_Right);
         break;
@@ -734,6 +757,7 @@ const OptionDesc kDisplayOptionDescs[] = {
     {ape::NameHash("State"), "$STR_3DMODE_DESC"},
     {ape::NameHash("Radar"), "$STR_RADAR_DESC"},
     {ape::NameHash("ARServer"), "$STR_ARSERVER_DESC"},
+    {ape::NameHash("Resolution"), "A higher resolution gives a sharper picture but needs a faster graphics card."},
     {ape::NameHash("Language"), "$STR_LANGUAGE_DESC"},
     {ape::NameHash("Subtitles"), "$STR_SUBTITLES_DESC"},
     {ape::NameHash("Strength"), "$STR_3DSTRENGTH_DESC"},
@@ -918,6 +942,8 @@ bool SlyGame::OnGuiEvent(const ape::GuiEvent& event)
             OnMoviesFocus(event);
         if (FrontEndSubStateIs(0x13) || menu == 9)
             OnMovesFocus(event);
+        if (SaveSlotsOpen())
+            OnSaveSlotFocus(event);
         return true;
     }
 
@@ -938,6 +964,8 @@ bool SlyGame::OnGuiEvent(const ape::GuiEvent& event)
             return CanFocusMove(event);
         if (FrontEndSubStateIs(0x18) || FrontEndSubStateIs(0x19) || menu == 0x0E || menu == 0x0F)
             return CanFocusMovie(event);
+        if (SaveSlotsOpen())
+            return CanFocusSaveSlot();
         return true;
 
     case kGuiEvent_PointerFocus: {
@@ -958,8 +986,9 @@ bool SlyGame::OnGuiEvent(const ape::GuiEvent& event)
             return ape::SendGuiEvent(kGuiEvent_Answer, pad, object, 0);
         return true;
 
-    case kGuiEvent_ScreenOpen:
-    case kGuiEvent_ScreenOpen2: {
+    // Only the first of the two opening events places the focus; the second
+    // would put it back on the page's first entry.
+    case kGuiEvent_ScreenOpen: {
         ReleaseGuiFocusSlots();
         // A focus saved for a player takes over.
         for (int i = 0; i < 2; ++i) {
@@ -1226,8 +1255,6 @@ constexpr uint32_t kGuiEvent_0E = 0x0E;
 constexpr int kPage_Settings = 0x0B;
 constexpr int kPage_Cinematics = 0x0E;
 constexpr int kPage_ChalkTalks = 0x0F;
-constexpr int kPage_Save = 0x10;
-constexpr int kPage_Load = 0x11;
 constexpr int kPage_Upload = 0x13;
 constexpr int kPage_Download = 0x14;
 constexpr int kPage_ClosePause = 0x17;
@@ -1361,6 +1388,7 @@ bool SlyGame::OnPauseMenuEvent(const ape::GuiEvent& event)
     switch (page->nameHash) {
     case kPausePage_Online: return OnPauseOnlineEvent(event);
     case kPausePage_Main: return OnPauseMainEvent(event);
+    case kSaveSlotsPage: return OnSaveSlotsEvent(event);
     case kPausePage_Extras: return OnPauseExtrasEvent(event);
     case kPausePage_ExtrasList: return OnPauseExtrasListEvent(event);
     case kPausePage_Cinematics:
@@ -1474,18 +1502,13 @@ bool SlyGame::OnPauseMainEvent(const ape::GuiEvent& event)
             savedFocus[0] = button;
             OpenMenu(5, 0);
             break;
+        // PC: both open the save slot page; the console starts the operation
+        // here and its system asks for the save.
         case kButton_Save:
-            field_23 = 1;
-            RecordResumePoint();
-            SaveGameToList(&progress, kSaveGameSize);
-            PauseFade(*this, false);
-            OpenMenu(kPage_Save, 0);
-            break;
         case kButton_Load:
-            field_23 = 1;
-            LoadGameFromList(&progress);
-            PauseFade(*this, false);
-            OpenMenu(kPage_Load, 0);
+            hud::PlayHudSound(menuOpenSound);
+            savedFocus[0] = button;
+            OpenSaveSlots(button->nameHash == kButton_Save);
             break;
         case kButton_SkipCinematic:
             OpenMenu(kPage_ClosePause, 0);
@@ -1866,6 +1889,7 @@ bool SlyGame::OnPauseSettingsPageEvent(uint32_t page, const ape::GuiEvent& event
                 player.SetRumblePaused(!(settings.flags & GameSettings::kFlag_Vibration));
         } else {
             settings.ResetDisplay();
+            ResetResolution();
             ApplyGameLanguage(*this, settings.language);
             ApplyBrightness();
             ApplyStereoOptions();
@@ -2094,12 +2118,11 @@ bool SlyGame::OnFrontMainEvent(const ape::GuiEvent& event)
             ChangeState(1, kFront_Cinematics);
             break;
         case kButton_Load:
-            // NOTE: the console calls this twice in a row; its save browser answers frames
-            // later. A message box answers at once, and the second call would take the
-            // answer from the load page.
-            LoadGameFromList(&progress);
-            PauseFade(*this, false);
-            ChangeState(1, kFront_Load);
+            // PC: the save slot page; the console starts loading here and its system asks
+            // for the save.
+            hud::PlayHudSound(menuOpenSound);
+            savedFocus[0] = button;
+            OpenSaveSlots(false);
             break;
         case kButton_NewGame:
             PauseFade(*this, false);
@@ -2210,6 +2233,9 @@ bool SlyGame::OnFrontEndMenuEvent(const ape::GuiEvent& event)
 
     case kFront_Main:
         return OnFrontMainEvent(event);
+
+    case kFront_SaveSlots:
+        return OnSaveSlotsEvent(event);
 
     case kFront_Online:
         switch (event.type) {

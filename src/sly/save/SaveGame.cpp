@@ -5,7 +5,6 @@
 #include "ape/level/ApeGui.h"
 #include "ape/xml/ApeStringTable.h"
 #include "platform/Platform.h"
-#include "sly/game/SystemMessages.h"
 #include "sly/game/goals/JobManager.h"
 #include "sly/save/GameSettings.h"
 #include "sly/trophy/TrophyManager.h"
@@ -17,7 +16,9 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <system_error>
 #include <thread>
@@ -36,6 +37,7 @@ using game::GetJobManager;
 
 const char* const kSavePrefix    = "BCUS98247_SAVE_";
 const char* const kSaveSlotName  = "BCUS98247_SAVE_SLOT_";
+const char* const kAutoSaveDir   = "BCUS98247_SAVE_AUTO";
 const char* const kSettingsDir   = "BCUS98247_SETTINGS";
 const char* const kGameFile      = "FIELD";
 const char* const kSettingsFile  = "CONFIG";
@@ -164,6 +166,29 @@ int32_t WholePercent(float value)
     return static_cast<int32_t>(std::floor(value));
 }
 
+// The titles of the episode and the job `progress` was saved in.
+void FindSaveTitles(const ape::StringTable& strings, const PlayerProgress& progress, std::string& episodeTitle,
+                    std::string& jobTitle)
+{
+    jobTitle.clear();
+    JobManager* jobs = GetJobManager();
+    const Job* episode = nullptr;
+    if (progress.lastJobId)
+        episode = jobs->FindJobById(progress.lastJobId);
+    if (!episode)
+        episode = jobs->LastStartedJob();
+    if (!episode)
+        episode = jobs->jobs;
+    if (!episode) {
+        episodeTitle = strings.Find("UnknownTitleName", "[Missing Location String]", false);
+        return;
+    }
+    // Record names carry a one-character prefix in front of the string id.
+    episodeTitle = strings.Find(episode->name + 1, episode->name, episode->field_33B != 0);
+    if (const Episode* job = progress.lastEpisodeName ? jobs->FindEpisode(progress.lastEpisodeName) : nullptr)
+        jobTitle = strings.Find(job->name + 1, job->name, job->field_1F8 != 0);
+}
+
 // Fills the title, subtitle and details the system save browser shows for
 // `progress`: the game name, the episode (and job) last played, and the
 // completion figures. Without a string table every line gets a placeholder.
@@ -183,30 +208,11 @@ void BuildSaveDescription(const PlayerProgress* progress)
     ape::StrCopyBounded(g_title, strings->Find("SYSTEM_GAMENAME", "[Missing Title String]", false),
                         sizeof(g_title));
 
-    JobManager* jobs = GetJobManager();
-    const Job* episode = nullptr;
-    if (progress->lastJobId)
-        episode = jobs->FindJobById(progress->lastJobId);
-    if (!episode)
-        episode = jobs->LastStartedJob();
-    if (!episode)
-        episode = jobs->jobs;
+    std::string episode, job;
+    FindSaveTitles(*strings, *progress, episode, job);
+    ape::StrCopyBounded(g_subtitle, (job.empty() ? episode : episode + " - " + job).c_str(), sizeof(g_subtitle));
 
-    if (!episode) {
-        ape::StrCopyBounded(g_subtitle, strings->Find("UnknownTitleName", "[Missing Location String]", false),
-                            sizeof(g_subtitle));
-    } else {
-        // Record names carry a one-character prefix in front of the string id.
-        const char* episodeName = strings->Find(episode->name + 1, episode->name, episode->field_33B != 0);
-        const Episode* job = progress->lastEpisodeName ? jobs->FindEpisode(progress->lastEpisodeName) : nullptr;
-        if (job) {
-            const char* jobName = strings->Find(job->name + 1, job->name, job->field_1F8 != 0);
-            ape::StrPrintf(g_subtitle, sizeof(g_subtitle), "%s - %s", episodeName, jobName);
-        } else {
-            ape::StrCopyBounded(g_subtitle, episodeName, sizeof(g_subtitle));
-        }
-    }
-
+    const JobManager* jobs = GetJobManager();
     const char* format = strings->Find("STR_SAVE_DETAILS", "[Missing Details String]", false);
     const int32_t completion = WholePercent(jobs->GameCompletion(progress));
     const int32_t bottles = WholePercent(jobs->BottlePercent(progress));
@@ -269,7 +275,8 @@ struct SaveStepState {
 };
 SaveStepState g_step;
 
-// Folder picked in the chooser below (empty: the newest).
+// Folder of the slot the player picked in the menu (ChooseSaveSlot; empty:
+// the newest save, or the current one for saving).
 std::string g_chosenFolder;
 
 // A game save with its data file.
@@ -281,9 +288,8 @@ bool IsLoadableSave(const SaveFolderEntry& entry)
 }
 
 // @func 0x000B1310 SelectLoadFolder
-// List step of "load": the newest game save. Also records whether the
-// player has any save at all.
-// (the player's choice when there are several, see SaveChooser).
+// List step of "load": the slot the player picked, else the newest game save.
+// Also records whether the player has any save at all.
 bool SelectLoadFolder(const std::vector<SaveFolderEntry>& list)
 {
     if (!g_chosenFolder.empty()) {
@@ -303,12 +309,29 @@ bool SelectLoadFolder(const std::vector<SaveFolderEntry>& list)
     return false;
 }
 
+// Number of a player's save folder, -1 for any other folder.
+int SlotNumber(const std::string& folder)
+{
+    const size_t prefix = std::strlen(kSaveSlotName);
+    if (folder.compare(0, prefix, kSaveSlotName) != 0)
+        return -1;
+    return static_cast<int>(std::strtoul(folder.c_str() + prefix, nullptr, 10));
+}
+
+// Remembers the player's slot used last. The autosave and the settings go to
+// folders of their own and do not change it.
+void RememberSaveFolder(const std::string& folder)
+{
+    if (SlotNumber(folder) >= 0)
+        ape::StrCopyBounded(g_currentFolder, folder.c_str(), sizeof(g_currentFolder));
+}
+
 // Status step shared by the loads: remembers the folder and the expected
 // data size, and flags a folder whose data file is missing or the wrong
 // size (the console's "broken data" status bits).
 bool CheckLoadFolder(const std::string& folder, const char* fileName, size_t size)
 {
-    ape::StrCopyBounded(g_currentFolder, folder.c_str(), sizeof(g_currentFolder));
+    RememberSaveFolder(folder);
     g_step.fileSize = size;
     std::error_code ec;
     const fs::path file = SaveRoot() / folder / fileName;
@@ -353,23 +376,20 @@ bool SelectContinueFolder(const std::vector<SaveFolderEntry>& list)
     return false;
 }
 
-int SlotNumber(const std::string& folder)
-{
-    const size_t prefix = std::strlen(kSaveSlotName);
-    if (folder.compare(0, prefix, kSaveSlotName) != 0)
-        return -1;
-    return static_cast<int>(std::strtoul(folder.c_str() + prefix, nullptr, 10));
-}
-
 // @func 0x000B17C8 SelectSaveFolder
-// List step of "save": the current folder, or a new slot numbered one past
-// the highest existing slot ("BCUS98247_SAVE_SLOT_00003").
+// List step of "save": the slot the player picked, else the current folder,
+// or a new slot numbered one past the highest existing slot
+// ("BCUS98247_SAVE_SLOT_00003").
 void SelectSaveFolder(const std::vector<SaveFolderEntry>& list)
 {
     int highest = -1;
     for (const SaveFolderEntry& entry : list)
         highest = std::max(highest, SlotNumber(entry.name));
     g_step.newSlotNumber = highest + 1;
+    if (!g_chosenFolder.empty()) {
+        g_step.folder = g_chosenFolder;
+        return;
+    }
     if (g_currentFolder[0]) {
         g_step.folder = g_currentFolder;
         return;
@@ -425,7 +445,7 @@ bool SaveFileStep(const char* fileName)
     uint32_t iconSize = 0;
     if (const void* icon = SaveIcon(&iconSize))
         WriteFile(SaveRoot() / g_step.folder / "ICON0.PNG", icon, iconSize);
-    ape::StrCopyBounded(g_currentFolder, g_step.folder.c_str(), sizeof(g_currentFolder));
+    RememberSaveFolder(g_step.folder);
     return true;
 }
 
@@ -433,7 +453,7 @@ bool SaveFileStep(const char* fileName)
 // status step of the space query (console 0x00F645B8 / 0x00F645BC).
 int32_t g_settingsKiB = 0;
 int32_t g_gameKiB = 0;
-constexpr int kMaxGameSaves = 8;
+constexpr int kMaxGameSaves = kSaveSlotCount + 1;   // the console keeps room for eight
 
 int32_t KiB(uint64_t bytes)
 {
@@ -453,8 +473,8 @@ void MeasureSaveSizes()
 }
 
 // @func 0x000B1E6C ComputeRequiredSpace
-// List step of the space query: what the settings save plus eight game
-// saves need, minus the saves that already exist (never below zero).
+// List step of the space query: what the settings save plus a full set
+// of game saves need, minus the saves that already exist (never below zero).
 int32_t ComputeRequiredSpace(const std::vector<SaveFolderEntry>& list)
 {
     int32_t needed = g_settingsKiB + kMaxGameSaves * g_gameKiB;
@@ -467,97 +487,6 @@ int32_t ComputeRequiredSpace(const std::vector<SaveFolderEntry>& list)
 }
 
 // -- workers -------------------------------------------------------------------
-
-// The console's save browser lets the player pick the save to load or to
-// delete. The PC asks for one save after the other, the newest first, with
-// the description stored next to it. Runs on the game's thread, polled.
-class SaveChooser {
-public:
-    enum Result { kPending, kChosen, kCancelled };
-
-    bool Active() const { return m_active; }
-    // Starts asking; false when there is nothing to ask (`minimum` saves are
-    // needed) or no dialog can be shown. Without any save the player is told
-    // so, as the console's browser does.
-    bool Begin(const char* question, size_t minimum)
-    {
-        m_question = question;
-        m_folders.clear();
-        m_index = 0;
-        for (const SaveFolderEntry& entry : ListSaveFolders()) {
-            if (IsLoadableSave(entry))
-                m_folders.push_back(entry.name);
-        }
-        if (m_folders.empty())
-            m_active = ShowSystemMessage("There is no saved data.", kMessage_Ok);
-        else
-            m_active = m_folders.size() >= minimum && Ask();
-        return m_active;
-    }
-    Result Poll()
-    {
-        const int answer = PollSystemMessage();
-        if (answer == kSystemMessage_Open)
-            return kPending;
-        if (answer == kSystemMessage_Yes && m_index < m_folders.size()) {
-            g_chosenFolder = m_folders[m_index];
-            m_active = false;
-            return kChosen;
-        }
-        if (++m_index < m_folders.size() && Ask())
-            return kPending;
-        m_active = false;
-        return kCancelled;
-    }
-
-private:
-    bool Ask() const
-    {
-        std::string text;
-        if (FILE* f = plat::OpenHostFile(plat::ToUtf8(SaveRoot() / m_folders[m_index] / kParamFile), "rb")) {
-            char buffer[0x500];
-            text.assign(buffer, std::fread(buffer, 1, sizeof(buffer), f));
-            std::fclose(f);
-        }
-        text += "\n";
-        text += m_question;
-        if (m_folders.size() > 1)
-            text += " (" + std::to_string(m_index + 1) + "/" + std::to_string(m_folders.size()) + ")";
-        return ShowSystemMessage(text.c_str(), kMessage_YesNo);
-    }
-
-    std::vector<std::string> m_folders;
-    size_t m_index = 0;
-    const char* m_question = "";
-    bool m_active = false;
-};
-SaveChooser g_chooser;
-
-// Runs the chooser in front of an operation. True while it holds the call
-// back, with the call's result in `result`; the operation starts otherwise.
-bool ChooseSave(const char* question, size_t minimum, int32_t& result)
-{
-    if (!g_chooser.Active()) {
-        if (g_state != kSave_Idle)
-            return false;
-        g_chosenFolder.clear();
-        if (!g_chooser.Begin(question, minimum))
-            return false;
-        g_state = kSave_Busy;
-        result = kSave_Busy;
-        return true;
-    }
-    result = kSave_Busy;
-    const SaveChooser::Result choice = g_chooser.Poll();
-    if (choice == SaveChooser::kPending)
-        return true;
-    g_state = kSave_Idle;
-    if (choice == SaveChooser::kChosen)
-        return false;
-    g_failReason = kSaveFail_None;
-    result = kSave_Failed;
-    return true;
-}
 
 // @func 0x000B01F4 ListLoadWorker
 void ListLoadWorker()
@@ -572,7 +501,7 @@ void ListLoadWorker()
 }
 
 // @func 0x000B0828 ListSaveWorker
-// Saves into the current folder, or a new slot if nothing was loaded/saved yet.
+// Saves into the slot SelectSaveFolder settles on.
 void ListSaveWorker()
 {
     SelectSaveFolder(ListSaveFolders());
@@ -585,19 +514,20 @@ void ListSaveWorker()
 }
 
 // @func 0x000B0A04 AutoSaveWorker
+// The console writes the save in use; the PC version has a slot for it, so
+// the player's own saves only change when he saves.
 void AutoSaveWorker()
 {
-    bool ok = false;
-    if (g_currentFolder[0]) {
-        g_step.folder = g_currentFolder;
-        ok = PrepareGameSave() && SaveFileStep(kGameFile);
-    }
+    g_step.folder = kAutoSaveDir;
+    const bool ok = PrepareSaveFolder(kSaveGameSize, false) && SaveFileStep(kGameFile);
+    if (ok)
+        g_savedThisSession = true;
     g_state = ok ? kSave_Success : kSave_Failed;
 }
 
 // @func 0x000B0B84 DeleteWorker
-// The console opens the system delete dialog; on PC the save picked in the
-// chooser is removed.
+// The console opens the system delete dialog; on PC the slot picked in the
+// menu is removed.
 void DeleteWorker()
 {
     if (!g_chosenFolder.empty()) {
@@ -897,9 +827,6 @@ int32_t SaveGameToList(const void* data, size_t size)
 // @func 0x000AEEC0 LoadGameFromList
 int32_t LoadGameFromList(void* out)
 {
-    int32_t result = kSave_Busy;
-    if (ChooseSave("Load this saved game?", 2, result))
-        return result;
     const int32_t state = g_state.load();
     if (state == kSave_Success)
         std::memcpy(out, g_buffer, kSaveGameSize);
@@ -928,9 +855,6 @@ int32_t AutoSaveGame(const void* data, size_t size)
 // @func 0x000AF0E4 DeleteGame
 int32_t DeleteGame()
 {
-    int32_t result = kSave_Busy;
-    if (ChooseSave("Delete this saved game?", 1, result))
-        return result;
     return PollOperation([] {
         g_savedThisSession = false;
         RunWorker(DeleteWorker);
@@ -1004,10 +928,53 @@ int32_t LoadSettings(void* out)
     });
 }
 
-void StartNewSaveSlot()
+namespace {
+
+std::string SlotFolder(int slot)
 {
-    if (g_state.load() != kSave_Busy)
-        g_currentFolder[0] = '\0';
+    if (slot == kAutoSaveSlot)
+        return kAutoSaveDir;
+    char name[0x40];
+    ape::StrPrintf(name, sizeof(name), "%s%05d", kSaveSlotName, slot - 1);
+    return name;
+}
+
+} // namespace
+
+SaveSlotInfo ReadSaveSlot(int slot)
+{
+    SaveSlotInfo info;
+    const fs::path path = SaveRoot() / SlotFolder(slot) / kGameFile;
+    std::error_code ec;
+    if (!fs::exists(path, ec))
+        return info;
+    info.used = true;
+    const auto written = fs::last_write_time(path, ec);
+    if (!ec) {
+        // file_clock and system_clock count from different epochs.
+        const auto age = fs::file_time_type::clock::now() - written;
+        info.savedAt = std::time(nullptr) - std::chrono::duration_cast<std::chrono::seconds>(age).count();
+    }
+    const SaveFailReason reason = g_failReason;
+    auto progress = std::make_unique<PlayerProgress>();
+    info.damaged = !ReadFile(path, progress.get(), kSaveGameSize);
+    g_failReason = reason;   // looking is no operation that can fail
+    if (info.damaged)
+        return info;
+    if (const ape::StringTable* strings = ape::GetGuiStringTable())
+        FindSaveTitles(*strings, *progress, info.episode, info.job);
+    info.completion = WholePercent(GetJobManager()->GameCompletion(progress.get()));
+    info.coins = static_cast<int>(progress->coins);
+    return info;
+}
+
+void ChooseSaveSlot(int slot) { g_chosenFolder = SlotFolder(slot); }
+int LastSaveSlot() { return SlotNumber(g_currentFolder) + 1; }
+
+void ForgetSaveSlot()
+{
+    g_chosenFolder.clear();
+    g_currentFolder[0] = '\0';
 }
 
 void WaitForSaveWorker()

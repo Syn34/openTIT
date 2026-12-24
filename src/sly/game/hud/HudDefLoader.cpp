@@ -6,6 +6,7 @@
 // only known by hash); the kind's parser allocates the definition, reads the
 // common attributes (ParseDefCommon) and its own block, and the loader files
 // it in the definition map under its name.
+#include "sly/game/SaveSlotsMenu.h"
 #include "sly/game/hud/HudManager.h"
 
 #include "ape/core/ApeString.h"
@@ -851,6 +852,7 @@ HudObjectDef* CreateMenuDef(XmlElement* e)
             }
         }
     }
+    AddSaveSlotsPage(menu);   // PC
     const char* const corners[4] = {"TLPoint", "TRPoint", "BLPoint", "BRPoint"};
     for (int i = 0; i < 4; ++i) {
         if (XmlElement* point = e->FirstChildElement(corners[i])) {

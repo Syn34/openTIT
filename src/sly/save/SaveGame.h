@@ -14,6 +14,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <ctime>
+#include <string>
 
 namespace sly {
 
@@ -37,8 +39,31 @@ enum SaveFailReason : int32_t {
 constexpr size_t kSaveGameSize = 0xFD8;   // serialised progress block
 constexpr size_t kSettingsSize = 0x24;    // serialised options block
 
+// The save slots of the PC version. The console lets its system save browser
+// pick the save; here the game's own menu does (SlyGameSaveSlots.cpp) and
+// names the slot with ChooseSaveSlot before it starts an operation.
+constexpr int kAutoSaveSlot = 0;      // written by the game alone, at every checkpoint
+constexpr int kSaveSlotCount = 10;    // the player's slots, 1..10
+
+struct SaveSlotInfo {
+    bool used = false;
+    bool damaged = false;
+    std::time_t savedAt = 0;
+    std::string episode;     // title of the episode, in the current language
+    std::string job;         // title of the job (empty: between two jobs)
+    int completion = 0;      // whole percent of the game
+    int coins = 0;
+};
+// Reads what the slot holds (on the calling thread; the files are tiny).
+SaveSlotInfo ReadSaveSlot(int slot);
+// The slot the next save / load / delete below works on.
+void ChooseSaveSlot(int slot);
+// The player's slot used last (saved or loaded), 0 if none.
+int LastSaveSlot();
+
 int32_t SaveGameToList(const void* data, size_t size);
 int32_t LoadGameFromList(void* out);
+// Always writes the autosave slot.
 int32_t AutoSaveGame(const void* data, size_t size);
 int32_t DeleteGame();
 int32_t ContinueGame(void* out);
@@ -58,9 +83,8 @@ int32_t LoadSettings(void* out);
 int32_t CloudUploadSave(const void* data, size_t size);
 int32_t CloudDownloadSave(void* out, size_t size);
 
-// The next SaveGameToList makes a new slot instead of writing the current one
-// (a new game; the console's save browser offers the new slot itself).
-void StartNewSaveSlot();
+// A new game: it belongs to none of the player's slots yet.
+void ForgetSaveSlot();
 // Lets a running save finish (at most five seconds) before the game ends.
 void WaitForSaveWorker();
 SaveFailReason GetLastSaveFailReason();
@@ -69,6 +93,6 @@ bool IsCloudTransferBusy();        // a cloud transfer runs (menus take no input
 // The operation state (SaveResult; console global 0x00F9D1A8).
 int32_t SaveSystemState();
 bool HasSavedThisSession();
-const char* GetCurrentSaveFolder();
+const char* GetCurrentSaveFolder();   // folder of LastSaveSlot, empty if none
 
 } // namespace sly

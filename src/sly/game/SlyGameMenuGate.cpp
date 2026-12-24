@@ -8,6 +8,7 @@
 // the save, load and settings pages and the movie lists of the extras, and
 // resumes the game when a closing page's element is gone. True lets the
 // play update go on as usual.
+#include "sly/game/SaveSlotsMenu.h"
 #include "sly/game/SlyGame.h"
 #include "ape/core/ApeString.h"
 #include "sly/SlyApp.h"
@@ -57,7 +58,6 @@ enum MenuPage : uint8_t {
     kPage_Settings = 0x0B,   // NOTE: the page whose changes are saved on leaving
     kPage_Cinematics = 0x0E,
     kPage_ChalkTalks = 0x0F,
-    kPage_Save = 0x10,
     kPage_Load = 0x11,
     kPage_Upload = 0x13,
     kPage_Download = 0x14,
@@ -75,7 +75,6 @@ enum PauseAction : uint8_t {
     kAction_ReturnToHideout = 2,
     kAction_RestartCheckpoint = 3,
     kAction_SkipCinematic = 4,
-    kAction_Saved = 5,
     kAction_Loaded = 6,
 };
 
@@ -335,8 +334,8 @@ bool SlyGame::UpdateLevelGate(float dt)
         case kPage_Load:
             UpdateLoadPage();
             break;
-        case kPage_Save:
-            UpdateSavePage();
+        case kMenu_SaveSlots:
+            UpdateSaveSlots();
             break;
         case kPage_Settings:
             UpdateSettingsPage();
@@ -539,25 +538,6 @@ void SlyGame::UpdateLoadPage()
     default:
         return;
     }
-}
-
-// Page 0x10: saving the game (the resume point first), then the pause menu
-// closes.
-void SlyGame::UpdateSavePage()
-{
-    if (field_20 == 0) {
-        g_game->RecordResumePoint();
-        field_20 = 1;
-    }
-    const int32_t result = SaveGameToList(&g_game->progress, kSaveGameSize);
-    if (result != kSave_Success && result != kSave_Failed)
-        return;
-    SaveFade(*this);
-    if (result == kSave_Success)
-        stateFlags |= 0x80;
-    OpenMenu(kPage_ClosePause, 0);
-    field_22 = kAction_Saved;
-    field_23 = 0;
 }
 
 // Page 0x0B: the settings are saved on leaving; a pending profile save

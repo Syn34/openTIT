@@ -334,7 +334,6 @@ public:
     void UpdateMenuMovies(float dt);
     void UpdateAutoSavePage();
     void UpdateLoadPage();
-    void UpdateSavePage();
     // Pause menu pages 0x13/0x14: the progress is uploaded to / downloaded
     // from the online storage. `layered` runs the page's steps as states of
     // layer 2 (the front end's use) instead of the page step (+0x20).
@@ -620,6 +619,14 @@ public:
     bool OnFrontLevelPageEvent(uint8_t sub, const ape::GuiEvent& event);
     bool OnFrontSettingsPageEvent(uint8_t sub, const ape::GuiEvent& event);
     bool OnFrontMoviesEvent(const ape::GuiEvent& event);
+    // The save slot page (PC only, SaveSlotsMenu.cpp): opens it to save or
+    // to load; whether it is up; its events, its focus and its work.
+    void OpenSaveSlots(bool saving);
+    bool SaveSlotsOpen() const;
+    bool OnSaveSlotsEvent(const ape::GuiEvent& event);
+    void OnSaveSlotFocus(const ape::GuiEvent& event);
+    bool CanFocusSaveSlot() const;
+    void UpdateSaveSlots();
     // Parts of OnGuiEvent: the paged moves / movies lists.
     void OnMovesFocus(const ape::GuiEvent& event);
     void OnMoviesFocus(const ape::GuiEvent& event);

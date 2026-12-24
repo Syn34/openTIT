@@ -7,6 +7,7 @@
 // logo, 6 the developer splash movie, 7 title ("press start"), 8 main menu,
 // 9 continue, 10 new game, 11 load game, 12..23 menu pages, 24/25 movie
 // lists playing, 27 delete game, 28 prompt.
+#include "sly/game/SaveSlotsMenu.h"
 #include "sly/game/SlyGameStates.h"
 
 #include "agl/AglDisplay.h"
@@ -466,8 +467,10 @@ void UpdateLoadGame(SlyGame& game)
     }
 }
 
-// Sub state 10: a new game (0 ask; 3 fresh profile saved; 4 wait for the
-// save; 5 the bumper prompt; 6 back to the main menu).
+// Sub state 10: a new game (0 ask; 3 fresh profile; 5 the bumper prompt; 6
+// back to the main menu).
+// PC: the console makes a save for the new game here (steps 3 and 4). The
+// first checkpoint writes the autosave, and the player saves when he wants.
 void UpdateNewGame(SlyGame& game)
 {
     switch (game.GetState(2)) {
@@ -476,22 +479,11 @@ void UpdateNewGame(SlyGame& game)
         break;
     case 3:
         game.progress.Reset();
-        StartNewSaveSlot();
-        SaveGameToList(&game.progress, kSaveGameSize);
-        game.ChangeState(2, 4);
+        ForgetSaveSlot();
+        game.stateFlags |= 0x80;
+        SaveFade(game);
+        game.ChangeState(2, 5);
         break;
-    case 4: {
-        const int32_t result = SaveGameToList(&game.progress, kSaveGameSize);
-        if (result == kSave_Success) {
-            SaveFade(game);
-            game.stateFlags |= 0x80;
-            game.ChangeState(2, 5);
-        } else if (result == kSave_Failed) {
-            SaveFade(game);
-            game.ChangeState(1, 8);
-        }
-        break;
-    }
     case 5:
         game.StateData(1)[0] = 0;
         g_game->ShowFrontEndPrompt(g_game->players[0].character, "$HUD_PROMPT_BUMPER",
@@ -668,6 +660,9 @@ bool UpdateFrontEnd(SlyGame& game, float dt, bool& skipSystems)
     case 11:
         UpdateLoadGame(game);
         return true;
+    case kFront_SaveSlots:
+        game.UpdateSaveSlots();
+        return true;
     case 0x18:
     case 0x19:
         return UpdateMovieList(game, skipSystems);
@@ -720,11 +715,13 @@ void EnterFrontEndSubState(SlyGame& game)
             }
             game.hudScreenHash = kPage_Main;
         }
+    } else if (sub == kFront_SaveSlots) {
+        game.hudScreenHash = kSaveSlotsPage;
     } else if (sub < 0x1B && kPages[sub].page != 0 && menu) {
         game.hudScreenHash = kPages[sub].page;
     }
 
-    const char* gui = sub < 0x1B ? kPages[sub].gui : "";
+    const char* gui = sub == kFront_SaveSlots ? kSaveSlotsGui : sub < 0x1B ? kPages[sub].gui : "";
     if (menu)
         menu->SetGui(gui);
     if (game.hudScreenHash == 0)

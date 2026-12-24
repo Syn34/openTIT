@@ -67,6 +67,9 @@ public:
     // Smooths the edges of the frame shown by the next flip. False when the device draws into
     // plain memory and leaves the pass to the caller (AglMlaa).
     virtual bool SmoothNextFlip() = 0;
+    // PC: draws 'scale' times as many pixels in each direction as the game asks for, from the
+    // next frame on. The game keeps reckoning in its own 1280x720.
+    virtual void SetRenderScale(float /*scale*/) {}
     // Display gamma (1.0 = neutral).
     virtual void SetGamma(float gamma) = 0;
 

@@ -1,6 +1,8 @@
 // openTIT - Game world: level requests, pause menu gate, yes/no prompts and
 // the small player block helpers of the game shell (0x004674C4-0x0048EE44).
 #include "sly/game/SlyGame.h"
+#include "sly/game/Resolution.h"
+#include "sly/game/SaveSlotsMenu.h"
 #include "sly/SlyApp.h"
 #include "sly/gameplay/WaveDistortion.h"
 
@@ -193,6 +195,7 @@ uint32_t MenuPageName(int page)
     case 18: return ape::NameHash("cloud");
     case 19: return ape::NameHash("upload");
     case 20: return ape::NameHash("download");
+    case kMenu_SaveSlots: return kSaveSlotsPage;   // PC
     default: return 0;
     }
 }
@@ -261,7 +264,7 @@ void SlyGame::OpenMenu(int page, uint8_t arg)
     menu = uint8_t(page);
     field_20 = 0;
     menuArg = arg;
-    const char* gui = (page >= 0 && page < 0x1B) ? kMenuGuis[page] : "";
+    const char* gui = page == kMenu_SaveSlots ? kSaveSlotsGui : (page >= 0 && page < 0x1B) ? kMenuGuis[page] : "";
     auto* hideout = static_cast<hud::HudHideoutMenu*>(hud::FindActiveMenu());
     if (!hideout || !hideout->SetGui(gui))
         return;
@@ -1835,6 +1838,7 @@ void SlyGame::LoadGui(int screens, bool devPaths)
         guiScreens = LoadGuiFile(ape::TempFormat("UI_%s", set), path.c_str());
     }
     FitGuiRoots();
+    ApplySavedResolution();   // PC
     ape::SetGuiPadFilter(GamePadFilter, this);
     ape::SetGuiFilter(GameGuiFilter, this);
 }

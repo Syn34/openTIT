@@ -1228,7 +1228,8 @@ void UpdateAutosave(SlyGame& game)
         return;
     const uint32_t state = game.SubState();
     if (state == 2) {
-        if (game.cutsceneQueue.Count() != 0)
+        // PC: not under an open menu either, its save page may be saving.
+        if (game.cutsceneQueue.Count() != 0 || game.menu != 0)
             return;
         game.SetSubState(0);
         if (game.pendingLevelHash != 0) {

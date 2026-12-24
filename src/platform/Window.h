@@ -54,5 +54,7 @@ void SwapGameWindow();
 // done that already. False without a window.
 bool PaceGameWindow(double seconds);
 void GetWindowPixelSize(int* width, int* height);
+// Pixels of the monitor the window is on (the first one without a window); false without any.
+bool GetMonitorSize(int* width, int* height);
 
 } // namespace plat

@@ -25,6 +25,7 @@ void SetSwapInterval(int) {}
 void SwapGameWindow() {}
 bool PaceGameWindow(double) { return false; }
 void GetWindowPixelSize(int* width, int* height) { *width = *height = 0; }
+bool GetMonitorSize(int*, int*) { return false; }
 
 } // namespace plat
 
