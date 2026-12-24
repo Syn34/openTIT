@@ -687,6 +687,23 @@ void UpdateEnableTrigger::OnExit(Entity* entity)
     entity->SetBusyFlag(false);
 }
 
+// NOTE: PC only. The console keeps the released character in its list and reads
+// its flags from the freed memory in Update; they still say "player", so the
+// occupants stay awake. The same here without the pointer: the count goes down,
+// nobody is put to sleep, and the next player to leave does that.
+void UpdateEnableTrigger::RemoveOccupant(Entity* entity)
+{
+    for (size_t i = 0; i < m_tracked.size(); ++i) {
+        if (m_tracked[i].entity != entity)
+            continue;
+        if (m_tracked[i].isPlayer && m_playerCount != 0)
+            --m_playerCount;
+        m_tracked.erase(m_tracked.begin() + std::ptrdiff_t(i));
+        break;
+    }
+    TriggerBase::RemoveOccupant(entity);
+}
+
 // @func 0x00225E50 UpdateEnableTrigger::IsDebugDisplayed
 bool UpdateEnableTrigger::IsDebugDisplayed() const
 {

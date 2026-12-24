@@ -590,6 +590,7 @@ void HudShowText(void* hud, const char* text, float displayTime, bool forceStart
 {
     static_cast<hud::HudObject*>(hud)->ShowText(displayTime, text, forceStart, flag);
 }
+void HudSetTextScript(void* hud, const void* script) { static_cast<hud::HudObject*>(hud)->textScript = script; }
 void HudStopByName(uint32_t hudName, bool flag, bool forceStop)
 {
     hud::ShowByName(hudName, flag, forceStop, false);

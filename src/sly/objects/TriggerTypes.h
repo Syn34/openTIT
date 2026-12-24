@@ -282,6 +282,8 @@ public:
     bool Update(float dt) override;
     void OnEnter(Entity* entity) override;
     void OnExit(Entity* entity) override;
+    // PC: forgets a released character (the list holds no reference).
+    void RemoveOccupant(Entity* entity) override;
     bool IsDebugDisplayed() const override;
 
 private:

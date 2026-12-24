@@ -262,6 +262,8 @@ void GameWorldCall482B20(bool force);
 // `displayTime` seconds. NOTE: flag meanings partly unknown; the console also
 // passes the default colour 0x01164CA4.
 void HudShowText(void* hud, const char* text, float displayTime, bool forceStart, bool flag);
+// PC: the text was put up by this script instance (see hud::TakeBackScriptTexts).
+void HudSetTextScript(void* hud, const void* script);
 // 0x0036742C: stops the HUD object with that name.
 void HudStopByName(uint32_t hudName, bool flag, bool forceStop);
 // Audio stops: one tracked voice (0x0044D1E8), a category (0x0044D168) or

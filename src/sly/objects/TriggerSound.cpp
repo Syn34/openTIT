@@ -547,6 +547,14 @@ void AmbientSoundTrigger::OnExit(Entity* entity)
         TriggerBase::OnExit(entity);
 }
 
+// NOTE: PC only, see FxTrigger::RemoveOccupant.
+void AmbientSoundTrigger::RemoveOccupant(Entity* entity)
+{
+    if (FindOccupant(entity) != -1)
+        audio::StopVoice(m_voice, true);
+    TriggerBase::RemoveOccupant(entity);
+}
+
 // @func 0x002116F4 AmbientSoundTrigger::IsDebugDisplayed
 bool AmbientSoundTrigger::IsDebugDisplayed() const
 {
@@ -778,6 +786,22 @@ void SoundZoneTrigger::OnEnter(Entity* entity)
 // @func 0x002142E0 SoundZoneTrigger::OnExit
 void SoundZoneTrigger::OnExit(Entity* entity)
 {
+    DropZone();
+    if (!IsPolled())
+        TriggerBase::OnExit(entity);
+}
+
+// NOTE: PC only, see FxTrigger::RemoveOccupant. On the console the mix state
+// stays pushed and is pushed once more when the next character comes in.
+void SoundZoneTrigger::RemoveOccupant(Entity* entity)
+{
+    if (FindOccupant(entity) != -1)
+        DropZone();
+    TriggerBase::RemoveOccupant(entity);
+}
+
+void SoundZoneTrigger::DropZone()
+{
     SoundZoneTriggerDef* zoneDef = ZoneDef();
     // Without a fade the zone is dropped at once; fading zones are faded out by Update.
     bool dropNow = m_fades || std::fabs(ZoneFadeTime(zoneDef ? zoneDef->zone : nullptr)) < kFadeEpsilon;
@@ -790,8 +814,6 @@ void SoundZoneTrigger::OnExit(Entity* entity)
     }
     if (zoneDef && zoneDef->mixState)
         MixStatePop(zoneDef->mixState, zoneDef->mixFade);
-    if (!IsPolled())
-        TriggerBase::OnExit(entity);
 }
 
 // @func 0x0021452C SoundZoneTrigger::IsDebugDisplayed

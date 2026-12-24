@@ -84,6 +84,8 @@ public:
     bool Update(float dt) override;
     void OnEnter(Entity* entity) override;
     void OnExit(Entity* entity) override;
+    // PC: the sound stops when the player is exchanged inside (no exit then).
+    void RemoveOccupant(Entity* entity) override;
     bool IsDebugDisplayed() const override;
     // Slot 80: falloff fraction of the sound (0 inside the inner volume, 1 at
     // the edge of the falloff); the audio code uses it instead of the
@@ -158,6 +160,8 @@ public:
     bool Update(float dt) override;
     void OnEnter(Entity* entity) override;
     void OnExit(Entity* entity) override;
+    // PC: gives the mix state back when the player is exchanged inside.
+    void RemoveOccupant(Entity* entity) override;
     bool IsDebugDisplayed() const override;
     bool IsInside(const ape::Vec3& point) const override;
     // Current zone weight (0..1); sounds inside the volume are scaled by it.
@@ -170,6 +174,8 @@ public:
     void SetUpShape();
 
 private:
+    // The exit's effect on the zone and the mix, without leaving the list.
+    void DropZone();
     SoundZoneTriggerDef* ZoneDef() const { return static_cast<SoundZoneTriggerDef*>(def); }
     // Puts this trigger at the head of the zone's active list / takes it out.
     void LinkActive();

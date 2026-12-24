@@ -531,6 +531,9 @@ public:
     float meterHoldTimer = 0.0f;   // +0xDC meters: delay left (SnapMeter* restart it)
     HudTextField* textFields = nullptr;   // +0x148 def->textFieldCount entries
     uint32_t stateFlags = 0;       // +0x18C StateFlags
+    // PC: the trigger script instance that put the text up (only compared, never read);
+    // null once anything else writes a text. See TakeBackScriptTexts.
+    const void* textScript = nullptr;
 };
 
 
@@ -576,6 +579,10 @@ void ShowBusyElement();
 void HideBusyElement();
 // 0x003679C8: resets an element and shows it with a text (see ShowText).
 void ReshowText(float fade, HudObject* object, const char* text, bool timed);
+// PC: hides the texts without an end time that the script `script` put up
+// and that nothing has replaced (a trigger whose occupant is gone without an
+// exit: FxTrigger::RemoveOccupant).
+void TakeBackScriptTexts(const void* script);
 
 // The element's object is visible (ApeObj flags bit 15).
 bool ObjectVisible(const ape::world::ApeObj* object);

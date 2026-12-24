@@ -457,6 +457,18 @@ void Character::InitAnimation()
         Component11Refresh(component);
 }
 
+// NOTE: PC only. The lines have no end time in the HUD. The console only forgets
+// them when the character is exchanged or changes its costume: "Interact" or
+// "Bomb" then stayed on the screen for the next character.
+void Character::DropAbilityPrompts()
+{
+    for (int s = 0; s < 3; ++s) {
+        if (abilityPrompts[s].ability >= 0 && (classBits & 1))
+            hud::ShowByName(AbilityPromptHudName(s), false, true, false);
+        abilityPrompts[s].ability = -1;
+    }
+}
+
 // @func 0x001205FC Character::RefreshAbilities
 void Character::RefreshAbilities()
 {
@@ -466,8 +478,7 @@ void Character::RefreshAbilities()
         if (charDef->abilityBits[i >> 5] & (1u << (i & 31)))
             abilities.state[i] |= kAbility_Available;
     }
-    for (AbilityPromptSlot& slot : abilityPrompts)
-        slot.ability = -1;
+    DropAbilityPrompts();
 
     // Only players learn more than their definition gives them.
     if (!(classBits & 1))
@@ -552,6 +563,7 @@ void Character::QueueFadeRequeue()
 bool Character::Release(bool kill)
 {
     if (kill) {
+        DropAbilityPrompts();
         QueueFadeRequeue();
         UnregisterEntity(kList_B, this);
         EntityShutdown(this);

@@ -97,6 +97,8 @@ public:
     void OnEnter(Entity* entity) override;
     void OnExit(Entity* entity) override;
     void OnStay(Entity* entity) override;
+    // PC: takes back the hints of a player that is gone without an exit.
+    void RemoveOccupant(Entity* entity) override;
     void SetEnabled(bool enabled) override;
     bool IsDebugDisplayed() const override;
     // Slot 68: the lifetime script is the trigger's anim script.

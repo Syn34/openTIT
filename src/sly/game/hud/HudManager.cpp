@@ -824,6 +824,8 @@ void HudObject::ShowTimed(float fade, const char* newText, bool flag, HudObject*
 {
     if ((stateFlags & kState_Suppressed) || !(stateFlags & kState_Shown))
         return;
+    if (newText)
+        textScript = nullptr;
     if (flag)
         stateFlags |= kState_OutroA;
     for (int i = 0; i < 4; ++i)
@@ -859,6 +861,7 @@ void HudObject::ShowText(float fade, const char* newText, bool timed, bool flag,
     } else if (!(stateFlags & kState_Bit27) && (animState >> 1) != 4) {
         stateFlags = (stateFlags & ~kState_Leaving) | kState_Bit27;
         if (newText && newText[0]) {
+            textScript = nullptr;
             std::strncpy(text, newText, sizeof text - 1);
             text[sizeof text - 1] = '\0';
         }
@@ -897,6 +900,22 @@ void ReshowText(float fade, HudObject* object, const char* text, bool timed)
         return;
     object->Refresh();
     object->ShowText(fade, text, timed);
+}
+
+void TakeBackScriptTexts(const void* script)
+{
+    if (!script)
+        return;
+    auto& objects = Hud().objects;
+    for (uint32_t i = 0; i < objects.Count(); ++i) {
+        HudObject* object = objects.Data()[i].value;
+        if (!object || object->textScript != script)
+            continue;
+        object->textScript = nullptr;
+        const float time = object->fadeTime < 0.0f ? object->defaultFade : object->fadeTime;
+        if (time <= 0.0f)
+            object->Show(true, false, false);   // like the exit states of the hint scripts
+    }
 }
 
 // @func 0x0036341C HudObject::EnterStack

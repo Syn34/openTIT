@@ -11,6 +11,7 @@
 #include "sly/components/ComponentDescs.h"
 #include "sly/components/FxComponent.h"
 #include "sly/game/SlyGame.h"
+#include "sly/game/hud/HudManager.h"
 
 #include <algorithm>
 
@@ -327,6 +328,24 @@ void FxTrigger::OnExit(Entity* entity)
     if (!(MessageAlreadyShown() && m_messageSeen))
         EndEffect(entity);
     TriggerBase::OnExit(entity);
+}
+
+// NOTE: PC only. The console leaves the trigger silently (0x0020EF60) when the
+// player's character is exchanged inside it: Entity::Release takes it off the
+// triggers before its body goes, and the body's leave report is dropped because
+// the character is dead by then (0x0020F400). A hint the trigger's script had put
+// up without an end time ("O Interact" of the first roofs) then stayed on the
+// screen for the next character. The exit states are not run: they may do more.
+void FxTrigger::RemoveOccupant(Entity* entity)
+{
+    const bool player = entity && EntityIsPlayer(entity);
+    TriggerBase::RemoveOccupant(entity);
+    if (!player || !m_script)
+        return;
+    for (const Entity* occupant : m_occupants)
+        if (EntityIsPlayer(occupant))
+            return;
+    hud::TakeBackScriptTexts(m_script);
 }
 
 // @func 0x00220024 FxTrigger::OnStay

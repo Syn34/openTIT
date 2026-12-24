@@ -547,6 +547,7 @@ void SlyGame::SwapToCompanion(uint32_t playerIndex, uint32_t slot)
             if (entity::EntityComponent* component = entity::EntityComponent25(old))
                 component->ResetState();
             static_cast<entity::Character*>(old)->HideHudPrompts();
+            static_cast<entity::Character*>(old)->DropAbilityPrompts();   // PC: see there
         }
         old->Release(false);
     }

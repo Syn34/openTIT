@@ -517,6 +517,9 @@ public:
     void UpdateAbilityPrompts(float dt);
     // @func 0x0012D354 Character::HideHudPrompts
     void HideHudPrompts() { ShowHudPrompts(false); }
+    // PC: takes the ability lines this character has on the screen away (it
+    // counts them down itself in UpdateAbilityPrompts, nobody else does).
+    void DropAbilityPrompts();
     // Flags (flags3C8 bit 1) that some prompt stays up for good (0x0012E5E8).
     void CheckPermanentPrompts();
 

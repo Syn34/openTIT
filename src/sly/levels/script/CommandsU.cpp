@@ -700,7 +700,7 @@ ApeAnimScriptCommand* HudShowTextCommand::Create(XmlElement* element) const
 }
 
 // @func 0x00096130 HudShowTextCommand::Execute
-void HudShowTextCommand::Execute(ApeAnimScriptInstance*, ApeAnimScriptState*)
+void HudShowTextCommand::Execute(ApeAnimScriptInstance* instance, ApeAnimScriptState*)
 {
     void* hud = FindHudObject(m_hudObj);
     if (!hud)
@@ -709,6 +709,8 @@ void HudShowTextCommand::Execute(ApeAnimScriptInstance*, ApeAnimScriptState*)
         HudSetAnimMode(hud, m_animMode);
     HudSetAnimRate(hud, m_animRate);
     HudShowText(hud, m_message[0] ? m_message : nullptr, m_displayTime, m_forceStart, m_flagA0);
+    if (m_message[0])
+        HudSetTextScript(hud, instance);
 }
 
 // ---------------------------------------------------------------------------
