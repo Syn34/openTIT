@@ -1,6 +1,8 @@
 // openTIT - The vehicles' physics operations on the PC physics world. The
 // ones the entity module's physics hooks already cover forward there.
 #include "sly/objects/VehiclePhysics.h"
+
+#include "ape/world/ApeBase.h"
 #include "ape/core/ApeString.h"
 #include "ape/math/ApeMatrixOps.h"
 #include "sly/objects/VehicleKit.h"
@@ -62,6 +64,25 @@ PhysicsBody* CreateChassisBody(const PhysicsBody* source, const ChassisBodyInfo&
     cinfo.restitution = info.restitution;
     auto* body = new physics::Body(cinfo);
     body->SetLocalCenterOfMass(info.centerOfMass);
+    body->SetName(src->Name());
+    return reinterpret_cast<PhysicsBody*>(static_cast<physics::WorldObject*>(body));
+}
+
+PhysicsBody* CreateHoverBody(const PhysicsBody* source, uint32_t filterInfo, float mass, float angularDamping)
+{
+    physics::Body* src = AsBody(source);
+    if (!src)
+        return nullptr;
+    physics::BodyInfo cinfo = src->Info();
+    cinfo.filterInfo = filterInfo;
+    cinfo.motionType = physics::MotionType::Dynamic;
+    cinfo.mass = mass;
+    cinfo.angularDamping = angularDamping;
+    cinfo.gravityFactor = 0.0f;
+    cinfo.friction = 0.0f;
+    cinfo.restitution = 0.0f;
+    auto* body = new physics::Body(cinfo);
+    body->SetInertiaLocal(ape::world::kWorldIdentity);
     body->SetName(src->Name());
     return reinterpret_cast<PhysicsBody*>(static_cast<physics::WorldObject*>(body));
 }

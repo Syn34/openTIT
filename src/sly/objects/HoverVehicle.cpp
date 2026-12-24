@@ -287,17 +287,19 @@ HoverVehicleDef::~HoverVehicleDef()
 }
 
 // @func 0x00240AC0 HoverVehicleDef::ResolveBodyTemplate
-void HoverVehicleDef::ResolveBodyTemplate()
+void HoverVehicleDef::ResolveBodyTemplate(uint32_t collisionGroup)
 {
+    constexpr uint32_t kLayer_Vehicle = 0xC;   // the wheeled vehicles' chassis layer
     if (bodyTemplate)
         return;
     PhysicsBody* source = FindWorldBody(bodyName);
     if (!source)
         return;
-    // The level's own copy leaves the world; the definition keeps a clone
-    // with the same name to build each vehicle's body from.
+    // The level's own copy leaves the world; the definition keeps a body of
+    // the same shape and name to build each vehicle's body from.
     RemoveBodyFromWorld(source);
-    bodyTemplate = CloneBody(source, BodyName(source));
+    bodyTemplate = CreateHoverBody(source, (collisionGroup << 16) | kLayer_Vehicle, settings.mass,
+                                   settings.angularDamping);
 }
 
 // @func 0x00240C64 HoverVehicleDef::Spawn
@@ -305,7 +307,7 @@ Entity* HoverVehicleDef::Spawn(entity::EntityPlacement* placement)
 {
     constexpr uint32_t kKindBits = 0x1400;
     const VehicleInstanceDesc desc(this, kKindBits, placement);
-    ResolveBodyTemplate();
+    ResolveBodyTemplate(desc.collisionGroup);
     auto* vehicle = new HoverVehicle(desc);
     vehicle->OnSpawn();
     return vehicle;

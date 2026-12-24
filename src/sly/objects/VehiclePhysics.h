@@ -65,6 +65,9 @@ struct ChassisBodyInfo {
 // disabled box (layer 26), with box inertia (hkpListShape 0x008947A0,
 // hkpBoxShape 0x00899720, child filter words 0x00893AF0, 0x008938D8).
 PhysicsBody* CreateChassisBody(const PhysicsBody* source, const ChassisBodyInfo& info);
+// The body of a hovering vehicle (not in a world), shaped and named like `source`: simulated with
+// unit inertia, but without gravity, friction or bounce.
+PhysicsBody* CreateHoverBody(const PhysicsBody* source, uint32_t filterInfo, float mass, float angularDamping);
 // A new body (not in a world) from the construction info of `source` with
 // the filter word `filterInfo`, a dynamic motion and the source's name.
 PhysicsBody* CloneBodyFiltered(const PhysicsBody* source, uint32_t filterInfo);

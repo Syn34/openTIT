@@ -135,7 +135,8 @@ public:
 
     // Clones the template body named bodyName from the level's physics world
     // the first time (0x00240AC0).
-    void ResolveBodyTemplate();
+    // `collisionGroup` is the one of the vehicle that is being spawned.
+    void ResolveBodyTemplate(uint32_t collisionGroup);
 
     char bodyName[0x20] = {};           // 0x2E9 "colDefName"
     PhysicsBody* bodyTemplate = nullptr;   // 0x30C
