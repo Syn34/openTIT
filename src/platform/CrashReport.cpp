@@ -149,7 +149,7 @@ std::string DescribeAddress(const void* address)
     // The program goes by one name whatever its file was renamed to.
     const uintptr_t offset = reinterpret_cast<uintptr_t>(address) - reinterpret_cast<uintptr_t>(module);
     if (module == GetModuleHandleW(nullptr))
-        return Format("opentit.exe+0x%llX", static_cast<unsigned long long>(offset));
+        return Format("sly4.exe+0x%llX", static_cast<unsigned long long>(offset));
     return Format("%ls+0x%llX", name, static_cast<unsigned long long>(offset));
 }
 
@@ -236,7 +236,7 @@ void ShowCrashBox()
     log.resize(size_t(MultiByteToWideChar(CP_UTF8, 0, name.data(), int(name.size()), nullptr, 0)));
     MultiByteToWideChar(CP_UTF8, 0, name.data(), int(name.size()), log.data(), int(log.size()));
     const std::wstring text = L"The game stopped because of an error. What happened is written in\n\n" + log;
-    MessageBoxW(nullptr, text.c_str(), L"openTIT", MB_OK | MB_ICONERROR | MB_SETFOREGROUND | MB_TASKMODAL);
+    MessageBoxW(nullptr, text.c_str(), L"Sly Cooper: Thieves in Time", MB_OK | MB_ICONERROR | MB_SETFOREGROUND | MB_TASKMODAL);
 }
 
 void ReportExceptionHere(EXCEPTION_POINTERS* info)

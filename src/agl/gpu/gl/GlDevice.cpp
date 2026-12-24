@@ -1628,7 +1628,7 @@ std::unique_ptr<Device> CreateGlDevice()
 {
     constexpr int kWindowWidth = 1280;
     constexpr int kWindowHeight = 720;
-    if (!plat::OpenGameWindow("openTIT", kWindowWidth, kWindowHeight))
+    if (!plat::OpenGameWindow(plat::kGameWindowTitle, kWindowWidth, kWindowHeight))
         return nullptr;
     auto device = std::make_unique<GlDevice>();
     const bool ready = plat::AcquireGlContext() && device->Create();

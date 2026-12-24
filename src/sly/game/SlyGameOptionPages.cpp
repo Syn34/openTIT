@@ -1460,7 +1460,7 @@ bool SlyGame::OnPauseOnlineEvent(const ape::GuiEvent& event)
         if (menu != kMenu_OnlineConfirm)
             PauseFade(*this, true);
         hud::PlayHudSound(field_128600);
-        savedFocusPending[1] = 1;
+        savedFocusPending[0] = 1;   // PC: the console asks for player two's, which is never set here
         OpenMenu(4, 0);
         break;
     case kGuiEvent_ScreenOpen:
@@ -1609,7 +1609,7 @@ bool SlyGame::OnPauseExtrasEvent(const ape::GuiEvent& event)
     }
     case kGuiEvent_Back:
         hud::PlayHudSound(field_128600);
-        savedFocusPending[1] = 1;
+        savedFocusPending[0] = 1;   // PC: as on the online page
         if ((stateFlags & 0x80) && field_1054[1] == 1) {
             if (AutoSaveGame(&progress, kSaveGameSize) != kSave_Busy)
                 AutoSaveGame(&progress, kSaveGameSize);

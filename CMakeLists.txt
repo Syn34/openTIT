@@ -41,7 +41,7 @@ if(WIN32)
   target_link_libraries(opentit PRIVATE ws2_32 shell32)
   # A window program (no console window; the log goes to a file) with a manifest that makes
   # UTF-8 the code page and allows long paths.
-  set_target_properties(opentit PROPERTIES WIN32_EXECUTABLE ON)
+  set_target_properties(opentit PROPERTIES WIN32_EXECUTABLE ON OUTPUT_NAME sly4)
   enable_language(RC)
   target_sources(opentit PRIVATE ${CMAKE_SOURCE_DIR}/src/platform/windows/opentit.rc)
   if(MSVC)

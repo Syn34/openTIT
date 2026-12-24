@@ -119,7 +119,7 @@ bool ChooseGameFolder(int& argc, char** argv, bool hasWindowSystem)
     using ape::file::FindGameFolder;
     using ape::file::GameFolder;
 
-    if (hasWindowSystem && !plat::OpenGameWindow("openTIT", 1280, 720)) {
+    if (hasWindowSystem && !plat::OpenGameWindow(plat::kGameWindowTitle, 1280, 720)) {
         plat::ShowErrorMessage("openTIT needs a graphics card and driver with OpenGL 3.3, which could not be started. "
                                "Updating the graphics driver may help.");
         return false;

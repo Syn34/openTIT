@@ -54,7 +54,7 @@ cmake -S . -B build
 cmake --build build --config Release
 ```
 
-The program is `build\Release\opentit.exe`. This route has not been tried yet: the code is
+The program is `build\Release\sly4.exe`. This route has not been tried yet: the code is
 checked with GCC, Clang and MinGW-w64 only, so expect to fix a thing or two.
 
 **Windows program from Linux** (`sudo apt install g++-mingw-w64-x86-64`, and SDL2's
@@ -68,7 +68,7 @@ cmake -S . -B build-win -DCMAKE_SYSTEM_NAME=Windows \
 cmake --build build-win -j
 ```
 
-`SDL2.dll` is copied next to `opentit.exe`; keep the two together.
+`SDL2.dll` is copied next to `sly4.exe`; keep the two together.
 
 | CMake option | Default | |
 |---|---|---|
@@ -81,7 +81,7 @@ cmake --build build-win -j
 1. Start the program. Its window says "Drag your Sly 4 game folder here".
 2. Drag the folder of your own copy of the game onto it: the disc's folder, `PS3_GAME`,
    `USRDIR` or `Sly4.psarc` itself. A folder a few levels above works too. On Windows the folder can
-   also be dropped on the icon of `opentit.exe`.
+   also be dropped on the icon of `sly4.exe`.
 3. The archive is checked and the game starts in the same window. The folder is remembered, so
    the next start goes straight in. If the files are missing or damaged, the window says what is
    wrong and waits for another drop.
@@ -112,7 +112,7 @@ episode, without anything the first set has.
 
 A crash is written to the log as offsets into the program.
 `python3 tools/resolve_crash.py opentit.log --symbols FOLDER` names the functions, given the
-`opentit.exe` of the same build before it was stripped.
+`sly4.exe` of the same build before it was stripped.
 
 A gamepad works as the PS3 pad. On the keyboard: `WASD` and `IJKL` are the sticks, the arrow
 keys the D-pad, `Space` cross, `C` circle, `E` square, `Q` triangle, `Ctrl` / `Shift` L1 / R1,

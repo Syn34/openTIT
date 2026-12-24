@@ -132,6 +132,14 @@ void StopWindowSystem()
     SDL_Quit();
 }
 
+// The pointer has nothing to do in the game: it hides over the window while the window is the
+// active one, except where files are dropped on it.
+static void UpdateMousePointer(bool active)
+{
+    const bool dropping = SDL_EventState(SDL_DROPFILE, SDL_QUERY) == SDL_ENABLE;
+    SDL_ShowCursor(active && !dropping ? SDL_DISABLE : SDL_ENABLE);
+}
+
 bool OpenGameWindow(const char* title, int width, int height)
 {
     if (!g_window.started || g_window.window)
@@ -162,6 +170,7 @@ bool OpenGameWindow(const char* title, int width, int height)
         return false;
     }
     SDL_GL_MakeCurrent(g_window.window, nullptr);
+    UpdateMousePointer(true);
     return true;
 }
 
@@ -178,6 +187,18 @@ void CloseGameWindow()
 bool HasGameWindow()
 {
     return g_window.window != nullptr;
+}
+
+void SetWindowIcon(const uint8_t* rgba, int width, int height)
+{
+    if (!g_window.window)
+        return;
+    SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormatFrom(const_cast<uint8_t*>(rgba), width, height, 32, width * 4,
+                                                              SDL_PIXELFORMAT_RGBA32);
+    if (!surface)
+        return;
+    SDL_SetWindowIcon(g_window.window, surface);
+    SDL_FreeSurface(surface);
 }
 
 void PumpWindowEvents()
@@ -199,6 +220,13 @@ void PumpWindowEvents()
             else
                 sdl::HandlePadEvent(event);
             break;
+        case SDL_WINDOWEVENT:
+            if (event.window.event == SDL_WINDOWEVENT_FOCUS_GAINED)
+                UpdateMousePointer(true);
+            else if (event.window.event == SDL_WINDOWEVENT_FOCUS_LOST)
+                UpdateMousePointer(false);
+            sdl::HandlePadEvent(event);
+            break;
         case SDL_DROPFILE:
             g_window.dropped.emplace_back(event.drop.file ? event.drop.file : "");
             SDL_free(event.drop.file);
@@ -214,6 +242,7 @@ void AcceptDroppedFiles(bool accept)
 {
     SDL_EventState(SDL_DROPFILE, accept ? SDL_ENABLE : SDL_DISABLE);
     g_window.dropped.clear();
+    UpdateMousePointer(g_window.window && SDL_GetKeyboardFocus() == g_window.window);
 }
 
 std::string TakeDroppedFile()
@@ -228,7 +257,7 @@ std::string TakeDroppedFile()
 void ShowErrorMessage(const std::string& text)
 {
     Log(LogLevel::Error, "%s\n", text.c_str());
-    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "openTIT", text.c_str(), g_window.window);
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, kGameWindowTitle, text.c_str(), g_window.window);
 }
 
 bool IsWindowThread()
@@ -251,7 +280,7 @@ MessageAnswer AskInWindow(const std::string& text, bool yesNo, bool defaultNo)
     box.flags = yesNo ? SDL_MESSAGEBOX_WARNING : SDL_MESSAGEBOX_INFORMATION;
     box.flags |= SDL_MESSAGEBOX_BUTTONS_LEFT_TO_RIGHT;
     box.window = g_window.window;
-    box.title = "openTIT";
+    box.title = kGameWindowTitle;
     box.message = message.c_str();
     box.numbuttons = yesNo ? 2 : 1;
     box.buttons = yesNo ? yesOrNo : ok;

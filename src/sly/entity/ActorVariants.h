@@ -250,10 +250,11 @@ public:
     ~SpringboardActor() override = default;
     // Drops the script's held object and plays the release state.
     void HandleMessage(const EntityMessage& msg) override;   // slot 43
-    // Only player interaction, and only in mode 1 (+0x188 >> 1).
+    // Only player interaction, and only in physics state kActorPhys_Enter.
     bool CanInteractWith(Entity* other, int kind, float* priority = nullptr) override;  // slot 76
-    // Slot 4: in launch modes (mode >> 1 is 1 or 7), every living player
-    // standing on part 0 is thrown along the actor's Y axis turned by the
+    // Slot 4: while its bodies are in the world and interactive
+    // (kActorPhys_Enter / kActorPhys_Active), every living player standing on
+    // part 0 is thrown along the actor's Y axis turned by the
     // Euler angles field_1B0 at speed launchVel, with the jump clip and its
     // air state; field_1C4 >= 0 also gives the time to rise that high. The
     // script holds the player and plays the launch state (0x001BE078).
@@ -262,7 +263,6 @@ public:
     // (inline in the spawn 0x001BDAE8).
     explicit SpringboardActor(const objects::SpringboardActorInstanceDesc& desc);
 
-    uint32_t mode = 0;                   // 0x188
     ape::Vec3 field_1B0{};               // 0x1B0 (zero: SpringboardActorDef::field_140)
     float launchVel = -1.0f;             // 0x1C0 (negative: SpringboardActorDef::launchVel)
     float field_1C4 = -1.0f;             // 0x1C4

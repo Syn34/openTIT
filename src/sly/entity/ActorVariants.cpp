@@ -792,8 +792,7 @@ bool SpringboardActor::Update(float dt)
         return false;
     if (!parts || parts->Count() == 0)
         return true;
-    const uint32_t launchMode = mode >> 1;
-    if (launchMode != 1 && launchMode != 7)
+    if (PhysState() != kActorPhys_Enter && PhysState() != kActorPhys_Active)
         return true;
     void* launchBody = (*parts)[0].body;
 
@@ -860,7 +859,7 @@ bool SpringboardActor::Update(float dt)
 // @func 0x001BE858 SpringboardActor::CanInteractWith
 bool SpringboardActor::CanInteractWith(Entity* other, int kind, float* priority)
 {
-    if ((mode >> 1) == 1 && kind == kInteract_Player)
+    if (PhysState() == kActorPhys_Enter && kind == kInteract_Player)
         return ActorEntity::CanInteractWith(other, kind, priority);
     return false;
 }

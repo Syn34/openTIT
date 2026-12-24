@@ -4,7 +4,7 @@
     resolve_crash.py opentit.log [--symbols FOLDER_OR_EXE]
 
 The symbols are those of the very build that wrote the log: the program before it was stripped
-(opentit.exe) and, for machines without binutils, a sorted name list (opentit.map, made with
+(sly4.exe) and, for machines without binutils, a sorted name list (sly4.map, made with
 "nm -nC"). FOLDER may hold one folder per commit; the log's first line says which one it is.
 """
 import argparse
@@ -16,7 +16,7 @@ import subprocess
 import sys
 
 IMAGE_BASE = 0x140000000
-FRAME = re.compile(r"(at|from|called from offset|at program offset) (?:opentit(?:\.exe)?\+0x)?([0-9A-Fa-f]+)\s*$")
+FRAME = re.compile(r"(at|from|called from offset|at program offset) (?:(?:opentit|sly4)(?:\.exe)?\+0x)?([0-9A-Fa-f]+)\s*$")
 
 
 def find_symbols(folder, commit):
@@ -26,10 +26,11 @@ def find_symbols(folder, commit):
         if commit and (name.startswith(commit) or commit.startswith(name)):
             folder = os.path.join(folder, name)
             break
-    exe, names = (os.path.join(folder, n) for n in ("opentit.exe", "opentit.map"))
-    if not os.path.exists(exe) and not os.path.exists(names):
-        sys.exit(f"no opentit.exe or opentit.map for build {commit or '?'} in {folder}")
-    return exe, names
+    for program in ("sly4", "opentit"):   # builds before December 24, 2026 had the second name
+        exe, names = (os.path.join(folder, program + end) for end in (".exe", ".map"))
+        if os.path.exists(exe) or os.path.exists(names):
+            return exe, names
+    sys.exit(f"no sly4.exe or sly4.map for build {commit or '?'} in {folder}")
 
 
 def read_map(path):

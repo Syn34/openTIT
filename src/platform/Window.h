@@ -5,6 +5,7 @@
 // headless: the null GPU device, a pad at rest and the clock-driven sound ring.
 #pragma once
 
+#include <cstdint>
 #include <string>
 
 namespace plat {
@@ -19,8 +20,12 @@ void StopWindowSystem();
 // Opens the game window with an OpenGL 3.3 core context (main thread). The
 // context is current on no thread afterwards.
 bool OpenGameWindow(const char* title, int width, int height);
+inline constexpr char kGameWindowTitle[] = "Sly Cooper: Thieves in Time";
 void CloseGameWindow();
 bool HasGameWindow();
+// The picture of the window in its title bar and the task bar: rows from the top, four bytes
+// (red, green, blue, opacity) per pixel.
+void SetWindowIcon(const uint8_t* rgba, int width, int height);
 
 // Handles the window's events; closing it posts the "exit game" system
 // event. Main thread only: other callers return without doing anything.
