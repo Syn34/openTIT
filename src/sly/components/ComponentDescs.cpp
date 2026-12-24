@@ -253,7 +253,7 @@ constexpr uint32_t kMarkerTypeDefault    = ape::NameHash("SlyGoalMarker");
 const char* const kRadarModeNames[9] = {"location", "entity", "binoPhoto", "binoRecord", "hacking",
                                         "vehicle", "blueprint", "follow", "switch"};
 
-constexpr uint32_t kTag_ReceptacleSlot   = 0xA7E419C2u;   // NOTE: element name unknown
+constexpr uint32_t kTag_ReceptacleSlot   = 0xA7E419C3u;   // NOTE: element name unknown
 constexpr uint32_t kTag_EntityFilter    = ape::NameHash("EntityFilter");
 constexpr uint32_t kAttr_Pos             = 0x00013634u;
 constexpr uint32_t kAttr_Rot             = 0x00013DB7u;
