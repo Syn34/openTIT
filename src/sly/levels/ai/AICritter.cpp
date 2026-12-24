@@ -98,11 +98,12 @@ void CritterAI::Attach(Entity* newEntity)
     if ((!spawnAnim || PropBool(settings, AIProp::Critter_SpawnPosIsDst)) && !flyer)
         SnapToGround(true);
 
-    // Spawn fields scatter their critters in one of four directions.
+    // Critters of a spawn field face one of four directions where they stand.
     if (spawned && SpawnerIsSpawnField(entity)) {
         const int quarter = ape::RandomInt(ape::g_gameRandom, 0, 3);
         ape::Matrix34 rotation;
         ape::MatrixAxisAngle(static_cast<float>(quarter) * 3.1415927f * 0.5f, rotation, kUp);
+        rotation.translation = transform.translation;
         Teleport(rotation, true);
     }
 
