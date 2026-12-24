@@ -57,15 +57,6 @@ constexpr uint32_t kRemoteDefs[WheelchairComponent::kRemoteTypeCount] = {
 // Animation layer of the arms on the owner's anim component.
 constexpr uint32_t kArmLayer = ape::NameHash("RobotArms");
 
-// Abilities the chair blocks while busy (character ability bytes).
-constexpr int kAbility_02 = 0x02;
-constexpr int kAbility_03 = 0x03;
-constexpr int kAbility_0F = 0x0F;
-constexpr int kAbility_15 = 0x15;
-constexpr int kAbility_2C = 0x2C;
-constexpr int kAbility_2E = 0x2E;
-constexpr int kAbility_36 = 0x36;
-
 // Script state the chair's animation script ends in.
 constexpr uint32_t kScriptState_End = 0x00010CBBu;
 // Owner class bit the chair's body sets while it is in the world. NOTE: name unknown.
@@ -1371,17 +1362,12 @@ void WheelchairComponent::ResetArms(bool releaseLaunched)
     triggerTime = 0.0f;
     flags &= ~kFlag_UseMask;
     if (flags & kFlag_AbilitiesBlocked) {
-        uint8_t* ability = static_cast<entity::Character*>(owner)->abilities.state;
-        // Two abilities stay blocked while ability 0x2C is usable.
-        const uint8_t gate = ability[kAbility_2C];
-        if (!(gate & entity::kAbility_Available) || (gate & entity::kAbility_Blocked)) {
-            ability[kAbility_02] &= ~entity::kAbility_Blocked;
-            ability[kAbility_15] &= ~entity::kAbility_Blocked;
-        }
-        ability[kAbility_03] &= ~entity::kAbility_Blocked;
-        ability[kAbility_2E] &= ~entity::kAbility_Blocked;
-        ability[kAbility_0F] &= ~entity::kAbility_Blocked;
-        ability[kAbility_36] &= ~entity::kAbility_Blocked;
+        auto* character = static_cast<entity::Character*>(owner);
+        if (!character->AbilityUsable(kAbility_KeepMoves))
+            for (int ability : kBusyBlockedOptional)
+                character->SetAbilityBlocked(ability, false);
+        for (int ability : kBusyBlocked)
+            character->SetAbilityBlocked(ability, false);
         flags &= ~kFlag_AbilitiesBlocked;
     }
 }
