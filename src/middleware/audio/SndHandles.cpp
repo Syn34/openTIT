@@ -318,6 +318,11 @@ uint32_t ContinueSound(uint32_t handle) {
     r8::ApiSynthLock();
     uint32_t result = 0;
     if (SoundInstance* instance = GetSoundInstance(handle)) {
+        // PC: a sound started held is paused by its stream grain on the first synth tick. Let go before
+        // that tick (the audio thread was late), it would be paused afterwards for good, and a scene
+        // that waits for it would never end.
+        constexpr uint32_t kStartHeld = 0x200000;
+        instance->flags_4 &= ~kStartHeld;
         UnpauseInstance(instance, true, 2);
         result = handle;
     }
