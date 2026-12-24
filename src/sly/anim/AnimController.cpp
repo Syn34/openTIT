@@ -553,6 +553,7 @@ bool CastFootGroundRay(const ape::Vec3& from, const ape::Vec3& to, void* context
                        ape::Vec3& normal)
 {
     constexpr float kDegToRad = 0.017453292f;
+    constexpr uint32_t kFootRayFilter = 13;   // collision layer 13
     physics::World* world = physics::CurrentWorld();
     if (!world)
         return false;
@@ -567,7 +568,7 @@ bool CastFootGroundRay(const ape::Vec3& from, const ape::Vec3& to, void* context
         if (!inside(from) || !inside(to))
             return false;
         physics::RayResult hits[16];
-        const int count = world->CastRayAll(from, to, 0, hits, 16);
+        const int count = world->CastRayAll(from, to, kFootRayFilter, hits, 16);
         for (int i = 0; i < count && !found; ++i) {
             if (hits[i].object == ground) {
                 hit = hits[i];
@@ -575,7 +576,7 @@ bool CastFootGroundRay(const ape::Vec3& from, const ape::Vec3& to, void* context
             }
         }
     } else {
-        found = world->CastRayClosest(from, to, 0, hit);
+        found = world->CastRayClosest(from, to, kFootRayFilter, hit);
     }
     if (!found)
         return false;
