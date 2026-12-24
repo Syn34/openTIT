@@ -604,11 +604,11 @@ void HudHideoutMenu::Update(float dt)
             }
         }
         // The child swings by the pulse (a triangle phase through a cosine).
-        const float t = pulseTimer / info.field_CC;
+        const float t = pulseTimer / info.rotationDuration;
         pulseTimer += dt;
         const int whole = int(t);
         const float phase = (whole & 1) ? 1.0f - (t - float(whole)) : t - float(whole);
-        const float amplitude = info.field_D0;
+        const float amplitude = info.rotationAngle;
         childAngle = (std::cos(phase * 3.1415927f) - 1.0f) * -0.5f * (amplitude + amplitude) - amplitude;
         if (g_game)
             g_game->AddCallback(kCallbackList_0, reinterpret_cast<void*>(&TurnChildCallback), this, nullptr);

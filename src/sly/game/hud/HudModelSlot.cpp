@@ -46,12 +46,12 @@ void HudModelSlot::Set(const HudColorStyle* newStyle, uint32_t clip)
         return;
 
     entity::EntityPlacement placement;
-    entity::Entity* model = entity::SpawnEntity(newStyle->field_04, placement);
+    entity::Entity* model = entity::SpawnEntity(newStyle->entity, placement);
     style = newStyle;
     entity = model;
     // NOTE: looked up in the third definition list (0x00F8F134), read as the
     // camera definitions.
-    camera = ape::world::FindDef(newStyle->field_08, ape::world::kObjType_CameraDef);
+    camera = ape::world::FindDef(newStyle->camera, ape::world::kObjType_CameraDef);
     styleName = newStyle->name;
     if (!model)
         return;
@@ -70,7 +70,7 @@ void HudModelSlot::Set(const HudColorStyle* newStyle, uint32_t clip)
         }
     }
     if (!clip)
-        clip = newStyle->field_18;
+        clip = newStyle->idleAnim;
     if (clip)
         model->PlayClipByHash(1.0f, 0.25f, 0.0f, clip, 0, false);
     if (auto* controller = static_cast<anim::AnimController*>(model->animController))

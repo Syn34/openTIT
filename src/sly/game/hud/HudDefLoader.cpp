@@ -788,7 +788,7 @@ HudObjectDef* CreateWheelDef(XmlElement* e)
             s->GetHash(0xFCF7E9DFu, &page.lockedName, page.lockedName);
             s->GetHash(0xBC383E08u, &page.pointerName, page.pointerName);
             s->GetHash(ape::NameHash("SelectionID"), &page.item, page.item);
-            s->GetHash(ape::NameHash("TransAnim"), &page.field_14, page.field_14);
+            s->GetHash(ape::NameHash("TransAnim"), &page.transAnim, page.transAnim);
             if (const char* text = s->GetString(ape::NameHash("SelectionName")))
                 ape::StrCopyBounded(page.text, text, sizeof page.text);
         }
@@ -860,8 +860,8 @@ HudObjectDef* CreateMenuDef(XmlElement* e)
     }
     e->GetHash(ape::NameHash("BGTexture"), &menu.texture, menu.texture);
     ReadColor(e, 0x4C2E77FDu, menu.mapColor);
-    e->GetFloat(ape::NameHash("RotationDuration"), &menu.field_CC, menu.field_CC);
-    e->GetFloat(ape::NameHash("RotationAngle"), &menu.field_D0, menu.field_D0);
+    e->GetFloat(ape::NameHash("RotationDuration"), &menu.rotationDuration, menu.rotationDuration);
+    e->GetFloat(ape::NameHash("RotationAngle"), &menu.rotationAngle, menu.rotationAngle);
     e->GetHash(ape::NameHash("RotationHandle"), &menu.childName, menu.childName);
     e->GetHash(ape::NameHash("backButton"), &menu.backButton, menu.backButton);
     e->GetHash(ape::NameHash("FwdButton"), &menu.selectButton, menu.selectButton);
@@ -888,8 +888,8 @@ HudObjectDef* ParseRadarDef(HudObjectDef* def, XmlElement* e)
     e->GetHash(0x2D6BFE05u, &radar.followBlip, radar.followBlip);
     e->GetHash(0x429F935Au, &radar.bottleBlip, radar.bottleBlip);
     e->GetHash(0x08B994E1u, &radar.safeBlip, radar.safeBlip);
-    e->GetFloat(ape::NameHash("DisplayRadius"), &radar.field_C0, radar.field_C0);
-    e->GetFloat(ape::NameHash("WorldRadius"), &radar.field_C4, radar.field_C4);
+    e->GetFloat(ape::NameHash("DisplayRadius"), &radar.displayRadius, radar.displayRadius);
+    e->GetFloat(ape::NameHash("WorldRadius"), &radar.worldRadius, radar.worldRadius);
     ReadColor(e, ape::NameHash("EnemyColor"), radar.colors[0]);
     ReadColor(e, ape::NameHash("BottleColor"), radar.colors[1]);
     ReadColor(e, ape::NameHash("SafeColor"), radar.colors[2]);
@@ -957,7 +957,7 @@ HudObjectDef* ParseMapDef(HudObjectDef* def, XmlElement* e)
             ReadColor(point, ape::NameHash("VertColor"), map.corners[i].color);
         }
     }
-    e->GetHash(ape::NameHash("BGMaterial"), &map.field_A4, map.field_A4);
+    e->GetHash(ape::NameHash("BGMaterial"), &map.backgroundMaterial, map.backgroundMaterial);
     e->GetHash(0xA3DAD21Cu, &map.field_C8, map.field_C8);
     e->GetHash(0xFC3E33C2u, &map.field_CC, map.field_CC);
     if (const char* text = e->GetString(ape::NameHash("mapMaterial")))
@@ -977,8 +977,8 @@ HudObjectDef* ParseMapDef(HudObjectDef* def, XmlElement* e)
     e->GetHash(0x2D45A764u, &map.goalEdgeBlip, map.goalEdgeBlip);
     e->GetHash(0x429F935Au, &map.bottleBlip, map.bottleBlip);
     e->GetHash(0x08B994E1u, &map.safeBlip, map.safeBlip);
-    e->GetFloat(ape::NameHash("RotationDuration"), &map.field_19C, map.field_19C);
-    e->GetFloat(ape::NameHash("RotationAngle"), &map.field_1A0, map.field_1A0);
+    e->GetFloat(ape::NameHash("RotationDuration"), &map.rotationDuration, map.rotationDuration);
+    e->GetFloat(ape::NameHash("RotationAngle"), &map.rotationAngle, map.rotationAngle);
     e->GetHash(ape::NameHash("RotationHandle"), &map.glowName, map.glowName);
     ReadColor(e, ape::NameHash("EnemyColor"), map.colors[0]);
     ReadColor(e, ape::NameHash("BottleColor"), map.colors[1]);
@@ -1007,8 +1007,8 @@ void ReadColorStyle(XmlElement* e)
     std::memcpy(style->colors[2], &kWhite, 4);
     style->name = HashAttr(e, attr::kName, 0);
     if (style->name != 0) {
-        e->GetHash(ape::NameHash("Entity"), &style->field_04, 0);
-        e->GetHash(ape::NameHash("Camera"), &style->field_08, 0);
+        e->GetHash(ape::NameHash("Entity"), &style->entity, 0);
+        e->GetHash(ape::NameHash("Camera"), &style->camera, 0);
         const ape::xml::Color8 white = kWhite;
         for (int i = 0; i < 3; ++i) {
             const uint32_t names[3] = {ape::NameHash("BGColor0"), ape::NameHash("BGColor1"), ape::NameHash("textColor")};
@@ -1019,7 +1019,7 @@ void ReadColorStyle(XmlElement* e)
             style->colors[i][2] = color.b;
             style->colors[i][3] = color.a;
         }
-        e->GetHash(ape::NameHash("IdleAnim"), &style->field_18, 0);
+        e->GetHash(ape::NameHash("IdleAnim"), &style->idleAnim, 0);
         if (!*Hud().defBuffers.Find(style->name)) {
             Hud().defBuffers.Add(style->name, style);
             return;

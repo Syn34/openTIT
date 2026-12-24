@@ -211,8 +211,8 @@ void SlyGame::SetUpWindowSilhouettes()
         const LevelParams::WindowSilhouette& silhouette = levelParams->silhouettes[i];
         BorrowedEntities& record = borrowed[i];
         // NOTE: the console walks the geometry instance pool comparing names.
-        record.geometry = silhouette.field_00 ? ape::world::FindGeomInstance(silhouette.field_00) : nullptr;
-        record.material = silhouette.field_04 ? levels::FindLiveMaterial(silhouette.field_04) : nullptr;
+        record.geometry = silhouette.meshName ? ape::world::FindGeomInstance(silhouette.meshName) : nullptr;
+        record.material = silhouette.materialName ? levels::FindLiveMaterial(silhouette.materialName) : nullptr;
         record.camera = levels::FindCameraInstance(silhouette.camera);
         record.bgColor0 = silhouette.bgColor0;
         record.bgColor1 = silhouette.bgColor1;
@@ -225,10 +225,10 @@ void SlyGame::SetUpWindowSilhouettes()
             entity::EntityPlacement placement("", nullptr);
             if (!character.text.empty())
                 ape::StrCopyBounded(placement.name, character.text.c_str(), sizeof(placement.name) - 1);
-            if (character.field_0C) {
+            if (character.spawnPoint) {
                 // The point's world transform.
                 if (ape::world::ApeObj* point =
-                        ape::world::FindObject(character.field_0C, ape::world::kObjType_PointInstance))
+                        ape::world::FindObject(character.spawnPoint, ape::world::kObjType_PointInstance))
                     placement.transform = point->m_world;
             }
             entity::Entity* spawned = entity::SpawnEntity(character.name, placement);
@@ -248,8 +248,8 @@ void SlyGame::SetUpWindowSilhouettes()
                     levels::RenderInstanceRefresh(node);
                 }
             }
-            if (character.field_08)
-                spawned->PlayClipByHash(1.0f, 0.25f, 0.0f, character.field_08, 0, true);
+            if (character.idleAnim)
+                spawned->PlayClipByHash(1.0f, 0.25f, 0.0f, character.idleAnim, 0, true);
             // Animate every frame regardless of distance.
             if (auto* anim = static_cast<anim::AnimController*>(spawned->animController))
                 anim->flags &= ~anim::AnimController::kFlag_DistanceLod;

@@ -259,7 +259,7 @@ void HideoutMinigame::SetUpArcade(const decltype(Mechanic::station9AF3)& arcade)
     constexpr uint32_t kHud_HighScores = ape::NameHash("ScoreMenuHO");
     constexpr int kRanks = 5;
 
-    ape::world::ApeObj* cabinet = ape::world::FindInstance(arcade.field_10, 0);
+    ape::world::ApeObj* cabinet = ape::world::FindInstance(arcade.instanceName, 0);
     game::JobManager* jobs = game::GetJobManager();
     const bool noOpenJob = !jobs->currentJob || jobs->currentJob->IsCompleted();
     if (cabinet)
@@ -296,11 +296,11 @@ void HideoutMinigame::StartCostumeScripts(const decltype(Mechanic::costumeSelect
     for (uint32_t i = 0; i < costumes.count; ++i) {
         const LevelParams::CostumeEntry& costume = costumes.costumes[i];
         if (entity::Entity* cabinet = entity::FindEntity(costume.instance))
-            RunEntityScript(jobs->IsJobValueFlagged(costume.field_114) ? costume.unlockedScript : costume.lockedScript,
+            RunEntityScript(jobs->IsJobValueFlagged(costume.entityDef) ? costume.unlockedScript : costume.lockedScript,
                             cabinet);
     }
     if (ape::world::ApeObj* view = BoundObject(script, kVar_CostumeView)) {
-        if (!jobs->IsJobValueFlagged(config->costumeSelect.costumes[selectedCostume].field_114))
+        if (!jobs->IsJobValueFlagged(config->costumeSelect.costumes[selectedCostume].entityDef))
             view->SetVisible(false, true);
     }
 }
@@ -334,7 +334,7 @@ void HideoutMinigame::SpawnStations(const Mechanic& mechanic, uint32_t* selected
                 break;
             }
         }
-        if (!(config.field_FC && midJob) && !isOffered && job)
+        if (!(config.persistent && midJob) && !isOffered && job)
             continue;
 
         entity::EntityDef* def = entity::FindEntityDef(config.def);
@@ -352,8 +352,8 @@ void HideoutMinigame::SpawnStations(const Mechanic& mechanic, uint32_t* selected
 
         // The character stands at the station point (else at the origin).
         ape::Matrix34 frame = ape::world::kWorldIdentity;
-        if (config.field_C8) {
-            if (ape::world::ApeObj* point = ape::world::FindObject(config.field_C8, ape::world::kObjType_PointInstance))
+        if (config.spawnPointStart) {
+            if (ape::world::ApeObj* point = ape::world::FindObject(config.spawnPointStart, ape::world::kObjType_PointInstance))
                 frame = point->GetLocal();
         }
         entity::EntityPlacement placement(ape::TempFormat("Hideout_Selectable_%i", int(i)), nullptr);
@@ -381,7 +381,7 @@ void HideoutMinigame::SpawnStations(const Mechanic& mechanic, uint32_t* selected
                 station.marker = geometry->Clone(5);
                 if (station.marker) {
                     station.marker->SetVisible(true, true);
-                    if (ape::world::ApeObj* at = ape::world::FindInstance(config.field_E0, 0)) {
+                    if (ape::world::ApeObj* at = ape::world::FindInstance(config.indicatorObj, 0)) {
                         station.marker->SetLocal(at->GetWorld());
                         station.marker->MarkDirty();
                     }
@@ -410,7 +410,7 @@ void HideoutMinigame::SpawnStations(const Mechanic& mechanic, uint32_t* selected
                     break;
                 }
             }
-        } else if (config.field_F8) {
+        } else if (config.startSelected) {
             *selected = uint32_t(stations.Count()) - 1;
         }
     }
@@ -514,7 +514,7 @@ void HideoutMinigame::Reset()
 
     if (ape::world::ApeObj* view = BoundObject(script, kVar_CharacterView); view && selectedStation < stations.Count()) {
         const Station& station = stations[selectedStation];
-        const ape::Matrix34 frame = InstanceFrame(station.config->field_E0, station.entity->transform);
+        const ape::Matrix34 frame = InstanceFrame(station.config->indicatorObj, station.entity->transform);
         characterView.target = frame.translation;
         characterView.position = frame.translation;
         characterBlend = kViewBlend;
@@ -551,10 +551,10 @@ void HideoutMinigame::Reset()
     }
 
     // The treasure room's two entities.
-    if (config->field_1520)
-        treasureEntity = entity::FindEntity(config->field_1520);
-    if (config->field_1524)
-        treasureEntity2 = entity::FindEntity(config->field_1524);
+    if (config->doorLeft)
+        treasureEntity = entity::FindEntity(config->doorLeft);
+    if (config->doorRight)
+        treasureEntity2 = entity::FindEntity(config->doorRight);
     if (treasureEntity && treasureEntity2 && script) {
         levels::SetScriptObjectVar(script, kVar_TreasureA, treasureEntity->object);
         levels::SetScriptObjectVar(script, kVar_TreasureB, treasureEntity2->object);
@@ -1466,7 +1466,7 @@ bool HideoutMinigame::SwitchViews()
         if (ape::world::ApeObj* object = BoundObject(script, kVar_CharacterView)) {
             game::JobManager* jobs = game::GetJobManager();
             auto placeView = [&](const Station& station) {
-                const ape::Matrix34 frame = InstanceFrame(station.config->field_E0, station.entity->transform);
+                const ape::Matrix34 frame = InstanceFrame(station.config->indicatorObj, station.entity->transform);
                 characterView.target = frame.translation;
                 characterView.position = frame.translation;
                 characterBlend = 0.25f;
@@ -1477,7 +1477,7 @@ bool HideoutMinigame::SwitchViews()
             for (Station& station : stations) {
                 game::Job* job = jobs->currentJob;
                 if (!job) {
-                    if (station.config->field_F8) {
+                    if (station.config->startSelected) {
                         placeView(station);
                         break;
                     }
@@ -1782,7 +1782,7 @@ void HideoutMinigame::UpdateCharacterView(float dt)
         Station& station = stations[selectedStation];
         ape::world::ApeObj* point = nullptr;
         if (station.marker && station.marker->IsVisible())
-            point = ape::world::FindInstance(station.config->field_E0, 0);
+            point = ape::world::FindInstance(station.config->indicatorObj, 0);
         if (point) {
             ape::Matrix34 frame = point->GetWorld();
             const float t = EaseInOut(std::clamp(station.markerTime / kMarkerHalfTime, 0.0f, 1.0f));
@@ -2068,7 +2068,7 @@ bool HideoutMinigame::UpdateCostumeView(float dt)
                 next = previous != 0 ? previous - 1 : (select.count > 0 ? select.count - 1u : 0u);
             else if (select.count > 0)
                 next = (previous + 1) % select.count;
-            if (jobs->IsJobValueFlagged(select.costumes[next].field_114))
+            if (jobs->IsJobValueFlagged(select.costumes[next].entityDef))
                 selectedCostume = next;
         } else if (costumeMode == 1) {
             // While examining: only to a neighbour; the camera follows.
@@ -2080,7 +2080,7 @@ bool HideoutMinigame::UpdateCostumeView(float dt)
             } else if (!pressed[kInput_2] && pressed[kInput_3] && previous + 1 < select.count) {
                 next = previous + 1;
             }
-            if (next != previous && jobs->IsJobValueFlagged(select.costumes[next].field_114)) {
+            if (next != previous && jobs->IsJobValueFlagged(select.costumes[next].entityDef)) {
                 CostumeSlot& slot = costumeSlots[previous];
                 if (slot.voice != 0) {
                     audio::StopVoice(slot.voice, true);
@@ -2123,7 +2123,7 @@ bool HideoutMinigame::UpdateCostumeView(float dt)
     const LevelParams::CostumeEntry& costume = select.costumes[selectedCostume];
     if (pressed[kInput_6]) {
         // X examines an unlocked costume.
-        if (costumeMode != 0 || !jobs->IsJobValueFlagged(costume.field_114))
+        if (costumeMode != 0 || !jobs->IsJobValueFlagged(costume.entityDef))
             return true;
         enterChange();
         playCamera(costume.field_04);
@@ -2877,7 +2877,7 @@ bool HideoutMinigame::UpdateState6(float dt)
             arcadeCameraFrom = camera->transform;
             auto* mode = new camera::FixedCameraMode(camera, camera->transform, camera->fov, nullptr);
             arcadeCamera = mode;
-            if (ape::world::ApeObj* cabinet = ape::world::FindInstance(arcade.field_10, 0)) {
+            if (ape::world::ApeObj* cabinet = ape::world::FindInstance(arcade.instanceName, 0)) {
                 arcadeCentre = cabinet->GetWorldPosition();
                 arcadeCentre.y = camera->transform.translation.y;
                 ape::Vec3 offset;
@@ -3179,7 +3179,7 @@ void HideoutMinigame::ShowCharacterSelect()
         const StationConfig* cfg = stations[i].config;
         const uint32_t character = ape::HashNameNoCase(cfg->field_04);
         if (!jobs->currentJob) {
-            if (cfg->field_F8) {
+            if (cfg->startSelected) {
                 selectedStation = i;
                 field_84 = 0;
                 text = selectText(cfg);
@@ -3350,10 +3350,10 @@ void HideoutMinigame::SelectStation(uint32_t from, uint32_t to, int32_t fromPage
                 finalState = cfg->field_F0;
                 if (ape::world::ApeObj* viewObject = BoundObject(script, kVar_CharacterView)) {
                     ape::Vec3 target = character->Position();
-                    if (ape::world::ApeObj* point = ape::world::FindInstance(cfg->field_E0, 0))
+                    if (ape::world::ApeObj* point = ape::world::FindInstance(cfg->indicatorObj, 0))
                         target = point->GetWorld().translation;
                     else
-                        ape::TempHexString(cfg->field_E0);   // NOTE: the console warns about the missing point
+                        ape::TempHexString(cfg->indicatorObj);   // NOTE: the console warns about the missing point
                     characterView.target = target;
                     characterView.position = viewObject->GetLocal().translation;
                     characterBlend = 0.0f;

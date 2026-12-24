@@ -362,9 +362,9 @@ Goal* GoalBinocucomRecord::Create(ape::xml::XmlElement* xml, const GoalDesc* des
             continue;   // the console warns about the missing name
         // NOTE: the defaults are globals next to the BinocucomRecord tuning
         // values; assumed to be those values.
-        child->GetFloat(ape::NameHash("ANGLE"), &target.field_08, g_binocucomRecordDefaultAngle);
-        child->GetFloat(ape::NameHash("DistMin"), &target.field_0C, g_binocucomRecordDefaultDistMin);
-        child->GetFloat(ape::NameHash("DistMax"), &target.field_10, g_binocucomRecordDefaultDistMax);
+        child->GetFloat(ape::NameHash("ANGLE"), &target.angle, g_binocucomRecordDefaultAngle);
+        child->GetFloat(ape::NameHash("DistMin"), &target.distMin, g_binocucomRecordDefaultDistMin);
+        child->GetFloat(ape::NameHash("DistMax"), &target.distMax, g_binocucomRecordDefaultDistMax);
         goal->targets.PushBack(target);
     }
     return goal;
@@ -415,9 +415,9 @@ void GoalBinocucomRecord::CollectMarkers(GoalMarkerList* list)
         if (target.entity && target.visible)
 {
             GoalMarker& marker = GoalAddEntityMarker(list, target.entity, {}, 3, 0, 0);
-            marker.angle = target.field_08;
-            std::memcpy(&marker.bone, &target.field_0C, sizeof marker.bone);
-            marker.angles[0] = target.field_10;
+            marker.angle = target.angle;
+            std::memcpy(&marker.bone, &target.distMin, sizeof marker.bone);
+            marker.angles[0] = target.distMax;
         }
 }
 

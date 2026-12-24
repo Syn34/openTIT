@@ -180,7 +180,7 @@ void PenguinMontageMinigame::Reset()
 
         auto* round = new Round;
         rounds.PushBack(round);
-        round->speed = source.field_34;
+        round->speed = source.timeScale;
         gameCount = 0;
         gamesPlayed = 0;
         for (int32_t i = 0; i < source.field_38; ++i) {

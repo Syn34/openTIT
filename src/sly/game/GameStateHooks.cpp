@@ -261,8 +261,8 @@ gameplay::Minigame* CreateLevelMode4(SlyGame& game, const void* params)
     config.cameraSpline = mechanic.spline;
     config.cameraSpeedLeft = mechanic.speedMin;
     config.cameraSpeedRight = mechanic.speedMax;
-    config.screenMin = mechanic.field_14;
-    config.screenMax = mechanic.field_18;
+    config.screenMin = mechanic.offsetMin;
+    config.screenMax = mechanic.offsetMax;
     config.shipSpeedScale = mechanic.field_1C;
     config.damping = mechanic.damping;
     if (AlterEgoWaves* const data = mechanic.alterEgo.get()) {

@@ -629,7 +629,7 @@ Goal* GoalBartenderGame::Create(ape::xml::XmlElement* xml, const GoalDesc* desc)
             Config::Customer& c = config.customers[index];
             ReadVec3InPlace(child, 0xC2ABB83Eu, c.position);
             ReadHash(child, kBar_StartDef, c.startDef);
-            ReadHash(child, ape::NameHash("AttachBeerPart"), c.field_14);
+            ReadHash(child, ape::NameHash("AttachBeerPart"), c.attachBeerPart);
             ReadHash(child, 0x474E5E89u, c.field_18);
             ReadFloat(child, 0x6E89F748u, c.field_1C);
             ReadHash(child, 0x41074EEFu, c.field_20);
@@ -783,8 +783,8 @@ void GoalPenguinMontageGame::ParseRound(ape::xml::XmlElement* first, Round& roun
             continue;
         SubGame* game = new SubGame();
         game->goal = goal;
-        child->GetHash(ape::NameHash("StartScript"), &game->field_04, 0);
-        child->GetHash(ape::NameHash("EndScript"), &game->field_08, 0);
+        child->GetHash(ape::NameHash("StartScript"), &game->startScript, 0);
+        child->GetHash(ape::NameHash("EndScript"), &game->endScript, 0);
         // NOTE: the console does not bound the count; six fit.
         if (round.gameCount < kMaxSubGames)
             round.games[round.gameCount++] = game;
@@ -808,7 +808,7 @@ Goal* GoalPenguinMontageGame::Create(ape::xml::XmlElement* xml, const GoalDesc* 
         if (goal->roundCount >= kRoundCount)
             break;
         Round& round = goal->rounds[goal->roundCount];
-        child->GetFloat(ape::NameHash("TimeScale"), &round.field_34, 1.0f);
+        child->GetFloat(ape::NameHash("TimeScale"), &round.timeScale, 1.0f);
         child->GetInt(0x00012F66u, &round.field_38, 0);
         ParseRound(child->FirstChildElement(), round, desc);
         ++goal->roundCount;

@@ -583,7 +583,7 @@ void BartenderMinigame::ProcessCaughtBeers()
         entity::EntityChildLink link;
         link.offset = kZero;
         link.rotation = kIdentityQuat;
-        link.partName = seat.customerType->field_14;
+        link.partName = seat.customerType->attachBeerPart;
         link.child = beer;
         seat.customer->AttachChild(link);
         seat.heldBeer = beer;

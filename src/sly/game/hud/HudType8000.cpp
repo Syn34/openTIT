@@ -399,13 +399,13 @@ void HudType8000::PlaceBlip(ape::Matrix34& blip, float* alpha, const ape::Matrix
         float pz = toRadar.xAxis.z * dx + toRadar.zAxis.z * dz;
         // Inside the world radius the blip scales with distance; beyond it
         // the offset is normalised so the blip rides the rim.
-        float scale = info.field_C4;
+        float scale = info.worldRadius;
         if (std::sqrt(dx * dx + dz * dz) > scale)
             scale = std::sqrt(px * px + py * py + pz * pz);
         px /= scale;
         pz /= scale;
-        frame.translation.x -= info.field_C0 * px;
-        frame.translation.y += info.field_C0 * pz;
+        frame.translation.x -= info.displayRadius * px;
+        frame.translation.y += info.displayRadius * pz;
 
         const float yMin = g_radarAlphaWorldYMin, yMax = g_radarAlphaWorldYMax;
         float height = std::fabs(blip.translation.y - from.y);
@@ -510,11 +510,11 @@ bool HudType8000::RadarOffset(const ape::Vec3& position, const ape::Vec3& player
     offset.y = 0.0f;
     distance = ape::Vec3Length(offset);
     ape::Matrix34RotateVectorInPlace(offset, toRadar);
-    if (distance > info.field_C4) {
+    if (distance > info.worldRadius) {
         ape::Vec3Normalize(offset);
         return true;
     }
-    ape::Vec3ScaleInPlace(1.0f / info.field_C4, offset);
+    ape::Vec3ScaleInPlace(1.0f / info.worldRadius, offset);
     return false;
 }
 
@@ -522,7 +522,7 @@ bool HudType8000::RadarOffset(const ape::Vec3& position, const ape::Vec3& player
 // z up the screen, scaled by the radar's scale).
 ape::Matrix34 HudType8000::RadarBlipFrame(const ape::Vec3& offset) const
 {
-    const float scale = def->radar.field_C0;
+    const float scale = def->radar.displayRadius;
     ape::Matrix34 frame = background->GetWorld();
     frame.translation.x -= scale * offset.x;
     frame.translation.y += scale * offset.z;
@@ -768,7 +768,7 @@ void HudType8000::UpdateBlips(SlyGame& game, entity::Entity* player, components:
             ape::Vec3 flat;
             ape::Vec3Sub(flat, e->transform.translation, playerPos);
             flat.y = 0.0f;
-            if (ape::Vec3Length(flat) > info.field_C4)
+            if (ape::Vec3Length(flat) > info.worldRadius)
                 continue;
             // Entities with a goal marker already have their blip.
             bool marked = false;
@@ -781,7 +781,7 @@ void HudType8000::UpdateBlips(SlyGame& game, entity::Entity* player, components:
                 continue;
 
             ape::Matrix34RotateVectorInPlace(flat, toRadar);
-            ape::Vec3ScaleInPlace(1.0f / info.field_C4, flat);
+            ape::Vec3ScaleInPlace(1.0f / info.worldRadius, flat);
             const ape::Matrix34 blipFrame = RadarBlipFrame(flat);
             // Fainter the further above or below the player.
             const float yMin = g_radarAlphaWorldYMin, yMax = g_radarAlphaWorldYMax;
@@ -848,7 +848,7 @@ void HudType8000::UpdateBottleBlips(SlyGame& game, const ape::Vec3& playerPos, c
                 ape::Vec3 offset;
                 float distance;
                 RadarOffset(spawn->translation, playerPos, toRadar, offset, distance);
-                if (distance > info.field_C4)
+                if (distance > info.worldRadius)
                     continue;
                 PlaceFixedBlip(slots[used], spawn->translation, playerPos, toRadar, color, order);
                 ++used;

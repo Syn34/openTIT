@@ -164,7 +164,7 @@ struct HudObjectDef {
         uint32_t lockedName = 0;     // +0x08 shown when it cannot
         uint32_t pointerName = 0;    // +0x0C object the pointer follows on this page
         uint32_t item = 0;           // +0x10 costume / upgrade the page stands for
-        uint32_t field_14 = 0;       // +0x14 attribute "TransAnim"
+        uint32_t transAnim = 0;      // +0x14 attribute "TransAnim"
         char text[0x20] = {};        // +0x18 shown in the "Info" field
     };
     struct WheelFieldDef {           // 0x1C bytes
@@ -214,8 +214,8 @@ struct HudObjectDef {
         uint32_t childName = 0;      // +0xD4 child of the element's object
         uint8_t mapColor[4] = {};    // +0xA8 attribute 0x4C2E77FD
         uint8_t cornerColors[4][4] = {};   // +0xB0 (stride 8) colour of each corner point
-        float field_CC = 1.0f;       // +0xCC attribute "RotationDuration"
-        float field_D0 = 1.0f;       // +0xD0 attribute "RotationAngle"
+        float rotationDuration = 1.0f;  // +0xCC attribute "RotationDuration"
+        float rotationAngle = 1.0f;  // +0xD0 attribute "RotationAngle"
     } menu;
     // Radar definitions (type bit 0x8000, +0x94..+0xBC): level instances
     // the radar copies for its blips.
@@ -231,8 +231,8 @@ struct HudObjectDef {
         uint32_t followBlip = 0;     // +0xB4
         uint32_t bottleBlip = 0;     // +0xB8 (32 copies)
         uint32_t safeBlip = 0;       // +0xBC
-        float field_C0 = 0.0f;       // +0xC0 attribute "DisplayRadius"
-        float field_C4 = 0.0f;       // +0xC4 attribute 0xEDF0A684
+        float displayRadius = 0.0f;  // +0xC0 attribute "DisplayRadius"
+        float worldRadius = 0.0f;    // +0xC4 attribute "WorldRadius"
         uint8_t colors[3][4] = {};   // +0xC8 attributes 0x894AC0DB, 0xAFE4553D, 0x62E42FD6
     } radar;
     // Type bit 0x800 definitions (+0x98..+0xC4): like the job list's, with
@@ -266,7 +266,7 @@ struct HudObjectDef {
         uint32_t fieldCount = 0;     // +0x98
         float defaultFade = -1.0f;   // +0x9C "DisplayTime"
         bool startActive = false;    // +0xA0 "StartActive"
-        uint32_t field_A4 = 0;       // +0xA4 attribute "BGMaterial"
+        uint32_t backgroundMaterial = 0;  // +0xA4 attribute "BGMaterial"
         struct Corner { uint32_t name = 0; uint8_t color[4] = {}; };
         Corner corners[4];           // +0xA8 "TLPoint", "TRPoint", "BLPoint", "BRPoint"
         uint32_t field_C8 = 0;       // +0xC8 attribute 0xA3DAD21C
@@ -281,8 +281,8 @@ struct HudObjectDef {
         uint32_t goalEdgeBlip = 0;   // +0x190
         uint32_t bottleBlip = 0;     // +0x194
         uint32_t safeBlip = 0;       // +0x198
-        float field_19C = 1.0f;      // +0x19C attribute "RotationDuration"
-        float field_1A0 = 1.0f;      // +0x1A0 attribute "RotationAngle"
+        float rotationDuration = 1.0f;  // +0x19C attribute "RotationDuration"
+        float rotationAngle = 1.0f;  // +0x1A0 attribute "RotationAngle"
         uint32_t glowName = 0;       // +0x1A4 attribute "RotationHandle"
         uint8_t colors[3][4] = {};   // +0x1A8 the radar's colour attributes
     } map;
@@ -721,10 +721,10 @@ void UnloadHud();
 // A colour style of the definition file (0x1C bytes, element 0xFA405F99).
 struct HudColorStyle {
     uint32_t name = 0;               // +0x00 "Name"
-    uint32_t field_04 = 0;           // +0x04 "Entity": definition shown in a model slot (HudModelSlot.h)
-    uint32_t field_08 = 0;           // +0x08 "Camera": camera definition it is viewed through
+    uint32_t entity = 0;             // +0x04 "Entity": definition shown in a model slot (HudModelSlot.h)
+    uint32_t camera = 0;             // +0x08 "Camera": camera definition it is viewed through
     uint8_t colors[3][4] = {};       // +0x0C attributes 0xEAB9B1D2, 0xEAB9B1D3, 0x68762E36
-    uint32_t field_18 = 0;           // +0x18 "IdleAnim": clip the model plays
+    uint32_t idleAnim = 0;           // +0x18 "IdleAnim": clip the model plays
 };
 // The first / second colour of a style (`found` as returned by the style
 // map's Find; opaque black without a style). 0x0036AA04 / 0x0036AA68.

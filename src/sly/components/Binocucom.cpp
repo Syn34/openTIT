@@ -2602,7 +2602,7 @@ void BinocucomComponent::UpdateView(float dt)
             if (!slot.style || !slot.entity)
                 continue;
             if (slot.entity->IsAnimDone(0, false))
-                slot.entity->PlayClipByHash(1.0f, 0.25f, 0.0f, slot.style->field_18, 0, true);
+                slot.entity->PlayClipByHash(1.0f, 0.25f, 0.0f, slot.style->idleAnim, 0, true);
         }
     };
 

@@ -890,7 +890,7 @@ Goal* GoalBinocucomPhoto::Create(ape::xml::XmlElement* xml, const GoalDesc* desc
             if (id != 0)
                 t.photoText = table->Find(id, "[Missing Photo Name]", false);
         }
-        child->GetFloat(ape::NameHash("DistancePenalty"), &t.field_84, t.field_84);
+        child->GetFloat(ape::NameHash("DistancePenalty"), &t.distancePenalty, t.distancePenalty);
         if (goal->targets.Count() < 8)
             goal->targets.PushBack(t);
     }
@@ -925,7 +925,7 @@ void GoalBinocucomPhoto::BuildMarker(const Target& target, GoalMarker* marker) c
     marker->displayTime = target.displayTime;
     marker->flags74 = (marker->flags74 & 0x001FFFFFu) | (uint32_t(target.occluded ? 1 : 0) << 24) |
                       ((target.options >> 2) & 0x00E00000u);
-    marker->field_7C = target.field_84;
+    marker->field_7C = target.distancePenalty;
     marker->offset[0] = target.offset.x;
     marker->offset[1] = target.offset.y;
     marker->offset[2] = target.offset.z;

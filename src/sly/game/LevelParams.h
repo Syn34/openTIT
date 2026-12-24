@@ -47,8 +47,8 @@ struct LevelParams {
     struct AnimGroupPoint {
         ape::Vec3 position{};             // +0x00 attribute 0x2B7B3EB4 (points at the origin are dropped)
         ape::Vec3 field_10{};             // +0x10 attribute 0x8ACA5893
-        uint32_t field_20 = 0;            // +0x20 attribute 0x63C8D78E
-        float field_24 = 0.0f;            // +0x24 attribute 0x7D873487
+        uint32_t deathType = 0;           // +0x20 attribute "DeathType"
+        float damageAmount = 0.0f;        // +0x24 attribute "DamageAmount"
         // +0x28: attributes 0x8141EC8A (default on), 0x25320E69, "ForceRewind",
         // 0x945416B0, 0xF1D47360, 0x6BDA9D05, 0xF403C89E.
         bool flags[7] = {true, false, false, false, false, false, false};
@@ -59,12 +59,12 @@ struct LevelParams {
         std::vector<AnimGroupPoint> points;   // +0x04
         ape::Vec4 rotation{0.0f, 0.0f, 0.0f, 1.0f};   // +0x10 quaternion; attribute 0x898B7952 (degrees, x y z)
         uint32_t name = 0;                // +0x20 attribute 0x044DDD31
-        uint32_t field_24 = 0;            // +0x24 attribute 0xB9B6CDC6
-        uint32_t field_28 = 0;            // +0x28 attribute "EndPt"
-        float field_2C = 0.0f;            // +0x2C attribute 0xB2DC7023
-        float field_30 = 0.0f;            // +0x30 attribute 0x4E047B49
+        uint32_t startPoint = 0;          // +0x24 attribute "StartPt"
+        uint32_t endPoint = 0;            // +0x28 attribute "EndPt"
+        float spacing = 0.0f;             // +0x2C attribute "Spacing"
+        float fadeTime = 0.0f;            // +0x30 attribute "FadeTime"
         int32_t field_34 = 0;             // +0x34 attribute 0x27E760D8
-        float field_38 = 0.0f;            // +0x38 attribute "StartingDist"
+        float startingDist = 0.0f;        // +0x38 attribute "StartingDist"
     };
     struct AnimSet {                      // "SET" (8 bytes)
         std::vector<AnimGroup> groups;    // +0x00 "Group" children
@@ -83,20 +83,20 @@ struct LevelParams {
         std::vector<AnimLayer> layers;        // +0x00
         std::vector<AnimSet> sets;            // +0x04
         std::vector<AnimSequence> sequences;  // +0x08
-        uint32_t field_0C = 0;                // +0x0C attribute 0x0DE7D203
+        uint32_t startSequence = 0;           // +0x0C attribute "StartSequence"
         bool valid = false;                   // +0x10 sets and sequences present
     };
     // A character shown in a window silhouette (0x10 bytes).
     struct SilhouetteCharacter {
         std::string text;                 // +0x00 attribute "LookupName" (copied)
         uint32_t name = 0;                // +0x04 "Name"
-        uint32_t field_08 = 0;            // +0x08 attribute 0x31F8E7E5
-        uint32_t field_0C = 0;            // +0x0C attribute 0xB2E59A9F
+        uint32_t idleAnim = 0;            // +0x08 attribute "IdleAnim"
+        uint32_t spawnPoint = 0;          // +0x0C attribute "SpawnPT"
     };
     // "WindowSilhouette" (0x54 bytes).
     struct WindowSilhouette {
-        uint32_t field_00 = 0;            // +0x00 attribute "MeshName"
-        uint32_t field_04 = 0;            // +0x04 attribute "MatName"
+        uint32_t meshName = 0;            // +0x00 attribute "MeshName"
+        uint32_t materialName = 0;        // +0x04 attribute "MatName"
         uint32_t camera = 0;              // +0x08 "camera"
         ape::xml::Color8 bgColor0{0, 0, 0, 0xFF};   // +0x0C "BGColor0"
         ape::xml::Color8 bgColor1{0, 0, 0, 0xFF};   // +0x10 "BGColor1"
@@ -129,22 +129,22 @@ struct LevelParams {
         char field_04[0x41] = {};         // +0x04 attribute 0xA9CD8AAA
         char field_45[0x41] = {};         // +0x45 attribute 0x41FA331E
         char field_86[0x42] = {};         // +0x86 attribute 0xE9BDFD43
-        uint32_t field_C8 = 0;            // +0xC8 attribute "SpawnPTStart"
+        uint32_t spawnPointStart = 0;     // +0xC8 attribute "SpawnPTStart"
         uint32_t field_CC = 0;            // +0xCC attribute 0x5745BCC6
         uint32_t field_D0 = 0;            // +0xD0 attribute 0x3B2EA066
         uint32_t field_D4 = 0;            // +0xD4 attribute 0xC1168D61
         uint32_t field_D8 = 0;            // +0xD8 attribute 0xC12B4394
         uint32_t field_DC = 0;            // +0xDC attribute 0xEF8AB98A
-        uint32_t field_E0 = 0;            // +0xE0 attribute "IndicatorObj"
+        uint32_t indicatorObj = 0;        // +0xE0 attribute "IndicatorObj"
         uint32_t field_E8 = 0;            // +0xE8 attribute 0x4319F4EF
-        uint32_t field_EC = 0;            // +0xEC attribute "JobObj"
+        uint32_t jobObj = 0;              // +0xEC attribute "JobObj"
         uint32_t field_F0 = 0;            // +0xF0 attribute 0xBF4244BF
         uint32_t field_F4 = 0;            // +0xF4 attribute 0x39B44A1D
-        bool field_F8 = false;            // +0xF8 attribute "StartSelected"
+        bool startSelected = false;       // +0xF8 attribute "StartSelected"
         bool field_F9 = false;            // +0xF9 attribute 0xF9B989D5
         bool field_FA = false;            // +0xFA attribute 0xAE14078B
         bool field_FB = true;             // +0xFB attribute 0x092E4909
-        bool field_FC = false;            // +0xFC attribute 0x3B757A97
+        bool persistent = false;          // +0xFC attribute "Persistent"
     };
     // A "Costume" of the costume station (0x120-byte records).
     struct CostumeEntry {
@@ -155,7 +155,7 @@ struct LevelParams {
         uint32_t field_10 = 0;            // +0x10 attribute 0xBB8D028A
         char uiTitle[0x80] = {};          // +0x14 "uiTitle"
         char uiDesc[0x80] = {};           // +0x94 "uiDesc"
-        uint32_t field_114 = 0;           // +0x114 attribute 0x79F40122
+        uint32_t entityDef = 0;           // +0x114 attribute "EntityDef"
         uint32_t lockedScript = 0;        // +0x118 "lockedScript"
         uint32_t unlockedScript = 0;      // +0x11C "unlockedScript"
     };
@@ -193,7 +193,7 @@ struct LevelParams {
         // Element 0x9AF323B5.
         struct {
             StationView view;             // +0x1388
-            uint32_t field_10 = 0;        // +0x1398 attribute 0x5E32A4A0
+            uint32_t instanceName = 0;    // +0x1398 attribute "InstanceName"
             uint32_t field_14 = 0;        // +0x139C attribute 0xD72DF2D3
             uint32_t field_18 = 0;        // +0x13A0 attribute 0xCCD3652E
             uint32_t field_1C = 0;        // +0x13A4 attribute 0x0F43FA2B
@@ -204,17 +204,17 @@ struct LevelParams {
             StationView view;             // +0x13AC
             uint32_t player1 = 0;         // +0x13BC "Player1" (default Sly)
             uint32_t player2 = 0;         // +0x13C0 "Player2" (default Bentley)
-            float field_18 = 0.0f;        // +0x13C4 attribute "SpinStrength"
-            float field_1C = 0.0f;        // +0x13C8 attribute "SpeedStrength"
-            int32_t field_20 = 3;         // +0x13CC attribute 0x480B47AE
+            float spinStrength = 0.0f;    // +0x13C4 attribute "SpinStrength"
+            float speedStrength = 0.0f;   // +0x13C8 attribute "SpeedStrength"
+            int32_t maxScore = 3;         // +0x13CC attribute "maxScore"
         } stationBCAA;
         // Element 0x8FFEC609: groups ("TreasureRow") of "treasure" spawners.
         struct {
             StationView view;             // +0x13D0
             uint32_t spawners[kTreasureGroups][kTreasuresPerGroup] = {};   // +0x13E0 "spawner"
         } treasures;
-        uint32_t field_1520 = 0;          // +0x1520 attribute "DoorLeft"
-        uint32_t field_1524 = 0;          // +0x1524 attribute "DoorRight"
+        uint32_t doorLeft = 0;            // +0x1520 attribute "DoorLeft"
+        uint32_t doorRight = 0;           // +0x1524 attribute "DoorRight"
     };
     struct Mechanic {
         uint32_t character = 0;           // +0x00 alter ego: "Character"; system cracker: "camera"
@@ -222,8 +222,8 @@ struct LevelParams {
         uint32_t spline = 0;              // +0x08 "spline"
         float speedMin = 2.0f;            // +0x0C "SpeedMin"
         float speedMax = 10.0f;           // +0x10 "SpeedMax"
-        float field_14 = 0.05f;           // +0x14 attribute 0x313AA4BF
-        float field_18 = 0.95f;           // +0x18 attribute 0x313AA3D1
+        float offsetMin = 0.05f;          // +0x14 attribute "OffsetMin"
+        float offsetMax = 0.95f;          // +0x18 attribute "offsetMax"
         float field_1C = 0.2f;            // +0x1C attribute 0x00F35D02
         float damping = 0.0f;             // +0x20 "damping"
         // +0x24..+0x30 the alter ego shooter's waves and tag points, filled

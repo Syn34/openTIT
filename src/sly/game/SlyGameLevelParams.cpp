@@ -88,8 +88,8 @@ bool ParseAnimGroup(ape::xml::XmlDocument&, XmlElement* element, LevelParams::An
             float second[3];
             child->GetVec3(ape::NameHash("offset"), second, kZero);
             point.field_10 = {second[0], second[1], second[2], 0.0f};
-            child->GetHash(ape::NameHash("DeathType"), &point.field_20, point.field_20);
-            child->GetFloat(ape::NameHash("DamageAmount"), &point.field_24, point.field_24);
+            child->GetHash(ape::NameHash("DeathType"), &point.deathType, point.deathType);
+            child->GetFloat(ape::NameHash("DamageAmount"), &point.damageAmount, point.damageAmount);
             for (int i = 0; i < 7; ++i)
                 child->GetBool(kPointFlags[i], &point.flags[i], point.flags[i]);
             out.points.push_back(point);
@@ -100,8 +100,8 @@ bool ParseAnimGroup(ape::xml::XmlDocument&, XmlElement* element, LevelParams::An
     element->GetHash(ape::NameHash("Layer"), &out.name, out.name);
     if (out.name == 0)
         return false;
-    element->GetHash(ape::NameHash("StartPt"), &out.field_24, out.field_24);
-    element->GetHash(ape::NameHash("EndPt"), &out.field_28, out.field_28);
+    element->GetHash(ape::NameHash("StartPt"), &out.startPoint, out.startPoint);
+    element->GetHash(ape::NameHash("EndPt"), &out.endPoint, out.endPoint);
     // The rotation is given as angles in degrees about x, y and z.
     float angles[3];
     if (element->GetVec3(ape::NameHash("AttachRot"), angles, kZero) == ape::xml::kQuery_Ok) {
@@ -115,10 +115,10 @@ bool ParseAnimGroup(ape::xml::XmlDocument&, XmlElement* element, LevelParams::An
     out.rotation.y = cz * sy * cx + cy * sz * sx;
     out.rotation.z = cy * sz * cx - cz * sy * sx;
     out.rotation.w = cy * cz * cx - sy * sz * sx;
-    element->GetFloat(ape::NameHash("Spacing"), &out.field_2C, out.field_2C);
-    element->GetFloat(ape::NameHash("FadeTime"), &out.field_30, out.field_30);
+    element->GetFloat(ape::NameHash("Spacing"), &out.spacing, out.spacing);
+    element->GetFloat(ape::NameHash("FadeTime"), &out.fadeTime, out.fadeTime);
     element->GetInt(0x27E760D8u, &out.field_34, out.field_34);
-    element->GetFloat(ape::NameHash("StartingDist"), &out.field_38, out.field_38);
+    element->GetFloat(ape::NameHash("StartingDist"), &out.startingDist, out.startingDist);
     return true;
 }
 
@@ -147,22 +147,22 @@ void ParseHideoutStation(XmlElement* element, LevelParams::HideoutMechanic& out)
     CopyString(station.field_04, sizeof(station.field_04), element->GetString(ape::NameHash("SpawnDef")));
     CopyString(station.field_86, sizeof(station.field_86), element->GetString(0xE9BDFD43u));
     CopyString(station.field_45, sizeof(station.field_45), element->GetString(0x41FA331Eu));
-    element->GetHash(ape::NameHash("SpawnPTStart"), &station.field_C8, 0);
+    element->GetHash(ape::NameHash("SpawnPTStart"), &station.spawnPointStart, 0);
     element->GetHash(0x5745BCC6u, &station.field_CC, 0);
     element->GetHash(0x3B2EA066u, &station.field_D0, 0);
     element->GetHash(0xC1168D61u, &station.field_D4, 0);
     element->GetHash(0xC12B4394u, &station.field_D8, 0);
     element->GetHash(0xEF8AB98Au, &station.field_DC, 0);
-    element->GetHash(ape::NameHash("IndicatorObj"), &station.field_E0, 0);
+    element->GetHash(ape::NameHash("IndicatorObj"), &station.indicatorObj, 0);
     element->GetHash(0x4319F4EFu, &station.field_E8, 0);
-    element->GetHash(ape::NameHash("JobObj"), &station.field_EC, 0);
+    element->GetHash(ape::NameHash("JobObj"), &station.jobObj, 0);
     element->GetHash(0xBF4244BFu, &station.field_F0, 0);
     element->GetHash(0x39B44A1Du, &station.field_F4, 0);
-    element->GetBool(ape::NameHash("StartSelected"), &station.field_F8, false);
+    element->GetBool(ape::NameHash("StartSelected"), &station.startSelected, false);
     element->GetBool(0xF9B989D5u, &station.field_F9, false);
     element->GetBool(0xAE14078Bu, &station.field_FA, false);
     element->GetBool(0x092E4909u, &station.field_FB, true);
-    element->GetBool(ape::NameHash("Persistent"), &station.field_FC, false);
+    element->GetBool(ape::NameHash("Persistent"), &station.persistent, false);
     // NOTE: the console does not bound the count (ten records fit).
     if (out.stationCount < static_cast<uint32_t>(LevelParams::HideoutMechanic::kMaxStations))
         out.stations[out.stationCount++] = station;
@@ -186,7 +186,7 @@ void ParseCostumeStation(XmlElement* element, LevelParams::HideoutMechanic& out)
             ape::StrCopyBounded(entry.uiTitle, title, sizeof(entry.uiTitle));
         if (const char* desc = child->GetString("uiDesc"))
             ape::StrCopyBounded(entry.uiDesc, desc, sizeof(entry.uiDesc));
-        child->GetHash(ape::NameHash("EntityDef"), &entry.field_114, entry.field_114);
+        child->GetHash(ape::NameHash("EntityDef"), &entry.entityDef, entry.entityDef);
         child->GetHash(ape::NameHash("lockedScript"), &entry.lockedScript, entry.lockedScript);
         child->GetHash(ape::NameHash("unlockedScript"), &entry.unlockedScript, entry.unlockedScript);
         if (++block.count >= LevelParams::HideoutMechanic::kMaxCostumes)
@@ -262,9 +262,9 @@ void ParseHideoutMechanic(ape::xml::XmlDocument&, XmlElement* element, LevelPara
             ReadView(child, s.view);
             child->GetHash(ape::NameHash("Player1"), &s.player1, kSly);
             child->GetHash(ape::NameHash("Player2"), &s.player2, kBentley);
-            child->GetFloat(ape::NameHash("SpinStrength"), &s.field_18, 0.0f);
-            child->GetFloat(ape::NameHash("SpeedStrength"), &s.field_1C, 0.0f);
-            child->GetInt(ape::NameHash("maxScore"), &s.field_20, 3);
+            child->GetFloat(ape::NameHash("SpinStrength"), &s.spinStrength, 0.0f);
+            child->GetFloat(ape::NameHash("SpeedStrength"), &s.speedStrength, 0.0f);
+            child->GetInt(ape::NameHash("maxScore"), &s.maxScore, 3);
             break;
         }
         case kElem_Station:
@@ -273,7 +273,7 @@ void ParseHideoutMechanic(ape::xml::XmlDocument&, XmlElement* element, LevelPara
         case kElem_Station9AF3: {
             auto& s = out.station9AF3;
             ReadView(child, s.view);
-            child->GetHash(ape::NameHash("InstanceName"), &s.field_10, s.field_10);
+            child->GetHash(ape::NameHash("InstanceName"), &s.instanceName, s.instanceName);
             child->GetHash(0x0F43FA2Bu, &s.field_1C, 0);
             child->GetHash(0x10B312D6u, &s.field_20, 0);
             child->GetHash(0xCCD3652Eu, &s.field_18, 0);
@@ -290,8 +290,8 @@ void ParseHideoutMechanic(ape::xml::XmlDocument&, XmlElement* element, LevelPara
             break;
         }
     }
-    element->GetHash(ape::NameHash("DoorLeft"), &out.field_1520, 0);
-    element->GetHash(ape::NameHash("DoorRight"), &out.field_1524, 0);
+    element->GetHash(ape::NameHash("DoorLeft"), &out.doorLeft, 0);
+    element->GetHash(ape::NameHash("DoorRight"), &out.doorRight, 0);
 }
 
 constexpr uint32_t kElem_Wave = 0x00288AF9u;
@@ -380,8 +380,8 @@ void ParseAlterEgoMechanic(ape::xml::XmlDocument&, XmlElement* element, LevelPar
 // Camera, two background colours and up to four characters.
 static void ParseWindowSilhouette(XmlElement* element, LevelParams::WindowSilhouette& out)
 {
-    element->GetHash(ape::NameHash("MeshName"), &out.field_00, out.field_00);
-    element->GetHash(ape::NameHash("MatName"), &out.field_04, out.field_04);
+    element->GetHash(ape::NameHash("MeshName"), &out.meshName, out.meshName);
+    element->GetHash(ape::NameHash("MatName"), &out.materialName, out.materialName);
     element->GetHash(kAttr_Camera, &out.camera, out.camera);
     element->GetColor(ape::NameHash("BGColor0"), &out.bgColor0, &out.bgColor0);
     element->GetColor(ape::NameHash("BGColor1"), &out.bgColor1, &out.bgColor1);
@@ -394,8 +394,8 @@ static void ParseWindowSilhouette(XmlElement* element, LevelParams::WindowSilhou
         if (text && text[0] != '\0')
             character.text = text;
         child->GetHash(kAttr_Name, &character.name, 0);
-        child->GetHash(ape::NameHash("IdleAnim"), &character.field_08, 0);
-        child->GetHash(ape::NameHash("SpawnPT"), &character.field_0C, 0);
+        child->GetHash(ape::NameHash("IdleAnim"), &character.idleAnim, 0);
+        child->GetHash(ape::NameHash("SpawnPT"), &character.spawnPoint, 0);
         child = child->NextSiblingElement(kElem_Character);
     }
 }
@@ -442,7 +442,7 @@ static bool ParseAnimSet(ape::xml::XmlDocument& document, XmlElement* element, L
 // Layers, SETs and sequences; usable once it has both SETs and sequences.
 static void ParseAnimSets(ape::xml::XmlDocument& document, XmlElement* element, LevelParams::AnimSets& out)
 {
-    element->GetHash(ape::NameHash("StartSequence"), &out.field_0C, out.field_0C);
+    element->GetHash(ape::NameHash("StartSequence"), &out.startSequence, out.startSequence);
     for (XmlElement* child = element->FirstChildElement(); child; child = child->NextSiblingElement()) {
         if (!child->IsValid())
             continue;
@@ -503,8 +503,8 @@ static void ParseMechanic(ape::xml::XmlDocument& document, XmlElement* element, 
         element->GetHash(ape::NameHash("spline"), &mechanic.spline, 0);
         element->GetFloat(ape::NameHash("SpeedMin"), &mechanic.speedMin, 2.0f);
         element->GetFloat(ape::NameHash("SpeedMax"), &mechanic.speedMax, 10.0f);
-        element->GetFloat(ape::NameHash("OffsetMin"), &mechanic.field_14, 0.05f);
-        element->GetFloat(ape::NameHash("offsetMax"), &mechanic.field_18, 0.95f);
+        element->GetFloat(ape::NameHash("OffsetMin"), &mechanic.offsetMin, 0.05f);
+        element->GetFloat(ape::NameHash("offsetMax"), &mechanic.offsetMax, 0.95f);
         element->GetFloat(0x00F35D02u, &mechanic.field_1C, 0.2f);
         element->GetFloat(ape::NameHash("damping"), &mechanic.damping, 0.0f);
         ParseAlterEgoMechanic(document, element, mechanic);

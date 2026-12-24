@@ -45,7 +45,7 @@ float BehindBatch(const TrackLane::Batch* batch)
     if (!batch)
         return behind;
     for (const TrackRun* run : *batch)
-        behind = std::min(behind, run->distance - run->item->def->field_2C * 0.5f);
+        behind = std::min(behind, run->distance - run->item->def->spacing * 0.5f);
     return behind;
 }
 
@@ -104,7 +104,7 @@ void TrackRun::Start(float behind, TrackItem* owner, TrackLane* way, bool atStar
 {
     item = owner;
     lane = way;
-    fadeTime = item->def->field_30;
+    fadeTime = item->def->fadeTime;
     if (instant || fadeTime <= 0.0f) {
         fade = kShown;
         SetAlpha(0xFF);
@@ -120,9 +120,9 @@ void TrackRun::Start(float behind, TrackItem* owner, TrackLane* way, bool atStar
                     object->SetVisible(true, true);
 
     if (atStart) {
-        distance = item->def->field_38 != 0.0f ? item->def->field_38 : item->length;
+        distance = item->def->startingDist != 0.0f ? item->def->startingDist : item->length;
     } else {
-        distance = behind - item->def->field_2C * 0.5f;
+        distance = behind - item->def->spacing * 0.5f;
     }
     const ape::Matrix34 frame = FrameAt(*item, distance);
     for (TrackCopy* copy : copies)
@@ -207,8 +207,8 @@ void TrackItem::Build()
 {
     if (!lane)
         return;
-    ape::world::ApeObj* start = FindPoint(def->field_24);
-    ape::world::ApeObj* end = FindPoint(def->field_28);
+    ape::world::ApeObj* start = FindPoint(def->startPoint);
+    ape::world::ApeObj* end = FindPoint(def->endPoint);
     if (start && end) {
         // The track runs from the start point to the end point.
         const ape::Vec3& a = start->GetWorld().translation;
@@ -328,9 +328,9 @@ void TrackItem::CreateTriggers()
             desc.playersOnly = false;
             desc.allEvents = false;
             desc.navObstacle = false;
-            desc.deathType = point.field_20;
+            desc.deathType = point.deathType;
             desc.physicsState = -1;
-            desc.damage = point.field_24;
+            desc.damage = point.damageAmount;
             desc.flags[0] = point.flags[1];
             desc.flags[1] = point.flags[2];
             desc.flags[2] = point.flags[3];
@@ -497,7 +497,7 @@ void TrackPlayer::Reset(bool dropTriggers, uint32_t name)
             lane->Clear();
     speed = 1.0f;
     flags |= kFlag_ForceUpdate;
-    sequence = FindSequence(name != 0 ? name : sets->field_0C);
+    sequence = FindSequence(name != 0 ? name : sets->startSequence);
     step = 0;
     stepTimer = StepDuration(0);
     flags = (flags & ~kFlag_SpawnPending) | (stepTimer == 0.0f ? kFlag_SpawnPending : 0u) | kFlag_ForceUpdate |

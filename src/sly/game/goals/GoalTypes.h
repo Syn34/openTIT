@@ -102,9 +102,9 @@ public:
 struct BinocucomRecordTarget {
     uint32_t name = 0;          // +0x00
     void* entity = nullptr;     // +0x04 resolved
-    float field_08 = 0.0f;      // +0x08 (XML 0x03B880B3)
-    float field_0C = 0.0f;      // +0x0C (XML 0x8E727ACC)
-    float field_10 = 0.0f;      // +0x10 (XML 0x8E7279DE)
+    float angle = 0.0f;         // +0x08 (attribute "ANGLE")
+    float distMin = 0.0f;       // +0x0C (attribute "DistMin")
+    float distMax = 0.0f;       // +0x10 (attribute "DistMax")
     bool visible = false;       // +0x14 NOTE: set by the binocucom when the target is in view
 };
 
@@ -446,8 +446,8 @@ public:
     // A penguin minigame of a round (0xC bytes), built by its own factory.
     struct SubGame {
         Goal* goal = nullptr;
-        uint32_t field_04 = 0;   // XML 0x46C3D78D
-        uint32_t field_08 = 0;   // XML 0x3BAE1946
+        uint32_t startScript = 0;  // attribute "StartScript"
+        uint32_t endScript = 0;  // attribute "EndScript"
     };
     static constexpr int kMaxSubGames = 6;
     // One round (0x3C bytes on the console, element "MontageSequence").
@@ -456,7 +456,7 @@ public:
         ape::ApeTArray<RoundEntry> entries;    // +0x04
         SubGame* games[kMaxSubGames] = {};     // +0x18
         int32_t gameCount = 0;                 // +0x30
-        float field_34 = 1.0f;                 // +0x34 XML 0xA9597E7D
+        float timeScale = 1.0f;                // +0x34 attribute "TimeScale"
         int32_t field_38 = 0;                  // +0x38 XML 0x00012F66
     };
     // 0x003396A8
@@ -511,7 +511,7 @@ public:
         struct Customer {
             ape::Vec3 position{};              // +0x00 0xC2ABB83E
             uint32_t startDef = 0;             // +0x10 "StartDef"
-            uint32_t field_14 = 0;             // +0x14 "AttachBeerPart"
+            uint32_t attachBeerPart = 0;       // +0x14 "AttachBeerPart"
             uint32_t field_18 = 0;             // +0x18 0x474E5E89
             float field_1C = 0.0f;             // +0x1C 0x6E89F748
             uint32_t field_20 = 0;             // +0x20 0x41074EEF
@@ -993,7 +993,7 @@ public:
         float occlusionRadius = 0.0f;   // +0x78 "OcclusionRadius"
         float visibleFraction = 1.0f;   // +0x7C XML 0x6E3DE0E2 (0..1): visible pixel share needed
         uint32_t options = 0;           // +0x80 TargetOptions
-        float field_84 = 1.0f;          // +0x84 XML "DistancePenalty"
+        float distancePenalty = 1.0f;   // +0x84 XML "DistancePenalty"
     };
 
     // Goal flags (+0xA28).

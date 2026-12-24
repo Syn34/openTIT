@@ -303,7 +303,7 @@ HudType10000::HudType10000(HudObjectDef* def_) : HudObject(0, def_)
         if (info.corners[i].name)
             frameCorners[i] = ape::world::FindInstance(info.corners[i].name, 8);
     }
-    if (agl::AglMaterial* source = agl::FindLiveMaterial(info.field_A4)) {
+    if (agl::AglMaterial* source = agl::FindLiveMaterial(info.backgroundMaterial)) {
         frameMaterial = agl::CreateSpriteMaterial(source->textures[0]);
         if (frameMaterial) {
             SetMapBlend(frameMaterial);
